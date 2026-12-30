@@ -1091,7 +1091,8 @@ function runProgress(mon) {
 }
 async function engineMonitor(ask, what, prog) {
   if (etnOn()) return etnMonitor(ask, what, prog);
-  let follow = true, tab = "log", last = null, finished = false;
+  let follow = true, tab = "log", last = null, finished = false; const run = {ask, started: Date.now(), finished: 0, st: {}, file: (hm.state || {}).file || "", win: null};
+  etn.running = true;
   const d = dialog(`Analysis Monitor - ${prog}`, `<div class="rm">
       <div class="rmHead"><b id="rmNow">Starting...</b><span id="rmTime"></span></div>
       <div class="rmBar"><div id="rmFill"></div></div>
@@ -1136,7 +1137,9 @@ async function engineMonitor(ask, what, prog) {
       hmSay(`${what} in ${st.program}: the results so far are shown; the run is still reading and checking the others.`);
     }
     if (!st.done) continue;
-    finished = true;
+    finished = true; etn.running = false;
+    // The run is kept for Analyze > Show Messages, Last Run Log and Merge, as ETABS's is.
+    st.running = false; run.st = st; run.finished = Date.now(); etn.last = run; etn.runs.push({at: run.started, messages: etnMessageList(run)});
     engineFinish(st, ask, what);
     return;
   }
@@ -4312,7 +4315,7 @@ function buildBars() {
   // draw, lock, run, zoom, pan and walk, the views, the list arrows, what is shown, the assigned loads; then the shapes and
   // forces, then steel and concrete design. What it has no button for (reactions, tables, modes...) stays in its menus.
   const at = k => bar.find(b => b && b[0] === k), sapBar = !sap ? null : [
-    ...(live ? [at("new"), at("open"), 0, at("save"), ["print", "Print Graphics (Ctrl+P)", "print"], 0, at("undo"), at("redo"), 0, at("pencil"), 0, at("lock"), 0, at("run"), ["alive", "Model Alive (not in the Engine for SAP2000 yet)", ""], 0]
+    ...(live ? [at("new"), at("open"), 0, at("save"), ["print", "Print Graphics (Ctrl+P)", "print"], 0, at("undo"), at("redo"), 0, at("pencil"), 0, at("lock"), 0, at("run"), ["alive", "Model-Alive (analysed again after each change)", "m:etn:alive"], 0]
       : [at("open"), 0, ["print", "Print Graphics (Ctrl+P)", "print"], 0]),
     at("zoom"), at("fit"), at("zprev"), at("zin"), at("zout"), 0, ["hand", "Pan", "t:pan"], ["walk", "Walk", "t:walk"], 0,
     at("t3d"), at("txy"), at("txz"), at("tyz"), ["tnv", "Set Named View (no named views in this model)", ""], at("rot"), at("persp"), 0, at("up"), at("down"), 0, at("showall"), at("dispopt"), 0, at("loads"), "gap",
@@ -8154,7 +8157,7 @@ function modelerMenus(m) {
   // Analyze and Design as the program has them (Ahmed 2026-11-27, every form): its option forms first, then the checks and
   // the Run; each design's View/Revise Preferences (its code and the code's items) above the results.
   const fm = hm.forms || {designs: [], analysis: []};
-  m.Analyze = etnOn() ? etnAnalyzeMenu(fm) : program === "safe" ? safeAnalyzeMenu(fm) : [...fm.analysis.map((f, i) => [f.item, "m:pform:" + i]), ["Set Load Cases to Run...", "m:runCases"], 0, ...(m.Analyze || [])];
+  m.Analyze = etnOn() ? etnAnalyzeMenu(fm) : program === "safe" ? safeAnalyzeMenu(fm) : [...fm.analysis.map((f, i) => [f.item, "m:pform:" + i]), ["Set Load Cases to Run...", "m:runCases"], 0, ...(window.cpmLive && program === "sap2000" ? sapAnalyzeItems() : []), ...(m.Analyze || [])];
   // Options as the program has them: Preferences (Dimensions/Tolerances, Graphics), Colors (Display, Output) and
   // Miscellaneous Options, then the Engine's own view options.
   const of = fm.options || [];
@@ -8703,7 +8706,7 @@ async function dmSection(what, name, fam) {
     for (const [section, list] of by) { const j = await hmRun("set_section", {frames: list, section}, true); if (!j.ok) return formError(d, j.error); }
     d.close(); hmSay(done); };
   const box = (text, ok, body) => dialog(progLabel(program), `<p style="max-width:380px;white-space:pre-wrap">${esc(text)}</p>${body || ""}`, ok ? [["OK", ok], ["Cancel"]] : [["OK"]], {width: 420});
-  if (what === "reset") return box(`Reset the design section of every ${members} member to its last analysis section? The members keep their sections, and the ${name.toLowerCase()} results are deleted, as they are of the design sections.`, () => { for (const t of dmTables(fam)) delete engine.res.tables[t]; hmSay(`${name}: design sections reset to the last analysis.`); });
+  if (what === "reset") return box(`Reset the design section of every ${members} member to its last analysis section? The members keep their sections, and the ${name.toLowerCase()} results are deleted, as they are of the design sections.`, () => { dmDelete(fam); hmSay(`${name}: design sections reset to the last analysis.`); });
   if (!picked.length) return hmSay(`Select the ${members} members first.`, true);
   if (what === "null") {
     const auto = picked.filter(n => lists.has(of(n))), left = auto.filter(n => !sections.includes(designed.get(n)));
@@ -8726,7 +8729,12 @@ async function dmSection(what, name, fam) {
     const j = await hmRun("assign_frame_data", {objects: picked, tables: dmCopied.tables}, true); if (!j.ok) return formError(d, j.error);
     give(d, new Map([[dmCopied.section, picked]]), `Design pasted on ${picked.length} beam${picked.length === 1 ? "" : "s"}.`); })(); return false; });
 }
-const dmTables = fam => Object.keys((engine.res || {}).tables || {}).filter(t => famOf(t) === fam);
+// A design's own result tables, and all of them taken off the model shown (Delete Design Results): the colours and lists follow.
+const dmOf = (table, fam) => { const f = famOf(table); return !!f && (f === fam || (fam === "pier" && f === "spandrel") || (fam === "slab" && f === "punching")); };
+function dmDelete(fam) {
+  for (const t of [(engine.res || {}).tables, (P || {}).tables]) for (const n of Object.keys(t || {})) if (dmOf(n, fam)) delete t[n];
+  readRatios(); buildTree(); draw();
+}
 // SAP2000's Design menu. No picture of it is among the captures, so its items follow ETABS's own (the same platform) and SAP2000's own
 // tables, and its order and words are not proven (docs/NOT-PROVEN.md).
 function sapDesignMenu(fm) {
@@ -8747,7 +8755,7 @@ function sapDesignMenu(fm) {
 async function etgAct(s) {
   const [what, kind] = s.split(":"), d = ((hm.forms || {}).designs || []).find(x => x.design === kind), name = d ? d.name : "Frame Design", fam = etgFam[kind] || "";
   const box = (text, buttons) => dialog(progLabel(program), `<p style="max-width:380px;white-space:pre-wrap">${esc(text)}</p>`, buttons || [["OK"]], {width: 420});
-  const famResults = () => Object.values(((engine.res || {}).tables) || (P ? P.tables : {}) || {}).filter(t => t && t.name && new RegExp(({steel: "^Steel (Frame )?Design", concrete: "^Concrete (Beam|Column|Frame)", composite: "^Composite Beam", compcol: "^Composite Column", joist: "^Steel Joist", pier: "^Shear Wall|^Pier|^Spandrel"})[fam] || "^$", "i").test(t.name));
+  const famResults = () => Object.entries(((engine.res || {}).tables) || (P ? P.tables : {}) || {}).filter(([n]) => dmOf(n, fam)).map(([, t]) => t);
   switch (what) {
     case "pref": return etgPrefs(kind);
     case "punching": return etgPunching();
@@ -8767,7 +8775,7 @@ async function etgAct(s) {
       // <family> Design" with Strength and Deflection tabs (steel frame), Choose Combinations, List of Combinations,
       // Design Combinations, », « and Show... (greyed until a combination is picked).
       await hmDefs();
-      const groupsAll = ["All", ...((hm.defs || {}).groups || (P && P.model.groups) || []).map(g => g.name || g).filter(g => !/^all$/i.test(g))];
+      const groupsAll = ["All", ...(((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(g => !/^all$/i.test(g))];
       const combos = ((hm.defs || {}).combinations || []).map(c => c.name || c);
       const now = ((await dmRead()).designs || {})[kind] || {combinations: {Strength: []}, groups: []};
       const tabs = what === "groups" ? [["Design Groups", ""]] : Object.keys(now.combinations).map(t => ["Design Combinations", t]);
@@ -8797,7 +8805,7 @@ async function etgAct(s) {
       return box(diff.length ? `${diff.length} members have a design section different from their analysis section.` : "All members have the same analysis and design sections."); }
     case "passed": { const t = famResults(); const rows = t.flatMap(x => (x.rows || []).map(r => Object.fromEntries((x.fields || []).map((f, i) => [f, r[i]])))); const bad = rows.filter(r => /fail|o\/s|overstress|not ok/i.test(Object.values(r).join(" ")));
       return box(bad.length ? `${bad.length} ${name.replace(/ Design$/, "")} members failed.` : `All ${name.replace(/ Design$/, "").toLowerCase()} members passed the design check.`); }
-    case "delete": return box(`Delete all ${name.toLowerCase()} results?`, [["OK", () => { if (engine.res && engine.res.tables) for (const t of famResults()) delete engine.res.tables[t.name]; hmSay(`${name} results deleted.`); }], ["Cancel"]]);
+    case "delete": return box(`Delete all ${name.toLowerCase()} results?`, [["OK", () => { dmDelete(fam); hmSay(`${name} results deleted.`); }], ["Cancel"]]);
     case "resetOver": return box(`Reset all ${name.toLowerCase()} overwrites to their default values?`, [["OK", async () => { await hmDefs(); const tables = ((d || {}).overwrites || []).filter(t => !/^Shear Wall (Pier|Spandrel)/.test(t)), names = (typeof frames !== "undefined" ? frames : []).map(f => f.name);
       if (tables.length && names.length) await hmRun("assign_frame_data", {objects: names, tables: Object.fromEntries(tables.map(t => [t, []]))}, true); hmSay(`${name}: all overwrites reset.`); }], ["Cancel"]]);
     case "null": case "change": case "reset": case "copy": case "paste": return dmSection(what, name, fam);
@@ -9972,6 +9980,12 @@ async function safeModelingForm() {
       return submit(d, "define_table_rows", {table: safeKeptT(t), name: "", rows: [v]}, () => hmSay("Advanced Modeling Options: set."));
     }], ["Cancel"]], {width: 470});
 }
+// SAP2000's Model-Alive, merged results and what the last run said, as ETABS's Analyze menu has them (the same solver and platform).
+// No picture of SAP2000's own Analyze menu yet, so the order and words are not proven; Modify Undeformed Geometry waits for its picture.
+function sapAnalyzeItems() {
+  const ran = !!etn.last;
+  return [["Model-Alive", "m:etn:alive"], ["Merge Analysis Results...", "m:etn:merge"], 0, ["Show Analysis Messages...", "m:etn:messages", "", !ran], ["Show Last Run Details...", "m:etn:log", "", !ran], 0];
+}
 function etnAct(a) {
   if (a === "snapOnly") { hm.snapOnly = !hm.snapOnly; return hmSay(hm.snapOnly ? "Draw Using Snap Only is on: a click away from a grid crossing, joint or grid line draws nothing." : "Draw Using Snap Only is off."); }
   if (a === "alive") { etn.alive = !etn.alive; return hmSay(etn.alive ? "Model Alive is on: the model is analysed again after each change." : "Model Alive is off."); }
@@ -9995,12 +10009,12 @@ function etnAct(a) {
 const etnChanges = (tool, args) => !(tool === "set_program_form" && args && /^(Options - |Miscellaneous Options|Preferences - Graphics)/.test(args.table || "")) && /^(define_|assign_|add_|delete_|draw_|set_section|set_loads?|set_lateral|set_program_form|set_slab|set_punching|set_load_cases|reshape_|move_|replicate_|divide_|edit_model_text|import_tables|frame_section_to_sd|undo$|redo$)/.test(tool);
 function etnLocked(tool, args) {
   if (!(hm.userLock || engine.running) || !etnChanges(tool, args)) return false;
-  dialog("ETABS", `<p style="max-width:380px">${engine.running ? "The model is locked while it runs. Wait for the run to end, or cancel it, to change it." : "The model is locked. Unlock it first (Analyze &gt; Unlock Model) to change it."}</p>`, [["OK"]], {width: 420});
+  dialog(progLabel(program), `<p style="max-width:380px">${engine.running ? "The model is locked while it runs. Wait for the run to end, or cancel it, to change it." : "The model is locked. Unlock it first (Analyze &gt; Unlock Model) to change it."}</p>`, [["OK"]], {width: 420});
   return true;
 }
-// Model Alive: after each change the model is analysed again (a run of the analysis only, as ETABS's Model Alive).
+// Model Alive: after each change the model is analysed again (a run of the analysis only, as the program's own Model Alive).
 function etnChanged(tool, args) {
-  if (!etn.alive || !etnOn() || !etnChanges(tool, args) || !window.cpmLive) return;
+  if (!etn.alive || !etnChanges(tool, args) || !window.cpmLive) return;
   clearTimeout(etn.aliveTimer);
   etn.aliveTimer = setTimeout(() => { if (!etn.running) engineStart({analyse: true, kinds: [], selected: [], keep_open: false, stop_on_errors: true}); }, 1500);
 }

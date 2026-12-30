@@ -1049,7 +1049,7 @@ static class ExtrasTests
         yield return ("extras: ETABS Design Select Design Groups and Design Load Combinations Selection as pictured (Design 14-16)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            foreach (var part in new[] { "const groupsAll = [\"All\",", "dialog(what === \"groups\" ? name.replace(/ Design$/, \"\") : `Design Load Combinations Selection - ${name}`", "[[\"Design Combinations\", \"Strength\"], [\"Deflection Combinations\", \"Deflection\"]]",
+            foreach (var part in new[] { "const groupsAll = [\"All\",", "dialog(what === \"groups\" ? name.replace(/ Design$/, \"\") : `Design Load Combinations Selection - ${name}`", "Object.keys(now.combinations).map(t => [\"Design Combinations\", t])",
                 "\"Choose Groups\" : \"Choose Combinations\"", "\"List of Groups\" : \"List of Combinations\"", "<button type=\"button\" data-show=\"${i}\" disabled>Show...</button>" })
                 Check(html.Contains(part, StringComparison.Ordinal), "the design selection forms lack " + part);
         });
