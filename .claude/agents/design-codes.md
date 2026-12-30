@@ -27,7 +27,7 @@ factor from one edition to another; never "round" a code value.
 
 ## Where the values come from
 
-1. The printed code, in Mahmoud's library on his PC: `C:\Users\maabdelwahab\Documents\Claude\Code-Database`
+1. The printed code, in Mahmoud's library on his PC: `%USERPROFILE%\Documents\Claude\Code-Database`
    (every clause, table and caption of the code PDFs in `Documents\Claude\REF`, with its page). Codes held, by key:
    `ASCE7` = ASCE/SEI 7-16, `ACI318` = ACI 318M-19, `ACI318-25` = ACI CODE-318-25 (SI), `ASCE41` = 41-17,
    `ACI350` = 350M-20, plus SBC 301/304/305/306-CR-24, DBC 2021, UFC 4-023-03, PCI. How to read it:
