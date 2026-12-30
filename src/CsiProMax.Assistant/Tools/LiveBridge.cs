@@ -508,6 +508,7 @@ public static class LiveBridge
     internal static void PutTables(ICsiLink live, Dictionary<string, string> tables)
     {
         var program = live.Program.Name;
+        foreach (var key in tables.Keys) EditableTables.NoDesignTargets(live, key);
         var refused = (string?)live.Raw("put the changed rows in", m =>
         {
             try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing staged */ }
