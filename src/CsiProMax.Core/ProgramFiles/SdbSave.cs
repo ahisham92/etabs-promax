@@ -538,6 +538,7 @@ public static partial class SdbSave
             else { plan.Add((what, step)); edits.Add(what); }
         foreach (var step in SapPlaces.Steps(file, placedBefore, placed)) { plan.Add(step); edits.Add(step.What); }
         if (relabels is { Count: > 0 }) { plan.InsertRange(0, relabels); edits.InsertRange(0, relabels.Select(x => x.What)); }
+        if (plan.Count > 0 && SafeVersions.NotWritten(file) is { } notWritten) return new Result(false, edits, [notWritten]);
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []) { Kept = kept };
 

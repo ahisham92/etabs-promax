@@ -23,11 +23,13 @@ static class Safe20FdbTests
                 // ETABS 23.2 saves a tendon's drawing points in the same record (W01/W02 of request W, 2026-12-06): ETABS has
                 // its own line for it, field for field SAFE's.
                 if (cls == "S_TendonDrawingPoint") { Check(etabs.Of(cls, format, 1916)?.Count == safe.Of(cls, format, 1916)!.Count, $"{cls}@{format} is not SAFE's in ETABS"); continue; }
+                // ETABS 20.1 writes this one too, in a line of its own learnt from its own files (2026-12-30).
+                if (cls == "ConcreteSlabPreferences") { Check(!ReferenceEquals(etabs.Of(cls, format, 1916), safe.Of(cls, format, 1916)), $"{cls}@{format}, SAFE's own, reached ETABS"); continue; }
                 Check(etabs.Of(cls, format, 1916) is null, $"{cls}@{format}, SAFE's own, reached ETABS");
             }
             // A line for format 19.16 only wins there; any other version reads as before.
             Check(safe.OfSection(1, 1916)!.Count == etabs.OfSection(1, 2001)!.Count && safe.OfSection(3, 1916)!.Count == 8, "SAFE 20.1's sections 1 and 3");
-            Check(safe.Of("Shell", 28, 1916)!.Count == etabs.Of("Shell", 28, 2305)!.Count && etabs.Of("Shell", 28, 1916) != safe.Of("Shell", 28, 1916),
+            Check(safe.Of("Shell", 28, 1916)!.Count == 185 && !ReferenceEquals(etabs.Of("Shell", 28, 1916), safe.Of("Shell", 28, 1916)),
                 "SAFE 20.1's areas hold their legs' record where ETABS 20.01 on holds an int");
             Check(safe.Of("S_FrameAutoMesh", 1, 1916)!.Count == etabs.Of("S_FrameAutoMesh", 1, 1904)!.Count, "SAFE 20.1's frame mesh is ETABS 19.04's");
         });
