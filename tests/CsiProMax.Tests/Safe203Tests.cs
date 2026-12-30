@@ -57,7 +57,8 @@ static class Safe203Tests
             new EdbEdits(model).AddLoadPattern("CPM SDL", 2);
             try { model.Write(); throw new Exception("a change was written into a version no save proves"); }
             catch (InvalidDataException ex) { Check(ex.Message.Contains("SAFE 20.2.0", StringComparison.Ordinal), ex.Message); }
-            Check(SafeVersions.NotWritten(Blank("20.01", "20.3.0")) is not null, "SAFE 20.3 is written though no save of its own proves it");
+            var real = new ProgramFile { Program = "SAFE", Version = "20.01", Version2 = "20.3.0" };
+            Check(SafeVersions.NotWritten(real) is null && SafeVersions.Is203(real) && !SafeVersions.Is203(known), "SAFE 20.3 is written, as SAFE 20.1 is");
         });
 
         yield return ("SAFE between two known versions: opened in the Engine with a note, its changes saved as the text file", () =>
@@ -91,6 +92,27 @@ static class Safe203Tests
             Check(said.Contains("(SAFE 20.2.0)", StringComparison.Ordinal) && said.Contains("What stopped it: ", StringComparison.Ordinal) && said.Contains("ConcreteSlabPreferences format 99", StringComparison.Ordinal) && said.Contains(".f2k", StringComparison.Ordinal), said);
         });
 
+        yield return ("a file CSI ProMax does not read is given only to the same or a newer version of its program", () =>
+        {
+            CsiInstall Safe(int major, int minor) => new($"SAFE {major}", "C:/S" + major, "C:/S/SAFE.exe", "C:/S/SAFEv1.dll", new Version(major, minor, 0));
+            Check(ProgramModelOpen.CanOpen([Safe(20, 1)], "20.3.0") is null && ProgramModelOpen.CanOpen([], "20.3.0") is null, "an older one was taken");
+            Check(ProgramModelOpen.CanOpen([Safe(20, 1), Safe(23, 1), Safe(22, 7)], "20.3.0")?.Name == "SAFE 23" && ProgramModelOpen.CanOpen([Safe(20, 3)], "20.3.0")?.Name == "SAFE 20", "the newest that can");
+        });
+
+        yield return ("SAFE run in another version: the text file keeps the model's own cases, and says which it cannot hold", () =>
+        {
+            var model = BlankFiles.SafeStart("route") ?? throw new Exception("no SAFE start");
+            model.LoadPatterns.Add(new() { Name = "CPM ONLY", Type = "Live" });
+            model.LoadCases.Add(new() { Name = "CPM MODES", Lines = [["TYPE", "\"Type22\""]] });
+            string Text() => CsiProMax.F2k.F2kWriter.Write(model).Text;
+            int Cases() => Text().Split('\n').Count(l => l.Contains("Name=\"CPM ONLY\"", StringComparison.Ordinal) && l.Contains("Linear Static", StringComparison.Ordinal));
+            model.OpenedFrom = null;
+            Check(Cases() == 1, "a pattern with no case, in a model of the Engine's own");
+            model.OpenedFrom = new() { Path = "a.FDB" };
+            Check(Cases() == 0, "a case the program's own file does not have was added");
+            Check(CsiProMax.F2k.F2kWriter.Write(model).Notes.Any(n => n.Contains("CPM MODES", StringComparison.Ordinal)), "the case left out is not named");
+        });
+
         if (Environment.GetEnvironmentVariable("CPM_SAFE203_FDB") is not { Length: > 0 } real) yield break;
         yield return ("SAFE 20.3 .FDB: a real model opens in the Engine whole and unchanged", () =>
         {
@@ -101,6 +123,38 @@ static class Safe203Tests
             var records = ProgramModel.Open(file);
             Check(opened.Model.LineAssigns.Count == records.Section(4).All("Frame").Count(), "beams");
             Check(opened.Model.AreaAssigns.Count == records.Section(4).All("Shell").Count(), "floors");
+            Check(opened.Model.Combos.Count == records.Section(6).All("Combo").Count() && opened.Model.Combos.Any(c => c.Auto), "a combination of the file is not listed");
+            Check(opened.Model.LoadCases.All(c => !(CsiProMax.Model.AnalysisDefs.CaseType(c)).StartsWith("Type", StringComparison.Ordinal)), "a load case has no name for its type");
+            var back = CsiProMax.F2k.F2kWriter.Write(opened.Model).Text;
+            Check(opened.Model.Combos.All(c => back.Contains(c.Name, StringComparison.Ordinal)) && back.Contains("Yes", StringComparison.Ordinal), "a combination is not in the .f2k");
+            // Changes saved into a copy of it: read back as the model, and named as not proven.
+            var copy = Path.Combine(Path.GetTempPath(), "cpm-safe203-" + Guid.NewGuid().ToString("N") + ".FDB");
+            File.Copy(real, copy);
+            try
+            {
+                var again = ProgramModelOpen.Open(copy).Model;
+                var unchanged = EdbSave.Save(copy, again, copy);
+                Check(unchanged.Refused.Count == 0, "unchanged: " + string.Join("; ", unchanged.Refused.Take(4)));
+                again.LoadPatterns.Add(new() { Name = "CPM SDL", Type = "Super Dead" });
+                again.Combos.Add(new() { Name = "CPM U1", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"" + again.LoadCases[0].Name + "\"", "SF", "1.4"]] });
+                // A beam and a floor beside the model, a support, and another section on a beam: the model has no support and no column to copy.
+                var beam = again.LineAssigns.First(x => x.Section is not null && again.Lines.First(l => l.Label == x.Label).Kind == CsiProMax.Model.LineKind.Beam);
+                var floor = again.AreaAssigns.First(x => x.Section is not null && again.Areas.First(o => o.Label == x.Label).Kind == CsiProMax.Model.AreaKind.Floor);
+                var (x0, y0) = (again.Points.Max(p => p.X) + 100, again.Points.Max(p => p.Y) + 100);
+                foreach (var (n, dx, dy) in new[] { ("99011", 0d, 0d), ("99012", 200, 0), ("99013", 200, 200), ("99014", 0, 200) }) again.Points.Add(new() { Name = n, X = x0 + dx, Y = y0 + dy });
+                again.Lines.Add(new() { Label = "B9001", Kind = CsiProMax.Model.LineKind.Beam, PointI = "99011", PointJ = "99012" });
+                again.LineAssigns.Add(new() { Label = "B9001", Story = beam.Story, Section = beam.Section, Extra = [.. beam.Extra.Select(l => l.ToList())] });
+                again.Areas.Add(new() { Label = "F9001", Kind = CsiProMax.Model.AreaKind.Floor, PointNames = ["99011", "99012", "99013", "99014"], StoriesBelow = [0, 0, 0, 0] });
+                again.AreaAssigns.Add(new() { Label = "F9001", Story = floor.Story, Section = floor.Section, Extra = [.. floor.Extra.Select(l => l.ToList())] });
+                again.PointAssigns.First(p => p.Restraint is null).Restraint = "UX UY UZ";
+                floor.Section = again.ShellSections.First(x => x.Get("PROPTYPE") == "Slab" && x.Name != floor.Section).Name;
+                beam.Section = again.FrameSections.First(f => f.Name != beam.Section).Name;
+                var saved = EdbSave.Save(copy, again, copy);
+                Check(saved.Written, "not saved: " + string.Join("; ", saved.Refused.Take(6)));
+                Check(EdbSave.NotProvenSaid(saved.Edits, "SAFE", saved.Unproven).Contains("CPM SDL", StringComparison.Ordinal), "the change is not said to be not proven");
+                Check(ProgramModelOpen.Open(copy).Model.Combos.Count == again.Combos.Count, "the combinations after the save");
+            }
+            finally { File.Delete(copy); }
             Check(opened.Model.LoadPatterns.Count > 0 && opened.Model.LoadCases.Count > 0, "loads");
         });
     }

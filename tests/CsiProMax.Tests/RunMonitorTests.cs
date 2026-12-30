@@ -79,6 +79,11 @@ static class RunMonitorTests
                 Check(EngineRun.Differs(v22, "23.2.0") is { } down && down.Contains("23.2.0") && down.Contains("ETABS 22") && down.Contains("text file"), "an older version than the model is said");
                 Check(EngineRun.Differs(v23, "22.0.0") is { } up && up.Contains("text file"), "a newer one too");
                 Check(EngineRun.Differs(v23, "23.2.0") is null && EngineRun.Differs(null, "23.2.0") is null, "the same version: nothing said");
+                // The only version on the PC (nothing is picked): an older one never gets the newer file, a newer one opens it as before (Ahmed 2026-12-30).
+                Check(EngineRun.AsText(null, v22, "23.2.0") && !EngineRun.AsText(null, v23, "22.1.0") && EngineRun.AsText(v23, v23, "22.1.0") && !EngineRun.AsText(null, v23, "23.2.0") && !EngineRun.AsText(null, null, "23.2.0"), "when the text file goes in");
+                CsiInstall Safe(int major, int minor) => new($"SAFE {major}", "C:/CSI/S", "C:/CSI/S/SAFE.exe", "C:/CSI/S/SAFEv1.dll", new Version(major, minor, 0));
+                Check(EngineRun.AsText(null, Safe(20, 1), "20.3.0") && !EngineRun.AsText(null, Safe(23, 1), "20.3.0"), "a SAFE 20.3 model in SAFE 20.1 and in SAFE 23");
+                Check(EngineRun.Differs(Safe(22, 7), "23.01") is null && EngineRun.Differs(Safe(20, 1), "23.01") is { } old && old.Contains("22.7.0"), "SAFE 22.7's own file says 23.01, its file format");
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });

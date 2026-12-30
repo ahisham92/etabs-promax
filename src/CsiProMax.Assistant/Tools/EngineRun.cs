@@ -321,10 +321,19 @@ public static class EngineRun
             // restarted while it read them; running the unchanged model again only reads them back). Its files are kept.
             var analysedCopy = meshed is not null && stamp is not null && AnalysedStampOf(folder, copyName!) == stamp;
             if (copyName is not null && !analysedCopy) foreach (var line in ClearCopy(folder, copyName, meshed is null ? null : [meshed, MeshStampFile(folder, copyName)])) lock (Gate) Lines.Add(line);
+            // The version this run starts in, also when it is the only one installed, and whether the model's own file is of no use to it.
+            var runsIn = RunsIn(program);
+            var asText = AsText(CsiInstalls.Chosen(program), runsIn, _model!.Model.ProgramVersion);
+            // The text file lacks some of the model it was opened from: a newer version opens a copy of the file itself, whole, with the edits in it.
+            if (asText && _model.NotInText.Count > 0 && !AsText(null, runsIn, _model.Model.ProgramVersion) && (SourceToRunFrom(_model.Model, program) ?? EditedSource(_model.Model, program)) is not null)
+            {
+                asText = false;
+                lock (Gate) Lines.Add($"{runsIn!.Label} is newer than the model, and the text file does not hold all of it, so it opens a copy of the model's own file.");
+            }
             if (meshed is not null) Say($"Opening the copy an earlier run of this same model left in {program.Name}, with its mesh already built ({Path.GetFileName(meshed)})");
             // A model opened from the engineer's own .EDB and not changed since: the run starts from a copy of that file,
             // with the mesh ETABS saved in it (Ahmed 2026-11-28: "if the mesh is created why it is not saved").
-            if (meshed is null && copyName is not null && Differs(CsiInstalls.Chosen(program), _model!.Model.ProgramVersion) is null && SourceToRunFrom(_model!.Model, program) is { } source
+            if (meshed is null && copyName is not null && !asText && SourceToRunFrom(_model!.Model, program) is { } source
                 && SeedCopy(source, Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program))) is { } seeded)
             {
                 meshed = seeded;
@@ -335,14 +344,14 @@ public static class EngineRun
             // edits into a copy of it itself, with no import (Ahmed 2026-12-05 "proceed accordingly": the Engine works on
             // the .EDB directly; another version keeps the text file). Anything the writer does not make is named and the
             // text file goes in, as before.
-            if (meshed is null && copyName is not null && Differs(CsiInstalls.Chosen(program), _model!.Model.ProgramVersion) is null
+            if (meshed is null && copyName is not null && !asText
                 && EditedSource(_model!.Model, program) is { } toEdit)
             {
                 var (written, said) = EditIntoCopy(program, toEdit, _model!.Model, Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)));
                 lock (Gate) Lines.AddRange(said);
                 // A SAP2000 .SDB in its own version has no text-file route (Ahmed 2026-12-05 11:21 Cairo: same-version work
                 // goes into the program's file directly, with nothing missing): what the writer does not make stops the run.
-                if (written is null && program == CsiProgram.Sap2000) { Fail(said.Count > 0 ? said[0].Replace(", so the model goes in as its text file.", ", so the run is not started.") : $"The changes could not be written into a copy of {Path.GetFileName(toEdit)}, so the run is not started."); return; }
+                if (written is null && program == CsiProgram.Sap2000 && Differs(runsIn, _model!.Model.ProgramVersion) is null) { Fail(said.Count > 0 ? said[0].Replace(", so the model goes in as its text file.", ", so the run is not started.") : $"The changes could not be written into a copy of {Path.GetFileName(toEdit)}, so the run is not started."); return; }
                 if (written is not null)
                 {
                     meshed = written;
@@ -350,7 +359,8 @@ public static class EngineRun
                 }
                 // What the file writer does not make yet goes into a copy of the engineer's file through the program's
                 // own tables once it has opened it (Ahmed 2026-12-05: no text file import for the same version).
-                else if (SeedCopy(toEdit, Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program))) is { } seededForTables)
+                // Another version than the file's takes the text file instead, with its import messages in the notice (Ahmed 2026-12-30).
+                else if (Differs(runsIn, _model!.Model.ProgramVersion) is null && SeedCopy(toEdit, Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program))) is { } seededForTables)
                 {
                     meshed = seededForTables;
                     tablesFrom = toEdit;
@@ -406,6 +416,13 @@ public static class EngineRun
                 lock (Gate) Lines.Add(said);
                 mon.Notice(said);
             }
+            // The same for what the text file itself could not say, when it is what went in (a response spectrum case of SAFE's, 2026-12-30).
+            if (meshed is null && _model!.NotInText is { Count: > 0 } unsaid)
+            {
+                var said = $"NOT IN THE TEXT FILE {program.Name} got: " + string.Join(" | ", unsaid.Take(8)) + (unsaid.Count > 8 ? $" | and {unsaid.Count - 8} more" : "");
+                lock (Gate) Lines.Add(said);
+                mon.Notice(said);
+            }
             // The version this copy is saved by, so a later run in another version does not open it again (SavedByOther).
             if (copyName is not null) KeepVersion(folder, copyName, CsiInstalls.Chosen(program));
             // The engineer's real model may take hours; Cancel Run stops it (the scratch link's 10 minutes gave Ahmed's run up).
@@ -423,7 +440,7 @@ public static class EngineRun
             // Another version than the model's, newer or older: the model went in as its text file (the Engine's export,
             // that version's import), and the run goes on with a notice saying so and what the program said on the import
             // (Ahmed 2026-12-04: "with giving the user a notification about that").
-            if (mustAnalyse && meshed is null && CsiInstalls.Chosen(program) is { } other2 && Differs(other2, _model!.Model.ProgramVersion) is { } differs)
+            if (mustAnalyse && meshed is null && runsIn is { } other2 && Differs(other2, _model!.Model.ProgramVersion) is { } differs)
             {
                 Notices(mon, window);
                 var messages = ImportMessages(window);
@@ -1430,9 +1447,24 @@ public static class EngineRun
     /// </summary>
     internal static string? Differs(CsiInstall? install, string? modelVersion)
     {
-        if (install?.Number is not { } now || CsiInstalls.ModelVersion(modelVersion) is not { } saved || Major(now) == Major(saved)) return null;
+        if (install?.Number is not { } now || SavedIn(install, modelVersion) is not { } saved || Major(now) == Major(saved)) return null;
         return $"The model is from version {saved.ToString(3)} and runs in {install.Label}, so it goes in as its text file, exported by the Engine and imported by {install.Label}.";
     }
+
+    /// <summary>The version a model was last saved by. SAFE 22.7's own file says 23.01, its file format, which the Engine keeps as the model's version.</summary>
+    static Version? SavedIn(CsiInstall install, string? modelVersion) =>
+        install.Name.StartsWith(CsiProgram.Safe.Name, StringComparison.OrdinalIgnoreCase) && modelVersion?.Trim() == "23.01" ? new Version(22, 7, 0) : CsiInstalls.ModelVersion(modelVersion);
+
+    /// <summary>The version a run of this program starts in: the one chosen, or the only one installed; null when it cannot be told.</summary>
+    static CsiInstall? RunsIn(CsiProgram program) => CsiInstalls.Chosen(program) ?? (InstallsOf(program) is [var only] ? only : null);
+
+    /// <summary>
+    /// True when the model goes in as its text file whatever its own file is: a version picked among several that is not the
+    /// model's, or the only one installed when it is older than the model, as no CSI program opens a newer version's file (Ahmed
+    /// 2026-12-30: a SAFE 20.3 model on a PC with SAFE 20.1 only). A newer one alone on the PC still opens a copy of the file itself.
+    /// </summary>
+    internal static bool AsText(CsiInstall? chosen, CsiInstall? runsIn, string? modelVersion) =>
+        Differs(chosen, modelVersion) is not null || Differs(runsIn, modelVersion) is not null && runsIn!.Number < SavedIn(runsIn, modelVersion);
 
     /// <summary>The versions of the program installed here (empty when they cannot be listed).</summary>
     private static IReadOnlyList<CsiInstall> InstallsOf(CsiProgram program)

@@ -238,7 +238,7 @@ public static class EdbSafeValues
     }
 
     /// <summary>False for a floor cracking record of another format than SAFE 20.1's (SAFE 22.7's has two fields more): it stays beside the file.</summary>
-    static bool Holds(ProgramModel file, string table) => table == CrackedCase ? file.Section(6).All("CrackSec").Any(k => k.Format == 4)
+    static bool Holds(ProgramModel file, string table) => table == CrackedCase ? file.Section(6).All("CrackSec").Any(k => k.Format is 4 or 5)
         : !table.StartsWith(Sections, StringComparison.Ordinal) || table is Sections + "Concrete Tee" or Sections + "Concrete L" || ColumnShapes.ContainsValue(table[Sections.Length..]);
 
     /// <summary>The model's rows with only the fields the file has a place for, and none at its default.</summary>

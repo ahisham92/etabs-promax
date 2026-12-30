@@ -21,6 +21,7 @@ public static class ProgramModelOpen
     public static Result Open(string path, Action<string>? say = null)
     {
         if (ReadItself(path, out var why, say) is { } own) return own;
+        if (ThroughNewer(path, say) is { } saved) return saved;
         // A SAP2000 .SDB is read by CSI ProMax itself only (Ahmed 2026-12-05: the Engine works on the .SDB directly).
         if (Path.GetExtension(path).Equals(".sdb", StringComparison.OrdinalIgnoreCase))
             throw new EtabsException($"{Path.GetFileName(path)} could not be read by CSI ProMax itself (a {CsiProgram.Sap2000.Name} file older than version 20, or a record it does not know yet). Open it in {CsiProgram.Sap2000.Name} and export its .s2k to open it in the Engine.");
@@ -68,6 +69,7 @@ public static class ProgramModelOpen
             // 22.7 file 2 has Case-1 to Case-3 set not to run, and every save into it was refused for "load case Case-1:
             // run" (SAFE every-command test on main, Ahmed 2026-12-17).
             CsiProMax.ProgramFiles.EdbSave.TakeNotRun(model, records);
+            CsiProMax.ProgramFiles.EdbModel.TakeAutoCombinations(model, file);
             // A concrete column's bars by name, which the text it is read from has no place for (2026-12-23).
             CsiProMax.ProgramFiles.EdbSave.TakeColumnBars(model, records);
             CsiProMax.ProgramFiles.EdbSave.TakeMaterialValues(model, records);
@@ -122,6 +124,56 @@ public static class ProgramModelOpen
         model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model) };
         say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {CsiProgram.Sap2000.Name} window");
         return new Result(model, [$"{Path.GetFileName(path)} ({CsiProgram.Sap2000.Name} {file.Version}) was read by CSI ProMax itself; saving writes the changes into it, and a run in that version takes them straight into a copy of it.", .. new[] { aside }.Where(x => x.Length > 0)]);
+    }
+
+    /// <summary>The newest installed version that can open a file of <paramref name="version"/>: the same or a newer one; null when there is none.</summary>
+    internal static CsiInstall? CanOpen(IReadOnlyList<CsiInstall> installs, string version) =>
+        CsiInstalls.ModelVersion(version) is { } saved ? installs.Where(i => i.Number is { } n && new Version(n.Major, n.Minor) >= new Version(saved.Major, saved.Minor)).MaxBy(i => i.Number) : null;
+
+    /// <summary>
+    /// A SAFE or SAP2000 file CSI ProMax does not read itself, when the same or a newer version of the program is on this PC
+    /// (Ahmed 2026-12-30: "i have a safe version new one why it is not opening in the engine"): that program opens a copy in the
+    /// background and saves it as its own version's file, which is read whole. The engineer's file is only read. Null when there is
+    /// no such version here, or it did not work, and the refusal is said as before. ETABS's own route is OpenInProgram. // ETABS itself
+    /// </summary>
+    static Result? ThroughNewer(string path, Action<string>? say)
+    {
+        var program = IsSafe(path) ? CsiProgram.Safe : Path.GetExtension(path).Equals(".sdb", StringComparison.OrdinalIgnoreCase) ? CsiProgram.Sap2000 : null;
+        if (program is null) return null;
+        var was = CsiInstalls.Chosen(program);
+        var folder = Path.Combine(Path.GetTempPath(), "CsiProMax", "open " + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+        try
+        {
+            var file = CsiProMax.ProgramFiles.ProgramFile.Read(path);
+            var version = program == CsiProgram.Safe ? CsiProMax.ProgramFiles.SafeVersions.Name(file) : file.Version;
+            var installs = CsiInstalls.Of(program);
+            if (CanOpen(installs, version) is not { } install) return null;
+            if (installs.Count > 1) CsiInstalls.Choose(program, install);
+            Directory.CreateDirectory(folder);
+            var copy = Path.Combine(folder, Path.GetFileName(path));
+            File.Copy(path, copy, overwrite: true);
+            File.SetAttributes(copy, FileAttributes.Normal);
+            say?.Invoke($"CSI ProMax does not read this {program.Name} {version} file itself, so {install.Label} opens a copy of it in the background");
+            var ctx = new FieldContext(program, Path.Combine(folder, "saved"), new OfflineEtabs());
+            Directory.CreateDirectory(ctx.Folder);
+            string saved;
+            using (var window = ScratchProgram.Start(program, ctx, copy))
+            {
+                if (window is null) return null;
+                saved = window.ModelPath;
+                window.Close();
+            }
+            if (!File.Exists(saved) || ReadItself(saved, say) is not { } read) return null;
+            // The copy goes, so the model is one with no file of its own yet: it is saved, and run, as its text file.
+            read.Model.OpenedFrom = null;
+            return new Result(read.Model, [$"{Path.GetFileName(path)} ({program.Name} {version}) was opened by {install.Label} and read from the copy it saved. Your file was not changed; changes are saved as a new model."]);
+        }
+        catch (Exception ex) when (ex is EtabsException or FieldCheckException or IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException) { return null; }
+        finally
+        {
+            CsiInstalls.Choose(program, was);
+            try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>The file opened in the program, hidden, as before: for files CSI ProMax cannot read itself.</summary>

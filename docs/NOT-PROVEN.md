@@ -299,6 +299,23 @@ Proven since, by SAFE 20.1's own two saves of its forms (Ehab's `last-values-1` 
 - Rigid Diaphragm At Top, Ignore Vertical Offsets.
 - A long term crack with creep and shrinkage from the material, its age, aging, tolerance and iterations.
 
+## SAFE 20.3's own file (.FDB)
+
+Written since 2026-12-30 as SAFE 20.1's file is. We have models of SAFE 20.3, but no save of SAFE's with one change in it, so **every** change
+to one is said to be not proven. What it rests on:
+
+- All but eight kinds of record have SAFE 20.1's format number. A changed file whose record is in a format SAFE 20.3 does not keep it in is not written.
+- Fourteen kinds of change were saved into a real model and read back the same: a load pattern, a combination made and one deleted, slab and wall
+  thickness, a material, a floor made, deleted and given another slab, a beam made, deleted and given another section, a floor load, a support.
+- A floor ETABS exported has no support, no column and the loads from above in the same case. A new support, beam and pattern are made from what it does have.
+
+What a save would show: each of these made in SAFE 20.3, one a file.
+
+## A Run in another version, by text file
+
+Built 2026-12-30, run in no program yet. The Run's lines name what the text file could not say. For SAFE that is the modal cases with ETABS's modes
+and the response spectrum cases: no .f2k with one was seen. A newer SAFE opens a copy of the .FDB itself instead, with nothing left out.
+
 ## SAP2000 26.3's files and windows
 
 Built from SAP2000's own help on 2026-12-23, then compared the same day with SAP2000's own files of one model (SF1: frames,
