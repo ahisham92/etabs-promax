@@ -575,8 +575,9 @@ public static class F2kWriter
                 hyper.Add((c.Name, c.Lines.Select(l => E2kText.Value(l, "HYPERSTATICCASE")).FirstOrDefault(v => v is not null) ?? "",
                     c.Lines.Select(l => E2kText.Value(l, "HYPERSTATICSUPPORT")).FirstOrDefault(v => v is not null) ?? "Springs", c.Lines.Select(l => Num(E2kText.Value(l, "HYPERSTATICSF"))).FirstOrDefault(v => v is not null) ?? 1));
         }
-        // A pattern with no case of its own (an older model) still gets its linear static case, as SAFE makes one.
-        foreach (var p in m.LoadPatterns.Where(p => !m.LoadCases.Exists(c => c.Name == p.Name))) statics.Add((p.Name, [(p.Name, 1)]));
+        // A model with no static case at all (an older one) gets one for each pattern, as SAFE makes them. A pattern whose case the
+        // engineer deleted stays without: the case came back in the file (random edits, 2026-12-30).
+        if (!F2kSource.Has(m) && statics.Count == 0) foreach (var p in m.LoadPatterns.Where(p => !m.LoadCases.Exists(c => c.Name == p.Name))) statics.Add((p.Name, [(p.Name, 1)]));
         // Nonlinear static cases (SAFE's cracked and long-term analyses run in them; Convert Combos to Nonlinear Cases makes
         // them), in the fields of ETABS 23.2's "Load Case Definitions - Nonlinear Static" table, which SAFE shares. Before,
         // they were left out of the file (ETABS objects thread, 2026-12-04). The SAFE field test brings back SAFE's own rows.

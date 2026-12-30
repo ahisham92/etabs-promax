@@ -80,6 +80,15 @@ static class SafeFormOptionsTests
             finally { Directory.Delete(folder, true); }
         });
 
+        yield return ("safe form options: a load case deleted while its pattern stays is not back in the .f2k", () =>
+        {
+            var file = Path.Combine(SourceText.Root(), "tests", "CsiProMax.Tests", "samples", "safe-PT-SL-v23.f2k");
+            var m = F2kReader.Read(File.ReadAllText(file)).Model;
+            Check(m.LoadCases.RemoveAll(c => c.Name == "Dead") == 1 && m.LoadPatterns.Exists(p => p.Name == "Dead"), "the sample has no case Dead");
+            var back = F2kReader.Read(F2kWriter.Write(m).Text).Model;
+            Check(!back.LoadCases.Exists(c => c.Name == "Dead") && back.LoadCases.Exists(c => c.Name == "Live") && back.LoadPatterns.Exists(p => p.Name == "Dead"), "the cases read back: " + string.Join(", ", back.LoadCases.Select(c => c.Name)));
+        });
+
         yield return ("safe form options: OK on a material nobody changed keeps every digit of its values", () =>
         {
             var m = new StructuralModel { Target = ProgramOptions.Safe };
