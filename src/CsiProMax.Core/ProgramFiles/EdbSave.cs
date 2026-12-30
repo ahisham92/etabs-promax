@@ -1616,7 +1616,9 @@ public static partial class EdbSave
                 continue;
             }
             // A steel channel or tube by the values of the shape drawn alone (EdbEdits.AddSteelProfile, 2026-12-23).
-            if (f.Shape is "Steel Channel" or "Steel Tube" && (was.FrameSections.LastOrDefault(w => Rect(w) && (!names.Safe20 || outlined(w.Name))) ?? was.FrameSections.LastOrDefault()) is { } profileLike)
+            // On a SAFE file the copy is of a concrete column: a beam rectangle after it in the list stopped the save (2026-12-30).
+            if (f.Shape is "Steel Channel" or "Steel Tube" && ((names.Safe20 || names.Safe227 ? was.FrameSections.LastOrDefault(w => Rect(w) && outlined(w.Name) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == "Column") : null)
+                ?? was.FrameSections.LastOrDefault(w => Rect(w) && (!names.Safe20 || outlined(w.Name))) ?? was.FrameSections.LastOrDefault()) is { } profileLike)
             {
                 var tube = f.Shape == "Steel Tube";
                 if (f.Number("D") is not { } pd || f.Number("B") is not { } pb || f.Number("TF") is not { } ptf || f.Number("TW") is not { } ptw) { No($"frame section {f.Name} ({f.Shape})"); continue; }
@@ -3652,7 +3654,8 @@ public static partial class EdbSave
         {
             // Define > Load Cases > Hyperstatic (request 12, H01): a base case the file has, scale 1, on springs.
             var (baseCase, sf, support) = Hyperstatic(c);
-            if (baseCase is null || sf != 1 && now.Target != "safe" || support is not (null or "Springs") && !(support == "Restraints" && now.Target == "safe") || was.LoadCases.All(x => x.Name != baseCase) && now.LoadPatterns.All(p => p.Name != baseCase))
+            if (baseCase is null || sf != 1 && now.Target != "safe" || support is not (null or "Springs") && !(support == "Restraints" && now.Target == "safe") || was.LoadCases.All(x => x.Name != baseCase) && now.LoadPatterns.All(p => p.Name != baseCase)
+                && now.LoadCases.FindIndex(x => x.Name == baseCase) is var at && (at < 0 || at > now.LoadCases.FindIndex(x => x.Name == name))) // a base made in the same save is written before it (2026-12-30)
             { No($"{what} (base {baseCase ?? "none"}, scale {sf}, {support})"); return; }
             Do($"add hyperstatic case {name} of {baseCase}", e => e.AddHyperstaticCase(name, baseCase, sf, support == "Restraints"));
             return;
