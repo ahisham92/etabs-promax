@@ -67,7 +67,23 @@ public static class AssignTables
         ["Area Assignments - Wall Hinge - Auto Fiber PM3"] = ("area", [("HingeProp", "Hinge Property"), ("HingeType", "Hinge Type"), ("SaveFibResp", "Save Fiber Resp?")]),
         ["Area Assignments - Wall Hinges"] = ("area", [("AlignedWith", "Aligned With"), ("VertPM3", "Vertical PM3"), ("HorizPM3", "Horizontal PM3"), ("S11PM3", "S11 PM3"), ("S22PM3", "S22 PM3"), ("ShearMat", "Shear Material"), ("RotAngle", "Rotation Angle"), ("SaveFibResp", "Save Fiber Resp?")]),
         ["Area Assignments - Wall Hinge Reinforcement"] = ("area", WallHingeRebarFields()),
+        // Design > ... > Lateral Bracing and a composite beam's own stud sections, a row for each point or part of the frame (ETABS 23.2's
+        // tables, all importable; Ahmed 2026-12-30). No save of ETABS's shows them, so they travel as DesignKept says.
+        ["Steel Frame Lateral Bracing - Point"] = ("frame", PointBracing()), ["Steel Frame Lateral Bracing - Uniform"] = ("frame", UniformBracing()),
+        ["Composite Beam Construction Bracing - Point"] = ("frame", PointBracing()), ["Composite Beam Construction Bracing - Uniform"] = ("frame", UniformBracing()),
+        ["Composite Beam Strength Bracing - Point"] = ("frame", PointBracing()), ["Composite Beam Strength Bracing - Uniform"] = ("frame", UniformBracing()),
+        ["Composite Beam Additional Sections With Studs"] = ("frame", [.. UniformBracing().Where(f => f.Item1 != "Type"), ("NumStuds", "Number of Studs")]),
     });
+
+    private static (string, string)[] PointBracing() => [("Type", "Bracing Type"), ("DistType", "Distance Type"), ("RelDist", "Rel Distance"), ("AbsDist", "Abs Distance")];
+    private static (string, string)[] UniformBracing() => [("Type", "Bracing Type"), ("DistType", "Distance Type"), ("RelDistS", "Rel Dist Start"), ("RelDistE", "Rel Dist End"), ("AbsDistS", "Abs Dist Start"), ("AbsDistE", "Abs Dist End")];
+
+    /// <summary>The concrete shell design overwrites of an area (ETABS 23.2's one code, Eurocode 2-2004).</summary>
+    public const string ShellOverwrites = "Concrete Shell Overwrites - ";
+
+    /// <summary>A frame's bracing or stud section table, or an area's concrete shell overwrites: design input no save of ETABS's shows a
+    /// place for in its own file, so a whole row travels as DesignKept says.</summary>
+    public static bool IsDesignRows(string table) => table.StartsWith(ShellOverwrites, StringComparison.OrdinalIgnoreCase) || table.Contains(" Bracing - ", StringComparison.OrdinalIgnoreCase) || table.Equals("Composite Beam Additional Sections With Studs", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Design > ... > View/Revise Overwrites: each design code's overwrite table of the program (ETABS 23.2's and
@@ -77,7 +93,7 @@ public static class AssignTables
     {
         foreach (var target in new[] { ProgramOptions.Etabs, ProgramOptions.Sap2000 })
             foreach (var (table, fields) in ProgramForms.OverwriteCatalog(target))
-                tables[table] = (table == ProgramForms.SlabOverwrites ? "area" : "frame", fields.Select(f => (f.Key, f.Label)).ToArray());
+                tables[table] = (table == ProgramForms.SlabOverwrites || table.StartsWith(ShellOverwrites, StringComparison.Ordinal) ? "area" : "frame", fields.Select(f => (f.Key, f.Label)).ToArray());
         // SAP2000's own per-object tables (SapObjectTables), each field by SAP2000's own name.
         foreach (var (table, t) in SapObjectTables.Tables) tables[table] = (t.Kind, t.Fields.Select(f => (f, f)).ToArray());
         return tables;
@@ -205,7 +221,7 @@ public static class AssignTables
             if (!Tables.TryGetValue(table, out var t) || t.Kind != kind)
                 throw new ArgumentException($"There is no {kind} assignment table '{table}'. The tables: {string.Join(", ", Tables.Where(x => x.Value.Kind == kind).Select(x => x.Key))}.");
             var name = Tables.Keys.First(k => k.Equals(table, StringComparison.OrdinalIgnoreCase));
-            if (rows.Count > 1 && !ManyRows.Contains(name)) throw new ArgumentException($"'{name}' holds one row for an object, not {rows.Count}.");
+            if (rows.Count > 1 && !ManyRows.Contains(name) && (!IsDesignRows(name) || ProgramForms.IsOverwrite(name))) throw new ArgumentException($"'{name}' holds one row for an object, not {rows.Count}.");
             foreach (var row in rows)
                 foreach (var f in row.Keys)
                     if (!t.Fields.Any(x => x.Key.Equals(f, StringComparison.OrdinalIgnoreCase)))
@@ -233,6 +249,9 @@ public static class AssignTables
         }
         if (a.Tables is { Count: 0 }) a.Tables = null;
     }
+
+    /// <summary>An object's rows of a table; none when it has none.</summary>
+    public static IReadOnlyList<Dictionary<string, string>> Rows(Assign a, string table) => a.Tables?.GetValueOrDefault(table) ?? [];
 
     /// <summary>The first row of an object's table, or an empty one.</summary>
     public static IReadOnlyDictionary<string, string> Row(Assign a, string table) =>

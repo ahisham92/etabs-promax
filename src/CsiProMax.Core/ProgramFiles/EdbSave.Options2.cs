@@ -45,6 +45,9 @@ public static partial class EdbSave
     static void OptionWords(StructuralModel target)
     {
         if (EdbSafeValues.DofWords(target, LineValue(target, "ANALYSIS OPTIONS", "ACTIVEDOF")) is { } plate) PutLineValue(target, "ANALYSIS OPTIONS", E2kText.Quote(plate), "ACTIVEDOF");
+        // The form sends only the one that changed; the others are the model's own (2026-12-30: one unticked alone was refused).
+        if (target.DefinitionTables?.GetValueOrDefault(DofTable) is [var given] && LineValue(target, "ANALYSIS OPTIONS", "ACTIVEDOF") is { } had)
+            foreach (var k in DofNames) if (!given.ContainsKey(k)) given[k] = had.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains(k) ? "Yes" : "No";
         if (target.DefinitionTables?.GetValueOrDefault(DofTable) is [var dof] && DofNames.All(k => dof.GetValueOrDefault(k) is "Yes" or "No") && DofNames.Any(k => dof[k] == "Yes"))
             PutLineValue(target, "ANALYSIS OPTIONS", E2kText.Quote(string.Join(' ', DofNames.Where(k => dof[k] == "Yes"))), "ACTIVEDOF");
         if (target.DefinitionTables?.GetValueOrDefault(ToleranceTable) is [var tol] && E2kText.TryNumber(tol.GetValueOrDefault("MergeTol"), out var merge) && merge > 0)

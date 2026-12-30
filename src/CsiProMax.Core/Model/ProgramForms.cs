@@ -44,6 +44,7 @@ public static class ProgramForms
         (_, "composite") => ["Composite Beam Design Overwrites - "],
         (_, "composite_column") => ["Composite Column Design Overwrites - "],
         (_, "joist") => ["Steel Joist Design Overwrites - "],
+        (ProgramOptions.Etabs, "shell") => ["Concrete Shell Overwrites - "],
         (_, "shear_wall") => ["Shear Wall Pier Design Overwrites - ", "Shear Wall Spandrel Design Overwrites - "],
         _ => [],
     };
@@ -128,8 +129,12 @@ public static class ProgramForms
             new("joist", "Steel Joist Design", "Steel Joist Design Preferences - "),
             new("shear_wall", "Shear Wall Design", "Shear Wall Design Preferences - ", "WALL DESIGN PREFERENCES", "WALLPREFERENCE"),
             new("slab", "Concrete Slab Design", "Concrete Slab Design Preferences - ", SlabDefs.SlabPreferences, "CONCRETESLABPREFERENCE"),
+            new("shell", "Concrete Shell Design", "Concrete Shell Preferences - ", "CONCRETE SHELL DESIGN PREFERENCES", ShellWord),
         ],
     };
+
+    /// <summary>ETABS designs concrete shells by one code, so neither its text nor its form names it (Ahmed 2026-12-30).</summary>
+    internal const string ShellWord = "CONCRETESHELLPREFERENCE", EtabsShellCode = "Eurocode 2-2004"; // ETABS itself
 
     /// <summary>The Analyze menu's option forms of each program, as (menu item, table).</summary>
     public static IReadOnlyList<(string Item, string Table)> AnalysisForms(string target) => target switch
@@ -181,7 +186,7 @@ public static class ProgramForms
 
     /// <summary>True for a table of these forms (one row, no name to key it by).</summary>
     public static bool IsForm(string table) =>
-        table.Contains("Design Preferences - ", StringComparison.OrdinalIgnoreCase) || table.StartsWith("Preferences - ", StringComparison.OrdinalIgnoreCase)
+        table.Contains("Design Preferences - ", StringComparison.OrdinalIgnoreCase) || table.StartsWith("Concrete Shell Preferences - ", StringComparison.OrdinalIgnoreCase) || table.StartsWith("Preferences - ", StringComparison.OrdinalIgnoreCase)
         || table.StartsWith("Analysis Options", StringComparison.OrdinalIgnoreCase) || table.Equals("Active Degrees of Freedom", StringComparison.OrdinalIgnoreCase)
         || IsProgramSetting(table);
 
@@ -265,6 +270,7 @@ public static class ProgramForms
         if (m.Kept?.GetValueOrDefault(CodesKept)?.Find(r => r.GetValueOrDefault("Kind") == kind)?.GetValueOrDefault("Code") is { Length: > 0 } kept) return kept;
         var d = Designs(m.Target).FirstOrDefault(x => x.Kind == kind);
         if (d?.E2kHeading is null) return "";
+        if (d.E2kKeyword == ShellWord) return EtabsShellCode;
         return (m.Passthrough.Find(x => x.Heading == d.E2kHeading)?.Lines ?? []).Select(Tokenize).Where(t => t.Count > 0 && t[0] == d.E2kKeyword)
             .Select(t => Value(t, "CODE")).FirstOrDefault(c => c is not null) is { } inFile ? CodeOfFile(m.Target, kind, inFile) : "";
     }
@@ -292,7 +298,7 @@ public static class ProgramForms
         // ETABS keeps its composite walls' preferences by themselves, always by this code: picked for the walls, ETABS 23.2 kept
         // the concrete walls' code as it was (edits3 209). So picking it is no fault and changes nothing: CompositeWallNote says
         // which walls go by it and how another one does (Ahmed 2026-12-24).
-        if (kind == "shear_wall" && known == CompositeWallCode) return;
+        if (kind == "shear_wall" && known == CompositeWallCode || d.E2kKeyword == ShellWord) return;
         ProgramFiles.EdbModel.OverwritesFollowCode(m, kind, known);
         m.Kept ??= new(StringComparer.OrdinalIgnoreCase);
         var rows = m.Kept.TryGetValue(CodesKept, out var have) ? have : m.Kept[CodesKept] = [];
@@ -367,6 +373,7 @@ public static class ProgramForms
         if (d?.E2kHeading is null) return o;
         foreach (var t in (m.Passthrough.Find(x => x.Heading == d.E2kHeading)?.Lines ?? []).Select(Tokenize).Where(t => t.Count > 0 && t[0] == d.E2kKeyword))
             for (var i = 1; i + 1 < t.Count; i += 2) o[t[i]] = Unquote(t[i + 1]);
+        if (d.E2kKeyword == ShellWord && o.Count > 0) o["CODE"] = EtabsShellCode;
         return o;
     }
 
@@ -378,9 +385,14 @@ public static class ProgramForms
     /// Procedure (by frame), Lateral Bracing (by frame) and Define General Pier Sections (by section).</summary>
     public static readonly HashSet<string> ObjectKept = ["procedure", "bracing", "pier_sections"];
 
-    public static Dictionary<string, string> PreferenceExtras(StructuralModel m, string kind) =>
-        (m.Kept?.GetValueOrDefault(PreferenceExtrasKept) ?? []).Where(r => r.GetValueOrDefault("Kind") == kind)
+    public static Dictionary<string, string> PreferenceExtras(StructuralModel m, string kind)
+    {
+        var kept = (m.Kept?.GetValueOrDefault(PreferenceExtrasKept) ?? []).Where(r => r.GetValueOrDefault("Kind") == kind)
             .ToDictionary(r => r.GetValueOrDefault("Item") ?? "", r => r.GetValueOrDefault("Value") ?? "", StringComparer.OrdinalIgnoreCase);
+        // The combinations, groups, procedures and pier sections ETABS's own text holds (Ahmed 2026-12-30). // ETABS itself
+        foreach (var (item, value) in DesignChoices.Read(m, kind)) kept[item] = value;
+        return kept;
+    }
 
     /// <summary>
     /// Sets preference items of an ETABS design: "e2k:KEYWORD" changes that word on the design's .e2k preference lines
@@ -398,10 +410,12 @@ public static class ProgramForms
             if (key.StartsWith("kept:", StringComparison.Ordinal))
             {
                 var item = key[5..];
+                // One an earlier version kept in the Engine alone goes as the model takes it.
+                var taken = DesignChoices.Set(m, kind, item, value);
                 m.Kept ??= new(StringComparer.OrdinalIgnoreCase);
                 var rows = m.Kept.TryGetValue(PreferenceExtrasKept, out var have) ? have : m.Kept[PreferenceExtrasKept] = [];
                 rows.RemoveAll(r => r.GetValueOrDefault("Kind") == kind && string.Equals(r.GetValueOrDefault("Item"), item, StringComparison.OrdinalIgnoreCase));
-                if (value.Length > 0) rows.Add(new Dictionary<string, string> { ["Kind"] = kind, ["Item"] = item, ["Value"] = value });
+                if (value.Length > 0 && !taken) rows.Add(new Dictionary<string, string> { ["Kind"] = kind, ["Item"] = item, ["Value"] = value });
                 if (rows.Count == 0) m.Kept.Remove(PreferenceExtrasKept);
                 continue;
             }

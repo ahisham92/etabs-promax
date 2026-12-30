@@ -201,7 +201,7 @@ public static partial class EdbSave
         }
     }
 
-    static readonly string[] FrameWordsWritten = [.. FrameMeshWords, "COLSPLICEOVERWRITE", "COLSPLICEHEIGHT", "REBARRATIOUSER", "TRANSFORMSTIFF", "OFFSETSYS", AssignTables.FloorMeshWord];
+    static readonly string[] FrameWordsWritten = [.. FrameMeshWords, "COLSPLICEOVERWRITE", "COLSPLICEHEIGHT", "REBARRATIOUSER", "TRANSFORMSTIFF", "OFFSETSYS", AssignTables.FloorMeshWord, DesignChoices.ProcedureWord];
 
     /// <summary>A frame's mesh, splice and creep ratio, where its words differ from the file's.</summary>
     static void FrameWordSteps(string label, string unique, List<List<string>> was, List<List<string>> now, Action<string, Action<EdbEdits>> Do)
@@ -216,6 +216,11 @@ public static partial class EdbSave
         {
             bool? include = Text(now, AssignTables.FloorMeshWord) is { } word ? SaysYes(word) : null;
             Do($"{label}: floor mesh {(include is null ? "as the program decides" : include == true ? "included" : "left out")}", e => e.SetFrameInFloorMesh(unique, include));
+        }
+        if (Text(was, DesignChoices.ProcedureWord) != Text(now, DesignChoices.ProcedureWord))
+        {
+            var procedure = Text(now, DesignChoices.ProcedureWord);
+            Do($"{label}: design procedure {procedure ?? "as the program decides"}", e => e.SetDesignProcedure(unique, procedure));
         }
         // With a first cardinal point the flag is written beside it (SetCardinalPoint).
         if (SaysYes(Text(was, "TRANSFORMSTIFF")) != SaysYes(Text(now, "TRANSFORMSTIFF")) && !(Number(was, "CARDINALPT") is null && Number(now, "CARDINALPT") is not null))

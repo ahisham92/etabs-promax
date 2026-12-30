@@ -1,5 +1,7 @@
 using static CsiProMax.ProgramFiles.RecordLayouts;
 
+using CsiProMax.Model;
+
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>

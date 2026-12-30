@@ -15,7 +15,14 @@ public sealed partial class EdbEdits
         var stood = sections.FirstOrDefault(s => s.Field("Name")?.Text == name);
         var colour = stood?.Field("Color")?.Number;
         var list = made.Field("Shape")?.Number == AutoSelectShape || stood?.Field("Shape")?.Number == AutoSelectShape;
+        var (drawn, was) = (DrawingPlace(made), stood is null ? 0 : DrawingPlace(stood));
         PutInPlaceOf(sections, name, "frame section");
+        // Its drawing has the section's name, and the one it had goes (a section made a drawn one, or drawn anew, read back as Shape13: 2026-12-30).
+        if (Model.Section(PropertiesSection).Field("SDSections")?.Items is { } drawings)
+        {
+            if (drawn > 0 && drawn <= drawings.Count && drawings[drawn - 1].Field("Name") is { } label) SetText(label, name);
+            if (was > 0 && was <= drawings.Count) RemoveDrawing(was);
+        }
         if (colour is { } c && made.Field("Color") is { } own) own.Number = c;
         if (list) GiveSectionAgain(name);
         for (var k = 0; k < unproven.Count; k++) unproven[k] = unproven[k].Replace(Passing(name), name, StringComparison.Ordinal);

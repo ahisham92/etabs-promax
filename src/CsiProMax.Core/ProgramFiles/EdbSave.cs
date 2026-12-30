@@ -102,6 +102,8 @@ public static partial class EdbSave
         if (HoldsSlabRebar(file)) TakeSlabRebars(model, records);
         TakeSafeCodeFactors(model, records);
         if (HoldsGauges(file)) TakeGauges(model, records);
+        TakeTargets(model, records);
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) TakeAllGroup(model, records); // ETABS itself
         EtabsFunctionRecords.IntoModel(model, records);
         TakePanels(model, records);
         TakeConnection(model, records);
@@ -139,9 +141,14 @@ public static partial class EdbSave
         if (!EdbEdits.Writes(file.Program))
             return new Result(false, [], [$"{file.Program.Trim()}'s own file is not written by the Engine until {file.Program.Trim()}'s own saves of single changes prove each edit"]);
         // A definition of SAFE's renamed while something uses it: in place, before the rest (EdbSave.SafeRenames.cs).
-        return file.Program.StartsWith("SAFE", StringComparison.Ordinal) && (file.Version.Trim() == "19.16" || Safe227Records.Is(file.Program, RecordCoverage.FormatVersion(file)))
+        return file.Program.StartsWith("SAFE", StringComparison.Ordinal) && (SafeVersions.Is20(file) || Safe227Records.Is(file.Program, RecordCoverage.FormatVersion(file)))
             ? SaveWithRenames(file, target, output, shapes) : Save(file, target, output, shapes, [], source: source);
     }
+
+    /// <summary>Depth, width and thicknesses of each frame section the file has, of its library too.</summary>
+    static Dictionary<string, double[]> SectionSizes(ProgramFile file) =>
+        (ProgramModel.Open(file).Section(2).Field("FrameSections")?.Items ?? []).Where(f => f.Field("Shape")?.Number == 1 && f.Items is { Count: > 15 })
+            .GroupBy(f => f.Field("Name")!.Text).ToDictionary(g => g.Key, g => new[] { 12, 13, 14, 15 }.Select(at => g.First().Items![at].Double).ToArray());
 
     /// <summary>The save of a file already read. <paramref name="inPlace"/>: SAFE's definitions renamed in it already.
     /// <paramref name="source"/>: the file's path, given for ETABS, whose own renames read it again. <paramref name="settled"/>: given for
@@ -152,16 +159,29 @@ public static partial class EdbSave
         var before = E2kReader.Read(text);
         EdbModel.PutAssignRows(file, before);
         TakeColumnBars(before, names.ColumnBars);
-        var safe20 = file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() == "19.16";
+        var safe20 = SafeVersions.Is20(file);
         var safe227 = Safe227Records.Is(file.Program, RecordCoverage.FormatVersion(file));
         if (HoldsSlabRebar(file)) TakeSlabRebars(before, ProgramModel.Open(file));
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) TakeSafeCodeFactors(before, ProgramModel.Open(file));
         if (HoldsGauges(file)) TakeGauges(before, ProgramModel.Open(file));
-        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) TakeJoistCode(before, ProgramModel.Open(file)); // ETABS itself
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal) && ProgramModel.Open(file) is var own) { TakeJoistCode(before, own); TakeTargets(before, own); TakeAllGroup(before, own); } // ETABS itself
         if (HoldsCodeFunctions(before)) EtabsFunctionRecords.IntoModel(before, ProgramModel.Open(file));
         if (HoldsPanels(file)) TakePanels(before, ProgramModel.Open(file));
         if (source.Length > 0) DesignKept.Read(before, source, placelessOnly: true); // the file has them already: no change, and nothing to say again
-        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) DesignKept.IntoLog(target); // ETABS itself
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) // ETABS itself
+        {
+            // The shapes no save shows go in as sections the file can hold (FrameStandIns.cs, 2026-12-30).
+            if (target.FrameSections.Exists(f => FrameStandIns.Is(f.Shape)))
+            {
+                var no = new List<string>();
+                var made = FrameStandIns.Into(target, SectionSizes(file), no);
+                if (no.Count > 0) return new Result(false, [], no);
+                var r = Save(file, made, output, shapes, inPlace, (text, names), source, settled);
+                if (r.Saved is not null) DesignKept.ShapesBack(r.Saved);
+                return r with { Edits = [.. r.Edits.Select(e => FrameStandIns.Said(target, e))] };
+            }
+            DesignKept.IntoLog(target);
+        }
         if (SaveRenamed(file, source, before, target, output, shapes) is { } renamedFirst) return renamedFirst; // EdbSave.DefinitionRenames.cs
         SlabDefs.TendonsFollowStories(target, SlabDefs.StoryLevels(before)); // a model whose stories were moved by an older Engine
         OutputStationsToText(target);
@@ -247,7 +267,7 @@ public static partial class EdbSave
         // goes first. Only a point that one beam alone uses is moved so.
         var pointMoves = new List<(string From, string To, double X, double Y, string Beam, string NewBeam)>();
         var columnMoves = new List<(string Column, string Brace, string From, string To, double X, double Y, string Story, string Unique)>();
-        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() is "19.16" or "23.01")
+        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() is "19.16" or "20.01" or "23.01")
         {
             var usedNow = planned.Lines.SelectMany(l => new[] { l.PointI, l.PointJ }).Concat(planned.Areas.SelectMany(a => a.PointNames)).GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
             var usedWas = before.Lines.SelectMany(l => new[] { l.PointI, l.PointJ }).Concat(before.Areas.SelectMany(a => a.PointNames)).GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
@@ -590,6 +610,8 @@ public static partial class EdbSave
         var writer = new EdbEdits(model, shapes is null ? null : ProgramModel.Open(ProgramFile.Read(shapes)));
         // SAFE 22.7 has no save of one model before and after it was unlocked, and two of its unlocked files keep the ~LLRF
         // pattern and the run marks this takes off (real-file fault hunt, 2026-12-23).
+        var safe203 = SafeVersions.Is203(file);
+        if (safe203 && resultsCleared) writer.SayNotProven("the old analysis results cleared as SAFE 20.1 clears them");
         if (safe227 && resultsCleared) writer.SayNotProven("the old analysis results cleared as ETABS clears them (the cases marked not run, the run's own ~LLRF pattern and case taken off)");
         foreach (var r in inPlace) writer.SayNotProven(r.What); // no save of SAFE's own shows one
         foreach (var (what, step) in plan)
@@ -598,7 +620,7 @@ public static partial class EdbSave
             try
             {
                 step(writer);
-                if (safe20 && writer.Unproven.Count == known && Safe20Unproven(what)) writer.SayNotProven(what);
+                if (safe20 && writer.Unproven.Count == known && (safe203 || Safe20Unproven(what))) writer.SayNotProven(what);
                 // A derived step is one no SAFE save shows (SafeDerived), so it is named too: a first modal case, a used pattern's loads.
                 if (safe227 && !SafeWrites(what)) writer.SayNotProven(what);
             }
@@ -1309,11 +1331,13 @@ public static partial class EdbSave
         // Definition deletes run before every other step, users before what they use (combinations, cases, patterns,
         // slab/wall properties, frame sections, materials), each list from its end: a definition is taken from the end of
         // its list (EdbEdits.DeleteMaterial and the rest), so nothing added in the same save may come after it first.
+        // A section or material still in use in the file goes last instead (InUse, 2026-12-30).
         var deletes = new List<(int Order, string What, Action<EdbEdits> Step)>();
         var storyDeletes = new List<(string What, Action<EdbEdits> Step)>();
         var goneJoints = JointsThatGo(was, now);
         var afterLabels = new List<(string What, Action<EdbEdits> Step)>(); // assignments of labels defined in the same save
         void Delete(int order, string what, Action<EdbEdits> step) { deletes.Add((order, what, step)); edits.Add(what); }
+        const int InUse = 10; // added to the order of a section or material the file's own objects or sections still use
         void Late(string what, Action<EdbEdits> step) => afterLabels.Add((what, step));
         // A code load names stories (its top and bottom, a user load's story and diaphragm): on a story this save adds it is
         // written after the story is there (every command of the run copy in one save, 2026-12-23: "The model has no story").
@@ -1452,7 +1476,7 @@ public static partial class EdbSave
         // One of a load case this save makes too (or of another such combination) is written after the cases (2026-12-23).
         var newCases = now.LoadCases.Select(c => c.Name).Where(n => was.LoadCases.All(w => w.Name != n) && now.LoadPatterns.All(p => p.Name != n)).ToHashSet(StringComparer.Ordinal);
         var lateCombos = new HashSet<string>(StringComparer.Ordinal);
-        static (int Kind, List<(string, bool, double)> Loads)? ComboOf(LoadCombo c, bool inFile = false)
+        static (int Kind, List<(string, bool, double)> Loads)? ComboOf(LoadCombo c)
         {
             var loads = new List<(string, bool, double)>();
             var ok = true;
@@ -1465,9 +1489,8 @@ public static partial class EdbSave
                     ok &= kind >= 0 && (l.Count == 2 || l.Count == 4 && l[2] == "NOTES");
                     continue;
                 }
-                // The connection design is below; the other designs a combination the file has is picked for stay in its record, and
-                // a change to one is a line the read back names (P0155's strength combinations, refused for theirs until 2026-12-23).
-                if (E2kText.Value(l, "DESIGN") is { } design && (inFile || E2kText.Unquote(design) == "Connection")) continue;
+                // What design it is picked for is below (refused for all but the connection design until 2026-12-30).
+                if (E2kText.Value(l, "DESIGN") is not null) continue;
                 var combo = E2kText.Value(l, "LOADCOMBO");
                 if ((E2kText.Value(l, "LOADCASE") ?? combo) is { } name && E2kText.Value(l, "SF") is { } sf && E2kText.TryNumber(sf, out var scale) && l.Count == 4) loads.Add((name, combo is not null, scale));
                 else ok = false;
@@ -1497,7 +1520,7 @@ public static partial class EdbSave
         // nonlinear case is the case plan's below, and one that only lost what this save deletes is the deletes'.
         foreach (var c in now.Combos)
         {
-            if (was.Combos.Find(w => w.Name == c.Name) is not { } before || ComboOf(before, true) is not var (kindWas, loadsWas) || ComboOf(c, true) is not var (kind, loads)) continue;
+            if (was.Combos.Find(w => w.Name == c.Name) is not { } before || ComboOf(before) is not var (kindWas, loadsWas) || ComboOf(c) is not var (kind, loads)) continue;
             if (kind == kindWas && loads.Count == loadsWas.Count && loads.Zip(loadsWas).All(p => p.First.Item1 == p.Second.Item1 && p.First.Item2 == p.Second.Item2 && Math.Abs(p.First.Item3 - p.Second.Item3) <= 1e-9 * Math.Max(1, Math.Abs(p.First.Item3)))) continue;
             if (loads is [(var only, false, 1.0)] && newCases.Contains(only) && now.LoadCases.Find(x => x.Name == only) is { } nl && AnalysisDefs.ReadCase(nl).Type == "Nonlinear Static") continue;
             var gone = loadsWas.Where(l => l.Item2 ? now.Combos.All(x => x.Name != l.Item1) && !names.AutoCombos.Contains(l.Item1) : now.LoadCases.All(x => x.Name != l.Item1) && (now.LoadPatterns.All(x => x.Name != l.Item1) || was.LoadCases.Exists(x => x.Name == l.Item1))).Select(l => (l.Item1, l.Item2)).ToList();
@@ -1506,14 +1529,15 @@ public static partial class EdbSave
             Action<string, Action<EdbEdits>> change = loads.Any(l => l.Item2 ? lateCombos.Contains(l.Item1) || was.Combos.All(w => w.Name != l.Item1) : newCases.Contains(l.Item1)) ? Late : Do;
             change($"combination {cn}: {ComboWord(kind)} of {string.Join(" + ", loads.Select(l => $"{N(l.Item3)} {l.Item1}"))}", e => e.ChangeCombination(cn, loads, kind));
         }
-        // Picked for the steel connection design, or taken out of it (W30e, 2026-12-23).
+        // Picked for a design, or taken out of it (W30e's connection design, 2026-12-23; every design, 2026-12-30).
         foreach (var c in now.Combos)
-            if (ConnectionDesign(c) is var picked && picked != (was.Combos.Find(w => w.Name == c.Name) is { } old && ConnectionDesign(old)))
-            {
-                var cn = c.Name;
-                Action<string, Action<EdbEdits>> pick = lateCombos.Contains(cn) ? Late : Do;
-                pick($"combination {cn}: {(picked ? "in" : "out of")} the steel connection design", e => e.SetCombinationConnection(cn, picked));
-            }
+            foreach (var (_, word, _) in DesignChoices.Combinations)
+                if (DesignChoices.UseOf(c, word) is var picked && picked != (was.Combos.Find(w => w.Name == c.Name) is { } old ? DesignChoices.UseOf(old, word) : ""))
+                {
+                    var cn = c.Name;
+                    Action<string, Action<EdbEdits>> pick = lateCombos.Contains(cn) ? Late : Do;
+                    pick($"combination {cn}: {(picked.Length > 0 ? $"in the {word} design, {picked}" : $"out of the {word} design")}", e => e.SetCombinationDesign(cn, word, picked));
+                }
         // Notes given to, or taken from, a combination the file has.
         foreach (var c in now.Combos.Where(c => was.Combos.Any(w => w.Name == c.Name)))
             if (NotesOf(c) != NotesOf(was.Combos.First(w => w.Name == c.Name)))
@@ -1573,7 +1597,7 @@ public static partial class EdbSave
                 e.SetSafe20ConcreteCurve(m.Name, chys, csst, cfc, cult, cslope); // SAFE 20.1 only (Ehab 2026-12-06)
             });
         }
-        foreach (var m in Enumerable.Reverse(was.Materials).Where(m => now.Materials.All(w => w.Name != m.Name))) Delete(6, $"delete material {m.Name}", e => e.DeleteMaterial(m.Name));
+        foreach (var m in Enumerable.Reverse(was.Materials).Where(m => now.Materials.All(w => w.Name != m.Name))) Delete(was.FrameSections.Exists(f => f.Material == m.Name) || was.ShellSections.Exists(x => x.Get("MATERIAL") == m.Name) ? InUse + 6 : 6, $"delete material {m.Name}", e => e.DeleteMaterial(m.Name));
         // A material the file has, changed anywhere in its form (EdbSave.MaterialChanges.cs).
         MaterialChangePlan(was, now, names.Safe20 || names.Safe227, Do, No);
 
@@ -1616,7 +1640,9 @@ public static partial class EdbSave
                 continue;
             }
             // A steel channel or tube by the values of the shape drawn alone (EdbEdits.AddSteelProfile, 2026-12-23).
-            if (f.Shape is "Steel Channel" or "Steel Tube" && (was.FrameSections.LastOrDefault(w => Rect(w) && (!names.Safe20 || outlined(w.Name))) ?? was.FrameSections.LastOrDefault()) is { } profileLike)
+            // On a SAFE file the copy is of a concrete column: a beam rectangle after it in the list stopped the save (2026-12-30).
+            if (f.Shape is "Steel Channel" or "Steel Tube" && ((names.Safe20 || names.Safe227 ? was.FrameSections.LastOrDefault(w => Rect(w) && outlined(w.Name) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == "Column") : null)
+                ?? was.FrameSections.LastOrDefault(w => Rect(w) && (!names.Safe20 || outlined(w.Name))) ?? was.FrameSections.LastOrDefault()) is { } profileLike)
             {
                 var tube = f.Shape == "Steel Tube";
                 if (f.Number("D") is not { } pd || f.Number("B") is not { } pb || f.Number("TF") is not { } ptf || f.Number("TW") is not { } ptw) { No($"frame section {f.Name} ({f.Shape})"); continue; }
@@ -1817,7 +1843,7 @@ public static partial class EdbSave
             Do($"convert frame section {sdConvert} to a section designer section", e => e.ConvertConcreteToSdSection(sdConvert));
             sdWritten.Add(E2kText.Quote(sdConvert));
         }
-        foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => now.FrameSections.All(w => w.Name != f.Name))) Delete(4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
+        foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => now.FrameSections.All(w => w.Name != f.Name))) Delete(was.LineAssigns.Exists(a => a.Section == f.Name) ? InUse + 4 : 4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
 
         // Slab and wall properties: a new one of a kind the file has, with its own thickness.
         foreach (var sp in now.ShellSections.Where(x => was.ShellSections.All(w => w.Name != x.Name) && !IsWallAutoSelect(x)))
@@ -1912,7 +1938,7 @@ public static partial class EdbSave
         }
         // A slab property the file has, changed in place (thickness, modelling type, material, one-way load, modifiers).
         SlabPropertyChanges(was, now, Do, No, names.Safe20);
-        foreach (var x in Enumerable.Reverse(was.ShellSections).Where(x => now.ShellSections.All(w => w.Name != x.Name))) Delete(5, $"delete shell property {x.Name}", e => e.DeleteShellProperty(x.Name));
+        foreach (var x in Enumerable.Reverse(was.ShellSections).Where(x => now.ShellSections.All(w => w.Name != x.Name))) Delete(was.AreaAssigns.Exists(a => a.Section == x.Name) ? InUse + 5 : 5, $"delete shell property {x.Name}", e => e.DeleteShellProperty(x.Name));
 
         // Story heights. A tendon goes with its story (EdbEdits.TendonAndRebarHeights), which no ETABS save shows; the writer says so in SAFE's files.
         var withTendons = names.Safe20 || names.Safe227 || SlabDefs.Tendons(was).Count == 0 ? "" : $" (the tendons on and above it with it){NotProvenMark}";
@@ -3165,7 +3191,15 @@ public static partial class EdbSave
                 }
             }
         }
+        // General pier sections (Design > Shear Wall Design > Define General Pier Sections, Ahmed 2026-12-30).
+        var (piersWas, piersNow) = (DesignChoices.Read(was, "pier_sections"), DesignChoices.Read(now, "pier_sections"));
+        foreach (var (pier, material) in piersNow)
+            if (!piersWas.TryGetValue(pier, out var had)) Do($"add pier section {pier} of {material}", e => e.AddPierSection(pier, material));
+            else if (had != material) Do($"pier section {pier}: base material {material}", e => e.SetPierSectionMaterial(pier, material));
+        foreach (var pier in piersWas.Keys.Where(p => !piersNow.ContainsKey(p))) Delete(1, $"delete pier section {pier}", e => e.DeletePierSection(pier));
+        takenLines.UnionWith(lineDiffs.Where(d => d.Contains(": PIERSECTION ", StringComparison.Ordinal)));
         // A group the file has, made a steel or concrete design group or no longer one.
+        AllGroupPlan(was, now, Do);
         foreach (var change in GroupUseChanges(was, now))
         {
             Do($"group {change.Name}: {(change.Steel ? "a" : "no")} steel design group, {(change.Concrete ? "a" : "no")} concrete design group", e => e.SetGroupUses(change.Name, change.Steel, change.Concrete));
@@ -3482,6 +3516,10 @@ public static partial class EdbSave
             if (E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: > 2 } ht && (E2kText.Unquote(ht[1]), E2kText.Unquote(ht[2])) is var hinged
                 && was.LineAssigns.Exists(a => (a.Label, a.Story) == hinged) && !now.LineAssigns.Exists(a => (a.Label, a.Story) == hinged))
                 followed.Add(d);
+        // So is the drawing of a Section Designer section this save deletes (2026-12-30).
+        foreach (var d in diffs.Where(d => d.StartsWith("only in the file: SDSECTION ", StringComparison.Ordinal)))
+            if (E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: > 1 } dt && E2kText.Unquote(dt[1]) is var drawnName
+                && was.FrameSections.Exists(x => x.Name == drawnName) && !now.FrameSections.Exists(x => x.Name == drawnName)) followed.Add(d);
         // The members of an auto select list this save deletes are in its own record too (A-LatCol of 00-base, 2026-12-23).
         foreach (var d in diffs.Where(d => d.StartsWith("only in the file: AUTOSECTION ", StringComparison.Ordinal)))
             if (E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: > 1 } lt && E2kText.Unquote(lt[1]) is var listed
@@ -3503,10 +3541,13 @@ public static partial class EdbSave
             if (refused.Count > 20) break;
         }
         FreedLabelSteps(was, now, plan, edits);
-        plan.InsertRange(0, deletes.OrderBy(d => d.Order).Select(d => (d.What, d.Step)));
+        // One the file still uses goes last: the objects given another section, or deleted, in this same save name the old one
+        // until their own steps have run ("deleting frame section C, which frame 14 uses", every-button sweep 2026-12-30).
+        plan.InsertRange(0, deletes.Where(d => d.Order < InUse).OrderBy(d => d.Order).Select(d => (d.What, d.Step)));
         foreach (var d in afterLabels) { plan.Add(d); edits.Add(d.What); }
         foreach (var d in storyDeletes) { plan.Add(d); edits.Add(d.What); }
         if (storyDeletes.Count > 0) UnderDeletedStories(was, now, plan, edits);
+        plan.AddRange(deletes.Where(d => d.Order >= InUse).OrderBy(d => d.Order).Select(d => (d.What, d.Step)));
         return plan;
     }
 
@@ -3541,7 +3582,7 @@ public static partial class EdbSave
     static List<(string From, string To, string Story, string PointI, string PointJ)> Reverses(ProgramFile file, StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused)
     {
         var found = new List<(string, string, string, string, string)>();
-        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() is not ("19.16" or "23.01")) return found;
+        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() is not ("19.16" or "20.01" or "23.01")) return found;
         static bool Level(LineObject? l) => l is { Kind: LineKind.Beam, StoriesBelowI: 0 } && l.PointI != l.PointJ;
         foreach (var l in now.Lines.Where(Level))
         {
@@ -3652,7 +3693,8 @@ public static partial class EdbSave
         {
             // Define > Load Cases > Hyperstatic (request 12, H01): a base case the file has, scale 1, on springs.
             var (baseCase, sf, support) = Hyperstatic(c);
-            if (baseCase is null || sf != 1 && now.Target != "safe" || support is not (null or "Springs") && !(support == "Restraints" && now.Target == "safe") || was.LoadCases.All(x => x.Name != baseCase) && now.LoadPatterns.All(p => p.Name != baseCase))
+            if (baseCase is null || sf != 1 && now.Target != "safe" || support is not (null or "Springs") && !(support == "Restraints" && now.Target == "safe") || was.LoadCases.All(x => x.Name != baseCase) && now.LoadPatterns.All(p => p.Name != baseCase)
+                && now.LoadCases.FindIndex(x => x.Name == baseCase) is var at && (at < 0 || at > now.LoadCases.FindIndex(x => x.Name == name))) // a base made in the same save is written before it (2026-12-30)
             { No($"{what} (base {baseCase ?? "none"}, scale {sf}, {support})"); return; }
             Do($"add hyperstatic case {name} of {baseCase}", e => e.AddHyperstaticCase(name, baseCase, sf, support == "Restraints"));
             return;
@@ -4029,6 +4071,8 @@ public static partial class EdbSave
                 said.Add($"a change to the {table} rows ({string.Join(", ", orphans)}) is not written into the .EDB: the model has no {kind} of that name, so the rows are for nothing (was it made by a change that was not saved?)");
                 shown = shown.Where(r => !orphans.Contains(RowItem(table, r))).ToList();
             }
+            // The program's own group All is written from its row (AllGroupPlan).
+            if (table.Equals(StructureExtras.GroupTable, StringComparison.OrdinalIgnoreCase)) shown = shown.Where(r => r.GetValueOrDefault("Name") != "All").ToList();
             if (shown.Count == 0) continue;
             var names = shown.Select(r => (table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase) ? r.GetValueOrDefault("LoadPattern") : null) ?? r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
             // A hinge whose rows the program would not take either is refused with what is wrong in them, not as a writer still to come.
