@@ -18,6 +18,22 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.130 (2026-12-30, the floor load an .e2k of an ETABS 20 model could lose, on Ahmed's ask): PR 1269, 1271
+
+The floor load that an .e2k of an ETABS 20 model could lose is corrected, on Ahmed's ask.
+
+**Fault of earlier versions, fixed here: please check**
+- **ETABS 20.1 and 20.2 files, uniform load sets on floors.** The Engine did not show a uniform load set assigned to a floor, and **an .e2k saved from the Engine was missing that load, with no message.** A Run that went through the .e2k would miss it too (not tested).
+  - **Versions:** ETABS 20.2 files, seen in 0.4.128 and 0.4.129; the wrong line dates from 0.4.105. ETABS 20.1 files, 0.4.129 only.
+  - **Who is at risk:** only who used an .e2k from the Engine, or a Run through it, of such a model. The .EDB is not damaged and keeps the load, also after other changes were saved.
+  - **How to repair:** save the .e2k again with this version, or assign the load set to those floors again in ETABS. Then analyse and design again.
+  - **What was tried:** CSI's composite example, saved by ETABS 20.1, now has its floor's load set in the .e2k; before, it did not. For ETABS 20.2 we have no file in which ETABS itself assigned a load set, so one was put into a real 20.2 file. Not tried: a floor with openings or several sets, opening the .e2k in ETABS, and a Run.
+
+**New**
+- Help > Run the results check for SAFE also tries a model with every name changed, and one with everything unused deleted.
+
+**Not proven yet:** no ETABS has opened the corrected .e2k, so check the floor's load set after you import it. SAFE has not run the check. The rest is as in 0.4.129 below. The list is [docs/NOT-PROVEN.md](docs/NOT-PROVEN.md).
+
 ### 0.4.129 (2026-12-30, every ETABS and SAP2000 version from 20 up opens, on Ahmed's ask): PR 1253, 1255 to 1257, 1260, 1262 to 1267
 
 ETABS and SAP2000 files of every version from 20 up open in the Engine, changes can be saved into SAFE 20.3 files, and models can be compared, cleaned up and renamed.
@@ -51,7 +67,7 @@ ETABS and SAP2000 files of every version from 20 up open in the Engine, changes 
 - Every SAFE design result, and the results after a Run named in 0.4.128 below. Compare with the program's own tables before you use one.
 - The results check for SAFE has never run in a real SAFE.
 
-**Known fault, still in this version:** in ETABS 20.1 and 20.2 files, a uniform load set assigned to a floor is not shown on the floor in the Engine.
+**Known fault, fixed in 0.4.130:** in ETABS 20.1 and 20.2 files, a uniform load set assigned to a floor is not shown on the floor in the Engine.
 - **What it does.** The .EDB is not damaged and keeps the load set, also after other changes are saved. An .e2k saved from the Engine lacks it, with no message; a Run that goes through the .e2k probably does too (not tested). Giving a floor of a 20.2 file a load set in the Engine is refused.
 - **Versions.** ETABS 20.2 files: seen in 0.4.128 and 0.4.129; the wrong line dates from 0.4.105. ETABS 20.1 files: 0.4.129 only.
 - **What to do.** Use the .EDB, not an .e2k from the Engine, or assign the load set to the floors again in ETABS.
