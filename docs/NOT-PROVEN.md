@@ -548,8 +548,8 @@ SAFE's slab, strip, punching and beam design results are read from SAFE's own de
 no designed SAFE file was seen yet. The Engine asks for the slab and punching tables even where SAFE lists them as empty, as ETABS
 does with punching. What would show it: a small SAFE model analysed and designed, with every design table exported.
 
-SAFE designs a slab by strips or by finite elements. The second gives contours on the slab; neither SAFE's nor ETABS's list of tables at
-hand has a table of them, so the Engine shows the strips, beams and punching only.
+SAFE designs a slab by strips or by finite elements. The second gives contours on the slab; ETABS's list of tables has none of
+them, and SAFE's own list after a design was not seen, so the Engine shows the strips, beams and punching only.
 
 ## SAP2000's design results in the Engine
 
