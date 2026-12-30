@@ -30,10 +30,17 @@ static class SapMoreDefinitionsTests
     static string Frame(OfflineEtabs e) { var b = e.Model.LineAssigns.First(x => e.Model.Line(x.Label) is not null); return b.Label + "@" + b.Story; }
     static string Joint(OfflineEtabs e) { var a = e.Model.LineAssigns.First(x => e.Model.Line(x.Label) is not null); return e.Model.Line(a.Label)!.PointI + "@" + a.Story; }
 
+    /// <summary>Displacements for every joint of the model, as a run gives them: a few millimetres, no two alike.</summary>
+    static object[][] Bent(OfflineEtabs e) => SdbSave.Tables(e.Model)["JOINT COORDINATES"].Select((r, i) => new object[] { At(r, "Joint"), 0.001 * (i % 7), 0.0005 * (i % 5), -0.002 - 0.0003 * (i % 11) }).ToArray();
+
     static object Table(string table, string name, params object[] rows) => new { table, name, rows };
 
     /// <summary>One item: how it is made, and the rows (table, field=value ...) that must be in the .s2k afterwards.</summary>
-    sealed record One(string Name, Action<OfflineEtabs> Make, (string Table, string Row)[] Rows, bool Kept = true, (string Table, string Row)[]? InFile = null);
+    sealed record One(string Name, Action<OfflineEtabs> Make, (string Table, string Row)[] Rows, bool Kept = true, (string Table, string Row)[]? InFile = null)
+    {
+        /// <summary>The fields that go into the .SDB's own records (SapPlaces), so not one of them stands in the Engine's file beside it.</summary>
+        public string[] Placed { get; init; } = [];
+    }
 
     static IEnumerable<One> Items()
     {
@@ -51,23 +58,49 @@ static class SapMoreDefinitionsTests
                 tables = new Dictionary<string, object[]> { ["Soil Data"] = [new { SSHysType = "Takeda", SoilType = "Clays", Cohesion = "25", FAngle = "20", DAngle = "2", PWaveDamp = "0.04", SWaveDamp = "0.05", StrainOpt = "User" }],
                     ["Soil User Strain Dependent Shear Data"] = [new { Point = "1", Strain = "0.0001", ModRedFact = "1", SWaveDamp = "0.02" }, new { Point = "2", Strain = "0.01", ModRedFact = "0.3", SWaveDamp = "0.15" }] } }),
             [("MATERIAL PROPERTIES 01 - GENERAL", "Material=CLAY1|Type=Soil"), ("MATERIAL PROPERTIES 03H - SOIL DATA", "Material=CLAY1|SoilType=Clays|Cohesion=25|FAngle=20"), ("MATERIAL PROPERTIES 03I - SOIL USER STRAIN DEPENDENT SHEAR DATA", "Point=2|ModRedFact=0.3|SWaveDamp=0.15"),
-                ("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", "Material=CLAY1|E1=50000|UnitWeight=18")]);
+                ("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", "Material=CLAY1|E1=50000|UnitWeight=18")]) { Placed = ["Cohesion", "FAngle", "DAngle", "PWaveDamp", "SWaveDamp", "SSHysType", "Strain", "ModRedFact"] };
+        // Every hysteresis the soil's form offers: Elastic and Kinematic were refused for a material of type Other in the file (2026-12-30).
+        yield return new("soils of the other types", e =>
+        {
+            foreach (var (name, type, hys) in new[] { ("SOIL-R", "Rock", "Elastic"), ("SOIL-S", "Sand", "Kinematic") })
+                Call(e, "define_material_data", new { name, type = "Soil", values = new { WEIGHTPERVOLUME = 18, E = 50000, U = 0.35, A = 0.00001 },
+                    tables = new Dictionary<string, object[]> { ["Soil Data"] = [new { SSHysType = hys, SoilType = type, Cohesion = "11", FAngle = "21", DAngle = "1", PWaveDamp = "0.03", SWaveDamp = "0.11", StrainOpt = "None" }] } });
+        }, [("MATERIAL PROPERTIES 03H - SOIL DATA", "Material=SOIL-R|SSHysType=Elastic|SoilType=Rock"), ("MATERIAL PROPERTIES 03H - SOIL DATA", "Material=SOIL-S|SSHysType=Kinematic|Cohesion=11")]) { Placed = ["Cohesion", "SSHysType"] };
         yield return new("time dependence JTG D62 and Eurocode 2-2023", e =>
         {
             foreach (var (name, code, row) in new (string, string, object)[] { ("TD1", "JTG D62-2004", new { RelHumid = "60", ShrinkStart = "3", CementCoeff = "0.25" }), ("TD2", "Eurocode 2-2023", new { RelHumid = "70", ShrinkStart = "7" }) })
                 Call(e, "define_material_data", new { name, type = "Concrete", values = new { WEIGHTPERVOLUME = 25, E = 3e7, U = 0.2, A = 0.00001, FC = 30000 }, texts = new { TIMEDEPCONCCODE = code },
-                    tables = new Dictionary<string, object[]> { ["Concrete Data"] = [new { TimeType = code, TimeE = "Yes" }], ["Time Dependence - " + code] = [row] } });
-        }, [("MATERIAL PROPERTIES 03B - CONCRETE DATA", "Material=TD1|TimeType=JTG D62-2004|TimeE=Yes"), ("MATERIAL PROPERTIES 03B - CONCRETE DATA", "Material=TD2|TimeType=Eurocode 2-2023")]);
+                    tables = new Dictionary<string, object[]> { ["Concrete Data"] = [new { TimeType = code, TimeE = "Yes", CreepFact = "1.2", CreepTerms = "14" }], ["Time Dependence - " + code] = [row] } });
+        }, [("MATERIAL PROPERTIES 03B - CONCRETE DATA", "Material=TD1|TimeType=JTG D62-2004|TimeE=Yes|CreepFact=1.2|CreepTerms=14"), ("*JTG D62-2004", "Material=TD1|RelHumid=60|ShrinkStart=3|CementCoeff=0.25"), ("*Eurocode 2-2023", "Material=TD2|RelHumid=70|ShrinkStart=7"), ("MATERIAL PROPERTIES 03B - CONCRETE DATA", "Material=TD2|TimeType=Eurocode 2-2023")]) { Placed = ["CementCoeff", "CreepFact", "CreepTerms"] };
+        yield return new("time dependence of every other code", e =>
+        {
+            foreach (var (name, code, row) in new (string, string, object)[] { ("TC1", "CEB-FIP 90", new { RelHumid = "61", ShrinkStart = "4", BetaSC = "6", CementCoeff = "0.2", NotionSize = "0.3" }), ("TC2", "CEB-FIP 2010", new { RelHumid = "62", ShrinkStart = "5", LtwtDensity = "2100" }),
+                ("TC3", "ACI 209R-92", new { RelHumid = "63", ShrinkStart = "6", A = "2.4", Beta = "0.9", Slump = "0.08", FineAgg = "45", AirContent = "5", CementCont = "650" }), ("TC4", "GL2000", new { RelHumid = "64", ShrinkStart = "8", StrDevParam = "0.35", Correction = "0.7" }),
+                ("TC5", "AS 3600-2018", new { CreepCoeff = "4", DryShrink = "0.0007", CompFactA = "2.2", CompFactB = "0.91" }), ("TC6", "NZS 3101-2006", new { RelHumid = "65", CreepCoeff = "4.1", AggTypeFact = "1.1", DryShrink = "0.0009", DeltaF = "9" }) })
+                Call(e, "define_material_data", new { name, type = "Concrete", values = new { WEIGHTPERVOLUME = 25, E = 3e7, U = 0.2, A = 0.00001, FC = 30000 }, texts = new { TIMEDEPCONCCODE = code },
+                    tables = new Dictionary<string, object[]> { ["Concrete Data"] = [new { TimeType = code, TimeCreep = "Yes" }], ["Time Dependence - " + code] = [row] } });
+        }, [("*CEB-FIP 90", "Material=TC1|RelHumid=61|ShrinkStart=4|BetaSC=6|CementCoeff=0.2|NotionSize=0.3"), ("*CEB-FIP 2010", "Material=TC2|RelHumid=62|ShrinkStart=5|LtwtDensity=2100"), ("*ACI 209R-92", "Material=TC3|A=2.4|Beta=0.9|Slump=0.08|FineAgg=45|AirContent=5|CementCont=650"),
+            ("*GL2000", "Material=TC4|ShrinkStart=8|StrDevParam=0.35|Correction=0.7"), ("*AS 3600-2018", "Material=TC5|CreepCoeff=4|DryShrink=0.0007|CompFactA=2.2|CompFactB=0.91"), ("*NZS 3101-2006", "Material=TC6|RelHumid=65|CreepCoeff=4.1|AggTypeFact=1.1|DryShrink=0.0009|DeltaF=9")])
+            { Placed = ["RelHumid", "ShrinkStart", "BetaSC", "NotionSize", "LtwtDensity", "Slump", "StrDevParam", "CompFactA", "DeltaF"] };
         yield return new("tendon relaxation", e => Call(e, "define_material_data", new { name = "TN1", type = "Tendon", values = new { WEIGHTPERVOLUME = 77, E = 1.95e8, A = 1.17e-5, FY = 1690000, FU = 1860000 },
                 tables = new Dictionary<string, object[]> { ["Tendon Data"] = [new { TimeType = "CEB-FIP 90", TimeRelax = "Yes", RelaxFact = "1.1", RelaxType = "Dirichlet Series", RelaxTerms = "12" }], ["Time Dependence - CEB-FIP 90"] = [new { RelaxClass = "2" }] } }),
-            [("MATERIAL PROPERTIES 03F - TENDON DATA", "Material=TN1|Fy=1690000|TimeRelax=Yes|RelaxFact=1.1|RelaxType=Dirichlet Series|RelaxTerms=12"), ("*CEB-FIP 90", "Material=TN1|RelaxClass=2")]);
+            [("MATERIAL PROPERTIES 03F - TENDON DATA", "Material=TN1|Fy=1690000|TimeRelax=Yes|RelaxFact=1.1|RelaxType=Dirichlet Series|RelaxTerms=12"), ("*CEB-FIP 90", "Material=TN1|RelaxClass=2")]) { Placed = ["TimeRelax", "RelaxFact", "RelaxTerms"] };
         yield return new("reference line curves", e => Call(e, "general_reference_line", new { name = "GRC1", points = new[] { new[] { 0.0, 0 }, [30, 0], [60, 10], [90, 10] }, curves = new object[] { new { CurveType = "None" }, new { CurveType = "Parabolic Curve", AngleSym = "0", SlopeRate = "0.01" }, new { CurveType = "None" }, new { CurveType = "None" } },
                 elevation = new object[] { new { S = "0", Z = "0" }, new { S = "40", Z = "2" }, new { S = "90", Z = "1" } } }),
             [("GENERAL REFERENCE LINE 02 - PLAN POINTS", "GRLName=GRC1|X=30|CurveType=Parabolic Curve|SlopeRate=0.01"), ("GENERAL REFERENCE LINE 03 - ELEVATION POINTS", "GRLName=GRC1|S=40|Z=2")]);
+        // SAP2000 writes a short line's last elevation twice and takes the plan on to a longer one's: such a line was refused (2026-12-30).
+        yield return new("reference lines whose elevations end elsewhere", e =>
+        {
+            foreach (var (name, end) in new[] { ("GRSHORT", "90"), ("GRLONG", "120") })
+                Call(e, "general_reference_line", new { name, points = new[] { new[] { 0.0, 0 }, [30, 0], [60, 10], [90, 10] }, curves = new object[] { new { CurveType = "None" }, new { CurveType = "Circular Curve", Radius = "41" }, new { CurveType = "None" }, new { CurveType = "None" } },
+                    elevation = new object[] { new { S = "0", Z = "0" }, new { S = end, Z = "1" } } });
+        }, [("GENERAL REFERENCE LINE 02 - PLAN POINTS", "GRLName=GRSHORT|X=30|CurveType=Circular Curve|Radius=41"), ("GENERAL REFERENCE LINE 03 - ELEVATION POINTS", "GRLName=GRLONG|S=120|Z=1")], Kept: false);
         yield return new("a target joint position", e => Call(e, "assign_sap_loads", new { table = "Joint Target Position", objects = new[] { Joint(e) }, rows = new[] { new { TargetGX = "1.5", TargetGY = "2.5", TargetGZ = "3.25", TargetCase = "DEAD", TargetSF = "1" } } }),
             [("JOINT COORDINATES", "TargetGX=1.5|TargetGY=2.5|TargetGZ=3.25|TargetCase=DEAD")]);
-        yield return new("nonprismatic parameters", e => Call(e, "assign_sap_loads", new { table = "Frame Nonprismatic Section Assignments", objects = new[] { Frame(e) }, rows = new[] { new { NPSectType = "Advanced", NPSectLen = "12", NPSectRD = "0.25" } } }),
-            [("FRAME SECTION ASSIGNMENTS", "NPSectType=Advanced|NPSectLen=12|NPSectRD=0.25")]);
+        yield return new("the geometry changed to a target displacement", e => Call(e, "modify_undeformed_geometry", new { how = "target", @case = SdbSave.Tables(e.Model)["LOAD CASE DEFINITIONS"].Select(r => At(r, "Case")).First(), scale = 1, displacements = Bent(e) }),
+            [("JOINT COORDINATES", "TargetSF=1")]);
+        yield return new("nonprismatic parameters", e => Call(e, "assign_sap_loads", new { table = "Frame Nonprismatic Section Assignments", objects = new[] { Frame(e) }, rows = new[] { new { NPSectType = "Advanced", NPSectLen = "1.7", NPSectRD = "0.23" } } }),
+            [("FRAME SECTION ASSIGNMENTS", "NPSectType=Advanced|NPSectLen=1.7|NPSectRD=0.23")]);
         yield return new("a vehicle's dynamic allowance", e => Call(e, "define_vehicle", new { name = "VDA", standard = "HL-93K", scale = 1, dyn_allow = 33 }), [("VEHICLES 1 - STANDARD VEHICLES", "VehName=VDA|DynAllow=33")], Kept: false,
             // In the .SDB it is a general vehicle, as a scaled one is: the truck's 32 kip axles times 1.33 (AASHTO LRFD 3.6.1.2.3 and 3.6.2.1), in kN (P01) or tonnes (D19011).
             InFile: [("VEHICLES 3 - GENERAL VEHICLES 2 - LOADS", "VehName=VDA|InterAxle=189.31631~19.30489")]);
@@ -101,6 +134,45 @@ static class SapMoreDefinitionsTests
                 Has(Of(S2kWriter.Write(S2kReader.Read(text, "a").Model, "b.s2k").Text), one, "the .s2k read and written again");
             });
 
+        yield return ("sap2000 more definitions: Modify Undeformed Geometry moves the joints to the target and back", () =>
+        {
+            var engine = new OfflineEtabs(Templates.ConcreteFrame("Sap", [6, 5], [4], 2, 3.2));
+            engine.Model.Target = "sap2000";
+            Call(engine, "define_load_pattern", new { name = "DEAD", type = "Dead", self_weight = 1 });
+            Rows JointRows() => Of(S2kWriter.Write(engine.Model, "a.s2k").Text)["JOINT COORDINATES"];
+            static double N(Dictionary<string, string> r, string k) => double.Parse(At(r, k), System.Globalization.CultureInfo.InvariantCulture);
+            var first = JointRows();
+            var frames = engine.Model.LineAssigns.Count;
+            // Every joint above the ground 2 mm along X and 3 mm down, the last one twice that; a hand-set target 10 mm up on the last.
+            var up = first.Where(r => N(r, "Z") > 0).Select(r => At(r, "Joint")).ToList();
+            double[] U(string j) => up.Contains(j) ? j == up[^1] ? [0.004, 0, -0.006] : [0.002, 0, -0.003] : [0, 0, 0];
+            var last = first.Find(r => At(r, "Joint") == up[^1])!;
+            engine.Edit(m => { var story = m.Stories.Find(s => Math.Abs(m.Elevation(m.Stories.IndexOf(s)) - N(last, "Z")) < 1e-6)!.Name; var p = m.Points.Find(q => Math.Abs(q.X - N(last, "XorR")) < 1e-6 && Math.Abs(q.Y - N(last, "Y")) < 1e-6 && q.Below == 0)!.Name;
+                return SapObjectLoads.Assign(m, "Joint Target Position", [p + "@" + story], "", [new() { ["TargetGX"] = At(last, "XorR"), ["TargetGY"] = At(last, "Y"), ["TargetGZ"] = CsiProMax.E2k.E2kText.Number(N(last, "Z") + 0.01) }], "replace"); });
+            var said = Call(engine, "modify_undeformed_geometry", new { how = "target", @case = "DEAD", scale = 1.5, displacements = first.Select(r => { var u = U(At(r, "Joint")); return new object[] { At(r, "Joint"), u[0], u[1], u[2] }; }) });
+            Check(said.Contains($"\"joints_moved\":{up.Count}") || said.Contains($"\"joints_moved\": {up.Count}"), "joints moved: " + said);
+            foreach (var r in JointRows())
+            {
+                var was = first.Find(x => At(x, "Joint") == At(r, "Joint"))!; var u = U(At(r, "Joint")); var extra = At(r, "Joint") == up[^1] ? 0.01 : 0;
+                // SAP2000's help: xn = xc + sf (xo - (xc + dx)).
+                foreach (var (k, i, more) in new[] { ("XorR", 0, 0.0), ("Y", 1, 0), ("Z", 2, extra) }) Check(Math.Abs(N(r, k) - (N(was, k) + 1.5 * (more - u[i]))) < 1e-8, $"joint {At(r, "Joint")} {k} {At(r, k)}, it was {At(was, k)}");
+                Check(Math.Abs(N(r, "OriginalGZ") - N(was, "Z")) < 1e-9 && Math.Abs(N(r, "TargetGZ") - N(was, "Z") - extra) < 1e-9 && At(r, "TargetCase") == "DEAD" && At(r, "TargetSF") == "1.5", "what is kept of it: " + string.Join(" ", r));
+            }
+            Check(engine.Model.LineAssigns.Count == frames, "a frame was lost");
+            Check(Refused(engine, "modify_undeformed_geometry", new { how = "mode", @case = "DEAD", mode = 1, max_displacement = 0.1, displacements = new[] { new object[] { up[0], 1, 0, 0 } } }), "a mode shape on top of a target displacement");
+            Call(engine, "modify_undeformed_geometry", new { how = "reinstate" });
+            foreach (var r in JointRows())
+            {
+                var was = first.Find(x => At(x, "Joint") == At(r, "Joint"))!;
+                foreach (var k in new[] { "XorR", "Y", "Z" }) Check(Math.Abs(N(r, k) - N(was, k)) < 1e-8, $"joint {At(r, "Joint")} is not back");
+                Check(At(r, "OriginalGX").Length + At(r, "TargetCase").Length == 0 && At(r, "TargetGZ").Length > 0 == (At(r, "Joint") == up[^1]), "left over: " + string.Join(" ", r));
+            }
+            Call(engine, "modify_undeformed_geometry", new { how = "mode", @case = "DEAD", mode = 2, max_displacement = 0.05, direction = "X", displacements = up.Select((j, i) => new object[] { j, i == 0 ? -2.0 : 1.0, 0, 0 }) });
+            var bent = JointRows();
+            Check(Math.Abs(N(bent.Find(r => At(r, "Joint") == up[0])!, "XorR") - N(first.Find(r => At(r, "Joint") == up[0])!, "XorR") + 0.05) < 1e-8 && Math.Abs(N(bent.Find(r => At(r, "Joint") == up[1])!, "XorR") - N(first.Find(r => At(r, "Joint") == up[1])!, "XorR") - 0.025) < 1e-8, "the mode shape");
+            Check(Refused(engine, "modify_undeformed_geometry", new { how = "target", @case = "DEAD", displacements = Array.Empty<object>() }), "no results");
+        });
+
         yield return ("sap2000 more definitions: a soil is SAP2000's alone, and wrong words are refused", () =>
         {
             var engine = new OfflineEtabs(Templates.ConcreteFrame("Etabs", [6], [4], 1, 3.2)) { };
@@ -132,6 +204,8 @@ static class SapMoreDefinitionsTests
                         Check(!File.Exists(Path.ChangeExtension(work, ".s2k")), "a .s2k was written");
                         Console.WriteLine($"      {one.Name}: {engine.LastSave[..Math.Min(420, engine.LastSave.Length)]}");
                         var again = Open();
+                        var beside = File.Exists(SapKept.FileFor(work)) ? File.ReadAllText(SapKept.FileFor(work)) : "";
+                        foreach (var field in one.Placed) Check(!beside.Contains($"\"Field\":\"{field}\""), $"{field} is beside the file, not in it");
                         var tables = SdbSave.Tables(again);
                         Has(tables, one.InFile is { } inFile ? one with { Rows = inFile } : one, "opened again");
                         foreach (var (t, n) in before) Check((tables.GetValueOrDefault(t)?.Count ?? 0) >= n, $"{t}: {n} rows before, {tables.GetValueOrDefault(t)?.Count ?? 0} after");

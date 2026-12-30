@@ -8217,6 +8217,8 @@ function modelerMenus(m) {
   // the Run; each design's View/Revise Preferences (its code and the code's items) above the results.
   const fm = hm.forms || {designs: [], analysis: []};
   m.Analyze = etnOn() ? etnAnalyzeMenu(fm) : program === "safe" ? safeAnalyzeMenu(fm) : [...fm.analysis.map((f, i) => [f.item, "m:pform:" + i]), ["Set Load Cases to Run...", "m:runCases"], 0, ...(window.cpmLive && program === "sap2000" ? sapAnalyzeItems() : []), ...(m.Analyze || [])];
+  // SAP2000's own (Ahmed 2026-12-30: target joint positions).
+  if (program === "sap2000") m.Analyze.push(0, ["Modify Undeformed Geometry...", "m:etn:geometry"]);
   // Options as the program has them: Preferences (Dimensions/Tolerances, Graphics), Colors (Display, Output) and
   // Miscellaneous Options, then the Engine's own view options.
   const of = fm.options || [];
@@ -10271,6 +10273,7 @@ function etnAct(a) {
   if (a === "snapOnly") { hm.snapOnly = !hm.snapOnly; return hmSay(hm.snapOnly ? "Draw Using Snap Only is on: a click away from a grid crossing, joint or grid line draws nothing." : "Draw Using Snap Only is off."); }
   if (a === "alive") { etn.alive = !etn.alive; return hmSay(etn.alive ? "Model Alive is on: the model is analysed again after each change." : "Model Alive is off."); }
   if (a === "merge") return etnMergeForm();
+  if (a === "geometry") return sapGeometryForm();
   if (a === "check") return etnCheckModel();
   if (a === "messages") return etnMessages();
   if (a === "log") return etnRunWindow(etn.last, true);
@@ -10285,6 +10288,50 @@ function etnAct(a) {
     hm.userLock = !hm.userLock;
     return hmSay(hm.userLock ? "The model is locked: it cannot be changed until Analyze > Unlock Model." : "The model is unlocked.");
   }
+}
+// SAP2000's Analyze > Modify Undeformed Geometry, with the options and words CSI's own help of the form gives (docs.csiamerica.com, Modify
+// Undeformed Geometry; no picture of it yet). Target Displacement moves the joints by the displacements of a load case until the loaded shape
+// meets the target, Scaled Mode Shape by a mode. Both take the run's own Joint Displacements and need them; OK takes the results off, as they no longer hold.
+function sapGeometryRows() {
+  const t = P.tables["Joint Displacements"], by = new Map(); if (!t) return by;
+  const at = (...n) => col(t.fields, ...n), u = at("UniqueName", "Unique Name", "Joint", "Label"), c = at("OutputCase", "Output Case", "Load Case/Combo"), xyz = [at("Ux", "UX", "U1"), at("Uy", "UY", "U2"), at("Uz", "UZ", "U3")], st = at("StepType", "Step Type"), sn = at("StepNum", "Step Num", "StepNumber");
+  if (u < 0 || c < 0 || xyz.some(i => i < 0)) return by;
+  const nm = jointNamer(t, u);
+  for (const r of t.rows) {
+    const type = st >= 0 ? String(r[st] || "") : "", step = sn >= 0 && r[sn] !== null && r[sn] !== "" ? String(+r[sn]) : "";
+    if (/max|min/i.test(type)) continue; // an envelope is no one shape
+    const name = String(r[c]); if (!by.has(name)) by.set(name, {mode: /mode/i.test(type), steps: new Map()});
+    const s = by.get(name).steps; if (!s.has(step)) s.set(step, []);
+    s.get(step).push([nm(r), ...xyz.map(i => parseFloat(r[i]) || 0)]);
+  }
+  return by;
+}
+async function sapGeometryForm() {
+  const rows = engine.res ? sapGeometryRows() : new Map(), known = new Map((((await hmAnalysis()) || {}).cases_to_run || []).map(c => [c.name, c.type || ""]));
+  const cases = [...rows].filter(([n, r]) => !r.mode && known.has(n)).map(([n]) => n), modal = [...rows].filter(([n, r]) => r.mode && known.has(n)).map(([n]) => n), mu = modelU().length, none = !cases.length && !modal.length;
+  const radio = (v, text, off) => `<label style="display:block;margin:8px 0 4px"><input type="radio" name="ug" value="${v}" ${off ? "disabled" : ""}> ${text}</label>`, grid = 'style="display:grid;grid-template-columns:230px 1fr;gap:5px 10px;margin-left:24px;align-items:center"';
+  const d = dialog("Modify Undeformed Geometry", `<fieldset><legend>Options</legend>
+      ${radio("target", "Target Displacement - Revise Original Joint Coordinates by Subtracting Displacements Obtained from this Case", !cases.length)}
+      <div ${grid}><span>Load Case</span><select id="ugC">${opts(cases, cases[0])}</select><span id="ugSl">Stage or Step</span><select id="ugS"></select><span>Scale Factor for Displacements</span><input id="ugF" value="1"></div>
+      ${radio("mode", "Scaled Mode Shape - Modify Original Geometry Based on the Shape of this Mode", !modal.length)}
+      <div ${grid}><span>Load Case</span><select id="ugM">${opts(modal, modal[0])}</select><span>Mode</span><select id="ugN"></select><span>Maximum Displacement (${esc(mu)})</span><input id="ugX" value=""><span>Direction</span><select id="ugD">${opts(["X", "Y", "Z", "Resultant"], "Resultant")}</select></div>
+      ${radio("reinstate", "Reinstate Original Undeformed Geometry")}</fieldset>
+      <p style="max-width:560px;margin:8px 2px 0">${none ? "Run the analysis first: the first two options use its joint displacements. " : ""}The target is each joint's original position, or its own target position if one is set (Assign &gt; Joint). Run the analysis again after OK, and repeat until the deformed shape is close to the target.</p>`,
+    [["OK", async d => {
+      const how = (q(d, "[name=ug]:checked") || {}).value; if (!how) { formError(d, "Pick an option."); return false; }
+      const args = {how};
+      if (how === "target") { const c = q(d, "#ugC").value, s = q(d, "#ugS").value, f = +q(d, "#ugF").value; if (!isFinite(f) || f === 0) { formError(d, "The scale factor is a number other than 0."); return false; } Object.assign(args, {case: c, scale: f, displacements: rows.get(c).steps.get(s), ...(rows.get(c).steps.size > 1 ? {stage: s} : {})}); }
+      if (how === "mode") { const c = q(d, "#ugM").value, s = q(d, "#ugN").value, x = +q(d, "#ugX").value; if (!isFinite(x) || x === 0) { formError(d, "Give the maximum displacement."); return false; } Object.assign(args, {case: c, mode: +s, max_displacement: x, direction: q(d, "#ugD").value, displacements: rows.get(c).steps.get(s)}); }
+      const j = await hmRun("modify_undeformed_geometry", args, true); if (!j.ok) { formError(d, j.error); return false; }
+      const r = j.result || {}, n = v => (+v || 0).toPrecision(4) + " " + mu;
+      if (engine.res) engineClear();
+      setTimeout(() => hmSay(`${r.joints_moved} joint${r.joints_moved === 1 ? "" : "s"} moved, ${n(r.largest_move)} at most${how === "target" ? `; before this the loaded shape was ${n(r.left_to_target_before)} from the target at most` : ""}. ${how === "reinstate" ? "The original geometry is back." : "Run the analysis again."}`), 60);
+    }, true], ["Cancel"]], {width: 640});
+  const steps = () => { const s = [...(rows.get(q(d, "#ugC").value) || {steps: new Map()}).steps.keys()]; q(d, "#ugS").innerHTML = opts(s, s[s.length - 1]); q(d, "#ugS").disabled = s.length < 2; };
+  const modes = () => { q(d, "#ugN").innerHTML = opts([...(rows.get(q(d, "#ugM").value) || {steps: new Map()}).steps.keys()], null); };
+  q(d, "#ugC").onchange = steps; q(d, "#ugM").onchange = modes; steps(); modes();
+  const first = q(d, "[name=ug]:not([disabled])"); if (first) first.checked = true;
+  return d;
 }
 // Lock Model: what would change the model is refused while it is locked, as ETABS does.
 const etnChanges = (tool, args) => !(tool === "set_program_form" && args && /^(Options - |Miscellaneous Options|Preferences - Graphics)/.test(args.table || "")) && /^(define_|assign_|add_|delete_|draw_|set_section|set_loads?|set_lateral|set_program_form|set_slab|set_punching|set_load_cases|reshape_|move_|replicate_|divide_|edit_model_text|import_tables|frame_section_to_sd|undo$|redo$)/.test(tool);

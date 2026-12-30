@@ -92,6 +92,12 @@ public static class CaseTools
             "Analyze > Set Load Cases to Run: which load cases the next run runs. run lists the cases to run, not_run the cases to leave out; all true runs every case, all false none. A case not named keeps its choice. The run sets the program's own run flags before it starts (SAP2000's file gets RunCase=No).",
             """{"type":"object","properties":{"run":{"type":"array","items":{"type":"string"}},"not_run":{"type":"array","items":{"type":"string"}},"all":{"type":"boolean"}}}""",
             Ask.Changes, SetCasesToRun, a => "Set the load cases to run"),
+        new("modify_undeformed_geometry",
+            "SAP2000's Analyze > Modify Undeformed Geometry. how target (Target Displacement): moves every joint by scale times what is left between its target and where load case 'case' (with 'stage' of a staged case) takes it, so the loaded structure comes to the target; run again and repeat until it is close. The target is the original geometry, or the position set on a joint (assign_sap_loads, Joint Target Position). " +
+            "how mode (Scaled Mode Shape): the original geometry in the shape of 'mode' of the modal case, its largest displacement along 'direction' made 'max_displacement'. how reinstate: Reinstate Original Undeformed Geometry. " +
+            "displacements are the program's own results of that case or mode from its Joint Displacements table, never worked out or guessed: [joint, U1, U2, U3] for every joint, in the model's length unit. The joints move, so the results no longer hold: run the analysis again.",
+            """{"type":"object","required":["how"],"properties":{"how":{"type":"string","enum":["target","mode","reinstate"]},"case":{"type":"string"},"stage":{"type":"string"},"scale":{"type":"number"},"mode":{"type":"integer"},"max_displacement":{"type":"number"},"direction":{"type":"string","enum":["X","Y","Z","Resultant"]},"displacements":{"type":"array","items":{"type":"array"}}}}""",
+            Ask.Changes, ModifyUndeformed, a => a.Text("how") == "reinstate" ? "Put the original geometry back" : $"Modify the undeformed geometry by {a.Text("case")}"),
         new("order_load_cases",
             "Define > Load Cases, its up and down arrows: puts the model's load cases in the order given (every case's name, first to last); the program's own list and file take that order. Cases not named keep their places.",
             """{"type":"object","required":["order"],"properties":{"order":{"type":"array","items":{"type":"string"}}}}""",
@@ -688,6 +694,32 @@ public static class CaseTools
     }
 
     // ---- Analyze > Set Load Cases to Run ----
+
+    private static JsonNode ModifyUndeformed(JsonElement a, ICsiLink e)
+    {
+        var link = Offline(e);
+        if (link.Model.Target != ProgramOptions.Sap2000) throw new ToolInputException("This form is SAP2000's: the model is for " + link.Model.Target + "."); // SAP2000 itself
+        var how = a.Need("how").ToLowerInvariant();
+        var u = new Dictionary<string, double[]>(StringComparer.Ordinal);
+        if (how != "reinstate" && a.TryGetProperty("displacements", out var list) && list.ValueKind == JsonValueKind.Array)
+            foreach (var r in list.EnumerateArray())
+            {
+                if (r.ValueKind != JsonValueKind.Array || r.GetArrayLength() != 4 || Enumerable.Range(1, 3).Any(i => r[i].ValueKind != JsonValueKind.Number)) throw new ToolInputException("Each of 'displacements' is [joint, U1, U2, U3].");
+                u[r[0].ValueKind == JsonValueKind.String ? r[0].GetString()! : r[0].ToString()] = [r[1].GetDouble(), r[2].GetDouble(), r[3].GetDouble()];
+            }
+        if (how != "reinstate" && u.Count == 0) throw new ToolInputException("Run the analysis first: the geometry is changed by the displacements the program worked out.");
+        return Core(() => link.EditWhole(m =>
+        {
+            var done = how switch
+            {
+                "target" => S2k.SapUndeformed.ToTarget(m, a.Need("case"), a.Text("stage"), a.Number("scale", 1), u),
+                "mode" => S2k.SapUndeformed.ToMode(m, a.Need("case"), (int)a.Number("mode", 1), a.Number("max_displacement", 0), a.Text("direction", "Resultant"), u),
+                "reinstate" => S2k.SapUndeformed.Reinstate(m),
+                _ => throw new ArgumentException("how is target, mode or reinstate."),
+            };
+            return (done.Model, (JsonNode)new JsonObject { ["joints_moved"] = done.Joints, ["largest_move"] = done.Largest, ["left_to_target_before"] = how == "target" ? done.Left : null });
+        }));
+    }
 
     private static JsonNode SetCasesToRun(JsonElement a, ICsiLink e)
     {

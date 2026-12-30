@@ -126,6 +126,10 @@ public static class SapLabels
         return Reread(m, text, "The moved levels");
     }
 
+    /// <summary>The model with these rows of the Joint Coordinates table in place of the joints' own (SapUndeformed): their loads, supports and names stay.</summary>
+    internal static StructuralModel WithJoints(StructuralModel m, IReadOnlyDictionary<string, Dictionary<string, string>> rows) =>
+        Reread(m, Text(S2kWriter.Write(m).Text, (table, row) => table.Equals("JOINT COORDINATES", StringComparison.OrdinalIgnoreCase) && rows.TryGetValue(row.GetValueOrDefault("Joint") ?? "", out var now) ? [now] : null), "The moved joints");
+
     static StructuralModel Reread(StructuralModel m, string renamed, string what)
     {
         var made = S2kReader.Read(renamed, m.Title).Model;

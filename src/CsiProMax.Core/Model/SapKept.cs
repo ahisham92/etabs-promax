@@ -39,7 +39,7 @@ public static class SapKept
     ];
 
     /// <summary>SAP2000's own field list says of these that they "should not be modified in the database tables", so the Run does not put them in.</summary>
-    static string[] TargetFields => ["TargetGX", "TargetGY", "TargetGZ", "TargetCase", "TargetStage", "TargetSF"];
+    static string[] TargetFields => ["TargetGX", "TargetGY", "TargetGZ", "TargetCase", "TargetStage", "TargetSF", "OriginalGX", "OriginalGY", "OriginalGZ", "SModeCase", "SModeNumber", "SModeDispl"];
 
     public static bool IsTarget(Item i) => i.Key == "Joint" && TargetFields.Contains(i.Field);
 
@@ -182,7 +182,14 @@ public static class SapKept
             : $"{g.Key.Table.ToLowerInvariant()} row {g.Key.Object}: {string.Join(", ", g.Select(i => $"{i.Field} {i.Value}"))}").Distinct(),
     ];
 
-    /// <summary>What a save says of them.</summary>
-    public static string Said(IReadOnlyList<Item> items) => items.Count == 0 ? ""
-        : $". Not in SAP2000's own file: {Names(items)}. No save of SAP2000 shows where it keeps {(items.Count == 1 ? "this" : "these")}: the Engine keeps {(items.Count == 1 ? "it" : "them")} beside the file, and its Run puts {(items.Count == 1 ? "it" : "them")} into SAP2000 through its own tables (not proven). Opening the file in SAP2000 by hand does not show {(items.Count == 1 ? "it" : "them")}{(items.Any(IsTarget) ? ". A joint's target position is not put in by the Run either: only the .s2k has it" : "")}";
+    /// <summary>What a save says of them. The joints' target and original positions apart: SAP2000 works with them only in Analyze > Modify Undeformed Geometry, and the
+    /// joints that moved are in the file.</summary>
+    public static string Said(IReadOnlyList<Item> items)
+    {
+        var rest = items.Where(i => !IsTarget(i)).ToList();
+        var joints = items.Where(IsTarget).Select(i => i.Object).Distinct().Count();
+        return (rest.Count == 0 ? ""
+            : $". Not in SAP2000's own file: {Names(rest)}. No save of SAP2000 shows where it keeps {(rest.Count == 1 ? "this" : "these")}: the Engine keeps {(rest.Count == 1 ? "it" : "them")} beside the file, and its Run puts {(rest.Count == 1 ? "it" : "them")} into SAP2000 through its own tables (not proven). Opening the file in SAP2000 by hand does not show {(rest.Count == 1 ? "it" : "them")}")
+            + (joints == 0 ? "" : $". The target or original position{(joints == 1 ? "" : "s")} of {joints} joint{(joints == 1 ? "" : "s")} (Analyze > Modify Undeformed Geometry) {(joints == 1 ? "is" : "are")} kept beside the file, as no save shows where SAP2000 keeps {(joints == 1 ? "it" : "them")}; the joints themselves are in it where they stand");
+    }
 }

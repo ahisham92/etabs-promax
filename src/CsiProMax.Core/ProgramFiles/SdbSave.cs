@@ -493,8 +493,9 @@ public static partial class SdbSave
             if (S(r, right).Length == 0 && S(r, other).Length > 0) { r[right] = S(r, other); r.Remove(other); }
         }
         // Design settings with no known place in the file are kept beside it, not refused (Ahmed 2026-12-24).
-        var kept = SapKept.TakeOut(now);
-        SapKept.TakeOut(was);
+        // Those whose place is known by its default go into the file, as not proven (SapPlaces, 2026-12-30).
+        var (kept, placed) = SapPlaces.Split(SapKept.TakeOut(now), now);
+        var (_, placedBefore) = SapPlaces.Split(SapKept.TakeOut(was), was);
         var designs = DesignCodes(file, was, now, refused);
         var planned = AsExported(was, now);
         // A load case given another type is planned as a new one of that type, the file's own set aside; the new one takes its place, so
@@ -535,6 +536,7 @@ public static partial class SdbSave
         foreach (var (what, step, refusal) in codes ?? [])
             if (step is null) refused.Add(refusal!);
             else { plan.Add((what, step)); edits.Add(what); }
+        foreach (var step in SapPlaces.Steps(file, placedBefore, placed)) { plan.Add(step); edits.Add(step.What); }
         if (relabels is { Count: > 0 }) { plan.InsertRange(0, relabels); edits.InsertRange(0, relabels.Select(x => x.What)); }
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []) { Kept = kept };
@@ -567,12 +569,13 @@ public static partial class SdbSave
         // Its tables are worked out once and copied, as each step may change the rows it is given (about a fifth of a save
         // on D19011 went into working them out twice more, 2026-12-23).
         var read = Tables(back);
+        SapKept.TakeOut(read);
         if ((now.GetValueOrDefault(FrameGeneral) ?? []).Exists(r => r.ContainsKey(DrawnColumn))) DrawnRows(back, read, null);
         var differ = Differences(Plain(WithoutAuto(Copy(read), coded)), NewAsSaved(was, Plain(WithoutAuto(Copy(read), coded)), AsExported(WithoutAuto(read, coded), now, readBack: true)), addedPatterns);
         // From SAP2000's own tables (no Engine model), the read-back is checked on SAP2000's tables too.
         // Both sides in plain words, as in the first check: an advanced axes row says fields its choice does not use, and the same axes
         // were refused as different where an area of five corners brings a save here (D19011, 2026-12-23).
-        if (differ.Count > 0) { var text = Differences(Plain(WithoutAuto(CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(bytes)).Text), coded)), Plain(Copy(now)), addedPatterns); if (text.Count < differ.Count) differ = text; }
+        if (differ.Count > 0) { var own = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(bytes)).Text); SapKept.TakeOut(own); var text = Differences(Plain(WithoutAuto(own, coded)), Plain(Copy(now)), addedPatterns); if (text.Count < differ.Count) differ = text; }
         differ = WithoutKeptNumbers(differ, edits);
         // The foundation properties, which the tables do not carry, read back as the Engine has them.
         if (foundations is not null)
@@ -1185,6 +1188,17 @@ public static partial class SdbSave
                     }
                     return c;
                 })];
+        // SAP2000 itself ends a general reference line whose last elevation is not at the plan line's end: it writes a short one's last elevation twice (GR2,
+        // GR3) and takes the plan line straight on to a longer one's (GR1, GR6). Those rows are the file's own, not a difference (2026-12-30).
+        if (readBack)
+            foreach (var table in new[] { "GENERAL REFERENCE LINE 02 - PLAN POINTS", "GENERAL REFERENCE LINE 03 - ELEVATION POINTS" })
+                foreach (var made in (file.GetValueOrDefault(table) ?? []).GroupBy(r => S(r, "GRLName")).Select(g => g.ToList()).ToList())
+                {
+                    if (engine.GetValueOrDefault(table) is not { } all || all.FindLastIndex(r => S(r, "GRLName") == S(made[0], "GRLName")) is not (>= 0 and var last)
+                        || all.Count(r => S(r, "GRLName") == S(made[0], "GRLName")) != made.Count - 1) continue;
+                    var twice = table.EndsWith("PLAN POINTS", StringComparison.Ordinal) || Row(made[^1]) == Row(made[^2]);
+                    if (twice) all.Insert(last + 1, new(made[^1], StringComparer.OrdinalIgnoreCase));
+                }
         List<Dictionary<string, string>> Gone(string table, string key)
         {
             var kept = (engine.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);

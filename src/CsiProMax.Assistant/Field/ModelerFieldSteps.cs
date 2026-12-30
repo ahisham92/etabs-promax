@@ -842,6 +842,19 @@ public static class ModelerFieldSteps
                 ctx.Tool("define_moving_case", """{"name":"CPM-MOVE","assignments":[{"class":"CPM-CLASS","lanes":["CPM-LANE"]}]}""", null, "tool define_moving_case");
                 ctx.Refused("define_vehicle_class", """{"name":"CPM-CLASS","delete":true}""", "CPM-MOVE", "tool define_vehicle_class says no to deleting a class a case uses");
             }
+            // Analyze > Modify Undeformed Geometry there and back (2026-12-30): one joint 2 mm along X by a target displacement, then the original again.
+            // The displacement is given here, as no analysis runs without a program; the model is put back as it was either way.
+            var shapeBefore = CsiProMax.Model.ModelFile.ToJson(modeler.Model);
+            var joint = CsiProMax.ProgramFiles.SdbSave.Tables(modeler.Model).GetValueOrDefault("JOINT COORDINATES")?[^1].GetValueOrDefault("Joint");
+            var moveCase = CsiProMax.Model.RunCases.List(modeler.Model).Select(c => c.Name).FirstOrDefault();
+            if (joint is { } moved && moveCase is not null)
+            {
+                ctx.Tool("modify_undeformed_geometry", $$"""{"how":"target","case":{{Q(moveCase)}},"displacements":[[{{Q(moved)}},0.002,0,0]]}""",
+                    a => FieldContext.Expect(Int(a["joints_moved"]) == 1, "1 joint: " + a.ToJsonString()), "tool modify_undeformed_geometry, towards a target");
+                ctx.Tool("modify_undeformed_geometry", """{"how":"reinstate"}""", a => FieldContext.Expect(Int(a["joints_moved"]) == 1, "1 joint back: " + a.ToJsonString()), "tool modify_undeformed_geometry, the original geometry back");
+                modeler.EditWhole(_ => (CsiProMax.Model.ModelFile.FromJson(shapeBefore), true));
+            }
+            ctx.Refused("modify_undeformed_geometry", """{"how":"target","case":"CPM-NONE"}""", "Run the analysis", "tool modify_undeformed_geometry says no without displacements");
             // Listed while the model is made for SAP2000, which holds them: an ETABS model takes none, so a model read from an
             // .EDB is read again without them once it is ETABS's again, and the one check at the end asked for them there
             // (every-command test on 00-base and the run copy, 2026-12-16).
