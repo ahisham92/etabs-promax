@@ -59,6 +59,13 @@ static class SapMoreDefinitionsTests
                     ["Soil User Strain Dependent Shear Data"] = [new { Point = "1", Strain = "0.0001", ModRedFact = "1", SWaveDamp = "0.02" }, new { Point = "2", Strain = "0.01", ModRedFact = "0.3", SWaveDamp = "0.15" }] } }),
             [("MATERIAL PROPERTIES 01 - GENERAL", "Material=CLAY1|Type=Soil"), ("MATERIAL PROPERTIES 03H - SOIL DATA", "Material=CLAY1|SoilType=Clays|Cohesion=25|FAngle=20"), ("MATERIAL PROPERTIES 03I - SOIL USER STRAIN DEPENDENT SHEAR DATA", "Point=2|ModRedFact=0.3|SWaveDamp=0.15"),
                 ("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", "Material=CLAY1|E1=50000|UnitWeight=18")]) { Placed = ["Cohesion", "FAngle", "DAngle", "PWaveDamp", "SWaveDamp", "SSHysType", "Strain", "ModRedFact"] };
+        // Every hysteresis the soil's form offers: Elastic and Kinematic were refused for a material of type Other in the file (2026-12-30).
+        yield return new("soils of the other types", e =>
+        {
+            foreach (var (name, type, hys) in new[] { ("SOIL-R", "Rock", "Elastic"), ("SOIL-S", "Sand", "Kinematic") })
+                Call(e, "define_material_data", new { name, type = "Soil", values = new { WEIGHTPERVOLUME = 18, E = 50000, U = 0.35, A = 0.00001 },
+                    tables = new Dictionary<string, object[]> { ["Soil Data"] = [new { SSHysType = hys, SoilType = type, Cohesion = "11", FAngle = "21", DAngle = "1", PWaveDamp = "0.03", SWaveDamp = "0.11", StrainOpt = "None" }] } });
+        }, [("MATERIAL PROPERTIES 03H - SOIL DATA", "Material=SOIL-R|SSHysType=Elastic|SoilType=Rock"), ("MATERIAL PROPERTIES 03H - SOIL DATA", "Material=SOIL-S|SSHysType=Kinematic|Cohesion=11")]) { Placed = ["Cohesion", "SSHysType"] };
         yield return new("time dependence JTG D62 and Eurocode 2-2023", e =>
         {
             foreach (var (name, code, row) in new (string, string, object)[] { ("TD1", "JTG D62-2004", new { RelHumid = "60", ShrinkStart = "3", CementCoeff = "0.25" }), ("TD2", "Eurocode 2-2023", new { RelHumid = "70", ShrinkStart = "7" }) })

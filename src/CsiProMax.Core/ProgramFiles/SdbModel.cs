@@ -1009,7 +1009,7 @@ public static class SdbModel
                         var r = Row("MATERIAL PROPERTIES 03G - OTHER DATA");
                         Add(r, "Material", name, from + ".Name");
                         Temp(r);
-                        Add(r, "SSHysType", Word("Hysteresis", BitConverter.ToInt32(At(o, 0).Bytes, 4), (2, "Takeda")), of + ".0 bytes 4-7");
+                        Add(r, "SSHysType", Word("Hysteresis", BitConverter.ToInt32(At(o, 0).Bytes, 4), (0, "Elastic"), (1, "Kinematic"), (2, "Takeda")), of + ".0 bytes 4-7");
                         Add(r, "FAngle", N(At(o, 2).Double), of + ".2");
                         Add(r, "DAngle", N(At(o, 3).Double), of + ".3");
                         Add(r, "CoupModType", coupled, hf + "." + (22 - off));
