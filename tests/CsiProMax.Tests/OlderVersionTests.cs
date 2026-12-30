@@ -84,6 +84,18 @@ static class OlderVersionTests
             Check(said.Contains("(SAP2000 24.1.0)", StringComparison.Ordinal) && said.Contains("What stopped it: ", StringComparison.Ordinal) && said.Contains("S_NobodyKnows", StringComparison.Ordinal) && said.Contains(".s2k", StringComparison.Ordinal), said);
         });
 
+        yield return ("older versions: ETABS 20's floors keep their uniform load set where 21's do", () =>
+        {
+            // The byte before the load set is the area's own; the area's hinge ends with its overwrite (as SAFE 20.3's 52 loaded floors have it).
+            var layouts = RecordLayouts.Shipped("ETABS"); // ETABS itself
+            static string After(IReadOnlyList<RecordLayouts.Field> line) => string.Join(" ", line.SkipWhile(f => f.Name != "LoadSet").TakeWhile(f => f.Name != "NumMeshPoints").Select(f => f.Kind));
+            foreach (var version in new[] { 1914, 1916, 2001 })
+            {
+                Check(After(layouts.Of("Shell", 28, version)!) == After(layouts.Of("Shell", 29, 2120)!), $"{version}: the bytes after the load set are not 21's");
+                Check(layouts.Of("GenWallHingeAssign", 3, version)![^1].Name == "Overwrite", $"{version}: a byte after the hinge's overwrite, which is the area's");
+            }
+        });
+
         yield return ("older versions: only the versions a real file proves are proven, and only those a save proves are written", () =>
         {
             ProgramFile Of(string program, string first, string second) => new() { Program = program, Version = first, Version2 = second, Data = [] };
