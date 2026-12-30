@@ -8,7 +8,8 @@ namespace CsiProMax.Model;
 /// </summary>
 public static class UnusedDefinitions
 {
-    public const NameKind Kinds = NameKind.Material | NameKind.Frame | NameKind.Shell | NameKind.Tendon | NameKind.Cable | NameKind.Solid;
+    // Not SAP2000's cable sections and solid properties: no save of its own shows one deleted, so the .SDB is not written without them.
+    public const NameKind Kinds = NameKind.Material | NameKind.Frame | NameKind.Shell | NameKind.Tendon;
 
     /// <summary>One definition nothing uses. <paramref name="HeldBy"/>: the other unused definitions that name it; it goes only when they go.
     /// <paramref name="About"/>: its shape or type, for the list.</summary>
@@ -80,7 +81,7 @@ public static class UnusedDefinitions
     };
 
     /// <summary>Deletes the ones asked, all or none: one that is used, or that a definition staying uses, stops it by name.</summary>
-    public static void Delete(StructuralModel m, IReadOnlyCollection<(NameKind Kind, string Name)> which)
+    public static List<Item> Delete(StructuralModel m, IReadOnlyCollection<(NameKind Kind, string Name)> which)
     {
         var all = Find(m).Items;
         foreach (var w in which)
@@ -90,7 +91,9 @@ public static class UnusedDefinitions
             foreach (var by in item.HeldBy.Where(h => !which.Contains(h)))
                 throw new ArgumentException($"The {One(w.Kind)} '{w.Name}' is used by the {One(by.Kind)} '{by.Name}', which stays, so nothing was deleted.");
         }
-        foreach (var x in all.Where(x => which.Contains((x.Kind, x.Name)))) Remove(m, x.Kind, x.Name);
+        var gone = all.Where(x => which.Contains((x.Kind, x.Name))).ToList();
+        foreach (var x in gone) Remove(m, x.Kind, x.Name);
+        return gone;
     }
 
     static string One(NameKind kind) => NameKinds.Words[NameKinds.WordOf(kind)].One;
@@ -122,11 +125,6 @@ public static class UnusedDefinitions
                 SlabDefs.DeleteTendonSection(m, name);
                 SafeKept.TendonSectionNow(m, name, name);
                 return true;
-            case NameKind.Cable or NameKind.Solid:
-                var (_, _, table, key) = SapOtherObjects.Property(kind == NameKind.Cable ? "cable" : "solid");
-                var had = SapOtherObjects.Properties(m, kind == NameKind.Cable ? "cable" : "solid").Contains(name);
-                DropCarried(m, table, key, name);
-                return had;
             default: return false;
         }
     }

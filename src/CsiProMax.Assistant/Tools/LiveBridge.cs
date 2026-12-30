@@ -38,6 +38,8 @@ public static class LiveBridge
     {
         "new_model", "set_model_program", "set_display_units", "open_model_file", "save_model_as", "list_model_settings", "save_model_settings",
         "export_tables_excel", "import_tables_excel", "import_tables_file", "model_tables", "edit_model_text", "model_text",
+        // They go through the model file's own names and deletes, written by the Engine's save; a program's tables would make each new name a new definition.
+        "unused_definitions", "delete_unused_definitions", "preview_renames", "rename_definitions",
     };
 
     /// <summary>The Engine tools the chat gets in <paramref name="program"/>, each wrapped by this link, leaving out a

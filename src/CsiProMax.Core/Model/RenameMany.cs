@@ -89,16 +89,22 @@ public static class RenameMany
             cases = m.LoadCases.Select(c => c.Name).Where(map[ask.Kind].ContainsKey).ToList();
             map[NameKind.Case] = cases.ToDictionary(c => c, c => map[ask.Kind][c], StringComparer.Ordinal);
         }
+        var (places, left) = Give(m, map);
+        return new(rows, places, cases, left.Distinct().ToList());
+    }
+    /// <summary>Puts new names in every place of the model that names the old ones; the places not known to name them are given back.</summary>
+    internal static (int Places, List<string> Left) Give(StructuralModel m, IReadOnlyDictionary<NameKind, Dictionary<string, string>> map)
+    {
         var (places, left) = (0, new List<string>());
-        foreach (var p in NamePlaces.Find(m, map[ask.Kind].Keys.ToHashSet(StringComparer.Ordinal)))
+        foreach (var p in NamePlaces.Find(m, map.Values.SelectMany(x => x.Keys).ToHashSet(StringComparer.Ordinal)))
         {
             var at = NameKinds.At(p);
             // A material's own GRADE is its name where the Engine made it; it follows then, as in the material's form.
-            if (ask.Kind == NameKind.Material && p.Of == "Material.Lines" && p.Word == "GRADE" && p.Owner == p.Value) at = NameKind.Material;
+            if (map.ContainsKey(NameKind.Material) && p.Of == "Material.Lines" && p.Word == "GRADE" && p.Owner == p.Value) at = NameKind.Material;
             if (at is null) { left.Add($"{p.Of}, {p.Word}: {p.Value}"); continue; }
             foreach (var (kind, names) in map)
                 if ((at.Value & kind) != 0 && names.TryGetValue(p.Value, out var name)) { p.Put(name); places++; break; }
         }
-        return new(rows, places, cases, left.Distinct().ToList());
+        return (places, left);
     }
 }

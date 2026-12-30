@@ -60,6 +60,7 @@ public static partial class SdbSave
     /// <summary>The same from the file read and its tables, for many saves of one file (the single changes test).</summary>
     static Result Save(ProgramFile file, StructuralModel opened, Dictionary<string, List<Dictionary<string, string>>> was, string source, StructuralModel target, string output, byte[]? shapes)
     {
+        if (SaveRenamed(file, opened, source, target, output, shapes) is { } renamed) return renamed; // SdbSave.DefinitionNames.cs
         var now = Tables(target);
         if (HingeDefaults(was, now, target)) now = Tables(target);
         DrawnRows(opened, was, null);

@@ -65,6 +65,7 @@ public static class HandTools
             "Everything the Define forms show: stories, grids, materials, frame and slab/wall sections, load patterns, load cases and combinations with their cases and factors.",
             """{"type":"object","properties":{}}""",
             Ask.Never, (_, e) => Definitions(Offline(e).Model)),
+        .. CleanUpTools.All, // compare two models, unused definitions, renaming many at once (Engine Commands)
     ];
 
     private static string Text(JsonElement a, string key) => a.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";

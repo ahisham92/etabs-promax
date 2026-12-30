@@ -17,6 +17,7 @@ public sealed partial class EdbEdits
             "slab or wall property" => properties.Field("Shells")?.Items,
             "point spring" => properties.Field("PointSprings")?.Items,
             "line spring" => properties.Field("Unknown8")?.Items, // the line spring list (EdbEdits.LineSprings.cs)
+            "tendon section" => PropertyList("Tendons", "the tendon section list"),
             "area spring" => properties.Field("AreaSprings")?.Items,
             "load pattern" => List(LoadsSection, LoadPatternList, "load patterns"),
             "load case" => List(LoadsSection, LoadCaseList, "load cases"),
@@ -33,6 +34,9 @@ public sealed partial class EdbEdits
         var own = Texts(record).Where(v => v.Text == from).ToHashSet<Value>(ReferenceEqualityComparer.Instance);
         // A case's DesignName stays as it was (Modal renamed by ETABS, RN1 of 2026-12-23).
         if (kind == "load case") own.RemoveWhere(v => v.Name == "DesignName");
+        // The size a section took from a library stays that library's own (W14X500 of 00-base, AISC14), whatever the section is called.
+        var library = kind == "frame section" ? own.Where(v => v.Name == "FileSection").ToHashSet<Value>(ReferenceEqualityComparer.Instance) : [];
+        own.ExceptWith(library);
         // A material's grade is a word of its own, and may be the old name (CPM-MW1 on 00-base, 2026-12-23).
         var kept = !grade && kind == "material" && record.Field("Grade") is { Text: not null } g && own.Remove(g) ? g : null;
         var heads = Heads().ToHashSet<Value>(ReferenceEqualityComparer.Instance);
@@ -42,9 +46,10 @@ public sealed partial class EdbEdits
         // The steel connection design's concrete and steel are picked by the material's name: they follow the material.
         if (kind == "material") foreach (var picked in ConnectionMaterials(Model)) if (picked.Text == from) own.Add(picked);
         for (var s = 1; s <= Model.SectionCount; s++)
-            if (Where(Model.Section(s), "section " + s).FirstOrDefault(x => x.Text.Text == from && !OwnName(s, x.Text) && !own.Contains(x.Text) && !ReferenceEquals(x.Text, kept) && !heads.Contains(x.Text)) is { Text: not null } other)
+            if (Where(Model.Section(s), "section " + s).FirstOrDefault(x => x.Text.Text == from && !OwnName(s, x.Text) && !own.Contains(x.Text) && !ReferenceEquals(x.Text, kept) && !library.Contains(x.Text) && !heads.Contains(x.Text)) is { Text: not null } other)
                 throw Refused($"renaming {kind} {from}: its name is also written in {other.Path} of the file, and no save shows what a rename does there");
         foreach (var v in own) SetText(v, to);
+        if (kind == "tendon section") NotProven($"tendon section {from} renamed to {to}");
         Changed();
 
         IEnumerable<Value> Heads()

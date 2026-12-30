@@ -252,7 +252,8 @@ public static class ModelCompare
             foreach (var r in rows)
             {
                 var first = r.FirstOrDefault(kv => !Skip(kv.Key) && !Again.Contains(table + "|" + kv.Key) && kv.Value.Length > 0 && kv.Key is not ("Color" or "Table"));
-                var id = new[] { "Name", "SectionName", "Section", "Material", "Case", "ComboName", "LoadPat", "Frame", "Area", "Joint", "Solid", "Tendon", "Cable", "Link", "Item", "Kind", "Table" }.FirstOrDefault(r.ContainsKey) ?? (rows.Count > 1 ? first.Key : null);
+                var own = table.StartsWith("Tendon Section Def", StringComparison.OrdinalIgnoreCase) ? "TendonSect" : table.StartsWith("Cable Section Def", StringComparison.OrdinalIgnoreCase) ? "CableSect" : table.StartsWith("Solid Property Def", StringComparison.OrdinalIgnoreCase) ? "SolidProp" : "";
+                var id = r.ContainsKey(own) ? own : new[] { "Name", "SectionName", "Section", "Material", "Case", "ComboName", "LoadPat", "Frame", "Area", "Joint", "Solid", "Tendon", "Cable", "Link", "Item", "Kind", "Table" }.FirstOrDefault(r.ContainsKey) ?? (rows.Count > 1 ? first.Key : null);
                 var name = id is null ? "" : r[id];
                 var group = id switch { "SectionName" => "Frame sections", "Section" => table.StartsWith("Area", StringComparison.OrdinalIgnoreCase) ? "Slab, deck and wall sections" : "Frame sections", "Material" when table.StartsWith("Material", StringComparison.OrdinalIgnoreCase) => "Materials",
                     "Case" => "Load cases", "ComboName" => "Load combinations", "LoadPat" => "Load patterns", "Name" when table.StartsWith("Load Pattern", StringComparison.OrdinalIgnoreCase) => "Load patterns", "Name" when table.StartsWith("Load Case", StringComparison.OrdinalIgnoreCase) => "Load cases", _ => "" };
@@ -297,36 +298,88 @@ public static class ModelCompare
         Compare("Stories", Items(a), Items(b), changes);
     }
 
-    static readonly (NameKind Kind, string Group)[] Named =
-        [(NameKind.Material, "Materials"), (NameKind.Frame, "Frame sections"), (NameKind.Shell, "Slab, deck and wall sections"), (NameKind.Pattern, "Load patterns"), (NameKind.Case, "Load cases"), (NameKind.Combo, "Load combinations"), (NameKind.Group, "Groups"), (NameKind.Diaphragm, "Diaphragms")];
+    static readonly (NameKind Kind, string Group, string Before)[] Named =
+    [
+        (NameKind.Material, "Materials", ""), (NameKind.Frame, "Frame sections", ""), (NameKind.Shell, "Slab, deck and wall sections", ""), (NameKind.Tendon, "Tendon sections", ""), (NameKind.Tendon, "Tendon Section Definitions", ""), (NameKind.Cable, "Cable Section Definitions", ""), (NameKind.Solid, "Solid Property Definitions", ""), (NameKind.Pattern, "Load patterns", ""), (NameKind.Function, "Functions", ""),
+        (NameKind.Case, "Load cases", ""), (NameKind.Combo, "Load combinations", ""), (NameKind.Group, "Groups", ""), (NameKind.Diaphragm, "Diaphragms", ""), (NameKind.Pier, "Pier and spandrel labels", "pier "), (NameKind.Spandrel, "Pier and spandrel labels", "spandrel "),
+        (NameKind.PointSpring, "Point spring properties", ""), (NameKind.LineSpring, "Line spring properties", ""), (NameKind.AreaSpring, "Area spring properties", ""),
+    ];
 
     /// <summary>A definition only the first has and one only the second has, holding the very same: one renamed. The first model takes the new
     /// name everywhere, so what uses it does not count as changed.</summary>
     static void Renames(StructuralModel a, StructuralModel b, List<Change> changes)
     {
-        foreach (var (kind, group) in Named)
+        Dictionary<string, List<Item>>? second = null;
+        // A list of sections, or a combination of combinations, is told once the ones it names are: so until no more are found.
+        for (var more = true; more;)
         {
-            var (had, has) = (NameKinds.Names(a, kind), NameKinds.Names(b, kind));
-            var (gone, come) = (had.Except(has, StringComparer.Ordinal).ToList(), has.Except(had, StringComparer.Ordinal).ToList());
-            if (gone.Count == 0 || come.Count == 0) continue;
-            var (p, q) = (ByName(Definitions(a).GetValueOrDefault(group) ?? []), ByName(Definitions(b).GetValueOrDefault(group) ?? []));
-            var names = new Dictionary<string, string>(StringComparer.Ordinal);
-            // An empty group or a plain pattern is like any other: only one that holds something of its own, or stands at the same place, is told by it.
-            foreach (var x in gone)
-                if (p.TryGetValue(x, out var was) && come.Find(y => q.TryGetValue(y, out var now) && Differences(WithoutName(was.Facts, x), WithoutName(now.Facts, y)).Count == 0 && (had.IndexOf(x) == has.IndexOf(y) || was.Facts.Count > 3)) is { } same)
-                {
-                    names[x] = same;
-                    come.Remove(same);
-                }
-            if (names.Count == 0) continue;
-            foreach (var (was, now) in names) changes.Add(new(group, "renamed", [now], [$"Name: {was}, now {now}"]));
-            foreach (var place in NamePlaces.Find(a, names.Keys.ToHashSet(StringComparer.Ordinal)))
-                if (NameKinds.At(place) is { } at && (at & kind) != 0) place.Put(names[place.Value]);
+            more = false;
+            foreach (var (kind, group, before) in Named)
+            {
+                var (had, has) = (NameKinds.Names(a, kind), NameKinds.Names(b, kind));
+                var (gone, come) = (had.Except(has, StringComparer.Ordinal).ToList(), has.Except(had, StringComparer.Ordinal).ToList());
+                if (gone.Count == 0 || come.Count == 0) continue;
+                var (p, q) = (ByName(Definitions(a).GetValueOrDefault(group) ?? []), ByName((second ??= Definitions(b)).GetValueOrDefault(group) ?? []));
+                var names = new Dictionary<string, string>(StringComparer.Ordinal);
+                // The one at the same place in the list first; at another place only one that holds enough to be told by it.
+                foreach (var x in gone)
+                    if (p.TryGetValue(before + x, out var was) && come.Where(y => q.TryGetValue(before + y, out var now) && ButName(was.Facts, x, now.Facts, y)).OrderBy(y => had.IndexOf(x) == has.IndexOf(y) ? 0 : 1).FirstOrDefault() is { } same
+                        && (had.IndexOf(x) == has.IndexOf(same) || was.Facts.Count > 3))
+                    {
+                        names[x] = same;
+                        come.Remove(same);
+                    }
+                if (names.Count == 0) continue;
+                more = true;
+                foreach (var (was, now) in names) changes.Add(new(group, "renamed", [before + now], [$"Name: {was}, now {now}"]));
+                foreach (var place in NamePlaces.Find(a, names.Keys.ToHashSet(StringComparer.Ordinal)))
+                    if (NameKinds.At(place) is { } at && (at & kind) != 0) place.Put(names[place.Value]);
+            }
         }
     }
 
-    // A pattern renamed takes its case along, and a case's facts name its pattern.
-    static List<Fact> WithoutName(List<Fact> facts, string name) => facts.Where(f => f.Value != name && !f.Label.Contains(name, StringComparison.Ordinal)).ToList();
+    /// <summary>The definitions the second model has under another name at the same place among the ones both have, each holding what the
+    /// first's does (with every other new name in it too): for a save, which writes the names alone (2026-12-30).</summary>
+    internal static Dictionary<NameKind, Dictionary<string, string>> GivenNames(StructuralModel was, StructuralModel now)
+    {
+        var maps = new Dictionary<NameKind, Dictionary<string, string>>();
+        foreach (var kind in Named.Select(n => n.Kind).Distinct())
+        {
+            var (a, b) = (NameKinds.Names(was, kind), NameKinds.Names(now, kind));
+            var (had, has) = (a.ToHashSet(StringComparer.Ordinal), b.ToHashSet(StringComparer.Ordinal));
+            if (had.SetEquals(has)) continue;
+            for (int i = 0, j = 0; i < a.Count && j < b.Count;)
+            {
+                var (gone, come) = (!has.Contains(a[i]), !had.Contains(b[j]));
+                if (gone && come) { (maps.TryGetValue(kind, out var map) ? map : maps[kind] = new(StringComparer.Ordinal))[a[i]] = b[j]; i++; j++; }
+                else if (gone) i++;
+                else if (come) j++;
+                else if (a[i] == b[j]) { i++; j++; }
+                else break; // another order: nothing is told by place
+            }
+        }
+        // The first with all those names, and the ones that then hold the same stay; those taken out may be named by others, so again.
+        while (maps.Count > 0)
+        {
+            var named = ModelFile.FromJson(ModelFile.ToJson(was));
+            RenameMany.Give(named, maps);
+            var (p, q) = (Definitions(named), Definitions(now));
+            var wrong = new List<(NameKind, string)>();
+            foreach (var (kind, map) in maps)
+            {
+                var groups = Named.Where(n => n.Kind == kind).Select(n => (n.Group, n.Before)).ToList();
+                foreach (var (from, to) in map)
+                    if (!groups.Exists(g => (p.GetValueOrDefault(g.Group) ?? []).Find(x => x.Name == g.Before + to) is { } x && (q.GetValueOrDefault(g.Group) ?? []).Find(y => y.Name == g.Before + to) is { } y && Differences(x.Facts, y.Facts).Count == 0)) wrong.Add((kind, from));
+            }
+            if (wrong.Count == 0) break;
+            foreach (var (kind, from) in wrong) { maps[kind].Remove(from); if (maps[kind].Count == 0) maps.Remove(kind); }
+        }
+        return maps;
+    }
+
+    // The same values, where the one's name stands for the other's (a pattern's case loads the pattern of its own name).
+    static bool ButName(List<Fact> a, string x, List<Fact> b, string y) => a.Count == b.Count && !a.Where((f, i) =>
+        !(f.Label == b[i].Label || f.Label.Contains(x, StringComparison.Ordinal) && f.Label.Replace(x, y, StringComparison.Ordinal) == b[i].Label) || !(Same(f.Value, b[i].Value) || f.Value == x && b[i].Value == y)).Any();
 
     // ---- objects ----
 

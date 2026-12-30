@@ -40,6 +40,16 @@ public static class NameKinds
         ["function"] = (NameKind.Function, "function", "functions"),
     };
 
+    /// <summary>The kinds a program has and whose names its own file takes: SAP2000 has no piers, diaphragm names or named springs, SAFE no
+    /// piers, diaphragms or functions of its own (ToolPrograms), and cable sections and solid properties are SAP2000's.</summary>
+    public static NameKind For(string target) => target switch
+    {
+        ProgramOptions.Sap2000 => NameKind.Material | NameKind.Frame | NameKind.Shell | NameKind.Tendon | NameKind.Cable | NameKind.Solid | NameKind.Pattern | NameKind.Case | NameKind.Combo | NameKind.Group | NameKind.Function,
+        ProgramOptions.Safe => NameKind.Material | NameKind.Frame | NameKind.Shell | NameKind.Tendon | NameKind.Pattern | NameKind.Case | NameKind.Combo | NameKind.Group | NameKind.PointSpring | NameKind.LineSpring | NameKind.AreaSpring,
+        _ => NameKind.Material | NameKind.Frame | NameKind.Shell | NameKind.Tendon | NameKind.Pattern | NameKind.Case | NameKind.Combo | NameKind.Group | NameKind.Pier | NameKind.Spandrel | NameKind.Diaphragm | NameKind.PointSpring
+            | NameKind.LineSpring | NameKind.AreaSpring | NameKind.Function,
+    };
+
     public static string WordOf(NameKind kind) => Words.First(w => w.Value.Kind == kind).Key;
 
     /// <summary>The names the model has of a kind, in its own order.</summary>
@@ -65,7 +75,7 @@ public static class NameKinds
             NameKind.PointSpring => PropertyDefs.Springs(m).Where(x => x.Kind == "point").Select(x => x.Name).ToList(),
             NameKind.LineSpring => PropertyDefs.Springs(m).Where(x => x.Kind == "line").Select(x => x.Name).ToList(),
             NameKind.AreaSpring => PropertyDefs.Springs(m).Where(x => x.Kind == "area").Select(x => x.Name).ToList(),
-            NameKind.Function => AnalysisDefs.ListFunctions(m).Select(x => x.Name).ToList(),
+            NameKind.Function => AnalysisDefs.ListFunctions(m).Select(x => x.Name).Distinct(StringComparer.Ordinal).ToList(),
             _ => [],
         };
     }
