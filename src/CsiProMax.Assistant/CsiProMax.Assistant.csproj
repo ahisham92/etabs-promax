@@ -46,6 +46,7 @@
     <EmbeddedResource Include="../../scripts/safe-run-files.zip" LogicalName="CsiProMax.safe-check.safe-run-files.zip" />
     <EmbeddedResource Include="../../scripts/safe-design-files.zip" LogicalName="CsiProMax.safe-check.safe-design-files.zip" />
     <EmbeddedResource Include="../../scripts/safe-forms-files.zip" LogicalName="CsiProMax.safe-check.safe-forms-files.zip" />
+    <EmbeddedResource Include="../../scripts/safe-rename-files.zip" LogicalName="CsiProMax.safe-check.safe-rename-files.zip" />
     <!-- SAFE 23.1's own .f2k export, the control of the field test's .f2k probe (F2kProbe). -->
     <EmbeddedResource Include="../../tests/CsiProMax.Tests/samples/safe-RC-PN-v23.f2k" LogicalName="CsiProMax.safe-own-export.f2k" />
     <!-- PDFium (BSD-3/Apache 2.0, Chrome's PDF engine) draws PDF pages so the chat can read drawings. Only the 64-bit
