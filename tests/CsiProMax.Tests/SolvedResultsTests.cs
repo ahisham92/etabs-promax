@@ -173,14 +173,17 @@ static class SolvedResultsTests
     {
         var file = Directory.GetFiles(folder, "*.FDB").Single();
         var m = CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(file));
-        var csv = Directory.GetFiles(folder, "*Assignments*.csv").ToDictionary(f => Path.GetFileNameWithoutExtension(f), f => File.ReadAllLines(f).Where(l => l.Length > 0).Skip(1).Select(l => l.Split(',')).ToList());
+        // beside the model, or with every other table in "tables" (scripts/check-safe-results.ps1)
+        var tables = Path.Combine(folder, "tables");
+        var csv = Directory.GetFiles(Directory.Exists(tables) ? tables : folder, "* Load* Assignments*.csv").ToDictionary(f => Path.GetFileNameWithoutExtension(f), f => File.ReadAllLines(f).Where(l => l.Length > 0).Skip(1).Select(l => l.Split(',')).ToList());
         // the objects SAFE lists: every one of the file
         var ids = CsiProMax.ProgramFiles.EdbObjectIds.OfFile(file).Where(x => x.Value.Name.Length > 0);
         TableData Names(string t) => new(["UniqueName"], ids.Where(x => x.Key.Kind == (t.StartsWith("Frame") ? CsiProMax.ProgramFiles.EdbObjectIds.Kind.Frame : t.StartsWith("Area") ? CsiProMax.ProgramFiles.EdbObjectIds.Kind.Shell : CsiProMax.ProgramFiles.EdbObjectIds.Kind.Joint)).Select(x => new[] { x.Value.Name }).ToList());
         var made = OwnLoads.Of(m, CsiProgram.Safe, m.Units.Force, m.Units.Length, Names, file);
         foreach (var (name, theirs) in csv)
         {
-            Check(made.TryGetValue(name, out var mine), name + " is not made");
+            // a table CSI ProMax takes from SAFE itself is named, not a fault; the five it makes must be there
+            if (!made.TryGetValue(name, out var mine)) { Check(name is not ("Joint Loads Assignments - Force" or "Area Load Assignments - Uniform" or "Area Load Assignments - Temperature" or "Frame Loads Assignments - Distributed" or "Frame Loads Assignments - Temperature"), name + " is not made"); Console.WriteLine($"      {name}: read from SAFE"); continue; }
             var rows = theirs.Select(r => r[..^1]).OrderBy(r => r[0]).ToList(); // without the GUID
             var ours = mine!.Rows.OrderBy(r => r[0]).ToList();
             Check(rows.Count == ours.Count && mine.Fields.Count == rows[0].Length, $"{name}: {ours.Count} rows of {mine.Fields.Count}, SAFE has {rows.Count} of {rows[0].Length}");
@@ -1126,6 +1129,12 @@ namespace ETABSv1
                 if (line.StartsWith("== ", StringComparison.Ordinal))
                     _tables[line.Split(' ')[1]] = (line[(line.IndexOf('(') + 1)..line.IndexOf(')')].Split(' '), rows = []);
                 else if (line.Length > 0) rows.Add(line.Split('\t'));
+            // what SAFE said of each frame's ends (scripts/check-safe-results.ps1): let go or not, then the spring that holds it
+            if (_tables.TryGetValue("Releases", out var ends))
+            {
+                var of = ends.Rows.Where(x => x.Length == 25).ToDictionary(x => x[0], x => Enumerable.Range(1, 12).Select(i => x[i] == "True" ? Number(x[i + 12]) : double.PositiveInfinity).ToArray());
+                Ends = n => of.GetValueOrDefault(n);
+            }
             Results = DispatchProxy.Create<cSolvedResults, Answers>();
             ((Answers)(object)Results).Of = this;
         }
