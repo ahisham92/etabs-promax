@@ -171,6 +171,32 @@ static class DesignChoicesTests
             finally { File.Delete(temp + ".EDB"); File.Delete(temp + "b.EDB"); }
         });
 
+        yield return ("design choices: a material deleted before one a pier section or the design preferences name leaves them on their own; one they name is not deleted", () =>
+        {
+            string[] Named(ProgramModel m)
+            {
+                var materials = m.Section(2).Field("Materials")!.Items!.Select(x => x.Field("Name")!.Text).ToList();
+                return [.. m.Section(2).Field("PierSections")!.Items!.Select(p => materials[(int)p.Items![3].Number - 1]),
+                    .. m.Section(8).All("WallPreferences").Where(w => w.Class == "WallPreferences").Take(1).SelectMany(w => new[] { w.Items![2], w.Items[3] }).Concat(m.Section(8).All("S_ConcreteShellPreferences").Where(w => w.Class == "S_ConcreteShellPreferences").Select(w => w.Items![1])).Select(v => v.Number > 0 ? materials[(int)v.Number - 1] : "")];
+            }
+            var bytes = File.ReadAllBytes(Path.Combine(saves, "PREFS2", "OW03", "OW03.EDB"));
+            var names = ProgramModel.Open(ProgramFile.Read(bytes)).Section(2).Field("Materials")!.Items!.Select(x => x.Field("Name")!.Text!).ToList();
+            var concrete = EdbSave.Open(Path.Combine(saves, "PREFS2", "OW03", "OW03.EDB")).Materials.Last(x => x.Type == "Concrete").Name;
+            var (deleted, refused) = (0, new List<string>());
+            foreach (var name in names)
+            {
+                var m = ProgramModel.Open(ProgramFile.Read(bytes));
+                var e = new EdbEdits(m);
+                e.AddPierSection("CPM-PS", concrete);
+                var before = Named(m);
+                try { e.DeleteMaterial(name); } catch (Exception ex) when (ex is not NullReferenceException) { refused.Add(ex.Message); continue; }
+                deleted++;
+                Check(!before[..^1].Contains(name) && (before[^1] == name ? Named(m)[..^1] : Named(m)).SequenceEqual(before[^1] == name ? before[..^1] : before), $"{name} deleted: {string.Join(",", before)} are {string.Join(",", Named(m))}");
+            }
+            Console.WriteLine($"    {deleted} of {names.Count} deleted");
+            Check(deleted > 0 && refused.Count > 0, $"{deleted}: " + string.Join(" | ", refused));
+        });
+
         yield return ("design choices: each one set in ETABS's .EDB is read back, and put back leaves the file's own", () =>
         {
             foreach (var name in new[] { "OW00", "OW03", "OW10" })
