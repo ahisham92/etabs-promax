@@ -721,5 +721,5 @@ shows them:
 | A tendon section's notes, colour and new name | The other sections' records | A save with one changed |
 | A hyperstatic case on Statically Determinant Restraints, and its user points | The Springs case; the points are beside the .FDB | A save with each Restraint Type |
 | A concrete L or tee, a channel, a Ritz case drawn new | ETABS's records | A save with one of each |
-| "Increase Flexural Rebar to Satisfy Minimum" is Yes in a new model | The picture of ACI 318-19 | A new model's preferences |
+| "Increase Flexural Rebar For Enhanced Concrete Shear Capacity?" is Yes in a new model | The picture of ACI 318-19 | A new model's preferences |
 | Modify/Show Options of the result tables in Choose Tables | Not built: the button says so | A picture of the form |
