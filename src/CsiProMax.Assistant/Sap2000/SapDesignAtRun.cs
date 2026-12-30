@@ -86,7 +86,10 @@ public static class SapDesignAtRun
             }
             var targets = tables.GetValueOrDefault("JOINT COORDINATES")?.Count(r => r.GetValueOrDefault("TargetGX") is { Length: > 0 }) ?? 0;
             Put(link, ToPut(tables, again), said);
-            if (targets > 0) said.Add($"The target position{(targets == 1 ? "" : "s")} of {targets} joint{(targets == 1 ? "" : "s")} did not go into {program}: its own field list says not to set {(targets == 1 ? "it" : "them")} through the tables. An .s2k from the Engine has {(targets == 1 ? "it" : "them")}.");
+// The Engine's own Analyze > Modify Undeformed Geometry has moved the joints towards them, and the moved joints are in the file (2026-12-30).
+            var shaped = tables.GetValueOrDefault("JOINT COORDINATES")?.Exists(r => r.GetValueOrDefault("TargetCase") is { Length: > 0 } && r.GetValueOrDefault("OriginalGX") is { Length: > 0 }) == true;
+            if (targets > 0) said.Add(shaped ? $"The model was run in the shape Analyze > Modify Undeformed Geometry gave it for the target position{(targets == 1 ? "" : "s")} of {targets} joint{(targets == 1 ? "" : "s")}. Use it again if the loaded shape is not close enough yet."
+                : $"{targets} joint{(targets == 1 ? " has a target position" : "s have target positions")}. {program} works from {(targets == 1 ? "it" : "them")} after an analysis: use Analyze > Modify Undeformed Geometry with these results, then run again.");
             Inferred(link, tables, again, said);
         }
         catch (Exception ex) when (Expected(ex)) { said.Add(NotIn(link, ex)); }

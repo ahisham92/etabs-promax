@@ -210,7 +210,7 @@ public static class SdbModel
         /// <summary>Values the Engine keeps beside the file, put into their rows.</summary>
         public IReadOnlyList<SapKept.Item> Beside { get; init; } = [];
 
-        void TakeBeside()
+        void TakeBeside(IReadOnlyList<SapKept.Item> Beside)
         {
             // Whole rows take the place of the file's rows of the same name (a reference line's straight stand-in).
             foreach (var table in Beside.Where(k => k.WholeRow).GroupBy(k => (k.Table, k.Key)))
@@ -234,7 +234,8 @@ public static class SdbModel
         void Fill()
         {
             Tables();
-            if (Beside.Count > 0) TakeBeside();
+            // What the records hold in places known by their defaults only (SapPlaces) is shown with what is kept beside the file.
+            if (SapPlaces.Read(model, Beside) is var placed && placed.Count + Beside.Count > 0) TakeBeside([.. Beside, .. placed]);
         }
 
         void Tables()
