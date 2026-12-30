@@ -313,7 +313,7 @@ public static partial class EdbSave
             .Select(r => r.GetValueOrDefault("Name") ?? "").Where(n => Written(n) && links.Any(l => l.Name == n)).Distinct();
         var linear = (target.DefinitionTables?.GetValueOrDefault(LinearTable) ?? []).Select(r => r.GetValueOrDefault("Name") ?? "")
             .Where(n => Written(n) && links.Any(l => l.Name == n && l.Type == "LINEAR")).Distinct()
-            .Where(n => LinearLinkFromRows(target, n, out _) is { } s && s.Status.Any(x => x != 0));
+            .Where(n => LinearLinkFromRows(target, n, out _) is not null);
         return names.Where(n => LinkFromRows(target, n, out _) is not null).Concat(linear).ToHashSet(StringComparer.Ordinal);
     }
 
@@ -430,7 +430,10 @@ public static partial class EdbSave
         if (t.Count < 4 || t[0] != "LINKPROP" || !links.Contains(t[1].Trim('"')) || (LinearLinkFromRows(target, t[1].Trim('"'), out _) ?? SapLinkFromRows(target, t[1].Trim('"'), out _)?.Linear) is not { } link) return false;
         var dof = t[2] == "DOF" ? t[3].Trim('"') : t[2].EndsWith("STIFF", StringComparison.Ordinal) ? t[2][..^5] : "";
         var d = Array.IndexOf(LinkDirections, dof);
-        if (d < 0 || link.Status[d] != 2) return false;
+        if (d < 0) return false;
+        // A direction the form left inactive, which the Engine's own line holds with a stiffness of 0 (a link with none ticked).
+        if (link.Status[d] == 0) return ours && t.Count == 4 && (t[2] == "DOF" || E2kText.TryNumber(t[3], out var none) && none == 0);
+        if (link.Status[d] != 2) return false;
         return ours
             ? t.Count == 4 && (t[2] == "DOF" || E2kText.TryNumber(t[3], out var k) && k == EtabsLinkTables.FixedStiffness)
             : t.Count == 6 && t[2] == "DOF" && t[4] == "FIXED" && t[5] == "\"Yes\"";

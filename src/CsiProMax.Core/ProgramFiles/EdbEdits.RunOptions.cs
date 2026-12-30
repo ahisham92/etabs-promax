@@ -18,6 +18,7 @@ public sealed partial class EdbEdits
         var fields = new RunFields(run[0].Items!.Skip(2));
         int Whole(int least, int most) => E2kText.TryNumber(value, out var v) && v == Math.Floor(v) && v >= least && v <= most ? (int)v : throw Refused($"the analysis option {key} {value}");
         double Size() => E2kText.TryNumber(value, out var v) && v > 0 ? v : throw Refused($"the analysis option {key} {value}");
+        double Ratio() => E2kText.TryNumber(value, out var v) && v is >= 0 and <= 1 ? v : throw Refused($"the analysis option {key} {value}");
         byte Yes() => value.ToUpperInvariant() switch { "YES" => 1, "NO" => 0, _ => throw Refused($"the analysis option {key} {value}") };
         int Choice(params (string Word, int Number)[] choices) => choices.FirstOrDefault(c => c.Word.Equals(value, StringComparison.OrdinalIgnoreCase)) is { Word: not null } c ? c.Number
             : throw Refused($"the analysis option {key} {value}; it is one of {string.Join(", ", choices.Select(x => x.Word))}");
@@ -35,8 +36,19 @@ public sealed partial class EdbEdits
             case "UseMMFiles": Int(now.Length - 10, Choice(("Program Determined", 0), ("Yes", 1), ("No", -1))); break;
             case "AllowDiff": fields.Put(now.Length - 6, [Yes()]); break;
             case "ReinfSource": fields.Put(121, [(byte)Choice(("User and Designed", 1), ("Quick", 2))]); break;
+            case "TopBarSize" or "BotBarSize":
+                var bar = EdbModel.BarNames(Model.Section(PropertiesSection)).IndexOf(value) + 1;
+                if (bar == 0) throw Refused($"the cracking bar {value}, which is not a rebar size of the model");
+                Int(key == "TopBarSize" ? 125 : 137, bar);
+                break;
             case "TopSpacing": Number(129, Size()); break;
             case "BotSpacing": Number(141, Size()); break;
+            // The places EdbModel.OptionRows reads them from: edits3/106 changed the first, tables-a the second.
+            case "MinTenRat": Number(149, Ratio()); break;
+            case "MinCompRat": Number(157, Ratio()); if (value != "0") NotProvenInEtabs("the least compression rebar for cracking"); break;
+            // 0 within the elements, 1 as separate links with tangent stiffness damping (edits3/103, analysis-options ao-1).
+            case "ModelOpt": fields.Put(108, [(byte)Choice(("WithinElements", 0), ("SeparateLink", 1))]); break;
+            case "PropDampOpt": if (value != "TangentStiff") throw Refused($"hinge damping {value}; ETABS's saves showed TangentStiff"); break;
             case "MeshOpt": fields.Put(28, [(byte)Choice(("Rectangular", 1), ("General", 3))]); break;
             case "FloorMesh": Number(48, Size()); break;
             case "WallMesh": Number(56, Size()); break;

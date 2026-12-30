@@ -9,6 +9,12 @@ namespace CsiProMax.ProgramFiles;
 ///
 /// Set against ETABS 23.2 on Ahmed's model, 28,000 to 57,000 rows a load case, dead, ceiling, steel, wind (12 steps),
 /// temperature and a mode: every value within 3.4e-6 of the load case's largest.
+///
+/// End releases, partial fixity and rigid end zones (Ahmed 2026-12-30: "build literally everything so that we check
+/// once") are worked out as CSI's Analysis Reference describes them: a rigid end zone does not bend or shear but
+/// stretches and twists with the rest; a release lies at the face of the support, so its end offset is all rigid in
+/// that plane. That a release is at the face, and what it leaves on the joint, is what ETABS 23.2 lists for the pinned
+/// beams of the small design model (captured 2026-12-06). The rest of it is not proven: the Run's check decides.
 /// </summary>
 public sealed class SolvedFrames
 {
@@ -66,8 +72,66 @@ public sealed class SolvedFrames
 
     private static double Dot(ReadOnlySpan<double> a, ReadOnlySpan<double> b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-    /// <summary>A load along part of the element: forces and moment about axis 1 per length, in its axes, from fraction A to B.</summary>
+    /// <summary>A load along part of the element: forces and moment about axis 1 per length, in its axes, from fraction A to B; at one point, whole, when A is B.</summary>
     private readonly record struct Piece(double A, double B, double V0, double V1, double F1, double F2, double F3, double M1);
+
+    /// <summary>
+    /// An element between its two flexible ends: its forces come from twelve movements in pairs, along and about axis 1
+    /// (I, J), then deflection and slope of each end in the 1-2 plane and in the 1-3 plane.
+    /// </summary>
+    private readonly record struct Flex(double Axial, double Twist, double Ei33, double Ei22, double Phi2, double Phi3, double L2, double L3, double N)
+    {
+        public void Forces(ReadOnlySpan<double> d, Span<double> f)
+        {
+            f[1] = Axial * (d[1] - d[0]); f[0] = -f[1];
+            f[3] = Twist * (d[3] - d[2]); f[2] = -f[3];
+            Bend(Ei33, Phi2, L2, N, d.Slice(4, 4), f.Slice(4, 4));
+            Bend(Ei22, Phi3, L3, N, d.Slice(8, 4), f.Slice(8, 4));
+        }
+    }
+
+    /// <summary>Where each of an end's six fixities (along 1, 2, 3, about 1, 2, 3; I then J) is among a <see cref="Flex"/>'s twelve.</summary>
+    private static readonly int[] Place = [0, 4, 8, 2, 9, 5, 1, 6, 10, 3, 11, 7];
+
+    /// <summary>
+    /// Moves the element's own ends where they are let go: a released one goes where nothing holds it, one with a spring
+    /// (partial fixity) where the spring and the element are in balance. <paramref name="held"/> is what the loads give with the ends held.
+    /// </summary>
+    private static void Release(in Flex el, double[] springs, ReadOnlySpan<double> held, Span<double> d)
+    {
+        Span<int> free = stackalloc int[12];
+        var n = 0;
+        for (var k = 0; k < 12; k++) if (!double.IsPositiveInfinity(springs[k])) free[n++] = k;
+        if (n == 0) return;
+        Span<double> a = stackalloc double[12 * 13], unit = stackalloc double[12], f = stackalloc double[12], at = stackalloc double[12];
+        d.CopyTo(at);
+        for (var i = 0; i < n; i++) at[Place[free[i]]] = 0;
+        el.Forces(at, f);
+        for (var i = 0; i < n; i++) { var k = Place[free[i]]; a[13 * i + 12] = springs[free[i]] * d[k] - held[k] - f[k]; }
+        for (var c = 0; c < n; c++)
+        {
+            unit.Clear(); unit[Place[free[c]]] = 1;
+            el.Forces(unit, f);
+            for (var i = 0; i < n; i++) a[13 * i + c] = f[Place[free[i]]] + (i == c ? springs[free[i]] : 0);
+        }
+        Span<double> size = stackalloc double[12];
+        for (var i = 0; i < n; i++) size[i] = Math.Abs(a[13 * i + i]);
+        // the matrix is the element's own stiffness: symmetric, none negative, so it is solved down its diagonal
+        for (var c = 0; c < n; c++)
+        {
+            var p = a[13 * c + c];
+            // let go at both ends (twist, or both moments and a shear): it turns freely, and carries nothing that way
+            var loose = !(Math.Abs(p) > 1e-10 * size[c]);
+            for (var i = 0; i < n; i++)
+            {
+                if (i == c) continue;
+                var q = loose ? 0 : a[13 * i + c] / p;
+                for (var k = c; k < 13; k++) a[13 * i + k] = k == c ? 0 : a[13 * i + k] - q * a[13 * c + k];
+            }
+            if (loose) { for (var k = c; k < 13; k++) a[13 * c + k] = 0; a[13 * c + c] = 1; }
+        }
+        for (var i = 0; i < n; i++) d[Place[free[i]]] = a[13 * i + 12] / a[13 * i + i];
+    }
 
     /// <summary>
     /// One element's P, V2, V3, T, M2 and M3 at its stations (distances from joint I as the program lists them, up to
@@ -85,8 +149,22 @@ public sealed class SolvedFrames
         Span<double> r = stackalloc double[9];
         var l = Axes(_m, el, r);
         if (!(l > 0)) return false;
-        double phi2 = 12 * mat.E * s.I33 / (mat.G * s.As2 * l * l), phi3 = 12 * mat.E * s.I22 / (mat.G * s.As3 * l * l);
         var n = index < _axial.Length ? _axial[index] : 0;
+
+        // how much of each end does not bend: the rigid part of its offset, all of it in a plane with a release there
+        Span<double> stiff = [el.Rigid * el.OffsetI, el.Rigid * el.OffsetJ, el.Rigid * el.OffsetI, el.Rigid * el.OffsetJ]; // plane 1-2: I, J; plane 1-3: I, J
+        if (el.Springs is { } let)
+            for (var k = 0; k < 2; k++)
+            {
+                var offset = k == 0 ? el.OffsetI : el.OffsetJ;
+                bool Let(int dof) => !double.IsPositiveInfinity(let[6 * k + dof]);
+                if (Let(1) || Let(5)) stiff[k] = offset;
+                if (Let(2) || Let(4)) stiff[2 + k] = offset;
+            }
+        double l2 = l - stiff[0] - stiff[1], l3 = l - stiff[2] - stiff[3];
+        if (!(l2 > 0 && l3 > 0)) return false;
+        double phi2 = 12 * mat.E * s.I33 / (mat.G * s.As2 * l2 * l2), phi3 = 12 * mat.E * s.I22 / (mat.G * s.As3 * l3 * l3);
+        var flex = new Flex(mat.E * s.A / l, mat.G * s.J / l, mat.E * s.I33, mat.E * s.I22, phi2, phi3, l2, l3, n);
 
         Span<double> e = stackalloc double[12]; // end displacements in local axes
         double[] ui = u[el.I], uj = u[el.J];
@@ -95,12 +173,13 @@ public sealed class SolvedFrames
             var axis = r.Slice(3 * k, 3);
             e[k] = Dot(axis, ui); e[3 + k] = Dot(axis, ui.AsSpan(3)); e[6 + k] = Dot(axis, uj); e[9 + k] = Dot(axis, uj.AsSpan(3));
         }
-        double p1 = mat.E * s.A / l * (e[6] - e[0]), t1 = mat.G * s.J / l * (e[9] - e[3]);
-        double p0 = -p1, t0 = -t1;
-        Span<double> v = [e[1], e[5], e[7], e[11]], w = [e[2], -e[4], e[8], -e[10]];
-        Span<double> fv = stackalloc double[4], fw = stackalloc double[4], h = stackalloc double[4];
-        Bend(mat.E * s.I33, phi2, l, n, v, fv);
-        Bend(mat.E * s.I22, phi3, l, n, w, fw);
+        Span<double> d = [e[0], e[6], e[3], e[9], e[1] + e[5] * stiff[0], e[5], e[7] - e[11] * stiff[1], e[11], e[2] - e[4] * stiff[2], -e[4], e[8] + e[10] * stiff[3], -e[10]];
+        Span<double> fixedEnds = stackalloc double[12], f = stackalloc double[12], h = stackalloc double[4];
+        double p0 = 0, p1 = 0, t0 = 0, t1 = 0;
+        Span<double> fv = fixedEnds.Slice(4, 4), fw = fixedEnds.Slice(8, 4);
+        // what the loads on the rigid parts put straight on the joints: force and moment of each, in the two planes
+        Span<double> onV = stackalloc double[4], onW = stackalloc double[4];
+        fixedEnds.Clear(); onV.Clear(); onW.Clear();
 
         List<Piece>? pieces = null;
         foreach (var load in el.Loads)
@@ -132,6 +211,11 @@ public sealed class SolvedFrames
                     else if (load.Axis == 0) f1 = z;
                     else if (load.Axis == 1) f2 = z;
                     else f3 = z;
+                    if (load.Kind == SolvedMembers.LoadKind.Point)
+                    {
+                        for (var k = 0; k < load.At.Length; k++) if (load.Values[k] != 0) (pieces ??= []).Add(new(load.At[k], load.At[k], load.Values[k], load.Values[k], f1, f2, f3, 0));
+                        break;
+                    }
                     for (var k = 0; k + 1 < load.At.Length; k++)
                         if (load.At[k + 1] > load.At[k]) (pieces ??= []).Add(new(load.At[k], load.At[k + 1], load.Values[k], load.Values[k + 1], f1, f2, f3, m1));
                     break;
@@ -140,16 +224,22 @@ public sealed class SolvedFrames
         // what the loads give with the ends held
         if (pieces is not null)
             foreach (var c in pieces)
-                for (var g = 0; g < 4; g++)
+            {
+                for (var g = 0; g < (c.A == c.B ? 1 : 4); g++)
                 {
-                    double t = (GaussAt[g] + 1) / 2, x = c.A + (c.B - c.A) * t, q = (c.V0 + (c.V1 - c.V0) * t) * (c.B - c.A) * l * GaussW[g] / 2;
+                    var (x, q) = Spot(c, c.A, c.B, l, g);
                     p0 -= c.F1 * q * (1 - x); p1 -= c.F1 * q * x;
                     t0 -= c.M1 * q * (1 - x); t1 -= c.M1 * q * x;
-                    Shapes(x, l, phi2, h);
-                    for (var k = 0; k < 4; k++) fv[k] -= h[k] * c.F2 * q;
-                    Shapes(x, l, phi3, h);
-                    for (var k = 0; k < 4; k++) fw[k] -= h[k] * c.F3 * q;
                 }
+                Across(c, c.F2, l, stiff[0], stiff[1], phi2, fv, onV, h);
+                Across(c, c.F3, l, stiff[2], stiff[3], phi3, fw, onW, h);
+            }
+        fixedEnds[0] = p0; fixedEnds[1] = p1; fixedEnds[2] = t0; fixedEnds[3] = t1;
+        if (el.Springs is { } springs) Release(flex, springs, fixedEnds, d);
+        flex.Forces(d, f);
+        for (var k = 0; k < 12; k++) fixedEnds[k] += f[k]; // fv and fw are parts of it
+        p0 = fixedEnds[0]; p1 = fixedEnds[1]; t0 = fixedEnds[2]; t1 = fixedEnds[3];
+        ReadOnlySpan<double> v = d.Slice(4, 4), w = d.Slice(8, 4);
 
         // ETABS lists the stations of a frame cut by the mesh along a length a little other than the elements' own (where
         // the mesh joins pieces millimetres long), and works them out at the same part of the element's own length.
@@ -158,33 +248,96 @@ public sealed class SolvedFrames
         for (var k = 0; k < stations.Length; k++)
         {
             var x = stations[k] * stretch;
-            double p = -p0, v2 = -fv[0], v3 = -fw[0], t = -t0, m2 = -fw[1] + fw[0] * x, m3 = -fv[1] + fv[0] * x;
+            // the bending is reckoned from where each plane's flexible part begins; no station lies before it
+            double x2 = x - stiff[0], x3 = x - stiff[2];
+            double p = -p0, v2 = -fv[0], v3 = -fw[0], t = -t0, m2 = -fw[1] + fw[0] * x3, m3 = -fv[1] + fv[0] * x2;
             if (n != 0)
             {
-                Shapes(x / l, l, phi3, h);
+                Shapes(x3 / l3, l3, phi3, h);
                 m2 += n * (h[0] * w[0] + h[1] * w[1] + h[2] * w[2] + h[3] * w[3] - w[0]);
-                Shapes(x / l, l, phi2, h);
+                Shapes(x2 / l2, l2, phi2, h);
                 m3 += n * (h[0] * v[0] + h[1] * v[1] + h[2] * v[2] + h[3] * v[3] - v[0]);
             }
             if (pieces is not null)
                 foreach (var c in pieces)
                 {
-                    double from = c.A * l, len = Math.Min(c.B * l, x) - from;
-                    if (len <= 0) continue;
-                    var end = c.V0 + (c.V1 - c.V0) * len / ((c.B - c.A) * l);
-                    double sum = (c.V0 + end) / 2 * len, arm = c.V0 * len * (x - from - len / 2) + (end - c.V0) / 2 * len * (x - from - 2 * len / 3);
-                    p -= c.F1 * sum; v2 -= c.F2 * sum; v3 -= c.F3 * sum; t -= c.M1 * sum;
-                    m2 += c.F3 * arm; m3 += c.F2 * arm;
+                    if (c.A == c.B)
+                    {
+                        // a point load counts from its own station on; where that is listed twice, only at the second
+                        var on = c.A * l;
+                        if (on > x + 1e-9 * l || Math.Abs(on - x) <= 1e-9 * l && k + 1 < stations.Length && Math.Abs(stations[k + 1] - stations[k]) <= 1e-9 * l) continue;
+                        p -= c.F1 * c.V0;
+                        if (on >= stiff[0]) { v2 -= c.F2 * c.V0; m3 += c.F2 * c.V0 * (x - on); }
+                        if (on >= stiff[2]) { v3 -= c.F3 * c.V0; m2 += c.F3 * c.V0 * (x - on); }
+                        continue;
+                    }
+                    var (sum, _) = Before(c, 0, x, l);
+                    p -= c.F1 * sum; t -= c.M1 * sum;
+                    var (sum2, arm2) = Before(c, stiff[0], x, l);
+                    v2 -= c.F2 * sum2; m3 += c.F2 * arm2;
+                    var (sum3, arm3) = Before(c, stiff[2], x, l);
+                    v3 -= c.F3 * sum3; m2 += c.F3 * arm3;
                 }
             var o = rows.Slice(6 * k, 6);
             o[0] = p; o[1] = v2; o[2] = v3; o[3] = t; o[4] = m2; o[5] = m3;
         }
 
         if (joints.Length < 12) return true;
+        // from the flexible ends to the joints: the shear's moment over the rigid part, the axial force's, and the loads on it
+        ToJoints(fv, v, onV, stiff[0], stiff[1], n);
+        ToJoints(fw, w, onW, stiff[2], stiff[3], n);
         ReadOnlySpan<double> local = [p0, fv[0], fw[0], t0, -fw[1], fv[1], p1, fv[2], fw[2], t1, -fw[3], fv[3]];
         for (var part = 0; part < 4; part++)
             for (var a = 0; a < 3; a++)
                 joints[3 * part + a] = r[a] * local[3 * part] + r[3 + a] * local[3 * part + 1] + r[6 + a] * local[3 * part + 2];
         return true;
+    }
+
+    /// <summary>One of a load's four Gauss points between two fractions of the length, and what it carries there; a point load's own place.</summary>
+    private static (double X, double Q) Spot(in Piece c, double from, double to, double l, int g)
+    {
+        if (c.A == c.B) return (c.A, c.V0);
+        double x = from + (to - from) * (GaussAt[g] + 1) / 2;
+        return (x, (c.V0 + (c.V1 - c.V0) * (x - c.A) / (c.B - c.A)) * (to - from) * l * GaussW[g] / 2);
+    }
+
+    /// <summary>What a load across the element gives with its ends held, in one plane: on the flexible part through its shapes, on a rigid end straight to the joint.</summary>
+    private static void Across(in Piece c, double size, double l, double stiffI, double stiffJ, double phi, Span<double> held, Span<double> onJoints, Span<double> h)
+    {
+        if (size == 0) return;
+        double a = stiffI / l, b = 1 - stiffJ / l, flexible = l - stiffI - stiffJ;
+        for (var part = 0; part < 3; part++)
+        {
+            double from = part switch { 0 => c.A, 1 => Math.Max(c.A, a), _ => Math.Max(c.A, b) }, to = part switch { 0 => Math.Min(c.B, a), 1 => Math.Min(c.B, b), _ => c.B };
+            if (c.A == c.B ? part != (c.A < a ? 0 : c.A > b ? 2 : 1) : !(to > from)) continue;
+            for (var g = 0; g < (c.A == c.B ? 1 : 4); g++)
+            {
+                var (x, q) = Spot(c, from, to, l, g);
+                q *= size;
+                if (part == 0) { onJoints[0] -= q; onJoints[1] -= q * x * l; }
+                else if (part == 2) { onJoints[2] -= q; onJoints[3] += q * (1 - x) * l; }
+                else
+                {
+                    Shapes((x * l - stiffI) / flexible, flexible, phi, h);
+                    for (var k = 0; k < 4; k++) held[k] -= h[k] * q;
+                }
+            }
+        }
+    }
+
+    /// <summary>A load's sum between two distances along the element, and its moment about the second.</summary>
+    private static (double Sum, double Arm) Before(in Piece c, double begin, double x, double l)
+    {
+        double from = Math.Max(c.A * l, begin), len = Math.Min(c.B * l, x) - from;
+        if (len <= 0) return (0, 0);
+        double rise = (c.V1 - c.V0) / ((c.B - c.A) * l), first = c.V0 + rise * (from - c.A * l), end = first + rise * len;
+        return ((first + end) / 2 * len, first * len * (x - from - len / 2) + (end - first) / 2 * len * (x - from - 2 * len / 3));
+    }
+
+    private static void ToJoints(Span<double> f, ReadOnlySpan<double> d, ReadOnlySpan<double> on, double stiffI, double stiffJ, double n)
+    {
+        f[1] += (f[0] + n * d[1]) * stiffI + on[1];
+        f[3] += (n * d[3] - f[2]) * stiffJ + on[3];
+        f[0] += on[0]; f[2] += on[2];
     }
 }

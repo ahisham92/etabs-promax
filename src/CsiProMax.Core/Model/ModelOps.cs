@@ -519,6 +519,11 @@ public static class ModelOps
         return made;
     }
 
+    /// <summary>The plan point of a joint named with its story, as the page names a selected one (1@Story2): Merge Joints was
+    /// refused for every joint picked in the view until the every-button run (Ahmed 2026-12-30).</summary>
+    static PlanPoint? PlanPoint(StructuralModel m, string joint) =>
+        joint.LastIndexOf('@') is > 0 and var at && m.StoryIndex(joint[(at + 1)..]) >= 0 ? m.Point(joint[..at]) : null;
+
     /// <summary>
     /// Edit > Merge Joints: plan points of <paramref name="names"/> within <paramref name="tolerance"/> of each other become
     /// one (the first named); frames, slabs, walls, joint assignments and joint loads follow it. A frame left with both
@@ -527,7 +532,7 @@ public static class ModelOps
     public static (int Merged, List<Obj> Removed) MergePoints(StructuralModel m, IReadOnlyList<string> names, double tolerance)
     {
         if (!(tolerance > 0)) throw new ArgumentException("The merge tolerance is more than zero.");
-        var pts = names.Distinct().Select(n => m.Point(n) ?? throw new ArgumentException($"There is no joint {n}.")).Where(p => p.Below == 0).ToList();
+        var pts = names.Select(n => m.Point(n) ?? PlanPoint(m, n) ?? throw new ArgumentException($"There is no joint {n}.")).Distinct().Where(p => p.Below == 0).ToList();
         var map = new Dictionary<string, string>();
         for (var i = 0; i < pts.Count; i++)
         {

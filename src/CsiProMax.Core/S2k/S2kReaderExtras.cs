@@ -91,7 +91,9 @@ public static partial class S2kReader
         }).ToList());
     }
 
-    private static readonly string[] GroupColors = ["Red", "Green", "Blue", "Yellow", "Cyan", "Magenta", "Gray", "White", "Black", "Orange"];
+    /// <summary>A group's colour as the file words it (Gray8Dark, or the number of one the user mixed); Red where it gives none we know.</summary>
+    private static string GroupColor(string c) => ProgramFiles.EdbEdits.ColourNumber(c) is null ? "Red"
+        : ProgramFiles.EdbModel.ColourNames.Values.FirstOrDefault(x => x.Equals(c, StringComparison.OrdinalIgnoreCase)) ?? (c.Equals("Gray", StringComparison.OrdinalIgnoreCase) ? "Gray" : c);
 
     private static void Groups(StructuralModel m, List<Dictionary<string, string>> defs, List<Dictionary<string, string>> members, Dictionary<string, Xyz> joints,
         Func<string, string> jointAt, Dictionary<string, (string Label, string Story)> frameAt, Dictionary<string, (string Label, string Story)> areaAt, List<string> stories)
@@ -114,7 +116,7 @@ public static partial class S2kReader
         foreach (var g in names)
         {
             var c = defs.Find(r => S(r, "GroupName") == g) is { } r0 ? S(r0, "Color") : "";
-            lines.Add("  " + Line(["GROUP", Quote(g), "COLOR", Quote(GroupColors.FirstOrDefault(x => x.Equals(c, StringComparison.OrdinalIgnoreCase)) ?? "Red")]));
+            lines.Add("  " + Line(["GROUP", Quote(g), "COLOR", Quote(GroupColor(c))]));
         }
         foreach (var r in members)
         {
@@ -248,7 +250,7 @@ public static partial class S2kReader
                 S2kWriter.LaneFields.Where(k => S(first, k).Length > 0).ToDictionary(k => k, k => S(first, k))));
         }
         foreach (var r in use("VEHICLES 1 - STANDARD VEHICLES"))
-            Try("Vehicle " + S(r, "VehName"), () => ExtrasDefs.SetVehicle(m, S(r, "VehName"), S(r, "Type"), D(r, "ScaleFactor", 1), [], 0));
+            Try("Vehicle " + S(r, "VehName"), () => ExtrasDefs.SetVehicle(m, S(r, "VehName"), S(r, "Type"), D(r, "ScaleFactor", 1), [], 0, dynAllow: S(r, "DynAllow").Length > 0 ? D(r, "DynAllow") : null));
         var stays = use("VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL").Where(r => S(r, "StayInLane").Equals("Yes", StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "VehName")).ToHashSet(StringComparer.Ordinal);
         foreach (var v in use("VEHICLES 3 - GENERAL VEHICLES 2 - LOADS").GroupBy(r => S(r, "VehName")))
         {

@@ -212,7 +212,16 @@ public static class SdbModel
 
         void TakeBeside()
         {
-            foreach (var k in Beside)
+            // Whole rows take the place of the file's rows of the same name (a reference line's straight stand-in).
+            foreach (var table in Beside.Where(k => k.WholeRow).GroupBy(k => (k.Table, k.Key)))
+            {
+                var first = table.Key.Key[1..];
+                var names = table.Where(k => k.Field == first).Select(k => k.Value).ToHashSet(StringComparer.Ordinal);
+                var name = tables.Keys.FirstOrDefault(t => t.Equals(table.Key.Table, StringComparison.OrdinalIgnoreCase)) ?? table.Key.Table;
+                tables.GetValueOrDefault(name)?.Rows.RemoveAll(r => r.Exists(c => c.Key == first && names.Contains(c.Value)));
+                foreach (var row in table.GroupBy(k => k.Object)) Row(name).AddRange(row.Select(k => (k.Field, k.Value, "beside the file")));
+            }
+            foreach (var k in Beside.Where(k => !k.WholeRow))
             {
                 var name = tables.Keys.FirstOrDefault(t => t.Equals(k.Table, StringComparison.OrdinalIgnoreCase)) ?? k.Table;
                 var row = tables.GetValueOrDefault(name)?.Rows.Find(r => k.Key.Length == 0 || r.Exists(c => c.Key == k.Key && c.Value == k.Object));
@@ -3582,7 +3591,7 @@ public static class SdbModel
                 foreach (var (key, at) in new[] { ("SelDesSteel", 0), ("SelDesAlum", 8), ("SelDesCold", 12) })
                     Add(row, key, Yes(BitConverter.ToInt32(design, at)), $"{from}.5 bytes {at}-{at + 3}");
                 Add(row, "MassWeight", Yes(At(g, 12).Number), from + ".12");
-                Add(row, "Color", Color($"Group {name}", g.Field("Color")!.Number), from + ".Color");
+                Add(row, "Color", ColorOrNumber(g.Field("Color")!.Number), from + ".Color");
                 // Ten (count, list) pairs from field 18 on, one per kind of object: the second holds joints, the
                 // third frames, the fourth areas (by their 1-based place in their lists: sap-writer x004, area 1 in G2).
                 // The others are not learnt yet.

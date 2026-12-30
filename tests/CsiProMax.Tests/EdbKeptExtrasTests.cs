@@ -57,12 +57,21 @@ static class EdbKeptExtrasTests
             var why = Refusal(Model(ProgramOptions.Etabs, "small.EDB"), "draw_sap_object", """{"kind":"link","property":"Link1","points":[[0,0,3.2],[2,0,3.2]]}""") ?? throw new Exception("drawn on an ETABS model");
             Check(why.Contains("add_links") && why.Contains("draw_tendon"), "the program's own tools are named: " + why);
         });
-        yield return ("work planes: refused by name on a model saved into an .EDB, which takes slab rebar, kept on a Modeler model and an .SDB's refusal stays", () =>
+        yield return ("work planes: kept beside an .EDB, which takes slab rebar too, kept on a Modeler model and an .SDB's refusal stays", () =>
         {
             var plane = """{"name":"WP1","points":[[0,0,0],[6,0,0],[0,6,3]]}""";
             var rebar = """{"name":"SR1","story":"Story2","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"width_right":0.5,"layer":"A","bar_size":"16","material":"DefaultRebar_500","total_bars":6}""";
             var edb = Model(ProgramOptions.Etabs, "small.EDB");
-            Check(Refusal(edb, "define_work_plane", plane) is { } p && p.Contains("has no work planes") && p.Contains(".EDB"), "work plane on an .EDB model");
+            Check(Refusal(edb, "define_work_plane", plane) is null && edb.Model.WorkPlanes?.Exists(w => w.Name == "WP1") == true, "an .EDB model takes a working plane (ETABS 23.2 has Draw > Working Planes)");
+            var beside = Path.Combine(Path.GetTempPath(), $"cpm-wp-{Environment.ProcessId}.EDB");
+            try
+            {
+                Check(PanelsKept.Changed(edb.Model, beside) && PanelsKept.Said(edb.Model, beside).Contains("Working plane WP1 kept beside"), "the save says where it is kept");
+                PanelsKept.Write(edb.Model, beside);
+                var again = new StructuralModel();
+                Check(PanelsKept.Read(again, beside) == "" && again.WorkPlanes is [{ Name: "WP1", Points: [_, _, [0, 6, 3]] }] && !PanelsKept.Changed(edb.Model, beside), "it comes back with the model");
+            }
+            finally { File.Delete(PanelsKept.FileFor(beside)); }
             Check(Refusal(edb, "draw_slab_rebar", rebar) is null && SlabDefs.SlabRebars(edb.Model).Count == 1, "an .EDB model takes slab rebar, not proven (Ahmed 2026-12-23)");
             var own = Model(ProgramOptions.Etabs, null);
             Check(Refusal(own, "define_work_plane", plane) is null && own.Model.WorkPlanes?.Exists(w => w.Name == "WP1") == true, "a Modeler model keeps its work plane");

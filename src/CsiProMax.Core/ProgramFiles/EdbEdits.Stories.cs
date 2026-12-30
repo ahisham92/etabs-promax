@@ -93,6 +93,9 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>The colours the programs' files have a word for.</summary>
+    public static IReadOnlyCollection<string> ColourWords => EdbModel.ColourNames.Values;
+
     /// <summary>The whole number of a colour as the Engine keeps it: a name ETABS's tables use, #rrggbb or a number.</summary>
     public static int? ColourNumber(string? colour)
     {

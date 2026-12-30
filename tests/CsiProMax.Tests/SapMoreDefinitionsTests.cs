@@ -1,0 +1,148 @@
+using System.Text.Json;
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Assistant.Sap2000;
+using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
+using CsiProMax.S2k;
+using Rows = System.Collections.Generic.List<System.Collections.Generic.Dictionary<string, string>>;
+
+/// <summary>SAP2000 definitions the Engine did not have (Ahmed 2026-12-30): the Named Sets, soil materials, Eurocode 2-2023 and JTG D62 time dependence,
+/// tendon relaxation, reference line curves, target joint positions, nonprismatic parameters, a vehicle's dynamic allowance and fireproofing.
+/// Each is made by its command, goes into the .s2k and comes back; and on the real .SDB files of CPM_SAP_BUTTONS it is saved, opened again and is still there.</summary>
+static class SapMoreDefinitionsTests
+{
+    static void Check(bool good, string what) { if (!good) throw new Exception(what); }
+    static string At(Dictionary<string, string> r, string k) => r.GetValueOrDefault(k) ?? "";
+    static Dictionary<string, Rows> Of(string s2k) => CsiProMax.CsiTables.CsiTableText.Parse(s2k);
+
+    static string Call(OfflineEtabs engine, string tool, object args)
+    {
+        var r = new CsiProMax.Tools.ModelTool(CsiProMax.Assistant.Tools.HandModel.Tools[tool]).Execute(new CsiProMax.ETABS.EtabsApp(engine),
+            new CsiProMax.Tools.ToolArgs(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(args))!));
+        Check(!r.IsError, $"{tool}: {r.Text[..Math.Min(400, r.Text.Length)]}");
+        return r.Text;
+    }
+
+    static bool Refused(OfflineEtabs engine, string tool, object args) =>
+        new CsiProMax.Tools.ModelTool(CsiProMax.Assistant.Tools.HandModel.Tools[tool]).Execute(new CsiProMax.ETABS.EtabsApp(engine),
+            new CsiProMax.Tools.ToolArgs(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(args))!)).IsError;
+
+    static string Frame(OfflineEtabs e) { var b = e.Model.LineAssigns.First(x => e.Model.Line(x.Label) is not null); return b.Label + "@" + b.Story; }
+    static string Joint(OfflineEtabs e) { var a = e.Model.LineAssigns.First(x => e.Model.Line(x.Label) is not null); return e.Model.Line(a.Label)!.PointI + "@" + a.Story; }
+
+    static object Table(string table, string name, params object[] rows) => new { table, name, rows };
+
+    /// <summary>One item: how it is made, and the rows (table, field=value ...) that must be in the .s2k afterwards.</summary>
+    sealed record One(string Name, Action<OfflineEtabs> Make, (string Table, string Row)[] Rows, bool Kept = true, (string Table, string Row)[]? InFile = null);
+
+    static IEnumerable<One> Items()
+    {
+        yield return new("named sets", e =>
+        {
+            Call(e, "define_table_rows", Table("Named Sets - Database Tables 1 - General", "DBS1", new { SortOrder = "Elem, Cases", Unformatted = "Yes", ModalHist = "Envelopes" }));
+            Call(e, "define_table_rows", Table("Named Sets - Database Tables 2 - Selections", "DBS1", new { SelectType = "Table", Selection = "Joint Displacements" }, new { SelectType = "LoadCase", Selection = "DEAD" }));
+            Call(e, "define_table_rows", Table("Named Sets - Virtual Work", "VW1", new { ForceCase = "DEAD", DisplCase = "DEAD", ShowValues = "Yes" }));
+            Call(e, "define_table_rows", Table("Named Sets - Plot Function Traces 1 - General", "PF1", new { Case = "DEAD", HorizFunc = "Step" }));
+            Call(e, "define_table_rows", Table("Named Sets - Response Spectrum 1 - General", "RS1", new { CoordSys = "GLOBAL", Dir = "UX", OrdType = "PSA" }));
+            Call(e, "define_table_rows", Table("Named Sets - Response Spectrum 3 - Damping", "RS1", new { Damping = "0.02" }, new { Damping = "0.05" }));
+        }, [("NAMED SETS - DATABASE TABLES 1 - GENERAL", "SortOrder=Elem, Cases|Unformatted=Yes"), ("NAMED SETS - DATABASE TABLES 2 - SELECTIONS", "SelectType=Table|Selection=Joint Displacements"), ("NAMED SETS - DATABASE TABLES 2 - SELECTIONS", "SelectType=LoadCase|Selection=DEAD"),
+            ("NAMED SETS - VIRTUAL WORK", "ForceCase=DEAD|ShowValues=Yes"), ("NAMED SETS - PLOT FUNCTION TRACES 1 - GENERAL", "HorizFunc=Step"), ("NAMED SETS - RESPONSE SPECTRUM 1 - GENERAL", "Dir=UX|OrdType=PSA"), ("NAMED SETS - RESPONSE SPECTRUM 3 - DAMPING", "Damping=0.05")]);
+        yield return new("a soil material", e => Call(e, "define_material_data", new { name = "CLAY1", type = "Soil", values = new { WEIGHTPERVOLUME = 18, E = 50000, U = 0.35, A = 0.00001 },
+                tables = new Dictionary<string, object[]> { ["Soil Data"] = [new { SSHysType = "Takeda", SoilType = "Clays", Cohesion = "25", FAngle = "20", DAngle = "2", PWaveDamp = "0.04", SWaveDamp = "0.05", StrainOpt = "User" }],
+                    ["Soil User Strain Dependent Shear Data"] = [new { Point = "1", Strain = "0.0001", ModRedFact = "1", SWaveDamp = "0.02" }, new { Point = "2", Strain = "0.01", ModRedFact = "0.3", SWaveDamp = "0.15" }] } }),
+            [("MATERIAL PROPERTIES 01 - GENERAL", "Material=CLAY1|Type=Soil"), ("MATERIAL PROPERTIES 03H - SOIL DATA", "Material=CLAY1|SoilType=Clays|Cohesion=25|FAngle=20"), ("MATERIAL PROPERTIES 03I - SOIL USER STRAIN DEPENDENT SHEAR DATA", "Point=2|ModRedFact=0.3|SWaveDamp=0.15"),
+                ("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", "Material=CLAY1|E1=50000|UnitWeight=18")]);
+        yield return new("time dependence JTG D62 and Eurocode 2-2023", e =>
+        {
+            foreach (var (name, code, row) in new (string, string, object)[] { ("TD1", "JTG D62-2004", new { RelHumid = "60", ShrinkStart = "3", CementCoeff = "0.25" }), ("TD2", "Eurocode 2-2023", new { RelHumid = "70", ShrinkStart = "7" }) })
+                Call(e, "define_material_data", new { name, type = "Concrete", values = new { WEIGHTPERVOLUME = 25, E = 3e7, U = 0.2, A = 0.00001, FC = 30000 }, texts = new { TIMEDEPCONCCODE = code },
+                    tables = new Dictionary<string, object[]> { ["Concrete Data"] = [new { TimeType = code, TimeE = "Yes" }], ["Time Dependence - " + code] = [row] } });
+        }, [("MATERIAL PROPERTIES 03B - CONCRETE DATA", "Material=TD1|TimeType=JTG D62-2004|TimeE=Yes"), ("MATERIAL PROPERTIES 03B - CONCRETE DATA", "Material=TD2|TimeType=Eurocode 2-2023")]);
+        yield return new("tendon relaxation", e => Call(e, "define_material_data", new { name = "TN1", type = "Tendon", values = new { WEIGHTPERVOLUME = 77, E = 1.95e8, A = 1.17e-5, FY = 1690000, FU = 1860000 },
+                tables = new Dictionary<string, object[]> { ["Tendon Data"] = [new { TimeType = "CEB-FIP 90", TimeRelax = "Yes", RelaxFact = "1.1", RelaxType = "Dirichlet Series", RelaxTerms = "12" }], ["Time Dependence - CEB-FIP 90"] = [new { RelaxClass = "2" }] } }),
+            [("MATERIAL PROPERTIES 03F - TENDON DATA", "Material=TN1|Fy=1690000|TimeRelax=Yes|RelaxFact=1.1|RelaxType=Dirichlet Series|RelaxTerms=12"), ("*CEB-FIP 90", "Material=TN1|RelaxClass=2")]);
+        yield return new("reference line curves", e => Call(e, "general_reference_line", new { name = "GRC1", points = new[] { new[] { 0.0, 0 }, [30, 0], [60, 10], [90, 10] }, curves = new object[] { new { CurveType = "None" }, new { CurveType = "Parabolic Curve", AngleSym = "0", SlopeRate = "0.01" }, new { CurveType = "None" }, new { CurveType = "None" } },
+                elevation = new object[] { new { S = "0", Z = "0" }, new { S = "40", Z = "2" }, new { S = "90", Z = "1" } } }),
+            [("GENERAL REFERENCE LINE 02 - PLAN POINTS", "GRLName=GRC1|X=30|CurveType=Parabolic Curve|SlopeRate=0.01"), ("GENERAL REFERENCE LINE 03 - ELEVATION POINTS", "GRLName=GRC1|S=40|Z=2")]);
+        yield return new("a target joint position", e => Call(e, "assign_sap_loads", new { table = "Joint Target Position", objects = new[] { Joint(e) }, rows = new[] { new { TargetGX = "1.5", TargetGY = "2.5", TargetGZ = "3.25", TargetCase = "DEAD", TargetSF = "1" } } }),
+            [("JOINT COORDINATES", "TargetGX=1.5|TargetGY=2.5|TargetGZ=3.25|TargetCase=DEAD")]);
+        yield return new("nonprismatic parameters", e => Call(e, "assign_sap_loads", new { table = "Frame Nonprismatic Section Assignments", objects = new[] { Frame(e) }, rows = new[] { new { NPSectType = "Advanced", NPSectLen = "12", NPSectRD = "0.25" } } }),
+            [("FRAME SECTION ASSIGNMENTS", "NPSectType=Advanced|NPSectLen=12|NPSectRD=0.25")]);
+        yield return new("a vehicle's dynamic allowance", e => Call(e, "define_vehicle", new { name = "VDA", standard = "HL-93K", scale = 1, dyn_allow = 33 }), [("VEHICLES 1 - STANDARD VEHICLES", "VehName=VDA|DynAllow=33")], Kept: false,
+            // In the .SDB it is a general vehicle, as a scaled one is: the truck's 32 kip axles times 1.33 (AASHTO LRFD 3.6.1.2.3 and 3.6.2.1), in kN (P01) or tonnes (D19011).
+            InFile: [("VEHICLES 3 - GENERAL VEHICLES 2 - LOADS", "VehName=VDA|InterAxle=189.31631~19.30489")]);
+        yield return new("fireproofing", e => Call(e, "assign_sap_loads", new { table = "Frame Fireproofing Assignments", objects = new[] { Frame(e) }, rows = new[] { new { Type = "Sprayed Auto", Density = "2.5", Thickness = "0.05", TopFlange = "No", SelfWt = "Yes", GravLoad = "Yes" } } }),
+            [("FRAME FIREPROOFING ASSIGNMENTS", "Type=Sprayed (Auto Perimeter)|Density=2.5|Thickness=0.05")]);
+    }
+
+    static void Has(Dictionary<string, Rows> tables, One one, string where)
+    {
+        foreach (var (table, row) in one.Rows)
+        {
+            var rows = tables.Where(t => table[0] == '*' ? t.Key.EndsWith(table[1..], StringComparison.OrdinalIgnoreCase) : t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value).ToList();
+            var want = row.Split('|').Select(x => x.Split('=', 2)).ToList();
+            Check(rows.TrueForAll(r => table.Contains("NAMED SETS") || r.ContainsKey("Frame") || r.ContainsKey("Joint") || !table.StartsWith("FRAME SECTION") && !table.StartsWith("JOINT")), $"{where}: a row of {table} lost its name");
+            Check(rows.Exists(r => want.All(w => At(r, w[0]) == w[1] || w[1].Split('~').Any(v => double.TryParse(At(r, w[0]), System.Globalization.CultureInfo.InvariantCulture, out var a) && double.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out var b) && Math.Abs(a - b) <= 1e-5 * Math.Abs(b)))),
+                $"{where}: {table} has no row {row}; nearest: " + string.Join(" ", (rows.Find(r => At(r, want[0][0]) == want[0][1]) ?? rows.LastOrDefault() ?? []).Select(k => k.Key + "=" + k.Value)));
+        }
+    }
+
+    public static IEnumerable<(string Name, Action Body)> All()
+    {
+        foreach (var one in Items())
+            yield return ($"sap2000 more definitions: {one.Name}, by its command, into the .s2k and back", () =>
+            {
+                var engine = new OfflineEtabs(Templates.ConcreteFrame("Sap", [6, 5], [4], 2, 3.2));
+                engine.Model.Target = "sap2000";
+                Call(engine, "define_load_pattern", new { name = "DEAD", type = "Dead", self_weight = 1 });
+                one.Make(engine);
+                var text = S2kWriter.Write(engine.Model, "a.s2k").Text;
+                Has(Of(text), one, "the .s2k");
+                Has(Of(S2kWriter.Write(S2kReader.Read(text, "a").Model, "b.s2k").Text), one, "the .s2k read and written again");
+            });
+
+        yield return ("sap2000 more definitions: a soil is SAP2000's alone, and wrong words are refused", () =>
+        {
+            var engine = new OfflineEtabs(Templates.ConcreteFrame("Etabs", [6], [4], 1, 3.2)) { };
+            Check(Refused(engine, "define_material_data", new { name = "S1", type = "Soil", values = new { E = 50000 } }), "an ETABS model took a soil"); // ETABS itself
+            engine.Model.Target = "sap2000";
+            Check(Refused(engine, "assign_sap_loads", new { table = "Frame Nonprismatic Section Assignments", objects = new[] { Frame(engine) }, rows = new[] { new { NPSectType = "Other" } } }), "a made-up nonprismatic word");
+            Check(Refused(engine, "general_reference_line", new { name = "L", points = new[] { new[] { 0.0, 0 }, [9, 0] }, curves = new[] { new { CurveType = "Clothoid" }, new { CurveType = "None" } } }), "a made-up curve");
+            Check(Refused(engine, "define_vehicle", new { name = "V", standard = "HS20-44", dyn_allow = 33 }), "an allowance on a vehicle that has none");
+        });
+
+        foreach (var sdb in (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
+            foreach (var one in Items())
+                yield return ($"sdb more definitions: {one.Name} on {Path.GetFileName(sdb)}", () =>
+                {
+                    var work = Path.Combine(Path.GetTempPath(), "cpm-more-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                    File.Copy(sdb, work);
+                    try
+                    {
+                        StructuralModel Open() => (ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model;
+                        var engine = new OfflineEtabs(Open());
+                        // The values are given in kN and m.
+                        var dead = engine.Model.LoadPatterns[0].Name;
+                        if (dead != "DEAD" && !engine.Model.LoadPatterns.Exists(p => p.Name == "DEAD")) Call(engine, "define_load_pattern", new { name = "DEAD", type = "Dead", self_weight = 0 });
+                        var before = SdbSave.Tables(engine.Model).ToDictionary(t => t.Key, t => t.Value.Count);
+                        one.Make(engine);
+                        Has(SdbSave.Tables(engine.Model), one, "the model");
+                        engine.Save();
+                        Check(engine.LastSave.StartsWith("Saved", StringComparison.Ordinal) || engine.LastSave.Contains("beside", StringComparison.Ordinal), "not saved: " + engine.LastSave);
+                        Check(!File.Exists(Path.ChangeExtension(work, ".s2k")), "a .s2k was written");
+                        Console.WriteLine($"      {one.Name}: {engine.LastSave[..Math.Min(420, engine.LastSave.Length)]}");
+                        var again = Open();
+                        var tables = SdbSave.Tables(again);
+                        Has(tables, one.InFile is { } inFile ? one with { Rows = inFile } : one, "opened again");
+                        foreach (var (t, n) in before) Check((tables.GetValueOrDefault(t)?.Count ?? 0) >= n, $"{t}: {n} rows before, {tables.GetValueOrDefault(t)?.Count ?? 0} after");
+                        // Nothing more to save, and what the Run puts in has every value kept but a target's.
+                        var second = new OfflineEtabs(again); second.Save();
+                        Check(second.LastSave.Contains("already", StringComparison.Ordinal) || second.LastSave.Contains("No change", StringComparison.OrdinalIgnoreCase), "a second save changed it: " + second.LastSave);
+                        var put = SapDesignAtRun.ToPut(tables, new HashSet<string>());
+                        Check(put.Count > 0 == (one.Kept && !one.Name.Contains("target")), $"{put.Count} values for the Run to put in");
+                        Console.WriteLine($"      for the Run: {string.Join(", ", put.GroupBy(p => p.Table).Select(g => g.Key + " " + g.Count()))}");
+                    }
+                    finally { foreach (var f in Directory.GetFiles(Path.GetTempPath(), Path.GetFileNameWithoutExtension(work) + "*")) File.Delete(f); }
+                });
+    }
+}

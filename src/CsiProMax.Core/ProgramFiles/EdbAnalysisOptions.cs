@@ -15,7 +15,8 @@ public static partial class EdbModel
         if (file.Sections is not { Length: >= 2 }) return rows;
         var reader = new RecordReader(file.Data, RecordLayouts.Shipped(file.Program), RecordCoverage.FormatVersion(file));
         var s1 = reader.ReadSection(1, (int)file.Sections[0], (int)file.Sections[1]);
-        foreach (var (table, row) in OptionRows(s1)) { if (!rows.TryGetValue(table, out var list)) rows[table] = list = []; list.Add(row); }
+        var bars = file.Sections.Length > 2 ? BarNames(reader.ReadSection(2, (int)file.Sections[1], (int)file.Sections[2])) : null;
+        foreach (var (table, row) in OptionRows(s1, bars)) { if (!rows.TryGetValue(table, out var list)) rows[table] = list = []; list.Add(row); }
         return rows;
     }
 
@@ -72,8 +73,11 @@ public static partial class EdbModel
         return facts;
     }
 
-    /// <summary>The same rows from section 1 already read.</summary>
-    public static IEnumerable<(string Table, Dictionary<string, string> Row)> OptionRows(Value s1)
+    /// <summary>The names of the file's rebar sizes, in its order (section 2).</summary>
+    public static List<string> BarNames(Value s2) => (s2.Field("Rebars")?.Items ?? []).Select(b => b.Field("Name")?.Text ?? "").ToList();
+
+    /// <summary>The same rows from section 1 already read, the cracking bars by <paramref name="bars"/>, the file's rebar sizes.</summary>
+    public static IEnumerable<(string Table, Dictionary<string, string> Row)> OptionRows(Value s1, IReadOnlyList<string>? bars = null)
     {
         if (s1.Items?.FirstOrDefault(v => v.Class == "RunArray") is { } run && RunBytes(run) is { Length: >= 189 } b)
         {
@@ -93,8 +97,8 @@ public static partial class EdbModel
             yield return ("Analysis Options - SAPFire Options", sapfire);
             // Cracking: the reinforcement source is byte 121 (1 User and Designed, 2 Quick: b9), the top and bottom bar spacings
             // the doubles at 129 and 141 (b9: 200 and 250), shown only for Quick, and the smallest tension and compression
-            // rebar ratios the doubles at 149 (edits3/106) and 157 (tables-a). The bar sizes are left out: b9's two sizes
-            // changed one byte only.
+            // rebar ratios the doubles at 149 (edits3/106) and 157 (tables-a). The two bars are the whole numbers at 125 and 137, a
+            // bar's place from 1 in the file's rebar sizes (b9: 6 and 8, its 16 and 20; 00-base 6 and 6, the form's own 16).
             var cracking = new Dictionary<string, string> { ["MinTenRat"] = N(BitConverter.ToDouble(b, 149)), ["MinCompRat"] = N(BitConverter.ToDouble(b, 157)) };
             if (b[121] is 1 or 2)
             {
@@ -102,6 +106,9 @@ public static partial class EdbModel
                 cracking["ReinfSource"] = quick ? "Quick" : "User and Designed";
                 cracking["TopSpacing"] = quick ? N(BitConverter.ToDouble(b, 129)) : "";
                 cracking["BotSpacing"] = quick ? N(BitConverter.ToDouble(b, 141)) : "";
+                foreach (var (key, at) in new[] { ("TopBarSize", 125), ("BotBarSize", 137) })
+                    if (!quick) cracking[key] = "";
+                    else if (BitConverter.ToInt32(b, at) is var place && place >= 1 && place <= (bars?.Count ?? 0)) cracking[key] = bars![place - 1];
             }
             yield return ("Analysis Options - Cracking Analysis Options", cracking);
             // Design and response recovery: the design threads are the whole number at 174 (edits3/107), the recovery threads

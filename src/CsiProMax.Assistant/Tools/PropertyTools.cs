@@ -60,7 +60,7 @@ public static class PropertyTools
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("define_material_data",
-            "Adds or changes a material of any type (Define > Material Properties, with its Design, Nonlinear, Damping and Time Dependent forms): Concrete, Steel, Rebar, Tendon, Aluminum, ColdFormed, Masonry or Other, with its grade and values in the model's units: WEIGHTPERVOLUME, E, U (Poisson), A (thermal), FC for concrete, FY FU FYE FUE for steel, rebar, tendon, cold formed and aluminum; the nonlinear strains and acceptance criteria STRAINATFC STRAINATULTIMATE STRAINATHARDENING STRAINATMAXSTRESS STRAINATRUPTURE FINALSLOPE ENERGYDEGFACT IOTENSION LSTENSION CPTENSION IOCOMPRESSION LSCOMPRESSION CPCOMPRESSION. texts: HYSTYPE (hysteresis), SSTYPE (stress-strain curve), TIMEDEPCONCCODE. tables: everything else the forms hold, as rows of the program's own material tables by name (property_definitions lists them with their fields), e.g. {\"Damping Parameters\":[{\"ModalRatio\":\"0.05\"}], \"General\":[{\"Notes\":\"...\",\"Color\":\"Yellow\"}], \"Concrete Data\":[{\"LtWtConc\":\"Yes\",\"LtWtFact\":\"0.85\"}], \"Time Dependence - CEB-FIP 90\":[{...}]}; [] takes a table off. 'was': its name now; sections keep it under a new name.",
+            "Adds or changes a material of any type (Define > Material Properties, with its Design, Nonlinear, Damping and Time Dependent forms): Concrete, Steel, Rebar, Tendon, Aluminum, ColdFormed, Masonry, Other or (SAP2000 only) Soil, with its grade and values in the model's units: WEIGHTPERVOLUME, E, U (Poisson), A (thermal), FC for concrete, FY FU FYE FUE for steel, rebar, tendon, cold formed and aluminum; the nonlinear strains and acceptance criteria STRAINATFC STRAINATULTIMATE STRAINATHARDENING STRAINATMAXSTRESS STRAINATRUPTURE FINALSLOPE ENERGYDEGFACT IOTENSION LSTENSION CPTENSION IOCOMPRESSION LSCOMPRESSION CPCOMPRESSION. texts: HYSTYPE (hysteresis), SSTYPE (stress-strain curve), TIMEDEPCONCCODE. tables: everything else the forms hold, as rows of the program's own material tables by name (property_definitions lists them with their fields), e.g. {\"Damping Parameters\":[{\"ModalRatio\":\"0.05\"}], \"General\":[{\"Notes\":\"...\",\"Color\":\"Yellow\"}], \"Concrete Data\":[{\"LtWtConc\":\"Yes\",\"LtWtFact\":\"0.85\"}], \"Time Dependence - CEB-FIP 90\":[{...}]}; [] takes a table off. 'was': its name now; sections keep it under a new name.",
             """{"type":"object","required":["name","type","values"],"properties":{"name":{"type":"string"},"was":{"type":"string"},"type":{"type":"string"},"grade":{"type":"string"},"values":""" + Numbers + ""","texts":{"type":"object","additionalProperties":{"type":"string"}},"tables":{"type":"object","additionalProperties":{"type":"array","items":{"type":"object","additionalProperties":{"type":["string","number","boolean"]}}}}}}""",
             Ask.Changes, (a, e) =>
             {
@@ -200,7 +200,7 @@ public static class PropertyTools
                 var table = StructureExtras.SpringTable(kind);
                 if (a.Flag("delete")) { Core(() => link.Edit(m => { PropertyDefs.DeleteSpring(m, kind, name); StructureExtras.Remove(m, table, name); if (kind == "line") SafeKept.LineSpringNow(m, name, name); return 0; })); return new JsonObject { ["deleted"] = name }; }
                 var values = Values(a, "values", false);
-                CheckExtras(a, StructureExtras.Fields[table].ToArray(), "A " + kind + " spring");
+                CheckExtras(a, StructureExtras.Fields[table].ToArray(), (kind == "area" ? "An " : "A ") + kind + " spring");
                 var elsewhere = a.TryGetProperty("extras", out var ex) && ex.ValueKind == JsonValueKind.Object
                     && ((ex.TryGetProperty("Stiffness Option", out var so) && so.ValueKind == JsonValueKind.String && !so.GetString()!.Equals("User", StringComparison.OrdinalIgnoreCase))
                         || (ex.TryGetProperty("Nonlinearity Specification", out var ns) && ns.ValueKind == JsonValueKind.String && ns.GetString()!.StartsWith("From Link", StringComparison.OrdinalIgnoreCase)));
@@ -281,8 +281,8 @@ public static class PropertyTools
             """{"type":"object","required":["frames"],"properties":{"frames":{"type":"array","items":{"type":"string"}},"section":{"type":"string"},"sort":{"type":"string","enum":["X","Y","Z"]}}}""",
             Ask.Changes, AddAreasBetweenLines, a => $"Add areas between {a.Texts("frames").Count} lines"),
         new("general_reference_line",
-            "SAP2000's Draw > Draw/Edit General Reference Line: a named reference line through plan points [[x, y], ...] (two or more), with coord_sys (GLOBAL), max_segment_length (Maximum Segment Length; default 3 m), max_angle (Maximum Subtended Angle; 5), color (Magenta) and visible. The same name again replaces it; delete takes it off. With no name, lists the lines. Kept in SAP2000's General Reference Line tables, so it goes into the .s2k and comes back.",
-            """{"type":"object","properties":{"name":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"coord_sys":{"type":"string"},"max_segment_length":{"type":"number"},"max_angle":{"type":"number"},"color":{"type":"string"},"visible":{"type":"boolean"},"rename_to":{"type":"string","description":"Another name for the line; everything else of it stays."},"delete":{"type":"boolean"}}}""",
+            "SAP2000's Draw > Draw/Edit General Reference Line: a named reference line through plan points [[x, y], ...] (two or more), with coord_sys (GLOBAL), max_segment_length (Maximum Segment Length; default 3 m), max_angle (Maximum Subtended Angle; 5), color (Magenta) and visible. curves gives each plan point its curve ({CurveType: None, Circular Curve (Radius), Highway Curve (Radius, CurveLength), Parabolic Curve (AngleSym, SlopeRate), Bezier Curve (NumContPts, NumDiscPts), BSpline Curve (NumContPts, NumDiscPts, CurveOrder), Bezier Child (BezierPar) or BSpline Child (BSplinePar)}), one per point; elevation the points along it ({S, Z, and a curve the same way}; without it the line is at Z 0). The same name again replaces it; delete takes it off. With no name, lists the lines. Kept in SAP2000's General Reference Line tables, so it goes into the .s2k and comes back.",
+            """{"type":"object","properties":{"name":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"coord_sys":{"type":"string"},"max_segment_length":{"type":"number"},"max_angle":{"type":"number"},"color":{"type":"string"},"visible":{"type":"boolean"},"curves":{"type":"array","items":{"type":"object","additionalProperties":{"type":["string","number"]}}},"elevation":{"type":"array","items":{"type":"object","additionalProperties":{"type":["string","number"]}}},"rename_to":{"type":"string","description":"Another name for the line; everything else of it stays."},"delete":{"type":"boolean"}}}""",
             Ask.Changes, GeneralReferenceLine, a => a.Flag("delete") ? $"Delete reference line {a.Text("name")}" : $"Draw reference line {a.Text("name")}"),
         new("draw_sap_foundation",
             "SAP2000's Draw > Draw Isolated Foundation (kind isolated: a footing at each point [x, y, z], turned 'rotation' degrees about Z) and Draw > Draw Strip Foundation (kind strip: one footing through the column points in order, on one straight line). " +
@@ -336,6 +336,22 @@ public static class PropertyTools
                 };
             }),
     ];
+
+    /// <summary>A section taken from a section library (its shape is the size, as W14X500 of AISC14): the library it is from, which
+    /// the file says once for the sections after it too, and its sizes where they are known; null for any other section.</summary>
+    private static JsonObject? Library(StructuralModel m, FrameSection s)
+    {
+        if (m.Target == ProgramOptions.Sap2000 || s.Shape.Length == 0 || PropertyDefs.Shape(s.Shape) is not null || FrameTableShapes.Is(s.Shape)) return null;
+        var source = s.Get("FILE") ?? m.FrameSections.TakeWhile(x => x != s).Select(x => x.Get("FILE")).LastOrDefault(f => f is not null) ?? "";
+        var size = AlongWith.LibraryShape(m, s.Shape);
+        return new JsonObject
+        {
+            ["source"] = source,
+            ["dims"] = size is { } known ? new JsonObject(known.Dims.Select(d => KeyValuePair.Create(d.Key, (JsonNode?)JsonValue.Create(d.Value)))) : null, ["fillet"] = size?.Fillet,
+        };
+    }
+
+    private static JsonNode WithLibrary(JsonObject? library, JsonObject section) { if (library is not null) section["library"] = library; return section; }
 
     private static Dictionary<string, string>? Texts(JsonElement a)
     {
@@ -1060,7 +1076,11 @@ public static class PropertyTools
         var link = e as OfflineEtabs ?? throw new ToolInputException("This is the Engine's Draw/Edit General Reference Line; in a live SAP2000 use its own Draw menu.");
         var name = a.Text("name");
         JsonNode List(StructuralModel m) => new JsonObject { ["lines"] = new JsonArray(SapOtherObjects.ReferenceLines(m).Select(l => (JsonNode)new JsonObject
-            { ["name"] = l.Name, ["points"] = new JsonArray(l.Plan.Select(p => (JsonNode)new JsonArray(p[0], p[1])).ToArray()) }).ToArray()) };
+            { ["name"] = l.Name, ["points"] = new JsonArray(l.Plan.Select(p => (JsonNode)new JsonArray(p[0], p[1])).ToArray()), ["general"] = RowsOf(m, 0, l.Name).FirstOrDefault()?.DeepClone(), ["plan"] = RowsOf(m, 1, l.Name), ["elevation"] = RowsOf(m, 2, l.Name) }).ToArray()) };
+        JsonArray RowsOf(StructuralModel m, int table, string line) => new(SapOtherObjects.ReferenceRows(m, SapOtherObjects.ReferenceLineTables[table], line)
+            .Select(r => (JsonNode)new JsonObject(r.Where(kv => kv.Key != "GRLName").Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value)))).ToArray());
+        List<Dictionary<string, string>>? Given(string k) => !a.TryGetProperty(k, out var v) || v.ValueKind != JsonValueKind.Array ? null
+            : v.EnumerateArray().Select(r => r.ValueKind == JsonValueKind.Object ? r.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ToString(), StringComparer.OrdinalIgnoreCase) : []).ToList();
         if (name.Length == 0) return List(link.Model);
         var points = a.TryGetProperty("points", out var pts) && pts.ValueKind == JsonValueKind.Array
             ? pts.EnumerateArray().Select(p => p.ValueKind == JsonValueKind.Array ? p.EnumerateArray().Select(v => v.GetDouble()).ToArray() : []).ToList() : [];
@@ -1070,7 +1090,7 @@ public static class PropertyTools
         return Core(() => link.Edit(m =>
         {
             SapOtherObjects.SetReferenceLine(m, name, points, a.Text("coord_sys", "GLOBAL"), a.TryGetProperty("max_segment_length", out _) ? a.Number("max_segment_length") : null,
-                a.Number("max_angle", 5), a.Text("color", "Magenta"), !a.TryGetProperty("visible", out var v) || v.ValueKind != JsonValueKind.False);
+                a.Number("max_angle", 5), a.Text("color", "Magenta"), !a.TryGetProperty("visible", out var v) || v.ValueKind != JsonValueKind.False, Given("curves"), Given("elevation"));
             return List(m);
         }));
     }
@@ -1207,7 +1227,7 @@ public static class PropertyTools
                 ["keys"] = new JsonArray(PropertyDefs.NonlinearKeys(t).Select(k => (JsonNode)k).ToArray()),
                 ["defaults"] = JsonSerializer.SerializeToNode(PropertyDefs.NonlinearKeys(t).Length > 0 ? PropertyDefs.NonlinearDefaults(t) : new()),
             }))),
-            ["material_tables"] = JsonSerializer.SerializeToNode(ProgramTables.MaterialTables),
+            ["material_tables"] = JsonSerializer.SerializeToNode(ProgramTables.MaterialTablesOf(m.Target)),
             // The design overwrite tables only for the codes the designs have now (each code has its own).
             ["assign_tables"] = new JsonObject(AssignTables.Tables.Where(t => ProgramOptions.HasAssignTable(m.Target, t.Key) && (!ProgramForms.IsOverwrite(t.Key) || current.Contains(t.Key))).Select(t => KeyValuePair.Create(t.Key, (JsonNode?)new JsonObject
             {
@@ -1224,7 +1244,7 @@ public static class PropertyTools
                 ["tables"] = JsonSerializer.SerializeToNode(x.Tables ?? new()),
             }).ToArray()),
             ["shapes"] = new JsonArray(PropertyDefs.Shapes.Where(s => ProgramOptions.HasShape(m.Target, s)).Select(s => (JsonNode)new JsonObject { ["shape"] = s.Name, ["dims"] = new JsonArray(s.Dims.Select(d => (JsonNode)d).ToArray()), ["concrete"] = s.Concrete, ["about"] = s.About }).ToArray()),
-            ["frame_sections"] = new JsonArray(m.FrameSections.Select(s => (JsonNode)new JsonObject
+            ["frame_sections"] = new JsonArray(m.FrameSections.Select(s => WithLibrary(Library(m, s), new JsonObject
             {
                 ["name"] = s.Name, ["shape"] = s.Shape, ["material"] = s.Material,
                 ["dims"] = new JsonObject((PropertyDefs.Shape(s.Shape)?.Dims ?? ["D", "B"]).Where(d => s.Number(d) is not null).Select(d => KeyValuePair.Create(d, (JsonNode?)JsonValue.Create(s.Number(d)!.Value)))),
@@ -1232,7 +1252,7 @@ public static class PropertyTools
                 ["extras"] = new JsonObject(PropertyDefs.FrameExtras(s).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
                 ["sd_lines"] = s.Shape == "SD Section" ? new JsonArray(SectionDesigner.Lines(m, s.Name).Select(l => (JsonNode)string.Join(" ", l)).ToArray()) : null,
                 ["rows"] = FrameTableShapes.Is(s.Shape) && s.Tables is not null && s.Tables.TryGetValue(s.Shape, out var fr) && fr.Count > 1 ? JsonSerializer.SerializeToNode(fr) : null,
-            }).ToArray()),
+            })).ToArray()),
             ["frame_extra_fields"] = new JsonObject(PropertyDefs.Shapes.Select(x => x.Name).Concat(FrameTableShapes.All.Keys).Select(x => KeyValuePair.Create(x, (JsonNode?)new JsonArray(PropertyDefs.FrameExtraFields(x).Select(f => (JsonNode)f).ToArray())))),
             ["shell_sections"] = new JsonArray(m.ShellSections.Select(s => (JsonNode)new JsonObject
             {
@@ -1304,6 +1324,7 @@ public static class PropertyTools
                         ["angle"] = double.TryParse(PropertyDefs.Value(l.Extra, "ANG"), System.Globalization.CultureInfo.InvariantCulture, out var ang) ? ang : 0,
                         ["cardinal"] = int.TryParse(PropertyDefs.Value(l.Extra, "CARDINALPT"), out var c) ? c : 10,
                         ["offset_i"] = Num(PropertyDefs.Value(l.Extra, "LENGTHOFFI")), ["offset_j"] = Num(PropertyDefs.Value(l.Extra, "LENGTHOFFJ")), ["rigid_zone"] = Num(PropertyDefs.Value(l.Extra, "RIGIDZONE")),
+                        ["offset_user"] = PropertyDefs.Value(l.Extra, "LENGTHOFFI") is not null || PropertyDefs.Value(l.Extra, "LENGTHOFFJ") is not null,
                         ["modifiers"] = Numbers_(PropertyDefs.Modifiers(l.Extra, PropertyDefs.FrameModifiers)), ["spring"] = PropertyDefs.Value(l.Extra, "SPRINGPROP") ?? "",
                         ["hinges"] = new JsonArray(PropertyDefs.HingesOf(m, label, story).Select(h => (JsonNode)new JsonObject { ["at"] = h.At, ["dof"] = h.Dof }).ToArray()),
                         ["hinge_lines"] = new JsonArray(PropertyDefs.HingeLinesOf(m, label, story).Select(x => (JsonNode)x).ToArray()),
