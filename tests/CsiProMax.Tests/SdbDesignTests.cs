@@ -207,7 +207,7 @@ static class SdbDesignTests
                     foreach (var (k, v) in new[] { ("RebarOpt", "Two Layers"), ("CoverTop1", "0.041"), ("CoverTop2", "0.052"), ("CoverBot1", "0.063"), ("CoverBot2", "0.074") }) now[table][0][k] = v;
                     var saved = SdbSave.Save(shells, now, At("a"));
                     That(saved.Refused.Count == 0, "two layers: " + string.Join("; ", saved.Refused.Concat(saved.Edits)));
-                    That(saved.NotProven.Any(x => x.Contains("Two Layers", StringComparison.Ordinal)), "two layers are said not proven: " + string.Join("; ", saved.NotProven));
+                    That(!saved.NotProven.Any(x => x.Contains("Two Layers", StringComparison.Ordinal) || x.Contains("Cover", StringComparison.Ordinal)), "two layers and covers are proven (SAP2000's own save, 2026-12-30): " + string.Join("; ", saved.NotProven));
                     var a = Rows(At("a"));
                     var row = a[table].First(r => r["Section"] == name);
                     That(row["RebarOpt"] == "Two Layers" && row["CoverTop1"] == "0.041" && row["CoverTop2"] == "0.052" && row["CoverBot1"] == "0.063" && row["CoverBot2"] == "0.074", "two layers read back: " + string.Join(" ", row));
@@ -315,6 +315,25 @@ static class SdbDesignTests
                 Console.WriteLine("      in the text without the guard: " + CsiProMax.S2k.S2kWriter.Write(m).Text.Contains("LATERAL DISPLACEMENT TARGETS", StringComparison.OrdinalIgnoreCase));
             }
             finally { File.Delete(file); }
+        });
+        // The one PC check, 2026-12-30 (RMEC, SAP2000 26.3): the Run sent C1C2C3Option for every frame though nobody had set it.
+        yield return ("sdb design: a choice SAP2000 names otherwise is not sent as the user's, a word is tried once, and bracing has SAP2000's words", () =>
+        {
+            That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameChoice("Method 1 - EC3", "Method 1 - ENV 1993-1-1:1992") && CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameChoice("Method 1 - ENV 1993-1-1:1992", "Method 1"), "one choice, two names");
+            That(!CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameChoice("Method 1 - EC3", "Method 2") && !CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameChoice("Yes", "No") && !CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameChoice("0.5", "0.5"), "other choices, and numbers");
+            foreach (var (kind, code) in new[] { ("Aluminum", "EN 1999:2007"), ("Cold Formed", "Eurocode 3 1-3 2006") }) That(SapDesign.Words(kind, 'O', code, "C1C2C3Option")[0] == "Method 1 - ENV 1993-1-1:1992", kind + "'s own word");
+            SapKept.Item At(int frame, string field, string value) => new("OVERWRITES", "Frame", frame.ToString(CultureInfo.InvariantCulture), field, value);
+            var words = CsiProMax.Assistant.Sap2000.SapDesignAtRun.Words([.. Enumerable.Range(1, 60).SelectMany(f => new[] { At(f, "C1C2C3Option", f < 31 ? "Method 1" : "Method 2"), At(f, "Za", "0.1") })]);
+            That(words.Count == 2 && words[0] is { Object: "1", Value: "Method 1" } && words[1] is { Object: "31", Value: "Method 2" }, "each word once: " + string.Join("; ", words));
+            Dictionary<string, List<Dictionary<string, string>>> braced = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["CONNECTIVITY - FRAME"] = [new() { ["Frame"] = "7" }], ["FRAME DESIGN BRACING - POINT"] = [new() { ["Frame"] = "7", ["Type"] = "Top", ["DistType"] = "Relative", ["RelDist"] = "0.25" }],
+            };
+            That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.ToPut(braced, new HashSet<string>()).Single(k => k.Field == "DistType").Value == "RelDist", "an earlier brace goes in by SAP2000's word");
+            var m = Templates.ConcreteFrame("Bracing", [6], [4], 1, 3); m.Target = "sap2000";
+            DesignSelections.SetAlong(m, m.LineAssigns[0], DesignSelections.SapBracingPoint, [new() { ["Type"] = "Top", ["DistType"] = "Absolute", ["AbsDist"] = "1" }]);
+            That(DesignSelections.Along(m, m.LineAssigns[0], DesignSelections.SapBracingPoint).Single()["DistType"] == "AbsDist", "a new brace has SAP2000's word");
+            That(CsiProMax.Assistant.Tools.MeshedDelta.NeverWritten(CsiProMax.Assistant.Etabs.CsiProgram.Sap2000, DesignSelections.SapDisplacementTargets), "a target never goes in with a mesh kept");
         });
         yield return ("sdb design: every code of SAP2000 is written, with every preference and overwrite whose place is known, and reads back", () =>
         {

@@ -40,9 +40,9 @@ internal static class MeshedDelta
             .OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>The tables the program must never be given back: SAP2000 26 loses its load patterns on any import of
-    /// "Load Pattern Definitions" (EditableTables.Put's guard).</summary>
+    /// "Load Pattern Definitions" (EditableTables.Put's guard), and a steel design target damages the open model (SapKept.IsDesignTarget).</summary>
     internal static bool NeverWritten(CsiProgram program, string key) =>
-        program.Key == CsiProgram.Sap2000.Key && string.Equals(key, "Load Pattern Definitions", StringComparison.OrdinalIgnoreCase);
+        program.Key == CsiProgram.Sap2000.Key && (string.Equals(key, "Load Pattern Definitions", StringComparison.OrdinalIgnoreCase) || CsiProMax.Model.SapKept.IsDesignTarget(key));
 
     /// <summary>Text as compared: line ends made one kind, trailing spaces and blank lines dropped, and the
     /// "$ File ... saved" line left out (it names the file and the time of each export).</summary>
