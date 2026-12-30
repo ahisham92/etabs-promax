@@ -546,7 +546,8 @@ Not proven, and said so beside the design results and in the run's notes:
 
 SAFE's slab, strip, punching and beam design results are read from SAFE's own design tables in the same way, and all say "not proven":
 no designed SAFE file was seen yet. The Engine asks for the slab and punching tables even where SAFE lists them as empty, as ETABS
-does with punching. What would show it: a small SAFE model analysed and designed, with every design table exported.
+does with punching. What would show it: SAFE's own flat slab and
+post-tensioned examples designed by `scripts/check-safe-results.ps1`, which exports every design table ([SAFE-ONE-CHECK.md](SAFE-ONE-CHECK.md)).
 
 SAFE designs a slab by strips or by finite elements. The second gives contours on the slab; ETABS's list of tables has none of
 them, and SAFE's own list after a design was not seen, so the Engine shows the strips, beams and punching only.
@@ -584,51 +585,29 @@ So a SAFE 20.1 Run checks one load case of each kind, as ETABS and SAP2000 do. L
 records; its `.Y$$` names the files in other words; a joint on an area spring has its reaction at a joint made under it (`~9~Link`); a slab free
 to grow has only rounding left as its force under a temperature.
 
-Not seen in them: end releases, line springs, drop panels and ribbed or waffle slabs, prestress, a large model, and how long a Run of one takes. An element
-whose record is not laid out as expected is named and its call read from SAFE.
-
 **SAFE 21, 22 and 23 are not proven.** The result index of a SAFE 23.1 run (`samples/safe231-result-index.zip`) reads as ETABS's; their element records have
 not been seen. So there each call is set against SAFE's own numbers, row by row, before any of it is shown, and then every load case is, not one of each kind
-(`SolvedResults.EachCase`). Until a load case is checked the view says "not proven yet". One that differs sends the whole call back to SAFE. The modes' member
-forces, spectra and nonlinear cases (uplift, cracking, long term) are read from SAFE. A load case that gives nothing but zeros in a call proves
-nothing of the others, so another is taken; a call that has only zeros in the first three is read from SAFE.
+(`SolvedResults.EachCase`); the modes are worked out too, once the first mode is found the same. Until a load case is checked the view says "not proven yet".
+One that differs sends the whole call back to SAFE. Spectra and nonlinear cases (uplift, cracking, long term) are read from SAFE. A load case that gives
+nothing but zeros in a call proves nothing of the others, so another is taken; a call that has only zeros in the first three is read from SAFE.
 
-This applies to the larger models, as with ETABS and SAP2000: a small model's results are read as tables.
+**Built from the nearest evidence, not seen in any SAFE, ETABS or SAP2000 file with these kinds in it** (Ahmed 2026-12-30: "build literally everything so that we
+check once"). The first three are shared by the three programs:
 
-**The files that would prove another version**, from any PC with SAFE 21, 22 or 23, one folder for each of three models in kN, m, C:
+| Kind | What it is built on | Until it is shown |
+| --- | --- | --- |
+| End releases and partial fixity of a beam or column | The model's own releases (`FrameObj.GetReleases`) put on the same element. ETABS 23.2's beams pinned at both ends (`design-small`, by its result tables) agree: no moment at the support face, and at the joint the shear times the end offset | Its load cases are set against the program first; an element that differs is read from the program |
+| Rigid end zones | A factor of 0 to 1 at the place the frame record holds it; no saved file has one that is not 0 | The same |
+| Point loads on a frame | A load record laid out as the distributed one, under a number not known yet. Point moments are not read | Load cases with them are checked apart from the others |
+| Line springs | Expected as the area springs of `soil`: made joints under the slab with springs, so nothing new in the frame's or shell's record | A record not known has every load case checked, SAFE 20.1 too |
+| Drop panels, stiff areas | Plain plates of another thickness | The same |
+| Ribbed and waffle slabs, nonprismatic and layered sections, stiffness offsets | Not worked out | Read from SAFE, and named |
+| Prestress | Tendons load the joints, so the slab's forces come from its displacements as for any load. What SAFE adds to a tendon's own elements is not known | The case is checked as the others are |
+| SAFE's five load tables of a larger Run (joint force, area uniform, area and frame temperature, frame distributed) | The same as SAFE 20.1's own rows on the three models, value by value. The names SAFE's API gives their columns are known for the joint force only (SAFE 23.1) | Made only when the model's units are the ones shown; the others are read from SAFE |
+| A large model | Forces of 60,000 thick shells in 0.2 s a load case, 60,000 frames in under 0.1 s, on made-up elements; how long SAFE itself takes to give them is not known | |
 
-| Folder | Model |
-| --- | --- |
-| `thick` | One slab 8 x 6 m of two spans, about 1 m mesh, one corner moved so that some elements are skew; two beams, two columns and a wall under it; the slab a **Shell-Thick** property. Load cases Dead (self weight), Live (uniform load on the slab, a point load on it and a line load on a beam) and Temp (20 C on the slab and the beams); the default Modal case |
-| `thin` | The same with the slab property **Shell-Thin** |
-| `soil` | The same as `thick`, with an area spring under the slab in place of the columns and the wall |
-
-In each folder, all taken from one analysis, before the model is saved again (SAP2000 deletes its result files on a save):
-
-| File | What it is |
-| --- | --- |
-| `<name>.FDB` | The model |
-| `<name>.LOG` | Names the program and version that ran it |
-| `<name>.Y`, `<name>.Y$$`, `<name>.Y_` | The index of the results, the list of its files, and the analysis model: elements, sections, materials, loads |
-| Every other `<name>.Y..` file (`.Y00` to `.Y0F`, `.Y_1`) | The displacements, reactions and forces. Which letter holds what is in `.Y$$`, so all of them |
-| `numeric results.txt` | SAFE's own answers with every digit (17 figures), in the layout below |
-| `load tables` | SAFE's display tables with "Load Assignments" or "Loads Assignments" in their name, each as a CSV file |
-
-The `.K` and `.msh` files are not needed. Tables exported from SAFE and the field test's table files are not enough in place of `numeric results.txt`: they are rounded.
-
-`numeric results.txt` has a block for each of these calls of SAFE's API (`SapModel.Results`), for the group "All" with every load case and no
-combination selected for output: `JointDispl`, `JointReact`, `FrameForce`, `FrameJointForce`, `AreaForceShell`, `AreaStressShell`, `AreaStrainShell`,
-`AreaJointForceShell`. A block is a line `== <call> answer <n> rows <n>  (<the names of the call's arrays, a space between>)`, then a line for each row with
-a tab between the values, in the order the call gives them: what `Dump` in `scripts/capture-solver-files.ps1` writes for ETABS. One more block has the loads
-of each linear static case, from `LoadCases.StaticLinear.GetLoads`: `== CaseLoads (Case Pattern Factor)`, a line for each load.
-
-The check is ready for them: `CPM_SAFE_SOLVED=<the folder that holds the three> CPM_TESTS="SAFE's own analysed model"` with the tests sets every load case of
-every call against SAFE's, and names what differs and by which elements.
-
-A large Run's load assignment tables are taken from the model that ran for ETABS only (`OwnLoads.cs`); SAFE lists its own. The loads read from the three
-models' .FDB files are the ones in SAFE's five tables (uniform and temperature on the slab, distributed and temperature on the beams, a joint force). But SAFE's
-columns are others than ETABS's (no Story or Label, a top and a bottom temperature), the tables sent have SAFE's headings and not the names its API gives
-the columns, and how long SAFE takes to list them is not known, so nothing is taken.
+**What would prove all of it, in one visit:** one PowerShell line on any PC with SAFE 20 to 23, `scripts/check-safe-results.ps1`, with the design results in the
+same run. What it builds, keeps and sends back, and how each part is checked here, is in [SAFE-ONE-CHECK.md](SAFE-ONE-CHECK.md).
 
 An Engine Run of a larger SAFE model also shows it: `results read trace.txt` beside the run copy says for each call and load case
 whether it was the same, and by which element it was not.
