@@ -82,27 +82,102 @@ public static class SafeVersions
 
     /// <summary>What to say when a file of a version there is no file of was opened; empty for a proven one.</summary>
     public static string NotProvenSaid(ProgramFile file) => Proven(file) || Program(file) is not { } program ? ""
-        : $". CSI ProMax has no file of this version to compare with, so it was read as {program} file format {Nearest(file) ?? "of its own number"}, which fits it byte for byte: check the model against {program}";
+        : $". CSI ProMax has no file of this version to compare with, so it was read as {program} file format {Nearest(file) ?? "of its own number"}{(file.ReadAlsoAs is { } also ? $" and {also / 100}.{also % 100:00} together" : "")}, which fits it byte for byte: check the model against {program}";
 
     /// <summary>Sets which version's records a file of version 20 or newer is read by, when CSI ProMax has no file of its own
-    /// version (<see cref="ProgramFile.Read(byte[])"/> calls it). When none reads the whole file, it is
-    /// the one that reads the most of it, so the refusal names what is really not known; the file is refused either way.</summary>
+    /// version (<see cref="ProgramFile.Read(byte[])"/> calls it): the nearest that reads all of it, or the two beside it together,
+    /// each changed record as the one or the other keeps it. When nothing reads the whole file, it is the version that reads the
+    /// most of it, so the refusal names what is really not known; the file is refused either way.</summary>
     internal static void Settle(ProgramFile file)
     {
         // A SAP2000 file has no section table; SAFE's and ETABS's without one are older than version 20.
         if (Program(file) is not { } program || file.ReadAs is not null || file.Sections is null && program != "SAP2000") return;
-        var known = KnownOf[program];
-        if (Own(file) is not { } own || own < known[0] || known.Contains(own)) return;
-        var layouts = RecordLayouts.Shipped(file.Program);
-        (int? By, int Not) best = (null, NotRead());
+        if (Own(file) is { } own && own >= KnownOf[program][0] && !KnownOf[program].Contains(own)) Settle(file, own, KnownOf[program]);
+    }
+
+    /// <summary>The same as if CSI ProMax had no file of this file's own version, though it has: the test of how well the versions
+    /// beside a missing one stand in for it.</summary>
+    public static void SettleWithoutOwn(ProgramFile file)
+    {
+        if (Program(file) is { } program && file.ReadAs is null && Own(file) is { } own) Settle(file, own, [.. KnownOf[program].Where(k => k != own)], hidden: true);
+    }
+
+    /// <summary>With the versions there are files of, and their layouts (a test gives its own).</summary>
+    public static void Settle(ProgramFile file, int own, int[] known, bool hidden = false, RecordLayouts? of = null)
+    {
+        var layouts = of ?? RecordLayouts.Shipped(file.Program);
+        // Its own number reads it by what the layouts say in general; not when its own lines are to be left out.
+        (int? By, int Not) best = (null, hidden ? int.MaxValue : NotRead());
+        if (best.Not == 0) return;
         foreach (var near in known.OrderBy(k => Math.Abs(k - own)))
         {
-            if (best.Not == 0) break;
             file.ReadAs = near;
             if (NotRead() is var not && not < best.Not) best = (near, not);
+            if (best.Not == 0) break;
         }
+        file.ReadAs = best.By;
+        if (best.Not == 0 || known.Where(k => k < own).DefaultIfEmpty(0).Max() is not (> 0 and var low) || known.Where(k => k > own).DefaultIfEmpty(0).Min() is not (> 0 and var high)) return;
+        foreach (var (near, other) in high - own < own - low ? new[] { (high, low), (low, high) } : [(low, high), (high, low)])
+            if (Together(file, layouts, near, other) is { } both)
+            {
+                (file.ReadAs, file.ReadAlsoAs, file.Layouts) = (near, other, both);
+                return;
+            }
         file.ReadAs = best.By;
 
         int NotRead() => RecordCoverage.Check(file, layouts).Count(r => !r.Same);
+    }
+
+    /// <summary>The layouts of <paramref name="near"/> with the records taken as <paramref name="other"/> has them that make the file
+    /// read whole, or null. A wrong record stops the reading soon after it, so the choice that brings it furthest is taken, one after
+    /// another; two at once where one alone brings it no further.</summary>
+    static RecordLayouts? Together(ProgramFile file, RecordLayouts layouts, int near, int other)
+    {
+        file.ReadAs = near;
+        var choices = layouts.Differing(near, other);
+        var taken = new HashSet<RecordLayouts.Choice>();
+        var sections = file.Sections?.Length ?? 1;
+        for (var section = 1; section <= sections; section++)
+        {
+            var (now, asked) = Try(taken, section);
+            while (!now.Same)
+            {
+                // Only a record the reading came to can have stopped it.
+                var open = choices.Where(c => c.Class == "Section" ? c.Format == section : asked.Contains(c.Class)).ToList();
+                var next = Furthest(open.Select(c => new[] { c })) ?? Furthest(open.SelectMany((c, i) => open.Skip(i + 1).Select(d => new[] { c, d })));
+                if (next is null) return null;
+                Turn(taken, next);
+                (now, asked) = Try(taken, section);
+            }
+
+            RecordLayouts.Choice[]? Furthest(IEnumerable<RecordLayouts.Choice[]> of)
+            {
+                RecordLayouts.Choice[]? found = null;
+                var reached = now.Reached;
+                foreach (var turn in of)
+                {
+                    var with = new HashSet<RecordLayouts.Choice>(taken);
+                    Turn(with, turn);
+                    var (got, _) = Try(with, section);
+                    if (got.Same) return turn;
+                    if (got.Reached > reached) (found, reached) = (turn, got.Reached);
+                }
+                return found;
+            }
+        }
+        // A choice taken for one section holds for all.
+        var both = layouts.Between(near, other, taken);
+        return RecordCoverage.Check(file, both).All(r => r.Same) ? both : null;
+
+        ((bool Same, int Reached) Got, HashSet<string> Asked) Try(HashSet<RecordLayouts.Choice> with, int section)
+        {
+            var made = layouts.Between(near, other, with);
+            return (RecordCoverage.Try(file, made, section), made.Asked!);
+        }
+
+        static void Turn(HashSet<RecordLayouts.Choice> set, RecordLayouts.Choice[] choices)
+        {
+            foreach (var c in choices) if (!set.Remove(c)) set.Add(c);
+        }
     }
 }

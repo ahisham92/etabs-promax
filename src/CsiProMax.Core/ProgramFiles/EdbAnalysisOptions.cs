@@ -13,7 +13,7 @@ public static partial class EdbModel
     {
         var rows = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         if (file.Sections is not { Length: >= 2 }) return rows;
-        var reader = new RecordReader(file.Data, RecordLayouts.Shipped(file.Program), RecordCoverage.FormatVersion(file));
+        var reader = new RecordReader(file.Data, RecordLayouts.For(file), RecordCoverage.FormatVersion(file));
         var s1 = reader.ReadSection(1, (int)file.Sections[0], (int)file.Sections[1]);
         var bars = file.Sections.Length > 2 ? BarNames(reader.ReadSection(2, (int)file.Sections[1], (int)file.Sections[2])) : null;
         foreach (var (table, row) in OptionRows(s1, bars)) { if (!rows.TryGetValue(table, out var list)) rows[table] = list = []; list.Add(row); }
@@ -33,7 +33,7 @@ public static partial class EdbModel
         var creep = new Dictionary<(string, string), string>();
         var facts = new CsiTables.EtabsTableRows.FileFacts(openings, joints) { Special = special, CreepRatios = creep };
         if (file.Sections is not { Length: >= 4 }) return facts;
-        var reader = new RecordReader(file.Data, RecordLayouts.Shipped(file.Program), RecordCoverage.FormatVersion(file));
+        var reader = new RecordReader(file.Data, RecordLayouts.For(file), RecordCoverage.FormatVersion(file));
         Value Section(int n) => reader.ReadSection(n, (int)file.Sections[n - 1], n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length);
         var (s1, s3, s4) = (Section(1), Section(3), Section(4));
         if (s3.Items is not { Count: >= 4 } || s4.Items is not { Count: >= 3 }) return facts;

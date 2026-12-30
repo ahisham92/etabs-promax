@@ -26,7 +26,8 @@ static class SdbP15gDeleteTests
         e.DeleteTendonSection("CPM-TS");
         var mine = ProgramModel.Open(ProgramFile.Read(m.Write()));
         var sap = ProgramModel.Open(ProgramFile.Read(Path.Combine(p15, "P15g", "P15g.sdb")));
-        static Value Tendons(ProgramModel x) => x.Section(1).Items!.First(v => v.Kind == RecordLayouts.Kind.Group && v.Items?.Any(i => i.Name == "LinkProperties") == true);
+        // The places of the cable and tendon sections, wherever the layout has them (2026-12-30).
+        static Value Tendons(ProgramModel x) => new() { Kind = RecordLayouts.Kind.Group, Items = SdbEdits.PlacesAfter(x.Section(1), "LinkProperties") };
         foreach (var list in new[] { "Functions", "TimeVaryings", "RebarSizes", "Groups", "TendonSections" })
         {
             var a = Bytes(list == "TendonSections" ? Tendons(mine) : mine.Section(1).Field(list)!);

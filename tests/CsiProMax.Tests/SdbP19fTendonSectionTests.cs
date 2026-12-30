@@ -21,7 +21,8 @@ static class SdbP19fTendonSectionTests
         new SdbEdits(m).AddTendonSection("CPM-T17", "CPM-TEND", 0.00015, 16776960); // Cyan, the colour SAP2000 gave it
         var mine = ProgramModel.Open(ProgramFile.Read(m.Write()));
         var sap = ProgramModel.Open(ProgramFile.Read(Path.Combine(p19, "P19f", "P19f.sdb")));
-        static Value Tendons(ProgramModel x) => x.Section(1).Items!.First(v => v.Kind == RecordLayouts.Kind.Group && v.Items?.Any(i => i.Name == "LinkProperties") == true);
+        // The places of the cable and tendon sections, wherever the layout has them (2026-12-30).
+        static Value Tendons(ProgramModel x) => new() { Kind = RecordLayouts.Kind.Group, Items = SdbEdits.PlacesAfter(x.Section(1), "LinkProperties") };
         var a = Bytes(Tendons(mine));
         var b = Bytes(Tendons(sap));
         var diff = Enumerable.Range(0, Math.Min(a.Length, b.Length)).Where(i => a[i] != b[i]).Take(8).ToList();

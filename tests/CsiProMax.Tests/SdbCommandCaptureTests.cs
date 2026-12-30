@@ -167,7 +167,8 @@ static class SdbCommandCaptureTests
             else
             {
                 var made = r.Edits.Where(e => !e.StartsWith("results", StringComparison.Ordinal)).ToList();
-                if (!made.SequenceEqual(["add nonlinear static case ULT-NL with P-Delta: 1.2 DEAD, 1.7 Live"])) failures.Add("edits " + string.Join("; ", made));
+                // The edit names every parameter of the case since the nonlinear forms were written (2026-12-16), not P-Delta alone.
+                if (made is not [var one] || !one.StartsWith("add nonlinear static case ULT-NL with geometric nonlinearity P-Delta,", StringComparison.Ordinal) || !one.EndsWith(": 1.2 DEAD, 1.7 Live", StringComparison.Ordinal)) failures.Add("edits " + string.Join("; ", made));
                 var diff = SdbEditsTests.Differences(Records(File.ReadAllBytes(sap)), Records(File.ReadAllBytes(output)));
                 if (diff.Length > 0) failures.Add("against N01: " + diff);
                 File.Delete(output);

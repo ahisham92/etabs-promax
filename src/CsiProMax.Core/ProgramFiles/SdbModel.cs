@@ -89,7 +89,7 @@ public static class SdbModel
         // one section. A file with a section table is not learnt yet.
         if (file.Sections is not null)
             throw new InvalidDataException($"A SAP2000 file with a section table (format {file.Version2}) is not read yet; files saved by SAP2000 up to 26 are.");
-        var reader = new RecordReader(file.Data, RecordLayouts.Shipped(file.Program), RecordCoverage.FormatVersion(file));
+        var reader = new RecordReader(file.Data, RecordLayouts.For(file), RecordCoverage.FormatVersion(file));
         return reader.ReadSection(1, 51, file.Data.Length);
     }
 

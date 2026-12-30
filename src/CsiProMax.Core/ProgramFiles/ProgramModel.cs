@@ -33,7 +33,7 @@ public sealed class ProgramModel
     /// the same bytes: a file that is not fully known is never changed.</summary>
     public static ProgramModel Open(ProgramFile file, RecordLayouts? layouts = null)
     {
-        var model = new ProgramModel(file, layouts ?? RecordLayouts.Shipped(file.Program));
+        var model = new ProgramModel(file, layouts ?? RecordLayouts.For(file));
         var failed = RecordCoverage.Check(file, model.Layouts).Where(r => !r.Same).ToList();
         if (failed.Count > 0)
             throw new InvalidDataException("This file cannot be changed without the program yet: " + string.Join("; ", failed.Select(r =>
@@ -46,7 +46,7 @@ public sealed class ProgramModel
     /// <summary>Opens a file only to read the sections the layouts know, without first proving the whole file: for
     /// learning from files (a pair saved by two versions) while some section of one is not known yet. Writing it still
     /// re-checks every section and refuses.</summary>
-    public static ProgramModel ReadOnly(ProgramFile file, RecordLayouts? layouts = null) => new(file, layouts ?? RecordLayouts.Shipped(file.Program));
+    public static ProgramModel ReadOnly(ProgramFile file, RecordLayouts? layouts = null) => new(file, layouts ?? RecordLayouts.For(file));
 
     (int Start, int End) Bounds(int section)
     {
