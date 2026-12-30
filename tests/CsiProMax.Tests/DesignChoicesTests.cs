@@ -87,6 +87,21 @@ static class DesignChoicesTests
             Check(back.LineAssigns[0].Tables!["Composite Beam Additional Sections With Studs"][0]["NumStuds"] == "12" && ProgramForms.PreferenceExtras(back, "composite")["Design Groups"] == "G2", "the studs or the group");
         });
 
+        yield return ("design choices: the settings ETABS's file loses can be put into a model open in the program with no Engine Run, and only when asked", () =>
+        {
+            var tool = CsiProMax.Assistant.Etabs.EtabsDesignAtRun.PutBack;
+            var chat = CsiProMax.Assistant.Tools.ProgramTools.Chat(CsiProMax.Assistant.Etabs.CsiProgram.Etabs);
+            Check(chat.Any(t => t.Name == tool.Name) && tool.Ask == CsiProMax.Assistant.Tools.Ask.Changes, "not offered in ETABS, or not asked for");
+            Check(!CsiProMax.Assistant.Tools.ProgramTools.Chat(CsiProMax.Assistant.Etabs.CsiProgram.Safe).Any(t => t.Name == tool.Name), "offered in SAFE, whose file is another");
+        });
+
+        yield return ("design choices: the Design menu has ETABS's slab and concrete shell items, and none of them only sends to ETABS but the stories", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Concrete Shell Design\", shell]", "\"m:etg:stories:slab\"", "async function etgRows(", "case \"resetOver\"", "case \"stripOver\"" })
+                Check(html.Contains(part), "viewer.html lost " + part);
+        });
+
         if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is not { Length: > 0 } folder) yield break;
         var saves = Path.Combine(Path.GetDirectoryName(folder)!, "tonight", "sapsaves26", "results");
         if (!Directory.Exists(saves)) yield break;

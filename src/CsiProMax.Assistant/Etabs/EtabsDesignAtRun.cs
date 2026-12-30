@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Sap2000;
+using CsiProMax.Assistant.Tools;
 using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 
@@ -14,6 +16,25 @@ namespace CsiProMax.Assistant.Etabs;
 public static class EtabsDesignAtRun
 {
     static string Plain(string x) => new(x.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+
+    /// <summary>
+    /// The same without an Engine Run (Ahmed 2026-12-30, "literally everything"): the model the engineer opened in the program has these
+    /// settings in its Comments and Log only, so they are read from its saved file and put into the program's tables, where the design
+    /// uses them until the program is closed. It is the engineer's to ask for: what they changed in the program since would be put back.
+    /// </summary>
+    public static readonly Tool PutBack = new("put_back_design_settings",
+        $"Puts the design settings that {CsiProgram.Etabs.Name}'s own file does not keep (saved by the Engine in the model's Comments and Log: slab Phi factors of CSA A23.3-19, a composite beam's slab widths, Concrete Shell Design overwrites, bracing...) into the open model through its design tables, reads each back and says which ones the program did not take. For a model edited in the Engine and then opened in {CsiProgram.Etabs.Name} itself; an Engine Run does it by itself. Use it before run_design. It overwrites those settings where the engineer changed them in {CsiProgram.Etabs.Name} since.",
+        """{"type":"object","properties":{}}""", Ask.Changes, (_, e) => Back(e), _ => "Put the Engine's design settings into the model");
+
+    static JsonNode Back(ICsiLink link)
+    {
+        if (link is OfflineEtabs) throw new ToolInputException("The Engine's model has these settings already; its Run puts them into the program.");
+        var path = link.Info().File;
+        if (!File.Exists(path) || !Path.GetExtension(path).Equals(".edb", StringComparison.OrdinalIgnoreCase)) throw new ToolInputException($"The open model has no saved {link.Program.Name} file to read the settings from. Save it first.");
+        if (ProgramModelOpen.ReadItself(path) is not { } read) throw new ToolInputException($"{Path.GetFileName(path)} could not be read by CSI ProMax itself (saved by a version before 20?), so its kept design settings are not known.");
+        var said = PutInto(link, read.Model);
+        return new JsonObject { ["result"] = said.Count == 0 ? $"{Path.GetFileName(path)} holds no design setting that {link.Program.Name} does not keep itself: nothing to put back." : string.Join(" ", said) };
+    }
 
     /// <summary>Puts them in and says what was done, for the Run Report; nothing to do says nothing.</summary>
     public static List<string> PutInto(ICsiLink link, StructuralModel model)

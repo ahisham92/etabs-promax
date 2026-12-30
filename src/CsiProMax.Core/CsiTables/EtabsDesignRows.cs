@@ -143,8 +143,8 @@ public static class EtabsDesignRows
                 else if (Value([l], "DESIGN") is { } steel && SteelDesigns.TryGetValue(steel, out var design))
                     Add("Steel Design Load Combination Data", new() { ["DesignType"] = design, ["ComboType"] = Value([l], "COMBOTYPE") ?? "Strength", ["ComboName"] = c.Name });
         // The service combinations the text has no word for, picked in the Engine (DesignChoices).
-        foreach (var t in DesignChoices.ByTable)
-            foreach (var name in DesignChoices.Picked(m, t.Kind, t.Item)) Add(t.Table, new() { ["ComboType"] = t.Type, ["ComboName"] = name });
+        foreach (var by in DesignChoices.ByTable)
+            foreach (var name in DesignChoices.Picked(m, by.Kind, by.Item)) Add(by.Table, new() { ["ComboType"] = by.Type, ["ComboName"] = name });
 
         // ---- pier and spandrel labels (their GUIDs are not in the .e2k) ----
         foreach (var w in Section(m, "PIER/SPANDREL NAMES"))

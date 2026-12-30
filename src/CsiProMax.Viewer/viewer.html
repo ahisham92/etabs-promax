@@ -30241,6 +30241,12 @@ function etdDefaultCombos(defs, after) {
           const j = await hmRun("define_combination", {name: m.name, was, type: "Linear Add", cases: m.cases, auto}, true);
           if (!j.ok) { formError(d, m.name + ": " + j.error); return; }
         }
+        // Each is picked for its design, as ETABS's own are (Ahmed 2026-12-30): the ones already picked stay.
+        if (program === "etabs") for (const [k, , f] of pick) {
+          const design = {stl: "steel", cmp: "composite", con: "concrete", wal: "shear_wall", slb: "slab"}[k], had = ((await hmRun("program_forms", {design}, true)).result || {}).kept || {}, items = {};
+          for (const [base, list] of f()) { const label = /D$/.test(base) ? "Deflection Combinations" : "Design Combinations"; items["kept:" + label] = [...new Set(String(had[label] || "").split(";").filter(Boolean).concat(list.map((_, i) => base + (i + 1))))].join(";"); }
+          const j = await hmRun("set_program_form", {design, items}, true); if (!j.ok) { formError(d, j.error); return; }
+        }
         d.close(); hmSay(`Added ${made.length} default design combinations. Edit > Undo steps back.`); if (after) after();
       })();
       return false;
