@@ -26,7 +26,7 @@ public sealed partial class EdbEdits
     {
         var s = Model.Section(8);
         // SAFE 22.7's frame preferences (format 15) hold the three factors at the same places.
-        if (!IsSafe20 && !IsSafe227 || s.Field("ConcreteSlab") is not { } slab || EdbModel.SlabPreferenceShift(slab) is null || s.Field("Concrete") is not { Class: "ConcretePreferences", Format: 12 or 15, Items.Count: > 32 } frame)
+        if (!IsSafe20 && !IsSafe227 || s.Field("ConcreteSlab") is not { } slab || EdbModel.SlabPreferenceShift(slab) is null || s.Field("Concrete") is not { Class: "ConcretePreferences", Format: 12 or 14 or 15, Items.Count: > 32 } frame)
             throw NoTemplate("SAFE 20.1's slab and frame design preferences");
         return (slab, frame);
     }

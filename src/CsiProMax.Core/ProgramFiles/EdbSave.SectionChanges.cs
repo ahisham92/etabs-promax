@@ -85,8 +85,10 @@ public static partial class EdbSave
             if (!kind && SafeOrRectangle(f, old, safe)) continue;
             // What a tee's or L's line does not say: its web at the tip, Ignore Flange and the Mirror ticks.
             kind |= !safe && f.Shape == old.Shape && SafeShape(f.Shape, safe) && SafeShapeLeft(was, now, f).Count > 0;
+            // A drawn section with other shapes in it: drawn anew in the old one's place (2026-12-30).
+            kind |= !safe && f.Shape == "SD Section" && old.Shape == f.Shape && SdDrawnShapes(now, f, out _) is not null && !SectionDesigner.Lines(was, f.Name).Select(l => string.Join(" ", l)).SequenceEqual(SectionDesigner.Lines(now, f.Name).Select(l => string.Join(" ", l)));
             if (!kind && SectionLine(f) == SectionLine(old) || !kind && f.Shape == old.Shape && SectionLine(f).Replace(f.Material, old.Material, StringComparison.Ordinal) == SectionLine(old)) continue;
-            if (f.Shape == "SD Section" && old.Shape == "SD Section") continue;
+            if (!kind && f.Shape == "SD Section" && old.Shape == "SD Section") continue;
             var passing = EdbEdits.Passing(f.Name);
             now.FrameSections[now.FrameSections.IndexOf(f)] = old;
             now.FrameSections.Add(new FrameSection { Name = passing, Lines = [.. f.Lines.Select(l => l.ToList())], Tables = f.Tables });

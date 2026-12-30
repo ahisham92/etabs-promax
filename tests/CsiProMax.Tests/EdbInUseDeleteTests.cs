@@ -145,6 +145,41 @@ static class EdbInUseDeleteTests
             });
         });
 
+        // Refused until 2026-12-30: "deleting frame section C, which frame 14 uses", though the frame had another section in the same save.
+        yield return ("edb in use: sections go in the save that gives their frames and floors other ones, or deletes them", () =>
+        {
+            var m0 = Open(source).Model;
+            var bySection = m0.LineAssigns.Where(a => a.Section is { Length: > 0 } s && m0.FrameSections.Exists(f => f.Name == s && !f.Shape.Contains("Auto", StringComparison.Ordinal))).GroupBy(a => a.Section!).OrderBy(g => g.Count()).ToList();
+            var (moved, kept) = (bySection[0], bySection[^1].Key);
+            var floors = m0.AreaAssigns.Where(a => m0.Area(a.Label)?.Kind == AreaKind.Floor && a.Section is { Length: > 0 } s && m0.ShellSections.Exists(x => x.Name == s)).GroupBy(a => a.Section!).OrderBy(g => g.Count()).FirstOrDefault();
+            var frames = moved.Select(a => a.Label + "@" + a.Story).ToArray();
+            var spare = m0.LineAssigns.First(a => a.Section == kept);
+            Case(source, e =>
+            {
+                Run(e, "define_shell_section", new { name = "U-S0", kind = "slab", material = m0.Materials.First(x => x.IsConcrete).Name, thickness = 0.25 });
+                Run(e, "define_frame_section", new { name = "U-F0", kind = "beam", material = m0.Materials.First(x => x.IsConcrete).Name, depth = 0.55, width = 0.35 });
+                Run(e, "set_section", new { frames = new[] { spare.Label + "@" + spare.Story }, section = "U-F0" });
+            }, e =>
+            {
+                // A new section on the frames of one, none left on another (its frame deleted), and the floors on a property of the file.
+                Run(e, "define_frame_section", new { name = "U-F1", kind = "beam", material = m0.Materials.First(x => x.IsConcrete).Name, depth = 0.65, width = 0.35 });
+                Run(e, "set_section", new { frames, section = "U-F1" });
+                Run(e, "delete_definition", new { kind = "frame_section", name = moved.Key });
+                Run(e, "delete_objects", new { frames = new[] { spare.Label + "@" + spare.Story } });
+                Run(e, "delete_definition", new { kind = "frame_section", name = "U-F0" });
+                if (floors is null) return;
+                Run(e, "set_section", new { areas = floors.Select(a => a.Label + "@" + a.Story).ToArray(), section = "U-S0" });
+                Run(e, "delete_definition", new { kind = "shell_section", name = floors.Key });
+            }, m =>
+            {
+                Check(!m.FrameSections.Exists(f => f.Name == moved.Key || f.Name == "U-F0"), "a deleted frame section is still there");
+                Check(frames.All(x => m.LineAssigns.First(a => a.Label + "@" + a.Story == x).Section == "U-F1"), "a frame is not on the new section");
+                Check(m.LineAssigns.Count == m0.LineAssigns.Count - 1 && m.LineAssigns.All(a => a.Section is null or "None" || m.FrameSections.Exists(f => f.Name == a.Section)), "a frame names a section that went");
+                foreach (var a in m.LineAssigns.Where(a => !frames.Contains(a.Label + "@" + a.Story))) Check(a.Section == m0.LineAssigns.First(b => b.Label == a.Label && b.Story == a.Story).Section, $"{a.Label} at {a.Story} changed to {a.Section}");
+                if (floors is not null) Check(!m.ShellSections.Exists(x => x.Name == floors.Key) && floors.All(f => m.AreaAssigns.First(a => a.Label == f.Label && a.Story == f.Story).Section == "U-S0"), "the floors are not on the other property");
+            });
+        });
+
         yield return ("edb in use: the composite wall code is picked, and a wall given a composite section goes by it", () =>
         {
             var m0 = Open(source).Model;

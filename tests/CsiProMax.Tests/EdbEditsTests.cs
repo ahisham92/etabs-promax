@@ -1341,7 +1341,7 @@ static partial class EdbEditsTests
             Check(ps.Field("Name")!.Text == "PS1" && ps.Items![3].Number == 1 && ps.Items[5].Number == 1, "PS1 of material 1");
             Check(ps.Field("WallLegs")!.Items![2].Number == 3 && ps.Field("WallDesigner")!.Items![8].Number == 1, "one wall leg, the designer's flag");
             var table = again.Section(1).Items![44];
-            Check(table.Columns == 2 && Numbers(table) == "0 0 1 0 0 0", "item 44 one column of zeros wider");
+            Check(table.Columns == 1 && Numbers(table) == "0 1 0", "item 44, a column for each pier label, as it was");
             Refused(() => new EdbEdits(again).AddPierSection("PS1", "4000Psi"), "a second pier section named PS1", "a name used already");
         });
 

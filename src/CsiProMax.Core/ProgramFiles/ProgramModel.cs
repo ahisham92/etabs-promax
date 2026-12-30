@@ -87,6 +87,7 @@ public sealed class ProgramModel
     {
         var data = Data(out var sections);
         if (SafeVersions.NotWritten(File) is { } why && !data.AsSpan().SequenceEqual(File.Data)) throw new InvalidDataException(why);
+        if (SafeVersions.Foreign(File, data) is { } foreign) throw new InvalidDataException(foreign + ", so the change is not written");
         var copy = new ProgramFile
         {
             Program = File.Program, Version = File.Version, Version2 = File.Version2, Picture = File.Picture,

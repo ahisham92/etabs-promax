@@ -85,7 +85,9 @@ public sealed partial class EdbEdits
         var joints = List(ObjectsSection, JointList, "joints");
         var stories = Stories();
         var story = StoryAt(stories, z);
-        var atBase = story == stories.Count;
+        // A floor ETABS exported to SAFE lies on the base level with no support there at all: a joint drawn on it is as free as its own.
+        var atBase = story == stories.Count && !(IsSafe20 && joints.Any(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JForces].Items is null)
+            && joints.All(j => j.Items![JRestraint].Class is null));
         var points = List(BaysSection, PointNameList, "plan points");
         // A plan point already there (another story's joint stands on it) is shared, as the text file has it: one POINT
         // per plan place, a joint per story (every-command test, run copy 2026-12-05).
@@ -1384,7 +1386,11 @@ public sealed partial class EdbEdits
         {
             var at = patterns.IndexOf(p) + 1;
             return cases.LastOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 1 && c.Field("NLoads")!.Number == 1
-                && c.Items![18].Items is [{ Class: "LoadAssignment" } load] && load.Field("LoadType")!.Number == 1 && load.Field("LoadName")!.Number == at);
+                && c.Items![18].Items is [{ Class: "LoadAssignment" } load] && load.Field("LoadType")!.Number == 1 && load.Field("LoadName")!.Number == at)
+                // A floor ETABS exported to SAFE has the loads from above in the same case (SDL holds SDL and SDL_ABOVE), so no case has one
+                // load alone: such a case is copied with its first load only (SAFE 20.3's real model, 2026-12-30).
+                ?? (SafeVersions.Is203(Model.File) ? cases.LastOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 1 && c.Items![18].Items is [{ Class: "LoadAssignment" } first, ..]
+                    && c.Field("NLoads")!.Number == c.Items[18].Items!.Count && first.Field("LoadType")!.Number == 1 && first.Field("LoadName")!.Number == at) : null);
         }
         // Any other type the model has none of (Super Dead on Ahmed's run copy, 2026-12-05) is made the same way, from a
         // live pattern added later, else any live or dead one: the type and the case's kind are what differ.
@@ -1418,6 +1424,7 @@ public sealed partial class EdbEdits
 
         var loadCase = Fresh(caseTemplate);
         var c = loadCase.Items!;
+        if (c[18].Items is { Count: > 1 } several) { several.RemoveRange(1, several.Count - 1); loadCase.Field("NLoads")!.Number = 1; }
         SetText(c[0], name);
         SetText(c[4], name);
         c[8].Number = 0;  // -1 on the program's own cases, 0 on one added later (the series)
@@ -1565,6 +1572,14 @@ public sealed partial class EdbEdits
         // A joint with no restraint yet gets a copy of another joint's record (the record holds only the flags and code).
         if (restraint.Class is null && (joints.Select(j => j.Items![JRestraint]).FirstOrDefault(r => Is(r, "JointRestraint", 1)) ?? restraintRecord) is { } other)
             record.Items[JRestraint] = restraint = Fresh(other);
+        // No joint of the model has one (a floor ETABS exported to SAFE): the record holds only the flags and code set below.
+        else if (restraint.Class is null && IsSafe20)
+        {
+            var made = Blank("JointRestraint", 1);
+            made.Items![0].Number = 1; // 1 on each of SAFE 20.1's own
+            made.Items[2].Items = [.. Enumerable.Range(0, 6).Select(_ => new Value { Kind = Kind.Byte })];
+            restraint = record.Items[JRestraint] = Named(made, restraint.Name);
+        }
         if (!Is(restraint, "JointRestraint", 1) || restraint.Items![2].Items is not { Count: 6 } dofs)
             throw Refused($"joint {joint}, which has no restraint record yet, in a model with no restrained joint to copy");
         for (var k = 0; k < 6; k++) dofs[k].Number = k < 3 || !pinned ? 1 : 0;
@@ -2756,7 +2771,7 @@ public sealed partial class EdbEdits
     const long Safe20TendonColour = 16776960;
 
     /// <summary>A SAFE 20.1 file (file format 19.16), whose definitions SAFE 20.1 writes in older formats than ETABS 23.2.</summary>
-    internal bool IsSafe20 => Model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) && Model.Version == Safe20Format;
+    internal bool IsSafe20 => SafeVersions.Is20(Model.File.Program, Model.Version);
     /// <summary>Whether the file is SAFE's own .FDB, any version.</summary>
     internal bool IsSafeFile => Model.File.Program.StartsWith("SAFE", StringComparison.Ordinal);
 
@@ -2815,7 +2830,10 @@ public sealed partial class EdbEdits
     // SAFE 20.1's objects (file format 19.16, Ehab 2026-12-06): an area is a Shell of format 28 with its uniform loads one
     // field earlier than ETABS 23.2's format 30 (78, its own save 06), a frame a Frame of format 14 with its line loads at
     // 137 (its own save 07); the section fields are where ETABS keeps them (27 and 21, saves 10 and 11).
-    const int Safe20Shell = 28, Safe20Frame = 14, Safe20FramePointLoads = 137, Safe20FrameLoads = 138;
+    /// <summary>The format of the file's frames: 14 in SAFE 20.1 and in some SAFE 20.3 models, 15 in others, with the same fields (2026-12-30).</summary>
+    int Safe20Frame => safe20Frame ??= IsSafe20 && List(ObjectsSection, FrameList, "frames").FirstOrDefault(f => f.Class == "Frame") is { Format: 15 } ? 15 : 14;
+    int? safe20Frame;
+    const int Safe20Shell = 28, Safe20FramePointLoads = 137, Safe20FrameLoads = 138;
     // SAFE 20.1's frame keeps its point loads (137) and line loads (138) right after its hinge, then a byte (Frame.19.16@14:
     // its own save of a point load on a beam, safe20-edits3/11, Ehab 2026-12-06).
     int PointLoadsAt(Value frame) => Is(frame, "Frame", Safe20Frame) ? Safe20FramePointLoads : FPointLoads;
@@ -2834,7 +2852,8 @@ public sealed partial class EdbEdits
         // the maximum size its frames' auto mesh holds (48 in the inch model, both).
         f[43].Number = 0; f[44].Number = 0;
         if (meshSize > 0) SetDouble(f[45], meshSize);
-        if (shell.Field("Legs")?.Items is { Count: > 3 } legs) legs[3].Number = 2;
+        // By its record, not its name: SAFE 20.1's layout calls it Legs, SAFE 20.3's WallReinforcement (2026-12-30).
+        if (f.FirstOrDefault(v => v.Class == "S_WallHingeReinforcement")?.Items is { Count: > 3 } legs) legs[3].Number = 2;
         f[116].Number = 0;
         SetDouble(f[118], 0);
         f[125].Number = 1;
@@ -3032,7 +3051,7 @@ public sealed partial class EdbEdits
         if (cases.Count == 0) throw Refused("a combination of nothing");
         // SAFE 20.1 (file format 19.16) keeps combinations of format 8, and closes on a file holding format 10 (Ehab
         // 2026-12-06: SAFE 20.1 ended at once on opening the Engine's combination; its own save of CPM-C1 holds Combo@8).
-        var safe20 = Model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) && Model.Version == Safe20Format;
+        var safe20 = SafeVersions.Is20(Model.File.Program, Model.Version);
         // SAFE 22.7 (format 23.01) keeps format 9: every combination of Ahmed's SAFE 22.7 models and of ETABS 22.7's own saves.
         // Until 2026-12-23 a new one went in as ETABS 23.2's format 10, which SAFE 22.7 does not know.
         var combo = Blank("Combo", safe20 ? 8 : IsSafe227 ? 9 : 10);
@@ -3060,8 +3079,6 @@ public sealed partial class EdbEdits
     }
 
     const int ComboList = 5;
-    /// <summary>SAFE 20.1's file format (19.16) times 100.</summary>
-    const int Safe20Format = 1916;
 
     /// <summary>Sets an area's stiffness modifiers (f11, f22, f12, m11, m22, m12, v13, v23, mass, weight), as 27 of
     /// series 2 did on slab 1 (m11 and m22 at 0.25).</summary>
@@ -3221,7 +3238,6 @@ public sealed partial class EdbEdits
         var joints = List(ObjectsSection, JointList, "joints");
         var joint = Find(joints, JName, name, "joint", "Joint", 8);
         var number = joints.IndexOf(joint) + 1;
-        RefuseWithTargetJoints($"deleting joint {name}", number);
         if (joint.Items![JConnected].Number != 0) throw Refused($"deleting joint {name}, which has objects connected; the series deleted a joint with none");
         foreach (var later in joints.Skip(number))
         {
@@ -3249,6 +3265,7 @@ public sealed partial class EdbEdits
             if (areaBays.Any(b => b.Field("PanelPointI")!.Number != 0 || b.Field("PanelPointJ")!.Number != 0)) throw Refused("a floor bay with panel points, which the series did not show");
         }
 
+        TargetsLeaveJoint($"joint {name} deleted", number);
         joints.RemoveAt(number - 1);
         foreach (var r in references) if (r.Number > number) r.Number--;
         foreach (var group in groups)
@@ -3682,8 +3699,8 @@ public sealed partial class EdbEdits
     /// <summary>Adds a general pier section of a concrete material (164 of series 3: PS1 in 4000Psi) as ETABS 23.2 kept
     /// it: the material's place in the list (from 1; P0155's CORE1 names its fourth material, a concrete), the flag
     /// beside it, an empty wall designer with its one "None" part, empty section designer properties and fibre hinge,
-    /// one wall leg (1, 3, 3) and the leg materials' flag; and in section 1 the table at item 44 one column wider, of
-    /// zeros (it held one column of 0 1 0 for no pier sections, then two for one).</summary>
+    /// one wall leg (1, 3, 3) and the leg materials' flag. Section 1's table at item 44, a column wider in that save, has a column for each
+    /// pier label: 163 had just added P2, and OV01's two sections stand beside one column (2026-12-30), so it is left as it is.</summary>
     public void AddPierSection(string name, string material)
     {
         var list = Model.Section(PropertiesSection).Field("PierSections") ?? throw NoTemplate("the pier section list");
@@ -3693,10 +3710,6 @@ public sealed partial class EdbEdits
         var index = materials.FindIndex(m => m.Field("Name")?.Text == material) + 1;
         if (index == 0) throw new InvalidDataException($"The model has no material {material}.");
         if (materials[index - 1].Field("Type")?.Number != 2) throw Refused($"a pier section of {material}, which is not a concrete; the series used a concrete");
-        var table = Model.Section(1).Items is { Count: > PierTable } s1 ? s1[PierTable] : throw NoTemplate("section 1's item 44");
-        if (table.Kind != Kind.Table || table.Items is null || table.Rows != 3 || table.Columns != list.Items.Count + 1)
-            throw NoTemplate("section 1's table at item 44 with three rows and a column for each pier section and one more");
-
         var section = Blank("PierSection", 5);
         var f = section.Items!;
         SetText(f[0], Guid.NewGuid().ToString("D"));
@@ -3717,17 +3730,10 @@ public sealed partial class EdbEdits
         foreach (var (field, record) in new[] { ("WallDesigner", designer), ("SDProperties", Blank("SDProperties", 1)), ("SDFiberHinge", Blank("SDFiberHinge", 1)), ("WallLegs", legs), ("WallLegMaterials", legMaterials) })
             f[f.IndexOf(section.Field(field)!)] = Named(record, field);
         list.Items.Add(section);
-
-        var cells = table.Items;
-        var like = cells[0];
-        for (var r = table.Rows - 1; r >= 0; r--) cells.Insert((r + 1) * table.Columns, new Value { Kind = like.Kind, Name = like.Name, Number = 0 });
-        table.Columns++;
         Changed();
 
         static Value Text(string text) => new() { Kind = Kind.Text, Bytes = System.Text.Encoding.UTF8.GetBytes(text) };
     }
-
-    const int PierTable = 44;
 
     /// <summary>A concrete material's stress-strain curve of the user's (151c of series 3: C40 through (-0.0035, -40 MPa),
     /// (0, 0) and (0.0001, 3 MPa)): the curve type 0, and the points kept as parts of the strain at f'c (strain x E / f'c)
@@ -4338,7 +4344,7 @@ public sealed partial class EdbEdits
             && f.Items[FRebarRatio].Class is null && f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null
             && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData";
         return frames.LastOrDefault(f => Plain(f) && f.Items![FSection].Number == section) ?? frames.LastOrDefault(Plain)
-            ?? (IsSafe20 ? Safe20BeamFromColumn(frames) : null)
+            ?? (IsSafe20 ? Safe20BeamFromColumn(frames) ?? Safe20BareBeam(frames) : null)
             ?? (IsSafe227 ? BareBeam(frames) : null)
             ?? ShapesList(ObjectsSection, FrameList).LastOrDefault(f => Plain(f) && f.Items![FSection].Number == section) ?? ShapesList(ObjectsSection, FrameList).LastOrDefault(Plain)
             ?? throw NoTemplate("a beam with no loads, modifiers or offsets");
@@ -4352,6 +4358,17 @@ public sealed partial class EdbEdits
         var bare = like.Clone();
         foreach (var at in new[] { FModifier, FOffset, FRebarRatio, FPointLoads, FLoads, FLoads2 })
             bare.Items![at] = new Value { Kind = bare.Items[at].Kind, Name = bare.Items[at].Name };
+        return bare;
+    }
+
+    /// <summary>In a SAFE 20 model with beams and no column (a floor ETABS exported, SAFE 20.3's real model): the last beam without what is
+    /// assigned to it. Modifiers, offsets and rebar ratio stand 8 fields earlier than ETABS 23.2's, and three load lists from 137.</summary>
+    Value? Safe20BareBeam(List<Value> frames)
+    {
+        if (frames.LastOrDefault(f => Is(f, "Frame", Safe20Frame) && f.Items![FKind].Number == BeamKind && f.Field("Kind2")?.Number != NullLineKind2 && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData") is not { } like) return null;
+        var bare = like.Clone();
+        foreach (var name in new[] { "Modifier", "Offset", "RebarRatio", "PointLoads", "Loads", "TemperatureLoads" })
+            if (bare.Field(name) is { } field) bare.Items![bare.Items.IndexOf(field)] = new Value { Kind = field.Kind, Name = field.Name };
         return bare;
     }
 

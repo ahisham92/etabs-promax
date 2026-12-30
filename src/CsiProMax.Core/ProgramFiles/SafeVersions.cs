@@ -18,16 +18,43 @@ public static class SafeVersions
         ["SAP2000"] = [2000, 2001, 2100, 2211, 2300, 2301, 2303, 2400, 2401, 2404, 2405, 2510, 2511, 2513, 2514, 2621, 2622],
     };
 
-    /// <summary>The ones the Engine saves into. The others are read whole, but no save of that version's own shows a change yet
-    /// (SAFE 20.3's among them).</summary>
+    /// <summary>
+    /// SAFE 20.1 (format 19.16), and SAFE 20.3 (20.01), whose file is written as 20.1's: of the 226 records of a 20.3 model all but eight
+    /// have 20.1's format number, and an edit starts from the file's own records (2026-12-30). <see cref="Foreign"/> stops one of another version.
+    /// </summary>
+    public static bool Is20(string program, int version) => version is 1916 or 2001 && program.StartsWith("SAFE", StringComparison.Ordinal);
+    public static bool Is20(ProgramFile file) => file.ReadAs is null && IsSafe(file) && Is20(file.Program, RecordCoverage.FormatVersion(file));
+    /// <summary>SAFE 20.3's own file: no save of SAFE's shows a change to one, so every change is said to be not proven.</summary>
+    public static bool Is203(ProgramFile file) => file.ReadAs is null && IsSafe(file) && RecordCoverage.FormatVersion(file) == 2001;
+
+    /// <summary>The records SAFE 20.3 keeps in another format than SAFE 20.1, with its own number. A frame is in
+    /// format 14 in Ehab's twenty SAFE 20.3.0 models and 15 in another: a file keeps its own.</summary>
+    static readonly Dictionary<string, int[]> Own203 = new(StringComparer.Ordinal)
+    {
+        ["Frame"] = [14, 15], ["AreaHingeProperty"] = [3], ["ConcretePreferences"] = [14], ["ConcreteSlabPreferences"] = [13], ["CrackSec"] = [5], ["SteelPreferences"] = [13], ["WallLegArray"] = [4],
+    };
+
+    /// <summary>A record of a changed SAFE 20.3 file that is not in the format SAFE 20.3 keeps it in, or null: SAFE closes on such a file.</summary>
+    public static string? Foreign(ProgramFile was, byte[] changed)
+    {
+        if (!Is203(was)) return null;
+        var own = RecordScan.Kinds(was.Data).GroupBy(k => k.Class, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Select(k => k.Format).ToHashSet(), StringComparer.Ordinal);
+        var wrong = RecordScan.Kinds(changed).FirstOrDefault(k => own.TryGetValue(k.Class, out var formats) ? !formats.Contains(k.Format) : Own203.TryGetValue(k.Class, out var known) && !known.Contains(k.Format));
+        return wrong is null ? null : $"SAFE 20.3 does not keep {wrong.Class} in format {wrong.Format}";
+    }
+
+    /// <summary>The ones the Engine saves into. SAFE 20.3's as 20.1's (<see cref="Is20(string, int)"/>), every change said to be not
+    /// proven. The others are read whole, but no save of that version's own shows a change yet.</summary>
     static readonly Dictionary<string, int[]> WrittenOf = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["SAFE"] = [1916, 2301, 2305],
+        ["SAFE"] = [1916, 2001, 2301, 2305],
         ["ETABS"] = [1914, 2001, 2120, 2301, 2305], // ETABS itself
         ["SAP2000"] = [2622],
     };
 
     static string? Program(ProgramFile file) => KnownOf.Keys.FirstOrDefault(k => file.Program.StartsWith(k, StringComparison.OrdinalIgnoreCase));
+
+    static bool IsSafe(ProgramFile file) => file.Program.StartsWith("SAFE", StringComparison.Ordinal);
 
     static int? Own(ProgramFile file)
     {

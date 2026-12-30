@@ -559,7 +559,7 @@ Test("design: every kind of design table is sorted into its kind, and analysis t
                  ("Steel Design 7 - Beam Shear Forces - AISC 360-16", "steel"), ("Steel Details 7 - Beam Shear Forces - AISC 360-16", "steel"), ("Concrete Shell Details 1 - Envelope Data - Eurocode 2-2004", "shell"), ("Aluminum Design 1 - Summary Data - AA 2015", "aluminum"),
                  ("Cold Formed Design 1 - Summary Data - AISI-16", "coldformed"), ("Concrete Shell Design 1 - Envelope Data - Eurocode 2-2004", "shell"),
                  // ETABS 23.2's.
-                 ("Composite Column Axial Detail - Eurocode 4-2004", "compcol"), ("Concrete Shell Summary - Eurocode 2-2004", "slab"),
+                 ("Composite Column Axial Detail - Eurocode 4-2004", "compcol"), ("Concrete Shell Summary - Eurocode 2-2004", "shell"),
              })
         Equal(kind, DesignResults.FamilyOf(table)?.Key, table);
     foreach (var table in new[] { "Pier Forces", "Spandrel Forces", "Mass Summary by Story", "Modal Participating Mass Ratios", "Story Drifts", "Shear Wall Pier Design Preferences", "Steel Frame Design Overwrites - AISC 360-16", "Concrete Frame Design Preferences - ACI 318-19", "Area Assignments - Pier Labels", "Element Forces - Beams" })
@@ -1079,6 +1079,8 @@ foreach (var (name, body) in SafeKeptTests.Follows()) Test(name, body);
 foreach (var (name, body) in StripWidthsTests.All()) Test(name, body);
 foreach (var (name, body) in SafeBlankTests.All()) Test(name, body);
 foreach (var (name, body) in EveryButtonTests.All()) Test(name, body);
+foreach (var (name, body) in DesignMenuTests.All()) Test(name, body);
+foreach (var (name, body) in FrameStandInTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20FloorOnJointsTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20ColumnOnPointTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20JointOpenedAgainTests.All()) Test(name, body);
@@ -1420,6 +1422,7 @@ foreach (var (name, body) in EdbSaveDesignPrefsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbDesignCodeTests.All()) Test(name, body);
 foreach (var (name, body) in EdbDesignOverwriteTests.All()) Test(name, body);
 foreach (var (name, body) in DesignOverwriteTextTests.All()) Test(name, body);
+foreach (var (name, body) in DesignChoicesTests.All()) Test(name, body);
 foreach (var (name, body) in EdbPreferenceTests.All()) Test(name, body);
 foreach (var (name, body) in EdbDesignedFileTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveLateralTests.All()) Test(name, body);
@@ -1668,7 +1671,7 @@ Test("SAP2000: its tools replace the story tools and add its own", () =>
     var addColumns = tools.First(t => t.Name == "add_columns");
     try { addColumns.Run(JsonDocument.Parse("{}").RootElement, new MemoryEtabs()); throw new Exception("no error"); }
     catch (ToolInputException ex) { Check(ex.Message.Contains("add_frames"), ex.Message); }
-    Check(ProgramTools.For(CsiProgram.Etabs).All(t => GeoProMaxTools.All.Contains(t)), "ETABS adds only the link with GeoProMax to the shared tools");
+    Check(ProgramTools.For(CsiProgram.Etabs).All(t => GeoProMaxTools.All.Contains(t) || t == CsiProMax.Assistant.Etabs.EtabsDesignAtRun.PutBack), "ETABS adds only the link with GeoProMax and the design settings its file loses to the shared tools");
     var always = ProgramTools.Every.Where(t => t.Ask == Ask.Always).Select(t => t.Name).ToHashSet();
     Check(always.IsSupersetOf(["delete_joints", "run_design", "save_model_s2k"]), "always asked");
     Check(ProgramTools.Modeler.Any(t => t.Name == "save_model_s2k"), "the Modeler writes .s2k");

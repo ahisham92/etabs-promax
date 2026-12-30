@@ -44,7 +44,13 @@ static class SafeFormOptionsTests
                 Do("draw_tendon", $$"""{"name":"CPM-T1","story":"{{story}}","points":[[0,300],[600,300]],"spans":[{"length":0,"depth_left":5,"depth_low":8,"depth_right":5}],"section":"CPM-TS","strands":2}""");
                 Do("define_strip", $$"""{"name":"CPM-DS","story":"{{story}}","layer":"A","points":[[0,300],[600,300]],"width_left":60,"width_right":60}""");
                 Do("define_load_case", """{"name":"CPM-LC","type":"Linear Static","loads":[{"pattern":"Dead","factor":1}]}""");
+                Do("define_hyperstatic_case", """{"name":"CPM-NOW","base_case":"CPM-LC"}"""); // its base is new in the same save
+                // A steel channel is made on a copy of a concrete column, whatever section is last in the file.
+                Do("define_material_data", """{"name":"CPM-ST","type":"Steel","values":{"WEIGHTPERVOLUME":0.000283,"E":29000,"FY":50,"FU":65}}""");
+                Do("define_frame_shape", """{"name":"CPM-CH","shape":"Steel Channel","material":"CPM-ST","dims":{"D":12,"B":3,"TF":0.5,"TW":0.3}}""");
                 Save("a slab, a tendon, a strip and a case");
+                Check(link.Model.LoadCases.Exists(c => c.Name == "CPM-NOW" && AnalysisDefs.CaseType(c) == "Hyperstatic"), "a hyperstatic case on a base made in the same save is not in the file");
+                Do("define_hyperstatic_case", """{"name":"CPM-NOW","delete":true}""");
 
                 // Assign > Tendon and Tendon Loads: what a form does not hold stays.
                 Do("draw_tendon", """{"name":"CPM-T1","strands":4,"layer":"B","jacking":{"transfer_pattern":"CPM-PI","final_pattern":"CPM-PF","stress":200000,"end":"I"}}""");

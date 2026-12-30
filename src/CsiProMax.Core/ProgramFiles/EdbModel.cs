@@ -137,6 +137,24 @@ public static partial class EdbModel
     internal static readonly string[] ForceUnits = ["", "LB", "KIP", "N", "KN", "KGF", "TONF"];
     internal static readonly string[] TemperatureUnits = ["", "F", "C"];
 
+    /// <summary>The Engine's name for SAFE's modal case whose modes came from ETABS.</summary>
+    public const string ExternalModal = "Modal - External";
+
+    /// <summary>
+    /// The default design combinations of a SAFE file (Is Auto Yes: DConS1 and on), which the text file leaves out as ETABS's own does. They
+    /// go into the model marked Auto, so the Engine lists them, its .e2k still leaves them out, and SAFE's .f2k has them (Ahmed 2026-12-30:
+    /// nothing is missing after a file is opened; a SAFE 20.3 model had 232).
+    /// </summary>
+    public static void TakeAutoCombinations(StructuralModel model, ProgramFile file)
+    {
+        if (!file.Program.StartsWith("SAFE", StringComparison.Ordinal)) return;
+        foreach (var c in E2kReader.Read(MakeWriter(file).AutoCombinations()).Combos.Where(c => !model.Combos.Exists(x => x.Name == c.Name)))
+        {
+            c.Auto = true;
+            model.Combos.Add(c);
+        }
+    }
+
     /// <summary>Where a combination says it is a default design one: 48, and 53 in SAFE 20.1's record (format 8), which has five fields more before it.</summary>
     internal static int ComboAuto(Value combo) => combo.Format == 8 ? 53 : 48;
 
@@ -167,6 +185,9 @@ public static partial class EdbModel
             functions = Records(s6, 9).Select(r => r.Field("Name")!.Text).ToList();
         }
 
+        /// <summary>The program's own default design combinations alone, in the words of its text file.</summary>
+        public string AutoCombinations() { Combinations(autoOnly: true); return text.ToString(); }
+
         public string Write()
         {
             Heading("PROGRAM INFORMATION");
@@ -180,6 +201,7 @@ public static partial class EdbModel
             FrameSections();
             ConcreteSections();
             Tendons();
+            PierSections();
             SectionDesignerSections();
             Shells();
             Links();
@@ -632,6 +654,15 @@ public static partial class EdbModel
                     words.AddRange(["TYPE", Q("Beam"), "COVERTOP", N(D(c, 4)), "COVERBOTTOM", N(D(c, 5)), "ATI", N(D(c, 6)), "ABI", N(D(c, 7)), "ATJ", N(D(c, 8)), "ABJ", N(D(c, 9))]);
                 Line([.. words]);
             }
+        }
+
+        /// <summary>Define General Pier Sections: each one's name and base material (P0155's CORE1 and OW03's PSEC1, whose .e2k ETABS wrote beside it).
+        /// Its drawn shape stays in the program's own file. Left out until 2026-12-30.</summary>
+        void PierSections()
+        {
+            if (SafeFile || s2.Field("PierSections")?.Items is not { Count: > 0 } all) return;
+            Heading(DesignChoices.PierSections);
+            foreach (var p in all) Line("PIERSECTION", Q(p.Field("Name")!.Text), "BASEMATERIAL", Q(Material(p.Items![3].Number)));
         }
 
         void Tendons()
@@ -1856,6 +1887,14 @@ public static partial class EdbModel
                         foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 1))
                             Line(["LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number)), .. D(l, 18) == 1 ? Array.Empty<string>() : ["SF", N(D(l, 18))]]);
                         break;
+                    // SAFE's modal case with the modes ETABS found, which its File > Import of an ETABS floor makes and its form only shows (CSI's
+                    // SAFE help, Load Cases): a load pattern for each mode, and the mode's own numbers in the case's ExternalMode records.
+                    case 22:
+                        Line("LOADCASE", name, "TYPE", Q(ExternalModal), "INITCOND", init);
+                        if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is { } external) Line("LOADCASE", name, "MAXMODES", N(external.Field("MaxModes")!.Number), "MINMODES", N(external.Field("MinModes")!.Number));
+                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 1))
+                            Line("LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number)), "SF", N(D(l, 18)));
+                        break;
                     default:
                         Line("LOADCASE", name, "TYPE", Q("Type" + type), "INITCOND", init);
                         break;
@@ -1906,18 +1945,17 @@ public static partial class EdbModel
         }
 
         /// <summary>Load combinations: type 0 linear add, 1 envelope; each load a case (kind 0) or a combination (1).
-        /// The design a combination is for: per design kind a combination type (1 strength, 2 deflection); kinds seen
-        /// are 2 composite, 5 steel connection (W30e), 6 concrete, 7 wall, 8 slab. In the older record (Combo@8) the first of those numbers is not a
+        /// The design a combination is for: per design kind a combination type (1 strength, 2 deflection, 4 construction); the kinds
+        /// are DesignChoices.Combinations (5 steel connection by W30e, 1 steel and 3 composite column by ETABS's own .e2k beside its .EDB, 4 joist by DJST1). In the older record (Combo@8) the first of those numbers is not a
         /// design kind.</summary>
-        void Combinations()
+        void Combinations(bool autoOnly = false)
         {
             Heading("LOAD COMBINATIONS");
-            string[] designs = ["", "", "Composite", "", "", "Connection", "Concrete", "Wall", "Slab"];
-            string[] combos2 = ["", "Strength", "Deflection"];
+            var designs = Enumerable.Range(0, 9).Select(k => Array.Find(DesignChoices.Combinations, c => c.Place == k).Word ?? "").ToArray();
             foreach (var c in Records(s6, 5))
             {
                 // A default design combination (Is Auto Yes, field 48 = 1) is not in ETABS 23.2's own .e2k (request 13, K06).
-                if (c.Items is { Count: > 53 } ci && ci[ComboAuto(c)].Number == 1) continue;
+                if ((c.Items is { Count: > 53 } ci && ci[ComboAuto(c)].Number == 1) != autoOnly) continue;
                 var name = Q(c.Field("Name")!.Text);
                 var type = c.Field("Type")!.Number;
                 var notes = Text(c.Field("Notes"));
@@ -1928,7 +1966,7 @@ public static partial class EdbModel
                 {
                     var kind = I(c, first + k);
                     if (kind == 0) continue;
-                    Line("COMBO", name, "DESIGN", Q(designs[k].Length > 0 ? designs[k] : "Design" + k), "COMBOTYPE", Q(Word(combos2, kind)));
+                    Line("COMBO", name, "DESIGN", Q(designs[k].Length > 0 ? designs[k] : "Design" + k), "COMBOTYPE", Q(Word(DesignChoices.Uses, kind)));
                 }
                 foreach (var l in Records(c, 6))
                 {
