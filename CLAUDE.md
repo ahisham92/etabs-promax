@@ -33,7 +33,7 @@ whose part it is; for a change that crosses parts, the first agent named does th
   assistant never computes them; check limits are the engineer's, or defaults each answer names.
 - **Codes.** The app is general: every code and edition keeps its own correct values, the same ones the CSI programs
   build in. Never copy a value from one edition to another. Mahmoud's library (ASCE 7-16, ACI 318M-19, ACI 318-25 and more) is in
-  `C:\Users\maabdelwahab\Documents\Claude\Code-Database` on his PC; cite the clause for every value you add.
+  `%USERPROFILE%\Documents\Claude\Code-Database` on his PC; cite the clause for every value you add.
 - **Only changes that help.** Suggest and make only changes that improve the connection with the CSI programs or
   the app's stability. Keep behaviour unchanged in a tidy-up.
 - **Other people's work.** Never change or remove what another user added unless Ahmed (the owner) says so.
