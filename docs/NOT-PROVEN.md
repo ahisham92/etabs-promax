@@ -488,7 +488,6 @@ place of each is known by its default, its unit or the same record of ETABS (Cor
   AS 3600-2009 and 2018, GL2000 and NZS 3101; the elasticity, creep and shrinkage factors; the number of creep terms.
 - A tendon's relaxation: whether it is considered, its factor and its number of terms.
 - A soil: its hysteresis, cohesion, friction and dilatational angles, damping and strain-dependent shear points. The material's type stays Other in the file.
-- A frame's nonprismatic parameters: Advanced, the length and the reduction.
 
 **Still beside the file** (`<name>.sdb.not-proven.json`): its place, or the number SAP2000 gives to a word, is not known, and a wrong number once closed
 SAP2000. The Engine's Run puts these in through SAP2000's own tables before the analysis and reads them back. Opening the .SDB in SAP2000 by hand does
@@ -503,6 +502,7 @@ not show them.
 | All of Eurocode 2-2023's own values | Their places: the file has one Eurocode 2 record | One concrete with every value different |
 | How creep and relaxation are integrated, and a tendon's CEB-FIP 90 class | The numbers of the words | A Dirichlet series on a concrete and on a tendon of class 2 |
 | Parabolic, Bezier and B-spline reference line curves, a Highway Curve in plan and a Circular Curve in elevation | The curves' numbers and the order of their values. The file has a straight line in their place | One line of each curve |
+| A frame's nonprismatic parameters | Four numbers of the frame's record, 0 in every save, whose order is not known | One frame with Advanced, a length and a reduction of its own |
 | Fireproofing assigned to a frame | The whole record | One frame of each of the three types |
 | Target and original positions of a joint | The whole record: the file holds the joint where it stands | The geometry changed to a target, and to a mode shape |
 | An HL-93K, HL-93M or HL-93S with a dynamic allowance | A general vehicle: axle loads up by the allowance, the lane load as it is, as the field list says | One HL-93K at 33% |

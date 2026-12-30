@@ -88,12 +88,19 @@ static class SapMoreDefinitionsTests
         yield return new("reference line curves", e => Call(e, "general_reference_line", new { name = "GRC1", points = new[] { new[] { 0.0, 0 }, [30, 0], [60, 10], [90, 10] }, curves = new object[] { new { CurveType = "None" }, new { CurveType = "Parabolic Curve", AngleSym = "0", SlopeRate = "0.01" }, new { CurveType = "None" }, new { CurveType = "None" } },
                 elevation = new object[] { new { S = "0", Z = "0" }, new { S = "40", Z = "2" }, new { S = "90", Z = "1" } } }),
             [("GENERAL REFERENCE LINE 02 - PLAN POINTS", "GRLName=GRC1|X=30|CurveType=Parabolic Curve|SlopeRate=0.01"), ("GENERAL REFERENCE LINE 03 - ELEVATION POINTS", "GRLName=GRC1|S=40|Z=2")]);
+        // SAP2000 writes a short line's last elevation twice and takes the plan on to a longer one's: such a line was refused (2026-12-30).
+        yield return new("reference lines whose elevations end elsewhere", e =>
+        {
+            foreach (var (name, end) in new[] { ("GRSHORT", "90"), ("GRLONG", "120") })
+                Call(e, "general_reference_line", new { name, points = new[] { new[] { 0.0, 0 }, [30, 0], [60, 10], [90, 10] }, curves = new object[] { new { CurveType = "None" }, new { CurveType = "Circular Curve", Radius = "41" }, new { CurveType = "None" }, new { CurveType = "None" } },
+                    elevation = new object[] { new { S = "0", Z = "0" }, new { S = end, Z = "1" } } });
+        }, [("GENERAL REFERENCE LINE 02 - PLAN POINTS", "GRLName=GRSHORT|X=30|CurveType=Circular Curve|Radius=41"), ("GENERAL REFERENCE LINE 03 - ELEVATION POINTS", "GRLName=GRLONG|S=120|Z=1")], Kept: false);
         yield return new("a target joint position", e => Call(e, "assign_sap_loads", new { table = "Joint Target Position", objects = new[] { Joint(e) }, rows = new[] { new { TargetGX = "1.5", TargetGY = "2.5", TargetGZ = "3.25", TargetCase = "DEAD", TargetSF = "1" } } }),
             [("JOINT COORDINATES", "TargetGX=1.5|TargetGY=2.5|TargetGZ=3.25|TargetCase=DEAD")]);
         yield return new("the geometry changed to a target displacement", e => Call(e, "modify_undeformed_geometry", new { how = "target", @case = SdbSave.Tables(e.Model)["LOAD CASE DEFINITIONS"].Select(r => At(r, "Case")).First(), scale = 1, displacements = Bent(e) }),
             [("JOINT COORDINATES", "TargetSF=1")]);
-        yield return new("nonprismatic parameters", e => Call(e, "assign_sap_loads", new { table = "Frame Nonprismatic Section Assignments", objects = new[] { Frame(e) }, rows = new[] { new { NPSectType = "Advanced", NPSectLen = "12", NPSectRD = "0.25" } } }),
-            [("FRAME SECTION ASSIGNMENTS", "NPSectType=Advanced|NPSectLen=12|NPSectRD=0.25")]) { Placed = ["NPSectType", "NPSectLen", "NPSectRD"] };
+        yield return new("nonprismatic parameters", e => Call(e, "assign_sap_loads", new { table = "Frame Nonprismatic Section Assignments", objects = new[] { Frame(e) }, rows = new[] { new { NPSectType = "Advanced", NPSectLen = "1.7", NPSectRD = "0.23" } } }),
+            [("FRAME SECTION ASSIGNMENTS", "NPSectType=Advanced|NPSectLen=1.7|NPSectRD=0.23")]);
         yield return new("a vehicle's dynamic allowance", e => Call(e, "define_vehicle", new { name = "VDA", standard = "HL-93K", scale = 1, dyn_allow = 33 }), [("VEHICLES 1 - STANDARD VEHICLES", "VehName=VDA|DynAllow=33")], Kept: false,
             // In the .SDB it is a general vehicle, as a scaled one is: the truck's 32 kip axles times 1.33 (AASHTO LRFD 3.6.1.2.3 and 3.6.2.1), in kN (P01) or tonnes (D19011).
             InFile: [("VEHICLES 3 - GENERAL VEHICLES 2 - LOADS", "VehName=VDA|InterAxle=189.31631~19.30489")]);

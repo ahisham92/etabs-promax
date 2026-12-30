@@ -6,15 +6,15 @@ namespace CsiProMax.ProgramFiles;
 
 /// <summary>
 /// Values no SAP2000 save at hand uses whose place in the .SDB is known all the same (Ahmed's rule: the Engine works directly in the .SDB with nothing missing).
-/// About 1,400 saves of SAP2000 26.3 were read on 2026-12-30; each keeps every material's time dependence, soil and tendon values and every frame's
-/// nonprismatic parameters at SAP2000's defaults, so a place is known by its default (a relative humidity of 50, an age of 0, a cement coefficient of 0.25), by
+/// About 700 saves of SAP2000 26.3 were read on 2026-12-30; each keeps every material's time dependence, soil and tendon values
+/// at SAP2000's defaults, so a place is known by its default (a relative humidity of 50, an age of 0, a cement coefficient of 0.25), by
 /// its unit (a length of 0.1 m, a stress of 20 kN/m2), by ETABS's record of the same class (EdbEdits.MaterialPlaces) and by its neighbours. None was set by
 /// SAP2000 itself, so each is written as "not proven" (docs/NOT-PROVEN.md). The Run still puts them in through SAP2000's own tables, which settles them.
 /// A value known only as a number for a word (cement type, soil type, the code itself) or as one of several alike (which byte is creep) stays in SapKept.
 /// </summary>
 static class SapPlaces
 {
-    /// <summary>One place: the table and field, the type its material has (null for a frame), the default SAP2000 gives it (null where it depends on the units), and where it is.</summary>
+    /// <summary>One place: the table and field, the type its material has, the default SAP2000 gives it (null where it depends on the units), and where it is.</summary>
     sealed record Place(string Table, string Field, long? Type, double? Default, Func<Value, Value?> At)
     {
         /// <summary>What a unit-dependent default is in the units SAP2000 offers.</summary>
@@ -23,7 +23,7 @@ static class SapPlaces
     }
 
     const string General = "MATERIAL PROPERTIES 01 - GENERAL", Concrete = "MATERIAL PROPERTIES 03B - CONCRETE DATA", Tendon = "MATERIAL PROPERTIES 03F - TENDON DATA",
-        Soil = "MATERIAL PROPERTIES 03H - SOIL DATA", SoilPoints = "MATERIAL PROPERTIES 03I - SOIL USER STRAIN DEPENDENT SHEAR DATA", Frames = "FRAME SECTION ASSIGNMENTS";
+        Soil = "MATERIAL PROPERTIES 03H - SOIL DATA", SoilPoints = "MATERIAL PROPERTIES 03I - SOIL USER STRAIN DEPENDENT SHEAR DATA";
     static readonly string[] PointFields = ["Strain", "ModRedFact", "SWaveDamp"];
     static readonly string[] Hysteresis = ["Elastic", "Kinematic", "Takeda"];
 
@@ -65,9 +65,8 @@ static class SapPlaces
         Add(Soil, "DAngle", 3, 0, In("Soil", 6));
         Add(Soil, "PWaveDamp", 3, 0.05, In("Soil", 7));
         Add(Soil, "SWaveDamp", 3, 0.05, In("Soil", 8));
-        // A frame has its section, two numbers, a whole number and the material overwrite (sap-vars v053): the table's own order.
-        Add(Frames, "NPSectLen", null, 0, f => f.Items is { Count: > 11 } i ? i[9] : null);
-        Add(Frames, "NPSectRD", null, 0, f => f.Items is { Count: > 11 } i ? i[10] : null);
+        // A frame's nonprismatic parameters are not here: its fields 9 to 11 hold the auto select list (a whole number in the first half of 9) and the
+        // material overwrite (the second half of 11), and the four numbers between them are 0 in every save, so their order is not known.
         return all;
     }
 
@@ -83,8 +82,8 @@ static class SapPlaces
 
     static double At(Value v) => v.Kind == RecordLayouts.Kind.Double ? v.Double : v.Number;
 
-    /// <summary>Values for one material or frame: the table's field and the number; a soil's points one after the other; Advanced as NPSectType 1.</summary>
-    public sealed record Set(string Name, bool Frame, List<(string Table, string Field, double Value)> Values, List<double[]>? Points);
+    /// <summary>Values for one material: the table's field and the number; a soil's points one after the other.</summary>
+    public sealed record Set(string Name, List<(string Table, string Field, double Value)> Values, List<double[]>? Points);
 
     /// <summary>Takes what has a place out of the kept ones: the rest stays beside the file, the sets go into it.</summary>
     public static (List<SapKept.Item> Left, List<Set> Sets) Split(List<SapKept.Item> kept, Dictionary<string, List<Dictionary<string, string>>> tables)
@@ -96,21 +95,20 @@ static class SapPlaces
         // A whole row is named by its Material field.
         var named = kept.Where(k => k.WholeRow && k.Field == "Material").GroupBy(k => (k.Table, k.Object)).ToDictionary(g => g.Key, g => g.First().Value);
         string NameOf(SapKept.Item k) => k.WholeRow ? named.GetValueOrDefault((k.Table, k.Object)) ?? "" : k.Object;
-        var values = new Dictionary<(bool Frame, string Name), List<(string, string, double)>>();
+        var values = new Dictionary<string, List<(string, string, double)>>(StringComparer.Ordinal);
         var points = new Dictionary<string, List<double[]>>(StringComparer.Ordinal);
         var gone = new HashSet<SapKept.Item>();
-        void Put(bool frame, string name, string table, string field, double v)
+        void Put(string name, string table, string field, double v)
         {
-            if (!values.TryGetValue((frame, name), out var l)) values[(frame, name)] = l = [];
+            if (!values.TryGetValue(name, out var l)) values[name] = l = [];
             l.Add((table, field, v));
         }
         foreach (var k in kept)
         {
-            if (k.Table.Equals(Frames, StringComparison.OrdinalIgnoreCase) && k.Field == "NPSectType") { Put(true, k.Object, Frames, k.Field, k.Value.Equals("Advanced", StringComparison.OrdinalIgnoreCase) ? 1 : 0); gone.Add(k); continue; }
             if (Of(k.Table, k.Field) is not { } p || NumberOf(k.Field, k.Value) is not { } v) continue;
             var name = NameOf(k);
             if (p.Type is { } type && types.GetValueOrDefault(name) != type) continue;
-            Put(p.Type is null, name, p.Table, p.Field, v);
+            Put(name, p.Table, p.Field, v);
             gone.Add(k);
         }
         // A soil's own points go in together or not at all.
@@ -121,14 +119,12 @@ static class SapPlaces
             points[soil.Key] = [.. each.Select(p => p.Select(v => v!.Value).ToArray())];
             gone.UnionWith(soil);
         }
-        var sets = values.Select(v => new Set(v.Key.Name, v.Key.Frame, v.Value, v.Key.Frame ? null : points.GetValueOrDefault(v.Key.Name))).ToList();
-        sets.AddRange(points.Where(p => !values.ContainsKey((false, p.Key))).Select(p => new Set(p.Key, false, [], p.Value)));
+        var sets = values.Select(v => new Set(v.Key, v.Value, points.GetValueOrDefault(v.Key))).ToList();
+        sets.AddRange(points.Where(p => !values.ContainsKey(p.Key)).Select(p => new Set(p.Key, [], p.Value)));
         return (kept.Where(k => !gone.Contains(k)).ToList(), sets);
     }
 
-    static Value? Record(Value root, bool frame, string name) => root.Field(frame ? "Frames" : "Materials")?.Items?.FirstOrDefault(x => x.Field("Name")?.Text == name);
-
-    static int AdvancedAt(Value frame) => frame.Items is { Count: > 11 } i && i[11].Bytes.Length == 8 ? BitConverter.ToInt32(i[11].Bytes, 0) : 0;
+    static Value? Record(Value root, string name) => root.Field("Materials")?.Items?.FirstOrDefault(x => x.Field("Name")?.Text == name);
 
     /// <summary>The steps that bring the file's records to these sets: only what differs, and what the model no longer has goes back to SAP2000's default.</summary>
     public static List<(string What, Action<SdbEdits> Step)> Steps(ProgramFile file, List<Set> was, List<Set> now)
@@ -136,19 +132,19 @@ static class SapPlaces
         var steps = new List<(string, Action<SdbEdits>)>();
         if (was.Count + now.Count == 0) return steps;
         var root = ProgramModel.ReadOnly(file).Section(1);
-        foreach (var set in now.Concat(was.Where(w => !now.Exists(n => n.Frame == w.Frame && n.Name == w.Name)).Select(w => w with { Values = [], Points = null })))
+        foreach (var set in now.Concat(was.Where(w => !now.Exists(n => n.Name == w.Name)).Select(w => w with { Values = [], Points = null })))
         {
-            var had = was.Find(w => w.Frame == set.Frame && w.Name == set.Name);
+            var had = was.Find(w => w.Name == set.Name);
             var values = set.Values.ToList();
             foreach (var (table, field, _) in had?.Values ?? [])
-                if (!values.Exists(v => v.Table == table && v.Field == field) && (field == "NPSectType" ? 0 : Of(table, field)!.Default) is { } start) values.Add((table, field, start));
-            var record = Record(root, set.Frame, set.Name);
+                if (!values.Exists(v => v.Table == table && v.Field == field) && Of(table, field)!.Default is { } start) values.Add((table, field, start));
+            var record = Record(root, set.Name);
             if (record is null && !now.Contains(set)) continue;
-            if (record is not null) values.RemoveAll(v => v.Field == "NPSectType" ? AdvancedAt(record) == (int)v.Value : Of(v.Table, v.Field)!.At(record) is { } at && Near(At(at), v.Value));
+            if (record is not null) values.RemoveAll(v => Of(v.Table, v.Field)!.At(record) is { } at && Near(At(at), v.Value));
             var points = set.Points is { } p && !(record?.Field("Soil")?.Field("SSIUserShear")?.Items is { } list && list.Count == p.Count && list.Zip(p).All(x => x.First.Items!.Zip(x.Second).All(y => Near(y.First.Double, y.Second)))) ? p : null;
             if (values.Count == 0 && points is null) continue;
-            var what = $"{(set.Frame ? "frame" : "material")} {set.Name}: {string.Join(", ", values.Select(v => v.Field == "NPSectType" ? $"NPSectType {(v.Value == 0 ? "Default" : "Advanced")}" : $"{v.Field} {TextOf(Of(v.Table, v.Field)!, v.Value)}").Concat(points is null ? [] : [$"{points.Count} strain dependent shear points"]))}";
-            steps.Add((what, e => e.SetPlaced(set.Frame, set.Name, values.Select(v => (v.Field, v.Field == "NPSectType" ? null : Of(v.Table, v.Field)!.At, v.Value)).ToList(), points, what)));
+            var what = $"material {set.Name}: {string.Join(", ", values.Select(v => $"{v.Field} {TextOf(Of(v.Table, v.Field)!, v.Value)}").Concat(points is null ? [] : [$"{points.Count} strain dependent shear points"]))}";
+            steps.Add((what, e => e.SetPlaced(set.Name, values.Select(v => (v.Field, Of(v.Table, v.Field)!.At, v.Value)).ToList(), points, what)));
         }
         return steps;
     }
@@ -189,13 +185,6 @@ static class SapPlaces
                 for (var k = 0; k < 3; k++) items.Add(new(SoilPoints, "#Material", at, PointFields[k], E2kText.Number(points[i].Items![k].Double)));
             }
         }
-        foreach (var f in root.Field("Frames")?.Items ?? [])
-            if (AdvancedAt(f) == 1 && f.Field("Name")?.Text is { } name)
-            {
-                items.Add(new(Frames, "Frame", name, "NPSectType", "Advanced"));
-                items.Add(new(Frames, "Frame", name, "NPSectLen", E2kText.Number(f.Items![9].Double)));
-                items.Add(new(Frames, "Frame", name, "NPSectRD", E2kText.Number(f.Items![10].Double)));
-            }
         // A file an earlier version of the Engine saved may still have the same value beside it: that one is the user's.
         var had = beside.Select(k => (k.Table.ToUpperInvariant(), k.Key, k.Object, k.Field)).ToHashSet();
         items.RemoveAll(i => had.Contains((i.Table.ToUpperInvariant(), i.Key, i.Object, i.Field)));
@@ -205,24 +194,15 @@ static class SapPlaces
 
 public sealed partial class SdbEdits
 {
-    /// <summary>Values of a material or a frame whose place is known by its default only (SapPlaces).</summary>
-    internal void SetPlaced(bool frame, string name, List<(string Field, Func<Value, Value?>? At, double Value)> values, List<double[]>? points, string what)
+    /// <summary>Values of a material whose place is known by its default only (SapPlaces).</summary>
+    internal void SetPlaced(string name, List<(string Field, Func<Value, Value?> At, double Value)> values, List<double[]>? points, string what)
     {
-        var record = root.Field(frame ? "Frames" : "Materials")?.Items?.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no {(frame ? "frame" : "material")} {name}.");
+        var record = root.Field("Materials")?.Items?.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no material {name}.");
         foreach (var (field, place, value) in values)
-            if (place is null)
-            {
-                // The first half of the whole numbers before the material overwrite; the second half is the overwrite's.
-                if (record.Items is not { Count: > 11 } i || i[11].Bytes.Length != 8) throw NoTemplate("a frame's nonprismatic parameters");
-                var bytes = i[11].Bytes.ToArray();
-                BitConverter.TryWriteBytes(bytes, (int)value);
-                i[11].Bytes = bytes;
-            }
-            else
-            {
-                var at = place(record) ?? throw NoTemplate($"{field} of {name}");
-                if (at.Kind == RecordLayouts.Kind.Double) SetDouble(at, value); else at.Number = (long)value;
-            }
+        {
+            var at = place(record) ?? throw NoTemplate($"{field} of {name}");
+            if (at.Kind == RecordLayouts.Kind.Double) SetDouble(at, value); else at.Number = (long)value;
+        }
         if (points is not null)
         {
             var soil = record.Field("Soil")?.Items is { Count: > 11 } s ? s : throw NoTemplate($"the soil values of {name}");

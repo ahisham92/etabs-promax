@@ -1188,6 +1188,17 @@ public static partial class SdbSave
                     }
                     return c;
                 })];
+        // SAP2000 itself ends a general reference line whose last elevation is not at the plan line's end: it writes a short one's last elevation twice (GR2,
+        // GR3) and takes the plan line straight on to a longer one's (GR1, GR6). Those rows are the file's own, not a difference (2026-12-30).
+        if (readBack)
+            foreach (var table in new[] { "GENERAL REFERENCE LINE 02 - PLAN POINTS", "GENERAL REFERENCE LINE 03 - ELEVATION POINTS" })
+                foreach (var made in (file.GetValueOrDefault(table) ?? []).GroupBy(r => S(r, "GRLName")).Select(g => g.ToList()).ToList())
+                {
+                    if (engine.GetValueOrDefault(table) is not { } all || all.FindLastIndex(r => S(r, "GRLName") == S(made[0], "GRLName")) is not (>= 0 and var last)
+                        || all.Count(r => S(r, "GRLName") == S(made[0], "GRLName")) != made.Count - 1) continue;
+                    var twice = table.EndsWith("PLAN POINTS", StringComparison.Ordinal) || Row(made[^1]) == Row(made[^2]);
+                    if (twice) all.Insert(last + 1, new(made[^1], StringComparer.OrdinalIgnoreCase));
+                }
         List<Dictionary<string, string>> Gone(string table, string key)
         {
             var kept = (engine.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
