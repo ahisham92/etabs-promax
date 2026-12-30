@@ -2209,7 +2209,7 @@ function defaultStorySpec() {
   const t = Object.values(P.tables).find(t => norm(t.name) === "storydrifts" && t.rows.length) || storyTables()[0];
   if (!t) return null;
   const f = t.fields.find(x => norm(x) === "drift") || numericCols(t, new Set([col(t.fields, "Story")]))[0].name;
-  return {kind: "story", table: t.name, fields: [f], case: drifts.has(res.case) ? res.case : (tableCases(t).find(c => !/mode/i.test(c)) || tableCases(t)[0] || ""), title: norm(t.name) === "storydrifts" ? "Maximum story drift" : t.name};
+  return {kind: "story", table: t.name, fields: [f], case: drifts.has(res.case) ? res.case : (tableCases(t).find(c => !/mode/i.test(c)) || tableCases(t)[0] || ""), title: (norm(t.name) === "storydrifts" ? "Maximum story drift" : t.name) + (t.said ? " (not proven yet)" : "")};
 }
 function showPlot(spec) {
   plotSpec = spec;
@@ -7333,7 +7333,7 @@ function drawTable() {
   tRows = [];
   for (let i = 0; i < t.rows.length; i++) { const r = t.rows[i]; if (cv && c >= 0 && (oneMode ? caseKey(t, r, c, mst, msn) : String(r[c])) !== cv) continue; if (names && !names.has(String(r[nc]))) continue; if (tests.length && !tests.every(([k, f]) => f(r[k]))) continue; tRows.push(i); }
   if (tSort >= 0) { const k = tSort, nm = t.numeric && t.numeric[k]; tRows.sort((a, b) => { const x = t.rows[a][k], y = t.rows[b][k]; const d = nm ? (parseFloat(x) || 0) - (parseFloat(y) || 0) : String(x).localeCompare(String(y), undefined, {numeric: true}); return tDown ? -d : d; }); }
-  $("count").textContent = tRows.length.toLocaleString() + " of " + t.rows.length.toLocaleString() + " rows" + (t.left_out ? " · " + t.left_out.toLocaleString() + " more were not packed" : "");
+  $("count").textContent = tRows.length.toLocaleString() + " of " + t.rows.length.toLocaleString() + " rows" + (t.left_out ? " · " + t.left_out.toLocaleString() + " more were not packed" : "") + (t.said ? " · " + t.said : "");
   $("grid").querySelectorAll("thead th[data-i]").forEach(th => { const i = +th.dataset.i; th.textContent = t.fields[i] + (i === tSort ? (tDown ? " ▼" : " ▲") : ""); });
   paintRows();
 }
