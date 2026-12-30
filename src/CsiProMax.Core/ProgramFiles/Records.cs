@@ -160,7 +160,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
     }
 
     /// <summary>The empty value kept in the place of a field this version's record does not have.</summary>
-    static Value NotThere(Field f) => new()
+    public static Value NotThere(Field f) => new()
     {
         Kind = f.Kind, Name = f.Name, Absent = true,
         Bytes = new byte[f.Kind switch { Kind.Double => 8, Kind.Single => 4, Kind.Raw => f.Size, _ => 0 }],

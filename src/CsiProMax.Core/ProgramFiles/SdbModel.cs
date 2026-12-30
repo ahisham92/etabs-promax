@@ -120,7 +120,7 @@ public static class SdbModel
     /// <remarks>The numbers of the program's API list of units (eUnits): the examples of SAP2000 20.1 to 26.3 are in
     /// eight of them, each with the sizes and strengths its unit gives (2026-12-30). With 12 alone a model in kip and inch
     /// opened as if it were in kN and m.</remarks>
-    internal static readonly Dictionary<long, string> Units = new()
+    public static readonly Dictionary<long, string> Units = new()
     {
         [1] = "Lb, in, F", [2] = "Lb, ft, F", [3] = "Kip, in, F", [4] = "Kip, ft, F", [5] = "KN, mm, C", [6] = "KN, m, C", [7] = "Kgf, mm, C", [8] = "Kgf, m, C",
         [9] = "N, mm, C", [10] = "N, m, C", [11] = "Tonf, mm, C", [12] = "Tonf, m, C", [13] = "KN, cm, C", [14] = "Kgf, cm, C", [15] = "N, cm, C", [16] = "Tonf, cm, C",
