@@ -129,7 +129,16 @@ public static class FrameStandIns
     }
 
     /// <summary>The row for ETABS's own table, with the section's modifiers. // ETABS itself</summary>
-    internal static Dictionary<string, string> TableRow(StructuralModel m, string name, Dictionary<string, string> values) =>
+    internal static Dictionary<string, string> TableRow(StructuralModel m, string name, Dictionary<string, string> values)
+    {
+        var f = m.FrameSections.Find(x => x.Name == name);
+        var row = Plain(m, name, values);
+        // The joist form's first choice is Uniform Load; the table's word for it is Standard, and it refuses any but Standard and Envelope.
+        if (f?.Shape == "Standard Joist Section" && row.TryGetValue("DesignType", out var type)) row["DesignType"] = type.Equals("Envelope", StringComparison.OrdinalIgnoreCase) ? "Envelope" : "Standard";
+        return row;
+    }
+
+    static Dictionary<string, string> Plain(StructuralModel m, string name, Dictionary<string, string> values) =>
         m.FrameSections.Find(x => x.Name == name) is { } f && Is(f.Shape) ? FrameTableShapes.Rows(f)[0].Where(v => v.Key != "Name").ToDictionary(v => v.Key, v => v.Value)
         : values.Where(v => !v.Key.StartsWith(SizesOf, StringComparison.Ordinal)).ToDictionary(v => v.Key, v => v.Value);
 

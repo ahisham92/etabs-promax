@@ -36,12 +36,13 @@ public static class EtabsDesignAtRun
         return new JsonObject { ["result"] = said.Count == 0 ? $"{Path.GetFileName(path)} holds no design setting that {link.Program.Name} does not keep itself: nothing to put back." : string.Join(" ", said) };
     }
 
-    /// <summary>How long the program may take over one table before the Run stops waiting: a file of 21 section shapes stood still at
-    /// "Initializing data and calculating section properties" for good (PC check, 2026-12-30). Longer than the link's own 3 minutes.</summary>
-    internal static TimeSpan TableLimit = TimeSpan.FromMinutes(4);
+    /// <summary>How long the program may take over one table before the Run stops waiting. ETABS works out every section of the model again at
+    /// each table of shapes: 10 to 49 s a table on a small model with 19 shapes (PC check, 2026-12-30), more on a large one. // ETABS itself
+    /// </summary>
+    internal static TimeSpan TableLimit = TimeSpan.FromMinutes(10);
 
     /// <summary>The section shapes the program did not come back from, "table|name": the next Run leaves them out. Their stand-ins are in the file.</summary>
-    static readonly HashSet<string> NeverCameBack = new(StringComparer.OrdinalIgnoreCase);
+    internal static readonly HashSet<string> NeverCameBack = new(StringComparer.OrdinalIgnoreCase);
 
     static string Id(DesignKept.Row row) => row.Table + "|" + row.Name;
 
@@ -61,22 +62,36 @@ public static class EtabsDesignAtRun
         catch (Exception ex) when (SapDesignAtRun.Expected(ex) && ex is not EtabsException { NoAnswer: true }) { return [SapDesignAtRun.NotIn(link, ex)]; }
     }
 
-    /// <summary>One table's work, for at most <see cref="TableLimit"/> whatever the link itself allows for a call.</summary>
-    static void Within(ICsiLink link, IGrouping<(string Table, string Kind), DesignKept.Row> group, Action work)
+    /// <summary>The work on these rows, for at most the time given whatever the link itself allows for a call.</summary>
+    static void Within(ICsiLink link, List<DesignKept.Row> rows, TimeSpan limit, Action work)
     {
-        var (shapes, ours) = (group.Key.Kind == "Section", force);
+        var (shapes, ours) = (rows[0].Kind == "Section", force);
         string? why = null;
         try
         {
             var done = Task.Run(() => { force = ours; work(); });
-            if (((IAsyncResult)done).AsyncWaitHandle.WaitOne(TableLimit)) { done.GetAwaiter().GetResult(); return; }
+            if (((IAsyncResult)done).AsyncWaitHandle.WaitOne(limit)) { done.GetAwaiter().GetResult(); return; }
         }
         catch (EtabsException ex) when (ex.NoAnswer) { why = ex.Message; }
-        var what = shapes ? $"section{(group.Count() == 1 ? "" : "s")} {string.Join(", ", group.Select(r => r.Name))} ({group.Key.Table})" : $"the table '{group.Key.Table}'";
-        if (shapes) lock (NeverCameBack) foreach (var row in group) NeverCameBack.Add(Id(row));
+        var tables = rows.Select(r => r.Table).Distinct().ToList();
+        var what = shapes ? $"{Sections(rows)}{(tables.Count == 1 ? $" ({tables[0]})" : "")}" : $"the table '{tables[0]}'";
+        if (shapes) lock (NeverCameBack) foreach (var row in rows) NeverCameBack.Add(Id(row));
         throw new EtabsException($"{link.Program.Name} did not come back from putting in {what}." + (shapes
-            ? $" Run again: until CSI ProMax is closed, a Run leaves {(group.Count() == 1 ? "it" : "them")} as the section of the same properties that the file has, which the analysis uses."
+            ? $" Run again: until CSI ProMax is closed, a Run leaves {(rows.Count == 1 ? "it" : "them")} as the section of the same properties that the file has, which the analysis uses."
             : "") + (why is null ? "" : " " + why)) { NoAnswer = true };
+    }
+
+    static string Sections(List<DesignKept.Row> rows) => $"section{(rows.Count == 1 ? "" : "s")} {string.Join(", ", rows.Select(r => r.Name))}";
+
+    /// <summary>What the program's table does not show of a row that was sent.</summary>
+    internal static Dictionary<string, string> NotTaken(DesignKept.Row row, Dictionary<string, string> key, List<Dictionary<string, string>> has)
+    {
+        // A frame has a row for each point or part it is braced or studded at: this one is there when any of its rows says it whole.
+        if (Model.AssignTables.IsDesignRows(row.Table)) return has.Exists(r => Missing([r], key, row.Values).Count == 0) ? [] : row.Values;
+        var gone = Missing(has, key, row.Values);
+        // ETABS 23.2's own .$et of O1 (2026-12-30) has the castellated beam's hole as it was sent, 150 wide and 200 high, though its table // ETABS itself
+        // did not read back so: these two alone are not a refusal.
+        return row.Table == Model.FrameTableShapes.Table("Steel Castellated") && gone.Keys.All(k => k is "HoleWidth" or "HoleHeight") ? [] : gone;
     }
 
     static List<string> Put(ICsiLink link, List<DesignKept.Row> rows, string length, Action<string>? say)
@@ -87,32 +102,55 @@ public static class EtabsDesignAtRun
         rows = [.. rows.Except(left)];
         var names = link.Tables();
         var (taken, missed, why) = (new List<string>(), new List<string>(), new List<string>());
-        foreach (var group in rows.GroupBy(r => (r.Table, r.Kind)))
+        // The tables of all the section shapes go in with one apply: one each took ETABS 7 minutes for 17 of them. // ETABS itself
+        var shapes = rows.Where(r => r.Kind == "Section").ToList();
+        var together = false;
+        if (shapes.Select(r => r.Table).Distinct().Count() is > 1 and var many)
         {
-            if (group.Key.Kind == "Section") say?.Invoke($"Putting section{(group.Count() == 1 ? "" : "s")} {string.Join(", ", group.Select(r => r.Name))} into {program} ({group.Key.Table})");
-            Within(link, group, () => PutTable(group));
+            say?.Invoke($"Putting {Sections(shapes)} into {program}, all at once ({many} tables; it works all its sections out again, which can take minutes)");
+            Within(link, shapes, TimeSpan.FromTicks(Math.Min(TableLimit.Ticks * many, TableLimit.Ticks * 3)), () =>
+            {
+                EditableTables.ClearStaged(link, "make ready for the section shapes");
+                var staged = 0;
+                foreach (var group in shapes.GroupBy(r => (r.Table, r.Kind)))
+                    if (TableOf(group.Key.Table) is { } table)
+                        // One that can't be made ready goes in on its own below, where its reason is said.
+                        try { EditableTables.Put(link, table.Key, "Name", Lines(SentTo(table, group), null), Import, stageOnly: true); staged++; }
+                        catch (EtabsException ex) when (!ex.NoAnswer) { }
+                if (staged > 0) try { EditableTables.ApplyStaged(link, Import); together = true; } catch (EtabsException ex) when (!ex.NoAnswer) { }
+            });
+        }
+        foreach (var group in rows.GroupBy(r => (r.Table, r.Kind))) Within(link, [.. group], TableLimit, () => PutTable(group));
+        TableName? TableOf(string name) => names.FirstOrDefault(t => Plain(t.Name) == Plain(name) || Plain(t.Key) == Plain(name));
+        List<(DesignKept.Row Row, Dictionary<string, string> Key)> SentTo(TableName? table, IGrouping<(string Table, string Kind), DesignKept.Row> group)
+        {
+            var sent = new List<(DesignKept.Row Row, Dictionary<string, string> Key)>();
+            var units = table is null ? [] : UnitsOf(link, table.Key);
+            foreach (var row in group.Select(g => g with { Values = InUnits(group.Key.Table, g.Values, length, units) }))
+                if (KeyOf(row, table is null || row.Kind is not ("Label" or "Area") ? null : UniqueName(link, row)) is { } key) sent.Add((row, key)); else missed.AddRange(Said(row, row.Values));
+            return sent;
         }
         void PutTable(IGrouping<(string Table, string Kind), DesignKept.Row> group)
         {
-            var table = names.FirstOrDefault(t => Plain(t.Name) == Plain(group.Key.Table) || Plain(t.Key) == Plain(group.Key.Table));
+            var table = TableOf(group.Key.Table);
             if (table is null) why.Add($"{program} has no table {group.Key.Table}");
-            var sent = new List<(DesignKept.Row Row, Dictionary<string, string> Key)>();
-            var units = table is null ? [] : UnitsOf(link, table.Key);
-            foreach (var row in group.Select(g => g with { Values = InUnits(group.Key.Table, g.Values, length, units) })) if (KeyOf(row, table is null || row.Kind is not ("Label" or "Area") ? null : UniqueName(link, row)) is { } key) sent.Add((row, key)); else missed.AddRange(Said(row, row.Values));
+            var sent = SentTo(table, group);
+            var has = together && group.Key.Kind == "Section" && table is not null ? SapDesignAtRun.Rows(link, table.Key) : null;
+            // In already, with all the shapes' tables at once.
+            if (has is not null && sent.TrueForAll(s => NotTaken(s.Row, s.Key, has).Count == 0)) { taken.AddRange(sent.SelectMany(s => Said(s.Row, s.Row.Values))); return; }
             if (table is not null && sent.Count > 0)
             {
+                if (group.Key.Kind == "Section") say?.Invoke($"Putting {Sections([.. group])} into {program} ({group.Key.Table})");
                 // All of a table at once; when it is refused, each field on its own, so one value ETABS does not take stops no other. // ETABS itself
                 var fields = sent.SelectMany(s => s.Row.Values.Keys).Distinct().ToList();
                 if (Send(link, table.Key, sent, null) is { } refused)
                     // A section's fields make one shape together: one of them alone is no section, so it is not tried.
                     if (fields.Count == 1 || group.Key.Kind == "Section") why.Add(refused); else foreach (var field in fields) if (Send(link, table.Key, sent, field) is { } no) why.Add(no);
             }
-            var has = table is null ? [] : SapDesignAtRun.Rows(link, table.Key);
+            has = table is null ? [] : SapDesignAtRun.Rows(link, table.Key);
             foreach (var (row, key) in sent)
             {
-                // A frame has a row for each point or part it is braced or studded at: this one is there when any of its rows says it whole.
-                var gone = !Model.AssignTables.IsDesignRows(row.Table) ? Missing(has, key, row.Values)
-                    : has.Exists(r => Missing([r], key, row.Values).Count == 0) ? [] : row.Values;
+                var gone = NotTaken(row, key, has);
                 missed.AddRange(Said(row, gone));
                 taken.AddRange(Said(row, row.Values.Where(v => !gone.ContainsKey(v.Key))));
             }
@@ -181,16 +219,20 @@ public static class EtabsDesignAtRun
     static string KeyFields(string table, (DesignKept.Row Row, Dictionary<string, string> Key) sent) =>
         string.Join("|", Model.AssignTables.IsDesignRows(sent.Row.Table) ? sent.Key.Keys.Concat(Model.AssignTables.Tables[sent.Row.Table].Fields.Select(f => f.Key)) : sent.Key.Keys);
 
+    // The link gives a call that starts with "import " its long limit: a large model's sections may take more than 3 minutes. TableLimit ends it.
+    const string Import = "import the section shapes";
+
+    static List<IReadOnlyDictionary<string, string>> Lines(List<(DesignKept.Row Row, Dictionary<string, string> Key)> sent, string? field) => sent.Where(s => field is null || s.Row.Values.ContainsKey(field)).Select(s =>
+    {
+        var row = new Dictionary<string, string>(s.Key, StringComparer.OrdinalIgnoreCase);
+        foreach (var (f, v) in s.Row.Values) if (field is null || f == field) row[f] = v;
+        return (IReadOnlyDictionary<string, string>)row;
+    }).ToList();
+
     /// <summary>Null when the table took the rows (of one field, or of all), else why not.</summary>
     static string? Send(ICsiLink link, string table, List<(DesignKept.Row Row, Dictionary<string, string> Key)> sent, string? field)
     {
-        var rows = sent.Where(s => field is null || s.Row.Values.ContainsKey(field)).Select(s =>
-        {
-            var row = new Dictionary<string, string>(s.Key, StringComparer.OrdinalIgnoreCase);
-            foreach (var (f, v) in s.Row.Values) if (field is null || f == field) row[f] = v;
-            return (IReadOnlyDictionary<string, string>)row;
-        }).ToList();
-        try { EditableTables.Put(link, table, KeyFields(table, sent[0]), rows, "put the design settings in"); return null; }
+        try { EditableTables.Put(link, table, KeyFields(table, sent[0]), Lines(sent, field), sent[0].Row.Kind == "Section" ? Import : "put the design settings in"); return null; }
         catch (EtabsException ex) when (!ex.NoAnswer) { return ex.Message; }
     }
 
