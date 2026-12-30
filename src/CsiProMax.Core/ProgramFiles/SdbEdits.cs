@@ -148,6 +148,10 @@ public sealed partial class SdbEdits
         return PutField(table, row, field, text).Place;
     }
 
+    /// <summary>A shell section's reinforcing layers and its four covers: SAP2000 26.3's own save and .$2k of one model hold them in our places
+    /// (PC check, 2026-12-30). They change as one row, a cover only where its layer is, so they are not in <see cref="ProvenFields"/>.</summary>
+    static bool ProvenTogether(string table) => table.Equals("AREA SECTION PROPERTY DESIGN PARAMETERS", StringComparison.OrdinalIgnoreCase);
+
     static bool Proven(string table, string field) => new[] { ProvenFields, KeptFields }.Any(t => t.TryGetValue(table, out var proven) && proven.Contains(field, StringComparer.OrdinalIgnoreCase));
 
     /// <summary>Changes fields of one row of SAP2000's table text in the places the reader has for them, also where no save has shown the
@@ -173,6 +177,7 @@ public sealed partial class SdbEdits
         foreach (var (field, text) in to)
         {
             held = PutField(table, row, field, text, ownOnly, held, words).Rows;
+            if (ProvenTogether(table)) continue;
             if (SapDesign.Of(table) is var (kind, code) ? !SapDesign.Shown(kind, 'P', code, field, text) && (!Proven(table, field) || SapDesign.NotShown(table, field, text)) : !Proven(table, field)) NotProven($"{table[..1]}{table[1..].ToLowerInvariant()}, {name}: {field} {text}");
         }
     }

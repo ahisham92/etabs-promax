@@ -1670,7 +1670,13 @@ public static class EngineRun
                 ? Same(sap)
                 : Same(CsiProMax.ProgramFiles.EdbSave.Save(source, model, copy));
             // Nothing for the file itself, only design settings kept beside it (SapKept): the file goes as it is, and the run puts them in.
-            if (sap is { Written: false, Refused.Count: 0, Kept.Count: > 0 }) { File.Copy(source, copy, true); return (copy, [$"{Path.GetFileName(source)} holds the rest of the model; {SapKept.Names(sap.Kept)} go{(sap.Kept.Count == 1 ? "es" : "")} into {program.Name} through its own tables."]); }
+            if (sap is { Written: false, Refused.Count: 0, Kept.Count: > 0 }) 
+            {
+                File.Copy(source, copy, true);
+                // The targets that never go in are said once the settings are put in (SapDesignAtRun).
+                var go = sap.Kept.Where(k => !SapKept.IsDesignTarget(k.Table)).ToList();
+                return (copy, go.Count == 0 ? [] : [$"{Path.GetFileName(source)} holds the rest of the model; {SapKept.Names(go)} go{(go.Count == 1 ? "es" : "")} into {program.Name} through its own tables."]);
+            }
             if (r.Written && !NoPanels(program, copy)) return (null, ["The slab panels could not be taken out of the run's copy, so the model goes in as its text file."]);
             if (r.Written) return (copy, [$"The Engine wrote {r.Edits.Count} change(s) into a copy of {Path.GetFileName(source)} itself: {string.Join("; ", r.Edits.Take(8))}{(r.Edits.Count > 8 ? " ..." : "")}{OfflineEtabs.UnprovenSaid(sap?.NotProven, program.Name)}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(r.Edits, program.Name, r.Unproven)}"]);
             return (null, r.Refused.Count == 0 ? [] : [$"The Engine could not write every change into {Path.GetFileName(source)} itself ({string.Join("; ", r.Refused.Take(4))}{(r.Refused.Count > 4 ? " ..." : "")}), so the model goes in as its text file."]);
