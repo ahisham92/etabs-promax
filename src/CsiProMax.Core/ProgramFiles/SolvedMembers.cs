@@ -34,7 +34,7 @@ public sealed class SolvedMembers
     /// </summary>
     public sealed record ShellSection(string Name, int Material, double Thickness, double BendingThickness, double[] Modifiers, double WeightPerArea, string? Why, bool Thick = false, double Shear13 = 1, double Shear23 = 1);
 
-    public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown }
+    public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point }
 
     /// <summary>
     /// A load on an element: its 0-based pattern, its direction (local when <see cref="Global"/> is false: 0, 1, 2 for
@@ -42,8 +42,18 @@ public sealed class SolvedMembers
     /// </summary>
     public sealed record Load(LoadKind Kind, int Pattern, bool Global, int Axis, double[] Values, double[] At);
 
-    /// <summary>A frame element: joints (0-based), section, axis angle, output segments, end offsets and loads.</summary>
-    public sealed record Frame(string Name, int I, int J, int Section, double Angle, int Segments, bool Beam, double OffsetI, double OffsetJ, Load[] Loads, string? Why);
+    /// <summary>
+    /// A frame element: joints (0-based), section, axis angle, output segments, end offsets and loads.
+    /// <see cref="Rigid"/> is how much of each offset does not bend (0 to 1); <see cref="Springs"/> what holds each end to
+    /// its joint along and about axes 1, 2 and 3 (I's six, then J's; infinity where it is fixed, 0 where it is let go),
+    /// null when it is fixed all round; <see cref="Let"/> that the record says an end is not fixed all round, before it is known how.
+    /// </summary>
+    public sealed record Frame(string Name, int I, int J, int Section, double Angle, int Segments, bool Beam, double OffsetI, double OffsetJ, Load[] Loads, string? Why)
+    {
+        public double Rigid { get; init; }
+        public double[]? Springs { get; init; }
+        public bool Let { get; init; }
+    }
 
     /// <summary>A shell element: 3 or 4 joints round its edge, section, local axes (9 values; null for the global ones) and loads.</summary>
     public sealed record Shell(string Name, int[] Joints, int Section, double[]? Axes, Load[] Loads, string? Why);
@@ -63,6 +73,45 @@ public sealed class SolvedMembers
     /// hold a wall's corner as well (Ahmed's large model, 2026-12-23: 4,741 wall elements differed until they counted).
     /// </summary>
     public bool[] Framed { get; private set; } = [];
+
+    /// <summary>
+    /// The kinds of record in the file that none of the files proven so far has (tendons, springs of a kind not met):
+    /// what they do to the elements round them is not known, so a SAFE run with one checks every load case.
+    /// </summary>
+    public List<int> Unmet { get; } = [];
+    private static readonly HashSet<int> Met = [0xBB80, TagJoint, 0x4A39, 0x1B5A, TagFrame, TagShell, 0x1B5B, TagPattern, TagMaterial, TagSection, TagShellSection];
+
+    private const string Released = "it has end releases or a spring at its end";
+
+    /// <summary>
+    /// Fills in the end releases of the elements whose record says they have some, from what the model itself has for the
+    /// frame: how the record writes them is not known (no analysed file with one has been seen), only that it does. A frame cut by the mesh
+    /// has them at its own two ends, so on its first piece and its last. An element that says it has some, and whose frame
+    /// is not known or has none there, is left to the program.
+    /// </summary>
+    /// <param name="ends">A frame object's twelve springs by its name in the program (see <see cref="Frame.Springs"/>), or null.</param>
+    /// <returns>How many elements it was filled in for.</returns>
+    public int GiveReleases(Func<string, double[]?> ends)
+    {
+        static (string Object, int Piece) Of(string name) => name.LastIndexOf('-') is > 0 and var at && int.TryParse(name.AsSpan(at + 1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? (name[..at], n) : (name, 0);
+        var last = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (_, f) in Frames) { var (o, n) = Of(f.Name); last[o] = Math.Max(last.GetValueOrDefault(o), n); }
+        var filled = 0;
+        for (var k = 0; k < Frames.Count; k++)
+        {
+            var (index, f) = Frames[k];
+            if (!f.Let) continue;
+            // a frame that is not cut can have a dash in a name of its own
+            var (o, n) = Of(f.Name);
+            var whole = ends(f.Name);
+            if (whole is null && n == 0 || (whole ?? ends(o)) is not { Length: 12 } all) continue;
+            var own = all.Select((s, i) => whole is not null || (i < 6 ? n == 1 : n == last[o]) ? s : double.PositiveInfinity).ToArray();
+            if (own.All(double.IsPositiveInfinity) || own.Any(s => !(s >= 0))) continue;
+            Frames[k] = (index, f with { Springs = own, Let = false, Why = null });
+            filled++;
+        }
+        return filled;
+    }
 
     private const int TagJoint = 0x2AF9, TagFrame = 0x1B59, TagShell = 0x1B60, TagPattern = 0x1F41, TagSection = 0x2329, TagShellSection = 0x232B, TagMaterial = 0x232D;
     private const int LoadSelfWeight = 6003, LoadTemperature = 6004, LoadDistributed = 6007, LoadArea = 6011;
@@ -100,6 +149,8 @@ public sealed class SolvedMembers
     {
         var lists = Lists(b);
         List<(int At, int Size)> Of(int tag) => lists.GetValueOrDefault(tag) ?? [];
+
+        Unmet.AddRange(lists.Keys.Where(t => !Met.Contains(t)).Order());
 
         var joints = Of(TagJoint);
         if (joints.Count == 0) throw new InvalidDataException("No joints were found in the analysis model file.");
@@ -260,11 +311,17 @@ public sealed class SolvedMembers
         // six fixities (333 each), the output segments, six again and their partial fixities (none), the beam flag, end
         // offsets and rigid zone factor, then nothing up to -1 and 1
         if (r + 153 > end || !older && I32(b, r) != 6) return No("its record is not laid out as expected");
-        for (var k = 0; k < 6 && !older; k++) if (I32(b, r + 4 + 4 * k) != 333) return No("it has end releases or a spring at its end");
+        // How a release is written is not known, only that it is one: the model says which (GiveReleases).
+        var let = false;
+        for (var k = 0; k < 6 && !older; k++) if (I32(b, r + 4 + 4 * k) != 333) let = true;
         var segments = I32(b, r + 28);
-        if (I32(b, r + 32) != 6 || !Zero(b, r + 36, 28) || b[r + 64] > 1) return No("it has end releases or a spring at its end");
+        if (I32(b, r + 32) != 6 || b[r + 64] > 1) return No(Released);
+        if (!Zero(b, r + 36, 28)) let = true;
         double oi = F64(b, r + 65), oj = F64(b, r + 73);
-        if (!Zero(b, r + 81, 48) || F64(b, r + 129) != -1 || F64(b, r + 137) != 1 || !Zero(b, r + 145, 8)) return No("it has rigid end zones, or its stiffness is offset from its joints");
+        // The rigid zone factor comes after the two offsets, as in the program's own form and its API (0 in every file seen
+        // so far); anything else there is not known.
+        var rigid = F64(b, r + 81);
+        if (!(rigid >= 0 && rigid <= 1) || !Zero(b, r + 89, 40) || F64(b, r + 129) != -1 || F64(b, r + 137) != 1 || !Zero(b, r + 145, 8)) return let ? No(Released) : No("it has rigid end zones, or its stiffness is offset from its joints");
         if (segments is < 1 or > 10_000 || !(oi >= 0 && oj >= 0)) return No("its record is not laid out as expected");
         // Then what the section's rebar takes on a concrete column (E, half of it, fy), or nothing: neither is stiffness.
         var p = r + 153;
@@ -291,10 +348,21 @@ public sealed class SolvedMembers
                     for (var k = 0; k < c; k++) { v[k] = F64(b, t + 24 + 8 * k); x[k] = F64(b, t + 28 + 8 * c + 8 * k); }
                     list.Add(new(dir == 14 ? LoadKind.Moment : LoadKind.Force, pattern, dir > 20, dir == 14 ? 0 : dir % 10 - 1, v, x));
                     break;
-                default: return No("it has a load of a kind not read yet");
+                default:
+                    // Point forces: no analysed file with one has been seen. A list of its own tag laid out as the
+                    // distributed ones are, values then places along the length, is taken for them, and its load cases are
+                    // checked against the program apart from the others (SolvedResults.PointsOf).
+                    if (tag is <= 6000 or >= 6100 or LoadArea || kind != 1 || dir is not ((>= 11 and <= 13) or (>= 21 and <= 23)) || n < 28) return No("it has a load of a kind not read yet");
+                    var q1 = I32(b, t + 20);
+                    if (q1 is < 1 or > 1000 || n != 28 + 16 * q1 || I32(b, t + 24 + 8 * q1) != q1) return No("it has a load of a kind not read yet");
+                    var pv = new double[q1]; var px = new double[q1];
+                    for (var k = 0; k < q1; k++) { pv[k] = F64(b, t + 24 + 8 * k); px[k] = F64(b, t + 28 + 8 * q1 + 8 * k); }
+                    if (px.Any(x => !(x >= 0 && x <= 1)) || pv.Any(x => !double.IsFinite(x))) return No("it has a load of a kind not read yet");
+                    list.Add(new(LoadKind.Point, pattern, dir > 20, dir % 10 - 1, pv, px));
+                    break;
             }
         }
-        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], null);
+        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], let ? Released : null) { Rigid = rigid, Let = let };
     }
 
     private Shell ReadShell(byte[] b, int at, int size)

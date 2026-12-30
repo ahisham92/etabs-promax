@@ -19,7 +19,7 @@ namespace CsiProMax.Assistant.Tools;
 /// class it has (a plain one, one with temperature, one with steps, the modes). Until that is done the values are said to be not
 /// proven yet; a call or class that differs is taken out and read from the program as before; up to
 /// <see cref="MostRest"/> elements that differ are read from the program for every load case instead.
-/// What cannot be worked out (spectra, modes, histories, nonlinear cases, layered shells, releases) stays with
+/// What cannot be worked out (spectra, histories, nonlinear cases, layered shells) stays with
 /// the program, load case by load case.
 ///
 /// Kept in the results folder as <see cref="FileName"/>, so the results show after the program is closed.
@@ -80,7 +80,7 @@ internal sealed class SolvedResults
     /// <summary>The calls whose rows with steps go object by object (all of an object's largest, then its smallest), not element by element.</summary>
     private readonly HashSet<string> _byObject = new(StringComparer.Ordinal) { "FrameForce" };
     private readonly bool _heatFrames, _heatShells;
-    private readonly HashSet<int> _heatFramePatterns = [], _heatShellPatterns = [], _pressedPatterns = [];
+    private readonly HashSet<int> _heatFramePatterns = [], _heatShellPatterns = [], _pressedPatterns = [], _pointPatterns = [];
     private readonly Dictionary<string, int> _frameAt = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (SolvedFrames Frames, double[][]? Start)> _starts = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
@@ -94,7 +94,7 @@ internal sealed class SolvedResults
         for (var k = 0; k < m.Frames.Count; k++)
         {
             _frameAt.TryAdd(m.Frames[k].Frame.Name, k);
-            foreach (var l in m.Frames[k].Frame.Loads) if (l.Kind == SolvedMembers.LoadKind.Temperature) _heatFramePatterns.Add(l.Pattern);
+            foreach (var l in m.Frames[k].Frame.Loads) if (l.Kind == SolvedMembers.LoadKind.Temperature) _heatFramePatterns.Add(l.Pattern); else if (l.Kind == SolvedMembers.LoadKind.Point) _pointPatterns.Add(l.Pattern);
         }
         foreach (var s in m.Shells) foreach (var l in s.Loads) if (l.Kind == SolvedMembers.LoadKind.Temperature) _heatShellPatterns.Add(l.Pattern); else if (l.Kind == SolvedMembers.LoadKind.Unknown) _pressedPatterns.Add(l.Pattern);
         _flat = m.Shells.Select(s => (s.Name, Sine: Corner(m, s.Joints))).Where(s => s.Sine < Flat).OrderBy(s => s.Sine).Select(s => s.Name).ToList();
@@ -127,10 +127,11 @@ internal sealed class SolvedResults
 
     /// <summary>
     /// Whether every load case is set against the program's own numbers, not one of each kind: for a SAFE version until a
-    /// model of it is proven. The first is checked before anything is shown, the others say they are not proven until theirs is, and
+    /// model of it is proven, and for SAFE 20.1 on a model with something in it none of the proven ones has (tendons;
+    /// <see cref="SolvedMembers.Unmet"/>). The first is checked before anything is shown, the others say they are not proven until theirs is, and
     /// one that differs sends the whole call back to the program.
     /// </summary>
-    internal bool EachCase => IsSafe(_edb) && !_safe201;
+    internal bool EachCase => IsSafe(_edb) && (!_safe201 || _m.Unmet.Count > 0);
 
     /// <summary>With <see cref="EachCase"/>, the calls a load case was found the same for that has more than zeros in it.</summary>
     private readonly HashSet<string> _shown = new(StringComparer.Ordinal);
@@ -169,7 +170,47 @@ internal sealed class SolvedResults
         var loads = new Dictionary<string, List<(string, double)>?>(StringComparer.Ordinal);
         foreach (var c in cases) loads[c] = LoadsOf(link, c);
         var info = link.Info();
-        return Open(edb, folder, cases, loads, info.Force, info.Length, out why);
+        var made = Open(edb, folder, cases, loads, info.Force, info.Length, out why);
+        made?.AskReleases(link);
+        return made;
+    }
+
+    /// <summary>The twelve end springs of each frame that has releases, by its name, in the files' own units (<see cref="SolvedMembers.Frame.Springs"/>).</summary>
+    private Dictionary<string, double[]> _releases = new(StringComparer.Ordinal);
+
+    /// <summary>How long the run asks the program for the releases of its frames; the elements not asked for by then stay with the program.</summary>
+    internal static TimeSpan ReleaseTime { get; set; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// The end releases and partial fixity of the frames whose elements say they have some, asked of the program frame by
+    /// frame: the analysis file's own way of writing them has not been seen (Ahmed 2026-12-30). Its three programs give them alike.
+    /// </summary>
+    private void AskReleases(ICsiLink link)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        // a piece "12-3" is of frame "12"; a frame that is not cut, with a dash in its own name, is asked for by it when there is no such frame
+        foreach (var names in _m.Frames.Where(f => f.Frame.Let).GroupBy(f => f.Frame.Name.LastIndexOf('-') is > 0 and var dash ? f.Frame.Name[..dash] : f.Frame.Name, f => f.Frame.Name))
+        {
+            if (watch.Elapsed > ReleaseTime) break;
+            JsonObject? Ask(string n) => CsiTools.Try(link, "read a frame's releases", "FrameObj.GetReleases", CsiTools.D(("Name", n)));
+            JsonObject? got;
+            var name = names.Key;
+            try { got = Ask(name); if (got is null && names.Count() == 1 && names.First() != name) got = Ask(name = names.First()); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.Reflection.TargetInvocationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { break; }
+            if (got is null) continue;
+            var springs = new double[12];
+            var whole = true;
+            for (var end = 0; end < 2 && whole; end++)
+            {
+                var let = CsiTools.Names(got, end == 0 ? "II" : "JJ");
+                var stiff = (ApiCall.Value(got, end == 0 ? "StartValue" : "EndValue") as JsonArray ?? []).Select(ApiCall.Number).ToList();
+                if (let.Count < 6 || stiff.Count < 6) { whole = false; break; }
+                // a spring along the member is force over length, one about it force times length: into the files' units
+                for (var k = 0; k < 6; k++) springs[6 * end + k] = !let[k].Equals("true", StringComparison.OrdinalIgnoreCase) ? double.PositiveInfinity : k < 3 ? stiff[k] * _length / _force : stiff[k] / (_force * _length);
+            }
+            if (whole) _releases[name] = springs;
+        }
+        if (_releases.Count > 0) _m.GiveReleases(n => _releases.GetValueOrDefault(n));
     }
 
     /// <summary>
@@ -235,6 +276,8 @@ internal sealed class SolvedResults
                     ["rest"] = new JsonArray(_rest.GetValueOrDefault(c, []).Select(e => (JsonNode)e).ToArray()), ["by_object"] = _byObject.Contains(c), ["differ"] = _differ.GetValueOrDefault(c), ["times"] = _times.GetValueOrDefault(c, 1), ["shown"] = _shown.Contains(c),
                 };
             var o = new JsonObject { ["version"] = Version, ["model"] = Path.GetFileName(_edb), ["force"] = _force, ["length"] = _length, ["cases"] = cases, ["calls"] = calls, ["ties"] = _way.Ties, ["thick"] = (int)_way.Thick, ["early"] = _early };
+            // -1 for an end that is fixed: JSON has no word for endless
+            if (_releases.Count > 0) o["releases"] = new JsonObject(_releases.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)new JsonArray(x.Value.Select(v => (JsonNode)(double.IsPositiveInfinity(v) ? -1 : v)).ToArray()))));
             var file = Path.Combine(_folder, FileName);
             File.WriteAllText(file + ".part", o.ToJsonString());
             NumericResults.MoveIn(file + ".part", file);
@@ -267,6 +310,11 @@ internal sealed class SolvedResults
                 if (Open(edb, folder, NumericResults.Index(folder)?.Cases ?? [.. loads.Keys], loads, "N", "m", out _) is not { } made) return null;
                 made = new SolvedResults(made._y, made._m, folder, made._cases, loads, o["force"]!.GetValue<double>(), o["length"]!.GetValue<double>()) { _edb = edb, _written = at, _early = o["early"]?.GetValue<bool>() == true };
                 made._way = (o["ties"]?.GetValue<bool>() ?? made._way.Ties, (ThickPlate.Way)(o["thick"]?.GetValue<int>() ?? 0));
+                if (o["releases"] is JsonObject { Count: > 0 } releases)
+                {
+                    made._releases = releases.ToDictionary(x => x.Key, x => ((JsonArray)x.Value!).Select(v => v!.GetValue<double>() is var s && s < 0 ? double.PositiveInfinity : s).ToArray(), StringComparer.Ordinal);
+                    made._m.GiveReleases(n => made._releases.GetValueOrDefault(n));
+                }
                 foreach (var (call, v) in o["calls"] as JsonObject ?? [])
                 {
                     made._calls[call] = (v!["classes"] as JsonObject ?? []).ToDictionary(x => x.Key, x => x.Value!.GetValue<string>(), StringComparer.Ordinal);
@@ -284,8 +332,17 @@ internal sealed class SolvedResults
 
     // ---- what can be worked out ----
 
-    /// <summary>The class a load case is checked by, for a call: its kind, and with <see cref="EachCase"/> its own name too; null when the call does not come this way for it.</summary>
-    internal string? ClassOf(string call, string loadCase) => KindOf(call, loadCase) is { } kind ? EachCase ? $"{kind}: {loadCase}" : kind : null;
+    /// <summary>
+    /// The class a load case is checked by, for a call: its kind, and with <see cref="EachCase"/> its own name too; null
+    /// when the call does not come this way for it. A frame's point loads make a class of their own: how the analysis
+    /// file writes them is taken from its other loads, so a load case without one says nothing of them.
+    /// </summary>
+    internal string? ClassOf(string call, string loadCase) => KindOf(call, loadCase) is not { } kind ? null : kind == ModesOf ? kind : EachCase ? $"{kind}: {loadCase}" : HasPoints(call, loadCase) ? kind + PointsOf : kind;
+
+    internal const string PointsOf = " with point loads";
+
+    private bool HasPoints(string call, string loadCase) => _pointPatterns.Count > 0 && call.StartsWith("Frame", StringComparison.Ordinal) && _y.Case(loadCase) is { } c
+        && Enumerable.Range(0, c.Steps).Any(s => Factors(loadCase, c, s) is { } z && _pointPatterns.Any(p => z[p] != 0));
 
     /// <summary>What kind of load case it is for a call (plain, temperature, steps, modes); null when the call does not come this way for it.</summary>
     /// <summary>A linear static load case of one step; and the modes.</summary>
@@ -330,11 +387,11 @@ internal sealed class SolvedResults
         {
             EtabsY.CaseKind.LinearStatic when c.Steps == 1 => Plain,
             EtabsY.CaseKind.LinearMultiStep => Steps,
-            // its API gives the first mode only, so the others could not each be checked
-            EtabsY.CaseKind.Modal when !EachCase => ModesOf,
+            // the program's API gives the first mode only, so that is the one checked, for a SAFE version not proven too
+            EtabsY.CaseKind.Modal => ModesOf,
             _ => null,
         };
-        if (c.Kind == EtabsY.CaseKind.Modal) return !EachCase && StartOf(c) is not null ? ModesOf : null;
+        if (c.Kind == EtabsY.CaseKind.Modal) return StartOf(c) is not null ? ModesOf : null;
         if (c.Kind is not (EtabsY.CaseKind.LinearStatic or EtabsY.CaseKind.LinearMultiStep) || c.Kind == EtabsY.CaseKind.LinearStatic && c.Steps != 1) return null;
         for (var s = 0; s < c.Steps; s++) if (Factors(loadCase, c, s) is null) return null;
         if (StartOf(c) is null) return null;
