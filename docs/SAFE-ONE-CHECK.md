@@ -49,6 +49,7 @@ One PC proves its own version. A second PC with another version proves that one 
 | `large` | A 200 x 200 m slab on 676 columns | Only how long SAFE takes to give each result | any |
 | `design-settings` | A small model for each of 17 slab design codes, with every setting changed by CSI ProMax; the two ratios of Chinese 2010 set by SAFE | The settings are read as they were written, and where the two ratios sit | any |
 | `forms` | A model with the options of SAFE's forms as CSI ProMax writes them, as .FDB and .f2k; the preferences of a new model; the same options made by SAFE on a copy of `PT-SL` | Strip and slab design overwrites, tendons, hyperstatic and Ritz cases, concrete L and tee, channel | any |
+| `renamed` | `thin` with every definition renamed by CSI ProMax in one save (the names end with -R), then everything unused deleted in one save | SAFE opens them, each object keeps its section, and `thin` gives its own results. The file is SAFE 20.1's: how CSI ProMax writes this into a SAFE 22.7 file stays not proven | any |
 | `single-changes` | `thin` saved by this SAFE, then one change a file: a pattern, a combination, a thickness, an E, a beam, a floor, a section, a load, a support, a floor deleted; and it analysed, then unlocked | What CSI ProMax must write into a SAFE 20.3 file | **20.3 or newer** |
 | `spectrum` | A response spectrum case, exported by SAFE as .f2k | How SAFE writes that case, if it lets one be made | any |
 
@@ -77,6 +78,8 @@ Send the pictures and the saves with the zip.
   `Chinese 2010 saved by SAFE.FDB` for the place of the two ratios. The files are made again by the test "the files of the one SAFE check".
 - Text files: the tables of each model in `run-by-text` against its `run <name>.txt`, whether DConS1 kept Is Auto Yes, and its `numeric results.txt` against that
   of `thick`, `thin` and `soil`.
+- Renamed: the tables of each file in `renamed` hold only names with -R and, in the cleaned ones, nothing unused; the `numeric results.txt` is that of `thin`
+  with -R on the load cases. Made with the test "clean up: renames and deletes" of pull request 1267, on `thin.FDB`.
 - Forms: the tables of our .FDB and .f2k against what was written, and `made by SAFE.FDB` for where SAFE keeps each option. What the log says SAFE refused
   stays not proven.
 - `by hand 2.FDB`: the Engine opens it and reads the same values as `by hand 2.f2k`.

@@ -16,7 +16,7 @@ public static class SafeCheck
     public const string Script = "check-safe-results.ps1";
 
     /// <summary>What the check needs beside it: each is a resource of this program, named "CsiProMax.safe-check." and the file's name.</summary>
-    public static readonly string[] Files = [Script, "safe-solved-models.zip", "safe-run-files.zip", "safe-design-files.zip", "safe-forms-files.zip"];
+    public static readonly string[] Files = [Script, "safe-solved-models.zip", "safe-run-files.zip", "safe-design-files.zip", "safe-forms-files.zip", "safe-rename-files.zip"];
 
     /// <summary>The zip to send back, in Downloads, where the script leaves it.</summary>
     public const string Answer = "CSI ProMax SAFE check.zip";

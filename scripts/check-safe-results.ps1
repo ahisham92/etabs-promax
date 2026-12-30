@@ -491,6 +491,25 @@ function RunTexts {
     Api "save" { $m.File.Save((Join-Path $files "$name, analysed by SAFE.FDB")) } | Out-Null
   }
 }
+# Many names changed in one save, then everything unused deleted in one save, by CSI ProMax (pull request 1267). Both are "thin", our slab
+# of SAFE 20.1: each of its results must be the slab's own.
+function Renamed {
+  Say "renamed : many definitions renamed by CSI ProMax, then the unused ones deleted, opened by SAFE"
+  $files = Join-Path (Join-Path $root "renamed") "tables"; New-Item -ItemType Directory $files | Out-Null
+  if (-not (Files "safe-rename-files.zip" $files)) { return }
+  foreach ($one in Get-ChildItem $files -Filter "*.FDB" | Sort-Object Name) {
+    $name = $one.BaseName
+    Say "  $name"
+    if ((Api "open" { $m.File.OpenFile($one.FullName) }) -ne 0) { continue }
+    Api "units" { $m.SetPresentUnits([SAFEv1.eUnits]::kN_m_C) } | Out-Null
+    Tables $files "tables of $name"
+    Api "save" { $m.File.Save((Join-Path $files "$name, saved by SAFE.FDB")) } | Out-Null
+    Api "run all cases" { $m.Analyze.SetRunCaseFlag("", $true, $true) } | Out-Null
+    if ((Api "analysis" { $m.Analyze.RunAnalysis() }) -ne 0) { continue }
+    $to = Join-Path $files "$name results"; New-Item -ItemType Directory $to | Out-Null
+    Numeric $to $false
+  }
+}
 # Changes one at a time, each made by SAFE from the same base and saved alone: what CSI ProMax writes into a file of SAFE 20.3 is set beside them.
 function OneChange([string]$files, [string]$base, [string]$what, [scriptblock]$change) {
   if ((Api "open the base" { $m.File.OpenFile($base) }) -ne 0) { return }
@@ -686,6 +705,7 @@ try {
   }
   DesignSettings
   RunTexts
+  Renamed
   Forms
   SingleChanges
   Spectrum
