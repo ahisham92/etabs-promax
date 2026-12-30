@@ -733,6 +733,7 @@ public static class CsiTools
             default: throw new ToolInputException("'action' is fields, read, add, update or delete.");
         }
 
+        EditableTables.NoDesignTargets(e, table.Key);
         // A refused apply must not cost the model its table: SAP2000 26 refused an update of "Load Pattern Definitions"
         // and the scratch model was left with no load patterns at all (0.4.22 field test). The edit is cancelled, the
         // table read back, and the rows as they were put back when any are gone.

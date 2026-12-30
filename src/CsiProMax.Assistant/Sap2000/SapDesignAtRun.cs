@@ -44,7 +44,7 @@ public static class SapDesignAtRun
         var own = tables.Where(t => t.Key.StartsWith("MATERIAL PROPERTIES 05", StringComparison.OrdinalIgnoreCase)).ToDictionary(t => t.Key, t => t.Value.Select(r => r.GetValueOrDefault("Material") ?? "").ToList(), StringComparer.OrdinalIgnoreCase);
         foreach (var k in SapKept.TakeOut(tables))
         {
-            if (items.Contains(k) || SapKept.IsTarget(k)) continue;
+            if (items.Contains(k) || SapKept.IsTarget(k) || SapKept.IsDesignTarget(k.Table)) continue;
             // SAP2000 works these two out itself (its field list has them as not importable): a concrete's code from the code's own table, a soil's
             // option from its points. A code given with no values of its own still needs its row there.
             if (k.Field == "StrainOpt") continue;
@@ -61,6 +61,11 @@ public static class SapDesignAtRun
         }
         return items;
     }
+
+    /// <summary>The steel design targets of the model, which are never sent (SapKept.IsDesignTarget); null when it has none.</summary>
+    internal static string? DesignTargetsSaid(Dictionary<string, List<Dictionary<string, string>>> tables) =>
+        SapKept.TakeOut(tables.ToDictionary(t => t.Key, t => t.Value.Select(r => new Dictionary<string, string>(r, r.Comparer)).ToList(), StringComparer.OrdinalIgnoreCase)).Where(k => SapKept.IsDesignTarget(k.Table)).ToList() is { Count: > 0 } targets
+            ? $"Not put into SAP2000, as {SapKept.DesignTargetsWhy}: {SapKept.Names(targets)}. Type them in SAP2000's own form if its steel design needs them; the analysis results do not depend on them." : null;
 
     const string Mechanical = "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES";
 
@@ -85,7 +90,9 @@ public static class SapDesignAtRun
                 if (!taken) again.Remove(kind);
             }
             var targets = tables.GetValueOrDefault("JOINT COORDINATES")?.Count(r => r.GetValueOrDefault("TargetGX") is { Length: > 0 }) ?? 0;
+            var typed = DesignTargetsSaid(tables); // before ToPut, which takes the rows out
             Put(link, ToPut(tables, again), said);
+            if (typed is not null) said.Add(typed);
 // The Engine's own Analyze > Modify Undeformed Geometry has moved the joints towards them, and the moved joints are in the file (2026-12-30).
             var shaped = tables.GetValueOrDefault("JOINT COORDINATES")?.Exists(r => r.GetValueOrDefault("TargetCase") is { Length: > 0 } && r.GetValueOrDefault("OriginalGX") is { Length: > 0 }) == true;
             if (targets > 0) said.Add(shaped ? $"The model was run in the shape Analyze > Modify Undeformed Geometry gave it for the target position{(targets == 1 ? "" : "s")} of {targets} joint{(targets == 1 ? "" : "s")}. Use it again if the loaded shape is not close enough yet."
