@@ -32,6 +32,7 @@ the way in.
 | `Tools/ResultTools.cs`, `DesignResults.cs`, `SlabTables.cs`, `StabilityTools.cs`, `Pack*.cs`, `Readable.cs`, `Verdict.cs` | Results, design ratios, checks, the review pack | `results-review-pack` |
 | `Tools/EngineRun.cs`, `RunMonitor.cs`, `SapFreshProcess.cs`, `Etabs/StatusBarText.cs` | The Engine's Analyze > Run | `engine-run` |
 | `Tools/ModelerTools.cs`, `HandModel.cs`, `HandTools.cs`, `Drawing.cs` | The Modeler and modelling by hand | `modeler-viewer` |
+| `Tools/CleanUpTools.cs` (Core `Model/ModelCompare.cs`, `UnusedDefinitions.cs`, `RenameMany.cs`, `NamePlaces.cs`) | Compare two model files, delete what nothing uses, rename many at once (Engine Commands, Ctrl+Alt+E) | `modeler-viewer` |
 | `Tools/GeoProMaxTools.cs` | Soil pressures out, springs in (GeoProMax) | `safe-adapter` |
 | `Packs/` | Packs made by themselves (`AutoPack`), the watcher (`--packs`, opt-in) | `results-review-pack` (watcher: `addon-stability`) |
 | `Safe/` | SAFE's own tools, prompt, pack, .f2k probe and rebuild, field steps | `safe-adapter` |

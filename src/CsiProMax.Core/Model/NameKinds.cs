@@ -41,10 +41,11 @@ public static class NameKinds
     };
 
     /// <summary>The kinds a program has and whose names its own file takes: SAP2000 has no piers, diaphragm names or named springs, SAFE no
-    /// piers, diaphragms or functions of its own (ToolPrograms), and cable sections and solid properties are SAP2000's.</summary>
+    /// piers, diaphragms or functions of its own (ToolPrograms), and cable sections and solid properties are SAP2000's.
+    /// SAP2000's functions are renamed one at a time in their own form: its text has the first ones twice, and many at once lost them.</summary>
     public static NameKind For(string target) => target switch
     {
-        ProgramOptions.Sap2000 => NameKind.Material | NameKind.Frame | NameKind.Shell | NameKind.Tendon | NameKind.Cable | NameKind.Solid | NameKind.Pattern | NameKind.Case | NameKind.Combo | NameKind.Group | NameKind.Function,
+        ProgramOptions.Sap2000 => NameKind.Material | NameKind.Frame | NameKind.Shell | NameKind.Tendon | NameKind.Cable | NameKind.Solid | NameKind.Pattern | NameKind.Case | NameKind.Combo | NameKind.Group,
         ProgramOptions.Safe => NameKind.Material | NameKind.Frame | NameKind.Shell | NameKind.Tendon | NameKind.Pattern | NameKind.Case | NameKind.Combo | NameKind.Group | NameKind.PointSpring | NameKind.LineSpring | NameKind.AreaSpring,
         _ => NameKind.Material | NameKind.Frame | NameKind.Shell | NameKind.Tendon | NameKind.Pattern | NameKind.Case | NameKind.Combo | NameKind.Group | NameKind.Pier | NameKind.Spandrel | NameKind.Diaphragm | NameKind.PointSpring
             | NameKind.LineSpring | NameKind.AreaSpring | NameKind.Function,

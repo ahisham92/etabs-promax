@@ -89,6 +89,7 @@ public static class RenameMany
             cases = m.LoadCases.Select(c => c.Name).Where(map[ask.Kind].ContainsKey).ToList();
             map[NameKind.Case] = cases.ToDictionary(c => c, c => map[ask.Kind][c], StringComparer.Ordinal);
         }
+        if (ask.Kind == NameKind.Material) CsiProMax.ProgramFiles.EdbSave.ConnectionRenamed(m, map[ask.Kind]);
         var (places, left) = Give(m, map);
         return new(rows, places, cases, left.Distinct().ToList());
     }

@@ -5889,7 +5889,7 @@ const dialogs = {
       [["Select", d => { const want = new Set([...d.querySelectorAll("[data-k]:checked")].map(x => x.dataset.k)), p = panes[active]; for (const o of frames.concat(areas)) if (want.has(o.kind) && (!p || !p.vis || p.vis[o.id])) sel.add(o.id); selChanged(); }], ["Close"]], {width: 260});
   },
   keys() {
-    dialog("Mouse and Keys", `<table class="list">${[["Left click", "Select or unselect an object"], ["Left drag, left to right", "Select what lies inside the box"], ["Left drag, right to left", "Select what the box touches"], ["Right drag", "Turn the 3-D view (pans plan and elevation)"], ["Middle drag", "Pan"], ["Shift + middle drag", "Turn the 3-D view"], ["Wheel", "Zoom about the pointer"], ["Double middle click", "Restore full view"], ["Click a joint or support", "Select or unselect the joint"], ["Double click or right click an object or joint", "Its information: geometry, assignments, loads, results, design"], ["Shift + right click", "Menu for the object"], ["Right click on empty space", "Menu for the window"], ["Filter button", "Keep only some kinds of the selected objects"], ["F3", "Restore full view"], ["F4 / F6 / F8", "Undeformed / deformed shape / frame forces"], ["Page Up / Page Down", "Story up or down in plan"], ["Ctrl+T", "Tables"], ["Ctrl+A / Esc", "Select all / clear selection"], ...(window.cpmLive && program === "etabs" ? [["Ctrl+Alt+E", "Engine Commands: the Engine's own items, which the program's menus have not got"]] : [])].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("")}</table>`, [["Close"]], {width: 460});
+    dialog("Mouse and Keys", `<table class="list">${[["Left click", "Select or unselect an object"], ["Left drag, left to right", "Select what lies inside the box"], ["Left drag, right to left", "Select what the box touches"], ["Right drag", "Turn the 3-D view (pans plan and elevation)"], ["Middle drag", "Pan"], ["Shift + middle drag", "Turn the 3-D view"], ["Wheel", "Zoom about the pointer"], ["Double middle click", "Restore full view"], ["Click a joint or support", "Select or unselect the joint"], ["Double click or right click an object or joint", "Its information: geometry, assignments, loads, results, design"], ["Shift + right click", "Menu for the object"], ["Right click on empty space", "Menu for the window"], ["Filter button", "Keep only some kinds of the selected objects"], ["F3", "Restore full view"], ["F4 / F6 / F8", "Undeformed / deformed shape / frame forces"], ["Page Up / Page Down", "Story up or down in plan"], ["Ctrl+T", "Tables"], ["Ctrl+A / Esc", "Select all / clear selection"], ...(window.cpmLive ? [["Ctrl+Alt+E", "Engine Commands: the Engine's own items, which the program's menus have not got"]] : [])].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("")}</table>`, [["Close"]], {width: 460});
   },
   designSummary() {
     const man = (P && P.manifest) || {}, md = man.design || {}, notRun = md.not_run || [], unproven = md.not_proven || [];
@@ -8159,6 +8159,7 @@ const hmU = () => { const u = (hm.defs && hm.defs.units) || {}; return {f: hmFor
 // ---- menus ----
 function modelerMenus(m) {
   etnStash.items = {}; // each build hands Engine Commands its items afresh, for the model's program only
+  etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"]]);
   const s = hm.state || {}, any = sel.size > 0, fr = [...sel].some(id => (objOf(id) || {}).type === "f"), ar = [...sel].some(id => (objOf(id) || {}).type === "a");
   m.File = [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], 0, ["Save", "m:save", "Ctrl+S"], ["Save As...", "m:saveAs"], 0,
     ["Model for " + progLabel(program) + " (change)...", "m:program"], 0,
@@ -10626,17 +10627,149 @@ function drawByClicks(items) {
 // Kept on the function itself, so a menu built before this line of the page has run still has somewhere to put them.
 function etnStash(menu, items) { (etnStash.items = etnStash.items || {})[menu] = items || []; return []; }
 // SAP2000's menus hand theirs over too (Draw, 2026-12-17): SAP2000 has no Engine Extras menu either.
-const ecOn = () => etnOn() || program === "sap2000";
+// SAFE has the list too, for the commands no CSI program has (the group Model, Ahmed 2026-12-30).
+const ecOn = () => etnOn() || program === "sap2000" || program === "safe";
 function etnCommands() {
   if (!window.cpmLive || !ecOn()) return;
   menus(); // the menu builders hand etnStash the items as they stand now (greyed, ticked)
   const rows = [], walk = (list, path) => { for (const it of list || []) { if (!it) continue; if (Array.isArray(it[1])) walk(it[1], path + it[0] + " > "); else if (it[1]) rows.push({label: path + it[0], act: it[1], off: !!it[3]}); } };
-  for (const k of ["File", "Define", "Draw", "Analyze", "Design", "Detailing", "Options", "Tools"]) { const before = rows.length; walk(forProgram({x: (etnStash.items || {})[k] || []}).x, ""); rows.splice(before, 0, ...(rows.length > before ? [{group: k}] : [])); }
+  for (const k of ["Model", "File", "Define", "Draw", "Analyze", "Design", "Detailing", "Options", "Tools"]) { const before = rows.length; walk(forProgram({x: (etnStash.items || {})[k] || []}).x, ""); rows.splice(before, 0, ...(rows.length > before ? [{group: k}] : [])); }
   const html = rows.map((r, i) => r.group ? `</optgroup><optgroup label="${esc(r.group)}">` : `<option value="${i}"${r.off ? " disabled" : ""}>${esc(r.label)}${ticked(r.act) ? " (on)" : ""}</option>`).join("").replace(/^<\/optgroup>/, "") + "</optgroup>";
   const run = d => { const r = rows[+q(d, "#ecL").value]; if (!r || r.off) return false; d.close(); act(r.act); return false; };
   const d = dialog("Engine Commands", `<select id="ecL" size="18" style="width:100%;min-width:360px">${html}</select>`, [["Run", run], ["Close"]], {width: 420});
   q(d, "#ecL").ondblclick = () => run(d);
   const first = q(d, "#ecL option:not([disabled])"); if (first) first.selected = true;
+  return d;
+}
+// ---- Engine Commands > Model (Ahmed 2026-12-30): Compare Model Files, Delete Unused Sections and Materials, and Rename Many. No CSI
+// program has them, so they are in no program's menu. Each asks the Engine first (compare_models, unused_definitions,
+// preview_renames) and shows what it would do; a change is one step, so one Undo takes it back. ----
+const cuKinds = {material: "Materials", frame_section: "Frame Sections", shell_section: "Slab, Deck and Wall Sections", tendon_section: "Tendon Sections", cable_section: "Cable Sections", solid_property: "Solid Properties", load_pattern: "Load Patterns", load_case: "Load Cases",
+  combination: "Load Combinations", group: "Groups", pier: "Pier Labels", spandrel: "Spandrel Labels", diaphragm: "Diaphragms", point_spring: "Point Spring Properties", line_spring: "Line Spring Properties", area_spring: "Area Spring Properties", function: "Functions"};
+// The kinds each program's file takes new names of (NameKinds.For): SAP2000 calls the slab sections area sections and has no labels, diaphragm names or named springs.
+const cuKindsNow = () => Object.entries(cuKinds).filter(([k]) => program === "sap2000" ? !/pier|spandrel|diaphragm|spring|function/.test(k) : !/cable|solid/.test(k) && (program !== "safe" || !/pier|spandrel|diaphragm|function/.test(k)))
+  .map(([k, t]) => [k, k === "shell_section" && program === "sap2000" ? "Area Sections" : k === "shell_section" && program === "safe" ? "Slab and Wall Properties" : t]);
+const cuOne = k => (cuKindsNow().find(x => x[0] === k) || [k, cuKinds[k] || k])[1].replace(/ies$/, "y").replace(/s$/, "");
+const cuTypes = [["Model Files (*.EDB;*.SDB;*.FDB;*.e2k;*.$et;*.s2k;*.$2k;*.f2k;*.$fk;*.cpme;*.cpms;*.cpmf)", "*.EDB;*.SDB;*.FDB;*.e2k;*.$et;*.s2k;*.$2k;*.f2k;*.$fk;*.cpme;*.cpms;*.cpmf"], ["All Files (*.*)", "*.*"]];
+function cuCompare() {
+  const files = {}; // what was picked for each side: {path} or, from a browser, {file}
+  const row = (k, t) => `<span>${t}</span><input id="cu_${k}" style="min-width:330px" spellcheck="false"><button id="cu_${k}b" type="button">Browse...</button>`;
+  const d = dialog("Compare Model Files", `<fieldset><legend>First Model (before)</legend><div style="display:grid;grid-template-columns:auto 1fr auto;gap:6px;align-items:center">${row("before", "File")}</div></fieldset>
+    <fieldset><legend>Second Model (after)</legend><label style="display:block"><input type="radio" name="cuS" value="open" checked> The model open now</label><label style="display:block;margin-bottom:4px"><input type="radio" name="cuS" value="file"> Another file</label>
+    <div style="display:grid;grid-template-columns:auto 1fr auto;gap:6px;align-items:center">${row("after", "File")}</div></fieldset>`,
+    [["Compare", async f => {
+      const args = {all_names: true};
+      for (const k of ["before", "after"]) {
+        if (k === "after" && q(f, "[name=cuS]:checked").value === "open") continue;
+        const typed = q(f, "#cu_" + k).value.trim().replace(/^"|"$/g, ""), up = files[k];
+        if (up && up.file && typed === up.file.name) { args[k + "_name"] = up.file.name; args[k + "_data"] = etfB64(new Uint8Array(await up.file.arrayBuffer())); }
+        else if (typed) args[k] = typed;
+        else { formError(f, `Pick the ${k === "before" ? "first" : "second"} model file.`); return false; }
+      }
+      formError(f, ""); hmSay("Comparing the two models...");
+      const j = await hmRun("compare_models", args, true);
+      if (!j.ok) { hmSay(""); formError(f, j.error); return false; }
+      hmSay(j.result.summary); cuCompared(j.result);
+      return false;
+    }], ["Close"]], {width: 560});
+  for (const k of ["before", "after"]) q(d, `#cu_${k}b`).onclick = async () => {
+    const p = await etiOpen(k === "before" ? "First Model" : "Second Model", cuTypes, {upload: true}); if (!p) return;
+    files[k] = p; q(d, "#cu_" + k).value = p.path || p.file.name; if (k === "after") q(d, "[name=cuS][value=file]").checked = true;
+  };
+  q(d, "#cu_after").oninput = () => { q(d, "[name=cuS][value=file]").checked = true; };
+  return d;
+}
+function cuCompared(r) {
+  const words = {added: "Added", deleted: "Deleted", changed: "Changed", renamed: "Renamed"}, groups = [...new Set(r.changes.map(c => c.group))];
+  const text = c => [c.group, words[c.what] || c.what, c.names.join(", "), c.details.join("; ")];
+  const d = dialog("Compare Model Files - Changes", `<p style="margin:0 0 6px"><b>${esc(r.before)}</b> to <b>${esc(r.after)}</b>: ${esc(r.summary)} Values in ${esc(r.units)}.</p>${(r.notes || []).map(n => `<p class="note" style="margin:0 0 6px">${esc(n)}</p>`).join("")}
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:6px"><label style="margin-right:12px">Show <select id="cuG" style="width:auto"><option value="">Everything</option>${groups.map(g => `<option>${esc(g)}</option>`).join("")}</select></label>
+    ${Object.entries(words).map(([k, t]) => `<label><input type="checkbox" data-w="${k}" checked> ${t}</label>`).join("")}</div>
+    <div style="height:330px;overflow:auto;border:1px solid var(--line,#bbb)"><table class="list" id="cuT" style="width:100%;table-layout:fixed;overflow-wrap:anywhere"></table></div>
+    <details style="margin-top:6px"><summary>Totals</summary><div style="max-height:150px;overflow:auto"><table class="list"><tr><th>Item</th><th>First Model</th><th>Second Model</th></tr>${r.counts.map(c => `<tr><td>${esc(c.what)}</td><td>${c.before}</td><td>${c.after}</td></tr>`).join("")}</table></div></details>`,
+    [["Copy", () => { const t = [["Item", "Change", "Names", "Values"], ...shown().map(text)].map(x => x.map(v => String(v).replace(/[\t\n]/g, " ")).join("\t")).join("\n"); if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => hmSay("Copied the changes shown.")).catch(() => {}); return false; }], ["Close"]], {width: 860});
+  const shown = () => r.changes.filter(c => (!q(d, "#cuG").value || c.group === q(d, "#cuG").value) && q(d, `[data-w="${c.what}"]`).checked);
+  const some = (list, n, by) => list.slice(0, n).map(esc).join(by) + (list.length > n ? `${by}and ${list.length - n} more` : "");
+  const paint = () => {
+    const list = shown();
+    q(d, "#cuT").innerHTML = `<tr><th style="width:150px">Item</th><th style="width:70px">Change</th><th style="width:230px">Names</th><th>Values</th></tr>` + (list.slice(0, 1000).map(c =>
+      `<tr style="vertical-align:top"><td>${esc(c.group)}</td><td>${words[c.what] || esc(c.what)}</td><td style="white-space:normal" title="${esc(c.names.slice(0, 300).join(", "))}">${c.names.length > 1 ? `<b>${c.names.length}:</b> ` : ""}${some(c.names, 12, ", ")}</td><td style="white-space:normal">${some(c.details, 20, "<br>")}</td></tr>`).join("")
+      || `<tr><td colspan="4">${r.changes.length ? "Nothing of this kind." : "The two models are the same."}</td></tr>`) + (list.length > 1000 ? `<tr><td colspan="4">The first 1000 of ${list.length} rows. Copy takes them all.</td></tr>` : "");
+  };
+  d.querySelectorAll("#cuG, [data-w]").forEach(x => x.onchange = paint); paint();
+  return d;
+}
+async function cuUnused() {
+  hmSay("Looking for what nothing uses...");
+  const j = await hmRun("unused_definitions", {}); if (!j.ok) return;
+  hmSay("");
+  const list = j.result.unused, stays = j.result.stays || [], key = x => x.kind + "|" + x.name, at = new Map(list.map((x, i) => [key(x), i])), on = list.map(() => true);
+  const note = stays.length ? `<details style="margin-top:6px"${list.length ? "" : " open"}><summary>Unused, but staying (${stays.length})</summary><div style="max-height:110px;overflow:auto">${stays.map(x => `<div>${esc(x)}.</div>`).join("")}</div></details>` : "";
+  if (!list.length) return dialog("Delete Unused Sections and Materials", `<p style="max-width:420px">Every section and material is used in the model.</p>${note}`, [["Close"]], {width: 460});
+  const d = dialog("Delete Unused Sections and Materials", `<p style="margin:0 0 6px">Nothing in the model uses these. Take the tick off the ones to keep.</p>
+    <div style="height:340px;overflow:auto;border:1px solid var(--line,#bbb)"><table class="list" style="width:100%"><tr><th></th><th>Kind</th><th>Name</th><th>Type</th><th>Part of</th></tr>
+    ${list.map((x, i) => `<tr><td><input type="checkbox" data-i="${i}" checked></td><td>${esc(cuOne(x.kind))}</td><td>${esc(x.name)}</td><td>${esc(x.about || "")}</td><td>${(x.used_by || []).slice(0, 3).map(u => esc(u.name)).join(", ")}${(x.used_by || []).length > 3 ? " and " + (x.used_by.length - 3) + " more" : ""}</td></tr>`).join("")}</table></div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><button type="button" id="cuA">Select All</button><button type="button" id="cuN">Clear All</button><span id="cuC"></span></div>${note}`,
+    [["Delete", async f => {
+      const items = list.filter((x, i) => on[i]).map(x => ({kind: x.kind, name: x.name}));
+      if (!items.length) { formError(f, "Nothing is ticked."); return false; }
+      const r = await hmRun("delete_unused_definitions", {items}, true);
+      if (!r.ok) { formError(f, r.error); return false; }
+      setTimeout(() => hmSay(`Deleted ${items.length} unused ${items.length === 1 ? "definition" : "definitions"}. Undo brings them back.`), 0);
+    }], ["Cancel"]], {width: 640});
+  // One that a kept one is made of is kept with it (a section of a kept auto select list, the material of a kept section).
+  const settle = () => {
+    for (let again = true; again;) { again = false; list.forEach((x, i) => { if (on[i] && (x.used_by || []).some(u => at.has(key(u)) && !on[at.get(key(u))])) { on[i] = false; again = true; } }); }
+    d.querySelectorAll("[data-i]").forEach(b => { b.checked = on[+b.dataset.i]; });
+    q(d, "#cuC").textContent = `${on.filter(Boolean).length} of ${list.length} to delete`;
+  };
+  // Ticking one takes along what it is part of, as it goes only with them.
+  const tick = i => { if (on[i]) return; on[i] = true; (list[i].used_by || []).forEach(u => { if (at.has(key(u))) tick(at.get(key(u))); }); };
+  d.querySelectorAll("[data-i]").forEach(b => b.onchange = () => { if (b.checked) tick(+b.dataset.i); else on[+b.dataset.i] = false; settle(); });
+  q(d, "#cuA").onclick = () => { on.fill(true); settle(); }; q(d, "#cuN").onclick = () => { on.fill(false); settle(); };
+  settle();
+  return d;
+}
+async function cuRename() {
+  let names = [], rows = new Map(), off = new Set(), asked = 0, timer = 0;
+  const d = dialog("Rename Many", `<div style="display:grid;grid-template-columns:auto 1fr auto 1fr;gap:6px 8px;align-items:center">
+    <span>Rename</span><select id="cuK" style="grid-column:2/5">${cuKindsNow().map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join("")}</select>
+    <span>Find</span><input id="cuF" spellcheck="false"><span>Replace with</span><input id="cuR" spellcheck="false">
+    <span>Prefix</span><input id="cuP" spellcheck="false"><span>Suffix</span><input id="cuX" spellcheck="false">
+    <span></span><label style="grid-column:2/5"><input type="checkbox" id="cuM"> Match case</label></div>
+    <div style="height:300px;overflow:auto;border:1px solid var(--line,#bbb);margin-top:8px"><table class="list" id="cuT" style="width:100%"></table></div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><button type="button" id="cuA">Select All</button><button type="button" id="cuN">Clear All</button><span id="cuC"></span></div>`,
+    [["OK", f => put(f)], ["Apply", async f => { if (await put(f) !== false) { for (const x of ["cuF", "cuR", "cuP", "cuX"]) q(f, "#" + x).value = ""; await load(); } return false; }], ["Cancel"]], {width: 620});
+  const args = () => { const a = {kind: q(d, "#cuK").value, find: q(d, "#cuF").value, replace: q(d, "#cuR").value, prefix: q(d, "#cuP").value, suffix: q(d, "#cuX").value, match_case: q(d, "#cuM").checked}; if (off.size) a.names = names.filter(n => !off.has(n)); return a; };
+  const paint = () => {
+    q(d, "#cuT").innerHTML = `<tr><th style="width:26px"></th><th>Name</th><th>New Name</th><th></th></tr>` + (names.map((n, i) => { const r = rows.get(n); return `<tr${r && r.problem ? ' style="color:var(--bad,#b00020)"' : ""}><td><input type="checkbox" data-i="${i}"${off.has(n) ? "" : " checked"}></td><td>${esc(n)}</td><td>${r ? `<b>${esc(r.new_name)}</b>` : ""}</td><td>${r && r.problem ? esc(r.problem) : ""}</td></tr>`; }).join("") || `<tr><td colspan="4">The model has none.</td></tr>`);
+    const bad = [...rows.values()].filter(r => r.problem).length;
+    q(d, "#cuC").textContent = rows.size ? `${rows.size} of ${names.length} to rename${bad ? `, ${bad} cannot have the new name` : ""}` : `${names.length} in the model`;
+    d.querySelectorAll("[data-i]").forEach(b => b.onchange = () => { const n = names[+b.dataset.i]; b.checked ? off.delete(n) : off.add(n); look(); });
+  };
+  // The new names as they are typed; an answer to older text is dropped. It only reads, so it goes past the lock and the busy mark.
+  const look = async () => {
+    const a = args(), turn = ++asked; formError(d, "");
+    if (!(a.find || a.prefix || a.suffix) || a.names && !a.names.length) { rows = new Map(); paint(); return; }
+    let j; try { j = await hmPost({tool: "preview_renames", args: a}); } catch (e) { j = {ok: false, error: "The Modeler could not be reached: " + e.message}; }
+    if (turn !== asked || !d.isConnected) return;
+    rows = new Map(j.ok ? j.result.renames.map(r => [r.name, r]) : []); if (!j.ok) formError(d, j.error); paint();
+  };
+  const load = async () => {
+    off = new Set(); rows = new Map(); const turn = ++asked, j = await hmPost({tool: "preview_renames", args: {kind: q(d, "#cuK").value}}).catch(e => ({ok: false, error: e.message}));
+    if (turn !== asked || !d.isConnected) return;
+    names = j.ok ? j.result.names : []; formError(d, j.ok ? "" : j.error); paint(); await look();
+  };
+  const put = async f => {
+    clearTimeout(timer); await look();
+    if (!rows.size) { formError(f, "No name changes. Type a text to find that the names have, a prefix or a suffix."); return false; }
+    const bad = [...rows.values()].find(r => r.problem); if (bad) { formError(f, `${bad.name}: ${bad.problem}.`); return false; }
+    const j = await hmRun("rename_definitions", args(), true); if (!j.ok) { formError(f, j.error); return false; }
+    const said = j.result.done; setTimeout(() => hmSay(said.charAt(0).toUpperCase() + said.slice(1) + ". Undo takes it back."), 0);
+  };
+  for (const x of ["cuF", "cuR", "cuP", "cuX", "cuM"]) q(d, "#" + x).oninput = () => { clearTimeout(timer); timer = setTimeout(look, 200); };
+  q(d, "#cuK").onchange = load; q(d, "#cuA").onclick = () => { off = new Set(); look(); }; q(d, "#cuN").onclick = () => { off = new Set(names); look(); };
+  await load();
   return d;
 }
 document.addEventListener("keydown", e => {
@@ -13955,6 +14088,7 @@ async function modelAct(a) {
   // Not awaited: the menu returns while the file chooser waits for its answer.
   if (a === "umesh") { etiOpen("Import DXF File", [["DXF Files (*.DXF)", "*.DXF"]]).then(f => { if (f) etUserMesh(f.path); }); return; }
   if (a.startsWith("etg:")) { await hmDefs(); return etgAct(a.slice(4)); }
+  if (a.startsWith("cleanup:")) return ({compare: cuCompare, unused: cuUnused, rename: cuRename})[a.slice(8)]();
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
   if (a.startsWith("etf:")) return etfAct(a.slice(4));

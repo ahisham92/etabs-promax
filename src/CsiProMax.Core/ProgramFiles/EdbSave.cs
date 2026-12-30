@@ -1597,7 +1597,7 @@ public static partial class EdbSave
                 e.SetSafe20ConcreteCurve(m.Name, chys, csst, cfc, cult, cslope); // SAFE 20.1 only (Ehab 2026-12-06)
             });
         }
-        foreach (var m in Enumerable.Reverse(was.Materials).Where(m => now.Materials.All(w => w.Name != m.Name))) Delete(was.FrameSections.Exists(f => f.Material == m.Name) || was.ShellSections.Exists(x => x.Get("MATERIAL") == m.Name) ? InUse + 6 : 6, $"delete material {m.Name}", e => e.DeleteMaterial(m.Name));
+        foreach (var m in Enumerable.Reverse(was.Materials).Where(m => now.Materials.All(w => w.Name != m.Name))) Delete(was.FrameSections.Exists(f => f.Material == m.Name) || was.ShellSections.Exists(x => x.Get("MATERIAL") == m.Name) || SlabDefs.TendonSectionList(was).Exists(t => t.Material == m.Name) ? InUse + 6 : 6, $"delete material {m.Name}", e => e.DeleteMaterial(m.Name));
         // A material the file has, changed anywhere in its form (EdbSave.MaterialChanges.cs).
         MaterialChangePlan(was, now, names.Safe20 || names.Safe227, Do, No);
 

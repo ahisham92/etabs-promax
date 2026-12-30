@@ -432,6 +432,7 @@ public static class ModelerFieldSteps
             ctx.Refused("define_work_plane", """{"name":"CPM-WP2","points":[[0,0,0],[3,0,0],[6,0,0]]}""", "one line", "tool define_work_plane refuses three points on one line");
         }
         ctx.Refused("delete_definition", """{"kind":"frame_section","name":"CPM-C400"}""", "used by", "tool delete_definition keeps a section in use");
+        CleanUpSteps(ctx, modeler);
         foreach (var (kind, name) in new[] { ("combination", "CPM-ENV"), ("combination", "CPM-SLS"), ("load_pattern", "CPM-W"), ("frame_section", "CPM-B350"), ("shell_section", "CPM-S170"), ("material", "CPM-C45"), ("work_plane", "CPM-WP") }.Where(d => !planesRefused || d.Item1 != "work_plane"))
             ctx.Tool("delete_definition", $$"""{"kind":"{{kind}}","name":"{{name}}"}""", a => FieldContext.Expect(Done(a).StartsWith("deleted", StringComparison.Ordinal), $"{name} was not deleted: " + a.ToJsonString()), $"tool delete_definition deletes {name}");
 
@@ -451,6 +452,37 @@ public static class ModelerFieldSteps
             FieldContext.Expect(modeler.LoadPatterns().Count == before, "the test's pattern was left in the model");
             return "made, undone, redone and undone again";
         });
+    }
+
+    /// <summary>
+    /// Engine Commands > Model: Compare Model Files, Delete Unused Sections and Materials, Rename Many (Ahmed, 2026-12-30:
+    /// "add them yes"), on definitions made here, so the later steps find the model as it was.
+    /// </summary>
+    private static void CleanUpSteps(FieldContext ctx, OfflineEtabs modeler)
+    {
+        var file = Path.Combine(ctx.Folder, "CPM compare" + Path.GetExtension(CsiProMax.Model.ModelFile.PathFor("a.e2k", modeler.Model.Target)));
+        CsiProMax.Model.ModelFile.Save(modeler.Model, file);
+        ctx.Tool("compare_models", $$"""{"before":{{Q(file)}}}""", a => FieldContext.Expect(a["changes"]!.AsArray().Count == 0, "the model just saved is not the same: " + a["changes"]!.ToJsonString()), "tool compare_models finds no change in the file just saved");
+        ctx.Tool("define_material", """{"name":"CPM-UM","fc":40000,"elastic_modulus":35000000}""", null, "tool define_material, one nothing uses");
+        ctx.Tool("define_shell_section", """{"name":"CPM-US","kind":"slab","thickness":0.2,"material":"CPM-UM"}""", null, "tool define_shell_section, one nothing uses");
+        ctx.Tool("compare_models", $$"""{"before":{{Q(file)}},"all_names":true}""", a =>
+        {
+            var added = a["changes"]!.AsArray().Where(c => c!["what"]!.GetValue<string>() == "added").SelectMany(c => c!["names"]!.AsArray()).Select(n => n!.GetValue<string>()).ToList();
+            FieldContext.Expect(added.Contains("CPM-UM") && added.Contains("CPM-US"), "the material and section added are not told: " + a["changes"]!.ToJsonString());
+        }, "tool compare_models tells what was added");
+        ctx.Refused("compare_models", """{"before":"CPM no such file.e2k"}""", "no file", "tool compare_models says no to a file that is not there");
+        ctx.Tool("preview_renames", """{"kind":"shell_section","names":["CPM-US"],"suffix":"-R"}""", a => FieldContext.Expect(a["can_rename"]!.GetValue<bool>() && a["renames"]![0]!["new_name"]!.GetValue<string>() == "CPM-US-R", "the new name is not CPM-US-R: " + a.ToJsonString()), "tool preview_renames");
+        ctx.Refused("rename_definitions", """{"kind":"material","new_names":{"CPM-UM":"CPM-C45"}}""", "CPM-C45", "tool rename_definitions says no to a name that is taken");
+        ctx.Tool("rename_definitions", """{"kind":"material","find":"CPM-UM","replace":"CPM-UM2"}""", a => FieldContext.Expect(modeler.Model.ShellSections.Find(x => x.Name == "CPM-US")?.Material == "CPM-UM2", "the slab section did not take the material's new name: " + a.ToJsonString()), "tool rename_definitions carries the name to what uses it");
+        ctx.Tool("rename_definitions", """{"kind":"shell_section","names":["CPM-US"],"suffix":"-R"}""", a => FieldContext.Expect(modeler.AreaSections().Contains("CPM-US-R") && !modeler.AreaSections().Contains("CPM-US"), "CPM-US was not renamed: " + a.ToJsonString()), "tool rename_definitions, a suffix");
+        ctx.Tool("unused_definitions", "{}", a =>
+        {
+            var names = a["unused"]!.AsArray().Select(x => x!["name"]!.GetValue<string>()).ToList();
+            FieldContext.Expect(names.Contains("CPM-US-R") && names.Contains("CPM-UM2") && !names.Contains("CPM-C400"), "the list is not right: " + string.Join(", ", names));
+        }, "tool unused_definitions");
+        ctx.Refused("delete_unused_definitions", """{"items":[{"kind":"frame_section","name":"CPM-C400"}]}""", "CPM-C400", "tool delete_unused_definitions keeps a section in use");
+        ctx.Tool("delete_unused_definitions", """{"items":[{"kind":"shell_section","name":"CPM-US-R"},{"kind":"material","name":"CPM-UM2"}]}""", a =>
+            FieldContext.Expect(!modeler.AreaSections().Contains("CPM-US-R") && !modeler.Materials().Contains("CPM-UM2") && modeler.Materials().Contains("CPM-C45"), "not deleted, or too much: " + a.ToJsonString()), "tool delete_unused_definitions, only the ones named");
     }
 
     /// <summary>

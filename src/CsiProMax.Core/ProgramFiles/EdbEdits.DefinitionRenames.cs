@@ -39,29 +39,38 @@ public sealed partial class EdbEdits
         own.ExceptWith(library);
         // A material's grade is a word of its own, and may be the old name (CPM-MW1 on 00-base, 2026-12-23).
         var kept = !grade && kind == "material" && record.Field("Grade") is { Text: not null } g && own.Remove(g) ? g : null;
-        var heads = Heads().ToHashSet<Value>(ReferenceEqualityComparer.Instance);
+        var heads = nameHeads ?? Heads().ToHashSet<Value>(ReferenceEqualityComparer.Instance);
         // Not a call of it: an object's or a story's own name (floor D600 and slab property D600 on Ahmed's run copy), and a
         // case's own second name (DesignName: Dead on case Dead of 00-base).
         static bool OwnName(int section, Value v) => section is 1 or 3 or 4 && v.Name == "Name" || v.Name == "DesignName";
         // The steel connection design's concrete and steel are picked by the material's name: they follow the material.
         if (kind == "material") foreach (var picked in ConnectionMaterials(Model)) if (picked.Text == from) own.Add(picked);
-        for (var s = 1; s <= Model.SectionCount; s++)
-            if (Where(Model.Section(s), "section " + s).FirstOrDefault(x => x.Text.Text == from && !OwnName(s, x.Text) && !own.Contains(x.Text) && !ReferenceEquals(x.Text, kept) && !library.Contains(x.Text) && !heads.Contains(x.Text)) is { Text: not null } other)
-                throw Refused($"renaming {kind} {from}: its name is also written in {other.Path} of the file, and no save shows what a rename does there");
+        foreach (var (section, text, path) in nameTexts is { } known ? known.GetValueOrDefault(from) ?? [] : Written([from]).GetValueOrDefault(from) ?? [])
+            if (text.Text == from && !OwnName(section, text) && !own.Contains(text) && !ReferenceEquals(text, kept) && !library.Contains(text) && !heads.Contains(text))
+                throw Refused($"renaming {kind} {from}: its name is also written in {path} of the file, and no save shows what a rename does there");
         foreach (var v in own) SetText(v, to);
         if (kind == "tendon section") NotProven($"tendon section {from} renamed to {to}");
         Changed();
+    }
 
-        IEnumerable<Value> Heads()
-        {
-            foreach (var part in properties.Items ?? [])
-                foreach (var d in part.Items ?? []) if (d.Field("Name") is { Text: not null } n) yield return n;
-            foreach (var part in Model.Section(LoadsSection).Items ?? [])
-                foreach (var d in part.Items ?? []) if ((d.Field("Name") ?? (d.Items is { Count: > 0 } di ? di[0] : null)) is { Text: not null } n) yield return n;
-            foreach (var d in Model.Section(1).Items![DiaphragmList].Items ?? []) if (d.Field("Name") is { Text: not null } n) yield return n;
-            foreach (var part in Model.Section(GroupsSection).Items ?? [])
-                foreach (var d in part.Items ?? []) if (d.Field("Name") is { Text: not null } n) yield return n;
-        }
+    // Where the file writes the names about to change, and the heads of its definitions, looked up once for many renames: each rename walked
+    // the whole file for them, minutes for the 497 combinations of a large model (2026-12-30).
+    Dictionary<string, List<(int Section, Value Text, string Path)>>? nameTexts;
+    HashSet<Value>? nameHeads;
+
+    /// <summary>Said before many renames, with the names that change.</summary>
+    internal void AboutToRename(IEnumerable<string> names)
+    {
+        nameTexts = Written(names);
+        nameHeads = Heads().ToHashSet<Value>(ReferenceEqualityComparer.Instance);
+    }
+
+    Dictionary<string, List<(int Section, Value Text, string Path)>> Written(IEnumerable<string> names)
+    {
+        var found = names.Distinct(StringComparer.Ordinal).ToDictionary(n => n, _ => new List<(int, Value, string)>(), StringComparer.Ordinal);
+        for (var s = 1; s <= Model.SectionCount; s++)
+            foreach (var (text, path) in Where(Model.Section(s), "section " + s)) if (found.TryGetValue(text.Text!, out var list)) list.Add((s, text, path));
+        return found;
 
         static IEnumerable<(Value Text, string Path)> Where(Value v, string path)
         {
@@ -70,5 +79,17 @@ public sealed partial class EdbEdits
                     foreach (var t in Where(items[i], path + "/" + (items[i].Class ?? items[i].Name ?? i.ToString(System.Globalization.CultureInfo.InvariantCulture)))) yield return t;
             else if (v.Text is not null) yield return (v, path);
         }
+    }
+
+    IEnumerable<Value> Heads()
+    {
+        var properties = Model.Section(PropertiesSection);
+        foreach (var part in properties.Items ?? [])
+            foreach (var d in part.Items ?? []) if (d.Field("Name") is { Text: not null } n) yield return n;
+        foreach (var part in Model.Section(LoadsSection).Items ?? [])
+            foreach (var d in part.Items ?? []) if ((d.Field("Name") ?? (d.Items is { Count: > 0 } di ? di[0] : null)) is { Text: not null } n) yield return n;
+        foreach (var d in Model.Section(1).Items![DiaphragmList].Items ?? []) if (d.Field("Name") is { Text: not null } n) yield return n;
+        foreach (var part in Model.Section(GroupsSection).Items ?? [])
+            foreach (var d in part.Items ?? []) if (d.Field("Name") is { Text: not null } n) yield return n;
     }
 }

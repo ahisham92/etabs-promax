@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using CsiProMax.Assistant.Etabs;
+using CsiProMax.E2k;
 using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 
@@ -40,12 +41,19 @@ public static class CleanUpTools
             """{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","required":["kind","name"],"properties":{"kind":{"type":"string","enum":["material","frame_section","shell_section","tendon_section"]},"name":{"type":"string"}}}}}}""",
             Ask.Changes, DeleteUnused, a => a.TryGetProperty("items", out var i) && i.ValueKind == JsonValueKind.Array ? $"Delete {Count(i.GetArrayLength(), "unused definition")}" : "Delete all unused sections and materials"),
         new("preview_renames",
-            "Shows the old and new name of each definition that rename_definitions would rename, and what is wrong with a name that cannot be given (taken already, two the same, empty). Changes nothing.",
+            "Shows the old and new name of each definition that rename_definitions would rename, and what is wrong with a name that cannot be given (taken already, two the same, empty). With only the kind given, lists the names there are. Changes nothing.",
             RenameInput, Ask.Never, Preview),
         new("rename_definitions",
             "Gives many definitions of one kind new names in one step (one Undo): find and replace, a prefix, a suffix, or new_names one by one. Each new name goes to everything that uses the definition; a load pattern takes the load case of its name along. Nothing is renamed when one name cannot be given. Use preview_renames first and show the user the names.",
             RenameInput, Ask.Changes, Rename, a => $"Rename {(NameKinds.Words.TryGetValue(a.Text("kind"), out var k) ? k.Many : "definitions")}"),
     ];
+
+    /// <summary>What was asked cannot be done: the core's words, as the tool's answer.</summary>
+    static T Said<T>(Func<T> work)
+    {
+        try { return work(); }
+        catch (ArgumentException ex) { throw new ToolInputException(ex.Message); }
+    }
 
     static string Count(int n, string one) => n == 1 ? "1 " + one : $"{n} {one}s";
 
@@ -72,7 +80,7 @@ public static class CleanUpTools
             if (ProgramModelOpen.Takes(path))
                 return ProgramModelOpen.ReadItself(path, out var why)?.Model ?? throw new ToolInputException($"{name} could not be read{(why.Length > 0 ? ": " + why.TrimEnd('.') : "")}. Export it as a text file (.e2k, .s2k or .f2k) from its program and compare that one.");
             try { return OfflineEtabs.Load(path); }
-            catch (Exception ex) when (ex is InvalidDataException or FormatException or NotSupportedException or JsonException or IOException or UnauthorizedAccessException) { throw new ToolInputException($"{name} could not be read: {ex.Message}"); }
+            catch (Exception ex) when (ex is E2kFormatException or InvalidDataException or FormatException or NotSupportedException or JsonException or ArgumentException or IOException or UnauthorizedAccessException) { throw new ToolInputException($"{name} could not be read: {ex.Message}"); }
         }
         finally { if (temp is not null) try { File.Delete(temp); } catch (IOException) { /* the temp folder is cleaned by Windows */ } }
     }
@@ -185,7 +193,7 @@ public static class CleanUpTools
         if (which.Count == 0) throw new ToolInputException("Nothing in the model is unused, so nothing was deleted.");
         return offline.Edit<JsonNode>(m =>
         {
-            var gone = UnusedDefinitions.Delete(m, which);
+            var gone = Said(() => UnusedDefinitions.Delete(m, which));
             return new JsonObject { ["done"] = $"deleted {Count(gone.Count, "unused definition")}", ["deleted"] = new JsonArray([.. gone.Select(x => (JsonNode)new JsonObject { ["kind"] = NameKinds.WordOf(x.Kind), ["name"] = x.Name })]) };
         });
     }
@@ -207,7 +215,10 @@ public static class CleanUpTools
     static JsonNode Preview(JsonElement a, ICsiLink e)
     {
         var m = Offline(e).Model;
-        var rows = RenameMany.Plan(m, Asked(a, m));
+        var ask = Asked(a, m);
+        // Nothing asked yet: the names there are.
+        if (ask.To is null && ask.Find.Length == 0 && ask.Prefix.Length == 0 && ask.Suffix.Length == 0) return new JsonObject { ["names"] = Strings(NameKinds.Names(m, ask.Kind)), ["renames"] = new JsonArray(), ["can_rename"] = false };
+        var rows = Said(() => RenameMany.Plan(m, ask));
         return new JsonObject
         {
             ["renames"] = new JsonArray([.. rows.Select(r => { var o = new JsonObject { ["name"] = r.Was, ["new_name"] = r.Name }; if (r.Problem.Length > 0) o["problem"] = r.Problem; return (JsonNode)o; })]),
@@ -218,7 +229,7 @@ public static class CleanUpTools
     static JsonNode Rename(JsonElement a, ICsiLink e) => Offline(e).Edit<JsonNode>(m =>
     {
         var ask = Asked(a, m);
-        var done = RenameMany.Apply(m, ask);
+        var done = Said(() => RenameMany.Apply(m, ask));
         var word = NameKinds.Words[NameKinds.WordOf(ask.Kind)];
         var o = new JsonObject
         {

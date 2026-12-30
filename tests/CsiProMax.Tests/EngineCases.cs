@@ -32,6 +32,14 @@ static class EngineCases
         return list;
     }
 
+    /// <summary>{FILE}: the model's own file, {DATA}: its bytes in base64, for the compare of two files (2026-12-30).</summary>
+    public static string OwnFile(string steps, StructuralModel m)
+    {
+        if (steps.Contains("{FILE}", StringComparison.Ordinal)) steps = steps.Replace("{FILE}", (m.OpenedFrom?.Path ?? "").Replace("\\", "/"));
+        if (steps.Contains("{DATA}", StringComparison.Ordinal)) steps = steps.Replace("{DATA}", Convert.ToBase64String(File.ReadAllBytes(m.OpenedFrom!.Path)));
+        return steps;
+    }
+
     static string N(double v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
@@ -60,6 +68,7 @@ static class EngineCases
         var z = m.Stories[0].Elevation + m.Stories.Skip(1).TakeWhile(q => frames.Count == 0 || q.Name != frames[0].Story).Sum(q => q.Height) + (frames.Count > 0 && m.Stories.Count > 1 ? m.Stories.First(q => q.Name == frames[0].Story).Height : 0);
         var fsecs = frames.Select(a => a.Section!).Concat(m.FrameSections.Select(f => f.Name)).Distinct().ToList();
         var asecs = m.AreaAssigns.Select(a => a.Section).Where(s => s is { Length: > 0 }).Select(s => s!).Distinct().ToList();
+        steps = OwnFile(steps, m);
         var map = new Dictionary<string, string>
         {
             ["FRAME"] = Obj(frames, 0, a => a.Label + "@" + a.Story),

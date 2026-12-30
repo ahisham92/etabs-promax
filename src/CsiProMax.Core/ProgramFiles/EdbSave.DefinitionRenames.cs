@@ -102,6 +102,7 @@ public static partial class EdbSave
             edits.AddRange(AnalysisResults.Clear(model).Select(line => "results cleared: " + line));
             edits.AddRange(AnalysisResults.ModelChanged(model).Select(line => "results cleared: " + line));
             var writer = new EdbEdits(model);
+            writer.AboutToRename(renames.Select(r => r.From));
             foreach (var r in renames)
             {
                 writer.RenameDefinition(r.Kind, r.From, r.To, r.Grade);
