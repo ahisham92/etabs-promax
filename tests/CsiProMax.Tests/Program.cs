@@ -559,7 +559,7 @@ Test("design: every kind of design table is sorted into its kind, and analysis t
                  ("Steel Design 7 - Beam Shear Forces - AISC 360-16", "steel"), ("Steel Details 7 - Beam Shear Forces - AISC 360-16", "steel"), ("Concrete Shell Details 1 - Envelope Data - Eurocode 2-2004", "shell"), ("Aluminum Design 1 - Summary Data - AA 2015", "aluminum"),
                  ("Cold Formed Design 1 - Summary Data - AISI-16", "coldformed"), ("Concrete Shell Design 1 - Envelope Data - Eurocode 2-2004", "shell"),
                  // ETABS 23.2's.
-                 ("Composite Column Axial Detail - Eurocode 4-2004", "compcol"), ("Concrete Shell Summary - Eurocode 2-2004", "slab"),
+                 ("Composite Column Axial Detail - Eurocode 4-2004", "compcol"), ("Concrete Shell Summary - Eurocode 2-2004", "shell"),
              })
         Equal(kind, DesignResults.FamilyOf(table)?.Key, table);
     foreach (var table in new[] { "Pier Forces", "Spandrel Forces", "Mass Summary by Story", "Modal Participating Mass Ratios", "Story Drifts", "Shear Wall Pier Design Preferences", "Steel Frame Design Overwrites - AISC 360-16", "Concrete Frame Design Preferences - ACI 318-19", "Area Assignments - Pier Labels", "Element Forces - Beams" })
@@ -1418,6 +1418,7 @@ foreach (var (name, body) in EdbSaveDesignPrefsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbDesignCodeTests.All()) Test(name, body);
 foreach (var (name, body) in EdbDesignOverwriteTests.All()) Test(name, body);
 foreach (var (name, body) in DesignOverwriteTextTests.All()) Test(name, body);
+foreach (var (name, body) in DesignChoicesTests.All()) Test(name, body);
 foreach (var (name, body) in EdbPreferenceTests.All()) Test(name, body);
 foreach (var (name, body) in EdbDesignedFileTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveLateralTests.All()) Test(name, body);

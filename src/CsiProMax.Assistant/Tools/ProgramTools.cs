@@ -15,8 +15,11 @@ public static class ProgramTools
     {
         "safe" => SafeAll,
         "sap2000" => Sap2000.SapTools.All,
-        _ => GeoProMaxTools.All,
+        _ => EtabsAll,
     };
+
+    // ETABS itself: the design settings its file loses, put back into a model opened in the program with no Engine Run (2026-12-30).
+    private static readonly IReadOnlyList<Tool> EtabsAll = [.. GeoProMaxTools.All, Etabs.EtabsDesignAtRun.PutBack];
 
     private static readonly IReadOnlyList<Tool> SafeAll = [.. Safe.SafeTools.All, .. GeoProMaxTools.All];
 

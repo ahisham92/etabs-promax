@@ -1471,7 +1471,7 @@ public static partial class EdbSave
         // One of a load case this save makes too (or of another such combination) is written after the cases (2026-12-23).
         var newCases = now.LoadCases.Select(c => c.Name).Where(n => was.LoadCases.All(w => w.Name != n) && now.LoadPatterns.All(p => p.Name != n)).ToHashSet(StringComparer.Ordinal);
         var lateCombos = new HashSet<string>(StringComparer.Ordinal);
-        static (int Kind, List<(string, bool, double)> Loads)? ComboOf(LoadCombo c, bool inFile = false)
+        static (int Kind, List<(string, bool, double)> Loads)? ComboOf(LoadCombo c)
         {
             var loads = new List<(string, bool, double)>();
             var ok = true;
@@ -1484,9 +1484,8 @@ public static partial class EdbSave
                     ok &= kind >= 0 && (l.Count == 2 || l.Count == 4 && l[2] == "NOTES");
                     continue;
                 }
-                // The connection design is below; the other designs a combination the file has is picked for stay in its record, and
-                // a change to one is a line the read back names (P0155's strength combinations, refused for theirs until 2026-12-23).
-                if (E2kText.Value(l, "DESIGN") is { } design && (inFile || DesignSelections.Kinds.Any(k => k.Place > 0 && k.Word.Equals(E2kText.Unquote(design), StringComparison.OrdinalIgnoreCase)))) continue;
+                // What design it is picked for is below (refused for all but the connection design until 2026-12-30).
+                if (E2kText.Value(l, "DESIGN") is not null) continue;
                 var combo = E2kText.Value(l, "LOADCOMBO");
                 if ((E2kText.Value(l, "LOADCASE") ?? combo) is { } name && E2kText.Value(l, "SF") is { } sf && E2kText.TryNumber(sf, out var scale) && l.Count == 4) loads.Add((name, combo is not null, scale));
                 else ok = false;
@@ -1516,7 +1515,7 @@ public static partial class EdbSave
         // nonlinear case is the case plan's below, and one that only lost what this save deletes is the deletes'.
         foreach (var c in now.Combos)
         {
-            if (was.Combos.Find(w => w.Name == c.Name) is not { } before || ComboOf(before, true) is not var (kindWas, loadsWas) || ComboOf(c, true) is not var (kind, loads)) continue;
+            if (was.Combos.Find(w => w.Name == c.Name) is not { } before || ComboOf(before) is not var (kindWas, loadsWas) || ComboOf(c) is not var (kind, loads)) continue;
             if (kind == kindWas && loads.Count == loadsWas.Count && loads.Zip(loadsWas).All(p => p.First.Item1 == p.Second.Item1 && p.First.Item2 == p.Second.Item2 && Math.Abs(p.First.Item3 - p.Second.Item3) <= 1e-9 * Math.Max(1, Math.Abs(p.First.Item3)))) continue;
             if (loads is [(var only, false, 1.0)] && newCases.Contains(only) && now.LoadCases.Find(x => x.Name == only) is { } nl && AnalysisDefs.ReadCase(nl).Type == "Nonlinear Static") continue;
             var gone = loadsWas.Where(l => l.Item2 ? now.Combos.All(x => x.Name != l.Item1) && !names.AutoCombos.Contains(l.Item1) : now.LoadCases.All(x => x.Name != l.Item1) && (now.LoadPatterns.All(x => x.Name != l.Item1) || was.LoadCases.Exists(x => x.Name == l.Item1))).Select(l => (l.Item1, l.Item2)).ToList();
@@ -1525,23 +1524,15 @@ public static partial class EdbSave
             Action<string, Action<EdbEdits>> change = loads.Any(l => l.Item2 ? lateCombos.Contains(l.Item1) || was.Combos.All(w => w.Name != l.Item1) : newCases.Contains(l.Item1)) ? Late : Do;
             change($"combination {cn}: {ComboWord(kind)} of {string.Join(" + ", loads.Select(l => $"{N(l.Item3)} {l.Item1}"))}", e => e.ChangeCombination(cn, loads, kind));
         }
-        // Picked for the steel connection design, or taken out of it (W30e, 2026-12-23).
+        // Picked for a design, or taken out of it (W30e's connection design, 2026-12-23; every design, 2026-12-30).
         foreach (var c in now.Combos)
-            if (ConnectionDesign(c) is var picked && picked != (was.Combos.Find(w => w.Name == c.Name) is { } old && ConnectionDesign(old)))
-            {
-                var cn = c.Name;
-                Action<string, Action<EdbEdits>> pick = lateCombos.Contains(cn) ? Late : Do;
-                pick($"combination {cn}: {(picked ? "in" : "out of")} the steel connection design", e => e.SetCombinationConnection(cn, picked));
-            }
-        // Picked for another design, or taken out of it (Select Design Combinations, 2026-12-30).
-        foreach (var c in now.Combos)
-            foreach (var k in DesignSelections.Kinds.Where(k => k.Place > 0 && k.Key != "connection"))
-            {
-                var (cn, type, had) = (c.Name, DesignSelections.TypeOf(now, c, k), was.Combos.Find(w => w.Name == c.Name) is { } old ? DesignSelections.TypeOf(was, old, k) : "");
-                if (type == had) continue;
-                Action<string, Action<EdbEdits>> pick = lateCombos.Contains(cn) ? Late : Do;
-                pick($"combination {cn}: {(type.Length > 0 ? type : "out")} of the {k.Word.ToLowerInvariant()} design", e => e.SetCombinationDesign(cn, k.Place, type switch { "" => 0, "Deflection" => 2, _ => 1 }));
-            }
+            foreach (var (_, word, _) in DesignChoices.Combinations)
+                if (DesignChoices.UseOf(c, word) is var picked && picked != (was.Combos.Find(w => w.Name == c.Name) is { } old ? DesignChoices.UseOf(old, word) : ""))
+                {
+                    var cn = c.Name;
+                    Action<string, Action<EdbEdits>> pick = lateCombos.Contains(cn) ? Late : Do;
+                    pick($"combination {cn}: {(picked.Length > 0 ? $"in the {word} design, {picked}" : $"out of the {word} design")}", e => e.SetCombinationDesign(cn, word, picked));
+                }
         // Notes given to, or taken from, a combination the file has.
         foreach (var c in now.Combos.Where(c => was.Combos.Any(w => w.Name == c.Name)))
             if (NotesOf(c) != NotesOf(was.Combos.First(w => w.Name == c.Name)))
@@ -3192,12 +3183,19 @@ public static partial class EdbSave
                 }
             }
         }
+        // General pier sections (Design > Shear Wall Design > Define General Pier Sections, Ahmed 2026-12-30).
+        var (piersWas, piersNow) = (DesignChoices.Read(was, "pier_sections"), DesignChoices.Read(now, "pier_sections"));
+        foreach (var (pier, material) in piersNow)
+            if (!piersWas.TryGetValue(pier, out var had)) Do($"add pier section {pier} of {material}", e => e.AddPierSection(pier, material));
+            else if (had != material) Do($"pier section {pier}: base material {material}", e => e.SetPierSectionMaterial(pier, material));
+        foreach (var pier in piersWas.Keys.Where(p => !piersNow.ContainsKey(p))) Delete(1, $"delete pier section {pier}", e => e.DeletePierSection(pier));
+        takenLines.UnionWith(lineDiffs.Where(d => d.Contains(": PIERSECTION ", StringComparison.Ordinal)));
         // A group the file has, made a steel or concrete design group or no longer one.
         AllGroupPlan(was, now, Do);
         foreach (var change in GroupUseChanges(was, now))
         {
-            Do($"group {change.Name}: {(change.Steel ? "a" : "no")} steel design group, {(change.Concrete ? "a" : "no")} concrete design group{(change.Composite ? ", a composite design group" : "")}", e => e.SetGroupUses(change.Name, change.Steel, change.Concrete, change.Composite));
-            takenLines.UnionWith(lineDiffs.Where(d => E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: 3 } t && t[0] == "GROUP" && Uq(t[1]) == change.Name && t[2] is "STEELDESIGN" or "CONCRETEDESIGN" or "COMPOSITEDESIGN"));
+            Do($"group {change.Name}: {(change.Steel ? "a" : "no")} steel design group, {(change.Concrete ? "a" : "no")} concrete design group", e => e.SetGroupUses(change.Name, change.Steel, change.Concrete));
+            takenLines.UnionWith(lineDiffs.Where(d => E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: 3 } t && t[0] == "GROUP" && Uq(t[1]) == change.Name && t[2] is "STEELDESIGN" or "CONCRETEDESIGN"));
         }
         // A new group: its members by the file's own names (joints and frames; areas in a group are not proven yet).
         foreach (var g in engineOnly.Where(x => x.Words.Count == 2 && x.Words[0] == "GROUP" && !FileHas("GROUP", x.Words[1])).ToList())

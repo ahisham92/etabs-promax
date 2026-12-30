@@ -165,7 +165,9 @@ public static partial class EdbModel
 
     /// <summary>The lists of an overwrite table's fields that are picked, as the program has them, for the form.</summary>
     public static Dictionary<string, string[]> OverwriteChoices(string table) =>
-        (AssignTables.Tables.TryGetValue(table, out var known) ? known.Fields.Select(f => f.Key) : []).Select(key => (Key: key, Item: OverwriteOf(table, key)))
+        table.StartsWith(AssignTables.ShellOverwrites, StringComparison.OrdinalIgnoreCase) ? new() { ["CShrDes"] = ["Program Determined", "Yes", "No"] }
+        : AssignTables.IsDesignRows(table) ? AssignTables.Tables[table].Fields.Any(f => f.Key == "Type") ? new() { ["Type"] = ["Top", "Bottom", "All"], ["DistType"] = ["RelDist", "AbsDist"] } : new() { ["DistType"] = ["RelDist", "AbsDist"] }
+        : (AssignTables.Tables.TryGetValue(table, out var known) ? known.Fields.Select(f => f.Key) : []).Select(key => (Key: key, Item: OverwriteOf(table, key)))
         .Where(x => x.Item is { Type: OverwriteType.YesNo or OverwriteType.CoverType or OverwriteType.FrameType or OverwriteType.Choice or OverwriteType.Is or OverwriteType.UserDefined or OverwriteType.Direction }).Select(x => (x.Key, List: x.Item!.Type switch
         {
             OverwriteType.CoverType => ["From Preferences", "User Specified"],
@@ -614,6 +616,11 @@ public static partial class EdbSave
         var wasLines = was.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
         var materials = MaterialNames(now);
         static string Say(Dictionary<string, double> v) => v.Count == 0 ? "the program's own" : string.Join(" ", v.Select(x => x.Key + " " + N(x.Value)));
+        // Its bracing and stud sections: in the file's Comments and Log, which DesignKept writes (Ahmed 2026-12-30).
+        static List<string> Kept(Assign? a) => [.. (a?.Tables ?? []).Where(t => AssignTables.IsDesignRows(t.Key)).OrderBy(t => t.Key).SelectMany(t => t.Value.Select(r => t.Key + ": " + string.Join(" ", r.Select(f => f.Key + " " + f.Value))))];
+        foreach (var a in now.LineAssigns)
+            if (Kept(a) is var rows && !rows.SequenceEqual(Kept(wasLines.GetValueOrDefault((a.Label, a.Story)))))
+                Do($"frame {a.Label} at {a.Story}: lateral bracing and stud sections ({rows.Count} rows)", e => e.SayNotInFile($"frame {a.Label} at {a.Story}: its lateral bracing and stud sections"));
         foreach (var a in now.LineAssigns)
             foreach (var kind in EdbModel.FrameOverwriteKinds)
             {
@@ -633,8 +640,10 @@ public static partial class EdbSave
             var unknown = new List<string>();
             var to = EdbModel.OverwriteValues(a, ProgramForms.SlabOverwrites, materials, unknown);
             if (unknown.Count > 0) No($"area {a.Label} at {a.Story}: design overwrite {string.Join(", ", unknown)}");
-            if (EdbModel.SameOverwrites(EdbModel.OverwriteValues(wasAreas.GetValueOrDefault((a.Label, a.Story)), ProgramForms.SlabOverwrites, materials), to)) continue;
             var (label, story) = (a.Label, a.Story);
+            if (!Kept(a).SequenceEqual(Kept(wasAreas.GetValueOrDefault((label, story)))))
+                Do($"area {label} at {story}: concrete shell design overwrites", e => e.SayNotInFile($"area {label} at {story}: its concrete shell design overwrites"));
+            if (EdbModel.SameOverwrites(EdbModel.OverwriteValues(wasAreas.GetValueOrDefault((label, story)), ProgramForms.SlabOverwrites, materials), to)) continue;
             Do($"area {label} at {story}: slab design overwrites, {Say(to)}", e => e.SetSlabOverwrites(area(label, story) ?? throw new NotSupportedException($"area {label} at {story}: its design overwrites (the area was not made)"), to));
         }
     }

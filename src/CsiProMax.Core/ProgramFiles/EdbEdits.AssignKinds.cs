@@ -170,38 +170,6 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>The user's own design procedure of a frame: its number with the sign turned, as the program keeps every other
-    /// design overwrite of the user's; null for the program's own.</summary>
-    internal static string? ProcedureOf(Value frame) => frame.Items is { Count: > FDesignProcedure } f && f[FDesignProcedure].Kind == Kind.Int32 && f[FDesignProcedure].Number < 0
-        ? DesignSelections.EtabsProcedures.FirstOrDefault(p => p.Number == -f[FDesignProcedure].Number).Name : null;
-
-    /// <summary>Design > Overwrite Frame Design Procedure. Program Determined goes back to the section's material: steel 1, concrete 2.</summary>
-    public void SetDesignProcedure(string frame, string? procedure)
-    {
-        var f = FindFrame(frame).Items!;
-        if (procedure is null)
-        {
-            var section = (int)f[FSection].Number;
-            var material = section > 0 ? MaterialTypeAt((int)Model.Section(PropertiesSection).Field("FrameSections")!.Items![section - 1].Items![FrameSectionMaterial].Number) : 0;
-            f[FDesignProcedure].Number = material == SteelType ? 1 : material == ConcreteType ? 2 : Math.Abs(f[FDesignProcedure].Number);
-        }
-        else f[FDesignProcedure].Number = -(DesignSelections.EtabsProcedures.FirstOrDefault(p => p.Name == procedure) is { Name: not null } known ? known.Number : throw Refused($"the design procedure {procedure}"));
-        NotProvenInEtabs($"design procedure of frame {frame}");
-        Changed();
-    }
-
-    /// <summary>Select Design Combinations: the list a combination is in for a design (0 none, 1 Strength, 2 Deflection), among the
-    /// nine numbers its connection design is one of (<see cref="ConnectionCombo"/>; one number earlier in SAFE 20.1's record).</summary>
-    public void SetCombinationDesign(string name, int place, int type)
-    {
-        var combo = Model.Section(LoadsSection).Items![ComboList].Items?.FirstOrDefault(c => c.Items![0].Text == name) ?? throw NoTemplate($"the combination {name}");
-        var at = (combo.Format == 8 ? 15 : 16) + place;
-        if (combo.Items!.Count <= at || combo.Items[at].Kind != Kind.Int32 || combo.Items[at].Number is not (>= 0 and <= 2)) throw NoTemplate($"the designs of combination {name}");
-        combo.Items[at].Number = type;
-        if (place is 1 or 3 or 4) NotProvenInEtabs($"combination {name} picked for the {(place == 1 ? "steel frame" : place == 3 ? "steel joist" : "composite column")} design");
-        Changed();
-    }
-
     /// <summary>Where a frame's self weight option starts: the four bytes after the rigid zone factor, just before the
     /// insertion point. 0 in every file we have, all of them Auto (the number is one Auto, Full Length, Clear Length would
     /// have in the order of the form), so another value is not proven.</summary>

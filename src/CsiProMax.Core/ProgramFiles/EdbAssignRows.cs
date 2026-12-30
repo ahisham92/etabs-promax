@@ -19,7 +19,7 @@ public static partial class EdbModel
 
     /// <summary>The tables the file's records hold and the Engine writes: the rows are compared by what they mean.</summary>
     public static readonly string[] RecordTables = [FrameMassTable, AreaMassTable, JointMassTable, AssignTables.PartialFixity, AssignTables.Insertion, AreaMaterialTable, AutoEdgeTable, FrameMeshTable, FloorMeshTable,
-        FrameLimitsTable, FrameMaterialTable, FrameCrackingTable, AreaCrackingTable, AreaThicknessTable, AreaInsertionTable, OpenWindTable, AssignTables.EndOffsets, DesignSelections.ProcedureTable];
+        FrameLimitsTable, FrameMaterialTable, FrameCrackingTable, AreaCrackingTable, AreaThicknessTable, AreaInsertionTable, OpenWindTable, AssignTables.EndOffsets];
 
     /// <summary>A frame's open structure wind: whether the wind loads it, its ice thickness and a net force coefficient of the user's
     /// (138 of series 3). Its LINELOAD line says the last two.</summary>
@@ -122,7 +122,6 @@ public static partial class EdbModel
                     Put(a, OpenWindTable, new() { ["IsLoaded"] = loaded ? "Yes" : "No", ["IceThick"] = N(ice), ["CoeffType"] = coefficient is null ? "Program Calculated" : "User", ["UserCoeff"] = coefficient is { } own ? N(own) : "" });
                 // The words hold the offsets themselves; the row's option is left out of Set's reading of them by giving none.
                 if (EdbEdits.SelfWeightOf(f) is var weight and > 0) Put(a, AssignTables.EndOffsets, new() { ["SelfWtOpt"] = AssignTables.SelfWeightOptions[weight] });
-                if (EdbEdits.ProcedureOf(f) is { } procedure) Put(a, DesignSelections.ProcedureTable, new() { ["DesignProc"] = procedure });
                 if (EdbEdits.CrackingOf(f)) Put(a, FrameCrackingTable, new() { ["Consider"] = "Yes" });
             }
             var areas = model.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());

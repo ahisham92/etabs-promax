@@ -90,7 +90,8 @@ public static class DesignResults
         if (Has("composite") && Has("column")) return CompositeColumn;
         if (Has("composite", "compbeam")) return Composite;
         if (Has("connection", "baseplate")) return Connection;
-        if (Has("slab", "strip", "concreteshell")) return Slab;   // ETABS's "Concrete Shell Summary - Eurocode 2-2004" is per area
+        if (Has("concreteshell")) return Shell;   // "Concrete Shell Summary - Eurocode 2-2004": ETABS has a Concrete Shell Design of its own beside the slab's
+        if (Has("slab", "strip")) return Slab;
         if (Has("steel") && Has(DesignWords)) return Steel;
         if (Has("concrete") && (Has("beam", "column", "joint", "frame") || Has(DesignWords))) return Concrete;
         if (Has("aluminum")) return Aluminum;
@@ -122,7 +123,7 @@ public static class DesignResults
         {
             if (FamilyOf(name) is not { } f) continue;
             any = true;
-            var what = f == Slab || f == Punching || f == Connection ? f.Name
+            var what = f == Slab || f == Punching || f == Connection || f == Shell ? f.Name
                 : f == CompositeColumn && name.Contains("Encased", StringComparison.OrdinalIgnoreCase) ? "Composite Column Design of encased columns"
                 : (f == Pier || f == Spandrel) && name.Contains("Masonry", StringComparison.OrdinalIgnoreCase) ? f.Name + " of masonry walls"
                 : (f == Pier || f == Spandrel) && name.Contains(" Comp", StringComparison.OrdinalIgnoreCase) ? f.Name + " of composite walls" : null;
@@ -282,7 +283,9 @@ public static class DesignResults
         ("composite_column", "DesignCompositeColumn", "Design > Composite Column Design > Start Design/Check"),
         ("joist", "", "Design > Steel Joist Design > Start Design/Check"),
         ("shear_wall", "DesignShearWall", "Design > Shear Wall Design > Start Design/Check"),
-        ("slab", "DesignConcreteSlab", "Design > Concrete Slab Design > Start Design/Check"),
+        ("slab", "DesignConcreteSlab", "Design > Concrete Slab Design > Start Design"), // no "/Check" there (picture of ETABS 23.2's own menu, 2026-12-14)
+        // ETABS 23.2's own Concrete Shell Design submenu, whose result is the table "Concrete Shell Summary" (Ahmed 2026-12-30: every design). Not run in ETABS yet.
+        ("shell", "", "Design > Concrete Shell Design > Start Design"),
     ];
 
     /// <summary>
@@ -316,6 +319,8 @@ public static class DesignResults
             if (outcome == "no api" && ProcessOf(e) is int pid) outcome = ByMenu(e, pid, menu);
             // A greyed Start Design/Check is the program saying the model has nothing of this kind to design.
             if (outcome.StartsWith("no api; ", StringComparison.Ordinal) && outcome.EndsWith("is greyed out", StringComparison.Ordinal)) outcome = "nothing";
+            // An ETABS with no Concrete Shell Design menu (before 23, or a smaller licence level) has nothing of it to design.
+            if (kind == "shell" && outcome.Contains("the menu has no \"Concrete Shell Design\"", StringComparison.Ordinal)) outcome = "nothing";
             if (outcome == "ran") ran.Add(kind);
             else if (outcome == "nothing") nothing.Add(new JsonObject { ["kind"] = kind, ["note"] = $"{e.Program.Name} did not design (no members of this kind, or no design code set). If there are, run {menu} there." });
             else manual.Add(new JsonObject { ["kind"] = kind, ["menu"] = menu, ["why"] = outcome == "no api" ? $"{e.Program.Name}'s API has no call to start this design" : outcome.StartsWith("no api; ", StringComparison.Ordinal) ? $"{e.Program.Name}'s API has no call to start this design, and " + outcome["no api; ".Length..] : outcome });

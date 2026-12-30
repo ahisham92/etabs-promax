@@ -270,7 +270,6 @@ public static partial class EdbModel
                 Line("GROUP", name);
                 if (g.Field("SteelDesign")!.Number != 0) Line("GROUP", name, "STEELDESIGN");
                 if (g.Field("ConcreteDesign")!.Number != 0) Line("GROUP", name, "CONCRETEDESIGN");
-                if (g.Items![g.Items.IndexOf(g.Field("ConcreteDesign")!) + 1] is { Kind: Kind.Int32, Number: not 0 }) Line("GROUP", name, "COMPOSITEDESIGN");
                 if (joints.Count == 0) continue;
                 var at = g.Items!.IndexOf(g.Field("NPoints")!);
                 foreach (var j in List(g, at + 1))
@@ -439,6 +438,8 @@ public static partial class EdbModel
                 {
                     // A frame given an auto select list keeps the list beside the size it is analysed with: the .e2k names the list.
                     words.AddRange(["SECTION", Q(Name(frameSections, EdbEdits.AutoListOf(f) is var list and > 0 ? list : section))]);
+                    // Overwrite Frame Design Procedure: turned in sign when the user gave it (PREFS2: -1 beside DESIGN "STEEL", -3 beside "COMPOSITE").
+                    if (!SafeFile && f.Items![EdbEdits.FDesignProcedure].Number is < 0 and var given && Array.Find(DesignChoices.Procedures, p => p.Number == -given) is { Word: { } procedure }) words.AddRange([DesignChoices.ProcedureWord, Q(procedure)]);
                     if (Child(f, "FrameModifier") is { } modifier)
                     {
                         var mods = List(modifier, 10);

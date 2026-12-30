@@ -11,7 +11,8 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class EdbEdits
 {
-    const int FAutoList = FSection + 1, FDesignProcedure = 11;
+    const int FAutoList = FSection + 1;
+    internal const int FDesignProcedure = 11;
 
     /// <summary>The place, from 1, of the auto select list a frame is given; 0 for a plain section.</summary>
     internal static int AutoListOf(Value frame) => frame.Items is { Count: > FAutoList } f ? (int)BitConverter.DoubleToInt64Bits(f[FAutoList].Double) : 0;

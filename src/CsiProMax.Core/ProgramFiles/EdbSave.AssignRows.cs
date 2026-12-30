@@ -38,9 +38,7 @@ public static partial class EdbSave
         var view = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, rows) in tables)
         {
-            // Kept whole in the file's Comments and Log (DesignKept).
-            if (DesignSelections.IsAlongFrame(table)) continue;
-            if (!IsEtabsAssignTable(table) || table.Equals(AssignTables.EdgeReleases, StringComparison.OrdinalIgnoreCase) || EdbModel.RecordTables.Contains(table, StringComparer.OrdinalIgnoreCase) || table.Equals(AssignTables.JointForceSize, StringComparison.OrdinalIgnoreCase) || table.Equals(EdbModel.OutputStationsTable, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!IsEtabsAssignTable(table) || AssignTables.IsDesignRows(table) || table.Equals(AssignTables.EdgeReleases, StringComparison.OrdinalIgnoreCase) || EdbModel.RecordTables.Contains(table, StringComparer.OrdinalIgnoreCase) || table.Equals(AssignTables.JointForceSize, StringComparison.OrdinalIgnoreCase) || table.Equals(EdbModel.OutputStationsTable, StringComparison.OrdinalIgnoreCase)) continue;
             // A design overwrite the record holds is written and read back there (DesignOverwrites.cs); any other is refused by its name.
             if (EdbModel.OverwritesOf(table).Length > 0) { if (OverwritesNotWritten(table, rows) is { } left) view[$"{table} ({string.Join(", ", left.Keys)})"] = [left]; continue; }
             // A wind pressure coefficient of 0, the form's own to start with, is no load.
@@ -185,8 +183,6 @@ public static partial class EdbSave
                     var on = row.ContainsKey("Consider");
                     Do($"{label}: considered for floor cracking {(on ? "Yes" : "No")}", e => e.SetFloorCracking(U(), true, on));
                 }
-                else if (table == DesignSelections.ProcedureTable)
-                    Do($"{label}: design procedure {row.GetValueOrDefault("DesignProc") ?? "Program Determined"}", e => e.SetDesignProcedure(U(), row.GetValueOrDefault("DesignProc")));
                 else if (table == AssignTables.EndOffsets)
                     Do($"{label}: self weight option {AssignTables.SelfWeightOptions[AssignTables.SelfWeightOf(a)]}", e => e.SetSelfWeightOption(U(), AssignTables.SelfWeightOf(a)));
                 else if (table == EdbModel.OpenWindTable)
@@ -335,7 +331,7 @@ public static partial class EdbSave
                 }
         }
         Check(target.LineAssigns, back.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((LineAssign)a).Label, a.Story), "frame",
-            [EdbModel.FrameMassTable, AssignTables.PartialFixity, AssignTables.Insertion, EdbModel.FrameMeshTable, EdbModel.FrameLimitsTable, EdbModel.FrameMaterialTable, EdbModel.FrameCrackingTable, EdbModel.OpenWindTable, AssignTables.EndOffsets, DesignSelections.ProcedureTable]);
+            [EdbModel.FrameMassTable, AssignTables.PartialFixity, AssignTables.Insertion, EdbModel.FrameMeshTable, EdbModel.FrameLimitsTable, EdbModel.FrameMaterialTable, EdbModel.FrameCrackingTable, EdbModel.OpenWindTable, AssignTables.EndOffsets]);
         Check(target.AreaAssigns, back.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((AreaAssign)a).Label, a.Story), "area", EdbModel.AreaRecordTables);
         Check(target.PointAssigns, back.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((PointAssign)a).Point, a.Story), "joint", [EdbModel.JointMassTable]);
         var theirSizes = back.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => g.First());

@@ -1361,7 +1361,7 @@ const famInfo = {steel: "Steel Frame Design", concrete: "Concrete Frame Design",
 const numberedDesign = /^(steel|concreteshell|concrete|aluminum|coldformed)(?:design|details)\d/;
 // A numbered table beside the summary (details, capacity ratios of a joint's beams and columns, deflections): its rows are
 // shown, and the member's ratio stays the one the summary gives, as SAP2000 colours it.
-const designDetail = name => { const n = norm(name); return numberedDesign.test(n) && !/summary|envelope/.test(n); };
+const designDetail = name => { const n = norm(name); return numberedDesign.test(n) && !/summary|envelope/.test(n) || /^compositecolumn(axial|moment|shear)detail/.test(n); };
 // A field that holds a demand over capacity ratio: the same rule as the pack's (DesignResults.IsRatioField).
 const isRatioField = f => { const n = norm(f); return (n.includes("ratio") || n.includes("dc") && n.length > 2 && n.length <= 10) && !/combo|rebar|reinf|percent|mass|lim|type|spacing|stud|equation|^lh?ratio|^p0|^ast?ratio$|^compratio$|^pcrratio/.test(n) && (!n.includes("aspect") || n.includes("check")); };
 function famOf(name) {
@@ -1378,7 +1378,8 @@ function famOf(name) {
   if (has("composite") && has("column")) return "compcol";
   if (has("composite", "compbeam")) return "composite";
   if (has("connection", "baseplate")) return "connection";
-  if (has("slab", "strip", "concreteshell")) return "slab";
+  if (has("concreteshell")) return "shell"; // "Concrete Shell Summary - Eurocode 2-2004": ETABS has a Concrete Shell Design of its own beside the slab's
+  if (has("slab", "strip")) return "slab";
   if (has("steel") && has(...dw)) return "steel";
   if (has("concrete") && (has("beam", "column", "joint", "frame") || has(...dw))) return "concrete";
   if (has("aluminum")) return "aluminum";
@@ -1472,11 +1473,21 @@ function readRatios() {
 // moment or a limit is never shown as the reinforcing or the ratio (AsMinTop and MomentTop were, before 2026-12-24).
 const designFields = {
   main: {steel: ["pmmratio", "ratio"], compcol: ["pmmratio", "dcratio", "totratio", "ratio"], composite: ["overallratio", "ratio"], concrete: ["pmmratio"], pier: ["dcratio", "pmmratio"], punching: ["ratio"]},
-  axialRatio: ["pratio"], flexureRatio: ["mratio"], shearRatio: ["vratio", "vmajratio", "vminratio", "vyratio", "vxratio", "v2ratio", "v3ratio"], beamColumn: ["bcmajratio", "bcminratio"], jointShear: ["jsmajratio", "jsminratio"],
+  axialRatio: ["pratio"], flexureRatio: ["mratio"], shearRatio: ["vratio", "vmajratio", "vminratio", "vyratio", "vxratio", "v2ratio", "v3ratio"], beamColumn: ["bcmajratio", "bcminratio", "bcmajor", "bcminor"], jointShear: ["jsmajratio", "jsminratio"],
   stress: ["dctenstop", "dccomptop", "dctensbot", "dccompbot"], deflection: ["defratio"],
   top: ["astop", "ftoparea", "toprebar"], bottom: ["asbot", "asbottom", "fbotarea", "botrebar"], total: ["as", "ast"],
   diagonal: ["adiag"], steelArea: ["areaofsteel"], left: ["asleft"], right: ["asright"], required: ["reinfpcent"], current: ["currpcent"], pmmRebar: ["ratiorebar"],
   shear: ["vrebar", "vmajrebar", "shearav", "varea", "avert"], shear2: ["vminrebar", "ahorz"], torsion: ["ttrnrebar"], torsionLong: ["tlngrebar"], torsionTop: ["tlngrebartop", "torsionasltop"], torsionBottom: ["tlngrebarbottom", "torsionaslbottom"], boundary: ["bzonelength"], boundaryLeft: ["bzonel"], boundaryRight: ["bzoner"],
+  // Values ETABS's tables give that had no name of their own in the list (all 1,466 of its tables gone through, Ahmed 2026-12-30: "check literally everything").
+  axial: ["pratio", "nratio"], moment: ["mmajratio", "mminratio", "mxratio", "myratio", "mzratio"], equivalent: ["eqstrratio", "sigmaeratio"],
+  jointSteel: ["jsmajrebar"], jointSteel2: ["jsminrebar"], totalTop: ["tottoprebar"], totalBottom: ["totbotrebar"], totalTies: ["tottrnrebar"],
+  tensileTop: ["sttenstop"], tensileBottom: ["sttensbot"], compressiveTop: ["stcomptop"], compressiveBottom: ["stcompbot"],
+  crack: ["wk"], concreteStress: ["sigmac"], steelStress: ["sigmas"], studs: ["studlayout"], camber: ["beamcamber"], reactionLeft: ["reacleft"], reactionRight: ["reacrt", "reacright"],
+  beamStrength: ["strshrrat", "strpmrat", "strshrtopteerat", "strshrbotteerat", "strtopteeinteract", "strbotteeinteract", "posthorshrrat", "postbendingrat"],
+  beamConstruction: ["conshrrat", "constpmrat", "constrshrtopteerat", "constrshrbotteerat", "constrtopteeinteract", "constrbotteeinteract"],
+  beamDeflection: ["pcdldfrat", "sdldfrat", "lldfrat", "totcamdfrat"], beamVibration: ["walkacclrat", "rhymacclrat", "equipvelrat", "freqrat", "mdamprat"],
+  beamStress: ["bottomflangestressratio", "concretestressratio"], continuity: ["contpl"], doubler: ["doublepl"], connectionI: ["viend", "piend"], connectionJ: ["vjend", "pjend"],
+  shellTop1: ["as1top"], shellBottom1: ["as1bot"], shellTop2: ["as2top"], shellBottom2: ["as2bot"], shellShear: ["asws"], encasedConcrete: ["avsrcmaj", "arvcy"], encasedConcrete2: ["avsrcmin", "arvcx"], encasedSteel: ["avsrsmaj", "arvsy"], encasedSteel2: ["avsrsmin", "arvsx"],
 };
 const famFields = {...designFields}; delete famFields.main;
 // What a design can be shown by: its ratios, and the reinforcing ETABS draws on members. "a" and "b" (the line above and the
@@ -1493,13 +1504,25 @@ function designShows(fam) {
   if (fam.key === "spandrel") put("mr", "Flexure ratio", own(D.flexureRatio), ratio);
   if (fam.key !== "spandrel" && fam.key !== "pier" || own(["vratio"]).length) put("vr", "Shear ratio", own(D.shearRatio), ratio);
   put("bc", "Beam/column capacity ratio", own(D.beamColumn), ratio); put("js", "Joint shear ratio", own(D.jointShear), ratio);
+  if (fam.key === "steel" || fam.key === "compcol") { put("pr", "Axial ratio", own(D.axial), ratio); put("mr", "Bending ratio", own(D.moment), ratio); }
+  put("eq", "Equivalent stress ratio", own(D.equivalent), ratio);
+  put("str", "Strength ratio", own(D.beamStrength), ratio); put("con", "Construction ratio", own(D.beamConstruction), ratio); put("bdf", "Deflection ratio", own(D.beamDeflection), ratio);
+  put("vib", "Vibration ratio", own(D.beamVibration), ratio); put("bst", "Bottom flange and concrete stress ratio", own(D.beamStress), ratio);
   put("def", "Deflection ratio", own(D.deflection), ratio); put("st", "Flexural stress ratio", own(D.stress), ratio);
   if (!out.length && F.some(f => f.ratio)) out.push({id: "dc", name: "Demand/capacity ratio", ratio: true});
-  const notSteel = /ratio|rat$|percent|spacing|combo|cmb|min|moment|force|stress|cover|combo|depth|tee|flange|length|dir|^mu|^pu|^pa[ct]|^d[c1-9]|torsion|status/;
-  let top = own(D.top), bot = own(D.bottom); const as = own(D.total);
+  const notSteel = /ratio|rat$|percent|spacing|combo|cmb|min|moment|force|stress|cover|combo|depth|tee|flange|length|dir|^mu|^pu|^pa[ct]|^d[c1-9]|torsion|status|^st(tens|comp)|^sigma|^cap/;
+  let top = own([...D.top, ...D.shellTop1]), bot = own([...D.bottom, ...D.shellBottom1]); const as = own(D.total);
   if (!top.length && !bot.length) { top = find(/top/, notSteel); bot = find(/bot/, notSteel); }
   if (top.length || bot.length || as.length) put("long", "Longitudinal reinforcing", top.length ? [...top, ...as] : bot.length ? bot : as, {b: top.length ? bot : null, area: true});
   else { const pmm = find(/pmmarea|longreinf|asreq|requiredreinf|reqreinf|reqdreinf|rebararea|asrequired|reinfarea|edgereinf/); put("pmm", fam.key === "pier" ? "Required reinforcing" : "Longitudinal reinforcing", pmm, {area: areaField(pmm[0] || "")}); }
+  put("l2", "Reinforcing in the second direction", own(D.shellTop2), {b: own(D.shellBottom2), area: true}); put("ssh", "Shell shear reinforcing", own(D.shellShear), {area: true});
+  put("tot", "Longitudinal reinforcing with torsion", own(D.totalTop), {b: own(D.totalBottom), area: true}); put("tie", "Shear reinforcing with torsion", own(D.totalTies), {area: true});
+  put("jr", "Joint shear reinforcing", own(D.jointSteel), {b: own(D.jointSteel2), area: true});
+  put("wk", "Crack width", own(D.crack)); put("sc", "Concrete stress", own(D.concreteStress)); put("ss", "Reinforcing stress", own(D.steelStress));
+  put("ft", "Tensile stress", own(D.tensileTop), {b: own(D.tensileBottom)}); put("fc", "Compressive stress", own(D.compressiveTop), {b: own(D.compressiveBottom)});
+  put("stu", "Stud layout", own(D.studs)); put("cam", "Camber", own(D.camber)); put("rea", "End reactions", own(D.reactionLeft), {b: own(D.reactionRight)});
+  put("cp", "Continuity plates", own(D.continuity)); put("dp", "Doubler plates", own(D.doubler)); put("cf", "Connection forces", own(D.connectionI), {b: own(D.connectionJ)});
+  put("avc", "Shear reinforcing, concrete", own(D.encasedConcrete), {b: own(D.encasedConcrete2)}); put("avs", "Shear reinforcing, steel", own(D.encasedSteel), {b: own(D.encasedSteel2)});
   put("ws", "Steel area", own(D.steelArea), {area: true}); put("dg", "Diagonal reinforcing", own(D.diagonal), {area: true});
   put("edge", "Edge reinforcing", own(D.left), {b: own(D.right), area: true});
   put("rq", "Rebar or P-M-M ratio", own(D.pmmRebar));
@@ -1525,7 +1548,7 @@ function buildDesignView() {
   if (!show) return;
   const rf = new Set(fam.fields.filter(f => f.ratio).map(f => f.name));
   // A row's value: the first field asked for that it has, or the largest of them (or of every ratio when none is named). A detail table is no source for the governing ratio.
-  const valOf = (row, f) => { if (row.detail && show.id === "dc") return undefined; if (f && !(show.max && f === fa)) { for (const k of [].concat(f)) if (row.vals[k] !== undefined) return row.vals[k]; return undefined; } let b; for (const k of f || rf) if (row.vals[k] !== undefined && (b === undefined || row.vals[k] > b)) b = row.vals[k]; return b; };
+  const valOf = (row, f) => { if (row.detail && (show.id === "dc" || show.id === "long" && fam.key === "compcol")) return undefined; if (f && !(show.max && f === fa)) { for (const k of [].concat(f)) if (row.vals[k] !== undefined) return row.vals[k]; return undefined; } let b; for (const k of f || rf) if (row.vals[k] !== undefined && (b === undefined || row.vals[k] > b)) b = row.vals[k]; return b; };
   const big = (rows, f) => { let b; for (const r of rows) { const v = valOf(r, f); if (v !== undefined && (b === undefined || Math.abs(v) > Math.abs(b))) b = v; } return b; };
   // Areas of steel in square metres read better in mm², as the programs show them.
   const k = show.area && unit === "m" ? 1e6 : 1, suffix = show.area && unit === "m" ? " (mm²)" : "";
@@ -6504,13 +6527,15 @@ function designOutputName(fam, s) {
   if (s.id === "dc" && !s.a) return "Demand/Capacity Ratios"; // no ratio of its own: the largest the table has
   if (s.id === "dc") return fam.key === "composite" || fam.key === "joist" ? "Overall Ratio" : frameFam(fam.key) ? "P-M Ratio Colors & Values" : fam.key === "concrete" ? "Column P-M-M Interaction Ratios" : fam.key === "punching" ? "Punching Shear Capacity Ratios" : "Demand/Capacity Ratios";
   return ({long: "Longitudinal Reinforcing", pmm: fam.key === "pier" ? "Longitudinal Reinforcing" : "Longitudinal Reinforcing", edge: "Edge Reinforcing", pct: fam.key === "pier" ? "Required Reinforcing Percentage" : "Rebar Percentage", cur: "Current Reinforcing Percentage", rq: "PMM Ratio or Rebar %", shear: "Shear Reinforcing", tor: "Torsion Reinforcing", tol: "Torsion Longitudinal Reinforcing",
-    be: "Boundary Element Check", bs: "Boundary Zones, Left and Right", vr: "Shear Ratios", bc: "Beam/Column Capacity Ratios", js: "Joint Shear Ratios", def: "Deflection Ratios", st: "Flexural Stress Ratios", pr: "Axial Ratios", mr: "Flexure Ratios", ws: "Steel Area", dg: "Diagonal Reinforcing"})[s.id] || s.name;
+    be: "Boundary Element Check", bs: "Boundary Zones, Left and Right", vr: "Shear Ratios", bc: "Beam/Column Capacity Ratios", js: "Joint Shear Ratios", def: "Deflection Ratios", st: "Flexural Stress Ratios", pr: "Axial Ratios", mr: fam.key === "spandrel" ? "Flexure Ratios" : "Bending Ratios", eq: "Equivalent Stress Ratios", str: "Strength Ratios", con: "Construction Ratios", bdf: "Deflection Ratios", vib: "Vibration Ratios", bst: "Bottom Flange and Concrete Stress Ratios", l2: "Longitudinal Reinforcing, Direction 2", ssh: "Shear Reinforcing", tot: "Longitudinal Reinforcing with Torsion", tie: "Shear Reinforcing with Torsion", jr: "Joint Shear Reinforcing", wk: "Crack Widths", sc: "Concrete Stresses", ss: "Reinforcing Stresses", ft: "Tensile Stresses", fc: "Compressive Stresses", stu: "Stud Layout", cam: "Camber", rea: "End Reactions", cp: "Continuity Plates", dp: "Doubler Plates", cf: "Connection Forces", avc: "Shear Reinforcing (Concrete)", avs: "Shear Reinforcing (Steel)", ws: "Steel Area", dg: "Diagonal Reinforcing"})[s.id] || s.name;
 }
 // Its Design Output list: the named outputs, and for steel the ratio colours without values; the table fields when the design has no named output.
 function designOutputs(fam) {
   const s = designShows(fam), out = s.map(x => [x.id, designOutputName(fam, x)]);
   if (s.some(x => x.id === "dc") && frameFam(fam.key)) out.splice(out.findIndex(o => o[0] === "dc") + 1, 0, ["dc:nov", "P-M Colors/No Values"]);
-  return out.length ? out : fam.fields.map(f => ["field:" + f.name, f.name]);
+  // Every other number of the design's tables, by the table's own field name, after the named ones: nothing ETABS gives is left out.
+  const named = new Set(s.flatMap(x => [...(x.a || []), ...(x.b || [])]));
+  return [...out, ...fam.fields.filter(f => !named.has(f.name)).map(f => ["field:" + f.name, f.name])];
 }
 // Its Design Input list: the inputs the design tables carry (sections, framing type, live load reduction, unbraced lengths, K factors).
 function designInputs(fam) {
@@ -8192,7 +8217,7 @@ function modelerMenus(m) {
 // Steel Connection Design, Live Load Reduction Factors and the two target forms are the steel connection thread's
 // (etc*): wired here when its code is in the page.
 const etg = {changed: new Set(), groups: {}};
-const etgFam = {steel: "steel", concrete: "concrete", composite: "composite", composite_column: "compcol", joist: "joist", shear_wall: "pier", slab: "slab", aluminum: "aluminum", cold_formed: "coldformed"};
+const etgFam = {steel: "steel", concrete: "concrete", composite: "composite", composite_column: "compcol", joist: "joist", shear_wall: "pier", slab: "slab", shell: "shell", punching: "punching", aluminum: "aluminum", cold_formed: "coldformed"};
 const etgHas = fam => (typeof design !== "undefined" ? design : []).some(f => f.key === fam || (fam === "pier" && f.key === "spandrel"));
 function etgDesignMenu() {
   const fr = hmSelected("f").length > 0, live = !!window.cpmLive, ran = !!engine.res;
@@ -8226,11 +8251,22 @@ function etgDesignMenu() {
   // Concrete Slab Design as ETABS 23.2 Ultimate draws it (Design/menu-concrete-slab-design, 2026-12-14): Punching Check
   // Overwrites wait for a selected joint; the design and its displays wait for a slab design run.
   const slabHas = etgHas("slab") || etgHas("punching"), jt = typeof selJ !== "undefined" && selJ.size > 0;
-  // Preferences, Flexural Design Overwrites, Design Combinations and Stories for Design join when their forms are pictured.
-  const slab = [["View/Revise Punching Check Overwrites...", "m:etg:punching:slab", "", !jt], 0,
+  const flex = etgHas("slab"), ar = hmSelected("a").length > 0;
+  const slab = [["View/Revise Preferences...", "m:etg:pref:slab"], 0,
+    ["View/Revise Flexural Design Overwrites...", [["Finite Element Based...", "m:over:slab", "", !ar], ["Strip Based...", "m:etg:stripOver:slab"]]],
+    ["View/Revise Punching Check Overwrites...", "m:etg:punching:slab", "", !jt], 0,
+    ["Select Design Combinations...", "m:etg:combos:slab"], 0,
+    ["Select Stories for Design...", "m:etg:stories:slab"],
     ["Start Design", "eng:design", "", !live || !ran], 0,
-    ["Display Punching Check", "m:etg:info:slab", "", !slabHas], 0,
+    ["Display Flexural Design ...", "m:etg:info:slab", "", !flex], ["Display Punching Check", "m:etg:info:punching", "", !etgHas("punching")], ["Display Crack Widths ...", "m:etg:crack:slab", "", !flex], 0,
+    ["Reset All Flexural Design Overwrites...", [["Finite Element Based...", "m:etg:resetOver:slab"], ["Strip Based...", "m:etg:resetStrips:slab"]]],
     ["Reset All Punching Overwrites...", "m:etg:resetPunching:slab"], 0, ["Delete Design Results...", "m:etg:delete:slab", "", !slabHas]];
+  // Concrete Shell Design (the same picture): its submenu is not pictured, so it has what the program's own tables hold of it,
+  // in the order of the other designs (Ahmed 2026-12-30).
+  const shellHas = etgHas("shell");
+  const shell = [["View/Revise Preferences...", "m:etg:pref:shell"], 0, ["View/Revise Overwrites...", "m:over:shell", "", !ar], 0,
+    ["Start Design", "eng:design", "", !live || !ran], 0, ["Display Design Info...", "m:etg:info:shell", "", !shellHas], 0,
+    ["Reset All Overwrites...", "m:etg:resetOver:shell"], ["Delete Design Results...", "m:etg:delete:shell", "", !shellHas]];
   const etcOn = typeof etcConnectionMenu === "function";
   const conn = etcOn ? etcConnectionMenu() : [["View/Revise Preferences...", "m:etc:pref"], 0, ["Select Design Combinations...", "m:etc:combos"], 0, ["Start Design/Check", "eng:design", "Shift+F9", !live || !ran], ["Interactive Design", "m:etc:interactive", "", !etgHas("connection")], 0,
     ["Display Design Info...", "m:etc:info", "", !etgHas("connection")], 0, ["Verify All Connections Passed...", "m:etc:passed", "", !etgHas("connection")], 0, ["Reset All Overwrites...", "m:etc:resetOver"], ["Delete Design Results...", "m:etc:delete", "", !etgHas("connection")]];
@@ -8240,7 +8276,7 @@ function etgDesignMenu() {
     ["Composite Column Design", frameSub("composite_column", ["Shift+F8", "Shift+Ctrl+F8"], {})],
     ["Steel Joist Design", frameSub("joist", [], {bracing: 1})], 0,
     ["Overwrite Frame Design Procedure...", "m:etg:procedure:", "", !fr], 0,
-    ["Shear Wall Design", wall], ["Concrete Slab Design", slab], 0, ["Steel Connection Design", conn], 0,
+    ["Shear Wall Design", wall], ["Concrete Slab Design", slab], 0, ["Concrete Shell Design", shell], 0, ["Steel Connection Design", conn], 0,
     ["Live Load Reduction Factors...", "m:etc:llrf"], ["Set Lateral Displacement Targets...", "m:etc:dispTargets"], ["Set Time Period Targets...", "m:etc:periodTargets"]];
 }
 
@@ -8275,6 +8311,13 @@ const etgSpecs = {
       ["Transfer: Extreme Fiber Compressive Stress / f'ci", "", 0.6], ["Final: Top Fiber Tensile Stress / f'c^(1/2)", "", 6], ["Final: Bottom Fiber Tensile Stress / f'c^(1/2)", "", 6], ["Final: Extreme Fiber Compressive Stress / f'c", "", 0.6],
       ["Sustained: Extreme Fiber Compressive Stress / f'c", "", 0.45], ["Sustained: Fraction of Live Load Considered", "LLFRACTION", 0.5]].map(([l, e, d]) => [l, e ? "" : "~", e, d, null, {off: v => v.USERSTRESS !== "Yes"}]),
     ["Pattern Live Load Factor", "PatLLF", "PATTERNLLF", 0.75], ["Utilization Factor Limit", "DCLimit", "UFLIMIT", 1]]},
+  // The items and the values ETABS starts with are those of its own table (26 dumps of 2026-12); the form is not pictured.
+  "shell|Eurocode 2-2004": {items: [["Multi-Response Design", "MultiMethod", "", "Step-by-Step - All", ["Program Determined", "Envelopes", "Step-by-Step", "Last Step", "Envelopes - All", "Step-by-Step - All"]], ["Reinforcement", "RebarMaterial", "", null, "rebar"],
+    ["Country", "Country", "", "CEN Default", ["Other", "CEN Default", "United Kingdom", "Slovenia", "Bulgaria", "Norway", "Singapore", "Sweden", "Finland", "Denmark", "Portugal", "Germany", "Poland", "Ireland", "Italy", "Malaysia", "Kyrgyztan"]],
+    ["Reliability Class", "RelClass", "", "Class 2", ["Class 1", "Class 2", "Class 3"]], ["Combination Equation", "CombEqn", "", "Eq. 6.10", ["Eq. 6.10", "Max of Eq. 6.10a/6.10b"]],
+    ["Gamma (Concrete)", "GammaC", "", 1.5], ["Gamma (Steel)", "GammaS", "", 1.15], ["AlphaCC (Compression)", "AlphaCC", "", 1], ["AlphaCT (Tension)", "AlphaCT", "", 1],
+    ["Crack Condition", "CrackCond", "", "Program Determined", ["Program Determined", "Cracked"]], ["Shear Design Method", "ShrDesMet", "", "Method 1", ["Method 1", "Method 2"]], ["Cot (Theta)", "CotTheta", "", 1],
+    ["Add Tensile Force due to Shear?", "AddTenForce", "", "Yes", YN], ["Consider Shear Design?", "CShrDes", "", "Yes", YN]]},
   "composite_column|AISC 360-16": {items: [etgMulti, ...etgAisc(), ...etgPhi(0.75), ...etgOmega(), ["Ignore Seismic Code?", "SeismicCode", "IGNORESEISMICCODE", "No", YN], ["Ignore Special Seismic Load?", "SpSeisLoad", "IGNORESPECIALSEISMICLOAD", "No", YN],
     ["Is Doubler Plate Plug-Welded?", "PlugWelded", "ISDOUBLERPLATEPLUGWELDED", "Yes", YN], ["HSS Welding Type", "WeldingType", "HSSWELDINGTYPE", "ERW"], ["Reduce HSS Thickness?", "RHSSSThick", "REDUCEHSSTHICKNESS", "No", YN],
     ["Pattern Live Load Factor", "PatLLF", "PATTERNLLF", 0.75], ["Demand/Capacity Ratio Limit", "DCLimit", "SRLIMIT", 0.95], ["Max Number of Auto Iterations", "MaxIter", "MAXITERATION", 1]]},
@@ -8341,6 +8384,7 @@ const safeCodeFactors = {"ACI 318": {PhiTen: 0.9, PhiComp: 0.65, PhiShear: 0.75}
 const safeFactorsOf = code => { const k = Object.keys(safeCodeFactors).find(c => etgNorm(c) === etgNorm(code)); return safeCodeFactors[k || /^ACI 318-(08|11|14)$/.test(code) && "ACI 318"] || {}; };
 // The Design Code lists, in ETABS 23.2's order (13, 22, 37, 42, 51, 62, 64, 67).
 const etgCodes = {
+  shell: ["Eurocode 2-2004"],
   steel: ["AISC 360-22", "AISC 360-16", "AISC 360-10", "AISC 360-05", "AISC LRFD 93", "AISC ASD 89", "AS 4100:2020", "AS 4100-1998", "BS 5950-2000", "CSA S16-24", "CSA S16-19", "CSA S16-14", "EN 1993-1-1:2022", "EN 1993-1-1:2005/A1:2014", "IS 800:2007", "Italian NTC 2018", "Italian NTC 2008", "KDS 14 31 00 : 2022", "KBC 2016", "KBC 2009", "NZS 3404:1997", "SP 16.13330.2017"],
   concrete: ["ACI 318-25", "ACI 318-19", "ACI 318-14", "ACI 318-11", "ACI 318-08", "AS 3600-2018", "AS 3600-09", "BS 8110-97", "CSA A23.3-24", "CSA A23.3-19", "CSA A23.3-14", "EN 1992-1-1:2023", "Eurocode 2-2004", "Hong Kong CP 2013", "IS 456:2000", "Italian NTC 2008", "KBC 2016", "KBC 2009", "KDS 14 20 00:2022", "Mexican RCDF 2017", "Mexican RCDF 2004", "NZS 3101:2006", "Singapore CP 65:99", "SP 63.13330.2012", "TS 500-2000(R2018)", "TS 500-2000", "TCVN 5574:2012", "TCVN 5574:2018"],
   composite: ["AISC 360-22", "AISC 360-16", "AISC 360-10", "AISC 360-05", "BS 5950-1990", "CSA S16-24", "CSA S16-19", "CSA S16-14", "Eurocode 4-2004", "IS 11384:2022", "KDS 14 31 80 : 2022"],
@@ -8349,7 +8393,7 @@ const etgCodes = {
   shear_wall: ["ACI 318-25", "ACI 318-19", "ACI 318-14", "ACI 318-11", "ACI 318-08", "AS 3600-2018", "AS 3600-09", "BS 8110-97", "CSA A23.3-24", "CSA A23.3-19", "CSA A23.3-14", "Eurocode 2-2004", "Hong Kong CP 2013", "IS 456:2000", "KBC 2016", "KBC 2009", "KDS 14 20 00:2022", "Mexican RCDF 2017", "Mexican RCDF 2004", "NZS 3101:2006", "Singapore CP 65:99", "SP 63.13330.2012", "TS 500-2000(R2018)", "TS 500-2000"],
 };
 const etgWallTabs = [["Concrete", null], ["Composite", ["AISC 360-22 Composite"]], ["Masonry", ["ACI 530-11 Masonry"]]];
-const etgDefaultCode = {steel: "AISC 360-16", concrete: "ACI 318-19", composite: "AISC 360-16", composite_column: "AISC 360-16", joist: "SJI-2010", shear_wall: "ACI 318-19"};
+const etgDefaultCode = {steel: "AISC 360-16", concrete: "ACI 318-19", composite: "AISC 360-16", composite_column: "AISC 360-16", joist: "SJI-2010", shear_wall: "ACI 318-19", slab: "ACI 318-19", shell: "Eurocode 2-2004"};
 // ETABS's code name as its tables name it ("IS 800:2007" is the table "... - IS 800-2007").
 const etgNorm = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 function etgTableCode(d, code) {
@@ -8427,7 +8471,7 @@ async function etgPrefs(kind, code, tab) {
     if (safeSlab) return `<table class="etgG"><thead><tr><th>Item</th><th>Value</th></tr></thead><tbody>${list.map(x => { const n = all.indexOf(x), off = x.more.off && x.more.off(vals());
       if (x.more.head) return `<tr class="off"><td class="l">${esc(x.label)}</td><td class="v"></td></tr>`;
       return `<tr data-i="${n}" class="${off ? "off" : ""} ${picked.has(n) ? "sel" : ""}"><td class="l ${off ? "" : color(x)}">${esc(unitLabel(x))}</td><td class="v ${off ? "" : color(x)}">${x.choices && x.choices.length && !off ? `<select data-v="${n}">${opts(x.choices, x.v)}</select>` : `<input data-v="${n}" value="${esc(x.v)}" ${off ? "disabled" : ""}>`}</td></tr>`; }).join("")}</tbody></table>`;
-    const codeRow = composite ? "" : `<tr data-i="code" class="${picked.has("code") ? "sel" : ""}"><td class="n">${cur === "code" ? "&#9654; " : ""}${num(1)}</td><td class="l">Design Code</td><td class="v b"><select id="etgCode">${opts(wall ? wallCodes(activeTab) : etgCodes[kind] || [], code)}</select></td></tr>`;
+    const codeRow = composite ? "" : `<tr data-i="code" class="${picked.has("code") ? "sel" : ""}"><td class="n">${cur === "code" ? "&#9654; " : ""}${num(1)}</td><td class="l">Design Code</td><td class="v b"><select id="etgCode">${opts(wall ? wallCodes(activeTab) : etgCodes[kind] || (d.codes || []).map(c => etgDisplayCode(kind, c)), code)}</select></td></tr>`;
     return `<table class="etgG"><thead><tr><th></th><th>Item</th><th>Value</th></tr></thead><tbody>${codeRow}${list.map((x, i) => { const n = all.indexOf(x), off = x.more.off && x.more.off(vals());
       return `<tr data-i="${n}" class="${off ? "off" : ""} ${picked.has(n) ? "sel" : ""}"><td class="n">${cur === n ? "&#9654; " : ""}${num(i + (composite ? 1 : 2))}</td><td class="l">${esc(unitLabel(x))}</td><td class="v ${off ? "" : color(x)}">${x.choices && x.choices.length ? `<select data-v="${n}" ${off ? "disabled" : ""}>${opts(x.choices, x.v)}</select>` : `<input data-v="${n}" value="${esc(x.v)}" ${off ? "disabled" : ""}>`}</td></tr>`; }).join("")}</tbody></table>`;
   };
@@ -8628,12 +8672,11 @@ async function etgPunching() {
 // 2026-12-30: until then these forms said "set" and the save lost it). No picture of the bracing, studs, procedure and SAP2000 target
 // forms yet: they have the program's own table fields, and are not proven. ----
 const dmRead = async () => (await hmRun("design_menu", {}, true)).result || {};
-const dmGiven = (kind, now, name) => program === "sap2000" ? ["Lateral Bracing"] : kind === "composite" ? ["Construction Bracing", "Strength Bracing"] : ["Lateral Bracing"];
-// Point and uniform bracing of the selected frames: for a composite beam a tab for construction and one for the final strength.
-async function dmBracing(kind) {
+// Point and uniform bracing of the selected frames, by the fields of SAP2000's own tables.
+async function dmBracing() {
   const names = hmSelected("f"); if (!names.length) return hmSay("Select the frames first.", true);
-  const now = ((await dmRead()).bracing || {})[names[0]] || {}, titles = dmGiven(kind), L = esc(hmU().l), sap = program === "sap2000";
-  const kinds = ["Top", "Bottom", "All"], dist = ["Relative", "Absolute"], S = sap ? "A" : "S", E = sap ? "B" : "E";
+  const now = ((await dmRead()).bracing || {})[names[0]] || {}, titles = ["Lateral Bracing"], L = esc(hmU().l);
+  const kinds = ["Top", "Bottom", "All"], dist = ["Relative", "Absolute"], S = "A", E = "B";
   const st = titles.map(t => { const g = now[t] || {point: [], uniform: []}, abs = r => /^abs/i.test(r.DistType || "");
     return {t, type: g.point.length || g.uniform.length ? "User" : "", point: g.point.map(r => ({k: r.Type || "Top", d: abs(r) ? "Absolute" : "Relative", a: abs(r) ? r.AbsDist : r.RelDist})),
       uniform: g.uniform.map(r => ({k: r.Type || "Top", d: abs(r) ? "Absolute" : "Relative", a: abs(r) ? r["AbsDist" + S] : r["RelDist" + S], b: abs(r) ? r["AbsDist" + E] : r["RelDist" + E]}))}; });
@@ -8660,18 +8703,6 @@ async function dmBracing(kind) {
   d.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { d.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x === b)); d.querySelectorAll(".etdPg").forEach(p => p.hidden = p.dataset.pg !== b.dataset.tab); });
   return d;
 }
-// A composite beam's additional sections with studs: a length along the beam and its number of studs.
-async function dmStuds() {
-  const names = hmSelected("f"); if (!names.length) return hmSay("Select the beams first.", true);
-  const now = ((await dmRead()).studs || {})[names[0]] || [], L = esc(hmU().l);
-  const rows = now.map(r => { const abs = /^abs/i.test(r.DistType || ""); return {d: abs ? "Absolute" : "Relative", a: abs ? r.AbsDistS : r.RelDistS, b: abs ? r.AbsDistE : r.RelDistE, n: r.NumStuds}; });
-  const d = dialog("Additional Sections With Studs", `<div style="display:flex;gap:10px"><div id="dmS" style="flex:1;height:170px;overflow:auto;border:1px solid #444;background:#fff"></div><div style="display:flex;flex-direction:column;gap:6px;width:66px"><button type="button" id="dmSa">Add</button><button type="button" id="dmSd">Delete</button></div></div>
-    <p class="kv">${names.length} selected. Relative distances are from 0 to 1 along the beam, absolute ones in ${L}.</p>`,
-    [["OK", x => submit(x, "set_design_menu", {frames: names, studs: rows.map(r => { const k = r.d === "Absolute" ? "Abs" : "Rel"; return {DistType: r.d, [k + "DistS"]: String(r.a), [k + "DistE"]: String(r.b), NumStuds: String(r.n)}; })})], ["Cancel"]], {width: 520});
-  const g = etdGrid(d, "#dmS", [{head: "Distance", key: "d", list: () => ["Relative", "Absolute"]}, {head: "Start", key: "a"}, {head: "End", key: "b"}, {head: "Number of Studs", key: "n"}], rows, () => ({d: "Relative", a: 0, b: 1, n: 10}));
-  q(d, "#dmSa").onclick = g.add; q(d, "#dmSd").onclick = g.del;
-  return d;
-}
 // SAP2000's Design > Steel Frame Design > Set Displacement Targets and Set Time Period Targets, by the fields of SAP2000's own tables.
 async function dmSapTargets(period) {
   hm.defs = null;
@@ -8690,10 +8721,9 @@ async function dmSapTargets(period) {
   q(d, "#dmA").onclick = g.add; q(d, "#dmD").onclick = g.del;
   return d;
 }
-// Make Auto Select Section Null, Change Design Section, Reset Design Section to Last Analysis, and a composite beam's Copy and Paste
-// Design. The design section is the one the last design's own results name; the Engine keeps no other. What changes is the frame's
+// Make Auto Select Section Null, Change Design Section and Reset Design Section to Last Analysis of SAP2000.
+// The design section is the one the last design's own results name; the Engine keeps no other. What changes is the frame's
 // section, so the next run analyses with it, as the program does after its Analysis vs Design check.
-let dmCopied = null;
 function dmDesigned(fam) {
   const out = new Map(), f = (typeof design !== "undefined" ? design : []).find(x => x.key === fam);
   for (const it of f ? f.list : []) for (const r of it.rows) { const i = r.fields.findIndex(x => /^(design)?sect(ion)?$/.test(norm(x))); if (i >= 0 && r.raw[i] && it.objs[0]) { out.set(it.objs[0].name, String(r.raw[i])); break; } }
@@ -8722,12 +8752,6 @@ async function dmSection(what, name, fam) {
       give(d, by, v ? `${name}: ${picked.length} members changed to ${v}.` : `${name}: ${own.length} members took the section of their last design.`); return false; },
       `<div class="g2"><span>Section</span><select id="dmC">${own.length ? `<option value="">Each member's own design section (${own.length} differ)</option>` : ""}${opts(sections, own.length ? "" : of(picked[0]))}</select></div>`);
   }
-  const tables = async n => { const j = await hmRun("property_definitions", {objects: [n]}, true), t = j.ok ? (j.result.objects[0] || {}).tables || {} : {}, own = j.ok ? Object.keys(j.result.assign_tables || {}) : []; return Object.fromEntries(own.filter(k => /^Composite Beam/i.test(k)).map(k => [k, t[k] || []])); };
-  if (what === "copy") { if (picked.length !== 1) return hmSay("Select the one beam to copy the design of.", true); dmCopied = {from: picked[0], section: designed.get(picked[0]) || of(picked[0]), tables: await tables(picked[0])}; return hmSay(`The design of ${picked[0]} is copied: section ${dmCopied.section}, overwrites, bracing and studs. Select the beams and choose Paste Design.`); }
-  if (!dmCopied) return hmSay("Copy a beam's design first.", true);
-  return box(`Give ${dmCopied.from}'s design (section ${dmCopied.section}, overwrites, bracing and studs) to the ${picked.length} selected beams?`, d => { (async () => {
-    const j = await hmRun("assign_frame_data", {objects: picked, tables: dmCopied.tables}, true); if (!j.ok) return formError(d, j.error);
-    give(d, new Map([[dmCopied.section, picked]]), `Design pasted on ${picked.length} beam${picked.length === 1 ? "" : "s"}.`); })(); return false; });
 }
 // A design's own result tables, and all of them taken off the model shown (Delete Design Results): the colours and lists follow.
 const dmOf = (table, fam) => { const f = famOf(table); return !!f && (f === fam || (fam === "pier" && f === "spandrel") || (fam === "slab" && f === "punching")); };
@@ -8752,12 +8776,46 @@ function sapDesignMenu(fm) {
   };
   return [...fm.designs.map(sub), 0, ["Lateral Bracing...", "m:etg:bracing:", "", !fr], ["Overwrite Frame Design Procedure...", "m:etg:procedure:", "", !fr]];
 }
+// The frames a Design menu item works on: the selected ones, or all of them where none is, as [name, kind].
+const etgFramesOf = () => { const s = hmSelected("f"), of = new Map((typeof frames !== "undefined" ? frames : []).map(f => [f.name, f.kind])); return (s.length ? s : [...of.keys()]).map(n => [n, of.get(n)]); };
+// The overwrite table of a design a frame's row is in (concrete has one for beams and one for columns).
+const etgTableOf = (d, kind) => { const t = (d || {}).overwrites || []; return t.length > 1 ? t.find(x => (kind === "column" ? /Column/ : /Beam/).test(x)) || t[0] : t[0]; };
+// Gives each frame its overwrite row anew: change(row, name) returns the row to keep, or null to leave the frame alone.
+async function etgRows(d, list, change) {
+  const pd = (await hmRun("property_definitions", {objects: list.map(x => x[0])}, true)).result; if (!pd) return -1;
+  const now = new Map((pd.objects || []).map(o => [o.name, o.tables || {}])), sets = new Map(); let n = 0;
+  for (const [name, kind] of list) {
+    const table = etgTableOf(d, kind); if (!table) continue;
+    const had = ((now.get(name) || {})[table] || [])[0] || {}, row = change({...had}, name); if (!row) continue;
+    const key = JSON.stringify([table, row]); if (!sets.has(key)) sets.set(key, []); sets.get(key).push(name); n++;
+  }
+  for (const [key, names] of sets) {
+    const [table, row] = JSON.parse(key), j = await hmRun("assign_frame_data", {objects: names, tables: {[table]: Object.values(row).some(v => v !== "") ? [row] : []}}, true);
+    if (!j.ok) { hmSay(j.error, true); return -1; }
+  }
+  return n;
+}
 async function etgAct(s) {
   const [what, kind] = s.split(":"), d = ((hm.forms || {}).designs || []).find(x => x.design === kind), name = d ? d.name : "Frame Design", fam = etgFam[kind] || "";
   const box = (text, buttons) => dialog(progLabel(program), `<p style="max-width:380px;white-space:pre-wrap">${esc(text)}</p>`, buttons || [["OK"]], {width: 420});
-  const famResults = () => Object.entries(((engine.res || {}).tables) || (P ? P.tables : {}) || {}).filter(([n]) => dmOf(n, fam)).map(([, t]) => t);
+  const famResults = () => Object.values(((engine.res || {}).tables) || (P ? P.tables : {}) || {}).filter(t => t && t.name && new RegExp(({steel: "^Steel (Frame )?Design", concrete: "^Concrete (Beam|Column|Frame)", composite: "^Composite Beam", compcol: "^Composite Column", joist: "^Steel Joist", pier: "^Shear Wall|^Pier|^Spandrel", slab: "^Concrete Slab|^Slab|^Punching", shell: "^Concrete Shell"})[fam] || "^$", "i").test(t.name));
+  // What the design results say of each frame: its section in the last analysis and in the design.
+  const designed = () => { const o = new Map(); for (const t of famResults()) { const at = k => (t.fields || []).indexOf(k), [l, st, ds, an] = ["Label", "Story", "DesignSect", "AnalysisSect"].map(at); if (l < 0 || st < 0) continue;
+    for (const r of t.rows || []) { const k = r[l] + "@" + r[st], x = o.get(k) || {}; if (ds >= 0 && r[ds]) x.design = r[ds]; if (an >= 0 && r[an]) x.analysis = r[an]; o.set(k, x); } } return o; };
+  const members = name.replace(/ Design$/, "").toLowerCase();
+  // SAP2000's design section commands work on what its last design names (dmSection).
+  if (program === "sap2000" && ["null", "change", "reset"].includes(what)) return dmSection(what, name, fam);
   switch (what) {
     case "pref": return etgPrefs(kind);
+    case "stories": return box("ETABS designs the slabs of the stories picked in its own form. It gives this choice in no table and no text file, so the Engine leaves what the model's file holds as it is. Pick the stories in ETABS: Design > Concrete Slab Design > Select Stories for Design.");
+    case "stripOver": return act("m:ex:strips"); // each strip's design type, covers, material, factor and PT choice are in its own form
+    case "crack": { const t = famResults().filter(x => /crack/i.test(x.name) || (x.fields || []).some(f => /crack/i.test(f))); return t.length ? act("des:" + fam) : hmSay("The design results have no crack widths: they come with a cracked section check in the program's slab design.", true); }
+    case "resetStrips": return box("Reset all strip based flexural design overwrites to their default values?", [["OK", async () => {
+      const list = ((await hmRun("extra_definitions", {}, true)).result || {}).strips || []; let n = 0;
+      for (const s of list.filter(s => s.design === false || s.ignore_pt || s.cover_top != null || s.cover_bottom != null || (s.llrf ?? 1) !== 1)) {
+        const args = {name: s.name, story: s.story, layer: s.layer, points: s.points, width_left: s.width_left, width_right: s.width_right, end_width_left: s.end_width_left, end_width_right: s.end_width_right, design_type: s.design_type, rebar_material: s.rebar_material || "", design: true, ignore_pt: false, llrf: 1, cover_type: "From Preferences"};
+        const j = await hmRun("define_strip", args, true); if (!j.ok) return hmSay(j.error, true); n++; }
+      hmSay(`Reset the overwrites of ${n} strip(s).`); }], ["Cancel"]]);
     case "punching": return etgPunching();
     case "resetPunching": {
       const xd = (await hmRun("extra_definitions", {}, true)).result || {}, all = xd.punching_overwrites || [];
@@ -8767,8 +8825,18 @@ async function etgAct(s) {
     case "plugins": return etgPlugins();
     case "plugin": { const p = etgPlugLoad()[+kind]; return p ? hmSay(`${p.name} runs inside ETABS (${p.path}): open the model in ETABS to use it.`) : null; }
     case "pierOver": case "spandrelOver": { await hmDefs(); const t = ((d || {}).overwrites || []).find(x => what === "pierOver" ? /Pier/.test(x) : /Spandrel/.test(x)); return t ? hmDefineTable(t) : hmSay("No overwrites table for this code.", true); }
-    case "bracing": return dmBracing(kind);
-    case "studs": return dmStuds();
+    case "bracing": {
+      if (program === "sap2000") return dmBracing();
+      // The form is not pictured yet; the rows are those of ETABS's own Lateral Bracing tables, a point or a part of the frame each (Ahmed 2026-12-30).
+      const names = hmSelected("f"); if (!names.length) return hmSay("Select the frames first.", true);
+      const T = "Steel Frame Lateral Bracing - ", pd = (await hmRun("property_definitions", {objects: names.slice(0, 1)}, true)).result; if (!pd) return;
+      const now = ((pd.objects || [])[0] || {}).tables || {}, type = ["Point", "Uniform"].find(t => (now[T + t] || []).length) || "";
+      return dialog("Lateral Bracing", `<fieldset><legend>Choose Bracing Type</legend>${[["", "Program Determined"], ["Point", "User Specified Point Bracing"], ["Uniform", "User Specified Uniform Bracing"]].map(([v, l]) => `<label style="display:block"><input type="radio" name="egB" value="${v}" ${v === type ? "checked" : ""}> ${l}</label>`).join("")}</fieldset>`,
+        [["OK", async x => { const t = q(x, "input[name=egB]:checked").value;
+          // One kind at a time: the other's rows go when the new ones are given, and both for Program Determined.
+          if (t) { x.close(); return hmAssignTable(T + t, "Frame", `User Specified ${t} Bracing`, {[T + (t === "Point" ? "Uniform" : "Point")]: []}); }
+          const j = await hmRun("assign_frame_data", {objects: names, tables: {[T + "Point"]: [], [T + "Uniform"]: []}}, true); hmSay(j.ok ? `Lateral bracing of ${names.length} frame(s): Program Determined.` : j.error, !j.ok); }], ["Cancel"]], {width: 360});
+    }
     case "groups": case "combos": {
       // ETABS 23.2 as pictured (Design 14-16): Select Design Groups is titled by the family ("Steel Frame") with Choose
       // Groups / List of Groups (All among them); Select Design Combinations is "Design Load Combinations Selection -
@@ -8777,18 +8845,23 @@ async function etgAct(s) {
       await hmDefs();
       const groupsAll = ["All", ...(((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(g => !/^all$/i.test(g))];
       const combos = ((hm.defs || {}).combinations || []).map(c => c.name || c);
-      const now = ((await dmRead()).designs || {})[kind] || {combinations: {Strength: []}, groups: []};
-      const tabs = what === "groups" ? [["Design Groups", ""]] : Object.keys(now.combinations).map(t => ["Design Combinations", t]);
-      const chosen = what === "groups" ? [new Set(now.groups || [])] : tabs.map(([, t]) => new Set(now.combinations[t]));
-      // SAP2000 refuses any change to its group ALL, so its list has the model's own groups only.
-      const all = what === "groups" ? (program === "sap2000" ? groupsAll.slice(1) : groupsAll) : combos;
+      // SAP2000's lists are read by design_menu; it refuses any change to its group ALL, so its list has the model's own groups only.
+      const sap = program === "sap2000" ? ((await dmRead()).designs || {})[kind] || {combinations: {Strength: []}, groups: []} : null;
+      const j = sap ? null : await hmPost({tool: "program_forms", args: {design: kind}}).catch(() => null), kept = j && j.ok ? j.result.kept || {} : {};
+      const tabs = what === "groups" ? [["Design Groups", ""]] : sap ? Object.keys(sap.combinations).map(t => ["Design Combinations", t]) : kind === "steel" ? [["Design Combinations", "Strength"], ["Deflection Combinations", "Deflection"]] : (program === "etabs" && {composite: [["Construction Combinations", "Construction"], ["Design Combinations", "Strength"], ["Deflection Combinations", "Deflection"]], concrete: [["Design Combinations", "Strength"], ["Crack Width Combinations", "Crack Width"]],
+        slab: [["Design Combinations", "Strength"], ["Service Initial Combinations", "Service Initial"], ["Service Normal Combinations", "Service Normal"], ["Service Sustained Combinations", "Service Sustained"]]}[kind]) || [["Design Combinations", "Strength"]];
+      const chosen = sap ? what === "groups" ? [new Set(sap.groups || [])] : tabs.map(([, t]) => new Set(sap.combinations[t])) : tabs.map(([label]) => new Set(String(kept[label] || "").split(";").filter(Boolean)));
+      const all = what === "groups" ? (sap ? groupsAll.slice(1) : groupsAll) : combos;
       const list = (id, xs) => `<select id="${id}" multiple size="13" style="width:100%">${xs.map(x => `<option>${esc(x)}</option>`).join("")}</select>`;
       const page = i => `<div class="etdPg" data-pg="${i}" ${i ? "hidden" : ""}><fieldset><legend>${what === "groups" ? "Choose Groups" : "Choose Combinations"}</legend><div style="display:grid;grid-template-columns:1fr 90px 1fr;gap:8px;align-items:center;padding:4px 14px">
         <div><div>${what === "groups" ? "List of Groups" : "List of Combinations"}</div>${list("eL" + i, all.filter(x => !chosen[i].has(x)))}</div>
         <div style="display:grid;gap:8px">${what === "groups" ? `<button type="button" data-add="${i}">Add -&gt;</button><button type="button" data-rem="${i}">&lt;- Remove</button>` : `<button type="button" data-add="${i}">&raquo;</button><button type="button" data-rem="${i}">&laquo;</button><button type="button" data-show="${i}" disabled>Show...</button>`}</div>
         <div><div>${what === "groups" ? "Design Groups" : "Design Combinations"}</div>${list("eR" + i, all.filter(x => chosen[i].has(x)))}</div></div></fieldset></div>`;
       const dl = dialog(what === "groups" ? name.replace(/ Design$/, "") : `Design Load Combinations Selection - ${name}`, `${tabs.length > 1 ? `<div class="etdTabs itabs" style="margin:0 0 6px">${tabs.map(([, t], i) => `<button type="button" data-tab="${i}" class="${i ? "" : "on"}">${t}</button>`).join("")}</div>` : ""}${tabs.map((_, i) => page(i)).join("")}`,
-        [["OK", x => { const picked = i => [...q(x, "#eR" + i).options].map(o => o.value); return submit(x, "set_design_menu", what === "groups" ? {design: kind, groups: picked(0)} : {design: kind, combinations: Object.fromEntries(tabs.map(([, t], i) => [t, picked(i)]))}); }], ["Cancel"]], {width: 620});
+        [["OK", x => { if (program === "sap2000") { const picked = i => [...q(x, "#eR" + i).options].map(o => o.value); return submit(x, "set_design_menu", what === "groups" ? {design: kind, groups: picked(0)} : {design: kind, combinations: Object.fromEntries(tabs.map(([, t], i) => [t, picked(i)]))}); }
+          const picks = tabs.map((_, i) => [...q(x, "#eR" + i).options].map(o => o.value)), items = Object.fromEntries(tabs.map(([label], i) => ["kept:" + label, picks[i].join(";")]));
+          // ETABS's file keeps one use of a combination for each frame design.
+          if (kind === "steel" || kind === "composite") { const twice = picks.flat().find((c, i, xs) => xs.indexOf(c) !== i); if (twice) return formError(x, `${twice} is in two lists: the program's file keeps one use of a combination for each design. Copy the combination to use it for both.`), false; } hmRun("set_program_form", {design: kind, items}).then(r => { if (r.ok) hmSay(`${name}: ${tabs.map(t => t[0]).join(" and ")} set.`); }); }], ["Cancel"]], {width: 620});
       dl.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { dl.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x === b)); dl.querySelectorAll(".etdPg").forEach(p => p.hidden = p.dataset.pg !== b.dataset.tab); });
       const mv = (a, b) => [...q(dl, a).selectedOptions].forEach(o => q(dl, b).appendChild(o));
       dl.querySelectorAll("[data-add]").forEach(b => b.onclick = () => mv("#eL" + b.dataset.add, "#eR" + b.dataset.add));
@@ -8805,18 +8878,54 @@ async function etgAct(s) {
       return box(diff.length ? `${diff.length} members have a design section different from their analysis section.` : "All members have the same analysis and design sections."); }
     case "passed": { const t = famResults(); const rows = t.flatMap(x => (x.rows || []).map(r => Object.fromEntries((x.fields || []).map((f, i) => [f, r[i]])))); const bad = rows.filter(r => /fail|o\/s|overstress|not ok/i.test(Object.values(r).join(" ")));
       return box(bad.length ? `${bad.length} ${name.replace(/ Design$/, "")} members failed.` : `All ${name.replace(/ Design$/, "").toLowerCase()} members passed the design check.`); }
-    case "delete": return box(`Delete all ${name.toLowerCase()} results?`, [["OK", () => { dmDelete(fam); hmSay(`${name} results deleted.`); }], ["Cancel"]]);
-    case "resetOver": return box(`Reset all ${name.toLowerCase()} overwrites to their default values?`, [["OK", async () => { await hmDefs(); const tables = ((d || {}).overwrites || []).filter(t => !/^Shear Wall (Pier|Spandrel)/.test(t)), names = (typeof frames !== "undefined" ? frames : []).map(f => f.name);
-      if (tables.length && names.length) await hmRun("assign_frame_data", {objects: names, tables: Object.fromEntries(tables.map(t => [t, []]))}, true); hmSay(`${name}: all overwrites reset.`); }], ["Cancel"]]);
-    case "null": case "change": case "reset": case "copy": case "paste": return dmSection(what, name, fam);
+    case "delete": return box(`Delete all ${name.toLowerCase()} results?`, [["OK", () => { if (engine.res && engine.res.tables) for (const t of famResults()) delete engine.res.tables[t.name]; hmSay(`${name} results deleted.`); }], ["Cancel"]]);
+    case "resetOver": return box(`Reset all ${name.toLowerCase()} overwrites to their default values?`, [["OK", async () => { await hmDefs();
+      const tables = ((((hm.forms || {}).designs || []).find(x => x.design === kind) || {}).overwrites || []), empty = Object.fromEntries(tables.map(t => [t, []])); let j = {ok: true};
+      if (kind === "shear_wall") { const dd = ((await hmRun("definition_data", {}, true)).result || {}).tables || {}; // a row for each story of a pier or spandrel, by its label
+        for (const t of Object.keys(dd).filter(t => /^Shear Wall (Pier|Spandrel) Design Overwrites/.test(t))) for (const label of new Set((dd[t].rows || []).map(r => r[/Spandrel/.test(t) ? "Spandrel" : "Pier"]).filter(Boolean))) if (j.ok) j = await hmRun("define_table_rows", {table: t, name: label, rows: []}, true); }
+      else if (kind === "slab" || kind === "shell") { const names = (typeof areas !== "undefined" ? areas : []).filter(a => kind === "shell" || a.kind !== "wall").map(a => a.name); if (tables.length && names.length) j = await hmRun("assign_shell_data", {objects: names, tables: empty}, true); }
+      else { const names = (typeof frames !== "undefined" ? frames : []).map(f => f.name); if (tables.length && names.length) j = await hmRun("assign_frame_data", {objects: names, tables: empty}, true); }
+      hmSay(j.ok ? `${name}: all overwrites reset.` : j.error, !j.ok); }], ["Cancel"]]);
     case "dispTargets": return dmSapTargets(false);
     case "periodTargets": return dmSapTargets(true);
+    // The next four said they were done and changed nothing (Ahmed 2026-12-30): each does it now, on the selected frames or, with none selected, on all.
+    case "null": return box(`Make the auto select section of the ${hmSelected("f").length ? "selected" : "designed"} ${members} members null? Each keeps the section of its last design in place of its list.`, [["OK", async () => {
+      const lists = new Set((((await hmRun("property_definitions", {}, true)).result || {}).frame_sections || []).filter(s => s.shape === "Auto Select").map(s => s.name)), of = designed(), by = new Map(), left = [];
+      for (const [n] of etgFramesOf()) { const f = frames.find(x => x.name === n), list = f && f.section; if (!lists.has(list)) continue; const x = of.get(n), sec = x && (x.design || x.analysis); if (!sec || lists.has(sec)) { left.push(n); continue; } if (!by.has(sec)) by.set(sec, []); by.get(sec).push(n); }
+      let n = 0; for (const [section, names] of by) { const j = await hmRun("set_section", {frames: names, section}, true); if (!j.ok) return hmSay(j.error, true); n += names.length; }
+      hmSay(`${name}: ${n} frame(s) have their designed section in place of an auto select list.${left.length ? ` ${left.length} have no design result and keep their list.` : ""}`, !n && left.length > 0); }], ["Cancel"]]);
+    case "change": {
+      const names = hmSelected("f"); if (!names.length) return hmSay("Select the frames first.", true);
+      const secs = (((await hmRun("property_definitions", {}, true)).result || {}).frame_sections || []).filter(s => s.shape !== "Auto Select").map(s => s.name), first = designed().get(names[0]) || {};
+      return dialog("Change Design Section", `<fieldset><legend>Design Section</legend><select id="cdS" size="12" style="width:100%">${opts(secs, first.design || secs[0])}</select></fieldset><p class="kv">${names.length} selected. The design uses this section from its next start; the analysis section stays.</p>`,
+        [["OK", async x => { const v = q(x, "#cdS").value; if (!v) return; const n = await etgRows(d, etgFramesOf(), row => ({...row, DesignSect: v})); if (n >= 0) hmSay(`${name}: ${v} is the design section of ${n} frame(s).`); }], ["Cancel"]], {width: 340});
+    }
+    case "reset": return box(`Reset the design section of the ${hmSelected("f").length ? "selected" : "designed"} ${members} members to their last analysis section?`, [["OK", async () => {
+      const n = await etgRows(d, etgFramesOf(), row => { if (!row.DesignSect) return null; delete row.DesignSect; return row; });
+      if (n >= 0) hmSay(n ? `${name}: ${n} design section(s) reset to the last analysis.` : `${name}: no member has a design section of its own.`); }], ["Cancel"]]);
+    case "copy": {
+      const names = hmSelected("f"); if (names.length !== 1) return hmSay("Select the one beam to copy the design of.", true);
+      const pd = (await hmRun("property_definitions", {objects: names}, true)).result, t = etgTableOf(d, "beam"), row = {...(((((pd || {}).objects || [])[0] || {}).tables || {})[t] || [])[0]}, x = designed().get(names[0]);
+      if (!row.DesignSect && x && x.design) row.DesignSect = x.design;
+      if (!Object.keys(row).length) return hmSay("This beam has no design to copy: it has no design result and no overwrites.", true);
+      etg.copied = {name: names[0], table: t, row}; return hmSay(`The design of ${names[0]} is copied: ${row.DesignSect ? "section " + row.DesignSect : "its overwrites"}. Select the beams to give it to, then Paste Design.`);
+    }
+    case "paste": {
+      const c = etg.copied, names = hmSelected("f"); if (!c || c.table !== etgTableOf(d, "beam")) return hmSay("Copy a beam's design first.", true); if (!names.length) return hmSay("Select the beams first.", true);
+      const n = await etgRows(d, etgFramesOf(), () => ({...c.row})); return n >= 0 ? hmSay(`The design of ${c.name} is on ${n} beam(s) as their overwrites.`) : null;
+    }
     case "procedure": {
       // Not pictured yet (greyed with no frame selected). The frames' own procedure goes where the program keeps it.
       const names = hmSelected("f"); if (!names.length) return hmSay("Select the frames first.", true);
-      const now = await dmRead(), was = (now.procedure_of || {})[names[0]] || "Program Determined";
-      return dialog("Overwrite Frame Design Procedure", `<fieldset><legend>Design Procedure</legend>${(now.procedures || []).map(p => `<label style="display:block"><input type="radio" name="edP" value="${esc(p)}" ${p === was ? "checked" : ""}> ${esc(p)}</label>`).join("")}</fieldset>`,
+      if (program === "sap2000") {
+        const now = await dmRead(), was = (now.procedure_of || {})[names[0]] || "Program Determined";
+        return dialog("Overwrite Frame Design Procedure", `<fieldset><legend>Design Procedure</legend>${(now.procedures || []).map(p => `<label style="display:block"><input type="radio" name="edP" value="${esc(p)}" ${p === was ? "checked" : ""}> ${esc(p)}</label>`).join("")}</fieldset>`,
         [["OK", x => submit(x, "set_design_menu", {procedure: q(x, "input[name=edP]:checked").value, frames: names})], ["Cancel"]], {width: 340});
+      }
+      const pj = await hmPost({tool: "program_forms", args: {design: "procedure"}}).catch(() => null), had = ((pj && pj.ok && pj.result.kept) || {})[names[0]] || "Program Determined";
+      const procs = ["Program Determined", "Steel Frame Design", "Concrete Frame Design", "Composite Beam Design", "Composite Column Design", "Steel Joist Design", "No Design"];
+      return dialog("Overwrite Frame Design Procedure", `<fieldset><legend>Design Procedure</legend>${procs.map((p, i) => `<label style="display:block"><input type="radio" name="edP" value="${esc(p)}" ${p === had ? "checked" : ""}> ${esc(p)}</label>`).join("")}</fieldset>`,
+        [["OK", x => { const v = q(x, "input[name=edP]:checked").value; hmRun("set_program_form", {design: "procedure", items: Object.fromEntries(names.map(n => ["kept:" + n, v === "Program Determined" ? "" : v]))}).then(r => { if (r.ok) hmSay(`Design procedure of ${names.length} frame(s): ${v}.`); }); }], ["Cancel"]], {width: 340});
     }
     case "pierSections": {
       // Not pictured yet: the general pier sections by name with their base material, kept by section.
@@ -8922,8 +9031,8 @@ const hmColorNumber = hex => { const x = parseInt(hex.slice(1), 16); return ((x 
 async function hmOverwrites(kind) {
   if (program === "safe" && kind === "slab") { const all = [...sel].map(objOf).filter(Boolean); if (all.length && all.every(o => o.type === "f")) { const beams = all.filter(o => o.kind === "beam"); return beams.length ? safeBeamOverwrites(beams) : hmSay("Select the beams first.", true); } }
   const d = ((hm.forms || {}).designs || []).find(x => x.design === kind); if (!d) return;
-  const slab = kind === "slab", objs = [...sel].map(objOf).filter(o => o && o.type === (slab ? "a" : "f"));
-  if (!objs.length) return hmSay(slab ? "Select the slabs first." : "Select the frames first.", true);
+  const slab = kind === "slab" || kind === "shell", objs = [...sel].map(objOf).filter(o => o && o.type === (slab ? "a" : "f"));
+  if (!objs.length) return hmSay(slab ? kind === "shell" ? "Select the shells first." : "Select the slabs first." : "Select the frames first.", true);
   const t = d.overwrites || [];
   if (!t.length) return hmSay(`${progLabel(program)} has no overwrites for ${d.name} with ${d.code || "this code"}.`, true);
   const col = objs.every(o => (frames.find(f => f.name === o.name) || {}).kind === "column");
@@ -13787,7 +13896,7 @@ const asgYesNo = /^(Include|Consider|AtIntJoints|AtIntersect|AtBeams|AtWalls|AtG
 const asgChoices = {StationOpt: ["Min Stations", "Max Spacing"], SpliceOpt: ["Story Default", "No Splice", "Splice at Height"], MeshOption: ["Default", "Auto Cookie Cut", "Auto Rectangular", "General Divide Tool", "No Auto Mesh", "Mesh N1 x N2"],
   ReleasedDOF: ["In-plane", "Direct", "Out-of-plane", "Moment", "Twisting"], PZFrom: ["Elastic", "User", "Link"], PZConnect: ["Beams to Other Objects", "Braces to Other Objects"], AxesFrom: ["Column", "User"],
   CoordSys: ["Local", "GLOBAL"], RebarOpt: ["From Section", "User"], RebarOption: ["From Section", "User"], Constraint: ["None", "Auto", "Auto (Cookie Cut)"]};
-async function hmAssignTable(table, as, title0) {
+async function hmAssignTable(table, as, title0, also) {
   if (table === "opening") {
     const names = hmSelected("a"); if (!names.length) return hmSay("Select the floors or walls first.", true);
     const pd = (await hmRun("property_definitions", {objects: names.slice(0, 1)}, true)).result; if (!pd) return;
@@ -13809,7 +13918,7 @@ async function hmAssignTable(table, as, title0) {
   const cell = (k, v) => picks[k] ? `<select data-k="${k}">${opts(v && !picks[k].includes(v) ? [v, ...picks[k]] : picks[k], v || picks[k][0])}</select>` : asgYesNo.test(k) ? `<input data-k="${k}" type="checkbox" ${v === "Yes" ? "checked" : ""}>` : asgChoices[k] ? `<select data-k="${k}">${opts(["", ...asgChoices[k]], v || "")}</select>` : `<input data-k="${k}" value="${esc(v ?? "")}"${/^(nPtBracesC?|nUnifBracesC?|NumAddSections)$/.test(k) ? ` disabled title="Counted by the program from the beam's bracing points and stud sections"` : ""}>`;
   const title = title0 ? title0 : table.includes(" - ") ? "Assign " + ({Frame: "Frame", Area: "Shell", Joint: "Joint"})[kind] + " " + table.split(" - ").slice(1).join(" - ") : ({"Area Edge Release Assignments": "Assign Area Edge Releases", "Joint Panel Zone Assignments": "Assign Joint Panel Zone"})[table] || table;
   const d = dialog(title, `<div id="atB"></div>${def.many ? `<button id="atAdd" style="margin-top:6px">Add</button>` : ""}<p class="kv">${names.length} selected. The values are as the program's own table holds them, in the model's units; empty values take the table off.</p>`,
-    [["OK", d => { read(); return submit(d, tool, {objects: names, tables: {[table]: rows.filter(r => Object.values(r).some(v => v !== ""))}}); }, true], ["Cancel"]], {width: def.many ? 760 : 460});
+    [["OK", d => { read(); return submit(d, tool, {objects: names, tables: {...also, [table]: rows.filter(r => Object.values(r).some(v => v !== ""))}}); }, true], ["Cancel"]], {width: def.many ? 760 : 460});
   const read = () => d.querySelectorAll("#atB [data-r]").forEach(tr => tr.querySelectorAll("[data-k]").forEach(x => rows[+tr.dataset.r][x.dataset.k] = x.type === "checkbox" ? (x.checked ? "Yes" : "No") : x.value.trim()));
   const paint = () => {
     q(d, "#atB").innerHTML = def.many
@@ -13817,14 +13926,14 @@ async function hmAssignTable(table, as, title0) {
       : `<div class="g2" data-r="0">${def.fields.map(f => `<span>${esc(f[1])}</span>${cell(f[0], rows[0][f[0]])}`).join("")}</div>`;
     d.querySelectorAll("#atB [data-del]").forEach(b => b.onclick = () => { read(); rows.splice(+b.dataset.del, 1); if (!rows.length) rows = [{}]; paint(); });
   };
+  // A composite beam's bracing points and its own stud sections are tables of their own, which its overwrites count (nPtBraces, NumAddSections).
+  if (/^Composite Beam Design Overwrites - /.test(table)) {
+    const more = [["Strength Bracing: Points...", "Composite Beam Strength Bracing - Point"], ["Strength Bracing: Uniform...", "Composite Beam Strength Bracing - Uniform"], ["Construction Bracing: Points...", "Composite Beam Construction Bracing - Point"], ["Construction Bracing: Uniform...", "Composite Beam Construction Bracing - Uniform"], ["Sections With Studs...", "Composite Beam Additional Sections With Studs"]];
+    q(d, "#atB").insertAdjacentHTML("afterend", `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${more.map((m, i) => `<button type="button" data-more="${i}">${m[0]}</button>`).join("")}</div>`);
+    d.querySelectorAll("[data-more]").forEach(b => b.onclick = () => hmAssignTable(more[+b.dataset.more][1], "Frame", more[+b.dataset.more][0].replace("...", "")));
+  }
   if (def.many) q(d, "#atAdd").onclick = () => { read(); rows.push({}); paint(); };
   paint();
-  // A composite beam's bracing points and extra stud sections are lists of their own, opened from its overwrites (their
-  // counts in the form are ETABS's own).
-  if (etnOn() && /^Composite Beam Design Overwrites/i.test(table)) {
-    q(d, "#atB").insertAdjacentHTML("afterend", `<div style="display:flex;gap:8px;margin-top:8px"><button type="button" data-more="bracing">Bracing...</button><button type="button" data-more="studs">Additional Sections With Studs...</button></div>`);
-    d.querySelectorAll("[data-more]").forEach(b => b.onclick = () => b.dataset.more === "studs" ? dmStuds() : dmBracing("composite"));
-  }
 }
 
 // ---- SAP2000 26.3's own Assign forms (Ahmed 2026-11-27: identical to SAP2000, every option there and working). Each form
@@ -30275,6 +30384,12 @@ function etdDefaultCombos(defs, after) {
           const was = (defs.combinations || []).some(c => c.name === m.name) ? m.name : undefined;
           const j = await hmRun("define_combination", {name: m.name, was, type: "Linear Add", cases: m.cases, auto}, true);
           if (!j.ok) { formError(d, m.name + ": " + j.error); return; }
+        }
+        // Each is picked for its design, as ETABS's own are (Ahmed 2026-12-30): the ones already picked stay.
+        if (program === "etabs") for (const [k, , f] of pick) {
+          const design = {stl: "steel", cmp: "composite", con: "concrete", wal: "shear_wall", slb: "slab"}[k], had = ((await hmRun("program_forms", {design}, true)).result || {}).kept || {}, items = {};
+          for (const [base, list] of f()) { const label = /D$/.test(base) ? "Deflection Combinations" : "Design Combinations"; items["kept:" + label] = [...new Set(String(had[label] || "").split(";").filter(Boolean).concat(list.map((_, i) => base + (i + 1))))].join(";"); }
+          const j = await hmRun("set_program_form", {design, items}, true); if (!j.ok) { formError(d, j.error); return; }
         }
         d.close(); hmSay(`Added ${made.length} default design combinations. Edit > Undo steps back.`); if (after) after();
       })();

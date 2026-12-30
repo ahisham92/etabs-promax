@@ -8,21 +8,20 @@ namespace CsiProMax.Model;
 /// - Select Design Combinations: a combination's lines COMBO "x" DESIGN "Concrete" COMBOTYPE "Strength", as ETABS's .e2k has
 ///   them; SAP2000's SteelDesign, ConcDesign, AlumDesign and ColdDesign of its Combination Definitions.
 /// - Select Design Groups: the group's row (Define > Groups), ETABS's Steel, Concrete and Composite, SAP2000's SelDes fields.
-/// - Overwrite Frame Design Procedure: a row on the frame, by the number the file keeps for it.
+/// - Overwrite Frame Design Procedure: the frame's own word (DesignChoices).
 /// </summary>
 public static class DesignSelections
 {
     static bool Sap(StructuralModel m) => m.Target == ProgramOptions.Sap2000;
 
     /// <summary>Each design with its word on a combination's DESIGN line, its place among the nine of ETABS's combination
-    /// record (composite, connection, concrete, wall and slab from ETABS's own files; steel, joist and composite column
-    /// inferred), SAP2000's combination field and the group field of ETABS and of SAP2000.</summary>
+    /// record (as DesignChoices has them), SAP2000's combination field and the group field of ETABS and of SAP2000.</summary>
     public sealed record Kind(string Key, string Word, int Place, string SapCombo, string Group, string SapGroup);
 
     public static readonly Kind[] Kinds =
     [
         new("steel", "Steel", 1, "SteelDesign", "Steel", "SelDesSteel"), new("concrete", "Concrete", 6, "ConcDesign", "Concrete", ""),
-        new("composite", "Composite", 2, "", "Composite", ""), new("composite_column", "Composite Column", 4, "", "", ""), new("joist", "Steel Joist", 3, "", "", ""),
+        new("composite", "Composite", 2, "", "Composite", ""), new("composite_column", "Composite Column", 3, "", "", ""), new("joist", "Steel Joist", 4, "", "", ""),
         new("shear_wall", "Wall", 7, "", "", ""), new("slab", "Slab", 8, "", "", ""), new("connection", "Connection", 5, "", "", ""),
         new("aluminum", "Aluminum", -1, "AlumDesign", "", "SelDesAlum"), new("cold_formed", "Cold Formed", -1, "ColdDesign", "", "SelDesCold"),
     ];
@@ -30,7 +29,7 @@ public static class DesignSelections
     public static Kind Of(string key) => Array.Find(Kinds, k => k.Key == key) ?? throw new ArgumentException($"There is no design '{key}'. The designs: {string.Join(", ", Kinds.Select(k => k.Key))}.");
 
     /// <summary>The two lists of a design's Select Design Combinations.</summary>
-    public static string[] Types(StructuralModel m, Kind k) => Sap(m) && k.Key == "concrete" ? ["Strength", "Crack Width"] : k.Key is "concrete" or "shear_wall" or "slab" or "connection" ? ["Strength"] : ["Strength", "Deflection"];
+    public static string[] Types(StructuralModel m, Kind k) => Sap(m) && k.Key == "concrete" ? ["Strength", "Crack Width"] : k.Key is "concrete" or "shear_wall" or "slab" or "connection" ? ["Strength"] : k.Key == "composite" ? ["Strength", "Deflection", "Construction"] : ["Strength", "Deflection"];
 
     static bool Is(List<string> line, Kind k) => E2kText.Value(line, "DESIGN") is { } d && E2kText.Unquote(d).Equals(k.Word, StringComparison.OrdinalIgnoreCase);
 
@@ -44,6 +43,7 @@ public static class DesignSelections
     static void SetType(StructuralModel m, LoadCombo c, Kind k, string type)
     {
         if (SapCombo(m, c) is { } row && k.SapCombo.Length > 0) { row[k.SapCombo] = type.Length > 0 ? type : "None"; return; }
+        if (!Sap(m)) { DesignChoices.SetUse(c, k.Word, type); return; }
         c.Lines.RemoveAll(l => Is(l, k));
         // After the TYPE line, before the cases, as ETABS writes them.
         if (type.Length > 0) c.Lines.Insert(Math.Min(1, c.Lines.Count), ["DESIGN", E2kText.Quote(k.Word), "COMBOTYPE", E2kText.Quote(type)]);
@@ -114,16 +114,6 @@ public static class DesignSelections
     public const string AddedStuds = "Composite Beam Additional Sections With Studs", SapBracingPoint = "Frame Design Bracing - Point", SapBracingUniform = "Frame Design Bracing - Uniform",
         SapDisplacementTargets = "Steel Frame Design Lateral Displacement Targets", SapPeriodTargets = "Steel Frame Design Time Period Targets";
 
-    static readonly (string, string)[] PointFields = [("Type", "Bracing Type"), ("DistType", "Distance Type"), ("RelDist", "Rel Distance"), ("AbsDist", "Abs Distance")],
-        LengthFields = [("DistType", "Distance Type"), ("RelDistS", "Rel Dist Start"), ("RelDistE", "Rel Dist End"), ("AbsDistS", "Abs Dist Start"), ("AbsDistE", "Abs Dist End")];
-
-    /// <summary>ETABS's tables of the above with their fields, for AssignTables.</summary>
-    internal static IEnumerable<(string Table, (string, string)[] Fields)> AlongFrame =>
-        [.. EtabsBracing.SelectMany(b => new[] { (b.Point, PointFields), (b.Uniform, LengthFields.Prepend(("Type", "Bracing Type")).ToArray()) }), (AddedStuds, [.. LengthFields, ("NumStuds", "Number of Studs")])];
-
-    /// <summary>True for a table that is kept whole, row by row, because the program's own file has no known place for it.</summary>
-    public static bool IsAlongFrame(string table) => table.Equals(AddedStuds, StringComparison.OrdinalIgnoreCase) || Array.Exists(EtabsBracing, b => table.Equals(b.Point, StringComparison.OrdinalIgnoreCase) || table.Equals(b.Uniform, StringComparison.OrdinalIgnoreCase));
-
     /// <summary>Refuses a bracing or stud row whose distances are not a place along the frame.</summary>
     public static void CheckAlong(IReadOnlyList<Dictionary<string, string>> rows, string what)
     {
@@ -159,20 +149,14 @@ public static class DesignSelections
         if (rows.Count == 0) m.Kept.Remove(key); else m.Kept[key] = rows;
     }
 
-    /// <summary>A frame's design procedure of the user's, kept as a row on it.</summary>
-    public const string ProcedureTable = "Frame Assignments - Design Procedure";
-
-    /// <summary>ETABS's procedures and the number its frame record keeps for each: 1, 2, 3 and 13 from its files, 4 and 7 its API's own numbers.</summary>
-    public static readonly (string Name, int Number)[] EtabsProcedures = [("Steel Frame Design", 1), ("Concrete Frame Design", 2), ("Composite Beam Design", 3), ("Composite Column Design", 13), ("Steel Joist Design", 4), ("No Design", 7)];
-
-    public static string[] Procedures(StructuralModel m) => Sap(m) ? ["Program Determined", "No Design"] : ["Program Determined", .. EtabsProcedures.Select(p => p.Name)];
+    public static string[] Procedures(StructuralModel m) => Sap(m) ? ["Program Determined", "No Design"] : ["Program Determined", .. DesignChoices.Procedures.Select(p => p.Name)];
 
     static Dictionary<string, string>? SapRow(StructuralModel m, LineAssign a) =>
         m.Kept?.GetValueOrDefault("sap2000|FRAME DESIGN PROCEDURES")?.Find(r => r.GetValueOrDefault("Frame") == a.Label);
 
     public static string ProcedureOf(StructuralModel m, LineAssign a) => Sap(m)
         ? SapRow(m, a)?.GetValueOrDefault("DesignProc") == "No Design" ? "No Design" : "Program Determined"
-        : AssignTables.Row(a, ProcedureTable).GetValueOrDefault("DesignProc") is { Length: > 0 } own ? own : "Program Determined";
+        : PropertyDefs.Value(a.Extra, DesignChoices.ProcedureWord) is { } word ? Array.Find(DesignChoices.Procedures, p => p.Word == E2kText.Unquote(word)).Name ?? E2kText.Unquote(word) : "Program Determined";
 
     public static void SetProcedure(StructuralModel m, LineAssign a, string procedure)
     {
@@ -189,6 +173,6 @@ public static class DesignSelections
             }
             return;
         }
-        AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { [ProcedureTable] = name == "Program Determined" ? [] : [new() { ["DesignProc"] = name }] });
+        DesignChoices.Set(m, "procedure", DesignChoices.FrameName(a), name);
     }
 }
