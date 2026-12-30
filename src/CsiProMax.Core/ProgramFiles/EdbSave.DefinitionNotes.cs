@@ -38,7 +38,7 @@ public static partial class EdbSave
 
     static bool Safe20File(ProgramFile file) => file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() == "19.16";
 
-    static int? ColourNumber(string name) => EdbModel.ColourNames.Where(kv => kv.Value.Equals(name, StringComparison.OrdinalIgnoreCase)).Select(kv => (int?)kv.Key).FirstOrDefault();
+    static int? ColourNumber(string name) => EdbEdits.ColourNumber(name);
 
     /// <summary>A definition's tables without what RowNotes writes (Notes; a frame section's named Color), for the check
     /// of rows the text file has no place for.</summary>
@@ -103,7 +103,7 @@ public static partial class EdbSave
         foreach (var (name, colour) in colours.OrderBy(x => x.Key, StringComparer.Ordinal))
         {
             if (EdbEdits.FrameColourOf(opened, name) == colour) continue;
-            var what = $"frame section {name}: colour {EdbModel.ColourNames[colour]}";
+            var what = $"frame section {name}: colour {EdbModel.ColourNames.GetValueOrDefault(colour, colour.ToString(System.Globalization.CultureInfo.InvariantCulture))}";
             plan.Add((what, e => e.SetFrameSectionColour(name, colour)));
             edits.Add(what);
         }
@@ -111,14 +111,14 @@ public static partial class EdbSave
         foreach (var (name, colour) in groupColours.OrderBy(x => x.Key, StringComparer.Ordinal))
         {
             if (EdbEdits.GroupColourOf(opened, name) == colour) continue;
-            var what = $"group {name}: colour {EdbModel.ColourNames[colour]}";
+            var what = $"group {name}: colour {EdbModel.ColourNames.GetValueOrDefault(colour, colour.ToString(System.Globalization.CultureInfo.InvariantCulture))}";
             plan.Add((what, e => e.SetGroupColour(name, colour)));
             edits.Add(what);
         }
         foreach (var (name, colour) in shells.OrderBy(x => x.Key, StringComparer.Ordinal))
         {
             if (EdbEdits.ShellColourOf(opened, name) == colour) continue;
-            var what = $"shell property {name}: colour {EdbModel.ColourNames[colour]}";
+            var what = $"shell property {name}: colour {EdbModel.ColourNames.GetValueOrDefault(colour, colour.ToString(System.Globalization.CultureInfo.InvariantCulture))}";
             plan.Add((what, e => e.SetShellColour(name, colour)));
             edits.Add(what);
         }
@@ -129,7 +129,7 @@ public static partial class EdbSave
     {
         var colours = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var t in m.Passthrough.Where(r => r.Heading == GroupDefs.Heading).SelectMany(r => r.Lines).Select(E2k.E2kText.Tokenize))
-            if (t.Count >= 4 && t[0] == "GROUP" && t[2] == "COLOR" && E2k.E2kText.Unquote(t[3]) is var c && ColourNumber(c == "Gray" ? "Gray8Dark" : c) is { } k) colours[E2k.E2kText.Unquote(t[1])] = k;
+            if (t.Count >= 4 && t[0] == "GROUP" && t[2] == "COLOR" && E2k.E2kText.Unquote(t[3]) is var c && ColourNumber(c) is { } k) colours[E2k.E2kText.Unquote(t[1])] = k;
         return colours;
     }
 

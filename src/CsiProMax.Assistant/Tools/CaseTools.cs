@@ -754,7 +754,7 @@ public static class CaseTools
         if (order.Count == 0) throw new ToolInputException("Give the load cases in their new order.");
         if (order.Distinct(StringComparer.Ordinal).Count() != order.Count) throw new ToolInputException("A load case is named twice.");
         var link = Offline(e);
-        if (link.Model.Target is not ("etabs" or "")) throw new ToolInputException("The load case order is changed only in an etabs model: its file's order is the one read from the program's own save.");
+        if (link.Model.Target is not ("etabs" or "safe" or "")) throw new ToolInputException("The load case order is changed only in an etabs or safe model: its file's order is the one read from the program's own save.");
         return link.Edit(m => Core(() =>
         {
             if (order.FirstOrDefault(n => !m.LoadCases.Exists(c => c.Name == n)) is { } bad) throw new ArgumentException($"The model has no load case {bad}.");

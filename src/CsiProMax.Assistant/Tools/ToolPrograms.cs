@@ -34,10 +34,11 @@ public static class ToolPrograms
         ["add_wall_openings"] = new([Etabs, Safe], "wall openings", new Dictionary<string, string> { [Sap] = "draw the wall as the areas round the opening (add_walls / draw areas), as in SAP2000 itself" }),
         // SAP2000 26.3 has no dimension lines and no steel connection settings (its menus on the PC, pc-captures/sap-kinds-am,
         // 2026-12-06).
-        // The Engine's dimension lines are ETABS's own objects: on a SAFE model the tool said so (SAFE every-command test,
-        // Ehab 2026-12-07), so they are hidden there too.
-        ["add_dimension_lines"] = new([Etabs], "dimension lines"),
-        ["delete_dimension_lines"] = new([Etabs], "dimension lines"),
+        // SAFE has them: Draw Dimension Lines, the Reference Points and Edit Grid System Data forms, Shell Uniform Load Sets,
+        // Project Information and the Load Cases arrows are all in SAFE 20.1's own pictures (reference-forms/safe). They were hidden
+        // on a SAFE model, so the Engine's own forms were refused on OK (every-button run, Ahmed 2026-12-30).
+        ["add_dimension_lines"] = new([Etabs, Safe], "dimension lines"),
+        ["delete_dimension_lines"] = new([Etabs, Safe], "dimension lines"),
         ["set_connection_preferences"] = new([Etabs], "Steel Connection Design"),
         // Pier and spandrel labels are for ETABS's shear wall design; SAP2000 and SAFE have none (edit-carry test).
         ["define_pier_spandrel"] = new([Etabs], "pier or spandrel labels"),
@@ -52,8 +53,8 @@ public static class ToolPrograms
         ["detailing_rules"] = new([Etabs, Safe], "Detailing menu"),
         ["set_detailing_rules"] = new([Etabs, Safe], "Detailing menu"),
         // ETABS's own drawing objects (its .e2k has them; EtabsObjectTools refuses them on the others' models).
-        ["set_reference_geometry"] = new([Etabs], "reference points or planes"),
-        ["define_grid_system"] = new([Etabs], "grid systems with an origin, rotation and story range", new Dictionary<string, string> { [Sap] = "its grids belong to a coordinate system (define_grids)", [Safe] = "use define_grids" }),
+        ["set_reference_geometry"] = new([Etabs, Safe], "reference points or planes"),
+        ["define_grid_system"] = new([Etabs, Safe], "grid systems with an origin, rotation and story range", new Dictionary<string, string> { [Sap] = "its grids belong to a coordinate system (define_grids)" }),
         // A general reference line is SAP2000's (Draw > Draw/Edit General Reference Line): ETABS 23.2's tables have no
         // General Reference Line table (run copy dump), so an ETABS model takes none (0.4.113 run bug 4, Ehab 2026-12-07).
         // Options > Save Model Settings (.sdbi) is SAP2000's.
@@ -66,13 +67,12 @@ public static class ToolPrograms
         // (curved frames of its own, PC 2026-12-06); etabs_objects is ETABS's alone (SAP2000 cases said so too).
         ["etabs_objects"] = new([Etabs], "ETABS's own Draw items"), // ETABS itself
         ["set_curve"] = new([Etabs, Sap], "curved beams, walls or floor edges"),
-        // The Load Cases arrows (LC 1) and their .EDB order are read from ETABS 23.2's own save (E6, 2026-12-14) only.
-        ["order_load_cases"] = new([Etabs], "load case order arrows in Define > Load Cases"),
+        // The Load Cases arrows (LC 1): their order in the file is read from ETABS 23.2's own save (E6, 2026-12-14); SAFE keeps its
+        // cases in the same records.
+        ["order_load_cases"] = new([Etabs, Safe], "load case order arrows in Define > Load Cases"),
         // File > Project Information and Comments and Log as ETABS 23.2 keeps them (its .e2k's PROJECTINFO and LOG, its
         // Project Information table; pictures 30-33, 2026-12-14). SAP2000's own thirteen items are read
         // from its save PI1 (2026-12-23). SAP2000 and SAFE keep the comments and log their own way.
-        ["project_information"] = new([Etabs, Sap], "File > Project Information in this form"),
-        ["set_project_information"] = new([Etabs, Sap], "File > Project Information in this form"),
         ["set_comments_and_log"] = new([Etabs], "File > Comments and Log in this form"),
         ["wall_stack_shapes"] = new([Etabs], "Draw Wall Stacks"),
         ["add_wall_stack"] = new([Etabs], "Draw Wall Stacks"),
@@ -126,7 +126,6 @@ public static class ToolPrograms
         ["add_braces"] = new([Etabs, Sap], "braces", new Dictionary<string, string> { [Safe] = "its frames are beams and columns (add_beams, add_columns)" }),
         ["quick_area_around_point"] = new([Etabs, Sap], "Quick Draw Area around a point", new Dictionary<string, string> { [Safe] = "draw the slab by its corners (add_slabs)" }),
         ["set_lateral_load"] = new([Etabs, Sap], "automatic seismic or wind loads"),
-        ["assign_shell_load_set"] = new([Etabs, Sap], "shell uniform load sets", new Dictionary<string, string> { [Safe] = "give the slab its uniform loads (assign_object_loads shell_uniform, set_loads)" }),
         ["frame_section_to_sd"] = new([Etabs, Sap], "Section Designer sections"),
         // ETABS's and SAFE's own slab objects: design strips, punching overwrites, slab line releases, slab openings and
         // slab rebar. SAP2000 has none of them (its Design menu has no slab design; the edit-carry test's known list says
@@ -219,7 +218,6 @@ public static class ToolPrograms
             : Starts(table, "Load Pattern Definitions - Auto ") ? "automatic seismic, wind or notional loads"
             : Starts(table, "Load Case Definitions - ") && (table.Contains("Response Spectrum", StringComparison.OrdinalIgnoreCase) || table.Contains("History", StringComparison.OrdinalIgnoreCase)
                 || table.Contains("Buckling", StringComparison.OrdinalIgnoreCase) || table.Contains("Damping", StringComparison.OrdinalIgnoreCase)) ? "response spectrum, time history or buckling load cases"
-            : Starts(table, "Shell Uniform Load Set") ? "shell uniform load sets"
             : null;
         return what is null ? null : $"{StructuralModel.TargetName(Safe)} has no {what}: table '{table}' is another program's, so it is hidden on a {StructuralModel.TargetName(Safe)} model.";
     }

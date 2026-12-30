@@ -12,15 +12,29 @@ public static partial class EdbSave
 {
     const string SapfireTable = "Analysis Options - SAPFire Options", RecoveryTable = "Analysis Options - Design and Response Recovery Options";
     const string ModelFloorMeshTable = "Analysis Options - Automatic Mesh Settings for Floors", ModelWallMeshTable = "Analysis Options - Automatic Rectangular Mesh Options for Walls";
-    static readonly string[] RunTables = [SapfireTable, RecoveryTable, ToleranceTable];
+    const string HingeModelTable = "Analysis Options - Analysis Model for Nonlinear Hinges";
+    /// <summary>SAFE's cracking options go by Safe20CrackingPlan.</summary>
+    static string[] RunTables(StructuralModel m) => m.Target == ProgramOptions.Safe ? [SapfireTable, RecoveryTable, ToleranceTable] : [SapfireTable, RecoveryTable, ToleranceTable, CrackingTable, HingeModelTable];
     static readonly string[] Inclinations = ["MaxInclVertCol", "MaxInclHorzBmFlr"];
 
-    static Dictionary<string, Dictionary<string, string>> RunOptionRows(ProgramFile file)
+    static Dictionary<string, Dictionary<string, string>> RunOptionRows(ProgramFile file, StructuralModel target)
     {
-        var rows = EdbModel.OptionRows(file).Where(t => RunTables.Contains(t.Key) && t.Value.Count == 1).ToDictionary(t => t.Key, t => t.Value[0]);
+        var rows = EdbModel.OptionRows(file).Where(t => RunTables(target).Contains(t.Key) && t.Value.Count == 1).ToDictionary(t => t.Key, t => t.Value[0]);
         if (ProgramModel.Open(file).Section(1).Items?.FirstOrDefault(v => v.Class == "DimensionData") is { Items.Count: > 3 } dims)
             rows[ToleranceTable] = new() { [Inclinations[0]] = E2kText.Number(dims.Items[2].Double), [Inclinations[1]] = E2kText.Number(dims.Items[3].Double) };
+        if (RunTables(target).Contains(HingeModelTable) && ProgramModel.Open(file).Section(1).Items?.FirstOrDefault(v => v.Class == "RunArray") is { } run && EdbModel.RunBytes(run) is { Length: >= 189 } b && b[108] <= 1)
+            rows[HingeModelTable] = b[108] == 1 ? new() { ["ModelOpt"] = "SeparateLink", ["PropDampOpt"] = "TangentStiff" } : new() { ["ModelOpt"] = "WithinElements" };
         return rows;
+    }
+
+    /// <summary>The hinge model's row on the MODELHINGESINLINKS line, as ETABS says it.</summary>
+    static void HingeModelWords(StructuralModel m)
+    {
+        if (m.Target == ProgramOptions.Safe || m.DefinitionTables?.GetValueOrDefault(HingeModelTable) is not [var row] || row.GetValueOrDefault("ModelOpt") is not ("WithinElements" or "SeparateLink") || row.GetValueOrDefault("PropDampOpt") is { Length: > 0 } and not "TangentStiff") return;
+        foreach (var lines in LinesUnder(m, "ANALYSIS OPTIONS"))
+            for (var i = 0; i < lines.Count; i++)
+                if (E2kText.Tokenize(lines[i]) is ["MODELHINGESINLINKS", ..])
+                    lines[i] = "  " + (row["ModelOpt"] == "SeparateLink" ? E2kText.Line(["MODELHINGESINLINKS", E2kText.Quote("Yes"), "HINGEDAMPINGOPTION", E2kText.Quote("KT")]) : E2kText.Line(["MODELHINGESINLINKS", E2kText.Quote("No")]));
     }
 
     /// <summary>The items of a row this save writes: every one but the merge tolerance, which has its own line.</summary>
@@ -34,9 +48,10 @@ public static partial class EdbSave
     static void RunOptionWords(ProgramFile file, StructuralModel before, StructuralModel target)
     {
         MeshWords(target);
-        if (target.DefinitionTables is not { } tables || !RunTables.Any(tables.ContainsKey)) return;
-        var held = RunOptionRows(file);
-        foreach (var table in RunTables)
+        HingeModelWords(target);
+        if (target.DefinitionTables is not { } tables || !RunTables(target).Any(tables.ContainsKey)) return;
+        var held = RunOptionRows(file, target);
+        foreach (var table in RunTables(target))
             if (tables.GetValueOrDefault(table) is [var row] && held.TryGetValue(table, out var inFile))
             {
                 var was = inFile.Where(kv => row.ContainsKey(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
@@ -45,8 +60,51 @@ public static partial class EdbSave
             }
     }
 
+    internal const string OptionsKept = "model|OPTIONS OF THE FILE";
+    static readonly string[] KeptOptionTables = [SapfireTable, RecoveryTable, CrackingTable, ToleranceTable, "Preferences - Graphics"];
+
+    /// <summary>The options the file holds and its text has no line for go beside the text when it is opened, so that the Analyze
+    /// and Options forms open on the model's own values. They opened on the program's defaults, and OK wrote those over the
+    /// model's (found by saving what every form's OK sends, 2026-12-30).</summary>
+    public static void TakeOptions(StructuralModel model, ProgramModel records)
+    {
+        var s1 = records.Section(1);
+        var rows = EdbModel.OptionRows(s1, EdbModel.BarNames(records.Section(2))).Where(t => KeptOptionTables.Contains(t.Table)).Select(t => new Dictionary<string, string>(t.Row.Where(kv => kv.Value.Length > 0)) { ["Table"] = t.Table }).ToList();
+        if (s1.Items?.FirstOrDefault(v => v.Class == "DimensionData") is { Items.Count: > 3 } dims)
+            rows.Add(new() { ["Table"] = ToleranceTable, [Inclinations[0]] = E2kText.Number(dims.Items[2].Double), [Inclinations[1]] = E2kText.Number(dims.Items[3].Double) });
+        if (rows.Count > 0) (model.Kept ??= new(StringComparer.OrdinalIgnoreCase))[OptionsKept] = rows;
+    }
+
+    /// <summary>What the model holds for an options form's fields, from its own lines and what was kept of its file.</summary>
+    internal static Dictionary<string, string> HeldOptions(StructuralModel m, string table)
+    {
+        if (m.Target == ProgramOptions.Sap2000) return [];
+        var held = (m.Kept?.GetValueOrDefault(OptionsKept)?.Find(r => r.GetValueOrDefault("Table") == table) ?? []).Where(kv => kv.Key != "Table").ToDictionary(kv => kv.Key, kv => kv.Value);
+        var mesh = table is ModelFloorMeshTable or ModelWallMeshTable ? MeshLine(m).Items : [];
+        void Put(string key, string? value) { if (value is { Length: > 0 }) held[key] = value; }
+        switch (table)
+        {
+            case ToleranceTable: Put("MergeTol", LineValue(m, E2kSections.Controls, "PREFERENCE", "MERGETOL")); break;
+            case HingeModelTable:
+                var hinges = LinesUnder(m, "ANALYSIS OPTIONS").SelectMany(l => l).Select(l => E2kText.Tokenize(l)).FirstOrDefault(t => t is ["MODELHINGESINLINKS", _, ..]);
+                if (hinges is null) break;
+                Put("ModelOpt", E2kText.Unquote(hinges[1]) == "Yes" ? "SeparateLink" : "WithinElements");
+                if (E2kText.Value(hinges, "HINGEDAMPINGOPTION") == "KT") Put("PropDampOpt", "TangentStiff");
+                break;
+            case "Analysis Options - Active Degrees of Freedom":
+                if (LineValue(m, "ANALYSIS OPTIONS", "ACTIVEDOF") is { } active) foreach (var dof in DofNames) Put(dof, active.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains(dof) ? "Yes" : "No");
+                break;
+            case ModelFloorMeshTable:
+                Put("MeshOpt", MeshWord(mesh.GetValueOrDefault("MESHTYPE") ?? ""));
+                Put("Localized", mesh.GetValueOrDefault("LOCALIZEDFLOORMESHING")); Put("MergeJoints", mesh.GetValueOrDefault("FLOORMESHMERGEJOINTS")); Put("MaxMeshSize", mesh.GetValueOrDefault("FLOORMESHMAXSIZE"));
+                break;
+            case ModelWallMeshTable: Put("MaxMeshSize", mesh.GetValueOrDefault("WALLMESHMAXSIZE")); break;
+        }
+        return held;
+    }
+
     static List<(string Table, string Key, string Value)> RunOptionChanges(StructuralModel was, StructuralModel now) =>
-        [.. RunTables.SelectMany(t => RunItems(now, t).Where(kv => !SameValue(was.DefinitionTables?.GetValueOrDefault(t)?.FirstOrDefault()?.GetValueOrDefault(kv.Key), kv.Value)).Select(kv => (t, kv.Key, kv.Value)))];
+        [.. RunTables(now).SelectMany(t => RunItems(now, t).Where(kv => !SameValue(was.DefinitionTables?.GetValueOrDefault(t)?.FirstOrDefault()?.GetValueOrDefault(kv.Key), kv.Value)).Select(kv => (t, kv.Key, kv.Value)))];
 
     static void RunOptionPlan(StructuralModel was, StructuralModel now, List<string> lineDiffs, HashSet<string> taken, Action<string, Action<EdbEdits>> Do, Action<string> No)
     {
@@ -54,6 +112,7 @@ public static partial class EdbSave
             if (table != ToleranceTable) Do($"analysis option {key} {value}", e => e.SetRunOption(key, value));
             else if (E2kText.TryNumber(value, out var degrees)) Do($"tolerance {key} {E2kText.Number(degrees)}", e => e.SetInclinationTolerance(key, degrees));
             else No($"the {table} item {key} {value}");
+        if (RunOptionChanges(was, now).Exists(c => c.Table == HingeModelTable)) taken.UnionWith(lineDiffs.Where(d => d.Contains(": MODELHINGESINLINKS ", StringComparison.Ordinal)));
         var (a, b) = (MeshLine(was), MeshLine(now));
         if (a.Line is null || b.Line is null || a.Line == b.Line) return;
         foreach (var (word, key) in MeshItems)
@@ -66,7 +125,7 @@ public static partial class EdbSave
     {
         var changes = RunOptionChanges(before, target);
         if (changes.Count == 0) yield break;
-        var got = RunOptionRows(ProgramFile.Read(written));
+        var got = RunOptionRows(ProgramFile.Read(written), target);
         foreach (var (table, key, value) in changes)
             // The number of parallel solvers is shown for the multithreaded solver in a process of its own only.
             if (got.GetValueOrDefault(table)?.GetValueOrDefault(key) is var held && !(key == "NumParallel" && held == "") && !SameValue(held, value)) yield return $"{table} {key} is {held} in the file, {value} in the Engine";

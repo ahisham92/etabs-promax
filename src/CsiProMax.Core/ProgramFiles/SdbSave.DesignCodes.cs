@@ -33,7 +33,10 @@ public static partial class SdbSave
             try
             {
                 var trial = ProgramModel.Open(file);
-                step(new SdbEdits(trial));
+                // An analysed model's results go first here too, as in the save itself: without it a new code was refused on every one (DR.sdb, 2026-12-30).
+                var tried = new SdbEdits(trial);
+                tried.ClearResults();
+                step(tried);
                 changed = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(trial.Write())).Text);
             }
             catch (Exception e) when (e is InvalidDataException or InvalidOperationException or NotSupportedException) { refused.Add($"{what}: {e.Message}"); continue; }
@@ -53,7 +56,18 @@ public static partial class SdbSave
             {
                 string over = SapDesign.Table('O', design.Kind, design.Code), head = over[..(over.Length - design.Code.Length)];
                 var oldNow = now.Where(kv => kv.Key.StartsWith(head, StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals(over, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList();
-                var moved = now.GetValueOrDefault(over) ?? oldNow.SelectMany(k => now[k]).ToList();
+                // What the record holds under the new code stays, and only what was changed under the old one goes over it: the two codes can keep an
+                // item of one name at two places (aluminum AA 2015's Za to EN 1999 was refused as not read back, DR.sdb, 2026-12-30).
+                var filedRows = (changed.GetValueOrDefault(over) ?? []).Where(r => S(r, "Frame").Length > 0).GroupBy(r => S(r, "Frame")).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+                Dictionary<string, string> Moved(string old, Dictionary<string, string> r)
+                {
+                    if (!filedRows.TryGetValue(S(r, "Frame"), out var held)) return r;
+                    var before = was.GetValueOrDefault(old)?.FirstOrDefault(x => S(x, "Frame") == S(r, "Frame"));
+                    var row = new Dictionary<string, string>(held, StringComparer.OrdinalIgnoreCase);
+                    foreach (var (key, value) in r) if (before is null || Value(S(before, key)) != Value(value)) row[key] = value;
+                    return row;
+                }
+                var moved = now.GetValueOrDefault(over) ?? oldNow.SelectMany(k => now[k].Select(r => Moved(k, r))).ToList();
                 foreach (var side in new[] { was, now })
                     foreach (var old in side.Keys.Where(k => k.StartsWith(head, StringComparison.OrdinalIgnoreCase)).ToList()) side.Remove(old);
                 if (changed.GetValueOrDefault(over) is { Count: > 0 } had) was[over] = had;

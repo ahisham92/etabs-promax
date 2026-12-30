@@ -1410,6 +1410,23 @@ public static partial class SdbSave
             foreach (var table in new[] { "AREA SECTION PROPERTY DESIGN PARAMETERS", "AREA SECTION PROPERTY - TIME DEPENDENT" })
                 if (engine.TryGetValue(table, out var per)) engine[table] = per.Where(r => names.Contains(S(r, "Section"))).ToList();
         }
+        // SAP2000 has a design row for every shell section: None and Default where the Engine's form leaves a word out, and covers only
+        // for the layers the section has (form Concrete Shell Section Design Parameters; 2026-12-30: a section put back to Default was
+        // refused as "left out", and its row taken away).
+        const string shellDesign = "AREA SECTION PROPERTY DESIGN PARAMETERS";
+        foreach (var had in file.GetValueOrDefault(shellDesign) ?? [])
+        {
+            if (!(engine.GetValueOrDefault("AREA SECTION PROPERTIES") ?? []).Any(r => S(r, "Section") == S(had, "Section"))) continue;
+            if (!engine.TryGetValue(shellDesign, out var rows)) engine[shellDesign] = rows = [];
+            var at = rows.FindIndex(r => S(r, "Section") == S(had, "Section"));
+            var row = at < 0 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Section"] = S(had, "Section") } : new(rows[at], StringComparer.OrdinalIgnoreCase);
+            foreach (var (field, word) in new[] { ("RebarMat", "None"), ("RebarOpt", "Default") }) if (S(row, field).Length == 0) row[field] = word;
+            var layers = S(row, "RebarOpt").Equals("One Layer", StringComparison.OrdinalIgnoreCase) ? 1 : S(row, "RebarOpt").Equals("Two Layers", StringComparison.OrdinalIgnoreCase) ? 2 : 0;
+            foreach (var (cover, from) in new[] { ("CoverTop1", 1), ("CoverTop2", 1), ("CoverBot1", 2), ("CoverBot2", 2) })
+                if (layers < from) row.Remove(cover);
+                else if (S(row, cover).Length == 0) row[cover] = "0";
+            if (at < 0) rows.Add(row); else rows[at] = row;
+        }
         // A frame section the Engine deleted takes its concrete column or beam rebar row with it, as SAP2000 deletes it
         // (every-command test 2026-12-06, delete_definition).
         if (engine.TryGetValue("FRAME SECTION PROPERTIES 01 - GENERAL", out var general))
@@ -1472,6 +1489,11 @@ public static partial class SdbSave
         // file it saved here, for the screen and the printers alike.
         foreach (var r in engine.GetValueOrDefault("OPTIONS - COLORS - DISPLAY") ?? [])
             if (S(r, "Darkness").Length == 0 && r.ContainsKey("DeviceType")) r["Darkness"] = "0.5";
+        // Moving Load Case Results Saved says a correspondence only when it is ticked: the form's No was a difference, and one ticked
+        // beside a row of the file without it was dropped without a word (every form's OK, 2026-12-30).
+        foreach (var r in engine.GetValueOrDefault("BRIDGE RESPONSE") ?? [])
+            foreach (var key in SdbEdits.MovingResultCorrespondence.Select(p => p.Field).Append("Correspond"))
+                if (S(r, key).Equals("No", StringComparison.OrdinalIgnoreCase)) r.Remove(key);
         var o = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, rows) in engine)
         {
@@ -1481,6 +1503,11 @@ public static partial class SdbSave
             // (SdbModel.MassSource, x032), which a file whose mass sources take no loads has not got. Dropping them took the
             // Engine's patterns away and the change was not written (define_mass_source, 0.4.115 every-command test).
             if (fields is not null && OnlyWhenUsed.TryGetValue(table, out var extra)) fields.UnionWith(extra);
+            // A design overwrite SAP2000 leaves out of its rows until it is set (concrete torsion): set on a frame that has a record already, it was dropped
+            // here without a word (DR.sdb, 2026-12-30).
+            if (fields is not null && table.StartsWith("OVERWRITES - ", StringComparison.OrdinalIgnoreCase) && SapDesign.Of(table) is { } own)
+                foreach (var item in SapDesign.Items(own.Kind, 'O', own.Code))
+                    if (rows.Exists(r => Value(S(r, item.Name)) is { Length: > 0 } v && v != "0" && !v.StartsWith("Prog", StringComparison.OrdinalIgnoreCase))) fields.Add(item.Name);
             // A file whose items have no note has no Notes column: the first one typed was dropped here (single changes test on D19011, 2026-12-23).
             if (fields is not null && WithNotes.Any(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase)) && rows.Exists(r => S(r, "Notes").Length > 0)) fields.Add("Notes");
             // A seismic code's row has a field only when its options use it (S04's S1 beside S03's row without one).
@@ -1951,7 +1978,7 @@ public static partial class SdbSave
     // A grid line's label (GridID) is exported only when the line has one (SdbModel; SAP2000 26 sample): D19011's lines have
     // none, so dropping it wrote the Engine's new levels CPM-UP1 and CPM-UP2 as unlabelled Z lines, read back as Story3 and
     // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
-    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["FRAME LOADS - STRAIN"] = ["Strain", "Curvature"], ["CONSTRAINT DEFINITIONS - DIAPHRAGM"] = ["SemiRigid"], ["FRAME LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["FRAME LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR"] = ["TransK", "TransYield", "Ratio"], ["LINK PROPERTY DEFINITIONS 04 - DAMPER"] = ["TransK", "TransC", "CExp"], ["LINK LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["LINK LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection", DrawnColumn], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["NumBarsCirc", "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["FLOOR VIBRATION EXCITATION SETS"] = ["Function"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["FRAME LOADS - STRAIN"] = ["Strain", "Curvature"], ["CONSTRAINT DEFINITIONS - DIAPHRAGM"] = ["SemiRigid"], ["FRAME LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["FRAME LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR"] = ["TransK", "TransYield", "Ratio"], ["LINK PROPERTY DEFINITIONS 04 - DAMPER"] = ["TransK", "TransC", "CExp"], ["LINK LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["LINK LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection", DrawnColumn], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["NumBarsCirc", "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond", .. SdbEdits.MovingResultCorrespondence.Select(p => p.Field)], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["FLOOR VIBRATION EXCITATION SETS"] = ["Function"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
         ["PROJECT INFORMATION"] = ["Data"], // no item of the file has a text yet (AR1, PI1)
         ["JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL"] = ["AdvanceAxes"],
@@ -1961,6 +1988,7 @@ public static partial class SdbSave
         [SdbEdits.MassTable] = ["AutoBridge", "BridgeObj"], [SdbEdits.MassByWeightTable] = ["AutoBridge", "BridgeObj"],
         // An area's mesh and overwrites have only the columns their own kind uses (Q1m2, Q1j, Q1k, 2026-12-23).
         [SdbEdits.AreaMeshTable] = ["Number1", "Number2", "Max1", "Max2", "PtsFromLine", "PtsFromPt", "RotAngle", "GenMaxSize", "SubMeshSize"],
+        ["AREA SECTION PROPERTY DESIGN PARAMETERS"] = ["CoverTop1", "CoverTop2", "CoverBot1", "CoverBot2"], ["AREA SECTION PROPERTY - TIME DEPENDENT"] = ["UserValSize"],
         [SdbEdits.AreaThickTable] = ["ThickPat", "ThickPatSF", "Thick1", "Thick2", "Thick3", "Thick4"], [SdbEdits.AreaOffsetTable] = ["OffsetPat", "OffsetPatSF", "Offset1", "Offset2", "Offset3", "Offset4"],
         ["AREA SECTION PROPERTIES"] = ["Arc", "InComp", "CoordSys", "Type", "DrillDOF", "BendThick", "Thickness"],
         ["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"] = ["Temp"], ["MATERIAL PROPERTIES 03A - STEEL DATA"] = ["Temp"], ["MATERIAL PROPERTIES 03B - CONCRETE DATA"] = ["Temp"],
@@ -2026,6 +2054,9 @@ public static partial class SdbSave
         void Change(string table, Dictionary<string, string> old, Dictionary<string, string> r, string what)
         {
             var to = old.Keys.Union(r.Keys, StringComparer.OrdinalIgnoreCase).Where(k => k != "GUID" && Value(S(old, k)) != Value(S(r, k))).ToDictionary(k => k, k => S(r, k), StringComparer.OrdinalIgnoreCase);
+            // A cover SAP2000 no longer lists goes with its layer of bars, and stays unused in the record; the option goes in before the covers.
+            if (table.Equals("AREA SECTION PROPERTY DESIGN PARAMETERS", StringComparison.OrdinalIgnoreCase))
+                to = to.Where(k => k.Value.Length > 0 || !k.Key.StartsWith("Cover", StringComparison.OrdinalIgnoreCase)).OrderBy(k => k.Key.StartsWith("Cover", StringComparison.OrdinalIgnoreCase)).ToDictionary(k => k.Key, k => k.Value, StringComparer.OrdinalIgnoreCase);
             // A note typed with another change goes in by its own step (NotesTyped), as the file may have no place for one in this row.
             if (WithNotes.Any(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase))) to.Remove("Notes");
             if (to.Count == 0) return;
@@ -3107,7 +3138,7 @@ public static partial class SdbSave
 
         // Groups: new groups and new members.
         long Color(string word) => SdbModel.Colors.FirstOrDefault(kv => kv.Value.Equals(word, StringComparison.OrdinalIgnoreCase)) is { Value: not null } kv ? kv.Key
-            : long.TryParse(word, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : throw new InvalidDataException($"the colour {word}");
+            : EdbEdits.ColourNumber(word) ?? throw new InvalidDataException($"the colour {word}");
         var wasGroups = ByKey(was, "GROUPS 1 - DEFINITIONS", "GroupName");
         foreach (var (name, r) in ByKey(now, "GROUPS 1 - DEFINITIONS", "GroupName"))
         {
@@ -3450,6 +3481,10 @@ public static partial class SdbSave
             DoSection($"add shell section {name}{(type is null ? "" : " " + type)} {N(t)}{(bend == t ? "" : "/" + N(bend))} like {from}{(material is null ? "" : " in " + material)}", e =>
             {
                 e.AddShellSection(name, from, type, t, bend, colour.Length > 0 ? Color(colour) : null, material, drill);
+                // Its reinforcement for concrete shell design and its time-dependent size (2026-12-30).
+                // Twice: a cover and a user's own size have a place in the row only once the choice before them is in.
+                for (var pass = 0; pass < 2; pass++)
+                    FillNew(e, now, name, "Section", t => t.ToUpperInvariant() is "AREA SECTION PROPERTY DESIGN PARAMETERS" or "AREA SECTION PROPERTY - TIME DEPENDENT", k => k is not ("Section" or "GUID"));
                 AreaMods(e, name, r);
             });
         }

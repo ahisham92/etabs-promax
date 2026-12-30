@@ -157,6 +157,9 @@ public static partial class ModelUnits
         // A concrete beam's and column's of the other codes (PR12, PR13 and PR15, 2026-12-24): the crack width limits of SP 63 are in millimetres always.
         ["MaxAggSize"] = Dim.Len, ["TorsCover"] = Dim.Len, ["CrackWidthLimit"] = Dim.Len, ["TRLeft"] = Dim.Area, ["BRLeft"] = Dim.Area, ["TRRight"] = Dim.Area, ["BRRight"] = Dim.Area,
         ["AddDLLoad"] = Dim.Stress, ["AddLLLoad"] = Dim.Stress, ["ColateralLoad"] = Dim.Stress,
+        // A SAP2000 shell section's covers for concrete shell design, the ends of a uniform design bracing, and a lateral displacement target
+        // (2026-12-30: a cover of 50 mm stayed 50 in a model shown in m).
+        ["CoverTop1"] = Dim.Len, ["CoverTop2"] = Dim.Len, ["CoverBot1"] = Dim.Len, ["CoverBot2"] = Dim.Len, ["AbsDistA"] = Dim.Len, ["AbsDistB"] = Dim.Len, ["MaxDispl"] = Dim.Len,
     };
 
     /// <summary>The kind of a program table field, or none.</summary>

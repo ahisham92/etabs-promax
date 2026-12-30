@@ -1007,7 +1007,7 @@ static partial class EdbEditsTests
             var t = back.Section(10).Field("TableSets")!.Items!.Single().Items!;
             Check(t[1].Text == "CPM-DBSET" && t[2].Items!.Single().Text == "Story Definitions" && t[5].Items!.Single().Number == 1 && t[6].Number == 1 && t[18].Number == 2 && t[16].Number == 1, "the table, Dead from 1, user base reaction, multistep Stepped");
             Refused(() => new EdbEdits(back).AddWalkingVibration("CPM-W2", "Story1", null, 0.03, 734, 1.4, 2, 1524, 0.45, "Residential", 1, [(0, 0), (1, 0)]), "User and Office", "a threshold option no save showed");
-            Refused(() => new EdbEdits(back).AddTableSet("CPM-S2", ["Story Definitions"], [], [], [], new EdbEdits.TableSetOptions(false, 0, 0, 0, true, 1, 12, false, 1, 6, "Last Step", "Envelopes", false, false)), "Envelopes and Stepped", "a multistep option no save showed");
+            Refused(() => new EdbEdits(back).AddTableSet("CPM-S2", ["Story Definitions"], [], [], [], new EdbEdits.TableSetOptions(false, 0, 0, 0, true, 1, 12, false, 1, 6, "Middle", "Envelopes", false, false)), "Envelopes, Stepped or Last Step", "a multistep option ETABS does not have");
         });
 
         yield return ("EDB edits (H15a, H15b): steel code 360-22 to 360-16 puts back 360-16's defaults; the limit is read and set", () =>

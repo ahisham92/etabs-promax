@@ -37,8 +37,19 @@ public static class PanelsKept
         return Put(m, new Kept(t[0], E2kText.Unquote(t[1]), E2kText.Unquote(t[2]), numbers.Chunk(2).ToArray()));
     }
 
+    /// <summary>A working plane (Draw > Working Planes) in the same file: no save of ETABS shows a place for one.</summary>
+    const string WorkPlaneKind = "work_plane";
+
     static bool Put(StructuralModel m, Kept k)
     {
+        if (k.Kind == WorkPlaneKind)
+        {
+            if (k.Points.Length != 3 || k.Points.Any(p => p.Length != 3)) return false;
+            m.WorkPlanes ??= [];
+            m.WorkPlanes.RemoveAll(w => w.Name == k.Name);
+            m.WorkPlanes.Add(new WorkPlane { Name = k.Name, Points = [.. k.Points] });
+            return true;
+        }
         try { PanelObjects.Set(m, PanelObjects.Kinds.First(x => x.Plan && x.Key == k.Kind), k.Name, k.Story, k.Points, "", 0); return true; }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return false; } // a story the model no longer has
     }
@@ -49,7 +60,8 @@ public static class PanelsKept
     /// <summary>The copy of the program's file without them, which the program surely opens.</summary>
     public static string CleanCopy(string path) => Path.Combine(Path.GetDirectoryName(path) ?? "", $"{Path.GetFileNameWithoutExtension(path)} (no slab panels){Path.GetExtension(path)}");
 
-    static string Json(StructuralModel m) => JsonSerializer.Serialize(Of(m).Select(x => new Kept(x.Kind.Key, x.Item.Name, x.Item.Story, x.Item.Points.Select(p => new[] { p[0], p[1] }).ToArray())));
+    static string Json(StructuralModel m) => JsonSerializer.Serialize(Of(m).Select(x => new Kept(x.Kind.Key, x.Item.Name, x.Item.Story, x.Item.Points.Select(p => new[] { p[0], p[1] }).ToArray()))
+        .Concat((m.WorkPlanes ?? []).Select(w => new Kept(WorkPlaneKind, w.Name, "", [.. w.Points]))));
 
     /// <summary>True when the file beside the program's says something else than the model, both in the same units.</summary>
     public static bool Changed(StructuralModel m, string path) => Json(m) != (File.Exists(FileFor(path)) ? File.ReadAllText(FileFor(path)) : "[]");
@@ -69,7 +81,7 @@ public static class PanelsKept
         try
         {
             var gone = (JsonSerializer.Deserialize<List<Kept>>(File.ReadAllText(FileFor(path))) ?? [])
-                .Where(k => !(places?.Contains(k.Kind) == true && PanelObjects.All(m, PanelObjects.Of(k.Kind)).Exists(o => o.Name == k.Name))) // the program's own wins
+                .Where(k => !(places?.Contains(k.Kind) == true && k.Kind != WorkPlaneKind && PanelObjects.All(m, PanelObjects.Of(k.Kind)).Exists(o => o.Name == k.Name))) // the program's own wins
                 .Where(k => !Put(m, k)).Select(k => k.Name).ToList();
             return gone.Count == 0 ? "" : $"Slab panels or support lines left out, as their story is not in the model any more: {string.Join(", ", gone)}.";
         }
@@ -85,7 +97,8 @@ public static class PanelsKept
         var (guessed, left) = (Names(true), Names(false));
         var (file, beside) = (Path.GetFileName(path), Path.GetFileName(FileFor(path)));
         return (guessed.Length == 0 ? "" : $". In {file} as a guess: {guessed}. No save of the program shows how it keeps them, so it may refuse to open {file}: then open {Path.GetFileName(CleanCopy(path))}, the same model without them, saved beside it, and draw them there. The Engine keeps them in {beside} too, which must stay with the file")
-            + (left.Length == 0 ? "" : $". Not in {file} itself: {left}. This file has no list for them, so the Engine keeps them beside it ({beside}, which must stay with it): draw them in the program before you rely on them there");
+            + (left.Length == 0 ? "" : $". Not in {file} itself: {left}. This file has no list for them, so the Engine keeps them beside it ({beside}, which must stay with it): draw them in the program before you rely on them there")
+            + (m.WorkPlanes is not { Count: > 0 } planes ? "" : $". Working plane{(planes.Count > 1 ? "s" : "")} {string.Join(", ", planes.Take(4).Select(w => w.Name))}{(planes.Count > 4 ? $" and {planes.Count - 4} more" : "")} kept beside {file} ({beside}, which must stay with it): no save of the program shows a place for one");
     }
 
     /// <summary>ETABS 23.2's own table of slab panels, one row a corner (field/table-keys). There is no table of support lines.</summary>
