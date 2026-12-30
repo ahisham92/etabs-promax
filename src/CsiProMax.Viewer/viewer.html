@@ -19391,9 +19391,11 @@ async function hmMaterials() {
 // Material Property Data, as ETABS shows it: General Data, Weight and Mass, Mechanical Property Data, and the Design,
 // Nonlinear, Damping and Time Dependent forms behind their buttons, with the Modulus of Rupture. What the .e2k has no
 // keyword for is held as rows of the program's own material tables (property_definitions lists them with their fields).
-const matColors = ["Black", "Blue", "Cyan", "Green", "Magenta", "Red", "White", "Yellow", "Gray8Dark", "Gray4", "Gray2Light", "Orange", "Brown"];
+const matColors = ["Black", "Blue", "Cyan", "Green", "Magenta", "Red", "White", "Yellow", "Gray8Dark", "Gray4", "Gray2", "Orange"];
+// The names above are the ones the programs' files know (a picked Brown or Gray2Light was dropped at the save, 2026-12-30); a
+// colour mixed by the user is a whole number, red in its low byte.
 // ETABS's Green is the bright one and its Gray8Dark the middle grey (Wall 2, Slab 2 and Area Springs 1 pictures).
-const matColorCss = c => ({Gray8Dark: "#808080", Green: "#00ff00", Gray4: "#9a9a9a", Gray2Light: "#d6d6d6"}[c] || (/^#|^[a-z]+$/i.test(c || "") ? c : "#c0c0c0"));
+const matColorCss = c => ({Gray8Dark: "#808080", Green: "#00ff00", Gray4: "#9a9a9a", Gray2: "#e0e0e0"}[c] || (/^\d+$/.test(c || "") ? "#" + [c & 255, c >> 8 & 255, c >> 16 & 255].map(x => x.toString(16).padStart(2, "0")).join("") : /^#|^[a-z]+$/i.test(c || "") ? c : "#c0c0c0"));
 const matCurves = {Concrete: ["Simple", "Mander", "User"], Steel: ["Simple", "User"], Rebar: ["Simple", "Park", "User"], Tendon: ["250ksi", "270ksi", "User"], Masonry: ["Simple", "User"]};
 // In ETABS's order (Define/Materials 18 time dependent type list.jpg: ACI 209R-92 down to NZS 3101-2006; User, below the
 // picture's fold, stays last).
@@ -25111,11 +25113,11 @@ async function hmEtabsSpring(kind, pd, sp, copy, after) {
         else { extras[nlKey] = q(d, "[name=sNl]:checked").value; if (extras[nlKey] === "Elasto-Plastic") for (const [l, un] of ep) { const v = parseFloat(q(d, `[data-epv="${l}"]`).value); if (!isFinite(v)) { formError(d, l + " needs a value."); return false; } if (v < 0) { formError(d, l + " is 0 or more."); return false; } extras[l] = String(un.back(v)); } }
         if (!Object.values(values).some(v => v > 0)) { formError(d, "Give at least one stiffness above 0."); return false; }
       } else if (kind === "line") { extras.NonlinOpt2 = extras.NonlinOpt3 = ""; } else if (o !== "User") extras[nlKey] = "";
-      // A SAFE line or area spring has no point-spring fields (its table has none), so they are not sent.
-      if (program === "safe" && kind !== "point") for (const f of ["Nonlinearity Specification", "Link Axial Direction", "Link Axis 2 Angle", "Soil Profile", "Isolated Column Footing", "First Period"]) delete extras[f];
+      // A line or area spring has no point-spring fields (their tables have none, in ETABS as in SAFE), so they are not sent.
+      if (kind !== "point") for (const f of ["Nonlinearity Specification", "Link Axial Direction", "Link Axis 2 Angle", "Soil Profile", "Isolated Column Footing", "First Period"]) delete extras[f];
       let epRow = null;
       if (safeLine) { extras.NonlinOpt3 = "None"; if (extras.NonlinOpt2 === "Elasto-Plastic") { epRow = {"Nonlinear Option for U2": "Elasto-Plastic"}; for (const [l] of ep) epRow[l] = extras[l]; extras.NonlinOpt2 = "None"; } }
-      if (program === "safe" && kind === "line") for (const f of ["Compression Stiffness", "Compression Strength", "Tension Stiffness", "Tension Strength"]) delete extras[f];
+      if (kind === "line") for (const f of ["Compression Stiffness", "Compression Strength", "Tension Stiffness", "Tension Strength"]) delete extras[f];
       // A renamed SAFE spring keeps what it is assigned to.
       const was = program === "safe" && sp && !copy && nm !== sp.name ? sp.name : undefined;
       if (!was && sp && !copy && nm !== sp.name) hmRun("define_spring", {kind, name: sp.name, delete: true}, true);

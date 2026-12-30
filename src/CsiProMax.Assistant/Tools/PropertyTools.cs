@@ -200,7 +200,7 @@ public static class PropertyTools
                 var table = StructureExtras.SpringTable(kind);
                 if (a.Flag("delete")) { Core(() => link.Edit(m => { PropertyDefs.DeleteSpring(m, kind, name); StructureExtras.Remove(m, table, name); if (kind == "line") SafeKept.LineSpringNow(m, name, name); return 0; })); return new JsonObject { ["deleted"] = name }; }
                 var values = Values(a, "values", false);
-                CheckExtras(a, StructureExtras.Fields[table].ToArray(), "A " + kind + " spring");
+                CheckExtras(a, StructureExtras.Fields[table].ToArray(), (kind == "area" ? "An " : "A ") + kind + " spring");
                 var elsewhere = a.TryGetProperty("extras", out var ex) && ex.ValueKind == JsonValueKind.Object
                     && ((ex.TryGetProperty("Stiffness Option", out var so) && so.ValueKind == JsonValueKind.String && !so.GetString()!.Equals("User", StringComparison.OrdinalIgnoreCase))
                         || (ex.TryGetProperty("Nonlinearity Specification", out var ns) && ns.ValueKind == JsonValueKind.String && ns.GetString()!.StartsWith("From Link", StringComparison.OrdinalIgnoreCase)));

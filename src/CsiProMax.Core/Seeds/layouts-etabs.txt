@@ -158,7 +158,7 @@ DeckInfo@1: s:Name i i b i i d d d d d d d d d d:StudDiameter d:StudHeight d:Stu
 LinkProperty@8: s:Name s:Guid s:Notes i d L(d) d d d L(d) L(d) L(d) L(b) L(d) L(d) L(d) L(d) L(b) L(b) L(i) L(d) L(d) L(d) L(d) L(d) L(o b) L(d) L(o b d d) i:NPoints L(o):Points i b L(d) b d d i i d i L(b) b L(o):Acceptance
 NLLinkAcceptanceCriteria@1: d*6
 LinkMultiLinearPoint@1: b i d:Force d:Displ   # I01 of batch I: CPM-LMLE's five points (force, then deformation)
-AreaSpringProperty@7: s:Name s:Guid b i:Color b i b d:U1 d:U2 d:U3 i i i d d d d d d
+AreaSpringProperty@7: s:Name s:Guid s:Notes i:Color b i b d:U1 d:U2 d:U3 i i i d d d d d d
 LineSpringProperty@3: s:Name s:Guid s:Notes i:Color b i b i d:U1 d:U2 d:U3 d:R1 i i d d i d d d d i   # ETABS 23.2's own CPM-LS9 (FINALSAVES FS20, 2026-12-16): the same fields as SAFE's
 PanelZoneProperty@7: b s:Name i i i d i b i i d d d i b s:Guid g i i d*6 b i d N(d o) N(d o)
 G_E0A70D20_360D_4391_8756_F84FC0C1076E@2: i i s:Guid i g g g g
@@ -201,8 +201,8 @@ FrameSection@13: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Conc
 ShellProperty@7: s:Name s:Guid b i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*6 i d d d b i d d b b b i o:TimeDependent b
 PointSpringProperty@4: s:Name s:Guid s:Notes i:Color b b Z(N(o):Links) Y(L(d):Stiffness i i d d i d d d d i)   # either links or one spring inline, as SAFE 20.1 writes it (ETABS 20.0 CPM-PS, Ehab 2026-12-13); with links it is the L(o) read before
 PointSpringPropertyLink@1: i i d L(d) i i d d i d d d d i
-PointSpringProperty@5: s:Name s:Guid b i:Color b b Z(N(o):Links) Y(L(d):Stiffness i i d d i d d d d i) i   # either links (A36 saved by 23.2) or one spring inline (edits2/28); the last number 1 inline, 2 links
-AreaSpringProperty@6: s:Name s:Guid b i:Color b i b d:U1 d:U2 d:U3 i i i d d d i i d d d d
+PointSpringProperty@5: s:Name s:Guid s:Notes i:Color b b Z(N(o):Links) Y(L(d):Stiffness i i d d i d d d d i) i   # either links (A36 saved by 23.2) or one spring inline (edits2/28); the last number 1 inline, 2 links
+AreaSpringProperty@6: s:Name s:Guid s:Notes i:Color b i b d:U1 d:U2 d:U3 i i i d d d i i d d d d
 Section@5: L(o) L(o) b
 Constraint@1: s:Guid s:Name i:Type i:Axis L(b) d d d b b b b b b b b
 ConstraintJoint@1: s:Guid b i:Point i:Constraint

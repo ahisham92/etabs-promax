@@ -3104,7 +3104,7 @@ public static partial class SdbSave
 
         // Groups: new groups and new members.
         long Color(string word) => SdbModel.Colors.FirstOrDefault(kv => kv.Value.Equals(word, StringComparison.OrdinalIgnoreCase)) is { Value: not null } kv ? kv.Key
-            : long.TryParse(word, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : throw new InvalidDataException($"the colour {word}");
+            : EdbEdits.ColourNumber(word) ?? throw new InvalidDataException($"the colour {word}");
         var wasGroups = ByKey(was, "GROUPS 1 - DEFINITIONS", "GroupName");
         foreach (var (name, r) in ByKey(now, "GROUPS 1 - DEFINITIONS", "GroupName"))
         {

@@ -383,7 +383,8 @@ public static class HandTools
                     StoryGridOptions.SetGrid(m.Grids[^1], r.Visible ?? StoryGridOptions.Visible(m.Grids[^1]), r.Bubble ?? StoryGridOptions.Bubble(m.Grids[^1]));
             }
             m.Grids.AddRange(others);
-            if (Opt(a, "system_name") is { } sys && sys != m.GridSystem)
+            // SAP2000's Define Grid System Data shows GLOBAL as the name: naming it is no rename (every-button run, Ahmed 2026-12-30).
+            if (Opt(a, "system_name") is { } sys && sys != m.GridSystem && !(m.Target == "sap2000" && sys.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)))
             {
                 // SAP2000's grids belong to a coordinate system (GLOBAL), which has no grid system name to keep.
                 if (m.Target == "sap2000") throw new ToolInputException("SAP2000 has no grid system name: its grid lines belong to the GLOBAL coordinate system.");
@@ -428,7 +429,7 @@ public static class HandTools
     private static JsonNode DefineGridSystem(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
-        if (link.Model.Target is ProgramOptions.Sap2000 or ProgramOptions.Safe)
+        if (link.Model.Target is ProgramOptions.Sap2000)
             throw new ToolInputException("Grid systems with an origin, rotation and story range are ETABS's (Define > Grid System Data)."); // ETABS itself
         var name = Need(a, "name");
         if (name.Contains('"')) throw new ToolInputException("A grid system's name cannot hold a double quote.");

@@ -128,6 +128,13 @@ public static partial class EdbSave
     /// that file's own objects are deleted: the file before the delete, Ehab 2026-12-07).</summary>
     public static Result Save(string source, StructuralModel target, string output, byte[]? shapes = null)
     {
+        var r = SaveInto(source, target, output, shapes);
+        // SAFE's file is a .FDB: what is not written says the file the engineer has.
+        return source.EndsWith(".fdb", StringComparison.OrdinalIgnoreCase) ? r with { Refused = [.. r.Refused.Select(x => x.Replace("the .EDB", "the .FDB", StringComparison.Ordinal))] } : r;
+    }
+
+    static Result SaveInto(string source, StructuralModel target, string output, byte[]? shapes)
+    {
         var file = ProgramFile.Read(source);
         if (!EdbEdits.Writes(file.Program))
             return new Result(false, [], [$"{file.Program.Trim()}'s own file is not written by the Engine until {file.Program.Trim()}'s own saves of single changes prove each edit"]);
@@ -467,7 +474,7 @@ public static partial class EdbSave
         MaterialRowsPlan(before, planned, file, plan, edits);
         AutoSelectPlan(planned, file, plan, edits, refused);
         RigidZonePlan(planned, file, plan, edits); // EdbSave.RigidZone.cs
-        if (safe20 || safe227) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value, springRenames, beams: false)) { plan.Add(step); edits.Add(step.What); }
+        if (safe20 || safe227 || target.Target == ProgramOptions.Etabs) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value, springRenames, beams: false)) { plan.Add(step); edits.Add(step.What); }
         SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         for (var i = takenNames.Count - 1; i >= 0; i--) { plan.Insert(0, takenNames[i]); edits.Insert(0, takenNames[i].What); }
@@ -621,7 +628,7 @@ public static partial class EdbSave
         refused.AddRange(AssignRowsReadBack(back, target));
         refused.AddRange(SafeShapesReadBack(back, target, safe20 || safe227));
         if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) refused.AddRange(OverwritesReadBack(back, target)); // ETABS itself
-        if (safe20 || safe227) refused.AddRange(EdbSafeValues.ReadBack(target, ProgramModel.Open(ProgramFile.Read(bytes))));
+        if (safe20 || safe227 || target.Target == ProgramOptions.Etabs) refused.AddRange(EdbSafeValues.ReadBack(target, ProgramModel.Open(ProgramFile.Read(bytes))));
         // A code change shows that code's own values: every code keeps its own in the file, and ETABS 23.2 puts some of 360-16's
         // back itself (H15a: AISC 360-22 to 360-16 set SRLimit 0.95). What the Engine left as it was follows the file, as
         // ETABS's form shows it after the change (every-button test on Ahmed's run copy, 2026-12-06).
@@ -1276,6 +1283,9 @@ public static partial class EdbSave
         // An assignment or load an object has, given another value (EdbSave.AssignWords.cs and EdbEdits.AssignChanges.cs, 2026-12-23):
         // ETABS's own places of the same fields in SAFE's frame, area and joint records, read back after the write.
         + @"|^frame .+: (auto mesh |floor mesh |column splice |rebar ratio for creep |output stations every |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
+        // Shell uniform load sets, grid systems with their place, and reference points and planes: SAFE's own forms have each
+        // (Ehab's SAFE 20.1 pictures), and its records are ETABS's class and format (every-button run, Ahmed 2026-12-30).
+        + @"|^(add )?shell uniform load set |^area .+: load set |^add (a |cartesian |cylindrical )?grid system |^grid system .+: (origin |stories )|^delete grid system |^(add|delete) (reference (plane|point)|general grid line) "
         + @"|^joint .+: (UX|UY|UZ|RX|RY|RZ)( (UX|UY|UZ|RX|RY|RZ))*$|^joint .+: ground displacement off in "
         // The kinds ETABS's AS1a to AS1c showed the same day (EdbEdits.AssignKinds.cs, EdbEdits.EdgeRelease.cs).
         + @"|^frame .+: (tension limit |material overwrite |considered for floor cracking |insertion point .*(mirror [23]|local offsets)|stiffness (not )?transformed |end offsets back to automatic)"
@@ -3912,6 +3922,16 @@ public static partial class EdbSave
             if (!ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, table)) continue;
             // SAFE's line and area springs: what its .FDB has no known place for stays beside the file and is said (SafeKept).
             if (target.Target == ProgramOptions.Safe && SafeKept.Own(table)) continue;
+            // ETABS keeps a spring's options, colour and notes in its record (EdbSafeValues), and a link or soil profile's spring elsewhere.
+            // ETABS itself.
+            if (target.Target == ProgramOptions.Etabs && SafeKept.Own(table))
+            {
+                var springs = SafeKept.SpringRows(target).Where(r => r.Table == table && !EdbSafeValues.SpringRowWritten(r.Row)).ToList();
+                var held = SafeKept.SpringRows(before).Where(r => r.Table == table).Select(r => r.Row).ToList();
+                foreach (var r in springs.Where(r => Unmatched([r.Row], held).Count > 0))
+                    said.Add($"the {table} form's {string.Join(", ", r.Row.Where(kv => kv.Value.Length > 0 && !EdbSafeValues.SpringRowWritten(new Dictionary<string, string> { [kv.Key] = kv.Value })).Select(kv => $"{kv.Key} {kv.Value}"))} of spring {r.Name} is not written into the .EDB by the Engine yet");
+                continue;
+            }
             // The Engine's own Detailing drawing settings play no part in the analysis (Ahmed 2026-12-05 "ignore detailing
             // sheet setup, it doesn't matter in the analysis"): they stay with the Engine and are no change to the .EDB.
             if (EtabsDetailingTables.IsEngineOnly(table) || PanelObjects.Tables.ContainsKey(table)) continue; // the gauges: EdbSave.Gauges.cs
