@@ -108,7 +108,7 @@ S_SDProperties@5: d*36
 S_SDFiberLayout@1: i i d b b L(d) L(d)
 S_SDFiberHinge@1: i:NumFibers i b L(o):Fibers d*12 x13 d
 S_SDFiber@2: d:X d:Y d:Area i i i i:Material i
-SHELLSECTIONARRAY@1: s:Name s s:Notes i:Material d:MatAngle b i:Type d:Thickness d:BendThick d d i:Color d i i L(d):Modifiers b b L(d) L(d) x5 i:NumLayers L(o):Layers b:RebarOpt x3 x8 x8 x8 x8 i:RebarMaterial i:DrillDOF b o:TimeDependent
+SHELLSECTIONARRAY@1: s:Name s s:Notes i:Material d:MatAngle b i:Type d:Thickness d:BendThick d d i:Color d i i L(d):Modifiers b b L(d) L(d) x5 i:NumLayers L(o):Layers b:RebarOpt x3 d:CoverTop1 d:CoverTop2 d:CoverBot1 d:CoverBot2 i:RebarMaterial i:DrillDOF b o:TimeDependent
 SOLIDPROPERTYARRAY@1: s:Name s s:Notes i:NoIncompatible i:Material L(d):MaterialAngles i:Color b b L(d) L(d) W2600(d b b b) V2600(b*5)   # SAP2000 26: six of these bytes come after the list instead (written even when there is no solid property)
 NLLINKPROPARRAY@5: s:Name s:Guid s:Notes x235 L(d):Stiffness L(d):Damping x282 L(b):Dofs L(b):Fixed L(i):Nonlinear o o o o o o i:NumPoints L(o):Points x1 i:Color x62   # sap-writer-z z004/z005 (2026-12-05): a linear link; Stiffness and Damping are the 6x6 upper triangles by rows (U1 at 0, U2 at 2, U3 at 5, R1 at 9, R2 at 14, R3 at 20); the link list is the first byte of what was x3; Fixed = the nonlinear directions, Nonlinear = each one's hysteresis, then its values and a multilinear link's points (SC1a, 2026-12-23)
 NLLINKMULTILINEARPOINTS@1: b i:Dof d:Force d:Displ

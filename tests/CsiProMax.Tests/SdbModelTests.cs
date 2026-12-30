@@ -140,7 +140,7 @@ static class SdbModelTests
             List("ShellSections", Rec("SHELLSECTIONARRAY", 1, 33, null, (0, Txt("SLAB", "Name")), (2, Txt("", "Notes")), (3, Int(1, "Material")), (4, Dbl(0, "MatAngle")),
                 (6, Int(4, "Type")), (7, Dbl(0.2, "Thickness")), (8, Dbl(0.2, "BendThick")), (11, Int(65535, "Color")),
                 (12, Dbl(0)), (15, List("Modifiers", Enumerable.Range(0, 10).Select(_ => Dbl(1)).ToArray())),
-                (20, Raw(new byte[5])), (21, Int(0, "NumLayers")), (22, List("Layers")), (23, Byte(1, "RebarOpt")), (24, Raw(new byte[3])), (25, Raw(new byte[8])), (26, Raw(new byte[8])), (27, Raw(new byte[8])), (28, Raw(new byte[8])), (29, Int(1, "RebarMaterial")), (30, Int(1, "DrillDOF")),
+                (20, Raw(new byte[5])), (21, Int(0, "NumLayers")), (22, List("Layers")), (23, Byte(1, "RebarOpt")), (24, Raw(new byte[3])), (25, Dbl(0.04, "CoverTop1")), (26, Dbl(0.05, "CoverTop2")), (27, Dbl(0, "CoverBot1")), (28, Dbl(0, "CoverBot2")), (29, Int(1, "RebarMaterial")), (30, Int(1, "DrillDOF")),
                 (32, Rec("S_SectTimeDependentParam", 1, 4, "TimeDependent", (0, Int(1, "TypeSize")), (1, Dbl(0)), (2, Dbl(1)), (3, Dbl(0.15)))))),
             List("Points", Point("1", 1, 0, 0, 0), Point("7", 2, 0, 0, 3), Point("9", 3, 4, 0, 3)),
             List("Frames", Frame("C1", 1, 2, 1, false), Frame("B1", 2, 3, 2, true, material: 1, noDesign: true)),
@@ -237,7 +237,7 @@ static class SdbModelTests
             Check(Has(t, "FRAME SECTION ASSIGNMENTS", ("Frame", "B1"), ("MatProp", "S50")) && Has(t, "FRAME SECTION ASSIGNMENTS", ("Frame", "C1"), ("MatProp", "Default")), "material overwrites");
             Check(Has(t, "AREA SECTION ASSIGNMENTS", ("Area", "F1"), ("MatProp", "S50")) && Has(t, "AREA DESIGN PROCEDURES", ("Area", "F1"), ("DesignProc", "Concrete Shell Design")), "an area's overwrite and design");
             Check(Has(t, "AREA SECTION PROPERTIES", ("Section", "SLAB"), ("AreaType", "Shell"), ("DrillDOF", "Yes")), "a shell section's kind and drilling");
-            Check(Has(t, "AREA SECTION PROPERTY DESIGN PARAMETERS", ("Section", "SLAB"), ("RebarMat", "S50"), ("RebarOpt", "One Layer")), "a shell's design parameters");
+            Check(Has(t, "AREA SECTION PROPERTY DESIGN PARAMETERS", ("Section", "SLAB"), ("RebarMat", "S50"), ("RebarOpt", "One Layer"), ("CoverTop1", "0.04"), ("CoverTop2", "0.05")), "a shell's design parameters");
             Check(Has(t, "AREA SECTION PROPERTY - TIME DEPENDENT", ("Section", "SLAB"), ("TypeSize", "User"), ("AutoSFSize", "1"), ("UserValSize", "0.15")), "a user time-dependent size");
             Check(Has(t, "JOINT COORDINATES", ("Joint", "1"), ("CoordSys", "GLOBAL"), ("CoordType", "Cartesian"), ("SpecialJt", "No")), "a joint's system and special flag");
             Check(Has(t, "LOAD CASE DEFINITIONS", ("Case", "DEAD"), ("InitialCond", "Zero"), ("DesTypeOpt", "User"), ("DesignType", "Live"), ("DesActOpt", "User"), ("DesignAct", "Short-Term Composite"), ("RunCase", "No")), "a case's design type, action and run flag");
