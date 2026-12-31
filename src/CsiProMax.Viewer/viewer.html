@@ -1923,17 +1923,22 @@ async function engineMonitor(ask, what, prog) {
     await new Promise(r => setTimeout(r, 1000));
     let st; try { st = await enginePost({take: true}); } catch (e) { continue; }
     last = st; paint(); engineNoticeShow(st);
-    // A large model's first results (stories, modes, base reactions, design) go on the model while the rest are read.
-    if (st.first_pack && !st.done && !st.model_changed) {
-      engine.res = st.first_pack; engine.from = st.pack_file || "the run"; load(engine.base || P, true); buildTree();
-      hmSay(`${what} in ${st.program}: the results so far are shown; the run is still reading and checking the others.`);
-    }
+    engineFirst(st, what);
     if (!st.done) continue;
     finished = true; etn.running = false;
     // The run is kept for Analyze > Show Messages, Last Run Log and Merge, as ETABS's is.
     st.running = false; run.st = st; run.finished = Date.now(); etn.last = run; etn.runs.push({at: run.started, messages: etnMessageList(run)});
     engineFinish(st, ask, what);
     return;
+  }
+}
+// The results a run has so far, onto the model while it goes on. Both run windows ask this: ETABS's own (etnMonitor) took them from the
+// Engine and dropped them until 2026-12-31, so an ETABS model showed nothing before the whole run was done.
+function engineFirst(st, what) {
+  // A large model's first results (stories, modes, base reactions, design) go on the model while the rest are read.
+  if (st.first_pack && !st.done && !st.model_changed) {
+    engine.res = st.first_pack; engine.from = st.pack_file || "the run"; load(engine.base || P, true); buildTree();
+    hmSay(`${what} in ${st.program}: the results so far are shown; the run is still reading and checking the others.`);
   }
 }
 // The end of a run: its results onto the model, and its Run Report when it stopped or has things to look at.
@@ -16158,7 +16163,7 @@ async function etnMonitor(ask, what, prog) {
     for (;;) {
       await new Promise(r => setTimeout(r, 1000));
       let st; try { st = await enginePost({take: true}); } catch (e) { continue; }
-      engineNoticeShow(st);
+      engineNoticeShow(st); engineFirst(st, what);
       run.st = st; if (!st.done) { st.running = true; etnRunWindow(run); continue; }
       st.running = false; run.finished = Date.now(); etn.last = run;
       const mon = st.monitor || {};
