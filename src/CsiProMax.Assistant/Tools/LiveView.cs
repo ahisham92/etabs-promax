@@ -117,10 +117,10 @@ public sealed class LiveView
         /// <summary>The whole model of this state, its joints in the order this state counts them in.</summary>
         public JsonObject Whole()
         {
-            List<PointRow>? points = null;
-            lock (_gate) { if (_ready) points = _points; else _asRead = true; }
+            List<(PointRow Point, string Own)>? points = null;
+            lock (_gate) { if (_ready) points = _named; else _asRead = true; }
             var whole = LiveView.Whole(link);
-            if (points is not null) whole["model"]!["points"] = new JsonArray(points.Select(p => (JsonNode)new JsonArray(p.Name, R(p.X), R(p.Y), R(p.Z))).ToArray());
+            if (points is not null) whole["model"]!["points"] = new JsonArray(points.Select(x => x.Point is var p && x.Own.Length > 0 ? new JsonArray(p.Name, R(p.X), R(p.Y), R(p.Z), x.Own) : (JsonNode)new JsonArray(p.Name, R(p.X), R(p.Y), R(p.Z))).ToArray());
             return whole;
         }
 
