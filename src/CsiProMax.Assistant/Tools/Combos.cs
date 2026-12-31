@@ -554,7 +554,7 @@ public static class Combos
                 TableData theirs;
                 try { theirs = Pack.ReadTableFor(link, t, [], [def.Name]); }
                 catch (EtabsException ex) { lines.Add($"Combinations in '{t.Name}' ({kind}): {link.Program.Name} did not give {def.Name} ({ex.Message})."); continue; }
-                var (diff, scale, field, rows) = CompareRows(fields, mine.Where(r => fields.IndexOf("OutputCase") is var oc && oc >= 0 && r[oc] == def.Name).ToList(), theirs);
+                var (diff, scale, field, rows) = CompareRows(fields, mine.Where(r => fields.IndexOf("OutputCase") is var oc && oc >= 0 && r[oc] == def.Name).ToList(), theirs, Weight(def.Name, defs));
                 lines.Add(rows == 0 ? $"Combinations in '{t.Name}' ({kind}): {def.Name} had no rows in common with {link.Program.Name}'s."
                     : Same(diff, scale) ? $"Combinations in '{t.Name}' ({kind}): {def.Name} built in the Engine is the same as {link.Program.Name}'s ({rows} rows)."
                     : $"Combinations in '{t.Name}' ({kind}): {def.Name} built in the Engine differs from {link.Program.Name}'s: {field} by {diff.ToString("G4", CultureInfo.InvariantCulture)} of {scale.ToString("G4", CultureInfo.InvariantCulture)}.");
@@ -562,8 +562,16 @@ public static class Combos
         return lines;
     }
 
-    /// <summary>The largest difference of the value fields between rows built and the program's, matched by their other fields.</summary>
-    internal static (double Diff, double Scale, string Field, int Rows) CompareRows(IReadOnlyList<string> fields, List<string[]> mine, TableData theirs)
+    /// <summary>The factors of a combination's load cases without their signs, added up: how many times a written value's own rounding comes into it.</summary>
+    private static double Weight(string combo, IReadOnlyDictionary<string, Def> defs, int deep = 0) => deep > 20 || !defs.TryGetValue(combo, out var d) ? 1
+        : d.Parts.Sum(p => Math.Abs(p.Factor) * (p.IsCombo ? Weight(p.Name, defs, deep + 1) : 1));
+
+    /// <summary>
+    /// The largest difference of the value fields between rows built and the program's, matched by their other fields. A table is written
+    /// to a few decimals (two for a model in kip and inch, 2026-12-31: 1.4 times two of them was 0.016 off of 5,645): what that alone
+    /// can make, <paramref name="weight"/> times half the last decimal and the sum's own half, is no difference.
+    /// </summary>
+    internal static (double Diff, double Scale, string Field, int Rows) CompareRows(IReadOnlyList<string> fields, List<string[]> mine, TableData theirs, double weight = 0)
     {
         static bool Num(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
         var tf = theirs.Fields;
@@ -573,6 +581,8 @@ public static class Combos
         var map = new Dictionary<string, string[]>(StringComparer.Ordinal);
         foreach (var r in mine) map.TryAdd(Key(fields, r), r);
         double diff = 0, scale = 0; var worst = ""; var n = 0;
+        static int Decimals(string v) => v.Contains('E', StringComparison.OrdinalIgnoreCase) || v.IndexOf('.') is var p && p < 0 ? 0 : v.Length - p - 1;
+        var written = values.ToDictionary(v => v, v => tf.ToList().IndexOf(v) is var i && theirs.Rows.Where(r => i < r.Length).Select(r => Decimals(r[i])).DefaultIfEmpty(0).Max() is var d && d > 0 ? 0.5 * Math.Pow(10, -d) * (1 + weight) * 1.001 : 0, StringComparer.Ordinal);
         foreach (var r in theirs.Rows)
         {
             if (!map.TryGetValue(Key(tf, r), out var m)) continue;
@@ -583,7 +593,7 @@ public static class Combos
                 if (i < 0 || j < 0 || i >= r.Length || j >= m.Length) continue;
                 if (!double.TryParse(r[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var y) || !double.TryParse(m[j], NumberStyles.Float, CultureInfo.InvariantCulture, out var x)) continue;
                 scale = Math.Max(scale, Math.Abs(y));
-                if (Math.Abs(x - y) > diff) { diff = Math.Abs(x - y); worst = v; }
+                if (Math.Abs(x - y) > diff && !(weight > 0 && Math.Abs(x - y) <= written[v])) { diff = Math.Abs(x - y); worst = v; }
             }
         }
         return (diff, scale, worst, n);

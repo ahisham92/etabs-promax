@@ -295,6 +295,15 @@ static class SolvedEndsTests
             }
         });
 
+        // OLD220 (kip and inch) of 2026-12-31: DStlS1, 1.4 Dead + 1.4 SDead, of a table written to two decimals
+        yield return ("frame ends: a combination's table is held against the program's to the decimals it is written in", () =>
+        {
+            string[] f = ["Story", "OutputCase", "FYR"];
+            double Off(string built, string own) => Combos.CompareRows(f, [["S", "C", built]], new TableData(f, [["S", "C", own]]), 2.8).Diff;
+            Check(Off("5645.124", "5645.14") == 0, "the rounding of two load cases");
+            Check(Math.Abs(Off("5645.10", "5645.14") - 0.04) < 1e-9, "more than that is a difference");
+            Check(Math.Abs(Off("5645.1", "5645") - 0.1) < 1e-9, "a whole number says nothing of its decimals");
+        });
         yield return ("frame ends: a principal direction is held against a combination only where the forces have one", () =>
         {
             static NumericResults.Read Of(double angle, double max, double min) => new() { Rows = 2, Texts = { ("Elm", ["1", "2"]) }, Numbers = { ("FMax", [100.0, max]), ("FMin", [-50.0, min]), ("FAngle", [10.0, angle]) } };
