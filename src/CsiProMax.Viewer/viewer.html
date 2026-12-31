@@ -259,6 +259,7 @@ footer #coords{font-variant-numeric:tabular-nums;min-width:230px}
 footer select{height:19px;font-size:11.5px;border-radius:0;margin:0 -4px}
 #tools{display:none!important}footer #vname{display:none}
 footer #units{border:0;border-left:1px solid var(--line2);background:transparent;color:var(--ink);padding:0 10px;height:100%;border-radius:0;cursor:default}footer #units:hover{background:var(--hot)}
+footer #sbCancel{align-self:center;height:19px;min-width:67px;margin:0 6px;padding:0 8px;border:1px solid var(--fbtnline);border-radius:4px;background:var(--fbtn);color:var(--ink);cursor:default}footer #sbCancel:hover:not(:disabled){background:var(--hot);border-color:var(--hotline)}footer #sbCancel:disabled{color:var(--w-dis)}
 footer #fbFilter{display:flex;align-items:center;gap:4px;border:0;border-left:1px solid var(--line2);background:transparent;color:var(--ink);padding:0 10px;height:100%;border-radius:0;cursor:default}footer #fbFilter:hover:not(:disabled){background:var(--hot)}footer #fbFilter:disabled{color:var(--mute);cursor:default}footer #fbFilter b{font-weight:600;min-width:1ch}
 #drop{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:#cfd8dc;z-index:4;background:#0b0d0f}
 #drop div{max-width:440px;line-height:1.6}
@@ -1533,7 +1534,7 @@ button,select,label,summary,input[type=checkbox],input[type=radio]{cursor:defaul
     </div>
   </div>
 </main>
-<footer><span id="vname"></span><span id="hint">Ready</span><span id="sel"></span><span id="coords"></span><span id="similarWrap" hidden><select id="similar" title="Draw and select in a plan view on one story, on all stories, or on the story and its similar stories" style="height:19px;padding:0 2px"><option value="one">One Story</option><option value="all">All Stories</option><option value="similar">Similar Stories</option></select></span><select id="csys" title="Coordinate system" style="height:19px;padding:0 2px"><option>Global</option></select><span id="wpWrap" hidden style="margin-left:4px"><select id="wpMode" title="Drawing plane: World, or a work plane to draw on in the 3-D view (Engine Commands (Ctrl+Alt+E) > Work Planes)" style="height:19px;padding:0 2px"></select></span><select id="unitsSap" hidden title="Units" style="height:19px;padding:0 2px"></select><button id="units" title="Units"></button><button id="fbFilter" disabled title="Filter: the selected objects by kind (Check All / Check None)"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 2h13l-5 6v5l-3 1.5V8z" fill="currentColor"/></svg><b id="fbN">0</b></button></footer>
+<footer><span id="vname"></span><span id="hint">Ready</span><button id="sbCancel" hidden title="Cancel the run: only the program window the run opened is ended">Cancel</button><span id="sel"></span><span id="coords"></span><span id="similarWrap" hidden><select id="similar" title="Draw and select in a plan view on one story, on all stories, or on the story and its similar stories" style="height:19px;padding:0 2px"><option value="one">One Story</option><option value="all">All Stories</option><option value="similar">Similar Stories</option></select></span><select id="csys" title="Coordinate system" style="height:19px;padding:0 2px"><option>Global</option></select><span id="wpWrap" hidden style="margin-left:4px"><select id="wpMode" title="Drawing plane: World, or a work plane to draw on in the 3-D view (Engine Commands (Ctrl+Alt+E) > Work Planes)" style="height:19px;padding:0 2px"></select></span><select id="unitsSap" hidden title="Units" style="height:19px;padding:0 2px"></select><button id="units" title="Units"></button><button id="fbFilter" disabled title="Filter: the selected objects by kind (Check All / Check None)"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 2h13l-5 6v5l-3 1.5V8z" fill="currentColor"/></svg><b id="fbN">0</b></button></footer>
 <div id="rubber"></div><div id="tip"></div><div id="dockHint"></div>
 <script id="pack" type="application/json"></script>
 <script>
@@ -6307,9 +6308,8 @@ const formLook = title => program === "sap2000" ? (/^(assign (?!(display|output)
 // the print preview's rulers (pgRH, pgRV) see to it themselves.
 const canvasInk = HTMLCanvasElement.prototype.getContext, canvasSize = Object.fromEntries(["width", "height"].map(k => [k, Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, k)]));
 function sharpCanvas(c) {
-  const g = canvasInk.call(c, "2d"), size = {width: c.width, height: c.height}, css = c.offsetWidth ? c.clientWidth : parseFloat(c.style.width) || size.width; let k = 1; c.sharp = true;
-  if (Math.abs(css - size.width) < 1) { c.style.width ||= size.width + "px"; c.style.height ||= size.height + "px"; } // else a rule of the page sizes it
-  const base = CanvasRenderingContext2D.prototype.setTransform, fit = () => { k = Math.max(1, (window.devicePixelRatio || 1) * css / (size.width || 1)); for (const n of ["width", "height"]) canvasSize[n].set.call(c, Math.round(size[n] * k)); base.call(g, k, 0, 0, k, 0, 0); };
+  const g = canvasInk.call(c, "2d"), size = {width: c.width, height: c.height}, css = c.offsetWidth ? c.clientWidth : parseFloat(c.style.width) || size.width, own = Math.abs(css - size.width) < 1 && !c.style.width, ownH = own && !c.style.height; let k = 1; c.sharp = true; // not own: the page or the form gives its size on the screen
+  const base = CanvasRenderingContext2D.prototype.setTransform, fit = () => { if (own) c.style.width = size.width + "px"; if (ownH) c.style.height = size.height + "px"; k = Math.max(1, (window.devicePixelRatio || 1) * (own ? 1 : css / (size.width || 1))); for (const n of ["width", "height"]) canvasSize[n].set.call(c, Math.round(size[n] * k)); base.call(g, k, 0, 0, k, 0, 0); };
   for (const n of ["width", "height"]) Object.defineProperty(c, n, {get: () => size[n], set: v => { size[n] = Math.max(0, Math.round(+v || 0)); fit(); }, configurable: true});
   g.setTransform = (a = 1, b = 0, x = 0, y = 1, e = 0, f = 0) => base.call(g, a * k, b * k, x * k, y * k, e * k, f * k); g.resetTransform = () => g.setTransform();
   fit(); return g;
@@ -13387,7 +13387,16 @@ async function etcPeriodTargets() {
 // ETABS's "Analyzing" window (File Name, Start/Finish Time, Elapsed Time, Run Status, Cancel Run, the Run 1 log) and its
 // "OK to terminate execution of Job ...?" box; Show Analysis Messages and Last Analysis Run Log after a run; Lock Model,
 // Model Alive and Merge Analysis Results. SAP2000 and SAFE keep their own Analyze menus. ----
-const etn = {runs: [], last: null, alive: false, aliveTimer: 0, running: false};
+const etn = {runs: [], last: null, alive: false, aliveTimer: 0, on: false,
+  // While a run goes, from opening the program to reading its results, the status bar has a Cancel (checklist 3.19, 2026-12-31): the
+  // run window may be folded or behind another.
+  get running() { return this.on; }, set running(v) { this.on = !!v; const b = $("sbCancel"); b.hidden = !v; b.disabled = false; }};
+// Ends the run after asking. Only the program window the run opened is ended (EngineRun.Cancel), never one of the engineer's.
+function etnAskCancel(file) {
+  return dialog(progLabel(program), `<p style="max-width:360px">&#9888; OK to terminate execution of Job ${esc(etnJob(file || (hm.state || {}).file))} ?</p>`,
+    [["OK", () => { $("sbCancel").disabled = true; enginePost({cancel: true}).then(j => { if (!j.ok) $("sbCancel").disabled = false; hmSay(j.ok ? "Cancelling: " + j.said + "." : j.error, !j.ok); }).catch(e => { $("sbCancel").disabled = false; hmSay("The run could not be cancelled: " + e.message, true); }); }], ["Cancel"]], {width: 400});
+}
+$("sbCancel").onclick = () => etnAskCancel();
 const etnOn = () => program === "etabs";
 const etnStamp = t => t ? new Date(t).toLocaleString("en-US").replace(",", "") : "Not Applicable";
 const etnClock = s => { s = Math.max(0, Math.round(s || 0)); return [Math.floor(s / 3600), Math.floor(s % 3600 / 60), s % 60].map(x => String(x).padStart(2, "0")).join(":"); };
@@ -13669,8 +13678,7 @@ function etnRunWindow(run, asLog) {
   const steps = q(d, "#etnSteps"); if (steps) steps.ontoggle = () => { run.stepsOpen = steps.open; };
   d.oncontextmenu = e => { e.preventDefault(); popMenu({getBoundingClientRect: () => ({left: e.clientX, bottom: e.clientY})}, extras()); };
   const c = q(d, "#etnCancel");
-  if (c) c.onclick = () => dialog(progLabel(program), `<p style="max-width:360px">&#9888; OK to terminate execution of Job ${esc(etnJob(mon.model_file || run.file))} ?</p>`,
-    [["OK", () => { enginePost({cancel: true}).then(j => hmSay(j.ok ? "Cancelling: " + j.said + "." : j.error, !j.ok)).catch(() => {}); }], ["Cancel"]], {width: 400});
+  if (c) c.onclick = () => etnAskCancel(mon.model_file || run.file);
   return d;
 }
 // Minimize and Maximize beside Close, as ETABS's run window has them (Run Analysis 1, 4; Ahmed 2026-12-15: every form

@@ -200,6 +200,7 @@ static class EngineLookTests
             int a = page.IndexOf("const canvasInk = ", StringComparison.Ordinal), b = page.IndexOf("function dialog(title, body, buttons, opts) {", StringComparison.Ordinal);
             Check(a > 0 && b > a, "the rule is not where this test reads it");
             var js = """
+                "use strict";
                 class HTMLCanvasElement { constructor(w, h, form, shown) { this.w = w; this.h = h; this.form = form; this.shown = shown; this.style = {}; this.offsetWidth = shown || 0; this.clientWidth = shown || 0; this.g = new CanvasRenderingContext2D(); }
                   get width() { return this.w; } set width(v) { this.w = v; this.g.t = [1, 0, 0, 1, 0, 0]; } get height() { return this.h; } set height(v) { this.h = v; } getContext() { return this.g; } closest() { return this.form; } matches() { return false; } }
                 class CanvasRenderingContext2D { constructor() { this.t = [1, 0, 0, 1, 0, 0]; } setTransform(...t) { this.t = t; } }
@@ -217,6 +218,14 @@ static class EngineLookTests
                 """;
             if (SpectrumFormCurveTests.Node(js, "") is { } output) Check(output == "ok", output);
             Check(!Regex.IsMatch(page, @"url\([""']?data:image/(png|jpe?g|gif)"), "a picture of the page is made of pixels, so it blurs at 125 %");
+        });
+
+        yield return ("engine look: the status bar has a Cancel while a run goes, which asks and ends only the run's own program", () =>
+        {
+            Check(page.Contains("<button id=\"sbCancel\" hidden") && page.Contains("b.hidden = !v; b.disabled = false; }};"), "the button does not come and go with the run");
+            Check(page.Contains("$(\"sbCancel\").onclick = () => etnAskCancel();") && page.Contains("if (c) c.onclick = () => etnAskCancel(mon.model_file || run.file);"), "the status bar and the run window do not cancel the same way");
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "EngineRun.cs"));
+            Check(run.Contains("window is ScratchProgram sp ? sp.Kill()"), "Cancel ends something else than the window the run opened");
         });
     }
 }
