@@ -8714,7 +8714,7 @@ function etgDesignMenu() {
     const piers = walls && [...Object.values(ass.a || {}), ...Object.values(ass.f || {})].some(x => x && x.pier);
     return [["View/Revise Preferences...", a("pref")], 0, ["Define General Pier Sections...", "m:etg:pierSections:shear_wall", "", !piers],
       ["Assign Pier Sections...", [["Simplified C & T Design", "m:etg:pierSimple:shear_wall", "", !hmSelected("a").length], ["Uniform Reinforcing...", "m:etg:pierUniform:shear_wall", "", !hmSelected("a").length], ["General Reinforcing...", "m:etg:pierGeneral:shear_wall", "", !hmSelected("a").length]], "", !piers || !(fr || hmSelected("a").length)], 0,
-      ["View/Revise Pier Overwrites...", a("pierOver"), "", !piers || !(fr || hmSelected("a").length)], ["View/Revise Spandrel Overwrites...", a("spandrelOver"), "", !piers || !(fr || hmSelected("a").length)], 0,
+      ["View/Revise Pier Overwrites...", a("pierOver"), "", !piers || !(fr || hmSelected("a").length)], ["View/Revise Spandrel Overwrites...", a("spandrelOver"), "", !piers || ![...sel].map(objOf).some(o => o && o.spandrel)], 0,
       ["Select Design Combinations...", a("combos"), "", !piers], 0,
       ["Start Design/Check", "eng:design", "Shift+F10", !live || !ran], ["Interactive Design", a("interactive"), "", !has], 0,
       ["Display Design Info...", a("info"), "Shift+Ctrl+F10", !piers], 0, ["Make Auto Select Section Null...", a("null"), "", !has], 0,
