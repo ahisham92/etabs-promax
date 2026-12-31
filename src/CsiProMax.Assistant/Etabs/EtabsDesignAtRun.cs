@@ -154,6 +154,7 @@ public static class EtabsDesignAtRun
                 if (group.Key.Kind == "Section") say?.Invoke($"Putting {Sections([.. group])} into {program} ({group.Key.Table})");
                 // All of a table at once; when it is refused, each field on its own, so one value ETABS does not take stops no other. // ETABS itself
                 var fields = sent.SelectMany(s => s.Row.Values.Keys).Distinct().ToList();
+                log = "";
                 if (Send(link, table.Key, sent, null) is { } refused)
                     // A section's fields make one shape together: one of them alone is no section, so it is not tried.
                     if (fields.Count == 1 || group.Key.Kind == "Section") why.Add(refused); else foreach (var field in fields) if (Send(link, table.Key, sent, field) is { } no) why.Add(no);
@@ -162,6 +163,8 @@ public static class EtabsDesignAtRun
             foreach (var (row, key) in sent)
             {
                 var gone = NotTaken(row, key, has);
+                // Taken by its answer, not by its table: what it wrote about the import is the only word on why.
+                if (gone.Count > 0 && log is { Length: > 0 } said) why.Add($"{program} answered that it read '{group.Key.Table}'. Its import log: {EditableTables.LogCut(said)}");
                 missed.AddRange(Said(row, gone));
                 taken.AddRange(Said(row, row.Values.Where(v => !gone.ContainsKey(v.Key))));
             }
@@ -240,10 +243,14 @@ public static class EtabsDesignAtRun
         return (IReadOnlyDictionary<string, string>)row;
     }).ToList();
 
+    // The program's import log of the last table it answered for.
+    [ThreadStatic] static string? log;
+    static string? Note(string said) { log = said; return null; }
+
     /// <summary>Null when the table took the rows (of one field, or of all), else why not.</summary>
     static string? Send(ICsiLink link, string table, List<(DesignKept.Row Row, Dictionary<string, string> Key)> sent, string? field)
     {
-        try { EditableTables.Put(link, table, KeyFields(table, sent[0]), Lines(sent, field), sent[0].Row.Kind == "Section" ? Import : "put the design settings in"); return null; }
+        try { return EditableTables.Put(link, table, KeyFields(table, sent[0]), Lines(sent, field), sent[0].Row.Kind == "Section" ? Import : "put the design settings in") is { } said ? Note(said) : null; }
         catch (EtabsException ex) when (!ex.NoAnswer) { return ex.Message; }
     }
 
