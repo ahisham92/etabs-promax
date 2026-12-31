@@ -1183,28 +1183,14 @@ near|Concrete Shell|P|CShrDes|W|1|0|ACI 350-20
 near|Concrete Shell|P|ShrDesMet|W|1|4|ACI 350-20
 near|Concrete Shell|P|AddTenForce|W|1|16|ACI 350-20
 near|Concrete Shell|P|CDurability|W|1|20|ACI 350-20
-near|Concrete|P|IgnoreBPu|W|0|44|ACI 318-19;ACI 350-20
-near|Concrete|P|Zone|W|0|48|AASHTO Concrete 07;AASHTO LRFD 2012;AASHTO LRFD 2014;TS 500-2000;TS 500-2000(R2018)
-near|Concrete|P|Country|W|0|373|Eurocode 2-2004;Eurocode 2-2023
-near|Concrete|P|CombosEq|W|0|377|Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008
-near|Concrete|P|RelClass|W|0|381|Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008
-near|Concrete|P|SOM|W|0|385|Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008
+near|Concrete|P|Zone|W|0|48|AASHTO Concrete 07
 near|Concrete|P|AlphaLCC|D|0|429|Italian NTC 2008
 near|Concrete|P|AlphaLCT|D|0|437|Italian NTC 2008
-near|Concrete|P|SOM|W|0|1043|Indian IRC 112-2020
 near|Concrete|P|Reliability|D|0|737|SP 63-13330-2012
 near|Concrete|P|CheckCrack|W|0|765|SP 63-13330-2012
-near|Concrete|P|RebarTop|B|0|785|SP 63-13330-2012;Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008;ACI 350-20
-near|Concrete|P|RebarBot|B|0|789|SP 63-13330-2012;Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008;ACI 350-20
-near|Concrete|P|RibbedBar|W|0|793|SP 63-13330-2012;Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008
-near|Steel|P|PDelta|W|0|96|EN 1993-1-1:2005;EN 1993-1-1:2022
-near|Steel|P|CTorsion|W|0|100|EN 1993-1-1:2005;EN 1993-1-1:2022
-near|Steel|P|Country|W|0|754|EN 1993-1-1:2005;EN 1993-1-1:2022
-near|Steel|P|CombosEq|W|0|758|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018;Norsok N-004 2013
-near|Steel|P|RelClass|W|0|762|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018
-near|Steel|P|KFactorMethod|W|0|790|Norsok N-004 2013
-near|Steel|P|AnalysisMethod|W|0|794|EN 1993-1-1:2022
-near|Steel|P|SlenderMod|W|0|734|CSA S16-14;CSA S16-19;CSA-S16-09
+near|Concrete|P|RebarTop|B|0|785|SP 63-13330-2012;Italian NTC 2008
+near|Concrete|P|RebarBot|B|0|789|SP 63-13330-2012;Italian NTC 2008
+near|Concrete|P|RibbedBar|W|0|793|SP 63-13330-2012
 near|Steel|P|PhiC|D|0|458|AASHTO-LRFD-2007;AASHTO-LRFD-2020
 near|Steel|P|PhiY|D|0|474|AASHTO-LRFD-2007;AASHTO-LRFD-2020
 near|Aluminum|P|Country|W|0|244|EN 1999:2007
@@ -1223,24 +1209,17 @@ near|Concrete|O|BotRhtAs|D|0|196|Indian IS 456-2000
 near|Concrete|O|CheckCrack|W|0|292|SP 63-13330-2012
 near|Concrete|O|a-crc-ult|D|0|296|SP 63-13330-2012
 near|Concrete|O|a-crc-l-ult|D|0|304|SP 63-13330-2012
-near|Concrete|O|RebarTop|B|0|312|SP 63-13330-2012;Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008;ACI 350-20
-near|Concrete|O|RebarBot|B|0|316|SP 63-13330-2012;Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008;ACI 350-20
-near|Concrete|O|RibbedBar|W|0|320|SP 63-13330-2012;Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008
-near|Concrete|O|EnvExposure|W|0|818|ACI 350-20
-near|Concrete|O|FrameType|W|0|8|Hong Kong CP 2013
+near|Concrete|O|RebarTop|B|0|312|SP 63-13330-2012;Italian NTC 2008;ACI 350-20
+near|Concrete|O|RebarBot|B|0|316|SP 63-13330-2012;Italian NTC 2008;ACI 350-20
+near|Concrete|O|RibbedBar|W|0|320|SP 63-13330-2012
 near|Concrete|O|SDGrade|W|0|8|Chinese 2010
 near|Concrete|O|ColLoc|W|0|20|Chinese 2010
-near|Concrete|O|ExposureClass|W|0|770|Italian NTC 2008
-near|Concrete|O|CementType|W|0|790|Italian NTC 2008
-near|Concrete|O|ShortOrLongTerm|W|0|794|Italian NTC 2008
 near|Steel|O|UFactor|D|0|248|AASHTO-LRFD-2007;AASHTO-LRFD-2020
 near|Steel|O|KMajor|D|1|51|AASHTO-LRFD-2007;AASHTO-LRFD-2020
 near|Steel|O|KMinor|D|1|59|AASHTO-LRFD-2007;AASHTO-LRFD-2020
 near|Steel|O|Prc|D|1|523|AASHTO-LRFD-2007;AASHTO-LRFD-2020
 near|Steel|O|Prt|D|1|531|AASHTO-LRFD-2007;AASHTO-LRFD-2020
-near|Steel|O|ZaProgDet|W|1|587|EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018
-near|Steel|O|C1C2C3Option|W|1|857|EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018
-near|Steel|O|CombinedBendingShearAxial|W|1|861|EN 1993-1-1:2022
+near|Steel|O|C1C2C3Option|W|1|857|Italian NTC 2008;Italian NTC 2018
 near|Aluminum|O|CmMajor|D|0|216|AA 2015;AA 2020
 near|Aluminum|O|CmMinor|D|0|224|AA 2015;AA 2020
 near|Aluminum|O|K1Major|D|0|580|AA 2015;AA 2020
@@ -1280,11 +1259,11 @@ list|Steel|Norsok N-004 2013|CombosEq|Eq. 6.10~Max of Eq. 6.10a/6.10b
 list|Concrete|AASHTO Concrete 07|Zone|Zone 0~Zone 1~Zone 2~Zone 3~Zone 4
 list|Concrete|AASHTO LRFD 2012|Zone|Zone 0~Zone 1~Zone 2~Zone 3~Zone 4
 list|Concrete|AASHTO LRFD 2014|Zone|Zone 0~Zone 1~Zone 2~Zone 3~Zone 4
-list|Concrete|TS 500-2000|Zone|Zone 0~Zone 1~Zone 2~Zone 3~Zone 4
-list|Concrete|TS 500-2000(R2018)|Zone|Zone 0~Zone 1~Zone 2~Zone 3~Zone 4
+list|Concrete|TS 500-2000|Zone|Zone 1~Zone 2~Zone 3~Zone 4
+list|Concrete|TS 500-2000(R2018)|Zone|Zone 1~Zone 2~Zone 3~Zone 4
 list|Concrete|Eurocode 2-2004|ExposureClass|X0~XC1~XC2~XC3~XC4~XD1~XD2~XD3~XS1~XS2~XS3
 list|Concrete|Eurocode 2-2023|ExposureClass|X0~XC1~XC2~XC3~XC4~XD1~XD2~XD3~XS1~XS2~XS3
-list|Concrete|Italian NTC 2008|ExposureClass|X0~XC1~XC2~XC3~XC4~XD1~XD2~XD3~XS1~XS2~XS3
+list|Concrete|Italian NTC 2008|ExposureClass|X0~XC1~XC2~XC3~XC4~XD1~XD2~XS1~XS2~XS3
 list|Concrete|Hong Kong CP 2013|FrameType|Sway~NonSway
 list|Concrete|Chinese 2010|SDGrade|Super I~Grade I~Grade II~Grade III~Grade IV~Non Seismic
 list|Concrete|Chinese 2010|ColLoc|Center Column~Side Column~Corner Column~End Column~Individual Column
@@ -1345,13 +1324,8 @@ words|Concrete Shell|P|ACI 350-20|THDesign|1=Envelopes~5=Step-by-Step - All
 # The last of the near lines (2026-12-24 evening), each the one free place that fits in the 19,696 records of SAP2000's own saves: a steel angle's Za after its ZaProgDet; ZsProgDet (2, Yes, in every
 #   save) and Zs just before Mcr, C1C2C3Option and CombinedBendingShearAxial, ETABS's order; FictShear after F and Fv, as in ETABS's record; ElemType before the transfer member, 1 (Column) in every save;
 #   the braced directions, two free numbers between Phief and IRC 112's EccRatio, 0 where SAP2000 shows Program Determined; the cold formed PDelta, 1 (No) after the K factor method and the buckling equation
-near|Steel|O|Za|U|1|591|EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018
-near|Steel|O|ZsProgDet|W|1|837|EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018
-near|Steel|O|Zs|U|1|841|EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018
 near|Steel|O|FictShear|W|1|631|Chinese 2018
 near|Steel|O|ElemType|W|0|92|Chinese 2018
-near|Concrete|O|BracedMajor|W|0|822|Eurocode 2-2023;Italian NTC 2008
-near|Concrete|O|BracedMinor|W|0|826|Eurocode 2-2023;Italian NTC 2008
 near|Cold Formed|P|PDelta|W|0|468|Eurocode 3 1-3 2006
 list|Steel|EN 1993-1-1:2005|ZsProgDet|No~Yes
 list|Steel|EN 1993-1-1:2022|ZsProgDet|No~Yes
@@ -1384,8 +1358,129 @@ place|Concrete|O|BracedMajor|W|0|822||Eurocode 2-2004
 place|Concrete|O|BracedMinor|W|0|826||Eurocode 2-2004
 place|Cold Formed|O|WithHole|W|0|396||AISI-16
 list|Cold Formed|AISI-16|WithHole|No~Yes
-# SAP2000 26.3's own drop-downs (pictures of its Preferences forms, 2026-12-31). These items still have no place in the file.
+# SAP2000 26.3's own drop-downs (pictures of its Preferences forms, 2026-12-31). The last two still have no place in the file.
 list|Steel|AISC-ASD89|CmOption|Program Determined~Ignore Small Lateral Loads~Ignore All Lateral Loads
 list|Steel|AISC-ASD89|CbOption|Program Determined~Ignore Small Lateral Loads~Ignore All Lateral Loads
 list|Steel|Norsok N-004 2013|NSInteractionMethod|Method A~Method B
 list|Concrete|ACI 350-20|CDurability|No~Yes
+# The PC check of the night of 2026-12-31 (SAP2000 26.3, one-check/results/NPSAP): files the Engine wrote with every word of each list and an odd number in each value, saved by SAP2000 and
+#   exported by it. What its export named as given is a place from here on.
+place|Concrete|P|IgnoreBPu|W|0|44||ACI 318-19;ACI 350-20
+place|Concrete|P|Zone|W|0|48||AASHTO LRFD 2012;AASHTO LRFD 2014;TS 500-2000;TS 500-2000(R2018)
+place|Concrete|P|Country|W|0|373||Eurocode 2-2004
+place|Concrete|P|CombosEq|W|0|377||Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008
+place|Concrete|P|RelClass|W|0|381||Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008
+place|Concrete|P|SOM|W|0|385||Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008
+place|Concrete|P|SOM|W|0|1043||Indian IRC 112-2020
+place|Concrete|P|RebarTop|B|0|785||Eurocode 2-2004;Eurocode 2-2023;ACI 350-20
+place|Concrete|P|RebarBot|B|0|789||Eurocode 2-2004;Eurocode 2-2023;ACI 350-20
+place|Concrete|P|RibbedBar|W|0|793||Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008
+place|Steel|P|PDelta|W|0|96||EN 1993-1-1:2005;EN 1993-1-1:2022
+place|Steel|P|CTorsion|W|0|100||EN 1993-1-1:2005;EN 1993-1-1:2022
+place|Steel|P|Country|W|0|754||EN 1993-1-1:2005;EN 1993-1-1:2022
+place|Steel|P|CombosEq|W|0|758||EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018;Norsok N-004 2013
+place|Steel|P|RelClass|W|0|762||EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018
+place|Steel|P|KFactorMethod|W|0|790||Norsok N-004 2013
+place|Steel|P|SlenderMod|W|0|734||CSA S16-14;CSA S16-19;CSA-S16-09
+place|Concrete|O|RebarTop|B|0|312||Eurocode 2-2004;Eurocode 2-2023
+place|Concrete|O|RebarBot|B|0|316||Eurocode 2-2004;Eurocode 2-2023
+place|Concrete|O|RibbedBar|W|0|320||Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008
+place|Concrete|O|EnvExposure|W|0|818||ACI 350-20
+place|Concrete|O|FrameType|W|0|8||Hong Kong CP 2013
+place|Concrete|O|ExposureClass|W|0|770||Italian NTC 2008
+place|Concrete|O|CementType|W|0|790||Italian NTC 2008
+place|Concrete|O|ShortOrLongTerm|W|0|794||Italian NTC 2008
+place|Steel|O|ZaProgDet|W|1|587||EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018
+place|Steel|O|C1C2C3Option|W|1|857||EN 1993-1-1:2022
+place|Steel|O|CombinedBendingShearAxial|W|1|861||EN 1993-1-1:2022
+place|Steel|O|Za|U|1|591||EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018
+place|Steel|O|ZsProgDet|W|1|837||EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018
+place|Steel|O|Zs|U|1|841||EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018
+place|Concrete|O|BracedMajor|W|0|822||Eurocode 2-2023;Italian NTC 2008
+place|Concrete|O|BracedMinor|W|0|826||Eurocode 2-2023;Italian NTC 2008
+# A steel frame's Cm and Cb options under AISC-ASD89 (P-ASD89-options, same night): numbers put at the two free places before the tolerances came back as these words.
+place|Steel|P|CmOption|W|0|157||AISC-ASD89
+place|Steel|P|CbOption|W|0|161||AISC-ASD89
+place|Steel|P|CmTol|D|0|170||AISC-ASD89
+place|Steel|P|CbTol|D|0|178||AISC-ASD89
+# TS 500's zones start at 1 and Italian NTC 2008 has no XD3: SAP2000's own export of each number. Analysis method of EN 1993-1-1:2022 and the country of Eurocode 2-2023 have no place known: SAP2000
+#   exported EM and CEN Default whatever number stood where the other codes have theirs.
+# The words of those lists as SAP2000 26.3 exported each number (same night).
+words|Steel|O|CSA S16-14|FrameType|4=Type LD CBF(V)~5=Type LD CBF(TC)~6=Type LD CBF(TO)~7=Type LD CBF(OT)~8=Type MD CBF(V)~9=Type MD CBF(TC)~10=Type MD CBF(TO)~11=Type MD CBF(OT)~12=EBF~13=Cantilever Column~14=Conventional MF
+words|Steel|P|CSA S16-19|FrameType|4=Type LD CBF(V)~5=Type LD CBF(TC)
+words|Steel|O|CSA S16-19|FrameType|4=Type LD CBF(V)~5=Type LD CBF(TC)~6=Type LD CBF(TO)~7=Type LD CBF(OT)~8=Type MD CBF(V)~9=Type MD CBF(TC)~10=Type MD CBF(TO)~11=Type MD CBF(OT)~12=EBF~13=Cantilever Column~14=Conventional MF
+words|Steel|O|CSA-S16-09|FrameType|4=Type LD CBF(V)~5=Type LD CBF(TC)~6=Type LD CBF(TO)~7=Type LD CBF(OT)~8=Type MD CBF(V)~9=Type MD CBF(TC)~10=Type MD CBF(TO)~11=Type MD CBF(OT)~12=EBF~13=Cantilever Column~14=Conventional MF
+words|Steel|O|EN 1993-1-1:2005|FrameType|4=DCH-CBF~5=DCM-CBF~6=DCL-CBF~7=DCH-EBF~8=DCM-EBF~9=DCL-EBF~10=InvPendulum
+words|Steel|P|EN 1993-1-1:2022|FrameType|4=DCH-CBF~5=DCM-CBF~6=DCL-CBF~7=DCH-EBF
+words|Steel|O|EN 1993-1-1:2022|FrameType|4=DCH-CBF~5=DCM-CBF~6=DCL-CBF~7=DCH-EBF~8=DCM-EBF~9=DCL-EBF~10=InvPendulum
+words|Steel|O|Indian IS 800:2007|FrameType|4=OCBF~5=EBF
+words|Steel|O|Italian NTC 2008|FrameType|4=DCL-CBF~5=DCH-EBF~6=DCL-EBF~7=InvPendulum
+words|Steel|O|Italian NTC 2018|FrameType|4=DCL-CBF~5=DCH-EBF~6=DCL-EBF~7=InvPendulum
+words|Steel|P|EN 1993-1-1:2005|KFactorMethod|1=Method 1 (Annex A)~2=Method 2 (Annex B)
+words|Steel|P|Italian NTC 2008|KFactorMethod|1=Method A~2=Method B
+words|Steel|P|Italian NTC 2018|KFactorMethod|1=Method A~2=Method B
+words|Steel|P|Norsok N-004 2013|KFactorMethod|1=Method 1 (Annex A)~2=Method 2 (Annex B)
+words|Concrete|P|Eurocode 2-2004|Country|2=United Kingdom~3=Slovenia
+words|Steel|P|EN 1993-1-1:2005|Country|1=CEN Default - CEN EN 1993-1-1/2015-06~2=United Kingdom - BS EN 1993-1-1/NA:2016-07~3=Slovenia - SIST EN 1993-1-1/NA:2016-09~13=Ireland - IS EN 1993-1-1/NA:2016-03
+words|Steel|P|EN 1993-1-1:2022|Country|1=CEN Default - CEN EN 1993-1-1:2022~2=United Kingdom - BS EN 1993-1-1/NA:2016-07~3=Slovenia - SIST EN 1993-1-1/NA:2016-09~4=Bulgaria - BDS EN 1993-1-1/NA:2015-10~5=Norway - NS EN 1993-1-1/NA:2015-09~6=Singapore - SS EN 1993-1-1/NA:2019-05~7=Sweden - SS EN 1993-1-1/NA:2015-06~13=Ireland - IS EN 1993-1-1/NA:2016-03
+words|Concrete|P|Eurocode 2-2004|CombosEq|2=Max of Eq. 6.10a/6.10b
+words|Concrete|P|Eurocode 2-2023|CombosEq|1=Eq. 6.10~2=Max of Eq. 6.10a/6.10b
+words|Concrete|P|Italian NTC 2008|CombosEq|1=Eq. 6.10~2=Max of Eq. 6.10a/6.10b
+words|Concrete|P|Eurocode 2-2004|RelClass|2=Class 2~3=Class 3
+words|Concrete|P|Eurocode 2-2023|RelClass|1=Class 1~2=Class 2~3=Class 3
+words|Concrete|P|Italian NTC 2008|RelClass|1=Class 1~2=Class 2
+words|Steel|P|EN 1993-1-1:2005|CombosEq|1=Eq. 6.10~2=Max of Eq. 6.10a/6.10b
+words|Steel|P|EN 1993-1-1:2022|CombosEq|1=Eq. 6.10~2=Max of Eq. 6.10a/6.10b
+words|Steel|P|Italian NTC 2008|CombosEq|1=Eq. 6.10~2=Max of Eq. 6.10a/6.10b
+words|Steel|P|Italian NTC 2018|CombosEq|1=Eq. 6.10~2=Max of Eq. 6.10a/6.10b
+words|Steel|P|EN 1993-1-1:2005|RelClass|1=Class 1~2=Class 2~3=Class 3
+words|Steel|P|EN 1993-1-1:2022|RelClass|1=Class 1~2=Class 2~3=Class 3
+words|Steel|P|Italian NTC 2008|RelClass|1=Class 1~2=Class 2~3=Class 3
+words|Steel|P|Italian NTC 2018|RelClass|1=Class 1~2=Class 2~3=Class 3
+words|Steel|P|Norsok N-004 2013|CombosEq|1=Eq. 6.10~2=Max of Eq. 6.10a/6.10b
+words|Concrete|P|AASHTO LRFD 2012|Zone|4=Zone 3
+words|Concrete|P|AASHTO LRFD 2014|Zone|4=Zone 3
+words|Concrete|O|Eurocode 2-2023|ExposureClass|4=XC3~5=XC4~6=XD1~7=XD2~8=XD3~9=XS1~10=XS2~11=XS3
+words|Concrete|O|Italian NTC 2008|ExposureClass|1=X0~2=XC1~3=XC2~4=XC3~5=XC4~6=XD1~7=XD2~8=XS1~9=XS2~10=XS3
+words|Concrete|O|Hong Kong CP 2013|FrameType|1=Sway~2=NonSway
+words|Concrete|O|Italian NTC 2008|CementType|1=Class R~2=Class N~3=Class S
+words|Concrete|O|Italian NTC 2008|ShortOrLongTerm|1=Short Term~2=Long Term
+words|Concrete|O|ACI 350-20|EnvExposure|2=Severe
+words|Concrete|P|Eurocode 2-2004|RibbedBar|1=No~2=Yes
+words|Concrete|O|Eurocode 2-2004|RibbedBar|2=Yes
+words|Concrete|P|Eurocode 2-2023|RibbedBar|1=No~2=Yes
+words|Concrete|O|Eurocode 2-2023|RibbedBar|1=No~2=Yes
+words|Concrete|O|Italian NTC 2008|RibbedBar|1=No~2=Yes
+words|Concrete|P|Italian NTC 2008|RibbedBar|1=No~2=Yes
+words|Concrete|P|ACI 318-19|IgnoreBPu|1=No
+words|Concrete|P|ACI 350-20|IgnoreBPu|1=No
+words|Concrete|P|Eurocode 2-2004|SOM|2=Nominal Curvature~3=None
+words|Concrete|P|Eurocode 2-2023|SOM|1=Nominal Stiffness~2=Nominal Curvature~3=None
+words|Concrete|P|Italian NTC 2008|SOM|1=Nominal Stiffness~2=Nominal Curvature
+words|Concrete|P|Indian IRC 112-2020|SOM|1=Nominal Stiffness~2=Nominal Curvature~3=None
+words|Steel|P|CSA S16-14|SlenderMod|1=Modify Geometry~2=Modify Fy
+words|Steel|P|CSA S16-19|SlenderMod|1=Modify Geometry~2=Modify Fy
+words|Steel|P|CSA-S16-09|SlenderMod|1=Modify Geometry~2=Modify Fy
+words|Steel|O|EN 1993-1-1:2005|ZaProgDet|1=No~2=Yes
+words|Steel|O|EN 1993-1-1:2022|ZaProgDet|1=No~2=Yes
+words|Steel|O|Italian NTC 2008|ZaProgDet|1=No~2=Yes
+words|Steel|O|Italian NTC 2018|ZaProgDet|1=No~2=Yes
+words|Steel|O|EN 1993-1-1:2005|C1C2C3Option|-1=Method 1 - ENV 1993-1-1:1992~2=Method 2 - General~3=Method 3 - User Defined
+words|Steel|O|EN 1993-1-1:2022|C1C2C3Option|-1=Method 1 - ENV 1993-1-1:1992~2=Method 2 - General~3=Method 3 - User Defined
+words|Steel|O|EN 1993-1-1:2022|CombinedBendingShearAxial|1=No~2=Yes
+words|Steel|P|EN 1993-1-1:2005|PDelta|1=No~2=Yes
+words|Steel|P|EN 1993-1-1:2022|PDelta|1=No~2=Yes
+words|Steel|P|EN 1993-1-1:2005|CTorsion|1=No~2=Yes
+words|Steel|P|EN 1993-1-1:2022|CTorsion|1=No~2=Yes
+words|Steel|O|EN 1993-1-1:2005|ZsProgDet|1=No~2=Yes
+words|Steel|O|EN 1993-1-1:2022|ZsProgDet|1=No~2=Yes
+words|Steel|O|Italian NTC 2008|ZsProgDet|1=No~2=Yes
+words|Steel|O|Italian NTC 2018|ZsProgDet|1=No~2=Yes
+words|Concrete|O|Eurocode 2-2023|BracedMajor|1=No~2=Yes
+words|Concrete|O|Eurocode 2-2023|BracedMinor|1=No~2=Yes
+words|Concrete|O|Italian NTC 2008|BracedMajor|1=No~2=Yes
+words|Concrete|O|Italian NTC 2008|BracedMinor|1=No~2=Yes
+words|Concrete|P|TS 500-2000|Zone|1=Zone 1~2=Zone 2~3=Zone 3
+words|Concrete|P|TS 500-2000(R2018)|Zone|1=Zone 1~2=Zone 2~3=Zone 3
+words|Steel|P|AISC-ASD89|CmOption|2=Ignore Small Lateral Loads
+words|Steel|P|AISC-ASD89|CbOption|3=Ignore All Lateral Loads

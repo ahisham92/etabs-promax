@@ -40,7 +40,7 @@ static class SapSets
     [
         new("DirectHist", "", 16, Steps), new("ModalHist", "", 20, Steps), new("NLStatic", "", 24, Steps),
         new("Combo", "", 28, (1, "Envelopes"), (2, "MultiValued"), (3, "Correspondence")), new("Steady", "", 41, (2, "Frequencies"), (1, "Envelopes")),
-        new("SteadyOpt", "", 45, (2, "Magnitude"), (1, "Phases"), (3, "All")), new("PSD", "", 49, (1, "RMS")), new("Multistep", "", 53, Steps),
+        new("SteadyOpt", "", 45, (2, "Magnitude"), (1, "Phases"), (3, "All")), new("PSD", "", 49, (1, "RMS"), (2, "PSD")), new("Multistep", "", 53, Steps),
     ];
     static readonly Choice Sort = new("SortOrder", "Sort", 0, (1, "Elem, Cases"), (2, "Cases, Elem"));
     /// <summary>What a set picks beside its tables: the word, the two numbers of its record and the list its place is in.</summary>
@@ -55,9 +55,14 @@ static class SapSets
     static readonly Choice Line = new("LineType", "Line", 0, (1, "Solid"), (2, "Dashed"), (3, "Dotted"));
     static readonly Choice[] TraceChoices =
     [
-        new("OverrideH", "OverrideH", 0, (0, "No"), (1, "Yes")), new("OverrideV", "OverrideV", 0, (0, "No"), (1, "Yes")), new("GridOverlay", "Grid", 0, (1, "Yes"), (0, "No")), new("SSType", "SteadyType", 0, (0, "Magnitude")),
+        new("OverrideH", "OverrideH", 0, (0, "No"), (1, "Yes")), new("OverrideV", "OverrideV", 0, (0, "No"), (1, "Yes")), new("GridOverlay", "Grid", 0, (1, "Yes"), (0, "No")), new("SSType", "SteadyType", 0, (0, "Magnitude"), (1, "Magnitude"), (2, "Phased")),
     ];
     static readonly (string Field, string Place)[] TraceNumbers = [("TimeFrom", "From"), ("TimeTo", "To"), ("HorizMin", "HorizMin"), ("HorizMax", "HorizMax"), ("VertMin", "VertMin"), ("VertMax", "VertMax"), ("SSPhaseAng", "SteadyPhase")];
+
+    /// <summary>What a set is drawn against when its place is 0, by the type of its case: 11 steady state, 12 power spectral density, 16 staged. There
+    /// Time is -1; of any other case 0 is Time. The numbers from 1 are plot functions (P-sets of 2026-12-31, saved by SAP2000 26.3).</summary>
+    static string Against(long type) => type is 11 or 12 ? "Frequency" : type == 16 ? "Step" : "Time";
+    static readonly (long Type, string Word)[] CaseTypes = [(11, "LinSteady"), (12, "LinPower"), (16, "StagedConst")];
 
     static string At(Dictionary<string, string> r, string k) => r.GetValueOrDefault(k) ?? "";
     static double Real(Dictionary<string, string> r, string k, double none = 0) => E2kText.TryNumber(At(r, k), out var v) ? v : none;
@@ -125,7 +130,7 @@ static class SapSets
                     _ => false,
                 });
         if (set.Kind == Traces)
-            return Known(TraceChoices, g) && Case(g, "Case") && (At(g, "HorizFunc") == "Time" || Function(At(g, "HorizFunc")))
+            return Known(TraceChoices, g) && Case(g, "Case") && (At(g, "HorizFunc") == "Time" || (Array.Find(CaseTypes, t => names("LOAD CASE DEFINITIONS", "Case@" + t.Word).Contains(At(g, "Case"))) is { Word: not null } own && At(g, "HorizFunc") == Against(own.Type)) || Function(At(g, "HorizFunc")))
                 && set.Of(1).All(r => Known([Line], r) && Function(At(r, "VertFunc")) && Colour(At(r, "LineColor")) is not null);
         return Known(SpectrumChoices, g) && Case(g, "Case") && (At(g, "CoordSys") == "GLOBAL" || names("COORDINATE SYSTEMS", "Name").Contains(At(g, "CoordSys")))
             && set.Of(1).All(r => names("JOINT COORDINATES", "Joint").Contains(At(r, "Joint"))) && set.Of(2).All(r => At(r, "Damping").Length > 0)
@@ -169,7 +174,8 @@ static class SapSets
         else if (kind == Traces)
         {
             Put(g, "Case", Name("LoadCases", v.Field("Case")!.Number));
-            Put(g, "HorizFunc", v.Field("Horizontal")!.Number == 0 ? "Time" : Name("TimeFunctions", v.Field("Horizontal")!.Number));
+            var (type, across) = (Holder(root, "LoadCases").ElementAtOrDefault((int)v.Field("Case")!.Number - 1)?.Field("Type")?.Number ?? 0, v.Field("Horizontal")!.Number);
+            Put(g, "HorizFunc", across == 0 ? Against(type) : across == -1 ? "Time" : Name("TimeFunctions", across));
             foreach (var (f, at) in TraceNumbers) Put(g, f, Number(v.Field(at)!.Double));
             foreach (var c in TraceChoices) Put(g, c.Field, c.Word(v.Field(c.Place)!.Number));
             foreach (var f in new[] { "HorizLabel", "VertLabel" }) if (v.Field(f)!.Text is { Length: > 0 } label) g[f] = label;
@@ -241,7 +247,8 @@ static class SapSets
         if (set.Kind == Traces)
         {
             v.Field("Case")!.Number = place("LoadCases", At(g, "Case"));
-            v.Field("Horizontal")!.Number = At(g, "HorizFunc") == "Time" ? 0 : place("TimeFunctions", At(g, "HorizFunc"));
+            var usual = Against(place("CaseType", At(g, "Case")));
+            v.Field("Horizontal")!.Number = At(g, "HorizFunc") == usual ? 0 : At(g, "HorizFunc") == "Time" ? -1 : place("TimeFunctions", At(g, "HorizFunc"));
             foreach (var (f, at) in TraceNumbers) Real8(v.Field(at)!, Real(g, f));
             foreach (var c in TraceChoices) v.Field(c.Place)!.Number = c.Number(At(g, c.Field))!.Value;
             foreach (var f in new[] { "HorizLabel", "VertLabel" }) SdbEdits.SetText(v.Field(f)!, At(g, f));
@@ -287,7 +294,7 @@ public sealed partial class SdbEdits
         var block = root.Field("InDBZeroFormat");
         var holder = block?.Field(kind.List) ?? throw NoTemplate("the named sets");
         var had = holder.Items ?? [];
-        long Place(string list, string name) => PlaceOf(list == "EnergyNamedSets" ? block.Field(list)!.Items ?? [] : List(list), name, "item");
+        long Place(string list, string name) => list == "CaseType" ? List("LoadCases")[(int)Place("LoadCases", name) - 1].Field("Type")!.Number : PlaceOf(list == "EnergyNamedSets" ? block.Field(list)!.Items ?? [] : List(list), name, "item");
         var records = had.Where(v => SapSets.Read(root, kind, v) is null && !sets.Exists(s => s.Name == v.Field("Name")!.Text)).ToList();
         foreach (var set in sets)
         {

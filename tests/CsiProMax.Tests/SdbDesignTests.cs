@@ -238,13 +238,13 @@ static class SdbDesignTests
         {
             Dictionary<string, List<Dictionary<string, string>>> tables = new(StringComparer.OrdinalIgnoreCase)
             {
-                ["PROGRAM CONTROL"] = [new() { ["SteelCode"] = "AISC-ASD89", ["ConcCode"] = "Indian IRC 112-2020", ["ConcSCode"] = "ACI 350-20" }],
-                ["PREFERENCES - STEEL DESIGN - AISC-ASD89"] = [new() { ["PatLLF"] = "0.75", ["CmTol"] = "0.2" }],
+                ["PROGRAM CONTROL"] = [new() { ["SteelCode"] = "Norsok N-004 2013", ["ConcCode"] = "Indian IRC 112-2020", ["ConcSCode"] = "ACI 350-20" }],
+                ["PREFERENCES - STEEL DESIGN - NORSOK N-004 2013"] = [new() { ["PatLLF"] = "0.75", ["NSInteractionMethod"] = "Method B" }],
                 ["OVERWRITES - CONCRETE DESIGN - INDIAN IRC 112-2020"] = [new() { ["Frame"] = "7", ["Phief"] = "0.5", ["XLMajor"] = "0.9" }, new() { ["Frame"] = "8", ["Phief"] = "0.5" }],
                 ["OVERWRITES - CONCRETE SHELL DESIGN - ACI 350-20"] = [new() { ["Area"] = "3", ["CoverTop1"] = "0.05" }],
             };
             var kept = SapKept.TakeOut(tables);
-            That(string.Join("; ", kept.Select(k => $"{k.Object} {k.Field} {k.Value}").Order()) == " CmTol 0.2; 3 CoverTop1 0.05; 7 Phief 0.5; 8 Phief 0.5", "kept: " + SapKept.Names(kept));
+            That(string.Join("; ", kept.Select(k => $"{k.Object} {k.Field} {k.Value}").Order()) == " NSInteractionMethod Method B; 3 CoverTop1 0.05; 7 Phief 0.5; 8 Phief 0.5", "kept: " + SapKept.Names(kept));
             // A table kept whole: every brace of a frame a row, one of a frame that is gone left out, and shown again beside the file's own tables.
             Dictionary<string, List<Dictionary<string, string>>> braced = new(StringComparer.OrdinalIgnoreCase)
             {
@@ -254,7 +254,7 @@ static class SdbDesignTests
             var rows = SapKept.TakeOut(braced);
             That(rows.TrueForAll(k => k is { WholeRow: true, Key: "#Frame" }) && rows.Where(k => k.Field == "RelDist").Select(k => k.Object + " " + k.Value).SequenceEqual(["1 0.25", "2 0.75"]) && !braced.ContainsKey("FRAME DESIGN BRACING - POINT"), "braces kept row by row: " + SapKept.Names(rows));
             That(SapKept.Names(rows) == "frame design bracing - point 7", SapKept.Names(rows));
-            That(tables["OVERWRITES - CONCRETE DESIGN - INDIAN IRC 112-2020"].Count == 1 && !tables.ContainsKey("OVERWRITES - CONCRETE SHELL DESIGN - ACI 350-20") && tables["PREFERENCES - STEEL DESIGN - AISC-ASD89"][0].Count == 1, "the rest stays for the file");
+            That(tables["OVERWRITES - CONCRETE DESIGN - INDIAN IRC 112-2020"].Count == 1 && !tables.ContainsKey("OVERWRITES - CONCRETE SHELL DESIGN - ACI 350-20") && tables["PREFERENCES - STEEL DESIGN - NORSOK N-004 2013"][0].Count == 1, "the rest stays for the file");
             var folder = Directory.CreateTempSubdirectory("cpm-kept").FullName;
             try
             {
@@ -274,10 +274,10 @@ static class SdbDesignTests
             // What goes into the file at a sister code's or ETABS's place is laid beside what SAP2000 reads there; the program's own is no question.
             Dictionary<string, List<Dictionary<string, string>>> inferred = new(StringComparer.OrdinalIgnoreCase)
             {
-                ["PROGRAM CONTROL"] = [new() { ["ConcCode"] = "Eurocode 2-2023" }],
-                ["OVERWRITES - CONCRETE DESIGN - EUROCODE 2-2023"] = [new() { ["Frame"] = "7", ["BracedMajor"] = "Yes", ["BracedMinor"] = "Program Determined", ["XLMajor"] = "0.9" }],
+                ["PROGRAM CONTROL"] = [new() { ["ConcCode"] = "Indian IS 456-2000" }],
+                ["OVERWRITES - CONCRETE DESIGN - INDIAN IS 456-2000"] = [new() { ["Frame"] = "7", ["TopLeftAs"] = "0.5", ["BotLeftAs"] = "Program Determined", ["XLMajor"] = "0.9" }],
             };
-            That(SapKept.TakeOut(inferred).Count == 0 && CsiProMax.Assistant.Sap2000.SapDesignAtRun.InferredItems(inferred, new HashSet<string>()).Single() is { Object: "7", Field: "BracedMajor", Value: "Yes" }, "the inferred ones are checked at the Run");
+            That(SapKept.TakeOut(inferred).Count == 0 && CsiProMax.Assistant.Sap2000.SapDesignAtRun.InferredItems(inferred, new HashSet<string>()).Single() is { Object: "7", Field: "TopLeftAs", Value: "0.5" }, "the inferred ones are checked at the Run");
             That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "CSA A23.3-19", "CSA-A233-19") && !CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "ACI 318-99", "Chinese 2010"), "a code by either name");
             That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.ToPut(tables, new HashSet<string> { "Steel" }).Single() is { Field: "PatLLF" }, "a code set again: its preferences");
         });
@@ -394,6 +394,12 @@ static class SdbDesignTests
             That(Kind("PREFERENCES - STEEL DESIGN - AISC 360-16", "Frame").Length == 0, "preferences name no frame");
             var asd = SapDesign.Choices('P', SapDesign.Table('P', "Steel", "AISC-ASD89"));
             That(asd["CmOption"].SequenceEqual(["Program Determined", "Ignore Small Lateral Loads", "Ignore All Lateral Loads"]) && SapDesign.Choices('P', "No such table").Count == 0, "the lists of a table");
+            // What SAP2000 26.3 exported for each number the Engine wrote (2026-12-31): TS 500 starts at Zone 1, Italian NTC 2008 has no XD3; the Cm and Cb options of ASD89 have their place.
+            That(SapDesign.Choices('P', SapDesign.Table('P', "Concrete", "TS 500-2000"))["Zone"].SequenceEqual(["Zone 1", "Zone 2", "Zone 3", "Zone 4"]), "TS 500's zones");
+            That(!SapDesign.Choices('O', SapDesign.Table('O', "Concrete", "Italian NTC 2008"))["ExposureClass"].Contains("XD3") && SapDesign.Choices('O', SapDesign.Table('O', "Concrete", "Eurocode 2-2023"))["ExposureClass"].Contains("XD3"), "the exposure classes of two codes");
+            foreach (var item in new[] { "CmOption", "CmTol", "CbOption", "CbTol" }) That(!SapDesign.Inferred("Steel", 'P', "AISC-ASD89", item) && SapDesign.PlaceOf("Steel", 'P', "AISC-ASD89", item) is not null, item + " has its place in the file");
+            That(!SapDesign.Inferred("Concrete", 'O', "Eurocode 2-2023", "BracedMajor") && !SapDesign.NotShown(SapDesign.Table('P', "Steel", "EN 1993-1-1:2005"), "RelClass", "Class 2"), "what came back from SAP2000 is proven");
+            That(SapDesign.PlaceOf("Steel", 'P', "EN 1993-1-1:2022", "AnalysisMethod") is null && SapDesign.PlaceOf("Concrete", 'P', "Eurocode 2-2023", "Country") is null && SapDesign.PlaceOf("Concrete", 'P', "Eurocode 2-2004", "Country") is not null, "a place SAP2000 does not read is no place");
         });
         yield return ("sdb design: SAP2000's Design and Analyze menus have its items in its order (pictures, 2026-12-31), and a changed design section keeps the frame's other overwrites", () =>
         {

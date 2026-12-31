@@ -37,6 +37,8 @@ static class SapRecords
     public static (List<SapKept.Item> Left, Content Content) Split(List<SapKept.Item> kept, Dictionary<string, List<Dictionary<string, string>>> tables)
     {
         var gone = new HashSet<SapKept.Item>();
+        // The names of one type alone: SapSets asks for the cases of a type, "Case@LinSteady".
+        HashSet<string> Typed(string table, string key, string type) => (tables.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? []).Where(r => At(r, "Type") == type).Select(r => At(r, key)).ToHashSet(StringComparer.Ordinal);
         HashSet<string> Names(string table, string field) => (tables.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? []).Select(r => At(r, field)).ToHashSet(StringComparer.Ordinal);
         List<Dictionary<string, string>> Rows(string table, Func<Dictionary<string, string>, bool> fits)
         {
@@ -68,7 +70,7 @@ static class SapRecords
 
         var works = work.Select(r => At(r, "VWNamedSet")).ToHashSet(StringComparer.Ordinal);
         var known = new Dictionary<(string, string), HashSet<string>>();
-        var sets = SapSets.Split(kept, gone, (table, field) => table == Work ? works : known.TryGetValue((table, field), out var n) ? n : known[(table, field)] = Names(table, field));
+        var sets = SapSets.Split(kept, gone, (table, field) => table == Work ? works : known.TryGetValue((table, field), out var n) ? n : known[(table, field)] = field.Split('@') is [var key, var type] ? Typed(table, key, type) : Names(table, field));
 
         // Where a frame begins along its nonprismatic section, and the section's whole length: Advanced. Default is what a frame with neither has.
         var advanced = new Dictionary<string, (double, double)>(StringComparer.Ordinal);

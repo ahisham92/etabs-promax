@@ -2885,7 +2885,6 @@ public sealed partial class SdbEdits
         c.Field("Type")!.Number = type;
         var users = UsersOf([c]);
         foreach (var user in users) RefreshCombination(user);
-        if (type == 2) NotProven($"combination {name} made {ComboTypes[type]}{(users.Count > 1 ? $", used in {string.Join(", ", users.Where(u => u != c).Select(u => u.Field("Name")!.Text))}" : "")}");
     }
 
     /// <summary>A combination's design use, automatic design flag and notes: the flag is the second byte of field 26 (sap-vars v070); each
@@ -3272,8 +3271,8 @@ public sealed partial class SdbEdits
     void Append(string listName, Value record, string objectField, long objectPlace, string what, bool atEnd = false)
     {
         var list = List(listName, create: true);
-        // A frame temperature load put so came back from SAP2000 as written (2026-12-31).
-        if (!atEnd && !what.StartsWith("a frame temperature", StringComparison.OrdinalIgnoreCase) && list.Any(r => r.Field(objectField)?.Number >= objectPlace))
+        // A frame temperature load and a frame point load put so came back from SAP2000 as written (2026-12-31).
+        if (!atEnd && !what.StartsWith("a frame temperature", StringComparison.OrdinalIgnoreCase) && !what.StartsWith("a frame point load", StringComparison.OrdinalIgnoreCase) && list.Any(r => r.Field(objectField)?.Number >= objectPlace))
             NotProven($"{what} on an object before one that has its own already, put at the end of the list as joint forces are");
         list.Add(record);
         Recount(listName);

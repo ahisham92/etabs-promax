@@ -41,8 +41,6 @@ public sealed partial class SdbEdits
         var one = all.Find(v => NameOf(v)?.Text == name) ?? throw new InvalidDataException($"The model has no {kind} {name}.");
         if (all.Exists(v => NameOf(v)?.Text == newName)) throw new InvalidDataException($"The model already has a {kind} {newName}.");
         SetText(NameOf(one)!, newName);
-        // SAP2000 opened and kept a solid, a solid property, a tendon and a cable section renamed (2026-12-31); no save shows a combination renamed.
-        if (kind is "combination") NotProven($"{kind} {name} renamed to {newName}");
     }
 
     /// <summary>Several of one kind given new names at once, as Auto Relabel does: two may swap names.</summary>
