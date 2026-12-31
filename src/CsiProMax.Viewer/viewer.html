@@ -35380,16 +35380,19 @@ const ET_RS = {
 };
 // Italian NTC 2008 and 2018: the same form (Parameters down the left).
 for (const y of ["2008", "2018"]) ET_RS["Italian NTC" + y] = etRs("Italian NTC" + y, `Response Spectrum Italian NTC ${y} Function Definition`, "I", "Italian NTC " + y, [
-  {k: "Source", s: "AccOption", label: "ag, F0 and Tc* from", choices: [["By Lat/Long", "Latitude/Longitude"], ["By Island", "Island"], ["User Specified", "User Specified"]], def: "User Specified"},
+  {k: "Source", s: "AccOption", label: "ag, F0 and Tc* from", words: {"Latitude and Longitude": "By Lat/Long", "Island": "By Island"}, choices: [["By Lat/Long", "Latitude/Longitude"], ["By Island", "Island"], ["User Specified", "User Specified"]], def: "User Specified"},
   {k: "Longitude", label: "Site Longitude", unit: "deg", indent: true}, {k: "Latitude", label: "Site Latitude", unit: "deg", indent: true},
   {k: "IslandName", s: "Island", label: "Island Name", indent: true, wide: true, choices: ["Alicudi", "Arcipelago Toscano", "Filicudi", "Isole Egadi", "Lampedusa", "Linosa", "Lipari", "Palmarola", "Panarea", "Pantelleria",
     "Ponza", "Salina", "Santo Stefano", "Sardegna", "Stromboli", "Tremiti", "Ustica", "Ventotene", "Vulcano", "Zannone"]}, {k: "LimitState", label: "Limit State", indent: true, wide: true, en: v => v.Source !== "User Specified"},
   {k: "UsageClass", label: "Usage Class", indent: true, wide: true, en: v => v.Source !== "User Specified"}, {k: "NominalLife", label: "Nominal Life", indent: true, en: v => v.Source !== "User Specified"},
-  {k: "PGA", s: "agOverg", label: "Peak Ground Acc., ag/g", indent: true, def: "0.1972"}, {k: "F0", label: "Magnification Factor, F0", indent: true}, {k: "TcStar", s: "Tcs", label: "Reference Period, Tc*", indent: true, def: "0.3332", unit: "sec"},
+  {k: "PGA", s: "agOverg", label: "Peak Ground Acc., ag/g", indent: true, def: "0.1972", en: () => true}, {k: "F0", label: "Magnification Factor, F0", indent: true, en: () => true}, {k: "TcStar", s: "Tcs", label: "Reference Period, Tc*", indent: true, def: "0.3332", unit: "sec", en: () => true},
   {blank: true}, {k: "SpecType", s: "SpectrumType", label: "Spectrum Type"}, {k: "SoilType", label: "Soil Type"}, {k: "Topography", label: "Topography"}, {k: "hOverH", s: "hoverH", label: "h/H Ratio", def: "1"},
   {k: "TbTcTd", nf: true, label: "Tb; Tc; Td", unit: "sec", out: true, wide: true, show: r => [r.Tb, r.Tc, r.Td].map(x => isFinite(x) ? (+x).toFixed(3) : "").join(";  ")},
   {k: "Tb", hidden: true}, {k: "Tc", hidden: true}, {k: "Td", hidden: true},
-  {k: "Xi", s: "Damping", label: "Damping [in %], Xi"}, {k: "q", s: "BehaviorFactor", label: "Behavior Factor, q", def: "1"}]);
+  {k: "Xi", s: "Damping", label: "Damping [in %], Xi"}, {k: "q", s: "BehaviorFactor", label: "Behavior Factor, q", def: "1"}], {
+    // ETABS looks ag, F0 and Tc* of a place up in data of its own, which the Engine has not: a new place, limit state, class or life empties the three boxes (NPZ11, 2026-12-31).
+    place: (d, v, was) => { if (was && v.Source !== "User Specified" && ["Source", "Latitude", "Longitude", "IslandName", "LimitState", "UsageClass", "NominalLife"].some(k => v[k] !== was[k])) for (const k of ["PGA", "F0", "TcStar"]) { v[k] = ""; q(d, `[data-k="${k}"]`).value = ""; } },
+    noCurve: v => v.Source !== "User Specified" && "ETABS looks up ag, F0 and Tc* of a place in its own data, which is not here: type them as its form shows them."});
 // Korean KDS 41 17 00 2019 and 2024: the same form.
 for (const y of ["2019", "2024"]) ET_RS["Korean KDS 41 17 00:" + y] = etRs("KDS 41 17 00-" + y, `Response Spectrum Korean KDS 41 17 00:${y} Function Definition`, "W", "KDS 41 17 00:2019", [
   {k: "Zone", s: "SeismicZone", label: "Seismic Zone, Z"}, {k: "S", label: "Effective Ground Accel, S"}, {k: "TL", label: "Long-Period Transition Period, TL"},

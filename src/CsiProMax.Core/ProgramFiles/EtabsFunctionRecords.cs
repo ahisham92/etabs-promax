@@ -274,6 +274,7 @@ public static class EtabsFunctionRecords
             case 40: return "The program puts Sa(5.0) in the place of F(5.0) when it saves, and its curve is wrong from 5 s on when the file is opened again"; // F302 to F308, G327: 0.0012 g for 0.065
             case 41 when W("Seismicity") == "9" && W("SoilCat") is "III" or "IV": return "The program gives no spectrum for soil III or IV at seismicity 9"; // G391, G392: all nought
             case 46: return "The program works out no spectrum of TSC-2018 without R, D and I, and their place in its file is not known"; // G412, G413
+            case 51 when W("SoilType") == "IA": return "The program's spectrum of soil IA is not known here"; // its table and file have IA (NPZ11 U6), no curve of it was seen
             case 51 when W("Direction") == "Vertical": return "The program's vertical spectrum of this code does not follow ag"; // G365, G368: 0.81 and 0.72 whatever ag is
             default: return null;
         }
@@ -374,7 +375,7 @@ public static class EtabsFunctionRecords
                     // agv and k given by a table stay as given (F355 to F359 of FN3); Tc is the soil's whatever was sent.
                     if (W("AgvOverg").Length == 0) Put(run, 1334, 0.8);
                     if (W("k").Length == 0) Put(run, 1342, 0.45);
-                    Put(run, 1350, soil switch { "IB" => 0.48, "III" => 0.96, _ => 0.72 });
+                    if (soil != "IA") Put(run, 1350, soil switch { "IB" => 0.48, "III" => 0.96, _ => 0.72 });
                 }
                 break;
             case 34 or 45 or 48 or 54 or 46 when OwnSite(shape, row):

@@ -76,14 +76,10 @@ static class SpectrumFormCurveTests
             // which its table takes as nought. A site class F needs coefficients of its own, which the form has empty here. Peru's irregular structure, NBCC 2015, SNiP's vertical and TSC-2018: ETABS's own curve of them is another (EF1).
             string[] kept =
             [
-                "ASCE7-10: SsAndS1From Lat/Long", "ASCE7-10: SsAndS1From Zip Code", "ASCE7-10: SiteClass F", "ASCE7-16: SiteClass F", "ASCE7-22: Direction Vertical",
+                "ASCE7-10: SiteClass F", "ASCE7-16: SiteClass F", "ASCE7-22: Direction Vertical",
                 "Eurocode8-2004: Country Other", // S, Tb, Tc and Td are the user's: empty in this test, the last ones shown in the form
-                "Italian NTC2008: Source By Lat/Long", "Italian NTC2008: Source By Island", "Italian NTC2018: Source By Lat/Long", "Italian NTC2018: Source By Island",
-                .. new[] { "H/Bridge", "V/Building", "V/Bridge" }.Select(x => "Italian 3274: LevDirStr EL/" + x),
-                "KDS 41 17 00-2019: Zone User", "KDS 41 17 00-2024: Zone User", "Mexico CFE-2008: I 0.9", "Mexico CFE-2008: I 0.7",
-                "NBCC2005: SiteClass F", "NBCC2010: SiteClass F", "NBCC2015: as it opens", .. new[] { "A", "B", "D", "E", "F" }.Select(x => "NBCC2015: SiteClass " + x), "Peru Norma E030: Config Irregular", "SNIP KR 20-02:2018: Direction Vertical", "Peru NTE E030 2014: OccCat A1", "Peru NTE E030 2014: OccCat A2",
-                "TSC-2018: as it opens", .. new[] { "ZA", "ZC", "ZD", "ZE", "ZF" }.Select(x => "TSC-2018: SiteClass " + x), "TSC-2018: Direction Vertical",
-                "Venezuela COVENIN 1756-2 2001: CorrFactor 0.65", "Venezuela COVENIN 1756-2 2001: CorrFactor 0.85",
+                "NBCC2005: SiteClass F", "NBCC2010: SiteClass F", "NBCC2015: as it opens", .. new[] { "A", "B", "D", "E", "F" }.Select(x => "NBCC2015: SiteClass " + x), "Peru Norma E030: Config Irregular", "SNIP KR 20-02:2018: Direction Vertical",
+                "TSC-2018: as it opens", .. new[] { "ZA", "ZC", "ZD", "ZE" }.Select(x => "TSC-2018: SiteClass " + x), "TSC-2018: Direction Vertical",
             ];
             Check(!points.Except(kept).Any(), "kept as points: " + string.Join("; ", points.Except(kept)));
             Check(!kept.Except(points).Any(), "now in the code's form, take it off the list: " + string.Join("; ", kept.Except(points)));
