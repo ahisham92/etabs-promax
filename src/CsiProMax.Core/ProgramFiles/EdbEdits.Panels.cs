@@ -87,8 +87,8 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>The file's slab panels and support lines: kind, name, story and corners in plan.</summary>
-    public static List<(string Kind, string Name, string Story, List<double[]> Points)> Panels(ProgramModel file, StructuralModel m) =>
+    /// <summary>The file's slab panels and support lines: kind, name, story, corners in plan and a support line's layer (null where the record has none: a panel, SAFE's guess).</summary>
+    public static List<(string Kind, string Name, string Story, List<double[]> Points, string? Layer)> Panels(ProgramModel file, StructuralModel m) =>
         PanelsOf(file).Select(p =>
         {
             var name = PanelName(PanelListOf(file, p.Record)!.Items!, p.Item);
@@ -97,12 +97,17 @@ public sealed partial class EdbEdits
                 var joints = file.Section(ObjectsSection).Items![JointList].Items ?? [];
                 var corners = (p.Item.Field("Corners")!.Items ?? []).Where(c => c.Number >= 1 && c.Number <= joints.Count).Select(c => joints[(int)c.Number - 1].Items!).ToList();
                 var on = corners.Count == 0 ? 0 : m.Stories.Count - (int)corners[0][JStory].Number;
-                return (p.Record.Kind, name, on > 0 && on < m.Stories.Count ? m.Stories[on].Name : "", corners.Select(j => new[] { j[JX].Double, j[JY].Double }).ToList());
+                return (p.Record.Kind, name, on > 0 && on < m.Stories.Count ? m.Stories[on].Name : "", corners.Select(j => new[] { j[JX].Double, j[JY].Double }).ToList(), p.Record.Kind == "support_line" ? LayerWord(p.Item.Field("On4")!.Number) : null);
             }
             var level = m.Stories.Count - (int)p.Item.Field("Story")!.Number;
             var (x, y) = (p.Item.Field("X")!.Items ?? [], p.Item.Field("Y")!.Items ?? []);
-            return (p.Record.Kind, name, level > 0 && level < m.Stories.Count ? m.Stories[level].Name : "", x.Zip(y, (a, b) => new[] { a.Double, b.Double }).ToList());
+            return (p.Record.Kind, name, level > 0 && level < m.Stories.Count ? m.Stories[level].Name : "", x.Zip(y, (a, b) => new[] { a.Double, b.Double }).ToList(), null);
         }).ToList();
+
+    /// <summary>A support line's layer by its number: A 1 and B 2 (ULT3 and V1-support-B, saved by ETABS Ultimate), and Other 0, as ETABS's
+    /// design strip and slab rebar on layer Other have it (U29, 2026-12-31).</summary>
+    internal static string LayerWord(long number) => number switch { 1 => "A", 2 => "B", _ => "Other" };
+    static int LayerNumber(string layer) => layer switch { "A" => 1, "B" => 2, _ => 0 };
 
     /// <summary>Draws one, or gives the one of that name its new story and corners in place.</summary>
     public void SetPanel(StructuralModel m, string kind, PanelObjects.Item item)
@@ -157,6 +162,8 @@ public sealed partial class EdbEdits
         }
         else DisconnectPanel(joints, record, v, items.IndexOf(v) + 1);
         v.Field("NumPoints")!.Number = through.Count;
+        // One on a layer not known here keeps its number.
+        if (record.Kind == "support_line" && LayerWord(v.Field("On4")!.Number) != item.Layer) v.Field("On4")!.Number = LayerNumber(item.Layer);
         v.Field("Corners")!.Items = through.Select(j => new Value { Kind = Kind.Int32, Number = joints.IndexOf(j) + 1 }).ToList();
         foreach (var name in new[] { "Areas", "Joints", "Other" }) if (v.Field("Num" + name) is { } count) { count.Number = 0; v.Field(name)!.Items = null; }
         if (v.Field("Axes") is { } axes)

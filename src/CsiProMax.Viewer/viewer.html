@@ -28234,10 +28234,10 @@ async function hmExtras(what, direct) {
   // Edit > Add/Edit Slab Panels and Support Lines: the ones drawn, by their points in plan (Ahmed 2026-12-23).
   function panelList(kind, title, one) {
     return {title, list: (xd.panel_objects || []).filter(x => x.kind === kind), tool: "draw_panel_object", del: n => ({kind, name: n, delete: true}), form: (c, after) =>
-      dialog(`${one} Data`, `<div class="g2"><span>Name</span><input id="xN" value="${esc(c ? c.name : "")}" placeholder="next free name" ${c ? "disabled" : ""}><span>Story</span><select id="xSt">${opts(xd.stories, c ? c.story : xd.slab_story)}</select></div>
+      dialog(`${one} Data`, `<div class="g2"><span>Name</span><input id="xN" value="${esc(c ? c.name : "")}" placeholder="next free name" ${c ? "disabled" : ""}><span>Story</span><select id="xSt">${opts(xd.stories, c ? c.story : xd.slab_story)}</select>${kind === "support_line" ? `<span>Layer</span><select id="xLy">${opts(["A", "B", "Other"], c ? c.layer : "A")}</select>` : ""}</div>
         <fieldset><legend>Points, X Y in ${esc(u.l)}, one per line</legend><textarea id="xP" rows="6" style="width:100%">${esc(c ? c.points.map(p => p[0] + " " + p[1]).join("\n") : "")}</textarea></fieldset>`,
         [["OK", d => submit(d, "draw_panel_object", {kind, ...(q(d, "#xN").value.trim() ? {name: q(d, "#xN").value.trim()} : {}), story: q(d, "#xSt").value,
-          points: q(d, "#xP").value.trim().split(/\n+/).map(l => l.trim().split(/[\s,;]+/).map(parseFloat)).filter(l => l.length > 1)}, after), true], ["Cancel"]], {width: 380})};
+          points: q(d, "#xP").value.trim().split(/\n+/).map(l => l.trim().split(/[\s,;]+/).map(parseFloat)).filter(l => l.length > 1), ...(kind === "support_line" ? {layer: q(d, "#xLy").value} : {})}, after), true], ["Cancel"]], {width: 380})};
   }
   const k = kinds[what]; if (!k) return;
   if (what === "classes" && program === "sap2000") return hmSapVehicleClasses(xd, again, k);
@@ -45436,7 +45436,7 @@ const panelKinds = {
   spanel: {kind: "slab_panel", word: "slab panel", type: "Slab Panel", least: 3, color: "#2b8a3e"},
   suppline: {kind: "support_line", word: "support line", type: "Support Line", least: 2, color: "#7048e8"},
 };
-const panelS = {props: {}, prop: {}, angle: 0};
+const panelS = {props: {}, prop: {}, angle: 0, layer: "A"};
 async function panelProps(k) {
   const x = panelKinds[k]; if (!x.table) return [];
   const j = await hmPost({tool: "definition_data", args: {}}).catch(() => ({ok: false}));
@@ -45448,8 +45448,9 @@ async function panelBox(box) {
   const k = drawKind(), x = panelKinds[k], names = await panelProps(k); if (drawKind() !== k) return;
   box.hidden = false; $("similar").value = hm.similar;
   box.innerHTML = `<div class="dt"><b>Properties of Object</b><button class="x" title="Close">&#10005;</button></div><div class="g2" style="padding:6px 8px"><span>Type of Object</span><input class="grey" readonly value="${x.type}">${x.table
-    ? `<span>Property</span><span style="display:flex;gap:4px"><select id="pnP" style="flex:1;min-width:0">${opts(["None"].concat(names), panelS.prop[k] || "None")}</select><button id="pnE" title="Define the strain gauge properties">...</button></span>` : ""}${k === "lgauge" ? `<span>Local Axis, deg</span><input id="pnA" type="number" step="any" value="${panelS.angle}">` : ""}</div>`;
+    ? `<span>Property</span><span style="display:flex;gap:4px"><select id="pnP" style="flex:1;min-width:0">${opts(["None"].concat(names), panelS.prop[k] || "None")}</select><button id="pnE" title="Define the strain gauge properties">...</button></span>` : ""}${k === "lgauge" ? `<span>Local Axis, deg</span><input id="pnA" type="number" step="any" value="${panelS.angle}">` : ""}${k === "suppline" ? `<span>Support Line Layer</span><select id="pnL">${opts(["Other", "A", "B"], panelS.layer)}</select>` : ""}</div>`;
   if (x.table) { q(box, "#pnP").onchange = e => { panelS.prop[k] = e.target.value === "None" ? "" : e.target.value; e.target.blur(); }; q(box, "#pnE").onclick = () => gaugeProps(k, () => panelBox(box)); }
+  if (k === "suppline") q(box, "#pnL").onchange = e => { panelS.layer = e.target.value; e.target.blur(); };
   if (k === "lgauge") q(box, "#pnA").onchange = e => { const v = parseFloat(e.target.value); if (isFinite(v)) panelS.angle = v; e.target.blur(); };
   pobjWire(box);
 }
@@ -45472,9 +45473,9 @@ async function panelDone(p) {
   hm.chain = []; draw(); $("hint").textContent = edxHint(p);
   // A gauge belongs to the story its highest point is at, as every other object does.
   const top = Math.max(...pts.map(c => c[2])), story = x.n ? (stories.find(s => s.z >= top - 1e-6) || {name: panelS.story}).name : panelS.story;
-  const j = await hmRun("draw_panel_object", {kind: x.kind, story, points: pts, ...(panelS.prop[k] ? {property: panelS.prop[k]} : {}), ...(k === "lgauge" && panelS.angle ? {angle: panelS.angle} : {})});
-  // The gauges go into the .EDB and the .e2k (GA1 and GA3, 2026-12-23); only the panels and support lines stay behind.
-  if (j.ok) hmSay(`${x.type} ${j.result.name} drawn. ` + (x.table ? "Right click it for its information. Edit > Undo steps back." : `It stays with the Engine's model: no file shows where ${progLabel(program)} keeps it, so the save leaves it out and says so.`));
+  const j = await hmRun("draw_panel_object", {kind: x.kind, story, points: pts, ...(panelS.prop[k] ? {property: panelS.prop[k]} : {}), ...(k === "lgauge" && panelS.angle ? {angle: panelS.angle} : {}), ...(k === "suppline" ? {layer: panelS.layer} : {})});
+  // All four go into the .EDB as ETABS keeps them (GA1 and GA3, 2026-12-23; ULT2 and ULT3, 2026-12-30); SAFE's record of a panel or support line is a guess.
+  if (j.ok) hmSay(`${x.type} ${j.result.name} drawn. ` + (x.table || program === "etabs" ? "Right click it for its information. Edit > Undo steps back." : `No file shows how ${progLabel(program)} keeps it, so the save writes it as a guess, keeps a copy without it and says so.`));
 }
 // The strain gauge properties: a list, then each one's data by ETABS 23.2's own table columns (Direction, Type for a quad
 // gauge, Enable Acceptance and the IO, LS and CP values each way, Color, Notes). Every direction and type is ETABS's own
@@ -45498,7 +45499,7 @@ function overlayAt(p, x, y) {
   if (!hidden.kind.has("tendon")) for (const t of tendons) if (t.pts.length > 1 && (p.mode === "plan" ? t.story === p.story : on(t.pts))) all.push(["tendons", t.name, t.pts, false]);
   if (!hidden.kind.has("strip")) for (const s of dstrips) if (s.pts.length > 1 && on(s.pts)) all.push(["strips", s.name, s.pts, false]);
   if (p.mode !== "elev") for (const o of edx.panels || []) {
-    if (o.pts.length < 2 || (p.mode === "plan" && o.story !== p.story) || (o.kind === "slab_rebar" && hidden.kind.has("rebar"))) continue;
+    if (o.pts.length < 2 || (p.mode === "plan" && o.story !== p.story) || (o.kind === "slab_rebar" && hidden.kind.has("rebar")) || lineLayerOff(o)) continue;
     all.push([{slab_rebar: "slabrebar", slab_panel: "slabpanels", support_line: "supportlines"}[o.kind] || o.kind, o.name, o.pts, o.kind === "slab_panel" || o.kind === "quad_gauge"]);
   }
   if (!hidden.kind.has("opening")) for (const o of openings) if (o.pts.length > 2 && on(o.pts)) all.push(["opening", openingAt(o), o.pts, true]);
@@ -45574,10 +45575,10 @@ async function overObjectInfo(kind, name) {
   const uniq = new Map(((said && said.ok && said.result.objects) || []).map(x => [x.name || x.object, x.unique_name]));
   const geo = [[line || kind === "support_line" ? "Number Plan Layout Points" : "Number Points", o.points.length, null, "h"], [`Point Global X, Y, Z Coords  (${D.label})`, "", null, "h"], ...o.points.map((p, i) => [`Point ${i + 1}:  ${uniq.get(ids[i]) || ""}`, at(p), null, "i"])];
   const asg = gauge ? [[line ? "Line Gauge Property" : "Area Gauge Property", o.property || "None", {key: "property", options: ["None"].concat(await panelProps(k))}], ...(line ? [["Angle From Default", infoNum(o.angle || 0), {key: "angle"}]] : [])] : null;
-  if (kind === "support_line") geo.push(["Support Line Layer", guids[`Support Line|${name}|layer`] || "", null, "h"]);
+  if (kind === "support_line") geo.push(["Support Line Layer", "Layer " + o.layer, {key: "layer", options: ["Layer A", "Layer B", "Layer Other"]}, "h"]);
   return overInfo({title: `${panelKinds[k].type} Object Information`, story: o.story, name, guid, tabs: [...(asg ? [["Assignments", asg]] : []), [kind === "support_line" ? "Geometry and Other Information" : "Geometry", geo], ["Detailing", []]],
     apply: async c => { const p = "property" in c ? c.property : o.property || "None", a = "angle" in c ? parseFloat(c.angle) : o.angle || 0; if (!isFinite(a)) return "The angle is a number.";
-      return redraw("draw_panel_object", {kind, name: c.name || name, story: o.story, points: gauge ? o.points : o.points.map(q => q.slice(0, 2)), ...(p === "None" ? {} : {property: p}), ...(a ? {angle: a} : {})}, c); }});
+      return redraw("draw_panel_object", {kind, name: c.name || name, story: o.story, points: gauge ? o.points : o.points.map(q => q.slice(0, 2)), ...(p === "None" ? {} : {property: p}), ...(a ? {angle: a} : {}), ...(kind === "support_line" ? {layer: (c.layer || "Layer " + o.layer).slice(6)} : {})}, c); }});
 }
 // Line and Quad Gauge Properties and their Property Data (pictured in ETABS 23.2 for Ahmed, 2026-12-31): Gauge Type is read only on a
 // line gauge, a new property is LineGauge1 magenta or QuadGauge1 yellow with 0.01, 0.02 and 0.04 as its acceptance strains.
@@ -45634,7 +45635,7 @@ const edxCurveTypes = ["Straight Line", "Circular Curve", "Multilinear Curve", "
 const edxLineTypes = ["Arc (3 Points)", "Arc (Center & 2 Points)", "Bezier", "Multilinear", "Spline", "Straight Line"];
 const edxLineCurve = {"Arc (3 Points)": "Circular Curve", "Arc (Center & 2 Points)": "Circular Curve", "Bezier": "Bezier Curve", "Multilinear": "Multilinear Curve", "Spline": "Spline Curve"};
 function edxLoad(m) {
-  edx.panels = (m.panel_objects || []).map(o => ({kind: String(o[0]), name: String(o[1]), story: String(o[2]), pts: o[3] || []}));
+  edx.panels = (m.panel_objects || []).map(o => ({kind: String(o[0]), name: String(o[1]), story: String(o[2]), pts: o[3] || [], layer: String(o[4] || "")}));
   const on = program === "etabs";
   edx.curves = on ? m.curves || [] : []; edx.linkProps = null;
   edx.refPts = on ? (m.ref_points || []).map(r => ({x: +r[0], y: +r[1], vis: r[2] !== false})) : [];
@@ -45682,12 +45683,14 @@ function edxWallStrips(a, tri, edge, L) {
   }
   edge(B[0], -1, U[0], -1, a.id); edge(B[B.length - 1], -1, U[U.length - 1], -1, a.id);
 }
+// Set View Options > Layers to Show: a support line on a layer that is not shown.
+const lineLayerOff = o => o.kind === "support_line" && hidden.kind.has(o.layer === "B" ? "layerB" : o.layer === "Other" ? "layerO" : "layerA");
 // Strain gauges, slab panels, support lines and slab rebar over the model: a plan view shows its own story's.
 function panelDraw(p, g, to, T) {
   if (!edx.panels || !edx.panels.length || p.mode === "elev") return;
   g.save(); g.font = "10.5px Segoe UI, sans-serif"; g.textAlign = "left"; g.textBaseline = "bottom";
   for (const o of edx.panels) {
-    if (p.mode === "plan" && o.story !== p.story) continue;
+    if (p.mode === "plan" && o.story !== p.story || lineLayerOff(o)) continue;
     const s = o.pts.map(to); if (s.length < 2 || s.some(v => !v[3])) continue;
     const rebar = o.kind === "slab_rebar", x = Object.values(panelKinds).find(v => v.kind === o.kind) || {color: "#1971c2"}, closed = o.kind === "slab_panel" || o.kind === "quad_gauge";
     g.strokeStyle = g.fillStyle = x.color; g.lineWidth = rebar ? 2 : 1.5; g.setLineDash(o.kind === "support_line" ? [8, 3] : o.kind === "slab_panel" ? [5, 4] : []);
