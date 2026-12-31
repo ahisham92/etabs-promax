@@ -445,6 +445,7 @@ public static class EtabsObjectTools
             var had = m.Points.Select(p => p.Name).ToHashSet();
             var made = new JsonArray();
             var atBase = new List<Xyz>();
+            bool OnBase(Xyz p) => m.Stories.Count > 0 && Math.Abs(p.Z - m.Elevation(0)) <= 1e-6 * Math.Max(1, Math.Abs(p.Z));
             foreach (var f in frames)
             {
                 var (i, j) = (P(f, 0), P(f, 3));
@@ -452,14 +453,15 @@ public static class EtabsObjectTools
                 var level = Math.Abs(i.Z - j.Z) <= 1e-6 * Math.Max(1, Math.Abs(i.Z));
                 var (fromVertical, _) = m.Inclinations();
                 var column = !level && Math.Atan2(plan, Math.Abs(j.Z - i.Z)) * 180 / Math.PI <= fromVertical + 1e-9;
-                if (threeD) foreach (var end in new[] { i, j }) if (m.Stories.Count > 0 && Math.Abs(end.Z - m.Elevation(0)) <= 1e-6 * Math.Max(1, Math.Abs(end.Z))) atBase.Add(end);
+                if (threeD) atBase.AddRange(new[] { i, j }.Where(OnBase));
                 if (OnFrame(m, i, j) is { } under)
                 {
                     // W32 (ETABS 23.2, 2026-12-23): a 3D model's line on a frame that is there makes no second one. The frame keeps its
                     // section, and a beam goes to insertion point 8.
                     if (threeD)
                     {
-                        if (under.Kind == LineKind.Beam) CsiProMax.Model.PropertyDefs.Put(under.Assign.Extra, "CARDINALPT", "8");
+                        // A brace drawn twice is back at its own point (W32), though one drawn once is at 8 (F20).
+                        CsiProMax.Model.PropertyDefs.Put(under.Assign.Extra, "CARDINALPT", under.Kind == LineKind.Beam ? "8" : null);
                         made.Add(under.Assign.Label + "@" + under.Assign.Story);
                         continue;
                     }
@@ -470,12 +472,13 @@ public static class EtabsObjectTools
                     continue;
                 }
                 var x = m.AddFrame(i, j, Section(level ? "beam" : column ? "column" : "brace", true));
-                // FP1, 3D1: a beam from the DXF is at insertion point 8 (top center); columns and braces were not in the saves.
-                if (level) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPT", "8");
+                // FP1, 3D1: a beam from the DXF is at insertion point 8 (top center), and so is a brace (F20, 2026-12-31).
+                if (!column) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPT", "8");
                 made.Add(x.Label + "@" + x.Story);
             }
             foreach (var c in areas)
             {
+                if (threeD) atBase.AddRange(c.Where(OnBase)); // a wall's foot too (F20, 2026-12-31)
                 var x = m.AddArea(c, Section("floor", false), null, a.Text("wall") is { Length: > 0 } ? Section("wall", false) : null);
                 if (m.Area(x.Label)?.Kind == AreaKind.Floor && CsiProMax.Model.PropertyDefs.Value(x.Extra, "CARDINALPOINT") is not null) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPOINT", "\"TOP\"");
                 made.Add(x.Label + "@" + x.Story);

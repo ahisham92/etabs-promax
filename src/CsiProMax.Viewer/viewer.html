@@ -41471,7 +41471,7 @@ async function etDxfModel(path, kind) {
       ${up}<span></span>${ign}</div>`;
   const d = dialog(plan ? "DXF Import - Floor Plan" : "DXF Import - 3D Model", body, [["OK", x => {
     const ticked = id => [...x.querySelectorAll(`#${id} input:checked`)].map(i => i.value), k = (uLen[lu] || 1) / (uLen[q(x, "#dmU").value] || 1), min = (+q(x, "#dmM").value || 0) * (uLen[lu] || 1) / uLen.mm;
-    // The drawing's up axis turned the short way to the model's Z; ETABS's own import was seen with Z only (docs/NOT-PROVEN.md).
+    // The drawing's up axis turned the short way to the model's Z; as ETABS's own imports with Y and X up have it (F20, F20X, 2026-12-31).
     const upTo = q(x, "#dmG").value, turn = {"Z": (a, b, c) => [a, b, c], "X": (a, b, c) => [-c, b, a], "Y": (a, b, c) => [a, -c, b], "-Z": (a, b, c) => [a, -b, -c], "-X": (a, b, c) => [c, b, -a], "-Y": (a, b, c) => [a, c, -b]}[upTo];
     const at = plan ? elev.get(q(x, "#dmL").value) : null, P = (a, b, c) => { const v = turn(a * k, b * k, c * k); return [v[0], v[1], plan ? at : v[2]]; };
     const beams = plan ? ticked("dmB") : [...q(x, "#dmX").selectedOptions].map(o => o.value), areas = plan ? ticked("dmA") : beams;
@@ -41503,8 +41503,7 @@ async function etDxfModel(path, kind) {
     if (tendons.length && !frames.length && !faces.length && !more) { x.close(); etDxfTendons(tendons, args.story); return false; }
     if (!frames.length && !faces.length && !more) return formError(x, "The layers picked have no lines, closed polylines, points or blocks to import."), false;
     if (!plan && q(x, "#dmPW").value) args.wall = q(x, "#dmPW").value;
-    const unseen = [upTo !== "Z" ? "Global Up Direction " + upTo : ""].filter(Boolean).join(" and ");
-    hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), tendons.length && etDxfTendons(tendons, args.story), hmSay(`Imported ${frames.length} lines, ${faces.length} areas${more ? ` and ${more} other items` : ""} from ${path.split(/[\\/]/).pop()}.${left > 0 ? ` ${left} items of those layers were left out: they are not lines, polylines, 3D faces, points or blocks the form reads there.` : ""}${unseen ? ` Not proven: no save of the program's own import with ${unseen} has been compared, so check them.` : ""}`)) : formError(x, r.error));
+    hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), tendons.length && etDxfTendons(tendons, args.story), hmSay(`Imported ${frames.length} lines, ${faces.length} areas${more ? ` and ${more} other items` : ""} from ${path.split(/[\\/]/).pop()}.${left > 0 ? ` ${left} items of those layers were left out: they are not lines, polylines, 3D faces, points or blocks the form reads there.` : ""}`)) : formError(x, r.error));
     return false; }, true], ["Cancel"]], {width: plan ? 900 : 560});
   const paint = bx => bx.querySelectorAll("label").forEach(l => { const on = l.classList.contains("on"); Object.assign(l.querySelector("span").style, {background: on ? "#0078d7" : "", color: on ? "#fff" : ""}); });
   d.querySelectorAll(".dmBox").forEach(bx => { paint(bx); bx.addEventListener("click", e => { const l = e.target.closest("label"); if (!l) return; bx.querySelectorAll("label.on").forEach(x => x.classList.remove("on")); l.classList.add("on"); paint(bx); }); });
