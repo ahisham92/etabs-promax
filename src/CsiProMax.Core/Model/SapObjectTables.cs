@@ -29,7 +29,7 @@ public static class SapObjectTables
         // Fields of SAP2000's Frame Section Assignments and Joint Coordinates tables, which the Engine fills itself: kept under names of
         // their own on the object and written into its row there (InRowOf). The target position is SAP2000's own, from Modify Undeformed Geometry.
         [Nonprismatic] = ("frame", false, ["NPSectType", "NPSectLen", "NPSectRD"]),
-        [TargetPosition] = ("joint", false, ["TargetGX", "TargetGY", "TargetGZ", "TargetCase", "TargetStage", "TargetSF", "OriginalGX", "OriginalGY", "OriginalGZ", "SModeCase", "SModeNumber", "SModeDispl"]),
+        [TargetPosition] = ("joint", false, ["TargetGX", "TargetGY", "TargetGZ", "TargetCase", "TargetStage", "TargetSF", "OriginalGX", "OriginalGY", "OriginalGZ", "SModeCase", "SModeNumber", "SModeDispl", "ModCSys", "ModDirX", "ModDirY", "ModDirZ"]),
         ["Frame Load Transfer Options"] = ("frame", false, ["Transfer"]),
         ["Frame Local Axes Assignments 2 - Advanced"] = ("frame", false, ["LocalPlane", "PlOption1", "PlCoordSys", "CoordDir1", "CoordDir2", "PlVecJt1", "PlVecJt2", "PlVecX", "PlVecY", "PlVecZ"]),
         ["Frame Output Station Assignments"] = ("frame", false, ["Cable", "StationType", "MinNumSta", "MaxStaSpcg", "AddAtElmInt", "AddAtPtLoad"]),

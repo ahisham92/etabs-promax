@@ -99,13 +99,43 @@ public sealed partial class SdbEdits
         Count(holder);
     }
 
-    /// <summary>A plan point of a general reference line: where it is in the line's own system, and the radius of the Circular
-    /// Curve that rounds the corner there (0 for none).</summary>
-    public sealed record ReferencePlanPoint(double X, double Y, double Radius = 0);
+    /// <summary>The curve at a point of a general reference line, by SAP2000's number for its kind (MD's learn-curve files, 2026-12-31: one line of each kind),
+    /// and the values that kind has; the others are 0.</summary>
+    public sealed record ReferenceCurve(int Kind, double Length = 0, double Radius = 0, double AngleSym = 0, double SlopeRate = 0, int ControlPoints = 0, int DiscretizedPoints = 0, int Order = 0)
+    {
+        public static readonly ReferenceCurve None = new(0);
+        internal void Put(Value point)
+        {
+            if (Kind == 0) return;
+            point.Field("CurveType")!.Number = Kind;
+            foreach (var (field, v) in new[] { ("CurveLength", Length), ("Radius", Radius), ("AngleSym", AngleSym), ("SlopeRate", SlopeRate) }) SetDouble(point.Field(field)!, v);
+            foreach (var (field, v) in new[] { ("NumContPts", ControlPoints), ("NumDiscPts", DiscretizedPoints), ("CurveOrder", Order) }) point.Field(field)!.Number = v;
+        }
+    }
 
-    /// <summary>An elevation point of a general reference line: its length along the plan line and its Z, and the Highway Curve
-    /// there (its length and radius; 0 for none).</summary>
-    public sealed record ReferenceElevationPoint(double S, double Z, double CurveLength = 0, double Radius = 0);
+    /// <summary>The kinds with their words and fields, in the order SAP2000 exports them. A Bezier or a BSpline Child has a number no save shows.</summary>
+    public static readonly (int Kind, string Word, string[] Fields)[] ReferenceCurves =
+    [
+        (1, "Circular Curve", ["Radius"]), (2, "Highway Curve", ["Radius", "CurveLength"]), (3, "Parabolic Curve", ["AngleSym", "SlopeRate"]),
+        (4, "Bezier Curve", ["NumContPts", "NumDiscPts"]), (5, "BSpline Curve", ["NumContPts", "NumDiscPts", "CurveOrder"]),
+    ];
+
+    /// <summary>A plan point of a general reference line: where it is in the line's own system, and the curve at the corner there.</summary>
+    public sealed record ReferencePlanPoint(double X, double Y, ReferenceCurve? Curve = null)
+    {
+        /// <summary>The radius the line turns with there. SAP2000's own points stay on the straight sides for the kinds after the Highway Curve.</summary>
+        internal double Radius => Curve is { Kind: 1 or 2 } c ? c.Radius : 0;
+    }
+
+    /// <summary>The angle a plan line turns at its middle point of three, in radians.</summary>
+    internal static double Turn(double ax, double ay, double bx, double by, double cx, double cy)
+    {
+        var (ux, uy, vx, vy) = (bx - ax, by - ay, cx - bx, cy - by);
+        return Math.Atan2(Math.Abs(ux * vy - uy * vx), ux * vx + uy * vy);
+    }
+
+    /// <summary>An elevation point of a general reference line: its length along the plan line and its Z, and the curve there.</summary>
+    public sealed record ReferenceElevationPoint(double S, double Z, ReferenceCurve? Curve = null);
 
     /// <summary>Adds a general reference line, or gives one the file has other points, as SAP2000 26.3's General Reference Line
     /// tables did on S09b (DD2 and DD3, Ahmed's PC 2026-12-23):
@@ -121,9 +151,9 @@ public sealed partial class SdbEdits
     /// <item>GR2 changed in DD3 (its second plan point from 10, 0 to 10, 4): the line keeps its place and its developed
     /// elevation's, and both are built again.</item>
     /// </list>
-    /// A curve's points are SAP2000's to 1e-12, not to the last bit. A Highway Curve in elevation is written as the parabola
-    /// between its two grades, of the curve's length; the one SAP2000 saved for the table's row (GR30) has points that are not on
-    /// the line, so the save says not proven. SAP2000 opened a hidden line and saved it hidden (NP4 C11).</summary>
+    /// A curve's points are SAP2000's to 1e-12, not to the last bit. A Highway Curve in plan turns with the radius SAP2000 works out for it, its length over the
+    /// angle (learn-curve-highway, 2026-12-31: 11 at 18.4 degrees is 34.19); SAP2000's own points for it start at the line's first point, off the corner, so the
+    /// Engine draws it at the corner and the save says not proven. In elevation SAP2000 rounds a Circular Curve alone (B-sets-5, 2026-12-31). SAP2000 opened a hidden line and saved it hidden (NP4 C11).</summary>
     public void SetReferenceLine(string name, string system, IReadOnlyList<ReferencePlanPoint> plan, IReadOnlyList<ReferenceElevationPoint> elevation,
         double discLength, double discAngle, long? color, bool visible)
     {
@@ -142,6 +172,7 @@ public sealed partial class SdbEdits
         if (at < 0 && elevations.Any(x => x.Field("Name")?.Text == name)) throw Refused($"a general reference line named as the developed elevation {name}");
 
         // The plan line: the points, each rounded corner as its arc.
+        foreach (var p in plan.Where(p => p.Curve is { Kind: 2 })) NotProven($"general reference line {name}'s Highway Curve at ({N(p.X)}, {N(p.Y)}): drawn as an arc at the corner");
         var planPoints = plan.ToList();
         var elevationPoints = elevation.ToList();
         List<(double X, double Y, double S)> Walk()
@@ -198,22 +229,32 @@ public sealed partial class SdbEdits
             elevationPoints.Add(new(last.S, last.Z)); // GR2, GR3: the last point twice
         length = line[^1].S;
 
-        // The elevation line: the points, each Highway Curve as its parabola.
+        // The elevation line: the points, with the arc of a Circular Curve between the two grades (B-sets-5, 2026-12-31: radius 41 at S 30, from its tangent point 27.955 on). SAP2000's own
+        // points stay on the straight grades for every other kind.
         var profile = new List<(double S, double Z)> { (elevationPoints[0].S, elevationPoints[0].Z) };
         for (var k = 1; k < elevationPoints.Count; k++)
         {
             var e = elevationPoints[k];
-            if (!(e.CurveLength > 0) || k == elevationPoints.Count - 1) { profile.Add((e.S, e.Z)); continue; }
-            NotProven($"general reference line {name}'s Highway Curve at {N(e.S)}: written as the parabola between its two grades");
+            if (e.Curve is { Kind: 2, Radius: > 0 }) NotProven($"general reference line {name}'s Highway Curve at {N(e.S)}: its radius in elevation");
+            if (e.Curve is not { Kind: 1, Radius: > 0 } round || k == elevationPoints.Count - 1) { profile.Add((e.S, e.Z)); continue; }
             var (a, b) = (elevationPoints[k - 1], elevationPoints[k + 1]);
-            if (e.S - e.CurveLength / 2 < a.S - 1e-9 || e.S + e.CurveLength / 2 > b.S + 1e-9 || !(e.S > a.S) || !(b.S > e.S)) throw new InvalidDataException($"General reference line {name}'s curve of length {N(e.CurveLength)} does not fit between its points.");
-            var (g1, g2) = ((e.Z - a.Z) / (e.S - a.S), (b.Z - e.Z) / (b.S - e.S));
-            var steps = Math.Max(2, (int)Math.Ceiling(e.CurveLength / discLength - 1e-9));
-            var (s0, z0) = (e.S - e.CurveLength / 2, e.Z - g1 * e.CurveLength / 2);
+            var (l1, l2) = (Math.Sqrt(Math.Pow(e.S - a.S, 2) + Math.Pow(e.Z - a.Z, 2)), Math.Sqrt(Math.Pow(b.S - e.S, 2) + Math.Pow(b.Z - e.Z, 2)));
+            if (l1 <= 0 || l2 <= 0) throw new ArgumentException("A general reference line's elevation points are apart.");
+            var (us, uz, vs, vz) = ((e.S - a.S) / l1, (e.Z - a.Z) / l1, (b.S - e.S) / l2, (b.Z - e.Z) / l2);
+            var cross = us * vz - uz * vs;
+            var turn = Math.Atan2(Math.Abs(cross), us * vs + uz * vz);
+            if (turn < 1e-12) { profile.Add((e.S, e.Z)); continue; }
+            var tangent = round.Radius * Math.Tan(turn / 2);
+            if (tangent > l1 * (1 + 1e-9) || tangent > l2 * (1 + 1e-9)) throw new InvalidDataException($"General reference line {name}'s curve of radius {N(round.Radius)} in elevation does not fit between its points.");
+            var side = cross > 0 ? 1 : -1;
+            var (s0, z0) = (e.S - tangent * us, e.Z - tangent * uz);
+            NotProven($"how many points general reference line {name}'s Circular Curve at {N(e.S)} is drawn with");
+            var steps = Math.Max(2, (int)Math.Ceiling(turn * 180 / Math.PI / discAngle - 1e-9));
             for (var n = 0; n <= steps; n++)
             {
-                var x = e.CurveLength * n / steps;
-                profile.Add((s0 + x, z0 + g1 * x + (g2 - g1) * x * x / (2 * e.CurveLength)));
+                var angle = turn * n / steps;
+                var (along2, up) = (round.Radius * Math.Sin(angle), side * round.Radius * (1 - Math.Cos(angle)));
+                profile.Add((s0 + along2 * us - up * uz, z0 + along2 * uz + up * us));
             }
         }
         double X(double s, bool y)
@@ -281,8 +322,8 @@ public sealed partial class SdbEdits
             l.Field(count)!.Number = points.Count;
         }
         void Four(Value v, double x, double y, double z, double s) { SetDouble(v.Field("X")!, x); SetDouble(v.Field("Y")!, y); SetDouble(v.Field("Z")!, z); SetDouble(v.Field("S")!, s); }
-        Put("PlanPoints", "NumPlan", planPoints, (v, p) => { Four(v, p.X, p.Y, 0, 0); if (p.Radius > 0) { v.Field("CurveType")!.Number = 1; SetDouble(v.Field("Radius")!, p.Radius); } });
-        Put("ElevationPoints", "NumElevation", elevationPoints, (v, p) => { Four(v, 0, 0, p.Z, p.S); if (p.CurveLength > 0) { v.Field("CurveType")!.Number = 2; SetDouble(v.Field("CurveLength")!, p.CurveLength); SetDouble(v.Field("Radius")!, p.Radius); } });
+        Put("PlanPoints", "NumPlan", planPoints, (v, p) => { Four(v, p.X, p.Y, 0, 0); p.Curve?.Put(v); });
+        Put("ElevationPoints", "NumElevation", elevationPoints, (v, p) => { Four(v, 0, 0, p.Z, p.S); p.Curve?.Put(v); });
         Put("PlanDisc", "NumPlanDisc", line, (v, p) => Four(v, p.X, p.Y, 0, p.S));
         Put("ElevationDisc", "NumElevationDisc", profile, (v, p) => Four(v, 0, 0, p.Z, p.S));
         Put("DrawingPoints", "NumDrawing", drawing, (v, p) => Four(v, p.X, p.Y, p.Z, p.S));

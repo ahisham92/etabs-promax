@@ -11,16 +11,23 @@ namespace CsiProMax.S2k;
 /// its target and where the load case takes it, xn = xc + sf (xo - (xc + dx)), and is used again after each run until the loaded shape meets the target; Scaled
 /// Mode Shape puts the original geometry in the shape of a mode with a largest displacement; Reinstate Original Undeformed Geometry takes both back. The
 /// displacements are the program's own results. The target is the original position, or the one set on a joint (Joint Target Position). What SAP2000 keeps of it
-/// stands in its Joint Coordinates fields (OriginalGX, TargetGX, TargetCase, SModeCase ...).
+/// stands in its Joint Coordinates fields, as its own saves UG1 to UG3 have it (2026-12-31): each joint's target place, or its original one for a mode, and on the first joint
+/// what was asked (TargetCase, TargetSF, SModeCase, SModeNumber, SModeDispl, ModCSys, ModDirX ...). A mode along X, Y or Z moves the joints in that direction only.
 /// </summary>
 public static class SapUndeformed
 {
     const string Joints = "JOINT COORDINATES";
     static readonly string[] Original = ["OriginalGX", "OriginalGY", "OriginalGZ"], Target = ["TargetGX", "TargetGY", "TargetGZ"], Global = ["GlobalX", "GlobalY", "GlobalZ"];
-    static readonly string[] Asked = ["TargetCase", "TargetStage", "TargetSF"], Mode = ["SModeCase", "SModeNumber", "SModeDispl"];
+    static readonly string[] Asked = ["TargetCase", "TargetStage", "TargetSF"], Mode = ["SModeCase", "SModeNumber", "SModeDispl"], Way = ["ModCSys", "ModDirX", "ModDirY", "ModDirZ"];
+
+    /// <summary>The geometry stands changed to a target displacement: a load case is named and the joints have their targets. One or two targets set by hand are not that.</summary>
+    internal static bool ToTargetNow(int joints, int targets, bool named) => named && targets * 2 > joints;
 
     /// <summary>The joints moved, the largest move, and the largest distance still left between the loaded shape and the target before it.</summary>
     public sealed record Moved(StructuralModel Model, int Joints, double Largest, double Left);
+
+    /// <summary>The joint whose row says what was asked: the first of SAP2000's own export, which has them by number (UG1: joint 1, not the file's first).</summary>
+    internal static string? FirstJoint(IEnumerable<string> names) => names.OrderBy(n => n.Length > 0 && n.All(char.IsAsciiDigit) ? n.TrimStart('0').Length : int.MaxValue).ThenBy(n => n, StringComparer.Ordinal).FirstOrDefault();
 
     static string S(Dictionary<string, string> r, string k) => r.GetValueOrDefault(k) ?? "";
     static double[]? Three(Dictionary<string, string> r, string[] keys) => keys.Select(k => E2kText.TryNumber(S(r, k), out var v) ? v : (double?)null).ToArray() is var v && v.Contains(null) ? null : [.. v.Select(x => x!.Value)];
@@ -32,20 +39,19 @@ public static class SapUndeformed
         if (!RunCases.List(m).Any(c => c.Name == loadCase)) throw new ArgumentException($"There is no load case '{loadCase}'.");
         if (!double.IsFinite(factor) || factor == 0) throw new ArgumentException("The scale factor for displacements is a number other than 0.");
         double left = 0;
-        var made = Change(m, displacements.Keys, (name, r, at) =>
+        var made = Change(m, displacements.Keys, (name, r, at, now) =>
         {
-            if (S(r, "SModeCase").Length > 0) throw new ArgumentException("The geometry was changed by a mode shape. Reinstate the original geometry first: the two cannot be used together.");
-            var original = Three(r, Original) ?? at;
+            if (now == 2) throw new ArgumentException("The geometry was changed by a mode shape. Reinstate the original geometry first: the two cannot be used together.");
+            var original = Three(r, Original) ?? (now == 1 ? Three(r, Target) : null) ?? at;
             var target = Three(r, Target) ?? original;
             var u = displacements.GetValueOrDefault(name) ?? [0, 0, 0];
             left = Math.Max(left, Length(target[0] - at[0] - u[0], target[1] - at[1] - u[1], target[2] - at[2] - u[2]));
-            Put(r, Original, original);
+            foreach (var k in Asked.Concat(Way)) r.Remove(k);
+            // SAP2000 keeps one place of a joint, its target. The original one is said beside it only where a target set by hand is another.
+            if (Length(target[0] - original[0], target[1] - original[1], target[2] - original[2]) > 1e-8) Put(r, Original, original); else foreach (var k in Original) r.Remove(k);
             Put(r, Target, target);
-            r["TargetCase"] = loadCase;
-            if (stage.Length > 0) r["TargetStage"] = stage; else r.Remove("TargetStage");
-            r["TargetSF"] = E2kText.Number(factor);
             return [.. at.Select((c, i) => c + factor * (target[i] - (c + u[i])))];
-        });
+        }, [("TargetCase", loadCase), ("TargetStage", stage), ("TargetSF", E2kText.Number(factor)), ("ModCSys", "GLOBAL"), ("ModDirX", "Yes"), ("ModDirY", "Yes"), ("ModDirZ", "Yes")]);
         return made with { Left = left };
     }
 
@@ -59,35 +65,35 @@ public static class SapUndeformed
         if (way < 0) throw new ArgumentException("The direction is X, Y, Z or Resultant.");
         var most = shape.Values.Select(u => way == 3 ? Length(u[0], u[1], u[2]) : Math.Abs(u[way])).DefaultIfEmpty(0).Max();
         if (most <= 0) throw new ArgumentException($"Mode {mode} of {loadCase} has no displacement {(way == 3 ? "" : $"along {direction} ")}in the results.");
-        return Change(m, shape.Keys, (name, r, at) =>
+        return Change(m, shape.Keys, (name, r, at, now) =>
         {
-            if (S(r, "TargetCase").Length > 0) throw new ArgumentException("The geometry was changed to a target displacement. Reinstate the original geometry first: the two cannot be used together.");
+            if (now == 1) throw new ArgumentException("The geometry was changed to a target displacement. Reinstate the original geometry first: the two cannot be used together.");
             var original = Three(r, Original) ?? at;
             var u = shape.GetValueOrDefault(name) ?? [0, 0, 0];
+            foreach (var k in Mode.Concat(Way)) r.Remove(k);
             Put(r, Original, original);
-            (r["SModeCase"], r["SModeNumber"], r["SModeDispl"]) = (loadCase, mode.ToString(CultureInfo.InvariantCulture), E2kText.Number(largest));
-            return [.. original.Select((c, i) => c + u[i] * largest / most)];
-        });
+            return [.. original.Select((c, i) => way == 3 || way == i ? c + u[i] * largest / most : c)];
+        }, [("SModeCase", loadCase), ("SModeNumber", mode.ToString(CultureInfo.InvariantCulture)), ("SModeDispl", E2kText.Number(largest)), ("ModCSys", "GLOBAL"), .. "XYZ".Select((d, i) => ("ModDir" + d, way == 3 || way == i ? "Yes" : "No"))]);
     }
 
     /// <summary>Reinstate Original Undeformed Geometry. A target set on a joint by hand stays for the next time.</summary>
     public static Moved Reinstate(StructuralModel m)
     {
         var any = false;
-        var made = Change(m, null, (_, r, at) =>
+        var made = Change(m, null, (_, r, at, now) =>
         {
-            if (Three(r, Original) is not { } original) return null;
+            if ((Three(r, Original) ?? (now == 1 ? Three(r, Target) : null)) is not { } original || now == 0) return null;
             any = true;
             if (Three(r, Target) is { } target && target.Zip(original).All(t => Math.Abs(t.First - t.Second) < 1e-8)) foreach (var k in Target) r.Remove(k);
-            foreach (var k in Original.Concat(Asked).Concat(Mode)) r.Remove(k);
+            foreach (var k in Original.Concat(Asked).Concat(Mode).Concat(Way)) r.Remove(k);
             return original;
-        });
+        }, []);
         return any ? made : throw new ArgumentException("The geometry is the original one: Modify Undeformed Geometry has not changed it.");
     }
 
     static void Put(Dictionary<string, string> r, string[] keys, double[] v) { for (var i = 0; i < 3; i++) r[keys[i]] = E2kText.Number(Math.Round(v[i], 9)); }
 
-    static Moved Change(StructuralModel m, IEnumerable<string>? named, Func<string, Dictionary<string, string>, double[], double[]?> move)
+    static Moved Change(StructuralModel m, IEnumerable<string>? named, Func<string, Dictionary<string, string>, double[], int, double[]?> move, (string Field, string Value)[] asked)
     {
         var tables = CsiTableText.Parse(S2kWriter.Write(m).Text);
         var systems = tables.GetValueOrDefault("COORDINATE SYSTEMS") ?? [];
@@ -100,13 +106,17 @@ public static class SapUndeformed
         }
         // The Z grid lines: a joint less than a tenth of a millimetre off one stands on it, as the Engine reads a model.
         var levels = (tables.GetValueOrDefault("GRID LINES") ?? []).Where(g => S(g, "AxisDir") == "Z").Select(g => E2kText.TryNumber(S(g, "XRYZCoord"), out var z) ? z : double.NaN).Where(double.IsFinite).ToList();
+        // How the geometry stands: 0 the original one, 1 changed to a target, 2 in the shape of a mode.
+        var stands = rows.Exists(r => S(r, "SModeCase").Length > 0) ? 2 : ToTargetNow(rows.Count, rows.Count(r => S(r, "TargetGX").Length > 0), rows.Exists(r => S(r, "TargetCase").Length > 0)) ? 1 : 0;
         var (count, largest) = (0, 0.0);
+        var first = FirstJoint(rows.Select(r => S(r, "Joint")));
         var changed = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
             var at = SapJointSystem.ToGlobal(row, systems) is { } p ? new[] { p.X, p.Y, p.Z } : throw new ArgumentException($"Joint {S(row, "Joint")} has no place in the model's own axes.");
             var now = new Dictionary<string, string>(row, StringComparer.OrdinalIgnoreCase);
-            if (move(S(row, "Joint"), now, at) is not { } to) continue;
+            if (move(S(row, "Joint"), now, at, stands) is not { } to) continue;
+            if (S(row, "Joint") == first) foreach (var (field, value) in asked) if (value.Length > 0) now[field] = value;
             if (to.Any(v => !double.IsFinite(v))) throw new ArgumentException($"Joint {S(row, "Joint")} has a displacement that is not a number.");
             for (var i = 0; i < 3; i++) to[i] = Math.Round(to[i], 9);
             if (levels.Where(z => Math.Abs(z - to[2]) <= 1e-4).Select(z => (double?)z).FirstOrDefault() is { } level) to[2] = level;

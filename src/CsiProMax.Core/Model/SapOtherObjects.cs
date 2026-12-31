@@ -460,6 +460,8 @@ public static class SapOtherObjects
         if (where == "elevation") foreach (var k in new[] { "S", "Z" }) if (Of(given, k).Length > 0) row[k] = Of(given, k);
         foreach (var k in ReferenceCurves[type])
         {
+            // In plan SAP2000 works the radius out of the length, and in elevation it keeps 0 (its imports of 2026-12-31, given without one).
+            if (k == "Radius" && type == "Highway Curve" && (Of(given, k) is "" or "0")) continue;
             var count = k.StartsWith("Num", StringComparison.Ordinal) || k is "CurveOrder" or "BezierPar" or "BSplinePar";
             if (!double.TryParse(Of(given, k), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v) || k is "Radius" or "CurveLength" && v <= 0 || count && (v < 1 || v != Math.Floor(v)))
                 throw new ArgumentException($"A {type} (point {at + 1} in {where}) needs {k}{(count ? ", a whole number above 0" : k is "Radius" or "CurveLength" ? ", a number above 0" : ", a number")}.");

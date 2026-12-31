@@ -26,6 +26,8 @@ public static class DefineTables
         // Shape="Auto Select" (SAP2000 26.3's tables; the .SDB reader's shape 12). StartSection is the Engine's own column: the section
         // chosen with Overwrite..., which SAP2000 keeps in the .SDB and not in its tables (Z6b, 2026-12-23).
         ["Frame Section Properties 04 - Auto Select"] = ["ListName", "SectionName"],
+        // A nonprismatic section's parts, one row each, its "01 - General" row Shape="Nonprismatic" (SAP2000 26.3's field list; B-sets-5, 2026-12-31).
+        [SapNonprismatic] = ["SectionName", "StartSect", "EndSect", "LengthType", "AbsLength", "VarLength", "EI33Var", "EI22Var"],
         ["Frame Section Properties 06 - Polygon Data"] = ["SectionName", "Polygon", "Point", "X", "Y", "Opening", "Material", "RefPtX", "RefPtY"],
         ["Frame Section Properties 07 - Built Up I"] = ["SectionName", "ItemType", "ISection", "FyTF", "FyW", "FyBF", "Material", "Width", "Thick"],
         ["Frame Section Properties 08 - PCC I Girder"] = ["SectionName", "B1", "B2", "B3", "B4", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "T1", "T2", "C1"],
@@ -249,6 +251,9 @@ public static class DefineTables
     /// <summary>SAP2000's auto select list table (Auto Selection Sections): the list's name and each section in it.</summary>
     public const string SapAutoSelect = "Frame Section Properties 04 - Auto Select";
 
+    /// <summary>SAP2000's table of the parts of nonprismatic frame sections.</summary>
+    public const string SapNonprismatic = "Frame Section Properties 05 - Nonprismatic";
+
     /// <summary>SAP2000's steel joist tables (Joist Properties - User): the joist's material, type, depth, unit weight and
     /// analysis I33, and its capacity rows (span, total load, live load for L/360, moment of inertia).</summary>
     public const string SapJoistGeneral = "Frame Section Properties 10 - Steel Joist General", SapJoistData = "Frame Section Properties 11 - Steel Joist Data";
@@ -273,6 +278,8 @@ public static class DefineTables
                 if (HasRow(m, SapJoistData, name)) Set(m, SapJoistData, name, []);
                 // And an auto select list's sections.
                 if (HasRow(m, SapAutoSelect, name)) Set(m, SapAutoSelect, name, []);
+                // And a nonprismatic section's parts.
+                if (HasRow(m, SapNonprismatic, name)) Set(m, SapNonprismatic, name, []);
                 return;
             }
             // An auto select list (Shape "Auto Select") has no material or size of its own: the Engine's section of its name
@@ -288,6 +295,19 @@ public static class DefineTables
                 if (auto is null) m.FrameSections.Add(auto = new FrameSection { Name = name });
                 var keep = auto.Lines.Where(l => l.Count > 0 && PropertyDefs.FrameModifiers.Contains(l[0])).ToList();
                 auto.Lines = [.. median.Lines.Where(l => !(l.Count > 0 && PropertyDefs.FrameModifiers.Contains(l[0]))).Select(l => l.ToList()), .. keep];
+                return;
+            }
+            // A nonprismatic section has no material or size of its own either: the Engine's section of its name is the one its first part starts with.
+            if (string.Equals(row.GetValueOrDefault("Shape"), "Nonprismatic", StringComparison.OrdinalIgnoreCase))
+            {
+                var parts = (m.DefinitionTables?.GetValueOrDefault(SapNonprismatic) ?? []).Where(r => r.GetValueOrDefault("SectionName") == name).ToList();
+                if (parts.Count == 0) throw new ArgumentException($"Nonprismatic section {name} has no parts in '{SapNonprismatic}': give them first, each with its StartSect, EndSect and length.");
+                foreach (var end in parts.SelectMany(p => new[] { p.GetValueOrDefault("StartSect"), p.GetValueOrDefault("EndSect") }))
+                    if (end == name || !m.FrameSections.Exists(x => x.Name == end)) throw new ArgumentException($"There is no frame section '{end}' for a part of nonprismatic section {name}.");
+                var first = m.FrameSections.Find(x => x.Name == parts[0].GetValueOrDefault("StartSect"))!;
+                var stand = m.FrameSections.Find(x => x.Name == name);
+                if (stand is null) m.FrameSections.Add(stand = new FrameSection { Name = name });
+                stand.Lines = [.. first.Lines.Where(l => !(l.Count > 0 && PropertyDefs.FrameModifiers.Contains(l[0]))).Select(l => l.ToList())];
                 return;
             }
             // A steel joist's General row has only its name and Shape=Joist (SAP2000 26.3's own save, P1 JST1 2026-12-14): its
