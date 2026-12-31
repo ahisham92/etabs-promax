@@ -1756,6 +1756,17 @@ public static partial class EdbSave
                 });
                 continue;
             }
+            if (Model.PropertyDefs.Shape(f.Shape) is null && was.FrameSections.Exists(w => w.Shape == f.Shape && w.Number("D") is null) && !names.Safe20 && !names.Safe227)
+            {
+                var libraryMods = FrameModifiers(f.Lines);
+                var fileWord = f.Lines.Select(l => l.IndexOf("FILE") is var i and >= 0 && i + 1 < l.Count ? l[i + 1].Trim('"') : null).FirstOrDefault(w => w is not null);
+                Do($"add frame section {f.Name}, {f.Shape} of the property file, of {f.Material}", e =>
+                {
+                    e.AddLibrarySection(f.Name, f.Shape, f.Material, fileWord);
+                    e.SetFrameSectionModifiers(f.Name, libraryMods);
+                });
+                continue;
+            }
             if (!Rect(f) || like is null || f.Number("D") is not { } d || f.Number("B") is not { } b) { No($"frame section {f.Name} ({f.Shape})"); continue; }
             var mods = FrameModifiers(f.Lines);
             Do($"add frame section {f.Name} {N(d)} x {N(b)}", e =>
@@ -1993,7 +2004,7 @@ public static partial class EdbSave
                 if (E2kText.Value(l, "LOADPAT") is { } pat && Number(l, "SF") is { } sf) loads.Add((pat, sf));
             }
             // ETABS's own Ritz case is GP RITZ (results/GAPS/GP2, 2026-12-23), the same record.
-            if (!ok && (AnalysisDefs.CaseType(c) == "Modal - Ritz" || (names.Safe20 || names.Safe227) && AnalysisDefs.CaseType(c) == StagedCases.Type))
+            if (!ok && (AnalysisDefs.CaseType(c) == "Modal - Ritz" || AnalysisDefs.CaseType(c) == StagedCases.Type))
             {
                 // A staged case goes before the late combinations that add it, and after the groups its stages name.
                 if (SafeCaseStep(c, c.Name, No) is not { } own) continue;

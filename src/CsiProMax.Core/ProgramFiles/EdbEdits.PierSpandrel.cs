@@ -78,14 +78,14 @@ public sealed partial class EdbEdits
 
     /// <summary>The only label or diaphragm of a model, once it is off everything (Ahmed 2026-12-24: every case closed). ETABS never has none: a
     /// model that uses no pier, spandrel or diaphragm still holds one P1, one S1 and one rigid D1 (over 200 saves), and it closed itself when
-    /// its last ones were deleted (IU5). So the record stays as that one, on nothing, and the save says so.</summary>
+    /// its last ones were deleted (IU5). Its API can leave none (Z01 of NPZ, 2026-12-31), and a first one is written into such a file. So the record stays as that one, on nothing, and the save says so.</summary>
     bool LeftAsNew(List<Value> list, string kind, string name, string first)
     {
         if (list.Count != 1) return false;
         SetText(list[0].Field("Name")!, first);
         if (kind == "diaphragm") { list[0].Field("SemiRigid")!.Number = 0; list[0].Items![3].Number = 1; }
         else for (var k = 2; k < list[0].Items!.Count; k++) list[0].Items![k].Number = k == 2 ? 1 : 0;
-        NoSaveShows($"the only {kind} {name} deleted: ETABS always keeps one, so {first} is left as in a new model, on nothing"); // ETABS itself
+        NoSaveShows($"the only {kind} {name} deleted: ETABS's forms always keep one, so {first} is left as in a new model, on nothing"); // ETABS itself
         return true;
     }
 

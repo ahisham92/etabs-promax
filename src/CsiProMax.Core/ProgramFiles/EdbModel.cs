@@ -980,7 +980,7 @@ public static partial class EdbModel
                     else if (I(s, 6) == 6 && s.Field("Layers") is { } layerList)
                     {
                         // A layered slab or wall (defs-L L10-L12, ETABS 23.2): the property's line says only its material
-                        // and modelling type, then one line per layer; the layer keeps its material's place from 0.
+                        // and modelling type, then one line per layer; each with its material's place, from 1.
                         words.AddRange(["MATERIAL", Q(Material(I(s, 3))), "MODELINGTYPE", Q("Layered")]);
                         if (RibWords(s, kind, deck) is { } ribWords)
                         {
@@ -991,7 +991,7 @@ public static partial class EdbModel
                         if (s.Field("TimeDependent") is { Items: not null } own && own.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(NotionalSize(own))]); // as below
                         Line([.. words]);
                         foreach (var l in layerList.Items ?? [])
-                            Line(["SHELLPROP", name, .. EdbEdits.LayerWords(new EdbEdits.ShellLayer(l.Field("Name")!.Text, Material(l.Field("Material")!.Number + 1),
+                            Line(["SHELLPROP", name, .. EdbEdits.LayerWords(new EdbEdits.ShellLayer(l.Field("Name")!.Text, Material(l.Field("Material")!.Number),
                                 l.Field("Distance")!.Double, l.Field("Thickness")!.Double, (int)l.Field("ModelType")!.Number, (int)l.Field("IntegrationPoints")!.Number,
                                 l.Field("MaterialAngle")!.Double, (int)l.Field("Behavior")!.Number, (int)l.Field("S11")!.Number, (int)l.Field("S22")!.Number, (int)l.Field("S12")!.Number))]);
                         words.Clear();

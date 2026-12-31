@@ -90,7 +90,8 @@ internal static class EarlyTables
                 }
                 else reactions.Add([called[c], Type(c), c.Kind == EtabsY.CaseKind.Modal ? "Mode" : "", c.Kind == EtabsY.CaseKind.Modal ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", .. r.Select(F), "0", "0", z]);
             }
-            if (max is not null && min is not null) foreach (var (step, r) in new[] { ("Max", max), ("Min", min) }) reactions.Add([called[c], Type(c), step, "", .. r.Select(F), "0", "0", z]);
+            // ETABS calls a case of several steps LinStatic in this one table (the large building's Run of 2026-12-31)
+            if (max is not null && min is not null) foreach (var (step, r) in new[] { ("Max", max), ("Min", min) }) reactions.Add([called[c], sap ? Type(c) : "LinStatic", step, "", .. r.Select(F), "0", "0", z]);
         }
         if (reactions.Count > 0)
             tables.Add(("Base Reactions", new(sap ? ["OutputCase", "CaseType", "StepType", "StepNum", "GlobalFX", "GlobalFY", "GlobalFZ", "GlobalMX", "GlobalMY", "GlobalMZ", "GlobalX", "GlobalY", "GlobalZ"]
@@ -127,7 +128,9 @@ internal static class EarlyTables
             var at = new Dictionary<(long, long, int), EtabsY.YJoint>();
             int Level(double z) { for (var i = 0; i < stories.Count; i++) if (Math.Abs(stories[i].Z / length - z) <= near * Math.Max(1, 1 / length)) return i; return -1; }
             var step = near * Math.Max(1, 1 / length);
-            (long, long, int) Key(EtabsY.YJoint j, int level) => ((long)Math.Round(j.X / step), (long)Math.Round(j.Y / step), level);
+            // One label is one place to the digit: ETABS gave a wall's top and a base joint 0.4 mm beside it two labels, so that top has no drift,
+            // while it moved 13 averages of the large building's lowest story here (its Run of 2026-12-31).
+            (long, long, int) Key(EtabsY.YJoint j, int level) => ((long)Math.Round(j.X / step * 10), (long)Math.Round(j.Y / step * 10), level);
             var own = y.Joints.Where(j => !j.Name.StartsWith('~')).Select(j => (Joint: j, Level: Level(j.Z))).Where(j => j.Level >= 0).ToList();
             foreach (var (j, level) in own) at.TryAdd(Key(j, level), j);
             // a joint anywhere, for the lower end of a leaning frame, which need not stand at a story's level

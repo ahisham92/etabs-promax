@@ -147,6 +147,26 @@ static class EtabsProof1231Tests
             }
             finally { File.Delete(One); File.Delete(Two); }
         });
+        // A folder of files ETABS 23.2 saved one after another, each after one more edit of its own (the NPZ scripts of 2026-12-31).
+        var steps = Environment.GetEnvironmentVariable("CPM_ETABS_STEPS") ?? "";
+        foreach (var file in Directory.Exists(steps) ? Directory.GetFiles(steps, "*.EDB").Order(StringComparer.Ordinal).Skip(1).ToArray() : [])
+            yield return ($"etabs proof 1231: step {Path.GetFileNameWithoutExtension(file)} of ETABS's own, saved by the Engine onto the file before it, reads the same (CPM_ETABS_STEPS)", () =>
+            {
+                var before = Directory.GetFiles(steps, "*.EDB").Order(StringComparer.Ordinal).TakeWhile(f => f != file).Last();
+                var to = Path.Combine(Path.GetTempPath(), "cpm-step-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+                try
+                {
+                    var saved = EdbSave.Save(before, EdbSave.Open(file), to);
+                    Check(saved.Written && saved.Refused.Count == 0, "refused: " + string.Join("; ", saved.Refused));
+                    static HashSet<string> Text(string f) => [.. CsiProMax.E2k.E2kWriter.Write(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(f)!.Model, null, [])
+                        .Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '$')
+                        .Select(l => string.Join(" ", CsiProMax.E2k.E2kText.Tokenize(l).Select(w => CsiProMax.E2k.E2kText.TryNumber(w, out var v) ? v.ToString("G9", System.Globalization.CultureInfo.InvariantCulture) : w)))];
+                    var (ours, theirs) = (Text(to), Text(file));
+                    var wrong = theirs.Except(ours).Take(6).Select(l => "ETABS: " + l).Concat(ours.Except(theirs).Where(l => l is not ("PIERNAME \"P1\"" or "SPANDRELNAME \"S1\"" or "DIAPHRAGM \"D1\" TYPE RIGID")).Take(6).Select(l => "Engine: " + l)).ToList();
+                    Check(wrong.Count == 0, string.Join("\n", wrong));
+                }
+                finally { File.Delete(to); }
+            });
         yield return ("etabs proof 1231: a floor's concrete shell design section and layers are written, read back and taken off (CPM_ETABS_PAIRS)", () =>
         {
             var f = Path.Combine(pairs, "UL3-section-layers.EDB");

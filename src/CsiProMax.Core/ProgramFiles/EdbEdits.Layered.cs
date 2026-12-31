@@ -16,10 +16,10 @@ namespace CsiProMax.ProgramFiles;
 public sealed partial class EdbEdits
 {
     /// <summary>One layer, as the .e2k says it: the material by name, sizes in the file's units, the codes the file keeps
-    /// (modelling type 2 Shell, 3 Membrane; behaviour 0 Directional; S11/S22/S12 0 Inactive, 2 Nonlinear).</summary>
+    /// (modelling type 1 Shell, 2 Membrane; behaviour 0 Directional; S11/S22/S12 0 Inactive, 1 Linear, 2 Nonlinear).</summary>
     public sealed record ShellLayer(string Name, string Material, double Distance, double Thickness, int ModelType, int Points, double Angle, int Behavior, int S11, int S22, int S12);
 
-    const int LayeredModel = 6, LayerShell = 2, LayerMembrane = 3;
+    const int LayeredModel = 6, LayerShell = 1, LayerMembrane = 2;
 
     /// <summary>The words of a layer's line after SHELLPROP and the name, in ETABS 23.2's order (L10-L12's .e2k): the
     /// distance and angle only when not 0, the modelling type only when not Shell, the integration points only when not 2.
@@ -35,11 +35,12 @@ public sealed partial class EdbEdits
         if (l.Angle != 0) w.AddRange(["LAYERMATANG", N(l.Angle)]);
         // Not seen in a save: the number the file holds, so nothing is lost and the writer refuses it.
         if (l.Behavior != 0) w.AddRange(["LAYERMATBEHAVIOR", l.Behavior.ToString(CultureInfo.InvariantCulture)]);
-        w.AddRange(["LAYERMATS11", E2kText.Quote(SWord(l.S11)), "LAYERMATS22", E2kText.Quote(SWord(l.S22)), "LAYERMATS12", E2kText.Quote(SWord(l.S12))]);
+        // Linear is what the text leaves out (Z22 of NPZ, ETABS 23.2, 2026-12-31).
+        foreach (var (word, code) in new[] { ("LAYERMATS11", l.S11), ("LAYERMATS22", l.S22), ("LAYERMATS12", l.S12) }) if (code != 1) w.AddRange([word, E2kText.Quote(SWord(code))]);
         return w;
     }
 
-    static string SWord(int s) => s switch { 0 => "Inactive", 2 => "Nonlinear", _ => s.ToString(CultureInfo.InvariantCulture) };
+    static string SWord(int s) => s switch { 0 => "Inactive", 1 => "Linear", 2 => "Nonlinear", _ => s.ToString(CultureInfo.InvariantCulture) };
 
     /// <summary>A layer from its .e2k words (after SHELLPROP and the name), or why not: only what L10-L12 showed.</summary>
     public static ShellLayer? LayerFromWords(List<string> words, out string? why)
@@ -52,7 +53,7 @@ public sealed partial class EdbEdits
         double Num(string k, double none) => v.TryGetValue(k, out var s) ? (E2kText.TryNumber(s, out var x) ? x : double.NaN) : none;
         return Layer(v.GetValueOrDefault("LAYERNAME") ?? "", v.GetValueOrDefault("LAYERMATERIAL") ?? "", Num("LAYERDIST", 0), Num("LAYERTHICK", double.NaN),
             v.GetValueOrDefault("LAYERMODELINGTYPE") ?? "Shell", v.TryGetValue("LAYERNUMINTPOINTS", out var p) ? p : "2", Num("LAYERMATANG", 0), "Directional",
-            v.GetValueOrDefault("LAYERMATS11") ?? "", v.GetValueOrDefault("LAYERMATS22") ?? "", v.GetValueOrDefault("LAYERMATS12") ?? "", out why);
+            v.GetValueOrDefault("LAYERMATS11") ?? "Linear", v.GetValueOrDefault("LAYERMATS22") ?? "Linear", v.GetValueOrDefault("LAYERMATS12") ?? "Linear", out why);
     }
 
     /// <summary>A layer from the words of ETABS's "Slab/Wall Property Definitions - Layers" rows (README-L10: Shell or
@@ -63,13 +64,13 @@ public sealed partial class EdbEdits
         why = null;
         var type = model switch { "Shell" => LayerShell, "Membrane" => LayerMembrane, _ => 0 };
         int.TryParse(points, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n);
-        int S(string w) => w switch { "Nonlinear" => 2, "Inactive" => 0, _ => -1 };
+        int S(string w) => w switch { "Nonlinear" => 2, "Linear" => 1, "Inactive" => 0, _ => -1 };
         if (name.Length == 0 || material.Length == 0) why = "a layer without its name or material";
         else if (!(thickness > 0) || double.IsNaN(distance) || double.IsNaN(angle)) why = $"layer {name} without a thickness above 0, or a distance or angle that is not a number";
         else if (type == 0) why = $"layer {name} of modelling type {model}; Shell and Membrane are proven";
         else if (n != (type == LayerShell ? 2 : 1)) why = $"layer {name} with {points} integration points; a Shell layer with 2 and a Membrane layer with 1 are proven";
         else if (behavior != "Directional") why = $"layer {name} of material behaviour {behavior}; Directional is proven";
-        else if (S(s11) < 0 || S(s22) < 0 || S(s12) < 0) why = $"layer {name} with S11/S22/S12 {s11}/{s22}/{s12}; Nonlinear and Inactive are proven";
+        else if (S(s11) < 0 || S(s22) < 0 || S(s12) < 0) why = $"layer {name} with S11/S22/S12 {s11}/{s22}/{s12}; Linear, Nonlinear and Inactive are proven";
         return why is null ? new ShellLayer(name, material, distance, thickness, type, n, angle, 0, S(s11), S(s22), S(s12)) : null;
     }
 
@@ -122,10 +123,12 @@ public sealed partial class EdbEdits
             SetText(f[0], l.Name);
             SetDouble(f[1], l.Distance);
             SetDouble(f[2], l.Thickness);
-            f[3].Number = l.ModelType;
+            // The material's place stands before the angle and the type after the behaviour. L10 to L12 had their shell layer in the second material and their
+            // membrane in the third, so the two read the same the other way round until Z22 and Z25 of NPZ (2026-12-31).
+            f[3].Number = m;
             SetDouble(f[4], l.Angle);
             f[5].Number = l.Behavior;
-            f[6].Number = m - 1; // a layer keeps its material's place from 0, the property itself from 1
+            f[6].Number = l.ModelType;
             (f[7].Number, f[8].Number, f[9].Number, f[10].Number) = (l.S11, l.S22, l.S12, l.Points);
             // The same in every layer of L10-L12, whatever the layer.
             SetDouble(f[15], 0.1);

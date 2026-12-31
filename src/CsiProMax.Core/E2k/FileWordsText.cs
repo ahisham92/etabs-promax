@@ -36,7 +36,8 @@ static class FileWordsText
             }
             else if (E2kText.Tokenize(line) is { Count: > 2 } t)
             {
-                if (words.Remove((t[0], E2kText.Unquote(t[1])), out var its))
+                // An assignment by its object and its story, on the first of its lines.
+                if (words.Remove((t[0], E2kText.Unquote(t[1])), out var its) || t.Count > 3 && t[0] == "LINEASSIGN" && words.Remove((t[0], E2kText.Unquote(t[1]) + "\n" + E2kText.Unquote(t[2])), out its))
                     foreach (var w in its)
                         // The fillet belongs to the shape ETABS was given it for: a section made another since has none.
                         if (E2kText.Value(t, w.Word) is null && (w.Word != "R" || E2kText.Value(t, "SHAPE") == "Steel I/Wide Flange")) line = line.TrimEnd() + $"  {w.Word} {w.Value}";

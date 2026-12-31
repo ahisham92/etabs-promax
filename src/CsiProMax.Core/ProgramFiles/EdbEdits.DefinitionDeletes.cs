@@ -31,6 +31,10 @@ public sealed partial class EdbEdits
             if (SdMaterialPlaces(sd).Any(v => v.Number == at)) throw Refused($"deleting material {name}, which a shape of section designer section {sd.Field("Name")?.Text} is of");
         foreach (var t in ItemsAt(PropertiesSection, 7))
             if (t.Field("Material")?.Number == at) throw Refused($"deleting material {name}, which tendon {t.Field("Name")?.Text} uses");
+        // The layers of a layered slab or wall name theirs by place too (Z25 of NPZ, 2026-12-31: one deleted before it, ETABS wrote 5 for 6).
+        var layers = (Model.Section(PropertiesSection).Field("Shells")?.Items ?? []).Where(s => s.Items is { Count: > 6 } si && si[6].Number == LayeredModel)
+            .SelectMany(s => (s.Field("Layers")?.Items ?? []).Select(l => (Name: s.Field("Name")?.Text, Place: l.Field("Material")))).Where(l => l.Place is not null).ToList();
+        if (layers.Find(l => l.Place!.Number == at) is { Place: not null } layer) throw Refused($"deleting material {name}, which a layer of slab or wall property {layer.Name} is of");
         if (ConnectionMaterials(Model).Any(p => p.Text == name)) throw Refused($"deleting material {name}, which the steel connection design uses");
         // A composite wall names its concrete and its plates' steel by place too (fields 6 and 7 of its CompositeWallData): one
         // that comes later in the list comes down one with it (every option on the run copy, Ahmed 2026-12-23).
@@ -45,6 +49,7 @@ public sealed partial class EdbEdits
         // RN-MB the material of a slab in use: the slab's came down one (a wall is in the same list, its material at the same
         // place). The other places a material is named by come down the same way, not seen in a save.
         var seen = new List<Value>();
+        seen.AddRange((Model.Section(PropertiesSection).Field("Shells")?.Items ?? []).SelectMany(s => s.Field("Layers")?.Items ?? []).Select(l => l.Field("Material")).OfType<Value>());
         foreach (var f in Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? [])
         {
             if (f.Items is not { Count: > 6 } fi) continue;

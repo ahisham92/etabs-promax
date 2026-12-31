@@ -332,6 +332,27 @@ static class PanelObjectTests
                 finally { File.Delete(output); }
             });
         }
+        yield return ("steel connections: read from the records the program keeps in its saved model, each once, empty places left out", () =>
+        {
+            var bytes = new List<byte>();
+            void T(string t) { bytes.Add((byte)t.Length); bytes.AddRange(System.Text.Encoding.ASCII.GetBytes(t)); }
+            void I(params int[] n) { foreach (var v in n) bytes.AddRange(BitConverter.GetBytes(v)); }
+            void D(params double[] n) { foreach (var v in n) bytes.AddRange(BitConverter.GetBytes(v)); }
+            void One(string kind, int[] numbers, string name, string design, double ratio, string prefs, string block)
+            {
+                T("CSI.SteelConnectionDesigner." + kind); I(numbers); T(name); T("L2"); T(design); T("Bolted"); bytes.AddRange([1, 1]); T("AutoDepth"); D(250, 750); I(1); D(ratio, 0);
+                T("CSI.SteelConnectionDesigner." + prefs); I(4, 3, 4); T("pBeamBeamSubGE8LE10"); T(block); I(1); T("M32"); I(0);
+                T("CSI.SteelConnectionDesigner.cBoltProperty"); I(1, 1);
+            }
+            bytes.AddRange([0, 0, 1]);
+            One("cBeamBeamGeneralConnection", [3, 1, 6], "B11-CI", "Shear", 0.527811, "cBeamBeamPreferences", "Vertical Plate (Partial Depth)");
+            T("CSI.SteelConnectionDesigner.cConnectionBase");
+            One("cBeamColumnMomentConnection", [2, 1, 1, 6], "B8-CJ", "Moment", 1.25, "cBeamColumnMomentWeakPrefs", "Beam Column Moment Minor Axis");
+            One("cBeamBeamGeneralConnection", [3, 1, 6], "B11-CI", "Shear", 0.527811, "cBeamBeamPreferences", "Vertical Plate (Partial Depth)");
+            var read = ConnectionResults.ReadSection(bytes.ToArray());
+            Check(read.SequenceEqual([new("B11-CI", "L2", "Beam-Beam", "Shear", "Bolted", "Vertical Plate (Partial Depth)", "M32", 0.527811), new("B8-CJ", "L2", "Beam-Column", "Moment", "Bolted", "Beam Column Moment Minor Axis", "M32", 1.25)]), string.Join("; ", read));
+            Check(read[1] is { Member: "B8", End: "J" }, "the beam and its end");
+        });
         // The saves of ETABS Ultimate 23.2 of 2026-12-30 (one-check/results: ULT with a slab panel, a support line, slab rebar and strips, DSL with
         // the design settings), not in the public repo. CPM_ETABS_ULT is that results folder.
         if (Environment.GetEnvironmentVariable("CPM_ETABS_ULT") is { Length: > 0 } ultimate && Directory.Exists(Path.Combine(ultimate, "ULT")))
@@ -349,6 +370,26 @@ static class PanelObjectTests
                     Check(r.Refused.Count == 0 && r.Edits.All(e => moved && (e.Contains("concrete shell design overwrites", StringComparison.Ordinal) || e.StartsWith("comments and log", StringComparison.Ordinal) || e.StartsWith("combination CPM-U", StringComparison.Ordinal) || e.Contains("Steel Frame Lateral Bracing", StringComparison.Ordinal) || e.StartsWith("results cleared", StringComparison.Ordinal))), $"{Path.GetFileName(f)} untouched: {string.Join("; ", r.Refused.Concat(r.Edits))}");
                 }
             });
+            // One model saved before and after its steel connection design (ETABS 23.2, 2026-12-31): a model saved after its steel design did not open before.
+            var designed = Path.Combine(ultimate, "CONN", "saves", "conn-after.EDB");
+            if (File.Exists(designed))
+                yield return ("steel connections: ETABS's own model saved after the design is read whole, written back, and its 48 connections go into the results", () =>
+                {
+                    foreach (var f in new[] { designed, designed.Replace("after", "before") })
+                    {
+                        var whole = RecordCoverage.Check(ProgramFile.Read(f), RecordLayouts.Shipped("ETABS")).Where(r => !r.Same).ToList();
+                        Check(whole.Count == 0, $"{Path.GetFileName(f)} does not read back whole");
+                        var r = EdbSave.Save(f, CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(f)!.Model, Temp());
+                        Check(r.Refused.Count == 0, string.Join("; ", r.Refused));
+                    }
+                    Check(ConnectionResults.Read(designed.Replace("after", "before")).Count == 0, "none before the design");
+                    var steel = new System.Text.Json.Nodes.JsonObject { ["Steel Frame Design Summary - AISC 360-16"] = System.Text.Json.Nodes.JsonNode.Parse("""{"fields":["Story","Label","UniqueName"],"rows":[["L2","B8","77"]]}""") };
+                    var content = new System.Text.Json.Nodes.JsonObject { ["tables"] = steel, ["manifest"] = new System.Text.Json.Nodes.JsonObject() };
+                    var name = CsiProMax.Assistant.Tools.Pack.AddConnectionsAfterRun(CsiProgram.Etabs, designed, content);
+                    var rows = steel[name!]!["rows"]!.AsArray();
+                    Check(rows.Count == 48 && rows.Any(x => x![3]!.ToString() == "B8-CI" && x[2]!.ToString() == "77" && x[10]!.ToString().StartsWith("19.93", StringComparison.Ordinal)), rows.Count + " " + rows[0]!.ToJsonString());
+                    Check(content["manifest"]!["design"]!["connection"] is not null && content["manifest"]!.ToJsonString().Contains("Not proven yet: Steel Connection Design", StringComparison.Ordinal), content["manifest"]!.ToJsonString());
+                });
             if (File.Exists(Path.Combine(ultimate, "ul3", "V1-support-B.EDB")))
                 yield return ("panel objects: ETABS's own two support lines of one name, on layers A and B, are both read, saved, moved and deleted", () =>
                 {

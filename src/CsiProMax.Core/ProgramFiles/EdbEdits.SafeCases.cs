@@ -32,7 +32,6 @@ public sealed partial class EdbEdits
     /// <summary>The loads of a Modal - Ritz case: one it has already keeps its record (its target ratio and cycles).</summary>
     public void SetRitzLoads(string name, IReadOnlyList<(bool Accel, string Name)> loads)
     {
-        if (loads.Count == 0) throw Refused($"Modal - Ritz case {name} with no loads");
         var (record, c) = KeptCase(name);
         var left = (c[CaseLoads].Items ?? []).ToList();
         c[CaseLoads].Items = loads.Select(l =>
@@ -58,7 +57,6 @@ public sealed partial class EdbEdits
     /// (<paramref name="saved"/>: 0 end of the final stage, 1 of each, 2 start and end of each) and its step limits in its solution control.</summary>
     public void AddStagedCase(string name, string? start, IReadOnlyList<StagedStage> stages, int saved, int maxTotal, int maxNull, int maxEvents)
     {
-        if (stages.Count == 0 || stages.Any(s => s.Operations.Count == 0)) throw Refused($"staged construction case {name} with {(stages.Count == 0 ? "no stage" : "a stage of no operation")}");
         var cases = List(LoadsSection, LoadCaseList, "load cases");
         Unique(cases, 0, name, "load case");
         var template = cases.FirstOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == LinearStaticType && !c.Items![0].Text.StartsWith('~') && c.Items[20].Items is [{ Class: "ControlDisplacement" }]
@@ -74,7 +72,7 @@ public sealed partial class EdbEdits
         f[CaseLoads].Items = null;
         var control = f[20].Items![0];
         control.Field("NStages")!.Number = stages.Count;
-        control.Items![5].Items = stages.Select(s => StageRecord(name, s)).ToList();
+        control.Items![5].Items = stages.Select(s => StageRecord(name, s)).ToList() is { Count: > 0 } made ? made : null; // no stage yet: Z37 of NPZ
         var solution = f[29].Items!;
         // The whole number in the low bytes; what the file keeps above it stays.
         solution[44].Bytes = [.. Ints(saved), .. (solution[44].Bytes ?? new byte[8])[4..]];
@@ -95,7 +93,7 @@ public sealed partial class EdbEdits
         var (record, c) = KeptCase(name);
         if (record.Field("Type")!.Number != StagedConstructionType) return;
         foreach (var s in c[20].Items![0].Items![5].Items ?? [])
-            if (s.Items![5].Items!.Any(o => o.Number is < 1 or > 4) || s.Items[6].Items!.Any(k => k.Number is not (0 or 9)))
+            if ((s.Items![5].Items ?? []).Any(o => o.Number is < 1 or > 4) || (s.Items[6].Items ?? []).Any(k => k.Number is not (0 or 9)))
                 throw Refused($"staged construction case {name} with other stages: its stage {s.Field("Name")!.Text} has an operation or objects the Engine cannot read");
     }
 
@@ -108,7 +106,7 @@ public sealed partial class EdbEdits
         record.Field("Output")!.Number = stage.Output ? 1 : 0;
         SetText(record.Field("Name")!, stage.Name);
         record.Field("NOperations")!.Number = stage.Operations.Count;
-        void Column(int at, Func<StagedOperation, Value> value) { s[at].Items = [.. stage.Operations.Select(value)]; s[at].Rows = stage.Operations.Count; s[at].Columns = 1; }
+        void Column(int at, Func<StagedOperation, Value> value) { if (stage.Operations.Count == 0) return; s[at].Items = [.. stage.Operations.Select(value)]; s[at].Rows = stage.Operations.Count; s[at].Columns = 1; }
         static Value Long(long n) => new() { Kind = Kind.Int32, Number = n };
         int Place(List<Value> records, string kind, string named) => records.FindIndex(r => r.Field("Name")!.Text == named) is >= 0 and var at ? at + 1 : throw new InvalidDataException($"The model has no {kind} {named}, which stage {stage.Name} of {name} names.");
         var groups = Model.Section(GroupsSection).All("Group").ToList();

@@ -310,7 +310,7 @@ public static partial class EdbModel
                 var jointDiaphragm = j.Items[28].Kind == Kind.Double ? BitConverter.ToInt32(j.Items[28].Bytes, 0) : 0;
                 // A joint of the user's that stands on its own is on such a point too, and is in ETABS's text all the same (AS1a's 69, 151 to 219: no
                 // object on them and no diaphragm's own): an exported .e2k has it, the Engine's model does not (2026-12-31).
-                if (!SafeFile && OwnPoint(j.Field("Number")!.Number) && I(j, 15) != 0 && jointDiaphragm <= 0 && j.Field("NumConnected")!.Number == 0)
+                if (!SafeFile && OwnPoint(j.Field("Number")!.Number) && I(j, 15) != 0 && jointDiaphragm == 0 && j.Field("NumConnected")!.Number == 0)
                 {
                     var (own, level) = Where(j);
                     var at = pointNames[(int)j.Field("Number")!.Number - 1];
@@ -319,7 +319,7 @@ public static partial class EdbModel
                         $"  POINTASSIGN  {Q(own)}  {Q(level)}{(fixedDofs.Count > 0 ? $"  RESTRAINT  {Q(string.Join(" ", fixedDofs))}" : "")}{(spring > 0 ? $"  SPRINGPROP  {Q(Name(SpringNames("PointSprings"), spring))}" : "")}{(inMesh ? "  INCLUDEINANALYSISMESH  \"Yes\"" : "")}  USERJOINT  \"Yes\""));
                     continue;
                 }
-                if (!inMesh && fixedDofs.Count == 0 && spring <= 0 && jointDiaphragm <= 0 && !(I(j, 15) != 0 && OnTendon(j)))
+                if (!inMesh && fixedDofs.Count == 0 && spring <= 0 && jointDiaphragm == 0 && !(I(j, 15) != 0 && OnTendon(j)))
                 {
                     // A joint that has only the user's own mark: for the text file alone (E1 of 2026-12-31).
                     if (!SafeFile && I(j, 15) != 0 && !OwnPoint(j.Field("Number")!.Number) && Where(j) is var (marked, at15)) UserJoints.Add($"  POINTASSIGN  {Q(marked)}  {Q(at15)}  USERJOINT {Q("Yes")}");
@@ -334,7 +334,7 @@ public static partial class EdbModel
                 var (p, s) = Where(j);
                 var words = new List<string> { "POINTASSIGN", Q(p), Q(s) };
                 if (fixedDofs.Count > 0) words.AddRange(["RESTRAINT", Q(string.Join(" ", fixedDofs))]);
-                if (jointDiaphragm > 0) words.AddRange(["DIAPH", Q(Name(diaphragms, jointDiaphragm))]);
+                if (jointDiaphragm != 0) words.AddRange(["DIAPH", Q(jointDiaphragm < 0 ? EdbEdits.Disconnected : Name(diaphragms, jointDiaphragm))]);
                 if (spring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("PointSprings"), spring))]);
                 if (inMesh) words.AddRange(["INCLUDEINANALYSISMESH", Q("Yes")]);
                 if (I(j, 15) != 0) words.AddRange(["USERJOINT", Q("Yes")]);
