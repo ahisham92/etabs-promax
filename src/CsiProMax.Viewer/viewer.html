@@ -1619,7 +1619,7 @@ let shownWords = {}; // what Set Display Options writes of tendons, slab rebar, 
 let ownColours = {}; // the model's own colours: {f, a, mat, grp, spr, story: {name: colour}, devices: [...], design, designed} (ViewColours.cs)
 // SAP2000's View by Colors of > Selected Groups: the groups picked with Select Groups... (all when none is picked).
 const selGroups = new Set();
-const groupNames = () => [...new Set([assign.f, assign.a].flatMap(m => Object.values(m).flatMap(x => x.grp || [])))].sort();
+const groupNames = () => [...new Set([assign.f, assign.a].flatMap(m => Object.values(m).flatMap(x => x.grp || [])).concat(frames.concat(areas).flatMap(o => o.other && o.grp || [])))].sort();
 const hidden = {kind: new Set(), section: new Set(), objs: new Set()};
 let panes = [], active = 0, layout = 2, paneIds = 0;
 let forces = new Map(), reacts = new Map(), drifts = new Map();
@@ -2073,7 +2073,7 @@ function load(pack, keep, moved) {
   const idxAt = q => { const n = pointAt.get(key(q[0], q[1], q[2])); return n === undefined ? -1 : pointIdx.get(String(n)); };
   frames = (m.frames || []).map((f, i) => ({id: i + 1, type: "f", name: String(f[0]), kind: f[1], section: f[2], story: f[3], a: [f[4], f[5], f[6]], b: [f[7], f[8], f[9]]}));
   // SAP2000's cables, tendons and links (kept as its tables) drawn and picked as lines, marked with what they are.
-  for (const o of m.sap_objects || []) if (o[0] !== "solid" && (o[2] || []).length) frames.push({id: frames.length + 1, type: "f", name: String(o[1]), kind: o[0], section: "", story: "", a: o[2][0], b: o[2][1] || o[2][0], other: o[0]});
+  for (const o of m.sap_objects || []) if (o[0] !== "solid" && (o[2] || []).length) frames.push({id: frames.length + 1, type: "f", name: String(o[1]), kind: o[0], section: "", story: "", a: o[2][0], b: o[2][1] || o[2][0], other: o[0], grp: o[3] || []});
   // ETABS's link objects of the Engine's model (Draw > Draw Links), drawn and picked as lines as ETABS draws them, by
   // their label, with their link property as the section (Select by Link/Support Property finds them).
   if (program === "etabs") for (const k of m.links || []) frames.push({id: frames.length + 1, type: "f", name: String(k[0]), kind: "link", section: String(k[1] || ""), story: "", a: k[2], b: k[3], angle: +k[4] || 0, other: "link"});
@@ -2087,7 +2087,7 @@ function load(pack, keep, moved) {
   areas = (m.areas || []).map((a, i) => ({id: frames.length + i + 1, type: "a", name: String(a.n), kind: (assign.a[String(a.n)] || {}).kind || a.k, section: a.s, pts: chunk(a.c)}));
   // SAP2000's solids: their six faces (SAP2000's face order, corners 1 3 7 5 and so on), each picking the solid.
   for (const o of m.sap_objects || []) if (o[0] === "solid" && (o[2] || []).length === 8)
-    for (const f of [[1, 3, 5, 7], [2, 4, 6, 8], [1, 2, 5, 6], [3, 4, 7, 8], [1, 2, 3, 4], [5, 6, 7, 8]]) areas.push({id: frames.length + areas.length + 1, type: "a", name: String(o[1]), kind: "solid", section: "", pts: [0, 1, 3, 2].map(k => o[2][f[k] - 1]), other: "solid"});
+    for (const f of [[1, 3, 5, 7], [2, 4, 6, 8], [1, 2, 5, 6], [3, 4, 7, 8], [1, 2, 3, 4], [5, 6, 7, 8]]) areas.push({id: frames.length + areas.length + 1, type: "a", name: String(o[1]), kind: "solid", section: "", pts: [0, 1, 3, 2].map(k => o[2][f[k] - 1]), other: "solid", grp: o[3] || []});
   areas.forEach((a, i) => { const k = wasA(i), w = k >= 0 ? had.as[k] : null; a.idx = w ? w[0].slice() : a.pts.map(idxAt); a.story = w && sameStories ? w[1] : storyAt(a, m.stories || []); if (i < rowsA.length) stands.as.push(w && w[1] === a.story ? w : [a.idx.slice(), a.story]); });
   // Two towers can have a story at one height: a shell's own name says which it is on (Ahmed 2026-12-31).
   if (program === "etabs") { const own = new Set((m.stories || []).map(s => s.name)), at = new Map(); for (const s of m.stories || []) at.set(+s.elevation.toFixed(6), (at.get(+s.elevation.toFixed(6)) || 0) + 1);
@@ -10091,7 +10091,7 @@ function sapInfoLoads(loads, now, kind, length) {
 async function sapOtherInfo(o) {
   const kind = o.other, j = await hmRun("sap_object_data", {kind, objects: [o.name]}, true), had = ((j.ok && j.result.objects) || [])[0]; if (!had) return null;
   const all = await sapRows(), me = ((j.result.objects_by_kind || {})[kind] || []).find(x => x.name === o.name) || {joints: [], points: []}, joint = i => String(me.joints[i] || "").replace(/@[^@]*$/, "");
-  const now = {tables: had.tables || {}, groups: sapRowsAll(all, "Groups 2 - Assignments").filter(r => String(r.ObjectType).toLowerCase() === kind && r.ObjectLabel === o.name).map(r => r.GroupName)}, first = t => infoTable(now, t)[0] || {}, T = {dim: [0, 1]};
+  const now = {tables: had.tables || {}, groups: had.groups || sapRowsAll(all, "Groups 2 - Assignments").filter(r => String(r.ObjectType).toLowerCase() === kind && r.ObjectLabel === o.name).map(r => r.GroupName)}, first = t => infoTable(now, t)[0] || {}, T = {dim: [0, 1]};
   // A row that only says what an object starts with counts as nothing assigned.
   const plain = ([k, v]) => v === "" || v == null || /^(no|none|default)$/i.test(v) || (/Mod(ifier)?$/.test(k) ? +v === 1 : +v === 0), item = (n, form, tables, none) => sapInfoItem({tables: Object.fromEntries(tables.map(t => [t, infoTable(now, t).filter(r => !Object.entries(r).filter(([k]) => k !== "GUID").every(plain))]))}, n, form, tables, none);
   const at = (p, bold) => [[1, "Coordinate System", "GLOBAL", {thin: !bold}], ...["X", "Y", "Z"].map((n, i) => [1, n, p[i], {...T, thin: !(bold > i + 1)}])], ends = (a, b) => [[0, "Start Joint (I)", joint(0), {bold: true}], ...at(o.a, a), [0, "End Joint (J)", joint(1), {bold: true}], ...at(o.b, b)];
@@ -19007,7 +19007,7 @@ async function sapSelForm(a) {
       return sapSelList("Select by Groups", "Groups", list, async chosen => {
         if (chosen.some(n => /^all$/i.test(n))) return {ids: ids(objs), joints: points.map(p => String(p[0]))};
         const info = await etsInfo(), inG = x => (x.groups || []).some(g => chosen.includes(g));
-        return {ids: ids(objs.filter(o => inG(info.get(o.name) || {}))), joints: etsJointsOf(info)(x => x.kind === "joint" && inG(x))};
+        return {ids: ids(objs.filter(o => inG(o.other ? {groups: o.grp} : info.get(o.name) || {}))), joints: etsJointsOf(info)(x => x.kind === "joint" && inG(x))};
       });
     }
     case "constraints": {
@@ -22422,8 +22422,8 @@ async function hmSapAssignJointPatterns() {
 }
 // Assign > Assign to Group (Ctrl+Shift+G): the groups, Add to Group, Replace Group or Delete from Group, Define Groups...
 async function hmSapAssignGroups() {
-  const fr = hmSelected("f"), ar = hmSelected("a"), jt = [...selJ].filter(n => pointIdx.has(n));
-  if (!fr.length && !ar.length && !jt.length) return hmSay("Select the objects first.", true);
+  const fr = hmSelected("f"), ar = hmSelected("a"), jt = [...selJ].filter(n => pointIdx.has(n)), others = ["cable", "tendon", "solid", "link"].map(k => [sapOtherSelected(k), false, k]);
+  if (!fr.length && !ar.length && !jt.length && !others.some(x => x[0].length)) return hmSay("Select the objects first.", true);
   const sd = (await hmRun("structure_definitions", {}, true)).result || {}, groups = (sd.groups || []).map(g => g.name).filter(n => n !== "ALL");
   const d = dialog("Assign to Groups", `${sapFormCss}<div class="sapF"><select id="gL" multiple size="16" style="width:100%;height:330px">${groups.map(g => `<option>${esc(g)}</option>`).join("")}</select>
     <fieldset><legend>Options</legend><label><input type="radio" name="gO" value="add"> Add to Group</label><label><input type="radio" name="gO" value="replace" checked> Replace Group</label><label><input type="radio" name="gO" value="delete"> Delete from Group</label></fieldset>
@@ -22433,9 +22433,9 @@ async function hmSapAssignGroups() {
       if (!picked.length) { formError(d, "Pick a group."); return false; }
       for (const g of picked) {
         let first = true;
-        for (const [objects, joints] of [[[...fr, ...ar], false], [jt, true]]) {
+        for (const [objects, joints, kind] of [[[...fr, ...ar], false], [jt, true], ...others]) {
           if (!objects.length) continue;
-          const j = await hmRun("assign_group_data", {group: g, objects, joints, remove: o === "delete", replace: o === "replace" && first}, true);
+          const j = await hmRun("assign_group_data", {group: g, objects, joints, ...(kind ? {kind} : {}), remove: o === "delete", replace: o === "replace" && first}, true);
           if (!j.ok) { hmSay(j.error, true); return false; }
           first = false;
         }
@@ -22564,7 +22564,7 @@ Object.assign(sapPasteOther, {
 async function hmSapPasteOther(kind) {
   const c = sapCopied(kind) ? hm.copiedAssigns : null, cfg = sapPasteOther[kind];
   if (!c) return hmSay(`Copy the assignments of one ${cfg.title.toLowerCase()} first (Assign > Copy Assigns).`, true);
-  const defs = await hmDefs(), pats = (defs.load_patterns || []).map(p => p.name || p), groups = (cfg.own ? [] : ((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(n => n !== "ALL");
+  const defs = await hmDefs(), pats = (defs.load_patterns || []).map(p => p.name || p), groups = (((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(n => n !== "ALL");
   let picked = [...pats], gpick = [];
   const col = (items, g) => items.map(([l], i) => `<label style="display:block;margin:3px 0"><input type="checkbox" data-p="${g}.${i}"> ${esc(l)}</label>`).join("");
   const d = dialog(`${cfg.title} Assigns Paste Options (Copied From ${cfg.title} ${etsLabel(c.from)})`, `<div style="display:grid;grid-template-columns:auto auto auto;gap:10px;align-items:stretch">
@@ -22586,8 +22586,6 @@ async function hmSapPasteOther(kind) {
   q(d, "#pLoad").onclick = () => pickList("Select Load Patterns", pats, picked, v => picked = v);
   q(d, "#pLAll").onclick = () => { picked = [...pats]; count(); };
   q(d, "#pGs").onclick = () => pickList("Select Groups", groups, gpick, v => gpick = v);
-  // Groups of solids and links are not kept by the Engine yet, so the box is grey, as SAP2000 has it for an object in no group.
-  q(d, "#pG").disabled = !!cfg.own;
   count();
   return d;
 }
@@ -22615,7 +22613,7 @@ async function sapDoPasteOther(kind, c, d, picked, gpick) {
     for (const name of cs.length ? cs : [""]) { j = await hmRun("assign_joint_constraint", {objects: to, constraint: name}, true); if (!j.ok) return sapDone(j); }
   }
   if (types.length) { j = await hmRun("paste_object_loads", {from: c.from, objects: to, types}, true); if (!j.ok) return sapDone(j); }
-  if (q(d, "#pG").checked) for (const g of gpick) { j = await hmRun("assign_group_data", {group: g, objects: to, joints: kind === "j"}, true); if (!j.ok) return sapDone(j); }
+  if (q(d, "#pG").checked) for (const g of gpick) { j = await hmRun("assign_group_data", {group: g, objects: to, joints: kind === "j", ...(cfg.own ? {kind: cfg.own} : {})}, true); if (!j.ok) return sapDone(j); }
   sapDone(j);
 }
 Object.assign(hmSapAssignForms, {jPatterns: () => hmSapAssignJointPatterns(), group: () => hmSapAssignGroups(), clearDisplay: () => hmSapClearAssignDisplay(), copy: () => hmSapCopyAssigns(), paste: () => hmSapPasteAssigns(),

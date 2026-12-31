@@ -1922,6 +1922,29 @@ public sealed partial class SdbEdits
         // An area's springs name it by place as a solid's do (sap2000-objects part 3 02: 30 springs under a footing), and so do its loads.
         if (kind == FrameObject) { DropAndShift("Frame", place); FrameLoadsAfter(place); TemperatureGone(TemperatureFrame, place); } // loads, offsets, steel overwrites (Model-B D07)
         else if (kind == AreaObject) AreaGone(place);
+        GroupsAfter(kind, place);
+    }
+
+    /// <summary>The object lists of every group for one kind of object (joints 19, frames, cables and tendons 20, areas 21: x004; solids 22, links 23).</summary>
+    IEnumerable<List<long>> GroupLists(int kind) =>
+        (root.Field("Groups")?.Items ?? []).Select(g => g.Items?[GroupObjects(kind)].Items is [_, { Items: { } l }] ? l.Select(v => v.Number).ToList() : []);
+
+    static int GroupObjects(int kind) => kind switch { JointObject => 19, FrameObject => 20, AreaObject => 21, SolidObject => 22, LinkObject => 23, _ => throw new ArgumentOutOfRangeException(nameof(kind)) };
+
+    /// <summary>An object's kind and place as a group keeps it: a cable or tendon among the frames, a solid or link in a list of its own.</summary>
+    (int Kind, int Place) InGroup(string kind, string name) => kind.ToLowerInvariant() switch
+    {
+        "joint" => (JointObject, List("Points").IndexOf(Find(List("Points"), JName, name, "joint", "S_POINTOBJECTS", 3)) + 1),
+        "frame" or "cable" or "tendon" => (FrameObject, List("Frames").IndexOf(Find(List("Frames"), FName, name, kind.ToLowerInvariant(), "S_LINEOBJECTS", 4)) + 1),
+        "area" => (AreaObject, List("Areas").IndexOf(Find(List("Areas"), AName, name, "area", "S_AREAOBJECTS", 8)) + 1),
+        "solid" => (SolidObject, List("Solids").IndexOf(Find(List("Solids"), 0, name, "solid", "S_SOLIDOBJECTS", 3)) + 1),
+        "link" => (LinkObject, List("Links").IndexOf(Find(List("Links"), 0, name, "link", "S_NLLINKOBJECTS", 3)) + 1),
+        _ => throw new ArgumentException("A group takes a joint, frame, cable, tendon, area, solid or link here.", nameof(kind)),
+    };
+
+    /// <summary>After an object left place <paramref name="place"/> of its list: the groups no longer hold it, and the later ones' places move down one.</summary>
+    void GroupsAfter(int kind, int place)
+    {
         foreach (var g in root.Field("Groups")?.Items ?? [])
             if (g.Items?[GroupObjects(kind)].Items is [var n, { Items: { } l } holder])
             {
@@ -1932,12 +1955,6 @@ public sealed partial class SdbEdits
             }
     }
 
-    /// <summary>The object lists of every group for one kind of object (joints 19, frames 20, areas 21: x004).</summary>
-    IEnumerable<List<long>> GroupLists(int kind) =>
-        (root.Field("Groups")?.Items ?? []).Select(g => g.Items?[GroupObjects(kind)].Items is [_, { Items: { } l }] ? l.Select(v => v.Number).ToList() : []);
-
-    static int GroupObjects(int kind) => kind switch { JointObject => 19, FrameObject => 20, AreaObject => 21, _ => throw new ArgumentOutOfRangeException(nameof(kind)) };
-
     /// <summary>Puts a joint, frame or area in a group, as PointObj/FrameObj/AreaObj.SetGroupAssign do (x004: joint 14,
     /// frame 31 and area 1 in G2): the group's list for that kind keeps the object's 1-based place, in order, and its count.
     /// Group ALL is kept by SAP2000 itself and is refused.</summary>
@@ -1946,16 +1963,12 @@ public sealed partial class SdbEdits
         if (group.Equals("ALL", StringComparison.OrdinalIgnoreCase)) throw Refused("adding to group ALL, which SAP2000 keeps itself");
         var g = List("Groups").FirstOrDefault(x => x.Field("Name")?.Text == group) ?? throw new InvalidDataException($"The model has no group {group}.");
         if (!Is(g, "GROUPARRAY", 3)) throw Refused("a group record of a shape not seen");
-        var (k, place) = kind.ToLowerInvariant() switch
-        {
-            "joint" => (JointObject, List("Points").IndexOf(Find(List("Points"), JName, name, "joint", "S_POINTOBJECTS", 3)) + 1),
-            "frame" => (FrameObject, List("Frames").IndexOf(Find(List("Frames"), FName, name, "frame", "S_LINEOBJECTS", 4)) + 1),
-            "area" => (AreaObject, List("Areas").IndexOf(Find(List("Areas"), AName, name, "area", "S_AREAOBJECTS", 8)) + 1),
-            _ => throw new ArgumentException("A group takes a joint, frame or area here.", nameof(kind)),
-        };
+        var (k, place) = InGroup(kind, name);
         if (g.Items![GroupObjects(k)] is not { Kind: Kind.Group, Items: [{ } count, { } objects] }) throw Refused("a group record of a shape not seen");
         var list = objects.Items ?? [];
         if (list.Any(v => v.Number == place)) return;
+        // Joints, frames and areas are in lists 2 to 4 in SAP2000's own order; no save has shown the next two in use yet.
+        if (k is SolidObject or LinkObject) NotProven($"{kind.ToLowerInvariant()}s in a group, in the list that follows the areas'");
         var item = new Value { Kind = Kind.Int32, Number = place };
         var at = list.FindIndex(v => v.Number > place);
         if (at < 0) list.Add(item); else list.Insert(at, item);
@@ -1971,13 +1984,7 @@ public sealed partial class SdbEdits
         if (group.Equals("ALL", StringComparison.OrdinalIgnoreCase)) throw Refused("taking an object out of group ALL, which SAP2000 keeps itself");
         var g = List("Groups").FirstOrDefault(x => x.Field("Name")?.Text == group) ?? throw new InvalidDataException($"The model has no group {group}.");
         if (!Is(g, "GROUPARRAY", 3)) throw Refused("a group record of a shape not seen");
-        var (k, place) = kind.ToLowerInvariant() switch
-        {
-            "joint" => (JointObject, List("Points").IndexOf(Find(List("Points"), JName, name, "joint", "S_POINTOBJECTS", 3)) + 1),
-            "frame" => (FrameObject, List("Frames").IndexOf(Find(List("Frames"), FName, name, "frame", "S_LINEOBJECTS", 4)) + 1),
-            "area" => (AreaObject, List("Areas").IndexOf(Find(List("Areas"), AName, name, "area", "S_AREAOBJECTS", 8)) + 1),
-            _ => throw new ArgumentException("A group takes a joint, frame or area here.", nameof(kind)),
-        };
+        var (k, place) = InGroup(kind, name);
         if (g.Items![GroupObjects(k)] is not { Kind: Kind.Group, Items: [{ } count, { } objects] }) throw Refused("a group record of a shape not seen");
         var list = objects.Items ?? [];
         if (list.RemoveAll(v => v.Number == place) == 0) return;

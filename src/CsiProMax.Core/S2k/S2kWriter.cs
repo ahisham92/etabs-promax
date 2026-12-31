@@ -423,6 +423,7 @@ public static class S2kWriter
                 if (type == "LINE" && frameNames.TryGetValue((label, story), out var f)) groups[g.Name].Add(("Frame", f));
                 else if (type == "AREA" && areaNames.TryGetValue((label, story), out var ar)) groups[g.Name].Add(("Area", ar));
                 else if (type == "POINT" && points.TryGetValue(label, out var pt) && m.StoryIndex(story) is var si && si >= 0) groups[g.Name].Add(("Joint", Joint(Physical.At(m, pt, si))));
+                else if (GroupDefs.Others.FirstOrDefault(o => o.Word == type) is { Type: { } other }) groups[g.Name].Add((other, label));
             }
         }
 

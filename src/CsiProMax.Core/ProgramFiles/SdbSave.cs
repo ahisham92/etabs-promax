@@ -3392,10 +3392,10 @@ public static partial class SdbSave
             foreach (var r in gone)
             {
                 Handled("GROUPS 2 - ASSIGNMENTS", r);
-                if (owned.Contains(("GroupName", S(r, "GroupName"))) || owned.Contains(("Frame", S(r, "ObjectLabel"))) || owned.Contains(("Area", S(r, "ObjectLabel"))) || owned.Contains(("Joint", S(r, "ObjectLabel")))) continue;
+                if (owned.Contains(("GroupName", S(r, "GroupName"))) || owned.Contains(("Frame", S(r, "ObjectLabel"))) || owned.Contains(("Area", S(r, "ObjectLabel"))) || owned.Contains(("Joint", S(r, "ObjectLabel"))) || owned.Contains((S(r, "ObjectType"), S(r, "ObjectLabel")))) continue;
                 // An object taken out of a group that stays (P15g: frame 214 out of CPM-SCG; SdbEdits.RemoveFromGroup).
                 var (group, type, label) = (S(r, "GroupName"), S(r, "ObjectType"), S(r, "ObjectLabel"));
-                if (type is "Joint" or "Frame" or "Area" && wasGroups.ContainsKey(group) && ByKey(now, "GROUPS 1 - DEFINITIONS", "GroupName").ContainsKey(group))
+                if (type is "Joint" or "Frame" or "Area" or "Cable" or "Tendon" or "Solid" or "Link" && wasGroups.ContainsKey(group) && ByKey(now, "GROUPS 1 - DEFINITIONS", "GroupName").ContainsKey(group))
                     Do($"take {type} {label} out of group {group}", e => e.RemoveFromGroup(group, type, label));
                 else No($"taking {type} {label} out of group {group}");
             }
@@ -3404,7 +3404,7 @@ public static partial class SdbSave
                 Handled("GROUPS 2 - ASSIGNMENTS", r);
                 var (g, kind, obj) = (S(r, "GroupName"), S(r, "ObjectType"), S(r, "ObjectLabel"));
                 // A new object goes into group ALL with it (the writer's add does that).
-                if (g == "ALL" && (owned.Contains(("Frame", obj)) || owned.Contains(("Area", obj)) || owned.Contains(("Joint", obj)))) continue;
+                if (g == "ALL" && (owned.Contains((kind, obj)) || owned.Contains(("Frame", obj)) || owned.Contains(("Area", obj)) || owned.Contains(("Joint", obj)))) continue;
                 Do($"{kind.ToLowerInvariant()} {obj} into group {g}", e => e.AddToGroup(g, kind, obj));
             }
         }
