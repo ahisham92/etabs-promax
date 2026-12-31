@@ -801,7 +801,7 @@ public static class EngineRun
             {
                 try
                 {
-                    var again = ResultsCheck.ReadCutForCases(window.Link, built.Content, Say, slow);
+                    var again = ResultsCheck.ReadCutForCases(window.Link, built.Content, Say, slow, need > 0 && !CheckLoss ? ranCombos : null);
                     if (again.Count == 0) return;
                     built = built with { Tables = [.. built.Tables, .. again] };
                     lock (Gate) Lines.Add($"{again.Count} result tables the time limit ended were read for the load cases: {string.Join(", ", again.Take(8))}{(again.Count > 8 ? ", ..." : "")}.");
@@ -812,7 +812,21 @@ public static class EngineRun
             var tablesBefore = built.Tables.Count;
             var jointTables = false;
             IReadOnlyList<TableName>? known = null;
-            try { known = window.Link.Tables(); CutTables(slow: false); }
+            try
+            {
+                // Asked of the program afresh: the read session keeps the list of before the first results, when a design's tables may not be in it yet.
+                (window.Link as ComEtabs)?.Forget();
+                known = window.Link.Tables();
+                var late = ResultsCheck.ReadLateDesigns(window.Link, built.Content, known, Say);
+                if (late.Count > 0)
+                {
+                    built = built with { Tables = [.. built.Tables, .. late] };
+                    lock (Gate) Lines.Add($"Read once more, because {program.Name} listed them only after the first results: {string.Join(", ", late)}.");
+                }
+                CutTables(slow: false);
+                if (need > 0 && !CheckLoss && ResultsCheck.ReadLeftCases(window.Link, built.Content, ranCombos, Say) is { Count: > 0 } more)
+                    lock (Gate) Lines.Add($"Read on for the load cases there was no time for at first: {string.Join(", ", more)}.");
+            }
             catch (Exception ex) when (known is null && !_cancel && ex is (EtabsException or InvalidOperationException)) { lock (Gate) Lines.Add("The list of result tables could not be read: " + ex.Message); }
             finally { envelopes.Dispose(); }
             // What came back against what the program holds, while it is still open: "results check.txt" beside the run copy.
