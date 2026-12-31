@@ -492,7 +492,8 @@ public sealed class SolvedMembers
             if (I32(b, t + 4) != 1 || pattern < 0 || pattern >= Patterns.Count) return No("it has a load of a kind not read yet");
             switch (tag)
             {
-                case LoadSelfWeight when kind == 1 && dir == 23 && n == 28: list.Add(new(LoadKind.SelfWeight, pattern, true, 2, [F64(b, t + 20)], [])); break;
+                // along Z, or along X or Y where a pattern carries part of the weight sideways (a notional load; DIA, ETABS 23.2, 2026-12-31)
+                case LoadSelfWeight when kind == 1 && dir is >= 21 and <= 23 && n == 28: list.Add(new(LoadKind.SelfWeight, pattern, true, dir - 21, [F64(b, t + 20)], [])); break;
                 case LoadTemperature when kind == 4 && dir == 0 && n == 28: list.Add(new(LoadKind.Temperature, pattern, false, 0, [F64(b, t + 20)], [])); break;
                 // 11-13 forces along the local axes, 21-23 along X, Y and Z, 14 a moment about axis 1
                 case LoadDistributed when kind == 1 && dir is (>= 11 and <= 14) or (>= 21 and <= 23):
@@ -553,8 +554,8 @@ public sealed class SolvedMembers
             if (n != 28 || pattern < 0 || pattern >= Patterns.Count) return NoWith("it has a load of a kind not read yet");
             var value = F64(b, t + 20);
             // A load on the shell's face goes to its joints, so it is in the displacements already: only the element's
-            // joint forces need it, and one in another direction than Z is marked so they are left to the program.
-            if (tag is LoadSelfWeight or LoadArea) list.Add(new(kind != 1 || dir != 23 ? LoadKind.Unknown : tag == LoadSelfWeight ? LoadKind.SelfWeight : LoadKind.Force, pattern, true, 2, [value], []));
+            // joint forces need it, and one along the shell's own axes is marked so they are left to the program.
+            if (tag is LoadSelfWeight or LoadArea) list.Add(kind != 1 || dir is not (>= 21 and <= 23) ? new(LoadKind.Unknown, pattern, true, 2, [value], []) : new(tag == LoadSelfWeight ? LoadKind.SelfWeight : LoadKind.Force, pattern, true, dir - 21, [value], []));
             else if (tag == LoadTemperature && kind == 4 && dir == 0) list.Add(new(LoadKind.Temperature, pattern, false, 0, [value], []));
             else return NoWith("it has a load of a kind not read yet");
         }
