@@ -30,11 +30,22 @@ static class FrameStressesTests
         {
             var name = (cases ?? []).Concat(combos ?? []).Single();
             Asked.Add(name);
-            return new(Fields, Rows(name, combos is { Count: > 0 } ? "Combination" : "LinStatic").Select(r => r.Select((v, i) => Changed(name, Fields[i], v)).ToArray()).ToList());
+            return new(name is "ENV" or "SPEC" or "RS" ? [.. Fields, "StepType"] : Fields, Rows(name, combos is { Count: > 0 } ? "Combination" : "LinStatic").Select(r => name == "RS" ? [.. r, "Max"] : r).Select(r => r.Select((v, i) => i < Fields.Length ? Changed(name, Fields[i], v) : v).ToArray()).ToList());
+        }
+
+        List<string[]> Enveloped(string name, string kind)
+        {
+            List<string[]> dead = Rows("DEAD", kind), live = Rows(name == "ENV" ? "LIVE" : "RS", kind);
+            var at = dead.Select((r, i) => (r, i)).ToDictionary(x => x.r, x => x.i);
+            foreach (var r in dead) r[2] = name;
+            double N(string v) => double.Parse(v, Inv);
+            // an envelope of two; the dead load and a spectrum, which is plus or minus
+            return Two(dead, (r, k) => (N(r[7 + k]), N(live[at[r]][7 + k])) is var (a, b) && name == "ENV" ? (Math.Max(a, b), Math.Min(a, b)) : (a + Math.Abs(b), a - Math.Abs(b)));
         }
 
         internal List<string[]> Rows(string name, string kind)
         {
+            if (name is "ENV" or "SPEC") return Enveloped(name, kind);
             var f = name == "ULT" ? Forces["DEAD"].Zip(Forces["LIVE"], (a, b) => a.Zip(b, (x, y) => 1.2 * x + 1.6 * y).ToArray()).ToArray() : Forces[name];
             var rows = new List<string[]>();
             for (var i = 0; i < Places.Length; i++)
@@ -60,6 +71,35 @@ static class FrameStressesTests
             }
             return rows;
         }
+    }
+
+    /// <summary>What the program writes of combinations with a largest and a smallest: a station's points with the one, then with the other, and no principal stress.</summary>
+    static List<string[]> Two(List<string[]> rows, Func<string[], int, (double Max, double Min)> of)
+    {
+        var all = new List<string[]>();
+        for (var i = 0; i < rows.Count;)
+        {
+            var seen = new HashSet<string>();
+            var here = rows.Skip(i).TakeWhile(r => r[25] == rows[i][25] && r[26] == rows[i][26] && seen.Add(r[4])).ToList();
+            foreach (var max in new[] { true, false })
+            {
+                var v = here.Select((r, n) => Enumerable.Range(0, 6).Select(k => k > 2 || r[7 + k].Length == 0 ? 0 : of(r, k) is var x && max ? x.Max : x.Min).ToArray()).ToList();
+                for (var n = 0; n < here.Count; n++)
+                {
+                    var r = (string[])here[n].Clone();
+                    for (var k = 0; k < 6; k++)
+                    {
+                        if (here[n][7 + k].Length == 0) continue;
+                        r[7 + k] = v[n][k].ToString("R", Inv);
+                        r[13 + k] = v.FindIndex(x => x[k] == v.Max(y => y[k])) == n ? "Yes" : "No";
+                        r[19 + k] = v.FindIndex(x => x[k] == v.Min(y => y[k])) == n ? "Yes" : "No";
+                    }
+                    all.Add([.. r, max ? "Max" : "Min"]);
+                }
+            }
+            i += here.Count;
+        }
+        return all;
     }
 
     static NumericResults.Read Forces((string Frame, double Station)[] places, double[][] forces, string? step = null)
@@ -108,13 +148,15 @@ static class FrameStressesTests
         var mine = table["rows"]!.AsArray().Select(r => r!.AsArray().Select(v => v!.ToString()).ToArray()).ToList();
         Check(mine.Count == theirs.Count, $"{what}: {mine.Count} rows, not {theirs.Count}");
         var scale = theirs.Max(r => Math.Abs(double.Parse(r[7], Inv)));
+        string At(string[] r) => r.Length > 28 ? r[25] + "|" + r[26] + "|" + r[27] + r[28] : r[25] + "|" + r[26] + "|" + (r.Length > 27 ? r[27] : "");
+        var marked = Enumerable.Range(13, 12).ToDictionary(k => k, k => theirs.Where(r => r[k] == "Yes").ToLookup(At));
         for (var i = 0; i < mine.Count; i++)
             for (var k = 0; k < Fields.Length; k++)
             {
                 var (a, b) = (mine[i][fields.IndexOf(Fields[k])], theirs[i][k]);
                 if (k == 3 && a.Length == 0) continue; // no table of the run named the load case's kind
                 // Two points with the same value but for the last digits: the program marks one, by its own rounding (37 of 4,109 such stations of the real model).
-                if (a != b && k is >= 13 and < 25 && theirs.Where(r => r[25] == theirs[i][25] && r[26] == theirs[i][26] && r[k] == "Yes").All(r => Math.Abs(double.Parse(r[7 + (k - 13) % 6], Inv) - double.Parse(theirs[i][7 + (k - 13) % 6], Inv)) <= 1e-9 * scale)) continue;
+                if (a != b && k is >= 13 and < 25 && marked[k][At(theirs[i])].Any(r => Math.Abs(double.Parse(r[7 + (k - 13) % 6], Inv) - double.Parse(theirs[i][7 + (k - 13) % 6], Inv)) <= 1e-9 * scale)) continue;
                 Check(a == b || double.TryParse(a, NumberStyles.Float, Inv, out var x) && double.TryParse(b, NumberStyles.Float, Inv, out var y) && Math.Abs(x - y) <= 1e-8 * scale, $"{what}, row {i}: {Fields[k]} {a}, not {b}");
             }
     }
@@ -123,6 +165,7 @@ static class FrameStressesTests
     {
         ["ULT"] = new("ULT", Combos.Kind("Linear Add"), [("DEAD", false, 1.2), ("LIVE", false, 1.6)]),
         ["ENV"] = new("ENV", Combos.Kind("Envelope"), [("DEAD", false, 1), ("LIVE", false, 1)]),
+        ["SPEC"] = new("SPEC", Combos.Kind("Linear Add"), [("DEAD", false, 1), ("RS", false, 1)]),
     };
 
     public static IEnumerable<(string Name, Action Body)> All()
@@ -131,19 +174,29 @@ static class FrameStressesTests
         {
             var content = Content();
             var said = string.Join(" / ", FrameStresses.Make(link, content, folder, new HashSet<string> { "FrameForce" }, null, Defs));
-            Check(said.Contains("is SAP2000's own", StringComparison.Ordinal) && said.Contains("linear combinations is SAP2000's own, checked on ULT", StringComparison.Ordinal), said);
-            Check(link.Asked.Any(a => a.StartsWith("TWIST", StringComparison.Ordinal)) && link.Asked.Contains("RS") && !link.Asked.Contains("MODAL") && link.Asked.Count == 6, "asked: " + string.Join(", ", link.Asked));
+            Check(said.Contains("is SAP2000's own", StringComparison.Ordinal) && said.Contains("combinations (linear) is SAP2000's own, checked on every value of ULT", StringComparison.Ordinal) && said.Contains("combinations (envelope) is SAP2000's own, checked on every value of ENV", StringComparison.Ordinal), said);
+            Check(link.Asked.Any(a => a.StartsWith("TWIST", StringComparison.Ordinal)) && link.Asked.Contains("RS") && !link.Asked.Contains("MODAL") && link.Asked.Count == 7, "asked: " + string.Join(", ", link.Asked));
             Check(content["manifest"]!["deferred"]!.AsArray().Count == 2 && content["manifest"]!["left_out_for_time"] is null, "it is shown when it is opened");
-            foreach (var c in new[] { "DEAD", "LIVE", "TWIST", "WIND", "RS", "TWIST2", "ULT" })
+            foreach (var c in new[] { "DEAD", "LIVE", "TWIST", "WIND", "RS", "TWIST2", "ULT", "ENV", "SPEC" })
             {
                 var served = new List<string>(); var notes = new List<string>();
                 var t = NumericResults.Tables(folder, "S", [Pack.Stresses], [c], notes, served, Defs)![Pack.Stresses]!.AsObject();
                 Check(served.SequenceEqual([c]) && notes.Count == 0, c + ": " + string.Join(" / ", notes));
-                Same(link.Rows(c, c == "ULT" ? "Combination" : "LinStatic"), t, c);
+                Same(link.Rows(c, c is "ULT" or "ENV" or "SPEC" ? "Combination" : "LinStatic"), t, c);
             }
             var left = new List<string>(); var given = new List<string>();
-            var modes = NumericResults.Tables(folder, "S", [Pack.Stresses, "Element Forces - Frames"], ["MODAL", "MODAL \u00B7 Mode 1", "ENV"], left, given, Defs)!;
-            Check(modes[Pack.Stresses]!["rows"]!.AsArray().Count > 0 && left.Any(n => n.Contains("ENV is not given", StringComparison.Ordinal)) && left.Any(n => n.Contains("MODAL: not proven", StringComparison.Ordinal)) && !given.Contains("ENV"), string.Join(" / ", left));
+            var modes = NumericResults.Tables(folder, "S", [Pack.Stresses, "Element Forces - Frames"], ["MODAL", "MODAL \u00B7 Mode 1", "NONE"], left, given, Defs)!;
+            Check(modes[Pack.Stresses]!["rows"]!.AsArray().Count > 0 && left.Any(n => n.Contains("NONE is neither", StringComparison.Ordinal)) && given.SequenceEqual(["MODAL", "MODAL \u00B7 Mode 1"]), string.Join(" / ", left));
+        }));
+
+        yield return ("frame stresses of a kind of combination that is not the program's are not given, and the load cases are", () => With((link, folder, cases) =>
+        {
+            link.Changed = (c, f, v) => c == "ENV" && f == "S11" ? "7" : v;
+            var said = string.Join(" / ", FrameStresses.Make(link, Content(), folder, new HashSet<string> { "FrameForce" }, null, Defs));
+            Check(said.Contains("combinations (envelope) is not given: ENV is not the same", StringComparison.Ordinal), said);
+            var (notes, served) = (new List<string>(), new List<string>());
+            NumericResults.Tables(folder, "S", [Pack.Stresses], ["DEAD", "ULT", "ENV"], notes, served, Defs);
+            Check(served.SequenceEqual(["DEAD", "ULT"]) && notes.Single().Contains("ENV is not given", StringComparison.Ordinal), string.Join(" / ", notes));
         }));
 
         yield return ("frame stresses that are not the program's go back to be read from it, and a force no learnt load case had is named", () => With((link, folder, cases) =>
@@ -178,15 +231,26 @@ static class FrameStressesTests
         Directory.CreateDirectory(Path.Combine(folder, "FrameForce"));
         try
         {
-            foreach (var f in Directory.GetFiles(Path.Combine(from, "FrameForce"))) File.Copy(f, Path.Combine(folder, "FrameForce", Path.GetFileName(f)));
+            if (Directory.Exists(Path.Combine(from, "FrameForce"))) foreach (var f in Directory.GetFiles(Path.Combine(from, "FrameForce"))) File.Copy(f, Path.Combine(folder, "FrameForce", Path.GetFileName(f)));
             var rows = File.ReadLines(Path.Combine(from, "stresses.tsv")).Select(l => l.Split('\t')).GroupBy(r => r[2]).ToDictionary(g => g.Key, g => g.ToList());
             var frames = File.ReadLines(Path.Combine(from, "frames.tsv")).Select(l => l.Split('\t')).Select(f => new FrameRow(f[0], f[1], "", "", 0, 0, 0, 1, 0, 0)).ToList();
             var names = rows.Keys.ToArray();
-            string[] cases = ["MODAL", .. names, "SUM"];
+            string[] cases = ["(none)", .. names, "SUM"];
             File.WriteAllText(Path.Combine(folder, "index.json"), new JsonObject { ["stamp"] = "S", ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()), ["calls"] = new JsonArray("FrameForce"), ["complete"] = true }.ToJsonString());
+            // or as the proof program writes them, a file a load case
+            for (var c = 0; c < names.Length; c++)
+                if (Path.Combine(from, $"FrameForce {names[c]}.tsv") is var tsv && File.Exists(tsv))
+                {
+                    var lines = File.ReadLines(tsv).Select(l => l.Split('\t')).ToList();
+                    int At(string n) => Array.IndexOf(lines[0], n);
+                    var one = new NumericResults.Read { Rows = lines.Count - 1 };
+                    foreach (var n in new[] { "Obj", "Elm", "StepType" }) one.Texts.Add((n, lines.Skip(1).Select(r => r[At(n)]).ToArray()));
+                    foreach (var n in (string[])["ObjSta", "ElmSta", "StepNum", .. F6]) one.Numbers.Add((n, lines.Skip(1).Select(r => double.Parse(r[At(n)], Inv)).ToArray()));
+                    NumericResults.Keep(folder, "FrameForce", c + 1, one);
+                }
             NumericResults.Read a = NumericResults.Load(folder, "FrameForce", 1), b = NumericResults.Load(folder, "FrameForce", 2), sum = new() { Rows = a.Rows, Texts = a.Texts };
             for (var n = 0; n < a.Numbers.Count; n++) sum.Numbers.Add((a.Numbers[n].Name, F6.Contains(a.Numbers[n].Name) ? a.Numbers[n].Values.Zip(b.Numbers[n].Values, (x, y) => 0.3 * x + 0.2 * y).ToArray() : a.Numbers[n].Values));
-            NumericResults.Keep(folder, "FrameForce", 3, sum);
+            NumericResults.Keep(folder, "FrameForce", names.Length + 1, sum);
             double N(string v) => v.Length == 0 ? 0 : double.Parse(v, Inv);
             rows["SUM"] = rows[names[0]].Zip(rows[names[1]], (x, y) =>
             {
@@ -199,7 +263,7 @@ static class FrameStressesTests
             }).ToList();
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var content = Content();
-            content["tables"]!["Base Reactions"]!["rows"] = new JsonArray(names.Select(n => (JsonNode)new JsonArray(n, "LinStatic")).ToArray());
+            content["tables"]!["Base Reactions"]!["rows"] = new JsonArray(names.Select(n => (JsonNode)new JsonArray(n, n == "MODAL" ? "LinModal" : "LinStatic")).ToArray());
             var said = string.Join(" / ", FrameStresses.Make(new RealSap(new OfflineEtabs(), rows, frames), content, folder, new HashSet<string> { "FrameForce" }));
             Console.WriteLine($"      {said} ({watch.Elapsed.TotalSeconds:0.0} s)");
             Check(said.Contains("is SAP2000's own", StringComparison.Ordinal), said);
@@ -208,9 +272,14 @@ static class FrameStressesTests
                 watch.Restart();
                 var t = NumericResults.Tables(folder, "S", [Pack.Stresses], [c], [], [])![Pack.Stresses]!.AsObject();
                 Console.WriteLine($"      {c} shown in {watch.Elapsed.TotalSeconds:0.0} s");
-                string Place(string[] r) => r[25] + "|" + (double.Parse(r[26], Inv) + 3.3e-6).ToString("F5", Inv) + "|" + r[4];
-                var order = t["rows"]!.AsArray().Select((r, i) => (Key: Place(r!.AsArray().Select(v => v!.ToString()).ToArray()), i)).ToDictionary(x => x.Key, x => x.i);
-                Same(rows[c].OrderBy(r => order[Place(r)]).ToList(), t, c);
+                // the same place in the same order: the mode, and the two sides of a point load
+                List<(string[] Row, string Key)> Placed(IEnumerable<string[]> all)
+                {
+                    var nth = new Dictionary<string, int>();
+                    return all.Select(r => (r, r[25] + "|" + (double.Parse(r[26], Inv) + 3.3e-6).ToString("F5", Inv) + "|" + r[4] + "|" + (r.Length > 28 ? r[27] + r[28] : "") is var k ? k + "|" + (nth[k] = nth.GetValueOrDefault(k) + 1) : "")).ToList();
+                }
+                var order = Placed(t["rows"]!.AsArray().Select(r => r!.AsArray().Select(v => v!.ToString()).ToArray())).Select((x, i) => (x.Key, i)).ToDictionary(x => x.Key, x => x.i);
+                Same(Placed(rows[c]).OrderBy(r => order[r.Key]).Select(r => r.Row).ToList(), t, c);
             }
         }
         finally { Directory.Delete(folder, true); }
