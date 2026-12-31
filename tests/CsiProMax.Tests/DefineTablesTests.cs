@@ -176,6 +176,8 @@ static class DefineTablesTests
             Refused(link, "define_spring", new { kind = "point", name = "PSprNone", values = new { UZ = 0 } }, "above 0");
             var m = ModelFile.FromJson(ModelFile.ToJson(link.Model));
             var e2k = E2kWriter.Write(link.Model);
+            Check(System.Text.RegularExpressions.Regex.Matches(e2k, "\"PSprSoil\"").Count == 1 && e2k.Contains("POINTSPRING  \"PSprSoil\"  STIFFNESSOPTION  \"SOILPROFILEANDFOOTING\"  SOILPROFILE  \"SoilPr1\"  ISOLATEDFOOTING  \"ColFoot1\"  TIMEPERIOD  0.1")
+                && e2k.IndexOf("$ SOIL PROFILES") is > 0 and var s0 && e2k.IndexOf("$ ISOLATED COLUMN FOOTINGS") is var f0 && e2k.IndexOf("$ POINT SPRING PROPERTIES") is var p0 && s0 < f0 && f0 < p0 && e2k.Contains("LAYER \"Layer2\"  ELEVTOP  -1.5 "), "soil profiles, footings and their spring in ETABS's words, in its order");
             Check(e2k.Contains("\"PSprSoil\"") && e2k.Contains("\"PSprLink\"") && e2k.Contains("\"ASprL\""), "the springs from a soil profile or links are in the .e2k too (their stiffness comes from those)");
             var point = m.DefinitionTables!["Spring Property Definitions - Point Springs"];
             Check(point.Single(r => r["Name"] == "PSprEP") is { } ep && ep["NonlinOpt"] == "Elasto-Plastic" && ep["Tension Strength"] == "5" && ep["Color"] == "Gray8Dark", "the elasto-plastic spring through the .cpm");
@@ -186,6 +188,26 @@ static class DefineTablesTests
             Check(ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, DefineTables.SoilProfiles) && ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, DefineTables.ColumnFootings), "the soil profiles and footings go into ETABS");
             var keyed = EditableTables.ByKey([new Dictionary<string, string> { ["Name"] = "P", ["Trans NL Stiffness"] = "1000", ["Notes"] = "x" }], ["Name", "TransK", "Notes"], ["Name", "Trans NL Stiffness", "Notes"]);
             Check(keyed[0].ContainsKey("TransK") && keyed[0]["TransK"] == "1000" && keyed[0].ContainsKey("Name") && !keyed[0].ContainsKey("Trans NL Stiffness"), "a field given by the name ETABS shows goes in under its key");
+        });
+
+        yield return ("define: ETABS's own soil profiles, column footings and the spring made of them are read from its .e2k into the forms, written back word for word, and follow the units (2026-12-31)", () =>
+        {
+            var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "samples", "etabs23-forms-scratch.e2k"));
+            static List<string> Of(string t) => t.Split('\n').Select(l => l.TrimEnd('\r', ' ')).Where(l => l.StartsWith("  SOILPROFILE") || l.StartsWith("  ISOLATEDCOLUMNFOOTING") || l.StartsWith("  POINTSPRING") || l is "$ SOIL PROFILES" or "$ ISOLATED COLUMN FOOTINGS" or "$ POINT SPRING PROPERTIES").ToList();
+            var m = E2kReader.Read(text);
+            var soil = m.DefinitionTables![DefineTables.SoilProfiles]; var foot = m.DefinitionTables[DefineTables.ColumnFootings].Single();
+            Check(soil.Count == 2 && soil[1]["Elevation of Top of Layer"] == "-60" && soil[0]["Hysteretic Damping Ratio"] == "0.5" && !soil[1].ContainsKey("Hysteretic Damping Ratio"), "the profile's layers");
+            Check(foot["User Embedment"] == "48" && foot["Embedment Source"] == "User Defined", "the footing");
+            Check(m.DefinitionTables[StructureExtras.SpringTable("point")].Single(r => r["Name"] == "PSprSoil") is { } spring && spring["Soil Profile"] == "SoilPr1" && spring["First Period"] == "0.1", "the spring");
+            var written = E2kWriter.Write(m);
+            Check(Of(written).SequenceEqual(Of(text)), "word for word: " + string.Join(" | ", Of(written).Except(Of(text)).Concat(Of(text).Except(Of(written)))));
+            var si = ModelUnits.Convert(m, new CsiProMax.Model.Units { Force = "KN", Length = "M", Temperature = "C" }).DefinitionTables!;
+            double V(string table, string field) => double.Parse(si[table][^1][field], System.Globalization.CultureInfo.InvariantCulture);
+            Check(Math.Abs(V(DefineTables.SoilProfiles, "Elevation of Top of Layer") + 1.524) < 1e-6 && Math.Abs(V(DefineTables.SoilProfiles, "Cohesion") - 20) < 1e-3 && Math.Abs(V(DefineTables.SoilProfiles, "Unit Weight") - 19.6357) < 1e-3
+                && Math.Abs(V(DefineTables.SoilProfiles, "Shear Wave Velocity") - 300) < 1e-4 && Math.Abs(V(DefineTables.ColumnFootings, "User Embedment") - 1.2192) < 1e-6, "in kN and m: " + string.Join(", ", si[DefineTables.SoilProfiles][^1].Select(kv => kv.Key + " " + kv.Value)));
+            // One with a word not known here stays as it was read, and one made in the forms joins it.
+            var odd = E2kReader.Read(text.Replace("SHEARVELOCITY  11811.023 \r\n", "SHEARVELOCITY  11811.023 NEWWORD 1 \r\n").Replace("SHEARVELOCITY  11811.023 \n", "SHEARVELOCITY  11811.023 NEWWORD 1 \n"));
+            Check(odd.DefinitionTables?.ContainsKey(DefineTables.SoilProfiles) != true && E2kWriter.Write(odd).Contains("NEWWORD"), "an unknown word is kept");
         });
 
         yield return ("define: ETABS 23.2's Panel Zone Data keeps each source (auto elastic, spring, ASCE 41-17, user nonlinear with its positive points, link with its own axis) and the user acceptance criteria, in ETABS's two panel zone tables (Ahmed 2026-11-27)", () =>

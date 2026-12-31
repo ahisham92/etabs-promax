@@ -59,6 +59,7 @@ public static class E2kWriter
         if (leftOut is not null) UserHinges(model, passthrough, leftOut);
         if (leftOut is not null) passthrough = EtabsAssignText.Springs(model, DesignOverwriteText.Add(model, passthrough, leftOut));
         passthrough.InsertRange(0, PanelObjectsText.Sections(model)); // strain gauges
+        SoilText.Add(model, passthrough); // soil profiles, column footings and the springs made of them
         if (leftOut is not null) PanelsKept.AddWords(model, passthrough, leftOut);
         EmitPassthroughAfter(text, passthrough, "");
 
