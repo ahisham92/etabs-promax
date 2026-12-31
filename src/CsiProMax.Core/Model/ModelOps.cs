@@ -330,7 +330,8 @@ public static class ModelOps
         if (curve is not null && curve.Type != "Circular Curve" && curve.Type != "Multilinear Curve")
             throw new ArgumentException($"{o} is a {curve.Type.ToLowerInvariant()}: change it to a circular or multilinear curve to divide it (Modify/Show Frame Type).");
         double[] Along(double t) => curve is null ? [i.X + (j.X - i.X) * t, i.Y + (j.Y - i.Y) * t] : EtabsObjects.At(curve, t);
-        var points = Enumerable.Range(0, parts + 1).Select(k => k == 0 ? i : k == parts ? j : Along(cuts[k - 1]) is var q ? m.PointAt(q[0], q[1]) : null!).ToList();
+        // The new joints lie on the frame: one below its level (any SAP2000 frame between two levels) was cut at the level itself (2026-12-31).
+        var points = Enumerable.Range(0, parts + 1).Select(k => k == 0 ? i : k == parts ? j : Along(cuts[k - 1]) is var q ? m.PointAt(q[0], q[1], i.Below + (j.Below - i.Below) * cuts[k - 1]) : null!).ToList();
         var bounds = new[] { 0.0 }.Concat(cuts).Append(1.0).ToList();
         var (ri, rj) = PropertyDefs.ReleasesOf(assign);
         var made = new List<Obj>();
