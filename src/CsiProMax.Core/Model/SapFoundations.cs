@@ -42,7 +42,7 @@ public static class SapFoundations
 
     /// <summary>Draws isolated footings at the points clicked ([x, y, z]; each a joint, or a new joint where there is
     /// none), turned <paramref name="rotation"/> degrees about global Z. Answers the model with them, and what was made.</summary>
-    public static (StructuralModel Model, string Said) DrawIsolated(StructuralModel m, IReadOnlyList<double[]> at, Isolated f, double rotation = 0)
+    public static (StructuralModel Model, string Said) DrawIsolated(StructuralModel m, IReadOnlyList<double[]> at, Isolated f, double rotation = 0, string? property = null)
     {
         Check(f.Lx, "Total Length, Lx"); Check(f.Ly, "Total Width, Ly"); Check(f.Thickness, "Thickness, T"); Check(f.MeshSize, "Max Mesh Size"); Check(f.Ks, "Ks of the first soil layer");
         if (at.Count == 0) throw new ArgumentException("Click the joint (or point) each isolated footing goes at.");
@@ -54,6 +54,7 @@ public static class SapFoundations
         var (u, v) = ((Math.Cos(a), Math.Sin(a)), (-Math.Sin(a), Math.Cos(a)));
         // The joints clicked first, then each footing's joints in turn (part 1: the joints at the clicks were numbered before
         // the column points).
+        var had = s.Joints.Keys.ToHashSet(StringComparer.Ordinal);
         var clicked = at.Select(p => s.JointAt(p, tol) ?? s.Joint(p)).ToList();
         for (var i = 0; i < at.Count; i++)
         {
@@ -61,14 +62,18 @@ public static class SapFoundations
             var xs = Enumerable.Range(0, 2 * nx + 1).Select(k => -f.Lx / 2 + k * f.Lx / (2 * nx)).ToArray();
             var ys = Enumerable.Range(0, 2 * ny + 1).Select(k => -f.Ly / 2 + k * f.Ly / (2 * ny)).ToArray();
             Footing(s, made, at[i], clicked[i], [nx], xs, ys, u, v, f.Thickness, f.Material, f.Ks, strip: false);
+            made.Close("Isolated Footing", property, rotation, [clicked[i]], had.Contains(clicked[i]));
+            had.Add(clicked[i]);
         }
-        return (Read(m, s.Text(written)), $"{at.Count} isolated footing{(at.Count == 1 ? "" : "s")}: {made}");
+        var now = Read(m, s.Text(written));
+        SapFoundationAssemblies.Drawn(m, now, made.Assemblies);
+        return (now, $"{at.Count} isolated footing{(at.Count == 1 ? "" : "s")}: {made}");
     }
 
     /// <summary>Draws a strip foundation through the points clicked in order: the column points along one straight line.
     /// A point off the line of the first two ends the strip, as SAP2000 26.3 drew only A1 to B1 of clicks A1, B1, B3
     /// (part 3, 04). Answers the model with it, and what was made.</summary>
-    public static (StructuralModel Model, string Said) DrawStrip(StructuralModel m, IReadOnlyList<double[]> points, Strip f)
+    public static (StructuralModel Model, string Said) DrawStrip(StructuralModel m, IReadOnlyList<double[]> points, Strip f, string? property = null)
     {
         Check(f.Ly, "Total Width, Ly"); Check(f.Thickness, "Thickness, T"); Check(f.MeshSize, "Max Mesh Size"); Check(f.Ks, "Ks of the first soil layer");
         if (f.L1 < 0 || f.L2 < 0) throw new ArgumentException("The cantilevers L1 and L2 are 0 or more.");
@@ -114,12 +119,32 @@ public static class SapFoundations
         var ys = Enumerable.Range(0, 2 * ny + 1).Select(k => -f.Ly / 2 + k * f.Ly / (2 * ny)).ToArray();
         var columns = along.Select(t => xs.FindIndex(x => Math.Abs(x - t) <= 1e-9)).ToList();
         Footing(s, made, used[0], null, columns, [.. xs], ys, u, v, f.Thickness, f.Material, f.Ks, strip: true, clicked: clicked, columnPoints: used);
-        return (Read(m, s.Text(written)), $"a strip foundation through {used.Count} points: {made}{said}");
+        made.Close("Combined Footing", property, 0, clicked, true);
+        var now = Read(m, s.Text(written));
+        SapFoundationAssemblies.Drawn(m, now, made.Assemblies);
+        return (now, $"a strip foundation through {used.Count} points: {made}{said}");
     }
 
     private sealed class Made
     {
         public int Joints, Areas, Springs, Frames, Links;
+        public readonly List<string> JointNames = [], AreaNames = [], FrameNames = [], LinkNames = [];
+        public readonly List<Dictionary<string, string>> Assemblies = [];
+
+        /// <summary>One footing done: with a property it is a foundation assembly. A joint made for the click is the first of its objects,
+        /// one that was there already is not among them (FNASM1 and FNASM2 of sap2000-objects part 3).</summary>
+        public void Close(string type, string? property, double rotation, IReadOnlyList<string> points, bool there)
+        {
+            static string All(IEnumerable<string> names) => string.Join('\t', names);
+            if (!string.IsNullOrEmpty(property))
+                Assemblies.Add(new(StringComparer.Ordinal)
+                {
+                    ["Property"] = property, ["Type"] = type, ["Rotation"] = CsiTableText.Number(rotation), ["Points"] = All(points),
+                    ["Joints"] = All(there ? JointNames : points.Concat(JointNames)), ["Frames"] = All(FrameNames), ["Areas"] = All(AreaNames), ["Links"] = All(LinkNames),
+                });
+            JointNames.Clear(); AreaNames.Clear(); FrameNames.Clear(); LinkNames.Clear();
+        }
+
         public override string ToString() => $"{N(Areas, "area")}, {N(Springs, "area spring")}, {N(Frames, "frame")}, {N(Links, "link")} and {N(Joints, "joint")}";
         private static string N(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
     }
@@ -145,7 +170,7 @@ public static class SapFoundations
         string At(int i, int j)
         {
             if (node.TryGetValue((i, j), out var n)) return n;
-            n = s.Joint(P(i, j)); made.Joints++;
+            n = s.Joint(P(i, j)); made.Joints++; made.JointNames.Add(n);
             return node[(i, j)] = n;
         }
 
@@ -178,8 +203,8 @@ public static class SapFoundations
             spider = "FOUND_RECT-" + (maxRect + 1).ToString(CultureInfo.InvariantCulture);
             var p = S2kWriter.Rectangle(side, side);
             s.Add("FRAME SECTION PROPERTIES 01 - GENERAL", ("SectionName", spider), ("Material", material), ("Shape", "Rectangular"), ("t3", CsiTableText.Number(side)), ("t2", CsiTableText.Number(side)),
-                ("Area", N(p.A)), ("TorsConst", N(p.J)), ("I33", N(p.I33)), ("I22", N(p.I22)), ("I23", "0"), ("AS2", N(p.As2)), ("AS3", N(p.As3)), ("S33Top", N(p.S33)), ("S33Bot", N(p.S33)),
-                ("S22Left", N(p.S22)), ("S22Right", N(p.S22)), ("Z33", N(p.Z33)), ("Z22", N(p.Z22)), ("R33", N(Math.Sqrt(p.I33 / p.A))), ("R22", N(Math.Sqrt(p.I22 / p.A))),
+                ("Area", CsiTableText.Number(p.A)), ("TorsConst", CsiTableText.Number(p.J)), ("I33", CsiTableText.Number(p.I33)), ("I22", CsiTableText.Number(p.I22)), ("I23", "0"), ("AS2", CsiTableText.Number(p.As2)), ("AS3", CsiTableText.Number(p.As3)), ("S33Top", CsiTableText.Number(p.S33)), ("S33Bot", CsiTableText.Number(p.S33)),
+                ("S22Left", CsiTableText.Number(p.S22)), ("S22Right", CsiTableText.Number(p.S22)), ("Z33", CsiTableText.Number(p.Z33)), ("Z22", CsiTableText.Number(p.Z22)), ("R33", CsiTableText.Number(Math.Sqrt(p.I33 / p.A))), ("R22", CsiTableText.Number(Math.Sqrt(p.I22 / p.A))),
                 ("CGOffset3", "0"), ("CGOffset2", "0"), ("EccV2", "0"), ("EccV3", "0"), ("Cw", "0"), ("Color", "Red"), ("FromFile", "No"),
                 ("AMod", "1"), ("A2Mod", "1"), ("A3Mod", "1"), ("JMod", "1"), ("I2Mod", "1"), ("I3Mod", "1"), ("MMod", "1"), ("WMod", "1"));
             s.Add("FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN", ("SectionName", spider), ("RebarMatL", "A615Gr60"), ("RebarMatC", "A615Gr60"), ("ReinfConfig", "Rectangular"), ("LatReinf", "Ties"),
@@ -211,7 +236,7 @@ public static class SapFoundations
                 if (i < 0 || i >= xs.Length) continue;
                 var end = At(i, j);
                 var name = s.Next("frame", "CONNECTIVITY - FRAME", "Frame");
-                frames.Add(name); made.Frames++;
+                frames.Add(name); made.Frames++; made.FrameNames.Add(name);
                 s.Add("CONNECTIVITY - FRAME", ("Frame", name), ("JointI", node[(c, jy)]), ("JointJ", end), ("IsCurved", "No"));
                 s.Add("FRAME SECTION ASSIGNMENTS", ("Frame", name), ("AutoSelect", "N.A."), ("AnalSect", spider), ("MatProp", "Default"));
                 s.Add("FRAME RELEASE ASSIGNMENTS 1 - GENERAL", ("Frame", name), ("PI", "No"), ("V2I", "No"), ("V3I", "No"), ("TI", "No"), ("M2I", "No"), ("M3I", "No"),
@@ -233,7 +258,7 @@ public static class SapFoundations
             {
                 var corners = new[] { At(i, j), At(i + 1, j), At(i + 1, j + 1), At(i, j + 1) };
                 var name = s.Next("area", "CONNECTIVITY - AREA", "Area");
-                areas.Add(name); made.Areas++;
+                areas.Add(name); made.Areas++; made.AreaNames.Add(name);
                 s.Add("CONNECTIVITY - AREA", ("Area", name), ("Joint1", corners[0]), ("Joint2", corners[1]), ("Joint3", corners[2]), ("Joint4", corners[3]));
                 s.Add("AREA SECTION ASSIGNMENTS", ("Area", name), ("Section", section), ("MatProp", "Default"));
                 s.Add("AREA DESIGN PROCEDURES", ("Area", name), ("DesignProc", "Concrete Shell Design"));
@@ -255,7 +280,7 @@ public static class SapFoundations
         for (var k = 0; k < centres.Count; k++)
         {
             var name = s.Next("link", "CONNECTIVITY - LINK", "Link");
-            made.Links++;
+            made.Links++; made.LinkNames.Add(name);
             s.Add("CONNECTIVITY - LINK", ("Link", name), ("JointI", tops[k]), ("JointJ", centres[k]));
             s.Add("LINK PROPERTY ASSIGNMENTS", ("Link", name), ("LinkProp", "FFIX-1"), ("LinkFDProp", "None"), ("PropMod", "1"));
         }

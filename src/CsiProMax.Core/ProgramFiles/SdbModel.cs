@@ -69,6 +69,8 @@ public static class SdbModel
             }
         if (SdbEdits.FoundationRows(section) is { } foundations)
             (model.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundations.PropertyTable] = foundations;
+        if (SdbEdits.FoundationAssemblies(section) is { Count: > 0 } drawn3)
+            (model.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundationAssemblies.Table] = drawn3;
         return model;
     }
 
@@ -2100,7 +2102,7 @@ public static class SdbModel
                 .Where(x => x.Of is { } o && o.I.Concat(o.J).Any(v => v != 0)).GroupBy(x => x.Frame).ToDictionary(g => g.Key, g => g.First().Of!.Value);
             var anyInsertion = frames.Any(f => !IsTendon(f) && !IsCable(f) && (At(f, 40).Number != 10 || At(f, SdbEdits.FTransform).Number == 0 || Mirrored(f))) || moved.Count > 0;
             static bool Mirrored(Value f) => At(f, SdbEdits.FMirror2).Number != 0 || At(f, SdbEdits.FMirror2 + 1).Number != 0;
-            var anyOffset = frames.Any(f => !IsTendon(f) && !IsCable(f) && (At(f, 17).Bytes[2] != 0 || BitConverter.ToDouble(At(f, 17).Bytes, 3) != 0 || BitConverter.ToDouble(At(f, 17).Bytes, 11) != 0));
+            var anyOffset = frames.Any(f => !IsTendon(f) && !IsCable(f) && (At(f, 17).Bytes[2] != 0 || BitConverter.ToDouble(At(f, 17).Bytes, 3) != 0 || BitConverter.ToDouble(At(f, 17).Bytes, 11) != 0 || BitConverter.ToDouble(At(f, 17).Bytes, 19) != 0));
             for (var i = 0; i < frames.Count; i++)
             {
                 var f = frames[i];
@@ -2199,7 +2201,7 @@ public static class SdbModel
                         foreach (var (end, values) in new[] { ("I", joints.I), ("J", joints.J) })
                             for (var k = 0; k < 3; k++) Add(ip, "JtOffset" + "XYZ"[k] + end, N(values[k]), held + " bytes 9-56");
                     }
-                    if (moved.ContainsKey(i + 1L) || Mirrored(f) || At(f, SdbEdits.FTransform).Number == 0)
+                    if (moved.ContainsKey(i + 1L) || Mirrored(f) || At(f, 40).Number != 0 && At(f, SdbEdits.FTransform).Number == 0)
                     {
                         Add(ip, "Mirror2", At(f, SdbEdits.FMirror2).Number != 0 ? "Yes" : "No", from + ".20");
                         Add(ip, "Mirror3", At(f, SdbEdits.FMirror2 + 1).Number != 0 ? "Yes" : "No", from + ".21");

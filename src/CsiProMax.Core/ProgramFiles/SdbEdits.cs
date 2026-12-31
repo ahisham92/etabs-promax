@@ -182,6 +182,21 @@ public sealed partial class SdbEdits
         }
     }
 
+    /// <summary>Rows of things just added, by their first field: only the values the new record does not have already are written.</summary>
+    internal void GiveRows(string table, IReadOnlyList<Dictionary<string, string>> rows)
+    {
+        Unlocked();
+        var held = TableRows(out var words);
+        foreach (var r in rows)
+        {
+            var key = r.Keys.First();
+            var at = held.GetValueOrDefault(table)?.FindIndex(x => x.Any(c => c.Key == key && c.Value == r[key])) ?? -1;
+            if (at < 0) continue;
+            foreach (var (field, value) in r.Skip(1))
+                if (field != "GUID" && value.Length > 0 && held[table][at].FirstOrDefault(c => c.Key == field) is { Key: not null } had && !Same(had.Value, value)) held = PutField(table, at, field, value, true, held, words).Rows;
+        }
+    }
+
     /// <summary>The place written and the file's rows after it; <paramref name="before"/> are its rows now, when the caller has them.</summary>
     (string Place, Dictionary<string, List<List<(string Key, string Value, string From)>>> Rows) PutField(string table, int row, string field, string text, bool ownOnly = false,
         Dictionary<string, List<List<(string Key, string Value, string From)>>>? before = null, Func<string, IReadOnlyList<(long Code, string Word)>?>? words = null)

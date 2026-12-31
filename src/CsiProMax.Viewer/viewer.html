@@ -6450,10 +6450,15 @@ function sapInfoForm(spec) {
 }
 // Assign Load...: SAP2000's "Assign Load" form with the object's kinds of load (pictures 16-joint-assign-load and 16-solid-assign-load of 2026-12-31),
 // each opening its Assign form. An object with no picture has the words of its Assign menu.
-const sapInfoLoadWords = {"Joint Loads": {jlForces: "Joint Force", jlDispl: "Ground Displacement"}, "Solid Loads": {slGravity: "Gravity Load", slSurface: "Surface Pressure", slPore: "Pore Pressure", slTemperature: "Temperature Load", slStrain: "Strain Load"}};
+const sapInfoLine = {Gravity: "Gravity Load", Point: "Concentrated Load", Distributed: "Distributed Load", Temperature: "Temperature Load", Strain: "Strain Load", Deformation: "Deformation Load", Target: "Target Force"};
+const sapInfoLoadWords = {"Joint Loads": {jlForces: "Joint Force", jlDispl: "Ground Displacement"}, "Solid Loads": {slGravity: "Gravity Load", slSurface: "Surface Pressure", slPore: "Pore Pressure", slTemperature: "Temperature Load", slStrain: "Strain Load"},
+  "Area Loads": {alGravity: "Gravity Load (All)", alUniform: "Uniform Load (Shell)", alToFrame: "Uniform Load to Frame (Shell)", alSurface: "Surface Pressure (All)", alPore: "Pore Pressure (Plane, Asolid)", alTemperature: "Temperature Load (All)", alStrain: "Strain Load (All)", alRotate: "Rotate Load (Asolid)", alWindCp: "Wind Pressure Coefficients (Shell)"},
+  "Link/Support Loads": {llGravity: "Gravity Load"}, "Frame Loads": Object.fromEntries(Object.entries(sapInfoLine).map(([k, w]) => ["fl" + k, w])), "Cable Loads": Object.fromEntries(Object.entries(sapInfoLine).map(([k, w]) => ["cl" + k, w]))};
 function sapInfoAssignLoad(menu, edit) {
-  const list = (hmSapAssignMenu().find(x => x && x[0] === menu) || [0, []])[1].filter(Boolean).map(x => [x[1].slice(7), (sapInfoLoadWords[menu] || {})[x[1].slice(7)] || x[0].replace(/\.\.\.$/, "")]), kind = menu.replace(/ Loads$/, "");
-  dialog("Assign Load", `<fieldset><legend>Select ${esc(kind)} Load Type to Assign</legend>${list.map(([k, w], i) => `<label style="display:block"><input type="radio" name="siL" value="${esc(k)}"${i ? "" : " checked"}> ${esc(w)}</label>`).join("")}</fieldset>`,
+  // A cable has the frame's list with Concentrated Load grey (the pictures of 2026-12-31).
+  const kind = menu.replace(/ Loads$/, "").replace("/Support", "").replace(/^(Frame|Cable)$/, "Line"), own = (hmSapAssignMenu().find(x => x && x[0] === menu) || [0, []])[1].filter(Boolean).map(x => [x[1].slice(7), x[0].replace(/\.\.\.$/, "")]);
+  const list = sapInfoLoadWords[menu] ? Object.entries(sapInfoLoadWords[menu]) : own, first = list.find(([k]) => own.some(o => o[0] === k));
+  dialog("Assign Load", `<fieldset><legend>Select ${esc(kind)} Load Type to Assign</legend>${list.map(([k, w]) => `<label style="display:block"><input type="radio" name="siL" value="${esc(k)}"${first && k === first[0] ? " checked" : ""}${own.some(o => o[0] === k) ? "" : " disabled"}> ${esc(w)}</label>`).join("")}</fieldset>`,
     [["OK", d => { edit(d.querySelector("[name=siL]:checked").value); }], ["Cancel"]], {width: 300});
 }
 // What the model holds for one item: "None" (or the item's own word) with nothing assigned, else a row for each value under it.
@@ -10878,19 +10883,32 @@ function sapVwSets(had, now, done) {
   }
   paint(); return d;
 }
-// Define > Foundation Assemblies...: the assemblies of the model with what each is of. Modify/Show has no picture: it opens the rows of SAP2000's own two tables.
-async function sapFoundAssemblies() {
-  const A = "Foundation Assemblies 1 - Definitions", B = "Foundation Assemblies 2 - Connection Points", rows = await etlRows(A), pts = await etlRows(B), props = await etlRows("Foundation Property Definitions"); let at = -1;
-  const word = r => { const p = props.find(x => x.Name === r.FndProp); return (r.FndProp || "None") + (p && p.FndType ? ` (${p.FndType})` : ""); }, cells = f => rows.map((r, i) => `<div data-i="${i}" style="padding:1px 4px;height:15px;cursor:default">${esc(f(r))}</div>`).join(""), col = (h, f) => `<div style="flex:1"><div style="text-align:center;height:17px">${h}</div><div style="height:168px;border:1px solid #606060;background:var(--field,#fff);overflow:auto">${cells(f)}</div></div>`;
-  const d = dialog("Foundation Assembly Operations", `<div style="display:flex;gap:12px"><fieldset style="margin:0;flex:1"><legend>Foundation Assemblies</legend><div style="display:flex">${col("Name", r => r.Name)}${col("Property (Type)", word)}</div></fieldset><div style="width:158px"><fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:11px;padding:4px"><button type="button" data-f="mod">Modify/Show...</button><button type="button" data-f="upd">Update</button><button type="button" data-f="unl">Unlink</button><button type="button" data-f="del">Delete</button></div></fieldset>
+// Define > Foundation Assemblies...: every footing drawn with a foundation property, as the .sdb keeps them (pictures C9 of 2026-12-31). Update makes its
+// objects again from the property as it is now; Unlink leaves the objects as ordinary ones; Delete takes them too.
+async function sapFoundAssemblies(pick) {
+  const j = await hmRun("sap_foundation_properties", {}, true), rows = (j.ok && j.result.assemblies) || []; let at = Math.max(-1, rows.findIndex(r => r.Name === pick));
+  const word = r => `${r.Property || "None"}${r.Type ? ` (${r.Type.split(" ")[0]})` : ""}`, cells = f => rows.map((r, i) => `<div data-i="${i}" style="padding:1px 4px;height:15px;cursor:default;white-space:nowrap">${esc(f(r))}</div>`).join(""), col = (h, f) => `<div style="flex:1;min-width:0"><div style="text-align:center;height:17px">${h}</div><div style="height:168px;border:1px solid #606060;background:var(--field,#fff);overflow:auto">${cells(f)}</div></div>`;
+  const d = dialog("Foundation Assembly Operations", `<div style="display:flex;gap:12px"><fieldset style="margin:0;flex:1"><legend>Foundation Assemblies</legend><div style="display:flex">${col("Name", r => r.Name)}${col("Property (Type)", word)}</div></fieldset><div style="width:158px"><fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:11px;padding:4px"><button type="button" data-f="mod">Modify/Show...</button><button type="button" data-f="update">Update</button><button type="button" data-f="unlink">Unlink</button><button type="button" data-f="delete">Delete</button></div></fieldset>
     <label style="display:block;margin:10px 14px 18px"><input type="checkbox" id="faS"> Select Objects</label><div style="text-align:center"><button type="button" id="faC" style="width:122px">Close</button></div></div></div>`, [["Close"]], {width: 517});
   d.querySelector(".df").remove(); q(d, "#faC").onclick = () => d.close();
-  const show = () => { d.querySelectorAll("[data-i]").forEach(x => { const on = +x.dataset.i === at; x.style.background = on ? "#0078d7" : ""; x.style.color = on ? "#fff" : ""; }); d.querySelectorAll("[data-f]").forEach(b => { b.disabled = at < 0; }); if (at >= 0 && q(d, "#faS").checked) { sel.clear(); selJ.clear(); pts.filter(p => p.Name === rows[at].Name).forEach(p => { const n = [...pointXyz.keys()].find(k => k === p.PointName || String(k).replace(/@.*$/, "") === p.PointName); if (n) selJ.add(n); }); selChanged(); } };
+  const show = () => { d.querySelectorAll("[data-i]").forEach(x => { const on = +x.dataset.i === at; x.style.background = on ? "#0078d7" : ""; x.style.color = on ? "#fff" : ""; }); d.querySelectorAll("[data-f]").forEach(b => { b.disabled = at < 0; });
+    if (at >= 0 && q(d, "#faS").checked) { const own = n => String(n).replace(/@.*$/, ""), A = new Set((rows[at].Areas || "").split(",")), at_ = i => points[i] && String(points[i][0]); sel.clear(); selJ.clear();
+      // By the shells: the Engine gives joints and frames names of its own on the screen.
+      areas.forEach(x => { if (A.has(own(x.name))) { sel.add(x.id); x.idx.forEach(i => { if (i >= 0) selJ.add(at_(i)); }); } }); frames.forEach(f => { if (selJ.has(at_(f.ia)) && selJ.has(at_(f.ib))) sel.add(f.id); }); selChanged(); } };
   d.querySelectorAll("[data-i]").forEach(x => x.onclick = () => { at = +x.dataset.i; show(); }); q(d, "#faS").onchange = show; show();
-  const off = async () => { for (const t of [B, A]) { const err = await sapXRun("define_table_rows", {table: t, name: rows[at].Name, rows: []}); if (err) return formError(d, err); } d.close(); sapFoundAssemblies(); };
-  const f = {mod: () => { d.close(); hmDefineTable(A + "|" + B); }, upd: () => formError(d, "Update is done by SAP2000 itself: it makes an assembly's objects again from its property."), unl: off, del: off}; d.querySelectorAll("[data-f]").forEach(b => b.onclick = () => f[b.dataset.f]());
+  const act_ = async (action, more, where) => { const name = rows[at].Name, r = await hmRun("sap_foundation_properties", {assembly: {name, action, ...(more || {})}}); if (!r.ok) { formError(where || d, r.error); return false; } return true; };
+  const run = async (action, more) => { const name = rows[at].Name; if (await act_(action, more)) { d.close(); sapFoundAssemblies(action === "update" ? name : ""); } };
+  // "Foundation Assembly Data": the property and the connection point only say what they are.
+  const data = () => { const r = rows[at], strip = /^Combined/.test(r.Type || ""), line = (l, b) => `<div style="display:grid;grid-template-columns:1fr 130px;align-items:center;margin:6px 8px"><span>${l}</span>${b}</div>`;
+    const f = dialog("Foundation Assembly Data", `<fieldset>${line("Name", `<input id="fdN" value="${esc(r.Name)}">`)}</fieldset><fieldset style="margin-top:10px">${line("Property", `<input readonly disabled value="${esc(r.Property)}">`)}${line(strip ? "Connection Points" : "Connection Point", `<input readonly disabled value="${esc(r.Points)}">`)}${line("Rotation about Global Z", `<input id="fdR" value="${esc(sapDot(r.Rotation || "0"))}"${strip ? " disabled" : ""}>`)}</fieldset>
+      <div style="display:flex;justify-content:space-around;margin:14px 0 4px"><button type="button" id="fdU" style="width:112px">Update</button><button type="button" id="fdL" style="width:112px">Unlink</button></div>`, [["OK", x => { save(x, false); return false; }], ["Cancel"]], {width: 370});
+    const save = async (x, again) => { const n = q(x, "#fdN").value.trim(), a = parseFloat(q(x, "#fdR").value); if (!n) return formError(x, "Give the assembly a name."); if (!isFinite(a)) return formError(x, "Give the rotation in degrees.");
+      if ((again || a !== +(r.Rotation || 0)) && !(await act_("update", strip ? {} : {rotation: a}, x))) return; if (n !== r.Name && !(await act_("rename", {to: n}, x))) return; x.close(); d.close(); sapFoundAssemblies(n); };
+    q(f, "#fdU").onclick = () => save(f, true); q(f, "#fdL").onclick = async () => { if (await act_("unlink", {}, f)) { f.close(); d.close(); sapFoundAssemblies(); } }; return f; };
+  d.querySelectorAll("[data-f]").forEach(b => b.onclick = () => b.dataset.f === "mod" ? data() : run(b.dataset.f));
   return d;
 }
+const sapDot = v => /^-?\d+$/.test(String(v)) ? v + "." : String(v);
 // SAP2000's Define > Named Sets (picture sap2000/1231-define/named-sets-menu, 2026-12-31): the last three are grey until there are results. Bridge named sets are CSiBridge's.
 // Display > Show Virtual Work Diagram...: SAP2000's own form (pictures C11 of 2026-12-31), DEAD on DEAD, Relative and Show Values at first. A set
 // saved here is one of Define > Named Sets > Virtual Work. Relative gives the largest member 100 and the others their share of it.
@@ -16841,9 +16859,9 @@ async function hmSapFrameSprings() {
     sapOkCloseApply(async d => {
       const how = q(d, "[name=lO]:checked").value, got = await sapObjRows(names); if (!got) return false;
       const link = q(d, "[name=lT]:checked").value === "Link", dir = q(d, "[name=lD]:checked").value, cs = q(d, "#lCS").value;
-      const row = {Type: link ? "Link" : "Simple", Stiffness: link ? "0" : q(d, "#lK").value.trim() || "0", SimpleType: link ? "" : q(d, "#lR").value, LinkProp: link ? q(d, "#lL").value : "", Axis2Angle: link ? q(d, "#lA").value.trim() || "0" : "0",
-        Dir1Type: {Local: "Parallel to Local Axis", Plane: "In 2-3 Plane", Vector: "User Vector"}[dir], Dir: dir === "Local" ? q(d, "#lAx").value[0] : "", Axis1Angle: dir === "Plane" ? q(d, "#lAng").value.trim() || "0" : "0",
-        CoordSys: dir === "Vector" ? (cs === "Line Local Axes" ? "Local" : cs) : "", VecX: dir === "Vector" ? q(d, "#lV0").value.trim() || "0" : "0", VecY: dir === "Vector" ? q(d, "#lV1").value.trim() || "0" : "0", VecZ: dir === "Vector" ? q(d, "#lV2").value.trim() || "0" : "0"};
+      const row = {Type: link ? "Link Property" : "Simple", Stiffness: link ? "0" : q(d, "#lK").value.trim() || "0", SimpleType: link ? "" : q(d, "#lR").value, LinkProp: link ? q(d, "#lL").value : "", Axis2Angle: link ? q(d, "#lA").value.trim() || "0" : "0",
+        Dir1Type: {Local: "Object Axes", Plane: "Line 2-3 Plane", Vector: "User Vector"}[dir], Dir: dir === "Local" ? q(d, "#lAx").value[0] : "", Axis1Angle: dir === "Plane" ? q(d, "#lAng").value.trim() || "0" : "0",
+        CoordSys: dir === "Vector" ? (cs === "Line Local Axes" ? "Object Local" : cs) : "", VecX: dir === "Vector" ? q(d, "#lV0").value.trim() || "0" : "0", VecY: dir === "Vector" ? q(d, "#lV1").value.trim() || "0" : "0", VecZ: dir === "Vector" ? q(d, "#lV2").value.trim() || "0" : "0"};
       return sapSetEach("assign_frame_data", names, n => ({[T]: how === "delete" ? [] : how === "add" ? [...((got.by[n] || {})[T] || []), row] : [row]}), {spring: ""});
     }), {width: 720});
   const on = (id, yes, v) => { const x = q(d, id); x.disabled = !yes; if (!yes) x.value = x.tagName === "SELECT" ? x.value : ""; else if (x.tagName !== "SELECT" && x.value === "" && v != null) x.value = v; };

@@ -139,6 +139,8 @@ public static class SapLabels
         // The text has no foundation properties (SdbModel.Read): they are the model's own.
         if (m.DefinitionTables?.GetValueOrDefault(SapFoundations.PropertyTable) is { } foundations)
             (made.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundations.PropertyTable] = foundations;
+        if (m.DefinitionTables?.GetValueOrDefault(SapFoundationAssemblies.Table) is { } drawn)
+            (made.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundationAssemblies.Table] = drawn;
         if (Different(renamed, S2kWriter.Write(made).Text) is { } lost) throw new ArgumentException($"{what} did not come back the same in {lost}. Nothing was changed.");
         return made;
     }
@@ -167,7 +169,7 @@ public static class SapLabels
     });
 
     /// <summary>The table text with the rows <paramref name="change"/> gives in place of a table's row; a row it gives null for stays, letter for letter.</summary>
-    static string Text(string text, Func<string, Dictionary<string, string>, IReadOnlyList<Dictionary<string, string>>?> change)
+    internal static string Text(string text, Func<string, Dictionary<string, string>, IReadOnlyList<Dictionary<string, string>>?> change)
     {
         var o = new StringBuilder(text.Length + 1024);
         var table = "";
