@@ -494,6 +494,18 @@ static class ProgramFileTests
             Check(named.SequenceEqual(["PSP"]), "only the named spring is a definition: " + string.Join(", ", named));
         });
 
+        yield return ("results cleared: the load patterns and cases ETABS makes of a walking vibration go, as its own unlock took them (RS1P.EDB, 2026-12-31)", () =>
+        {
+            static Value Named(string cls, string name) => new() { Kind = RecordLayouts.Kind.Record, Class = cls, Format = 3, Items = [new() { Kind = RecordLayouts.Kind.Text, Name = "Name", Bytes = Encoding.UTF8.GetBytes(name) }] };
+            static Value List(string cls, params string[] names) => new() { Kind = RecordLayouts.Kind.List, Items = [.. names.Select(n => Named(cls, n))] };
+            var walk = Named("WalkingVibration", "WALK"); for (var i = 1; i < 24; i++) walk.Items!.Add(new() { Kind = RecordLayouts.Kind.Int32, Number = 15 });
+            var (patterns, cases) = (List("LoadPattern", "Dead", "~WV-OTHER-1", "~LLRF", "~WV-WALK-1", "~WV-WALK-14"), List("LoadCase", "Dead", "WALK", "~LLRF", "~WV-WALK", "~WV-Ritz-WALK"));
+            var said = AnalysisResults.DropWalking(new Value { Kind = RecordLayouts.Kind.Record, Items = [patterns, cases, new() { Kind = RecordLayouts.Kind.List, Items = [walk] }] });
+            string Names(Value l) => string.Join(",", l.Items!.Select(v => v.Items![0].Text));
+            Check(Names(patterns) == "Dead,~WV-OTHER-1,~LLRF" && Names(cases) == "Dead,WALK,~LLRF", "left: " + Names(patterns) + " and " + Names(cases));
+            Check(walk.Items![23].Number == 0 && walk.Items[20].Number == 15 && said.Count == 2, "the vibration's case number goes, the rest of it stays");
+        });
+
         yield return ("an ETABS 20.0 line (Class.19.14@n) is used for ETABS 20.0 files only (gap E14, Ehab 2026-12-13)", () =>
         {
             var shipped = RecordLayouts.Shipped("ETABS"); // ETABS itself
