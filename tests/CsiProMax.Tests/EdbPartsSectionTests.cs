@@ -231,6 +231,104 @@ static class EdbPartsSectionTests
             static void Ok2(StructuralModel m, string name, string field, string value) => m.FrameSections.Find(f => f.Name == name)!.Tables!.Values.First()[0][field] = value;
         });
 
+        yield return ("edb steel outlines: a brace's own inelastic data and a joist by its envelope are kept and written as text the way ETABS does (NPZ15)", () =>
+        {
+            var path = Path.Combine(Path.GetTempPath(), "cpm-own15.EDB");
+            File.WriteAllBytes(path, start);
+            var output = Path.Combine(Path.GetTempPath(), "cpm-own15-out.EDB");
+            var m = EdbSave.Open(path);
+            var link = new CsiProMax.Assistant.Etabs.OfflineEtabs(m);
+            var steel = m.Materials.First(x => x.Type == "Steel").Name;
+            void Ok(string name, string shape, string row)
+            {
+                var extras = row.Split(' ').Select(x => x.Split('=')).ToDictionary(x => x[0], x => x[1]);
+                var a = CsiProMax.Assistant.Tools.HandModel.Handle(link, System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new { tool = "define_frame_shape", args = new { name, shape, material = steel, extras } })).RootElement);
+                Check(a["ok"]!.GetValue<bool>(), a["error"]?.ToString() ?? "refused");
+            }
+            const string brace = "Buckling Restrained Brace", joist = "Standard Joist Section", size = "t3=250 t2=250 Weight=6000 AreaYC=4500 StiffES=500000 LengthYC=3100 LengthES=1600 UserInElast=Yes ";
+            const string hardT = " TensHF=1.3 TensMaxDef=17 TensAccDef=33 TensProDef=0.6", hardC = " CompHF=1.4 CompMaxDef=18 CompAccDef=34 CompProDef=0.7";
+            Ok("U-EY", brace, size + "FDType=EPP Symmetric=Yes InitStiff=300001 FinalStiff=5001 TensFu0=212001 TensDx=63 TensIO=22 TensLS=52 TensCP=102" + hardT);
+            Ok("U-EN", brace, size + "FDType=EPP Symmetric=No InitStiff=300002 FinalStiff=5002 TensFu0=212002 CompFu0=234002 TensDx=64 CompDx=66 TensIO=23 TensLS=53 TensCP=103 CompIO=24 CompLS=54 CompCP=104" + hardT + hardC);
+            Ok("U-TY", brace, size + "FDType=Trilinear Symmetric=Yes InitStiff=300005 FinalStiff=5005 TensFy=201005 TensFu0=212005 TensDu=46 TensDx=67 TensIO=26 TensLS=56 TensCP=106" + hardT);
+            Ok("U-TN", brace, size + "FDType=Trilinear Symmetric=No InitStiff=300006 FinalStiff=5006 TensFy=201006 TensFu0=212006 CompFy=223006 CompFu0=234006 TensDu=47 TensDx=68 CompDu=49 CompDx=70 TensIO=27 TensLS=57 TensCP=107 CompIO=28 CompLS=58 CompCP=108" + hardT + hardC);
+            Ok("V-EN1", joist, "DesignType=Envelope Depth=510 UnitWeight=0.16 AnalysisI33=51000000");
+            Ok("V-EN2", joist, "DesignType=Envelope Depth=520 UnitWeight=0.17 AnalysisI33=54000000 MomentCap=90000000 ShearCap=45000 MinSpanLen=5000 MaxSpanLen=10000");
+            var r = EdbSave.Save(path, m, output);
+            Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+            // The curve, the limits and the hardening of ETABS's own records of BRB15.EDB, and its joists' of JST15.EDB.
+            var after = ProgramModel.Open(ProgramFile.Read(output)).Section(2).Field("FrameSections")!.Items!;
+            var off = new List<string>();
+            void Same(string what, IEnumerable<Value> items, params double[] own)
+            {
+                var x = items.Select(v => v.Kind == RecordLayouts.Kind.Double ? v.Double : v.Number).ToArray();
+                if (x.Length != own.Length || !x.Zip(own, (a, b) => Math.Abs(a - b) <= 1e-7 * Math.Max(1, Math.Abs(b))).All(y => y)) off.Add($"{what}: {string.Join(" ", x)}, ETABS's {string.Join(" ", own)}");
+            }
+            Same("U-EY part 4", after.First(x => x.Field("Name")!.Text == "U-EY").Items![100].Items![4].Items!.Skip(3), 1, 1, 300001, 5001, 212001, 212001, 212001, -212001, -212001, -212001, 0.7066676444411852, 63, -0.7066676444411852, -63);
+            Same("U-EY part 6", after.First(x => x.Field("Name")!.Text == "U-EY").Items![100].Items![6].Items!.Skip(3), 22, 52, 102, -22, -52, -102, 50, 150, 250);
+            Same("U-EY part 7", after.First(x => x.Field("Name")!.Text == "U-EY").Items![100].Items![7].Items!.Skip(3), 1.3, 17, 33, 0.6, 1.3, 17, 33, 0.6, 200000, 310, 6000, 4500, 500000, 3100, 1600);
+            Same("U-EN part 4", after.First(x => x.Field("Name")!.Text == "U-EN").Items![100].Items![4].Items!.Skip(3), 1, 0, 300002, 5002, 212002, 212002, 212002, -234002, -234002, -234002, 0.7066686222091852, 64, -0.780001466656889, -66);
+            Same("U-EN part 6", after.First(x => x.Field("Name")!.Text == "U-EN").Items![100].Items![6].Items!.Skip(3), 23, 53, 103, -24, -54, -104, 50, 150, 250);
+            Same("U-EN part 7", after.First(x => x.Field("Name")!.Text == "U-EN").Items![100].Items![7].Items!.Skip(3), 1.3, 17, 33, 0.6, 1.4, 18, 34, 0.7, 200000, 310, 6000, 4500, 500000, 3100, 1600);
+            Same("U-TY part 4", after.First(x => x.Field("Name")!.Text == "U-TY").Items![100].Items![4].Items!.Skip(3), 2, 1, 300005, 5005, 201005, 212005, 212005, -201005, -212005, -212005, 46, 67, -46, -67);
+            Same("U-TY part 6", after.First(x => x.Field("Name")!.Text == "U-TY").Items![100].Items![6].Items!.Skip(3), 26, 56, 106, -26, -56, -106, 50, 150, 250);
+            Same("U-TY part 7", after.First(x => x.Field("Name")!.Text == "U-TY").Items![100].Items![7].Items!.Skip(3), 1.3, 17, 33, 0.6, 1.3, 17, 33, 0.6, 200000, 310, 6000, 4500, 500000, 3100, 1600);
+            Same("U-TN part 4", after.First(x => x.Field("Name")!.Text == "U-TN").Items![100].Items![4].Items!.Skip(3), 2, 0, 300006, 5006, 201006, 212006, 212006, -223006, -234006, -234006, 47, 68, -49, -70);
+            Same("U-TN part 6", after.First(x => x.Field("Name")!.Text == "U-TN").Items![100].Items![6].Items!.Skip(3), 27, 57, 107, -28, -58, -108, 50, 150, 250);
+            Same("U-TN part 7", after.First(x => x.Field("Name")!.Text == "U-TN").Items![100].Items![7].Items!.Skip(3), 1.3, 17, 33, 0.6, 1.4, 18, 34, 0.7, 200000, 310, 6000, 4500, 500000, 3100, 1600);
+            foreach (var (name, spans) in new (string, double[])[] { ("V-EN1", [0.16, 3048, 6096, 19433392.2736, 8896.444]), ("V-EN2", [0.17, 5000, 10000, 90000000, 45000]) })
+            {
+                var s = after.First(x => x.Field("Name")!.Text == name);
+                Same(name + " type", [s.Items![95]], 2);
+                Same(name + " spans", s.Field("JoistSpans")!.Items!, spans);
+            }
+            Check(off.Count == 0, "not ETABS's:\n" + string.Join("\n", off));
+            // The text is ETABS's own export, word for word, and is read back the same (V-EN1's defaults have more digits in ours).
+            string[] text =
+            [
+                "BRBSECTION \"U-EY\" BRBWEIGHT 6000 AREAYIELDINGCORE 4500 STIFFNESSELASTICSEGMENT 500000 LENGTHYIELDINGCORE 3100 LENGTHELASTICSEGMENT 1600",
+                "BRBSECTION \"U-EY\" INELASTICDATATYPE \"User\"",
+                "BRBSECTION \"U-EY\" FDTYPE \"EPP\" ISSYMMETRIC \"Yes\" KO 300001 KF 5001 FYTENSION 212001 FUOTENSION 212001 DXTENSION 63",
+                "BRBSECTION \"U-EY\" TENSIONIO 22 TENSIONLS 52 TENSIONCP 102",
+                "BRBSECTION \"U-EY\" TENSIONHARDENINGFACTOR 1.3 TENSIONMAXSTRAIN 17 TENSIONACCUMSTRAIN 33 TENSIONSTRAINPROPORTION 0.6",
+                "BRBSECTION \"U-EN\" BRBWEIGHT 6000 AREAYIELDINGCORE 4500 STIFFNESSELASTICSEGMENT 500000 LENGTHYIELDINGCORE 3100 LENGTHELASTICSEGMENT 1600",
+                "BRBSECTION \"U-EN\" INELASTICDATATYPE \"User\"",
+                "BRBSECTION \"U-EN\" FDTYPE \"EPP\" ISSYMMETRIC \"No\" KO 300002 KF 5002 FYTENSION 212002 FUOTENSION 212002 FYCOMPRESSION 234002 FUOCOMPRESSION 234002 DXTENSION 64 DXCOMPRESSION 66",
+                "BRBSECTION \"U-EN\" TENSIONIO 23 TENSIONLS 53 TENSIONCP 103 COMPRESSIONIO 24 COMPRESSIONLS 54 COMPRESSIONCP 104",
+                "BRBSECTION \"U-EN\" TENSIONHARDENINGFACTOR 1.3 TENSIONMAXSTRAIN 17 TENSIONACCUMSTRAIN 33 TENSIONSTRAINPROPORTION 0.6 COMPRESSIONHARDENINGFACTOR 1.4 COMPRESSIONMAXSTRAIN 18 COMPRESSIONACCUMSTRAIN 34 COMPRESSIONSTRAINPROPORTION 0.7",
+                "BRBSECTION \"U-TY\" BRBWEIGHT 6000 AREAYIELDINGCORE 4500 STIFFNESSELASTICSEGMENT 500000 LENGTHYIELDINGCORE 3100 LENGTHELASTICSEGMENT 1600",
+                "BRBSECTION \"U-TY\" INELASTICDATATYPE \"User\"",
+                "BRBSECTION \"U-TY\" FDTYPE \"Trilinear\" ISSYMMETRIC \"Yes\" KO 300005 KF 5005 FYTENSION 201005 FUOTENSION 212005 DUTENSION 46 DXTENSION 67",
+                "BRBSECTION \"U-TY\" TENSIONIO 26 TENSIONLS 56 TENSIONCP 106",
+                "BRBSECTION \"U-TY\" TENSIONHARDENINGFACTOR 1.3 TENSIONMAXSTRAIN 17 TENSIONACCUMSTRAIN 33 TENSIONSTRAINPROPORTION 0.6",
+                "BRBSECTION \"U-TN\" BRBWEIGHT 6000 AREAYIELDINGCORE 4500 STIFFNESSELASTICSEGMENT 500000 LENGTHYIELDINGCORE 3100 LENGTHELASTICSEGMENT 1600",
+                "BRBSECTION \"U-TN\" INELASTICDATATYPE \"User\"",
+                "BRBSECTION \"U-TN\" FDTYPE \"Trilinear\" ISSYMMETRIC \"No\" KO 300006 KF 5006 FYTENSION 201006 FUOTENSION 212006 FYCOMPRESSION 223006 FUOCOMPRESSION 234006 DUTENSION 47 DXTENSION 68 DUCOMPRESSION 49 DXCOMPRESSION 70",
+                "BRBSECTION \"U-TN\" TENSIONIO 27 TENSIONLS 57 TENSIONCP 107 COMPRESSIONIO 28 COMPRESSIONLS 58 COMPRESSIONCP 108",
+                "BRBSECTION \"U-TN\" TENSIONHARDENINGFACTOR 1.3 TENSIONMAXSTRAIN 17 TENSIONACCUMSTRAIN 33 TENSIONSTRAINPROPORTION 0.6 COMPRESSIONHARDENINGFACTOR 1.4 COMPRESSIONMAXSTRAIN 18 COMPRESSIONACCUMSTRAIN 34 COMPRESSIONSTRAINPROPORTION 0.7",
+                "JOISTSECTION \"V-EN2\" DESIGNTYPE \"Envelope\" DEPTH 520 UNITWT 0.17 ANALYSISI33 54000000 MOMCAP 90000000 SHEARCAP 45000 MINSPAN 5000 MAXSPAN 10000",
+            ];
+            static string Plain(string line) => string.Join(" ", line.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+            var back = EdbSave.Open(output);
+            var e2k = CsiProMax.E2k.E2kWriter.Write(back);
+            var lines = e2k.Split('\n').Select(l => Plain(l.Trim())).ToHashSet();
+            Check(text.All(lines.Contains), "the text lacks:\n" + string.Join("\n", text.Where(l => !lines.Contains(l))) + "\nit has:\n" + string.Join("\n", lines.Where(l => l.StartsWith("BRBSECTION") || l.StartsWith("JOISTSECTION"))));
+            var read = CsiProMax.E2k.E2kReader.Read(e2k);
+            foreach (var name in new[] { "U-EY", "U-EN", "U-TY", "U-TN", "V-EN1", "V-EN2" })
+            {
+                Dictionary<string, string> Form(StructuralModel of) => PropertyDefs.FrameExtras(of.FrameSections.Find(f => f.Name == name)!).Where(v => v.Key is not ("Color" or "Notes" or "t3" or "t2" or "Material")).ToDictionary(v => v.Key, v => double.TryParse(v.Value, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d.ToString("G6", System.Globalization.CultureInfo.InvariantCulture) : v.Value);
+                var (a, b) = (Form(back), Form(read));
+                Check(a.All(v => b.GetValueOrDefault(v.Key) == v.Value), name + " from its text: " + string.Join("; ", a.Where(v => b.GetValueOrDefault(v.Key) != v.Value).Select(v => $"{v.Key} {v.Value}, {b.GetValueOrDefault(v.Key)}")));
+            }
+            // Changed once it is there.
+            back.FrameSections.Find(f => f.Name == "U-TN")!.Tables!.Values.First()[0]["CompFu0"] = "240000";
+            back.FrameSections.Find(f => f.Name == "V-EN2")!.Tables!.Values.First()[0]["MaxSpanLen"] = "11000";
+            var again = Path.Combine(Path.GetTempPath(), "cpm-own15-again.EDB");
+            r = EdbSave.Save(output, back, again);
+            var changed = r.Written ? EdbSave.Open(again) : null;
+            Check(changed is not null && PropertyDefs.FrameExtras(changed.FrameSections.Find(f => f.Name == "U-TN")!)["CompFu0"] == "240000" && PropertyDefs.FrameExtras(changed.FrameSections.Find(f => f.Name == "V-EN2")!)["MaxSpanLen"] == "11000", "changed: " + string.Join(" | ", r.Refused));
+            File.Delete(path); File.Delete(output); File.Delete(again);
+        });
+
         yield return ("edb steel outlines: a castellated, a cellular, a precast and a joist section the Engine adds are ETABS's own shapes with ETABS's own values (NPZ9)", () =>
         {
             var path = Path.Combine(Path.GetTempPath(), "cpm-cut.EDB");

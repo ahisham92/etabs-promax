@@ -38,7 +38,7 @@ public static class EtabsFunctions
         ["Functions - Response Spectrum - Ecuador NEC-11 Capitulo 2"] = ["Name", "Period", "Value", "Z", "Eta", "Fa", "Fd", "SoilType", "Fs", "I", "R", "DampRatio"],
         ["Functions - Response Spectrum - Ecuador Norma NEC-SE-DS 2015"] = ["Name", "Period", "Value", "Z", "Eta", "Fa", "Fd", "SoilType", "Fs", "I", "R", "DampRatio"],
         ["Functions - Response Spectrum - Eurocode8"] = ["Name", "Period", "Value", "Ag", "SoilClass", "n", "DampRatio"],
-        ["Functions - Response Spectrum - Eurocode8-2004"] = ["Name", "Period", "Value", "Country", "Direction", "Ag", "SpecType", "MSpecType", "GroundType", "SGroundType", "S", "AvgOverAg", "Tb", "Tc", "Td", "Beta", "q", "DampRatio"],
+        ["Functions - Response Spectrum - Eurocode8-2004"] = ["Name", "Period", "Value", "Country", "Direction", "Ag", "SpecType", "MSpecType", "GroundType", "SGroundType", "S", "AvgOverAg", "Tb", "Tc", "Td", "Beta", "q", "SoilDepth", "DampRatio"],
         ["Functions - Response Spectrum - From File"] = ["Name", "Period", "Value", "Filename", "HeaderSkip", "ValueType", "DampRatio"],
         ["Functions - Response Spectrum - Guatemala AGIES NSE 2-10"] = ["Name", "Period", "Value", "IO", "Scr", "S1r", "Fs", "Dh", "TS", "Fa", "Fv", "R", "DampRatio"],
         ["Functions - Response Spectrum - IS1893 2002"] = ["Name", "Period", "Value", "Z", "SoilType", "DampRatio"],

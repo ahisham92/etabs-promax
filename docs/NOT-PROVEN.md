@@ -83,6 +83,12 @@ Proven since (2026-12-31, ETABS 23.2 on Ahmed's PC, 109 files the Engine wrote, 
   preferences of BS 5950, by its tables or its API; and a link property on a frame, for which it has no table. For masonry under ACI 530 its text
   file always says ductility Special and phi 0.8 for shear, whatever the form has: the .EDB holds the form's own, and the Engine reads that.
 - 212 more files (D0001 to D0396, each with the edits of those before it): ETABS opened the last one and eight others and kept every edit.
+- The composite shear wall, the brace with restrained buckling, the standard joist (also by its envelope), the tee, double angle, double channel, rod
+  and custom joist the Engine makes in the .EDB, opened by ETABS 23.2 with every size kept, and drawn again by it with the same values (NPZ15 and
+  NPZ16, 2026-12-31). A brace's own inelastic data and an Envelope joist are, in the record and in the .e2k, as ETABS saved them itself. ETABS keeps
+  no capacities for a Standard joist, and no Fy or Du for a brace whose curve is EPP.
+- The words EV and DV of an Italian NTC function, and slab rebar on layer A or B, by number or by spacing: opened by ETABS as written (NPZ15).
+- The Factors tab of the 19 slab design codes: every item, word and starting value as pictured in ETABS 23.2 (CLICKS2 line 10, 2026-12-31).
 - ETABS Ultimate's own saves (U1 to U11, V2): slab rebar on layers A and B, a strip's covers given and put back, a strip's end moved, a story added
   above strips, a slab's finite element covers, factor and Ignore PT, a tendon section's area and notes, and a tendon's own jacking and losses in N
   and mm are where the Engine writes them.
@@ -190,8 +196,7 @@ same too (NPQ10 M1 to M4, 2026-12-31). A response spectrum's by such a ratio is 
 Consider Collapse is as SAP2000 saved it for everything it can remove: groups, joints, frames and areas (CD2, CD3), cables, tendons,
 solids and links (CK3-collapse, 2026-12-31), byte for byte.
 
-Forms built without a picture of the program's own: SAP2000's Consider Collapse, and the
-tendon Quick Start's Parabolic 2 to 4 and circular shapes; ETABS's At Angle(s) grid lines (length and label).
+Forms built without a picture of the program's own: SAP2000's Consider Collapse; ETABS's At Angle(s) grid lines (length and label).
 SAP2000's Integration Parameters, Soil-Structure Interaction and Soil Profiles of a time history in the frequency domain too (the values are as
 SAP2000 saved them, FD1, 2026-12-23).
 
@@ -328,7 +333,7 @@ origin has SAP2000's joints, areas and section. What those files do not show:
 | What | Built from | What a save would show |
 | --- | --- | --- |
 | Pipes and Plates' Straight pipe placed by Locate, in a new model or an existing one | SF1-pipe, the pipe added at the origin: the same joints, areas and section, and no grid lines of its own | The pipe added with a place and a turn |
-| Advanced Report Writer: SAP2000's logo and licence line are not put in; whether a table's numbers are written in full (SAP2000's option Unformatted, which it remembers). SAP2000's own .fmt is read and written (its default file's 261 tables go back byte for byte), but a sort is carried, not read or written, and that a report in SAP2000 follows the .fmt's decimals and alignment as ours does is not seen; named reports are the Engine's own files | C12's report of sections, texts, a picture, a cover page and a contents list, in all three kinds (2026-12-31): the same but for what is named here | One .fmt with a sort |
+| Advanced Report Writer: SAP2000's logo and licence line are not put in; whether a table's numbers are written in full (SAP2000's option Unformatted, which it remembers). SAP2000's own .fmt is read and written (its default file's 261 tables go back byte for byte), and so are its sort, its Quick, Basic and Advanced filters, the columns' order, splits and width units: SAP2000's four files of 2026-12-31 read as its form shows them, and the first, given the format of each other, is that file but for the text width and decimals of one or two word fields. Not seen: whether a report in SAP2000 follows the .fmt's decimals and alignment as ours does, a filter's value in a unit other than a length's (N and mm are assumed), and how it writes the two values of Between; named reports are the Engine's own files | C12's report of sections, texts, a picture, a cover page and a contents list, in all three kinds (2026-12-31): the same but for what is named here | One report made in SAP2000 with a .fmt of its own |
 | Access files (.mdb, .accdb) of the tables, in SAP2000's and ETABS's Import and Export, Automatic Tabular Output and the Advanced Report Writer: written and read by the Engine itself (JetFile.cs), each field a double, a whole number or text as SAP2000's own export has it (access-fields-sap2000.txt; ETABS's by the same rule) | The format, checked with two other readers of Access files (Jackcess, mdbtools) on 403 tables with 70,404 rows, 2026-12-31. SAP2000's own export of the same day: all 119 tables are read, and every one of the 997 fields is written as the same kind | SAP2000 opening one of ours: it stopped with Error 91 on the first one, which had numbers as text (corrected, asked for again in CK5). ETABS's own Access export |
 
 ## SAP2000 26.3's own file (.SDB): loads, cases and objects
@@ -347,10 +352,8 @@ shell design are SAP2000's own records, their notes among them: it opened the En
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| A foundation property deleted while foundations are drawn; a drawn foundation whose every object is deleted (the Engine takes it out) | FD01 to FD04, and NPQ8 F1 for one object deleted, which keeps its entry with no place | The same model before and after each delete |
 | A hinge on a steel shape other than I, channel, double channel, tee, angle, double angle, box, pipe and plate; a circular P-M2-M3 interaction surface of the user's own | NQ1 to NQ4 (2026-12-23) and NPQ8, NPQ10 (2026-12-31: a curvature hinge of any length, a circular M2-M3 surface, a double channel), the same on the shapes they have. SAP2000 deletes a hinge with yield values from a General section and a cold formed C or Z, so the Engine refuses it there by name | One of each |
-| A field of something the model has changed alone, where no save shows that one field changed (the save names each one). SAP2000 opened and kept 182 of them, in 35 tables, on 2026-12-24 (NP5): those are proven | The place SAP2000's own files read it from; only that value changes when the file is read back | The field changed in its form, OK, save |
-| A Sumitomo damper's damping fluctuation coefficient other than 1 | SC3d and SC4b (SAP2000's table import drops the coefficient) | One damper with a coefficient of 1.2, saved |
+| A field of something the model has changed alone, where no save shows that one field changed (the save names each one) | SAP2000 opened, kept and listed 446 of them: 182 on 2026-12-24 (NP5) and 264 on 2026-12-31 (NPQ13), every one that our files have and one place holds. Left are fields no file of ours has, and a named release's other ends and a plane section's incompatible modes, corrected after NPQ13 | The field changed in its form, OK, save |
 | A tube's shear areas with a corner radius: up to 3.5% off, and up to half where a corner ends on one of the 100 slices. An angle's plastic modulus about 2 with a fillet: up to 4.3% off. A channel's torsion constant with a fillet and a web thicker than its flanges: up to 1.8% under | 161 tubes, 180 angles and 341 channels made by SAP2000 26.3 (2026-12-31), whose other values are the same; the Engine's Run has SAP2000 work it out itself before the analysis, so results are on SAP2000's own value | The rule SAP2000 has for these |
 | A frame's concrete design overwrites (ACI 318-19), changed or set back to the program | w006 to w008 for the values set; the program's own as a new frame of Model-B has them (N01 to N04) | Each overwrite set, then cleared, saved |
 | SAP2000's design codes: the form offers the 62 of SAP2000 26.3's own Design Code lists (pictures of 2026-12-31) and refuses the others by name. A model that has one of the six SAP2000 opens under another code (Chinese 2010 and AASHTO Concrete 07 concrete; AASHTO LRFD 2007 and 2020, Chinese 2010 and 2018 steel) keeps it: the Engine's Run sets it again, before and after every table it puts in, and asks for no design table SAP2000 does not list | SAP2000 26.3 took each of the six again and designed by it (COD and COD2, 2026-12-31). It goes back to the code it opened with when any table is applied, and lists 10 tables only once a design table it has not got was asked for | A Run of a model with AASHTO LRFD 2007 or 2020 |
@@ -472,7 +475,8 @@ A thickness by joint pattern is proven too: SAP2000 26.3 opened the Engine's fil
 Some values SAP2000's forms have no box for, or only beside a choice. The Engine sets them the way SAP2000's user does and the save says what
 else changed (Ahmed 2026-12-24). SAP2000 26.3 opened the Engine's files of these on 2026-12-31 (NPQ2), saved them and exported each as given: a
 load case started from a linear static case (its nonlinear copy), a vehicle's class with a factor, a shell section's material angle (17 and -31), an
-X grid line's bubble at the start, a joint made special, and the automatic combinations of steel and of concrete turned off. None is left.
+X grid line's bubble at the start, a joint made special, and the automatic combinations of steel and of concrete turned off.
+Output stations by the other rule are proven too, each way (NPQ12, 2026-12-31).
 
 A shear modulus typed gives Poisson's ratio, the Von Mises yield stress the material's own strength, and a load's distance along the frame its
 relative distance: values proven on their own.
@@ -484,12 +488,12 @@ Area, inertias, moduli, radii, and an I's torsion and warping constants are SAP2
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| Section Designer: a turned double angle: its torsion constant | The upright one's, as a turned tube, plate, polygon, sector and segment hardly change theirs (at most 1.1%). SAP2000 made these turned 0, 20, 45 and 90 degrees (NPQ10 SD, 2026-12-31): a polygon's, a sector's and a segment's are within 0.25% of SAP2000's, a plate's within 1.1%, a tube's within 0.5%. Every other shape and arrangement of SDS1 to SDS3 and U04 to U07 drawn again gives SAP2000's own record | One turned double angle |
+| Section Designer: a turned double angle's torsion constant | SAP2000 made one turned 0, 20, 45 and 90 degrees (NPQ12 SD, 2026-12-31): the rest is the same and the constant is the upright one's, 0.3% under SAP2000's upright and 0.8 to 2.1% under turned; the Engine's Run has SAP2000 work it out itself before the analysis. Every other shape and arrangement of SDS1 to SDS3, U04 to U07 and NPQ10 is SAP2000's own or within 1.1% | The rule SAP2000 has for these |
 | A trapezoid's torsion constant, on sizes whose mesh cuts a corner off (27 of the 40) | ETABS's mesh rule: SAP2000's own value on the other 13, up to 0.7% off on these; the Engine's Run has SAP2000 work it out itself before the analysis, so results are on SAP2000's own value | How SAP2000 meshes such a corner |
 | A trapezoid's shear areas | Read off SAP2000's saves between their proportions: within 0.014%; the Engine's Run has SAP2000 work it out itself before the analysis, so results are on SAP2000's own value | Trapezoids of more proportions |
 | A steel I, tee, channel or angle whose fillet ends on one of the 100 lines SAP2000 slices the depth at: its shear area along 2 | SAP2000's outline rule, against 1,562 sections SAP2000 26.3 made (2026-12-31): up to 1.7% off on an I, 3% on a tee; on channels and angles SAP2000's own value jumps by up to half; the Engine's Run has SAP2000 work it out itself before the analysis, so results are on SAP2000's own value | Nothing more: 166 channels show that the jump follows the last digit of SAP2000's own sums |
 | A steel I with a fillet radius and flanges of two sizes: its shear area along 2 | The same rule: 38 of 218 over 0.1% off, 1.1% at most; the Engine's Run has SAP2000 work it out itself before the analysis, so results are on SAP2000's own value | How SAP2000 cuts the outline into triangles |
-| A fillet radius in a model in centimetres or feet, over 0.8 inches in one in inches, or of a tube in inches | The rule of the metre, the millimetre and the inch, each of which SAP2000 has its own number of chords for (Q02 and Q04 of 2026-12-31: areas, inertias, moduli and torsion the same) | One made in a model in each |
+| A steel shape's fillet radius between 0.8 and 1.6 inches, in a model in inches or feet | Metres, millimetres and centimetres are SAP2000's own, and so are tubes in every unit (Q02, Q04 and NPQ12 U1 to U3, 2026-12-31). In inches and feet 0.8 has 3 chords, 1.06 has 4 and 1.57 has 6 | A growing fillet in each unit (NPQ14) |
 
 ## SAP2000 26.3's cold formed sections (.SDB)
 
@@ -499,13 +503,11 @@ The eight shapes (C, Z, L, Hat, Box, Pipe, I and T) are written with SAP2000's o
 | What | Built from | What a save would show |
 | --- | --- | --- |
 | A Cold Formed Z whose lips are not at 90 degrees: its warping constant | The middle line's own, which is SAP2000's at 90 degrees; on the sloped ones SAP2000 saved it is 0.03 to 1% off, by a rule not found; the Engine's Run has SAP2000 work it out itself before the analysis, so results are on SAP2000's own value | The rule SAP2000 has |
-| A Cold Formed Hat with Include Shear Center Offset in Analysis unticked | A steel channel's tick (P5), the same field of the same record; a C came back as written (2026-12-31) | One unticked |
 
 ### Load patterns, kept in the .SDB (run on Model-B, 2026-12-23)
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| Notional load patterns | A Live or Other pattern of the file, with the API's number for the type (12), as the Snow, Temperature and Roof Live ones SAP2000 kept have theirs | One with its load case: the case's design type and action |
 
 ### Definitions SAP2000 has and no save used until 2026-12-31
 
@@ -523,7 +525,6 @@ the Resultant one too (0.123 asked, 0.03898773 the largest: every joint moved 3.
 
 | What | What would show it |
 | --- | --- |
-| GL2000's last two values | One concrete with those values changed, saved by SAP2000. Its tables did not take them |
 | A Highway Curve in plan is drawn as an arc at the corner, where SAP2000's own points are wrong (it saved numbers that are none, 2026-12-31); a circular arc has fewer points than SAP2000 draws, on the same arc; a Highway Curve in elevation given a radius | The twelve saves of one line of each kind: eight the same point for point | None: SAP2000 kept the Engine's points as they were when it saved the file again |
 
 **Still beside the file** (`<name>.sdb.not-proven.json`): the number SAP2000 gives to the word is not known, and a wrong number once closed SAP2000. The
@@ -707,17 +708,16 @@ byte for byte (`EdbFunctionCodesTests`). What they do not show:
 
 | What | Written from | What would prove it |
 | --- | --- | --- |
-| Italian NTC: the words EH, EV and DV of the .e2k and its site OPTION USER; the limit states SLO and SLC, the use classes I, III and IV; the 3274's elastic vertical | DH, LAT/LONG and ISLAND, SLD and SLV, class II and the elastic horizontal of U5, and the lists' order | One such function saved by ETABS |
 
 ETABS's saves of 2026-12-31 (NPZ11, U1 to U7, 62 functions, and its form's TSC-2018, F09) added a site by latitude and longitude, zip code or island, a site class F with its
 coefficients, Eurocode 8 for every ground of Norway and Portugal, for Malaysia's three territories and for Other, the Italian 3274's elastic levels, the zone User of
 KDS 41 17 00 and SNiP's soils IA and IB. The Engine reads each with ETABS's values, writes it the same and words it in the .e2k as ETABS does. A file with a zip code or an island did
 not open in the Engine before. ETABS looks Ss and S1 (ag, F0 and Tc*) of a place up in data of its own, which the Engine has not: the form asks for them. ETABS's own .e2k export stops
-at a Eurocode function of Other and at an Italian one with ag, F0 and Tc* given, so the Engine's has their points there. Choices ETABS does not have are out of its forms: the 3274's SLD, Mexico CFE-2008's I 0.9 and 0.7, Peru 2014's A1 and
+at a Eurocode function of Other or an Italian one with ag, F0 and Tc* given that its table made, not at its form's (FORMS7): the Engine fills in what the form does. Choices ETABS does not have are out of its forms: the 3274's SLD, Mexico CFE-2008's I 0.9 and 0.7, Peru 2014's A1 and
 A2, Venezuela's 0.65 and 0.85, TSC-2018's ZF. ETABS's own table names the zone of a KDS function one line too far down (I as II, II as User): its file is right.
 
 ETABS's saves NPZ14 and its forms' FORMS6 of 2026-12-31 added the rest: R, D and I of TSC-2018 and its vertical spectrum, Malaysia's grounds C and E (its form's functions export,
-its table's do not: the table leaves the soil depth out, which the Engine fills in), SNiP's soil IA and its vertical spectrum, and the .e2k's own words of KBC 2009, Mexico CFE-93 and NTC-2004,
+its table's do not: the table leaves the soil depth out, which the Engine fills in; with its tick for a deposit of more than 30 m, every ground: FORMS7 and NPZ15), SNiP's soil IA and its vertical spectrum, and the .e2k's own words of KBC 2009, Mexico CFE-93 and NTC-2004,
 NBCC 95 to 2025, NEHRP 97 and NZS 1170. The curves of these are in `tests/fixtures/etabs-spectrum-points.txt`. SNiP's vertical spectrum is as ETABS works it: 2.25 agv/q with agv 0.8 or 0.9, whatever
 ag is. ETABS has no vertical spectrum of ASCE 7-22, so the form offers none. ETABS's .e2k has no direction for TSC-2018 and reads a vertical one back as horizontal: the Engine's has its points.
 
@@ -747,7 +747,6 @@ a joint, a cable, a link and two solids, locked and not, have the rows, words an
 | A composite beam's Consider Axial Force and Magnify Moments, Lx, Ly and Lz: shown, not changed, as ETABS's table has no column for them | | A save with each changed |
 | Rows of a bracing or vibration choice other than the pictured one (Length Specified; criteria other than Walking) | The table's columns | A picture of each choice |
 | A support line on layer Other (A and B are ETABS's own records, 2026-12-31) | The number 0, as ETABS's design strip and slab rebar on Other have it | A save with a support line on Other |
-| Slab rebar counted by spacing: the words "Maximum Bar Spacing" | ETABS's table (Max Spacing) | A picture of one |
 | A strain gauge, slab panel, support line or slab rebar given another unique name: made again under it, with a GUID of its own | | |
 | A link given another unique name (the record's name alone changes) | | ETABS opens such a file (CLICKS2 line 7 has ETABS's own) |
 | Slab Information: the rows under Property Modifiers, Joint Offsets, Thickness Overwrites, Floor Meshing Options, Edge Releases and Groups, and the words of a value other than the default | The items of the Assign forms | Pictures with each one open, and with a value given |
@@ -765,16 +764,13 @@ value no save holds:
 | SAFE (proven in ETABS 2026-12-31, but for the notes and colour): a line or area spring's nonlinear options, colour and notes | A point spring's | A save with each |
 | SAFE: bar sizes of quick cracking, least compression ratio | ETABS 23.2's file with 16 and 20 | A SAFE save with other sizes |
 | SAFE: grid systems, reference points, uniform load sets, dimension lines, the order of load cases | ETABS's records | One of each |
-| The automatic combinations of a shell design request, greyed (its notes are proven: SAP2000 26.3 opened the Engine's file and kept them, 2026-12-31) | SAP2000 26.3's pictures of 2026-12-31 show the form it opens from, laid out as pictured | A SAP2000 save with one load case moved |
 | SAP2000's Virtual Work Diagram: the numbers of areas, which the Engine does not give (so Relative is of the largest frame, and SAP2000's of the largest of all), and more than one digit of the frames' (the forms, the title and the frames' numbers are SAP2000's own, 2026-12-31: FC1, FC2 and FB1 of DEAD/DEAD read 0.0009, 0.0009 and 0.0002 in its picture and are 0.00088, 0.00092 and 0.00023 here) | The work per volume: one case's forces times the strains of the other's, summed along the frame, over area times length | The same picture in newtons, with an area's number (CK-forms2) |
-| SAP2000's analysis options: the hinges' damping other than Tangent Stiffness and its mixed fraction (memory-mapped files No, the process of its own and the number of parallel cores are proven, F04 and Q07 of 2026-12-31) | The same record in ETABS 23.2's file, whose other fields stand in the same order; the rest is proven by SAP2000's own saves (sap-vars v001 to v013) | A save with each set |
 
 Not in the program's own file:
 
 | What | Where it goes |
 | --- | --- |
-| The composite shear wall, the brace with restrained buckling, the standard joist, the tee, double angle, double channel, rod and custom joist the Engine makes in the .EDB: ETABS's own shapes since 2026-12-31, not opened in ETABS yet. A brace's own force-deformation values and a joist's own capacities | Every byte of each record compared with ETABS's own record of the same section (F22, F23 and SHAPES), areas, inertias and moduli the same, torsion within 0.4% (a custom joist's 2%), shear areas within 0.5%. All other shapes were opened by ETABS, which kept every value but a precast one's torsion constant (1% more) (NPZ9 to NPZ13) | NPZ15, step S |
-| A joist section of Design Type Envelope made in the Engine: the one shape left on a stand-in | In the .EDB as a General section of the same properties, with the form's sizes in File > Comments and Log; the Run puts the joist in through ETABS's own table (proven 2026-12-30) | An Envelope joist saved by ETABS (NPZ15, step J) |
+| A custom joist whose top chord is two channels and whose bottom chord is two angles: its two plastic moduli and the height of its plastic axis | ETABS's own redrawn record of one such joist (NPZ16's E-JCL, 2026-12-31) says 0 for the three, of another (NPZ15's E-CJ2) the true ones; the Engine writes the true ones for both. No analysis uses them. All else of the seven chord pairs is ETABS's: areas, inertias and elastic moduli the same, torsion within 1.2%, shear areas within 1% | What makes ETABS stop at 0 |
 
 ## SAFE's forms beside its pictures (2026-12-30)
 
@@ -814,5 +810,4 @@ follows is in no picture, save or table:
 | Shell contours when joints are not averaged; design components other than As, Asw, the spacing and Crack Phi | The averaged picture and the table's fields | A picture of each |
 | Joists and composite beams told apart in the Design submenus | The section's own shape and name | A model with both, each menu open |
 | Drawing Sheet Setup: what Folio, Legal, Tabloid, A3 to A0, ANSI E picked again and ANSI Architectural B to E1 set; whether a Metric (ISO) sheet's sizes are in inches in the file | Letter, A4, ANSI A to D and the title block of Architectural A are as pictured (2026-12-31). The others get the published width and height of the size and leave margins and text as they were; the Engine keeps inches, as for the other types | A picture of the form at each of these sizes, and a file saved with A4 |
-| Concrete slab preferences of codes other than ACI 318, BS 8110-97, CSA A23.3-19, Eurocode 2-2004 and AS 3600-2018 (these are as pictured, 2026-12-31): the factors a new model starts with | The factors as SAFE's files hold them for the same code and edition; the four pictured codes agree with those | A picture of each code's Factors tab |
 | The CSI Calculator: the key that opens it, its functions, its View and Edit menus | One picture of the form. In Drawing Sheet Setup, Shift+Enter pressed OK and opened nothing (ETABS 23.2, 2026-12-31), so the Engine opens it only in a number cell of the design grids | A picture of each menu open, and the key |

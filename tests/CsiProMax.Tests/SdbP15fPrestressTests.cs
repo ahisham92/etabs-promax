@@ -48,8 +48,8 @@ static class SdbP15fPrestressTests
         var mc = mine.Field("LoadCases")!.Items!; var sc = sap.Field("LoadCases")!.Items!;
         if (mc.Count != 13 || sc[12].Field("Name")!.Text != "CPM-PT8") throw new Exception($"writer {mc.Count} cases, SAP2000's 13th {sc[12].Field("Name")!.Text}");
         mc[12].Field("Guid")!.Bytes = sc[12].Field("Guid")!.Bytes;
-        // The lane P16a added after the pattern gave every case one lane factor (fields 20, 21): taken from P16a.
-        foreach (var f in new[] { 20, 21 }) mc[12].Items![f] = sc[12].Items![f];
+        // The lane P16a added after the pattern gave every case one lane factor: taken from P16a.
+        foreach (var f in new[] { "NumLaneFactors", "LaneFactors" }) mc[12].Items![mc[12].Items!.FindIndex(x => x.Name == f)] = sc[12].Field(f)!;
         void Same(string what, Value a, Value b)
         {
             var x = Bytes(a); var y = Bytes(b);

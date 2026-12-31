@@ -44,6 +44,27 @@ static class SpectrumFormCurveTests
             if (Node(js, fixture) is { } output) Check(output == "ok", output);
         });
 
+        yield return ("shell request form: the automatic combinations are the ones SAP2000's own form makes, in its order, with its notes and factors", () =>
+        {
+            var root = SourceText.Root();
+            var html = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Viewer/viewer.html"));
+            int a0 = html.IndexOf("const sapShellDead = ", StringComparison.Ordinal), a1 = html.IndexOf("// Create Automatic Design Load Combination Data (SAP2000", StringComparison.Ordinal);
+            Check(a0 > 0 && a1 > a0, "the rule is where this test reads it");
+            var js = html[a0..a1] + """
+                const lines = require("fs").readFileSync(process.argv[2], "utf8").split(/\r?\n/).filter(l => l && l[0] !== "#").map(l => l.split("|")), bad = []; let count = 0;
+                for (const [request, , said] of lines.filter(l => l[1] === "cases")) {
+                  const cases = said.split("; ").map((x, at) => { const [name, kind, type] = x.split(","); return {name, kind, type, at}; });
+                  const theirs = lines.filter(l => l[0] === request && l[1] !== "cases").map(l => l[2] + " | " + l[3]), ours = sapCodeCombos("Eurocode 2-2004", [...cases].reverse().filter(sapCombosTake)).map(m => m.notes + " | " + m.cases.map(c => c.case + "*" + c.factor).join(" "));
+                  count += theirs.length; for (let i = 0; i < Math.max(theirs.length, ours.length); i++) if (theirs[i] !== ours[i]) bad.push(request + " " + (i + 1) + ": " + ours[i] + ", SAP2000 " + theirs[i]);
+                  if (sapCodeCombos("ACI 350-20", cases).length) bad.push("ACI 350-20 has some");
+                }
+                const all = lines.find(l => l[0] === "RI" && l[1] === "cases")[2].split("; ").map(x => { const [name, kind, type] = x.split(","); return {name, kind, type}; }), listed = all.filter(sapCombosTake).map(c => c.name).join();
+                if (listed !== "DEAD,Live,Q-SD,Q-RL,Q-LR,Q-SN,Q-W1,Q-W2,Q-E1,Q-E2,Q-SPEC") bad.push("the form lists " + listed); // its pictures: no nonlinear, multistep or time history case
+                console.log(bad.length ? bad.length + " of " + count + ": " + bad.slice(0, 8).join("; ") : count > 130 ? "ok" : "only " + count);
+                """;
+            if (Node(js, Path.Combine(root, "tests/fixtures/sap-shell-combos.txt")) is { } output) Check(output == "ok", output);
+        });
+
         yield return ("spectrum forms: what each list's choice gives goes into ETABS's file as its code's function, but for the ones named here", () =>
         {
             // Every form as it opens, then with each other choice of each of its lists, as the form's OK gives its values.
