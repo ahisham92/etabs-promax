@@ -106,7 +106,7 @@ public static class SapDesignAtRun
                 if (SapDesign.NoLonger(kind, code) || CodeIn(link, api) is not { } has || SameCode(kind, has, want)) continue;
                 again.Add(kind);
                 var taken = (bool)link.Raw($"set the {kind.ToLowerInvariant()} design code to {want}", m => Convert.ToInt32(Design(m, api).SetCode(want)) == 0)! && CodeIn(link, api) is { } now && SameCode(kind, now, want);
-                said.Add(taken ? $"{program} had opened the {kind.ToLowerInvariant()} design code as {(has.Length > 0 ? has : "none")}; it is set to {want} again, with its preferences and overwrites."
+                said.Add(taken ? $"{program} had opened the {kind.ToLowerInvariant()} design code as {(has.Length > 0 ? has : "none")}; it is set to {want} again, and the model's settings for it are put in after that."
                     : $"{program} opened the {kind.ToLowerInvariant()} design code as {(has.Length > 0 ? has : "none")} and did not take {want}: set it there before you use its design results.");
                 if (!taken) again.Remove(kind);
             }
@@ -201,23 +201,33 @@ public static class SapDesignAtRun
     internal static bool Expected(Exception ex) => ex is EtabsException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or System.Runtime.InteropServices.COMException;
     internal static string NotIn(ICsiLink link, Exception ex) => $"The settings kept beside the file did not go into {link.Program.Name}: {ex.Message}";
 
-    static void Put(ICsiLink link, List<SapKept.Item> items, List<string> said, Action? keep = null)
+    internal static void Put(ICsiLink link, List<SapKept.Item> items, List<string> said, Action? keep = null)
     {
         if (items.Count == 0) return;
         var program = link.Program.Name;
         var names = link.Tables();
         var missed = new List<SapKept.Item>();
         var why = new List<string>();
-        foreach (var group in items.GroupBy(i => i.Table))
+        foreach (var group in items.GroupBy(i => i.Table).ToList())
         {
             keep?.Invoke();
             if (names.FirstOrDefault(t => Plain(t.Name) == Plain(group.Key) || Plain(t.Key) == Plain(group.Key)) is not { } table) { missed.AddRange(group); why.Add($"{program} has no table {group.Key}"); continue; }
+            // Whatever gives it other preferences of these codes, SAP2000 26.3 puts its own back when the code is set, and any table applied takes the code off: the tables, the API and the
+            // file were all tried (COD5 and COD6, 2026-12-31). So they are not sent, and those that differ are named; the overwrites stay.
+            if (OpensAsNone.Any(c => Plain(group.Key) == Plain(SapDesign.Table('P', "Steel", c))))
+            {
+                var differ = Missing(Rows(link, table.Key), [.. group]);
+                items = [.. items.Except(group)];
+                if (differ.Count > 0) said.Add($"{program} did not keep these preferences, as it keeps none of this steel code: it designs with its own values in place of {SapKept.Names(differ)}. The overwrites are kept.");
+                continue;
+            }
             // SAP2000 stops in a box of its own after 20 errors, and nobody may be there to answer it (RMEC, 2026-12-30: 3 minutes lost, 60 times one word
             // it did not know). So each word meant for many frames is tried once first, and one it refuses is not sent for the others.
             var send = group.ToList();
             // Bracing is in the .sdb the Engine wrote (SapBracing, 2026-12-30), so only a row SAP2000 does not have goes in: sent again it could stand there twice.
             if (group.Key.StartsWith("FRAME DESIGN BRACING", StringComparison.OrdinalIgnoreCase) && Rows(link, table.Key) is { Count: > 0 } there)
                 send = [.. group.GroupBy(i => i.Object).Where(g => Missing(there, [.. g]).Count > 0).SelectMany(g => g)];
+            if (send.Count == 0) continue; // every bracing is there already: taking the first of none stopped all that came after it (CODE3's Run, 2026-12-31)
             // A code's preferences are one row: what SAP2000 shows already is not sent, because applying the table can change the code itself (COD, 2026-12-31).
             if (send[..1] is [{ WholeRow: false, Key.Length: 0 }]) send = Missing(Rows(link, table.Key), send);
             if (send.Count == 0) continue;
