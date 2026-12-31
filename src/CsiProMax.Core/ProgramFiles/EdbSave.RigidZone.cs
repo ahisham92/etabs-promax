@@ -33,6 +33,14 @@ public static partial class EdbSave
         }
     }
 
+    // A new section starts as a copy of one of the file's, which may have it on (QL and QT beside the circle QC, 2026-12-31).
+    static void NewRigidZonesOff(StructuralModel was, StructuralModel target, List<(string What, Action<EdbEdits> Step)> plan)
+    {
+        if (!was.FrameSections.Exists(RigidZoneOn)) return;
+        foreach (var name in target.FrameSections.Where(f => RigidZoneShape(f) && !RigidZoneOn(f) && was.FrameSections.All(w => w.Name != f.Name)).Select(f => f.Name).ToList())
+            plan.Add(($"frame section {name}: automatic rigid zone No", e => { if (e.FrameRigidZone(name) == true) e.SetFrameRigidZone(name, false); }));
+    }
+
     static IEnumerable<string> RigidZoneDifferences(StructuralModel target, byte[] written) =>
         target.FrameSections.Exists(RigidZoneOn)
             ? RigidZonesChanged(target, ProgramModel.Open(ProgramFile.Read(written))).Select(x => $"frame section {x.Name}: the file's automatic rigid zone is not the Engine's {(x.On ? "Yes" : "No")}") : [];
@@ -51,6 +59,8 @@ public sealed partial class EdbEdits
     /// <summary>Whether a frame section has its automatic rigid zone on; null where the file has no such section or no place for it.</summary>
     internal static bool? FrameRigidZoneOf(ProgramModel model, string name) =>
         model.Section(PropertiesSection).Field("FrameSections")?.Items?.FirstOrDefault(s => s.Field("Name")?.Text == name) is { } s && RigidZoneTick(s) is { } tick ? tick.Number != 0 : null;
+
+    internal bool? FrameRigidZone(string name) => FrameRigidZoneOf(Model, name);
 
     internal void SetFrameRigidZone(string name, bool on)
     {

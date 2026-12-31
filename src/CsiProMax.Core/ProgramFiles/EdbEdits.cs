@@ -296,7 +296,9 @@ public sealed partial class EdbEdits
         var points = List(BaysSection, PointNameList, "plan points");
         var stories = Stories();
         int bottom = StoryAt(stories, zBottom), top = StoryAt(stories, zTop);
-        if (top != bottom - 1) throw Refused("a column over more or less than one story; the series added one from a level to the next");
+        // One over several stories has their number in its bay (F01 and F04, ETABS 23.2's own drawing, 2026-12-31).
+        var over = bottom - top;
+        if (over < 1) throw Refused("a column that does not go up");
         // A plan point there already (a column stacked on one this save added, a template's column line) is shared: a
         // joint already on either level is the column's end, and a column bay on the point is its bay.
         var existing = PointAt(points, x, y);
@@ -371,7 +373,7 @@ public sealed partial class EdbEdits
             point = AppendPoint(points, x, y, PointName(points));
             points[point - 1].Field("Selected")!.Number = 1;
         }
-        var bayAt = existing is null ? 0 : columnBays.FindIndex(b => Is(b, "LineBay", 1) && b.Items![4].Number == point && b.Items[5].Number == point && b.Items[6].Number == 1) + 1;
+        var bayAt = existing is null ? 0 : columnBays.FindIndex(b => Is(b, "LineBay", 1) && b.Items![4].Number == point && b.Items[5].Number == point && b.Items[6].Number == over) + 1;
         if (bayAt > 0 && !secondOnLine && frames.Any(f => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FBay].Number == bayAt && f.Items[FStory].Number == top))
             throw Refused($"a second column at plan point {existing!.Field("Name")!.Text} on the same story, which is there already");
         if (bayAt > 0)
@@ -386,6 +388,7 @@ public sealed partial class EdbEdits
             SetText(bay.Items![1], BayLabel(columnBays, "C"));
             bay.Items[4].Number = point;
             bay.Items[5].Number = point;
+            bay.Items[6].Number = over;
             bay.Field("Selected")!.Number = 1;
             columnBays.Add(bay);
             bayAt = columnBays.Count;
@@ -986,7 +989,7 @@ public sealed partial class EdbEdits
         }
         else if (sloped) { }
         else if (c[0].Point != c[3].Point || c[1].Point != c[2].Point || c[0].Point == c[1].Point || c[0].Story != c[1].Story || c[2].Story != c[3].Story
-            || c[2].Story != c[0].Story - 1 || c[0].Z != c[1].Z || c[2].Z != c[3].Z)
+            || c[2].Story >= c[0].Story || c[0].Z != c[1].Z || c[2].Z != c[3].Z)
         {
             // A piece of a wall (Divide Walls for Openings), as ETABS 23.2 saved R37: bottom, bottom, top, top, a corner
             // between levels on a plan point of its own below its story's level, the bottom on that story or the one under.
@@ -1025,7 +1028,7 @@ public sealed partial class EdbEdits
             && Enumerable.Range(0, 4).All(k => bp[k].Number == c[k].Point && bd[k].Number == c[k].Story - c[2].Story))
             : bays.Items.FindIndex(b => Is(b, "AreaBay", 1) && b.Items![5].Items is { Count: 4 } bp && b.Items[6].Items is { Count: 4 } bd
             && bp[0].Number == c[0].Point && bp[1].Number == c[1].Point && bp[2].Number == c[1].Point && bp[3].Number == c[0].Point
-            && bd[0].Number == 1 && bd[1].Number == 1 && bd[2].Number == 0 && bd[3].Number == 0);
+            && bd[0].Number == c[0].Story - c[2].Story && bd[1].Number == bd[0].Number && bd[2].Number == 0 && bd[3].Number == 0);
         if (shared < 0 && !opening && !piece && bays.Items.Any(b => Is(b, "AreaBay", 1) && b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals([c[0].Point, c[1].Point])))
             throw Refused("a wall drawn the other way over a wall bay that exists already");
         if (shared >= 0)
@@ -1045,7 +1048,7 @@ public sealed partial class EdbEdits
             bay.Field("Selected")!.Number = 1;
             bay.Field("NumPoints")!.Number = 4;
             b[5].Items = (opening || piece || sloped ? c.Select(x => x.Point) : new[] { c[0].Point, c[1].Point, c[1].Point, c[0].Point }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
-            b[6].Items = (opening ? new long[] { 0, 0, 0, 0 } : piece ? c.Select(x => x.Story - c[2].Story).ToArray() : new long[] { 1, 1, 0, 0 }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+            b[6].Items = (opening ? new long[] { 0, 0, 0, 0 } : piece ? c.Select(x => x.Story - c[2].Story).ToArray() : new long[] { c[0].Story - c[2].Story, c[1].Story - c[2].Story, 0, 0 }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
             bay.Field("PanelPointI")!.Number = opening ? 0 : c[0].Point;
             bay.Field("PanelPointJ")!.Number = opening ? 0 : c[1].Point;
             bays.Items.Add(bay);

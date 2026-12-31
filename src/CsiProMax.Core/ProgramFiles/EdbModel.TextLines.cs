@@ -40,6 +40,23 @@ public static partial class EdbModel
                     openings.AddRange(holes.Select((h, k) => TextLine([.. head, "OPENINGNUM", N(k + 1), "RLOC", N(D(h, 2)), "ECCENTRICITY", N(D(h, 5)), "ISCIRCULAR", Q(I(h, 6) != 0 ? "Yes" : "No"),
                         "LENGTH", N(D(h, 3)), "HEIGHT", N(D(h, 4)), "ISREINFORCED", Q(I(h, 7) != 0 ? "Yes" : "No"), "REINFWIDTH", N(D(h, 10)), "REINFTHICKNESS", N(D(h, 9))])));
                 }
+            // The offsets of an area's corners: the system, then a line per corner that has any (F06, 2026-12-31).
+            var offsets = new List<string>();
+            foreach (var shell in s4 is null ? [] : Records(s4, 2))
+                if (EdbEdits.AreaOffsetsOf(shell) is { Offsets: { Count: > 0 } corners } given)
+                {
+                    string[] head = [Q(AreaName(shell)), Q(Story(shell.Field("Story")!.Number))];
+                    offsets.Add(TextLine(["AREAJOINTOFFSETCSYS", .. head, Q(given.Local ? "Local" : "Global")]));
+                    offsets.AddRange(corners.Select(c => TextLine(["AREAJOINTOFFSETDATA", .. head, N(c.Key), .. c.Value.Select(v => N(v))])));
+                }
+            if (offsets.Count > 0) all.Add(new("$ " + E2kSections.AreaAssigns, "", After: offsets));
+            // The program's own group All has no line of its own, only the designs it is for (Q05, 2026-12-31).
+            if (AllRecords(s7).FirstOrDefault(r => r.Class == "Group" && r.Field("Name")?.Text is { } g && g.Equals("All", StringComparison.OrdinalIgnoreCase)) is { } whole)
+            {
+                var uses = new[] { ("SteelDesign", "STEELDESIGN"), ("ConcreteDesign", "CONCRETEDESIGN"), ("CompositeDesign", "COMPOSITEDESIGN") }
+                    .Where(u => whole.Field(u.Item1) is { Number: not 0 }).Select(u => TextLine(["GROUP", Q("All"), u.Item2])).ToList();
+                if (uses.Count > 0) all.Add(new("$ GROUPS", "", After: uses));
+            }
             if (openings.Count > 0) all.Add(new("$ " + E2kSections.LineAssigns, "", After: openings));
             if (UserJoints.Count > 0) all.Add(new("$ " + E2kSections.PointAssigns, "", After: UserJoints));
             // A composite beam's effective width as ETABS works it out: left unsaid beside the beam's other overwrites, ETABS reads the text as one beam each side (DS04, 2026-12-31).

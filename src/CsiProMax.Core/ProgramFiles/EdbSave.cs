@@ -503,6 +503,7 @@ public static partial class EdbSave
         MaterialRowsPlan(before, planned, file, plan, edits);
         AutoSelectPlan(planned, file, plan, edits, refused);
         RigidZonePlan(planned, file, plan, edits); // EdbSave.RigidZone.cs
+        NewRigidZonesOff(before, target, plan);
         if (safe20 || safe227 || target.Target == ProgramOptions.Etabs) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value, springRenames, beams: false)) { plan.Add(step); edits.Add(step.What); }
         SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
@@ -2094,14 +2095,15 @@ public static partial class EdbSave
             var si = StoryIndex(a.Story);
             var (lab, story) = (a.Label, a.Story);
             planned.Add(("frame", lab, story));
-            if (line.Kind == LineKind.Column && line.PointI == line.PointJ && line.StoriesBelowI == 1 && si > 0 && now.Point(line.PointI) is { } p)
+            if (line.Kind == LineKind.Column && line.PointI == line.PointJ && line.StoriesBelowI >= 1 && (line.StoriesBelowI == 1 || !(names.Safe20 || names.Safe227)) && si >= line.StoriesBelowI && now.Point(line.PointI) is { } p)
             {
-                var (zb, zt) = (now.Elevation(si - 1), now.Elevation(si));
+                var foot = si - line.StoriesBelowI;
+                var (zb, zt) = (now.Elevation(foot), now.Elevation(si));
                 var pointName = was.Point(p.Name) is null ? p.Name : null;
-                var below = now.Stories[si - 1].Name;
+                var below = now.Stories[foot].Name;
                 // ETABS gives a new base joint the pinned restraint (R02); a copy (Replicate radial or mirror of a column
                 // standing on the base) keeps what the Engine gave it, free or otherwise, and its local axis angle.
-                var baseRestraint = si - 1 == 0 ? (now.PointAssigns.Find(x => x.Point == p.Name && x.Story == below)?.Restraint ?? "") : null;
+                var baseRestraint = foot == 0 ? (now.PointAssigns.Find(x => x.Point == p.Name && x.Story == below)?.Restraint ?? "") : null;
                 var angle = Number(a.Extra, "ANG") ?? 0;
                 Do($"{label}: {section}", e =>
                 {
@@ -2176,12 +2178,12 @@ public static partial class EdbSave
             // its level (DZ): its joints are added first where the file has none.
             // A column inside one story between two points (a vertical member drawn as a brace, kept as ETABS keeps it, R32)
             // goes the same way: the writer makes a vertical one a column.
-            if ((line.Kind == LineKind.Brace || line.Kind == LineKind.Column && (line.StoriesBelowI == 0 && line.PointI != line.PointJ || line.StoriesBelowI > 1 && (names.Safe20 || names.Safe227))) && line.StoriesBelowI >= 0 && si - line.StoriesBelowI >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
+            if ((line.Kind == LineKind.Brace || line.Kind == LineKind.Column && (line.PointI != line.PointJ || line.StoriesBelowI > 1)) && line.StoriesBelowI >= 0 && si - line.StoriesBelowI >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
             {
                 var below = now.Stories[si - line.StoriesBelowI].Name;
                 var (zb, zt) = (now.Elevation(si - line.StoriesBelowI), now.Elevation(si));
                 var braceAngle = Number(a.Extra, "ANG") ?? 0;
-                Do($"{label}: {section} (brace)", e =>
+                Do($"{label}: {section}{(line.Kind == LineKind.Brace ? " (brace)" : "")}", e =>
                 {
                     string End(PlanPoint p, string st, double z)
                     {
@@ -2371,7 +2373,7 @@ public static partial class EdbSave
             // A wall whose corners are not joints in the file yet (add_walls on a new story): each joint is added at its
             // own story's level on the Engine's plan point, as a floor's are above.
             // Pieces of a wall divided for its openings (R37) have corners on plan points with DZ, and their own story offsets.
-            if (joints.Any(j => j is null) && area.Kind == AreaKind.Wall && area.StoriesBelow.Count == 4 && area.StoriesBelow.All(b => b is 0 or 1) && si >= 1
+            if (joints.Any(j => j is null) && area.Kind == AreaKind.Wall && area.StoriesBelow.Count == 4 && area.StoriesBelow.All(b => b >= 0 && b <= si) && si >= 1
                 && area.PointNames.All(n => now.Point(n) is not null))
             {
                 var corners = area.PointNames.Select((n, k) => (P: now.Point(n)!, Story: now.Stories[si - area.StoriesBelow[k]].Name, Z: now.Elevation(si - area.StoriesBelow[k]))).ToList();
@@ -3095,7 +3097,7 @@ public static partial class EdbSave
         {
             var logLines = ProjectInformation.LogLines(was).Concat(ProjectInformation.LogLines(now)).Select(l => Normal(l.Trim())).Where(l => l.Length > 0).ToHashSet(StringComparer.Ordinal);
             foreach (var d in lineDiffs)
-                if (d.Split(": ", 2)[1] is var line && (line.StartsWith("PROJECTINFO ", StringComparison.Ordinal) || line.StartsWith("TITLE1 ", StringComparison.Ordinal) || logLines.Contains(line))) takenLines.Add(d);
+                if (d.Split(": ", 2)[1] is var line && (line.StartsWith("PROJECTINFO ", StringComparison.Ordinal) || line.StartsWith("TITLE1 ", StringComparison.Ordinal) || line.StartsWith("TITLE2 ", StringComparison.Ordinal) || logLines.Contains(line))) takenLines.Add(d);
         }
         bool FileHas(string word, string name) => lineKeys.Keys.Any(l => l == word + " " + name || l.StartsWith(word + " " + name + " ", StringComparison.Ordinal));
         static string Uq(string t) => E2kText.Unquote(t);

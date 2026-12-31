@@ -151,7 +151,7 @@ public static class EtabsFunctionRecords
             if (p.Column == "GroundType" && Singapore(shape, row)) continue; // WorkedOut writes it
             if (!row.TryGetValue(p.Column, out var text) || text.Length == 0)
             {
-                if (p.Column is ("Fa" or "Fv" or "Fs" or "F1") && OwnSite(shape, row) || p.Column == "Ao" && shape.Code == 21 || p.Column is ("AgvOverg" or "k" or "Tc") && shape.Code == 51) continue; // the program works them out
+                if (p.Column is ("Fa" or "Fv" or "Fs" or "F1") && OwnSite(shape, row) || p.Column == "Ao" && shape.Code == 21 || p.Column is ("AgvOverg" or "k" or "Tc") && shape.Code == 51 || p.Column is ("R" or "D" or "I") && shape.Code == 46) continue; // the program works them out
                 // One of a list or a number the form always has: left out, ETABS would open the function with another's.
                 if (!shape.LeftOut.Any(x => x.Column == p.Column) && p.Column is not ("NonlinSoil" or "Asoil" or "SpecType" or "SitePeriod" or "ConsTSite" or "PGA" or "Direction" or "Beta" or "AvgOverAg" or "DampParam")) throw new InvalidDataException($"The function has no {p.Column}.");
                 continue;
@@ -309,12 +309,14 @@ public static class EtabsFunctionRecords
             case 21: Put(run, 1028, W("Zone") switch { "1" => 0.4, "2" => 0.3, "3" => 0.2, _ => 0.1 }); break; // TSC-2007 table 2.2
             case 31 when W("Config") == "Irregular": Put(run, 1326, V("R") * 0.75); break; // table 6 of E.030, note 1
             case 51: // SNiP KR 20-02: k and Tc by the soil, agv the user's; the vertical one has its own
-                if (W("Direction") == "Vertical") { Put(run, 1334, 0.9); Put(run, 1342, 0.2); Put(run, 1350, 0.45); }
-                else Put(run, 1350, W("SoilType") == "III" ? 0.96 : 0.72);
+                // Soil IB, and 0.9 at ag 0.6 g: F09 of 2026-12-31.
+                var soil = W("SoilType");
+                if (W("Direction") == "Vertical") { Put(run, 1334, V("AgOverg") <= 0.4 + 1e-9 ? 0.8 : 0.9); Put(run, 1342, soil == "IB" ? 0.6 : 0.2); Put(run, 1350, soil switch { "IB" => 0.2, "III" => 0.35, _ => 0.45 }); }
+                else { Put(run, 1334, 0.8); Put(run, 1342, 0.45); Put(run, 1350, soil switch { "IB" => 0.48, "III" => 0.96, _ => 0.72 }); }
                 break;
             case 34 or 45 or 48 or 54 or 46 when OwnSite(shape, row):
             {
-                if (shape.Code == 45 && (V("Ss") < 0.3 || W("Depth").StartsWith('<') && W("SiteClass") is not ("SA" or "SB"))) unproven.Add($"site coefficients of {W("SiteClass")}, rock at {W("Depth")}, Ss {W("Ss")} of {shape.Table}");
+                if (shape.Code == 45 && (V("Ss") < 0.3 || W("Depth").StartsWith('<') && W("SiteClass") is not ("SA" or "SB")) && !(W("SiteClass") == "SC" && V("Ss") == 0.2)) unproven.Add($"site coefficients of {W("SiteClass")}, rock at {W("Depth")}, Ss {W("Ss")} of {shape.Table}");
                 var (fa, fv) = Site(shape.Code, W("SiteClass"), shape.Code is 48 or 54 ? V("S") : V("Ss"), shape.Code is 48 or 54 ? V("S") : V("S1"), W("S-Wave") == "Yes", W("Depth").StartsWith('<'));
                 Put(run, 743, fa); Put(run, 751, fv);
                 break;
