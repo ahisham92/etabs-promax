@@ -258,7 +258,8 @@ public sealed partial class EdbEdits
         // Only the L has it (S09).
         if (shape.Kind == SdShapes.Kind.Ell) o[3].Number = 16777216;
         o[4].Number = reference ? red : shape.Solid ? gray : 0;
-        Value One(string n) { var (v, at) = bar(n); return SdBar(v, at); }
+        // None has no size (N04 of SDN, 2026-12-31).
+        Value One(string n) { if (n.Length == 0) { var none = Blank("S_SDRebar", 2); none.Items![1].Number = -1; return none; } var (v, at) = bar(n); return SdBar(v, at); }
         static Value Whole(int n) => new() { Kind = Kind.Int32, Number = n };
         if (!reference)
         {
@@ -270,7 +271,7 @@ public sealed partial class EdbEdits
             {
                 o[15].Number = 0;
                 var bars1 = concrete ? SdMaterial(material(shape.BarMaterial)) : own;
-                if (shape.Bars.Length > 0 && shape.Kind != SdShapes.Kind.ConcretePipe) bars1.Items![3] = Named(One(shape.Bars[concrete && shape.Kind == SdShapes.Kind.Rectangle ? 3 : Array.FindIndex(shape.Bars, b => b.Length > 0)]), bars1.Items[3].Name);
+                if (shape.Bars.Length > 0 && shape.Kind != SdShapes.Kind.ConcretePipe) bars1.Items![3] = Named(One(shape.Bars[concrete && shape.Kind == SdShapes.Kind.Rectangle ? 3 : 0]), bars1.Items[3].Name);
                 o[8].Items = [bars1];
             }
         }
@@ -300,7 +301,7 @@ public sealed partial class EdbEdits
                 solid[17].Items = [.. edge.Select(e => DoubleValue(shape.Covers[e]))];
                 if (shape.Corners.Length > 0) solid[18].Items = [.. corner.Select(c => shape.Corners[c].Length > 0 ? One(shape.Corners[c]) : NoBar(0))];
                 solid[19].Items = [.. edge.Select(e => shape.Bars[e].Length > 0 ? One(shape.Bars[e]) : NoBar(-1))];
-                if (shape.Spacings.Length > 0) (solid[20].Items, solid[21].Items) = ([.. edge.Select(e => DoubleValue(shape.Spacings[e]))], [.. edge.Select(e => Whole(shape.Bars[e].Length > 0 ? 1 : 0))]);
+                if (shape.Spacings.Length > 0) (solid[20].Items, solid[21].Items) = ([.. edge.Select(e => DoubleValue(shape.Spacings[e]))], [.. edge.Select(e => Whole(shape.Bars[e].Length > 0 ? 1 : 2))]);
                 else if (shape.Kind is not (SdShapes.Kind.Circle or SdShapes.Kind.ConcretePipe)) (solid[21].Items, solid[22].Items) = (Wholes(2), [.. edge.Select(e => Whole(sides[e]))]);
                 solid[23].Number = shape.Kind == SdShapes.Kind.Wall ? 0 : all;
             }
