@@ -884,7 +884,7 @@ public static class EngineRun
                 {
                     Say("Saving the run copy to read the steel connection design");
                     window.Link.Save();
-                    if (Pack.AddConnectionsAfterRun(program, window.Link.Info().File, built.Content) is { } name) built = built with { Tables = [.. built.Tables, name] };
+                    if (Pack.AddConnectionsAfterRun(program, window.Link.Info().File, built.Content) is { Count: > 0 } names) built = built with { Tables = [.. built.Tables, .. names] };
                     else lock (Gate) { Lines.Add($"{program.Name} ran the steel connection design but its saved model holds no connection."); _short.Add("Not read: Steel Connection Design"); }
                 }
                 catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { lock (Gate) { Lines.Add("The steel connection design could not be read: " + ex.Message); _short.Add("Not read: Steel Connection Design"); } }

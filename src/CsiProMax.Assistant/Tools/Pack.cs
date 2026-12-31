@@ -922,16 +922,17 @@ public static class Pack
     internal static bool AddConnections(CsiProgram program, string modelFile, JsonObject tables, int most, List<string> notes, Action<string, string> took)
     {
         if (tables.Any(t => DesignResults.FamilyOf(t.Key) == DesignResults.Connection) || !tables.Any(t => DesignResults.FamilyOf(t.Key) == DesignResults.Steel)) return false;
-        if (DesignResults.Connections(program, modelFile, tables) is not { } found) return false;
-        tables[found.Name] = TableJson(found.Name, found.Data, most, notes, "saved model");
+        var found = DesignResults.Connections(program, modelFile, tables);
+        if (found.Count == 0) return false;
+        foreach (var (name, data) in found) tables[name] = TableJson(name, data, most, notes, "saved model");
         took(DesignResults.Connection.Key, $"the saved model ({File.GetLastWriteTime(modelFile):yyyy-MM-dd HH:mm})");
         return true;
     }
 
-    /// <summary>The same for a run that has read all else, from the copy it saved just now: the table's name, or null when the copy holds none.</summary>
-    internal static string? AddConnectionsAfterRun(CsiProgram program, string modelFile, JsonObject content)
+    /// <summary>The same for a run that has read all else, from the copy it saved just now: the names of its tables, none when the copy holds none.</summary>
+    internal static List<string> AddConnectionsAfterRun(CsiProgram program, string modelFile, JsonObject content)
     {
-        if (content["tables"] is not JsonObject tables) return null;
+        if (content["tables"] is not JsonObject tables) return [];
         var before = tables.Select(t => t.Key).ToHashSet();
         var manifest = content["manifest"] as JsonObject ?? [];
         var notes = new List<string>();
@@ -946,13 +947,13 @@ public static class Pack
                     list.Add((JsonNode)not);
                     notes.Add($"Not proven yet: {not}. The values are read from {program.Name}'s own saved model but were not yet compared with {program.Name} one by one, so check them there.");
                 }
-            })) return null;
+            })) return [];
         if (notes.Count > 0)
         {
             if (manifest["notes"] is not JsonArray all) manifest["notes"] = all = [];
             foreach (var n in notes) all.Add((JsonNode)n);
         }
-        return tables.Select(t => t.Key).First(t => !before.Contains(t));
+        return [.. tables.Select(t => t.Key).Where(t => !before.Contains(t))];
     }
 
     /// <summary>What to do in the program to have a family's results in the next pack.</summary>
