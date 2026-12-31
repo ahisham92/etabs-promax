@@ -2,7 +2,7 @@
 # of every code it took given a value of its own through its tables (PC script DS, DS00 to DS94, DSA1 to DSC2). Read by SapDesign.cs.
 # place | kind | P or O | item | type (D number, U number whose sign is not turned, I whole number, W word, S section) | block | byte | * when every other code of the kind has it there too | the codes whose save shows it
 # words | kind | P or O | code | item | the words with the numbers the saves show
-# SAP2000's saves of 2026-12-31 (PC script D9, each item set through its design API) moved AA 2015's and AA 2020's K1, B1 and B2 and showed Italian NTC 2008's, SP 63's and Chinese 2010's last items.
+# SAP2000's saves of 2026-12-31 (PC script D9, each item set through its design API) moved AA 2015's and AA 2020's K1, B1 and B2 and showed Italian NTC 2008's, SP 63's and Chinese 2010's last items. Script D9B (the same day) showed the beams' rebar and crack settings, EN 1999's Za and ACI 350-20's shell, whose CShrDes and CDurability stood in each other's place.
 # near | the same as place without its star | a place no save shows an own value at, so what is written there is named not proven: ETABS's record of the same code keeps the items in the same order, and
 #   SAP2000's own default stands there in its saves (2026-12-24, Ahmed: nothing left open). Type B: a bar, by its place in the model's list of rebar sizes. Concrete Shell: block 0 is the preferences' record, 1 the code's own
 # list | kind | code | item | the code's words in order, where SAP2000's field list (asked under another code) had another code's; the ones no save shows are ETABS 23.2's for the same code; an empty one is not known (AASHTO LRFD: the save shows the first)
@@ -1181,11 +1181,11 @@ place|Concrete Shell|P|CotTheta|D|1|44||Eurocode 2-2004
 place|Concrete Shell|P|AddTenForce|W|1|52||Eurocode 2-2004
 place|Concrete Shell|P|THDesign|W|0|0||ACI 350-20
 place|Concrete Shell|P|CotTheta|D|1|8||ACI 350-20
-near|Concrete Shell|P|CShrDes|W|1|0|ACI 350-20
-near|Concrete Shell|P|ShrDesMet|W|1|4|ACI 350-20
-near|Concrete Shell|P|AddTenForce|W|1|16|ACI 350-20
-near|Concrete Shell|P|CDurability|W|1|20|ACI 350-20
-near|Concrete|P|Zone|W|0|48|AASHTO Concrete 07
+place|Concrete Shell|P|CShrDes|W|1|20||ACI 350-20
+place|Concrete Shell|P|ShrDesMet|W|1|4||ACI 350-20
+place|Concrete Shell|P|AddTenForce|W|1|16||ACI 350-20
+place|Concrete Shell|P|CDurability|W|1|0||ACI 350-20
+place|Concrete|P|Zone|W|0|48||AASHTO Concrete 07
 place|Concrete|P|AlphaLCC|D|0|429||Italian NTC 2008
 place|Concrete|P|AlphaLCT|D|0|437||Italian NTC 2008
 place|Concrete|P|Reliability|D|0|737||SP 63-13330-2012
@@ -1193,25 +1193,25 @@ place|Concrete|P|CheckCrack|W|0|765||SP 63-13330-2012
 place|Concrete|P|RebarTop|B|0|785||SP 63-13330-2012;Italian NTC 2008
 place|Concrete|P|RebarBot|B|0|789||SP 63-13330-2012;Italian NTC 2008
 place|Concrete|P|RibbedBar|W|0|793||SP 63-13330-2012
-near|Steel|P|PhiC|D|0|458|AASHTO-LRFD-2007;AASHTO-LRFD-2020
-near|Steel|P|PhiY|D|0|474|AASHTO-LRFD-2007;AASHTO-LRFD-2020
-near|Concrete|O|TopLeftAs|D|0|172|Indian IS 456-2000
-near|Concrete|O|BotLeftAs|D|0|180|Indian IS 456-2000
-near|Concrete|O|TopRhtAs|D|0|188|Indian IS 456-2000
-near|Concrete|O|BotRhtAs|D|0|196|Indian IS 456-2000
-near|Concrete|O|CheckCrack|W|0|292|SP 63-13330-2012
-near|Concrete|O|a-crc-ult|D|0|296|SP 63-13330-2012
-near|Concrete|O|a-crc-l-ult|D|0|304|SP 63-13330-2012
-near|Concrete|O|RebarTop|B|0|312|SP 63-13330-2012;Italian NTC 2008;ACI 350-20
-near|Concrete|O|RebarBot|B|0|316|SP 63-13330-2012;Italian NTC 2008;ACI 350-20
-near|Concrete|O|RibbedBar|W|0|320|SP 63-13330-2012
+place|Steel|P|PhiC|D|0|458||AASHTO-LRFD-2007;AASHTO-LRFD-2020
+place|Steel|P|PhiY|D|0|474||AASHTO-LRFD-2007;AASHTO-LRFD-2020
+place|Concrete|O|TopLeftAs|D|0|172||Indian IS 456-2000
+place|Concrete|O|BotLeftAs|D|0|180||Indian IS 456-2000
+place|Concrete|O|TopRhtAs|D|0|188||Indian IS 456-2000
+place|Concrete|O|BotRhtAs|D|0|196||Indian IS 456-2000
+place|Concrete|O|CheckCrack|W|0|292||SP 63-13330-2012
+place|Concrete|O|a-crc-ult|D|0|296||SP 63-13330-2012
+place|Concrete|O|a-crc-l-ult|D|0|304||SP 63-13330-2012
+place|Concrete|O|RebarTop|B|0|312||SP 63-13330-2012;Italian NTC 2008;ACI 350-20
+place|Concrete|O|RebarBot|B|0|316||SP 63-13330-2012;Italian NTC 2008;ACI 350-20
+place|Concrete|O|RibbedBar|W|0|320||SP 63-13330-2012
 place|Concrete|O|SDGrade|W|0|8||Chinese 2010
 place|Concrete|O|ColLoc|W|0|20||Chinese 2010
-near|Steel|O|UFactor|D|0|248|AASHTO-LRFD-2007;AASHTO-LRFD-2020
-near|Steel|O|KMajor|D|1|51|AASHTO-LRFD-2007;AASHTO-LRFD-2020
-near|Steel|O|KMinor|D|1|59|AASHTO-LRFD-2007;AASHTO-LRFD-2020
-near|Steel|O|Prc|D|1|523|AASHTO-LRFD-2007;AASHTO-LRFD-2020
-near|Steel|O|Prt|D|1|531|AASHTO-LRFD-2007;AASHTO-LRFD-2020
+place|Steel|O|UFactor|D|0|248||AASHTO-LRFD-2007;AASHTO-LRFD-2020
+place|Steel|O|KMajor|D|1|51||AASHTO-LRFD-2007;AASHTO-LRFD-2020
+place|Steel|O|KMinor|D|1|59||AASHTO-LRFD-2007;AASHTO-LRFD-2020
+place|Steel|O|Prc|D|1|523||AASHTO-LRFD-2007;AASHTO-LRFD-2020
+place|Steel|O|Prt|D|1|531||AASHTO-LRFD-2007;AASHTO-LRFD-2020
 near|Steel|O|C1C2C3Option|W|1|857|Italian NTC 2008;Italian NTC 2018
 place|Aluminum|O|CmMajor|D|0|216||AA 2015;AA 2020
 place|Aluminum|O|CmMinor|D|0|224||AA 2015;AA 2020
@@ -1222,7 +1222,7 @@ place|Aluminum|O|B1Minor|D|0|588||AA 2015;AA 2020
 place|Aluminum|O|B2Major|D|0|596||AA 2015;AA 2020
 place|Aluminum|O|B2Minor|D|0|604||AA 2015;AA 2020
 place|Aluminum|O|Za|U|0|420||AA 2015;AA 2020
-near|Aluminum|O|Za|U|0|420|EN 1999:2007
+place|Aluminum|O|Za|U|0|420||EN 1999:2007
 list|Concrete|Eurocode 2-2004|Country|CEN Default~United Kingdom~Slovenia~Bulgaria~Norway~Singapore~Sweden~Finland~Denmark~Portugal~Germany~Poland~Ireland
 list|Concrete|Eurocode 2-2023|Country|CEN Default~United Kingdom~Slovenia~Bulgaria~Norway~Singapore~Sweden~Finland~Denmark~Portugal~Germany~Poland~Ireland
 list|Concrete Shell|Eurocode 2-2004|Country|CEN Default~United Kingdom~Slovenia~Bulgaria~Norway~Singapore~Sweden~Finland~Denmark~Portugal~Germany~Poland~Ireland
