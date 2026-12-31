@@ -38,6 +38,12 @@ static class SapDisplayMenuTests
                 "Soil-Structure Interaction", "Kinematic Effects", "Effective Foundation Size, be", "Foundation Embedment, e", "Shear Wave Velocity, vs", "Shear Wave Velocity Reduction Factor, n", "Foundation Damping", "Modified Damping Ratio of System, Beta0", "Show Spectra Comparison For SSI Effects...");
             InOrder(html[html.IndexOf("const sapNamedSets", StringComparison.Ordinal)..], "Named Sets", "\"Tables...\"", "\"Virtual Work...\"", "\"Pushover Named Sets...\"", "\"Joint TH Response Spectra...\"", "\"Plot Function Traces...\"");
             InOrder(Fn(html, "async function sapFoundAssemblies("), "Foundation Assemblies", "Foundation Assembly Operations", "Modify/Show...", "Update", "Unlink", "Delete", "Select Objects");
+            // SAP2000's own pictures of 2026-12-31: the work per volume with its title, four places in the Information forms and the patterns in the model's order,
+            // the design procedure changed in the form, and the frequency case's form with no soil part of its own.
+            InOrder(Fn(html, "async function sapVwValues("), "the virtual work", "[\"P\", E, \"Area\", \"AMod\", \"AMod\"]", "[\"V2\", G, \"AS2\", \"A2Mod\", \"AS2Mod\"]", "[\"M3\", E, \"I33\", \"I3Mod\", \"I33Mod\"]", "w / (A * L)");
+            foreach (var w in new[] { "Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})", "const sapInfoSay = ", "+n.toFixed(4)", "[\"Program Determined\", \"From Material\"], [\"No Design\", \"No Design\"]",
+                "Time Step Number Adjustment for FFT", "Adjust by Increasing Padding", "Transient Padding Factor", "(ssiOn ? shown(\"Soil-Structure Interaction\"" })
+                Check(html.Contains(w), "not in SAP2000's forms of 2026-12-31: " + w);
             // Each table a pushover form writes is one the Engine keeps, field for field.
             foreach (var t in new[] { "ATC40", "FEMA356", "ASCE 41-13 NSP", "FEMA440 Equivalent Linearization", "Force Displacement", "Axis Data", "FEMA440 Soil Structure Interaction" })
                 Check(CsiProMax.Model.DefineTables.Tables.ContainsKey("Pushover Parameters - " + t), "no table for Pushover Parameters - " + t);
