@@ -1493,6 +1493,7 @@ foreach (var (name, body) in CrashSafetyTests.All()) Test(name, body);
 foreach (var (name, body) in ViewLookTests.All()) Test(name, body);
 foreach (var (name, body) in StartPageTests.All()) Test(name, body);
 foreach (var (name, body) in NumberBoxTests.All()) Test(name, body);
+foreach (var (name, body) in WindowsFollowTests.All()) Test(name, body);
 foreach (var (name, body) in EditSpeedTests.All()) Test(name, body);
 foreach (var (name, body) in SafeUndoTests.All()) Test(name, body);
 foreach (var (name, body) in SafeRealFileTests.All()) Test(name, body);
