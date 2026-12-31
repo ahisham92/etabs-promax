@@ -369,6 +369,45 @@ static class PanelObjectTests
                     }
                     finally { File.Delete(output); }
                 });
+            var made = Path.Combine(ultimate, "cg");
+            if (File.Exists(Path.Combine(made, "CG-composite.EDB")))
+                yield return ("panel objects: composite design groups, group All's too, are ETABS's own numbers in the file and its own words in the text", () =>
+                {
+                    string At(string name) => Path.Combine(made, "CG-" + name + ".EDB");
+                    static string Uses(string f) => string.Join("; ", ProgramModel.Open(f).Section(7).All("Group").Select(g => $"{g.Field("Name")!.Text} {Math.Abs(g.Field("SteelDesign")!.Number)} {Math.Abs(g.Field("ConcreteDesign")!.Number)} {g.Field("CompositeDesign")!.Number}"));
+                    static void Pick(StructuralModel m, string kind, string groups) => ProgramForms.SetPreferenceItems(m, kind, new Dictionary<string, string> { ["kept:Design Groups"] = groups });
+                    foreach (var (from, to, steel, concrete, composite) in new[] { ("back", "composite", "", "", "CPM-G"), ("composite", "back", "", "", ""), ("back", "three", "CPM-G", "CPM-G", "CPM-G"), ("none", "form", "CPM-G", "CPM-G", "CPM-G"), ("back", "group-all", "", "", "All"), ("group-all", "back", "", "", "") })
+                    {
+                        var output = Temp();
+                        try
+                        {
+                            var m = EdbSave.Open(At(from));
+                            Pick(m, "steel", steel); Pick(m, "concrete", concrete); Pick(m, "composite", composite);
+                            var r = EdbSave.Save(At(from), m, output);
+                            Check(r is { Written: true, Refused.Count: 0 }, $"{from} to {to}: {string.Join("; ", r.Refused.Concat(r.Edits))}");
+                            Check(Uses(output) == Uses(At(to)), $"{from} to {to}: {Uses(output)} / {Uses(At(to))}");
+                            Check(DesignKept.Rows(EdbSave.Open(output)).Count == 0 && ProgramForms.PreferenceExtras(EdbSave.Open(output), "composite").GetValueOrDefault("Design Groups", "") == composite, $"{to}: read back");
+                        }
+                        finally { File.Delete(output); }
+                    }
+                    static List<string> Words(IEnumerable<string> lines) => [.. lines.Select(E2kText.Tokenize).Where(t => t.Count == 3 && t[0] == "GROUP").Select(t => string.Join(" ", t)).Order()];
+                    foreach (var file in new[] { "back", "composite", "three", "form", "none" })
+                        Check(Words(E2kWriter.Write(EdbSave.Open(At(file))).Split('\n')).SequenceEqual(Words(File.ReadLines(Path.ChangeExtension(At(file), ".e2k")))), "the text of " + file);
+                    // A group an older version kept in the log alone is written into its record by the next save.
+                    var (old, now) = (Temp(), Temp());
+                    try
+                    {
+                        var file = ProgramModel.Open(At("back"));
+                        new EdbEdits(file).SetLog([ProjectInformation.KeptLine + "[m]: Group Definitions | CPM-G | Composite = Yes"]);
+                        file.Write(old);
+                        var m = EdbSave.Open(old);
+                        DesignKept.Read(m, old);
+                        Check(ProgramForms.PreferenceExtras(m, "composite").GetValueOrDefault("Design Groups") == "CPM-G", "the log's group is not shown");
+                        var r = EdbSave.Save(old, m, now);
+                        Check(r.Written && Uses(now) == Uses(At("composite")) && !ProjectInformation.LogLines(EdbSave.Open(now)).Exists(l => l.StartsWith(ProjectInformation.KeptLine, StringComparison.Ordinal)), "from the log: " + Uses(now) + " " + string.Join("; ", r.Refused.Concat(r.Edits)));
+                    }
+                    finally { File.Delete(old); File.Delete(now); }
+                });
             var screen = Path.Combine(ultimate, "SCREEN");
             if (File.Exists(Path.Combine(screen, "S5-two-requests.EDB")))
                 yield return ("panel objects: concrete shell overwrites, multi-response design, design requests and slab design stories written by the Engine are ETABS's own records", () =>
@@ -405,10 +444,11 @@ static class PanelObjectTests
                     if (File.Exists(File_("../ul3/UL3-section-layers")))
                     {
                         Check(EdbSave.Open(File_("../ul3/UL3-section-layers")).AreaAssigns.First(a => a.Label == "F1" && a.Story == "L1").Tables![table][0] is var f1 && string.Join(" ", f1.Select(v => v.Key + " " + v.Value)) == "CoverTop1 41 CoverTop2 42 CoverBot1 43 CoverBot2 44 CShrDes No DesignSect Slab1 LongBarLayer 1", "F1: " + string.Join(" ", f1.Select(v => v.Key + " " + v.Value)));
-                        foreach (var file in new[] { "UL3-layers", "UL3-section-layers" })
+                        // Two layers the user gave is -2, not the program's own 2 (UL3-two-layers).
+                        foreach (var file in new[] { "UL3-layers", "UL3-section-layers" }.Concat(File.Exists(File_("../cg/UL3-two-layers")) ? ["../cg/UL3-two-layers"] : []))
                         {
-                            Same("S3-shell-overwrites", "../ul3/" + file, Overwrites, Shells);
-                            Same("../ul3/" + file, "S3-shell-overwrites", Overwrites, Shells);
+                            Same("S3-shell-overwrites", (file.StartsWith("..", StringComparison.Ordinal) ? "" : "../ul3/") + file, Overwrites, Shells);
+                            Same((file.StartsWith("..", StringComparison.Ordinal) ? "" : "../ul3/") + file, "S3-shell-overwrites", Overwrites, Shells);
                         }
                         foreach (var (file, method) in new[] { ("UL3-envelopes-all", "Envelopes - All"), ("UL3-every-all", "Step-by-Step - All") })
                             Same("S3-shell-overwrites", "../ul3/" + file, (m, _) => ProgramForms.Set(m, "Concrete Shell Preferences - Eurocode 2-2004", new Dictionary<string, string> { ["MultiMethod"] = method }), f => Section8(f, "S_ConcreteShellPreferences"));
