@@ -86,6 +86,16 @@ public static class TrimExtend
             {
                 if (now is null) continue;
                 // The model's joints stand on its levels: an end whose height would change cannot go there.
+                if (m.Target == ProgramOptions.Sap2000 && m.LineAssigns.Count(x => x.Label == o.Label) == 1)
+                {
+                    // SAP2000's joints stand at any height, and only the end that was picked goes, a column's too.
+                    var l = m.Line(o.Label)!;
+                    var level = m.Elevation(m.StoryIndex(o.Story) - (was == i ? l.StoriesBelowI : 0));
+                    var joint = m.PointAt(now[0], now[1], level - now[2]).Name;
+                    if (was == i) l.PointI = joint; else l.PointJ = joint;
+                    done = true;
+                    continue;
+                }
                 if (Math.Abs(now[2] - was[2]) > near) { off.Add(o.ToString()); continue; }
                 ModelOps.Reshape(m, o, was[0], was[1], now[0], now[1]);
                 done = true;

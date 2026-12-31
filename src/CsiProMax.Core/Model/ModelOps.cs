@@ -43,12 +43,24 @@ public static class ModelOps
         if (m.StoryIndex(story) < 0) throw new ArgumentException($"There is no story '{story}'.");
         var same = Math.Abs(dx) < ModelEdit.Tolerance && Math.Abs(dy) < ModelEdit.Tolerance;
         if (same && story == o.Story) throw new ArgumentException($"{o} would be copied onto itself: give dx, dy or another story.");
-        return CopyMapped(m, o, story, same, p =>
+        return CopyMapped(m, o, story, same, (p, _) =>
         {
             if (same) return p;
-            if (p.Below != 0) throw new ArgumentException($"{o} has a point set below its story ({p.Name}); move it in the program.");
-            return m.PointAt(p.X + dx, p.Y + dy);
+            if (p.Below != 0 && !AnyHeight(m)) throw new ArgumentException($"{o} has a point set below its story ({p.Name}); move it in the program.");
+            return m.PointAt(p.X + dx, p.Y + dy, p.Below);
         });
+    }
+
+    /// <summary>SAP2000 has no stories: its joints stand at any height, so what is moved, copied or reshaped there keeps its own height
+    /// under the level it is read on (Ahmed 2026-12-31: every tool in SAP2000 too; an object between two levels was refused).</summary>
+    private static bool AnyHeight(StructuralModel m) => m.Target == ProgramOptions.Sap2000;
+
+    /// <summary>A copy (dx, dy) on in plan and dz up, each joint at its own new height, whatever levels the model has.</summary>
+    private static Obj CopyUp(StructuralModel m, Obj o, double dx, double dy, double dz)
+    {
+        var deepest = o.Line ? m.Line(o.Label)!.StoriesBelowI : m.Area(o.Label)!.StoriesBelow.DefaultIfEmpty(0).Max();
+        var (from, to) = (m.StoryIndex(o.Story), Math.Max(deepest, m.PlaceOf(m.Elevation(m.StoryIndex(o.Story)) + dz).Level));
+        return CopyMapped(m, o, m.Stories[to].Name, false, (p, below) => m.PointAt(p.X + dx, p.Y + dy, m.Elevation(to - below) - (m.Elevation(from - below) - p.Below + dz)));
     }
 
     /// <summary>
@@ -67,11 +79,11 @@ public static class ModelOps
         // 2026-12-06: the beams were drawn again as B3_Story1 ... and their one-end releases could not go into the .SDB).
         var alone = o.Line ? m.LineAssigns.Count(a => a.Label == o.Label) == 1 : m.AreaAssigns.Count(a => a.Label == o.Label) == 1;
         var curved = (m.Curves ?? []).Any(c => c.Label == o.Label && c.Story == o.Story) || (!o.Line && (m.UserMeshes ?? []).Any(u => u.Label == o.Label && u.Story == o.Story));
-        if (alone && !curved && names.Select(n => m.Point(n)).All(p => p is not null && (!At(p) || p.Below == 0)))
+        if (alone && !curved && names.Select(n => m.Point(n)).All(p => p is not null && (!At(p) || p.Below == 0 || AnyHeight(m))))
         {
             // A column's foot is on the story below: only its top, on this story, moves (the column leans).
-            var foot = o.Line && m.Line(o.Label)!.StoriesBelowI > 0;
-            var to = names.Select((n, k) => (!foot || k == 1) && At(m.Point(n)!) ? m.PointAt(toX, toY).Name : n).ToList();
+            var foot = o.Line && (m.Line(o.Label)!.StoriesBelowI > 0 || m.Line(o.Label)!.Kind == LineKind.Column && m.Point(names[0])!.Below > m.Point(names[1])!.Below + ModelEdit.Tolerance);
+            var to = names.Select((n, k) => (!foot || k == 1) && At(m.Point(n)!) ? m.PointAt(toX, toY, m.Point(n)!.Below).Name : n).ToList();
             if (o.Line)
             {
                 var l = m.Line(o.Label)!;
@@ -111,11 +123,11 @@ public static class ModelOps
             if (m.Target == ProgramOptions.Safe && o.Line) StorySpans.DropPoints(m, names.Except(to));
             return o;
         }
-        var made = CopyMapped(m, o, o.Story, false, p =>
+        var made = CopyMapped(m, o, o.Story, false, (p, _) =>
         {
             if (!At(p)) return p;
-            if (p.Below != 0) throw new ArgumentException($"{o} has a point set below its story ({p.Name}); reshape it in the program.");
-            return m.PointAt(toX, toY);
+            if (p.Below != 0 && !AnyHeight(m)) throw new ArgumentException($"{o} has a point set below its story ({p.Name}); reshape it in the program.");
+            return m.PointAt(toX, toY, p.Below);
         });
         if (made.Line) { var l = m.Line(made.Label)!; if (l.Kind != LineKind.Column && l.PointI == l.PointJ && l.StoriesBelowI == 0) { Remove(m, made); throw new ArgumentException($"{o} would have both its ends at one point."); } }
         else { var a = m.Area(made.Label)!; if (a.PointNames.Zip(a.StoriesBelow).Distinct().Count() < 3) { Remove(m, made); throw new ArgumentException($"{o} would have fewer than three corners."); } }
@@ -123,14 +135,14 @@ public static class ModelOps
         return made;
     }
 
-    private static Obj CopyMapped(StructuralModel m, Obj o, string story, bool same, Func<PlanPoint, PlanPoint> map)
+    private static Obj CopyMapped(StructuralModel m, Obj o, string story, bool same, Func<PlanPoint, int, PlanPoint> map)
     {
-        PlanPoint Moved(string name) => map(m.Point(name) ?? throw new ArgumentException($"{o} has a point {name} the model does not have."));
+        PlanPoint Moved(string name, int below) => map(m.Point(name) ?? throw new ArgumentException($"{o} has a point {name} the model does not have."), below);
         if (o.Line)
         {
             var line = m.Line(o.Label)!;
             if (line.StoriesBelowI > 0 && m.StoryIndex(story) < line.StoriesBelowI) throw new ArgumentException($"{o} runs from the story below; {story} has none below it.");
-            var (i, j) = (Moved(line.PointI), Moved(line.PointJ));
+            var (i, j) = (Moved(line.PointI, line.StoriesBelowI), Moved(line.PointJ, 0));
             var target = same ? line : m.Lines.Find(l => l.Kind == line.Kind && l.StoriesBelowI == line.StoriesBelowI && l.PointI == i.Name && l.PointJ == j.Name);
             if (target is null)
             {
@@ -149,7 +161,7 @@ public static class ModelOps
         }
         var area = m.Area(o.Label)!;
         if (area.StoriesBelow.Any(b => b > 0) && m.StoryIndex(story) < area.StoriesBelow.Max()) throw new ArgumentException($"{o} runs from the story below; {story} has none below it.");
-        var names = area.PointNames.Select(p => Moved(p).Name).ToList();
+        var names = area.PointNames.Select((p, k) => Moved(p, area.StoriesBelow[k]).Name).ToList();
         var a2 = same ? area : m.Areas.Find(a => a.Kind == area.Kind && a.PointNames.SequenceEqual(names) && a.StoriesBelow.SequenceEqual(area.StoriesBelow));
         if (a2 is null)
         {
@@ -460,11 +472,11 @@ public static class ModelOps
     public static Obj CopyTo(StructuralModel m, Obj o, Func<double, double, (double X, double Y)> f, string story)
     {
         if (m.StoryIndex(story) < 0) throw new ArgumentException($"There is no story '{story}'.");
-        return CopyMapped(m, o, story, false, p =>
+        return CopyMapped(m, o, story, false, (p, _) =>
         {
-            if (p.Below != 0) throw new ArgumentException($"{o} has a point set below its story ({p.Name}); copy it in the program.");
+            if (p.Below != 0 && !AnyHeight(m)) throw new ArgumentException($"{o} has a point set below its story ({p.Name}); copy it in the program.");
             var (x, y) = f(p.X, p.Y);
-            return m.PointAt(x, y);
+            return m.PointAt(x, y, p.Below);
         });
     }
 
@@ -513,8 +525,8 @@ public static class ModelOps
             if (i < 0) throw new ArgumentException($"{o} moved up by {dz} would stand at Z = {z}, where the model has no story: add a story there first.");
             return m.Stories[i].Name;
         }
-        var targets = objects.Select(To).ToList();
-        var made = objects.Select((o, k) => Copy(m, o, dx, dy, targets[k])).ToList();
+        var targets = AnyHeight(m) ? [] : objects.Select(To).ToList();
+        var made = objects.Select((o, k) => AnyHeight(m) ? CopyUp(m, o, dx, dy, dz) : Copy(m, o, dx, dy, targets[k])).ToList();
         foreach (var o in objects) Remove(m, o);
         return made;
     }
@@ -740,6 +752,7 @@ public static class ModelOps
         for (var n = 1; n <= number; n++)
             foreach (var o in objects)
             {
+                if (AnyHeight(m)) { made.Add(CopyUp(m, o, dx * n, dy * n, dz * n)); continue; }
                 var z = m.Elevation(m.StoryIndex(o.Story)) + dz * n;
                 var i = Enumerable.Range(0, m.Stories.Count).FirstOrDefault(k => Math.Abs(m.Elevation(k) - z) <= ModelEdit.Tolerance * 10, -1);
                 if (i < 0) throw new ArgumentException($"{o} copied up by {dz * n} would stand at Z = {z}, where the model has no story: add a story there first.");
