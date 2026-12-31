@@ -1865,6 +1865,8 @@ public static partial class SdbSave
                         ("S22Left", "S22Left"), ("S22Right", "S22Right"), ("Z33", "Z33"), ("Z22", "Z22"), ("R33", "R33"), ("R22", "R22"), ("Cw", "Cw") }) fillet[k] = N(ff[field]);
                     (fillet["CGOffset2"], fillet["EccV3"]) = (N(ff.GetValueOrDefault("23")), N(ff.GetValueOrDefault("25")));
                     foreach (var k in new[] { "CGOffset3", "EccV2" }) fillet.TryAdd(k, "0");
+                    // An I is the same on both sides, so its I23 is 0; SAP2000's own text of one in a cm or an inch model has a last digit there (2.9E-11, NPQ12 U1).
+                    fillet["I23"] = "0";
                     fillet.TryAdd("FromFile", "No");
                     newSections[i] = fillet;
                     continue;
