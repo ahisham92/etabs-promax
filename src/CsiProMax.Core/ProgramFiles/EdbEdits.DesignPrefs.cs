@@ -106,13 +106,13 @@ public sealed partial class EdbEdits
             {
                 v.Number = value switch { "Yes" => -2, "No" => -1, _ => throw Refused($"the {what} design overwrite {key} {value}") };
                 if (!item.Proven) NoSaveShows($"the {what} design overwrite {key}");
-                else if (value == "No" && key != "CheckCompBlock") NotProvenInEtabs($"{what} {label} at {story}: {key} No");
+                else if (value == "No" && key is not ("CheckCompBlock" or "ProtectedZone" or "NonPlanar" or "NeglectConcTensStiff")) NotProvenInEtabs($"{what} {label} at {story}: {key} No");
             }
             else if (item.Type == OverwriteType.Whole)
             {
                 if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) || n < 1 || key == "PNAStep" && n is < 5 or > 90 && key == "PNAStep") throw Refused($"the {what} design overwrite {key} {value}");
                 v.Number = -n;
-                NoSaveShows($"the {what} design overwrite {key}");
+                if (!item.Proven) NoSaveShows($"the {what} design overwrite {key}");
             }
             else
             {
@@ -145,12 +145,12 @@ public sealed partial class EdbEdits
     void SetWallPick(string what, string label, string story, DesignOverwrite item, Value v, string? value, Value? type)
     {
         var key = item.Key;
-        var grades = EdbModel.SeismicGrades(Model.Section(DesignSection).All("WallPreferences").FirstOrDefault()?.Field("Code")?.Text ?? "");
+        var grades = EdbModel.GradesOf(Model.Section(DesignSection).All("WallPreferences").FirstOrDefault()?.Field("Code")?.Text ?? "", item);
         if (key == "SDGrade")
         {
             // Under ACI 318-19 ETABS's own table took Grade I and gave Program Determined back (OW03, OW04).
             var code = Model.Section(DesignSection).All("WallPreferences").FirstOrDefault()?.Field("Code")?.Text ?? "";
-            if (value is not null && !code.Contains("Chinese", StringComparison.OrdinalIgnoreCase)) throw Refused($"the {what} design overwrite {key} {value} under {code}, where ETABS leaves it Program Determined"); // ETABS itself
+            if (value is not null && grades == item.List && !code.Contains("Chinese", StringComparison.OrdinalIgnoreCase)) throw Refused($"the {what} design overwrite {key} {value} under {code}, where ETABS leaves it Program Determined"); // ETABS itself
         }
         if (value is null)
         {
@@ -169,12 +169,12 @@ public sealed partial class EdbEdits
         }
         else
         {
-            var list = item.Type is OverwriteType.Bar or OverwriteType.Material ? (Model.Section(PropertiesSection).Field(item.Type == OverwriteType.Bar ? "Rebars" : "Materials")?.Items ?? []).Select(b => b.Field("Name")?.Text ?? "").ToList() : (key == "SeisDesignGrade" ? grades : item.List).ToList();
+            var list = item.Type is OverwriteType.Bar or OverwriteType.Material ? (Model.Section(PropertiesSection).Field(item.Type == OverwriteType.Bar ? "Rebars" : "Materials")?.Items ?? []).Select(b => b.Field("Name")?.Text ?? "").ToList() : grades.ToList();
             var at = list.IndexOf(value) + 1;
             if (at == 0) throw Refused($"the {what} design overwrite {key} {value}, which is not in the list");
             // Check is 0: ETABS's own table put it there, and its .e2k says CHECK for it, DESIGN for -1 and -2 alike (SV-pier-check, 2026-12-31).
             v.Number = key == "DesignCheck" && value == "Check" ? 0 : -at;
-            if (!item.Proven) NoSaveShows($"the {what} design overwrite {key} {value}");
+            if (!item.Proven && grades == item.List) NoSaveShows($"the {what} design overwrite {key} {value}");
         }
         if (type is { Number: > 0 } && EdbModel.GoesWithPierType(key)) type.Number = -type.Number;
     }
