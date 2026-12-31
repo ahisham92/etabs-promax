@@ -108,6 +108,11 @@ public static class SdbModel
 
     /// <summary>The words SAP2000 writes for a colour, for the colours an export has shown (Windows colour numbers:
     /// red in the low byte). A colour not here is left out, with a note.</summary>
+    /// <summary>A nonprismatic frame section's shape number, and SAP2000's words for its parts. Variable and Linear are the ones a save shows; the others are the numbers of SAP2000's own API help
+    /// (PropFrame.SetNonPrismatic: 1 Variable, 2 Absolute; 1 Linear, 2 Parabolic, 3 Cubic).</summary>
+    internal const long NonprismaticShape = 14;
+    internal static readonly (long, string)[] NonprismaticLengths = [(1, "Variable"), (2, "Absolute")], NonprismaticVariations = [(1, "Linear"), (2, "Parabolic"), (3, "Cubic")];
+
     internal static readonly Dictionary<long, string> Colors = new()
     {
         [255] = "Red", [65280] = "Green", [16711680] = "Blue", [65535] = "Yellow", [16776960] = "Cyan", [16711935] = "Magenta", [8421504] = "Gray8Dark",
@@ -228,11 +233,18 @@ public static class SdbModel
                 tables.GetValueOrDefault(name)?.Rows.RemoveAll(r => r.Exists(c => c.Key == first && names.Contains(c.Value)));
                 foreach (var row in table.GroupBy(k => k.Object)) Row(name).AddRange(row.Select(k => (k.Field, k.Value, "beside the file")));
             }
+            var found = new Dictionary<(string, string, string), List<(string Key, string Value, string From)>>();
             foreach (var k in Beside.Where(k => !k.WholeRow))
             {
                 var name = tables.Keys.FirstOrDefault(t => t.Equals(k.Table, StringComparison.OrdinalIgnoreCase)) ?? k.Table;
-                var row = tables.GetValueOrDefault(name)?.Rows.Find(r => k.Key.Length == 0 || r.Exists(c => c.Key == k.Key && c.Value == k.Object));
-                if (row is null) { row = Row(name); if (k.Key.Length > 0) row.Add((k.Key, k.Object, "beside the file")); }
+                // The first row of each name, looked up once for a table (a model has thousands of joints).
+                if (k.Key.Length > 0 && !found.ContainsKey((name, k.Key, "")))
+                {
+                    found[(name, k.Key, "")] = [];
+                    foreach (var r in tables.GetValueOrDefault(name)?.Rows ?? []) foreach (var c in r) if (c.Key == k.Key) found.TryAdd((name, k.Key, c.Value), r);
+                }
+                var row = k.Key.Length == 0 ? tables.GetValueOrDefault(name)?.Rows.FirstOrDefault() : found.GetValueOrDefault((name, k.Key, k.Object));
+                if (row is null) { row = Row(name); if (k.Key.Length > 0) { row.Add((k.Key, k.Object, "beside the file")); found[(name, k.Key, k.Object)] = row; } }
                 row.RemoveAll(c => c.Key.Equals(k.Field, StringComparison.OrdinalIgnoreCase));
                 row.Add((k.Field, k.Value, "beside the file"));
             }
@@ -242,7 +254,8 @@ public static class SdbModel
         {
             Tables();
             // What the records hold in places known by their defaults only (SapPlaces) is shown with what is kept beside the file.
-            if (SapPlaces.Read(model, Beside) is var placed && placed.Count + Beside.Count > 0) TakeBeside([.. Beside, .. placed]);
+            List<SapKept.Item> placed = [.. SapPlaces.Read(model, Beside), .. SapRecords.Read(model, Beside)];
+            if (placed.Count + Beside.Count > 0) TakeBeside([.. Beside, .. placed]);
         }
 
         void Tables()
@@ -267,6 +280,7 @@ public static class SdbModel
             DesignPreferences();
             FrameOverwrites();
             AutoSelectLists();
+            NonprismaticSegments();
             PlotFunctions();
             ColorOptions();
             ProjectInformation();
@@ -350,7 +364,8 @@ public static class SdbModel
             foreach (var (key, record) in new[] { ("SteelCode", "SteelPreferences"), ("ConcCode", "ConcretePreferences"), ("AlumCode", "AluminumPreferences"), ("ColdCode", "ColdFormedPreferences"), ("ConcSCode", "ConcreteShellPreferences") })
                 if (model.Field(record)?.Field("Code") is { } code) Add(row, key, code.Text, record + ".Code");
             // Regenerate hinges: byte 3 of the last block of the zero formats record (sap-vars v130).
-            if (model.Field("InDBZeroFormat") is { Items.Count: 99 } zero && zero.Items[98] is { Kind: Kind.Raw, Bytes.Length: 22 } z)
+            // The block is followed by the named sets (MD of 2026-12-31).
+            if (model.Field("InDBZeroFormat") is { Items.Count: 103 } zero && zero.Items[98] is { Kind: Kind.Raw, Bytes.Length: 9 } z)
                 Add(row, "RegenHinge", z.Bytes[3] != 0 ? "Yes" : "No", "InDBZeroFormat.98 byte 3");
         }
 
@@ -377,7 +392,7 @@ public static class SdbModel
             Add(row, "Force32Bit", "No", "fixed: SAP2000 26.3 kept No when asked for Yes (sap-vars v005)");
             var stiff = At(run, 2).Number >> 16;
             Add(row, "StiffCase", stiff == 0 ? "None" : Name(cases, stiff, "The stiffness case"), "RunOptions.2 bytes 2-3 -> LoadCases (sap-vars v006)");
-            Add(row, "GeomMod", "None", "fixed: not in SAP2000 26.3's editable table (sap-vars v014)");
+            Add(row, "GeomMod", Word("Geometry modification", model.Field("UndeformedGeometry")?.Field("Kind")?.Number ?? 0, (0, "None"), (1, "Target Displacement"), (2, "Scaled Mode Shape")), "UndeformedGeometry.Kind (UG1 to UG3, 2026-12-31)");
             Add(row, "HingeOpt", Word("Hinge option", b[25], (0, "In Elements"), (1, "As Links")), "RunOptions.8 byte 25");
             Add(row, "NumAThreads", I32(b, 38), "RunOptions.8 bytes 38-41");
             Add(row, "MaxFileSize", I32(b, 42), "RunOptions.8 bytes 42-45");
@@ -488,6 +503,27 @@ public static class SdbModel
                 var from = $"AutoSelectLists[{i}]";
                 Add(row, "ListName", Name(sections, list[i].Field("AutoSection")!.Number, $"Auto select entry {i + 1}'s list"), from + ".AutoSection -> FrameSections");
                 Add(row, "SectionName", Name(sections, list[i].Field("Section")!.Number, $"Auto select entry {i + 1}'s section"), from + ".Section -> FrameSections");
+            }
+        }
+
+        /// <summary>The parts of nonprismatic sections: one record a part, with the section, its two ends' sections by place, its length and how it varies (B-sets-5, 2026-12-31).</summary>
+        void NonprismaticSegments()
+        {
+            var list = List(model, "NonprismaticSegments");
+            for (var i = 0; i < list.Count; i++)
+            {
+                var p = list[i];
+                var row = Row("FRAME SECTION PROPERTIES 05 - NONPRISMATIC");
+                var from = $"NonprismaticSegments[{i}]";
+                var name = Name(sections, p.Field("Section")!.Number, $"Nonprismatic part {i + 1}'s section");
+                Add(row, "SectionName", name, from + ".Section -> FrameSections");
+                Add(row, "StartSect", Name(sections, p.Field("StartSect")!.Number, $"Section {name}'s start section"), from + ".StartSect -> FrameSections");
+                Add(row, "EndSect", Name(sections, p.Field("EndSect")!.Number, $"Section {name}'s end section"), from + ".EndSect -> FrameSections");
+                var variable = p.Field("LengthType")!.Number == 1;
+                Add(row, "LengthType", Word($"Section {name} length type", p.Field("LengthType")!.Number, NonprismaticLengths), from + ".LengthType");
+                Add(row, variable ? "VarLength" : "AbsLength", N(p.Field("Length")!.Double), from + ".Length");
+                Add(row, "EI33Var", Word($"Section {name} EI33 variation", p.Field("EI33")!.Number, NonprismaticVariations), from + ".EI33");
+                Add(row, "EI22Var", Word($"Section {name} EI22 variation", p.Field("EI22")!.Number, NonprismaticVariations), from + ".EI22");
             }
         }
 
@@ -765,10 +801,10 @@ public static class SdbModel
                 void Curve(List<(string Key, string Value, string From)> p, Value point, string at)
                 {
                     var kind = point.Field("CurveType")!.Number;
-                    Add(p, "CurveType", Word($"Reference line {name}'s curve type", kind, (0, "None"), (1, "Circular Curve"), (2, "Highway Curve")), at + ".CurveType");
-                    if (kind == 0) return;
-                    Add(p, "Radius", N(point.Field("Radius")!.Double), at + ".Radius");
-                    if (kind == 2) Add(p, "CurveLength", N(point.Field("CurveLength")!.Double), at + ".CurveLength");
+                    Add(p, "CurveType", Word($"Reference line {name}'s curve type", kind, [(0, "None"), .. SdbEdits.ReferenceCurves.Select(c => ((long)c.Kind, c.Word))]), at + ".CurveType");
+                    // Its values: learn-curve-parabolic, -bezier and -bspline of MD (2026-12-31).
+                    foreach (var field in SdbEdits.ReferenceCurves.FirstOrDefault(c => c.Kind == kind).Fields ?? [])
+                        Add(p, field, point.Field(field)!.Kind == RecordLayouts.Kind.Double ? N(point.Field(field)!.Double) : point.Field(field)!.Number.ToString(CultureInfo.InvariantCulture), $"{at}.{field}");
                 }
             }
         }
@@ -850,7 +886,7 @@ public static class SdbModel
                 var from = $"Materials[{i}]";
                 var name = m.Field("Name")!.Text;
                 var type = m.Field("Type")!.Number;
-                var typeWord = Word($"Material {name} type", type, (1, "Steel"), (2, "Concrete"), (3, "Other"), (4, "Aluminum"), (5, "ColdFormed"), (6, "Rebar"), (7, "Tendon")); // 3: big test Model-B (2026-12-05); 4 and 5: SC1e (2026-12-23)
+                var typeWord = Word($"Material {name} type", type, (1, "Steel"), (2, "Concrete"), (3, "Other"), (4, "Aluminum"), (5, "ColdFormed"), (6, "Rebar"), (7, "Tendon"), (9, "Soil")); // 9: learn-soils (2026-12-31); 3: big test Model-B (2026-12-05); 4 and 5: SC1e (2026-12-23)
                 var sym = m.Field("SymType")!.Number;
                 var row = Row("MATERIAL PROPERTIES 01 - GENERAL");
                 Add(row, "Material", name, from + ".Name");
@@ -1165,6 +1201,15 @@ public static class SdbModel
                     // list that starts from a section chosen with Overwrite... (field 57's first byte), whose place ends field 56.
                     if ((At(s, 57).Number & 1) == 1 && At(s, 56).Kind == Kind.Double) Add(row, "StartSection", Name(sections, BitConverter.DoubleToInt64Bits(At(s, 56).Double) >> 32, $"Section {name}'s starting section"), from + ".56 bytes 4-7 -> FrameSections");
                     Add(row, "Color", Color($"Section {name}", s.Field("Color")!.Number), from + ".Color");
+                    continue;
+                }
+                // A nonprismatic section (shape 14) gives its name, shape, colour and notes; its parts are in table 05, one record a part (B-sets-5, 2026-12-31: NPA).
+                if (shape == NonprismaticShape)
+                {
+                    Add(row, "Shape", "Nonprismatic", from + ".Shape (14)");
+                    Add(row, "Color", Color($"Section {name}", s.Field("Color")!.Number), from + ".Color");
+                    if (At(s, 1).Text is { Length: > 0 } npGuid) Add(row, "GUID", npGuid, from + ".1");
+                    if (s.Field("Notes")!.Text is { Length: > 0 } npNote) Add(row, "Notes", npNote, from + ".Notes");
                     continue;
                 }
                 // A steel joist (shape 15) gives only its name, shape and GUID in this table; its material, depth, unit weight
@@ -1526,6 +1571,7 @@ public static class SdbModel
 
         void Joints()
         {
+            var firstJoint = CsiProMax.S2k.SapUndeformed.FirstJoint(points.Select(p => p.Field("Name")!.Text));
             for (var i = 0; i < points.Count; i++)
             {
                 var p = points[i];
@@ -1543,6 +1589,7 @@ public static class SdbModel
                 Add(row, round ? "T" : "Y", N(own ? At(p, 30).Double : p.Field("Y")!.Double), from + (own ? ".30" : ".Y"));
                 Add(row, "Z", N(own ? At(p, 31).Double : p.Field("Z")!.Double), from + (own ? ".31" : ".Z"));
                 Add(row, "SpecialJt", Yes(At(p, 16).Number), from + ".16 (-1 = Yes, sap-vars v081)");
+                foreach (var (field, value) in SapRecords.OfJoint(model, p, p.Field("Name")!.Text == firstJoint)) Add(row, field, value, from + ".12 to 14, UndeformedGeometry (UG1, UG3)");
                 Add(row, "GUID", p.Field("Guid")!.Text, from + ".Guid");
             }
             var restraints = List(model, "Restraints");
@@ -2060,6 +2107,14 @@ public static class SdbModel
                 // writer uses).
                 var overwrite = BitConverter.ToInt32(At(f, 11).Bytes, 4);
                 if (place != 0) Add(a, "MatProp", overwrite == 0 ? "Default" : Name(materials, overwrite, $"Frame {name}'s material overwrite"), from + ".11 bytes 4-7 -> Materials");
+                // A nonprismatic section laid along the frame from a place of its own: Advanced, with the section's whole length and where the frame begins in it (B-sets-5, 2026-12-31: frames 213 and 214).
+                byte[] along = [.. At(f, 9).Bytes, .. At(f, 10).Bytes, .. At(f, 11).Bytes];
+                var whole = along.Length == 24 ? BitConverter.ToDouble(along, 12) : 0;
+                if (whole > 0 || place >= 1 && place <= sections.Count && sections[(int)place - 1].Field("Shape")?.Number == NonprismaticShape)
+                {
+                    Add(a, "NPSectType", whole > 0 ? "Advanced" : "Default", from + ".10 bytes 4-7, .11 bytes 0-3");
+                    if (whole > 0) { Add(a, "NPSectLen", N(whole), from + ".10 bytes 4-7, .11 bytes 0-3"); Add(a, "NPSectRD", N(BitConverter.ToDouble(along, 4)), from + ".9 bytes 4-7, .10 bytes 0-3"); }
+                }
 
                 // Releases: one whole number per force (P, V2, V3, T, M2, M3), 1 at end I, 3 at both ends (sap-writer x045:
                 // M3 both ends; Model-B: T, M2, M3 at I), so bit 0 is end I and bit 1 end J. A frame with none has no row.

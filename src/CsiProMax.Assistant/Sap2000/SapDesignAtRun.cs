@@ -42,7 +42,7 @@ public static class SapDesignAtRun
                             items.Add(new(table, part == 'P' ? "" : "Frame", part == 'P' ? "" : row.GetValueOrDefault("Frame") ?? "", field, value));
             }
         var own = tables.Where(t => t.Key.StartsWith("MATERIAL PROPERTIES 05", StringComparison.OrdinalIgnoreCase)).ToDictionary(t => t.Key, t => t.Value.Select(r => r.GetValueOrDefault("Material") ?? "").ToList(), StringComparer.OrdinalIgnoreCase);
-        foreach (var k in SapKept.TakeOut(tables))
+        foreach (var k in SapKept.ForTheRun(tables))
         {
             if (items.Contains(k) || SapKept.IsTarget(k) || SapKept.IsDesignTarget(k.Table)) continue;
             // Bracing chosen in the Engine's form until 2026-12-30 has ETABS's words; SAP2000's are RelDist and AbsDist.
@@ -56,10 +56,6 @@ public static class SapDesignAtRun
                 continue;
             }
             items.Add(k);
-            // A material made Soil there is given its elastic values again after it, in case the new type brings its own.
-            if (k is { Key: "Material", Field: "Type", Value: "Soil" })
-                items.AddRange((tables.GetValueOrDefault(Mechanical) ?? []).Where(r => r.GetValueOrDefault("Material") == k.Object)
-                    .SelectMany(r => r.Where(kv => kv.Key is "UnitWeight" or "E1" or "U12" or "A1" && kv.Value.Length > 0).Select(kv => new SapKept.Item(Mechanical, "Material", k.Object, kv.Key, kv.Value))));
         }
         return items;
     }
@@ -96,7 +92,7 @@ public static class SapDesignAtRun
             Put(link, ToPut(tables, again), said);
             if (typed is not null) said.Add(typed);
 // The Engine's own Analyze > Modify Undeformed Geometry has moved the joints towards them, and the moved joints are in the file (2026-12-30).
-            var shaped = tables.GetValueOrDefault("JOINT COORDINATES")?.Exists(r => r.GetValueOrDefault("TargetCase") is { Length: > 0 } && r.GetValueOrDefault("OriginalGX") is { Length: > 0 }) == true;
+            var shaped = tables.GetValueOrDefault("JOINT COORDINATES")?.Exists(r => r.GetValueOrDefault("TargetCase") is { Length: > 0 }) == true;
             if (targets > 0) said.Add(shaped ? $"The model was run in the shape Analyze > Modify Undeformed Geometry gave it for the target position{(targets == 1 ? "" : "s")} of {targets} joint{(targets == 1 ? "" : "s")}. Use it again if the loaded shape is not close enough yet."
                 : $"{targets} joint{(targets == 1 ? " has a target position" : "s have target positions")}. {program} works from {(targets == 1 ? "it" : "them")} after an analysis: use Analyze > Modify Undeformed Geometry with these results, then run again.");
             Inferred(link, tables, again, said);
