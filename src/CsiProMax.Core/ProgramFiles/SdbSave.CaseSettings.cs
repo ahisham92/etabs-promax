@@ -161,7 +161,7 @@ public static partial class SdbSave
                 if (gives.Find(o => o.Refusal is not null) is { } not) { no($"{what} removing {not.Refusal}"); continue; }
                 rows.RemoveAll(IsCollapse); rowsWas.RemoveAll(IsCollapse);
             }
-            string Collapse() => (gives.Count == 0 ? "no collapse" : $"collapse, removing {string.Join(", ", gives.Select(o => $"{o.ObjectType.ToLowerInvariant()} {o.ObjectName} at {N(o.RemoveTime)}"))}") + (gives.Exists(o => !o.Proven) ? EdbSave.NotProvenMark : "");
+            string Collapse() => gives.Count == 0 ? "no collapse" : $"collapse, removing {string.Join(", ", gives.Select(o => $"{o.ObjectType.ToLowerInvariant()} {o.ObjectName} at {N(o.RemoveTime)}"))}";
             if (rows.FirstOrDefault(x => !CaseSettingTables.Contains(x.Table) && !SdbEdits.CaseDamping.IsTable(type, x.Table) && !(type is 7 or 8 && SdbEdits.CaseDamping.IsTable(SdbEdits.CaseDamping.Additional, x.Table)) && !x.Table.Equals(loadTable, StringComparison.OrdinalIgnoreCase)
                 && !(type == 4 && x.Table.Equals(SdbEdits.SpectrumOverrides, StringComparison.OrdinalIgnoreCase))) is { Table: not null } other)
             { no($"{what}: {other.Table} ({Row(other.Row)}; no SAP2000 26.3 save has it)"); continue; }

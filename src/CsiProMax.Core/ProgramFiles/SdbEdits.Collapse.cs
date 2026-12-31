@@ -16,14 +16,12 @@ public sealed partial class SdbEdits
     const int CollapsePoint = 7;
 
     /// <summary>The kinds in SAP2000's words, with the list each one's objects are in.</summary>
-    static readonly (string Word, int Code, string List, bool Proven)[] CollapseKinds =
-        [("Group", 0, "Groups", true), ("Frame", 1, "Frames", true), ("Cable", 2, "Frames", false), ("Tendon", 3, "Frames", false), ("Area", StagedArea, "Areas", true), ("Solid", 5, "Solids", false), ("Link", 6, "Links", false), ("Point", CollapsePoint, "Points", true)];
+    static readonly (string Word, int Code, string List)[] CollapseKinds =
+        [("Group", 0, "Groups"), ("Frame", 1, "Frames"), ("Cable", 2, "Frames"), ("Tendon", 3, "Frames"), ("Area", StagedArea, "Areas"), ("Solid", 5, "Solids"), ("Link", 6, "Links"), ("Point", CollapsePoint, "Points")];
 
     /// <summary>One object a case takes away.</summary>
     public sealed record CollapseObject(string ObjectType, string ObjectName, double RemoveTime, double Duration)
     {
-        /// <summary>True when a save of SAP2000's own has one of this kind.</summary>
-        public bool Proven => CollapseKinds.Any(k => k.Proven && k.Word.Equals(ObjectType, StringComparison.OrdinalIgnoreCase));
         /// <summary>Why the file can't take it, or null.</summary>
         public string? Refusal => CollapseKinds.Any(k => k.Word.Equals(ObjectType, StringComparison.OrdinalIgnoreCase)) ? null : $"the {ObjectType} {ObjectName} (its place in the file is not known; put it in a group and remove the group)";
     }

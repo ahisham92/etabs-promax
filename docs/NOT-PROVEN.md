@@ -175,8 +175,8 @@ panel then. Support lines have no table.
 Proportional damping by a period or frequency ratio of a mode is as SAP2000 saved it in both direct histories (CD1, 2026-12-23). A
 modal history's and the additional modal damping use the same record, and the save says they are not proven.
 
-Consider Collapse is as SAP2000 saved it for groups, joints, frames and areas (CD2, CD3). A solid, a link, a cable or a tendon to
-remove is written by the kinds SAP2000 uses in its staged construction cases, and said to be not proven.
+Consider Collapse is as SAP2000 saved it for everything it can remove: groups, joints, frames and areas (CD2, CD3), cables, tendons,
+solids and links (CK3-collapse, 2026-12-31), byte for byte.
 
 Forms built without a picture of the program's own: SAP2000's Consider Collapse, and the
 tendon Quick Start's Parabolic 2 to 4 and circular shapes; ETABS's At Angle(s) grid lines (length and label).
