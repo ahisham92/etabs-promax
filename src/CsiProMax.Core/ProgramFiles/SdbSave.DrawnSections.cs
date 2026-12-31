@@ -32,7 +32,7 @@ public static partial class SdbSave
             string Word(string key) => E2kText.Value(header, key) is { } v ? E2kText.Unquote(v) : "";
             var design = Word("DESIGNTYPE").ToUpperInvariant() switch { "STEEL" => "STEEL", "CONCRETE" => "CONCRETE", _ => "OTHER" };
             var angle = E2kText.TryNumber(E2kText.Value(header, "ANGLE"), out var a) ? a : 90;
-            var text = string.Join("\n", new List<List<string>> { new() { "DESIGNTYPE", E2kText.Quote(design), "ANGLE", E2kText.Number(angle) } }.Concat(SdShapes.Lines(shapes)).Select(l => string.Join(" ", l)));
+            var text = string.Join("\n", new List<List<string>> { new(["DESIGNTYPE", E2kText.Quote(design), .. (design == "CONCRETE" ? new[] { "DESIGNCHECK", E2kText.Quote(Word("DESIGNCHECK").Equals("DESIGN", StringComparison.OrdinalIgnoreCase) ? "DESIGN" : "CHECK") } : []), "ANGLE", E2kText.Number(angle)]) }.Concat(SdShapes.Lines(shapes)).Select(l => string.Join(" ", l)));
             var before = had.GetValueOrDefault(name);
             if (row is not null && (opened is null || before is not null && S(before, DrawnColumn) == text && S(before, "Material") == section.Material)) { row[DrawnColumn] = text; continue; }
             var fresh = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["SectionName"] = name, ["Material"] = section.Material, ["Shape"] = "SD Section" };
@@ -69,6 +69,6 @@ public static partial class SdbSave
     {
         var lines = S(row, DrawnColumn).Split('\n').Select(E2kText.Tokenize).ToList();
         var shapes = SdShapes.Read(lines.Skip(1).ToList(), out var why, true) ?? throw new InvalidDataException($"drawn section {S(row, "SectionName")}: {why}");
-        return new(shapes, S(row, "Material"), E2kText.Unquote(E2kText.Value(lines[0], "DESIGNTYPE") ?? "") switch { "STEEL" => 1, "CONCRETE" => 2, _ => 0 }, E2kText.TryNumber(E2kText.Value(lines[0], "ANGLE"), out var angle) ? angle : 90);
+        return new(shapes, S(row, "Material"), E2kText.Unquote(E2kText.Value(lines[0], "DESIGNTYPE") ?? "") switch { "STEEL" => 1, "CONCRETE" => 2, _ => 0 }, E2kText.TryNumber(E2kText.Value(lines[0], "ANGLE"), out var angle) ? angle : 90, E2kText.Unquote(E2kText.Value(lines[0], "DESIGNCHECK") ?? "") == "DESIGN");
     }
 }

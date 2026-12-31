@@ -44,6 +44,11 @@ public static class SourceTables
         source.Written = Pack(WithoutObjects(Unpack(source.Written)));
     }
 
+    /// <summary>Whether a table's rows are objects' own, by its first column: an area's section or design procedure names a definition and is the area's
+    /// all the same. SAP2000's own new model from an existing file has none of them (13-new, 2026-12-31).</summary>
+    internal static bool IsAssignment(string table, string first) => first.ToUpperInvariant() is "FRAME" or "AREA" or "JOINT" or "SOLID" or "CABLE" or "TENDON" or "LINK"
+        && !table.Contains("PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase);
+
     static string WithoutObjects(string file)
     {
         var tables = Read(file);
@@ -53,12 +58,17 @@ public static class SourceTables
         string[] definitions = ["SectionName", "Section", "Case", "Name", "Material", "MassSource"];
         bool Of(Table t, Row r) =>
             t.Name.StartsWith("CONNECTIVITY - ", StringComparison.OrdinalIgnoreCase) ? true
-            : t.Name.Equals("GROUPS 2 - ASSIGNMENTS", StringComparison.OrdinalIgnoreCase) ? (r.Get("ObjectType") ?? "").ToUpperInvariant() is "CABLE" or "TENDON" or "SOLID" or "LINK" || (r.Get("ObjectType") ?? "").Equals("Joint", StringComparison.OrdinalIgnoreCase) && joints.Contains(r.Get("ObjectLabel") ?? "")
-            : !definitions.Any(d => r.Get(d) is not null) && (r.Get("Joint") is { } j && joints.Contains(j) || r.Get("Frame") is { } f && frames.Contains(f) || r.Get("Area") is { } a && areas.Contains(a));
+            : t.Name.Equals("GROUPS 2 - ASSIGNMENTS", StringComparison.OrdinalIgnoreCase) ? true
+            : IsAssignment(t.Name, r.Pairs.Count > 0 ? r.Pairs[0].Key : "") || !definitions.Any(d => r.Get(d) is not null) && (r.Get("Joint") is { } j && joints.Contains(j) || r.Get("Frame") is { } f && frames.Contains(f) || r.Get("Area") is { } a && areas.Contains(a));
         var text = new StringBuilder();
         foreach (var t in tables)
         {
             t.Rows.RemoveAll(r => Of(t, r));
+            // A case that watched a joint or loaded a lane keeps its row without it, and the lanes' own factors go (13-new, 2026-12-31).
+            if (t.Name.Equals("CASE - MOVING LOAD 3 - MULTILANE FACTORS", StringComparison.OrdinalIgnoreCase)) continue;
+            if (t.Name.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase))
+                foreach (var r in t.Rows.Where(r => r.Pairs.Exists(p => p.Key.Equals("Lane", StringComparison.OrdinalIgnoreCase) || p.Key.Equals("MonitorJt", StringComparison.OrdinalIgnoreCase))))
+                    (r.Pairs, r.Raw) = ([.. r.Pairs.Where(p => !p.Key.Equals("Lane", StringComparison.OrdinalIgnoreCase) && !p.Key.Equals("MonitorJt", StringComparison.OrdinalIgnoreCase))], null);
             if (t.Rows.Count == 0) continue;
             text.Append(t.Heading).Append("\r\n");
             foreach (var r in t.Rows) text.Append(r.Raw ?? Line(r.Pairs)).Append("\r\n");

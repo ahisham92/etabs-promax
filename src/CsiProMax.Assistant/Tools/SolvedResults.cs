@@ -1073,6 +1073,8 @@ internal sealed class SolvedResults
             var odd = Odd(call);
             var mine = Rows(call, loadCase, _byObject.Contains(call), withRest: false);
             (api, mine) = (Without(api, mine, odd), Without(mine, mine, odd));
+            if (kind == ModesOf && _y.Case(loadCase) is { } modal && !IsJoint(call) && ModesShown(call, modal) is var first && first < modal.Steps)
+                (api, mine) = LaterModes(call, loadCase, api, mine, first, only);
             // ETABS 23.2's API gives only the first mode unless its output options are changed: the modes it gave are compared
             if (only is not null)
             {
@@ -1132,6 +1134,37 @@ internal sealed class SolvedResults
             }
         }
         return why;
+    }
+
+    /// <summary>The most modes after the first few of a large model that are worked out only to be set against the program's.</summary>
+    private const int MostLater = 30;
+
+    /// <summary>
+    /// A large model's shells are given for the first few modes (<see cref="MostModeRows"/>), and a program whose output options ask for every
+    /// mode gives them all: 30 against 8 on the large building, whose right rows were then taken off the results (Run of 2026-12-31). The later
+    /// ones, which are given when they are picked, are worked out for the elements asked and compared as well; without a list, only those both have.
+    /// </summary>
+    private (NumericResults.Read Api, NumericResults.Read Mine) LaterModes(string call, string loadCase, NumericResults.Read api, NumericResults.Read mine, int first, IReadOnlyList<string>? only)
+    {
+        double[] Mode(NumericResults.Read r) => r.Numbers.First(n => n.Name == "StepNum").Values;
+        NumericResults.Read Where(NumericResults.Read r, Func<int, bool> keep) => NumericResults.Pick(r, Enumerable.Range(0, r.Rows).Where(keep).ToList());
+        var given = Mode(api);
+        var later = given.Take(api.Rows).Where(m => m > first).Distinct().Order().ToList();
+        if (later.Count == 0) return (api, mine);
+        if (only is null) later = [];
+        else if (later.Count > MostLater) later = Enumerable.Range(0, MostLater).Select(i => later[(int)((long)i * later.Count / MostLater)]).ToList();
+        var kept = later.ToHashSet();
+        api = Where(api, i => given[i] <= first || kept.Contains(given[i]));
+        if (only is null) return (api, mine);
+        var asked = only.ToHashSet(StringComparer.Ordinal);
+        NumericResults.Read Asked(NumericResults.Read r) { var elm = r.Texts.First(t => t.Name == "Elm").Values; return Where(r, i => asked.Contains(elm[i])); }
+        var odd = Odd(call);
+        var parts = new List<NumericResults.Read> { Asked(mine) };
+        foreach (var m in later) { var one = Rows(call, loadCase, _byObject.Contains(call), withRest: false, (int)m); parts.Add(Asked(Without(one, one, odd))); }
+        var all = new NumericResults.Read { Rows = parts.Sum(p => p.Rows) };
+        foreach (var (name, _) in mine.Texts) all.Texts.Add((name, parts.SelectMany(p => p.Texts.First(t => t.Name == name).Values.Take(p.Rows)).ToArray()));
+        foreach (var (name, _) in mine.Numbers) all.Numbers.Add((name, parts.SelectMany(p => p.Numbers.First(t => t.Name == name).Values.Take(p.Rows)).ToArray()));
+        return (api, all);
     }
 
     /// <summary>

@@ -219,7 +219,8 @@ internal static class NumericResults
 
     internal static Read Pick(Read read, List<int> rows)
     {
-        if (rows.Count == read.Rows) return read;
+        // the same rows in another order are not the same read
+        if (rows.Count == read.Rows) { var i = 0; while (i < rows.Count && rows[i] == i) i++; if (i == rows.Count) return read; }
         var part = new Read { Rows = rows.Count };
         foreach (var (name, values) in read.Texts) part.Texts.Add((name, rows.Select(i => i < values.Length ? values[i] : "").ToArray()));
         foreach (var (name, values) in read.Numbers) part.Numbers.Add((name, rows.Select(i => i < values.Length ? values[i] : 0).ToArray()));

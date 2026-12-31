@@ -347,7 +347,7 @@ public static class ExtrasDefs
         return c;
     }
 
-    public static MovingCase SetMovingCase(StructuralModel m, string name, IReadOnlyList<MovingAssign> assignments)
+    public static MovingCase SetMovingCase(StructuralModel m, string name, IReadOnlyList<MovingAssign> assignments, bool fromFile = false)
     {
         Name(name, "moving load case");
         if (m.LoadCases.Exists(c => c.Name == name)) throw new ArgumentException($"There is already a load case '{name}'.");
@@ -355,6 +355,8 @@ public static class ExtrasDefs
         foreach (var a in assignments)
         {
             if (m.Extras?.VehicleClasses.Exists(x => x.Name == a.Class) != true) throw new ArgumentException($"There is no vehicle class '{a.Class}'. Define it first.");
+            // SAP2000's own new model from a file keeps a moving case whose lanes went with the frames (13-new, 2026-12-31).
+            if (a.Lanes.Count == 0 && fromFile) continue;
             if (a.Lanes.Count == 0) throw new ArgumentException($"Name the lanes {a.Class} moves over.");
             foreach (var l in a.Lanes) if (m.Extras.Lanes.Exists(x => x.Name == l) != true) throw new ArgumentException($"There is no lane '{l}'. Define it first.");
             Positive(a.Scale, "scale factor", false);

@@ -286,11 +286,11 @@ public static partial class S2kReader
             var assigns = c.Select(r => new MovingAssign
             {
                 Class = S(r, "VehClass"), Scale = D(r, "ScaleFactor", 1), MinLoaded = (int)D(r, "MinLoaded", 1), MaxLoaded = (int)D(r, "MaxLoaded"),
-                Lanes = lanesLoaded[(c.Key, S(r, "AssignNum"))].Select(x => S(x, "Lane")).ToList(),
+                Lanes = lanesLoaded[(c.Key, S(r, "AssignNum"))].Select(x => S(x, "Lane")).Where(x => x.Length > 0).ToList(),
             }).ToList();
             // MaxLoaded equal to the number of lanes is the default (0: all of them).
             foreach (var a in assigns) if (a.MaxLoaded == a.Lanes.Count) a.MaxLoaded = 0;
-            Try("Moving load case " + c.Key, () => ExtrasDefs.SetMovingCase(m, c.Key, assigns));
+            Try("Moving load case " + c.Key, () => ExtrasDefs.SetMovingCase(m, c.Key, assigns, true));
         }
     }
 }

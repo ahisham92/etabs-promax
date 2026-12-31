@@ -286,7 +286,8 @@ public sealed partial class SdbEdits
         tail[^17] = (byte)(deformed ? 1 : 0);
         data[1].Number = frames ? 1 : 0;
         f[49].Bytes = tail;
-        if (frames)
+        // One piece hangs straight between its ends; more of them follow the cable's own curve, a point at each joint of theirs (T05 of 2026-12-31).
+        if (frames && segments == 1)
         {
             var pull = Stretched(chord, l0, ea); // as for a sloping one, below
             var end = Math.Sqrt(pull * pull + wt * l0 / 2 * (wt * l0 / 2));
@@ -299,10 +300,11 @@ public sealed partial class SdbEdits
         // A new cable (AddCable, C02, C03) keeps its 16 equal pieces along the chord, as those saves have them.
         if (!curve) return;
         var straight = !deformed && Math.Abs(l0 - chord) < 1e-12 * chord;
-        if (straight && (code == 8 || switched)) { StraightPieces(c, segments); return; }
+        if (straight && (code == 8 || switched) || frames && l0 <= chord) { StraightPieces(c, segments, frames); return; }
         // The curve: catenary parameter a with 2a sinh(span / 2a) = L0, from the I end along the chord, z down.
         var points = f[f.FindIndex(x => x.Name == "CurvePoints")].Items!;
         if (points.Count < 2 || l0 <= chord && !deformed) return;
+        if (frames) { ChainPoints(c, segments, l0, chord, 0); return; }
         var pieces = Pieces(c, segments);
         var endPoint = points[^1];
         double lo = 1e-6 * chord, hi = 1e9 * chord;
@@ -333,6 +335,41 @@ public sealed partial class SdbEdits
         PieceLengths(c);
     }
 
+    /// <summary>The points of a cable by several straight frame objects: a chain of equal straight pieces as long as the cable together, with a weight at each joint
+    /// (T05 of 2026-12-31, two pieces, where any such chain is the same; no save has more).</summary>
+    void ChainPoints(Value cable, int n, double length, double span, double rise)
+    {
+        var f = cable.Items!;
+        var points = f[f.FindIndex(x => x.Name == "CurvePoints")].Items!;
+        if (points.Count < 2) return;
+        Pieces(cable, n, true);
+        var (piece, from, to) = (length / n, points[0].Items!.Select(x => x.Double).ToArray(), points[^1].Items!.Select(x => x.Double).ToArray());
+        // Piece k pulls along (h, v + k): h the horizontal tension and 1 a joint's weight. v gives the rise, h the span.
+        (double X, double Z) End(double h, double v, int k)
+        {
+            double x = 0, z = 0;
+            for (var i = 0; i < k; i++) { var t = Math.Sqrt(h * h + (v + i) * (v + i)); if (t > 0) { x += piece * h / t; z += piece * (v + i) / t; } }
+            return (x, z);
+        }
+        double V(double h)
+        {
+            double lo = -1e9, hi = 1e9;
+            for (var i = 0; i < 200; i++) { var m = (lo + hi) / 2; if (End(h, m, n).Z < rise) lo = m; else hi = m; }
+            return (lo + hi) / 2;
+        }
+        double a = 1e-9, b = 1e9;
+        for (var i = 0; i < 200; i++) { var m = Math.Sqrt(a * b); if (End(m, V(m), n).X < span) a = m; else b = m; }
+        var (pull, first) = (Math.Sqrt(a * b), V(Math.Sqrt(a * b)));
+        for (var k = 1; k < n; k++)
+        {
+            var (x, z) = End(pull, first, k);
+            SetDouble(points[k].Items![0], from[0] + (to[0] - from[0]) * x / span);
+            SetDouble(points[k].Items![1], from[1] + (to[1] - from[1]) * x / span);
+            SetDouble(points[k].Items![2], from[2] + z);
+        }
+        PieceLengths(cable);
+    }
+
     /// <summary>The curve of a cable modelled by straight frame objects: its two ends and one piece (F3 CB-FRM, Y4f).</summary>
     void ChordAlone(Value cable, double chord)
     {
@@ -348,13 +385,13 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>As many pieces as 16 rounded up to a whole number per segment (P22e: 16 for 2, 4 and 8 segments, 18 for 3;
-    /// X9c: 24 for 12): the cable's curve points and piece lengths made that many, its two ends kept.</summary>
-    int Pieces(Value cable, int segments)
+    /// X9c: 24 for 12), and one a segment for a cable by straight frame objects: the cable's curve points and piece lengths made that many, its two ends kept.</summary>
+    int Pieces(Value cable, int segments, bool frames = false)
     {
         var f = cable.Items!;
         var curveList = f[f.FindIndex(x => x.Name == "CurvePoints")];
         var points = curveList.Items!;
-        var pieces = segments * (int)Math.Ceiling(16.0 / segments);
+        var pieces = frames ? segments : segments * (int)Math.Ceiling(16.0 / segments);
         while (points.Count - 1 > pieces) points.RemoveAt(points.Count - 2);
         while (points.Count - 1 < pieces) points.Insert(points.Count - 1, Clone(points[0]));
         Count(curveList);
@@ -383,12 +420,12 @@ public sealed partial class SdbEdits
 
     /// <summary>The curve of a cable as long as its chord: equal pieces on the straight line between its ends (X9a and X9c of
     /// P01, 2026-12-22).</summary>
-    void StraightPieces(Value cable, int segments)
+    void StraightPieces(Value cable, int segments, bool frames = false)
     {
         var f = cable.Items!;
         var points = f[f.FindIndex(x => x.Name == "CurvePoints")].Items!;
         if (points.Count < 2) return;
-        var pieces = Pieces(cable, segments);
+        var pieces = Pieces(cable, segments, frames);
         var (a, b) = (points[0].Items!.Select(x => x.Double).ToArray(), points[^1].Items!.Select(x => x.Double).ToArray());
         for (var k = 1; k < pieces; k++)
             for (var n = 0; n < 3; n++) SetDouble(points[k].Items![n], a[n] + (b[n] - a[n]) * k / pieces);
@@ -428,12 +465,12 @@ public sealed partial class SdbEdits
         var (h, v, sag, low) = vertical ? (0.0, rise > 0 ? 0.0 : -wt * l0, 0.0, 0.0) : Catenary.Sloping(span, rise, wt, ea, l0);
         // By straight frame objects (Y4f): no horizontal tension, half the weight at each end and the weight of half the rise more at the upper one.
         // One shorter than its chord is stretched straight as well (SAP2000 26.3's save of 2026-12-31): E A (chord / L0 - 1) along the chord.
-        if (frames && !vertical)
+        if (frames && !vertical && segments == 1)
         {
             var pull = Stretched(chord, l0, ea);
             (h, v, sag, low) = (pull * span / chord, pull * rise / chord - wt * l0 * (1 - rise / chord) / 2, 0, 0);
         }
-        else if (frames) (h, v, sag, low) = (0, -wt * (l0 - rise) / 2, 0, 0);
+        else if (frames && vertical) (h, v, sag, low) = (0, -wt * (l0 - rise) / 2, 0, 0);
         var data = c.Field("Cable")!.Items!;
         data[0].Number = segments;
         data[2].Number = code;
@@ -451,9 +488,10 @@ public sealed partial class SdbEdits
         BitConverter.TryWriteBytes(tail.AsSpan(tail.Length - 8), l0 / chord);
         tail[^17] = (byte)(deformed ? 1 : 0);
         f[49].Bytes = tail;
-        if (frames) { ChordAlone(c, chord); return; }
+        if (frames && segments == 1) { ChordAlone(c, chord); return; }
         if (!curve) return;
-        if (vertical || l0 <= chord * (1 + 1e-12) && !deformed) { StraightPieces(c, segments); return; }
+        if (vertical || l0 <= chord * (1 + 1e-12) && !deformed) { StraightPieces(c, segments, frames); return; }
+        if (frames) { ChainPoints(c, segments, l0, span, rise); return; }
         // As a level cable's: the inextensible catenary of the undeformed length at equal arc lengths.
         var points = f[f.FindIndex(x => x.Name == "CurvePoints")].Items!;
         if (points.Count < 2) return;
@@ -626,7 +664,6 @@ public sealed partial class SdbEdits
     public void SetCableShape(string name, string cableType, double value, int segments = 1, double added = 0, double projected = 0, bool deformed = false, bool frames = false)
     {
         if (segments < 1) throw new ArgumentException("A cable has at least one segment.");
-        if (CableSwitches(cableType, segments, added, projected, deformed, frames) is { } why) NotProven($"cable {name} {why}");
         // Projected load (P22f CPM-CAB3, CPM-CAB4): tensions within 2e-8 of SAP2000's; the curve points are the cable
         // under its weight per length plus the projected load per chord length (ProjectedCurve), within 2e-6 m of
         // SAP2000's (5e-7 at p 0.05, 1.9e-6 at p 0.3; the uniform catenary was 3e-5 off). SAP2000's exact rule for the
@@ -640,17 +677,18 @@ public sealed partial class SdbEdits
         var (i, j) = (Item(points, (int)f[FJointI].Number, "joint").Items!, Item(points, (int)f[FJointJ].Number, "joint").Items!);
         double dx = j[JX].Double - i[JX].Double, dy = j[JY].Double - i[JY].Double, dz = j[JZ].Double - i[JZ].Double;
         var chord = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        if (CableSwitches(cableType, segments, added, projected, deformed, frames, Math.Abs(dz) > 1e-9 * chord, cableType.Equals("Undeformed Length", StringComparison.OrdinalIgnoreCase) && value <= chord * (1 + 1e-9)) is { } why) NotProven($"cable {name} {why}");
         var sections = SectionPlace(0).Items?.FirstOrDefault(x => x.Name == "CableSections")?.Items ?? [];
         var (w, ea) = CableWeight(Item(sections, (int)f[FSection].Number, "cable section"));
-        if (frames && (value > chord * (1 + 1e-9) || code != 8)) NotProven($"cable {name} modelled by straight frame objects and longer than its chord");
         Shape(c, code, value, chord, w, ea, segments, added, projected, curve: true, rise: dz, deformed: deformed, frames: frames);
     }
 
     /// <summary>What of the two switches no save shows with the rest of a cable's shape (F3, 2026-12-22), or null.</summary>
-    internal static string? CableSwitches(string cableType, int segments, double added, double projected, bool deformed, bool frames) =>
+    internal static string? CableSwitches(string cableType, int segments, double added, double projected, bool deformed, bool frames, bool slopes, bool taut) =>
         deformed && frames ? "both on its deformed geometry and by straight frame objects"
         : deformed && projected != 0 ? "on its deformed geometry with a projected load"
-        : frames && (added != 0 || projected != 0 || !cableType.Equals("Undeformed Length", StringComparison.OrdinalIgnoreCase)) ? "modelled by straight frame objects with added loads or another type"
+        : frames && (added != 0 || projected != 0) ? "modelled by straight frame objects with added loads"
+        : frames && !taut && (slopes || segments != 2) ? "modelled by straight frame objects, longer than its chord, sloping or by another number of them than two"
         : null;
 
     /// <summary>Reverses a cable, as EditFrame.ChangeConnectivity(cable, J, I) does (P15i CPM-CAB4 from P15h, 2026-12-16):

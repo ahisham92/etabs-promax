@@ -999,6 +999,7 @@ public static class S2kWriter
         }
         SapRows(m, DefineTables.SapFrameGeneral, "SectionName", rows, (n, r) => shapes[n] = r.GetValueOrDefault("Shape") ?? "General");
         Add(tables, "FRAME SECTION PROPERTIES 01 - GENERAL", rows);
+        foreach (var (table, drawn) in SapDrawnTables.Rows(m, notes)) Add(tables, table, drawn);
 
         // Link properties: their type and each direction's effective (linear) stiffness and damping.
         var links = PropertyDefs.Links(m);

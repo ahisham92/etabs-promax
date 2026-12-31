@@ -185,6 +185,7 @@ public sealed partial class SdbEdits
             for (var k = 0; k < (p.Items![JTypes].Items?.Count ?? 0); k++)
                 if (p.Items[JTypes].Items![k].Number == SolidObject && p.Items[JObjects].Items![k].Number > place) p.Items[JObjects].Items![k].Number--;
         foreach (var r in root.Field("SolidSprings")?.Items ?? []) if (r.Field("Solid") is { } at && at.Number > place) at.Number--;
+        SolidLoadsAfter(place);
         var list = root.Field("Solids")!;
         if (solids.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
         else Recount("Solids");

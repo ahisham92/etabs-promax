@@ -73,6 +73,8 @@ public sealed partial class SdbEdits
         {
             if (V(pre + "CoordSys") is { Length: > 0 } s && !s.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) throw Refused($"{kind.ToLowerInvariant()} {name}'s advanced axes in coordinate system {s}");
             var choice = V(pre + "Option1") is { Length: > 0 } o ? Array.FindIndex(AxisChoices, c => c.Equals(o, StringComparison.OrdinalIgnoreCase)) + 1 : 1;
+            // Beside two joints a link's plane has X and Y (T06 of 2026-12-31).
+            if (choice == 2 && kind == "Link" && d2 is not null) d = d with { One = 1, Two = 2 };
             var first = V(d1).Length > 0 ? Way(V(d1)) : d.One;
             // A link's axis has one direction in the row; the record's second is X, or Y where the first is X (C2f LS).
             AxisVector Directions(int by) => new(by, first, d2 is null ? Math.Abs(first) == 1 ? 2 : 1 : V(d2).Length > 0 ? Way(V(d2)) : d.Two,
@@ -237,8 +239,7 @@ public sealed partial class SdbEdits
         var m = AxesAtPlaces(kind, record, PlacesOf(kind, record));
         SetAxes(f[at.Axes], m);
         SetAxes(f[at.Axes2], m);
-        // Directions, a user's vector and an angle alone are as SAP2000 saved them (C2c to C2e, 2026-12-23), and so is a frame's or an area's plane
-        // by two joints (AX1); a link's, and one with the object's own centre for a joint, are not.
-        if (axes.InPlane is { Choice: 2 } two && (kind == "Link" || two.FirstJoint == 0 || two.SecondJoint == 0) || axes.Axis?.Choice == 2) NotProven($"{kind.ToLowerInvariant()} {name}'s local axes {(advanced is null ? $"at {N(degrees)} degrees" : "by the advanced form")}");
+        // All are as SAP2000 saved them: directions, a user's vector and an angle alone (C2c to C2e, 2026-12-23), a frame's or an area's plane by two joints (AX1),
+        // a link's axis and plane by two joints and by one with the link's own centre (T06, 2026-12-31).
     }
 }

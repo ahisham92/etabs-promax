@@ -370,12 +370,15 @@ static partial class SolvedResultsTests
                 }
                 // a large model's are set against the program for a few elements, asked one at a time (large timed run, 2026-12-24)
                 var from = SolvedResults.SampleFrom;
+                var many = SolvedResults.MostModeRows;
                 try
                 {
                     SolvedResults.SampleFrom = 1;
-                    foreach (var wrong in new[] { false, true })
+                    // the program gives every mode, and as many are given here, or only the first (the large building's shells, 2026-12-31: 30 against 8)
+                    foreach (var (wrong, first) in new[] { (false, false), (true, false), (false, true), (true, true) })
                     {
-                        results = Path.Combine(folder, wrong ? "few wrong" : "few");
+                        SolvedResults.MostModeRows = first ? 1 : many;
+                        results = Path.Combine(folder, "few" + (wrong ? " wrong" : "") + (first ? " first" : ""));
                         fake.Changed = (_, _) => 1;
                         fake.Asked.Clear();
                         w = Start();
@@ -392,6 +395,7 @@ static partial class SolvedResultsTests
                         foreach (var call in calls.Where(c => c.StartsWith("Joint")))
                             Check(few.Single(l => l.StartsWith(call + " ", StringComparison.Ordinal)).Contains("elements spread over the model") && SolvedResults.Of(results)!.Unproven(call, modal) is null, call + ": " + string.Join("; ", few));
                     }
+                    SolvedResults.MostModeRows = many;
                     // a program that stops answering at the first check takes nothing off the model that was shown
                     results = Path.Combine(folder, "silent");
                     fake.Silent = cases.First(c => c != modal && fake.Rows("JointDispl", [c]).Rows.Count > 0);
@@ -401,7 +405,7 @@ static partial class SolvedResultsTests
                     Check(shown.Count > 0 && shown.All(c => SolvedResults.Of(results)!.Has(c, fake.Silent)) && w.SolvedNotes.Any(n => n.Contains("JointDispl is worked out from the displacements and not proven")), string.Join("; ", w.SolvedNotes));
                     fake.Silent = null;
                 }
-                finally { SolvedResults.SampleFrom = from; fake.Changed = (_, _) => 1; results = Path.Combine(folder, "results"); }
+                finally { SolvedResults.SampleFrom = from; SolvedResults.MostModeRows = many; fake.Changed = (_, _) => 1; results = Path.Combine(folder, "results"); }
                 // a large model's shells: as many of the first modes as fit, said beside them
                 var most = SolvedResults.MostModeRows;
                 try

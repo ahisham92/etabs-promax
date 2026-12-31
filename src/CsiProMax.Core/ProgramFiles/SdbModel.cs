@@ -325,6 +325,7 @@ public static class SdbModel
             FramePointAndTemperatureLoads();
             AreaLoads();
             OtherAreaLoads();
+            SolidLoads();
             Functions();
             Groups();
             Constraints();
@@ -388,10 +389,10 @@ public static class SdbModel
             var b = raw.Bytes;
             var row = Row("ANALYSIS OPTIONS");
             Add(row, "Solver", Word("Solver", b[3], (0, "Standard"), (1, "Advanced"), (2, "Multithreaded")), "RunOptions.8 byte 3");
-            Add(row, "SolverProc", Word("Solver process", b[17], (0, "Auto"), (1, "GUI Process"), (2, "Separate Process")), "RunOptions.8 byte 17");
-            // SAP2000 shows these three only where they are in use, as ETABS does: the parallel cores for the multithreaded solver in a process of its own,
+            Add(row, "SolverProc", Word("Solver process", b[17], (0, "Auto"), (1, "GUI Process"), (2, "Analysis Process")), "RunOptions.8 byte 17"); // SAP2000's table says Analysis Process, its form Separate Process (Q07, 2026-12-31)
+            // SAP2000 shows these three only where they are in use, as ETABS does: the parallel cores for a process of its own with any solver (S-options, Q07-2),
             // and the hinges' damping for hinges as links (sap-vars v007: 2 is Tangent Stiffness), its fraction for Mixed. // ETABS itself
-            if (b[3] == 2 && b[17] == 2) Add(row, "NumParallel", I32(b, 21), "RunOptions.8 bytes 21-24");
+            if (b[17] == 2) Add(row, "NumParallel", I32(b, 21), "RunOptions.8 bytes 21-24");
             Add(row, "Force32Bit", "No", "fixed: SAP2000 26.3 kept No when asked for Yes (sap-vars v005)");
             var stiff = At(run, 2).Number >> 16;
             Add(row, "StiffCase", stiff == 0 ? "None" : Name(cases, stiff, "The stiffness case"), "RunOptions.2 bytes 2-3 -> LoadCases (sap-vars v006)");
@@ -434,6 +435,10 @@ public static class SdbModel
         /// block after the frame's place (DS15 and DS03, 2026-12-24).</summary>
         void FrameOverwrites()
         {
+            // A beam is a frame whose concrete section is designed as one.
+            bool Beam(long frame) => frame > 0 && frame <= frames.Count && frames[(int)frame - 1].Field("Section") is { Number: > 0 and var at } && at <= sections.Count
+                && sections[(int)at - 1].Field("Concrete") is { Items: not null } concrete && At(concrete, 3).Number == 2;
+            var shown = new HashSet<long>();
             foreach (var kind in SapDesign.Kinds.Where(k => k.Overwrites.Length > 0))
             {
                 if (model.Field(kind.Record)?.Field("Code")?.Text is not { } code || SapDesign.Items(kind.Kind, 'O', code) is not { Length: > 0 } items) continue;
@@ -448,6 +453,7 @@ public static class SdbModel
                         var (braces, why) = SapBracing.Of(list[i]);
                         var braced = Name(frames, frame, $"{kind.Kind} overwrite {i + 1}'s frame");
                         if (braces is null) notes.Add($"Frame {braced}'s lateral bracing is given {why}; it stays in the file and is not shown.");
+                        if (braces is null or { Count: > 0 }) shown.Add(frame);
                         foreach (var (of, fields) in SapBracing.Rows(braced ?? "", braced is null ? [] : braces ?? []))
                         {
                             var brace = Row(of);
@@ -471,8 +477,8 @@ public static class SdbModel
                             continue;
                         }
                         var n = BitConverter.ToInt32(blocks[p.Block], p.At);
-                        // SAP2000's own table leaves torsion out until a user has set it (Model-B's export).
-                        if (n >= 0 && item.Name == "CTorsion") continue;
+                        // SAP2000's own table has torsion on beams only, and leaves it out of a column's row (Model-B's export; V03 of 2026-12-31).
+                        if (n >= 0 && item.Name == "CTorsion" && !Beam(frame)) continue;
                         if (n > 0 && SapDesign.ShowsOwnWord(code, item.Name) && SapDesign.Words(kind.Kind, 'O', code, item.Name) is var own && n <= own.Length && own[n - 1].Length > 0) Add(row, item.Name, SapDesign.OwnWord(kind.Kind, item.Name, n) ?? own[n - 1], From(p) + " (minus the number when set)");
                         else if (n < 0 && p.Type == 'B') Add(row, item.Name, Name(rebars, -(long)n, $"{kind.Kind} overwrite {i + 1}'s bar"), From(p) + " (minus the bar's place when set)");
                         else if (n >= 0) Add(row, item.Name, "Program Determined", From(p) + " (minus the number when set)");
@@ -480,6 +486,17 @@ public static class SdbModel
                         else if (SapDesign.Words(kind.Kind, 'O', code, item.Name) is var words && -(long)n <= words.Length && words[-n - 1].Length > 0) Add(row, item.Name, words[-n - 1], From(p) + " (minus the number when set)");
                         else notes.Add($"{kind.Kind} overwrite {i + 1} {item.Name} number {-(long)n} is not in {code}'s list; left out.");
                     }
+                }
+            }
+            foreach (var (brace, i) in (model.Field("BR")?.Field("LateralBraces")?.Items ?? []).Select((b, i) => (b, i)))
+            {
+                var (frame, braces, why) = SapBracing.OfList(brace);
+                if (shown.Contains(frame) || Name(frames, frame, $"Lateral bracing {i + 1}'s frame") is not { } braced) continue;
+                if (braces is null) notes.Add($"Frame {braced}'s lateral bracing is given {why}; it stays in the file and is not shown.");
+                foreach (var (of, fields) in SapBracing.Rows(braced, braces ?? []))
+                {
+                    var row = Row(of);
+                    foreach (var (field, value) in fields) Add(row, field, value, $"BR.LateralBraces[{i}]");
                 }
             }
         }
@@ -984,8 +1001,9 @@ public static class SdbModel
                         Add(r, "Fc", N(c.Field("Fc")!.Double), cf + ".Fc");
                         Add(r, "eFc", N(c.Field("EffFc")!.Double), cf + ".EffFc");
                         Add(r, "LtWtConc", Yes(c.Field("Lightweight")!.Number), cf + ".Lightweight");
+                        if (c.Field("Lightweight")!.Number == 1) Add(r, "LtWtFact", N(c.Field("LightweightFactor")!.Double), cf + ".LightweightFactor"); // U07 (NPQ5, 2026-12-31): 0.83
                         Add(r, "SSCurveOpt", Word("Concrete stress-strain curve", c.Field("SSCurveOpt")!.Number, (1, "Simple"), (2, "Mander")), cf + ".SSCurveOpt");
-                        Add(r, "SSHysType", Word("Hysteresis", c.Field("SSHysType")!.Number, (2, "Takeda")), cf + ".SSHysType");
+                        Add(r, "SSHysType", Word("Hysteresis", c.Field("SSHysType")!.Number, (0, "Elastic"), (1, "Kinematic"), (2, "Takeda")), cf + ".SSHysType");
                         Add(r, "SFc", N(c.Field("StrainAtFc")!.Double), cf + ".StrainAtFc");
                         Add(r, "SCap", N(c.Field("UltimateStrain")!.Double), cf + ".UltimateStrain");
                         Add(r, "FinalSlope", N(c.Field("FinalSlope")!.Double), cf + ".FinalSlope");
@@ -1306,7 +1324,7 @@ public static class SdbModel
                         Add(part, "Thick", N(p.Field("Thick")!.Double), pf + ".Thick");
                     }
 
-                if (s.Field("Concrete") is { Items: not null } c)
+                if (s.Field("Concrete") is { Items: not null } c && s.Field("Shape")!.Number != 13) // of a drawn one SAP2000 shows only Check or Design, in its own table
                 {
                     var cf = from + ".Concrete";
                     // Design type 2 is a beam, which has its own table and no column row (P1 LONGITUDAL BEAMS, x017, DC-T1).
@@ -1964,7 +1982,9 @@ public static class SdbModel
                 var row = Row("VEHICLES 1 - STANDARD VEHICLES");
                 Add(row, "VehName", v.Field("Name")!.Text, $"BridgeMisc.Vehicles[{i}].Name");
                 Add(row, "Type", type, $"BridgeMisc.Vehicles[{i}].Type");
-                if (SdbEdits.IsSeedVehicle(v)) Add(row, "ScaleFactor", "1", $"BridgeMisc.Vehicles[{i}] as P1's HL-93K");
+                var (scale, allowance) = SdbEdits.StandardVehicleHead(v);
+                Add(row, "ScaleFactor", N(scale), $"BridgeMisc.Vehicles[{i}].2 bytes 5-8");
+                if (allowance is > 0 and < 1000) Add(row, "DynAllow", N(allowance), $"BridgeMisc.Vehicles[{i}].2 bytes 9-16");
             }
             var classes = misc?.Field("VehicleClasses")?.Items ?? [];
             for (var i = 0; i < classes.Count; i++)
@@ -2622,7 +2642,7 @@ public static class SdbModel
             }
             var source = $"AutoSeismicLoads[{at - 1}]";
             var on = loads[at - 1].Field("EccDiaphragms")?.Items ?? []; var values = loads[at - 1].Field("EccValues")?.Items ?? [];
-            var overridden = loads[at - 1].Field("EccOverrides")?.Number == 1;
+            var overridden = loads[at - 1].Field("EccOverrides")?.Number > 0; // the number of them: 3 for three diaphragms (Q11, 2026-12-31)
             // S04's one diaphragm does not tell a value for each diaphragm from a value for each override.
             if (overridden && on.Count != values.Count) { notes.Add($"Load pattern {name}'s eccentricity overrides are on some of its diaphragms only, which is not learnt yet; its auto seismic load is left out."); return; }
             pattern.Insert(3, ("AutoLoad", seismic.Code.AutoLoad, from + ".5 -> " + source));
@@ -3085,7 +3105,7 @@ public static class SdbModel
                 var o = all[i];
                 var from = $"ComboOptions[{i}]";
                 var design = At(o, 0).Number;
-                string? Design() => Word($"Automatic combinations design", design, [.. SdbEdits.DesignWords.Select((w, k) => ((long)k + 1, w))]);
+                string? Design() => Word($"Automatic combinations design", design, SdbEdits.DesignWords);
                 var row = Row("AUTO COMBINATION OPTION DATA 01 - GENERAL");
                 Add(row, "DesignType", Design(), from + ".0");
                 Add(row, "AutoGen", Word("Automatic combinations flag", At(o, 1).Number, (0, "No"), (1, "Yes")), from + ".1");
@@ -3430,6 +3450,31 @@ public static class SdbModel
             }
         }
 
+        /// <summary>Solids' gravity, surface pressure and pore pressure loads (SdbEdits.SolidLoads, 2026-12-31).</summary>
+        void SolidLoads()
+        {
+            foreach (var (table, list, solid, pattern, what) in SdbEdits.SolidLoadLists)
+            {
+                var loads = model.Field(list)?.Items ?? [];
+                for (var i = 0; i < loads.Count; i++)
+                {
+                    var (l, from) = (loads[i], $"{list}[{i}]");
+                    var row = Row(table);
+                    Add(row, "Solid", Object(List(model, "Solids"), l.Field(solid)!.Number, "Loaded solid"), from + " -> Solids");
+                    Add(row, "LoadPat", Name(patterns, l.Field(pattern)!.Number, $"A solid's {what}'s pattern"), from + " -> LoadPatterns");
+                    if (list == "SolidGravityLoads")
+                    {
+                        Add(row, "CoordSys", LoadSystem(l.Field("CoordSys")!.Number, "A solid gravity load's coordinate system"), from + ".CoordSys -> CoordSystems");
+                        foreach (var k in new[] { "X", "Y", "Z" }) Add(row, "Multiplier" + k, N(l.Field(k)!.Double), $"{from}.{k}");
+                        continue;
+                    }
+                    if (list == "SolidPressureLoads") Add(row, "Face", l.Field("Face")!.Number.ToString(CultureInfo.InvariantCulture), from + ".Face");
+                    Add(row, "Pressure", N(l.Field("Pressure")!.Double), from + ".Pressure");
+                    Add(row, "JtPattern", l.Field("JointPattern")!.Number is > 0 and var by ? Name(List(model, "JointPatterns"), by, $"A solid's {what}'s joint pattern") : "None", from + ".JointPattern -> JointPatterns");
+                }
+            }
+        }
+
         /// <summary>Areas' gravity, temperature and uniform-to-frame loads (Q1e, Q1f and Q1g of P01, 2026-12-23).</summary>
         void OtherAreaLoads()
         {
@@ -3622,7 +3667,8 @@ public static class SdbModel
                 var xyz = quads.Select(q => new[] { "X", "Y", "Z" }.Select(k => q.Field(k)?.Items?.Select(v => BitConverter.ToDouble(v.Bytes)).ToArray() ?? []).ToArray()).ToArray();
                 var known = cut is not null && BitConverter.ToInt32(block, 14) is 0 or 1 && (type != 1 || quads.Count > 0 || block[14] == 0) && BitConverter.ToInt32(block, 26) == quads.Count && xyz.All(q => q.All(a => a.Length == 4))
                     && (advanced is not null || block.AsSpan(80).SequenceEqual(SdbEdits.CutByGroup.AsSpan(80)))
-                    && (tail.SequenceEqual(SdbEdits.CutTail) || tail.SequenceEqual(SdbEdits.CutTailWindow) || tail.SequenceEqual(SdbEdits.CutAxes(cut)));
+                    // Beside a user's vectors SAP2000 has axes of its own there, which its export does not show (T07 of 2026-12-31).
+                    && (advanced is not null && tail.Length == SdbEdits.CutTail.Length && tail.AsSpan(0, 9).SequenceEqual(SdbEdits.CutTail.AsSpan(0, 9)) || tail.SequenceEqual(SdbEdits.CutTail) || tail.SequenceEqual(SdbEdits.CutTailWindow) || tail.SequenceEqual(SdbEdits.CutAxes(cut)));
                 var group = known ? Name(groups, BitConverter.ToInt32(block, 6), $"Section cut {name}'s group") : null;
                 if (group is null || cut is null)
                 {

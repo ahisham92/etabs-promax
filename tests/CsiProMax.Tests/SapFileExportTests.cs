@@ -80,7 +80,9 @@ static class SapFileExportTests
             // The last joint is node 1, and the beam's own held node is its length above its start.
             foreach (var line in new[] { "    1    0    0    0    0    0    0        6.        0.        3.    0", "    4    1    1    1    1    1    1        0.        0.        9.    0" })
                 if (!lines.Contains(line)) throw new Exception($"no line \"{line}\" in:\n{made.Text}");
-            try { SassiHouse.Write(S2kReader.Read(Small.Replace("AutoMesh=No", "AutoMesh=Yes")).Model); }
+            // Meshed at joints with none between its ends it stays one piece, as SAP2000 wrote (12-0, 2026-12-31); cut in two it is refused.
+            if (SassiHouse.Write(S2kReader.Read(Small.Replace("AutoMesh=No", "AutoMesh=Yes")).Model).Text != made.Text) throw new Exception("a frame meshed at joints with none on it is written otherwise");
+            try { SassiHouse.Write(S2kReader.Read(Small.Replace("AutoMesh=No   AtJoints=Yes   AtFrames=No   NumSegments=0", "AutoMesh=Yes   AtJoints=Yes   AtFrames=No   NumSegments=2")).Model); }
             catch (InvalidDataException x) when (x.Message == SassiHouse.AutoMesh) { return; }
             throw new Exception("a meshed frame was written");
         });
@@ -101,8 +103,8 @@ static class SapFileExportTests
             Check(why == SassiHouse.AutoMesh, $"five corners: {why}");
             var made = SassiHouse.Write(S2kReader.Read(text.Replace("NumJoints=5", "NumJoints=4").Replace("   Joint5=3", "")).Model);
             var lines = made.Text.Split("\r\n");
-            // Joint 1 is the last node (10), joint 8 node 3: round the bottom face, then round the top one, and material 1.
-            Check(made.Solids == 1 && lines.Contains("    1   10    9    7    8    6    5    3    4    2    1    1    0"), made.Text);
+            // The lowest level first and its last joint first (12-0 House.txt, 2026-12-31): joint 1 is node 6, joint 8 node 7. Round the bottom face, then round the top one, and material 1.
+            Check(made.Solids == 1 && lines.Contains("    1    6    5    3    4   10    9    7    8    2    1    1    0"), made.Text);
             Check(made.Shells == 1 && lines.Contains("    3    1    2   -1") && made.Beams == 2, $"{made.Shells} shells, {made.Beams} beams");
             Check(made.Notes[0].StartsWith("NOT IN THE FILE: 1 cable.", StringComparison.Ordinal), made.Notes[0]);
         });
