@@ -364,7 +364,7 @@ static class EtabsProof1231Tests
                 ("12", "DOF \"FiberPM3\"  FROMSECTION \"No\""), ("11", "MATERIAL \"C30\"  SSCURVE \" \"") })
                 Check(texts[key].Contains(line), $"{key}: {line} is not in\n{texts[key]}");
             var degrading = records["1"].Clone();
-            degrading.Field("Nonlinear")!.Field("Hysteresis")!.Items![11].Bytes = [0, 0, 0, 0, 2, 0, 0, 0]; // Takeda, which no text of ETABS's has shown
+            degrading.Field("Nonlinear")!.Field("Hysteresis")!.Items![11].Bytes = [0, 0, 0, 0, 99, 0, 0, 0]; // a type no list of ETABS's has (Takeda has its words since H1 to H3 of 2026-12-31)
             Check(EdbHingeText.Lines(_ => null, degrading) is null, "a hinge with an unknown word is written");
 
             var m = new StructuralModel { Target = "etabs" };

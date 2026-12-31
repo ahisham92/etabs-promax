@@ -8884,7 +8884,9 @@ function etgOverComposite(table, def, make, rows, owns) {
   for (const [side, w] of [["Left", "Left"], ["Right", "Right"]]) {
     add(3, `Deck${side}Cond`, `Deck ID ${w} ${side === "Left" ? "Determination" : "Determniation"}`, {d: `Toggle specifying how the Deck ID on the ${side.toLowerCase()} side of beam is determined.`}); const dk = add(3, `Deck${side}`, `Deck ID ${w}`, {start: "", off: g => user(g(`Deck${side}Cond`))}); if (dk) dk.decks = true;
     add(3, `DeckDir${side}Cond`, `Deck Direction ${w} Determination`); add(3, `DeckDir${side}`, `Deck Direction ${w}`, {start: "", off: g => user(g(`DeckDir${side}Cond`))});
-    add(3, `Deck${side}WidthCond`, `b-eff ${w} Determination`, {choices: [etgPD, "User Defined"]}); if (has.has(`Deck${side}WidthCond`)) fixed(3, `b-eff ${w}, ${etDU("secLen").label}`, ""); add(3, `DeckWidth${side}`, `Deck Width ${w}`, {start: "", off: g => user(g(`Deck${side}WidthCond`))});
+    // ETABS's form keeps b-eff and shows Deck Width grey whatever else is picked (WF, WG and WI, 2026-12-31); one an earlier version kept is still shown.
+    add(3, `BEff${side}Cond`, `b-eff ${w} Determination`, {choices: [etgPD, "User Defined"], d: `Toggle specifying how the effective width of the concrete slab on the ${side.toLowerCase()} side of the beam is determined.`}); add(3, `BEff${side}`, `b-eff ${w}`, {start: "0", off: g => user(g(`BEff${side}Cond`))});
+    used.add(`Deck${side}WidthCond`); add(3, `DeckWidth${side}`, `Deck Width ${w}`, {start: "0", off: () => true});
   }
   const bt = add(4, "BeamType", "Beam Type", {start: S("Composite"), words: v => v === "Composite" ? "Composite as required" : v, d: "Type of beam design. \"NonComposite w studs\" is short for not composite with minimum shear studs. \"NonComposite w/o studs\" is short for not composite without shear studs. \"Force Composite\" is short for always design with composite action."});
   if (bt) bt.choices = bt.choices.filter(c => c !== etgPD);
