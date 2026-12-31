@@ -175,5 +175,23 @@ static class EngineLookTests
         // 4 ft became 13.12 m: the length was divided where it is multiplied (found 2026-12-31, in every SAP2000 form that changes units).
         yield return ("sap2000 forms: a length and a stress change units the right way round", () =>
             Check(page.Contains("toModel(b, v / Math.pow(uForce[a.f] || 1, fp) / Math.pow(uLen[a.l] || 1, lp), fp, -lp)"), "sapConv is not as proven"));
+
+        // Checklist 3.11 (Ahmed 2026-12-31, "everything Yousef has"): Customize in the three programs.
+        yield return ("engine look: Customize gives a key to one command only, and every toolbar in its list shows something", () =>
+        {
+            int a = page.IndexOf("const kbSame = ", StringComparison.Ordinal), b = page.IndexOf("const kbPage = ", StringComparison.Ordinal);
+            Check(a > 0 && b > a, "the shortcut rules are not where this test reads them");
+            var js = "let program = 'etabs', store = {}; const kbStore = () => store; const press = o => kbName({ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, code: '', ...o});" + page[a..b] + """
+                const bad = [], is = (x, y, what) => { if (x !== y) bad.push(what + ": " + x + ", not " + y); };
+                is(press({key: "%", code: "Digit5", ctrlKey: true, shiftKey: true}), "Shift+Ctrl+5", "a digit with Shift"); is(press({key: "Control", ctrlKey: true}), "", "Ctrl alone");
+                program = "sap2000"; is(press({key: "s", ctrlKey: true, shiftKey: true}), "Ctrl+Shift+S", "SAP2000's order"); is(kbSame("Shift+Ctrl+Esc"), kbSame("Ctrl+Shift+Escape"), "the order of the words");
+                for (const [k, may] of [["A", false], ["Shift+A", false], ["Ctrl+A", true], ["F5", true], ["Shift+F5", true], ["Alt+F4", false], ["Escape", false], ["Ctrl+Enter", false], ["Delete", true]]) is(kbMay(k), may, k);
+                store = {run: "", make: "F5"}; is(kbShown(["Run", "run", "F5"]), "", "a key taken away"); is(kbShown(["New", "make", "Ctrl+N"]), "F5", "a key given"); is(kbShown(["Open", "open", "Ctrl+O"]), "Ctrl+O", "a key left alone");
+                console.log(bad.join("; ") || "ok");
+                """;
+            if (SpectrumFormCurveTests.Node(js, "") is { } output) Check(output == "ok", output);
+            foreach (var bar in Regex.Matches(Regex.Match(page, @"const etoBarNames = \[(.*?)\];").Groups[1].Value, "\"(.*?)\"").Select(m => m.Groups[1].Value))
+                Check(Regex.IsMatch(page, $@"shown\.{bar}\b|const etoMenuBars = \{{.*""?{bar}""?: \["), "ticking " + bar + " shows nothing");
+        });
     }
 }

@@ -683,6 +683,10 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:1px d
 /* Toolbars: light bands, the darker window between them; a button that is on, framed. */
 #icons,#strip{background:var(--bars)}
 #icons .grow,#strip .grow{background:var(--w-gap);align-self:stretch;margin:-3px 0}
+#icons[hidden],#strip[hidden],#iconsMore[hidden]{display:none}
+#iconsMore{background:var(--bars);padding:2px 4px}#iconsMore .set{display:flex;flex-wrap:wrap;gap:1px}#iconsMore .ib .pic{width:18px;height:18px;display:block}#iconsMore .ib .pic svg{width:18px;height:18px}
+.kbpage{display:grid;grid-template-columns:1fr 1fr 80px;gap:4px 12px}.kbpage>div{display:flex;flex-direction:column;gap:4px;min-width:0}.kbpage b{color:var(--group);font-weight:400}.kbpage select,.kbpage input{width:100%;box-sizing:border-box}.dlg .kbpage select,.kbcmds{height:170px;flex:none}
+.kbcmds{overflow:auto;border:1px solid var(--line);background:var(--field);outline:0}.kbcmds div{display:flex;align-items:center;gap:5px;padding:1px 4px;white-space:nowrap}.kbcmds div.on{background:#0078d7;color:#fff}.kbcmds .pic{width:16px;height:16px;flex:none}.kbcmds .pic svg{width:16px;height:16px}.kbdo{padding-top:17px}
 #icons .gap{width:44px;border-right:3px dotted var(--w-low);margin:1px 5px 1px 0}
 .ib.on{background:var(--w-on);border-color:var(--w-online)}
 .ib{border-radius:0}
@@ -1461,6 +1465,7 @@ button,select,label,summary,input[type=checkbox],input[type=radio]{cursor:defaul
   <input type="file" id="file" accept=".cpmx,.zip,.json" hidden>
 </div>
 <div class="bar" id="icons"></div>
+<div class="bar" id="iconsMore" hidden></div>
 <div class="bar" id="tools">
   <label>Story <select id="story"></select></label>
   <label>Elevation <select id="line"></select></label>
@@ -5900,7 +5905,11 @@ function buildBars() {
     ...["snpt", "snends", "sninter", "snperp", "snline", "snfine"].map(on), 0, ...["sall", "sps", "sclr", "sint"].map(on), "grow"].filter(b => b !== undefined);
   const html = list => list.map(b => b === "grow" ? `<span class="grow"></span>` : b === "gap" ? `<span class="gap"></span>` : !b ? `<span class="sep"></span>`
     : `<button class="ib${b[4] ? " ddb" : ""}" ${b[2] ? `data-act="${b[2]}"` : ""} ${typeof b[4] === "string" ? `data-dd="${b[4]}"` : ""} ${b[3] ? `data-res="${b[3]}"` : ""} ${b[5] || !b[2] ? "disabled" : ""} title="${esc(b[1])}">${eicon(b[0])}</button>`).join("");
-  $("icons").innerHTML = html(sapBar || bar); $("strip").innerHTML = html(sapStrip || strip);
+  // Options > Customize Toolbars: what is left out of ETABS's and SAFE's. Draw, Select and Snap share the left strip; Standard and Design the top. // ETABS itself
+  const shown = etoBarsOn(), cutAt = strip.indexOf("grow"), snapAt = strip.findIndex(b => b && String(b[2]).startsWith("snap:")), desAt = bar.indexOf("grow");
+  const strip2 = [...(shown.Draw ? strip.slice(0, cutAt) : []), "grow", ...(shown.Select ? strip.slice(cutAt + 1, snapAt < 0 ? undefined : snapAt - 1) : []), ...(shown.Select && shown.Snap && snapAt > 0 ? [0] : []), ...(shown.Snap && snapAt > 0 ? strip.slice(snapAt) : [])];
+  const bar2 = [...(shown.Standard ? bar.slice(0, desAt) : []), "grow", ...(shown.Design ? bar.slice(desAt + 1) : [])];
+  $("icons").innerHTML = html(sapBar || bar2); $("strip").innerHTML = html(sapStrip || strip2);
   for (const b of (sapBar || []).concat(bar, sapStrip || [], strip)) if (Array.isArray(b) && b[2] && !String(b[2]).startsWith("dd:")) barPics[b[2]] = b[0];
   // A split button as the program's: the picture does its own action, the small arrow on its right opens the list.
   document.querySelectorAll("#icons [data-act], #strip [data-act]").forEach(b => b.onclick = e => { e.stopPropagation(); const dd = b.dataset.dd; if (dd && e.offsetX > b.clientWidth - 11) return ddOpen(dd, b); act(b.dataset.act); });
@@ -6192,7 +6201,7 @@ const menuPic = (i, path = "") => {
   const k = !Array.isArray(i[1]) && barPics[i[1]] || (menuPics.find(([re]) => re.test(i[0])) || [])[1]; return k ? `<i class="pic">${eicon(k)}</i>` : "";
 };
 function menuHtml(list, path = "") {
-  return list.map(i => !i ? "<hr>" : Array.isArray(i[1]) ? `<div class="mi sub${i[3] ? " off" : ""}">${menuPic(i, path)}${i[0]}<div class="drop">${menuHtml(i[1], path + ">" + i[0])}</div></div>` : `<div class="mi ${ticked(i[1]) ? "tick" : ""} ${i[3] ? "off" : ""}" data-do="${esc(i[1])}">${menuPic(i, path)}<span>${esc(i[0])}</span>${i[2] ? `<kbd>${i[2]}</kbd>` : ""}</div>`).join("");
+  return list.map(i => !i ? "<hr>" : Array.isArray(i[1]) ? `<div class="mi sub${i[3] ? " off" : ""}">${menuPic(i, path)}${i[0]}<div class="drop">${menuHtml(i[1], path + ">" + i[0])}</div></div>` : `<div class="mi ${ticked(i[1]) ? "tick" : ""} ${i[3] ? "off" : ""}" data-do="${esc(i[1])}">${menuPic(i, path)}<span>${esc(i[0])}</span>${kbShown(i) ? `<kbd>${esc(kbShown(i))}</kbd>` : ""}</div>`).join("");
 }
 document.querySelectorAll(".menu").forEach(el => {
   el.addEventListener("click", e => {
@@ -6320,10 +6329,11 @@ function dialog(title, body, buttons, opts) {
   let busy = false;
   const press = i => { const [, f, stays] = buttons[i]; if (busy) return; d.pressing = true; let r; try { r = f ? f(d) : true; } finally { d.pressing = false; }
     if (r && typeof r.then === "function") { busy = d.pressing = true; r.then(v => { if (v !== false && !stays) close(); }).finally(() => { busy = d.pressing = false; }); } else if (r !== false && !stays) close(); };
-  const key = e => { if (e.key === "Escape") { e.stopPropagation(); close(); } if (e.key === "Enter" && !opts.float && e.target.tagName !== "TEXTAREA" && buttons && buttons[0]) { e.preventDefault(); press(0); } };
+  // Enter and Escape go to the form in front: a question over a form does not also press the form's OK.
+  const key = e => { if ([...document.querySelectorAll(".dlg:not(.float)")].pop() !== d) return; if (e.key === "Escape") { e.stopPropagation(); close(); } if (e.key === "Enter" && !opts.float && e.target.tagName !== "TEXTAREA" && buttons && buttons[0]) { e.preventDefault(); press(0); } };
   if (!opts.float) document.addEventListener("keydown", key);
   d.querySelector(".dt .x").onclick = close;
-  d.querySelectorAll("[data-b]").forEach(b => b.onclick = () => press(+b.dataset.b));
+  d.querySelectorAll(".df [data-b]").forEach(b => b.onclick = () => press(+b.dataset.b)); // the form's own buttons only: some fields carry data-b too
   const dt = d.querySelector(".dt");
   dt.addEventListener("pointerdown", e => { if (e.target.closest(".x")) return; const sx = e.clientX - d.offsetLeft, sy = e.clientY - d.offsetTop; dt.setPointerCapture(e.pointerId); dt.onpointermove = m => { d.style.left = Math.max(0, m.clientX - sx) + "px"; d.style.top = Math.max(0, m.clientY - sy) + "px"; }; dt.onpointerup = () => dt.onpointermove = null; });
   d.querySelectorAll(".itabs button").forEach(b => b.onclick = () => { d.querySelectorAll(".itabs button").forEach(x => x.classList.toggle("on", x === b)); d.querySelectorAll(".ipage").forEach(x => x.classList.toggle("on", x.dataset.page === b.dataset.page)); });
@@ -15268,7 +15278,7 @@ async function etoAct(a) {
       for (const k of Object.keys(etoLocal)) delete etoLocal[k]; etoSave(); eto.misc = null; etoCross(); return hmSay("The settings are back to the program's defaults.");
     }
     case "customize": return etoCustomize();
-    case "resetToolbars": etoLocal.toolbars = null; etoSave(); etoBars(); return hmSay("The toolbars are back to their defaults.");
+    case "resetToolbars": etoLocal.toolbars = null; etoSave(); buildBars(); etoBars(); return hmSay("The toolbars are back to their defaults.");
   }
 }
 function etoCross() { document.querySelectorAll("canvas").forEach(c => { c.style.cursor = etoMisc("Crosshairs") ? "crosshair" : ""; }); }
@@ -15531,42 +15541,83 @@ async function etoColors(output) {
 // Customize: the Toolbars tab (which toolbars show) and the Keyboard tab (a key for any menu command), as ETABS 23.2.
 const etoBarNames = ["Draw", "Select", "Snap", "Assign Joint", "Assign Frame", "Assign Shell", "Edit", "View", "Define", "Standard", "Design"];
 const etoBarDefault = {Draw: true, Select: true, Snap: true, Standard: true, Design: true};
-function etoBars() { const on = etoLocal.toolbars || etoBarDefault, etabs = program === "etabs"; const side = document.getElementById("strip"); if (side) side.hidden = etabs && !on.Draw && !on.Select; const top = document.getElementById("icons"); if (top) top.hidden = etabs && !on.Standard; }
-function etoCommands() {
-  const out = [], walk = (list, path) => { for (const it of list || []) { if (!it) continue; if (Array.isArray(it[1])) walk(it[1], path + " > " + it[0]); else if (it[1] && !it[3]) out.push({cat: path, label: it[0], act: it[1], key: it[2] || ""}); } };
-  const m = menus(); for (const k of Object.keys(m)) walk(m[k], k);
-  return out;
+function etoBarsOn() { try { return etoLocal.toolbars || etoBarDefault; } catch (e) { return {Draw: true, Select: true, Snap: true, Standard: true, Design: true}; } } // read before the options are, at the first drawing
+// The toolbars that start off: each menu's own commands, in the menu's order. They stand in a row under the toolbar.
+const etoMenuBars = {"Assign Joint": ["Assign", "Joint"], "Assign Frame": ["Assign", "Frame"], "Assign Shell": ["Assign", "Shell"], Edit: ["Edit"], View: ["View"], Define: ["Define"]};
+function etoBars() {
+  const on = etoBarsOn(), own = program !== "sap2000", side = document.getElementById("strip"), top = document.getElementById("icons"), more = document.getElementById("iconsMore");
+  if (side) side.hidden = own && !on.Draw && !on.Select && !on.Snap;
+  if (top) top.hidden = own && !on.Standard && !on.Design;
+  if (!more) return;
+  const m = menus(), html = own ? etoBarNames.filter(n => on[n] && etoMenuBars[n]).map(n => {
+    const [menu, sub] = etoMenuBars[n]; let list = m[menu] || []; if (sub) list = (list.find(i => i && i[0] === sub) || [0, []])[1];
+    const path = sub ? menu + ">" + sub : menu, out = list.filter(i => i && !Array.isArray(i[1]) && i[1]).map(i => `<button class="ib" data-act="${esc(i[1])}" title="${esc(i[0] + (kbShown(i) ? " (" + kbShown(i) + ")" : ""))}">${menuPic(i, path) || esc(i[0].slice(0, 2))}</button>`).join("");
+    return out && `<span class="set" data-bar="${esc(n)}">${out}</span>`;
+  }).filter(Boolean).join(`<span class="sep"></span>`) : "";
+  more.innerHTML = html; more.hidden = !html;
+  more.querySelectorAll("[data-act]").forEach(b => b.onclick = e => { e.stopPropagation(); kbRun(b.dataset.act, b.title); });
+}
+// ---- Keyboard shortcuts of the three programs. One key belongs to one command: giving a command a key another one has
+// asks first, and a key taken away or changed no longer does what it did. The menus show the keys as they are now. How a
+// key changes hands is as Cobalt's CommandShortcuts (github.com/cubicrootofi/cobalt, with its author's permission, Ahmed 2026-12-31). ----
+const kbStore = () => { try { return (program === "sap2000" ? etoLocal.sapKeys : etoLocal.keys) || {}; } catch (e) { return {}; } };
+const kbSame = s => String(s || "").replace(/\bEsc\b/, "Escape").replace(/\bDel\b/, "Delete").split("+").sort().join("+");
+const kbShown = i => { const m = kbStore(); return i[1] in m ? m[i[1]] : i[2] || ""; };
+function kbName(e) {
+  if (/^(Control|Shift|Alt|AltGraph|Meta|Dead|Process|Unidentified)$/.test(e.key)) return "";
+  const k = /^Digit\d$/.test(e.code || "") ? e.code.slice(5) : e.key === " " ? "Space" : e.key.length === 1 ? e.key.toUpperCase() : e.key, c = e.ctrlKey || e.metaKey ? "Ctrl+" : "", h = e.shiftKey ? "Shift+" : "";
+  return (program === "sap2000" ? c + (e.altKey ? "Alt+" : "") + h : h + c + (e.altKey ? "Alt+" : "")) + k; // in each program's own order
+}
+// What a menu command may have: a letter or a digit only with Ctrl or Alt, or typing would run it. Enter, Tab, Escape and Alt+F4 stay Windows's.
+const kbMay = k => { const at = k.split("+"), key = at.at(-1), mod = at.includes("Ctrl") || at.includes("Alt"); return !!key && !/^(Escape|Enter|Tab)$/.test(key) && !(at.includes("Alt") && key === "F4") && (mod || /^F\d+$/.test(key) || /^(Delete|Insert)$/.test(key)); };
+function kbList() {
+  const out = [], later = [], walk = (title, items) => { const cmds = []; (items || []).forEach(x => { if (!x) return; if (Array.isArray(x[1])) later.push([title + " > " + x[0], x[1]]); else if (x[1]) cmds.push({label: x[0], act: x[1], key: x[2] || "", off: !!x[3], item: x, path: title.replace(/ > /g, ">")}); }); if (cmds.length) out.push([title, cmds]); };
+  for (const [t, items] of Object.entries(menus())) { walk(t, items); while (later.length) walk(...later.shift()); } return out;
+}
+// Runs a menu command by its key or its toolbar button, only when the menu would.
+function kbRun(a, label) { const c = kbList().flatMap(x => x[1]).filter(x => x.act === a); if (c.length && c.every(x => x.off)) return hmSay(`${String(label || c[0].label).replace(/ \([^(]*\)$/, "")} is not available now.`); return a === "print" ? window.print() : act(a); }
+const kbPage = () => `<div class="kbpage"><div><b>Categories</b><select id="kcC" size="10"></select><b>New Key</b><input id="kcN" readonly></div><div><b>Commands</b><div class="kbcmds" id="kcM" tabindex="0"></div><b>Current Key</b><input id="kcK" disabled></div>
+  <div class="kbdo"><button type="button" id="kcA">Assign</button><button type="button" id="kcX">Remove</button><button type="button" id="kcR">Reset</button><button type="button" id="kcRA">Reset All</button></div></div>`;
+// The Keyboard tab. keys is the form's own copy; OK keeps it.
+function kbWire(d, keys) {
+  const cats = kbList(), all = cats.flatMap(c => c[1]), keyOf = c => c.act in keys ? keys[c.act] : c.key; let at = 0;
+  const list = () => (cats[Math.max(0, q(d, "#kcC").selectedIndex)] || [0, []])[1], cmd = () => list()[at], show = () => { q(d, "#kcK").value = cmd() ? keyOf(cmd()) : ""; };
+  const pick = i => { at = Math.max(0, Math.min(list().length - 1, i)); q(d, "#kcM").querySelectorAll("div").forEach((x, n) => { x.classList.toggle("on", n === at); if (n === at) x.scrollIntoView({block: "nearest"}); }); show(); };
+  const fill = () => { q(d, "#kcM").innerHTML = list().map((c, i) => `<div data-i="${i}">${menuPic(c.item, c.path) || `<i class="pic"></i>`}<span>${esc(c.label)}</span></div>`).join(""); q(d, "#kcM").scrollTop = 0; pick(0); };
+  const set = (c, k) => { if (kbSame(k) === kbSame(c.key)) delete keys[c.act]; else keys[c.act] = k; };
+  const give = (c, k) => {
+    const had = k ? all.filter(x => x.act !== c.act && kbSame(keyOf(x)) === kbSame(k)) : [], go = () => { had.forEach(x => set(x, "")); set(c, k); q(d, "#kcN").value = ""; formError(d, ""); show(); };
+    // Two commands of the program itself that share a key (SAP2000's Select and Deselect) go on sharing it.
+    if (!had.length || had.every(x => kbSame(x.key) === kbSame(c.key) && kbSame(k) === kbSame(c.key))) { set(c, k); q(d, "#kcN").value = ""; formError(d, ""); return show(); }
+    formError(d, "");
+    dialog(progLabel(program), `<p style="max-width:360px">${esc(k)} is the key of ${esc([...new Set(had.map(x => x.label))].join(", "))}. Give it to ${esc(c.label)}?</p>`, [["Yes", go], ["No"]], {width: 400});
+  };
+  q(d, "#kcC").innerHTML = cats.map(c => `<option>${esc(c[0])}</option>`).join(""); q(d, "#kcC").selectedIndex = 0; q(d, "#kcC").onchange = fill;
+  q(d, "#kcM").onclick = e => { const x = e.target.closest("[data-i]"); if (x) pick(+x.dataset.i); };
+  q(d, "#kcM").onkeydown = e => { const n = {ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8}[e.key]; if (n) { e.preventDefault(); e.stopPropagation(); pick(at + n); } };
+  q(d, "#kcN").onkeydown = e => { if (e.key === "Tab" && !e.ctrlKey && !e.altKey) return; e.preventDefault(); e.stopPropagation(); const k = kbName(e); if (k) q(d, "#kcN").value = k; };
+  q(d, "#kcA").onclick = () => { const k = q(d, "#kcN").value, c = cmd(); if (!c) return; if (!k) return formError(d, "Press the new key in New Key first."); if (!kbMay(k)) return formError(d, `${k} can't be a shortcut. Use a function key, or Ctrl or Alt with a key.`); give(c, k); };
+  q(d, "#kcX").onclick = () => { if (cmd()) give(cmd(), ""); }; q(d, "#kcR").onclick = () => { if (cmd()) give(cmd(), cmd().key); };
+  q(d, "#kcRA").onclick = () => { for (const a of Object.keys(keys)) delete keys[a]; formError(d, ""); show(); };
+  if (cats.length) fill();
 }
 function etoCustomize() {
-  const on = {...(etoLocal.toolbars || etoBarDefault)}, keys = {...(etoLocal.keys || {})}, cmds = etoCommands(), cats = [...new Set(cmds.map(c => c.cat))];
+  const on = {...etoBarsOn()}, keys = {...kbStore()};
   const d = dialog("Customize", `<div class="itabs"><button class="on" data-p="tb">Toolbars</button><button data-p="kb">Keyboard</button></div>
-      <div class="ipage on" data-pg="tb"><div style="display:flex;gap:10px"><div class="pgwrap" style="flex:1;height:200px">${etoBarNames.map(n => `<label class="kv" style="display:block"><input type="checkbox" data-b="${esc(n)}" ${on[n] ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div><div><button id="cuR">Reset</button></div></div></div>
-      <div class="ipage" data-pg="kb"><div style="display:flex;gap:10px"><div style="flex:1"><b class="kv">Categories</b><select id="kcC" size="9" style="width:100%">${cats.map(c => `<option>${esc(c)}</option>`).join("")}</select>
-        <b class="kv">New Key</b><input id="kcN" placeholder="Press a key" style="width:100%"></div>
-        <div style="flex:1"><b class="kv">Commands</b><select id="kcM" size="9" style="width:100%"></select><b class="kv">Current Key</b><input id="kcK" disabled style="width:100%"></div>
-        <div style="display:flex;flex-direction:column;gap:6px;padding-top:16px"><button id="kcA">Assign</button><button id="kcX">Remove</button><button id="kcR">Reset</button><button id="kcRA">Reset All</button></div></div></div>`,
-    [["OK", x => { x.querySelectorAll("[data-b]").forEach(b => { on[b.dataset.b] = b.checked; }); etoLocal.toolbars = on; etoLocal.keys = keys; etoSave(); etoBars(); }]], {width: 620});
+      <div class="ipage on" data-pg="tb"><div style="display:flex;gap:10px"><div class="pgwrap" style="flex:1;height:200px">${etoBarNames.map(n => `<label class="kv" style="display:block"><input type="checkbox" data-tb="${esc(n)}" ${on[n] ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div><div><button id="cuR">Reset</button></div></div></div>
+      <div class="ipage" data-pg="kb">${kbPage()}</div>`,
+    [["OK", x => { x.querySelectorAll("[data-tb]").forEach(b => { on[b.dataset.tb] = b.checked; }); etoLocal.toolbars = on; etoLocal.keys = keys; etoSave(); buildBars(); etoBars(); }]], {width: 620});
   d.querySelectorAll(".itabs button").forEach(b => b.onclick = () => { d.querySelectorAll(".itabs button").forEach(y => y.classList.toggle("on", y === b)); d.querySelectorAll(".ipage").forEach(p => p.classList.toggle("on", p.dataset.pg === b.dataset.p)); });
-  const cmd = () => cmds.find(c => c.cat === q(d, "#kcC").value && c.act === q(d, "#kcM").value);
-  const showKey = () => { const c = cmd(); q(d, "#kcK").value = c ? (keys[c.act] !== undefined ? keys[c.act] : c.key) : ""; };
-  q(d, "#kcC").onchange = () => { q(d, "#kcM").innerHTML = cmds.filter(c => c.cat === q(d, "#kcC").value).map(c => `<option value="${esc(c.act)}">${esc(c.label)}</option>`).join(""); q(d, "#kcM").selectedIndex = 0; showKey(); };
-  q(d, "#kcM").onchange = showKey;
-  q(d, "#kcN").onkeydown = e => { e.preventDefault(); e.stopPropagation(); if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return; e.target.value = (e.ctrlKey ? "Ctrl+" : "") + (e.shiftKey ? "Shift+" : "") + (e.altKey ? "Alt+" : "") + (e.key.length === 1 ? e.key.toUpperCase() : e.key); };
-  q(d, "#kcA").onclick = () => { const c = cmd(), k = q(d, "#kcN").value; if (!c || !k) return hmSay("Pick a command and press its new key.", true); for (const a of Object.keys(keys)) if (keys[a] === k) delete keys[a]; keys[c.act] = k; showKey(); };
-  q(d, "#kcX").onclick = () => { const c = cmd(); if (c) { keys[c.act] = ""; showKey(); } };
-  q(d, "#kcR").onclick = () => { const c = cmd(); if (c) { delete keys[c.act]; showKey(); } };
-  q(d, "#kcRA").onclick = () => { for (const a of Object.keys(keys)) delete keys[a]; showKey(); };
-  q(d, "#cuR").onclick = () => d.querySelectorAll("[data-b]").forEach(b => { b.checked = !!etoBarDefault[b.dataset.b]; });
-  if (cats.length) { q(d, "#kcC").selectedIndex = 0; q(d, "#kcC").onchange(); }
+  q(d, "#cuR").onclick = () => d.querySelectorAll("[data-tb]").forEach(b => { b.checked = !!etoBarDefault[b.dataset.tb]; });
+  kbWire(d, keys);
   return d;
 }
-// A key set in Customize > Keyboard runs its command.
+// A key given in Customize > Keyboard runs its command; a command's own key that was removed or changed does nothing any more.
 document.addEventListener("keydown", e => {
-  const keys = etoLocal.keys; if (!keys || !Object.keys(keys).length || (e.target.closest && e.target.closest("input, textarea, select")) || document.querySelector(".dlg:not(.float)")) return;
-  if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
-  const k = (e.ctrlKey ? "Ctrl+" : "") + (e.shiftKey ? "Shift+" : "") + (e.altKey ? "Alt+" : "") + (e.key.length === 1 ? e.key.toUpperCase() : e.key);
-  const a = Object.keys(keys).find(x => keys[x] === k); if (!a) return;
-  e.preventDefault(); e.stopImmediatePropagation(); act(a);
+  const m = kbStore(); if (!Object.keys(m).length || (e.target.closest && e.target.closest("input, textarea, select, .dlg")) || document.querySelector(".dlg:not(.float)")) return;
+  const k = kbSame(kbName(e)); if (!k) return; const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+  const mine = Object.keys(m).find(a => m[a] && kbSame(m[a]) === k), all = kbList().flatMap(c => c[1]); if (mine && all.some(x => x.act === mine)) { stop(); return kbRun(mine); }
+  const had = all.filter(x => x.key && kbSame(x.key) === k); if (had.length && had.every(x => x.act in m)) stop();
 }, true);
 // ---- ETABS 23.2's Select menu (pictures in field/reference-forms/etabs/Select): Select and Deselect with the same
 // submenus (Pointer/Window, Intersecting Line, Object Type, Properties, Labels, Groups, Stories, All), Invert
@@ -42475,32 +42526,11 @@ async function sapKeysXml() {
 let sapAutoTimer = 0;
 function sapAutoStart() { clearInterval(sapAutoTimer); const s = etoLocal.sapAuto; if (program === "sap2000" && s && s.on && s.min > 0) sapAutoTimer = setInterval(() => { if (hm.state && hm.state.file && !document.querySelector(".dlg")) act("m:save"); }, s.min * 60000); }
 // Customize Keyboard Shortcuts (Options/Customize-Keyboard.png): the menus as categories, their commands, New Key, Current
-// Key; Assign, Remove, Reset, Reset All. A key given here runs its command from then on.
-const sapKeyMap = () => etoLocal.sapKeys || {};
-function sapKeyList() {
-  const out = []; const walk = (title, items) => { const cmds = []; (items || []).forEach(x => { if (!x) return; if (Array.isArray(x[1])) later.push([title + " > " + x[0], x[1]]); else if (x[1]) cmds.push({label: x[0], act: x[1], key: x[2] || ""}); }); out.push([title, cmds]); }, later = [];
-  for (const [t, items] of Object.entries(menus())) { walk(t, items); while (later.length) walk(...later.shift()); } return out.filter(c => c[1].length);
-}
+// Key; Assign, Remove, Reset, Reset All (kbWire, the same page as ETABS's). A key given here runs its command from then on. // ETABS itself
 function sapKeys() {
-  const cats = sapKeyList(), keyOf = c => sapKeyMap()[c.act] ?? c.key;
-  const d = dialog("Customize", `<div class="itabs"><button class="on" data-page="k">Keyboard</button></div><div class="ipage on" data-page="k"><div style="display:grid;grid-template-columns:1fr 1fr 80px;gap:12px"><div><div>Categories</div><select id="ckC" size="11" style="width:100%">${cats.map((c, i) => `<option value="${i}">${esc(c[0])}</option>`).join("")}</select><div style="margin-top:12px">New Key</div><input id="ckN" readonly style="width:100%;box-sizing:border-box"></div>
-      <div><div>Commands</div><select id="ckM" size="11" style="width:100%"></select><div style="margin-top:12px">Current Key</div><input id="ckK" disabled style="width:100%;box-sizing:border-box"></div><div style="display:flex;flex-direction:column;gap:8px;padding-top:18px"><button type="button" id="ckA">Assign</button><button type="button" id="ckR">Remove</button><button type="button" id="ckT">Reset</button><button type="button" id="ckZ">Reset All</button></div></div></div>`, [["OK"]], {width: 540});
-  const cmd = () => (cats[+q(d, "#ckC").value] || [0, []])[1][+q(d, "#ckM").value], show = () => { q(d, "#ckK").value = cmd() ? keyOf(cmd()) : ""; };
-  const list = () => { q(d, "#ckM").innerHTML = (cats[+q(d, "#ckC").value] || [0, []])[1].map((c, i) => `<option value="${i}">${esc(c.label)}</option>`).join(""); q(d, "#ckM").selectedIndex = 0; show(); };
-  const put = v => { const c = cmd(); if (!c) return; const m = {...sapKeyMap()}; if (v === null) delete m[c.act]; else { if (v) for (const k of cats.flatMap(x => x[1])) if (k.act !== c.act && keyOf(k) === v) m[k.act] = ""; m[c.act] = v; } sapSet("sapKeys", m); q(d, "#ckN").value = ""; show(); };
-  q(d, "#ckC").selectedIndex = 0; q(d, "#ckC").onchange = list; q(d, "#ckM").onchange = show; list();
-  q(d, "#ckN").onkeydown = e => { e.preventDefault(); e.stopPropagation(); const k = sapKeyName(e); if (k) q(d, "#ckN").value = k; };
-  q(d, "#ckA").onclick = () => q(d, "#ckN").value ? put(q(d, "#ckN").value) : formError(d, "Press the new key in New Key first."); q(d, "#ckR").onclick = () => put(""); q(d, "#ckT").onclick = () => put(null); q(d, "#ckZ").onclick = () => { sapSet("sapKeys", {}); show(); };
-  return d;
+  const keys = {...kbStore()}, d = dialog("Customize", `<div class="itabs"><button class="on" data-page="k">Keyboard</button></div><div class="ipage on" data-page="k">${kbPage()}</div>`, [["OK", () => { sapSet("sapKeys", keys); }]], {width: 620});
+  kbWire(d, keys); return d;
 }
-function sapKeyName(e) { if (/^(Control|Shift|Alt|Meta)$/.test(e.key)) return ""; return (e.ctrlKey ? "Ctrl+" : "") + (e.altKey ? "Alt+" : "") + (e.shiftKey ? "Shift+" : "") + (e.key.length === 1 ? e.key.toUpperCase() : e.key); }
-document.addEventListener("keydown", e => {
-  const m = sapKeyMap(); if (program !== "sap2000" || !Object.keys(m).length || (e.target.closest && e.target.closest("input, textarea, select, .dlg"))) return;
-  const same = s => String(s).split("+").sort().join("+"), k = sapKeyName(e); if (!k) return;
-  const mine = Object.entries(m).find(([, v]) => v && same(v) === same(k)); if (mine) { e.preventDefault(); e.stopImmediatePropagation(); return act(mine[0]); }
-  // A command's own key that was removed or given another key does nothing any more.
-  if (sapKeyList().some(c => c[1].some(x => x.key && same(x.key) === same(k) && x.act in m && same(m[x.act]) !== same(k)))) { e.preventDefault(); e.stopImmediatePropagation(); }
-}, true);
 // ---- Display > Show Misc Object Assigns / Show Misc Element Assigns (Display/Misc-*.png, 2026-12-22): one assignment type
 // at a time on the model; a type is grey where no object has it. Each: words, the assignment it shows (asgItems), on
 // at all times in SAP2000 (true), and the boxes under it. ----
