@@ -878,8 +878,9 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         if (key.StartsWith("Modal", StringComparison.OrdinalIgnoreCase) || !CaseTable(key) || !LargeModel()) return null;
         var parts = Parts(cases, combos);
         if (parts.Count <= 1) return null;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         var first = ReadTableNow(key, parts[0].IsCase ? [parts[0].Name] : [], parts[0].IsCase ? [] : [parts[0].Name]);
-        if (!PagesNeeded(first.Rows.Count, Math.Max(first.Fields.Count, 1), parts.Count)) return null;
+        if (!PagesNeeded(first.Rows.Count, Math.Max(first.Fields.Count, 1), parts.Count) && !TooSlowAtOnce(watch.Elapsed, parts.Count, parts.All(p => p.IsCase))) return null;
         return ReadParts(key, parts, first, first.Rows.Count * Math.Max(first.Fields.Count, 1) * (long)CasesAtOnce <= PageAboveCells ? CasesAtOnce : 1);
     }
 
@@ -892,6 +893,14 @@ public sealed class ComEtabs : ICsiLink, IDisposable
 
     /// <summary>Whether a table whose first case has <paramref name="rows"/> rows is to be read a case at a time.</summary>
     internal static bool PagesNeeded(long rows, int fields, int parts) => rows * fields * parts > PageAboveCells;
+
+    /// <summary>
+    /// Whether a table of load cases only is too slow for one read, by the time its first case took. The 91 load cases of a
+    /// large model's "Diaphragm Forces" that were left have few rows and were asked for in one call: it did not come back
+    /// in the 3 minutes the program is waited for, and every check after it was lost (large run of 2026-12-31). With
+    /// combinations among them the table is read as before, since those go one at a time.
+    /// </summary>
+    internal static bool TooSlowAtOnce(TimeSpan first, int parts, bool casesOnly) => casesOnly && first * parts > TimeSpan.FromMinutes(2);
 
     private List<(string Name, bool IsCase)> Parts(IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
     {

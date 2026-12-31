@@ -298,9 +298,18 @@ static class LargeModelTests
             } };
             Equal("Pier Forces", string.Join(", ", ResultsCheck.ReadCutForCases(link, content, null, false, defs)), "the table there was no time for");
             Equal("DEAD=10; LIVE=5; ULT=20", Rows(content, "Pier Forces"), "with its combination built");
+            // The forces of the design are of its combinations, read last; a table that gives none stays named as not read.
+            content["manifest"]!["left_out_for_time"] = new JsonArray("Design Forces - Piers", "Design Forces - Spandrels");
+            Equal("", string.Join(", ", ResultsCheck.ReadCutForCases(link, content, null, false, defs)), "not among the fast ones");
+            Equal("Design Forces - Piers", string.Join(", ", ResultsCheck.ReadCutForCases(link, content, null, true, defs)), "read last");
+            Check(link.Asked.Contains("Design Forces - Piers|ULT"), "for the combinations");
+            Equal("Design Forces - Spandrels", string.Join(", ", content["manifest"]!["left_out_for_time"]!.AsArray().Select(n => n!.ToString())), "the one without rows is not shown empty");
+            content["manifest"]!.AsObject().Remove("left_out_for_time");
             Equal("Diaphragm Forces", string.Join(", ", ResultsCheck.ReadLeftCases(link, content, defs)), "only the one ended part way");
             Equal("DEAD=10; LIVE=5; ULT=20", Rows(content, "Diaphragm Forces"), "whole now");
             Equal("LIVE", link.Asked[^1].Split('|')[1], "only the load case left out is asked for");
+            // A table whose one load case takes seconds is not asked for 91 of them in one call; one with combinations is read as before.
+            Check(ComEtabs.TooSlowAtOnce(TimeSpan.FromSeconds(3), 91, true) && !ComEtabs.TooSlowAtOnce(TimeSpan.FromSeconds(0.5), 111, true) && !ComEtabs.TooSlowAtOnce(TimeSpan.FromSeconds(3), 600, false), "read in parts by its time");
             Check(!content["manifest"]!["notes"]!.AsArray().Any(n => n!.ToString().Contains("was read for", StringComparison.Ordinal)), "no longer named as cut");
             Equal("Shear Wall Pier Design Summary - ACI 318-19", string.Join(", ", ResultsCheck.ReadLateDesigns(link, content, link.Tables())), "the design table listed late");
             Equal("Steel Frame Design", string.Join(", ", content["manifest"]!["design"]!["not_run"]!.AsArray().Select(n => n!.ToString())), "the walls are no longer named as not designed");
@@ -390,11 +399,12 @@ static class LargeModelTests
         internal readonly List<string> Asked = [];
         public override IReadOnlyList<string> LoadCases() => ["DEAD", "LIVE"];
         public override IReadOnlyList<string> Combos() => ["ULT"];
-        public override IReadOnlyList<TableName> Tables() => [.. new[] { "Pier Forces", "Diaphragm Forces", "Story Forces", "Shear Wall Pier Design Summary - ACI 318-19" }.Select(n => new TableName(n, n, false, 0)),
+        public override IReadOnlyList<TableName> Tables() => [.. new[] { "Pier Forces", "Diaphragm Forces", "Story Forces", "Shear Wall Pier Design Summary - ACI 318-19", "Design Forces - Piers", "Design Forces - Spandrels" }.Select(n => new TableName(n, n, false, 0)),
             new TableName("Steel Frame Design Summary - AISC 360-22", "Steel Frame Design Summary - AISC 360-22", true, 0)];
         public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
         {
             Asked.Add($"{key}|{string.Join("+", (cases ?? []).Concat(combos ?? []))}");
+            if (key.StartsWith("Design Forces", StringComparison.Ordinal)) return new(["Pier", "Combo", "P"], key.EndsWith("Piers", StringComparison.Ordinal) ? (combos ?? []).Select(c => new[] { "P1", c, "20" }).ToArray() : []);
             if (key.Contains("Design", StringComparison.Ordinal)) return new(["Pier", "DCRatio"], [["P1", "0.5"]]);
             return new(["Pier", "OutputCase", "CaseType", "P"], (cases ?? []).Select(c => new[] { "P1", c, "LinStatic", c == "DEAD" ? "10" : "5" }).ToArray());
         }
