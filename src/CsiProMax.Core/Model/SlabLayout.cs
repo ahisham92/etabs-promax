@@ -248,6 +248,96 @@ public static class SlabLayout
         return made;
     }
 
+    /// <summary>What ETABS 23.2's Quick Tendon Layout asks for (Edit > Add/Edit Tendons > Add Tendons Using Selected Strips, pictured 2026-12-31).</summary>
+    /// <param name="Size">Banded: the band's width. Distributed: the tendons' spacing.</param>
+    public sealed record QuickPlan(bool Banded, double Size, string Section, string Profile, double MaxStress, double MinStress, double MaxBalance, double MinBalance, string Layer);
+
+    /// <summary>
+    /// ETABS's Quick Tendon Layout along each strip. As ETABS 23.2 laid them (its save QT1-banded, 2026-12-31, three strips of 3 m): five tendons a
+    /// fifth of the band apart, the middle one first and on the strip's own line, also where the band goes past the slab's edge; unbonded; jacked at
+    /// the end to 1488 N/mm2 with losses of 186 and 93; one straight span at mid depth where no column strip or support line crosses.
+    /// Not proven: the strands (the tendons share the force that balances the largest ratio of the slab's weight, within the precompression levels;
+    /// ETABS's 2 a tendon there), the spans over crossing strips, and a distributed layout.
+    /// </summary>
+    public static List<SlabDefs.Tendon> QuickTendons(StructuralModel m, string story, IReadOnlyList<(Run Line, double Left, double Right)> lines, QuickPlan q)
+    {
+        static void Positive(double v, string what) { if (!(v > 0 && double.IsFinite(v))) throw new ArgumentException($"{what} is more than zero."); }
+        Positive(q.Size, q.Banded ? "The band width" : "The tendon spacing"); Positive(q.MaxStress, "The maximum precompression level"); Positive(q.MaxBalance, "The maximum self load balancing ratio");
+        if (!(q.MinStress >= 0 && q.MinStress <= q.MaxStress && q.MinBalance >= 0 && q.MinBalance <= q.MaxBalance)) throw new ArgumentException("A minimum is from 0 to its maximum.");
+        var section = SlabDefs.TendonSectionList(m).FirstOrDefault(s => s.Name == q.Section) ?? throw new ArgumentException($"There is no tendon section '{q.Section}'.");
+        double fu = 1 / (ModelUnits.ForceKn(m.Units.Force) ?? 1), lu = 1 / (ModelUnits.LengthM(m.Units.Length) ?? 1), su = fu / (lu * lu);
+        double jacked = 1488000 * su, first = 186000 * su, later = 93000 * su, cover = 0.0254 * lu;
+        // everything is looked at before anything is added
+        var plans = new List<(List<double[]> Points, List<SlabDefs.SpanInput> Spans, int Strands)>();
+        foreach (var (line, left, right) in lines)
+        {
+            double width = left + right, whole = 0;
+            for (var i = 1; i < line.Points.Count; i++) whole += Len(line.Points[i - 1], line.Points[i]);
+            var thick = Thick(line, left, right) ?? throw new ArgumentException($"There is no slab along {line.Name} on {story}.");
+            if (thick <= 2 * cover) throw new ArgumentException($"The slab along {line.Name} is too thin for tendons.");
+            List<double> at;
+            if (q.Banded) at = [.. new[] { 0, 1, 2, -1, -2 }.Select(k => k * q.Size / 5)];
+            else
+            {
+                var n = Math.Max(1, (int)Math.Ceiling(width / q.Size - 1e-9)); if (n > 500) throw new ArgumentException("The tendon spacing gives more than 500 tendons a strip.");
+                at = [.. Enumerable.Range(0, n).Select(k => -right + (k + 0.5) * width / n)];
+            }
+            foreach (var o in at)
+            {
+                var points = Offset(line.Points, o); var spans = Crossed(points, thick, whole);
+                double force = 0, weight = m.ConcreteUnitWeight() * thick;
+                foreach (var s in spans) { var hang = s.DepthLow - (s.DepthLeft + s.DepthRight) / 2; var l = s.Length; force = Math.Max(force, hang > 1e-9 ? q.MaxBalance * weight * l * l / (8 * hang) : q.MaxStress * thick); }
+                force = Math.Clamp(force, q.MinStress * thick, q.MaxStress * thick);
+                plans.Add((points, spans, Math.Max(1, (int)Math.Ceiling(force * width / at.Count / (section.StrandArea * (jacked - first - later)) - 1e-9))));
+            }
+        }
+        string Pattern(string type, string name) { if (m.LoadPatterns.FirstOrDefault(p => p.Type.Equals(type, StringComparison.OrdinalIgnoreCase)) is { } had) return had.Name; m.AddLoadPattern(name, type); return name; }
+        var final = Pattern("Prestress-Final", "PT-FINAL"); var transfer = Pattern("Prestress-Transfer", "PT-TRANSFER");
+        var jack = new SlabDefs.TendonJack(transfer, final, jacked, "J"); var loss = new SlabDefs.TendonLoss("Fixed", first, later);
+        var names = SlabDefs.Tendons(m).Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string Next() { for (var n = 1; ; n++) if (names.Add("T" + n)) return "T" + n; }
+        return [.. plans.Select(p => SlabDefs.SetTendon(m, Next(), story, p.Points, p.Spans, q.Section, p.Strands, false, jack, loss, q.Layer))];
+
+        // the slab under the strip: on its line first, then beside it
+        double? Thick(Run line, double left, double right)
+        {
+            foreach (var o in new[] { 0, left / 2, -right / 2 })
+            {
+                var p = Offset(line.Points, o);
+                for (var i = 1; i < p.Count; i++) for (var k = 0; k < 20; k++)
+                    if (SlabDefs.SlabThicknessAt(m, story, [[p[i - 1][0] + (p[i][0] - p[i - 1][0]) * (k + 0.5) / 20, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * (k + 0.5) / 20]]) is { } t) return t;
+            }
+            return null;
+        }
+        // ETABS's supports are the lines of the column strips and support lines across the tendon; with none it is one straight piece at mid depth
+        List<SlabDefs.SpanInput> Crossed(List<double[]> points, double thick, double whole)
+        {
+            var own = new Run("", points); var stops = new List<double>();
+            foreach (var r in SlabDefs.Strips(m).Where(x => x.Story == story && x.DesignType == "Column").Select(x => new Run(x.Name, x.Plan)).Concat(PanelObjects.All(m, PanelObjects.Of("support_line")).Where(l => l.Story == story).Select(Of)))
+                if (Math.Abs(Along(own.Points, r.Points)) < 0.7 && Cross(own, r) is { } c)
+                {
+                    double from = 0;
+                    for (var i = 1; i < points.Count; i++)
+                    {
+                        var l = Len(points[i - 1], points[i]); var s = ((c[0] - points[i - 1][0]) * (points[i][0] - points[i - 1][0]) + (c[1] - points[i - 1][1]) * (points[i][1] - points[i - 1][1])) / l;
+                        if (s >= -1e-9 * whole && s <= l + 1e-9 * whole) { stops.Add(from + s); break; }
+                        from += l;
+                    }
+                }
+            var at = new List<double> { 0 };
+            foreach (var s in stops.Order()) if (s - at[^1] > thick && whole - s > thick) at.Add(s);
+            at.Add(whole);
+            bool atStart = stops.Exists(s => s <= thick), atEnd = stops.Exists(s => s >= whole - thick);
+            double mid = thick / 2, low = thick - cover;
+            return [.. Enumerable.Range(1, at.Count - 1).Select(i =>
+            {
+                double l = i == 1 ? mid : cover, r = i == at.Count - 1 ? mid : cover;
+                var free = i == 1 && !atStart || i == at.Count - 1 && !atEnd;
+                return new SlabDefs.SpanInput(at[i] - at[i - 1], l, free ? (l + r) / 2 : low, r, 0.1, 0.1, 0.5, free ? "Linear" : q.Profile);
+            })];
+        }
+    }
+
     /// <summary>The line moved sideways, its corners kept where the moved pieces meet.</summary>
     static List<double[]> Offset(List<double[]> p, double by)
     {
