@@ -1940,6 +1940,11 @@ function engineFirst(st, what) {
     engine.res = st.first_pack; engine.from = st.pack_file || "the run"; load(engine.base || P, true); buildTree();
     hmSay(`${what} in ${st.program}: the results so far are shown; the run is still reading and checking the others.`);
   }
+  // Tables made since from the result files (piers, walls, stories) go with what is on the model; one it has stays.
+  if (st.more_tables && !st.done && !st.model_changed && engine.res) {
+    engine.res = {...engine.res, tables: {...st.more_tables, ...engine.res.tables}}; load(engine.base || P, true); buildTree();
+    hmSay(`${Object.keys(st.more_tables).join(", ")}: shown now, made from ${st.program}'s result files; its own tables take their place when they are read.`);
+  }
 }
 // The end of a run: its results onto the model, and its Run Report when it stopped or has things to look at.
 function engineFinish(st, ask, what) {
@@ -2144,7 +2149,7 @@ function load(pack, keep, moved) {
   syncUnits();
   $("story").innerHTML = stories.slice().reverse().map(s => `<option value="${esc(s.name)}">${esc(s.name)}</option>`).join("");
   $("line").innerHTML = elevLines().map(g => `<option value="${esc(g.dir + g.label)}">${esc(g.label)}</option>`).join("");
-  laterReset(); readRunNames(); readRatios(); readDisplacements(); readMarks(); readForces(); readReactions(); readDrifts(); readMesh(); readShells(); derivePushover(); res.rw = null; if (res.comp === rwSoil) rwSoilRead(); if (plotSpec && !P.tables[plotSpec.table]) plotSpec = null; syncResults();
+  laterReset(); readCaseSteps(); readRunNames(); readRatios(); readDisplacements(); readMarks(); readForces(); readReactions(); readDrifts(); readMesh(); readShells(); derivePushover(); res.rw = null; if (res.comp === rwSoil) rwSoilRead(); if (plotSpec && !P.tables[plotSpec.table]) plotSpec = null; syncResults();
   $("drop").style.display = "none";
   const overWas = [...selO];
   if (!still) {
@@ -2638,10 +2643,26 @@ function readMarks() {
   }
   if (program === "safe" && marks.punching.length && $("colour").value === "kind") $("colour").value = "punching";
 }
+// The steps a run put beside its tables ("Story Drifts (Step by Step)"), of its linear static load cases of several steps (a wind of 12
+// directions; Ahmed 2026-12-31): each is a case of its own in every view, "Wind · Step 3". The steps of a history or a pushover are not:
+// those are plotted (Display > Plot Functions).
+let caseSteps = new Set();
+const stepTable = t => / \(Step by Step\)$/.test((t && t.name) || "");
+function readCaseSteps() {
+  caseSteps = new Set();
+  for (const t of Object.values((P && P.tables) || {})) {
+    if (!stepTable(t) || !t.rows) continue; const c = caseCol(t.fields), ty = col(t.fields, "CaseType", "Case Type"), sn = stepNumCol(t.fields); if (c < 0 || ty < 0 || sn < 0) continue;
+    for (const r of t.rows) if (r[ty] === "LinStatic" && isNum(r[sn])) caseSteps.add(r[c] + " \u00B7 Step " + parseInt(r[sn], 10));
+  }
+}
+// A table's rows with those of its steps, by the table's name.
+const withSteps = name => Object.values((P && P.tables) || {}).filter(t => t.rows && t.rows.length && norm(t.name).replace(/stepbystep$/, "") === name);
 function caseKey(t, r, c, stepType, stepNum) {
   // A modal case gives one shape per mode: each mode is its own "case" here, as the program lists them.
   const st = stepType >= 0 ? String(r[stepType]) : "", sn = stepNum >= 0 ? String(r[stepNum]) : "";
   if (/mode/i.test(st) && sn) return r[c] + " · Mode " + parseInt(sn, 10);
+  // A linear static case of several steps (a wind of 12 directions) is shown step by step beside its largest and smallest, as the programs do.
+  if ((later.modes.size || caseSteps.size) && /^step/i.test(st) && sn) { const k = r[c] + " · Step " + parseInt(sn, 10); if (later.modes.has(k) || caseSteps.has(k)) return k; }
   return String(r[c]);
 }
 // The Engine names its objects label@story, a run's results the program's own names (ETABS's unique names, SAP2000's labels). Which object
@@ -2677,8 +2698,9 @@ function readDisplacements(only) {
     const nm = u >= 0 ? jointNamer(t, u) : null;
     if (u >= 0 && c >= 0 && x >= 0 && y >= 0 && z >= 0)
       for (const r of t.rows) {
-        const k = caseKey(t, r, c, st, sn);
+        const k0 = caseKey(t, r, c, st, sn), own = stepped && k0 !== String(r[c]), k = stepped ? String(r[c]) : k0;
         if (st >= 0 && /min/i.test(r[st])) continue;
+        if (own) { if (!disp.has(k0)) disp.set(k0, new Map()); disp.get(k0).set(nm(r), [parseFloat(r[x]) || 0, parseFloat(r[y]) || 0, parseFloat(r[z]) || 0]); }
         if (!stepped && !disp.has(k)) disp.set(k, new Map());
         const d = [parseFloat(r[x]) || 0, parseFloat(r[y]) || 0, parseFloat(r[z]) || 0], had = stepped ? null : disp.get(k).get(nm(r));
         if (!stepped && (!had || Math.hypot(...d) > Math.hypot(...had))) disp.get(k).set(nm(r), d);
@@ -2721,11 +2743,13 @@ function readReactions(only) {
 }
 function readDrifts() {
   drifts = new Map();
-  for (const t of tablesLike(n => n === "storydrifts")) {
+  for (const t of withSteps("storydrifts")) {
+    const sty = stepCol(t.fields), stn = stepNumCol(t.fields);
     const st = col(t.fields, "Story"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), d = col(t.fields, "Direction", "Dir"), v = col(t.fields, "Drift");
     if (st < 0 || c < 0 || v < 0) continue;
     for (const r of t.rows) {
-      let m = drifts.get(r[c]); if (!m) drifts.set(r[c], m = new Map());
+      const key = stepTable(t) ? caseKey(t, r, c, sty, stn) : r[c]; if (stepTable(t) && key === String(r[c])) continue;
+      let m = drifts.get(key); if (!m) drifts.set(key, m = new Map());
       const dir = d >= 0 ? r[d] : "", k = dir + "|" + r[st], val = Math.abs(parseFloat(r[v]) || 0);
       m.set(k, Math.max(val, m.get(k) || 0));
     }
@@ -2779,7 +2803,7 @@ function laterAsk(names, c, then, quiet) {
     if (later.asking !== asked) return;
     names.forEach(n => later.asking.delete(n + "\u0001" + c));
     // Read ahead, and picked by the user before it came: it is shown as one the user asked for.
-    const ahead = quiet && res.case !== c && !res.case.startsWith(c + " \u00B7 Mode ");
+    const ahead = quiet && res.case !== c && casePart(res.case).base !== c;
     if (quiet) { later.quiet = false; if (!j || !j.ok) { later.stop = !!(j && j.ahead === false); if (ahead) laterAhead(); else laterEnsure(); return; } }
     if (!j || !j.ok) names.forEach(n => later.why.set(n + "\u0001" + c, String((j && j.error) || "the results could not be read").replace(/\.$/, ""))); else names.forEach(n => later.why.delete(n + "\u0001" + c));
     if (!j || !j.ok) panes.forEach(p => { if (p.title && p.title.firstChild) p.title.firstChild.textContent = paneTitle(p); });
@@ -2811,6 +2835,8 @@ function laterAsk(names, c, then, quiet) {
         if (st >= 0 && sn >= 0) new Set(got[n].rows.map(r => /mode/i.test(r[st]) ? parseInt(r[sn], 10) : 0)).forEach(m => { if (m) mark(n, x + " \u00B7 Mode " + m); });
       }
     }
+    // So is each step of a wind of several directions: read when it is picked (2026-12-31).
+    for (const [x, count] of Object.entries(j.steps || {})) for (let m = 1; m <= count; m++) later.modes.add(x + " \u00B7 Step " + m);
     readDisplacements(got); readForces(got); readReactions(got); readShells(got);
     if (ahead) { if (later.modes.size !== modesHad) syncResults(); laterAhead(); return; }
     pointsDirty = true; colourDirty = true; panes.forEach(p => p.diagSig = null);
@@ -3398,10 +3424,10 @@ function applyPlotDisplay(d) {
 }
 function drawPlot(p, g, T, w, h) { if (plotSpec && plotSpec.kind === "xy") drawXYPlot(p, g, T, w, h); else drawStoryPlot(p, g, T, w, h); }
 function defaultStorySpec() {
-  const t = Object.values(P.tables).find(t => norm(t.name) === "storydrifts" && t.rows.length) || storyTables()[0];
+  const t = (casePart(res.case).by === "Step" && withSteps("storydrifts").find(stepTable)) || Object.values(P.tables).find(t => norm(t.name) === "storydrifts" && t.rows.length) || storyTables()[0];
   if (!t) return null;
   const f = t.fields.find(x => norm(x) === "drift") || numericCols(t, new Set([col(t.fields, "Story")]))[0].name;
-  return {kind: "story", table: t.name, fields: [f], case: drifts.has(res.case) ? res.case : (tableCases(t).find(c => !/mode/i.test(c)) || tableCases(t)[0] || ""), title: (norm(t.name) === "storydrifts" ? "Maximum story drift" : t.name) + (t.said ? " (not proven yet)" : "")};
+  return {kind: "story", table: t.name, fields: [f], case: drifts.has(res.case) ? res.case : (tableCases(t).find(c => !/mode/i.test(c)) || tableCases(t)[0] || ""), title: (norm(t.name).replace(/stepbystep$/, "") === "storydrifts" ? "Maximum story drift" : t.name) + (t.said ? " (not proven yet)" : "")};
 }
 function showPlot(spec) {
   plotSpec = spec;
@@ -7541,13 +7567,15 @@ let wallReacts = new Map();
 function etrReadWallReactions() {
   // ETABS's own "Integrated Wall Reactions" table: one row per wall bay, its resultant and where it acts.
   wallReacts = new Map();
-  const t = Object.values(P.tables).find(t => norm(t.name) === "integratedwallreactions"); if (!t || !t.rows) return wallReacts;
+  for (const t of withSteps("integratedwallreactions")) etrWallReactionRows(t);
+  return wallReacts;
+}
+function etrWallReactionRows(t) {
   const f = t.fields, u = col(f, "UniqueName", "WallBay"), c = caseCol(f), st = stepCol(f), sn = stepNumCol(f), gx = col(f, "globalX", "GlobalX"), gy = col(f, "globalY", "GlobalY"), gz = col(f, "globalZ", "GlobalZ");
   const idx = ["FX", "FY", "FZ", "MX", "MY", "MZ"].map(k => col(f, k));
-  if (u < 0 || c < 0 || gx < 0) return wallReacts;
+  if (u < 0 || c < 0 || gx < 0) return;
   for (const r of t.rows) { if (st >= 0 && /min/i.test(r[st])) continue; const k = caseKey(t, r, c, st, sn); let m = wallReacts.get(k); if (!m) wallReacts.set(k, m = new Map());
     const v = idx.map(i => i >= 0 ? parseFloat(r[i]) || 0 : 0); v.at = [+r[gx] || 0, +r[gy] || 0, +r[gz] || 0]; m.set(String(r[u]), v); }
-  return wallReacts;
 }
 function etrReactions() {
   etrReadWallReactions();
@@ -7614,7 +7642,7 @@ function etrDrawReactions(p, g, to, T) {
 
 // Display > Force/Stress Diagrams > Frame/Pier/Spandrel/Link Forces (F8).
 const etrFComps = [["P", "Axial Force"], ["T", "Torsion"], ["IV", "Inplane Shear"], ["V2", "Shear 2-2"], ["M2", "Moment 2-2"], ["IM", "Inplane Moment"], ["V3", "Shear 3-3"], ["M3", "Moment 3-3"]];
-const etrWallForceTables = kind => Object.values(P.tables).filter(t => t.rows && t.rows.length && norm(t.name) === (kind === "pier" ? "pierforces" : kind === "spandrel" ? "spandrelforces" : "elementforceslinks"));
+const etrWallForceTables = kind => withSteps(kind === "pier" ? "pierforces" : kind === "spandrel" ? "spandrelforces" : "elementforceslinks").filter(t => kind !== "link" || !stepTable(t));
 function etrForces() {
   const inc0 = res.fInc || {frames: true, piers: false, spandrels: false, links: false};
   const cases = new Set([...forces.keys()]); for (const k of ["pier", "spandrel", "link"]) for (const t of etrWallForceTables(k)) tableCases(t).forEach(c => cases.add(c));
@@ -7910,7 +7938,7 @@ let etrStory = null;
 function etrStoryData(S) {
   // The two lines (Global X, Global Y): one point per story, top and bottom where ETABS gives both (story forces).
   const ty = etrStoryTypes.find(t => t[0] === S.type), U = etrUnits(); if (!ty) return null;
-  const t = Object.values(P.tables).find(x => norm(x.name) === ty[2] && x.rows && x.rows.length);
+  const t = (casePart(S.case).by === "Step" && !ty[6] && withSteps(ty[2]).find(stepTable)) || Object.values(P.tables).find(x => norm(x.name) === ty[2] && x.rows && x.rows.length);
   const zOf = s => { const x = stories.find(q => q.name === s); return x ? x.elevation : null; };
   const inRange = z => { const top = zOf(S.top), bot = zOf(S.bottom); return (top === null || z <= top + tol()) && (bot === null || z >= bot - tol()); };
   const out = [{name: "Global X", pts: []}, {name: "Global Y", pts: []}], unitWord = ty[5] === "Force" ? U.f : ty[5] === "Displacement" ? U.l : ty[5] === "Moment" ? U.f + "-" + U.l : ty[5] === "Stiffness" ? U.f + "/" + U.l : "Unitless";
@@ -7941,7 +7969,7 @@ function etrStoryData(S) {
 }
 function etrStoryResponse() {
   const st = stories.map(s => s.name), combos = (P.model.combinations || []).map(String);
-  const cases = [...new Set([...disp.keys(), ...drifts.keys(), ...forces.keys()].map(c => casePart(c).base))];
+  const cases = [...new Set([...disp.keys(), ...drifts.keys(), ...forces.keys()].map(c => casePart(c).by === "Step" ? c : casePart(c).base))];
   const pats = (P.model.load_patterns || []).map(p => typeof p === "string" ? p : p.name).filter(Boolean);
   const diaphs = [...new Set(Object.values(P.tables).filter(t => /diaphragm/.test(norm(t.name)) && t.rows).flatMap(t => { const i = col(t.fields, "Diaphragm"); return i < 0 ? [] : t.rows.map(r => String(r[i])); }))];
   const S = etrStory || {type: "Max story displ", case: cases.find(c => !combos.includes(c)) || cases[0] || "", pattern: pats.find(p => /eq|seis|wind|^w/i.test(p)) || pats[0] || "", loadSet: "Load Set 1", range: "All Stories", top: st[st.length - 1], bottom: st[0], diaph: diaphs[0] || "D1", cx: "Blue", cy: "Red", legend: "None"};

@@ -1328,7 +1328,14 @@ internal static class NumericResults
                 if (mode > 0)
                 {
                     at = index.Cases.IndexOf(modal);
-                    if (InFolder(folder, g.Key, at)) read = Only(Load(folder, g.Key, at), mode);
+                    if (IsStep(c, modal))
+                    {
+                        // one step of a wind of several directions: from the program's own files only, as the run reads the largest and smallest
+                        read = OfMode(folder, g.Key, at, c, modal, mode) ?? new Read();
+                        if (read.Rows == 0) { notes.Add($"{name} for {c} is not in the results the run read: only its largest and smallest values are."); continue; }
+                        if (Worked(folder, g.Key, at)?.From.UnprovenStep(g.Key, modal) is { } step) notes.Add($"{name} for {c}: {step}.");
+                    }
+                    else if (InFolder(folder, g.Key, at)) read = Only(Load(folder, g.Key, at), mode);
                     else if (Worked(folder, g.Key, at) is { } by && mode <= by.From.ModesOfCase(modal))
                     {
                         read = by.From.Mode(g.Key, modal, mode);
@@ -1408,18 +1415,23 @@ internal static class NumericResults
         return tables;
     }
 
-    /// <summary>A name as "Modal · Mode 9" (the Viewer's caseKey) in two; the mode is 0 when it is not one of these load cases'.</summary>
+    /// <summary>Whether a name <see cref="OneMode"/> took is a step of a load case ("Wind · Step 3"), not a mode.</summary>
+    internal static bool IsStep(string name, string loadCase) => name.AsSpan(loadCase.Length).StartsWith(StepMark, StringComparison.Ordinal);
+    private const string StepMark = " \u00B7 Step ";
+
+    /// <summary>A name as "Modal · Mode 9" or "Wind · Step 3" (the Viewer's caseKey) in two; the number is 0 when it is not one of these load cases'.</summary>
     internal static (string Case, int Mode) OneMode(string name, IReadOnlyList<string> cases)
     {
         const string Between = " \u00B7 Mode ";
         var at = name.LastIndexOf(Between, StringComparison.Ordinal);
+        if (at < 0) at = name.LastIndexOf(StepMark, StringComparison.Ordinal); // as long as the other
         return at > 0 && cases.Contains(name[..at]) && int.TryParse(name[(at + Between.Length)..], NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? (name[..at], n) : ("", 0);
     }
 
-    /// <summary>The rows of one mode.</summary>
-    /// <summary>One mode's rows of a call, from the folder or from the program's own files; null when neither has it.</summary>
-    internal static Read? OfMode(string folder, string call, int at, string modal, int mode) =>
-        InFolder(folder, call, at) ? Only(Load(folder, call, at), mode) : Worked(folder, call, at) is { } by && mode <= by.From.ModesOfCase(modal) ? by.From.Mode(call, modal, mode) : null;
+    /// <summary>One mode's or step's rows of a call (by the name <see cref="OneMode"/> took), from the folder or from the program's own files; null when neither has it.</summary>
+    internal static Read? OfMode(string folder, string call, int at, string name, string modal, int mode) =>
+        IsStep(name, modal) ? (SolvedResults.Of(folder) is { } solved && solved.Shows(call) && solved.Has(call, modal) && mode <= solved.StepsOfCase(modal) ? solved.Step(call, modal, mode) : null)
+        : InFolder(folder, call, at) ? Only(Load(folder, call, at), mode) : Worked(folder, call, at) is { } by && mode <= by.From.ModesOfCase(modal) ? by.From.Mode(call, modal, mode) : null;
 
     private static Read Only(Read all, int mode)
     {
@@ -1430,6 +1442,16 @@ internal static class NumericResults
         foreach (var (n, v) in all.Texts) one.Texts.Add((n, take.Select(i => v[i]).ToArray()));
         foreach (var (n, v) in all.Numbers) one.Numbers.Add((n, take.Select(i => v[i]).ToArray()));
         return one;
+    }
+
+    /// <summary>How many steps each of these load cases has that can be shown one by one for all these tables.</summary>
+    internal static JsonObject StepsIn(string folder, IEnumerable<string> cases, IEnumerable<string> tables)
+    {
+        var o = new JsonObject();
+        var calls = tables.Select(t => FrameStresses.Is(t) ? "FrameForce" : CallFor(t)).ToList();
+        if (SolvedResults.Of(folder) is { } solved)
+            foreach (var c in cases) if (solved.StepsOfCase(c) is var n && n > 1 && calls.All(k => k is not null && solved.Shows(k) && solved.Has(k, c))) o[c] = n;
+        return o;
     }
 
     /// <summary>How many modes each of these load cases has in the results folder, for the modal ones.</summary>

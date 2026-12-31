@@ -1,5 +1,6 @@
 using System.Globalization;
 using CsiProMax.Assistant.Etabs;
+using CsiProMax.Model;
 
 namespace CsiProMax.Assistant.Tools;
 
@@ -56,8 +57,11 @@ internal static class EarlyTables
     /// <param name="label">A joint's label from where it stands in plan, in the units shown.</param>
     /// <param name="combos">The model's combinations, for the story drifts of those that only add load cases.</param>
     /// <param name="ritz">The modal cases with Ritz vectors, which ETABS names so.</param>
+    /// <param name="diaphragm">The diaphragm a place is on, or null; without it the two tables of the diaphragms' joints are not made.</param>
     /// <param name="uprights">The tops of the columns, braces and walls (<see cref="Uprights"/>); null for every joint with one straight below.</param>
-    internal static List<(string Name, TableData Data)> Make(string edb, CsiProgram program, IReadOnlyList<string> cases, double force, double length, IReadOnlyList<(string Name, double Z)> stories, Func<double, double, string?>? label = null, IReadOnlyDictionary<string, Combos.Def>? combos = null, IReadOnlySet<string>? ritz = null, IReadOnlyList<Upright>? uprights = null)
+    /// <param name="steps">Given the rows of each step of the load cases of several, by table (<see cref="StepRows"/>), with those of a
+    /// table only the steps are made of, and its plain load cases' (StepType ""), which prove them.</param>
+    internal static List<(string Name, TableData Data)> Make(string edb, CsiProgram program, IReadOnlyList<string> cases, double force, double length, IReadOnlyList<(string Name, double Z)> stories, Func<double, double, string?>? label = null, IReadOnlyDictionary<string, Combos.Def>? combos = null, IReadOnlySet<string>? ritz = null, IReadOnlyList<Upright>? uprights = null, Func<double, double, double, string?>? diaphragm = null, Dictionary<string, List<string[]>>? steps = null)
     {
         var tables = new List<(string, TableData)>();
         using var y = YJointResults.Open(edb, out _);
@@ -74,7 +78,7 @@ internal static class EarlyTables
         // ETABS takes the moments about the base's level (the large building of 2026-12-30, whose base is at -10.35), SAP2000 about the origin
         var level = sap || stories.Count == 0 ? 0 : stories[^1].Z;
         var z = Math.Round(level, 5).ToString("G10", CultureInfo.InvariantCulture);
-        var reactions = new List<string[]>();
+        List<string[]> reactions = [], reactionSteps = [];
         foreach (var c in linear)
         {
             double[]? max = null, min = null;
@@ -87,6 +91,7 @@ internal static class EarlyTables
                 {
                     max = max is null ? r : max.Zip(r, Math.Max).ToArray();
                     min = min is null ? r : min.Zip(r, Math.Min).ToArray();
+                    if (!sap) reactionSteps.Add([called[c], "LinStatic", StepRows.Type, (s + 1).ToString(CultureInfo.InvariantCulture), .. r.Select(F), "0", "0", z]);
                 }
                 else reactions.Add([called[c], Type(c), c.Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal ? "Mode" : "", c.Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", .. r.Select(F), "0", "0", z]);
             }
@@ -96,6 +101,8 @@ internal static class EarlyTables
         if (reactions.Count > 0)
             tables.Add(("Base Reactions", new(sap ? ["OutputCase", "CaseType", "StepType", "StepNum", "GlobalFX", "GlobalFY", "GlobalFZ", "GlobalMX", "GlobalMY", "GlobalMZ", "GlobalX", "GlobalY", "GlobalZ"]
                 : ["OutputCase", "CaseType", "StepType", "StepNumber", "FX", "FY", "FZ", "MX", "MY", "MZ", "X", "Y", "Z"], reactions)));
+
+        if (reactionSteps.Count > 0 && steps is not null) steps["Base Reactions"] = reactionSteps;
 
         List<string[]> periods = [], masses = [];
         foreach (var c in linear.Where(c => c.Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal))
@@ -116,8 +123,20 @@ internal static class EarlyTables
         if (stories.Count > 1 && Drifts() is { Drifts.Count: > 0 } made)
         {
             string[] head = ["Story", "OutputCase", "CaseType", "StepType", "StepNumber", "Direction"];
-            tables.Add(("Story Drifts", new([.. head, "Drift", "Label", "X", "Y", "Z"], made.Drifts)));
-            tables.Add(("Story Max Over Avg Drifts", new([.. head, "Max Drift", "Avg Drift", "Ratio"], made.Averages)));
+            // Of eight drawn links from one story to the next ETABS counted the top of one, the last (RS1N of 2026-12-31): which ones it takes is not
+            // known, so a model with such a link has these two from ETABS itself. A diaphragm's joints are not affected.
+            var standing = Standing(y);
+            void Put(string name, string[] fields, List<string[]> rows)
+            {
+                // the steps go beside: a combination is built from a load case's largest and smallest
+                var each = rows.Where(r => r[3] == StepRows.Type).ToList();
+                if (rows.Count > each.Count) tables.Add((name, new(fields, each.Count == 0 ? rows : rows.Where(r => r[3] != StepRows.Type).ToList())));
+                if (each.Count > 0) steps![name] = each;
+            }
+            if (!standing) Put("Story Drifts", [.. head, "Drift", "Label", "X", "Y", "Z"], made.Drifts);
+            if (!standing) Put("Story Max Over Avg Drifts", [.. head, "Max Drift", "Avg Drift", "Ratio"], made.Averages);
+            Put("Diaphragm Max Over Avg Drifts", [.. head[..5], "Item", "Max Drift", "Avg Drift", "Ratio", "Label", "Max Loc X", "Max Loc Y", "Max Loc Z"], made.Floors);
+            Put("Story Max Over Avg Displacements", [.. head, "Maximum", "Average", "Ratio"], made.Places);
         }
         if (!sap && stories.Count > 1) { tables.AddRange(LinkTables()); tables.AddRange(PanelZones()); }
         return tables;
@@ -201,78 +220,90 @@ internal static class EarlyTables
             ];
         }
 
-        (List<string[]> Drifts, List<string[]> Averages) Drifts()
+        (List<string[]> Drifts, List<string[]> Averages, List<string[]> Floors, List<string[]> Places) Drifts()
         {
-            // The model's own joints at each story's level, each with the one straight below at the next: joints one above the other have one label.
-            const double near = 1e-3;
-            var at = new Dictionary<(long, long, int), CsiProMax.ProgramFiles.RunJoint>();
-            int Level(double z) { for (var i = 0; i < stories.Count; i++) if (Math.Abs(stories[i].Z / length - z) <= near * Math.Max(1, 1 / length)) return i; return -1; }
-            var step = near * Math.Max(1, 1 / length);
-            // One label is one place to the digit: ETABS gave a wall's top and a base joint 0.4 mm beside it two labels, so that top has no drift,
-            // while it moved 13 averages of the large building's lowest story here (its Run of 2026-12-31).
-            (long, long, int) Key(CsiProMax.ProgramFiles.RunJoint j, int level) => ((long)Math.Round(j.X / step * 10), (long)Math.Round(j.Y / step * 10), level);
-            var own = y.Joints.Where(j => !j.Name.StartsWith('~')).Select(j => (Joint: j, Level: Level(j.Z))).Where(j => j.Level >= 0).ToList();
-            foreach (var (j, level) in own) at.TryAdd(Key(j, level), j);
-            // a joint anywhere, for the lower end of a leaning frame, which need not stand at a story's level
-            (long, long, long) Spot(double px, double py, double pz) => ((long)Math.Round(px / step), (long)Math.Round(py / step), (long)Math.Round(pz / step));
-            var spots = new Dictionary<(long, long, long), CsiProMax.ProgramFiles.RunJoint>();
-            foreach (var j in y.Joints.Where(j => !j.Name.StartsWith('~'))) spots.TryAdd(Spot(j.X, j.Y, j.Z), j);
-            var tops = uprights?.GroupBy(u => Spot(u.Top.X / length, u.Top.Y / length, u.Top.Z / length)).ToDictionary(g => g.Key, g => g.Where(u => u.Low is not null).OrderBy(u => u.Low!.Value.Z).Select(u => u.Low).FirstOrDefault());
-            CsiProMax.ProgramFiles.RunJoint? Under(CsiProMax.ProgramFiles.RunJoint j, int level)
-            {
-                (double X, double Y, double Z)? low = null;
-                if (level + 1 >= stories.Count || tops is not null && !tops.TryGetValue(Spot(j.X, j.Y, j.Z), out low)) return null;
-                if (at.TryGetValue(Key(j, level + 1), out var straight)) return straight;
-                return low is { } l && spots.TryGetValue(Spot(l.X / length, l.Y / length, l.Z / length), out var end) ? end : null;
-            }
+            var (own, pairs) = Pairs(y, length, stories, uprights);
             double High(int level) => (stories[level].Z - stories[level + 1].Z) / length;
-            var pairs = own.Select(j => (j.Joint, j.Level, Below: Under(j.Joint, j.Level)!)).Where(j => j.Below is not null).GroupBy(j => j.Level).OrderBy(g => g.Key).Select(g => (Story: g.Key, Joints: g.ToList())).ToList();
             var of = new List<(int Story, int Case, int Step, int Direction, string[] Drift, string[] Average)>();
             string[] both = ["X", "Y"];
+            var flat = pairs.SelectMany(p => p.Joints).ToList();
+            var first = new Dictionary<int, int>(); // where each story's joints begin in it
+            for (var n = 0; n < flat.Count; n++) first.TryAdd(flat[n].Level, n);
+            // ETABS's "Diaphragm Max Over Avg Drifts": the same joints, of one diaphragm at a time.
+            string? On(CsiProMax.ProgramFiles.RunJoint j) => diaphragm?.Invoke(j.X * length, j.Y * length, j.Z * length);
+            var floors = diaphragm is null ? [] : flat.Select((j, n) => (j.Level, At: n, On: On(j.Joint))).Where(j => j.On is not null).GroupBy(j => (j.Level, j.On)).Select(g => (Story: g.Key.Level, On: g.Key.On!, Joints: g.Select(j => j.At).ToList())).ToList();
+            // ETABS's "Story Max Over Avg Displacements": every joint on a floor with a diaphragm whose label, its place in plan, is at the base too. All
+            // 190 rows of the large building's dead load and 12 modes are found this way, and no other rule tried gave them all (2026-12-31).
+            var atBase = own.Where(j => j.Level == stories.Count - 1).Select(j => PlanKey(j.Joint, length)).ToHashSet();
+            var stand = diaphragm is null ? [] : own.Where(j => j.Level < stories.Count - 1 && atBase.Contains(PlanKey(j.Joint, length)) && On(j.Joint) is not null).OrderBy(j => j.Level).ToList();
+            var placed = stand.Select((j, n) => (j.Level, At: n)).GroupBy(j => j.Level).Select(g => (Story: g.Key, From: flat.Count + g.First().At, Count: g.Count())).ToList();
+            List<(int Story, int Case, int Step, int Direction, string[] Row)> ofFloors = [], ofPlaces = [];
             // One step's rows (Ahmed 2026-12-30, the rule read from ETABS 23.2's own tables of five models): at each story the largest drift each way
             // and half of the largest and smallest movement together, the "average". Of the two directions one whose average is under a tenth of the
             // other's is not listed; both are when neither has one (a floor that only turns or spreads).
             void Rows(int order, int s, string name, string type, string stepType, string stepNumber, Func<int, int, double> moved)
             {
-                var n = 0;
+                string When(int story) => stories[story].Name;
                 foreach (var (story, joints) in pairs)
                 {
-                    var max = new[] { double.MinValue, double.MinValue }; var min = new[] { double.MaxValue, double.MaxValue }; var where = new int[2];
-                    for (var j = 0; j < joints.Count; j++, n++)
-                        for (var d = 0; d < 2; d++)
-                        {
-                            var v = moved(n, d);
-                            if (Math.Abs(v) > Math.Max(Math.Abs(max[d] == double.MinValue ? 0 : max[d]), Math.Abs(min[d] == double.MaxValue ? 0 : min[d]))) where[d] = j;
-                            max[d] = Math.Max(max[d], v); min[d] = Math.Min(min[d], v);
-                        }
-                    double Most(int d) => Math.Max(Math.Abs(max[d]), Math.Abs(min[d]));
-                    // what is left of adding numbers that are each other's opposite is no average
-                    var noise = 1e-6 * Math.Max(Most(0), Most(1));
-                    double Average(int d) => Math.Abs(max[d] + min[d]) / 2 is var a && a > noise ? a : 0;
-                    for (var d = 0; d < 2; d++)
+                    var from = first[story];
+                    foreach (var (d, most, average, where) in Listed(joints.Count, (j, d) => moved(from + j, d)))
                     {
-                        if (Most(d) <= noise * 1e-3 || Average(d) < Average(1 - d) / 10) continue;
-                        var joint = joints[where[d]].Joint; var drift = Most(d) / High(story);
-                        string[] head = [stories[story].Name, name, type, stepType, stepNumber, both[d]];
-                        of.Add((story, order, s, d, [.. head, (drift < 1e-6 ? drift : Math.Round(drift, 6)).ToString("G4", CultureInfo.InvariantCulture),
-                                label?.Invoke(joint.X * length, joint.Y * length) ?? joint.Name, .. new[] { joint.X, joint.Y, joint.Z }.Select(v => Math.Round(v * length, 4).ToString("G10", CultureInfo.InvariantCulture))],
-                            [.. head, .. new[] { Most(d) * length, Average(d) * length }.Select(v => Math.Round(v, 6).ToString("G7", CultureInfo.InvariantCulture)), Average(d) > 0 ? Math.Round(Most(d) / Average(d), 3).ToString("G7", CultureInfo.InvariantCulture) : ""]));
+                        string[] head = [When(story), name, type, stepType, stepNumber, both[d]];
+                        of.Add((story, order, s, d, [.. head, Small(most / High(story)), .. Where(joints[where].Joint)], [.. head, Length(most), Length(average), Ratio(most, average)]));
                     }
                 }
+                foreach (var (story, on, joints) in floors)
+                    foreach (var (d, most, average, where) in Listed(joints.Count, (j, d) => moved(joints[j], d)))
+                        ofFloors.Add((story, order, s, d, [When(story), name, type, stepType, stepNumber, $"Diaph {on} {both[d]}", Small(most / High(story)), Small(average / High(story)), Ratio(most, average), .. Where(flat[joints[where]].Joint)]));
+                foreach (var (story, from, count) in placed)
+                    foreach (var (d, most, average, _) in Listed(count, (j, d) => moved(from + j, d)))
+                        ofPlaces.Add((story, order, s, d, [When(story), name, type, stepType, stepNumber, both[d], Length(most), Length(average), Ratio(most, average)]));
             }
-            var flat = pairs.SelectMany(p => p.Joints).ToList();
+            string Length(double v) => Math.Round(v * length, 6).ToString("G7", CultureInfo.InvariantCulture);
+            static string Small(double drift) => (drift < 1e-6 ? drift : Math.Round(drift, 6)).ToString("G4", CultureInfo.InvariantCulture);
+            static string Ratio(double most, double average) => average > 0 ? Math.Round(most / average, 3).ToString("G7", CultureInfo.InvariantCulture) : "";
+            string[] Where(CsiProMax.ProgramFiles.RunJoint joint) => [label?.Invoke(joint.X * length, joint.Y * length) ?? joint.Name, .. new[] { joint.X, joint.Y, joint.Z }.Select(v => Math.Round(v * length, 4).ToString("G10", CultureInfo.InvariantCulture))];
+            static List<(int Direction, double Most, double Average, int Where)> Listed(int count, Func<int, int, double> moved)
+            {
+                var max = new[] { double.MinValue, double.MinValue }; var min = new[] { double.MaxValue, double.MaxValue }; var where = new int[2]; var far = new[] { 0.0, 0.0 };
+                for (var j = 0; j < count; j++)
+                    for (var d = 0; d < 2; d++)
+                    {
+                        var v = moved(j, d);
+                        // of joints that move the same (a rigid floor's in one line) ETABS names the last (84 steps of DIA, 2026-12-31)
+                        if (Math.Abs(v) > 0 && Math.Abs(v) >= (1 - 1e-9) * far[d]) { far[d] = Math.Max(far[d], Math.Abs(v)); where[d] = j; }
+                        max[d] = Math.Max(max[d], v); min[d] = Math.Min(min[d], v);
+                    }
+                // what is left of adding numbers that are each other's opposite is no average
+                var noise = 1e-6 * Math.Max(far[0], far[1]);
+                double Average(int d) => Math.Abs(max[d] + min[d]) / 2 is var a && a > noise ? a : 0;
+                var listed = new List<(int, double, double, int)>();
+                for (var d = 0; d < 2; d++) if (far[d] > noise * 1e-3 && Average(d) >= Average(1 - d) / 10) listed.Add((d, far[d], Average(d), where[d]));
+                return listed;
+            }
             var kept = new Dictionary<string, double[]>(StringComparer.OrdinalIgnoreCase); // of each linear static case, for the combinations
             for (var c = 0; c < linear.Count; c++)
             {
-                if (linear[c].Kind == CsiProMax.ProgramFiles.RunCaseKind.LinearMultiStep) continue; // ETABS lists the largest and smallest of each direction by a rule of its own not seen yet
-                for (var s = 0; s < Math.Min(linear[c].Steps, ModesListed); s++)
+                // ETABS lists the largest and smallest of each direction by a rule of its own not seen yet; each step is listed as a plain load case is
+                var several = linear[c].Kind == CsiProMax.ProgramFiles.RunCaseKind.LinearMultiStep;
+                if (several && (steps is null || sap)) continue;
+                for (var s = 0; s < (several ? linear[c].Steps : Math.Min(linear[c].Steps, ModesListed)); s++)
                 {
                     if (y.GetDisplacements(linear[c], s) is not { } u) break;
-                    var moved = new double[flat.Count * 2];
+                    var moved = new double[(flat.Count + stand.Count) * 2];
+                    for (var n = 0; n < stand.Count; n++) for (var d = 0; d < 2; d++) moved[(flat.Count + n) * 2 + d] = u[stand[n].Joint.Index][d];
                     for (var n = 0; n < flat.Count; n++) for (var d = 0; d < 2; d++) moved[n * 2 + d] = (u[flat[n].Joint.Index][d] - u[flat[n].Below.Index][d]) * High(flat[n].Level) / (flat[n].Joint.Z - flat[n].Below.Z); // of the story's own height, where the frame passes another
                     var isMode = linear[c].Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal;
-                    if (!isMode) kept[called[linear[c]]] = moved;
-                    Rows(c, s, called[linear[c]], Type(linear[c]), isMode ? "Mode" : "", isMode ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", (n, d) => moved[n * 2 + d]);
+                    if (!isMode && !several) kept[called[linear[c]]] = moved;
+                    if (steps is not null && !isMode && !sap)
+                    {
+                        if (!steps.TryGetValue("Joint Drifts", out var each)) steps["Joint Drifts"] = each = [];
+                        for (var n = 0; n < flat.Count; n++)
+                            each.Add([stories[flat[n].Level].Name, label?.Invoke(flat[n].Joint.X * length, flat[n].Joint.Y * length) ?? flat[n].Joint.Name, flat[n].Joint.Name, called[linear[c]], "LinStatic", several ? StepRows.Type : "", several ? (s + 1).ToString(CultureInfo.InvariantCulture) : "",
+                                .. new[] { u[flat[n].Joint.Index][0] * length, u[flat[n].Joint.Index][1] * length, Math.Abs(moved[n * 2] / High(flat[n].Level)), Math.Abs(moved[n * 2 + 1] / High(flat[n].Level)) }.Select(StepRows.Six)]);
+                    }
+                    Rows(c, s, called[linear[c]], several ? "LinStatic" : Type(linear[c]), isMode ? "Mode" : several ? StepRows.Type : "", isMode || several ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", (n, d) => moved[n * 2 + d]);
                 }
             }
             // A combination that only adds load cases with one answer each is listed by the same rule, from their sum.
@@ -281,16 +312,17 @@ internal static class EarlyTables
             {
                 var parts = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
                 if (!Adds(combo, 1, 0, parts)) continue;
-                var sum = new double[flat.Count * 2];
+                var sum = new double[(flat.Count + stand.Count) * 2];
                 foreach (var (name, factor) in parts) { var of1 = kept[name]; for (var n = 0; n < sum.Length; n++) sum[n] += factor * of1[n]; }
                 Rows(at2++, 0, combo.Name, "Combination", "", "", (n, d) => sum[n * 2 + d]);
             }
             var sorted = of.OrderBy(r => r.Story).ThenBy(r => r.Case).ThenBy(r => r.Step).ThenBy(r => r.Direction).ToList();
-            return (sorted.Select(r => r.Drift).ToList(), sorted.Select(r => r.Average).ToList());
+            static List<string[]> Sorted(List<(int Story, int Case, int Step, int Direction, string[] Row)> rows) => rows.OrderBy(r => r.Story).ThenBy(r => r.Case).ThenBy(r => r.Step).ThenBy(r => r.Direction).Select(r => r.Row).ToList();
+            return (sorted.Select(r => r.Drift).ToList(), sorted.Select(r => r.Average).ToList(), Sorted(ofFloors), Sorted(ofPlaces));
 
             bool Adds(Combos.Def combo, double by, int deep, Dictionary<string, double> parts)
             {
-                if (deep > 20 || combo.Type != "Linear Add" || combo.Parts.Count == 0) return false;
+                if (deep > 20 || combo.Type is not ("linear" or "Linear Add") || combo.Parts.Count == 0) return false;
                 foreach (var (name, isCombo, factor) in combo.Parts)
                     if (isCombo) { if (!combos!.TryGetValue(name, out var inner) || !Adds(inner, by * factor, deep + 1, parts)) return false; }
                     else if (kept.ContainsKey(name)) parts[name] = parts.GetValueOrDefault(name) + by * factor;
@@ -298,5 +330,145 @@ internal static class EarlyTables
                 return true;
             }
         }
+    }
+
+    /// <summary>Whether a drawn link goes from one level to another.</summary>
+    private static bool Standing(CsiProMax.ProgramFiles.RunResults y) => y.Links is { } all && all.Any(l => !l.Name.StartsWith('~') && Math.Abs(y.Joints[l.I].Z - y.Joints[l.J].Z) > 1e-6 * Math.Max(1, Math.Abs(y.Joints[l.I].Z)));
+
+    /// <summary>A joint's place in plan, to the digit that makes it one label.</summary>
+    private static (long, long) PlanKey(CsiProMax.ProgramFiles.RunJoint j, double length) { var step = 1e-3 * Math.Max(1, 1 / length); return ((long)Math.Round(j.X / step * 10), (long)Math.Round(j.Y / step * 10)); }
+
+    /// <summary>The model's own joints at each story's level, and by story those with a drift, each with the one its movement is measured from.</summary>
+    private static (List<(CsiProMax.ProgramFiles.RunJoint Joint, int Level)> Own, List<(int Story, List<(CsiProMax.ProgramFiles.RunJoint Joint, int Level, CsiProMax.ProgramFiles.RunJoint Below)> Joints)> Pairs) Pairs(CsiProMax.ProgramFiles.RunResults y, double length, IReadOnlyList<(string Name, double Z)> stories, IReadOnlyList<Upright>? uprights)
+    {
+        // The model's own joints at each story's level, each with the one straight below at the next: joints one above the other have one label.
+        const double near = 1e-3;
+        var at = new Dictionary<(long, long, int), CsiProMax.ProgramFiles.RunJoint>();
+        int Level(double z) { for (var i = 0; i < stories.Count; i++) if (Math.Abs(stories[i].Z / length - z) <= near * Math.Max(1, 1 / length)) return i; return -1; }
+        var step = near * Math.Max(1, 1 / length);
+        // One label is one place to the digit: ETABS gave a wall's top and a base joint 0.4 mm beside it two labels, so that top has no drift,
+        // while it moved 13 averages of the large building's lowest story here (its Run of 2026-12-31).
+        (long, long, int) Key(CsiProMax.ProgramFiles.RunJoint j, int level) => ((long)Math.Round(j.X / step * 10), (long)Math.Round(j.Y / step * 10), level);
+        var own = y.Joints.Where(j => !j.Name.StartsWith('~')).Select(j => (Joint: j, Level: Level(j.Z))).Where(j => j.Level >= 0).ToList();
+        foreach (var (j, level) in own) at.TryAdd(Key(j, level), j);
+        // a joint anywhere, for the lower end of a leaning frame, which need not stand at a story's level
+        (long, long, long) Spot(double px, double py, double pz) => ((long)Math.Round(px / step), (long)Math.Round(py / step), (long)Math.Round(pz / step));
+        var spots = new Dictionary<(long, long, long), CsiProMax.ProgramFiles.RunJoint>();
+        foreach (var j in y.Joints.Where(j => !j.Name.StartsWith('~'))) spots.TryAdd(Spot(j.X, j.Y, j.Z), j);
+        var tops = uprights?.GroupBy(u => Spot(u.Top.X / length, u.Top.Y / length, u.Top.Z / length)).ToDictionary(g => g.Key, g => g.Where(u => u.Low is not null).OrderBy(u => u.Low!.Value.Z).Select(u => u.Low).FirstOrDefault());
+        CsiProMax.ProgramFiles.RunJoint? Under(CsiProMax.ProgramFiles.RunJoint j, int level)
+        {
+            (double X, double Y, double Z)? low = null;
+            if (level + 1 >= stories.Count || tops is not null && !tops.TryGetValue(Spot(j.X, j.Y, j.Z), out low)) return null;
+            if (at.TryGetValue(Key(j, level + 1), out var straight)) return straight;
+            return low is { } l && spots.TryGetValue(Spot(l.X / length, l.Y / length, l.Z / length), out var end) ? end : null;
+        }
+        return (own, own.Select(j => (j.Joint, j.Level, Below: Under(j.Joint, j.Level)!)).Where(j => j.Below is not null).GroupBy(j => j.Level).OrderBy(g => g.Key).Select(g => (Story: g.Key, Joints: g.ToList())).ToList());
+    }
+
+    /// <summary>
+    /// The drifts ETABS's "Story Stiffness" divides a story's shear by: at each story, each way, half of the largest and the smallest movement over
+    /// the story, both without their signs (its "average" drift keeps the signs, so the two are the same only where all joints go one way). Found in the 21
+    /// rows of ETABS 23.2's own table of a sloping building with six seismic steps, 2026-12-31. By load case and step, then story and direction.
+    /// </summary>
+    internal static Dictionary<(string Case, int Step), Dictionary<int, double[]>> Moves(string edb, IReadOnlyList<string> cases, double length, IReadOnlyList<(string Name, double Z)> stories, IReadOnlyList<Upright>? uprights)
+    {
+        var moves = new Dictionary<(string, int), Dictionary<int, double[]>>();
+        using var y = YJointResults.Open(edb, out _);
+        if (y is null || Standing(y)) return moves;
+        var (_, pairs) = Pairs(y, length, stories, uprights);
+        foreach (var name in cases)
+        {
+            if (y.Case(name) is not { HasResults: true } c) continue;
+            for (var s = 0; s < c.Steps; s++)
+            {
+                if (y.GetDisplacements(c, s) is not { } u) return [];
+                moves[(name, s)] = pairs.ToDictionary(p => p.Story, p =>
+                {
+                    var high = stories[p.Story].Z - stories[p.Story + 1].Z;
+                    double Of(int d) { var v = p.Joints.Select(j => Math.Abs((u[j.Joint.Index][d] - u[j.Below.Index][d]) * high / (j.Joint.Z - j.Below.Z))).ToList(); return (v.Max() + v.Min()) / 2; }
+                    return new[] { Of(0), Of(1) };
+                });
+            }
+        }
+        return moves;
+    }
+
+    /// <summary>
+    /// ETABS's "Story Stiffness" (57 s of the large building's Run): each story's shear over its drift (<see cref="Moves"/>), for the automatic seismic load
+    /// cases, always step by step. Null when it cannot be told that ETABS would list these rows and no others: another kind of load case, or a
+    /// seismic pattern without a code, has not been seen in it.
+    /// </summary>
+    internal static TableData? Stiffness(OfflineEtabs model, string edb, IReadOnlyList<(string Name, double Z)> levels, Dictionary<(string Case, int Step), double[]?[]> shears)
+    {
+        var m = model.Model;
+        var coded = (m.DefinitionTables ?? []).Where(t => t.Key.Contains("Auto Seismic", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value).Select(r => r.GetValueOrDefault("Name") ?? r.GetValueOrDefault("LoadPat") ?? "").Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal);
+        foreach (var words in (m.UnparsedLines?.GetValueOrDefault("LOAD PATTERNS") ?? []).Select(l => CsiProMax.E2k.E2kText.Tokenize(l)).Where(w => w.Count > 2 && w[0] == "SEISMIC"))
+        {
+            if (words.Any(w => w is "USERLOAD")) return null;
+            coded.Add(CsiProMax.E2k.E2kText.Unquote(words[1]));
+        }
+        if (m.LoadPatterns.Any(p => p.Type.StartsWith("Seismic", StringComparison.OrdinalIgnoreCase) && !coded.Contains(p.Name) && !p.Name.Contains('/'))) return null;
+        var seismic = new List<string>();
+        foreach (var c in m.LoadCases)
+        {
+            if (AnalysisDefs.CaseType(c).StartsWith("Modal", StringComparison.OrdinalIgnoreCase)) continue;
+            if (EarlyResults.LoadsOf(c) is not { } loads) return null;
+            if (!loads.Any(l => coded.Contains(l.Item1))) continue;
+            if (loads.Count > 1) return null;
+            seismic.Add(c.Name);
+        }
+        if (seismic.Count == 0) return null;
+        var moves = Moves(edb, seismic, model.Info() is var info && SolvedResults.LengthOf(edb, info.Length) is { } l ? l : 1, levels, Uprights(model));
+        var rows = new List<string[]>();
+        static string N(double v, int digits) => Math.Round(v, digits).ToString("G12", CultureInfo.InvariantCulture);
+        foreach (var name in seismic)
+            for (var s = 0; moves.ContainsKey((name, s)); s++)
+            {
+                if (!shears.TryGetValue((name, s), out var of)) return null;
+                for (var i = 0; i + 1 < levels.Count; i++)
+                {
+                    if (!moves[(name, s)].TryGetValue(i, out var drift) || of[2 * i] is not { } top || of[2 * i + 1] is not { } low) return null;
+                    var most = Math.Max(Math.Abs(low[1]), Math.Abs(low[2]));
+                    // a load between two floors: which of the two shears ETABS takes has not been seen
+                    if (Math.Abs(top[1] - low[1]) + Math.Abs(top[2] - low[2]) > 1e-6 * Math.Max(most, 1e-3)) return null;
+                    double Shear(int d) => Math.Abs(low[1 + d]) is var v && v > 1e-6 * most ? v : 0;
+                    double Stiff(int d) => drift[d] > 0 ? Shear(d) / drift[d] : 0;
+                    rows.Add([levels[i].Name, name, "LinStatic", "Step By Step", (s + 1).ToString(CultureInfo.InvariantCulture), N(Shear(0), 4), N(drift[0], 6), N(Stiff(0), 3), N(Shear(1), 4), N(drift[1], 6), N(Stiff(1), 3)]);
+                }
+            }
+        return rows.Count > 0 ? new(["Story", "OutputCase", "CaseType", "StepType", "StepNumber", "ShearX", "DriftX", "StiffX", "ShearY", "DriftY", "StiffY"], rows) : null;
+    }
+
+    /// <summary>
+    /// Which diaphragm a place is on, from the floors that have one: ETABS counts a joint as a floor's when it is on it or on its edge, within a millimetre
+    /// (a joint 1.8 mm off the edge of a floor of the large building is not, 2026-12-31). A joint with a diaphragm of its own has that one.
+    /// </summary>
+    internal static Func<double, double, double, string?> Diaphragms(OfflineEtabs model)
+    {
+        var m = model.Model;
+        var on = m.AreaAssigns.Where(a => a.Diaphragm is { Length: > 0 }).ToDictionary(a => (a.Label, a.Story), a => a.Diaphragm!);
+        var unit = SolvedResults.Times("kN", "kN", "m", model.Info().Length)?.Length ?? 1;
+        double off = 1e-3 * unit, level = 2e-3 * unit;
+        var floors = CsiProMax.Model.Physical.Areas(m).Where(a => on.ContainsKey((a.Label, a.Story)) && a.Corners.Count > 2 && a.Corners.Max(c => c.Z) - a.Corners.Min(c => c.Z) <= level)
+            .Select(a => (Name: on[(a.Label, a.Story)], a.Corners[0].Z, Corners: a.Corners.Select(c => (c.X, c.Y)).ToArray(), X0: a.Corners.Min(c => c.X) - off, X1: a.Corners.Max(c => c.X) + off, Y0: a.Corners.Min(c => c.Y) - off, Y1: a.Corners.Max(c => c.Y) + off)).ToList();
+        return (x, y, z) =>
+        {
+            foreach (var f in floors)
+            {
+                if (Math.Abs(f.Z - z) > level || x < f.X0 || x > f.X1 || y < f.Y0 || y > f.Y1) continue;
+                var inside = false;
+                for (var i = 0; i < f.Corners.Length; i++)
+                {
+                    var (ax, ay) = f.Corners[i]; var (bx, by) = f.Corners[(i + 1) % f.Corners.Length];
+                    double dx = bx - ax, dy = by - ay, size = dx * dx + dy * dy, t = size > 0 ? Math.Clamp(((x - ax) * dx + (y - ay) * dy) / size, 0, 1) : 0;
+                    double ex = ax + t * dx - x, ey = ay + t * dy - y;
+                    if (ex * ex + ey * ey <= off * off) return f.Name;
+                    if (ay > y != by > y && x < ax + (y - ay) * dx / dy) inside = !inside;
+                }
+                if (inside) return f.Name;
+            }
+            return null;
+        };
     }
 }

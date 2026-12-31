@@ -85,6 +85,8 @@ internal sealed class SolvedResults
     private readonly Dictionary<string, (SolvedFrames Frames, double[][]? Start)> _starts = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
     private string _edb = "";
+    /// <summary>The model file its result files stand beside.</summary>
+    internal string ModelFile => _edb;
     /// <summary>Shown before the program has answered (<see cref="EarlyResults"/>): the rows are laid out from the model's own records, not from the program's.</summary>
     private bool _early;
 
@@ -246,6 +248,13 @@ internal sealed class SolvedResults
     internal static (double Force, double Length)? Times(string force, string shownForce, string length, string shownLength) =>
         Size(force, Forces) is { } f && Size(shownForce, Forces) is { } sf && Size(length, Lengths) is { } l && Size(shownLength, Lengths) is { } sl ? (f == sf ? 1 : f / sf, l == sl ? 1 : l / sl) : null;
 
+    /// <summary>What one unit of the result files' length is in the unit shown.</summary>
+    internal static double? LengthOf(string edb, string shown)
+    {
+        using var y = YJointResults.Open(edb, out _);
+        return y is null ? null : Times(y.Units.Force, y.Units.Force, y.Units.Length, shown)?.Length;
+    }
+
     private static double? Size(string unit, Dictionary<string, double> of) => of.TryGetValue(unit.Trim(), out var v) ? v : null;
 
     /// <summary>A linear static case's load patterns and factors; null when it is another kind or loads something else (an acceleration).</summary>
@@ -380,7 +389,7 @@ internal sealed class SolvedResults
     }
 
     /// <summary>The analysis model's floors, columns, braces and walls for the table of diaphragm forces: which element is of what is told by its object's name.</summary>
-    internal DiaphragmForces Floors(IReadOnlySet<string> floors, IReadOnlySet<string> walls, IReadOnlySet<string> uprights)
+    internal DiaphragmForces Floors(IReadOnlySet<string> floors, IReadOnlySet<string> walls, IReadOnlySet<string> uprights, Func<string, bool>? level = null)
     {
         static HashSet<string> Of(IReadOnlyList<string> elements, bool always, IReadOnlySet<string> objects)
         {
@@ -390,7 +399,7 @@ internal sealed class SolvedResults
         }
         var shells = _m.Shells.Select(x => x.Name).ToList();
         HashSet<string> onFloor = Of(shells, false, floors), onWall = Of(shells, false, walls), up = Of(_m.Frames.Select(f => f.Frame.Name).ToList(), _sap, uprights);
-        return new DiaphragmForces(_m, onFloor.Contains, onWall.Contains, up.Contains);
+        return new DiaphragmForces(_m, onFloor.Contains, onWall.Contains, up.Contains, level is null ? null : j => level(j.Trim()));
     }
 
     /// <summary>A joint's name in the analysis model.</summary>
@@ -529,6 +538,15 @@ internal sealed class SolvedResults
     {
         if (MemberModes(call, loadCase)) return UnprovenModes(call, loadCase, oneMode);
         return UnprovenOf(call, loadCase) is var said && OddLeft(call, loadCase) is { } left ? said is null ? left : said + "; " + left : said;
+    }
+
+    /// <summary>What to say beside one step of a load case of several: what is said of the load case, and the elements that have only its largest and smallest.</summary>
+    internal string? UnprovenStep(string call, string loadCase)
+    {
+        var said = UnprovenOf(call, loadCase);
+        lock (_lock) if (said is null && _rest.GetValueOrDefault(call) is { Count: > 0 } rest) said = $"{rest.Count} very flat element{(rest.Count == 1 ? "" : "s")} can differ from the program's in the last digits";
+        var left = Odd(call) is { Count: > 0 } odd ? $"{odd.Count:N0} elements ({OddWhy(call)}) are not in it step by step, only with their largest and smallest values" : null;
+        return said is null ? left : left is null ? said : said + "; " + left;
     }
 
     private string? UnprovenOf(string call, string loadCase)
@@ -863,6 +881,69 @@ internal sealed class SolvedResults
 
     /// <summary>How many modes a modal case has; 0 for another load case.</summary>
     internal int ModesOfCase(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: RunCaseKind.Modal } c ? c.Steps : 0;
+
+    /// <summary>How many steps a linear static load case of several has (a wind of 12 directions); 0 for another load case.</summary>
+    internal int StepsOfCase(string loadCase) => IsSteps(loadCase) ? _y.Case(loadCase)!.Steps : 0;
+
+    /// <summary>
+    /// One step's rows of a load case of several (1 for the first), as a plain load case's: ETABS shows such a case step by step, and
+    /// the Engine showed only its largest and smallest values since 2026-11-29, when reading the steps took too long (Ahmed
+    /// 2026-12-31: "are they shown for all load cases and combinations and everything as etabs sap and safe").
+    /// The elements that are not worked out here are left out, as the program is asked for the largest and smallest of them only.
+    /// </summary>
+    internal NumericResults.Read Step(string call, string loadCase, int step)
+    {
+        var c = _y.Case(loadCase) ?? throw new IOException($"{loadCase} is not in the program's result files");
+        var l = LayoutOf(call);
+        var (worked, names) = Fields[call];
+        var rows = l.Elm.Length;
+        var read = new NumericResults.Read();
+        try
+        {
+            // each program's own word for it in its results
+            Fill(read, call, l, rows, names, Work(call, loadCase, c, step - 1, l, worked, names.Length), Enumerable.Repeat(_sap ? "Step" : "Step By Step", rows).ToArray(), Enumerable.Repeat((double)step, rows).ToArray());
+            Principal.Work(call, read);
+        }
+        finally { lock (_lock) _y.Dispose(); }
+        read.Texts.Insert(read.Texts.FindIndex(t => t.Name == "StepType"), ("LoadCase", Enumerable.Repeat(loadCase, rows).ToArray()));
+        return Odd(call) is { Count: > 0 } odd ? Without(read, read, odd) : read;
+    }
+
+    /// <summary>The analysis model, whose lengths are <see cref="LengthScale"/> of the units shown.</summary>
+    internal SolvedMembers Members => _m;
+    internal double LengthScale => _length;
+    internal IReadOnlyList<SolvedMembers.Link>? Links => _y.Links;
+
+    /// <summary>Whether <see cref="EndForces"/> can be asked of a load case: a linear static one whose loads are known, or modes.</summary>
+    internal bool HasEndForces(string loadCase) => KindOf("FrameJointForce", loadCase) is Plain or Heat or Steps or ModesOf;
+
+    /// <summary>
+    /// The forces and moments some elements put on their joints, in the building's axes and the units shown: six for each joint, for the frames
+    /// asked and then the shells, in one step of a load case (0 for the first). Null for an element that is not worked out.
+    /// </summary>
+    internal double[]?[] EndForces(string loadCase, int step, IReadOnlyList<int> frames, IReadOnlyList<int> shells)
+    {
+        var c = _y.Case(loadCase) ?? throw new IOException($"{loadCase} is not in the program's result files");
+        var made = new double[]?[frames.Count + shells.Count];
+        try
+        {
+            var u = Joints("JointDispl", c, step);
+            var factors = c.Kind == RunCaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
+            var (framed, start) = StartOf(c) ?? throw new IOException($"the case {loadCase} starts from is not in the result files");
+            var plates = new SolvedShells(_m, _way.Ties, _way.Thick);
+            double force = _force, moment = _force * _length;
+            Parallel.For(0, made.Length, i =>
+            {
+                var isFrame = i < frames.Count;
+                var rows = new double[isFrame ? 12 : Math.Max(24, 6 * _m.Shells[shells[i - frames.Count]].Joints.Length)];
+                if (!(isFrame ? framed.Work(frames[i], u, factors, default, default, rows) : plates.Joints(shells[i - frames.Count], u, start, factors, rows))) return;
+                for (var k = 0; k < rows.Length; k++) rows[k] *= k % 6 < 3 ? force : moment;
+                made[i] = rows;
+            });
+        }
+        finally { lock (_lock) _y.Dispose(); }
+        return made;
+    }
 
     private NumericResults.Read Rows(string call, string loadCase, bool byObject, bool withRest, int mode = 0)
     {

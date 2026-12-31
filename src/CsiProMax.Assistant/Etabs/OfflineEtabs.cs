@@ -349,6 +349,14 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             .Select(a => new AreaRow(Name(a.Label, a.Story), a.Section ?? "", a.Kind == AreaKind.Wall || a.Kind == AreaKind.Null && a.Corners.Select(c => c.Z).Distinct().Count() > 1 ? "wall" : "floor", a.Corners.Select(c => (c.X, c.Y, c.Z)).ToList())).ToList();
     }
 
+    /// <summary>The walls with their label, story and section apart, without the openings (<see cref="Tools.EarlyMembers"/>).</summary>
+    internal IEnumerable<(string Name, string Label, string Story, string Section, IReadOnlyList<(double X, double Y, double Z)> Corners)> StandingAreas()
+    {
+        var openings = Model.AreaAssigns.Where(SlabDefs.IsOpening).Select(x => (x.Label, x.Story)).ToHashSet();
+        return Physical.Areas(Model).Where(a => a.Kind == AreaKind.Wall && !openings.Contains((a.Label, a.Story)))
+            .Select(a => (Name(a.Label, a.Story), a.Label, a.Story, a.Section ?? "", (IReadOnlyList<(double, double, double)>)a.Corners.Select(c => (c.X, c.Y, c.Z)).ToList()));
+    }
+
     /// <summary>The pier and spandrel labels the .e2k gives (PIER "P1", SPANDREL "S1" on an assignment line), with the
     /// object's name as <see cref="Frames"/> and <see cref="Areas"/> give it. Type is "a" for an area, "f" for a frame.</summary>
     public IReadOnlyList<(string Type, string Name, string Pier, string Spandrel)> WallLabels()
