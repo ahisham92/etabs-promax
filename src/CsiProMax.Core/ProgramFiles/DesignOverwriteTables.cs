@@ -80,14 +80,14 @@ public static partial class EdbModel
         .. Numbers("AreaRatio", "LLRF", "LMajor", "LMinor", "LTB", "K1Major", "K1Minor", "K2Major", "K2Minor", "KLTB", "CmMajor", "CmMinor", "Cb", "B1Major", "B1Minor", "B2Major", "B2Minor",
             "Fy", "Pnc", "Pnt", "Mn3", "Mn2", "Vn2", "Vn3"),
         // Of other codes: Eurocode 4 and IS 11384 (OW41, OW51), CSA S16 (OW35) and Chinese 2010 (OW46), 2026-12-24. Rolled and Consider
-        // Reinforcement were Yes in both saves, so which of the two places is which is not proven. ETABS kept Transfer and Side Column at
+        // Reinforcement were Yes in both saves, and stood the wrong way round until E6-EC4-a and b gave them apart (2026-12-31). ETABS kept Transfer and Side Column at
         // their places in its lists, but its table then said the one before.
-        Named("FrameType", OverwriteType.FrameType), Named("Rolled", OverwriteType.YesNo, proven: false), Named("ConsRebar", OverwriteType.YesNo, proven: false),
+        Named("FrameType", OverwriteType.FrameType), Named("Rolled", OverwriteType.YesNo), Named("ConsRebar", OverwriteType.YesNo),
         Named("SDC", OverwriteType.Choice, list: ["Super I", "Grade I", "Grade II", "Grade III", "Grade IV", "Non Seismic"]), Named("TrColType", OverwriteType.Choice, proven: false, list: ["No-Transfer", "Transfer", "Transfer-Support Wall"]),
         Named("ColLoc", OverwriteType.Choice, proven: false, list: ["Center Column", "Side Column", "Corner Column", "End Column", "Individual Column"]),
         .. Numbers("SMFDual", "MMFTop", "MMFBot", "SMF", "AFMF", "GammaOV", "Ke", "KeII", "K0", "phi_t", "alphaM", "n", "AggSize"),
-        // The two whole numbers in front of Eurocode 4's own group, as its table has the two curves in front of GammaOV; no save has either.
-        Named("BCurveYY", OverwriteType.Choice, proven: false), Named("BCurveZZ", OverwriteType.Choice, proven: false),
+        // The two whole numbers in front of Eurocode 4's own group, as its table has the two curves in front of GammaOV (E6-EC4-a and b, E6-IS-c).
+        Named("BCurveYY", OverwriteType.Choice), Named("BCurveZZ", OverwriteType.Choice),
     ];
 
     /// <summary>The Chinese column factors a composite column's record holds a second time (OW46).</summary>

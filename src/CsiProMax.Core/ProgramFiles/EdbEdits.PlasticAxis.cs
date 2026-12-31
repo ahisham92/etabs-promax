@@ -20,7 +20,7 @@ public sealed partial class EdbEdits
         double last = centroid, gLast = Difference(last);
         if (Math.Abs(gLast) < tolerance) return last;
         var next = Math.Min(last * (area / 2) / below(last), 0.95 * depth);
-        for (var step = 0; step < 10000; step++)
+        for (var step = 0; step < 200; step++)
         {
             if (step > 0 && next <= 0) next = last / 2;
             if (step > 0 && next >= depth) next = (last + depth) / 2;
@@ -28,6 +28,9 @@ public sealed partial class EdbEdits
             if (Math.Abs(g) < tolerance) return next;
             (last, gLast, next) = (next, g, next - g * (next - last) / (g - gLast));
         }
-        throw new InvalidOperationException("The search for the plastic neutral axis did not end.");
+        // It goes round and round where the area jumps beside a stretch with none (two unlike chords of a joist, NPZ16): halved to the height itself.
+        var (low, high) = (0.0, depth);
+        for (var k = 0; k < 100; k++) if (below((low + high) / 2) < area / 2) low = (low + high) / 2; else high = (low + high) / 2;
+        return (low + high) / 2;
     }
 }

@@ -157,7 +157,7 @@ public sealed partial class SdbEdits
         Recount("FrameSections");
         if (solids.Select(x => x.Material).Distinct().Count() > 1) NotProven($"drawn section {name} (Section Designer): the section values of shapes of different materials");
         // A polygon, sector and segment turned 0 to 90 degrees are within 0.25% of SAP2000's own constant, a plate within 1.1% (NPQ10 SD, 2026-12-31). A double angle was not made there.
-        if (shapes.Any(x => x.Turn != 0 && x.Kind == SdShapes.Kind.DoubleAngle)) NotProven($"drawn section {name} (Section Designer): the torsion constant of a turned double angle");
+        if (shapes.Any(x => x.Turn != 0 && x.Kind == SdShapes.Kind.DoubleAngle)) NotProven($"drawn section {name} (Section Designer): the torsion constant of a turned double angle, up to 2.2% under SAP2000's own (NPQ12)");
     }
 
     /// <summary>A drawn section's values by the columns of SAP2000's frame section table, worked out as it does (SdShapes.ForSap2000).</summary>
