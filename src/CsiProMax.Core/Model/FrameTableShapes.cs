@@ -170,6 +170,8 @@ public static class FrameTableShapes
         return row;
     }
 
+    public static bool IsModifier(string field) => Mods.Contains(field);
+
     /// <summary>A section's rows of its table as ETABS takes them: Name, Material and the modifiers added.</summary>
     public static List<Dictionary<string, string>> Rows(FrameSection s)
     {
