@@ -511,7 +511,6 @@ the Resultant one too (0.123 asked, 0.03898773 the largest: every joint moved 3.
 | What | What would show it |
 | --- | --- |
 | The values of CEB-FIP 2010, a lightweight density, GL2000's last two values | One concrete of each with those values changed, saved by SAP2000. Its tables did not take them |
-| A Solid line of a plot function set, and a plot function along its horizontal axis | `more-definitions-2/MD3.cs` (project files) |
 | A Highway Curve in plan is drawn as an arc at the corner; how many points a Circular Curve in elevation is drawn with; a Highway Curve in elevation given a radius | The line drawn in SAP2000, beside the Engine's: SAP2000 kept the Engine's points as they were when it saved the file again |
 | A joint's target position set by hand before the geometry is changed; a stage or step number of the target's case | One joint with a target set in the form: SAP2000 kept the Engine's in the file, but its export does not show it |
 
@@ -523,7 +522,7 @@ material with one of them keeps all its other values in the file:
 | --- | --- |
 | Cement type other than GL2000 Type II and NZS 3101 42.5N, every cement type of CEB-FIP 2010 and that code's own number; ACI 209R-92 steam curing; an AS 3600 environment other than Temperate Inland; a tendon by ACI 209R-92 | `more-definitions-2/words` w04 to w37 (project files), one word a file. A word SAP2000 does not know stops that window taking any table until it is restarted, as it did at w04 (Eurocode 2-2023), so each unknown word needs a fresh window |
 | That a concrete is by Eurocode 2-2023: SAP2000's file has one number for both editions, and its export gives both tables | None: SAP2000 itself does not keep it |
-| A Response Spectrum set with both scales alike, ordinates SV, PSV or SA, or direction UZ; a Plot Function set against Frequency or Step, or Phased; a Database Tables set with a last step other than for a nonlinear static case, or PSD At PSD | MD3 has most |
+| A Plot Function set against Frequency or Step, or Phased; a Database Tables set with PSD At PSD | One of each made in SAP2000 (a steady state and a PSD case in the model) |
 | The Pushover named set | SAP2000 refused the row for a nonlinear static case not run yet: one after a pushover analysis |
 | Bezier Child and BSpline Child points of a reference line | One line with a child point |
 

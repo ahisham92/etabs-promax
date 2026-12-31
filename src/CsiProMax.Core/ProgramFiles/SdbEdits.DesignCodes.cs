@@ -6,11 +6,11 @@ public sealed partial class SdbEdits
 {
     /// <summary>The design codes two real files hold (Model-B the older of each pair, P01 the newer, both saved by SAP2000 26.3): one
     /// record keeps every code's settings at the same places, and only these bytes differ. AISC 360-16 has 0.95 at 458 where
-    /// 360-10 has 0.9. No save shows one file before and after its code is changed, so a change is named not proven.</summary>
+    /// 360-10 has 0.9. The steel record's last byte is not the code's: it says that the model has steel overwrites (MarkSteelOverwrites). No save shows one file before and after its code is changed, so a change is named not proven.</summary>
     static readonly (string Record, string Code, int Length, (int At, string Hex)[] Bytes)[] DesignCodeBytes =
     [
-        ("SteelPreferences", "AISC 360-10", 1206, [(458, "CDCCCCCCCCCCEC"), (530, "01"), (1205, "01")]),
-        ("SteelPreferences", "AISC 360-16", 1206, [(458, "666666666666EE"), (530, "02"), (1205, "00")]),
+        ("SteelPreferences", "AISC 360-10", 1206, [(458, "CDCCCCCCCCCCEC"), (530, "01")]),
+        ("SteelPreferences", "AISC 360-16", 1206, [(458, "666666666666EE"), (530, "02")]),
         ("ConcretePreferences", "ACI 318-14", 1093, [(44, "01"), (721, "000000000000F0"), (735, "F0"), (769, "0000000000000000000000000000000001"), (789, "01")]),
         ("ConcretePreferences", "ACI 318-19", 1093, [(44, "02"), (721, "666666666666D6"), (735, "E0"), (769, "9A9999999999D93F333333333333D33F00"), (789, "00")]),
         ("ColdFormedPreferences", "AISI-ASD96", 481, [(128, "00"), (132, "00"), (142, "0000"), (150, "0000"), (157, "000000"), (166, "0000"), (174, "0000"), (270, "0000")]),

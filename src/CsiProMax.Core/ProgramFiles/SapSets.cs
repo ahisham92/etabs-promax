@@ -6,7 +6,7 @@ namespace CsiProMax.ProgramFiles;
 
 /// <summary>
 /// SAP2000's named sets for its database tables, its plot function traces and its response spectra (Define > Named Sets), as SAP2000 26.3 saved them on 2026-12-31 (MD2: B-sets-1 to
-/// B-sets-3). A set with a word no save showed is not turned into a guess: it stays beside the .SDB (SapKept) and goes in through SAP2000's own tables at the Run.
+/// B-sets-3, and MD3: C-sets). A set with a word no save showed is not turned into a guess: it stays beside the .SDB (SapKept) and goes in through SAP2000's own tables at the Run.
 /// </summary>
 static class SapSets
 {
@@ -34,11 +34,11 @@ static class SapSets
         public long? Number(string word) => word.Length == 0 ? Words[0].Number : Array.FindIndex(Words, w => w.Word.Equals(word, StringComparison.OrdinalIgnoreCase)) is >= 0 and var i ? Words[i].Number : null;
     }
 
-    static readonly (long, string)[] Steps = [(1, "Envelopes"), (2, "StepByStep")];
+    static readonly (long, string)[] Steps = [(1, "Envelopes"), (2, "StepByStep"), (3, "LastStep")];
     /// <summary>The options of a database table set, D1 to D19 of B-sets-1: 59 bytes after its base reaction point.</summary>
     static readonly Choice[] PrintChoices =
     [
-        new("DirectHist", "", 16, Steps), new("ModalHist", "", 20, Steps), new("NLStatic", "", 24, [.. Steps, (3, "LastStep")]),
+        new("DirectHist", "", 16, Steps), new("ModalHist", "", 20, Steps), new("NLStatic", "", 24, Steps),
         new("Combo", "", 28, (1, "Envelopes"), (2, "MultiValued"), (3, "Correspondence")), new("Steady", "", 41, (2, "Frequencies"), (1, "Envelopes")),
         new("SteadyOpt", "", 45, (2, "Magnitude"), (1, "Phases"), (3, "All")), new("PSD", "", 49, (1, "RMS")), new("Multistep", "", 53, Steps),
     ];
@@ -48,7 +48,7 @@ static class SapSets
 
     static readonly Choice[] SpectrumChoices =
     [
-        new("Dir", "Dir", 0, (1, "UX"), (2, "UY")), new("AbsType", "AbsType", 0, (2, "Period"), (1, "Frequency")), new("OrdType", "OrdType", 0, (5, "PSA"), (1, "SD")),
+        new("Dir", "Dir", 0, (1, "UX"), (2, "UY"), (3, "UZ")), new("AbsType", "AbsType", 0, (2, "Period"), (1, "Frequency")), new("OrdType", "OrdType", 0, (5, "PSA"), (1, "SD"), (2, "SV"), (3, "PSV"), (4, "SA")),
         new("AbsScale", "Scale1", 0, (2, "Arithmetic"), (1, "Log")), new("OrdScale", "Scale2", 0, (2, "Arithmetic"), (1, "Log")),
         new("DefFreqPer", "DefFreq", 0, (1, "Yes"), (0, "No")), new("StrFreqPer", "StrFreq", 0, (1, "Yes"), (0, "No")), new("GridOverlay", "Grid", 0, (1, "Yes"), (0, "No")),
     ];
@@ -127,19 +127,9 @@ static class SapSets
         if (set.Kind == Traces)
             return Known(TraceChoices, g) && Case(g, "Case") && (At(g, "HorizFunc") == "Time" || Function(At(g, "HorizFunc")))
                 && set.Of(1).All(r => Known([Line], r) && Function(At(r, "VertFunc")) && Colour(At(r, "LineColor")) is not null);
-        return Known(SpectrumChoices, g) && !SameScales(g) && Case(g, "Case") && (At(g, "CoordSys") == "GLOBAL" || names("COORDINATE SYSTEMS", "Name").Contains(At(g, "CoordSys")))
+        return Known(SpectrumChoices, g) && Case(g, "Case") && (At(g, "CoordSys") == "GLOBAL" || names("COORDINATE SYSTEMS", "Name").Contains(At(g, "CoordSys")))
             && set.Of(1).All(r => names("JOINT COORDINATES", "Joint").Contains(At(r, "Joint"))) && set.Of(2).All(r => At(r, "Damping").Length > 0)
             && set.Of(3).All(r => Real(r, "Frequency") > 0 && At(r, "FreqOrPer").ToUpperInvariant() is "PERIOD" or "FREQUENCY");
-    }
-
-    /// <summary>Both saved sets have one axis Log and the other Arithmetic, which does not say which number is which where both are the same: such a set stays beside the file.</summary>
-    static bool SameScales(Dictionary<string, string> g) => At(g, "AbsScale").Equals(At(g, "OrdScale"), StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>What of a set no save showed yet, for the "not proven" list.</summary>
-    public static IEnumerable<string> Unproven(Set set)
-    {
-        if (set.Kind == Traces && set.General.GetValueOrDefault("HorizFunc") != "Time") yield return $"the horizontal plot function of {set.Kind.What} {set.Name}";
-        if (set.Kind == Traces && set.Of(1).Any(r => At(r, "LineType").Equals("Solid", StringComparison.OrdinalIgnoreCase))) yield return $"the solid line of {set.Kind.What} {set.Name}";
     }
 
     static long? Colour(string word) => word.Length == 0 ? 0 : SdbModel.Colors.FirstOrDefault(kv => kv.Value.Equals(word, StringComparison.OrdinalIgnoreCase)) is { Value: not null } kv ? kv.Key : EdbEdits.ColourNumber(word);
@@ -198,7 +188,6 @@ static class SapSets
             Put(g, "Case", Name("LoadCases", s.Field("Case")!.Number));
             Put(g, "CoordSys", s.Field("CSys")!.Number is 0 or 1 ? "GLOBAL" : Name("CoordSystems", s.Field("CSys")!.Number));
             foreach (var c in SpectrumChoices) Put(g, c.Field, c.Word(s.Field(c.Place)!.Number));
-            if (SameScales(g)) return null;
             Put(g, "SpcWidening", Number(s.Field("Widening")!.Double));
             Put(g, "OrdSF", Number(s.Field("OrdSF")!.Double));
             foreach (var j in s.Field("Joints")?.Items ?? []) Put(Add(1), "Joint", Name("Points", j.Number));
@@ -304,7 +293,6 @@ public sealed partial class SdbEdits
         {
             var v = had.Find(x => x.Field("Name")!.Text == set.Name) ?? Blank(kind.Class, 1);
             SapSets.Write(set, v, Place, c => Blank(c, 1));
-            foreach (var what in SapSets.Unproven(set)) NotProven(what);
             records.Add(v);
         }
         Fill(holder, records);
