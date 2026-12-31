@@ -21,9 +21,11 @@ public sealed partial class EdbEdits
         if (IsSafe20 || !stories.All(s => Is(s, "Story", 3))) throw Refused("stories not of format 3, the one ST2K had");
         var k = stories.FindIndex(s => s.Field("Name")?.Text == name);
         if (k < 0) throw new InvalidDataException($"The model has no story {name}.");
-        if (k == 0) throw Refused($"deleting {name} and keeping its structure: no story stands above it");
+        // The top story's structure goes to the story below it, its joints above that one (F03, 2026-12-31).
+        var top = k == 0;
+        if (top && stories.Count < 3) throw Refused($"deleting {name} and keeping its structure: the model has no other story");
         if (k == stories.Count - 1) throw Refused($"deleting {name}, the base");
-        var number = k + 1; // counted from the top; the story above is k
+        var number = k + 1; // counted from the top; the story above is k, and what is on the top one stays on 1
         var t = Model.Section(1).All("Tower").Single().Items!;
         var guides = t[8].Items ?? throw NoTemplate("the tower's level guides");
         var guide = guides.FirstOrDefault(g => g.Class == "Guide" && g.Field("Name")?.Text == name) ?? throw NoTemplate($"the level guide of {name}");
@@ -35,7 +37,7 @@ public sealed partial class EdbEdits
         foreach (var sh in shells) if (!Is(sh, "Shell", 30)) throw Refused($"area {sh.Items![SName].Text} of format {sh.Format}");
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) if (a.Format != 10) throw Refused($"an auto seismic load of format {a.Format}");
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) if (a.Format != 11) throw Refused($"an auto wind load of format {a.Format}");
-        var height = stories[k - 1].Field("Elevation")!.Double - stories[k].Field("Elevation")!.Double;
+        var height = stories[top ? 1 : k - 1].Field("Elevation")!.Double - stories[k].Field("Elevation")!.Double;
 
         // The joints on it: on the story above, each on the plan point made for it.
         var plan = List(BaysSection, PointNameList, "plan points");
@@ -109,8 +111,8 @@ public sealed partial class EdbEdits
                         if (fresh.Items[6].Items is { } below) for (var c = 0; c < below.Count && c < bay.Below.Count; c++) below[c].Number = bay.Below[c];
                         foreach (var end in new[] { "PanelPointI", "PanelPointJ" })
                             if (fresh.Field(end) is { Number: > 0 } panel && was.IndexOf(panel.Number) is >= 0 and var c) panel.Number = corners[c].Number;
-                        // Only a level floor was in ST1: a wall's or a sloping floor's bay goes by the same rule, which no save shows.
-                        if (bay.Below.Any(b => b != 0)) NotProvenInEtabs($"wall or sloping area {bay.Label}, kept from story {name}");
+                        // A level floor was in ST1 and a wall in F02 and F03: a sloping floor's bay goes by the same rule, which no save shows.
+                        if (of[0] == FloorBayList && bay.Below.Any(b => b != 0)) NotProvenInEtabs($"sloping area {bay.Label}, kept from story {name}");
                     }
                     bays.Add(fresh);
                     at = bays.Count - 1;
@@ -135,7 +137,7 @@ public sealed partial class EdbEdits
         DropOrphanPoints(joints);
 
         // The story goes; what is counted from the top from here down is one less, what was on it the story above's.
-        SetDouble(stories[k - 1].Field("Height")!, Math.Round(stories[k - 1].Field("Height")!.Double + stories[k].Field("Height")!.Double, 9));
+        if (!top) SetDouble(stories[k - 1].Field("Height")!, Math.Round(stories[k - 1].Field("Height")!.Double + stories[k].Field("Height")!.Double, 9));
         var storyList = t[10].Items ?? throw NoTemplate("the tower's stories");
         storyList.Remove(stories[k]);
         foreach (var st in storyList) if (st.Items![2].Number == number) st.Items[2].Number = 0; else if (st.Items[2].Number > number) st.Items[2].Number--;
@@ -150,9 +152,13 @@ public sealed partial class EdbEdits
             .Concat(Model.Section(LoadsSection).All("AutoWindLoad").SelectMany(a => new[] { a.Items![11], a.Items[13] }))
             .Concat(SelectedStories()).ToList();
         if (others.Any(n => n.Number == number)) NotProvenInEtabs($"a load, strip, gauge or overwrite of story {name} given to the story above it");
-        foreach (var n in numbers.Concat(others).ToList()) if (n.Number >= number) n.Number--;
+        // What comes to stand on the top story has the top story's flags, as a joint and a frame drawn there (F02).
+        bool Risen(long story) => story > 1 && (top ? story == 2 : number == 2 && story == 2);
+        foreach (var j in joints.Where(j => Risen(j.Items![JStory].Number))) if (j.Items![20].Items is { Count: > 0 } mark) mark[0].Number = 1;
+        foreach (var f in frames.Where(f => Risen(f.Items![FStory].Number))) if (f.Items![127].Items is { Count: > 0 } ends) ends[0].Number = 1;
+        foreach (var n in numbers.Concat(others).ToList()) if (top ? n.Number > number : n.Number >= number) n.Number--;
         // Slab rebar counts its story from the bottom, the base 0: the kept story's place is the story above's now.
-        foreach (var n in SlabRebars().Select(r => r.Items![2])) if (n.Number > stories.Count - number) n.Number--;
+        foreach (var n in SlabRebars().Select(r => r.Items![2])) if (n.Number > stories.Count - number - (top ? 1 : 0)) n.Number--;
         Changed();
     }
 }

@@ -20,6 +20,10 @@ static class EdbStoryDeleteTests
     {
         yield return ("story delete: columns of one label that run past the deleted story get a label of their own, with their load and group", PartedInEngine);
         yield return ("story delete: with its structure kept nothing moves, and loads, groups, openings and walls follow to the story above", KeptInEngine);
+        // F01 to F03 of 2026-12-31 (ETABS 23.2 by hand): a wall and a column over two stories, Story1 and Story2 deleted with the structure kept.
+        if (Environment.GetEnvironmentVariable("CPM_STORY_KEEP") is { Length: > 0 } keeps)
+            foreach (var (save, gone) in new[] { ("F02", "Story1"), ("F03", "Story2") })
+                yield return ($"edb story delete: {gone} with its structure kept, as ETABS saved it ({save}; CPM_STORY_KEEP)", () => AsEtabs(Path.Combine(keeps, "F01.EDB"), Path.Combine(keeps, save + ".EDB"), gone, keep: true));
         if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is not { Length: > 0 } folder) yield break;
         // ETABS 23.2's own saves of the delete (script ST1, 2026-12-23): ST1 before, ST2D Story2 deleted, ST3D Story1, the lowest, deleted, each
         // by Story Data > Delete Existing Structure at Story.
@@ -113,7 +117,13 @@ static class EdbStoryDeleteTests
         var groups = string.Join("|", m.Passthrough[^1].Lines.Select(l => string.Join(" ", l.Split(' ', StringSplitOptions.RemoveEmptyEntries))));
         Check(groups == "GROUP \"G\" POINT \"4\" \"S2\"|GROUP \"G\" LINE \"B2\" \"S2\"|GROUP \"G\" AREA \"W2\" \"S2\"|GROUP \"G\" LINE \"B1\" \"S2\"", groups);
         Check(m.UnparsedLines["AREA CONNECTIVITIES"].Single().Contains("\"A2\"") && m.UnparsedLines["AREA CONNECTIVITIES"].Single().Contains("\"6\""), m.UnparsedLines["AREA CONNECTIVITIES"].Single());
-        Check(StoryKeep.Apply(Four(), "S3") is null, "the top story kept with nothing above it");
+        // The top story's structure goes to the story below, above its level (F03, ETABS 23.2, 2026-12-31).
+        m = Four();
+        was = Corners(m);
+        kept = StoryKeep.Apply(m, "S3") ?? throw new Exception("the top story's structure was not kept");
+        Check(kept.Above == "S2" && m.Stories.Count == 3 && m.Stories[2] is { Name: "S2", Height: 3 }, string.Join(" ", m.Stories.Select(s => $"{s.Name} {s.Height}")));
+        Check(was.Order().SequenceEqual(Corners(m).Order()), "moved: " + string.Join(" | ", was.Except(Corners(m))));
+        Check(m.Points.Any(p => p.Below == -3), "no point above the story");
     }
 
     static void AsEtabs(string file, string etabs, string gone, bool keep = false)
@@ -125,7 +135,7 @@ static class EdbStoryDeleteTests
             var engine = new OfflineEtabs((ProgramModelOpen.ReadItself(file) ?? throw new Exception("not read")).Model);
             var ctx = new FieldContext(CsiProgram.Etabs, dir, engine);
             ctx.Offer(HandTools.All);
-            var (under, up) = (engine.Model.Stories.Find(s => s.Name == gone)!.Height, engine.Model.Stories[engine.Model.StoryIndex(gone) + 1].Name);
+            var (under, up) = (engine.Model.Stories.Find(s => s.Name == gone)!.Height, engine.Model.Stories.ElementAtOrDefault(engine.Model.StoryIndex(gone) + 1)?.Name);
             ctx.Tool("define_stories", JsonSerializer.Serialize(new { keep_structure = keep ? new[] { gone } : [], stories = engine.Model.Stories.Skip(1).Where(s => s.Name != gone).Select(s => new { name = s.Name, was = s.Name, height = s.Height + (keep && s.Name == up ? under : 0) }) }));
             Check(ctx.Steps.All(s => s.Ok), string.Join("; ", ctx.Steps.Where(s => !s.Ok).Select(s => s.Name + ": " + s.Detail)));
             var theirs = EdbSave.Open(etabs);
