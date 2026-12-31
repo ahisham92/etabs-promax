@@ -48,7 +48,11 @@ public static partial class EdbModel
             if (widths.Count > 0) all.Add(new("$ COMPOSITE DESIGN OVERWRITES", "?", After: widths));
             // The dimension lines ETABS draws itself from the grids and stories: ETABS's text leaves them out, and one read from a text stands beside its own.
             if (s4?.Items is { Count: > EdbDimensionLines.ListIndex })
+            {
                 all.AddRange(Records(s4, EdbDimensionLines.ListIndex).Where(d => EdbDimensionLines.Proven(d) && I(d, 6) == 1).Select(d => new TextChange("-", string.Join(" ", EdbDimensionLines.Words(d).Prepend("DIMLINE")))));
+                // A model that has none of them (OW39, a blank one with a grid) has no line that picks their grid system either (2026-12-31).
+                if (Records(s4, EdbDimensionLines.ListIndex).Count == 0 && Records(s1, 35).FirstOrDefault() is { } grid) all.Add(new("-", $"DIMLINE DEFAULTSYSTEM {grid.Field("Name")!.Text}"));
+            }
             m.TextChanges = all.Count > 0 ? all : null;
         }
 
