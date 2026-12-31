@@ -173,12 +173,8 @@ internal static class ModelView
 
     private static int Revision(ICsiLink link) => link is OfflineEtabs offline ? offline.Revision : 0;
 
-    /// <summary>The Modeler's own tables come along (they cost nothing); a CSI program's result tables do not.</summary>
-    private static readonly string[] ModelerTables = ["Grid Definitions", "Frame Assignments - Section Properties", "Area Assignments - Section Properties", "Model Checks", "Quantities", .. OfflineEtabs.LoadTables];
-
-    private static JsonObject Content(ICsiLink link) => link is OfflineEtabs
-        ? Pack.Build(link, ModelerTables, [], [], null, null).Content
-        : Pack.Build(link, [], [], [], null, null, withTables: false).Content;
+    /// <summary>What the Engine's window has of the model, so that a change sends only what changed.</summary>
+    private static readonly LiveView Live = new();
 
     /// <summary>One of the window's own menu items, chosen in the Engine's Tools or Help menu: {"id":"Help/Self test"}.</summary>
     /// <summary>File > Open, Save As, Import, Export: Windows' own picker (FilePicker).</summary>
@@ -261,7 +257,7 @@ internal static class ModelView
         switch (path)
         {
             case "":
-                return (Encoding.UTF8.GetBytes(Pack.LiveViewerHtml(Content(link), revision, chat: AiMode.On)), "text/html; charset=utf-8");
+                return (Encoding.UTF8.GetBytes(link is OfflineEtabs own ? Live.Page(own, AiMode.On) : Pack.LiveViewerHtml(LiveView.Whole(link), revision, chat: AiMode.On)), "text/html; charset=utf-8");
             case "start-page":
                 return (Encoding.UTF8.GetBytes(StartPage.Html()), "text/html; charset=utf-8");
             case "pending-open":
@@ -271,10 +267,12 @@ internal static class ModelView
             case "app-menu":
                 return (Encoding.UTF8.GetBytes(MainWindow.AppMenu().ToJsonString()), "application/json");
             case "model":
-                if (query == "rev=" + revision.ToString(System.Globalization.CultureInfo.InvariantCulture)) return ([], "application/json");
+                // A CSI program's model has no revision: the page never asks for it again.
+                if (link is not OfflineEtabs moved) return ([], "application/json");
+                var answer = Live.Answer(moved, query);
                 // The model moved on (a hand edit, the chat, Undo): a run's pack of it is removed, as its results are gone.
-                if (link is OfflineEtabs moved) _ = Task.Run(() => EngineRun.Changed(moved));
-                return (Encoding.UTF8.GetBytes(new JsonObject { ["rev"] = revision, ["pack"] = Content(link) }.ToJsonString()), "application/json");
+                if (answer.Length > 0) _ = Task.Run(() => EngineRun.Changed(moved));
+                return (answer, "application/json");
             default:
                 return null;
         }

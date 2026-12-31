@@ -123,9 +123,25 @@ public sealed class StructuralModel
         return z;
     }
 
-    public PlanPoint? Point(string name) => Points.Find(p => p.Name == name);
-    public LineObject? Line(string label) => Lines.Find(l => l.Label == label);
-    public AreaObject? Area(string label) => Areas.Find(a => a.Label == label);
+    /// <summary>A second hold of the same lists and items: for the kept copy of ModelHistory, whose lists and items are replaced and
+    /// never changed, so what is made from this one stays as it was while the model moves on.</summary>
+    internal StructuralModel AsItStands() => (StructuralModel)MemberwiseClone();
+
+    private readonly NameIndex<PlanPoint> _points = new(p => p.Name);
+    private readonly NameIndex<LineObject> _lines = new(l => l.Label);
+    private readonly NameIndex<AreaObject> _areas = new(a => a.Label);
+    private readonly NameIndex<PointAssign> _pointsAt = new(a => a.Point, a => a.Story);
+    private readonly NameIndex<LineAssign> _linesAt = new(a => a.Label, a => a.Story);
+    private readonly NameIndex<AreaAssign> _areasAt = new(a => a.Label, a => a.Story);
+
+    public PlanPoint? Point(string name) => _points.Find(Points, name);
+    public LineObject? Line(string label) => _lines.Find(Lines, label);
+    public AreaObject? Area(string label) => _areas.Find(Areas, label);
+
+    /// <summary>What the joint, frame or area is on one story (its assignment), or null when it is not there.</summary>
+    public PointAssign? PointOn(string point, string story) => _pointsAt.Find(PointAssigns, point, story);
+    public LineAssign? LineOn(string label, string story) => _linesAt.Find(LineAssigns, label, story);
+    public AreaAssign? AreaOn(string label, string story) => _areasAt.Find(AreaAssigns, label, story);
 }
 
 public sealed class Units

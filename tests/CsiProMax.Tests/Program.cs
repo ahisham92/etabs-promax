@@ -7,6 +7,9 @@ using CsiProMax.Checks;
 using CsiProMax.E2k;
 using CsiProMax.Model;
 
+// The timing run on a large model (WindowSpeed.cs) is not one of the tests: it is asked for by name.
+if (args is ["window-speed", ..]) return WindowSpeed.Run(args[1..]);
+
 // Small self-contained checks, as in Sketch ProMax: each is a name and a body that throws when it fails.
 var tests = new List<(string Name, Action Body)>();
 void Test(string name, Action body) => tests.Add((name, body));
@@ -810,7 +813,7 @@ Test("modeler: a building is modelled with no ETABS and saved as an ETABS text f
         Equal(4, (int)Call(mcp, "new_model", """{"title":"Frame","template":"concrete_frame","x_spans":[6,6],"y_spans":[5],"stories":4,"story_height":3.2}""")["stories"]!, "the template");
 
         var page = Pack.LiveViewerHtml(Pack.Build(o, [], [], [], null, null, withTables: false).Content, o.Revision);
-        Check(page.Contains("fetch('model?rev='") && page.Contains("\"model\":\"Frame\""), "the live view page carries the model and asks for changes");
+        Check(page.Contains("fetch(\"model?rev=\"") && page.Contains("liveStart(") && page.Contains("\"model\":\"Frame\""), "the live view page carries the model and asks for changes");
         var drawn = Pack.Build(o, [], [], [], null, null, withTables: false).Content["model"]!;
         Check(drawn["grids"] is JsonArray { Count: 5 } && drawn["frame_sizes"] is JsonObject { Count: > 0 } && drawn["supports"] is JsonArray { Count: 6 }, "the view gets grid lines, section sizes and supports");
         Check(page.Contains("Model Explorer") && page.Contains("window.cpmLive=true") && page.Contains("Elevation View"), "the view is the workbench: explorer, plan, elevation and 3-D");
@@ -1490,6 +1493,7 @@ foreach (var (name, body) in CrashSafetyTests.All()) Test(name, body);
 foreach (var (name, body) in ViewLookTests.All()) Test(name, body);
 foreach (var (name, body) in StartPageTests.All()) Test(name, body);
 foreach (var (name, body) in NumberBoxTests.All()) Test(name, body);
+foreach (var (name, body) in EditSpeedTests.All()) Test(name, body);
 foreach (var (name, body) in SafeUndoTests.All()) Test(name, body);
 foreach (var (name, body) in SafeRealFileTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20EdgeReleaseTests.All()) Test(name, body);

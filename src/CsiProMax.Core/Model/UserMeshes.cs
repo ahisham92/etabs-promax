@@ -88,7 +88,7 @@ public static class UserMeshes
     public static List<string> Explode(StructuralModel m, string label, string story)
     {
         var u = Of(m, label, story) ?? throw new ArgumentException($"{label}@{story} has no user mesh.");
-        var assign = m.AreaAssigns.Find(a => a.Label == label && a.Story == story) ?? throw new ArgumentException($"There is no floor {label}@{story}.");
+        var assign = m.AreaOn(label, story) ?? throw new ArgumentException($"There is no floor {label}@{story}.");
         var area = m.Area(label)!;
         var made = new List<string>();
         foreach (var q in u.Quads)
