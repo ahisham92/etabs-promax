@@ -86,6 +86,8 @@ public sealed class StructuralModel
     [System.Text.Json.Serialization.JsonIgnore] public List<(string Point, string Place, string Assign)>? LoneJointsForText { get; set; }
     /// <summary>Words of the .EDB's definitions that only an exported .e2k takes (EdbModel.DefinitionWords): notes and a steel I's fillet. The Engine's own model does not follow them, so a save never compares them.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public List<(string Kind, string Name, string Word, string Value)>? WordsOfDefinitions { get; set; }
+    /// <summary>What ETABS's text says of the .EDB's links, sections, materials and load cases besides the Engine's own lines (EdbModel.TextLines), for an exported .e2k only, 2026-12-31.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public List<ProgramFiles.TextChange>? TextChanges { get; set; }
     /// <summary>And the CONCRETESECTION lines of its concrete trapezoids.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public List<(string Name, string Line)>? BarsForText { get; set; }
     /// <summary>The Modeler's work planes, to draw on in its 3-D view (Define > Work Planes). Kept in the Modeler's

@@ -14,7 +14,7 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class EdbEdits
 {
-    public const string SteelProfileDoubt = "no save of the program shows this shape as a frame section";
+    public const string SteelProfileDoubt = "no save of the program shows this shape as a frame section"; // SAFE's own; ETABS's are in SHAPES
 
     public void AddSteelProfile(string name, string like, string material, bool tube, double d, double b, double tf, double tw, double lengthM)
     {
@@ -38,7 +38,9 @@ public sealed partial class EdbEdits
         s[8].Number = tube ? 6 : 2;
         for (var k = 12; k <= At(32); k++) if (s[k].Kind == Kind.Double) SetDouble(s[k], 0);
         foreach (var (k, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, tw), (At(16), tw), (At(17), b), (At(18), tf) }) SetDouble(s[k], v);
-        if (!older) SetDouble(s[19], 0.02 / lengthM);
+        // The same lengths on every channel and tube ETABS made, and no bottom flange (SHAPES, 2026-12-31).
+        if (!older) foreach (var (k, v) in new[] { (16, 0.2 / lengthM), (17, 0.0), (18, 0.15 / lengthM), (19, 0.02 / lengthM) }) SetDouble(s[k], v);
+        if (!older && section.Field("TimeDependent")?.Items is [_, { Kind: Kind.Double } notional, ..]) SetDouble(notional, 1);
         var v0 = SdShapes.Work([shape], _ => 1);
         var (area, i33, i22) = (v0.Area, v0.I33, v0.I22);
         double centre = v0.X + b / 2, plastic = b / 2, shear = 0, warping = 0; // from the web's back; the tube is the same both ways
@@ -70,7 +72,7 @@ public sealed partial class EdbEdits
         }
         section.Field("Color")!.Number = NewColour;
         sections.Add(section);
-        NotProven($"steel {(tube ? "tube" : "channel")} {name}");
+        if (older) NotProven($"steel {(tube ? "tube" : "channel")} {name}");
         Changed();
     }
 }

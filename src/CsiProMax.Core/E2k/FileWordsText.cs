@@ -1,4 +1,5 @@
 using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
 
 namespace CsiProMax.E2k;
 
@@ -17,6 +18,7 @@ static class FileWordsText
         var words = (m.WordsOfDefinitions ?? []).GroupBy(w => (w.Kind, w.Name)).ToDictionary(g => g.Key, g => g.ToList());
         var bars = (m.BarsForText ?? []).ToDictionary(b => b.Name, b => b.Line, StringComparer.Ordinal);
         var targets = Targets(m, leftOut);
+        text = Changed(m, text, leftOut);
         // A point drawn since under the same name is another one.
         var drawn = m.Points.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         var lone = (m.LoneJointsForText ?? []).Where(j => !drawn.Contains(j.Point)).ToList();
@@ -38,7 +40,7 @@ static class FileWordsText
                     foreach (var w in its)
                         // The fillet belongs to the shape ETABS was given it for: a section made another since has none.
                         if (E2kText.Value(t, w.Word) is null && (w.Word != "R" || E2kText.Value(t, "SHAPE") == "Steel I/Wide Flange")) line = line.TrimEnd() + $"  {w.Word} {w.Value}";
-                if (t[0] == "FRAMESECTION" && E2kText.Value(t, "SHAPE") == "Concrete Trapezoid" && bars.TryGetValue(E2kText.Unquote(t[1]), out var own)) trapezoids.Add(own);
+                if (t[0] == "FRAMESECTION" && E2kText.Value(t, "SHAPE") is { } shape && shape.StartsWith("Concrete ", StringComparison.Ordinal) && bars.TryGetValue(E2kText.Unquote(t[1]), out var own)) trapezoids.Add(own);
                 if (t[0] == "CONCRETESECTION") trapezoids.RemoveAll(l => E2kText.Tokenize(l)[1] == t[1]);
             }
             lines.Add(line);
@@ -56,6 +58,58 @@ static class FileWordsText
             lines.InsertRange(lines.Count > 0 && lines[^1].Length == 0 ? lines.Count - 1 : lines.Count, more);
             if (heading == Steel) put = true;
             if (heading == E2kSections.PointAssigns) lone = [];
+        }
+    }
+
+    /// <summary>The text with ETABS's own lines and words of the .EDB's definitions where the Engine's say less (EdbModel.TextLines).</summary>
+    static string Changed(StructuralModel m, string text, List<string> leftOut)
+    {
+        leftOut.AddRange((m.TextChanges ?? []).Where(c => c.Kind.Length == 0).Select(c => c.Name));
+        foreach (var c in (m.TextChanges ?? []).Where(c => c.Kind.StartsWith("$ ", StringComparison.Ordinal)))
+        {
+            // At the end of its section, before the blank line there. A joint the text has a line of its own for keeps that one.
+            if (text.IndexOf("\r\n" + c.Kind + "\r\n", StringComparison.Ordinal) is not (>= 0 and var at)) { leftOut.Add($"{c.After!.Count} lines of {c.Kind[2..]}"); continue; }
+            var end = text.IndexOf("\r\n\r\n", at + 2, StringComparison.Ordinal) is >= 0 and var stop ? stop : text.TrimEnd().Length;
+            text = text.Insert(end, "\r\n" + string.Join("\r\n", c.After!));
+        }
+        var changes = (m.TextChanges ?? []).Where(c => c.Kind.Length > 0 && c.Kind[0] != '$').GroupBy(c => (c.Kind, c.Name)).ToDictionary(g => g.Key, g => g.ToList());
+        if (changes.Count == 0) return text;
+        var kinds = changes.Keys.Select(k => k.Kind).ToHashSet(StringComparer.Ordinal);
+        var given = text.Split("\r\n");
+        var of = given.Select(l => E2kText.Tokenize(l) is { Count: > 1 } t && kinds.Contains(t[0]) ? (Key: (t[0], E2kText.Unquote(t[1])), Words: t) : (Key: ("", ""), Words: null)).ToList();
+        var last = new Dictionary<(string, string), int>();
+        for (var i = 0; i < of.Count; i++) if (of[i].Words is not null) last[of[i].Key] = i;
+        var (lines, stands) = (new List<string>(), new HashSet<TextChange>(ReferenceEqualityComparer.Instance));
+        for (var i = 0; i < given.Length; i++)
+        {
+            if (of[i].Words is not { } t || !changes.TryGetValue(of[i].Key, out var its)) { lines.Add(given[i]); continue; }
+            var (line, gone) = (given[i], false);
+            foreach (var c in its.Where(c => c.After is null && Is(c, t)))
+            {
+                if (c.Set is { } set)
+                {
+                    foreach (var (word, value) in set) line = Set(line, word, value);
+                    continue;
+                }
+                gone = true;
+                if (stands.Add(c)) lines.AddRange(c.Instead!);
+            }
+            if (!gone) lines.Add(line);
+            if (last[of[i].Key] != i) continue;
+            foreach (var c in its) lines.AddRange(c.After ?? (c.Instead is not null && c.Having.StartsWith('!') && stands.Add(c) ? c.Instead : []));
+        }
+        return string.Join("\r\n", lines);
+
+        static bool Is(TextChange c, List<string> t) =>
+            c.Having.StartsWith('!') ? !t.Contains(c.Having[1..]) : c.Having.Length == 0 || t.IndexOf(c.Having) is > 1 and var at && (c.HavingValue is null || at + 1 < t.Count && E2kText.Unquote(t[at + 1]) == c.HavingValue);
+
+        static string Set(string line, string word, string? value)
+        {
+            var t = E2kText.Tokenize(line);
+            if (t.IndexOf(word) is not (> 1 and var at) || at + 1 >= t.Count) return value is null ? line : line.TrimEnd() + $"  {word} {value}";
+            if (value is null) t.RemoveRange(at, 2);
+            else t[at + 1] = value;
+            return "  " + string.Join("  ", t.Take(2)) + "  " + string.Join(" ", t.Skip(2));
         }
     }
 

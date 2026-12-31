@@ -14,8 +14,7 @@ public sealed partial class EdbEdits
     /// load pattern (Dead 1, Live 3), or 8 for a case with no pattern (Modal). Cases the order leaves out (ones the
     /// Engine keeps only as table rows) stay where they are, and the named ones fill the places that are left.
     /// Wherever a case is named by its place, the place moves with it, as DeleteLoadCase renumbers them. That covers a
-    /// case's initial case (field 8), a modal case (field 9 of nonlinear static, response spectrum and linear modal
-    /// history cases), a hyperstatic case's base case (field 10) and a combination's cases and a table set's. The design optimization targets follow too; a model where
+    /// case's initial case (field 8), a modal case (field 9), a hyperstatic case's base case (field 10) and a combination's cases and a table set's. The design optimization targets follow too; a model where
     /// walking vibrations name cases by place is refused: no save of that is read.
     /// </summary>
     public void OrderLoadCases(IReadOnlyList<string> order)
@@ -39,7 +38,8 @@ public sealed partial class EdbEdits
             var ci = c.Items!;
             if (ci.Count > 8 && ci[8].Number > 0) ci[8].Number = Place(ci[8].Number);
             var type = c.Field("Type")?.Number;
-            if (ci.Count > 9 && type is NonlinearStaticType or ResponseSpectrumType or LinearModalHistoryType && ci[9].Number > 0) ci[9].Number = Place(ci[9].Number);
+            // A modal case is named by every kind of case that has one, also by the direct integration and nonlinear modal histories (NPY2, 2026-12-31).
+            if (ci.Count > 9 && ci[9].Number > 0) ci[9].Number = Place(ci[9].Number);
             if (ci.Count > 10 && type == HyperstaticType && ci[10].Number > 0) ci[10].Number = Place(ci[10].Number);
             c.Field("CaseIndex")!.Number = now.IndexOf(c);
             if (ci.Count > 46 && ci[46].Field("CaseKind") is { Number: 0 } kind)
