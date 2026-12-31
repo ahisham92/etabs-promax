@@ -57,6 +57,7 @@ public static class ToolPrograms
         ["set_detailing_rules"] = new([Etabs, Safe], "Detailing menu"),
         // ETABS's own drawing objects (its .e2k has them; EtabsObjectTools refuses them on the others' models).
         ["set_reference_geometry"] = new([Etabs, Safe], "reference points or planes"),
+        ["edit_towers"] = new([Etabs], "several towers in one model", new Dictionary<string, string> { [Sap] = "it has no towers", [Safe] = "it has no towers" }),
         ["define_grid_system"] = new([Etabs, Safe], "grid systems with an origin, rotation and story range", new Dictionary<string, string> { [Sap] = "its grids belong to a coordinate system (define_grids)" }),
         // A general reference line is SAP2000's (Draw > Draw/Edit General Reference Line): ETABS 23.2's tables have no
         // General Reference Line table (run copy dump), so an ETABS model takes none (0.4.113 run bug 4, Ehab 2026-12-07).
@@ -270,6 +271,7 @@ public static class ToolPrograms
         new("define_mass_source", "vertical", null, [Etabs, Safe]),
         new("define_mass_source", "move", null, [Etabs, Safe]),
         new("define_stories", "base_name", null, [Etabs, Safe]),
+        new("define_stories", "tower", null, [Etabs]),
         new("define_stories", "stories[].master", null, [Etabs]),
         new("define_stories", "stories[].similar_to", null, [Etabs]),
         // SAFE's story is its grid system's datum (its own .f2k has no Story Definitions table), so it has no splice story or

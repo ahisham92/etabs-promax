@@ -282,10 +282,25 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         catch (ArgumentException ex) { throw new EtabsException(ex.Message); }
     }
 
+    /// <summary>The tower what is drawn goes into (edit_towers draw_in); null is Auto.</summary>
+    internal string? DrawTower { get; set; }
+
+    /// <summary>What is drawn until this is disposed goes into the tower of a story named with it.</summary>
+    internal IDisposable? DrawOn(string story)
+    {
+        if (!Towers.Several(Model) || Model.StoryIndex(story) is not (>= 0 and var i)) return null;
+        var before = DrawTower;
+        DrawTower = Model.Stories[i].Tower;
+        return new Back(() => DrawTower = before);
+    }
+
+    private sealed class Back(Action then) : IDisposable { public void Dispose() => then(); }
+
     public T Edit<T>(Func<StructuralModel, T> work)
     {
         // What SAFE's forms set goes with its item: renamed with it, deleted with it.
         var follow = SafeKept.Follow(Model);
+        Model.DrawTower = Model.Towers?.Exists(t => t.Name == DrawTower) == true ? DrawTower : null;
         var result = Try(() => work(Model));
         follow?.Invoke();
         // A seismic or wind load by a code follows the model: its story forces are worked out again.
@@ -357,24 +372,25 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var places = new PlanPlaces(Model.Points, ModelEdit.Tolerance);
         var levels = new StoryLevels(Model);
         // A member's ends stand on a story level almost always: each height is looked up once.
-        var heights = new Dictionary<double, string?>();
-        void Add(double x, double y, double z)
+        var heights = new Dictionary<(double, string?), string?>();
+        void Add(double x, double y, double z, string on)
         {
-            if (!heights.TryGetValue(z, out var story)) heights[z] = story = StoryAt(z);
+            var tower = Towers.Several(Model) ? Model.Stories[levels.Index(on)].Tower : null;
+            if (!heights.TryGetValue((z, tower), out var story)) heights[(z, tower)] = story = StoryAt(z, on);
             if (story is null || places.At(x, y) is not { } point) return;
             var name = Name(point.Name, story);
             if (!seen.ContainsKey(name)) seen.Add(name, new PointRow(name, x, y, z));
         }
-        foreach (var f in Physical.Frames(Model)) { Add(f.I.X, f.I.Y, f.I.Z); Add(f.J.X, f.J.Y, f.J.Z); }
-        foreach (var a in Physical.Areas(Model)) foreach (var c in a.Corners) Add(c.X, c.Y, c.Z);
+        foreach (var f in Physical.Frames(Model)) { Add(f.I.X, f.I.Y, f.I.Z, f.Story); Add(f.J.X, f.J.Y, f.J.Z, f.Story); }
+        foreach (var a in Physical.Areas(Model)) foreach (var c in a.Corners) Add(c.X, c.Y, c.Z, a.Story);
         foreach (var s in Model.PointAssigns)
             if (Model.Point(s.Point) is { } p && levels.Index(s.Story) is >= 0 and var i) seen.TryAdd(Name(p.Name, s.Story), new PointRow(Name(p.Name, s.Story), p.X, p.Y, levels.Elevation(i) - p.Below));
         return seen.Values.ToList();
     }
 
-    private string? StoryAt(double z)
+    private string? StoryAt(double z, string? near = null)
     {
-        for (var i = 0; i < Model.Stories.Count; i++)
+        foreach (var i in Model.Levels(near))
             if (Math.Abs(Model.Elevation(i) - z) <= 1e-4) return Model.Stories[i].Name;
         return null;
     }
@@ -390,7 +406,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     }
 
     public IReadOnlyList<CsiProMax.Assistant.Tools.GridRow> Grids() =>
-        Model.Grids.Select(g => new CsiProMax.Assistant.Tools.GridRow(g.Label, g.Direction.StartsWith("Y", StringComparison.OrdinalIgnoreCase) ? "Y" : "X", g.Coordinate)).ToList();
+        Model.Grids.Select(g => new CsiProMax.Assistant.Tools.GridRow(g.Label, g.Direction.StartsWith("Y", StringComparison.OrdinalIgnoreCase) ? "Y" : "X", g.Coordinate, Towers.Several(Model) ? Towers.OfSystem(Model, g.System ?? Model.GridSystem) : null)).ToList();
 
     public IReadOnlyList<CsiProMax.Assistant.Tools.SectionSize> FrameSizes() => Model.FrameSections
         .Where(s => s.Number("D") is > 0)
@@ -406,7 +422,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         {
             if (string.IsNullOrWhiteSpace(a.Restraint) || Model.Point(a.Point) is not { } p || Model.StoryIndex(a.Story) is not (>= 0 and var i)) continue;
             var set = a.Restraint.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            rows.Add(new CsiProMax.Assistant.Tools.SupportRow(p.X, p.Y, Model.Elevation(i) - p.Below, new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(d => set.Contains(d)).ToArray()));
+            rows.Add(new CsiProMax.Assistant.Tools.SupportRow(p.X, p.Y, Model.Elevation(i) - p.Below, new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(d => set.Contains(d)).ToArray(), Towers.Several(Model) ? Model.Stories[i].Tower : null));
         }
         return rows;
     }
@@ -440,7 +456,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             return Name(m.AddBeam(x1, y1, x2, y2, top, section).Label, top);
         }
         var index = m.StoryIndex(top);
-        if (index < 1 || Math.Abs(m.Elevation(index - 1) - Math.Min(z1, z2)) > 1e-4)
+        if (index < 1 || m.IsBase(index) || Math.Abs(m.Elevation(index - 1) - Math.Min(z1, z2)) > 1e-4)
             throw new EtabsException("A column or brace runs from one story level to the next one above. Add it story by story.");
         if (same) return Name(m.AddColumn(x1, y1, top, section).Label, top);
         return z1 < z2 ? Name(m.AddBrace(x1, y1, x2, y2, top, section).Label, top) : Name(m.AddBrace(x2, y2, x1, y1, top, section).Label, top);
@@ -458,7 +474,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         }
         var upper = corners.Where(c => Math.Abs(c.Z - high) <= 1e-4).ToList();
         var index = m.StoryIndex(top);
-        if (corners.Count != 4 || upper.Count != 2 || index < 1 || corners.Any(c => Math.Abs(c.Z - high) > 1e-4 && Math.Abs(c.Z - m.Elevation(index - 1)) > 1e-4))
+        if (corners.Count != 4 || upper.Count != 2 || index < 1 || m.IsBase(index) || corners.Any(c => Math.Abs(c.Z - high) > 1e-4 && Math.Abs(c.Z - m.Elevation(index - 1)) > 1e-4))
             throw new EtabsException("A wall panel has four corners: two on a story level and two on the level below. Add it story by story.");
         return Name(m.AddWall(upper[0].X, upper[0].Y, upper[1].X, upper[1].Y, top, section).Label, top);
     });

@@ -102,6 +102,7 @@ public sealed partial class EdbEdits
         // (9, 9, 3) m) none, like the other joints there.
         var template = atBase
             ? joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1)
+                ?? OtherBases.Select(b => joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == b && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1)).FirstOrDefault(j => j is not null)
                 ?? (joints.Any(j => Is(j, "Joint", 8)) ? null : ShapesList(ObjectsSection, JointList).LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == ShapesStory(story, Stories().Count) && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1))
                 ?? throw NoTemplate("a restrained joint at the base level")
             : OnStoryOrNear(joints, story, (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null)
@@ -310,7 +311,7 @@ public sealed partial class EdbEdits
         // joint the pinned restraint UX UY UZ, as for a joint added there alone).
         var baseLevel = stories.Count;
         bool Alone(Value j, int story) => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JForces].Items is null
-            && (story == baseLevel ? j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1 && j.Items[JRestraint].Items![2].Items?.Count == 6 : j.Items[JRestraint].Class is null)
+            && (story == baseLevel || OtherBases.Contains(story) ? j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1 && j.Items[JRestraint].Items![2].Items?.Count == 6 : j.Items[JRestraint].Class is null)
             && j.Items[JConnected].Number == 1 && Connections(j).Types.Items is [{ Number: FrameObject }];
         // A model with no column alone on a level (00-base, every-command test 2026-12-06): a free joint of that level
         // joined only to frames is copied, made one of a column alone as ETABS made joints 29 and 30 of its own new column
@@ -321,7 +322,7 @@ public sealed partial class EdbEdits
             && Connections(j).Numbers.Items?.Count == types.Count && j.Items[20].Items is { Count: >= 10 };
         Value? AloneOrFramed(int story)
         {
-            if (story == baseLevel) return joints.LastOrDefault(j => Alone(j, story)) ?? FromShapes(story);
+            if (story == baseLevel) return joints.LastOrDefault(j => Alone(j, story)) ?? OtherBases.Select(b => joints.LastOrDefault(j => Alone(j, b))).FirstOrDefault(j => j is not null) ?? FromShapes(story);
             if (OnStoryOrNear(joints, story, Alone) is { } alone) return alone;
             // A level whose joints all carry a floor or a load has neither: the joint is copied from the nearest other level, as on a
             // story with no joint yet (template staggered_truss on 00-base, whose Story2 has two floors, 2026-12-22).
@@ -4407,13 +4408,12 @@ public sealed partial class EdbEdits
 
     static List<Value> StoriesOf(ProgramModel model)
     {
-        var towers = model.Section(1).All("Tower").ToList();
-        if (towers.Count != 1) throw Refused($"a model with {towers.Count} towers; the series had one");
-        var all = towers[0].Items!.FirstOrDefault(v => v.Items is { Count: > 0 } list && list.All(s => s.Class == "Story"))?.Items
-            ?? throw NoTemplate("the tower's stories");
+        var towers = TowerRecords.TowersOf(model.Section(1));
+        if (towers.Count == 0) throw NoTemplate("the tower's stories");
         // A model made in an older version can end its list with an empty story named ~NothingString~ below the base
         // (Ahmed's run copy, 2026-12-05); ETABS leaves it as it is, so it is not one of the model's stories.
-        return all.Count > 1 && all[^1].Field("Name")?.Text == "~NothingString~" ? all.GetRange(0, all.Count - 1) : all;
+        // Several towers: one list, the first tower's top first (TowerRecords). A change of it has to reach the tower's own (OwnStories).
+        return towers.Count == 1 ? TowerRecords.StoriesOf(towers[0]) : [.. towers.SelectMany(TowerRecords.StoriesOf)];
     }
 
     static int StoryAt(List<Value> stories, double z)
@@ -4945,12 +4945,15 @@ public sealed partial class EdbEdits
     /// just added, as the every-button run's CPM-Roof, 2026-12-05), the nearest other story's above the base, the copy
     /// then taking the new story's number and level. A story with joints none of which will do gives none, unless
     /// evenIfJointsThere.</summary>
-    static Value? OnStoryOrNear(List<Value> joints, int story, Func<Value, int, bool> ok, bool evenIfJointsThere = false)
+    Value? OnStoryOrNear(List<Value> joints, int story, Func<Value, int, bool> ok, bool evenIfJointsThere = false)
     {
         if (joints.LastOrDefault(j => ok(j, story)) is { } own) return own;
         if (!evenIfJointsThere && joints.Any(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story)) return null;
         var baseLevel = joints.Where(j => Is(j, "Joint", 8)).Select(j => (int)j.Items![JStory].Number).DefaultIfEmpty(0).Max();
-        foreach (var other in Enumerable.Range(1, Math.Max(0, baseLevel - 1)).Where(st => st != story).OrderBy(st => Math.Abs(st - story)))
+        // With another tower's joints out of sight, theirs are the farthest; no tower's base is among them.
+        var others = sight is null ? Enumerable.Range(1, Math.Max(0, baseLevel - 1))
+            : joints.Where(j => Is(j, "Joint", 8)).Select(j => (int)j.Items![JStory].Number).Distinct().Where(st => st > 0 && st != Stories().Count && !OtherBases.Contains(st)).ToList();
+        foreach (var other in others.Where(st => st != story).OrderBy(st => Math.Abs(st - story)))
             if (joints.LastOrDefault(j => ok(j, other)) is { } near) return near;
         return null;
     }

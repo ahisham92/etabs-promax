@@ -87,7 +87,7 @@ public sealed class StoryLevels
         for (var i = 0; i < _z.Length; i++)
         {
             _index.TryAdd(m.Stories[i].Name, i);
-            _z[i] = i == 0 ? m.Stories[0].Elevation : _z[i - 1] + m.Stories[i].Height;
+            _z[i] = m.IsBase(i) ? m.Stories[i].Elevation : _z[i - 1] + m.Stories[i].Height;
         }
     }
 

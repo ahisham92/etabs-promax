@@ -187,10 +187,10 @@ public static class ModelTables
         switch (table)
         {
             case Base:
-                rows.Add([m.Stories[0].Name, N(m.Stories[0].Elevation)]);
+                for (var i = m.Stories.Count - 1; i >= 0; i--) if (m.IsBase(i)) rows.Add([m.Stories[i].Name, N(m.Stories[i].Elevation)]);
                 break;
             case Stories:
-                for (var i = m.Stories.Count - 1; i >= 1; i--) rows.Add([m.Stories[i].Name, N(m.Stories[i].Height), N(m.Elevation(i))]);
+                for (var i = m.Stories.Count - 1; i >= 1; i--) if (!m.IsBase(i)) rows.Add([m.Stories[i].Name, N(m.Stories[i].Height), N(m.Elevation(i))]);
                 break;
             case Grids:
                 foreach (var g in m.Grids)
@@ -445,6 +445,16 @@ public static class ModelTables
         return m.Stories[i].Name;
     }
 
+    /// <summary>With several towers the levels come back from a workbook only as they are: Edit Towers, Stories and Grid Systems changes them.</summary>
+    private static bool SameLevels(StructuralModel m, List<(int Row, Func<string, string> Text, Func<string, double?> Number)> rows, Reader r)
+    {
+        if (!Towers.Several(m)) return false;
+        var now = Rows(m, r.Name);
+        var (name, value) = r.Name == Base ? ("BSName", "BSElev") : ("Story", "Height");
+        if (rows.Count == now.Count && rows.Zip(now).All(p => p.First.Text(name) == p.Second[0] && p.First.Number(value) is { } v && N(v) == p.Second[1])) return true;
+        throw new ArgumentException($"{r.Name}: the model has several towers; their stories are changed in Edit Towers, Stories and Grid Systems, not from a workbook.");
+    }
+
     private static int Apply(StructuralModel m, Reader r, List<string> notes, List<(string Kind, string Name, string Table)> pending)
     {
         var rows = r.Rows().ToList();
@@ -452,7 +462,7 @@ public static class ModelTables
         {
             case Base:
             {
-                if (rows.Count == 0) return 0;
+                if (rows.Count == 0 || SameLevels(m, rows, r)) return 0;
                 var (row, text, number) = rows[0];
                 var name = r.Need(row, text, "BSName");
                 if (m.Stories.Skip(1).Any(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException($"{r.Name}: '{name}' is also a story's name.");
@@ -465,6 +475,7 @@ public static class ModelTables
             }
             case Stories:
             {
+                if (SameLevels(m, rows, r)) return 0;
                 var list = rows.Select(x => (x.Row, Name: r.Need(x.Row, x.Text, "Story"), Height: r.NeedNumber(x.Row, x.Number, "Height"))).ToList();
                 if (list.Count == 0) throw new ArgumentException($"{r.Name}: a model needs one story above the base at least.");
                 Unique(r.Name, list.Select(x => (x.Row, x.Name.ToUpperInvariant())), "the story");

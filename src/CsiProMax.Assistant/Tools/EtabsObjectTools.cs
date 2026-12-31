@@ -459,7 +459,7 @@ public static class EtabsObjectTools
             var had = m.Points.Select(p => p.Name).ToHashSet();
             var made = new JsonArray();
             var atBase = new List<Xyz>();
-            bool OnBase(Xyz p) => m.Stories.Count > 0 && Math.Abs(p.Z - m.Elevation(0)) <= 1e-6 * Math.Max(1, Math.Abs(p.Z));
+            bool OnBase(Xyz p) => m.Stories.Count > 0 && Math.Abs(p.Z - m.Elevation(m.Levels().First())) <= 1e-6 * Math.Max(1, Math.Abs(p.Z));
             foreach (var f in frames)
             {
                 var (i, j) = (P(f, 0), P(f, 3));
@@ -503,9 +503,9 @@ public static class EtabsObjectTools
             // 3D1: the new joints at the base were restrained UX UY UZ, as the others there.
             if (threeD && !sap && m.Stories.Count > 0)
                 foreach (var p in m.Points.Where(p => !had.Contains(p.Name)).ToList())
-                    if (m.LineAssigns.Concat<Assign>(m.AreaAssigns).Any(x => x.Story == m.Stories[0].Name) && UsedAtBase(m, p.Name)) m.AddSupport(p.X, p.Y, m.Stories[0].Name, false);
+                    if (m.LineAssigns.Concat<Assign>(m.AreaAssigns).Any(x => x.Story == m.Stories[m.Levels().First()].Name) && UsedAtBase(m, p.Name)) m.AddSupport(p.X, p.Y, m.Stories[m.Levels().First()].Name, false);
             // W32: so was a joint there before, at the foot of a line of the DXF, that had been fixed.
-            foreach (var p in atBase) m.AddSupport(p.X, p.Y, m.Stories[0].Name, false);
+            foreach (var p in atBase) m.AddSupport(p.X, p.Y, m.Stories[m.Levels().First()].Name, false);
             return (JsonNode)new JsonObject { ["objects"] = made };
         }));
 
@@ -566,7 +566,7 @@ public static class EtabsObjectTools
     private static (LineAssign Assign, LineKind Kind, bool Turned)? OnFrame(StructuralModel m, Xyz i, Xyz j)
     {
         static bool Near(double a, double b) => Math.Abs(a - b) <= 1e-6 * Math.Max(1, Math.Max(Math.Abs(a), Math.Abs(b)));
-        int Level(double z) => Enumerable.Range(0, m.Stories.Count).FirstOrDefault(n => Near(m.Elevation(n), z), -1);
+        int Level(double z) => m.Levels().FirstOrDefault(n => Near(m.Elevation(n), z), -1);
         PlanPoint? At(Xyz v) => m.Points.Find(p => Near(p.X, v.X) && Near(p.Y, v.Y));
         var (ki, kj) = (Level(i.Z), Level(j.Z));
         if (ki < 0 || kj < 0 || At(i) is not { } a || At(j) is not { } b) return null;
@@ -586,7 +586,7 @@ public static class EtabsObjectTools
     // A joint that an object at the base level uses.
     private static bool UsedAtBase(StructuralModel m, string point)
     {
-        var b = m.Stories[0].Name;
+        var b = m.Stories[m.Levels().First()].Name;
         return m.LineAssigns.Any(x => x.Story == b && m.Lines.Find(l => l.Label == x.Label) is { } l && (l.PointI == point || l.PointJ == point))
             || m.AreaAssigns.Any(x => x.Story == b && m.Area(x.Label) is { } ar && ar.PointNames.Contains(point));
     }

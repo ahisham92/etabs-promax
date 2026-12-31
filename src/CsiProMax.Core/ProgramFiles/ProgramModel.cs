@@ -31,9 +31,11 @@ public sealed class ProgramModel
 
     /// <summary>Opens a file for change. Refused, with the reason, unless every section reads whole and writes back to
     /// the same bytes: a file that is not fully known is never changed.</summary>
-    public static ProgramModel Open(ProgramFile file, RecordLayouts? layouts = null)
+    public static ProgramModel Open(ProgramFile file, RecordLayouts? layouts = null) => Open(file, layouts, false);
+
+    internal static ProgramModel Open(ProgramFile file, RecordLayouts? layouts, bool towersAsFiled)
     {
-        var model = new ProgramModel(file, layouts ?? RecordLayouts.For(file));
+        var model = new ProgramModel(file, layouts ?? RecordLayouts.For(file)) { TowersAsFiled = towersAsFiled };
         var failed = RecordCoverage.Check(file, model.Layouts).Where(r => !r.Same).ToList();
         if (failed.Count > 0)
             throw new InvalidDataException("This file cannot be changed without the program yet: " + string.Join("; ", failed.Select(r =>
@@ -56,26 +58,40 @@ public sealed class ProgramModel
         return (start, end);
     }
 
+    bool HasTowers => File.Program.StartsWith("ETABS", StringComparison.Ordinal); // ETABS itself
+    /// <summary>The towers' records as the file has them, each with its own story numbers: for adding or taking out a tower.</summary>
+    internal bool TowersAsFiled { get; init; }
+
     /// <summary>Section n (1-based) as values, to read or change. Changes are written by <see cref="Write"/>.</summary>
     public Value Section(int section)
     {
         if (taken[section - 1] is { } done) return done;
         var (start, end) = Bounds(section);
         var values = new RecordReader(File.Data, Layouts, Version).ReadSection(section, start, end);
-        return taken[section - 1] = Safe227Records.Is(File.Program, Version) ? Safe227Records.Up(section, values) : values;
+        if (Safe227Records.Is(File.Program, Version)) values = Safe227Records.Up(section, values);
+        // Several towers: one list of stories for every step (TowerRecords); turned back as it is written.
+        return taken[section - 1] = HasTowers && !TowersAsFiled ? TowerRecords.Of(() => Section(1), section, values) : values;
     }
 
     /// <summary>The model data with every taken section written from its values, and the section table moved to match.
     /// The header texts and the sections not taken are the bytes as read.</summary>
     public byte[] Data(out long[]? sections)
     {
+        // The sections go back to a story number in each tower to be written, and are as they were again after it.
+        int[] towers = HasTowers && !TowersAsFiled && taken[0] is { } s1 ? [.. TowerRecords.TowersOf(s1).Select(t => TowerRecords.StoriesOf(t).Count)] : [];
+        void Turn(int i, Action<int, Value, IReadOnlyList<int>> how) { if (towers.Length > 1) how(i, taken[i - 1]!, towers); }
         using var data = new MemoryStream(File.Data.Length);
         data.Write(File.Data, 0, (int)starts[0]);
         var newStarts = new long[starts.Length];
         for (var i = 1; i <= starts.Length; i++)
         {
             newStarts[i - 1] = data.Position;
-            if (taken[i - 1] is { } values) RecordReader.Write(Safe227Records.Is(File.Program, Version) ? Safe227Records.Down(i, values) : values, data);
+            if (taken[i - 1] is { } values)
+            {
+                Turn(i, TowerRecords.Down);
+                RecordReader.Write(Safe227Records.Is(File.Program, Version) ? Safe227Records.Down(i, values) : values, data);
+                Turn(i, TowerRecords.Up);
+            }
             else { var (start, end) = Bounds(i); data.Write(File.Data, start, end - start); }
         }
         sections = File.Sections is null ? null : newStarts;

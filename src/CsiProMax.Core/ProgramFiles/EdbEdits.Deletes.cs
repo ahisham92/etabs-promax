@@ -44,7 +44,7 @@ public sealed partial class EdbEdits
         {
             var j = joints[end - 1].Items!;
             // SAFE 20.1 keeps a point the user drew, with nothing connected (its own save 16: joint 37, restrained, stayed).
-            if (IsSafe20 && j[JUserJoint].Number == 1) { keptAlone.Add(joints[end - 1]); continue; }
+            if (IsSafe20 && j[JUserJoint].Number == 1 || SupportsKept.Contains(j[JName].Text)) { keptAlone.Add(joints[end - 1]); continue; }
             // A restrained end goes with its restraint, as a free one does (R39, 2026-12-06: column C350 deleted, its base
             // joint 442 with restraint 111111 gone too).
             orphans.Add(end);
@@ -104,7 +104,7 @@ public sealed partial class EdbEdits
         foreach (var c in corners.Where(c => !used.Contains(c)))
         {
             var j = joints[c - 1].Items!;
-            if (IsSafe20 && j[JUserJoint].Number == 1) { keptAlone.Add(joints[c - 1]); continue; }
+            if (IsSafe20 && j[JUserJoint].Number == 1 || SupportsKept.Contains(j[JName].Text)) { keptAlone.Add(joints[c - 1]); continue; }
             // SAFE 20.1 deletes a wall's pinned base corners with it (its own save of the wall deleted, safe20-edits3/12, Ehab
             // 2026-12-06: the four joints and two plan points gone).
             // A restrained corner goes with its restraint, as a free one does: ETABS's delete takes an object's lone joints

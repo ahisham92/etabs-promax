@@ -103,7 +103,7 @@ public static class WallOpenings
                     if (holes.Any(h => um > h.U0 && um < h.U1 && zm > h.Z0 && zm < h.Z1)) continue;
                     (double, double) P(double u) => (rect.X1 + cx * u, rect.Y1 + cy * u);
                     var (ax, ay) = P(us[i]); var (bx, by) = P(us[i + 1]);
-                    var (top, names, below) = Place(m, [(ax, ay, zs[k]), (bx, by, zs[k]), (bx, by, zs[k + 1]), (ax, ay, zs[k + 1])]);
+                    var (top, names, below) = Place(m, [(ax, ay, zs[k]), (bx, by, zs[k]), (bx, by, zs[k + 1]), (ax, ay, zs[k + 1])], story);
                     var piece = ModelEdit.NextName(m.Areas.Select(a => a.Label).Append(label), "W"); // never the divided wall's own label
                     m.Areas.Add(new AreaObject { Label = piece, Kind = AreaKind.Wall, PointNames = names, StoriesBelow = below });
                     m.AreaAssigns.Add(new AreaAssign
@@ -140,9 +140,10 @@ public static class WallOpenings
 
     /// <summary>Where corners in space go: the story at or above the highest; a corner on a level is that level's
     /// point (stories below the story), one between levels sits below the story's level.</summary>
-    private static (string Story, List<string> Names, List<int> Below) Place(StructuralModel m, IReadOnlyList<(double X, double Y, double Z)> corners)
+    private static (string Story, List<string> Names, List<int> Below) Place(StructuralModel m, IReadOnlyList<(double X, double Y, double Z)> corners, string? near = null)
     {
-        var levels = Enumerable.Range(0, m.Stories.Count).Select(m.Elevation).ToList();
+        var tower = m.Levels(near).GroupBy(i => m.Stories[i].Tower).FirstOrDefault(t => t.Any(i => m.Elevation(i) >= corners.Max(c => c.Z) - 1e-4) && m.Elevation(t.Min()) <= corners.Min(c => c.Z) + 1e-4) ?? m.Levels(near).GroupBy(i => m.Stories[i].Tower).First();
+        var levels = tower.Select(m.Elevation).ToList();
         var high = corners.Max(c => c.Z);
         var story = levels.FindIndex(z => z >= high - 1e-4);
         if (story < 1) throw new ArgumentException(story < 0 ? "The opening reaches above the top story." : "The opening is below the first story.");
@@ -156,7 +157,7 @@ public static class WallOpenings
             if (p is null) { p = new PlanPoint { Name = ModelEdit.NextName(m.Points.Select(q => q.Name), ""), X = x, Y = y, Below = b }; m.Points.Add(p); }
             names.Add(p.Name); below.Add(0);
         }
-        return (m.Stories[story].Name, names, below);
+        return (m.Stories[tower.First() + story].Name, names, below);
     }
 
     /// <summary>The plane's horizontal direction when the corners are in one upright plane with an area; else null.</summary>

@@ -115,10 +115,14 @@ public static class LateralLoads
             LengthToM = ModelTables.UnitFactor(m.Units.Length) ?? throw new ArgumentException($"The length unit '{m.Units.Length}' is not one the Modeler knows.");
             Stories = Enumerable.Range(0, m.Stories.Count).Select(_ => new StoryData()).ToArray();
             var elevations = Enumerable.Range(0, m.Stories.Count).Select(m.Elevation).ToArray();
-            int Level(double z)
+            // The nearest level of the member's own tower.
+            var towers = Towers.Several(m) ? m.Stories.Select((x, i) => (x.Name, Own: m.Levels(x.Name).ToArray())).ToDictionary(x => x.Name, x => x.Own, StringComparer.OrdinalIgnoreCase) : null;
+            var whole = Enumerable.Range(0, elevations.Length).ToArray();
+            int Level(double z, string story)
             {
-                var best = 0;
-                for (var i = 1; i < elevations.Length; i++) if (Math.Abs(elevations[i] - z) < Math.Abs(elevations[best] - z)) best = i;
+                var own = towers is null ? whole : towers[story];
+                var best = own.Length > 0 ? own[0] : 0;
+                foreach (var i in own) if (Math.Abs(elevations[i] - z) < Math.Abs(elevations[best] - z)) best = i;
                 return best;
             }
             void Mass(int story, double w, double x, double y)
@@ -156,7 +160,7 @@ public static class LateralLoads
                 frameLength[(f.Label, f.Story)] = f.Length;
                 if (f.Section is null || !frames.TryGetValue(f.Section, out var sec)) continue;
                 var w = (sec.Area ?? sec.Number("AREA") ?? 0) * f.Length * materials.GetValueOrDefault(sec.Material) * selfFactor;
-                int a = Level(f.I.Z), b = Level(f.J.Z);
+                int a = Level(f.I.Z, f.Story), b = Level(f.J.Z, f.Story);
                 Mass(a, w / 2, f.I.X, f.I.Y); Mass(b, w / 2, f.J.X, f.J.Y);
             }
             foreach (var ar in Physical.Areas(m))
@@ -165,8 +169,8 @@ public static class LateralLoads
                 var cx = ar.Corners.Average(c => c.X); var cy = ar.Corners.Average(c => c.Y);
                 var w = ar.Section is not null && shells.TryGetValue(ar.Section, out var sec) ? (sec.Thickness ?? 0) * ar.Area * materials.GetValueOrDefault(sec.Material) * selfFactor : 0;
                 var low = ar.Corners.Min(c => c.Z); var high = ar.Corners.Max(c => c.Z);
-                if (Level(low) == Level(high)) Mass(Level(high), w, cx, cy);
-                else { Mass(Level(low), w / 2, cx, cy); Mass(Level(high), w / 2, cx, cy); }
+                if (Level(low, ar.Story) == Level(high, ar.Story)) Mass(Level(high, ar.Story), w, cx, cy);
+                else { Mass(Level(low, ar.Story), w / 2, cx, cy); Mass(Level(high, ar.Story), w / 2, cx, cy); }
             }
             if (factor.Count == 0) return;
             double Grav(ObjectLoad l) =>
@@ -176,12 +180,12 @@ public static class LateralLoads
             var areaAt = Physical.Areas(m).ToDictionary(f => (f.Label, f.Story));
             foreach (var l in LoadSets.Expanded(m))
                 if (factor.TryGetValue(l.Pattern, out var k) && areaAt.TryGetValue((l.Object, l.Story), out var ar))
-                    Mass(Level(ar.Corners.Max(c => c.Z)), Grav(l) * ar.Area * k, ar.Corners.Average(c => c.X), ar.Corners.Average(c => c.Y));
+                    Mass(Level(ar.Corners.Max(c => c.Z), ar.Story), Grav(l) * ar.Area * k, ar.Corners.Average(c => c.X), ar.Corners.Average(c => c.Y));
             foreach (var l in m.LineLoads)
                 if (factor.TryGetValue(l.Pattern, out var k) && frameAt.TryGetValue((l.Object, l.Story), out var f))
                 {
                     var w = Grav(l) * f.Length * k;
-                    Mass(Level(f.I.Z), w / 2, f.I.X, f.I.Y); Mass(Level(f.J.Z), w / 2, f.J.X, f.J.Y);
+                    Mass(Level(f.I.Z, f.Story), w / 2, f.I.X, f.I.Y); Mass(Level(f.J.Z, f.Story), w / 2, f.J.X, f.J.Y);
                 }
             foreach (var l in m.PointLoads)
                 if (factor.TryGetValue(l.Pattern, out var k) && points.TryGetValue(l.Object, out var p) && m.StoryIndex(l.Story) is var s and >= 0
@@ -197,10 +201,11 @@ public static class LateralLoads
         var def = p.Auto!;
         var code = Check(m, def);
         var a = new In(def, code);
-        int bottom = a.Text("BottomStory") is { Length: > 0 } b ? m.StoryIndex(b) : 0;
         int top = a.Text("TopStory") is { Length: > 0 } t ? m.StoryIndex(t) : m.Stories.Count - 1;
+        int bottom = a.Text("BottomStory") is { Length: > 0 } b ? m.StoryIndex(b) : m.BaseOf(top);
         if (bottom < 0 || top < 0) throw new ArgumentException("A story of the range is not in the model.");
         if (top <= bottom) throw new ArgumentException("The top story must be above the bottom story.");
+        if (m.BaseOf(top) != m.BaseOf(bottom)) throw new ArgumentException("The top story and the bottom story are in different towers.");
         // An ETABS code the Engine has no method of its own for: the definition is kept and written as ETABS's own
         // record, and ETABS works the forces out when it analyses (house rule: results come from the program).
         if (code.Family == LateralCodes.ProgramFamily)

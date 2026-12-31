@@ -445,7 +445,8 @@ public static class EtabsTools
         var first = atBase && wanted.Count > 0 ? 0 : 1;
         var levels = new List<(StoryRow, double)>();
         for (var i = first; i < stories.Count; i++)
-            if (wanted.Count == 0 || wanted.Contains(stories[i].Name, StringComparer.OrdinalIgnoreCase)) levels.Add((stories[i], stories[Math.Max(0, i - 1)].Elevation));
+            // The base of each tower after the first in the list has no height (the Engine's model with several towers).
+            if (wanted.Count == 0 ? i == 0 || stories[i].Height > 0 : (atBase || i == 0 || stories[i].Height > 0) && wanted.Contains(stories[i].Name, StringComparer.OrdinalIgnoreCase)) levels.Add((stories[i], stories[Math.Max(0, i - 1)].Elevation));
         var unknown = wanted.Where(w => !stories.Skip(first).Any(s => string.Equals(s.Name, w, StringComparison.OrdinalIgnoreCase))).ToList();
         if (unknown.Count == 1 && string.Equals(unknown[0], stories[0].Name, StringComparison.OrdinalIgnoreCase))
             throw new ToolInputException($"{stories[0].Name} is the bottom level, with no story below it: columns and walls run up from the story below, so they go on {stories[1].Name} or above. Beams, slabs and joints can go on {stories[0].Name}.");
@@ -476,13 +477,16 @@ public static class EtabsTools
         return new JsonObject { ["added"] = names.Count, ["what"] = what, ["names"] = List(names.Take(300)) };
     }
 
+    /// <summary>What is drawn meanwhile goes on this story's tower: a level of another tower can be at the same height.</summary>
+    private static IDisposable? On(ICsiLink e, StoryRow story) => (e as OfflineEtabs)?.DrawOn(story.Name);
+
     private static JsonNode AddColumns(JsonElement a, ICsiLink e)
     {
         var section = Section(a, e.FrameSections(), "frame");
         var points = a.Items("points").Select(p => p.Point()).ToList();
         var names = new List<string>();
         foreach (var (story, below) in Levels(a, e))
-            foreach (var (x, y) in points) names.Add(e.AddFrame(x, y, below, x, y, story.Elevation, section));
+            using (On(e, story)) foreach (var (x, y) in points) names.Add(e.AddFrame(x, y, below, x, y, story.Elevation, section));
         return Added(e, names, "columns");
     }
 
@@ -492,7 +496,7 @@ public static class EtabsTools
         var lines = a.Items("lines").Select(Line).ToList();
         var names = new List<string>();
         foreach (var (story, _) in Levels(a, e, atBase: true))
-            foreach (var l in lines) names.Add(e.AddFrame(l.X1, l.Y1, story.Elevation, l.X2, l.Y2, story.Elevation, section));
+            using (On(e, story)) foreach (var l in lines) names.Add(e.AddFrame(l.X1, l.Y1, story.Elevation, l.X2, l.Y2, story.Elevation, section));
         return Added(e, names, "beams");
     }
 
@@ -503,7 +507,7 @@ public static class EtabsTools
         if (outlines.Any(o => o.Count < 3)) throw new ToolInputException("A slab outline needs three points or more.");
         var names = new List<string>();
         foreach (var (story, _) in Levels(a, e, atBase: true))
-            foreach (var outline in outlines) names.Add(e.AddArea(outline.Select(p => (p.X, p.Y, story.Elevation)).ToList(), section));
+            using (On(e, story)) foreach (var outline in outlines) names.Add(e.AddArea(outline.Select(p => (p.X, p.Y, story.Elevation)).ToList(), section));
         return Added(e, names, "slabs");
     }
 
@@ -513,7 +517,7 @@ public static class EtabsTools
         var lines = a.Items("lines").Select(Line).ToList();
         var names = new List<string>();
         foreach (var (story, below) in Levels(a, e))
-            foreach (var l in lines)
+            using (On(e, story)) foreach (var l in lines)
                 names.Add(e.AddArea([(l.X1, l.Y1, below), (l.X2, l.Y2, below), (l.X2, l.Y2, story.Elevation), (l.X1, l.Y1, story.Elevation)], section));
         return Added(e, names, "walls");
     }
@@ -571,15 +575,18 @@ public static class EtabsTools
         {
             var stories = e.Stories();
             var baseZ = stories.Count > 0 ? stories[0].Elevation : 0;
+            // With several towers in the Engine's model, each object stands on its own tower's base.
+            var towers = e is OfflineEtabs link && CsiProMax.Model.Towers.Several(link.Model) ? link.Model : null;
+            double Foot(string name) => towers is not null && towers.StoryIndex(name[(name.LastIndexOf('@') + 1)..]) is >= 0 and var at ? towers.Elevation(towers.BaseOf(at)) : baseZ;
             var ends = new List<(double X, double Y)>();
             foreach (var f in e.Frames().Where(f => f.Kind != "beam"))
             {
-                if (Math.Abs(f.Z1 - baseZ) < 1e-6) ends.Add((f.X1, f.Y1));
-                if (Math.Abs(f.Z2 - baseZ) < 1e-6) ends.Add((f.X2, f.Y2));
+                if (Math.Abs(f.Z1 - Foot(f.Name)) < 1e-6) ends.Add((f.X1, f.Y1));
+                if (Math.Abs(f.Z2 - Foot(f.Name)) < 1e-6) ends.Add((f.X2, f.Y2));
             }
             foreach (var w in e.Areas().Where(w => w.Kind == "wall"))
-                ends.AddRange(w.Corners.Where(c => Math.Abs(c.Z - baseZ) < 1e-6).Select(c => (c.X, c.Y)));
-            points.AddRange(e.Points().Where(p => Math.Abs(p.Z - baseZ) < 1e-6 && ends.Any(x => Math.Abs(x.X - p.X) < 1e-6 && Math.Abs(x.Y - p.Y) < 1e-6)).Select(p => p.Name));
+                ends.AddRange(w.Corners.Where(c => Math.Abs(c.Z - Foot(w.Name)) < 1e-6).Select(c => (c.X, c.Y)));
+            points.AddRange(e.Points().Where(p => Math.Abs(p.Z - Foot(p.Name)) < 1e-6 && ends.Any(x => Math.Abs(x.X - p.X) < 1e-6 && Math.Abs(x.Y - p.Y) < 1e-6)).Select(p => p.Name));
         }
         points = points.Distinct().ToList();
         if (points.Count == 0) throw new ToolInputException("No points: give 'points', or at_base with columns or walls standing on the base.");

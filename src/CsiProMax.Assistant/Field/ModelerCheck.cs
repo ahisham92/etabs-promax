@@ -845,6 +845,26 @@ public static class ModelerCheck
           const off = Object.keys(want).filter(k => JSON.stringify(got[k]) !== JSON.stringify(want[k]));
           return off.length ? {fail: off.map(k => `${k}: ${got[k].join(" | ")}`).join("; ")} : {ok: `Analyze ${an.length} items, Draw ${dr.length} items, in the program's order and words`};
         });
+        // Several towers (Ahmed 2026-12-31): the menus show them only while the option is on, the forms list each tower's own, and giving
+        // them up brings the model back as it was.
+        await step("Several towers: menus, forms and which are shown", async () => {
+          if (program !== "etabs") return {ok: "another program"};
+          const last = () => { const l = document.querySelectorAll(".dlg"); return l[l.length - 1]; }, press = (d, t) => [...d.querySelectorAll(".df button")].find(b => b.textContent.trim() === t).click();
+          const items = () => (JSON.stringify([programMenus().Edit, programMenus().Assign, programMenus().View, programMenus().Select]).match(/"[^"]*Towers?[^"]*"/g) || []).filter(x => !/m:/.test(x)).join();
+          await hmDefs(); if (etTowers()) return {fail: "the model has towers already"};
+          const was = stories.map(s => s.name).join(), count = frames.length + areas.length, before = items();
+          if (before) return {fail: "shown with the option off: " + before};
+          await act("eto:towers"); for (let i = 0; i < 40 && !etTowers(); i++) await wait(100);
+          if (!etTowers() || !/Edit Towers.*Assign Objects to Tower.*Set Tower Visibility.*Towers\.\.\./.test(items())) return {fail: "with the option on: " + items()};
+          const list = etTowerForm(); list.querySelector("#twA").click(); await wait(50); press(last(), "OK");
+          for (let i = 0; i < 60 && !last().querySelector("#sgTN"); i++) await wait(100);
+          const data = last(), said = data.querySelector("#sgTN") ? data.querySelector("#sgTN").value + ": " + [...data.querySelector("#sgSL").options].map(o => o.textContent).join() : "no form";
+          if (data.querySelector("#sgTN")) press(data, "OK"); for (let i = 0; i < 40 && last() !== list; i++) await wait(100);
+          const open = last() === list, both = [...list.querySelectorAll("#twL option")].map(o => o.textContent).join(); closeDialogs();
+          const pane = panes.find(p => p.mode === "3d") || panes[0]; pane.noTowers = new Set(["T1"]); const seen = frames.concat(areas).filter(o => shown(o, pane)).length; pane.noTowers = null;
+          const j = await hmRun("edit_towers", {action: "disallow", tower: "T1", combine: false}, true), now = stories.map(s => s.name).join();
+          return said === "T2: Story4,Story3,Story2,Story1,Base" && open && both === "T1,T2" && !seen && j.ok && now === was && frames.length + areas.length === count && !items() ? {ok: "T1 and T2, and back"} : {fail: JSON.stringify({said, open, both, seen, error: j.error, was, now})};
+        });
         // A form opened while the definitions are being read again keeps the model's units (2026-12-31: Move and Replicate said m in an inch model).
         await step("Units of a form opened right after a change", async () => {
           const defs = hm.defs, units = P.manifest.units;
