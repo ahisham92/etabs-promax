@@ -5,7 +5,7 @@ namespace CsiProMax.ProgramFiles;
 
 /// <summary>What an exported .e2k says of one definition of the .EDB besides the Engine's own lines (FileWordsText). The change is to the lines of <paramref name="Kind"/> and
 /// <paramref name="Name"/> that have the word <paramref name="Having"/> ("" for every one, "!TYPE" for those without the word TYPE), with that value when one is given: they take the words <paramref name="Set"/> (one without a value goes), or
-/// <paramref name="Instead"/> stands in their place; <paramref name="After"/> follows the definition's last line. A kind that starts with $ is the heading of a section, whose end <paramref name="After"/> goes to. Without a kind, <paramref name="Name"/> only says what the text leaves out.</summary>
+/// <paramref name="Instead"/> stands in their place; <paramref name="After"/> follows the definition's last line. A kind that starts with $ is the heading of a section, whose end <paramref name="After"/> goes to (named "?", only where the text has that section); the kind - takes the line of these words out. Without a kind, <paramref name="Name"/> only says what the text leaves out.</summary>
 public sealed record TextChange(string Kind, string Name, string Having = "", string? HavingValue = null, IReadOnlyList<(string Word, string? Value)>? Set = null, IReadOnlyList<string>? Instead = null, IReadOnlyList<string>? After = null);
 
 public static partial class EdbModel
@@ -42,6 +42,13 @@ public static partial class EdbModel
                 }
             if (openings.Count > 0) all.Add(new("$ " + E2kSections.LineAssigns, "", After: openings));
             if (UserJoints.Count > 0) all.Add(new("$ " + E2kSections.PointAssigns, "", After: UserJoints));
+            // A composite beam's effective width as ETABS works it out: left unsaid beside the beam's other overwrites, ETABS reads the text as one beam each side (DS04, 2026-12-31).
+            var widths = (s4 is null ? [] : Records(s4, 1)).Where(f => EdbEdits.CompositeOverwriteOf(s8, f, false)?.Field("NeffCondition")?.Number == 1)
+                .Select(f => TextLine(["COMPOSITEDATA", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "NEFFPROGCALC", Q("YES")])).ToList();
+            if (widths.Count > 0) all.Add(new("$ COMPOSITE DESIGN OVERWRITES", "?", After: widths));
+            // The dimension lines ETABS draws itself from the grids and stories: ETABS's text leaves them out, and one read from a text stands beside its own.
+            if (s4?.Items is { Count: > EdbDimensionLines.ListIndex })
+                all.AddRange(Records(s4, EdbDimensionLines.ListIndex).Where(d => EdbDimensionLines.Proven(d) && I(d, 6) == 1).Select(d => new TextChange("-", string.Join(" ", EdbDimensionLines.Words(d).Prepend("DIMLINE")))));
             m.TextChanges = all.Count > 0 ? all : null;
         }
 

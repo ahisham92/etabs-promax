@@ -68,11 +68,13 @@ static class FileWordsText
         foreach (var c in (m.TextChanges ?? []).Where(c => c.Kind.StartsWith("$ ", StringComparison.Ordinal)))
         {
             // At the end of its section, before the blank line there. A joint the text has a line of its own for keeps that one.
-            if (text.IndexOf("\r\n" + c.Kind + "\r\n", StringComparison.Ordinal) is not (>= 0 and var at)) { leftOut.Add($"{c.After!.Count} lines of {c.Kind[2..]}"); continue; }
+            if (text.IndexOf("\r\n" + c.Kind + "\r\n", StringComparison.Ordinal) is not (>= 0 and var at)) { if (c.Name != "?") leftOut.Add($"{c.After!.Count} lines of {c.Kind[2..]}"); continue; }
             var end = text.IndexOf("\r\n\r\n", at + 2, StringComparison.Ordinal) is >= 0 and var stop ? stop : text.TrimEnd().Length;
             text = text.Insert(end, "\r\n" + string.Join("\r\n", c.After!));
         }
-        var changes = (m.TextChanges ?? []).Where(c => c.Kind.Length > 0 && c.Kind[0] != '$').GroupBy(c => (c.Kind, c.Name)).ToDictionary(g => g.Key, g => g.ToList());
+        var taken = (m.TextChanges ?? []).Where(c => c.Kind == "-").Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        if (taken.Count > 0) text = string.Join("\r\n", text.Split("\r\n").Where(l => !l.TrimStart().StartsWith(taken.First().Split(' ')[0], StringComparison.Ordinal) || !taken.Contains(string.Join(" ", E2kText.Tokenize(l)))));
+        var changes = (m.TextChanges ?? []).Where(c => c.Kind.Length > 0 && c.Kind[0] is not ('$' or '-')).GroupBy(c => (c.Kind, c.Name)).ToDictionary(g => g.Key, g => g.ToList());
         if (changes.Count == 0) return text;
         var kinds = changes.Keys.Select(k => k.Kind).ToHashSet(StringComparer.Ordinal);
         var given = text.Split("\r\n");
