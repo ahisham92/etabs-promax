@@ -2023,6 +2023,10 @@ public sealed partial class SdbEdits
                 if (at == place) throw Refused($"deleting function {name}, which case {c.Field("Name")?.Text} uses");
                 if (at > place) accel.Add(l.Items[3]);
             }
+        // A matched time history names its target spectrum and its reference history by place too (L418-M2, 2026-12-31).
+        var matched = functions.Where(x => x != f && Is(x, "FUNCSHUNARRAY", 8) && x.Items![3].Number == 8).SelectMany(x => new[] { (x, V: MatchedPart(x)?.Field("Target")), (x, V: MatchedPart(x)?.Field("Reference")) }).ToList();
+        if (matched.Find(m => m.V?.Number == place) is { V: not null } by) throw Refused($"deleting function {name}, which the matched time history {by.x.Field("Name")?.Text} uses");
+        foreach (var (_, v) in matched) if (v?.Number > place) v.Number -= 1;
         foreach (var v in accel) { var b = (byte[])v.Bytes.Clone(); BinaryPrimitives.WriteInt32LittleEndian(b, BinaryPrimitives.ReadInt32LittleEndian(b) - 1); v.Bytes = b; }
         functions.Remove(f);
         Recount("Functions");
