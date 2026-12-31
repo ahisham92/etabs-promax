@@ -44,6 +44,26 @@ static class DesignOverwriteTextTests
             Check(Words(E2kWriter.Write(m).Split('\n'))["CONCRETEDATA B1 Story1 LLRF"] == "0.5", "the Engine's own text changed");
         });
 
+        yield return ("e2k export: the word that puts a code's other values at ETABS's defaults comes before them, as in ETABS's own text (2026-12-31)", () =>
+        {
+            var words = EdbModel.InEtabsOrder("COMPOSITEPREFERENCE", ["MIN%COMPOSITE", "REACTIONFACTOR", "COUNTRY", "OURS", "COMBOSFROM"]);
+            Check(string.Join(" ", words) == "COUNTRY COMBOSFROM REACTIONFACTOR MIN%COMPOSITE OURS", string.Join(" ", words));
+            Check(string.Join(" ", EdbModel.InEtabsOrder("STEELPREFERENCE", ["LLDEFLECTIONLIMIT", "FRAMETYPE"])) == "FRAMETYPE LLDEFLECTIONLIMIT", "the frame type of a steel code");
+            Check(EdbModel.InEtabsOrder("NOTHING", ["B", "A"]) is ["B", "A"], "words of no known line stay as they are");
+        });
+
+        yield return ("e2k export: a Eurocode 3 column's two buckling curves are said in ETABS's own words (DS07 and DS17, 2026-12-31)", () =>
+        {
+            foreach (var code in new[] { "EN 1993-1-1-2005", "EN 1993-1-1-2022" })
+            {
+                var m = Small();
+                m.LineAssigns[0].Tables = new() { ["Steel Frame Design Overwrites - " + code] = [new() { ["UniqueName"] = "1", ["BCurveYY"] = "a0", ["BCurveZZ"] = "b" }] };
+                var left = new List<string>();
+                var words = Words(E2kWriter.Write(m, null, left).Split('\n'));
+                Check(left.Count == 0 && words["STEELDATA B1 Story1 COLUMNCURVEMAJOR"] == "A0" && words["STEELDATA B1 Story1 COLUMNCURVEMINOR"] == "B", string.Join(" | ", left) + string.Join(" | ", words));
+            }
+        });
+
         yield return ("e2k export: an overwrite ETABS's text has no known word for is named with its frame", () =>
         {
             var m = Small();
