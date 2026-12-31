@@ -121,6 +121,29 @@ static class EtabsProof1231Tests
             }
             Check(wrong.Count == 0, $"{wrong.Count}: " + string.Join("\n", wrong.Take(20)));
         });
+        yield return ("etabs proof 1231: new walls of three corners and with a sloped top or bottom are ETABS's own in size, place, axes and corners (CPM_ETABS_WALLS)", () =>
+        {
+            // J0.EDB is the model before the seven walls of W0.EDB.
+            var walls = Environment.GetEnvironmentVariable("CPM_ETABS_WALLS") ?? "";
+            if (!File.Exists(Path.Combine(walls, "J0.EDB"))) { Console.Write("(no folder) "); return; }
+            var to = Path.Combine(Path.GetTempPath(), "cpm-walls-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+            try
+            {
+                var theirs = Path.Combine(walls, "W0.EDB");
+                var r = EdbSave.Save(Path.Combine(walls, "J0.EDB"), EdbSave.Open(theirs), to);
+                Check(r.Written && r.Refused.Count == 0, string.Join("; ", r.Refused));
+                // Where a wall's corners start is the only thing that may differ: the numbers of its joints, and the list each edge is in.
+                static List<string> Of(string file)
+                {
+                    static string N(Value v) => v.Double.ToString("G7", System.Globalization.CultureInfo.InvariantCulture).Replace("-0", "0");
+                    return [.. ProgramModel.Open(file).Section(4).All("Shell").Where(s => int.Parse(s.Field("Name")!.Text) >= 13).Select(s => $"{s.Field("Name")!.Text}: {s.Field("NumPoints")!.Number} corners, kind {s.Field("Kind")!.Number}, "
+                        + string.Join(" ", s.Items!.Skip(20).Take(1).Concat(s.Items!.Skip(22).Take(5)).Select(v => v.Items is { } l ? string.Join(",", l.Select(x => x.Double == 0 ? "0" : N(x))) : N(v))))];
+                }
+                var (ours, own) = (Of(to), Of(theirs));
+                Check(ours.Count == 7 && ours.SequenceEqual(own), "ETABS " + string.Join(" / ", own.Except(ours)) + "\nEngine " + string.Join(" / ", ours.Except(own)));
+            }
+            finally { File.Delete(to); }
+        });
         yield return ("etabs proof 1231: the first overwrites of piers and spandrels on walls with a sloped top or bottom or three corners have ETABS's own sections (CPM_ETABS_WALLS)", () =>
         {
             // Set CPM_ETABS_WALLS to the folder of ER's W1.EDB (seven such walls with their labels) and W2.EDB (their design tables worked out by ETABS 23.2).
@@ -341,7 +364,7 @@ static class EtabsProof1231Tests
                 ("12", "DOF \"FiberPM3\"  FROMSECTION \"No\""), ("11", "MATERIAL \"C30\"  SSCURVE \" \"") })
                 Check(texts[key].Contains(line), $"{key}: {line} is not in\n{texts[key]}");
             var degrading = records["1"].Clone();
-            degrading.Field("Nonlinear")!.Field("Hysteresis")!.Items![11].Bytes = [0, 0, 0, 0, 2, 0, 0, 0]; // Takeda, which no text of ETABS's has shown
+            degrading.Field("Nonlinear")!.Field("Hysteresis")!.Items![11].Bytes = [0, 0, 0, 0, 99, 0, 0, 0]; // a type no list of ETABS's has (Takeda has its words since H1 to H3 of 2026-12-31)
             Check(EdbHingeText.Lines(_ => null, degrading) is null, "a hinge with an unknown word is written");
 
             var m = new StructuralModel { Target = "etabs" };

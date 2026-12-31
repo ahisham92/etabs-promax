@@ -188,7 +188,7 @@ static class EdbExactRefusalTests
             Check(EdbEdits.SteelIUnknown(300, 200, 10, 199, 0.001)!.Contains("almost as wide", StringComparison.Ordinal), "a web of 199 in 200");
             Check(EdbEdits.AngleUnknown(100, 100, 10, 10, 0.001) is null && EdbEdits.AngleUnknown(150, 90, 12, 12, 0.001) is null, "an ordinary angle is refused");
             Check(EdbEdits.AngleUnknown(100, 100, 10, 3.25, 0.001) is null && EdbEdits.AngleUnknown(100, 100, 10, 0.25, 0.001) is not null, "an angle of 10 and 3.25, and one of 10 and 0.25");
-            Check(EdbEdits.AngleUnknown(20, 20, 3, 3, 0.001) is null && EdbEdits.AngleUnknown(22, 22, 3, 3, 0.001)!.Contains("under 30 mm", StringComparison.Ordinal), "an angle of 20, which ETABS made, and of 22");
+            Check(EdbEdits.AngleUnknown(20, 20, 3, 3, 0.001) is null && EdbEdits.AngleUnknown(10, 10, 1, 1, 0.001) is null && EdbEdits.AngleUnknown(9, 9, 1, 1, 0.001)!.Contains("under 10 mm", StringComparison.Ordinal), "an angle of 20 and of 10, which ETABS made, and of 9");
             Check(EdbEdits.TrapezoidUnknown(600, 400, 300, 0.001) is null && EdbEdits.TrapezoidUnknown(0.6, 0.3, 0.4, 1) is null, "an ordinary trapezoid is refused");
             // In metres only the sizes ETABS was seen to make, whatever the rules say.
             Check(EdbEdits.SteelIUnknown(0.5013, 0.2, 0.016, 0.01, 1)!.Contains("not in millimetres", StringComparison.Ordinal), "a metre size ETABS was not seen to make");
@@ -200,7 +200,11 @@ static class EdbExactRefusalTests
             // An inner corner on a slice line that ETABS's running sum puts just past it, on a size ETABS was not seen to make.
             Check(EdbEdits.AngleUnknown(60, 60, 6, 6, 0.001) is null && EdbEdits.AngleUnknown(90, 90, 9, 9, 0.001) is null && EdbEdits.AngleUnknown(90, 137, 9, 9, 0.001)!.Contains("slice lines", StringComparison.Ordinal), "an angle with its corner on a slice line");
             Check(EdbEdits.TrapezoidUnknown(600, 300, 310, 0.001) is null && EdbEdits.TrapezoidUnknown(600, 300, 312, 0.001)!.Contains("close to a rectangle", StringComparison.Ordinal), "300 over 310, which ETABS made, and over 312");
-            Check(EdbEdits.TrapezoidUnknown(600, 300, 3000, 0.001)!.Contains("over 4 times", StringComparison.Ordinal), "300 over 3000");
+            Check(EdbEdits.TrapezoidUnknown(600, 300, 1500, 0.001) is null && EdbEdits.TrapezoidUnknown(600, 200, 3000, 0.001)!.Contains("over 10 times", StringComparison.Ordinal), "300 over 1500, which ETABS made, and 200 over 3000");
+            // As3 of a trapezoid a hair wider at the bottom, ETABS's own values (T3 and T4, 2026-12-31): 5% apart by the last digit of its slice lines.
+            foreach (var (depth, top, bottom, own) in new[] { (500, 300, 300.2, 125041.58745183526), (500, 300, 301, 119107.24108436344), (500, 300, 301.2, 125250.18266527668), (500, 300, 301.5, 119207.7388301533), (500, 300, 303, 119510.79101615668),
+                (500, 300, 304, 125839.16560823127), (400, 400, 400.5, 126914.12113190233), (400, 1000, 1001, 317245.2960107786), (400, 1000, 1008, 334671.28361180663), (600, 150, 150.3, 71416.21918032956), (600, 150, 151, 75250.64045228848) })
+                Check(Math.Abs(EdbEdits.OutlineShearArea(EdbEdits.TrapezoidOutline(depth, top, bottom), true, depth * (top + bottom) * (top * top + bottom * bottom) / 48) / own - 1) < 1e-10, $"As3 of {depth} x {top} / {bottom}");
             Check(EdbEdits.TrapezoidUnknown(2000, 300, 200, 0.001) is not null && EdbEdits.TrapezoidUnknown(4000, 300, 200, 0.001) is not null, "two sizes with ETABS's torsion constant 1e-4 off");
         });
     }

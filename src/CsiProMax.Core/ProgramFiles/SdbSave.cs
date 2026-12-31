@@ -4159,7 +4159,11 @@ public static partial class SdbSave
             else Change("MATERIAL PROPERTIES 01 - GENERAL", plain, r, $"material {name}");
             var temps = Yes(r, "TempDepend") ? AtTemperatures(name) : [];
             if (Yes(r, "TempDepend") && temps.Count == 0) { No($"material {name}, temperature dependent with no temperatures"); continue; }
-            DoMaterial(temps.Count == 0 ? $"material {name}: not temperature dependent" : $"material {name} at {string.Join(", ", temps.Select(t => N(t.Temperature)))} degrees", e => e.SetMaterialTemperatures(name, temps));
+            // Made plain, it has the one set of values the Engine gives it.
+            var own = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var x in both[1].Where(x => x.Table.StartsWith("MATERIAL PROPERTIES 02", StringComparison.OrdinalIgnoreCase) || x.Table.StartsWith("MATERIAL PROPERTIES 03", StringComparison.OrdinalIgnoreCase)))
+                foreach (var (k, v) in x.Row) own.TryAdd(k, v);
+            DoMaterial(temps.Count == 0 ? $"material {name}: not temperature dependent" : $"material {name} at {string.Join(", ", temps.Select(t => N(t.Temperature)))} degrees", e => e.SetMaterialTemperatures(name, temps, own));
         }
 
         // Load cases: a new modal case, other loads in a linear static case, a deleted case.

@@ -15,7 +15,7 @@ public sealed partial class SdbEdits
     /// after the damping record's 48 bytes (DDARRAY@2; its first format, in the older files, ends at the 48). They are 0 and 1 in
     /// a case without it, and 1 and the mode in CD1's CPM-NLD and CPM-LD (SAP2000 26.3 on Ahmed's PC, 2026-12-23). The two ratios go where the two frequencies go, turned over the same way (a period ratio T/Tm is one over the
     /// frequency ratio f/fm), and the coefficients stay what the case had, since they follow from the mode's period, which only the analysis finds.
-    /// A modal history with it is in no save: not proven (docs/NOT-PROVEN.md).
+    /// A modal history's and a direct history's additional modal damping are the same (NPQ10 M1 to M4, 2026-12-31).
     /// </remarks>
     const int DampingKind = 45, DirectDampingKind = 49;
 
@@ -47,8 +47,8 @@ public sealed partial class SdbEdits
 
         /// <summary>The type number the additional modal damping of a direct integration history goes by here: it is kept like a modal
         /// history's (the same block and lists) and has tables of its own. Every direct history of the saves has 0, no such damping, where a
-        /// modal history has its kind, and 100, the frequency SAP2000's form starts with, beside it (W1, W2, W11). No save has it ticked:
-        /// that the same kinds count there is read from the modal ones, and is on the list to check on a PC (2026-12-23).</summary>
+        /// modal history has its kind, and 100, the frequency SAP2000's form starts with, beside it (W1, W2, W11). The same
+        /// kinds count there: every one is in NPQ10's M3 and M4 (2026-12-31).</summary>
         internal const int Additional = 78;
         static string Prefix(int type) => type == 4 ? Spectrum : Direct(type) ? DirectHistory : ModalHistory;
         internal static string InterpolatedTable(int type) => type == Additional ? DirectHistory + "7 - MODAL INTERPOLATED DAMPING" : Prefix(type) + "3 - INTERPOLATED DAMPING";
@@ -115,7 +115,6 @@ public sealed partial class SdbEdits
             if (c.Items![6] is not { Kind: Kind.Raw, Bytes.Length: 13 } six) throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
             six.Bytes = (byte[])six.Bytes.Clone();
             BinaryPrimitives.WriteInt32LittleEndian(six.Bytes.AsSpan(4), place);
-            NotProven($"load case {name}'s additional modal damping: no save has one");
         }
         disp.Bytes = (byte[])disp.Bytes.Clone();
         block.Bytes = (byte[])block.Bytes.Clone();
@@ -125,8 +124,10 @@ public sealed partial class SdbEdits
         int ProportionalKind() => damping.Proportional is { Period1: > 0 } by ? by.ByFrequency ? 3 : 2 : 1;
         if (damping.Proportional is { } p)
         {
-            // By ratios SAP2000 leaves the coefficients the case had (CD1, 2026-12-23), and shows none.
+            // By ratios SAP2000 leaves a direct history's coefficients as the case had them (CD1, 2026-12-23), and makes a modal one's 0
+            // (NPQ10 M1 to M4, 2026-12-31); it shows neither.
             if (p.RatioMode == 0) { Put(0, p.Mass); Put(8, p.Stiffness); }
+            else if (!direct) { Put(0, 0); Put(8, 0); }
             if (p.Period1 > 0) { Put(16, 1 / p.Period1); Put(24, 1 / p.Period2); Put(32, p.Damping1); Put(40, p.Damping2); }
         }
         else { Put(0, 0); Put(8, 0); }
@@ -136,7 +137,8 @@ public sealed partial class SdbEdits
             if (record.Items is not [_, _, _]) throw Refused($"load case {name}'s damping as a ratio of a mode's period, which came with SAP2000 26");
             (record.Items[1].Number, record.Items[2].Number) = (1, ratio.RatioMode);
         }
-        else if (record.Items is [_, { Number: not 0 }, _]) (record.Items[1].Number, record.Items[2].Number) = (0, 1);
+        // Interpolated damping leaves the ratio's mark and mode where they are (NPQ10 M3 and M4, 2026-12-31).
+        else if (damping.Interpolated.Count == 0 && record.Items is [_, { Number: not 0 }, _]) (record.Items[1].Number, record.Items[2].Number) = (0, 1);
         if (direct) return;
         void Fill(string list, string count, string cls, int items, Action<Value, int> set)
         {
@@ -147,9 +149,19 @@ public sealed partial class SdbEdits
         }
         var modes = damping.Overrides.OrderBy(x => x.Mode).ToList();
         var frequencies = damping.Interpolated.OrderBy(x => x.Frequency).ToList();
-        // The number before the mode is 12 in both saves.
-        Fill("Modes", "NumModes", "MDARRAY", modes.Count, (r, i) => { r.Items![0].Number = 12; r.Field("Mode")!.Number = modes[i].Mode; SetDouble(r.Field("Damping")!, modes[i].Damping); });
+        Fill("Modes", "NumModes", "MDARRAY", modes.Count, (r, i) => { r.Field("Mode")!.Number = modes[i].Mode; SetDouble(r.Field("Damping")!, modes[i].Damping); });
         Fill("Frequencies", "NumFrequencies", "FDARRAY", frequencies.Count, (r, i) => { SetDouble(r.Field("Frequency")!, frequencies[i].Frequency); SetDouble(r.Field("Damping")!, frequencies[i].Damping); });
+        OverridePlaces();
+    }
+
+    /// <summary>The number before the mode of each damping override is the place of the case it belongs to (W2's twelfth case has 12, W3's
+    /// ninth 9, NPQ10's seventh 7), so it follows the case. The Engine wrote 12 for every case until 2026-12-31.</summary>
+    void OverridePlaces()
+    {
+        var cases = List("LoadCases");
+        for (var i = 0; i < cases.Count; i++)
+            foreach (var r in cases[i].Field("TargetForce")?.Field("Modes")?.Items ?? [])
+                if (r.Items is [{ Number: var n } first, ..] && n != i + 1) first.Number = i + 1;
     }
 
     /// <summary>Starts a case from the end of another (W1: ACC-FNA from CPM-FNA and ACC-NLD from CPM-NLD, the case's place from 1; null for

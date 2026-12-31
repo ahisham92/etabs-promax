@@ -5986,7 +5986,7 @@ const infoDesc = {
   "Joint Offsets": "The offsets of the object's ends from its joints.",
   "Transform Frame Stiffness": "Indicates if the frame's stiffness is transformed for its offsets from the centroid.", "TC Limits": "The tension and compression limits of the frame object.", "End Releases": "The end releases and partial fixity springs of the frame object.", "Material Overwrites": "A material that overwrites the section's for this object.",
   "Transform Stiffness for Offsets": "Indicates if the stiffness is transformed for the joint offsets.",
-  "Thickness Overwrites": "A thickness that overwrites the section's for this object.",
+  "Thickness Overwrites": "A thickness that overwrites the section's for this object.", "Joints": "The joint objects and their thickness overwrites at the corners of the shell object.",
   "Springs": "The spring property assigned to the object.",
   "Area Mass": "Additional mass per unit area assigned to the shell object.",
   "Line Mass": "Additional mass per unit length assigned to the frame object.",
@@ -6235,6 +6235,9 @@ const infoGroups = groups => { const all = ["All"].concat(groups.filter(g => !/^
 const infoAngle = a => Math.abs(+a || 0) < 1e-6 ? "Default" : infoNum(a);
 function infoModifiers(now, keys) {
   const m = now.modifiers || {};
+  // A shell's are named "Membrane F11 Modifier" and the row itself names the ones changed (CLICKS2 L2, ETABS 23.2, 2026-12-31).
+  const shell = {F11MOD: "Membrane F11", F22MOD: "Membrane F22", F12MOD: "Membrane F12", M11MOD: "Bending M11", M22MOD: "Bending M22", M12MOD: "Bending M12", V13MOD: "Shear V13", V23MOD: "Shear V23", MMOD: "Mass", WMOD: "Weight"};
+  if (program === "etabs" && keys.includes("F11MOD")) return pr("Property Modifiers", keys.filter(k => (m[k] ?? 1) !== 1).map(k => shell[k].replace(/^.* /, "")).join(", ") || "None", keys.map(k => pr(shell[k] + (/^[MW]MOD$/.test(k) ? "" : " Modifier"), m[k] ?? 1, null, {key: "mod:" + k, type: "num"})));
   return pr("Property Modifiers", keys.every(k => (m[k] ?? 1) === 1) ? "None" : "Modified", keys.map(k => pr(({AMOD: "Area", A2MOD: "As2", A3MOD: "As3", JMOD: "Torsion", I2MOD: "I22", I3MOD: "I33"})[k] || modTitle[k] || k, m[k] ?? 1, null, {key: "mod:" + k, type: "num"})));
 }
 const infoTable = (now, t) => ((now.tables || {})[t] || []);
@@ -6313,20 +6316,22 @@ function infoOverwrites(o, L, now) {
       const page = w.closest(".ipage").dataset.page, foot = d.querySelector(".pgdesc"); d.querySelectorAll(".odata .itabs button").forEach(b => b.addEventListener("click", () => { const on = b.dataset.page === page, h = foot.offsetHeight + 4; if (on === (foot.style.display === "none")) return; if (on) pg.style.height = pg.offsetHeight + h + "px"; foot.style.display = on ? "none" : ""; }));
       const draw = () => { const top = w.scrollTop; w.innerHTML = etgOverGrid(items, at, st); w.scrollTop = top; box.textContent = (st.cur || items.find(x => x.tab === at) || {}).d || (st.cur || {}).label || "";
         w.querySelectorAll("tr[data-i]").forEach(tr => tr.addEventListener("click", () => { st.cur = items[+tr.dataset.i]; box.textContent = st.cur.d || st.cur.label; }));
-        w.querySelectorAll("[data-v]").forEach(b => b.onchange = () => { const i = +b.dataset.v; etgOverPut(items[i], b.value, was[i], st.red, m => formError(d, m)); draw(); }); };
+        w.querySelectorAll("[data-v]").forEach(b => b.onchange = () => { const i = +b.dataset.v; etgOverPut(items[i], b.value, was[i], st.red, m => formError(d, m), {items, was}); draw(); }); };
       d.querySelectorAll("[data-ot]").forEach(b => b.onclick = () => { at = +b.dataset.ot; st.cur = null; d.querySelectorAll("[data-ot]").forEach(x => x.classList.toggle("on", x === b)); draw(); }); draw(); }};
 }
-function infoShellRows(o, L, now) {
+function infoShellRows(o, L, now, cornerNames = []) {
   const w = now.words || {}, T = "Area Assignments - ", rows = t => infoTable(now, T + t), one = t => rows(t)[0] || {}, etabs = program === "etabs", wall = o.kind === "wall", DS = etDU("secLen"), DM = infoMass("massArea");
   const sections = L.defs.shell_sections.map(s => s.name), diaphs = L.sd ? L.sd.diaphragms.map(x => x.name) : [], sp = L.pd.springs.filter(x => x.kind === "area").map(x => x.name), mats = (L.defs.materials || []).map(m => m.name);
   const ins = one("Insertion Point"), cp = String(ins.CardinalPt || w.CARDINALPOINT || "Middle"), tr = ins.Transform ?? w.TRANSFORMSTIFFNESSFOROFFSETS;
   const offs = rows("Insertion Point").filter(r => r.PointNumber && [1, 2, 3].some(k => +r["Offset" + k])), thick = rows("Thickness Overwrites").filter(r => +r.Thickness > 0);
   const edge = rows("Edge Releases"), freed = r => ["InShear", "DirForce", "OutShear", "Bending", "Twisting"].filter(k => infoYes(r["R" + k]));
   const m = one(wall ? "Wall Auto Mesh Options" : "Floor Auto Mesh Options"), said = {DEFAULT: "Default", AUTOMESH: wall ? w.MESHVERT ? "Mesh Object" : "Auto Rectangular" : "Auto Cookie Cut", NOAUTOMESH: "No Auto Meshing", MESHN1XN2: "Mesh Object Into"}, mesh = m.MeshOption || said[String(w.OBJMESHTYPE || "DEFAULT").toUpperCase()] || "Default";
+  const deckOf = () => mesh === "Default" && (L.defs.shell_sections.find(s => s.name === o.section) || {}).kind === "deck";
   const at = String(w.MESHAT || "").split(","), meshKids = [["Mesh Object Into", m.N1 || w.MESHFLOORN1 ? `${m.N1 || w.MESHFLOORN1} by ${m.N2 || w.MESHFLOORN2}` : ""], ["Mesh Object", m.Nv || w.MESHVERT ? `${m.Nv || w.MESHVERT} Vertical and ${m.Nh || w.MESHHORIZ} Horizontal` : ""]].filter(x => x[0] === mesh).map(x => pr(x[0], x[1], null, null, infoRo));
   if (mesh === "Auto Cookie Cut") for (const [n, k, word] of [["Mesh at Beams and Other Meshing Lines", "AtBeams", "BEAMS"], ["Mesh at Vertical/Inclined Wall Edges", "AtWalls", "WALLS"], ["Mesh at Visible Grids", "AtGrids", "GRIDS"]]) meshKids.push(pr(n, (m.MeshOption ? infoYes(m[k]) : at.includes(word)) ? "Yes" : "No", null, null, infoRo));
   if (mesh === "Auto Cookie Cut") { const z = m.MeshOption ? infoYes(m.Submesh) && m.SubmeshSize : w.MAXMESHSIZE; meshKids.push(pr("Maximum Element Size", z ? infoNum(DS.show(+z)) : "None", null, null, {unit: DS.label, ro: true})); }
-  meshKids.push(pr("Add Restraints on Edge", infoYes(m.Restraints ?? w.ADDRESTRAINT) ? "Yes" : "No", null, null, infoRo));
+  if (etabs && !wall) meshKids.unshift(pr("Floor Meshing Type", etabs && deckOf() ? "Auto Cookie Cut" : mesh, null, null, infoRo));
+  meshKids.push(pr(etabs && !wall ? "Add Restraint" : "Add Restraints on Edge", infoYes(m.Restraints ?? w.ADDRESTRAINT) ? "Yes" : "No", null, null, infoRo));
   // An opening has fewer rows (picture Opening-1).
   const con = one("Auto Edge Constraints").Constraint, labels = k => infoPick(k, ["None"].concat(((L.sd || {})[k + "s"] || []).map(x => x.name))), steel = one("Wall Hinge Reinforcement");
   const hole = etabs && now.opening;
@@ -6341,7 +6346,9 @@ function infoShellRows(o, L, now) {
     pr("Cardinal Point", cp[0].toUpperCase() + cp.slice(1).toLowerCase(), null, infoPick("cp", ["Top", "Middle", "Bottom"])),
     pr("Joint Offsets", offs.length ? "Yes" : "None", o.pts.map((_, i) => { const r = offs.find(x => +x.PointNumber === i + 1) || {}; return pr("Joint " + (i + 1), [1, 2, 3].map(k => infoNum(DS.show(+r["Offset" + k] || 0))).join("; ") + " " + DS.label, null, null, infoRo); }), null, {form: "aInsertion"}),
     etabs ? pr("Transform Stiffness for Offsets", infoYes(tr) ? "Yes" : "No", null, infoYesNo("tr")) : null,
-    pr("Thickness Overwrites", thick.length ? "Yes" : "None", o.pts.map((_, i) => { const r = thick.find(x => +x.PointNumber === i + 1); return pr("Joint " + (i + 1), r ? infoNum(DS.show(+r.Thickness)) + " " + DS.label : "None", null, null, infoRo); }), null, {form: "aThickness"}),
+    etabs ? pr("Thickness Overwrites", thick.length ? "Yes" : "None", [pr("Thickness Type", thick.length ? "User Thickness Overwrites" : "From Section Property", null, null, infoRo),
+      thick.length ? pr("Joints", String(thick.length), o.pts.map((_, i) => { const r = thick.find(x => +x.PointNumber === i + 1), n = String(cornerNames[i] || "").replace(/@.*$/, ""); return pr("Joint " + (i + 1) + (n ? ": " + n : ""), infoNum(DS.show(r ? +r.Thickness : 0)) + " " + DS.label, null, null, infoRo); }), null, {form: "aThickness"}) : null].filter(Boolean), null, {form: "aThickness"})
+    : pr("Thickness Overwrites", thick.length ? "Yes" : "None", o.pts.map((_, i) => { const r = thick.find(x => +x.PointNumber === i + 1); return pr("Joint " + (i + 1), r ? infoNum(DS.show(+r.Thickness)) + " " + DS.label : "None", null, null, infoRo); }), null, {form: "aThickness"}),
     hole ? null : pr("Springs", now.spring || "None", null, infoPick("spring", ["None"].concat(sp))),
     hole ? null : pr("Area Mass", infoNum(DM.show(+one("Additional Mass").AddedMass || 0)), null, {key: "mass", type: "num"}, {unit: DM.label}),
     wall && etabs && !hole ? pr("Pier", now.pier || "None", null, labels("pier")) : null, wall && etabs && !hole ? pr("Spandrel", now.spandrel || "None", null, labels("spandrel")) : null,
@@ -6670,7 +6677,7 @@ async function infoWindow(id, given) {
   if (!sap) {
     const labels = ends.map((q, i) => { const n = pointAt.get(key(q[0], q[1], q[2])); return n !== undefined ? String(n) : given && now && Object.keys(now.joints || {}).length === ends.length ? Object.keys(now.joints)[i] : ""; }); // an opening's own corners are no joints of the drawing
     geo = infoGeometry(o, now, ends, labels);
-    if (live) asg = o.type === "f" ? infoFrameRows(o, L, now) : infoShellRows(o, L, now);
+    if (live) asg = o.type === "f" ? infoFrameRows(o, L, now) : infoShellRows(o, L, now, labels);
   }
   const link = o.other === "link" && program === "etabs";
   let linkGuid = "";
@@ -6699,7 +6706,7 @@ async function infoWindow(id, given) {
   const deck = !!d && o.type === "a" && (d.shell_sections.find(s => s.name === o.section) || {}).kind === "deck";
   const w = infoDialog({title: infoTitle(o, deck, now && now.opening), width: sap ? extra.length > 1 ? 520 : 400 : over ? 938 : 500, desc: link ? infoDescLink : o.type === "f" && !sap ? infoDescFrame : null, save: over && over.save,
     id: sap ? [["Label", label], ["GUID", guid]] : [["Story", link ? infoLinkStory(o) : story], ["Label", link ? "N.A." : label], link ? ["Unique Name", live ? now.unique_name : o.name, window.cpmLive ? "unique" : ""] : ["Unique Name", live ? now.unique_name : o.name, "unique"], ["GUID", linkGuid || (live && now.guid) || guid]],
-    tabs: [[sap ? "Location" : "Geometry", geo], ["Assignments", asg], ...(link ? [] : [["Loads", etabsLoads(loadGrid(loads))]]), ...(over ? over.tabs : [])], extra,
+    tabs: [[sap ? "Location" : "Geometry", geo], ["Assignments", asg], ...(link ? [] : [["Loads", etabsLoads(loadGrid(loads))]]), ...(over ? over.tabs : o.type === "a" && live && now.opening && program === "etabs" ? [["Design", ""]] : [])], extra,
     form: (key, then) => infoForm(key, then, () => { if (o.id) sel.add(o.id); }, () => { const i = frames.findIndex(x => x.name === o.name), k = areas.findIndex(x => x.name === o.name); return given && k < 0 ? infoWindow(0, given) : infoWindow(o.type === "f" ? i + 1 : k + frames.length + 1); }),
     apply: link && window.cpmLive ? c => applyInfoLink(o, c) : live ? c => applyInfo(o.name, o.type, c, L) : null});
   if (over) over.wire(w);
@@ -8862,9 +8869,11 @@ function etgOverComposite(table, def, make, rows, owns) {
   const user = v => v !== "User Defined" && v !== "Varies", N = {uses: []};
   // Rows of the form that ETABS's table has no column for: shown as they stand, not to be changed here.
   const fixed = (tab, label, v) => out.push({k: "~" + label, tab, label, v, own: v, user: false, off: () => true, d: label});
+  const axial = g => g("AxialForce") !== "Yes" && g("AxialForce") !== "Varies"; // the axial lengths are the user's only then (pictures of 2026-12-31)
   add(0, "ResDepth", "Restrict Beam Depth?", {start: "No", d: "Toggle to limit beam depth considered in an auto select section list."}); add(0, "MaxDepth", "Maximum Depth", {start: "", off: g => g("ResDepth") !== "Yes"}); add(0, "MinDepth", "Minimum Depth", {start: "0", off: g => g("ResDepth") !== "Yes"});
   add(0, "ResWidth", "Restrict Beam Width?", {start: "No"}); add(0, "MaxWidth", "Maximum Width", {start: "", off: g => g("ResWidth") !== "Yes"}); add(0, "MinWidth", "Minimum Width", {start: "0", off: g => g("ResWidth") !== "Yes"});
-  if (aisc) { fixed(0, "Consider Axial Force?", "No"); fixed(0, "Magnify Moments?", "Yes"); }
+  add(0, "AxialForce", "Consider Axial Force?", {start: "No", choices: ["Yes", "No"], d: "Toggle for considering axial force when checking the strength of the beam."});
+  add(0, "MagnifyMoments", "Magnify Moments?", {start: "Yes", choices: ["Yes", "No"], off: axial, d: "Toggle for moment magnification to account for p-delta when axial forces are considered."});
   add(0, "Shored", "Shored Construction?", {start: S("No"), choices: ["No", "Yes"]}); add(0, "BeamFy", "Beam Fy"); add(0, "BeamFu", "Beam Fu");
   // One item of the form for the table's two: a cover plate or a bottom tee.
   if (has.has("CoverPlate")) { used.add("CoverPlate"); used.add("BottomTee"); const of = r => r.CoverPlate === "Yes" ? "Cover Plate" : r.BottomTee === "Yes" ? "Bottom Tee" : "None", vs = [...new Set(rows.map(of))];
@@ -8877,14 +8886,20 @@ function etgOverComposite(table, def, make, rows, owns) {
     add(tab, phi, "Cb Factor", {start: "0", d: `Unitless factor used in determining allowable bending capacity, Cb, for ${tab === 1 ? "construction" : "service"} load combinations. Specifying 0 in the overwrites means that this value is program calculated.`});
     add(tab, m, "Unbraced Length Lb Method", {d: `This item defines how the unbraced length Lb is calculated. Lb is the length between points that are braced against displacement of the compression flange or braced against twist of the cross-section ${when}.`});
     for (const [f, l, part] of [["nPtBraces" + c, "No. Point Braces", "Point"], ["nUnifBraces" + c, "No. Uniform Braces", "Uniform"]]) add(tab, f, l, {start: "0", rowsOf: `Composite Beam ${t} Bracing - ${part}`, show: g => g(m) === "Bracing Specified", d: `The number of user-specified ${part.toLowerCase()} braces ${tab === 1 ? "for construction" : "for service condition"}. Clicking in this box opens the ${part} Braces dialog box where you specify the ${part.toLowerCase()} braces.`});
-    // Length Specified is in no picture: the table's own three items.
-    add(tab, isAbs, "Absolute Length Lb?", {start: "No", show: g => g(m) === "Length Specified"}); add(tab, abs, "Unbraced Length Lb", {start: "", show: g => g(m) === "Length Specified" && g(isAbs) === "Yes"}); add(tab, rel, "Unbraced Length Lb Ratio", {start: "", show: g => g(m) === "Length Specified" && g(isAbs) !== "Yes"});
-    if (aisc) for (const x of ["Lx", "Ly", "Lz"]) out.push({k: "~" + x + c, tab, label: `Unbraced Length ${x} Method`, v: etgPD, own: etgPD, user: false, off: () => true, d: `Unbraced Length ${x} Method`});
+    // Length Specified as pictured on 2026-12-31: the length and the ratio both stand there, the one not in use greyed.
+    const long = (x, how, isA, len, ratio, d, off) => { const on = g => g(how) === "Length Specified"; add(tab, isA, `Absolute Length ${x}?`, {start: "No", choices: ["Yes", "No"], show: on, off});
+      add(tab, len, `Unbraced Length ${x} Value`, {start: "", show: on, off: g => !!(off && off(g)) || g(isA) !== "Yes", d}); add(tab, ratio, `Unbraced Length ${x} Ratio`, {start: "1", show: on, off: g => !!(off && off(g)) || g(isA) === "Yes", d}); };
+    long("Lb", m, isAbs, abs, rel);
+    const cond = tab === 1 ? "construction condition axial loads" : "service condition axial loads", most = "maximum unbraced length of the beam for ", about = {Lx: "buckling about the strong axis", Ly: "buckling about the weak axis", Lz: "constrained-axis torsional buckling about the longitudinal axis"};
+    for (const x of ["Lx", "Ly", "Lz"]) { add(tab, x + "Method" + c, `Unbraced Length ${x} Method`, {choices: [etgPD, "Length Specified"], off: axial, d: `This item defines how the unbraced length ${x} is calculated. ${x} is the ${most}${about[x]} for ${cond}.`});
+      long(x, x + "Method" + c, `Is${x}${c}Abs`, `ABS${x}${c}`, `REL${x}${c}`, `Maximum unbraced length of the beam for ${about[x]} for ${cond}.`, axial); }
   }
   for (const [side, w] of [["Left", "Left"], ["Right", "Right"]]) {
     add(3, `Deck${side}Cond`, `Deck ID ${w} ${side === "Left" ? "Determination" : "Determniation"}`, {d: `Toggle specifying how the Deck ID on the ${side.toLowerCase()} side of beam is determined.`}); const dk = add(3, `Deck${side}`, `Deck ID ${w}`, {start: "", off: g => user(g(`Deck${side}Cond`))}); if (dk) dk.decks = true;
     add(3, `DeckDir${side}Cond`, `Deck Direction ${w} Determination`); add(3, `DeckDir${side}`, `Deck Direction ${w}`, {start: "", off: g => user(g(`DeckDir${side}Cond`))});
-    add(3, `Deck${side}WidthCond`, `b-eff ${w} Determination`, {choices: [etgPD, "User Defined"]}); if (has.has(`Deck${side}WidthCond`)) fixed(3, `b-eff ${w}, ${etDU("secLen").label}`, ""); add(3, `DeckWidth${side}`, `Deck Width ${w}`, {start: "", off: g => user(g(`Deck${side}WidthCond`))});
+    // ETABS's form keeps b-eff and shows Deck Width grey whatever else is picked (WF, WG and WI, 2026-12-31); one an earlier version kept is still shown.
+    add(3, `BEff${side}Cond`, `b-eff ${w} Determination`, {choices: [etgPD, "User Defined"], d: `Toggle specifying how the effective width of the concrete slab on the ${side.toLowerCase()} side of the beam is determined.`}); add(3, `BEff${side}`, `b-eff ${w}`, {start: "0", off: g => user(g(`BEff${side}Cond`))});
+    used.add(`Deck${side}WidthCond`); add(3, `DeckWidth${side}`, `Deck Width ${w}`, {start: "0", off: () => true});
   }
   const bt = add(4, "BeamType", "Beam Type", {start: S("Composite"), words: v => v === "Composite" ? "Composite as required" : v, d: "Type of beam design. \"NonComposite w studs\" is short for not composite with minimum shear studs. \"NonComposite w/o studs\" is short for not composite without shear studs. \"Force Composite\" is short for always design with composite action."});
   if (bt) bt.choices = bt.choices.filter(c => c !== etgPD);
@@ -8898,17 +8913,23 @@ function etgOverComposite(table, def, make, rows, owns) {
   for (const [k, l] of [["PCDLLimitAbs", "PreComp DL Limit"], ["SDLLLimitAbs", "Super DL+LL Limit"], ["LLLimitAbs", "Live Load Limit"], ["NetLimitAbs", "Total–Camber Limit"]]) add(5, k, l + ", abs", {start: "0", off: ab});
   add(5, "CalculateCamber", "Calculate Camber?", {start: S("Yes"), choices: ["No", "Yes"]}); add(5, "FixedCamber", "Fixed Camber", {start: "0", off: g => g("CalculateCamber") !== "No"});
   // Vibration: the rows of Walking as pictured; the other criteria's own items are the table's, by its words.
-  const crit = g => { const v = g("VibCriterion"); return v === etgPD ? "Walking" : v; }, on = (...c) => ({show: g => c.includes(crit(g))}), W = on("Walking", "Running", "None", "Varies"), all = {show: g => crit(g) !== "None"}, F = {D: etDU("absLen")}, A = {D: etDU("forceArea")};
-  add(6, "VibCriterion", "Vibration Criterion", {start: S("Walking"), d: "Vibration criterion to be considered in the design."}); add(6, "OccCategory", "Occupancy Category", {start: S("Paper Office"), ...W}); add(6, "DampingRatio", "Damping Ratio", {start: S("0.025"), ...all});
-  add(6, "ActivityType", "Activity Type", on("Rythmic")); add(6, "AffectedOccCategory", "Affected Occupancy Category", on("Rythmic")); add(6, "EqOrUseCAtegory", "Equipment or Use Category", on("Sensitive Equipment")); add(6, "TypeOfWalking", "Walking Speed", on("Sensitive Equipment")); add(6, "VibVelocityLimit", "Vibrational Velocity Limit (mips)", on("Sensitive Equipment"));
-  add(6, "BayFreq", "Bay Frequency, cyc/sec", {start: "0", ...all}); add(6, "DrivingForce", "Driving Force, P0", {start: S("65"), ...W, noUnit: true});
-  add(6, "BjCond", "Bj Determination", all); add(6, "Bj", "Effective Beam Panel Width, Bj", {start: "0", ...all, ...F, off: g => user(g("BjCond"))}); add(6, "BgCond", "Bg Determination", all); add(6, "Bg", "Effective Girder Panel Width, Bg", {start: "0", ...all, ...F, off: g => user(g("BgCond"))});
-  add(6, "WalkAccelLimit", "Acceleration Limit, a0/g", {start: S("0.005"), ...W}); add(6, "RhythmicAccelLimit", "Rhythmic Acceleration Limit, a0/g", on("Rythmic"));
-  for (const k of ["UStepFreq", "LStepFreq", "NumFreqChecked"]) add(6, k, (def.fields.find(f => f[0] === k) || [])[1], on("Rythmic")); for (const k of ["f_L", "f_U", "fStep", "YFactor", "ModeShapeFactor"]) add(6, k, (def.fields.find(f => f[0] === k) || [])[1], on("Sensitive Equipment"));
+  const crit = g => { const v = g("VibCriterion"); return v === etgPD ? "Walking" : v; }, on = (...c) => ({show: g => c.includes(crit(g))}), W = on("Walking", "Running", "Varies"), R = on("Rythmic"), E = on("Sensitive Equipment"), all = {show: g => crit(g) !== "None"}, F = {D: etDU("absLen")}, A = {D: etDU("forceArea")};
   const psf = n => S(String(+sapConv(n * 0.04788026, {f: "kN", l: "m"}, hmU(), 1, -2, 0).toPrecision(9))); // 4 and 11 lb/ft², pictured as 0.192 and 0.527 kN/m²
+  // Another criterion brings its own values, red as the form shows them (pictures of each criterion, 2026-12-31).
+  const own = {Walking: {OccCategory: "Paper Office", DampingRatio: "0.025", WalkAccelLimit: "0.005", AddLLLoad: psf(11)}, Running: {OccCategory: "Exercise Room", DampingRatio: "0.02", WalkAccelLimit: "0.02", AddLLLoad: "0"}, Rythmic: {DampingRatio: "0.06", AddLLLoad: "0"}, "Sensitive Equipment": {DampingRatio: "0.03", AddLLLoad: "0"}};
+  const vib = add(6, "VibCriterion", "Vibration Criterion", {start: S("Walking"), words: v => v === "Rythmic" ? "Rhythmic" : v, brings: v => aisc && own[v], d: "Vibration criterion to be considered in the design."});
+  if (vib && vib.choices) vib.choices = ["Walking", "Running", "Rythmic", "Sensitive Equipment", "None"].filter(c => vib.choices.includes(c));
+  add(6, "OccCategory", "Occupancy Category", {start: S("Paper Office"), ...W}); add(6, "ActivityType", "Rhythmic Activity Type", {start: S("Aerobics"), ...R}); add(6, "AffectedOccCategory", "Affected Occupancy Category", {start: S("Office or Residential"), ...R});
+  add(6, "EqOrUseCAtegory", "Equipment Or Use Category", {start: S("Computer System"), ...E}); add(6, "TypeOfWalking", "Walking Speed", {show: g => crit(g) === "Sensitive Equipment" && !aisc}); add(6, "VibVelocityLimit", "Vibrational Velocity Limit (mips)", {start: S("8000"), ...E});
+  add(6, "DampingRatio", "Damping Ratio", {start: S("0.025"), ...all}); add(6, "BayFreq", "Bay Frequency, cyc/sec", {start: "0", ...all});
+  for (const [k, l, v] of [["fStep", "f step, cyc/sec", "1.25"], ["f_L", "f_L, cyc/sec", "6"], ["f_U", "f_U, cyc/sec", "8"], ["YFactor", "γ", "0.1"], ["ModeShapeFactor", "ϕ Mode Shape Factor", "1"]]) add(6, k, l, {start: S(v), ...E, noUnit: true});
+  const force = add(6, "DrivingForce", "Driving Force, P0", {start: S("65"), ...W, noUnit: true}); if (force) { force.labelOf = g => crit(g) === "Running" ? "Body Weight, Q" : "Driving Force, P0"; force.ownOf = g => aisc && crit(g) === "Running" ? "168" : null; }
+  add(6, "BjCond", "Bj Determination", W); add(6, "Bj", "Effective Beam Panel Width, Bj", {start: "0", ...W, ...F, off: g => user(g("BjCond"))}); add(6, "BgCond", "Bg Determination", W); add(6, "Bg", "Effective Girder Panel Width, Bg", {start: "0", ...W, ...F, off: g => user(g("BgCond"))});
+  add(6, "WalkAccelLimit", "Acceleration Limit, a0/g", {start: S("0.005"), ...W}); add(6, "RhythmicAccelLimit", "Acceleration Limit, a0/g", {start: S("0.005"), ...R});
+  for (const [k, l, v] of [["UStepFreq", "Upper Step Frequency, cyc/sec", "2.75"], ["LStepFreq", "Lower Step Frequency, cyc/sec", "2"], ["NumFreqChecked", "Number Frequencies Checked", "16"]]) add(6, k, l, {start: S(v), ...R, noUnit: true});
   add(6, "AddDLLoad", "Additional Dead Load", {start: psf(4), ...all, ...A}); add(6, "AddLLLoad", "Additional Live Load", {start: psf(11), ...all, ...A}); add(6, "ColateralLoad", "Additional Colateral Load", {start: "0", ...all, ...A});
-  add(6, "FloorLengthCond", "Floor Length Determination", all); add(6, "FloorLength", "Floor Length", {start: "", ...all, ...F, off: g => user(g("FloorLengthCond"))}); add(6, "FloorWidthCond", "Floor Width Determination", all); add(6, "FloorWidth", "Floor Width", {start: "", ...all, ...F, off: g => user(g("FloorWidthCond"))});
-  add(6, "CompSteelGirder", "Comp. Steel Girder", {start: "Yes", ...all}); add(6, "FreeEdgeCond", "Free Edge Determination", all); add(6, "FreeEdge", "Free Edge", {start: "", ...all, off: g => user(g("FreeEdgeCond"))});
+  add(6, "FloorLengthCond", "Floor Length Determination", all); add(6, "FloorLength", "Floor Length", {start: "0", ...all, ...F, off: g => user(g("FloorLengthCond"))}); add(6, "FloorWidthCond", "Floor Width Determination", all); add(6, "FloorWidth", "Floor Width", {start: "0", ...all, ...F, off: g => user(g("FloorWidthCond"))});
+  add(6, "CompSteelGirder", "Comp. Steel Girder", {start: "Yes", ...all}); add(6, "FreeEdgeCond", "Free Edge Determination", all); add(6, "FreeEdge", "Free Edge", {start: "Yes", ...all, off: g => user(g("FreeEdgeCond"))});
   // What another code's table has beside these goes on the Beam tab, by the table's words; Design Section and Damp3 are not in the form.
   for (const [k, l] of def.fields) if (!used.has(k) && !/^(DesignSect|Damp3)$/.test(k)) add(0, k, l);
   // Items unset that the file or the pictures give no value for stay blank where they are greyed, never a made up number.
@@ -8917,10 +8938,10 @@ function etgOverComposite(table, def, make, rows, owns) {
 // The grid of one tab. ro: the Information form's Design Overwrites tab, nothing to change.
 function etgOverGrid(items, tab, st, ro) {
   const g = k => (items.find(x => x.k === k) || {}).v, list = items.filter(x => x.tab === tab && (!x.show || x.show(g))), two = list.length >= 10;
-  return `<table class="etgG"><thead><tr><th></th><th>Item</th><th>Value</th></tr></thead><tbody>${list.map((x, i) => { const n = items.indexOf(x), off = !!(x.off && x.off(g)), col = st.red && st.red.has(x) ? "r" : x.user ? "k" : "b", w = x.words || (v => v), text = x.v === etgPD || x.v === "Varies" ? x.v : x.choices ? w(x.v) : etgOverShow(x, x.v);
+  return `<table class="etgG"><thead><tr><th></th><th>Item</th><th>Value</th></tr></thead><tbody>${list.map((x, i) => { const n = items.indexOf(x), off = !!(x.off && x.off(g)), col = st.red && st.red.has(x) ? "r" : x.user ? "k" : "b", w = x.words || (v => v), val = !x.user && x.ownOf && x.ownOf(g) || x.v, text = val === etgPD || val === "Varies" ? val : x.choices ? w(val) : etgOverShow(x, val);
     const cs = x.choices && [...new Set([...(x.v === "Varies" ? ["Varies"] : []), ...x.choices, ...(x.v && x.v !== "Varies" ? [x.v] : [])])];
     const cell = ro || off || x.rowsOf ? `<span ${x.rowsOf && !ro && !off ? `data-rows="${n}" style="display:block"` : ""}>${esc(text)}</span>` : cs ? `<select data-v="${n}">${opts(cs.map(c => [c, w(c)]), x.v)}</select>` : `<input data-v="${n}" value="${esc(text)}">`;
-    return `<tr data-i="${n}" class="${off ? "off" : ""} ${st.picked && st.picked.has(x) ? "sel" : ""}"><td class="n">${st.cur === x ? "&#9654; " : ""}${two ? String(i + 1).padStart(2, "0") : i + 1}</td><td class="l">${esc(x.label)}</td><td class="v ${off && !/^(DL|SDLandLL|LL|Total|Camber)Abs$|^(ConnectionType|RelHingeDistL|RelHingeDistR|RelYcYLMParam)$/.test(x.k) ? "" : col}">${cell}</td></tr>`; }).join("")}</tbody></table>`;
+    return `<tr data-i="${n}" class="${off ? "off" : ""} ${st.picked && st.picked.has(x) ? "sel" : ""}"><td class="n">${st.cur === x ? "&#9654; " : ""}${two ? String(i + 1).padStart(2, "0") : i + 1}</td><td class="l">${esc(x.labelOf ? x.labelOf(g) : x.label)}</td><td class="v ${off && !/^(DL|SDLandLL|LL|Total|Camber)Abs$|^(ConnectionType|RelHingeDistL|RelHingeDistR|RelYcYLMParam)$/.test(x.k) ? "" : col}">${cell}</td></tr>`; }).join("")}</tbody></table>`;
 }
 const etgOverCss = `<style>.etgG{border-collapse:collapse;width:100%;font-size:12px;background:#fff}.etgG th{background:#f0f0f0;border:1px solid #a0a0a0;font-weight:normal;padding:3px}.etgG td{border:1px solid #a0a0a0;padding:0 4px;height:24px}
   .etgG td.n{background:#fff;width:40px;text-align:center;white-space:nowrap}.etgG td.l{background:#f0f0f0;white-space:nowrap}.etgComp .etgG td.l{color:var(--group)}.etgG td.v{text-align:center;width:34%}.etgG tr.sel td.l{background:#0a64c8;color:#fff!important}.etgG tr.off td.v{background:#d4d4d4}
@@ -8930,7 +8951,8 @@ const etgOverCss = `<style>.etgG{border-collapse:collapse;width:100%;font-size:1
   .etgOvr .etgTabs button{white-space:nowrap;padding:2px 5px}.etgOvr.etgComp .etgWrap{height:476px}.etgOvr.etgComp .etgG td{height:22px}.etgOvr.etgComp .etgDesc{height:340px}</style>`;
 const etgOverChange = (x, v, user, [w, u], red) => { x.v = v; x.user = user; w === v && u === user ? red.delete(x) : red.add(x); };
 // What is typed or picked is the user's; the program's own word, or an emptied box, takes the user's off.
-function etgOverPut(x, text, was, red, wrong) {
+function etgOverPut(x, text, was, red, wrong, all) { // all: {items, was}, for an item that brings others with it
+  if (x.choices && x.brings && all) { const more = x.brings(text) || {}; for (const [k, v] of Object.entries(more)) { const y = all.items.find(i => i.k === k); if (y && y.v !== v) etgOverChange(y, v, y.own !== v, all.was[all.items.indexOf(y)], red); } }
   if (x.choices) { if (text === "Varies") return; return text === etgPD || (text === x.own && !was[1] && x.own !== "") ? etgOverChange(x, x.own, false, was, red) : etgOverChange(x, text, text !== "", was, red); }
   const t = text.trim(); if (t === "" || t === etgPD) return etgOverChange(x, x.own, false, was, red); if (t === etgOverShow(x, x.v)) return;
   const n = Number(t); if (!Number.isFinite(n)) return wrong(x.label + ": give a number."); wrong(""); etgOverChange(x, String(x.D ? x.D.back(n) : n), true, was, red);
@@ -8950,7 +8972,7 @@ function etgOverDialog(title, items, {tabs, tab, extra, save, pd}) {
     [["OK", x => { const list = items.filter(i => st.red.has(i)); if (!list.length && !Object.keys(sub).length) return true; formError(x, ""); return save(list, sub, x); }], ["Cancel"]], {width: comp ? 800 : 740});
   if (comp) { dfInto(d, "#evOK", true); q(d, ".df").style.paddingTop = "28px"; }
   const first = () => items.find(x => x.tab === at && (!x.show || x.show(g))), desc = x => q(d, "#evD").textContent = x ? x.d || x.label.replace(/,[^,]*$/, "") : "";
-  const change = (x, v, user) => etgOverChange(x, v, user, was[items.indexOf(x)], st.red), put = (x, text) => etgOverPut(x, text, was[items.indexOf(x)], st.red, m => formError(d, m));
+  const change = (x, v, user) => etgOverChange(x, v, user, was[items.indexOf(x)], st.red), put = (x, text) => etgOverPut(x, text, was[items.indexOf(x)], st.red, m => formError(d, m), {items, was});
   const draw = () => { const w = q(d, "#evW"), top = w.scrollTop; w.innerHTML = etgOverGrid(items, at, st); w.scrollTop = top;
     w.querySelectorAll("tr[data-i]").forEach(tr => tr.onclick = e => { const x = items[+tr.dataset.i]; if (e.ctrlKey) st.picked.has(x) ? st.picked.delete(x) : st.picked.add(x); else if (e.shiftKey && st.cur) { const rs = [...w.querySelectorAll("tr[data-i]")].map(r => items[+r.dataset.i]), a = rs.indexOf(st.cur), b = rs.indexOf(x); rs.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(y => st.picked.add(y)); } else st.picked = new Set([x]);
       st.cur = x; desc(x); w.querySelectorAll("tr[data-i]").forEach(r => { const y = items[+r.dataset.i]; r.classList.toggle("sel", st.picked.has(y)); const c = r.querySelector("td.n"); c.textContent = (y === x ? "▶ " : "") + c.textContent.replace(/^▶\s*/, ""); }); });
@@ -9013,18 +9035,36 @@ async function etgWallOverwrites(pier, d) {
   const code = kind === "Composite" ? "AISC 360-22 Composite" : kind === "Masonry" ? "ACI 530-11 Masonry" : table.replace(/^.*? - /, ""), rowsOf = l => dd.tables[table].rows.filter(r => r[key] === l), row = ([l, s]) => rowsOf(l).find(r => r.Story === s) || {}, had = labels.map(row);
   const bars = (dd.rebar_sizes || []).map(b => String(b.name)), mats = ((hm.defs || {}).materials || []).map(m => m.name);
   const kept = pier ? await hmPost({tool: "program_forms", args: {design: "pier_sections"}}).catch(() => null) : null, secN = Object.keys((kept && kept.ok && kept.result.kept) || {}), yn = [etgPD, "No", "Yes"];
-  const W = {DoDesign: pier ? "Design this Pier?" : "Design this Spandrel", LLRF: "LL Reduction Factor", Seismic: "Design is Seismic?", EndBar: "End/Corner Bar Name", EdgeBar: "Edge Bar Name", EdgeBarSpc: "Edge Bar Spacing", Material: "Material", DesignCheck: "Check/Design Reinforcing", SDGrade: "Seismic Design Grade", SeisDesignGrade: "Seismic Design Grade",
+  const W = {DoDesign: pier ? "Design this Pier?" : "Design this Spandrel", LLRF: "LL Reduction Factor", Seismic: "Design is Seismic?", EndBar: "End/Corner Bar Name", EdgeBar: "Edge Bar Name", EdgeBarSpc: "Edge Bar Spacing", Material: "Material", DesignCheck: "Check/Design Reinforcing", CheckCompBlock: "Check Compression Block Depth for BZ?", SDGrade: "Seismic Design Grade", SeisDesignGrade: "Seismic Design Grade",
     Length: "Length", ThkLeft: "Thick Left", ThkRight: "Thick Right", ProtectedZone: "On Protected Zone", NonPlanar: "Design as Non-Planar Wall", PNAIter: "PNA Iterations", PNAStep: "PMM Step", ConcModifier2: "Concrete Bending Stiffness Modifier", ConcModifier1: "Concrete Axial Stiffness Modifier", NeglectConcTensStiff: "Neglect Concrete Tension Stiffness"};
   const grades = /Eurocode/.test(table) ? ["DC High", "DC Medium", "DC Low", "Secondary"] : /CSA.*14$/.test(table) ? ["Ductile Flexural Wall", "Ductile Coupled Wall", "Ductile Partially Coupled Wall", "Moderately Ductile Wall", "Ordinary Wall"] : ["Ductile Shear Wall", "Ductile Coupled Wall", "Ductile Partially Coupled Wall", "Moderately Ductile Shear Wall", "Moderately Ductile Coupled Wall", "Moderately Ductile Partially Coupled Wall", "Conventional Wall"];
   const C = {PierSecType: [etgPD, "General Reinforcing Section", "Simplified C and T", "Uniform Reinforcing Section", "NEHRP Wall Section"], DesignCheck: [etgPD, "Design", "Check"], SDGrade: [etgPD, "Super I", "Grade I", "Grade II", "Grade III", "Grade IV", "Non Seismic"], SeisDesignGrade: [etgPD, ...grades], EndBar: [etgPD, ...bars], EdgeBar: [etgPD, ...bars], Material: [etgPD, ...mats], PierSecBot: [etgPD, ...secN], PierSecTop: [etgPD, ...secN]};
   const say = {"General Reinforcing Section": "General Reinforcing", "Simplified C and T": "Simplified T and C", "Uniform Reinforcing Section": "Uniform Reinforcing"}, start = {PNAIter: "200", PNAStep: "30", ConcModifier2: "0.35", ConcModifier1: "0.45"};
+  // What ETABS shows in blue where nothing is the user's (L6-pier, L6-spandrel, Pier-Overwrites-masonry and Spandrel-Overwrites of
+  // 2026-12-31): its own sizes, material and grade, not "Program Determined". What no picture shows stays "Program Determined".
+  const aci = /ACI 318-(19|25)/.test(table) && kind === "Concrete", aciGrades = {"Super I": "Special Structural Wall", "Grade I": "Special Ductile Coupled Wall", "Grade II": "Special Structural Wall Precast", "Grade III": "Intermediate Structural Wall Precast", "Grade IV": "Ordinary Wall"};
+  const prefs = aci ? await hmPost({tool: "program_forms", args: {design: "shear_wall"}}).catch(() => null) : null, said = String(((prefs && prefs.ok && prefs.result.kept) || {}).Ductility || "Special Structural Wall");
+  if (aci) C.SDGrade = [etgPD, ...Object.keys(aciGrades)];
+  const ownOf = o => {
+    const at = o.type === "f" ? secs.frame_sections.find(s => s.name === o.section) || {} : secs.shell_sections.find(s => s.name === o.section) || {}, v = {LLRF: "1", Material: at.material};
+    if (aci) v.SDGrade = Object.keys(aciGrades).find(k => aciGrades[k] === said || k === said);
+    const parts = picked.filter(x => x[K] === o[K] && x.story === o.story);
+    if (pier) { v.PierSecType = "Uniform Reinforcing Section"; if (hmU().l !== "in" && hmU().l !== "ft" && bars.includes("10")) v.EndBar = v.EdgeBar = "10"; return v; }
+    if (parts.length !== 1) return v;
+    const g = o.type === "f" ? {L: len(sub(o.b, o.a)), t: (at.dims || {}).B, d: (at.dims || {}).D} : o.pts.length === 4 ? (() => { const z = o.pts.map(p => p[2]), lo = o.pts.filter(p => p[2] - Math.min(...z) < 1e-6 * (1 + Math.abs(p[2]))); return {L: lo.length === 2 ? len(sub(lo[1], lo[0])) : NaN, t: at.thickness, d: Math.max(...z) - Math.min(...z)}; })() : {};
+    if (g.L > 0 && g.t > 0 && g.d > 0) { v.Length = g.L; for (const e of ["Left", "Right"]) Object.assign(v, {["Thk" + e]: g.t, ["Depth" + e]: g.d, ["CovBot" + e]: g.d / 10, ["CovTop" + e]: g.d / 10, ["SlabWidth" + e]: 0, ["SlabDepth" + e]: 0}); }
+    return v; };
+  const owns = kind === "Composite" ? [] : labels.map(([l, s]) => ownOf(picked.find(o => o[K] === l && (o.story || String(o.name).split("@")[1] || "") === s))), own1 = k => { const v = [...new Set(owns.map(x => x[k] === undefined || x[k] === null || x[k] === "" ? etgPD : String(typeof x[k] === "number" ? +x[k].toPrecision(12) : x[k])))]; return v.length === 1 ? v[0] : v.length ? "Varies" : etgPD; };
   // Only a section type's own rows are in the form (the pictured masonry pier with Uniform Reinforcing has no sections and no sizes).
   const type = g => g("PierSecType"), uni = g => /^(Uniform|Program|Varies)/.test(type(g)), only = {EndBar: uni, EdgeBar: uni, EdgeBarSpc: uni, ClearCover: uni, DesignCheck: g => !/^Simplified/.test(type(g)), PierSecBot: g => /^General/.test(type(g)), PierSecTop: g => /^General/.test(type(g)), PTMax: g => /^Simplified/.test(type(g)), PCMax: g => /^Simplified/.test(type(g))};
   const masonry = ["DoDesign", "LLRF", "Seismic", "PierSecType", "EndBar", "EdgeBar", "EdgeBarSpc", "PierSecBot", "PierSecTop", "Material", "DesignCheck"], fields = dd.tables[table].fields.filter(([k]) => k !== key && k !== "Story" && (kind !== "Masonry" || !pier || masonry.includes(k)));
   const lens = /^(EdgeBarSpc|ClearCover|Length|Thk|Len|DB\d|Depth|Cov|SlabWidth|SlabDepth|EndDepth|EndThick)/;
-  const items = fields.map(([k, l]) => { const v = [...new Set(had.map(r => r[k] || ""))], user = v.some(x => x && x !== etgPD), own = start[k] || etgPD, ch = C[k] || (/\?$/.test(l) || /^(DoDesign|Seismic|ConsiderVc|IgnorePu|FrameSupportedWall|BotStrWall|ShortLimbWall|EnergyDisMem|ProtectedZone|NeglectConcTensStiff|CheckCompBlock|NonPlanar)$/.test(k) ? yn : null);
-    return {k, tab: 0, label: W[k] || l.replace(/^Pier Sec\. /, "Section ").replace(/^Thickness /, "Thick "), choices: ch, D: lens.test(k) ? etDU("secLen") : null, own, user, v: v.length > 1 ? "Varies" : v[0] || own, words: k === "PierSecType" ? x => say[x] || x : null, show: only[k] || (/^(ThkBot|LenBot|DB|ThkTop|LenTop)/.test(k) && pier ? g => /^Simplified/.test(type(g)) : null), d: k === "DoDesign" ? pier ? "Design this Pier" : "Design this Spandrel" : W[k] || l}; });
+  const items = fields.map(([k, l]) => { const v = [...new Set(had.map(r => r[k] || ""))], user = v.some(x => x && x !== etgPD), own = start[k] || own1(k), ch = C[k] || (/\?$/.test(l) || /^(DoDesign|Seismic|ConsiderVc|IgnorePu|FrameSupportedWall|BotStrWall|ShortLimbWall|EnergyDisMem|ProtectedZone|NeglectConcTensStiff|CheckCompBlock|NonPlanar)$/.test(k) ? yn : null);
+    return {k, tab: 0, label: W[k] || l.replace(/^Pier Sec\. /, "Section ").replace(/^Thickness /, "Thick "), choices: ch, D: lens.test(k) ? etDU("secLen") : null, own, user, v: v.length > 1 ? "Varies" : v[0] && v[0] !== etgPD ? v[0] : own, words: k === "PierSecType" ? x => say[x] || x : k === "SDGrade" && aci ? x => aciGrades[x] || x : null, show: only[k] || (/^(ThkBot|LenBot|DB|ThkTop|LenTop)/.test(k) && pier ? g => /^Simplified/.test(type(g)) : null), d: k === "DoDesign" ? pier ? "Design this Pier" : "Design this Spandrel" : W[k] || l}; });
   items.forEach(x => { if (!x.words) delete x.words; });
+  // A pier's grade comes after Design is Seismic, and Design stands in black where nobody picked it (L6-pier, 2026-12-31).
+  if (pier) { const g = items.findIndex(x => /DGrade$/.test(x.k)), z = items.findIndex(x => x.k === "Seismic"); if (g >= 0 && z > g) items.splice(z, 0, items.splice(g, 1)[0]); }
+  if (pier && kind !== "Composite") items.filter(x => x.k === "DesignCheck" && x.v === etgPD).forEach(x => { x.own = x.v = "Design"; x.user = true; });
   return etgOverDialog(`Wall ${key} Design Overwrites for ${code}`, items, {tab: kind, save: async (list, sub, x) => {
     for (const l of [...new Set(labels.map(y => y[0]))]) { const rows = rowsOf(l).map(r => ({...r}));
       for (const [, s] of labels.filter(y => y[0] === l)) { let r = rows.find(y => y.Story === s); if (!r) rows.push(r = {[key]: l, Story: s}); for (const it of list) if (it.user) r[it.k] = it.v; else delete r[it.k]; }
@@ -37603,7 +37643,7 @@ async function sapSoilProfile(all, names, n, copy, after) {
     }, true], ["Cancel"]], {width: 560});
   const read = () => q(d, "#spB").querySelectorAll("tr").forEach((tr, i) => { const [nm, mt, th] = tr.querySelectorAll("input,select"); layers[i].LayerName = nm.value.trim(); layers[i].Material = mt.value; layers[i].Thickness = th.value; });
   const paint = () => {
-    q(d, "#spB").innerHTML = layers.map((l, i) => `<tr><td><input value="${esc(l.LayerName || "")}" style="width:110px"></td><td><select>${opts(mats, l.Material)}</select></td><td><input type="number" step="any" value="${esc(l.Thickness || "")}" style="width:90px"></td><td data-c="${i}" style="background:${matColorCss(l.Color || "Blue")};width:40px;cursor:pointer" title="${esc(l.Color || "Blue")}"></td><td><button data-x="${i}" ${layers.length > 1 ? "" : "disabled"}>Delete</button></td></tr>`).join("");
+    q(d, "#spB").innerHTML = layers.map((l, i) => `<tr><td><input value="${esc(l.LayerName || "")}" style="width:110px"></td><td><select>${opts(mats, l.Material)}</select></td><td><input type="number" step="any" value="${esc(l.Thickness || "")}" style="width:90px"></td><td data-c="${i}" style="background:${matColorCss(l.Color || "Blue")};width:40px;cursor:default" title="${esc(l.Color || "Blue")}"></td><td><button data-x="${i}" ${layers.length > 1 ? "" : "disabled"}>Delete</button></td></tr>`).join("");
     d.querySelectorAll("[data-c]").forEach(c => c.onclick = () => { read(); hmColor(layers[+c.dataset.c].Color || "Blue", v => { layers[+c.dataset.c].Color = v; paint(); }); });
     d.querySelectorAll("[data-x]").forEach(b => b.onclick = () => { read(); layers.splice(+b.dataset.x, 1); paint(); });
   };
@@ -40625,9 +40665,9 @@ const sapSet = (k, v) => { etoLocal[k] = v; etoSave(); };
 async function sapOptAct(a) {
   const file = (title, legend, picks, key, word, w) => { const at = etoLocal[key] || {how: picks.def}; let f = at.name || "";
     const d = dialog(title, `<fieldset><legend>${legend}</legend>${picks.list.map(([v, t]) => sapEdOpt("soF", v, t, at.how === v)).join("")}<div style="display:flex;gap:6px;margin-left:20px"><input id="soP" readonly value="${esc(f)}" style="flex:1"><button type="button" id="soB">Browse..</button></div></fieldset>`,
-      [["OK", d => { const how = q(d, "[name=soF]:checked").value; if (how === "user" && !f) { formError(d, "Browse for the file first."); return false; } sapSet(key, {how, name: how === "user" ? f : ""}); hmSay(`${word}: ${how === "user" ? f : how === "def" ? "default file" : "program default"}.`); }], ["Cancel"]], {width: w});
+      [["OK", d => { const how = q(d, "[name=soF]:checked").value; if (how === "user" && !f) { formError(d, "Browse for the file first."); return false; } sapSet(key, {how, name: how === "user" ? f : ""}); if (key === "sapFmt" && sapWriterNow) sapWriterNow.formats = undefined; hmSay(`${word}: ${how === "user" ? f : how === "def" ? "default file" : "program default"}.`); }], ["Cancel"]], {width: w});
     const sync = () => { const u = q(d, "[name=soF]:checked").value === "user"; q(d, "#soP").disabled = q(d, "#soB").disabled = !u; }; d.querySelectorAll("[name=soF]").forEach(x => x.onchange = sync); sync();
-    q(d, "#soB").onclick = () => { const i = document.createElement("input"); i.type = "file"; i.onchange = () => { if (i.files[0]) q(d, "#soP").value = f = i.files[0].name; }; i.click(); }; return d; };
+    q(d, "#soB").onclick = async () => { if (key === "sapFmt") { const p = await etiOpen("Database Table Formats File", sapFmtTypes, {name: "SapDefaultFormatFile"}); if (p) { try { await sapFmtRead(p.path); q(d, "#soP").value = f = p.path; formError(d, ""); } catch (e) { formError(d, e.message); } } return; } const i = document.createElement("input"); i.type = "file"; i.onchange = () => { if (i.files[0]) q(d, "#soP").value = f = i.files[0].name; }; i.click(); }; return d; };
   switch (a) {
     case "fmt": return file("Set Database Table Formats File", "Format File", {def: "program", list: [["program", "Program Default"], ["def", "Default File (Reads SapDefaultFormatFile.fmt in the program user settings folder, if fmt file exists, otherwise prompts for different option)"], ["user", "User Specified File"]]}, "sapFmt", "Table formats", 880);
     case "names": return file("Set Table Name Source", "Source", {def: "def", list: [["program", "Program Default"], ["def", "Default File (Reads CSiDefaultTableNameFile.xml in folder where the program executable resides, if xml file exists, otherwise uses Program Default)"], ["user", "User Specified&nbsp; XML file"]]}, "sapNames", "Table names", 880);
@@ -40661,7 +40701,7 @@ async function sapOptAct(a) {
   }
   if (/^up[XYZ]$/.test(a)) { const p = panes[active]; if (!p) return; if (p.mode !== "3d") setMode(p, "3d"); p.cam = {...p.cam, upAx: a[2]}; p.sig = ""; p.vis = null; p.cam = fitCam(p, p.cam); syncTools(); draw(); return hmSay(`3D View Up Direction: ${a[2]}.`); }
   // Options > Database (p2-*.png, 2026-12-22). Edit Format File opens Windows' Open box, "Database Table Formats File" (*.fmt).
-  if (a === "editfmt") { const i = document.createElement("input"); i.type = "file"; i.accept = ".fmt"; i.onchange = () => i.files[0] && hmSay(`${i.files[0].name}: SAP2000's editor of a table formats file is not pictured yet, so the Engine does not change it.`, true); i.click(); return hmSay("Database Table Formats File: pick a .fmt file."); }
+  if (a === "editfmt") { hmSay("Database Table Formats File: pick a .fmt file."); sapFmtEdit(); return; }
   if (a === "keysxml") return sapKeysXml();
   if (a === "word") {
     const base = ((hm.state && hm.state.file) || "Untitled").replace(/\.[^.\\/]*$/, "");
@@ -41132,26 +41172,53 @@ let sapWriterNow = null;
 const sapWriterNamed = {
   read() { try { return JSON.parse(localStorage.getItem("cpm.sap.reports.2") || "{}") || {}; } catch (e) { return {}; } },
   write(all) { try { localStorage.setItem("cpm.sap.reports.2", JSON.stringify(all)); return true; } catch (e) { return false; } }};
-// What a table shows: the fields left on, the rows its filter keeps, in the order of its sort.
+// The rows a table format's filter keeps, from its words as SAP2000's .fmt has them: CaseType <> 'LinModal' And CaseType <>
+// 'Combination'. Gives a test of a row, or throws what is wrong with the words. A field the table does not have is empty.
+function sapFmtWhere(words, fields) {
+  const k = words.match(/\[[^\]]+\]|'(?:[^']|'')*'|<>|<=|>=|[=<>()]|[^\s=<>()']+/g) || []; let i = 0;
+  const is = w => (k[i] || "").toLowerCase() === w, num = v => v.trim() !== "" && isFinite(+v) ? +v : null;
+  const or = () => { let a = and(); while (is("or")) { i++; const l = a, r = and(); a = x => l(x) || r(x); } return a; };
+  const and = () => { let a = one(); while (is("and")) { i++; const l = a, r = one(); a = x => l(x) && r(x); } return a; };
+  const one = () => {
+    if (is("not")) { i++; const a = one(); return x => !a(x); }
+    if (is("(")) { i++; const a = or(); if (!is(")")) throw new Error("a bracket is not closed"); i++; return a; }
+    const name = (k[i++] || "").replace(/^\[|\]$/g, ""), op = (k[i++] || "").toLowerCase(), raw = k[i++];
+    if (!name || raw === undefined || !["=", "<>", "<", ">", "<=", ">=", "like"].includes(op)) throw new Error("it is not a list of Field = 'value' with And or Or between");
+    const c = fields.findIndex(f => f.toLowerCase() === name.toLowerCase()), v = /^'/.test(raw) ? raw.slice(1, -1).replace(/''/g, "'") : raw, n = num(v);
+    const like = op === "like" && new RegExp("^" + v.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/[%*]/g, ".*").replace(/[_?]/g, ".") + "$", "i");
+    return r => { const x = c < 0 || r[c] == null ? "" : String(r[c]); if (like) return like.test(x); const a = num(x), d = a !== null && n !== null ? a - n : x.localeCompare(v, "en", {sensitivity: "base"}); return op === "=" ? d === 0 : op === "<>" ? d !== 0 : op === "<" ? d < 0 : op === ">" ? d > 0 : op === "<=" ? d <= 0 : d >= 0; };
+  };
+  if (!k.length) return () => true; const all = or(); if (i < k.length) throw new Error(`"${k[i]}" stands where And or Or is expected`); return all;
+}
+// The page's own one-line filter in those words, for SAP2000's file.
+const sapFmtWords = f => { const q_ = v => `'${String(v).replace(/'/g, "''")}'`; return [f.where, f.filter && (f.filter.op === "contains" ? `${f.filter.field} Like ${q_("%" + f.filter.value + "%")}` : `${f.filter.field} ${f.filter.op} ${/[<>]/.test(f.filter.op) ? f.filter.value : q_(f.filter.value)}`)].filter(Boolean).map((w, _, l) => l.length > 1 ? `(${w})` : w).join(" And "); };
+// What a table shows: the fields left on, the rows its filter keeps, in the order of its sort; the rest of a .fmt's format
+// (headings, widths, decimals, alignment, where a wide table splits) goes along by the column.
 function sapWriterRows(t, f) {
   f = f || {}; const at = n => t.fields.indexOf(n); let rows = t.rows;
+  if (f.where) { let keep_; try { keep_ = sapFmtWhere(f.where, t.fields); } catch (e) { throw new Error(`The filter of ${t.name} could not be read: ${e.message}.`); } rows = rows.filter(keep_); }
   if (f.filter && at(f.filter.field) >= 0) {
     const c = at(f.filter.field), v = f.filter.value, n = parseFloat(v), op = f.filter.op;
     rows = rows.filter(r => { const x = r[c] == null ? "" : String(r[c]), a = parseFloat(x); return op === "=" ? x.toLowerCase() === v.toLowerCase() || (isFinite(a) && isFinite(n) && a === n) : op === "contains" ? x.toLowerCase().includes(v.toLowerCase()) : op === ">" ? a > n : a < n; });
   }
   if (f.sort && at(f.sort.field) >= 0) { const c = at(f.sort.field), up = f.sort.down ? -1 : 1; rows = rows.slice().sort((x, y) => up * String(x[c] ?? "").localeCompare(String(y[c] ?? ""), "en", {numeric: true})); }
   const keep = t.fields.map((n, i) => i).filter(i => !(f.hide || []).includes(t.fields[i]));
-  return {name: t.name, fields: keep.map(i => t.fields[i]), units: keep.map(i => t.units[i] || ""), rows: rows.map(r => keep.map(i => r[i]))};
+  const of = (o, i) => (o || {})[t.fields[i]], has = (l, i) => (l || []).includes(t.fields[i]);
+  return {name: t.name, fields: keep.map(i => t.fields[i]), units: keep.map(i => t.units[i] || ""), rows: rows.map(r => keep.map(i => r[i])),
+    heads: keep.map(i => of(f.heads, i) || t.fields[i]), cols: keep.map(i => ({w: of(f.widths, i), align: of(f.align, i), dec: of(f.decimals, i), dig: of(f.digits, i), key: has(f.keys, i), end: has(f.parts, i)}))};
 }
-const sapWriterSaid = f => f && f.filter ? `Filter: ${f.filter.field} ${f.filter.op} ${f.filter.value}` : "";
+const sapWriterSaid = f => f && (f.filter || f.where) ? `Filter: ${f.where && !f.filter ? f.where : f.where ? sapFmtWords(f) : `${f.filter.field} ${f.filter.op} ${f.filter.value}`}` : "";
 // A value with a unit is a real number, to the right and with its point ("3.", "1.5"); the rest stands in the middle (SF1d.rtf).
-const sapWriterCell = (v, unit) => { const t = v == null ? "" : String(v); if (!unit || !isNum(t)) return t; const n = +t, a = Math.abs(n); return a && (a < 1e-3 || a >= 1e8) ? n.toExponential(3).replace(/e([+-])(\d)$/, "E$10$2").replace("e", "E") : (s => s.includes(".") ? s.replace(/0+$/, "") : s + ".")(n.toFixed(5)); };
+// A column with a format has its own decimals, and an exponent where they leave fewer digits than the format asks for (5 and 3 without one).
+const sapWriterCell = (v, unit, c) => { const t = v == null ? "" : String(v), own = c && c.dec != null; if (!(unit || own) || !isNum(t)) return t; const n = +t, a = Math.abs(n), dec = own ? c.dec : 5, dig = own ? c.dig : 3; if (own && !dig && a < 1e8) return n.toFixed(dec); return a && (a < 10 ** (dig - 1 - dec) || a >= 1e8) ? n.toExponential(3).replace(/e([+-])(\d)$/, "E$10$2").replace("e", "E") : (s => s.includes(".") ? s.replace(/0+$/, "") : s + ".")(n.toFixed(dec)); };
+// Where a column stands, by its format: 0 left, 1 right, 2 centre; otherwise a value with a unit to the right, the rest in the middle.
+const sapWriterSide = (t, i) => ["left", "right", "center"][((t.cols || [])[i] || {}).align] || (t.units[i] ? "right" : "center");
 // The columns of a table on the page, in twips: 0.8 in each, wider for the ones SF1d.rtf shows wider and where a value needs
 // it. Those that do not fit go to a further part, which starts with the first column again.
 function sapWriterParts(t, wide) {
-  const at = {Frame: 1728, CoordSys: 1728, SectionType: 1728, AutoSelect: 1728, AnalSect: 1728, DesignSect: 1728, GUID: 2016}, w = t.fields.map((f, i) => at[f] || (t.units[i] ? 1152 : Math.max(1152, Math.min(2880, 200 + 95 * t.rows.reduce((m, r) => Math.max(m, String(r[i] ?? "").length), 0)))));
-  const parts = [[0]]; let sum = w[0];
-  for (let i = 1; i < t.fields.length; i++) { const now = parts[parts.length - 1]; if (sum + w[i] > wide && now.length > 1) { parts.push([0, i]); sum = w[0] + w[i]; } else { now.push(i); sum += w[i]; } }
+  const at = {Frame: 1728, CoordSys: 1728, SectionType: 1728, AutoSelect: 1728, AnalSect: 1728, DesignSect: 1728, GUID: 2016}, C = t.cols || [], w = t.fields.map((f, i) => (C[i] || {}).w || at[f] || (t.units[i] ? 1152 : Math.max(1152, Math.min(2880, 200 + 95 * t.rows.reduce((m, r) => Math.max(m, String(r[i] ?? "").length), 0)))));
+  const parts = [[0]]; let sum = w[0], fresh = 1;
+  for (let i = 1; i < t.fields.length; i++) { const now = parts[parts.length - 1]; if ((sum + w[i] > wide || (C[i - 1] || {}).end) && now.length > fresh) { const keys = now.filter(j => j === 0 || ((C[j] || {}).key && w[j] < wide / 4)); fresh = keys.length; parts.push([...keys, i]); sum = keys.reduce((a, j) => a + w[j], w[i]); } else { now.push(i); sum += w[i]; } }
   return parts.map(list => { let x = 0; return list.map(i => ({i, x: x += w[i]})); });
 }
 // The report's text. parts: the items, a table with its rows read; S: the setup; cover: the cover page's rows; file: the model's file.
@@ -41173,7 +41240,7 @@ function sapWriterDoc(parts, type, S, cover, title, file) {
       + parts.map((p, i) => p.k === "section" ? `${pg(p.before)}${br(p.above)}<h${p.level} id="i${i}" style="text-align:${p.align}">${esc(heads[i])}</h${p.level}>${br(p.below)}${pg(p.after)}` : p.k === "text" ? (p.head ? `<h4>${esc(p.head)}</h4>` : "") + (p.text ? `<p>${esc(p.text)}</p>` : "")
         : p.k === "break" ? pg(true) : p.k === "blank" ? br(p.n)
         : p.k === "picture" ? (c => `${pg(p.before)}${br(p.blankA)}<div style="text-align:${p.align}">${p.above ? c : ""}<img src="${p.data}" alt="${esc(p.name)}" width="${Math.round(size(p, wide)[0] / 15)}">${p.above ? "" : c}</div>${br(p.blankB)}${pg(p.after)}`)(heads[i] ? `<p class="cap" style="text-align:${p.capAlign}">${esc(heads[i])}</p>` : "")
-        : pieces(p, i).map(({cols, title, id}) => { const n = c => p.t.units[c.i] ? ` class="n"` : ""; return `<h5 id="i${id}">${esc(title)}</h5>${S.filter && sapWriterSaid(p.f) ? `<p>${esc(sapWriterSaid(p.f))}</p>` : ""}<table><tr>${cols.map(c => `<th${n(c)}>${esc(p.t.fields[c.i])}</th>`).join("")}</tr>${p.t.units.some(Boolean) ? `<tr>${cols.map(c => `<th${n(c)}>${esc(p.t.units[c.i])}</th>`).join("")}</tr>` : ""}${p.t.rows.map(r => `<tr>${cols.map(c => `<td${n(c)}>${esc(sapWriterCell(r[c.i], p.t.units[c.i]))}</td>`).join("")}</tr>`).join("")}</table>`; }).join("\n")).join("\n");
+        : pieces(p, i).map(({cols, title, id}) => { const n = c => { const a = sapWriterSide(p.t, c.i); return a === "center" ? "" : a === "right" ? ` class="n"` : ` style="text-align:left"`; }; return `<h5 id="i${id}">${esc(title)}</h5>${S.filter && sapWriterSaid(p.f) ? `<p>${esc(sapWriterSaid(p.f))}</p>` : ""}<table><tr>${cols.map(c => `<th${n(c)}>${esc((p.t.heads || p.t.fields)[c.i])}</th>`).join("")}</tr>${p.t.units.some(Boolean) ? `<tr>${cols.map(c => `<th${n(c)}>${esc(p.t.units[c.i])}</th>`).join("")}</tr>` : ""}${p.t.rows.map(r => `<tr>${cols.map(c => `<td${n(c)}>${esc(sapWriterCell(r[c.i], p.t.units[c.i], (p.t.cols || [])[c.i]))}</td>`).join("")}</tr>`).join("")}</table>`; }).join("\n")).join("\n");
   }
   if (type === "rtf") {
     // Written as SAP2000 26.3 writes it (SF1d.rtf, 2026-12-23): its nine styles, its page header and footer, and its tables.
@@ -41191,13 +41258,13 @@ function sapWriterDoc(parts, type, S, cover, title, file) {
     const line = (k, t, a) => `${st[k]}${a && a !== "left" ? al[a] : ""}\n${t}\n\\par\n${a && a !== "left" ? "\\ql\n" : ""}`;
     const pic = p => { const b = atob(p.data.split(",")[1]), [w, h] = size(p, wide); let x = ""; for (let i = 0; i < b.length; i++) x += b.charCodeAt(i).toString(16).padStart(2, "0"); return `{\\pict{\\*\\picprop{\\sp{\\sn wzDescription}{\\sv Image}}{\\sp{\\sn posv}{\\sv 1}}\n}\\pngblip\\picw${p.w}\\pich${p.h}\\picwgoal${w}\\pichgoal${h}\n${x}}`; };
     const table = (p, i) => {
-      const t = p.t, list = sapWriterParts(t, wide), q_ = c => t.units[c] ? "\\qr" : "\\qc", said = S.filter && sapWriterSaid(p.f);
+      const t = p.t, list = sapWriterParts(t, wide), q_ = c => ({left: "\\ql", right: "\\qr", center: "\\qc"})[sapWriterSide(t, c)], said = S.filter && sapWriterSaid(p.f);
       return list.map((cols, n) => {
         const name = R(heads[i]) + (list.length > 1 ? `, Part ${n + 1} of ${list.length}` : ""), edge = b => cols.map(c => `${b}\\cellx${c.x}\n`).join(""), head = "\\keepn\\trowd\\trkeep\\trgaph100\\trleft0\\trhdr\\sb20\\sa20\n";
         return `${st.title}\n${start(tableMark(i, n, list.length))}\\keepn\n${name}\n\\keepn\\par\n${end(tableMark(i, n, list.length))}${said ? `${st.text}\n${R(said)}\n\\par\n` : ""}${st.text}\n${st.field}\n\\intbl\\keep${head}\\clbrdrb\\brdrs\\brdrw9\\cellx${cols[cols.length - 1].x}\n${name}\\qc\\cell\n\\row\n`
-          + `${st.field}\n${head}${edge("\\clcbpat16\\clbrdrt\\brdrs\\brdrw9")}${cols.map(c => `${R(t.fields[c.i])}${q_(c.i)}\\cell\n`).join("")}\\row\n`
+          + `${st.field}\n${head}${edge("\\clcbpat16\\clbrdrt\\brdrs\\brdrw9")}${cols.map(c => `${R((t.heads || t.fields)[c.i])}${q_(c.i)}\\cell\n`).join("")}\\row\n`
           + `${st.data}\n${head}${edge("\\clcbpat16\\clbrdrb\\brdrs\\brdrw9")}${cols.map(c => `${R(t.units[c.i])}${q_(c.i)}\\cell\n`).join("")}\\keepn0\\row\n${st.data}\n`
-          + t.rows.map((r, k) => `\\trowd\\trkeep\\trgaph100\\trleft0\\sb20\\sa${k === t.rows.length - 1 ? 60 : 20}\n${edge("")}${cols.map(c => `${R(sapWriterCell(r[c.i], t.units[c.i]))}${q_(c.i)}\\cell\n`).join("")}\\row\n`).join("")
+          + t.rows.map((r, k) => `\\trowd\\trkeep\\trgaph100\\trleft0\\sb20\\sa${k === t.rows.length - 1 ? 60 : 20}\n${edge("")}${cols.map(c => `${R(sapWriterCell(r[c.i], t.units[c.i], (t.cols || [])[c.i]))}${q_(c.i)}\\cell\n`).join("")}\\row\n`).join("")
           + `\\intbl0\\keep0\\trkeep0\\ql\\sa0\\sb0\n${st.text}\n`;
       }).join("\\par\n\\par\n");
     };
@@ -41233,11 +41300,51 @@ function sapWriterDoc(parts, type, S, cover, title, file) {
     if (p.k === "break") return "\f"; if (p.k === "blank") return "\n".repeat(p.n); if (p.k === "picture") return `[Picture: ${p.name}${heads[i] ? ", " + heads[i] : ""}]\n`;
     return pieces(p, i).map(({cols, title}) => {
       const row = r => cols.map((c, n) => { const w = Math.round((c.x - (n ? cols[n - 1].x : 0)) / 96), v = String(r[c.i] ?? ""); return v.length < w ? v.padStart(w) : " " + v; }).join("");
-      return title + "\n" + (S.filter && sapWriterSaid(p.f) ? sapWriterSaid(p.f) + "\n" : "") + "\n" + [p.t.fields, p.t.units, ...p.t.rows.map(r => r.map((v, c) => sapWriterCell(v, p.t.units[c])))].map(row).join("\n") + "\n\n"; }).join("\n");
+      return title + "\n" + (S.filter && sapWriterSaid(p.f) ? sapWriterSaid(p.f) + "\n" : "") + "\n" + [p.t.heads || p.t.fields, p.t.units, ...p.t.rows.map(r => r.map((v, c) => sapWriterCell(v, p.t.units[c], (p.t.cols || [])[c])))].map(row).join("\n") + "\n\n"; }).join("\n");
   }).join("\n");
 }
+// A table's format: which fields, their headings, widths and decimals, where the table splits, the filter and the sort. The same form
+// for a table of the report and for one of a .fmt file (Edit Format File). dec: the file knows the decimals.
+function sapFormatForm(name, fields, f0, then) {
+  const fl = f0.filter || {}, so = f0.sort || {}, names = ["None", ...fields], at = (k, n) => (f0[k] || {})[n], inch = w => w ? String(+(w / 1440).toFixed(3)) : "", num = (k, n, v, w, off) => `<input data-${k}="${esc(n)}" value="${esc(v ?? "")}" style="width:${w}px"${off ? " disabled" : ""}>`;
+  return dialog("Modify/Show Database Table Format", `<b>${esc(name)}</b><fieldset><legend>Fields Shown</legend><div style="height:230px;overflow:auto"><table class="t"><tr><th>Field</th><th>Heading</th><th>Width (in)</th><th>Decimals</th><th>Alignment</th><th>Split After</th></tr>${fields.map(n => `<tr><td style="text-align:left"><label><input type="checkbox" data-fd="${esc(n)}"${(f0.hide || []).includes(n) ? "" : " checked"}> ${esc(n)}</label></td><td>${num("fh", n, at("heads", n) || n, 110)}</td><td>${num("fw", n, inch(at("widths", n)), 50)}</td><td>${num("fp", n, at("decimals", n), 36)}</td><td><select data-fa="${esc(n)}">${opts(["Default", "Left", "Right", "Center"], ["Left", "Right", "Center"][at("align", n)] || "Default")}</select></td><td><input type="checkbox" data-fe="${esc(n)}"${(f0.parts || []).includes(n) ? " checked" : ""}></td></tr>`).join("")}</table></div></fieldset>
+        <fieldset><legend>Filter</legend><select id="rfF">${opts(names, fl.field || "None")}</select> <select id="rfO">${opts(["=", "contains", ">", "<"], fl.op || "=")}</select> <input id="rfV" value="${esc(fl.value || "")}" style="width:130px"><div style="display:flex;gap:6px;align-items:center;margin-top:6px"><span>Filter String</span><input id="rfW" value="${esc(f0.where || "")}" style="flex:1" placeholder="CaseType &lt;&gt; 'LinModal' And CaseType &lt;&gt; 'Combination'"></div></fieldset><fieldset><legend>Sort</legend><select id="rfS">${opts(names, so.field || "None")}</select> <label><input type="checkbox" id="rfD"${so.down ? " checked" : ""}> Descending</label></fieldset>`,
+    [["OK", f => { const each = k => [...f.querySelectorAll(`[data-${k}]`)], hide = each("fd").filter(x => !x.checked).map(x => x.dataset.fd), a = q(f, "#rfF").value, s = q(f, "#rfS").value, where = q(f, "#rfW").value.trim(); if (hide.length === fields.length) return formError(f, "Leave a field on at least."), false;
+      if (a !== "None" && /[<>]/.test(q(f, "#rfO").value) && !isFinite(parseFloat(q(f, "#rfV").value))) return formError(f, "Give a number for > and <."), false;
+      try { sapFmtWhere(where, fields); } catch (e) { return formError(f, `The filter string could not be read: ${e.message}.`), false; }
+      const heads = {}, widths = {}, decimals = {}, align = {}, digits = {...(f0.digits || {})};
+      each("fh").forEach(x => { const v = x.value.trim(); if (v && v !== x.dataset.fh) heads[x.dataset.fh] = v; });
+      for (const x of each("fw")) { const n = x.dataset.fw, v = x.value.trim(); if (!v) continue; if (!(+v >= 0.1 && +v <= 20)) return formError(f, `Give the width of ${n} in inches, from 0.1 to 20.`), false; widths[n] = v === inch(at("widths", n)) ? at("widths", n) : Math.round(+v * 1440); }
+      for (const x of each("fp")) { const n = x.dataset.fp, v = x.value.trim(); if (!v) continue; if (!/^\d+$/.test(v) || +v > 15) return formError(f, `Give the decimals of ${n} as a whole number, 0 to 15.`), false; decimals[n] = +v; if (digits[n] == null) digits[n] = 3; }
+      each("fa").forEach(x => { const i = ["Left", "Right", "Center"].indexOf(x.value), was = at("align", x.dataset.fa); if (i >= 0) align[x.dataset.fa] = i; else if (was != null && was > 2) align[x.dataset.fa] = was; else if (was != null) align[x.dataset.fa] = 3; });
+      const parts = each("fe").filter(x => x.checked).map(x => x.dataset.fe), some = o => Object.keys(o).length > 0;
+      then({...(f0.fields ? {fields: f0.fields} : {}), ...(f0.keys ? {keys: f0.keys} : {}), ...(f0.sorted ? {sorted: true} : {}), ...(hide.length ? {hide} : {}), ...(some(heads) ? {heads} : {}), ...(some(widths) ? {widths} : {}), ...(some(decimals) ? {decimals, digits} : {}), ...(some(align) ? {align} : {}), ...(parts.length || f0.parts ? {parts} : {}), ...(where ? {where} : {}),
+        ...(a !== "None" ? {filter: {field: a, op: q(f, "#rfO").value, value: q(f, "#rfV").value}} : {}), ...(s !== "None" ? {sort: {field: s, down: q(f, "#rfD").checked}} : {})}); }], ["Cancel"]], {width: 640});
+}
+// SAP2000's table formats file: read whole, or saved with the tables given on top of the file they came from.
+const sapFmtTypes = [["Database Table Formats File (*.fmt)", "*.fmt"]];
+async function sapFmtRead(path) { const j = await hmRun("read_table_formats", path ? {path} : {}, true); if (!j.ok) throw new Error(j.error); return j.result; }
+async function sapFmtSave(base, tables, name, say) {
+  const path = await etfSaveAs("Database Table Formats File", [["Database Table Formats File (*.fmt)", "fmt"]], name); if (!path) return null;
+  const j = await hmRun("save_table_formats", {path, ...(base ? {base} : {}), tables: tables.map(t => ({...t, format: {...t.format, where: sapFmtWords(t.format)}}))}, true);
+  if (!j.ok) { say(j.error); return null; } const left = j.result.not_kept || [];
+  if (left.length) say(`Saved, but SAP2000's file does not have: ${left.join("; ")}.`); else { say(""); hmSay("Saved " + j.result.saved); } return j.result;
+}
+// Options > Database > Edit Format File: the file's tables, each with its format; Save As writes another .fmt or the same one.
+async function sapFmtEdit() {
+  const p = await etiOpen("Database Table Formats File", sapFmtTypes, {name: "SapDefaultFormatFile"}); if (!p) return;
+  let F_; try { F_ = await sapFmtRead(p.path); } catch (e) { return hmSay(e.message, true); } const names = Object.keys(F_.tables), done = {};
+  const d = dialog("Edit Database Table Formats File", `<div style="word-break:break-all">${esc(F_.path)}</div><fieldset><legend>Tables (${names.length})</legend><input id="feF" placeholder="Find" style="width:100%;box-sizing:border-box"><select id="feL" size="16" style="width:100%;margin-top:4px"></select></fieldset><div style="display:flex;gap:8px"><button type="button" id="feM">Modify/Show Format...</button><button type="button" id="feS" disabled>Save As...</button></div>`, [["Done"]], {width: 520});
+  const list = () => { const w = q(d, "#feF").value.trim().toLowerCase(), was = q(d, "#feL").value; q(d, "#feL").innerHTML = names.filter(n => n.toLowerCase().includes(w)).map(n => `<option value="${esc(n)}"${n === was ? " selected" : ""}>${esc(n)}${done[n] ? " *" : ""}</option>`).join(""); q(d, "#feS").disabled = !Object.keys(done).length; }; list(); q(d, "#feF").oninput = list;
+  const change = () => { const n = q(d, "#feL").value; if (!n) return formError(d, "Select a table in the list first."); formError(d, ""); sapFormatForm(n, F_.tables[n].fields, F_.tables[n], f => { F_.tables[n] = done[n] = f; list(); }); };
+  q(d, "#feM").onclick = change; q(d, "#feL").ondblclick = change;
+  q(d, "#feS").onclick = async () => { const r = await sapFmtSave(F_.path, Object.entries(done).map(([name, format]) => ({name, format, fields: F_.tables[name].fields.map(n => ({name: n}))})), F_.name.replace(/\.fmt$/i, ""), t => formError(d, t)); if (r) { Object.keys(done).forEach(k => delete done[k]); F_.path = r.saved; list(); } };
+  return d;
+}
 function sapReportWriter() {
-  const W = sapWriterNow = sapWriterNow || {file: null, tables: [], items: [], setup: sapWriterSetup(), type: "rtf", open: {rtf: true, txt: true, html: true}, printer: false, formats: null};
+  const W = sapWriterNow = sapWriterNow || {file: null, tables: [], items: [], setup: sapWriterSetup(), type: "rtf", open: {rtf: true, txt: true, html: true}, printer: false, formats: undefined};
+  // Options > Database > Set Database Table Formats File says which formats a table starts with.
+  if (W.formats === undefined) { W.formats = null; const at = etoLocal.sapFmt || {how: "program"}; if (at.how !== "program") sapFmtRead(at.how === "user" ? at.name : "").then(x => { W.formats = {...x, def: at.how === "def"}; paint(picked()); }, e => formError(d, e.message)); }
   const F = (t, b, more) => `<fieldset style="margin:0;min-width:0;${more || ""}"><legend style="white-space:nowrap">${t}</legend>${b}</fieldset>`, B = (id, t, more) => `<button type="button" id="${id}"${more || ""}>${t}</button>`, col = b => `<div style="display:flex;flex-direction:column;gap:5px">${b}</div>`;
   const opens = {rtf: "Open report in Microsoft Word", txt: "Open report in default text editor", html: "Open report in Internet Explorer"};
   const d = dialog("Create Custom Report", `<div style="display:grid;grid-template-columns:1fr 285px;gap:8px">
@@ -41275,7 +41382,7 @@ function sapReportWriter() {
   q(d, "#rwXls").onclick = () => find("Select Microsoft Excel Workbook", [["Excel Workbook (*.xlsx)", "*.xlsx"]]);
   q(d, "#rwTxt").onclick = () => find("Select Text File", [["SAP2000 Text Files (*.s2k;*.$2k;*.txt)", "*.s2k;*.$2k;*.txt"]]);
   q(d, "#rwNew").onclick = async () => { const names = await source(null); if (names) etrChooseTables(null, {names, done: (s, pats) => { W.file = null; W.pats = pats; W.tables = names.filter(n => s.includes(n)); paint(); }}); };
-  q(d, "#rwAdd").onclick = () => { const names = [...q(d, "#rwL").selectedOptions].map(o => o.value); if (!names.length) return formError(d, "Select a table in the list first."); formError(d, ""); add(names.map(name => ({k: "table", file: W.file, name, f: W.formats ? {...(W.formats.tables[name] || {})} : {}}))); };
+  q(d, "#rwAdd").onclick = () => { const names = [...q(d, "#rwL").selectedOptions].map(o => o.value); if (!names.length) return formError(d, "Select a table in the list first."); formError(d, ""); add(names.map(name => ({k: "table", file: W.file, name, f: W.formats ? {...formatOf(W.formats, name)} : {}}))); };
   // The item forms, as pictured: each gives its item to then().
   const check = (id, on, t, off) => `<label style="display:block;margin-top:4px"><input type="checkbox" id="${id}"${on ? " checked" : ""}${off ? " disabled" : ""}> ${t}</label>`, rad = (n, list, on) => list.map(([v, t]) => `<label style="display:block"><input type="radio" name="${n}" value="${v}"${on === v ? " checked" : ""}> ${t}</label>`).join(""), sides = [["left", "Left"], ["right", "Right"], ["center", "Center"]], of = (f, n) => q(f, `[name=${n}]:checked`).value;
   const lines = (a, b, p, w) => `<div style="margin-top:4px"><input id="${a}" value="${p[0] || 0}" style="width:36px"> Before ${w}</div><div style="margin-top:4px"><input id="${b}" value="${p[1] || 0}" style="width:36px"> After ${w}</div>`, two = b => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">${b}</div>`;
@@ -41305,29 +41412,25 @@ function sapReportWriter() {
     return f;
   };
   const read = async (p, part) => { const j = await hmRun("model_tables", {rows: [p.name], ...(p.file ? {file: p.file} : {own: true, ...(W.pats ? {load_patterns: W.pats} : {})}), ...(part || {})}, true); if (!j.ok) throw new Error(j.error); const t = (j.result.tables || [])[0]; if (!t) throw new Error(`${p.file ? p.file.split(/[\\/]/).pop() : "The model"} has no table ${p.name}.`); return {name: t.name, fields: t.fields, units: t.units || [], rows: t.rows}; };
-  const format = async (p, then) => {
-    let t; try { t = await read(p); } catch (e) { return formError(d, e.message); }
-    const f0 = p.f || {}, fl = f0.filter || {}, so = f0.sort || {}, names = ["None", ...t.fields];
-    return dialog("Modify/Show Database Table Format", `<b>${esc(t.name)}</b><fieldset><legend>Fields Shown</legend><div style="height:170px;overflow:auto;columns:2">${t.fields.map(n => `<label style="display:block"><input type="checkbox" data-fd="${esc(n)}"${(f0.hide || []).includes(n) ? "" : " checked"}> ${esc(n)}</label>`).join("")}</div></fieldset>
-        <fieldset><legend>Filter</legend><select id="rfF">${opts(names, fl.field || "None")}</select> <select id="rfO">${opts(["=", "contains", ">", "<"], fl.op || "=")}</select> <input id="rfV" value="${esc(fl.value || "")}" style="width:130px"></fieldset><fieldset><legend>Sort</legend><select id="rfS">${opts(names, so.field || "None")}</select> <label><input type="checkbox" id="rfD"${so.down ? " checked" : ""}> Descending</label></fieldset>`,
-      [["OK", f => { const hide = [...f.querySelectorAll("[data-fd]")].filter(x => !x.checked).map(x => x.dataset.fd), a = q(f, "#rfF").value, s = q(f, "#rfS").value; if (hide.length === t.fields.length) return formError(f, "Leave a field on at least."), false;
-        if (a !== "None" && /[<>]/.test(q(f, "#rfO").value) && !isFinite(parseFloat(q(f, "#rfV").value))) return formError(f, "Give a number for > and <."), false;
-        then({...p, f: {...(hide.length ? {hide} : {}), ...(a !== "None" ? {filter: {field: a, op: q(f, "#rfO").value, value: q(f, "#rfV").value}} : {}), ...(s !== "None" ? {sort: {field: s, down: q(f, "#rfD").checked}} : {})}}); }], ["Cancel"]], {width: 500});
-  };
+  const format = async (p, then) => { let t; try { t = await read(p); } catch (e) { return formError(d, e.message); } sapFormatForm(t.name, t.fields, p.f || {}, f => then({...p, f})); };
   const modify = () => { const i = picked()[0], p = W.items[i]; if (!p) return; const then = v => { W.items[i] = v; paint([i]); }; return p.k === "table" ? format(p, then) : p.k === "section" ? section(p, then) : p.k === "text" ? text(p, then) : p.k === "picture" ? picture(p, then) : p.k === "blank" ? blank(p, then) : null; };
   q(d, "#rwSee").onclick = async () => { const p = W.items[picked()[0]] || {}, name = p.k === "table" ? p.name : (q(d, "#rwL").selectedOptions[0] || {}).value; if (!name) return formError(d, "Select a table in one of the lists first."); let t; try { t = await read({name, file: p.k === "table" ? p.file : W.file}); } catch (e) { return formError(d, e.message); } formError(d, "");
-    const v = sapWriterRows(t, p.k === "table" ? p.f : null), cap = 2000; dialog(v.name, `<div style="max-height:420px;overflow:auto"><table class="t"><tr>${v.fields.map((n, i) => `<th>${esc(n)}${v.units[i] ? "<br>" + esc(v.units[i]) : ""}</th>`).join("")}</tr>${v.rows.slice(0, cap).map(r => `<tr>${r.map(x => `<td>${esc(x ?? "")}</td>`).join("")}</tr>`).join("")}</table></div>${v.rows.length > cap ? `<div>The first ${cap} of ${v.rows.length} rows.</div>` : ""}`, [["Done"]], {width: 760}); };
+    let v; try { v = sapWriterRows(t, p.k === "table" ? p.f : null); } catch (e) { return formError(d, e.message); } const cap = 2000; dialog(v.name, `<div style="max-height:420px;overflow:auto"><table class="t"><tr>${v.heads.map((n, i) => `<th>${esc(n)}${v.units[i] ? "<br>" + esc(v.units[i]) : ""}</th>`).join("")}</tr>${v.rows.slice(0, cap).map(r => `<tr>${r.map((x, i) => `<td>${esc((v.cols[i] || {}).dec != null ? sapWriterCell(x, v.units[i], v.cols[i]) : x ?? "")}</td>`).join("")}</tr>`).join("")}</table></div>${v.rows.length > cap ? `<div>The first ${cap} of ${v.rows.length} rows.</div>` : ""}`, [["Done"]], {width: 760}); };
   q(d, "#rwSec").onclick = () => section({text: "Section " + (W.items.filter(p => p.k === "section").length + 1)}, v => add([v])); q(d, "#rwText").onclick = () => text({head: "", text: ""}, v => add([v]));
   q(d, "#rwPic").onclick = () => picture({}, v => add([v])); q(d, "#rwBr").onclick = () => add([{k: "break"}]); q(d, "#rwBl").onclick = () => blank({n: 1}, v => add([v]));
   q(d, "#rwMod").onclick = modify; q(d, "#rwS").ondblclick = modify; q(d, "#rwRem").onclick = () => { const s = picked(); W.items = W.items.filter((_, i) => !s.includes(i)); paint(); };
   const move = by => { const s = picked(), set = new Set(s); if (!s.length || (by < 0 ? s[0] === 0 : s[s.length - 1] === W.items.length - 1)) return; for (const i of by < 0 ? s : s.slice().reverse()) [W.items[i], W.items[i + by]] = [W.items[i + by], W.items[i]]; paint([...set].map(i => i + by)); };
   q(d, "#rwUp").onclick = () => move(-1); q(d, "#rwDn").onclick = () => move(1);
-  // The formats of the tables (fields, filter, sort): the Engine's own file, as SAP2000's .fmt is a binary one of its own.
-  const tables = () => W.items.filter(p => p.k === "table"), readFormats = then => { const i = document.createElement("input"); i.type = "file"; i.accept = ".txt"; i.onchange = async () => { const f = i.files[0]; if (!f) return; try { const j = JSON.parse(await f.text()); if (!j.tables || j.kind !== "cpm table formats") throw 0; then({name: f.name, tables: j.tables}); } catch (e) { formError(d, `${f.name} is not a table formats file the Engine saved (Save Formats). SAP2000's own .fmt is a binary file the Engine does not read.`); } }; i.click(); };
-  const apply = f => { formError(d, ""); tables().forEach(p => { p.f = {...(f.tables[p.name] || {})}; }); paint(picked()); }, plain = () => { tables().forEach(p => { p.f = {}; }); paint(picked()); };
+  // The formats of the tables: SAP2000's own .fmt, or the file the Engine saved before it could write one (.txt).
+  const tables = () => W.items.filter(p => p.k === "table"), formatOf = (f, n) => f.tables[n] || (k => k && f.tables[k])(Object.keys(f.tables).find(k => k.toLowerCase() === n.toLowerCase())) || {};
+  const readFormats = async (then, say) => { say = say || (t => formError(d, t)); const p = await etiOpen("Database Table Formats File", [...sapFmtTypes, ["The Engine's table formats (*.txt)", "*.txt"]], {name: "SapDefaultFormatFile"}); if (!p) return;
+    try { if (/\.txt$/i.test(p.path)) { const r = await hmRun("read_text_file", {path: p.path}, true); if (!r.ok) throw new Error(r.error); let j; try { j = JSON.parse(r.result.text); } catch (e) { j = {}; } if (j.kind !== "cpm table formats" || !j.tables) throw new Error(`${p.path} is not a table formats file the Engine saved.`); then({name: p.path.split(/[\\/]/).pop(), tables: j.tables}); } else then(await sapFmtRead(p.path)); say(""); } catch (e) { say(e.message); } };
+  const apply = f => { formError(d, ""); tables().forEach(p => { p.f = {...formatOf(f, p.name)}; }); W.base = f.path || ""; paint(picked()); }, plain = () => { tables().forEach(p => { p.f = {}; }); paint(picked()); };
   q(d, "#rwFa").onclick = () => readFormats(apply); q(d, "#rwFd").onclick = plain;
-  q(d, "#rwFs").onclick = async () => { if (!tables().length) return formError(d, "The report has no table yet."); const path = await etfSaveAs("Database Table Formats File", [["Table Formats (*.txt)", "txt"]], etfModelName() + " formats"); if (!path) return; const j = await hmRun("write_export_file", {path, text: JSON.stringify({kind: "cpm table formats", tables: Object.fromEntries(tables().map(p => [p.name, p.f || {}]))}, null, 1)}, true); if (j.ok) hmSay("Saved " + j.result.saved); else formError(d, j.error); };
-  q(d, "#rwCf").onclick = () => { tables().forEach(p => { if (p.f) delete p.f.filter; }); paint(picked()); }; q(d, "#rwCs").onclick = () => { tables().forEach(p => { if (p.f) delete p.f.sort; }); paint(picked()); };
+  q(d, "#rwFs").onclick = async () => { const list = new Map(tables().map(p => [p.name, p])); if (!list.size) return formError(d, "The report has no table yet."); const out = [];
+    try { for (const p of list.values()) { const t = await read(p); out.push({name: p.name, format: p.f || {}, fields: t.fields.map((n, i) => { const v = t.rows.map(r => r[i]).filter(x => x != null && x !== ""); return {name: n, unit: t.units[i] || "", number: !!t.units[i] || (v.length > 0 && v.every(x => isNum(String(x))) && !/^(Frame|Joint|Area|Solid|Link|Cable|Tendon|Case|LoadPat|Group)/.test(n))}; })}); } } catch (e) { return formError(d, e.message); }
+    await sapFmtSave(W.base || (W.formats && W.formats.path) || "", out, etfModelName() + " formats", t => formError(d, t)); };
+  q(d, "#rwCf").onclick = () => { tables().forEach(p => { if (p.f) { delete p.f.filter; delete p.f.where; } }); paint(picked()); }; q(d, "#rwCs").onclick = () => { tables().forEach(p => { if (p.f) delete p.f.sort; }); paint(picked()); };
   // Report Setup and its Page Setup, Font Setup and Cover Page Layout. The paper is the printer's in SAP2000 and the page
   // cannot ask Windows for its printers, so the Printer box offers the paper sizes; None is SAP2000's own default.
   const papers = {None: [215.9, 279.4], A4: [210, 297], A3: [297, 420], Letter: [215.9, 279.4], Legal: [215.9, 355.6], Tabloid: [279.4, 431.8]};
@@ -41351,11 +41454,11 @@ function sapReportWriter() {
     const f = dialog("Report Item - Cover Page", F("Cover Page", F("Include Cover Page", `<label style="margin-right:60px"><input type="radio" name="cpO" value="1"${S.cover ? " checked" : ""}> Print Cover Page</label><label><input type="radio" name="cpO" value="0"${S.cover ? "" : " checked"}> Do Not Print Cover</label>`) + F("Cover Page Options", N.map(([k, t]) => check("cp_" + k, S.coverOn[k], t, !S.cover)).join(""), "margin-top:8px")), [["OK", f => { S.cover = of(f, "cpO") === "1"; S.coverOn = Object.fromEntries(N.map(([k]) => [k, q(f, "#cp_" + k).checked])); }], ["Cancel"]], {width: 540});
     f.querySelectorAll("[name=cpO]").forEach(x => x.onchange = () => N.forEach(([k]) => { q(f, "#cp_" + k).disabled = of(f, "cpO") !== "1"; })); };
   q(d, "#rwSet").onclick = () => { const S = JSON.parse(JSON.stringify(W.setup)); let formats = W.formats;
-    const f = dialog("Report Setup", `${F("Current Database Table Formats File for Tables Added to the Report", rad("suF", [["0", "Program Default"], ["2", "Default File (Reads SapDefaultFormatFile.fmt in the program user settings folder, if fmt file exists, otherwise prompts for different option)"], ["1", "User Specified File"]], formats ? "1" : "0") + `<div style="display:flex;gap:4px;margin:4px 0 0 26px"><input id="suN" readonly disabled style="flex:1" value="${esc(formats ? formats.name : "")}"><button type="button" id="suS">Browse..</button></div>`)}
+    const f = dialog("Report Setup", `${F("Current Database Table Formats File for Tables Added to the Report", rad("suF", [["0", "Program Default"], ["2", "Default File (Reads SapDefaultFormatFile.fmt in the program user settings folder, if fmt file exists, otherwise prompts for different option)"], ["1", "User Specified File"]], formats ? formats.def ? "2" : "1" : "0") + `<div style="display:flex;gap:4px;margin:4px 0 0 26px"><input id="suN" readonly disabled style="flex:1" value="${esc(formats && !formats.def ? formats.name : "")}"><button type="button" id="suS">Browse..</button></div>`)}
         <div style="display:grid;grid-template-columns:190px 1fr 190px;gap:8px;margin-top:8px">${F("Report Setup", col(B("suP", "Page Setup...") + B("suT", "Font Setup...") + B("suC", "Cover Page Layout...")))}${F("Report Options", check("suO1", S.files, "Include Database File Names with Table Titles") + check("suO2", S.filter, "Include Filter Criteria String Beneath Table Titles") + check("suO3", S.contents, "Include Hyperlinked Contents List"))}${F("Apply Formats to All Tables", col(B("suA", "Apply from File...") + B("suD", "Apply Program Default")))}</div>`,
-      [["OK", f => { const v = of(f, "suF"); Object.assign(S, {files: q(f, "#suO1").checked, filter: q(f, "#suO2").checked, contents: q(f, "#suO3").checked}); if (v === "2") return formError(f, "SapDefaultFormatFile.fmt is SAP2000's own binary file, which the Engine does not read: choose another option."), false; if (v === "1" && !formats) return formError(f, "Browse for the table formats file."), false; W.formats = v === "1" ? formats : null; W.setup = S; paint(picked()); }], ["Cancel"]], {width: 890});
+      [["OK", async f => { const v = of(f, "suF"); if (v === "2" && !(formats && formats.def)) { try { formats = {...await sapFmtRead(), def: true}; } catch (e) { return formError(f, e.message + " Choose another option."), false; } } Object.assign(S, {files: q(f, "#suO1").checked, filter: q(f, "#suO2").checked, contents: q(f, "#suO3").checked}); if (v === "1" && (!formats || formats.def)) return formError(f, "Browse for the table formats file."), false; W.formats = v === "0" ? null : formats; W.setup = S; paint(picked()); }], ["Cancel"]], {width: 890});
     const sync = () => { q(f, "#suS").disabled = of(f, "suF") !== "1"; }; f.querySelectorAll("[name=suF]").forEach(x => x.onchange = sync); sync();
-    q(f, "#suS").onclick = () => readFormats(x => { formats = x; q(f, "#suN").value = x.name; }); q(f, "#suP").onclick = () => pageSetup(S); q(f, "#suT").onclick = () => fontSetup(S); q(f, "#suC").onclick = () => coverSetup(S); q(f, "#suA").onclick = () => readFormats(apply); q(f, "#suD").onclick = plain; };
+    q(f, "#suS").onclick = () => readFormats(x => { formats = x; q(f, "#suN").value = x.name; }, t => formError(f, t)); q(f, "#suP").onclick = () => pageSetup(S); q(f, "#suT").onclick = () => fontSetup(S); q(f, "#suC").onclick = () => coverSetup(S); q(f, "#suA").onclick = () => readFormats(apply, t => formError(f, t)); q(f, "#suD").onclick = plain; };
   // Named reports: the form's settings, kept on this PC.
   const keepNamed = () => JSON.parse(JSON.stringify({file: W.file, pats: W.pats || null, tables: W.tables, items: W.items, setup: W.setup, type: W.type, open: W.open, printer: W.printer, formats: W.formats}));
   q(d, "#rwSave").onclick = () => { const all = sapWriterNamed.read(), f = dialog("Named Report", `<fieldset><legend>Report</legend><input id="nrN" style="width:100%;box-sizing:border-box"><select id="nrL" size="8" style="width:100%;margin-top:4px"></select></fieldset><div style="display:flex;flex-direction:column;gap:6px"><button type="button" id="nrA">Add New Report</button><button type="button" id="nrC">Change Report Name</button><button type="button" id="nrD">Delete Named Report</button></div>`, [["OK", () => able()]], {width: 340});

@@ -86,6 +86,13 @@ public sealed partial class EdbEdits
         return Off(p => p.X, 100) || Off(p => p.Y, upTo);
     }
 
+    /// <summary>Whether a corner between the outline's edges stands on one of the 100 slice lines either way.</summary>
+    internal static bool CornerOnSlice((double X, double Y)[] outline)
+    {
+        bool On(Func<(double X, double Y), double> at) => outline.Min(at) is var low && outline.Max(at) - low is var size && outline.Any(p => (at(p) - low) / size * 100 is var share && share is > 1e-6 and < 100 - 1e-6 && Math.Abs(share - Math.Round(share)) < 1e-6);
+        return On(p => p.X) || On(p => p.Y);
+    }
+
     /// <summary>ETABS 23.2's shear area from an outline: across the depth (As2) or across the width (As3).</summary>
     /// <param name="inertia">The moment of inertia about the axis the shear bends about: I33 for As2, I22 for As3.</param>
     public static double OutlineShearArea((double X, double Y)[] clockwise, bool acrossWidth, double inertia) => OutlineShearArea([clockwise], acrossWidth, inertia);
@@ -117,7 +124,8 @@ public sealed partial class EdbEdits
             }
         }
         var centroid = moment.Sum() / area.Sum();
-        foreach (var triangle in pieces.SelectMany(OutlineTriangles))
+        double? firstWidth = null;
+        foreach (var (clockwise, triangle) in pieces.SelectMany(o => OutlineTriangles(o).Select(t => (o, t))))
         {
             var corners = triangle.Select(Turned).OrderBy(c => c.S).ToArray();
             var (first, middle, last) = (corners[0], corners[1], corners[2]);
@@ -151,7 +159,15 @@ public sealed partial class EdbEdits
                 continue;
             }
             // A triangle that ends in the same slice is counted right.
-            if (first.S >= m - close || last.S <= m + 1 + close) continue;
+            // But where the running sum's last line falls short of the edge, both end slices of a trapezoid whose top corners stand in them count the
+            // overlap over the whole depth, and the first strip's width does not (T3 and T4, 2026-12-31: 25 trapezoids up to 3% wider at the bottom, 13
+            // of them 5% lower on As3 for it; every one is ETABS's own to the last digit).
+            if (first.S >= m - close || last.S <= m + 1 + close)
+            {
+                if (pieces is not [{ Length: 4 }] || m is not (0 or slices - 1) || lines[slices] >= h * slices) continue;
+                width = clockwise.Max(q => Turned(q).T) - clockwise.Min(q => Turned(q).T);
+                if (m == 0) firstWidth = area[0];
+            }
             var counted = width * (1 + x * y * (1 / before + 1 / after) / 2);
             area[m] += counted - width * (1 - (x * x / before + y * y / after) / 2);
             moment[m] += counted * (p + (y - x) / 3)
@@ -164,7 +180,7 @@ public sealed partial class EdbEdits
         {
             areaBeyond += area[2 * strip + 1]; momentBeyond += moment[2 * strip + 1];
             var q = momentBeyond - centroid * areaBeyond;
-            var w = (area[2 * strip] + area[2 * strip + 1]) / 2;
+            var w = ((strip == 0 && firstWidth is { } first ? first : area[2 * strip]) + area[2 * strip + 1]) / 2;
             if (Math.Abs(w) > 0) energy += q * q / Math.Abs(w) * 2;
             areaBeyond += area[2 * strip]; momentBeyond += moment[2 * strip];
         }

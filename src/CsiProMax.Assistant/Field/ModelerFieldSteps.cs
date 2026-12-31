@@ -1366,6 +1366,10 @@ public static class ModelerFieldSteps
             // SAP2000's saved model settings (.sdbi): the list as it is on this PC, and nothing written to its folder.
             ctx.Tool("list_model_settings", "{}", a => FieldContext.Expect(a["settings"] is System.Text.Json.Nodes.JsonArray && a["folder"] is not null, "no list of settings: " + a.ToJsonString()));
             ctx.Refused("save_model_settings", """{"name":"a/b"}""", "cannot be a file's name", "tool save_model_settings says no to a name no file can have");
+            // SAP2000's table formats file: one written into the test's folder, and read back.
+            var formats = Path.Combine(ctx.Folder, "CPM formats.fmt");
+            ctx.Tool("save_table_formats", $$"""{"path":{{Q(formats)}},"tables":[{"name":"CPM table","fields":[{"name":"Joint"},{"name":"U1","number":true}],"format":{"hide":["U1"],"where":"Joint > 1"} }]}""", a => FieldContext.Expect(File.Exists(formats) && a["not_kept"] is null, "the table formats file was not written: " + a.ToJsonString()));
+            ctx.Tool("read_table_formats", $$"""{"path":{{Q(formats)}},"tables":["CPM table"]}""", a => FieldContext.Expect((string?)a["tables"]?["CPM table"]?["where"] == "Joint > 1" && (string?)a["tables"]!["CPM table"]!["hide"]![0] == "U1", "the table formats came back otherwise: " + a.ToJsonString()));
             ctx.Tool("save_model", "{}", _ =>
             {
                 var now = Path.ChangeExtension(old, CsiProMax.Model.ModelFile.Sap2000);

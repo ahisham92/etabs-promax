@@ -342,7 +342,7 @@ public sealed partial class SdbEdits
                     if (h.Type == 9)
                     {
                         if (s.Points.Length != 1) return null;
-                        g.AddRange([("SymMMandPMM", "Double"), ("NumPoints", s.Points[0].Length.ToString(CultureInfo.InvariantCulture)), ("ScaleM2", scale(1)), ("ScaleM3", scale(2))]);
+                        g.AddRange([("SymMMandPMM", s.Head[17] == 1 ? "Circular" : "Double"), ("NumPoints", s.Points[0].Length.ToString(CultureInfo.InvariantCulture)), ("ScaleM2", scale(1)), ("ScaleM3", scale(2))]);
                         Table(T11).Add(g);
                         Table(T12).AddRange(s.Points[0].Select((x, i) => new List<(string, string)> { ("DOFType", dof), ("PointNum", (i + 1).ToString(CultureInfo.InvariantCulture)), ("M2", N(x[1])), ("M3", N(x[2])) }));
                     }
@@ -535,6 +535,8 @@ public sealed partial class SdbEdits
             // The window gives the four surfaces one source (S10); a typed one leaves the other three "From Material" (Z1).
             if (source != before) foreach (var other in h.Surfaces.Where(x => x == s || HingeBody.Int(x.End, 72) == before)) HingeBody.Put(other.End, 72, other == s ? source : source == 0 ? 4 : source);
             if (source != 0) continue;
+            // The surface's own symmetry: double in one byte, circular in the next (NPQ8 H5, 2026-12-31).
+            if (type == 9 && Pick(r, "SymMMandPMM", ["Double", "Circular"], s.Head[17]) is var round) (s.Head[16], s.Head[17]) = ((byte)(1 - round), (byte)round);
             HingeBody.Put(s.End, 48, Value(r, "ScaleP", HingeBody.Dbl(s.End, 48))); HingeBody.Put(s.End, 56, Value(r, "ScaleM2", HingeBody.Dbl(s.End, 56))); HingeBody.Put(s.End, 64, Value(r, "ScaleM3", HingeBody.Dbl(s.End, 64)));
             if (Of(T12) is not { Count: > 0 } typed) { if (before != 0) return (null, "with an interaction surface typed in without its points"); continue; }
             if (typed.Count < 2 || type != 10 && typed.Where((x, i) => Value(x, "PointNum", i + 1) != i + 1).Any()) return (null, "with interaction points out of their order");
@@ -543,7 +545,7 @@ public sealed partial class SdbEdits
             if (type == 10 && (curves < 3 || typed.Count % curves != 0 || typed.Where((x, i) => Value(x, "CurveNum", 0) != i / (typed.Count / curves) + 1).Any())) return (null, "with interaction curves out of their order");
             var each = points.Length / curves;
             s.Points = type == 9 ? [points] : [.. Enumerable.Range(0, each).Select(i => Enumerable.Range(0, curves).Select(c => points[c * each + i]).ToArray())];
-            for (var i = 0; i < 3; i++) { HingeBody.Put(s.End, 8 * i, points[0][i]); HingeBody.Put(s.End, 24 + 8 * i, points[^1][i]); }
+            for (var i = 0; i < 3; i++) { HingeBody.Put(s.End, 8 * i, points[0][i]); HingeBody.Put(s.End, 24 + 8 * i, type == 9 && s.Head[17] == 1 ? i == 2 ? Math.Max(points[0][1], points[0][2]) : 0 : points[^1][i]); } // a circle's last point is its first about 3
         }
         foreach (var r in Of(T13))
         {
