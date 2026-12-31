@@ -359,6 +359,8 @@ public static class F2kReader
         var points = T("POINT OBJECT CONNECTIVITY").GroupBy(p => S(p, "UniqueName", S(p, "Unique Name"))).ToDictionary(g => g.Key, g => new[] { D(g.First(), "X"), D(g.First(), "Y") }, StringComparer.OrdinalIgnoreCase);
 
         // Tendon sections, then the tendons with their profile, jacking and losses.
+        // A new model starts with a Tendon1 of its own: the file's list takes its place, or a Tendon1 renamed in the Engine came back beside it.
+        if (T("TENDON SECTION PROPERTIES").Count > 0) SlabDefs.ClearTendonSections(m);
         foreach (var r in T("TENDON SECTION PROPERTIES"))
             try { SlabDefs.SetTendonSection(m, S(r, "Name"), S(r, "Material"), D(r, "StrandArea"), S(r, "Notes")); }
             catch (ArgumentException ex) { notes.Add($"Tendon section {S(r, "Name")}: {ex.Message}"); }

@@ -140,7 +140,7 @@ public static class NewModelBase
     }
 
     private static IEnumerable<Tool> Tools =>
-        new[] { EtabsTools.All, ModelerTools.All, ProgramTools.Modeler, HandTools.All, EditTools.All, CaseTools.All, StructureTools.All, PropertyTools.All, ExtraTools.All }.SelectMany(x => x);
+        new[] { EtabsTools.All, ModelerTools.All, ProgramTools.Modeler, HandTools.All, TowerTools.All, EditTools.All, CaseTools.All, StructureTools.All, PropertyTools.All, ExtraTools.All }.SelectMany(x => x);
 
     /// <summary>The commands of the check, in the new model's own units. ETABS gets two stories of its own; SAP2000's
     /// levels are its file's (it has no stories), so the brace and wall go on its first level.</summary>

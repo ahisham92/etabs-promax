@@ -59,7 +59,7 @@ public static class ModelOps
     private static Obj CopyUp(StructuralModel m, Obj o, double dx, double dy, double dz)
     {
         var deepest = o.Line ? m.Line(o.Label)!.StoriesBelowI : m.Area(o.Label)!.StoriesBelow.DefaultIfEmpty(0).Max();
-        var (from, to) = (m.StoryIndex(o.Story), Math.Max(deepest, m.PlaceOf(m.Elevation(m.StoryIndex(o.Story)) + dz).Level));
+        var (from, to) = (m.StoryIndex(o.Story), Math.Max(deepest, m.PlacesOf([m.Elevation(m.StoryIndex(o.Story)) + dz])[0].Level));
         return CopyMapped(m, o, m.Stories[to].Name, false, (p, below) => m.PointAt(p.X + dx, p.Y + dy, m.Elevation(to - below) - (m.Elevation(from - below) - p.Below + dz)));
     }
 
@@ -525,7 +525,7 @@ public static class ModelOps
         string To(Obj o)
         {
             var z = m.Elevation(m.StoryIndex(o.Story)) + dz;
-            var i = Enumerable.Range(0, m.Stories.Count).FirstOrDefault(k => Math.Abs(m.Elevation(k) - z) <= ModelEdit.Tolerance * 10, -1);
+            var i = m.Levels(o.Story).FirstOrDefault(k => Math.Abs(m.Elevation(k) - z) <= ModelEdit.Tolerance * 10, -1);
             if (i < 0) throw new ArgumentException($"{o} moved up by {dz} would stand at Z = {z}, where the model has no story: add a story there first.");
             return m.Stories[i].Name;
         }
@@ -758,7 +758,7 @@ public static class ModelOps
             {
                 if (AnyHeight(m)) { made.Add(CopyUp(m, o, dx * n, dy * n, dz * n)); continue; }
                 var z = m.Elevation(m.StoryIndex(o.Story)) + dz * n;
-                var i = Enumerable.Range(0, m.Stories.Count).FirstOrDefault(k => Math.Abs(m.Elevation(k) - z) <= ModelEdit.Tolerance * 10, -1);
+                var i = m.Levels(o.Story).FirstOrDefault(k => Math.Abs(m.Elevation(k) - z) <= ModelEdit.Tolerance * 10, -1);
                 if (i < 0) throw new ArgumentException($"{o} copied up by {dz * n} would stand at Z = {z}, where the model has no story: add a story there first.");
                 made.Add(Copy(m, o, dx * n, dy * n, m.Stories[i].Name));
             }
@@ -808,7 +808,7 @@ public static class ModelOps
             // (SAP2000's Align Points moves it with every object on it; S00 align_joints, qc-1715, 2026-12-06: column 55
             // above kept its foot at the old place, so the joint was split in two). Only an object on its own story only.
             var si = m.StoryIndex(story);
-            if (si >= 0 && si + 1 < m.Stories.Count)
+            if (si >= 0 && si + 1 < m.Stories.Count && !m.IsBase(si + 1))
             {
                 var above = m.Stories[si + 1].Name;
                 foreach (var g in m.LineAssigns.Where(a => a.Story == above).ToList())

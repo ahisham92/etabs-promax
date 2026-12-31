@@ -4,6 +4,16 @@ Ahmed 2026-12-23: things that wait for a save of ETABS are built from what we ha
 Each item here is written into the program's own file from its other saves, its tables and its text files. The save says
 so ("Not proven: ..."). An item leaves this list when a save of the program shows the same record.
 
+## Section Designer's Moment-Curvature Curve
+
+Ahmed 2026-12-31: the Engine works the curve out itself, "Yes, once it equals ETABS". It equals ETABS 23.2's tables on four concrete sections, ten tables
+(two squares, one with bars at three corners only, one round; angles 0, 30, 90, 120 and 180; axial force 0 and -1000 kN): most points within 0.1 kN-m, the farthest 1.6 of 176.
+
+| What | Built from | What would prove it |
+| --- | --- | --- |
+| The curve's last points, where the bars break: ETABS halves its last step or stops when it finds no balance, and the Engine does so by the one table that shows it | C1 at P 0 and P -1000 | More tables with a break at the end |
+| Not shown, and said so: a section with steel shapes in the concrete, without bars, or with a material on another curve (Park, user, confined) | None of these was compared | ETABS's table for one of each |
+
 ## ETABS 24: nothing here has run in ETABS 24 yet
 
 Ahmed 2026-12-31: "I don't have etabs 24 but supposedly he already have its code act accordingly please". Built from what Yousef saw in ETABS 24.0.0 and
@@ -835,7 +845,7 @@ points and every calculated value of ASCE 41-13 NSP, EC 8 2004 and NTC 2008 (wit
 | --- | --- |
 | The point of FEMA 440 EL from the tables alone (no result files beside the model), elastic or within three steps of the first yield | It depends on digits that ETABS's tables round away, so the window says so and shows no point. From the run's own files it is ETABS's (RS1P: within 0.03%) |
 | EC 8 2004: a target between the curve's largest shear and its last step; a period between TC and TD | One picture of a target far past the end (5 g, the same to 0.01 mm) shows the flat line from the largest shear on; the six points between TC and TD are read from its drawn line |
-| SAP2000's pushover points: ATC-40, FEMA 356, FEMA 440 EL, ASCE 41-13 NSP | The curve is SAP2000's own (RS2U, 26.3). Its points are shown only from its own tables, which it gives for a Pushover Named Set; no such table has been read from a run yet |
+| SAP2000's pushover points: ATC-40, FEMA 356, FEMA 440 EL, ASCE 41-13 NSP | The curve is SAP2000's own (RS2U, 26.3). Its points are shown only from its own tables, which it gives for a Pushover Named Set; no such table has been read from a run yet. The window is laid out from its pictures; the lines for a family of spectra and constant periods, axis data and Update Plot without closing the parameters' form are not in it |
 
 ## Views, snaps and named views (2026-12-31)
 
@@ -862,3 +872,14 @@ Built from ETABS 23.2's, SAP2000 26.3's and SAFE's forms, menus and saved files.
 | Add Tendons Using Selected Strips, Support Lines and Beams: the form's fields, the tendons' number and spacing, and the supports Reset Supports and Spans to Default finds | SAFE's Quick Tendon Layout, and the columns, walls and column strips that a tendon passes | The three forms' pictures and one save after each |
 | Assign Pier and Spandrel Force Acceptance Criteria: how the two forms are laid out, and what they show with walls of several piers selected. The values, the .EDB and the .e2k are proven (ETABS 23.2's saves A02 to A12) | The fields and words of ETABS's own two tables | A picture of each form, with the type at Force and at the ratio |
 
+
+## Load tools in SAP2000 and SAFE (2026-12-31)
+
+Proven in SAP2000 26.3: one file with every load tool used once opened with no message and its export has every value as written
+(frames without a section, beams between levels, trim, extend, copy, a tendon, site criteria, assigned and pasted loads, a record);
+SAP2000's own .dxf import gives the same objects at the same places. Its two saves with a time history matched to a spectrum open and
+read as their forms showed them.
+
+- A time history matched in the Engine is not written into a .SDB as a matched one: it is refused by name, and Convert to User Defined
+  writes its points. SAP2000 keeps the plotted spectra beside it, which it works out itself.
+- SAFE: the same tools were used on two of SAFE's own files, saved and read back right by our reader. Not opened in SAFE.

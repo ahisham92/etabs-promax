@@ -102,6 +102,7 @@ public sealed partial class EdbEdits
         // (9, 9, 3) m) none, like the other joints there.
         var template = atBase
             ? joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1)
+                ?? OtherBases.Select(b => joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == b && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1)).FirstOrDefault(j => j is not null)
                 ?? (joints.Any(j => Is(j, "Joint", 8)) ? null : ShapesList(ObjectsSection, JointList).LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == ShapesStory(story, Stories().Count) && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1))
                 ?? throw NoTemplate("a restrained joint at the base level")
             : OnStoryOrNear(joints, story, (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null)
@@ -310,7 +311,7 @@ public sealed partial class EdbEdits
         // joint the pinned restraint UX UY UZ, as for a joint added there alone).
         var baseLevel = stories.Count;
         bool Alone(Value j, int story) => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JForces].Items is null
-            && (story == baseLevel ? j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1 && j.Items[JRestraint].Items![2].Items?.Count == 6 : j.Items[JRestraint].Class is null)
+            && (story == baseLevel || OtherBases.Contains(story) ? j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1 && j.Items[JRestraint].Items![2].Items?.Count == 6 : j.Items[JRestraint].Class is null)
             && j.Items[JConnected].Number == 1 && Connections(j).Types.Items is [{ Number: FrameObject }];
         // A model with no column alone on a level (00-base, every-command test 2026-12-06): a free joint of that level
         // joined only to frames is copied, made one of a column alone as ETABS made joints 29 and 30 of its own new column
@@ -326,7 +327,7 @@ public sealed partial class EdbEdits
             && Enumerable.Range(39, 8).Concat([13, 28]).All(k => j.Items[k] is { Class: null, Items: null, Number: 0 } v && (v.Kind != Kind.Double || v.Double == 0));
         Value? AloneOrFramed(int story)
         {
-            if (story == baseLevel) return joints.LastOrDefault(j => Alone(j, story)) ?? FromShapes(story);
+            if (story == baseLevel) return joints.LastOrDefault(j => Alone(j, story)) ?? OtherBases.Select(b => joints.LastOrDefault(j => Alone(j, b))).FirstOrDefault(j => j is not null) ?? FromShapes(story);
             if (OnStoryOrNear(joints, story, Alone) is { } alone) return alone;
             // A level whose joints all carry a floor or a load has neither: the joint is copied from the nearest other level, as on a
             // story with no joint yet (template staggered_truss on 00-base, whose Story2 has two floors, 2026-12-22).
@@ -552,13 +553,28 @@ public sealed partial class EdbEdits
         return next.ToString(CultureInfo.InvariantCulture);
     }
 
+    static bool IsNoSection(string section) => section.Equals("None", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A beam between two joints, with a section or without one: a beam drawn and made into a slab before the save has none
+    /// (2026-12-31). It is drawn with a section the file's beams have, and given None after it.</summary>
+    internal string DrawBeam(string jointI, string jointJ, string section)
+    {
+        var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? [];
+        if (!IsNoSection(section) || sections.Exists(s => s.Field("Name")?.Text == section)) return AddFrame(jointI, jointJ, section);
+        var beam = List(ObjectsSection, FrameList, "frames").Where(f => f.Items![FKind].Number == BeamKind && f.Items[FSection].Number > 0).Select(f => (int)f.Items![FSection].Number).FirstOrDefault(1);
+        var made = AddFrame(jointI, jointJ, sections.ElementAtOrDefault(beam - 1)?.Field("Name")?.Text ?? throw NoTemplate("a frame section"));
+        SetFrameSection(made, section);
+        return made;
+    }
+
     /// <summary>Gives a frame another frame section, by name: the one field the series changed (beam 43 to BM300x600).</summary>
     public void SetFrameSection(string frame, string section)
     {
         var record = FindFrame(frame);
         // No section (Convert Beams to Slab Areas, ETABS 23.2's own saves B0 to B3 of 2026-12-31): the section 0 and the
-        // design procedure 7 (none), nothing else of the frame changed.
-        if (section.Equals("None", StringComparison.OrdinalIgnoreCase) && IsEtabsFile && Model.Section(PropertiesSection).Field("FrameSections")?.Items?.Exists(s => s.Field("Name")?.Text == section) != true)
+        // design procedure 7 (none), nothing else of the frame changed. SAFE 23.0.1's own files keep their 108 lines without a section
+        // the same way (safe-samples, 2026-12-31); one made so by the Engine has not been opened in SAFE.
+        if (IsNoSection(section) && Model.Section(PropertiesSection).Field("FrameSections")?.Items?.Exists(s => s.Field("Name")?.Text == section) != true)
         {
             record.Items![FSection].Number = 0;
             record.Items[FDesignProcedure].Number = NoDesign;
@@ -3844,7 +3860,7 @@ public sealed partial class EdbEdits
         var legs = Blank("WallLegArray", 4);
         legs.Items![0].Number = 1; legs.Items[2].Number = 3; legs.Items[3].Number = 3;
         var legMaterials = Blank("WallLegMaterialArray", 1);
-        legMaterials.Items![6].Number = 1;
+        legMaterials.Items![^1].Number = 1;
         foreach (var (field, record) in new[] { ("WallDesigner", designer), ("SDProperties", Blank("SDProperties", 1)), ("SDFiberHinge", Blank("SDFiberHinge", 1)), ("WallLegs", legs), ("WallLegMaterials", legMaterials) })
             f[f.IndexOf(section.Field(field)!)] = Named(record, field);
         list.Items.Add(section);
@@ -4349,6 +4365,8 @@ public sealed partial class EdbEdits
                 case Kind.Present or Kind.Overwritten: list.Add(new Value { Kind = f.Kind, Name = f.Name }); break;
                 // The fields after a count of 0 are not there (a beam without web openings).
                 case Kind.Otherwise when list.Count > 0 && list[^1].Kind == Kind.Int32: list.Add(new Value { Kind = f.Kind, Name = f.Name }); break;
+                // The fields that stand in for an optional value that is not there (a wall's leg materials without legs).
+                case Kind.Otherwise when list.Count > 0 && list[^1] is { Kind: Kind.Present, Items: null }: list.Add(new Value { Kind = f.Kind, Name = f.Name, Items = BlankFields(f.Items!) }); break;
                 default: throw NoTemplate($"a blank field of kind {f.Kind}");
             }
         }
@@ -4408,13 +4426,12 @@ public sealed partial class EdbEdits
 
     static List<Value> StoriesOf(ProgramModel model)
     {
-        var towers = model.Section(1).All("Tower").ToList();
-        if (towers.Count != 1) throw Refused($"a model with {towers.Count} towers; the series had one");
-        var all = towers[0].Items!.FirstOrDefault(v => v.Items is { Count: > 0 } list && list.All(s => s.Class == "Story"))?.Items
-            ?? throw NoTemplate("the tower's stories");
+        var towers = TowerRecords.TowersOf(model.Section(1));
+        if (towers.Count == 0) throw NoTemplate("the tower's stories");
         // A model made in an older version can end its list with an empty story named ~NothingString~ below the base
         // (Ahmed's run copy, 2026-12-05); ETABS leaves it as it is, so it is not one of the model's stories.
-        return all.Count > 1 && all[^1].Field("Name")?.Text == "~NothingString~" ? all.GetRange(0, all.Count - 1) : all;
+        // Several towers: one list, the first tower's top first (TowerRecords). A change of it has to reach the tower's own (OwnStories).
+        return towers.Count == 1 ? TowerRecords.StoriesOf(towers[0]) : [.. towers.SelectMany(TowerRecords.StoriesOf)];
     }
 
     static int StoryAt(List<Value> stories, double z)
@@ -4946,12 +4963,15 @@ public sealed partial class EdbEdits
     /// just added, as the every-button run's CPM-Roof, 2026-12-05), the nearest other story's above the base, the copy
     /// then taking the new story's number and level. A story with joints none of which will do gives none, unless
     /// evenIfJointsThere.</summary>
-    static Value? OnStoryOrNear(List<Value> joints, int story, Func<Value, int, bool> ok, bool evenIfJointsThere = false)
+    Value? OnStoryOrNear(List<Value> joints, int story, Func<Value, int, bool> ok, bool evenIfJointsThere = false)
     {
         if (joints.LastOrDefault(j => ok(j, story)) is { } own) return own;
         if (!evenIfJointsThere && joints.Any(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story)) return null;
         var baseLevel = joints.Where(j => Is(j, "Joint", 8)).Select(j => (int)j.Items![JStory].Number).DefaultIfEmpty(0).Max();
-        foreach (var other in Enumerable.Range(1, Math.Max(0, baseLevel - 1)).Where(st => st != story).OrderBy(st => Math.Abs(st - story)))
+        // With another tower's joints out of sight, theirs are the farthest; no tower's base is among them.
+        var others = sight is null ? Enumerable.Range(1, Math.Max(0, baseLevel - 1))
+            : joints.Where(j => Is(j, "Joint", 8)).Select(j => (int)j.Items![JStory].Number).Distinct().Where(st => st > 0 && st != Stories().Count && !OtherBases.Contains(st)).ToList();
+        foreach (var other in others.Where(st => st != story).OrderBy(st => Math.Abs(st - story)))
             if (joints.LastOrDefault(j => ok(j, other)) is { } near) return near;
         return null;
     }

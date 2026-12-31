@@ -3731,6 +3731,7 @@ public static class SdbModel
                 var type = f.Field("Type")!.Number;
                 // A code's spectrum or a generated history has the code's number after its type (Q1t to Q1x, Q2, 2026-12-23).
                 var code = f.Items![3].Number;
+                if (type == 2 && code == 8 && Matched(f, name, from, functions)) continue;
                 var shape = SapFunctionRecords.Of(type, code);
                 if (shape is null && code != 1) notes.Add($"Function {name} is of a code or kind not learnt yet (type {type}, number {code}); read as a user function.");
                 (string Table, string X, string Y)? kind = type switch
@@ -3765,6 +3766,35 @@ public static class SdbModel
                     foreach (var (column, value) in SapFunctionRecords.Read(f, shape)) Add(row, column, value, from + " (Q2)");
                 }
             }
+        }
+
+        /// <summary>A time history matched to a response spectrum (SAP2000 26.3's own saves L418-M1 and M2, 2026-12-31): the record keeps
+        /// the matched history itself, its time step and what was chosen on the form. SAP2000's text file leaves such a function out, so
+        /// the names are those of the table list; until then a file with one did not open.</summary>
+        bool Matched(Value f, string name, string from, List<Value> functions)
+        {
+            if (f.Items!.Find(v => v?.Class == "THSCALING") is not { } kept || kept.Field("History")?.Items is not { Count: > 0 } history || kept.Field("Step")?.Double is not > 0) return false;
+            var step = kept.Field("Step")!.Double;
+            string Of(string field) => kept.Field(field)!.Number is var at && at >= 1 && at <= functions.Count ? functions[(int)at - 1].Field("Name")!.Text : "Program Default";
+            string? Units(string field) => Word("Acceleration units of a matched time history", kept.Field(field)!.Number, (3, "g Units"));
+            for (var k = 0; k < history.Count; k++)
+            {
+                var row = Row("FUNCTION - TIME HISTORY - MATCHED TO RESPONSE SPECTRUM");
+                Add(row, "Name", name, from + ".Name");
+                Add(row, "Time", N(Math.Round(k * step, 9)), from + ".Step");
+                Add(row, "Value", N(history[k].Double), from + ".History");
+                if (k > 0) continue;
+                Add(row, "TargetRS", Of("Target"), from + ".Target -> Functions");
+                Add(row, "RSAccUnits", Units("TargetUnits"), from + ".TargetUnits");
+                Add(row, "RefAccTH", Of("Reference"), from + ".Reference -> Functions");
+                Add(row, "RefTHAccUnits", Units("ReferenceUnits"), from + ".ReferenceUnits");
+                Add(row, "SpecMatchMethod", Word("Spectral matching", kept.Field("Method")!.Number, (1, "Frequency Domain"), (2, "Time Domain")), from + ".Method");
+                Add(row, "FreqRangeOption", Word("Frequency range", kept.Field("Range")!.Number, (1, "Program Determined"), (2, "User Defined")), from + ".Range");
+                if (kept.Field("Range")!.Number == 2) { Add(row, "FreqF1", N(kept.Field("F1")!.Double), from + ".F1"); Add(row, "FreqF2", N(kept.Field("F2")!.Double), from + ".F2"); }
+                Add(row, "nRecur", N(kept.Field("Recursions")!.Number), from + ".Recursions");
+                Add(row, "RecurFact", N(kept.Field("Factor")!.Double), from + ".Factor");
+            }
+            return true;
         }
 
         /// <summary>Diaphragm constraints about global Z and the joints in them (sap-writer x055: ConstraintDef.SetDiaphragm(D1, Z,

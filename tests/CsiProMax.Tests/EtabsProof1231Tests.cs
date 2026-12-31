@@ -368,7 +368,7 @@ static class EtabsProof1231Tests
             Check(EdbHingeText.Lines(_ => null, degrading) is null, "a hinge with an unknown word is written");
 
             var m = new StructuralModel { Target = "etabs" };
-            m.HingesOfFile = new([("A", ["  HINGE \"A\"  DOF \"P\"  "]), ("B", null), ("C", ["  HINGE \"C\"  DOF \"P\"  "])], ["B1 at Story1"], m.Units.Force, m.Units.Length);
+            m.HingesOfFile = new([("A", ["  HINGE \"A\"  DOF \"P\"  "]), ("B", null), ("C", ["  HINGE \"C\"  DOF \"P\"  "])], ["frame B1 at Story1"], m.Units.Force, m.Units.Length);
             (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))["Hinge Definitions - Axial P"] = [new() { ["Name"] = "C" }];
             var left = new List<string>();
             var text = CsiProMax.E2k.E2kWriter.Write(m, null, left);

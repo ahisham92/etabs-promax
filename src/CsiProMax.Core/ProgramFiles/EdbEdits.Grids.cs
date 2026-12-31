@@ -222,8 +222,9 @@ public sealed partial class EdbEdits
         var number = k + 1; // the new story's number, from the top; the story below and every one under it go one down
         var tower = Model.Section(1).All("Tower").Single();
         var t = tower.Items!;
-        var (levelsBefore, topBefore) = (t[6].Number, stories[0].Field("Elevation")!.Double);
-        var levelTexts = LevelTextsOf(levelsBefore, $"story {name} added");
+        var (levelsBefore, topBefore, levelTextsBefore) = (t[6].Number, stories[0].Field("Elevation")!.Double, stories.Count);
+        var levelTexts = LevelTextsOf(levelTextsBefore, $"story {name} added");
+        TowerRecords.DropCuttingPlane(tower);
         var under = stories[k];
         var underName = under.Field("Name")!.Text;
         var guides = t[8].Items ?? throw NoTemplate("the tower's level guides");
@@ -378,7 +379,7 @@ public sealed partial class EdbEdits
         BitConverter.GetBytes(underElevation + height).CopyTo(guide.Items![2].Bytes, GuideOrdinate);
         NotProvenIn227($"story {name} added");
         ShowLevels(levelsBefore, topBefore);
-        if (levelTexts is var (added, places)) added.Bytes = LevelTexts.Add(added.Bytes, places, (int)levelsBefore - k);
+        if (levelTexts is var (added, places)) added.Bytes = LevelTexts.Add(added.Bytes, places, HiddenLevels.Before + levelTextsBefore - k);
         Changed();
     }
 
@@ -451,8 +452,9 @@ public sealed partial class EdbEdits
         var number = k + 1;
         var tower = Model.Section(1).All("Tower").Single();
         var t = tower.Items!;
-        var (levelsBefore, topBefore) = (t[6].Number, stories[0].Field("Elevation")!.Double);
-        var levelTexts = LevelTextsOf(levelsBefore, $"story {name} deleted");
+        var (levelsBefore, topBefore, levelTextsBefore) = (t[6].Number, stories[0].Field("Elevation")!.Double, stories.Count);
+        var levelTexts = LevelTextsOf(levelTextsBefore, $"story {name} deleted");
+        TowerRecords.DropCuttingPlane(tower);
         var guides = t[8].Items ?? throw NoTemplate("the tower's level guides");
         var guide = guides.FirstOrDefault(g => g.Class == "Guide" && g.Field("Name")?.Text == name) ?? throw NoTemplate($"the level guide of {name}");
         var joints = List(ObjectsSection, JointList, "joints");
@@ -561,7 +563,7 @@ public sealed partial class EdbEdits
         foreach (var st in SelectedStories()) if (st.Number > number) st.Number--;
         if (!more) SettleSpans(name);
         ShowLevels(levelsBefore, topBefore);
-        if (levelTexts is var (texts, places)) texts.Bytes = LevelTexts.Drop(texts.Bytes, places, (int)levelsBefore - 1 - k);
+        if (levelTexts is var (texts, places)) texts.Bytes = LevelTexts.Drop(texts.Bytes, places, HiddenLevels.Before + levelTextsBefore - 1 - k);
         Changed();
     }
 

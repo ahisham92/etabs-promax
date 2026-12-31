@@ -2061,7 +2061,7 @@ function load(pack, keep, moved) {
   else {
   // The joints are the ones on the screen (an object came or went between them): what was found by place then is so still, and each
   // object that did not change stands at the same joints (its row is the very same one; liveRuns).
-  const same = !!moved && load.points === m.points && !!load.at, stood = same ? load.at : new Map(), stands = load.at = new Map(), sameStories = same && load.stories === m.stories;
+  const same = !!moved && load.points === m.points && !!load.at, had = load.at || {f: [], a: []}, stands = load.at = {f: m.frames || [], a: m.areas || [], fs: [], as: []}, sameStories = same && load.stories === m.stories;
   load.points = m.points; load.stories = m.stories;
   if (!same) {
   points = m.points || [];
@@ -2077,21 +2077,27 @@ function load(pack, keep, moved) {
   // ETABS's link objects of the Engine's model (Draw > Draw Links), drawn and picked as lines as ETABS draws them, by
   // their label, with their link property as the section (Select by Link/Support Property finds them).
   if (program === "etabs") for (const k of m.links || []) frames.push({id: frames.length + 1, type: "f", name: String(k[0]), kind: "link", section: String(k[1] || ""), story: "", a: k[2], b: k[3], angle: +k[4] || 0, other: "link"});
-  const rowsF = m.frames || [], rowsA = m.areas || [];
-  frames.forEach((f, i) => { const row = rowsF[i], w = row && stood.get(row); f.ia = w ? w[0] : idxAt(f.a); f.ib = w ? w[1] : idxAt(f.b); if (row) stands.set(row, w || [f.ia, f.ib]); });
+  const rowsF = stands.f, rowsA = stands.a;
+  // The place a row had before: looked for where the last one was found, a little further on where some went or came in between.
+  const placed = (was, now) => { let off = 0; return i => { const row = now[i]; if (!same || !row) return -1; for (let k = 0; k <= 8; k++) { if (was[i + off + k] === row) { off += k; return i + off; } if (k && was[i + off - k] === row) { off -= k; return i + off; } } return -1; }; };
+  const wasF = placed(had.f, rowsF), wasA = placed(had.a, rowsA);
+  frames.forEach((f, i) => { const k = wasF(i), w = k >= 0 ? had.fs[k] : [idxAt(f.a), idxAt(f.b)]; f.ia = w[0]; f.ib = w[1]; if (i < rowsF.length) stands.fs.push(w); });
   assign = Object.assign({f: {}, a: {}, j: {}}, m.assign || {}); ownColours = m.colours || {}; shownWords = m.display || {};
   // An area assigned as an opening, or a ramp, keeps its own kind: the form turns each on and off (ETABS's Object Present in View).
   areas = (m.areas || []).map((a, i) => ({id: frames.length + i + 1, type: "a", name: String(a.n), kind: (assign.a[String(a.n)] || {}).kind || a.k, section: a.s, pts: chunk(a.c)}));
   // SAP2000's solids: their six faces (SAP2000's face order, corners 1 3 7 5 and so on), each picking the solid.
   for (const o of m.sap_objects || []) if (o[0] === "solid" && (o[2] || []).length === 8)
     for (const f of [[1, 3, 5, 7], [2, 4, 6, 8], [1, 2, 5, 6], [3, 4, 7, 8], [1, 2, 3, 4], [5, 6, 7, 8]]) areas.push({id: frames.length + areas.length + 1, type: "a", name: String(o[1]), kind: "solid", section: "", pts: [0, 1, 3, 2].map(k => o[2][f[k] - 1]), other: "solid"});
-  areas.forEach((a, i) => { const row = rowsA[i], w = row && stood.get(row); a.idx = w ? w[0].slice() : a.pts.map(idxAt); a.story = w && sameStories ? w[1] : storyAt(a, m.stories || []); if (row) stands.set(row, [a.idx.slice(), a.story]); });
+  areas.forEach((a, i) => { const k = wasA(i), w = k >= 0 ? had.as[k] : null; a.idx = w ? w[0].slice() : a.pts.map(idxAt); a.story = w && sameStories ? w[1] : storyAt(a, m.stories || []); if (i < rowsA.length) stands.as.push(w && w[1] === a.story ? w : [a.idx.slice(), a.story]); });
+  // Two towers can have a story at one height: a shell's own name says which it is on (Ahmed 2026-12-31).
+  if (program === "etabs") { const own = new Set((m.stories || []).map(s => s.name)), at = new Map(); for (const s of m.stories || []) at.set(+s.elevation.toFixed(6), (at.get(+s.elevation.toFixed(6)) || 0) + 1);
+    if ([...at.values()].some(n => n > 1)) for (const a of areas) { const i = a.name.lastIndexOf("@"), n = a.name.slice(i + 1); if (i > 0 && own.has(n)) a.story = n; } }
   edxLoad(m);
   }
   stories = (m.stories || []).slice().sort((a, b) => a.elevation - b.elevation);
   sizes = m.frame_sizes || {}; slabT = m.area_sizes || {};
   sectionMat = new Map(Object.entries(m.section_materials || {}));
-  supports = (m.supports || []).map(s => ({p: [s[0], s[1], s[2]], kind: s[3]}));
+  supports = (m.supports || []).map(s => ({p: [s[0], s[1], s[2]], kind: s[3], tower: s[4]}));
   // Each support is a joint: by its name where the model has the point, else by where it stands.
   for (const s of supports) { const n = pointAt.get(key(...s.p)); s.name = n === undefined ? "(" + s.p.map(v => +v.toFixed(3)).join(", ") + ")" : String(n); if (n === undefined) pointXyz.set(s.name, s.p); }
   supportOf = new Map(supports.map(s => [s.name, s]));
@@ -2104,7 +2110,7 @@ function load(pack, keep, moved) {
   const grow = p => { for (let i = 0; i < 3; i++) { if (p[i] < lo[i]) lo[i] = p[i]; if (p[i] > hi[i]) hi[i] = p[i]; } };
   if (!still) { for (const f of frames) { grow(f.a); grow(f.b); } for (const a of areas) a.pts.forEach(grow); }
   grids = {X: [], Y: []}; gridsGuessed = false;
-  for (const g of m.grids || []) (g[1] === "Y" ? grids.Y : grids.X).push({label: String(g[0]), dir: g[1] === "Y" ? "Y" : "X", at: g[2]});
+  for (const g of m.grids || []) (g[1] === "Y" ? grids.Y : grids.X).push({label: String(g[0]), dir: g[1] === "Y" ? "Y" : "X", at: g[2], tower: g[3]});
   // Grid lines at an angle (ETABS's General Grids), each from its start to its end in the model's axes (Ahmed 2026-12-23).
   grids.G = (m.general_grids || []).map(g => ({label: String(g[0]), dir: "G", a: [g[1], g[2]], b: [g[3], g[4]], end: g[5] !== false, vis: g[6] !== false}));
   if (!grids.X.length && !grids.Y.length) guessGrids();
@@ -3846,7 +3852,9 @@ function areaTris(pts) {
 function buildGeometry() {
   if (!gl) return;
   // Each as long as it was the last time and a little more: grown step by step, a tower's were copied over and over.
-  const was = buildGeometry.was || {}, room = (k, n) => new FL(Math.max(n, (was[k] || 0) + 4096));
+  const was = buildGeometry.was || {}, kept = buildGeometry.kept || {};
+  // For a minute the numbers' own room is kept too: undoing and deleting one thing after the other then makes no new ones.
+  const room = (k, n) => { const L = kept[k] || new FL(Math.max(n, (was[k] || 0) + 4096)); L.n = 0; return L; };
   const solidF = room("solidF", 1 << 16), solidA = room("solidA", 1 << 14), edges = room("edges", 1 << 15), lines = room("lines", 1 << 14), bare = new FL(1024);
   const extrude = opt.extrude && opt.sections, extrudeA = opt.extrudeA && opt.sections;
   // Object Shrink: each object drawn a little smaller than it is, towards its middle, so the joints between show.
@@ -3958,6 +3966,7 @@ function buildGeometry() {
     const aw = lookWidth(a);
     for (let i = 0; i < m; i++) { const j = (i + 1) % m; edge(top[i], a.idx[i] ?? -1, top[j], a.idx[j] ?? -1, a.id); if (aw) seg(top[i], top[j], a.idx[i] ?? -1, a.idx[j] ?? -1, a.id, -aw, 0, wide); }
   }
+  buildGeometry.kept = {solidF, solidA, edges, lines}; clearTimeout(buildGeometry.let); buildGeometry.let = setTimeout(() => { buildGeometry.kept = null; }, 60000);
   buildGeometry.was = {solidF: solidF.n, solidA: solidA.n, edges: edges.n, lines: lines.n};
   bufs.solidF = makeBuf(prog.solid, solidF.out(), SOLID_L, bufs.solidF);
   bufs.solidA = makeBuf(prog.solid, solidA.out(), SOLID_L, bufs.solidA);
@@ -4022,6 +4031,7 @@ function onLine(q, line) { return Math.abs((line.dir === "X" ? q[0] : q[1]) - li
 function shown(o, p) {
   if (hidden.kind.has(o.kind) || hidden.section.has(o.type + ":" + o.section) || hidden.objs.has(o.id)) return false;
   if (o.type === "a" && !opt.fill) return false;
+  if (p.noTowers && p.noTowers.size && p.noTowers.has(etTowerOf(o.story || String(o.name).split("@").pop()))) return false;
   if (!etvInLimits(o, p) || !etvCutKeeps(p, o)) return false;
   if (p.mode === "plan") {
     if (p.story in etv.zPlanes) { const z = etv.zPlanes[p.story], t = tol() * 10; return o.type === "f" ? Math.abs(Math.max(o.a[2], o.b[2]) - z) <= t : (o.pts || []).every(q => Math.abs(q[2] - z) <= t); }
@@ -4032,7 +4042,7 @@ function shown(o, p) {
   if (p.mode === "elev") return !p.line || (o.type === "f" ? onLine(o.a, p.line) && onLine(o.b, p.line) : o.pts.every(q => onLine(q, p.line)));
   return true;
 }
-function paneSig(p) { return [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", etvSig(p), p.cut ? p.cut.dir + p.cut.at + p.cut.side : "", opt.fill, [...hidden.kind].join(), [...hidden.section].join(), hidden.objs.size, selVersion, hover, blink.on, objRows].join("|"); }
+function paneSig(p) { return [p.mode, p.story, p.noTowers ? [...p.noTowers].join() : "", p.line ? p.line.dir + p.line.label : "", etvSig(p), p.cut ? p.cut.dir + p.cut.at + p.cut.side : "", opt.fill, [...hidden.kind].join(), [...hidden.section].join(), hidden.objs.size, selVersion, hover, blink.on, objRows].join("|"); }
 let selVersion = 0;
 function uploadObjects(p) {
   // The window's colours and flags: shown (1), selected (2), under the pointer (4).
@@ -4057,7 +4067,7 @@ function visOfNow(p) {
     return p.vis;
   });
 }
-const visSig = p => [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", opt.fill, [...hidden.kind].join(), [...hidden.section].join(), hidden.objs.size, hiddenVersion].join("|");
+const visSig = p => [p.mode, p.story, p.noTowers ? [...p.noTowers].join() : "", p.line ? p.line.dir + p.line.label : "", opt.fill, [...hidden.kind].join(), [...hidden.section].join(), hidden.objs.size, hiddenVersion].join("|");
 let hiddenVersion = 0;
 function litHas(id) { const o = objOf(id); return o && lit.type === o.type && lit.name === o.section; }
 
@@ -4115,7 +4125,12 @@ function gridSpan() {
   const z0 = stories.length ? stories[0].elevation : lo[2], z1 = stories.length ? stories[stories.length - 1].elevation : hi[2];
   return {x0, x1, y0, y1, z0, z1, pad};
 }
+// A hidden tower's grid lines go from the view with it (Set Tower Visibility, U4 of 2026-12-31).
+function gridsIn(p) { const all = grids, on = g => !p.noTowers.has(g.tower); return p.noTowers && p.noTowers.size ? {...all, X: all.X.filter(on), Y: all.Y.filter(on)} : all; }
+// Its dimension lines too, which run between its own grid lines.
+function onHiddenGrids(p, x, y) { const on = (list, v) => list.some(g => p.noTowers.has(g.tower) && Math.abs(g.at - v) <= tol() * 10); return on(grids.X, x) && on(grids.Y, y); }
 function auxLines(p) {
+  const grids = gridsIn(p);
   // Grid lines dashed, story levels solid, in the window's own plane. Returned with where the bubbles go.
   const G = new FL(2048), L = new FL(512), S = new FL(1024), D = new FL(4096), bub = [], lev = [], s = gridSpan();
   const seg = (Fl, A, B, dash, oa, ob) => { for (const [e, sd] of [[0, -1], [0, 1], [1, 1], [0, -1], [1, 1], [1, -1]]) Fl.push(A[0], A[1], A[2], B[0], B[1], B[2], -1, -1, e, sd, 1, -1, dash, ...(oa || [0, 0]), ...(ob || [0, 0])); };
@@ -4123,6 +4138,7 @@ function auxLines(p) {
   const sym = (q, list) => { for (let i = 0; i + 1 < list.length; i += 2) seg(S, q, q, 0, list[i], list[i + 1]); };
   const zPlan = p.mode === "plan" ? elevationOf(p.story) : null;
   for (const sp of supports) {
+    if (p.noTowers && p.noTowers.has(sp.tower)) continue;
     if (p.mode === "elev" && p.line && !onLine(sp.p, p.line)) continue;
     if (program === "sap2000" && !etvInLimits({type: "f", a: sp.p, b: sp.p}, p)) continue; // left out with the frames on it
     if (p.mode === "plan" && (zPlan === null || Math.abs(sp.p[2] - zPlan) > tol() * 10)) continue;
@@ -5013,6 +5029,7 @@ function drawSupports(p, g, to, T) {
   }
 }
 function supportShown(p, s) {
+  if (p.noTowers && p.noTowers.has(s.tower)) return false;
   if (p.mode === "elev" && p.line && !onLine(s.p, p.line)) return false;
   if (p.mode === "plan") { const z = elevationOf(p.story); if (z === null || Math.abs(s.p[2] - z) > tol() * 10) return false; }
   return true;
@@ -8636,9 +8653,6 @@ const rwCommands = () => [...(program === "etabs" ? [["Story Response of Several
 // target point of the plot type drawn: FEMA 440 (6.2 to 6.4 and 5.2 to 5.4), ASCE 41-13 7.4.3.3, EN 1998-1:2004 Annex B, NTC 2008
 // (Circolare 617/2009 C7.3.4.1). Where the program gives the point itself (SAP2000's named sets) its own table is drawn. ----
 const rwPushKinds = [["SD", "V vs Displ", "Base Shear vs Monitored Displacement"], ["NTC", "NTC 2008 Target Displ", "NTC 2008 Target Displacement"], ["EL", "FEMA 440 EL", "FEMA 440 Equivalent Linearization"], ["EC8", "EC 8 2004 Target Displ", "EC 8 2004 Target Displacement"], ["41", "ASCE 41-13 NSP", "ASCE 41-13 NSP"]];
-// SAP2000 26.3's own list (picture of 2026-12-31). The curve is the program's to the last digit. The points come from SAP2000 alone: it moves the
-// model's yield point and searches its target in a way only partly found (within 0.1%, RS2U), and a result shown must be the program's own.
-const rwPushSap = [["SD", "Resultant Base Shear vs Monitored Displacement"], ["ask:atc40", "ATC-40 Capacity Spectrum"], ["ask:fema356", "FEMA 356 Coefficient Method"], ["ask:fema440equivalentlinearization", "FEMA 440 Equivalent Linearization"], ["ask:asce4113nsp", "ASCE 41-13 NSP"]];
 // SAP2000's own pushover tables: the curve, the demand, the point it found, and the words under the picture.
 const rwPushOwn = [
   ["forcedisplacement", "Base shear vs displacement", ["Displ", "BaseForce"]],
@@ -8705,7 +8719,6 @@ function rwPushSolve(S, D, funcs) {
   out.steps = steps; out.pts = steps.map(s => [sign * (e.u.get(S.joint).get(s)[dir] - u0), -sign * (e.v.get(s)[dir] - v0)]); if (out.pts[out.pts.length - 1][1] < 0) out.pts = out.pts.map(([d, v]) => [d, -v]);
   if (sap) out.pts = steps.map(s => [sign * e.u.get(S.joint).get(s)[dir], Math.hypot(...e.v.get(s))]); // its window counts from the unloaded model and plots the resultant
   if (S.type === "SD") return out;
-  if (/^ask:/.test(S.type)) { out.none = `${progLabel(program)} works this point out itself and gives it in its tables. Set Define > Named Sets > Pushover Named Sets for this load case, run, and it is shown here as the program gives it.`; return out; }
   const shape = rwPushShape(e, S.joint, dir), n = k => { const v = parseFloat(S[k]); return isFinite(v) ? v : null; }; out.auto = shape ? {pf: shape.first.pf, alpha: shape.first.part / shape.all, w: shape.all * g} : {};
   const c = rwnCurve(out.pts), w = n("w") ?? out.auto.w; if (c.length < 3) { out.none = "The curve has too few steps to look for a target point."; return out; }
   if (!(w > 0) || !(n("pf") > 0 || shape)) { out.none = "Give the participation factor and the weight: the results do not have the masses (Assembled Joint Masses) and the movements of all joints to take them from."; return out; }
@@ -8758,14 +8771,15 @@ function rwEcSpectrum(S) {
 }
 async function rwPush() {
   const own = rwPushSets(), D = rwPushCases(await rwPushMonitor()); if (!own.length && !D.size) return hmNone("The results have no pushover curve: run a nonlinear static load case with multiple steps saved, then Display > Static Pushover Curve.");
+  if (program === "sap2000") return sapPushWindow(own, D);
   let funcs = []; if (window.cpmLive) funcs = ((await hmAnalysis()).functions || []).filter(f => /spectr/i.test(f.kind || "")).map(f => ({name: f.name, points: f.points && f.points.length ? f.points : f.etabs_points || []}));
-  const cases = [...D.keys()], first = D.get(cases[0]), kinds = [...own.map(o => ["own:" + o.key, o.said]), ...(cases.length ? program === "sap2000" ? rwPushSap.filter(k => !own.some(o => "ask:" + o.K[0] === k[0])) : rwPushKinds : [])], tops = e => { const l = [...e.u.keys()].filter(j => pointXyz.has(j)), z = Math.max(...l.map(j => pointXyz.get(j)[2])); return l.filter(j => j === e.joint || pointXyz.get(j)[2] > z - tol() * 10).slice(0, 400); };
+  const cases = [...D.keys()], first = D.get(cases[0]), kinds = [...own.map(o => ["own:" + o.key, o.said]), ...(cases.length ? rwPushKinds : [])], tops = e => { const l = [...e.u.keys()].filter(j => pointXyz.has(j)), z = Math.max(...l.map(j => pointXyz.get(j)[2])); return l.filter(j => j === e.joint || pointXyz.get(j)[2] > z - tol() * 10).slice(0, 400); };
   const solve = S => { const k = JSON.stringify({...S, of: 0, hm: 0, ht: 0, solved: 0}); if (S.key !== k) { S.solved = rwPushSolve(S, D, funcs); S.key = JSON.stringify({...S, of: 0, hm: 0, ht: 0, solved: 0}); } return S.solved; }, heads = ["AtoB", "BtoC", "CtoD", "DtoE", "BeyondE", "AtoIO", "IOtoLS", "LStoCP", "BeyondCP", "TotalHinges"];
-  return rwWindow(program === "sap2000" ? "Pushover Curve" : "Static Pushover Curve", () => ({type: kinds[0][0], case: cases[0], joint: first ? first.joint : "", dir: first && first.dir ? "Y" : "X", from: "User", func: funcs[0] ? funcs[0].name : "", sf: "9.80665", ss: "1", s1: "0.4", tl: "8", site: "D", damp: "0.05", ti: "", pf: "", alpha: "", w: "", c0: "", cm: "1", star: "", tc: "", ag: "0.4", ag2: "0.1972", q: "2", q2: "1", hh: "1", stype: "1", ground: "B", f0: "2.4438", tcs: "0.333", soil: "B", topo: "T1", bi: true, demand: true}), S => {
+  return rwWindow("Static Pushover Curve", () => ({type: kinds[0][0], case: cases[0], joint: first ? first.joint : "", dir: first && first.dir ? "Y" : "X", from: "User", func: funcs[0] ? funcs[0].name : "", sf: "9.80665", ss: "1", s1: "0.4", tl: "8", site: "D", damp: "0.05", ti: "", pf: "", alpha: "", w: "", c0: "", cm: "1", star: "", tc: "", ag: "0.4", ag2: "0.1972", q: "2", q2: "1", hh: "1", stype: "1", ground: "B", f0: "2.4438", tcs: "0.333", soil: "B", topo: "T1", bi: true, demand: true}), S => {
     if (!kinds.some(k => k[0] === S.type)) S.type = kinds[0][0]; if (/^own:/.test(S.type)) return [["", "Plot Definition", "", "head"], ["type", "Plot Type", S.type, kinds], ["demand", "Show Demand and Point", S.demand, "tick"], ...rwPushOwnSaid(own.find(o => "own:" + o.key === S.type)).map(([l, v]) => ["", l, v, "said"])];
     if (!cases.includes(S.case)) S.case = cases[0]; const e = D.get(S.case); if (!e.u.has(S.joint) || S.was !== S.case) { S.joint = e.joint; S.dir = e.dir ? "Y" : "X"; } S.was = S.case; const r = solve(S), ec = S.type === "EC8", it = S.type === "NTC", dm = S.type === "41", fnOn = S.from === "Function", auto = v => v === undefined || v === null || v === "" ? "" : ` (${rwSay(+v)})`;
     return [["", "Plot Definition", "", "head"], ["type", "Plot Type", S.type, kinds], ["case", "Load Case", S.case, cases], ["joint", "Monitored Joint", S.joint, tops(e)], ["dir", "Direction", S.dir, ["X", "Y"]],
-      ...(S.type === "SD" || /^ask:/.test(S.type) ? [] : [["", "Demand Spectrum", "", "head"], ["from", "Spectrum Source", S.from, [["User", ec ? "EC 8 2004 Horiz" : it ? "NTC 2008" : "ASCE 7-10 General"], ["Function", "Defined Function"]]],
+      ...(S.type === "SD" ? [] : [["", "Demand Spectrum", "", "head"], ["from", "Spectrum Source", S.from, [["User", ec ? "EC 8 2004 Horiz" : it ? "NTC 2008" : "ASCE 7-10 General"], ["Function", "Defined Function"]]],
         ...(fnOn ? [["func", "Function Name", S.func, funcs.map(f => f.name)], ["sf", `Scale Factor, ${etrUnits().l}/sec²`, S.sf], ...(ec || it ? [["tc", "Tc (sec)", S.tc]] : dm ? [["site", "Site Class", S.site, ["A", "B", "C", "D", "E"]]] : [])]
           : ec ? [["ag", "Ground Accel, ag/g", S.ag], ["stype", "Spectrum Type", S.stype, ["1", "2"]], ["ground", "Ground Type", S.ground, ["A", "B", "C", "D", "E"]], ["q", "Behavior Factor, q", S.q]]
             : it ? [["ag2", "Peak Grnd Accel, ag/g", S.ag2], ["f0", "Magnification Factor, F0", S.f0], ["tcs", "Reference Period, Tc* (sec)", S.tcs], ["soil", "Soil Type", S.soil, ["A", "B", "C", "D", "E"]], ["topo", "Topography Type", S.topo, ["T1", "T2", "T3", "T4"]], ["hh", "h/H Ratio", S.hh], ["q2", "Behavior Factor, q", S.q2]]
@@ -8776,11 +8790,11 @@ async function rwPush() {
         ...(r.said.length ? [["", "Spectrum", "", "head"], ...r.said.map(([l, v]) => ["", l, v, "said"])] : []), ...(r.res || []).flatMap(x => typeof x === "string" ? [["", x, "", "head"]] : x.map(([l, v]) => ["", l, v, "said"]))])];
   }, S => {
     const U = etrUnits(); if (/^own:/.test(S.type)) return rwPushOwnPlot(own.find(o => "own:" + o.key === S.type), S.demand, heads);
-    const r = solve(S), title = program === "sap2000" ? rwPushSap.find(k => k[0] === S.type)[1] : S.type === "SD" ? "Base Shear vs Monitored Displacement" : rwPushKinds.find(k => k[0] === S.type)[2], el = S.type === "EL", ps = el || S.type === "EC8" || S.type === "NTC", series = [], marks = []; if (!r.pts) return {title, series, none: "This joint has no displacements in the steps of this load case."};
+    const r = solve(S), title = S.type === "SD" ? "Base Shear vs Monitored Displacement" : rwPushKinds.find(k => k[0] === S.type)[2], el = S.type === "EL", ps = el || S.type === "EC8" || S.type === "NTC", series = [], marks = []; if (!r.pts) return {title, series, none: "This joint has no displacements in the steps of this load case."};
     if (el && r.cap) { series.push({name: "Capacity", ink: "#00a000", pts: r.cap}); if (S.demand) { const top = Math.max(r.cap[r.cap.length - 1][0], r.point ? r.point.x * 1.3 : 0), b = r.r.d === null ? (parseFloat(S.damp) || 0.05) * 100 : r.r.beff, m = r.r.d === null ? 1 : r.r.m, line = []; for (let T = 0.02; T < 10; T *= 1.03) { const a = r.sa(T) / rwnB(b), d = a * r.g * (T / (2 * Math.PI)) ** 2; if (d > top) break; line.push([d, a * m]); } series.push({name: r.r.d === null ? "Demand" : "Demand (MADRS)", ink: "#ff0000", pts: line, dots: false}, {name: "Demand of each step", ink: "#c08000", dash: [4, 3], pts: r.r.rows.filter(x => x.sd <= top).map(x => [x.sd, x.sa]), dots: false}); } }
     else if (ps && r.cap) { series.push({name: "Capacity", ink: "#00a000", pts: r.cap}); if (S.bi && r.line) series.push({name: "Idealized EPP", ink: "#ff0000", pts: r.line, dots: false});
       if (S.demand && r.sa && r.tstar) { const wide = Math.max(r.cap[r.cap.length - 1][0], r.past ? r.point.x * 1.06 : 0), high = Math.max(...r.cap.map(p => p[1])), line = [], ray = T => { const k = 4 * Math.PI * Math.PI / (T * T * r.g), d = Math.min(wide, high / k); return [[0, 0], [d, k * d]]; }; const Ts = r.sa.knots || Array.from({length: 233}, (_, i) => 0.01 * 1.03 ** i); for (const T of Ts) { const d = r.sa(T) * r.g * (T / (2 * Math.PI)) ** 2, a = r.sa(T), l = line[line.length - 1]; if (d > wide) { if (l && r.sa.knots) line.push([wide, l[1] + (a - l[1]) * (wide - l[0]) / (d - l[0])]); break; } line.push([d, a]); } series.push({name: "Demand", ink: "#ffa500", pts: line, dots: false}, {name: "Period T*", ink: "#0000ff", pts: ray(r.tstar), dots: false}, {name: "Period Tc", ink: "#0000ff", dash: [4, 3], pts: ray(r.tc), dots: false}); } }
-    else if (!/^ask:/.test(S.type)) { series.push({name: "Capacity", ink: "#00a000", pts: r.pts}); if (S.bi && r.line) series.push({name: "Bilinear", ink: "#ff0000", pts: r.line, dots: false}); }
+    else { series.push({name: "Capacity", ink: "#00a000", pts: r.pts}); if (S.bi && r.line) series.push({name: "Bilinear", ink: "#ff0000", pts: r.line, dots: false}); }
     if (S.demand && r.point) marks.push({x: r.point.x, y: r.point.y});
     const count = (r.steps || []).map(s => rwPushCount(S, s)), hinge = count.some(Boolean), more = S.type === "EL" ? [["Teff", "teff"], ["Tsecant", "tsec"], ["Beff", "beff"], ["Sd Capacity", "d"], ["Sa Capacity", "a"], ["Sd Demand", "sd"], ["Sa Demand", "sa"], ["Alpha", "alpha"], ["Ductility", "mu"], ["M", "m"]] : S.type === "41" ? [["C0", "c0"], ["C1", "c1"], ["C2", "c2"], ["Sa", "sa"], ["Te", "te"], ["Ki", "ki"], ["Ke", "ke"], ["Alpha", "alpha"], ["R", "r"], ["Vy", "vy"], ["Dy", "dy"], ["Target", "t"]] : [], per = new Map(r.r && r.r.rows ? r.r.rows.map(x => [el ? r.pts[1 + r.r.rows.indexOf(x)] ? rwnAt(r.cap.map((p, i) => [p[0], i]), x.d) : x.d : x.d, x]) : []), near = d => { for (const [k, x] of per) if (Math.abs(k - d) <= 1e-9 * (1 + Math.abs(d))) return x; return null; };
     return {title: `${title} (${S.case})`, xl: ps ? `Spectral Displacement, ${U.l}` : `Monitored Displacement, ${U.l}`, yl: ps ? "Spectral Acceleration, g" : `Base Shear, ${U.f}`, series, marks, none: r.none, foot: r.none || (S.type === "SD" ? undefined : r.past ? `Target point: ${rwSay(r.point.d)} ${U.l}, past the last step of the curve. ${progLabel(program)} carries on along the flat line; push the model further for a target on its own curve.` : r.point ? `${el ? "Performance point" : "Target point"}: ${rwSay(r.point.d)} ${U.l}, ${rwSay(r.point.v)} ${U.f}` : "The curve does not reach the target point: push the model further."),
@@ -8797,6 +8811,74 @@ function rwPushOwnPlot(o, demand, heads) {
   const series = [{name: "Capacity", ink: "#00a000", pts: pts(o.K[2])}]; if (demand && o.K[3]) series.push({name: "Demand", ink: "#ff0000", pts: pts(o.K[3]), dots: false}); if (demand && hit) { const m = o.K[5].map(k => parseFloat(hit[at(k)])); if (m.every(isFinite)) marks.push({x: m[0], y: m[1]}); }
   return {title: `${o.K[1]} (${o.case})`, xl: `${sp ? "Spectral Displacement" : "Displacement"}, ${U.l}`, yl: sp ? "Spectral Acceleration, g" : `Base Reaction, ${U.f}`, series, marks, foot: marks.length ? `Point found by ${progLabel(program)}: ${rwSay(marks[0].x)}, ${rwSay(marks[0].y)}` : undefined, table: {heads: f, rows}};
 }
+// ---- SAP2000 26.3's own Display > Show Static Pushover Curve (its window with each plot type, its File menu and its Calculated Items form as pictured on RS2U,
+// 2026-12-31). The curve is the run's; the points, targets and calculated values come only from SAP2000's tables, which it gives for a Pushover Named Set. ----
+const sapPcTypes = [["Force Displacement", "Resultant Base Shear vs Monitored Displacement", "forcedisplacement"], ["ATC40", "ATC-40 Capacity Spectrum", "atc40"], ["FEMA356", "FEMA 356 Coefficient Method", "fema356"], ["FEMA440 Equivalent Linearization", "FEMA 440 Equivalent Linearization", "fema440equivalentlinearization"], ["ASCE 41-13 NSP", "ASCE 41-13 NSP", "asce4113nsp"]];
+const sapPcNum = (v, n) => { if (v === undefined || v === "" || !isFinite(+v)) return String(v ?? ""); const r = +(+v).toFixed(n); return Number.isInteger(r) ? r + "." : String(r); };
+// Ten divisions up to a round number, and a power of a thousand beside the axis, as SAP2000 draws it.
+function sapPcAxis(top) { const p = Math.pow(10, Math.floor(Math.log10(top > 0 ? top : 1) + 1e-9)), max = [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map(x => x * p).find(x => x >= top * (1 - 1e-9)) || 10 * p, e = 3 * Math.floor(Math.log10(max) / 3 + 1e-9); return {max, e, at: Array.from({length: 10}, (_, i) => [(i + 1) / 10, sapPcNum(max * (i + 1) / 10 / Math.pow(10, e), 4)])}; }
+function sapPcDraw(c, p) {
+  const g = c.getContext("2d"), k = c.width / 440, all = p.series.flatMap(s => s.pts), X = sapPcAxis(Math.max(0, ...all.map(a => a[0]))), Y = sapPcAxis(Math.max(0, ...all.map(a => a[1]))), x0 = 42, y0 = 26, w = 352, h = 268, px = v => x0 + v / X.max * w, py = v => y0 + h - v / Y.max * h;
+  g.setTransform(k, 0, 0, k, 0, 0); g.fillStyle = "#f0f0f0"; g.fillRect(0, 0, 440, 330); g.fillStyle = "#fff"; g.fillRect(x0, y0, w, h); g.font = "11px 'Segoe UI', sans-serif"; g.fillStyle = "#000"; g.strokeStyle = "#808080"; g.lineWidth = 1;
+  const line = (a, b, d, e) => { g.beginPath(); g.moveTo(a, b); g.lineTo(d, e); g.stroke(); };
+  for (const [f, t] of X.at) { line(x0 + f * w, y0, x0 + f * w, y0 + h); g.textAlign = "center"; g.fillText(t, x0 + f * w - 8, y0 + h + 20); } for (const [f, t] of Y.at) { line(x0, y0 + h - f * h, x0 + w, y0 + h - f * h); g.textAlign = "right"; g.fillText(t, x0 - 9, y0 + h - f * h + 8); }
+  g.strokeStyle = "#000"; for (let i = 0; i <= 50; i++) { line(x0 + i / 50 * w, y0 + h + 2, x0 + i / 50 * w, y0 + h + (i % 5 ? 5 : 8)); line(x0 - 2, y0 + i / 50 * h, x0 - (i % 5 ? 5 : 8), y0 + i / 50 * h); } g.strokeRect(x0, y0, w, h);
+  g.textAlign = "left"; const pow = (e, x, y) => { if (!e) return; g.fillText("x10", x, y); g.font = "8px 'Segoe UI', sans-serif"; g.fillText(String(e), x + 19, y - 6); g.font = "11px 'Segoe UI', sans-serif"; }; pow(Y.e, 8, 18); pow(X.e, x0 + w + 6, y0 + h + 22);
+  g.font = "bold 11px 'Segoe UI', sans-serif"; g.textAlign = "center"; g.fillText(p.xl, x0 + w / 2, 14); g.save(); g.translate(x0 + w + 16, y0 + h / 2); g.rotate(-Math.PI / 2); g.fillText(p.yl, 0, 0); g.restore();
+  g.save(); g.beginPath(); g.rect(x0, y0, w, h); g.clip(); for (const s of p.series) { g.strokeStyle = s.ink; g.beginPath(); s.pts.forEach(([a, b], i) => i ? g.lineTo(px(a), py(b)) : g.moveTo(px(a), py(b))); g.stroke(); } g.restore();
+  return e => { const r = c.getBoundingClientRect(), a = (e.clientX - r.left) / r.width * 440 - x0, b = (e.clientY - r.top) / r.height * (c.height / k) - y0; return a >= 0 && a <= w && b >= 0 && b <= h ? [a / w * X.max, (1 - b / h) * Y.max] : null; };
+}
+const sapPcKept = {};
+async function sapPushWindow(own, D) {
+  const cases = [...new Set([...D.keys(), ...own.map(o => o.case)])], K = sapPcKept.of === P ? sapPcKept : Object.assign(sapPcKept, {of: P, kind: "Force Displacement", case: cases[0], param: {}, unit: sapUnitName(hmU()), gray: false}); if (!cases.includes(K.case)) K.case = cases[0];
+  const box = (n, w, inner) => `<fieldset style="margin:0;${w}"><legend>${n}</legend>${inner}</fieldset>`, ro = 'readonly tabindex="-1" style="box-sizing:border-box;background:var(--panel,#f0f0f0);';
+  const d = dialog("Pushover Curve", `<div style="position:relative"><button type="button" id="pcF" style="border:0;background:none;padding:2px 10px;margin:-4px 0 6px">File</button><div id="pcM" hidden style="position:absolute;left:0;top:20px;z-index:9;background:var(--panel,#fff);border:1px solid #999;padding:3px;min-width:236px;box-shadow:2px 2px 6px #0004"></div>
+    <div style="display:flex;gap:10px">${box("Static Nonlinear Case", "width:158px", `<select id="pcC" style="width:134px">${opts(cases, K.case)}</select>`)}${box("Plot Type", "flex:1", `<select id="pcT" style="width:100%">${opts(sapPcTypes.map(t => [t[0], t[1]]), K.kind)}</select>`)}${box("Units", "width:104px", `<select id="pcU" style="width:84px">${opts(sapUnitNames, K.unit)}</select>`)}</div>
+    <div style="display:flex;gap:6px;border:1px solid #d0d0d0;margin-top:10px;padding:6px"><div><canvas id="pcV" width="880" height="660" style="width:440px;height:330px;display:block"></canvas><div style="display:flex;align-items:center;gap:8px;justify-content:center;padding:4px 0">Mouse Pointer Location<span>Horiz</span><input id="pcX" ${ro}width:80px"><span>Vert</span><input id="pcY" ${ro}width:80px"></div></div>
+      <div style="width:176px;display:flex;flex-direction:column"><div style="margin:4px 0 3px -8px">Current Plot Parameters</div><select id="pcP" style="width:150px;margin:0 auto 5px"></select>${[["pcA", "Add New Parameters..."], ["pcB", "Add Copy of Parameters..."], ["pcE", "Modify/Show Parameters..."]].map(([i, t]) => `<button type="button" id="${i}" style="width:150px;margin:0 auto 5px">${t}</button>`).join("")}<div id="pcR" style="margin-top:14px"></div><span style="flex:1"></span><button type="button" id="pcS" hidden style="width:150px;margin:0 auto 12px">Show Calculated Values...</button></div></div></div>`, [["OK"], ["Cancel"]], {width: 668, float: true});
+  const el = i => q(d, "#" + i); el("pcF").parentNode.after(d.querySelector(".df")); d.querySelector(".df").style.cssText = "justify-content:center;gap:32px;padding-top:12px";
+  let tables = {}, hit = () => null, now = null;
+  const load = async () => { tables = window.cpmLive ? ((await hmRun("definition_data", {}, true)).result || {}).tables || {} : {}; }, table = () => "Pushover Parameters - " + K.kind, rows = () => (tables[table()] || {}).rows || [], start = () => ({...sapPoKinds[K.kind].start, ParamName: sapPoKinds[K.kind].name + 1});
+  const names = () => [...new Set(rows().map(r => String(r.ParamName)))], row = () => rows().find(r => String(r.ParamName) === K.param[K.kind]) || start(), sets = () => (tables["Named Sets - Pushover"] || {}).rows || [];
+  // SAP2000's own table of this plot: the named set of this load case and these parameters. Without the sets' table a set is taken by its load case.
+  const mine = () => { const T = sapPcTypes.find(t => t[0] === K.kind)[2], l = own.filter(o => o.K[0] === T && o.case === K.case), n = names().length ? K.param[K.kind] : null; if (!sets().length) return l[0]; return l.find(o => sets().some(s => String(s.PONamedSet) === o.set && (!n || String(s.ParamName) === n))); };
+  const show = () => {
+    const l = names().length ? names() : [start().ParamName]; if (!l.includes(K.param[K.kind])) K.param[K.kind] = l[0]; el("pcP").innerHTML = opts(l, K.param[K.kind]);
+    const T = sapPcTypes.find(t => t[0] === K.kind), R = row(), o = mine(), U = etrUnits(), to = sapUnitOf(K.unit), kf = forceK2(U.f) / forceK2(to.f), kl = lenM(U.l) / lenM(to.l), spec = /ATC40|440/.test(K.kind), ink = k => K.gray ? "#404040" : sapColorHex(R[k] || (sapPoKinds[K.kind].start || {})[k]), series = []; let vals = null, lost = "";
+    if (o) {
+      const f = o.t.fields, own1 = rwPushOwnRows(o), at = k => col(f, k), pts = (p, a, b) => own1.map(r => [parseFloat(r[at(p[0])]) * a, parseFloat(r[at(p[1])]) * b]).filter(x => x.every(isFinite)); series.push({name: "Capacity", ink: ink("CapColor"), pts: pts(o.K[2], kl, spec ? 1 : kf)}); if (o.K[3]) series.push({name: "Demand", ink: ink("LocusColor"), pts: pts(o.K[3], kl, 1)});
+      const h = o.K[4] ? own1.find(r => /^(yes|true|1)$/i.test(String(r[at(o.K[4])]))) : null; if (h) vals = k => { const v = parseFloat(h[at(k)]); return /Shear$|^Vy$|^Weight$/.test(k) ? v * kf : /Displ$|SD$|^Dy$/.test(k) ? v * kl : /^K[ie]$/.test(k) ? v * kf / kl : v; }; else if (o.K[4]) lost = "SAP2000 found no point for this demand.";
+    } else if (!spec) { const e = D.get(K.case), r = e && rwPushSolve({type: "SD", case: K.case, joint: e.joint, dir: e.dir ? "Y" : "X"}, D, []); if (r && r.pts) series.push({name: "Capacity", ink: ink("CapColor"), pts: r.pts.map(([a, b]) => [a * kl, b * kf])}); }
+    if (!o && K.kind !== "Force Displacement") lost = "SAP2000 gives this result in its tables for a Pushover Named Set. Save one with File > Save Named Set, run the analysis, and it is shown here.";
+    now = {title: `${T[1]} (${K.case})`, xl: spec ? "Spectral Displacement" : "Displacement", yl: spec ? "Spectral Acceleration - g" : K.kind === "Force Displacement" ? "Base Shear" : "Base Reaction", series, table: o ? {heads: o.t.fields, rows: rwPushOwnRows(o)} : {heads: ["Step", `Displacement, ${to.l}`, `Base Shear, ${to.f}`], rows: series[0] ? series[0].pts.map((p, i) => [i, ...p]) : []}}; hit = sapPcDraw(el("pcV"), now);
+    const pair = (a, b) => vals ? `( ${sapPcNum(vals(a), 3)} , ${sapPcNum(vals(b), 3)} )` : "", R2 = ({"ATC40": [["Performance Point (V, D)", "PPtShear", "PPtDispl"], ["Performance Point (Sa, Sd)", "PPtSA", "PPtSD"], ["Performance Point (Teff, Beff)", "PPtTeff", "PPtBeff"]], "FEMA440 Equivalent Linearization": [["Performance Point (V, D)", "PPtShear", "PPtDispl"], ["Performance Point (Sa, Sd)", "PPtSA", "PPtSD"], ["Performance Point (Tsec, Ductility)", "PPtTsecant", "PPtDuctility"], ["Performance Point (Beff, M)", "PPtBeff", "PPtModFactor"]]})[K.kind] || (K.kind === "Force Displacement" ? [] : [["Target Displacement (V, D)", "TDShear", "TDDispl"]]);
+    el("pcR").innerHTML = R2.map(([t, a, b]) => `<div style="margin:0 0 3px -8px">${t}</div><input ${ro}width:150px;margin:0 0 13px 12px" value="${esc(pair(a, b))}">`).join("") + (lost ? `<div class="kv" style="line-height:1.35">${esc(lost)}</div>` : ""); el("pcS").hidden = spec || K.kind === "Force Displacement"; el("pcS").disabled = !vals;
+    el("pcS").onclick = () => sapPcValues(o.K[6].filter(k => col(o.t.fields, k) >= 0).map(k => [k, sapPcNum(vals(k), 4)]), K.unit); el("pcX").value = el("pcY").value = ""; for (const i of ["pcA", "pcB", "pcE"]) el(i).disabled = !window.cpmLive;
+  };
+  const edit = async (from, old) => { if (!tables[table()]) return hmSay("The model has no " + table() + ".", true); const f = sapPushoverForm(K.kind, from, names().filter(n => n !== old), tables, old, async () => { const was = names(); await load(); K.param[K.kind] = names().find(n => !was.includes(n)) || K.param[K.kind]; show(); }); const p = f && f.querySelector("#poP"); if (p) p.onclick = () => { const b = f.querySelector(".df button"); if (b) b.click(); }; };
+  const next = () => { let i = 1; while (names().includes(sapPoKinds[K.kind].name + i)) i++; return sapPoKinds[K.kind].name + i; };
+  el("pcA").onclick = () => edit({...sapPoKinds[K.kind].start, ParamName: next()}); el("pcB").onclick = () => edit({...row(), ParamName: next()}); el("pcE").onclick = () => edit({...row()}, names().length ? K.param[K.kind] : undefined);
+  el("pcC").onchange = e => { K.case = e.target.value; show(); }; el("pcT").onchange = e => { K.kind = e.target.value; show(); }; el("pcU").onchange = e => { K.unit = e.target.value; show(); }; el("pcP").onchange = e => { K.param[K.kind] = e.target.value; show(); };
+  el("pcV").onmousemove = e => { const p = hit(e); el("pcX").value = p ? sapPcNum(p[0], 4) : ""; el("pcY").value = p ? sapPcNum(p[1], 4) : ""; };
+  const save = () => { if (!window.cpmLive) return; const n0 = sets().map(s => String(s.PONamedSet)); let i = 1; while (n0.includes("PushNS" + i)) i++;
+    dialog("Save Named Set", `<div style="display:flex;gap:10px;align-items:center">Named Set Name<input id="nsN" value="PushNS${i}" style="flex:1"></div>`, [["OK", async x => { const n = q(x, "#nsN").value.trim(); if (!n) { formError(x, "Give the named set a name."); return false; } let err = null;
+      if (!names().includes(K.param[K.kind])) err = await sapXRun("define_table_rows", {table: table(), name: K.param[K.kind], rows: [Object.fromEntries(Object.entries(row()).filter(([k]) => k !== "ParamName").map(([k, v]) => [k, String(v)]))]});
+      err = err || await sapXRun("define_table_rows", {table: "Named Sets - Pushover", name: n, rows: [{Case: K.case, PlotType: sapPoKinds[K.kind].plot, ParamName: K.param[K.kind]}]}); if (err) { formError(x, err); return false; } await load(); show(); }], ["Cancel"]], {width: 320}); };
+  const openSet = () => dialog("Open Named Set", `<select id="nsL" size="8" style="width:100%">${opts(sets().map(s => String(s.PONamedSet)), String((sets()[0] || {}).PONamedSet))}</select>`, [["OK", x => { const s = sets().find(r => String(r.PONamedSet) === q(x, "#nsL").value), k = s && Object.keys(sapPoKinds).find(y => sapPoKinds[y].plot === s.PlotType); if (!k) return; K.kind = k; if (cases.includes(String(s.Case))) K.case = String(s.Case); K.param[k] = String(s.ParamName); el("pcT").value = k; el("pcC").value = K.case; show(); }], ["Cancel"]], {width: 300});
+  const print = () => { const w = window.open(""); if (w) { w.document.write(`<title>${esc(now.title)}</title><img style="width:100%" src="${el("pcV").toDataURL("image/png")}">`); w.print(); } };
+  const items = () => [["Print Setup for Graphics", "Ctrl+P", () => act("m:sapf:printSetup")], [(K.gray ? "" : "\u2713 ") + "Use Color Printer", "", () => { K.gray = !K.gray; show(); }], 0, ["Print Graphics", "Ctrl+G", print], 0, ["Display Tables", "Shift+F12", () => rwShowTable(now)], 0, ["Capture Picture", "\u25b6", null, false, sapFilePicture.map(([t, a, k]) => [t, k, () => act(a)])], 0, ["Save Named Set", "Ctrl+S", save, !window.cpmLive], ["Open Named Set", "Ctrl+O", openSet, !sets().length]];
+  const fill = (m, list) => { m.innerHTML = ""; for (const x of list) { if (!x) { const h = document.createElement("hr"); h.style.margin = "3px 0"; m.appendChild(h); continue; }
+    const b = document.createElement("button"), w = document.createElement("div"); w.style.position = "relative"; b.type = "button"; b.style.cssText = "display:flex;justify-content:space-between;gap:24px;width:100%;border:0;background:none;padding:3px 8px;text-align:left;white-space:nowrap"; b.innerHTML = `<span>${esc(x[0])}</span><span>${esc(x[1])}</span>`; b.disabled = !!x[3]; w.appendChild(b); m.appendChild(w);
+    if (x[4]) { const sub = document.createElement("div"); sub.hidden = true; sub.style.cssText = el("pcM").style.cssText + ";left:100%;top:-3px"; fill(sub, x[4]); w.appendChild(sub); w.onmouseenter = () => { sub.hidden = false; }; w.onmouseleave = () => { sub.hidden = true; }; b.onclick = e => { e.stopPropagation(); sub.hidden = false; }; } else b.onclick = () => { menu(false); x[2](); }; } };
+  const menu = on => { el("pcM").hidden = !on; if (on) fill(el("pcM"), items()); };
+  el("pcF").onclick = e => { e.stopPropagation(); menu(el("pcM").hidden); }; d.addEventListener("click", e => { if (!el("pcM").contains(e.target)) menu(false); });
+  // The window's own keys come before the main window's while it is the form in front: Ctrl+S here saves a named set, not the model.
+  const keys = e => { if (!d.isConnected) return window.removeEventListener("keydown", keys, true); if ([...document.querySelectorAll(".dlg")].pop() !== d) return; const k = (e.ctrlKey ? "Ctrl+" : "") + (e.shiftKey ? "Shift+" : "") + (e.key.length === 1 ? e.key.toUpperCase() : e.key), x = items().find(i => i && i[1] === k); if (x) { e.preventDefault(); e.stopImmediatePropagation(); if (!x[3]) x[2](); } };
+  d.tabIndex = -1; window.addEventListener("keydown", keys, true);
+  show(); await load(); if (d.isConnected) { show(); d.focus(); } return d;
+}
+// "Calculated Items" (po-3 and po-5 calculated): the units, SAP2000's values by its own names, Done.
+const sapPcValues = (rows, unit) => { const d = dialog("Calculated Items", `<div style="text-align:center;margin-bottom:12px">Units <input readonly value="${esc(unit)}" style="width:90px;margin-left:24px"></div><div style="height:300px;overflow:auto;border:1px solid #808080"><table class="list" style="width:100%"><tr><th>Item</th><th>Value</th></tr>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${esc(v)}</td></tr>`).join("")}</table></div>`, [["Done"]], {width: 260, float: true}); d.querySelector(".df").style.justifyContent = "center"; return d; };
 const rwPushover = () => rwPush();
 // ---- ETABS 23.2's Display > Show Tables (Ctrl+T): Choose Tables for Display, the table viewer window and
 // Modify/Show Database Table Format, item for item as pictured on Ahmed's PC (field/reference-forms/etabs/Display:
@@ -12182,7 +12264,7 @@ function hmSay(text, bad) { const h = $("hint"); h.textContent = text; h.classLi
 async function hmDefs() {
   if (hm.defs) return hm.defs;
   const j = await hmPost({tool: "model_definitions", args: {}}).catch(() => null);
-  if (j && j.ok) { hm.defs = j.result; if ("rev" in j) hm.state = j; wpSync(); }
+  if (j && j.ok) { hm.defs = j.result; hm.towers = j.result.towers || null; if ("rev" in j) hm.state = j; wpSync(); }
   // The Analyze and Design menus' forms of the model's program (its own items): fetched with the definitions.
   const f = await hmPost({tool: "program_forms", args: {}}).catch(() => null);
   hm.forms = f && f.ok ? f.result : hm.forms || {designs: [], analysis: []};
@@ -15066,43 +15148,153 @@ async function hmSafeTable(full, name, dd) {
 // to Default; Grid Systems with their buttons; Refresh View, OK and Cancel. Quick Add Story (a story on top as high as
 // the top one, named StoryN as ETABS names it: Quick Add Story result.jpg) and Set Story Names to Default (Story1 up)
 // are kept in the form and go to the model with OK, as ETABS does; Cancel leaves the model as it was.
-function hmStoryGrid() {
-  const defs = hm.defs || {}, gs = (defs.grid_system || {}).name || "G1";
-  let rows = (defs.stories || []).map(s => ({name: s.name, height: s.height, was: s.name})), changed = false;
+// tower (a name): ETABS's Tower, Story and Grid System Data, the same form for one tower with its Tower Data box on top (pictures
+// pc-captures/towers-plan-beams T1-modify-show, T2-tower-data; Ahmed 2026-12-31). Its lists show the tower's own names without the
+// tower before them. done(name) after OK, made: the tower was added for this form, so Cancel takes it out again.
+function hmStoryGrid(tower, done, made) {
+  const defs = hm.defs || {}, T = tower && (defs.towers || []).find(t => t.name === tower), gs = T ? T.grid_systems[0] : (defs.grid_system || {}).name || "G1";
+  const pre = T && defs.towers.length > 1 ? tower + "-" : "", plain = n => pre && n.startsWith(pre) ? n.slice(pre.length) : n;
+  const mineS = () => ((hm.defs || {}).stories || []).filter(s => !T || s.tower === tower).map(s => ({name: plain(s.name), height: s.height, was: s.name}));
+  let rows = mineS(), changed = false;
   // SAFE 20.1's is "Edit Grid System Data": its Grid Systems box only (pictures Edit/Edit Grid System Data, Ehab's PC
   // 2026-12-15); its stories are not in this form.
   const safe = program === "safe";
-  const d = dialog("Edit Story and Grid System Data", `<fieldset ${safe ? "hidden" : ""}><legend>Story Data</legend><div style="display:flex;gap:30px"><select id="sgSL" size="8" style="width:130px;height:110px"></select>
+  let took = false;
+  const d = dialog(T ? "Tower, Story and Grid System Data" : "Edit Story and Grid System Data", (T ? `<fieldset><legend>Tower Data</legend><div class="g2" style="grid-template-columns:130px 1fr"><span>Tower Name</span><input id="sgTN" value="${esc(tower)}">
+      <span>Display Color</span><span style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><input id="sgTC" type="color" value="${etTowerHex(T.color)}" style="width:100%;padding:0"><button id="sgTX" type="button">Change...</button></span>
+      <span>Tower Notes</span><button id="sgTM" type="button" ${"notes" in T ? "" : "disabled"}>Modify/Show Notes...</button></div></fieldset>` : "") + `<fieldset ${safe ? "hidden" : ""}><legend>Story Data</legend><div style="display:flex;gap:30px"><select id="sgSL" size="8" style="width:130px;height:110px"></select>
       <div style="display:flex;flex-direction:column;gap:6px;width:160px;margin-top:6px"><button id="sgS">Modify/Show Story Data...</button><span style="height:36px"></span><button id="sgQA">Quick Add Story</button><button id="sgSN">Set Story Names to Default</button></div></div></fieldset>
     <fieldset><legend>Grid Systems</legend><div style="display:flex;gap:30px"><select id="sgL" size="8" style="width:130px;height:110px"></select>
       <div style="display:flex;flex-direction:column;gap:6px;width:${safe ? 200 : 160}px"><button id="sgGA">Add New Grid System...</button><button id="sgG">Modify/Show Grid System...</button><button id="sgGD">Delete Grid System</button><span style="height:8px"></span>
         <button id="sgGC">Copy Existing Grid System...</button><span style="height:8px"></span><button id="sgDA">Add from .dxf File...</button><button id="sgDN">Add New from .dxf File...</button></div></div></fieldset>
     <div style="text-align:center;margin-top:8px"><button id="sgRV" style="width:90px">Refresh View</button></div>`,
-    [["OK", d => { if (!changed) return; return submit(d, "define_stories", {stories: rows.map(r => ({name: r.name, height: r.height, was: r.was}))}); }], ["Cancel"]], {width: safe ? 520 : 340});
+    T ? [["OK", d => { towerOk(d); return false; }, true], ["Cancel"]]
+      : [["OK", d => { if (!changed) return; return submit(d, "define_stories", {stories: rows.map(r => ({name: r.name, height: r.height, was: r.was}))}); }], ["Cancel"]], {width: safe ? 520 : T ? 360 : 340});
+  let notes = T ? T.notes || "" : "";
+  async function towerOk(d) {
+    formError(d, "");
+    const name = q(d, "#sgTN").value.trim(), color = etTowerRgb(q(d, "#sgTC").value);
+    if (!name) return formError(d, "Give the tower a name.");
+    if (changed) { const j = await hmRun("define_stories", {tower, stories: rows.map(r => ({name: r.name, height: r.height, was: r.was}))}, true); if (!j.ok) return formError(d, j.error); changed = false; }
+    const set = {action: "set", tower};
+    if (name !== tower) set.new_name = name; if (q(d, "#sgTC").value !== etTowerHex(T.color)) set.color = color; if (notes !== (T.notes || "")) set.notes = notes;
+    if (Object.keys(set).length > 2) { const j = await hmRun("edit_towers", set, true); if (!j.ok) return formError(d, j.error); }
+    took = true; d.close(); if (done) done(name);
+  }
+  if (T) q(d, "#sgTX").onclick = () => q(d, "#sgTC").click();
+  if (T && "notes" in T) q(d, "#sgTM").onclick = () => dialog("Tower Notes", `<textarea id="twN" style="width:100%;height:160px">${esc(notes)}</textarea>`, [["OK", x => { notes = q(x, "#twN").value; }], ["Cancel"]], {width: 420});
+  // Cancel on a tower this form was opened to add: ETABS has not added it yet.
+  if (T && made) d.querySelectorAll(".dt .x, .df button").forEach(b => { if (b.textContent !== "OK") b.addEventListener("click", async () => { if (took) return; took = true; const j = await hmRun("edit_towers", {action: "delete", tower}, true); if (!j.ok) hmSay(j.error, true); if (done) done(""); }); });
   if (safe) d.querySelector(".dt b").textContent = "Edit Grid System Data";
-  const paint = () => { q(d, "#sgSL").innerHTML = rows.slice().reverse().map(r => `<option>${esc(r.name)}</option>`).join("") + `<option>${esc((defs.base || {}).name || "Base")}</option>`; };
+  const paint = () => { q(d, "#sgSL").innerHTML = rows.slice().reverse().map(r => `<option>${esc(r.name)}</option>`).join("") + `<option>${esc(T ? plain(T.base.name) : (defs.base || {}).name || "Base")}</option>`; };
   q(d, "#sgQA").onclick = () => {
     const used = new Set(rows.map(r => r.name)); let i = rows.length + 1; while (used.has("Story" + i)) i++;
     rows.push({name: "Story" + i, height: rows.length ? rows[rows.length - 1].height : 3}); changed = true; paint();
   };
   q(d, "#sgSN").onclick = () => { rows.forEach((r, i) => r.name = "Story" + (i + 1)); changed = true; paint(); };
   q(d, "#sgRV").onclick = () => act("m:etv:refreshV");
-  q(d, "#sgS").onclick = () => hmStories(); q(d, "#sgG").onclick = () => hmGrids(q(d, "#sgL").value);
+  q(d, "#sgS").onclick = () => T ? hmEtabsStories(tower, () => { rows = mineS(); changed = false; paint(); }) : hmStories(); q(d, "#sgG").onclick = () => hmGrids(q(d, "#sgL").value);
   // Grid Systems (ETABS 23.2's buttons as pictured): Add New Grid System (Add New Grid System Quick), Delete Grid System,
   // Copy Existing Grid System; each goes into the model (and its .EDB) at once through define_grid_system, as E4 of
   // pc-captures/tonight has ETABS's own save of them. Add from / Add New from .dxf File take the grid lines of a DXF's
   // lines as File > Import > .DXF File of Architectural Grids does.
-  const systems = () => (hm.defs && hm.defs.grid_systems) || [gs];
-  const paintG = keep => { const L = q(d, "#sgL"), v = keep || L.value || systems()[0]; L.innerHTML = opts(systems(), v); L.value = v; q(d, "#sgGD").disabled = L.value === systems()[0]; };
+  const systems = () => T ? (((hm.defs || {}).towers || []).find(t => t.name === tower) || T).grid_systems : (hm.defs && hm.defs.grid_systems) || [gs];
+  const paintG = keep => { const L = q(d, "#sgL"), v = keep || L.value || systems()[0]; L.innerHTML = opts(systems().map(n => [n, plain(n)]), v); L.value = v; q(d, "#sgGD").disabled = L.value === systems()[0]; };
   const after = async (j, keep) => { if (!j || !j.ok) return; hm.defs = null; await hmDefs(); paintG(keep); };
   q(d, "#sgL").onchange = () => paintG();
-  q(d, "#sgGA").onclick = () => etGridSystemQuick(systems(), (j, name) => after(j, name));
+  q(d, "#sgGA").onclick = () => etGridSystemQuick(systems().map(plain), (j, name) => after(j, name), pre);
   q(d, "#sgGD").onclick = async () => { const n = q(d, "#sgL").value; if (!n || n === systems()[0]) return; after(await hmRun("define_grid_system", {name: n, delete: true}), systems()[0]); };
-  q(d, "#sgGC").onclick = () => etGridSystemCopy(systems(), (j, name) => after(j, name));
+  q(d, "#sgGC").onclick = () => etGridSystemCopy(systems().map(plain), (j, name) => after(j, name), pre);
   q(d, "#sgDA").onclick = async () => { const f = await etiOpen("Import DXF/DWG File", [["DXF Files (*.DXF)", "*.DXF"], ["DWG Files (*.DWG)", "*.DWG"]]); if (f) etDxfGrids(f.path, q(d, "#sgL").value); };
   q(d, "#sgDN").onclick = () => act("m:etf:i:dxfGrids");
   paintG(gs);
   paint();
+}
+// ---- Several towers (ETABS only, Options > Allow Multiple Towers), as pictured in pc-captures/towers-plan-beams and
+// towers-2-mesh-elevations (Ahmed 2026-12-31). What each does to the model is edit_towers'. Shown only while the option is on.
+const etTowers = () => program === "etabs" && hm.towers && hm.towers.length ? hm.towers : null;
+// The tower a story is in: with several, the longest name the story's starts with.
+function etTowerOf(story) {
+  const all = etTowers(); if (!all) return ""; if (all.length === 1) return all[0].name;
+  let best = ""; for (const t of all) if (String(story || "").startsWith(t.name + "-") && t.name.length > best.length) best = t.name;
+  return best;
+}
+const etTowerHex = c => { const v = String(c || "128,128,128").split(",").map(Number); return "#" + v.map(x => (x & 255).toString(16).padStart(2, "0")).join(""); };
+const etTowerRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(",");
+const etTowerNext = () => { const used = (etTowers() || []).map(t => t.name.toUpperCase()); let i = 1; while (used.includes("T" + i)) i++; return "T" + i; };
+async function etTowersToggle() {
+  await hmDefs();
+  const all = etTowers();
+  if (!all) { const j = await hmRun("edit_towers", {action: "allow"}, true); return j.ok ? hmSay("Multiple towers allowed. Edit > Undo steps back.") : hmSay(j.error, true); }
+  if (all.length === 1) { const j = await hmRun("edit_towers", {action: "disallow"}, true); return j.ok ? hmSay("Multiple towers not allowed. Edit > Undo steps back.") : hmSay(j.error, true); }
+  return dialog("Do Not Allow Multiple Towers", `<fieldset><legend>Directions</legend><div style="max-width:290px">You have chosen not to allow multiple towers. Multiple towers currently exist in the model. Select a tower to retain and specify what to do with the other towers.</div></fieldset>
+    <fieldset><legend>Tower To Retain</legend><div class="g2"><span>Tower</span><select id="twR">${opts(all.map(t => t.name), all[0].name)}</select></div></fieldset>
+    <fieldset><legend>Options for Other Towers</legend><label style="display:block"><input type="radio" name="twO" value="combine" checked> Combine into Retained Tower</label><label style="display:block"><input type="radio" name="twO" value="delete"> Delete</label></fieldset>`,
+    [["OK", d => { hmRun("edit_towers", {action: "disallow", tower: q(d, "#twR").value, combine: q(d, "[name=twO]:checked").value === "combine"}, true).then(j => { if (!j.ok) return formError(d, j.error); d.close(); hmSay(j.result.done + ". Edit > Undo steps back."); }); return false; }, true], ["Cancel"]], {width: 350});
+}
+// Edit Towers, Stories and Grid Systems. Each button changes the model at once, one step of Edit > Undo, and Cancel says so.
+function etTowerForm() {
+  let changes = 0;
+  const d = dialog("Edit Towers, Stories and Grid Systems", `<div style="display:grid;grid-template-columns:170px 1fr;gap:12px"><fieldset><legend>Tower</legend><select id="twL" size="10" style="width:100%;height:160px"></select></fieldset>
+    <fieldset><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="twA">Add New Tower...</button><button id="twC">Add Copy of Tower...</button><button id="twM">Modify/Show Tower...</button><button id="twD">Delete Tower</button></div></fieldset></div>`,
+    [["OK"], ["Cancel", () => { if (changes) hmSay("The changes are in the model already: Edit > Undo steps back.", true); }]], {width: 460});
+  const L = q(d, "#twL");
+  const paint = keep => { const all = (etTowers() || []).map(t => t.name), v = all.includes(keep) ? keep : all[0]; L.innerHTML = opts(all, v); L.value = v; q(d, "#twD").disabled = all.length < 2; };
+  const made = name => hmStoryGrid(name, n => { if (n) changes++; paint(n); }, true);
+  q(d, "#twA").onclick = () => {
+    const h = +inTo(3 / 0.0254, hmU()).toPrecision(6), u = esc(hmU().l);
+    dialog("Quick Story Definition for New Tower", `<fieldset><legend>Story Dimensions</legend><div style="display:grid;grid-template-columns:1fr 90px 30px;gap:6px;align-items:center"><span>Number of Stories</span><input id="twN" type="number" min="1" value="4"><span></span>
+      <span>Typical Story Height</span><input id="twT" type="number" step="any" value="${h}"><span>${u}</span><span>Bottom Story Height</span><input id="twB" type="number" step="any" value="${h}"><span>${u}</span></div></fieldset>`,
+      [["OK", x => {
+        const n = +q(x, "#twN").value, t = +q(x, "#twT").value, b = +q(x, "#twB").value, name = etTowerNext();
+        if (!(n >= 1 && n === Math.round(n))) { formError(x, "The number of stories is a whole number, 1 or more."); return false; }
+        if (!(t > 0) || !(b > 0)) { formError(x, "The story heights are above 0."); return false; }
+        hmRun("edit_towers", {action: "add", tower: name, stories: n, typical_height: t, bottom_height: b}, true).then(j => { if (!j.ok) return formError(x, j.error); x.close(); paint(name); made(name); });
+        return false;
+      }, true], ["Cancel"]], {width: 330});
+  };
+  q(d, "#twC").onclick = async () => { const name = etTowerNext(), j = await hmRun("edit_towers", {action: "copy", tower: L.value, new_name: name}, true); if (!j.ok) return formError(d, j.error); paint(name); made(name); };
+  q(d, "#twM").onclick = L.ondblclick = () => hmStoryGrid(L.value, n => { changes++; paint(n); });
+  q(d, "#twD").onclick = () => {
+    const gone = L.value, others = etTowers().map(t => t.name).filter(n => n !== gone);
+    dialog(progLabel(program), `<p>OK to delete Tower ${esc(gone)} from list?</p>`, [["Yes", () => {
+      const o = dialog("Options for Objects in the Deleted Tower", `<fieldset><legend>Select an Option</legend><label style="display:block"><input type="radio" name="twX" value="delete" checked> Delete All Objects in the Tower</label>
+        <div style="display:flex;gap:10px;align-items:center"><label><input type="radio" name="twX" value="keep"> Associate Objects with this Tower</label><select id="twK" disabled style="width:110px">${opts(others, others[0])}</select></div></fieldset>`,
+        [["OK", x => { hmRun("edit_towers", {action: "delete", tower: gone, keep_in: q(x, "[name=twX]:checked").value === "keep" ? q(x, "#twK").value : undefined}, true).then(j => { if (!j.ok) return formError(x, j.error); x.close(); changes++; paint(); hmSay(j.result.done + ". Edit > Undo steps back."); }); return false; }, true], ["Cancel"]], {width: 400});
+      const k = q(o, "#twK"); k.selectedIndex = -1;
+      o.querySelectorAll("[name=twX]").forEach(r => r.onchange = () => { const on = q(o, "[name=twX]:checked").value === "keep"; k.disabled = !on; k.selectedIndex = on ? 0 : -1; });
+    }], ["No"]], {width: 330});
+  };
+  paint();
+  return d;
+}
+// Assign > Assign Objects to Tower.
+async function etTowerAssign() {
+  await hmDefs();
+  const go = async d => {
+    const objects = hmSelected("f").concat(hmSelected("a")); if (!objects.length) { formError(d, "Select frames or shells first."); return false; }
+    const j = await hmRun("edit_towers", {action: "assign", tower: q(d, "#twL").value, objects}, true); if (!j.ok) { formError(d, j.error); return false; }
+    formError(d, ""); hmSay(j.result.done + ". Edit > Undo steps back."); return true;
+  };
+  const d = dialog("Assign Objects to Tower", `<fieldset><legend>Towers</legend><select id="twL" size="12" style="width:100%;height:190px"></select></fieldset><div style="text-align:center;margin-top:6px"><button id="twF">Modify/Show Definitions...</button></div>`,
+    [["OK", d => { go(d).then(ok => ok && d.close()); return false; }, true], ["Close"], ["Apply", d => { go(d); return false; }]], {width: 260, float: true});
+  const paint = () => { const L = q(d, "#twL"), all = (etTowers() || []).map(t => t.name); L.innerHTML = opts(all, all.includes(L.value) ? L.value : all[0]); };
+  q(d, "#twF").onclick = () => { const f = etTowerForm(); f.querySelectorAll(".dt .x, .df button").forEach(b => b.addEventListener("click", () => setTimeout(paint, 0))); };
+  paint(); return d;
+}
+// View > Set Tower Visibility: which towers this window, or every window, draws.
+async function etTowerShow() {
+  await hmDefs();
+  const p = panes[active]; if (!p) return;
+  const all = etTowers().map(t => t.name); let off = new Set([...(p.noTowers || [])].filter(n => all.includes(n)));
+  const go = d => { for (const w of q(d, "#twW").checked ? panes : [p]) { w.noTowers = new Set(off); w.sig = ""; w.vis = null; w.auxSig = ""; } draw(); };
+  const box = (id, t) => `<div style="flex:1"><div>${t}</div><select id="${id}" multiple size="10" style="width:100%;height:170px"></select></div>`;
+  const d = dialog("Set Tower Visibility", `<fieldset><legend>Select Towers</legend><div style="display:flex;gap:10px;align-items:center">${box("twH", "Available Towers")}<div style="display:flex;flex-direction:column;gap:6px"><button id="twP" title="Show">&#10145;</button><button id="twQ" title="Do not show">&#11013;</button></div>${box("twV", "Visible Towers")}</div></fieldset>
+    <label style="display:block;text-align:right"><input type="checkbox" id="twW"> Apply To All Windows</label>`, [["OK", d => { go(d); }], ["Close"], ["Apply", d => { go(d); return false; }]], {width: 400, float: true});
+  const paint = () => { q(d, "#twH").innerHTML = opts(all.filter(n => off.has(n))); q(d, "#twV").innerHTML = opts(all.filter(n => !off.has(n))); };
+  const pick = id => [...q(d, id).selectedOptions].map(o => o.value);
+  q(d, "#twP").onclick = () => { pick("#twH").forEach(n => off.delete(n)); paint(); }; q(d, "#twQ").onclick = () => { pick("#twV").forEach(n => off.add(n)); paint(); };
+  paint(); return d;
 }
 // The next free name of the kind ETABS gives a new grid system (G2, G3, ...; E4: G2 new, G3 a copy of G1).
 const etGridNext = names => { let i = 1; while (names.includes("G" + i)) i++; return "G" + i; };
@@ -15126,7 +15318,7 @@ function etGridLabels(first, n) {
 // 24 ft, 30 deg for T), in the model's units.
 // UNVERIFIED (not pictured open): the other entry of each Labeling Direction list (Right to Left, Top to Bottom, Toward
 // Center, Counterclockwise).
-function etGridSystemQuick(names, done) {
+function etGridSystemQuick(names, done, pre = "") {
   const u = hmU(), sp = inTo(288, u);
   const d = dialog("Add New Grid System Quick", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div>
       <fieldset><div class="g2"><span>Grid System Name</span><input id="gqN" value="${esc(etGridNext(names))}"></div></fieldset>
@@ -15147,7 +15339,7 @@ function etGridSystemQuick(names, done) {
       const cyl = type === "Cylindrical";
       const grids = [...lines(cyl ? "R" : "X", q(d, "#gqX0").value.trim() || "A", n("#gqNX"), f("#gqSX"), /Right to Left|Toward/.test(q(d, "#gqXD").value)),
         ...lines(cyl ? "T" : "Y", q(d, "#gqY0").value.trim() || "1", n("#gqNY"), f("#gqSY"), /Top to Bottom|Counterclockwise/.test(q(d, "#gqYD").value))];
-      hmRun("define_grid_system", {name, type, origin_x: f("#gqOX") || 0, origin_y: f("#gqOY") || 0, rotation: f("#gqRZ") || 0, grids}, true).then(j => { if (!j.ok) return formError(d, j.error); d.close(); hmSay(`Added grid system ${name}. Edit > Undo steps back.`); done(j, name); });
+      hmRun("define_grid_system", {name: pre + name, type, origin_x: f("#gqOX") || 0, origin_y: f("#gqOY") || 0, rotation: f("#gqRZ") || 0, grids}, true).then(j => { if (!j.ok) return formError(d, j.error); d.close(); hmSay(`Added grid system ${name}. Edit > Undo steps back.`); done(j, pre + name); });
       return false;
     }, true], ["Cancel"]], {width: 760});
   const kind = () => {
@@ -15164,10 +15356,10 @@ function etGridSystemQuick(names, done) {
 }
 // Copy Existing Grid System (picture Edit/Stories and Grids/Copy Existing Grid System): Select a Grid System to Copy,
 // Grid System; OK adds the copy under the next free name (E4: G3 a copy of G1), with the system's settings and lines.
-function etGridSystemCopy(names, done) {
+function etGridSystemCopy(names, done, pre = "") {
   return dialog("Copy Existing Grid System", `<fieldset><legend>Select a Grid System to Copy</legend><div class="g2"><span>Grid System</span><select id="gcS">${opts(names, names[0])}</select></div></fieldset>`,
     [["OK", d => { const name = etGridNext(names);
-      hmRun("define_grid_system", {name, copy_of: q(d, "#gcS").value}, true).then(j => { if (!j.ok) return formError(d, j.error); d.close(); hmSay(`Added grid system ${name}, a copy of ${q(d, "#gcS").value}. Edit > Undo steps back.`); done(j, name); });
+      hmRun("define_grid_system", {name: pre + name, copy_of: pre + q(d, "#gcS").value}, true).then(j => { if (!j.ok) return formError(d, j.error); d.close(); hmSay(`Added grid system ${name}, a copy of ${q(d, "#gcS").value}. Edit > Undo steps back.`); done(j, pre + name); });
       return false; }, true], ["Cancel"]], {width: 340});
 }
 // ---- ETABS 23.2's Design > Steel Connection Design (its submenu, View/Revise Preferences with Plate Depth Schedule and
@@ -17744,7 +17936,7 @@ function etoTicked(a) {
   if (a === "eto:t:StartPage") return !etoLocal.startOff; // the person's own choice, as ETABS keeps it, not each model's
   if (a.startsWith("eto:t:")) return etoMisc(a.slice(6));
   if (a === "eto:std") return true;
-  if (a === "eto:towers") return !!etoLocal.towers;
+  if (a === "eto:towers") return !!etTowers();
   if (a === "eto:guids") return !!etoLocal.hideGuids;
   return false;
 }
@@ -17763,7 +17955,7 @@ async function etoAct(a) {
     // Options > Database > Hide GUIDs for Table Displays (ETABS 23.2 Ultimate, Options/database-hide-guids-ticked, 2026-12-14):
     // a tick, no form; ticked, the table displays leave out their GUID columns.
     case "guids": etoLocal.hideGuids = !etoLocal.hideGuids; etoSave(); return hmSay(etoLocal.hideGuids ? "GUIDs are hidden in table displays." : "GUIDs are shown in table displays.");
-    case "towers": etoLocal.towers = !etoLocal.towers; etoSave(); return hmSay(etoLocal.towers ? "Multiple towers allowed." : "Multiple towers not allowed.");
+    case "towers": return etTowersToggle();
     case "saveDefaults": {
       const keep = {}; for (const t of ["Preferences - Graphics", "Preferences - Tolerance", "Options - Colors - Display", "Options - Colors - Output", "Miscellaneous Options"]) keep[t] = await etoItems(t);
       etoLocal.userDefaults = {tables: keep, local: {...etoLocal, userDefaults: undefined}}; etoSave(); return hmSay("The settings were saved as your defaults.");
@@ -18703,6 +18895,11 @@ async function etsForm(what) {
         return {ids: ids(objs.filter(o => inG(info.get(o.name) || {}))), joints: etsJointsOf(info)(x => x.kind === "joint" && inG(x))};
       });
     }
+    case "towers": return etsList("Select by Towers", "Towers", (etTowers() || []).map(t => t.name), chosen => {
+      const mine = objs.filter(o => chosen.includes(etTowerOf(o.story))), at = new Set();
+      for (const o of mine) for (const x of o.type === "f" ? [o.a, o.b] : o.pts) { const n = pointAt.get(key(x[0], x[1], x[2])); if (n !== undefined) at.add(String(n)); }
+      return {ids: ids(mine), joints: [...at]};
+    });
     case "stories": return etsList("Select by Stories", "Stories", stories.slice().reverse().map(s => s.name), chosen => ({ids: ids(objs.filter(o => chosen.includes(o.story))), joints: points.filter(p => chosen.includes(etsJointStory(p[0]))).map(p => String(p[0]))}));
   }
 }
@@ -18717,7 +18914,7 @@ function etsSub(de) {
     // SAFE 20.1 (the same Select menu on SAFE's model) has no links, panel zones, piers or spandrels: those are left out there.
     ["Properties", [["Material Properties...", f("material")], 0, ["Frame Sections...", f("frame")], ["Slab Sections...", f("slab")], ["Deck Sections...", f("deck")], ["Wall Sections...", f("wall")], ...(safe ? [] : [0, ["Link/Support Properties...", f("link")]]), 0, ["Point Springs...", f("pspring")], ["Line Springs...", f("lspring")], ["Area Springs...", f("aspring")], ...(safe ? [] : [0, ["Panel Zones...", f("panel")]])]], 0,
     ["Labels", [...(safe ? [] : [["Pier Labels...", f("pier")], ["Spandrel Labels...", f("spandrel")], 0]), ["Joint Labels...", f("jlabel")], ["Frame Labels...", f("flabel")], ["Shell Labels...", f("slabel")], 0, ["Joint Unique Names...", f("jname")], ["Frame Unique Names...", f("fname")], ["Shell Unique Names...", f("sname")], ...(safe ? [] : [["Link Unique Names...", f("lname")]])]], 0,
-    ["Groups...", f("groups"), de ? "" : "Ctrl+G"], 0, ["Stories...", f("stories")], 0, ["All", de ? "selNone" : "selAll", de ? "" : "Ctrl+A"]];
+    ["Groups...", f("groups"), de ? "" : "Ctrl+G"], 0, ...(etTowers() ? [["Towers...", f("towers")]] : []), ["Stories...", f("stories")], 0, ["All", de ? "selNone" : "selAll", de ? "" : "Ctrl+A"]];
 }
 function etsSelectMenu() {
   return [["Select", etsSub(false)], ["Deselect", etsSub(true)], 0, ["Invert Selection", "selInvert", "Ctrl+K"], 0, ["Get Previous Selection", "selPrev", "Ctrl+J", !prevSel.f.length && !prevSel.j.length && !(prevSel.o || []).length], 0, ["Clear Selection", "selNone", "Ctrl+Q", !sel.size && !selJ.size && !selO.size]];
@@ -18927,6 +19124,7 @@ function etvViewMenu() {
     ["Rubber Band Zoom", "t:zoom", "F2"], ["Restore Full View", "fitActive", "F3"], ["Previous Zoom", "zprev"], ["Zoom In One Step", "zin", "Shift+F2"], ["Zoom Out One Step", "zout", "Shift+F3"], 0,
     ["Pan", "t:pan", "F10", !(p && p.camPrev)], ["Walk", "t:walk"], 0,
     ["Measure", [["Measure Line", "t:measure:line"], ["Measure Angle", "t:measure:angle"], ["Measure Area", "t:measure:area"]]], 0,
+    ...(etTowers() ? [["Set Tower Visibility...", "m:towerShow"]] : []),
     ["Set Grid System Visibility...", "o:grid", "Ctrl+D"], ["Show Axes", "o:axes"], ["Change Axes Location...", "m:etv:axes"], 0,
     ["Show Selected Objects Only", "m:etv:only", "Shift+Ctrl+J", !anySel], ["Invert Visibility of Objects", "m:etv:invert", "", !anyHidden], ["Make Selected Objects Invisible", "m:etv:hide", "", !sel.size],
     ["Restore Visibility of Previous Selection", "m:etv:restore", "", !etv.lastHidden.length], ["Show All Objects", "showAll", "Shift+Ctrl+A", !anyHidden], 0,
@@ -19119,7 +19317,9 @@ function etvView3d() {
 function etvPlanView() {
   // Select Plan View: a story level (or reference plane) from the list, or a plan at any global Z.
   const p = panes[active], z0 = p && p.mode === "plan" ? elevationOf(p.story) : null, cur = p && p.mode === "plan" ? p.story : topStory();
-  const names = stories.slice().reverse().map(s => s.name);
+  // Several towers: T1's stories from the top down to its base, then T2's (T4-plan-view-list, 2026-12-31).
+  const order = n => (etTowers() || []).findIndex(t => t.name === etTowerOf(n));
+  const names = stories.slice().reverse().map(s => s.name).sort((a, b) => order(a) - order(b));
   const d = dialog("Select Plan View", `<fieldset><legend>Plan View Options</legend><label style="display:block"><input type="radio" name="spO" value="story" checked> Default Plan from Story Level or Reference Plane</label><label style="display:block"><input type="radio" name="spO" value="z"> At Specified Global Z Coordinate</label></fieldset>
     <fieldset id="spS"><legend>Select a Story Level or Reference Plane</legend><div class="row" style="margin:0 0 4px"><span style="width:44px">Filter</span><input id="spF" style="flex:1"><button type="button" id="spC">Clear</button></div><select id="spL" size="12" style="width:100%;height:auto"></select></fieldset>
     <fieldset id="spZ" hidden><legend>Set a Global Z Coordinate</legend><div class="row" style="margin:0"><span style="width:130px">Global Z Coordinate</span><input id="spZv" value="${num(L(z0 ?? 0))}" style="width:110px"><span>${esc(lu())}</span></div><label style="display:block;margin-top:4px"><input type="checkbox" id="spJ" ${selJ.size === 1 ? "" : "disabled"}> Set Coordinate at Selected Joint Object</label></fieldset>`,
@@ -19392,7 +19592,7 @@ function eteEditMenu() {
   return [[s.undo ? "Undo " + s.undo : "Undo", "m:undo", "Ctrl+Z", !s.undo], [s.redo ? "Redo " + s.redo : "Redo", "m:redo", "Ctrl+Y", !s.redo], 0,
     ["Cut", "m:ete:cut", "Ctrl+X", !objs && !links], ["Copy", "m:ete:copy", "Ctrl+C", !objs && !links], ["Paste...", "m:ete:paste", "Ctrl+V", !ete.clip], ["Delete", "m:delete", "Delete", !objs && !links && !selO.size], 0,
     ["Add to Model from Template", [["Add 2D Structure...", "m:ete:tpl2d"], ["Add 3D Structure...", "m:ete:tpl3d"]]], 0,
-    ["Edit Stories and Grid Systems...", "m:storyGrid"], 0, ["Add Grid Lines at Selected Joints...", "m:ete:gridAtJoints"], ["Grid Options", [["Glue Joints to Grids", "m:ete:glue"], ["Lock Onscreen Grid System Edit", "m:ete:lockGrid"]]], 0,
+    [etTowers() ? "Edit Towers, Stories and Grid Systems..." : "Edit Stories and Grid Systems...", "m:storyGrid"], 0, ["Add Grid Lines at Selected Joints...", "m:ete:gridAtJoints"], ["Grid Options", [["Glue Joints to Grids", "m:ete:glue"], ["Lock Onscreen Grid System Edit", "m:ete:lockGrid"]]], 0,
     ["Interactive Database...", "m:ete:idb", "Ctrl+E"], 0,
     ["Replicate...", "m:ete:replicate", "Ctrl+R"], ["Extrude", [["Extrude Joints to Frames...", "m:ete:extJ"], ["Extrude Frames to Shells...", "m:ete:extF"]]], 0,
     ["Merge Joints...", "m:ete:merge"], ["Align Joints/Frames/Edges...", "m:ete:align", "Shift+Ctrl+M"], ["Move Joints/Frames/Shells...", "m:ete:move", "Ctrl+M"], 0,
@@ -20501,7 +20701,9 @@ async function modelAct(a) {
     case "wallSections": return hmShellSections("wall");
     case "decks": return hmDecks();
     case "stories": return hmStories();
-    case "storyGrid": await hmDefs(); return hmStoryGrid();
+    case "storyGrid": await hmDefs(); return etTowers() ? etTowerForm() : hmStoryGrid();
+    case "towerAssign": return etTowerAssign();
+    case "towerShow": return etTowerShow();
     case "grids": return hmGrids();
     case "patterns": return hmPatterns();
     case "combos": return hmCombos();
@@ -22424,7 +22626,7 @@ function hmEtabsAssignMenu() {
     ["Shell Loads", [it("Uniform Load Sets...", "alLoadSets"), it("Uniform...", "alUniform"), it("Non-uniform...", "alNonUniform"), it("Temperature...", "alTemp"), 0, it("Wind Pressure Coefficient...", "alWindCp")]], ["Tendon Loads", [it("Tendon Loads...", "tLoads", !overSel("tendons").length), it("Tendon Losses...", "tLosses", !overSel("tendons").length)]], 0,
     ["Gauge Properties", [it("Line Gauge Property...", "gLine", !overSel("line_gauge").length), it("Line Gauge Local Axes...", "gAxes", !overSel("line_gauge").length), 0, it("Quad Gauge Property...", "gQuad", !overSel("quad_gauge").length)]], 0,
     it("Assign Pier Force Acceptance Criteria...", "pierAccept"), it("Assign Spandrel Force Acceptance Criteria...", "spandrelAccept"), 0,
-    it("Assign Objects to Group...", "group", !any), 0,
+    ...(etTowers() ? [["Assign Objects to Tower...", "m:towerAssign"]] : []), it("Assign Objects to Group...", "group", !any), 0,
     it("Clear Display of Assigns", "clearDisplay"), 0,
     it("Copy Assigns", "copy", !any),
     ["Paste Assigns", [it("Joint...", "pasteJ", !etaCopied("j")), it("Frame...", "pasteF", !etaCopied("f")), it("Shell...", "pasteA", !etaCopied("a")), it("Link...", "pasteL", !etaCopied("l"))], "", !hm.copiedAssigns]];
@@ -28299,18 +28501,19 @@ function sdGroupRect(s, P) {
   return r && r[P];
 }
 // A rectangle of bars: its corners in from each edge by the edge's cover and half a corner bar, and on each edge (1 top, 2 left,
-// 3 bottom, 4 right) as many bars as the edge's spacing leaves between its corners. ETABS's cover is to the bars' surface.
+// 3 bottom, 4 right) as many bars as the edge's spacing leaves between its corners, or as many as the edge says
+// (EDGEBARNUMBER). ETABS's cover is to the bars' surface, and a Rectangle Bar's sides are too (capture C1, 2026-12-31).
 function sdCage(rect, edge, corner, dia) {
   const [x0, y0, x1, y1] = rect, e = [1, 2, 3, 4].map(i => edge(i) || {}), rc = i => dia(corner(i)) / 2;
   const off = (i, c) => (+e[i - 1].cover || 0) + rc(c);
   const cs = [[x1 - off(4, 1), y1 - off(1, 1)], [x0 + off(2, 2), y1 - off(1, 2)], [x0 + off(2, 3), y0 + off(3, 3)], [x1 - off(4, 4), y0 + off(3, 4)]];
   const pts = cs.map((p, i) => ({x: p[0], y: p[1], size: corner(i + 1)})), counts = [], actual = [];
-  cs.forEach((p, i) => { const q2 = cs[(i + 1) % 4], g = e[i], L = Math.hypot(q2[0] - p[0], q2[1] - p[1]), sp = +g.spacing || 0, k = sp > 0 ? Math.max(0, Math.ceil(L / sp - 1e-9) - 1) : 0;
+  cs.forEach((p, i) => { const q2 = cs[(i + 1) % 4], g = e[i], L = Math.hypot(q2[0] - p[0], q2[1] - p[1]), sp = +g.spacing || 0, k = sp > 0 ? Math.max(0, Math.ceil(L / sp - 1e-9) - 1) : Math.max(0, +g.num || 0);
     counts.push(k); actual.push(L / (k + 1));
     for (let j = 1; j <= k; j++) pts.push({x: p[0] + (q2[0] - p[0]) * j / (k + 1), y: p[1] + (q2[1] - p[1]) * j / (k + 1), size: g.size}); });
   return {pts, counts, actual, len: cs.map((p, i) => { const q2 = cs[(i + 1) % 4]; return Math.hypot(q2[0] - p[0], q2[1] - p[1]); })};
 }
-const sdSubEdge = (s, k) => i => { const t = sdSub(s, k, i); return t && {size: sdUnq(sdGet(t, "EDGEBARSIZE")), spacing: sdNum(t, "EDGEBARSPACING"), cover: sdNum(t, "EDGEBARCOVER")}; };
+const sdSubEdge = (s, k) => i => { const t = sdSub(s, k, i); return t && {size: sdUnq(sdGet(t, "EDGEBARSIZE")), spacing: sdNum(t, "EDGEBARSPACING"), num: sdNum(t, "EDGEBARNUMBER"), cover: sdNum(t, "EDGEBARCOVER")}; };
 const sdSubCorner = (s, k) => i => sdUnq(sdGet(sdSub(s, k, i), "CORNERBARSIZE"));
 const sdReinforced = s => s.ext ? (s.subs || []).some(t => t.length > 0) : s.reinf;
 // Bars on a ring: n of them from a start angle at a radius.
@@ -28321,7 +28524,7 @@ function sdArcBars(R, SA, sp, ends) { const L = R * SA * Math.PI / 180, k = sp >
   return {pts: out, n: out.length, actual: L / (k + 1), L}; }
 function sdExtBars(s, dia) {
   const x = sdX[s.type], g = k => sdNum(s.main, k), out = [], at = (px, py, size) => { const [X, Y] = sdRot(s, px, py); out.push({x: X, y: Y, size}); };
-  if (x.cage) { const c = sdCage([-g("B") / 2, -g("D") / 2, g("B") / 2, g("D") / 2], i => Object.assign({cover: 0}, sdSubEdge(s, "EDGE")(i) || {}, {cover: 0}), sdSubCorner(s, "CORNER"), () => 0); c.pts.forEach(p => at(p.x, p.y, p.size)); return out; }
+  if (x.cage) { const c = sdCage([-g("B") / 2, -g("D") / 2, g("B") / 2, g("D") / 2], i => Object.assign({cover: 0}, sdSubEdge(s, "EDGE")(i) || {}, {cover: 0}), sdSubCorner(s, "CORNER"), dia); c.pts.forEach(p => at(p.x, p.y, p.size)); return out; }
   if (x.ring) { const t = sdSub(s, "EDGE", 1) || []; sdRing(0, 0, g("D") / 2, sdNum(t, "NBARS"), sdNum(t, "STARTANGLE")).forEach(([a, b]) => at(a, b, sdUnq(sdGet(t, "EDGEBARSIZE")))); return out; }
   if (x.arc) { sdArcBars(g("R"), g("SA"), g("SPACING"), sdUnq(g("ENDBAR")) === "YES").pts.forEach(([a, b]) => at(a, b, sdUnq(sdGet(s.main, "BARSIZE")))); return out; }
   if (!sdReinforced(s)) return out;
@@ -28485,7 +28688,7 @@ function sdParse(lines) {
     const s = shapes.get(n);
     if (s.ext) { s.subs.push(r); s.raw.push(l); continue; }
     if (kv.SHAPETYPE && sdX[sdUnq(kv.SHAPETYPE)]) { Object.assign(s, {ext: true, type: sdUnq(kv.SHAPETYPE), main: r, subs: []}); s.raw.push(l); continue; }
-    if (r[0] === "EDGE") s.edges[+r[1] - 1] = Object.assign({size: sdUnq(kv.EDGEBARSIZE), spacing: +kv.EDGEBARSPACING || 0, cover: +kv.EDGEBARCOVER || 0}, kv.NBARS != null ? {nbars: +kv.NBARS, start: +kv.STARTANGLE || 0} : {});
+    if (r[0] === "EDGE") s.edges[+r[1] - 1] = Object.assign({size: sdUnq(kv.EDGEBARSIZE), spacing: +kv.EDGEBARSPACING || 0, num: +kv.EDGEBARNUMBER || 0, cover: +kv.EDGEBARCOVER || 0}, kv.NBARS != null ? {nbars: +kv.NBARS, start: +kv.STARTANGLE || 0} : {});
     else if (r[0] === "CORNER") s.corners[+r[1] - 1] = sdUnq(kv.CORNERBARSIZE);
     else if (r[0] === "TIEBARSIZE") s.tie = sdUnq(r[1]);
     else if (r[0] === "POLYCORNER") s.poly[+r[1] - 1] = [+kv.X || 0, +kv.Y || 0];
@@ -28732,15 +28935,73 @@ async function sdDefinedPick(go) {
     [["OK", d => { const f = list.find(x => x.name === q(d, "#dsS").value); if (f) go(f); }], ["Cancel"]], {width: 380});
   return d;
 }
+// The moment-curvature curve of a drawn section (Ahmed 2026-12-31: "Yes, once it equals ETABS"). Worked out from published
+// mechanics (plane sections, the axial force in balance, every material on its own stress-strain curve, the concrete's by
+// Mander) and compared with ETABS 23.2's own tables (captures template-extras C1 to C6). What those tables show:
+// 20 points at curvature kmax i (i + 3) / 418, where kmax takes the farthest bar, measured from the section's centre, to
+// the end of its curve; a material's curve is a few points joined by straight lines; bars use Fy and Fu, not the expected
+// ones; the concrete a bar stands in is not taken out.
+// A material's stress-strain curve as [strains, stresses], tension positive. Null: a curve not compared with ETABS's.
+function sdStrainCurve(m, psi) {
+  const V = (m && m.values) || {}, X = (m && m.texts) || {}, E = +V.E, n = k => parseFloat(V[k] ?? X[k]), slope = Math.abs(n("FINALSLOPE") || 0.1), kind = String(X.SSTYPE || "").toUpperCase();
+  const both = p => { const a = [...p.map(q2 => [-q2[0], -q2[1]]).reverse(), [0, 0], ...p]; return [a.map(q2 => q2[0]), a.map(q2 => q2[1])]; };
+  // The falling end: at the final slope from the last strain, to zero stress or 1.2 times that strain, whichever is first.
+  const end = (e, f) => { const d = Math.min(0.2 * e, f / (slope * E)); return [e + d, Math.max(0, f - slope * E * d)]; };
+  if (m && m.type === "Concrete" && kind === "MANDER") {
+    const fc = +V.FC, e0 = n("STRAINATFC"), eu = n("STRAINATULTIMATE"); if (!(E > 0 && fc > 0 && e0 > 0 && eu > e0 && E * e0 > fc)) return null;
+    const r = E / (E - fc / e0), f = e => fc * (e / e0) * r / (r - 1 + Math.pow(e / e0, r)), ft = 7.5 * Math.sqrt(fc / psi) * psi, et = ft / E;
+    const c = [[et, ft], [11 * et, 0]], p = [[-0.1 * e0, -Math.min(0.1 * E * e0, 0.2 * fc)], ...[0.4 * e0, 0.7 * e0, e0, (e0 + eu) / 2, eu].map(e => [-e, -f(e)]), end(eu, f(eu)).map(v => -v)].reverse();
+    const a = [...p, [0, 0], ...c]; return [a.map(q2 => q2[0]), a.map(q2 => q2[1])];
+  }
+  const fy = +V.FY, fu = +V.FU, eh = n("STRAINATHARDENING");
+  if (!m || kind !== "SIMPLE" || !(E > 0 && fy > 0 && fu >= fy && eh > fy / E)) return null;
+  if (m.type === "Rebar") { const eu = n("STRAINATULTIMATE"); return eu > eh ? both([[fy / E, fy], ...[1, 2, 3].map(i => [eh + (eu - eh) * i * i / 9, fy + (fu - fy) * i / 3]), end(eu, fu)]) : null; }
+  return null;
+}
+// The curve's points as {k, m} in the model's units, or {why} when the section holds something not compared with ETABS.
+function sdMomentCurvature(sd, base, bars, u, P, angle) {
+  const mat = n => sdMatTable.find(m => m.name === n), rows = [], ks = [], breaks = [], psi = etKipIn(0.001, 1, -2, u), t = angle * Math.PI / 180, V = (x, y) => y * Math.cos(t) - x * Math.sin(t);
+  const area = sd.shapes.filter(s => s.known && sdOutline(s).length), steel = s => s.type === "STEEL I/WIDE FLANGE" || (s.ext && sdX[s.type].steel), pr = sdProps(sd, 0);
+  if (!pr) return {why: "The section has no area shape."};
+  if (area.some(steel)) return {why: "Steel shapes in concrete: this curve is not compared with ETABS yet, so it is not shown."}; // ETABS itself
+  const own = s => s.material || (s.ext ? sdUnq(sdGet(s.main, "MATERIAL")) : ""), rebar = s => s.rebarMat || (s.ext ? sdUnq(sdGet(s.main, "REBARMATERIAL")) : "") || own(s), curveOf = n => { const c = sdStrainCurve(mat(n), psi); return c || null; };
+  const polys = area.flatMap(s => sdOutline(s).map(p => ({p, n: own(s) || base, hole: p.hole})));
+  const barsOf = area.concat(sd.shapes.filter(s => !area.includes(s))).flatMap(s => sdBars(s, bars).map(b => ({b, n: rebar(s)})));
+  if (!barsOf.length) return {why: "The section has no bars: this curve is not compared with ETABS yet, so it is not shown."}; // ETABS itself
+  const y0 = V(pr.xc, pr.yc), inside = (p, x, y) => p.reduce((r, a, j) => { const b = p[(j + 1) % p.length]; return (a[1] > y) !== (b[1] > y) && x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) ? !r : r; }, false);
+  for (const {p, n, hole} of polys) { const c = curveOf(n); if (!c) return {why: "Material " + n + ": its stress-strain curve is not one compared with ETABS yet, so this curve is not shown."};
+    // Strips along the angle's axis: the width of the shape at the middle of each.
+    const q2 = p.map(([x, y]) => [x * Math.cos(t) + y * Math.sin(t), V(x, y) - y0]), lo = Math.min(...q2.map(a => a[1])), hi = Math.max(...q2.map(a => a[1])), N = 1000, dy = (hi - lo) / N;
+    for (let i = 0; i < N; i++) { const y = lo + (i + 0.5) * dy, x = []; q2.forEach((a, j) => { const b = q2[(j + 1) % q2.length]; if ((a[1] > y) !== (b[1] > y)) x.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])); });
+      x.sort((a, b) => a - b); let w = 0; for (let j = 0; j + 1 < x.length; j += 2) w += x[j + 1] - x[j]; rows.push([y, w * dy * (hole ? -1 : 1), c]); }
+  }
+  for (const {b, n} of barsOf) { const c = curveOf(n); if (!c) return {why: "Material " + n + ": its stress-strain curve is not one compared with ETABS yet, so this curve is not shown."};
+    const y = V(b.x, b.y) - y0; rows.push([y, b.a, c]); breaks.push([y, c[0][0]], [y, c[0][c[0].length - 1]]); const at0 = polys.find(q2 => !q2.hole && inside(q2.p, b.x, b.y)); if (at0) rows.push([y, -b.a, curveOf(at0.n)]); if (Math.abs(y) > 0) ks.push(c[0][c[0].length - 1] / Math.abs(y)); }
+  const kmax = Math.min(...ks), at = (c, e) => { const [X, Y] = c, n = X.length; if (e < X[0] || e > X[n - 1]) return 0; let i = 1; while (e > X[i]) i++; return Y[i - 1] + (e - X[i - 1]) / (X[i] - X[i - 1]) * (Y[i] - Y[i - 1]); };
+  const sum = (e, k) => { let N = -P, M = 0; for (const [y, a, c] of rows) { const f = at(c, e - k * y) * a; N += f; M -= f * y; } return [N, M]; };
+  // The axial strain at the centre that balances the axial force, the nearest to the point before it.
+  const top = Math.max(...rows.map(r => Math.abs(r[0]))), solve = (k, e0) => { const w = k * top + 0.01, grid = Array.from({length: 301}, (_, i) => e0 - w + 2 * w * i / 300);
+    // A bar's break is a jump in the balance: a strain just before and just after each, so that none is stepped over.
+    for (const [y, j] of breaks) for (const o of [-1e-9, 1e-9]) grid.push(k * y + j + o);
+    grid.sort((x, y) => x - y); let best = null, a = grid[0], fa = sum(a, k)[0];
+    for (let i = 1; i < grid.length; i++) { const b = grid[i], fb = sum(b, k)[0]; if (fa * fb <= 0 && fa !== fb) { let lo = a, hi = b, fl = fa; for (let j = 0; j < 40; j++) { const m = (lo + hi) / 2, fm = sum(m, k)[0]; if (fl * fm <= 0) hi = m; else { lo = m; fl = fm; } }
+      const r = (lo + hi) / 2, g = sum(r, k); if (Math.abs(g[0]) < 1e-3 * scale && (!best || Math.abs(r - e0) < Math.abs(best[0] - e0))) best = [r, g[1]]; } a = b; fa = fb; } return best; };
+  const scale = rows.reduce((s, [, a, c]) => s + Math.abs(a) * Math.max(...c[1].map(Math.abs)), 0), pts = [{k: 0, m: 0}]; let e = 0;
+  for (let i = 1; i < 20; i++) {
+    let k = kmax * i * (i + 3) / 418, r = solve(k, e);
+    // Where the last step finds no balance, or one far down another branch, ETABS takes half of that step, or ends there.
+    if (i === 19 && (!r || Math.abs(r[1]) < 0.5 * pts[18].m)) { k = kmax * 199 / 209; r = solve(k, e); }
+    if (!r) break; e = r[0]; pts.push({k, m: Math.abs(r[1]), e});
+  }
+  return {pts, kmax};
+}
 // Display > Moment-Curvature Curve, laid out as ETABS 23.2's "Moment Curvature Plot" (SD 124-127): the plot, Settings
-// (Axial Force, P (Tension Positive) and Angle), Show Table... and Done. ETABS works the curve out inside this form and
-// keeps it in no file or table (capture 2026-12-14, E7 FSec1), and its API gives no call for it, so the Engine shows no
-// values of its own: results come from the program (Ahmed chose "Ask ETABS when it is open", 2026-12-14). The status
-// bar says where ETABS shows the curve: the form's own status line stays empty and Done sits under Show Table..., beside
-// Settings, as SD 124 pictures them (Ahmed 2026-12-15: every form identical).
-function sdMomentCurvatureForm(sd, u) {
+// (Axial Force, P (Tension Positive) and Angle), Show Table... and Done. The form's own status line stays empty and Done
+// sits under Show Table..., beside Settings, as SD 124 pictures them (Ahmed 2026-12-15: every form identical). ETABS keeps
+// the curve in no file or table and gives no API call for it, so the Engine works it out (Ahmed 2026-12-31).
+function sdMomentCurvatureForm(sd, u, base, bars) {
   // In ETABS's display units, as pictured (SD 124, 125): Moment kip-ft, Axial Force kip, Curvature rad/in.
-  const f = (u && u.f) || "kN", lu = (u && u.l) || "m", FL = etDU("moment").label, FU = etDU("force").label, CU = etDU("radLen").label;
+  const mU = etDU("moment"), fU = etDU("force"), cU = etDU("radLen"), FL = mU.label, FU = fU.label, CU = cU.label;
   const d = dialog("Moment Curvature Plot", `<div style="border:1px solid #ccc;padding:10px;background:#fff">
       <svg id="mcPl" width="660" height="330" style="background:#fff"></svg>
       <div id="mcS" style="min-height:14px;border:1px solid #ccc;margin-top:6px;padding:2px 4px;font-size:12px"></div></div>
@@ -28749,21 +29010,34 @@ function sdMomentCurvatureForm(sd, u) {
       <span>Angle</span><input id="mcA" type="number" value="0"><span>deg</span></div></fieldset>
       <div style="display:flex;flex-direction:column;align-items:center;gap:8px;justify-content:center"><button id="mcT">Show Table...</button><button id="mcD" style="width:70px">Done</button></div></div>`, [], {width: 720});
   q(d, "#mcD").onclick = () => d.close();
-  const W = 660, H = 330, x0 = 70, y0 = 20, w = W - 110, h = H - 70;
-  q(d, "#mcPl").innerHTML = `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="none" stroke="#999"/>` + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `<path d="M${x0 + i * w / 10} ${y0}V${y0 + h}" stroke="#e4e4e4"/>`).join("") + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `<path d="M${x0} ${y0 + i * h / 10}H${x0 + w}" stroke="#e4e4e4"/>`).join("")
-    + `<text x="18" y="${y0 + h / 2}" font-size="12" transform="rotate(-90 18 ${y0 + h / 2})" text-anchor="middle">Moment (${esc(FL)})</text><text x="${x0 + w / 2}" y="${H - 12}" font-size="12" text-anchor="middle">Curvature (${esc(CU)})</text>`;
-  const why = sd && sd.name ? sd.name + ": " : "";
-  hmSay(why + progLabel(typeof program === "string" ? program : "etabs") + " works this curve out in its own Section Designer (Display > Moment-Curvature Curve) and gives it through no table or API call, so open it there; the Engine computes no results of its own.");
+  const W = 660, H = 330, x0 = 70, y0 = 20, w = W - 110, h = H - 70, tidy = v => String(+(+v).toPrecision(7));
+  // The scale's end: the first round number (1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8 by tens) over the largest value.
+  const upTo = v => { const p = Math.pow(10, Math.floor(Math.log10(v || 1))); return p * [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find(a => a * p >= v * 0.999999); };
+  let pts = [];
+  const paint = () => {
+    const P = +q(d, "#mcP").value || 0, A = +q(d, "#mcA").value || 0, r = sdMomentCurvature(sd, base, bars, u, +fU.back(P), A);
+    pts = r.pts && r.pts.length > 1 ? r.pts.map(a => [mU.show(a.m), cU.show(a.k)]) : [];
+    // One note that stays: what this curve is, or why there is none.
+    hmSay(r.why || (pts.length ? "This curve is the Engine's own. It equals ETABS's on the sections compared; the last points, where bars break, can differ." : "No point of the curve balances this axial force.")); // ETABS itself
+    const mx = pts.length ? upTo(Math.max(...pts.map(a => a[0]))) : 0, cx = pts.length ? upTo(Math.max(...pts.map(a => a[1]))) : 0, ex = cx ? Math.floor(Math.log10(cx) / 3) * 3 : 0, X = c => x0 + c / cx * w, Y = m => y0 + h - m / mx * h;
+    q(d, "#mcPl").innerHTML = `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="none" stroke="#999"/>` + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `<path d="M${x0 + i * w / 10} ${y0}V${y0 + h}" stroke="#e4e4e4"/><path d="M${x0} ${y0 + i * h / 10}H${x0 + w}" stroke="#e4e4e4"/>`).join("")
+      + (pts.length ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => `<text x="${x0 - 5}" y="${y0 + h - i * h / 10 + 3}" font-size="10" text-anchor="end">${tidy(mx * i / 10)}</text><text x="${x0 + i * w / 10}" y="${y0 + h + 13}" font-size="10" text-anchor="middle">${tidy(cx * i / 10 / Math.pow(10, ex))}</text>`).join("")
+        + (ex ? `<text x="${x0 + w + 12}" y="${y0 + h + 13}" font-size="10">E${ex}</text>` : "") + `<path id="mcLine" d="M${pts.map(a => X(a[1]).toFixed(1) + " " + Y(a[0]).toFixed(1)).join("L")}" fill="none" stroke="#3a9a3a" stroke-width="1.6"/>` : "")
+      + `<text x="14" y="${y0 + h / 2}" font-size="12" transform="rotate(-90 14 ${y0 + h / 2})" text-anchor="middle">Moment (${esc(FL)})</text><text x="${x0 + w / 2}" y="${H - 12}" font-size="12" text-anchor="middle">Curvature (${esc(CU)})</text>`;
+  };
+  q(d, "#mcP").onchange = q(d, "#mcA").onchange = paint; paint();
   // Moment Curvature Data as ETABS draws it (SD 32, SD 125, 126): the Excel and CSV buttons over the grid, the record bar
   // (|< < n of N > >|) under it, and no buttons of its own (it closes from its title bar). ETABS's title has a stray
   // quote mark (Moment Curvature Data"), kept as pictured.
   q(d, "#mcT").onclick = () => {
-    const head = ["Point", `Moment ${FL}`, `Curvature ${CU}`];
+    const head = ["Point", `Moment ${FL}`, `Curvature ${CU}`], rows = pts.map((a, i) => [i + 1, tidy(a[0]), tidy(a[1])]), text = by => [head, ...rows].map(r => r.join(by)).join("\r\n") + "\r\n"; let at = 0;
     const t = dialog("Moment Curvature Data" + '"', `<div style="display:flex;gap:2px;margin:-4px 0 4px"><button id="mcX" title="XLS" style="padding:0 4px;font-size:10px">XLS</button><button id="mcC" title="CSV" style="padding:0 4px;font-size:10px">CSV</button></div>
-      <table class="grid" style="width:100%"><tr><th></th><th>Point</th><th>Moment<br>${esc(FL)}</th><th>Curvature<br>${esc(CU)}</th></tr></table>
-      <div style="display:flex;gap:4px;align-items:center;margin-top:4px"><button disabled>|&lt;</button><button disabled>&lt;</button><input value="0" disabled style="width:60px"><span>of 0</span><button disabled>&gt;</button><button disabled>&gt;|</button></div>`, [], {width: 420});
-    q(t, "#mcX").onclick = () => etoDownload("Moment Curvature Data.xls", head.join("\t") + "\r\n", "application/vnd.ms-excel");
-    q(t, "#mcC").onclick = () => etoDownload("Moment Curvature Data.csv", head.join(",") + "\r\n", "text/csv");
+      <div class="pgwrap" style="max-height:340px"><table class="grid" id="mcG" style="width:100%"><tr><th></th><th>Point</th><th>Moment<br>${esc(FL)}</th><th>Curvature<br>${esc(CU)}</th></tr>${rows.map(r => `<tr><td></td>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</table></div>
+      <div style="display:flex;gap:4px;align-items:center;margin-top:4px"><button data-g="0">|&lt;</button><button data-g="-">&lt;</button><input id="mcN" value="0" disabled style="width:60px"><span>of ${rows.length}</span><button data-g="+">&gt;</button><button data-g="9">&gt;|</button></div>`, [], {width: 420});
+    const trs = [...q(t, "#mcG").rows].slice(1), go = n => { at = Math.max(0, Math.min(rows.length - 1, n)); trs.forEach((r, i) => r.cells[0].textContent = i === at ? "▶" : ""); q(t, "#mcN").value = rows.length ? at + 1 : 0; if (trs[at]) trs[at].scrollIntoView({block: "nearest"}); };
+    t.querySelectorAll("button[data-g]").forEach(b => { b.disabled = !rows.length; b.onclick = () => go(b.dataset.g === "0" ? 0 : b.dataset.g === "9" ? rows.length : at + (b.dataset.g === "+" ? 1 : -1)); }); go(0);
+    q(t, "#mcX").onclick = () => etoDownload("Moment Curvature Data.xls", text("\t"), "application/vnd.ms-excel");
+    q(t, "#mcC").onclick = () => etoDownload("Moment Curvature Data.csv", text(","), "text/csv");
   };
   return d;
 }
@@ -28845,9 +29119,9 @@ function hmSdWindow(lines, base, mats, rmats, bars, u, done, smats, pier) {
       ["Reference Line", [["Point", () => setMode("x:REF POINT", "Left click once to draw ReferencePoint.")], ["Line", () => setMode("refline", "Click the reference line's start, then its end")], ["Circle", () => setMode("x:REF CIRCLE", "Left click once to draw ReferenceCircle. Center of object is at click location.")]]], 0,
       ["Snap To", ["Points and Guideline Intersections", "Line Ends and Midpoints", "Line Intersections", "Perpendicular Projections", "Lines and Edges", "Fine Grids"].map(n => [n, () => { snapTo = n; }, "", false, () => snapTo === n])], 0, ["Settings...", () => sdDrawingOptions(u, draw)]],
     Select: [["Pointer/Window", () => { mode = "select"; }], ["Intersecting Line", () => { mode = "select"; }], ["All", () => { sel = new Set(sd.shapes.map((_, i) => i)); draw(); }, "Ctrl+A"], 0, ["Deselect Intersecting Line"], ["Deselect Window"], ["Clear Selection", () => { prevSel = [...sel]; sel.clear(); draw(); }], 0, ["Get Previous Selection", () => { sel = new Set(prevSel); draw(); }, "Ctrl+J"]],
-    Display: [["Section Properties...", () => sdPropsForm(sd, base, u), "", () => !hasArea()], 0, ["Interaction Surface...", () => sdInteractionForm(sd, base, u, bars), "", () => !hasArea()], ["Moment-Curvature Curve...", () => sdMomentCurvatureForm(sd, u), "", () => !hasArea()]]};
+    Display: [["Section Properties...", () => sdPropsForm(sd, base, u), "", () => !hasArea()], 0, ["Interaction Surface...", () => sdInteractionForm(sd, base, u, bars), "", () => !hasConcrete()], ["Moment-Curvature Curve...", () => sdMomentCurvatureForm(sd, u, base, bars), "", () => !hasConcrete()]]};
   let snapTo = "Points and Guideline Intersections", defSec = null;
-  const tools = [["undo", "Undo", () => step(undo, redo)], ["redo", "Redo", () => step(redo, undo)], ["pen", "Refresh Window", () => draw()], ["zr", "Rubberband Zoom", () => { mode = "zoom"; }], ["zf", "Restore Full View", () => { fit(); draw(); }], ["zp", "Previous Zoom", () => { if (prevView.length) { view = prevView.pop(); draw(); } }], ["zi", "Zoom In One Step", () => zoom(1.25)], ["zo", "Zoom Out One Step", () => zoom(0.8)], ["pan", "Pan", () => { mode = "pan"; }], ["sp", "Section Properties...", () => sdPropsForm(sd, base, u)], ["is", "Interaction Surface...", () => hasArea() && sdInteractionForm(sd, base, u, bars)], ["mc", "Moment-Curvature Curve...", () => hasArea() && sdMomentCurvatureForm(sd, u)]];
+  const tools = [["undo", "Undo", () => step(undo, redo)], ["redo", "Redo", () => step(redo, undo)], ["pen", "Refresh Window", () => draw()], ["zr", "Rubberband Zoom", () => { mode = "zoom"; }], ["zf", "Restore Full View", () => { fit(); draw(); }], ["zp", "Previous Zoom", () => { if (prevView.length) { view = prevView.pop(); draw(); } }], ["zi", "Zoom In One Step", () => zoom(1.25)], ["zo", "Zoom Out One Step", () => zoom(0.8)], ["pan", "Pan", () => { mode = "pan"; }], ["sp", "Section Properties...", () => sdPropsForm(sd, base, u)], ["is", "Interaction Surface...", () => hasConcrete() && sdInteractionForm(sd, base, u, bars)], ["mc", "Moment-Curvature Curve...", () => hasConcrete() && sdMomentCurvatureForm(sd, u, base, bars)]];
   const side = [["Select Mode", () => { mode = "select"; }], ["Reshape Mode", () => { mode = "select"; }], 0, ["Draw Steel Shape ▾", () => setMode("isec", "Click where the I section's center goes")], ["Draw Concrete Shape ▾", () => { mode = "rect"; status("Click where the rectangle's center goes"); }], ["Draw Rebar Shape ▾", () => setMode("bar", "Click where the bar goes")], ["Draw Reference Line ▾", () => setMode("refline", "Click the reference line's start, then its end")], 0,
     ["all", () => { sel = new Set(sd.shapes.map((_, i) => i)); draw(); }], ["ps", () => { sel = new Set(prevSel); draw(); }], ["clr", () => { prevSel = [...sel]; sel.clear(); draw(); }], 0, ...["Points and Guideline Intersections", "Line Ends and Midpoints", "Line Intersections", "Perpendicular Projections", "Lines and Edges", "Fine Grids"].map(n => [n, () => { snapTo = n; }])];
   const d = dialog("Section Designer", `<div class="sdw"><div class="sdm">${Object.keys(menu).map(k => `<button data-m="${k}">${k}</button>`).join("")}</div>
@@ -28860,6 +29134,8 @@ function hmSdWindow(lines, base, mats, rmats, bars, u, done, smats, pier) {
   const notYet = n => status(`${n}: this shape comes once its .e2k form is read from ETABS.`);
   const setMode = (m, t) => { mode = m; poly = []; status(t); };
   const hasArea = () => sd.shapes.some(s => s.known && sdOutline(s).length);
+  // Both curves are grey for a section of steel alone, as ETABS 23.2 has them (capture C3, 2026-12-31). // ETABS itself
+  const hasConcrete = () => sd.shapes.some(s => s.known && sdOutline(s).length && !(s.type === "STEEL I/WIDE FLANGE" || (s.ext && sdX[s.type].steel)));
   const fit = () => { const bx = sd.shapes.filter(s => s.known).map(sdBox).filter(Boolean); if (!bx.length) { view = {s: 6 / inTo(1, u), x: 0, y: 0}; return; } const a = Math.min(...bx.map(b => b[0])), b = Math.max(...bx.map(b => b[1])), c = Math.min(...bx.map(b => b[2])), e = Math.max(...bx.map(b => b[3])); view = {s: Math.min(W / Math.max(b - a, 1e-6), H / Math.max(e - c, 1e-6)) * 0.45, x: (a + b) / 2, y: (c + e) / 2}; };
   let poly = [];
   // A pier section's axes stand at its centroid, 2 along the wall and 3 across it, with the other half of each in blue.
@@ -33701,8 +33977,11 @@ async function hmAssignData(what) {
 // Splice Height, Story Color with the base last, "Note: Right Click on Grid for Options", Refresh View, OK, Cancel. The
 // right-click menu has Copy, Paste, Add Story (Keep Existing Story Heights / Keep Existing Story Elevations), Delete Story
 // (Delete / Keep Existing Structure at Story) and Set Story Names to Default. All of it goes to the model with OK.
-async function hmEtabsStories() {
-  const defs = await hmDefs(), u = hmU();
+// tower: the stories of that tower alone, by their own names (picture towers-plan-beams T3-story-before).
+async function hmEtabsStories(tower, done) {
+  const all = await hmDefs(), u = hmU(), T = tower && (all.towers || []).find(t => t.name === tower), pre = T && all.towers.length > 1 ? tower + "-" : "", plain = n => pre && n.startsWith(pre) ? n.slice(pre.length) : n;
+  if (!T && all.towers && all.towers.length > 1) return etTowerForm();
+  const defs = !T ? all : {...all, base: {...T.base, name: plain(T.base.name)}, stories: all.stories.filter(s => s.tower === tower).map(s => ({...s, name: plain(s.name), similar_to: plain(s.similar_to || "")}))};
   let rows = defs.stories.map(s => ({name: s.name, height: s.height, was: s.name, master: !!s.master, similar: s.similar_to || "", splice: !!s.splice, spliceH: s.splice_height || 0, color: s.color || ""})).reverse(), base = {...defs.base};
   const reps = [];   // [from story, new story] pairs to replicate after OK (Add Story > Replicate New Story > From Existing Story)
   const keep = [];   // stories deleted with Delete Story > Keep Existing Structure at Story
@@ -33710,14 +33989,15 @@ async function hmEtabsStories() {
     <div style="margin:4px 0 8px">Note:  Right Click on Grid for Options</div><div style="text-align:center"><button id="stRV" style="width:90px">Refresh View</button></div>`,
     [["OK", async d => {
       const names = new Set(defs.stories.map(s => s.name));
-      const j = await hmRun("define_stories", {base_name: base.name, base_elevation: base.elevation, keep_structure: keep.length ? keep : undefined, stories: rows.slice().reverse().map(r => ({name: r.name.trim(), height: r.height, was: r.was && names.has(r.was) ? r.was : undefined,
+      const j = await hmRun("define_stories", {tower: T ? tower : undefined, base_name: base.name, base_elevation: base.elevation, keep_structure: keep.length ? keep.map(n => pre + n) : undefined, stories: rows.slice().reverse().map(r => ({name: r.name.trim(), height: r.height, was: r.was && names.has(r.was) ? r.was : undefined,
         master: r.master, similar_to: r.master ? "None" : r.similar || "None", splice: r.splice, splice_height: r.splice ? +r.spliceH || 0 : 0, color: r.color || ""}))}, true);
       if (!j.ok) { formError(d, j.error); return false; }
-      for (const [from, to] of reps) {
+      for (const [from0, to0] of reps) {
+        const from = pre + from0, to = pre + to0;
         const objects = frames.concat(areas).filter(o => (o.story === from || String(o.name).endsWith("@" + from)) && !o.other).map(o => o.name);
         if (objects.length) { const r = await hmRun("replicate_objects", {objects, mode: "story", stories: [to]}, true); if (!r.ok) { formError(d, r.error); return false; } }
       }
-      d.close(); hmSay("Story data set. Edit > Undo steps back.");
+      d.close(); hmSay("Story data set. Edit > Undo steps back."); if (done) done();
     }, true], ["Cancel"]], {width: 900});
   let at = 0, clip = null;
   const next = () => { let i = rows.length + 1; const used = new Set(rows.map(r => r.name)); while (used.has("Story" + i)) i++; return "Story" + i; };
@@ -51037,9 +51317,12 @@ function etabsObjBox(box, kind, s) {
     qwall: [areaT, prop, offN, auto, using],
     joint: [`<span>Plan Offset X, ${L}</span>${len_("pobjOX", P.offX)}`, `<span>Plan Offset Y, ${L}</span>${len_("pobjOY", P.offY)}`, `<span>Plan Offset Z, ${L}</span>${len_("pobjOZ", P.offZ)}`],
   }[k] || [prop];
+  if (etTowers() && P.tower && !etTowers().some(t => t.name === P.tower)) P.tower = "";
+  if (etTowers() && k !== "joint") rows.unshift(`<span>Tower</span><select id="pobjTW">${opts([["", "Auto"], ...etTowers().map(t => [t.name, t.name])], P.tower || "")}</select>`); // T4-tower-list-in-draw-properties
   box.hidden = false; $("similar").value = hm.similar;
   box.innerHTML = `<div class="dt"><b>Properties of Object</b><button class="x" title="Close">&#10005;</button></div><div class="g2" style="padding:6px 8px">${rows.join("")}</div>`;
   const on = (id, f) => { const e = q(box, "#" + id); if (e) e.onchange = ev => { f(ev.target.value); ev.target.blur(); $("hint").textContent = hintText(); }; };
+  on("pobjTW", v => P.tower = v);
   on("pobjS", v => hm.sec[kind] = v); on("pobjR", v => hm.pobj.release[k] = v); on("pobjON", v => P.offN = back(v)); on("pobjAN", v => P.angle = parseFloat(v) || 0);
   on("pobjOX", v => P.offX = back(v)); on("pobjOY", v => P.offY = back(v)); on("pobjOZ", v => P.offZ = back(v)); on("pobjCP", v => P.cardinal = +v || 5);
   on("pobjLA", v => P.local = parseFloat(v) || 0); on("pobjRX", v => P.rectX = parseFloat(v) || 0); on("pobjRY", v => P.rectY = parseFloat(v) || 0);
@@ -51075,6 +51358,11 @@ async function pobjAfter(names) {
   if (wallK && P.autoIds === "Yes") {
     const pier = P.area === "Pier", used = new Set(((hm.defs || {})[pier ? "piers" : "spandrels"] || []).map(p => p.name || p)), pre = pier ? "P" : "S";
     let i = 1; for (const n of names) { while (used.has(pre + i)) i++; used.add(pre + i); say(await hmRun("assign_pier_spandrel_data", {objects: [n], [pier ? "pier" : "spandrel"]: pre + i}, true), "Auto Pier/Spandrel IDs"); }
+  }
+  // Tower: another than the one of the story drawn on. Last, since the objects' names change with their story.
+  if (P.tower && etTowers() && etTowers().length > 1 && k !== "joint") {
+    const move = frames.concat(areas).filter(o => names.includes(o.name) && etTowerOf(o.story) !== P.tower).map(o => o.name);
+    if (move.length) say(await hmRun("edit_towers", {action: "assign", tower: P.tower, objects: move}, true), "Tower");
   }
   if ((k === "floor" || k === "rect" || k === "qfloor") && P.local) hmSay("Local Axis is not put on new floors by the Engine yet; set it with Assign > Shell > Local Axes.", true);
 }
@@ -52028,6 +52316,7 @@ function edxDraw(p, g, to, T) {
     if (opt.dims) {
       g.strokeStyle = css(T.grid); g.fillStyle = T.gridText; g.lineWidth = 1; g.textAlign = "center"; g.textBaseline = "bottom";
       for (const d of edx.dims) {
+        if (p.noTowers && p.noTowers.size && onHiddenGrids(p, d[0], d[1]) && onHiddenGrids(p, d[2], d[3])) continue;
         const [x1, y1, x2, y2, a1, b1, a2, b2] = d, P = (x, y) => [x, y, zPlan];
         if (line([P(x1, y1), P(a1, b1)])) g.stroke(); if (line([P(x2, y2), P(a2, b2)])) g.stroke();
         const s = to(P(a1, b1)), e = to(P(a2, b2)); if (!s[3] || !e[3]) continue;

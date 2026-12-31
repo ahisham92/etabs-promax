@@ -14,7 +14,7 @@ LoadCase@13: s:Name s:Guid s:MassSourceGuid s:Notes s:DesignName i:Type i i i i 
 ExternalMode@1: b*20 d d L(d) L(d) L(d) L(d)
 # SAFE 20.1 (file format 19.16, the colleague's SAFE 20.1 field test saves, Ehab 2026-12-06): section 1 ends with the
 # int ETABS writes from 20.01 on, and section 3 holds the eight lists of ETABS 19.04.
-Section.19.16@1: o*5 N(o):MassSources o*26 L(o) L(o) i L(o) M(i)*11 i   # SAFE 20.1 keeps its mass sources after their count, as ETABS does (ETABS's S_AnalysisModelInfo@4 ends before the count): MsSrc1 alone in RC-PN, MsSrc1 and MsSrc2 in Ehab's mass-source.FDB, SAFE 20.1's own Define > Mass Source > Add New (issue 784, 2026-12-17)
+Section.19.16@1: o*5 N(o):MassSources o*26 L(o) F(o) i L(o) M(i)*11 i E(o i L(o) M(i)*11 i)   # SAFE 20.1 keeps its mass sources after their count, as ETABS does (ETABS's S_AnalysisModelInfo@4 ends before the count): MsSrc1 alone in RC-PN, MsSrc1 and MsSrc2 in Ehab's mass-source.FDB, SAFE 20.1's own Define > Mass Source > Add New (issue 784, 2026-12-17)
 Section.19.16@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
 GridSystem.19.16@2: s:Name b s:Guid i i i i L(o) L(o) L(o) x48 d:Bubble i:Colour i i i d d d b M(d) i:GeneralCount L(o):GeneralGuides i L(o) L(b) i i i:PlaneCount L(o):ReferencePlanes i:PointCount L(o):ReferencePoints i L(o) i i b   # SAFE 20.1: ETABS's record field for field (GridSystem@2); the 22 bytes once kept whole are its reference planes and points, empty in every SAFE save we have (2026-12-30) (the real SAFE 20.1 model on Ehab's PC, 20140721_KT_Level B1M Zone A4, 2026-12-14)
 # SAFE 20.1's concrete frame design preferences (ACI 318-19): format 11 with an eighth number after the i*4 (1.2, as

@@ -307,10 +307,12 @@ public static class WallStacks
             if (string.IsNullOrWhiteSpace(name)) return fallback;
             var i = m.StoryIndex(name);
             if (i < 0) throw new ArgumentException($"There is no story named '{name}'.");
-            if (i == 0) throw new ArgumentException($"'{name}' is the base level: a wall stands on the story below it.");
+            if (m.IsBase(i)) throw new ArgumentException($"'{name}' is the base level: a wall stands on the story below it.");
             return i;
         }
-        int bottom = Story(bottomStory, 1), top = Story(topStory, m.Stories.Count - 1);
+        var last = topStory is { Length: > 0 } ? Story(topStory, 0) : bottomStory is { Length: > 0 } ? m.Levels(bottomStory).Last() : m.Levels().First() is var one ? m.Levels(m.Stories[one].Name).Last() : 0;
+        int bottom = Story(bottomStory, m.BaseOf(last) + 1), top = last;
+        if (m.BaseOf(bottom) != m.BaseOf(top)) throw new ArgumentException("The bottom and top stories are in different towers.");
         if (bottom > top) throw new ArgumentException("The bottom story is above the top story.");
         var general = shape.Trim() == "19" || shape.Trim().Equals(General.Key, StringComparison.OrdinalIgnoreCase) || shape.Trim().Equals(General.Name, StringComparison.OrdinalIgnoreCase);
         if (general && drawn is not { Count: > 0 }) throw new ArgumentException("Draw the walls of the General Wall Section first.");

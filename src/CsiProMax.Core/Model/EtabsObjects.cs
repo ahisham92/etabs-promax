@@ -239,10 +239,10 @@ public static class EtabsObjects
     }
 
     /// <summary>A joint at (x, y, z): on the lowest story level at or above z, that far below it.</summary>
-    public static (string Point, string Story) JointAt(StructuralModel m, double x, double y, double z)
+    public static (string Point, string Story) JointAt(StructuralModel m, double x, double y, double z, string? near = null)
     {
         var tol = ModelEdit.Tolerance * 10;
-        var i = Enumerable.Range(0, m.Stories.Count).FirstOrDefault(s => m.Elevation(s) >= z - tol, -1);
+        var i = m.Levels(near).FirstOrDefault(s => m.Elevation(s) >= z - tol, -1);
         if (i < 0) throw new ArgumentException($"Z = {z} is above the top story.");
         var below = Math.Abs(m.Elevation(i) - z) <= tol ? 0 : m.Elevation(i) - z;
         if (below == 0) return (m.PointAt(x, y).Name, m.Stories[i].Name);
@@ -258,7 +258,7 @@ public static class EtabsObjects
         string Up(string story)
         {
             var i = m.StoryIndex(story) + levels;
-            return i >= 0 && i < m.Stories.Count ? m.Stories[i].Name : throw new ArgumentException($"Link {k.Label} would go past the model's stories.");
+            return i >= 0 && i < m.Stories.Count && m.Stories[i].Tower == m.Stories[m.StoryIndex(story)].Tower ? m.Stories[i].Name : throw new ArgumentException($"Link {k.Label} would go past the model's stories.");
         }
         var pi = m.Point(k.PointI)!; var pj = m.Point(k.PointJ)!;
         string P(PlanPoint p)
@@ -287,9 +287,9 @@ public static class EtabsObjects
         double zi = ends.I[2] + dz, zj = ends.J[2] + dz, tol = ModelEdit.Tolerance * 10;
         bool Same(double x, double y, double z, double[] p) => Math.Abs(x - p[0]) <= ModelEdit.Tolerance && Math.Abs(y - p[1]) <= ModelEdit.Tolerance && Math.Abs(z - p[2]) <= tol;
         if (Same(xi, yi, zi, ends.I) && Same(xj, yj, zj, ends.J)) throw new ArgumentException($"Link {k.Label} would be copied onto itself: give an offset or another story.");
-        if (Math.Min(zi, zj) < m.Elevation(0) - tol) throw new ArgumentException($"Link {k.Label} would go below the model's base.");
-        var (pi, si) = JointAt(m, xi, yi, zi);
-        var (pj, sj) = JointAt(m, xj, yj, zj);
+        if (Math.Min(zi, zj) < m.Elevation(m.BaseOf(m.StoryIndex(k.StoryI))) - tol) throw new ArgumentException($"Link {k.Label} would go below the model's base.");
+        var (pi, si) = JointAt(m, xi, yi, zi, k.StoryI);
+        var (pj, sj) = JointAt(m, xj, yj, zj, k.StoryJ);
         var made = AddAt(m, pi, si, pj, sj, k.Property, k.Angle);
         made.Extra = [.. k.Extra]; made.AssignExtra = k.AssignExtra.Select(l => l.ToList()).ToList();
         return made;

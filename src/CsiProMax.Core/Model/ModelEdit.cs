@@ -38,7 +38,8 @@ public static class ModelEdit
 
     public static Story AddStory(this StructuralModel m, string name, double height)
     {
-        if (height <= 0) throw new ArgumentException($"Story '{name}' needs a height above 0.");
+        // Coordinates are kept to five places: a story lower than that stands on the level below it, and the program's file loses it.
+        if (!(Math.Round(height, 5) > 0)) throw new ArgumentException($"Story '{name}' needs a height above 0.");
         if (m.StoryIndex(name) >= 0) throw new ArgumentException($"There is already a story named '{name}'.");
         var story = new Story { Name = name, Height = height };
         m.Stories.Add(story);
@@ -282,7 +283,8 @@ public static class ModelEdit
     /// one on a single level too (bracing in a floor's plane).</summary>
     public static LineAssign AddFrame(this StructuralModel m, Xyz a, Xyz b, string section, bool brace = false)
     {
-        var ((la, da), (lb, db)) = (m.PlaceOf(a.Z), m.PlaceOf(b.Z));
+        var at = m.PlacesOf([a.Z, b.Z]);
+        var ((la, da), (lb, db)) = (at[0], at[1]);
         var plan = Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
         var flat = la == lb && Math.Abs(da - db) <= 1e-4;
         if (flat && plan <= Tolerance) throw new ArgumentException("A frame needs two different ends.");
@@ -303,7 +305,7 @@ public static class ModelEdit
     /// an upright wall takes <paramref name="wallSection"/> when one is given. One object however many stories it spans.</summary>
     public static AreaAssign AddArea(this StructuralModel m, IReadOnlyList<Xyz> corners, string section, string? diaphragm = null, string? wallSection = null)
     {
-        var places = corners.Select(c => m.PlaceOf(c.Z)).ToList();
+        var places = m.PlacesOf(corners.Select(c => c.Z).ToList());
         var levels = places.Select(p => p.Level).ToList();
         var plane = new WorkPlane { Points = WorkPlanes.FromCorners(corners) }; // three or more, not on one line, flat
         for (var k = 0; k < corners.Count; k++)
@@ -418,26 +420,30 @@ public static class ModelEdit
     {
         var index = m.StoryIndex(story);
         if (index < 0) throw new ArgumentException($"There is no story named '{story}'. Stories: {string.Join(", ", m.Stories.Select(s => s.Name))}.");
-        if (index < levelsBelowNeeded) throw new ArgumentException($"'{story}' is the base level: nothing can hang below it.");
+        if (index - m.BaseOf(index) < levelsBelowNeeded) throw new ArgumentException($"'{story}' is the base level: nothing can hang below it.");
     }
 
-    /// <summary>Where a joint at elevation z hangs: its story and how far below that story's level it is. SAP2000 has no stories, so
+    /// <summary>Where joints at these elevations hang: each one's story and how far below that story's level it is. SAP2000 has no stories, so
     /// on its model a joint goes anywhere: on the lowest level at or above it, as the file's own joints are read, and one above
     /// the highest level that far above it. In the programs with stories an end is on a level. (Checking the .dxf import on a
     /// SAP2000 file, 2026-12-31: a frame at a height without a level was refused, drawn or imported.)</summary>
-    internal static (int Level, double Below) PlaceOf(this StructuralModel m, double z)
+    internal static (int Level, double Below)[] PlacesOf(this StructuralModel m, IReadOnlyList<double> heights)
     {
-        if (m.Target != ProgramOptions.Sap2000 || m.Stories.Count == 0) return (m.LevelOf(z), 0);
-        var at = Enumerable.Range(0, m.Stories.Count).FirstOrDefault(i => m.Elevation(i) >= z - 1e-4, m.Stories.Count - 1);
-        var below = m.Elevation(at) - z;
-        return (at, Math.Abs(below) <= 1e-4 ? 0 : below);
+        if (m.Target != ProgramOptions.Sap2000 || m.Stories.Count == 0) return [.. m.LevelsOf(heights).Select(l => (l, 0.0))];
+        return [.. heights.Select(z =>
+        {
+            var at = Enumerable.Range(0, m.Stories.Count).FirstOrDefault(i => m.Elevation(i) >= z - 1e-4, m.Stories.Count - 1);
+            var below = m.Elevation(at) - z;
+            return (at, Math.Abs(below) <= 1e-4 ? 0 : below);
+        })];
     }
 
-    /// <summary>The story whose level is at elevation z (to 1e-4 of the model's length unit).</summary>
-    private static int LevelOf(this StructuralModel m, double z)
+    /// <summary>The stories whose levels are at these elevations (to 1e-4 of the model's length unit), all of one tower.</summary>
+    private static int[] LevelsOf(this StructuralModel m, IReadOnlyList<double> heights)
     {
-        for (var i = 0; i < m.Stories.Count; i++)
-            if (Math.Abs(m.Elevation(i) - z) <= 1e-4) return i;
+        if (m.LevelsAt(heights, 1e-4) is { } at) return at;
+        if (heights.Where(h => m.LevelsAt([h], 1e-4) is null).Select(h => (double?)h).FirstOrDefault() is not { } z)
+            throw new ArgumentException("The member's joints are on levels of different towers: its ends are in one tower.");
         string N(double v) => v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
         throw new ArgumentException($"Elevation {N(z)} is not a story level: members join at story levels. The levels are: {string.Join(", ", m.Stories.Select((s, i) => $"{s.Name} {N(m.Elevation(i))}"))}.");
     }

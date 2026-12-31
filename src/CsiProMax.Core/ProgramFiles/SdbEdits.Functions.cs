@@ -21,6 +21,9 @@ public sealed partial class SdbEdits
         foreach (var guess in SapFunctionRecords.Write(f, shape, row)) NotProven(guess);
     }
 
+    /// <summary>What a time history matched to a spectrum keeps (every function's record has the part, mostly empty).</summary>
+    static Value? MatchedPart(Value function) => function.Items?.Find(v => v?.Class == "THSCALING");
+
     static string TypeWord(int type) => FunctionTypes.First(t => t.Value == type).Key;
 
     /// <summary>Gives the model's function new points, as a user function of the same type. Another type is refused: load
@@ -31,6 +34,12 @@ public sealed partial class SdbEdits
         var functions = List("Functions");
         var f = functions.FirstOrDefault(r => r.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no function {name}.");
         if (!Is(f, "FUNCSHUNARRAY", 8) || f.Field("Type")?.Number != type) throw Refused($"function {name} as another type of function");
+        // A matched time history made a user function lets go of its spectra and of the functions it was matched with.
+        if (type == 2 && f.Items![3].Number == 8 && MatchedPart(f) is { } part)
+        {
+            var plain = functions.FirstOrDefault(r => Is(r, "FUNCSHUNARRAY", 8) && r.Items![3].Number != 8 && MatchedPart(r) is not null) ?? throw NoTemplate("a function without matching");
+            f.Items[f.Items.IndexOf(part)] = Clone(MatchedPart(plain)!);
+        }
         f.Items![3].Number = 1;
         if (damping is { } d) SetDouble(f.Field("DampingRatio")!, d);
         var place = functions.IndexOf(f) + 1;

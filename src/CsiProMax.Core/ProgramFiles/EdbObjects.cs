@@ -447,20 +447,22 @@ public static partial class EdbModel
             {
                 var words = new List<string> { "LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)) };
                 var section = f.Field("Section")!.Number;
-                if (section == 0 && (f.Field("Kind2")!.Number == 4 || !SafeFile && f.Items![EdbEdits.FDesignProcedure].Number == EdbEdits.NoDesign))
+                // A beam whose section was taken away by Convert Beams to Slab Areas (B1's .e2k, 2026-12-31): SECTION "NONE", and its place,
+                // releases, offsets and the rest as it had them, or a beam at the top centre could not be saved so.
+                var bare = section == 0 && f.Field("Kind2")!.Number != 4 && f.Items![EdbEdits.FDesignProcedure].Number == EdbEdits.NoDesign;
+                if (section == 0 && f.Field("Kind2")!.Number == 4)
                 {
-                    // A null line: SECTION "NONE" with its stations and mesh, as R26's .$et writes it; and a beam whose section
-                    // was taken away by Convert Beams to Slab Areas, written the same (B1's .e2k, 2026-12-31).
+                    // A null line: SECTION "NONE" with its stations and mesh, as R26's .$et writes it.
                     words.AddRange(["SECTION", Q("NONE")]);
                     if (f.Field("StationBySpacing")!.Number != 0) words.AddRange(["MAXSTASPC", N(f.Field("MaxStaSpacing")!.Double)]);
                     else words.AddRange(["MINNUMSTA", Whole(f.Field("MinNumSta")!.Number)]);
                     if (Child(f, "S_FrameAutoMesh") is { } nullMesh && I(nullMesh, 0) != 0) words.AddRange(["AUTOMESH", Q("YES"), "MESHATINTERSECTIONS", Q("YES")]);
                     if (EdbEdits.InFloorMesh(f) is { } nullIn) words.AddRange([AssignTables.FloorMeshWord, Q(nullIn ? "Yes" : "No")]);
                 }
-                if (section > 0)
+                if (section > 0 || bare)
                 {
                     // A frame given an auto select list keeps the list beside the size it is analysed with: the .e2k names the list.
-                    words.AddRange(["SECTION", Q(Name(frameSections, EdbEdits.AutoListOf(f) is var list and > 0 ? list : section))]);
+                    words.AddRange(["SECTION", Q(bare ? "NONE" : Name(frameSections, EdbEdits.AutoListOf(f) is var list and > 0 ? list : section))]);
                     // Overwrite Frame Design Procedure: turned in sign when the user gave it (PREFS2: -1 beside DESIGN "STEEL", -3 beside "COMPOSITE").
                     if (!SafeFile && f.Items![EdbEdits.FDesignProcedure].Number is < 0 and var given && Array.Find(DesignChoices.Procedures, p => p.Number == -given) is { Word: { } procedure }) words.AddRange([DesignChoices.ProcedureWord, Q(procedure)]);
                     if (Child(f, "FrameModifier") is { } modifier)

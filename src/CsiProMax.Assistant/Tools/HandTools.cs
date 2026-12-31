@@ -23,7 +23,7 @@ public static class HandTools
     [
         new("define_stories",
             "Sets the model's stories, bottom first (the base level is kept), as Story Data shows them: each with a name and a height, master story or similar to one, splice story with its splice height, and its colour; 'was' for a story that is renamed or kept. Objects on a story left out are deleted with it (Delete Existing Structure at Story), unless it is named in 'keep_structure' (Keep Existing Structure at Story): then they stay where they are, on the story above, whose height must be given with the deleted story's height in it, so that no other story moves. On a SAP2000 model the levels are its Z grid lines: one left out below another goes alone, and what stands there stays.",
-            """{"type":"object","required":["stories"],"properties":{"base_name":{"type":"string"},"base_elevation":{"type":"number"},"base_was":{"type":"string","description":"The level that is the lowest one now, when it is not the lowest any more or a new one is below it (empty for a new one): SAP2000's Z grid lines only."},"keep_structure":{"type":"array","items":{"type":"string"},"description":"Stories left out whose objects stay, on the story above (building models with stories only)."},"stories":{"type":"array","items":{"type":"object","required":["name","height"],"properties":{"name":{"type":"string"},"height":{"type":"number"},"was":{"type":"string"},"master":{"type":"boolean","description":"Master Story."},"similar_to":{"type":"string","description":"Similar To: a master story, or None."},"splice":{"type":"boolean","description":"Splice Story."},"splice_height":{"type":"number"},"color":{"type":"string","description":"Story Color, a name or #rrggbb."}}}}}}""",
+            """{"type":"object","required":["stories"],"properties":{"tower":{"type":"string","description":"In a model with several towers: the tower whose stories these are. The others keep theirs. Names may be given with the tower (T2-Story1) or without it."},"base_name":{"type":"string"},"base_elevation":{"type":"number"},"base_was":{"type":"string","description":"The level that is the lowest one now, when it is not the lowest any more or a new one is below it (empty for a new one): SAP2000's Z grid lines only."},"keep_structure":{"type":"array","items":{"type":"string"},"description":"Stories left out whose objects stay, on the story above (building models with stories only)."},"stories":{"type":"array","items":{"type":"object","required":["name","height"],"properties":{"name":{"type":"string"},"height":{"type":"number"},"was":{"type":"string"},"master":{"type":"boolean","description":"Master Story."},"similar_to":{"type":"string","description":"Similar To: a master story, or None."},"splice":{"type":"boolean","description":"Splice Story."},"splice_height":{"type":"number"},"color":{"type":"string","description":"Story Color, a name or #rrggbb."}}}}}}""",
             Ask.Changes, DefineStories, a => "Change the story data"),
         new("define_grids",
             "Sets the model's grid lines as Grid System Data shows them: each with its Grid ID (label), direction (X: a line at x = coordinate; Y: a line at y = coordinate), ordinate, visible and bubble location; the system's name and bubble size. Lines left out are deleted.",
@@ -97,11 +97,13 @@ public static class HandTools
         return new JsonObject
         {
             ["units"] = UnitsOf(m),
-            ["base"] = new JsonObject { ["name"] = m.Stories[0].Name, ["elevation"] = m.Stories[0].Elevation },
-            ["stories"] = new JsonArray(m.Stories.Skip(1).Select((s, i) =>
+            ["base"] = new JsonObject { ["name"] = m.Base.Name, ["elevation"] = m.Base.Elevation },
+            ["towers"] = TowerTools.List(m), // null while Options > Allow Multiple Towers is off
+            ["stories"] = new JsonArray(Enumerable.Range(0, m.Stories.Count).Where(i => !m.IsBase(i)).Select(i =>
             {
+                var s = m.Stories[i];
                 var sp = StoryGridOptions.Splice(m, s.Name);
-                return (JsonNode)new JsonObject { ["name"] = s.Name, ["height"] = s.Height, ["elevation"] = m.Elevation(i + 1), ["master"] = StoryGridOptions.IsMaster(s), ["similar_to"] = StoryGridOptions.SimilarTo(s), ["splice"] = sp.Splice, ["splice_height"] = sp.Height, ["color"] = sp.Color };
+                return (JsonNode)new JsonObject { ["name"] = s.Name, ["height"] = s.Height, ["elevation"] = m.Elevation(i), ["tower"] = s.Tower, ["master"] = StoryGridOptions.IsMaster(s), ["similar_to"] = StoryGridOptions.SimilarTo(s), ["splice"] = sp.Splice, ["splice_height"] = sp.Height, ["color"] = sp.Color };
             }).ToArray()),
             ["grids"] = new JsonArray(m.Grids.Select(g => (JsonNode)new JsonObject { ["label"] = g.Label, ["direction"] = g.Direction, ["coordinate"] = g.Coordinate, ["visible"] = StoryGridOptions.Visible(g), ["bubble"] = StoryGridOptions.Bubble(g), ["system"] = g.System ?? m.GridSystem }).ToArray()),
             ["grid_system"] = new JsonObject { ["name"] = m.GridSystem, ["bubble_size"] = StoryGridOptions.BubbleSize(m) },
@@ -163,17 +165,23 @@ public static class HandTools
     private static JsonNode DefineStories(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
-        var rows = a.GetProperty("stories").EnumerateArray().Select(s => (Name: Need(s, "name"), Height: NeedNum(s, "height"), Was: Opt(s, "was"))).ToList();
+        // The stories of one tower (Edit Towers, Stories and Grid Systems): by their full names from here on.
+        var tower = Opt(a, "tower") ?? (link.Model.Towers is [var only] ? only.Name : null);
+        if (link.Model.Towers is { } towers && towers.Find(t => t.Name == tower) is null) throw new ToolInputException($"Give 'tower', one of {string.Join(", ", towers.Select(t => t.Name))}.");
+        if (link.Model.Towers is null && tower is not null) throw new ToolInputException("The model does not allow several towers.");
+        string Full(string name) => tower is null || Towers.Plain(link.Model, tower, name) != name ? name : Towers.Full(link.Model, tower, name);
+        var rows = a.GetProperty("stories").EnumerateArray().Select(s => (Name: Full(Need(s, "name")), Height: NeedNum(s, "height"), Was: Opt(s, "was") is { } w ? Full(w) : null)).ToList();
         if (rows.Count == 0) throw new ToolInputException("A model needs one story above the base at least.");
         var names = rows.Select(r => r.Name).ToList();
-        var baseName = Opt(a, "base_name") ?? link.Model.Stories[0].Name;
+        var lowest = tower is null ? link.Model.Stories[0] : Towers.StoriesOf(link.Model, tower)[0];
+        var baseName = Opt(a, "base_name") is { } called ? Full(called) : lowest.Name;
         if (names.Concat([baseName]).GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice) throw new ToolInputException($"Two stories are named '{twice.Key}'.");
         if (rows.FirstOrDefault(r => r.Height <= 0) is { Name.Length: > 0 } flat) throw new ToolInputException($"Story '{flat.Name}' needs a height above 0.");
         if (link.Model.Target == ProgramOptions.Sap2000) SapStoryFields(link.Model, a);
         if (link.Model.Target == ProgramOptions.Safe) SafeStoryFields(link.Model, a);
         var keep = Kept(link.Model, a, rows);
         var given = a.GetProperty("stories").EnumerateArray().ToList();
-        if (link.Model.Target != ProgramOptions.Sap2000) return link.Edit(m => SetStories(m, rows, given, keep, baseName, Num(a, "base_elevation")));
+        if (link.Model.Target != ProgramOptions.Sap2000) return link.Edit(m => SetStories(m, rows, given, keep, baseName, Num(a, "base_elevation"), tower));
         return link.EditWhole(m => SetSapLevels(m, rows, (baseName, Num(a, "base_elevation") ?? m.Stories[0].Elevation, a.TryGetProperty("base_was", out _) ? Opt(a, "base_was") : m.Stories[0].Name)));
     }
 
@@ -203,30 +211,20 @@ public static class HandTools
         return (m, said ?? Done($"{rows.Count} stories above {lowest.Name}"));
     }
 
-    private static JsonNode SetStories(StructuralModel m, List<(string Name, double Height, string? Was)> rows, List<JsonElement> given, HashSet<string> keep, string baseName, double? baseAt)
+    private static JsonNode SetStories(StructuralModel m, List<(string Name, double Height, string? Was)> rows, List<JsonElement> given, HashSet<string> keep, string baseName, double? baseAt, string? tower = null)
     {
-        var oldBase = m.Stories[0];
+        // The levels of the tower alone; the others' stay as they are, before and after them in the list.
+        var first = tower is null ? 0 : m.Stories.FindIndex(s => s.Tower == tower);
+        bool Own(Story s) => tower is null || s.Tower == tower;
+        var oldBase = m.Stories[first];
         // Lowest first, as the save does them (EdbSave.KeptStories.cs).
         var stay = m.Stories.Select(s => s.Name).Where(keep.Contains).ToList().Select(n => CsiProMax.Model.StoryKeep.Apply(m, n)!).ToList();
         var kept = rows.Where(r => r.Was is not null).Select(r => r.Was!).ToHashSet(StringComparer.Ordinal);
-        var gone = m.Stories.Skip(1).Select(s => s.Name).Where(n => !kept.Contains(n)).ToHashSet(StringComparer.Ordinal);
+        var gone = m.Stories.Skip(first + 1).Where(Own).Select(s => s.Name).Where(n => !kept.Contains(n)).ToHashSet(StringComparer.Ordinal);
         var rename = rows.Where(r => r.Was is not null && r.Was != r.Name).ToDictionary(r => r.Was!, r => r.Name, StringComparer.Ordinal);
         if (baseName != oldBase.Name) rename[oldBase.Name] = baseName;
         // What stood on a story that is gone goes with it, as it does in ETABS.
-        var bottomFirst = m.Stories.Select(s => s.Name).ToList();
-        var supports = gone.Count == 0 ? 0 : CsiProMax.Model.StorySpans.DropJoints(m, gone);
-        foreach (var g in gone)
-            if (bottomFirst.Take(bottomFirst.IndexOf(g)).LastOrDefault(n => !gone.Contains(n)) is { } under)
-                CsiProMax.Model.StorySpans.KeepJoints(m, g, under, gone);
-        var standing = CsiProMax.Model.StorySpans.PointsOn(m, gone);
-        var removed = m.LineAssigns.RemoveAll(x => gone.Contains(x.Story)) + m.AreaAssigns.RemoveAll(x => gone.Contains(x.Story));
-        m.PointAssigns.RemoveAll(x => gone.Contains(x.Story));
-        m.LineLoads.RemoveAll(x => gone.Contains(x.Story)); m.AreaLoads.RemoveAll(x => gone.Contains(x.Story)); m.PointLoads.RemoveAll(x => gone.Contains(x.Story));
-        m.Lines.RemoveAll(l => !m.LineAssigns.Exists(x => x.Label == l.Label));
-        CsiProMax.Model.SlabDefs.DropNullLines(m);
-        m.Areas.RemoveAll(l => !m.AreaAssigns.Exists(x => x.Label == l.Label));
-        CsiProMax.Model.StorySpans.DropOpenings(m);
-        CsiProMax.Model.StorySpans.DropPoints(m, standing);
+        var (removed, supports) = CsiProMax.Model.StorySpans.DropStories(m, gone);
         string R(string s) => rename.TryGetValue(s, out var n) ? n : s;
         foreach (var x in m.LineAssigns) x.Story = R(x.Story);
         foreach (var x in m.AreaAssigns) x.Story = R(x.Story);
@@ -236,15 +234,15 @@ public static class HandTools
         foreach (var x in m.PointLoads) x.Story = R(x.Story);
         CsiProMax.Model.EtabsObjects.StoriesChanged(m, rename, gone);
         var old = m.Stories.ToDictionary(s => s.Name, StringComparer.Ordinal);
-        var list = new List<Story> { new() { Name = baseName, Elevation = baseAt ?? oldBase.Elevation, Extra = oldBase.Extra } };
+        var list = new List<Story> { new() { Name = baseName, Tower = oldBase.Tower, Elevation = baseAt ?? oldBase.Elevation, Extra = oldBase.Extra } };
         var splices = new List<(string, bool, double, string?)>();
         for (var i = 0; i < rows.Count; i++)
         {
             var r = rows[i]; var g = given[i];
             var was = r.Was is not null && old.TryGetValue(r.Was, out var s) ? s : null;
-            var story = new Story { Name = r.Name, Height = r.Height, Extra = was?.Extra.ToList() ?? [] };
+            var story = new Story { Name = r.Name, Tower = oldBase.Tower, Height = r.Height, Extra = was?.Extra.ToList() ?? [] };
             if (g.TryGetProperty("master", out _) || g.TryGetProperty("similar_to", out _))
-                StoryGridOptions.SetMaster(story, g.Flag("master", StoryGridOptions.IsMaster(story)), Opt(g, "similar_to") is { } sim && !sim.Equals("None", StringComparison.OrdinalIgnoreCase) ? sim : null);
+                StoryGridOptions.SetMaster(story, g.Flag("master", StoryGridOptions.IsMaster(story)), Opt(g, "similar_to") is { } sim && !sim.Equals("None", StringComparison.OrdinalIgnoreCase) ? tower is null || Towers.Plain(m, tower, sim) != sim ? sim : Towers.Full(m, tower, sim) : null);
             else if (StoryGridOptions.SimilarTo(story) is { } sim2 && rename.TryGetValue(sim2, out var to)) StoryGridOptions.SetMaster(story, false, to);
             // A story similar to one that is gone is similar to none, as the file says once it is deleted (00-base, 2026-12-23).
             else if (StoryGridOptions.SimilarTo(story) is { } sim3 && gone.Contains(sim3)) StoryGridOptions.SetMaster(story, false, null);
@@ -252,6 +250,8 @@ public static class HandTools
             splices.Add((r.Name, g.Flag("splice", before.Item1), Num(g, "splice_height") ?? before.Item2, g.TryGetProperty("color", out _) ? Opt(g, "color") : before.Item3));
             list.Add(story);
         }
+        var number = list.Count - 1;
+        list = [.. m.Stories.Take(first), .. list, .. m.Stories.Skip(first).SkipWhile(s => Own(s))];
         // Columns and walls over more than one story keep their ends where they are, as ETABS does (S02, Ahmed 2026-12-05).
         CsiProMax.Model.StorySpans.Keep(m, m.Stories.Select(x => x.Name).ToList(), list.Select(x => x.Name).ToList(), rename);
         // Each story's level before the change, under its name after it, so a curve point on a story below stays there.
@@ -261,7 +261,7 @@ public static class HandTools
         PanelObjects.FollowStories(m, levels, rename, gone);
         CsiProMax.Model.EtabsObjects.FollowLevels(m, levels);
         StoryGridOptions.SetSplices(m, splices);
-        return Done($"{rows.Count} stories above {baseName}" + (gone.Count > 0 ? $"; {gone.Count} deleted with {removed} objects on them" : "")
+        return Done($"{number} stories above {baseName}" + (gone.Count > 0 ? $"; {gone.Count} deleted with {removed} objects on them" : "")
             + string.Concat(stay.Select(s => $"; {s.Gone} deleted and its {s.Objects} objects kept where they are, on the story above it, under new labels"))
             + (supports > 0 ? $"; {supports} supports went with the objects that stood on them, as {Csi.Name} does it: assign supports to what stands there now" : ""));
     }
@@ -278,15 +278,15 @@ public static class HandTools
         foreach (var n in keep)
         {
             var at = names.IndexOf(n);
-            if (at < 1) throw new ToolInputException($"The model has no story '{n}' above the base to delete.");
+            if (at < 1 || m.IsBase(at)) throw new ToolInputException($"The model has no story '{n}' above the base to delete.");
             if (rows.Exists(r => r.Was == n)) throw new ToolInputException($"Story '{n}' is in keep_structure, so it is deleted: leave it out of stories.");
             var up = at + 1;
-            while (up < names.Count && keep.Contains(names[up])) up++;
-            if (up >= names.Count)
+            while (up < names.Count && !m.IsBase(up) && keep.Contains(names[up])) up++;
+            if (up >= names.Count || m.IsBase(up))
             {
                 var down = at - 1;
-                while (down > 0 && keep.Contains(names[down])) down--;
-                if (down < 1) throw new ToolInputException($"No other story is left to keep the objects of '{n}' on. Move them to another story first, or delete them with it.");
+                while (!m.IsBase(down) && keep.Contains(names[down])) down--;
+                if (m.IsBase(down)) throw new ToolInputException($"No other story is left to keep the objects of '{n}' on. Move them to another story first, or delete them with it.");
                 if (!rows.Exists(r => r.Was == names[down])) throw new ToolInputException($"The objects of '{n}' go to '{names[down]}', which is deleted too. Delete one of the two first.");
                 continue;
             }

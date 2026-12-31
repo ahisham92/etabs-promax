@@ -62,6 +62,21 @@ static class CleanUpTests
             var units = ModelCompare.Run(m, other);
             Check(units.Changes.Count == 0, "in N, mm: " + string.Join("; ", units.Changes.Select(c => $"{c.Group} {c.What} {string.Join(",", c.Names)}: {string.Join(" ", c.Details)}")));
         });
+        yield return ("clean up: SAFE's Tendon1 renamed is not back beside its new name in the .f2k, and a story has a height the file can hold", () =>
+        {
+            var e = Small();
+            var m = e.Model;
+            m.Target = "safe";
+            m.Materials.Add(new Material { Name = "PT", Lines = [["TYPE", "\"Tendon\""]] });
+            CsiProMax.Model.SlabDefs.SetTendonSection(m, "Tendon1", "PT", 0.000099);
+            CsiProMax.Model.SlabDefs.SetTendonSection(m, "Tendon1X", "PT", 0.000099, null, "Tendon1");
+            var back = CsiProMax.F2k.F2kReader.Read(CsiProMax.F2k.F2kWriter.Write(m).Text, "t").Model;
+            var names = string.Join(",", CsiProMax.Model.SlabDefs.TendonSectionList(back).Select(x => x.Name));
+            Check(names == "Tendon1X", "tendon sections read back: " + names);
+            var refused = false;
+            try { CsiProMax.Model.ModelEdit.AddStory(m, "C1", 1e-12); } catch (ArgumentException) { refused = true; }
+            Check(refused && !m.Stories.Exists(s => s.Name == "C1"), "a story of no height was added");
+        });
         yield return ("clean up: compare tells what was added, deleted, changed and renamed, with values and units", () =>
         {
             var e = Small();

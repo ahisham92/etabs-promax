@@ -66,6 +66,10 @@ static class ResultsWindowsTests
             var asked = Regex.Matches(html, "\"rw:(\\w+)\"").Select(m => m.Groups[1].Value).Distinct().ToList(); Check(asked.Count >= 11, "items: " + string.Join(", ", asked));
             foreach (var k in asked) Check(known.TryGetValue(k, out var f) && Regex.IsMatch(html, $@"(function {f}\(|const {f} =)"), "no window for rw:" + k);
             Check(Regex.Matches(html, "\"rw:push\", \"\", !rwHasPush\\(\\)\\]").Count == 3, "Static Pushover Curve goes by everything its window can read");
+            // SAP2000's own window (pictures of RS2U, 2026-12-31): its plot types, buttons, File menu and boxes in its words.
+            int w = html.IndexOf("const sapPcTypes", StringComparison.Ordinal), z = html.IndexOf("const rwPushover = ", StringComparison.Ordinal); Check(w > 0 && z > w && html.Contains("if (program === \"sap2000\") return sapPushWindow(own, D);"), "SAP2000's pushover window");
+            foreach (var t in new[] { "Resultant Base Shear vs Monitored Displacement", "ATC-40 Capacity Spectrum", "FEMA 356 Coefficient Method", "FEMA 440 Equivalent Linearization", "ASCE 41-13 NSP", "Static Nonlinear Case", "Current Plot Parameters", "Add New Parameters...", "Add Copy of Parameters...", "Modify/Show Parameters...", "Mouse Pointer Location", "Show Calculated Values...", "Print Setup for Graphics", "Use Color Printer", "Print Graphics", "Display Tables", "Capture Picture", "Save Named Set", "Open Named Set", "Performance Point (Tsec, Ductility)", "Target Displacement (V, D)", "Calculated Items" })
+                Check(html[w..z].Contains(t), "SAP2000's pushover window lost " + t);
             foreach (var t in new[] { "Hinge States", "Total Energy Components" }) Check(PackTables.HistoryTables.Contains(t), t);
         });
     }

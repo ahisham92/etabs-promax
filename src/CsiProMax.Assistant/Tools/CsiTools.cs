@@ -1414,7 +1414,7 @@ public static class CsiTools
     private static (string Top, string Bottom) StoryRange(ICsiLink e)
     {
         var stories = e.Stories();
-        return stories.Count >= 2 ? (stories[^1].Name, stories[0].Name) : ("", "");
+        return stories.Count >= 2 ? (stories[^1].Name, (stories.LastOrDefault(s => s.Height == 0) ?? stories[0]).Name) : ("", "");
     }
 
     private static (double Top, double Bottom) ZRange(ICsiLink e)

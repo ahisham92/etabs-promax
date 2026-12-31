@@ -93,6 +93,7 @@ public static class ModelerFieldSteps
         ctx.Offer(ModelerTools.All);
         ctx.Offer(ProgramTools.Modeler);
         ctx.Offer(HandTools.All);
+        ctx.Offer(TowerTools.All);
         ctx.Offer(TableTools.All);
         ctx.Offer(LateralTools.All);
         ctx.Offer(CaseTools.All);
@@ -396,6 +397,13 @@ public static class ModelerFieldSteps
         var (showForce, showLength) = string.Equals(ownLength, "mm", StringComparison.OrdinalIgnoreCase) ? ("kN", "m") : ("N", "mm");
         ctx.Tool("set_display_units", $$"""{"force":{{Q(showForce)}},"length":{{Q(showLength)}},"temperature":"C"}""", a => FieldContext.Expect(string.Equals(modeler.Model.Units.Length, showLength, StringComparison.OrdinalIgnoreCase) && modeler.SavedUnits is not null && (height == 0 || Math.Abs(modeler.Model.Stories[1].Height - height * CsiProMax.Model.ModelUnits.Factor(CsiProMax.Model.ModelUnits.Dim.Len, new CsiProMax.Model.Units { Force = "N", Length = ownLength }, new CsiProMax.Model.Units { Force = "N", Length = showLength })) < 1e-6 * Math.Max(1, Math.Abs(modeler.Model.Stories[1].Height))), $"the model is not shown in {showForce}, {showLength}: " + a.ToJsonString()), "tool set_display_units, N mm");
         ctx.Tool("set_display_units", """{"own":true}""", a => FieldContext.Expect(modeler.SavedUnits is null && Same(CsiProMax.E2k.E2kWriter.Write(modeler.Model), ownText), "back in its own units the model is not as it was: " + a.ToJsonString()), "tool set_display_units, back");
+        // Several towers (Ahmed 2026-12-31), which only ETABS models have: allowed, one added, and given up again with the model as it was.
+        ctx.Tool("set_model_program", """{"program":"etabs"}""", a => FieldContext.Expect(modeler.Model.Target == "etabs", "the model is not made for the first program: " + a.ToJsonString()), "tool set_model_program, for the towers");
+        ownText = CsiProMax.E2k.E2kWriter.Write(modeler.Model);
+        ctx.Tool("edit_towers", """{"action":"allow","tower":"T1"}""", a => FieldContext.Expect(modeler.Model.Towers?.Count == 1, "the model has no tower: " + a.ToJsonString()), "tool edit_towers allows several towers");
+        ctx.Tool("edit_towers", """{"action":"add","tower":"T2","stories":2,"typical_height":3,"bottom_height":3}""", a => FieldContext.Expect(modeler.Model.Towers?.Count == 2 && modeler.Model.Stories.Count(x => x.Tower == "T2") == 3, "T2 and its two stories are not in the model: " + a.ToJsonString()), "tool edit_towers adds a tower");
+        ctx.Tool("edit_towers", """{"action":"disallow","tower":"T1","combine":false}""", a => FieldContext.Expect(modeler.Model.Towers is null && Same(CsiProMax.E2k.E2kWriter.Write(modeler.Model), ownText), "without the towers the model is not as it was: " + a.ToJsonString()), "tool edit_towers gives them up");
+        ctx.Tool("set_model_program", $$"""{"program":{{Q(target)}}}""", a => FieldContext.Expect(modeler.Model.Target == target, "the model's program did not come back: " + a.ToJsonString()), "tool set_model_program, back from the towers");
         // The story data sent back as it is, but the top story 0.1 higher, so the call changes the model (Ahmed 2026-12-06:
         // a step that changes nothing tests nothing).
         var topName = modeler.Model.Stories[^1].Name;

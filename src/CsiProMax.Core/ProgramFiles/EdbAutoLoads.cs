@@ -26,7 +26,7 @@ public static class EdbAutoLoads
         string Text(string key) => def.Get(key) ?? code.Params.FirstOrDefault(x => x.Key.Equals(key, StringComparison.OrdinalIgnoreCase))?.Default ?? "";
         if (m.Stories.Count < 2) { why = "the model has no stories above its base"; return null; }
         var top = Text("TopStory") is { Length: > 0 } t ? t : m.Stories[^1].Name;
-        var bottom = Text("BottomStory") is { Length: > 0 } b ? b : m.Stories[0].Name;
+        var bottom = Text("BottomStory") is { Length: > 0 } b ? b : m.Base.Name;
         if (code.Family == "user-loads") return Forces(m, p, code, out why);
         if (code.Family == LateralCodes.ProgramFamily) return Program(p, code, Text, top, bottom, out why);
         if (code.Kind == LateralCodes.Wind) return Wind(p, code, Text, top, bottom, out why);

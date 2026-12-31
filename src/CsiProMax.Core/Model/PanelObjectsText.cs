@@ -24,7 +24,7 @@ public static class PanelObjectsText
     /// one at its level, or the first above it with the point that much below.</summary>
     public static (PlanPoint Point, int Story)? PointOf(StructuralModel m, double[] at, bool make = true)
     {
-        var level = Enumerable.Range(0, m.Stories.Count).Select(i => (Index: i, Z: m.Elevation(i))).Where(s => s.Z >= at[2] - ModelEdit.Tolerance).OrderBy(s => s.Z).FirstOrDefault((-1, 0));
+        var level = m.Levels().Select(i => (Index: i, Z: m.Elevation(i))).Where(s => s.Z >= at[2] - ModelEdit.Tolerance).OrderBy(s => s.Z).FirstOrDefault((-1, 0));
         if (level.Item1 < 0) return null;
         var below = level.Item2 - at[2] is var d && d > ModelEdit.Tolerance ? d : 0;
         var point = m.Points.Find(p => Math.Abs(p.Below - below) <= ModelEdit.Tolerance && Math.Abs(p.X - at[0]) <= ModelEdit.Tolerance && Math.Abs(p.Y - at[1]) <= ModelEdit.Tolerance);
