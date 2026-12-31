@@ -857,7 +857,7 @@ public static class ModelerCheck
         });
         // The template forms' Add P/T and Special Moment Beams (checklist 4.17, 2026-12-31): both open their form and hand the build what is picked.
         await step("Flat Slab's P/T Data and Steel Deck's Specify Type", async () => {
-          if (program !== "etabs") return {ok: "not ETABS"};
+          if (program !== "etabs") return {ok: "another program: it has no such forms"};
           const last = () => { const l = document.querySelectorAll(".dlg"); return l[l.length - 1]; }, press = (d, t) => [...d.querySelectorAll("button")].find(b => b.textContent.trim() === t).click();
           const open = kind => { nmTemplateForm(null, {init: {units: "us"}, kind, u: nmU.us, grids: {x: [], y: []}, stories: []}); return last(); };
           let f = open("flat_slab"); const pt = f.querySelector("#tPT");

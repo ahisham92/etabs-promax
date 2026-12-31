@@ -462,6 +462,7 @@ public static class ModelerFieldSteps
     {
         var file = Path.Combine(ctx.Folder, "CPM compare" + Path.GetExtension(CsiProMax.Model.ModelFile.PathFor("a.e2k", modeler.Model.Target)));
         CsiProMax.Model.ModelFile.Save(modeler.Model, file);
+        ctx.Tool("program_checklist", "{}", a => FieldContext.Expect(a["steps"]!.AsArray().Count == 0 && a["note"]!.GetValue<string>().Contains(((ICsiLink)modeler).Program.Name), "a model in no file of the program has a checklist: " + a.ToJsonString()), "tool program_checklist asks for the program's file first");
         ctx.Tool("compare_models", $$"""{"before":{{Q(file)}}}""", a => FieldContext.Expect(a["changes"]!.AsArray().Count == 0, "the model just saved is not the same: " + a["changes"]!.ToJsonString()), "tool compare_models finds no change in the file just saved");
         ctx.Tool("define_material", """{"name":"CPM-UM","fc":40000,"elastic_modulus":35000000}""", null, "tool define_material, one nothing uses");
         ctx.Tool("define_shell_section", """{"name":"CPM-US","kind":"slab","thickness":0.2,"material":"CPM-UM"}""", null, "tool define_shell_section, one nothing uses");
