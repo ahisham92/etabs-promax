@@ -45,6 +45,7 @@ public static class DesignOverwriteText
         (EdbEdits.PierOverwriteTable, "pier", "PIER DESIGN OVERWRITES", "WALL DESIGN PREFERENCES"),
         (EdbEdits.SpandrelOverwriteTable, "spandrel", "SPANDREL DESIGN OVERWRITES", "WALL DESIGN PREFERENCES"),
         (ProgramForms.SlabOverwrites, "slab", "CONCRETE SLAB DESIGN OVERWRITES - FEM BASED", "CONCRETE SLAB DESIGN PREFERENCES"),
+        (AssignTables.ShellOverwrites, "shell", "CONCRETE SHELL DESIGN OVERWRITES", "CONCRETE SHELL DESIGN PREFERENCES"),
     ];
 
     // Names, which go in quotes, and the two answers ETABS writes without them (OV03, OW15).
