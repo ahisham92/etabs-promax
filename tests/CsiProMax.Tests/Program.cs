@@ -1528,6 +1528,7 @@ foreach (var (name, body) in SdbP18MovingDeleteTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP19cISectionTests.All()) Test(name, body);
 foreach (var (name, body) in SdbFilletITests.All()) Test(name, body);
 foreach (var (name, body) in SdbShapeValuesTests.All()) Test(name, body);
+foreach (var (name, body) in SapSectionsAgainTests.All()) Test(name, body);
 foreach (var (name, body) in SdbColdFormedTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP19fTendonSectionTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP20TendonTests.All()) Test(name, body);

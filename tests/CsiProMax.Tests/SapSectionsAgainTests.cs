@@ -1,0 +1,95 @@
+using System.Reflection;
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Assistant.Sap2000;
+using CsiProMax.CsiTables;
+using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
+
+/// <summary>The section values against SAP2000 26.3's own of 2026-12-31 (SECVAL, made through its API), and the step of the Engine's Run that has
+/// SAP2000 work out the ones no rule gives.</summary>
+static class SapSectionsAgainTests
+{
+    static void Check(bool ok, string what) { if (!ok) throw new Exception(what); }
+    static void Near(string what, double ours, double sap, double within) => Check(Math.Abs(ours / sap - 1) <= within, $"{what}: {ours:R}, SAP2000 {sap:R}");
+
+    public static IEnumerable<(string, Action)> All()
+    {
+        yield return ("sap2000 section values: a channel's and an angle's shear areas and a tube's area are SAP2000's own", () =>
+        {
+            Dictionary<string, double> Made(int kind, double d, double b, double tf, double tw, double r) =>
+                SdbSave.ShapedFields(kind, new() { ["t3"] = $"{d:R}", ["t2"] = $"{b:R}", ["tf"] = $"{tf:R}", ["tw"] = $"{tw:R}", ["FilletRadius"] = $"{r:R}" }) ?? throw new Exception("refused");
+            var channel = Made(Channel, 0.282, 0.1, 0.016, 0.01, 0.014);
+            Near("channel As2", channel["As2"], 0.0027849224756266505, 1e-8);
+            Near("channel As3", channel["As3"], 0.0029460503394522597, 1e-8);
+            var angle = Made(Angle, 0.0676, 0.2275, 0.0139, 0.0139, 0.0279);
+            Near("angle As3", angle["As3"], 0.0028440827618637777, 1e-6);
+            Near("tube area", Made(Tube, 0.3, 0.2, 0.012, 0.012, 0.1)["Area"], 0.009528009367906586, 1e-9);
+        });
+        yield return ("sap2000 section values: a tube drawn turned has SAP2000's own torsion constant within half a percent", () =>
+        {
+            var f = BindingFlags.NonPublic | BindingFlags.Static;
+            foreach (var (turn, h, w, tf, tw, sap) in new[] { (20.0, 0.3, 0.2, 0.012, 0.01, 0.000137355043462598), (45.0, 0.3, 0.2, 0.012, 0.01, 0.00013727173434767813), (20.0, 0.2, 0.2, 0.01, 0.01, 7.04384062597417E-05) })
+            {
+                double[] z = [h, w, tf, tw];
+                var upright = (SdShapes.Shape)typeof(SdShapes).GetMethod("SteelProfile", f)!.Invoke(null, [true, h, w, tf, tw])!;
+                var tube = (SdShapes.Shape)typeof(SdShapes).GetMethod("Drawn", f)!.Invoke(null, [SdShapes.Kind.Tube, "S", z, 0.0, 0.0, upright.Outline, turn])!;
+                Near($"turned {turn}", SdShapes.Torsion([tube], _ => 1), sap, 5e-3);
+            }
+        });
+        yield return ("sap2000 Run: the sections whose values no rule gives are the ones given back to SAP2000", () =>
+        {
+            Dictionary<string, string> Row(string name, string shape, params (string, string)[] more) { var r = more.ToDictionary(x => x.Item1, x => x.Item2); r["SectionName"] = name; r["Shape"] = shape; return r; }
+            var of = SapSectionsAgain.Of(new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["FRAME SECTION PROPERTIES 01 - GENERAL"] =
+                [
+                    Row("C1", "Channel", ("FilletRadius", "0.012")), Row("C2", "Channel", ("FilletRadius", "0")), Row("I1", "I/Wide Flange", ("FilletRadius", "0.012"), ("FromFile", "Yes")),
+                    Row("T1", "Box/Tube", ("FilletRadius", "0.02")), Row("Z1", "Cold Formed Z", ("LipAngle", "50")), Row("Z2", "Cold Formed Z", ("LipAngle", "90")), Row("TR", "Trapezoidal"), Row("R", "Rectangular"),
+                ],
+            });
+            Check(string.Join(" ", of.Select(x => $"{x.Name}:{x.Kind}")) == "C1:Channel_2 T1:Tube_1 Z1:ColdZ TR:Trapezoidal", string.Join(" ", of));
+        });
+        yield return ("sap2000 Run: a section given back keeps its sizes, modifiers and bars, and says when a value changed", () =>
+        {
+            var model = new Model();
+            Check(SapSectionsAgain.Again(model, "TR", "Trapezoidal"), "the value changed and is not said");
+            var log = string.Join("; ", model.PropFrame.Log);
+            Check(log == "trapezoid TR C30 0.5 0.3 0.45 7 a note; modifiers 0.9 0.8; column bars Q-R 0.047 5", log);
+            Check(!SapSectionsAgain.Again(model, "TR", "Trapezoidal"), "nothing changed the second time");
+            model.PropFrame.Refuse = true;
+            var left = "";
+            try { SapSectionsAgain.Again(model, "TR", "Trapezoidal"); } catch (EtabsException ex) { left = ex.Message; }
+            Check(left.Length > 0, "a refusal is not said");
+            // An older version has no such call: said, and nothing is touched.
+            model.PropFrame.Log.Clear();
+            left = "";
+            try { SapSectionsAgain.Again(model, "TR", "Tube_1"); } catch (EtabsException ex) { left = ex.Message; }
+            Check(left.Contains("does not give its sizes") && model.PropFrame.Log.Count == 0, left);
+        });
+        yield return ("sap2000 Run: the sections are given back before the design settings and the analysis", () =>
+        {
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Sap2000/SapDesignAtRun.cs"));
+            Check(run.IndexOf("SapSectionsAgain.PutInto(link, tables)", StringComparison.Ordinal) is > 0 and var at && at < run.IndexOf("var again = new HashSet<string>();", StringComparison.Ordinal), "not called first");
+        });
+    }
+
+    const int Channel = 2, Angle = 4, Tube = 6;
+
+    /// <summary>SAP2000's calls the step uses, shaped as in its API (names, ref values, 0 for done).</summary>
+    public sealed class Model { public Frames PropFrame { get; } = new(); }
+
+    public sealed class Frames
+    {
+        public readonly List<string> Log = [];
+        public bool Refuse;
+        double _torsion = 1;
+        public int GetTrapezoidal(string Name, ref string FileName, ref string MatProp, ref double T3, ref double T2, ref double T2b, ref int Color, ref string Notes, ref string GUID) { (FileName, MatProp, T3, T2, T2b, Color, Notes, GUID) = ("", "C30", 0.5, 0.3, 0.45, 7, "a note", ""); return 0; }
+        public int SetTrapezoidal(string Name, string MatProp, double T3, double T2, double T2b, int Color = -1, string Notes = "", string GUID = "") { if (Refuse) return 1; _torsion = 2; Log.Add(FormattableString.Invariant($"trapezoid {Name} {MatProp} {T3} {T2} {T2b} {Color} {Notes}")); return 0; }
+        public int GetModifiers(string Name, ref double[] Value) { Value = [0.9, 0.8]; return 0; }
+        public int SetModifiers(string Name, ref double[] Value) { Log.Add("modifiers " + string.Join(" ", Value.Select(v => FormattableString.Invariant($"{v}")))); return 0; }
+        public int GetTypeRebar(string Name, ref int MyType) { MyType = 1; return 0; }
+        public int GetRebarColumn(string Name, ref string MatPropLong, ref double Cover, ref int NumberR2Bars) { (MatPropLong, Cover, NumberR2Bars) = ("Q-R", 0.047, 5); return 0; }
+        public int SetRebarColumn(string Name, string MatPropLong, double Cover, int NumberR2Bars) { Log.Add(FormattableString.Invariant($"column bars {MatPropLong} {Cover} {NumberR2Bars}")); return 0; }
+        public int GetSectProps(string Name, ref double Area, ref double Torsion) { (Area, Torsion) = (1, _torsion); return 0; }
+    }
+}

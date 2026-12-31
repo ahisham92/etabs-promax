@@ -77,6 +77,8 @@ public static class SapDesignAtRun
         try
         {
             var tables = SdbSave.Tables(InItsUnits(link, model));
+            // Before the settings, so that nothing they set on a section is lost.
+            said.AddRange(SapSectionsAgain.PutInto(link, tables));
             var program = link.Program.Name;
             var again = new HashSet<string>();
             foreach (var (kind, api) in Designs)

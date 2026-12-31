@@ -10,7 +10,9 @@ public static partial class SdbSave
     static List<(double X, double Y)> Chords(double cx, double cy, double r, double from, double sweep, int n) =>
         [.. Enumerable.Range(0, n + 1).Select(k => (from + sweep * k / n) * Math.PI / 180).Select(t => (cx + r * Math.Cos(t), cy + r * Math.Sin(t)))];
 
-    /// <summary>The outline of the shape, clockwise from its lower left corner, and a tube's inside; null when the fillets do not fit.</summary>
+    /// <summary>The outline of the shape, clockwise from its upper left corner, and a tube's inside; null when the fillets do not fit.
+    /// SAP2000 cuts it into triangles from that corner: begun there the shear area along 3 of a channel or an angle is its own to 9 digits, begun at the lower one it
+    /// was up to 0.06% off (SECVAL V01 to V03, 341 channels and 180 angles of 2026-12-31).</summary>
     static (double X, double Y)[][]? FilletOutlines(long code, double d, double b, double tf, double tw, double r)
     {
         if (r <= 0 || tf <= 0 || tw <= 0) return null;
@@ -19,15 +21,16 @@ public static partial class SdbSave
         switch (code)
         {
             case 2 when d - 2 * tf >= 2 * r && b - tw >= r:
-                return [[(0, 0), (0, d), (b, d), (b, d - tf), .. Chords(tw + r, d - tf - r, r, 90, 90, n), .. Chords(tw + r, tf + r, r, 180, 90, n), (b, tf), (b, 0)]];
+                return [[(0, d), (b, d), (b, d - tf), .. Chords(tw + r, d - tf - r, r, 90, 90, n), .. Chords(tw + r, tf + r, r, 180, 90, n), (b, tf), (b, 0), (0, 0)]];
             case 3 when d - tf >= r && m - w >= r:
                 return [[(0, d), (b, d), (b, d - tf), .. Chords(m + w + r, d - tf - r, r, 90, 90, n), (m + w, 0), (m - w, 0), .. Chords(m - w - r, d - tf - r, r, 0, 90, n), (0, d - tf)]];
             case 4 when d - tf >= r && b - tw >= r:
-                return [[(0, 0), (0, d), (tw, d), .. Chords(tw + r, tf + r, r, 180, 90, n), (b, tf), (b, 0)]];
+                return [[(0, d), (tw, d), .. Chords(tw + r, tf + r, r, 180, 90, n), (b, tf), (b, 0), (0, 0)]];
             case 6 when Math.Min(d, b) >= 2 * r:
-                // A tube's corners have 5 chords in metres whatever the radius, and 6 in millimetres (Q02-sections and Q04-millimetres, 2026-12-31).
-                n = filletUnitsInMetre is 1000 ? 6 : 5;
-                (double X, double Y)[] Box(double x, double y, double c) => [.. Chords(x + c, d - y - c, c, 180, -90, n), .. Chords(b - x - c, d - y - c, c, 90, -90, n), .. Chords(b - x - c, y + c, c, 0, -90, n), .. Chords(x + c, y + c, c, 270, -90, n)];
+                // A tube's corners have 5 chords in metres and 6 in millimetres (Q02-sections and Q04-millimetres, 2026-12-31), and 6 for a radius of 0.1 m where one of
+                // 0.08 has 5 (SECVAL V04): one per 0.03 of arc in the model's own unit, 5 at least and 6 at most, fits them all.
+                static int Corner(double c) => Math.Clamp((int)Math.Ceiling(Math.PI * c / 2 / 0.03 - 1e-9), 5, 6);
+                (double X, double Y)[] Box(double x, double y, double c) { n = Corner(c); return [.. Chords(x + c, d - y - c, c, 180, -90, n), .. Chords(b - x - c, d - y - c, c, 90, -90, n), .. Chords(b - x - c, y + c, c, 0, -90, n), .. Chords(x + c, y + c, c, 270, -90, n)]; }
                 return [Box(0, 0, r), [.. Enumerable.Reverse(Box(tw, tf, Math.Max(0, r - Math.Max(tf, tw))))]]; // less the thicker plate, where they differ (Q02 of 2026-12-31)
             default:
                 return null;
