@@ -25,7 +25,7 @@ public static class EngineRun
     /// <summary>The design kinds each program can run from the Run form, in its own words.</summary>
     public static readonly IReadOnlyDictionary<string, (string Kind, string Name)[]> Kinds = new Dictionary<string, (string Kind, string Name)[]>
     {
-        ["etabs"] = [("steel", "Steel frames"), ("concrete", "Concrete frames"), ("composite", "Composite beams"), ("composite_column", "Composite columns"), ("joist", "Steel joists"), ("shear_wall", "Shear walls (piers and spandrels)"), ("slab", "Concrete slabs"), ("shell", "Concrete shells")],
+        ["etabs"] = [("steel", "Steel frames"), ("concrete", "Concrete frames"), ("composite", "Composite beams"), ("composite_column", "Composite columns"), ("joist", "Steel joists"), ("shear_wall", "Shear walls (piers and spandrels)"), ("slab", "Concrete slabs"), ("shell", "Concrete shells"), ("connection", "Steel connections")],
         ["sap2000"] = [("steel", "Steel frames"), ("concrete", "Concrete frames"), ("aluminum", "Aluminum frames"), ("cold_formed", "Cold formed steel frames")],
         ["safe"] = [("slab", "Slabs, beams, strips and punching")],
     };
@@ -596,6 +596,7 @@ public static class EngineRun
                 helpers = Packs.PackHelpers.Open(program, window.ModelPath, need);
                 lock (Gate) Lines.Add($"The model is large: {helpers.Asked} more hidden {program.Name} window{(helpers.Asked == 1 ? "" : "s")} on copies of it will read results beside this one.");
             }
+            var connections = false;
             if (kinds.Count > 0)
             {
                 mon.Begin("design", string.Join(", ", kinds.Select(k => Kinds[program.Key].First(x => x.Kind == k).Name)));
@@ -627,6 +628,7 @@ public static class EngineRun
                 else
                 {
                     // A kind that did not run is said, here and in the Run Report: an empty design table alone does not tell why.
+                    connections = designed["ran"] is JsonArray did && did.Any(k => k?.ToString() == "connection");
                     var (nothing, undone) = DesignResults.Outcome(designed, k => Kinds[program.Key].FirstOrDefault(x => x.Kind == k).Name ?? k);
                     lock (Gate)
                     {
@@ -867,6 +869,16 @@ public static class EngineRun
             }
             // The results are read by now: whatever goes wrong in checking them is said, and never throws them away (2026-12-23).
             catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) { Lines.AddRange(comboLines); Lines.Add("The results check could not be made: " + ex.Message); _short.AddRange((numeric?.Missing ?? []).Select(m => "Not read: " + m)); _short.Add("The results check could not be made: " + ex.Message); } }
+            // The steel connections are in the model the program saves and nowhere else: saved once all else is read, so nothing read above depends on it.
+            if (connections && !_cancel)
+                try
+                {
+                    Say("Saving the run copy to read the steel connection design");
+                    window.Link.Save();
+                    if (Pack.AddConnectionsAfterRun(program, window.Link.Info().File, built.Content) is { } name) built = built with { Tables = [.. built.Tables, name] };
+                    else lock (Gate) { Lines.Add($"{program.Name} ran the steel connection design but its saved model holds no connection."); _short.Add("Not read: Steel Connection Design"); }
+                }
+                catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { lock (Gate) { Lines.Add("The steel connection design could not be read: " + ex.Message); _short.Add("Not read: Steel Connection Design"); } }
             if (built.Tables.Count > tablesBefore || jointTables) built = built with { Zip = Pack.ZipOf(built.Content) };
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
