@@ -391,7 +391,6 @@ public sealed partial class SdbEdits
                     var (from, to) = (Round(Place(xs[i]), Place(ys[k - 1])), Round(Place(xs[i]), Place(ys[k])));
                     Plan($"R={Label(Place(xs[i]))} - {k.ToString(CultureInfo.InvariantCulture)}", xs[i], i + 1, 1, from.X, from.Y, to.X, to.Y);
                 }
-            if (ys.Count > 2) NotProven($"general reference line {line} in {system}, a cylindrical system of {ys.Count} angles: SAP2000's save had two");
             for (var i = 0; i < ys.Count; i++)
             {
                 var end = Round(xs.Max(Place), Place(ys[i]));

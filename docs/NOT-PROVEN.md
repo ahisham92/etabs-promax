@@ -352,9 +352,10 @@ SAP2000 26.3 takes only a linear static case as a hyperstatic case's base: its o
 A history in the frequency domain (2026-12-31): interpolated damping, the time step adjustment (None, Increase and Decrease, the only
 words SAP2000 26.3 takes), soil profiles and soil-structure interaction are SAP2000's own: taken out of its files (CK3-damping, -adjust,
 -profiles, -soil) and put back by the Engine, the records are the same. SAP2000's table import keeps one wave composition ratio at
-frequency 0, with equal shares, whatever is typed; the Engine writes the ratios typed for each frequency into the file. What is left: the
-order of the four choices of the response interpolation (even steps, modal frequencies, deviations, specified ones), which stand off in
-every save; one case with each on, saved, closes it. The forms (Soil-Structure Interaction, Soil Profiles) are made without a picture, by
+frequency 0, with equal shares, whatever is typed; the Engine writes the ratios typed for each frequency into the file, and SAP2000 opened
+it, listed both ratios and saved every record of it the same (CK4-ssi). SAP2000's own table of the response interpolation names the case
+and none of its values, whatever they are, so the order of its four choices (even steps, modal frequencies, deviations, specified ones)
+is seen in its form only: the form of the three cases of CK4-ssi, pictured, closes it. The forms (Soil-Structure Interaction, Soil Profiles) are made without a picture, by
 the fields of SAP2000's tables.
 
 Proven on 2026-12-23 by SAP2000 26.3 opening 49 files the Engine wrote and saving them again (NP4, one kind a file). 37 came back with
@@ -371,7 +372,8 @@ A reference line in another system (C14) was the one file SAP2000 did not open. 
 the new system had no plan lines. Both are now written as SAP2000's own (DD2), and SAP2000 opened the new file, with A07 and A01 written
 again, and kept every record. A system with no X, Y or Z line, or a cylindrical one, is made as SAP2000 26.3 makes it (CK3-ref-none, -cyl,
 -cyl-none, 2026-12-31, the same records): an axis without lines gets one at 0 without a name, and the line's drawing points stand in the
-global system. A cylindrical system of three angles or more is not in a save; the save says so.
+global system. SAP2000 opened and saved the Engine's own files of all three, and of a cylindrical system of three angles (CK4, 2026-12-31):
+every row of every table is the same, 0 different.
 
 ## SAP2000: proven on 2026-12-31
 
