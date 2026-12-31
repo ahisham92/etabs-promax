@@ -30,6 +30,14 @@ static class ViewLookTests
             Check(row.Count == 2 && row.Any(x => x.Key.StartsWith("AntiAliasing") && x.Value == "No"), "Anti-Aliasing was refused or misplaced");
         });
 
+        yield return ("view look: the pointer shows an object's assignments, and a picked object blinks", () =>
+        {
+            Check(page.Contains("for (const it of asgItems[o.type])") && page.Contains("jointTip(at.j)"), "the tip says nothing of the assignments");
+            Check(page.Contains("[\"Details on Hover...\", \"m:look:hover\"]"), "what the tip shows cannot be chosen");
+            Check(page.Split("if ((vFlag & 16) != 0) c = vec3(1.0, 0.45, 0.0);").Length == 4, "the blink is not drawn on faces, lines and edges");
+            Check(page.Contains("function zoomTo(p, ids) {\n  blinkObjs(ids);") || page.Contains("function zoomTo(p, ids) {\r\n  blinkObjs(ids);"), "Zoom to an object does not make it blink");
+        });
+
         yield return ("view look: a screen colour changed keeps the printers' colours", () =>
         {
             const string table = "Options - Colors - Display";

@@ -198,7 +198,7 @@ html.live #menubar .brand{display:none}
 #rubber{position:fixed;border:1px solid #fff;outline:1px dashed #000;pointer-events:none;z-index:30;display:none}
 #rubber.cross{border-style:dashed;background:rgba(80,200,120,.10)}
 #rubber.win{background:rgba(60,130,230,.12)}
-#tip{position:fixed;z-index:35;pointer-events:none;background:#ffffe1;color:#111;border:1px solid #767676;padding:2px 6px;font-size:11.5px;box-shadow:1px 2px 4px rgba(0,0,0,.25);display:none;white-space:pre;max-width:420px}
+#tip{position:fixed;z-index:35;pointer-events:none;background:#ffffe1;color:#111;border:1px solid #767676;padding:2px 6px;font-size:11.5px;box-shadow:1px 2px 4px rgba(0,0,0,.25);display:none;white-space:pre;max-width:560px}
 /* tables window */
 #dock{height:38%;min-height:140px;display:flex;flex-direction:column;border-top:3px solid var(--line);background:var(--field);position:relative}
 #dock[hidden]{display:none}
@@ -2494,6 +2494,7 @@ void main(){
   c *= l;
   if ((vFlag & 2) != 0 && mod(gl_FragCoord.x + gl_FragCoord.y, 8.0) < 4.0) c = uPickCol;
   if ((vFlag & 4) != 0) c = mix(c, vec3(1.0), 0.33);
+  if ((vFlag & 16) != 0) c = vec3(1.0, 0.45, 0.0);
   o = vec4(c, (vFlag & 8) != 0 ? uAlphaW : uAlpha);
 }`;
 const LINE_VS = HEAD + `
@@ -2530,6 +2531,7 @@ void main(){
   vec3 c = vCol;
   if ((vFlag & 2) != 0) c = mod(vS, 10.0) < 6.0 ? uPickCol : c * 0.6;
   if ((vFlag & 4) != 0) c = mix(c, vec3(1.0), 0.45);
+  if ((vFlag & 16) != 0) c = vec3(1.0, 0.45, 0.0);
   o = vec4(c, uAlpha);
 }`;
 const EDGE_VS = HEAD + `
@@ -2547,7 +2549,7 @@ const EDGE_FS = `#version 300 es
 precision highp float; precision highp int;
 uniform vec3 uPickCol; uniform float uAlpha;
 in vec3 vCol; flat in int vFlag; out vec4 o;
-void main(){ vec3 c = vCol; if ((vFlag & 2) != 0) c = uPickCol; o = vec4(c, uAlpha); }`;
+void main(){ vec3 c = vCol; if ((vFlag & 2) != 0) c = uPickCol; if ((vFlag & 16) != 0) c = vec3(1.0, 0.45, 0.0); o = vec4(c, uAlpha); }`;
 const FLAT_VS = `#version 300 es
 precision highp float;
 uniform mat4 uVP; uniform float uBias;
@@ -2829,7 +2831,7 @@ function shown(o, p) {
   if (p.mode === "elev") return !p.line || (o.type === "f" ? onLine(o.a, p.line) && onLine(o.b, p.line) : o.pts.every(q => onLine(q, p.line)));
   return true;
 }
-function paneSig(p) { return [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", etvSig(p), p.cut ? p.cut.dir + p.cut.at + p.cut.side : "", opt.fill, [...hidden.kind].join(), [...hidden.section].join(), hidden.objs.size, selVersion, hover, objRows].join("|"); }
+function paneSig(p) { return [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", etvSig(p), p.cut ? p.cut.dir + p.cut.at + p.cut.side : "", opt.fill, [...hidden.kind].join(), [...hidden.section].join(), hidden.objs.size, selVersion, hover, blink.on, objRows].join("|"); }
 let selVersion = 0;
 function uploadObjects(p) {
   // The window's colours and flags: shown (1), selected (2), under the pointer (4).
@@ -2839,7 +2841,7 @@ function uploadObjects(p) {
   for (let id = 1; id <= N; id++) {
     const k = id * 4, b = id * 3;
     objData[k] = baseColour[b]; objData[k + 1] = baseColour[b + 1]; objData[k + 2] = baseColour[b + 2];
-    objData[k + 3] = (p.vis[id] ? 1 : 0) | (sel.has(id) ? 2 : 0) | (lit && litHas(id) ? 4 : 0) | (hover === id ? 4 : 0);
+    objData[k + 3] = (p.vis[id] ? 1 : 0) | (sel.has(id) ? 2 : 0) | (lit && litHas(id) ? 4 : 0) | (hover === id ? 4 : 0) | (blink.on && blink.ids.has(id) ? 16 : 0);
   }
   if (look.alpha.wall !== undefined) for (const o of areas) if (o.kind === "wall") objData[o.id * 4 + 3] |= 8;
   gl.bindTexture(gl.TEXTURE_2D, objTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TEXW, objRows, gl.RGBA, gl.UNSIGNED_BYTE, objData);
@@ -4200,10 +4202,11 @@ function scheduleHover(p, x, y, cx, cy) {
   clearTimeout(tipTimer); hideTip();
   tipTimer = setTimeout(() => {
     if (!P || p.mode === "plot") return;
-    const id = idAt(p, x, y, 4);
+    const at = hovOn("joint") && p.M ? pickAt(p, x, y, 5) : {id: idAt(p, x, y, 4)}, id = at.id;
     if (id !== hover) { hover = id; draw(); }
-    $("hint").textContent = id ? describe(objOf(id)) : hintText();
-    if (id) showTip(cx, cy, tipText(objOf(id)), p.el.ownerDocument);
+    $("hint").textContent = id ? describe(objOf(id)) : at.j ? "Joint " + at.j : hintText();
+    const text = id ? tipText(objOf(id)) : at.j ? jointTip(at.j) : "";
+    if (text) showTip(cx, cy, text, p.el.ownerDocument);
   }, 110);
 }
 // The tip shows in the window the pointer is in (a view window may be in a window of its own).
@@ -4213,11 +4216,47 @@ function hideTip() { qsa("#tip").forEach(t => t.style.display = "none"); }
 function docEl(doc, id) { return doc.getElementById(id) || doc.body.appendChild(Object.assign(doc.createElement("div"), {id})); }
 const kindWord = o => o ? ({column: "Column", beam: "Beam", brace: "Brace", floor: "Floor", wall: "Wall"}[o.kind] || (o.type === "f" ? "Frame" : "Shell")) : "";
 function describe(o) { return o ? `${kindWord(o)} ${o.name} · ${o.section || "no section"}${o.story ? " · " + o.story : ""}` : ""; }
+// What the pointer shows of an object: its size and what is assigned to it, each only when there is something to say.
+// Details on Hover (Engine Commands > View) turns any of them off; the choice is kept on this PC.
+const hovItems = [["joint", "Joints under the pointer"], ["uid", "Unique Name"], ["size", "Length, area and thickness"], ["mat", "Material"], ["ang", "Local axis angle"], ["asg", "Assignments: releases, modifiers, offsets, hinges, springs, mesh..."], ["label", "Pier, spandrel and diaphragm"], ["grp", "Groups"], ["res", "Results shown in the view"]];
+const hovOn = k => !(typeof etoLocal !== "undefined" && (etoLocal.hoverOff || []).includes(k));
+// An assignment line's own keywords said in words, the program's defaults left out: the tip is for what was set.
+const hovWords = {MINNUMSTA: "at least", MAXSTASPC: "every", CARDINALPOINT: "", OBJMESHTYPE: "", MESHAT: "at", MAXMESHSIZE: "largest size", NUMMESH: "parts", RIGIDZONE: "rigid zone"};
+const hovUsual = {MINNUMSTA: /^3$/, AUTOMESH: /^yes$/i, MESHATINTERSECTIONS: /^yes$/i, OBJMESHTYPE: /^default$/i, CARDINALPOINT: /^(middle|top|10|8|bottom ?center|top ?center)$/i, TRANSFORMSTIFFNESSFOROFFSETS: /./, MASS: /^0$/};
+function hovText(it, o, s) {
+  if (!(it[2] instanceof RegExp)) return asgText(it, o, s);
+  return Object.entries(s.x || {}).filter(([w, v]) => it[2].test(w) && !(hovUsual[w] && hovUsual[w].test(String(v)))).map(([w, v]) => ((hovWords[w] ?? w.toLowerCase()) + " " + (/^[A-Z ]+$/.test(v) ? v.toLowerCase() : v)).trim()).join(", ");
+}
+const clip = t => t.length > 70 ? t.slice(0, 67) + "..." : t;
+function jointTip(name) {
+  const at = pointXyz.get(name) || pointXyz.get(shortName(name)), sup = supportOf.get(name), lines = ["Joint " + name];
+  if (at) lines.push(`X ${num(L(at[0]))}  Y ${num(L(at[1]))}  Z ${num(L(at[2]))}` + (lu() ? " " + lu() : ""));
+  const st = at && stories.find(s => Math.abs(s.elevation - at[2]) <= tol() * 10), s = assign.j[name] || (st && assign.j[name + "@" + st.name]) || {};
+  if (sup) lines.push("Support: " + (sup.kind || "restraint"));
+  if (hovOn("label") && s.dia) lines.push("Diaphragm: " + s.dia);
+  if (hovOn("asg")) for (const it of asgItems.j) if (!/^(label|uid)$/.test(it[2])) { const v = hovText(it, {name}, s); if (v) lines.push(clip(it[1] + ": " + v)); }
+  if (hovOn("grp") && s.grp) lines.push(clip("Groups: " + s.grp.join(", ")));
+  return lines.join("\n");
+}
+function hoverForm() {
+  return dialog("Details on Hover", `<fieldset><legend>Show when the pointer rests on an object</legend>${hovItems.map(([k, t]) => `<label class="kv" style="display:block;margin:3px 0"><input type="checkbox" data-h="${k}" ${hovOn(k) ? "checked" : ""}> ${t}</label>`).join("")}</fieldset>`,
+    [["OK", x => { etoLocal.hoverOff = [...x.querySelectorAll("[data-h]")].filter(b => !b.checked).map(b => b.dataset.h); etoSave(); }], ["Cancel"]], {width: 380});
+}
 function tipText(o) {
-  const lines = [describe(o)];
-  if (o.type === "f") lines.push("Length " + num(L(len(sub(o.b, o.a)))) + (lu() ? " " + lu() : ""));
+  const lines = [describe(o)], s = (o.type === "f" ? assign.f : assign.a)[o.name] || {}, uid = s.uid ? String(s.uid) : uidOf(o.name), unit1 = lu() ? " " + lu() : "";
+  if (hovOn("uid") && uid && uid !== shortName(o.name)) lines[0] += "  (Unique Name " + uid + ")";
+  if (hovOn("size")) {
+    if (o.type === "f") lines.push("Length " + num(L(len(sub(o.b, o.a)))) + unit1);
+    else { const t = +slabT[o.section]; lines.push("Area " + num(shellGeometry(o.pts).area) + (lu() ? " " + lu() + "²" : "") + (t > 0 ? ", thickness " + num(L(t)) + unit1 : "")); }
+  }
+  if (hovOn("mat") && sectionMat.get(o.section)) lines.push("Material: " + sectionMat.get(o.section));
+  if (hovOn("ang") && s.ang) lines.push("Local axis angle: " + num(s.ang) + "°");
+  if (hovOn("asg")) for (const it of asgItems[o.type]) if (!/^(label|uid|section|axes|slabrel|grp)$/.test(it[2])) { const v = hovText(it, o, s); if (v) lines.push(clip(it[1] + ": " + v)); }
+  if (hovOn("label") && s.dia) lines.push("Diaphragm: " + s.dia);
+  if (hovOn("grp") && s.grp && s.grp.length) lines.push(clip("Groups: " + s.grp.join(", ")));
+  if (!hovOn("res")) return lines.join("\n");
   if (ratio.has(o.id)) lines.push("Design ratio " + ratio.get(o.id).toFixed(3));
-  if (o.pier || o.spandrel) lines.push([o.pier ? "Pier " + o.pier : "", o.spandrel ? "Spandrel " + o.spandrel : ""].filter(Boolean).join(" · "));
+  if (hovOn("label") && (o.pier || o.spandrel)) lines.push([o.pier ? "Pier " + o.pier : "", o.spandrel ? "Spandrel " + o.spandrel : ""].filter(Boolean).join(" · "));
   if (dview && dview.byObj.has(o.id) && !dview.show.ratio && isFinite(dview.byObj.get(o.id))) lines.push(dview.show.name.replace(/ \(.*\)$/, "") + " " + fmt(dview.byObj.get(o.id) * dview.k) + dview.suffix);
   if (res.mode === "forces" && o.type === "f") { const rows = (forces.get(res.case) || new Map()).get(o.name); if (rows) { const vals = rows.map(r => r[res.comp]); lines.push(`${compName()} ${res.case}: max ${fmt(Math.max(...vals))}, min ${fmt(Math.min(...vals))}`); } }
   if ((res.mode === "contour" || res.mode === "deformed") && disp.has(res.case)) { const idx = o.type === "f" ? [o.ia, o.ib] : o.idx; const ds = idx.filter(i => i >= 0).map(i => disp.get(res.case).get(String(points[i][0]))).filter(Boolean); if (ds.length) { const c = ["UX", "UY", "UZ"], best = ds.reduce((m, d) => Math.max(m, Math.hypot(...d)), 0); lines.push(`Largest movement ${fmt(best)}${unit ? " " + unit : ""} (${res.case})`); } }
@@ -4737,7 +4776,14 @@ function etabsBgMenu(p) {
     ["Snap Options...", () => act("m:snapOpts")], ["Graphics Preferences...", () => act("m:eto:graphics")], 0,
     ["Restore Full View", () => fit(p)], ["Set Display Options...", () => dialogs.display()], ["Plan View", () => setMode(p, "plan")], ["Elevation View", () => setMode(p, "elev")], ["3-D View", () => setMode(p, "3d")]];
 }
+// An object picked in a table, a checklist or a message blinks three times, so it is found at once (Ahmed 2026-12-31).
+const blink = {ids: new Set(), on: false, left: 0, timer: 0};
+function blinkObjs(ids) {
+  clearInterval(blink.timer); blink.ids = new Set(ids); blink.on = ids.length > 0; blink.left = 5; draw(); if (!ids.length) return;
+  blink.timer = setInterval(() => { blink.on = !blink.on; if (--blink.left <= 0) { clearInterval(blink.timer); blink.on = false; } draw(); }, 260);
+}
 function zoomTo(p, ids) {
+  blinkObjs(ids);
   const pts = ids.map(objOf).filter(Boolean).flatMap(o => o.type === "f" ? [o.a, o.b] : o.pts); if (!pts.length) return;
   const c = mul(pts.reduce(add, [0, 0, 0]), 1 / pts.length); let r = 0; for (const q of pts) r = Math.max(r, len(sub(q, c)));
   go(p, {...p.cam, target: c, hh: Math.max(r * 2.2, size * 0.03)});
@@ -7731,7 +7777,7 @@ function paintRows() {
   body.innerHTML = h;
   body.querySelectorAll("tr[data-r]").forEach(tr => tr.onclick = e => {
     const i = +tr.dataset.r; if (!(e.ctrlKey || e.metaKey)) rowSel.clear(); rowSel.has(i) && (e.ctrlKey || e.metaKey) ? rowSel.delete(i) : rowSel.add(i);
-    const o = nc >= 0 && findObj(String(t.rows[i][nc])); if (o) { if (!(e.ctrlKey || e.metaKey)) sel.clear(); sel.add(o.id); selVersion++; showPick(); draw(); }
+    const o = nc >= 0 && findObj(String(t.rows[i][nc])); if (o) { if (!(e.ctrlKey || e.metaKey)) sel.clear(); sel.add(o.id); blinkObjs([o.id]); selVersion++; showPick(); draw(); }
     paintRows();
   });
 }
@@ -8493,7 +8539,7 @@ const hmU = () => { const u = (hm.defs && hm.defs.units) || {}; return {f: hmFor
 function modelerMenus(m) {
   etnStash.items = {}; // each build hands Engine Commands its items afresh, for the model's program only
   etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"]]);
-  etnStash("View", [["Line Thickness...", "m:look:lines"]]);
+  etnStash("View", [["Line Thickness...", "m:look:lines"], ["Details on Hover...", "m:look:hover"]]);
   const s = hm.state || {}, any = sel.size > 0, fr = [...sel].some(id => (objOf(id) || {}).type === "f"), ar = [...sel].some(id => (objOf(id) || {}).type === "a");
   m.File = [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], 0, ["Save", "m:save", "Ctrl+S"], ["Save As...", "m:saveAs"], 0,
     ["Model for " + progLabel(program) + " (change)...", "m:program"], 0,
@@ -15749,6 +15795,7 @@ async function modelAct(a) {
   if (a === "umesh") { etiOpen("Import DXF File", [["DXF Files (*.DXF)", "*.DXF"]]).then(f => { if (f) etUserMesh(f.path); }); return; }
   if (a.startsWith("etg:")) { await hmDefs(); return etgAct(a.slice(4)); }
   if (a === "look:lines") return lookLines();
+  if (a === "look:hover") return hoverForm();
   if (a.startsWith("cleanup:")) return ({compare: cuCompare, unused: cuUnused, rename: cuRename})[a.slice(8)]();
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
