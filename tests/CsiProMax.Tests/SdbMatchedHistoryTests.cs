@@ -51,6 +51,31 @@ static class SdbMatchedHistoryTests
             Check(functions.Count(r => r.GetValueOrDefault("Name") == "M1") == 1501 && Of("M1", "TargetRS") == "Program Default" && Of("M1", "SpecMatchMethod") == "Frequency Domain" && Of("M1", "FreqRangeOption") == "Program Determined", "M1");
             Check(functions.Count(r => r.GetValueOrDefault("Name") == "M2") == 201 && Of("M2", "TargetRS") == "L418 RS" && Of("M2", "RefAccTH") == "L418 REC" && Of("M2", "SpecMatchMethod") == "Time Domain" && Of("M2", "FreqF2") == "20", "M2");
         });
+        yield return ("sdb matched history: M2 written into SAP2000's file without it is SAP2000's record but for the drawn spectra (CPM_SAP_MATCHED)", () => Written(folder));
+    }
+
+    /// <summary>M2's rows put into SAP2000's file without it: the function's record is SAP2000's own but for the spectra it draws.</summary>
+    static void Written(string folder)
+    {
+        var rows = Rows(Path.Combine(folder, "L418-M2.sdb")).Where(r => r["Name"] == "M2").ToList();
+        static double N(string v) => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
+        var m = ProgramModel.Open(ProgramFile.Read(Path.Combine(folder, "L418-sap.sdb")));
+        new SdbEdits(m).SetMatchedHistory("M2", rows[0], [.. rows.Select(r => N(r["Time"]))], [.. rows.Select(r => N(r["Value"]))], false);
+        var path = Path.Combine(Path.GetTempPath(), "cpm-matched-" + Guid.NewGuid().ToString("N") + ".sdb");
+        try
+        {
+            File.WriteAllBytes(path, m.Write());
+            var again = Rows(path).Where(r => r["Name"] == "M2").ToList();
+            Check(again.Count == rows.Count && again.Zip(rows).All(p => p.First.Count == p.Second.Count && p.First.All(kv => p.Second[kv.Key] == kv.Value)), "M2 written reads as SAP2000's M2");
+        }
+        finally { File.Delete(path); }
+        static Value M2(ProgramModel x) => x.Section(1).Field("Functions")!.Items!.First(f => f.Field("Name")!.Text == "M2");
+        static byte[] Bytes(Value v) { using var ms = new MemoryStream(); RecordReader.Write(v, ms); return ms.ToArray(); }
+        Value mine = M2(m), sap = M2(ProgramModel.Open(ProgramFile.Read(Path.Combine(folder, "L418-M2.sdb"))));
+        // 7 and 8 are the values a building code's form last offered (NBCC 1995, IBC 2003), which no history uses.
+        for (var i = 0; i < sap.Items!.Count - 1; i++) if (i is not (7 or 8)) Check(Bytes(mine.Items![i]).AsSpan().SequenceEqual(Bytes(sap.Items[i])), $"field {i} of the function's record");
+        foreach (var field in new[] { "Method", "Target", "Reference", "Step", "NHistory", "History", "Range", "F1", "F2", "TargetUnits", "ReferenceUnits", "Recursions", "Factor" })
+            Check(Bytes(mine.Items![^1].Field(field)!).AsSpan().SequenceEqual(Bytes(sap.Items[^1].Field(field)!)), field);
     }
 
     /// <summary>The rows of the matched histories, as the reader gives them in SAP2000's table text.</summary>

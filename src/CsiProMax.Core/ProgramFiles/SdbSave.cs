@@ -3291,19 +3291,21 @@ public static partial class SdbSave
             static (string X, string Y) Axes(int type) => type switch { 1 => ("Period", "Accel"), 2 => ("Time", "Value"), _ => ("Frequency", "Value") };
             var wasOf = was.Where(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals("FUNCTION - PLOT FUNCTIONS", StringComparison.OrdinalIgnoreCase))
                 .SelectMany(kv => kv.Value.GroupBy(r => S(r, "Name")).Select(g => (Table: kv.Key, Name: g.Key, Rows: g.ToList()))).GroupBy(x => x.Name).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-            foreach (var (table, all) in now.Where(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase)).ToList())
+            // The matched histories last: they name a spectrum and a history, which may be new too.
+            foreach (var (table, all) in now.Where(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase)).OrderBy(kv => kv.Key.Contains(" - MATCHED", StringComparison.OrdinalIgnoreCase)).ToList())
             {
                 var shape = SapFunctionRecords.Of(table);
+                var matched = table.Equals(SdbEdits.MatchedTable, StringComparison.OrdinalIgnoreCase);
                 var type = shape?.Type ?? table.ToUpperInvariant() switch
                 {
-                    "FUNCTION - RESPONSE SPECTRUM - USER" => 1, "FUNCTION - TIME HISTORY - USER" => 2, "FUNCTION - POWER SPECTRAL DENSITY - USER" => 3, "FUNCTION - STEADY STATE - USER" => 4, _ => 0,
+                    "FUNCTION - RESPONSE SPECTRUM - USER" => 1, "FUNCTION - TIME HISTORY - USER" => 2, "FUNCTION - POWER SPECTRAL DENSITY - USER" => 3, "FUNCTION - STEADY STATE - USER" => 4, SdbEdits.MatchedTable => 2, _ => 0,
                 };
                 if (type == 0) continue;
                 foreach (var g in all.GroupBy(r => S(r, "Name")).ToList())
                 {
                     var (name, rows) = (g.Key, g.ToList());
                     var had = wasOf.TryGetValue(name, out var old);
-                    if (shape is null && !had) continue; // a new user function, above
+                    if (shape is null && !had && !matched) continue; // a new user function, above
                     if (had && old.Table.Equals(table, StringComparison.OrdinalIgnoreCase) && old.Rows.Count == rows.Count && old.Rows.Zip(rows).All(p => Row(p.First) == Row(p.Second))) continue;
                     rows.ForEach(x => Handled(table, x));
                     if (had) old.Rows.ForEach(x => Handled(old.Table, x));
@@ -3312,10 +3314,11 @@ public static partial class SdbSave
                     var curve = shape is null or { HasPoints: true };
                     double[] xs = curve ? [.. rows.Select(x => D(x, xKey))] : [], ys = curve ? [.. rows.Select(x => D(x, yKey))] : [];
                     double? damping = type == 1 && S(rows[0], "FuncDamp").Length > 0 ? D(rows[0], "FuncDamp") : null;
-                    var words = shape is null ? "user" : table[(table.LastIndexOf(" - ", StringComparison.Ordinal) + 3)..];
+                    var words = matched ? "matched" : shape is null ? "user" : table[(table.LastIndexOf(" - ", StringComparison.Ordinal) + 3)..];
                     Do($"{(had ? "change" : "add")} {words} function {name}", e =>
                     {
-                        if (shape is not null) e.SetCodedFunction(name, shape, rows[0], xs, ys, damping, had);
+                        if (matched) e.SetMatchedHistory(name, rows[0].ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase), xs, ys, had);
+                        else if (shape is not null) e.SetCodedFunction(name, shape, rows[0], xs, ys, damping, had);
                         else e.ChangeFunction(name, type, xs, ys, damping);
                     });
                 }

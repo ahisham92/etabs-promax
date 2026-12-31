@@ -880,6 +880,7 @@ Proven in SAP2000 26.3: one file with every load tool used once opened with no m
 SAP2000's own .dxf import gives the same objects at the same places. Its two saves with a time history matched to a spectrum open and
 read as their forms showed them.
 
-- A time history matched in the Engine is not written into a .SDB as a matched one: it is refused by name, and Convert to User Defined
-  writes its points. SAP2000 keeps the plotted spectra beside it, which it works out itself.
+- A time history matched in the Engine is written into a .SDB as a matched one. SAP2000 26.3 opened two (L418-E), showed their choices and
+  saved them unchanged, with no message. The spectra on its form are SAP2000's own drawing: they stay empty until an input is changed and Match
+  Time History is pressed there. Not seen: the Set Matching Parameters form of one with a frequency range of its own.
 - SAFE: the same tools were used on two of SAFE's own files, saved and read back right by our reader. Not opened in SAFE.
