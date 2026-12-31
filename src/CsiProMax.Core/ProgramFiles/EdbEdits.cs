@@ -858,10 +858,11 @@ public sealed partial class EdbEdits
         // SAFE 20.1 names a new object by the lowest free number (its own saves 02 and 03: joints 54 to 58, area 2).
         name ??= IsSafe20 ? FirstFreeNumber(shells, SName) : NextNumber(shells, SName);
         Unique(shells, SName, name, "area");
+        Value? first = null;
         var template = (noSection ? NoSectionFloorTemplate(shells) : null)
             ?? shells.LastOrDefault(s => Is(s, "Shell", ShellFormat) && s.Items![SKind].Number == FloorKind && s.Items[SProperty].Number == propertyIndex && s.Items[SNumPoints].Number == 4)
-            ?? LikeFloor(shells, propertyIndex) ?? LikeFloor(ShapesList(ObjectsSection, ShellList), propertyIndex)
-            ?? throw NoTemplate($"a four-joint floor of {property}");
+            ?? LikeFloor(shells, propertyIndex) ?? LikeFloor(ShapesList(ObjectsSection, ShellList), propertyIndex, shapes)
+            ?? (first = FirstFloor(propertyIndex)) ?? throw NoTemplate($"a four-joint floor of {property}");
 
         var bays = noSection ? NullAreaBays() : FloorBays();
         var planPoints = corners.Select(c => c.Items![JNumber].Number).ToArray();
@@ -888,7 +889,7 @@ public sealed partial class EdbEdits
         else
         {
             var bayTemplate = bays.LastOrDefault(b => Is(b, "AreaBay", 1) && b.Items![4].Number == 4) ?? (noSection ? FloorBays().LastOrDefault(b => Is(b, "AreaBay", 1) && b.Items![4].Number == 4) : null)
-                ?? ShapesList(BaysSection, IsSafe20 ? Safe20FloorBayList : FloorBayList).LastOrDefault(b => Is(b, "AreaBay", 1) && b.Items![4].Number == 4) ?? throw NoTemplate("a four-point floor bay");
+                ?? ShapesList(BaysSection, IsSafe20 ? Safe20FloorBayList : FloorBayList).LastOrDefault(b => Is(b, "AreaBay", 1) && b.Items![4].Number == 4) ?? SavedFloor("AreaBay@1", "floor") ?? throw NoTemplate("a four-point floor bay");
             bay = Fresh(bayTemplate);
             SetText(bay.Items![1], BayLabel(bays, noSection ? "A" : "F"));
             bay.Items[4].Number = jointNames.Count;
@@ -940,7 +941,13 @@ public sealed partial class EdbEdits
         SetDouble(f[SCentreY], shape.Y);
         SetDouble(f[SPolar], Math.Abs(many ? FanPolar(pts) : shape.Polar));
         var wasSelected = bay.Field("Selected")!.Number;
-        NewFloorDefaults(shell, bay, clockwise);
+        // ETABS's own first floor has the values of one already; only its axes follow the way its corners go.
+        if (first is null) NewFloorDefaults(shell, bay, clockwise);
+        else
+        {
+            bay.Field("Selected")!.Number = 1;
+            FloorAxes(f, clockwise);
+        }
         if (noSection) NoSectionFloor(shell, template);
         // A bay taken back or shared keeps its own selection (R38: 0).
         if (restoredBay is not null) bay.Field("Selected")!.Number = wasSelected;
@@ -4400,6 +4407,9 @@ public sealed partial class EdbEdits
         // A new model's file, its objects just taken out, has lists with nothing left in them: started again (SAFE 20.1 keeps
         // an emptied list as none at all; a new SAFE model, 2026-12-23).
         if (shapes is not null) items[index].Items ??= [];
+        // An ETABS file with no area, or no frame, has no list of them at all: an empty one until it is written, where it stays none
+        // unless something came in (a beam deleted, or a first floor drawn, in a model of beams alone: Ahmed 2026-12-31).
+        else if (!IsSafeFile && section == ObjectsSection && index is ShellList or FrameList) Model.Started(items[index]);
         return items[index].Items ?? throw NoTemplate(what);
     }
 
@@ -4691,11 +4701,14 @@ public sealed partial class EdbEdits
     /// a property no floor uses yet (every-button test 2026-12-06: add_slabs with a new CPM-S180). Ahmed's run copy's
     /// 595 four-joint floors differ by property only in fields 27 and 29 (both the property's place), so the copy
     /// takes the new place in both.</summary>
-    Value? LikeFloor(List<Value> shells, int propertyIndex)
+    /// <remarks>A floor of the start file has a property of that file's list, not of this model's: looked up in the wrong list, a model's
+    /// first floor was refused, "nothing to copy" (T4 to U1 of 2026-12-31).</remarks>
+    Value? LikeFloor(List<Value> shells, int propertyIndex, ProgramModel? from = null)
     {
-        var props = Model.Section(PropertiesSection).Field("Shells")?.Items;
-        if (props?.ElementAtOrDefault(propertyIndex - 1) is not { } want) return null;
-        bool Like(long index) => index > 0 && props.ElementAtOrDefault((int)index - 1) is { } p && (p.Field("Deck")?.Class is null) == (want.Field("Deck")?.Class is null)
+        if (Model.Section(PropertiesSection).Field("Shells")?.Items?.ElementAtOrDefault(propertyIndex - 1) is not { } want) return null;
+        var props = (from ?? Model).Section(PropertiesSection).Field("Shells")?.Items;
+        // A deck's floor has no slab design record and a slab's has one (A1 and A2 of refused-3): in ETABS each is copied from its own kind.
+        bool Like(long index) => index > 0 && props?.ElementAtOrDefault((int)index - 1) is { } p && (!IsEtabsFile || Model.Version < 2305 || FloorType(p) == FloorType(want)) && (p.Field("Deck")?.Class is null) == (want.Field("Deck")?.Class is null)
             && p.Items?.ElementAtOrDefault(40)?.Number == want.Items?.ElementAtOrDefault(40)?.Number;
         var like = shells.LastOrDefault(s => Is(s, "Shell", ShellFormat) && s.Items![SKind].Number == FloorKind && s.Items[SNumPoints].Number == 4 && s.Items[17].Number == 0 && Like(s.Items[SProperty].Number));
         if (like is null) return null;
@@ -4703,6 +4716,29 @@ public sealed partial class EdbEdits
         copy.Items![SProperty].Number = propertyIndex;
         copy.Items[SProperty2].Number = propertyIndex;
         return copy;
+    }
+
+    /// <summary>What a floor property is, as its record says: 1 a slab, 2 a deck, 3 a wall (field 4), and whether a slab is of planks (field 5).</summary>
+    static (long Type, bool Plank) FloorType(Value property) => (property.Items![4].Number, property.Items[5].Number != 0);
+
+    /// <summary>ETABS's own first floor of a slab, a deck or a plank, or its bay (Seeds/records-etabs.txt), for a file of this
+    /// ETABS that has none to copy.</summary>
+    Value? SavedFloor(string record, string key) => IsEtabsFile && Model.Version >= 2305 ? Fresh(SeedRecord(record, key)) : null;
+
+    /// <summary>The first floor of its kind in a file: ETABS's own plain floor with this property (A1 to A5 of refused-3,
+    /// 2026-12-31). A deck's has no slab design record, a slab's and a plank's have one.</summary>
+    Value? FirstFloor(int propertyIndex)
+    {
+        if (Model.Section(PropertiesSection).Field("Shells")?.Items?.ElementAtOrDefault(propertyIndex - 1) is not { } property) return null;
+        var key = FloorType(property) switch { (1, false) => "slab", (1, true) => "plank", (2, _) => "deck", _ => null };
+        if (key is null || SavedFloor("Shell@30", key) is not { } floor) return null;
+        floor.Items![SProperty].Number = propertyIndex;
+        floor.Items[SProperty2].Number = propertyIndex;
+        // The reinforcement of its hinges is the file's own rebar, by its place in the materials.
+        var rebar = Model.Section(PropertiesSection).Items![0].Items?.FindIndex(m => m.Items is { Count: > 5 } f && f[5].Number == 6) + 1 ?? 0;
+        foreach (var (field, index) in new[] { ("WallReinforcement", 3), ("Legs", 2) })
+            if (floor.Field(field)?.Items is { } w) { w[index].Number = rebar; w[index + 1].Number = rebar; }
+        return floor;
     }
 
     int ShellPropertyIndex(string name)

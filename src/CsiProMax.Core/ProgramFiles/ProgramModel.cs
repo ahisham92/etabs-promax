@@ -77,6 +77,8 @@ public sealed class ProgramModel
     /// The header texts and the sections not taken are the bytes as read.</summary>
     public byte[] Data(out long[]? sections)
     {
+        foreach (var list in started) if (list.Items is { Count: 0 }) list.Items = null;
+        started.Clear();
         // The sections go back to a story number in each tower to be written, and are as they were again after it.
         int[] towers = HasTowers && !TowersAsFiled && taken[0] is { } s1 ? [.. TowerRecords.TowersOf(s1).Select(t => TowerRecords.StoriesOf(t).Count)] : [];
         void Turn(int i, Action<int, Value, IReadOnlyList<int>> how) { if (towers.Length > 1) how(i, taken[i - 1]!, towers); }
@@ -96,6 +98,16 @@ public sealed class ProgramModel
         }
         sections = File.Sections is null ? null : newStarts;
         return data.ToArray();
+    }
+
+    readonly List<Value> started = [];
+
+    /// <summary>Gives a list the file has as none an empty one to look in and add to; <see cref="Data"/> writes it as none again when nothing came in.</summary>
+    internal void Started(Value list)
+    {
+        if (list.Items is not null) return;
+        list.Items = [];
+        started.Add(list);
     }
 
     /// <summary>The whole file, as the program writes it, with the changes made to the sections taken.</summary>
