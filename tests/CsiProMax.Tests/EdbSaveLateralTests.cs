@@ -222,6 +222,24 @@ static class EdbSaveLateralTests
             Check(ours.SequenceEqual(etabs), string.Join(" | ", ours));
         });
 
+        yield return ("edb save lateral: seismic User Loads at a point of their own, and with no row left, as ETABS keeps them (U24b, U25b)", () =>
+        {
+            var model = ProgramModel.Open(copy);
+            var e = new EdbEdits(model);
+            e.AddLoadPattern("SP", 5);
+            var m = EdbSave.Open(copy);
+            string[] lines = ["SEISMIC \"SP\" \"User Loads\"", $"SEISMIC \"SP\" USERLOAD SET 1 \"{m.Stories[^1].Name}\" \"{m.Diaphragms[0].Name}\" FX 200 FY 50 MZ 10 XLOC 3 YLOC 4"];
+            List<string> Now(IEnumerable<string> give)
+            {
+                e.SetUserLoads("SP", give.Select(l => (IReadOnlyList<string>)E2kText.Tokenize(l)).ToList());
+                return EdbModel.E2k(ProgramFile.Read(model.Write())).Split('\n').Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ")).Where(l => l.StartsWith("SEISMIC \"SP\"")).ToList();
+            }
+            var at = Now(lines);
+            Check(at.SequenceEqual(lines), string.Join(" | ", at));
+            var none = Now(lines.Take(1));
+            Check(none.SequenceEqual(lines.Take(1)), string.Join(" | ", none));
+        });
+
         yield return ("edb save lateral: the Engine's user loads on a story of two diaphragms, one row each", () =>
         {
             var (back, r, _) = Written("user-loads-diaphragms", m =>

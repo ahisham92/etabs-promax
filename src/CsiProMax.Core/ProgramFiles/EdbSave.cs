@@ -3396,12 +3396,14 @@ public static partial class EdbSave
                 e.NewPointName = was.Point(point) is null ? point : null;
                 var made = newJoints[(point, story)] = e.AddJoint(p.X, p.Y, now.Elevation(k), dz: p.Below);
                 e.NewPointName = null;
+                // A strip's own joint is not a joint drawn alone (F14 of ETABS 23.2, 2026-12-31), unless the model says it is.
+                if (!now.PointAssigns.Exists(x => x.Point == point && x.Story == story && x.Extra.Exists(w => w.Contains("USERJOINT")))) e.SetSpecialJoint(made, false);
                 return made;
             }
             if (points.Exists(p => !names.Joints.ContainsKey((p, story)) && now.Point(p) is null)) continue;
             List<string> Joints(EdbEdits e) => points.Select(p => JointOf(e, p) ?? throw new InvalidDataException($"The model has no joint {p} at {story}.")).ToList();
             if (!moved) Do($"add strip {sname} on {story}{StripMark(widths)}", e => e.AddStrip(sname, Joints(e), widths));
-            else if (overwrites is null || StripDesign(overwrites) is not { } design || !StripCovers(overwrites, out var covers) || E2kText.Value(overwrites, "LAYER") is not ("A" or "B")
+            else if (overwrites is null || StripDesign(overwrites) is not { } design || !StripCovers(overwrites, out var covers) || E2kText.Value(overwrites, "LAYER") is not ("A" or "B" or "OTHER")
                 || Number(overwrites, "RLLF") is not { } reduction || E2kText.Value(overwrites, "REBARMAT") is not { } bars) continue;
             else
             {
@@ -3410,7 +3412,7 @@ public static partial class EdbSave
                     var guid = e.StripGuid(sname);
                     e.RemoveStrip(sname);
                     e.AddStrip(sname, Joints(e), widths);
-                    e.SetStripOverwrites(sname, E2kText.Value(overwrites, "LAYER") == "B", reduction, bars, design.Type, design.Design, design.IgnorePT, covers);
+                    e.SetStripOverwrites(sname, E2kText.Value(overwrites, "LAYER") == "B", reduction, bars, design.Type, design.Design, design.IgnorePT, covers, E2kText.Value(overwrites, "LAYER") == "OTHER");
                     e.SetStripGuid(sname, guid);
                 });
                 foreach (var d in lineDiffs.Where(d => E2kText.Tokenize(d[(d.IndexOf(": ", StringComparison.Ordinal) + 2)..]) is ["STRIP", var n, ..] && n == byStrip.Key)) takenLines.Add(d);
@@ -3442,10 +3444,10 @@ public static partial class EdbSave
         foreach (var ow in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "SLABSTRIPDESIGNOVERWRITES").ToList())
         {
             var w = ow.Words;
-            if (StripDesign(w) is not { } sd || !StripCovers(w, out var covers) || E2kText.Value(w, "LAYER") is not ("A" or "B")
+            if (StripDesign(w) is not { } sd || !StripCovers(w, out var covers) || E2kText.Value(w, "LAYER") is not ("A" or "B" or "OTHER")
                 || Number(w, "RLLF") is not { } rllf || E2kText.Value(w, "REBARMAT") is not { } mat) continue;
-            var (sname, layerB, material) = (Uq(w[1]), E2kText.Value(w, "LAYER") == "B", mat);
-            Do($"strip {sname}: design overwrites (layer {(layerB ? "B" : "A")}, {sd.Type}, design {(sd.Design ? "Yes" : "No")}{(sd.IgnorePT ? ", Ignore PT" : "")}, LLRF {N(rllf)}, rebar {material}{(covers is var (ct, cb) ? $", covers {N(ct)} and {N(cb)}" : "")})", e => e.SetStripOverwrites(sname, layerB, rllf, material, sd.Type, sd.Design, sd.IgnorePT, covers));
+            var (sname, layerB, other, material) = (Uq(w[1]), E2kText.Value(w, "LAYER") == "B", E2kText.Value(w, "LAYER") == "OTHER", mat);
+            Do($"strip {sname}: design overwrites (layer {(other ? "Other" : layerB ? "B" : "A")}, {sd.Type}, design {(sd.Design ? "Yes" : "No")}{(sd.IgnorePT ? ", Ignore PT" : "")}, LLRF {N(rllf)}, rebar {material}{(covers is var (ct, cb) ? $", covers {N(ct)} and {N(cb)}" : "")})", e => e.SetStripOverwrites(sname, layerB, rllf, material, sd.Type, sd.Design, sd.IgnorePT, covers, other));
             takenLines.Add(ow.Text);
             foreach (var old in lineDiffs.Where(d => d.StartsWith("only in the file: ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the file: ".Length..]) is [ "SLABSTRIPDESIGNOVERWRITES", var n, .. ] && n == w[1])) takenLines.Add(old);
         }

@@ -82,8 +82,9 @@ public static partial class EdbSave
             if (a.Tables?.Keys.Any(k => k.Equals(EdbModel.OpenWindTable, StringComparison.OrdinalIgnoreCase)) != true) continue;
             var row = EdbModel.MeaningOf(a, EdbModel.OpenWindTable);
             m.LineLoads.RemoveAll(l => l.Object == a.Label && l.Story == a.Story && E2kText.Value(l.Tokens, "TYPE") == OpenWind);
-            if (row.ContainsKey("IsLoaded") || row.Count == 0) continue;
+            if (row.Count == 0) continue;
             List<string> words = ["TYPE", E2kText.Quote(OpenWind)];
+            if (row.ContainsKey("IsLoaded")) words.AddRange(["ELMLOADEDBYWIND", E2kText.Quote("NO")]);
             if (row.TryGetValue("IceThick", out var ice)) words.AddRange(["ICETHICKNESS", ice]);
             if (row.TryGetValue("UserCoeff", out var own)) words.AddRange(["CF", own]);
             m.LineLoads.Add(new LineLoad { Object = a.Label, Story = a.Story, Tokens = words });

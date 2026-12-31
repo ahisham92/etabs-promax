@@ -91,7 +91,7 @@ public static class DesignOverwriteText
     }
 
     /// <summary>The words of one object's row, by the line each goes on, and what has none.</summary>
-    static List<(Word Word, string Text)> Of(string design, string code, IReadOnlyDictionary<string, string> row, List<string> bars, List<string> left)
+    static List<(Word Word, string Text)> Of(string design, string code, IReadOnlyDictionary<string, string> row, List<string> bars, List<string> left, bool floor = false)
     {
         var found = new List<(Word, string)>();
         foreach (var (field, value) in row)
@@ -111,8 +111,14 @@ public static class DesignOverwriteText
             found.Add((Words.Value.First(w => w is { Design: "pier", Field: "DesignCheck" }), E2kText.Quote("DESIGN")));
         // Camber not calculated and none given is a camber of 0 (OW08).
         if (row.GetValueOrDefault("CalculateCamber") == "No" && !Said(row.GetValueOrDefault("FixedCamber"))) found.Add((Words.Value.First(w => w.Field == "FixedCamber"), "0"));
-        // A wall's area record has a bar material of its own accord; ETABS writes a line only for what else is given.
-        if (design == "slab" && found is [var only] && only.Item1.Field == "RebarMat") found.Clear();
+        // A floor given anything, its bar material alone too, has the whole line (U29 of ETABS 23.2, 2026-12-31). A wall's area
+        // record has a bar material of its own accord, and ETABS writes no line for it.
+        if (design == "slab" && found.Count > 0)
+        {
+            if (!floor && found is [var only] && only.Item1.Field == "RebarMat") found.Clear();
+            else foreach (var (field, text) in new[] { ("CoverType", "\"Preferences\""), ("LLRF", "1"), ("DoDesign", "\"Yes\""), ("IgnorePT", "\"No\"") })
+                    if (!found.Exists(f => f.Item1.Field == field) && !left.Exists(l => l.StartsWith(field + " ", StringComparison.Ordinal))) found.Add((Words.Value.First(w => w.Design == "slab" && w.Field == field), text));
+        }
         return [.. found.OrderBy(f => Words.Value.IndexOf(f.Item1))];
     }
 
@@ -160,6 +166,7 @@ public static class DesignOverwriteText
         foreach (var (table, r) in model.DefinitionTables ?? [])
             if (table.StartsWith(EdbEdits.PierOverwriteTable, StringComparison.Ordinal) || table.StartsWith(EdbEdits.SpandrelOverwriteTable, StringComparison.Ordinal))
                 foreach (var row in r) rows.Add((table, row.GetValueOrDefault("Pier") ?? row.GetValueOrDefault("Spandrel") ?? "", row.GetValueOrDefault("Story") ?? "", row));
+        var floors = model.Areas.Where(x => x.Kind == AreaKind.Floor).Select(x => x.Label).ToHashSet(StringComparer.Ordinal);
         var result = sections.ToList();
         var bars = sections.SelectMany(s => s.Lines).Select(E2kText.Tokenize).Where(t => t is ["REBARDEFINITION", _, ..]).Select(t => E2kText.Unquote(t[1])).ToList();
         foreach (var heading in Designs.Select(d => d.Heading).Distinct().Reverse())
@@ -170,7 +177,7 @@ public static class DesignOverwriteText
             {
                 if (Array.Find(Designs, d => table.StartsWith(d.Table, StringComparison.Ordinal)) is not { Table: not null } design || design.Heading != heading) continue;
                 var none = new List<string>();
-                var words = Of(design.Design, table[design.Table.Length..].Trim(), row, bars, none);
+                var words = Of(design.Design, table[design.Table.Length..].Trim(), row, bars, none, design.Design == "slab" && floors.Contains(name));
                 if (none.Count > 0) left.Add($"{table} {name} at {story}: {string.Join(", ", none)}");
                 if (words.Count == 0) continue;
                 given[(name, story)] = [.. words.Select(w => w.Word.Text)];

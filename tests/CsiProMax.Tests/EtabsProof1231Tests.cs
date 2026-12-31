@@ -167,6 +167,29 @@ static class EtabsProof1231Tests
                 }
                 Check(off.Count == 0, string.Join(" | ", off));
             });
+        // F16: eleven steel connection preferences typed in ETABS 23.2's form (2026-12-31), against F08, the file before it.
+        if (Environment.GetEnvironmentVariable("CPM_STORY_KEEP") is { Length: > 0 } forms && File.Exists(Path.Combine(forms, "F16.EDB")))
+            yield return ("etabs proof 1231: steel connection preferences typed in ETABS's form, read and written at the same places (F16)", () =>
+            {
+                (string Group, string Item, double Mm)[] typed =
+                [
+                    ("Beam-Beam|Partial Depth", "Bolt Spacing, S", 85), ("Beam-Beam|Partial Depth", "Weld Thickness, [1/16]D", 120), ("Beam-Beam|Partial Depth", "Plate Thickness, T", 12),
+                    ("Beam-Column|Beam Column Shear Major Axis", "Bolt Column Gap, g", 90), ("Beam-Column|Beam Column Shear Major Axis", "Bolt Spacing, S", 80),
+                    ("Beam-Column|Beam Column Shear Major Axis", "Weld Thickness, [1/16]D", 130), ("Beam-Column|Beam Column Shear Major Axis", "Plate Thickness, T", 15),
+                    ("Column-Footing", "Plate Thickness, T", 30), ("Column-Footing", "Offset, a", 60), ("Column-Footing", "Bolts Clearance, c", 45), ("Column-Footing", "Weld Thickness, [1/16]D", 175),
+                ];
+                var (model, theirs) = (ProgramModel.Open(ProgramFile.Read(Path.Combine(forms, "F08.EDB"))), ProgramModel.Open(ProgramFile.Read(Path.Combine(forms, "F16.EDB"))));
+                var e = new EdbEdits(model);
+                foreach (var (group, item, mm) in typed)
+                {
+                    var value = CsiProMax.E2k.E2kText.Number(Math.Round(mm / (item.StartsWith("Weld") ? 25 : 25.4), 9));
+                    Check(!EdbEdits.ConnectionHolds(model, group, item, value, 0.001) && EdbEdits.ConnectionHolds(theirs, group, item, value, 0.001), $"{group} {item} is not {mm} in ETABS's file only"); // ETABS itself
+                    e.SetConnectionPreference(group, item, value, 0.001);
+                }
+                static string Block(ProgramModel m) => string.Join("\n", m.Section(10).Field("AutoDB")!.Field("Model")!.Items!.Select((v, i) => Guid.TryParse(v.Text, out _) || v.Text?.Contains("DateCreated") == true ? "" : $"{i} {v.Kind} {v.Text} {v.Number} {v.Double:R}"));
+                var off = Block(model).Split('\n').Except(Block(theirs).Split('\n')).ToList();
+                Check(off.Count == 0, "the preferences differ: " + string.Join(" | ", off.Take(10)));
+            });
         // A folder of files ETABS 23.2 saved one after another, each after one more edit of its own (the NPZ scripts of 2026-12-31).
         var steps = Environment.GetEnvironmentVariable("CPM_ETABS_STEPS") ?? "";
         foreach (var file in Directory.Exists(steps) ? Directory.GetFiles(steps, "*.EDB").Order(StringComparer.Ordinal).Skip(1).ToArray() : [])
@@ -176,19 +199,38 @@ static class EtabsProof1231Tests
                 var to = Path.Combine(Path.GetTempPath(), "cpm-step-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
                 try
                 {
-                    var saved = EdbSave.Save(before, EdbSave.Open(file), to);
+                    // A drawn section with nothing drawn in it (SDL and SDLC of F15) is nothing to save. A filled pipe and an encased rectangle
+                    // (U07) read right but are made by a stand-in of the same properties (FrameStandIns), so they stand in no file of ours.
+                    var (target, had) = (EdbSave.Open(file), EdbSave.Open(before).FrameSections.Select(f => f.Name).ToHashSet());
+                    var blank = target.FrameSections.Where(f => f.Shape is "Shape28" or "Shape29" && !had.Contains(f.Name) || f.Shape == "SD Section" && SectionDesigner.Lines(target, f.Name).Count == 0).Select(f => f.Name).ToHashSet();
+                    target.FrameSections.RemoveAll(f => blank.Contains(f.Name));
+                    var saved = EdbSave.Save(before, target, to);
                     Check(saved.Written && saved.Refused.Count == 0, "refused: " + string.Join("; ", saved.Refused));
                     static HashSet<string> Text(string f) => [.. CsiProMax.E2k.E2kWriter.Write(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(f)!.Model, null, [])
                         .Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '$')
-                        // Words the Engine's model does not follow and only the exported text says (FileWordsText): a material's notes, a steel I's fillet.
-                        .Select(l => System.Text.RegularExpressions.Regex.Replace(l, l.StartsWith("MATERIAL ") ? " +NOTES +\"[^\"]*\"" : l.StartsWith("FRAMESECTION ") && l.Contains("Steel I/Wide Flange") ? " +R +[-0-9.E+]+$" : "$^", ""))
+                        // Words the Engine's model does not follow and only the exported text says (FileWordsText): a material's notes, a steel I's fillet, an Italian steel frame's kw.
+                        .Select(l => System.Text.RegularExpressions.Regex.Replace(l, l.StartsWith("MATERIAL ") ? " +NOTES +\"[^\"]*\"" : l.StartsWith("FRAMESECTION ") && l.Contains("Steel I/Wide Flange") ? " +R +[-0-9.E+]+$" : l.StartsWith("STEELDATA ") ? " +kw +[-0-9.E+]+" : "$^", ""))
                         .Select(l => string.Join(" ", CsiProMax.E2k.E2kText.Tokenize(l).Select(w => CsiProMax.E2k.E2kText.TryNumber(w, out var v) ? v.ToString("G9", System.Globalization.CultureInfo.InvariantCulture) : w)))];
                     var (ours, theirs) = (Text(to), Text(file));
+                    theirs.RemoveWhere(l => (l.StartsWith("FRAMESECTION ") || l.StartsWith("CONCRETESECTION ")) && blank.Contains(CsiProMax.E2k.E2kText.Unquote(CsiProMax.E2k.E2kText.Tokenize(l)[1])));
+                    // A pattern made through ETABS's API without its load case (U16c, U24): the Engine gives a new pattern its case, as
+                    // ETABS's own Define > Load Patterns form does.
+                    var noCase = theirs.Where(l => l.StartsWith("LOADPATTERN ")).Select(l => CsiProMax.E2k.E2kText.Tokenize(l)[1]).Where(p => !theirs.Any(l => l.StartsWith($"LOADCASE {p} "))).ToList();
+                    ours.RemoveWhere(l => noCase.Exists(p => l.StartsWith($"LOADCASE {p} ")));
                     var wrong = theirs.Except(ours).Take(6).Select(l => "ETABS: " + l).Concat(ours.Except(theirs).Where(l => l is not ("PIERNAME \"P1\"" or "SPANDRELNAME \"S1\"" or "DIAPHRAGM \"D1\" TYPE RIGID")).Take(6).Select(l => "Engine: " + l)).ToList();
                     Check(wrong.Count == 0, string.Join("\n", wrong));
                 }
                 finally { File.Delete(to); }
             });
+        yield return ("etabs proof 1231: a floor's bar material alone gives the whole design line of ETABS's text, a wall's own none", () =>
+        {
+            var m = new StructuralModel();
+            m.Areas.AddRange([new AreaObject { Label = "F1", Kind = AreaKind.Floor }, new AreaObject { Label = "W1", Kind = AreaKind.Wall }]);
+            foreach (var label in new[] { "F1", "W1" })
+                m.AreaAssigns.Add(new AreaAssign { Label = label, Story = "Story2", Tables = new() { [ProgramForms.SlabOverwrites] = [new() { ["RebarMat"] = "RREB" }] } });
+            var lines = CsiProMax.E2k.E2kWriter.Write(m, null, []).Split('\n').Where(l => l.Contains("SLABFEMDESIGNOVERWRITES")).Select(l => string.Join(" ", CsiProMax.E2k.E2kText.Tokenize(l))).ToList();
+            Check(lines is ["SLABFEMDESIGNOVERWRITES \"F1\" \"Story2\" REBARMAT \"RREB\" COVERTYPE \"Preferences\" RLLF 1 DESIGN \"Yes\" IGNOREPT \"No\""], string.Join(" | ", lines));
+        });
         yield return ("etabs proof 1231: a floor's concrete shell design section and layers are written, read back and taken off (CPM_ETABS_PAIRS)", () =>
         {
             var f = Path.Combine(pairs, "UL3-section-layers.EDB");
@@ -238,6 +280,24 @@ static class EtabsProof1231Tests
             Check(text.Contains("$ CONCRETE SECTIONS\r\n  CONCRETESECTION  \"TR\"  COVER 40") && !text.Contains("GONE"), text);
             Check(text.Contains("SRLIMIT 0.93\r\n  LATERALOPTIMIZATION  MODECASE \"Modal\"  MODE 1  PERIOD 0.75\r\n") && left.Exists(l => l.Contains("M2")), text + string.Join("|", left));
             Check(!CsiProMax.E2k.E2kWriter.Write(m).Contains("NOTES"), "a save's comparison sees the notes");
+        });
+        yield return ("etabs proof 1231: an Italian steel frame's kw is in the export only, on its line or on one of its own, and named with no such section", () =>
+        {
+            StructuralModel Make(params string[] lines)
+            {
+                var m = new StructuralModel { Target = "etabs" };
+                foreach (var l in new[] { "B1", "B2" }) m.LineAssigns.Add(new LineAssign { Label = l, Story = "Story1" });
+                m.Passthrough.Add(new RawSection { Heading = "STEEL DESIGN PREFERENCES", After = "FRAME SECTIONS", Lines = ["  STEELPREFERENCE  CODE \"Italian NTC 2018\""] });
+                if (lines.Length > 0) m.Passthrough.Add(new RawSection { Heading = "STEEL DESIGN OVERWRITES", After = "STEEL DESIGN PREFERENCES", Lines = [.. lines] });
+                m.WordsOfDefinitions = [("STEELDATA", "B1\nStory1", "kw", "0.61"), ("STEELDATA", "B2\nStory1", "kw", "0.62"), ("STEELDATA", "GONE\nStory1", "kw", "0.63")];
+                return m;
+            }
+            var left = new List<string>();
+            var text = CsiProMax.E2k.E2kWriter.Write(Make("  STEELDATA  \"B1\"  \"Story1\"  Mcr 5"), null, left);
+            Check(text.Contains("\"B1\"  \"Story1\"  Mcr 5  kw 0.61\r\n  STEELDATA  \"B2\"  \"Story1\"  kw  0.62") && !text.Contains("0.63") && !left.Exists(l => l.Contains("kw")), text + string.Join("|", left));
+            left.Clear();
+            text = CsiProMax.E2k.E2kWriter.Write(Make(), null, left);
+            Check(!text.Contains("kw") && left.Count(l => l.Contains("overwrite kw")) == 2, text + string.Join("|", left));
         });
         yield return ("etabs proof 1231: a user hinge of an .EDB is in ETABS's own words in the .e2k, and what has no word is named", () =>
         {

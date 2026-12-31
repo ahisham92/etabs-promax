@@ -9,6 +9,8 @@ namespace CsiProMax.ProgramFiles;
 // that differ are in OverwriteNames. An item that no save has shown is refused by its name or said to be not proven.
 public static partial class EdbModel
 {
+    /// <summary>ETABS's text line of a frame's steel overwrites, and the Italian item only the text has.</summary>
+    internal const string SteelDataLine = "STEELDATA", ItalianKw = "kw";
     internal const string SteelOverwrites = "Steel Frame Design Overwrites - ", CompositeBeamOverwrites = "Composite Beam Design Overwrites - ", CompositeColumnOverwrites = "Composite Column Design Overwrites - ";
 
     static DesignOverwrite Named(string key, OverwriteType type = OverwriteType.Number, OverwriteForm form = OverwriteForm.Turned, string? field = null, bool proven = true, params string[] list) =>
