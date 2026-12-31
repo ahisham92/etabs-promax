@@ -1,6 +1,7 @@
 using System.Globalization;
 using CsiProMax.E2k;
 using CsiProMax.Model;
+using static CsiProMax.ProgramFiles.RecordLayouts;
 
 namespace CsiProMax.ProgramFiles;
 
@@ -10,7 +11,7 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 static class SapRecords
 {
-    const string Fire = "FRAME FIREPROOFING ASSIGNMENTS", Work = "NAMED SETS - VIRTUAL WORK", Displacements = "STEEL FRAME DESIGN LATERAL DISPLACEMENT TARGETS", Periods = "STEEL FRAME DESIGN TIME PERIOD TARGETS", Joints = "JOINT COORDINATES";
+    const string Fire = "FRAME FIREPROOFING ASSIGNMENTS", Work = "NAMED SETS - VIRTUAL WORK", Displacements = "STEEL FRAME DESIGN LATERAL DISPLACEMENT TARGETS", Periods = "STEEL FRAME DESIGN TIME PERIOD TARGETS", Joints = "JOINT COORDINATES", Requests = "AREA DESIGN REQUESTS";
     static readonly (long Number, string Word)[] FireTypes = [(1, "Sprayed (Auto Perimeter)"), (2, "Sprayed (User Perimeter)"), (3, "Concrete Encased")];
     static readonly string[] Target = ["TargetGX", "TargetGY", "TargetGZ"], Original = ["OriginalGX", "OriginalGY", "OriginalGZ"];
     static readonly string[] Global = ["TargetCase", "TargetStage", "TargetSF", "SModeCase", "SModeNumber", "SModeDispl", "ModCSys", "ModDirX", "ModDirY", "ModDirZ"];
@@ -19,8 +20,9 @@ static class SapRecords
     public sealed record Geometry(int Kind, Dictionary<string, string> Values, Dictionary<string, double[]> Places);
 
     /// <summary>The rows that go into the file.</summary>
-    public sealed record Content(List<Dictionary<string, string>> Fire, List<Dictionary<string, string>> Work, Geometry Shape, List<SapSets.Set> Sets, Dictionary<string, (double Length, double Start)> Advanced, List<Dictionary<string, string>> Targets)
+    public sealed record Content(List<Dictionary<string, string>> Fire, List<Dictionary<string, string>> Work, Geometry Shape, List<SapSets.Set> Sets, Dictionary<string, (double Length, double Start)> Advanced, List<Dictionary<string, string>> Targets, List<DesignChoices.ShellRequest> Requests)
     {
+        public string RequestText => DesignChoices.Said(Requests);
         public string TargetText => Text(Targets);
         static string Text(IEnumerable<Dictionary<string, string>> rows) => string.Join("\n", rows.Select(r => string.Join("|", r.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + Plain(x.Value)))).Order(StringComparer.Ordinal));
         static string Plain(string v) => E2kText.TryNumber(v, out var n) ? Math.Round(n, 9).ToString("G9", CultureInfo.InvariantCulture) : v;
@@ -75,6 +77,19 @@ static class SapRecords
         targets.AddRange(Rows(Periods, r => Value(r, "Period") > 0 && Value(r, "ModeNum") >= 1 && cases.Contains(At(r, "ModalCase"))));
         foreach (var r in targets) Usual(r, ("Active", "Yes"));
 
+        // Define Design Requests of concrete shell design: SAP2000's table has a row for each group and combination of a request, the longer list going on alone; the notes
+        // are the Engine's own column. SAP2000 26's record has them (NPQ8's R1, 2026-12-31); an older file has no such list, so there they stay beside it.
+        List<DesignChoices.ShellRequest> requests = [];
+        if ((tables.GetValueOrDefault("PROGRAM CONTROL")?.FirstOrDefault()?.GetValueOrDefault("Version") ?? "").Split('.')[0] is var major && (!int.TryParse(major, out var release) || release >= 26))
+        {
+            var (groups, combos) = (Names("GROUPS 1 - DEFINITIONS", "GroupName"), Names("COMBINATION DEFINITIONS", "ComboName"));
+            foreach (var g in Rows(Requests, r => At(r, "Request").Length > 0).GroupBy(r => At(r, "Request")))
+            {
+                List<string> Of(string field, HashSet<string> there) => [.. g.Select(r => At(r, field)).Where(n => n.Length > 0).Select(n => there.FirstOrDefault(t => t.Equals(n, StringComparison.OrdinalIgnoreCase)) ?? (n.Equals("ALL", StringComparison.OrdinalIgnoreCase) ? "ALL" : "")).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)];
+                requests.Add(new(g.Key, g.Select(r => At(r, "Notes")).FirstOrDefault(n => n.Length > 0) ?? "", Of("Group", groups), Of("LoadCombo", combos)));
+            }
+        }
+
         var works = work.Select(r => At(r, "VWNamedSet")).ToHashSet(StringComparer.Ordinal);
         var known = new Dictionary<(string, string), HashSet<string>>();
         var sets = SapSets.Split(kept, gone, (table, field) => table == Work ? works : known.TryGetValue((table, field), out var n) ? n : known[(table, field)] = field.Split('@') is [var key, var type] ? Typed(table, key, type) : Names(table, field));
@@ -105,7 +120,7 @@ static class SapRecords
             if (kind != 2 && original is not null && target is not null && original.Zip(target).Any(x => Math.Abs(x.First - x.Second) > 1e-8)) gone.ExceptWith(items.Where(k => Original.Contains(k.Field)));
         }
         if (!stage) values.Remove("TargetStage");
-        return (kept.Where(k => !gone.Contains(k)).ToList(), new(fire, work, new(kind, values, places), sets, advanced, targets));
+        return (kept.Where(k => !gone.Contains(k)).ToList(), new(fire, work, new(kind, values, places), sets, advanced, targets, requests));
     }
 
     /// <summary>The steps that bring the file's records to these, and what must follow every other change (their places in the lists of frames, patterns and cases).</summary>
@@ -122,6 +137,7 @@ static class SapRecords
         }
         One(now.Advanced.Count == 0 ? "no advanced nonprismatic parameters on any frame" : $"nonprismatic parameters of frame{(now.Advanced.Count == 1 ? "" : "s")} {string.Join(", ", now.Advanced.Keys.Take(8))}{(now.Advanced.Count > 8 ? " and more" : "")}", was.AdvancedText != now.AdvancedText, now.Advanced.Count > 0, e => e.PutAdvanced(now.Advanced));
         One(now.Targets.Count == 0 ? "no steel design target" : $"steel design targets {string.Join(", ", now.Targets.Select(TargetSaid))}", was.TargetText != now.TargetText, now.Targets.Count > 0, e => e.PutDesignTargets(now.Targets));
+        One(now.Requests.Count == 0 ? "no concrete shell design request" : $"concrete shell design requests {string.Join(", ", now.Requests.Select(r => r.Name))}", was.RequestText != now.RequestText, now.Requests.Count > 0, e => e.PutShellRequests(now.Requests));
         One(now.Shape.Kind switch { 1 => $"undeformed geometry for the target displacement of {now.Shape.Values["TargetCase"]}", 2 => $"undeformed geometry in the shape of a mode of {now.Shape.Values["SModeCase"]}", _ => now.Shape.Places.Count > 0 ? "target joint positions" : "the original undeformed geometry" },
             was.ShapeText != now.ShapeText, now.Shape.Kind != 0 || now.Shape.Places.Count > 0, e => e.PutUndeformedGeometry(now.Shape));
         return (steps, after);
@@ -144,6 +160,7 @@ static class SapRecords
         if (got.Sets.Count > asked.Sets.Count) yield return $"the file has {got.Sets.Count - asked.Sets.Count} more named sets";
         if (asked.AdvancedText != got.AdvancedText) yield return "the nonprismatic parameters of the frames came back otherwise";
         if (asked.TargetText != got.TargetText) yield return "the steel design targets came back otherwise";
+        if (asked.RequestText != got.RequestText) yield return "the concrete shell design requests came back otherwise";
         var (s, t) = (asked.Shape, got.Shape);
         if (s.Kind != t.Kind || s.Places.Any(p => !(t.Places.TryGetValue(p.Key, out var place) ? p.Value.Zip(place).All(x => Math.Abs(x.First - x.Second) <= 1e-6) : s.Kind == 0))) yield return "the undeformed geometry came back otherwise";
     }
@@ -176,6 +193,14 @@ static class SapRecords
             Add(Displacements, ("StaticCase", Name("LoadCases", t.Field("Case")!.Number)), ("PointObj", Name("Points", t.Field("Point")!.Number)), ("MaxDispl", E2kText.Number(t.Field("Displacement")!.Double)), ("Active", Yes(t.Field("Active"))));
         foreach (var t in root.Field("PeriodTargets")?.Items ?? [])
             Add(Periods, ("ModalCase", Name("LoadCases", t.Field("Case")!.Number)), ("ModeNum", t.Field("Mode")!.Number.ToString(CultureInfo.InvariantCulture)), ("Period", E2kText.Number(t.Field("Period")!.Double)), ("Active", Yes(t.Field("Active"))));
+        foreach (var q in root.Field("ConcreteShellACI")?.Field("DesignRequests")?.Items ?? [])
+            if (q.Field("Data") is { } data)
+            {
+                var groups = (data.Field("Groups")?.Items ?? []).Select(g => Name("Groups", g.Number)).ToList();
+                var combos = (data.Field("CasesAndCombos")?.Items ?? []).Select(c => Name("Combinations", c.Field("Combo")!.Number)).ToList();
+                for (var i = 0; i < Math.Max(1, Math.Max(groups.Count, combos.Count)); i++)
+                    Add(Requests, ("Request", q.Field("Name")!.Text), ("Group", groups.ElementAtOrDefault(i)), ("LoadCombo", combos.ElementAtOrDefault(i)), ("Notes", i == 0 ? q.Field("Notes")!.Text : null));
+            }
         foreach (var kind in SapSets.Kinds)
             foreach (var v in SapSets.ListOf(root, kind)?.Items ?? [])
                 if (!had.Contains((kind.Tables[0], v.Field("Name")!.Text)) && SapSets.Read(root, kind, v) is { } set)
@@ -268,11 +293,37 @@ public sealed partial class SdbEdits
             if (period) { t.Field("Mode")!.Number = (long)D("ModeNum"); SetDouble(t.Field("Period")!, D("Period")); }
             else { t.Field("Point")!.Number = PlaceOf(joints, S("PointObj"), "joint"); SetDouble(t.Field("Displacement")!, D("MaxDispl")); }
             t.Field("Active")!.Number = S("Active").Equals("No", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
-            if (t.Field("Active")!.Number == 0) NotProven("a steel design target that is not Active");
             (period ? periods : displacements).Add(t);
         }
         foreach (var (name, list) in new[] { ("DisplacementTargets", displacements), ("PeriodTargets", periods) })
             Fill(root.Field(name) ?? throw NoTemplate("the steel design targets"), list);
+    }
+
+    /// <summary>The design requests of the concrete shells: a name, notes, groups and combinations by their place, each combination with the request's own place in the list
+    /// (NPQ8's R1 with one and with two of them, 2026-12-31). A request that stays keeps what else its record holds.</summary>
+    internal void PutShellRequests(List<DesignChoices.ShellRequest> requests)
+    {
+        Unlocked();
+        var holder = root.Field("ConcreteShellACI")?.Field("DesignRequests") ?? throw NoTemplate("the concrete shell design requests");
+        var (groups, combos) = (List("Groups"), List("Combinations"));
+        static Value Whole(long n, string? name = null) => new() { Kind = Kind.Int32, Name = name, Number = n };
+        static Value Words(string name, string text) => new() { Kind = Kind.Text, Name = name, Bytes = System.Text.Encoding.UTF8.GetBytes(text) };
+        static Value Row(string name, List<Value> items) { var l = new Value { Kind = Kind.List, Name = name }; Fill(l, items); return l; }
+        static Value Record(string cls, string? name, params Value[] items) => new() { Kind = Kind.Record, Class = cls, Name = name, Format = 1, Items = [.. items] };
+        var had = (holder.Items ?? []).Where(r => r.Field("Name") is not null).GroupBy(r => r.Field("Name")!.Text).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        List<Value> made = [];
+        foreach (var r in requests)
+        {
+            var q = had.GetValueOrDefault(r.Name) ?? Record("ConcreteShellDesignRequest", null, new Value { Kind = Kind.Byte, Number = 1 }, Words("Name", r.Name), Words("Notes", ""), new Value { Kind = Kind.Raw, Bytes = new byte[15] },
+                Record("ConcreteShellDesignRequestData", "Data", Words("Guid", Guid.NewGuid().ToString()), new Value { Kind = Kind.Byte }, Row("Groups", []), Row("CasesAndCombos", [])));
+            SetText(q.Field("Notes")!, r.Notes);
+            var data = q.Field("Data")!;
+            var at = made.Count + 1;
+            Fill(data.Field("Groups")!, [.. r.Groups.Select(g => Whole(PlaceOf(groups, g, "group")))]);
+            Fill(data.Field("CasesAndCombos")!, [.. r.Combos.Select(c => Record("S_CaseAndCombos", null, Whole(PlaceOf(combos, c, "combination"), "Combo"), Whole(1), Whole(at)))]);
+            made.Add(q);
+        }
+        Fill(holder, made);
     }
 
     /// <summary>The virtual work named sets (MD's named-sets, 2026-12-31).</summary>
@@ -341,7 +392,6 @@ public sealed partial class SdbEdits
         {
             SetText(g.Field("TargetCase")!, S("TargetCase") ?? "");
             g.Field("TargetStage")!.Number = S("TargetStage") is { } stage ? int.Parse(stage, CultureInfo.InvariantCulture) : -1;
-            if (S("TargetStage") is not null) NotProven($"the stage or step of {S("TargetCase")} in Modify Undeformed Geometry");
             SetDouble(g.Field("TargetSF")!, D("TargetSF"));
         }
         else

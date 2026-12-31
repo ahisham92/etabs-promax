@@ -634,10 +634,10 @@ Test("design: results ETABS has not confirmed yet say \"not proven\", the others
     Equal("", Not("Story Drifts"), "a large model with no design");
     Equal("Punching Shear", string.Join("; ", DesignResults.NotProven(CsiProgram.Safe, ["Concrete Slab Design - Punching Shear Data", "Joint Reactions"])), "SAFE's design results are all still to be compared");
     Equal("", Not("Shear Wall Pier Design Summary - ACI 530-11 Masonry", "Shear Wall Spandrel Design Summary - AISC 360-22 Comp", "Composite Column Encased Summary - AISC 360-16", "Concrete Shell Summary - Eurocode 2-2004"), "compared on 2026-12-30");
-    // SAP2000's columns and frames were compared with its own rows; its beams, joints, shells and the like had no row in any model of ours.
+    // Every kind of SAP2000 design was compared with its own rows (2026-12-24 and 2026-12-31).
     string Sap(params string[] tables) => string.Join("; ", DesignResults.NotProven(CsiProgram.Sap2000, tables));
     Equal("", Sap("Concrete Design 1 - Column Summary Data - ACI 318-19", "Steel Design 1 - Summary Data - AISC 360-16", "Aluminum Design 1 - Summary Data - AA 2015"), "SAP2000's compared designs");
-    Equal("Concrete Frame Design of beams; Concrete Shell Design", Sap("Concrete Design 2 - Beam Summary Data - ACI 318-19", "Concrete Shell Design 1 - Envelope Data - Eurocode 2-2004"), "SAP2000's not seen yet");
+    Equal("", Sap("Concrete Design 2 - Beam Summary Data - ACI 318-19", "Concrete Design 3 - Joint Summary Data - ACI 318-19", "Concrete Design 4 - Serviceability Summary Data - Eurocode 2-2004", "Steel Design 6 - Beam/Column Ratios - AISC 360-16", "Concrete Shell Design 1 - Summary Data - Eurocode 2-2004"), "SAP2000's beams, joints, crack widths, ratios and shells");
     var e = new MemoryEtabs();
     e.ResultTables["Steel Connection Design Summary - AISC 360-16"] = new(["Story", "Label", "PMMRatio"], [["S1", "C1", "0.5"]]);
     var built = Pack.Build(e, [], [], [], null, null);

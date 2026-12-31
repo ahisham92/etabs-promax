@@ -356,6 +356,54 @@ static class SdbDesignTests
                 That(kind == 1 ? t.Field("Displacement")!.Double is > 0.01729 and < 0.0174 : t.Field("Period")!.Double == 0.73, "value of " + kind);
             }
         });
+        // Define Design Requests of concrete shell design (NPQ8's R1, SAP2000 26.3, 2026-12-31): its table's rows make one request each, and the notes, which that table has not,
+        // go into the file and never into a table SAP2000 reads.
+        yield return ("sdb design: a shell design request's rows are one request, and its notes stay out of SAP2000's table", () =>
+        {
+            const string table = "AREA DESIGN REQUESTS";
+            Dictionary<string, List<Dictionary<string, string>>> Made(string version) => new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["PROGRAM CONTROL"] = [new() { ["Version"] = version }], ["GROUPS 1 - DEFINITIONS"] = [new() { ["GroupName"] = "QG0" }, new() { ["GroupName"] = "QG1" }], ["COMBINATION DEFINITIONS"] = [new() { ["ComboName"] = "ULT" }],
+                [table] = [new() { ["Request"] = "QR2", ["Group"] = "QG1", ["LoadCombo"] = "ULT", ["Notes"] = "note one" }, new() { ["Request"] = "QR2", ["Group"] = "QG0", ["LoadCombo"] = "gone" }],
+            };
+            var t = Made("26.3.0");
+            That(SapKept.ForTheRun(t).Count == 0, "SAP2000 26's file has a place for them, so nothing goes through the table");
+            t = Made("24.0.0");
+            That(SapKept.ForTheRun(t).Count == 7, "an older file has no list for them: " + SapKept.ForTheRun(Made("24.0.0")).Count);
+            const string text = "TABLE:  \"AREA DESIGN REQUESTS\"\r\n   Request=QR2   Group=QG1   LoadCombo=ULT   Notes=\"note one\"\r\n \r\nTABLE:  \"X\"\r\n   A=1   Notes=kept\r\n";
+            That(CsiProMax.S2k.S2kWriter.ForProgram(text) == text.Replace("   Notes=\"note one\"", ""), "the notes in the program's table");
+        });
+        // CPM_SAP_REQUESTS = the folder of NPQ8's saves (R1-requests-0, -1 and -2, npq8-b.zip).
+        if (Environment.GetEnvironmentVariable("CPM_SAP_REQUESTS") is { Length: > 0 } requestFolder)
+            yield return ("sdb design requests: written as SAP2000 saved them, changed, renamed with their group and combination, and taken away (real files)", () =>
+            {
+                const string R = "AREA DESIGN REQUESTS";
+                string One(int n) => Path.Combine(requestFolder, $"R1-requests-{n}.sdb");
+                static string Text(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("; ", (t.GetValueOrDefault(R) ?? []).Select(r => string.Join(" ", r.Select(k => k.Key + "=" + k.Value))));
+                static string Whole(Value v) => v.Name == "Guid" ? "" : $"{v.Kind} {v.Number} {Convert.ToHexString(v.Bytes ?? [])} [{string.Join(",", (v.Items ?? []).Select(Whole))}]";
+                static string Records(string f) => Whole(ProgramModel.ReadOnly(ProgramFile.Read(File.ReadAllBytes(f))).Section(1).Field("ConcreteShellACI")!);
+                const string two = "Request=QR1 Group=QG0 LoadCombo=ULT; Request=QR2 Group=QG1 LoadCombo=ult 2; Request=QR2 Group=QG0 LoadCombo=SERV";
+                That(Text(Rows(One(0))) == "" && Text(Rows(One(1))) == "Request=QR1 Group=QG0 LoadCombo=ULT" && Text(Rows(One(2))) == two, "read: " + Text(Rows(One(2))));
+                var folder = Directory.CreateTempSubdirectory("cpm-requests").FullName;
+                try
+                {
+                    string At(string n) => Path.Combine(folder, n + ".sdb");
+                    void Save(string from, string to, Action<Dictionary<string, List<Dictionary<string, string>>>> change, string want)
+                    {
+                        var t = Rows(from); change(t);
+                        var saved = SdbSave.Save(from, t, At(to));
+                        That(saved.Written && Text(Rows(At(to))) == want && !File.Exists(SapKept.FileFor(At(to))), to + ": " + string.Join("; ", saved.Refused.Concat(saved.Edits)) + " | " + (saved.Written ? Text(Rows(At(to))) : ""));
+                    }
+                    Save(One(0), "one", t => t[R] = Rows(One(1))[R], "Request=QR1 Group=QG0 LoadCombo=ULT");
+                    That(Records(At("one")) == Records(One(1)), "not SAP2000's own record: " + Records(At("one")) + " / " + Records(One(1)));
+                    Save(One(0), "two", t => t[R] = Rows(One(2))[R], two);
+                    Save(At("two"), "notes", t => t[R][1]["Notes"] = "note one", two.Replace("ult 2;", "ult 2 Notes=note one;"));
+                    Save(At("notes"), "less", t => t[R].RemoveAll(r => r["Request"] == "QR1"), "Request=QR2 Group=QG1 LoadCombo=ult 2 Notes=note one; Request=QR2 Group=QG0 LoadCombo=SERV");
+                    Save(At("less"), "none", t => t.Remove(R), "");
+                    That(Records(At("none")) == Records(One(0)), "not as a file without any");
+                }
+                finally { Directory.Delete(folder, true); }
+            });
         // SAP2000's Chinese 2010 concrete has one word for the column design procedure (its exports of 2026-12-31): shown as SAP2000 shows it, with nothing to keep or to send.
         yield return ("sdb design: a choice of one word is shown and neither kept nor sent", () =>
         {
