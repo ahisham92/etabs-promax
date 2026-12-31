@@ -135,6 +135,9 @@ static class WindowSpeed
       await step("Edit", () => hmRun("set_section", {frames: [name], section: other}), () => now() === other);
       await step("Undo", () => hmRun("undo"), () => now() === was);
       await step("Redo", () => hmRun("redo"), () => now() === other);
+      await step("Edit back", () => hmRun("set_section", {frames: [name], section: was}), () => now() === was);
+      await step("Edit again", () => hmRun("set_section", {frames: [name], section: other}), () => now() === other);
+      await hmRun("undo"); await hmRun("undo"); await wait(700);
       const x0 = f.a[0], at = () => (frames.find(x => x.name === name) || {a: [x0]}).a[0], count = frames.length;
       await step("Delete a frame", () => hmRun("delete_objects", {frames: [name]}), () => frames.length < count);
       await step("Undo the delete", () => hmRun("undo"), () => frames.length === count);
