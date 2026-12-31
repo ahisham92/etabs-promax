@@ -302,6 +302,34 @@ public static class DesignResults
         catch (EtabsException ex) { notes.Add($"The API could not {what} ({ex.Message})."); return null; }
     }
 
+    // ---- steel connections: in the program's saved model only ----
+
+    /// <summary>
+    /// The steel connection design's results as one table, from the model file the program saved: it gives them in no table and no API
+    /// call (ConnectionResults, 2026-12-31). The beam's own name comes from a design table already read, by its story and label.
+    /// Null when the file holds none, which is so until the model is saved after that design.
+    /// </summary>
+    public static (string Name, TableData Data)? Connections(CsiProgram program, string modelFile, JsonObject tables)
+    {
+        if (program.Key != CsiProgram.Etabs.Key || !modelFile.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) || !File.Exists(modelFile)) return null;
+        List<ProgramFiles.ConnectionResult> read;
+        try { read = ProgramFiles.ConnectionResults.Read(modelFile); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
+        if (read.Count == 0) return null;
+        var names = new Dictionary<(string, string), string>();
+        foreach (var (table, node) in tables)
+        {
+            if (FamilyOf(table) is null || node?["fields"] is not JsonArray f || node["rows"] is not JsonArray rows) continue;
+            var fields = f.Select(x => x?.ToString() ?? "").ToList();
+            var (story, label, unique) = (Col(fields, "Story"), Col(fields, "Label"), Col(fields, "UniqueName", "Unique Name"));
+            if (story < 0 || label < 0 || unique < 0) continue;
+            foreach (var r in rows) names.TryAdd((r![story]?.ToString() ?? "", r[label]?.ToString() ?? ""), r[unique]?.ToString() ?? "");
+        }
+        return ("Steel Connection Design Summary (from the saved model)", new TableData(
+            ["Story", "Label", "UniqueName", "Connection", "End", "Between", "Connection Type", "Design Type", "Fastener", "Bolt Size", "D/C Ratio"],
+            read.Select(c => new[] { c.Story, c.Member, names.GetValueOrDefault((c.Story, c.Member), ""), c.Name, c.End, c.Between, c.Type, c.DesignType, c.Fastener, c.BoltSize, N(c.Ratio) }).ToList()));
+    }
+
     // ---- running the design ----
 
     private static readonly (string Kind, string Api, string Menu)[] Designs =
@@ -316,6 +344,8 @@ public static class DesignResults
         ("slab", "DesignConcreteSlab", "Design > Concrete Slab Design > Start Design"), // no "/Check" there (picture of ETABS 23.2's own menu, 2026-12-14)
         // ETABS 23.2's own Concrete Shell Design submenu, whose result is the table "Concrete Shell Summary" (Ahmed 2026-12-30: every design). The item's words are from ETABS Ultimate's own menu (2026-12-30).
         ("shell", "", "Design > Concrete Shell Design > Start Concrete Shell Design"),
+        // After the steel frame design, which it needs: grey until then, and in a model with no steel connection (ETABS 23.2, 2026-12-31).
+        ("connection", "", "Design > Steel Connection Design > Start Design/Check"),
     ];
 
     /// <summary>
@@ -351,6 +381,7 @@ public static class DesignResults
             if (outcome.StartsWith("no api; ", StringComparison.Ordinal) && outcome.EndsWith("is greyed out", StringComparison.Ordinal)) outcome = "nothing";
             // An ETABS with no Concrete Shell Design menu (before 23, or a smaller licence level) has nothing of it to design.
             if (kind == "shell" && outcome.Contains("the menu has no \"Concrete Shell Design\"", StringComparison.Ordinal)) outcome = "nothing";
+            if (kind == "connection" && outcome.Contains("the menu has no \"Steel Connection Design\"", StringComparison.Ordinal)) outcome = "nothing";
             if (outcome == "ran") ran.Add(kind);
             else if (outcome == "nothing") nothing.Add(new JsonObject { ["kind"] = kind, ["note"] = kind == "shell"
                 ? $"{e.Program.Name} did not design (its Start is grey: the model has no design request). Add one in Design > Concrete Shell Design > Define Design Requests in the Engine or there (a group and its strength combinations), then run it again."
