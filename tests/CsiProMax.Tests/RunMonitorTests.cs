@@ -1009,10 +1009,10 @@ static class RunMonitorTests
             Check(e1.Count == 4 && e1[0][3] == "Max" && e1[0][5] == "11" && e1[1][3] == "Min" && e1[1][5] == "9", "a spectrum plus or minus: " + string.Join(" | ", e1.Select(r => string.Join(",", r))));
             Check(notes.Count == 1 && notes[0].Contains("BAD") && notes[0].Contains("NONE"), "a combination not built is said: " + string.Join(" / ", notes));
             var program = new TableData(["Story", "OutputCase", "CaseType", "StepType", "Location", "P", "VX"], [["L2", "U1", "Combination", "", "Top", "20", "-0.4"], ["L2", "U1", "Combination", "", "Bottom", "33.6", "-0.8"]]);
-            var (diff, scale, _, rows) = Combos.CompareRows(all.Fields, u1, program);
+            var (diff, scale, _, rows, _) = Combos.CompareRows(all.Fields, u1, program);
             Check(rows == 2 && Combos.Same(diff, scale), $"the same as the program's: {diff} of {scale}");
             var wrong = new TableData(program.Fields, [["L2", "U1", "Combination", "", "Top", "21", "-0.4"]]);
-            var (d2, s2, field, _) = Combos.CompareRows(all.Fields, u1, wrong);
+            var (d2, s2, field, _, _) = Combos.CompareRows(all.Fields, u1, wrong);
             Check(!Combos.Same(d2, s2) && field == "P", "a difference is found: " + field);
             var pack = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
             Check(pack.Contains("Combos.CheckTables(window.Link, built.Content"), "the run checks them against the program");
@@ -1050,7 +1050,7 @@ static class RunMonitorTests
             var c = Combos.WithCombos(sapCut, defs, ["U1"], notes, "Section Cut Forces - Analysis").Rows.Single(r => r[1] == "U1");
             Check(c[6] == "7.6" && c[9] == "1" && c[8] == "2", "section cut forces added, its axes kept: " + string.Join(",", c));
             var program = new TableData(sapCut.Fields, [["SC1", "U1", "Combination", "", "", "", "7.6", "2.8", "2", "1"]]);
-            var (diff, scale, _, rows) = Combos.CompareRows(sapCut.Fields, [c], program);
+            var (diff, scale, _, rows, _) = Combos.CompareRows(sapCut.Fields, [c], program);
             Check(rows == 1 && Combos.Same(diff, scale), $"the same as SAP2000's: {diff} of {scale}");
         });
         yield return ("results: a table read a few load cases at a time keeps each value under its own column (Diaphragm Forces of the large timed run, 2026-12-23)", () =>

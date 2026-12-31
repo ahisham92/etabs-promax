@@ -135,13 +135,15 @@ internal static class ResultsCheck
     }
 
     /// <summary>A sum table's rows for the load cases with every combination of the model built from them, named in the manifest as built.</summary>
-    private static JsonObject WithCombos(ICsiLink e, string name, JsonObject table, IReadOnlyDictionary<string, Combos.Def> defs, JsonObject manifest, List<string> notes)
+    private static JsonObject WithCombos(ICsiLink e, string name, JsonObject table, IReadOnlyDictionary<string, Combos.Def> defs, JsonObject manifest, List<string> notes, IReadOnlyCollection<string>? none = null)
     {
         static string[] Texts(JsonNode? row) => (row as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray();
-        var data = Combos.WithCombos(new TableData(Texts(table["fields"]), (table["rows"] as JsonArray ?? []).Select(Texts).ToList()), defs, e.Combos(), notes, name);
+        var data = Combos.WithCombos(new TableData(Texts(table["fields"]), (table["rows"] as JsonArray ?? []).Select(Texts).ToList()), defs, e.Combos(), notes, name, none);
         if (manifest["combinations_built"] is not JsonArray built) manifest["combinations_built"] = built = [];
         if (!Names(built).Contains(name)) built.Add((JsonNode)name);
-        return Pack.TableJson(name, data, int.MaxValue, notes, null);
+        var whole = Pack.TableJson(name, data, int.MaxValue, notes, null);
+        if (none is { Count: > 0 }) whole["no_rows"] = new JsonArray(none.Select(c => (JsonNode)c).ToArray());
+        return whole;
     }
 
     /// <summary>
@@ -153,10 +155,15 @@ internal static class ResultsCheck
     {
         if (content["manifest"] is not JsonObject manifest || content["tables"] is not JsonObject tables || manifest["notes"] is not JsonArray said) return [];
         var done = new List<string>();
+        var ran = new HashSet<string>(StringComparer.Ordinal);
+        if (tables["Base Reactions"] is JsonObject bases && (bases["fields"] as JsonArray ?? []).Select(f => f?.ToString()).ToList().IndexOf("OutputCase") is var case0 && case0 >= 0)
+            foreach (var r in bases["rows"] as JsonArray ?? []) ran.Add(r?[case0]?.ToString() ?? "");
         foreach (var name in tables.Select(t => t.Key).Where(Combos.IsSumTable).ToList())
         {
             var cut = said.Where(n => n?.ToString() is { } s && s.StartsWith($"'{name}' was read for ", StringComparison.Ordinal)).ToList();
-            if (cut.Count == 0 || tables[name] is not JsonObject table || table["left_out"] is not null) continue;
+            // Or its combinations were not all built: a load case the program lists nothing for looks like one not read until it is asked for.
+            var unbuilt = said.Where(n => n?.ToString() is { } s && s.StartsWith($"'{name}': ", StringComparison.Ordinal) && (s.Contains(" combinations not built ", StringComparison.Ordinal) || s.Contains(" combinations left out,", StringComparison.Ordinal))).ToList();
+            if (cut.Count + unbuilt.Count == 0 || tables[name] is not JsonObject table || table["left_out"] is not null) continue;
             var fields = (table["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList();
             int oc = fields.IndexOf("OutputCase"), ct = fields.IndexOf("CaseType");
             if (oc < 0 || ct < 0) continue;
@@ -172,6 +179,7 @@ internal static class ResultsCheck
             all.Add(new TableData(fields, rows));
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var read = 0;
+            var none = new List<string>();
             // One read session for them all: else the program is asked for its list of tables again before each of the calls.
             using var session = PackSession.Start(e);
             for (; read < left.Count && watch.Elapsed < LeftMost; read += LeftAtOnce)
@@ -182,13 +190,16 @@ internal static class ResultsCheck
                 catch (EtabsException ex) { notes.Add($"'{name}' could not be read for more load cases ({ex.Message})."); break; }
                 if (got[name] is not JsonObject more) break; // why not is in the notes
                 if (more["rows"] is JsonArray { Count: > 0 } some) all.Add(new TableData((more["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList(), some.Select(r => (r as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray()).ToList()));
+                if (ComEtabs.TakeCuts() is { Count: > 0 } cuts) { notes.AddRange(cuts); break; }
+                var came = all.Whole() is var now && now.Fields.ToList().IndexOf("OutputCase") is var col ? now.Rows.Select(r => r[col]).ToHashSet(StringComparer.Ordinal) : [];
+                // One that ran (it has base reactions) and gives no row has no load.
+                none.AddRange(left.Skip(read).Take(LeftAtOnce).Where(c => !came.Contains(c) && ran.Contains(c)));
             }
             if (read == 0) { foreach (var n in notes) said.Add((JsonNode)n); continue; }
-            foreach (var n in cut) said.Remove(n);
-            notes.AddRange(ComEtabs.TakeCuts());
+            foreach (var n in cut.Concat(unbuilt)) said.Remove(n);
             if (left.Skip(read).ToList() is { Count: > 0 } not)
                 notes.Add($"'{name}' was read for {have.Count + left.Count - not.Count} of {have.Count + left.Count} load cases; left out: {string.Join(", ", not.Take(12))}{(not.Count > 12 ? $" and {not.Count - 12} more" : "")}. Open it in {e.Program.Name} for those.");
-            tables[name] = WithCombos(e, name, Pack.TableJson(name, all.Whole(), int.MaxValue, notes, null), defs, manifest, notes);
+            tables[name] = WithCombos(e, name, Pack.TableJson(name, all.Whole(), int.MaxValue, notes, null), defs, manifest, notes, none);
             foreach (var n in notes) said.Add((JsonNode)n);
             done.Add(name);
         }
