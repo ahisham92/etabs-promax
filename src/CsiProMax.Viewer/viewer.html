@@ -4878,7 +4878,7 @@ function stepTip(undo) {
   const verb = undo ? "Undo" : "Redo", s = stepsOf(undo);
   return !s.length ? `${verb} (nothing to ${verb.toLowerCase()})` : `${verb} ${s[0]} (Ctrl+${undo ? "Z" : "Y"})` + (s.length > 1 ? `\n${s.length} steps: the arrow lists them, to ${verb.toLowerCase()} several at once` : "");
 }
-function stepList(undo, btn) {
+function undoListOpen(undo, btn) {
   const doc = btn.ownerDocument, win = doc.defaultView, verb = undo ? "Undo" : "Redo", steps = stepsOf(undo), r = btn.getBoundingClientRect();
   doc.querySelectorAll(".ddm").forEach(m => m.remove());
   const m = doc.createElement("div"); m.className = "ddm steps"; m.style.top = r.bottom + "px"; m.style.left = r.left + "px";
@@ -6580,7 +6580,7 @@ function ddOpen(key, from) {
   const find = (list, re) => { for (const i of list || []) { if (!i) continue; if (Array.isArray(i[1])) { if (re.test(i[0])) return i[1]; const r = find(i[1], re); if (r) return r; } } return null; };
   const m = menus();
   let items;
-  if (key.startsWith("steps:")) return stepList(key === "steps:undo", btn);
+  if (key.startsWith("steps:")) return undoListOpen(key === "steps:undo", btn);
   if (key === "loads") items = leaf(find(m.Display, /load assigns/i));
   else if (key === "deformed") items = [["Deformed Shape...", () => act("dlg:deformed"), !disp.size], ["Mode Shapes...", () => act("dlg:modes"), !modeCases().length], ["Animate", () => act("anim"), res.mode !== "deformed"]];
   else if (key.startsWith("des:")) {
