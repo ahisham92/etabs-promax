@@ -1575,7 +1575,7 @@ function fmt(v) { const a = Math.abs(v); return a === 0 ? "0" : a >= 1000 ? v.to
 // The instability checker's last answer and what of it is shown (its code is further down).
 const inst = {answer: null, cur: -1, show: false, busy: false, dlg: null, only: "all"};
 let P = null, frames = [], areas = [], stories = [], grids = {X: [], Y: []}, gridsGuessed = false, sizes = {}, slabT = {}, supports = [], points = [], tendons = [], dstrips = [], openings = [], slabLines = [];
-let supportOf = new Map(), ratio = new Map(), marks = {punching: [], soil: []}, pointXyz = new Map(), pointIdx = new Map(), disp = new Map(), dispSteps = new Map(), pointAt = new Map(), newComments = [], lit = null;
+let supportOf = new Map(), ratio = new Map(), marks = {punching: [], soil: []}, pointXyz = new Map(), pointIdx = new Map(), disp = new Map(), dispSteps = new Map(), pointAt = new Map(), jointOwn = new Map(), newComments = [], lit = null;
 // The units the views read out (the bottom-right units control); null: the model's own.
 const lenK = {m: 1, mm: 1000, cm: 100, in: 39.37008, ft: 3.28084}, forceK = {kn: 1, n: 1000, kip: 0.2248089, lb: 224.8089, tonf: 0.1019716, ton: 0.1019716, kgf: 101.9716};
 const sapUnitSets = [["lb", "in", "F"], ["lb", "ft", "F"], ["Kip", "in", "F"], ["Kip", "ft", "F"], ["KN", "mm", "C"], ["KN", "m", "C"], ["Kgf", "mm", "C"], ["Kgf", "m", "C"], ["N", "mm", "C"], ["N", "m", "C"], ["Tonf", "mm", "C"], ["Tonf", "m", "C"], ["KN", "cm", "C"], ["Kgf", "cm", "C"], ["N", "cm", "C"], ["Tonf", "cm", "C"]];
@@ -2063,6 +2063,7 @@ function load(pack, keep, moved) {
   pointIdx = new Map(points.map((p, i) => [String(p[0]), i]));
   pointAt = new Map(points.map(p => [key(p[1], p[2], p[3]), p[0]]));
   pointXyz = new Map(points.map(p => [String(p[0]), [p[1], p[2], p[3]]]));
+  jointOwn = new Map(points.filter(p => p[4]).map(p => [String(p[0]), p[4]])); // SAP2000's own joint names
   const idxAt = q => { const n = pointAt.get(key(q[0], q[1], q[2])); return n === undefined ? -1 : pointIdx.get(String(n)); };
   frames = (m.frames || []).map((f, i) => ({id: i + 1, type: "f", name: String(f[0]), kind: f[1], section: f[2], story: f[3], a: [f[4], f[5], f[6]], b: [f[7], f[8], f[9]]}));
   // SAP2000's cables, tendons and links (kept as its tables) drawn and picked as lines, marked with what they are.
@@ -4754,7 +4755,7 @@ function asgText(item, o, s) {
   const [k, , what] = item, x = s.x || {};
   if (what instanceof RegExp) return [Object.entries(x).filter(([w]) => what.test(w)).map(([w, v]) => w + "=" + v).join(" "), s.w && s.w[k]].filter(Boolean).join(" ");
   switch (what) {
-    case "label": return shortName(o.name);
+    case "label": return !o.type && jointOwn.get(String(o.name)) || shortName(o.name);
     case "uid": return s.uid ? String(s.uid) : uidOf(o.name);
     case "section": return o.section || "";
     case "mod": return modText(s.mod);
@@ -10014,7 +10015,7 @@ async function infoOpen(id, given) {
   // SAP2000's own form for an object of a live model.
   if (window.cpmLive && program === "sap2000") { const own = o.other ? await sapOtherInfo(o) : await sapObjectInfo(o); if (own) return own; }
   const U = infoUnits(), l = U.l, L = await liveData(o.name, o.type === "f" ? "frame" : "area"), now = (L && L.now) || null, sap = program === "sap2000";
-  const ends = o.type === "f" ? [o.a, o.b] : o.pts, names = ends.map(jointName);
+  const ends = o.type === "f" ? [o.a, o.b] : o.pts, names = ends.map(jointName).map(n => jointOwn.get(n) || n);
   const at = o.name.lastIndexOf("@"), label = at > 0 ? o.name.slice(0, at) : o.name, story = at > 0 ? o.name.slice(at + 1) : o.story || "";
   const mine = objectRows(o), loads = mine.filter(x => isLoadTable(x.t)), asgIn = mine.filter(x => !isLoadTable(x.t) && isAssignTable(x.t));
   const guidCol = x => col(x.t.fields, "GUID"), gx = mine.find(x => guidCol(x) >= 0), guid = gx ? String(gx.rows[0][guidCol(gx)] || "") : "";
@@ -18693,14 +18694,15 @@ async function sapSelForm(a) {
 function sapSelLabels() {
   const kinds = [["Joint", () => points.map(p => String(p[0]))], ["Frame", () => frames.filter(o => !o.other).map(o => etsLabel(o.name))], ["Cable", () => frames.filter(o => o.other === "cable").map(o => o.name)], ["Tendon", () => frames.filter(o => o.other === "tendon").map(o => o.name)],
     ["Area", () => areas.filter(o => !o.other).map(o => etsLabel(o.name))], ["Solid", () => [...new Set(areas.filter(o => o.other === "solid").map(o => o.name))]], ["Link", () => frames.filter(o => o.other === "link").map(o => o.name)]];
-  const labels = k => [...new Set(kinds.find(x => x[0] === k)[1]())].sort((x, y) => x.localeCompare(y, undefined, {numeric: true}));
+  const shown = (k, n) => k === "Joint" && jointOwn.get(n) || etsLabel(n);
+  const labels = k => [...new Set(kinds.find(x => x[0] === k)[1]())].sort((x, y) => shown(k, x).localeCompare(shown(k, y), undefined, {numeric: true}));
   const d = dialog("Select by Labels", `<fieldset><legend>Select This Type of Object</legend><div class="g2"><span>Object Type</span><select id="slT">${opts(kinds.map(k => k[0]), "Joint")}</select></div></fieldset>
     <fieldset><legend>Select Options</legend><label style="display:block"><input type="radio" name="slO" value="one" checked> Select a Single Object</label><label style="display:block"><input type="radio" name="slO" value="inc"> Select Multiple Objects by Specifying Increment</label><label style="display:block"><input type="radio" name="slO" value="list"> Select Multiple Objects from List</label></fieldset>
     <fieldset><legend id="slLg">Select This Object</legend><div id="slB"></div></fieldset><div style="text-align:center"><button id="slR">Reset Form to Default Values</button></div>`,
     [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 440, float: true});
   const mode = () => q(d, "input[name=slO]:checked").value;
   const paint = () => {
-    const l = labels(q(d, "#slT").value), m = mode(), two = l.map(n => [n, etsLabel(n)]), o = opts(two, l[0] || "");
+    const l = labels(q(d, "#slT").value), m = mode(), two = l.map(n => [n, shown(q(d, "#slT").value, n)]), o = opts(two, l[0] || "");
     q(d, "#slLg").textContent = m === "one" ? "Select This Object" : "Select These Objects";
     q(d, "#slB").innerHTML = m === "one" ? `<div class="g2"><span>Object Label</span><select id="slL">${o}</select></div>`
       : m === "inc" ? `<div class="g2"><span>First Label</span><select id="slA">${o}</select><span>Last Label</span><select id="slZ">${opts(two, l[l.length - 1] || "")}</select><span>Increment</span><input id="slI" type="number" min="1" step="1" value="1"></div>`

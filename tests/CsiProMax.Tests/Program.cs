@@ -1507,6 +1507,7 @@ foreach (var (name, body) in NumberBoxTests.All()) Test(name, body);
 foreach (var (name, body) in WindowsFollowTests.All()) Test(name, body);
 foreach (var (name, body) in EditSpeedTests.All()) Test(name, body);
 foreach (var (name, body) in WallAcceptanceTests.All()) Test(name, body);
+foreach (var (name, body) in SapJointNamesTests.All()) Test(name, body);
 foreach (var (name, body) in SafeUndoTests.All()) Test(name, body);
 foreach (var (name, body) in SafeRealFileTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20EdgeReleaseTests.All()) Test(name, body);

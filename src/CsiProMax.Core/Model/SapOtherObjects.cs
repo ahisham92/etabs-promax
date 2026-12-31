@@ -252,6 +252,17 @@ public static class SapOtherObjects
         at.Where(kv => Math.Abs(kv.Value[0] - p[0]) <= tolerance && Math.Abs(kv.Value[1] - p[1]) <= tolerance && Math.Abs(kv.Value[2] - p[2]) <= tolerance)
             .Select(kv => kv.Key).OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault();
 
+    /// <summary>SAP2000's own names of the joints of its file, asked by their place: the Engine numbers joints by their place in plan (2026-12-31).
+    /// "" where the file has no joint, and for the other programs.</summary>
+    public static Func<double, double, double, string> OwnJointNames(StructuralModel m)
+    {
+        if (m.Target != ProgramOptions.Sap2000) return (_, _, _) => "";
+        static (long, long, long) Key(double x, double y, double z) => ((long)Math.Round(x / 1e-3), (long)Math.Round(y / 1e-3), (long)Math.Round(z / 1e-3));
+        var names = new Dictionary<(long, long, long), string>();
+        foreach (var (name, p) in Joints(m).OrderBy(kv => kv.Key, StringComparer.Ordinal)) names.TryAdd(Key(p[0], p[1], p[2]), name);
+        return (x, y, z) => names.GetValueOrDefault(Key(x, y, z)) ?? "";
+    }
+
     /// <summary>Each kind's assignment of its property (the table and field SAP2000 26.3 writes), and where the properties are defined.</summary>
     public static (string Table, string Field, string Defined, string DefinedKey) Property(string kind) => kind switch
     {

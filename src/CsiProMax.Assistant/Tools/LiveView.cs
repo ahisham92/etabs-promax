@@ -89,6 +89,8 @@ public sealed class LiveView
         private bool _ready;
         private byte[]? _late;
         private List<PointRow> _points = [];
+        /// <summary>The points as they are sent: a SAP2000 joint has its own name after its place (Pack).</summary>
+        private List<(PointRow Point, string Own)> _named = [];
         private List<FrameRow> _frames = [];
         private List<AreaRow> _areas = [];
         private Drawing.AssignRows _beside = null!;
@@ -137,7 +139,12 @@ public sealed class LiveView
                     && (frames || _frames.Count == like!._frames.Count && !_frames.Where((f, i) => like._frames[i] is var g && !(f.X1 == g.X1 && f.Y1 == g.Y1 && f.Z1 == g.Z1 && f.X2 == g.X2 && f.Y2 == g.Y2 && f.Z2 == g.Z2)).Any())
                     && (areas || _areas.Count == like!._areas.Count && !_areas.Where((x, i) => !x.Corners.SequenceEqual(like._areas[i].Corners)).Any());
                 Parallel.Invoke(
-                    () => _points = stay ? like!._points : [.. link.Points()],
+                    () =>
+                    {
+                        _points = stay ? like!._points : [.. link.Points()];
+                        var own = SapOtherObjects.OwnJointNames(m);
+                        _named = _points.ConvertAll(p => (p, own(p.X, p.Y, p.Z) is { Length: > 0 } o && o != p.Name ? o : ""));
+                    },
                     () => _f = Rows(m.LineAssigns, like?._f, like, "LINE", x => (x.Label, x.Story), _beside.Of),
                     () => _a = Rows(m.AreaAssigns, like?._a, like, "AREA", x => (x.Label, x.Story), _beside.Of),
                     () => _j = Rows(m.PointAssigns, like?._j, like, "POINT", x => (x.Point, x.Story), _beside.Of));
@@ -189,7 +196,7 @@ public sealed class LiveView
                 w.WriteNumber("rev", link.Revision);
                 if (_manifest != was._manifest) { w.WritePropertyName("manifest"); w.WriteRawValue(_manifest, true); }
                 w.WriteStartObject("model");
-                Runs(w, "points", was._points, _points, (a, b) => a == b, p => { w.WriteStartArray(); w.WriteStringValue(p.Name); w.WriteNumberValue(R(p.X)); w.WriteNumberValue(R(p.Y)); w.WriteNumberValue(R(p.Z)); w.WriteEndArray(); });
+                Runs(w, "points", was._named, _named, (a, b) => a == b, x => { var p = x.Point; w.WriteStartArray(); w.WriteStringValue(p.Name); w.WriteNumberValue(R(p.X)); w.WriteNumberValue(R(p.Y)); w.WriteNumberValue(R(p.Z)); if (x.Own.Length > 0) w.WriteStringValue(x.Own); w.WriteEndArray(); });
                 Runs(w, "frames", was._frames, _frames, (a, b) => a == b, f =>
                 {
                     w.WriteStartArray(); w.WriteStringValue(f.Name); w.WriteStringValue(f.Kind); w.WriteStringValue(f.Section); w.WriteStringValue(f.Story);
