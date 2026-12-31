@@ -113,7 +113,14 @@ def main(folder, menus, check):
     for k, n in table.items():
         by_icon[n].append(k)
     lines = ',\n  '.join(json.dumps(n) + ': ' + json.dumps('|'.join(sorted(v)), ensure_ascii=False) for n, v in sorted(by_icon.items()))
-    script = 'const iconBars = ' + json.dumps(bars) + ';\nconst iconMenus = {\n  ' + lines + '\n};'
+    # The larger pictures, each with its own colours: the names inside one are its own, so two on one form don't mix.
+    pictures = {}
+    for k, i in rules.PICTURES.items():
+        t = open(os.path.join(folder, 'Resources', 'Templates', 'svg', i + '.svg'), encoding='utf-8').read()
+        t = re.sub(r'\s*\n\s*', '', re.sub(r'<!--.*?-->|<metadata>.*?</metadata>| (?:width|height)="[^"]*"(?=[^<]*viewBox)| xmlns:\w+="[^"]*"', '', t, flags=re.S))
+        n = 'cp' + str(len(pictures))
+        pictures[k] = re.sub(r'(url\(#|\bid="|href="#)', lambda m: m[1] + n + '-', t).strip()
+    script = 'const iconBars = ' + json.dumps(bars) + ';\nconst iconMenus = {\n  ' + lines + '\n};\nconst iconPictures = {\n  ' + ',\n  '.join(json.dumps(k) + ': ' + json.dumps(t) for k, t in pictures.items()) + '\n};'
     page = open(PAGE, encoding='utf-8', newline='').read()
     new = page
     for tag, a, b, text in (('sheet', '<!-- icons: made by tools/icons/bring.py -->', '<!-- icons end -->', sheet), ('table', '// icons: made by tools/icons/bring.py', '// icons end', script)):
@@ -122,7 +129,7 @@ def main(folder, menus, check):
     for p in said:
         n = len(said[p]['out'])
         print(f'{p}: {n - len(bare[p])} of {n} menu commands have an icon' + (': none for ' + '; '.join(bare[p]) if bare[p] else ''))
-    print(f'{len(bodies)} icons ({sum(1 for i in names if i[0] == "+")} drawn by own.py), {len(symbols) // 1024} KB; unused of own.py: {sorted(set(own) - {i[1:] for i in names if i[0] == "+"})}')
+    print(f'{len(bodies)} icons ({sum(1 for i in names if i[0] == "+")} drawn by own.py), {len(symbols) // 1024} KB, {len(pictures)} larger pictures; unused of own.py: {sorted(set(own) - {i[1:] for i in names if i[0] == "+"})}')
     if check:
         return 0 if new == page else 'viewer.html is not what the script writes'
     open(PAGE, 'w', encoding='utf-8', newline='').write(new)

@@ -79,3 +79,14 @@ BARS = dict(print='msFilePrintGraphics', alive='tsAutoRunAnalysis', hand='msView
     select='tsSelectObject', reshape='msDrawReshapeObject', dframe='tsDrawLineObjects', dqbeam='tsQuickDrawLineObjects', dqcol='msDrawQuickDrawColumns', dqsec='tsCreateSecondaryBeamsinRegion', dqbr='msDrawQuickDrawBraces', dfloor='tsDrawAreaObjects', drect='tsDrawRectangularAreaObjects', dqfloor='tsQuickDrawAreaObjects',
     dcirc='tsDrawAreaAroundSupportedPoint', dwallL='tsDrawWallObjects', dqwall='msDrawQuickDrawWalls', djoint='msDrawDrawPointObjects', dgrid='msEditGridData', sall='tsSelectAll', sps='tsGetPreviousSelection', sclr='msSelectClearSelection', sint='tsSelectIntersectingLine', snpt='tsGridIntersectionsandPoints',
     snends='tsLineEndsandMidpoints', snline='tsLinesandEdges', sninter='tsIntersections', snperp='tsPerpendicularProjections', snfine='tsFineGrid')
+
+# The larger pictures: what the page calls each, and Cobalt's file. New Model's templates, the frame section shapes, the degrees of
+# freedom, the 2D structures and the decks. SAFE's footings and base mat have none there and keep the page's own.
+PICTURES = {
+    'blank': 'Blank', 'grid_only': 'GridOnly', 'steel_deck': 'SteelDeck', 'staggered_truss': 'StagTruss', 'flat_slab': 'FlatSlab', 'flat_slab_perimeter_beams': 'PerimBeams', 'waffle_slab': 'WaffleSlab', 'two_way_or_ribbed_slab': 'RibbedSlab',
+    'Concrete Rectangular': 'RS_Rectangular', 'Concrete Circle': 'RS_Circle', 'Concrete Tee': 'RS_Tee', 'Precast I': 'RS_PrecastI', 'Steel I/Wide Flange': 'RS_I', 'Steel Channel': 'RS_Channel', 'Steel Tube': 'RS_BoxTube_Unfilled', 'Steel Pipe': 'RS_Pipe_Unfilled',
+    'SD Section': 'RS_SD', 'Nonprismatic': 'RS_Nonprismatic', 'Auto Select': 'RS_AutoSelect', 'General': 'RS_General', 'Filled Steel Tube': 'RS_BoxTube', 'Filled Steel Pipe': 'RS_Pipe', 'Concrete Encasement Rectangle': 'RS_EmbeddedIR', 'Concrete Encasement Circle': 'RS_EmbeddedIC',
+    'Full 3D': 'DOF_Full3D', 'XZ Plane': 'DOF_XZPlane', 'YZ Plane': 'DOF_YZPlane', 'No Z Rotation': 'DOF_NoZRotation', '2D Frame': '_2DFrame', '2D Truss': '_2DTruss', '2D Wall': '_2DWall',
+    'portal': 'T2D_Frame0', 'concentric': 'T2D_Frame1', 'eccentric': 'T2D_Frame2', 'sloped': 'T2D_Truss0', 'vertical': 'T2D_Truss1', 'pratt': 'T2D_Truss2', 'wall': 'T2D_Wall0', 'openings': 'T2D_Wall1',
+    'Filled': 'Deck_Filled', 'Unfilled': 'Deck_Unfilled', 'Solid Slab': 'Deck_SolidSlab',
+}
