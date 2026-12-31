@@ -14,7 +14,8 @@ public sealed partial class EdbEdits
     /// matched"), when the last rules were found from 123 trapezoids made in ETABS 23.2 (SWEEP5 to SWEEP8): the plastic axis
     /// (PlasticAxis), As3 with a wider bottom (OutlineShearArea) and how a cut corner of the torsion mesh is split. Refused
     /// by name from 2026-12-14 until then. Still not known: a side so upright that ETABS's torsion mesh joins points
-    /// (its slope under 0.72 of an element, or two points of the mesh within 2% of one), and a wide side over 4 times the other.
+    /// (its slope under 0.72 of an element, or two points of the mesh within 2% of one), and a wide side over 10 times the other. 45 more of 2026-12-31 (T3): a bottom up to 5.2 times
+    /// the top, a top up to 10 times the bottom and sections stronger about axis 2 are ETABS's own; close to a rectangle only the torsion constant is not (up to 0.43%).
     /// </summary>
     public static string? TrapezoidUnknown(double depth, double top, double bottom, double lengthM)
     {
@@ -24,9 +25,8 @@ public sealed partial class EdbEdits
         double slope = Math.Abs(top - bottom) / 2, wide = Math.Max(top, bottom), element = Math.Sqrt(depth * (top + bottom) / 800);
         if (slope < 0.72 * element || slope < 0.0101 * wide) return $"{words} a trapezoid this close to a rectangle";
         if (OutlineRounding(TrapezoidOutline(depth, top, bottom))) return $"{words} a corner on one of its slice lines ({N(depth)} x {N(top)} x {N(bottom)})";
-        if (bottom > 4 * top) return $"{words} a bottom over 4 times the top";
+        if (wide > 10 * Math.Min(top, bottom)) return $"{words} a side over 10 times the other";
         TrapezoidTorsion(depth, top, bottom, out _, out var closest);
-        if (depth * (top + bottom) * (top * top + bottom * bottom) / 48 > depth * depth * depth * (top * top + 4 * top * bottom + bottom * bottom) / (36 * (top + bottom))) return $"{words} a trapezoid stronger about axis 2";
         return closest < 0.02 ? $"{words} these sizes (the torsion constant)" : null;
     }
 
@@ -43,8 +43,7 @@ public sealed partial class EdbEdits
     /// properties: area, inertia, moduli and radii exact; shear areas as I² over 50 equal strips of Q at the strip's centre
     /// squared times its height over its mean width (all of K04 to the 15th digit, the definitions thread 2026-12-05);
     /// the torsion constant by ETABS's own mesh (TrapezoidTorsion), the plastic axis by its search (PlasticAxis) with Z33 the
-    /// exact integral about it, and the shear areas by its slices and triangles (OutlineShearArea). A section stronger about
-    /// axis 2 has its principal angle as a steel I's, not proven (Ahmed 2026-12-23).
+    /// exact integral about it, and the shear areas by its slices and triangles (OutlineShearArea).
     /// </summary>
     public void AddTrapezoidSection(string name, string like, double depth, double top, double bottom, double lengthM)
     {

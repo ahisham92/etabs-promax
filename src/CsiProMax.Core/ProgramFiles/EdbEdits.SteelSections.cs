@@ -28,10 +28,10 @@ public sealed partial class EdbEdits
     public const string SteelSizeRefusal = "ETABS's own values are not known exactly for"; // ETABS itself
 
     /// <summary>Why a steel I of these sizes is not proven, or null: thinner than anything ETABS was seen to follow the
-    /// rules on (a flange of 5 mm on 1000 mm is not), or a corner that stands on a slice line only by rounding.</summary>
+    /// rules on (a flange of 5 mm on 1000 mm is not; from 12 x 8 x 1 x 0.5 up they are, T3 of 2026-12-31), or a corner that stands on a slice line only by rounding.</summary>
     public static string? SteelIUnknown(double d, double b, double tf, double tw, double lengthM) =>
         !ByRule(lengthM) ? NotMadeInEtabs(lengthM, "I", d, b, tf, tw)
-        : Math.Min(d, b) * lengthM < 0.04 ? $"{SteelSizeRefusal} a steel I under 40 mm"
+        : Math.Min(d, b) * lengthM < 0.00799 ? $"{SteelSizeRefusal} a steel I under 8 mm"
         : tf < 0.0075 * b ? $"{SteelSizeRefusal} a flange thinner than 1/133 of its width"
         : tw < Math.Max(d, b) / 500 ? $"{SteelSizeRefusal} a web thinner than 1/500 of the section"
         : (b - tw) / 2 < 0.0075 * b ? $"{SteelSizeRefusal} a web almost as wide as the flange"
