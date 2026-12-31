@@ -138,13 +138,11 @@ public static class EtabsDesignRows
         // ---- design combinations of each kind: COMBO "ULS01" DESIGN "Concrete" COMBOTYPE "Strength" ----
         foreach (var c in m.Combos)
             foreach (var l in c.Lines)
-                if (Value([l], "DESIGN") is { } kind && Value([l], "COMBOTYPE") is { } type && ComboTables.TryGetValue(kind, out var table))
-                    Add(table, new() { ["ComboType"] = type, ["ComboName"] = c.Name });
-                else if (Value([l], "DESIGN") is { } steel && SteelDesigns.TryGetValue(steel, out var design))
-                    Add("Steel Design Load Combination Data", new() { ["DesignType"] = design, ["ComboType"] = Value([l], "COMBOTYPE") ?? "Strength", ["ComboName"] = c.Name });
-        // The service combinations the text has no word for, picked in the Engine (DesignChoices).
-        foreach (var by in DesignChoices.ByTable)
-            foreach (var name in DesignChoices.Picked(m, by.Kind, by.Item)) Add(by.Table, new() { ["ComboType"] = by.Type, ["ComboName"] = name });
+            {
+                if (Value([l], "DESIGN") is not { } kind) continue;
+                if (ComboTables.TryGetValue(kind, out var table)) foreach (var type in DesignChoices.UsesIn(l)) Add(table, new() { ["ComboType"] = type, ["ComboName"] = c.Name });
+                else if (SteelDesigns.TryGetValue(kind, out var design)) foreach (var type in DesignChoices.UsesIn(l)) Add("Steel Design Load Combination Data", new() { ["DesignType"] = design, ["ComboType"] = type, ["ComboName"] = c.Name });
+            }
 
         // ---- pier and spandrel labels (their GUIDs are not in the .e2k) ----
         foreach (var w in Section(m, "PIER/SPANDREL NAMES"))
@@ -371,7 +369,7 @@ public static class EtabsDesignRows
     };
 
     /// <summary>The designs of ETABS's one table of the steel designs' combinations, by the .e2k's word (Ahmed 2026-12-30).</summary>
-    private static readonly Dictionary<string, string> SteelDesigns = new(StringComparer.OrdinalIgnoreCase) { ["Steel"] = "Steel Frame", ["Composite"] = "Composite Beam", ["Composite Column"] = "Composite Column", ["Steel Joist"] = "Steel Joist" };
+    private static readonly Dictionary<string, string> SteelDesigns = new(StringComparer.OrdinalIgnoreCase) { ["Steel"] = "Steel Frame", ["Composite"] = "Composite Beam", ["Composite Column"] = "Composite Column", ["Joist"] = "Steel Joist", ["Steel Joist"] = "Steel Joist" };
 
     private static readonly Dictionary<string, string> SdTypes = new(StringComparer.OrdinalIgnoreCase) { ["PIER"] = "Pier" };
 

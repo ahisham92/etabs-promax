@@ -96,13 +96,16 @@ internal static class ResultsCheck
             .OrderBy(SlowTurn).ThenBy(n => Pack.ModalTurn(new TableName(n, n, false), tables)).ToList())
         {
             if (tables.ContainsKey(name)) continue;
-            say?.Invoke($"Reading {name} for the load cases");
+            // The forces the walls are designed for are of the design's combinations: asked for the load cases, ETABS took 143 s for no row at all.
+            var forces = IsDesignForces(name);
+            say?.Invoke($"Reading {name} for the {(forces ? "combinations" : "load cases")}");
             JsonObject got;
             using var most = SlowTurn(name) > 0 ? Pack.Within(SlowMost) : null;
-            using var longer = SlowTurn(name) == 2 ? Longer(e, DirectionMost) : null;
-            try { got = Pack.ReadLater(e, [name], Pack.ModalOnly(new TableName(name, name, false), tables) ?? cases, [], notes, tables); }
+            using var longer = SlowTurn(name) == 2 || forces ? Longer(e, DirectionMost) : null;
+            try { got = forces ? Pack.ReadLater(e, [name], [], e.Combos(), notes, tables) : Pack.ReadLater(e, [name], Pack.ModalOnly(new TableName(name, name, false), tables) ?? cases, [], notes, tables); }
             catch (EtabsException ex) { notes.Add($"'{name}' could not be read for the load cases ({ex.Message})."); continue; }
             if (got[name] is not JsonObject table) continue;
+            if (forces && table["rows"] is not JsonArray { Count: > 0 }) continue; // stays named as not read, never an empty table
             got.Remove(name);
             // Its combinations are built from the load cases, as those of the tables read in time are: the large model's "Pier Forces" was
             // read here and had no combination at all (2026-12-31).
@@ -116,8 +119,12 @@ internal static class ResultsCheck
             var left = cutList.Select(n => n?.ToString() ?? "").Where(n => !done.Contains(n)).ToList();
             manifest.Remove("left_out_for_time");
             if (left.Count > 0) manifest["left_out_for_time"] = new JsonArray(left.Select(n => (JsonNode)n).ToArray());
-            manifest["cases_only"] = new JsonArray(done.Select(n => (JsonNode)n).ToArray());
-            notes.Add($"Read for the load cases only, after the time limit ended them: {string.Join(", ", done)}. Their combinations are built from the load cases (Ahmed 2026-12-02).");
+            var byCase = done.Where(n => !IsDesignForces(n)).ToList();
+            if (byCase.Count > 0)
+            {
+                manifest["cases_only"] = new JsonArray(byCase.Select(n => (JsonNode)n).ToArray());
+                notes.Add($"Read for the load cases only, after the time limit ended them: {string.Join(", ", byCase)}. Their combinations are built from the load cases (Ahmed 2026-12-02).");
+            }
         }
         if (notes.Count > 0)
         {
@@ -159,19 +166,37 @@ internal static class ResultsCheck
             if (left.Count == 0) continue;
             say?.Invoke($"Reading {name} for the {left.Count} load cases there was no time for");
             var notes = new List<string>();
-            JsonObject got;
-            try { got = Pack.ReadLater(e, [name], left, [], notes, tables); }
-            catch (EtabsException ex) { said.Add((JsonNode)$"'{name}' could not be read for the load cases left out ({ex.Message})."); continue; }
-            if (got[name] is not JsonObject more || !(more["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").SequenceEqual(fields)) continue;
+            // Some at a time: in one call ETABS did not come back in 3 minutes from "Diaphragm Forces" for 91 load cases, and every check
+            // after it was lost. The columns are put together by name: the load cases with steps have two more than the others (2026-12-31).
+            var all = new TablePieces();
+            all.Add(new TableData(fields, rows));
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var read = 0;
+            for (; read < left.Count && watch.Elapsed < LeftMost; read += LeftAtOnce)
+            {
+                JsonObject got;
+                try { got = Pack.ReadLater(e, [name], left.Skip(read).Take(LeftAtOnce).ToList(), [], notes, tables); }
+                catch (EtabsException ex) { notes.Add($"'{name}' could not be read for more load cases ({ex.Message})."); break; }
+                if (got[name] is not JsonObject more) break; // why not is in the notes
+                if (more["rows"] is JsonArray { Count: > 0 } some) all.Add(new TableData((more["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList(), some.Select(r => (r as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray()).ToList()));
+            }
+            if (read == 0) { foreach (var n in notes) said.Add((JsonNode)n); continue; }
             foreach (var n in cut) said.Remove(n);
             notes.AddRange(ComEtabs.TakeCuts());
-            rows.AddRange((more["rows"] as JsonArray ?? []).Select(r => (r as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray()));
-            tables[name] = WithCombos(e, name, Pack.TableJson(name, new TableData(fields, rows), int.MaxValue, notes, null), defs, manifest, notes);
+            if (left.Skip(read).ToList() is { Count: > 0 } not)
+                notes.Add($"'{name}' was read for {have.Count + left.Count - not.Count} of {have.Count + left.Count} load cases; left out: {string.Join(", ", not.Take(12))}{(not.Count > 12 ? $" and {not.Count - 12} more" : "")}. Open it in {e.Program.Name} for those.");
+            tables[name] = WithCombos(e, name, Pack.TableJson(name, all.Whole(), int.MaxValue, notes, null), defs, manifest, notes);
             foreach (var n in notes) said.Add((JsonNode)n);
             done.Add(name);
         }
         return done;
     }
+
+    /// <summary>How long the load cases left out of one table may take: the large model's 110 of "Diaphragm Forces" took 6.4 minutes (2026-12-31).</summary>
+    internal static TimeSpan LeftMost { get; set; } = TimeSpan.FromMinutes(8);
+
+    /// <summary>The load cases left out asked for in one call: at up to 3.5 s each, well within the 3 minutes a call is waited for.</summary>
+    private const int LeftAtOnce = 20;
 
     /// <summary>
     /// The design tables the program has rows in that the results do not hold. ETABS listed the large model's pier design summary as
@@ -223,7 +248,10 @@ internal static class ResultsCheck
     internal static int SlowTurn(string name) =>
         name.Contains("Internal Mesh", StringComparison.OrdinalIgnoreCase) ? 3
         : name.Equals("Modal Direction Factors", StringComparison.OrdinalIgnoreCase) ? 2
-        : Pack.Later(new TableName(name, name, false)) ? 1 : 0;
+        : IsDesignForces(name) || Pack.Later(new TableName(name, name, false)) ? 1 : 0;
+
+    /// <summary>"Design Forces - Piers" and the like: rows of the design's combinations, none of a load case. A large model's are slow, so they are read last (2026-12-31).</summary>
+    internal static bool IsDesignForces(string name) => name.StartsWith("Design Forces - ", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// How long one table of <see cref="SlowTurn"/> may take; the load cases it had no time for are named. The joint and

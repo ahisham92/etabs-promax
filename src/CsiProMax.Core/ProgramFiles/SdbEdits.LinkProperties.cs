@@ -305,8 +305,6 @@ public sealed partial class SdbEdits
             : words.Where(w => w.Word.Equals(v, StringComparison.OrdinalIgnoreCase) || w.Form.Equals(v, StringComparison.OrdinalIgnoreCase)).Select(w => (int?)w.Number).FirstOrDefault();
         if (Option("StiffLOpt", StiffLWords, 2) is not { } stiffL || Option("StiffDOpt", StiffDWords, 1) is not { } stiffD)
             return (null, $"{word}: {T(general, "StiffLOpt")} and {T(general, "StiffDOpt")} are not stiffness options the program has", unproven);
-        if (stiffL == 1) unproven.Add("the stiffness for linear load cases taken as Effective");
-        if (stiffD == 0) unproven.Add("the stiffness for proportional damping taken as Effective");
         // The hysteresis values stand in tables of their own, one row a direction.
         var hysteretic = rows.Where(r => r.ContainsKey("EnrgyDegFac") || r.ContainsKey("IsSymmetric")).ToList();
         rows = [.. rows.Except(hysteretic)];
@@ -368,7 +366,6 @@ public sealed partial class SdbEdits
         }
         if (type is 11 or 15 && dofs.Where(x => x.Nonlinear && x.Dof > 0).Select(x => string.Join(";", x.Values)).Distinct().Count() > 1)
             return (null, $"{word}: U2 and U3 with different values, where the program has one set for both", unproven);
-        if (type == 5 && dofs.Exists(x => !x.Nonlinear && !x.Fixed)) unproven.Add("a direction that is not nonlinear in a plastic (Wen) link");
         // A fluid damper's choice is 2 with one and 1 without (P7, P9); its length, modulus and area stand after it either way.
         var damper = rows.FirstOrDefault(r => T(r, "FLDamper").Length > 0);
         double[] fluid = LinkFluidAt(type) < 0 ? [] : [damper is not null && Yes(damper, "FLDamper") ? 2 : 1, damper is null ? 2 : N(damper, "FLDLength", 2), damper is null ? 20394323.84444841 : N(damper, "FLDModulus", 20394323.84444841), damper is null ? 0.00065 : N(damper, "FLDArea", 0.00065)];

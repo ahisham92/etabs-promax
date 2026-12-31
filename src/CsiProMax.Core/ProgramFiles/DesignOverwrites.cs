@@ -59,11 +59,11 @@ public static partial class EdbModel
         new("KrMajor", 77) { Own = 0 }, new("KrMinor", 78) { Own = 0 }, new("KPhiMajor", 79) { Own = 0 }, new("KPhiMinor", 80) { Own = 0 }, new("c1rMajor", 81) { Own = 0 }, new("c1rMinor", 82) { Own = 0 }, new("Phief", 87) { Own = 0 },
         new("ConcCompStressLimitRatio", 88) { Own = 0 }, new("SteelTensStressLimitRatio", 89) { Own = 0 }, new("CrackWidthLimit", 91) { Own = 0 }, new("AgeAtCracking", 92) { Own = 0 },
         // The four numbers between the moment coefficients and the creep ratio, in the order of the form; the picks beside those numbers.
-        // ETABS's tables took none of them in the saves, so no save shows them.
-        new("KsMajor", 83, Proven: false) { Own = 0 }, new("KsMinor", 84, Proven: false) { Own = 0 }, new("KcMajor", 85, Proven: false) { Own = 0 }, new("KcMinor", 86, Proven: false) { Own = 0 },
-        new("CrackAnal", 49, OverwriteType.YesNo, false), new("LBarTop", 52, OverwriteType.Bar, false), new("LBarBot", 53, OverwriteType.Bar, false), new("LRebarRibbed", 54, OverwriteType.YesNo, false),
-        new("ExposureClass", 90, OverwriteType.Choice, false) { List = ["X0", "XC1", "XC2", "XC3", "XC4", "XD1", "XD2", "XD3", "XS1", "XS2", "XS3", "XF1", "XF2", "XF3", "XF4"] },
-        new("CementType", 93, OverwriteType.Choice, false) { List = ["Class R", "Class N", "Class S"] }, new("ShortOrLongTerm", 94, OverwriteType.Choice, false) { List = ["Short Term", "Long Term"] },
+        // Written by the Engine and read by ETABS as they are, beams and columns (DS00 to DS28, 2026-12-31).
+        new("KsMajor", 83) { Own = 0 }, new("KsMinor", 84) { Own = 0 }, new("KcMajor", 85) { Own = 0 }, new("KcMinor", 86) { Own = 0 },
+        new("CrackAnal", 49, OverwriteType.YesNo), new("LBarTop", 52, OverwriteType.Bar), new("LBarBot", 53, OverwriteType.Bar), new("LRebarRibbed", 54, OverwriteType.YesNo),
+        new("ExposureClass", 90, OverwriteType.Choice) { List = ["X0", "XC1", "XC2", "XC3", "XC4", "XD1", "XD2", "XS1", "XS2", "XS3"] },
+        new("CementType", 93, OverwriteType.Choice) { List = ["Class R", "Class N", "Class S"] }, new("ShortOrLongTerm", 94, OverwriteType.Choice) { List = ["Short Term", "Long Term"] },
         // The Chinese code's, which ETABS's tables do not take. A composite column's record has the same run of numbers in OW46 and
         // SAP2000 26.3's concrete record the same items in the same order (DS00 to DSC2, 2026-12-24): the transfer column type, the
         // column's location, the grade, its detail and the energy dissipation member at 1, 1, 6 or 3, 3 and 2, then the factors at 1.
@@ -362,6 +362,18 @@ public static partial class EdbModel
             DesignedKeep(frame.Field("Guid")?.Text, a.Section, table, own);
         }
 
+        /// <summary>A frame's bracing and stud sections (EdbBracing).</summary>
+        void PutBracing(LineAssign a, Value frame)
+        {
+            if (!program.StartsWith("ETABS", StringComparison.Ordinal)) return; // ETABS itself
+            double Length()
+            {
+                var ends = frame.Items![EdbEdits.FJointsAt].Items!.Select(j => Records(s4!, 0)[(int)j.Number - 1]).ToList();
+                return Math.Sqrt(new[] { "X", "Y", "Z" }.Sum(k => Math.Pow(ends[1].Field(k)!.Double - ends[0].Field(k)!.Double, 2)));
+            }
+            if (EdbBracing.Read(frame, EdbEdits.CompositeOverwriteOf(s8, frame, false), Length) is { Count: > 0 } rows) AssignTables.Set(a, rows);
+        }
+
         /// <summary>Whether a composite beam's unbraced length is the user's: Length Specified, 3 for construction and turned for service.</summary>
         static bool HasLength(Value beam, bool construction) => beam.Field(construction ? "BracingC" : "Bracing")?.Number == (construction ? 3 : -3);
 
@@ -408,7 +420,7 @@ public static partial class EdbModel
 
 public sealed partial class EdbEdits
 {
-    internal const int FKindAt = FKind, ColumnKindNumber = ColumnKind;
+    internal const int FKindAt = FKind, FJointsAt = FJoints, ColumnKindNumber = ColumnKind;
 
     internal static Value? FrameDesignOf(Value frame) => FrameDesign(frame) is { Items.Count: > 26 } d ? d : null;
 
@@ -566,7 +578,11 @@ public sealed partial class EdbEdits
         if (frame.Format != 17 || frame.Items is not { Count: > 12 } f || frame.Field("AutoMesh")?.Items is not { Count: > 11 } mesh) return;
         var (concrete, steel) = (FrameDesignOf(frame), SteelDesignOf(frame));
         bool Has(Value? d, string kind) => d is not null && EdbModel.OverwritesOf(kind).Any(x => x.Of(d) is { } v && (v.Kind == Kind.Double ? v.Double : v.Number) < 0);
-        if (Has(concrete, EdbModel.ConcreteBeamOverwrites) || Has(steel, EdbModel.SteelOverwrites)) mesh[11] = new Value { Kind = mesh[11].Kind, Name = mesh[11].Name, Class = RecordReader.NothingObject };
+        // Nor its bracing, which is beside its steel design and in it.
+        var at = f.FindIndex(v => v.Name == "LateralBrace");
+        var braced = at >= 0 && f[at].Items is not null;
+        if (braced) f[at] = new Value { Kind = f[at].Kind, Name = f[at].Name };
+        if (Has(concrete, EdbModel.ConcreteBeamOverwrites) || Has(steel, EdbModel.SteelOverwrites) || steel is not null && braced) mesh[11] = new Value { Kind = mesh[11].Kind, Name = mesh[11].Name, Class = RecordReader.NothingObject };
         if (Math.Abs(f[FDesignProcedure].Number) is CompositeBeamProcedure or CompositeColumnProcedure && f[12].Kind == Kind.Double) SetDouble(f[12], 0);
     }
 
@@ -597,11 +613,7 @@ public sealed partial class EdbEdits
         var holder = CompositeList(Model.Section(DesignSection), column) ?? throw NoTemplate($"the list of {what} overwrites of ETABS 23.2's file"); // ETABS itself
         var list = holder.Items ??= [];
         if (CompositeOverwriteOf(Model.Section(DesignSection), record, column) is { } has)
-        {
-            // Each save has one such frame, so the place in a longer list is what the number says, not what a save showed.
-            if (list.Count > 1) NoSaveShows($"frame {frame}'s place in the list of {what} overwrites");
-            return has;
-        }
+            return has; // its place in a list of several is as the number says (TB, 13 beams, 2026-12-31)
         var made = Fresh(SeedRecord(OverwriteSeed(column ? EdbModel.CompositeColumnOverwrites : EdbModel.CompositeBeamOverwrites), "frame"));
         made.Field("DesignSect")!.Number = record.Items[FSection].Number;
         // The seed's depth and width limits, 44 and 18 in, in the file's length unit.
@@ -610,6 +622,9 @@ public sealed partial class EdbEdits
         list.Add(made);
         // The file says beside the list that there are overwrites, and whether the program's design envelopes follow them, one for
         // each: a new overwrite has none, so the old results go (design-small, 2026-12-24: 12 overwrites and no envelope).
+        // A composite column's list has its own byte just before it: at 0 ETABS drops the whole list as it opens the file (DS02 and DS04,
+        // 2026-12-31); at 1 in the saves that have overwrites (OW23 to OW46).
+        if (column && Model.Section(DesignSection).Items is { } items && items.IndexOf(holder) is > 0 and var place && items[place - 1].Kind == Kind.Byte) items[place - 1].Number = 1;
         if (!column && Model.Section(DesignSection).Field("Composite") is { } composite)
         {
             (composite.Field("HasOverwrites")!.Number, composite.Field("HasEnvelopes")!.Number) = (1, 0);
@@ -697,11 +712,8 @@ public static partial class EdbSave
         var wasLines = was.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
         var materials = MaterialNames(now);
         static string Say(Dictionary<string, double> v) => v.Count == 0 ? "the program's own" : string.Join(" ", v.Select(x => x.Key + " " + N(x.Value)));
-        // Its bracing and stud sections: in the file's Comments and Log, which DesignKept writes (Ahmed 2026-12-30).
+        // A concrete shell's design section and number of layers: in the file's Comments and Log, which DesignKept writes (Ahmed 2026-12-30).
         static List<string> Kept(Assign? a) => [.. (a?.Tables ?? []).Where(t => AssignTables.IsDesignRows(t.Key)).OrderBy(t => t.Key).SelectMany(t => t.Value.Select(r => r.Where(f => !AssignTables.HasShellPlace(t.Key, f.Key)).ToList()).Where(r => r.Count > 0).Select(r => t.Key + ": " + string.Join(" ", r.Select(f => f.Key + " " + f.Value))))];
-        foreach (var a in now.LineAssigns)
-            if (Kept(a) is var rows && !rows.SequenceEqual(Kept(wasLines.GetValueOrDefault((a.Label, a.Story)))))
-                Do($"frame {a.Label} at {a.Story}: lateral bracing and stud sections ({rows.Count} rows)", e => e.SayNotInFile($"frame {a.Label} at {a.Story}: its lateral bracing and stud sections"));
         foreach (var a in frames ? now.LineAssigns : [])
             foreach (var kind in EdbModel.FrameOverwriteKinds)
             {
@@ -715,6 +727,24 @@ public static partial class EdbSave
                 var (label, story) = (a.Label, a.Story);
                 Do($"frame {label} at {story}: {kind[..^3].ToLowerInvariant()}, {Say(to)}", e => e.SetFrameOverwrites(frame(label, story) ?? throw new NotSupportedException($"frame {label} at {story}: its design overwrites (the frame was not made)"), kind, to, materials));
             }
+        // Its bracing and stud sections, in its own records (EdbBracing). A steel frame's points and lengths go in together.
+        foreach (var a in frames ? now.LineAssigns : [])
+        {
+            var old = wasLines.GetValueOrDefault((a.Label, a.Story));
+            if ((a.Tables ?? []).Keys.Concat(old?.Tables?.Keys ?? Enumerable.Empty<string>()).All(t => !EdbBracing.Has(t))) continue;
+            var lists = new Dictionary<string, List<EdbBracing.Part>>();
+            var changed = new List<string>();
+            foreach (var (table, _, _) in EdbBracing.Lists)
+            {
+                if (EdbBracing.Of(a, table) is not { } to) { No($"frame {a.Label} at {a.Story}: {table}"); continue; }
+                var same = EdbBracing.Of(old, table) is { } had && EdbBracing.Same(had, to);
+                if (!same) changed.Add($"{table}: {EdbBracing.Say(to)}");
+                if (!same || table.StartsWith("Steel", StringComparison.Ordinal)) lists[table] = to;
+            }
+            if (!changed.Exists(c => c.StartsWith("Steel", StringComparison.Ordinal))) foreach (var t in lists.Keys.Where(t => t.StartsWith("Steel", StringComparison.Ordinal)).ToList()) lists.Remove(t);
+            var (label, story) = (a.Label, a.Story);
+            if (changed.Count > 0) Do($"frame {label} at {story}: {string.Join("; ", changed)}", e => e.SetBracing(frame(label, story) ?? throw new NotSupportedException($"frame {label} at {story}: its lateral bracing (the frame was not made)"), lists));
+        }
         var wasAreas = was.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in now.AreaAssigns)
         {
@@ -757,6 +787,12 @@ public static partial class EdbSave
             if (!EdbModel.SameOverwrites(file, ours)) said.Add($"read back: {what} {kind.TrimEnd(' ', '-')} is {string.Join(" ", file)}, the Engine's {string.Join(" ", ours)}");
         }
         var lines = back.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
+        // A distance ETABS keeps as a part of the length reads as one, so those are compared by their number and flanges alone.
+        foreach (var a in frames ? target.LineAssigns.Where(a => (a.Tables ?? []).Keys.Any(EdbBracing.Has)) : [])
+            foreach (var (table, _, _) in EdbBracing.Lists)
+                if (EdbBracing.Of(a, table) is { } ours && EdbBracing.Of(lines.GetValueOrDefault((a.Label, a.Story)), table) is var file
+                    && !(file is not null && (EdbBracing.Same(ours, file) || ours.Count == file.Count && ours.Zip(file).All(p => p.First.Absolute != p.Second.Absolute && p.First.Flange == p.Second.Flange || EdbBracing.Same([p.First], [p.Second])))))
+                    said.Add($"read back: frame {a.Label} at {a.Story} {table} is {(file is null ? "not read" : EdbBracing.Say(file))}, the Engine's {EdbBracing.Say(ours)}");
         foreach (var a in frames ? target.LineAssigns : []) foreach (var kind in EdbModel.FrameOverwriteKinds) Check($"frame {a.Label} at {a.Story}", a, lines.GetValueOrDefault((a.Label, a.Story)), kind);
         var areas = back.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in target.AreaAssigns)

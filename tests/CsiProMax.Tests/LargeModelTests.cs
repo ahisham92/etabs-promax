@@ -298,14 +298,24 @@ static class LargeModelTests
             } };
             Equal("Pier Forces", string.Join(", ", ResultsCheck.ReadCutForCases(link, content, null, false, defs)), "the table there was no time for");
             Equal("DEAD=10; LIVE=5; ULT=20", Rows(content, "Pier Forces"), "with its combination built");
+            // The forces of the design are of its combinations, read last; a table that gives none stays named as not read.
+            content["manifest"]!["left_out_for_time"] = new JsonArray("Design Forces - Piers", "Design Forces - Spandrels");
+            Equal("", string.Join(", ", ResultsCheck.ReadCutForCases(link, content, null, false, defs)), "not among the fast ones");
+            Equal("Design Forces - Piers", string.Join(", ", ResultsCheck.ReadCutForCases(link, content, null, true, defs)), "read last");
+            Check(link.Asked.Contains("Design Forces - Piers|ULT"), "for the combinations");
+            Equal("Design Forces - Spandrels", string.Join(", ", content["manifest"]!["left_out_for_time"]!.AsArray().Select(n => n!.ToString())), "the one without rows is not shown empty");
+            content["manifest"]!.AsObject().Remove("left_out_for_time");
             Equal("Diaphragm Forces", string.Join(", ", ResultsCheck.ReadLeftCases(link, content, defs)), "only the one ended part way");
-            Equal("DEAD=10; LIVE=5; ULT=20", Rows(content, "Diaphragm Forces"), "whole now");
+            Equal("DEAD=10; LIVE=5; ULT=20", string.Join("; ", content["tables"]!["Diaphragm Forces"]!["rows"]!.AsArray().Select(r => r![1] + "=" + r[4])), "whole now, the columns put together by name");
             Equal("LIVE", link.Asked[^1].Split('|')[1], "only the load case left out is asked for");
             Check(!content["manifest"]!["notes"]!.AsArray().Any(n => n!.ToString().Contains("was read for", StringComparison.Ordinal)), "no longer named as cut");
             Equal("Shear Wall Pier Design Summary - ACI 318-19", string.Join(", ", ResultsCheck.ReadLateDesigns(link, content, link.Tables())), "the design table listed late");
             Equal("Steel Frame Design", string.Join(", ", content["manifest"]!["design"]!["not_run"]!.AsArray().Select(n => n!.ToString())), "the walls are no longer named as not designed");
             Check(content["manifest"]!["design"]!["pier"] is JsonObject, "and where they come from is said");
             Equal(0, ResultsCheck.ReadLateDesigns(link, content, link.Tables()).Count, "read once");
+            // A wall bay named by a number is a name, not a value to add up.
+            var bays = CsiProMax.Assistant.Tools.Combos.WithCombos(new(["Story", "WallBay", "UniqueName", "OutputCase", "CaseType", "FX"], [["S1", "7", "9", "DEAD", "LinStatic", "10"], ["S1", "7", "9", "LIVE", "LinStatic", "5"]]), defs, ["ULT"], [], "Integrated Wall Reactions");
+            Equal("S1 7 9 ULT Combination 20", string.Join(" ", bays.Rows[^1]), "the wall bay's combination");
             // No more combinations than there is room for; the others are named.
             var most = CsiProMax.Assistant.Tools.Combos.MostBuilt;
             try
@@ -387,12 +397,15 @@ static class LargeModelTests
         internal readonly List<string> Asked = [];
         public override IReadOnlyList<string> LoadCases() => ["DEAD", "LIVE"];
         public override IReadOnlyList<string> Combos() => ["ULT"];
-        public override IReadOnlyList<TableName> Tables() => [.. new[] { "Pier Forces", "Diaphragm Forces", "Story Forces", "Shear Wall Pier Design Summary - ACI 318-19" }.Select(n => new TableName(n, n, false, 0)),
+        public override IReadOnlyList<TableName> Tables() => [.. new[] { "Pier Forces", "Diaphragm Forces", "Story Forces", "Shear Wall Pier Design Summary - ACI 318-19", "Design Forces - Piers", "Design Forces - Spandrels" }.Select(n => new TableName(n, n, false, 0)),
             new TableName("Steel Frame Design Summary - AISC 360-22", "Steel Frame Design Summary - AISC 360-22", true, 0)];
         public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
         {
             Asked.Add($"{key}|{string.Join("+", (cases ?? []).Concat(combos ?? []))}");
+            if (key.StartsWith("Design Forces", StringComparison.Ordinal)) return new(["Pier", "Combo", "P"], key.EndsWith("Piers", StringComparison.Ordinal) ? (combos ?? []).Select(c => new[] { "P1", c, "20" }).ToArray() : []);
             if (key.Contains("Design", StringComparison.Ordinal)) return new(["Pier", "DCRatio"], [["P1", "0.5"]]);
+            // A load case with steps has a column more than the others, as ETABS gives it.
+            if (key == "Diaphragm Forces" && cases is ["LIVE"]) return new(["Pier", "OutputCase", "CaseType", "StepType", "P"], [["P1", "LIVE", "LinStatic", "", "5"]]);
             return new(["Pier", "OutputCase", "CaseType", "P"], (cases ?? []).Select(c => new[] { "P1", c, "LinStatic", c == "DEAD" ? "10" : "5" }).ToArray());
         }
     }

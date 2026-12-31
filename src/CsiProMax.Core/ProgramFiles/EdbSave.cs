@@ -1532,11 +1532,11 @@ public static partial class EdbSave
         // Picked for a design, or taken out of it (W30e's connection design, 2026-12-23; every design, 2026-12-30).
         foreach (var c in now.Combos)
             foreach (var (_, word, _) in DesignChoices.Combinations)
-                if (DesignChoices.UseOf(c, word) is var picked && picked != (was.Combos.Find(w => w.Name == c.Name) is { } old ? DesignChoices.UseOf(old, word) : ""))
+                if (DesignChoices.UsesOf(c, word) is var picked && !picked.SequenceEqual(was.Combos.Find(w => w.Name == c.Name) is { } old ? DesignChoices.UsesOf(old, word) : []))
                 {
                     var cn = c.Name;
                     Action<string, Action<EdbEdits>> pick = lateCombos.Contains(cn) ? Late : Do;
-                    pick($"combination {cn}: {(picked.Length > 0 ? $"in the {word} design, {picked}" : $"out of the {word} design")}", e => e.SetCombinationDesign(cn, word, picked));
+                    pick($"combination {cn}: {(picked.Length > 0 ? $"in the {word} design, {string.Join(" and ", picked)}" : $"out of the {word} design")}", e => e.SetCombinationDesign(cn, word, picked));
                 }
         // Notes given to, or taken from, a combination the file has.
         foreach (var c in now.Combos.Where(c => was.Combos.Any(w => w.Name == c.Name)))

@@ -1972,7 +1972,7 @@ public static partial class EdbModel
         }
 
         /// <summary>Load combinations: type 0 linear add, 1 envelope; each load a case (kind 0) or a combination (1).
-        /// The design a combination is for: per design kind a combination type (1 strength, 2 deflection, 4 construction); the kinds
+        /// The design a combination is for: per design kind a combination type (1 strength, 2 deflection, 4 construction; 64, 128 and 256 a slab's service checks and 512 crack width, TB of 2026-12-31); the kinds
         /// are DesignChoices.Combinations (5 steel connection by W30e, 1 steel and 3 composite column by ETABS's own .e2k beside its .EDB, 4 joist by DJST1). In the older record (Combo@8) the first of those numbers is not a
         /// design kind.</summary>
         void Combinations(bool autoOnly = false)
@@ -1992,8 +1992,11 @@ public static partial class EdbModel
                 for (var k = c.Format == 8 ? 1 : 0; k < 9; k++)
                 {
                     var kind = I(c, first + k);
-                    if (kind == 0) continue;
-                    Line("COMBO", name, "DESIGN", Q(designs[k].Length > 0 ? designs[k] : "Design" + k), "COMBOTYPE", Q(Word(DesignChoices.Uses, kind)));
+                    // The mark nine places before says it is picked: with a number and no mark ETABS shows no design use (TW1, 2026-12-31).
+                    if (kind == 0 || I(c, first + k - 9) == 0) continue;
+                    // One line with every use, as ETABS's own .e2k has them.
+                    var uses = DesignChoices.Uses.Where(u => (kind & u.Number) != 0).Select(u => u.Use).ToList();
+                    Line(["COMBO", name, "DESIGN", Q(designs[k].Length > 0 ? designs[k] : "Design" + k), .. (uses.Count > 0 ? uses : ["Type" + kind]).SelectMany(u => new[] { "COMBOTYPE", Q(u) })]);
                 }
                 foreach (var l in Records(c, 6))
                 {

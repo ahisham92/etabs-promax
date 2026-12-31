@@ -21,7 +21,7 @@ public static class DesignSelections
     public static readonly Kind[] Kinds =
     [
         new("steel", "Steel", 1, "SteelDesign", "Steel", "SelDesSteel"), new("concrete", "Concrete", 6, "ConcDesign", "Concrete", ""),
-        new("composite", "Composite", 2, "", "Composite", ""), new("composite_column", "Composite Column", 3, "", "", ""), new("joist", "Steel Joist", 4, "", "", ""),
+        new("composite", "Composite", 2, "", "Composite", ""), new("composite_column", "Composite Column", 3, "", "", ""), new("joist", "Joist", 4, "", "", ""),
         new("shear_wall", "Wall", 7, "", "", ""), new("slab", "Slab", 8, "", "", ""), new("connection", "Connection", 5, "", "", ""),
         new("aluminum", "Aluminum", -1, "AlumDesign", "", "SelDesAlum"), new("cold_formed", "Cold Formed", -1, "ColdDesign", "", "SelDesCold"),
     ];
@@ -40,10 +40,12 @@ public static class DesignSelections
     public static string TypeOf(StructuralModel m, LoadCombo c, Kind k) => SapCombo(m, c) is { } row && k.SapCombo.Length > 0 ? row.GetValueOrDefault(k.SapCombo) is { Length: > 0 } list and not "None" ? list : ""
         : c.Lines.Find(l => Is(l, k)) is { } line ? E2kText.Unquote(E2kText.Value(line, "COMBOTYPE") ?? "Strength") : "";
 
+    /// <summary>Whether a combination is in one list of a design; ETABS can have it in several.</summary>
+    public static bool InList(StructuralModel m, LoadCombo c, Kind k, string type) => m.Target == ProgramOptions.Etabs ? DesignChoices.UsesOf(c, k.Word).Contains(type) : TypeOf(m, c, k) == type;
+
     static void SetType(StructuralModel m, LoadCombo c, Kind k, string type)
     {
         if (SapCombo(m, c) is { } row && k.SapCombo.Length > 0) { row[k.SapCombo] = type.Length > 0 ? type : "None"; return; }
-        if (!Sap(m)) { DesignChoices.SetUse(c, k.Word, type); return; }
         c.Lines.RemoveAll(l => Is(l, k));
         // After the TYPE line, before the cases, as ETABS writes them.
         if (type.Length > 0) c.Lines.Insert(Math.Min(1, c.Lines.Count), ["DESIGN", E2kText.Quote(k.Word), "COMBOTYPE", E2kText.Quote(type)]);
@@ -58,7 +60,15 @@ public static class DesignSelections
             if (!types.Contains(type)) throw new ArgumentException($"{k.Word} design has no '{type}' combinations; its lists: {string.Join(", ", types)}.");
             foreach (var n in names) if (m.Combos.All(c => c.Name != n)) throw new ArgumentException($"There is no combination named '{n}'.");
         }
-        // One in both lists: ETABS and SAP2000 keep one word a combination and design, so the first list has it.
+        // ETABS keeps a combination in each list it is picked for (2026-12-31).
+        if (m.Target == ProgramOptions.Etabs)
+        {
+            foreach (var c in m.Combos)
+                foreach (var t in types)
+                    if (chosen.GetValueOrDefault(t)?.Contains(c.Name) == true is var on && on != DesignChoices.UsesOf(c, k.Word).Contains(t)) DesignChoices.PutUse(c, k.Word, t, on);
+            return;
+        }
+        // One in both lists: SAP2000 keeps one word a combination and design, so the first list has it.
         foreach (var c in m.Combos)
         {
             var type = types.FirstOrDefault(t => chosen.GetValueOrDefault(t)?.Contains(c.Name) == true) ?? "";
@@ -103,8 +113,8 @@ public static class DesignSelections
     }
 
     /// <summary>The program's own tables of bracing points and lengths along a frame, and of a composite beam's extra stud
-    /// sections: several rows a frame, by the program's own fields. No save shows where its file keeps them, so the .EDB has them as
-    /// lines of its Comments and Log (DesignKept) and the .SDB in the Engine's file beside it (SapKept); Run puts them in.</summary>
+    /// sections: several rows a frame, by the program's own fields. The .EDB has them in the frame's own records (EdbBracing), as ETABS
+    /// saved them on 2026-12-31; the .SDB too (SapBracing).</summary>
     public static readonly (string Design, string Title, string Point, string Uniform)[] EtabsBracing =
     [
         ("steel", "Lateral Bracing", "Steel Frame Lateral Bracing - Point", "Steel Frame Lateral Bracing - Uniform"),

@@ -45,9 +45,11 @@ public static class LevelTexts
 
 public sealed partial class EdbEdits
 {
-    /// <summary>The field that starts with the levels' texts (<see cref="LevelTexts"/>), or null in a file that keeps none.</summary>
+    /// <summary>The field that starts with the levels' texts (<see cref="LevelTexts"/>), or null in a file that keeps none. SAFE's have none: its
+    /// field starts with its own two texts, the components and the floor models (SAFE 20.1, 20.3 and 22.7 files).</summary>
     (Value Field, List<int> Starts)? LevelTextsOf(long levels, string what)
     {
+        if (IsSafeFile) return null;
         var record = Enumerable.Range(1, Model.SectionCount).SelectMany(s => Model.Section(s).All("AutoDeskModel")).FirstOrDefault();
         if (record?.Items is not [.., { Bytes.Length: > 0 } last]) return null;
         return (last, LevelTexts.Starts(last.Bytes, levels) ?? throw Refused($"{what} in a model whose texts for each level are not as ETABS keeps them"));

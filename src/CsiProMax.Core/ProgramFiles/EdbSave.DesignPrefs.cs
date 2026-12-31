@@ -125,7 +125,8 @@ public static partial class EdbSave
                 .Where(r => r.GetValueOrDefault(c.Pier ? "Pier" : "Spandrel") == c.Label && r.GetValueOrDefault("Story") == c.Story).SelectMany(r => r).GroupBy(f => f.Key).ToDictionary(g => g.Key, g => g.First().Value);
             foreach (var (key, value) in c.Values)
                 if (!HasNoWallPlace(target, c.Pier, key) && row.GetValueOrDefault(key) is var got && got != value && !(got is not null && value is not null && E2kText.TryNumber(got, out var x) && E2kText.TryNumber(value, out var y) && Math.Abs(x - y) <= 1e-9 * Math.Abs(y))
-                    && !(c.Pier && key == "DoDesign" && value == "Yes" && row.Count == 0))
+                    && !(c.Pier && key == "DoDesign" && value == "Yes" && row.Count == 0)
+                    && !(key == "DesignCheck" && value == "Check" && got is null)) // ETABS's own table says Program Determined for a reinforcing to be checked // ETABS itself
                     yield return $"the {(c.Pier ? "pier" : "spandrel")} {c.Label} at {c.Story} reads back {key} {got ?? "from the program"}, {value ?? "from the program"} in the Engine";
         }
     }

@@ -51,11 +51,11 @@ public static class EtabsDesignAtRun
     /// section shapes before it goes in. A program that does not come back from a table ends it with a <see cref="EtabsException.NoAnswer"/>
     /// failure that names the table: nothing more can be asked of that window.
     /// </summary>
-    public static List<string> PutInto(ICsiLink link, StructuralModel model, Action<string>? say = null)
+    public static List<string> PutInto(ICsiLink link, StructuralModel model, Action<string>? say = null, bool fromText = false)
     {
         try
         {
-            var rows = DesignKept.Rows(model);
+            var rows = DesignKept.Rows(model, fromText);
             force = model.Units.Force;
             return rows.Count == 0 ? [] : Put(link, rows, model.Units.Length, say);
         }

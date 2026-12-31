@@ -247,7 +247,6 @@ public sealed partial class SdbEdits
         var prop = props.FirstOrDefault(h => h.Field("Name")?.Text == hinge) ?? throw new InvalidDataException($"The model has no hinge property {hinge}.");
         if (Generated(prop)) throw Refused($"hinge {hinge} on frame {frame}: it is one SAP2000 made for a frame");
         var given = ReadHingeM3(prop);
-        if (f[FCurved].Number != 0) NotProven($"a hinge on the curved frame {frame}, written as on a straight one");
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
         var assign = hinges[place - 1];
