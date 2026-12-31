@@ -263,6 +263,25 @@ static class SapMoreDefinitionsTests
                     Check(wrong.Count == 0, $"{wrong.Count} different: " + string.Join("; ", wrong.Take(6)));
                 });
 
+        // The files for the PC check: every definition in one copy of a model, the named sets in another (CPM_SAP_PC=<out folder>).
+        if (Environment.GetEnvironmentVariable("CPM_SAP_PC") is { Length: > 0 } outTo)
+            foreach (var sdb in (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
+                foreach (var part in new[] { "definitions", "sets" })
+                    yield return ($"sdb pc files: {part} in {Path.GetFileName(sdb)}", () =>
+                    {
+                        var work = Path.Combine(outTo, Path.GetFileNameWithoutExtension(sdb) + "-" + part + ".sdb");
+                        File.Copy(sdb, work, true);
+                        var engine = new OfflineEtabs((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model);
+                        if (!engine.Model.LoadPatterns.Exists(p => p.Name == "DEAD")) Call(engine, "define_load_pattern", new { name = "DEAD", type = "Dead", self_weight = 0 });
+                        var items = Items().Where(i => part == "sets" ? i.Name == "named sets in the file itself" : !i.Name.Contains("named sets") && !i.Name.Contains("geometry")).ToList();
+                        foreach (var i in items) i.Make(engine);
+                        engine.Save();
+                        Check(engine.LastSave.StartsWith("Saved", StringComparison.Ordinal), "not saved: " + engine.LastSave);
+                        var again = SdbSave.Tables((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read again")).Model);
+                        foreach (var i in items) Has(again, i.InFile is { } f ? i with { Rows = f } : i, "opened again");
+                        File.WriteAllText(Path.ChangeExtension(work, ".note.txt"), engine.LastSave);
+                    });
+
         foreach (var sdb in (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
             foreach (var one in Items())
                 yield return ($"sdb more definitions: {one.Name} on {Path.GetFileName(sdb)}", () =>

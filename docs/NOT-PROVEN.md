@@ -496,7 +496,9 @@ The eight shapes (C, Z, L, Hat, Box, Pipe, I and T) are written with SAP2000's o
 ### Definitions SAP2000 has and no save used until 2026-12-31
 
 SAP2000 26.3 saved nearly all of them on Ahmed's PC on 2026-12-31 (files MD, UG and MD2), and the Engine reads every one of those files as SAP2000
-exports it. They are now in the .SDB itself, at SAP2000's own places, and are proven: time dependence of a concrete by code, its three effects, factors and creep
+exports it. They are now in the .SDB itself, at SAP2000's own places. **SAP2000 has not opened a file the Engine wrote with them yet**: the places are read off
+SAP2000's saves, and the Engine reads its own files back equal on two real models, but only SAP2000 opening one proves the writing. Four such files wait for it
+(`one-check/written-definitions`, project files). They are: time dependence of a concrete by code, its three effects, factors and creep
 terms; a tendon's relaxation; soil materials; reference line curves in plan and in elevation; fireproofing; a frame's nonprismatic parameters and a
 nonprismatic section of variable length with linear stiffness; the Virtual Work, Database Tables, Plot Function and Response Spectrum named sets; and
 Analyze > Modify Undeformed Geometry, with a target or a mode. A mode's shape is scaled by the largest displacement of any joint in the direction chosen,
