@@ -1053,6 +1053,8 @@ public static class ModelerCheck
             if (offNow(it.act) && it.act === "m:etg:punching:slab") return {ok: "greyed out until a joint is selected, as the program greys it"};
             // SAFE's strip overwrites need a design strip, its tendon assignments a tendon; the check's model has neither (2026-12-30).
             if (offNow(it.act) && ["m:safeStrips", "m:safeReset:strips"].includes(it.act)) return {ok: "greyed out until the model has a design strip"};
+            // The program (23.2) greys the composite beam, composite column and steel joist items while the model has no such member (the Design submenus pictured 2026-12-30 and 31); the check's has none.
+            if (offNow(it.act) && program === "etabs" && /:(composite|composite_column|joist)$/.test(it.act)) return {ok: "greyed out until the model has a member of that design, as the program greys it"};
             if (offNow(it.act) && it.act !== "eng:clear") return {fail: "greyed out, although the check selected a beam and a floor for it first"};
             if (OTHER_WAY[it.act]) return await OTHER_WAY[it.act](it);
             const before = dialogsOpen();

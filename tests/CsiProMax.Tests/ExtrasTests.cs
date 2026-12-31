@@ -467,7 +467,7 @@ static class ExtrasTests
                 Check(next >= 0, "Slab Information has not " + row + " in ETABS's order");
                 at = next - slab.IndexOf("return infoHead(\"Assignments\"", StringComparison.Ordinal);
             }
-            foreach (var part in new[] { "class=\"oid3\"", "GUID:&nbsp;", "now.unique_name : o.name, link ? \"\" : \"unique\"", "Number of joints/edges constituting the shell object.", "return etaThen(() => sapTendonForm(), back);" })
+            foreach (var part in new[] { "class=\"oid3\"", "GUID:&nbsp;", "now.unique_name : o.name, \"unique\"", "Number of joints/edges constituting the shell object.", "return etaThen(() => sapTendonForm(), back);" })
                 Check(html.Contains(part), "viewer.html lost " + part);
             Check(ViewerCheck.Script.Contains("const objInfoProblem = d =>"), "the field test no longer checks the window's layout");
             var tools = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "PropertyTools.cs"));
