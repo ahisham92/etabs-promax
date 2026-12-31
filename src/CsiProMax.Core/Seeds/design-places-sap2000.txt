@@ -2,7 +2,7 @@
 # of every code it took given a value of its own through its tables (PC script DS, DS00 to DS94, DSA1 to DSC2). Read by SapDesign.cs.
 # place | kind | P or O | item | type (D number, U number whose sign is not turned, I whole number, W word, S section) | block | byte | * when every other code of the kind has it there too | the codes whose save shows it
 # words | kind | P or O | code | item | the words with the numbers the saves show
-# SAP2000's saves of 2026-12-31 (PC script D9, each item set through its design API) moved AA 2015's and AA 2020's K1, B1 and B2 and showed Italian NTC 2008's, SP 63's and Chinese 2010's last items. Script D9B (the same day) showed the beams' rebar and crack settings, EN 1999's Za and ACI 350-20's shell, whose CShrDes and CDurability stood in each other's place.
+# SAP2000's saves of 2026-12-31 (PC script D9, each item set through its design API) moved AA 2015's and AA 2020's K1, B1 and B2 and showed Italian NTC 2008's, SP 63's and Chinese 2010's last items. Script D9B (the same day) showed the beams' rebar and crack settings, EN 1999's Za and ACI 350-20's shell, whose CShrDes and CDurability stood in each other's place. The Italian C1C2C3Option, which its table drops, SAP2000 read where the Engine wrote it (D9C).
 # near | the same as place without its star | a place no save shows an own value at, so what is written there is named not proven: ETABS's record of the same code keeps the items in the same order, and
 #   SAP2000's own default stands there in its saves (2026-12-24, Ahmed: nothing left open). Type B: a bar, by its place in the model's list of rebar sizes. Concrete Shell: block 0 is the preferences' record, 1 the code's own
 # list | kind | code | item | the code's words in order, where SAP2000's field list (asked under another code) had another code's; the ones no save shows are ETABS 23.2's for the same code; an empty one is not known (AASHTO LRFD: the save shows the first)
@@ -1212,7 +1212,7 @@ place|Steel|O|KMajor|D|1|51||AASHTO-LRFD-2007;AASHTO-LRFD-2020
 place|Steel|O|KMinor|D|1|59||AASHTO-LRFD-2007;AASHTO-LRFD-2020
 place|Steel|O|Prc|D|1|523||AASHTO-LRFD-2007;AASHTO-LRFD-2020
 place|Steel|O|Prt|D|1|531||AASHTO-LRFD-2007;AASHTO-LRFD-2020
-near|Steel|O|C1C2C3Option|W|1|857|Italian NTC 2008;Italian NTC 2018
+place|Steel|O|C1C2C3Option|W|1|857||Italian NTC 2008;Italian NTC 2018
 place|Aluminum|O|CmMajor|D|0|216||AA 2015;AA 2020
 place|Aluminum|O|CmMinor|D|0|224||AA 2015;AA 2020
 place|Aluminum|O|K1Major|D|0|456||AA 2015;AA 2020
@@ -1288,8 +1288,8 @@ list|Aluminum|EN 1999:2007|ZaProgDet|No~Yes
 list|Cold Formed|Eurocode 3 1-3 2006|ZaProgDet|No~Yes
 list|Steel|EN 1993-1-1:2005|C1C2C3Option|Method 1 - ENV 1993-1-1:1992~Method 2 - General~Method 3 - User Defined
 list|Steel|EN 1993-1-1:2022|C1C2C3Option|Method 1 - ENV 1993-1-1:1992~Method 2 - General~Method 3 - User Defined
-list|Steel|Italian NTC 2008|C1C2C3Option|Method 1 - EC3~Method 2~Method 3
-list|Steel|Italian NTC 2018|C1C2C3Option|Method 1 - EC3~Method 2~Method 3
+list|Steel|Italian NTC 2008|C1C2C3Option|Method 1 - ENV 1993-1-1:1992~Method 2 - General~Method 3 - User Defined
+list|Steel|Italian NTC 2018|C1C2C3Option|Method 1 - ENV 1993-1-1:1992~Method 2 - General~Method 3 - User Defined
 list|Aluminum|EN 1999:2007|C1C2C3Option|Method 1 - ENV 1993-1-1:1992~Method 2 - General~Method 3 - User Defined
 list|Cold Formed|Eurocode 3 1-3 2006|C1C2C3Option|Method 1 - ENV 1993-1-1:1992~Method 2 - General~Method 3 - User Defined
 list|Steel|EN 1993-1-1:2022|CombinedBendingShearAxial|No~Yes
@@ -1460,6 +1460,8 @@ words|Steel|O|Italian NTC 2008|ZaProgDet|1=No~2=Yes
 words|Steel|O|Italian NTC 2018|ZaProgDet|1=No~2=Yes
 words|Steel|O|EN 1993-1-1:2005|C1C2C3Option|-1=Method 1 - ENV 1993-1-1:1992~2=Method 2 - General~3=Method 3 - User Defined
 words|Steel|O|EN 1993-1-1:2022|C1C2C3Option|-1=Method 1 - ENV 1993-1-1:1992~2=Method 2 - General~3=Method 3 - User Defined
+words|Steel|O|Italian NTC 2018|C1C2C3Option|-1=Method 1 - ENV 1993-1-1:1992~2=Method 2 - General~3=Method 3 - User Defined
+words|Steel|O|Italian NTC 2008|C1C2C3Option|-1=Method 1 - ENV 1993-1-1:1992~2=Method 2 - General~3=Method 3 - User Defined
 words|Steel|O|EN 1993-1-1:2022|CombinedBendingShearAxial|1=No~2=Yes
 words|Steel|P|EN 1993-1-1:2005|PDelta|1=No~2=Yes
 words|Steel|P|EN 1993-1-1:2022|PDelta|1=No~2=Yes
