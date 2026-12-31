@@ -335,6 +335,15 @@ public sealed class RunResults : IDisposable
     /// <summary>The names of the program's hinges on frames; a link says which of them it stands for (<see cref="SolvedMembers.Link.Hinge"/>, from 1).</summary>
     public IReadOnlyList<string> Hinges => _hinges ??= SolvedMembers.OpenHinges(BasePath + ".Y_");
 
+    private Dictionary<string, (double[] Times, double[] Values)>? _functions;
+
+    /// <summary>
+    /// The points of a function (a response spectrum's periods and values, a time history's times and values) as the analysis
+    /// used them, a code's spectrum worked out by the program too; null when the files have none of that name. From RS1P and RS2N of 2026-12-31.
+    /// </summary>
+    public (double[] Times, double[] Values)? FunctionPoints(string name) =>
+        (_functions ??= SolvedMembers.OpenFunctions(BasePath + ".Y_")).TryGetValue(name.Trim(), out var f) ? f : null;
+
     /// <summary>How many steps of a nonlinear or history case the program kept its links, panel zones and hinges for.</summary>
     public int LinkSteps(RunCase c) => c.Results.TryGetValue("Link", out var blocks) ? blocks.Count : 0;
 

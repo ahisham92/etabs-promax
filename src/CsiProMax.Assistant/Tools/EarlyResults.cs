@@ -133,6 +133,7 @@ internal sealed class EarlyResults : IDisposable
         var units = new OfflineEtabs(model).Info();
         var solved = SolvedResults.Early(Path.Combine(early, Path.GetFileName(edb)), Results(early), cases, loads, units.Force, units.Length, out why);
         if (solved is null) return null;
+        solved.Give(SolvedResults.SpectraOf(model));
         foreach (var call in Names[program.Key].Select(NumericResults.CallFor).OfType<string>().Distinct()) if (solved.Take(call) is { } not) why = $"{call}: {not}";
         if (solved.Calls.Count == 0) return null;
         File.WriteAllText(Path.Combine(Results(early), "index.json"), new JsonObject

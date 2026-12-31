@@ -327,7 +327,7 @@ internal static class NumericResults
             string? why = null;
             Solved = keep ? SolvedResults.Of(folder) : null;
             var anew = Solved is null;
-            Solved ??= SolvedResults.Make(main, YModel, folder, cases, out why);
+            if (Solved is null) { Solved = SolvedResults.Make(main, YModel, folder, cases, out why); if (Spectra is not null) Solved?.Give(Spectra); }
             if (Solved is null) { SolvedNotes.Add($"The joint and member results are read from {main.Program.Name}: its result files could not be used ({why})."); TraceLine(SolvedNotes[^1]); return []; }
             var strains = Path.Combine(folder, "AreaStrainShell");
             foreach (var c in calls.Distinct(StringComparer.Ordinal).OrderBy(c => Array.IndexOf(Order, c)))
@@ -712,6 +712,9 @@ internal static class NumericResults
         /// null to read them all through the program's API.
         /// </summary>
         public string? YModel { get; set; }
+
+        /// <summary>The response spectrum cases of the model that was run (<see cref="SolvedResults.SpectraOf"/>): worked out from their modes too.</summary>
+        public IReadOnlyDictionary<string, SolvedResults.Spectrum>? Spectra { get; set; }
 
         /// <summary>What the .Y files gave, or why they were not used, in words (said once by the run).</summary>
         public string? YNote { get; private set; }
