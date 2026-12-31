@@ -640,6 +640,8 @@ public static class F2kWriter
         foreach (var g in combos.SelectMany(c => c.Items.Select(i => (c.Name, Case: i.Case!))).Where(i => !caseNames.Contains(i.Case) && !comboNames.Contains(i.Case)).Distinct().GroupBy(i => i.Case, StringComparer.Ordinal))
             notes.Add(g.Count() == 1 ? $"The combination {g.First().Name} names {g.Key}, a load case the SAFE file does not have; SAFE will leave it out or refuse the combination."
                 : $"The combinations {string.Join(", ", g.Select(i => i.Name))} name {g.Key}, a load case the SAFE file does not have; SAFE will leave it out or refuse the combinations.");
+        // SAFE's table has no field for a combination's notes in any file seen (tables-safe.txt).
+        if (m.Combos.Where(c => c.Notes is { Length: > 0 }).Select(c => c.Name).ToList() is { Count: > 0 } noted) notes.Add($"The notes of {(noted.Count == 1 ? "the combination" : "the combinations")} {string.Join(", ", noted)} are not in the SAFE text file: its table has no place for them.");
         if (combos.Count > 0)
         {
             tables.Add(CsiTableText.Table("LOAD COMBINATION DEFINITIONS", combos.SelectMany(c => c.Items.Select((i, n) => (IReadOnlyList<(string, string)>)(n == 0

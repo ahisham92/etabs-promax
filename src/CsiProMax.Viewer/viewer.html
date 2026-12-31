@@ -4256,8 +4256,10 @@ function rightClick(p, x, y, shift, cx, cy) {
 }
 // A right click while results are drawn: a frame's diagrams (force diagrams shown) and a joint's displacements (deformed shape shown), laid out
 // as ETABS 23.2 shows them (pictures FORMS336, 2026-12-31; SAP2000's have none yet, docs/NOT-PROVEN.md). Every number is a row of the program's
-// own table: Scroll for Values goes from station to station and nothing is worked out between them. The program's equivalent loads and
-// deflections are in no table, so their boxes say so.
+// own table; between two stations a value lies on the straight line, as ETABS's own Scroll for Values gives it (V2 -6.6053 and M3 7.7302 at
+// 1.7666 m of the pictured beam). The equivalent loads and the deflection are in no table and are worked out from ETABS's own rows, where the
+// pictured beam proves them: the loads by statics, the deflection from the joints of the mesh and the bending between them (memberLoads,
+// memberSag; ExtrasTests has the beam's numbers). Elsewhere the box says why it is empty.
 function stepRows(test, name, key, read) {
   // An envelope's rows are Max and Min; any other case has one row a station, two where the mesh cuts the frame. [the rows shown, the Min rows or null]
   const max = [], min = [];
@@ -4270,52 +4272,121 @@ function stepRows(test, name, key, read) {
 }
 // A history's rows, one list for each of its steps.
 const bySteps = rows => { const m = new Map(); for (const r of rows) m.has(r.step) ? m.get(r.step).push(r) : m.set(r.step, [r]); return [...m]; };
+// The loads on a member that go with its forces: a point load and moment where the forces jump, and the load along each piece from the shear's slope.
+function memberLoads(rows, f = "V2", m = "M3") {
+  const at = [], along = [], n = rows.length, zero = {[f]: 0, [m]: 0}, put = (a, b, s) => { const F = b[f] - a[f], M = b[m] - a[m]; if (Math.abs(F) > 5e-5 || Math.abs(M) > 5e-5) at.push({s, F, M}); };
+  put(zero, rows[0], rows[0].s);
+  for (let i = 1; i < n; i++) { const a = rows[i - 1], b = rows[i]; if (b.s - a.s < 1e-6) put(a, b, a.s); else along.push({a: a.s, b: b.s, w: (b[f] - a[f]) / (b.s - a.s)}); }
+  put(rows[n - 1], zero, rows[n - 1].s);
+  return {at, along}; // F down, M clockwise as the form draws them; w down
+}
+// The deflection below the straight line between the member's end joints, at each station: the mesh joints' own displacements (down(element) gives
+// an element's two) and, between them, the bending of the element, EI in the model's units. The shear's part is in the joints' displacements;
+// within an element ETABS leaves it out (0.522 mm at 2.8 m of the pictured beam: 0.5223 without, 0.5226 with). null without what it needs.
+function memberSag(rows, down, L, EI) {
+  if (!(EI > 0) || !(L > 0)) return null;
+  const els = []; for (const r of rows) { const e = els[els.length - 1]; if (e && e.name === r.el) e.rows.push(r); else els.push({name: r.el, rows: [r]}); }
+  els.forEach(e => { e.x = e.rows[0].s - (isFinite(e.rows[0].es) ? e.rows[0].es : e.rows[0].s); });
+  const out = [];
+  for (let k = 0; k < els.length; k++) {
+    const e = els[k], X = k + 1 < els.length ? els[k + 1].x : L, R = e.rows, u = down(e.name, els.length), n = R.length; if (!u || !u.every(isFinite) || !(X > e.x) || n < 2 || R.some((r, i) => i && !(r.s > R[i - 1].s))) return null;
+    // The forces run on to the element's own ends, inside the end offsets.
+    const to = (r, w, x) => { const h = x - r.s; return {s: x, V2: r.V2 + w * h, M3: r.M3 - r.V2 * h - w * h * h / 2}; }, slope = (a, b) => (b.V2 - a.V2) / (b.s - a.s);
+    const all = [to(R[0], slope(R[0], R[1]), e.x), ...R, to(R[n - 1], slope(R[n - 2], R[n - 1]), X)], v = [0]; let th = 0;
+    for (let i = 1; i < all.length; i++) { const a = all[i - 1], h = all[i].s - a.s, w = h > 1e-9 ? slope(a, all[i]) : 0; v.push(v[i - 1] + th * h + (a.M3 * h * h / 2 - a.V2 * h ** 3 / 6 - w * h ** 4 / 24) / EI); th += (a.M3 * h - a.V2 * h * h / 2 - w * h ** 3 / 6) / EI; }
+    const end = v[v.length - 1]; R.forEach((r, i) => { const t = (r.s - e.x) / (X - e.x); out.push({s: r.s, v: u[0] + (u[1] - u[0]) * t - (v[i + 1] - end * t)}); });
+    if (!k) out.u0 = u[0]; out.u1 = u[1];
+  }
+  const line = [{s: 0, v: 0}, ...out.map(q => ({s: q.s, v: q.v - (out.u0 + (out.u1 - out.u0) * q.s / L)})), {s: L, v: 0}];
+  return line;
+}
+// A value between two stations, on the straight line; at a station the mesh gives twice, the second one's.
+function onStations(rows, x, k) { let i = 0; while (i < rows.length - 2 && rows[i + 1].s <= x) i++; const a = rows[i], b = rows[Math.min(i + 1, rows.length - 1)], h = b.s - a.s; return h > 0 ? a[k] + (b[k] - a[k]) * Math.max(0, Math.min(1, (x - a.s) / h)) : b[k]; }
 function frameDiagramForm(o) {
   const cases = [...forces.keys()].filter(c => forces.get(c).has(o.name)), U = infoUnits(), sap = program === "sap2000", at = o.name.lastIndexOf("@"), label = at > 0 ? o.name.slice(0, at) : o.name, story = at > 0 ? o.name.slice(at + 1) : o.story || "", f4 = v => isFinite(v) ? (+v).toFixed(4) : "";
   const word = {beam: "Beam", column: "Column", brace: "Brace"}[o.kind] || "Frame", sets = [["Major (V2 and M3)", ["V2", "M3"]], ["Minor (V3 and M2)", ["V3", "M2"]], ["Axial (P and T)", ["P", "T"]]];
   const base = c => c.split(" · ")[0], combos = new Set((P.model.combinations || []).map(c => typeof c === "string" ? c : c.name || c[0])), kindOf = c => c.includes(" · ") ? "modal" : combos.has(base(c)) ? "combo" : "case", of = k => [...new Set(cases.filter(c => kindOf(c) === k).map(base))];
-  let comp = ["V3", "M2"].includes(res.comp) ? 1 : ["P", "T"].includes(res.comp) ? 2 : 0, at_ = 0, rows = [], low = null, kind = kindOf(cases.includes(res.case) ? res.case : cases[0]);
+  let comp = ["V3", "M2"].includes(res.comp) ? 1 : ["P", "T"].includes(res.comp) ? 2 : 0, x = NaN, rows = [], low = null, stiff = null, kind = kindOf(cases.includes(res.case) ? res.case : cases[0]);
   const unit = k => /^[MT]/.test(k) ? `${U.f}-${U.l}` : U.f, names = {P: "Axial Force P", V2: "Shear V2", V3: "Shear V3", T: "Torsion T", M2: "Moment M2", M3: "Moment M3"}, J = i => i >= 0 && points[i] ? String(points[i][0]).split("@")[0] : "";
-  const none = (title, in_, more) => `<fieldset><legend>${title}</legend><div class="fdB"><div class="fdP">${in_}<i>In none of ${progLabel(program)}'s tables</i></div><div></div></div>${more || ""}</fieldset>`;
   const d = dialog(sap ? `Diagrams for Frame Object ${label} (${o.section || "None"})` : `Diagram for ${word} ${label}${story ? " at Story " + story : ""} (${o.section || "None"})`, `<style>.fdT{display:grid;gap:8px}.fdT input.grey{width:100%;min-width:0;box-sizing:border-box}.fdB{display:grid;grid-template-columns:minmax(0,1fr) 116px;gap:8px;user-select:text}.fdB svg,.fdP{width:100%;height:54px;background:#fff;border:1px solid #ddd;border-top-color:#777;border-left-color:#777;box-sizing:border-box;color:#222}.fdP{display:flex;justify-content:space-between;align-items:flex-start;padding:4px 10px;position:relative}.fdP i{position:absolute;left:0;right:0;top:18px;text-align:center;color:#888}</style>
     <div class="fdT" style="grid-template-columns:minmax(0,1fr) 172px"><fieldset><legend>Load Case/Load Combination</legend><div style="display:flex;gap:28px;margin-bottom:6px">${[["case", "Load Case"], ["combo", "Load Combination"], ["modal", "Modal Case"]].map(([k, w]) => `<label><input type="radio" name="fdN" value="${k}" ${kind === k ? "checked" : ""} ${of(k).length ? "" : "disabled"}> ${w}</label>`).join("")}</div>
         <div style="display:grid;grid-template-columns:2fr 1.2fr 1fr;gap:4px"><select id="fdC"></select><select id="fdM" disabled></select><select id="fdP" disabled></select></div></fieldset>
       <fieldset><legend>End Offset Location</legend><div style="display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:4px 6px;align-items:center"><button type="button" data-e="0">I-End</button><input id="fdI" class="grey" readonly><span>${esc(U.l)}</span><button type="button" data-e="1">J-End</button><input id="fdJ" class="grey" readonly><span>${esc(U.l)}</span><span>Length</span><input class="grey" readonly value="${f4(o.a && o.b ? Math.hypot(...[0, 1, 2].map(i => o.a[i] - o.b[i])) : NaN)}"><span>${esc(U.l)}</span></div></fieldset></div>
     <div class="fdT" style="grid-template-columns:172px minmax(0,1fr)"><fieldset><legend>Component</legend><select id="fdK" style="width:100%">${opts(sets.map((x, i) => [i, x[0]]), comp)}</select></fieldset>
       <fieldset><legend>Display Location</legend><div style="display:flex;gap:16px;align-items:center;height:24px"><label><input type="radio" name="fdL" value="max" checked> Show Max</label><label><input type="radio" name="fdL" value="scroll"> Scroll for Values</label><span id="fdV" hidden><input id="fdR" style="width:84px"> ${esc(U.l)}</span></div></fieldset></div>
-    ${none("Equivalent Loads", "")}<div id="fdG"></div>${none("Deflection (Down +)", `<span>I End Jt: ${esc(J(o.ia))}</span><span>J End Jt: ${esc(J(o.ib))}</span>`, `<div style="display:flex;justify-content:space-between;margin-top:4px">${["Absolute", "Relative to Frame Minimum", "Relative to Beam Ends", "Relative to Story Minimum"].map((w, i) => `<label><input type="radio" name="fdD" disabled ${i === 2 ? "checked" : ""}> ${w}</label>`).join("")}</div>`)}`,
+    <fieldset><legend>Equivalent Loads</legend><div class="fdB" id="fdE"></div></fieldset><div id="fdG"></div><fieldset><legend>Deflection (Down +)</legend><div class="fdB" id="fdS"></div>
+      <div style="display:flex;justify-content:space-between;margin-top:4px">${["Absolute", "Relative to Frame Minimum", "Relative to Beam Ends", "Relative to Story Minimum"].map((w, i) => `<label><input type="radio" name="fdD" disabled ${i === 2 ? "checked" : ""}> ${w}</label>`).join("")}</div></fieldset>`,
     [["Done"]], {width: 590});
   const key = () => kind === "modal" ? q(d, "#fdM").value : q(d, "#fdC").value;
   const fill = want => { const l = of(kind), b = want && l.includes(base(want)) ? base(want) : l[0]; q(d, "#fdC").innerHTML = opts(l, b); modes(want); };
   const modes = want => { const m = kind === "modal" ? cases.filter(c => c.includes(" · ") && base(c) === q(d, "#fdC").value) : []; q(d, "#fdM").disabled = !m.length; q(d, "#fdM").innerHTML = opts(m.map(c => [c, c.split(" · ")[1]]), want && m.includes(want) ? want : m[0]); load(); };
   const load = () => {
-    const c = key(), num0 = x => parseFloat(x) || 0, F = ["P", "V2", "V3", "T", "M2", "M3"], got = stepRows(n => /(element|frame|beam|column|brace)forces/.test(n), o.name, c, (t, r) => { const w = {s: num0(r[col(t.fields, "Station", "Loc", "ElemStation")])}; F.forEach(k => { const i = col(t.fields, k); w[k] = i >= 0 ? num0(r[i]) : 0; }); return w; });
+    const c = key(), num0 = x => parseFloat(x) || 0, F = ["P", "V2", "V3", "T", "M2", "M3"], got = stepRows(n => /(element|frame|beam|column|brace)forces/.test(n), o.name, c, (t, r) => { const e = col(t.fields, "Element", "FrameElem", "ElmName"), es = col(t.fields, "ElemStation", "ElmStation"), w = {s: num0(r[col(t.fields, "Station", "Loc", "ElemStation")]), el: e >= 0 ? String(r[e]) : "", es: es >= 0 ? parseFloat(r[es]) : NaN}; F.forEach(k => { const i = col(t.fields, k); w[k] = i >= 0 ? num0(r[i]) : 0; }); return w; });
     const by = (a, b) => a.s - b.s, all = got[1] ? [] : bySteps(got[0]), P_ = q(d, "#fdP"); low = got[1] && got[1].sort(by); rows = got[0].length ? (all.length > 1 ? all[0][1] : got[0]).sort(by) : forces.get(c).get(o.name);
     // A history has a row a station for each step: one step is drawn at a time. An envelope has both its lines drawn.
+    if (program === "etabs" && level) laterAsk(laterLike(n => n === "jointdisplacementsincludinginternalmeshjoints" || n === "jointdisplacements"), base(c), () => { if (d.isConnected && stiff) show(); });
     P_.disabled = all.length < 2; P_.innerHTML = low ? "<option>Max and Min</option>" : all.length > 1 ? opts(all.map((x, i) => [i, "Step " + x[0]]), 0) : ""; P_.onchange = () => { rows = all[+P_.value][1].sort(by); show(); };
     show();
   };
-  const show = () => {
-    const scroll = q(d, "[name=fdL]:checked").value === "scroll", s0 = rows[0].s, s1 = rows[rows.length - 1].s, L = Math.max(s1, o.a && o.b ? Math.hypot(...[0, 1, 2].map(i => o.a[i] - o.b[i])) : 0) || 1, W = 440, H = 54, X = v => 46 + v / L * (W - 92); at_ = Math.max(0, Math.min(at_, rows.length - 1));
-    q(d, "#fdI").value = f4(s0); q(d, "#fdJ").value = f4(s1); q(d, "#fdV").hidden = !scroll; q(d, "#fdR").value = f4(rows[at_].s);
+  const len = o.a && o.b ? Math.hypot(...[0, 1, 2].map(i => o.a[i] - o.b[i])) : 0, level = o.a && o.b && Math.abs(o.a[2] - o.b[2]) < tol(), W = 440, H = 54, D = displUnit();
+  const draw_ = () => {
+    const scroll = q(d, "[name=fdL]:checked").value === "scroll", s0 = rows[0].s, s1 = rows[rows.length - 1].s, L = Math.max(s1, len) || 1, X = v => 46 + v / L * (W - 92); x = Math.max(s0, Math.min(s1, isFinite(x) ? x : s0));
+    q(d, "#fdI").value = f4(s0); q(d, "#fdJ").value = f4(s1); q(d, "#fdV").hidden = !scroll; q(d, "#fdR").value = f4(x);
+    const mark = s => `<line x1="${X(s)}" x2="${X(s)}" y1="1" y2="${H - 1}" stroke="#0a0"/>`, axis = `<line x1="36" x2="${W - 36}" y1="${H / 2}" y2="${H / 2}" stroke="#0a0"/>`, text = (v, s, unit_, w = "") => `<div>${w}${v} ${esc(unit_)}</div>${scroll ? "" : `<div>at ${f4(s)} ${esc(U.l)}</div>`}`;
+    const pic = (k, in_) => `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" data-fd="${k}">${in_}</svg>`, empty = why => `<div class="fdP"><i>${esc(why)}</i></div><div></div>`;
     q(d, "#fdG").innerHTML = sets[comp][1].map(k => {
       // Positive forces up and positive moments down, on the tension side; yellow where positive and red where negative, as ETABS draws them.
-      const all = rows.concat(low || []), top = Math.max(1e-12, ...all.map(r => Math.abs(r[k]))), sgn = /^M/.test(k) ? 1 : -1, Y = v => H / 2 + sgn * v / top * (H / 2 - 5), big = l => l.reduce((a, b) => Math.abs(b[k]) > Math.abs(a[k]) ? b : a), say = scroll ? rows[at_] : big(rows), sayL = low && (scroll ? low.reduce((a, b) => Math.abs(b.s - say.s) < Math.abs(a.s - say.s) ? b : a) : big(low));
-      const piece = (a, b) => { const p = (x0, v0, x1, v1) => `<path d="M${X(x0).toFixed(1)},${H / 2}L${X(x0).toFixed(1)},${Y(v0).toFixed(1)}L${X(x1).toFixed(1)},${Y(v1).toFixed(1)}L${X(x1).toFixed(1)},${H / 2}Z" fill="${v0 + v1 < 0 ? "#ff3030" : "#ffff30"}" stroke="#333" stroke-width=".7"/>`, va = a[k], vb = b[k]; if (b.s - a.s <= 0) return ""; if (va * vb < 0) { const x = a.s + (b.s - a.s) * va / (va - vb); return p(a.s, va, x, 0) + p(x, 0, b.s, vb); } return p(a.s, va, b.s, vb); };
-      const line = l => l.slice(1).map((r, i) => piece(l[i], r)).join(""), mark = r => r ? `<line x1="${X(r.s)}" x2="${X(r.s)}" y1="1" y2="${H - 1}" stroke="#0a0"/>` : "", text = (r, w) => `<div>${w}${f4(r[k])} ${esc(unit(k))}</div>${scroll ? "" : `<div>at ${f4(r.s)} ${esc(U.l)}</div>`}`;
-      return `<fieldset><legend>${names[k]}</legend><div class="fdB"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" data-fd="${k}">${line(rows)}${low ? line(low) : ""}<line x1="36" x2="${W - 36}" y1="${H / 2}" y2="${H / 2}" stroke="#0a0"/>${mark(say)}${mark(sayL)}</svg><div>${text(say, sayL ? "Max " : "")}${sayL ? text(sayL, "Min ") : ""}</div></div></fieldset>`; }).join("");
+      const all = rows.concat(low || []), top = Math.max(1e-12, ...all.map(r => Math.abs(r[k]))), sgn = /^M/.test(k) ? 1 : -1, Y = v => H / 2 + sgn * v / top * (H / 2 - 5), big = l => l.reduce((a, b) => Math.abs(b[k]) > Math.abs(a[k]) ? b : a), pick = l => scroll ? {s: x, [k]: onStations(l, x, k)} : big(l), say = pick(rows), sayL = low && pick(low);
+      const piece = (a, b) => { const p = (x0, v0, x1, v1) => `<path d="M${X(x0).toFixed(1)},${H / 2}L${X(x0).toFixed(1)},${Y(v0).toFixed(1)}L${X(x1).toFixed(1)},${Y(v1).toFixed(1)}L${X(x1).toFixed(1)},${H / 2}Z" fill="${v0 + v1 < 0 ? "#ff3030" : "#ffff30"}" stroke="#333" stroke-width=".7"/>`, va = a[k], vb = b[k]; if (b.s - a.s <= 0) return ""; if (va * vb < 0) { const z = a.s + (b.s - a.s) * va / (va - vb); return p(a.s, va, z, 0) + p(z, 0, b.s, vb); } return p(a.s, va, b.s, vb); };
+      const line = l => l.slice(1).map((r, i) => piece(l[i], r)).join("");
+      return `<fieldset><legend>${names[k]}</legend><div class="fdB">${pic(k, line(rows) + (low ? line(low) : "") + axis + mark(say.s) + (sayL ? mark(sayL.s) : ""))}<div>${text(f4(say[k]), say.s, unit(k), sayL ? "Max " : "")}${sayL ? text(f4(sayL[k]), sayL.s, unit(k), "Min ") : ""}</div></div></fieldset>`; }).join("");
+    // The two that are worked out: shown where the pictured beam proves them, a level ETABS beam's Major component in one case.
+    const why = program !== "etabs" ? `Not shown yet in ${progLabel(program)} models` : comp ? "Shown for Major (V2 and M3) only" : low ? "Not shown for Max and Min" : !level ? "Shown for level beams only" : rows.length < 2 ? "Needs the forces at the stations" : "";
+    if (why) { q(d, "#fdE").innerHTML = empty(why); q(d, "#fdS").innerHTML = empty(why); }
+    else {
+      const l = memberLoads(rows), most = Math.max(0, ...l.along.map(p => Math.abs(p.w))), w = scroll ? (l.along.find(p => x < p.b) || l.along[l.along.length - 1]) : l.along.filter(p => Math.abs(p.w) >= most * .998 - 1e-9).pop(), ends = [s0, s1], T = (t, px, py, a = "middle") => `<text x="${px}" y="${py}" font-size="7.5" text-anchor="${a}" fill="#222" style="font-family:Segoe UI,sans-serif">${t}</text>`;
+      const box = most > 1e-6 ? l.along.map(p => `<rect x="${X(p.a)}" width="${X(p.b) - X(p.a)}" y="${p.w >= 0 ? H / 2 - 22 * Math.abs(p.w) / most : H / 2}" height="${22 * Math.abs(p.w) / most}" fill="${p.w >= 0 ? "#ff3030" : "#ffff30"}" stroke="#333" stroke-width=".5"/>`).join("") : "";
+      const arrow = (px, down) => { const [a, b] = down ? [H / 2 - 18, H / 2 - 1] : [H / 2 + 16, H / 2 - 16], t = down ? -4 : 4; return `<path d="M${px},${a}V${b}M${px - 2.5},${b + t}L${px},${b}L${px + 2.5},${b + t}" fill="none" stroke="#000" stroke-width="1.2"/>`; };
+      const arc = (px, M, end) => end ? `<path d="${end < 0 ? `M${px - 9},${H / 2 - 12}a12,12 0 0 0 0,24` : `M${px + 9},${H / 2 - 12}a12,12 0 0 1 0,24`}" fill="none" stroke="#000" stroke-width="1.2"/>${tip(px + end * 9, M * end > 0 ? H / 2 + 12 : H / 2 - 12, -end, 0)}` : `<path d="M${px - 9},${H / 2 + 3}a9,10 0 0 0 18,0" fill="none" stroke="#000" stroke-width="1.2"/>${tip(px + (M > 0 ? -9 : 9), H / 2 + 3, 0, -1)}`;
+      const tip = (px, py, dx, dy) => `<path d="M${px + dx * 2},${py + dy * 2}L${px - dx * 3 + dy * 2.5},${py - dy * 3 + dx * 2.5}L${px - dx * 3 - dy * 2.5},${py - dy * 3 - dx * 2.5}Z" fill="#000"/>`;
+      const pts = l.at.map(p => { const end = p.s <= s0 + 1e-6 ? -1 : p.s >= s1 - 1e-6 ? 1 : 0, px = X(p.s), F = f4(Math.abs(p.F)), M = f4(Math.abs(p.M)), hasF = Math.abs(p.F) > 5e-5, hasM = Math.abs(p.M) > 5e-5; return (hasF ? end ? `<g transform="translate(0,${p.F > 0 ? 0 : 16})">${arrow(px, p.F > 0)}</g>` : arrow(px, p.F > 0) : "") + (hasM ? arc(px, p.M, end) : "") + (end ? (hasM ? T(M, px + end * 4, 8, end < 0 ? "end" : "start") : "") + (hasF ? T(F, px + end * 4, H - 3, end < 0 ? "end" : "start") : "") : (hasF ? T(F, px + 2, 8) : "") + (hasM ? T(M, px, H - 3) : "")); }).join("");
+      q(d, "#fdE").innerHTML = pic("E", box + axis + pts + mark(scroll ? x : w ? w.b : s0)) + `<div>${w ? text(w.w.toFixed(3), w.b, `${U.f}/${U.l}`) : ""}</div>`;
+      const line = stiff && memberSag(rows, stiff.down, L, stiff.EI);
+      if (!line) q(d, "#fdS").innerHTML = empty(!stiff ? "Reading..." : stiff.why || "Needs the displacements of the joints inside the mesh");
+      else {
+        const top = Math.max(1e-12, ...line.map(p => Math.abs(p.v))), Y = v => H / 2 + v / top * (H / 2 - 5), at_ = scroll ? {s: x, v: onStations(line, x, "v")} : line.reduce((a, b) => Math.abs(b.v) > Math.abs(a.v) ? b : a);
+        q(d, "#fdS").innerHTML = pic("S", axis + `<path d="M${line.map(p => X(p.s).toFixed(1) + "," + Y(p.v).toFixed(1)).join("L")}" fill="none" stroke="#333"/>` + T("I End Jt: " + esc(J(o.ia)), 8, 11, "start") + T("J End Jt: " + esc(J(o.ib)), W - 8, 11, "end") + mark(at_.s)) + `<div>${text(D.show(at_.v).toFixed(3), at_.s, D.label)}</div>`;
+      }
+    }
     d.querySelectorAll("[data-fd]").forEach(g => g.onclick = e => { const b = g.getBoundingClientRect(); goTo(((e.clientX - b.left) / b.width * W - 46) / (W - 92) * L); });
   };
-  const goTo = v => { at_ = rows.reduce((m, r, i) => Math.abs(r.s - v) < Math.abs(rows[m].s - v) ? i : m, 0); q(d, "[name=fdL][value=scroll]").checked = true; show(); };
-  d.querySelectorAll("[name=fdN]").forEach(x => x.onchange = () => { kind = x.value; fill(); }); q(d, "#fdC").onchange = () => modes(); q(d, "#fdM").onchange = load; q(d, "#fdK").onchange = e => { comp = +e.target.value; show(); };
-  d.querySelectorAll("[name=fdL]").forEach(x => x.onchange = show); d.querySelectorAll("[data-e]").forEach(b => b.onclick = () => goTo(rows[b.dataset.e === "1" ? rows.length - 1 : 0].s));
+  // What the deflection needs beside the forces: EI of the section with its modifiers, and the vertical displacements of the element's two joints.
+  const read = async () => {
+    const mu = hmU(), pd = window.cpmLive ? ((await hmPost({tool: "property_definitions", args: {objects: [o.name]}}).catch(() => null)) || {}).result : null, own = pd && (pd.objects || [])[0], sc = pd && (pd.frame_sections || []).find(x => x.name === ((own || {}).section || o.section)), m = sc && (pd.materials || []).find(x => x.name === sc.material);
+    const p = sc && Object.keys(sc.dims || {}).length ? await hmRun("section_properties", {shape: sc.shape, dims: sc.dims}, true) : null, mod = x => +(((x || {}).modifiers || {}).I3MOD ?? 1), EI = m && p && p.ok ? +m.values.E * p.result.I33 * mod(sc) * mod(own) : 0;
+    stiff = {EI, why: own && Math.abs(own.angle || 0) > 1e-9 ? "Shown for beams that are not turned only" : own && own.rigid_zone > 0 ? "Not shown yet for beams with a rigid zone at the ends" : mu.f.toLowerCase() !== U.f.toLowerCase() || mu.l !== U.l.toLowerCase() ? "Shown when the results are in the model's own units" : EI > 0 ? "" : window.cpmLive ? "Needs a section of one size, with its material" : "Shown when the model is open in the Engine", down: joints()}; if (stiff.why) stiff.EI = 0; if (d.isConnected) show();
+  };
+  const joints = () => {
+    const map = new Map(); for (const t of tablesLike(n => /^objectsandelements(frames|lines)$/.test(n))) { const e = col(t.fields, "ElmName", "ElemName"), a = col(t.fields, "ElmJtI", "JointI"), b = col(t.fields, "ElmJtJ", "JointJ"); if (e >= 0 && a >= 0 && b >= 0) for (const r of t.rows) map.set(String(r[e]), [String(r[a]), String(r[b])]); }
+    let of = "", got = null; const rowOf = n => { // the joints' rows of the case and step drawn, read once for each
+      const c = key(), st_ = (rows[0] || {}).step || "", k = c + "\u0001" + st_; if (k !== of) { of = k; got = new Map();
+        for (const t of tablesLike(n => n === "jointdisplacementsincludinginternalmeshjoints" || n === "jointdisplacements")) { const u = col(t.fields, "UniqueName", "Unique Name", "Joint"), cc = col(t.fields, "OutputCase", "Output Case"), st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber"), z = col(t.fields, "Uz", "UZ", "U3"); if (u < 0 || cc < 0 || z < 0) continue; const nm = jointNamer(t, u); for (const r of t.rows) if (String(r[cc]) === base(c) && caseKey(t, r, cc, st, sn) === c && (sn < 0 || !st_ || String(r[sn] ?? "") === st_)) { const v = -parseFloat(r[z]); for (const n_ of [String(r[u]), nm(r)]) if (!got.has(n_)) got.set(n_, v); } } }
+      return got.get(n); };
+    return (el, count) => { const e = map.get(el) || (count === 1 && o.ia >= 0 && o.ib >= 0 ? [String(points[o.ia][0]), String(points[o.ib][0])] : null), v = e && e.map(rowOf); return v && v.every(z => isFinite(z)) ? v : null; };
+  };
+  const show = draw_, goTo = v => { x = v; q(d, "[name=fdL][value=scroll]").checked = true; show(); };
+  d.querySelectorAll("[name=fdN]").forEach(b => b.onchange = () => { kind = b.value; fill(); }); q(d, "#fdC").onchange = () => modes(); q(d, "#fdM").onchange = load; q(d, "#fdK").onchange = e => { comp = +e.target.value; show(); };
+  d.querySelectorAll("[name=fdL]").forEach(b => b.onchange = show); d.querySelectorAll("[data-e]").forEach(b => b.onclick = () => goTo(rows[b.dataset.e === "1" ? rows.length - 1 : 0].s));
   q(d, "#fdR").onchange = e => { const v = parseFloat(e.target.value); if (isFinite(v)) goTo(v); else show(); };
-  q(d, "#fdR").onkeydown = e => { const k = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1}[e.key]; if (k) { e.preventDefault(); at_ += k; show(); } };
+  q(d, "#fdR").onkeydown = e => { const k = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1}[e.key]; if (k) { e.preventDefault(); goTo(x + k * (rows[rows.length - 1].s - rows[0].s) / 100); } };
+  if (program === "etabs" && level) read();
   fill(cases.includes(res.case) ? res.case : cases[0]); return d;
 }
+// Displacements in mm in a model in m, as ETABS shows them (FORMS336), and in inches in one in ft.
+function displUnit() { const d = etDU("displ"), by = {m: ["mm", 1000], ft: ["in", 12]}[d.label]; return by ? {label: by[0], show: v => d.show(v) * by[1]} : d; }
 // Point Displacements: the load case the shape is drawn for, its translations, rotations and drifts (ETABS's own Joint Drifts table).
 function jointDisplForm(name) {
-  const c = res.case, sap = program === "sap2000", at = name.lastIndexOf("@"), xyz = pointXyz.get(name) || [0, 0, 0], st = stories.slice().reverse().find(s => Math.abs(s.elevation - xyz[2]) <= tol() * 10), D0 = etDU("displ"), D = {m: {label: "mm", show: v => D0.show(v) * 1000}, ft: {label: "in", show: v => D0.show(v) * 12}}[D0.label] || D0; // mm in a model in m, as pictured
+  const c = res.case, sap = program === "sap2000", at = name.lastIndexOf("@"), xyz = pointXyz.get(name) || [0, 0, 0], st = stories.slice().reverse().find(s => Math.abs(s.elevation - xyz[2]) <= tol() * 10), D = displUnit();
   const ax = [["Ux", "UX", "U1"], ["Uy", "UY", "U2"], ["Uz", "UZ", "U3"], ["Rx", "RX", "R1"], ["Ry", "RY", "R2"], ["Rz", "RZ", "R3"]], read = keys => (t, r) => keys.map(k => { const i = col(t.fields, ...k); return i >= 0 ? parseFloat(r[i]) : NaN; });
   const [max, min] = stepRows(n => n === "jointdisplacements", String(name), c, read(ax)), dr = sap ? [[], null] : stepRows(n => n === "jointdrifts", String(name), c, read([["DriftX", "Drift X"], ["DriftY", "Drift Y"]]));
   // One line for each of an envelope's Max and Min; the steps of a history one at a time.
