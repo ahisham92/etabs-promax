@@ -72,9 +72,13 @@ public static class EdbObjectIds
                     if (r.Class is { Length: > 0 } kind && r.Field("Guid")?.Text is { Length: > 0 } guid && r.Field("Name")?.Text is { Length: > 0 } name)
                     {
                         said.TryAdd(kind + "|" + name, guid);
-                        // Layer A is all the saves show (ULT3 and ULT5: both last numbers 1); another value is left unsaid (docs/NOT-PROVEN.md).
-                        if (kind == "Support Line" && r.Field("On4")?.Number == 1 && r.Field("On5")?.Number == 1) said.TryAdd(kind + "|" + name + "|layer", "Layer A");
                     }
+        // By the name the Engine calls it, with a support line's layer (A 1 and B 2: ULT3 and V1-support-B, saved by ETABS Ultimate; another value is left unsaid).
+        foreach (var (kind, name, guid, layer) in EdbEdits.PanelIds(model))
+        {
+            if (guid is { Length: > 0 }) said[kind + "|" + name] = guid;
+            if (kind == "Support Line" && layer is 1 or 2) said[kind + "|" + name + "|layer"] = layer == 1 ? "Layer A" : "Layer B";
+        }
         return said;
     }
 

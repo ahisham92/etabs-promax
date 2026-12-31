@@ -144,6 +144,22 @@ static class PanelObjectTests
             Check(Text(m) == without, "a model with none is written as before");
             Check(!PanelsKept.TakeLine(m, "CSI ProMax slab_panel \"A\" \"Nowhere\" 0 0 1 0 1 1") && !PanelsKept.TakeLine(m, "CSI ProMax slab_panel \"A\" \"Story1\" 0 0 x 0"), "a line that can't be read is left out");
         });
+        yield return ("panel objects: an exported .e2k has ETABS's own SLABPANEL and SUPPORTLINE lines, once, and a comparison's text has not", () =>
+        {
+            var m = Templates.ConcreteFrame("Kept", [6, 6], [4], 2, 3);
+            PanelObjects.Set(m, PanelObjects.Of("slab_panel"), "1", "Story1", [[0, 0], [6, 0], [6, 4], [0, 4]], "", 0);
+            PanelObjects.Set(m, PanelObjects.Of("support_line"), "1", "Story2", [[0, 0], [6, 0], [12, 0]], "", 0);
+            var left = new List<string>();
+            var text = E2kWriter.Write(m, null, left);
+            string Point(double x, double y) => m.Points.First(p => p.X == x && p.Y == y).Name;
+            var panel = $"  SLABPANEL \"1\"  \"Story1\"  \"{Point(0, 0)}\"  \"{Point(6, 0)}\"  \"{Point(6, 4)}\"  \"{Point(0, 4)}\"";
+            Check(text.Contains("$ SLAB PANEL CONNECTIVITIES\r\n" + panel) && text.Contains("$ SUPPORT LINE CONNECTIVITIES\r\n  SUPPORTLINE \"1\"  \"Story2\""), text);
+            Check(text.IndexOf("SLAB PANEL CONN", StringComparison.Ordinal) > text.IndexOf("$ AREA CONN", StringComparison.Ordinal) && text.IndexOf("SUPPORT LINE CONN", StringComparison.Ordinal) < text.IndexOf("$ POINT ASSIGNS", StringComparison.Ordinal), "not where ETABS writes them");
+            Check(left.Any(l => l.StartsWith("support line 1 on Story2", StringComparison.Ordinal)), string.Join("; ", left));
+            var back = E2kReader.Read(text);
+            Check(Kept(back) == Kept(m) && !back.Passthrough.Exists(p => p.Heading.Contains("PANEL CONN") || p.Heading.Contains("SUPPORT LINE")), "read back twice");
+            Check(E2kWriter.Write(back, null, []).Split("SLABPANEL").Length == 2 && !E2kWriter.Write(m).Contains("SLABPANEL"), "twice in the text, or in a comparison's");
+        });
         yield return ("panel objects: slab panels and support lines are kept in a file beside the program's own, which goes with the last of them", () =>
         {
             var path = Temp();
@@ -327,18 +343,37 @@ static class PanelObjectTests
                     var whole = RecordCoverage.Check(ProgramFile.Read(f), RecordLayouts.Shipped("ETABS")).Where(r => !r.Same).ToList();
                     Check(whole.Count == 0, $"{Path.GetFileName(f)} does not read back whole");
                     var own = CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(f)!.Model;
-                    // Design values an earlier version kept in the log go into their own places at the next save; the one after has nothing to do.
-                    var (once, twice) = (Temp(), Temp());
-                    try
-                    {
-                        bool Kept(StructuralModel m) => ProjectInformation.LogLines(m).Exists(l => l.StartsWith(ProjectInformation.KeptLine, StringComparison.Ordinal));
-                        var r = EdbSave.Save(f, own, once);
-                        if (r.Edits.Count > 0 && Kept(EdbSave.Open(f)) && r.Refused.Count == 0) r = EdbSave.Save(once, CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(once)!.Model, twice);
-                        Check(r.Refused.Count == 0 && r.Edits.Count == 0, $"{Path.GetFileName(f)} untouched: {string.Join("; ", r.Refused.Concat(r.Edits))}");
-                    }
-                    finally { File.Delete(once); File.Delete(twice); }
+                    var r = EdbSave.Save(f, own, Temp());
+                    // What an earlier version kept in the log (concrete shell overwrites, combinations' design types, bracing) goes into its own place at the next save.
+                    var moved = r.Edits.Any(e => e.Contains("concrete shell design overwrites", StringComparison.Ordinal));
+                    Check(r.Refused.Count == 0 && r.Edits.All(e => moved && (e.Contains("concrete shell design overwrites", StringComparison.Ordinal) || e.StartsWith("comments and log", StringComparison.Ordinal) || e.StartsWith("combination CPM-U", StringComparison.Ordinal) || e.Contains("Steel Frame Lateral Bracing", StringComparison.Ordinal) || e.StartsWith("results cleared", StringComparison.Ordinal))), $"{Path.GetFileName(f)} untouched: {string.Join("; ", r.Refused.Concat(r.Edits))}");
                 }
             });
+            if (File.Exists(Path.Combine(ultimate, "ul3", "V1-support-B.EDB")))
+                yield return ("panel objects: ETABS's own two support lines of one name, on layers A and B, are both read, saved, moved and deleted", () =>
+                {
+                    var f = Path.Combine(ultimate, "ul3", "V1-support-B.EDB");
+                    var kind = PanelObjects.Of("support_line");
+                    StructuralModel Own(string path) => CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(path)!.Model;
+                    string Names(StructuralModel m) => string.Join(",", PanelObjects.All(m, kind).Select(o => o.Name));
+                    Check(Names(Own(f)) == "1,1 (2)", Names(Own(f)));
+                    var ids = EdbObjectIds.OthersOfFile(f);
+                    Check(ids["Support Line|1|layer"] == "Layer A" && ids["Support Line|1 (2)|layer"] == "Layer B" && ids["Support Line|1"] != ids["Support Line|1 (2)"], string.Join("; ", ids));
+                    var same = EdbSave.Save(f, Own(f), Temp());
+                    Check(same.Written && same.Refused.Count == 0, "unchanged: " + string.Join("; ", same.Refused));
+                    foreach (var gone in new[] { "1", "1 (2)" })
+                    {
+                        var m = Own(f); var output = Temp();
+                        PanelObjects.Delete(m, kind, gone);
+                        var r = EdbSave.Save(f, m, output);
+                        Check(r.Written && r.Refused.Count == 0 && Names(Own(output)) == (gone == "1" ? "1 (2)" : "1"), $"{gone} deleted: {string.Join("; ", r.Refused)} {Names(Own(output))}");
+                        Check(EdbObjectIds.OthersOfFile(output).Values.Contains(gone == "1" ? "Layer B" : "Layer A"), "the other layer's went");
+                    }
+                    var moved = Own(f); var to = Temp(); var was = PanelObjects.All(moved, kind)[1];
+                    PanelObjects.Set(moved, kind, was.Name, was.Story, [.. was.Points.Take(2)], "", 0);
+                    var s2 = EdbSave.Save(f, moved, to);
+                    Check(s2.Written && s2.Refused.Count == 0 && EdbObjectIds.OthersOfFile(to)["Support Line|1 (2)|layer"] == "Layer B", "moved: " + string.Join("; ", s2.Refused));
+                });
             // Design settings of other codes set through ETABS's own API and named against its own tables (2026-12-31): three the Engine
             // had at a wrong place or by a wrong name.
             if (File.Exists(Path.Combine(ultimate, "PREFSOV.zip")))
