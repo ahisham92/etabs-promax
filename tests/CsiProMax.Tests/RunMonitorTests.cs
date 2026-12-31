@@ -430,6 +430,9 @@ static class RunMonitorTests
             Check(run.Contains("quick: true);") && run.Contains("o[\"first_pack\"] = Pack.ForWindow(_first)"), "the run hands the first results to the page while it reads the rest");
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             Check(page.Contains("if (st.first_pack && !st.done && !st.model_changed)"), "the page shows them at once");
+            // Both run windows, ETABS's own too: it took the first results and showed nothing of them until 2026-12-31.
+            foreach (var window in new[] { "async function engineMonitor(", "async function etnMonitor(" })
+                Check(page[page.IndexOf(window)..][..page[page.IndexOf(window)..].IndexOf("engineFinish(st, ask, what);")].Contains("engineFirst(st, what);"), window + " shows the first results");
             Check(run.Contains("Pack.Reading = what => mon.Progress(\"results\", what);") && run.Contains("finally { oneRead?.Dispose(); Pack.Reading = null;"), "the run window names the table being read");
             var mon = new RunMonitor(CsiProgram.Etabs);
             mon.Begin("results");
