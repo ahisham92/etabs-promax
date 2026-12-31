@@ -63,6 +63,22 @@ static class EngineLookTests
                 Check(page.Contains("\"" + name + "\""), "the explorer has no " + name);
         });
 
+        // Ahmed 2026-12-31: "use his please all front end use Yousef". tools/icons/bring.py writes the sheet and both tables.
+        yield return ("engine look: every toolbar button and menu command named in the icon tables has its icon on the page", () =>
+        {
+            var sheet = Regex.Matches(page, @"<symbol id=""i-([^""]+)""").Select(m => m.Groups[1].Value).ToList();
+            Check(sheet.Count > 500 && sheet.Count == sheet.Distinct().Count(), sheet.Count + " icons on the page, or two of one name");
+            var bars = System.Text.Json.JsonDocument.Parse(Regex.Match(page, @"const iconBars = (\{.*?\});").Groups[1].Value).RootElement;
+            var menus = System.Text.Json.JsonDocument.Parse(Regex.Match(page, @"const iconMenus = (\{[\s\S]*?\n\});").Groups[1].Value).RootElement;
+            foreach (var name in bars.EnumerateObject().Select(b => b.Value.GetString()!).Concat(menus.EnumerateObject().Select(m => m.Name)))
+                Check(sheet.Contains(name), "no icon " + name + " on the page");
+            foreach (var used in Regex.Matches(page[..page.IndexOf("<!-- icons end")], @"url\(#(ci-[\w-]+)\)").Select(m => m.Groups[1].Value).Distinct())
+                Check(page.Contains("id=\"" + used + "\""), "an icon is filled with " + used + ", which the page lacks");
+            foreach (var command in new[] { "new model", "save", "load combinations", "moving loads", "joint constraints" })
+                Check(menus.EnumerateObject().Any(m => m.Value.GetString()!.Split('|').Any(k => k == command || k.EndsWith(">" + command))), command + " has no icon");
+            Check(page.Contains("The icons are Cobalt's own drawings, by Joey (cubicrootofi)"), "the credit for the icons is gone");
+        });
+
         yield return ("engine look: SAP2000's toolbars are in SAP2000's own order", () =>
         {
             var bar = Regex.Match(page, @"const at = k => [\s\S]*?""grow""\];").Value;
