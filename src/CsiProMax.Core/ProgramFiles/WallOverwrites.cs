@@ -66,6 +66,7 @@ public static partial class EdbModel
     /// text says SPECIALSTRUCTURAL, SPECIALDUCTILECOUPLE and ORDINARY for piers with 1, 2 and 5 there, and its form Special Structural Wall (2026-12-31). None for a code that has no such list.</summary>
     internal static string[] SeismicGrades(string codeOrTable) =>
         codeOrTable.Contains("Eurocode 2", StringComparison.OrdinalIgnoreCase) ? ["DC High", "DC Medium", "DC Low", "Secondary"]
+        : codeOrTable.Contains("IS 456", StringComparison.OrdinalIgnoreCase) ? ["Special Wall", "Ordinary Wall"] // its form's list; the second one is 2 in E6-IS-q (2026-12-31)
         : codeOrTable.Contains("ACI 318-19", StringComparison.OrdinalIgnoreCase) || codeOrTable.Contains("ACI 318-25", StringComparison.OrdinalIgnoreCase)
             ? ["Special Structural Wall", "Special Ductile Coupled Wall", "Special Structural Wall Precast", "Intermediate Structural Wall Precast", "Ordinary Wall"]
         : !codeOrTable.Contains("CSA", StringComparison.OrdinalIgnoreCase) ? []
