@@ -312,7 +312,7 @@ public sealed partial class EdbEdits
         foreach (var w in Model.Section(DesignSection).All("WallOverwrite")) if (w.Field("StoryNumber") is { Number: > 0 } n && n.Number >= number) n.Number++;
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) foreach (var i in new[] { 20, 22 }) if (a.Items![i].Number >= number) a.Items[i].Number++;
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) foreach (var i in new[] { 11, 13 }) if (a.Items![i].Number >= number) a.Items[i].Number++;
-        foreach (var s in Model.Section(LoadsSection).All("SelectedStory").Concat(Model.Section(DesignSection).All("SelectedStory"))) if (s.Items![0].Number >= number) s.Items[0].Number++;
+        foreach (var s in SelectedStories()) if (s.Number >= number) s.Number++;
 
         // The joints the lifted ends go to: each a copy of the joint they stood on, named by the lowest free number, on
         // the new story and still at the old level (the height change below lifts it), listing only the lifted objects
@@ -533,7 +533,8 @@ public sealed partial class EdbEdits
         bool Bottom(Value a, int i, int bottom) => i == bottom && number > 1 && a.Items![i].Number == number;
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) foreach (var i in new[] { 20, 22 }) if (a.Items![i].Number > number || Bottom(a, i, 22)) a.Items[i].Number--;
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) foreach (var i in new[] { 11, 13 }) if (a.Items![i].Number > number || Bottom(a, i, 13)) a.Items[i].Number--;
-        foreach (var st in Model.Section(LoadsSection).All("SelectedStory").Concat(Model.Section(DesignSection).All("SelectedStory"))) if (st.Items![0].Number > number) st.Items[0].Number--;
+        LeaveDesignStory(number);
+        foreach (var st in SelectedStories()) if (st.Number > number) st.Number--;
         if (!more) SettleSpans(name);
         Changed();
     }

@@ -22,6 +22,7 @@ static class EdbEditsHingeTests
         foreach (var f in fields)
         {
             if (f.Kind == Kind.Named) list.AddRange(Fields(Layouts.Of(f.Name!, 0, Version)!));
+            else if (f.Kind == Kind.When) continue; // there only once the model is designed
             else if (f.Kind is Kind.Since or Kind.Before) { if ((Version >= f.Size) == (f.Kind == Kind.Since)) list.Add(new Value { Kind = Kind.Group, Name = f.Name, Items = Fields(f.Items!) }); }
             else list.Add(f.Kind switch
             {

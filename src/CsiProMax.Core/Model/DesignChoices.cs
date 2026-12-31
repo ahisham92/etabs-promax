@@ -28,11 +28,11 @@ public static class DesignChoices
     static readonly Dictionary<string, string> GroupUse = new(StringComparer.Ordinal) { ["steel"] = "Steel", ["concrete"] = "Concrete", ["composite"] = "Composite" };
 
     /// <summary>ETABS's procedures by the number a frame's record has (design-small.EDB designed by ETABS: 4 its joists, 7 an encased column, 13 a filled one).
-    /// The word is null where no .e2k of ETABS's shows it.</summary>
+    /// The words of No Design and Composite Column Design are from an .e2k of ETABS Ultimate 23.2 (ULT4, 2026-12-30); concrete's and the joists' are not shown by any yet.</summary>
     public static readonly (string Name, int Number, string Word, bool InText)[] Procedures =
     [
         ("Steel Frame Design", 1, "STEEL", true), ("Concrete Frame Design", 2, "CONCRETE", false), ("Composite Beam Design", 3, "COMPOSITE", true),
-        ("Steel Joist Design", 4, "STEEL JOIST", false), ("No Design", 7, "NONE", false), ("Composite Column Design", 13, "COMPOSITE COLUMN", false),
+        ("Steel Joist Design", 4, "STEEL JOIST", false), ("No Design", 7, "NODESIGN", true), ("Composite Column Design", 13, "COMPOSITECOLUMN", true),
     ];
 
     public const string ProcedureWord = "DESIGN", PierSections = "PIER SECTIONS";
@@ -57,6 +57,41 @@ public static class DesignChoices
     internal static List<string> Picked(StructuralModel m, string kind, string item) => m.Target != ProgramOptions.Etabs ? []
         : [.. (m.Kept?.GetValueOrDefault(ProgramForms.PreferenceExtrasKept)?.Find(r => r.GetValueOrDefault("Kind") == kind && r.GetValueOrDefault("Item") == item)?.GetValueOrDefault("Value") ?? "")
             .Split(';', StringSplitOptions.RemoveEmptyEntries).Where(n => m.Combos.Exists(c => c.Name == n))];
+
+    /// <summary>The slab design's picked stories and the concrete shell design's requests. ETABS has a table for neither; both are in its .EDB
+    /// (SL2 to SL4, S4 and S5 of ETABS Ultimate 23.2, 2026-12-30), where the Engine reads and writes them.</summary>
+    public const string StoriesItem = "Design Stories", RequestsItem = "Design Requests";
+
+    public sealed record ShellRequest(string Name, string Notes, List<string> Groups, List<string> Combos);
+
+    /// <summary>The requests as one text: name, notes, groups and combinations with a bar between them, two bars between requests.</summary>
+    public static string Said(IEnumerable<ShellRequest> requests) => string.Join(" || ", requests.Select(r => $"{r.Name} | {r.Notes} | {string.Join(";", r.Groups)} | {string.Join(";", r.Combos)}"));
+
+    public static List<ShellRequest> Requests(string text) => [.. text.Split("||", StringSplitOptions.RemoveEmptyEntries).Select(r => r.Split('|', StringSplitOptions.TrimEntries)).Select(p => p.Length == 4
+        ? new ShellRequest(p[0], p[1], List(p[2]), List(p[3])) : throw new ArgumentException("A design request is a name, notes, groups and combinations with a bar between them."))];
+
+    static List<string> List(string text) => [.. text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+
+    /// <summary>One of the two as the model holds it, "" for none; a story, group or combination it has no more is left out.</summary>
+    public static string Held(StructuralModel m, string kind, string item)
+    {
+        if (m.Target != ProgramOptions.Etabs) return "";
+        var text = Kept(m, kind, item);
+        if (item == StoriesItem) return string.Join(";", m.Stories.Select(s => s.Name).Where(List(text).Contains));
+        var groups = GroupNames(m).Prepend("All").ToList();
+        return Said(Requests(text).Select(r => r with { Groups = [.. r.Groups.Where(groups.Contains)], Combos = [.. r.Combos.Where(c => m.Combos.Exists(x => x.Name == c))] }));
+    }
+
+    internal static string Kept(StructuralModel m, string kind, string item) => m.Kept?.GetValueOrDefault(ProgramForms.PreferenceExtrasKept)?.Find(r => r.GetValueOrDefault("Kind") == kind && r.GetValueOrDefault("Item") == item)?.GetValueOrDefault("Value") ?? "";
+
+    /// <summary>Keeps what the file says of one of them, for the forms.</summary>
+    internal static void Keep(StructuralModel m, string kind, string item, string value)
+    {
+        if (value.Length == 0) return;
+        m.Kept ??= new(StringComparer.OrdinalIgnoreCase);
+        if (!m.Kept.TryGetValue(ProgramForms.PreferenceExtrasKept, out var rows)) m.Kept[ProgramForms.PreferenceExtrasKept] = rows = [];
+        rows.Add(new() { ["Kind"] = kind, ["Item"] = item, ["Value"] = value });
+    }
 
     /// <summary>What the forms show of a design (or of "procedure" by frame, "pier_sections" by name).</summary>
     public static Dictionary<string, string> Read(StructuralModel m, string kind)
@@ -88,6 +123,8 @@ public static class DesignChoices
         var names = value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
         if (kind == "procedure") { SetProcedure(m, item, value); return true; }
         if (kind == "pier_sections") { SetPierSection(m, item, value); return true; }
+        if (kind == "slab" && item == StoriesItem && names.FirstOrDefault(n => m.Stories.All(s => s.Name != n)) is { } story) throw new ArgumentException($"There is no story named '{story}'.");
+        if (kind == "shell" && item == RequestsItem) CheckRequests(m, Requests(value));
         if (Array.Exists(ByTable, t => t.Kind == kind && t.Item == item) && names.FirstOrDefault(n => m.Combos.All(c => c.Name != n)) is { } gone) throw new ArgumentException($"There is no load combination named '{gone}'.");
         if (Array.Find(Lists, l => l.Item.Equals(item, StringComparison.OrdinalIgnoreCase)) is { Use: { } use } && Array.Find(Combinations, c => c.Kind == kind) is { Word: { } design })
         {
@@ -108,6 +145,19 @@ public static class DesignChoices
             return true;
         }
         return false;
+    }
+
+    static void CheckRequests(StructuralModel m, List<ShellRequest> requests)
+    {
+        var groups = GroupNames(m).Prepend("All").ToList();
+        foreach (var r in requests)
+        {
+            if (r.Name.Length == 0) throw new ArgumentException("A design request needs a name.");
+            if (requests.Count(x => x.Name.Equals(r.Name, StringComparison.OrdinalIgnoreCase)) > 1) throw new ArgumentException($"There are two design requests named '{r.Name}'.");
+            if (r.Groups.Count == 0 || r.Combos.Count == 0) throw new ArgumentException($"Design request '{r.Name}' needs a group and a combination.");
+            if (r.Groups.Find(g => !groups.Contains(g)) is { } group) throw new ArgumentException($"There is no group named '{group}'.");
+            if (r.Combos.Find(c => !m.Combos.Exists(x => x.Name == c)) is { } combo) throw new ArgumentException($"There is no load combination named '{combo}'.");
+        }
     }
 
     /// <summary>Gives a combination one use in a design, "" for none. ETABS keeps one number for each design, so a combination is picked for strength or for deflection, not both.</summary>

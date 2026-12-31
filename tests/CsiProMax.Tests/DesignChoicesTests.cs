@@ -55,10 +55,13 @@ static class DesignChoicesTests
             var m = Small();
             Set(m, "procedure", "B1@Story1", "Composite Beam Design");
             Check(Said(E2kWriter.Write(m).Split('\n')).Contains("\"B1\" \"STORY1\" DESIGN \"COMPOSITE\""), "the word");
+            // The word ETABS Ultimate writes (ULT4, 2026-12-30).
             Set(m, "procedure", "B2@Story1", "No Design");
+            Check(Said(E2kWriter.Write(m).Split('\n')).Contains("\"B2\" \"STORY1\" DESIGN \"NODESIGN\""), "ETABS's word for no design");
+            Set(m, "procedure", "B2@Story1", "Concrete Frame Design");
             var left = new List<string>();
             var text = E2kWriter.Write(m, null, left);
-            Check(text.Contains("\"COMPOSITE\"", StringComparison.Ordinal) && !text.Contains("\"NONE\"", StringComparison.Ordinal) && left.Count == 1 && left[0].StartsWith("B2@Story1", StringComparison.Ordinal), string.Join("; ", left));
+            Check(text.Contains("\"COMPOSITE\"", StringComparison.Ordinal) && !text.Contains("\"CONCRETE\"", StringComparison.Ordinal) && left.Count == 1 && left[0].StartsWith("B2@Story1", StringComparison.Ordinal), string.Join("; ", left));
             Set(m, "procedure", "B1@Story1", "");
             Check(ProgramForms.PreferenceExtras(m, "procedure").Count == 1, "not put back");
             foreach (var (frame, to) in new[] { ("B1@Story1", "Concrete Frame Design"), ("B2@Story1", "Steel Frame Design") })
@@ -95,10 +98,10 @@ static class DesignChoicesTests
             Check(!CsiProMax.Assistant.Tools.ProgramTools.Chat(CsiProMax.Assistant.Etabs.CsiProgram.Safe).Any(t => t.Name == tool.Name), "offered in SAFE, whose file is another");
         });
 
-        yield return ("design choices: the Design menu has ETABS's slab and concrete shell items, and none of them only sends to ETABS but the stories", () =>
+        yield return ("design choices: the Design menu has ETABS's slab and concrete shell items, and none of them only sends to ETABS", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            foreach (var part in new[] { "[\"Concrete Shell Design\", shell]", "\"m:etg:stories:slab\"", "async function etgRows(", "case \"resetOver\"", "case \"stripOver\"" })
+            foreach (var part in new[] { "[\"Concrete Shell Design\", shell]", "\"m:etg:stories:slab\"", "kept:Design Stories", "kept:Design Requests", "async function etgRows(", "case \"resetOver\"", "case \"stripOver\"" })
                 Check(html.Contains(part), "viewer.html lost " + part);
         });
 
@@ -142,7 +145,7 @@ static class DesignChoicesTests
                 var m = EdbSave.Open(source);
                 var was = ProgramForms.Values(m, table).ToDictionary(v => v.Field.Key, v => v.Value);
                 Check(was["GammaC"] == "1.5" && was["GammaS"] == "1.15" && was["Country"] == "CEN Default" && was["RelClass"] == "Class 2" && was["CombEqn"] == "Eq. 6.10" && was["RebarMaterial"] == "A615Gr60" && was["CShrDes"] == "Yes", string.Join(" ", was));
-                var want = new Dictionary<string, string> { ["MultiMethod"] = "Envelopes", ["RebarMaterial"] = "A992Fy50", ["Country"] = "Norway", ["RelClass"] = "Class 3", ["CombEqn"] = "Max of Eq. 6.10a/6.10b", ["GammaC"] = "1.45", ["GammaS"] = "1.1", ["AlphaCC"] = "0.85",
+                var want = new Dictionary<string, string> { ["MultiMethod"] = "Last Step", ["RebarMaterial"] = "A992Fy50", ["Country"] = "Norway", ["RelClass"] = "Class 3", ["CombEqn"] = "Max of Eq. 6.10a/6.10b", ["GammaC"] = "1.45", ["GammaS"] = "1.1", ["AlphaCC"] = "0.85",
                     ["AlphaCT"] = "0.9", ["CrackCond"] = "Cracked", ["ShrDesMet"] = "Method 2", ["CotTheta"] = "1.5", ["AddTenForce"] = "No", ["CShrDes"] = "No" };
                 ProgramForms.Set(m, table, want);
                 var shell = m.AreaAssigns[0];
@@ -158,11 +161,10 @@ static class DesignChoicesTests
                 Check(want.All(w => got[w.Key] == w.Value), "read back: " + string.Join(" ", got.Where(g => want[g.Key] != g.Value)));
                 var area = back.AreaAssigns.Find(a => a.Label == shell.Label && a.Story == shell.Story)!;
                 Check(area.Tables?.GetValueOrDefault(overwrites) is [{ } row] && row["CoverTop1"] == "0.05" && row["LongBarLayer"] == "Two", "the area's overwrites");
-                Check(DesignKept.Rows(back).Exists(x => x.Kind == "Area" && x.Name == shell.Label && x.Story == shell.Story) && DesignKept.Rows(back).Exists(x => x.Table == table && x.Values["MultiMethod"] == "Envelopes"), "the Run's rows");
+                Check(DesignKept.Rows(back).Exists(x => x.Kind == "Area" && x.Name == shell.Label && x.Story == shell.Story) && !DesignKept.Rows(back).Exists(x => x.Table == table || x.Values.ContainsKey("CoverTop1")), "the Run's rows: only what the file has no place for");
                 Check(ProgramForms.PreferenceExtras(back, "slab").GetValueOrDefault("Service Normal Combinations") == combo && DesignKept.Rows(back).Exists(x => x.Kind == "Combo" && x.Name == combo && x.Values["ComboType"] == "Crack Width"), "the service combinations");
                 Set(back, "slab", "Service Normal Combinations", ""); Set(back, "concrete", "Crack Width Combinations", "");
                 AssignTables.Set(area, new Dictionary<string, List<Dictionary<string, string>>> { [overwrites] = [] });
-                was["MultiMethod"] = "";
                 ProgramForms.Set(back, table, was);
                 var again = EdbSave.Save(temp + ".EDB", back, temp + "b.EDB");
                 Check(again.Written, "back: " + string.Join("; ", again.Refused.Take(6)));

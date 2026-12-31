@@ -148,7 +148,7 @@ public sealed partial class EdbEdits
             .Concat(Model.Section(DesignSection).All("WallOverwrite").Select(w => w.Field("StoryNumber")).OfType<Value>())
             .Concat(Model.Section(LoadsSection).All("AutoSeismicLoad").SelectMany(a => new[] { a.Items![20], a.Items[22] }))
             .Concat(Model.Section(LoadsSection).All("AutoWindLoad").SelectMany(a => new[] { a.Items![11], a.Items[13] }))
-            .Concat(Model.Section(LoadsSection).All("SelectedStory").Concat(Model.Section(DesignSection).All("SelectedStory")).Select(s => s.Items![0])).ToList();
+            .Concat(SelectedStories()).ToList();
         if (others.Any(n => n.Number == number)) NotProvenInEtabs($"a load, strip, gauge or overwrite of story {name} given to the story above it");
         foreach (var n in numbers.Concat(others).ToList()) if (n.Number >= number) n.Number--;
         // Slab rebar counts its story from the bottom, the base 0: the kept story's place is the story above's now.

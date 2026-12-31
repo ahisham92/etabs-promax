@@ -81,6 +81,7 @@ public sealed partial class EdbEdits
         foreach (var v in StageGroups().Where(v => v.Number == at).ToList()) v.Number = 0;
         var moved = PerformanceChecks().Any(c => c.Field("Group")?.Number > at) || StageGroups().Any(v => v.Number > at);
         groups.Remove(group);
+        LeaveShellRequests(at, "group " + name, group: true);
         if (moved) NotProvenInEtabs($"group {name} deleted before one a performance check or a stage takes");
         foreach (var cut in Model.Section(GroupsSection).Field("SectionCuts")?.Items ?? []) if (cut.Items is { Count: > 5 } c && c[5].Number > at) c[5].Number--;
         foreach (var c in PerformanceChecks()) if (c.Field("Group") is { } g && g.Number > at) g.Number--;

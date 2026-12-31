@@ -3540,6 +3540,11 @@ public static partial class EdbSave
             refused.Add(d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ") + " is not written into the .EDB yet");
             if (refused.Count > 20) break;
         }
+        // The slabs' picked stories and the concrete shell design requests, once the stories, groups and combinations they name are there.
+        if (DesignChoices.Held(now, "slab", DesignChoices.StoriesItem) is var levels && levels != DesignChoices.Held(was, "slab", DesignChoices.StoriesItem))
+        { plan.Add(($"slab design: {(levels.Length > 0 ? "the stories " + levels : "every story")}", e => e.SetSlabDesignStories(levels.Split(';', StringSplitOptions.RemoveEmptyEntries)))); edits.Add(plan[^1].Item1); }
+        if (DesignChoices.Held(now, "shell", DesignChoices.RequestsItem) is var asked && asked != DesignChoices.Held(was, "shell", DesignChoices.RequestsItem))
+        { plan.Add(($"concrete shell design requests: {(asked.Length > 0 ? asked : "none")}", e => e.SetShellRequests(DesignChoices.Requests(asked)))); edits.Add(plan[^1].Item1); }
         FreedLabelSteps(was, now, plan, edits);
         // One the file still uses goes last: the objects given another section, or deleted, in this same save name the old one
         // until their own steps have run ("deleting frame section C, which frame 14 uses", every-button sweep 2026-12-30).
