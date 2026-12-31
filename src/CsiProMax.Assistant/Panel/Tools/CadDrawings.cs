@@ -87,7 +87,7 @@ public sealed class ReadCadDrawingTool : IEtabsTool
         });
     }
 
-    private static CadDocument Open(string path)
+    internal static CadDocument Open(string path)
     {
         if (Path.GetExtension(path).Equals(".dxf", StringComparison.OrdinalIgnoreCase))
         {
