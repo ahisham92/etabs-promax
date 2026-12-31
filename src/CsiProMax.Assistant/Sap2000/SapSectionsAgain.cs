@@ -11,7 +11,8 @@ namespace CsiProMax.Assistant.Sap2000;
 /// open there, before the analysis (Ahmed 2026-12-31: every value the same as SAP2000's for 0.5.0).
 /// SAP2000 keeps the values a file holds: opened, saved and opened again it did not work them out (SECVAL V10, SAP2000 26.3, 2026-12-31). It works
 /// them out when a section is given to it. So each section is read from SAP2000 and given back with its own sizes, material, colour and notes, and its
-/// property modifiers and bars are put back after it. Which shapes: a steel shape with a fillet or corner radius (its shear areas jump by up to half
+/// property modifiers, which that sets to 1, are put back after it; its bars stay as they are (SECVAL2, nine sections, 2026-12-31: two values made
+/// wrong by us came back as SAP2000's own, sizes, modifiers and bars the same, and the saved file kept them). Which shapes: a steel shape with a fillet or corner radius (its shear areas jump by up to half
 /// where a corner falls on one of the 100 slices), a cold formed Z with sloped lips and a concrete trapezoid.
 /// </summary>
 public static class SapSectionsAgain
@@ -43,13 +44,15 @@ public static class SapSectionsAgain
     public static List<string> PutInto(ICsiLink link, Dictionary<string, List<Dictionary<string, string>>> tables)
     {
         var program = link.Program.Name;
-        var (moved, left) = (new List<string>(), new List<string>());
+        var (moved, left, bare) = (new List<string>(), new List<string>(), new List<string>());
         var sections = Of(tables);
         foreach (var (name, kind) in sections)
         {
             try
             {
-                if ((bool)link.Raw($"have the section {name} worked out", m => Again((object)m, name, kind))!) moved.Add(name);
+                // The link turns any other exception into its own, so modifiers that did not go back are told apart inside the call.
+                var how = (string?)link.Raw($"have the section {name} worked out", m => { try { return Again((object)m, name, kind) ? "moved" : "same"; } catch (InvalidOperationException) { return "bare"; } });
+                if (how == "moved") moved.Add(name); else if (how == "bare") bare.Add(name);
             }
             catch (EtabsException ex) when (!ex.NoAnswer) { left.Add($"{name} ({ex.Message.TrimEnd('.')})"); }
         }
@@ -58,10 +61,12 @@ public static class SapSectionsAgain
         if (sections.Count > left.Count) said.Add($"{program} worked out the values of {sections.Count - left.Count} section{(sections.Count - left.Count == 1 ? "" : "s")} with fillets, sloped lips or a trapezoid itself before the analysis"
             + (moved.Count == 0 ? "; they were the same." : $", so the results are on its own values ({moved.Count} had a small difference: {Names(moved)})."));
         if (left.Count > 0) said.Add($"{program} did not work out {left.Count} section{(left.Count == 1 ? "" : "s")} again, so {(left.Count == 1 ? "it keeps" : "they keep")} the Engine's values, close to its own: {Names(left)}.");
+        if (bare.Count > 0) said.Add($"{program} did not take the property modifiers of {Names(bare)} back, so they are 1 in this run: set them again and run again.");
         return said;
     }
 
-    /// <summary>Gives one section back to SAP2000 as it is there; true when a value of it changed. A refusal throws, and the section is then as it was.</summary>
+    /// <summary>Gives one section back to SAP2000 as it is there; true when a value of it changed. A refusal throws, and the section is then as it was;
+    /// an <see cref="InvalidOperationException"/> says that its modifiers did not go back.</summary>
     internal static bool Again(object model, string name, string kind)
     {
         Dictionary<string, object?> Named() => new(StringComparer.OrdinalIgnoreCase) { ["Name"] = name };
@@ -73,25 +78,27 @@ public static class SapSectionsAgain
         void Give(string path, JsonObject values, string what)
         {
             var args = Named();
-            foreach (var (key, value) in values) if (!key.Equals("FileName", StringComparison.OrdinalIgnoreCase)) args[key] = value;
-            try { ApiCall.Must(model, path, args, what); }
+            var got = values.Where(v => !v.Key.Equals("FileName", StringComparison.OrdinalIgnoreCase)).ToList();
+            try
+            {
+                // Each value goes where it was read from: by its name, or by its place where the two calls name it differently. A call that wants
+                // more or less than was read is not made, so that no size is ever left at 0.
+                var wants = ApiCall.Parameters(model, path, args).Where(p => !p.Name!.Equals("Name", StringComparison.OrdinalIgnoreCase)).ToList();
+                if (wants.Count != got.Count) throw new EtabsException("this version does not take back all it gives of it");
+                for (var i = 0; i < wants.Count; i++) args[wants[i].Name!] = (got.FirstOrDefault(v => v.Key.Equals(wants[i].Name, StringComparison.OrdinalIgnoreCase)) is { Key: not null } same ? same : got[i]).Value;
+                ApiCall.Must(model, path, args, what);
+            }
             catch (Exception ex) when (ex is MissingMethodException or ToolInputException) { throw new EtabsException(ex.Message); }
         }
 
         if (Read("PropFrame.Get" + kind) is not { } sizes) throw new EtabsException("this version does not give its sizes");
         if (sizes.FirstOrDefault(v => v.Key.Equals("FileName", StringComparison.OrdinalIgnoreCase)).Value?.ToString() is { Length: > 0 }) return false;
-        // A section given again starts from modifiers of 1 and the program's own bars, so both are read first; what cannot be read is not risked.
+        // A section given again starts from modifiers of 1, so they are read first; what cannot be read is not risked.
         if (Read("PropFrame.GetModifiers") is not { } modifiers) throw new EtabsException("its property modifiers could not be read");
-        JsonObject? bars = null; string? barKind = null;
-        if (kind == "Trapezoidal")
-        {
-            barKind = ApiCall.Number(Read("PropFrame.GetTypeRebar")?.FirstOrDefault(v => v.Key.Equals("MyType", StringComparison.OrdinalIgnoreCase)).Value) switch { 0 => null, 1 => "RebarColumn", 2 => "RebarBeam", _ => throw new EtabsException("what its bars are could not be read") };
-            if (barKind is not null && (bars = Read("PropFrame.Get" + barKind)) is null) throw new EtabsException("its bars could not be read");
-        }
         var before = Read("PropFrame.GetSectProps");
         Give("PropFrame.Set" + kind, sizes, "take the section again");
-        Give("PropFrame.SetModifiers", modifiers, "put its property modifiers back");
-        if (bars is not null) Give("PropFrame.Set" + barKind, bars, "put its bars back");
+        try { Give("PropFrame.SetModifiers", modifiers, "put its property modifiers back"); }
+        catch (EtabsException ex) when (!ex.NoAnswer) { throw new InvalidOperationException(ex.Message, ex); }
         var after = Read("PropFrame.GetSectProps");
         double Of(JsonObject? from, string key) => ApiCall.Number(from?.FirstOrDefault(v => v.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).Value);
         return Values.Any(v => Of(before, v) is var a && Of(after, v) is var b && Math.Abs(a - b) > 1e-7 * Math.Abs(b));
