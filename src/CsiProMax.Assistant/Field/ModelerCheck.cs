@@ -864,14 +864,14 @@ public static class ModelerCheck
           if (!pt || !pt.disabled) { closeDialogs(); return {fail: "P/T Data ... is not greyed before Add P/T"}; }
           f.querySelector('[data-k="add_pt"]').click(); pt.click(); await wait(50);
           let d = last(); if (d === f || !/Tendon Parameters/.test(d.textContent)) { closeDialogs(); return {fail: "P/T Data ... opened nothing"}; }
-          d.querySelector('[data-k="pt_b_spacing"]').value = "5"; press(d, "OK"); await wait(50);
+          d.querySelector('[data-k="pt_b_spacing"]').value = "5"; press(d, "OK"); await wait(50); if (last() !== f) { closeDialogs(); return {fail: "P/T Data stays open after OK"}; }
           const slab = {add_pt: true}; nmEtabsQuick(f, slab, "us", 0.0254); closeDialogs();
           if (Math.abs(slab.pt_b_spacing - 1.524) > 1e-9) return {fail: "the spacing of 5 ft became " + slab.pt_b_spacing + " m"};
           f = open("steel_deck"); f.querySelector('[data-k="special_moment_beams"]').click();
           const none = nmEtabsQuick(f, {special_moment_beams: true}, "us", 0.0254);
           f.querySelector("#tSpec").click(); await wait(100); d = last();
           if (d === f || !d.querySelector("[name=cT]")) { closeDialogs(); return {fail: "Specify Type... opened nothing"}; }
-          d.querySelector("[name=cT][value=rbs]").click(); d.querySelector("[name=cR][value=abs]").click(); press(d, "OK"); await wait(50);
+          d.querySelector("[name=cT][value=rbs]").click(); d.querySelector("[name=cR][value=abs]").click(); press(d, "OK"); await wait(50); if (last() !== f) { closeDialogs(); return {fail: "Specify Type stays open after OK"}; }
           const deck = {special_moment_beams: true}, no = nmEtabsQuick(f, deck, "us", 0.0254), row = deck.moment_beam_type || {}; closeDialogs();
           return none && !no && row.Type === "Reduced Beam Section" && row.x1 === "0.127" ? {ok: "tendons and beam type reach the build"} : {fail: JSON.stringify({none, no, row})};
         });

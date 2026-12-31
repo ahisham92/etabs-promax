@@ -18669,7 +18669,7 @@ async function etaBeamConnection(own) {
       <label><input type="radio" name="cR" value="abs"> User Specify x1,&nbsp; x2 and x3 where:</label><span>a = x1</span><span>b = x2</span><span>c = x3</span></div>
       <div style="display:flex;gap:14px;margin-top:8px">${[1, 2, 3].map(i => `<span style="display:flex;gap:6px;align-items:center">x${i}<input id="cX${i}" style="width:110px"></span>`).join("")}<span id="cU" class="u" style="align-self:center"></span></div></fieldset>
     <fieldset style="display:flex;align-items:center;justify-content:center"><div id="cPic"></div></fieldset></div></div>`,
-    (own ? (a, b, c, rows) => [["OK", d => { const x = rows(d); if (x === false) return false; own.ok(x[0] || null); }, true], ["Cancel"]] : etaTableApply)("assign_frame_data", etaFrames, T, d => {
+    (own ? (a, b, c, rows) => [["OK", d => { const x = rows(d); if (x === false) return false; own.ok(x[0] || null); }], ["Cancel"]] : etaTableApply)("assign_frame_data", etaFrames, T, d => {
       const t = q(d, "[name=cT]:checked").value; if (t === "std") return [];
       const l = q(d, "[name=cL]:checked").value, row = {Type: t === "rbs" ? "Reduced Beam Section" : "SidePlate", ConnLoc: l === "i" ? "I-End Only" : l === "j" ? "J-End Only" : "Both Ends", SidePlOpt: t === "sp" ? q(d, "#cS").value : "", RBSOption: "", x1: "", x2: "", x3: "", a: "", b: "", c: ""};
       if (t === "rbs") {
