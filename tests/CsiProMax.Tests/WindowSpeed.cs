@@ -112,7 +112,7 @@ static class WindowSpeed
       const close = () => document.querySelectorAll(".dlg").forEach(d => d.close ? d.close() : d.remove());
       while (typeof frames === "undefined" || !frames.length || typeof hmDefs !== "function") await wait(25);
       await painted();
-      await tell({name: "Open", ms: Math.round(performance.now()), extra: `${frames.length} frames, ${points.length} joints, ${areas.length} shells`});
+      await tell({name: "Open", ms: Math.round(performance.now()), extra: `${frames.length} frames, ${points.length} joints, ${areas.length} shells, drawn by ${(e => e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : "?")(gl.getExtension("WEBGL_debug_renderer_info"))}`});
       await hmDefs(true); await wait(1500); // what the page asks for once, in the background, after it opens
       const p = panes[active];
       await time("Plan", () => { active = panes.indexOf(p); setMode(p, "plan"); setStory(stories[stories.length - 1].name); });
