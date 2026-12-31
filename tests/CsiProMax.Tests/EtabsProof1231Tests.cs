@@ -61,6 +61,113 @@ static class EtabsProof1231Tests
             Check(left.Count == 2 && text.Contains("POINT \"151\" 7000 1000") && text.Contains("\"151\" \"Base\" RESTRAINT \"UX\"") && left.Exists(l => l.Contains("F10") && l.Contains("Thickness 301")) && left.Exists(l => l.Contains("H1")), string.Join(" | ", left));
             Check(CsiProMax.E2k.E2kReader.Read(CsiProMax.E2k.E2kWriter.Write(m, null, [])).LoadCases[0].Lines[0][1] == "\"Linear Direct History\"", "the case read back in the Engine's words");
         });
+        yield return ("etabs proof 1231: what only the exported .e2k needs is put on the file's own lines: a changed line, a word instead of another, lines after it and lines at the end of a heading", () =>
+        {
+            var m = new StructuralModel();
+            m.LineAssigns.Add(new LineAssign { Label = "B1", Story = "Story1", Section = "S" });
+            m.Passthrough.Add(new() { Heading = "LINK PROPERTIES", After = "", Lines = ["  LINKPROP  \"K1\"  TYPE \"LINEAR\"", "  LINKPROP  \"K1\"  DOF \"U1\"  KE 5", "  LINKPROP  \"K2\"  DOF \"U1\"  KE 5"] });
+            m.TextChanges = [
+                new("LINKPROP", "K1", "DOF", "U1", Set: [("KE", "7"), ("CE", "2")]),
+                new("$ LINE ASSIGNS", "", After: ["  LINEASSIGN  \"B1\"  \"Story1\"  NUMBEROPENINGS 1"]),
+            ];
+            var text = System.Text.RegularExpressions.Regex.Replace(CsiProMax.E2k.E2kWriter.Write(m, null, []).Replace("\r", ""), " +", " ");
+            Check(text.Contains("LINKPROP \"K1\" DOF \"U1\" KE 7 CE 2"), text);
+            Check(text.Contains("LINKPROP \"K2\" DOF \"U1\" KE 5\n") && text.Contains("LINKPROP \"K1\" TYPE \"LINEAR\"\n"), text);
+            Check(text.IndexOf("NUMBEROPENINGS 1") > text.IndexOf("$ LINE ASSIGNS") && text.IndexOf("NUMBEROPENINGS 1") > text.IndexOf("SECTION \"S\""), text);
+            Check(!System.Text.Json.JsonSerializer.Serialize(m).Contains("NUMBEROPENINGS"), "the words of the .e2k went into the saved model");
+        });
+        yield return ("etabs proof 1231: concrete shell overwrites go to the .e2k by the area's own label, the design section and the layers in ETABS's words", () =>
+        {
+            var m = new StructuralModel { Target = "etabs" };
+            m.AreaAssigns.Add(new AreaAssign { Label = "F7", Story = "Story1", Section = "S", Tables = new() { ["Concrete Shell Overwrites - Eurocode 2-2004"] = [new() { ["DesignSect"] = "Slab1", ["LongBarLayer"] = "1", ["CShrDes"] = "No" }] } });
+            var left = new List<string>();
+            var text = System.Text.RegularExpressions.Regex.Replace(CsiProMax.E2k.E2kWriter.Write(m, null, left).Replace("\r", ""), " +", " ");
+            Check(left.Count == 0, string.Join(" | ", left));
+            foreach (var words in new[] { "SECTION \"Slab1\"", "NUMBERREBARLAYERS 1", "CONSIDERSHEARDESIGN \"NO\"" })
+                Check(text.Split('\n').Any(l => l.Contains("CONCRETESHELLDATA \"F7\" \"Story1\"") && l.Contains(words)), words + " is not in\n" + text);
+        });
+        // Set CPM_ETABS_PAIRS to a folder of ETABS 23.2's own X.EDB and X.e2k of the same model (tonight/etabs-pairs-1231).
+        var pairs = Environment.GetEnvironmentVariable("CPM_ETABS_PAIRS") ?? "";
+        yield return ("etabs proof 1231: the .e2k exported from ETABS's own .EDB leaves out no word of ETABS's own .e2k but the ones known (CPM_ETABS_PAIRS)", () =>
+        {
+            if (!Directory.Exists(pairs)) { Console.Write("(no folder) "); return; }
+            // ETABS's text says these otherwise than its own .EDB, or works them out itself.
+            string[] known = ["DLDEFLECTIONLIMITABS", "SLDEFLECTIONLIMITABS", "LLDEFLECTIONLIMITABS", "TLDEFLECTIONLIMITABS", "TLMCDEFLECTIONLIMITABS", "P065", "Q168", "CPLATEPRESENT", "CPLATEWIDTH", "CPLATETHICK", "CPLATEFY", "NEFFBEAMS", "ADDLDEADLOAD", "ADDLLIVELOAD", "CRITICALSECT", "COUNTRY", "COUNTRY23", "DUCTILITY", "PHI-VS", "NONE", "NTCGAMMAS08", "NTCGAMMAC08", "PHICONCCSA", "PHISTEELCSA",
+                "MIN%COMPOSITE", "MAX%COMPOSITE", "DLLIMITABS", "SDLLLLIMITABS", "LLLIMITABS", "TLLIMITABS", "CAMBERLIMITABS", "DESIGNCHECK", "STRANDAREA", "COVERTYPE", "DESIGN", "IGNOREPT"];
+            static Dictionary<string, HashSet<string>> Words(string text)
+            {
+                var to = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                foreach (var line in text.Split('\n'))
+                    if (CsiProMax.E2k.E2kText.Tokenize(line.Trim()) is { Count: > 2 } t && t[0] is "FRAMESECTION" or "CONCRETESECTION" or "LINKPROP" or "WALLPROP" or "MATERIAL" or "GROUP" or "LOADCASE" or "STEELPREFERENCE" or "CONCRETEPREFERENCE"
+                        or "COMPOSITEPREFERENCE" or "WALLPREFERENCE" or "STEELDATA" or "CONCRETEDATA" or "COMPOSITEDATA" or "SPANDRELDATA" or "PIERDATA")
+                    {
+                        var i = 1;
+                        while (i < t.Count && t[i].StartsWith('"')) i++;
+                        if (!to.TryGetValue(string.Join(" ", t.Take(i)), out var set)) to[string.Join(" ", t.Take(i))] = set = [];
+                        foreach (var w in t.Skip(i)) if (char.IsLetter(w[0])) set.Add(w);
+                    }
+                return to;
+            }
+            var wrong = new List<string>();
+            foreach (var edb in Directory.GetFiles(pairs, "*.EDB"))
+            {
+                if (!File.Exists(Path.ChangeExtension(edb, ".e2k"))) continue;
+                var text = CsiProMax.E2k.E2kWriter.Write(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(edb)!.Model, null, []);
+                var ours = Words(text);
+                // ETABS draws the grids' dimension lines itself: a second set of them is not written.
+                if (text.Split("DIMLINE").Length > File.ReadAllText(Path.ChangeExtension(edb, ".e2k")).Split("DIMLINE").Length) wrong.Add($"{Path.GetFileName(edb)}: dimension lines");
+                foreach (var (what, words) in Words(File.ReadAllText(Path.ChangeExtension(edb, ".e2k"))))
+                    if (words.Where(w => !known.Contains(w) && !w.StartsWith("P060.48") && !ours.GetValueOrDefault(what, []).Contains(w)).ToList() is { Count: > 0 } gone) wrong.Add($"{Path.GetFileName(edb)}: {what} {string.Join(" ", gone)}");
+            }
+            Check(wrong.Count == 0, $"{wrong.Count}: " + string.Join("\n", wrong.Take(20)));
+        });
+        yield return ("etabs proof 1231: a load case another starts from is deleted, the later cases keep theirs, and a nonlinear case without loads is saved (CPM_ETABS_PAIRS)", () =>
+        {
+            var f = Path.Combine(pairs, "CG-back.EDB");
+            if (!File.Exists(f)) { Console.Write("(no file) "); return; }
+            StructuralModel Own(string path) => CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(path)!.Model;
+            StructuralModel Saved(string from, StructuralModel m, string to)
+            {
+                var saved = EdbSave.Save(from, m, to);
+                Check(saved.Written && saved.Refused.Count == 0, string.Join("; ", saved.Refused));
+                return Own(to);
+            }
+            string One = Path.Combine(Path.GetTempPath(), "cpm-start-" + Guid.NewGuid().ToString("N")[..8] + ".EDB"), Two = One[..^4] + "b.EDB";
+            string Start(StructuralModel m, string name) => string.Join(" ", m.LoadCases.First(c => c.Name == name).Lines.Select(l => string.Join(" ", l)));
+            try
+            {
+                var m = Own(f);
+                LoadCase Nl(string name, string start) => new() { Name = name, Lines = [["TYPE", "\"Nonlinear Static\"", "INITCOND", start]] };
+                m.LoadCases.AddRange([Nl("CPM-N1", "\"PRESET\""), Nl("CPM-N2", "\"PRESET\""), Nl("CPM-N3", "\"CPM-N2\"")]);
+                var back = Saved(f, m, One);
+                Check(Start(back, "CPM-N3").Contains("CPM-N2"), Start(back, "CPM-N3"));
+                back.LoadCases.RemoveAll(c => c.Name == "CPM-N1");
+                var kept = Saved(One, back, Two);
+                Check(Start(kept, "CPM-N3").Contains("CPM-N2"), "the case it starts from moved: " + Start(kept, "CPM-N3"));
+            }
+            finally { File.Delete(One); File.Delete(Two); }
+        });
+        yield return ("etabs proof 1231: a floor's concrete shell design section and layers are written, read back and taken off (CPM_ETABS_PAIRS)", () =>
+        {
+            var f = Path.Combine(pairs, "UL3-section-layers.EDB");
+            if (!File.Exists(f)) { Console.Write("(no file) "); return; }
+            StructuralModel Own(string path) => CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(path)!.Model;
+            string Said(StructuralModel m) => string.Join(";", m.AreaAssigns.SelectMany(a => (a.Tables ?? []).Where(t => t.Key.StartsWith(AssignTables.ShellOverwrites)).Select(t => $"{a.Label}:{t.Value[0].GetValueOrDefault("DesignSect")}/{t.Value[0].GetValueOrDefault("LongBarLayer")}")));
+            var m = Own(f);
+            Check(Said(m).Length > 0, "no shell overwrites read");
+            var row = m.AreaAssigns.SelectMany(a => a.Tables ?? []).First(t => t.Key.StartsWith(AssignTables.ShellOverwrites) && t.Value[0].ContainsKey("DesignSect")).Value[0];
+            var other = m.ShellSections.First(p => p.Name != row["DesignSect"]).Name;
+            (row["DesignSect"], row["LongBarLayer"]) = (other, "Two");
+            var want = Said(m);
+            var to = Path.Combine(Path.GetTempPath(), "cpm-shell-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+            try
+            {
+                var saved = EdbSave.Save(f, m, to);
+                Check(saved.Written && saved.Refused.Count == 0, string.Join("; ", saved.Refused));
+                Check(Said(Own(to)).Replace("/2", "/Two") == want.Replace("/2", "/Two"), $"{Said(Own(to))}, not {want}");
+            }
+            finally { File.Delete(to); }
+        });
         yield return ("etabs proof 1231: ETABS's own .EDB and .e2k of the same model say the same frames, floors and nonlinear cases (CPM_AS1)", () =>
         {
             // Set CPM_AS1 to a folder with AS1a.EDB and AS1a.e2k of the PC's captures (GAPS, 2026-12-23).

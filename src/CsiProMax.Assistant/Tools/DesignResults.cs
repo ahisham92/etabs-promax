@@ -114,6 +114,8 @@ public static class DesignResults
     /// <summary>
     /// Above this many frames and areas together a model is said to be large: most designs were checked in ETABS on 76. Concrete frame design
     /// was checked on a large one too (1,721 frames, 1,073 areas, 2026-12-31): its 11 tables, 2,651,005 values, all the same.
+    /// So were steel, composite beams and columns, joists, piers, spandrels, slabs and punching the same day, on a scratch model of 1,024 frames
+    /// and 192 areas: 34 tables, 728,678 values, all the same. That model had no concrete shell to design.
     /// </summary>
     internal const int LargeForDesign = 1000;
 
@@ -143,7 +145,7 @@ public static class DesignResults
             if (f == Connection && !not.Contains(f.Name)) not.Add(f.Name);
         }
         if (objects > LargeForDesign)
-            not.AddRange(shown.Select(FamilyOf).OfType<Family>().Where(f => f != Concrete && f != Connection).Select(f => f.Name + " of a model this large").Distinct());
+            not.AddRange(shown.Select(FamilyOf).OfType<Family>().Where(f => f == Shell).Select(f => f.Name + " of a model this large").Distinct());
         return not;
     }
 

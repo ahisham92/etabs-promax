@@ -372,10 +372,16 @@ public static class Combos
                 diff = Math.Max(diff, d);
                 scale = Math.Max(scale, Math.Abs(y));
             }
+            // A force that is only the rounding of the others of its kind: a twist of 0.0004 N-mm beside bending of 3E8, in beams that
+            // are not twisted, was said to differ by 2E-08 (an ETABS 21.2 example, 2026-12-31).
+            if (!name.Contains("Angle", StringComparison.Ordinal) && diff > 0 && diff <= 1e-11 * program.Numbers.Where(n => !IsKeyNumber(n.Name) && KindOf(n.Name) == KindOf(name)).SelectMany(n => n.Values).Select(Math.Abs).DefaultIfEmpty(0).Max()) diff = 0;
             result.Add((name, diff, scale, common.Count));
         }
         return result;
     }
+
+    /// <summary>What kind of result a field is, so that it is held only against others in the same unit: the axial force is a force as the shears are, the twist a moment.</summary>
+    private static char KindOf(string field) => field switch { "P" => 'V', "T" => 'M', _ => field.Length == 0 ? ' ' : field[0] };
 
     /// <summary>
     /// The run's check of the built combinations against the program, while it is still open: for each kind of

@@ -108,6 +108,8 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         if (Model.OpenedFrom is not { Path.Length: > 0 } from || Model.Target is not ("etabs" or "") || !from.Path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) || !File.Exists(from.Path)) return model;
         // Changed by someone else since it was read: not this model's file any more.
         if (Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2) return model;
+        // Without the lines read from the file, which say what stood there before the changes (2026-12-31).
+        StructuralModel Own() => ModelFile.FromJson(ModelFile.ToJson(model));
         var copy = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "cpm-text-" + Guid.NewGuid().ToString("N") + ".EDB");
         try
         {
@@ -118,7 +120,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                 var r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ModelFile.FromJson(ModelFile.ToJson(model)), copy, blankShapes);
                 said = r.Written ? r.Saved : null;
             }
-            if (said is null) return model;
+            if (said is null) return Own();
             // The joints that stand on their own are in ETABS's text too, with their loads (AS1a: 69 of 219 were left out, found by ETABS's import, 2026-12-31).
             CsiProMax.ProgramFiles.EdbModel.TakeLoneJoints(said, CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(File.Exists(copy) ? copy : from.Path), loneJoints: true));
             said.OpenedFrom ??= Model.OpenedFrom;
@@ -128,7 +130,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             CsiProMax.ProgramFiles.DesignKept.Carry(model, said); // the design values the .EDB has no place for (Ahmed 2026-12-24)
             return said;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException) { return model; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException) { return Own(); }
         finally { try { File.Delete(copy); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 

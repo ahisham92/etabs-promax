@@ -100,7 +100,8 @@ internal static class ResultsCheck
             var forces = IsDesignForces(name);
             say?.Invoke($"Reading {name} for the {(forces ? "combinations" : "load cases")}");
             JsonObject got;
-            using var most = SlowTurn(name) > 0 ? Pack.Within(SlowMost) : null;
+            // The frame stresses had the whole results time before they were left to this turn (FrameStresses, 2026-12-31).
+            using var most = SlowTurn(name) > 0 ? Pack.Within(FrameStresses.Is(name) ? Pack.LargeMostTime : SlowMost) : null;
             using var longer = SlowTurn(name) == 2 || forces ? Longer(e, DirectionMost) : null;
             try { got = forces ? Pack.ReadLater(e, [name], [], e.Combos(), notes, tables) : Pack.ReadLater(e, [name], Pack.ModalOnly(new TableName(name, name, false), tables) ?? cases, [], notes, tables); }
             catch (EtabsException ex) { notes.Add($"'{name}' could not be read for the load cases ({ex.Message})."); continue; }

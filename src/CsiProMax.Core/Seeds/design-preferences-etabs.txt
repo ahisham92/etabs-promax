@@ -103,7 +103,7 @@ steel|GAMMAM005|GammaM0|115|Number|yes|EN 1993-1-1:2005/A1:2014;EN 1993-1-1:2022
 steel|GAMMAM105|GammaM1|116|Number|yes|EN 1993-1-1:2005/A1:2014;EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018||1|text||
 steel|GAMMAM205|GammaM2|117|Number|yes|EN 1993-1-1:2005/A1:2014;EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018||1|text||
 steel|CONSIDERPDELTADONE|PDeltaDone|19|YesNo|yes|EN 1993-1-1:2005/A1:2014;EN 1993-1-1:2022;IS 800:2007;Italian NTC 2008;Italian NTC 2018||1|text||
-steel|ZONE|SeisZone|8|Choice|yes|IS 800:2007|II=Zone II~III=Zone III~IV=Zone IV~V=Zone V|1|text||
+steel|ZONE|SeisZone|8|Choice|yes|IS 800:2007|II=Zone II~III=Zone III~IV=Zone IV~V=Zone V|2|text||
 steel|INDIANGAMMAM0|GammaM0|107|Number|yes|IS 800:2007||1|text||
 steel|INDIANGAMMAM1|GammaM1|108|Number|yes|IS 800:2007||1|text||
 steel|INTERACTIONMETHOD|InteractFM|114|Choice|yes|Italian NTC 2008;Italian NTC 2018|ANNEX_A=Method A~ANNEX_B=Method B~BOTH=Method Both|1|text||
@@ -274,17 +274,19 @@ concrete|IgnorePu|IgnorePu|10|YesNo|yes|Eurocode 2-2004||1|beside||
 concrete|SC|SC|22|Choice|yes|CSA A23.3-24|SC1=SC1~SC2=SC2~SC3=SC3~SC4=SC4|2|text||
 concrete|FRAMETYPE|FrameType|142|Choice|yes|CSA A23.3-24|DUCTILE=Ductile~MODERATE=Moderate~CONVENTIONAL=Conventional|1|text||
 composite|PHI-B|phib|1|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;KDS 14 31 80 : 2022||1|text||
-composite|PHI-BCNE||2|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22||1|text||
-composite|PHI-BCNP||3|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22||1|text||
+composite|PHI-BCNE||2|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;KDS 14 31 80 : 2022||1|text||
+composite|PHI-BCNP||3|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;KDS 14 31 80 : 2022||1|text||
 composite|PHI-BCPP|phibcpp|4|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;KDS 14 31 80 : 2022||1|text||
 composite|PHI-V|phiv|5|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;KDS 14 31 80 : 2022||1|text||
-composite|PHI-C||80|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22||1|text||
-composite|PHI-T||81|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22||1|text||
+composite|PHI-C||80|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;KDS 14 31 80 : 2022||1|text||
+composite|PHI-T||81|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;KDS 14 31 80 : 2022||1|text||
 composite|REACTIONFACTOR|ReacFact|17|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;CSA S16-09;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022||1|text|REACTIONFACTOR!=1|
 composite|SHORED|Shored|18|Flag|yes|||1|text||
 composite|WITHAXIALFORCE|AxialForce|88|Flag|yes|AISC 360-16;AISC 360-22||1|text||
-composite|WITHAXIALFORCE||88|Flag|yes|AISC 360-05;AISC 360-10;BS 5950-1990;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022||1|text||
+composite|WITHAXIALFORCE||88|Flag|yes|AISC 360-05;AISC 360-10;BS 5950-1990;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022||1|text||
 composite|%MIDDLERANGE|MidRange|19|Percent|yes|||1|text||
+composite|MINNUMEXTRASTUDS||23|Whole|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;CSA S16-14;CSA S16-19;CSA S16-24;KDS 14 31 80 : 2022||1|text||
+composite|STUDPOSITION||28|Choice|yes|AISC 360-16|WEAK=Weak~STRONG=Strong|2|text||
 composite|SRLIMIT|DCLimit|20|Number|yes|||1|text||
 composite|MIN%COMPOSITE|MinPCC|93|Percent|yes|||1|text||
 composite|MAX%COMPOSITE|MaxPCC|92|Percent|yes|||1|text||
@@ -311,15 +313,15 @@ composite|CAMBERRELMAX|CamMaxRat|43|Number|yes|||1|text||
 composite|CAMBERINTERVAL|CamInt|44|Number|yes|||1|text||
 composite|CAMBERROUNDDOWN|CamRndDown|45|Flag|yes|||1|text||
 composite|%VIBLL|VibLL|52|Percent|no|BS 5950-1990;Chinese 2010||1|text||
-composite|%VIBLL||52|Percent|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022||1|text||
+composite|%VIBLL||52|Percent|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022||1|text||
 composite|CONSIDERFREQ|ConsidFreq|53|Flag|no|BS 5950-1990;Chinese 2010||1|text||
-composite|CONSIDERFREQ||53|Flag|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022||1|text||
+composite|CONSIDERFREQ||53|Flag|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022||1|text||
 composite|MINFREQ|MinFreq|54|Number|yes|BS 5950-1990;Chinese 2010||1|text||
-composite|MINFREQ||54|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022||1|text||
+composite|MINFREQ||54|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022||1|text||
 composite|CONSIDERDAMP|MurrayDamp|55|Flag|no|BS 5950-1990;Chinese 2010||1|text||
-composite|CONSIDERDAMP||55|Flag|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022||1|text||
+composite|CONSIDERDAMP||55|Flag|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022||1|text||
 composite|%INHERENTDAMP|InherDamp|56|Percent|no|BS 5950-1990;Chinese 2010||1|text||
-composite|%INHERENTDAMP||56|Percent|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022||1|text||
+composite|%INHERENTDAMP||56|Percent|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022||1|text||
 composite|VIBRATIONCRITERION|Criteria|58|Choice|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;Chinese 2018;CSA S16-09;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022|WALKING=Walking~RHYTHMIC=Rythmic~SENSITIVEEQUIPMENT=Sensitive Equipment~NONE=None~RUNNING=Running|1|text||
 composite|VIBRATIONCRITERION||58|Choice|yes|BS 5950-1990;Chinese 2010|WALKING=Walking~RHYTHMIC=Rythmic~SENSITIVEEQUIPMENT=Sensitive Equipment~NONE=None~RUNNING=Running|1|text||
 composite|OCCUPANCYCATEGORY|Occupancy|57|Choice|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;Chinese 2018;CSA S16-09;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022|PAPEROFFICE=Paper Office~ELECTRONICOFFICE=Electronic Office~RESIDENTIAL=Residential~CHURCH=Church~ASSEMBLY=Assembly~DINING=Dining~EXERCISEROOM=Exercise Room~SHOPPINGMALL=Shopping Mall~INDOORFOOTBRIDGE=Indoor Footbridge~OUTDOORFOOTBRIDGE=Outdoor Footbridge~OTHER=Other|1|text||
@@ -337,7 +339,7 @@ composite|UPPERSTEPFREQUENCY|UpperFreq|66|Number|yes|AISC 360-05;AISC 360-10;AIS
 composite|UPPERSTEPFREQUENCY||66|Number|yes|BS 5950-1990||1|text||
 composite|LOWERSTEPFREQUENCY|LowerFreq|67|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;Chinese 2018;CSA S16-09;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022||1|text||
 composite|LOWERSTEPFREQUENCY||67|Number|yes|BS 5950-1990||1|text||
-composite|NUMBERFREQUENCIES||68|Whole|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;BS 5950-1990;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022||1|text||
+composite|NUMBERFREQUENCIES||68|Whole|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;BS 5950-1990;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022||1|text||
 composite|EQUIPMENTORUSECATEGORY|Equipment|69|Choice|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;Chinese 2018;CSA S16-09;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022|COMPUTERSYSTEM=Computer System~LABROBOTS=Lab Robots~CLASSA=Class A~CLASSB=Class B~CLASSC=Class C~CLASSD=Class D~CLASSE=Class E|1|text||
 composite|EQUIPMENTORUSECATEGORY||69|Choice|yes|BS 5950-1990|COMPUTERSYSTEM=Computer System~LABROBOTS=Lab Robots~CLASSA=Class A~CLASSB=Class B~CLASSC=Class C~CLASSD=Class D~CLASSE=Class E|1|text||
 composite|VIBVELOCITYLIMIT|VelLimit|70|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;Chinese 2018;CSA S16-09;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022||1|text||
@@ -361,7 +363,7 @@ composite|PHI-STEEL|phiSteel|7|Number|yes|CSA S16-09;CSA S16-14;CSA S16-19;CSA S
 composite|PHI-REBAR|phiRebar|8|Number|yes|CSA S16-09;CSA S16-14;CSA S16-19;CSA S16-24||1|text||
 composite|PHI-CONN|phiConn|9|Number|yes|CSA S16-09;CSA S16-14;CSA S16-19;CSA S16-24||1|text||
 composite|COUNTRY|Country|10|Choice|yes|Eurocode 4-2004|CEN_DEFAULT=CEN Default~UNITED_KINGDOM=United Kingdom~SLOVENIA=Slovenia~BULGARIA=Bulgaria~NORWAY=Norway~SINGAPORE=Singapore~SWEDEN=Sweden~FINLAND=Finland~DENMARK=Denmark~PORTUGAL=Portugal~GERMANY=Germany~POLAND=Poland~IRELAND=Ireland|1|text||
-composite|COMBOSFROM|CombEqn|11|Choice|yes|Eurocode 4-2004|EQ_6.10=Eq. 6.10~MAX_EQ_6.10A/6.10B=Max of Eq. 6.10a/6.10b|1|text||
+composite|COMBOSFROM|CombEqn|11|Choice|yes|Eurocode 4-2004|EQ_6.10=Eq. 6.10~MAX_EQ_6.10A/B=Max of Eq. 6.10a/6.10b|1|text||
 composite|RELCLAS|RelClass|12|Choice|yes|Eurocode 4-2004|CLASS_1=Class 1~CLASS_2=Class 2~CLASS_3=Class 3|1|text||
 composite|GAMMAM005|GammaM0|13|Number|yes|Eurocode 4-2004;IS 11384:2022||1|text||
 composite|GAMMAM105|GammaM1|14|Number|yes|Eurocode 4-2004;IS 11384:2022||1|text||
@@ -369,6 +371,7 @@ composite|GAMMAV05|GammaV|15|Number|yes|Eurocode 4-2004;IS 11384:2022||1|text||
 composite|GAMMAC04|GammaC|16|Number|yes|Eurocode 4-2004;IS 11384:2022||1|text||
 composite|STUDSWELDEDTHROUGHDECK|WeldedStuds|30|Flag|yes|Eurocode 4-2004;IS 11384:2022||1|text||
 composite|RATIOLONGTERMLIVELOAD|LongTermLLRatio|95|Percent|no|Chinese 2018;IS 11384:2022||1|text||
+composite|RATIOLONGTERMLIVELOAD||95|Percent|yes|AISC 360-22||1|text||
 composite|IeffRed|IeffRed|46|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;Chinese 2010;Chinese 2018;KDS 14 31 80 : 2022||1|beside||
 composite|IeffRed||46|Number|yes|BS 5950-1990;CSA S16-09;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022||1|beside||
 composite|P0|DrivingForce|60|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;Chinese 2018;CSA S16-09;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022||1|beside||
@@ -427,7 +430,7 @@ composite_column|PHIVAISC05||30|Number|yes|CSA S16-19;CSA S16-24||1|text|PROVISI
 composite_column|PHIVROLLEDIAISC05|PhiShSWRI|31|Number|yes|AISC 360-10;AISC 360-16;AISC 360-22;KDS 14 31 00 : 2022||1|text|PROVISION=LRFD|
 composite_column|PHIVROLLEDIAISC05||31|Number|yes|CSA S16-19;CSA S16-24||1|text|PROVISION=LRFD|
 composite_column|PHIVREINFCOMPOSITEAISC22|PhiShReConc|2000|Number|yes|AISC 360-22;KDS 14 31 00 : 2022||1|text|PROVISION=LRFD|
-composite_column|PHIVREINFCOMPOSITEAISC22||2000|Number|yes|AISC 360-16;CSA S16-19;CSA S16-24||1|text|PROVISION=LRFD|
+composite_column|PHIVREINFCOMPOSITEAISC22||2000|Number|yes|AISC 360-10;AISC 360-16;CSA S16-19;CSA S16-24||1|text|PROVISION=LRFD|
 composite_column|PHITORSIONAISC05|PhiTors|32|Number|yes|AISC 360-10;AISC 360-16;AISC 360-22;KDS 14 31 00 : 2022||1|text|PROVISION=LRFD|
 composite_column|PHITORSIONAISC05||32|Number|yes|CSA S16-19;CSA S16-24||1|text|PROVISION=LRFD|
 composite_column|FrameType|FrameType|5|Choice|yes|Eurocode 4-2004;IS 11384:2022|DCHMRF=DCH MRF~DCMMRF=DCM MRF~DCLMRF=DCL MRF~DCHCBF=DCH CBF~DCMCBF=DCM CBF~DCLCBF=DCL CBF~DCHEBF=DCH EBF~DCMEBF=DCM EBF~DCLEBF=DCL EBF~INVPENDULUM=InvPendulum~SECONDARY=Secondary|1|beside||
@@ -602,7 +605,7 @@ slab|GAMMASHEARBS|GammaShear|19|Number|yes|BS 8110-97||1|text||
 slab|PHISTEELCSA|PhiSteel|55|Number|yes|CSA A23.3-14||1|text||
 slab|PHICONCCSA|PhiConc|57|Number|yes|CSA A23.3-14||1|text||
 slab|COUNTRY|Country|58|Choice|yes|Eurocode 2-2004|OTHER=Other~CEN_DEFAULT=CEN Default~UNITED_KINGDOM=United Kingdom~SLOVENIA=Slovenia~BULGARIA=Bulgaria~NORWAY=Norway~SINGAPORE=Singapore~SWEDEN=Sweden~FINLAND=Finland~DENMARK=Denmark~PORTUGAL=Portugal~GERMANY=Germany~POLAND=Poland~IRELAND=Ireland~ITALY=Italy~MALAYSIA=Malaysia~KYRGYZTAN=Kyrgyztan|0|text||
-slab|COMBOSFROM|ComboSet|59|Choice|yes|Eurocode 2-2004|Eq6.10=Eq. 6.10~Max Eq6.10a/6.10b=Max of Eq. 6.10a/6.10b|1|text||
+slab|COMBOSFROM|ComboSet|59|Choice|yes|Eurocode 2-2004|Eq 6.10=Eq. 6.10~Max Eq6.10a/6.10b=Max of Eq. 6.10a/6.10b|1|text||
 slab|RELCLASS|RelClass|60|Choice|yes|Eurocode 2-2004|Class_1=Class 1~Class_2=Class 2~Class_3=Class 3|1|text||
 slab|EUROTHETA004|Theta|61|Number|yes|Eurocode 2-2004;Eurocode 2-2023||1|text||
 slab|EUROGAMMAS04|GammaSteel|62|Number|yes|Eurocode 2-2004;Eurocode 2-2023||1|text||
@@ -643,6 +646,7 @@ slab|GAMMACONCSG|GammaConc|92|Number|yes|Singapore CP 65:99||1|text||
 slab|GAMMASHEARSG|GammaShear|93|Number|yes|Singapore CP 65:99||1|text||
 slab|GAMMASTEELTS|GammaSteel|109|Number|yes|TS 500-2000||1|text||
 slab|GAMMACONCTS|GammaConc|110|Number|yes|TS 500-2000||1|text||
+slab|GAMMASHEARTS|GammaShear|111|Number|yes|TS 500-2000||1|text||
 slab|DuctClass|DuctClass|4|Choice|yes|AS 3600-2018|Class N=Class N~Class L=Class L|1|beside||
 slab|SlabAsMin|SlabAsMin|8|Choice|yes|AS 3600-2018|Eq. 9.1.1a=Eq. 9.1.1a~Eq. 9.1.1b=Eq. 9.1.1b|1|beside||
 slab|Country|Country|58|Choice|no|Eurocode 2-2023|OTHER=Other~CEN_DEFAULT=CEN Default~UNITED_KINGDOM=United Kingdom~SLOVENIA=Slovenia~BULGARIA=Bulgaria~NORWAY=Norway~SINGAPORE=Singapore~SWEDEN=Sweden~FINLAND=Finland~DENMARK=Denmark~PORTUGAL=Portugal~GERMANY=Germany~POLAND=Poland~IRELAND=Ireland~ITALY=Italy~MALAYSIA=Malaysia~KYRGYZTAN=Kyrgyztan|0|beside||
@@ -651,7 +655,6 @@ slab|RelClass|RelClass|60|Choice|no|Eurocode 2-2023|Class_1=Class 1~Class_2=Clas
 slab|Gamma0|Gamma0|20|Number|no|Chinese 2010||1|beside||
 slab|NegMomMod|NegMomMod|43|Number|no|Chinese 2010||1|beside||
 slab|LLCoeff|LLCoeff|134|Number|no|Chinese 2010||1|beside||
-slab|GammaShear|GammaShear|111|Number|yes|TS 500-2000||1|beside||
 slab|GammaSteel|GammaSteel|78|Number|yes|Italian NTC 2008||1|beside||
 slab|GammaConc|GammaConc|80|Number|yes|Italian NTC 2008||1|beside||
 slab|PHISTEELCSA|PhiSteel|-1|Number|yes|CSA A23.3-19||1|text||

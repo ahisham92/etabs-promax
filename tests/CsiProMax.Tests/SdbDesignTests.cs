@@ -234,6 +234,34 @@ static class SdbDesignTests
                 }
                 finally { Directory.Delete(folder, true); }
             });
+        if (Environment.GetEnvironmentVariable("CPM_SAP_NPW") is { Length: > 0 } words1)
+            yield return ("sdb design: six choices set in the Engine are the record SAP2000 26.3 saved for the same word, byte for byte (NPW 2026-12-31, CPM_SAP_NPW)", () =>
+            {
+                foreach (var (first, field, table, record, sent) in new[] { ("AM", "AnalysisMethod", "PREFERENCES - STEEL DESIGN - EN 1993-1-1:2022", "SteelPreferences", "EM~M0~M1~M2~M3~M4~M5"), ("NS", "NSInteractionMethod", "PREFERENCES - STEEL DESIGN - NORSOK N-004 2013", "SteelPreferences", "Method A~Method B"),
+                    ("PD", "PDelta", "PREFERENCES - COLD FORMED DESIGN - EUROCODE 3 1-3 2006", "ColdFormedPreferences", "No~Yes"), ("MB", "MemberBucklingInteractionEquation", "PREFERENCES - COLD FORMED DESIGN - EUROCODE 3 1-3 2006", "ColdFormedPreferences", "6.61/6.62 & 6.36 Biaxial~6.61/6.62~6.36 Uniaxial~6.36 Biaxial~6.61/6.62 & 6.36 Uniaxial"),
+                    ("CO", "Country", "PREFERENCES - CONCRETE DESIGN - EUROCODE 2-2023", "ConcretePreferences", "CEN Default~United Kingdom~Slovenia~Norway~Germany~Ireland"), ("CD", "CDurability", "PREFERENCES - CONCRETE DESIGN - ACI 350-20", "ConcretePreferences", "No~Yes") })
+                {
+                    string At(int n) => Path.Combine(words1, $"W-{first}{n}.sdb");
+                    static string Bytes(string file, string name) { using var ms = new MemoryStream(); RecordReader.Write(ProgramModel.ReadOnly(ProgramFile.Read(file)).Section(1).Field(name)!, ms); return Convert.ToHexString(ms.ToArray()); }
+                    var list = sent.Split('~');
+                    for (var i = 1; i <= list.Length; i++)
+                    {
+                        var t = CsiTableText.Parse(CsiProMax.S2k.S2kWriter.Write(SdbSave.Open(At(i))).Text);
+                        That(t[table][0][field] == list[i - 1], $"{first}{i} read as {t[table][0][field]}, not {list[i - 1]}");
+                        if (i == 1) continue;
+                        var o = Path.Combine(Path.GetTempPath(), $"cpm-npw-{first}{i}-{Environment.ProcessId}.sdb");
+                        try
+                        {
+                            t = CsiTableText.Parse(CsiProMax.S2k.S2kWriter.Write(SdbSave.Open(At(1))).Text);
+                            t[table][0][field] = list[i - 1];
+                            var saved = SdbSave.Save(At(1), t, o);
+                            That(saved.Refused.Count == 0 && saved.Kept.Count == 0 && saved.NotProven is not { Count: > 0 }, $"{first}{i}: {string.Join("; ", saved.Refused)} {SapKept.Names(saved.Kept)} {string.Join("; ", saved.NotProven ?? [])}");
+                            That(Bytes(o, record) == Bytes(At(i), record), $"{first}{i}: {record} is not SAP2000's");
+                        }
+                        finally { File.Delete(o); }
+                    }
+                }
+            });
         yield return ("sdb design: a setting SAP2000's file has no known place for is kept beside it and shown again (Ahmed 2026-12-24)", () =>
         {
             Dictionary<string, List<Dictionary<string, string>>> tables = new(StringComparer.OrdinalIgnoreCase)
@@ -244,7 +272,7 @@ static class SdbDesignTests
                 ["OVERWRITES - CONCRETE SHELL DESIGN - ACI 350-20"] = [new() { ["Area"] = "3", ["CoverTop1"] = "0.05" }],
             };
             var kept = SapKept.TakeOut(tables);
-            That(string.Join("; ", kept.Select(k => $"{k.Object} {k.Field} {k.Value}").Order()) == " NSInteractionMethod Method B; 3 CoverTop1 0.05; 7 Phief 0.5; 8 Phief 0.5", "kept: " + SapKept.Names(kept));
+            That(string.Join("; ", kept.Select(k => $"{k.Object} {k.Field} {k.Value}").Order()) == "3 CoverTop1 0.05; 7 Phief 0.5; 8 Phief 0.5", "kept: " + SapKept.Names(kept));
             // A table kept whole: every brace of a frame a row, one of a frame that is gone left out, and shown again beside the file's own tables.
             Dictionary<string, List<Dictionary<string, string>>> braced = new(StringComparer.OrdinalIgnoreCase)
             {
@@ -254,14 +282,14 @@ static class SdbDesignTests
             var rows = SapKept.TakeOut(braced);
             That(rows.TrueForAll(k => k is { WholeRow: true, Key: "#Frame" }) && rows.Where(k => k.Field == "RelDist").Select(k => k.Object + " " + k.Value).SequenceEqual(["1 0.25", "2 0.75"]) && !braced.ContainsKey("FRAME DESIGN BRACING - POINT"), "braces kept row by row: " + SapKept.Names(rows));
             That(SapKept.Names(rows) == "frame design bracing - point 7", SapKept.Names(rows));
-            That(tables["OVERWRITES - CONCRETE DESIGN - INDIAN IRC 112-2020"].Count == 1 && !tables.ContainsKey("OVERWRITES - CONCRETE SHELL DESIGN - ACI 350-20") && tables["PREFERENCES - STEEL DESIGN - NORSOK N-004 2013"][0].Count == 1, "the rest stays for the file");
+            That(tables["OVERWRITES - CONCRETE DESIGN - INDIAN IRC 112-2020"].Count == 1 && !tables.ContainsKey("OVERWRITES - CONCRETE SHELL DESIGN - ACI 350-20") && tables["PREFERENCES - STEEL DESIGN - NORSOK N-004 2013"][0].Count == 2, "the rest stays for the file");
             var folder = Directory.CreateTempSubdirectory("cpm-kept").FullName;
             try
             {
                 var sdb = Path.Combine(folder, "a.sdb");
                 File.WriteAllText(sdb, "one");
                 SapKept.Write(kept, sdb);
-                That(!SapKept.Changed(kept, sdb) && SapKept.Changed([], sdb) && SapKept.Read(sdb) is { Items.Count: 4, Said: "" }, "read again");
+                That(!SapKept.Changed(kept, sdb) && SapKept.Changed([], sdb) && SapKept.Read(sdb) is { Items.Count: 3, Said: "" }, "read again");
                 File.WriteAllText(sdb, "saved in SAP2000 since");
                 That(SapKept.Read(sdb) is { Items.Count: 0, Said.Length: > 0 } && File.Exists(SapKept.AsideFor(sdb)), "not put into another file");
                 SapKept.Write([], sdb);
@@ -279,7 +307,7 @@ static class SdbDesignTests
             };
             That(SapKept.TakeOut(inferred).Count == 0 && CsiProMax.Assistant.Sap2000.SapDesignAtRun.InferredItems(inferred, new HashSet<string>()).Single() is { Object: "7", Field: "TopLeftAs", Value: "0.5" }, "the inferred ones are checked at the Run");
             That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "CSA A23.3-19", "CSA-A233-19") && !CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "ACI 318-99", "Chinese 2010"), "a code by either name");
-            That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.ToPut(tables, new HashSet<string> { "Steel" }).Single() is { Field: "PatLLF" }, "a code set again: its preferences");
+            That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.ToPut(tables, new HashSet<string> { "Steel" }).Select(i => i.Field).SequenceEqual(["PatLLF", "NSInteractionMethod"]), "a code set again: its preferences");
         });
         // A row of them sent through the table damaged the model open in SAP2000 26.3 ("System memory preserve error for OptimizationD!", PC check 2026-12-30).
         yield return ("sdb design targets: never sent to SAP2000, by the Run, the chat's tables or the .s2k, and named", () =>
@@ -400,7 +428,10 @@ static class SdbDesignTests
             That(SapDesign.Choices('P', SapDesign.Table('P', "Concrete", "Eurocode 2-2004"))["Country"] is [.., "Poland", "Ireland"], "Eurocode 2-2004's countries end at Ireland");
             foreach (var item in new[] { "CmOption", "CmTol", "CbOption", "CbTol" }) That(!SapDesign.Inferred("Steel", 'P', "AISC-ASD89", item) && SapDesign.PlaceOf("Steel", 'P', "AISC-ASD89", item) is not null, item + " has its place in the file");
             That(!SapDesign.Inferred("Concrete", 'O', "Eurocode 2-2023", "BracedMajor") && !SapDesign.NotShown(SapDesign.Table('P', "Steel", "EN 1993-1-1:2005"), "RelClass", "Class 2"), "what came back from SAP2000 is proven");
-            That(SapDesign.PlaceOf("Steel", 'P', "EN 1993-1-1:2022", "AnalysisMethod") is null && SapDesign.PlaceOf("Concrete", 'P', "Eurocode 2-2023", "Country") is null && SapDesign.PlaceOf("Cold Formed", 'P', "Eurocode 3 1-3 2006", "PDelta") is null && SapDesign.PlaceOf("Concrete", 'P', "Eurocode 2-2004", "Country") is not null, "a place SAP2000 does not read is no place");
+            // Where SAP2000 26.3's own saves have six choices no save had shown, a word a save (NPW, 2026-12-31).
+            foreach (var (kind, code, item, at, words) in new[] { ("Steel", "EN 1993-1-1:2022", "AnalysisMethod", 1200, 7), ("Steel", "Norsok N-004 2013", "NSInteractionMethod", 794, 2), ("Cold Formed", "Eurocode 3 1-3 2006", "PDelta", 400, 2),
+                ("Cold Formed", "Eurocode 3 1-3 2006", "MemberBucklingInteractionEquation", 476, 5), ("Concrete", "Eurocode 2-2023", "Country", 461, 13), ("Concrete", "ACI 350-20", "CDurability", 1087, 2) })
+                That(SapDesign.PlaceOf(kind, 'P', code, item)?.At == at && !SapDesign.Inferred(kind, 'P', code, item) && SapDesign.Words(kind, 'P', code, item).Length == words, $"{code} {item}: {SapDesign.PlaceOf(kind, 'P', code, item)}, {string.Join("~", SapDesign.Words(kind, 'P', code, item))}");
         });
         yield return ("sdb design: SAP2000's Design and Analyze menus have its items in its order (pictures, 2026-12-31), and a changed design section keeps the frame's other overwrites", () =>
         {
