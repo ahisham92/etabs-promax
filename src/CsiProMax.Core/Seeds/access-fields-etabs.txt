@@ -736,3 +736,10 @@ Wall Pier Force Acceptance Criteria :: IOV2Force|IO V2 Force|LSV2Force|LS V2 For
 Wall Property Definitions - Layers :: Distance|Thickness|MatAng|Material Angle :: NumIntPts|Number Integration Points
 Wall Property Definitions - Specified :: Thickness|Wall Thickness|NotAutoFact|Notional Auto Factor|NotUserSize|Notional User Size|f11Mod|f11 Modifier|f22Mod|f22 Modifier|f12Mod|f12 Modifier|m11Mod|m11 Modifier|m22Mod|m22 Modifier|m12Mod|m12 Modifier|v13Mod|v13 Modifier|v23Mod|v23 Modifier|MMod|Mass Modifier|WMod|Weight Modifier :: 
 Wall Spandrel Force Acceptance Criteria :: IOV2Force|IO Force|LSV2Force|LS Force|CPV2Force|CP Force|IOV2Stress|IO Stress|LSV2Stress|LS Stress|CPV2Stress|CP Stress :: 
+# The tables only its own Access export holds (CK11-own.accdb, 2026-12-31).
+Floor Bays ::  :: NumPoints|PointNumber
+Null Area Bays ::  :: NumPoints|PointNumber
+Point Bays :: X|Y|DZBelow :: 
+Story Definitions :: Height|SpliceHt|Splice Height :: 
+Tower and Base Story Definitions :: BSElev :: 
+Wall Bays ::  :: NumPoints|PointNumber

@@ -128,7 +128,7 @@ public static partial class EtabsOwnTables
             foreach (var r in Rows(Start + table))
             {
                 var library = V(r, "FromFile") == "Yes" && V(r, "SectInFile").Length > 0;
-                L($"FRAMESECTION {Q(V(r, "Name"))} MATERIAL {Q(V(r, "Material"))} SHAPE {Q(library ? V(r, "SectInFile") : shape)}"
+                L($"FRAMESECTION {Q(V(r, "Name"))} MATERIAL {Q(V(r, "Material"))} SHAPE {Q(library ? V(r, "SectInFile") : shape)}{(V(r, "RigidZone") == "Yes" ? " AUTORIGIDZONEAREA \"Yes\"" : "")}"
                     + (library ? S(r, "FILE", "FileName") : string.Concat(sizes.Where(x => D(r, x.Key) is { } v && (v != 0 || x.Key != "FilletRad")
                         && !(table == "Steel I/Wide Flange" && (x.Key == "t2b" && D(r, "t2b") == D(r, "t2") || x.Key == "tfb" && D(r, "tfb") == D(r, "tf")))).Select(x => W(r, x.Word, x.Key)))));
                 if (Mods(r, frameMods) is { Length: > 0 } mods) L($"FRAMESECTION {Q(V(r, "Name"))}{mods}");
@@ -168,7 +168,7 @@ public static partial class EtabsOwnTables
             Shell(r, "Deck", S(r, "DECKTYPE", "DeckType") + S(r, "CONCMATERIAL", "MaterialSlb") + S(r, "DECKMATERIAL", "MaterialDck") + W(r, "DECKSLABDEPTH", "SlabDepth") + W(r, "DECKRIBDEPTH", "RibDepth") + W(r, "DECKRIBWIDTHTOP", "RibWidthTop")
                 + W(r, "DECKRIBWIDTHBOTTOM", "RibWidthBot") + W(r, "DECKRIBSPACING", "RibSpacing") + W(r, "DECKSHEARTHICKNESS", "DeckShrThk") + W(r, "DECKUNITWEIGHT", "DeckUnitWt") + W(r, "SHEARSTUDDIAM", "StudDiam") + W(r, "SHEARSTUDHEIGHT", "StudHeight") + W(r, "SHEARSTUDFU", "StudFu"));
         Head("WALL PROPERTIES");
-        foreach (var r in Rows("Wall Property Definitions - Specified")) Shell(r, "Wall", $" MATERIAL {Q(V(r, "Material"))}{Modelling(r)}{W(r, "WALLTHICKNESS", "Thickness")}");
+        foreach (var r in Rows("Wall Property Definitions - Specified")) Shell(r, "Wall", $" MATERIAL {Q(V(r, "Material"))}{Modelling(r)}{W(r, "WALLTHICKNESS", "Thickness")}{(V(r, "RigidZone") == "Yes" ? " AUTORIGIDZONEAREA \"Yes\"" : "")}");
         foreach (var g in Rows("Wall Property Definitions - Auto Select List").GroupBy(r => V(r, "Name"), StringComparer.Ordinal))
         {
             L($"SHELLPROP {Q(g.Key)} PROPTYPE \"Wall\" AUTOSELECTLIST \"Yes\"{S(g.First(), "AUTOSELECTWALLSTARTPROP", "StartProp")}");
