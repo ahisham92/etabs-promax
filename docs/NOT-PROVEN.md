@@ -554,7 +554,7 @@ Not proven, and said so beside the design results and in the run's notes:
 
 | What | What is known | What would show it |
 | --- | --- | --- |
-| Steel connections | ETABS 23.2's own list of 1,466 tables has none for a connection design, so there is nothing to read; a table brought in from an export is shown | A version of ETABS that lists one |
+| Steel connections | ETABS 23.2 gives them in no table, no API call and no .e2k. They were found in its own saved model on 2026-12-31 (one model saved before and after the design, 48 connections), and the Engine's Run now starts that design, saves its copy and reads them there: the beam and its end, the kind of connection, the bolt and the one number kept for each, taken as its D/C ratio. That number has not been compared with ETABS's own form or report | CSI's five AISC 360-22 connection examples designed by ETABS, each number beside CSI's own; and one Run of the Engine that ends with the connections shown |
 | Concrete shell design of a large model (over 1,000 frames and areas) | Every other design is proven there, all on 2026-12-31: concrete frames on 1,721 frames and 1,073 areas (11 tables, 2,651,005 values, none different); steel, composite beams and columns, joists, piers, spandrels, slabs and punching on a scratch model of 1,024 frames and 192 areas (34 tables, 728,678 values, none different). That model had no concrete shell ETABS found to design | A large model with concrete shells designed, compared the same way |
 
 SAFE's slab, strip, punching and beam design results are read from SAFE's own design tables in the same way, and all say "not proven":

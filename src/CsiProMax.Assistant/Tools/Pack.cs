@@ -398,7 +398,8 @@ public static class Pack
         // Tables read a load case at a time that took longer than one table may (ComEtabs.PagedTableBudget): named.
         notes.AddRange(Etabs.ComEtabs.TakeCuts());
         if (withTables && tables.Count <= 1 && !info.Locked) notes.Add("The analysis has not been run, so the pack holds the model without results.");
-        if (withTables) manifest["design"] = AddDesign(e, info, known, tables, designFiles ?? [], Math.Max(mostRows, DesignMostRows), notes, frames.Count + areas.Count);
+        if (withTables) manifest["design"] = AddDesign(e, info, known, tables, designFiles ?? [], Math.Max(mostRows, DesignMostRows), notes, frames.Count + areas.Count,
+            savedConnections: info.Locked && by != "CSI ProMax Engine"); // a run reads them itself, from the copy it saves after its own design: before that the copy can hold an older design's
         timing.Step("design");
         if (withTables && (areas.Any(a => a.Kind == "wall") || tables.Select(t => t.Key).Any(n => DesignResults.FamilyOf(n) is { On: "pier" or "spandrel" })))
             model["wall_labels"] = DesignResults.WallLabels(e, known, notes);
@@ -860,7 +861,7 @@ public static class Pack
     /// then tables exported from the program into files (given, or beside the model). Says per family where its
     /// results came from, and what to do in the program for a family that has none.
     /// </summary>
-    private static JsonObject AddDesign(ICsiLink e, ModelInfo info, IReadOnlyList<TableName> known, JsonObject tables, IReadOnlyList<string> files, int most, List<string> notes, int objects)
+    private static JsonObject AddDesign(ICsiLink e, ModelInfo info, IReadOnlyList<TableName> known, JsonObject tables, IReadOnlyList<string> files, int most, List<string> notes, int objects, bool savedConnections)
     {
         var from = new Dictionary<string, List<string>>();
         void Took(string family, string what) { if (!from.TryGetValue(family, out var l)) from[family] = l = []; if (!l.Contains(what)) l.Add(what); }
@@ -872,6 +873,8 @@ public static class Pack
             tables[name] = TableJson(name, data, most, notes, "api");
             Took(DesignResults.FamilyOf(name)!.Key, "the API's design summary");
         }
+        if (savedConnections && AddConnections(e.Program, info.File, tables, most, notes, Took))
+            notes.Add($"Steel Connection Design is read from the model as it was last saved: save it in {e.Program.Name} after a new design, then make the pack again.");
         // Exported files fill what is still missing: a family the live tables have is not replaced by an older file.
         var paths = files.Concat(DesignResults.ExportsBeside(info.File)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         foreach (var path in paths)
@@ -912,6 +915,46 @@ public static class Pack
         return o;
     }
 
+    /// <summary>
+    /// The steel connection design from the model file the program saved, the only place it keeps it. True when there is any.
+    /// Not looked for where no steel frame was designed, which that design needs, so other models are not read once more.
+    /// </summary>
+    internal static bool AddConnections(CsiProgram program, string modelFile, JsonObject tables, int most, List<string> notes, Action<string, string> took)
+    {
+        if (tables.Any(t => DesignResults.FamilyOf(t.Key) == DesignResults.Connection) || !tables.Any(t => DesignResults.FamilyOf(t.Key) == DesignResults.Steel)) return false;
+        if (DesignResults.Connections(program, modelFile, tables) is not { } found) return false;
+        tables[found.Name] = TableJson(found.Name, found.Data, most, notes, "saved model");
+        took(DesignResults.Connection.Key, $"the saved model ({File.GetLastWriteTime(modelFile):yyyy-MM-dd HH:mm})");
+        return true;
+    }
+
+    /// <summary>The same for a run that has read all else, from the copy it saved just now: the table's name, or null when the copy holds none.</summary>
+    internal static string? AddConnectionsAfterRun(CsiProgram program, string modelFile, JsonObject content)
+    {
+        if (content["tables"] is not JsonObject tables) return null;
+        var before = tables.Select(t => t.Key).ToHashSet();
+        var manifest = content["manifest"] as JsonObject ?? [];
+        var notes = new List<string>();
+        if (!AddConnections(program, modelFile, tables, DesignMostRows, notes, (family, from) =>
+            {
+                if (manifest["design"] is not JsonObject design) manifest["design"] = design = [];
+                design[family] = new JsonObject { ["name"] = DesignResults.Connection.Name, ["from"] = new JsonArray(from) };
+                var added = tables.Select(t => t.Key).Where(t => !before.Contains(t));
+                foreach (var not in DesignResults.NotProven(program, added, 0))
+                {
+                    if (design["not_proven"] is not JsonArray list) design["not_proven"] = list = [];
+                    list.Add((JsonNode)not);
+                    notes.Add($"Not proven yet: {not}. The values are read from {program.Name}'s own saved model but were not yet compared with {program.Name} one by one, so check them there.");
+                }
+            })) return null;
+        if (notes.Count > 0)
+        {
+            if (manifest["notes"] is not JsonArray all) manifest["notes"] = all = [];
+            foreach (var n in notes) all.Add((JsonNode)n);
+        }
+        return tables.Select(t => t.Key).First(t => !before.Contains(t));
+    }
+
     /// <summary>What to do in the program to have a family's results in the next pack.</summary>
     internal static string HowToGet(DesignResults.Family f, CsiProgram program)
     {
@@ -924,7 +967,7 @@ public static class Pack
             "compcol" => "Design > Composite Column Design > Start Design/Check",
             "joist" => "Design > Steel Joist Design > Start Design/Check",
             "slab" or "punching" => "Design > Concrete Slab Design > Start Design/Check",
-            "connection" => "Design > Steel Connection Design",
+            "connection" => "Design > Steel Connection Design > Start Design/Check",
             "aluminum" => "Design > Aluminum Frame Design > Start Design/Check",
             "coldformed" => "Design > Cold-Formed Steel Frame Design > Start Design/Check",
             _ => "the Design menu",
