@@ -686,13 +686,16 @@ byte for byte (`EdbFunctionCodesTests`). What they do not show:
 | --- | --- | --- |
 | Site class ZF of TSC-2018: ETABS's own list ends at ZE, so there is none to compare (F09, 2026-12-31) | The list's order; such a function is kept as points anyway | A function of ETABS's own form |
 
-Its saves NPZ11 of 2026-12-31 (33 functions, the Engine's the same byte for byte) added a site by latitude and longitude or zip code, a site class F with its coefficients, and
+Its saves NPZ11 of 2026-12-31 (58 functions, the Engine's the same byte for byte) added a site by latitude and longitude or zip code, a site class F with its coefficients, and
 Eurocode 8 for every ground of Norway and Portugal, for A, B and D of Malaysia's three territories, and for Other. A file with such a site did not open in the Engine before. ETABS looks
 Ss and S1 of a place up in data of its own: the Engine's form asks for them. ETABS's own .e2k export stops at a Malaysian function, so the Engine's has its points there.
 
-These stay User Defined points of the same curve, and the save says so, because no save shows how ETABS keeps them: the Italian codes by place or island; a site class F without its own
-coefficients; ASCE 7-22's vertical spectrum, which ETABS's own table does not know; the Italian 3274's EL levels other than H/Building; KDS's zone User; Peru 2014's A1 and A2;
-SNiP's soil I; TSC-2018; Venezuela's factors 0.65 and 0.85.
+They also added the Italian codes by latitude and longitude or island (ETABS looks ag, F0 and Tc* up in data of its own, so the form asks for them), the Italian 3274's elastic levels
+and the zone User of KDS 41 17 00. Six values the Engine offered are not ETABS's: its table takes no 0.9 or 0.7 for Mexico, A1 or A2 for Peru 2014, soil I for SNiP, or 0.65 or 0.85 for
+Venezuela, and its numbers leave no room for them; the form offers them no longer. ETABS's own table names the zone of a KDS function one line too far down (I as II, II as User): its file is right.
+
+These stay User Defined points of the same curve, and the save says so, because no save shows how ETABS keeps them: a site class F without its own coefficients; ASCE 7-22's vertical
+spectrum, which ETABS's own table does not know; Malaysia's grounds C and E; SNiP's soil IA; TSC-2018.
 
 ETABS also opened the 48 functions the Engine wrote at places no save had shown (EF2.EDB, 2026-12-24): it read every choice as it was written.
 ETABS opened 395 functions the Engine wrote (EF1.EDB, 2026-12-23) with the values given and the Engine's curve, but for these, which stay
@@ -701,7 +704,8 @@ opening: 7 became 5.25, and its save held 3.94), NBCC 2015 (its save puts Sa(5.0
 again), SNiP's vertical spectrum (it does not follow ag), SP 14 at seismicity 9 with soil
 III or IV (it gives nought, and the form gives no spectrum), and TSC-2018, which has no curve without R, D and I. The first two are ETABS's own saves of functions made by its own tables too.
 
-ETABS leaves 18 of these tables out of its own .e2k (NBCC, the Italian codes, KBC, KDS, Mexico, NEHRP 97, NZS 1170). One of those made in the
+ETABS left 18 of these tables out of the .e2k it wrote of FN2 (NBCC, the Italian codes, KBC, KDS, Mexico, NEHRP 97, NZS 1170); NPZ11's have its words for the Italian 3274, KDS and
+Mexico CFE-2008, which the Engine now writes too. One of those made in the
 Engine goes into an exported .e2k as User Defined points. One read from an .EDB has no points there, and an .e2k does not carry it, as with ETABS's own export.
 
 ## The right-click Information forms (2026-12-26)
