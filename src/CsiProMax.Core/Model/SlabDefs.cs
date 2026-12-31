@@ -142,7 +142,7 @@ public static class SlabDefs
         RemoveRows(m, TendonSections, t => t[0] == "TENDONSECTION" && Unquote(t[1]) == old);
         RemoveSapTendonRow(m, old);
         var lines = Section(m, TendonSections).Lines;
-        lines.Insert(at >= 0 && at <= lines.Count ? at : lines.Count, Line([.. new[] { "TENDONSECTION", Quote(name), "MATERIAL", Quote(material), "STRANDAREA", N(strandArea) }, .. notes.Length > 0 ? new[] { "NOTES", Quote(notes) } : []]));
+        lines.Insert(at >= 0 && at <= lines.Count ? at : lines.Count, Line([.. new[] { "TENDONSECTION", Quote(name), "MATERIAL", Quote(material), "STRANDAREA", E2kText.Number(strandArea) }, .. notes.Length > 0 ? new[] { "NOTES", Quote(notes) } : []]));
         if (old != name && Find(m, TendonAssigns) is { } assigns)
             for (var i = 0; i < assigns.Lines.Count; i++)
                 if (Tokenize(assigns.Lines[i]) is { Count: > 2 } t && t[0] == "TENDONASSIGN" && t.IndexOf("PROPERTY") is > 0 and var p && p + 1 < t.Count && Unquote(t[p + 1]) == old) { t[p + 1] = Quote(name); assigns.Lines[i] = Line(t); }
@@ -151,6 +151,14 @@ public static class SlabDefs
 
     /// <summary>Takes out every tendon section the Engine holds, before a file's own list is read in its place.</summary>
     internal static void ClearTendonSections(StructuralModel m) => RemoveRows(m, TendonSections, t => t[0] == "TENDONSECTION");
+
+    /// <summary>A file's tendon section with no material (a blank model's Tendon1), kept as the file has it.</summary>
+    public static void KeepTendonSection(StructuralModel m, string name, double strandArea, string notes)
+    {
+        Named(name, "tendon section");
+        RemoveRows(m, TendonSections, t => t[0] == "TENDONSECTION" && Unquote(t[1]) == name);
+        Section(m, TendonSections).Lines.Add(Line([.. new[] { "TENDONSECTION", Quote(name), "MATERIAL", Quote(" "), "STRANDAREA", E2kText.Number(strandArea) }, .. notes.Length > 0 ? new[] { "NOTES", Quote(notes) } : []]));
+    }
 
     public static void DeleteTendonSection(StructuralModel m, string name)
     {

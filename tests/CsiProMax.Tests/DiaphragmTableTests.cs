@@ -86,6 +86,23 @@ static class DiaphragmTableTests
             content = Cut();
             lines = DiaphragmTable.Make(link, content, results, Combos.Of([]));
             Check(lines.Count == 2 && lines.All(l => l.Contains("joint 99")) && content["manifest"]!["left_out_for_time"]!.AsArray().Count == 2 && content["tables"]!.AsObject().Count == 0, string.Join(" / ", lines));
+
+            // a floor that slopes: ETABS's rows are asked for outright, before any comparison (a ramp's foot was not its own, 2026-12-31)
+            var solved = SolvedResults.Of(results)!;
+            var m = (CsiProMax.ProgramFiles.SolvedMembers)typeof(SolvedResults).GetField("_m", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(solved)!;
+            Check(DiaphragmTable.Floors(new Given(plain, tables, []), Cut(), solved) is { Sloping: null } level && level.Joints.Count > 0, "a level floor and upright walls are no slope");
+            var corner = m.Shells.First(e => e.Joints.Length > 2 && e.Joints.All(j => Math.Abs(m.Xyz[3 * j + 2] - m.Xyz[3 * e.Joints[0] + 2]) < 1e-9)).Joints[0];
+            var z = m.Xyz[3 * corner + 2];
+            foreach (var up in new[] { 0.02, 1.0 }) // of the element's size, about: a slight slope and a steep one
+            {
+                m.Xyz[3 * corner + 2] = z + up * Math.Abs(z);
+                link = new Given(plain, tables, []);
+                content = Cut();
+                lines = DiaphragmTable.Make(link, content, results, Combos.Of([]));
+                Check(lines.Count == 1 && lines[0].Contains("is read from ETABS") && lines[0].Contains("slopes") && !link.Asked.Any(a => a.StartsWith(DiaphragmTable.Name))
+                    && content["manifest"]!["left_out_for_time"]!.AsArray().Count == 2 && content["tables"]!.AsObject().Count == 0, string.Join(" / ", lines) + " asked " + string.Join(" / ", link.Asked));
+            }
+            m.Xyz[3 * corner + 2] = z;
         }));
 
         yield return ("Diaphragm Forces: a value is written as ETABS writes it, in kN and in N", () =>
@@ -128,7 +145,7 @@ static class DiaphragmTableTests
                 var tables = Directory.GetFiles(Path.Combine(ran, "tables"), "*.txt").ToDictionary(f => Path.GetFileNameWithoutExtension(f), f => { var l = File.ReadAllLines(f); return new TableData(l[0].Split('\t'), l.Skip(1).Where(x => x.Length > 0).Select(x => x.Split('\t')).ToList()); });
                 var theirs = tables[DiaphragmTable.Name];
                 var tf = theirs.Fields.ToList();
-                int oc = tf.IndexOf("OutputCase"), ct = tf.IndexOf("CaseType");
+                int oc = tf.IndexOf("OutputCase"), ct = tf.IndexOf("CaseType"), sn = tf.IndexOf("StepNumber"), un = tf.IndexOf("UniqueName"), xa = tf.IndexOf("FXA");
                 var cases = theirs.Rows.Where(r => r[ct] != "Combination").Select(r => r[oc]).Distinct().ToList();
                 var edb = Directory.GetFiles(Path.Combine(ran, "run-files"), "*.EDB").Single();
                 var s = SolvedResults.Open(edb, ran, cases, cases.ToDictionary(c => c, c => c == "Modal" ? null : (List<(string, double)>?)[(c, 1.0)]), "kN", "m", out var why) ?? throw new Exception(why);
@@ -136,14 +153,28 @@ static class DiaphragmTableTests
                 var link = new Given(new MemoryEtabs(), tables, []);
                 var floors = DiaphragmTable.Floors(link, Cut(), s);
                 Console.WriteLine($"  {floors.Joints.Count} joints on floors, {floors.FrameNames.Count} columns and braces, {floors.WallNames.Count} wall elements");
+                Check(floors.Sloping == "RAMP", $"a run leaves this model's table to ETABS for its ramp, not for {floors.Sloping}");
                 var off = 0;
+                // The tie ETABS puts at the foot of an unmeshed ramp is 0.489 of the one on a wall, its head's is the wall's own; why is not known.
+                // A run finds such an element when it sets a load case against ETABS, and reads it from there.
+                const string low = "4";
                 foreach (var c in cases)
                 {
-                    var own = link.ReadTable(DiaphragmTable.Name, [c], []);
-                    var mine = DiaphragmTable.Rows(s, floors, c, out var not);
-                    var d = mine is null ? "NOT MADE: " + not : DiaphragmTable.Differs(own, mine, i => s.JointName(floors.Joints[i]), 4);
-                    if (d is not null && mine is not null && !s.IsModes(c)) off++; // a run sets each set of modes against the program first
-                    Console.WriteLine($"  {c}: {own.Rows.Count} rows, {d ?? "all the same"}");
+                    // step by step, as the script asked for the table; a run asks for the envelope, which the other tests check
+                    var own = theirs.Rows.Where(r => r[oc] == c && r[ct] != "Combination").ToLookup(r => r[sn] == "" ? 0 : int.Parse(r[sn]) - 1);
+                    int rows = 0, bad = 0, ramp = 0; string? first = null;
+                    var not = s.FloorForces(floors, c, int.MaxValue, (step, v) =>
+                    {
+                        foreach (var r in own[step])
+                        {
+                            var i = Enumerable.Range(0, floors.Joints.Count).FirstOrDefault(i => s.JointName(floors.Joints[i]) == r[un], -1);
+                            rows++;
+                            for (var k = 0; k < 4; k++)
+                                if (i < 0 || Math.Abs(v[4 * i + k] - double.Parse(r[xa + k], System.Globalization.CultureInfo.InvariantCulture)) > 0.000051) { if (r[un] == low && k < 2) { ramp++; continue; } bad++; first ??= $"step {step + 1} joint {r[un]} {tf[xa + k]}: {(i < 0 ? "none" : v[4 * i + k]):0.####}, ETABS {r[xa + k]}"; }
+                        }
+                    });
+                    if (not is not null || bad > 0 || rows != own.Sum(g => g.Count())) off++;
+                    Console.WriteLine($"  {c}: {rows} rows, {(not is not null ? "NOT MADE: " + not : bad == 0 ? "all the same" : $"{bad} values differ: {first}")}{(ramp > 0 ? $" ({ramp} at the ramp's foot differ)" : "")}");
                 }
                 Check(off == 0, $"{off} load cases differ");
             });

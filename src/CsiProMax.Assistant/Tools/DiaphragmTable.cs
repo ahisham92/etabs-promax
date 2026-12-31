@@ -156,6 +156,8 @@ internal static class DiaphragmTable
         say?.Invoke($"Making {name} from the forces of the columns, braces and walls");
         var floors = Floors(link, content, solved);
         if (floors.Joints.Count == 0) return said;
+        // not left to the comparison below: the case it is made on could be one that hardly loads the ramp
+        if (floors.Sloping is { } ramp) { said.Add($"{name} is read from {program}: a slab or wall slopes (element {ramp}), and what a ramp gives at its foot is not worked out as {program} does."); return said; }
 
         var places = Held(link, content, "Objects and Elements - Joints");
         var pf = places.Fields.ToList();

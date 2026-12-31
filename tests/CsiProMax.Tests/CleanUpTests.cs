@@ -73,6 +73,10 @@ static class CleanUpTests
             var back = CsiProMax.F2k.F2kReader.Read(CsiProMax.F2k.F2kWriter.Write(m).Text, "t").Model;
             var names = string.Join(",", CsiProMax.Model.SlabDefs.TendonSectionList(back).Select(x => x.Name));
             Check(names == "Tendon1X", "tendon sections read back: " + names);
+            CsiProMax.Model.SlabDefs.KeepTendonSection(m, "Bare", 0.000099, ""); // a blank model's own has no material
+            back = CsiProMax.F2k.F2kReader.Read(CsiProMax.F2k.F2kWriter.Write(m).Text, "t").Model;
+            names = string.Join(",", CsiProMax.Model.SlabDefs.TendonSectionList(back).Select(x => x.Name));
+            Check(names == "Tendon1X,Bare", "with one of no material: " + names);
             var refused = false;
             try { CsiProMax.Model.ModelEdit.AddStory(m, "C1", 1e-12); } catch (ArgumentException) { refused = true; }
             Check(refused && !m.Stories.Exists(s => s.Name == "C1"), "a story of no height was added");

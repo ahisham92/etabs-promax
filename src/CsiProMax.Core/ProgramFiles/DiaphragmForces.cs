@@ -25,6 +25,12 @@ public sealed class DiaphragmForces
     public IReadOnlyList<string> FrameNames { get; }
     public IReadOnlyList<string> WallNames { get; }
 
+    /// <summary>
+    /// The first slab or wall element that is neither level nor upright (a ramp, a sloping roof, a leaning wall); null when there is none.
+    /// The forces at the foot of an unmeshed ramp were not ETABS's (2026-12-31), so a model with one has this table read from the program.
+    /// </summary>
+    public string? Sloping { get; }
+
     private readonly SolvedMembers _m;
     private readonly List<End> _ends = [];
     private readonly List<(int Row, SolvedMembers.JointLoad Load)> _loads = [];
@@ -61,6 +67,7 @@ public sealed class DiaphragmForces
             for (var c = 0; c < s.Joints.Length; c++)
                 if (row.TryGetValue(s.Joints[c], out var r)) { _ends.Add(new(r, true, k, c, Level(Z(s.Joints[c]) - low, size) && !Level(high - low, size))); walls.Add(s.Name); }
         }
+        Sloping = members.Shells.FirstOrDefault(s => s.Joints.Length > 2 && (floor(s.Name) || wall(s.Name)) && !Flat(s.Joints) && !Upright(s.Joints))?.Name.Trim();
         var held = new bool[Joints.Count];
         foreach (var e in _ends) held[e.Row] = true;
         Held = held; FrameNames = [.. frames]; WallNames = [.. walls];
@@ -70,6 +77,15 @@ public sealed class DiaphragmForces
 
         // a sloping slab is no floor to ETABS: it carries from one floor to the next, as a wall does (a ramp in a small model, ETABS 23.2, 2026-12-31)
         bool Flat(int[] joints) => joints.Length == 0 || Level(joints.Max(Z) - joints.Min(Z), joints.Max(j => Far(joints[0], j)));
+
+        // the normal lies level, but for what a drawing's rounding leaves
+        bool Upright(int[] j)
+        {
+            Span<double> a = stackalloc double[3], b = stackalloc double[3];
+            for (var k = 0; k < 3; k++) { a[k] = members.Xyz[3 * j[2] + k] - members.Xyz[3 * j[0] + k]; b[k] = members.Xyz[3 * j[^1] + k] - members.Xyz[3 * j[1] + k]; }
+            double x = a[1] * b[2] - a[2] * b[1], y = a[2] * b[0] - a[0] * b[2], z = a[0] * b[1] - a[1] * b[0];
+            return Math.Abs(z) <= 1e-3 * Math.Sqrt(x * x + y * y + z * z);
+        }
 
         double Far(int a, int b)
         {

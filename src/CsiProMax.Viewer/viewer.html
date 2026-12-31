@@ -25586,6 +25586,7 @@ async function hmEtHinges() {
   const defs = await hmDefs().catch(() => ({materials: [], frame_sections: []}));
   // Every hinge the model has: its name, type, behaviour and rows, from the 24 tables (and the generated ones).
   const all = [];
+  const own = new Set();   // hinges ETABS made that are made the user's here (Convert Auto To User Prop), written on OK
   for (const t of etHgTypes) for (const force of [false, true]) {
     if (force && etHgNoForce(t)) continue;
     for (const gen of [false, true]) {
@@ -25598,26 +25599,28 @@ async function hmEtHinges() {
   const d = dialog("Define Frame/Wall Hinge Properties", `${etHgCss}<div class="etH" style="display:flex;gap:12px">
     <fieldset style="flex:1;margin:0"><legend id="hgT">Defined Hinge Props</legend><div class="hpbox" style="height:270px;background:#fff;border:2px solid #333"><table class="hp" id="hgL" style="width:100%;background:#fff"></table></div><div id="hgW" class="kv" style="margin-top:6px;display:none"></div></fieldset>
     <div id="hgR" style="width:170px;display:flex;flex-direction:column"><fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="hgA">Add New Property...</button><button id="hgC">Add Copy of Property...</button><button id="hgM">Modify/Show Property...</button><button id="hgX">Delete Property</button></div></fieldset>
-      <label style="margin-top:10px"><input type="checkbox" id="hgDet"> Show Hinge Details</label><label><input type="checkbox" id="hgGen"> Show Generated Props</label><div style="flex:1"></div></div></div>`,
+      <label style="margin-top:10px"><input type="checkbox" id="hgDet"> Show Hinge Details</label><label><input type="checkbox" id="hgGen"> Show Generated Props</label><button id="hgV" style="margin-top:14px;display:none">Convert Auto To User Prop</button><div style="flex:1"></div></div></div>`,
     [["OK", async x => {
+      for (const n of own) { const j = await hmRun("define_table_rows", {table: "Generated Hinges - Fiber PM3", name: n, rows: []}, true); if (!j.ok) { formError(x, n + ": " + j.error); return false; } }
       for (const n of gone) for (const e of all.filter(e => e.name === n && !e.gen)) { const j = await hmRun("define_table_rows", {table: etHgTable(e.type, e.force), name: n, rows: []}, true); if (!j.ok) { formError(x, j.error); return false; } }
       for (const [n, h] of out) {
         for (const e of all.filter(e => e.name === n && !e.gen && etHgTable(e.type, e.force) !== etHgTable(h.type, h.force))) { const j = await hmRun("define_table_rows", {table: etHgTable(e.type, e.force), name: n, rows: []}, true); if (!j.ok) { formError(x, j.error); return false; } }
         const j = await hmRun("define_table_rows", {table: etHgTable(h.type, h.force), name: n, rows: etHgRows(h)}, true); if (!j.ok) { formError(x, n + ": " + j.error); return false; }
       }
-      if (out.size || gone.size) hmSay("Done: hinge properties. Edit > Undo steps back.");
+      if (out.size || gone.size || own.size) hmSay("Done: hinge properties. Edit > Undo steps back.");
       d.close();
     }, true], ["Cancel"]], {width: 470});
   dfInto(d, "#hgR");
-  const live = () => { const m = new Map(); for (const e of all) if (!gone.has(e.name) || e.gen) m.set(e.name + (e.gen ? "\u0001" : ""), e); for (const [n, h] of out) m.set(n, {name: n, type: h.type, force: h.force, gen: false, from: "", h}); return [...m.values()]; };
+  const live = () => { const m = new Map(); for (const e of all) if (!gone.has(e.name) || e.gen) m.set(e.name + (e.gen ? "\u0001" : ""), e.gen && (own.has(e.name) || e.wall && e.wall.user) ? {...e, gen: false, from: "N.A.", made: true} : e); for (const [n, h] of out) m.set(n, {name: n, type: h.type, force: h.force, gen: false, from: "", h}); return [...m.values()]; };
   const paint = () => {
     const list = live().filter(e => showGen || !e.gen).sort((a, b) => byNumber(a.name, b.name));
     if (!list.some(e => e.name === pick)) pick = list[0]?.name || "";
     d.style.width = details ? "860px" : "470px";
     q(d, "#hgL").innerHTML = `<tr><th>Name</th>${details ? "<th>Type</th><th>Behavior</th><th>Generated</th><th>From</th>" : ""}</tr>` + list.map(e => `<tr data-n="${esc(e.name)}" style="cursor:default"><td class="pt" style="text-align:left;padding:1px 6px;${e.name === pick ? "background:#0078d7;color:#fff" : ""}">${esc(e.name)}</td>${details ? `<td class="pt">${esc(e.type)}</td><td class="pt">${e.force ? "Force Controlled" : "Deformation Controlled"}</td><td class="pt">${e.gen ? "Yes" : "No"}</td><td class="pt">${esc(e.from)}</td>` : ""}</tr>`).join("");
     d.querySelectorAll("#hgL tr[data-n]").forEach(tr => { tr.onclick = () => { pick = tr.dataset.n; paint(); }; tr.ondblclick = () => { pick = tr.dataset.n; edit(pick); }; });
-    const has = !!pick, gen = has && list.find(e => e.name === pick)?.gen;
-    q(d, "#hgC").disabled = !has; q(d, "#hgM").disabled = !has; q(d, "#hgX").disabled = !has || gen;
+    const has = !!pick, it = has && list.find(e => e.name === pick), gen = it && it.gen, v = q(d, "#hgV");
+    v.style.display = showGen ? "" : "none"; v.disabled = !(gen && it.wall);
+    q(d, "#hgC").disabled = !has; q(d, "#hgM").disabled = !has; q(d, "#hgX").disabled = !has || gen || !!it.made; q(d, "#hgC").disabled ||= !!it.made;
   };
   const find = n => out.get(n) || (live().find(e => e.name === n) || {}).h;
   const taken = () => new Set(live().map(e => e.name));
@@ -25629,8 +25632,11 @@ async function hmEtHinges() {
   q(d, "#hgC").onclick = () => pick && one(pick, true);
   q(d, "#hgM").onclick = () => pick && edit(pick);
   q(d, "#hgX").onclick = () => { if (!pick) return; out.delete(pick); gone.add(pick); paint(); };
+  // Convert Auto To User Prop: no question asked, the hinge is the user's in the list at once (WH3-2, 2026-12-31). The wall uses it, so
+  // it is not deleted here, and its fibers are looked at in the form that shows them.
+  q(d, "#hgV").onclick = () => { own.add(pick); paint(); };
   // A wall's fibers are the program's own: shown as it made them, or said to be missing (Ahmed's PC, WALLHINGE of 2026-12-31).
-  const waits = dd.generated_waiting || [], edit = n => { const g = live().find(e => e.name === n && e.gen && e.wall); return g && !out.has(n) ? etHgGenerated(g) : one(n, false); };
+  const waits = dd.generated_waiting || [], edit = n => { const g = live().find(e => e.name === n && (e.gen || e.made) && e.wall); return g && !out.has(n) ? etHgGenerated(g) : one(n, false); };
   paint();
   // Hinge Property Data: the name, Force Controlled (Brittle) or Deformation Controlled (Ductile), and the type.
   function one(n, copy, use) {
@@ -26379,19 +26385,20 @@ function etHgFibers(name, h, defs) {
 }
 // Fibers for Generated Wall Hinge W1H1 (Story1 - W1): the fibers ETABS made for a wall with an Auto Fiber P-M3 hinge, to look
 // at only (pictures 6 to 9 of WALLHINGE, ETABS 23.2, Ahmed's PC 2026-12-31): the wall on its side with each fiber in its material's
-// colour or gray, the fibers' table and Show Properties. The Scale Factor list was pictured closed, at 1: it holds only that until its other values are seen.
+// colour or gray, the fibers' table and Show Properties. The Scale Factor draws the thickness 1 to 5 times
+// as large, and the whole wall smaller where it would not fit (WH3-1, pictured at 1 and 5).
 function etHgGenerated(e) {
   const w = e.wall, fib = e.rows.map(r => ({area: +r.Area, c2: +r.Coord2, mat: r.Material, color: matColorCss(String(r.Color ?? "0"))})), DL = etDU("secLen"), DA = etDU("secArea"), D4 = etDU("secLen4"), r1 = v => String(+(+v).toFixed(1));
   let at = 0, lit = true;
   const d = dialog(`Fibers for Generated Wall Hinge ${e.name}  (${w.story} -  ${w.label})`, `${etHgCss}<div class="etH"><canvas id="gfP" width="720" height="176" style="width:100%;height:176px;border:1px solid #999;background:#fff;margin-bottom:8px"></canvas>
     <div style="display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:12px"><fieldset><legend>Fiber Color</legend><label><input type="radio" name="gfC" value="m" checked> Same as Material Property Color</label><label><input type="radio" name="gfC" value="g"> Make All Fibers Gray</label></fieldset>
-      <fieldset><legend>Graphic Wall Width Factor</legend><div class="rw"><span>Scale Factor</span><select id="gfS" style="width:60px">${opts(["1"], "1")}</select></div></fieldset>
+      <fieldset><legend>Graphic Wall Width Factor</legend><div class="rw"><span>Scale Factor</span><select id="gfS" style="width:60px">${opts(["1", "2", "3", "4", "5"], "1")}</select></div></fieldset>
       <fieldset><legend>Properties</legend><button id="gfPr" style="width:100%">Show Properties...</button></fieldset></div>
     <fieldset><legend>Fiber Definition Data</legend><div class="hpbox" style="height:320px"><table class="hp" id="gfT" style="width:100%"><tr><th style="width:52px">Fiber</th><th>Area<br>${esc(DA.label)}</th><th>Coord2<br>${esc(DL.label)}</th><th style="width:38%">Material</th><th style="width:54px">Color</th></tr>${fib.map((f, i) => `<tr data-i="${i}"><td class="pt" style="cursor:default">${i + 1}</td><td style="text-align:right;padding:4px">${r1(DA.show(f.area))}</td><td style="text-align:right;padding:4px">${r1(DL.show(f.c2))}</td><td style="padding:4px">${esc(f.mat)}</td><td style="background:${f.color}"></td></tr>`).join("")}</table></div></fieldset>
     <label><input type="checkbox" id="gfB" checked> Blink Currently Selected Fiber</label></div>`, [["Done"]], {width: 760});
   const plot = () => {
-    const cv = q(d, "#gfP"), g = cv.getContext("2d"), W = cv.width, H = cv.height, s = (W - 52) / w.length, t = Math.min(H - 8, w.thickness * s * +q(d, "#gfS").value), gray = q(d, "[name=gfC]:checked").value === "g", x = W / 2, y = H / 2;
-    g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.strokeStyle = "#000"; g.strokeRect(26, y - t / 2, W - 52, t);
+    const cv = q(d, "#gfP"), g = cv.getContext("2d"), W = cv.width, H = cv.height, k = +q(d, "#gfS").value, s = Math.min((W - 52) / w.length, 0.74 * H / (w.thickness * k)), t = w.thickness * s * k, l = w.length * s, gray = q(d, "[name=gfC]:checked").value === "g", x = W / 2, y = H / 2;
+    g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.strokeStyle = "#000"; g.strokeRect(x - l / 2, y - t / 2, l, t);
     fib.forEach((f, i) => { if (i === at && !lit) return; g.fillStyle = gray ? "#808080" : f.color; g.beginPath(); g.arc(x + f.c2 * s, y, 6, 0, 7); g.fill(); });
     g.strokeStyle = "#ff0000"; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - 62); g.moveTo(x - 5, y - 53); g.lineTo(x, y - 63); g.lineTo(x + 5, y - 53); g.moveTo(x, y); g.lineTo(x + 62, y); g.moveTo(x + 53, y - 5); g.lineTo(x + 63, y); g.lineTo(x + 53, y + 5); g.stroke(); g.lineWidth = 1;
     g.fillStyle = "#000"; g.font = "bold 15px sans-serif"; g.fillText("3", x - 18, y - 54); g.fillText("2", x + 68, y - 10);

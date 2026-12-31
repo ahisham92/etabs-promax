@@ -170,6 +170,13 @@ public static class DefineTools
     {
         var link = Offline(e);
         var table = a.Need("table");
+        // Convert Auto To User Prop, on a hinge ETABS made for a wall (its .EDB before and after, WALLHINGE of 2026-12-31).
+        if (table == GeneratedHinge.Table)
+        {
+            var hinge = a.Need("name").Trim();
+            return Core(() => link.Edit(m => GeneratedHinges.Convert(m, hinge) ? (JsonNode)new JsonObject { ["table"] = table, ["name"] = hinge, ["user"] = true }
+                : throw new ToolInputException($"The model has no hinge {hinge} the program made for a wall as it is now.")));
+        }
         // What SAFE's forms set that no save of SAFE shows a place for (Ahmed 2026-12-23): kept by the Engine, said at each save.
         if (SafeKept.Full(table) is { } kept)
         {
@@ -267,9 +274,9 @@ public static class DefineTools
             {
                 ["rows"] = new JsonArray(made.SelectMany(h => h.Fibers.Select((f, i) => (JsonNode)new JsonObject
                 {
-                    ["Name"] = h.Name, ["AssignHinge"] = "Auto", ["FiberNum"] = $"{i + 1}", ["Area"] = E2kText.Number(f.Area), ["Coord2"] = E2kText.Number(f.Coord2), ["Material"] = f.Material, ["SSCurve"] = "", ["Color"] = E2kText.Number(f.Color),
+                    ["Name"] = h.Name, ["AssignHinge"] = h.User ? "N.A." : "Auto", ["FiberNum"] = $"{i + 1}", ["Area"] = E2kText.Number(f.Area), ["Coord2"] = E2kText.Number(f.Coord2), ["Material"] = f.Material, ["SSCurve"] = "", ["Color"] = E2kText.Number(f.Color),
                 })).ToArray()),
-                ["walls"] = new JsonObject(made.Select(h => KeyValuePair.Create(h.Name, (JsonNode?)new JsonObject { ["label"] = h.Area, ["name"] = h.AreaName, ["story"] = h.Story, ["length"] = h.Length, ["thickness"] = h.Thickness }))),
+                ["walls"] = new JsonObject(made.Select(h => KeyValuePair.Create(h.Name, (JsonNode?)new JsonObject { ["label"] = h.Area, ["name"] = h.AreaName, ["story"] = h.Story, ["length"] = h.Length, ["thickness"] = h.Thickness, ["user"] = h.User }))),
             };
         var waiting = GeneratedHinges.Waiting(m);
         // SAFE's staged construction cases, from the cases themselves: its model keeps no rows of them (StagedCases.cs).
