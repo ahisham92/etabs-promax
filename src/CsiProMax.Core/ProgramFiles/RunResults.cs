@@ -196,6 +196,24 @@ public sealed class RunResults : IDisposable
         return steps;
     }
 
+    /// <summary>
+    /// The joints' masses to the last digit (UX, UY, UZ, RX, RY, RZ in the run's own units), in the joints' order, from the run's .K_J file: six numbers
+    /// a joint, and at the end the three rows of the masses' sums (SAP2000 26.3, RS2W and RS2X, 2026-12-31). Null when the file is not of that shape
+    /// or its first sum is more than the joints hold.
+    /// </summary>
+    public double[][]? JointMasses()
+    {
+        var path = BasePath + ".K_J";
+        if (!File.Exists(path)) return null;
+        using var f = Beside(path);
+        if (Joints.Count == 0 || f.Length != 48L * (Joints.Count + 3)) return null;
+        var v = Doubles(f, 0, 6 * (Joints.Count + 3));
+        if (!v.All(double.IsFinite)) return null;
+        var rows = Enumerable.Range(0, Joints.Count).Select(j => v.AsSpan(6 * j, 6).ToArray()).ToArray();
+        var (sum, all) = (v[6 * Joints.Count], rows.Sum(r => r[0]));
+        return rows.All(r => r[0] >= 0 && r[1] >= 0) && sum > 0 && sum <= all * (1 + 1e-9) ? rows : null;
+    }
+
     private double[][]? ByJoint(string family, RunCase c, int step)
     {
         if (JointValues(family, c, step) is not { } all) return null;
