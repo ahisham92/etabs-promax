@@ -37602,7 +37602,7 @@ async function sapSoilProfile(all, names, n, copy, after) {
     }, true], ["Cancel"]], {width: 560});
   const read = () => q(d, "#spB").querySelectorAll("tr").forEach((tr, i) => { const [nm, mt, th] = tr.querySelectorAll("input,select"); layers[i].LayerName = nm.value.trim(); layers[i].Material = mt.value; layers[i].Thickness = th.value; });
   const paint = () => {
-    q(d, "#spB").innerHTML = layers.map((l, i) => `<tr><td><input value="${esc(l.LayerName || "")}" style="width:110px"></td><td><select>${opts(mats, l.Material)}</select></td><td><input type="number" step="any" value="${esc(l.Thickness || "")}" style="width:90px"></td><td data-c="${i}" style="background:${matColorCss(l.Color || "Blue")};width:40px;cursor:pointer" title="${esc(l.Color || "Blue")}"></td><td><button data-x="${i}" ${layers.length > 1 ? "" : "disabled"}>Delete</button></td></tr>`).join("");
+    q(d, "#spB").innerHTML = layers.map((l, i) => `<tr><td><input value="${esc(l.LayerName || "")}" style="width:110px"></td><td><select>${opts(mats, l.Material)}</select></td><td><input type="number" step="any" value="${esc(l.Thickness || "")}" style="width:90px"></td><td data-c="${i}" style="background:${matColorCss(l.Color || "Blue")};width:40px" title="${esc(l.Color || "Blue")}"></td><td><button data-x="${i}" ${layers.length > 1 ? "" : "disabled"}>Delete</button></td></tr>`).join("");
     d.querySelectorAll("[data-c]").forEach(c => c.onclick = () => { read(); hmColor(layers[+c.dataset.c].Color || "Blue", v => { layers[+c.dataset.c].Color = v; paint(); }); });
     d.querySelectorAll("[data-x]").forEach(b => b.onclick = () => { read(); layers.splice(+b.dataset.x, 1); paint(); });
   };

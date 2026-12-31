@@ -621,6 +621,7 @@ public static class CsiTools
         {
             int version = 0, records = 0; string[] f = [], data = [];
             CsiProMax.Assistant.Etabs.EditableTables.ShowEveryPattern(m);
+            CsiProMax.Assistant.Sap2000.SapDesignAtRun.Refuse(e.Program, m, table.Key);
             int got = Convert.ToInt32(m.DatabaseTables.GetTableForEditingArray(table.Key, "", ref version, ref f, ref records, ref data));
             Ok(program, got, $"open {table.Name} for editing (is it an editable table?)");
             f ??= []; data ??= [];
