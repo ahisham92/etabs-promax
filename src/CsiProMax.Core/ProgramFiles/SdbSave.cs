@@ -1334,10 +1334,30 @@ public static partial class SdbSave
             engine["FRAME OFFSET ALONG LENGTH ASSIGNMENTS"] = offs.Select(r =>
             {
                 var c = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Frame"] = S(r, "Frame") };
-                if (S(r, "Type") == "Automatic") { c["Type"] = "Automatic"; c["RigidFactor"] = S(r, "RigidFactor") is { Length: > 0 } factor ? factor : "0"; return c; } // no lengths (CK2-insertion, 2026-12-31)
+                if (S(r, "Type").Equals("Automatic", StringComparison.OrdinalIgnoreCase)) { c["Type"] = "Automatic"; c["RigidFactor"] = S(r, "RigidFactor") is { Length: > 0 } factor ? factor : "0"; return c; } // no lengths (CK2-insertion, 2026-12-31)
                 c["LengthI"] = r.TryGetValue("LengthI", out var li) ? li : S(r, "Offset1") is { Length: > 0 } o1 ? o1 : "0";
                 c["LengthJ"] = r.TryGetValue("LengthJ", out var lj) ? lj : S(r, "Offset2") is { Length: > 0 } o2 ? o2 : "0";
                 c["RigidFactor"] = r.TryGetValue("RigidFactor", out var rf) ? rf : S(r, "RZ") is { Length: > 0 } rz ? rz : "0";
+                return c;
+            }).ToList();
+        // An insertion point's row says its joint offsets, its mirrors and its stiffness transform only where the frame has them, as the .SDB's reader
+        // does (CK2-insertion, 2026-12-31): a mirror set in a file without one had no column here and was dropped without a word.
+        if (engine.TryGetValue("FRAME INSERTION POINT ASSIGNMENTS", out var points))
+            engine["FRAME INSERTION POINT ASSIGNMENTS"] = points.Select(r =>
+            {
+                var c = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Frame"] = S(r, "Frame"), ["CardinalPt"] = S(r, "CardinalPt") };
+                string[] offsets = ["JtOffsetXI", "JtOffsetYI", "JtOffsetZI", "JtOffsetXJ", "JtOffsetYJ", "JtOffsetZJ"];
+                var moved = offsets.Any(k => Value(S(r, k)) is not ("" or "0"));
+                if (moved)
+                {
+                    c["CoordSys"] = S(r, "CoordSys") is { Length: > 0 } system ? system : "Local";
+                    foreach (var k in offsets) c[k] = S(r, k) is { Length: > 0 } v ? v : "0";
+                }
+                if (moved || Yes(r, "Mirror2") || Yes(r, "Mirror3") || S(r, "Transform").Equals("No", StringComparison.OrdinalIgnoreCase))
+                {
+                    foreach (var k in new[] { "Mirror2", "Mirror3" }) c[k] = Yes(r, k) ? "Yes" : "No";
+                    c["Transform"] = S(r, "Transform").Equals("No", StringComparison.OrdinalIgnoreCase) ? "No" : "Yes";
+                }
                 return c;
             }).ToList();
         // A user hinge's rows as SAP2000 exports them (P12): the distribution row says only User Defined, and the hinge row
@@ -1657,6 +1677,8 @@ public static partial class SdbSave
             // An advanced axes row has only the fields its choices use: the first vector of the user's own, or the first two joints, in the
             // file's table lost their numbers here and were written as 0, 0, 0 (link form check 2026-12-23).
             if (fields is not null && table.ToUpperInvariant() is "FRAME LOCAL AXES ASSIGNMENTS 2 - ADVANCED" or "AREA LOCAL AXES ASSIGNMENTS 2 - ADVANCED" or "LINK LOCAL AXES ASSIGNMENTS 2 - ADVANCED") fields = null;
+            // So are a frame's insertion point and end offsets, by the rules above.
+            if (table.ToUpperInvariant() is "FRAME INSERTION POINT ASSIGNMENTS" or "FRAME OFFSET ALONG LENGTH ASSIGNMENTS") fields = null;
             // Force limits, the loads of cables and tendons and a frame's hinges are already as SAP2000 exports them, with the fields their choices use:
             // a file with no tension limit on any tendon has no Tension column (TQ2D).
             if (fields is not null && (OwnColumns(table) || table.Equals("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", StringComparison.OrdinalIgnoreCase))) fields = null;
@@ -1964,7 +1986,7 @@ public static partial class SdbSave
     {
         bool Zero(string k) => !r.ContainsKey(k) || Value(S(r, k)) == "0";
         if (table.Equals("FRAME OFFSET ALONG LENGTH ASSIGNMENTS", StringComparison.OrdinalIgnoreCase))
-            return S(r, "Type") != "Automatic" && Zero("LengthI") && Zero("LengthJ") && Zero("RigidFactor");
+            return !S(r, "Type").Equals("Automatic", StringComparison.OrdinalIgnoreCase) && Zero("LengthI") && Zero("LengthJ") && Zero("RigidFactor");
         if (table.Equals("FRAME INSERTION POINT ASSIGNMENTS", StringComparison.OrdinalIgnoreCase))
             return (S(r, "CardinalPt") is var c && (c.Length == 0 || c.StartsWith("10", StringComparison.Ordinal)))
                 && new[] { "JtOffsetXI", "JtOffsetYI", "JtOffsetZI", "JtOffsetXJ", "JtOffsetYJ", "JtOffsetZJ" }.All(Zero) && !Yes(r, "Mirror2") && !Yes(r, "Mirror3") && !S(r, "Transform").Equals("No", StringComparison.OrdinalIgnoreCase);
@@ -2977,8 +2999,8 @@ public static partial class SdbSave
         Each("FRAME OFFSET ALONG LENGTH ASSIGNMENTS", "Frame", r =>
         {
             var f = S(r, "Frame"); var (i, j, k) = (S(r, "LengthI").Length > 0 ? D(r, "LengthI") : 0, S(r, "LengthJ").Length > 0 ? D(r, "LengthJ") : 0, r.ContainsKey("RigidFactor") ? D(r, "RigidFactor") : 0);
-            if (S(r, "Type") is { Length: > 0 } t && t is not ("User" or "Automatic")) return Row(r);
-            var auto = S(r, "Type") == "Automatic";
+            if (S(r, "Type") is { Length: > 0 } t && t.ToUpperInvariant() is not ("USER" or "AUTOMATIC")) return Row(r);
+            var auto = S(r, "Type").Equals("Automatic", StringComparison.OrdinalIgnoreCase);
             Do($"frame {f}: end offsets {(auto ? "automatic from connectivity" : $"{N(i)} {N(j)}")} {N(k)}", e => e.SetFrameEndOffsets(f, i, j, k, auto)); return null;
         });
         Each("AREA STIFFNESS MODIFIERS", "Area", r =>

@@ -305,7 +305,10 @@ static class LargeModelTests
             Check(link.Asked.Contains("Design Forces - Piers|ULT"), "for the combinations");
             Equal("Design Forces - Spandrels", string.Join(", ", content["manifest"]!["left_out_for_time"]!.AsArray().Select(n => n!.ToString())), "the one without rows is not shown empty");
             content["manifest"]!.AsObject().Remove("left_out_for_time");
-            Equal("Diaphragm Forces", string.Join(", ", ResultsCheck.ReadLeftCases(link, content, defs)), "only the one ended part way");
+            var most0 = ResultsCheck.LeftMost;
+            ResultsCheck.LeftMost = TimeSpan.Zero;
+            try { Equal("Diaphragm Forces", string.Join(", ", ResultsCheck.ReadLeftCases(link, content, defs)), "only the one ended part way"); } finally { ResultsCheck.LeftMost = most0; }
+            // Past the time limit too, as the last load cases have no load and fit in one call; the program's own load cases are not asked for.
             Equal("DEAD=10; LIVE=5; ULT=20", string.Join("; ", content["tables"]!["Diaphragm Forces"]!["rows"]!.AsArray().Select(r => r![1] + "=" + r[4])), "whole now, the columns put together by name");
             Equal("LIVE", link.Asked[^1].Split('|')[1], "only the load case left out is asked for");
             Check(!content["manifest"]!["notes"]!.AsArray().Any(n => n!.ToString().Contains("was read for", StringComparison.Ordinal)), "no longer named as cut");
