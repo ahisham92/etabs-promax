@@ -26381,19 +26381,20 @@ function etHgFibers(name, h, defs) {
 }
 // Fibers for Generated Wall Hinge W1H1 (Story1 - W1): the fibers ETABS made for a wall with an Auto Fiber P-M3 hinge, to look
 // at only (pictures 6 to 9 of WALLHINGE, ETABS 23.2, Ahmed's PC 2026-12-31): the wall on its side with each fiber in its material's
-// colour or gray, the fibers' table and Show Properties. The Scale Factor list was pictured closed, at 1: it holds only that until its other values are seen.
+// colour or gray, the fibers' table and Show Properties. The Scale Factor draws the thickness 1 to 5 times
+// as large, and the whole wall smaller where it would not fit (WH3-1, pictured at 1 and 5).
 function etHgGenerated(e) {
   const w = e.wall, fib = e.rows.map(r => ({area: +r.Area, c2: +r.Coord2, mat: r.Material, color: matColorCss(String(r.Color ?? "0"))})), DL = etDU("secLen"), DA = etDU("secArea"), D4 = etDU("secLen4"), r1 = v => String(+(+v).toFixed(1));
   let at = 0, lit = true;
   const d = dialog(`Fibers for Generated Wall Hinge ${e.name}  (${w.story} -  ${w.label})`, `${etHgCss}<div class="etH"><canvas id="gfP" width="720" height="176" style="width:100%;height:176px;border:1px solid #999;background:#fff;margin-bottom:8px"></canvas>
     <div style="display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:12px"><fieldset><legend>Fiber Color</legend><label><input type="radio" name="gfC" value="m" checked> Same as Material Property Color</label><label><input type="radio" name="gfC" value="g"> Make All Fibers Gray</label></fieldset>
-      <fieldset><legend>Graphic Wall Width Factor</legend><div class="rw"><span>Scale Factor</span><select id="gfS" style="width:60px">${opts(["1"], "1")}</select></div></fieldset>
+      <fieldset><legend>Graphic Wall Width Factor</legend><div class="rw"><span>Scale Factor</span><select id="gfS" style="width:60px">${opts(["1", "2", "3", "4", "5"], "1")}</select></div></fieldset>
       <fieldset><legend>Properties</legend><button id="gfPr" style="width:100%">Show Properties...</button></fieldset></div>
     <fieldset><legend>Fiber Definition Data</legend><div class="hpbox" style="height:320px"><table class="hp" id="gfT" style="width:100%"><tr><th style="width:52px">Fiber</th><th>Area<br>${esc(DA.label)}</th><th>Coord2<br>${esc(DL.label)}</th><th style="width:38%">Material</th><th style="width:54px">Color</th></tr>${fib.map((f, i) => `<tr data-i="${i}"><td class="pt" style="cursor:default">${i + 1}</td><td style="text-align:right;padding:4px">${r1(DA.show(f.area))}</td><td style="text-align:right;padding:4px">${r1(DL.show(f.c2))}</td><td style="padding:4px">${esc(f.mat)}</td><td style="background:${f.color}"></td></tr>`).join("")}</table></div></fieldset>
     <label><input type="checkbox" id="gfB" checked> Blink Currently Selected Fiber</label></div>`, [["Done"]], {width: 760});
   const plot = () => {
-    const cv = q(d, "#gfP"), g = cv.getContext("2d"), W = cv.width, H = cv.height, s = (W - 52) / w.length, t = Math.min(H - 8, w.thickness * s * +q(d, "#gfS").value), gray = q(d, "[name=gfC]:checked").value === "g", x = W / 2, y = H / 2;
-    g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.strokeStyle = "#000"; g.strokeRect(26, y - t / 2, W - 52, t);
+    const cv = q(d, "#gfP"), g = cv.getContext("2d"), W = cv.width, H = cv.height, k = +q(d, "#gfS").value, s = Math.min((W - 52) / w.length, 0.74 * H / (w.thickness * k)), t = w.thickness * s * k, l = w.length * s, gray = q(d, "[name=gfC]:checked").value === "g", x = W / 2, y = H / 2;
+    g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.strokeStyle = "#000"; g.strokeRect(x - l / 2, y - t / 2, l, t);
     fib.forEach((f, i) => { if (i === at && !lit) return; g.fillStyle = gray ? "#808080" : f.color; g.beginPath(); g.arc(x + f.c2 * s, y, 6, 0, 7); g.fill(); });
     g.strokeStyle = "#ff0000"; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - 62); g.moveTo(x - 5, y - 53); g.lineTo(x, y - 63); g.lineTo(x + 5, y - 53); g.moveTo(x, y); g.lineTo(x + 62, y); g.moveTo(x + 53, y - 5); g.lineTo(x + 63, y); g.lineTo(x + 53, y + 5); g.stroke(); g.lineWidth = 1;
     g.fillStyle = "#000"; g.font = "bold 15px sans-serif"; g.fillText("3", x - 18, y - 54); g.fillText("2", x + 68, y - 10);

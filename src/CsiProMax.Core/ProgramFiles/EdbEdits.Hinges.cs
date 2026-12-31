@@ -153,9 +153,10 @@ public sealed partial class EdbEdits
     /// <summary>True for an area with hinges of Assign > Shell > Wall Hinge.</summary>
     internal static bool HasWallHinges(Value shell) => shell.Field("Hinge")?.Field("Hinges")?.Items is { Count: > 0 };
 
-    /// <summary>True for a hinge property ETABS made for an object it was assigned to (W1H1), not one the user defined: field 19
-    /// is the object's place, 0 on a user's (WALLHINGE of 2026-12-31 beside GP9a).</summary>
-    internal static bool GeneratedHinge(Value property) => property.Format == 3 && property.Items is { Count: > 19 } f && f[19].Number > 0;
+    /// <summary>True for a hinge property ETABS made for an object it was assigned to (W1H1), not one the user defined: field 18
+    /// begins with 2 on it and with 0 on a user's. Field 19 is the object's place, and stays when Convert Auto To User Prop makes
+    /// the hinge the user's (WH.EDB beside WH3.EDB, WALLHINGE of 2026-12-31).</summary>
+    internal static bool GeneratedHinge(Value property) => property.Format == 3 && property.Items is { Count: > 19 } f && f[19].Number > 0 && f[18].Bytes is { Length: 8 } own && BitConverter.ToInt32(own) != 0;
 
     // Frame@17's hinge record; FrameHingeAssign.23.05@2's count of hinges; FrameSection@19's material (1-based).
     internal const int FHinge = 144, HingeCount = 2, MaterialOfSection = 6;
