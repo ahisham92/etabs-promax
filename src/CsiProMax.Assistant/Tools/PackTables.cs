@@ -97,12 +97,12 @@ public static class PackTables
     /// element joints ("~123"), most of which are not joints of the model. With these the Viewer draws the shell
     /// contours on the program's own elements, as ETABS, SAP2000 and SAFE draw them (Ahmed 2026-11-26: "exactly the same
     /// way"). ETABS and SAFE: "Objects and Elements - Joints" and "- Shells"; SAP2000: "Objects And Elements - Joints"
-    /// and "- Areas".
+    /// and "- Areas". "- Frames" names the two joints of each piece of a beam, for its deflection (Diagram for Beam, 2026-12-31).
     /// </summary>
     public static bool IsMeshTable(string normalized) =>
         normalized.StartsWith("objectsandelements", StringComparison.Ordinal)
         && (normalized.EndsWith("joints", StringComparison.Ordinal) || normalized.EndsWith("points", StringComparison.Ordinal) || normalized.EndsWith("shells", StringComparison.Ordinal)
-            || normalized.EndsWith("areas", StringComparison.Ordinal) || normalized.EndsWith("slabs", StringComparison.Ordinal) || normalized.EndsWith("walls", StringComparison.Ordinal));
+            || normalized.EndsWith("areas", StringComparison.Ordinal) || normalized.EndsWith("frames", StringComparison.Ordinal) || normalized.EndsWith("slabs", StringComparison.Ordinal) || normalized.EndsWith("walls", StringComparison.Ordinal));
 
     /// <summary>
     /// A load assignment table ("Shell Loads - Uniform", "Frame Loads Assignments - Distributed", "Joint Loads

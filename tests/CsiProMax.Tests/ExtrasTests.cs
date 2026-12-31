@@ -385,6 +385,22 @@ static class ExtrasTests
             var ec = Fn("function etnCommands()");
             Check(ec.Contains("dialog(\"Engine Commands\"", StringComparison.Ordinal) && html.Contains("e.key.toLowerCase() !== \"e\" || (e.getModifierState && e.getModifierState(\"AltGraph\"))", StringComparison.Ordinal), "no Engine Commands list on Ctrl+Alt+E");
         });
+        yield return ("extras: a beam's equivalent loads and deflection are ETABS 23.2's own for its pictured beam (FORMS336)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
+            var line = html.Split('\n').Single(l => l.StartsWith("function onStations(", StringComparison.Ordinal));
+            // ETABS's own rows of the beam (6 m, seven pieces, kN and m), the vertical displacements of each piece's joints, and EI = 200000 MPa x 0.00032139 m4.
+            // Its form scrolled to 1.7666 m (1.76655 before rounding: M3 moves 0.0007 in 0.0001 m) said V2 -6.6053, M3 7.7302 and 0.406 mm.
+            var o = SapTableFormatTests.Node(Fn("function memberLoads(") + Fn("function memberSag(") + "\n" + line + """
+
+                const R = [ROWS], D = {1: [-.000199718, -.000301872], 2: [-.000304707, -.000523178], 3: [-.000523178, -.000794194], 4: [-.000794194, -.000802701], 5: [-.000802701, -.00058746], 6: [-.00058746, -.00045732], 7: [-.000454167, -.000421305]};
+                const l = memberLoads(R), z = memberSag(R, e => D[e].map(v => -v), 6, 2e8 * .00032139), f = (v, n) => v.toFixed(n), big = z.reduce((a, b) => b.v > a.v ? b : a);
+                console.log([...l.at.map(p => `${p.s} ${f(p.F, 4)} ${f(p.M, 4)}`), f(l.along[l.along.length - 1].w, 3), f(onStations(R, 1.76654, "V2"), 4), f(onStations(R, 1.76654, "M3"), 4), `${big.s} ${f(big.v * 1000, 3)}`, f(onStations(z, 1.76654, "v") * 1000, 3), memberSag(R, () => null, 6, 1)].join("; "));
+                """.Replace("ROWS", """{s:0.18,V2:-8.2642,M3:-11.9425,el:"1",es:0.18},{s:0.462,V2:-8.0578,M3:-9.6411,el:"1",es:0.462},{s:0.462,V2:-11.0628,M3:-5.7071,el:"2",es:0},{s:0.831,V2:-10.7928,M3:-1.6747,el:"2",es:0.369},{s:1.2,V2:-10.5228,M3:2.258,el:"2",es:0.738},{s:1.2,V2:-7.0199,M3:3.8848,el:"3",es:0},{s:1.6,V2:-6.7272,M3:6.6342,el:"3",es:0.4},{s:2,V2:-6.4345,M3:9.2665,el:"3",es:0.8},{s:2.4,V2:-6.1417,M3:11.7817,el:"3",es:1.2},{s:2.4,V2:0.9112,M3:12.0164,el:"4",es:0},{s:2.8,V2:1.2039,M3:11.5934,el:"4",es:0.4},{s:3.2,V2:1.4966,M3:11.0533,el:"4",es:0.8},{s:3.6,V2:1.7893,M3:10.3961,el:"4",es:1.2},{s:3.6,V2:8.3598,M3:9.9089,el:"5",es:0},{s:4,V2:8.6525,M3:6.5064,el:"5",es:0.4},{s:4.4,V2:8.9453,M3:2.9869,el:"5",es:0.8},{s:4.8,V2:9.238,M3:-0.6498,el:"5",es:1.2},{s:4.8,V2:8.4241,M3:-2.8571,el:"6",es:0},{s:5.169,V2:8.6942,M3:-6.0155,el:"6",es:0.369},{s:5.538,V2:8.9642,M3:-9.2734,el:"6",es:0.738},{s:5.538,V2:7.2624,M3:-14.0608,el:"7",es:0},{s:5.82,V2:7.4687,M3:-16.1379,el:"7",es:0.282}"""));
+            if (o.Length == 0) return; // no node here
+            Check(o == "0.18 -8.2642 -11.9425; 0.462 -3.0050 3.9340; 1.2 3.5029 1.6268; 2.4 7.0529 0.2347; 3.6 6.5705 -0.4872; 4.8 -0.8139 -2.2073; 5.538 -1.7018 -4.7874; 5.82 -7.4687 16.1379; 0.732; -6.6053; 7.7302; 2.8 0.522; 0.406;", "not ETABS's own: " + o);
+        });
         yield return ("extras: Section Designer's Moment-Curvature Curve opens ETABS 23.2's Moment Curvature Plot (SD 124-127) and shows no Engine values", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
