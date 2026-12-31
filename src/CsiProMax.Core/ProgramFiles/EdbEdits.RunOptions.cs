@@ -53,8 +53,8 @@ public sealed partial class EdbEdits
             case "FloorMesh": Number(48, Size()); break;
             case "WallMesh": Number(56, Size()); break;
             case "MergeJoints": fields.Put(72, [Yes()]); fields.Put(188, [Yes()]); break;
-            // 1 in every file seen, beside the merging's own second byte: no save turned it off.
-            case "Localized": fields.Put(187, [Yes()]); NotProvenInEtabs("localized floor meshing"); break;
+            // 6 where it is on and 0 where it was taken off (F05, ETABS 23.2, 2026-12-31); byte 187 stays 1 in both.
+            case "Localized": fields.Put(36, [(byte)(Yes() == 1 ? 6 : 0), 0, 0, 0]); break;
             default: throw Refused($"the analysis option {key}");
         }
         NotProven($"analysis option {key}");

@@ -385,10 +385,21 @@ static class PanelObjectTests
                     Check(ConnectionResults.Read(designed.Replace("after", "before")).Count == 0, "none before the design");
                     var steel = new System.Text.Json.Nodes.JsonObject { ["Steel Frame Design Summary - AISC 360-16"] = System.Text.Json.Nodes.JsonNode.Parse("""{"fields":["Story","Label","UniqueName"],"rows":[["L2","B8","77"]]}""") };
                     var content = new System.Text.Json.Nodes.JsonObject { ["tables"] = steel, ["manifest"] = new System.Text.Json.Nodes.JsonObject() };
-                    var name = CsiProMax.Assistant.Tools.Pack.AddConnectionsAfterRun(CsiProgram.Etabs, designed, content);
-                    var rows = steel[name!]!["rows"]!.AsArray();
+                    var name = CsiProMax.Assistant.Tools.Pack.AddConnectionsAfterRun(CsiProgram.Etabs, designed, content).Single();
+                    var rows = steel[name]!["rows"]!.AsArray();
                     Check(rows.Count == 48 && rows.Any(x => x![3]!.ToString() == "B8-CI" && x[2]!.ToString() == "77" && x[10]!.ToString().StartsWith("19.93", StringComparison.Ordinal)), rows.Count + " " + rows[0]!.ToJsonString());
-                    Check(content["manifest"]!["design"]!["connection"] is not null && content["manifest"]!.ToJsonString().Contains("Not proven yet: Steel Connection Design", StringComparison.Ordinal), content["manifest"]!.ToJsonString());
+                    Check(content["manifest"]!["design"]!["connection"] is not null && content["manifest"]!["design"]!["not_proven"] is null, content["manifest"]!.ToJsonString());
+                    // CSI's own AISC 360-22 examples designed by ETABS 23.2: the number kept is the largest D/C ratio in CSI's report of each.
+                    foreach (var (n, connection, largest) in new[] { (1, "B4-CI", 0.680), (2, "B5-CI", 0.870), (3, "B3-CI", 0.848), (4, "B2-CI", 1.014) })
+                        if (Path.Combine(ultimate, "CONN", "saves", $"ex22-{n}.EDB") is var example && File.Exists(example))
+                            Check(ConnectionResults.Read(example).Where(c => !c.BasePlate).ToList() is [{ } one] && one.Name == connection && Math.Abs(one.Ratio - largest) < 0.0006, $"example {n}");
+                    if (Path.Combine(ultimate, "CONN", "saves", "ex22-5.EDB") is var plate && File.Exists(plate))
+                    {
+                        Check(ConnectionResults.Read(plate) is [{ Name: "C26-BP", Member: "C26", BasePlate: true, Between: "Column-Footing", Ratio: > 0.9048 and < 0.905 }], "example 5's base plate");
+                        content = new() { ["tables"] = new System.Text.Json.Nodes.JsonObject { ["Steel Frame Design Summary - AISC 360-22"] = new System.Text.Json.Nodes.JsonObject() }, ["manifest"] = new System.Text.Json.Nodes.JsonObject() };
+                        CsiProMax.Assistant.Tools.Pack.AddConnectionsAfterRun(CsiProgram.Etabs, plate, content);
+                        Check(content["manifest"]!["design"]!["not_proven"]!.ToJsonString() == "[\"Steel column base plates\"]", content["manifest"]!.ToJsonString());
+                    }
                 });
             if (File.Exists(Path.Combine(ultimate, "ul3", "V1-support-B.EDB")))
                 yield return ("panel objects: ETABS's own two support lines of one name, on layers A and B, are both read, saved, moved and deleted", () =>

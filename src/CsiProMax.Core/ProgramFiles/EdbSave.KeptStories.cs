@@ -14,10 +14,11 @@ public static partial class EdbSave
         foreach (var gone in before.Stories.Skip(1).Select(s => s.Name).Where(n => now.StoryIndex(n) < 0).ToList())
         {
             var g = before.StoryIndex(gone);
-            if (g + 1 >= before.Stories.Count) continue;
-            var height = before.Stories[g + 1].Height;
+            var top = g + 1 >= before.Stories.Count;
+            if (top && g < 2) continue;
+            var height = top ? -before.Stories[g].Height : before.Stories[g + 1].Height;
             var had = before.Points.ToLookup(p => (Math.Round(p.X, 6), Math.Round(p.Y, 6)));
-            bool Kept(PlanPoint p) => p.Below >= height - 1e-6 && had[(Math.Round(p.X, 6), Math.Round(p.Y, 6))] is var there
+            bool Kept(PlanPoint p) => (top ? p.Below <= height + 1e-6 : p.Below >= height - 1e-6) && had[(Math.Round(p.X, 6), Math.Round(p.Y, 6))] is var there
                 && there.Any(w => Math.Abs(w.Below + height - p.Below) < 1e-6) && there.All(w => Math.Abs(w.Below - p.Below) > 1e-6);
             if (!now.Points.Any(Kept) || StoryKeep.Apply(before, gone, now) is not { } kept) continue;
 
