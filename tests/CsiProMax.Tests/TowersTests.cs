@@ -93,6 +93,34 @@ static class TowersTests
             }
         });
 
+        // A tower given up into a later one whose objects stand on its joints, as ETABS saved C1 and C2 of refused-3 from U3
+        // (CPM_REFUSED names the folder). ETABS gives the moved objects other labels, so they are compared by where they stand.
+        if (Environment.GetEnvironmentVariable("CPM_REFUSED") is { Length: > 0 } refused3 && File.Exists(Path.Combine(refused3, "C1.EDB")))
+            foreach (var (to, how) in new (string, Action<StructuralModel>)[] { ("C1", m => Towers.Disallow(m, "T2", true)), ("C2", m => Towers.Delete(m, "T1", "T2")) })
+                yield return ($"towers: T1 given up into the later T2 as ETABS wrote {to}, in the model and in the .EDB (CPM_REFUSED)", () =>
+                {
+                    static string Stands(StructuralModel m)
+                    {
+                        string At(string p, int s) => m.Points.Find(x => x.Name == p) is { } q ? FormattableString.Invariant($"{q.X:0.###},{q.Y:0.###},{m.Elevation(s) - q.Below:0.###}") : p;
+                        return string.Join("\n", m.LineAssigns.Select(a => m.Lines.Find(l => l.Label == a.Label) is { } l && m.StoryIndex(a.Story) is var s ? $"{l.Kind} {At(l.PointI, s - l.StoriesBelowI)} {At(l.PointJ, s)} {a.Story} {a.Section}" : a.Label)
+                            .Concat(m.PointAssigns.Select(a => $"{At(a.Point, m.StoryIndex(a.Story))} {a.Story} {a.Restraint}")).Order(StringComparer.Ordinal).Append($"{m.Points.Count} points"));
+                    }
+                    var output = Path.Combine(Path.GetTempPath(), $"cpm-towers-{Guid.NewGuid():N}.EDB");
+                    try
+                    {
+                        var m = EdbSave.Open(Path.Combine(refused3, "U3.EDB"));
+                        how(m);
+                        var theirs = Path.Combine(refused3, to + ".EDB");
+                        Equal(Stands(EdbSave.Open(theirs)), Stands(m), "the model");
+                        var r = EdbSave.Save(Path.Combine(refused3, "U3.EDB"), m, output, null);
+                        Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused.Take(10)));
+                        Equal(Stands(EdbSave.Open(theirs)), Stands(EdbSave.Open(output)), "the file");
+                        // ETABS leaves the plan on tower 2 of a file that has one tower now; the Engine writes the tower that is there.
+                        Check(Views(output).StartsWith("4500 4 1 2;"), "the plan stays on T2's Story1: " + Views(output));
+                    }
+                    finally { File.Delete(output); }
+                });
+
         if (Environment.GetEnvironmentVariable("CPM_TOWERS") is not { Length: > 0 } folder || !File.Exists(Path.Combine(folder, "T0.EDB"))) yield break;
         StructuralModel Text(string n) => E2kReader.Read(File.ReadAllText(Path.Combine(folder, n + ".e2k")));
         StructuralModel Edb(string n) => EdbSave.Open(Path.Combine(folder, n + ".EDB"));

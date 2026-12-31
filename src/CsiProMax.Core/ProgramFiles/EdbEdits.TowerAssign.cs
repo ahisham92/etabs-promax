@@ -31,8 +31,8 @@ static partial class TowerEdits
     }
 
     /// <summary>Before a tower goes: its joints that another tower's objects stand on become that tower's, on the plan points those
-    /// objects' bays have. No save shows it.</summary>
-    internal static void GiveJoints(ProgramModel model, string name)
+    /// objects' bays have (C1 and C2 of refused-3, 2026-12-31: U3's T1 given up into T2). Returns the plan points they stood on.</summary>
+    internal static List<string> GiveJoints(ProgramModel model, string name)
     {
         var towers = TowerRecords.TowersOf(model.Section(1));
         var points = model.Section(3).Items![PlanPoints].Items!;
@@ -46,7 +46,16 @@ static partial class TowerEdits
             stood.Add((int)j[1].Number);
             (j[1].Number, j[2].Number, j[3].Number) = (at + 1, story, tower);
         }
+        List<string> left = [.. stood.Select(n => points[n - 1].Field("Name")!.Text)];
         new EdbEdits(model).DropPointsAlone(stood);
+        return left;
+    }
+
+    /// <summary>Takes out those of these plan points that nothing stands on once the tower has gone: ETABS keeps none (C1).</summary>
+    internal static void DropPoints(ProgramModel model, ICollection<string> names)
+    {
+        var points = model.Section(3).Items![PlanPoints].Items ?? [];
+        new EdbEdits(model).DropPointsAlone([.. Enumerable.Range(1, points.Count).Where(n => names.Contains(points[n - 1].Field("Name")!.Text))]);
     }
 
     /// <summary>Assign > Assign Objects to Tower as ETABS 23.2 saved it (U3 of 2026-12-31: beam B1 and column C1 of T1 given to T2). The

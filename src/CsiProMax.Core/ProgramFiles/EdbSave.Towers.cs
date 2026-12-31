@@ -34,6 +34,7 @@ public static partial class EdbSave
         var end = Clone(target); // what the ordinary save is given: the deleted towers still there, with nothing on them
         var goes = new List<string>();
         List<(string Tower, List<(bool Area, string Label, string Story)> Of, List<string> Frames, List<string> Areas)> assigned = [];
+        HashSet<string> stood = new(StringComparer.Ordinal); // the plan points a tower that goes gave its joints from
         try
         {
             if (before.Towers is null) Step("allow multiple towers", Towers.Allow, m => TowerEdits.Allow(m, true));
@@ -74,7 +75,7 @@ public static partial class EdbSave
                 var asFiled = ProgramModel.Open(file, null, towersAsFiled: true);
                 foreach (var gone in goes)
                     if (filed.FirstOrDefault(x => x.Key.Tower == gone).Value is { } story && before.Stories.Find(s => s.Name == story)?.Tower is { } old && TowerEdits.Lends(asFiled, old))
-                        Step($"tower {gone}'s joints under other towers' objects given to those towers{NotProvenMark}", m => Towers.GiveJoints(m, gone), m => TowerEdits.GiveJoints(m, gone));
+                        Step($"tower {gone}'s joints under other towers' objects given to those towers", m => Towers.GiveJoints(m, gone), m => stood.UnionWith(TowerEdits.GiveJoints(m, gone)));
             }
             foreach (var gone in goes) Towers.PutBack(end, first, gone);
             if (!first.Towers!.Select(t => t.Name).SequenceEqual(end.Towers!.Select(t => t.Name))) return new Result(false, edits, ["the towers in another order than the file has them"]);
@@ -130,7 +131,7 @@ public static partial class EdbSave
                 var expected = EdbModel.Read(from);
                 Do = m => { };
                 first = expected;
-                foreach (var gone in goes) Step($"delete tower {gone}", m => Towers.Delete(m, gone, null), m => TowerEdits.Delete(m, gone));
+                foreach (var gone in goes) Step($"delete tower {gone}", m => { Towers.Delete(m, gone, null); StorySpans.DropPoints(m, stood); }, m => { TowerEdits.Delete(m, gone); TowerEdits.DropPoints(m, stood); });
                 if (last) Step("do not allow multiple towers", m => Towers.Disallow(m, m.Towers![0].Name, false), m => TowerEdits.Allow(m, false));
                 var (bytes, no) = Change(from, Do, expected);
                 if (bytes is null) return new Result(false, edits, [no!]);
