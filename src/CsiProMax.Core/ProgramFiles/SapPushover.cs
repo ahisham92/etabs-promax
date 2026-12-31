@@ -57,6 +57,11 @@ static class SapPushover
 
     public static readonly SapSets.Kind[] Kinds = [.. All.Select(k => new SapSets.Kind(k.List, k.Class, "ParamName", "pushover parameter set", k.HasSoil ? [k.Table, Axis, Ssi] : [k.Table, Axis]) { Format = k.Format })];
     public static bool Is(SapSets.Kind kind) => Array.IndexOf(Kinds, kind) >= 0;
+    /// <summary>The number a pushover named set has for each kind of parameter set (SAP2000 26.3's own, NPQ16, 2026-12-31). 4 is an older coefficient method SAP2000's table has no parameters for.</summary>
+    static readonly (long Number, string Plot)[] Plots = [(0, "Force-Displ"), (1, "ATC40"), (2, "FEMA356"), (3, "FEMA440EL"), (5, "ASCE4113NSP")];
+    public static long? PlotNumber(string word) => Array.Find(Plots, p => p.Plot.Equals(Now(word), StringComparison.OrdinalIgnoreCase)) is { Plot: not null } p ? p.Number : null;
+    public static SapSets.Kind? KindOf(string word) => Array.FindIndex(All, k => k.Plot.Equals(Now(word), StringComparison.OrdinalIgnoreCase)) is >= 0 and var i ? Kinds[i] : null;
+    public static (string Word, SapSets.Kind Kind)? OfNumber(long number) => Array.Find(Plots, p => p.Number == number) is { Plot: { } plot } ? (plot, KindOf(plot)!) : null;
     static Of The(SapSets.Kind kind) => All[Array.IndexOf(Kinds, kind)];
 
     /// <summary>A metre in the length of SAP2000's units, "KN, m, C".</summary>
@@ -67,7 +72,7 @@ static class SapPushover
     static readonly (string Type, string[] Values)[] Behaviour = [("A", ["16.25", "1", "45", "0.77"]), ("B", ["25", "0.67", "45", "0.53"]), ("C", ["16.25", "0.33", "45", "0.33"])];
 
     static string At(IReadOnlyDictionary<string, string> r, string k) => r.GetValueOrDefault(k) ?? "";
-    static string Now(string word) => Old.GetValueOrDefault(word) ?? word;
+    public static string Now(string word) => Old.GetValueOrDefault(word) ?? word;
     /// <summary>Whether a row of a shared table is of this kind.</summary>
     public static bool Mine(SapSets.Kind kind, int table, Dictionary<string, string> row) => table == 0 || Now(At(row, "PlotType")).Equals(The(kind).Plot, StringComparison.OrdinalIgnoreCase);
 
