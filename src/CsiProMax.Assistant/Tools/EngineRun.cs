@@ -307,7 +307,9 @@ public static class EngineRun
             // text file (Ahmed 2026-12-04: export and import for upgrading and downgrading alike).
             var other = copyName is null ? null : SavedByOther(folder, copyName, CsiInstalls.Chosen(program));
             if (other is not null) lock (Gate) Lines.Add($"The copy an earlier run left was saved by {other}, another version than this run starts in, so the model goes in as its text file and the mesh is built again.");
-            var meshed = copyName is null || stamp is null || other is not null ? null : MeshedCopy(folder, copyName, stamp, ScratchProgram.ModelExtension(program));
+            // Nor is one of a steel code SAP2000 opens as none (row 28, 2026-12-31).
+            var noSteelCode = program == CsiProgram.Sap2000 && Sap2000.SapDesignAtRun.OpensWithNoSteelCode(_model!.Model);
+            var meshed = copyName is null || stamp is null || other is not null || noSteelCode ? null : MeshedCopy(folder, copyName, stamp, ScratchProgram.ModelExtension(program));
             if (copyName is not null && meshed is null && WhyNotReused(folder, copyName, ScratchProgram.ModelExtension(program)) is { } notReused) lock (Gate) Lines.Add(notReused);
             // An edited model: the copy an earlier run left with its mesh is kept aside as the base the edits go into
             // (MeshedDelta, Ahmed 2026-11-28 "Build it, with a check"), before the copy's own files are cleared.
@@ -370,6 +372,12 @@ public static class EngineRun
             // Opened from the engineer's .EDB and edited since: that file, with its mesh, is the base the edits go into.
             if (meshed is null && meshBase is not null && !File.Exists(meshBase) && EditedSource(_model!.Model, program) is { } edited) SeedCopy(edited, meshBase);
             if (meshed is not null && meshBase is not null) MeshedDelta.Remove(meshBase);
+            if (noSteelCode && meshed is not null)
+                try { Sap2000.SapDesignAtRun.UnderACodeItOpens(meshed); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException)
+                {
+                    lock (Gate) Lines.Add($"{program.Name} opens this model with no steel code and may then give no result tables; its copy could not be given another code first: {ex.Message}");
+                }
             window = meshed is not null ? ScratchProgram.Start(program, ctx, meshed, asIs: true, name: copyName) : ScratchProgram.Start(program, ctx, file, asIs: !mustAnalyse, name: copyName);
             // A copy with its finished analysis is tried once more in a new window before it is given up: ETABS ended while a large
             // one was opening, and its analysis of 35 minutes was removed with it (large timed run, 2026-12-31).
