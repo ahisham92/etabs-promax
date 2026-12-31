@@ -41,8 +41,10 @@ public static partial class EdbSave
         }
         var fields = FrameTableShapes.All[f.Shape].Fields;
         // A value left empty in a brace's or a joist's form is ETABS's own default, or worked out by it.
-        bool Left(string k) => f.Shape is "Buckling Restrained Brace" or "Standard Joist Section" or "Composite Shear Wall" && string.IsNullOrEmpty(b.GetValueOrDefault(k));
-        return [.. CompositeSizes.Where(fields.Contains).Where(k => !Left(k)).Where(k => Math.Abs((Typed(a, k) ?? 0) - (Typed(b, k) ?? 0)) > 1e-9 * Math.Abs(Typed(b, k) ?? 0)),
+        bool Left(string k) => f.Shape is "Buckling Restrained Brace" or "Standard Joist Section" or "Composite Shear Wall" && string.IsNullOrEmpty(b.GetValueOrDefault(k)) || !FrameTableShapes.Keeps(f.Shape, k, b);
+        static string Word(string k, string? v) => string.IsNullOrEmpty(v) ? k switch { "UserInElast" => "No", "FDType" => "EPP", "Symmetric" => "Yes", _ => "Standard" } : k == "DesignType" && v != "Envelope" ? "Standard" : v;
+        var words = f.Shape switch { "Buckling Restrained Brace" => new[] { "UserInElast", "FDType", "Symmetric" }, "Standard Joist Section" => ["DesignType"], _ => [] };
+        return [.. words.Where(k => Word(k, a.GetValueOrDefault(k)) != Word(k, b.GetValueOrDefault(k))), .. CompositeSizes.Where(fields.Contains).Where(k => !Left(k)).Where(k => Math.Abs((Typed(a, k) ?? 0) - (Typed(b, k) ?? 0)) > 1e-9 * Math.Abs(Typed(b, k) ?? 0)),
             .. f.Shape == "Composite Shear Wall" && (a.GetValueOrDefault("Usage") == "Beam") != (b.GetValueOrDefault("Usage") == "Beam") ? new[] { "Usage" } : [], .. fields.Contains("TrussType") && Pratt(a) != Pratt(b) ? new[] { "TrussType" } : [], .. fields.Contains("MirrorAbt2") && (a.GetValueOrDefault("MirrorAbt2") == "Yes") != (b.GetValueOrDefault("MirrorAbt2") == "Yes") ? new[] { "MirrorAbt2" } : [], .. CompositeNames.Where(fields.Contains).Where(k => !Left(k)).Where(k => (a.GetValueOrDefault(k) ?? "") != (k == "EncaseMat" && string.IsNullOrEmpty(b.GetValueOrDefault(k)) ? f.Material : b.GetValueOrDefault(k) ?? ""))];
     }
 
@@ -93,15 +95,16 @@ public static partial class EdbSave
         {
             var (own, of, had, metre) = (f.Name, f.Material, FrameModifiers(f.Lines), ModelUnits.LengthM(was.Units.Length) ?? 1);
             var values = EdbEdits.BraceFields.Where(x => Typed(row, x.Field) is not null).ToDictionary(x => x.Field, x => Typed(row, x.Field)!.Value);
-            Do($"add buckling restrained brace {own} of {N(V("AreaYC"))}", e => { e.AddRestrainedBrace(own, of, V("t3"), V("t2"), values, metre); e.SetFrameSectionModifiers(own, had); });
+            Do($"add buckling restrained brace {own} of {N(V("AreaYC"))}", e => { e.AddRestrainedBrace(own, of, V("t3"), V("t2"), values, row.GetValueOrDefault("UserInElast") == "Yes", row.GetValueOrDefault("FDType") == "Trilinear", row.GetValueOrDefault("Symmetric") != "No", metre); e.SetFrameSectionModifiers(own, had); });
             return;
         }
         if (f.Shape == "Standard Joist Section")
         {
             var (own, of, had, metre) = (f.Name, f.Material, FrameModifiers(f.Lines), ModelUnits.LengthM(was.Units.Length) ?? 1);
-            Do($"add standard joist {own} {N(V("Depth"))} deep", e =>
+            var envelope = row.GetValueOrDefault("DesignType") == "Envelope";
+            Do($"add standard joist {own} {N(V("Depth"))} deep{(envelope ? ", by its envelope" : "")}", e =>
             {
-                e.AddStandardJoist(own, of, V("Depth"), V("UnitWeight"), Typed(row, "AnalysisI33") is > 0 and var i ? i : V("MomInertia"), V("MomentCap"), V("ShearCap"), V("MinSpanLen"), V("MaxSpanLen"), metre, ModelUnits.ForceKn(was.Units.Force) ?? 1);
+                e.AddStandardJoist(own, of, V("Depth"), V("UnitWeight"), Typed(row, "AnalysisI33") is > 0 and var i ? i : V("MomInertia"), envelope ? V("MomentCap") : 0, envelope ? V("ShearCap") : 0, envelope ? V("MinSpanLen") : 0, envelope ? V("MaxSpanLen") : 0, envelope, metre, ModelUnits.ForceKn(was.Units.Force) ?? 1);
                 e.SetFrameSectionModifiers(own, had);
             });
             return;
@@ -162,7 +165,7 @@ public static partial class EdbSave
         {
             if (EdbEdits.OwnShape(table) == 0) { copy[table] = rows; continue; }
             if (table != s.Shape || rows is not [var row]) continue;
-            var left = row.Where(v => v.Value.Length > 0 && !CompositeSizes.Contains(v.Key) && !CompositeNames.Contains(v.Key) && !(v.Key == "DesignType" && v.Value == "Composite Column") && !(v.Key == "FromFile" && v.Value == "No") && !(table == "Standard Joist Section" && v.Key == "DesignType" && v.Value == "Standard") && !(v.Key is "UserInElast" && v.Value == "No" || v.Key is "FDType" && v.Value == "EPP" || v.Key is "Symmetric" && v.Value == "Yes") && v.Key is not ("Usage" or "SketchType" or "MirrorAbt2" or "TrussType" or "ISection" or "IsTopPlate" or "IsBotPlate") && !(table == "BU I Cover Plate" && v.Key.Length > 2 && v.Key[..2] is "TP" or "BP")).ToDictionary(v => v.Key, v => v.Value);
+            var left = row.Where(v => v.Value.Length > 0 && !CompositeSizes.Contains(v.Key) && !CompositeNames.Contains(v.Key) && !(v.Key == "DesignType" && v.Value == "Composite Column") && !(v.Key == "FromFile" && v.Value == "No") && !(table == "Standard Joist Section" && v.Key is "DesignType" or "SpanLength" or "TLCapacity" or "LLDeflCap" or "MomInertia") && v.Key is not ("UserInElast" or "FDType" or "Symmetric") && v.Key is not ("Usage" or "SketchType" or "MirrorAbt2" or "TrussType" or "ISection" or "IsTopPlate" or "IsBotPlate") && !(table == "BU I Cover Plate" && v.Key.Length > 2 && v.Key[..2] is "TP" or "BP")).ToDictionary(v => v.Key, v => v.Value);
             if (left.Count > 0) copy[table] = [left];
         }
         return copy.Count > 0 ? copy : null;

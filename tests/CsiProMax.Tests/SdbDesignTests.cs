@@ -705,7 +705,8 @@ static class SdbDesignTests
                     Call("define_table_rows", new { table = "Auto Combination Option Data 01 - General", name = "Concrete", rows = new[] { new { DesignType = "Concrete", AutoGen = "No" } } });
                     engine.Save();
                     That(engine.LastSave.StartsWith("Saved", StringComparison.Ordinal) && !File.Exists(Path.ChangeExtension(file, ".s2k")), "the save: " + engine.LastSave);
-                    That(engine.LastSave.Contains("not proven", StringComparison.OrdinalIgnoreCase), "what no save of SAP2000's shows is named: " + engine.LastSave);
+                    // SAP2000 26.3 opened and kept every one of these (the hinges' mixed damping last, NPQ12 T7 and T8, 2026-12-31): none is named as not proven.
+                    That(!engine.LastSave.Contains("not proven", StringComparison.OrdinalIgnoreCase), "nothing is left to name: " + engine.LastSave);
                     var now = Rows(file);
                     That(now[table.ToUpperInvariant()].First(r => r["Frame"] == beam)["RLLF"] == "0.77", "the overwrite of " + beam);
                     var o = now["ANALYSIS OPTIONS"][0];

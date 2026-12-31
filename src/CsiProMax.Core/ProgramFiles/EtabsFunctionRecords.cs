@@ -66,12 +66,7 @@ public static class EtabsFunctionRecords
                     foreach (var one in all.Skip(1))
                     {
                         var x = one.Split(' ', 4);
-                        if (x[1][0] == '=')
-                        {
-                            var only = x.Length > 2 ? x[2][1..].Split('=', 2) : null;
-                            said.Add(new(x[0], x[1], "", new Dictionary<string, string>(), only?[0] ?? "", only?[1].Split('|') ?? []));
-                            continue;
-                        }
+                        if (x[1][0] == '=') { said.Add(new(x[0], x[1], "", new Dictionary<string, string>(), "", [])); continue; }
                         var more = x.Length > 3 ? x[3] : "";
                         var when = more.StartsWith('?') ? more[1..].Split('=', 2) : null;
                         said.Add(new(x[0], x[1], x[2], when is null && more.Length > 0 ? Pairs(more) : new Dictionary<string, string>(), when?[0] ?? "", when?[1].Split('|') ?? []));
@@ -137,8 +132,8 @@ public static class EtabsFunctionRecords
         if (Singapore(shape, row) && row.Remove("GroundType")) row["SGroundType"] = SingaporeGround.GetValueOrDefault(BitConverter.ToInt32(run, 484)) is { } ground ? ground : "#" + BitConverter.ToInt32(run, 484).ToString(CultureInfo.InvariantCulture);
         // Malaysia's three parts have spectra of their own, in the table's column MSpecType, kept where the others have the spectrum type (U4 of 2026-12-31).
         if (shape is { Type: 1, Code: 15 } && row["Country"] == "Malaysia" && row.Remove("SpecType")) row["MSpecType"] = BitConverter.ToInt32(run, 480) is >= 1 and <= 3 and var part ? MalaysianParts[part - 1] : "#" + BitConverter.ToInt32(run, 480).ToString(CultureInfo.InvariantCulture);
-        // Its soil deposit of more than 30 m, ticked: what it changes was not seen, so its form does not show such a function's values.
-        if (shape is { Type: 1, Code: 15 } && row["Country"] == "Malaysia" && BitConverter.ToInt32(run, 1306) == 1) row["SoilDepth"] = "#1";
+        // Its "Soil deposit exceeding 30m in depth": 1 ticked, 2 not, 0 from ETABS's own table (FORMS6 and FORMS7 of 2026-12-31).
+        if (shape is { Type: 1, Code: 15 } && row["Country"] == "Malaysia" && BitConverter.ToInt32(run, 1306) is var deep and (1 or 2)) row["SoilDepth"] = deep == 1 ? "Yes" : "No";
         // Peru E.030: an irregular structure's R is kept as three quarters of it (F338, R 7.1038 kept as 5.32785).
         if (shape.Code == 31 && shape.Type == 1 && row["Config"] == "Irregular") row["R"] = N(Math.Round(Num(row["R"])!.Value / 0.75, 12));
         return row;
@@ -148,7 +143,7 @@ public static class EtabsFunctionRecords
 
     /// <summary>The columns ETABS's tables have for what it works out itself, or shows only: nothing is lost when they are not written.</summary>
     static readonly HashSet<string> Shown = new(["SDS", "SD1", "S", "Tb", "Tc", "Td", "Beta", "Fa", "Fv", "Fs", "F1", "F5", "Ao", "AvgOverAg", "AgvOverg", "k",
-        "SGroundType", "Latitude", "Longitude", "ZipCode", "IslandName", "LimitState", "UsageClass", "NominalLife", "MSpecType", "DampRatio", "Name"], StringComparer.Ordinal);
+        "SGroundType", "Latitude", "Longitude", "ZipCode", "IslandName", "LimitState", "UsageClass", "NominalLife", "MSpecType", "SoilDepth", "DampRatio", "Name"], StringComparer.Ordinal);
 
     /// <summary>Makes the record a function of the code with a row's values, over <paramref name="run"/>, the bytes of a user function of its
     /// type. A value that is not a number, a word no save showed and a column without a known place are refused by name. Answers what was
@@ -270,6 +265,11 @@ public static class EtabsFunctionRecords
             ("Singapore", _, "C") => [1.6, 0.4, 1.1, 10.4],
             ("Singapore", _, "D") => [2.5, 0.9, 1.6, 4.6],
             ("Singapore", _, "S1") => [3.2, 1.6, 2.4, 2.4],
+            // "Soil deposit exceeding 30m in depth" ticked: every ground of the three (FORMS7 and NPZ15 of 2026-12-31).
+            ("Malaysia", var part, "A" or "B") when W("SoilDepth") == "Yes" => [ground == "A" ? 1 : 1.5, 0.1, 0.3, part switch { "Sabah" => 4, "Sarawak" => 1.25, _ => ground == "A" ? 2 : 1.5 }],
+            ("Malaysia", _, "C") when W("SoilDepth") == "Yes" => [1.8, 0.1, 0.6, 1],
+            ("Malaysia", _, "D") when W("SoilDepth") == "Yes" => [1.35, 0.1, 0.8, 1.5],
+            ("Malaysia", _, "E") when W("SoilDepth") == "Yes" => [1.8, 0.1, 0.6, 2],
             ("Malaysia", "Peninsular", "A") => [1, 0.05, 0.2, 2.2],
             ("Malaysia", "Peninsular", "B") => [1.4, 0.05, 0.3, 2.2],
             ("Malaysia", "Peninsular", "C") => [1.15, 0.05, 0.5, 2.2],
@@ -386,14 +386,19 @@ public static class EtabsFunctionRecords
             case 15 when W("Direction") == "Vertical" && OfCountry(row) is { } b: // ETABS keeps ground B and its S under a vertical one
                 BitConverter.GetBytes(2).CopyTo(run, 484); Put(run, 488, b[0]);
                 break;
-            case 15 when W("Country") == "Malaysia" && BitConverter.ToInt32(run, 1306) == 0:
-                BitConverter.GetBytes(2).CopyTo(run, 1306); // "Soil deposit exceeding 30m in depth" not ticked, as the form saves it (FORMS6 of 2026-12-31). ETABS's own table leaves 0 here, and its .e2k export then stops at the function.
+            case 15 when W("Country") is "Malaysia" or "Other":
+                BitConverter.GetBytes(W("Country") == "Malaysia" && W("SoilDepth") == "Yes" ? 1 : 2).CopyTo(run, 1306); // "Soil deposit exceeding 30m in depth" not ticked, as the form saves it (FORMS6 of 2026-12-31). ETABS's own table leaves 0 here, and its .e2k export then stops at the function.
                 break;
             case 43: Put(run, 234, W("Zone") switch { "II" => 0.10, "III" => 0.16, "IV" => 0.24, _ => 0.36 }); break; // IS 1893-2016 table 3
             case 20 or 47: // Tb, Tc and Td (NTC 3.2.3.2.1 and 3.2.3.2.2)
             {
                 var (tb, tc, td) = LateralLoads.NtcPeriods(W("SpecType").EndsWith("Vertical", StringComparison.Ordinal), W("SoilType"), V("PGA"), V("TcStar"));
                 Put(run, 948, tb); Put(run, 956, tc); Put(run, 964, td);
+                if (W("Source") != "User Specified") break;
+                // With ag, F0 and Tc* given the form keeps its own place, state, class and life under them (FORMS7 of 2026-12-31). ETABS's own table leaves them empty, and its .e2k export then stops at the function (NPZ14).
+                Put(run, 859, 45.95721); Put(run, 867, 12.661589); BitConverter.GetBytes(3).CopyTo(run, 900); BitConverter.GetBytes(2).CopyTo(run, 904); Put(run, 912, 50);
+                if (W("Xi").Length == 0) Put(run, 972, 5);
+                if (W("q").Length == 0) Put(run, 980, 1);
                 break;
             }
             case 40 or 50 or 53: Put(run, 1526, V("Sa5")); break; // Sa(5.0) a second time, where ETABS reads F(5.0) of NBCC 2015 back from (Otherwise)
@@ -478,6 +483,8 @@ public static class EtabsFunctionRecords
             if (s.When.Length > 0 && !s.Whens.Contains(row.GetValueOrDefault(s.When, ""))) continue;
             if (s.Kind[0] == '=') { words.AddRange([s.Key, s.Kind[1..]]); continue; }
             var v = row.GetValueOrDefault(s.Column == "GroundType" && Singapore(shape, row) && row.ContainsKey("SGroundType") ? "SGroundType" : s.Column, "");
+            if (v.Length == 0 && s.Column == "SoilDepth") v = "No";
+            if (v.Length == 0 && shape.Code is 20 or 47 && spectrum && row.GetValueOrDefault("Source") == "User Specified") v = s.Column switch { "LimitState" => "SLV", "UsageClass" => "II", "NominalLife" => "50", "Xi" => "5", "q" => "1", _ => v }; // what the form keeps under them (FORMS7)
             if (s.Words.TryGetValue(v, out var other)) v = other;
             words.AddRange([s.Key, s.Kind[0] switch
             {
@@ -494,8 +501,7 @@ public static class EtabsFunctionRecords
     }
 
     /// <summary>The functions as an .e2k takes them. One whose words ETABS's own .e2k does not have goes there as User Defined points of its curve: a code no export of ETABS has shown,
-    /// a site class F with coefficients of its own of NBCC and KBC 2009, TSC-2018's vertical one (ETABS's .e2k has no direction for it and reads it back as horizontal), and
-    /// Eurocode 8 of Other and the Italian NTC with ag, F0 and Tc* given, at which ETABS's own export stops (NPZ11 U4 and NPZ14, 2026-12-31). One read from a file has no points and keeps its line.</summary>
+    /// a site class F with coefficients of its own of NBCC and KBC 2009, and TSC-2018's vertical one (ETABS's .e2k has no direction for it and reads it back as horizontal, NPZ14 of 2026-12-31). One read from a file has no points and keeps its line.</summary>
     public static List<string> ForText(StructuralModel model, IReadOnlyList<string> lines)
     {
         var said = new List<string>();
@@ -513,8 +519,7 @@ public static class EtabsFunctionRecords
         return said;
     }
 
-    static bool Pointwise(List<string> line, string type) => type.StartsWith("Code", StringComparison.Ordinal) || type == "TSC-2018" || E2kText.Value(line, "COUNTRY") == "Other"
-        || type is "NTC2008" or "NTC2018" && E2kText.Value(line, "OPTION") == "USER"
+    static bool Pointwise(List<string> line, string type) => type.StartsWith("Code", StringComparison.Ordinal) || type == "TSC-2018"
         || E2kText.Value(line, "SITECLASS") is "F" or "SF" && (type.StartsWith("NBCC", StringComparison.Ordinal) || type == "KOREAN KBC 2009");
 
     static bool Vertical(StructuralModel model, string table, string name) => model.DefinitionTables?.GetValueOrDefault(table)?.FirstOrDefault(r => r.GetValueOrDefault("Name") == name)?.GetValueOrDefault("Direction") == "Vertical";

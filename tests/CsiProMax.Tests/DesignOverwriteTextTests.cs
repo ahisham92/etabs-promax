@@ -102,7 +102,8 @@ static class DesignOverwriteTextTests
             var rows = DesignKept.Rows(m);
             Check(EtabsDesignAtRun.InUnits(beams, rows[0].Values, "m", new() { ["DeckWidthLeft"] = "mm" }) is var mm && mm["DeckWidthLeft"] == "1500" && mm["DeckLeftWidthCond"] == "User Defined"
                 && EtabsDesignAtRun.InUnits(beams, rows[0].Values, "m", [])["DeckWidthLeft"] == "1.5", "a length goes in the unit the program's table is in");
-            Check(rows is [{ Table: beams, Kind: "Label", Name: "B1", Story: "Story1", Values.Count: 2 }], "the pier's end column has its place in the .EDB: " + string.Join(" | ", rows));
+            Check(rows is [{ Table: beams, Kind: "Label", Name: "B1", Story: "Story1", Values.Count: 2 }, { Table: piers, Kind: "Pier", Name: "P1", Story: "Story1", Values.Count: 1 }] && rows[1].Values["EndDepth"] == "0.4",
+                "a pier's end column goes in as a row, as no save shows a place for it, and its LLRF, which has one, does not: " + string.Join(" | ", rows));
             Check(EtabsDesignAtRun.KeyOf(rows[0], "7") is { Count: 1 } frame && frame["UniqueName"] == "7" && EtabsDesignAtRun.KeyOf(rows[0], null) is null, "a frame goes by its unique name, and not at all when the program has none");
             Check(EtabsDesignAtRun.KeyOf(new DesignKept.Row(piers, "Pier", "P1", "Story1", []), null) is { Count: 2 } wall && wall["Pier"] == "P1" && wall["Story"] == "Story1", "a pier goes by its name and story");
             List<Dictionary<string, string>> read = [new() { ["UniqueName"] = "6", ["DeckWidthLeft"] = "1.5" }, new() { ["UniqueName"] = "7", ["DeckLeftWidthCond"] = "User Defined", ["DeckWidthLeft"] = "0" }];

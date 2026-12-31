@@ -308,6 +308,14 @@ public sealed partial class EdbEdits
             .Select(p => p.Select((x, k) => (p[(k + 1) % p.Length].X - x.X) * (p[(k + 1) % p.Length].Y + x.Y)).Sum() > 0 ? p : [p[0], .. Enumerable.Reverse(p[1..])])];
     }
 
+    // The right one of two angles or channels.
+    static (double X, double Y)[] RightOfPair(int shape, double d, double b, double tf, double tw, double gap)
+    {
+        var x = (b + gap) / 2;
+        return shape == DoubleAngleShape ? [(x, 0), (x + tw, 0), (x + tw, d - tf), (b, d - tf), (b, d), (x, d), (x, d - tf)]
+            : [(x, d), (b, d), (b, d - tf), (x + tw, d - tf), (x + tw, tf), (b, tf), (b, 0), (x, 0)];
+    }
+
     /// <summary>
     /// Adds a steel tee, double angle, double channel or rod of the engineer's own sizes as ETABS 23.2 made its own (S-TEE, S-2ANG, S-2CH and S-ROD of SHAPES, 2026-12-31).
     /// <paramref name="b"/> is the width over all, <paramref name="gap"/> what stands between two angles or channels.
@@ -321,14 +329,12 @@ public sealed partial class EdbEdits
         if (sections.Any(x => x.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         double leg = number == TeeShape ? b : (b - gap) / 2, c = b / 2;
         if (!(d > 0) || !rod && !(b > 0 && tf > 0 && tw > 0 && gap >= 0 && (channels ? 2 * tf : tf) < d && tw < leg)) throw Refused($"{shape} {name}, whose sizes do not make a section");
-        // The right one of two, and the other its mirror image; ETABS begins an angle at the foot of its back and a channel at the top of it.
-        double x0 = c + gap / 2;
+        // The right one of two and then its mirror image; ETABS begins an angle at the foot of its back and a channel at the top of it.
         (double X, double Y)[] half = number switch
         {
             RodShape => [],
             TeeShape => [(0, d), (b, d), (b, d - tf), (c + tw / 2, d - tf), (c + tw / 2, 0), (c - tw / 2, 0), (c - tw / 2, d - tf), (0, d - tf)],
-            DoubleAngleShape => [(x0, 0), (x0 + tw, 0), (x0 + tw, d - tf), (b, d - tf), (b, d), (x0, d), (x0, d - tf)],
-            _ => [(x0, d), (b, d), (b, d - tf), (x0 + tw, d - tf), (x0 + tw, tf), (b, tf), (b, 0), (x0, 0)],
+            _ => RightOfPair(number, d, b, tf, tw, gap),
         };
         (double X, double Y)[][] pieces = rod ? [[.. Enumerable.Range(0, 24).Select(k => (c - c * Math.Cos(k * Math.PI / 12), c + c * Math.Sin(k * Math.PI / 12)))]] : number == TeeShape ? [half] : [half, [.. half.Select(p => (b - p.X, p.Y))]];
         var outlines = Clockwise(pieces);
@@ -393,11 +399,21 @@ public sealed partial class EdbEdits
         var (t, l, r) = (Part(top, 2, DoubleAngleShape, DoubleChannelShape), Part(bottom, 2, DoubleAngleShape, DoubleChannelShape), Part(web, 1, RodShape));
         double high = t.Items[FsT3].Double, low = l.Items[FsT3].Double, wide = Math.Max(t.Items[FsT2].Double, l.Items[FsT2].Double), c = wide / 2, rod = r.Items[FsT3].Double;
         if (!(depth > high + low) || !(panel > 0)) throw Refused($"custom steel joist {name}, whose depth is not over its two chords' or which has no panel length");
+        // ETABS draws the lower chord in the upper one's shape, with its own sizes: two angles under two channels are two channels as deep as the angles, and the rod then
+        // stands half way up to the upper chord (E-CJ2 of NPZ15, 2026-12-31).
+        var channels = t.Items[FsShape].Number == DoubleChannelShape;
+        IEnumerable<(double X, double Y)[]> LowerChord()
+        {
+            double b = l.Items[FsT2].Double;
+            var right = RightOfPair(channels ? DoubleChannelShape : DoubleAngleShape, low, b, l.Items[14].Double, l.Items[15].Double, l.Items[19].Double);
+            var left = right.Select(x => (X: b - x.X, x.Y)).ToArray();
+            return (channels ? [right, left] : new[] { left, right }).Select(p => p.Select(x => (x.X - b / 2 + c, channels ? x.Y : low - x.Y)).ToArray());
+        }
         (double X, double Y)[][] pieces =
         [
             .. Enumerable.Reverse(t.Drawn).Select(p => p.Select(x => (x.X - t.Items[FsT2].Double / 2 + c, x.Y + depth - high)).ToArray()),
-            .. Enumerable.Reverse(l.Drawn).Select(p => p.Select(x => (x.X - l.Items[FsT2].Double / 2 + c, low - x.Y)).ToArray()),
-            [.. r.Drawn[0].Select(x => (x.X - rod / 2 + c, x.Y - rod / 2 + depth / 2))],
+            .. LowerChord(),
+            [.. r.Drawn[0].Select(x => (x.X - rod / 2 + c, x.Y - rod / 2 + (channels ? depth - high : depth) / 2))],
         ];
         var outlines = Clockwise(pieces);
         var v = SdShapes.Work([.. outlines.Select((p, k) => SdShapes.Outlined(k.ToString(System.Globalization.CultureInfo.InvariantCulture), p))], _ => 1);

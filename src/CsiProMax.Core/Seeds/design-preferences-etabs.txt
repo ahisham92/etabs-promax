@@ -682,4 +682,4 @@ shell|COTTHETA|CotTheta|1009|Number|yes|||1|text||
 shell|ADDTENSILEFORCEDUETOSHEAR|AddTenForce|1010|YesNo|yes|||1|text||
 shell|CONSIDERSHEARDESIGN|CShrDes|1011|YesNo|yes|||1|text||
 shell|REBARMATERIAL|RebarMaterial|1|Material|no|||1|beside||
-shell|THDESIGN|MultiMethod|2|Choice|no||PROGRAMDETERMINED=Program Determined~ENVELOPES=Envelopes~EVERYSTEP=Step-by-Step~LASTSTEP=Last Step~ENVELOPES-ALL=Envelopes - All~EVERYSTEP-ALL=Step-by-Step - All|0|beside||
+shell|THDESIGN|MultiMethod|2|Choice|yes||PROGRAMDETERMINED=Program Determined~ENVELOPES=Envelopes~EVERYSTEP=Step-by-Step~LASTSTEP=Last Step~ENVELOPES-ALL=Envelopes - All~EVERYSTEP-ALL=Step-by-Step - All|0|beside||
