@@ -49,17 +49,34 @@ static class SapSectionsAgainTests
             });
             Check(string.Join(" ", of.Select(x => $"{x.Name}:{x.Kind}")) == "C1:Channel_2 T1:Tube_1 Z1:ColdZ TR:Trapezoidal", string.Join(" ", of));
         });
-        yield return ("sap2000 Run: a section given back keeps its sizes, modifiers and bars, and says when a value changed", () =>
+        yield return ("sap2000 Run: a section given back keeps its sizes and modifiers, its bars are not touched, and it says when a value changed", () =>
         {
             var model = new Model();
             Check(SapSectionsAgain.Again(model, "TR", "Trapezoidal"), "the value changed and is not said");
             var log = string.Join("; ", model.PropFrame.Log);
-            Check(log == "trapezoid TR C30 0.5 0.3 0.45 7 a note; modifiers 0.9 0.8; column bars Q-R 0.047 5", log);
+            Check(log == "trapezoid TR C30 0.5 0.3 0.45 7 a note; modifiers 0.9 0.8", log);
             Check(!SapSectionsAgain.Again(model, "TR", "Trapezoidal"), "nothing changed the second time");
             model.PropFrame.Refuse = true;
             var left = "";
             try { SapSectionsAgain.Again(model, "TR", "Trapezoidal"); } catch (EtabsException ex) { left = ex.Message; }
             Check(left.Length > 0, "a refusal is not said");
+            // Modifiers that do not go back are said apart: the section is then not as it was.
+            (model.PropFrame.Refuse, model.PropFrame.NoModifiers) = (false, true);
+            var bare = false;
+            try { SapSectionsAgain.Again(model, "TR", "Trapezoidal"); } catch (InvalidOperationException) { bare = true; }
+            Check(bare, "modifiers that did not go back are not said");
+            var link = new SafeMemory(new MemoryEtabs(), program: CsiProgram.Sap2000) { Api = model };
+            Dictionary<string, List<Dictionary<string, string>>> tables = new() { ["FRAME SECTION PROPERTIES 01 - GENERAL"] = [new() { ["SectionName"] = "TR", ["Shape"] = "Trapezoidal" }] };
+            var said = string.Join(" ", SapSectionsAgain.PutInto(link, tables));
+            Check(said.Contains("did not take the property modifiers of TR back"), said);
+            model.PropFrame.NoModifiers = false;
+            said = string.Join(" ", SapSectionsAgain.PutInto(link, tables));
+            Check(said.Contains("worked out the values of 1 section ") && said.Contains("they were the same"), said);
+            // A call that wants more than was read is not made: no size is left at 0.
+            model.PropFrame.Log.Clear();
+            left = "";
+            try { SapSectionsAgain.Again(model, "TEE", "Tee_1"); } catch (EtabsException ex) { left = ex.Message; }
+            Check(left.Contains("does not take back") && model.PropFrame.Log.Count == 0, left);
             // An older version has no such call: said, and nothing is touched.
             model.PropFrame.Log.Clear();
             left = "";
@@ -81,15 +98,14 @@ static class SapSectionsAgainTests
     public sealed class Frames
     {
         public readonly List<string> Log = [];
-        public bool Refuse;
+        public bool Refuse, NoModifiers;
         double _torsion = 1;
         public int GetTrapezoidal(string Name, ref string FileName, ref string MatProp, ref double T3, ref double T2, ref double T2b, ref int Color, ref string Notes, ref string GUID) { (FileName, MatProp, T3, T2, T2b, Color, Notes, GUID) = ("", "C30", 0.5, 0.3, 0.45, 7, "a note", ""); return 0; }
-        public int SetTrapezoidal(string Name, string MatProp, double T3, double T2, double T2b, int Color = -1, string Notes = "", string GUID = "") { if (Refuse) return 1; _torsion = 2; Log.Add(FormattableString.Invariant($"trapezoid {Name} {MatProp} {T3} {T2} {T2b} {Color} {Notes}")); return 0; }
+        public int SetTrapezoidal(string Name, string MatProp, double T3, double T2, double Bottom, int Color = -1, string Notes = "", string GUID = "") { if (Refuse) return 1; _torsion = 2; Log.Add(FormattableString.Invariant($"trapezoid {Name} {MatProp} {T3} {T2} {Bottom} {Color} {Notes}")); return 0; }
+        public int GetTee_1(string Name, ref string FileName, ref string MatProp, ref double T3) { (FileName, MatProp, T3) = ("", "S", 0.3); return 0; }
+        public int SetTee_1(string Name, string MatProp, double T3, double T2) { Log.Add("tee"); return 0; }
         public int GetModifiers(string Name, ref double[] Value) { Value = [0.9, 0.8]; return 0; }
-        public int SetModifiers(string Name, ref double[] Value) { Log.Add("modifiers " + string.Join(" ", Value.Select(v => FormattableString.Invariant($"{v}")))); return 0; }
-        public int GetTypeRebar(string Name, ref int MyType) { MyType = 1; return 0; }
-        public int GetRebarColumn(string Name, ref string MatPropLong, ref double Cover, ref int NumberR2Bars) { (MatPropLong, Cover, NumberR2Bars) = ("Q-R", 0.047, 5); return 0; }
-        public int SetRebarColumn(string Name, string MatPropLong, double Cover, int NumberR2Bars) { Log.Add(FormattableString.Invariant($"column bars {MatPropLong} {Cover} {NumberR2Bars}")); return 0; }
+        public int SetModifiers(string Name, ref double[] Value) { if (NoModifiers) return 1; Log.Add("modifiers " + string.Join(" ", Value.Select(v => FormattableString.Invariant($"{v}")))); return 0; }
         public int GetSectProps(string Name, ref double Area, ref double Torsion) { (Area, Torsion) = (1, _torsion); return 0; }
     }
 }
