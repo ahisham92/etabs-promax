@@ -148,7 +148,7 @@ public static partial class ModelUnits
         ["SpecCamber"] = Dim.Len, ["DLAbs"] = Dim.Len, ["LLAbs"] = Dim.Len, ["TotalAbs"] = Dim.Len, ["CamberAbs"] = Dim.Len,
         ["SDLandLLAbs"] = Dim.Len, ["PCDLLimitAbs"] = Dim.Len, ["SDLLLimitAbs"] = Dim.Len, ["LLLimitAbs"] = Dim.Len, ["NetLimitAbs"] = Dim.Len,
         ["MaxDepth"] = Dim.Len, ["MinDepth"] = Dim.Len, ["MaxWidth"] = Dim.Len, ["MinWidth"] = Dim.Len, ["BeamFy"] = Dim.Stress, ["BeamFu"] = Dim.Stress,
-        ["ABSL22C"] = Dim.Len, ["ABSL22"] = Dim.Len, ["UnifSpacing"] = Dim.Len, ["FixedCamber"] = Dim.Len, ["Bj"] = Dim.Len, ["Bg"] = Dim.Len, ["FloorLength"] = Dim.Len, ["FloorWidth"] = Dim.Len,
+        ["ABSL22C"] = Dim.Len, ["ABSL22"] = Dim.Len, ["ABSLxC"] = Dim.Len, ["ABSLyC"] = Dim.Len, ["ABSLzC"] = Dim.Len, ["ABSLx"] = Dim.Len, ["ABSLy"] = Dim.Len, ["ABSLz"] = Dim.Len, ["UnifSpacing"] = Dim.Len, ["FixedCamber"] = Dim.Len, ["Bj"] = Dim.Len, ["Bg"] = Dim.Len, ["FloorLength"] = Dim.Len, ["FloorWidth"] = Dim.Len,
         ["Pnc"] = Dim.Force, ["Pnt"] = Dim.Force, ["Vn2"] = Dim.Force, ["Vn3"] = Dim.Force, ["Mn3"] = Dim.Moment, ["Mn2"] = Dim.Moment,
         // The same capacities under the other codes' own names, a warping constant and an aggregate size (OW35, OW39, OW49, OW64 and OW65, 2026-12-24).
         ["NcRd"] = Dim.Force, ["NtRd"] = Dim.Force, ["V2Rd"] = Dim.Force, ["V3Rd"] = Dim.Force, ["NcrT"] = Dim.Force, ["NcrTF"] = Dim.Force, ["Crc"] = Dim.Force, ["Tr"] = Dim.Force,

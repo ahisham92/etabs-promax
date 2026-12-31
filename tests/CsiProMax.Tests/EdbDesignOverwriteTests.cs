@@ -126,6 +126,37 @@ static class EdbDesignOverwriteTests
 
     /// <summary>A composite beam's decks, bracing, studs, vibration items and floor size as ETABS saved them (OV03 to OV06, one for each
     /// vibration criterion, 2026-12-24): read as its table says, taken off, and put back as its own record.</summary>
+    /// <summary>A composite beam with axial force, its Lx, Ly and Lz by length and by ratio, and its own effective widths, as clicked in ETABS 23.2's form
+    /// and saved (F27, F29, WF of 2026-12-31): read as the form shows them, taken off, and put back into ETABS's own record.</summary>
+    static void CompositeAsClicked(string source, string name)
+    {
+        var model = EdbSave.Open(source);
+        var beam = model.LineAssigns.Single(a => RowOf(a, "Composite Beam").Count > 0);
+        var (table, row) = beam.Tables!.Where(t => t.Key.StartsWith("Composite Beam Design Overwrites", StringComparison.Ordinal)).Select(t => (t.Key, t.Value[0])).Single();
+        var form = name switch
+        {
+            "F27" => new Dictionary<string, string> { ["AxialForce"] = "Yes", ["MagnifyMoments"] = "No", ["RELL22C"] = "1", ["RELLxC"] = "0.6", ["RELLyC"] = "0.5", ["RELLzC"] = "0.7", ["OccCategory"] = "Exercise Room" },
+            "F29" => new() { ["AxialForce"] = "Yes", ["MagnifyMoments"] = "No", ["RELL22C"] = "1", ["ABSLxC"] = "5400", ["RELLyC"] = "0.5", ["RELLzC"] = "0.7", ["RELLx"] = "0.6", ["ABSLy"] = "4500", ["RELLz"] = "0.7", ["VibCriterion"] = "Sensitive Equipment" },
+            _ => new() { ["BEffLeft"] = "700", ["BEffRight"] = "850" },
+        };
+        void AsForm(Dictionary<string, string> r) => Check(form.All(x => r.GetValueOrDefault(x.Key) == x.Value), name + ": " + string.Join("; ", r.Select(x => x.Key + " " + x.Value)));
+        AsForm(row);
+        var (off, on) = (Path.Combine(Path.GetTempPath(), $"cpm-clicked-{name}-off.EDB"), Path.Combine(Path.GetTempPath(), $"cpm-clicked-{name}-on.EDB"));
+        beam.Tables = null;
+        var r = EdbSave.Save(source, model, off);
+        Check(r.Refused.Count == 0, "taken off: " + string.Join("; ", r.Refused));
+        var bare = EdbSave.Open(off);
+        Check(!bare.LineAssigns.Any(a => RowOf(a, "Composite Beam").Count > 0), "no overwrite is left");
+        bare.LineAssigns.Single(a => a.Label == beam.Label && a.Story == beam.Story).Tables = new() { [table] = [row] };
+        r = EdbSave.Save(off, bare, on);
+        Check(r.Refused.Count == 0, "put back: " + string.Join("; ", r.Refused));
+        AsForm(RowOf(EdbSave.Open(on).LineAssigns.Single(a => a.Label == beam.Label && a.Story == beam.Story), "Composite Beam"));
+        var differ = ProgramFileDiff.Of(ProgramModel.Open(on), ProgramModel.Open(source), new HashSet<int> { 9, 11 })
+            .Where(d => d.Path.Contains("CompositeOverwrite", StringComparison.Ordinal) && !d.Path.Contains("CompositeEnvelope", StringComparison.Ordinal)).ToList();
+        Check(differ.Count == 0, $"ETABS's own record, {differ.Count}: " + string.Join("; ", differ.Take(12).Select(d => $"{d.Path}: {d.Ours} | {d.Theirs}")));
+        File.Delete(off); File.Delete(on);
+    }
+
     static void CompositeAsSaved(string folder, string name)
     {
         const string Table = "Composite Beam Design Overwrites - AISC 360-16";
@@ -177,6 +208,10 @@ static class EdbDesignOverwriteTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        // The folder of the files clicked in ETABS's form (CLICKS2-ETABS), kept out of the repository.
+        if (Environment.GetEnvironmentVariable("CPM_CLICKS2") is { Length: > 0 } clicks)
+            foreach (var name in new[] { "F27", "F29", "WF" }.Where(n => File.Exists(Path.Combine(clicks, n + ".EDB"))))
+                yield return ($"edb save: a composite beam's axial force, lengths and widths as clicked in ETABS ({name}): read, taken off and put back", () => CompositeAsClicked(Path.Combine(clicks, name + ".EDB"), name));
         var folder = Environment.GetEnvironmentVariable("CPM_BIG_TEST");
         if (string.IsNullOrEmpty(folder)) yield break;
         var saves = Path.Combine(Path.GetDirectoryName(folder)!, "tonight", "sapsaves26", "results", "PREFS");
