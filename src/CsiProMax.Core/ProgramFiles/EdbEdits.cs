@@ -521,9 +521,19 @@ public sealed partial class EdbEdits
     {
         if (NewPointName is not { Length: > 0 } wanted) return FirstFreeNumber(points, 1);
         NewPointName = null;
+        FreeOfCentre(points, wanted);
         if (points.Any(p => p.Items?[1].Text == wanted)) throw Refused($"plan point name {wanted}, which another plan point has");
         return wanted;
     }
+
+    /// <summary>A run leaves a plan point at the centre of each diaphragm, marked with a 1 in its last place; no table or .e2k
+    /// lists it, so the Engine may name a new joint as it is named, and the save was refused (RS1P.EDB, 2026-12-31: points 17 to
+    /// 20 beside the 16 of the model). The file points at it by its place, so it takes the next free number.</summary>
+    public static void FreeOfCentre(List<Value> points, string wanted)
+    {
+        if (points.Find(p => p.Items is { Count: > CentreMark } i && i[1].Text == wanted && i[CentreMark].Number == 1) is { } centre) SetText(centre.Items![1], FirstFreeNumber(points, 1));
+    }
+    const int CentreMark = 11;
 
     /// <summary>The lowest number name not used yet: the program's name for a joint, plan point or frame made by
     /// coordinates (117 of series 3: plan point 11 beside 12, joints 28 and then 32).</summary>
