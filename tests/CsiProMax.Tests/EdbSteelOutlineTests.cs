@@ -43,6 +43,12 @@ static class EdbSteelOutlineTests
             for (var k = 0; k < 4; k++)
                 Check((made[k].Field("Polygons")!.Items?.Count ?? 0) == (before[k]?.Count ?? 0) && (before[k] ?? []).Zip(made[k].Field("Polygons")!.Items ?? []).All(z => z.First.SequenceEqual(Points(z.Second))), $"{made[k].Field("Name")!.Text} is drawn otherwise");
             Check(e.MendOutlines(0.001).Count == 0, "put right twice");
+            // RI3 of NPZ8 (ETABS 23.2, 2026-12-31): each flange its own size.
+            e.AddSteelSection("CPM-IU", like, steel, false, 300, 200, 20, 12, 0.001, 0, 150, 12);
+            var two = Sections(m)[^1].Items!;
+            foreach (var (k, own) in new[] { (17, 150), (18, 12), (28, 31.936113575865136), (30, 87.66450044155997), (32, 82.63341645885288), (33, 9016), (35, 761562.0806332954), (36, 125984464.53475302), (37, 16746925.333333328), (39, 3562.0308078626213),
+                (40, 5844.969348513241), (41, 1067087.2215925888), (42, 692465.4047983665), (43, 167469.2533333333), (45, 942638.666722977), (46, 277148), (68, 217228129675.8105) })
+                Check(Math.Abs(two[k].Double - own) < (k == 30 ? 1e-4 : 1e-8) * own, $"a steel I with two flanges: place {k} is {two[k].Double}, ETABS's {own}");
         });
 
         foreach (var (path, lengthM) in new[] { ("/mnt/project-files/pc-captures/tonight/results/SWEEP5/SWEEP5.EDB", 0.001), ("/mnt/project-files/pc-captures/tonight/results/SWEEP17/SWEEP8-R12.EDB", 0.001), ("/mnt/project-files/pc-captures/tonight/results/SWEEP17/SWEEP17m-01.EDB", 1.0) })

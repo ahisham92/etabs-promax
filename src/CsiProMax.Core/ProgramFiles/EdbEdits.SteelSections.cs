@@ -47,11 +47,14 @@ public sealed partial class EdbEdits
             : $"{SteelSizeRefusal} a pipe of this size in these units ({N(d)} x {N(t)})";
     }
 
-    /// <summary>Adds a steel I (d, bf, tf, tw; bottom flange the same) or pipe (d, t) of a steel material.</summary>
+    /// <summary>Adds a steel I (d, bf, tf, tw; its bottom flange the same, or <paramref name="bb"/> x <paramref name="tfb"/>) or pipe (d, t) of a steel material.</summary>
     /// <param name="lengthM">The model's length unit in metres: ETABS's number of sides on a pipe goes by its real size.</param>
     /// <param name="fillet">A steel I's fillet radius, one <see cref="FilletKnown"/> knows, or 0.</param>
-    public void AddSteelSection(string name, string like, string material, bool pipe, double d, double b, double tf, double tw, double lengthM, double fillet = 0)
+    public void AddSteelSection(string name, string like, string material, bool pipe, double d, double b, double tf, double tw, double lengthM, double fillet = 0, double bb = 0, double tfb = 0)
     {
+        if (bb <= 0) bb = b;
+        if (tfb <= 0) tfb = tf;
+        var unequal = !pipe && (bb != b || tfb != tf);
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
@@ -60,7 +63,7 @@ public sealed partial class EdbEdits
         var mi = materials.FindIndex(m => m.Field("Name")?.Text == material);
         if (mi < 0) throw new InvalidDataException($"The model has no material {material}.");
         if (materials[mi].Field("Type")!.Number != SteelType) throw Refused($"a steel section in {material}, which is not a steel");
-        if (d <= 0 || tw <= 0 || (!pipe && (b <= 0 || tf <= 0 || 2 * tf >= d || tw >= b)) || (pipe && 2 * tw >= d)) throw Refused($"a steel section of sizes {N(d)} {N(b)} {N(tf)} {N(tw)}");
+        if (d <= 0 || tw <= 0 || (!pipe && (b <= 0 || tf <= 0 || tf + tfb >= d || tw >= b || tw >= bb)) || (pipe && 2 * tw >= d)) throw Refused($"a steel section of sizes {N(d)} {N(b)} {N(tf)} {N(tw)}");
         // A size outside what ETABS was seen to follow (SteelIUnknown, PipeUnknown) is written by the same rules since Ahmed
         // 2026-12-23; the save says "not proven" beside it.
         var section = Fresh(sibling);
@@ -70,7 +73,7 @@ public sealed partial class EdbEdits
         s[FrameSectionMaterial].Number = mi + 1;
         s[8].Number = pipe ? 7 : 1;
         for (var k = 12; k <= 32; k++) if (s[k].Kind == Kind.Double) SetDouble(s[k], 0);
-        double area, area2, j, i33, i22, as2, as3, s33, s22, z33, z22, cw = 0, outline33 = 0;
+        double area, area2, j, i33, i22, as2, as3, s33, s22, z33, z22, cw = 0, outline33 = 0, low33 = 0;
         if (pipe)
         {
             // T02 CPM-PIPE and the sweeps' pipes: 12, 13 the diameter, 15 the wall; 14, 16, 18 and 19 are the same lengths on
@@ -92,7 +95,7 @@ public sealed partial class EdbEdits
         {
             // 12 depth, 13 and 17 the flange widths, 14 and 18 the flange thicknesses, 15 the web; 16 and 19 are 0.2 and 0.02 m on
             // every steel I ETABS made.
-            foreach (var (k, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, 0.2 / lengthM), (17, b), (18, tf), (19, 0.02 / lengthM) }) SetDouble(s[k], v);
+            foreach (var (k, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, 0.2 / lengthM), (17, bb), (18, tfb), (19, 0.02 / lengthM) }) SetDouble(s[k], v);
             var hw = d - 2 * tf;
             area = area2 = 2 * b * tf + hw * tw;
             i33 = (b * d * d * d - (b - tw) * hw * hw * hw) / 12;
@@ -105,15 +108,38 @@ public sealed partial class EdbEdits
             z33 = b * tf * (d - tf) + tw * hw * hw / 4;
             z22 = tf * b * b / 2 + hw * tw * tw / 4;
             cw = tf * b * b * b / 24 * (d - tf) * (d - tf);
+            if (unequal)
+            {
+                // RI3 of NPZ8 (ETABS 23.2, 2026-12-31): 300 x 200/150 x 20/12 x 12. The three places are from the middle of the depth: the centroid, the plastic axis and the shear centre.
+                hw = d - tf - tfb;
+                double top = b * tf, web = hw * tw, bottom = bb * tfb, y = (top * (d - tf / 2) + web * (tfb + hw / 2) + bottom * tfb / 2) / (top + web + bottom);
+                area = area2 = top + web + bottom;
+                i33 = (b * tf * tf * tf + tw * hw * hw * hw + bb * tfb * tfb * tfb) / 12 + top * Sq(d - tf / 2 - y) + web * Sq(tfb + hw / 2 - y) + bottom * Sq(tfb / 2 - y);
+                double i1 = tf * b * b * b / 12, i2 = tfb * bb * bb * bb / 12, apart = d - (tf + tfb) / 2;
+                i22 = i1 + i2 + hw * tw * tw * tw / 12;
+                var alone = SdShapes.Plain(SdShapes.Kind.SteelI, d, b, tf, tw, bb, tfb) ?? throw Refused($"a steel section of sizes {N(d)} {N(b)} {N(tf)} {N(tw)} {N(bb)} {N(tfb)}");
+                j = SdShapes.Torsion([alone], _ => 1);
+                outline = IOutline(d, b, tf, tw, bb, tfb);
+                as2 = OutlineShearArea(outline, false, i33);
+                as3 = OutlineShearArea(outline, true, i22);
+                s33 = i33 / (d - y); low33 = i33 / y; s22 = i22 / (Math.Max(b, bb) / 2);
+                var half = area / 2;
+                var plastic = half <= bottom ? half / bb : half <= bottom + web ? tfb + (half - bottom) / tw : d - (area - half) / b;
+                double Moment(double from, double to, double width) { double a = Math.Clamp(plastic, from, to); return width * (Sq(to - plastic) - Sq(a - plastic) + Sq(from - plastic) - Sq(a - plastic)) / 2; }
+                z33 = Moment(0, tfb, bb) + Moment(tfb, d - tf, tw) + Moment(d - tf, d, b);
+                z22 = (tf * b * b + tfb * bb * bb + hw * tw * tw) / 4;
+                cw = apart * apart * i1 * i2 / (i1 + i2);
+                SetDoubles(s, (28, y - d / 2), (30, plastic - d / 2), (32, d - tf / 2 - apart * i2 / (i1 + i2) - d / 2));
+            }
         }
         var values = new (int, double)[]
         {
-            (33, area), (34, area2), (35, j), (36, i33), (37, i22), (38, 0), (39, as2), (40, as3), (41, s33), (42, s33), (43, s22), (44, s22),
+            (33, area), (34, area2), (35, j), (36, i33), (37, i22), (38, 0), (39, as2), (40, as3), (41, s33), (42, low33 > 0 ? low33 : s33), (43, s22), (44, s22),
             (45, z33), (46, z22), (47, Math.Sqrt(i33 / area)), (48, Math.Sqrt(i22 / area)), (50, pipe ? outline33 : Math.Max(i33, i22)), (51, pipe ? outline33 : Math.Min(i33, i22)),
             (52, pipe ? 0 : i33 >= i22 ? 90 : 0), (68, cw),
         };
         foreach (var (index, value) in values) if (s[index].Kind == Kind.Double) SetDouble(s[index], value);
-        if (!pipe && lengthM == 1) foreach (var (index, value) in MetreSize("I", d, b, tf, tw) ?? []) SetDouble(s[index], value);
+        if (!pipe && !unequal && lengthM == 1) foreach (var (index, value) in MetreSize("I", d, b, tf, tw) ?? []) SetDouble(s[index], value);
         DrawSteelOutline(section, lengthM); // EdbEdits.SteelOutlines.cs
         if (section.Field("Rebars") is { } rebars) { rebars.Items = null; s[90].Number = 0; }
         section.Field("Color")!.Number = NewColour;
@@ -157,6 +183,7 @@ public sealed partial class EdbEdits
         foreach (var k in new[] { 1, 5, 10, 11 }) SetText(f[k], "");
         foreach (var k in new[] { 9, FsSdIndex, 58, 59 }) f[k].Number = 0;
         section.Field("AutoSelectList")!.Items = null;
+        NoParts(section);
     }
 
     /// <summary>The 50-strip shear area (what OutlineShearArea is without its triangles) of a section made of bands across one axis (from, to, width; bands may overlap and

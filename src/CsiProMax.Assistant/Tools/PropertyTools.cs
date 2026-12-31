@@ -1310,11 +1310,20 @@ public static class PropertyTools
             var list = new JsonArray();
             var ids = m.Target == ProgramOptions.Sap2000 ? [] : ObjectIds(m);
             var sap = m.Target == ProgramOptions.Sap2000 ? OtherGuids(m) : null;
+            // SAP2000's own name of a joint, by its place in the file: the Engine numbers joints by their place in plan (2026-12-31).
+            var filed = sap is null ? [] : SapOtherObjects.Joints(m);
+            string SapJoint(string point, string story)
+            {
+                if (filed.Count == 0 || m.Point(point) is not { } p || m.StoryIndex(story) is not (>= 0 and var level)) return "";
+                return SapOtherObjects.FileJointAt(filed, [p.X, p.Y, m.Elevation(level) - p.Below], 1e-4) ?? "";
+            }
             // The object's own name and GUID, its words, and the names of the joints it stands on, for its Information form.
             JsonObject With(JsonObject o, EdbObjectIds.Kind kind, string label, string story, Assign? own)
             {
                 var id = ids.GetValueOrDefault(new(kind, label, story));
-                o["unique_name"] = id?.Name ?? "";
+                var joint = sap is not null && kind == EdbObjectIds.Kind.Joint ? SapJoint(label, story) : "";
+                o["unique_name"] = sap is null ? id?.Name ?? "" : joint;
+                if (joint.Length > 0) label = joint;
                 o["guid"] = sap is null ? id?.Guid ?? "" : sap.GetValueOrDefault((kind == EdbObjectIds.Kind.Frame ? "S_LINEOBJECTS|" : kind == EdbObjectIds.Kind.Shell ? "S_AREAOBJECTS|" : "S_POINTOBJECTS|") + label, "");
                 if (kind == EdbObjectIds.Kind.Joint) o["special"] = (own as PointAssign)?.Special ?? (id?.Special == true || own is not null && PropertyDefs.Value(own.Extra, "USERJOINT") is not null);
                 o["words"] = own is null ? new JsonObject() : WordsOf(own);
@@ -1323,7 +1332,7 @@ public static class PropertyTools
                     // What the program itself worked out for the frame's design, for its overwrites form (from the .EDB last read).
                     if (own is LineAssign line && id?.Guid is { Length: > 0 } guid && m.Target == ProgramOptions.Etabs)
                         o["designed"] = new JsonObject(current.Where(t => t.Contains("Overwrites - ", StringComparison.Ordinal)).Select(t => KeyValuePair.Create(t, (JsonNode?)JsonSerializer.SerializeToNode(EdbModel.DesignedValues(guid, line, t)))).Where(x => ((JsonObject)x.Value!).Count > 0));
-                    o["joints"] = new JsonObject(EdbObjectIds.JointsOf(m, own).Distinct().Select(j => KeyValuePair.Create(j.Point + "@" + j.Story, (JsonNode?)(ids.GetValueOrDefault(new(EdbObjectIds.Kind.Joint, j.Point, j.Story))?.Name ?? ""))));
+                    o["joints"] = new JsonObject(EdbObjectIds.JointsOf(m, own).Distinct().Select(j => KeyValuePair.Create(j.Point + "@" + j.Story, (JsonNode?)(sap is not null ? SapJoint(j.Point, j.Story) : ids.GetValueOrDefault(new(EdbObjectIds.Kind.Joint, j.Point, j.Story))?.Name ?? ""))));
                 }
                 return o;
             }

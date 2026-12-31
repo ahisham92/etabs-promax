@@ -199,7 +199,7 @@ public static class EditableTables
     internal static void NoDesignTargets(ICsiLink e, string key)
     {
         if (e.Program.Key == CsiProgram.Sap2000.Key && CsiProMax.Model.SapKept.IsDesignTarget(key))
-            throw new EtabsException($"{e.Program.Name}'s table '{key}' was not sent, and nothing was changed: {CsiProMax.Model.SapKept.DesignTargetsWhy}. Set the targets in {e.Program.Name}'s own form.");
+            throw new EtabsException($"{e.Program.Name}'s table '{key}' was not sent, and nothing was changed: {CsiProMax.Model.SapKept.DesignTargetsWhy}. Set the targets in the Engine and save the .sdb, or in {e.Program.Name}'s own form.");
     }
 
     /// <summary>What the last <see cref="ShowEveryPattern"/> could not select for display: empty when every pattern shows.</summary>

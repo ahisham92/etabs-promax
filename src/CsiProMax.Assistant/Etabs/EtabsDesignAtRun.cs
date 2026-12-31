@@ -57,9 +57,54 @@ public static class EtabsDesignAtRun
         {
             var rows = DesignKept.Rows(model, fromText);
             force = model.Units.Force;
-            return rows.Count == 0 ? [] : Put(link, rows, model.Units.Length, say);
+            var put = rows.Count == 0 ? [] : Put(link, rows, model.Units.Length, say);
+            // A table of section shapes that went in has had every section worked out again already.
+            if (!rows.Exists(r => r.Kind == "Section")) put.AddRange(WorkOutAgain(link, EdbSave.WorkedOutClose(model), say));
+            return put;
         }
         catch (Exception ex) when (SapDesignAtRun.Expected(ex) && ex is not EtabsException { NoAnswer: true }) { return [SapDesignAtRun.NotIn(link, ex)]; }
+    }
+
+    /// <summary>
+    /// ETABS works every section of the model out again when a table of plain sections goes in (PC check NPZ10, 2026-12-31: the torsion constant of a
+    /// steel I turned 30 degrees became ETABS's own), so the sections whose torsion or shear values the Engine only comes close to are the
+    /// program's own before the analysis. One plain section's row goes back as the program gave it: no size changes. // ETABS itself
+    /// </summary>
+    static List<string> WorkOutAgain(ICsiLink link, List<string> names, Action<string>? say)
+    {
+        if (names.Count == 0) return [];
+        var program = link.Program.Name;
+        var what = $"section{(names.Count == 1 ? "" : "s")} {string.Join(", ", names.Take(8))}{(names.Count > 8 ? $" and {names.Count - 8} more" : "")}";
+        var tables = link.Tables();
+        foreach (var plain in new[] { "Concrete Rectangular", "Steel I/Wide Flange" })
+        {
+            if (Model.FrameTableShapes.Table(plain) is not { } name || tables.FirstOrDefault(t => Plain(t.Name) == Plain(name) || Plain(t.Key) == Plain(name)) is not { } table) continue;
+            if (SapDesignAtRun.Rows(link, table.Key).FirstOrDefault() is not { } row) continue;
+            var sent = row.Where(v => v.Value.Length > 0).ToDictionary(v => v.Key, v => v.Value, StringComparer.OrdinalIgnoreCase);
+            var id = new DesignKept.Row(name, "Section", row.GetValueOrDefault("Name") ?? "", "", sent);
+            lock (NeverCameBack) if (NeverCameBack.Contains(Id(id))) return [];
+            say?.Invoke($"{program} works out the torsion and shear values of {what} itself (it works all its sections out again, which can take minutes)");
+            var before = names.Select(n => Torsion(link, n)).ToList();
+            string? no = null;
+            Within(link, [id], TableLimit, () => { try { EditableTables.Put(link, table.Key, "Name", [sent], Import); } catch (EtabsException ex) when (!ex.NoAnswer) { no = ex.Message; } });
+            if (no is not null) return [$"{program} did not work the torsion and shear values of {what} out again, so they are the Engine's, close to its own: {no}"];
+            var changed = names.Zip(before).Select(n => (Name: n.First, Was: n.Second, Is: Torsion(link, n.First))).Where(n => n.Was is > 0 && n.Is is > 0 && Math.Abs(n.Is.Value / n.Was.Value - 1) > 1e-6).ToList();
+            return [$"{program} worked out the torsion and shear values of {what} itself{(changed.Count == 0 ? "; no torsion constant changed" : ". Torsion constants that changed: " + string.Join(", ", changed.Take(8).Select(c => FormattableString.Invariant($"{c.Name} by {(c.Is!.Value / c.Was!.Value - 1) * 100:0.##}%"))))}."];
+        }
+        return [$"The torsion and shear values of {what} are the Engine's, close to {program}'s own: the model has no plain section to have them worked out again with."];
+    }
+
+    static double? Torsion(ICsiLink link, string name)
+    {
+        try
+        {
+            return (double?)link.Raw($"read section {name}'s torsion constant", m =>
+            {
+                double a = 0, as2 = 0, as3 = 0, j = 0, i22 = 0, i33 = 0, s22 = 0, s33 = 0, z22 = 0, z33 = 0, r22 = 0, r33 = 0;
+                return Convert.ToInt32(m.PropFrame.GetSectProps(name, ref a, ref as2, ref as3, ref j, ref i22, ref i33, ref s22, ref s33, ref z22, ref z33, ref r22, ref r33)) == 0 ? j : (double?)null;
+            });
+        }
+        catch (EtabsException ex) when (!ex.NoAnswer) { return null; }
     }
 
     /// <summary>The work on these rows, for at most the time given whatever the link itself allows for a call.</summary>

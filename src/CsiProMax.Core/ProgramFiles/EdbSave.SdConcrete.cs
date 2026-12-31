@@ -66,6 +66,13 @@ public static partial class EdbSave
         return SdShapes.Read(lines.Skip(1).ToList(), out why) is { } shapes ? (shapes, steel, W("DESIGNCHECK") == "DESIGN", number) : null;
     }
 
+    /// <summary>The sections whose torsion or shear values, when the Engine draws them, are close to ETABS's but not the same (docs/NOT-PROVEN.md): a turned
+    /// steel shape, an L of a size not seen, and the shapes made of parts. The Run has ETABS work them out itself (EtabsDesignAtRun).</summary>
+    public static List<string> WorkedOutClose(StructuralModel m) => [.. m.FrameSections.Where(f =>
+        f.Shape is "Filled Steel Tube" or "Filled Steel Pipe" or "Concrete Encasement Rectangle" or "Concrete Encasement Circle" or "Concrete Box" or "Concrete Pipe" or "Concrete Cross"
+            or "Steel Castellated" or "Steel Cellular" or "Precast I"
+        || SdDrawnShapes(m, f, out _) is { } drawn && !SdShapes.Seen(drawn.Shapes)).Select(f => f.Name)];
+
     static bool SdSameWords(List<string> a, List<string> b) => a.Count == b.Count && a.Zip(b).All(p => p.First == p.Second
         || E2kText.TryNumber(p.First, out var x) && E2kText.TryNumber(p.Second, out var y) && x == y);
 }

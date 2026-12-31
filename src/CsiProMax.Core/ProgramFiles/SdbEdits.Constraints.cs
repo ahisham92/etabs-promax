@@ -116,12 +116,15 @@ public sealed partial class SdbEdits
                     Count(l);
                 }
         }
+        // The winds and the user loads as SAP2000 26.3 leaves them after its own delete of the second of three diaphragms (Q11, 2026-12-31). It keeps the eccentricity
+        // of the one deleted and lists it under the next one, which then has two; here it goes with its diaphragm.
+        changed = false;
         foreach (var c in root.Field("LoadCases")?.Items ?? [])
             if (c.Field("HystereticDamping")?.Items?.FirstOrDefault() is { Kind: Kind.Raw, Items: { } lists } block)
             {
                 Out(lists, "EccDiaphragms", null);
                 if (lists.TrueForAll(l => l.Items is null)) { block.Bytes = (byte[])block.Bytes.Clone(); block.Bytes[63] = 0; block.Items = null; }
             }
-        if (changed) NotProven($"constraint {name} deleted while auto loads or response spectrum cases name it beside others, or one after it");
+        if (changed) NotProven($"constraint {name} deleted while response spectrum cases name it beside others, or one after it");
     }
 }
