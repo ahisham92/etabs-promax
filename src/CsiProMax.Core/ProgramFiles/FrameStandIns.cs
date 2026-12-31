@@ -5,9 +5,9 @@ using static CsiProMax.E2k.E2kText;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
-/// The frame section shapes of ETABS's list that no ETABS file we have holds (castellated, cellular, cover plates, joists, filled tube and pipe,
+/// The frame section shapes of ETABS's list the Engine writes in another section's place (castellated, cellular, cover plates, joists, filled tube and pipe,
 /// encased shapes, precast I, concrete cross, box and pipe, cold formed, buckling restrained brace, composite wall, steel plate). Until 2026-12-30 a
-/// save with one of them was refused. Their record's number is not known and a wrong one could stop ETABS opening the file, so the .EDB gets
+/// save with one of them was refused. A wrong record could stop ETABS opening the file, so the .EDB gets
 /// a section of the same name ETABS is known to read: drawn in Section Designer from the same parts where they can be drawn, else a General
 /// section with the same properties. The form's own values go into the file's Comments and Log (DesignKept), the Engine shows the shape again when it
 /// opens the file, and its Run puts the shape into ETABS through that shape's own table. Not proven on ETABS (docs/NOT-PROVEN.md). // ETABS itself
@@ -22,6 +22,14 @@ public static class FrameStandIns
         or "Steel Plate" or "Filled Steel Tube" or "Filled Steel Pipe" or "Concrete Encasement Rectangle" or "Concrete Encasement Circle" or "Concrete Cross" or "Concrete Box" or "Concrete Pipe"
         or "Cold Formed C" or "Cold Formed Z" or "Cold Formed Hat" or "Composite Shear Wall";
 
+    /// <summary>Whether a shape goes into this model's file that way: a composite column has its own record since 2026-12-31 (EdbEdits.CompositeShapes.cs), made from a concrete section
+    /// of the file, so only a file without one still gets the drawn parts.</summary>
+    internal static bool GoesIn(StructuralModel m, string shape) => Is(shape) && (EdbEdits.OwnShape(shape) == 0 || drawnComposites.TryGetValue(m, out _));
+
+    public static void Composites(StructuralModel m, bool ownRecords) { if (ownRecords) drawnComposites.Remove(m); else drawnComposites.AddOrUpdate(m, m); }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StructuralModel, object> drawnComposites = [];
+
     static string KeptTable(string shape) => FrameTableShapes.Table(shape) ?? TablePrefix + shape;
 
     static string? ShapeOf(string table) => table.StartsWith(TablePrefix, StringComparison.Ordinal) ? FrameTableShapes.All.Keys.FirstOrDefault(s => Is(s) && KeptTable(s) == table) : null;
@@ -32,9 +40,9 @@ public static class FrameStandIns
     public static bool HasOwnTable(string table) => ShapeOf(table) is { } shape && FrameTableShapes.Table(shape) is not null;
 
     /// <summary>The shapes' values as they are kept, a row for each section.</summary>
-    internal static IEnumerable<(string Table, string Name, Dictionary<string, string> Values)> Kept(StructuralModel m)
+    internal static IEnumerable<(string Table, string Name, Dictionary<string, string> Values)> Kept(StructuralModel m, bool fromText = false)
     {
-        foreach (var f in m.FrameSections.Where(f => Is(f.Shape)))
+        foreach (var f in m.FrameSections.Where(f => fromText ? Is(f.Shape) : GoesIn(m, f.Shape)))
         {
             var values = PropertyDefs.FrameExtras(f).Where(v => v.Value.Length > 0).ToDictionary(v => v.Key, v => v.Value);
             if (f.Material.Length > 0) values[Material] = f.Material;
@@ -145,7 +153,7 @@ public static class FrameStandIns
     /// <summary>What a save says of a step that writes one, so nobody takes the stand-in for the shape.</summary>
     internal static string Said(StructuralModel target, string edit)
     {
-        foreach (var f in target.FrameSections.Where(f => Is(f.Shape)))
+        foreach (var f in target.FrameSections.Where(f => GoesIn(target, f.Shape)))
             if (edit.Contains($"section {f.Name} ", StringComparison.Ordinal) || edit.Contains($"section {f.Name}:", StringComparison.Ordinal))
                 return $"{edit} (a {f.Shape}: the file gets a section of the same parts or properties, and {(FrameTableShapes.Table(f.Shape) is null ? "ETABS has no table for the shape itself" : "the Engine's Run puts the shape itself in")}; not proven)"; // ETABS itself
         return edit;

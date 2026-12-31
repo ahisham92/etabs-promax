@@ -205,21 +205,26 @@ static class EdbSdShapesTests
             }
         });
 
-        yield return ("edb section designer: the bars along each side are as many as ETABS counts (SDBAR)", () =>
+        yield return ("edb section designer: the bars along each side are as many as ETABS counts (SDBAR, SDN)", () =>
         {
             foreach (var (first, corners, bars) in new (string, string, int[])[]
             {
                 ("\"CONCRETE RECTANGULAR\" D 600 B 400 XC 0 YC 0", "", [2, 4, 2, 3]), ("\"WALL STRAIGHT\" B 1500 T 200 XC 0 YC 0", "", [12, 1, 10, 1]),
                 ("\"POLYGON\" NUMCORNERPTS 5", "-250 250|350 250|350 -250|0 -400|-250 -250", [1, 2, 3, 3, 2]),
+                // Drawn counter-clockwise (N03), and with bare sides and no corner bars (N05): ETABS's file has 15 and 8 bars of 4,477 and 2,174 mm2.
+                ("\"POLYGON\" NUMCORNERPTS 4", "-300 -200|300 -200|200 250|-300 200", [4, 2, 3, 2]), ("\"POLYGON\" NUMCORNERPTS 5 ", "-250 250|350 250|350 -250|0 -400|-250 -250", [0, 3, 5, 0, 0]),
             })
             {
-                string[] sizes = ["20", "16", "25", "12"];
+                string[] sizes = ["20", "16", "25", "12"], ends = ["16", "25", "12", "20", "16"];
+                var bare = bars[0] == 0;
                 var shape = SdShapes.Read(Lines(string.Join("\n", (string[])[$"SHAPE 1 MATERIAL \"C\" REBARMATERIAL \"R\" SHAPETYPE {first}",
                     .. corners.Split('|').Where(c => c.Length > 0).Select((c, i) => $"SHAPE 1 POLYCORNER {i + 1} X {c.Replace(" ", " Y ")}"),
-                    .. bars.Select((_, i) => $"SHAPE 1 EDGE {i + 1} EDGEBARSIZE \"{sizes[i % 4]}\" EDGEBARSPACING {110 + 10 * i} EDGEBARCOVER {41 + i}"),
-                    .. bars.Select((_, i) => $"SHAPE 1 CORNER {i + 1} CORNERBARSIZE \"16\""), "SHAPE 1 TIEBARSIZE \"10\""])), out var why);
+                    .. bars.Select((_, i) => bare && bars[i] == 0 ? $"SHAPE 1 EDGE {i + 1} EDGEBARNUMBER 0 EDGEBARCOVER 0"
+                        : bare ? $"SHAPE 1 EDGE {i + 1} EDGEBARSIZE \"{(i == 1 ? 16 : 20)}\" EDGEBARSPACING {(i == 1 ? 120 : 90)} EDGEBARCOVER {(i == 1 ? 42 : 45)}"
+                        : $"SHAPE 1 EDGE {i + 1} EDGEBARSIZE \"{sizes[i % 4]}\" EDGEBARSPACING {110 + 10 * i} EDGEBARCOVER {41 + i}"),
+                    .. bars.Select((_, i) => bare ? $"SHAPE 1 CORNER {i + 1} CORNERBARAREA 0" : $"SHAPE 1 CORNER {i + 1} CORNERBARSIZE \"{ends[i]}\""), "SHAPE 1 TIEBARSIZE \"10\""])), out var why);
                 Check(shape is not null, $"{first}: {why}");
-                var counts = SdShapes.OwnCounts(shape![0], n => double.Parse(n, System.Globalization.CultureInfo.InvariantCulture));
+                var counts = SdShapes.OwnCounts(shape![0], n => n.Length == 0 ? 0 : double.Parse(n, System.Globalization.CultureInfo.InvariantCulture));
                 Check(counts.SequenceEqual(bars), $"{first}: {string.Join(", ", counts)}");
             }
         });

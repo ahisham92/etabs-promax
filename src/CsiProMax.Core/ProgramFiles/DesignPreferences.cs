@@ -81,7 +81,7 @@ public static partial class EdbModel
     static readonly (string Kind, string Code)[] UnseenCodes =
     [
         ("steel", "Chinese 2010"), ("steel", "Chinese 2018"), ("steel", "SP 16.13330.2011"), ("concrete", "Chinese 2010"), ("composite", "CSA S16-09"), ("composite", "Chinese 2010"), ("composite", "Chinese 2018"),
-        ("composite", "KDS 14 31 80 : 2022"), ("shear_wall", "Chinese 2010"), ("shear_wall", "KDS 14 20 00:2022"), ("slab", "Chinese 2010"), ("slab", "Eurocode 2-2023"), ("joist", "SJI 100-2020"),
+        ("composite", "KDS 14 31 80 : 2022"), ("shear_wall", "Chinese 2010"), ("shear_wall", "KDS 14 20 00:2022"), ("slab", "Chinese 2010"), ("slab", "Eurocode 2-2023"),
     ];
     internal static bool Seen(string kind, string code) => !UnseenCodes.Contains((kind, code));
 
