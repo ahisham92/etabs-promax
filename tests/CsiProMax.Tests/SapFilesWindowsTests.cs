@@ -391,7 +391,7 @@ static class SapFilesWindowsTests
             }
             finally { folder.Delete(true); }
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            var form = html[html.IndexOf("function sapReportWriter()", StringComparison.Ordinal)..html.IndexOf("async function sapCreateReport", StringComparison.Ordinal)];
+            var form = html[html.IndexOf("function sapFormatForm(", StringComparison.Ordinal)..html.IndexOf("async function sapCreateReport", StringComparison.Ordinal)];
             // The words of SAP2000 26.3's own forms, as pictured (2026-12-23).
             foreach (var w in new[] { "Create Custom Report", "Select the Current Table Source:", "Create New Tables Using Current Model", "Existing XML File", "Existing Access File", "Existing Excel File", "Existing Text File", "List of Tables in Current Table Source",
                 "Add Selected DB Table(s) To Report", "Page Break", "Blank Line(s)", "After Selected Item", "At End of List", "Report Setup", "Apply Formats", "Save Formats", "Default Formats", "Clear Filters Only", "Clear Sorts Only", "Show Table",

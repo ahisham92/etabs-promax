@@ -1039,6 +1039,7 @@ foreach (var (name, body) in SdbDesignTests.All()) Test(name, body);
 foreach (var (name, body) in SapMoreDefinitionsTests.All()) Test(name, body);
 foreach (var (name, body) in SdbCommandFixTests.All()) Test(name, body);
 foreach (var (name, body) in SapSuperTTests.All()) Test(name, body);
+foreach (var (name, body) in SapTableFormatTests.All()) Test(name, body);
 foreach (var (name, body) in SdbSilentDropTests.All()) Test(name, body);
 foreach (var (name, body) in DesktopMcpTests.All()) Test(name, body);
 foreach (var (name, body) in CsiFieldStepsTests.All()) Test(name, body);

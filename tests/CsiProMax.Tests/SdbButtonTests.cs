@@ -345,7 +345,7 @@ static class SdbButtonTests
         if (bad.Count > 0) throw new Exception($"{bad.Count} of {rows.Count} commands refused: " + string.Join("; ", bad.Take(8).Select(r => r.Tool + ": " + r.Detail)));
     }
 
-    static readonly string[] Exports = ["export_e2k", "export_tables_file", "export_tables_excel", "write_export_file", "write_picture_file", "write_report_file", "export_pack", "save_model_s2k", "save_safe_file", "save_model_settings"];
+    static readonly string[] Exports = ["export_e2k", "export_tables_file", "export_tables_excel", "write_export_file", "write_picture_file", "write_report_file", "export_pack", "save_model_s2k", "save_safe_file", "save_model_settings", "save_table_formats"];
 
     static readonly Dictionary<string, (OfflineEtabs Engine, string Work)> Opened = new();
 
