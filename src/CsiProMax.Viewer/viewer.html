@@ -1569,6 +1569,7 @@ function buildDesignView() {
   if (res.mode !== "design") return;
   const fam = design.find(f => f.key === res.dfam); if (!fam) return;
   if (res.dshow && res.dshow.startsWith("in:")) return buildDesignInput(fam, res.dshow.slice(3));
+  if (res.dshow && res.dshow.startsWith("etg:")) return etgDesignView(fam, res.dshow.slice(4));
   const shows = designShows(fam), show = shows.find(s => s.id === res.dshow) || (res.dshow && res.dshow.startsWith("field:") ? {id: res.dshow, name: res.dshow.slice(6), a: res.dshow.slice(6), ratio: (fam.fields.find(f => f.name === res.dshow.slice(6)) || {}).ratio, area: areaField(res.dshow.slice(6))} : shows[0]);
   if (!show) return;
   const rf = new Set(fam.fields.filter(f => f.ratio).map(f => f.name));
@@ -1653,6 +1654,7 @@ function designColour(v) {
   return b[Math.max(0, Math.min(b.length - 1, Math.floor(f * b.length - 1e-9)))];
 }
 function drawDesign(p, g, to, T) {
+  if (dview && dview.strips) etgDrawStrips(p, g, to, T);
   if (!dview || !dview.labels.length) return;
   g.font = "10.5px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
   const taken = [];
@@ -3366,6 +3368,7 @@ function overlay(p, g, M, T, w, h) {
     g.fillStyle = "#f0a020"; g.fill(); g.strokeStyle = "#7a4a00"; g.lineWidth = 1; g.stroke();
   }
   if ((res.mode === "contour" || res.mode === "shell") && contour) { const nb = bandSet().length, step = (contour.hi - contour.lo) / nb, dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(Math.abs(step) || 1)) + 1)); hScale(g, T, w, h, contour.title + " · " + res.case, bandSet(), k => (contour.lo + step * k).toFixed(dec)); }
+  else if (dview && (dview.strips || /^etg:(mat|sec)$/.test(dview.show.id))) { }
   else if (dview && dview.show.ratio) hScale(g, T, w, h, dview.title, ratioCols, k => ["0.00", "0.50", "0.70", "0.90", "1.00", ">1"][k]);
   else if (dview) { const nb = bandSet().length, step = (dview.hi - dview.lo) / nb; hScale(g, T, w, h, dview.title, bandSet(), k => dview.hi <= dview.lo && k ? undefined : dview.k !== 1 ? String(Math.round((dview.lo + step * k) * dview.k)) : fmt(dview.lo + step * k)); }
   else if ($("colour").value === "ratio" && ratio.size) hScale(g, T, w, h, "Design ratio (demand / capacity)", ratioCols, k => ["0.00", "0.50", "0.70", "0.90", "1.00", ">1"][k]);
@@ -3654,7 +3657,7 @@ function ddMenu(btn, items) {
 // Draw Floor/Wall, nothing with Draw Reference Planes (pictures of 2026-11-28 and 2026-12-23; the others have no picture).
 const drawModeName = () => program !== "etabs" ? "" : tool === "d:beam" ? "\u00a0 Line Draw Mode" : tool === "d:floor" ? "\u00a0 Area Draw Mode" : "";
 function paneTitle(p) {
-  const what = res.mode === "design" && dview ? "Design: " + dview.title : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? `Shell ${res.comp} (${res.case})` : res.mode === "values" && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
+  const what = res.mode === "design" && dview ? (dview.own ? "" : "Design: ") + dview.title : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.case === etgShellCase ? `${res.comp} (${res.case})` : `Shell ${res.comp} (${res.case})`) : res.mode === "values" && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
   let t;
   if (p.mode === "plan") { const z = elevationOf(p.story); t = program === "sap2000" ? "X-Y Plane @ Z=" + (z === null ? "" : num(L(z))) + (lu() ? " [" + lu() + "]" : "") : "Plan View - " + (p.story || "no stories") + (z === null ? "" : " - Z = " + num(L(z)) + (lu() ? " (" + lu() + ")" : "")); }
   else if (p.mode === "elev") t = program === "sap2000" && p.line && !gridsGuessed && (p.line.dir === "X" || p.line.dir === "Y") ? (p.line.dir === "X" ? "Y-Z Plane @ X=" : "X-Z Plane @ Y=") + num(L(p.line.at)) + (lu() ? " [" + lu() + "]" : "") : "Elevation View - " + (p.line ? p.line.label + (gridsGuessed ? " (column line)" : "") : "whole model");
@@ -8442,31 +8445,37 @@ const etgFam = {steel: "steel", concrete: "concrete", composite: "composite", co
 const etgHas = fam => (typeof design !== "undefined" ? design : []).some(f => f.key === fam || (fam === "pier" && f.key === "spandrel"));
 function etgDesignMenu() {
   const fr = hmSelected("f").length > 0, live = !!window.cpmLive, ran = !!engine.res;
+  // A design of frames is grey but for its preferences while the model has no frame it designs (03, 04 and 05 against Composite-Beam-submenu,
+  // Composite-Column-submenu and Steel-Joist-submenu, 2026-12-31): by the section's shape and material, a steel beam as composite too once a deck is used.
+  const defs = hm.defs, secOf = new Map(((defs || {}).frame_sections || []).map(s => [s.name, s])), matOf = new Map(((defs || {}).materials || []).map(m => [m.name, m.type || ""])), decks = ((defs || {}).shell_sections || []).some(s => s.kind === "deck" && s.used);
+  const mine = new Set(); if (defs) for (const f of frames) { const s = secOf.get(f.section); if (!s) continue; const shape = String(s.shape || ""), mat = matOf.get(s.material) || "";
+    if (/joist|^\d+(K|KCS|LH|DLH|SLH|LJ|G|VG|BG)\d/i.test(shape)) mine.add("joist"); else if (/encased|filled|^Shape(27|28|29)$/i.test(shape)) mine.add("composite_column"); else if (/^concrete/i.test(mat)) mine.add("concrete"); else { mine.add("steel"); if (decks && f.kind === "beam") mine.add("composite"); } }
   const frameSub = (kind, keys, extra) => {
+    const no = !!defs && frames.length > 0 && !mine.has(kind) && !["steel", "concrete"].includes(kind);
     const fam = etgFam[kind], has = etgHas(fam), a = s => "m:etg:" + s + ":" + kind, [run, info] = keys || [];
     return [["View/Revise Preferences...", a("pref")], 0,
-      ["View/Revise Overwrites...", "m:over:" + kind, "", !fr], ...(extra.bracing ? [["Lateral Bracing...", a("bracing"), "", !fr]] : []), 0,
-      ["Select Design Groups...", a("groups")], ["Select Design Combinations...", a("combos")], 0,
-      ["Start Design/Check", "eng:design", run || "", !live || !ran], ["Interactive Design", a("interactive"), "", !has], 0,
-      ...(extra.beam ? [["Display Beam Design...", a("beam"), "", !has]] : []), ["Display Design Info...", a("info"), info || "", !has && kind !== "steel" && kind !== "concrete"], 0, // ETABS 23.2 opens it before any steel or concrete design (Design/01, 02)
-      ...(extra.noNull ? [] : [["Make Auto Select Section Null...", a("null"), "", !has]]), ["Change Design Section...", a("change"), "", !has],
+      ["View/Revise Overwrites...", "m:over:" + kind, "", !fr || no], ...(extra.bracing ? [["Lateral Bracing...", a("bracing"), "", !fr || no]] : []), 0,
+      ["Select Design Groups...", a("groups"), "", no], ["Select Design Combinations...", a("combos"), "", no], 0,
+      ["Start Design/Check", "eng:design", run || "", !live || !ran || no], ["Interactive Design", a("interactive"), "", !has], 0,
+      ...(extra.beam ? [["Display Beam Design...", a("beam"), "", !has]] : []), ["Display Design Info...", a("info"), info || "", !has && (no || kind === "joist")], 0, // ETABS 23.2 opens it before any design, joists aside (Design/01, 02, Composite-Column-submenu)
+      ...(extra.noNull ? [] : [["Make Auto Select Section Null...", a("null"), "", !has]]), ["Change Design Section...", a("change"), "", !has && (!fr || no)],
       ...(extra.copy ? [["Copy Design...", a("copy"), "", !has], ["Paste Design...", a("paste"), "", !has]] : []),
       [extra.To ? "Reset Design Section To Last Analysis" : "Reset Design Section to Last Analysis", a("reset"), "", !has], 0,
       ["Verify Analysis vs Design Section...", a("verify"), "", !has], ["Verify All Members Passed...", a("passed"), "", !has], 0,
-      ["Reset All Overwrites...", a("resetOver")], ["Delete Design Results...", a("delete"), "", !has]];
+      ["Reset All Overwrites...", a("resetOver"), "", no || (kind === "joist" && !has)], ["Delete Design Results...", a("delete"), "", !has]];
   };
   const wall = (() => {
     const has = etgHas("pier"), a = s => "m:etg:" + s + ":shear_wall";
-    // As pictured (Design 06, 08): with no walls only View/Revise Preferences is on; with walls but no pier labels the two
-    // Overwrites are on too; pier sections, combinations, design and Reset All Overwrites wait for piers.
+    // As pictured (Design 06, 08): with no walls only View/Revise Preferences is on; with piers in the model its
+    // sections, combinations, Display and Reset All Overwrites too; Assign and the two Overwrites wait for a wall picked (Shear-Wall-submenu, Assign-Pier-Sections-submenu, 2026-12-31).
     const ass = typeof assign !== "undefined" ? assign : {f: {}, a: {}}, walls = (typeof areas !== "undefined" ? areas : []).some(x => x.kind === "wall");
     const piers = walls && [...Object.values(ass.a || {}), ...Object.values(ass.f || {})].some(x => x && x.pier);
     return [["View/Revise Preferences...", a("pref")], 0, ["Define General Pier Sections...", "m:etg:pierSections:shear_wall", "", !piers],
-      ["Assign Pier Sections...", [["Simplified C & T Design", "m:etg:pierSimple:shear_wall", "", !hmSelected("a").length], ["Uniform Reinforcing...", "m:etg:pierUniform:shear_wall", "", !hmSelected("a").length], ["General Reinforcing...", "m:etg:pierGeneral:shear_wall", "", !hmSelected("a").length]], "", !piers], 0,
-      ["View/Revise Pier Overwrites...", a("pierOver"), "", !walls], ["View/Revise Spandrel Overwrites...", a("spandrelOver"), "", !walls], 0,
+      ["Assign Pier Sections...", [["Simplified C & T Design", "m:etg:pierSimple:shear_wall", "", !hmSelected("a").length], ["Uniform Reinforcing...", "m:etg:pierUniform:shear_wall", "", !hmSelected("a").length], ["General Reinforcing...", "m:etg:pierGeneral:shear_wall", "", !hmSelected("a").length]], "", !piers || !(fr || hmSelected("a").length)], 0,
+      ["View/Revise Pier Overwrites...", a("pierOver"), "", !piers || !(fr || hmSelected("a").length)], ["View/Revise Spandrel Overwrites...", a("spandrelOver"), "", !piers || !(fr || hmSelected("a").length)], 0,
       ["Select Design Combinations...", a("combos"), "", !piers], 0,
       ["Start Design/Check", "eng:design", "Shift+F10", !live || !ran], ["Interactive Design", a("interactive"), "", !has], 0,
-      ["Display Design Info...", a("info"), "Shift+Ctrl+F10", !has], 0, ["Make Auto Select Section Null...", a("null"), "", !has], 0,
+      ["Display Design Info...", a("info"), "Shift+Ctrl+F10", !piers], 0, ["Make Auto Select Section Null...", a("null"), "", !has], 0,
       ["Verify Analysis vs Design Section...", a("verify"), "", !has], 0, ["Reset All Overwrites...", a("resetOver"), "", !piers], ["Delete Design Results...", a("delete"), "", !has]];
   })();
   // Concrete Slab Design as ETABS 23.2 Ultimate draws it (Design/menu-concrete-slab-design, 2026-12-14): Punching Check
@@ -8479,7 +8488,7 @@ function etgDesignMenu() {
     ["Select Design Combinations...", "m:etg:combos:slab"], 0,
     ["Select Stories for Design...", "m:etg:stories:slab"],
     ["Start Design", "eng:design", "", !live || !ran], 0,
-    ["Display Flexural Design ...", "m:etg:info:slab", "", !flex], ["Display Punching Check", "m:etg:info:punching", "", !etgHas("punching")], ["Display Crack Widths ...", "m:etg:crack:slab", "", !flex], 0,
+    ["Display Flexural Design ...", "m:etg:info:slab", "", !flex], ["Display Punching Check", "m:etg:info:punching", "", !etgHas("punching")], ["Display Crack Widths ...", "m:etg:crack:slab", "", !flex && !ran], 0,
     ["Reset All Flexural Design Overwrites...", [["Finite Element Based...", "m:etg:resetOver:slab"], ["Strip Based...", "m:etg:resetStrips:slab"]]],
     ["Reset All Punching Overwrites...", "m:etg:resetPunching:slab"], 0, ["Delete Design Results...", "m:etg:delete:slab", "", !slabHas]];
   // Concrete Shell Design as ETABS Ultimate 23.2 draws it (Ahmed's PC, 2026-12-30). Define Design Requests waits for a save that
@@ -8880,6 +8889,152 @@ async function etgWallOverwrites(pier, d) {
       const j = await hmRun("define_table_rows", {table, name: l, rows: rows.filter(r => Object.keys(r).some(k => k !== key && k !== "Story" && r[k]))}, true); if (!j.ok) { formError(x, j.error); return false; } }
     hmSay(`Overwrites of ${labels.length} ${K}${labels.length === 1 ? "" : "s"} set.`); return true;
   }});
+}
+// ---- Display Design Info of walls, slabs and shells, and Display Crack Widths, as pictured (Design/Shear-Wall-Display, Slab-Design-finite-element,
+// Slab-Design-strip-based, Shell-Design-Results, Crack-Width and their lists, 2026-12-31). Every value shown is one of the design tables of the run;
+// what ETABS keeps out of its tables is said, not worked out. // ETABS itself
+const etgOptIn = '<style>.etgR label{display:block;margin:5px 0}.etgR label.off,.etgR .off{color:#999}.etgR input[type=text],.etgR input:not([type]){width:100%;box-sizing:border-box}</style>';
+const etgWallOut = [["Pier Longitudinal Reinforcing", "pier", ["long", "pmm"]], ["Pier Reinforcing Ratios", "pier", ["pct"]], ["Pier D/C Ratios", "pier", ["dc"]], ["Pier Shear Reinforcing", "pier", ["shear"]], ["Pier Edge/Boundary Zones Widths", "pier", ["bs", "be"]],
+  ["Spandrel Longitudinal Reinforcing", "spandrel", ["long"]], ["Spandrel Shear Reinforcing", "spandrel", ["shear"]], ["Spandrel Diagonal Shear Reinforcing", "spandrel", ["dg"]], ["Identify P-M Failure", "pier", "fail:pm"], ["Identify Shear Failure", "pier", "fail:shear"], ["Identify All Failures", "pier", "fail:all"],
+  ["Composite Wall - Pier D/C Ratios", "pier", ["dc"], /composite/i], ["Composite Wall - Spandrel D/C Ratios", "spandrel", ["dc"], /composite/i]];
+const etgWallIn = [["Materials", "pier", "etg:mat"], ["Pier Section Information", "pier", "etg:sec"]];
+function etgWallDisplay() {
+  const S = res.etgW || {kind: "out", out: 0, inp: 0}, grey = '<input class="grey" readonly style="width:100%;box-sizing:border-box">';
+  const go = d => {
+    const kind = q(d, "[name=wdK]:checked").value, i = kind === "out" ? q(d, "#wdO").selectedIndex : q(d, "#wdI").selectedIndex, [name, key, ids, only] = (kind === "out" ? etgWallOut : etgWallIn)[i]; res.etgW = {kind, out: kind === "out" ? i : S.out, inp: kind === "in" ? i : S.inp};
+    const fam = design.find(f => f.key === key); if (!fam || only && !fam.tables.some(t => only.test(t))) return etgNone(`${name}: the results hold no ${only ? "composite wall" : key} design. Run the analysis and the design first.`);
+    let id = ids; if (Array.isArray(ids)) { const have = designShows(fam).filter(x => ids.includes(x.id)); id = (ids.map(k => have.find(x => x.id === k)).find(Boolean) || {}).id; }
+    if (!id) return etgNone(name === "Pier Longitudinal Reinforcing" && designShows(fam).some(x => x.id === "pct") ? "The design table of these piers gives their reinforcing as a percentage only: pick Pier Reinforcing Ratios." : `${name}: the design tables of the run give no such value for this model.`);
+    showDesign(key, String(id).startsWith("fail:") ? "etg:" + id : id); res.dvalues = true; if (dview) dview.name = name; panes.forEach(p => p.diagSig = null); draw();
+  };
+  const d = dialog("Display Shear Wall Design Results", `<div style="display:grid;grid-template-columns:auto 230px;gap:9px 12px;align-items:center;padding:14px 12px"><label><input type="radio" name="wdK" value="out" ${S.kind === "out" ? "checked" : ""}> Design Output</label><span id="wdOw"></span><label><input type="radio" name="wdK" value="in" ${S.kind === "in" ? "checked" : ""}> Design Input</label><span id="wdIw"></span></div>`,
+    [["OK", go], ["Close"], ["Apply", x => { go(x); return false; }]], {width: 390, float: true});
+  const paint = () => { const out = q(d, "[name=wdK]:checked").value === "out"; q(d, "#wdOw").innerHTML = out ? `<select id="wdO" style="width:100%">${opts(etgWallOut.map(x => x[0]), etgWallOut[S.out][0])}</select>` : grey; q(d, "#wdIw").innerHTML = out ? grey : `<select id="wdI" style="width:100%">${opts(etgWallIn.map(x => x[0]), etgWallIn[S.inp][0])}</select>`; };
+  d.querySelectorAll("[name=wdK]").forEach(x => x.onchange = paint); paint();
+  return d;
+}
+const etgNone = t => { hmSay(t, true); return false; };
+// The views of their own these forms show: members that fail, a pier's material and section, and a slab's strips.
+function etgDesignView(fam, what) {
+  const byObj = new Map(), labels = [], mid = it => { const pts = it.objs.flatMap(o => o.type === "f" ? [o.a, o.b] : o.pts); return [0, 1, 2].map(i => pts.reduce((m, k) => m + k[i], 0) / pts.length); };
+  if (what === "strips") return etgStripView(fam);
+  if (what.startsWith("fail:")) {
+    const fails = it => { const words = it.rows.flatMap(r => r.fields.map((f, i) => /msg|status/i.test(f) ? String(r.raw[i] ?? "") : "")).filter(x => x && !/^no message/i.test(x)).join(" "), dc = it.ratio !== undefined && it.ratio > 1, vr = it.rows.some(r => r.vals.Vratio > 1);
+      const shear = vr || /shear/i.test(words), pm = dc && !(it.ratioField && /^v/i.test(it.ratioField)) || /p-?m|flexur|interaction|o\/s/i.test(words); return what === "fail:pm" ? pm : what === "fail:shear" ? shear : pm || shear || dc; };
+    for (const f of what === "fail:all" ? design.filter(x => x.key === "pier" || x.key === "spandrel") : [fam]) for (const it of f.list) { if (!it.objs.length) continue; const bad = fails(it); for (const o of it.objs) byObj.set(o.id, bad ? 2 : 0); if (bad) labels.push({at: mid(it), text: "O/S", dy: 0, objs: it.objs, v: 2, over: true}); }
+    const name = {"fail:pm": "Identify P-M Failure", "fail:shear": "Identify Shear Failure", "fail:all": "Identify All Failures"}[what];
+    dview = {fam, show: {id: "etg:" + what, name, ratio: true}, byObj, labels, lo: 0, hi: 1, k: 1, suffix: "", own: true, title: name}; if (!labels.length) hmSay(`${name}: no wall fails in the design tables of this run.`); return;
+  }
+  const secs = new Map((((hm.defs || {}).shell_sections) || []).map(x => [x.name, x]));
+  for (const it of fam.list) { if (!it.objs.length) continue; const val = k => { for (const r of it.rows) { const i = r.fields.findIndex(f => norm(f) === k); if (i >= 0 && r.raw[i]) return String(r.raw[i]); } return ""; };
+    const text = what === "mat" ? (secs.get(it.objs[0].section) || {}).material || "" : [val("piersec") || val("designtype"), val("edgebar") && `${val("edgebar")}@${fmt(+val("barspacing") || 0)}`, val("endbar") && "End " + val("endbar")].filter(Boolean).join("  "); if (!text) continue;
+    for (const o of it.objs) byObj.set(o.id, NaN); labels.push({at: mid(it), text, dy: 0, objs: it.objs}); }
+  dview = {fam, show: {id: "etg:" + what, name: what, a: what}, byObj, labels, lo: 0, hi: 1, k: 1, suffix: "", own: true, title: what === "mat" ? "Pier Materials" : "Pier Section Information"};
+}
+// Slab Design: the strips' reinforcing at their stations, from "Concrete Slab Design - Flexure and Shear Data".
+const etgAreaU = () => { const l = hmU().l; return l === "mm" ? [1e3, "mm²/m", 1, "mm²"] : l === "m" ? [1e6, "mm²/m", 1e6, "mm²"] : l === "cm" ? [1e2, "cm²/m", 1, "cm²"] : l === "in" ? [12, "in²/ft", 1, "in²"] : [144, "in²/ft", 144, "in²"]; };
+function etgSlabDisplay() {
+  const fam = design.find(f => f.key === "slab"), S = res.etgS || {basis: "fe", type: "flex", min: false, range: [0, 0], avg: "obj", dir: "1t", above: "none", layers: {}, top: true, bot: true, fill: true, vals: true, show: "int", env: true, sf: 1, ext: true}, A = etgAreaU();
+  const layers = new Set((fam ? fam.list : []).filter(i => i.key.startsWith("strip:")).map(i => i.key.split("|")[2] || "A")), rad = (n, v, now, t, off) => `<label class="${off ? "off" : ""}"><input type="radio" name="${n}" value="${v}" ${v === now ? "checked" : ""} ${off ? "disabled" : ""}> ${t}</label>`, chk = (id, on, t, off) => `<label class="${off ? "off" : ""}"><input type="checkbox" id="${id}" ${on ? "checked" : ""} ${off ? "disabled" : ""}> ${t}</label>`;
+  const d = dialog("Slab Design", '<div class="etgR"></div>', [["OK", x => go(x)], ["Close"], ["Apply", x => { go(x); return false; }]], {width: 640, float: true}); let bars = [], groups = null;
+  const typical = () => { const on = S.above === "typ", bs = S.typ !== "area", o = on ? "" : "disabled", box = (id, v) => on ? bs ? `<select id="${id}">${opts(bars.map(b => b.name), v)}</select>` : `<input id="${id}" value="${esc(v || "")}">` : '<input class="grey" readonly>';
+    return `<fieldset><legend class="${on ? "" : "off"}">Typical Uniform Reinforcing</legend><div style="padding-left:24px">${rad("sdT", "size", bs ? "size" : "area", "Define by Bar Size and Bar Spacing", !on)}${rad("sdT", "area", bs ? "size" : "area", "Define by Bar Area and Bar Spacing", !on)}</div>
+      <div class="${on ? "" : "off"}" style="display:grid;grid-template-columns:74px 1fr 80px;gap:6px 8px;align-items:center;padding:4px 8px 4px 24px"><span></span><span style="text-align:center">${bs ? "Bar Size" : "Bar Area"}</span><span>Spacing (${esc(hmU().l)})</span><span>Top</span>${box("sdT1", S.t1)}<input id="sdT2" ${o} class="${on ? "" : "grey"}" value="${on ? S.t2 || "" : ""}"><span>Bottom</span>${box("sdB1", S.b1)}<input id="sdB2" ${o} class="${on ? "" : "grey"}" value="${on ? S.b2 || "" : ""}"></div></fieldset>`; };
+  const above = () => `<fieldset><legend>Show Rebar Above Specified Value</legend>${rad("sdA", "none", S.above, "None")}${rad("sdA", "typ", S.above, "Typical Uniform Reinforcing Specified Below")}${rad("sdA", "obj", S.above, "Reinforcing Specified in Slab Rebar Objects")}</fieldset>`;
+  const head = () => `<fieldset><legend>Choose Display Type</legend><div style="display:grid;grid-template-columns:86px 1fr;gap:6px;align-items:center"><span>Design Basis</span><select id="sdB">${opts([["fe", "Finite Element Based"], ["strip", "Strip Based"]], S.basis)}</select><span>Display Type</span><select id="sdD">${opts(S.basis === "fe" ? [["flex", "Enveloping Flexural Reinforcement"]] : [["flex", "Enveloping Flexural Reinforcement"], ["shear", "Shear Reinforcement"]], S.type)}</select></div>${chk("sdMin", S.min, "Impose Minimum Reinforcing")}</fieldset>`;
+  const fe = () => `<div>${head()}<fieldset><legend>Contour Range</legend><div style="display:grid;grid-template-columns:140px 1fr 48px;gap:6px;align-items:center"><span>Minimum</span><input id="sdLo" value="${S.range[0]}"><span>${A[1]}</span><span>Maximum</span><input id="sdHi" value="${S.range[1]}"><span>${A[1]}</span></div></fieldset>
+      <fieldset style="flex:1"><legend>Contour Averaging at Nodes</legend>${rad("sdV", "none", S.avg, "None")}${rad("sdV", "obj", S.avg, "by Objects")}<div style="display:flex;justify-content:space-between;align-items:center">${rad("sdV", "grp", S.avg, "by Selected Groups")}<button type="button" id="sdG" style="width:86px">Set Groups...</button></div></fieldset></div>
+    <div><fieldset><legend>Reinforcing Direction and Location</legend>${[["1t", "Direction 1 &nbsp;- &nbsp;Top Rebar"], ["1b", "Direction 1 &nbsp;- &nbsp;Bottom Rebar"], ["2t", "Direction 2 &nbsp;- &nbsp;Top Rebar"], ["2b", "Direction 2 &nbsp;- &nbsp;Bottom Rebar"]].map(([v, t]) => rad("sdR", v, S.dir, t)).join("")}</fieldset>${above()}${typical()}
+      <fieldset><legend>Rebar Averaging At Peaks</legend>${chk("sdPk", S.peak, "Average At Peaks")}<div style="display:grid;grid-template-columns:1fr 90px;align-items:center;padding-left:18px">${chk("sdPw", true, `Max. Averaging Width &nbsp;(m)`, !S.peak)}<input id="sdPv" ${S.peak ? "" : 'readonly class="grey"'} value="${S.peak ? S.pw || "" : ""}"></div></fieldset></div>`;
+  const strip = () => `<div>${head()}<fieldset><legend>Rebar Location Shown</legend>${chk("sdTop", S.top, "Show Top Rebar")}${chk("sdBot", S.bot, "Show Bottom Rebar")}</fieldset>
+      <fieldset><legend>Reinforcing Display Type</legend>${rad("sdN", "int", S.show, "Show Rebar Intensity (Area/Unit Width)")}${rad("sdN", "tot", S.show, "Show Total Rebar Area for Strip")}${rad("sdN", "num", S.show, "Show Number of Bars of Size:")}<div class="${S.show === "num" ? "" : "off"}" style="display:grid;grid-template-columns:1fr 110px;gap:6px;align-items:center;padding:2px 8px 2px 24px"><span></span><span style="text-align:center">Bar Size</span><span>Top</span>${S.show === "num" ? `<select id="sdN1">${opts(bars.map(b => b.name), S.n1)}</select>` : '<input class="grey" readonly>'}<span>Bottom</span>${S.show === "num" ? `<select id="sdN2">${opts(bars.map(b => b.name), S.n2)}</select>` : '<input class="grey" readonly>'}</div></fieldset>
+      <fieldset><legend>Reinforcing Diagram</legend>${chk("sdE", S.env, "Show Reinforcing Envelope Diagram")}<div style="display:grid;grid-template-columns:1fr 86px;align-items:center;padding-left:26px"><span>Scale Factor</span><input id="sdF" value="${S.sf}"></div>${chk("sdX", S.ext, "Show Reinforcing Extent")}</fieldset></div>
+    <div><fieldset><legend>Choose Strip Direction</legend>${["A", "B", "Other"].map(l => chk("sdL" + l, layers.has(l) && S.layers[l] !== false && (S.layers[l] || l === [...layers][0]), "Layer " + l, !layers.has(l))).join("")}</fieldset>
+      <fieldset><legend>Display Options</legend>${chk("sdFi", S.fill, "Fill Diagram")}${chk("sdVa", S.vals, "Show Values at Controlling Stations on Diagram")}</fieldset>${above()}${typical()}</div>`;
+  const keep = () => { const g = (id, k) => { const e = d.querySelector(id); if (e) S[k] = e.type === "checkbox" ? e.checked : e.value; }, r = (n, k) => { const e = d.querySelector(`[name=${n}]:checked`); if (e) S[k] = e.value; };
+    g("#sdMin", "min"); g("#sdTop", "top"); g("#sdBot", "bot"); g("#sdE", "env"); g("#sdX", "ext"); g("#sdFi", "fill"); g("#sdVa", "vals"); g("#sdN1", "n1"); g("#sdN2", "n2"); g("#sdPk", "peak"); g("#sdPv", "pw"); g("#sdD", "type"); g("#sdT1", "t1"); g("#sdT2", "t2"); g("#sdB1", "b1"); g("#sdB2", "b2");
+    r("sdV", "avg"); r("sdR", "dir"); r("sdA", "above"); r("sdN", "show"); r("sdT", "typ"); if (d.querySelector("#sdF")) S.sf = Number(q(d, "#sdF").value) || 1; if (d.querySelector("#sdLo")) S.range = [Number(q(d, "#sdLo").value) || 0, Number(q(d, "#sdHi").value) || 0]; for (const l of ["A", "B", "Other"]) { const e = d.querySelector("#sdL" + l); if (e && !e.disabled) S.layers[l] = e.checked; } };
+  const paint = () => { q(d, ".etgR").innerHTML = etgOptIn + `<div style="display:grid;grid-template-columns:1fr 1.05fr;gap:10px">${S.basis === "fe" ? fe() : strip()}</div>`; q(d, ".etgR").querySelectorAll(":scope>div>div").forEach(x => { x.style.cssText = "display:flex;flex-direction:column"; });
+    q(d, "#sdB").onchange = () => { keep(); S.basis = q(d, "#sdB").value; if (S.basis === "fe") S.type = "flex"; paint(); }; d.querySelectorAll("[name=sdA],[name=sdT],[name=sdN],#sdPk").forEach(x => x.onchange = () => { keep(); paint(); }); if (d.querySelector("#sdG")) q(d, "#sdG").onclick = () => etrSelectGroups(); };
+  const go = x => { keep(); S.basis = q(x, "#sdB").value; res.etgS = S;
+    if (S.basis === "fe") return etgNone("The program gives finite element based slab reinforcing in its own window only, not in its tables: open this model there to see it. Strip Based shows the strips' reinforcing here.");
+    if (!fam || !fam.list.some(i => i.key.startsWith("strip:"))) return etgNone("The results hold no strip based slab design. Draw design strips, then run the analysis and Start Design.");
+    if (S.above === "obj") return etgNone("Reinforcing in slab rebar objects is not in the design table: pick None or Typical Uniform Reinforcing.");
+    S.bars = bars; showDesign("slab", "etg:strips"); };
+  hmRun("definition_data", {}, true).then(j => { bars = (j.result || {}).rebar_sizes || []; paint(); }); paint();
+  return d;
+}
+function etgStripView(fam) {
+  const S = res.etgS || {}, A = etgAreaU(), bar = n => (S.bars || []).find(b => b.name === n) || {}, labels = [], strips = [], shear = S.type === "shear"; let hi = 0;
+  const typ = side => { if (S.above !== "typ") return 0; const [n, sp] = side === "t" ? [S.t1, S.t2] : [S.b1, S.b2], a = S.typ === "area" ? +n : +bar(n).area; return a > 0 && +sp > 0 ? a / +sp : 0; };
+  const say = (v, n) => S.show === "num" ? String(Math.ceil(v / (+bar(n).area || Infinity) - 1e-9)) : String(+(v * (S.show === "int" ? A[0] : A[2])).toFixed(A[1].startsWith("mm") ? 0 : 3));
+  for (const it of fam.list) { if (!it.key.startsWith("strip:")) continue; const layer = it.key.split("|")[2] || "A"; if (S.layers && S.layers[layer] === false) continue;
+    const rows = it.rows.filter(r => r.at), one = side => rows.map(r => { const w = r.vals.ConcWidth || 0; let v = shear ? r.vals.VArea || 0 : Math.max(r.vals[side === "t" ? "FTopArea" : "FBotArea"] || 0, S.min ? r.vals[side === "t" ? "FTopAMin" : "FBotAMin"] || 0 : 0); v = Math.max(0, v - typ(side) * w); return S.show === "int" && !shear ? (w > 0 ? v / w : 0) : v; });
+    const t = S.top || shear ? one("t") : null, b = S.bot && !shear ? one("b") : null; hi = Math.max(hi, ...(t || [0]), ...(b || [0])); if (rows.length > 1) strips.push({at: rows.map(r => r.at), t, b});
+    if (S.vals) for (const [v, n, dy] of [[t, S.n1, -1], [b, S.n2, 1]]) { if (!v) continue; let k = 0; v.forEach((x, i) => { if (x > v[k]) k = i; }); if (v[k] > 0) labels.push({at: rows[k].at, pt: true, text: shear ? fmt(v[k]) : say(v[k], n), dy, objs: [], v: v[k], side: dy, strip: strips.length - 1, i: k}); } }
+  const names = [...new Set(fam.list.filter(i => i.key.startsWith("strip:")).map(i => i.key.split("|")[2] || "A"))].filter(l => !S.layers || S.layers[l] !== false), un = S.show === "int" ? A[1] : S.show === "tot" ? A[3] : "";
+  dview = {fam, show: {id: "etg:strips", name: "strips"}, byObj: new Map(), labels, strips, S, hi: hi || 1, lo: 0, k: 1, suffix: "", own: true,
+    title: `Slab Strip Design - Layer ${names.join(", ")} - ${shear ? "Shear Reinforcement" : `${S.top && S.bot ? "Top and Bottom" : S.top ? "Top" : "Bottom"} Reinforcement ${S.show === "int" ? "Intensity" : S.show === "tot" ? "Area" : "Number of Bars"} (Enveloping Flexural)`}${un && !shear ? ` [${un}]` : ""}`};
+}
+// A strip's diagram lies in the slab, top bars on one side of the strip and bottom bars on the other.
+function etgDrawStrips(p, g, to, T) {
+  const S = dview.S || {}, ext = Math.max(...dview.strips.map(s => Math.hypot(...sub(s.at[s.at.length - 1], s.at[0])))) * 0.12 * (S.sf || 1);
+  for (const s of dview.strips) { if (!s.at.some(q0 => ptShown(p, q0))) continue; const a = s.at[0], z = s.at[s.at.length - 1], L = Math.hypot(z[0] - a[0], z[1] - a[1]) || 1, n = [-(z[1] - a[1]) / L, (z[0] - a[0]) / L, 0];
+    for (const [v, side, c] of [[s.t, 1, "#c62828"], [s.b, -1, "#1a56c4"]]) { if (!v) continue; const base = s.at.map(to), top = s.at.map((q0, i) => to(add(q0, mul(n, side * v[i] / dview.hi * ext)))); if (base.concat(top).some(q0 => !q0[3])) continue;
+      if (S.env !== false) { g.beginPath(); base.forEach((q0, i) => i ? g.lineTo(q0[0], q0[1]) : g.moveTo(q0[0], q0[1])); top.slice().reverse().forEach(q0 => g.lineTo(q0[0], q0[1])); g.closePath(); if (S.fill) { g.globalAlpha = .35; g.fillStyle = c; g.fill(); g.globalAlpha = 1; } g.lineWidth = 1; g.strokeStyle = c; g.stroke(); }
+      if (S.ext) { g.lineWidth = 2.5; g.strokeStyle = c; for (let i = 1; i < v.length; i++) if (v[i - 1] > 0 || v[i] > 0) { g.beginPath(); g.moveTo(base[i - 1][0], base[i - 1][1]); g.lineTo(base[i][0], base[i][1]); g.stroke(); } } } }
+}
+// Concrete Shell Design Results: contours on the analysis mesh from "Concrete Shell Summary", which gives the bars, the shear bars and the crack value.
+const etgShellCase = "Concrete Shell Design";
+const etgShellOf = {As: (f, n) => [`As${n}${f}`, "Longitudinal Reinforcement Intensity As Diagram - " + (f === "Bot" ? "Bottom" : "Top") + " Direction " + n, 1], AsWs: () => ["Asw/s", "Shear Reinforcement Asw/s Diagram", 0], PhiMax: () => ["PhiMax", "Crack Phi Diagram", 0]};
+function etgShellDisplay() {
+  const A = etgAreaU(), S = res.etgSh || {comp: "As", face: "Top", dir: "1", copt: "Display on Undeformed Shape", lines: false, lw: 1, fill: true, transp: "0.0", values: false, arrows: false, avg: "None", range: [0, 0]};
+  const cols = [[["N11", "N11"], ["N22", "N22"], ["N12", "N12"]], [["NDes", "NDes"], ["Nc", "Nc"], ["fc", "fc"], ["PhiMax", "Crack Phi"]], [["As", "As"], ["LayerT", "Layer Thickness"], ["VRdc", "Vo/VRdc"], ["VRdmax", "Vo/VRdmax"], ["AsWs", "Asw/s"]]];
+  const d = dialog("Concrete Shell Design Results", `<div class="etr"><fieldset><legend>Component</legend><div style="display:grid;grid-template-columns:1fr 1fr 1.15fr;gap:0 8px">${cols.map(c => `<div>${c.map(([v, t]) => `<label style="display:block;margin:5px 0"><input type="radio" name="comp" value="${v}" ${S.comp === v ? "checked" : ""}>${t}</label>`).join("")}</div>`).join("")}</div></fieldset>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><fieldset><legend>Face</legend>${[["Top", "Top"], ["Bot", "Bottom"]].map(([v, t]) => `<label style="display:block;margin:5px 0"><input type="radio" name="shF" value="${v}" ${S.face === v ? "checked" : ""}>${t}</label>`).join("")}</fieldset>
+      <fieldset><legend>Direction</legend>${[["1", "Direction 1"], ["2", "Direction 2"]].map(([v, t]) => `<label style="display:block;margin:5px 0"><input type="radio" name="shD" value="${v}" ${S.dir === v ? "checked" : ""}>${t}</label>`).join("")}<label class="off" style="display:block;margin:5px 0"><input type="radio" name="shD" value="p" disabled>Principal</label></fieldset></div>
+    <fieldset><legend>Contour Appearance</legend><div class="etrCA"><span>Contour Option</span><select id="sO">${opts(["Display on Undeformed Shape", "Display on Deformed Shape", "Display in Extruded Form"], S.copt)}</select>
+      <label><input type="checkbox" id="sL" ${S.lines ? "checked" : ""}>Show Lines</label><span data-en="lw" class="r">Line Width</span><input type="number" min="1" max="10" step="1" id="sW" data-en="lw" value="${S.lines ? S.lw : ""}">
+      <label><input type="checkbox" id="sFl" ${S.fill ? "checked" : ""}>Show Fill</label><span class="r">Transparency</span><select id="sTr">${opts(["0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1.0"], S.transp)}</select>
+      <label><input type="checkbox" id="sV" ${S.values ? "checked" : ""}>Show Values</label><span></span><span></span><label><input type="checkbox" id="sA" ${S.arrows ? "checked" : ""}>Show Arrows</label></div></fieldset>
+    <fieldset><legend>Contour Values</legend><div class="etrMM"><span>Min/Max Range</span><input type="number" step="any" id="sMin" value="${S.range[0]}"><input type="number" step="any" id="sMax" value="${S.range[1]}"><span id="shU">${A[1]}</span></div>
+      <div class="etrRow3"><span>Contour Averaging at Nodes</span><select id="sAv">${opts(["None", "By Objects", "By Selected Groups"], S.avg)}</select><button id="sG" data-en="gr">Groups...</button></div></fieldset>
+    <fieldset><legend data-en="ss">Scaling</legend><div class="etrRow3"><label data-en="ss"><input type="radio" name="ss" value="auto" data-en="ss">Automatic</label><label data-en="ss"><input type="radio" name="ss" value="user" data-en="ss">User Scale Factor</label><input type="number" id="sSF" data-en="ss"></div></fieldset></div>`,
+    [["OK", x => etgApplyShell(x)], ["Close"], ["Apply", x => { etgApplyShell(x); return false; }]], {width: 400, float: true});
+  const sync = () => { etrEnable(d, "lw", q(d, "#sL").checked); etrEnable(d, "gr", q(d, "#sAv").value === "By Selected Groups"); etrEnable(d, "ss", q(d, "#sO").value !== "Display on Undeformed Shape"); q(d, "#shU").textContent = q(d, "[name=comp]:checked").value === "As" ? A[1] : ""; };
+  d.querySelectorAll("#sL,#sAv,#sO,[name=comp]").forEach(x => x.onchange = sync); q(d, "#sG").onclick = () => etrSelectGroups(); sync();
+  return d;
+}
+function etgApplyShell(d) {
+  const S = res.etgSh = {comp: q(d, "[name=comp]:checked").value, face: q(d, "[name=shF]:checked").value, dir: q(d, "[name=shD]:checked").value, copt: q(d, "#sO").value, lines: q(d, "#sL").checked, lw: +q(d, "#sW").value || 1, fill: q(d, "#sFl").checked, transp: q(d, "#sTr").value, values: q(d, "#sV").checked, arrows: q(d, "#sA").checked, avg: q(d, "#sAv").value, range: [etrNum(d, "#sMin"), etrNum(d, "#sMax")]};
+  const fam = design.find(f => f.key === "shell"), of = etgShellOf[S.comp], pick = of && of(S.face, S.dir);
+  if (!fam) return etgNone("The results hold no concrete shell design. Define a design request, then run the analysis and Start Concrete Shell Design.");
+  if (!pick || !fam.fields.some(f => norm(f.name) === norm(pick[0]))) return etgNone("The table of the concrete shell design does not give this component: it holds As in both directions and faces, Asw/s and Crack Phi. The program shows the others in its own window.");
+  const k = pick[2] ? etgAreaU()[0] : 1, m = new Map();
+  for (const it of fam.list) for (const r of it.rows) { const j = col(r.fields, "Joint"), v = r.vals[r.fields.find(f => norm(f) === norm(pick[0]))]; if (j < 0 || v === undefined) continue; const n = String(r.raw[j]); if (!m.has(n)) m.set(n, {[pick[1]]: [0, 0]}); const e = m.get(n)[pick[1]]; e[0] += v * k; e[1]++; }
+  shellRes.set(etgShellCase, m); if (!shellFields.some(s => s.name === pick[1])) shellFields.push({name: pick[1], derived: true});
+  res.etrS = {...(res.etrS || {type: "forces", face: "Visible Face", comp: "F11", scale: "auto", sf: 1}), copt: S.copt, lines: S.lines, lw: S.lw, fill: S.fill, transp: S.transp, values: S.values, avg: S.avg, range: S.range};
+  res.mode = "shell"; syncResults(); res.case = etgShellCase; res.comp = pick[1]; res.range = etrRange(...S.range); $("case").value = res.case; geometryDirty = true; geometryStamp++; pointsDirty = true; colourDirty = true; syncResults(); syncTools(); draw();
+}
+// Display Crack Widths: its form with the starting values ETABS shows. The widths themselves are in no table of the program. // ETABS itself
+async function etgCrackWidth() {
+  const defs = await hmDefs(), u = hmU(), len = u.l, D = etDU("secLen"), stress = etDU("stress"), slab = (defs.shell_sections || []).find(s => s.used && s.kind === "slab") || {}, fc = +((defs.materials || []).find(m => m.name === slab.material) || {}).fc || 0;
+  const psi = fc && stress && stress.back ? fc : 0, S0 = {kind: "case", face: "bot", kt: "0.4", k1: "0.8", k2: "0.5", k3: "3.4", k4: "0.425"}, S = {...S0, ...(res.etgC || {})}, cases = (defs.load_cases || []).map(c => c.name || c).filter(c => c !== "Modal"), combos = (defs.combinations || []).map(c => c.name || c), mm = v => String(+D.show(etStartM(v / 25.4, v, D, u)).toFixed(4));
+  // The rupture strength ETABS starts with is 4 times the root of f'c in psi (1.74 MPa for 4000 psi). // ETABS itself
+  const fct = (() => { const toPsi = {mm: {N: 145.037738, kN: 145037.738}, m: {N: 1.45037738e-4, kN: 0.145037738}, in: {lb: 1, kip: 1000}, ft: {lb: 1 / 144, kip: 1000 / 144}}[len], k = toPsi && toPsi[u.f]; return psi && k ? stress.show(4 * Math.sqrt(psi * k) / k) : ""; })();
+  const row = (l, id, v, un) => `<span>${l}</span><input id="${id}" value="${esc(v)}"><span>${un || ""}</span>`, box = on => on ? "" : '<input class="grey" readonly style="width:100%;box-sizing:border-box">';
+  const d = dialog("Crack Width", `<div class="etgR">${etgOptIn}<fieldset><legend>Load Case/Load Combination</legend><div style="display:grid;grid-template-columns:120px 150px;gap:4px;align-items:center"><label><input type="radio" name="cwK" value="case" checked> Load Case</label><span id="cwC"></span><label><input type="radio" name="cwK" value="combo" ${combos.length ? "" : "disabled"}> Load Combination</label><span id="cwB"></span></div></fieldset>
+    <fieldset><legend>Crack Location</legend><div style="display:grid;grid-template-columns:1fr 1fr"><label><input type="radio" name="cwF" value="bot" checked> Slab Bottom Face</label><label><input type="radio" name="cwF" value="top"> Slab Top Face</label></div></fieldset>
+    <fieldset><legend>EC2 - 2004 &nbsp;Parameters</legend><div style="display:grid;grid-template-columns:1fr 90px 34px;gap:6px;align-items:center">${row("Effective Concrete Rupture Strength", "cwR", fct === "" ? "" : String(+(+fct).toFixed(2)), esc(stress ? etgOverUnit("stress").label : ""))}${row("Parameter kt", "cwT", S.kt)}${row("Parameter k1", "cw1", S.k1)}${row("Parameter k2", "cw2", S.k2)}${row("Parameter k3", "cw3", S.k3)}${row("Parameter k4", "cw4", S.k4)}
+      ${row("Direction 1 - Clear Cover", "cwc1", mm(15), esc(D.label))}${row("Direction 1 - Equivalent Bar Diameter", "cwd1", mm(18), esc(D.label))}${row("Direction 2 - Clear Cover", "cwc2", mm(15), esc(D.label))}${row("Direction 2 - Equivalent Bar Diameter", "cwd2", mm(18), esc(D.label))}</div></fieldset>
+    <fieldset><legend>Scaling</legend><label><input type="radio" name="cwS" value="auto" checked> Automatic</label><div style="display:grid;grid-template-columns:1fr 50px 90px 34px;align-items:center"><label><input type="radio" name="cwS" value="user"> User Defined</label><span id="cwSl" class="off">Scale</span><input id="cwSv" class="grey" readonly><span></span></div></fieldset>
+    <fieldset><legend>Contour Range</legend><div style="display:grid;grid-template-columns:1fr 90px 34px;gap:6px;align-items:center">${row("Minimum", "cwLo", "0", esc(D.label))}${row("Maximum", "cwHi", "0", esc(D.label))}</div></fieldset><div style="text-align:center;padding:8px 0 0"><button type="button" id="cwD" style="width:110px">Reset Defaults</button></div></div>`,
+    [["OK", go], ["Close"], ["Apply", x => { go(x); return false; }]], {width: 410, float: true});
+  function go() { return etgNone("The program works crack widths out in its own window and gives them in none of its tables, so they are not shown here: open this model there and use the same form."); }
+  const start = [...d.querySelectorAll(".etgR input:not([type=radio])")].map(x => [x, x.value]);
+  const paint = () => { const c = q(d, "[name=cwK]:checked").value === "case"; q(d, "#cwC").innerHTML = c ? `<select style="width:100%">${opts(cases)}</select>` : box(); q(d, "#cwB").innerHTML = c ? box() : `<select style="width:100%">${opts(combos)}</select>`; const s = q(d, "[name=cwS]:checked").value === "user", v = q(d, "#cwSv"); v.readOnly = !s; v.className = s ? "" : "grey"; q(d, "#cwSl").className = s ? "" : "off"; };
+  d.querySelectorAll("[name=cwK],[name=cwS]").forEach(x => x.onchange = paint); q(d, "#cwD").onclick = () => start.forEach(([x, v]) => { x.value = v; }); paint();
+  return d;
 }
 // Shear Wall Design > Define General Pier Sections and Assign Pier Sections (pictures Pier-Sections, Pier-Sections-empty, Pier-Section-Data,
 // -from-pier, Pier-Uniform-Reinforcing, Pier-General-Reinforcing, Assign-Pier-Sections-submenu, 2026-12-31). A section is its base material and
@@ -9504,7 +9659,7 @@ async function etgAct(s) {
       return d;
     }
     case "stripOver": return etgStripOverwrites();
-    case "crack": { const t = famResults().filter(x => /crack/i.test(x.name) || (x.fields || []).some(f => /crack/i.test(f))); return t.length ? act("des:" + fam) : hmSay("The design results have no crack widths: they come with a cracked section check in the program's slab design.", true); }
+    case "crack": if (etnOn()) return etgCrackWidth(); { const t = famResults().filter(x => /crack/i.test(x.name) || (x.fields || []).some(f => /crack/i.test(f))); return t.length ? act("des:" + fam) : hmSay("The design results have no crack widths: they come with a cracked section check in the program's slab design.", true); }
     case "resetStrips": return box("Reset all strip based flexural design overwrites to their default values?", [["OK", async () => {
       const list = ((await hmRun("extra_definitions", {}, true)).result || {}).strips || []; let n = 0;
       for (const s of list.filter(s => s.design === false || s.ignore_pt || s.cover_top != null || s.cover_bottom != null || (s.llrf ?? 1) !== 1)) {
@@ -9560,7 +9715,8 @@ async function etgAct(s) {
       });
       return dl;
     }
-    case "interactive": case "info": case "beam": return act("des:" + fam);
+    case "info": if (etnOn() && kind === "shear_wall") return etgWallDisplay(); if (etnOn() && kind === "slab") return etgSlabDisplay(); if (etnOn() && kind === "shell") return etgShellDisplay(); return act("des:" + fam);
+    case "interactive": case "beam": return act("des:" + fam);
     case "verify": { const t = famResults(); const rows = t.flatMap(x => (x.rows || []).map(r => Object.fromEntries((x.fields || []).map((f, i) => [f, r[i]])))); const diff = rows.filter(r => r.DesignSect && r.AnalysisSect && r.DesignSect !== r.AnalysisSect);
       return box(diff.length ? `${diff.length} members have a design section different from their analysis section.` : "All members have the same analysis and design sections."); }
     case "passed": { const t = famResults(); const rows = t.flatMap(x => (x.rows || []).map(r => Object.fromEntries((x.fields || []).map((f, i) => [f, r[i]])))); const bad = rows.filter(r => /fail|o\/s|overstress|not ok/i.test(Object.values(r).join(" ")));
