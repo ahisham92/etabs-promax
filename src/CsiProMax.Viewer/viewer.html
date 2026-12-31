@@ -260,6 +260,8 @@ footer select{height:19px;font-size:11.5px;border-radius:0;margin:0 -4px}
 #tools{display:none!important}footer #vname{display:none}
 footer #units{border:0;border-left:1px solid var(--line2);background:transparent;color:var(--ink);padding:0 10px;height:100%;border-radius:0;cursor:default}footer #units:hover{background:var(--hot)}
 footer #sbCancel{align-self:center;height:19px;min-width:67px;margin:0 6px;padding:0 8px;border:1px solid var(--fbtnline);border-radius:4px;background:var(--fbtn);color:var(--ink);cursor:default}footer #sbCancel:hover:not(:disabled){background:var(--hot);border-color:var(--hotline)}footer #sbCancel:disabled{color:var(--w-dis)}
+/* While results show, << and >> take the place of the story and system lists (ETABS 23.2, L12-shell-M11, 2026-12-31). */
+footer #stepWrap{gap:6px;padding:0 6px}footer #stepWrap button{height:19px;min-width:28px;padding:0 6px;font-size:11.5px;line-height:1}footer.stepping #similarWrap,footer.stepping #csys,footer.stepping #wpWrap{display:none!important}
 footer #fbFilter{display:flex;align-items:center;gap:4px;border:0;border-left:1px solid var(--line2);background:transparent;color:var(--ink);padding:0 10px;height:100%;border-radius:0;cursor:default}footer #fbFilter:hover:not(:disabled){background:var(--hot)}footer #fbFilter:disabled{color:var(--mute);cursor:default}footer #fbFilter b{font-weight:600;min-width:1ch}
 #drop{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:#cfd8dc;z-index:4;background:#0b0d0f}
 #drop div{max-width:440px;line-height:1.6}
@@ -1534,7 +1536,7 @@ button,select,label,summary,input[type=checkbox],input[type=radio]{cursor:defaul
     </div>
   </div>
 </main>
-<footer><span id="vname"></span><span id="hint">Ready</span><button id="sbCancel" hidden title="Cancel the run: only the program window the run opened is ended">Cancel</button><span id="sel"></span><span id="coords"></span><span id="similarWrap" hidden><select id="similar" title="Draw and select in a plan view on one story, on all stories, or on the story and its similar stories" style="height:19px;padding:0 2px"><option value="one">One Story</option><option value="all">All Stories</option><option value="similar">Similar Stories</option></select></span><select id="csys" title="Coordinate system" style="height:19px;padding:0 2px"><option>Global</option></select><span id="wpWrap" hidden style="margin-left:4px"><select id="wpMode" title="Drawing plane: World, or a work plane to draw on in the 3-D view (Engine Commands (Ctrl+Alt+E) > Work Planes)" style="height:19px;padding:0 2px"></select></span><select id="unitsSap" hidden title="Units" style="height:19px;padding:0 2px"></select><button id="units" title="Units"></button><button id="fbFilter" disabled title="Filter: the selected objects by kind (Check All / Check None)"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 2h13l-5 6v5l-3 1.5V8z" fill="currentColor"/></svg><b id="fbN">0</b></button></footer>
+<footer><span id="vname"></span><span id="hint">Ready</span><button id="sbCancel" hidden title="Cancel the run: only the program window the run opened is ended">Cancel</button><span id="sel"></span><span id="coords"></span><span id="stepWrap" hidden><button id="stepB" title="The load case, mode or step before">&lt;&lt;</button><button id="stepF" title="The next load case, mode or step">&gt;&gt;</button></span><span id="similarWrap" hidden><select id="similar" title="Draw and select in a plan view on one story, on all stories, or on the story and its similar stories" style="height:19px;padding:0 2px"><option value="one">One Story</option><option value="all">All Stories</option><option value="similar">Similar Stories</option></select></span><select id="csys" title="Coordinate system" style="height:19px;padding:0 2px"><option>Global</option></select><span id="wpWrap" hidden style="margin-left:4px"><select id="wpMode" title="Drawing plane: World, or a work plane to draw on in the 3-D view (Engine Commands (Ctrl+Alt+E) > Work Planes)" style="height:19px;padding:0 2px"></select></span><select id="unitsSap" hidden title="Units" style="height:19px;padding:0 2px"></select><button id="units" title="Units"></button><button id="fbFilter" disabled title="Filter: the selected objects by kind (Check All / Check None)"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 2h13l-5 6v5l-3 1.5V8z" fill="currentColor"/></svg><b id="fbN">0</b></button></footer>
 <div id="rubber"></div><div id="tip"></div><div id="dockHint"></div>
 <script id="pack" type="application/json"></script>
 <script>
@@ -2663,6 +2665,8 @@ function syncResults() {
   if (!comps.some(c => c[0] === res.comp)) res.comp = comps.length ? (comps.find(c => c[0] === "M3") || comps[0])[0] : "";
   $("case").innerHTML = cases.map(c => `<option>${esc(c)}</option>`).join(""); $("case").value = res.case; $("case").disabled = !cases.length || res.mode === "model";
   $("comp").innerHTML = comps.map(c => `<option value="${c[0]}">${c[1]}</option>`).join(""); $("comp").value = res.comp; $("comp").disabled = !comps.length;
+  const stepping = res.mode !== "model" && cases.length > 0; $("stepWrap").hidden = !stepping; document.querySelector("footer").classList.toggle("stepping", stepping);
+  if (stepping) $("stepB").disabled = $("stepF").disabled = stepList().length < 2;
   $("scale").disabled = !(res.mode === "deformed" || res.mode === "forces" || res.mode === "loads" && loadMap);
   const anim = document.querySelector('[data-act="anim"]'); if (anim) { anim.disabled = res.mode !== "deformed"; anim.classList.toggle("on", res.anim && res.mode === "deformed"); }
   pointsDirty = true;
@@ -6187,6 +6191,16 @@ $("story").onchange = () => setStory($("story").value);
 $("line").onchange = () => { const g = allLines().find(g => g.dir + g.label === $("line").value); if (g) setLine(g); };
 $("colour").addEventListener("input", () => { if (/^(design|values|loads|strips)$/.test(res.mode)) res.mode = "model"; colourDirty = true; syncResults(); syncTools(); draw(); });
 $("case").addEventListener("input", () => { res.case = $("case").value; pointsDirty = true; draw(); });
+// The step buttons: the shown result for the case before or after. From a load case to the next load case, from a combination to the
+// next combination, and through the modes or steps of one case. After the last comes the first. (Ahmed 2026-12-31: idea from Cobalt.)
+const stepList = () => { const list = resCases(), now = casePart(res.case), sp = etrSplit(list), kind = k => ["mode", "combo", "case"].find(x => sp[x].includes(casePart(k).base));
+  return now.by ? list.filter(k => casePart(k).base === now.base && casePart(k).by).sort((a, b) => casePart(a).n - casePart(b).n) : list.filter(k => !casePart(k).by && kind(k) === kind(res.case)); };
+function stepCase(way) {
+  const list = stepList(), at = list.indexOf(res.case); if (at < 0 || list.length < 2) return false;
+  res.case = list[(at + way + list.length) % list.length];
+  $("case").value = res.case; pointsDirty = colourDirty = true; panes.forEach(p => p.diagSig = null); syncResults(); syncTools(); draw(); return true;
+}
+$("stepB").addEventListener("click", () => stepCase(-1)); $("stepF").addEventListener("click", () => stepCase(1));
 $("comp").addEventListener("input", () => { res.comp = $("comp").value; pointsDirty = true; res.range = null; draw(); });
 $("scale").addEventListener("input", () => { res.scale = +$("scale").value; res.userScale = 0; draw(); });
 // View > Windows: the program's tiling for that many windows (3: Plan, 3-D and an elevation side by side; 4: Plan and
@@ -6239,6 +6253,8 @@ function act(name) {
   if (name.startsWith("loads:")) return openLoads(name.slice(6));
   if (name.startsWith("edl:")) return etaDisplay(name.slice(4));
   if (name.startsWith("sdl:")) return sapDisplay(name.slice(4));
+  if (name.startsWith("fn:")) return fnWindow(name.slice(3));
+  if (name === "xy:history" && fnTables().length) return fnWindow("plot");
   if (name.startsWith("xy:")) return openPlotFunctions(name.slice(3));
   if (name.startsWith("dshow:")) { const [, k, id] = name.split(":"); return showDesign(k, id); }
   if (name.startsWith("lay")) return document.querySelector(`[data-lay="${name.slice(3)}"]`).click();
@@ -7116,6 +7132,123 @@ function etrStoryResponse() {
   });
   grid(); plot();
   return d;
+}
+// ---- Display > Plot Functions and Quick Hysteresis > Links, from the values the program gives at every step of a time history or a
+// nonlinear case (rows with a StepType of "Step By Step" and a StepNumber: the time, or the step of a pushover). Every table with such
+// rows gives functions: joints, base, stories, frames, links, piers, section cuts, hinges, energy. Nothing is worked out here but the
+// pairing of two values of one step. ETABS's own windows are not pictured yet, so the layout is the one of its Story Response window
+// (idea of the every-kind plot from Cobalt; Ahmed 2026-12-31). ----
+const fnIsStep = v => /^step/i.test(String(v ?? "")), fnSeen = new WeakMap();
+function fnHasSteps(t) {
+  if (!t || !t.rows || !t.rows.length) return false;
+  const had = fnSeen.get(t); if (had && had.n === t.rows.length) return had.yes;
+  const st = stepCol(t.fields), sn = stepNumCol(t.fields), yes = st >= 0 && sn >= 0 && caseCol(t.fields) >= 0 && t.rows.some(r => fnIsStep(r[st]) && isNum(r[sn]));
+  fnSeen.set(t, {n: t.rows.length, yes}); return yes;
+}
+// Tables with steps, and the ones a run left to be read when they are shown.
+const fnTables = () => [...new Set([...Object.values(P ? P.tables : {}).filter(fnHasSteps).map(t => t.name), ...laterLike(n => /^joint(displacements|reactions)$|^element(joint)?forces/.test(n))])].sort();
+const fnIds = ["story", "label", "beam", "column", "brace", "frame", "framewall", "areaobject", "wallbay", "area", "link", "uniquename", "shellelm", "element", "frameelm", "joint", "diaphragm", "pier", "spandrel", "sectioncut", "group", "hinge", "genhinge", "direction", "item", "location", "station", "elemstation"];
+const fnRead = new WeakMap();
+// One table's steps: case -> object (its names, place and station together) -> its rows in the program's order. The joint of a story's
+// largest value changes from step to step, so it does not name the story's function.
+function fnSteps(t) {
+  const had = fnRead.get(t); if (had && had.n === t.rows.length) return had;
+  const f = t.fields, c = caseCol(f), st = stepCol(f), sn = stepNumCol(f), where = /^story|maxoveravg/.test(norm(t.name)), at = fnIds.map(k => f.findIndex(x => norm(x) === k)).filter(i => i >= 0), ids = where ? at.filter(i => !/^(label|uniquename|joint)$/.test(norm(f[i]))) : at, cases = new Map();
+  const comps = numericCols(t, new Set([c, st, sn, ...at])).filter(x => !/^([xyz]|[xyz]coor|global[xyz]|mass[xy]|mmirz|reldist|absdist|maxloc[xyz]|point)$/.test(norm(x.name)));
+  for (const r of t.rows) {
+    if (!fnIsStep(r[st]) || !isNum(r[sn])) continue; const names = []; for (const i of ids) { const v = String(r[i] ?? ""); if (v && !names.includes(v)) names.push(v); }
+    let m = cases.get(String(r[c])); if (!m) cases.set(String(r[c]), m = new Map()); const id = names.join(" \u00B7 "); let a = m.get(id); if (!a) m.set(id, a = []); a.push(r);
+  }
+  const out = {n: t.rows.length, sn, comps, cases}; fnRead.set(t, out); return out;
+}
+// A function's values: [step, value] for each step of the case.
+function fnValues(fn, key) {
+  const t = P.tables[fn.table]; if (!t || !fnHasSteps(t)) return []; const s = fnSteps(t), k = s.comps.find(x => x.name === fn.comp), rows = ((s.cases.get(key) || new Map()).get(fn.id)) || [];
+  return k ? rows.filter(r => isNum(r[k.i])).map(r => [parseFloat(r[s.sn]), parseFloat(r[k.i])]) : [];
+}
+// Two functions of the same steps against each other: a hysteresis loop. A step one of them lacks is left out.
+function fnPairs(x, y) { const at = new Map(x.map(p => [p[0], p[1]])); return y.filter(p => at.has(p[0])).map(p => [at.get(p[0]), p[1], p[0]]); }
+function fnUnit(table, comp) {
+  const U = etrUnits(), t = norm(table), c = norm(comp);
+  if (/hinge.*state/.test(t) && /plastic|status|state/.test(c)) return ""; if (/energy/.test(t)) return /error/.test(c) ? "" : `${U.f}-${U.l}`; if (/ratio|drift/.test(c)) return "";
+  if (/pressure/.test(t)) return `${U.f}/${U.l}\u00B2`; if (/acceleration/.test(t)) return /^r/.test(c) ? "rad/sec\u00B2" : `${U.l}/sec\u00B2`; if (/velocit/.test(t)) return /^r/.test(c) ? "rad/sec" : `${U.l}/sec`;
+  if (/displacement|deformation|massdisplacements|^jointdrifts/.test(t)) return /^r/.test(c) ? "rad" : U.l; if (/shell/.test(t) && !/jointforces/.test(t)) return "";
+  return /^(p|v[xy23]?|f[xyz123].*)$/.test(c) ? U.f : /^(t|m[xyz123]?)$/.test(c) ? `${U.f}-${U.l}` : "";
+}
+const fnWord = f => `${f.comp}, ${f.id || f.table}`, fnColours = ["#0000ff", "#ff0000", "#00a000", "#ff00ff", "#00a0a0", "#c08000", "#808080", "#000000"];
+const linkPairs = [["U1 (axial)", "U1", "P"], ["U2 (shear)", "U2", "V2"], ["U3 (shear)", "U3", "V3"], ["R1 (torsion)", "R1", "T"], ["R2 (bending)", "R2", "M2"], ["R3 (bending)", "R3", "M3"]];
+const fnLinkTables = () => { const of = re => Object.values(P ? P.tables : {}).find(t => re.test(norm(t.name)) && fnHasSteps(t)); const f = of(/^(elementforceslinks?|linkforces)(stepbystep)?$/), u = of(/^(elementdeformationslinks?|linkdeformations)(stepbystep)?$/); return f && u ? {f, u} : null; };
+let fnState = null;
+function fnWindow(kind) {
+  const hys = kind === "links", L = hys ? fnLinkTables() : null, tables = fnTables(); if (hys ? !L : !tables.length) return hmSay(hys ? "The results hold no link forces and deformations at the steps of a load case." : "The results hold no values at the steps of a load case.", true);
+  const S = hys ? {hys, link: "", dir: linkPairs[0][0], loc: "", case: ""} : fnState || {ys: [], x: -1, table: tables.find(t => /^joint ?displacements/i.test(t)) || tables[0], id: "", comp: "", case: ""}; if (!hys) fnState = S;
+  const title = hys ? "Quick Hysteresis - Links" : "Plot Functions";
+  const d = dialog(title, `<div class="etrSR"><div class="etrTB"><button data-tb="image" title="Save the picture">&#128190;</button><button data-tb="print" title="Print the report">&#128438;</button><button data-tb="table" title="Show table">&#9638; Table</button><button data-tb="report" title="Show report">&#9636; Report</button><span></span></div>
+    <div class="etrSRb"><div class="etrPG" style="width:250px"><table id="fnG"></table><div class="etrHelp" id="fnH"></div></div><div class="etrPlot"><canvas id="fnC" width="620" height="460"></canvas><div id="fnMM" class="kv" style="white-space:pre-wrap"></div></div></div></div>`, [], {width: 920, float: true});
+  const row = (l, h) => `<tr><td style="width:84px">${l}</td><td>${h}</td></tr>`, sel = (k, list, v) => `<select data-k="${k}">${opts(list, v)}</select>`, head = t => `<tr class="h"><td colspan="2">&#8964; ${t}</td></tr>`;
+  const stepsOf = n => { const t = P.tables[n]; return fnHasSteps(t) ? fnSteps(t) : null; };
+  const wanted = () => hys ? (() => { const id = q => [...((fnSteps(q).cases.get(S.case)) || new Map()).keys()], end = " \u00B7 " + S.loc, p = linkPairs.find(x => x[0] === S.dir);
+    const own = i => i === S.link || i.split(" \u00B7 ").includes(S.link); return {x: {table: L.u.name, id: id(L.u).find(own) || "", comp: p[1]}, ys: [{table: L.f.name, id: id(L.f).find(i => own(i) && (!S.loc || i.endsWith(end))) || "", comp: p[2]}]}; })()
+    : {x: S.x >= 0 ? S.ys[S.x] : null, ys: S.ys.filter((_, i) => i !== S.x)};
+  // The lines drawn: [across, up, step].
+  const curves = () => { const w = wanted(), xs = w.x ? fnValues(w.x, S.case) : null; return w.ys.map(f => ({f, x: w.x, pts: xs ? fnPairs(xs, fnValues(f, S.case)) : fnValues(f, S.case).map(p => [p[0], p[1], p[0]])})); };
+  // The numbers of a history case are times; a pushover's and a staged case's are steps.
+  const acrossWord = () => { const w = wanted(); if (w.x) return `${w.x.comp}${fnUnit(w.x.table, w.x.comp) ? ", " + fnUnit(w.x.table, w.x.comp) : ""}`; const t = P.tables[(w.ys[0] || {}).table], i = t ? col(t.fields, "CaseType") : -1, r = i >= 0 ? t.rows.find(r => String(r[caseCol(t.fields)]) === S.case) : null; return r && /hist/i.test(r[i]) ? "Time, sec" : "Step"; };
+  const upWord = () => [...new Set(wanted().ys.map(f => f.comp + (fnUnit(f.table, f.comp) ? ", " + fnUnit(f.table, f.comp) : "")))].slice(0, 3).join("; ");
+  const heading = () => `${hys ? "Link " + S.link + " \u2013 " + S.dir : "Plot Functions"} (${S.case})`;
+  const grid = () => {
+    if (hys) {
+      const u = fnSteps(L.u), f = fnSteps(L.f), cs = [...f.cases.keys()].filter(c => u.cases.has(c)); if (!cs.includes(S.case)) S.case = cs[0] || "";
+      const ui = col(L.f.fields, "UniqueName", "Link"), li = col(L.f.fields, "Location"), rows = [...((f.cases.get(S.case)) || new Map()).values()].map(a => a[0]), links = [...new Set(rows.map(r => String(r[ui])))], locs = li < 0 ? [] : [...new Set(rows.map(r => String(r[li])))];
+      if (!links.includes(S.link)) S.link = links[0] || ""; if (!locs.includes(S.loc)) S.loc = locs[0] || "";
+      q(d, "#fnG").innerHTML = head("Show") + row("Load Case", sel("case", cs, S.case)) + row("Link", sel("link", links, S.link)) + row("Direction", sel("dir", linkPairs.map(p => p[0]), S.dir)) + (locs.length ? row("Force at", sel("loc", locs, S.loc)) : "");
+      q(d, "#fnH").innerHTML = "<b>Hysteresis</b><br>The force of the link against its deformation in the same direction, at every step the program saved.";
+    } else {
+      const s = stepsOf(S.table), later0 = laterLike(n => n === norm(S.table)).length > 0, all = [...new Set([...fnTables().flatMap(n => { const x = P.tables[n]; return fnHasSteps(x) && fnRead.has(x) ? [...fnSteps(x).cases.keys()] : []; }), ...(s ? s.cases.keys() : []), ...(later0 ? laterCases().filter(c => !casePart(c).by) : [])])];
+      if (!all.includes(S.case)) S.case = all[0] || ""; const ids = s ? [...((s.cases.get(S.case)) || new Map()).keys()] : [], comps = s ? s.comps.map(c => c.name) : [];
+      if (!ids.includes(S.id)) S.id = ids[0] || ""; if (!comps.includes(S.comp)) S.comp = comps[0] || "";
+      q(d, "#fnG").innerHTML = head("Show") + row("Load Case", sel("case", all, S.case)) + head("Add a function") + row("Kind", sel("table", fnTables(), S.table)) +
+        row("Object", ids.length > 400 ? `<input data-k="id" list="fnIds" value="${esc(S.id)}"><datalist id="fnIds">${ids.map(i => `<option value="${esc(i)}">`).join("")}</datalist>` : sel("id", ids, S.id)) + row("Component", sel("comp", comps, S.comp)) + row("", `<button type="button" id="fnAdd" ${ids.length ? "" : "disabled"}>Add Function</button>`) +
+        head("Functions") + S.ys.map((f, i) => `<tr><td colspan="2"><div style="display:flex;gap:4px;align-items:center"><i style="width:12px;height:3px;flex:none;background:${i === S.x ? "transparent" : fnColours[wanted().ys.indexOf(f) % 8]}"></i><span style="flex:1;overflow-wrap:anywhere" title="${esc(f.table)}">${esc(fnWord(f))}</span><button type="button" data-del="${i}" title="Remove" style="min-width:0;padding:0 5px">&#10005;</button></div></td></tr>`).join("") +
+        head("Horizontal") + row("Plot against", `<select data-k="x">${opts([["-1", "Time or step"], ...S.ys.map((f, i) => [String(i), fnWord(f)])], String(S.x))}</select>`);
+      q(d, "#fnH").innerHTML = "<b>Functions</b><br>A value of the results at every step the program saved. Pick one under Plot against to draw the others against it.";
+    }
+    d.querySelectorAll("#fnG [data-k]").forEach(x => x.onchange = () => { const k = x.dataset.k; S[k] = k === "x" ? +x.value : x.value; show(); });
+    const add = q(d, "#fnAdd"); if (add) add.onclick = () => { const f = {table: S.table, id: S.id, comp: S.comp}; if (!S.ys.some(y => y.table === f.table && y.id === f.id && y.comp === f.comp)) S.ys.push(f); show(); };
+    d.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { const i = +b.dataset.del; S.ys.splice(i, 1); S.x = S.x === i ? -1 : S.x > i ? S.x - 1 : S.x; show(); });
+  };
+  const plot = () => {
+    const c = q(d, "#fnC"), g = c.getContext("2d"), w = c.width, h = c.height, ls = curves(), all = ls.flatMap(l => l.pts), M = {l: 74, r: 18, t: 30, b: 46};
+    g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.fillStyle = "#000"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = "italic bold 14px Segoe UI, sans-serif"; g.fillText(heading(), w / 2, 14); q(d, "#fnMM").textContent = "";
+    if (!all.length) { g.font = "12px Segoe UI, sans-serif"; g.fillText(hys || S.ys.length ? "This load case has no values at its steps for what is picked." : "Pick a kind, an object and a component, and press Add Function.", w / 2, h / 2); return; }
+    const range = i => { let a = 1 / 0, b = -1 / 0; for (const p of all) { if (p[i] < a) a = p[i]; if (p[i] > b) b = p[i]; } if (i || wanted().x) { a = Math.min(a, 0); b = Math.max(b, 0); } if (!(b > a)) { a -= 1; b += 1; } const t = niceTicks(a, b, 8), s = t.length > 1 ? t[1] - t[0] : 1; while (t[t.length - 1] < b - s * 1e-9) t.push(+(t[t.length - 1] + s).toPrecision(12)); return {t, a: Math.min(t[0], a), b: t[t.length - 1]}; };
+    const X = range(0), Y = range(1), num = (v, R) => Math.abs(v) < (R.b - R.a) * 1e-9 ? "0" : String(+v.toPrecision(6)), x = v => M.l + (w - M.l - M.r) * (v - X.a) / (X.b - X.a), y = v => h - M.b - (h - M.t - M.b) * (v - Y.a) / (Y.b - Y.a);
+    g.font = "10.5px Segoe UI, sans-serif"; g.lineWidth = 1;
+    for (const v of X.t) { g.strokeStyle = v ? "#e0e0e0" : "#808080"; g.beginPath(); g.moveTo(x(v), M.t); g.lineTo(x(v), h - M.b); g.stroke(); g.fillText(num(v, X), x(v), h - M.b + 11); }
+    g.textAlign = "right"; for (const v of Y.t) { g.strokeStyle = v ? "#e0e0e0" : "#808080"; g.beginPath(); g.moveTo(M.l, y(v)); g.lineTo(w - M.r, y(v)); g.stroke(); g.fillText(num(v, Y), M.l - 5, y(v)); }
+    g.strokeStyle = "#000"; g.strokeRect(M.l, M.t, w - M.l - M.r, h - M.t - M.b); g.textAlign = "center"; g.font = "bold 12px Segoe UI, sans-serif"; g.fillText(acrossWord(), (M.l + w - M.r) / 2, h - 15);
+    g.save(); g.translate(13, (M.t + h - M.b) / 2); g.rotate(-Math.PI / 2); g.fillText(upWord(), 0, 0); g.restore();
+    ls.forEach((l, i) => { g.strokeStyle = fnColours[i % 8]; g.lineWidth = 1.4; g.beginPath(); l.pts.forEach((p, k) => k ? g.lineTo(x(p[0]), y(p[1])) : g.moveTo(x(p[0]), y(p[1]))); g.stroke(); });
+    q(d, "#fnMM").textContent = ls.filter(l => l.pts.length).map(l => { const [a, b] = most(l.pts); return `${hys ? l.f.comp : fnWord(l.f)}: Max ${fmt(b[1])} at ${fmt(b[0])}; Min ${fmt(a[1])} at ${fmt(a[0])}`; }).join("\n");
+  };
+  const most = pts => pts.reduce(([a, b], p) => [p[1] < a[1] ? p : a, p[1] > b[1] ? p : b], [pts[0], pts[0]]);
+  const list = () => { const ls = curves(), w = wanted(), steps = [...new Set(ls.flatMap(l => l.pts.map(p => p[2])))].sort((a, b) => a - b), at = ls.map(l => new Map(l.pts.map(p => [p[2], p]))), word = f => fnWord(f) + (fnUnit(f.table, f.comp) ? ` (${fnUnit(f.table, f.comp)})` : "");
+    return {head: [w.x ? "Step" : acrossWord(), ...(w.x ? [word(w.x)] : []), ...ls.map(l => word(l.f))], rows: steps.map(s => [s, ...(w.x ? [(at.map(m => m.get(s)).find(Boolean) || [""])[0]] : []), ...at.map(m => m.has(s) ? m.get(s)[1] : "")])}; };
+  const tableHtml = t => `<table class="list" border="1" style="border-collapse:collapse"><tr>${t.head.map(x => `<th>${esc(x)}</th>`).join("")}</tr>${t.rows.map(r => `<tr>${r.map(v => `<td class="r" style="text-align:right">${v}</td>`).join("")}</tr>`).join("")}</table>`;
+  const report = () => { const ls = curves(); return `<h3>${esc(heading())}</h3><p>Model: ${esc(String((P.manifest || {}).model || ""))}<br>Load case: ${esc(S.case)}<br>Across: ${esc(acrossWord())}</p><img src="${q(d, "#fnC").toDataURL("image/png")}" style="max-width:100%"><h4>Largest and smallest values</h4><table class="list" border="1" style="border-collapse:collapse"><tr><th>Function</th><th>From table</th><th>Max</th><th>at</th><th>Min</th><th>at</th></tr>${ls.filter(l => l.pts.length).map(l => { const [a, b] = most(l.pts); return `<tr><td>${esc(fnWord(l.f))}</td><td>${esc(l.f.table)}</td><td>${b[1]}</td><td>${b[0]}</td><td>${a[1]}</td><td>${a[0]}</td></tr>`; }).join("")}</table><h4>Values</h4>${tableHtml(list())}`; };
+  const down = (href, name) => { const a = document.createElement("a"); a.href = href; a.download = name; a.click(); };
+  d.querySelectorAll("[data-tb]").forEach(b => b.onclick = () => {
+    const k = b.dataset.tb; if (k === "image") return down(q(d, "#fnC").toDataURL("image/png"), heading().replace(/[\\/:*?"<>|]/g, "-") + ".png");
+    if (!curves().some(l => l.pts.length)) return hmSay("There is nothing plotted yet.", true);
+    if (k === "print") { const w0 = window.open(""); if (w0) { w0.document.write(report()); w0.document.close(); w0.print(); } return; }
+    const t = list(); dialog(k === "table" ? heading() : heading() + " - Report", `<div class="scroll" style="max-height:60vh">${k === "table" ? tableHtml(t) : report()}</div>`, [["Save as Text", () => { down("data:text/plain;charset=utf-8," + encodeURIComponent([t.head, ...t.rows].map(r => r.join("\t")).join("\r\n")), heading().replace(/[\\/:*?"<>|]/g, "-") + ".txt"); return false; }], ["Close"]], {width: k === "table" ? 560 : 760, float: true});
+  });
+  const show = () => {
+    // A table the run left to be read when it is shown is asked for, for the case picked.
+    if (!hys && S.case) { const need = laterLike(n => [S.table, ...S.ys.map(f => f.table)].some(t => norm(t) === n)).filter(n => !laterHave(n, S.case)); if (need.length && window.cpmLive) laterAsk(need, S.case, () => { if (d.isConnected) { grid(); plot(); } }); }
+    grid(); plot();
+  };
+  show(); return d;
 }
 // ---- ETABS 23.2's Display > Show Tables (Ctrl+T): Choose Tables for Display, the table viewer window and
 // Modify/Show Database Table Format, item for item as pictured on Ahmed's PC (field/reference-forms/etabs/Display:
@@ -21169,8 +21302,8 @@ function etaDisplayMenu(has) {
     ["Display Performance Check...", "vals:hinge", "", !has(/performance|acceptance/)], ["Display Performance Check Usage Ratio Diagram...", "vals:hinge", "", !has(/performance|acceptance/)], 0,
     ["Energy/Virtual Work Diagram...", "edl:energy", "", !forces.size], ["Cumulative Energy Components...", "xy:energy", "", !has(/cumulativeenergy|energycomponent/)], 0,
     ["Story Response Plots...", "dlg:storyPlot", "", !P || !storyTables().length], ["Combined Story Response Plots...", "dlg:storyPlot", "", !has(/combinedstory/)], 0,
-    ["Response Spectrum Curves...", "xy:spectrum", "", !has(/responsespectrumcurve|spectrumcurve/)], ["Plot Functions...", "xy:history", "F12", !hist],
-    ["Quick Hysteresis", [["Links...", "vals:link", "", !has(/hysteresis/)], ["Hinges...", "vals:hinge", "", !has(/hysteresis/)]]], 0,
+    ["Response Spectrum Curves...", "xy:spectrum", "", !has(/responsespectrumcurve|spectrumcurve/)], ["Plot Functions...", "xy:history", "F12", !fnTables().length && !hist],
+    ["Quick Hysteresis", [["Links...", "fn:links", "", !fnLinkTables()], ["Hinges...", "vals:hinge", "", !has(/hysteresis/)]]], 0,
     ["Static Pushover Curve...", "xy:pushover", "", !has(/pushover|capacitycurve/)], ["Hinge Results...", "vals:hinge", "", !has(/hinge/)], ["Floor Vibration Results...", [["Vibration Response...", "vals:", "", !has(/floorvibration|walkingvibration/)]]], 0,
     ["Save Named Display...", "edl:save"], ["Show Named Display...", "edl:show", "", !etaNamed().length], 0, ["Show Tables...", "tables", "Ctrl+T"]];
 }
@@ -21199,7 +21332,7 @@ function sapDisplayMenu(has) {
     ["Show Load Case Tree...", "sdl:tree"], 0,
     ["Show Deformed Shape...", "dlg:deformed", "F6", !disp.size], ["Show Forces/Stresses", [["Joints...", "dlg:reactions", "", !reacts.size], ["Frames/Cables/Tendons...", "dlg:forces", "", !forces.size], ["Shells...", "dlg:shells", "", !shellRes.size], ["Links...", "vals:link", "", !has(/link/)]], "", !reacts.size && !forces.size && !shellRes.size],
     ["Show Virtual Work Diagram...", "edl:energy", "", !forces.size], ["Show Influence Lines...", "vals:", "", !has(/influence/)], 0,
-    ["Show Response Spectrum Curves...", "xy:spectrum", "", !has(/responsespectrum/)], ["Show Plot Functions...", "xy:history", "F12", !has(/timehistory|historycase|plotfunction/)], 0,
+    ["Show Response Spectrum Curves...", "xy:spectrum", "", !has(/responsespectrum/)], ["Show Plot Functions...", "xy:history", "F12", !fnTables().length && !has(/timehistory|historycase|plotfunction/)], 0,
     ["Show Static Pushover Curve...", "xy:pushover", "", !has(/pushover|capacitycurve/)], ["Show Hinge Results...", "vals:hinge", "", !has(/hinge/)], 0,
     ["Show Floor Vibration Results...", [["Walking Vibrations...", "sdl:walking"]]], 0,
     ["Show Tables...", "tables", "Ctrl+T"], 0,
@@ -34635,9 +34768,51 @@ function etsCutObjects(a, b, h, kinds) {
   return [...frames.map(o => [o, [[o.a, o.b]]]), ...areas.map(o => [o, o.pts.map((p, i) => [p, o.pts[(i + 1) % o.pts.length]])])]
     .filter(([o, edges]) => etsCutKinds.some(k => kinds.includes(k[0]) && k[1](o)) && hit(edges.flatMap(([p, q]) => meets(loc(p), loc(q))))).map(x => x[0]);
 }
+// The elements of the analysis for one load case, each with its joints and the force the program gives there, in global axes ("Element Joint
+// Forces" of frames, shells and links). {els}, or {why} when they cannot be added up, or {ask} with the tables still to be read for it.
+function etsCutElements(key) {
+  const like = n => /^elementjointforces/.test(n) && !/solid/.test(n), names = [...new Set([...tablesLike(like).filter(t => t.rows && t.rows.length).map(t => t.name), ...laterLike(like)])], ask = laterLike(like).filter(n => !laterHave(n, key));
+  if (ask.length && window.cpmLive) return {ask};
+  if (!names.length) return {why: "The results hold no element joint forces, which the forces of a cut are added up from."};
+  const els = new Map(), place = n => meshPts.get(n) || pointXyz.get(n);
+  for (const n of names) {
+    const t = P.tables[n]; if (!t || !t.rows) continue;
+    const f = t.fields, c = caseCol(f), st = stepCol(f), sn = stepNumCol(f), j = col(f, "Joint"), o = col(f, "UniqueName", "Unique Name", "Frame", "Area", "Link"), e = col(f, "FrameElm", "FrameElem", "ShellElm", "AreaElem", "LinkElm", "LinkElem", "Element"), v = ["F1", "F2", "F3", "M1", "M2", "M3"].map(k => col(f, k));
+    if (c < 0 || j < 0 || o < 0 || v.includes(-1)) continue;
+    for (const r of t.rows) {
+      if (caseKey(t, r, c, st, sn) !== key) continue;
+      if (st >= 0 && r[st] && !/mode/i.test(r[st])) return {why: `${key} gives the largest and smallest values or steps, whose forces are not of one moment and cannot be added up along a cut.`};
+      const at = place(String(r[j])); if (!at) continue;
+      const k = n + "\u0001" + r[o] + "\u0001" + (e >= 0 ? r[e] : ""); let x = els.get(k); if (!x) els.set(k, x = {o: String(r[o]), link: /links?$/.test(norm(n)), at: [], f: []});
+      x.at.push(at); x.f.push(v.map(i => parseFloat(r[i]) || 0));
+    }
+  }
+  return els.size ? {els: [...els.values()]} : {why: `There are no element joint forces for ${key}.`};
+}
+// ETABS's Integrated Forces, by its own form (etabs-section-cut-forces.png with SC1.e2k, 2026-12-23): an element counts when the line cuts all the
+// way through it, one the line ends in does not; its joints left of the line, looking from start to end, make the left side and the others the right.
+// Moments are about the place given, and 1 and 2 are turned by the angle. The sum is ETABS's own for a cut by a group too (SCG of RS1, 2026-12-31).
+function etsCutSums(els, a, b, h, kindOf, at, deg) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy), e = 1e-6 * Math.max(1, L), sums = {Left: [0, 0, 0, 0, 0, 0], Right: [0, 0, 0, 0, 0, 0]}; let count = 0, along = false;
+  for (const x of els) {
+    if (!kindOf(x)) continue;
+    const p = x.at.map(q => [((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L, ((q[1] - a[1]) * dx - (q[0] - a[0]) * dy) / L, q[2] - a[2]]), cut = [], n = p.length;
+    const inside = q => q[0] >= -e && q[0] <= L + e && Math.abs(q[2]) <= h + e;
+    for (let i = 0; i < (n === 2 ? 1 : n); i++) { const u = p[i], w = p[(i + 1) % n];
+      if (Math.abs(u[1]) <= e && Math.abs(w[1]) <= e) { if (n > 2 && inside(u) && inside(w)) along = true; continue; }
+      if (u[1] * w[1] < 0 || Math.abs(u[1]) <= e || Math.abs(w[1]) <= e) { const t = u[1] / (u[1] - w[1]); cut.push([u[0] + t * (w[0] - u[0]), 0, u[2] + t * (w[2] - u[2])]); } }
+    if (!p.some(q => q[1] > e) || !p.some(q => q[1] < -e) || !cut.length || !cut.every(inside)) continue;
+    count++;
+    x.at.forEach((q, i) => { const s = sums[p[i][1] > 0 ? "Left" : "Right"], f = x.f[i], r = [q[0] - at[0], q[1] - at[1], q[2] - at[2]];
+      for (let k = 0; k < 3; k++) s[k] += f[k];
+      s[3] += f[3] + r[1] * f[2] - r[2] * f[1]; s[4] += f[4] + r[2] * f[0] - r[0] * f[2]; s[5] += f[5] + r[0] * f[1] - r[1] * f[0]; });
+  }
+  const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180), turn = v => [c * v[0] + s * v[1], c * v[1] - s * v[0], v[2], c * v[3] + s * v[4], c * v[4] - s * v[3], v[5]];
+  return {Left: turn(sums.Left), Right: turn(sums.Right), count, along};
+}
 async function etsCutForces(a, b) {
   const U = modelU(), Lu = U.length || "m", Fu = U.force || "kN", h = {mm: 100, cm: 10, m: .1, in: 100 / 25.4, ft: 100 / 304.8}[Lu] || .1, N = v => +(+v).toPrecision(10);
-  const box = (id, v, grey) => `<input id="${id}" value="${esc(v)}" ${grey ? 'disabled class="grey"' : ""} style="width:78px">`, sum = side => `<table style="border-spacing:4px 2px"><tr><th></th><th colspan="3" style="font-weight:400">${side} Side</th></tr><tr><th></th><th style="font-weight:400">1</th><th style="font-weight:400">2</th><th style="font-weight:400">Z</th></tr>${["Force", "Moment"].map(w => `<tr><td>${side === "Left" ? w : ""}</td>${[1, 2, 3].map(() => `<td><input disabled class="grey" style="width:78px"></td>`).join("")}<td>${side === "Right" ? (w === "Force" ? Fu : Fu + "-" + Lu) : ""}</td></tr>`).join("")}<tr><td></td><td colspan="3" style="text-align:center"><button type="button" data-side="${side}">Save ${side} Side Cut</button></td></tr></table>`;
+  const box = (id, v, grey) => `<input id="${id}" value="${esc(v)}" ${grey ? 'disabled class="grey"' : ""} style="width:78px">`, sum = side => `<table style="border-spacing:4px 2px"><tr><th></th><th colspan="3" style="font-weight:400">${side} Side</th></tr><tr><th></th><th style="font-weight:400">1</th><th style="font-weight:400">2</th><th style="font-weight:400">Z</th></tr>${["Force", "Moment"].map(w => `<tr><td>${side === "Left" ? w : ""}</td>${[0, 1, 2].map(i => `<td><input disabled class="grey" data-sum="${side}|${i + (w === "Moment" ? 3 : 0)}" style="width:78px"></td>`).join("")}<td>${side === "Right" ? (w === "Force" ? Fu : Fu + "-" + Lu) : ""}</td></tr>`).join("")}<tr><td></td><td colspan="3" style="text-align:center"><button type="button" data-side="${side}">Save ${side} Side Cut</button></td></tr></table>`;
   const d = dialog("Section Cut Forces", `<fieldset><canvas id="scV" width="660" height="86" style="border:1px solid #888;background:#fff;display:block;margin:auto"></canvas><div style="text-align:right;padding:4px 60px 0 0">Transparency <input type="range" id="scT" min="0" max="100" value="0" style="width:110px;vertical-align:middle"></div></fieldset>
     <div style="display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:10px"><fieldset><legend>Section Cutting Line</legend><table><tr><td></td><td>Start Point</td><td>End Point</td></tr>${["X", "Y", "Z"].map((x, i) => `<tr><td>Global ${x}</td><td>${box("scA" + i, N(a[i]), i === 2)}</td><td>${box("scB" + i, N(b[i]), i === 2)}</td><td>${Lu}</td></tr>`).join("")}</table></fieldset>
       <div><fieldset><legend>Load Case</legend><input disabled class="grey" value="${esc(res.case || "")}" style="width:100%"></fieldset><fieldset><legend>Objects to Include</legend><div style="display:grid;grid-template-columns:1fr 1fr 1fr">${etsCutKinds.map(k => `<label><input type="checkbox" data-kind="${k[0]}" checked> ${k[0]}</label>`).join("")}</div></fieldset></div>
@@ -34657,9 +34832,22 @@ async function etsCutForces(a, b) {
     for (const o of etsCutObjects(p, e, h, kinds())) { const pts = (o.type === "a" ? o.pts : [o.a, o.b]).map(at); g.beginPath(); pts.forEach((v, i) => i ? g.lineTo(...v) : g.moveTo(...v)); if (o.type === "a") { g.closePath(); g.fillStyle = "#00a2ff"; g.fill(); } g.strokeStyle = "#004a80"; g.stroke(); }
     g.restore(); g.strokeStyle = "#c00"; g.beginPath(); g.moveTo(12, c.height / 2); g.lineTo(c.width - 12, c.height / 2); g.stroke();
   };
-  ["scA0", "scA1", "scB0", "scB1"].forEach(i => q(d, "#" + i).onchange = () => { if (!bad()) middle(); paint(); });
-  d.querySelectorAll("[data-kind]").forEach(x => x.onchange = paint); q(d, "#scT").oninput = paint;
-  q(d, "#scF").onclick = () => { formError(d, bad()); paint(); };
+  // The twelve forces of the load case shown. They are worked out when the form opens and with Refresh; with Auto Refresh Results after each change.
+  const key = res.case, clear = () => d.querySelectorAll("[data-sum]").forEach(x => x.value = "");
+  const kindAt = new Map([...frames, ...areas].map(o => [String(o.name), o])), counts = x => { const o = x.link ? {kind: "link"} : kindAt.get(x.o); return !!o && etsCutKinds.some(k => kinds().includes(k[0]) && k[1](o)); };
+  const forces = () => {
+    clear(); const w = bad(); if (w) return formError(d, w); const got = etsCutElements(key);
+    if (got.ask) { if (!laterAsk(got.ask, key, () => { if (d.isConnected) forces(); }) && !later.asking.size) formError(d, "The element joint forces could not be read."); return; }
+    if (got.why) return formError(d, got.why); const [p, e] = line(), r = etsCutSums(got.els, p, e, h, counts, [0, 1, 2].map(i => +q(d, "#scR" + i).value), turn());
+    // ETABS's side for elements that only touch the line has not been seen: say so and show nothing.
+    if (r.along) return formError(d, "The line runs along the edges of shell elements. Move it a little to one side, so that it cuts through them.");
+    formError(d, ""); d.querySelectorAll("[data-sum]").forEach(x => { const [side, i] = x.dataset.sum.split("|"), v = r[side][i]; x.value = String(+(Math.abs(v) < 5e-5 ? 0 : v).toFixed(4)); });
+  };
+  const changed = () => { paint(); if (q(d, "#scAuto").checked) forces(); else clear(); };
+  ["scA0", "scA1", "scB0", "scB1"].forEach(i => q(d, "#" + i).onchange = () => { if (!bad()) middle(); changed(); });
+  ["scR0", "scR1", "scR2", "scR3"].forEach(i => q(d, "#" + i).onchange = changed);
+  d.querySelectorAll("[data-kind]").forEach(x => x.onchange = changed); q(d, "#scT").oninput = paint;
+  q(d, "#scF").onclick = () => { paint(); forces(); }; q(d, "#scAuto").onchange = () => { if (q(d, "#scAuto").checked) forces(); };
   d.querySelectorAll("[data-side]").forEach(b => b.onclick = async () => {
     const w = bad(); if (w) return formError(d, w); const [p, e] = line(), cut = etsCutObjects(p, e, h, kinds()); if (!cut.length) return formError(d, "The line cuts no object of the kinds ticked.");
     formError(d, ""); const sd = (await hmRun("structure_definitions", {}, true)).result || {}, taken = [...(sd.section_cuts || []), ...(sd.groups || [])].map(x => x.name), name = etdNext(taken, "SCut");
@@ -34669,7 +34857,7 @@ async function etsCutForces(a, b) {
     if (!j.ok) { formError(d, j.error); return hmRun("define_group", {name, delete: true}, true); }
     hmSay(`Section cut ${name} saved (${cut.length} object${cut.length === 1 ? "" : "s"}). Its forces come with the next run.`);
   });
-  middle(); paint(); return d;
+  middle(); paint(); forces(); return d;
 }
 const etdAgain = (d, f) => () => { if (d && d.close) d.close(); f(); };
 // A grid typed in place, as ETABS's Define forms have it (Loads Applied, Define Combination of Load Case/Combo Results,
