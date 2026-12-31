@@ -453,7 +453,7 @@ static class ExtrasTests
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             foreach (var part in new[] { "function infoDialog(spec)", "<legend>Object ID</legend>", "<legend>Object Data</legend>", "class=\"pgdesc\"", "[\"OK\", w => {", "[\"Cancel\"]], {float: true, info: true",
-                "[sap ? \"Location\" : \"Geometry\", geo], [\"Assignments\", asg], [\"Loads\", loadGrid(loads)]", "\"Opening\": \"Indicates if the shell object is an opening or not.\"", "\"Polar Inertia (Ix + Iy)\"",
+                "[sap ? \"Location\" : \"Geometry\", geo], [\"Assignments\", asg], ...(link ? [] : [[\"Loads\", etabsLoads(loadGrid(loads))]])", "\"Opening\": \"Indicates if the shell object is an opening or not.\"", "\"Polar Inertia (Ix + Iy)\"",
                 "async function applyInfo(name, kind, c, L)", "document.addEventListener(\"contextmenu\", e => {", "pickAt(p, x, y, 8)", "if (n === undefined) { n = \"(\"" })
                 Check(html.Contains(part), "viewer.html lost " + part);
             Check(!html.Contains("[[\"Show in Tables\", () => showInTable(o)], [\"Close\"]]"), "the old information window's buttons are back");

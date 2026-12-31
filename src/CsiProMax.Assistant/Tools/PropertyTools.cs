@@ -307,9 +307,9 @@ public static class PropertyTools
             """{"type":"object","required":["objects"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"restraint":{"type":"array","items":{"type":"string"}},"spring":{"type":"string"},"tables":{"type":"object"},"unique_name":{"type":"string"},"special":{"type":"boolean"}}}""",
             Ask.Changes, AssignJoints, a => "Assign joint data"),
         new("property_definitions",
-            "What the property forms show: material types and each material's values, every section shape with its dimensions, the frame and shell sections with their modifiers, slab and modeling types, the spring properties with where they are used; with objects (label@story), what is assigned to each.",
-            """{"type":"object","properties":{"objects":{"type":"array","items":{"type":"string"}}}}""",
-            Ask.Never, (a, e) => Definitions(Offline(e).Model, a.Texts("objects"))),
+            "What the property forms show: material types and each material's values, every section shape with its dimensions, the frame and shell sections with their modifiers, slab and modeling types, the spring properties with where they are used; with objects (label@story), what is assigned to each. kind (frame, area or joint) says which of them is meant where the program numbers each kind on its own (SAP2000's frame 4, area 4 and joint 4).",
+            """{"type":"object","properties":{"objects":{"type":"array","items":{"type":"string"}},"kind":{"type":"string","enum":["frame","area","joint"]}}}""",
+            Ask.Never, (a, e) => Definitions(Offline(e).Model, a.Texts("objects"), a.Text("kind"))),
         new("section_properties",
             "The section properties of a frame shape and its dimensions in the model's units (Frame Section Property Data > Show Section Properties): area, torsional constant, moments and product of inertia, shear areas, section and plastic moduli, radii of gyration.",
             """{"type":"object","required":["shape","dims"],"properties":{"shape":{"type":"string"},"dims":""" + Numbers + "}}",
@@ -1179,6 +1179,15 @@ public static class PropertyTools
         return EdbObjectIds.Of(m, known);
     }
 
+    /// <summary>The GUIDs of the model file's links, gauges, slab panels and the like, by the class of the record and the name.</summary>
+    internal static IReadOnlyDictionary<string, string> OtherGuids(StructuralModel m)
+    {
+        var path = m.OpenedFrom?.Path ?? "";
+        if (System.IO.Path.GetExtension(path).ToLowerInvariant() is not (".edb" or ".fdb" or ".sdb") || !File.Exists(path)) return new Dictionary<string, string>();
+        try { return EdbObjectIds.OthersOfFile(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException) { return new Dictionary<string, string>(); }
+    }
+
     /// <summary>The unique name asked for, checked: one object only, and no other of its kind has it.</summary>
     private static string? UniqueName(JsonElement a, StructuralModel m, List<(string, string)> objects, EdbObjectIds.Kind kind)
     {
@@ -1212,7 +1221,7 @@ public static class PropertyTools
     private static JsonArray GroupsOf(StructuralModel m, string type, string label, string story) =>
         new(GroupDefs.Groups(m).Where(g => g.Members.Contains((type, label, story))).Select(g => (JsonNode)g.Name).ToArray());
 
-    private static JsonNode Definitions(StructuralModel m, List<string> objects)
+    private static JsonNode Definitions(StructuralModel m, List<string> objects, string kind = "")
     {
         var springs = PropertyDefs.Springs(m);
         var current = ProgramForms.CurrentOverwriteTables(m);
@@ -1234,7 +1243,10 @@ public static class PropertyTools
                 ["kind"] = t.Value.Kind, ["many"] = AssignTables.ManyRows.Contains(t.Key) || AssignTables.IsDesignRows(t.Key) && !ProgramForms.IsOverwrite(t.Key),
                 ["fields"] = new JsonArray(t.Value.Fields.Select(f => (JsonNode)new JsonArray(f.Key, f.Label)).ToArray()),
                 // A design overwrite picked from a list: the list, as the program has it (2026-12-23).
-                ["choices"] = m.Target != ProgramOptions.Sap2000 && CsiProMax.ProgramFiles.EdbModel.OverwriteChoices(t.Key) is { Count: > 0 } picks ? JsonSerializer.SerializeToNode(picks) : null,
+                ["choices"] = (m.Target == ProgramOptions.Sap2000 ? CsiProMax.ProgramFiles.SapDesign.Choices('O', t.Key) : CsiProMax.ProgramFiles.EdbModel.OverwriteChoices(t.Key)) is { Count: > 0 } picks ? JsonSerializer.SerializeToNode(picks) : null,
+                // The kind of number each design overwrite is, by the form's display unit of it (ETABS's overwrites grid, 2026-12-31).
+                ["units"] = !ProgramForms.IsOverwrite(t.Key) ? null : new JsonObject(t.Value.Fields.Select(f => (f.Key, Unit: DesignUnits.FieldDim(t.Key, f.Key) is not { } dim ? null
+                    : dim == ModelUnits.Dim.Len ? "secLen" : dim == ModelUnits.Dim.Area ? "secArea" : dim == ModelUnits.Dim.Force ? "force" : dim == ModelUnits.Dim.Moment ? "moment" : dim == ModelUnits.Dim.Stress ? "stress" : null)).Where(f => f.Unit is not null).Select(f => KeyValuePair.Create(f.Key, (JsonNode?)f.Unit))),
             }))),
             ["materials"] = new JsonArray(m.Materials.Select(x => (JsonNode)new JsonObject
             {
@@ -1297,23 +1309,30 @@ public static class PropertyTools
         {
             var list = new JsonArray();
             var ids = m.Target == ProgramOptions.Sap2000 ? [] : ObjectIds(m);
+            var sap = m.Target == ProgramOptions.Sap2000 ? OtherGuids(m) : null;
             // The object's own name and GUID, its words, and the names of the joints it stands on, for its Information form.
             JsonObject With(JsonObject o, EdbObjectIds.Kind kind, string label, string story, Assign? own)
             {
                 var id = ids.GetValueOrDefault(new(kind, label, story));
                 o["unique_name"] = id?.Name ?? "";
-                o["guid"] = id?.Guid ?? "";
+                o["guid"] = sap is null ? id?.Guid ?? "" : sap.GetValueOrDefault((kind == EdbObjectIds.Kind.Frame ? "S_LINEOBJECTS|" : kind == EdbObjectIds.Kind.Shell ? "S_AREAOBJECTS|" : "S_POINTOBJECTS|") + label, "");
                 if (kind == EdbObjectIds.Kind.Joint) o["special"] = (own as PointAssign)?.Special ?? (id?.Special == true || own is not null && PropertyDefs.Value(own.Extra, "USERJOINT") is not null);
                 o["words"] = own is null ? new JsonObject() : WordsOf(own);
                 if (own is not null && kind != EdbObjectIds.Kind.Joint)
+                {
+                    // What the program itself worked out for the frame's design, for its overwrites form (from the .EDB last read).
+                    if (own is LineAssign line && id?.Guid is { Length: > 0 } guid && m.Target == ProgramOptions.Etabs)
+                        o["designed"] = new JsonObject(current.Where(t => t.Contains("Overwrites - ", StringComparison.Ordinal)).Select(t => KeyValuePair.Create(t, (JsonNode?)JsonSerializer.SerializeToNode(EdbModel.DesignedValues(guid, line, t)))).Where(x => ((JsonObject)x.Value!).Count > 0));
                     o["joints"] = new JsonObject(EdbObjectIds.JointsOf(m, own).Distinct().Select(j => KeyValuePair.Create(j.Point + "@" + j.Story, (JsonNode?)(ids.GetValueOrDefault(new(EdbObjectIds.Kind.Joint, j.Point, j.Story))?.Name ?? ""))));
+                }
                 return o;
             }
             foreach (var x in objects)
             {
                 var at = x.LastIndexOf('@'); if (at <= 0) continue;
                 var (label, story) = (x[..at], x[(at + 1)..]);
-                if (m.LineAssigns.Find(y => y.Label == label && y.Story == story) is { } l)
+                // SAP2000 numbers frames, areas and joints each on their own: without the kind, area 4 was answered with frame 4 (2026-12-31).
+                if (kind is "" or "frame" && m.LineAssigns.Find(y => y.Label == label && y.Story == story) is { } l)
                 {
                     var (i, j) = PropertyDefs.ReleasesOf(l);
                     list.Add(With(new JsonObject
@@ -1332,7 +1351,7 @@ public static class PropertyTools
                         ["tables"] = TablesOf(l),
                     }, EdbObjectIds.Kind.Frame, label, story, l));
                 }
-                else if (m.AreaAssigns.Find(y => y.Label == label && y.Story == story) is { } ar)
+                else if (kind is "" or "area" && m.AreaAssigns.Find(y => y.Label == label && y.Story == story) is { } ar)
                     list.Add(With(new JsonObject
                     {
                         ["object"] = x, ["kind"] = "shell", ["section"] = ar.Section, ["modifiers"] = Numbers_(PropertyDefs.Modifiers(ar.Extra, PropertyDefs.ShellModifiers)), ["spring"] = PropertyDefs.Value(ar.Extra, "SPRINGPROP") ?? "",
@@ -1341,9 +1360,9 @@ public static class PropertyTools
                         ["pier"] = PropertyDefs.Value(ar.Extra, "PIER")?.Trim('"') ?? "", ["spandrel"] = PropertyDefs.Value(ar.Extra, "SPANDREL")?.Trim('"') ?? "", ["groups"] = GroupsOf(m, "AREA", label, story),
                         ["tables"] = TablesOf(ar),
                     }, EdbObjectIds.Kind.Shell, label, story, ar));
-                else if (m.PointAssigns.Find(y => y.Point == label && y.Story == story) is { } p)
+                else if (kind is "" or "joint" && m.PointAssigns.Find(y => y.Point == label && y.Story == story) is { } p)
                     list.Add(With(new JsonObject { ["object"] = x, ["kind"] = "joint", ["restraint"] = p.Restraint ?? "", ["spring"] = PropertyDefs.Value(p.Extra, "SPRINGPROP") ?? "", ["diaphragm"] = p.Diaphragm ?? "", ["groups"] = GroupsOf(m, "POINT", label, story), ["tables"] = TablesOf(p) }, EdbObjectIds.Kind.Joint, label, story, p));
-                else if (m.Point(label) is not null)
+                else if (kind is "" or "joint" && m.Point(label) is not null)
                     list.Add(With(new JsonObject { ["object"] = x, ["kind"] = "joint", ["restraint"] = "", ["spring"] = "", ["diaphragm"] = "", ["groups"] = GroupsOf(m, "POINT", label, story), ["tables"] = new JsonObject() }, EdbObjectIds.Kind.Joint, label, story, null));
             }
             o["objects"] = list;

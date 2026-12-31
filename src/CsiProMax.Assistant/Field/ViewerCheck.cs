@@ -175,7 +175,7 @@ public static class ViewerCheck
           const tabs = [...d.querySelectorAll(".itabs button")].map(b => b.textContent), buttons = [...d.querySelectorAll(".df button")].map(b => b.textContent).join(", ");
           const first = (program === "sap2000" ? "Location" : "Geometry") + ", Assignments, Loads";
           if (tabs.slice(0, 3).join(", ") !== first) return `its tabs are ${tabs.join(", ")}, not ${first} as in ${program.toUpperCase()}`;
-          if (window.cpmLive ? tabs.length !== 3 : tabs.slice(3).some(t => !["Results", "Design", "Comments"].includes(t))) return "it has tabs the program does not: " + tabs.join(", ");
+          if (window.cpmLive ? tabs.slice(3).some(t => !["Design", "Design Overwrites"].includes(t)) : tabs.slice(3).some(t => !["Results", "Design", "Comments"].includes(t))) return "it has tabs the program does not: " + tabs.join(", ");
           if (buttons !== "OK, Cancel") return "its buttons are " + buttons + ", not OK, Cancel";
           if (!d.querySelector("fieldset.oid") || !/Label/.test(d.querySelector("fieldset.oid").textContent)) return "it has no Object ID box";
           if (d.querySelectorAll("table.pg").length < 3) return "its tabs are not property grids";
@@ -206,7 +206,7 @@ public static class ViewerCheck
           if (!/Joint/.test(said)) return {fail: "the joint is selected but the status bar does not count it: " + said};
           rightClick(p, q[0], q[1], false); await wait(120);
           const d = [...document.querySelectorAll(".dlg")].pop();
-          if (!d || !/Joint Information/.test(d.textContent)) return {fail: "a right click on the support opened no Joint Information"};
+          if (!d || !/Joint (Object )?Information|Point Information/.test(d.textContent)) return {fail: "a right click on the support opened no Joint Information"};
           // The programs' Object Information (Ahmed 2026-11-26): Object ID, the programs' own tabs as property grids, OK and Cancel.
           const bad = objInfoProblem(d); if (bad) return {fail: "Joint Information: " + bad};
           if (!d.querySelector('tr[data-n="Restraints"]')) return {fail: "Joint Information has no Restraints row in Assignments"};

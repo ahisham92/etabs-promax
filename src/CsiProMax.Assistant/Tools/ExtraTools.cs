@@ -427,6 +427,7 @@ public static class ExtraTools
                 ["points"] = SlabDefs.NullLines(m).Find(l => l.Name == r.Line) is { } l ? new JsonArray(new JsonArray(l.I[0], l.I[1]), new JsonArray(l.J[0], l.J[1])) : null,
             }).ToArray()),
             ["default_jacking"] = ProgramFiles.EdbSave.DefaultJacking(m.Units) is { } dj ? new JsonObject { ["stress"] = dj.Stress, ["stressing"] = dj.Stressing, ["long_term"] = dj.LongTerm } : null,
+            ["object_guids"] = new JsonObject(PropertyTools.OtherGuids(m).Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value))),
             ["panel_objects"] = new JsonArray(PanelObjects.Kinds.SelectMany(k => PanelObjects.All(m, k).Select(o => (JsonNode)new JsonObject
             {
                 ["kind"] = k.Key, ["name"] = o.Name, ["story"] = o.Story, ["property"] = o.Property, ["angle"] = o.Angle,

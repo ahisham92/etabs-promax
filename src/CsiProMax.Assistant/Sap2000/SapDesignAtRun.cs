@@ -38,7 +38,8 @@ public static class SapDesignAtRun
                 foreach (var row in tables.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [])
                     foreach (var (field, value) in row)
                         // A choice SAP2000 shows by its own word is not told from the user's here, so it is left to SAP2000.
-                        if (field is not ("Frame" or "GUID") && (part == 'P' ? value.Length > 0 : !Free(value) && !SapDesign.ShowsOwn.Contains(field)))
+                        // The Cm and Cb tolerances belong to Ignore Small Lateral Loads: SAP2000 greys them under the other two options (picture of AISC-ASD89, 2026-12-31).
+                        if (field is not ("Frame" or "GUID") && !(field is "CmTol" or "CbTol" && row.GetValueOrDefault(field[..2] + "Option") != "Ignore Small Lateral Loads") && (part == 'P' ? value.Length > 0 : !Free(value) && !SapDesign.ShowsOwn.Contains(field)))
                             items.Add(new(table, part == 'P' ? "" : "Frame", part == 'P' ? "" : row.GetValueOrDefault("Frame") ?? "", field, value));
             }
         var own = tables.Where(t => t.Key.StartsWith("MATERIAL PROPERTIES 05", StringComparison.OrdinalIgnoreCase)).ToDictionary(t => t.Key, t => t.Value.Select(r => r.GetValueOrDefault("Material") ?? "").ToList(), StringComparer.OrdinalIgnoreCase);

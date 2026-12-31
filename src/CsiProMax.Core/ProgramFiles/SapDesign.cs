@@ -130,6 +130,16 @@ public static class SapDesign
         return Of(part) is { Length: > 0 } own ? own : Of(part == 'P' ? 'O' : 'P') is { Length: > 0 } other ? other : Toggles.Contains(item) ? ["No", "Yes"] : [];
     }
 
+    /// <summary>The lists of one preferences ('P') or overwrites ('O') table, by its fields.</summary>
+    public static Dictionary<string, string[]> Choices(char part, string table)
+    {
+        var picks = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        if (Of(table) is var (kind, code))
+            foreach (var item in Items(kind, part, code))
+                if (Words(kind, part, code, item.Name) is { Length: > 1 } words) picks.TryAdd(item.Name, words);
+        return picks;
+    }
+
     /// <summary>The overwrites SAP2000 shows as the program's own word, not "Program Determined", while the user has not set them (the unset rows of DS03, DS08 and DS71).</summary>
     public static readonly HashSet<string> ShowsOwn = new(StringComparer.OrdinalIgnoreCase) { "TransferObj", "CornerCol", "Rolled", "FastToDeck", "WithHole", "ZaProgDet", "ZsProgDet", "C1C2C3Option", "CombinedBendingShearAxial" };
 
