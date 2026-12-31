@@ -127,6 +127,23 @@ static class SapFilesWindowsTests
             Check(N("TEXT") == 0, "a 3D drawing has no text");
         });
 
+        // T10-0.DXF (2026-12-31): SAP2000 cuts a shell of six corners across at each corner's level, from the top down.
+        yield return ("sap2000 files and windows: the .dxf cuts a shell of six corners into SAP2000's own bands, from the top down", () =>
+        {
+            var text = $"""
+                TABLE:  "PROGRAM CONTROL"
+                   ProgramName=SAP2000   Version=26.3.0   CurrUnits="KN, m, C"
+                TABLE:  "JOINT COORDINATES"
+                {string.Join("\n", new[] { (42, 0), (44, 0), (45, 2), (44, 4), (42, 4), (41, 2) }.Select((c, i) => $"   Joint={i + 1}   CoordSys=GLOBAL   CoordType=Cartesian   XorR={c.Item1}   Y={c.Item2}   Z=0"))}
+                TABLE:  "CONNECTIVITY - AREA"
+                   Area=1   NumJoints=6   Joint1=1   Joint2=2   Joint3=3   Joint4=4
+                   Area=1   Joint1=5   Joint2=6
+                END TABLE DATA
+                """;
+            var faces = Entities(SapDxf.Write(S2kReader.Read(text, "six").Model).Text).Where(x => x[0].Value == "3DFACE").Select(f => string.Join(" ", Enumerable.Range(0, 4).Select(i => $"{V(f, 10 + i)},{V(f, 20 + i)}"))).ToList();
+            Check(faces.SequenceEqual(["41,2 42,4 44,4 45,2", "42,0 41,2 45,2 44,0"]), string.Join(" | ", faces));
+        });
+
         yield return ("sap2000 files and windows: the .dxf keeps to the layers, the selection and the 2D view given", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-sapdxf");
@@ -179,6 +196,13 @@ static class SapFilesWindowsTests
             Check(theirs == ours, "the drawing differs:\n" + ours);
             Check(SassiHouse.Write(Sdb("SF1d.sdb")).Text == File.ReadAllText(Path.Combine(saves26, "SF1d House.txt")), "the SASSI file differs");
             Check(CsiProMax.ProgramFiles.SdbSave.Differences(CsiProMax.ProgramFiles.SdbSave.Tables(Sdb("SF1.sdb")), CsiProMax.ProgramFiles.SdbSave.Tables(Sdb("CPM SF1.sdbi"))) is { Count: 0 }, "the .sdbi is not the whole model");
+        });
+
+        if (File.Exists(Path.Combine(saves26, "T10-0.DXF"))) yield return ("sap2000 files and windows: the shells of up to seven corners of T10-0 are SAP2000's own faces (CPM_SAP_SAVES26)", () =>
+        {
+            static List<string> Said(string dxf) => [.. Entities(dxf).Select(e => string.Join(" ", e.Where(c => c.Code is 0 or >= 10 and < 40).Select(c => c.Code + "=" + (c.Code == 0 ? c.Value.Trim() : ((float)double.Parse(c.Value, CultureInfo.InvariantCulture)).ToString("R", CultureInfo.InvariantCulture)))))];
+            var (theirs, ours) = (Said(File.ReadAllText(Path.Combine(saves26, "T10-0.DXF"))), Said(SapDxf.Write(CsiProMax.ProgramFiles.SdbSave.Open(Path.Combine(saves26, "T10-0.sdb"))).Text));
+            Check(theirs.SequenceEqual(ours), "SAP2000's only:\n" + string.Join("\n", theirs.Except(ours)) + "\nours only:\n" + string.Join("\n", ours.Except(theirs)));
         });
 
         yield return ("sap2000 files and windows: Print Tables keeps the rows of the objects and load patterns picked, a joint, a frame and an area named 1 apart", () =>

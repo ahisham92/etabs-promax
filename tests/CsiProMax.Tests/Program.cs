@@ -1515,6 +1515,7 @@ foreach (var (name, body) in SapFormsRoundC.All()) Test(name, body);
 foreach (var (name, body) in SdbEditsTests.All()) Test(name, body);
 foreach (var (name, body) in SdbCommandCaptureTests.All()) Test(name, body);
 foreach (var (name, body) in SdbBodyTests.All()) Test(name, body);
+foreach (var (name, body) in SdbObjectValuesTests.All()) Test(name, body);
 foreach (var (name, body) in SdbHingeAssignTests.All()) Test(name, body);
 foreach (var (name, body) in SdbLinkChangeTests.All()) Test(name, body);
 foreach (var (name, body) in SdbColumnRebarAddTests.All()) Test(name, body);

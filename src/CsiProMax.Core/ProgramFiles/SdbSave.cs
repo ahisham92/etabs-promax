@@ -1153,6 +1153,9 @@ public static partial class SdbSave
         // An area's loads and springs say every choice, the form's own where a row leaves it out.
         foreach (var (table, _, _) in AreaRecords)
             if (t.TryGetValue(table, out var areaRows)) t[table] = [.. areaRows.Select(r => WholeAreaRow(table, r))];
+        // A frame's springs in SAP2000's own words, with what their type and direction use; the Engine's form said others until 2026-12-31.
+        if (t.TryGetValue("FRAME SPRING ASSIGNMENTS", out var along))
+            t["FRAME SPRING ASSIGNMENTS"] = [.. along.Select(WholeFrameSpring)];
         // A joint's coupled springs say all 21 numbers, 0 where the form leaves one out.
         if (t.TryGetValue(SdbEdits.CoupledSpringTable, out var coupled))
             t[SdbEdits.CoupledSpringTable] = [.. coupled.Select(r => { var whole = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase); foreach (var k in SdbEdits.SpringFields) if (S(r, k).Length == 0) whole[k] = "0"; return whole; })];
@@ -1173,9 +1176,35 @@ public static partial class SdbSave
     /// <summary>The hinge overwrites SAP2000 gives a frame with a hinge (30 saves of 2026-12-23 have this row).</summary>
     static Dictionary<string, string> HingeOverwriteDefaults(string frame) => new(StringComparer.OrdinalIgnoreCase) { ["Frame"] = frame, ["AutoDivide"] = "No", ["NoLoadDrop"] = "No", ["LimNegStiff"] = "0.1" };
 
+    /// <summary>A frame spring's row as SAP2000's table has it: its own words, and only the fields its type and direction use (CK-all, 2026-12-31).</summary>
+    static Dictionary<string, string> WholeFrameSpring(Dictionary<string, string> r)
+    {
+        var c = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
+        void Default(string k, string v) { if (S(c, k).Length == 0) c[k] = v; }
+        Default("Type", "Simple"); Default("Dir1Type", "Line 2-3 Plane");
+        if (S(c, "Type") == "Link") c["Type"] = "Link Property";
+        c["Dir1Type"] = S(c, "Dir1Type") switch { "In 2-3 Plane" => "Line 2-3 Plane", "Parallel to Local Axis" or "Local Axis" => "Object Axes", var w => w };
+        var (linked, way) = (S(c, "Type") == "Link Property", S(c, "Dir1Type"));
+        if (linked) Default("Axis2Angle", "0"); else { Default("Stiffness", "0"); Default("SimpleType", "Tension and Compression"); }
+        if (way == "Object Axes") Default("Dir", "2");
+        if (way == "Line 2-3 Plane") Default("Axis1Angle", "0");
+        if (way == "User Vector")
+        {
+            if (S(c, "CoordSys") is "Local" or "") c["CoordSys"] = SdbEdits.SpringLocal;
+            foreach (var k in new[] { "VecX", "VecY", "VecZ" }) Default(k, "0");
+        }
+        foreach (var k in linked ? ["Stiffness", "SimpleType"] : new[] { "LinkProp", "Axis2Angle" }) c.Remove(k);
+        if (way != "Object Axes") c.Remove("Dir");
+        if (way != "Line 2-3 Plane") c.Remove("Axis1Angle");
+        if (way != "User Vector") foreach (var k in new[] { "CoordSys", "VecX", "VecY", "VecZ" }) c.Remove(k);
+        if (S(c, "AutoBridge") is "" or "No") { c.Remove("AutoBridge"); c.Remove("BridgeObj"); }
+        return c;
+    }
+
     /// <summary>The tables whose rows are records of an area in a list of their own, with the list.</summary>
     static readonly (string Table, string List, string What)[] AreaRecords = [("AREA LOADS - GRAVITY", "AreaGravityLoads", "gravity load"), ("AREA LOADS - TEMPERATURE", "AreaTemperatureLoads", "temperature load"),
-        ("AREA LOADS - UNIFORM TO FRAME", "AreaUniformToFrameLoads", "uniform to frame load"), ("AREA SPRING ASSIGNMENTS", "AreaSprings", "spring")];
+        ("AREA LOADS - UNIFORM TO FRAME", "AreaUniformToFrameLoads", "uniform to frame load"), ("AREA LOADS - PORE PRESSURE", "AreaPorePressureLoads", "pore pressure"), ("AREA LOADS - STRAIN", "AreaStrainLoads", "strain load"),
+        ("AREA LOADS - ROTATE", "AreaRotateLoads", "rotate load"), ("AREA LOADS - WIND PRESSURE COEFFICIENTS", "AreaWindLoads", "wind pressure coefficient"), ("AREA SPRING ASSIGNMENTS", "AreaSprings", "spring")];
 
     /// <summary>A row of one of <see cref="AreaRecords"/> with the choices it leaves out: the global system, no joint pattern, two way, a simple
     /// spring in tension and compression, inward from the bottom face.</summary>
@@ -1185,6 +1214,9 @@ public static partial class SdbSave
         void Default(params (string Key, string Value)[] fields) { foreach (var (k, v) in fields) if (!c.ContainsKey(k)) c[k] = v; }
         switch (table)
         {
+            case "AREA LOADS - PORE PRESSURE" or "AREA LOADS - STRAIN": Default(("JtPattern", "None")); break;
+            case "AREA LOADS - WIND PRESSURE COEFFICIENTS": Default(("Windward", "Yes"), ("DistType", "To Joints")); break;
+            case "AREA LOADS - ROTATE": break;
             case "AREA LOADS - GRAVITY": Default(("CoordSys", "GLOBAL"), ("MultiplierX", "0"), ("MultiplierY", "0"), ("MultiplierZ", "0")); break;
             case "AREA LOADS - TEMPERATURE":
                 Default(("Type", "Temperature"), ("JtPattern", "None"));
@@ -1274,6 +1306,7 @@ public static partial class SdbSave
             engine["FRAME OFFSET ALONG LENGTH ASSIGNMENTS"] = offs.Select(r =>
             {
                 var c = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Frame"] = S(r, "Frame") };
+                if (S(r, "Type") == "Automatic") { c["Type"] = "Automatic"; c["RigidFactor"] = S(r, "RigidFactor") is { Length: > 0 } factor ? factor : "0"; return c; } // no lengths (CK2-insertion, 2026-12-31)
                 c["LengthI"] = r.TryGetValue("LengthI", out var li) ? li : S(r, "Offset1") is { Length: > 0 } o1 ? o1 : "0";
                 c["LengthJ"] = r.TryGetValue("LengthJ", out var lj) ? lj : S(r, "Offset2") is { Length: > 0 } o2 ? o2 : "0";
                 c["RigidFactor"] = r.TryGetValue("RigidFactor", out var rf) ? rf : S(r, "RZ") is { Length: > 0 } rz ? rz : "0";
@@ -1910,10 +1943,10 @@ public static partial class SdbSave
     {
         bool Zero(string k) => !r.ContainsKey(k) || Value(S(r, k)) == "0";
         if (table.Equals("FRAME OFFSET ALONG LENGTH ASSIGNMENTS", StringComparison.OrdinalIgnoreCase))
-            return Zero("LengthI") && Zero("LengthJ") && Zero("RigidFactor");
+            return S(r, "Type") != "Automatic" && Zero("LengthI") && Zero("LengthJ") && Zero("RigidFactor");
         if (table.Equals("FRAME INSERTION POINT ASSIGNMENTS", StringComparison.OrdinalIgnoreCase))
             return (S(r, "CardinalPt") is var c && (c.Length == 0 || c.StartsWith("10", StringComparison.Ordinal)))
-                && new[] { "JtOffsetXI", "JtOffsetYI", "JtOffsetZI", "JtOffsetXJ", "JtOffsetYJ", "JtOffsetZJ" }.All(Zero) && !Yes(r, "Mirror2") && !Yes(r, "Mirror3");
+                && new[] { "JtOffsetXI", "JtOffsetYI", "JtOffsetZI", "JtOffsetXJ", "JtOffsetYJ", "JtOffsetZJ" }.All(Zero) && !Yes(r, "Mirror2") && !Yes(r, "Mirror3") && !S(r, "Transform").Equals("No", StringComparison.OrdinalIgnoreCase);
         // A frame's design overwrites all left to the program (zeros, "Program Determined") say what no row says: a frame
         // the Engine divides or replicates carries its source's such row, a frame SAP2000 adds has none (button test).
         if (table.StartsWith("OVERWRITES - ", StringComparison.OrdinalIgnoreCase))
@@ -2830,8 +2863,11 @@ public static partial class SdbSave
         }
         Each("FRAME INSERTION POINT ASSIGNMENTS", "Frame", r =>
         {
-            if (!int.TryParse(S(r, "CardinalPt").Split(' ')[0], out var c) || Yes(r, "Mirror2") || Yes(r, "Mirror3")) return Row(r); // SetFrameInsertionPoint sets Transform itself; the read-back checks it
-            var f = S(r, "Frame"); Do($"frame {f}: insertion point {c}", e => e.SetFrameInsertionPoint(f, c)); return null;
+            if (!int.TryParse(S(r, "CardinalPt").Split(' ')[0], out var c)) return Row(r);
+            var (offI, offJ) = (Of("I"), Of("J"));
+            double[] Of(string end) => [.. new[] { "X", "Y", "Z" }.Select(k => S(r, "JtOffset" + k + end).Length > 0 ? D(r, "JtOffset" + k + end) : 0)];
+            var (f, sys, stiff) = (S(r, "Frame"), S(r, "CoordSys") is { Length: > 0 } given ? given : "Local", !S(r, "Transform").Equals("No", StringComparison.OrdinalIgnoreCase));
+            Do($"frame {f}: insertion point {c}{(offI.Concat(offJ).Any(v => v != 0) ? " with its joint offsets" : "")}", e => e.SetFrameInsertionPoint(f, c, offI, offJ, sys, stiff, Yes(r, "Mirror2"), Yes(r, "Mirror3"))); return null;
         });
         // Assign > Frame > Hinges, User Defined at a relative distance (P12, SdbEdits.AssignUserHinge); the distribution row
         // (table 00) says only "User Defined", as SAP2000 exports it, and goes with it. Done after the hinge properties.
@@ -2915,9 +2951,10 @@ public static partial class SdbSave
         }
         Each("FRAME OFFSET ALONG LENGTH ASSIGNMENTS", "Frame", r =>
         {
-            var f = S(r, "Frame"); var (i, j, k) = (D(r, "LengthI"), D(r, "LengthJ"), r.ContainsKey("RigidFactor") ? D(r, "RigidFactor") : 0);
-            if (S(r, "Type") is { Length: > 0 } t && t != "User") return Row(r);
-            Do($"frame {f}: end offsets {N(i)} {N(j)} {N(k)}", e => e.SetFrameEndOffsets(f, i, j, k)); return null;
+            var f = S(r, "Frame"); var (i, j, k) = (S(r, "LengthI").Length > 0 ? D(r, "LengthI") : 0, S(r, "LengthJ").Length > 0 ? D(r, "LengthJ") : 0, r.ContainsKey("RigidFactor") ? D(r, "RigidFactor") : 0);
+            if (S(r, "Type") is { Length: > 0 } t && t is not ("User" or "Automatic")) return Row(r);
+            var auto = S(r, "Type") == "Automatic";
+            Do($"frame {f}: end offsets {(auto ? "automatic from connectivity" : $"{N(i)} {N(j)}")} {N(k)}", e => e.SetFrameEndOffsets(f, i, j, k, auto)); return null;
         });
         Each("AREA STIFFNESS MODIFIERS", "Area", r =>
         {
@@ -4356,6 +4393,19 @@ public static partial class SdbSave
             }
         }
 
+        // The springs along a frame (SdbEdits.FrameSprings, 2026-12-31): a frame's are set together.
+        {
+            const string springs = "FRAME SPRING ASSIGNMENTS";
+            var (gone, added) = Diff(T(was, springs), T(now, springs));
+            foreach (var frame in gone.Concat(added).Select(r => S(r, "Frame")).Distinct(StringComparer.Ordinal))
+            {
+                foreach (var r in gone.Concat(added).Where(r => S(r, "Frame") == frame)) Handled(springs, r);
+                if (!ByKey(now, "CONNECTIVITY - FRAME", "Frame").ContainsKey(frame)) continue; // it went with its frame
+                var rows = T(now, springs).Where(r => S(r, "Frame") == frame).ToList();
+                Do($"frame {frame}: {(rows.Count == 0 ? "take off its springs" : string.Join(", ", rows.Select(r => $"spring {string.Join(" ", r.Where(kv => kv.Key != "Frame" && kv.Value.Length > 0).Select(kv => kv.Value))}")))}", e => e.SetFrameSprings(frame, rows));
+            }
+        }
+
         // An area's gravity, temperature and uniform-to-frame loads and its springs (Q1e, Q1f, Q1g and Q1l of P01, 2026-12-23): new ones go
         // after the last of their list; when one is changed or taken off, the area's are taken out and the ones it keeps put back. After the link
         // properties, which a spring may name.
@@ -4379,6 +4429,7 @@ public static partial class SdbSave
                                 e.AddAreaTemperature(area, S(r, "LoadPat"), D(r, S(r, "Type") == "Gradient" ? "TempGrad3" : "Temp"), S(r, "Type"), S(r, "JtPattern")); break;
                             case "AreaUniformToFrameLoads":
                                 e.AddAreaToFrame(area, S(r, "LoadPat"), D(r, "UnifLoad"), Directions.TryGetValue(S(r, "Dir"), out var dir) ? dir : throw new InvalidDataException($"area {area}: a uniform to frame load along {S(r, "Dir")}"), S(r, "DistType"), S(r, "CoordSys")); break;
+                            case "AreaPorePressureLoads" or "AreaStrainLoads" or "AreaRotateLoads" or "AreaWindLoads": e.AddAreaOther(area, list, r); break;
                             default: e.AddAreaSpring(area, r); break;
                         }
                 });
