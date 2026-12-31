@@ -101,9 +101,6 @@ public static class EdbSafeValues
             Look(s, row);
             if (row.Count > 0) rows.Add(new(PointTable, s.Items![0].Text, Named(row, s.Items[0].Text)));
         }
-        // ETABS keeps springs without a name (two point springs in a file whose tables were imported, 2026-12-31): no form shows them and
-        // nothing can point at one, so they stay in the file as they are. Two of them stopped every save of that file.
-        rows.RemoveAll(r => r.Name is "" or "~NothingString~");
         if (!safe) return rows;
         foreach (var s in properties.All("ShellProperty"))
             if (Flag(s) is { } flag && s.Items![flag].Number != 0)
