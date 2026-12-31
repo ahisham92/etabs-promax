@@ -21,6 +21,7 @@ static class FileWordsText
         var frames = m.LineAssigns.Select(a => a.Label + "\n" + a.Story).ToHashSet(StringComparer.Ordinal);
         foreach (var k in words.Keys.Where(k => k.Kind == EdbModel.SteelDataLine && !(italian && frames.Contains(k.Name))).ToList()) words.Remove(k);
         var bars = (m.BarsForText ?? []).ToDictionary(b => b.Name, b => b.Line, StringComparer.Ordinal);
+        leftOut.AddRange(m.AutoLoadsLeftOut ?? []);
         var targets = Targets(m, leftOut);
         text = Changed(m, text, leftOut);
         // A point drawn since under the same name is another one.

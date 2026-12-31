@@ -340,9 +340,10 @@ public static class EtabsTableRows
             // Wind: exposure from diaphragms or from shell objects (b11 WAREA: EXPOSUREFROM "AREAS" shows Shells, with no
             // Cp, case or eccentricities); a parapet when PARAPETHEIGHT is given (Model-C 3); user Cp when the line gives
             // WINDWARDCP / LEEWARDCP (b11), else USERCP "No".
-            var areas = d.GetValueOrDefault("EXPOSUREFROM") == "AREAS";
-            if (d.GetValueOrDefault("EXPOSUREFROM") is not ("DIAPHRAGMS" or "AREAS")) continue;
-            r["Exposure"] = areas ? "Shells" : "Diaphragms"; r["TopStory"] = d.GetValueOrDefault("TOPSTORY", ""); r["BotStory"] = d.GetValueOrDefault("BOTTOMSTORY", "");
+            var frames = d.GetValueOrDefault("EXPOSUREFROM") == "FRAMES"; // an open structure (T17, 2026-12-31)
+            var areas = frames || d.GetValueOrDefault("EXPOSUREFROM") == "AREAS";
+            if (d.GetValueOrDefault("EXPOSUREFROM") is not ("DIAPHRAGMS" or "AREAS" or "FRAMES")) continue;
+            r["Exposure"] = frames ? "Frames" : areas ? "Shells" : "Diaphragms"; r["TopStory"] = d.GetValueOrDefault("TOPSTORY", ""); r["BotStory"] = d.GetValueOrDefault("BOTTOMSTORY", "");
             r["Parapet"] = d.ContainsKey("PARAPETHEIGHT") ? "Yes" : "No"; r["ParapetHt"] = Val(d, "PARAPETHEIGHT");
             if (code is "ASCE 7-10" or "ASCE 7-16")
             {
@@ -350,7 +351,7 @@ public static class EtabsTableRows
                 r["UserCp"] = areas ? "" : userCp ? "Yes" : "No"; r["UserCpw"] = userCp ? Val(d, "WINDWARDCP") : ""; r["UserCpl"] = userCp ? Val(d, "LEEWARDCP") : "";
                 r["ASCECase"] = d.GetValueOrDefault("CASE") is { } c ? (c == "ALL" ? "Create All" : c) : "";
                 r["e1"] = Val(d, "E1"); r["e2"] = Val(d, "E2"); r["WindSpeed"] = Val(d, "SPEED"); r["ExpType"] = d.GetValueOrDefault("EXPOSURE", "");
-                r["kzt"] = Val(d, "KZT"); r["GustFact"] = Val(d, "GUSTFACTOR"); r["Kd"] = Val(d, "KD"); r["SolidGross"] = "";
+                r["kzt"] = Val(d, "KZT"); r["GustFact"] = Val(d, "GUSTFACTOR"); r["Kd"] = Val(d, "KD"); r["SolidGross"] = Val(d, "SGRATIO");
                 if (code == "ASCE 7-16") r["GrdElevFact"] = Val(d, "KE");
                 Add("Load Pattern Definitions - Auto Wind - " + (code == "ASCE 7-10" ? "ASCE 7-10" : "ASCE 7-16"), r);
             }
@@ -1147,7 +1148,7 @@ public static class EtabsTableRows
             var osw = m.LineLoads.FirstOrDefault(l => l.Object == a.Label && l.Story == a.Story && string.Equals(Token([l.Tokens], "TYPE"), "OPENSTRUCTWIND", StringComparison.OrdinalIgnoreCase));
             var ice = osw is not null && Token([osw.Tokens], "ICETHICKNESS") is { } it && E2kText.TryNumber(it, out var iv) ? N(iv) : "0";
             var cf = osw is not null && Token([osw.Tokens], "CF") is { } ct && E2kText.TryNumber(ct, out var cv) ? N(cv) : null;
-            add("Frame Loads Assignments - Open Structure Wind Parameters", new() { ["UniqueName"] = u, ["IsLoaded"] = "Yes", ["IceThick"] = ice, ["CoeffType"] = cf is null ? "Program Calculated" : "User", ["UserCoeff"] = cf ?? "" });
+            add("Frame Loads Assignments - Open Structure Wind Parameters", new() { ["UniqueName"] = u, ["IsLoaded"] = osw is not null && Token([osw.Tokens], "ELMLOADEDBYWIND") == "NO" ? "No" : "Yes", ["IceThick"] = ice, ["CoeffType"] = cf is null ? "Program Calculated" : "User", ["UserCoeff"] = cf ?? "" });
         }
 
         // ---- joint forces the user gave (POINTLOAD TYPE "FORCE"; Ahmed's run copy holds 938, ETABS 23.2 table dump

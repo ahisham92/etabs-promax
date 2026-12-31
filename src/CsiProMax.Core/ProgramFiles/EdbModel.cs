@@ -33,6 +33,7 @@ public static partial class EdbModel
         writer.PutDisplayColours(model);
         writer.PutSafeShapes(model);
         writer.PutRigidZones(model);
+        model.AutoLoadsLeftOut = writer.UnsaidAutoLoads.Count > 0 ? writer.UnsaidAutoLoads : null;
         model.HingesOfFile = writer.HingesOfFile(model.Units);
         model.LoneJointsForText = writer.LoneJoints.Count > 0 ? writer.LoneJoints : null;
         writer.PutDefinitionWords(model);
@@ -1443,9 +1444,19 @@ public static partial class EdbModel
             // A record is a pattern's own when the pattern names it (AutoSeismic / AutoWind): an unlocked model can keep the
             // records of parts that are gone, still naming the places of patterns added since (run copy, 2026-12-05).
             bool Own(long pattern, string field, int place) => Written(pattern) && all[(int)pattern - 1].Field(field)?.Number == place;
-            foreach (var (a, k) in Records(s6, 6).Select((a, k) => (a, k)).Where(x => Own(I(x.a, 4), "AutoSeismic", x.k + 1))) Seismic(a);
-            foreach (var (a, k) in Records(s6, 7).Select((a, k) => (a, k)).Where(x => Own(I(x.a, 4), "AutoWind", x.k + 1))) Wind(a);
+            foreach (var (a, k) in Records(s6, 6).Select((a, k) => (a, k)).Where(x => Own(I(x.a, 4), "AutoSeismic", x.k + 1))) Said(a, "seismic", Seismic);
+            foreach (var (a, k) in Records(s6, 7).Select((a, k) => (a, k)).Where(x => Own(I(x.a, 4), "AutoWind", x.k + 1))) Said(a, "wind", Wind);
+            // One whose words no save has shown keeps its pattern without a load: the exported text says so.
+            void Said(Value a, string kind, Action<Value> say)
+            {
+                var length = text.Length;
+                say(a);
+                if (text.Length == length) UnsaidAutoLoads.Add($"the automatic {kind} load of pattern {Name(patterns, I(a, 4))}");
+            }
         }
+
+        /// <summary>Automatic loads of the file that its text leaves out (StructuralModel.AutoLoadsLeftOut).</summary>
+        internal readonly List<string> UnsaidAutoLoads = [];
 
         // ---- automatic seismic and wind loads ----
         // Only the definitions are read (Ahmed 2026-12-04: "we just need the definition and etabs will handle the
@@ -1724,10 +1735,10 @@ public static partial class EdbModel
                 return;
             }
             if (!WindCodes.TryGetValue(I(a, 1), out var code)) return;
-            // Field 19: 1 exposure from the diaphragms, 2 from the area objects (b11's WAREA).
-            var areas = I(a, 19) == 2;
-            if (I(a, 19) is not (1 or 2) || areas && (I(a, 1) != 18 || I(a, 14) != 0)) return;
-            var words = new List<string> { "WIND", name, Q(code), "EXPOSUREFROM", Q(areas ? "AREAS" : "DIAPHRAGMS") };
+            // Field 19: 1 exposure from the diaphragms, 2 from the area objects (b11's WAREA), 3 from the frames, an open structure (T17, 2026-12-31).
+            var (areas, frames) = (I(a, 19) != 1, I(a, 19) == 3);
+            if (I(a, 19) is < 1 or > 3 || areas && (I(a, 1) != 18 || I(a, 14) != 0)) return;
+            var words = new List<string> { "WIND", name, Q(code), "EXPOSUREFROM", Q(frames ? "FRAMES" : areas ? "AREAS" : "DIAPHRAGMS") };
             var cps = new[] { "WINDWARDCP", N(D(a, 20)), "LEEWARDCP", N(D(a, 21)) };
             var asce = I(a, 1) != 16;
             // ASCE: field 36 1 is the user's Cp (b11's WA710), else USERCP "No"; Eurocode 1 always writes its Cp.
@@ -1740,6 +1751,7 @@ public static partial class EdbModel
                 words.AddRange(["SPEED", N(D(a, 40)), "EXPOSURE", Q("BCD"[(int)I(a, 41) - 1].ToString())]);
                 if (I(a, 1) == 27) words.AddRange(["KE", N(D(a, 42))]);
                 words.AddRange(["KZT", N(D(a, 44)), "GUSTFACTOR", N(D(a, 46)), "KD", N(D(a, 45))]);
+                if (frames) words.AddRange(["SGRATIO", N(D(a, 47))]);
                 if (!areas) words.AddRange(["CASE", I(a, 48) == 5 ? "ALL" : N(I(a, 48)), "E1", N(D(a, 49)), "E2", N(D(a, 50))]);
             }
             else
