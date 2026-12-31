@@ -66,7 +66,7 @@ public static class DefineTools
         {
             var d = Core(() => ProgramForms.Design(m.Target, kind));
             var code = a.Text("code") is { Length: > 0 } c ? c : ProgramForms.Code(m, kind);
-            if (code.Length == 0) code = ProgramForms.Codes(m.Target, kind).FirstOrDefault() ?? "";
+            if (code.Length == 0) code = ProgramForms.CodesFor(m, kind).FirstOrDefault() ?? "";
             var form = Core(() => FormJson(m, d.TablePrefix + code));
             // ETABS keeps every preference on its .e2k lines too, and some only there: the form reads them.
             form["e2k"] = new JsonObject(ProgramForms.E2kPreferences(m, kind).Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value)));
@@ -86,7 +86,7 @@ public static class DefineTools
             {
                 ["design"] = d.Kind, ["name"] = d.Name, ["code"] = ProgramForms.Code(m, d.Kind), ["table_prefix"] = d.TablePrefix,
                 ["codes"] = new JsonArray(ProgramForms.CodesFor(m, d.Kind).Select(c => (JsonNode)c).ToArray()),
-                ["overwrites"] = new JsonArray(ProgramForms.OverwriteTables(m.Target, d.Kind, ProgramForms.Code(m, d.Kind) is { Length: > 0 } oc ? oc : ProgramForms.Codes(m.Target, d.Kind).FirstOrDefault() ?? "").Select(t => (JsonNode)t).ToArray()),
+                ["overwrites"] = new JsonArray(ProgramForms.OverwriteTables(m.Target, d.Kind, ProgramForms.Code(m, d.Kind) is { Length: > 0 } oc ? oc : ProgramForms.CodesFor(m, d.Kind).FirstOrDefault() ?? "").Select(t => (JsonNode)t).ToArray()),
             }).ToArray()),
             ["analysis"] = new JsonArray(ProgramForms.AnalysisForms(m.Target).Select(f => (JsonNode)new JsonObject { ["item"] = f.Item, ["table"] = f.Table, ["set"] = ProgramForms.Values(m, f.Table).Count(v => v.Value.Length > 0) }).ToArray()),
             ["options"] = new JsonArray(ProgramForms.OptionForms(m.Target).Select(f => (JsonNode)new JsonObject { ["group"] = f.Group, ["item"] = f.Item, ["table"] = f.Table, ["set"] = ProgramForms.Values(m, f.Table).Count(v => v.Value.Length > 0) }).ToArray()),
