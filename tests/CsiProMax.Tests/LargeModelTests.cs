@@ -280,6 +280,23 @@ static class LargeModelTests
             Check(ResultsCheck.Run(link, content, [], [], new HashSet<string>(), known).Lines.Count > 0 && link.ListsAfter == 0, "the check asks a program that no longer answers");
         });
 
+        yield return ("the large model's Diaphragm Forces is whole: 109 load cases listed, 77 with rows and 32 without, the program's own two in no table, the last 8 asked past the time limit (2026-12-31)", () =>
+        {
+            // ETABS's own answer for that model: 109 load cases in Base Reactions, 32 of them with no rows in this table, 8 of those the last ones asked for.
+            var link = new LastCases(new OfflineEtabs(Templates.ConcreteFrame("Last", [6.0], [5.0], 1, 3.2)));
+            var bases = new JsonObject { ["fields"] = new JsonArray("OutputCase", "CaseType", "FX", "FZ"), ["rows"] = new JsonArray(LastCases.Listed.Select(c => (JsonNode)new JsonArray(c, "LinStatic", "0", LastCases.Loaded(c) ? "10" : "0")).ToArray()) };
+            var held = new JsonObject { ["fields"] = new JsonArray("Story", "OutputCase", "CaseType", "P"), ["rows"] = new JsonArray(LastCases.Listed.Take(65).Select(c => (JsonNode)new JsonArray("S1", c, "LinStatic", "10")).ToArray()) };
+            var content = new JsonObject { ["tables"] = new JsonObject { ["Base Reactions"] = bases, ["Diaphragm Forces"] = held }, ["manifest"] = new JsonObject { ["notes"] = new JsonArray("'Diaphragm Forces' was read for 65 of 111 load cases; left out: C66 and 45 more. Open it in ETABS for those.") } };
+            var most = ResultsCheck.LeftMost;
+            // Time for the first two calls only: 40 of the 44 load cases left, the last 4 past the limit.
+            ResultsCheck.LeftMost = TimeSpan.FromMilliseconds(300);
+            try { Equal("Diaphragm Forces", string.Join(", ", ResultsCheck.ReadLeftCases(link, content, new Dictionary<string, Combos.Def>())), "read on"); } finally { ResultsCheck.LeftMost = most; }
+            Equal(77, content["tables"]!["Diaphragm Forces"]!["rows"]!.AsArray().Count, "the load cases with rows");
+            Equal(0, content["manifest"]!["notes"]!.AsArray().Count(n => n!.ToString().Contains("was read for", StringComparison.Ordinal)), "nothing named as not read");
+            Equal(44, link.Asked.Sum(a => a.Count), "each of the others asked for once");
+            Check(!link.Asked.Any(a => a.Any(c => c.StartsWith('~'))), "the program's own load cases are not asked for");
+        });
+
         yield return ("a table of sums the time ended has its combinations, one ended part way is read on, and a design table listed late is read (large model, 2026-12-31)", () =>
         {
             var link = new SumTables(new OfflineEtabs(Templates.ConcreteFrame("Sums", [6.0], [5.0], 1, 3.2)));
@@ -399,6 +416,23 @@ static class LargeModelTests
             Thread.Sleep(Wait);
             if (Asked[^1] == Silent) throw new EtabsException("it did not come back");
             return new(["Case", "Mode"], [[key.StartsWith("Modal", StringComparison.Ordinal) ? "MODAL" : "DEAD", "1"]]);
+        }
+    }
+
+    /// <summary>A large model's load cases, two of them the program's own, a third without a load; 200 ms for each call.</summary>
+    sealed class LastCases(ICsiLink inner) : TesterBugTests.Forward(inner)
+    {
+        internal static readonly string[] Listed = [.. Enumerable.Range(1, 109).Select(i => "C" + i)];
+        internal static bool Loaded(string c) => !c.StartsWith('~') && int.Parse(c[1..]) <= 77;
+        internal readonly List<IReadOnlyList<string>> Asked = [];
+        public override IReadOnlyList<string> LoadCases() => ["~P-Delta", "~LLRF", .. Listed];
+        public override IReadOnlyList<string> Combos() => [];
+        public override IReadOnlyList<TableName> Tables() => [new TableName("Diaphragm Forces", "Diaphragm Forces", false, 0)];
+        public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
+        {
+            Asked.Add([.. cases ?? []]);
+            Thread.Sleep(200);
+            return new(["Story", "OutputCase", "CaseType", "P"], (cases ?? []).Where(Loaded).Select(c => new[] { "S1", c, "LinStatic", "10" }).ToArray());
         }
     }
 
