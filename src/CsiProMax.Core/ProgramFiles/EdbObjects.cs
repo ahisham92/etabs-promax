@@ -127,7 +127,9 @@ public static partial class EdbModel
         public ObjectNames Names()
         {
             var j = new Dictionary<(string, string), string>();
-            foreach (var x in joints) j.TryAdd(Where(x), x.Field("Name")!.Text);
+            // Not the joints on ETABS's own points (OwnPoint): the model has not got them, and a new floor whose corners the Engine named 19 and 20
+            // was put on two diaphragms' centres of those names; the read back refused the save (RS1P.EDB, 2026-12-31).
+            foreach (var x in joints.Where(x => SafeFile || !OwnPoint(x.Field("Number")!.Number))) j.TryAdd(Where(x), x.Field("Name")!.Text);
             var f = new Dictionary<(string, string), string>();
             var seconds = new Dictionary<(string, string), List<string>>();
             foreach (var x in frames)

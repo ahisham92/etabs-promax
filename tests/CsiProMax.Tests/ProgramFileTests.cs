@@ -506,6 +506,21 @@ static class ProgramFileTests
             Check(walk.Items![23].Number == 0 && walk.Items[20].Number == 15 && said.Count == 2, "the vibration's case number goes, the rest of it stays");
         });
 
+        yield return ("a new joint takes its name from the point a run left at a diaphragm's centre, never from one of the model (RS1P.EDB, 2026-12-31)", () =>
+        {
+            static Value Point(string name, int own) => new() { Kind = RecordLayouts.Kind.Record, Class = "PointName", Format = 1, Items = [.. Enumerable.Range(0, 12).Select(i =>
+                i == 1 ? new Value { Kind = RecordLayouts.Kind.Text, Name = "Name", Bytes = Encoding.UTF8.GetBytes(name) } : new Value { Kind = RecordLayouts.Kind.Byte, Number = i == 11 ? own : 0 })] };
+            var points = new List<Value> { Point("1", 0), Point("2", 1), Point("3", 1) };
+            string Names() => string.Join(",", points.Select(p => p.Items![1].Text));
+            EdbEdits.FreeOfCentre(points, "1"); EdbEdits.FreeOfCentre(points, "9");
+            Check(Names() == "1,2,3", "the model's own point and a free name change nothing: " + Names());
+            EdbEdits.FreeOfCentre(points, "2");
+            Check(Names() == "1,4,3", "the centre's point goes to the next free number: " + Names());
+            // Convert Beams to Slab Areas leaves the beam with ETABS's word for no section.
+            var m = CsiProMax.Model.Templates.ConcreteFrame("x", [6], [5], 1, 3.0); m.LineAssigns.First().Section = "NONE";
+            Check(!CsiProMax.Checks.ModelChecks.Run(m).Any(f => f.Message.Contains("'NONE'")), "a beam without a section is not called an error");
+        });
+
         yield return ("an ETABS 20.0 line (Class.19.14@n) is used for ETABS 20.0 files only (gap E14, Ehab 2026-12-13)", () =>
         {
             var shipped = RecordLayouts.Shipped("ETABS"); // ETABS itself
