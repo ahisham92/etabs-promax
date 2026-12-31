@@ -80,7 +80,9 @@ static class SapFileExportTests
             // The last joint is node 1, and the beam's own held node is its length above its start.
             foreach (var line in new[] { "    1    0    0    0    0    0    0        6.        0.        3.    0", "    4    1    1    1    1    1    1        0.        0.        9.    0" })
                 if (!lines.Contains(line)) throw new Exception($"no line \"{line}\" in:\n{made.Text}");
-            try { SassiHouse.Write(S2kReader.Read(Small.Replace("AutoMesh=No", "AutoMesh=Yes")).Model); }
+            // Meshed at joints with none between its ends it stays one piece, as SAP2000 wrote (12-0, 2026-12-31); cut in two it is refused.
+            if (SassiHouse.Write(S2kReader.Read(Small.Replace("AutoMesh=No", "AutoMesh=Yes")).Model).Text != made.Text) throw new Exception("a frame meshed at joints with none on it is written otherwise");
+            try { SassiHouse.Write(S2kReader.Read(Small.Replace("AutoMesh=No   AtJoints=Yes   AtFrames=No   NumSegments=0", "AutoMesh=Yes   AtJoints=Yes   AtFrames=No   NumSegments=2")).Model); }
             catch (InvalidDataException x) when (x.Message == SassiHouse.AutoMesh) { return; }
             throw new Exception("a meshed frame was written");
         });

@@ -1919,7 +1919,7 @@ public sealed partial class SdbEdits
         foreach (var x in All("JointMasses")) if (x.Items is { Count: > 3 } i && i[3].Bytes.Length >= 4) yield return Inside("a joint's added mass", i[3], 0);
         foreach (var l in All("JointForceLoads")) if (l.Items is { Count: > 6 } i) yield return Whole("a joint load", i[6]);
         foreach (var l in All("JointGroundDisplacements")) if (l.Items?[^1] is { Bytes.Length: 8 } i) yield return Inside("a joint's ground displacement", i, 0);
-        foreach (var (list, what) in new[] { ("FrameGravityLoads", "a frame gravity load"), ("LinkGravityLoads", "a link gravity load"), ("AreaGravityLoads", "an area gravity load"), ("AreaUniformToFrameLoads", "an area uniform to frame load") })
+        foreach (var (list, what) in new[] { ("FrameGravityLoads", "a frame gravity load"), ("LinkGravityLoads", "a link gravity load"), ("AreaGravityLoads", "an area gravity load"), ("SolidGravityLoads", "a solid gravity load"), ("AreaUniformToFrameLoads", "an area uniform to frame load") })
             foreach (var l in All(list)) if (l.Field("CoordSys") is { } v) yield return Whole(what, v);
         foreach (var (list, what) in new[] { ("FrameDistributedLoads", "a frame distributed load"), ("FramePointLoads", "a frame point load"), ("AreaUniformLoads", "an area uniform load") })
             foreach (var l in All(list)) yield return Whole(what, l.Items![1]);
@@ -2272,10 +2272,9 @@ public sealed partial class SdbEdits
         var records = new List<Value>();
         foreach (var a in assignments)
         {
-            if (a.Lanes.Count == 0) throw new ArgumentException("A moving load case's assignment needs at least one lane.");
             var places = a.Lanes.Select(l => allLanes.FindIndex(x => x.Field("Name")?.Text == l) is var k and >= 0 ? k + 1 : throw new InvalidDataException($"The model has no lane {l}.")).ToList();
             var cls = classes.FindIndex(x => x.Field("Name")?.Text == a.Class) is var c and >= 0 ? c + 1 : throw new InvalidDataException($"The model has no vehicle class {a.Class}.");
-            if (a.MinLoaded < 0 || a.MaxLoaded < Math.Max(1, a.MinLoaded) || a.MaxLoaded > a.Lanes.Count) throw Refused($"moving load case {name} loading {a.MinLoaded} to {a.MaxLoaded} of its {a.Lanes.Count} lanes");
+            if (a.MinLoaded < 0 || a.MaxLoaded < Math.Max(1, a.MinLoaded) || a.MaxLoaded > Math.Max(1, a.Lanes.Count)) throw Refused($"moving load case {name} loading {a.MinLoaded} to {a.MaxLoaded} of its {a.Lanes.Count} lanes");
             var scaleValue = new Value { Kind = Kind.Double, Name = "Scale" };
             SetDouble(scaleValue, a.Scale);
             var r = new Value
@@ -2649,7 +2648,7 @@ public sealed partial class SdbEdits
     /// kind 1 strength, 2 deflection), or takes it out: its entry's second number becomes 2, as for every case a limit state uses (y002;
     /// W9's LS-ST), or 1, as y002 left the LIVE moved out. A design the file has no such options for yet gets the steel ones' record,
     /// every case left out; the numbers of aluminum and cold formed follow the combinations table's own order. Neither is proven.</summary>
-    public void UseInLimitState(string name, int design, int kind, bool use = true)
+    public void UseInLimitState(string name, long design, int kind, bool use = true)
     {
         Unlocked();
         var place = List("LoadCases").FindIndex(x => x.Field("Name")?.Text == name);
@@ -2664,13 +2663,14 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>The words of the automatic combinations' designs, by their number from 1.</summary>
-    internal static readonly string[] DesignWords = ["Steel", "Concrete", "Aluminum", "Cold Formed"];
+    internal static readonly (long Number, string Word)[] DesignWords = [(1, "Steel"), (2, "Concrete"), (7, "Aluminum"), (8, "Coldformed")]; // 7 and 8 and their words: Q06 of 2026-12-31 (they were 3 and 4 here)
+    public static long DesignNumber(string word) => Array.Find(DesignWords, w => w.Word.Equals(word.Replace(" ", ""), StringComparison.OrdinalIgnoreCase)).Number;
 
     /// <summary>Whether SAP2000 makes a design's combinations itself (the tick of Select Design Combos), in a file that has no such options for the design yet.</summary>
     public void SetAutomaticCombinations(string design, bool on)
     {
         Unlocked();
-        var number = Array.FindIndex(DesignWords, w => w.Equals(design, StringComparison.OrdinalIgnoreCase)) + 1;
+        var number = DesignNumber(design);
         DesignOptions(number);
         root.Field("ComboOptions")!.Items!.First(o => o.Items![0].Number == number).Items![1].Number = on ? 1 : 0;
     }
@@ -2697,7 +2697,7 @@ public sealed partial class SdbEdits
             switch (key)
             {
                 case "Solver": b[3] = (byte)(free ? 1 : Choice(("Standard", 0), ("Advanced", 1), ("Multithreaded", 2))); break;
-                case "SolverProc": b[17] = (byte)(free ? 0 : Choice(("Auto", 0), ("GUI Process", 1), ("Separate Process", 2))); break;
+                case "SolverProc": b[17] = (byte)(free ? 0 : Choice(("Auto", 0), ("GUI Process", 1), ("Analysis Process", 2), ("Separate Process", 2))); break;
                 case "NumParallel": Int(21, free ? 1 : Whole(256)); break;
                 case "HingeOpt": b[25] = (byte)(free ? 0 : Choice(("In Elements", 0), ("As Links", 1))); break;
                 case "HingeLnkOpt": Int(26, free ? 2 : Choice(("Initial Stiffness", 1), ("Tangent Stiffness", 2), ("Mixed", 3))); break;
@@ -2715,17 +2715,17 @@ public sealed partial class SdbEdits
                     break;
                 default: throw Refused($"the analysis option {key} {value}");
             }
-            if (key is "NumParallel" or "LinkF0" || key == "SolverProc" && b[17] == 2 || key == "UseMMFiles" && b[54] == 255 || key == "HingeLnkOpt" && b[26] != 2) NotProven($"analysis option {key} {value}");
+            if (key is "LinkF0" || key == "HingeLnkOpt" && b[26] != 2) NotProven($"analysis option {key} {value}");
         }
         raw.Bytes = b;
     }
 
     /// <summary>A design's automatic combination options, made when the file has none for it.</summary>
-    void DesignOptions(int design)
+    void DesignOptions(long design)
     {
         var all = root.Field("ComboOptions") ?? throw NoTemplate("the automatic combinations' place");
         if ((all.Items ?? []).Exists(o => o.Items![0].Number == design)) return;
-        if (design < 1 || design > DesignWords.Length) throw Refused($"the automatic combinations of design {design}");
+        if (!Array.Exists(DesignWords, w => w.Number == design)) throw Refused($"the automatic combinations of design {design}");
         var cases = List("LoadCases");
         Value made;
         if (all.Items?.FirstOrDefault() is { } like)
@@ -2752,9 +2752,16 @@ public sealed partial class SdbEdits
             made.Items[2].Number = states.Count;
             SetList(made.Field("LimitStates")!, states);
         }
+        if (design == 2)
+        {
+            // Concrete has the strength combinations only (Q06, 2026-12-31).
+            var strength = made.Field("LimitStates")!.Items!.Where(s => s.Items![0].Number == 1).ToList();
+            made.Items![2].Number = strength.Count;
+            SetList(made.Field("LimitStates")!, strength);
+        }
         made.Items![0].Number = design;
         SetList(all, [.. (all.Items ?? []).Append(made).OrderBy(o => o.Items![0].Number)]);
-        NotProven($"automatic {DesignWords[design - 1]} design combinations in a file that had none for that design");
+        // Steel and concrete ones came back from SAP2000 as written (NPQ2, 2026-12-31); its own save of the other two is the same record (Q06).
     }
 
     /// <summary>An RS case's entry in the first limit state is (0, 2), in the others (0, 0) (P16a, P17a: first = 2).</summary>
@@ -3722,7 +3729,7 @@ public sealed partial class SdbEdits
         var p = list.FindIndex(x => x.Field("Name")?.Text == name);
         if (p < 0) throw new InvalidDataException($"The model has no joint pattern {name}.");
         if (p == 0) throw Refused($"deleting joint pattern {name}, SAP2000's own first one");
-        var pressures = (root.Field("AreaPressureLoads")?.Items ?? []).Select(l => l.Field("JointPattern")!).ToList();
+        var pressures = new[] { "AreaPressureLoads", "SolidPressureLoads", "SolidPorePressureLoads" }.SelectMany(n => root.Field(n)?.Items ?? []).Select(l => l.Field("JointPattern")!).ToList();
         if (pressures.Exists(v => v.Number == p + 1)) throw Refused($"deleting joint pattern {name}, which a surface pressure uses");
         foreach (var v in pressures) if (v.Number > p + 1) v.Number--;
         // A temperature load names its joint pattern by place (C1i).
@@ -3798,7 +3805,7 @@ public sealed partial class SdbEdits
         (int, long, long, double[]) One(string option, string d1, string d2, string pre)
         {
             var choice = Math.Max(0, Array.FindIndex(AxisChoices, c => c.Equals(V(option), StringComparison.OrdinalIgnoreCase))) + 1;
-            return choice switch { 2 => (2, Joint(pre + "VecJt1"), Joint(pre + "VecJt2"), new double[3]), 3 => (3, 0, 0, [Num(pre + "VecX"), Num(pre + "VecY"), Num(pre + "VecZ")]), _ => (1, Way(V(d1)), Way(V(d2)), new double[3]) };
+            return choice switch { 2 => (2, Joint(pre + "VecJt1"), Joint(pre + "VecJt2"), new double[3]), 3 => (3, pre == "Ax" ? 3 : 1, pre == "Ax" ? 0 : 2, [Num(pre + "VecX"), Num(pre + "VecY"), Num(pre + "VecZ")]), _ => (1, Way(V(d1)), Way(V(d2)), new double[3]) };
         }
         var plane = int.TryParse(V("LocalPlane"), out var p) ? p : 31;
         var (axis, inPlane) = (One("AxOption1", "AxCoordDir", "", "Ax"), One("PlOption1", "CoordDir1", "CoordDir2", "Pl"));
@@ -3855,7 +3862,7 @@ public sealed partial class SdbEdits
         if (cut.Advanced && cut is not { Type: 1, DefaultLoc: true, A: 0, B: 0, C: 0 })
             NotProven($"section cut {name} with advanced local axes on a design cut, a user location or a turned cut");
         if (new[] { cut.A, cut.B, cut.C }.Count(v => v != 0) > 1) NotProven($"section cut {name} turned by two or three angles");
-        if (cut.Axes is { } own) NotProven($"section cut {name} with advanced local axes other than SAP2000's defaults ({own.Say})");
+        // Two joints and a user's vectors are as SAP2000 saved them (T07 of 2026-12-31).
         var c = Blank("SECTIONCUTARRAY", 1);
         SetText(c.Field("Name")!, name);
         var block = (byte[])CutByGroup.Clone();
@@ -4385,7 +4392,7 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         Find(List("Points"), JName, name, "joint", "S_POINTOBJECTS", 3).Items![16].Number = special ? -1 : 0;
-        NotProven($"joint {name} {(special ? "made" : "no longer")} a special joint");
+        if (!special) NotProven($"joint {name} no longer a special joint"); // made one: SAP2000 kept it (NPQ2, 2026-12-31)
     }
 
     /// <summary>Gives a joint its place in the coordinate system it is defined in, as "JOINT COORDINATES" says it (C2b, 2026-12-23: J-CS1 in
@@ -5317,8 +5324,9 @@ public sealed partial class SdbEdits
             if (int.TryParse(field, NumberStyles.Integer, CultureInfo.InvariantCulture, out var at)) { if (f[at].Kind != Kind.Double) throw NoTemplate($"a number at field {at}"); SetDouble(f[at], value); }
             else SetDouble(section.Field(field) ?? throw NoTemplate($"a section's {field}"), value);
         }
-        // SAP2000's fillets are drawn with a chord per 0.01 of arc in its saves in metres (units 6 and 12); another length unit is in none.
-        if (shape is 1 or 2 or 3 or 4 or 6 && fields.GetValueOrDefault("18") > 0 && root.Field("StartUp")?.Items?[0].Number is not (6 or 12)) NotProven($"frame section {name}: how round its fillets are drawn in a model whose length unit is not the metre");
+        // How round SAP2000 draws a fillet is known in metres and millimetres, and in inches up to 0.8 (SdbSave.SapFilletChords); CSI's units 1 and 3 are lb and kip with inches, 5 to 12 those with mm and m.
+        if (shape is 1 or 2 or 3 or 4 or 6 && fields.GetValueOrDefault("18") is > 0 and var fillet && !(root.Field("StartUp")?.Items?[0].Number is >= 5 and <= 12 || root.Field("StartUp")?.Items?[0].Number is 1 or 3 && shape != 6 && fillet <= 0.8 + 1e-9))
+            NotProven($"frame section {name}: how round its fillets are drawn, in a model whose length unit is the centimetre or the foot, or in inches for a tube or a radius over 0.8");
         // Include Shear Center Offset in Analysis is ticked on a new section (field 76; SetShearCentreOffset unticks it).
         if (cold) f[76].Number = 1;
         // A cold formed L keeps fields 77 and 78 at 0, the other seven shapes at 1 (DA, eight of each).
@@ -5667,8 +5675,8 @@ public sealed partial class SdbEdits
                 Collect(item);
             }
         }
-        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads", "AreaPressureLoads" }) if (root.Field(list) is { } l) Collect(l);
-        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "AreaGravityLoads", "AreaUniformToFrameLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads", "TendonForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
+        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads", "AreaPressureLoads", "SolidPressureLoads", "SolidPorePressureLoads" }) if (root.Field(list) is { } l) Collect(l);
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "AreaGravityLoads", "SolidGravityLoads", "AreaUniformToFrameLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads", "TendonForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f) places.Add(f);
         foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2), ("AreaTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
@@ -5750,9 +5758,9 @@ public sealed partial class SdbEdits
                 Renumber(item);
             }
         }
-        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads", "AreaPressureLoads" }) if (root.Field(list) is { } l) Renumber(l);
+        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads", "AreaPressureLoads", "SolidPressureLoads", "SolidPorePressureLoads" }) if (root.Field(list) is { } l) Renumber(l);
         // Joint forces name their pattern in "Pattern"; temperature loads in their 3rd field.
-        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "AreaGravityLoads", "AreaUniformToFrameLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads", "TendonForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "AreaGravityLoads", "SolidGravityLoads", "AreaUniformToFrameLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads", "TendonForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f && f.Number >= 2) f.Number++;
         foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2), ("AreaTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])

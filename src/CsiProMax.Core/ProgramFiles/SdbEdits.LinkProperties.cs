@@ -323,7 +323,7 @@ public sealed partial class SdbEdits
                 var (i, j) = group.Key.Length == 4 ? (Array.IndexOf(LinkDirections, group.Key[..2]), Array.IndexOf(LinkDirections, group.Key[2..])) : (-1, -1);
                 if (type != 1 || i < 0 || j <= i) return (null, $"{word}: a row for direction {group.Key}", unproven);
                 var field = FdField(group.Key);
-                if ((N(r, field + "KE"), N(r, field + "CE")) is var (k, c) && (k != 0 || c != 0)) { coupled.Add((LinkPlace(i, j), k, c)); unproven.Add($"its {group.Key} term"); }
+                if ((N(r, field + "KE"), N(r, field + "CE")) is var (k, c) && (k != 0 || c != 0)) { coupled.Add((LinkPlace(i, j), k, c)); } // all 15 as SAP2000 26.3 saved them (T06 of 2026-12-31)
                 continue;
             }
             if (Yes(r, "Fixed")) { dofs.Add(new LinkDof(dof) { Fixed = true }); continue; }

@@ -7,9 +7,9 @@ namespace CsiProMax.S2k;
 
 /// <summary>
 /// SAP2000's File > Export > AutoCAD .dxf File, for the layers its DXF Export form assigns. What goes out is what SAP2000's
-/// own help says (Export > AutoCAD .dxf file, read on Ahmed's PC 2026-12-23): joints as points, frames as lines, NL links as
-/// points, shells as 3D faces, solids as meshed polylines, each entity as in SAP2000 26.3's own SF1.DXF (2026-12-23); the selected objects only when any are selected; an object type
-/// whose layer is NONE left out; and, with a 2D view active, that view flat with the text shown in it. The layers' colours
+/// own files have (SF1.DXF of 2026-12-23, and a 3D and a plan view of a model with a link and a tendon of 2026-12-31): joints as points, frames as lines, a link
+/// as a line on its layer (its help says points), a tendon as a line on the frames' layer, shells as 3D faces, solids as meshed polylines, each entity as in SAP2000 26.3's own SF1.DXF (2026-12-23); the selected objects only when any are selected; an object type
+/// whose layer is NONE left out; and, with a 2D view active, what is in that view, at its place in the model, with the text shown in it. The layers' colours
 /// are those of SAP2000's own DXF file of layers (SAPDXF.DXF). SAP2000 writes the R14 format; this is plain R12, which every
 /// CAD program and SAP2000's own import read, with the same entities in the same order.
 /// </summary>
@@ -32,12 +32,12 @@ public static class SapDxf
     /// top closed by points that meet.</summary>
     static readonly int[] Mesh = [6, 2, 2, 5, 1, 1, 7, 3, 1, 8, 4, 2, 8, 8, 6, 7, 7, 5];
 
-    /// <summary>What is drawn, in SAP2000's order: the shells, the frames with the cables on their layer, the joints, the
-    /// links and the solids. Where links come is not proven: SF1 has none.</summary>
+    /// <summary>What is drawn, in SAP2000's order (11-3d.dxf, 2026-12-31): the shells, the frames with the cables and tendons on their layer, the
+    /// links, the joints and the solids.</summary>
     static readonly (string Kind, string Layer, string Table)[] Order =
     [
-        ("Area", "Area", "CONNECTIVITY - AREA"), ("Frame", "Frame", "CONNECTIVITY - FRAME"), ("Cable", "Frame", "CONNECTIVITY - CABLE"),
-        ("Joint", "Joint", "JOINT COORDINATES"), ("Link", "Link", "CONNECTIVITY - LINK"), ("Solid", "Solid", "CONNECTIVITY - SOLID"),
+        ("Area", "Area", "CONNECTIVITY - AREA"), ("Frame", "Frame", "CONNECTIVITY - FRAME"), ("Cable", "Frame", "CONNECTIVITY - CABLE"), ("Tendon", "Frame", "CONNECTIVITY - TENDON"),
+        ("Link", "Link", "CONNECTIVITY - LINK"), ("Joint", "Joint", "JOINT COORDINATES"), ("Solid", "Solid", "CONNECTIVITY - SOLID"),
     ];
 
     /// <summary>The drawing. <paramref name="layers"/> gives an object type's layer ("NONE" leaves it out; a type not given
@@ -66,12 +66,10 @@ public static class SapDxf
         }
         static double Dot(double[] a, double[] b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         var normal = view is null ? null : new[] { view.Right[1] * view.Up[2] - view.Right[2] * view.Up[1], view.Right[2] * view.Up[0] - view.Right[0] * view.Up[2], view.Right[0] * view.Up[1] - view.Right[1] * view.Up[0] };
-        // A model point in the drawing: as it is, or in the 2D view's own plane.
-        double[] P(double[] p) => view is null ? p : [Dot(p, view.Right), Dot(p, view.Up), 0];
         bool Seen(IEnumerable<double[]> points) => view is null || points.All(p => Math.Abs(Dot([p[0] - view.At[0], p[1] - view.At[1], p[2] - view.At[2]], normal!)) <= view.Near);
         bool Picked(string kind, string name) => only is null || only.TryGetValue(kind, out var names) && names.Contains(name);
 
-        var extent = at.Values.Select(P).ToList();
+        var extent = at.Values;
         double Span(int i) => extent.Count == 0 ? 0 : extent.Max(p => p[i]) - extent.Min(p => p[i]);
         var height = Math.Max(Math.Max(Span(0), Span(1)), Span(2)) / 100;
         if (!(height > 0)) height = 1;
@@ -99,20 +97,20 @@ public static class SapDxf
                 var ends = kind switch
                 {
                     "Joint" => [name],
-                    "Frame" or "Cable" or "Link" => new[] { S(r, "JointI"), S(r, "JointJ") }.Where(j => j.Length > 0).Distinct().ToList(),
+                    "Frame" or "Cable" or "Tendon" or "Link" => new[] { S(r, "JointI"), S(r, "JointJ") }.Where(j => j.Length > 0).Distinct().ToList(),
                     "Area" => Enumerable.Range(1, Math.Max(4, (int)D(r, "NumJoints"))).Select(i => S(r, "Joint" + i.ToString(CultureInfo.InvariantCulture))).TakeWhile(j => j.Length > 0).ToList(),
                     _ => Enumerable.Range(1, 8).Select(i => S(r, "Joint" + i.ToString(CultureInfo.InvariantCulture))).ToList(),
                 };
                 if (ends.Count == 0 || ends.Exists(j => !at.ContainsKey(j))) throw new InvalidDataException($"{kind} {name} has a joint the model does not have.");
                 var real = ends.Select(j => at[j]).ToList();
                 if (!Seen(real)) continue;
-                var p = real.Select(P).ToList();
+                var p = real; // in a 2D view too: SAP2000 keeps a plan at its level (11-plan.dxf)
                 switch (kind)
                 {
-                    case "Joint" or "Link":
+                    case "Joint" or "Link" when kind == "Joint" || p.Count < 2:
                         foreach (var x in p) { Code(0, "POINT"); Code(8, layer[on]); Point(10, x); }
                         break;
-                    case "Frame" or "Cable":
+                    case "Frame" or "Cable" or "Tendon" or "Link":
                         if (p.Count < 2) continue;
                         Code(0, "LINE"); Code(8, layer[on]); Point(10, p[0]); Point(11, p[1]);
                         break;
@@ -130,13 +128,12 @@ public static class SapDxf
                         break;
                 }
                 Count(kind);
-                Label(kind, name, Middle(p));
+                if (kind != "Link") Label(kind == "Tendon" ? "Frame" : kind, name, Middle(p)); // SAP2000 writes no link's name
             }
         }
 
         var notes = new List<string>();
-        if (T("CONNECTIVITY - TENDON").Exists(r => Picked("Tendon", S(r, "Tendon")))) notes.Add("The tendons are not in the drawing: SAP2000's form has no layer for them.");
-        if (written.ContainsKey("Cable")) notes.Add("A cable is a straight line between its ends on the frames' layer, as in SAP2000's own.");
+        if (written.ContainsKey("Cable") || written.ContainsKey("Tendon")) notes.Add("A cable or tendon is a straight line between its ends on the frames' layer, as in SAP2000's own.");
         if (!Off(layer["Frame"]) && T("CONNECTIVITY - FRAME").Exists(r => S(r, "IsCurved").Equals("Yes", StringComparison.OrdinalIgnoreCase))) notes.Add("A curved frame is a straight line between its ends.");
 
         var all = new StringBuilder();

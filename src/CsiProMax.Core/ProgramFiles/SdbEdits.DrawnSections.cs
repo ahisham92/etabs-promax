@@ -34,8 +34,20 @@ public sealed partial class SdbEdits
     static Value DrawnSeed(int kind, RecordLayouts layouts, int version) => layouts.ReadRecord(DrawnSeeds.Value[kind], version);
 
     /// <summary>A drawn section as the save plans it: its shapes in SAP2000's kinds, its material, what it is designed as (0 no check or design, 1 general steel,
-    /// 2 concrete column) and its angle.</summary>
-    public sealed record Drawn(IReadOnlyList<SdShapes.Shape> Shapes, string Material, int Design, double Angle);
+    /// 2 concrete column), its angle, and for a concrete column whether its bars are designed or checked.</summary>
+    public sealed record Drawn(IReadOnlyList<SdShapes.Shape> Shapes, string Material, int Design, double Angle, bool Designed = false);
+
+    // The concrete data SAP2000 gives a drawn section it designs as a concrete column (Q-DT2 and Q-DT3 of NPQ5 U04, 2026-12-31): the default column's.
+    Value DrawnConcrete(bool designed)
+    {
+        var made = Blank("S_CP", 1);
+        var c = new Value { Kind = Kind.Record, Name = "Concrete", Class = made.Class, Format = made.Format, Items = made.Items };
+        var o = c.Items!;
+        var metre = TwoFeet / 0.6096;
+        foreach (var (at, number) in new[] { (0, 1), (3, 1), (10, 1), (11, 1), (13, 8), (14, 3), (15, 3), (16, designed ? 1 : 0), (17, 8), (18, 3), (20, 3), (21, 3), (22, 8) }) o[at].Number = number;
+        foreach (var (at, length) in new[] { (4, 0.06), (5, 0.06), (12, 0.04), (19, 0.15) }) SetDouble(o[at], length * metre);
+        return c;
+    }
 
     /// <summary>Adds a frame section drawn in Section Designer.</summary>
     public void AddDrawnSection(string name, Drawn drawn, long? color = null)
@@ -72,20 +84,34 @@ public sealed partial class SdbEdits
         double depth = v.Top - v.Bottom, width = v.Right - v.Left, middleX = (v.Left + v.Right) / 2, middleY = (v.Bottom + v.Top) / 2;
         double j = own["TorsConst"], top = own["S33Top"], bottom = own["S33Bot"], left = own["S22Left"], right = own["S22Right"], r33 = own["R33"], r22 = own["R22"];
 
+        // The area of the section's own material that weighs, and that has the mass of, the whole (a steel I in a concrete section, Q-MIX of NPQ5 U07).
+        double By(string field)
+        {
+            double Per(string n) => Of(n).Field("Temperatures")?.Items is [{ } first, ..] && first.Field(field) is { } d ? d.Double : 0;
+            return Per(drawn.Material) is > 0 and var own1 && solids.Exists(s => s.Material != drawn.Material) ? SdShapes.ForSap2000(shapes, s => Per(s.Material) / own1, _ => 1).Upright.Area : up.Area;
+        }
+
         // The section designer's entry.
         var entry = DrawnSeed(1, Model.Layouts, Model.Version);
         var s1 = entry.Items!;
         SetText(s1[0], name);
-        s1[2].Number = Concrete(drawn.Material) ? 2 : 1;
+        s1[2].Number = Material(drawn.Material); // its place in the list, not its type (Q-DT1 to Q-DT3, 2026-12-31)
         s1[3].Number = drawn.Design;
         entry.Field("NumShapes")!.Number = shapes.Count;
+        if (drawn is { Design: 2, Designed: true })
+        {
+            // A column to design: SAP2000 works its interaction out for eight ratios of steel, 0.2% to 10% (Q-DT3).
+            double[] steels = [0.002, 0.009000000000000001, 0.018333333333333333, 0.030000000000000006, 0.044000000000000004, 0.060333333333333336, 0.079, 0.1];
+            (s1[11].Number, s1[12].Number, s1[18].Number) = (1, steels.Length, steels.Length);
+            Fill(s1[13], steels.Select(r => { var n = new Value { Kind = Kind.Double, Bytes = new byte[8] }; SetDouble(n, r); return n; }).ToList());
+        }
         SetDouble(s1[6], drawn.Angle);
         SetDouble(s1[23], up.X); SetDouble(s1[24], up.Y);
         var p = s1[25].Items!;
         foreach (var (at, value) in new[]
         {
             (0, depth), (1, width), (2, up.Y - middleY), (3, middleX - up.X), (4, up.Area), (5, j), (6, up.I22), (7, up.I33), (8, up.I23), (9, v.Angle), (10, v.BetaMajor), (11, up.I22 + up.I33), (12, up.As3), (13, up.As2),
-            (14, left), (15, top), (16, right), (17, bottom), (18, up.Z22), (19, up.Z33), (20, r22), (21, r33), (22, Math.Sqrt((up.I22 + up.I33) / up.Area)), (23, up.X), (24, up.Y), (25, v.Up), (26, v.Across), (27, up.Area), (28, up.Area),
+            (14, left), (15, top), (16, right), (17, bottom), (18, up.Z22), (19, up.Z33), (20, r22), (21, r33), (22, Math.Sqrt((up.I22 + up.I33) / up.Area)), (23, up.X), (24, up.Y), (25, v.Up), (26, v.Across), (27, By("UnitWeight")), (28, By("UnitMass")),
             (29, v.BetaMinor), (30, main.Z33), (31, main.Z22), (32, v.PrincipalAcross), (33, v.PrincipalUp), (34, main.I22), (35, main.I33),
         }) SetDouble(p[at], value);
         // Its hinge: the pull of the steel and the bars, the squash load with 0.85 f'c of the concrete they leave, and the concrete's notional size.
@@ -108,7 +134,7 @@ public sealed partial class SdbEdits
         SetDouble(hinge[6], pull); SetDouble(hinge[7], -squash); SetDouble(hinge[12], -squash / 2);
         SetDouble(hinge[13], v.Perimeter > 0 ? 2 * solids.Where(x => Concrete(x.Material)).Sum(SdShapes.OutlineArea) / v.Perimeter : 0);
         var one = entry.Field("Shapes")!.Items![0];
-        entry.Field("Shapes")!.Items = [.. shapes.Select((shape, i) => DrawnRecord(Clone(one), shape, i + 1, name, Material, Bar))];
+        entry.Field("Shapes")!.Items = [.. shapes.Select((shape, i) => DrawnRecord(Clone(one), shape, i + 1, name, Material, Bar, Concrete))];
         entry.Field("Shapes")!.Rows = 1;
         entry.Field("Shapes")!.Columns = shapes.Count;
 
@@ -116,6 +142,7 @@ public sealed partial class SdbEdits
         var section = DrawnSeed(0, Model.Layouts, Model.Version);
         var f = section.Items!;
         SetText(f[0], name);
+        if (drawn.Design == 2) f[f.IndexOf(section.Field("Concrete")!)] = DrawnConcrete(drawn.Designed);
         SetMaterialOf(section, drawn.Material);
         foreach (var (field, value) in new[] { ("T3", depth), ("T2", width), ("Area", up.Area), ("J", j), ("I33", up.I33), ("I22", up.I22), ("As2", up.As2), ("As3", up.As3), ("Z33", up.Z33), ("Z22", up.Z22), ("R33", r33), ("R22", r22),
             ("S33Top", top), ("S33Bot", bottom), ("S22Left", left), ("S22Right", right) }) SetDouble(section.Field(field)!, value);
@@ -129,8 +156,7 @@ public sealed partial class SdbEdits
         sections.Add(section);
         Recount("FrameSections");
         if (solids.Select(x => x.Material).Distinct().Count() > 1) NotProven($"drawn section {name} (Section Designer): the section values of shapes of different materials");
-        if (solids.Count > 1) NotProven($"drawn section {name} (Section Designer): the torsion constant of several shapes together");
-        if (shapes.Any(x => x.Turn != 0 && x.Solid && x.Kind is not (SdShapes.Kind.Rectangle or SdShapes.Kind.SteelI))) NotProven($"drawn section {name} (Section Designer): a turned shape other than a rectangle or an I");
+        if (shapes.Any(x => x.Turn != 0 && x.Solid && x.Kind is not (SdShapes.Kind.Rectangle or SdShapes.Kind.SteelI or SdShapes.Kind.Channel or SdShapes.Kind.SteelTee or SdShapes.Kind.Angle or SdShapes.Kind.Pipe or SdShapes.Kind.Circle))) NotProven($"drawn section {name} (Section Designer): the torsion constant of a turned tube, double angle or plate (SAP2000's own of a tube turned 20 degrees is 6% more)");
     }
 
     /// <summary>A drawn section's values by the columns of SAP2000's frame section table, worked out as it does (SdShapes.ForSap2000).</summary>
@@ -140,7 +166,7 @@ public sealed partial class SdbEdits
         var up = v.Upright;
         return (v, new(StringComparer.Ordinal)
         {
-            ["Area"] = up.Area, ["TorsConst"] = SdShapes.Torsion(drawn.Shapes, s => modulus(s.Material, "G") / modulus(drawn.Material, "G")), ["I33"] = up.I33, ["I22"] = up.I22, ["I23"] = up.I23, ["AS2"] = up.As2, ["AS3"] = up.As3,
+            ["Area"] = up.Area, ["TorsConst"] = SdShapes.Torsion([.. drawn.Shapes.DistinctBy(s => s.Outline.Length == 0 ? s.GetHashCode().ToString(CultureInfo.InvariantCulture) : string.Join(" ", s.Outline))], s => modulus(s.Material, "G") / modulus(drawn.Material, "G")), ["I33"] = up.I33, ["I22"] = up.I22, ["I23"] = up.I23, ["AS2"] = up.As2, ["AS3"] = up.As3,
             ["S33Top"] = up.I33 / (v.Top - up.Y), ["S33Bot"] = up.I33 / (up.Y - v.Bottom), ["S22Left"] = up.I22 / (up.X - v.Left), ["S22Right"] = up.I22 / (v.Right - up.X), ["Z33"] = up.Z33, ["Z22"] = up.Z22,
             ["R33"] = Math.Sqrt(up.I33 / up.Area), ["R22"] = Math.Sqrt(up.I22 / up.Area), ["CGOffset3"] = (v.Left + v.Right) / 2 - up.X, ["CGOffset2"] = up.Y - (v.Bottom + v.Top) / 2,
         });
@@ -159,7 +185,7 @@ public sealed partial class SdbEdits
     }
 
     // One shape: SD01's rectangle with its kind, place, materials and sizes put in (each kind's own fields: SDS).
-    Value DrawnRecord(Value record, SdShapes.Shape shape, int number, string section, Func<string, int> material, Func<string, bool, Value> bar)
+    Value DrawnRecord(Value record, SdShapes.Shape shape, int number, string section, Func<string, int> material, Func<string, bool, Value> bar, Func<string, bool> concrete)
     {
         var o = record.Items!;
         var z = shape.Size;
@@ -175,10 +201,10 @@ public sealed partial class SdbEdits
         SetDouble(o[13], shape.Kind == SdShapes.Kind.Polygon ? 0 : shape.X);
         SetDouble(o[14], shape.Kind == SdShapes.Kind.Polygon ? 0 : shape.Y);
         o[16].Number = number;
-        // The concrete is in the second list and the bars in the first; steel in the first (SD13, SD21).
+        // The concrete is in the second list and the bars in the first; steel in the first (SD13, SD21), also of a rectangle (Q-DT1, NPQ5 U04).
         var plain = shape.Kind is SdShapes.Kind.Rectangle or SdShapes.Kind.Circle or SdShapes.Kind.Segment or SdShapes.Kind.Sector or SdShapes.Kind.Polygon;
         var (first, second) = (o[8].Items![0].Items!, o[9].Items![0].Items!);
-        (first[0].Number, second[0].Number) = reference ? (0, 0) : plain ? (shape.Bars.Length > 0 ? material(shape.BarMaterial) : 0, material(shape.Material)) : (material(shape.Material), -1);
+        (first[0].Number, second[0].Number) = reference ? (0, 0) : plain && concrete(shape.Material) ? (shape.Bars.Length > 0 ? material(shape.BarMaterial) : 0, material(shape.Material)) : (material(shape.Material), -1);
         List<Value> steel = o[20].Items!, bars = o[21].Items!, solid = o[22].Items!, pie = o[23].Items!, guide = o[24].Items!;
         List<Value> Numbers(IEnumerable<double> v) => [.. v.Select(d => { var n = new Value { Kind = Kind.Double, Bytes = new byte[8] }; SetDouble(n, d); return n; })];
         void Put(Value list, List<Value> items) { list.Items = items; list.Rows = 1; list.Columns = items.Count; }
@@ -250,15 +276,15 @@ public sealed partial class SdbEdits
         {
             if (f.Field("Shape")?.Number != DrawnShape || f.Items is not { Count: > 56 } || DrawnPlace(f) is var at && (at < 1 || at > drawings.Count)) continue;
             var name = f.Field("Name")!.Text;
-            if (drawings[at - 1] is { Class: "S_SDSection", Format: 5 } d && d.Field("Name")!.Text == name && LinesOf(d) is { } lines) all[name] = lines;
+            if (drawings[at - 1] is { Class: "S_SDSection", Format: 5 } d && d.Field("Name")!.Text == name && LinesOf(d, f.Field("Concrete")?.Items is { Count: > 16 } c && c[16].Number != 0) is { } lines) all[name] = lines;
         }
         return all;
 
-        List<List<string>>? LinesOf(Value d)
+        List<List<string>>? LinesOf(Value d, bool designed)
         {
             var shapes = d.Field("Shapes")!.Items ?? [];
             if (shapes.Count == 0) return null;
-            var lines = new List<List<string>> { new() { "TYPE", Q("FRAME"), "DESIGNTYPE", Q(d.Items![3].Number switch { 1 => "STEEL", 2 => "CONCRETE", _ => "OTHER" }), "NUMSHAPES", W(shapes.Count), "ANGLE", N(d.Items[6].Double) } };
+            var lines = new List<List<string>> { new(["TYPE", Q("FRAME"), "DESIGNTYPE", Q(d.Items![3].Number switch { 1 => "STEEL", 2 => "CONCRETE", _ => "OTHER" }), .. (d.Items![3].Number == 2 ? new[] { "DESIGNCHECK", Q(designed ? "DESIGN" : "CHECK") } : []), "NUMSHAPES", W(shapes.Count), "ANGLE", N(d.Items[6].Double)]) };
             for (var i = 0; i < shapes.Count; i++) if (ShapeOf(shapes[i], i + 1) is { } own) lines.AddRange(own); else return null;
             // What the reader of these lines does not take is not given.
             return SdShapes.Read(lines.Skip(1).ToList(), out _, true) is null ? null : lines;
@@ -288,7 +314,7 @@ public sealed partial class SdbEdits
                 return [[.. start, "SHAPETYPE", Q("REF LINE"), "X1", N(x - dx), "Y1", N(y - dy), "X2", N(x + dx), "Y2", N(y + dy)]];
             }
             var plain = kind is SdShapes.Kind.Rectangle or SdShapes.Kind.Circle or SdShapes.Kind.Segment or SdShapes.Kind.Sector or SdShapes.Kind.Polygon;
-            if (Material(o[plain ? 9 : 8]) is not { } material) return null;
+            if ((plain ? Material(o[9]) ?? Material(o[8]) : Material(o[8])) is not { } material) return null;
             start.AddRange(["MATERIAL", material]);
             if (!plain)
             {

@@ -283,12 +283,15 @@ public sealed partial class SdbEdits
         var unseen = set.Where(s => !SapDesign.Shown(kind, 'O', code, s.Key, s.Value) && !s.Value.StartsWith("Prog", StringComparison.OrdinalIgnoreCase)).Select(s => s.Key).ToList();
         if (unseen.Count > 0) NotProven($"{kind.ToLowerInvariant()} design overwrite {string.Join(", ", unseen)}");
     }
-    /// <summary>Gives a steel frame these braces in place of those it has; a frame with no design overwrites gets its record first.</summary>
+    /// <summary>Gives a frame these braces in place of those it has; a steel frame with no design overwrites gets its record first. A frame of another design has
+    /// its braces in the model's list only, as SAP2000 saves a concrete one (U01 of 2026-12-31).</summary>
     internal void SetBracing(string frame, IReadOnlyList<SapBracing.Brace> braces)
     {
-        SetFrameOverwrites("Steel", frame, new Dictionary<string, string>());
+        Unlocked();
         var place = List("Frames").FindIndex(x => x.Items![0].Text == frame) + 1;
-        SapBracing.Set(Nested(root, "SteelOverwrites")!.Items!.First(o => OverwriteBlocks(o) is { } x && x.Frame == place), braces);
+        var its = List("Frames")[place - 1].Items!;
+        if ((its[FOverwrite].Number == 2 ? DesignOf(its[FSection].Number) : its[FOverwrite].Number) == 1) SetFrameOverwrites("Steel", frame, new Dictionary<string, string>());
+        if (Nested(root, "SteelOverwrites")?.Items?.Exists(o => OverwriteBlocks(o) is { } x && x.Frame == place) == true) SapBracing.Set(Nested(root, "SteelOverwrites")!.Items!.First(o => OverwriteBlocks(o) is { } x && x.Frame == place), braces);
         // SAP2000 keeps the same braces a second time, in one list for the model (K1, 2026-12-30).
         var list = root.Field("BR")?.Field("LateralBraces") ?? throw NoTemplate("the model's list of lateral braces");
         list.Items ??= [];

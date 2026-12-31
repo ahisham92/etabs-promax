@@ -218,9 +218,16 @@ public static class BlankFiles
                 || r.TryGetValue("Joint", out var j) && joints.Contains(j) || r.TryGetValue("Link", out var l) && links.Contains(l));
         foreach (var tables in new[] { m.Kept, m.DefinitionTables })
             if (tables is not null)
-                foreach (var key in tables.Keys.ToList()) { tables[key].RemoveAll(Objects); if (tables[key].Count == 0) tables.Remove(key); }
+                foreach (var key in tables.Keys.ToList()) { tables[key].RemoveAll(r => Objects(r) || m.Target == "sap2000" && CsiTables.SourceTables.IsAssignment(key, r.Keys.FirstOrDefault() ?? "")); if (tables[key].Count == 0) tables.Remove(key); }
         if (m.Target == "sap2000")
         {
+            // The same in the tables kept beside the model: a group's objects, and the joint or lane a case names (SourceTables.WithoutObjects, 13-new of 2026-12-31).
+            foreach (var tables in new[] { m.Kept, m.DefinitionTables })
+                foreach (var key in tables?.Keys.ToList() ?? [])
+                    if (key.EndsWith("GROUPS 2 - ASSIGNMENTS", StringComparison.OrdinalIgnoreCase) || key.EndsWith("CASE - MOVING LOAD 3 - MULTILANE FACTORS", StringComparison.OrdinalIgnoreCase) || key.EndsWith("CASE - MOVING LOAD 2 - LANES LOADED", StringComparison.OrdinalIgnoreCase)) tables!.Remove(key);
+                    else if (key.Contains("CASE - ", StringComparison.OrdinalIgnoreCase)) foreach (var r in tables![key]) r.Remove("MonitorJt");
+            // A lane is on frames: it goes with them, and the moving cases keep their vehicles without it.
+            if (m.Extras is { } extras) { extras.Lanes.Clear(); foreach (var a in extras.MovingCases.SelectMany(c => c.Assignments)) { a.Lanes.Clear(); a.MaxLoaded = 1; } }
             // A group keeps its name and color but not its objects: a new frame 213 would be in the group the file's own 213 was in.
             foreach (var g in m.Passthrough.Where(x => x.Heading == GroupDefs.Heading))
                 g.Lines.RemoveAll(l => E2k.E2kText.Tokenize(l) is { Count: >= 4 } t && t[0] == "GROUP" && t[2] is "POINT" or "LINE" or "AREA");

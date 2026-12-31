@@ -81,6 +81,7 @@ public static partial class SdbSave
         CurvedFramesNoDesignRows(now);
         NoneFramesNoDesign(now);
         NoGoneDiaphragms(was, now);
+        NoGoneMonitors(was, now);
         var codes = CodeLoads(target, was, now);
         foreach (var why in UnwrittenRebar(opened, target, now)) codes.Add((why, null, why));
         codes.AddRange(drawings);
@@ -134,6 +135,17 @@ public static partial class SdbSave
             steps.Add(($"add {what} ({r.GetValueOrDefault("Type")})", e => e.AddFoundationProperty(row), null));
         }
         return steps;
+    }
+
+    /// <summary>A case whose monitored joint is deleted watches none: the delete itself takes it out of the case (13-new, 2026-12-31), so it is no edit of its own.</summary>
+    static void NoGoneMonitors(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        static HashSet<string> Joints(Dictionary<string, List<Dictionary<string, string>>> t) => (t.GetValueOrDefault("JOINT COORDINATES") ?? []).Select(r => S(r, "Joint")).ToHashSet(StringComparer.Ordinal);
+        var gone = Joints(was);
+        gone.ExceptWith(Joints(now));
+        if (gone.Count == 0) return;
+        foreach (var r in was.Concat(now).Where(t => t.Key.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value))
+            if (r.TryGetValue("MonitorJt", out var joint) && gone.Contains(joint)) r["MonitorJt"] = "";
     }
 
     /// <summary>A curved frame has no design procedure or load transfer row in SAP2000's export (11-extras CURVED1,
@@ -476,6 +488,7 @@ public static partial class SdbSave
     {
         var refused = new List<string>();
         var edits = new List<string>();
+        using var filletUnits = new FilletUnits(SapPushover.Metre(S(now.GetValueOrDefault("PROGRAM CONTROL")?.FirstOrDefault() ?? [], "CurrUnits")));
         RodSizes(now);
         // SAP2000's file has the preferences of the one code each design uses. Those set for a code the engineer then changed again stopped the save (2026-12-31).
         var inUse = SapKept.CodesOf(now).ToDictionary(c => c.Kind, c => SapDesign.TableCode(c.Kind, c.Code), StringComparer.OrdinalIgnoreCase);
@@ -1361,13 +1374,15 @@ public static partial class SdbSave
             var said = engine.GetValueOrDefault("CASE - MOVING LOAD 3 - MULTILANE FACTORS") ?? [];
             var fileFactors = file.GetValueOrDefault("CASE - MOVING LOAD 3 - MULTILANE FACTORS") ?? [];
             var laneCount = (engine.GetValueOrDefault("LANE DEFINITION DATA") ?? []).Select(r => S(r, "Lane")).Distinct(StringComparer.Ordinal).Count();
+            var fileLanes = (file.GetValueOrDefault("LANE DEFINITION DATA") ?? []).Select(r => S(r, "Lane")).Distinct(StringComparer.Ordinal).Count();
             var rows = new List<Dictionary<string, string>>();
             foreach (var c in defRows.Where(r => S(r, "Type").Equals("LinMoving", StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "Case")))
             {
                 // A case the file has keeps its factors; a lane added after it gives it a factor of 1 for one more lane
                 // loaded (P17e, 2026-12-16: CPM-MOVE got 3 -> 1 with CPM-LANE3).
                 var had = fileFactors.Where(r => S(r, "Case") == c).ToList();
-                for (var k = 1; k <= Math.Max(laneCount, had.Count); k++)
+                // Every lane gone (a new model from a file) leaves no factor (13-new, 2026-12-31).
+                for (var k = 1; k <= (laneCount == 0 && had.Count == fileLanes ? 0 : Math.Max(laneCount, had.Count)); k++)
                     rows.Add(new(said.Where(r => S(r, "Case") == c).Concat(had).FirstOrDefault(r => D(r, "NumberLanes") == k)
                         ?? new() { ["Case"] = c, ["NumberLanes"] = k.ToString(CultureInfo.InvariantCulture), ["ScaleFactor"] = "1" }, StringComparer.OrdinalIgnoreCase));
             }
@@ -1552,7 +1567,8 @@ public static partial class SdbSave
         foreach (var r in engine.GetValueOrDefault("ANALYSIS OPTIONS") ?? [])
         {
             void Used(bool use, string key, string first) { if (!use) r.Remove(key); else if (S(r, key).Length == 0) r[key] = first; }
-            Used(S(r, "Solver") == "Multithreaded" && S(r, "SolverProc") == "Separate Process", "NumParallel", "1");
+            if (S(r, "SolverProc").Equals("Separate Process", StringComparison.OrdinalIgnoreCase)) r["SolverProc"] = "Analysis Process"; // the form's word; the table's is the other (Q07, 2026-12-31)
+            Used(S(r, "SolverProc") == "Analysis Process", "NumParallel", "1");
             Used(S(r, "HingeOpt") == "As Links", "HingeLnkOpt", "Tangent Stiffness");
             Used(S(r, "HingeLnkOpt") == "Mixed", "LinkF0", "0");
         }
@@ -3583,6 +3599,8 @@ public static partial class SdbSave
             // A plate, a layered shell, a plane and an asolid have no drilling freedom in SAP2000's tables.
             if (type.StartsWith("Plate", StringComparison.Ordinal) || type == "Shell-Layered" || plane) r.Remove("DrillDOF");
             Handled("AREA SECTION PROPERTIES", o); Handled("AREA SECTION PROPERTIES", r);
+            // A layered shell given another type loses its layers, in SAP2000 too (R05 of 2026-12-31).
+            if (S(o, "Type") == "Shell-Layered" && type != "Shell-Layered") foreach (var layer in T(was, "AREA SECTION PROPERTY LAYERS").Where(x => S(x, "Section") == name)) Handled("AREA SECTION PROPERTY LAYERS", layer);
             double Or(string k, double other) => S(r, k).Length > 0 ? D(r, k) : other;
             DoSection($"area section {name} changed to {(S(r, "AreaType") == "Asolid" ? "Asolid" : type)}", e =>
             {
@@ -3592,8 +3610,7 @@ public static partial class SdbSave
                 else e.AddShellSection(temp, name, type, D(r, "Thickness"), Or("BendThick", D(r, "Thickness")), colour, S(r, "Material"), S(r, "DrillDOF") is { Length: > 0 } dof ? dof == "Yes" : null);
                 e.ReplaceAreaSection(name, temp, S(r, "Notes"), plane ? null : Or("MatAngle", 0));
                 AreaMods(e, name, r);
-                // SAP2000 26.3 kept a shell made Asolid, Plane-Stress and Plane-Strain (2026-12-31).
-                if (type == "Shell-Layered" || S(o, "Type") == "Shell-Layered" || S(o, "AreaType") is "Plane" or "Asolid") e.SectionNotProven($"area section {name} changed to {(S(r, "AreaType") == "Asolid" ? "Asolid" : type)}");
+                // SAP2000 26.3's own changes from each of these kinds to another are the same record (R05 of 2026-12-31), so no kind is named not proven.
             });
         }
         foreach (var name in wasShells.Keys.Where(n => !ByKey(now, "AREA SECTION PROPERTIES", "Section").ContainsKey(n))) { owned.Add(("Section", name)); Delete($"delete area section {name}", e => e.DeleteShellSection(name)); }
@@ -4054,8 +4071,9 @@ public static partial class SdbSave
             foreach (var a in assigns.OrderBy(x => D(x, "AssignNum")))
             {
                 var num = S(a, "AssignNum");
-                var laneNames = lanes.Where(x => S(x, "AssignNum") == num || assigns.Count == 1 && S(x, "AssignNum") == "").Select(x => S(x, "Lane")).ToList();
-                if (laneNames.Count == 0) return null;
+                var laneNames = lanes.Where(x => S(x, "AssignNum") == num || assigns.Count == 1 && S(x, "AssignNum") == "").Select(x => S(x, "Lane")).Where(x => x.Length > 0).ToList();
+                // A new model from a file has the case and no lanes, which SAP2000 26.3 saves so (13-new, 2026-12-31): 1 lane loaded at most, of none.
+                if (laneNames.Count == 0) { list.Add(new(S(a, "VehClass"), D(a, "ScaleFactor"), (int)D(a, "MinLoaded"), 1, laneNames)); continue; }
                 var min = (int)D(a, "MinLoaded");
                 var max = S(a, "MaxLoaded") is { Length: > 0 } ? (int)D(a, "MaxLoaded") : laneNames.Count;
                 if (max == 0) max = laneNames.Count;
@@ -4088,6 +4106,8 @@ public static partial class SdbSave
                 var wasFactors = T(was, "CASE - MOVING LOAD 3 - MULTILANE FACTORS").Where(x => S(x, "Case") == name).ToList();
                 // A lane added gives the case its last factor, 1, by itself, unless the case has factors of its own to number again (C1n).
                 static bool Ones(List<Dictionary<string, string>> rows) => rows.All(x => D(x, "ScaleFactor") == 1);
+                // Every lane deleted: its factor goes with it (DeleteLane), so none are left, as in SAP2000's own new model from a file (13-new, 2026-12-31).
+                if (factors.Count == 0 && Ones(wasFactors) && T(now, "LANE DEFINITION DATA").Count == 0) wasFactors.ForEach(x => Handled("CASE - MOVING LOAD 3 - MULTILANE FACTORS", x));
                 if (factors.Count > wasFactors.Count && Ones(factors) && Ones(wasFactors)) factors.ForEach(x => Handled("CASE - MOVING LOAD 3 - MULTILANE FACTORS", x));
                 else if (factors.Count > 0 && !SameRows(wasFactors, factors))
                 {
@@ -4158,8 +4178,8 @@ public static partial class SdbSave
         // The cases in the automatic design combinations, of any design: put in, or taken out (a deleted case goes with its case).
         const string limitStates = "AUTO COMBINATION OPTION DATA 02 - USER DATA";
         {
-            static (int Design, int Kind, string Name) State(Dictionary<string, string> r) =>
-                (Array.FindIndex(SdbEdits.DesignWords, w => w.Equals(S(r, "DesignType"), StringComparison.OrdinalIgnoreCase)) + 1, S(r, "LSType").ToUpperInvariant() switch { "STRENGTH" => 1, "DEFLECTION" => 2, _ => 0 }, S(r, "LCName"));
+            static (long Design, int Kind, string Name) State(Dictionary<string, string> r) =>
+                (SdbEdits.DesignNumber(S(r, "DesignType")), S(r, "LSType").ToUpperInvariant() switch { "STRENGTH" => 1, "DEFLECTION" => 2, _ => 0 }, S(r, "LCName"));
             var (had, has) = (T(was, limitStates).Select(State).ToHashSet(), T(now, limitStates).Select(State).ToHashSet());
             foreach (var r in T(now, limitStates).Where(r => !had.Contains(State(r))))
             {
@@ -4320,6 +4340,19 @@ public static partial class SdbSave
                 foreach (var (t, rows) in was.Where(kv => kv.Key.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase)))
                     foreach (var x in rows.Where(x => S(x, "Link") == name)) Handled(t, x);
                 Delete($"delete link property {name}", e => e.DeleteLinkProperty(name));
+            }
+        }
+
+        // A solid's gravity, surface and pore pressure loads (SdbEdits.SolidLoads, 2026-12-31): those of a solid are set together. A deleted solid's went with it.
+        foreach (var (table, _, _, _, what) in SdbEdits.SolidLoadLists)
+        {
+            var (gone, added) = Diff(T(was, table), T(now, table));
+            foreach (var solid in gone.Concat(added).Select(r => S(r, "Solid")).Distinct(StringComparer.Ordinal))
+            {
+                foreach (var r in gone.Concat(added).Where(r => S(r, "Solid") == solid)) Handled(table, r);
+                if (!ByKey(now, "CONNECTIVITY - SOLID", "Solid").ContainsKey(solid)) continue;
+                var rows = T(now, table).Where(r => S(r, "Solid") == solid).ToList();
+                Do($"solid {solid}: {(rows.Count == 0 ? $"take off its {what}s" : string.Join(", ", rows.Select(r => $"{what} {string.Join(" ", r.Where(kv => kv.Key != "Solid" && kv.Value.Length > 0).Select(kv => kv.Value))}")))}", e => e.SetSolidLoads(solid, table, rows));
             }
         }
 

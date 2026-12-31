@@ -39,7 +39,7 @@ public sealed partial class SdbEdits
         var mine = holder.Items?.FirstOrDefault(l => l.Field("Frame")!.Number == place && l.Field("Pattern")!.Number == at && Same(PrestressIn(l))) ?? throw new InvalidDataException($"Tendon {tendon} has no such prestress in {pattern}.");
         holder.Items!.Remove(mine);
         if (holder.Items.Count == 0) { holder.Items = null; holder.Rows = holder.Columns = 0; } else Count(holder);
-        NotProven($"the prestress of tendon {tendon} in {pattern} taken off, as SAP2000 takes a frame's load off");
+        // As SAP2000 26.3 saved it (T02 of 2026-12-31).
     }
 
     int TendonPlace(string tendon)

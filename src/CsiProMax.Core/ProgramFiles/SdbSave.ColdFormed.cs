@@ -28,7 +28,7 @@ public static partial class SdbSave
     /// <summary>What of a cold formed section is not SAP2000's own to the last digits, or null: the warping constant of a Z whose
     /// lips are not at 90 degrees (up to 0.4% off on DA's five, by a rule not found).</summary>
     public static string? ColdFormedUnproven(string shape, Dictionary<string, string> r) =>
-        shape == "Cold Formed Z" && S(r, "LipAngle").Length > 0 && Num(r, "LipAngle") != 90 ? "its warping constant, within about 0.4% of SAP2000's (lips not at 90 degrees)" : null;
+        shape == "Cold Formed Z" && S(r, "LipAngle").Length > 0 && Num(r, "LipAngle") != 90 ? "its warping constant, within about 1% of SAP2000's (lips not at 90 degrees)" : null;
 
     /// <summary>The record fields of a cold formed section from its row, or null when the sizes are not all there or do not fit
     /// (no flat part left between the corners).</summary>

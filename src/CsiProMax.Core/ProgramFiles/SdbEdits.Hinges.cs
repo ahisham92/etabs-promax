@@ -295,7 +295,7 @@ public sealed partial class SdbEdits
             HingePlaces(g, -1);
         }
         Count(root.Field("BR")!.Field("HingeProperties")!);
-        NotProven($"frame {frame}: its hinges changed, all written again as newly assigned");
+        // SAP2000 26.3 writes one moved, changed or deleted the same way (T01 of 2026-12-31).
     }
 
     /// <summary>A property's fields as the hinge generated from it on a frame has them: its own scale factors, or, where it uses the yield
