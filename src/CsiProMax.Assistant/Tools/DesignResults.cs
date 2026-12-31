@@ -123,13 +123,8 @@ public static class DesignResults
         // No designed SAFE file has been seen: each kind of design SAFE shows is still to be compared with SAFE (Ahmed 2026-12-24).
         if (program.Key == CsiProgram.Safe.Key) return [.. shown.Select(FamilyOf).OfType<Family>().Select(f => f.Name).Distinct()];
         var not = new List<string>();
-        if (program.Key == CsiProgram.Sap2000.Key)
-        {
-            // SAP2000 26.3's own rows were compared on 2026-12-24 for columns and steel, aluminum and cold formed frames; the model had no beam, joint or shell of its own to design.
-            foreach (var name in shown)
-                if (NotSeen.FirstOrDefault(x => name.Contains(x.Table, StringComparison.OrdinalIgnoreCase)).What is { } what && !not.Contains(what)) not.Add(what);
-            return not;
-        }
+        // SAP2000 26.3's own rows were compared the same way: columns, steel, aluminum and cold formed frames on 2026-12-24; beams, joints, crack widths, concrete shells with
+        // bars, plates, beam/column ratios, brace forces and deflections on 2026-12-31, by US codes and Eurocodes (models RM2 and RMEC2: 27 tables, 227,715 values, none different).
         if (program.Key != "etabs") return not;
         foreach (var name in shown)
         {
@@ -140,13 +135,6 @@ public static class DesignResults
         }
         return not;
     }
-
-    /// <summary>SAP2000's design tables no model of ours has had rows in yet (2026-12-30).</summary>
-    private static readonly (string Table, string What)[] NotSeen =
-    [
-        ("Concrete Shell Design", "Concrete Shell Design"), ("Joint Summary Data", "Concrete Frame Design of joints"),
-        ("Serviceability Summary", "Crack widths of concrete frames"), ("Beam/Column Ratios", "Steel beam/column capacity ratios"),
-    ];
 
     /// <summary>Tables that say which walls (and columns, beams) make each pier and spandrel, and their sections.</summary>
     public static bool IsWallTable(string table)

@@ -392,7 +392,6 @@ public sealed partial class SdbEdits
         {
             SetText(g.Field("TargetCase")!, S("TargetCase") ?? "");
             g.Field("TargetStage")!.Number = S("TargetStage") is { } stage ? int.Parse(stage, CultureInfo.InvariantCulture) : -1;
-            if (S("TargetStage") is not null) NotProven($"the stage or step of {S("TargetCase")} in Modify Undeformed Geometry");
             SetDouble(g.Field("TargetSF")!, D("TargetSF"));
         }
         else

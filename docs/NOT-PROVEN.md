@@ -328,7 +328,9 @@ period targets go into the .sdb where SAP2000's own form puts them, and are neve
 range colours are two places (SAP2000's export gives the first for both); Chinese 2010's ColDesign is the one word SAP2000 has, "Appendix E"; Chinese 2018 steel's
 FictShear and ElemType came back in SAP2000's own words; an area whose edges cross is taken off, as SAP2000 does, and the save says so; a lane's span choice is given
 by the Run, as SAP2000 turns it off when it opens any file (a real Run of 2026-12-31: No after opening, Yes and 1/5 after the Run, in the run copy too); TCVN 9386's vertical values are SAP2000's own, as in its form; and a joint has no target of its own to
-type, as in SAP2000's form. A target whose Active is No is SAP2000's own too, for a displacement and a period (its own call and export, 2026-12-31).
+type, as in SAP2000's form. A target whose Active is No is SAP2000's own too, for a displacement and a period (its own call and export, 2026-12-31). The stage
+number of Modify Undeformed Geometry is at the place SAP2000 saves it (stage 2 given through its own call, 2026-12-31), though its export does not name it. The requests of concrete
+shell design are SAP2000's own records, their notes among them: it opened the Engine's two, and saved them again with both notes.
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
@@ -499,7 +501,6 @@ the Resultant one too (0.123 asked, 0.03898773 the largest: every joint moved 3.
 | --- | --- |
 | GL2000's last two values | One concrete with those values changed, saved by SAP2000. Its tables did not take them |
 | A Highway Curve in plan is drawn as an arc at the corner; how many points a Circular Curve in elevation is drawn with; a Highway Curve in elevation given a radius | The line drawn in SAP2000, beside the Engine's: SAP2000 kept the Engine's points as they were when it saved the file again |
-| A stage or step number of the target's case | One joint with a target set in the form: SAP2000 kept the Engine's in the file, but its export does not show it |
 
 **Still beside the file** (`<name>.sdb.not-proven.json`): the number SAP2000 gives to the word is not known, and a wrong number once closed SAP2000. The
 Engine's Run puts these in through SAP2000's own tables before the analysis and reads them back. Opening the .SDB in SAP2000 by hand does not show them. A
@@ -596,12 +597,12 @@ them, and SAFE's own list after a design was not seen, so the Engine shows the s
 
 ## SAP2000's design results in the Engine
 
-Read from SAP2000's own design tables; none is worked out here. An Engine Run in SAP2000 26.3 with every design started gave 54,090 values,
-0 different from SAP2000's (2026-12-24): concrete columns, steel, aluminum and cold formed frames. Not proven, and said so beside the results,
-as that model had none of them: concrete beams and joints, crack widths, concrete shells with reinforcement (SAP2000 answered only
-"Reinforcement is not found"), and steel continuity and doubler plates, beam/column ratios, brace forces and deflection checks. They are shown by
-SAP2000's own fields, tried on made-up rows. That CBMajRatio is the columns' capacity over the beams' is read from its name.
-What would show it: one Run of a small model with each of them, and one with the Eurocode codes, whose tables have other fields.
+Read from SAP2000's own design tables; none is worked out here. Every table was read again from SAP2000 26.3 after an Engine Run and held against the results value
+by value. 2026-12-24: 54,090 values of concrete columns, steel, aluminum and cold formed frames, 0 different. 2026-12-31: concrete beams and joints, crack widths,
+concrete shells with reinforcement (768 rows with bars), steel continuity and doubler plates, beam/column ratios, beam shear, brace forces, decision parameters and deflection
+checks, by AISC 360-16 and ACI 318-19 (14 tables, 121,874 values) and by EN 1993-1-1:2005 and Eurocode 2-2004 (13 tables, 105,841 values), 0 different. SAP2000 gives rows
+of joints and beam/column ratios only for a model with an earthquake load pattern, and of crack widths only for a combination of type Crack Width; ACI 318-19 has no crack width table.
+What the first seconds of a Run show for the automatic design combinations is worked out before SAP2000 defines them anew for the design; the results at the end are SAP2000's.
 
 ## Thick slabs and walls shown right after a Run
 
@@ -735,11 +736,11 @@ value no save holds:
 | SAFE (proven in ETABS 2026-12-31, but for the notes and colour): a line or area spring's nonlinear options, colour and notes | A point spring's | A save with each |
 | SAFE: bar sizes of quick cracking, least compression ratio | ETABS 23.2's file with 16 and 20 | A SAFE save with other sizes |
 | SAFE: grid systems, reference points, uniform load sets, dimension lines, the order of load cases | ETABS's records | One of each |
-| The notes and automatic combinations of a shell design request, greyed | SAP2000 26.3's pictures of 2026-12-31 show the menus and the forms these open from, which are laid out as pictured | A request with notes |
+| The automatic combinations of a shell design request, greyed (its notes are proven: SAP2000 26.3 opened the Engine's file and kept them, 2026-12-31) | SAP2000 26.3's pictures of 2026-12-31 show the form it opens from, laid out as pictured | A SAP2000 save with one load case moved |
 | SAP2000's Pushover Parameter Sets: the small forms of Modify/Show... and Modify/Show SSI... (the sets of all five kinds are in the .SDB and their words are SAP2000's own, U02 and V01 of 2026-12-31) | The small forms show the table's field names | A picture of the small forms |
 | SAP2000's Virtual Work Diagram > Show Named Set..., and the Foundation Assembly Operations form of a model with an assembly: Modify/Show... opens the rows of SAP2000's two tables, Unlink and Delete take the assembly's definition off and leave its objects, Update is left to SAP2000 | The pictures of 2026-12-31 show both forms with nothing in them | A picture of each with one item |
 | SAP2000's analysis options: memory-mapped files No, the hinges' damping other than Tangent Stiffness and its mixed fraction (the process of its own and the number of parallel cores are proven, Q07 of 2026-12-31) | The same record in ETABS 23.2's file, whose other fields stand in the same order; the rest is proven by SAP2000's own saves (sap-vars v001 to v013) | A save with each set |
-| SAP2000's design groups and targets picked in the Engine (the combinations of all four designs and the bracing are proven, Q06 and U01 of 2026-12-31) | SAP2000's own tables. Targets have no known place in the .SDB: they are kept beside it | One Run with each |
+| SAP2000's design groups picked in the Engine (the combinations of all four designs and the bracing are proven, Q06 and U01, and the targets are in the .SDB at SAP2000's own place, G3, 2026-12-31) | SAP2000's own tables | One Run with a group |
 
 Not in the program's own file:
 
