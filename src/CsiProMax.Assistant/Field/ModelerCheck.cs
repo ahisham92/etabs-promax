@@ -1141,21 +1141,20 @@ public static class ModelerCheck
         Directory.CreateDirectory(files);
         var link = new OfflineEtabs(Scratch());
         var gate = new object();
+        var view = new LiveView();
         var endpoint = new McpEndpoint("CSI ProMax Modeler check", "1", () => "", _ => [], (_, _, _, _) => throw new InvalidOperationException("no tools here"));
         using var server = new McpHttpServer(endpoint);
         server.ViewHandler = (path, query) =>
         {
             lock (gate)
             {
-                var content = Pack.Build(link, ModelerTables, [], [], null, null).Content;
                 switch (path)
                 {
                     case "":
-                        var html = Pack.LiveViewerHtml(content, link.Revision, chat).Replace("</body>", "<script>" + PageScript(chat, files) + "</script></body>", StringComparison.Ordinal);
+                        var html = view.Page(link, chat).Replace("</body>", "<script>" + PageScript(chat, files) + "</script></body>", StringComparison.Ordinal);
                         return (Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8");
                     case "model":
-                        if (query == "rev=" + link.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture)) return ([], "application/json");
-                        return (Encoding.UTF8.GetBytes(new JsonObject { ["rev"] = link.Revision, ["pack"] = content }.ToJsonString()), "application/json");
+                        return (view.Answer(link, query), "application/json");
                     case "check-file":
                         // Only a file the check itself wrote in its own folder: the page reads back its workbook.
                         var asked = Uri.UnescapeDataString(query.StartsWith("name=", StringComparison.Ordinal) ? query[5..] : "");

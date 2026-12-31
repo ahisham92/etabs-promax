@@ -25,8 +25,11 @@ public static class ToolCall
         var (unsaved, revision, opened) = (o.Unsaved, o.Revision, o.Model.OpenedFrom);
         var written = opened?.WrittenUtc ?? default;
         JsonNode result;
+        var within = o.Editing; // a tool that calls another one
+        o.Editing = true;
         try { result = tool.Run(args, link); }
-        catch { o.TakeBack(unsaved, opened, written); throw; }
+        catch { o.Editing = within; o.TakeBack(unsaved, opened, written); throw; }
+        o.Editing = within;
         o.NoteStep(o.Revision == revision || tool.Name is "select_objects" or "save_model" or "save_model_as" ? null : HandModel.Describe(tool, args));
         return result;
     }
