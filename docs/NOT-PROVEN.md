@@ -55,7 +55,7 @@ Still not written into the program's own file: slab rib locations of SAFE (they 
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-31, NPZ12, ETABS 23.2's own saves step by step, each written by the Engine onto the one before and read the same): soil profiles, isolated column
-footings and the point springs made of them (new, changed, a new one in the middle of the list, deleted), and slab rib locations (new, changed, taken off), all in the .EDB.
+footings and the point springs made of them (new, changed, a new one in the middle of the list, deleted), and slab rib locations (new, changed, taken off), all in the .EDB. ETABS also opened a file of the Engine's with ribs, profiles and footings and saved it with all of them.
 
 Proven since (2026-12-31, ETABS 23.2 on Ahmed's PC, 109 files the Engine wrote, opened and saved by ETABS):
 - A story added on top and in between, a composite wall whose two plates differ, frame releases changed and taken off, floor cracking taken off,
