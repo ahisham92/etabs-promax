@@ -175,7 +175,7 @@ internal static class CrashNotes
             : $"{name} was ended from outside after {At(s.Seen)}: Windows restarted, the PC lost power, it was ended in Task Manager, or a driver stopped it. It left no error.";
         var model = !s.Engine ? $"The model is in {s.Program}, and CSI ProMax does not close it. If {s.Program} closed too, open the model there again."
             : s.Copy.Length > 0 ? "CSI ProMax kept a copy of the model as it was then, and offers it when the Engine opens:\r\n  " + s.Copy
-            : s.Unsaved ? "The last autosaved copy, at most a minute old, is offered when the Engine opens."
+            : s.Unsaved ? "The last automatic backup is offered when the Engine opens."
             : "There were no unsaved changes, so nothing is lost.";
         var text = new StringBuilder()
             .Append("CSI ProMax crash report\r\n\r\nWhat happened\r\n  ").Append(says)

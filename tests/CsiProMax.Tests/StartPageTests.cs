@@ -88,5 +88,50 @@ static class StartPageTests
             var s = StartPage.State("0.0.0", null);
             Check(((JsonArray)s["news"]!).Count > 0 && ((JsonArray)s["handbook"]!).Count > 5, "no news or handbook");
         });
+        yield return ("Documentation: the installed program's manuals in the order of its list, then the rest, and only those are opened", () => InFolder(folder =>
+        {
+            string Put(string rel, string text = "x") { var p = Path.GetFullPath(Path.Combine(folder, rel.Replace('/', Path.DirectorySeparatorChar))); Directory.CreateDirectory(Path.GetDirectoryName(p)!); File.WriteAllText(p, text); return p; }
+            var help = Put("ETABS 23/ETABS.chm"); Put("ETABS 23/readme.pdf"); var guide = Put("ETABS 23/Manuals/Guide.pdf"); var steel = Put("ETABS 23/Manuals/Steel/SFD.pdf"); var other = Put("ETABS 23/Manuals/Not listed.pdf"); var outside = Put("ETABS 23/secret.pdf");
+            Put("ETABS 23/Manuals/List.xml", "<r><part name='Steel Design'><x name='Steel frames' where='Steel\\SFD.pdf' description='How steel is designed'/></part><part name='Start'><x name='Users guide' where='Guide.pdf'/><x name='Gone' where='Gone.pdf'/><x name='Outside' where='..\\secret.pdf'/></part></r>");
+            var list = Manuals.Of(Path.Combine(folder, "ETABS 23"));
+            Check(list.Select(m => m.Path).SequenceEqual([help, steel, guide, other]), "the manuals: " + string.Join(", ", list.Select(m => m.Path)));
+            Check(list[1] is { Folder: "Steel Design", Name: "Steel frames", Description: "How steel is designed" }, "the list's words are not used: " + list[1]);
+            Put("ETABS 23/Manuals/List.xml", "<r><cut");
+            Check(Manuals.Of(Path.Combine(folder, "ETABS 23")).Count == 4 && Manuals.Of(Path.Combine(folder, "none")).Count == 0, "a damaged list hides the manuals");
+
+            CsiInstall[] there = [new("ETABS 22", Path.Combine(folder, "ETABS 22"), "", "", new(22, 7)), new("ETABS 23", Path.Combine(folder, "ETABS 23"), "", "", new(23, 2))];
+            var opened = "";
+            JsonObject Post(object ask) => Manuals.Post(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(ask)), _ => there, p => opened = p);
+            foreach (var p in new[] { "etabs", "sap2000", "safe" }) Check(((JsonArray)Post(new { program = p })["versions"]!).Count == 1, "only a version with manuals is listed");
+            Check((bool)Post(new { program = "etabs", open = guide })["ok"]! && opened == guide, "the manual is not opened");
+            opened = "";
+            Check(!(bool)Post(new { program = "etabs", open = outside })["ok"]! && opened == "", "a file that is no manual was opened");
+            Check(!(bool)Post(new { program = "calc" })["ok"]!, "another program was answered");
+        }));
+        yield return ("Automatic backup: the interval is kept from 1 to 240 minutes, and a copy is written beside the window's thread", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-backup-" + Guid.NewGuid().ToString("N")); CrashNotes.FolderOverride = folder;
+            try
+            {
+                JsonObject Post(string ask) => AutoSave.Post((JsonObject)JsonNode.Parse(ask)!).GetAwaiter().GetResult();
+                Check((bool)Post("{}")["on"]! && (int)Post("{}")["minutes"]! == 1, "the backup is not on, each minute, to begin with");
+                Check((bool)Post("""{"on":true,"minutes":240}""")["ok"]! && AutoSavePrefs.Load() is { Enabled: true, IntervalMinutes: 240 }, "240 minutes were not kept");
+                foreach (var bad in new[] { 0, 241, -3 }) Check(!(bool)Post($$"""{"on":true,"minutes":{{bad}}}""")["ok"]! && AutoSavePrefs.Load().IntervalMinutes == 240, bad + " minutes were kept");
+                Check(!(bool)Post("""{"on":false,"minutes":5}""")["on"]! && AutoSavePrefs.Load() is { Enabled: false, IntervalMinutes: 5 }, "it was not turned off");
+                foreach (var text in new[] { "", "{ \"", "null", "{\"IntervalMinutes\":9999}" }) { File.WriteAllText(Path.Combine(folder, "backup.json"), text); Check(AutoSavePrefs.Load() is { Enabled: true, IntervalMinutes: 1 or 240 }, "a damaged setting stops the backup: " + text); }
+
+                var link = new OfflineEtabs(); link.Recover(Small("sap2000"), ""); var file = Path.Combine(folder, "modeler.cpm");
+                AutoSave.SaveSoon(link).GetAwaiter().GetResult();
+                Check(File.Exists(file) && ModelFile.Load(file).Grids.Count == 6, "no copy was written");
+                AutoSave.Save(new OfflineEtabs());
+                Check(!File.Exists(file), "the copy stays though nothing is unsaved");
+            }
+            finally { CrashNotes.FolderOverride = null; if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+        });
+        yield return ("Automatic backup: the program's own Auto Save Model saves at its interval in the three programs", () =>
+        {
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(page.Contains("etoAutoAt = Date.now(); act(\"m:save\");") && page.Contains("sapAutoTimer = setInterval("), "the interval set in Auto Save Model saves nothing");
+        });
     }
 }
