@@ -546,16 +546,18 @@ public static class EtabsTools
         var areaSection = areas.Count == 0 ? "" : none ? "None" : Section(a, e.AreaSections(), "slab or wall");
         // ETABS 23 answers "done" to a section set on a frame or area that is not there (field test of 0.4.9,
         // 2026-11-25), so the names are checked against the model first and a missing one is reported as failed.
-        var knownFrames = frames.Count > 0 ? e.Frames().Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
-        var knownAreas = areas.Count > 0 ? e.Areas().Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
+        // The Engine's own model finds one object by its name; the list of all of a tower's 51,240 frames took a third of an edit (2026-12-31).
+        var own = e as OfflineEtabs;
+        var knownFrames = own is null && frames.Count > 0 ? e.Frames().Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
+        var knownAreas = own is null && areas.Count > 0 ? e.Areas().Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
         return Each(e, frames.Select(f => (f, (Action)(() =>
             {
-                if (!knownFrames.Contains(f)) throw new EtabsException($"there is no frame '{f}' in the model.");
+                if (!(own is not null ? own.HasFrame(f) : knownFrames.Contains(f))) throw new EtabsException($"there is no frame '{f}' in the model.");
                 e.SetFrameSection(f, frameSection);
             })))
             .Concat(areas.Select(x => (x, (Action)(() =>
             {
-                if (!knownAreas.Contains(x)) throw new EtabsException($"there is no slab or wall '{x}' in the model.");
+                if (!(own is not null ? own.HasArea(x) : knownAreas.Contains(x))) throw new EtabsException($"there is no slab or wall '{x}' in the model.");
                 e.SetAreaSection(x, areaSection);
             })))));
     }

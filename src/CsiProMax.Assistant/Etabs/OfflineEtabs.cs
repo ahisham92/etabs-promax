@@ -478,6 +478,10 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         return Name(m.AddWall(upper[0].X, upper[0].Y, upper[1].X, upper[1].Y, top, section).Label, top);
     });
 
+    /// <summary>Whether the model has this frame, or this slab or wall (an opening is none).</summary>
+    internal bool HasFrame(string name) => name.Contains('@') && Split(name) is var (label, story) && Model.LineOn(label, story) is not null;
+    internal bool HasArea(string name) => name.Contains('@') && Split(name) is var (label, story) && Model.AreaOn(label, story) is { } x && !SlabDefs.IsOpening(x);
+
     public void SetFrameSection(string name, string section)
     {
         var (label, story) = Split(name);
