@@ -255,14 +255,14 @@ static class FrameStandInTests
             stuck.Names = [new TableName(plain, plain, false)];
             ShapeTables Tables() { var t = new ShapeTables([new(plain, "Section", "C1", "", new() { ["Material"] = "C30", ["t3"] = "500" })]); t.Rows[plain] = [new() { ["Name"] = "C1", ["Material"] = "C30", ["t3"] = "500" }]; return t; }
             stuck.Api = Tables();
-            Check(EtabsDesignAtRun.PutInto(link, engine.Model).Count == 0 && stuck.Api.Applies == 0, "a model without such a section is left alone");
+            Check(EtabsDesignAtRun.PutInto(link, engine.Model).Count == 0 && ((ShapeTables)stuck.Api!).Applies == 0, "a model without such a section is left alone");
             Ok(engine, "define_frame_shape", new { name = "FP", shape = "Filled Steel Pipe", material = Steel, extras = new { t3 = "300", tw = "10", FillMat = Concrete } });
             Check(EdbSave.WorkedOutClose(engine.Model) is ["FP"], "the section is one of them");
             var said = new List<string>();
             var report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
-            Check(stuck.Api.Applies == 1 && stuck.Api.Rows[plain] is [{ } row] && row["t3"] == "500" && said.Count == 1, "one plain row, as it was");
+            Check(((ShapeTables)stuck.Api!).Applies == 1 && ((ShapeTables)stuck.Api!).Rows[plain] is [{ } row] && row["t3"] == "500" && said.Count == 1, "one plain row, as it was");
             Check(report.Count == 1 && report[0].Contains("section FP itself") && report[0].Contains("FP by 2%"), string.Join(" | ", report));
-            stuck.Api = Tables(); stuck.Api.Refuses = plain;
+            stuck.Api = Tables(); ((ShapeTables)stuck.Api!).Refuses = plain;
             report = EtabsDesignAtRun.PutInto(link, engine.Model);
             Check(report.Count == 1 && report[0].Contains("did not work") && report[0].Contains("FP"), string.Join(" | ", report));
         });
