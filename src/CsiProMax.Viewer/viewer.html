@@ -872,6 +872,7 @@ const opt = {grid: true, extrude: false, fill: true, supports: true, names: fals
 for (const it of Object.values(typeof asgItems === "undefined" ? {} : asgItems).flat()) if (!(it[0] in opt)) opt[it[0]] = false;
 // Each object's assignments from the pack (releases, local axes, modifiers, offsets, hinges, springs, diaphragms, piers, spandrels).
 let assign = {f: {}, a: {}, j: {}};
+let ownColours = {}; // the model's own colours: {f, a, mat, grp, spr, story: {name: colour}, devices: [...], design, designed} (ViewColours.cs)
 // SAP2000's View by Colors of > Selected Groups: the groups picked with Select Groups... (all when none is picked).
 const selGroups = new Set();
 const groupNames = () => [...new Set([assign.f, assign.a].flatMap(m => Object.values(m).flatMap(x => x.grp || [])))].sort();
@@ -908,7 +909,27 @@ function bgForTheme() {
 bg = bgForTheme();
 function themeChanged() { bg = bgForTheme(); colourDirty = true; if (P) buildTree(); syncTools(); draw(); }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", themeChanged);
+// View by Colors of the printers: the colours the model has for that device (Options > Graphics Colors > Display). A model
+// that has none yet takes those each program gives a new model, read from its own saved files (2026-12-31).
+const printerDef = {
+  etabs: {bw: {ColorColumns: "Black", ColorBeams: "Black", ColorBraces: "Black", ColorLinks: "Gray8Dark", ColorWalls: "Gray4", ColorFloors: "Gray4", ColorNullObjects: "Gray4", ColorOpenings: "Gray8Dark", ColorText: "Black", ColorGridLines: "Gray4", ColorBackground: "White"},
+    printer: {ColorColumns: "Blue", ColorBeams: "Blue", ColorBraces: "Blue", ColorLinks: "10516060", ColorWalls: "14865869", ColorFloors: "Gray4", ColorNullObjects: "Gray8Dark", ColorOpenings: "Black", ColorText: "Black", ColorGridLines: "Gray8Dark", ColorBackground: "White"}},
+  safe: {bw: {ColorColumns: "Black", ColorBeams: "Black", ColorBraces: "Black", ColorLinks: "Gray8Dark", ColorWalls: "Gray4", ColorFloors: "Gray4", ColorNullObjects: "Gray4", ColorOpenings: "Gray8Dark", ColorText: "Black", ColorGridLines: "Gray4", ColorBackground: "White"},
+    printer: {ColorColumns: "10507331", ColorBeams: "Blue", ColorBraces: "Blue", ColorLinks: "10507331", ColorWalls: "Blue", ColorFloors: "Gray4", ColorNullObjects: "Gray8Dark", ColorOpenings: "Black", ColorText: "Black", ColorGridLines: "Gray6", ColorBackground: "White"}},
+  sap2000: {bw: {LinesFrame: "Black", LinesCable: "Black", LinesTendon: "Black", SpringLinks: "Gray8Dark", Restraints: "Gray8Dark", Axes: "Black", Text: "Black", GuideLines: "Gray4", AreaFillSd: "Gray4", Background: "White"},
+    printer: {LinesFrame: "Blue", LinesCable: "Green", LinesTendon: "Green", SpringLinks: "Green", Restraints: "Green", Axes: "Cyan", Text: "Black", GuideLines: "Gray8Dark", AreaFillSd: "Red", Background: "White"}}};
+function deviceInk() {
+  const mode = $("colour").value; if (mode !== "bw" && mode !== "printer") return null;
+  const name = mode === "bw" ? "Printer" : "Color Printer", row = {...(printerDef[program] || printerDef.etabs)[mode], ...((ownColours.devices || []).find(r => r.DeviceType === name) || {})}, c = k => sapColorHex(row[k]), sap = program === "sap2000";
+  const line = sap ? c("LinesFrame") : null, area = !sap ? null : c("AreaFillSd") === "#ff0000" ? sapInk.floor : c("AreaFillSd"); // SAP2000 draws its red areas dark red, as measured
+  return sap ? {canvas: rgb(c("Background")), column: line, beam: line, brace: line, other: line, floor: area, wall: area, opening: area, cable: c("LinesCable"), tendon: c("LinesTendon"), link: c("SpringLinks"), support: c("Restraints"), axes: c("Axes"), text: c("Text"), gridText: c("Text"), grid: rgb(c("GuideLines"))}
+    : {canvas: rgb(c("ColorBackground")), column: c("ColorColumns"), beam: c("ColorBeams"), brace: c("ColorBraces"), other: c("ColorNullObjects"), link: c("ColorLinks"), floor: c("ColorFloors"), ramp: c("ColorFloors"), wall: c("ColorWalls"), opening: c("ColorOpenings"), text: c("ColorText"), gridText: c("ColorText"), grid: rgb(c("ColorGridLines"))};
+}
 function theme() {
+  const dev = deviceInk(); if (dev) { const was = bg; bg = "white"; try { return {...themeOf(), ...dev, device: true}; } finally { bg = was; } }
+  return themeOf();
+}
+function themeOf() {
   // The model windows: black as analysis programs draw them, or white for printing.
   return bg === "black"
     ? {canvas: [0, 0, 0], column: "#2f8ff7", beam: "#f0cf34", brace: "#ff8a3c", other: "#c79bff", floor: "#8d9aa4", wall: "#d4625c", grid: [0.42, 0.47, 0.52], gridText: "#c9d2d8", bubble: "#000000", ground: [0.1, 0.16, 0.25], level: [0.25, 0.29, 0.33], text: "#d5dde1", pick: "#ff4df0", support: "#35e06f", lit: "#ffffff", pos: [1, 0.84, 0.24, 0.55], neg: [1, 0.33, 0.33, 0.55], posEdge: "#ffd83c", negEdge: "#ff6a6a", ghost: [0.42, 0.46, 0.5], edge: 0.45, joint: "#d5dde1", dark: true}
@@ -1289,7 +1310,7 @@ function load(pack, keep) {
   // their label, with their link property as the section (Select by Link/Support Property finds them).
   if (program === "etabs") for (const k of m.links || []) frames.push({id: frames.length + 1, type: "f", name: String(k[0]), kind: "link", section: String(k[1] || ""), story: "", a: k[2], b: k[3], angle: +k[4] || 0, other: "link"});
   frames.forEach(f => { f.ia = idxAt(f.a); f.ib = idxAt(f.b); });
-  assign = Object.assign({f: {}, a: {}, j: {}}, m.assign || {});
+  assign = Object.assign({f: {}, a: {}, j: {}}, m.assign || {}); ownColours = m.colours || {};
   // An area assigned as an opening, or a ramp, keeps its own kind: the form turns each on and off (ETABS's Object Present in View).
   areas = (m.areas || []).map((a, i) => ({id: frames.length + i + 1, type: "a", name: String(a.n), kind: (assign.a[String(a.n)] || {}).kind || a.k, section: a.s, pts: chunk(a.c)}));
   // SAP2000's solids: their six faces (SAP2000's face order, corners 1 3 7 5 and so on), each picking the solid.
@@ -2879,23 +2900,31 @@ const ratioCols = ["#38b6e8", "#35c24a", "#f0d824", "#f3961c", "#e8291c"];
 function ratioColour(r) { return r === undefined ? null : ratioCols[r > 1 ? 4 : r > 0.9 ? 3 : r > 0.7 ? 2 : r > 0.5 ? 1 : 0]; }
 const ratioLabel = r => r === undefined ? "no ratio" : r > 1 ? "above 1.0" : r > 0.9 ? "0.9 to 1.0" : r > 0.7 ? "0.7 to 0.9" : r > 0.5 ? "0.5 to 0.7" : "up to 0.5";
 let legend = new Map();
+const kindInk = (o, T) => T[o.kind] || (o.type === "a" ? (o.kind === "wall" ? T.wall : T.floor) : T.other);
+// What designs a frame, and its colour in Options > Graphics Colors > Display: the procedure chosen for it, else by its material's type.
+const designInk = {"Steel Frame Design": "ColorStlDesign", "Steel Joist Design": "ColorStlDesign", "Composite Beam Design": "ColorCompDesign", "Composite Column Design": "ColorCompDesign", "Concrete Frame Design": "ColorConcDesign", "No Design": "ColorNoDesign"};
+function designTypeOf(o, row) {
+  const by = {Steel: "Steel Frame Design", Concrete: "Concrete Frame Design"}[(ownColours.design || {})[o.section]] || "No Design", name = (ownColours.designed || {})[o.name] || by, k = designInk[name] || "ColorNoDesign";
+  return [name, row[k] !== undefined && row[k] !== "" ? sapColorHex(row[k]) : "#" + etoDisp[k].map(x => x.toString(16).padStart(2, "0")).join("")];
+}
 function buildColours() {
   const T = theme(), mode = $("colour").value, N = objCount(), out = new Uint8Array((N + 1) * 3), secs = sortedSections(), mats = [...new Set(sectionMat.values())].sort();
   legend = new Map();
+  const own = (kind, name) => { const v = (ownColours[kind] || {})[name]; return v === undefined || v === "" ? null : sapColorHex(v); }, devScreen = (ownColours.devices || []).find(r => r.DeviceType === "Screen") || {};
+  const springs = mode === "spring" ? [...new Set(Object.values(assign.f).concat(Object.values(assign.a)).map(x => x.spr).filter(Boolean))].sort() : [];
   buildDesignView();
   const put = (id, hex) => { const c = rgb(hex); out[id * 3] = c[0] * 255; out[id * 3 + 1] = c[1] * 255; out[id * 3 + 2] = c[2] * 255; };
   const kindName = {column: "Columns", beam: "Beams", brace: "Braces", floor: "Floors", wall: "Walls", ramp: "Ramps", opening: "Openings"};
   for (const o of frames.concat(areas)) {
     let c, label;
     if (dview) { const v = dview.byObj.get(o.id); c = designColour(v) || (o.type === "a" ? (T.dark ? "#3a4248" : "#dde2e5") : T.dark ? "#59636a" : "#b4bcc1"); label = null; }
-    else if (mode === "section") { c = palette[secs.indexOf(o.type + ":" + o.section) % palette.length]; label = o.section || "(none)"; }
-    else if (mode === "material" && sectionMat.size) { const m = sectionMat.get(o.section) || ""; c = palette[(mats.indexOf(m) + 3) % palette.length]; label = m || "(not known)"; }
-    else if (mode === "spring") { const s = (o.type === "f" ? assign.f : assign.a)[o.name] || {}; label = s.spr || "None"; c = s.spr ? palette[[...new Set(Object.values(assign.f).concat(Object.values(assign.a)).map(x => x.spr).filter(Boolean))].sort().indexOf(s.spr) % palette.length] : (T.dark ? "#59636a" : "#b4bcc1"); }
-    else if (mode === "group") { const s = (o.type === "f" ? assign.f : assign.a)[o.name] || {}, gname = (s.grp || []).find(x => !selGroups.size || selGroups.has(x)); label = gname || "None"; c = gname ? palette[groupNames().indexOf(gname) % palette.length] : (T.dark ? "#59636a" : "#b4bcc1"); }
-    else if (mode === "designtype") { const m = (sectionMat.get(o.section) || "").toLowerCase(); label = o.type === "a" ? "No Design" : /steel|^s\d|a992|a36|fy/.test(m) ? "Steel Frame" : /conc|^c\d|fc|4000/.test(m) ? "Concrete Frame" : "No Design"; c = {"Steel Frame": "#d0342c", "Concrete Frame": "#2f8ff7", "No Design": T.dark ? "#59636a" : "#9aa4aa"}[label]; }
-    else if (mode === "bw") { c = T.dark ? "#ffffff" : "#000000"; label = null; }
-    else if (mode === "printer") { c = {column: "#c00000", beam: "#0000c0", brace: "#008000", floor: "#a0a0a0", wall: "#c08040", ramp: "#a0a0a0", opening: "#606060"}[o.kind] || "#404040"; label = kindName[o.kind] || o.kind; }
-    else if (mode === "story") { const st = o.story || ""; label = st || "(none)"; c = palette[Math.max(0, stories.findIndex(x => x.name === st)) % palette.length]; }
+    else if (mode === "section") { c = own(o.type, o.section) || palette[secs.indexOf(o.type + ":" + o.section) % palette.length]; label = o.section || "(none)"; }
+    else if (mode === "material" && sectionMat.size) { const m = sectionMat.get(o.section) || ""; c = own("mat", m) || palette[(mats.indexOf(m) + 3) % palette.length]; label = m || "(not known)"; }
+    else if (mode === "spring") { const s = (o.type === "f" ? assign.f : assign.a)[o.name] || {}; label = s.spr || "None"; c = s.spr ? own("spr", s.spr) || palette[springs.indexOf(s.spr) % palette.length] : (T.dark ? "#59636a" : "#b4bcc1"); }
+    else if (mode === "group") { const s = (o.type === "f" ? assign.f : assign.a)[o.name] || {}, gname = (s.grp || []).find(x => !selGroups.size || selGroups.has(x)); label = gname || "None"; c = gname ? own("grp", gname) || palette[groupNames().indexOf(gname) % palette.length] : (T.dark ? "#59636a" : "#b4bcc1"); }
+    else if (mode === "designtype") { [label, c] = o.type === "a" ? ["No Design", kindInk(o, T)] : designTypeOf(o, devScreen); }
+    else if (mode === "bw" || mode === "printer") { c = kindInk(o, T); label = mode === "bw" ? null : kindName[o.kind] || o.kind; }
+    else if (mode === "story") { const st = o.story || ""; label = st || "(none)"; c = own("story", st) || palette[Math.max(0, stories.findIndex(x => x.name === st)) % palette.length]; }
     else if (mode === "ratio") { const r = ratio.get(o.id); c = ratioColour(r) || (o.type === "a" ? (o.kind === "wall" ? T.wall : T.floor) : T.dark ? "#59636a" : "#b4bcc1"); label = o.type === "a" && r === undefined ? null : ratioLabel(r); }
     else { c = o.type === "a" ? (o.kind === "wall" ? T.wall : T.floor) : T[o.kind] || T.other; label = kindName[o.kind] || o.kind; }
     const ec = etrFrameContour(o) || etrEnergyColour(o); if (ec) { c = ec; label = null; }
@@ -3303,6 +3332,7 @@ function drawScene(p, M, R, dpr, mode) {
   // The background grid first: everything stands on it. Options > Background Grid, or Horizon in Set Display Options.
   // The mesh on the ground is in the program's 3-D view only; SAP2000 has none.
   if (p.aux && opt.horizon && p.mode === "3d" && program !== "sap2000") { gl.depthMask(false); thick(p.aux.ground, 1, 1, T.ground, 1, 0); gl.depthMask(true); }
+  if (opt.arch) archDraw(p, M);
   const savedK = curDefK;
   // The shape before loading, faint behind the deformed one.
   if (curDefK && res.ghost) { curDefK = 0; thick(bufs.lines, 1, 1, T.ghost, 1, 0); curDefK = savedK; }
@@ -3378,7 +3408,7 @@ function drawPane(p, n, vr, dpr, T, now) {
     if (p.auxSig !== auxSig) { p.auxInfo = auxLines(p); p.auxSig = auxSig; }
     if (!p.vis || p.visSig !== visSig(p)) { p.vis = new Uint8Array(objCount() + 1); for (const o of frames.concat(areas)) p.vis[o.id] = shown(o, p) ? 1 : 0; p.visSig = visSig(p); }
     if (colourDirty) buildColours();
-    g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); drawWire2D(p, g, M, T);
+    g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); if (opt.arch) archDraw2D(p, g, M); drawWire2D(p, g, M, T);
     if (res.mode === "forces" || res.mode === "loads" && loadMap) { const d = diagram(p, M); p.diag = d ? {labels: d.labels, raw: d} : null; if (d) drawDiag2D(g, M, d); } else p.diag = null;
   }
   for (const [k, c] of legend) legendSeen.set(k, c);
@@ -3450,6 +3480,7 @@ function overlay(p, g, M, T, w, h) {
     const ys = p.auxInfo.lev.map(s => to(s.at)[1]), gap = ys.length > 1 ? Math.min(...ys.slice(1).map((y, i) => Math.abs(y - ys[i]))) : 99, every = gap < 13 ? Math.ceil(13 / Math.max(gap, 1)) : 1;
     if (opt.levels) p.auxInfo.lev.forEach((s, i) => { if (i % every && i !== p.auxInfo.lev.length - 1) return; const q = to(s.at); if (gap < 28) { g.fillText(s.name, q[0] - 6, q[1]); return; } g.fillText(s.name, q[0] - 6, q[1] - 7); g.fillStyle = T.dark ? "#8f9aa1" : "#6b7880"; g.fillText(num(s.z) + (unit ? " " + unit : ""), q[0] - 6, q[1] + 7); g.fillStyle = T.text; });
   }
+  if (opt.arch && p.mode === "plan") archTexts(p, g, M, w, h);
   if (opt.grid && opt.dims && p.auxInfo && p.mode === "plan") drawDims(g, to, T, p.auxInfo.bub);
   if (p.mode === "plan" && !opt.extrude) drawPlanColumns(p, g, to, T);
   if (opt.joints) drawJoints(p, g, to, T);
@@ -3458,7 +3489,7 @@ function overlay(p, g, M, T, w, h) {
     for (const [i, j] of [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]) if (c[i][3] && c[j][3]) { g.beginPath(); g.moveTo(c[i][0], c[i][1]); g.lineTo(c[j][0], c[j][1]); g.stroke(); } g.setLineDash([]); }
   if (opt.supports && !gl) drawSupports(p, g, to, T);
   if (opt.pt !== false) drawPT(p, g, to, T);
-  edxDraw(p, g, to, T);
+  edxDraw(p, g, to, T); etvMeasureDraw(p, g, to, T, w);
   drawMarks(p, g, to, T);
   drawSelJoints(p, g, to, T);
   drawInst(p, g, to, T);
@@ -3490,7 +3521,7 @@ function overlay(p, g, M, T, w, h) {
   else if (dview) { const nb = bandSet().length, step = (dview.hi - dview.lo) / nb; hScale(g, T, w, h, dview.title, bandSet(), k => dview.hi <= dview.lo && k ? undefined : dview.k !== 1 ? String(Math.round((dview.lo + step * k) * dview.k)) : fmt(dview.lo + step * k)); }
   else if ($("colour").value === "ratio" && ratio.size) hScale(g, T, w, h, "Design ratio (demand / capacity)", ratioCols, k => ["0.00", "0.50", "0.70", "0.90", "1.00", ">1"][k]);
   if (opt.axes) drawAxes(p, g, M, T, h);
-  if (window.cpmLive) { wpPlaneDraw(p, g, M); drawPreview(p, g, M); wpPreview(p, g, M); snapHoverDraw(p, g, M); }
+  if (window.cpmLive) { crossDraw(p, g, w, h); snapGuideDraw(p, g, M); wpPlaneDraw(p, g, M); drawPreview(p, g, M); wpPreview(p, g, M); snapHoverDraw(p, g, M); }
   if (p.spoly && p.spoly.length) { const pts = p.spoly.concat(p.spolyNext ? [p.spolyNext] : []); g.save(); g.strokeStyle = T.pick; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath(); pts.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); if (pts.length > 2) g.closePath(); g.stroke(); g.restore(); }
   if (p.iline) { g.save(); g.strokeStyle = T.pick; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(...p.iline[0]); g.lineTo(...p.iline[1]); g.stroke(); g.restore(); }
 }
@@ -4229,7 +4260,8 @@ function wire(p) {
   });
   cv.addEventListener("pointermove", e => {
     const [x, y] = local(e);
-    showCoords(p, x, y);
+    showCoords(p, x, y); snapPtr = {p, x, y}; if (window.cpmLive && etoMisc("Crosshairs")) draw();
+    if (!drag && etv.measure && etv.measure.pts.length && tool.startsWith("measure:")) { const at = etvPoint(p, x, y); etv.measureAt = at && {p, at}; draw(); }
     if (!drag) { if (/^[sd]i?poly$/.test(tool)) { if (p.spoly && p.spoly.length) { p.spolyNext = [x, y]; draw(); } } else if (tool.startsWith("wp:")) wpPickMove(p, x, y); else if (tool.startsWith("d:")) drawMove(p, x, y); else { snapHoverMove(p, x, y); scheduleHover(p, x, y, e.clientX, e.clientY); } return; }
     const dx = x - drag.x, dy = y - drag.y;
     if (Math.abs(x - drag.x0) + Math.abs(y - drag.y0) > (drag.button === 2 ? 6 : 3)) drag.moved = true;
@@ -8598,6 +8630,7 @@ async function hmRun(tool, args, quiet) {
   try { j = await hmPost(tool === "undo" || tool === "redo" ? {[tool]: true} : {tool, args: args || {}}); }
   catch (e) { j = {ok: false, error: "The Modeler could not be reached: " + e.message}; }
   finally { hm.busy = false; document.body.classList.remove("hmbusy"); }
+  if (j.ok && (tool === "new_model" || tool === "open_model_file")) archForget();
   if ("rev" in j) hm.state = j;
   // What was changed along with it (a load case taken out of its combinations): said after the form's own "Done".
   if (j.ok && j.result && Array.isArray(j.result.also_changed)) { const also = j.result.also_changed.join(" "); setTimeout(() => hmSay("Done. Also changed: " + also), 0); }
@@ -8643,8 +8676,10 @@ const hmU = () => { const u = (hm.defs && hm.defs.units) || {}; return {f: hmFor
 
 // ---- menus ----
 function modelerMenus(m) {
-  etnStash.items = {}; // each build hands Engine Commands its items afresh, for the model's program only
-  etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"]]);
+  etnStash.items = {}; etnStash("View", [["Named Views...", "m:etv:named"]]); // each build hands Engine Commands its items afresh, for the model's program only
+  etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"],
+    // ETABS has both in its own menus (File > Import, Options); SAP2000 and SAFE have no such item pictured (Ahmed 2026-12-31: for all three).
+    ...(program === "etabs" ? [] : [["Architectural Plan Background (.dxf/.dwg)...", "m:arch:import"], ["Architectural Plan Options...", "m:arch:options", "", !archHere().length]])]);
   const s = hm.state || {}, any = sel.size > 0, fr = [...sel].some(id => (objOf(id) || {}).type === "f"), ar = [...sel].some(id => (objOf(id) || {}).type === "a");
   m.File = [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], 0, ["Save", "m:save", "Ctrl+S"], ["Save As...", "m:saveAs"], 0,
     ["Model for " + progLabel(program) + " (change)...", "m:program"], 0,
@@ -9062,6 +9097,9 @@ function etgOverComposite(table, def, make, rows, owns) {
   add(0, "PlWidth", "Plate Width", {start: "0", off: g => g("~plate") !== "Cover Plate"}); add(0, "PlThick", "Plate Thickness", {start: "0", off: g => g("~plate") !== "Cover Plate"}); const tee = add(0, "BottomTeeSection", "Bottom Tee", {start: "", off: g => g("~plate") !== "Bottom Tee"}); if (tee) tee.sections = true;
   add(0, "PlateFy", "Plate Fy", {off: g => g("~plate") !== "Cover Plate"});
   add(0, "LLRFCond", "Live Load Reduction Determination", {}); add(0, "LLRF", "Live Load Reduction Factor", {start: "1", off: g => user(g("LLRFCond"))});
+  // A share of the whole in the table and the file, a percentage in the form (IS 11384's row as ETABS shows it at 37, and OV03's 0.29453; 2026-12-31).
+  const pct = {show: v => v * 100, back: v => v / 100, label: "%"};
+  add(0, "LongTermLLRatio", "Percentage of Long-term Live Load, %", {start: (def.starts || {}).LongTermLLRatio, D: pct, noUnit: true, d: "Percentage of the live load that is considered long-term."});
   for (const [tab, c, phi, isAbs, abs, rel, t] of [[1, "C", "phiBC", "IsL22CAbs", "ABSL22C", "RELL22C", "Construction"], [2, "", "phiB", "IsL22Abs", "ABSL22", "RELL22", "Strength"]]) {
     const m = "Bracing" + c, when = {0: "for construction", 1: "for service condition"}[tab - 1];
     add(tab, phi, "Cb Factor", {start: "0", d: `Unitless factor used in determining allowable bending capacity, Cb, for ${tab === 1 ? "construction" : "service"} load combinations. Specifying 0 in the overwrites means that this value is program calculated.`});
@@ -9084,7 +9122,7 @@ function etgOverComposite(table, def, make, rows, owns) {
   }
   const bt = add(4, "BeamType", "Beam Type", {start: S("Composite"), words: v => v === "Composite" ? "Composite as required" : v, d: "Type of beam design. \"NonComposite w studs\" is short for not composite with minimum shear studs. \"NonComposite w/o studs\" is short for not composite without shear studs. \"Force Composite\" is short for always design with composite action."});
   if (bt) bt.choices = bt.choices.filter(c => c !== etgPD);
-  add(4, "MinPCCPercent", "Minimum PCC, %", {start: S("25")}); add(4, "MaxPCCPercent", "Maximum PCC, %", {start: S("100")});
+  add(4, "MinPCCPercent", "Minimum PCC, %", {start: S("0.25"), D: pct, noUnit: true}); add(4, "MaxPCCPercent", "Maximum PCC, %", {start: S("1"), D: pct, noUnit: true});
   add(4, "UserStudPattern", "User Pattern?", {start: "No", choices: ["Yes", "No"], d: "Toggle to indicate if a user-defined shear connector pattern is defined."}); add(4, "UnifSpacing", "Uniform Spacing", {start: "0", off: g => g("UserStudPattern") !== "Yes", d: "Uniform average spacing of shear studs along the beam. The actual spacing depends on the number of shear studs per row, which depends on the row spacing. The row spacing is controlled by the deck if it has ribs and they are perpendicular to the beam, or by the minimum longitudinal shear stud spacing set in the Preferences."});
   add(4, "NumAddSections", "No. Additional Sections", {start: "0", rowsOf: "Composite Beam Additional Sections With Studs", off: g => g("UserStudPattern") !== "Yes", d: "Number of sections in which additional uniformly spaced shear studs are specified. Clicking in this box opens the Additional Sections dialog box where you specify the section length and the number of uniformly spaced connectors in the section."});
   add(4, "SingleSegment", "Single Segment?", {start: S("No"), choices: ["No", "Yes"], off: g => g("UserStudPattern") === "Yes"}); add(4, "MaxStudsPerRow", "Max. Studs Per Row", {start: S("3")}); add(4, "StudCapacity", "Qn", {start: "0"});
@@ -9093,24 +9131,27 @@ function etgOverComposite(table, def, make, rows, owns) {
   for (const [k, l, d] of [["PCDLLimit", "PreComp DL Limit", "0"], ["SDLLLimit", "Super DL+LL Limit", "240"], ["LLLimit", "Live Load Limit", "360"], ["NetLimit", "Total–Camber Limit", "240"]]) add(5, k, l + (k === "NetLimit" ? ", L/" : ", L /"), {start: S(d), off: rat, noUnit: true});
   for (const [k, l] of [["PCDLLimitAbs", "PreComp DL Limit"], ["SDLLLimitAbs", "Super DL+LL Limit"], ["LLLimitAbs", "Live Load Limit"], ["NetLimitAbs", "Total–Camber Limit"]]) add(5, k, l + ", abs", {start: "0", off: ab});
   add(5, "CalculateCamber", "Calculate Camber?", {start: S("Yes"), choices: ["No", "Yes"]}); add(5, "FixedCamber", "Fixed Camber", {start: "0", off: g => g("CalculateCamber") !== "No"});
-  // Vibration: the rows of Walking as pictured; the other criteria's own items are the table's, by its words.
+  // Vibration: the rows of each criterion as pictured. IS 11384 has AISC 360's rows and values (E7-IS-vibration, 2026-12-31).
+  const is = /IS 11384/.test(table), V = v => aisc || is ? v : undefined;
   const crit = g => { const v = g("VibCriterion"); return v === etgPD ? "Walking" : v; }, on = (...c) => ({show: g => c.includes(crit(g))}), W = on("Walking", "Running", "Varies"), R = on("Rythmic"), E = on("Sensitive Equipment"), all = {show: g => crit(g) !== "None"}, F = {D: etDU("absLen")}, A = {D: etDU("forceArea")};
-  const psf = n => S(String(+sapConv(n * 0.04788026, {f: "kN", l: "m"}, hmU(), 1, -2, 0).toPrecision(9))); // 4 and 11 lb/ft², pictured as 0.192 and 0.527 kN/m²
+  const psf = n => V(String(+sapConv(n * 0.04788026, {f: "kN", l: "m"}, hmU(), 1, -2, 0).toPrecision(9))); // 4 and 11 lb/ft², pictured as 0.192 and 0.527 kN/m²
   // Another criterion brings its own values, red as the form shows them (pictures of each criterion, 2026-12-31).
   const own = {Walking: {OccCategory: "Paper Office", DampingRatio: "0.025", WalkAccelLimit: "0.005", AddLLLoad: psf(11)}, Running: {OccCategory: "Exercise Room", DampingRatio: "0.02", WalkAccelLimit: "0.02", AddLLLoad: "0"}, Rythmic: {DampingRatio: "0.06", AddLLLoad: "0"}, "Sensitive Equipment": {DampingRatio: "0.03", AddLLLoad: "0"}};
-  const vib = add(6, "VibCriterion", "Vibration Criterion", {start: S("Walking"), words: v => v === "Rythmic" ? "Rhythmic" : v, brings: v => aisc && own[v], d: "Vibration criterion to be considered in the design."});
+  const vib = add(6, "VibCriterion", "Vibration Criterion", {start: V("Walking"), words: v => v === "Rythmic" ? "Rhythmic" : v, brings: v => aisc && own[v], d: "Vibration criterion to be considered in the design."});
   if (vib && vib.choices) vib.choices = ["Walking", "Running", "Rythmic", "Sensitive Equipment", "None"].filter(c => vib.choices.includes(c));
-  add(6, "OccCategory", "Occupancy Category", {start: S("Paper Office"), ...W}); add(6, "ActivityType", "Rhythmic Activity Type", {start: S("Aerobics"), ...R}); add(6, "AffectedOccCategory", "Affected Occupancy Category", {start: S("Office or Residential"), ...R});
-  add(6, "EqOrUseCAtegory", "Equipment Or Use Category", {start: S("Computer System"), ...E}); add(6, "TypeOfWalking", "Walking Speed", {show: g => crit(g) === "Sensitive Equipment" && !aisc}); add(6, "VibVelocityLimit", "Vibrational Velocity Limit (mips)", {start: S("8000"), ...E});
-  add(6, "DampingRatio", "Damping Ratio", {start: S("0.025"), ...all}); add(6, "BayFreq", "Bay Frequency, cyc/sec", {start: "0", ...all});
-  for (const [k, l, v] of [["fStep", "f step, cyc/sec", "1.25"], ["f_L", "f_L, cyc/sec", "6"], ["f_U", "f_U, cyc/sec", "8"], ["YFactor", "γ", "0.1"], ["ModeShapeFactor", "ϕ Mode Shape Factor", "1"]]) add(6, k, l, {start: S(v), ...E, noUnit: true});
-  const force = add(6, "DrivingForce", "Driving Force, P0", {start: S("65"), ...W, noUnit: true}); if (force) { force.labelOf = g => crit(g) === "Running" ? "Body Weight, Q" : "Driving Force, P0"; force.ownOf = g => aisc && crit(g) === "Running" ? "168" : null; }
+  add(6, "OccCategory", "Occupancy Category", {start: V("Paper Office"), ...W}); add(6, "ActivityType", "Rhythmic Activity Type", {start: V("Aerobics"), ...R}); add(6, "AffectedOccCategory", "Affected Occupancy Category", {start: V("Office or Residential"), ...R});
+  add(6, "EqOrUseCAtegory", "Equipment Or Use Category", {start: V("Computer System"), ...E}); add(6, "TypeOfWalking", "Walking Speed", {show: () => false}); /* in the table, in no form pictured */ add(6, "VibVelocityLimit", "Vibrational Velocity Limit (mips)", {start: V("8000"), ...E});
+  add(6, "DampingRatio", "Damping Ratio", {start: V("0.025"), ...all}); add(6, "BayFreq", "Bay Frequency, cyc/sec", {start: "0", ...all});
+  for (const [k, l, v] of [["fStep", "f step, cyc/sec", "1.25"], ["f_L", "f_L, cyc/sec", "6"], ["f_U", "f_U, cyc/sec", "8"], ["YFactor", "γ", "0.1"], ["ModeShapeFactor", "ϕ Mode Shape Factor", "1"]]) add(6, k, l, {start: V(v), ...E, noUnit: true});
+  const force = add(6, "DrivingForce", "Driving Force, P0", {start: V("65"), ...W, noUnit: true}); if (force) { force.labelOf = g => crit(g) === "Running" ? "Body Weight, Q" : "Driving Force, P0"; force.ownOf = g => aisc && crit(g) === "Running" ? "168" : null; }
   add(6, "BjCond", "Bj Determination", W); add(6, "Bj", "Effective Beam Panel Width, Bj", {start: "0", ...W, ...F, off: g => user(g("BjCond"))}); add(6, "BgCond", "Bg Determination", W); add(6, "Bg", "Effective Girder Panel Width, Bg", {start: "0", ...W, ...F, off: g => user(g("BgCond"))});
-  add(6, "WalkAccelLimit", "Acceleration Limit, a0/g", {start: S("0.005"), ...W}); add(6, "RhythmicAccelLimit", "Acceleration Limit, a0/g", {start: S("0.005"), ...R});
-  for (const [k, l, v] of [["UStepFreq", "Upper Step Frequency, cyc/sec", "2.75"], ["LStepFreq", "Lower Step Frequency, cyc/sec", "2"], ["NumFreqChecked", "Number Frequencies Checked", "16"]]) add(6, k, l, {start: S(v), ...R, noUnit: true});
+  add(6, "WalkAccelLimit", "Acceleration Limit, a0/g", {start: V("0.005"), ...W}); add(6, "RhythmicAccelLimit", "Acceleration Limit, a0/g", {start: V("0.005"), ...R});
+  for (const [k, l, v] of [["UStepFreq", "Upper Step Frequency, cyc/sec", "2.75"], ["LStepFreq", "Lower Step Frequency, cyc/sec", "2"], ["NumFreqChecked", "Number Frequencies Checked", "16"]]) add(6, k, l, {start: V(v), ...R, noUnit: true});
   add(6, "AddDLLoad", "Additional Dead Load", {start: psf(4), ...all, ...A}); add(6, "AddLLLoad", "Additional Live Load", {start: psf(11), ...all, ...A}); add(6, "ColateralLoad", "Additional Colateral Load", {start: "0", ...all, ...A});
   add(6, "FloorLengthCond", "Floor Length Determination", all); add(6, "FloorLength", "Floor Length", {start: "0", ...all, ...F, off: g => user(g("FloorLengthCond"))}); add(6, "FloorWidthCond", "Floor Width Determination", all); add(6, "FloorWidth", "Floor Width", {start: "0", ...all, ...F, off: g => user(g("FloorWidthCond"))});
   add(6, "CompSteelGirder", "Comp. Steel Girder", {start: "Yes", ...all}); add(6, "FreeEdgeCond", "Free Edge Determination", all); add(6, "FreeEdge", "Free Edge", {start: "Yes", ...all, off: g => user(g("FreeEdgeCond"))});
+  // Under IS 11384 another criterion's values stay blue: Sensitive Equipment is pictured, Running and Rhythmic are not.
+  if (is) for (const x of out) if (x.tab === 6 && x.k !== "VibCriterion" && x.v !== etgPD && !/^(BayFreq|Bj|Bg|ColateralLoad|FloorLength|FloorWidth|CompSteelGirder|FreeEdge)$/.test(x.k)) x.ownOf = g => /^(Running|Rythmic)$/.test(crit(g)) ? etgPD : x.k === "DampingRatio" && crit(g) === "Sensitive Equipment" ? "0.03" : null;
   // What another code's table has beside these goes on the Beam tab, by the table's words; Design Section and Damp3 are not in the form.
   for (const [k, l] of def.fields) if (!used.has(k) && !/^(DesignSect|Damp3)$/.test(k)) add(0, k, l);
   // Items unset that the file or the pictures give no value for stay blank where they are greyed, never a made up number.
@@ -9234,11 +9275,12 @@ async function etgWallOverwrites(pier, d) {
     if (aci) v.SDGrade = Object.keys(aciGrades).find(k => aciGrades[k] === said || k === said);
     const parts = picked.filter(x => x[K] === o[K] && x.story === o.story);
     if (pier) { v.PierSecType = "Uniform Reinforcing Section"; const mm = {mm: 1, cm: 10, m: 1000}[hmU().l];
-      // Spacing and cover: 250 mm and 31.3 mm (1.25 in at 25 mm), 12 in and 1.5 in in a US model. The bars pictured are 10 in a wall of 250 mm, 12 in one of
-      // 400, 10 in one of 600 and #3 in one of 8 in (L6-pier, L6b, L6d, L11p, 2026-12-31): no rule fits them all, so another wall's stays "Program Determined".
+      // Spacing and cover: 250 mm and 31.3 mm (1.25 in at 25 mm), 12 in and 1.5 in in a US model. The bar is 10
+      // whatever the wall's thickness (200 to 800 mm, each file opened afresh, L13, 2026-12-31) and #3 in a US model (L11p). ETABS shows another one (8 or
+      // 12) only after a wall's thickness was changed in the same sitting; the file opened again gives 10.
       const inch = {in: 1, ft: 12}[hmU().l];
       if (aci && (mm || inch)) { v.EdgeBarSpc = mm ? 250 / mm : 12 / inch; v.ClearCover = mm ? 31.3 / mm : 1.5 / inch;
-        const bar = (mm ? {250: "10", 400: "12", 600: "10"} : {8: "#3"})[Math.round((at.thickness || 0) * (mm || inch))]; if (bar && bars.includes(bar)) v.EndBar = v.EdgeBar = bar; } return v; }
+        const bar = mm ? "10" : "#3"; if (bars.includes(bar)) v.EndBar = v.EdgeBar = bar; } return v; }
     if (parts.length !== 1) return v;
     const g = o.type === "f" ? {L: len(sub(o.b, o.a)), t: (at.dims || {}).B, d: (at.dims || {}).D} : o.pts.length === 4 ? (() => { const z = o.pts.map(p => p[2]), lo = o.pts.filter(p => p[2] - Math.min(...z) < 1e-6 * (1 + Math.abs(p[2]))); return {L: lo.length === 2 ? len(sub(lo[1], lo[0])) : NaN, t: at.thickness, d: Math.max(...z) - Math.min(...z)}; })() : {};
     if (g.L > 0 && g.t > 0 && g.d > 0) { v.Length = g.L; for (const e of ["Left", "Right"]) Object.assign(v, {["Thk" + e]: g.t, ["Depth" + e]: g.d, ["CovBot" + e]: g.d / 10, ["CovTop" + e]: g.d / 10, ["SlabWidth" + e]: 0, ["SlabDepth" + e]: 0}); }
@@ -9353,8 +9395,8 @@ function etgStripView(fam) {
 }
 // A strip's diagram as ETABS 23.2 draws it (L12b-1 and L12b-2, 2026-12-31). On a plan it lies in the slab: a positive force on the
 // left of the strip's direction, and of the design the top bars there and the bottom bars on the right. In the other views it stands on
-// the strip: a positive force downward (a design's own 3-D picture is not taken: top bars up, bottom bars down). Yellow and red, with a
-// dark red outline. The scale is measured on those pictures: the largest value is 0.05 of the longest strip for a force, 0.065 for a design.
+// the strip: a positive force downward, a design's top bars up and its bottom bars down (L13). Yellow and red, with a dark red
+// outline; a force's line runs along the whole strip, a design's only where bars are wanted. The scale is measured on those pictures: the largest value is 0.05 of the longest strip for a force, 0.065 for a design.
 function etgDrawStrips(p, g, to, T) {
   const S = dview.S || {}, longest = Math.max(...dview.strips.map(s => Math.hypot(...sub(s.at[s.at.length - 1], s.at[0])))), ext = longest * (dview.strips.some(s => s.v) ? 0.05 : 0.065) * (S.sf || 1), yellow = "#ffff00", red = "#ff0000", line = "#a01414";
   for (const s of dview.strips) { if (!s.at.some(q0 => ptShown(p, q0))) continue; const a = s.at[0], z = s.at[s.at.length - 1], L = Math.hypot(z[0] - a[0], z[1] - a[1]) || 1, left = [-(z[1] - a[1]) / L, (z[0] - a[0]) / L, 0], up = [0, 0, 1], flat = p.mode === "plan";
@@ -9368,7 +9410,7 @@ function etgDrawStrips(p, g, to, T) {
           g.beginPath(); g.moveTo(top[i - 1][0], top[i - 1][1]); g.lineTo(top[i][0], top[i][1]); if (!s.v) g.lineTo(base[i][0], base[i][1]); g.stroke(); } }
       // Where bars are wanted: a blue line beside the strip.
       if (S.ext) { g.lineWidth = 1.5; g.strokeStyle = "#0000ff"; for (let i = 1; i < v.length; i++) if (v[i - 1] > 0 || v[i] > 0) { const q0 = off(i - 1, ext * .3), q1 = off(i, ext * .3); if (!q0[3] || !q1[3]) continue; g.beginPath(); g.moveTo(q0[0], q0[1]); g.lineTo(q1[0], q1[1]); g.stroke(); } } }
-    g.lineWidth = 1.5; g.strokeStyle = line; g.beginPath(); base.forEach((q0, i) => i ? g.lineTo(q0[0], q0[1]) : g.moveTo(q0[0], q0[1])); g.stroke(); }
+    g.lineWidth = 1.5; g.strokeStyle = line; g.beginPath(); base.forEach((q0, i) => i && (s.v || [s.t, s.b].some(v => v && (v[i - 1] > 0 || v[i] > 0))) ? g.lineTo(q0[0], q0[1]) : g.moveTo(q0[0], q0[1])); g.stroke(); }
 }
 // The controlling stations of a strip's bars: the largest value of each stretch, one stretch ending where the bars fall under a fifth of its largest.
 function etgPeaks(v) {
@@ -10928,7 +10970,7 @@ function etnOptionForm(f, was) {
 // 2). A click on a name or a swatch opens the Windows Color box. The colours are the ones the model's file keeps
 // ("Options - Colors - Display" and "- Output"), by SAP2000's words or its number; what the file has no place for (Frame
 // Edges, User Mesh Edge, the hinge colours, the transparencies) is kept on this PC. Only Screen's colours are changed.
-const sapColorWord = {blue: "#0000ff", red: "#ff0000", green: "#00ff00", cyan: "#00ffff", yellow: "#ffff00", white: "#ffffff", black: "#000000", magenta: "#ff00ff", orange: "#ff8000", darkred: "#800000", gray8dark: "#a9a9a9", gray4: "#c0c0c0"};
+const sapColorWord = {blue: "#0000ff", red: "#ff0000", green: "#00ff00", cyan: "#00ffff", yellow: "#ffff00", white: "#ffffff", black: "#000000", magenta: "#ff00ff", orange: "#ff8000", darkred: "#800000", gray8dark: "#808080", gray7: "#909090", gray6: "#a0a0a0", gray5: "#b0b0b0", gray4: "#c0c0c0", gray3: "#d0d0d0", gray2: "#e0e0e0", gray1light: "#f0f0f0", darkcyan: "#008080"};
 const sapColorHex = v => { const w = String(v === undefined ? "" : v).trim(); return sapColorWord[w.toLowerCase()] || (/^\d+$/.test(w) ? hmColorHex(w) : "#808080"); };
 const sapColorOf = h => { const w = {"#0000ff": "Blue", "#ff0000": "Red", "#00ff00": "Green", "#00ffff": "Cyan", "#ffff00": "Yellow", "#ffffff": "White", "#000000": "Black"}[h]; return w || String(hmColorNumber(h)); };
 const sapDispDef = {Points: "Blue", LinesFrame: "Blue", "~FrameEdges": "Blue", LinesFrmDL: "Blue", LinesCable: "Green", LinesTendon: "Green", SpringLinks: "Green", Restraints: "Green", Releases: "Green", Axes: "Cyan", Text: "Black", ShadowLines: "Gray8Dark", GuideLines: "Gray8Dark", Highlight: "Red",
@@ -11264,7 +11306,7 @@ const sapNamedSets = [["Tables...", "Named Sets - Database Tables 1 - General|Na
   ["Plot Function Traces...", "Named Sets - Plot Function Traces 1 - General|Named Sets - Plot Function Traces 2 - Vertical Functions"]];
 // The words SAP2000's own field list gives for these, picked from a list in the table form.
 const sapNamedWords = {SortOrder: ["Elem, Cases", "Cases, Elem"], DirectHist: ["Envelopes", "StepByStep"], ModalHist: ["Envelopes", "StepByStep"], NLStatic: ["Last Step", "StepByStep"], Combo: ["Envelopes", "Correspondence", "MultiValued"], Steady: ["Envelopes", "Frequencies"], PSD: ["RMS", "PSD"], Multistep: ["Envelopes", "StepByStep"], SSType: ["Magnitude", "Phased"], SteadyOpt: ["Phases", "Magnitude", "All"],
-  SelectType: ["Table", "LoadPattern", "LoadCase", "Combo", "GenDispl", "SectionCut", "VWNamedSet", "RSNamedSet", "PFNamedSet"], ValueType: ["Relative", "Absolute"], LineType: ["Solid", "Dashed", "Dotted"], OrdType: ["SD", "SV", "PSV", "SA", "PSA"]};
+  SelectType: ["Table", "LoadPattern", "LoadCase", "Combo", "GenDispl", "SectionCut", "VWNamedSet", "RSNamedSet", "PFNamedSet"], ValueType: ["Relative", "Absolute"], LineType: ["Solid", "Dashed", "Dotted"], OrdType: ["SD", "SV", "PSV", "SA", "PSA"], PlotType: ["Force-Displ", "ATC40", "FEMA356", "FEMA440EL", "ASCE4113NSP"]};
 function hmDefineMenu() {
   const dt = label => { const x = defTables.find(t => t[0] === label); return x ? only(x[2] || ["etabs"], [program === "sap2000" && x[3] || x[0], "m:dt:" + x[1].join("|")]) : 0; };
   const springs = [["Point Springs...", "m:spr:point"], ["Line Springs...", "m:spr:line"], ["Area Springs...", "m:spr:area"], only(["etabs"], 0), only(["etabs"], ["Soil Profiles...", "m:spr:soil"]), only(["etabs"], ["Isolated Column Footings...", "m:spr:footing"])];
@@ -12400,7 +12442,7 @@ function etnCommands() {
   if (!window.cpmLive || !ecOn()) return;
   menus(); // the menu builders hand etnStash the items as they stand now (greyed, ticked)
   const rows = [], walk = (list, path) => { for (const it of list || []) { if (!it) continue; if (Array.isArray(it[1])) walk(it[1], path + it[0] + " > "); else if (it[1]) rows.push({label: path + it[0], act: it[1], off: !!it[3]}); } };
-  for (const k of ["Model", "File", "Define", "Draw", "Analyze", "Design", "Detailing", "Options", "Tools"]) { const before = rows.length; walk(forProgram({x: (etnStash.items || {})[k] || []}).x, ""); rows.splice(before, 0, ...(rows.length > before ? [{group: k}] : [])); }
+  for (const k of ["Model", "View", "File", "Define", "Draw", "Analyze", "Design", "Detailing", "Options", "Tools"]) { const before = rows.length; walk(forProgram({x: (etnStash.items || {})[k] || []}).x, ""); rows.splice(before, 0, ...(rows.length > before ? [{group: k}] : [])); }
   const html = rows.map((r, i) => r.group ? `</optgroup><optgroup label="${esc(r.group)}">` : `<option value="${i}"${r.off ? " disabled" : ""}>${esc(r.label)}${ticked(r.act) ? " (on)" : ""}</option>`).join("").replace(/^<\/optgroup>/, "") + "</optgroup>";
   const run = d => { const r = rows[+q(d, "#ecL").value]; if (!r || r.off) return false; d.close(); act(r.act); return false; };
   const d = dialog("Engine Commands", `<select id="ecL" size="18" style="width:100%;min-width:360px">${html}</select>`, [["Run", run], ["Close"]], {width: 420});
@@ -13802,7 +13844,7 @@ function etoOptionsMenu(engine) {
   return [["Display Units...", "u:form", "Ctrl+U"],
     ["Database", [["Set Current Format File Source...", "m:eto:formatSource"], ["Edit Format File...", "m:eto:formatEdit"], 0, ["Write Table and Field Keys To XML File...", "m:eto:keysXml"], ["Set Table and Field Names...", "m:eto:names"], 0, ["Hide GUIDs for Table Displays...", "eto:guids"], 0, ["Documentation to Word...", "m:eto:word"]]], 0,
     ["Tolerances...", "m:eto:tolerances"], 0, ["Arrange Windows...", "eto:arrange"], 0,
-    ["Graphics Preferences...", "m:eto:graphics"], ["Architectural Plan Options...", "m:eto:archPlan", "", true],
+    ["Graphics Preferences...", "m:eto:graphics"], ["Architectural Plan Options...", "m:arch:options", "", !archHere().length],
     ["Graphics Colors", [["Display...", "m:eto:colorsDisplay"], ["Output...", "m:eto:colorsOutput"]]],
     ["Graphics Mode", [["Standard Graphics", "eto:std"], ["DirectX", "eto:dx", "", true], 0, ["Video Card(s) Information...", "m:eto:video"]]], 0,
     ["Allow Multiple Towers", "eto:towers"], 0, ["Show Start Page at Startup", ...t("StartPage")], 0,
@@ -13872,7 +13914,7 @@ async function etoAct(a) {
     case "resetToolbars": etoLocal.toolbars = null; etoSave(); etoBars(); return hmSay("The toolbars are back to their defaults.");
   }
 }
-function etoCross() { document.querySelectorAll("canvas").forEach(c => { c.style.cursor = etoMisc("Crosshairs") ? "crosshair" : ""; }); }
+function etoCross() { panes.forEach(p => { if (p.cv) p.cv.style.cursor = etoMisc("Crosshairs") ? "none" : ""; }); draw(); } // the lines themselves: crossDraw
 // The forms
 async function etoForm(a) {
   const u = hmU();
@@ -14641,6 +14683,7 @@ function etvAct(a) {
   if (a === "plan") return etvPlanView();
   if (a === "elev") return etvElevView();
   if (a === "limits") return etvLimits();
+  if (a === "named") return nvForm();
   if (a === "axes") return etvAxes();
   if (a === "dx") return etvDxForm();
   if (a === "hide") return etvHide([...sel]);
@@ -14751,6 +14794,36 @@ function etvAddAtOrdinate(done) {
   const jt = () => { if (!one || !q(d, "#aoJ").checked) return; q(d, "#aoX").value = num(L(one.at[0])); q(d, "#aoY").value = num(L(one.at[1])); };
   d.querySelectorAll("[name=aoD]").forEach(r => r.onchange = sw); q(d, "#aoJ").onchange = jt;
 }
+// Named views (Ahmed 2026-12-31, from the feature list): the active window as it stands (3-D, plan or elevation, its zoom, limits, colours
+// and what is hidden) kept under a name with the model, in this browser. In Engine Commands, as no CSI program has the form; ETABS's own
+// Named Displays keep results too and stay as they are.
+const nvKey = () => "cpm-named-views:" + ((hm.state && hm.state.file) || (P && P.manifest && (P.manifest.model || P.manifest.name)) || "model");
+function nvList() { try { return JSON.parse(localStorage.getItem(nvKey()) || "[]"); } catch { return nvList.mem || []; } }
+function nvSave(list) { nvList.mem = list; try { localStorage.setItem(nvKey(), JSON.stringify(list)); } catch {} }
+function nvTake(name) {
+  const p = panes[active]; if (!p) return null;
+  return JSON.parse(JSON.stringify({name, mode: p.mode, story: p.story, line: p.line, cam: p.cam, cut: p.cut || null, limits: p.limits || null, building: etv.limits || null, colour: $("colour").value, opt, kinds: [...hidden.kind], sections: [...hidden.section],
+    objs: [...hidden.objs].map(id => objOf(id)).filter(Boolean).map(o => o.type + ":" + o.name)}));
+}
+function nvShow(v) {
+  const p = panes[active]; if (!p || !v) return;
+  p.mode = v.mode; p.story = stories.some(s => s.name === v.story) || v.story in etv.zPlanes ? v.story : topStory(); p.line = v.line || p.line; p.cut = v.cut || null; p.limits = v.limits || null; p.anim = null; p.cam = {...v.cam}; p.vis = null; p.diagSig = null;
+  etv.limits = v.building || null; $("colour").value = v.colour || "kind"; for (const k of Object.keys(v.opt || {})) if (k in opt) opt[k] = v.opt[k];
+  const named = new Set(v.objs || []); hidden.kind = new Set(v.kinds || []); hidden.section = new Set(v.sections || []); hidden.objs = new Set(named.size ? frames.concat(areas).filter(o => named.has(o.type + ":" + o.name)).map(o => o.id) : []);
+  hiddenVersion++; geometryDirty = colourDirty = true; panes.forEach(w => { w.sig = ""; w.vis = null; }); syncTools(); draw(); hmSay("View " + v.name + " shown.");
+}
+function nvForm() {
+  let list = nvList();
+  const d = dialog("Named Views", `<div style="display:flex;gap:12px"><fieldset style="flex:1;margin:0"><legend>Views</legend><input id="nvN" style="width:100%;box-sizing:border-box"><select id="nvL" size="9" style="width:100%;margin-top:6px"></select></fieldset>
+    <fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:8px;width:170px"><button type="button" id="nvS">Show View</button><button type="button" id="nvA">Add Current View</button><button type="button" id="nvU">Replace with Current View</button><button type="button" id="nvC">Change Name</button><button type="button" id="nvD">Delete View</button></div></fieldset></div>`, [["Close"]], {width: 420});
+  const at = () => list.findIndex(x => x.name === q(d, "#nvL").value), paint = v => { q(d, "#nvL").innerHTML = opts(list.map(x => x.name), v || (list[0] || {}).name); q(d, "#nvN").value = q(d, "#nvL").value; ["S", "U", "C", "D"].forEach(k => q(d, "#nv" + k).disabled = !list.length); formError(d, ""); };
+  const keep = v => { nvSave(list); paint(v); }, name = other => { const n = q(d, "#nvN").value.trim(); if (!n) return formError(d, "Type the view's name in the box."), null; if (list.some((x, i) => x.name === n && i !== other)) return formError(d, "There is already a view named " + n + "."), null; return n; };
+  q(d, "#nvL").onchange = () => { q(d, "#nvN").value = q(d, "#nvL").value; }; q(d, "#nvL").ondblclick = q(d, "#nvS").onclick = () => nvShow(list[at()]);
+  q(d, "#nvA").onclick = () => { let n = q(d, "#nvN").value.trim(); if (!n || list.some(x => x.name === n)) { let i = list.length + 1; while (list.some(x => x.name === "View" + i)) i++; n = "View" + i; } list.push(nvTake(n)); keep(n); };
+  q(d, "#nvU").onclick = () => { const i = at(); if (i >= 0) { list[i] = nvTake(list[i].name); keep(list[i].name); } }; q(d, "#nvC").onclick = () => { const i = at(), n = i >= 0 && name(i); if (n) { list[i].name = n; keep(n); } };
+  q(d, "#nvD").onclick = () => { const i = at(); if (i >= 0) { list.splice(i, 1); keep(); } };
+  paint(); return d;
+}
 function etvLimits() {
   // Set Building View Limits: a plan box and a story range that every window draws inside, unless Ignore Limits is on.
   if (!P) return;
@@ -14774,12 +14847,24 @@ function etvLimits() {
   if (!safe) dfInto(d, "#blOk");
   d.querySelectorAll("[data-all]").forEach(b => b.onclick = () => { const k = b.dataset.all; if (k === "x") { q(d, "#blX0").value = num(L(lo[0])); q(d, "#blX1").value = num(L(hi[0])); } else if (k === "y") { q(d, "#blY0").value = num(L(lo[1])); q(d, "#blY1").value = num(L(hi[1])); } else { q(d, "#blT").value = names[0] || ""; q(d, "#blB").value = names[names.length - 1] || ""; } paint(); });
   d.querySelectorAll("#blX0,#blX1,#blY0,#blY1").forEach(i => i.oninput = paint);
+  const blC = q(d, "#blC"), blIds = ["#blX0", "#blX1", "#blY0", "#blY1"], blV = () => blIds.map(s => etvM(+q(d, s).value || 0));
+  const blAt = () => { const s = 89 / (Math.max(hi[0] - lo[0], hi[1] - lo[1]) || 1), mx = (lo[0] + hi[0]) / 2, my = (lo[1] + hi[1]) / 2; return {X: x => 88 + (x - mx) * s, Y: y => 88 - (y - my) * s, U: x => (x - 88) / s + mx, V: y => (88 - y) / s + my}; };
+  const blHandles = () => { const v = blV(), {X, Y} = blAt(), x = (X(v[0]) + X(v[1])) / 2, y = (Y(v[2]) + Y(v[3])) / 2; return [[X(v[0]), y], [X(v[1]), y], [x, Y(v[2])], [x, Y(v[3])]]; };
+  let blDrag = -1; const blPt = e => { const r = blC.getBoundingClientRect(); return [(e.clientX - r.left) * 160 / r.width, (e.clientY - r.top) * 160 / r.height]; };
+  const blNear = e => { const [x, y] = blPt(e); let at = -1, best = 8; blHandles().forEach((h, i) => { const l = Math.hypot(h[0] - x, h[1] - y); if (l < best) { best = l; at = i; } }); return at; };
+  blC.onpointerdown = e => { blDrag = blNear(e); if (blDrag >= 0) { blC.setPointerCapture(e.pointerId); e.preventDefault(); } };
+  blC.onpointerup = blC.onpointercancel = () => { blDrag = -1; };
+  blC.onpointermove = e => {
+    if (blDrag < 0) { const n = blNear(e); blC.style.cursor = n < 0 ? "" : n < 2 ? "ew-resize" : "ns-resize"; return; }
+    const [x, y] = blPt(e), {U, V} = blAt(), v = blV(), k = blDrag < 2 ? 0 : 1, all = [lo[k], hi[k]], t = Math.min(all[1], Math.max(all[0], k ? V(y) : U(x))), o = v[blDrag ^ 1];
+    q(d, blIds[blDrag]).value = num(L(+(blDrag & 1 ? Math.max(t, o) : Math.min(t, o)).toPrecision(6))); paint();
+  };
   function paint() {
-    // The plan with its columns as dots and the limits box, as the picture shows.
-    const c = q(d, "#blC"), g = c.getContext("2d"), w = hi[0] - lo[0] || 1, h = hi[1] - lo[1] || 1, s = 130 / Math.max(w, h), ox = 80 - w * s / 2, oy = 80 + h * s / 2, X = x => ox + (x - lo[0]) * s, Y = y => oy - (y - lo[1]) * s;
-    g.clearRect(0, 0, 160, 160); g.fillStyle = "#0000ff";
-    for (const f of frames) if (Math.abs(f.a[0] - f.b[0]) < 1e-6 && Math.abs(f.a[1] - f.b[1]) < 1e-6) g.fillRect(X(f.a[0]) - 2.5, Y(f.a[1]) - 2.5, 5, 5);
-    const v = ["#blX0", "#blX1", "#blY0", "#blY1"].map(s => etvM(+q(d, s).value || 0)); g.strokeStyle = "#555"; g.strokeRect(X(v[0]), Y(v[3]), (v[1] - v[0]) * s, (v[3] - v[2]) * s);
+    // The plan as the pictures show it (ETABS 23.2, SAFE): the floors grey, and a blue square at the middle of each side of the
+    // limits; a square dragged moves its side.
+    const g = blC.getContext("2d"), {X, Y} = blAt(); g.clearRect(0, 0, 160, 160); g.fillStyle = "rgba(192,192,200,.6)"; g.strokeStyle = "#60607a"; g.lineWidth = 1;
+    for (const a of areas) if (a.kind === "floor" || a.kind === "ramp") { g.beginPath(); a.pts.forEach((t, n) => n ? g.lineTo(X(t[0]), Y(t[1])) : g.moveTo(X(t[0]), Y(t[1]))); g.closePath(); g.fill(); g.stroke(); }
+    g.fillStyle = "#0000ff"; for (const [x, y] of blHandles()) g.fillRect(x - 3, y - 3, 6, 6);
   }
   paint();
 }
@@ -14826,15 +14911,30 @@ function etvPoint(p, x, y) {
 function etvMeasureClick(p, x, y, dbl) {
   if (tool === "measure:pick" && etv.measure && etv.measure.kind === "pick") { const pk = etv.measure, at = etvPoint(p, x, y); if (!at) return; pk.pts.push(at); if (pk.pts.length >= pk.n) { etv.measure = null; pk.done(pk.pts); } else hmSay("Click the second point on the model."); return; }
   const kind = tool.slice(8), m = etv.measure && etv.measure.kind === kind ? etv.measure : (etv.measure = {kind, pts: []}), q0 = etvPoint(p, x, y); if (!q0) return;
-  if (!dbl) m.pts.push(q0); const U = lu() ? " " + lu() : "", f = v => num(L(v));
-  if (kind === "line" && m.pts.length === 2) { const [a, b] = m.pts, dv = sub(b, a); hmSay(`Measure Line: length ${f(len(dv))}${U}  (dX ${f(dv[0])}, dY ${f(dv[1])}, dZ ${f(dv[2])})`); etv.measure = null; return; }
-  if (kind === "angle" && m.pts.length === 3) { const [a, o, b] = m.pts, u = sub(a, o), w = sub(b, o), c = dot(u, w) / ((len(u) * len(w)) || 1); hmSay(`Measure Angle: ${num(Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI)} degrees`); etv.measure = null; return; }
+  const said = (text, pts) => { hmSay(text); etv.measured = {kind, pts, text: text.replace(/^Measure (Line|Angle|Area): /, "")}; etv.measure = null; draw(); };
+  etv.measured = null; if (!dbl) m.pts.push(q0); draw(); const U = lu() ? " " + lu() : "", f = v => num(L(v));
+  if (kind === "line" && m.pts.length === 2) { const [a, b] = m.pts, dv = sub(b, a); said(`Measure Line: length ${f(len(dv))}${U}  (dX ${f(dv[0])}, dY ${f(dv[1])}, dZ ${f(dv[2])})`, m.pts); return; }
+  if (kind === "angle" && m.pts.length === 3) { const [a, o, b] = m.pts, u = sub(a, o), w = sub(b, o), c = dot(u, w) / ((len(u) * len(w)) || 1); said(`Measure Angle: ${num(Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI)} degrees`, m.pts); return; }
   if (kind === "area" && m.pts.length >= 3 && (dbl || len(sub(m.pts[m.pts.length - 1], m.pts[0])) <= tol() * 10)) {
     const pts = dbl ? m.pts : m.pts.slice(0, -1); let n = [0, 0, 0], per = 0;
     for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; n = add(n, cross(a, b)); per += len(sub(b, a)); }
-    hmSay(`Measure Area: area ${num(len(n) / 2 * L(1) * L(1))}${lu() ? " " + lu() + "²" : ""}, perimeter ${f(per)}${U}`); etv.measure = null; return;
+    said(`Measure Area: area ${num(len(n) / 2 * L(1) * L(1))}${lu() ? " " + lu() + "²" : ""}, perimeter ${f(per)}${U}`, pts); return;
   }
   hmSay({line: "Measure Line: click the second point.", angle: m.pts.length === 1 ? "Measure Angle: click the corner of the angle." : "Measure Angle: click the third point.", area: "Measure Area: click the next corner; click the first corner again or double-click to finish."}[kind]);
+}
+function etvMeasureDraw(p, g, to, T, wide) {
+  // What is being measured, drawn on the view: the points clicked, the line to the pointer, and the answer beside it when it is known.
+  const m = tool.startsWith("measure:") && (etv.measure || etv.measured); if (!m || !m.pts.length) return;
+  const live = m === etv.measure && etv.measureAt && etv.measureAt.p === p ? [etv.measureAt.at] : [], pts = m.pts.concat(live).map(to); if (pts.some(t => !t[3])) return;
+  g.save(); g.strokeStyle = g.fillStyle = T.dark ? "#ffd83c" : "#c000c0"; g.lineWidth = 1.5; g.setLineDash(m === etv.measure ? [5, 3] : []);
+  g.beginPath(); pts.forEach((t, i) => i ? g.lineTo(t[0], t[1]) : g.moveTo(t[0], t[1])); if (m.kind === "area" && pts.length > 2) g.closePath(); g.stroke(); g.setLineDash([]);
+  if (m.kind === "area" && m === etv.measured) { g.globalAlpha = .15; g.fill(); g.globalAlpha = 1; }
+  for (const t of pts) { g.beginPath(); g.arc(t[0], t[1], 3, 0, 7); g.fill(); }
+  if (m.text) {
+    let at = m.kind === "angle" ? pts[1] : [0, 1].map(k => pts.reduce((n, t) => n + t[k], 0) / pts.length); g.font = "12px Segoe UI, sans-serif"; g.textAlign = "left"; g.textBaseline = "middle";
+    const w = g.measureText(m.text).width; at = [Math.max(0, Math.min(at[0], wide - w - 20)), Math.max(24, at[1])]; g.fillStyle = T.dark ? "#000" : "#fff"; g.globalAlpha = .85; g.fillRect(at[0] + 8, at[1] - 22, w + 8, 18); g.globalAlpha = 1; g.fillStyle = T.text; g.fillText(m.text, at[0] + 12, at[1] - 13);
+  }
+  g.restore();
 }
 function etvWalk(p, dx, dy) {
   // Walk: drag up or down to walk forward or back by the DirectX step size, left or right to turn.
@@ -15857,6 +15957,8 @@ async function modelAct(a) {
   // Not awaited: the menu returns while the file chooser waits for its answer.
   if (a === "umesh") { etiOpen("Import DXF File", [["DXF Files (*.DXF)", "*.DXF"]]).then(f => { if (f) etUserMesh(f.path); }); return; }
   if (a.startsWith("etg:")) { await hmDefs(); return etgAct(a.slice(4)); }
+  if (a === "arch:import") { archPick(); return; }
+  if (a === "arch:options") return archOptions();
   if (a.startsWith("cleanup:")) return ({compare: cuCompare, unused: cuUnused, rename: cuRename})[a.slice(8)]();
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
@@ -42357,26 +42459,227 @@ async function etfImport(kind) {
 // ---- File > Import > .DXF/.DWG File of Architectural Plan ----
 // The form ETABS 23.2 Ultimate opens after the file chooser, as pictured on Ahmed's PC (File/Architectural Plan
 // Import*.jpg, 2026-12-14/15): every box, list and default as the pictures show them (CAD Drawing Units in, ft, mm, cm,
-// m with mm picked). The Engine does not import architectural plans yet, so OK says so by name and changes nothing.
+// m with mm picked). OK draws the plan under the model's views (archPlans, below); CAD Entities Import is live once the
+// story has a plan, as the picture greys it without one.
 // (.DXF File of Floor Plan and of 3D Model open etDxfModel's forms.)
 const etiDxfUnits = ["in", "ft", "mm", "cm", "m"];
 // The story of the plan view open now (the Architectural Plan form opens its story list at it, Story2 as pictured).
 const etiPlanStory = () => (panes[active] && panes[active].mode === "plan" && panes[active].story) || (panes.find(p => p.mode === "plan") || {}).story || topStory();
 function etiArchPlan(path) {
   etiStyle();
-  const names = stories.map(x => x.name).reverse(), lg = t => `<legend style="color:#1f3fbf">${t}</legend>`, U = esc(hmU().l);
-  const row = (l, id, v, u) => `<span>${l}</span><input id="${id}" value="${v}" style="width:120px"><span>${u}</span>`;
+  const names = stories.map(x => x.name).reverse(), lg = t => `<legend style="color:#1f3fbf">${t}</legend>`, U = esc(hmU().l), byZ = !names.length || program === "sap2000", k = perM();
+  const row = (l, id, v, u) => `<span>${l}</span><input id="${id}" value="${v}" style="width:120px"><span>${u}</span>`, len = m => +(m * k).toPrecision(6);
   const d = dialog("Architectural Plan Import", `<div class="eti" style="display:grid;grid-template-columns:1fr 168px;gap:8px">
-      <fieldset disabled>${lg("CAD Entities Import")}<label><input type="radio" name="apE" checked> Overwrite existing CAD entities</label><label><input type="radio" name="apE"> Add to existing CAD entities</label></fieldset>
-      <fieldset>${lg("CAD Drawing Units")}<select id="apU" style="width:100%;margin-bottom:6px">${opts(etiDxfUnits, "mm")}</select><select id="apS" style="width:100%">${opts(names, etiPlanStory())}</select></fieldset>
+      <fieldset id="apF0">${lg("CAD Entities Import")}<label><input type="radio" name="apE" value="over" checked> Overwrite existing CAD entities</label><label><input type="radio" name="apE" value="add"> Add to existing CAD entities</label></fieldset>
+      <fieldset>${lg("CAD Drawing Units")}<select id="apU" style="width:100%;margin-bottom:6px">${opts(etiDxfUnits, "mm")}</select>${byZ ? `<label style="white-space:nowrap">Z <input id="apZ" value="0" style="width:90px"> ${U}</label>` : `<select id="apS" style="width:100%">${opts(names, etiPlanStory())}</select>`}</fieldset>
       <fieldset style="grid-column:1/3">${lg("Drawing Origin and Scale")}<div style="display:grid;grid-template-columns:1fr 120px 40px;gap:6px 6px;align-items:center;padding-left:18px">${row("Global&nbsp; X Ordinate", "apX", 0, U)}${row("Global&nbsp; Y Ordinate", "apY", 0, U)}${row("Rotation", "apR", 0, "deg")}${row("Scale Factor", "apF", 1, "")}</div></fieldset>
-      <fieldset style="grid-column:1/3">${lg("Center Line Creation for Beams/Walls")}<label style="padding-left:18px"><input type="checkbox" id="apC" checked> Add Center Lines</label><div style="display:grid;grid-template-columns:1fr 120px 40px;gap:6px 6px;align-items:center;padding-left:18px">${row("Max. Distance Between Parallel Lines", "apMx", 1, U)}${row("Min. Distance Between Parallel Lines", "apMn", 0.01, U)}</div></fieldset></div>`,
+      <fieldset style="grid-column:1/3">${lg("Center Line Creation for Beams/Walls")}<label style="padding-left:18px"><input type="checkbox" id="apC" checked> Add Center Lines</label><div style="display:grid;grid-template-columns:1fr 120px 40px;gap:6px 6px;align-items:center;padding-left:18px">${row("Max. Distance Between Parallel Lines", "apMx", len(1), U)}${row("Min. Distance Between Parallel Lines", "apMn", len(0.01), U)}</div></fieldset></div>`,
     [["OK", x => {
-      for (const id of ["apX", "apY", "apR", "apF", "apMx", "apMn"]) if (!isFinite(parseFloat(q(x, "#" + id).value))) { formError(x, "Each box is a number."); return false; }
-      etiNot(".DXF/.DWG File of Architectural Plan", "architectural plans from .DXF/.DWG files (" + path.split(/[\\/]/).pop() + ")");
+      const n = id => parseFloat(q(x, "#" + id).value);
+      for (const id of ["apX", "apY", "apR", "apF", ...(byZ ? ["apZ"] : []), ...(q(x, "#apC").checked ? ["apMx", "apMn"] : [])]) if (!isFinite(n(id))) { formError(x, "Each box is a number."); return false; }
+      if (!(n("apF") > 0)) { formError(x, "The scale factor is above 0."); return false; }
+      const c = q(x, "#apC").checked; if (c && !(n("apMn") >= 0 && n("apMx") > n("apMn"))) { formError(x, "The maximum distance is above the minimum, and the minimum 0 or more."); return false; }
+      const at = byZ ? {z: n("apZ") / k} : {story: q(x, "#apS").value}, plan = {path, units: q(x, "#apU").value, ...at, x: n("apX") / k, y: n("apY") / k, rot: n("apR"), scale: n("apF"), center: c ? [n("apMn") / k, n("apMx") / k] : null, off: null, color: "", text: true, on: true, all: false, d3: true};
+      const over = q(x, "[name=apE]:checked").value === "over";
+      formError(x, "Reading the drawing...");
+      archRead(path).then(g => {
+        plan.off = g.layers.filter(l => l.off).map(l => l.name);
+        const same = o => byZ ? o.z === plan.z : o.story === plan.story;
+        archSet([...archHere().filter(o => !(over && same(o))), plan]);
+        snapOpt.arch = true; try { localStorage.setItem(snapKey(), JSON.stringify(snapOpt)); } catch (e) {}
+        x.close(); menus();
+        // Shown at once where it was put: the active plan view goes to that story.
+        const p = panes[active]; if (p && p.mode === "plan" && plan.story && p.story !== plan.story) { p.story = plan.story; p.sig = ""; p.vis = null; syncTools(); }
+        draw();
+        hmSay(`${g.file} is behind ${byZ ? "the views at Z = " + (+n("apZ")) + " " + hmU().l : plan.story}: ${g.layers.length} layer(s), ${g.paths.length} line(s)${g.left_out ? ` (${g.left_out} more were left out, the drawing is too large)` : ""}. Drawing snaps to it (Snap Options, Arch. Layer).`);
+      }).catch(e => formError(x, e.message));
+      return false;
     }], ["Cancel"]], {width: 540});
+  const live = () => { const at = byZ ? null : q(d, "#apS").value, has = archHere().some(o => byZ || o.story === at); q(d, "#apF0").disabled = !has; };
+  if (!byZ) q(d, "#apS").onchange = live; live();
   q(d, "#apC").onchange = () => { q(d, "#apMx").disabled = q(d, "#apMn").disabled = !q(d, "#apC").checked; };
   return d;
+}
+async function archPick() { const f = await etiOpen("Import DXF/DWG File", [["DXF Files (*.DXF)", "*.DXF"], ["DWG Files (*.DWG)", "*.DWG"]]); if (f) etiArchPlan(f.path); }
+// ---- Architectural plans behind the model (Ahmed 2026-12-31: from a DXF or DWG, in ETABS, SAP2000 and SAFE models) ----
+// The drawing is read by read_plan_drawing, drawn on its story (or at its Z in SAP2000) under the members, and snapped to with
+// Snap Options' Arch. Layer. It is a picture to model on: what is kept is the file's path, where it stands and its layers, on
+// this computer, by the model file. Nothing of it goes into the model's file: no save of ETABS's own with a plan in it has
+// been read yet (asked of the PC thread, pc-captures/towers-plan-beams), and SAP2000 and SAFE have no such item.
+const arch = {key: null, list: [], files: new Map(), bufs: new Map()};
+const archModel = () => String((hm.state && hm.state.file) || "").toLowerCase();
+const archAll = () => { try { return JSON.parse(localStorage.getItem("cpm-arch-plans") || "{}"); } catch (e) { return {}; } };
+function archHere() {
+  const key = archModel();
+  if (arch.key !== key) {
+    // A model saved for the first time, or under a new name, takes its plans along; another model has its own.
+    const kept = archAll()[key], carried = arch.key === null ? null : arch.list;
+    arch.key = key; arch.list = kept || carried || []; arch.bufs.clear();
+    if (!kept && carried && carried.length) archKeep();
+  }
+  return arch.list;
+}
+// Another model is opened: the plans of the one before stay with that one's file.
+function archForget() { arch.key = null; arch.list = []; archDrop(); }
+function archKeep() {
+  if (!arch.key) return; // a model with no file yet: kept in the window until it is saved
+  const all = archAll(); delete all[arch.key]; if (arch.list.length) all[arch.key] = arch.list;
+  const keys = Object.keys(all); while (keys.length > 60) delete all[keys.shift()];
+  try { localStorage.setItem("cpm-arch-plans", JSON.stringify(all)); } catch (e) {}
+}
+function archSet(list) { archHere(); arch.list = list; archDrop(); archKeep(); draw(); }
+function archDrop() { if (gl) for (const b of arch.bufs.values()) if (b.buf) { gl.deleteBuffer(b.buf.b); gl.deleteVertexArray(b.buf.vao); } arch.bufs.clear(); }
+// The drawing's lines, read once. A file that is gone is said once, not at every draw.
+async function archRead(path) {
+  const had = arch.files.get(path); if (had && had.g) return had.g;
+  const j = await hmPost({tool: "read_plan_drawing", args: {path}}).catch(e => ({ok: false, error: String(e && e.message || e)}));
+  if (!j || !j.ok) { arch.files.set(path, {error: (j && j.error) || "no answer"}); throw new Error((j && j.error) || "The drawing could not be read."); }
+  arch.files.set(path, {g: j.result}); return j.result;
+}
+const archZ = o => o.story !== undefined ? elevationOf(o.story) : o.z * perM();
+const archCenter = "Center Lines";
+// A plan's segments in the model's length: xy (4 numbers each) and the layer of each; worked out again when it is moved or its
+// layers change.
+function archGeo(o) {
+  const k = perM(), sig = JSON.stringify([o, k]), at = arch.bufs.get(o); if (at && at.sig === sig) return at;
+  const f = arch.files.get(o.path);
+  if (!f) { arch.files.set(o.path, {wait: true}); archRead(o.path).then(() => draw(), e => hmSay(`The architectural plan ${o.path.split(/[\\/]/).pop()} is not shown: ${e.message}`, true)); return null; }
+  if (!f.g) return null;
+  if (at && at.buf && gl) { gl.deleteBuffer(at.buf.b); gl.deleteVertexArray(at.buf.vao); }
+  const g = f.g, off = new Set(o.off || []), s = o.scale * k / (uLen[o.units] || 1) * (uLen.m || 1), c = Math.cos(o.rot * Math.PI / 180) * s, n = Math.sin(o.rot * Math.PI / 180) * s, ox = o.x * k, oy = o.y * k;
+  const X = (x, y) => ox + c * x - n * y, Y = (x, y) => oy + n * x + c * y;
+  let count = 0; for (const p of g.paths) if (!off.has(g.layers[p[0]].name)) count += (p.length - 3) / 2;
+  const mids = o.center && !off.has(archCenter) ? archMiddles(g, o.center[0] / s * k, o.center[1] / s * k, off) : [];
+  const xy = new Float64Array((count + mids.length) * 4), lay = new Int32Array(count + mids.length); let i = 0;
+  for (const p of g.paths) { if (off.has(g.layers[p[0]].name)) continue; for (let m = 1; m + 3 < p.length; m += 2) { lay[i] = p[0]; const w = i++ * 4; xy[w] = X(p[m], p[m + 1]); xy[w + 1] = Y(p[m], p[m + 1]); xy[w + 2] = X(p[m + 2], p[m + 3]); xy[w + 3] = Y(p[m + 2], p[m + 3]); } }
+  for (const m of mids) { lay[i] = -1; const w = i++ * 4; xy[w] = X(m[0], m[1]); xy[w + 1] = Y(m[0], m[1]); xy[w + 2] = X(m[2], m[3]); xy[w + 3] = Y(m[2], m[3]); }
+  const geo = {sig, xy, lay, X, Y, s, turn: o.rot * Math.PI / 180, buf: null, bufSig: "", off};
+  arch.bufs.set(o, geo); return geo;
+}
+// Add Center Lines: between two parallel lines that lie the given distance apart, a line halfway over the length they share, for
+// walls and beams drawn as two lines. A pair with a third line between them (a wall's finishes) gives none across it.
+function archMiddles(g, min, max, off) {
+  const segs = [];
+  for (const p of g.paths) { if (off.has(g.layers[p[0]].name)) continue; if (p.length !== 5 && p.length > 25) continue; // long runs are curves drawn out
+    for (let m = 1; m + 3 < p.length; m += 2) { const dx = p[m + 2] - p[m], dy = p[m + 3] - p[m + 1], l = Math.hypot(dx, dy); if (l > max * 0.5 && l > min) { let t = Math.atan2(dy, dx); if (t < -1e-9) t += Math.PI; if (t > Math.PI - 1e-6) t -= Math.PI; segs.push({t, a: [p[m], p[m + 1]], b: [p[m + 2], p[m + 3]]}); } } }
+  if (segs.length > 60000) return [];
+  segs.sort((a, b) => a.t - b.t);
+  const out = [];
+  for (let i = 0; i < segs.length;) {
+    // One direction at a time (to a twentieth of a degree), each line by its distance from the origin.
+    let j = i; while (j < segs.length && segs[j].t - segs[i].t < 0.0009) j++;
+    const ux = Math.cos(segs[i].t), uy = Math.sin(segs[i].t), row = segs.slice(i, j).map(s => { const a = s.a[0] * ux + s.a[1] * uy, b = s.b[0] * ux + s.b[1] * uy; return {d: (-s.a[0] * uy + s.a[1] * ux - s.b[0] * uy + s.b[1] * ux) / 2, lo: Math.min(a, b), hi: Math.max(a, b)}; }).sort((a, b) => a.d - b.d);
+    for (let m = 0; m < row.length; m++) {
+      const gaps = [];
+      for (let n = m + 1; n < row.length && row[n].d - row[m].d <= max; n++) {
+        const w = row[n].d - row[m].d; if (w < Math.max(min, 1e-9)) continue;
+        const lo = Math.max(row[m].lo, row[n].lo), hi = Math.min(row[m].hi, row[n].hi); if (hi - lo <= w) continue;
+        if (gaps.some(([a, b]) => lo < b - 1e-9 && hi > a + 1e-9)) continue; // a nearer line faces it there already
+        gaps.push([lo, hi]); const d = (row[m].d + row[n].d) / 2;
+        out.push([lo * ux - d * uy, lo * uy + d * ux, hi * ux - d * uy, hi * uy + d * ux]);
+        if (out.length > 40000) return out;
+      }
+    }
+    i = j;
+  }
+  return out;
+}
+const archRgb = (o, T) => o.color ? [1, 3, 5].map(i => parseInt(o.color.slice(i, i + 2), 16) / 255) : T.dark ? [0.55, 0.6, 0.64] : [0.5, 0.53, 0.56];
+// The plans a window shows: in plan the ones on its story (or every story, where the plan is for all), in 3-D each at its own height.
+function archIn(p) {
+  if (p.mode !== "plan" && p.mode !== "3d") return [];
+  const z = p.mode === "plan" ? elevationOf(p.story) : null; if (p.mode === "plan" && z === null) return [];
+  return archHere().filter(o => o.on !== false && (p.mode === "3d" ? o.d3 !== false : o.all || (archZ(o) !== null && Math.abs(archZ(o) - z) <= tol() * 10))).map(o => ({o, z: p.mode === "plan" ? z : archZ(o)})).filter(x => x.z !== null);
+}
+function archDraw(p, M) {
+  const T = theme();
+  for (const {o, z} of archIn(p)) {
+    const geo = archGeo(o); if (!geo || !geo.lay.length) continue;
+    // One buffer at height 0: the height comes in by the matrix, so a plan shown on every story has one.
+    const sig = [T.dark, o.color].join();
+    if (geo.bufSig !== sig || !geo.buf) {
+      const n = geo.lay.length, v = new Float32Array(n * 14), c = archRgb(o, T), mid = T.dark ? [0.95, 0.55, 0.2] : [0.85, 0.35, 0.05]; geo.o = n ? [geo.xy[0], geo.xy[1]] : [0, 0];
+      for (let i = 0; i < n; i++) for (let e = 0; e < 2; e++) { const w = i * 14 + e * 7, col = geo.lay[i] < 0 ? mid : c; v[w] = geo.xy[i * 4 + e * 2] - geo.o[0]; v[w + 1] = geo.xy[i * 4 + e * 2 + 1] - geo.o[1]; v[w + 2] = 0; v[w + 3] = col[0]; v[w + 4] = col[1]; v[w + 5] = col[2]; v[w + 6] = 1; }
+      if (geo.buf) { gl.deleteBuffer(geo.buf.b); gl.deleteVertexArray(geo.buf.vao); }
+      geo.buf = makeBuf(prog.flat, v, FLAT_L); geo.bufSig = sig;
+    }
+    const pr = prog.flat, m = Array.from(M.vp), [tx, ty] = geo.o; for (let r = 0; r < 4; r++) m[12 + r] += m[r] * tx + m[4 + r] * ty + m[8 + r] * z;
+    gl.useProgram(pr.p); gl.uniformMatrix4fv(pr.u.uVP, false, new Float32Array(m)); gl.uniform1f(pr.u.uBias, 0); gl.depthMask(false);
+    gl.bindVertexArray(geo.buf.vao); gl.drawArrays(gl.LINES, 0, geo.buf.count); gl.depthMask(true);
+  }
+}
+function archDraw2D(p, g, M) {
+  const T = theme();
+  for (const {o, z} of archIn(p)) { const geo = archGeo(o); if (!geo) continue;
+    g.strokeStyle = o.color || (T.dark ? "#8c99a3" : "#80878f"); g.lineWidth = 1; g.setLineDash([]); g.beginPath();
+    for (let i = 0; i < geo.lay.length; i++) { const a = M.to([geo.xy[i * 4], geo.xy[i * 4 + 1], z]), b = M.to([geo.xy[i * 4 + 2], geo.xy[i * 4 + 3], z]); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); }
+    g.stroke(); }
+}
+// The plan's text, once it is large enough to read.
+function archTexts(p, g, M, w, h) {
+  const T = theme();
+  for (const {o, z} of archIn(p)) {
+    if (o.text === false) continue; const geo = archGeo(o), f = arch.files.get(o.path); if (!geo || !f || !f.g) continue;
+    const a0 = M.to([0, 0, z]), a1 = M.to([1, 0, z]), px = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]); let shown = 0;
+    g.fillStyle = o.color || (T.dark ? "#8c99a3" : "#80878f"); g.textAlign = "left"; g.textBaseline = "alphabetic";
+    for (const t of f.g.texts) { if (geo.off.has(f.g.layers[t[0]].name)) continue; const s = t[3] * geo.s * px; if (s < 5 || s > 400) continue; const c = M.to([geo.X(t[1], t[2]), geo.Y(t[1], t[2]), z]); if (c[0] < -200 || c[1] < -50 || c[0] > w + 50 || c[1] > h + 50) continue;
+      g.save(); g.translate(c[0], c[1]); g.rotate(-(t[4] + geo.turn)); g.font = s.toFixed(1) + "px Segoe UI, sans-serif"; g.fillText(t[5], 0, 0); g.restore(); if (++shown > 1500) break; }
+  }
+}
+// The plan lines under the pointer, for the snaps: within r (the model's length) of q, the nearest 40.
+function archNear(p, q0, r) {
+  const out = [];
+  if (p.mode !== "plan") return out;
+  for (const {o} of archIn(p)) { const geo = archGeo(o), f = arch.files.get(o.path); if (!geo) continue; const v = geo.xy, [x, y] = q0;
+    for (let i = 0; i < geo.lay.length; i++) { const w = i * 4, ax = v[w], ay = v[w + 1], bx = v[w + 2], by = v[w + 3];
+      if ((ax < x - r && bx < x - r) || (ax > x + r && bx > x + r) || (ay < y - r && by < y - r) || (ay > y + r && by > y + r)) continue;
+      const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l)) : 0, d = Math.hypot(ax + dx * t - x, ay + dy * t - y);
+      if (d <= r) out.push({a: [ax, ay], b: [bx, by], name: geo.lay[i] < 0 ? "center line" : "layer " + f.g.layers[geo.lay[i]].name, d}); } }
+  return out.sort((a, b) => a.d - b.d).slice(0, 40);
+}
+// Architectural Plan Options: which plans show, where they stand, their layers and colour. ETABS's own form of that name is not
+// pictured yet (it is greyed there without a plan), so this one is the Engine's; the menu's words and place are ETABS's.
+function archOptions() {
+  const list = archHere().map(o => ({...o, off: [...(o.off || [])]})); if (!list.length) return hmSay("There is no architectural plan behind this model.", true);
+  const names = stories.map(x => x.name).reverse(), U = esc(hmU().l), k = perM(), len = m => +((m || 0) * k).toPrecision(8);
+  let at = 0;
+  const name = o => o.path.split(/[\\/]/).pop() + " (" + (o.story !== undefined ? o.story : "Z = " + len(o.z) + " " + hmU().l) + ")";
+  const d = dialog("Architectural Plan Options", `<div style="display:grid;grid-template-columns:250px 1fr;gap:10px"><div>
+      <fieldset style="margin-top:0"><legend>Plans</legend><select id="aoP" size="4" style="width:100%"></select><div style="margin-top:6px;display:flex;gap:6px"><button type="button" id="aoAdd">Add...</button><button type="button" id="aoDel">Remove</button></div></fieldset>
+      <fieldset><legend>Show</legend><label style="display:block"><input type="checkbox" id="aoOn"> This plan</label><label style="display:block"><input type="checkbox" id="aoAll"> In the plan views of all stories</label><label style="display:block"><input type="checkbox" id="aoD3"> In 3-D views</label><label style="display:block"><input type="checkbox" id="aoT"> Text</label>
+        <label style="display:block;margin-top:4px"><input type="checkbox" id="aoCo"> Color <input type="color" id="aoC" style="width:50px;height:20px;padding:0"></label></fieldset>
+      <fieldset><legend>Drawing Origin and Scale</legend><div style="display:grid;grid-template-columns:1fr 90px 26px;gap:5px;align-items:center"><span id="aoSl">Story</span><span id="aoSb" style="grid-column:2/4"></span><span>Units</span><select id="aoU" style="grid-column:2/4">${opts(etiDxfUnits)}</select>
+        ${[["X", "x", U], ["Y", "y", U], ["Rotation", "rot", "deg"], ["Scale Factor", "scale", ""]].map(([t, f, u]) => `<span>${t}</span><input data-n="${f}"><span>${u}</span>`).join("")}</div></fieldset></div>
+      <fieldset style="margin-top:0"><legend>Layers</legend><div id="aoL" style="height:360px;overflow:auto;border:1px solid var(--line,#bbb);padding:4px"></div><div style="display:flex;gap:6px;margin-top:6px"><button type="button" id="aoA">Show All</button><button type="button" id="aoN">Hide All</button></div></fieldset></div>`,
+    [["OK", () => { if (!take()) return false; archSet(list); menus(); }], ["Apply", () => { if (take()) { archSet(list.map(o => ({...o, off: [...o.off]}))); menus(); } return false; }], ["Cancel"]], {width: 660});
+  const take = () => {
+    const o = list[at]; if (!o) return true;
+    const v = Object.fromEntries([...d.querySelectorAll("[data-n]")].map(i => [i.dataset.n, parseFloat(i.value)]));
+    if (Object.values(v).some(x => !isFinite(x)) || !(v.scale > 0)) { formError(d, "Each box is a number, and the scale factor above 0."); return false; }
+    formError(d, "");
+    // A box not typed in keeps its own number, not the one it was rounded to for the form.
+    for (const f of ["x", "y"]) if (v[f] !== len(o[f])) o[f] = v[f] / k;
+    o.rot = v.rot; o.scale = v.scale; o.units = q(d, "#aoU").value;
+    if (o.story !== undefined) o.story = q(d, "#aoS").value; else { const z = parseFloat(q(d, "#aoS").value); if (!isFinite(z)) { formError(d, "Z is a number."); return false; } if (z !== len(o.z)) o.z = z / k; }
+    o.on = q(d, "#aoOn").checked; o.all = q(d, "#aoAll").checked; o.d3 = q(d, "#aoD3").checked; o.text = q(d, "#aoT").checked; o.color = q(d, "#aoCo").checked ? q(d, "#aoC").value : "";
+    return true;
+  };
+  const layers = () => { const o = list[at], f = o && arch.files.get(o.path), g = f && f.g;
+    q(d, "#aoL").innerHTML = !o ? "" : !g ? `<span class="note">${esc(f && f.error ? f.error : "Reading the drawing...")}</span>` : [...g.layers.map(l => [l.name, l.count]), ...(o.center ? [[archCenter, ""]] : [])].map(([n, c]) => `<label style="display:flex;gap:4px"><input type="checkbox" data-l="${esc(n)}" ${o.off.includes(n) ? "" : "checked"}><span style="flex:1">${esc(n)}</span><span class="kv">${c}</span></label>`).join("");
+    d.querySelectorAll("[data-l]").forEach(b => b.onchange = () => { o.off = o.off.filter(n => n !== b.dataset.l); if (!b.checked) o.off.push(b.dataset.l); }); };
+  const paint = () => {
+    q(d, "#aoP").innerHTML = list.map((o, i) => `<option value="${i}" ${i === at ? "selected" : ""}>${esc(name(o))}</option>`).join("");
+    const o = list[at]; d.querySelectorAll("fieldset:nth-of-type(n+2) input,fieldset:nth-of-type(n+2) select").forEach(x => x.disabled = !o); if (!o) { layers(); return; }
+    q(d, "#aoSl").textContent = o.story !== undefined ? "Story" : "Z"; q(d, "#aoSb").innerHTML = o.story !== undefined ? `<select id="aoS" style="width:100%">${opts(names, o.story)}</select>` : `<input id="aoS" value="${len(o.z)}" style="width:80px"> ${U}`;
+    q(d, "#aoU").value = o.units; for (const i of d.querySelectorAll("[data-n]")) i.value = i.dataset.n === "x" || i.dataset.n === "y" ? len(o[i.dataset.n]) : o[i.dataset.n];
+    q(d, "#aoOn").checked = o.on !== false; q(d, "#aoAll").checked = !!o.all; q(d, "#aoD3").checked = o.d3 !== false; q(d, "#aoT").checked = o.text !== false; q(d, "#aoCo").checked = !!o.color; q(d, "#aoC").value = o.color || "#808890";
+    layers(); const f = arch.files.get(o.path); if (!f || !f.g) archRead(o.path).then(layers, layers);
+  };
+  q(d, "#aoP").onchange = () => { const to = +q(d, "#aoP").value; if (take()) at = to; paint(); };
+  q(d, "#aoAdd").onclick = () => { d.close(); archPick(); };
+  q(d, "#aoDel").onclick = () => { list.splice(at, 1); at = Math.max(0, Math.min(at, list.length - 1)); paint(); };
+  for (const [id, on] of [["aoA", true], ["aoN", false]]) q(d, "#" + id).onclick = () => { const o = list[at]; if (!o) return; o.off = on ? [] : [...d.querySelectorAll("[data-l]")].map(b => b.dataset.l); layers(); };
+  paint(); return d;
 }
 // ETABS .e2k Text File: ETABS asks to save a changed model (picture 47), then its Open ETABS Text File chooser with
 // Input files (*.e2k;*.$et) and All Files (*.*) (48, 49). The file becomes the model, as File > Open makes it.
@@ -45131,12 +45434,81 @@ function segCross(A, B) {
 const sub2 = (a, b) => [a[0] - b[0], a[1] - b[1]];
 // The point of a line (or its extension) nearest to q, with how far along it is (0 at a, 1 at b).
 function segFoot(s, q) { const r = sub2(s.b, s.a), l = r[0] * r[0] + r[1] * r[1], t = l ? ((q[0] - s.a[0]) * r[0] + (q[1] - s.a[1]) * r[1]) / l : 0; return {q: [s.a[0] + r[0] * t, s.a[1] + r[1] * t], t}; }
-function snapAt(p, x, y) {
+// N goes through the snaps near the pointer (Ahmed 2026-12-31, from the feature list): each press passes the one marked and takes the
+// next that Snap Options has there; after the last it starts again, as it does once the pointer moves on.
+let snapPassed = [], snapPassedAt = null;
+const snapSame = (a, b) => a.q.every((v, i) => b.q[i] === undefined || Math.abs(v - b.q[i]) <= 2e-3);
+const snapFree = c => !snapPassed.some(s => snapSame(s, c) || (s.what === c.what && !/^(Joint|First Point|User Mesh Joint)$/.test(s.what)));
+function snapCycled(p, x, y, find) {
+  const at = snapPassedAt; if (at && (at.p !== p || Math.hypot(at.x - x, at.y - y) > 3)) { snapPassed = []; snapPassedAt = null; }
+  const s = find(); if ((s && s.what) || !snapPassed.length) return s;
+  snapPassed = []; return find();
+}
+function snapNext() {
+  const h = hm.hover && hm.hover.snap ? hm.hover : snapHover, at = snapPtr; if (!h || !h.snap || !h.snap.what || !at || at.p !== h.p) return false;
+  snapPassed.push({q: h.snap.q.slice(), what: h.snap.what}); snapPassedAt = at;
+  if (drawing()) drawMove(at.p, at.x, at.y); else snapHoverMove(at.p, at.x, at.y);
+  const n = hm.hover && hm.hover.snap || snapHover && snapHover.snap; hmSay(n && n.what ? "Snap: " + n.what + ". N takes the next one here." : "No other snap here."); return true;
+}
+let snapPtr = null; // where the pointer is: {p, x, y}
+// Parallels and Intelligent Snaps in a plan. Parallels: from the last point, along the direction of a frame, edge or grid line near
+// the pointer. Intelligent Snaps: level with, or straight above or below, a joint, a grid point or the last point, with the guide drawn.
+function snapGuides(p, x, y, z, raw, last, pts, segs, lineTol, px) {
+  const M = p.M, guide = (a, b) => [[a[0], a[1], z], [b[0], b[1], z]];
+  if (snapOpt.par && last) {
+    const list = segs.map(sg => ({v: sub2(sg.b, sg.a), name: sg.name, d: segDist(x, y, M.to([sg.a[0], sg.a[1], z]), M.to([sg.b[0], sg.b[1], z])), sg})), v = sub2(raw, last); let best = null;
+    for (const c of list) {
+      const l = c.v[0] * c.v[0] + c.v[1] * c.v[1]; if (!l) continue; const t = (v[0] * c.v[0] + v[1] * c.v[1]) / l, q = [last[0] + c.v[0] * t, last[1] + c.v[1] * t], off = px(q);
+      if (off > lineTol || Math.abs(t) < 1e-9 || !snapFree({q, what: "parallel to " + c.name})) continue;
+      if (!best || off < best.off - 1 || (off < best.off + 1 && c.d < best.d)) best = {q, off, d: c.d, what: "parallel to " + c.name, guides: [guide(last, q), guide(c.sg.a, c.sg.b)]};
+    }
+    if (best) return best;
+  }
+  if (snapOpt.smart) {
+    const seen = pts.concat(last ? [{q: last, what: "the last point"}] : []), best = [null, null];
+    for (const c of seen) {
+      const s = M.to([c.q[0], c.q[1], z]), far = Math.hypot(s[0] - x, s[1] - y); if (far > 260 || far < 1) continue;
+      for (const k of [0, 1]) { const q = k ? [raw[0], c.q[1]] : [c.q[0], raw[1]]; if (px(q) <= lineTol && (!best[k] || far < best[k].far)) best[k] = {c, far}; }
+    }
+    const [ax, ay] = best, said = b => b.c.what === "Joint" ? "a joint" : b.c.what.replace(/^First Point$/, "the first point");
+    const all = [ax && ay && {q: [ax.c.q[0], ay.c.q[1]], what: `in line with ${said(ax)} and ${said(ay)}`}, ax && {q: [ax.c.q[0], raw[1]], what: "in line with " + said(ax) + " along Y"}, ay && {q: [raw[0], ay.c.q[1]], what: "in line with " + said(ay) + " along X"}].filter(c => c && snapFree(c));
+    if (all[0]) return {...all[0], guides: [ax, ay].filter(b => b && (b === ax ? all[0].q[0] === ax.c.q[0] : all[0].q[1] === ay.c.q[1])).map(b => guide(b.c.q, all[0].q))};
+  }
+  return null;
+}
+function snapGuideDraw(p, g, M) {
+  const s = (hm.hover && hm.hover.p === p && hm.hover.snap) || (!drawing() && snapHover && snapHover.p === p && snapHover.snap); if (!s || !s.guides) return;
+  g.save(); g.setLineDash([6, 4]); g.lineWidth = 1; g.strokeStyle = bg === "black" ? "#27d8ff" : "#0b97b8";
+  for (const l of s.guides) { const [a, b] = l.map(q => M.to(q)); if (a[3] && b[3]) { g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); } }
+  g.restore();
+}
+// Options > Show Crosshairs: two lines through the pointer, across the window it is in.
+function crossDraw(p, g, w, h) {
+  if (!snapPtr || snapPtr.p !== p || !window.cpmLive || !etoMisc("Crosshairs")) return;
+  g.save(); g.setLineDash([]); g.lineWidth = 1; g.strokeStyle = bg === "black" ? "#ffffff" : "#000000"; g.beginPath(); const x = Math.round(snapPtr.x) + .5, y = Math.round(snapPtr.y) + .5; g.moveTo(0, y); g.lineTo(w, y); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); g.restore();
+}
+document.addEventListener("keydown", e => {
+  if (e.key.toLowerCase() !== "n" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !window.cpmLive || (e.target.closest && e.target.closest("input, textarea, select, .dlg"))) return;
+  if (snapNext()) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+// Drawing Scale: the plan views zoomed so that a length on the screen is the drawing's at that scale (96 screen points to an inch).
+function snapScaleOf(text) {
+  const n = t => { const m = /^\s*(?:(\d+(?:\.\d+)?)(?:\s+|$))?(?:(\d+)\s*\/\s*(\d+))?\s*$/.exec(t); return m && (m[1] || m[3]) ? (+m[1] || 0) + (m[3] ? m[2] / m[3] : 0) : NaN; };
+  const f = /^\s*([\d.\s\/]+)\s*"\s*=\s*([\d.]+)\s*(?:ft|')\s*$/.exec(text); if (f) return n(f[1]) / (f[2] * 12);
+  const r = /^\s*1\s*:\s*([\d.]+)\s*$/.exec(text); return r ? 1 / r[1] : NaN;
+}
+function snapScaleViews() {
+  const k = snapOpt.scale && snapScaleOf(snapOpt.scaleV); if (!(k > 0)) return;
+  const want = 96 / 0.0254 * k / perM(); // screen points to a model unit
+  for (const p of panes) if (p.mode === "plan" && p.M) { const c = p.cam.target, a = p.M.to(c), b = p.M.to([c[0] + 1, c[1], c[2]]), now = Math.hypot(a[0] - b[0], a[1] - b[1]); if (now > 0) { p.cam.hh *= now / want; p.anim = null; p.sig = ""; } }
+}
+function snapAt(p, x, y) { return snapCycled(p, x, y, () => snapPlan(p, x, y)); }
+function snapPlan(p, x, y) {
   const M = p.M; if (!M) return null;
   const z = elevationOf(p.story) ?? 0, raw = M.back(x, y), tolPx = Math.max(2, +snapOpt.snapTol || 12), lineTol = Math.max(2, tolPx * 2 / 3);
   const px = q => { const s = M.to([q[0], q[1], z]); return Math.hypot(s[0] - x, s[1] - y); };
-  const nearest = (list, within) => { let best = null, bd = within; for (const c of list) { const d = px(c.q); if (d < bd) { bd = d; best = c; } } return best; };
-  const exact = c => c && {q: c.q.slice(), what: c.what, kind: c.kind}, round = c => c && {q: c.q.map(v => Math.round(v * 1000) / 1000), what: c.what, kind: c.kind};
+  const nearest = (list, within) => { let best = null, bd = within; for (const c of list) { const d = px(c.q); if (d < bd && snapFree(c)) { bd = d; best = c; } } return best; };
+  const exact = c => c && {q: c.q.slice(), what: c.what, kind: c.kind}, round = c => c && {q: c.q.map(v => Math.round(v * 1000) / 1000), what: c.what, kind: c.kind, guides: c.guides};
   const last = hm.chain.length ? hm.chain[hm.chain.length - 1] : null, st = p.story ? " " + p.story : "";
   // Joints and grid intersections (and the first point, which closes a floor).
   const pts = [];
@@ -45150,11 +45522,18 @@ function snapAt(p, x, y) {
   }
   if (snapOpt.joints) for (const pt of points) if (Math.abs(pt[3] - z) < 1e-6) pts.push({q: [pt[1], pt[2]], what: "Joint", kind: "joint"});
   if (hm.chain.length) pts.push({q: hm.chain[0], what: "First Point", kind: "first"});
+  if (snapOpt.mesh) for (const u of edx.umesh) if (u.area && p.vis && p.vis[u.area.id]) for (const q of u.pts) if (Math.abs(q[2] - z) < 1e-6) pts.push({q: [q[0], q[1]], what: "User Mesh Joint", kind: "mesh"});
   let hit = nearest(pts, tolPx); if (hit) return exact(snapBoth(hit, pts));
-  const segs = snapOpt.ends || snapOpt.inter || snapOpt.perp || snapOpt.lines || snapOpt.edges || snapOpt.ext ? snapSegs(p, z) : [];
+  const segs = snapOpt.ends || snapOpt.inter || snapOpt.perp || snapOpt.lines || snapOpt.edges || snapOpt.ext || snapOpt.par ? snapSegs(p, z) : [];
   const segPx = sg => segDist(x, y, M.to([sg.a[0], sg.a[1], z]), M.to([sg.b[0], sg.b[1], z]));
   const kinds = sg => sg.edge ? snapOpt.edges : snapOpt.lines;
-  // Line ends and midpoints.
+  // The architectural plan's own ends, midpoints and crossings, before the frames' (Snap Options' Arch. Layer).
+  const arch = snapOpt.arch && opt.arch ? archNear(p, raw, Math.max(tolPx, lineTol) / Math.max(1e-9, px([raw[0] + 1, raw[1]]))) : [];
+  if (arch.length) {
+    const ends = arch.flatMap(sg => [{q: sg.a, what: "end on " + sg.name}, {q: sg.b, what: "end on " + sg.name}, {q: [(sg.a[0] + sg.b[0]) / 2, (sg.a[1] + sg.b[1]) / 2], what: "midpoint on " + sg.name}]);
+    for (let i = 0; i < arch.length; i++) for (let j = i + 1; j < arch.length; j++) { const c = segCross(arch[i], arch[j]); if (c) ends.push({q: c, what: "intersection on " + arch[i].name}); }
+    hit = nearest(ends, tolPx); if (hit) return exact(hit);
+  }
   // Line ends and midpoints: of frames and shell edges, and of the grid lines' spans between crossings (ETABS's mid-span).
   if (snapOpt.ends) {
     const xs = grids.X.map(g => g.at).sort((a, b) => a - b), ys = grids.Y.map(g => g.at).sort((a, b) => a - b), mids = [];
@@ -45172,18 +45551,20 @@ function snapAt(p, x, y) {
   }
   // Perpendicular from the last point to the frame or edge under the pointer.
   const under = near.filter(sg => segPx(sg) <= lineTol).sort((a, b) => segPx(a) - segPx(b) + (a.edge - b.edge) * 0.5)[0]; // a frame before an edge that lies on it, as ETABS lists them
-  if (snapOpt.perp && last && under) { const f = segFoot(under, last); if (f.t >= 0 && f.t <= 1 && Math.hypot(f.q[0] - last[0], f.q[1] - last[1]) > 1e-9) return round({q: f.q, what: "perpendicular to " + under.name + st}); }
+  if (snapOpt.perp && last && under) { const f = segFoot(under, last); if (f.t >= 0 && f.t <= 1 && Math.hypot(f.q[0] - last[0], f.q[1] - last[1]) > 1e-9 && snapFree({q: f.q, what: "perpendicular to " + under.name + st})) return round({q: f.q, what: "perpendicular to " + under.name + st}); }
   // Lines and edges: frames, shell edges and grid lines.
-  if (under && kinds(under)) { const f = segFoot(under, raw); if (f.t >= 0 && f.t <= 1) return round({q: f.q, what: (under.edge ? "edge of " : "on ") + under.name + st}); }
+  if (under && kinds(under)) { const f = segFoot(under, raw), what = (under.edge ? "edge of " : "on ") + under.name + st; if (f.t >= 0 && f.t <= 1 && snapFree({q: f.q, what})) return round({q: f.q, what}); }
   if (snapOpt.lines) {
-    let bd = lineTol, onLine = null;
-    for (const g of grids.X) { const sx = M.to([g.at, raw[1], z]), dd = Math.abs(sx[0] - x); if (dd < bd) { bd = dd; onLine = {q: [g.at, raw[1]], what: "Grid Line " + g.label + st}; } }
-    for (const g of grids.Y) { const sy = M.to([raw[0], g.at, z]), dd = Math.abs(sy[1] - y); if (dd < bd) { bd = dd; onLine = {q: [raw[0], g.at], what: "Grid Line " + g.label + st}; } }
-    for (const g of (grids.G || []).filter(g => g.vis)) { const sg = {a: [g.a[0], g.a[1], z], b: [g.b[0], g.b[1], z]}, dd = segPx(sg); if (dd < bd) { const f = segFoot(sg, raw); if (f.t >= 0 && f.t <= 1) { bd = dd; onLine = {q: f.q, what: "Grid Line " + g.label + st}; } } }
+    let bd = lineTol, onLine = null; const lineFree = g => !snapPassed.some(s => s.what === "Grid Line " + g.label + st);
+    for (const g of grids.X) { const sx = M.to([g.at, raw[1], z]), dd = Math.abs(sx[0] - x); if (dd < bd && lineFree(g)) { bd = dd; onLine = {q: [g.at, raw[1]], what: "Grid Line " + g.label + st}; } }
+    for (const g of grids.Y) { const sy = M.to([raw[0], g.at, z]), dd = Math.abs(sy[1] - y); if (dd < bd && lineFree(g)) { bd = dd; onLine = {q: [raw[0], g.at], what: "Grid Line " + g.label + st}; } }
+    for (const g of (grids.G || []).filter(g => g.vis)) { const sg = {a: [g.a[0], g.a[1], z], b: [g.b[0], g.b[1], z]}, dd = segPx(sg); if (dd < bd && lineFree(g)) { const f = segFoot(sg, raw); if (f.t >= 0 && f.t <= 1) { bd = dd; onLine = {q: f.q, what: "Grid Line " + g.label + st}; } } }
     if (onLine) return round(onLine);
   }
+  if (arch.length) { const best = arch.map(sg => ({f: segFoot(sg, raw), sg})).filter(c => c.f.t >= 0 && c.f.t <= 1).map(c => ({q: c.f.q, what: "on " + c.sg.name})), on = nearest(best, lineTol); if (on) return exact(on); }
   // Extensions of frames and shell edges beyond their ends.
-  if (snapOpt.ext) for (const sg of segs) { const f = segFoot(sg, raw); if ((f.t < 0 || f.t > 1) && px(f.q) <= lineTol) return round({q: f.q, what: "extension of " + sg.name + st}); }
+  if (snapOpt.ext) for (const sg of segs) { const f = segFoot(sg, raw); if ((f.t < 0 || f.t > 1) && px(f.q) <= lineTol && snapFree({q: f.q, what: "extension of " + sg.name + st})) return round({q: f.q, what: "extension of " + sg.name + st}); }
+  if (snapOpt.par || snapOpt.smart) { const c = snapGuides(p, x, y, z, raw, last, pts, segs, lineTol, px); if (c) return round(c); }
   // The fine grid.
   const fine = (+snapOpt.fineM || 0) * perM();
   if (snapOpt.fine && fine > 0) { const q = [Math.round(raw[0] / fine) * fine, Math.round(raw[1] / fine) * fine]; if (px(q) <= tolPx) return round({q, what: "fine grid"}); }
@@ -45202,8 +45583,7 @@ function snapAt(p, x, y) {
 }
 // The form as ETABS 23.2 has it (picture Draw/Snap Options): Snap to in four columns with Select All, Deselect All and
 // Arch. Layer; Snap Increments (inches, mm, degrees, each a list); Settings in the length the picture shows (in);
-// Drawing Scale's list and button greyed until it is ticked; OK, Close, Apply. User Mesh Joints, Parallels, Intelligent
-// Snaps, Arch. Layer and Drawing Scale are kept with the others; the Engine's pointer does not snap by them yet.
+// Drawing Scale's list and button greyed until it is ticked; OK, Close, Apply.
 function snapOptionsForm() {
   const o = snapOpt, DL = etDU("secLen"), lenOf = m => +DL.show(+m * perM()).toPrecision(6);
   const cb = (k, l) => `<label><input type="checkbox" data-s="${k}" ${o[k] ? "checked" : ""}> ${l}</label>`;
@@ -45225,7 +45605,8 @@ function snapOptionsForm() {
     [["OK", t => applySnap(t) !== false], ["Close"], ["Apply", t => { applySnap(t); return false; }, true]], {width: 660});
   const sync = () => { const on = q(d, '[data-s="scale"]').checked; q(d, "#snScale").disabled = q(d, "#snScaleB").disabled = !on; };
   q(d, '[data-s="scale"]').onchange = sync; sync();
-  q(d, "#snScaleB").onclick = () => hmSay("Drawing Scale: pick the scale in the list.");
+  if (![...q(d, "#snScale").options].some(x => x.value === o.scaleV)) q(d, "#snScale").add(new Option(o.scaleV, o.scaleV, true, true));
+  q(d, "#snScaleB").onclick = () => dialog("Drawing Scale", `<div class="g2"><span>Scale</span><input id="scT" value="${esc(q(d, "#snScale").value)}" style="width:140px"></div><div style="margin-top:6px">As 3/32" = 1 ft, or 1:100</div>`, [["OK", x => { const v = q(x, "#scT").value.trim(); if (!(snapScaleOf(v) > 0)) { formError(x, 'Type the scale as 3/32" = 1 ft, or 1:100.'); return false; } const l = q(d, "#snScale"); if (![...l.options].some(y => y.value === v)) l.add(new Option(v, v)); l.value = v; }], ["Cancel"]], {width: 260});
   q(d, "#snAll").onclick = () => d.querySelectorAll("[data-s]").forEach(x => { if (!/^inc|^scale$/.test(x.dataset.s)) x.checked = true; });
   q(d, "#snNone").onclick = () => d.querySelectorAll("[data-s]").forEach(x => { if (!/^inc|^scale$/.test(x.dataset.s)) x.checked = false; });
 }
@@ -45248,7 +45629,7 @@ function applySnap(d) {
   const fine = n("#snFine", 0), step = n("#snNudge", 0), selPx = n("#snSel", 1), snapPx = n("#snTol", 1);
   if (fine !== null) snapOpt.fineM = DL.back(fine) / perM(); if (step !== null) snapOpt.nudgeM = DL.back(step) / perM(); if (selPx !== null) snapOpt.selTol = Math.round(selPx); if (snapPx !== null) snapOpt.snapTol = Math.round(snapPx);
   try { localStorage.setItem(snapKey(), JSON.stringify(snapOpt)); } catch (e) {}
-  $("hint").textContent = "Snap Options applied."; draw();
+  snapScaleViews(); $("hint").textContent = "Snap Options applied."; draw();
 }
 // ---- Drawing constraints: ETABS's Drawing Control Type (its help: Drawing Constraints in ETABS) ----
 // In a plan, once a line has a point, X, Y, D, A, L or S locks part of the next point, as the Drawing Control Type in
@@ -45943,15 +46324,16 @@ const draw3dKinds = ["joint", "column", "beam", "wall", "brace", "floor", "rect"
 const elevKinds = ["joint", "beam", "brace", "floor", "rect", "qbeam", "qfloor", "qbrace"];
 const elevDraws = p => !!p && p.mode === "elev" && !!p.line && program === "etabs";
 function elevPlane(p) { const l = p.line, x = l.dir === "X"; return {name: "Elevation " + l.label, normal: x ? [1, 0, 0] : [0, 1, 0], points: [x ? [l.at, 0, 0] : [0, l.at, 0]]}; }
-function elevSnap(p, x, y) {
-  const was = hm.wp; let s; hm.wp = ""; try { s = snap3d(p, x, y, wpOnly(p)); } finally { hm.wp = was; }
+function elevSnap(p, x, y) { return snapCycled(p, x, y, () => elevFind(p, x, y)); }
+function elevFind(p, x, y) {
+  const was = hm.wp; let s; hm.wp = ""; try { s = spaceFind(p, x, y, wpOnly(p)); } finally { hm.wp = was; }
   if (s) return s;
   // Away from grid crossings and joints, as Snap Options says (Line Ends and Midpoints, then Lines and Frames): the
   // midpoint of a story line's span, else a point on a story line, so a brace can end at mid-span.
   const g = elevGrid(p), M = p.M, tolPx = Math.max(2, +snapOpt.snapTol || 12), raw = M.back(x, y), name = z => (stories.find(v => v.elevation === z) || {}).name || "";
   let best = null, bd = tolPx;
   if (snapOpt.ends) for (const z of g.levels) for (let i = 0; i + 1 < g.along.length; i++) {
-    const q = g.at((g.along[i] + g.along[i + 1]) / 2, z), t = M.to(q), d = Math.hypot(t[0] - x, t[1] - y); if (d < bd) { bd = d; best = q; }
+    const q = g.at((g.along[i] + g.along[i + 1]) / 2, z), t = M.to(q), d = Math.hypot(t[0] - x, t[1] - y); if (d < bd && snapFree({q, what: ""})) { bd = d; best = q; }
   }
   if (best) return {q: best.map(wpRound), what: "midpoint, " + name(best[2]), story: name(best[2])};
   if (!snapOpt.lines) return null;
@@ -46024,7 +46406,8 @@ function onWorkPlane(w, q, tol) {
 }
 // The point under the pointer (14 px): the nearest on screen, the nearer one to the eye when two overlap. "only" keeps
 // the candidates a view can show (a plan's story, an elevation's grid line).
-function snap3d(p, x, y, only) {
+function snap3d(p, x, y, only) { return snapCycled(p, x, y, () => spaceFind(p, x, y, only)); }
+function spaceFind(p, x, y, only) {
   const M = p.M; if (!M || !grids.X.length || !grids.Y.length) return null;
   const w = wpOf(hm.wp), tol = Math.max(1e-6, size * 1e-6), cand = [], tolPx = Math.max(2, +snapOpt.snapTol || 12);
   const xs = grids.X.map(g => g.at), ys = grids.Y.map(g => g.at), X0 = Math.min(...xs), X1 = Math.max(...xs), Y0 = Math.min(...ys), Y1 = Math.max(...ys);
@@ -46040,11 +46423,12 @@ function snap3d(p, x, y, only) {
     }
   }
   if (snapOpt.joints) for (const pt of points) cand.push({q: [pt[1], pt[2], pt[3]], what: "Joint", kind: "joint"});
+  if (snapOpt.mesh) for (const u of edx.umesh) if (u.area && p.vis && p.vis[u.area.id]) for (const q of u.pts) cand.push({q: q.slice(0, 3), what: "User Mesh Joint", kind: "mesh"});
   if (hm.chain.length && hm.chain[0].length === 3) cand.push({q: hm.chain[0], what: "First Point", kind: "first"});
   const ok = q => onWorkPlane(w, q, tol * 10) && (!only || only(q));
   let best = null, bd = tolPx;
   for (const c of cand) {
-    if (!ok(c.q)) continue;
+    if (!ok(c.q) || !snapFree(c)) continue;
     const s = M.to(c.q); if (!s[3]) continue;
     const d = Math.hypot(s[0] - x, s[1] - y);
     if (d < bd - 0.5 || (best && Math.abs(d - bd) <= 0.5 && s[2] < best.depth)) { bd = Math.min(bd, d); best = {...c, depth: s[2]}; }
@@ -46076,7 +46460,7 @@ function snapLevels(p, x, y, ok, tolPx) {
   const xs = grids.X.map(g => g.at).sort((a, b) => a - b), ys = grids.Y.map(g => g.at).sort((a, b) => a - b);
   const scr = q => { const s = M.to(q); return s[3] ? Math.hypot(s[0] - x, s[1] - y) : Infinity; };
   const segPx = sg => { const a = M.to(sg.a), b = M.to(sg.b); return a[3] && b[3] ? segDist(x, y, a, b) : Infinity; };
-  const nearest = list => { let best = null, bd = tolPx; for (const c of list) { const d = scr(c.q); if (d < bd) { bd = d; best = c; } } return best; };
+  const nearest = list => { let best = null, bd = tolPx; for (const c of list) { const d = scr(c.q); if (d < bd && snapFree(c)) { bd = d; best = c; } } return best; };
   // The point of a line nearest the pointer on the screen, found along the line itself (the view may be in perspective).
   const along = sg => { let lo = 0, hi = 1; for (let i = 0; i < 40; i++) { const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3; if (scr(at(sg.a, sg.b, m1)) < scr(at(sg.a, sg.b, m2))) hi = m2; else lo = m1; } return at(sg.a, sg.b, (lo + hi) / 2); };
   const segs = levelSegs(p).filter(sg => ok(sg.a) && ok(sg.b)), near = segs.filter(sg => segPx(sg) <= tolPx * 2);
@@ -47294,6 +47678,19 @@ function modelerStart() {
   hmDefs().then(() => { if (hm.state && hm.state.choose_program) hmChooseProgram(); else workspaceLoad(); }); // a file given at the start: its windows as saved
   setInterval(hmPendingOpen, 1000);
 }
+// A fault in this page's own script stopped a click without a word before (Ahmed 2026-12-31: crash reports in plain
+// words). It is said in the status bar, and kept in CSI ProMax's errors.txt with where it happened. The same fault once,
+// five at most: a fault in the drawing would repeat with every frame.
+const pageFaults = new Set();
+function pageFault(what, where) {
+  what = String(what || "").replace(/^Uncaught (\(in promise\) )?/, "").slice(0, 300);
+  if (!what || /ResizeObserver loop|^Script error\.?$|AbortError/.test(what) || pageFaults.has(what) || pageFaults.size >= 5) return;
+  pageFaults.add(what);
+  const h = $("hint"); if (h) h.textContent = "The last step did not finish because of a fault in this window (" + what + "). The model is kept. Close the form if one is open and try again; Help > Report a bug sends the details.";
+  if (window.cpmLive) fetch("page-error", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify({what, where: String(where || "")})}).catch(() => {});
+}
+addEventListener("error", e => { if (e.message) pageFault(e.message, (e.error && e.error.stack) || e.filename + ":" + e.lineno); });
+addEventListener("unhandledrejection", e => { const r = e.reason; pageFault(r && r.message || r, r && r.stack); });
 let started = false;
 function start() {
   if (started) return; started = true;

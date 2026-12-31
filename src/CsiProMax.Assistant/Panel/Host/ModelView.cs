@@ -28,7 +28,7 @@ internal static class ModelView
     /// so the two never change the model at once.
     /// </summary>
     internal static Task<(byte[] Body, string ContentType)?> PostAsync(string path, byte[] body) =>
-        path == "chat" ? ChatAsync(body) : path == "edit" ? EditAsync(body) : path == "check" ? CheckAsync(body) : path == "run" ? RunAsync(body) : path == "app" ? AppAsync(body) : path == "pick" ? PickAsync(body) : path == "capture" ? CaptureAsync(body) : Task.FromResult<(byte[] Body, string ContentType)?>(null);
+        path == "chat" ? ChatAsync(body) : path == "edit" ? EditAsync(body) : path == "check" ? CheckAsync(body) : path == "run" ? RunAsync(body) : path == "app" ? AppAsync(body) : path == "pick" ? PickAsync(body) : path == "capture" ? CaptureAsync(body) : path == "page-error" ? Task.FromResult<(byte[] Body, string ContentType)?>(PageError(body)) : Task.FromResult<(byte[] Body, string ContentType)?>(null);
 
     /// <summary>
     /// CSI ProMax Engine's Analyze > Run (EngineRun): the Run form's {"analyse","kinds","selected"} (or {"design":bool}) starts it, on the window's thread for the model;
@@ -130,7 +130,13 @@ internal static class ModelView
         var dispatcher = App.Dispatcher;
         using var request = System.Text.Json.JsonDocument.Parse(body);
         var element = request.RootElement.Clone();
-        var answer = await dispatcher.InvokeAsync(app => HandModel.Handle(app.Link, element)).ConfigureAwait(false);
+        var tool = element.ValueKind == System.Text.Json.JsonValueKind.Object && element.TryGetProperty("tool", out var tv) && tv.ValueKind == System.Text.Json.JsonValueKind.String ? tv.GetString() : null;
+        var answer = await dispatcher.InvokeAsync(app =>
+        {
+            CrashNotes.Doing = CrashNotes.Words(tool); // what a crash report says the window was doing
+            try { return HandModel.Handle(app.Link, element); }
+            finally { CrashNotes.Doing = ""; }
+        }).ConfigureAwait(false);
         // An edit unlocks the model: a run's pack of it is removed at once (EngineRun.Changed does nothing when it did not change).
         if (await dispatcher.InvokeAsync(app => app.Link as OfflineEtabs).ConfigureAwait(false) is { } edited) _ = Task.Run(() => EngineRun.Changed(edited));
         return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
@@ -207,6 +213,17 @@ internal static class ModelView
             }
             catch (InvalidOperationException ex) { answer = new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
         return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
+    }
+
+    /// <summary>A fault in the page's own script, kept in errors.txt with CSI ProMax's other errors: {"what","where"}.</summary>
+    private static (byte[] Body, string ContentType) PageError(byte[] body)
+    {
+        string what = "", where = "";
+        try { var j = JsonNode.Parse(body); what = j?["what"]?.GetValue<string>() ?? ""; where = j?["where"]?.GetValue<string>() ?? ""; }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or FormatException) { }
+        static string Cut(string s, int n) => s.Length > n ? s[..n] : s;
+        if (what.Length > 0) Assistant.Program.NoteFrom("the Engine's page", new InvalidOperationException(Cut(what, 500) + "\n" + Cut(where, 3000)));
+        return ("{\"ok\":true}"u8.ToArray(), "application/json");
     }
 
     private static Task<(byte[] Body, string ContentType)?> AppAsync(byte[] body)

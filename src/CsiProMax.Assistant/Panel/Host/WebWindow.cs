@@ -140,7 +140,8 @@ internal sealed class WebPane : Border, IDisposable
     private readonly string _address;
     private readonly WebPages.Kind _kind;
     private readonly WebView2 _web = new();
-    private int _restarts;
+    private readonly PageFailures _failures = new();
+    private bool _said, _left; // the page is loaded again after a failure and says so; it was left and the user told
     private CoreWebView2Environment? _environment; // the browser the page runs in, shared by its panels' windows
 
     /// <summary>The page could not be drawn here (it was opened outside instead).</summary>
@@ -249,6 +250,9 @@ internal sealed class WebPane : Border, IDisposable
         core.NavigationCompleted += (_, n) =>
         {
             if (n.IsSuccess) WebPages.NoteShown(_address, _kind);
+            if (!n.IsSuccess || !_said) return;
+            _said = false;
+            _ = core.ExecuteScriptAsync("setTimeout(()=>{const h=document.getElementById('hint');if(h)h.textContent='This view stopped answering and was loaded again. The model and its changes are kept.'},1500)");
         };
         core.NewWindowRequested += (_, n) =>
         {
@@ -265,10 +269,20 @@ internal sealed class WebPane : Border, IDisposable
         };
         core.ProcessFailed += (_, f) =>
         {
-            // The page's drawing process ended or hung: load it again, a few times at most, and say so in the notes.
+            // The page's drawing process ended, or does not answer. The model is in CSI ProMax and not in the page, so the
+            // page is loaded again and says so (PageFailures: a busy page is given time first).
             CsiProMax.Assistant.Program.NoteFrom("web window", new InvalidOperationException($"WebView2 {f.ProcessFailedKind} ({f.Reason}) on {_address}"));
-            if (_restarts++ >= 3) return;
-            Reload();
+            switch (_failures.Decide(f.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive, DateTime.UtcNow))
+            {
+                case PageFailures.Act.Reload: _said = true; Reload(); break;
+                case PageFailures.Act.Leave:
+                    if (_left) return;
+                    _left = true;
+                    CsiProMax.ETABS.TaskDialog.Show("CSI ProMax", "This view stopped working " + PageFailures.Most + " times in the last ten minutes, so it is not loaded again by itself.\n\n" +
+                        "Your model is not lost: it is kept outside the view" + (_kind == WebPages.Kind.ModelerView ? ", and its changes are autosaved every minute" : "") + ".\n\n" +
+                        "Close the window and open it again. If it goes on, the graphics driver may need an update.");
+                    break;
+            }
         };
         core.Navigate(_address);
     }

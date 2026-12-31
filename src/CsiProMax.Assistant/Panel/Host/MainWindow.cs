@@ -94,13 +94,16 @@ internal sealed class MainWindow : Window
         {
             AutoSave.Start(offline);
             var offered = false;
-            ContentRendered += (_, _) => { if (offered) return; offered = true; AutoSave.Offer(offline); };
+            ContentRendered += (_, _) => { if (offered) return; offered = true; AutoSave.Offer(offline, Crashed); };
             Closed += (_, _) => AutoSave.Stop(offline);
         }
         SourceInitialized += (_, _) => Handle = new WindowInteropHelper(this).Handle;
         Closing += (_, _) => Remember();
         Closed += (_, _) => { Handle = IntPtr.Zero; _open = null; };
     }
+
+    /// <summary>How the Engine's last window ended, when it did not close as it should (CrashNotes; set at the start).</summary>
+    internal static CrashNotes.Ended? Crashed { get; set; }
 
     private void ShowName(string? model) =>
         Title = WindowPlace.TitleFor(CsiProMax.App.Product, Update.Updater.CurrentText, CsiProMax.App.Modeler || CsiProMax.App.Demo ? null : Csi.Name, model);
@@ -341,6 +344,11 @@ internal sealed class MainWindow : Window
         var help = Top("_Help");
         Add(help, "_Report a bug…", () => { if (CsiProMax.App.Etabs is { } etabs) Bugs.BugReport.Command(etabs); });
         Add(help, "Open the _Bugs folder", () => Bugs.BugReport.OpenFolder());
+        Add(help, "Open the crash reports and saved _copies", () =>
+        {
+            Directory.CreateDirectory(CrashNotes.Folder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(CrashNotes.Folder) { UseShellExecute = true })?.Dispose();
+        });
         if (CsiProMax.AiMode.On) Add(help, "_Export chats and bugs", ExportChatsAndBugs);
         Add(help, "Open _folders…", () => UserFoldersWindow.Open());
         Add(help, "Self _test", RunSelfTest);
