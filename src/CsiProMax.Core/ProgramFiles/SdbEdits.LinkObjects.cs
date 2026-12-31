@@ -180,9 +180,6 @@ public sealed partial class SdbEdits
         var links = List("Links");
         var l = Find(links, 0, name, "link", "S_NLLINKOBJECTS", 3);
         var place = links.IndexOf(l) + 1;
-        // A group keeps its links by place in a list no save has shown.
-        if ((root.Field("Groups")?.Items ?? []).Where(g => g.Items is { Count: > 28 }).FirstOrDefault(g => g.Items!.Skip(22).Take(7).Any(k => k.Items is [_, { Items: { Count: > 0 } held }] && (place < links.Count || held.Exists(v => v.Number == place)))) is { } group)
-            throw Refused($"deleting link {name} while group {group.Field("Name")?.Text} has objects of a kind no save shows in a group");
         StagedObjectGoes(6, place, $"link {name}");
         var joints = l.Items![2].Items!.Select(j => j.Number).Where(j => j > 0).Distinct().ToList();
         // A one-joint link is listed twice at its joint, once in a file of an Engine before 2026-12-23.
@@ -197,6 +194,7 @@ public sealed partial class SdbEdits
             foreach (var r in root.Field(loads)?.Items ?? []) if (r.Field(field) is { } n && n.Number > place) n.Number--;
         }
         links.RemoveAt(place - 1);
+        GroupsAfter(LinkObject, place);
         FoundationsAfter(LinkObject, place);
         foreach (var p in points)
             for (var k = 0; k < (p.Items![JTypes].Items?.Count ?? 0); k++)

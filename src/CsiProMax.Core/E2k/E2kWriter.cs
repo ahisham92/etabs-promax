@@ -43,7 +43,7 @@ public static class E2kWriter
         // ETABS 23 cannot read a group's colour line ("Error reading line 348. Line Ignored. GROUP "CPM-G" COLOR "Blue"",
         // a box that waits for OK on every open, 2026-11-26): its own export writes GROUP "name" alone. The model keeps the colour.
         passthrough = passthrough.Select(r => r.Heading != GroupDefs.Heading ? r
-            : new RawSection { Heading = r.Heading, After = r.After, Lines = r.Lines.Select(l => Tokenize(l) is { Count: >= 3 } t && t[0] == "GROUP" && t[2] == "COLOR" ? "  GROUP " + t[1] : l).ToList() }).ToList();
+            : new RawSection { Heading = r.Heading, After = r.After, Lines = r.Lines.Where(l => !GroupDefs.IsOther(l)).Select(l => Tokenize(l) is { Count: >= 3 } t && t[0] == "GROUP" && t[2] == "COLOR" ? "  GROUP " + t[1] : l).ToList() }).ToList();
         // ETABS 23.2 writes its internal live load reduction pattern and case into a named table set
         // (DBTABLESETLOADPATTERN "Test" "~LLRF") but cannot read them back: "Error reading line 250. Line Ignored.", a box
         // on every open (Verification example KBC 2009 Ex002, 0.4.70 full test). They name nothing the model defines.

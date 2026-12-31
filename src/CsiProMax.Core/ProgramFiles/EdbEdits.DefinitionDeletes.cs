@@ -364,7 +364,7 @@ public sealed partial class EdbEdits
                     foreach (var load in fi[k].Items ?? []) yield return load;
         foreach (var a in ItemsAt(ObjectsSection, ShellList))
             if (a.Items is { } ai)
-                foreach (var k in new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads })
+                foreach (var k in ShellLoadLists)
                     if (ai.Count > ShellField(a, k)) foreach (var load in ai[ShellField(a, k)].Items ?? []) yield return load;
     }
 
@@ -378,7 +378,7 @@ public sealed partial class EdbEdits
         if (at == 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
         var lists = new List<Value>();
         foreach (var f in ItemsAt(ObjectsSection, FrameList)) if (f.Items is { } fi && f.Format == FrameFormat) lists.AddRange(LoadListsAt(f).Select(k => fi[k]));
-        foreach (var a in ItemsAt(ObjectsSection, ShellList)) if (a.Items is { } ai) lists.AddRange(new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads }.Select(k => ai[ShellField(a, k)]));
+        foreach (var a in ItemsAt(ObjectsSection, ShellList)) if (a.Items is { } ai) lists.AddRange(ShellLoadLists.Select(k => ai[ShellField(a, k)]));
         foreach (var j in ItemsAt(ObjectsSection, JointList)) if (j.Items is { Count: > JTemperatures } ji) lists.AddRange([ji[JForces], ji[JDisplacements], ji[JTemperatures]]);
         foreach (var list in lists)
         {

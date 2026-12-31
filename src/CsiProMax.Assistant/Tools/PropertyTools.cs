@@ -670,7 +670,7 @@ public static class PropertyTools
         if (a.ValueKind == JsonValueKind.Object && a.TryGetProperty("objects", out _) && a.Text("kind", "") is { Length: > 0 } kind)
             o["objects"] = new JsonArray(a.Texts("objects").Select(n => (JsonNode)new JsonObject
             {
-                ["object"] = n, ["kind"] = kind,
+                ["object"] = n, ["kind"] = kind, ["groups"] = GroupsOf(m, kind.ToUpperInvariant(), n, ""),
                 ["tables"] = new JsonObject(SapOtherObjects.RowsOf(m, kind, n).Select(t => KeyValuePair.Create(t.Key, (JsonNode?)new JsonArray(t.Value.Select(r => (JsonNode)new JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value)))).ToArray())))),
             }).ToArray());
         return o;

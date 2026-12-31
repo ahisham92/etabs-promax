@@ -170,9 +170,6 @@ public sealed partial class SdbEdits
         var solids = List("Solids");
         var s = Find(solids, 0, name, "solid", "S_SOLIDOBJECTS", 3);
         var place = solids.IndexOf(s) + 1;
-        // A group keeps its solids by place in a list no save has shown.
-        if ((root.Field("Groups")?.Items ?? []).Where(g => g.Items is { Count: > 28 }).FirstOrDefault(g => g.Items!.Skip(22).Take(7).Any(k => k.Items is [_, { Items: { Count: > 0 } held }] && (place < solids.Count || held.Exists(v => v.Number == place)))) is { } group)
-            throw Refused($"deleting solid {name} while group {group.Field("Name")?.Text} has objects of a kind no save shows in a group");
         StagedObjectGoes(5, place, $"solid {name}");
         if ((root.Field("SolidSprings")?.Items ?? []).Any(r => r.Field("Solid")?.Number == place)) SetSolidSprings(name, []);
         var joints = (s.Field("Joints")!.Items ?? throw NoTemplate("a solid's joints")).Select(j => j.Number).Distinct().ToList();
@@ -181,6 +178,7 @@ public sealed partial class SdbEdits
             && !(root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == j)).ToList();
         foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), SolidObject, place);
         solids.RemoveAt(place - 1);
+        GroupsAfter(SolidObject, place);
         foreach (var p in points)
             for (var k = 0; k < (p.Items![JTypes].Items?.Count ?? 0); k++)
                 if (p.Items[JTypes].Items![k].Number == SolidObject && p.Items[JObjects].Items![k].Number > place) p.Items[JObjects].Items![k].Number--;
