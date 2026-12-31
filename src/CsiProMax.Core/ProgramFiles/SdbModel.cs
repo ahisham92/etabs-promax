@@ -706,8 +706,8 @@ public static class SdbModel
                 Number(row, shell, e, "CotTheta", 44);
                 Code(row, shell, e, "AddTenForce", 52, NoYes);
             }
-            // ACI 350-20 shells: the design's time history choice is in the preferences' own record, the rest in the code's (DS13, 2026-12-24).
-            if (model.Field("ConcreteShellPreferences") is { } shells && shells.Field("Code")?.Text == "ACI 350-20" && model.Field("ConcreteShellACI") is { Format: 1, Items: [{ Kind: Kind.Raw, Bytes.Length: 28 }] } aci)
+            // ACI 350-20 shells: the design's time history choice is in the preferences' own record, the rest in the code's (DS13, 2026-12-24), before its list of design requests.
+            if (model.Field("ConcreteShellPreferences") is { } shells && shells.Field("Code")?.Text == "ACI 350-20" && model.Field("ConcreteShellACI") is { Format: 1, Items: [{ Kind: Kind.Raw, Bytes.Length: 24 }, ..] } aci)
             {
                 var row = Row("PREFERENCES - CONCRETE SHELL DESIGN - ACI 350-20");
                 var main = shells.Items!.FindLastIndex(v => v.Kind == Kind.Raw);

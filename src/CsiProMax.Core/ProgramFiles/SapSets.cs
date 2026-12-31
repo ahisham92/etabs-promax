@@ -22,7 +22,10 @@ static class SapSets
         "NAMED SETS - RESPONSE SPECTRUM 3 - DAMPING", "NAMED SETS - RESPONSE SPECTRUM 4 - USER FREQ/PERIODS");
     /// <summary>Which load cases a Run runs (Analyze > Set Load Cases to Run > Save Named Set), one row a case; the first also has the analysis window's two options (form save of 2026-12-31).</summary>
     public static readonly Kind Runs = new("RunSets", "RUNANALYSISNAMEDSETARRAY", "RANamedSet", "run analysis named set", "NAMED SETS - RUN ANALYSIS");
-    public static readonly Kind[] Kinds = [Prints, Traces, Spectra, Runs, .. SapPushover.Kinds];
+    /// <summary>The pushover curves to show (Define > Named Sets > Pushover Named Sets): a nonlinear static case and a pushover parameter set. After the parameter sets, whose places it holds (NPQ15, 2026-12-31).
+    /// Until then a model that had one did not open.</summary>
+    public static readonly Kind Pushes = new("PushoverSets", "PONAMEDSETARRAY", "PONamedSet", "pushover named set", "NAMED SETS - PUSHOVER");
+    public static readonly Kind[] Kinds = [Prints, Traces, Spectra, Runs, .. SapPushover.Kinds, Pushes];
 
     /// <summary>The list a kind's records are in: the pushover ones stand in the hinge block.</summary>
     public static Value? ListOf(Value root, Kind kind) => root.Field(SapPushover.Is(kind) ? "BR" : "InDBZeroFormat")?.Field(kind.List);
@@ -90,6 +93,12 @@ static class SapSets
             {
                 var set = new Set(kind, g.Key, [.. g.Select(r => (r.Table, Full(kind, r.Table, r.Row)))]);
                 if (g.Key.Length == 0 || kind != Runs && g.Count(r => r.Table == 0) != 1 || !Fits(set, names)) continue;
+                // A pushover curve needs its parameter set in the file: one kept beside it is not there.
+                if (kind == Pushes)
+                {
+                    if (sets.Find(s => s.Kind == SapPushover.KindOf(At(set.General, "PlotType")) && s.Name.Equals(At(set.General, "ParamName"), StringComparison.OrdinalIgnoreCase)) is not { } own) continue;
+                    (set.General["PlotType"], set.General["ParamName"]) = (SapPushover.Now(At(set.General, "PlotType")), own.Name);
+                }
                 // SAP2000 says the window's options on the first case's row alone.
                 if (kind == Runs)
                     for (var i = 0; i < set.Rows.Count; i++)
@@ -106,7 +115,7 @@ static class SapSets
     static Dictionary<string, string> Full(Kind kind, int table, Dictionary<string, string> given)
     {
         var r = new Dictionary<string, string>(given, StringComparer.OrdinalIgnoreCase);
-        if (SapPushover.Is(kind) || kind == Runs) return r;
+        if (SapPushover.Is(kind) || kind == Runs || kind == Pushes) return r;
         void Usual(string field, string value) { if (At(r, field).Length == 0) r[field] = value; }
         if (table == 0)
         {
@@ -136,6 +145,7 @@ static class SapSets
         // Only the two options of the save are known: always shown, and the messages only if there are errors.
         if (set.Kind == Runs)
             return set.Rows.All(r => Case(r.Row, "LoadCase") && At(r.Row, "Action").ToUpperInvariant() is "RUN" or "DO NOT RUN" && At(r.Row, "MonitorOpt") is "" or "Always Show" && At(r.Row, "ShowMsgOpt") is "" or "Only if Errors");
+        if (set.Kind == Pushes) return names("LOAD CASE DEFINITIONS", "Case@NonStatic").Contains(At(g, "Case")) && SapPushover.PlotNumber(At(g, "PlotType")) is not null;
         bool Function(string name) => names("FUNCTION - PLOT FUNCTIONS", "PlotFunc").Contains(name);
         if (set.Kind == Prints)
             return Known([.. PrintChoices, Sort], g) && int.TryParse(At(g, "ModeStart"), out _) && (At(g, "ModeEnd").Equals("All", StringComparison.OrdinalIgnoreCase) || int.TryParse(At(g, "ModeEnd"), out _))
@@ -184,6 +194,15 @@ static class SapSets
             return ok ? set : null;
         }
         var g = Add(0);
+        if (kind == Pushes)
+        {
+            Put(g, "Case", Name("LoadCases", v.Field("Case")!.Number));
+            if (SapPushover.OfNumber(v.Field("Kind")!.Number) is not { } plot || v.Items![^1].Number != 1) return null;
+            g["PlotType"] = plot.Word;
+            var all = ListOf(root, plot.Kind)?.Items ?? [];
+            Put(g, "ParamName", v.Field("Param")!.Number is var at && at >= 1 && at <= all.Count ? all[(int)at - 1].Field("Name")!.Text : null);
+            return ok ? set : null;
+        }
         if (kind == Prints)
         {
             var b = v.Items![^1].Bytes;
@@ -341,7 +360,17 @@ public sealed partial class SdbEdits
         {
             var own = had.Find(x => x.Field("Name")!.Text == set.Name);
             var v = own ?? Blank(kind.Class, kind.Format);
-            if (SapPushover.Is(kind)) SapPushover.Write(set, v, own is null, TwoFeet / 0.6096, name => PlaceOf(List("Functions"), name, "function"), c => Blank(c, 1));
+            if (kind == SapSets.Pushes)
+            {
+                var g = set.General;
+                v.Items![0].Number = 1;
+                SetText(v.Field("Name")!, set.Name);
+                v.Field("Case")!.Number = Place("LoadCases", g["Case"]);
+                v.Field("Kind")!.Number = SapPushover.PlotNumber(g["PlotType"])!.Value;
+                v.Field("Param")!.Number = PlaceOf(SapSets.ListOf(root, SapPushover.KindOf(g["PlotType"])!)?.Items ?? [], g["ParamName"], "pushover parameter set");
+                v.Items[^1].Number = 1;
+            }
+            else if (SapPushover.Is(kind)) SapPushover.Write(set, v, own is null, TwoFeet / 0.6096, name => PlaceOf(List("Functions"), name, "function"), c => Blank(c, 1));
             else SapSets.Write(set, v, Place, c => Blank(c, 1));
             records.Add(v);
         }
