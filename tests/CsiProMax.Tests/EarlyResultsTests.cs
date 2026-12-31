@@ -137,6 +137,11 @@ static partial class SolvedResultsTests
         {
             var tables = File.ReadAllText(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/story-tables-m5.txt")).Replace("\r", "").Split("== ", StringSplitOptions.RemoveEmptyEntries).Select(p => p.TrimEnd('\n').Split('\n')).ToDictionary(l => l[0], l => l[1..]);
             StoryTables(Path.Combine(folder, "m5.EDB"), ["Dead", "Live", "PX", "Modal"], [("Story2", 6), ("Story1", 3), ("Base", 0)], tables, '\t', masses: false, ("Dead", 1.2), ("Live", 1.6), ("PX", 1));
+            // A base that is not at 0 (the large building's is at -10.35): ETABS takes the moments about it, and says its level.
+            IReadOnlyList<string[]> Base(double z) => EarlyTables.Make(Path.Combine(folder, "m5.EDB"), CsiProgram.Etabs, ["PX", "Modal"], 0.001, 0.001, [("Base", z)], ritz: new HashSet<string> { "Modal" }).First(t => t.Name == "Base Reactions").Data.Rows;
+            static double V(string v) => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var (at, low) in Base(0).Zip(Base(-10)))
+                Check(Math.Abs(V(low[7]) - (V(at[7]) - 10 * V(at[5]))) < 2e-3 && Math.Abs(V(low[8]) - (V(at[8]) + 10 * V(at[4]))) < 2e-3 && low[9] == at[9] && low[12] == "-10" && low[1] == (low[0] == "Modal" ? "LinModRitz" : "LinStatic"), string.Join(" ", at) + " / " + string.Join(" ", low));
         }));
 
         yield return ("results before the program answers: the same tables of every small model we have ETABS's files and tables of (CPM_STORY_CAPTURE)", () =>

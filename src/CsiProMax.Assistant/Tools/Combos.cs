@@ -351,7 +351,8 @@ public static class Combos
             if (other is null) continue;
             double diff = 0, scale = 0;
             // The direction of the largest value says nothing where the largest and smallest are the same but for rounding (a
-            // composite wall's slab, 2026-12-30: 88.8 degrees apart, every force the same): there it is not held against the Engine.
+            // composite wall's slab, 2026-12-30: 88.8 degrees apart, every force the same): there it is not held against the Engine. Nor
+            // where these forces are nothing but rounding beside the rest (a slab's in its own plane, 1E-12 kN/m, 2026-12-31).
             double[]? ends = null, others = null;
             var least = 0.0;
             if (name.Contains("Angle", StringComparison.Ordinal))
@@ -359,6 +360,7 @@ public static class Combos
                 ends = program.Numbers.FirstOrDefault(n => n.Name == name.Replace("Angle", "Max", StringComparison.Ordinal)).Values;
                 others = program.Numbers.FirstOrDefault(n => n.Name == name.Replace("Angle", "Min", StringComparison.Ordinal)).Values;
                 if (ends is not null) least = 1e-6 * common.Select(k => Math.Max(Math.Abs(ends[b[k]]), others is null ? 0 : Math.Abs(others[b[k]]))).DefaultIfEmpty(0).Max();
+                least = Math.Max(least, 1e-9 * program.Numbers.Where(n => !IsKeyNumber(n.Name) && !n.Name.Contains("Angle", StringComparison.Ordinal)).SelectMany(n => n.Values).Select(Math.Abs).DefaultIfEmpty(0).Max());
             }
             foreach (var k in common)
             {

@@ -5,7 +5,7 @@ namespace CsiProMax.Assistant.Tools;
 
 /// <summary>
 /// The whole building's first tables made from the result files alone, for the results shown before the program answers
-/// (<see cref="EarlyResults"/>): the base reactions (every joint's reaction, and its moment about the origin), the modes'
+/// (<see cref="EarlyResults"/>): the base reactions (every joint's reaction, and its moment about the origin at the base's level), the modes'
 /// periods and participating masses (the program's own numbers, which it keeps in those files) and each story's
 /// largest drift. Every one is said to be not proven yet, and the program's own table takes its place when it is read.
 ///
@@ -13,6 +13,9 @@ namespace CsiProMax.Assistant.Tools;
 /// results without PC"): the base reactions, periods and masses are the same to the last digit written, and so is each
 /// drift ETABS lists, in the direction it lists it. A drift of nothing but rounding, which ETABS lists now and then as 0, is left out.
 /// Spectra, several steps and nonlinear cases are left to the program.
+///
+/// The large building of the same night: the periods and masses are ETABS's, its story drifts are not (524 of 1,217 rows, where ETABS
+/// takes a joint this does not), so <see cref="EarlyResults"/> does not show those before ETABS's own.
 /// </summary>
 internal static class EarlyTables
 {
@@ -23,7 +26,8 @@ internal static class EarlyTables
     /// <param name="stories">Each story's name and level, from the top down, in the units shown, with the base last; empty when the program has none.</param>
     /// <param name="label">A joint's label from where it stands in plan, in the units shown.</param>
     /// <param name="combos">The model's combinations, for the story drifts of those that only add load cases.</param>
-    internal static List<(string Name, TableData Data)> Make(string edb, CsiProgram program, IReadOnlyList<string> cases, double force, double length, IReadOnlyList<(string Name, double Z)> stories, Func<double, double, string?>? label = null, IReadOnlyDictionary<string, Combos.Def>? combos = null)
+    /// <param name="ritz">The modal cases with Ritz vectors, which ETABS names so.</param>
+    internal static List<(string Name, TableData Data)> Make(string edb, CsiProgram program, IReadOnlyList<string> cases, double force, double length, IReadOnlyList<(string Name, double Z)> stories, Func<double, double, string?>? label = null, IReadOnlyDictionary<string, Combos.Def>? combos = null, IReadOnlySet<string>? ritz = null)
     {
         var tables = new List<(string, TableData)>();
         using var y = YJointResults.Open(edb, out _);
@@ -35,8 +39,11 @@ internal static class EarlyTables
         var known = called.Keys.ToList();
         var linear = known.Where(c => c.Kind is EtabsY.CaseKind.LinearStatic or EtabsY.CaseKind.LinearMultiStep or EtabsY.CaseKind.Modal).ToList();
         string F(double v) => (Math.Abs(v) < 5e-5 ? 0 : Math.Round(v, 4)).ToString("G10", CultureInfo.InvariantCulture);
-        string Type(EtabsY.YCase c) => c.Kind switch { EtabsY.CaseKind.Modal => sap ? "LinModal" : "LinModEigen", EtabsY.CaseKind.LinearMultiStep => "LinMSStat", _ => "LinStatic" };
+        string Type(EtabsY.YCase c) => c.Kind switch { EtabsY.CaseKind.Modal => sap ? "LinModal" : ritz?.Contains(called[c]) == true ? "LinModRitz" : "LinModEigen", EtabsY.CaseKind.LinearMultiStep => "LinMSStat", _ => "LinStatic" };
 
+        // ETABS takes the moments about the base's level (the large building of 2026-12-30, whose base is at -10.35), SAP2000 about the origin
+        var level = sap || stories.Count == 0 ? 0 : stories[^1].Z;
+        var z = Math.Round(level, 5).ToString("G10", CultureInfo.InvariantCulture);
         var reactions = new List<string[]>();
         foreach (var c in linear)
         {
@@ -45,14 +52,15 @@ internal static class EarlyTables
             {
                 if (y.GetBaseReaction(c, s) is not { } r) { max = null; break; }
                 for (var k = 0; k < 6; k++) r[k] *= k < 3 ? force : force * length;
+                (r[3], r[4]) = (r[3] + level * r[1], r[4] - level * r[0]);
                 if (c.Kind == EtabsY.CaseKind.LinearMultiStep)
                 {
                     max = max is null ? r : max.Zip(r, Math.Max).ToArray();
                     min = min is null ? r : min.Zip(r, Math.Min).ToArray();
                 }
-                else reactions.Add([called[c], Type(c), c.Kind == EtabsY.CaseKind.Modal ? "Mode" : "", c.Kind == EtabsY.CaseKind.Modal ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", .. r.Select(F), "0", "0", "0"]);
+                else reactions.Add([called[c], Type(c), c.Kind == EtabsY.CaseKind.Modal ? "Mode" : "", c.Kind == EtabsY.CaseKind.Modal ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", .. r.Select(F), "0", "0", z]);
             }
-            if (max is not null && min is not null) foreach (var (step, r) in new[] { ("Max", max), ("Min", min) }) reactions.Add([called[c], Type(c), step, "", .. r.Select(F), "0", "0", "0"]);
+            if (max is not null && min is not null) foreach (var (step, r) in new[] { ("Max", max), ("Min", min) }) reactions.Add([called[c], Type(c), step, "", .. r.Select(F), "0", "0", z]);
         }
         if (reactions.Count > 0)
             tables.Add(("Base Reactions", new(sap ? ["OutputCase", "CaseType", "StepType", "StepNum", "GlobalFX", "GlobalFY", "GlobalFZ", "GlobalMX", "GlobalMY", "GlobalMZ", "GlobalX", "GlobalY", "GlobalZ"]

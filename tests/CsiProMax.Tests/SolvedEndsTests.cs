@@ -300,6 +300,9 @@ static class SolvedEndsTests
             static NumericResults.Read Of(double angle, double max, double min) => new() { Rows = 2, Texts = { ("Elm", ["1", "2"]) }, Numbers = { ("FMax", [100.0, max]), ("FMin", [-50.0, min]), ("FAngle", [10.0, angle]) } };
             double Off(double max, double min) => Combos.Compare(Of(1, max, min), Of(89.8, max, min)).First(x => x.Field == "FAngle").Diff;
             Check(Off(1e-9, 0) == 0, "rounding has no direction");
+            // CW2 of 2026-12-31: every in-plane force of the slab is rounding, 1E-12 beside moments of 5
+            static NumericResults.Read Flat(double angle) => new() { Rows = 1, Texts = { ("Elm", ["1"]) }, Numbers = { ("FMax", [3e-12]), ("FMin", [-1e-12]), ("FAngle", [angle]), ("M11", [5.0]) } };
+            Check(Combos.Compare(Flat(1), Flat(89)).First(x => x.Field == "FAngle").Diff == 0, "forces of nothing but rounding have no direction");
             Check(Off(5, 1) > 80, "a force has");
         });
 
