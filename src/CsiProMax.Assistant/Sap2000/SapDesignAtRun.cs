@@ -43,11 +43,13 @@ public static class SapDesignAtRun
                             items.Add(new(table, part == 'P' ? "" : "Frame", part == 'P' ? "" : row.GetValueOrDefault("Frame") ?? "", field, value));
             }
         var own = tables.Where(t => t.Key.StartsWith("MATERIAL PROPERTIES 05", StringComparison.OrdinalIgnoreCase)).ToDictionary(t => t.Key, t => t.Value.Select(r => r.GetValueOrDefault("Material") ?? "").ToList(), StringComparer.OrdinalIgnoreCase);
-        foreach (var k in SapKept.ForTheRun(tables))
+        foreach (var k in SapBracing.InWords(SapKept.ForTheRun(tables), tables))
         {
             if (items.Contains(k) || SapKept.IsTarget(k) || SapKept.IsDesignTarget(k.Table)) continue;
             // Bracing chosen in the Engine's form until 2026-12-30 has ETABS's words; SAP2000's are RelDist and AbsDist.
             if (k.Field == "DistType" && DesignSelections.SapDistance(k.Value) is var word && word != k.Value) { items.Add(k with { Value = word }); continue; }
+            // The one overwrite table SAP2000 names its object otherwise in: AreaName for the concrete shells (K1, SAP2000 26.3, 2026-12-30: two covers not taken).
+            if (k is { Key: "Area", WholeRow: false } && k.Table.StartsWith("OVERWRITES - CONCRETE SHELL DESIGN", StringComparison.OrdinalIgnoreCase)) { items.Add(k with { Key = "AreaName" }); continue; }
             // SAP2000 works these two out itself (its field list has them as not importable): a concrete's code from the code's own table, a soil's
             // option from its points. A code given with no values of its own still needs its row there.
             if (k.Field == "StrainOpt") continue;
@@ -178,6 +180,10 @@ public static class SapDesignAtRun
             // SAP2000 stops in a box of its own after 20 errors, and nobody may be there to answer it (RMEC, 2026-12-30: 3 minutes lost, 60 times one word
             // it did not know). So each word meant for many frames is tried once first, and one it refuses is not sent for the others.
             var send = group.ToList();
+            // Bracing is in the .sdb the Engine wrote (SapBracing, 2026-12-30), so only a row SAP2000 does not have goes in: sent again it could stand there twice.
+            if (group.Key.StartsWith("FRAME DESIGN BRACING", StringComparison.OrdinalIgnoreCase) && Rows(link, table.Key) is { Count: > 0 } there)
+                send = [.. group.GroupBy(i => i.Object).Where(g => Missing(there, [.. g]).Count > 0).SelectMany(g => g)];
+            if (send.Count == 0) continue;
             if (!send[0].WholeRow && send.Select(i => i.Object).Distinct().Count() >= 20 && Words(send) is { Count: > 0 } words && Send(link, table.Key, words) is not null)
                 foreach (var one in words)
                     if (Send(link, table.Key, [one]) is { } no) { why.Add(no); send.RemoveAll(i => i.Field == one.Field && i.Value == one.Value); }

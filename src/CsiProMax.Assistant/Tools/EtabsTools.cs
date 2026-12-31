@@ -221,6 +221,27 @@ public static class EtabsTools
         catch (Exception ex) when (ex is EtabsException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return (0, []); }
     }
 
+    /// <summary>
+    /// The load cases the program holds no finished analysis of, by its own status (a case set not to run); none when it cannot
+    /// say. SAP2000's own model with MODAL set not to run was asked for it by eight calls, and the Run Report named them as
+    /// results that were not read (the PC check of 2026-12-30).
+    /// </summary>
+    internal static HashSet<string> CasesWithoutResults(ICsiLink e)
+    {
+        try
+        {
+            return (HashSet<string>)e.Raw("read the status of the load cases", m =>
+            {
+                int n = 0; string[] names = []; int[] status = [];
+                var off = new HashSet<string>(StringComparer.Ordinal);
+                if (Convert.ToInt32(m.Analyze.GetCaseStatus(ref n, ref names, ref status)) == 0)
+                    for (var i = 0; i < Math.Min(names?.Length ?? 0, status?.Length ?? 0); i++) if (status![i] is 1 or 2 or 3) off.Add(names![i]);
+                return off;
+            })!;
+        }
+        catch (Exception ex) when (ex is EtabsException or InvalidOperationException or NotSupportedException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return []; }
+    }
+
     /// <summary>The lines of the program's analysis log (name.LOG or name.OUT beside the model) that say what went wrong, or where to look.</summary>
     internal static string AnalysisLog(string modelFile)
     {

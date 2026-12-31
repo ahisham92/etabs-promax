@@ -7,12 +7,14 @@ using CsiProMax.Model;
 namespace CsiProMax.Assistant.Tools;
 
 /// <summary>
-/// The joint and member results of a large model shown while the program is still busy after its analysis.
+/// The joint and member results of a large model shown while the program is still busy with its designs after the analysis.
 ///
 /// Why (Ahmed 2026-12-30: "check things for remaining results"): on the large timed run of 2026-12-23 ETABS had every
 /// result file whole at 21:57:58 and wrote "ANALYSIS COMPLETE" in its .LOG, then saved its model for three and a half
 /// minutes more before it answered (22:01:30), and a design ticked in the Run comes after that. The results are worked
-/// out from those files anyway (<see cref="SolvedResults"/>), so they are shown from that moment. Nothing is asked of
+/// out from those files anyway (<see cref="SolvedResults"/>). The Run lets this start only once the program has answered:
+/// read from the moment the .LOG said complete, on the large check of 2026-12-30, ETABS was still writing its .Y files,
+/// answered with an error, and lost its own results. That our reading was the cause is not proven. Nothing is asked of
 /// the program: the load cases, their loads and the units are the model's own, and every value says it is not proven
 /// yet. When the program answers, the Run proves the results as before and shows those instead.
 ///
@@ -203,7 +205,8 @@ internal sealed class EarlyResults : IDisposable
         static (long, long) At(double x, double y) => ((long)Math.Round(x * 1000), (long)Math.Round(y * 1000));
         foreach (var p in model.Model.Points) plan.TryAdd(At(p.X, p.Y), p.Name);
         var defs = Combos.Of(model.Model.Combos);
-        var made = EarlyTables.Make(files, program, model.LoadCases(), times.Force, times.Length, levels, (x, z) => plan.GetValueOrDefault(At(x, z)), defs);
+        var made = EarlyTables.Make(files, program, model.LoadCases(), times.Force, times.Length, levels, (x, z) => plan.GetValueOrDefault(At(x, z)), defs,
+            model.Model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Ritz", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal), EarlyTables.Uprights(model));
         return made.Select(t => t.Name == "Base Reactions" && defs.Count > 0 ? (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name)) : t).ToList();
     }
 

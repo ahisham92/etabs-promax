@@ -1,10 +1,11 @@
+using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
 using CsiProMax.ProgramFiles;
 
 /// <summary>
 /// Frame ends that are let go, held by a spring or stiff over the support, and point loads, worked out from the joints'
-/// movements (Ahmed 2026-12-30: "build literally everything so that we check once"). No analysed file with one has been
-/// seen, so these hold the element to statics, to its closed forms and to what ETABS 23.2 lists for a pinned beam.
+/// movements (Ahmed 2026-12-30: "build literally everything so that we check once"). They hold the element to
+/// statics, to its closed forms, to what ETABS 23.2 lists for a pinned beam, and to its analysed model with every kind of end.
 /// </summary>
 static class SolvedEndsTests
 {
@@ -187,24 +188,216 @@ static class SolvedEndsTests
             var folder = Path.Combine(Path.GetTempPath(), "cpm-ends-" + Guid.NewGuid().ToString("N")[..8]);
             try
             {
-                System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-safe-thick.zip"), folder);
-                // the line load on a beam (Ehab's model, Live) under another tag: its values as point loads
-                var file = Path.Combine(folder, "thick.Y_");
-                var b = File.ReadAllBytes(file);
-                byte[] had = [.. BitConverter.GetBytes(6007)];
-                var changed = 0;
-                for (int at = 0, i; (i = b.AsSpan(at).IndexOf(had)) >= 0; at += i + 1)
-                    if (BitConverter.ToInt32(b, at + i + 4) >= 60 && BitConverter.ToInt32(b, at + i + 8) == 1) { b[at + i] = 0x76; changed++; }
-                Check(changed > 0, "a line load was changed");
-                File.WriteAllBytes(file, b);
-                Dictionary<string, List<(string, double)>?> loads = new() { ["Dead"] = [("Dead", 1)], ["Live"] = [("Live", 1)], ["Modal"] = null };
-                var s = SolvedResults.Open(Path.Combine(folder, "thick.FDB"), folder, [.. loads.Keys], loads, "kN", "m", out var why);
+                System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-ends.zip"), folder);
+                Dictionary<string, List<(string, double)>?> loads = new() { ["Dead"] = [("Dead", 1)], ["Live"] = [("Live", 1)], ["Point"] = [("Point", 1)], ["Moment"] = [("Moment", 1)], ["Modal"] = null };
+                var s = SolvedResults.Open(Path.Combine(folder, "ends.EDB"), folder, [.. loads.Keys], loads, "kN", "m", out var why);
                 Check(s is not null, why ?? "");
-                Check(s!.ClassOf("FrameForce", "Live") == SolvedResults.Plain + SolvedResults.PointsOf, "a class of its own: " + s.ClassOf("FrameForce", "Live"));
-                Check(s.ClassOf("FrameForce", "Dead") == SolvedResults.Plain && s.ClassOf("AreaForceShell", "Live") == SolvedResults.Plain, "the others stay");
-                Check(!s.EachCase, "nothing in the model is of a kind not met");
+                foreach (var c in new[] { "Point", "Moment" }) Check(s!.ClassOf("FrameForce", c) == SolvedResults.Plain + SolvedResults.PointsOf, "a class of its own: " + s.ClassOf("FrameForce", c));
+                foreach (var c in new[] { "Dead", "Live" }) Check(s!.ClassOf("FrameForce", c) == SolvedResults.Plain, "the others stay");
+                Check(!s!.EachCase, "nothing in the model is of a kind not met");
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
+
+        // The PC check of 2026-12-30: ten portals made for it, each beam with another kind of end, a load case for each kind
+        // of load, analysed by ETABS 23.2. Nothing but the frames holds a column's top, so what they put on it adds up to
+        // nothing: that needs every end, load and movement right.
+        yield return ("frame ends: ETABS 23.2's own analysed model with every kind of end: at each free joint the frames are in balance in every load case", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-ends-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-ends.zip"), folder);
+                var m = SolvedMembers.Open(Path.Combine(folder, "ends.Y_"));
+                Dictionary<string, double[]> ends = new()
+                {
+                    ["6"] = Springs((5, 0)), ["9"] = Springs((4, 0), (5, 0), (10, 0), (11, 0)), ["12"] = Springs((3, 0)), ["15"] = Springs((7, 0)), ["18"] = Springs((5, 8e9), (11, 8e9)),
+                    ["24"] = Springs((11, 0)), ["27"] = Springs((5, 0)), ["30"] = Springs((6, 0)),
+                };
+                foreach (var (_, f) in m.Frames)
+                    Check(ends.GetValueOrDefault(f.Name) is { } e ? f.Springs is { } had && had.Zip(e).All(x => x.First.Equals(x.Second) || Math.Abs(x.First - x.Second) < 1) : f.Springs is null, $"the releases of frame {f.Name}: {string.Join(", ", f.Springs ?? [])}");
+                Check(m.Frames.All(f => f.Frame.Why is null), "every frame is read: " + string.Join("; ", m.Frames.Where(f => f.Frame.Why is not null).Select(f => f.Frame.Name + " " + f.Frame.Why)));
+                using var y = EtabsY.EtabsResults.Open(Path.Combine(folder, "ends.Y"));
+                var bad = new List<string>();
+                foreach (var pattern in new[] { "Dead", "Live", "Point", "Moment", "Trapezoid", "Side", "Temp" })
+                {
+                    var u = y.GetDisplacements(y.Case(pattern)!, 0)!;
+                    var factors = m.Patterns.Select(p => p.Trim().Equals(pattern, StringComparison.OrdinalIgnoreCase) ? 1.0 : 0).ToArray();
+                    Check(factors.Sum() == 1, pattern + " is among the patterns: " + string.Join(", ", m.Patterns));
+                    var sums = m.JointNames.Select(_ => new double[6]).ToArray();
+                    double force = 0, moment = 0;
+                    var frames = new SolvedFrames(m);
+                    var o = new double[12];
+                    for (var i = 0; i < m.Frames.Count; i++)
+                    {
+                        Check(frames.Work(i, u, factors, default, default, o), "worked out");
+                        for (var k = 0; k < 6; k++) { sums[m.Frames[i].Frame.I][k] += o[k]; sums[m.Frames[i].Frame.J][k] += o[6 + k]; }
+                        for (var k = 0; k < 12; k++) if (k % 6 < 3) force = Math.Max(force, Math.Abs(o[k])); else moment = Math.Max(moment, Math.Abs(o[k]));
+                    }
+                    for (var j = 0; j < sums.Length; j++)
+                        if (m.Xyz[3 * j + 2] > 1)
+                            for (var k = 0; k < 6; k++)
+                                if (Math.Abs(sums[j][k]) > 1e-6 * (k < 3 ? force : moment)) bad.Add($"{pattern}, joint {m.JointNames[j].Trim()} ({m.Frames.First(f => f.Frame.Beam && (f.Frame.I == j || f.Frame.J == j)).Frame.Name}), {k + 1}: {sums[j][k]:G4} of {(k < 3 ? force : moment):G4}");
+                }
+                Check(bad.Count == 0, bad.Count + " not in balance: " + string.Join("; ", bad.Take(40)));
+                // a model with no floors or walls: a table of them has no rows, and opens (it stopped the results from opening)
+                var loads = m.Patterns.Where(p => !p.StartsWith('~')).ToDictionary(p => p, p => (List<(string, double)>?)[(p, 1)]);
+                var s = SolvedResults.Open(Path.Combine(folder, "ends.EDB"), folder, [.. loads.Keys], loads, "kN", "m", out var why);
+                Check(s is not null, why ?? "");
+                foreach (var call in new[] { "AreaForceShell", "AreaJointForceShell", "AreaStressShell", "AreaStrainShell" }) Check(s!.Rows(call, "Dead").Rows == 0, call + " has no rows");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
+        // The PC check of 2026-12-30, model RM in SAP2000 26.3: areas named "RM-2L00" were taken for pieces of an object "RM"
+        yield return ("frame ends: an element's object is found when its own name has a dash", () =>
+        {
+            static string Of(bool always, params string[] n) => string.Join(" ", SolvedResults.ObjectsOf(n, always));
+            Check(Of(false, "1", "RM-2L00", "RM-2L01", "7-1", "7-2", "A-7-1", "A-7-2", "B-3", "-4", "C-") == "1 RM-2L00 RM-2L01 7 7 A-7 A-7 B-3 -4 C-", Of(false, "1", "RM-2L00", "RM-2L01", "7-1", "7-2", "A-7-1", "A-7-2", "B-3", "-4", "C-"));
+            Check(Of(true, "1-1", "RMXC0-1", "B-3-1") == "1 RMXC0 B-3", "SAP2000's frames always have their piece's number");
+        });
+
+        // The PC check of 2026-12-30, model RM in SAP2000 26.3: a design made the design combinations again, DCON3 for DCON1
+        yield return ("frame ends: design combinations the program made again are read from it, not taken from the model's file", () =>
+        {
+            var link = new SafeMemory(new MemoryEtabs(), new MadeAgain());
+            var file = Combos.Of([new() { Name = "LIN", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1.2"]] }, new() { Name = "DCON1", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1.4"]] }]);
+            Check(ReferenceEquals(Combos.AsRan(link, file, ["LIN", "DCON1"]), file), "none is new: the file's");
+            var after = Combos.AsRan(link, file, ["LIN", "DCON1"], designed: true);
+            Check(after["DCON1"] is { Type: "envelope" } && after["LIN"].Parts.SequenceEqual([("DEAD", false, 1.2)]), "after a design the program's, though the names are the same");
+            var at = Directory.CreateTempSubdirectory("cpm-combos-").FullName;
+            try
+            {
+                Combos.Keep(at, "copy", "S", after);
+                var kept = Combos.Kept(at, "copy", "S")!;
+                Check(kept.Count == 2 && kept["DCON1"].Type == "envelope" && kept["DCON1"].Parts.SequenceEqual(after["DCON1"].Parts), "kept beside the copy");
+                Check(Combos.Kept(at, "copy", "T") is null && Combos.Kept(at, "other", "S") is null, "only for the run it is of");
+            }
+            finally { Directory.Delete(at, true); }
+            var ran = Combos.AsRan(link, file, ["LIN", "DCON3"]);
+            Check(ran.Count == 2 && ran["LIN"].Parts.SequenceEqual([("DEAD", false, 1.2)]) && ran["DCON3"] is { Type: "envelope" } made && made.Parts.SequenceEqual([("DEAD", false, 1.4), ("LIN", true, 0.5)]), "read from the program: " + string.Join("; ", ran.Values.Select(d => d.Name + " " + d.Type + " " + string.Join(",", d.Parts))));
+            var built = Combos.WithCombos(new TableData(["OutputCase", "CaseType", "StepType", "GlobalFZ"], [["DEAD", "LinStatic", "", "10"]]), ran, ["DCON3"], [], "Base Reactions");
+            Check(built.Rows.Count == 3 && built.Rows[1][3] == "14", "built: " + string.Join(" / ", built.Rows.Select(r => string.Join(",", r))));
+        });
+
+        // The large model's check of 2026-12-30: ETABS answered 1, held no results, and crashed an hour later
+        yield return ("frame ends: a program that answers the analysis with an error and gives no results has its copy saved and opened again, or the run stops", () =>
+        {
+            foreach (var (gives, wakes) in new[] { (true, true), (false, true), (false, false) })
+            {
+                var model = new NoHandles(gives, wakes);
+                using var link = new ComEtabs(CsiProgram.Etabs, () => model);
+                var said = new List<string>();
+                if (gives) Check(NumericResults.Call(link, "JointDispl", "DEAD").Rows == 1, "rows");
+                var lost = EngineRun.ResultsHeld(link, ["DEAD"], "copy.EDB", said.Add);
+                Check((lost is null) == (gives || wakes), $"gives {gives}, wakes {wakes}: {lost}");
+                Check(string.Join(",", model.File.Asked) == (gives ? "" : "save,open copy.EDB") && said.Count == (gives ? 0 : 1), string.Join(",", model.File.Asked));
+            }
+        });
+
+        // OLD220 (kip and inch) of 2026-12-31: DStlS1, 1.4 Dead + 1.4 SDead, of a table written to two decimals
+        yield return ("frame ends: a combination's table is held against the program's to the decimals it is written in", () =>
+        {
+            string[] f = ["Story", "OutputCase", "FYR"];
+            double Off(string built, string own) => Combos.CompareRows(f, [["S", "C", built]], new TableData(f, [["S", "C", own]]), 2.8).Diff;
+            Check(Off("5645.124", "5645.14") == 0, "the rounding of two load cases");
+            Check(Math.Abs(Off("5645.10", "5645.14") - 0.04) < 1e-9, "more than that is a difference");
+            Check(Math.Abs(Off("5645.1", "5645") - 0.1) < 1e-9, "a whole number says nothing of its decimals");
+        });
+        yield return ("frame ends: a principal direction is held against a combination only where the forces have one", () =>
+        {
+            static NumericResults.Read Of(double angle, double max, double min) => new() { Rows = 2, Texts = { ("Elm", ["1", "2"]) }, Numbers = { ("FMax", [100.0, max]), ("FMin", [-50.0, min]), ("FAngle", [10.0, angle]) } };
+            double Off(double max, double min) => Combos.Compare(Of(1, max, min), Of(89.8, max, min)).First(x => x.Field == "FAngle").Diff;
+            Check(Off(1e-9, 0) == 0, "rounding has no direction");
+            // CW2 of 2026-12-31: every in-plane force of the slab is rounding, 1E-12 beside moments of 5
+            static NumericResults.Read Flat(double angle) => new() { Rows = 1, Texts = { ("Elm", ["1"]) }, Numbers = { ("FMax", [3e-12]), ("FMin", [-1e-12]), ("FAngle", [angle]), ("M11", [5.0]) } };
+            Check(Combos.Compare(Flat(1), Flat(89)).First(x => x.Field == "FAngle").Diff == 0, "forces of nothing but rounding have no direction");
+            Check(Off(5, 1) > 80, "a force has");
+        });
+
+        // The PC check of 2026-12-30: O4's MODAL is set not to run, and eight calls were named as not read
+        yield return ("frame ends: a load case the program has not analysed is not asked for", () =>
+        {
+            using var link = new ComEtabs(CsiProgram.Sap2000, () => new CaseStates());
+            Check(string.Join(",", EtabsTools.CasesWithoutResults(link)) == "MODAL,LATE", "by the program's own status");
+        });
+
+        // The PC check of 2026-12-30: RM run again in the SAP2000 window that had run it brought no result table
+        yield return ("frame ends: an analysed model whose result tables are all listed empty has its load cases selected, and is listed again", () =>
+        {
+            foreach (var (locked, wakes) in new[] { (true, true), (true, false), (false, false) })
+            {
+                var model = new StaleSelection(locked, wakes);
+                using var link = new ComEtabs(CsiProgram.Sap2000, () => model);
+                var t = link.Tables().ToDictionary(x => x.Name, x => x.Empty);
+                Check(t["Base Reactions"] == !locked && t["Joint Displacements"] == !locked && t["Steel Design 1 - Summary Data - AISC 360-16"], $"locked {locked}, wakes {wakes}");
+                Check(t["Element Forces - Frames"] == (!locked || wakes), "the list is taken again, and only not believed when it still says so");
+                Check(string.Join(",", model.DatabaseTables.Selected) == (locked ? "DEAD,LIVE,LIN" : ""), "every load case and combination: " + string.Join(",", model.DatabaseTables.Selected));
+            }
+        });
     }
+}
+
+public sealed class MadeAgain
+{
+    public Combo RespCombo { get; } = new();
+    public sealed class Combo
+    {
+        public int GetTypeOAPI(string Name, ref int ComboType) { ComboType = Name == "LIN" ? 0 : 1; return 0; }
+        public int GetCaseList(string Name, ref int NumberItems, ref int[] CNameType, ref string[] CName, ref double[] SF)
+        {
+            (NumberItems, CNameType, CName, SF) = Name == "LIN" ? (1, [0], ["DEAD"], [1.2]) : (2, (int[])[0, 1], (string[])["DEAD", "LIN"], (double[])[1.4, 0.5]);
+            return 0;
+        }
+    }
+}
+
+public sealed class CaseStates
+{
+    public sealed class Analysis { public int GetCaseStatus(ref int n, ref string[] names, ref int[] status) { names = ["DEAD", "MODAL", "LATE"]; status = [4, 1, 2]; n = 3; return 0; } }
+    public Analysis Analyze { get; } = new();
+}
+
+public sealed class NoHandles(bool gives, bool wakes)
+{
+    public sealed class Files { public List<string> Asked { get; } = []; public int Save(string FileName) { Asked.Add("save"); return 0; } public int OpenFile(string FileName) { Asked.Add("open " + FileName); return 0; } }
+    public sealed class SetupApi { public int DeselectAllCasesAndCombosForOutput() => 0; public int SetCaseSelectedForOutput(string Name, bool Selected) => 0; public int SetOptionMultiStepStatic(int Value) => 0; }
+    public interface cAnalysisResults { int JointDispl(string Name, int ItemTypeElm, ref int NumberResults, ref string[] Obj, ref double[] U1); }
+    public sealed class ResultsApi(NoHandles of) : cAnalysisResults
+    {
+        public SetupApi Setup { get; } = new();
+        public int JointDispl(string Name, int ItemTypeElm, ref int NumberResults, ref string[] Obj, ref double[] U1)
+        {
+            NumberResults = of.Now ? 1 : 0; Obj = of.Now ? ["1"] : []; U1 = of.Now ? [0.5] : [];
+            return 0;
+        }
+    }
+    internal bool Now => gives || wakes && File.Asked.Count == 2;
+    public Files File { get; } = new();
+    public ResultsApi Results => new(this);
+    public bool GetModelIsLocked() => true;
+    public string GetModelFilename(bool IncludePath = true) => "copy.EDB";
+}
+
+public sealed class StaleSelection(bool locked, bool wakes)
+{
+    public sealed class Names(string[] names) { public int GetNameList(ref int n, ref string[] a) { a = names; n = names.Length; return 0; } }
+    public sealed class TablesApi(bool wakes)
+    {
+        public List<string> Selected { get; } = [];
+        public int GetAllTables(ref int n, ref string[] keys, ref string[] names, ref int[] import, ref bool[] empty)
+        {
+            var on = wakes && Selected.Count > 0;
+            keys = ["Load Case Definitions", "Base Reactions", "Joint Displacements", "Element Forces - Frames", "Steel Design 1 - Summary Data - AISC 360-16"];
+            names = [.. keys]; import = [2, 0, 0, 0, 0]; empty = [false, !on, !on, true, true]; n = keys.Length;
+            return 0;
+        }
+        public int GetAvailableTables(ref int n, ref string[] keys, ref string[] names, ref int[] import) => 1;
+        public int SetLoadCasesSelectedForDisplay(ref string[] a) { Selected.AddRange(a); return 0; }
+        public int SetLoadCombinationsSelectedForDisplay(ref string[] a) { Selected.AddRange(a); return 0; }
+    }
+    public Names LoadCases { get; } = new(["DEAD", "LIVE"]);
+    public Names RespCombo { get; } = new(["LIN"]);
+    public TablesApi DatabaseTables { get; } = new(wakes);
+    public bool GetModelIsLocked() => locked;
 }

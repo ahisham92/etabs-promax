@@ -3247,6 +3247,9 @@ public sealed partial class SdbEdits
                 Kind.Double => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[8] },
                 Kind.Text => new Value { Kind = f.Kind, Name = f.Name, Bytes = [] },
                 Kind.Raw => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[f.Size] },
+                // Blocks with lists inside are read as raw ones: one of a fixed size, and one as long as its lists, which its maker fills.
+                Kind.RawWithLists => new Value { Kind = Kind.Raw, Name = f.Name, Bytes = new byte[f.Size] },
+                Kind.Block => new Value { Kind = Kind.Raw, Name = f.Name, Bytes = [] },
                 Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64 or Kind.List or Kind.Record or Kind.Table => new Value { Kind = f.Kind, Name = f.Name },
                 _ => throw NoTemplate($"a blank field of kind {f.Kind}"),
             });
@@ -4747,7 +4750,8 @@ public sealed partial class SdbEdits
     public sealed record NonprismaticPart(string Start, string End, long LengthType, double Length, long EI33, long EI22);
 
     /// <summary>Adds a nonprismatic section, or gives an existing one other parts, as SAP2000 26.3 saved NPA in B-sets-5 (PropFrame.SetNonPrismatic, 2026-12-31): a frame section of shape 14 with no
-    /// material and SAP2000's usual 0.5 by 0.3 m rectangle in its sizes, and one record a part.</summary>
+    /// material and SAP2000's usual 0.5 by 0.3 m rectangle in its sizes, and one record a part. SAP2000 opened one the
+    /// Engine wrote with an absolute length and a parabolic and a cubic stiffness, and exported it the same (WD, 2026-12-31).</summary>
     public void SetNonprismatic(string name, IReadOnlyList<NonprismaticPart> parts, long? color = null, string notes = "")
     {
         Unlocked();
@@ -4756,8 +4760,6 @@ public sealed partial class SdbEdits
         int At(string n) => sections.FindIndex(s => s.Field("Name")?.Text == n) is >= 0 and var k ? k : throw new InvalidDataException($"The model has no frame section {n}.");
         foreach (var n in parts.SelectMany(p => new[] { p.Start, p.End }))
             if (sections[At(n)].Field("Shape")!.Number is 12 or SdbModel.NonprismaticShape) throw Refused($"nonprismatic section {name} holding {n}, an auto select list or a nonprismatic section");
-        if (parts.Any(p => p.LengthType != 1)) NotProven($"the absolute length of nonprismatic section {name}");
-        if (parts.Any(p => p.EI33 != 1 || p.EI22 != 1)) NotProven($"the parabolic or cubic variation of nonprismatic section {name}");
         var at = sections.FindIndex(s => s.Field("Name")?.Text == name);
         if (at >= 0 && sections[at].Field("Shape")!.Number != SdbModel.NonprismaticShape) throw Refused($"frame section {name} turned into a nonprismatic section");
         if (at < 0)

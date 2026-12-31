@@ -284,6 +284,8 @@ static class SapMoreDefinitionsTests
                                     rows++;
                                     foreach (var (k, v) in r.Where(x => fields.Length == 0 ? x.Key != "GUID" : fields.Contains(x.Key)))
                                     {
+                                        // SAP2000 exports ShowValues as Yes always, and keeps the No in its file (WD). A material with no effect considered says its usual values only where another has one.
+                                        if (k == "ShowValues" || i < has.Count && At(has[i], k).Length == 0 && (k, v) is ("TimeE" or "TimeCreep" or "TimeShrink" or "TimeRelax", "No") or ("EFact" or "CreepFact" or "ShrinkFact" or "RelaxFact", "1") or ("CreepType" or "RelaxType", "Full Integration") or ("TimeType", "CEB-FIP 90")) continue;
                                         values++;
                                         var mineIs = i < has.Count ? At(has[i], k) : "no row";
                                         if (!(mineIs == v || double.TryParse(mineIs, System.Globalization.CultureInfo.InvariantCulture, out var a) && double.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out var b) && Math.Abs(a - b) <= 1e-8 * Math.Max(1, Math.Abs(b)))) wrong.Add($"{name} {group.Key} {k}: {mineIs}, SAP2000 {v}");
@@ -294,6 +296,25 @@ static class SapMoreDefinitionsTests
                     Console.WriteLine($"      {rows} rows, {values} values");
                     Check(wrong.Count == 0, $"{wrong.Count} different: " + string.Join("; ", wrong.Take(6)));
                 });
+
+        // The files for the PC check: every definition in one copy of a model, the named sets in another (CPM_SAP_PC=<out folder>).
+        if (Environment.GetEnvironmentVariable("CPM_SAP_PC") is { Length: > 0 } outTo)
+            foreach (var sdb in (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
+                foreach (var part in new[] { "definitions", "sets" })
+                    yield return ($"sdb pc files: {part} in {Path.GetFileName(sdb)}", () =>
+                    {
+                        var work = Path.Combine(outTo, Path.GetFileNameWithoutExtension(sdb) + "-" + part + ".sdb");
+                        File.Copy(sdb, work, true);
+                        var engine = new OfflineEtabs((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model);
+                        if (!engine.Model.LoadPatterns.Exists(p => p.Name == "DEAD")) Call(engine, "define_load_pattern", new { name = "DEAD", type = "Dead", self_weight = 0 });
+                        var items = Items().Where(i => part == "sets" ? i.Name == "named sets in the file itself" : !i.Name.Contains("named sets") && !i.Name.Contains("geometry")).ToList();
+                        foreach (var i in items) i.Make(engine);
+                        engine.Save();
+                        Check(engine.LastSave.StartsWith("Saved", StringComparison.Ordinal), "not saved: " + engine.LastSave);
+                        var again = SdbSave.Tables((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read again")).Model);
+                        foreach (var i in items) Has(again, i.InFile is { } f ? i with { Rows = f } : i, "opened again");
+                        File.WriteAllText(Path.ChangeExtension(work, ".note.txt"), engine.LastSave);
+                    });
 
         foreach (var sdb in (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
             foreach (var one in Items())

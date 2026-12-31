@@ -43,8 +43,8 @@ public static partial class EdbModel
         Named("SteelType", OverwriteType.Choice, list: ["Hot Rolled", "Hot Finished", "Cold Formed", "Stress Relieved", "Lightly Welded", "Heavily Welded"]), Named("CombinedBendingShearAxial", OverwriteType.YesNo),
         .. Numbers("Omega0EN", "Kf", "Kt", "KtLTB", "Kr", "Kl", "Alpha_b", "Alpha_m", "Alpha_s", "GammaC", "GammaU", "GammaC1", "KLoRlimC", "KLoRlimS", "KLoRlimT", "n",
             "GammaOV", "Iw", "NcrT", "NcrTF", "Mb", "Ru", "Rs", "C2", "C3", "kw", "Mcr"),
-        // za is taken beside zaProgDet at No: the saves have only the number ETABS put there itself (1 and 0), not turned.
-        Named("zaProgDet", OverwriteType.YesNo), Named("za", form: OverwriteForm.Plain, proven: false), Named("zsProgDet", OverwriteType.YesNo), Named("zs", form: OverwriteForm.Plain, proven: false),
+        // za is taken beside zaProgDet at No: one set through ETABS's own API is held as given, not turned (EN 1993 and Italian NTC, 2026-12-31).
+        Named("zaProgDet", OverwriteType.YesNo), Named("za", form: OverwriteForm.Plain), Named("zsProgDet", OverwriteType.YesNo), Named("zs", form: OverwriteForm.Plain),
         // ETABS's tables take none of these and no save shows one (Ahmed 2026-12-24: nothing left open). Their places are SAP2000 26.3's:
         // its steel record has the same fields in the same order with the same values left to the program (AISC 360-22, Chinese 2010
         // and 2018: 1, 1, 1, 2, 1, 1, 2, 1 from the transfer member to the flexo-compression, 2 for the grade), and its own saves show
@@ -52,8 +52,8 @@ public static partial class EdbModel
         Named("ElemType", OverwriteType.Choice, proven: false, list: ["Column", "Beam", "Brace", "Truss"]), Named("TransferMember", OverwriteType.YesNo, proven: false),
         Named("GasCut", OverwriteType.YesNo, proven: false), Named("BothEndsPinned", OverwriteType.YesNo, proven: false), Named("IgnoreBT", OverwriteType.YesNo, proven: false), Named("BeamFlexo", OverwriteType.YesNo, proven: false),
         Named("SDGrade", OverwriteType.Choice, proven: false, list: ["Grade I", "Grade II", "Grade III", "Grade IV", "Non Seismic"]), Named("FictShear", OverwriteType.YesNo, proven: false),
-        Named("BCurveYY", OverwriteType.Choice, proven: false), Named("BCurveZZ", OverwriteType.Choice, proven: false), Named("BCurveLTB", OverwriteType.Choice, proven: false),
-        Named("CFactorOption", OverwriteType.Choice, proven: false, list: ["Method 1 - EC3", "Method 2 - General", "Method 3 - User Defined"]),
+        Named("BCurveYY", OverwriteType.Choice, proven: false), Named("BCurveZZ", OverwriteType.Choice, proven: false), Named("BCurveLTB", OverwriteType.Choice),
+        Named("CFactorOption", OverwriteType.Choice, list: ["Method 1 - EC3", "Method 2 - General", "Method 3 - User Defined"]),
         .. new[] { "SeisMagFact", "DualSMF", "BetaTMajor", "BetaTMinor", "PhiMajor", "PhiMinor", "PhibMajor", "PhibMinor", "GammaMajor", "GammaMinor", "EtaSect", "EtaBC", "L0RLimitC", "LRLimitT", "F", "Fv", RySp }.Select(k => Named(k, proven: false)),
         // SAP2000 has neither of these two. ETABS's record has two choices more than SAP2000's: one beside the seismic grade, as the
         // energy dissipation member is in ETABS's table, and one after the ratio limit, which leaves the Phi_b choice.
@@ -182,9 +182,9 @@ public static partial class EdbModel
         (SteelOverwrites, "SP 16", "Ry", RySp), (SteelOverwrites, "SP 16", "BCurveYY", "BCurveZZ"), // SP 16 has the two curves XX and YY (SAP2000's DS saves)
     ];
 
-    /// <summary>The section classes of a steel code, by their numbers. ETABS keeps Italian NTC's Class 1 under a0's number (OW67), so only
-    /// a0 is known there.</summary>
-    static string[] SectionClasses(string table) => table.Contains("Italian NTC", StringComparison.OrdinalIgnoreCase) ? ["a0"]
+    /// <summary>The section classes of a steel code, by their numbers. ETABS shows Italian NTC's first class as a0 (OW67) and its
+    /// second as Class 2 (one set through ETABS's own API, 2026-12-31).</summary>
+    static string[] SectionClasses(string table) => table.Contains("Italian NTC", StringComparison.OrdinalIgnoreCase) ? ["a0", "Class 2", "Class 3", "Class 4"]
         : table.Contains("IS 800", StringComparison.OrdinalIgnoreCase) ? ["Class 1 (Plastic)", "Class 2 (Compact)", "Class 3 (Semicompact)", "Class 4 (Slender)"] : ["Class 1", "Class 2", "Class 3", "Class 4"];
 
     /// <summary>The buckling curves of a steel code by their numbers from 1: SAP2000 26.3's saves show a0, a and b as 1 to 3 under EN 1993 and

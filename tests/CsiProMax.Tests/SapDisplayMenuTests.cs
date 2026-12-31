@@ -62,7 +62,7 @@ static class SapDisplayMenuTests
         yield return ("sap display: Display Load Assigns forms and SAP2000's Choose Tables (Named Sets, Table Formats File, Options/Preferences Data)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            var loads = Fn(html, "function sapShowLoads(kind)");
+            var loads = Fn(html, "function sapShowLoads(kind, old)");
             foreach (var part in new[] { "Display Load Assigns - ", "Load Pattern Name", "Resolve Forces in this Coordinate System", "Load Type" })
                 Check(loads.Contains(part, StringComparison.Ordinal), "Display Load Assigns lacks " + part);
             var ct = Fn(html, "function etrChooseTables");

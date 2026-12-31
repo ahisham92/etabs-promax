@@ -484,6 +484,8 @@ public static class ScratchDialogs
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int command);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
@@ -606,6 +608,32 @@ public static class ScratchDialogs
         ShowWindowAsync(main, 4 /* SW_SHOWNOACTIVATE */);
         for (var i = 0; i < 20 && IsIconic(main); i++) Thread.Sleep(100);
         return new Down(main);
+    }
+
+    /// <summary>
+    /// Makes the program's main window wide enough for its whole main menu, until disposed, without the focus: ETABS's window
+    /// stood 582 pixels wide, its menu bar ended at Display, and the shear walls were left without a design since "Design" was
+    /// not on it (large timed run, 2026-12-31). Does nothing for a window that is hidden, minimised, maximised or wide enough.
+    /// </summary>
+    public static IDisposable? WhileWide(int processId)
+    {
+        if (processId == 0 || !OperatingSystem.IsWindows()) return null;
+        var main = MainWindow(processId);
+        if (main == IntPtr.Zero || !IsWindowVisible(main) || IsIconic(main) || IsZoomed(main) || !GetWindowRect(main, out var r)) return null;
+        var (width, height) = (r.Right - r.Left, r.Bottom - r.Top);
+        if (width >= WideEnough) return null;
+        // Only asked, never waited for, as WhileUp: no move, no change of order, no focus.
+        SetWindowPos(main, IntPtr.Zero, 0, 0, WideEnough, height, 0x4016 /* SWP_ASYNCWINDOWPOS | NOACTIVATE | NOZORDER | NOMOVE */);
+        for (var i = 0; i < 20 && GetWindowRect(main, out var now) && now.Right - now.Left <= width; i++) Thread.Sleep(100);
+        return new Narrow(main, width, height);
+    }
+
+    /// <summary>The width that shows the longest main menu of the three programs on one line, at a screen scale of up to 150%.</summary>
+    internal const int WideEnough = 1600;
+
+    private sealed class Narrow(IntPtr main, int width, int height) : IDisposable
+    {
+        public void Dispose() => SetWindowPos(main, IntPtr.Zero, 0, 0, width, height, 0x4016);
     }
 
     private sealed class Down(IntPtr main) : IDisposable

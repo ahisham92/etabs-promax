@@ -215,7 +215,7 @@ public sealed partial class SdShapes
         var edges = Enumerable.Range(1, sides).Select(i => Part("EDGE", i)).ToList();
         var corners = Enumerable.Range(1, cornered ? sides : 0).Select(i => Part("CORNER", i) is { } r ? Word(r, "CORNERBARSIZE") : "").ToArray();
         var tie = Word(rows[^1], "TIEBARSIZE");
-        if (edges.Any(e => e is null || Word(e, "EDGEBARSIZE").Length == 0) || corners.Any(c => c.Length == 0) || tie.Length == 0) return null;
+        if (edges.Any(e => e is null || Word(e, "EDGEBARSIZE").Length == 0) || corners.Any(c => c.Length == 0) || tie.Length == 0 && Word(rows[^1], "TIEBARAREA").Length == 0) return null;
         var counts = edges.Select(e => Number(e!, angled ? "EDGEBARNUMBER" : "NBARS")).ToList();
         var spacings = edges.Select(e => Number(e!, "EDGEBARSPACING")).ToList();
         var cover = edges.Select(e => Number(e!, "EDGEBARCOVER")).ToList();

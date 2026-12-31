@@ -363,7 +363,11 @@ static partial class SolvedResultsTests
                     {
                         results = Path.Combine(folder, wrong ? "few wrong" : "few");
                         fake.Changed = (_, _) => 1;
+                        fake.Asked.Clear();
                         w = Start();
+                        // the joints' modes wait too: after a design ETABS did not give them, and the run lost what was asked next (large-5 and large-6, 2026-12-31)
+                        Check(!fake.Asked.Any(a => a.Cases.Contains(modal)), "no mode is asked of a large model before the end");
+                        Check(SolvedResults.Of(results)!.Unproven("JointDispl", modal)!.StartsWith("not proven"), "the joints' say so");
                         fake.Asked.Clear();
                         if (wrong) fake.Changed = (call, _) => call == "FrameForce" ? 1.001 : 1;
                         var few = w.ProveModes(link);
@@ -371,7 +375,17 @@ static partial class SolvedResultsTests
                         foreach (var call in given)
                             Check(few.Single(l => l.StartsWith(call + " ", StringComparison.Ordinal)) is var l && (wrong && call == "FrameForce" ? l.Contains("is not shown") : l.Contains("elements spread over the model"))
                                 && SolvedResults.Of(results)!.Has(call, modal) == !(wrong && call == "FrameForce"), string.Join("; ", few));
+                        foreach (var call in calls.Where(c => c.StartsWith("Joint")))
+                            Check(few.Single(l => l.StartsWith(call + " ", StringComparison.Ordinal)).Contains("elements spread over the model") && SolvedResults.Of(results)!.Unproven(call, modal) is null, call + ": " + string.Join("; ", few));
                     }
+                    // a program that stops answering at the first check takes nothing off the model that was shown
+                    results = Path.Combine(folder, "silent");
+                    fake.Silent = cases.First(c => c != modal && fake.Rows("JointDispl", [c]).Rows.Count > 0);
+                    w = new NumericResults.Writer(results, "S", cases, _ => { }) { YModel = Path.Combine(folder, name == "m5" ? "m5.EDB" : "s5.sdb") };
+                    var shown = w.Fast(link, calls);
+                    w.Prove(link, true); w.Prove(link, false);
+                    Check(shown.Count > 0 && shown.All(c => SolvedResults.Of(results)!.Has(c, fake.Silent)) && w.SolvedNotes.Any(n => n.Contains("JointDispl is worked out from the displacements and not proven")), string.Join("; ", w.SolvedNotes));
+                    fake.Silent = null;
                 }
                 finally { SolvedResults.SampleFrom = from; fake.Changed = (_, _) => 1; results = Path.Combine(folder, "results"); }
                 // a large model's shells: as many of the first modes as fit, said beside them
@@ -1199,7 +1213,7 @@ namespace ETABSv1
             {
                 if (method!.Name == "get_Setup") return Of;
                 Of.Asked.Add((method.Name, [.. Of._selected], (string)args![0]!));
-                if (Of.Silent is { } silent && Of._selected.Contains(silent)) throw new System.Runtime.InteropServices.COMException("it did not come back");
+                if (Of.Silent is { } silent && Of._selected.Contains(silent)) throw new System.Runtime.InteropServices.COMException("it did not come back from the call");
                 var (fields, rows) = Of.Rows(method.Name, Of._selected, (string)args[0]!);
                 var ps = method.GetParameters();
                 args[2] = rows.Count;
