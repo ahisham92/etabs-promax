@@ -637,7 +637,8 @@ public sealed partial class SdbEdits
         if (p < 0) { AddDefaultHingeM3(name); p = list.FindIndex(h => h.Field("Name")?.Text == name); }
         list[p].Items![^1].Bytes = hinge.Bytes();
         MakeAgain(list, p, name);
-        if (hinge.Type is 7 or 10 && rows.Tables.Any(t => t.Table.StartsWith(T12, StringComparison.OrdinalIgnoreCase) && t.Rows.Count > 0))
+        // A P-M2-M3 surface of the user's own, double symmetric: SAP2000 kept the property and the frame's hinge as written (NPQ14 G2, 2026-12-31).
+        if (hinge.Type == 7 && rows.Tables.Any(t => t.Table.StartsWith(T12, StringComparison.OrdinalIgnoreCase) && t.Rows.Count > 0))
             NotProven($"hinge property {name} with a typed {HingeTypes[hinge.Type]} surface: only P-M3 and M2-M3 ones were in a save");
     }
 
