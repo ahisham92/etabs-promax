@@ -43,7 +43,7 @@ public static class TableTools
         if (a.ValueKind == JsonValueKind.Object && a.Text("file").Trim().Trim('"') is { Length: > 0 } file)
         {
             if (!Path.IsPathRooted(file) || !File.Exists(file)) throw new ToolInputException($"There is no file {file}.");
-            if (Path.GetExtension(file).ToLowerInvariant() is not (".xlsx" or ".xml" or ".s2k" or ".$2k" or ".txt")) throw new ToolInputException($"{Path.GetFileName(file)}: the Engine reads the tables of .xlsx, .xml, .s2k and .txt files. Export an Access database (.mdb) or an .xls again as one of those.");
+            if (Path.GetExtension(file).ToLowerInvariant() is not (".xlsx" or ".xml" or ".s2k" or ".$2k" or ".txt" or ".mdb" or ".accdb")) throw new ToolInputException($"{Path.GetFileName(file)}: the Engine reads the tables of .xlsx, .xml, .s2k, .txt and Access (.mdb, .accdb) files. Export an .xls again as one of those.");
             filed = FileImportTools.Read(file);
             if (filed.Count == 0) throw new ToolInputException($"{Path.GetFileName(file)} has no tables.");
         }
@@ -87,7 +87,7 @@ public static class TableTools
 
     /// <summary>SAP2000's own tables of the model by the names its forms show ("Connectivity - Frame"), with the lengths,
     /// middles and global places SAP2000 adds to its frames and joints from their coordinates (SF1d.rtf, 2026-12-23).</summary>
-    private static List<ModelTable> OwnTables(StructuralModel m)
+    internal static List<ModelTable> OwnTables(StructuralModel m)
     {
         var names = SapTableKeys.All.ToDictionary(t => t.Name, t => t.Name, StringComparer.OrdinalIgnoreCase);
         var tables = SapTables(m).Where(t => t.Rows.Count > 0).Select(t => t with { Name = names.GetValueOrDefault(t.Name, t.Name) }).ToList();
@@ -148,7 +148,7 @@ public static class TableTools
 
     private static readonly HashSet<string> NumberFields = new(StringComparer.OrdinalIgnoreCase) { "SF", "SelfWtMult", "U", "NumPoints", "IStoriesBelow" };
 
-    private static bool Numeric(ModelTable t, int column) =>
+    internal static bool Numeric(ModelTable t, int column) =>
         column < t.Fields.Count && (t.Units.ElementAtOrDefault(column) is { Length: > 0 } || NumberFields.Contains(t.Fields[column]));
 
     /// <summary>Every table in the workbook: a sheet's "TABLE:" row, then field names, units and data down to the
@@ -241,10 +241,12 @@ public static class TableTools
         var m = offline.Model;
         var sap = a.Text("format").Equals("sap2000", StringComparison.OrdinalIgnoreCase);
         var picked = a.TryGetProperty("tables", out var t) && t.ValueKind == JsonValueKind.Array ? t.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList() : [];
-        var unknown = sap ? [] : picked.Where(p => !ModelTables.Names.Contains(p, StringComparer.OrdinalIgnoreCase) && ExtraTables.Known(p) is null).ToList();
+        List<string> unknown = sap || a.Flag("own", false) && m.Target == "sap2000" ? [] : picked.Where(p => !ModelTables.Names.Contains(p, StringComparer.OrdinalIgnoreCase) && ExtraTables.Known(p) is null).ToList();
         if (unknown.Count > 0) throw new ToolInputException($"There is no table named {string.Join(", ", unknown.Select(u => "'" + u + "'"))}. Tables: {string.Join(", ", ModelTables.Names)}, and the program's own tables the model has rows of (a material's other data, assignments and definitions).");
-        var tables = sap ? SapTables(m) : ModelTables.Export(m, picked);
-        if (sap && picked.Count > 0) tables = tables.Where(x => picked.Contains(x.Name, StringComparer.OrdinalIgnoreCase)).ToList();
+        // SAP2000's File > Export writes SAP2000's own tables, which its Import reads; the Engine's have ETABS's names (found 2026-12-31).
+        var sapOwn = !sap && a.Flag("own", false) && m.Target == "sap2000";
+        var tables = sapOwn ? OwnTables(m) : sap ? SapTables(m) : ModelTables.Export(m, picked);
+        if ((sap || sapOwn) && picked.Count > 0) tables = tables.Where(x => picked.Contains(x.Name, StringComparer.OrdinalIgnoreCase)).ToList();
         if (tables.Count == 0) throw new ToolInputException("No table was picked.");
         if (!sap) tables = FileMenuTools.Only(tables, a);
 

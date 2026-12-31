@@ -12,6 +12,9 @@
   <ItemGroup>
     <!-- A new model as ETABS 23 itself exports it (File > New Model, defaults): the settings every file needs. -->
     <EmbeddedResource Include="Seeds/etabs23.e2k" LogicalName="etabs23.e2k" />
+    <EmbeddedResource Include="Seeds/blank-access.mdb.gz" LogicalName="blank-access.mdb.gz" />
+    <EmbeddedResource Include="Seeds/blank-access.accdb.gz" LogicalName="blank-access.accdb.gz" />
+    <EmbeddedResource Include="Seeds/blank-access-notice.txt" LogicalName="blank-access-notice.txt" />
     <EmbeddedResource Include="Seeds/forms-etabs.txt" LogicalName="forms-etabs.txt" />
     <EmbeddedResource Include="Seeds/design-preferences-etabs.txt" LogicalName="design-preferences-etabs.txt" />
     <EmbeddedResource Include="Seeds/design-overwrite-words-etabs.txt" LogicalName="design-overwrite-words-etabs.txt" />

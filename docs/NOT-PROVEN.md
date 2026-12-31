@@ -175,8 +175,8 @@ panel then. Support lines have no table.
 Proportional damping by a period or frequency ratio of a mode is as SAP2000 saved it in both direct histories (CD1, 2026-12-23). A
 modal history's and the additional modal damping use the same record, and the save says they are not proven.
 
-Consider Collapse is as SAP2000 saved it for groups, joints, frames and areas (CD2, CD3). A solid or a link to remove is written by
-SAP2000's order of object kinds and said to be not proven; a cable or tendon is refused by name.
+Consider Collapse is as SAP2000 saved it for groups, joints, frames and areas (CD2, CD3). A solid, a link, a cable or a tendon to
+remove is written by the kinds SAP2000 uses in its staged construction cases, and said to be not proven.
 
 Forms built without a picture of the program's own: SAP2000's Consider Collapse, and the
 tendon Quick Start's Parabolic 2 to 4 and circular shapes; ETABS's At Angle(s) grid lines (length and label).
@@ -315,7 +315,8 @@ origin has SAP2000's joints, areas and section. What those files do not show:
 | What | Built from | What a save would show |
 | --- | --- | --- |
 | Pipes and Plates' Straight pipe placed by Locate, in a new model or an existing one | SF1-pipe, the pipe added at the origin: the same joints, areas and section, and no grid lines of its own | The pipe added with a place and a turn |
-| Advanced Report Writer: SAP2000's logo and licence line are not put in; whether a table's numbers are written in full (SAP2000's option Unformatted, which it remembers). Its table formats and named reports are the Engine's own files, as SAP2000's .fmt is binary; Access .mdb files | C12's report of sections, texts, a picture, a cover page and a contents list, in all three kinds (2026-12-31): the same but for what is named here | One .fmt and one .mdb of SAP2000's own (asked for in CK3) |
+| Advanced Report Writer: SAP2000's logo and licence line are not put in; whether a table's numbers are written in full (SAP2000's option Unformatted, which it remembers). Its table formats and named reports are the Engine's own files, as SAP2000's .fmt is binary | C12's report of sections, texts, a picture, a cover page and a contents list, in all three kinds (2026-12-31): the same but for what is named here | One .fmt of SAP2000's own (asked for in CK3) |
+| Access files (.mdb, .accdb) of the tables, in SAP2000's and ETABS's Import and Export, Automatic Tabular Output and the Advanced Report Writer: written and read by the Engine itself (JetFile.cs), a field of numbers as doubles and every other as text | The format, checked with two other readers of Access files (Jackcess, mdbtools) on 403 tables with 70,404 rows, 2026-12-31 | SAP2000 opening one of ours, and one of its own: which fields it makes text (asked for in CK3) |
 
 ## SAP2000 26.3's own file (.SDB): loads, cases and objects
 

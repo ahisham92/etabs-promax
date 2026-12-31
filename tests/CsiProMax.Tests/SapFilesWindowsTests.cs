@@ -105,6 +105,38 @@ static class SapFilesWindowsTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        // File > Export writes SAP2000's own tables, which its Import reads, and the Engine's Import reads them too (2026-12-31).
+        foreach (var ext in new[] { ".mdb", ".s2k", ".xlsx" })
+            yield return ($"sap2000 files and windows: the tables exported to {ext} have SAP2000's names, and come back as a new model and onto an empty one", () =>
+            {
+                var folder = Directory.CreateTempSubdirectory("cpm-own");
+                try
+                {
+                    var (link, path) = (Link(), Path.Combine(folder.FullName, "own" + ext));
+                    if (ext == ".xlsx") Run(TableTools.All, "export_tables_excel", link, new { name = "own", folder = folder.FullName, format = "model", own = true });
+                    else Run(FileMenuTools.All, "export_tables_file", link, new { path, format = ext == ".mdb" ? "access" : "s2k", own = true });
+                    var names = FileImportTools.Read(path).Select(t => t.Name.ToUpperInvariant()).ToList();
+                    Check(names.Contains("CONNECTIVITY - FRAME") && names.Contains("JOINT COORDINATES") && !names.Contains("FRAME OBJECT CONNECTIVITY"), string.Join(", ", names));
+                    static string Said(CsiProMax.Model.StructuralModel m) => $"{m.Points.Count} joints, {m.Lines.Count} frames, {m.Areas.Count} areas, {m.Units.Force} {m.Units.Length}";
+                    foreach (var mode in new[] { "new", "add" })
+                    {
+                        var other = new OfflineEtabs(S2kReader.Read("TABLE:  \"PROGRAM CONTROL\"\n   ProgramName=SAP2000   CurrUnits=\"" + $"{link.Model.Units.Force}, {link.Model.Units.Length}, C" + "\"\n", "empty").Model);
+                        Run(FileImportTools.All, "import_tables_file", other, new { path, mode });
+                        Check(Said(other.Model) == Said(link.Model), $"{mode}: {Said(other.Model)}, not {Said(link.Model)}");
+                        static string Sections(CsiProMax.Model.StructuralModel m) => string.Join(";", CsiTableText.Parse(S2kWriter.Write(m).Text).GetValueOrDefault("FRAME SECTION ASSIGNMENTS")?.Select(r => r["Frame"] + "=" + r["AnalSect"]) ?? []);
+                        Check(Sections(other.Model) == Sections(link.Model), $"{mode}: the sections {Sections(other.Model)}, not {Sections(link.Model)}");
+                    }
+                    // Onto itself, 10 to the side: twice the objects under new names, on the same sections; and with the same place used, nothing is added.
+                    var twice = Link();
+                    Run(FileImportTools.All, "import_tables_file", twice, new { path, mode = "add", options = new { dx = 10 } });
+                    Check(twice.Model.Points.Count == 2 * link.Model.Points.Count && twice.Model.Lines.Count == 2 * link.Model.Lines.Count && twice.Model.Areas.Count == 2 * link.Model.Areas.Count, "beside itself: " + Said(twice.Model));
+                    var once = Link();
+                    Run(FileImportTools.All, "import_tables_file", once, new { path, mode = "add", options = new { joints_same_location = "merge", objects_same_location = "ignore" } });
+                    Check(Said(once.Model) == Said(link.Model), "onto itself: " + Said(once.Model));
+                }
+                finally { folder.Delete(true); }
+            });
+
         yield return ("sap2000 files and windows: the .dxf has joints as points, frames as lines, shells as 3D faces and solids as polygon meshes, each on its layer, in SAP2000's order", () =>
         {
             var made = SapDxf.Write(Link().Model);

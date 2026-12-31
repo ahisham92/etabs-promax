@@ -62,7 +62,7 @@ static class EtabsFileImportTests
             Check(b.Contains("showErr: true, showWarn: true, showInfo: true, errAbort: \"after\", errN: \"20\", warnAbort: \"after\", warnN: \"200\"", StringComparison.Ordinal) &&
                   b.Contains("inTable: \"overwrite\", objName: \"rename\", otherName: \"ignore\", jointLoc: \"allow\", objLoc: \"allow\", linkLoc: \"allow\", rot: \"0\", dx: \"0\", dy: \"0\", dz: \"0\"", StringComparison.Ordinal),
                 "the Import Options' defaults are not the pictured ones");
-            Check(b.Contains("\"Import ETABS Microsoft Access Database\", [[\"MS Access Files(*.accdb;*.mdb)\", \"*.accdb;*.mdb\"]]", StringComparison.Ordinal), "the Access chooser (46)");
+            Check(b.Contains("mdb: \"Import ETABS Microsoft Access Database\"", StringComparison.Ordinal) && b.Contains("mdb: [[\"MS Access Files(*.accdb;*.mdb)\", \"*.accdb;*.mdb\"]]", StringComparison.Ordinal), "the Access chooser (46)");
             Check(b.Contains("hmRun(\"import_tables_file\"", StringComparison.Ordinal), "the form does not run import_tables_file");
         });
 
@@ -137,6 +137,23 @@ static class EtabsFileImportTests
             Check(link.Model.Grids.Count == m.Grids.Count - 1, $"{link.Model.Grids.Count} grid lines, not {m.Grids.Count - 1}");
             Check(link.Model.Lines.Count == m.Lines.Count && link.Model.Stories.Count == m.Stories.Count, "tables not in the file stay as they are");
         });
+
+        foreach (var ext in new[] { ".mdb", ".accdb" })
+            yield return ($"import_tables_file: New Model from the tables export_tables_file wrote to an Access {ext} gives the same tables back", () =>
+            {
+                var m = Frame();
+                var folder = Folder();
+                try
+                {
+                    var path = Path.Combine(folder, "tables" + ext);
+                    FileMenuTools.All.Single(x => x.Name == "export_tables_file").Run(JsonDocument.Parse(JsonSerializer.Serialize(new { path, format = "access" })).RootElement, new OfflineEtabs(m));
+                    var link = new OfflineEtabs(ModelEdit.New("Other"));
+                    Run(link, new { path, mode = "new" });
+                    string All(StructuralModel x) => Text(x);
+                    Check(All(link.Model) == All(m), "the tables are not the same");
+                }
+                finally { Directory.Delete(folder, true); }
+            });
 
         yield return ("import_tables_file: New Model from the tables in a text file gives the same model back", () =>
         {

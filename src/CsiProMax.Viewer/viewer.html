@@ -32799,11 +32799,10 @@ async function etnAutoTabFile(f, done) {
 }
 // After a run: each file of Automatic Tabular Output written in the model's folder by the Engine's own table export
 // (XML: export_tables_file; Excel: export_tables_excel), the named set's tables and load patterns (every table for None),
-// and only the group's objects (every object for All). Access has no writer in the Engine: the run says so by name.
+// and only the group's objects (every object for All). Access is an .mdb, written by export_tables_file too.
 async function etnAutoTabWrite() {
   const ro = etnRunOpts(), kind = ro.tabKind || "none", files = ro.files || [];
   if (program !== "etabs" && program !== "safe" || kind === "none" || !files.length) return; // SAFE's form is the same, and its files were never written
-  if (kind === "access") return hmSay("Automatic Tabular Output: the Engine cannot write a Microsoft Access file, so " + files.map(f => f.name).join(", ") + " was not written.", true);
   const file = (hm.state && hm.state.file) || "", folder = file.replace(/[\\/][^\\/]*$/, "");
   if (!file) return hmSay("Automatic Tabular Output: save the model first; its files are written in the model's folder.", true);
   const sets = etdByName((await etdItems("DATABASE TABLE NAMED SETS")).lines), info = files.some(f => f.group !== "All") ? await etsInfo() : null, done = [], bad = [];
@@ -32811,7 +32810,7 @@ async function etnAutoTabWrite() {
     const args = {}, lines = f.set && f.set !== "None" ? sets.get(f.set) : null;
     if (lines) { args.tables = lines.filter(t => t[0] === "DBTABLESETTABLEKEY").map(t => e2u(t[2])); const pats = lines.filter(t => t[0] === "DBTABLESETLOADPATTERN").map(t => e2u(t[2])); if (pats.length) args.load_patterns = pats; }
     if (f.group !== "All" && info) args.objects = [...info.values()].filter(x => (x.groups || []).includes(f.group)).map(x => x.object);
-    const j = kind === "excel" ? await hmRun("export_tables_excel", {...args, name: f.name, folder, format: "model"}, true) : await hmRun("export_tables_file", {...args, path: folder + "/" + f.name + ".xml", format: "xml"}, true);
+    const j = kind === "excel" ? await hmRun("export_tables_excel", {...args, name: f.name, folder, format: "model"}, true) : await hmRun("export_tables_file", {...args, path: folder + "/" + f.name + (kind === "access" ? ".mdb" : ".xml"), format: kind === "access" ? "access" : "xml"}, true);
     (j.ok ? done : bad).push(f.name + (j.ok ? "" : " (" + j.error + ")"));
   }
   hmSay("Automatic Tabular Output: " + (done.length ? "wrote " + done.join(", ") : "") + (bad.length ? (done.length ? "; " : "") + "not written: " + bad.join(", ") : "") + ".", !!bad.length);
@@ -40803,7 +40802,7 @@ function sapFileMenu() {
     ["Exit", "m:etf:exit"]];
 }
 // SAP2000's File items: its Import > .mdb/.xls/.XML open its Import Tabular Database form (the Engine reads the tables
-// of .xlsx, .txt and .xml; .mdb says it cannot), Import > .s2k opens the text file as the model, as File > Open does,
+// of .mdb, .xlsx, .txt and .xml), Import > .s2k opens the text file as the model, as File > Open does,
 // Export > .s2k is its Choose Tables for Export to Text File form.
 async function sapFileAct(a) {
   switch (a) {
@@ -41120,7 +41119,7 @@ function sapReportWriter() {
   // A source: the tables' names of an exported file, or of the model open now.
   const source = async file => { const j = await hmRun("model_tables", file ? {file} : {own: true}, true); if (!j.ok) { formError(d, j.error); return null; } formError(d, ""); return [...j.result.tables, ...(j.result.others || [])].filter(t => t.rows > 0).map(t => t.name).sort((a, b) => a.localeCompare(b)); };
   const find = async (title, types) => { const p = await etiOpen(title, types, {name: etfModelName()}); if (!p) return; const names = await source(p.path); if (names) { W.file = p.path; W.tables = names; paint(); } };
-  const every = ["Exported tables (*.xlsx;*.xml;*.s2k;*.txt)", "*.xlsx;*.xml;*.s2k;*.txt"];
+  const every = ["Exported tables (*.xlsx;*.mdb;*.xml;*.s2k;*.txt)", "*.xlsx;*.mdb;*.accdb;*.xml;*.s2k;*.txt"];
   q(d, "#rwXml").onclick = () => find("Select XML File", [["XML Files (*.xml)", "*.xml"]]);
   q(d, "#rwFind").onclick = () => find("Microsoft Access Database", [["Access Database (*.mdb)", "*.mdb"]]);
   q(d, "#rwXls").onclick = () => find("Select Microsoft Excel Workbook", [["Excel Workbook (*.xlsx)", "*.xlsx"]]);
@@ -41238,10 +41237,10 @@ function sapReportWriter() {
   paint(); return d;
 }
 async function sapCreateReport() {
-  const j = await hmRun("model_tables", {}, true); if (!j.ok) return hmSay(j.error, true); const S = sapReportOpt, info = ((await hmRun("project_information", {}, true)).result || {});
+  const j = await hmRun("model_tables", {own: true}, true); if (!j.ok) return hmSay(j.error, true); const S = sapReportOpt, info = ((await hmRun("project_information", {}, true)).result || {});
   const cover = S.cover ? (Array.isArray(info.fields) ? info.fields.map(f => [f.label || f.key, f.value || f.text || ""]) : Object.entries(info.fields || {}).map(([k, v]) => v && typeof v === "object" ? [v.label || k, v.value || v.text || ""] : [k, v || ""])).filter(x => x[1]) : null;
   const say = {close() {}, querySelector: () => null}, names = j.result.tables.filter(t => t.rows > 0).map(t => t.name);
-  try { await sapDocOut(say, names, S.type === "printer" ? "html" : S.type, {title: etfModelName(), cover, contents: S.links, landscape: S.landscape, split: S.type !== "wide", printer: S.type === "printer", box: "Create Report"}); } catch (e) { hmSay("The report could not be written: " + e.message, true); }
+  try { await sapDocOut(say, names, S.type === "printer" ? "html" : S.type, {title: etfModelName(), cover, contents: S.links, landscape: S.landscape, split: S.type !== "wide", printer: S.type === "printer", box: "Create Report", part: {own: true}}); } catch (e) { hmSay("The report could not be written: " + e.message, true); }
 }
 // Export > SAFE .F2k Text File: "Export to SAFE", the areas at one elevation with their loads.
 async function sapExportSafe() {
@@ -41866,14 +41865,10 @@ function etiTabArgs() {
     rotation_z: +v.rot || 0, dx: +v.dx || 0, dy: +v.dy || 0, dz: +v.dz || 0, abort_errors: v.errAbort === "never" ? 0 : +v.errN, abort_warnings: v.warnAbort === "never" ? 0 : +v.warnN};
 }
 async function etiTabFile(kind, mode) {
-  if (kind === "mdb") {
-    if (await etiOpen("Import ETABS Microsoft Access Database", [["MS Access Files(*.accdb;*.mdb)", "*.accdb;*.mdb"]])) etiNot("ETABS Database Tables in Access", "Microsoft Access databases");
-    return;
-  }
   // A new model takes the place of the one open: ETABS's save box first (picture 47, as for an .e2k).
   if (mode === "new" && !(await etfSaveFirst())) return;
-  const types = {xlsx: [["Excel workbook (*.xlsx)", "*.xlsx"]], txt: [["Text Files (*.txt)", "*.txt"], ["All Files (*.*)", "*.*"]], xml: [["XML Files (*.xml)", "*.xml"]]}[kind];
-  const title = {xlsx: "Import Tables from Excel", txt: "Import Tables from Text File", xml: "Import Tables from XML File"}[kind];
+  const types = {xlsx: [["Excel workbook (*.xlsx)", "*.xlsx"]], txt: [["Text Files (*.txt)", "*.txt"], ["All Files (*.*)", "*.*"]], xml: [["XML Files (*.xml)", "*.xml"]], mdb: [["MS Access Files(*.accdb;*.mdb)", "*.accdb;*.mdb"]]}[kind];
+  const title = {xlsx: "Import Tables from Excel", txt: "Import Tables from Text File", xml: "Import Tables from XML File", mdb: "Import ETABS Microsoft Access Database"}[kind];
   const p = await etiOpen(title, types, {upload: true});
   if (!p) return;
   const args = {mode, ...(mode === "add" ? {options: etiTabArgs()} : {})};
@@ -42025,13 +42020,20 @@ const etfCTGroups = ["System Data", "Property Definitions", "Load Pattern Defini
 const etfCTGroupsAll = ["System Data", "Property Definitions", "Load Pattern Definitions", "Other Definitions", "Load Case Definitions", "Connectivity Data", "Joint Assignments", "Frame Assignments", "Tendon Assignments", "Area Assignments", "Link Assignments", "Line Gauge Assignments", "Quad Gauge Assignments", "Slab Rebar Assignments", "Options and Preferences Data", "Miscellaneous Data"];
 const etfCTTitle = {excel: "Choose Tables for Export to Excel", access: "Choose Tables for Export to Access", text: "Choose Tables for Export to Text File", xml: "Choose Tables for Export to XML File", s2k: "Choose Tables for Export to Text File", print: "Choose Tables for Printing"};
 let etfCTPicked = new Set(), etfCTPats = null;
+// SAP2000's own names of its tables, where its tree has them (SAP2000 writes its own tables, not the Engine's, since 2026-12-31).
+const sapCTRules = [["System Data", "Control Data", /^(program control|active degrees|analysis options|coordinate systems|grid lines)/], ["Property Definitions", "Properties", /(^(material|frame section|area section|cable section|tendon section|solid prop|link prop|hinges?|rebar sizes|named (area|frame|link|joint))|propert|section design)/], ["Load Pattern Definitions", "Load Patterns", /^(load pattern|auto (wave|wind|seismic)|function|masses)/], ["Other Definitions", "Miscellaneous", /^(groups? |constraint|joint pattern def|section cut|general|mass source|named sets?)/],
+  ["Load Case Definitions", "Load Case Definitions", /^(load case|case|combination)/], ["Connectivity Data", "Object Connectivity", /^(connectivity|joint coordinates|solid conn|tendon layout)/], ["Joint Assignments", "Joint Assignments", /^joint/], ["Frame Assignments", "Frame Assignments", /^(frame|cable|insertion)/], ["Tendon Assignments", "Tendon Assignments", /^tendon/], ["Area Assignments", "Area Assignments", /^area/], ["Link Assignments", "Link Assignments", /^link/], ["Options and Preferences Data", "Preferences", /^(preferences|options)/]];
 function etfCTPlace(name) {
   const n = String(name).toLowerCase();
+  if (program === "sap2000") {
+    if (/^(overwrites|preferences) - .*design/.test(n)) return ["DESIGN DATA", "Design Definition Data", /^pref/.test(n) ? "Design Preferences" : "Design Overwrites"];
+    for (const [b, c, r] of sapCTRules) if (r.test(n)) return ["MODEL DEFINITION", b, c];
+  }
   for (const r of etrTreeRules) if ((r[0] === "MODEL DEFINITION" || r[0] === "DESIGN DATA") && r[3].test(n)) return r;
   return ["MODEL DEFINITION", "Miscellaneous Data", "Miscellaneous"];
 }
 async function etfChooseTables(kind) {
-  const j = await hmPost({tool: "model_tables", args: {}}).catch(() => null);
+  const j = await hmPost({tool: "model_tables", args: program === "sap2000" ? {own: true} : {}}).catch(() => null);
   if (!j || !j.ok) return hmSay((j && j.error) || "The Engine is not answering.", true);
   const list = j.result.tables, rows = new Map(list.map(t => [t.name, t.rows]));
   const pats = ((P && P.model && P.model.load_patterns) || []).map(p => typeof p === "string" ? p : p.name).filter(Boolean);
@@ -42111,17 +42113,16 @@ async function etfChooseTables(kind) {
 }
 // OK: Windows' Save As, then the tables picked written by the Engine's own export (Excel: export_tables_excel; Text and
 // XML: export_tables_file), only the rows of the load patterns picked and, with Selection Only, of the objects selected.
-// Access: the Engine has no writer of an Access database, so nothing is written and the form says so.
+// Access: an .accdb or an .mdb, by the name given (export_tables_file, format access).
 function etfCTExport(d, kind, tables, pats) {
   if (!tables.length) { formError(d, "Pick a table at least."); return; }
   if (kind === "print") {
-    const part = {...(etfCTPats.sel.size !== pats.length ? {load_patterns: pats.filter(p => etfCTPats.sel.has(p))} : {}), ...(q(d, "#exSel").checked ? {selection: sapSelection()} : {})};
+    const part = {own: true, ...(etfCTPats.sel.size !== pats.length ? {load_patterns: pats.filter(p => etfCTPats.sel.has(p))} : {}), ...(q(d, "#exSel").checked ? {selection: sapSelection()} : {})};
     if (q(d, "#exFc").checked) return formError(d, "Filter Criteria: the Engine keeps no filter on a table, so there is none to print.");
     const type = q(d, "[name=exO]:checked").value;
     return sapDocOut(d, tables, type, {title: etfModelName(), contents: q(d, "#exHy").checked, landscape: q(d, "#exLa").checked, split: type !== "wide", printer: q(d, "#exPr").checked, box: "Print Tables to File", part});
   }
-  if (kind === "access") { formError(d, "The Engine cannot write an Access database (.accdb or .mdb), so nothing was written. ETABS Database Tables to Excel, Text or XML write the same tables."); return; }
-  const args = {tables};
+  const args = {tables, ...(program === "sap2000" ? {own: true} : {})};
   if (etfCTPats.sel.size !== pats.length || pats.some(p => !etfCTPats.sel.has(p))) args.load_patterns = pats.filter(p => etfCTPats.sel.has(p));
   if (q(d, "#exSel").checked) { if (program === "sap2000") args.selection = sapSelection(); else args.objects = [...engineSelected(), ...selJ].map(String); }
   if (q(d, "#exOpen").checked) args.open = kind === "text" && q(d, "input[name=exW]:checked").value === "word" ? "word" : true;
@@ -42132,6 +42133,11 @@ function etfCTExport(d, kind, tables, pats) {
       const x = pickParts(path);
       submit(d, "export_tables_excel", {...args, name: x.name, folder: x.folder, format: "model"}, said);
     });
+    return;
+  }
+  if (kind === "access") {
+    const mdb = ["MS Access Files (*.mdb)", "mdb"], accdb = ["MS Access Files (*.accdb)", "accdb"];
+    etfSaveAs("Export Tables to Microsoft Access", program === "etabs" ? [accdb, mdb] : [mdb, accdb], etfModelName()).then(path => { if (path) submit(d, "export_tables_file", {...args, path, format: "access"}, said); });
     return;
   }
   if (kind === "s2k") {
