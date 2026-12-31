@@ -2797,6 +2797,8 @@ public static partial class EdbSave
         // Joint forces, one new load where the joint had none in that pattern.
         var removedJointLoads = new HashSet<string>(StringComparer.Ordinal);
         // A joint the file never had a point for (one no object is at, joints 214 and 216 of AS1a) is not one the Engine deleted.
+        // A load can be on ETABS's own point at a diaphragm's centre, which the model has no point for; one of the model's own name goes first.
+        string? Loaded(string point, string story) => Joint(point, story) ?? (now.Point(point) is null && was.Point(point) is null ? names.Centres.GetValueOrDefault((point, story)) : null);
         bool JointGone(string point) => now.Point(point) is null && was.Point(point) is not null;
         {
             var a = was.PointLoads.Select(Key).GroupBy(k => k).ToDictionary(g => g.Key, g => g.Count());
@@ -2808,7 +2810,7 @@ public static partial class EdbSave
                 {
                     var key = Key(l);
                     if (left.GetValueOrDefault(key) <= 0 || autos.ContainsKey(l.Pattern) || goneLoadPatterns.Any(g => key.Contains(g, StringComparison.Ordinal))) continue;
-                    if (E2kText.Value(l.Tokens, "TYPE") == "TEMP" && Number(l.Tokens, "T") is { } degrees && Joint(l.Object, l.Story) is { } warm && now.Stories.Any(st => st.Name == l.Story) && !JointGone(l.Object))
+                    if (E2kText.Value(l.Tokens, "TYPE") == "TEMP" && Number(l.Tokens, "T") is { } degrees && Loaded(l.Object, l.Story) is { } warm && now.Stories.Any(st => st.Name == l.Story) && !JointGone(l.Object))
                     {
                         for (var i = 0; i < left[key]; i++) Do($"joint {l.Object} at {l.Story}: temperature off in {l.Pattern}", e => e.RemoveJointTemperature(warm, l.Pattern, degrees));
                         a[key] -= left[key];
@@ -2816,7 +2818,7 @@ public static partial class EdbSave
                         continue;
                     }
                     var shift = E2kText.Value(l.Tokens, "TYPE") == "GROUNDDISP";
-                    if (!shift && E2kText.Value(l.Tokens, "TYPE") != "FORCE" || Joint(l.Object, l.Story) is not { } holder || now.Stories.All(st => st.Name != l.Story) || JointGone(l.Object)) continue;
+                    if (!shift && E2kText.Value(l.Tokens, "TYPE") != "FORCE" || Loaded(l.Object, l.Story) is not { } holder || now.Stories.All(st => st.Name != l.Story) || JointGone(l.Object)) continue;
                     var (fv, pattern) = ((shift ? new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" } : ["FX", "FY", "FZ", "MX", "MY", "MZ"]).Select(k => Number(l.Tokens, k) ?? 0).ToArray(), l.Pattern);
                     for (var i = 0; i < left[key]; i++)
                         if (shift) Do($"joint {l.Object} at {l.Story}: ground displacement off in {pattern}", e => e.RemoveJointGroundDisplacement(holder, pattern, fv));
@@ -2831,7 +2833,7 @@ public static partial class EdbSave
                 var key = Key(l);
                 if (a.GetValueOrDefault(key) > 0) { a[key]--; continue; }
                 var label = $"joint {l.Object} at {l.Story}";
-                var unique = Joint(l.Object, l.Story);
+                var unique = Loaded(l.Object, l.Story);
                 if ((unique is not null || now.Point(l.Object) is not null) && E2kText.Value(l.Tokens, "TYPE") == "TEMP" && Number(l.Tokens, "T") is { } given)
                 {
                     Do($"{label}: temperature {N(given)} in {l.Pattern}", e => e.AddJointTemperature(unique ?? DrawnJoint(e, now, l.Object, l.Story, "temperature"), l.Pattern, given));
