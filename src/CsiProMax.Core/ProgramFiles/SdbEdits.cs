@@ -3247,6 +3247,9 @@ public sealed partial class SdbEdits
                 Kind.Double => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[8] },
                 Kind.Text => new Value { Kind = f.Kind, Name = f.Name, Bytes = [] },
                 Kind.Raw => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[f.Size] },
+                // Blocks with lists inside are read as raw ones: one of a fixed size, and one as long as its lists, which its maker fills.
+                Kind.RawWithLists => new Value { Kind = Kind.Raw, Name = f.Name, Bytes = new byte[f.Size] },
+                Kind.Block => new Value { Kind = Kind.Raw, Name = f.Name, Bytes = [] },
                 Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64 or Kind.List or Kind.Record or Kind.Table => new Value { Kind = f.Kind, Name = f.Name },
                 _ => throw NoTemplate($"a blank field of kind {f.Kind}"),
             });
