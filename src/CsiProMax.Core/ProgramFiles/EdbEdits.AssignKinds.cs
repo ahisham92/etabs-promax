@@ -138,7 +138,7 @@ public sealed partial class EdbEdits
             var xi = BitConverter.GetBytes(offsets[0]);
             o[2].Items = [I32(2), I32(BitConverter.ToInt32(xi, 0)), I32(BitConverter.ToInt32(xi, 4))];
             foreach (var (place, k) in new[] { (3, 3), (4, 1), (5, 4), (6, 2), (7, 5) }) SetDouble(o[place], offsets[k]);
-            o[8].Number = local ? -1 : 1;
+            o[8].Number = local ? -1 : 0; // 0 is Global in ETABS's own save (AS1a's B24)
             f[at] = Named(offset, f[at].Name);
         }
         Changed();

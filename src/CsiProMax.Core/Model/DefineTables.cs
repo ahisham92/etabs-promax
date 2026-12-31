@@ -134,6 +134,9 @@ public static class DefineTables
         ["Pushover Parameters - ASCE 41-13 NSP"] = ["ParamName", "Beff", "DemandFrom", "Function", "FuncSF", "FuncTs", "Ss", "S1", "SiteClass", "Tl", "IncludeSSI", "UserC2", "C2", "UserCm", "Cm", "PlotCap", "PlotBiLin", "CapColor", "BiLinColor"],
         ["Pushover Parameters - FEMA440 Equivalent Linearization"] = ["ParamName", "PlotAxes", "DemandFrom", "Function", "FuncSF", "Ca", "Cv", "IncludeSSI", "AddDamp", "UserBeff", "A", "B", "C", "D", "E", "F", "UserTeff", "G", "H", "I", "J", "K", "L", "PlotCap", "PlotDemand", "PlotLocus", "PlotPeriod", "CapColor", "DemandColor", "LocusColor", "PeriodColor", "DuctRatio1", "DuctRatio2", "DuctRatio3", "DuctRatio4", "Period1", "Period2", "Period3", "Period4"],
         ["Pushover Parameters - Force Displacement"] = ["ParamName", "CapColor"],
+        // Shared by the five kinds above: the kind (PlotType) first, then the set's name (Set Axis Data... and Modify/Show SSI..., pictures of 2026-12-31).
+        ["Pushover Parameters - Axis Data"] = ["PlotType", "ParamName", "DisplMin", "DisplMax", "ForceMin", "ForceMax", "SaMin", "SaMax", "PeriodMin", "PeriodMax", "HorizLabel", "VertLabel", "Note"],
+        ["Pushover Parameters - FEMA440 Soil Structure Interaction"] = ["PlotType", "ParamName", "KinEffects", "EffSize", "Embedment", "SWaveVel", "SWaveFact", "FndDamp", "BetaZero"],
         ["Named Sets - Pushover"] = ["PONamedSet", "Case", "PlotType", "ParamName"],
         // The other named sets of Define > Named Sets, every field of SAP2000 26.3's own field list (2026-12-30); the bridge ones are CSiBridge's.
         ["Named Sets - Database Tables 1 - General"] = ["DBNamedSet", "SortOrder", "Unformatted", "ModeStart", "ModeEnd", "ModalHist", "DirectHist", "NLStatic", "BaseReacX", "BaseReacY", "BaseReacZ", "Combo", "Steady", "SteadyOpt", "PSD", "Multistep", "NumTables", "NumLoads", "NumCases", "NumGenDispl", "NumSectCuts", "NumVWSets", "NumNLSSets", "NumRSSets", "NumPFSets"],

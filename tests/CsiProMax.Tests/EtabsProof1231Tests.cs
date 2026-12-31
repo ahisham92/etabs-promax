@@ -46,6 +46,8 @@ static class EtabsProof1231Tests
             m.PointAssigns.Add(new PointAssign { Point = "10", Story = "Story1", Restraint = "UX UY", Tables = T(("Joint Assignments - Additional Mass", [("MassXY", "1.5")])) });
             m.LoadCases.Add(new LoadCase { Name = "TH", Lines = [["TYPE", "\"Linear Direct History\"", "INITCOND", "\"PRESET\""]] });
             m.HingesOfFile = new([("H1", null)], [], m.Units.Force, m.Units.Length);
+            m.JointsNotRead = ["151 at Base"];
+            m.WordsForText = [("B31", "Story1", "RIGIDZONE", "0.6"), ("F10", "Story1", "ADDRESTRAINT", "\"No\"")];
             var left = new List<string>();
             var text = System.Text.RegularExpressions.Regex.Replace(CsiProMax.E2k.E2kWriter.Write(m, null, left).Replace("\r", ""), " +", " ");
             // Each line as ETABS 23.2 wrote it for the same choice (AS1a, AS1c, S00002).
@@ -56,7 +58,9 @@ static class EtabsProof1231Tests
                 "LIMITTENSION 33000 LIMITCOMPRESSION -44000 AUTOMESH", "MASS 0.00000002 OBJMESHTYPE", "AREAEDGERELEASE \"F10\" \"Story1\" 4 INPLANE\n", "AREAEDGERELEASE \"F10\" \"Story1\" 4 MOMENT 44000\n",
                 "POINTASSIGN \"10\" \"Story1\" RESTRAINT \"UX UY\" MASSUXUY 1.5", "TYPE \"Linear Direct Integration History\"" ])
                 Check(text.Contains(line), line + " is not in\n" + string.Join("\n", text.Split('\n').Where(l => l.Contains("ASSIGN") || l.Contains("EDGE") || l.Contains("LOADCASE"))));
-            Check(left.Count == 2 && left.Exists(l => l.Contains("F10") && l.Contains("Thickness 301")) && left.Exists(l => l.Contains("H1")), string.Join(" | ", left));
+            Check(left.Count == 3 && left.Exists(l => l.StartsWith("1 joint with a support") && l.Contains("151 at Base")) && left.Exists(l => l.Contains("F10") && l.Contains("Thickness 301")) && left.Exists(l => l.Contains("H1")), string.Join(" | ", left));
+            Check(text.Split('\n').Any(l => l.Contains("\"B31\"") && l.Contains("RIGIDZONE 0.6")) && text.Split('\n').Any(l => l.Contains("\"F10\"") && l.Contains("ADDRESTRAINT \"No\"")), "the .EDB's own words are not in the export");
+            Check(!CsiProMax.E2k.E2kWriter.Write(m).Contains("RIGIDZONE 0.6"), "a save's comparison sees words the Engine does not follow");
             Check(CsiProMax.E2k.E2kReader.Read(CsiProMax.E2k.E2kWriter.Write(m, null, [])).LoadCases[0].Lines[0][1] == "\"Linear Direct History\"", "the case read back in the Engine's words");
         });
         yield return ("etabs proof 1231: ETABS's own .EDB and .e2k of the same model say the same frames, floors and nonlinear cases (CPM_AS1)", () =>
@@ -70,6 +74,23 @@ static class EtabsProof1231Tests
                 .Select(t => string.Join(" ", t.Select(w => double.TryParse(w, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d.ToString("G6", System.Globalization.CultureInfo.InvariantCulture) : w).Order(StringComparer.Ordinal))).ToHashSet();
             var differ = own.Except(bare).Concat(bare.Except(own)).ToList();
             Check(own.Count > 100 && differ.Count == 0, $"{own.Count} lines, {differ.Count} differ: " + string.Join("\n", differ.Take(8)));
+        });
+        yield return ("etabs proof 1231: notes, a fillet, a trapezoid's bars and the lateral targets of an .EDB are in the export only", () =>
+        {
+            var m = new StructuralModel { Target = "etabs" };
+            m.Materials.Add(new Material { Name = "S355", Lines = [["TYPE", "\"Steel\""]] });
+            m.FrameSections.Add(new FrameSection { Name = "W", Lines = [["MATERIAL", "\"S355\"", "SHAPE", "\"Steel I/Wide Flange\""]] });
+            m.FrameSections.Add(new FrameSection { Name = "TR", Lines = [["MATERIAL", "\"S355\"", "SHAPE", "\"Concrete Trapezoid\""]] });
+            m.Passthrough.Add(new RawSection { Heading = "STEEL DESIGN PREFERENCES", After = "FRAME SECTIONS", Lines = ["  STEELPREFERENCE  SRLIMIT 0.93"] });
+            m.WordsOfDefinitions = [("MATERIAL", "S355", "NOTES", "\"mill\""), ("FRAMESECTION", "W", "R", "12"), ("FRAMESECTION", "W", "NOTES", "\"field\""), ("FRAMESECTION", "TR", "R", "9")];
+            m.BarsForText = [("TR", "  CONCRETESECTION  \"TR\"  COVER 40"), ("GONE", "  CONCRETESECTION  \"GONE\"  COVER 40")];
+            (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[DefineTables.PeriodTargets] = [new() { ["ModalCase"] = "Modal", ["ModeNum"] = "1", ["TargetPeriod"] = "0.75" }, new() { ["ModalCase"] = "M2", ["Active"] = "No" }];
+            var left = new List<string>();
+            var text = CsiProMax.E2k.E2kWriter.Write(m, null, left);
+            Check(text.Contains("R 12  NOTES \"field\"") && !text.Contains("R 9") && text.Split('\n').Count(l => l.Contains("NOTES \"mill\"")) == 1, text);
+            Check(text.Contains("$ CONCRETE SECTIONS\r\n  CONCRETESECTION  \"TR\"  COVER 40") && !text.Contains("GONE"), text);
+            Check(text.Contains("SRLIMIT 0.93\r\n  LATERALOPTIMIZATION  MODECASE \"Modal\"  MODE 1  PERIOD 0.75\r\n") && left.Exists(l => l.Contains("M2")), text + string.Join("|", left));
+            Check(!CsiProMax.E2k.E2kWriter.Write(m).Contains("NOTES"), "a save's comparison sees the notes");
         });
         yield return ("etabs proof 1231: a user hinge of an .EDB is in ETABS's own words in the .e2k, and what has no word is named", () =>
         {

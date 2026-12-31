@@ -51,6 +51,27 @@ public static partial class EdbModel
             return properties.Count + left.Count == 0 ? null : new(properties, left, units.Force, units.Length);
         }
 
+        /// <summary>What ETABS's text says of the file's definitions and the Engine's model does not: for an exported .e2k only (FileWordsText, 2026-12-31).</summary>
+        internal void PutDefinitionWords(StructuralModel m)
+        {
+            if (SafeFile) return;
+            var words = new List<(string Kind, string Name, string Word, string Value)>();
+            void Notes(string kind, Value v, Value? notes) { if (Text(notes) is { Length: > 0 } n) words.Add((kind, v.Field("Name")!.Text!, "NOTES", Q(n))); }
+            foreach (var v in Records(s2, 0)) Notes("MATERIAL", v, v.Field("Notes"));
+            foreach (var v in Records(s2, 8)) Notes("SHELLPROP", v, v.Field("Notes"));
+            var bars = new List<(string Name, string Line)>();
+            foreach (var f in Records(s2, 2))
+            {
+                // Field 4 is the notes and field 20 the fillet in ETABS 23.2's own save (CPM-W of D0396-s), which this format is.
+                if (f.Format < 18) continue;
+                Notes("FRAMESECTION", f, f.Items![4]);
+                if (f.Field("Shape")!.Number == 1 && Text(f.Field("FileSection")) is null && D(f, 20) > 0) words.Add(("FRAMESECTION", f.Field("Name")!.Text!, "R", N(D(f, 20))));
+                if (f.Field("Shape")!.Number == 62 && f.Field("Concrete") is { Items: not null } c) bars.Add((f.Field("Name")!.Text!, "  " + string.Join("  ", BarWords(f, c))));
+            }
+            m.WordsOfDefinitions = words.Count > 0 ? words : null;
+            m.BarsForText = bars.Count > 0 ? bars : null;
+        }
+
         internal void PutSafeShapes(StructuralModel m)
         {
             foreach (var f in Records(s2, 2))
