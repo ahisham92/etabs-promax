@@ -16,6 +16,10 @@ static class FileWordsText
     internal static string Add(StructuralModel m, string text, List<string> leftOut)
     {
         var words = (m.WordsOfDefinitions ?? []).GroupBy(w => (w.Kind, w.Name)).ToDictionary(g => g.Key, g => g.ToList());
+        // Another steel code picked since, or a frame drawn away, has no kw.
+        var italian = ProgramForms.Code(m, "steel").StartsWith("Italian", StringComparison.Ordinal);
+        var frames = m.LineAssigns.Select(a => a.Label + "\n" + a.Story).ToHashSet(StringComparer.Ordinal);
+        foreach (var k in words.Keys.Where(k => k.Kind == EdbModel.SteelDataLine && !(italian && frames.Contains(k.Name))).ToList()) words.Remove(k);
         var bars = (m.BarsForText ?? []).ToDictionary(b => b.Name, b => b.Line, StringComparer.Ordinal);
         var targets = Targets(m, leftOut);
         text = Changed(m, text, leftOut);
@@ -37,7 +41,7 @@ static class FileWordsText
             else if (E2kText.Tokenize(line) is { Count: > 2 } t)
             {
                 // An assignment by its object and its story, on the first of its lines.
-                if (words.Remove((t[0], E2kText.Unquote(t[1])), out var its) || t.Count > 3 && t[0] == "LINEASSIGN" && words.Remove((t[0], E2kText.Unquote(t[1]) + "\n" + E2kText.Unquote(t[2])), out its))
+                if (words.Remove((t[0], E2kText.Unquote(t[1])), out var its) || t.Count > 3 && t[0] is "LINEASSIGN" or EdbModel.SteelDataLine && words.Remove((t[0], E2kText.Unquote(t[1]) + "\n" + E2kText.Unquote(t[2])), out its))
                     foreach (var w in its)
                         // The fillet belongs to the shape ETABS was given it for: a section made another since has none.
                         if (E2kText.Value(t, w.Word) is null && (w.Word != "R" || E2kText.Value(t, "SHAPE") == "Steel I/Wide Flange")) line = line.TrimEnd() + $"  {w.Word} {w.Value}";
@@ -45,6 +49,13 @@ static class FileWordsText
                 if (t[0] == "CONCRETESECTION") trapezoids.RemoveAll(l => E2kText.Tokenize(l)[1] == t[1]);
             }
             lines.Add(line);
+        }
+        // What no STEELDATA line was there for: the first such line of the frame, after its section's others.
+        foreach (var (k, its) in words.Where(w => w.Key.Kind == EdbModel.SteelDataLine).ToList())
+        {
+            var (at, on) = (lines.FindLastIndex(l => l.TrimStart().StartsWith(EdbModel.SteelDataLine + " ", StringComparison.Ordinal)), k.Name.Split('\n'));
+            if (at < 0) leftOut.Add($"steel overwrite kw {its[0].Value} of {on[0]} at {on[1]}");
+            else lines.Insert(at + 1, E2kText.Line([EdbModel.SteelDataLine, E2kText.Quote(on[0]), E2kText.Quote(on[1])], its.SelectMany(w => new[] { w.Word, w.Value })));
         }
         if (lone.Count > 0) leftOut.Add($"{lone.Count} joints standing on their own");
         if (!put) leftOut.Add("the design optimization's targets");

@@ -73,8 +73,8 @@ Proven since (2026-12-31, ETABS 23.2 on Ahmed's PC, 109 files the Engine wrote, 
   them: columns and walls over several stories, a story inserted or deleted past them, two drawn pier sections, five steel I sizes with a
   fillet (area and inertias the same, shear areas within 1.7%), an L column of 4 x 5 bars and a tapered tee, a circle's rigid zone, named
   releases with springs, general pier sections, group All, localized meshing, joint offsets in local axes, table named sets, KBC 2016 (Ss 0.2, SC,
-  rock under 20 m), SNiP soil IB, and the Italian, CSA-24, SP 16 and TCVN design items. The text of each is ETABS's own too, but for the
-  Italian steel item kw: ETABS's table has no such column, so the exported .e2k leaves it out without naming it; the .EDB keeps it.
+  rock under 20 m), SNiP soil IB, and the Italian, CSA-24, SP 16 and TCVN design items. The text of each is ETABS's own too,
+  the Italian steel item kw with it, which ETABS's own table has no column for.
 - 212 more files (D0001 to D0396, each with the edits of those before it): ETABS opened the last one and eight others and kept every edit.
 - ETABS Ultimate's own saves (U1 to U11, V2): slab rebar on layers A and B, a strip's covers given and put back, a strip's end moved, a story added
   above strips, a slab's finite element covers, factor and Ignore PT, a tendon section's area and notes, and a tendon's own jacking and losses in N

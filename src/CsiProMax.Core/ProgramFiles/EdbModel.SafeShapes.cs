@@ -64,6 +64,10 @@ public static partial class EdbModel
                 foreach (var v in s2.Field(list)?.Items ?? []) if (v.Items is not null) Notes(kind, v, v.Field("Notes"));
             foreach (var f in s4 is null ? [] : Records(s4, 1))
                 if (EdbEdits.SelfWeightOf(f) is var weight and > 0) words.Add(("LINEASSIGN", LineName(f) + "\n" + Story(f.Field("Story")!.Number), "SELFWEIGHTOPTION", Q(AssignTables.SelfWeightOptions[weight])));
+            // An Italian steel frame's kw, which ETABS's own overwrite table has no column for and its text has (R04 of NPZ4, 2026-12-31): turned when it was given.
+            if (ProgramForms.Code(m, "steel").StartsWith("Italian", StringComparison.Ordinal) && OverwritesOf(SteelOverwrites).First(x => x.Key == ItalianKw) is var kw)
+                foreach (var f in s4 is null ? [] : Records(s4, 1))
+                    if (EdbEdits.SteelDesignOf(f) is { } steel && kw.Of(steel) is { Double: < 0 } given) words.Add((SteelDataLine, LineName(f) + "\n" + Story(f.Field("Story")!.Number), ItalianKw, N(-given.Double)));
             // A linear direct integration history names a modal case in ETABS's text (E-LDH of AS1a and GP9a, 2026-12-31).
             foreach (var c in Records(s6, 3).Where(c => c.Field("Type")!.Number == 11 && I(c, 9) > 0)) words.Add(("LOADCASE", c.Field("Name")!.Text!, "MODALCASE", Q(Name(cases, I(c, 9)))));
             var bars = new List<(string Name, string Line)>();

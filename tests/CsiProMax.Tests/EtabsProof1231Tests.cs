@@ -180,8 +180,8 @@ static class EtabsProof1231Tests
                     Check(saved.Written && saved.Refused.Count == 0, "refused: " + string.Join("; ", saved.Refused));
                     static HashSet<string> Text(string f) => [.. CsiProMax.E2k.E2kWriter.Write(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(f)!.Model, null, [])
                         .Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '$')
-                        // Words the Engine's model does not follow and only the exported text says (FileWordsText): a material's notes, a steel I's fillet.
-                        .Select(l => System.Text.RegularExpressions.Regex.Replace(l, l.StartsWith("MATERIAL ") ? " +NOTES +\"[^\"]*\"" : l.StartsWith("FRAMESECTION ") && l.Contains("Steel I/Wide Flange") ? " +R +[-0-9.E+]+$" : "$^", ""))
+                        // Words the Engine's model does not follow and only the exported text says (FileWordsText): a material's notes, a steel I's fillet, an Italian steel frame's kw.
+                        .Select(l => System.Text.RegularExpressions.Regex.Replace(l, l.StartsWith("MATERIAL ") ? " +NOTES +\"[^\"]*\"" : l.StartsWith("FRAMESECTION ") && l.Contains("Steel I/Wide Flange") ? " +R +[-0-9.E+]+$" : l.StartsWith("STEELDATA ") ? " +kw +[-0-9.E+]+" : "$^", ""))
                         .Select(l => string.Join(" ", CsiProMax.E2k.E2kText.Tokenize(l).Select(w => CsiProMax.E2k.E2kText.TryNumber(w, out var v) ? v.ToString("G9", System.Globalization.CultureInfo.InvariantCulture) : w)))];
                     var (ours, theirs) = (Text(to), Text(file));
                     var wrong = theirs.Except(ours).Take(6).Select(l => "ETABS: " + l).Concat(ours.Except(theirs).Where(l => l is not ("PIERNAME \"P1\"" or "SPANDRELNAME \"S1\"" or "DIAPHRAGM \"D1\" TYPE RIGID")).Take(6).Select(l => "Engine: " + l)).ToList();
@@ -238,6 +238,24 @@ static class EtabsProof1231Tests
             Check(text.Contains("$ CONCRETE SECTIONS\r\n  CONCRETESECTION  \"TR\"  COVER 40") && !text.Contains("GONE"), text);
             Check(text.Contains("SRLIMIT 0.93\r\n  LATERALOPTIMIZATION  MODECASE \"Modal\"  MODE 1  PERIOD 0.75\r\n") && left.Exists(l => l.Contains("M2")), text + string.Join("|", left));
             Check(!CsiProMax.E2k.E2kWriter.Write(m).Contains("NOTES"), "a save's comparison sees the notes");
+        });
+        yield return ("etabs proof 1231: an Italian steel frame's kw is in the export only, on its line or on one of its own, and named with no such section", () =>
+        {
+            StructuralModel Make(params string[] lines)
+            {
+                var m = new StructuralModel { Target = "etabs" };
+                foreach (var l in new[] { "B1", "B2" }) m.LineAssigns.Add(new LineAssign { Label = l, Story = "Story1" });
+                m.Passthrough.Add(new RawSection { Heading = "STEEL DESIGN PREFERENCES", After = "FRAME SECTIONS", Lines = ["  STEELPREFERENCE  CODE \"Italian NTC 2018\""] });
+                if (lines.Length > 0) m.Passthrough.Add(new RawSection { Heading = "STEEL DESIGN OVERWRITES", After = "STEEL DESIGN PREFERENCES", Lines = [.. lines] });
+                m.WordsOfDefinitions = [("STEELDATA", "B1\nStory1", "kw", "0.61"), ("STEELDATA", "B2\nStory1", "kw", "0.62"), ("STEELDATA", "GONE\nStory1", "kw", "0.63")];
+                return m;
+            }
+            var left = new List<string>();
+            var text = CsiProMax.E2k.E2kWriter.Write(Make("  STEELDATA  \"B1\"  \"Story1\"  Mcr 5"), null, left);
+            Check(text.Contains("\"B1\"  \"Story1\"  Mcr 5  kw 0.61\r\n  STEELDATA  \"B2\"  \"Story1\"  kw  0.62") && !text.Contains("0.63") && !left.Exists(l => l.Contains("kw")), text + string.Join("|", left));
+            left.Clear();
+            text = CsiProMax.E2k.E2kWriter.Write(Make(), null, left);
+            Check(!text.Contains("kw") && left.Count(l => l.Contains("overwrite kw")) == 2, text + string.Join("|", left));
         });
         yield return ("etabs proof 1231: a user hinge of an .EDB is in ETABS's own words in the .e2k, and what has no word is named", () =>
         {
