@@ -94,7 +94,8 @@ internal sealed class MadeTables
                 ready(made, watch.Elapsed);
                 // a combination of a spectrum or a nonlinear load case, or one there is no room for: the program's own table has it
                 var combos = model.Model.Combos.Count;
-                foreach (var g in made.GroupBy(t => t.Data.Fields.ToList().IndexOf("CaseType") is var ct and >= 0 && t.Data.Fields.ToList().IndexOf("OutputCase") is var oc ? combos - t.Data.Rows.Where(r => r[ct] == "Combination").Select(r => r[oc]).Distinct().Count() : 0).Where(g => g.Key > 0))
+                // (the steps one by one and the stiffness have load cases only, in the program's own too)
+                foreach (var g in made.Where(t => t.Name != "Story Stiffness" && !t.Name.EndsWith("(Step by Step)", StringComparison.Ordinal)).GroupBy(t => t.Data.Fields.ToList().IndexOf("CaseType") is var ct and >= 0 && t.Data.Fields.ToList().IndexOf("OutputCase") is var oc ? combos - t.Data.Rows.Where(r => r[ct] == "Combination").Select(r => r[oc]).Distinct().Count() : 0).Where(g => g.Key > 0))
                     say($"{string.Join(", ", g.Select(t => t.Name))}: {g.Key} of {combos} combinations come with {program.Name}'s own table.");
             }
             catch (OutOfMemoryException) { CsiProMax.Assistant.OutOfMemory.Free(); say($"The {what} come with {program.Name}'s own tables (not enough memory)."); }

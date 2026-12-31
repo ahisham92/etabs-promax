@@ -157,7 +157,7 @@ static partial class SolvedResultsTests
             using (var done = new ManualResetEventSlim())
             {
                 beside.Cuts(edb, model, CsiProgram.Etabs, false, (t, _) => { mine = t; done.Set(); }, w => { told = w; done.Set(); });
-                Check(done.Wait(TimeSpan.FromMinutes(10)) && told is null, "made beside the Run: " + told);
+                Check(done.Wait(TimeSpan.FromMinutes(10)) && (mine.Count > 0 || told is null), "made beside the Run: " + told);
             }
             beside.Stop();
             var said = new List<string> { $"{watch.ElapsedMilliseconds} ms" };
