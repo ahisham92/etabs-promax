@@ -1317,6 +1317,7 @@ foreach (var (name, body) in EdbInUseDeleteTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveToolTests.All()) Test(name, body);
 foreach (var (name, body) in EdbDecksTests.All()) Test(name, body);
 foreach (var (name, body) in EdbCompositeWallTests.All()) Test(name, body);
+foreach (var (name, body) in EtabsProof1231Tests.All()) Test(name, body);
 foreach (var (name, body) in EdbCurveTensionTests.All()) Test(name, body);
 foreach (var (name, body) in EdbWaffleTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveFormRowsTests.All()) Test(name, body);

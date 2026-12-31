@@ -221,6 +221,7 @@ public static class HandTools
         m.PointAssigns.RemoveAll(x => gone.Contains(x.Story));
         m.LineLoads.RemoveAll(x => gone.Contains(x.Story)); m.AreaLoads.RemoveAll(x => gone.Contains(x.Story)); m.PointLoads.RemoveAll(x => gone.Contains(x.Story));
         m.Lines.RemoveAll(l => !m.LineAssigns.Exists(x => x.Label == l.Label));
+        CsiProMax.Model.SlabDefs.DropNullLines(m);
         m.Areas.RemoveAll(l => !m.AreaAssigns.Exists(x => x.Label == l.Label));
         CsiProMax.Model.StorySpans.DropOpenings(m);
         CsiProMax.Model.StorySpans.DropPoints(m, standing);
