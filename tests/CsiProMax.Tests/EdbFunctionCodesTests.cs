@@ -89,6 +89,50 @@ static class EdbFunctionCodesTests
             Check(unproven == 0, $"{unproven} said not proven");
         });
 
+        yield return ("edb function codes: a site by its place, Eurocode 8's other countries and the last codes are written and read as ETABS 23.2 saved them (NPZ11, 2026-12-31)", () =>
+        {
+            // CPM_NPZ11: the U files (.EDB, .e2k) and log.txt, whose BACK lines are ETABS's own table rows.
+            if (Environment.GetEnvironmentVariable("CPM_NPZ11") is not { Length: > 0 } folder) return;
+            var rows = new Dictionary<string, (string Table, Dictionary<string, string> Row)>();
+            foreach (var l in File.ReadLines(Path.Combine(folder, "log.txt")))
+            {
+                if (l.IndexOf("BACK Functions - ", StringComparison.Ordinal) is not (>= 0 and var i)) continue;
+                var (table, rest) = (l[(i + 5)..l.IndexOf(": ", i, StringComparison.Ordinal)], l[(l.IndexOf(": ", i, StringComparison.Ordinal) + 2)..]);
+                var row = rest.Split("; ").Select(x => x.Split('=', 2)).Where(x => x.Length == 2 && x[0] != "GUID" && x[1].Length > 0).ToDictionary(x => x[0], x => x[1]);
+                rows[row["Name"]] = (table, row);
+            }
+            var bad = new List<string>();
+            var count = 0;
+            // ETABS's text has eight figures; it leaves out the Fa and Fv it has itself for site class E of ASCE 7-16.
+            static string Short(string s) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x.ToString("G7", CultureInfo.InvariantCulture) : s;
+            foreach (var path in Directory.GetFiles(folder, "U*.EDB").Order())
+            {
+                var file = ProgramModel.Open(ProgramFile.Read(path));
+                var of = EdbEdits.FunctionsIn(file).ToDictionary(f => f.Field("Name")!.Text);
+                var e2k = File.ReadLines(Path.ChangeExtension(path, ".e2k")).Select(l => E2kText.Tokenize(l)).Where(t => t.Count > 3 && t[0] == "FUNCTION" && t[2] == "FUNCTYPE").ToDictionary(t => E2kText.Unquote(t[1]));
+                var edits = new EdbEdits(ProgramModel.Open(ProgramFile.Read(path)));
+                foreach (var (name, saved) in of.Where(f => rows.ContainsKey(f.Key)))
+                {
+                    var (table, row) = rows[name];
+                    void Bad(string what) => bad.Add($"{name} of {table}: {what}");
+                    count++;
+                    if (EtabsFunctionRecords.Shaped(saved) is not { } shape) { Bad("not known by its code"); continue; }
+                    var read = EtabsFunctionRecords.Read(saved, shape);
+                    foreach (var (k, v) in row) if (k is not ("Name" or "DampRatio") && !Same(read.GetValueOrDefault(k, ""), v)) Bad($"{k} read as {read.GetValueOrDefault(k)}, ETABS {v}");
+                    if (e2k.TryGetValue(name, out var line) && EtabsFunctionRecords.Words(shape, read, 0.05) is var words && !SameWords(words.Take(line.Count - 2).Select(Short), line.Skip(2).Select(Short))) Bad($".e2k {string.Join(" ", words)}\n      ETABS {string.Join(" ", line.Skip(2))}");
+                    if (EtabsFunctionRecords.Completed(shape, row, out var why) is null) { Bad("kept as points: " + why); continue; }
+                    // The place of a zip code is ETABS's to find: it stays on a function that has it.
+                    var zip = row.ContainsKey("ZipCode");
+                    try { edits.SetCodedFunction(zip ? name : name + " new", table, row, replace: zip); }
+                    catch (Exception ex) { Bad(ex.Message); continue; }
+                    var made = EdbEdits.FunctionsIn(edits.Model).First(f => f.Field("Name")!.Text == (zip ? name : name + " new"));
+                    if (Differs(SapFunctionRecords.Run(made), SapFunctionRecords.Run(saved), shape) is { } where) Bad(where);
+                }
+                _ = ProgramModel.Open(ProgramFile.Read(edits.Model.Write()));
+            }
+            Check(bad.Count == 0 && count > 20, $"{bad.Count} of {count}:\n    " + string.Join("\n    ", bad.Take(60)));
+        });
+
         yield return ("edb function codes: no value of a code is said by the word that names the code, its type or its damping", () =>
         {
             foreach (var shape in EtabsFunctionRecords.All)
@@ -107,6 +151,11 @@ static class EdbFunctionCodesTests
             EtabsFunctions.Set(m, table, "NTC", new Dictionary<string, string> { ["Source"] = "User Specified", ["DampRatio"] = "0.05" }, [(0, 0.2), (0.5, 0.6), (4, 0.05)]);
             string[] lines = ["  FUNCTION \"NTC\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"Code47\"  PGA 0.2", "  FUNCTION \"U\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"UBC97\"  CA 0.4  CV 0.4"];
             var text = EtabsFunctionRecords.ForText(m, lines);
+            // ETABS's own export stops at a Malaysian function, so ours has its points too.
+            const string ec = "Functions - Response Spectrum - Eurocode8-2004";
+            EtabsFunctions.Set(m, ec, "MY", new Dictionary<string, string> { ["Country"] = "Malaysia", ["DampRatio"] = "0.05" }, [(0, 0.2), (4, 0.05)]);
+            var my = EtabsFunctionRecords.ForText(m, ["  FUNCTION \"MY\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"EUROCODE8-2004\"  COUNTRY \"Malaysia\""]);
+            Check(my.Count == 2 && my[0].Contains("SPECTYPE \"USER\""), string.Join("\n", my));
             Check(text.Count == 3 && text[0].Contains("SPECTYPE \"USER\"") && text[1].Contains("TIMEVAL \"0  0.2  0.5  0.6  4  0.05\"") && text[2] == lines[1], string.Join("\n", text));
         });
 
@@ -135,7 +184,7 @@ static class EdbFunctionCodesTests
                 Define(engine, "SAW", "Time History - Sawtooth", new { Period = "1", RampTime = "0.25", NumCycles = "3", Amplitude = "2" }, "history");
                 Define(engine, "TSC", "Response Spectrum - TSC-2018", new { Ss = "0.6", S1 = "0.2", TL = "6", R = "8", D = "3", I = "1", SiteClass = "ZB", Direction = "Horizontal" });
                 var r = Save(basis, engine, one);
-                Check(r.Edits.Count(e => e.StartsWith("add function ")) == 6 && r.Edits.Single(e => e.Contains("User Defined")).StartsWith("add function TSC as User Defined points: The function's R 8"), string.Join(" | ", r.Edits));
+                Check(r.Edits.Count(e => e.StartsWith("add function ")) == 6 && r.Edits.Single(e => e.Contains("User Defined")).StartsWith("add function TSC as User Defined points: The program works out no spectrum of TSC-2018"), string.Join(" | ", r.Edits));
                 engine = Engine(one);
                 Check(Of(engine, "KDS", "S") == "Response Spectrum - KDS 41 17 00-2019: 0.22" && Of(engine, "SP14", "Seismicity") == "Response Spectrum - SP 14 13330 2014: 8" && Of(engine, "IS", "Zone") == "Response Spectrum - IS1893 2016: IV"
                     && Of(engine, "NTC", "SpecType") == "Response Spectrum - Italian NTC2018: Design Horizontal" && Of(engine, "SAW", "Period") == "Time History - Sawtooth: 1" && !Of(engine, "TSC", "Ss").Contains("TSC"), "opened: " + string.Join("; ", new[] { "KDS", "SP14", "IS", "SAW", "TSC" }.Select(n => Of(engine, n, "S"))));

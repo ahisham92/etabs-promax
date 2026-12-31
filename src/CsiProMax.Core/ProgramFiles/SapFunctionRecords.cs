@@ -118,20 +118,33 @@ public static class SapFunctionRecords
         _ => throw new InvalidDataException($"A function's field is a {v.Kind}, which no save showed."),
     };
 
-    public static byte[] Run(Value record) => [.. Fields(record).SelectMany(Bytes)];
+    /// <summary>ETABS's places count a text as the one byte an empty one takes, SAP2000's as none.</summary>
+    static byte[] Bytes(Value v, bool etabs) => etabs && v.Kind == Kind.Text ? [0] : Bytes(v);
+
+    static bool Etabs(Value record) => record.Items!.Any(v => v.Name == "NPoints");
+
+    public static byte[] Run(Value record) { var etabs = Etabs(record); return [.. Fields(record).SelectMany(v => Bytes(v, etabs))]; }
 
     public static void SetRun(Value record, byte[] run)
     {
-        var at = 0;
+        var (at, etabs) = (0, Etabs(record));
         foreach (var v in Fields(record))
         {
-            var part = run[at..(at += Bytes(v).Length)];
+            var part = run[at..(at += Bytes(v, etabs).Length)];
             if (v.Kind is Kind.Raw or Kind.Double) v.Bytes = part;
             else if (v.Kind == Kind.Int32) v.Number = BitConverter.ToInt32(part);
             else if (v.Kind == Kind.Int16) v.Number = BitConverter.ToInt16(part);
             else if (v.Kind == Kind.Int64) v.Number = BitConverter.ToInt64(part);
             else if (v.Kind == Kind.Byte) v.Number = part[0];
         }
+    }
+
+    /// <summary>An ETABS function's texts (a zip code, an island) by the byte an empty one takes in <see cref="Run"/>.</summary>
+    internal static Dictionary<int, Value> TextsAt(Value record)
+    {
+        var (at, found) = (0, new Dictionary<int, Value>());
+        foreach (var v in Fields(record)) { if (v.Kind == Kind.Text) found[at] = v; at += Bytes(v, true).Length; }
+        return found;
     }
 
     static string N(double x) => x.ToString("R", CultureInfo.InvariantCulture);

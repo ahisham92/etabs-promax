@@ -77,9 +77,9 @@ static class SpectrumFormCurveTests
             string[] kept =
             [
                 "ASCE7-10: SsAndS1From Lat/Long", "ASCE7-10: SsAndS1From Zip Code", "ASCE7-10: SiteClass F", "ASCE7-16: SiteClass F", "ASCE7-22: Direction Vertical",
-                .. new[] { "Bulgaria", "Denmark", "Finland", "Greece", "Ireland", "Italy", "Romania", "Singapore", "Slovenia", "Sweden", "United Kingdom" }.Select(c => "Eurocode8-2004: Country " + c),
+                "Eurocode8-2004: Country Other", // S, Tb, Tc and Td are the user's: empty in this test, the last ones shown in the form
                 "Italian NTC2008: Source By Lat/Long", "Italian NTC2008: Source By Island", "Italian NTC2018: Source By Lat/Long", "Italian NTC2018: Source By Island",
-                .. new[] { "H/Building", "V/Building", "H/Bridge", "V/Bridge" }.Select(x => "Italian 3274: LevDirStr SLD/" + x),
+                .. new[] { "H/Bridge", "V/Building", "V/Bridge" }.Select(x => "Italian 3274: LevDirStr EL/" + x),
                 "KDS 41 17 00-2019: Zone User", "KDS 41 17 00-2024: Zone User", "Mexico CFE-2008: I 0.9", "Mexico CFE-2008: I 0.7",
                 "NBCC2005: SiteClass F", "NBCC2010: SiteClass F", "NBCC2015: as it opens", .. new[] { "A", "B", "D", "E", "F" }.Select(x => "NBCC2015: SiteClass " + x), "Peru Norma E030: Config Irregular", "SNIP KR 20-02:2018: Direction Vertical", "Peru NTE E030 2014: OccCat A1", "Peru NTE E030 2014: OccCat A2",
                 "TSC-2018: as it opens", .. new[] { "ZA", "ZC", "ZD", "ZE", "ZF" }.Select(x => "TSC-2018: SiteClass " + x), "TSC-2018: Direction Vertical",

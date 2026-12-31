@@ -3713,7 +3713,7 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    const int TimeHistoryType = 2, FPairs = 161;
+    const int TimeHistoryType = 2, FPairs = 77;
 
     const int SpectrumType = 1, FSpectrumCode = 4, UserSpectrum = 1;
 
@@ -4865,7 +4865,7 @@ public sealed partial class EdbEdits
         v.Bytes = bytes;
     }
 
-    static void SetText(Value v, string text)
+    internal static void SetText(Value v, string text)
     {
         if (v.Kind != Kind.Text) throw new InvalidDataException($"Field {v.Name} is a {v.Kind}, not a text.");
         v.Bytes = Encoding.UTF8.GetBytes(text);
