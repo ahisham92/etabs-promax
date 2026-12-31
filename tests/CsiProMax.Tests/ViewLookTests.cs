@@ -19,7 +19,7 @@ static class ViewLookTests
             Check(page.Contains("...look.ink, ...look.out}"), "the views do not take the colours set");
             Check(page.Contains("if (window.cpmLive) lookLoad();"), "the colours are not read when a model opens");
             Check(page.Contains("lookTables.test((args || {}).table"), "a colour form's OK does not draw the views again");
-            Check(page.Contains(": look.minLine * dpr)"), "Minimum Screen Line Thickness changes nothing");
+            Check(page.Contains(": screenMin() * dpr)"), "Minimum Screen Line Thickness changes nothing");
             Check(page.Contains("[\"Line Thickness...\", \"m:look:lines\"]") && page.Contains("if (a === \"look:lines\") return lookLines();"), "Line Thickness is not in Engine Commands");
         });
 

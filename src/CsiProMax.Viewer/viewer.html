@@ -1648,7 +1648,7 @@ function themeOf() {
 // ---- the engineer's own colours and lines in the views (Ahmed 2026-12-31): Options > Graphics Colors > Display and Output,
 // Graphics Preferences, and the Engine's Line Thickness (Engine Commands > View). Only what differs from the program's own
 // defaults is taken; the rest keeps the colours measured on the program's window. Filled by lookLoad.
-const look = {file: null, ink: {}, out: {}, alpha: {}, dark: 0, type: {}, contourAlpha: 0, minLine: 1, zoom: 0, shrink: 0.85, font: "", big: 1, small: 0, aa: true};
+const look = {file: null, ink: {}, out: {}, alpha: {}, dark: 0, type: {}, contourAlpha: 0, minLine: 1, printLine: 4, fillShade: false, zoom: 0, shrink: 0.85, font: "", big: 1, small: 0, aa: true};
 let sapOwnInk = {}; // the colours of the model that differ from these (Options > Colors > Display)
 const sapInk = {column: "#0000ff", beam: "#0000ff", brace: "#0000ff", other: "#0000ff", floor: "#a00000", wall: "#a00000", grid: [0.56, 0.56, 0.56], gridText: "#000000", support: "#00ff00", axes: "#00ffff"};
 const rgb = hex => { const n = parseInt(hex.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
@@ -3547,6 +3547,9 @@ function buildGeometry() {
     for (const t of sh.tris) { for (const k of t) tri(solidF, A[k], na, f.id, piA, W); for (const k of [t[0], t[2], t[1]]) tri(solidF, B[k], ax.a, f.id, piB, W); }
     for (const k of sh.long) edge(A[k], f.ia, B[k], f.ib, f.id);
   }
+  // Shading within Element: "a shading effect is added to the fill" (ETABS's help): the light falls on each element as on a slightly rounded one.
+  let round = null;
+  const flatTri = tri, faceTri = (L, p, n, id, pi, pw) => { if (!round || Math.abs(dot(n, round.n)) < 0.9) return flatTri(L, p, n, id, pi, pw); const off = mul(sub(p, round.c), 0.6 / round.r); flatTri(L, p, unitv(add(n, off)), id, pi, pw); };
   const split = !!shellSplit(), slots = split ? shellCorners().at : null, slot0 = points.length + meshList.length;
   const fine = areas.length > 6000 ? 1 : areas.length > 2000 ? 3 : 5;
   meshDrawn = meshWanted(); if (meshDrawn) meshIndex();
@@ -3557,6 +3560,7 @@ function buildGeometry() {
     const a = a0.draw ? Object.assign(Object.create(a0), {pts: a0.draw, idx: a0.didx}) : a0;
     const cen = mul(a.pts.reduce(add, [0, 0, 0]), 1 / (a.pts.length || 1)), pts = opt.shrink ? a.pts.map(q => shrinkTo(q, cen)) : a.pts, n0 = newell(pts), n = a.kind === "wall" ? n0 : (n0[2] < 0 ? mul(n0, -1) : n0), m = pts.length;
     if (m < 3) continue;
+    round = look.fillShade ? {n, c: cen, r: Math.max(...pts.map(q => len(sub(q, cen)))) || 1} : null;
     // An opening is not filled: its outline crossed corner to corner, as ETABS draws one.
     if (a.kind === "opening") {
       for (let i = 0; i < m; i++) { const j = (i + 1) % m; edge(pts[i], a.idx[i] ?? -1, pts[j], a.idx[j] ?? -1, a.id); }
@@ -3575,7 +3579,7 @@ function buildGeometry() {
         const q = el.map(mxyz), ii = split ? el.map(() => slot++) : el.map(midx);
         for (const tr of el.length === 4 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 2]]) {
           const pi = [ii[tr[0]], ii[tr[1]], ii[tr[2]], -1];
-          tri(solidA, q[tr[0]], n, a.id, pi, [1, 0, 0, 0]); tri(solidA, q[tr[1]], n, a.id, pi, [0, 1, 0, 0]); tri(solidA, q[tr[2]], n, a.id, pi, [0, 0, 1, 0]);
+          faceTri(solidA, q[tr[0]], n, a.id, pi, [1, 0, 0, 0]); faceTri(solidA, q[tr[1]], n, a.id, pi, [0, 1, 0, 0]); faceTri(solidA, q[tr[2]], n, a.id, pi, [0, 0, 1, 0]);
         }
       }
     } else if (m === 4 && fine > 1) {
@@ -3583,18 +3587,18 @@ function buildGeometry() {
       const pi = a.idx.map((v, k) => split && !a0.draw && !meshOf.has(a.name) ? slot + k : v ?? -1);
       for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
         const c = [P(i / N, j / N), P((i + 1) / N, j / N), P((i + 1) / N, (j + 1) / N), P(i / N, (j + 1) / N)];
-        for (const k of [0, 1, 2, 0, 2, 3]) tri(solidA, c[k].q, n, a.id, pi, c[k].w);
+        for (const k of [0, 1, 2, 0, 2, 3]) faceTri(solidA, c[k].q, n, a.id, pi, c[k].w);
       }
     } else {
       const tris = areaTris(pts);
-      for (const tr of tris) { const pi = [a.idx[tr[0]] ?? -1, a.idx[tr[1]] ?? -1, a.idx[tr[2]] ?? -1, -1]; tri(solidA, top[tr[0]], n, a.id, pi, [1, 0, 0, 0]); tri(solidA, top[tr[1]], n, a.id, pi, [0, 1, 0, 0]); tri(solidA, top[tr[2]], n, a.id, pi, [0, 0, 1, 0]); }
+      for (const tr of tris) { const pi = [a.idx[tr[0]] ?? -1, a.idx[tr[1]] ?? -1, a.idx[tr[2]] ?? -1, -1]; faceTri(solidA, top[tr[0]], n, a.id, pi, [1, 0, 0, 0]); faceTri(solidA, top[tr[1]], n, a.id, pi, [0, 1, 0, 0]); faceTri(solidA, top[tr[2]], n, a.id, pi, [0, 0, 1, 0]); }
     }
     if (t) {
       const tris = areaTris(pts), W = [1, 0, 0, 0];
-      for (const tr of tris) for (const k of [tr[0], tr[2], tr[1]]) tri(solidA, bot[k], mul(n, -1), a.id, idx4(k), W);
+      for (const tr of tris) for (const k of [tr[0], tr[2], tr[1]]) faceTri(solidA, bot[k], mul(n, -1), a.id, idx4(k), W);
       for (let i = 0; i < m; i++) {
         const j = (i + 1) % m, sn = unitv(cross(sub(top[j], top[i]), n));
-        for (const [q, k] of [[top[i], i], [top[j], j], [bot[j], j], [top[i], i], [bot[j], j], [bot[i], i]]) tri(solidA, q, sn, a.id, idx4(k), W);
+        for (const [q, k] of [[top[i], i], [top[j], j], [bot[j], j], [top[i], i], [bot[j], j], [bot[i], i]]) faceTri(solidA, q, sn, a.id, idx4(k), W);
         edge(bot[i], a.idx[i] ?? -1, bot[j], a.idx[j] ?? -1, a.id); edge(top[i], a.idx[i] ?? -1, bot[i], a.idx[i] ?? -1, a.id);
       }
     }
@@ -3961,8 +3965,17 @@ function useGeometry(used) {
 function dropGeometry(used) {
   for (const [key, set] of geoSets) if (!used.has(key)) { for (const b of Object.values(set.bufs)) { gl.deleteBuffer(b.b); gl.deleteVertexArray(b.vao); } geoSets.delete(key); }
 }
+// While a picture is made for the printer the views are drawn `k` times finer, no line thinner than `min` (screen pixels):
+// Minimum Printer Line Thickness (ETABS, SAFE) or Printer Line Thickness (SAP2000), in the dots of a printer of 600 to the inch.
+let printing = null;
+const printerDots = 600, printerMin = scale => look.printLine * 96 / printerDots / (scale || 1), screenMin = () => printing ? Math.max(look.minLine, printing.min) : look.minLine;
+function printed(scale, take) {
+  const own = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, "lineWidth"), min = printerMin(scale);
+  printing = {k: 3, min}; panes.forEach(p => { p.sig = ""; if (p.g) Object.defineProperty(p.g, "lineWidth", {configurable: true, get() { return own.get.call(this); }, set(v) { own.set.call(this, Math.max(v, min)); }}); });
+  try { render(performance.now()); return take(); } finally { panes.forEach(p => { if (p.g) delete p.g.lineWidth; p.sig = ""; }); printing = null; if (scale !== 0) draw(); }
+}
 function render(now) {
-  const views = $("views"), vr = views.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, T = theme();
+  const views = $("views"), vr = views.getBoundingClientRect(), dpr = (window.devicePixelRatio || 1) * (printing ? printing.k : 1), T = theme();
   const used = new Set();
   if (gl && !glLost) {
     if (geometryDirty) { geoGen++; geometryDirty = false; }
@@ -4035,7 +4048,7 @@ function drawScene(p, M, R, dpr, mode) {
   const thick = (buf, width, shade, colour, alpha, bias) => {
     if (!buf || !buf.count) return;
     const pr = prog.line; setCommon(pr, M, R, dpr, mode);
-    gl.uniform1f(pr.u.uWidth, width * dpr); gl.uniform1f(pr.u.uMinW, colour && colour === T.ground ? 0 : look.minLine * dpr); gl.uniform1f(pr.u.uShade, shade); gl.uniform1f(pr.u.uBias, bias ?? 0.0006); gl.uniform1f(pr.u.uAlpha, alpha ?? 1);
+    gl.uniform1f(pr.u.uWidth, width * dpr); gl.uniform1f(pr.u.uMinW, colour && colour === T.ground ? 0 : screenMin() * dpr); gl.uniform1f(pr.u.uShade, shade); gl.uniform1f(pr.u.uBias, bias ?? 0.0006); gl.uniform1f(pr.u.uAlpha, alpha ?? 1);
     if (colour) gl.uniform4f(pr.u.uColor, colour[0], colour[1], colour[2], 1);
     gl.bindVertexArray(buf.vao); gl.drawArrays(gl.TRIANGLES, 0, buf.count);
   };
@@ -4432,6 +4445,7 @@ function drawPT(p, g, to, T) {
     const wide = (i, a, b) => a + (b - a) * (run[run.length - 1] ? run[i] / run[run.length - 1] : 0);
     g.strokeStyle = c; g.setLineDash([6, 4]); line(s.pts); g.setLineDash([]);
     if (program !== "safe" || opt.dsWidth) g.globalAlpha = 0.85, line(s.pts.map((q, i) => off(q, i, wide(i, s.wl, s.el))).concat(s.pts.map((q, i) => off(q, i, -wide(i, s.wr, s.er))).reverse()), true); g.globalAlpha = 1;
+    if (program === "safe" && opt.dsSta) { g.fillStyle = c; for (const q of stripStations(s.name)) { const [x, y, , ok] = to(q); if (ok) { g.beginPath(); g.arc(x, y, 2.5, 0, Math.PI * 2); g.fill(); } } }
     if (opt.names || opt.dsNames || opt.dsUid) { const [x, y, , ok] = to(s.pts[0]); if (ok) { g.fillStyle = c; g.fillText(s.name, x + 3, y - 3); } }
   }
   // Openings: their outline crossed corner to corner, as ETABS draws an opening in a floor.
@@ -4471,7 +4485,7 @@ function drawPT(p, g, to, T) {
     if (p.mode === "plan" ? t.story !== p.story : !near(t.pts, 0)) continue;
     line(t.pts);
     const w = (shownWords.tendons || {})[t.name] || {}, U = lu() ? " " + lu() : "", said = [opt.tNames && t.name, opt.tSections && w.sec, opt.tStrands && w.strands !== undefined && w.strands + " strands", opt.tSystem && w.system,
-      opt.tLen && w.length !== undefined && "L = " + num(L(w.length)) + U, opt.tJack && w.jack && "Jacking stress " + num(w.jack[0]) + ", " + w.jack[1]].filter(Boolean);
+      opt.tLen && w.length !== undefined && "L = " + num(L(w.length)) + U, opt.tJack && w.jack && "Jacking stress " + num(w.jack[0]) + ", " + w.jack[1], opt.tElong && tendonElong(t.name)].filter(Boolean);
     g.fillStyle = "#0fa3b1";
     if (said.length) { const [x, y, , ok] = to(t.pts[0]); if (ok) said.forEach((v, i) => g.fillText(v, x + 3, y - 3 - (said.length - 1 - i) * 11)); }
     // SAFE's Vertical Profile Control Points and Values: each span's ends and low point, with its height.
@@ -15715,11 +15729,11 @@ async function etoColors(output) {
 }
 // What the views take from those forms. A value the file holds counts as the engineer's own only when it is none of the
 // program's defaults: the ones read off ETABS's form, or the ones a new SAFE or ETABS file holds.
-const lookTables = /Options - Colors|Preferences - Graphics/, lookFile = {ColorColumns: 10507331, ColorBeams: 10507331, ColorBraces: 10507331, ColorLinks: 10507331, ColorFloors: "Gray4", ColorNullObjects: "Gray8Dark", ColorDimLines: 10461087, ColorText: "Black", ColorGridLines: "Gray6", ColorUserMeshEdge: 5065984, ColorConcDesign: 4227327, ColorNoDesign: 4227327};
+const lookTables = /Options - Colors|Preferences - (Graphics|Dimensional)/, lookFile = {ColorColumns: 10507331, ColorBeams: 10507331, ColorBraces: 10507331, ColorLinks: 10507331, ColorFloors: "Gray4", ColorNullObjects: "Gray8Dark", ColorDimLines: 10461087, ColorText: "Black", ColorGridLines: "Gray6", ColorUserMeshEdge: 5065984, ColorConcDesign: 4227327, ColorNoDesign: 4227327};
 const lookSet = v => v !== undefined && v !== "";
 async function lookLoad(again) {
   const f = program + "|" + ((hm.state && hm.state.file) || "model"); if (look.file === f && !again) return; look.file = f;
-  const sap = program === "sap2000", [disp, out, gfx] = await Promise.all([etoItems("Options - Colors - Display"), etoItems("Options - Colors - Output"), sap ? {} : etoItems("Preferences - Graphics")]);
+  const sap = program === "sap2000", [disp, out, gfx] = await Promise.all([etoItems("Options - Colors - Display"), etoItems("Options - Colors - Output"), etoItems(sap ? "Preferences - Dimensional" : "Preferences - Graphics")]);
   if (sap) sapColorView(disp);
   lookApply(sap ? {} : disp, out, gfx);
 }
@@ -15743,9 +15757,11 @@ function lookApply(disp, out, gfx) {
   ratioCols = ratios.some(oOwn) ? ratios.map(k => lookSet(out[k]) ? hex(out[k]) : outDef(k)) : ratioOwn;
   const vals = ratioAt.map((d, i) => num0(out, "RatioVal" + (i + 1), d)); ratioVals = vals.every((v, i) => !i || v >= vals[i - 1]) ? vals : ratioAt;
   const aa = etoYes(gfx.AntiAliasing, "Yes");
-  look.minLine = Math.max(0, num0(gfx, "MinSLineThick", 1));
-  look.zoom = sap ? 0 : Math.max(0.01, num0(gfx, "AutoZoomStep", 10) / 100);
-  look.shrink = sap ? 0.85 : Math.max(0.05, Math.min(1, num0(gfx, "ShrinkFactor", 70) / 100));
+  // SAP2000 keeps the same choices under Preferences > Dimensions/Tolerances.
+  if (sap) gfx = {MinSLineThick: gfx.SLineThick, MinPLineThick: gfx.PLineThick, AutoZoomStep: gfx.AutoZoom, ShrinkFactor: gfx.ShrinkFact, MaxFontSize: gfx.MaxFont, MinFontSize: gfx.MinFont};
+  look.minLine = Math.max(0, num0(gfx, "MinSLineThick", 1)); look.printLine = Math.max(0, num0(gfx, "MinPLineThick", 4)); look.fillShade = etoYes(gfx.ShadingWithinElement, "No");
+  look.zoom = Math.max(0.01, num0(gfx, "AutoZoomStep", 10) / 100);
+  look.shrink = Math.max(0.05, Math.min(1, num0(gfx, "ShrinkFactor", 70) / 100));
   look.font = etoLocal.font && etoLocal.font !== "Arial" ? etoLocal.font : ""; look.big = num0(gfx, "MaxFontSize", 8) / 8; look.small = num0(gfx, "MinFontSize", 3) * 96 / 72;
   if (aa !== look.aa) { look.aa = aa; lookCanvas(); }
   lookDraw();
@@ -46186,10 +46202,10 @@ async function etfRInfo() {
   etfR.info = o; return o;
 }
 // The picture on the cover: a 3-D view window as it is drawn (the program's drawing and the window's own marks).
-function etfRShot() {
-  const p = panes.find(x => x.mode === "3d" && !x.pop) || panes[active]; if (!p || !p.hold) return "";
+function etfRShot(only, k0 = 1) {
+  const p = only || panes.find(x => x.mode === "3d" && !x.pop) || panes[active]; if (!p || !p.hold) return "";
   try {
-    const r = p.hold.getBoundingClientRect(), c = document.createElement("canvas"); c.width = Math.max(1, Math.round(r.width)); c.height = Math.max(1, Math.round(r.height));
+    const r = p.hold.getBoundingClientRect(), c = document.createElement("canvas"); c.width = Math.max(1, Math.round(r.width * k0)); c.height = Math.max(1, Math.round(r.height * k0));
     const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
     if (gl && glc && !p.pop) { const vr = $("views").getBoundingClientRect(), k = glc.width / Math.max(1, vr.width); g.drawImage(glc, (r.left - vr.left) * k, (r.top - vr.top) * k, r.width * k, r.height * k, 0, 0, c.width, c.height); }
     if (p.cv) g.drawImage(p.cv, 0, 0, c.width, c.height);
@@ -47290,8 +47306,10 @@ function etfRuler(canvas, k, across) {
   }
 }
 function etfPrintGraphics() {
-  const p = panes[active], c = p && p.hold && p.hold.querySelector("canvas");
-  const img = c ? c.toDataURL("image/png") : "", foot = [(hm.state && hm.state.file ? hm.state.file.split(/[\\/]/).pop() : etfModelName()), p ? paneTitle(p) : ""];
+  const p = panes[active], room = etfPaperSize(), r0 = p && p.hold ? p.hold.getBoundingClientRect() : null;
+  // The drawing as the printer gets it: finer than the screen, its lines no thinner than Graphics Preferences says.
+  const onPage = r0 ? Math.min(1, (room[0] - etfPage.margins.left - etfPage.margins.right) * 96 / r0.width, (room[1] - etfPage.margins.top - etfPage.margins.bottom - 0.4) * 96 / r0.height) : 1;
+  const img = p && p.hold ? printed(onPage, () => etfRShot(p, 3)) : "", foot = [(hm.state && hm.state.file ? hm.state.file.split(/[\\/]/).pop() : etfModelName()), p ? paneTitle(p) : ""];
   const scales = ["1/16\" = 1'", "1/8\" = 1'", "3/16\" = 1'", "1/4\" = 1'", "3/8\" = 1'", "1/2\" = 1'", "3/4\" = 1'", "1\" = 1'"];
   const zooms = ["500%", "200%", "100%", "75%", "50%", "25%", "10%"];
   const ib = "width:26px;height:26px;padding:0;font-size:16px;line-height:24px";
@@ -47401,6 +47419,9 @@ function etfPrintNow(html) {
   s.textContent = "#etfPrintArea{display:none}@media print{body.etfPrinting>*:not(#etfPrintArea){display:none!important}body.etfPrinting #etfPrintArea{display:block!important}body.etfPrinting #etfPrintArea .etfPg{box-shadow:none!important;margin:0!important}}" + `@page{size:${w}in ${h}in;margin:0}`;
   try { window.print(); } finally { setTimeout(() => document.body.classList.remove("etfPrinting"), 500); }
 }
+// SAP2000's Print Graphics prints the window as it stands: drawn for the printer while it prints.
+addEventListener("beforeprint", () => { if (!document.body.classList.contains("etfPrinting") && panes.length) printed(0, () => 0); });
+addEventListener("afterprint", () => { if (panes.length) draw(); });
 
 // ---- Excel: the model's tables out and in, as SAP2000 does (File > Export / Import > Excel) ----
 async function hmTablesOut() {
@@ -49087,6 +49108,37 @@ function soilDraw(p, g, to, T) {
   }
   g.restore();
 }
+// What Set Display Options shows from the program's own results: a tendon's elongation ("Tendon - Total Elongation"), a design strip's
+// output stations (the places of "Strip Forces") and the steel connections designed. Without an analysis the program has none of them.
+const rowsOfResult = (name, make) => { const t = P && P.tables && Object.values(P.tables).find(x => x.rows && x.rows.length && norm(x.name) === name); if (!t) return null; if (t.shown === undefined) Object.defineProperty(t, "shown", {value: make(t), configurable: true}); return t.shown; };
+function tendonElong(name) {
+  const by = rowsOfResult("tendontotalelongation", t => { const n = col(t.fields, "Name", "Tendon", "TendonObject"), i = col(t.fields, "ElongationI", "Elongation - End I"), j = col(t.fields, "ElongationJ", "Elongation - End J"), m = new Map(); for (const r of t.rows) m.set(String(r[n]), [i < 0 ? "" : r[i], j < 0 ? "" : r[j], (t.units || [])[i < 0 ? j : i] || ""]); return m; }), v = by && by.get(String(name));
+  return v ? "Elongation " + [v[0] !== "" && v[0] != null && "I " + num(+v[0]), v[1] !== "" && v[1] != null && "J " + num(+v[1])].filter(Boolean).join(", ") + (v[2] ? " " + v[2] : "") : "";
+}
+function stripStations(name) {
+  const by = rowsOfResult("stripforces", t => { const [n, x, y, z] = [["StripObject", "Strip"], ["GlobalX", "X"], ["GlobalY", "Y"], ["GlobalZ", "Z"]].map(a => col(t.fields, ...a)), m = new Map(); if (n < 0 || x < 0 || y < 0) return m; for (const r of t.rows) { const k = String(r[n]); if (!m.has(k)) m.set(k, new Map()); m.get(k).set(r[x] + "|" + r[y], [+r[x], +r[y], z >= 0 && isNum(r[z]) ? +r[z] : slabLevel()]); } return m; });
+  return by && by.has(String(name)) ? [...by.get(String(name)).values()] : [];
+}
+// The ends of the beams that have a steel connection: designed, or assigned as a Moment Frame Beam Connection Type.
+function connEnds() {
+  const ends = new Map(), fam = design.find(x => x.key === "connection"), put = (f, i, j) => { const e = ends.get(f.id) || [f, false, false]; ends.set(f.id, [f, e[1] || i, e[2] || j]); };
+  if (fam) for (const it of fam.items.values()) for (const id of it.objs || []) { const f = frames.find(x => x.id === id); if (f) put(f, true, true); }
+  for (const f of frames) { const w = ((assign.f[f.name] || {}).w || {}).fConn; if (w) { const i = /\bI[- ]?end/i.test(w), j = /\bJ[- ]?end/i.test(w); put(f, i || !j, j || !i); } }
+  return [...ends.values()];
+}
+function connDraw(p, g, to, T) {
+  if (!opt.conn || program !== "etabs") return;
+  const zPlan = p.mode === "plan" ? elevationOf(p.story) : null;
+  g.save(); g.fillStyle = T.link || "#7a3b9a"; g.strokeStyle = css(T.canvas); g.lineWidth = 1; g.setLineDash([]);
+  for (const [f, i, j] of connEnds()) for (const [on, a, b] of [[i, f.a, f.b], [j, f.b, f.a]]) {
+    if (!on || zPlan !== null && Math.abs(a[2] - zPlan) > tol() * 10 || p.mode === "elev" && p.line && !(onLine(a, p.line) && onLine(b, p.line))) continue;
+    const u = to(a), v = to(b); if (!u[3] || !v[3]) continue;
+    const l = Math.hypot(v[0] - u[0], v[1] - u[1]); if (l < 12) continue;
+    const dx = (v[0] - u[0]) / l, dy = (v[1] - u[1]) / l, at = (s, t) => [u[0] + dx * s - dy * t, u[1] + dy * s + dx * t];
+    g.beginPath(); [at(4, -5), at(7, -5), at(7, 5), at(4, 5)].forEach((q, k) => k ? g.lineTo(...q) : g.moveTo(...q)); g.closePath(); g.fill(); g.stroke();
+  }
+  g.restore();
+}
 function panelDraw(p, g, to, T) {
   if (!edx.panels || !edx.panels.length || p.mode === "elev") return;
   g.save(); g.font = "10.5px Segoe UI, sans-serif"; g.textAlign = "left"; g.textBaseline = "bottom";
@@ -49106,7 +49158,7 @@ function panelDraw(p, g, to, T) {
 // in elevation and outlines in 3-D, the user's dimension lines with their length (Set View Options > Dimension Lines),
 // developed elevation lines in plan, and the shells' user mesh (Set View Options > Shell User Mesh).
 function edxDraw(p, g, to, T) {
-  panelDraw(p, g, to, T); ribDraw(p, g, to, T); soilDraw(p, g, to, T);
+  panelDraw(p, g, to, T); ribDraw(p, g, to, T); soilDraw(p, g, to, T); connDraw(p, g, to, T);
   if (program !== "etabs") return;
   const zPlan = p.mode === "plan" ? elevationOf(p.story) : null, line = pts => { const s = pts.map(to); if (s.some(v => !v[3])) return false; g.beginPath(); s.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); return true; };
   g.save(); g.setLineDash([]); g.font = "10.5px Segoe UI, sans-serif";
