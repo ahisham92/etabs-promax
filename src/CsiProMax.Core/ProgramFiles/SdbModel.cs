@@ -3968,7 +3968,8 @@ public static class SdbModel
                 for (var slot = 0; slot < 10; slot++)
                 {
                     var pair = At(g, 18 + slot);
-                    var members = Items(At(pair, 1));
+                    // The list can be longer than its count: SAP2000's import of a text file leaves empty places, 0, after the objects (CK13, 2026-12-31).
+                    var members = Items(At(pair, 1)).Where(v => v.Number > 0).ToList();
                     if (members.Count == 0) continue;
                     var (type, list) = slot switch { 1 => ("Joint", points), 2 => ("Frame", frames), 3 => ("Area", areas), 4 => ("Solid", List(model, "Solids")), 5 => ("Link", List(model, "Links")), _ => ((string?)null, (List<Value>?)null) };
                     if (type is null) { notes.Add($"Group {name} holds objects of kind {slot}, which is not learnt yet; they are left out."); continue; }

@@ -1948,7 +1948,7 @@ public sealed partial class SdbEdits
         foreach (var g in root.Field("Groups")?.Items ?? [])
             if (g.Items?[GroupObjects(kind)].Items is [var n, { Items: { } l } holder])
             {
-                l.RemoveAll(v => v.Number == place);
+                l.RemoveAll(v => v.Number == place || v.Number == 0);
                 foreach (var v in l) if (v.Number > place) v.Number--;
                 n.Number = l.Count;
                 Count(holder);
@@ -1966,6 +1966,7 @@ public sealed partial class SdbEdits
         var (k, place) = InGroup(kind, name);
         if (g.Items![GroupObjects(k)] is not { Kind: Kind.Group, Items: [{ } count, { } objects] }) throw Refused("a group record of a shape not seen");
         var list = objects.Items ?? [];
+        list.RemoveAll(v => v.Number == 0); // the empty places a text import leaves
         if (list.Any(v => v.Number == place)) return;
         var item = new Value { Kind = Kind.Int32, Number = place };
         var at = list.FindIndex(v => v.Number > place);
@@ -1985,6 +1986,7 @@ public sealed partial class SdbEdits
         var (k, place) = InGroup(kind, name);
         if (g.Items![GroupObjects(k)] is not { Kind: Kind.Group, Items: [{ } count, { } objects] }) throw Refused("a group record of a shape not seen");
         var list = objects.Items ?? [];
+        list.RemoveAll(v => v.Number == 0); // the empty places a text import leaves
         if (list.RemoveAll(v => v.Number == place) == 0) return;
         objects.Items = list;
         Count(objects);
@@ -5186,7 +5188,7 @@ public sealed partial class SdbEdits
         foreach (var g in root.Field("Groups")?.Items ?? [])
             if (g.Items?[GroupObjects(JointObject)].Items is [var n, { Items: { } l } holder])
             {
-                l.RemoveAll(v => v.Number == place);
+                l.RemoveAll(v => v.Number == place || v.Number == 0);
                 foreach (var v in l) Down(v);
                 n.Number = l.Count;
                 Count(holder);

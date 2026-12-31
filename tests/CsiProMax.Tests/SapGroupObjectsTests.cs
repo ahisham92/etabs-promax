@@ -62,7 +62,7 @@ static class SapGroupObjectsTests
         """;
 
     static string Rows(Dictionary<string, List<Dictionary<string, string>>> t, string group = "") => string.Join(", ", (t.GetValueOrDefault("GROUPS 2 - ASSIGNMENTS") ?? [])
-        .Where(r => group.Length == 0 || r["GroupName"] == group).Select(r => $"{r["GroupName"]}.{r["ObjectType"]} {r["ObjectLabel"]}").Order(StringComparer.Ordinal));
+        .Where(r => group.Length == 0 || r["GroupName"] == group).Select(r => $"{r["GroupName"]}.{r["ObjectType"]} {r.GetValueOrDefault("ObjectLabel")}").Order(StringComparer.Ordinal));
     static string Written(StructuralModel m, string group = "") => Rows(CsiTableText.Parse(S2kWriter.Write(m).Text), group);
     static void Run(OfflineEtabs link, string tool, string args) => StructureTools.All.Concat(PropertyTools.All).First(t => t.Name == tool).Invoke(JsonDocument.Parse(args).RootElement, link);
 
@@ -130,6 +130,25 @@ static class SapGroupObjectsTests
                 var (ours, sap) = (Rows(CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(file)).Text)), Rows(CsiTableText.Parse(saps)));
                 Check(sap.Contains("Solid", StringComparison.Ordinal) && ours == sap, $"SAP2000's:\n{sap}\nours:\n{ours}");
                 Check(Written(S2kReader.Read(saps).Model, "GMIX") == Rows(CsiTableText.Parse(saps), "GMIX"), "the .s2k: " + Written(S2kReader.Read(saps).Model, "GMIX"));
+                // The two kinds SAP2000's import left out, and one taken out, on its own save: what the engineer then opens in SAP2000.
+                var link = new OfflineEtabs(SdbSave.Open(file));
+                Run(link, "assign_group_data", """{"group":"GCAB","kind":"cable","objects":["CQ1"]}""");
+                Run(link, "assign_group_data", """{"group":"GTEN","kind":"tendon","objects":["TQ1","TQ2"]}""");
+                Run(link, "assign_group_data", """{"group":"GSOL","kind":"solid","objects":["Q-1"]}""");
+                Run(link, "assign_group_data", """{"group":"GMIX","kind":"link","objects":["LQ1"],"remove":true}""");
+                var made = Path.Combine(Path.GetTempPath(), name + "-ours.sdb");
+                try
+                {
+                    var r = SdbSave.Save(file, link.Model, made);
+                    Check(r.Written && r.Refused.Count == 0, string.Join("; ", r.Refused));
+                    var rows = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(made)).Text);
+                    Check(Rows(rows, "GCAB") == "GCAB.Frame CQ1" && Rows(rows, "GTEN") == "GTEN.Frame TQ1, GTEN.Frame TQ2" && Rows(rows, "GSOL") == "GSOL.Solid Q-1, GSOL.Solid Q-2" && !Rows(rows, "GMIX").Contains("Link", StringComparison.Ordinal), "changed: " + Rows(rows));
+                    if (Environment.GetEnvironmentVariable("CPM_SAP_CK13_OUT") is { Length: > 0 } to) File.Copy(made, Path.Combine(to, name + "-ours.sdb"), true);
+                }
+                finally { File.Delete(made); }
+                // A list longer than its count after an import: the count is the objects', the rest 0.
+                foreach (var g in ProgramModel.Open(file).Section(1).Field("Groups")!.Items!)
+                    foreach (var (count, places) in g.Items!.Skip(19).Take(5).Select(p => (p.Items![0].Number, (p.Items[1].Items ?? []).Select(v => v.Number).ToList()))) Check(places.Take((int)count).All(p => p > 0) && places.Skip((int)count).All(p => p == 0), $"a count of {count} for {places.Count(p => p > 0)} objects");
             });
     }
 }

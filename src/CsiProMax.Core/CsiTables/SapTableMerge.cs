@@ -168,8 +168,9 @@ public static class SapTableMerge
                     {
                         // A cable and a tendon are "Frame" in this table (SAP2000 26.3, 2026-12-31).
                         var label = r.GetValueOrDefault("ObjectLabel") ?? "";
-                        if (kind.GetValueOrDefault(label) is not { } name && (r["ObjectType"].Equals("Frame", StringComparison.OrdinalIgnoreCase)
-                            ? names["Cable"].GetValueOrDefault(label) ?? names["Tendon"].GetValueOrDefault(label) : null) is not { } name) continue;
+                        var name = kind.GetValueOrDefault(label);
+                        if (r["ObjectType"].Equals("Frame", StringComparison.OrdinalIgnoreCase)) name ??= names["Cable"].GetValueOrDefault(label) ?? names["Tendon"].GetValueOrDefault(label);
+                        if (name is null) continue;
                         r["ObjectLabel"] = name;
                     }
                     if (held.Add(string.Join("\u0001", r.Values))) had.Add(r);
