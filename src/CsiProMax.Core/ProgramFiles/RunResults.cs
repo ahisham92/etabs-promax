@@ -196,6 +196,69 @@ public sealed class RunResults : IDisposable
         return t;
     }
 
+    private List<SolvedMembers.Link>? _links;
+    private bool _linksRead;
+
+    /// <summary>The links of the analysis model, in the order of their forces; null when they could not be read.</summary>
+    public IReadOnlyList<SolvedMembers.Link>? Links
+    {
+        get
+        {
+            if (!_linksRead) { _links = SolvedMembers.OpenLinks(BasePath + ".Y_"); if (_links?.Any(l => l.I >= Joints.Count || l.J >= Joints.Count) == true) _links = null; _linksRead = true; }
+            return _links;
+        }
+    }
+
+    /// <summary>
+    /// The forces each link puts on its two joints in a step of a linear case or a mode: FX, FY, FZ, MX, MY and MZ at the I end,
+    /// then at the J end, in global axes. Null when they are not kept (a nonlinear case keeps its links' state in another file).
+    /// </summary>
+    public double[][]? GetLinkJointForces(RunCase c, int step = 0)
+    {
+        if (Links is not { Count: > 0 } links || !c.Results.TryGetValue("JFLink", out var blocks) || step < 0 || step >= blocks.Count || FileOf("JFLink") is not { } f) return null;
+        var (start, end) = blocks[step];
+        if (end - start != 96L * links.Count || end > f.Length) return null;
+        var all = Doubles(f, start, 12 * links.Count);
+        return [.. links.Select((_, k) => all.AsSpan(12 * k, 12).ToArray())];
+    }
+
+    /// <summary>
+    /// Each link's own P, V2, V3, T, M2 and M3 (none for a link without axes) at its I end and at its J end, from the forces on its joints, turned into its local axes.
+    /// ETABS's own table of the run RS1 (2026-12-31) has the same for its nine links, one of them leaning and turned, in every linear
+    /// case and mode compared. No link there had a torsion or a moment M2 at its J end: their signs follow the others'.
+    /// </summary>
+    public (double[] I, double[] J)[]? GetLinkForces(RunCase c, int step = 0)
+    {
+        if (GetLinkJointForces(c, step) is not { } on) return null;
+        return [.. Links!.Select((l, k) =>
+        {
+            if (l.Axes.Length == 0) return ([], []);
+            double[] Turned(int from, double sign) { var v = Along(l.Axes, on[k], from); var m = Along(l.Axes, on[k], from + 3); return [sign * v[0], sign * v[1], sign * v[2], sign * m[0], -sign * m[1], sign * m[2]]; }
+            return (Turned(0, -1), Turned(6, 1));
+        })];
+    }
+
+    /// <summary>
+    /// Each link's U1, U2, U3, R1, R2 and R3 in a step of a linear case or a mode, from its joints' movements: the J end's less the I
+    /// end's in its local axes, the shears less what the I end's turning gives them over the link's length (CSI's Analysis Reference,
+    /// Link/Support internal deformations, with the shear taken at the J end as ETABS sets it when nothing else is given). The same as ETABS's
+    /// table of the run RS1; its links stood on fixed ends, so the turning's part is by CSI's text alone.
+    /// </summary>
+    public double[][]? GetLinkDeformations(RunCase c, int step = 0)
+    {
+        if (Links is not { Count: > 0 } links || !c.Results.ContainsKey("JFLink") || JointValues("Displ", c, step) is not { } u) return null;
+        return [.. links.Select(l =>
+        {
+            if (l.Axes.Length == 0) return [];
+            double[] a = Along(l.Axes, u, 6 * l.I), b = Along(l.Axes, u, 6 * l.J), ra = Along(l.Axes, u, 6 * l.I + 3), rb = Along(l.Axes, u, 6 * l.J + 3);
+            RunJoint p = Joints[l.I], q = Joints[l.J];
+            var length = Math.Sqrt((q.X - p.X) * (q.X - p.X) + (q.Y - p.Y) * (q.Y - p.Y) + (q.Z - p.Z) * (q.Z - p.Z));
+            return new[] { b[0] - a[0], b[1] - a[1] - length * ra[2], b[2] - a[2] + length * ra[1], rb[0] - ra[0], rb[1] - ra[1], rb[2] - ra[2] };
+        })];
+    }
+
+    private static double[] Along(double[] axes, double[] v, int from) => [.. Enumerable.Range(0, 3).Select(k => axes[3 * k] * v[from] + axes[3 * k + 1] * v[from + 1] + axes[3 * k + 2] * v[from + 2])];
+
     /// <summary>Whether the program kept frame forces for the case: it does for nonlinear ones; the linear ones' it works out when they are asked for.</summary>
     public bool HasFrameForces(RunCase c) => c.Results.ContainsKey("Frame");
 

@@ -119,7 +119,55 @@ internal static class EarlyTables
             tables.Add(("Story Drifts", new([.. head, "Drift", "Label", "X", "Y", "Z"], made.Drifts)));
             tables.Add(("Story Max Over Avg Drifts", new([.. head, "Max Drift", "Avg Drift", "Ratio"], made.Averages)));
         }
+        if (!sap && stories.Count > 1) tables.AddRange(LinkTables());
         return tables;
+
+        // The drawn links' forces, joint forces and deformations in ETABS's three tables (Ahmed 2026-12-31): the linear cases and modes; the
+        // nonlinear ones and the combinations come with the program's own tables. SAP2000's have not been compared yet.
+        List<(string, TableData)> LinkTables()
+        {
+            if (y.Links is not { } all) return [];
+            var drawn = all.Select((l, k) => (Link: l, At: k)).Where(l => !l.Link.Name.StartsWith('~')).OrderBy(l => l.Link.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            List<(int Link, int Case, string[] Row)> forces = [], joints = [], moved = [];
+            // a link is of the story its higher end is on, or in
+            string StoryOf(CsiProMax.ProgramFiles.SolvedMembers.Link l)
+            {
+                var top = Math.Max(y.Joints[l.I].Z, y.Joints[l.J].Z) * length;
+                for (var i = stories.Count - 1; i > 0; i--) if (i < stories.Count - 1 && stories[i].Z >= top - 1e-3 * Math.Max(1, length)) return stories[i].Name;
+                return stories[0].Name;
+            }
+            string D(double v) => (Math.Abs(v) < 5e-7 ? 0 : Math.Round(v, 6)).ToString("G10", CultureInfo.InvariantCulture);
+            for (var n = 0; n < linear.Count; n++)
+            {
+                var c = linear[n];
+                if (c.Kind == CsiProMax.ProgramFiles.RunCaseKind.LinearMultiStep) continue;
+                var modal = c.Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal;
+                for (var s = 0; s < (modal ? Math.Min(c.Steps, ModesListed) : c.Steps); s++)
+                {
+                    if (y.GetLinkForces(c, s) is not { } f || y.GetLinkJointForces(c, s) is not { } on || y.GetLinkDeformations(c, s) is not { } d) return [];
+                    for (var k = 0; k < drawn.Count; k++)
+                    {
+                        var (link, at) = drawn[k];
+                        string[] of = [StoryOf(link), link.Name, link.Name], step = [called[c], Type(c), modal ? "Mode" : "", modal ? (s + 1).ToString(CultureInfo.InvariantCulture) : ""];
+                        IEnumerable<string> Six(IEnumerable<double> v) => v.Select((x, q) => F(x * (q < 3 ? force : force * length)));
+                        forces.Add((k, n, [.. of, .. step, "I-End", .. Six(f[at].I)]));
+                        forces.Add((k, n, [.. of, .. step, "J-End", .. Six(f[at].J)]));
+                        joints.Add((k, n, [.. of, y.Joints[link.I].Name, .. step, .. Six(on[at].Take(6))]));
+                        joints.Add((k, n, [.. of, y.Joints[link.J].Name, .. step, .. Six(on[at].Skip(6))]));
+                        moved.Add((k, n, [.. of, .. step, .. d[at].Select((x, q) => D(q < 3 ? x * length : x))]));
+                    }
+                }
+            }
+            if (forces.Count == 0) return [];
+            static List<string[]> Sorted(List<(int Link, int Case, string[] Row)> rows) => [.. rows.OrderBy(r => r.Link).ThenBy(r => r.Case).Select(r => r.Row)];
+            string[] who = ["Story", "UniqueName", "LinkElm"], when = ["OutputCase", "CaseType", "StepType", "StepNumber"];
+            return
+            [
+                ("Element Forces - Links", new([.. who, .. when, "Location", "P", "V2", "V3", "T", "M2", "M3"], Sorted(forces))),
+                ("Element Joint Forces - Links", new([.. who, "Joint", .. when, "F1", "F2", "F3", "M1", "M2", "M3"], Sorted(joints))),
+                ("Element Deformations - Links", new([.. who, .. when, "U1", "U2", "U3", "R1", "R2", "R3"], Sorted(moved))),
+            ];
+        }
 
         (List<string[]> Drifts, List<string[]> Averages) Drifts()
         {

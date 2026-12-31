@@ -28,6 +28,39 @@ static class YResultsTests
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
 
+        yield return ("results reader: the links' forces, joint forces and deformations of the linear cases and modes are ETABS's own tables (run RS1, 2026-12-31)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-links-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-links.zip"), folder);
+                string[] cases = ["Dead", "Live", "SDL", "LIV", "EX", "RITZ"];
+                var made = CsiProMax.Assistant.Tools.EarlyTables.Make(Path.Combine(folder, "links.EDB"), CsiProMax.Assistant.Etabs.CsiProgram.Etabs, cases, 1e-3, 1e-3, [("Story3", 10.5), ("Story2", 7), ("Story1", 3.5), ("Base", 0)], ritz: new HashSet<string> { "RITZ" });
+                foreach (var name in new[] { "Element Forces - Links", "Element Joint Forces - Links", "Element Deformations - Links" })
+                {
+                    var own = File.ReadAllLines(Path.Combine(folder, name + ".txt")).Select(l => l.Split('\t')).ToList();
+                    var ours = made.First(t => t.Name == name).Data;
+                    Check(ours.Fields.SequenceEqual(own[0]), name + " fields: " + string.Join(",", ours.Fields));
+                    var number = own[0].ToList().FindIndex(f => f is "P" or "F1" or "U1");
+                    string Key(string[] r) => string.Join("|", r.Take(number));
+                    var by = ours.Rows.ToDictionary(Key);
+                    var values = 0;
+                    foreach (var row in own.Skip(1))
+                    {
+                        Check(by.TryGetValue(Key(row), out var mine), name + " lacks " + Key(row));
+                        for (var k = number; k < row.Length; k++)
+                        {
+                            double a = double.Parse(row[k], System.Globalization.CultureInfo.InvariantCulture), b = double.Parse(mine![k], System.Globalization.CultureInfo.InvariantCulture);
+                            Check(Math.Abs(a - b) <= (name.Contains("Deform") ? 1.01e-6 : 1.01e-4), $"{name} {Key(row)} {own[0][k]}: ETABS {row[k]}, ours {mine[k]}");
+                            if (a != 0) values++;
+                        }
+                    }
+                    Check(values > 20, name + " compared only " + values + " values other than 0");
+                }
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
         yield return ("results reader: Structa's is gone, its author is named for what follows its work, and cpm y-results and y-compare go by ours", () =>
         {
             var root = SourceText.Root();

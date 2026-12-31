@@ -147,6 +147,45 @@ public sealed class SolvedMembers
         return (m.JointNames, m.Xyz);
     }
 
+    private const int TagLink = 0x1B5B;
+
+    /// <summary>
+    /// A link of the analysis model: one drawn, or one the program makes for a spring, a panel zone or a hinge ("~10"). Its local
+    /// axes 1, 2 and 3, one after the other, and its two joints. One made for an area spring is laid out another way that has not been
+    /// read yet: it keeps its place in the order, with no axes and joints of -1.
+    /// </summary>
+    public sealed record Link(string Name, double[] Axes, int I, int J);
+
+    /// <summary>
+    /// The links in the analysis model's order, which is the order of their forces in the result files; null when the file does
+    /// not have them as found in ETABS 23.2's (the run RS1 of 2026-12-31: 218 links, nine of them drawn). Empty when it has none.
+    /// </summary>
+    public static List<Link>? OpenLinks(string path)
+    {
+        var b = File.ReadAllBytes(path);
+        var links = new List<Link>();
+        try
+        {
+            foreach (var (at, size) in Lists(b).GetValueOrDefault(TagLink) ?? [])
+            {
+                var (name, q) = Str(b, at + 16);
+                var count = I32(b, q + 81);
+                double[] axes = [.. Enumerable.Range(0, 9).Select(k => F64(b, q + 9 + 8 * k))];
+                // two joints, and three directions at right angles, each of length 1
+                var met = count == 2 && I32(b, q + 85) == 2 && q + 97 <= at + size;
+                for (var k = 0; k < 3 && met; k++)
+                    for (var l = k; l < 3 && met; l++)
+                        met = Math.Abs(Enumerable.Range(0, 3).Sum(x => axes[3 * k + x] * axes[3 * l + x]) - (k == l ? 1 : 0)) < 1e-6;
+                int i = met ? I32(b, q + 89) - 1 : -1, j = met ? I32(b, q + 93) - 1 : -1;
+                if (met && i >= 0 && j >= 0) links.Add(new(name, axes, i, j));
+                else if (name.StartsWith('~')) links.Add(new(name, [], -1, -1));
+                else return null; // a drawn link is not passed over
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException) { return null; }
+        return links;
+    }
+
     private static int I32(byte[] b, int p) => BitConverter.ToInt32(b, p);
     private static double F64(byte[] b, int p) => BitConverter.ToDouble(b, p);
 
