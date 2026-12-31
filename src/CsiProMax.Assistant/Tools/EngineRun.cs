@@ -856,6 +856,10 @@ public static class EngineRun
                 if (numeric is not null && !_cancel)
                     try { var said = numeric.ProveModes(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" not proven", StringComparison.Ordinal))); } }
                     catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The modes of the frames and shells could not be checked: " + ex.Message); }
+                // Every element of a large model's shells, of which a few were checked so far: last, as nothing waits for it (2026-12-31).
+                if (numeric is not null && !_cancel)
+                    try { var said = numeric.ProveWhole(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" is not ", StringComparison.Ordinal))); } }
+                    catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The shells could not be checked for every element: " + ex.Message); }
                 // The frame stresses of every load case from the frame forces, when a load case of the program's own is the same (2026-12-31).
                 if (numeric is not null && copyName is not null && !_cancel)
                 {

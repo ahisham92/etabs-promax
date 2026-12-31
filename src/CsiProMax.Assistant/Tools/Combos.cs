@@ -127,11 +127,31 @@ public static class Combos
     private static bool IsKeyNumber(string name) => name is "ObjSta" or "ElmSta" or "StepNum";
 
     /// <summary>A part's results on the combination's rows: the maximum and minimum of each value field, and whether they differ.</summary>
-    private sealed class Part(int rows, int fields)
+    /// <remarks>
+    /// A load case with one value a row gives its own columns, as its largest and its smallest alike: a large model's shell
+    /// combination made two new sets of them for each load case in it, and took 11 s for half a million rows (Ahmed
+    /// 2026-12-31). They are only read. A field worked out afterwards (<see cref="Principal.Fields"/>) is null.
+    /// </remarks>
+    private sealed class Part(int fields)
     {
-        public readonly double[][] Max = Enumerable.Range(0, fields).Select(_ => new double[rows]).ToArray();
-        public readonly double[][] Min = Enumerable.Range(0, fields).Select(_ => new double[rows]).ToArray();
+        public readonly double[]?[] Max = new double[]?[fields];
+        public readonly double[]?[] Min = new double[]?[fields];
         public bool Multi;
+    }
+
+    /// <summary>Does something for all of so many rows, on every processor when there are many of them.</summary>
+    internal static void Each(int rows, Action<int, int> range)
+    {
+        if (rows < 20_000) { range(0, rows); return; }
+        Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, rows), r => range(r.Item1, r.Item2));
+    }
+
+    /// <summary>A column's values at the rows given.</summary>
+    private static T[] Pick<T>(T[] values, int rows, Func<int, int> from)
+    {
+        var o = new T[rows];
+        Each(rows, (a, b) => { for (var i = a; i < b; i++) o[i] = values[from(i)]; });
+        return o;
     }
 
     /// <summary>
@@ -153,6 +173,8 @@ public static class Combos
         public List<(string Name, string[] Values)>? Texts;
         public List<(string Name, double[] Values)>? Stations;
         public string[] Fields = [];
+        /// <summary>The fields that are not added up: they are worked out from the others at the end.</summary>
+        public HashSet<string> After = [];
         public Dictionary<string, int> Row = new(StringComparer.Ordinal);
         public int Rows;
 
@@ -181,6 +203,7 @@ public static class Combos
         /// </summary>
         private int[] Places(NumericResults.Read r, List<int> texts, List<int> stations)
         {
+            if (InOrder(r, texts, stations) is { } order) return order;
             var t = texts.Select(k => r.Texts[k].Values).ToArray();
             var s = stations.Select(k => r.Numbers[k].Values).ToArray();
             // A member can have two rows at one station (each side of a point load): the first goes with the first, and so on,
@@ -204,6 +227,48 @@ public static class Combos
             return to;
         }
 
+        private readonly List<(string[] Step, int[] To)> _orders = [];
+
+        /// <summary>
+        /// The places of a load case whose rows are the combination's in the same order, once, or once for the largest and once for
+        /// the smallest (an envelope of a wind's directions); null when they are not. It is how the program and
+        /// <see cref="SolvedResults"/> lay them out, and looking along them takes no time next to matching each row by its name.
+        /// </summary>
+        private int[]? InOrder(NumericResults.Read r, List<int> texts, List<int> stations)
+        {
+            if (Texts!.Count != texts.Count || Stations!.Count != stations.Count || Rows == 0) return null;
+            var st = r.Texts.FindIndex(x => x.Name == "StepType");
+            var step = st < 0 ? null : r.Texts[st].Values;
+            int[]? to = null;
+            foreach (var had in _orders) if (had.To.Length == r.Rows && (step is null || ReferenceEquals(step, had.Step) || step.AsSpan(0, r.Rows).SequenceEqual(had.Step.AsSpan(0, r.Rows)))) { to = had.To; break; }
+            if (to is null)
+            {
+                to = new int[r.Rows];
+                int max = 0, min = 0;
+                for (var i = 0; i < to.Length; i++) to[i] = step is not null && step[i].Trim().Equals("Min", StringComparison.OrdinalIgnoreCase) ? min++ : max++;
+                if (max != Rows || min != 0 && min != Rows) return null;
+                _orders.Add((step ?? Enumerable.Repeat("", r.Rows).ToArray(), to));
+            }
+            for (var t = 0; t < texts.Count; t++) if (r.Texts[texts[t]].Name != Texts[t].Name) return null;
+            for (var t = 0; t < stations.Count; t++) if (r.Numbers[stations[t]].Name != Stations[t].Name) return null;
+            var same = 1;
+            Each(to.Length, (a, b) =>
+            {
+                for (var t = 0; t < texts.Count; t++)
+                {
+                    string[] mine = r.Texts[texts[t]].Values, its = Texts[t].Values;
+                    if (ReferenceEquals(mine, its) && r.Rows == Rows) continue;
+                    for (var i = a; i < b; i++) if (!string.Equals(mine[i], its[to[i]], StringComparison.Ordinal)) { Volatile.Write(ref same, 0); return; }
+                }
+                for (var t = 0; t < stations.Count; t++)
+                {
+                    double[] mine = r.Numbers[stations[t]].Values, its = Stations[t].Values;
+                    for (var i = a; i < b; i++) if (!mine[i].Equals(its[to[i]])) { Volatile.Write(ref same, 0); return; }
+                }
+            });
+            return same == 1 ? to : null;
+        }
+
         /// <summary>A load case's results on the combination's rows (the rows set by the first load case met).</summary>
         public Part Of(string name)
         {
@@ -218,34 +283,52 @@ public static class Combos
             {
                 // The combination's rows: this case's, each object once (its maximum row when it has a maximum and a minimum).
                 var take = Enumerable.Range(0, r.Rows).Where(i => st < 0 || !r.Texts[st].Values[i].Trim().Equals("Min", StringComparison.OrdinalIgnoreCase)).ToList();
-                Texts = tk.Select(k => (r.Texts[k].Name, take.Select(i => r.Texts[k].Values[i]).ToArray())).ToList();
-                Stations = sk.Select(k => (r.Numbers[k].Name, take.Select(i => r.Numbers[k].Values[i]).ToArray())).ToList();
+                var whole = take.Count == r.Rows;
+                Texts = tk.Select(k => (r.Texts[k].Name, whole && r.Texts[k].Values.Length == r.Rows ? r.Texts[k].Values : take.Select(i => r.Texts[k].Values[i]).ToArray())).ToList();
+                Stations = sk.Select(k => (r.Numbers[k].Name, whole && r.Numbers[k].Values.Length == r.Rows ? r.Numbers[k].Values : take.Select(i => r.Numbers[k].Values[i]).ToArray())).ToList();
                 Fields = values.Select(v => v.Name).ToArray();
+                After = Principal.Fields(call, Fields);
                 Rows = take.Count;
                 _first = (r, take, tk, sk);
             }
             var to = Places(r, tk, sk);
-            var part = new Part(Rows, Fields.Length) { Multi = steps.Count > 0 };
-            var at = Fields.Select(f => values.FindIndex(v => v.Name == f)).ToArray();
+            var part = new Part(Fields.Length) { Multi = steps.Count > 0 };
+            var at = Fields.Select(f => After.Contains(f) ? -1 : values.FindIndex(v => v.Name == f)).ToArray();
+            // one value a row, in the combination's own order: the load case's own columns
+            var own = steps.Count == 0 && to.Length == Rows;
+            for (var i = 0; own && i < to.Length; i++) own = to[i] == i;
+            var isMin = new bool[r.Rows];
+            var both = new bool[r.Rows];
             var seenMax = new bool[Rows];
             var seenMin = new bool[Rows];
-            for (var i = 0; i < r.Rows; i++)
-            {
-                var j = to[i];
-                if (j < 0) continue;
-                var step = st < 0 ? "" : Step(r.Texts[st].Values[i]);
-                var isMin = step.Equals("Min", StringComparison.OrdinalIgnoreCase);
-                for (var f = 0; f < Fields.Length; f++)
+            if (!own)
+                for (var i = 0; i < r.Rows; i++)
                 {
-                    var v = at[f] < 0 ? 0 : r.Numbers[values[at[f]].k].Values[i];
-                    if (!isMin) { part.Max[f][j] = v; seenMax[j] = true; }
-                    if (isMin || step.Length == 0) { part.Min[f][j] = v; seenMin[j] = true; }
+                    var step = st < 0 ? "" : Step(r.Texts[st].Values[i]);
+                    isMin[i] = step.Equals("Min", StringComparison.OrdinalIgnoreCase);
+                    both[i] = step.Length == 0;
+                    if (to[i] is var j && j < 0) continue;
+                    if (!isMin[i]) seenMax[j] = true;
+                    if (isMin[i] || both[i]) seenMin[j] = true;
                 }
-            }
-            // A spectrum gives its maximum only: it is plus or minus that.
-            for (var j = 0; j < Rows; j++)
-                if (seenMax[j] && !seenMin[j])
-                    for (var f = 0; f < Fields.Length; f++) part.Min[f][j] = -part.Max[f][j];
+            Parallel.For(0, Fields.Length, f =>
+            {
+                if (After.Contains(Fields[f])) return;
+                if (own && at[f] >= 0 && r.Numbers[values[at[f]].k].Values is var column && column.Length == Rows) { part.Max[f] = part.Min[f] = column; return; }
+                double[] max = part.Max[f] = new double[Rows], min = part.Min[f] = new double[Rows];
+                if (at[f] < 0) return;
+                var v = r.Numbers[values[at[f]].k].Values;
+                if (own) { Array.Copy(v, max, Rows); Array.Copy(v, min, Rows); return; }
+                for (var i = 0; i < r.Rows; i++)
+                {
+                    var j = to[i];
+                    if (j < 0) continue;
+                    if (!isMin[i]) max[j] = v[i];
+                    if (isMin[i] || both[i]) min[j] = v[i];
+                }
+                // A spectrum gives its maximum only: it is plus or minus that.
+                for (var j = 0; j < Rows; j++) if (seenMax[j] && !seenMin[j]) min[j] = -max[j];
+            });
             return part;
         }
 
@@ -254,13 +337,18 @@ public static class Combos
         {
             var rows = p.Multi ? Rows * 2 : Rows;
             var read = new NumericResults.Read { Rows = rows };
-            int Src(int i) => p.Multi ? i / 2 : i;
-            foreach (var (name, values) in Texts ?? []) read.Texts.Add((name, Enumerable.Range(0, rows).Select(i => values[Src(i)]).ToArray()));
+            T[] Of<T>(T[] values) => p.Multi ? Pick(values, rows, i => i / 2) : values;
+            foreach (var (name, values) in Texts ?? []) read.Texts.Add((name, Of(values)));
             read.Texts.Add(("LoadCase", Enumerable.Repeat(combo, rows).ToArray()));
             read.Texts.Add(("StepType", Enumerable.Range(0, rows).Select(i => p.Multi ? i % 2 == 0 ? "Max" : "Min" : "").ToArray()));
-            foreach (var (name, values) in Stations ?? []) read.Numbers.Add((name, Enumerable.Range(0, rows).Select(i => values[Src(i)]).ToArray()));
+            foreach (var (name, values) in Stations ?? []) read.Numbers.Add((name, Of(values)));
             for (var f = 0; f < Fields.Length; f++)
-                read.Numbers.Add((Fields[f], Enumerable.Range(0, rows).Select(i => p.Multi && i % 2 == 1 ? p.Min[f][Src(i)] : p.Max[f][Src(i)]).ToArray()));
+            {
+                var o = new double[rows];
+                if (p.Max[f] is { } max && p.Min[f] is { } min)
+                    Each(rows, (a, b) => { if (!p.Multi) Array.Copy(max, a, o, a, b - a); else for (var i = a; i < b; i++) o[i] = i % 2 == 1 ? min[i / 2] : max[i / 2]; });
+                read.Numbers.Add((Fields[f], o));
+            }
             if (p.Multi) Principal.None(call, read); else Principal.Work(call, read);
             return read;
         }
@@ -275,16 +363,22 @@ public static class Combos
         inside.Remove(name);
         var rows = shape.Rows;
         var fields = shape.Fields.Length;
-        var o = new Part(rows, fields) { Multi = def.Type != "linear" || parts.Any(p => p.Part.Multi) };
+        var o = new Part(fields) { Multi = def.Type != "linear" || parts.Any(p => p.Part.Multi) };
         for (var f = 0; f < fields; f++)
-            for (var j = 0; j < rows; j++)
+        {
+            if (shape.After.Contains(shape.Fields[f])) continue;
+            var of = parts.Select(p => (p.Factor, Max: p.Part.Max[f]!, Min: p.Part.Min[f]!)).ToArray();
+            double[] outMax = new double[rows], outMin = o.Multi ? new double[rows] : outMax;
+            (o.Max[f], o.Min[f]) = (outMax, outMin);
+            Each(rows, (from, till) => {
+            for (var j = from; j < till; j++)
             {
                 double max = 0, min = 0;
                 var first = true;
-                foreach (var (factor, part) in parts)
+                foreach (var (factor, most, least) in of)
                 {
-                    var a = factor * part.Max[f][j];
-                    var b = factor * part.Min[f][j];
+                    var a = factor * most[j];
+                    var b = factor * least[j];
                     var hi = Math.Max(a, b);
                     var lo = Math.Min(a, b);
                     switch (def.Type)
@@ -312,9 +406,11 @@ public static class Combos
                 }
                 if (def.Type == "srss") max = Math.Sqrt(max);
                 if (def.Type is "absolute" or "srss") min = -max;
-                o.Max[f][j] = scale * max;
-                o.Min[f][j] = scale * min;
+                outMax[j] = scale * max;
+                if (o.Multi) outMin[j] = scale * min;
             }
+            });
+        }
         return o;
     }
 
@@ -713,6 +809,15 @@ internal static class Principal
         foreach (var (name, values) in r.Numbers) if (names.Contains(name)) Array.Clear(values);
     }
 
+    /// <summary>The fields of a call that <see cref="Work"/> or <see cref="None"/> gives every value of, when the ones they are made from are there.</summary>
+    public static HashSet<string> Fields(string call, IReadOnlyCollection<string> has)
+    {
+        var o = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var s in Sets.GetValueOrDefault(call, [])) if (has.Contains(s.A) && has.Contains(s.B) && has.Contains(s.C)) { o.Add(s.Max); o.Add(s.Min); o.Add(s.Angle); if (s.Vm is not null) o.Add(s.Vm); }
+        foreach (var s in Shears.GetValueOrDefault(call, [])) if (has.Contains(s.A) && has.Contains(s.B)) { o.Add(s.Max); o.Add(s.Angle); }
+        return o;
+    }
+
     public static void Work(string call, NumericResults.Read r)
     {
         double[]? F(string name) => r.Numbers.FirstOrDefault(n => n.Name == name).Values;
@@ -723,7 +828,7 @@ internal static class Principal
             // A strain's shear is the whole angle, twice the shear of its circle; its von Mises value is the one ETABS gives,
             // for a material that keeps its volume (ETABS 23.2, capture model m5, 2026-12-23).
             var strain = call == "AreaStrainShell";
-            for (var i = 0; i < r.Rows; i++)
+            Combos.Each(r.Rows, (from, till) => { for (var i = from; i < till; i++)
             {
                 var shear = strain ? c[i] / 2 : c[i];
                 var centre = (a[i] + b[i]) / 2;
@@ -732,17 +837,17 @@ internal static class Principal
                 if (min is not null) min[i] = centre - radius;
                 if (angle is not null) angle[i] = 0.5 * Math.Atan2(2 * shear, a[i] - b[i]) * 180 / Math.PI;
                 if (vm is not null) vm[i] = strain ? Math.Sqrt((a[i] * a[i] + a[i] * b[i] + b[i] * b[i] + shear * shear) * 4 / 3) : Math.Sqrt(a[i] * a[i] - a[i] * b[i] + b[i] * b[i] + 3 * c[i] * c[i]);
-            }
+            } });
         }
         foreach (var s in Shears.GetValueOrDefault(call, []))
         {
             if (F(s.A) is not { } a || F(s.B) is not { } b) continue;
             var max = F(s.Max); var angle = F(s.Angle);
-            for (var i = 0; i < r.Rows; i++)
+            Combos.Each(r.Rows, (from, till) => { for (var i = from; i < till; i++)
             {
                 if (max is not null) max[i] = Math.Sqrt(a[i] * a[i] + b[i] * b[i]);
                 if (angle is not null) angle[i] = Math.Atan2(b[i], a[i]) * 180 / Math.PI;
-            }
+            } });
         }
     }
 }
