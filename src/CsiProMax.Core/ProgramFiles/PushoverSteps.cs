@@ -14,8 +14,9 @@ public static class PushoverSteps
     /// <param name="FromLoad">For X and Y: true when the shear is the load's factor times the load, false when it is the reactions' sum.</param>
     /// <param name="X">For the masses in X, at each step: the sum of m q and of m q², q the length of a joint's movement in plan.</param>
     /// <param name="Y">The same for the masses in Y.</param>
-    /// <param name="Joints">UX and UY of the joints kept, at each step.</param>
-    public sealed record Steps(string Case, double[][] Shear, bool[] FromLoad, double[][] X, double[][] Y, IReadOnlyDictionary<string, double[][]> Joints);
+    /// <param name="Joints">UX and UY of the joints kept, at each step, from the case's start.</param>
+    /// <param name="Starts">Where those joints stood at the start: SAP2000's window counts from the unloaded model (RS2U, 2026-12-31).</param>
+    public sealed record Steps(string Case, double[][] Shear, bool[] FromLoad, double[][] X, double[][] Y, IReadOnlyDictionary<string, double[][]> Joints, IReadOnlyDictionary<string, double[]> Starts);
 
     /// <summary>Joints times steps kept for a case: past it, only the joints of the highest levels are.</summary>
     public const int MostMoves = 60000;
@@ -66,9 +67,10 @@ public static class PushoverSteps
                 return new[] { a, b };
             }).ToArray();
             var named = run.Joints.Where(j => !j.Name.StartsWith('~')).OrderByDescending(j => j.Z).ToList();
-            var kept = named.Take(Math.Max(1, MostMoves / c.Steps));
+            var kept = named.Take(Math.Max(1, MostMoves / c.Steps)).GroupBy(j => j.Name).ToList();
             made.Add(new Steps(c.Name, shear, fromLoad, Sums(m => m.X), Sums(m => m.Y),
-                kept.GroupBy(j => j.Name).ToDictionary(g => g.Key, g => Enumerable.Range(0, c.Steps).Select(s => new[] { Move(s, g.First().Index, 0), Move(s, g.First().Index, 1) }).ToArray())));
+                kept.ToDictionary(g => g.Key, g => Enumerable.Range(0, c.Steps).Select(s => new[] { Move(s, g.First().Index, 0), Move(s, g.First().Index, 1) }).ToArray()),
+                kept.ToDictionary(g => g.Key, g => new[] { moves[0]![6 * g.First().Index] * length, moves[0]![6 * g.First().Index + 1] * length })));
         }
         return made;
     }

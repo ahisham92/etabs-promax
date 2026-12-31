@@ -829,8 +829,7 @@ points and every calculated value of ASCE 41-13 NSP, EC 8 2004 and NTC 2008 (wit
 | --- | --- |
 | The point of FEMA 440 EL from the tables alone (no result files beside the model), elastic or within three steps of the first yield | It depends on digits that ETABS's tables round away, so the window says so and shows no point. From the run's own files it is ETABS's (RS1P: within 0.03%) |
 | EC 8 2004: a target between the curve's largest shear and its last step; a period between TC and TD | One picture of a target far past the end (5 g, the same to 0.01 mm) shows the flat line from the largest shear on; the six points between TC and TD are read from its drawn line |
-| FEMA 440 DM | ETABS 23.2's plot type list does not have it, so only SAP2000's window offers it; no picture of it yet |
-| SAP2000's and SAFE's windows | SAP2000's own pushover tables are shown as they are; its test model (RS2C) is still to run |
+| SAP2000's pushover points: ATC-40, FEMA 356, FEMA 440 EL, ASCE 41-13 NSP | The curve is SAP2000's own (RS2U, 26.3). Its points are shown only from its own tables, which it gives for a Pushover Named Set; no such table has been read from a run yet |
 
 ## Views, snaps and named views (2026-12-31)
 

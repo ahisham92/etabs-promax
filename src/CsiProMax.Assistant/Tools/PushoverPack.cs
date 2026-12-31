@@ -46,7 +46,9 @@ internal static class PushoverPack
         {
             var joints = new JsonObject();
             foreach (var (joint, moves) in s.Joints) joints[joint] = Of(moves);
-            made[s.Case] = new JsonObject { ["shear"] = Of(s.Shear), ["by_load"] = new JsonArray(s.FromLoad[0], s.FromLoad[1]), ["x"] = Of(s.X), ["y"] = Of(s.Y), ["joints"] = joints, ["mass"] = new JsonArray(heavy.Sum(m => m.Item2), heavy.Sum(m => m.Item3)) };
+            var starts = new JsonObject();
+            foreach (var (joint, stood) in s.Starts) starts[joint] = new JsonArray(stood[0], stood[1]);
+            made[s.Case] = new JsonObject { ["shear"] = Of(s.Shear), ["by_load"] = new JsonArray(s.FromLoad[0], s.FromLoad[1]), ["x"] = Of(s.X), ["y"] = Of(s.Y), ["joints"] = joints, ["starts"] = starts, ["mass"] = new JsonArray(heavy.Sum(m => m.Item2), heavy.Sum(m => m.Item3)) };
         }
         return made.Count > 0 ? new JsonObject { ["units"] = new JsonObject { ["force"] = force, ["length"] = length }, ["cases"] = made } : null;
     }
