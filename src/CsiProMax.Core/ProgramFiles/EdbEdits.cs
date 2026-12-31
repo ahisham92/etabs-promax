@@ -2085,6 +2085,7 @@ public sealed partial class EdbEdits
         foreach (var field in new[] { "MembraneThickness", "BendingThickness", "SlabThickness" }) SetDouble(copy.Field(field)!, thickness);
         copy.Field("Color")!.Number = safe20 ? 16776960 : 16711935; // the program's colour for SLAB250 (series 2, 19); SAFE 20.1's for CPM-S300
         copy.Items![safe20 ? 43 : ShellFilledLater].Number = 0;
+        ClearLayers(copy); // a slab that was layered once keeps its old layers; a new one has none (Z24 of NPZ, 2026-12-31)
         // The slab copied may be orthotropic (Model-A's stiff slabs, 2026-12-23); the new one is only when its own row says so (SetOrthotropic).
         if ((IsSafe20 || IsSafe227) && EdbSafeValues.Flag(copy) is { } orthotropic) copy.Items[orthotropic].Number = 0;
         if (copy.Field("TimeDependent") is { Items: { Count: > 1 } time } && time[1].Kind == Kind.Double) SetDouble(time[1], 1);
@@ -2201,13 +2202,24 @@ public sealed partial class EdbEdits
     /// <summary>Adds a pier label (163 of series 3: P2 after P1), a copy of the last with its own name.</summary>
     public void AddPierLabel(string name)
     {
-        var piers = Model.Section(DesignSection).Items is { Count: > PierList } design && design[PierList].Items is { Count: > 0 } list && list.All(p => Is(p, "WallPier", 3))
+        // ETABS leaves an empty list when the last label was deleted there (Z01 of NPZ, 2026-12-31).
+        var piers = Model.Section(DesignSection).Items is { Count: > PierList } design && design[PierList] is { Kind: Kind.List } held && (held.Items ??= []) is var list && list.All(p => Is(p, "WallPier", 3))
             ? list : throw NoTemplate("a pier label of format 3");
         if (piers.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second pier label named {name}");
-        var copy = Fresh(piers[^1]);
+        var copy = piers.Count > 0 ? Fresh(piers[^1]) : FirstPier();
         SetText(copy.Field("Name")!, name);
         piers.Add(copy);
+        Model.Section(DesignSection).Items![PierList].Rows = 1;
         Changed();
+    }
+
+    // A pier label as ETABS makes one: its GUID, its name, 1 and 0 (Z08 of NPZ, 2026-12-31).
+    Value FirstPier()
+    {
+        var pier = Blank("WallPier", 3);
+        SetText(pier.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        pier.Items![2].Number = 1;
+        return pier;
     }
 
     /// <summary>Adds a spandrel label (165 of series 3: S1, SpandrelLabel.SetSpandrel with MultiStory false; the run copy
@@ -3111,6 +3123,7 @@ public sealed partial class EdbEdits
     {
         var items = Model.Section(1).Items!;
         var list = items[DiaphragmList];
+        if (list.Kind is Kind.List && list.Items is null or { Count: 0 }) { AddFirstDiaphragm(list, name, semiRigid); return; }
         if (list.Kind is not (Kind.List or Kind.ListNoFlag) || list.Items is not { Count: > 0 } diaphragms || !diaphragms.All(d => Is(d, "Diaphragm", 1)))
             throw NoTemplate("a diaphragm of format 1");
         if (diaphragms.Any(d => d.Field("Name")!.Text == name)) throw Refused($"a second diaphragm named {name}");
@@ -3148,6 +3161,38 @@ public sealed partial class EdbEdits
             record.Items![0].Number = 0;
             record.Items[1].Number = 1;
             f[StoryDiaphragms].Items!.Add(record);
+        }
+        Changed();
+    }
+
+    // The first diaphragm of a model whose last one was deleted in ETABS (Z01, then Z14 of NPZ, 2026-12-31): its record, and in each story one
+    // entry of 0 in each per-diaphragm list (8 and 9 whole numbers, 10 to 20 of eight bytes) and one story diaphragm record.
+    void AddFirstDiaphragm(Value list, string name, bool semiRigid)
+    {
+        var stories = Stories();
+        foreach (var story in stories)
+        {
+            if (!Is(story, "Story", 3)) throw Refused($"story {story.Field("Name")?.Text} of format {story.Format}; the series had format 3");
+            for (var k = StoryDiaphragmFirst; k <= StoryDiaphragms; k++)
+                if (story.Items![k] is not { Kind: Kind.List, Items: null or { Count: 0 } }) throw NoTemplate($"story {story.Field("Name")!.Text}'s list {k} with one entry per diaphragm");
+        }
+        var diaphragm = Blank("Diaphragm", 1);
+        SetText(diaphragm.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        SetText(diaphragm.Field("Name")!, name);
+        diaphragm.Field("SemiRigid")!.Number = semiRigid ? 1 : 0;
+        diaphragm.Items![3].Number = 1;
+        (list.Items, list.Rows) = ([diaphragm], 1);
+        foreach (var story in stories)
+        {
+            var f = story.Items!;
+            for (var k = StoryDiaphragmFirst; k <= StoryDiaphragmLast; k++)
+            {
+                var whole = k < StoryDiaphragmFirst + 2;
+                (f[k].Items, f[k].Rows) = ([new Value { Kind = whole ? Kind.Int32 : Kind.Double, Bytes = new byte[whole ? 4 : 8] }], 1);
+            }
+            var record = Blank("StoryDiaphragm", 1);
+            record.Items![1].Number = 1;
+            (f[StoryDiaphragms].Items, f[StoryDiaphragms].Rows) = ([record], 1);
         }
         Changed();
     }
@@ -4037,7 +4082,8 @@ public sealed partial class EdbEdits
         var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
         var slot = record.Items![JDiaphragm];
         if (slot.Kind != Kind.Double || BitConverter.ToInt64(slot.Bytes) != 0) throw Refused($"joint {joint}, which has a diaphragm already");
-        var index = Model.Section(1).Items![DiaphragmList].Items?.FindIndex(d => d.Field("Name")?.Text == diaphragm) + 1 ?? 0;
+        // "Disconnect from all diaphragms" is -1 in the first four bytes, the other four 0 (Z15 of NPZ, ETABS 23.2, 2026-12-31).
+        var index = diaphragm.Equals(Disconnected, StringComparison.OrdinalIgnoreCase) ? 0xFFFFFFFFL : Model.Section(1).Items![DiaphragmList].Items?.FindIndex(d => d.Field("Name")?.Text == diaphragm) + 1 ?? 0;
         if (index <= 0) throw new InvalidDataException($"The model has no diaphragm {diaphragm}.");
         slot.Bytes = BitConverter.GetBytes((long)index);
         Changed();
@@ -4050,6 +4096,9 @@ public sealed partial class EdbEdits
         record.Items![JFloorMesh].Number = include ? 1 : 0;
         Changed();
     }
+
+    /// <summary>ETABS's word for a joint taken out of every diaphragm, its floor's too.</summary>
+    internal const string Disconnected = "DISCONNECTED";
 
     const int JDiaphragm = 28, JFloorMesh = 48;
 

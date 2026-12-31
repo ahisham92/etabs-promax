@@ -122,6 +122,32 @@ public sealed partial class EdbEdits
         if (!pipe && fillet > 0) SetSteelFillet(name, d, b, tf, tw, fillet, lengthM);
     }
 
+    /// <summary>A size of a property file under a name of its own, from the file's own section of that size: ETABS keeps the size's
+    /// name beside the section's and the property file it came from (Z32 of NPZ, ETABS 23.2, 2026-12-31: ZW from W14X90 of AISC15).</summary>
+    public void AddLibrarySection(string name, string size, string material, string? library)
+    {
+        var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
+        if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        var sibling = sections.FirstOrDefault(s => Is(s, "FrameSection", 19) && s.Field("FileSection")?.Text == size) ?? throw NoTemplate($"a section of size {size}");
+        var (place, _) = MaterialOf(material);
+        var section = Fresh(sibling);
+        SetText(section.Items![0], name);
+        SetText(section.Items[2], size);
+        section.Items[FrameSectionMaterial].Number = place;
+        if (library is { Length: > 0 } && section.Field("LibraryFile") is { Text: { Length: > 0 } path } file)
+        {
+            var stem = Path.GetFileNameWithoutExtension(path.Replace('\\', '/'));
+            if (!stem.Equals(library, StringComparison.OrdinalIgnoreCase))
+            {
+                SetText(file, path[..(path.LastIndexOf(stem, StringComparison.Ordinal))] + library + ".xml");
+                if (library.Equals("AISC15", StringComparison.OrdinalIgnoreCase)) SetText(section.Field("Library")!, "AISC 15 Section Database");
+                NotProvenInEtabs($"frame section {name}: {size} of {library} with the sizes the file's own {size} of {stem} has");
+            }
+        }
+        sections.Add(section);
+        Changed();
+    }
+
     /// <summary>What a section made in the form does not have, taken off a copy: its name in a property file and that file (a
     /// copy of W14X90 was read back as W14X90), an auto select list's sizes, and a place in the section designer list. Every
     /// section made in ETABS 23.2 has them empty (SDALL's frame sections against its AISC14 ones and auto select lists).</summary>
