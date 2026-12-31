@@ -674,7 +674,8 @@ whether it was the same, and by which element it was not.
 Proven on 2026-12-30 and 31 (Ahmed gave the PC for the night) on the large building of 4,787 joints, 1,721 frames, 1,073 areas and 109 load cases, in
 ETABS 23.2: the joints', frames' and shells' results of every kind of load case it has, each held against ETABS's row by row; every call's modes for
 60 elements spread over the model; a linear and an envelope combination of each, of the base reactions and of the story forces; the periods and masses;
-and its concrete design, 2,651,005 values in 11 tables. On a large SAP2000 model 191 calls of load cases were the same. The first results were
+and its concrete design, 2,651,005 values in 11 tables. A small model's modes have the joists' forces too, read from ETABS
+at the end of the Run. On a large SAP2000 model 191 calls of load cases were the same. The first results were
 on the model 230 seconds after the analysis ended, before the designs. What is left:
 
 | What | What is known | What would prove it |
@@ -683,7 +684,6 @@ on the model 230 seconds after the analysis ended, before the designs. What is l
 | Their combinations with Absolute, SRSS and Range, and with a load case of several steps | Made since 2026-12-30, checked only against made-up numbers. Linear Add and Envelope are ETABS's on m5 | A Run of a model with such combinations: it holds one of each kind against ETABS's |
 | The first results shown before the program's own (`EarlyResults.cs`): once the program has answered its analysis, while it designs. Not sooner: on one Run of the large model, read from the moment the .LOG said complete, ETABS was still writing its `.Y` files, answered 1 and held no results (whether our reading was the cause is not proven) | Every table of them is the same as ETABS's on ten small models (one saved by ETABS 20.1, one by 22) and as SAP2000's on six. The Run after that one, with the early reading, had no such error | A few more Runs of large models |
 | Base Reactions, Story Drifts and Story Max Over Avg Drifts among them (`EarlyTables.cs`) on a model whose base is not at 0, or with leaning braces | Corrected on 2026-12-31 from the large building's files: the moments are about the base's level, and the joints of a story's drift are the tops of its columns, braces and walls. The 208 rows of both story tables for Dead and twelve modes then agree with ETABS's | A Run of the large model with that version |
-| The modes' forces of members left to the program (a joist, a section that couples its axes), read from it one at a time at the end of a Run | Built 2026-12-31, tried on SAP2000's small model with a stand-in program | The Run of a model with a joist: every row of the modes is there |
 | The shear walls of a large model designed from ETABS's menu | ETABS was too busy to answer when the menu was picked after its concrete design (2026-12-30), and the walls were left without a design; it is asked again now for up to 5 minutes | A Run of a large model with that version |
 | A shell result of a mode after the first few (8 of 30 on the large model), given when it is picked | The same rows as in the whole, on m5 and s5 | A look at one of them after a Run |
 | A minimised ETABS window kept up while a file opens | A file opened in a minimised ETABS gave error miOpen and half a model | A Run started with the window minimised |
