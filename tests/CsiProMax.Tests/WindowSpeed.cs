@@ -13,7 +13,7 @@ using CsiProMax.Model;
 /// Undo and Redo, Show Tables, a whole frame table, and forms from the menus. Brought over from Cobalt by Joey
 /// (cubicrootofi), tools/Cobalt.Checks/WindowSpeedChecks.cs, with his approval (Ahmed 2026-12-31): the same stages, the
 /// same ten common forms and the same one-second limit. Not one of the tests, as a time says something of the PC too:
-///   dotnet run -c Release --project tests/CsiProMax.Tests -- window-speed [tower|floors|a saved model] [etabs|sap2000|safe] [all]
+///   dotnet run -c Release --project tests/CsiProMax.Tests -- window-speed [tower|floors|a saved model] [etabs|sap2000|safe] [all|only=words of the menu path]
 /// tower: 51,240 frames in 40 stories. floors: about 42,000 slabs and 12,000 frames. all: every form of the menus, not the ten.
 /// </summary>
 static class WindowSpeed
@@ -33,7 +33,7 @@ static class WindowSpeed
         using var server = new McpHttpServer(new McpEndpoint("CSI ProMax window speed", "1", () => "", _ => [], (_, _, _, _) => throw new InvalidOperationException("no tools here")));
         server.ViewHandler = (path, query) => path switch
         {
-            "" => (Encoding.UTF8.GetBytes(view.Page(link, false).Replace("</body>", "<script>const ALL = " + (args.Contains("all") ? "true" : "false") + ";" + Script + "</script></body>", StringComparison.Ordinal)), "text/html; charset=utf-8"),
+            "" => (Encoding.UTF8.GetBytes(view.Page(link, false).Replace("</body>", "<script>const ALL = " + (args.Contains("all") ? "true" : "false") + ", ONLY = " + JsonSerializer.Serialize(args.FirstOrDefault(a => a.StartsWith("only=", StringComparison.Ordinal))?[5..] ?? "") + ";" + Script + "</script></body>", StringComparison.Ordinal)), "text/html; charset=utf-8"),
             "model" => (view.Answer(link, query), "application/json"),
             _ => null,
         };
@@ -130,7 +130,8 @@ static class WindowSpeed
       const all = [], walk = (list, at) => { for (const it of list || []) { if (!Array.isArray(it)) continue; if (Array.isArray(it[1])) walk(it[1], at + "/" + it[0]); else if (typeof it[1] === "string" && !it[3]) all.push([at + "/" + it[0], it[1]]); } };
       const m = menus(); for (const k of Object.keys(m)) if (Array.isArray(m[k])) walk(m[k], k);
       const forms = async (label, doIt) => {
-        await time(label, async () => { doIt(); for (let i = 0; i < 1000 && !document.querySelector(".dlg"); i++) await wait(5); must(document.querySelector(".dlg"), "no form opened"); });
+        let note;
+        await time(label, async () => { hmSay(""); const was = $("hint").textContent; doIt(); for (let i = 0; i < 1000 && !document.querySelector(".dlg") && $("hint").textContent === was; i++) await wait(5); if (!document.querySelector(".dlg")) { must($("hint").textContent !== was, "no form opened"); note = "said: " + $("hint").textContent; } }, () => note);
         close(); await wait(30);
       };
       const tables = all.find(x => /Show Tables/.test(x[0])); if (tables) await forms(tables[0], () => act(tables[1]));
@@ -139,10 +140,11 @@ static class WindowSpeed
       const common = [/^View\/Set Display Options/, /Material/, /(Frame Sections|Beam Sections|Beam Properties)/, /(Slab Sections|Area Sections|Slab Properties|Slab and Wall Sections)/, /(Wall Sections|Wall Properties)/, /(Diaphragms|Joint Constraints)\.\.\./, /Mass Source/, /^Define\/.*Load Patterns/, /^Define\/.*Load Cases/, /^Define\/.*Load Combinations/];
       // Left out of "all": what asks the PC for a file, a printer or another program, or starts a run.
       const leave = /^File|Import|Export|Print|Capture|Run |Open|Save|Picture|Video|Report|Update|Help|License|Chat|Excel/i;
-      const pick = ALL ? all.filter(x => /\.\.\.$/.test(x[0]) && !leave.test(x[0]) && !/^(t|r|o):/.test(x[1])) : common.map(re => all.find(x => /\.\.\.$/.test(x[0]) && re.test(x[0]))).filter(Boolean);
+      const only = ONLY;
+      const pick = only ? all.filter(x => new RegExp(only, "i").test(x[0]) && /\.\.\.$/.test(x[0])) : ALL ? all.filter(x => /\.\.\.$/.test(x[0]) && !leave.test(x[0]) && !/^(t|r|o):/.test(x[1])) : common.map(re => all.find(x => /\.\.\.$/.test(x[0]) && re.test(x[0]))).filter(Boolean);
       const no = ALL ? common.filter(re => !all.some(x => re.test(x[0]))) : [];
       for (const [label, a] of pick) {
-        if (ALL && /^(Assign|Edit)/.test(label)) { sel.clear(); selJ.clear(); sel.add(frames[100].id); selChanged(); }
+        if ((ALL || only) && /^(Assign|Edit)/.test(label)) { sel.clear(); selJ.clear(); if (/^Assign\/Joint/.test(label)) selJ.add(String(points[100][0])); else sel.add(/^Assign\/(Shell|Area|Slab)/.test(label) ? areas[100].id : frames[100].id); selChanged(); await painted(); await painted(); }
         await forms(label, () => act(a));
       }
       await tell({done: true});
