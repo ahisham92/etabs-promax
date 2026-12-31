@@ -154,6 +154,23 @@ static partial class SolvedResultsTests
                 var of = Math.Abs(u[top.Index][0] - u[low.Index][0]) / 6000;
                 Check(drift[0] == "Top" && Math.Abs(Num(drift[6]) - of) < 1.1e-6 && Math.Abs(Num(most[6]) - of * 1.5) < 1.1e-6 && of > 1e-5, $"{string.Join(" ", drift)} / {string.Join(" ", most)} for {of}");
                 Check(leans.All(t => !t.Name.StartsWith("Story") || t.Data.Rows.All(r => r[0] == "Top")), "nothing at the level without joints");
+                // A wall's top whose base joint stands 0.4 mm aside has another label there, and ETABS lists no drift of it (the large building's Run, 2026-12-31).
+                var over = real.First(j => Math.Abs(j.Z - 6000) < 1 && j.X > 1 && j.Y > 1);
+                (string, double)[] whole = [("Top", 6), ("Base", 0)];
+                int Of(string folder) => EarlyTables.Make(Path.Combine(folder, "m5.EDB"), CsiProgram.Etabs, ["PX"], 0.001, 0.001, whole, uprights: [new(M(over), null)]).Count(t => t.Name == "Story Drifts");
+                Check(Of(folder) == 1, "a wall's top with the joint straight below");
+                var aside = Path.Combine(folder, "aside"); Directory.CreateDirectory(aside);
+                foreach (var f in Directory.GetFiles(folder, "m5.*")) File.Copy(f, Path.Combine(aside, Path.GetFileName(f)));
+                var under = real.First(j => Math.Abs(j.Z) < 1 && Math.Abs(j.X - over.X) + Math.Abs(j.Y - over.Y) < 1e-6);
+                var moved = 0;
+                foreach (var f in Directory.GetFiles(aside, "m5.*"))
+                {
+                    var bytes = File.ReadAllBytes(f);
+                    byte[] was = [.. BitConverter.GetBytes(under.X), .. BitConverter.GetBytes(under.Y), .. BitConverter.GetBytes(under.Z)];
+                    for (var i = bytes.AsSpan().IndexOf(was); i >= 0; i = -1) { BitConverter.GetBytes(under.X + 0.4).CopyTo(bytes, i); moved++; File.WriteAllBytes(f, bytes); }
+                }
+                Check(moved > 0, "the joint is in the files");
+                Check(Of(aside) == 0, "and none with one 0.4 mm aside");
             }
             // A base that is not at 0 (the large building's is at -10.35): ETABS takes the moments about it, and says its level.
             IReadOnlyList<string[]> Base(double z) => EarlyTables.Make(Path.Combine(folder, "m5.EDB"), CsiProgram.Etabs, ["PX", "Modal"], 0.001, 0.001, [("Base", z)], ritz: new HashSet<string> { "Modal" }).First(t => t.Name == "Base Reactions").Data.Rows;
