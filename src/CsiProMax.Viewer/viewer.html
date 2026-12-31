@@ -15535,8 +15535,12 @@ function eteTpl3dForm(chooser, t, kind, closeChooser) {
   const f = dialog("Structural Geometry and Properties for " + label, `<fieldset class="nmouter"><legend>${esc(legend)}</legend><div class="nmcols"><div>${left}</div><div>${right}</div></div></fieldset>`,
     [["OK", f => { go(f); return false; }, true], ["Cancel"]], {width: 780});
   f.querySelectorAll("[data-def]").forEach(b => b.onclick = () => act("m:" + b.dataset.def));
+  const ptUnits = /^(kip|lb)$/i.test(hmU().f) ? "us" : "si";
+  if (program === "safe" && q(f, "#tSpec")) q(f, "#tSpec").closest(".nmrow").remove(); // SAFE's form has none
+  if (program !== "sap2000") nmEtabsExtras(f, ptUnits, () => ({}));
   const sync = () => {
     const on = k => { const x = q(f, `[data-k="${k}"]`); return !!(x && x.checked); };
+    if (q(f, "#tPT")) q(f, "#tPT").disabled = !on("add_pt");
     if (q(f, '[data-k="drop_panels"]')) { q(f, '[data-k="drop_size"]').disabled = !on("drop_panels"); const dr = q(f, '[data-u="drop"]'); if (dr) dr.disabled = !on("drop_panels"); }
     if (q(f, '[data-k="secondary_beams"]')) { const s = on("secondary_beams"), n = (q(f, "[name=secN]:checked") || {}).value === "num";
       q(f, '[data-k="secondary_direction"]').disabled = !s; f.querySelectorAll("[name=secN]").forEach(x => x.disabled = !s); q(f, '[data-k="secondary_max_spacing"]').disabled = !s || n; q(f, '[data-k="secondary_number"]').disabled = !s || !n; }
@@ -15558,6 +15562,7 @@ function eteTpl3dForm(chooser, t, kind, closeChooser) {
     for (const k of ["restraints", "diaphragm", "moment_frame"]) { const r = q(f, `[name=${k}]:checked`); if (r) quick[k] = r.value; }
     if ((q(f, "[name=secN]:checked") || {}).value === "num") delete quick.secondary_max_spacing; else delete quick.secondary_number;
     if (kind !== "two_way_or_ribbed_slab") delete quick.ribbed;
+    const no = nmEtabsQuick(f, quick, ptUnits, 1); if (no) return formError(f, no);
     const ok = await eteApply(f, "add_template", {kind, top_story: q(chooser, "#tpT").value, bottom_story: q(chooser, "#tpB").value, quick, use}, true);
     if (ok && closeChooser) chooser.close();
   }
@@ -18642,8 +18647,10 @@ async function etaFrameFloorMesh() {
 }
 // Frame Assignment - Moment Frame Beam Connection Type: Standard, Reduced Beam Section or SidePlate, the Connection
 // Location and the Reduced Beam Section Options (x1, x2, x3).
-async function etaBeamConnection() {
-  const f = await etaFirst("f"), T = "Frame Assignments - Moment Frame Beam Connection Type", r = (f.t[T] || [])[0] || {};
+// own: the Steel Deck template's Specify Type... opens it for the beams it will make (checklist 4.17, 2026-12-31): {row, D (its
+// length unit: show, back, label), start (new x1, x2, x3), ok(row)}.
+async function etaBeamConnection(own) {
+  const f = own ? {t: {}} : await etaFirst("f"), T = "Frame Assignments - Moment Frame Beam Connection Type", r = (own ? own.row : (f.t[T] || [])[0]) || {};
   const type = /reduced|rbs/i.test(r.Type || "") ? "rbs" : /side/i.test(r.Type || "") ? "sp" : "std", loc = /^i/i.test(r.ConnLoc || "") ? "i" : /^j/i.test(r.ConnLoc || "") ? "j" : "both";
   const rbs = /absolute/i.test(r.RBSOption || "") ? "abs" : /user/i.test(r.RBSOption || "") ? "ratio" : "def", sideOpts = ["PLUS SMF (R=8)", "MF (R=3)", "PLUS OMF (R=3.5)", "PLUS IMF (R=4.5)", "Welded SMF (R=8)"];
   // Drawn as the form's own picture (Frame Moment Frame Beam Connection 1): the column cut through, the beam's cut flange,
@@ -18662,11 +18669,11 @@ async function etaBeamConnection() {
       <label><input type="radio" name="cR" value="abs"> User Specify x1,&nbsp; x2 and x3 where:</label><span>a = x1</span><span>b = x2</span><span>c = x3</span></div>
       <div style="display:flex;gap:14px;margin-top:8px">${[1, 2, 3].map(i => `<span style="display:flex;gap:6px;align-items:center">x${i}<input id="cX${i}" style="width:110px"></span>`).join("")}<span id="cU" class="u" style="align-self:center"></span></div></fieldset>
     <fieldset style="display:flex;align-items:center;justify-content:center"><div id="cPic"></div></fieldset></div></div>`,
-    etaTableApply("assign_frame_data", etaFrames, T, d => {
+    (own ? (a, b, c, rows) => [["OK", d => { const x = rows(d); if (x === false) return false; own.ok(x[0] || null); }, true], ["Cancel"]] : etaTableApply)("assign_frame_data", etaFrames, T, d => {
       const t = q(d, "[name=cT]:checked").value; if (t === "std") return [];
       const l = q(d, "[name=cL]:checked").value, row = {Type: t === "rbs" ? "Reduced Beam Section" : "SidePlate", ConnLoc: l === "i" ? "I-End Only" : l === "j" ? "J-End Only" : "Both Ends", SidePlOpt: t === "sp" ? q(d, "#cS").value : "", RBSOption: "", x1: "", x2: "", x3: "", a: "", b: "", c: ""};
       if (t === "rbs") {
-        const o = q(d, "[name=cR]:checked").value; row.RBSOption = o === "def" ? "Program Defaults" : o === "ratio" ? "User Ratios" : "User Absolute";
+        const o = q(d, "[name=cR]:checked").value; row.RBSOption = o === "def" ? "Program Default" : o === "ratio" ? "User Ratios" : "User Absolute";
         if (o !== "def") for (const i of [1, 2, 3]) { const v = q(d, "#cX" + i).value.trim(); if (!(+v > 0)) { formError(d, "x1, x2 and x3 are numbers over 0."); return false; } row["x" + i] = String(o === "abs" ? DL.back(+v) : +v); }
       }
       return [row];
@@ -18674,7 +18681,7 @@ async function etaBeamConnection() {
   q(d, `[name=cT][value=${type}]`).checked = true; q(d, `[name=cL][value=${loc}]`).checked = true; q(d, `[name=cR][value=${rbs}]`).checked = true;
   // Absolute x1, x2, x3 are lengths in ETABS's section length display unit, "in" after x3, 5, 18 and 1.6 in for a new
   // one (picture Frame Moment Frame Beam Connection 6); kept in the model's units.
-  const DL = etDU("secLen"), absNew = [5, 18, 1.6].map(x => String(DL.show(etInM(x, DL, hmU()))));
+  const DL = own && own.D || etDU("secLen"), absNew = own && own.start || [5, 18, 1.6].map(x => String(DL.show(etInM(x, DL, hmU()))));
   [1, 2, 3].forEach(i => q(d, "#cX" + i).value = r["x" + i] ? String(rbs === "abs" ? DL.show(r["x" + i]) : r["x" + i]) : "");
   let shownAs = rbs;
   const sync = () => {
@@ -39062,6 +39069,7 @@ function nmTemplateForm(parent, plan) {
   const f = dialog("Structural Geometry and Properties for " + label, `<fieldset class="nmouter"><legend>${kind === "two_way_or_ribbed_slab" ? "Ribbed Slab" : esc(label)}</legend><div class="nmcols"><div>${left}</div><div>${right}</div></div></fieldset>`,
     [["OK", f => { nmTemplateOk(f, parent, plan); return false; }, true], ["Cancel"]], {width: kind === "combined_footing" ? 1030 : 760});
   if (program === "safe") safeTemplateLook(f, kind, init.units);
+  if (program === "etabs") nmEtabsExtras(f, init.units, () => { const m = u.S !== "in", k = m ? 25.4 : 1; return {D: {show: v => v, back: v => v, label: u.S}, start: [5, 18, 1.6].map(x => String(+(x * k).toFixed(4)))}; });
   const sync = () => {
     const on = (k) => { const x = q(f, `[data-k="${k}"]`); return x && x.checked; };
     if (q(f, '[data-k="drop_panels"]')) ["drop_size", "drop_thickness"].forEach(k => q(f, `[data-k="${k}"]`).disabled = !on("drop_panels"));
@@ -39097,13 +39105,37 @@ function safeFootingForm(kind, v, u, num, overhangs) {
     <span>Load Pattern</span><select data-k="dead_pattern">${opts(["Dead", "Live"], v.dead_pattern)}</select><span></span><select data-k="live_pattern">${opts(["Dead", "Live"], v.live_pattern)}</select><span></span>
     ${rows(1)}${rows(2)}<span style="grid-column:1/-1;height:16px"></span><span>Load Size (square)</span>${num("load_size", u.S)}<span></span><span></span></div></fieldset>`];
 }
+// ETABS's Flat Slab and Steel Deck template forms, New Model's and Edit > Add to Model from Template's (checklist 4.17,
+// 2026-12-31): Add P/T with P/T Data ..., greyed in the picture because Ahmed's ETABS is Plus and tendons are Ultimate's; and
+// Special Moment Beams with Specify Type..., the assign form of the same thing.
+function nmEtabsExtras(f, units, lengths) {
+  const pt = nmPtOn(f);
+  if (pt) { if (program === "etabs") pt.title = "ETABS Ultimate only: other levels of ETABS have no tendons."; f.safePt = safePtDefaults(units); q(pt, "button").onclick = () => safeQuickTendons(f, units); } // ETABS itself
+  const spec = q(f, "#tSpec");
+  if (spec) spec.onclick = () => etaBeamConnection({...lengths(), row: f.momentBeam, ok: row => { f.momentBeam = row; }});
+}
+// What the two forms add to the template's values: the tendons in kN and m, the beams' type with its lengths by k.
+function nmEtabsQuick(f, quick, units, k) {
+  if (quick.add_pt && f.safePt) Object.assign(quick, safePtQuick(f.safePt, nmU[units] || nmU.si, units === "us"));
+  if (!quick.special_moment_beams) return;
+  if (quick.moment_frame === "none") return "Special Moment Beams are the beams of moment frames: pick Perimeter or Intersecting.";
+  if (!f.momentBeam) return "Pick the special moment beams' type with Specify Type... first.";
+  const row = {...f.momentBeam};
+  if (row.RBSOption === "User Absolute") for (const x of ["x1", "x2", "x3"]) row[x] = String(+(row[x] * k).toPrecision(9));
+  quick.moment_beam_type = row;
+}
+// Turns the greyed Post Tensioning box on, and gives it back.
+function nmPtOn(f) {
+  const pt = [...f.querySelectorAll("fieldset")].find(x => q(x, "legend") && q(x, "legend").textContent === "Post Tensioning");
+  if (!pt) return null;
+  pt.classList.remove("dis"); pt.querySelectorAll(".dis").forEach(x => x.classList.remove("dis"));
+  const c = q(pt, "input"); c.disabled = false; c.dataset.k = "add_pt"; q(pt, "button").id = "tPT";
+  return pt;
+}
 // SAFE's look of ETABS's template forms: Add P/T can be ticked (P/T Data ... then opens), Steel Deck has no Special
 // Moment Beams and takes A-GravCol and A-GravBm as its gravity sections (Ehab's pictures, 2026-12-21).
 function safeTemplateLook(f, kind, units) {
-  const pt = [...f.querySelectorAll("fieldset")].find(x => q(x, "legend") && q(x, "legend").textContent === "Post Tensioning");
-  if (pt) { pt.classList.remove("dis"); pt.querySelectorAll(".dis").forEach(x => x.classList.remove("dis")); const c = q(pt, "input"); c.disabled = false; c.dataset.k = "add_pt"; const b = q(pt, "button"); b.id = "tPT";
-    f.safePt = safePtDefaults(units);
-    b.onclick = () => safeQuickTendons(f, units); }
+  if (nmPtOn(f)) { f.safePt = safePtDefaults(units); q(f, "#tPT").onclick = () => safeQuickTendons(f, units); }
   if (q(f, "#tSpec")) q(f, "#tSpec").closest(".nmrow").remove();
   if (kind === "combined_footing") q(f, ".nmcols").style.gridTemplateColumns = "420px 1fr";
   if (kind === "steel_deck") { q(f, '[data-k="s_gravcol"]').value = "A-GravCol"; q(f, '[data-k="s_gravbm"]').value = "A-GravBm";
@@ -39157,7 +39189,8 @@ function nmTemplateOk(f, parent, plan) {
   }
   for (const k of ["restraints", "diaphragm", "rib_direction", "moment_frame", "load_direction"]) { const r = q(f, `[name=${k}]:checked`); if (r) quick[k] = r.value; }
   if (q(f, "[name=secN]:checked") && q(f, "[name=secN]:checked").value === "num") delete quick.secondary_max_spacing; else delete quick.secondary_number;
-  if (quick.add_pt && f.safePt) Object.assign(quick, safePtQuick(f.safePt, u, plan.init.units === "us"));
+  if (program === "safe") { if (quick.add_pt && f.safePt) Object.assign(quick, safePtQuick(f.safePt, u, plan.init.units === "us")); }
+  else { const no = nmEtabsQuick(f, quick, plan.init.units, u.s); if (no) return formError(f, no); }
   if (plan.safe) Object.assign(quick, plan.safe, {diaphragm: "none"}); // SAFE has no diaphragm box; one floor at the datum
   nmBuild(parent, plan, quick, f, use);
 }
