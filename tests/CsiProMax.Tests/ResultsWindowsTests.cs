@@ -42,14 +42,15 @@ static class ResultsWindowsTests
                     var json = Path.Combine(folder, "steps.json"); File.WriteAllText(json, made.ToJsonString());
                     if (SpectrumFormCurveTests.Node(html[a..b] + "\n" + File.ReadAllText(Path.Combine(root, "tests/fixtures/pushover-steps-check.js")), json) is { } said) Check(said == "ok", said);
                 }
-                // SAP2000 26.3's model stands on springs too: its joints' reactions are 77% of the shear, so they are not taken for it.
+                // SAP2000 26.3's model stands on springs too: its supports give 77% of the shear and the springs (the run's "Spring" file) the rest; a sum
+                // that is not the program's own largest base reaction is not taken.
                 using (var run = RunResults.Open(Path.Combine(folder, "sap2000.sdb")))
                 {
                     TableData Bases(params string[][] rows) => new(["OutputCase", "GlobalFX", "GlobalFY"], rows);
                     var push = PushoverPack.From(run, "kN", "m", Bases(["EX", "-590", "0"], ["PUSHX", "-6254.177908980881", "0.1711"]), null)!["cases"]!["PUSHX"]!;
                     var shear = push["shear"]!.AsArray().Select(s => s![0]!.GetValue<double>()).ToList();
                     Check(shear.Count == 41 && Math.Abs(shear[40] - 590 * 10.600582154029473) < 1e-6 && Math.Abs(shear[1] - 590 * 0.2658202426407475) < 1e-6, $"SAP2000: {shear[1]}, {shear[^1]}");
-                    Check(PushoverPack.From(run, "kN", "m", Bases(["PUSHX", "-6254.177908980881", "0.1711"]), null) is null, "a shear nothing proves is not given");
+                    Check(PushoverPack.From(run, "kN", "m", Bases(["PUSHX", "-9000", "0.1711"]), null) is null, "a shear nothing proves is not given");
                 }
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
