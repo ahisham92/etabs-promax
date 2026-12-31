@@ -265,10 +265,31 @@ public sealed partial class EdbEdits
     static (double X, double Y)[] Circle(double middle, double radius, int sides, double from) =>
         [.. Enumerable.Range(0, sides).Select(k => (from - 360.0 * k / sides) * Math.PI / 180).Select(a => (middle + radius * Math.Cos(a), middle + radius * Math.Sin(a)))];
 
-    /// <summary>The places of other sections a section names: the steel inside an encased one, from its outlines.</summary>
-    static IEnumerable<Value> EmbeddedPlaces(Value section) => section.Field("Shape")?.Number is EncasedRectangleShape or EncasedCircleShape
-        ? (section.Field("Polygons")?.Items ?? []).Where(p => p.Items is { Count: > OutlineOf } && p.Items[OutlineOf].Number > 0).Select(p => p.Items![OutlineOf]) : [];
+    /// <summary>The places of other sections a section names: the steel inside an encased one, from its outlines; the I section of a cover plated one, and the two a castellated or cellular one is cut from (NPZ9, 2026-12-31).</summary>
+    static IEnumerable<Value> EmbeddedPlaces(Value section) => section.Field("Shape")?.Number switch
+    {
+        EncasedRectangleShape or EncasedCircleShape => (section.Field("Polygons")?.Items ?? []).Where(p => p.Items is { Count: > OutlineOf } && p.Items[OutlineOf].Number > 0).Select(p => p.Items![OutlineOf]),
+        CoverPlatedShape => (section.Field("BuiltUpItems")?.Items ?? []).Select(p => p.Field("Section")!).Where(v => v.Number > 0),
+        CastellatedShape or CellularShape => (section.Field("Roots")?.Items ?? []).Where(v => v.Number > 0),
+        _ => [],
+    };
 
-    /// <summary>The fill's and the encasement's material of a section, by their places in the list.</summary>
-    static IEnumerable<Value> InnerMaterials(Value section) => section.Field("Shape")?.Number is >= FilledTubeShape and <= EncasedCircleShape && section.Items is { Count: > FsEncasement } s ? new[] { s[FsFill], s[FsEncasement] }.Where(v => v.Number > 0) : [];
+    /// <summary>The fill's, the encasement's and the cover plates' material of a section, by their places in the list.</summary>
+    static IEnumerable<Value> InnerMaterials(Value section) => section.Field("Shape")?.Number switch
+    {
+        >= FilledTubeShape and <= EncasedCircleShape when section.Items is { Count: > FsEncasement } s => new[] { s[FsFill], s[FsEncasement] }.Where(v => v.Number > 0),
+        CoverPlatedShape => (section.Field("BuiltUpItems")?.Items ?? []).Select(p => p.Field("Material")!).Where(v => v.Number > 0),
+        _ => [],
+    };
+
+    /// <summary>The shapes ETABS 23.2 made in NPZ9 (2026-12-31) that are read as their own; one made here still goes in as a stand-in (FrameStandIns.cs).</summary>
+    public const int JoistShape = 15, ColdFormedCShape = 17, ColdFormedZShape = 19, ColdFormedHatShape = 22, CoverPlatedShape = 23, PrecastIShape = 24, RestrainedBraceShape = 31, CastellatedShape = 60, CellularShape = 61;
+
+    /// <summary>A section made from the record of another keeps none of its plates, root sections, joist or precast sizes.</summary>
+    static void NoParts(Value section)
+    {
+        foreach (var list in new[] { "BuiltUpItems", "JoistSpans" })
+            if (section.Field(list) is { Items: not null } parts) { parts.Items = null; section.Items![section.Items.IndexOf(parts) - 1].Number = 0; }
+        foreach (var root in section.Field("Roots")?.Items ?? []) root.Number = 0;
+    }
 }
