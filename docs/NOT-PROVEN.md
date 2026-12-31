@@ -98,6 +98,9 @@ Proven since (2026-12-31, ETABS 23.2 on Ahmed's PC, 109 files the Engine wrote, 
 - ETABS Ultimate's own saves (U1 to U11, V2): slab rebar on layers A and B, a strip's covers given and put back, a strip's end moved, a story added
   above strips, a slab's finite element covers, factor and Ignore PT, a tendon section's area and notes, and a tendon's own jacking and losses in N
   and mm are where the Engine writes them.
+- A support line on Layer B (V1-support-B, saved by ETABS Ultimate): its layer is the record's own number, 1 for A and 2 for B. ETABS gave it the
+  same name as the one on Layer A; the Engine reads both, calls the second "1 (2)", and saves the file. The exported .e2k now has slab panels in
+  ETABS's own words (the test compares them with its text); ETABS has not been given one of ours to import. It drops support lines of its own text.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
 - Every assignment and object load of ETABS's own three saves of them (AS1a given, AS1b changed, AS1c taken off, on 26 frames, 27 areas and 69
@@ -698,7 +701,7 @@ ETABS's and SAP2000's Information forms are built from pictures of each (ETABS U
 | A frame's Design Overwrites and the overwrites forms: End I and End J of an automatic end offset (blank here), a composite beam's deck and floor sizes (blank), "Program Determined" of Beam Fu, Plate Fy and of every pier and spandrel item, whose program's own value is not read from the .EDB | The items' own words | Pictures of each on a designed model, with its .EDB |
 | A composite beam's Consider Axial Force and Magnify Moments, Lx, Ly and Lz: shown, not changed, as ETABS's table has no column for them | | A save with each changed |
 | Rows of a bracing or vibration choice other than the pictured one (Length Specified; criteria other than Walking) | The table's columns | A picture of each choice |
-| A support line's layer other than Layer A: the two last numbers of its record are 1 in every save, so another value is left blank | | A save with a line on Layer B drawn in ETABS's window (its .e2k has no word for it: one with LAYER "B" lost the line, V1, 2026-12-31) |
+| Drawing a support line on Layer B in the Engine: a new one goes on Layer A | ETABS's own save of one on Layer B: read, named and kept through a save | Nothing: it is not offered |
 | Slab rebar counted by spacing: the words "Maximum Bar Spacing" | ETABS's table (Max Spacing) | A picture of one |
 | A strain gauge, slab panel, support line or slab rebar given another unique name: made again under it, with a GUID of its own | | |
 | A link's unique name: shown, not changed | | |
