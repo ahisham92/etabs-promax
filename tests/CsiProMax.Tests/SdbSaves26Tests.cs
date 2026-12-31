@@ -985,7 +985,7 @@ static partial class SdbSaves26Tests
                 e.SetCollapse("CPM-NLD", [cd3[2] with { ObjectName = "215" }]);
                 e.DeleteFrame("214");
                 var root = file.Section(1);
-                var left = root.Field("LoadCases")!.Items!.Single(c => c.Field("Name")?.Text == "CPM-NLD").Field("NonlinearDisp")!.Items![0].Field("Removed")!.Items!.Single();
+                var left = root.Field("LoadCases")!.Items!.Single(c => c.Field("Name")?.Text == "CPM-NLD").Field("NonlinearDisp")!.Items![0].Items!.SelectMany(p => p.Items ?? []).First(p => p.Name == "Removed").Items!.Single();
                 Equal("the frame", "215", root.Field("Frames")!.Items![(int)left.Field("Object")!.Number - 1].Items![0].Text);
                 e.SetCollapse("CPM-NLD", []);
             });
