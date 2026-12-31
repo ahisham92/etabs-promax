@@ -473,7 +473,7 @@ internal sealed class SolvedResults
         if (c.Kind is not (RunCaseKind.LinearStatic or RunCaseKind.LinearMultiStep) || c.Kind == RunCaseKind.LinearStatic && c.Steps != 1) return null;
         for (var s = 0; s < c.Steps; s++) if (Factors(loadCase, c, s) is null) return null;
         if (StartOf(c) is null) return null;
-        // a load on a shell that is not along Z is in its displacements, but not in what is worked out for its joints' forces
+        // a load along a shell's own axes is in its displacements, but not in what is worked out for its joints' forces
         if (call == "AreaJointForceShell" && _pressedPatterns.Count > 0)
             for (var s = 0; s < c.Steps; s++) if (Factors(loadCase, c, s) is { } z && _pressedPatterns.Any(p => z[p] != 0)) return null;
         if (c.Kind == RunCaseKind.LinearMultiStep) return Steps;
