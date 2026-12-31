@@ -48,7 +48,7 @@ static class FrameShapeText
     [
         ("Concrete Encasement Rectangle", "FRAMESECTION", [("EMBEDDEDSECTION", "EmbedISect")]),
         ("Concrete Encasement Circle", "FRAMESECTION", [("EMBEDDEDSECTION", "EmbedISect")]),
-        ("BU I Cover Plate", "BUILTUPISECTION", [("ISECTION", "ISection")]),
+        ("BU I Cover Plate", "BUILTUPISECTION", [("ISECTION", "ISection"), ("FYTOPFLANGE?", "FyTopFlange"), ("FYWEB?", "FyWeb"), ("FYBOTFLANGE?", "FyBotFlange")]), // the three yield values as ETABS 24.0.0 writes them
         ("BU I Cover Plate", "BUILTUPISECTION", [("TOPPLATEMATERIAL", "TPMaterial"), ("TOPPLATEWIDTH", "TPWidth"), ("TOPPLATETHICK", "TPThickness")]),
         ("BU I Cover Plate", "BUILTUPISECTION", [("BOTPLATEMATERIAL", "BPMaterial"), ("BOTPLATEWIDTH", "BPWidth"), ("BOTPLATETHICK", "BPThickness")]),
         ("Steel Castellated", "CASTELLATEDSECTION", [("TOPROOTSECTION", "TopRootISection"), ("BOTTOMROOTSECTION", "BottomRootISection"), ("HOLESPACING", "HoleSpacing"), ("HOLEWIDTH", "HoleWidth"), ("HOLEHEIGHT", "HoleHeight")]),
@@ -71,7 +71,8 @@ static class FrameShapeText
             var value = row.GetValueOrDefault(field) ?? "";
             if (IsName(field)) { if (may && value != "Yes") continue; if (value.Length == 0) return null; line.AddRange([name, Quote(value)]); continue; }
             if (!TryNumber(value, out var number)) { if (may && value.Length == 0) continue; return null; }
-            if (may && number == 0) continue;
+            // A brace whose other compression values are said says this one too when it is 0 (ETABS 24.0.0's text in Yousef's Cobalt, 2026-12-31).
+            if (may && number == 0 && !(field == "CompProDef" && TryNumber(row.GetValueOrDefault("CompAccDef") ?? "", out var said) && said != 0)) continue;
             // ETABS writes a size without the last digits its own units leave: 1400, not 1399.9999999999998. // ETABS itself
             line.AddRange([name, Number(double.Parse(number.ToString("G12", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture))]);
         }
@@ -163,7 +164,7 @@ static class FrameShapeText
         if (first == "FRAMESECTION" && rest[1] != "EMBEDDEDSECTION")
         {
             var at = rest.IndexOf("SHAPE");
-            if (at < 0 || at + 2 > rest.Count || !Words.TryGetValue(s.Shape, out var words) || words.Length == 0 || Row(words, rest.Skip(at + 2).ToList()) is not { } sizes) return false;
+            if (at < 0 || at + 2 > rest.Count || !Words.TryGetValue(s.Shape, out var words) || words.Length == 0 || Row(words, Notional(rest.Skip(at + 2).ToList()).Own) is not { } sizes) return false;
             Put(s, sizes);
             return true;
         }
@@ -191,6 +192,18 @@ static class FrameShapeText
             }
         return false;
     }
+
+    /// <summary>The words of a section's notional size taken off its line: they stand after the sizes of any concrete part, and have no field in the shape's own form. An encased
+    /// circle with NOTIONALAUTOFACTOR 1.1 (ETABS 24.0.0's text, seen in Yousef's Cobalt, 2026-12-31) was not taken for the form and went out as a plain rectangle.</summary>
+    static (List<string> Own, List<string> Words) Notional(List<string> line)
+    {
+        var (rest, words) = (new List<string>(), new List<string>());
+        for (var i = 0; i < line.Count; i += 2) (line[i].StartsWith("NOTIONAL", StringComparison.Ordinal) ? words : rest).AddRange(line.Skip(i).Take(2));
+        return (rest, words);
+    }
+
+    /// <summary>The notional size's words of the line a section was read from.</summary>
+    public static List<string> NotionalWords(FrameSection s) => s.Lines.Find(l => l.IndexOf("SHAPE") is >= 0 and var at && at + 1 < l.Count && Unquote(l[at + 1]) == s.Shape) is { } line ? Notional(line.Skip(line.IndexOf("SHAPE") + 2).ToList()).Words : [];
 
     static Dictionary<string, string>? Row((string Word, string Field)[] words, List<string> line)
     {

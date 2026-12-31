@@ -162,6 +162,6 @@ public static partial class EdbSave
                 && (m.Point(E2kText.Unquote(l[at + 1])) is null || !m.Stories.Exists(x => x.Name == E2kText.Unquote(l[at + 2])) || Gone(E2kText.Unquote(l[at + 1]), E2kText.Unquote(l[at + 2]))));
 
         // The plan point can still stand on another story, as the foot of a column whose top was watched (GP10e).
-        bool Gone(string point, string story) => !StandsAt(m, point, story) && !m.PointAssigns.Exists(p => p.Point == point && p.Story == story);
+        bool Gone(string point, string story) => !StandsAt(m, point, story) && m.PointOn(point, story) is null;
     }
 }

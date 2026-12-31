@@ -15,8 +15,8 @@ public static class TowerTools
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("edit_towers",
-            "Several towers in one ETABS model, each with its own stories, base and grid systems. allow: Options > Allow Multiple Towers on (the model becomes tower T1). disallow: off again; 'tower' is the one to retain, and with 'combine' the other towers' objects go into it where they stand, without it they are deleted. add: Add New Tower with 'stories', 'typical_height' and 'bottom_height'. copy: Add Copy of Tower of 'tower', named 'new_name'. set: a tower's new name or display colour. delete: Delete Tower; its objects are deleted with it, or go to tower 'keep_in' and stay where they stand. assign: Assign Objects to Tower for the 'objects' given. While there are several towers every story and grid system is named with its tower: T1-Story2, T2-G1.",
-            """{"type":"object","required":["action"],"properties":{"action":{"type":"string","enum":["allow","disallow","add","copy","set","delete","assign"]},"tower":{"type":"string","description":"The tower the action is on; for add, the new tower's name."},"new_name":{"type":"string"},"color":{"type":"string","description":"Display Color, r,g,b."},"stories":{"type":"integer","description":"Number of Stories; default 4."},"typical_height":{"type":"number","description":"Typical Story Height, in the model's length; default 3 m."},"bottom_height":{"type":"number","description":"Bottom Story Height; default 3 m."},"combine":{"type":"boolean","description":"disallow: Combine into Retained Tower (default) or, with false, Delete."},"keep_in":{"type":"string","description":"delete: Associate Objects with this Tower; left out: Delete All Objects in the Tower."},"objects":{"type":"array","items":{"type":"string"},"description":"assign: frames and areas as Label@Story."}}}""",
+            "Several towers in one ETABS model, each with its own stories, base and grid systems. allow: Options > Allow Multiple Towers on (the model becomes tower T1). disallow: off again; 'tower' is the one to retain, and with 'combine' the other towers' objects go into it where they stand, without it they are deleted. add: Add New Tower with 'stories', 'typical_height' and 'bottom_height'. copy: Add Copy of Tower of 'tower', named 'new_name'. set: a tower's new name, display colour or notes. delete: Delete Tower; its objects are deleted with it, or go to tower 'keep_in' and stay where they stand. assign: Assign Objects to Tower for the 'objects' given. draw_in: the tower that objects drawn by their coordinates alone go into (Tower in Properties of Object); without 'tower' it is Auto, the first tower with those levels. While there are several towers every story and grid system is named with its tower: T1-Story2, T2-G1.",
+            """{"type":"object","required":["action"],"properties":{"action":{"type":"string","enum":["allow","disallow","add","copy","set","delete","assign","draw_in"]},"tower":{"type":"string","description":"The tower the action is on; for add, the new tower's name."},"new_name":{"type":"string"},"color":{"type":"string","description":"Display Color, r,g,b."},"notes":{"type":"string","description":"Tower Notes for add, copy and set; an empty text takes them away."},"stories":{"type":"integer","description":"Number of Stories; default 4."},"typical_height":{"type":"number","description":"Typical Story Height, in the model's length; default 3 m."},"bottom_height":{"type":"number","description":"Bottom Story Height; default 3 m."},"combine":{"type":"boolean","description":"disallow: Combine into Retained Tower (default) or, with false, Delete."},"keep_in":{"type":"string","description":"delete: Associate Objects with this Tower; left out: Delete All Objects in the Tower."},"objects":{"type":"array","items":{"type":"string"},"description":"assign: frames and areas as Label@Story."}}}""",
             Ask.Changes, Edit, a => (a.TryGetProperty("action", out var x) ? x.GetString() : "") switch
             {
                 "allow" => "Allow several towers", "disallow" => "Do not allow several towers", "add" => $"Add tower {Text(a, "tower")}", "copy" => $"Copy tower {Text(a, "tower")}",
@@ -33,6 +33,13 @@ public static class TowerTools
         if (link.Model.Target is ProgramOptions.Sap2000 or ProgramOptions.Safe) throw new ToolInputException($"{StructuralModel.TargetName(link.Model.Target)} has no towers.");
         var action = Text(a, "action") ?? throw new ToolInputException("Give 'action'.");
         string Need(string key) => Text(a, key) ?? throw new ToolInputException($"Give '{key}'.");
+        if (action == "draw_in")
+        {
+            var name = Text(a, "tower");
+            if (name is not null && link.Model.Towers?.Exists(t => t.Name == name) != true) throw new ToolInputException($"There is no tower '{name}'.");
+            link.DrawTower = name;
+            return Said(link.Model, name is null ? "objects drawn go into the first tower with their levels" : $"objects drawn go into tower {name}");
+        }
         return link.Edit(m =>
         {
             try
@@ -51,17 +58,17 @@ public static class TowerTools
                     case "add":
                         var name = Text(a, "tower") ?? Text(a, "new_name") ?? Next(m);
                         Towers.Add(m, name, (int)(Number(a, "stories") ?? 4), Number(a, "typical_height") ?? Math.Round(3 * metre, 6), Number(a, "bottom_height") ?? Number(a, "typical_height") ?? Math.Round(3 * metre, 6));
-                        Colour(m, name, a);
+                        Look(m, name, a);
                         return Said(m, $"tower {name} added");
                     case "copy":
                         var copy = Text(a, "new_name") ?? Next(m);
                         Towers.Copy(m, Need("tower"), copy);
-                        Colour(m, copy, a);
+                        Look(m, copy, a);
                         return Said(m, $"tower {copy} added with the stories and grid systems of {Need("tower")}");
                     case "set":
                         var tower = Need("tower");
                         if (Text(a, "new_name") is { } to) { Towers.Rename(m, tower, to); tower = to; }
-                        Colour(m, tower, a);
+                        Look(m, tower, a);
                         return Said(m, $"tower {tower} changed");
                     case "delete":
                         var into = Text(a, "keep_in");
@@ -80,7 +87,7 @@ public static class TowerTools
                             else throw new ToolInputException($"The model has no frame or area {x}.");
                         }
                         return Said(m, $"{Towers.Assign(m, found, Need("tower"))} objects are in tower {Need("tower")} now, where they stood");
-                    default: throw new ToolInputException($"'{action}' is not one of allow, disallow, add, copy, set, delete and assign.");
+                    default: throw new ToolInputException($"'{action}' is not one of allow, disallow, add, copy, set, delete, assign and draw_in.");
                 }
             }
             catch (ArgumentException x) { throw new ToolInputException(x.Message); }
@@ -95,8 +102,9 @@ public static class TowerTools
         return "T" + n;
     }
 
-    static void Colour(StructuralModel m, string tower, JsonElement a)
+    static void Look(StructuralModel m, string tower, JsonElement a)
     {
+        if (a.TryGetProperty("notes", out var n) && n.ValueKind == JsonValueKind.String) m.Towers!.Find(t => t.Name == tower)!.Notes = n.GetString() is { Length: > 0 } text ? text.ReplaceLineEndings("\r\n") : null;
         if (Text(a, "color") is not { } colour) return;
         var parts = colour.Split(',');
         if (parts.Length != 3 || !parts.All(p => byte.TryParse(p.Trim(), out _))) throw new ToolInputException("Give 'color' as r,g,b, each from 0 to 255.");
@@ -111,7 +119,7 @@ public static class TowerTools
         var levels = Towers.StoriesOf(m, t.Name);
         return (JsonNode)new JsonObject
         {
-            ["name"] = t.Name, ["color"] = t.Color, ["base"] = new JsonObject { ["name"] = levels[0].Name, ["elevation"] = levels[0].Elevation },
+            ["name"] = t.Name, ["color"] = t.Color, ["notes"] = t.Notes ?? "", ["base"] = new JsonObject { ["name"] = levels[0].Name, ["elevation"] = levels[0].Elevation },
             ["stories"] = new JsonArray(levels.Skip(1).Select(s => (JsonNode)s.Name).ToArray()),
             ["grid_systems"] = new JsonArray(m.MoreGridSystems.Select(g => g.Name).Prepend(m.GridSystem).Where(g => Towers.OfSystem(m, g) == t.Name).Select(g => (JsonNode)g).ToArray()),
         };

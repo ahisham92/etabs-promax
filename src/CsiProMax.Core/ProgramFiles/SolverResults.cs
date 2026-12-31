@@ -40,11 +40,16 @@ public sealed class SolverResults
     /// <summary>The results-database version this reader was learnt from.</summary>
     public const int KnownVersion = 84;
 
+    /// <summary>SAP2000 26.3's, whose index is laid out the same (the runs of 2026-12-30 and 12-31, checked against its own results).</summary>
+    public const int Sap2000Version = 82;
+
     /// <summary>One load case as the index lists it.</summary>
     public sealed record Case(string Name, int Number, int Kind, IReadOnlyDictionary<string, IReadOnlyList<(long Start, long End)>> Steps)
     {
         /// <summary>The second 128 characters of the name field: another case kept with it (a linear case: the P-delta case it starts from; a P-delta case: the modal case), or empty.</summary>
         public string Second { get; init; } = "";
+        /// <summary>The nonlinear case it goes on from (a pushover after gravity), or empty.</summary>
+        public string After { get; init; } = "";
         /// <summary>Where the case's record starts and ends in the .Y index.</summary>
         public int IndexStart { get; init; }
         public int IndexEnd { get; init; }
@@ -64,7 +69,7 @@ public sealed class SolverResults
 
     /// <summary>True when <paramref name="model"/> (the .EDB, or any file of the run) has the engine's index beside it.</summary>
     public static bool Takes(string model) =>
-        File.Exists(PathOf(model, ".Y$$")) && File.Exists(PathOf(model, ".Y")) && File.Exists(PathOf(model, ".msh"));
+        File.Exists(PathOf(model, ".Y$$")) && File.Exists(PathOf(model, ".Y")) && (File.Exists(PathOf(model, ".msh")) || File.Exists(PathOf(model, ".Y_")));
 
     // The program may still hold its run's files open (the Engine reads them before it closes the program): read
     // beside it, never locking them.
@@ -92,7 +97,8 @@ public sealed class SolverResults
             Version = version,
             Families = families,
             Cases = ReadCases(Shared(PathOf(model, ".Y"))),
-            Joints = ReadJoints(Shared(PathOf(model, ".msh"))),
+            // the .Y_ and the .msh name the same joints in the same order; SAP2000 packs its .msh another way
+            Joints = File.Exists(PathOf(model, ".Y_")) ? SolvedMembers.OpenJoints(PathOf(model, ".Y_")).Names : ReadJoints(Shared(PathOf(model, ".msh"))),
             ForceUnit = force,
             LengthUnit = length,
             _folder = Path.GetDirectoryName(Path.GetFullPath(model)) ?? "",
@@ -106,7 +112,7 @@ public sealed class SolverResults
         var v = Regex.Match(text, @"results-database version:\s*(\d+)");
         if (!v.Success) throw new InvalidDataException("The results index (.Y$$) has no database version.");
         version = int.Parse(v.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-        if (version != KnownVersion) throw new InvalidDataException($"Results-database version {version} is not one CSI ProMax has learnt (it reads {KnownVersion}).");
+        if (version is not (KnownVersion or Sap2000Version)) throw new InvalidDataException($"Results-database version {version} is not one CSI ProMax has learnt (it reads {KnownVersion} and {Sap2000Version}).");
         var families = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (Match m in Regex.Matches(text, @"^\s*(Resp|State)\s+(\S+)\s+(\.Y\S+)", RegexOptions.Multiline))
             families[m.Groups[1].Value == "Resp" ? m.Groups[2].Value : "State " + m.Groups[2].Value] = m.Groups[3].Value;
@@ -125,7 +131,7 @@ public sealed class SolverResults
     {
         // A case record: 256 printable characters (the name, padded with spaces), then its number as a negative whole
         // number and its kind. Records are not on 4-byte boundaries, so every position is tried.
-        var starts = new List<(int At, string Name, string Second, int Number, int Kind)>();
+        var starts = new List<(int At, string Name, string After, string Second, int Number, int Kind)>();
         for (var p = 0; p + 264 <= y.Length; p++)
         {
             if (y[p] <= 32 || y[p] >= 127) continue;
@@ -135,8 +141,9 @@ public sealed class SolverResults
             var ok = true;
             for (var i = p; i < p + 256 && ok; i++) ok = y[i] >= 32 && y[i] < 127;
             if (!ok || y[p + 255] != 32) continue;
-            // Two fields of 128: the case's name, then (for a case that starts from another) that case's name.
-            starts.Add((p, Encoding.ASCII.GetString(y, p, 128).TrimEnd(), Encoding.ASCII.GetString(y, p + 128, 128).Trim(), -number, kind));
+            // Fields of 64: the case's name, then the nonlinear case it goes on from (a pushover after gravity: the run RS1 of
+            // 2026-12-31, whose name was taken together with it before, so the case was not found), then the case whose stiffness or modes it has.
+            starts.Add((p, Encoding.ASCII.GetString(y, p, 64).TrimEnd(), Encoding.ASCII.GetString(y, p + 64, 64).Trim(), Encoding.ASCII.GetString(y, p + 128, 128).Trim(), -number, kind));
             p += 263;
         }
         var cases = new List<Case>();
@@ -157,7 +164,7 @@ public sealed class SolverResults
                 p += 22;
             }
             cases.Add(new Case(starts[c].Name, starts[c].Number, starts[c].Kind,
-                steps.ToDictionary(k => k.Key, k => (IReadOnlyList<(long, long)>)k.Value, StringComparer.OrdinalIgnoreCase)) { Second = starts[c].Second, IndexStart = starts[c].At, IndexEnd = to });
+                steps.ToDictionary(k => k.Key, k => (IReadOnlyList<(long, long)>)k.Value, StringComparer.OrdinalIgnoreCase)) { Second = starts[c].Second, After = starts[c].After, IndexStart = starts[c].At, IndexEnd = to });
         }
         return cases;
     }
@@ -213,27 +220,38 @@ public sealed class SolverResults
         if (!Families.TryGetValue("Displ", out var file) || !c.Steps.TryGetValue(file, out var steps))
             throw new InvalidDataException($"Load case {caseName} has no modes.");
         var y = Shared(Path.Combine(_folder, _name + ".Y"));
-        for (var p = c.IndexStart; p + 8 <= Math.Min(c.IndexEnd, y.Length); p++)
-        {
-            if (BitConverter.ToInt32(y, p) != 1001) continue;
-            var sought = BitConverter.ToInt32(y, p + 4);
-            if (sought < steps.Count || p + 48 + 20 * steps.Count > y.Length) continue;
-            var modes = new List<Mode>();
-            for (var k = 0; k < steps.Count; k++)
+        if (EigenvaluesAt(y, c.IndexStart, steps.Count, c.IndexEnd) is { } found)
+            return found.Select((ev, k) =>
             {
-                var at = p + 48 + 20 * k;
-                var ev = BitConverter.ToDouble(y, at);
-                if (BitConverter.ToDouble(y, at + 8) != 1.0 || !(ev > 0) || double.IsInfinity(ev)) { modes.Clear(); break; }
                 // The program's own order of steps, found by trying them on five runs: every period, frequency,
                 // circular frequency and eigenvalue of 38 modes came out with the same digits as its Modal Periods.
                 var period = 2 * Math.PI / Math.Sqrt(ev);
                 var frequency = 1 / period;
                 var circular = 2 * Math.PI * frequency;
-                modes.Add(new Mode(k + 1, circular * circular, period, frequency, circular));
-            }
-            if (modes.Count == steps.Count) return modes;
-        }
+                return new Mode(k + 1, circular * circular, period, frequency, circular);
+            }).ToList();
         throw new InvalidDataException($"The modes of {caseName} are not in the run's index as learnt.");
+    }
+
+    /// <summary>The stored eigenvalues of the modal case whose record starts at <paramref name="from"/> (see <see cref="Modes"/>), or null when they are not there as learnt.</summary>
+    public static double[]? EigenvaluesAt(byte[] y, int from, int count, int to = int.MaxValue)
+    {
+        for (var p = from; p + 8 <= Math.Min(to, y.Length); p++)
+        {
+            if (BitConverter.ToInt32(y, p) != 1001) continue;
+            var sought = BitConverter.ToInt32(y, p + 4);
+            if (sought < count || p + 44 + 20 * count > y.Length) continue; // the last mode of the last case ends the file
+            var ev = new double[count];
+            var good = true;
+            for (var k = 0; k < count && good; k++)
+            {
+                var at = p + 48 + 20 * k;
+                ev[k] = BitConverter.ToDouble(y, at);
+                good = BitConverter.ToDouble(y, at + 8) == 1.0 && ev[k] > 0 && !double.IsInfinity(ev[k]);
+            }
+            if (good) return ev;
+        }
+        return null;
     }
 
     /// <summary>One joint result: the joint's name, the case, the step (1 for a single-step case) and its six values.</summary>

@@ -11,11 +11,11 @@ public static partial class EdbSave
     static List<(string What, Action<EdbEdits> Step)> KeptStories(StructuralModel before, StructuralModel now, EdbModel.ObjectNames names)
     {
         var steps = new List<(string, Action<EdbEdits>)>();
-        foreach (var gone in before.Stories.Skip(1).Select(s => s.Name).Where(n => now.StoryIndex(n) < 0).ToList())
+        foreach (var gone in before.AboveBase.Select(s => s.Name).Where(n => now.StoryIndex(n) < 0).ToList())
         {
             var g = before.StoryIndex(gone);
-            var top = g + 1 >= before.Stories.Count;
-            if (top && g < 2) continue;
+            var top = g + 1 >= before.Stories.Count || before.IsBase(g + 1);
+            if (top && before.IsBase(g - 1)) continue;
             var height = top ? -before.Stories[g].Height : before.Stories[g + 1].Height;
             var had = before.Points.ToLookup(p => (Math.Round(p.X, 6), Math.Round(p.Y, 6)));
             bool Kept(PlanPoint p) => (top ? p.Below <= height + 1e-6 : p.Below >= height - 1e-6) && had[(Math.Round(p.X, 6), Math.Round(p.Y, 6))] is var there

@@ -4,6 +4,20 @@ Ahmed 2026-12-23: things that wait for a save of ETABS are built from what we ha
 Each item here is written into the program's own file from its other saves, its tables and its text files. The save says
 so ("Not proven: ..."). An item leaves this list when a save of the program shows the same record.
 
+## ETABS 24: nothing here has run in ETABS 24 yet
+
+Ahmed 2026-12-31: "I don't have etabs 24 but supposedly he already have its code act accordingly please". Built from what Yousef saw in ETABS 24.0.0 and
+from his 17 text files of it, which the Engine opens and writes back.
+
+| What | Built from | What would prove it |
+| --- | --- | --- |
+| An .EDB of ETABS 24 (file format 23.33) opened by the Engine: read by ETABS 23.2's records, a record with a newer number by the newest known one, and only when the whole file fits byte for byte. It is read only, and a changed model is saved as its .e2k | Four real 23.2 files with their version and 219 record numbers raised: the same model each time | One .EDB saved by ETABS 24 with its .e2k |
+| The plug-in, Run and results in ETABS 24: its API reached as 23.2's is; the window started on .NET 10 when the API file asks for it | What Yousef's program does with ETABS 24.0.0; the tests of CSI ProMax run on .NET 10 | Help > Run modelling field test in ETABS 24 |
+| After edited tables go into ETABS 24: level members it turned round are turned back, its repeated "Auto1" load case is taken off, and an import with no log is a failed one | Yousef's program does the same after each import | The same field test |
+| SAP2000 27 and SAFE 23.3 and 24: their files are tried the same way; their text files and API as the version before | No file or test of either | One file of each with its text file |
+
+## The other versions
+
 | What | Built from | What a save would show |
 | --- | --- | --- |
 | Section Designer: an L of another size than the fifteen of SDALL, SDBAR and SDN, and the torsion constant of a turned steel shape. (Proven by SDN, 24 sections ETABS made from its text beside ours, 2026-12-31: a polygon's bars by number, drawn either way round and with bare sides, a wall's by number, bars at the ends of a line or an arc, the Other design type.) ETABS 23.2 takes no concrete L from its own table (F15) | A steel I turned 15 and 45 degrees and a polygon with bars along one side by their spacing are ETABS's own (F15, 2026-12-31): area, inertias, moduli and shear areas the same to nine figures. The torsion constant is ETABS's own mesh's: ours is 0.7% under at 15 degrees, 4.1% at 45, up to 3.3% at five other angles, and 0.4 to 0.6% for the polygons. That of three Ls in fifteen is a fifth less than the rule gives, and no reason was found: those three sizes are written as ETABS has them | ETABS's own mesh, which no file shows |
@@ -333,7 +347,7 @@ origin has SAP2000's joints, areas and section. What those files do not show:
 | What | Built from | What a save would show |
 | --- | --- | --- |
 | Advanced Report Writer: SAP2000's logo and licence line are not put in; whether a table's numbers are written in full (SAP2000's option Unformatted, which it remembers). SAP2000's own .fmt is read and written (its default file's 261 tables go back byte for byte), and so are its sort, its Quick, Basic and Advanced filters, the columns' order, splits and width units: SAP2000's four files of 2026-12-31 read as its form shows them, and the first, given the format of each other, is that file but for the text width and decimals of one or two word fields. Not seen: whether a report in SAP2000 follows the .fmt's decimals and alignment as ours does, a filter's value in a unit other than a length's (N and mm are assumed), and how it writes the two values of Between; named reports are the Engine's own files | C12's report of sections, texts, a picture, a cover page and a contents list, in all three kinds (2026-12-31): the same but for what is named here | One report made in SAP2000 with a .fmt of its own |
-| Access files (.mdb, .accdb) of the tables, in SAP2000's and ETABS's Import and Export, Automatic Tabular Output and the Advanced Report Writer: written and read by the Engine itself (JetFile.cs), each field a double, a whole number or text as SAP2000's own export has it (access-fields-sap2000.txt; ETABS's by the same rule) | The format, checked with two other readers of Access files (Jackcess, mdbtools) on 403 tables with 70,404 rows, 2026-12-31. SAP2000's own export of the same day: all 119 tables are read, and every one of the 997 fields is written as the same kind | SAP2000 opening one of ours: it stopped with Error 91 on the first one, which had numbers as text (corrected, asked for again in CK5). ETABS's own Access export |
+| Access files (.mdb, .accdb) of the tables in ETABS's Import and Export, written and read by the Engine itself (JetFile.cs) | SAP2000's, by the same writer: SAP2000 26.3 took five of ours on 2026-12-31 (CK10), among them a real model's 125 tables, 4,130 of 4,136 values the same and the other six SAP2000's own defaults. Until then it found no table in any of ours, as their names in the file's list were packed | ETABS opening one of ours, and ETABS's own Access export |
 
 ## SAP2000 26.3's own file (.SDB): loads, cases and objects
 
@@ -804,3 +818,27 @@ follows is in no picture, save or table:
 | Design components of the concrete shells other than As, Asw, the spacing and Crack Phi | The table's fields | A picture of each |
 | Drawing Sheet Setup: whether a Metric (ISO) sheet's sizes are in inches in the file | Every size of every type is as pictured (2026-12-31); the Engine keeps inches, as for the other types | A file saved with A4 |
 | The CSI Calculator: the key that opens it, its functions, its View and Edit menus | One picture of the form. ETABS 23.2's Tools and Options menus have no entry for it (pictures of 2026-12-31). In Drawing Sheet Setup, Shift+Enter pressed OK and opened nothing (ETABS 23.2, 2026-12-31), so the Engine opens it only in a number cell of the design grids | A picture of each menu open, and the key |
+
+## Views, snaps and named views (2026-12-31)
+
+Built from ETABS 23.2's, SAP2000 26.3's and SAFE's forms, menus and saved files. No picture shows these at work:
+
+| What | Written from | What would prove it |
+| --- | --- | --- |
+| Snap Options > Parallels, Intelligent Snaps, User Mesh Joints and Drawing Scale: what each does beside the pointer | The names on the form. Parallels follow a frame, edge or grid line from the last point; Intelligent Snaps line up with joints and grid points; Drawing Scale zooms the plans to the scale | Pictures of drawing with each on |
+| N taking the next snap; the lines of Show Crosshairs | Asked for by Ahmed; the crosshairs from the option's name | A picture with Show Crosshairs on |
+| The small plan of Set Building View Limits when the limits are not the whole model | One picture with the whole model | A picture with the limits halved |
+| Frame Design Type for a composite beam or joist nobody chose a procedure for: drawn as Steel | The material of its section | A coloured view of a composite floor |
+| Set Display Options: how each program words what it writes beside an object; the ribs' start, the footings' and soil layers' look | The values are the model's own; the words are the program's table headings | A picture of each box ticked |
+| SAP2000's Guide Structure and Frame Section Thickness in Extruded View draw nothing of their own; ETABS's Connections draw as a plate at the beam's end | Neither the file nor the manual says how they look | The pictures asked for in views-1231 |
+| Soil Profile for Areas draws nothing: an area spring of ETABS has no soil profile (its table: user specified or link properties) | The table's columns | One picture with the box ticked |
+| Shading within Element (the light falls on each element as on a slightly rounded one); Printer Line Thickness counted in dots of a 600 per inch printer | The manual: "a shading effect is added to the fill"; "minimum thickness of lines output to the printer, in pixels" | A picture with the box on; a print of ETABS beside ours |
+
+## Slabs laid out along lines, and tendon profiles (2026-12-31)
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| A tendon span of type Linear in the .EDB and .FDB (written as type 0; Parabola is 1 and Reverse Parabola 2 in the program's saves). The form's other span types are listed greyed out | The order of the form's own list | One tendon with a span of each type, saved |
+| Add Design Strips Using Grids: grid lines at unequal distances, a fixed width together with middle strips, and strips from support lines | ETABS's strips on a 6 m grid with middle strips (names, layers, 1.5 m each side) | The same on a grid of 4, 6 and 9 m, saved |
+| Slab panels and support lines added using grids: their names, corner order and whether a bay with no slab gets one | The panels and support lines ETABS saved when drawn one by one | Each made with Add Slab Panels and Add Support Lines, saved |
+| Add Tendons Using Selected Strips, Support Lines and Beams: the form's fields, the tendons' number and spacing, and the supports Reset Supports and Spans to Default finds | SAFE's Quick Tendon Layout, and the columns, walls and column strips that a tendon passes | The three forms' pictures and one save after each |

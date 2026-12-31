@@ -61,7 +61,7 @@ internal sealed class SolvedResults
     private static bool IsJoint(string call) => call.StartsWith("Joint", StringComparison.Ordinal);
     private static bool IsShell(string call) => call.StartsWith("Area", StringComparison.Ordinal);
 
-    private readonly EtabsY.EtabsResults _y;
+    private readonly RunResults _y;
     private readonly SolvedMembers _m;
     private readonly string _folder;
     private readonly List<string> _cases;
@@ -88,7 +88,7 @@ internal sealed class SolvedResults
     /// <summary>Shown before the program has answered (<see cref="EarlyResults"/>): the rows are laid out from the model's own records, not from the program's.</summary>
     private bool _early;
 
-    private SolvedResults(EtabsY.EtabsResults y, SolvedMembers m, string folder, IReadOnlyList<string> cases, Dictionary<string, List<(string, double)>?> loads, double force, double length)
+    private SolvedResults(RunResults y, SolvedMembers m, string folder, IReadOnlyList<string> cases, Dictionary<string, List<(string, double)>?> loads, double force, double length)
     {
         _y = y; _m = m; _folder = folder; _sap = IsSap(y.BasePath + ".LOG"); _safe201 = Wrote(y.BasePath + ".LOG", "SAFE", " 20.1."); _cases = [.. cases]; _loads = loads; _force = force; _length = length;
         for (var k = 0; k < m.Frames.Count; k++)
@@ -232,8 +232,7 @@ internal sealed class SolvedResults
         {
             if (Size(y.Units.Force, Forces) is not { } f || Size(force, Forces) is not { } pf || Size(y.Units.Length, Lengths) is not { } l || Size(length, Lengths) is not { } pl)
             { why = $"units {y.Units.Force}, {y.Units.Length} and {force}, {length} are not known"; return null; }
-            var m = SolvedMembers.Open(y.BasePath + ".Y_");
-            if (m.JointNames.Count != y.Joints.Count || y.Joints.Any(j => j.Name != m.JointNames[j.Index])) { why = "the joints of the analysis model are not in the order expected"; return null; }
+            var m = y.Members;
             var made = new SolvedResults(y, m, folder, cases, loads, f == pf ? 1 : f / pf, l == pl ? 1 : l / pl) { _edb = edb };
             return made;
         }
@@ -346,11 +345,11 @@ internal sealed class SolvedResults
 
     /// <summary>What kind of load case it is for a call (plain, temperature, steps, modes); null when the call does not come this way for it.</summary>
     /// <summary>A linear static load case of one step; and the modes.</summary>
-    internal bool OneStep(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: EtabsY.CaseKind.LinearStatic, Steps: 1 };
-    internal bool IsModes(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: EtabsY.CaseKind.Modal };
+    internal bool OneStep(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: RunCaseKind.LinearStatic, Steps: 1 };
+    internal bool IsModes(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: RunCaseKind.Modal };
 
     /// <summary>A linear static load case of several steps (a wind of 12 directions), whose steps are each in the files.</summary>
-    internal bool IsSteps(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: EtabsY.CaseKind.LinearMultiStep };
+    internal bool IsSteps(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: RunCaseKind.LinearMultiStep };
 
     private Dictionary<string, int>? _jointAt;
 
@@ -385,20 +384,20 @@ internal sealed class SolvedResults
         if (_y.Case(loadCase) is not { HasResults: true } c) return null;
         if (IsJoint(call)) return c.Kind switch
         {
-            EtabsY.CaseKind.LinearStatic when c.Steps == 1 => Plain,
-            EtabsY.CaseKind.LinearMultiStep => Steps,
+            RunCaseKind.LinearStatic when c.Steps == 1 => Plain,
+            RunCaseKind.LinearMultiStep => Steps,
             // the program's API gives the first mode only, so that is the one checked, for a SAFE version not proven too
-            EtabsY.CaseKind.Modal => ModesOf,
+            RunCaseKind.Modal => ModesOf,
             _ => null,
         };
-        if (c.Kind == EtabsY.CaseKind.Modal) return StartOf(c) is not null ? ModesOf : null;
-        if (c.Kind is not (EtabsY.CaseKind.LinearStatic or EtabsY.CaseKind.LinearMultiStep) || c.Kind == EtabsY.CaseKind.LinearStatic && c.Steps != 1) return null;
+        if (c.Kind == RunCaseKind.Modal) return StartOf(c) is not null ? ModesOf : null;
+        if (c.Kind is not (RunCaseKind.LinearStatic or RunCaseKind.LinearMultiStep) || c.Kind == RunCaseKind.LinearStatic && c.Steps != 1) return null;
         for (var s = 0; s < c.Steps; s++) if (Factors(loadCase, c, s) is null) return null;
         if (StartOf(c) is null) return null;
         // a load on a shell that is not along Z is in its displacements, but not in what is worked out for its joints' forces
         if (call == "AreaJointForceShell" && _pressedPatterns.Count > 0)
             for (var s = 0; s < c.Steps; s++) if (Factors(loadCase, c, s) is { } z && _pressedPatterns.Any(p => z[p] != 0)) return null;
-        if (c.Kind == EtabsY.CaseKind.LinearMultiStep) return Steps;
+        if (c.Kind == RunCaseKind.LinearMultiStep) return Steps;
         var hot = IsShell(call) ? _heatShellPatterns : _heatFramePatterns;
         return hot.Count > 0 && Factors(loadCase, c, 0) is { } f && hot.Any(p => f[p] != 0) ? Heat : Plain;
     }
@@ -438,7 +437,7 @@ internal sealed class SolvedResults
     internal static int MostModeRows { get; set; } = 4_000_000;
 
     /// <summary>How many of the modes a call's rows are given for: every one, or as many of the first as <see cref="MostModeRows"/> holds.</summary>
-    private int ModesShown(string call, EtabsY.YCase c) => IsJoint(call) ? c.Steps : Math.Clamp(MostModeRows / Math.Max(1, LayoutOf(call).Elm.Length), 1, c.Steps);
+    private int ModesShown(string call, RunCase c) => IsJoint(call) ? c.Steps : Math.Clamp(MostModeRows / Math.Max(1, LayoutOf(call).Elm.Length), 1, c.Steps);
 
     /// <summary>Whether a call's rows for a load case are worked out here (proven, or still to be).</summary>
     internal bool Has(string call, string loadCase)
@@ -617,7 +616,7 @@ internal sealed class SolvedResults
     /// The factor of each load pattern of the analysis model in one step of a load case; null when it cannot be told.
     /// A pattern with steps (a wind of 12 directions) is in the files as "Wind(1/12)" to "Wind(12/12)".
     /// </summary>
-    private double[]? Factors(string loadCase, EtabsY.YCase c, int step)
+    private double[]? Factors(string loadCase, RunCase c, int step)
     {
         if (_loads.GetValueOrDefault(loadCase) is not { } loads) return null;
         var f = new double[_m.Patterns.Count];
@@ -626,7 +625,7 @@ internal sealed class SolvedResults
             // the files keep 32 characters of a name: two that start alike cannot be told apart
             int Find(string name) { var hits = Enumerable.Range(0, _m.Patterns.Count).Where(i => string.Equals(_m.Patterns[i], name.Trim(), StringComparison.OrdinalIgnoreCase)).Take(2).ToList(); return hits.Count == 1 && name.Trim().Length <= 32 ? hits[0] : -1; }
             int at;
-            if (c.Kind == EtabsY.CaseKind.LinearMultiStep)
+            if (c.Kind == RunCaseKind.LinearMultiStep)
             {
                 if (loads.Count != 1) return null;
                 at = Find(string.Create(CultureInfo.InvariantCulture, $"{pattern.Trim()}({step + 1}/{c.Steps})"));
@@ -639,20 +638,15 @@ internal sealed class SolvedResults
     }
 
     /// <summary>The frames with the axial forces of the P-delta case a load case starts from, and that case's displacements; null when it cannot be told.</summary>
-    private (SolvedFrames Frames, double[][]? Start)? StartOf(EtabsY.YCase c)
+    private (SolvedFrames Frames, double[][]? Start)? StartOf(RunCase c)
     {
         // The case's record in the .Y index: its name, then the case it starts from, 128 characters each.
-        string from;
+        var from = c.From;
         lock (_lock)
         {
-            using var s = new FileStream(_y.BasePath + ".Y", FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            s.Position = c.RecordOffset + 128;
-            var b = new byte[128];
-            if (s.Read(b, 0, 128) != 128) return null;
-            from = System.Text.Encoding.ASCII.GetString(b).Trim();
             if (_starts.TryGetValue(from, out var had)) return had;
             if (from.Length == 0) return _starts[from] = (new SolvedFrames(_m), null);
-            if (_y.Case(from) is not { Kind: EtabsY.CaseKind.NonlinearStatic, HasResults: true } start || !_y.HasFrameForces(start)) return null;
+            if (_y.Case(from) is not { Kind: RunCaseKind.NonlinearStatic, HasResults: true, After: "" } start || !_y.HasFrameForces(start)) return null;
             var ends = _y.GetFrameEndForces(start, start.Steps - 1);
             var u = _y.GetDisplacements(start, start.Steps - 1);
             if (ends is null || u is null) return null;
@@ -789,7 +783,7 @@ internal sealed class SolvedResults
     internal NumericResults.Read Mode(string call, string loadCase, int mode) => Rows(call, loadCase, _byObject.Contains(call), withRest: false, mode);
 
     /// <summary>How many modes a modal case has; 0 for another load case.</summary>
-    internal int ModesOfCase(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: EtabsY.CaseKind.Modal } c ? c.Steps : 0;
+    internal int ModesOfCase(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: RunCaseKind.Modal } c ? c.Steps : 0;
 
     private NumericResults.Read Rows(string call, string loadCase, bool byObject, bool withRest, int mode = 0)
     {
@@ -800,9 +794,9 @@ internal sealed class SolvedResults
         var read = new NumericResults.Read();
         try
         {
-            if (c.Kind == EtabsY.CaseKind.Modal && !IsJoint(call)) MemberModes(read, call, c, l, worked, names, byObject, mode);
-            else if (c.Kind == EtabsY.CaseKind.Modal) Modes(read, call, c, l, names, mode);
-            else if (c.Kind == EtabsY.CaseKind.LinearMultiStep)
+            if (c.Kind == RunCaseKind.Modal && !IsJoint(call)) MemberModes(read, call, c, l, worked, names, byObject, mode);
+            else if (c.Kind == RunCaseKind.Modal) Modes(read, call, c, l, names, mode);
+            else if (c.Kind == RunCaseKind.LinearMultiStep)
             {
                 double[][]? max = null, min = null;
                 for (var s = 0; s < c.Steps; s++)
@@ -878,7 +872,7 @@ internal sealed class SolvedResults
     }
 
     /// <summary>A modal case's frame or shell rows: each frame object's or shell element's rows of the first mode, then of the next, as the steps' go.</summary>
-    private void MemberModes(NumericResults.Read read, string call, EtabsY.YCase c, Layout l, int worked, string[] names, bool byObject, int only)
+    private void MemberModes(NumericResults.Read read, string call, RunCase c, Layout l, int worked, string[] names, bool byObject, int only)
     {
         int n = l.Elm.Length, first = only > 0 ? only - 1 : 0, modes = only > 0 ? 1 : ModesShown(call, c);
         var from = new int[n * modes]; var type = new string[n * modes]; var num = new double[n * modes];
@@ -903,7 +897,7 @@ internal sealed class SolvedResults
     }
 
     /// <summary>A modal case's joint rows: each joint's modes one after the other.</summary>
-    private void Modes(NumericResults.Read read, string call, EtabsY.YCase c, Layout l, string[] names, int only)
+    private void Modes(NumericResults.Read read, string call, RunCase c, Layout l, string[] names, int only)
     {
         int n = l.Elm.Length, first = only > 0 ? only - 1 : 0, modes = only > 0 ? 1 : c.Steps;
         var all = Enumerable.Range(first, modes).Select(s => Joints(call, c, s)).ToArray();
@@ -920,7 +914,7 @@ internal sealed class SolvedResults
         Fill(read, call, laid, n * modes, names, v, type, num);
     }
 
-    private double[][] Joints(string call, EtabsY.YCase c, int step)
+    private double[][] Joints(string call, RunCase c, int step)
     {
         double[][] all;
         lock (_lock) all = (call == "JointReact" ? _y.GetReactions(c, step) : _y.GetDisplacements(c, step)) ?? throw new IOException($"{c.Name} is not whole in the program's result files");
@@ -954,7 +948,7 @@ internal sealed class SolvedResults
     };
 
     /// <summary>One step of a load case: a column for each value field (those not worked out are left at 0).</summary>
-    private double[][] Work(string call, string loadCase, EtabsY.YCase c, int step, Layout l, int worked, int fields)
+    private double[][] Work(string call, string loadCase, RunCase c, int step, Layout l, int worked, int fields)
     {
         var rows = l.Elm.Length;
         var v = Enumerable.Range(0, fields).Select(_ => new double[rows]).ToArray();
@@ -968,7 +962,7 @@ internal sealed class SolvedResults
             return v;
         }
         // a mode has no load on it: its forces are those of its own shape
-        var factors = c.Kind == EtabsY.CaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
+        var factors = c.Kind == RunCaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
         var (frames, start) = StartOf(c) ?? throw new IOException($"the case {loadCase} starts from is not in the result files");
         var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
         string? failed = null;

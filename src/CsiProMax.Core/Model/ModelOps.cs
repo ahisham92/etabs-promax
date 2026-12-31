@@ -25,9 +25,9 @@ public static class ModelOps
         var at = name.LastIndexOf('@');
         if (at <= 0) throw new ArgumentException($"'{name}' is not label@story.");
         var (label, story) = (name[..at], name[(at + 1)..]);
-        if (areasFirst && m.AreaAssigns.Exists(a => a.Label == label && a.Story == story)) return new Obj(false, label, story);
-        if (m.LineAssigns.Exists(a => a.Label == label && a.Story == story)) return new Obj(true, label, story);
-        if (m.AreaAssigns.Exists(a => a.Label == label && a.Story == story)) return new Obj(false, label, story);
+        if (areasFirst && m.AreaOn(label, story) is not null) return new Obj(false, label, story);
+        if (m.LineOn(label, story) is not null) return new Obj(true, label, story);
+        if (m.AreaOn(label, story) is not null) return new Obj(false, label, story);
         throw new ArgumentException($"There is no frame, slab or wall {name}.");
     }
 
@@ -137,7 +137,7 @@ public static class ModelOps
                 target = new LineObject { Label = ModelEdit.NextName(m.Lines.Select(l => l.Label), Prefix(line.Label, line.Kind == LineKind.Beam ? "B" : line.Kind == LineKind.Column ? "C" : "D")), Kind = line.Kind, PointI = i.Name, PointJ = j.Name, StoriesBelowI = line.StoriesBelowI };
                 m.Lines.Add(target);
             }
-            if (m.LineAssigns.Exists(a => a.Label == target.Label && a.Story == story)) throw new ArgumentException($"There is already a frame {target.Label}@{story} where {o} would be copied to.");
+            if (m.LineOn(target.Label, story) is not null) throw new ArgumentException($"There is already a frame {target.Label}@{story} where {o} would be copied to.");
             var assign = Clone(m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story));
             assign.Label = target.Label; assign.Story = story;
             m.LineAssigns.Add(assign);
@@ -156,7 +156,7 @@ public static class ModelOps
             a2 = new AreaObject { Label = ModelEdit.NextName(m.Areas.Select(a => a.Label), Prefix(area.Label, area.Kind == AreaKind.Wall ? "W" : "F")), Kind = area.Kind, PointNames = names, StoriesBelow = [.. area.StoriesBelow] };
             m.Areas.Add(a2);
         }
-        if (m.AreaAssigns.Exists(a => a.Label == a2.Label && a.Story == story)) throw new ArgumentException($"There is already a slab or wall {a2.Label}@{story} where {o} would be copied to.");
+        if (m.AreaOn(a2.Label, story) is not null) throw new ArgumentException($"There is already a slab or wall {a2.Label}@{story} where {o} would be copied to.");
         var aa = Clone(m.AreaAssigns.First(a => a.Label == o.Label && a.Story == o.Story));
         aa.Label = a2.Label; aa.Story = story;
         m.AreaAssigns.Add(aa);
@@ -382,7 +382,7 @@ public static class ModelOps
                 part = new LineObject { Label = ModelEdit.NextName(m.Lines.Select(l => l.Label), Prefix(line.Label, line.Kind == LineKind.Column ? "C" : "D")), Kind = line.Kind, PointI = pi.Name, PointJ = pj.Name, StoriesBelowI = 1, Extra = [.. line.Extra] };
                 m.Lines.Add(part);
             }
-            if (m.LineAssigns.Exists(a => a.Label == part.Label && a.Story == story)) throw new ArgumentException($"{part.Label}@{story} already stands where a part of {o} would go.");
+            if (m.LineOn(part.Label, story) is not null) throw new ArgumentException($"{part.Label}@{story} already stands where a part of {o} would go.");
             var a = Clone(assign); a.Label = part.Label; a.Story = story;
             // The end releases and offsets stay at the frame's own ends.
             PropertyDefs.SetReleases(a, k == 0 ? ri : [], k == n - 1 ? rj : []);
@@ -445,7 +445,7 @@ public static class ModelOps
                 obj = new AreaObject { Label = ModelEdit.NextName(m.Areas.Select(a => a.Label), Prefix(area.Label, area.Kind == AreaKind.Wall ? "W" : "F")), Kind = area.Kind, PointNames = names, StoriesBelow = below, Extra = [.. area.Extra] };
                 m.Areas.Add(obj);
             }
-            if (m.AreaAssigns.Exists(a => a.Label == obj.Label && a.Story == story)) throw new ArgumentException($"{obj.Label}@{story} already stands where a part of {o} would go.");
+            if (m.AreaOn(obj.Label, story) is not null) throw new ArgumentException($"{obj.Label}@{story} already stands where a part of {o} would go.");
             var aa = Clone(assign); aa.Label = obj.Label; aa.Story = story;
             m.AreaAssigns.Add(aa);
             foreach (var l in loads) { var c = Clone(l); c.Object = obj.Label; c.Story = story; m.AreaLoads.Add(c); }
@@ -509,7 +509,7 @@ public static class ModelOps
         string To(Obj o)
         {
             var z = m.Elevation(m.StoryIndex(o.Story)) + dz;
-            var i = Enumerable.Range(0, m.Stories.Count).FirstOrDefault(k => Math.Abs(m.Elevation(k) - z) <= ModelEdit.Tolerance * 10, -1);
+            var i = m.Levels(o.Story).FirstOrDefault(k => Math.Abs(m.Elevation(k) - z) <= ModelEdit.Tolerance * 10, -1);
             if (i < 0) throw new ArgumentException($"{o} moved up by {dz} would stand at Z = {z}, where the model has no story: add a story there first.");
             return m.Stories[i].Name;
         }
@@ -741,7 +741,7 @@ public static class ModelOps
             foreach (var o in objects)
             {
                 var z = m.Elevation(m.StoryIndex(o.Story)) + dz * n;
-                var i = Enumerable.Range(0, m.Stories.Count).FirstOrDefault(k => Math.Abs(m.Elevation(k) - z) <= ModelEdit.Tolerance * 10, -1);
+                var i = m.Levels(o.Story).FirstOrDefault(k => Math.Abs(m.Elevation(k) - z) <= ModelEdit.Tolerance * 10, -1);
                 if (i < 0) throw new ArgumentException($"{o} copied up by {dz * n} would stand at Z = {z}, where the model has no story: add a story there first.");
                 made.Add(Copy(m, o, dx * n, dy * n, m.Stories[i].Name));
             }
@@ -775,7 +775,7 @@ public static class ModelOps
             if (objs.Count == 0)
             {
                 var p = m.Points.Find(pp => pp.Below == 0 && Math.Abs(pp.X - x) <= ModelEdit.Tolerance && Math.Abs(pp.Y - y) <= ModelEdit.Tolerance);
-                var g = p is null ? null : m.PointAssigns.Find(a => a.Point == p.Name && a.Story == story);
+                var g = p is null ? null : m.PointOn(p.Name, story);
                 if (g is null) continue;
                 var q = m.PointAt(nx, ny); g.Point = q.Name; n++;
                 // Its loads go with it, and its old plan point goes when nothing else is there: left behind, the saved .FDB
@@ -791,7 +791,7 @@ public static class ModelOps
             // (SAP2000's Align Points moves it with every object on it; S00 align_joints, qc-1715, 2026-12-06: column 55
             // above kept its foot at the old place, so the joint was split in two). Only an object on its own story only.
             var si = m.StoryIndex(story);
-            if (si >= 0 && si + 1 < m.Stories.Count)
+            if (si >= 0 && si + 1 < m.Stories.Count && !m.IsBase(si + 1))
             {
                 var above = m.Stories[si + 1].Name;
                 foreach (var g in m.LineAssigns.Where(a => a.Story == above).ToList())
@@ -801,7 +801,7 @@ public static class ModelOps
                         ar.PointNames = ar.PointNames.Select((pn, k) => pn == from && ar.StoriesBelow[k] == 1 ? dest : pn).ToList();
             }
             foreach (var g in m.PointAssigns.Where(a => a.Point == from && a.Story == story).ToList())
-                if (!m.PointAssigns.Exists(a => a.Point == dest && a.Story == story)) g.Point = dest;
+                if (m.PointOn(dest, story) is null) g.Point = dest;
             foreach (var l in m.PointLoads.Where(l => l.Object == from && l.Story == story)) l.Object = dest;
             n++;
         }

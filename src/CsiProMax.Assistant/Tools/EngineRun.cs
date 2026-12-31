@@ -710,7 +710,7 @@ public static class EngineRun
                     DateTime? analysedAt = File.Exists(analysedFile) ? File.GetLastWriteTimeUtc(analysedFile) : null;
                     numeric = new NumericResults.Writer(NumericResults.Folder(folder, copyName), AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what), analysedAt, Path.Combine(folder, "results read trace.txt"));
                     // The joint results from the program's own result files when they are the program's (Ahmed 2026-12-06,
-                    // Structa's reader): checked against one load case read through the API first (YJointResults).
+                    // our own reader, RunResults): checked against one load case read through the API first (YJointResults).
                     // SAP2000 26.3 writes the same files (a small model of our own, every result the same, 2026-12-23).
                     // SAFE is made on the same engine and has not been proven: every load case of it is checked (SolvedResults).
                     if (YFromFiles()) numeric.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program));
@@ -1321,7 +1321,7 @@ public static class EngineRun
     /// runs), minimised, reads them, and is closed again <see cref="LaterIdle"/> after the last read, freeing its
     /// licence. Only for the model whose results are shown now (the run's pack is of it as it is). Waits for the read.
     /// </summary>
-    public static JsonObject Later(OfflineEtabs model, IReadOnlyList<string> names, IReadOnlyList<string> cases)
+    public static JsonObject Later(OfflineEtabs model, IReadOnlyList<string> names, IReadOnlyList<string> cases, bool keptOnly = false)
     {
         static JsonObject No(string why) => new() { ["ok"] = false, ["error"] = why };
         if (names.Count == 0) return No("No table was asked for.");
@@ -1333,6 +1333,8 @@ public static class EngineRun
         {
             live = _running && ReferenceEquals(_model, model) && _startRevision == model.Revision;
             if (_running && !live) return No($"A run in {_program} is going: these results come once it is done.");
+            // Read ahead of being shown (Ahmed 2026-12-31): never while the run itself is reading.
+            if (live && keptOnly) return new() { ["ok"] = false, ["ahead"] = false, ["error"] = "The run is still reading: nothing is read ahead now." };
             if (!live && (!ReferenceEquals(_packModel, model) || _packRevision != model.Revision || _packFile.Length == 0))
                 return No("The model has no results now: run it (Analyze > Run) to read these tables.");
         }
@@ -1371,6 +1373,8 @@ public static class EngineRun
             return null;
         }
         if (live) return No("These results are still being read by the run: they are shown once it has them.");
+        // Read ahead: only what is kept beside the run copy, so no program and no licence is taken for it.
+        if (keptOnly) return new() { ["ok"] = false, ["ahead"] = false, ["error"] = "These results are not kept beside the run copy: they are read when they are shown." };
         if (!File.Exists(copy) || AnalysedStampOf(folder, copyName) is null)
             return No($"The analysed copy of the model ({Path.GetFileName(copy)}) is no longer in {folder}: run the model again to read these tables.");
         var done = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);

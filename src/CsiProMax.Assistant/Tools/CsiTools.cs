@@ -817,11 +817,13 @@ public static class CsiTools
             {
                 int version = readVersion; string[] f = fields.ToArray(); string[] data = rows.SelectMany(r => r).ToArray();
                 try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing staged */ } // a table left staged by an earlier call would be applied instead (SAP2000, 2026-11-26)
+                var newer = Etabs24Tables.Before(e.Program, (object)m, [(table.Key, fields.ToArray(), rows)]);
                 int took = Convert.ToInt32(m.DatabaseTables.SetTableForEditingArray(table.Key, ref version, ref f, rows.Count, ref data));
                 if (took != 0) refused = $"{program} refused to take the edit of {table.Name} (answer {took})";
                 else
                 {
                     int applied = Convert.ToInt32(m.DatabaseTables.ApplyEditedTables(true, ref fatal, ref errors, ref warnings, ref info, ref text));
+                    newer?.After((object)m, ref fatal, ref text);
                     text ??= "";
                     if (applied != 0) refused = $"{program} refused to apply the edit of {table.Name} (answer {applied})" +
                         (e.Program.Key == CsiProgram.Sap2000.Key && string.IsNullOrWhiteSpace(text) ? ". " + CsiProMax.Assistant.Etabs.EditableTables.NoImportAfterText.TrimEnd('.') : "");
@@ -1412,7 +1414,7 @@ public static class CsiTools
     private static (string Top, string Bottom) StoryRange(ICsiLink e)
     {
         var stories = e.Stories();
-        return stories.Count >= 2 ? (stories[^1].Name, stories[0].Name) : ("", "");
+        return stories.Count >= 2 ? (stories[^1].Name, (stories.LastOrDefault(s => s.Height == 0) ?? stories[0]).Name) : ("", "");
     }
 
     private static (double Top, double Bottom) ZRange(ICsiLink e)

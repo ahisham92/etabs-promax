@@ -51,6 +51,15 @@ public static partial class EdbSave
         }
     }
 
+    /// <summary>A support of one tower that only another tower's object stood on (EdbEdits.TowerAssign, U3 of 2026-12-31) has no plan point in
+    /// the text file but its own POINTASSIGN: once the Engine's model has the support no more, the joint nothing stands on goes too.</summary>
+    static void SupportsLeftAlone(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, Action<string, Action<EdbEdits>> step)
+    {
+        if (!Towers.Several(was)) return;
+        foreach (var a in was.PointAssigns.Where(a => a.Restraint is { Length: > 0 } && !now.PointAssigns.Exists(p => p.Point == a.Point && p.Story == a.Story)))
+            if (names.Joints.TryGetValue((a.Point, a.Story), out var unique)) step($"joint {a.Point} at {a.Story}: taken out when nothing stands on it", e => e.RemoveIfAlone(unique));
+    }
+
     /// <summary>The joints a strip this save took off stood on, in SAFE's own file: a joint SAFE made for the strip goes with
     /// it, as one it made for a beam does (its save 16; both ends of a strip SAFE drew are such joints, strip-new.FDB), so a
     /// strip added, saved, deleted and saved again leaves the file as before it (real-file fault hunt, 2026-12-23). Done after

@@ -183,7 +183,7 @@ public static partial class EdbModel
                 if (f.Items is not { Count: > 130 } items || items[at].Items is not { Count: 2 } shear || items[at + 1].Items is not { Count: 2 } moment) continue;
                 if (shear.All(v => v.Number == 0) && moment.All(v => v.Number == 0)) continue;
                 var (label, story) = (LineName(f), Story(f.Field("Story")!.Number));
-                if (model.LineAssigns.Find(a => a.Label == label && a.Story == story) is not { } assign) continue;
+                if (model.LineOn(label, story) is not { } assign) continue;
                 var row = SlabDefs.LineReleaseRow(new SlabDefs.LineRelease(label, story, shear[0].Number != 0, moment[0].Number != 0, shear[1].Number != 0, moment[1].Number != 0), "");
                 row.Remove("UniqueName");
                 AssignTables.Set(assign, new Dictionary<string, List<Dictionary<string, string>>> { [SlabDefs.LineReleaseTable] = [row] });

@@ -50,8 +50,8 @@ public static class FileMenuTools
             """{"type":"object","required":["path","text"],"properties":{"path":{"type":"string"},"text":{"type":"string"},"open":{"type":"boolean"}}}""",
             Ask.Always, WriteExport, a => $"Write {Path.GetFileName(a.Text("path"))}"),
         new("write_picture_file",
-            "Writes a picture the Engine's page took (File > Capture Picture: the screen, the Engine's window or its current view) at 'path', from 'base64' (the file's bytes, already in the file's format: .bmp, .dib, .jpg, .jpeg, .jpe, .jfif, .gif, .tif, .tiff, .png, .emf, .pdf; a .dxf comes as 'text'). Only those file types.",
-            """{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"base64":{"type":"string"},"text":{"type":"string"}}}""",
+            "Writes a picture the Engine's page took (File > Capture Picture: the screen, the Engine's window or its current view) at 'path', from 'base64' (the file's bytes, already in the file's format: .bmp, .dib, .jpg, .jpeg, .jpe, .jfif, .gif, .tif, .tiff, .png, .emf, .pdf; a .dxf comes as 'text'), or the video of File > Create Video (.avi; 'append' true adds the bytes to the end of the file, as a video is sent in parts). Only those file types.",
+            """{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"base64":{"type":"string"},"text":{"type":"string"},"append":{"type":"boolean"}}}""",
             Ask.Always, WritePicture, a => $"Write {Path.GetFileName(a.Text("path"))}"),
         new("project_information",
             "Reads the model's File > Project Information (every field by the program's table field key: ClientName, ProjectName, ProjectNum, CompanyName, CompanyLogo, Engineer, Checker, Supervisor, ModelGUID, ModelName, ModelDesc, RevisionNum, IssueNum; each with the label the form shows) and its File > Comments and Log text.",
@@ -189,7 +189,7 @@ public static class FileMenuTools
     }
 
     /// <summary>The files write_picture_file may write: File > Capture Picture's types, nothing else.</summary>
-    public static readonly string[] PictureExtensions = [".bmp", ".dib", ".jpg", ".jpeg", ".jpe", ".jfif", ".gif", ".tif", ".tiff", ".png", ".emf", ".pdf", ".dxf"];
+    public static readonly string[] PictureExtensions = [".bmp", ".dib", ".jpg", ".jpeg", ".jpe", ".jfif", ".gif", ".tif", ".tiff", ".png", ".emf", ".pdf", ".dxf", ".avi"];
 
     private static JsonNode WritePicture(JsonElement a, ICsiLink e)
     {
@@ -208,7 +208,12 @@ public static class FileMenuTools
         }
         else bytes = Encoding.ASCII.GetBytes(a.Need("text"));
         if (bytes.Length == 0) throw new ToolInputException("The picture is empty.");
-        Write(path, p => File.WriteAllBytes(p, bytes));
+        if (ext == ".avi" && a.TryGetProperty("append", out var append) && append.ValueKind == JsonValueKind.True)
+        {
+            using var more = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
+            more.Write(bytes);
+        }
+        else Write(path, p => File.WriteAllBytes(p, bytes));
         return new JsonObject { ["saved"] = path, ["bytes"] = bytes.Length };
     }
 

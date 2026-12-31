@@ -1058,8 +1058,18 @@ public static class ModelerCheck
             if (offNow(it.act) && ["m:safeStrips", "m:safeReset:strips"].includes(it.act)) return {ok: "greyed out until the model has a design strip"};
             // The program (23.2) greys the composite beam, composite column and steel joist items while the model has no such member (the Design submenus pictured 2026-12-30 and 31); the check's has none.
             if (offNow(it.act) && program === "etabs" && /:(composite|composite_column|joist)$/.test(it.act)) return {ok: "greyed out until the model has a member of that design, as the program greys it"};
+            // The program (23.2) greys the tendon, slab rebar, slab panel and strip items until such an object is selected (Edit/Edit Tendons submenu, 2026-12-30); the check's model has none.
+            if (offNow(it.act) && /^m:etl:/.test(it.act)) return {ok: "greyed out until a tendon, strip, slab rebar or support line is selected, as the program greys it"};
             // SAP2000 greys three of its Named Sets until there are results (Define/named-sets-menu, 2026-12-31).
             if (offNow(it.act) && program === "sap2000" && /dt:Named Sets - (Pushover|Response Spectrum|Plot Function)/.test(it.act)) return {ok: "greyed out until there are results, as the program greys it"};
+            // Create Video waits for joint displacements to film: greyed without results, and with some its form opens (2026-12-31).
+            if (it.act === "m:etf:video" && offNow(it.act)) {
+              const bad = await engineIn(); if (bad) return {fail: bad};
+              if (offNow(it.act)) return {fail: "greyed out, although results are on the model"};
+              const before = dialogsOpen(); await act(it.act); await wait(500);
+              const opened = dialogsOpen() > before; closeDialogs(); engineClear(); await wait(400);
+              return opened ? {ok: "greyed out until there are displacements; then its form opened and closed"} : {fail: "its form did not open: " + document.getElementById("hint").textContent};
+            }
             if (offNow(it.act) && it.act !== "eng:clear") return {fail: "greyed out, although the check selected a beam and a floor for it first"};
             if (OTHER_WAY[it.act]) return await OTHER_WAY[it.act](it);
             const before = dialogsOpen();

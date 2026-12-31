@@ -303,10 +303,12 @@ public static class WallStacks
             if (string.IsNullOrWhiteSpace(name)) return fallback;
             var i = m.StoryIndex(name);
             if (i < 0) throw new ArgumentException($"There is no story named '{name}'.");
-            if (i == 0) throw new ArgumentException($"'{name}' is the base level: a wall stands on the story below it.");
+            if (m.IsBase(i)) throw new ArgumentException($"'{name}' is the base level: a wall stands on the story below it.");
             return i;
         }
-        int bottom = Story(bottomStory, 1), top = Story(topStory, m.Stories.Count - 1);
+        var last = topStory is { Length: > 0 } ? Story(topStory, 0) : bottomStory is { Length: > 0 } ? m.Levels(bottomStory).Last() : m.Levels().First() is var one ? m.Levels(m.Stories[one].Name).Last() : 0;
+        int bottom = Story(bottomStory, m.BaseOf(last) + 1), top = last;
+        if (m.BaseOf(bottom) != m.BaseOf(top)) throw new ArgumentException("The bottom and top stories are in different towers.");
         if (bottom > top) throw new ArgumentException("The bottom story is above the top story.");
         var layout = Layout(shape, fields);
         if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(angle)) throw new ArgumentException("The point and the angle are numbers.");
@@ -364,7 +366,7 @@ public static class WallStacks
         }
         foreach (var p in supports)
         {
-            var assign = m.PointAssigns.Find(a => a.Point == p && a.Story == m.Base.Name);
+            var assign = m.PointOn(p, m.Base.Name);
             if (assign is null) m.PointAssigns.Add(assign = new PointAssign { Point = p, Story = m.Base.Name });
             assign.Restraint ??= "UX UY UZ";
         }

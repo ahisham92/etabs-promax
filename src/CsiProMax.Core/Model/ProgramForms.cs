@@ -372,14 +372,16 @@ public static class ProgramForms
         var row = new Dictionary<string, string>(m.DefinitionTables?.GetValueOrDefault(full)?.FirstOrDefault() ?? [], StringComparer.Ordinal);
         foreach (var (name, value) in values)
         {
-            var f = fields.Find(x => x.Key.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? fields.Find(x => x.Label.Equals(name, StringComparison.OrdinalIgnoreCase))
+            var f = fields.Find(x => x.Key.TrimEnd('?').Equals(name.TrimEnd('?'), StringComparison.OrdinalIgnoreCase)) ?? fields.Find(x => x.Label.Equals(name, StringComparison.OrdinalIgnoreCase))
                 ?? throw new ArgumentException($"'{full}' has no item '{name}'. Its items: {string.Join(", ", fields.Select(x => x.Label))}.");
             if (value.Contains('"') || value.Contains('\n')) throw new ArgumentException($"The value of {f.Label} cannot hold quotes or line breaks.");
             if (value.Trim().Length == 0) row.Remove(f.Key); else row[f.Key] = value.Trim();
         }
         m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
-        if (row.Count == 0) m.DefinitionTables.Remove(full);
-        else m.DefinitionTables[full] = [row];
+        // The form shows the first row; the colour tables have one for each device, and the printers' are kept (2026-12-31).
+        var others = m.DefinitionTables.GetValueOrDefault(full)?.Skip(1).ToList() ?? [];
+        if (row.Count == 0 && others.Count == 0) m.DefinitionTables.Remove(full);
+        else m.DefinitionTables[full] = [row, .. others];
         // An item the model's own preference line has goes on it too, so the text the Engine writes says the same (2026-12-23).
         if (ProgramFiles.EdbModel.HeldWords(m, full, row) is { Kind.Length: > 0 } held) SetPreferenceItems(m, held.Kind, held.Items);
     }

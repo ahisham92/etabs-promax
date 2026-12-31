@@ -89,6 +89,9 @@ internal static class BugReport
                 Add("assemblies.md", utf8.GetBytes(assemblies));
                 if (shot.Jpeg is not null) Add("screenshot.jpg", shot.Jpeg, compress: false);
                 if (details is not null) Add("error.txt", utf8.GetBytes(details));
+                // The last crash of the past week, in plain words with its technical text (Host.CrashNotes).
+                if (Host.CrashNotes.Reports().FirstOrDefault() is { } crash && now - File.GetLastWriteTime(crash) < TimeSpan.FromDays(7))
+                    try { Add("crash.txt", File.ReadAllBytes(crash)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
             File.Move(partial, file);
         }

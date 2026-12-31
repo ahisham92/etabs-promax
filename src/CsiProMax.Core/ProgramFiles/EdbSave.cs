@@ -251,15 +251,16 @@ public static partial class EdbSave
             foreach (var l in a.Extra)
                 for (var i = 0; i + 1 < l.Count; i += 2)
                     if (l[i] == "ADDRESTRAINT" && !(!safe20 && !safe227 && SameWall(a))) l[i + 1] = FileWord(a);
-        bool SameWall(AreaAssign a) => before.AreaAssigns.Exists(x => x.Label == a.Label && x.Story == a.Story)
+        bool SameWall(AreaAssign a) => before.AreaOn(a.Label, a.Story) is not null
             && before.Areas.Find(x => x.Label == a.Label) is { } was && target.Areas.Find(x => x.Label == a.Label) is { } now
             && was.PointNames.SequenceEqual(now.PointNames) && was.StoriesBelow.SequenceEqual(now.StoriesBelow);
-        string FileWord(AreaAssign a) => Text(before.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story)?.Extra ?? [], "ADDRESTRAINT") is { } word && !SaysYes(word) ? "\"No\"" : "\"Yes\"";
+        string FileWord(AreaAssign a) => Text(before.AreaOn(a.Label, a.Story)?.Extra ?? [], "ADDRESTRAINT") is { } word && !SaysYes(word) ? "\"No\"" : "\"Yes\"";
         // Stories renamed in place: the rest of the plan sees the Engine's model under the file's story names, and the
         // renames go last (the read-back is still compared with the Engine's own model).
         var renamed = StoryRenames(before, target);
         var planned = target;
-        if (renamed.Count > 0)
+        if (renamed.Count > 0 && Towers.Several(target)) Towers.RenameStories(planned = Clone(target), renamed.ToDictionary(r => r.To, r => r.From)); // the text's own lines have the plain names
+        else if (renamed.Count > 0)
         {
             var renamedText = E2kWriter.Write(target);
             foreach (var (from, to) in renamed) renamedText = renamedText.Replace(E2kText.Quote(to), E2kText.Quote("\u0001" + from));
@@ -357,7 +358,7 @@ public static partial class EdbSave
             foreach (var n in planned.Lines.Where(l => l.Kind == LineKind.Beam && l.StoriesBelowI == 0 && !relabelled.Contains(l.Label)))
                 if (before.Line(n.Label) is { Kind: LineKind.Beam, StoriesBelowI: 0 } w && (w.PointI == n.PointI) != (w.PointJ == n.PointJ)
                     && names.Frames.Keys.Where(k => k.Label == n.Label).Select(k => k.Story).ToList() is { Count: > 0 } stories
-                    && stories.All(st => planned.LineAssigns.Any(x => x.Label == n.Label && x.Story == st)))
+                    && stories.All(st => planned.LineOn(n.Label, st) is not null))
                     endMoves.Add((n.Label, w.PointI == n.PointI ? 1 : 0, w.PointI == n.PointI ? n.PointJ : n.PointI, stories));
             // Both ends moved (moves put back, or a beam aligned at each end): one end after the other, SAFE 20.1 only (Ahmed 2026-12-23).
             if (safe20 || safe227)
@@ -367,7 +368,7 @@ public static partial class EdbSave
                         // file's B37 a mezzanine beam: SAFE 22.7 command test, 2026-12-23): the file's goes and the Engine's is drawn.
                         && before.Point(w.PointI)?.Below == planned.Point(n.PointI)?.Below && before.Point(w.PointJ)?.Below == planned.Point(n.PointJ)?.Below
                         && names.Frames.Keys.Where(k => k.Label == n.Label).Select(k => k.Story).ToList() is { Count: > 0 } stories
-                        && stories.All(st => planned.LineAssigns.Any(x => x.Label == n.Label && x.Story == st)))
+                        && stories.All(st => planned.LineOn(n.Label, st) is not null))
                     { endMoves.Add((n.Label, 0, n.PointI, stories)); endMoves.Add((n.Label, 1, n.PointJ, stories)); }
             endMoves.AddRange(ReversedEndMoves(before, planned, names, relabelled, endMoves.Select(m => m.Label)));
             if (endMoves.Count > 0)
@@ -620,6 +621,8 @@ public static partial class EdbSave
         }
         catch (Exception e) when (e is InvalidDataException or NotSupportedException) { return new Result(false, edits, [e.Message]); }
         var writer = new EdbEdits(model, shapes is null ? null : ProgramModel.Open(ProgramFile.Read(shapes)));
+        if (Towers.Several(before))
+            foreach (var p in target.PointAssigns) if (p.Restraint is { Length: > 0 } && names.Joints.TryGetValue((p.Point, p.Story), out var kept)) writer.SupportsKept.Add(kept);
         // SAFE 22.7 has no save of one model before and after it was unlocked, and two of its unlocked files keep the ~LLRF
         // pattern and the run marks this takes off (real-file fault hunt, 2026-12-23).
         var safe203 = SafeVersions.Is203(file);
@@ -693,8 +696,8 @@ public static partial class EdbSave
         // A new null line gets ETABS's own stations and mesh (MAXSTASPC, AUTOMESH, as R26's .$et): the Engine takes the
         // file's, as it takes ETABS's defaults for a new definition.
         foreach (var n in SlabDefs.NullLines(target).Where(n => !SlabDefs.NullLines(before).Any(b => b.Name == n.Name && b.Story == n.Story)))
-            if (target.LineAssigns.Find(x => x.Label == n.Name && x.Story == n.Story) is { Extra.Count: 0 } mine
-                && back.LineAssigns.Find(x => x.Label == n.Name && x.Story == n.Story) is { } theirs && theirs.Section == mine.Section)
+            if (target.LineOn(n.Name, n.Story) is { Extra.Count: 0 } mine
+                && back.LineOn(n.Name, n.Story) is { } theirs && theirs.Section == mine.Section)
                 mine.Extra = theirs.Extra.Select(x => x.ToList()).ToList();
         // A new case of a kind beyond linear static is said in ETABS's own words in the file (MASSSOURCE, LOADCONTROL,
         // CONSTDAMP...): its lines are compared by what they mean (OfflineEtabs adopts the saved cases, so the next save
@@ -848,12 +851,12 @@ public static partial class EdbSave
     static HashSet<string> DeletedEnds(StructuralModel was, StructuralModel now)
     {
         var ends = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var a in was.LineAssigns.Where(a => !now.LineAssigns.Any(b => b.Label == a.Label && b.Story == a.Story)))
+        foreach (var a in was.LineAssigns.Where(a => now.LineOn(a.Label, a.Story) is null))
         {
             ends.Add($"LINE|{a.Label}|{a.Story}");
             if (was.Lines.Find(l => l.Label == a.Label) is { } l) { ends.Add(l.PointI); ends.Add(l.PointJ); }
         }
-        foreach (var a in was.AreaAssigns.Where(a => !now.AreaAssigns.Any(b => b.Label == a.Label && b.Story == a.Story)))
+        foreach (var a in was.AreaAssigns.Where(a => now.AreaOn(a.Label, a.Story) is null))
         {
             ends.Add($"AREA|{a.Label}|{a.Story}");
             if (was.Areas.Find(x => x.Label == a.Label) is { } area) ends.UnionWith(area.PointNames);
@@ -1368,7 +1371,7 @@ public static partial class EdbSave
         void EngineBaseRestraint(EdbEdits e, string joint, string point, string story)
         {
             if (now.StoryIndex(story) != 0) return;
-            var r = now.PointAssigns.Find(x => x.Point == point && x.Story == story)?.Restraint ?? "";
+            var r = now.PointOn(point, story)?.Restraint ?? "";
             var set = r.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (set.Count == 0) e.RemoveRestraint(joint);
             else if (EdbEdits.RestraintCode(set) is null) throw new NotSupportedException($"restraint {r} on a new base joint is not written into the .EDB by the Engine yet");
@@ -2125,7 +2128,7 @@ public static partial class EdbSave
                 var below = now.Stories[foot].Name;
                 // ETABS gives a new base joint the pinned restraint (R02); a copy (Replicate radial or mirror of a column
                 // standing on the base) keeps what the Engine gave it, free or otherwise, and its local axis angle.
-                var baseRestraint = now.IsBase(foot) ? (now.PointAssigns.Find(x => x.Point == p.Name && x.Story == below)?.Restraint ?? "") : null;
+                var baseRestraint = now.IsBase(foot) ? (now.PointOn(p.Name, below)?.Restraint ?? "") : null;
                 var angle = Number(a.Extra, "ANG") ?? 0;
                 Do($"{label}: {section}", e =>
                 {
@@ -2135,6 +2138,8 @@ public static partial class EdbSave
                     // Its joints, for a beam of the same save that ends on them (every-button run, CPM-Roof 2026-12-05).
                     if (e.LastColumnJoints is [var jb, var jt]) { newJoints.TryAdd((p.Name, below), jb); newJoints.TryAdd((p.Name, story), jt); }
                     if (angle != 0) e.SetFrameAngle(made, angle);
+                    // As for a beam below: no CARDINALPT is 10, whatever the column copied has.
+                    if (Number(a.Extra, "CARDINALPT") is null && e.CardinalPointOf(made) is not 10) e.SetDrawnCardinalPoint(made, 10);
                     if (baseRestraint is not null && e.LastColumnBase is { } bj)
                     {
                         var set = baseRestraint.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -2185,7 +2190,7 @@ public static partial class EdbSave
                         // joints the Engine leaves free has the support taken off, the proven "joint: free" step (move_objects dz
                         // on SAFE 20.1's RC-PN, every-option rerun, Ahmed 2026-12-17).
                         if (!e.IsSafe20) EngineBaseRestraint(e, j, p.Name, story);
-                        else if (now.StoryIndex(story) == 0 && string.IsNullOrWhiteSpace(now.PointAssigns.Find(x => x.Point == p.Name && x.Story == story)?.Restraint)) e.RemoveRestraint(j);
+                        else if (now.IsBase(now.StoryIndex(story)) && string.IsNullOrWhiteSpace(now.PointOn(p.Name, story)?.Restraint)) e.RemoveRestraint(j);
                         return newJoints[(p.Name, story)] = j;
                     }
                     var (a1, a2) = (End(pi), End(pj));
@@ -2220,6 +2225,7 @@ public static partial class EdbSave
                     var (j1, j2) = (End(bi, below, zb), End(bj2, story, zt));
                     e.NewLabel = lab; var made = newFrames[(lab, story)] = e.OwnMesh(e.AddBrace(j1, j2, section)); e.NewLabel = null;
                     if (braceAngle != 0) e.SetFrameAngle(made, braceAngle);
+                    if (line.Kind == LineKind.Column && Number(a.Extra, "CARDINALPT") is null && e.CardinalPointOf(made) is not 10) e.SetDrawnCardinalPoint(made, 10);
                 });
                 continue;
             }
@@ -2262,7 +2268,7 @@ public static partial class EdbSave
         }
         // Slab line releases (set_slab_line_release) on null lines, new or in the file: R27 (2026-12-05).
         foreach (var r in SlabDefs.LineReleases(now).Concat(SlabDefs.LineReleases(was).Where(o => !SlabDefs.LineReleases(now).Any(n => n.Line == o.Line && n.Story == o.Story))
-            .Where(o => now.LineAssigns.Any(a => a.Label == o.Line && a.Story == o.Story)).Select(o => o with { ShearLeft = false, MomentLeft = false, ShearRight = false, MomentRight = false })))
+            .Where(o => now.LineOn(o.Line, o.Story) is not null).Select(o => o with { ShearLeft = false, MomentLeft = false, ShearRight = false, MomentRight = false })))
         {
             var old = SlabDefs.LineReleases(was).Find(o => o.Line == r.Line && o.Story == r.Story);
             // A line with nothing released is what the file says by saying nothing: it was written again at every save.
@@ -2436,14 +2442,15 @@ public static partial class EdbSave
         SecondFrameSteps(was, now, names, newFrames, Do, No);
 
         // Deleted objects.
-        foreach (var a in was.LineAssigns.Where(a => !now.LineAssigns.Any(b => b.Label == a.Label && b.Story == a.Story)))
+        foreach (var a in was.LineAssigns.Where(a => now.LineOn(a.Label, a.Story) is null))
         {
             foreach (var second in names.Seconds.GetValueOrDefault((a.Label, a.Story)) ?? []) Do($"delete the second frame on {a.Label} at {a.Story}", e => e.DeleteFrame(second));
             if (names.Frames.TryGetValue((a.Label, a.Story), out var u)) Do($"delete frame {a.Label} at {a.Story}", e => e.DeleteFrame(u));
         }
-        foreach (var a in was.AreaAssigns.Where(a => !now.AreaAssigns.Any(b => b.Label == a.Label && b.Story == a.Story)))
+        foreach (var a in was.AreaAssigns.Where(a => now.AreaOn(a.Label, a.Story) is null))
             if (names.Areas.TryGetValue((a.Label, a.Story), out var u)) Do($"delete area {a.Label} at {a.Story}", e => e.DeleteArea(u));
         LoneJointRemovals(was, now, names, Do);
+        SupportsLeftAlone(was, now, names, Do);
 
         // Frames: section, angle and modifiers on frames the file has.
         var wasLines = was.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
@@ -2674,8 +2681,8 @@ public static partial class EdbSave
             var b = nowLoads.Select(Key).GroupBy(k => k).ToDictionary(g => g.Key, g => g.Count());
             var nowCount = new Dictionary<string, int>(b);
             // A deleted object's loads go with it (ETABS keeps them in the object's own record).
-            var gone = (kind == "frame" ? was.LineAssigns.Where(x => !now.LineAssigns.Any(y => y.Label == x.Label && y.Story == x.Story)).Select(x => $"{x.Label}|{x.Story}|")
-                : was.AreaAssigns.Where(x => !now.AreaAssigns.Any(y => y.Label == x.Label && y.Story == x.Story)).Select(x => $"{x.Label}|{x.Story}|")).ToList();
+            var gone = (kind == "frame" ? was.LineAssigns.Where(x => now.LineOn(x.Label, x.Story) is null).Select(x => $"{x.Label}|{x.Story}|")
+                : was.AreaAssigns.Where(x => now.AreaOn(x.Label, x.Story) is null).Select(x => $"{x.Label}|{x.Story}|")).ToList();
             // Loads taken off or changed (a changed load is the old one off and the new one on): their records come out
             // of the object's list first, so a replacement in the same pattern goes on a list with none (EdbEdits.LoadRemoves).
             foreach (var l in wasLoads.GroupBy(Key).Select(g => g.First()).ToList())
@@ -3288,8 +3295,8 @@ public static partial class EdbSave
                 else if (m.Count == 5 && m[2] == "POINT" && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
                 else if (m.Count == 5 && m[2] == "AREA" && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
                 else if (m.Count == 5 && m[2] == "POINT" && was.Point(key.Item1) is null && now.Point(key.Item1) is not null) lateJoints.Add(key);
-                else if (m.Count == 5 && m[2] == "LINE" && now.LineAssigns.Any(a => a.Label == key.Item1 && a.Story == key.Item2)) lateFrames.Add(key);
-                else if (m.Count == 5 && m[2] == "AREA" && now.AreaAssigns.Any(a => a.Label == key.Item1 && a.Story == key.Item2)) lateAreas.Add(key);
+                else if (m.Count == 5 && m[2] == "LINE" && now.LineOn(key.Item1, key.Item2) is not null) lateFrames.Add(key);
+                else if (m.Count == 5 && m[2] == "AREA" && now.AreaOn(key.Item1, key.Item2) is not null) lateAreas.Add(key);
                 else ok = false;
             }
             if (!ok) continue;
@@ -3361,8 +3368,8 @@ public static partial class EdbSave
             foreach (var (text, m) in byGroup)
             {
                 var key = (Uq(m[3]), Uq(m[4]));
-                if (m[2] == "LINE" && now.LineAssigns.Exists(a => a.Label == key.Item1 && a.Story == key.Item2) && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
-                else if (m[2] == "AREA" && now.AreaAssigns.Exists(a => a.Label == key.Item1 && a.Story == key.Item2) && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
+                if (m[2] == "LINE" && now.LineOn(key.Item1, key.Item2) is not null && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
+                else if (m[2] == "AREA" && now.AreaOn(key.Item1, key.Item2) is not null && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
                 // One on a deleted story goes with the story, or comes down with its place in the group (DeleteStory); a joint gone with the
                 // story's objects was not there to take out (two stories of the run copy deleted in one save, 2026-12-23).
                 else if (m[2] == "POINT" && (leftStories.Contains(key.Item2) || goneJoints.Contains(key))) continue;
@@ -3672,7 +3679,7 @@ public static partial class EdbSave
             }
             if (stories.Count != 1) continue;
             var story = stories[0];
-            var from = was.LineAssigns.Where(b => b.Story == story && !now.LineAssigns.Any(x => x.Label == b.Label && x.Story == story)
+            var from = was.LineAssigns.Where(b => b.Story == story && now.LineOn(b.Label, story) is null
                     && was.Line(b.Label) is { } o && Level(o) && o.PointI == l.PointJ && o.PointJ == l.PointI && names.Frames.ContainsKey((b.Label, story)))
                 .Select(b => b.Label).ToList();
             if (from.Count != 1) continue;
@@ -3727,11 +3734,19 @@ public static partial class EdbSave
     /// the file has.</summary>
     static List<(string From, string To)> StoryRenames(StructuralModel was, StructuralModel now)
     {
+        // With several towers each one's stories by themselves: one can have a story more while another's is renamed.
+        if (Towers.Several(was) && Towers.Several(now))
+            return was.Towers!.Select(t => t.Name).Where(t => now.Towers!.Exists(n => n.Name == t)).SelectMany(t => Renames(was, now, Towers.StoriesOf(was, t), Towers.StoriesOf(now, t))).ToList();
+        return Renames(was, now, was.Stories, now.Stories);
+    }
+
+    static List<(string From, string To)> Renames(StructuralModel was, StructuralModel now, List<Story> levels, List<Story> then)
+    {
         var list = new List<(string, string)>();
-        if (now.Stories.Count != was.Stories.Count) return list;
-        for (var k = 0; k < now.Stories.Count; k++)
+        if (then.Count != levels.Count) return list;
+        for (var k = 0; k < then.Count; k++)
         {
-            var (from, to) = (was.Stories[k].Name, now.Stories[k].Name);
+            var (from, to) = (levels[k].Name, then[k].Name);
             if (from == to) continue;
             if (was.Stories.Any(w => w.Name == to) || now.Stories.Any(n => n.Name == from)) return [];
             list.Add((from, to));

@@ -32,7 +32,7 @@ LLRFPreferences@1: s:Guid i i:Method d d d d L(d) b b b i i i L(o) i Z(N(i):Stor
 LLRFCurve@1: i L(d) L(d) d   # the two lists hold the curve of a model first made in ETABS 2016 (Example01 saved by 23.2)
 Diaphragm@1: s:Guid s:Name b:SemiRigid b
 Guide@2: s:Name s x72 i:Colour x20
-Tower@3: s:Guid s:Name b i:Colour b L(b) i i L(o) i L(o)
+Tower@3: s:Guid s:Name b i:Colour s:Notes L(b) i i L(o) i L(o)
 StoryDiaphragm@1: i b L(i)
 Story@3: s:Guid s:Name i d:Height d:Elevation b i i L(i) L(i) L(d)*11 L(o) x10
 GridSystem@2: s:Name b s:Guid i i i i L(o) L(o) L(o) x48 d:Bubble i:Colour i i i d d d b M(d) i:GeneralCount L(o):GeneralGuides i L(o) L(b) i i i:PlaneCount L(o):ReferencePlanes i:PointCount L(o):ReferencePoints i L(o) i i b   # planes and points: E4 of 2026-12-14 (G1: CPM-PL at Z 5000, point 1000,2000); general grid lines (GENGRID) after the turn: E7 (G2: GG1)
@@ -46,7 +46,7 @@ ProjectInformation@4: s:Guid s s s s:Title1 s s s s s:Title2 s s s s i*9 b b L(o
 RunArray@10: s L(i) i i i i i b i i i i i i i i i i i i i d i i i i i i b i i i i i b b d i d d i i i i i i i b i b b
 S_AnalysisModelInfo@3: b s s i i i i i b i b i b b b b
 DimensionData@1: s:Guid d*7 i*12 b i i
-Tower@1: s:Guid s:Name b i:Colour b L(b) i i L(o) i L(o)
+Tower@1: s:Guid s:Name b i:Colour s:Notes L(b) i i L(o) i L(o)
 Story@2: s:Guid s:Name i d:Height d:Elevation b i i L(i) L(i) L(d)*11 L(o) x10
 
 # Section 2: materials, rebar, frame sections, section designer and pier sections, tendons, shells, links, springs, panel zones; sections 5 to 7: constraints, loads, cases, combinations, functions, hinges, groups

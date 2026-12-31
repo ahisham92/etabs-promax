@@ -26,8 +26,8 @@ public static class StoryKeep
     public static Kept? Apply(StructuralModel m, string gone, StructuralModel? like = null)
     {
         var g = m.StoryIndex(gone);
-        var top = g + 1 >= m.Stories.Count;
-        if (g < 1 || top && g < 2) return null;
+        var top = g + 1 >= m.Stories.Count || m.IsBase(g + 1);
+        if (g < 1 || m.IsBase(g) || top && m.IsBase(g - 1)) return null;
         // The story its objects go to, and how far that one is above it (below it, under the top story).
         var (old, above) = (m.Stories[g], m.Stories[top ? g - 1 : g + 1]);
         var rise = top ? -old.Height : above.Height;
@@ -97,7 +97,7 @@ public static class StoryKeep
             bool Same(LineObject x) => x.Kind == l.Kind && x.PointI == i.Point && x.PointJ == j.Point && x.StoriesBelowI == i.Below;
             if (lines.Values.FirstOrDefault(Same) is not { } to)
             {
-                var label = like?.Lines.Find(x => Same(x) && !Taken(x.Label) && like.LineAssigns.Exists(y => y.Label == x.Label && y.Story == story))?.Label ?? Label(l.Label, Taken);
+                var label = like?.Lines.Find(x => Same(x) && !Taken(x.Label) && like.LineOn(x.Label, story) is not null)?.Label ?? Label(l.Label, Taken);
                 m.Lines.Add(lines[label] = to = new LineObject { Label = label, Kind = l.Kind, PointI = i.Point, PointJ = j.Point, StoriesBelowI = i.Below, Extra = l.Extra.ToList() });
             }
             kept.Lines[(a.Label, a.Story)] = (to.Label, story);
@@ -115,7 +115,7 @@ public static class StoryKeep
                 if (s != g && Same(x)) continue;
                 if (areas.Values.FirstOrDefault(Same) is not { } to)
                 {
-                    var label = like?.Areas.Find(o => Same(o) && !Taken(o.Label) && like.AreaAssigns.Exists(y => y.Label == o.Label && y.Story == story))?.Label ?? Label(x.Label, Taken);
+                    var label = like?.Areas.Find(o => Same(o) && !Taken(o.Label) && like.AreaOn(o.Label, story) is not null)?.Label ?? Label(x.Label, Taken);
                     m.Areas.Add(areas[label] = to = new AreaObject { Label = label, Kind = x.Kind, PointNames = points, StoriesBelow = below, Extra = x.Extra.ToList() });
                 }
                 kept.Areas[(a.Label, a.Story)] = (to.Label, story);

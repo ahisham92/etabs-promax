@@ -40,7 +40,7 @@ public sealed partial class EdbEdits
         var lossType = loss is null ? 2 : loss.Method switch { "Percent" => 1, "Fixed" => 2, "Detailed" => 3, _ => 0 };
         if (lossType == 0) throw Refused($"tendon {name} with {loss!.Method} losses");
         var spanTypes = spans.Select(sp => Array.IndexOf(EdbModel.TendonSpanTypes, sp.Type)).ToList();
-        if (spanTypes.FindIndex(x => x <= 0) is var badSpan and >= 0) throw Refused($"tendon {name} with a {spans[badSpan].Type} span; ETABS 23.2's saves show a parabola and a reverse parabola"); // ETABS itself
+        if (spanTypes.FindIndex(x => x < 0) is var badSpan and >= 0) throw Refused($"tendon {name} with a {spans[badSpan].Type} span; ETABS 23.2's saves show a parabola and a reverse parabola"); // ETABS itself
         if (strands < 1) throw Refused($"tendon {name} with {strands} strands");
 
         var stories = Stories();

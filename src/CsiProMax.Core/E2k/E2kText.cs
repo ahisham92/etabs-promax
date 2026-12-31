@@ -173,7 +173,7 @@ public static class EtabsHinges
             if (t.Count < 3 || t[0] != "HINGEASSIGN" || auto < 0 || rel < 0 || auto + 1 >= t.Count || rel + 1 >= t.Count) { o.Add(raw); continue; }
             string label = E2kText.Unquote(t[1]), story = E2kText.Unquote(t[2]), dof = E2kText.Unquote(t[auto + 1]).Replace("-", ""), at = t[rel + 1];
             var line = m.Lines.Find(l => l.Label == label);
-            var section = m.LineAssigns.Find(a => a.Label == label && a.Story == story)?.Section;
+            var section = m.LineOn(label, story)?.Section;
             var material = m.FrameSections.Find(s => s.Name == section)?.Material;
             var concrete = m.Materials.Find(x => x.Name == material)?.IsConcrete ?? false;
             if (line is null || ItemFor(line.Kind, concrete) is not { } item || !item.Dofs.Contains(dof))

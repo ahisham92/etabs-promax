@@ -67,7 +67,7 @@ public static class StorySpans
                 for (var c = 0; c < ar.PointNames.Count && c < ar.StoriesBelow.Count; c++) if (ar.StoriesBelow[c] == si - gi) kept.Add(ar.PointNames[c]);
         foreach (var p in m.PointAssigns.Where(x => x.Story == gone && kept.Contains(x.Point)).ToList())
         {
-            if (m.PointAssigns.Exists(x => x.Point == p.Point && x.Story == below)) m.PointAssigns.Remove(p);
+            if (m.PointOn(p.Point, below) is not null) m.PointAssigns.Remove(p);
             else p.Story = below;
         }
         foreach (var lines in m.Passthrough.Where(r => r.Heading == GroupDefs.Heading).Select(r => r.Lines))

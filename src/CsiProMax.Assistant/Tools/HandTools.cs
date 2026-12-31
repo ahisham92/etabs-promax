@@ -96,7 +96,7 @@ public static class HandTools
         return new JsonObject
         {
             ["units"] = UnitsOf(m),
-            ["base"] = new JsonObject { ["name"] = m.Stories[0].Name, ["elevation"] = m.Stories[0].Elevation },
+            ["base"] = new JsonObject { ["name"] = m.Base.Name, ["elevation"] = m.Base.Elevation },
             ["towers"] = TowerTools.List(m), // null while Options > Allow Multiple Towers is off
             ["stories"] = new JsonArray(Enumerable.Range(0, m.Stories.Count).Where(i => !m.IsBase(i)).Select(i =>
             {
@@ -277,15 +277,15 @@ public static class HandTools
         foreach (var n in keep)
         {
             var at = names.IndexOf(n);
-            if (at < 1) throw new ToolInputException($"The model has no story '{n}' above the base to delete.");
+            if (at < 1 || m.IsBase(at)) throw new ToolInputException($"The model has no story '{n}' above the base to delete.");
             if (rows.Exists(r => r.Was == n)) throw new ToolInputException($"Story '{n}' is in keep_structure, so it is deleted: leave it out of stories.");
             var up = at + 1;
-            while (up < names.Count && keep.Contains(names[up])) up++;
-            if (up >= names.Count)
+            while (up < names.Count && !m.IsBase(up) && keep.Contains(names[up])) up++;
+            if (up >= names.Count || m.IsBase(up))
             {
                 var down = at - 1;
-                while (down > 0 && keep.Contains(names[down])) down--;
-                if (down < 1) throw new ToolInputException($"No other story is left to keep the objects of '{n}' on. Move them to another story first, or delete them with it.");
+                while (!m.IsBase(down) && keep.Contains(names[down])) down--;
+                if (m.IsBase(down)) throw new ToolInputException($"No other story is left to keep the objects of '{n}' on. Move them to another story first, or delete them with it.");
                 if (!rows.Exists(r => r.Was == names[down])) throw new ToolInputException($"The objects of '{n}' go to '{names[down]}', which is deleted too. Delete one of the two first.");
                 continue;
             }

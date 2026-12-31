@@ -111,7 +111,7 @@ public static partial class EdbSave
         {
             var (story, diaphragm) = (V(r, "Story"), V(r, "Diaphragm"));
             if (V(r, "SetNumber") is not ("" or "1")) { why = $"load set {V(r, "SetNumber")}; only load set 1 was saved"; return null; }
-            if (m.Stories.Skip(1).All(s => s.Name != story)) { why = story.Length == 0 ? "a row with no story" : $"there is no story {story}"; return null; }
+            if (m.AboveBase.All(s => s.Name != story)) { why = story.Length == 0 ? "a row with no story" : $"there is no story {story}"; return null; }
             if (m.Diaphragms.All(d => d.Name != diaphragm)) { why = diaphragm.Length == 0 ? "a row with no diaphragm" : $"there is no diaphragm {diaphragm}"; return null; }
             var words = new List<string> { key, E2kText.Quote(pattern), wind ? E2kText.Quote("USERLOAD") : "USERLOAD", "SET", wind ? E2kText.Quote("1") : "1", E2kText.Quote(story), E2kText.Quote(diaphragm) };
             foreach (var (field, word, always, own) in wind || atPoint ? new[] { ("Fx", "FX", false, 0.0), ("Fy", "FY", false, 0), ("Mz", "MZ", false, 0), ("X", "XLOC", true, 0), ("Y", "YLOC", true, 0) } : [("Fx", "FX", false, 0.0), ("Fy", "FY", false, 0), ("Mz", "MZ", false, 0), ("EccRatio", "ECC", true, 0.05)])
@@ -156,7 +156,7 @@ public static partial class EdbSave
         if (V("IsAuto").Equals("Yes", StringComparison.OrdinalIgnoreCase)) { why = "a program-made pattern (Is Auto Load Yes)"; return null; }
         // The form fills Top Story and Bottom Story with the top story and the base.
         var top = V("TopStory") is { Length: > 0 } t ? t : m.Stories.Count > 0 ? m.Stories[^1].Name : "";
-        var bottom = V("BotStory") is { Length: > 0 } b ? b : m.Stories.Count > 0 ? m.Stories[0].Name : "";
+        var bottom = V("BotStory") is { Length: > 0 } b ? b : m.Stories.Count > 0 ? m.Base.Name : "";
         if (m.Stories.All(s => s.Name != top) || m.Stories.All(s => s.Name != bottom)) { why = $"the stories {top} and {bottom}"; return null; }
         var stories = new[] { "TOPSTORY", E2kText.Quote(top), "BOTTOMSTORY", E2kText.Quote(bottom) };
         var head = new List<string> { table.StartsWith(AutoWindTable, StringComparison.OrdinalIgnoreCase) ? "WIND" : "SEISMIC", E2kText.Quote(pattern) };

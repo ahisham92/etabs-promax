@@ -17,9 +17,10 @@ public static partial class EdbSave
     {
         // A story's colour from its Story Definitions row (EdbEdits.SetStoryColour).
         foreach (var row in now.DefinitionTables?.GetValueOrDefault(StoryGridOptions.StoryTable) ?? [])
-            if (row.GetValueOrDefault("Story") is { Length: > 0 } story && EdbEdits.ColourNumber(row.GetValueOrDefault("Color")) is { } colour && was.Stories.Any(w => w.Name == story))
+            if (row.GetValueOrDefault("Story") is { Length: > 0 } story && EdbEdits.ColourNumber(row.GetValueOrDefault("Color")) is { } colour && now.Stories.Any(w => w.Name == story))
                 Do($"story {story}: colour {row["Color"]}", e => e.SetStoryColour(story, colour));
-        var pairs = now.Stories.Select(st => (Now: st, Was: was.Stories.FirstOrDefault(w => w.Name == st.Name))).Where(p => p.Was is not null).ToList();
+        // A story added in the same save is neither yet (U7 of 2026-12-31: Story5 put on tower T2, a master story).
+        var pairs = now.Stories.Select(st => (Now: st, Was: was.Stories.FirstOrDefault(w => w.Name == st.Name) ?? new Story { Name = st.Name })).ToList();
         foreach (var (st, ws) in pairs)
             if (StoryGridOptions.IsMaster(ws!) != StoryGridOptions.IsMaster(st))
             {
@@ -46,7 +47,7 @@ public static partial class EdbSave
     /// whether the Engine keeps it in a Story Definitions row or the line had it.</summary>
     static void SpliceWords(StructuralModel m)
     {
-        foreach (var s in m.Stories.Skip(1)) StoryGridOptions.SpliceToLine(m, s);
+        foreach (var s in m.AboveBase) StoryGridOptions.SpliceToLine(m, s);
     }
 
     /// <summary>The Story Definitions rows whose colour changed to one the file cannot hold, named story by story; null

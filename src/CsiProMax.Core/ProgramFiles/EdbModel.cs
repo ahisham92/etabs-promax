@@ -39,6 +39,7 @@ public static partial class EdbModel
         model.LoneJointsForText = writer.LoneJoints.Count > 0 ? writer.LoneJoints : null;
         writer.PutDefinitionWords(model);
         writer.PutTextChanges(model);
+        writer.PutViewColours(model);
         if (loneJoints) writer.PutLoneJoints(model);
         return model;
     }
@@ -51,7 +52,7 @@ public static partial class EdbModel
     {
         foreach (var lone in file.PointAssigns)
         {
-            if (model.PointAssigns.Exists(a => a.Point == lone.Point && a.Story == lone.Story) || file.Points.Find(p => p.Name == lone.Point) is not { } place) continue;
+            if (model.PointOn(lone.Point, lone.Story) is not null || file.Points.Find(p => p.Name == lone.Point) is not { } place) continue;
             if (!model.Points.Exists(p => p.Name == lone.Point)) model.Points.Add(place);
             model.PointAssigns.Add(lone);
         }
@@ -320,12 +321,12 @@ public static partial class EdbModel
             }
         }
 
-        /// <summary>What the towers have beside their names: the colour, and the name they have in this file.</summary>
+        /// <summary>What the towers have beside their names: the colour, the notes and the name they have in this file.</summary>
         internal void PutTowers(StructuralModel model)
         {
             foreach (var t in Towers())
                 if (model.Towers?.Find(x => x.Name == t.Items![TowerRecords.TowerName].Text) is { } tower)
-                    (tower.InFile, tower.Color) = (tower.Name, $"{t.Items![TowerRecords.TowerColour].Number & 0xFF},{t.Items[TowerRecords.TowerColour].Number >> 8 & 0xFF},{t.Items[TowerRecords.TowerColour].Number >> 16 & 0xFF}");
+                    (tower.InFile, tower.Notes, tower.Color) = (tower.Name, t.Items![TowerRecords.TowerNotes].Text is { Length: > 0 } note ? note : null, $"{t.Items![TowerRecords.TowerColour].Number & 0xFF},{t.Items[TowerRecords.TowerColour].Number >> 8 & 0xFF},{t.Items[TowerRecords.TowerColour].Number >> 16 & 0xFF}");
         }
 
         /// <summary>The stories, top first, one tower after the other (TowerRecords). A story's similar-to is its 1-based place in

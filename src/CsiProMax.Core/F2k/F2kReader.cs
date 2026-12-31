@@ -313,7 +313,7 @@ public static class F2kReader
         {
             var (joint, pattern) = (S(r, "UniqueName", S(r, "Unique Name")), S(r, "Load Pattern"));
             if (m.PointLoads.Find(l => l.Object == joint && l.Pattern == pattern) is not { } load) continue;
-            if (m.PointAssigns.Find(x => x.Point == joint && x.Story == load.Story) is not { } at) m.PointAssigns.Add(at = new PointAssign { Point = joint, Story = load.Story });
+            if (m.PointOn(joint, load.Story) is not { } at) m.PointAssigns.Add(at = new PointAssign { Point = joint, Story = load.Story });
             at.Tables ??= new(StringComparer.OrdinalIgnoreCase);
             if (!at.Tables.TryGetValue(AssignTables.JointForceSize, out var sizes)) at.Tables[AssignTables.JointForceSize] = sizes = [];
             sizes.Add(new() { ["LoadPattern"] = pattern, ["XDim"] = N(D(r, "X Dimension")), ["YDim"] = N(D(r, "Y Dimension")) });

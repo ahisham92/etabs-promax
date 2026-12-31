@@ -13,7 +13,7 @@ public static class TowerRecords
 {
     internal const int FirstTower = 33, SystemCount = 34, Systems = 35, OtherTowers = 48;
     const int GroupTower = 0, GroupSystemCount = 1, GroupSystems = 2;
-    internal const int TowerName = 1, TowerColour = 3, GuideCount = 6, GuideListLength = 7, Guides = 8, StoryCount = 9, StoryList = 10;
+    internal const int TowerName = 1, TowerColour = 3, TowerNotes = 4, GuideCount = 6, GuideListLength = 7, Guides = 8, StoryCount = 9, StoryList = 10;
     const int StorySimilar = 2;
 
     /// <summary>The records that say their tower right after their story, and right before it.</summary>
@@ -29,6 +29,18 @@ public static class TowerRecords
         : [f[Systems], .. (f.ElementAtOrDefault(OtherTowers)?.Items ?? []).Where(g => g.Kind == Kind.Group).Select(g => g.Items![GroupSystems])];
 
     /// <summary>A tower's stories, top first and its base last, without the empty one an older version can leave below it.</summary>
+    /// <summary>Takes out the guide a cutting plane drawn on the levels leaves among a tower's own (T4; ETABS drops it itself at the
+    /// next change of the towers, T6 and T7). Its place in the list is empty then.</summary>
+    internal static void DropCuttingPlane(Value tower)
+    {
+        var t = tower.Items!;
+        if (t[Guides].Items is not { Count: > 1 } guides || guides.FindIndex(g => g.Class == "Guide" && g.Items![0].Text == "Cutting Plane") is not (>= 0 and var at)) return;
+        guides.RemoveAt(at);
+        t[GuideCount].Number--;
+        if (guides[^1].Class is not null) guides.Add(new Value { Kind = guides[0].Kind });
+        t[GuideListLength].Number = guides.Count;
+    }
+
     internal static List<Value> StoriesOf(Value tower)
     {
         var all = tower.Items![StoryList].Items ?? [];

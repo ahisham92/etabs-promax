@@ -224,6 +224,7 @@ public sealed partial class EdbEdits
         var t = tower.Items!;
         var (levelsBefore, topBefore, levelTextsBefore) = (t[6].Number, stories[0].Field("Elevation")!.Double, stories.Count);
         var levelTexts = LevelTextsOf(levelTextsBefore, $"story {name} added");
+        TowerRecords.DropCuttingPlane(tower);
         var under = stories[k];
         var underName = under.Field("Name")!.Text;
         var guides = t[8].Items ?? throw NoTemplate("the tower's level guides");
@@ -453,6 +454,7 @@ public sealed partial class EdbEdits
         var t = tower.Items!;
         var (levelsBefore, topBefore, levelTextsBefore) = (t[6].Number, stories[0].Field("Elevation")!.Double, stories.Count);
         var levelTexts = LevelTextsOf(levelTextsBefore, $"story {name} deleted");
+        TowerRecords.DropCuttingPlane(tower);
         var guides = t[8].Items ?? throw NoTemplate("the tower's level guides");
         var guide = guides.FirstOrDefault(g => g.Class == "Guide" && g.Field("Name")?.Text == name) ?? throw NoTemplate($"the level guide of {name}");
         var joints = List(ObjectsSection, JointList, "joints");

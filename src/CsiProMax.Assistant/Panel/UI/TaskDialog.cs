@@ -57,6 +57,9 @@ public sealed class TaskDialog(string title)
         var ui = CsiProMax.App.Ui;
         if (ui is not null && !ui.CheckAccess()) return ui.Invoke(Show);
 
+        // The crash test has nobody to click: what the box says is written down, and the default answer is taken.
+        if (CsiProMax.Host.CrashTest.On) { CsiProMax.Host.CrashTest.Say("box: " + MainInstruction + " " + MainContent); return DefaultButton; }
+
         var result = AllowCancellation ? TaskDialogResult.Cancel : TaskDialogResult.None;
         var window = new Window
         {

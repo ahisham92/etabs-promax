@@ -176,7 +176,7 @@ public static class ModelEdit
             line = new LineObject { Label = NextName(m.Lines.Select(l => l.Label), prefix), Kind = kind, PointI = i.Name, PointJ = j.Name, StoriesBelowI = below };
             m.Lines.Add(line);
         }
-        var assign = m.LineAssigns.Find(a => a.Label == line.Label && a.Story == story);
+        var assign = m.LineOn(line.Label, story);
         if (assign is null)
         {
             m.LineAssigns.Add(assign = new LineAssign { Label = line.Label, Story = story, Extra = [LineAssignDefaults(kind, m.Units)] });
@@ -282,7 +282,8 @@ public static class ModelEdit
     /// one on a single level too (bracing in a floor's plane).</summary>
     public static LineAssign AddFrame(this StructuralModel m, Xyz a, Xyz b, string section, bool brace = false)
     {
-        int la = m.LevelOf(a.Z), lb = m.LevelOf(b.Z);
+        var at = m.LevelsOf([a.Z, b.Z]);
+        int la = at[0], lb = at[1];
         var plan = Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
         if (la == lb && plan <= Tolerance) throw new ArgumentException("A frame needs two different ends.");
         if (brace && plan <= Tolerance) throw new ArgumentException("A brace's two ends are apart in plan (one above the other is a column).");
@@ -300,7 +301,7 @@ public static class ModelEdit
     /// an upright wall takes <paramref name="wallSection"/> when one is given. One object however many stories it spans.</summary>
     public static AreaAssign AddArea(this StructuralModel m, IReadOnlyList<Xyz> corners, string section, string? diaphragm = null, string? wallSection = null)
     {
-        var levels = corners.Select(c => m.LevelOf(c.Z)).ToList();
+        var levels = m.LevelsOf(corners.Select(c => c.Z).ToList());
         var plane = new WorkPlane { Points = WorkPlanes.FromCorners(corners) }; // three or more, not on one line, flat
         for (var k = 0; k < corners.Count; k++)
             for (var l = k + 1; l < corners.Count; l++)
@@ -327,7 +328,7 @@ public static class ModelEdit
             area = new AreaObject { Label = NextName(m.Areas.Select(a => a.Label), prefix), Kind = kind, PointNames = names, StoriesBelow = below };
             m.Areas.Add(area);
         }
-        var assign = m.AreaAssigns.Find(a => a.Label == area.Label && a.Story == story);
+        var assign = m.AreaOn(area.Label, story);
         if (assign is null)
         {
             m.AreaAssigns.Add(assign = new AreaAssign { Label = area.Label, Story = story, Extra = [AreaAssignDefaults(kind, m.Target)] });
@@ -346,7 +347,7 @@ public static class ModelEdit
     {
         m.RequireStory(story, 0);
         var point = m.PointAt(x, y);
-        var assign = m.PointAssigns.Find(a => a.Point == point.Name && a.Story == story);
+        var assign = m.PointOn(point.Name, story);
         if (assign is null) m.PointAssigns.Add(assign = new PointAssign { Point = point.Name, Story = story });
         assign.Restraint = fixedSupport ? "UX UY UZ RX RY RZ" : "UX UY UZ";
         return assign;
@@ -414,14 +415,15 @@ public static class ModelEdit
     {
         var index = m.StoryIndex(story);
         if (index < 0) throw new ArgumentException($"There is no story named '{story}'. Stories: {string.Join(", ", m.Stories.Select(s => s.Name))}.");
-        if (index < levelsBelowNeeded) throw new ArgumentException($"'{story}' is the base level: nothing can hang below it.");
+        if (index - m.BaseOf(index) < levelsBelowNeeded) throw new ArgumentException($"'{story}' is the base level: nothing can hang below it.");
     }
 
-    /// <summary>The story whose level is at elevation z (to 1e-4 of the model's length unit).</summary>
-    private static int LevelOf(this StructuralModel m, double z)
+    /// <summary>The stories whose levels are at these elevations (to 1e-4 of the model's length unit), all of one tower.</summary>
+    private static int[] LevelsOf(this StructuralModel m, IReadOnlyList<double> heights)
     {
-        for (var i = 0; i < m.Stories.Count; i++)
-            if (Math.Abs(m.Elevation(i) - z) <= 1e-4) return i;
+        if (m.LevelsAt(heights, 1e-4) is { } at) return at;
+        if (heights.Where(h => m.LevelsAt([h], 1e-4) is null).Select(h => (double?)h).FirstOrDefault() is not { } z)
+            throw new ArgumentException("The member's joints are on levels of different towers: its ends are in one tower.");
         string N(double v) => v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
         throw new ArgumentException($"Elevation {N(z)} is not a story level: members join at story levels. The levels are: {string.Join(", ", m.Stories.Select((s, i) => $"{s.Name} {N(m.Elevation(i))}"))}.");
     }

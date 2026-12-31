@@ -187,10 +187,10 @@ public static class ModelTables
         switch (table)
         {
             case Base:
-                rows.Add([m.Stories[0].Name, N(m.Stories[0].Elevation)]);
+                for (var i = m.Stories.Count - 1; i >= 0; i--) if (m.IsBase(i)) rows.Add([m.Stories[i].Name, N(m.Stories[i].Elevation)]);
                 break;
             case Stories:
-                for (var i = m.Stories.Count - 1; i >= 1; i--) rows.Add([m.Stories[i].Name, N(m.Stories[i].Height), N(m.Elevation(i))]);
+                for (var i = m.Stories.Count - 1; i >= 1; i--) if (!m.IsBase(i)) rows.Add([m.Stories[i].Name, N(m.Stories[i].Height), N(m.Elevation(i))]);
                 break;
             case Grids:
                 foreach (var g in m.Grids)
@@ -445,6 +445,16 @@ public static class ModelTables
         return m.Stories[i].Name;
     }
 
+    /// <summary>With several towers the levels come back from a workbook only as they are: Edit Towers, Stories and Grid Systems changes them.</summary>
+    private static bool SameLevels(StructuralModel m, List<(int Row, Func<string, string> Text, Func<string, double?> Number)> rows, Reader r)
+    {
+        if (!Towers.Several(m)) return false;
+        var now = Rows(m, r.Name);
+        var (name, value) = r.Name == Base ? ("BSName", "BSElev") : ("Story", "Height");
+        if (rows.Count == now.Count && rows.Zip(now).All(p => p.First.Text(name) == p.Second[0] && p.First.Number(value) is { } v && N(v) == p.Second[1])) return true;
+        throw new ArgumentException($"{r.Name}: the model has several towers; their stories are changed in Edit Towers, Stories and Grid Systems, not from a workbook.");
+    }
+
     private static int Apply(StructuralModel m, Reader r, List<string> notes, List<(string Kind, string Name, string Table)> pending)
     {
         var rows = r.Rows().ToList();
@@ -452,7 +462,7 @@ public static class ModelTables
         {
             case Base:
             {
-                if (rows.Count == 0) return 0;
+                if (rows.Count == 0 || SameLevels(m, rows, r)) return 0;
                 var (row, text, number) = rows[0];
                 var name = r.Need(row, text, "BSName");
                 if (m.Stories.Skip(1).Any(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException($"{r.Name}: '{name}' is also a story's name.");
@@ -465,6 +475,7 @@ public static class ModelTables
             }
             case Stories:
             {
+                if (SameLevels(m, rows, r)) return 0;
                 var list = rows.Select(x => (x.Row, Name: r.Need(x.Row, x.Text, "Story"), Height: r.NeedNumber(x.Row, x.Number, "Height"))).ToList();
                 if (list.Count == 0) throw new ArgumentException($"{r.Name}: a model needs one story above the base at least.");
                 Unique(r.Name, list.Select(x => (x.Row, x.Name.ToUpperInvariant())), "the story");
@@ -757,7 +768,7 @@ public static class ModelTables
                     var line = m.Line(x.Label) ?? throw new ArgumentException($"{r.Name}, row {x.Row}: there is no frame '{x.Label}' in {Frames}.");
                     if (x.Section.Length > 0 && !x.Section.Equals("None", StringComparison.OrdinalIgnoreCase) && !m.FrameSections.Exists(s => s.Name == x.Section)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no frame section '{x.Section}'.");
                     if (m.StoryIndex(x.Story) < line.StoriesBelowI) throw new ArgumentException($"{r.Name}, row {x.Row}: {x.Label} hangs {line.StoriesBelowI} story below {x.Story}, under the base.");
-                    var a = m.LineAssigns.Find(y => y.Label == x.Label && y.Story == x.Story) ?? new LineAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.LineAssignDefaults(line.Kind, m.Units)] };
+                    var a = m.LineOn(x.Label, x.Story) ?? new LineAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.LineAssignDefaults(line.Kind, m.Units)] };
                     a.Section = x.Section.Length > 0 ? x.Section : null;
                     assigns.Add(a);
                 }
@@ -780,7 +791,7 @@ public static class ModelTables
                     // recount on Ahmed's run copy, 2026-12-21: row 1436 refused the whole import).
                     if (x.Section.Length > 0 && x.Section != "None" && !m.ShellSections.Exists(s => s.Name == x.Section)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no slab or wall section '{x.Section}'.");
                     if (m.StoryIndex(x.Story) < area.StoriesBelow.DefaultIfEmpty(0).Max()) throw new ArgumentException($"{r.Name}, row {x.Row}: {x.Label} reaches below the base from {x.Story}.");
-                    var a = m.AreaAssigns.Find(y => y.Label == x.Label && y.Story == x.Story) ?? new AreaAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.AreaAssignDefaults(area.Kind)] };
+                    var a = m.AreaOn(x.Label, x.Story) ?? new AreaAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.AreaAssignDefaults(area.Kind)] };
                     a.Section = x.Section.Length > 0 ? x.Section : null;
                     if (r.Has("Diaphragm"))
                     {
@@ -803,7 +814,7 @@ public static class ModelTables
                 foreach (var x in list)
                 {
                     if (m.Point(x.Label) is null) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no point '{x.Label}'.");
-                    var a = m.PointAssigns.Find(y => y.Point == x.Label && y.Story == x.Story);
+                    var a = m.PointOn(x.Label, x.Story);
                     if (a is null) m.PointAssigns.Add(a = new PointAssign { Point = x.Label, Story = x.Story });
                     a.Restraint = x.Dofs.Count > 0 ? string.Join(" ", x.Dofs) : null;
                 }
@@ -819,12 +830,12 @@ public static class ModelTables
                 foreach (var x in list)
                 {
                     if (!m.LoadPatterns.Exists(p => p.Name == x.Pattern)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no load pattern '{x.Pattern}'.");
-                    var exists = frame ? m.LineAssigns.Exists(a => a.Label == x.Label && a.Story == x.Story) : m.AreaAssigns.Exists(a => a.Label == x.Label && a.Story == x.Story);
+                    var exists = frame ? m.LineOn(x.Label, x.Story) is not null : m.AreaOn(x.Label, x.Story) is not null;
                     if (!dirs.Contains(x.Dir.ToUpperInvariant())) throw new ArgumentException($"{r.Name}, row {x.Row}: Dir is one of {string.Join(", ", dirs)}.");
                     // A load on an object removed in the same workbook goes with it, as in SAP2000.
                     if (!exists) notes.Add($"{r.Name}, row {x.Row}: there is no {(frame ? "frame" : "area")} {x.Label} on {x.Story}, so this load was left out.");
                 }
-                list.RemoveAll(x => frame ? !m.LineAssigns.Exists(a => a.Label == x.Label && a.Story == x.Story) : !m.AreaAssigns.Exists(a => a.Label == x.Label && a.Story == x.Story));
+                list.RemoveAll(x => frame ? m.LineOn(x.Label, x.Story) is null : m.AreaOn(x.Label, x.Story) is null);
                 List<string> Tokens((int Row, string Story, string Label, string Pattern, string Dir, double Value) x) =>
                     ["TYPE", "\"UNIFF\"", "DIR", E2kText.Quote(x.Dir.ToUpperInvariant()), "LC", E2kText.Quote(x.Pattern), "FVAL", E2kText.Number(x.Value)];
                 // A row the workbook gives back as it was written keeps the load's own tokens (a value read from a model

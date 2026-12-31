@@ -130,7 +130,7 @@ public sealed partial class EdbEdits
 /// <summary>Whole towers put into the file, renamed or taken out, on its records as the file has them (each tower's stories counted
 /// from its own top): what ETABS 23.2 changed between T0 and T1 (allowed), T1 and T2 (a tower added), T4 and T5 (renamed), T5 and T6
 /// (deleted) and T4 and T7B (not allowed any more).</summary>
-static class TowerEdits
+static partial class TowerEdits
 {
     /// <summary>A new tower's story: top first, the base last.</summary>
     internal sealed record Level(string Name, double Height, double Elevation, bool Master, int Similar);
@@ -160,6 +160,9 @@ static class TowerEdits
         foreach (var g in GuidesOf(tower)) if (g.Items![0].Text.StartsWith(from + "-", StringComparison.Ordinal)) EdbEdits.SetText(g.Items[0], to + g.Items[0].Text[from.Length..]);
         EdbEdits.SetText(tower.Items![TowerRecords.TowerName], to);
     }
+
+    /// <summary>The tower's notes, the text after its colour (U8 of 2026-12-31: "Tower two note").</summary>
+    internal static void Notes(ProgramModel model, string name, string? notes) => EdbEdits.SetText(Tower(model, name).Record.Items![TowerRecords.TowerNotes], notes ?? "");
 
     internal static void Colour(ProgramModel model, string name, int colour) => Tower(model, name).Record.Items![TowerRecords.TowerColour].Number = colour;
 
@@ -192,6 +195,8 @@ static class TowerEdits
         EdbEdits.SetText(t[0], Guid.NewGuid().ToString("D"));
         EdbEdits.SetText(t[TowerRecords.TowerName], name);
         t[TowerRecords.TowerColour].Number = colour;
+        EdbEdits.SetText(t[TowerRecords.TowerNotes], "");
+        TowerRecords.DropCuttingPlane(tower);
         var stories = TowerRecords.StoriesOf(tower);
         if (stories.Count == 0 || !stories.All(s => s.Class == "Story" && s.Format == 3)) throw new InvalidDataException("Not changed without the program: a tower added beside one whose stories are not of format 3.");
         var guide = GuidesOf(tower).First();
@@ -256,8 +261,8 @@ static class TowerEdits
     }
 
     /// <summary>The colours ETABS gives stories one after the other, from the top down (T2: red and magenta in T1, then yellow, gray,
-    /// blue and green in T2).</summary>
-    static readonly int[] StoryColours = [0x0000FF, 0xFF00FF, 0x00FFFF, 0x808080, 0xFF0000, 0x00FF00, 0xFFFF00];
+    /// blue and green in T2, red and magenta again in T3 of U6).</summary>
+    static readonly int[] StoryColours = [0x0000FF, 0xFF00FF, 0x00FFFF, 0x808080, 0xFF0000, 0x00FF00];
 
     static void EmptyGrid(Value grid, string name, double? bubble)
     {

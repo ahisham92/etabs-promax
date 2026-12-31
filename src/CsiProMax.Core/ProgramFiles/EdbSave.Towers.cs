@@ -9,24 +9,29 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public static partial class EdbSave
 {
+    /// <summary>On while the ordinary save goes through what the towers' own steps left it.</summary>
+    [ThreadStatic] static bool towersDone;
+
     static Result? SaveTowers(ProgramFile file, string source, StructuralModel before, StructuralModel target, string output, byte[]? shapes)
     {
         if (!file.Program.StartsWith("ETABS", StringComparison.Ordinal)) return null; // ETABS itself
-        if (before.Towers is null && target.Towers is null) return null;
+        if (towersDone || before.Towers is null && target.Towers is null) return null;
         EdbModel.MakeWriter(file).PutTowers(before);
         var had = before.Towers?.Select(t => t.Name).ToList() ?? [];
         var now = target.Towers?.Select(t => t.Name).ToList() ?? [];
         var colours = (target.Towers ?? []).Where(t => t.Color is { Length: > 0 } && before.Towers?.Find(b => b.Name == (had.Contains(t.Name) ? t.Name : t.InFile)) is { } b && TowerColour(b.Color) != TowerColour(t.Color) && TowerColour(t.Color) is not null).ToList();
-        if (had.SequenceEqual(now) && colours.Count == 0) return null;
-        if (target.Towers?.Find(t => t.Notes is { Length: > 0 }) is { } noted) return new Result(false, [], [$"the notes of tower {noted.Name} are not written into the .EDB by the Engine yet"]);
+        var notes = (target.Towers ?? []).Where(t => (t.Notes ?? "") != (before.Towers?.Find(b => b.Name == (had.Contains(t.Name) ? t.Name : t.InFile))?.Notes ?? "")).ToList();
+        if (had.SequenceEqual(now) && colours.Count == 0 && notes.Count == 0 && !Towers.Several(before)) return null;
 
         var edits = new List<string>();
         var first = Clone(before); // what the file says after the names and the new towers
+        var filed = before.Stories.Select(s => s.Name).Zip(first.Stories).ToDictionary(x => x.Second, x => x.First); // each story's name in the file
         Action<ProgramModel> Do = m => { };
         void Step(string what, Action<StructuralModel> model, Action<ProgramModel> records) { edits.Add(what); model(first); var so = Do; Do = m => { so(m); records(m); }; }
 
         var end = Clone(target); // what the ordinary save is given: the deleted towers still there, with nothing on them
         var goes = new List<string>();
+        List<(string Tower, List<(bool Area, string Label, string Story)> Of, List<string> Frames, List<string> Areas)> assigned = [];
         try
         {
             if (before.Towers is null) Step("allow multiple towers", Towers.Allow, m => TowerEdits.Allow(m, true));
@@ -51,7 +56,24 @@ public static partial class EdbSave
                 Step($"add tower {t.Name}, {levels.Count - 1} stories", m => Towers.AddAs(m, end, t.Name), m => TowerEdits.Add(m, t.Name, levels, system.Name, bubble, TowerColour(t.Color) ?? 0xFF0000));
             }
             foreach (var t in colours) Step($"tower {t.Name}: colour {t.Color}", _ => { }, m => TowerEdits.Colour(m, t.Name, TowerColour(t.Color)!.Value));
+            foreach (var t in notes) Step($"tower {t.Name}: notes", _ => { }, m => TowerEdits.Notes(m, t.Name, t.Notes));
+            assigned = Assigned(file, first, end, filed);
+            foreach (var (tower, of, frames, areas) in assigned)
+            {
+                Dictionary<(bool Area, string Label, string Story), string> labels = [];
+                List<PlanPoint> points = [];
+                Step($"{of.Count} object{(of.Count == 1 ? "" : "s")} assigned to tower {tower}{(areas.Count > 0 ? NotProvenMark : "")}", m => { labels = Towers.AssignNamed(m, of, tower); points = [.. m.Points]; },
+                    m => TowerEdits.Assign(m, Named(false, frames), Named(true, areas), points, tower));
+                Dictionary<string, string> Named(bool area, List<string> unique) => of.Where(x => x.Area == area).Zip(unique).ToDictionary(x => x.Second, x => labels[x.First]);
+            }
             goes = first.Towers!.Select(t => t.Name).Where(n => !end.Towers!.Exists(t => t.Name == n)).ToList();
+            if (goes.Count > 0)
+            {
+                var asFiled = ProgramModel.Open(file, null, towersAsFiled: true);
+                foreach (var gone in goes)
+                    if (filed.FirstOrDefault(x => x.Key.Tower == gone).Value is { } story && before.Stories.Find(s => s.Name == story)?.Tower is { } old && TowerEdits.Lends(asFiled, old))
+                        Step($"tower {gone}'s joints under other towers' objects given to those towers{NotProvenMark}", m => Towers.GiveJoints(m, gone), m => TowerEdits.GiveJoints(m, gone));
+            }
             foreach (var gone in goes) Towers.PutBack(end, first, gone);
             if (!first.Towers!.Select(t => t.Name).SequenceEqual(end.Towers!.Select(t => t.Name))) return new Result(false, edits, ["the towers in another order than the file has them"]);
         }
@@ -71,7 +93,7 @@ public static partial class EdbSave
             catch (Exception e) when (e is InvalidDataException or InvalidOperationException or NotSupportedException) { return (null, e.Message); }
         }
 
-        var start = file;
+        if (edits.Count == 0 && goes.Count == 0 && target.Towers is not null) return null;
         byte[]? done = null;
         var folder = Path.GetTempPath();
         string named = Path.Combine(folder, "cpm-towers-" + Guid.NewGuid().ToString("N") + Path.GetExtension(source)), rest = named + ".out";
@@ -83,7 +105,9 @@ public static partial class EdbSave
                 if (bytes is null) return new Result(false, edits, [no!]);
                 File.WriteAllBytes(named, done = bytes);
             }
-            var through = Save(done is null ? source : named, end, rest, shapes);
+            Result through;
+            towersDone = true;
+            try { through = Save(done is null ? source : named, end, rest, shapes); } finally { towersDone = false; }
             if (through.Refused.Count > 0) return through with { Edits = [.. edits, .. through.Edits] };
             if (through.Written) done = File.ReadAllBytes(rest);
             var last = target.Towers is null;
@@ -108,6 +132,65 @@ public static partial class EdbSave
             return through with { Written = true, Edits = [.. edits, .. through.Edits.Where(e => !edits.Contains(e))], Saved = saved };
         }
         finally { File.Delete(named); File.Delete(rest); }
+    }
+
+    /// <summary>The objects Assign > Assign Objects to Tower took from one of the file's towers to another: gone from their story, and
+    /// there again in the other tower at the same place with the same property, under the name the Engine's own step gives them. An
+    /// object changed in another way as well is deleted and drawn again by the ordinary save.</summary>
+    static List<(string Tower, List<(bool Area, string Label, string Story)> Of, List<string> Frames, List<string> Areas)> Assigned(ProgramFile file, StructuralModel first, StructuralModel end, Dictionary<Story, string> filed)
+    {
+        var found = new List<(string, List<(bool, string, string)>, List<string>, List<string>)>();
+        if (!Towers.Several(first)) return found;
+        static string? Tower(StructuralModel m, string story) => m.Stories[m.StoryIndex(story)].Tower;
+        static Dictionary<(string, string), string> Places(StructuralModel m, bool area)
+        {
+            var points = m.Points.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
+            string At(string point, int story) => points.TryGetValue(point, out var p) && story >= 0 ? FormattableString.Invariant($"{Math.Round(p.X, 4)},{Math.Round(p.Y, 4)},{Math.Round(m.Elevation(story) - p.Below, 4)}") : "?";
+            var places = new Dictionary<(string, string), string>();
+            if (!area)
+            {
+                var lines = m.Lines.GroupBy(l => l.Label).ToDictionary(g => g.Key, g => g.First());
+                foreach (var a in m.LineAssigns) if (lines.TryGetValue(a.Label, out var l) && m.StoryIndex(a.Story) is >= 0 and var s) places[(a.Label, a.Story)] = $"{l.Kind} {a.Section} {At(l.PointI, s - l.StoriesBelowI)} {At(l.PointJ, s)}";
+                return places;
+            }
+            var areas = m.Areas.GroupBy(l => l.Label).ToDictionary(g => g.Key, g => g.First());
+            foreach (var a in m.AreaAssigns) if (areas.TryGetValue(a.Label, out var x) && m.StoryIndex(a.Story) is >= 0 and var s) places[(a.Label, a.Story)] = $"{x.Kind} {a.Section} " + string.Join(" ", x.PointNames.Select((p, c) => At(p, s - x.StoriesBelow.ElementAtOrDefault(c))));
+            return places;
+        }
+        var going = new List<(string Tower, bool Area, string Label, string Story)>();
+        foreach (var area in new[] { false, true })
+        {
+            var (a, b) = (Places(first, area), Places(end, area));
+            var fresh = b.Where(x => !a.ContainsKey(x.Key)).GroupBy(x => x.Value).ToDictionary(g => g.Key, g => g.Select(x => x.Key).ToList());
+            foreach (var (key, place) in a)
+                if (!b.ContainsKey(key) && end.Towers!.Exists(w => w.Name == Tower(first, key.Item2)) && fresh.TryGetValue(place, out var to) && to.FindIndex(t => Tower(end, t.Item2) != Tower(first, key.Item2) && first.Towers!.Exists(w => w.Name == Tower(end, t.Item2))) is >= 0 and var i)
+                {
+                    going.Add((Tower(end, to[i].Item2)!, area, key.Item1, key.Item2));
+                    to.RemoveAt(i);
+                }
+        }
+        if (going.Count == 0) return found;
+        var names = EdbModel.E2kWithNames(file).Names;
+        var story = first.Stories.Where(filed.ContainsKey).ToDictionary(s => s.Name, s => filed[s]);
+        var trial = Clone(first);
+        foreach (var g in going.GroupBy(x => x.Tower))
+        {
+            var of = g.Select(x => (x.Area, x.Label, x.Story)).ToList();
+            List<string> Unique(bool area) => of.Where(x => x.Area == area).Select(x => (area ? names.Areas : names.Frames).GetValueOrDefault((x.Label, story.GetValueOrDefault(x.Story, "")), "")).ToList();
+            var (frames, areas) = (Unique(false), Unique(true));
+            if (frames.Contains("") || areas.Contains("")) return [];
+            try { Towers.Assign(trial, of, g.Key); } catch (ArgumentException) { return []; }
+            found.Add((g.Key, of, frames, areas));
+        }
+        // Every point and object under the name and at the place the Engine's model has it.
+        if (trial.Points.Exists(p => first.Point(p.Name) is null && (end.Point(p.Name) is not { } q || Math.Abs(q.X - p.X) + Math.Abs(q.Y - p.Y) + Math.Abs(q.Below - p.Below) > 1e-6))) return [];
+        foreach (var area in new[] { false, true })
+        {
+            var (a, b) = (Places(trial, area), Places(end, area));
+            var was = Places(first, area);
+            if (a.Any(x => !was.ContainsKey(x.Key) && b.GetValueOrDefault(x.Key) != x.Value)) return [];
+        }
+        return found;
     }
 
     static StructuralModel Clone(StructuralModel m) => ModelFile.FromJson(ModelFile.ToJson(m));

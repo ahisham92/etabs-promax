@@ -43,6 +43,9 @@ public sealed class StructuralModel
     public List<LinkObject>? Links { get; set; }
     /// <summary>Curved beams and floor edges ($ LINE CURVE DATA, $ AREA CURVE DATA); null when every one is straight.</summary>
     public List<CurveData>? Curves { get; set; }
+    /// <summary>The tendons' support points as the program's own text gave them ($ TENDON SUPPORT POINTS), each with what it is (a column, a wall, the user's own);
+    /// null when there were none. A tendon still as it was read gets them back (SlabDefs.ForEtabs).</summary>
+    public List<string>? TendonSupportPoints { get; set; }
     /// <summary>Shells meshed by the user (AREAUSERMESH lines under each area's assignment); null when there are none.</summary>
     public List<UserMesh>? UserMeshes { get; set; }
     /// <summary>Reference points and planes (REFERENCEPOINT, REFERENCEPLANE in $ GRIDS); null when there are none.</summary>
@@ -91,6 +94,8 @@ public sealed class StructuralModel
     [System.Text.Json.Serialization.JsonIgnore] public List<(string Point, string Place, string Assign)>? LoneJointsForText { get; set; }
     /// <summary>Words of the .EDB's definitions that only an exported .e2k takes (EdbModel.DefinitionWords): notes and a steel I's fillet. The Engine's own model does not follow them, so a save never compares them.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public List<(string Kind, string Name, string Word, string Value)>? WordsOfDefinitions { get; set; }
+    /// <summary>The colours of the file's definitions and of its three devices (EdbModel.ViewColours), for View by Colors of. Never compared by a save.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public ViewColours.OfFile? ColoursOfFile { get; set; }
     /// <summary>Automatic loads of the .EDB in words no text of ETABS's has shown: named when a .e2k is exported.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public List<string>? AutoLoadsLeftOut { get; set; }
     /// <summary>What ETABS's text says of the .EDB's links, sections, materials and load cases besides the Engine's own lines (EdbModel.TextLines), for an exported .e2k only, 2026-12-31.</summary>
@@ -116,7 +121,7 @@ public sealed class StructuralModel
     /// <summary>Lines this version doesn't understand inside sections it does, by section heading, as read.</summary>
     public Dictionary<string, List<string>> UnparsedLines { get; set; } = [];
 
-    [JsonIgnore] public Story Base => Stories[0];
+    [JsonIgnore] public Story Base => Stories[BaseOf(Stories.Count - 1)];
 
     public int StoryIndex(string name) => Stories.FindIndex(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
 
@@ -142,9 +147,37 @@ public sealed class StructuralModel
     /// <summary>The stories above a base: every level that has a height, in every tower.</summary>
     [JsonIgnore] public IEnumerable<Story> AboveBase => Stories.Where((_, i) => !IsBase(i));
 
-    public PlanPoint? Point(string name) => Points.Find(p => p.Name == name);
-    public LineObject? Line(string label) => Lines.Find(l => l.Label == label);
-    public AreaObject? Area(string label) => Areas.Find(a => a.Label == label);
+    /// <summary>The tower what is drawn by its place alone goes into (Tower in Properties of Object); null is Auto. Of this session, not of the model.</summary>
+    [JsonIgnore] public string? DrawTower { get; set; }
+
+    /// <summary>The levels a height is looked up in, lowest first: the model's, or with several towers those of the tower of
+    /// <paramref name="story"/>, else of the one drawn in, else of each tower in turn, the first tower first.</summary>
+    public IEnumerable<int> Levels(string? story = null)
+    {
+        if (Towers is not { Count: > 1 } towers) return Enumerable.Range(0, Stories.Count);
+        var own = story is not null && StoryIndex(story) is >= 0 and var i ? Stories[i].Tower : DrawTower;
+        return (own is not null ? [own] : towers.Select(t => t.Name)).SelectMany(t => Enumerable.Range(0, Stories.Count).Where(k => Stories[k].Tower == t));
+    }
+
+    /// <summary>The level at each height, all in one tower (<see cref="Levels"/>), or null when no tower has them all.</summary>
+    public int[]? LevelsAt(IReadOnlyList<double> heights, double tolerance, string? story = null) =>
+        Levels(story).GroupBy(i => Stories[i].Tower).Select(own => heights.Select(z => own.FirstOrDefault(i => Math.Abs(Elevation(i) - z) <= tolerance, -1)).ToArray()).FirstOrDefault(at => at.All(i => i >= 0));
+
+    private readonly NameIndex<PlanPoint> _points = new(p => p.Name);
+    private readonly NameIndex<LineObject> _lines = new(l => l.Label);
+    private readonly NameIndex<AreaObject> _areas = new(a => a.Label);
+    private readonly NameIndex<PointAssign> _pointsAt = new(a => a.Point, a => a.Story);
+    private readonly NameIndex<LineAssign> _linesAt = new(a => a.Label, a => a.Story);
+    private readonly NameIndex<AreaAssign> _areasAt = new(a => a.Label, a => a.Story);
+
+    public PlanPoint? Point(string name) => _points.Find(Points, name);
+    public LineObject? Line(string label) => _lines.Find(Lines, label);
+    public AreaObject? Area(string label) => _areas.Find(Areas, label);
+
+    /// <summary>What the joint, frame or area is on one story (its assignment), or null when it is not there.</summary>
+    public PointAssign? PointOn(string point, string story) => _pointsAt.Find(PointAssigns, point, story);
+    public LineAssign? LineOn(string label, string story) => _linesAt.Find(LineAssigns, label, story);
+    public AreaAssign? AreaOn(string label, string story) => _areasAt.Find(AreaAssigns, label, story);
 }
 
 public sealed class Units

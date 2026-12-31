@@ -16,7 +16,7 @@ namespace CsiProMax.Model;
 public static class Towers
 {
     /// <summary>The colours of the first two towers as ETABS gives them (gray, blue).</summary>
-    static readonly string[] Colours = ["128,128,128", "0,0,255"];
+    static readonly string[] Colours = ["128,128,128", "0,0,255", "255,255,0"];
 
     public static bool Several(StructuralModel m) => m.Towers is { Count: > 1 };
 
@@ -208,6 +208,7 @@ public static class Towers
     {
         var tower = Need(m, name);
         if (!Several(m)) throw new ArgumentException($"{name} is the model's only tower.");
+        GiveJoints(m, name);
         var stories = StoriesOf(m, name).Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
         var count = m.LineAssigns.Count(a => stories.Contains(a.Story)) + m.AreaAssigns.Count(a => stories.Contains(a.Story));
         if (keepIn is not null) { if (keepIn == name) throw new ArgumentException("Give the objects to another tower than the one deleted."); Move(m, stories, null, keepIn); }
@@ -244,15 +245,40 @@ public static class Towers
         return count;
     }
 
-    /// <summary>Assign Objects to Tower: these frames and areas go to a tower and stay where they stand. A joint that other
-    /// objects still stand on stays theirs too; the moved ones get one of their own with the same supports.</summary>
-    public static int Assign(StructuralModel m, IReadOnlyCollection<(bool Area, string Label, string Story)> objects, string tower)
+    /// <summary>Assign Objects to Tower: these frames and areas go to a tower and stay where they stand. Their joints stay
+    /// the first tower's, with their supports and loads (U3 of 2026-12-31).</summary>
+    public static int Assign(StructuralModel m, IReadOnlyCollection<(bool Area, string Label, string Story)> objects, string tower) => AssignNamed(m, objects, tower).Count;
+
+    /// <summary>The same, and the label each of them has now.</summary>
+    internal static Dictionary<(bool Area, string Label, string Story), string> AssignNamed(StructuralModel m, IReadOnlyCollection<(bool Area, string Label, string Story)> objects, string tower)
     {
         Need(m, tower);
         var inside = StoriesOf(m, tower).Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
         var moving = objects.Where(o => !inside.Contains(o.Story)).ToHashSet();
-        if (moving.Count > 0) Move(m, moving.Select(o => o.Story).ToHashSet(StringComparer.Ordinal), moving, tower);
-        return moving.Count;
+        return moving.Count > 0 ? Move(m, moving.Select(o => o.Story).ToHashSet(StringComparer.Ordinal), moving, tower) : [];
+    }
+
+    /// <summary>A tower's joints that only its file keeps, under objects assigned to another tower (U3), go to that tower with their
+    /// supports and loads before their own is deleted.</summary>
+    internal static void GiveJoints(StructuralModel m, string from)
+    {
+        string Place(string point, int story) => m.Point(point) is { } p && story >= 0 ? FormattableString.Invariant($"{Math.Round(p.X, 4)},{Math.Round(p.Y, 4)},{Math.Round(m.Elevation(story) - p.Below, 4)}") : "?";
+        var others = new Dictionary<string, (string Point, string Story)>();
+        var lines = m.Lines.GroupBy(l => l.Label).ToDictionary(g => g.Key, g => g.First());
+        var areas = m.Areas.GroupBy(a => a.Label).ToDictionary(g => g.Key, g => g.First());
+        void End(string point, int story) { if (story >= 0 && m.Stories[story].Tower != from) others.TryAdd(Place(point, story), (point, m.Stories[story].Name)); }
+        foreach (var a in m.LineAssigns) if (lines.TryGetValue(a.Label, out var l) && m.StoryIndex(a.Story) is var s) { End(l.PointI, s - l.StoriesBelowI); End(l.PointJ, s); }
+        foreach (var a in m.AreaAssigns) if (areas.TryGetValue(a.Label, out var x) && m.StoryIndex(a.Story) is var s) for (var c = 0; c < x.PointNames.Count; c++) End(x.PointNames[c], s - x.StoriesBelow.ElementAtOrDefault(c));
+        others.Remove("?");
+        var gone = m.PointAssigns.Select(a => (a.Point, a.Story)).Concat(m.PointLoads.Select(a => (Point: a.Object, a.Story))).Distinct()
+            .Where(a => m.StoryIndex(a.Story) is >= 0 and var s && m.Stories[s].Tower == from && others.TryGetValue(Place(a.Point, s), out var to) && !m.PointAssigns.Exists(p => (p.Point, p.Story) == to)).ToList();
+        foreach (var (point, story) in gone)
+        {
+            var to = others[Place(point, m.StoryIndex(story))];
+            foreach (var a in m.PointAssigns) if (a.Point == point && a.Story == story) (a.Point, a.Story) = to;
+            foreach (var a in m.PointLoads) if (a.Object == point && a.Story == story) (a.Object, a.Story) = to;
+        }
+        StorySpans.DropPoints(m, gone.Select(a => a.Point));
     }
 
     // ---- how ------------------------------------------------------------------------------------------------------------
@@ -270,6 +296,9 @@ public static class Towers
     static IEnumerable<(string Name, List<string> Extra)> Systems(StructuralModel m) => m.MoreGridSystems.Select(g => (g.Name, g.Extra)).Prepend((m.GridSystem, m.GridSystemExtra));
 
     static string BubbleSize(StructuralModel m) => StoryGridOptions.Get(m.GridSystemExtra, "BUBBLESIZE") ?? "1.25";
+
+    /// <summary>Stories' new full names, in everything that says them.</summary>
+    internal static void RenameStories(StructuralModel m, IReadOnlyDictionary<string, string> names) => Rename(m, n => names.GetValueOrDefault(n, n), n => n);
 
     /// <summary>New names of stories and grid systems, in everything that says them.</summary>
     static void Rename(StructuralModel m, Func<string, string> story, Func<string, string> system)
@@ -289,7 +318,7 @@ public static class Towers
     }
 
     /// <summary>Gives what is on these stories (or only <paramref name="only"/> of it) to a tower, where it stands (T7 and T6B).</summary>
-    static void Move(StructuralModel m, IReadOnlySet<string> stories, IReadOnlySet<(bool Area, string Label, string Story)>? only, string tower)
+    static Dictionary<(bool Area, string Label, string Story), string> Move(StructuralModel m, IReadOnlySet<string> stories, IReadOnlySet<(bool Area, string Label, string Story)>? only, string tower)
     {
         var levels = Enumerable.Range(0, m.Stories.Count).Where(i => m.Stories[i].Tower == tower).Select(i => (Index: i, Z: m.Elevation(i))).ToList(); // bottom first
         var lines = m.Lines.GroupBy(l => l.Label, StringComparer.Ordinal).ToDictionary(x => x.Key, x => x.First(), StringComparer.Ordinal);
@@ -337,7 +366,9 @@ public static class Towers
         var openings = StorySpans.Openings(m).GroupBy(o => o.Label, StringComparer.Ordinal).ToDictionary(x => x.Key, x => x.First().Points, StringComparer.Ordinal);
         if (m.AreaAssigns.Exists(a => openings.ContainsKey(a.Label) && Goes(true, a.Label, a.Story))) throw new ArgumentException("A slab opening does not go to another tower with its floor yet: delete it first and draw it again there.");
         var order = m.Points.Select((p, i) => (p.Name, i)).ToDictionary(x => x.Name, x => x.i, StringComparer.Ordinal);
-        foreach (var (point, story) in ends.Where(e => order.ContainsKey(e.Item1)).OrderBy(e => order[e.Item1]).ThenBy(e => e.Item2).ToList()) Joint(point, story);
+        // Objects assigned alone: story by story from the top, as U3 numbered them.
+        var known = ends.Where(e => order.ContainsKey(e.Item1)).ToList();
+        foreach (var (point, story) in only is null ? known.OrderBy(e => order[e.Item1]).ThenBy(e => e.Item2) : known.OrderByDescending(e => e.Item2).ThenBy(e => order[e.Item1])) Joint(point, story);
 
         var movedLines = new Dictionary<(string, string), (string, string)>();
         var movedAreas = new Dictionary<(string, string), (string, string)>();
@@ -375,19 +406,9 @@ public static class Towers
             ?? movedLines.Values.Where(v => m.LineAssigns.Exists(a => (a.Label, a.Story) == v)).Concat(movedAreas.Values.Where(v => m.AreaAssigns.Exists(a => (a.Label, a.Story) == v))).Select(v => ((string, string)?)v).FirstOrDefault();
         if (taken is var (twice, on)) throw new ArgumentException($"Two objects would stand at the same place in {tower} ({twice} on {on}): delete one of them first.");
 
-        // A joint something else still stands on keeps its supports and loads; the new one gets the same supports.
-        var stay = new HashSet<(string, string)>();
-        if (only is not null)
-        {
-            foreach (var a in m.LineAssigns) if (!Goes(false, a.Label, a.Story) && lines.TryGetValue(a.Label, out var l) && m.StoryIndex(a.Story) is >= 0 and var s) { stay.Add((l.PointJ, a.Story)); if (s - l.StoriesBelowI >= 0) stay.Add((l.PointI, m.Stories[s - l.StoriesBelowI].Name)); }
-            foreach (var a in m.AreaAssigns) if (!Goes(true, a.Label, a.Story) && areas.TryGetValue(a.Label, out var x) && m.StoryIndex(a.Story) is >= 0 and var s) for (var c = 0; c < x.PointNames.Count; c++) if (s - x.StoriesBelow.ElementAtOrDefault(c) is >= 0 and var at) stay.Add((x.PointNames[c], m.Stories[at].Name));
-            foreach (var a in m.PointAssigns.Where(a => stay.Contains((a.Point, a.Story)) && joints.ContainsKey((a.Point, m.StoryIndex(a.Story)))).ToList())
-            {
-                var to = joints[(a.Point, m.StoryIndex(a.Story))];
-                if (!m.PointAssigns.Exists(p => p.Point == to.Point && p.Story == m.Stories[to.Story].Name)) m.PointAssigns.Add(new PointAssign { Point = to.Point, Story = m.Stories[to.Story].Name, Restraint = a.Restraint, Diaphragm = a.Diaphragm, Special = a.Special, Extra = [.. a.Extra] });
-            }
-        }
-        var byName = joints.Where(j => !stay.Contains((j.Key.Point, m.Stories[j.Key.Story].Name))).ToDictionary(j => (j.Key.Point, m.Stories[j.Key.Story].Name), j => (j.Value.Point, m.Stories[j.Value.Story].Name));
+        // Objects assigned alone leave their joints as they are, with their supports and loads: ETABS keeps the joints the first
+        // tower's, also one nothing of it stands on any more (U3 of 2026-12-31).
+        var byName = only is not null ? [] : joints.ToDictionary(j => (j.Key.Point, m.Stories[j.Key.Story].Name), j => (j.Value.Point, m.Stories[j.Value.Story].Name));
         // A story named alone (a strip's, a table row's, an automatic load's) of a tower that goes becomes the story its level is under.
         (string, string)? Alone(string s)
         {
@@ -401,5 +422,6 @@ public static class Towers
         SlabDefs.DropNullLines(m);
         m.Areas.RemoveAll(x => !m.AreaAssigns.Exists(a => a.Label == x.Label));
         StorySpans.DropPoints(m, joints.Keys.Select(j => j.Point));
+        return movedLines.Select(x => ((false, x.Key.Item1, x.Key.Item2), x.Value.Item1)).Concat(movedAreas.Select(x => ((true, x.Key.Item1, x.Key.Item2), x.Value.Item1))).ToDictionary(x => x.Item1, x => x.Item2);
     }
 }

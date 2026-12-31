@@ -358,8 +358,12 @@ static class ExtrasTests
             foreach (var o in order) Check(draw.Contains(o, StringComparison.Ordinal), "the Draw menu is not ETABS 23.2 Ultimate's at " + o);
             var edit = Fn("function eteEditMenu()");
             Check(edit.Contains("[\"Edit Links\", [[\"Reverse Link Connectivity\", \"m:ete:revLinks\", \"\", !links]]", StringComparison.Ordinal) && !edit.Contains("m:ete:divLinks", StringComparison.Ordinal), "Edit Links is not Reverse Link Connectivity alone");
+            // The five Add/Edit submenus are ETABS's own since their pictures of 2026-12-30: etlMenu, between Edit Links and Auto Relabel All.
+            edit = edit.Replace("...etlMenu(beams)", Fn("function etlMenu(beams)"), StringComparison.Ordinal);
+            foreach (var item in new[] { "Add Tendons Using Selected Strips...", "Add Tendons Using Selected Support Lines...", "Add Tendon to Selected Beams", "Edit Plan Layout (Horizontal)...", "Edit Vertical Profile...", "Reset Supports and Spans to Default", "Copy Vertical Profile", "Paste Vertical Profile", "Add Slab Rebar...", "Edit Slab Rebar...", "Add Slab Panels Using Grids...", "Add Slab Panels Using Selected Support Lines", "Add Support Lines...", "Add Design Strips Using Grids...", "Add Design Strips Using Selected Support Lines...", "Edit Strip Widths..." })
+                Check(edit.Contains("[\"" + item + "\"", StringComparison.Ordinal), "Edit menu: no " + item);
             var last = edit.IndexOf("[\"Edit Links\"", StringComparison.Ordinal);
-            foreach (var item in new[] { "[\"Add/Edit Tendons\", [], \"\", true]", "[\"Add/Edit Slab Rebar\"", "[\"Add/Edit Slab Panels\"", "[\"Add/Edit Support Lines\"", "[\"Add/Edit Design Strips\"", "[\"Auto Relabel All\"" })
+            foreach (var item in new[] { "[\"Add/Edit Tendons\", [[\"Add Tendons", "[\"Add/Edit Slab Rebar\"", "[\"Add/Edit Slab Panels\"", "[\"Add/Edit Support Lines\"", "[\"Add/Edit Design Strips\"", "[\"Auto Relabel All\"" })
             {
                 var i = edit.IndexOf(item, StringComparison.Ordinal);
                 Check(i > last, "Edit menu: " + item + (i < 0 ? " is missing" : " is out of ETABS's order"));
