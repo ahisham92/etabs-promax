@@ -401,6 +401,8 @@ public static class Pack
         if (withTables) manifest["design"] = AddDesign(e, info, known, tables, designFiles ?? [], Math.Max(mostRows, DesignMostRows), notes,
             savedConnections: info.Locked && by != "CSI ProMax Engine"); // a run reads them itself, from the copy it saves after its own design: before that the copy can hold an older design's
         timing.Step("design");
+        // The pushovers' steps as the program's own curve window takes them (its tables do not have them).
+        if (withTables && !quick && info.Locked && PushoverPack.Make(e, info, known, tables) is { } pushovers) manifest["pushover_steps"] = pushovers;
         if (withTables && (areas.Any(a => a.Kind == "wall") || tables.Select(t => t.Key).Any(n => DesignResults.FamilyOf(n) is { On: "pier" or "spandrel" })))
             model["wall_labels"] = DesignResults.WallLabels(e, known, notes);
         else if (e is OfflineEtabs) model["wall_labels"] = DesignResults.WallLabels(e, [], notes);

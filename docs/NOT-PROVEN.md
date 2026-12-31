@@ -822,12 +822,12 @@ follows is in no picture, save or table:
 ## The results windows of 2026-12-31 (pushover, spectra of joints, hinges, energy, ratios on the model)
 
 Proven on a test model made for it (RS1P, ETABS 23.2.0), against ETABS's own pictures and tables of 2026-12-31, before and past the first yield: the target
-points and every calculated value of ASCE 41-13 NSP, EC 8 2004 and NTC 2008 (within 0.1%), the performance point of FEMA 440 EL past yield (0.02%, its damping
+points and every calculated value of ASCE 41-13 NSP, EC 8 2004 and NTC 2008 (within 0.1%), the performance point of FEMA 440 EL, elastic (0.03%) and past yield (0.02%, its damping
 0.2%), Response Spectrum Curves at 6 dampings (the last digit but one), Combined Story Response, the soil pressures and the diaphragm forces. Not proven yet:
 
 | What | Why |
 | --- | --- |
-| The point of FEMA 440 EL while the frame is elastic | ETABS's is up to 7% away: on a straight curve its bilinear line depends on the last digits of its own numbers |
+| The point of FEMA 440 EL from the tables alone (no result files beside the model), elastic or within three steps of the first yield | It depends on digits that ETABS's tables round away, so the window says so and shows no point. From the run's own files it is ETABS's (RS1P: within 0.03%) |
 | A target of EC 8 2004 past the end of the pushover curve | ETABS goes on along a flat line and gives 8 m on a frame pushed 0.29 m; ours says the target is not reached |
 | FEMA 440 DM | ETABS 23.2's plot type list does not have it, so only SAP2000's window offers it; no picture of it yet |
 | SAP2000's and SAFE's windows | SAP2000's own pushover tables are shown as they are; its test model (RS2C) is still to run |

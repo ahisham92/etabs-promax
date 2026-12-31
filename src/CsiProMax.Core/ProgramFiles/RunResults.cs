@@ -167,6 +167,35 @@ public sealed class RunResults : IDisposable
         return end - start == Joints.Count * 48L && end <= f.Length ? Doubles(f, start, Joints.Count * 6) : null;
     }
 
+    /// <summary>
+    /// The factor of each of a nonlinear static case's load patterns at every step, from the case's own record ("Case"): the
+    /// count of the patterns, their numbers, and from byte 172 a line of 136 + 12 bytes a pattern for each state, the factors
+    /// first. A case that goes on from another has that one's end before its own start (ETABS 23.2 and SAP2000 26.3, cases of
+    /// 3 and 4 patterns, 2026-12-31). Null when the record is not of that shape; <see cref="PushoverSteps"/> takes a
+    /// factor only when the reactions follow it.
+    /// </summary>
+    public double[][]? LoadFactors(RunCase c)
+    {
+        if (!c.Results.TryGetValue("Case", out var blocks) || blocks.Count != 1 || FileOf("Case") is not { } f) return null;
+        var (start, end) = blocks[0];
+        if (end > f.Length || end - start is < 180 or > 100_000_000) return null;
+        var b = new byte[end - start];
+        f.Position = start;
+        f.ReadExactly(b);
+        var patterns = BitConverter.ToInt32(b, 0);
+        if (patterns is < 1 or > 5000) return null;
+        var line = 136 + 12L * patterns;
+        var from = c.After.Length > 0 ? 1 : 0;
+        var steps = new double[c.Steps][];
+        for (var s = 0; s < steps.Length; s++)
+        {
+            var at = 172 + line * (s + from);
+            if (at + 8 * patterns > b.Length) return null;
+            steps[s] = Enumerable.Range(0, patterns).Select(k => BitConverter.ToDouble(b, (int)at + 8 * k)).ToArray();
+        }
+        return steps;
+    }
+
     private double[][]? ByJoint(string family, RunCase c, int step)
     {
         if (JointValues(family, c, step) is not { } all) return null;
