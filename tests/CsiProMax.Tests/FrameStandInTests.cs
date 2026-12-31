@@ -164,7 +164,7 @@ static class FrameStandInTests
             var m = E2kReader.Read(Blank);
             m.Target = "etabs";
             var engine = new OfflineEtabs(m);
-            Define(engine);
+            Define(engine); FrameStandIns.Composites(engine.Model, ownRecords: false); // as for a file with no concrete section
             var link = DispatchProxy.Create<ICsiLink, StuckOn>();
             var stuck = (StuckOn)(object)link;
             stuck.Api = new ShapeTables(DesignKept.Rows(engine.Model)) { Refuses = "every" };
@@ -181,7 +181,7 @@ static class FrameStandInTests
                 Check(said.Count == 1 && said[0].Contains("S-BRB"), "the Run Report's last line names the sections: " + string.Join(" | ", said));
                 said.Clear();
                 var report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
-                Check(said.Count == 0 && report.Count == 1 && report[0].Contains("S-BRB") && report[0].Contains("did not come back"), "the next Run leaves them as they are in the file: " + string.Join(" | ", report));
+                Check(said.Count == 0 && report.Count == 1 && report[0].Contains("S-CROSS") && report[0].Contains("did not come back"), "the next Run leaves them as they are in the file: " + string.Join(" | ", report));
 
                 // One section on its own, and the link's own limit, say the same.
                 Ok(engine, "define_frame_shape", new { name = "ONE", shape = "Standard Joist Section", material = Steel, extras = new { DesignType = "Standard", Depth = "500", UnitWeight = "0.15", AnalysisI33 = "50000000" } });
@@ -280,7 +280,7 @@ static class FrameStandInTests
             var m = E2kReader.Read(Blank);
             m.Target = "etabs";
             var engine = new OfflineEtabs(m);
-            Define(engine);
+            Define(engine); FrameStandIns.Composites(engine.Model, ownRecords: false); // as for a file with no concrete section
             EtabsDesignAtRun.NeverCameBack.Clear();
             engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines.Add([.. PropertyDefs.FrameModifiers.SelectMany(k => new[] { k, "1" })]);
             var rows = DesignKept.Rows(engine.Model);
@@ -310,8 +310,8 @@ static class FrameStandInTests
             stuck.Api = api = new ShapeTables(rows) { Refuses = FrameTableShapes.Table("BU I Cover Plate")! };
             said.Clear();
             report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
-            Check(api.Rows.Count == rows.Count - 1 && report.Count == 2 && report[1].Contains("section S-BRB t3 200") && !report[1].Contains("S-SJ") && report[1].Contains("not this one"), string.Join(" | ", report));
-            Check(said.Exists(l => l.Contains("section S-BRB into ETABS (" + api.Refuses)), "its own line: " + string.Join(" | ", said));
+            Check(api.Rows.Count == rows.Count - 1 && report.Count == 2 && report[1].Contains("section S-COVER ISection S-I") && !report[1].Contains("S-SJ") && report[1].Contains("not this one"), string.Join(" | ", report));
+            Check(said.Exists(l => l.Contains("section S-COVER into ETABS (" + api.Refuses)), "its own line: " + string.Join(" | ", said));
 
             const string log = "Table name:  FRAME SECTION PROPERTY DEFINITIONS - BUCKLING RESTRAINED BRACE Record:  1 The UserInElast field was not found; default values will be used | Table name:  FRAME SECTION PROPERTY DEFINITIONS - BUCKLING RESTRAINED BRACE Record:  1 The FDType field was not found; default values will be used";
             Check(EditableTables.OnlyFieldsIgnored(log, 2) && !EditableTables.OnlyFieldsIgnored(log, 3) && !EditableTables.OnlyFieldsIgnored(log + " record skipped", 2), "a field left at its default is not a refusal");

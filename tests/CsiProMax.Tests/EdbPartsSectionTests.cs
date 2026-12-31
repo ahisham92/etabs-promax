@@ -173,6 +173,61 @@ static class EdbPartsSectionTests
             File.Delete(path); File.Delete(output);
         });
 
+        yield return ("edb steel outlines: a composite shear wall, a buckling restrained brace and a standard joist the Engine adds are ETABS's own shapes with ETABS's own values (F23, NPZ9)", () =>
+        {
+            var path = Path.Combine(Path.GetTempPath(), "cpm-last3.EDB");
+            File.WriteAllBytes(path, start);
+            var output = Path.Combine(Path.GetTempPath(), "cpm-last3-out.EDB");
+            var m = EdbSave.Open(path);
+            var link = new CsiProMax.Assistant.Etabs.OfflineEtabs(m);
+            var (steel, concrete) = (m.Materials.First(x => x.Type == "Steel").Name, m.Materials.First(x => x.Type == "Concrete").Name);
+            void Ok(object args)
+            {
+                var a = CsiProMax.Assistant.Tools.HandModel.Handle(link, System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new { tool = "define_frame_shape", args })).RootElement);
+                Check(a["ok"]!.GetValue<bool>(), a["error"]?.ToString() ?? "refused");
+            }
+            object Wall(string usage, string lw, string tsc, string tpw, string tpf, string dtie, string ea, string ei) => new { Usage = usage, ConcMat = concrete, SteelMat = steel, Lw = lw, tsc, tpw, tpf, dtie, TieSpacing = "300", EAMod = ea, EIMod = ei };
+            Ok(new { name = "CPM-CW1", shape = "Composite Shear Wall", extras = Wall("Wall", "3000", "500", "12", "16", "16", "1", "1") });
+            Ok(new { name = "CPM-CW2", shape = "Composite Shear Wall", extras = Wall("Beam", "4000", "600", "20", "25", "25", "0.8", "0.7") });
+            Ok(new { name = "CPM-BR1", shape = "Buckling Restrained Brace", material = steel, extras = new { t3 = "200", t2 = "200", Weight = "5000", AreaYC = "4000" } });
+            Ok(new { name = "CPM-BR2", shape = "Buckling Restrained Brace", material = steel, extras = new { t3 = "300", t2 = "300", Weight = "9000", AreaYC = "6000", StiffES = "900000", LengthYC = "3000", LengthES = "1500" } });
+            Ok(new { name = "CPM-SJ1", shape = "Standard Joist Section", material = steel, extras = new { DesignType = "Standard", Depth = "500", UnitWeight = "0.15", AnalysisI33 = "50000000" } });
+            Ok(new { name = "CPM-SJ2", shape = "Standard Joist Section", material = steel, extras = new { DesignType = "Standard", Depth = "600", UnitWeight = "0.2", AnalysisI33 = "90000000" } });
+            var r = EdbSave.Save(path, m, output);
+            Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+            var after = ProgramModel.Open(ProgramFile.Read(output)).Section(2).Field("FrameSections")!.Items!;
+            int[] places = [8, 12, 13, 14, 15, 17, 28, 30, 33, 34, 35, 36, 37, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 50, 51, 52, 86, 88, 95];
+            var off = new List<string>();
+            foreach (var (name, own) in new (string, double[])[]
+            {
+                ("CPM-CW1", [70, 3000, 500, 16, 12, 0, 0, 0, 262853.5067, 519712, 2.872414069e+10, 2.168289041e+11, 7891024678, 217031.5305, 188825.5404, 144552602.7, 144552602.7, 31564098.71, 31564098.71, 207037302, 40279567.3, 908.2422479, 173.2645892, 2.168289041e+11, 7891024678, 90, 2, 3, 2]),
+                ("CPM-CW2", [70, 4000, 600, 25, 20, 0, 0, 0, 462974.2158, 865142.8572, 7.810292496e+10, 6.814629335e+11, 2.137905951e+10, 381881.2235, 308695.7034, 340731466.7, 340731466.7, 71263531.69, 71263531.69, 487187038.1, 88816390.21, 1213.228816, 214.8898465, 6.814629335e+11, 2.137905951e+10, 90, 2, 3, 2]),
+                ("CPM-BR1", [31, 200, 200, 150, 200, 600, -8.530609254, -11.19284011, 20973.66596, 20973.66596, 16085003.35, 5464941.17, 318100600.4, 17431.358, 20280.20038, 136101.6276, 236657.7848, 1060335.335, 1060335.335, 282143.4496, 2118448.447, 16.14193418, 123.1530213, 318100600.4, 5464941.17, -5.461780325e-15, 0, 0, 2]),
+                ("CPM-BR2", [31, 300, 300, 150, 200, 600, -9.957739216, -13.20124012, 26237.90008, 26237.90008, 30668899.29, 10517289.86, 400127976.2, 21797.68471, 25341.37323, 216015.9005, 365537.8634, 1333759.921, 1333759.921, 438716.731, 2662519.841, 20.02107464, 123.4908904, 400127976.2, 10517289.86, 4.38270138e-15, 0, 0, 2]),
+                ("CPM-SJ1", [15, 500, 600, 150, 200, 600, 0, 0, 1948.738715, 3096.768, 0, 50000000, 0, 0, 0, 81000000, 81000000, 54000000, 54000000, 121500000, 81000000, 259.8076211, 173.2050808, 0, 0, 0, 0, 0, 1]),
+                ("CPM-SJ2", [15, 600, 600, 150, 200, 600, 0, 0, 2598.318287, 3096.768, 0, 90000000, 0, 0, 0, 81000000, 81000000, 54000000, 54000000, 121500000, 81000000, 259.8076211, 173.2050808, 0, 0, 0, 0, 0, 1]),
+            })
+            {
+                var s = after.First(x => x.Field("Name")!.Text == name).Items!;
+                for (var i = 0; i < places.Length; i++)
+                    if ((s[places[i]].Kind == RecordLayouts.Kind.Double ? s[places[i]].Double : s[places[i]].Number) is var x && Math.Abs(x - own[i]) > (places[i] switch { 35 => 0.004, 39 or 40 => 0.005, _ => 1e-6 }) * Math.Max(1, Math.Abs(own[i]))) off.Add($"{name}/{places[i]}: {x:G10}, ETABS's {own[i]:G10}");
+            }
+            Check(off.Count == 0, "not ETABS's:\n" + string.Join("\n", off));
+            var back = EdbSave.Open(output);
+            Dictionary<string, string> Form(string name) => new(PropertyDefs.FrameExtras(back.FrameSections.Find(f => f.Name == name)!));
+            Check(Form("CPM-CW2") is var w && w["Usage"] == "Beam" && w["Lw"] == "4000" && w["tsc"] == "600" && w["tpw"] == "20" && w["tpf"] == "25" && w["dtie"] == "25" && w["TieSpacing"] == "300" && w["EAMod"] == "0.8" && w["EIMod"] == "0.7" && w["ConcMat"] == concrete && w["SteelMat"] == steel, "the wall's form");
+            Check(Form("CPM-BR2") is var b && b["AreaYC"] == "6000" && b["StiffES"] == "900000" && b["LengthYC"] == "3000" && b["LengthES"] == "1500" && b["TensFu0"] == "280000", "the brace's form: " + string.Join("; ", b));
+            Check(Form("CPM-SJ1") is var j && j["Depth"] == "500" && j["UnitWeight"] == "0.15" && j["AnalysisI33"] == "50000000", "the joist's form");
+            // Changed once it is there: made anew in its place.
+            Ok2(back, "CPM-CW1", "Lw", "3500");
+            var again = Path.Combine(Path.GetTempPath(), "cpm-last3-again.EDB");
+            r = EdbSave.Save(output, back, again);
+            Check(r.Written && PropertyDefs.FrameExtras(EdbSave.Open(again).FrameSections.Find(f => f.Name == "CPM-CW1")!)["Lw"] == "3500", "changed: " + string.Join(" | ", r.Refused));
+            File.Delete(path); File.Delete(output); File.Delete(again);
+
+            static void Ok2(StructuralModel m, string name, string field, string value) => m.FrameSections.Find(f => f.Name == name)!.Tables!.Values.First()[0][field] = value;
+        });
+
         yield return ("edb steel outlines: a castellated, a cellular, a precast and a joist section the Engine adds are ETABS's own shapes with ETABS's own values (NPZ9)", () =>
         {
             var path = Path.Combine(Path.GetTempPath(), "cpm-cut.EDB");

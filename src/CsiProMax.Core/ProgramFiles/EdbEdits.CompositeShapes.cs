@@ -34,7 +34,8 @@ public sealed partial class EdbEdits
     /// <summary>Adds one. <paramref name="inner"/>: the fill's or the encasement's material; <paramref name="embedded"/>: the steel I section inside.</summary>
     public void AddCompositeColumn(string name, string shape, string material, double d, double b, double tf, double tw, double corner, string inner, string embedded, double lengthM)
     {
-        var number = CompositeShape(shape);
+        var wall = shape == "Composite Shear Wall"; // a tube too, its own number at the end (F23)
+        var number = CompositeShape(wall ? "Filled Steel Tube" : shape);
         var (encased, round) = (number is EncasedRectangleShape or EncasedCircleShape, number is FilledPipeShape or EncasedCircleShape);
         if (round) b = d;
         if (number == FilledPipeShape) tf = 0.013 / lengthM; // the form's size before it, which the bars' places go by (T-FPIPE, RFP)
@@ -114,6 +115,7 @@ public sealed partial class EdbEdits
         // The notional size: the area over half the way round an encased section, the diameter's half for a circle, 1 for a filled one.
         SetDouble(section.Field("TimeDependent")!.Items![1], !encased ? 1 : round ? d / 2 : d * b / (d + b));
         section.Field("Color")!.Number = NewColour;
+        if (wall) s[FsShape].Number = CompositeWallShape;
         sections.Add(section);
         if (corner > 0 && tf != tw) NoSaveShows($"the rounded corners of {shape} {name}, whose walls are not of one thickness");
         Changed();
@@ -126,7 +128,8 @@ public sealed partial class EdbEdits
     {
         "Concrete Box" => ConcreteBoxShape, "Concrete Pipe" => ConcretePipeShape, "Concrete Cross" => ConcreteCrossShape, "Steel Plate" => SteelPlateShape,
         "Steel Castellated" => CastellatedShape, "Steel Cellular" => CellularShape, "Precast I" => PrecastIShape,
-        "Cold Formed C" => ColdFormedCShape, "Cold Formed Z" => ColdFormedZShape, "Cold Formed Hat" => ColdFormedHatShape, "BU I Cover Plate" => CoverPlatedShape, "Custom Steel Joist" => CustomJoistShape, _ => CompositeShape(shape),
+        "Cold Formed C" => ColdFormedCShape, "Cold Formed Z" => ColdFormedZShape, "Cold Formed Hat" => ColdFormedHatShape, "BU I Cover Plate" => CoverPlatedShape, "Custom Steel Joist" => CustomJoistShape,
+        "Composite Shear Wall" => CompositeWallShape, "Buckling Restrained Brace" => RestrainedBraceShape, "Standard Joist Section" => JoistShape, _ => CompositeShape(shape),
     };
 
     /// <summary>

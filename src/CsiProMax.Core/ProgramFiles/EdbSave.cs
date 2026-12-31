@@ -977,6 +977,8 @@ public static partial class EdbSave
         Dictionary<string, int> b;
         try { b = Lines(engine); }
         finally { engine.ProgramVersion = version; }
+        // A brace's and a standard joist's own values are compared field by field (CompositeLeft): the file has ETABS's defaults for the ones the form left empty.
+        foreach (var lines in new[] { a, b }) foreach (var own in lines.Keys.Where(l => l.StartsWith("BRBSECTION ", StringComparison.Ordinal) || l.StartsWith("JOISTSECTION ", StringComparison.Ordinal)).ToList()) lines.Remove(own);
         var list = new List<string>();
         foreach (var (line, n) in a) if (b.GetValueOrDefault(line) < n) list.Add("only in the file: " + line);
         foreach (var (line, n) in b) if (a.GetValueOrDefault(line) < n) list.Add("only in the Engine: " + line);

@@ -120,6 +120,8 @@ Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
 - Slab rebar put in through ETABS's tables (RB1). Until then the Engine wrote it on the wrong story of a model of two stories or more, with the
   depth's sign turned round.
 - Angles with two thicknesses: 308 of 308 sizes are ETABS's own.
+- Torsion constants at the Run: one plain section's row sent back as it is makes ETABS work every section's values out again (NPZ11 step C4, 2026-12-31:
+  all nine sections checked, three castellated, three cellular and three precast; a castellated one's torsion went from 648547 to ETABS's 646997).
 - 1,152 more metre sizes (1,080 steel I, 72 trapezoids): ETABS's own values are in the list (SWEEP18). Six trapezoids 600 wide at the
   top and 200 at the bottom are not: their plastic axis was not read.
 - 1,991 more steel I sizes and 246 of 252 trapezoids in mm: the rules give ETABS's own values. The other six trapezoids' are in the list.
@@ -769,8 +771,8 @@ Not in the program's own file:
 
 | What | Where it goes |
 | --- | --- |
-| ETABS section shapes the Engine makes by a stand-in: the standard joist, the brace with restrained buckling and the composite shear wall. Every other shape is ETABS's own since 2026-12-31: filled and encased columns, concrete box, pipe and cross, steel plate, cover plated, castellated, cellular and precast I, cold formed C, Z and Hat, tee, double angle, double channel, rod and the custom joist. ETABS opened the Engine's and kept every value of them (NPZ9 to NPZ13), but worked a precast one's torsion constant out again (1% more). The tee, pairs, rod and custom joist were compared with ETABS's own records only (within 0.1%; the joist's torsion 2%) | In the .EDB as a Section Designer section of the same parts or a General section of the same properties, with the form's sizes as lines of File > Comments and Log; the Run puts the shape itself in through ETABS's own table (proven 2026-12-30). In the .e2k each is in ETABS's own words, and ETABS took the Engine's text of 17 of them (T1) | A composite shear wall saved by ETABS (F23), and an Engine file with a tee, a pair, a rod and a custom joist opened in ETABS |
-| Torsion constant and shear areas of a turned steel shape, an L of another size and the shapes made of parts | Close to ETABS's. The Run sends one plain section's row back as it is, at which ETABS works every section out again; NPZ10 showed that with a size changed (a steel I turned 30 degrees went from 658930 to ETABS's 675153), not yet with the same row | NPZ11, C3 |
+| The composite shear wall, the brace with restrained buckling, the standard joist, the tee, double angle, double channel, rod and custom joist the Engine makes in the .EDB: ETABS's own shapes since 2026-12-31, not opened in ETABS yet. A brace's own force-deformation values and a joist's own capacities | Every byte of each record compared with ETABS's own record of the same section (F22, F23 and SHAPES), areas, inertias and moduli the same, torsion within 0.4% (a custom joist's 2%), shear areas within 0.5%. All other shapes were opened by ETABS, which kept every value but a precast one's torsion constant (1% more) (NPZ9 to NPZ13) | NPZ15, step S |
+| A joist section of Design Type Envelope made in the Engine: the one shape left on a stand-in | In the .EDB as a General section of the same properties, with the form's sizes in File > Comments and Log; the Run puts the joist in through ETABS's own table (proven 2026-12-30) | An Envelope joist saved by ETABS (NPZ15, step J) |
 
 ## SAFE's forms beside its pictures (2026-12-30)
 
