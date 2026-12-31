@@ -643,8 +643,14 @@ public static partial class EdbModel
         static double NotionalSize(Value time) => time.Items!.Count > 3 && time.Items[3].Kind == Kind.Double ? time.Items[3].Double : time.Items[1].Double;
 
         /// <summary>The material an auto select list goes by: its first size's, as an imported list's own can be another (A-TrWebHSSr of OW39, 2026-12-31).</summary>
-        long Sized(Value list) => !SafeFile && list.Field("AutoSelectList")?.Items is [{ Number: > 0 } first, ..] && Records(s2, 2).ElementAtOrDefault((int)first.Number - 1) is { } size ? I(size, 6)
-            : !SafeFile && list.Field("AutoSelectList")?.Items is [{ Number: 0 }] ? 0 : I(list, 6);
+        long Sized(Value list)
+        {
+            if (SafeFile) return I(list, 6);
+            // Its sizes stand before the joists' capacities; a list whose sizes are not in the model names none, and ETABS says Steel.
+            var sizes = list.Field("AutoSelectList") is { Items.Count: > 0 } named ? named : list.Items!.TakeWhile(v => v.Name != "JoistCapacities").LastOrDefault(v => v.Kind == Kind.List);
+            if (sizes?.Items is not [{ } first, ..]) return I(list, 6);
+            return first.Number > 0 ? Records(s2, 2).ElementAtOrDefault((int)first.Number - 1) is { } size ? I(size, 6) : I(list, 6) : 0;
+        }
 
         void ConcreteSections()
         {
