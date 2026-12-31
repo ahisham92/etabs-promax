@@ -19783,7 +19783,9 @@ function eteTpl3dForm(chooser, t, kind, closeChooser) {
   }
   return f;
 }
-function eteIdb() { if (program === "etabs" && P) return eteIdbChoose(); if (typeof etrChooseTables === "function" && P) return etrChooseTables(); return act("tables"); }
+// SAP2000 and SAFE open the same two forms (Ahmed 2026-12-31: "applied in sap and safe as well"); SAP2000's hold its own tables.
+const eteIdbOwn = () => program === "sap2000" ? {own: true, edit: true} : {};
+function eteIdb() { if (P) return eteIdbChoose(); if (typeof etrChooseTables === "function" && P) return etrChooseTables(); return act("tables"); }
 // ---- Edit > Interactive Database (Ctrl+E) as ETABS 23.2 shows it (pictures reference-forms/etabs/Edit/Interactive
 // Database): Choose Tables for Interactive Editing, then Interactive Database Editing - <table> with its File, Excel, Edit,
 // View and Options menus, the toolbar, the table list, the grid, Undo Last Apply, Apply to Model and Done. The tables
@@ -19801,7 +19803,7 @@ function eteIdbRules(t, known) {
   return t.fields.map((f, i) => {
     const k = String(f).replace(/[ _]/g, "").toLowerCase(), vals = [...new Set(t.base.map(r => String(r[i] ?? "").trim()).filter(Boolean))], unit = !!t.units[i];
     const named = /^(name|label|uniquename|gridid|guid|notes?|color|comment)$/.test(k) || /name$/.test(k);
-    const what = i === 0 && /definition|summary|general/i.test(t.name) ? "" : /^(top|bottom|bot)?story$/.test(k) ? "story" : /^(load)?pat(tern)?$|^loadpat/.test(k) ? "pattern" : /^(load|base)?case$/.test(k) ? "case" : /material$|^mat(prop)?$/.test(k) ? "material" : /^(section|sectprop|sectionproperty|analsect|designsect|frameprop|slabprop|wallprop|deckprop)$/.test(k) ? "section" : "";
+    const what = i === 0 && /definition|summary|general|propert/i.test(t.name) ? "" : /^(top|bottom|bot)?story$/.test(k) ? "story" : /^(load)?pat(tern)?$|^loadpat/.test(k) ? "pattern" : /^(load|base)?case$/.test(k) ? "case" : /material$|^mat(prop)?$/.test(k) ? "material" : /^(section|sectprop|sectionproperty|analsect|designsect|frameprop|slabprop|wallprop|deckprop)$/.test(k) ? "section" : "";
     const names = what && known[what] || [], none = /^(none|n\.a\.|all|default|program determined)$/i;
     if (names.length && vals.every(v => names.includes(v) || none.test(v))) return {what, strict: true, list: [...new Set([...names, ...vals])]};
     if (!what && (unit && vals.every(isN) || !named && vals.length && vals.every(isN))) return {num: true, list: []};
@@ -19821,30 +19823,32 @@ async function eteIdbKnown() {
   return {story: stories.map(x => x.name), pattern: n(D.load_patterns), case: n(D.load_cases).concat(n(D.load_patterns), n(D.combinations)), material: n(D.materials), section: n(D.frame_sections).concat(n(D.shell_sections))};
 }
 async function eteIdbChoose() {
-  const j = await hmPost({tool: "model_tables", args: {}}).catch(() => null);
+  const j = await hmPost({tool: "model_tables", args: eteIdbOwn()}).catch(() => null);
   if (!j || !j.ok) return hmSay("The model's tables could not be read: " + ((j && j.error) || "no answer"), true);
   const list = [...(j.result.tables || []), ...(j.result.others || [])];
   return etrChooseTables({names: list.map(t => t.name), counts: new Map(list.map(t => [t.name, t.rows || 0]))});
 }
 // The model's tables whole, for the grid: the rows a load pattern pick or Selection Only hides are kept aside.
 async function eteIdbLoad(names, opt) {
-  const j = await hmPost({tool: "model_tables", args: {rows: names}}).catch(() => null);
+  const j = await hmPost({tool: "model_tables", args: {rows: names, ...eteIdbOwn()}}).catch(() => null);
   if (!j || !j.ok) { hmSay("The tables could not be read: " + ((j && j.error) || "no answer"), true); return null; }
-  const picked = new Set((opt.selOnly ? engineSelected() : []).map(String));
+  const picked = new Set((opt.selOnly ? engineSelected() : []).map(String)), sapSel = opt.selOnly && program === "sap2000" ? sapSelection() : null;
   return (j.result.tables || []).map(t => {
     const col = re => t.fields.findIndex(f => re.test(f)), pc = col(/^(LoadPat|Load Pattern|LoadPattern|Pattern)$/i), lc = col(/^(Label|UniqueName|Unique Name)$/i), sc = col(/^Story$/i);
     const show = r => (pc < 0 || !etrPatSel || etrPatSel.has(r[pc])) && (!opt.selOnly || lc < 0 || picked.has(r[lc]) || (sc >= 0 && picked.has(r[lc] + "@" + r[sc])));
-    const rows = [], hidden = []; for (const r of t.rows) (show(r) ? rows : hidden).push(r.slice());
+    // SAP2000's tables name the object in their first column, by its kind (a joint, a frame and an area can all be 1).
+    const kind = sapSel && /^(Joint|Frame|Area|Cable|Tendon|Link|Solid)$/.test(t.fields[0]) ? new Set(sapSel[t.fields[0]] || []) : null;
+    const rows = [], hidden = []; for (const r of t.rows) (show(r) && (!kind || kind.has(String(r[0]))) ? rows : hidden).push(r.slice());
     return {name: t.name, fields: t.fields, units: t.units, rows, hidden, orig: rows.map(r => r.slice()), base: t.rows.map(r => r.slice()), off: new Set(), align: {}, auto: {}, dirty: false, undo: [], redo: [], obj: lc >= 0 && sc >= 0};
   });
 }
-const eteIdbObjTables = /^(Point|Frame|Area|Link|Tendon|Wall|Floor|Beam|Column|Brace|Null)\b.*(Connectivity|Assignments)|^Joint Assignments|^(Frame|Area|Joint) Loads/i;
+const eteIdbObjTables = /^Connectivity - |^Joint Coordinates|^(Point|Frame|Area|Link|Tendon|Wall|Floor|Beam|Column|Brace|Null)\b.*(Connectivity|Assignments)|^Joint Assignments|^(Frame|Area|Joint) Loads/i;
 async function eteIdbEditor(names, opt) {
   if (!names.length) return;
   let T = await eteIdbLoad(names, opt); if (!T || !T.length) return;
   const known = await eteIdbKnown();
   // A name defined in a table edited here (a story added in Story Definitions) is known to the others too.
-  const rules = () => cur.rules || (cur.rules = eteIdbRules(cur, known)), more = v => T.some(t => t !== cur && /definition/i.test(t.name) && t.rows.some(r => String(r[0] ?? "").trim() === v));
+  const rules = () => cur.rules || (cur.rules = eteIdbRules(cur, known)), more = v => T.some(t => t !== cur && /definition|propert/i.test(t.name) && t.rows.some(r => String(r[0] ?? "").trim() === v));
   const wrong = (i, v) => { const w = eteIdbWrong(rules()[i], cur.fields[i], v); return w && more(String(v).trim()) ? "" : w; };
   const tell = w => { const m = q(d, "#idMsg"); if (w) { m.textContent = w; return; } let n = 0, first = ""; cur.rows.forEach((r, ri) => r.forEach((v, i) => { const x = wrong(i, v); if (x && !n++) first = "Row " + (ri + 1) + ", " + x; })); m.textContent = n ? first + (n > 1 ? ` And ${n - 1} more marked in red.` : "") : ""; };
   let cur = T[0], at = {r: 0, c: 0}, rowsSel = new Set(), lastApply = null, clip = "", max = false;
@@ -19952,7 +19956,9 @@ async function eteIdbEditor(names, opt) {
   // Joints and structural objects follow the Items Deleted tab's first choice, the other tables its second.
   const send = async (list, rowsOf) => {
     const o = {...etiEditDefaults(), ...(hm.etiEdit || {})}, keep = t => (eteIdbObjTables.test(t.name) ? o.delObj : o.delOther) === "keep", out = [];
-    for (const [mode, part] of [["edit", list.filter(t => !keep(t))], ["add", list.filter(keep)]]) {
+    // SAP2000's own tables go in whole: with "Do not delete from model", the rows taken out go back in.
+    if (program === "sap2000") { const own = rowsOf; rowsOf = t => { const rows = own(t); if (!keep(t)) return rows; const has = new Set(rows.map(r => String(r[0]))); return [...rows, ...t.base.filter(r => !has.has(String(r[0])))]; }; }
+    for (const [mode, part] of program === "sap2000" ? [["edit", list]] : [["edit", list.filter(t => !keep(t))], ["add", list.filter(keep)]]) {
       if (!part.length) continue;
       const args = {mode, data: b64(text(part, rowsOf)), file_name: "Interactive Database Editing.txt"};
       if (mode === "add") args.options = {same_in_table: o.inTable, objects_same_name: "replace", other_same_name: "replace", joints_same_location: o.jointLoc, objects_same_location: o.objLoc, links_same_location: o.linkLoc, abort_errors: o.errAbort === "never" ? 0 : +o.errN, abort_warnings: o.warnAbort === "never" ? 0 : +o.warnN};
@@ -19976,12 +19982,12 @@ async function eteIdbEditor(names, opt) {
   };
   const sendExcel = async () => {
     const file = (hm.state && hm.state.file) || "", name = (etfModelName() + " " + cur.name).replace(/[\\/:*?"<>|]/g, " ").trim();
-    const j = await hmRun("export_tables_excel", {tables: [cur.name], name, folder: file ? file.replace(/[\\/][^\\/]*$/, "") : undefined, format: "model", open: true}, true);
+    const j = await hmRun("export_tables_excel", {tables: [cur.name], name, folder: file ? file.replace(/[\\/][^\\/]*$/, "") : undefined, format: "model", open: true, ...eteIdbOwn()}, true);
     if (!j.ok) return formError(d, j.error); cur.excel = (j.result || {}).saved || name + ".xlsx"; hmSay("The table is in Excel (" + cur.excel + "): edit it there, save, then Excel > Retrieve Table from Excel.");
   };
   const retrieveExcel = async () => {
     if (!cur.excel) return; const before = [{name: cur.name, fields: cur.fields, base: cur.base}];
-    const j = await hmRun("import_tables_excel", {path: cur.excel}, true); if (!j.ok) return formError(d, j.error);
+    const j = await (program === "sap2000" ? hmRun("import_tables_file", {mode: "edit", path: cur.excel}, true) : hmRun("import_tables_excel", {path: cur.excel}, true)); if (!j.ok) return formError(d, j.error);
     lastApply = before; cur.excel = null; await reload([cur]); hmSay("The table came back from Excel and was applied to the model.");
   };
   const done = () => {
