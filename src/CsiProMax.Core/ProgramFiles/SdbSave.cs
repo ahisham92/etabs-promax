@@ -1345,7 +1345,8 @@ public static partial class SdbSave
         if (engine.TryGetValue("FRAME INSERTION POINT ASSIGNMENTS", out var points))
             engine["FRAME INSERTION POINT ASSIGNMENTS"] = points.Select(r =>
             {
-                var c = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Frame"] = S(r, "Frame"), ["CardinalPt"] = S(r, "CardinalPt") };
+                var c = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Frame"] = S(r, "Frame") };
+                if (S(r, "CardinalPt") is { Length: > 0 } cardinal) c["CardinalPt"] = cardinal;
                 string[] offsets = ["JtOffsetXI", "JtOffsetYI", "JtOffsetZI", "JtOffsetXJ", "JtOffsetYJ", "JtOffsetZJ"];
                 var moved = offsets.Any(k => Value(S(r, k)) is not ("" or "0"));
                 if (moved)
