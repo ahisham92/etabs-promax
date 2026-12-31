@@ -908,10 +908,14 @@ function theme() {
   // The model windows: black as analysis programs draw them, or white for printing.
   return bg === "black"
     ? {canvas: [0, 0, 0], column: "#2f8ff7", beam: "#f0cf34", brace: "#ff8a3c", other: "#c79bff", floor: "#8d9aa4", wall: "#d4625c", grid: [0.42, 0.47, 0.52], gridText: "#c9d2d8", bubble: "#000000", ground: [0.1, 0.16, 0.25], level: [0.25, 0.29, 0.33], text: "#d5dde1", pick: "#ff4df0", support: "#35e06f", lit: "#ffffff", pos: [1, 0.84, 0.24, 0.55], neg: [1, 0.33, 0.33, 0.55], posEdge: "#ffd83c", negEdge: "#ff6a6a", ghost: [0.42, 0.46, 0.5], edge: 0.45, joint: "#d5dde1", dark: true}
-    : {canvas: [1, 1, 1], column: "#4254a0", beam: "#4254a0", brace: "#4254a0", other: "#4254a0", floor: "#737373", wall: "#c4463c", grid: [0.78, 0.78, 0.78], gridText: "#9a9a9a", bubble: "#ffffff", ground: [0.85, 0.925, 1], support: "#7a7a7a", level: [0.8, 0.83, 0.85], text: "#2f3a40", pick: "#e6007a", lit: "#e2620d", pos: [0.16, 0.43, 0.86, 0.38], neg: [0.84, 0.2, 0.2, 0.38], posEdge: "#1c5fd0", negEdge: "#c62828", ghost: [0.7, 0.74, 0.77], edge: 0.55, joint: "#2f3a40", dark: false, ...(program === "sap2000" ? {...sapInk, ...sapOwnInk} : {})};
+    : {canvas: [1, 1, 1], column: "#4254a0", beam: "#4254a0", brace: "#4254a0", other: "#4254a0", floor: "#737373", wall: "#c4463c", grid: [0.78, 0.78, 0.78], gridText: "#9a9a9a", bubble: "#ffffff", ground: [0.85, 0.925, 1], support: "#7a7a7a", level: [0.8, 0.83, 0.85], text: "#2f3a40", pick: "#e6007a", lit: "#e2620d", pos: [0.16, 0.43, 0.86, 0.38], neg: [0.84, 0.2, 0.2, 0.38], posEdge: "#1c5fd0", negEdge: "#c62828", ghost: [0.7, 0.74, 0.77], edge: 0.55, joint: "#2f3a40", dark: false, ...(program === "sap2000" ? {...sapInk, ...sapOwnInk} : {}), ...look.ink, ...look.out};
 }
 // SAP2000's own colours on white, read from its window: every frame blue, every area dark red, grid lines grey with
 // black names in eight-sided bubbles, supports green, axes cyan.
+// ---- the engineer's own colours and lines in the views (Ahmed 2026-12-31): Options > Graphics Colors > Display and Output,
+// Graphics Preferences, and the Engine's Line Thickness (Engine Commands > View). Only what differs from the program's own
+// defaults is taken; the rest keeps the colours measured on the program's window. Filled by lookLoad.
+const look = {file: null, ink: {}, out: {}, alpha: {}, dark: 0, type: {}, bands: null, contourAlpha: 0, minLine: 1, zoom: 0, shrink: 0.85, font: "", big: 1, small: 0, aa: true};
 let sapOwnInk = {}; // the colours of the model that differ from these (Options > Colors > Display)
 const sapInk = {column: "#0000ff", beam: "#0000ff", brace: "#0000ff", other: "#0000ff", floor: "#a00000", wall: "#a00000", grid: [0.56, 0.56, 0.56], gridText: "#000000", support: "#00ff00", axes: "#00ffff"};
 const rgb = hex => { const n = parseInt(hex.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
@@ -2477,7 +2481,7 @@ void main(){
 }`;
 const SOLID_FS = `#version 300 es
 precision highp float; precision highp int;
-uniform int uMode; uniform vec3 uLight; uniform vec3 uFwd; uniform float uAlpha; uniform int uContour; uniform vec2 uRange; uniform int uNB; uniform vec3 uBands[12]; uniform vec3 uPickCol; uniform float uAmb; uniform float uCLine; uniform int uCFill;
+uniform int uMode; uniform vec3 uLight; uniform vec3 uFwd; uniform float uAlpha; uniform float uAlphaW; uniform int uContour; uniform vec2 uRange; uniform int uNB; uniform vec3 uBands[12]; uniform vec3 uPickCol; uniform float uAmb; uniform float uCLine; uniform int uCFill;
 in vec3 vNor; in vec3 vCol; in float vVal; in float vHas; flat in int vId; flat in int vFlag;
 out vec4 o;
 void main(){
@@ -2490,11 +2494,11 @@ void main(){
   c *= l;
   if ((vFlag & 2) != 0 && mod(gl_FragCoord.x + gl_FragCoord.y, 8.0) < 4.0) c = uPickCol;
   if ((vFlag & 4) != 0) c = mix(c, vec3(1.0), 0.33);
-  o = vec4(c, uAlpha);
+  o = vec4(c, (vFlag & 8) != 0 ? uAlphaW : uAlpha);
 }`;
 const LINE_VS = HEAD + `
 in vec3 aA; in vec3 aB; in vec2 aPi; in vec3 aES; in float aId; in float aDash; in vec4 aOff;
-uniform float uDpr; uniform vec2 uView; uniform float uWidth; uniform vec4 uColor; uniform float uShade; uniform float uBias;
+uniform float uDpr; uniform vec2 uView; uniform float uWidth; uniform float uMinW; uniform vec4 uColor; uniform float uShade; uniform float uBias;
 out vec3 vCol; flat out int vId; flat out int vFlag; out float vS; flat out float vDash;
 void main(){
   bool own = aId > -0.5; int id = own ? int(aId + 0.5) : 0;
@@ -2507,7 +2511,8 @@ void main(){
   ca.xy += aOff.xy * uDpr / (uView * 0.5) * ca.w; cb.xy += aOff.zw * uDpr / (uView * 0.5) * cb.w;
   vec2 sa = ca.xy / max(ca.w, 1e-6) * uView * 0.5, sb = cb.xy / max(cb.w, 1e-6) * uView * 0.5;
   vec2 dv = sb - sa; float L = length(dv); vec2 dir = L > 1e-4 ? dv / L : vec2(1.0, 0.0); vec2 nr = vec2(-dir.y, dir.x);
-  float w = uWidth * aES.z * 0.5;
+  // A width below nought is the engineer's own for the object, in pixels; the pick buffer keeps its wide lines.
+  float w = max(aES.z < 0.0 ? (uMode == 1 ? uWidth * 2.2 : -aES.z * uDpr) : uWidth * aES.z, uMinW) * 0.5;
   vec4 c = aES.x < 0.5 ? ca : cb;
   vec2 off = nr * aES.y * w + dir * (aES.x < 0.5 ? -1.0 : 1.0) * w * 0.6;
   c.xy += off / (uView * 0.5) * c.w;
@@ -2565,7 +2570,7 @@ function compile(vs, fs) {
 function initGL() {
   glc = $("gl");
   try {
-    gl = glc.getContext("webgl2", {antialias: true, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: true, powerPreference: "high-performance"});
+    gl = glc.getContext("webgl2", {antialias: look.aa, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: true, powerPreference: "high-performance"});
     if (!gl) throw new Error("no WebGL 2");
     prog.solid = compile(SOLID_VS, SOLID_FS); prog.line = compile(LINE_VS, LINE_FS); prog.edge = compile(EDGE_VS, EDGE_FS); prog.flat = compile(FLAT_VS, FLAT_FS);
     objTex = gl.createTexture(); ptsTex = gl.createTexture();
@@ -2682,15 +2687,16 @@ function buildGeometry() {
   // Object Shrink: each object drawn a little smaller than it is, towards its middle, so the joints between show.
   const shrinkTo = (q, c) => opt.shrink ? add(c, mul(sub(q, c), 0.85)) : q;
   const tri = (L, p, n, id, pi, pw) => L.push(p[0], p[1], p[2], n[0], n[1], n[2], id, pi[0], pi[1], pi[2], pi[3], pw[0], pw[1], pw[2], pw[3]);
+  const width = f => -lookWidth(f) || (f.kind === "column" ? 3 : 2.2), wide = new FL(1024), kShrink = look.shrink;
   const seg = (A, B, ia, ib, id, w, dash, L) => { for (const [e, s] of [[0, -1], [0, 1], [1, 1], [0, -1], [1, 1], [1, -1]]) (L || lines).push(A[0], A[1], A[2], B[0], B[1], B[2], ia, ib, e, s, w, id, dash || 0, 0, 0, 0, 0); };
   const edge = (p, pi, q, qi, id) => edges.push(p[0], p[1], p[2], pi, id, q[0], q[1], q[2], qi, id);
   // A curved beam (Line Drawing Type, Modify/Show Frame Type) is drawn piece by piece along its curve.
   for (const f0 of frames.flatMap(edxPieces)) {
-    const mid = mul(add(f0.a, f0.b), 0.5), f = opt.shrink ? Object.assign(Object.create(f0), {a: shrinkTo(f0.a, mid), b: shrinkTo(f0.b, mid)}) : f0;
-    seg(f.a, f.b, f.ia, f.ib, f.id, f.kind === "column" ? 3 : 2.2);
+    const mid = mul(add(f0.a, f0.b), 0.5), f = opt.shrink ? Object.assign(Object.create(f0), {a: add(mid, mul(sub(f0.a, mid), kShrink)), b: add(mid, mul(sub(f0.b, mid), kShrink))}) : f0;
+    seg(f.a, f.b, f.ia, f.ib, f.id, width(f));
     if (!extrude) continue;
     // A member whose section size the pack does not give is drawn as a line, even among extruded ones.
-    const sh = shapeOf(f.section); if (!sh) { seg(f.a, f.b, f.ia, f.ib, f.id, f.kind === "column" ? 3 : 2.2, 0, bare); continue; }
+    const sh = shapeOf(f.section); if (!sh) { seg(f.a, f.b, f.ia, f.ib, f.id, width(f), 0, bare); continue; }
     const ax = memberAxes(f), drop = f.kind === "beam" ? sh.d / 2 : 0;
     const at = (end, o) => { const q = end ? f.b : f.a; return [q[0] + ax.e2[0] * (o[0] - drop) + ax.e3[0] * o[1], q[1] + ax.e2[1] * (o[0] - drop) + ax.e3[1] * o[1], q[2] + ax.e2[2] * (o[0] - drop) + ax.e3[2] * o[1]]; };
     const piA = [f.ia, -1, -1, -1], piB = [f.ib, -1, -1, -1], W = [1, 0, 0, 0], m = sh.pts.length;
@@ -2756,13 +2762,15 @@ function buildGeometry() {
         edge(bot[i], a.idx[i] ?? -1, bot[j], a.idx[j] ?? -1, a.id); edge(top[i], a.idx[i] ?? -1, bot[i], a.idx[i] ?? -1, a.id);
       }
     }
-    for (let i = 0; i < m; i++) { const j = (i + 1) % m; edge(top[i], a.idx[i] ?? -1, top[j], a.idx[j] ?? -1, a.id); }
+    const aw = lookWidth(a);
+    for (let i = 0; i < m; i++) { const j = (i + 1) % m; edge(top[i], a.idx[i] ?? -1, top[j], a.idx[j] ?? -1, a.id); if (aw) seg(top[i], top[j], a.idx[i] ?? -1, a.idx[j] ?? -1, a.id, -aw, 0, wide); }
   }
   bufs.solidF = makeBuf(prog.solid, solidF.out(), SOLID_L, bufs.solidF);
   bufs.solidA = makeBuf(prog.solid, solidA.out(), SOLID_L, bufs.solidA);
   bufs.edges = makeBuf(prog.edge, edges.out(), EDGE_L, bufs.edges);
   bufs.lines = makeBuf(prog.line, lines.out(), LINE_L, bufs.lines);
   bufs.bare = makeBuf(prog.line, bare.out(), LINE_L, bufs.bare);
+  bufs.wide = makeBuf(prog.line, wide.out(), LINE_L, bufs.wide); // the edges of floors, walls and openings given a thickness
   // The object texture is sized for the model once; each window fills it with its own colours and visibility.
   const rows = Math.ceil((objCount() + 2) / TEXW);
   gl.bindTexture(gl.TEXTURE_2D, objTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, TEXW, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -2772,9 +2780,13 @@ let objRows = 1, baseColour = new Uint8Array(4), objData = new Uint8Array(4);
 
 // ---- colours of the objects ----
 const sortedSections = () => [...new Set(frames.map(f => "f:" + f.section).concat(areas.map(a => "a:" + a.section)))].sort();
-const ratioCols = ["#38b6e8", "#35c24a", "#f0d824", "#f3961c", "#e8291c"];
-function ratioColour(r) { return r === undefined ? null : ratioCols[r > 1 ? 4 : r > 0.9 ? 3 : r > 0.7 ? 2 : r > 0.5 ? 1 : 0]; }
-const ratioLabel = r => r === undefined ? "no ratio" : r > 1 ? "above 1.0" : r > 0.9 ? "0.9 to 1.0" : r > 0.7 ? "0.7 to 0.9" : r > 0.5 ? "0.5 to 0.7" : "up to 0.5";
+const ratioOwn = ["#38b6e8", "#35c24a", "#f0d824", "#f3961c", "#e8291c"], ratioAt = [0.5, 0.7, 0.9, 1];
+let ratioCols = ratioOwn, ratioVals = ratioAt; // Options > Graphics Colors > Output changes them (lookLoad)
+const ratioStep = r => r > ratioVals[3] ? 4 : r > ratioVals[2] ? 3 : r > ratioVals[1] ? 2 : r > ratioVals[0] ? 1 : 0;
+function ratioColour(r) { return r === undefined ? null : ratioCols[ratioStep(r)]; }
+const ratioText = v => Number.isInteger(+v) ? (+v).toFixed(1) : String(+v);
+const ratioLabel = r => { if (r === undefined) return "no ratio"; const k = ratioStep(r); return k === 4 ? "above " + ratioText(ratioVals[3]) : k ? ratioText(ratioVals[k - 1]) + " to " + ratioText(ratioVals[k]) : "up to " + ratioText(ratioVals[0]); };
+const ratioTick = k => k === 0 ? "0.00" : k < 5 ? (+ratioVals[k - 1]).toFixed(2) : ">" + +ratioVals[3];
 let legend = new Map();
 function buildColours() {
   const T = theme(), mode = $("colour").value, N = objCount(), out = new Uint8Array((N + 1) * 3), secs = sortedSections(), mats = [...new Set(sectionMat.values())].sort();
@@ -2789,12 +2801,12 @@ function buildColours() {
     else if (mode === "material" && sectionMat.size) { const m = sectionMat.get(o.section) || ""; c = palette[(mats.indexOf(m) + 3) % palette.length]; label = m || "(not known)"; }
     else if (mode === "spring") { const s = (o.type === "f" ? assign.f : assign.a)[o.name] || {}; label = s.spr || "None"; c = s.spr ? palette[[...new Set(Object.values(assign.f).concat(Object.values(assign.a)).map(x => x.spr).filter(Boolean))].sort().indexOf(s.spr) % palette.length] : (T.dark ? "#59636a" : "#b4bcc1"); }
     else if (mode === "group") { const s = (o.type === "f" ? assign.f : assign.a)[o.name] || {}, gname = (s.grp || []).find(x => !selGroups.size || selGroups.has(x)); label = gname || "None"; c = gname ? palette[groupNames().indexOf(gname) % palette.length] : (T.dark ? "#59636a" : "#b4bcc1"); }
-    else if (mode === "designtype") { const m = (sectionMat.get(o.section) || "").toLowerCase(); label = o.type === "a" ? "No Design" : /steel|^s\d|a992|a36|fy/.test(m) ? "Steel Frame" : /conc|^c\d|fc|4000/.test(m) ? "Concrete Frame" : "No Design"; c = {"Steel Frame": "#d0342c", "Concrete Frame": "#2f8ff7", "No Design": T.dark ? "#59636a" : "#9aa4aa"}[label]; }
+    else if (mode === "designtype") { const m = (sectionMat.get(o.section) || "").toLowerCase(); label = o.type === "a" ? "No Design" : /steel|^s\d|a992|a36|fy/.test(m) ? "Steel Frame" : /conc|^c\d|fc|4000/.test(m) ? "Concrete Frame" : "No Design"; c = look.type[label] || {"Steel Frame": "#d0342c", "Concrete Frame": "#2f8ff7", "No Design": T.dark ? "#59636a" : "#9aa4aa"}[label]; }
     else if (mode === "bw") { c = T.dark ? "#ffffff" : "#000000"; label = null; }
     else if (mode === "printer") { c = {column: "#c00000", beam: "#0000c0", brace: "#008000", floor: "#a0a0a0", wall: "#c08040", ramp: "#a0a0a0", opening: "#606060"}[o.kind] || "#404040"; label = kindName[o.kind] || o.kind; }
     else if (mode === "story") { const st = o.story || ""; label = st || "(none)"; c = palette[Math.max(0, stories.findIndex(x => x.name === st)) % palette.length]; }
     else if (mode === "ratio") { const r = ratio.get(o.id); c = ratioColour(r) || (o.type === "a" ? (o.kind === "wall" ? T.wall : T.floor) : T.dark ? "#59636a" : "#b4bcc1"); label = o.type === "a" && r === undefined ? null : ratioLabel(r); }
-    else { c = o.type === "a" ? (o.kind === "wall" ? T.wall : T.floor) : T[o.kind] || T.other; label = kindName[o.kind] || o.kind; }
+    else { c = o.type === "a" ? (o.kind === "wall" ? T.wall : o.kind === "opening" && T.opening || T.floor) : !o.other && T.none && /^(none)?$/i.test(o.section || "") ? T.none : T[o.kind] || T.other; label = kindName[o.kind] || o.kind; }
     const ec = etrFrameContour(o) || etrEnergyColour(o); if (ec) { c = ec; label = null; }
     put(o.id, c); if (label) legend.set(label, c);
   }
@@ -2829,6 +2841,7 @@ function uploadObjects(p) {
     objData[k] = baseColour[b]; objData[k + 1] = baseColour[b + 1]; objData[k + 2] = baseColour[b + 2];
     objData[k + 3] = (p.vis[id] ? 1 : 0) | (sel.has(id) ? 2 : 0) | (lit && litHas(id) ? 4 : 0) | (hover === id ? 4 : 0);
   }
+  if (look.alpha.wall !== undefined) for (const o of areas) if (o.kind === "wall") objData[o.id * 4 + 3] |= 8;
   gl.bindTexture(gl.TEXTURE_2D, objTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TEXW, objRows, gl.RGBA, gl.UNSIGNED_BYTE, objData);
 }
 function visOf(p) {
@@ -3160,10 +3173,10 @@ function drawScene(p, M, R, dpr, mode) {
   const contourOn = (res.mode === "contour" || res.mode === "shell") && contour;
   const L = etvLight(M, unitv(add(add(mul(M.d, -0.55), mul(M.up, 0.75)), mul(M.right, -0.35))));
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND);
-  const solids = (buf, alpha, noContour) => {
+  const solids = (buf, alpha, noContour, wallAlpha) => {
     if (!buf || !buf.count) return;
     const pr = prog.solid; setCommon(pr, M, R, dpr, mode);
-    gl.uniform3fv(pr.u.uLight, L); gl.uniform3fv(pr.u.uFwd, M.d); gl.uniform1f(pr.u.uAlpha, alpha); gl.uniform1f(pr.u.uAmb, etvAmbient(T.dark ? 0.38 : 0.46));
+    gl.uniform3fv(pr.u.uLight, L); gl.uniform3fv(pr.u.uFwd, M.d); gl.uniform1f(pr.u.uAlpha, alpha); gl.uniform1f(pr.u.uAlphaW, wallAlpha ?? alpha); gl.uniform1f(pr.u.uAmb, Math.max(0.05, Math.min(1, etvAmbient(T.dark ? 0.38 : 0.46) - look.dark)));
     gl.uniform1i(pr.u.uContour, contourOn && !(noContour && areas.length) ? 1 : 0);
     const eS = etrOn() && res.mode === "shell" && res.etrS; if (pr.u.uCLine) gl.uniform1f(pr.u.uCLine, eS && eS.lines ? eS.lw : 0); if (pr.u.uCFill) gl.uniform1i(pr.u.uCFill, eS && !eS.fill ? 0 : 1);
     if (contourOn) { const bands = bandSet(); gl.uniform2f(pr.u.uRange, contour.lo, contour.hi); gl.uniform1i(pr.u.uNB, bands.length); const flatB = new Float32Array(36); bands.forEach((c, i) => flatB.set(rgb(c), i * 3)); gl.uniform3fv(pr.u.uBands, flatB); }
@@ -3172,7 +3185,7 @@ function drawScene(p, M, R, dpr, mode) {
   const thick = (buf, width, shade, colour, alpha, bias) => {
     if (!buf || !buf.count) return;
     const pr = prog.line; setCommon(pr, M, R, dpr, mode);
-    gl.uniform1f(pr.u.uWidth, width * dpr); gl.uniform1f(pr.u.uShade, shade); gl.uniform1f(pr.u.uBias, bias ?? 0.0006); gl.uniform1f(pr.u.uAlpha, alpha ?? 1);
+    gl.uniform1f(pr.u.uWidth, width * dpr); gl.uniform1f(pr.u.uMinW, colour && colour === T.ground ? 0 : look.minLine * dpr); gl.uniform1f(pr.u.uShade, shade); gl.uniform1f(pr.u.uBias, bias ?? 0.0006); gl.uniform1f(pr.u.uAlpha, alpha ?? 1);
     if (colour) gl.uniform4f(pr.u.uColor, colour[0], colour[1], colour[2], 1);
     gl.bindVertexArray(buf.vao); gl.drawArrays(gl.TRIANGLES, 0, buf.count);
   };
@@ -3201,22 +3214,23 @@ function drawScene(p, M, R, dpr, mode) {
   const under = see && !contourOn && p.mode !== "3d";
   if (under) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, T.dark ? 0.42 : 0.23); gl.depthMask(true); gl.disable(gl.BLEND); gl.clear(gl.DEPTH_BUFFER_BIT); }
   if (extrude) solids(bufs.solidF, 1, true);
-  const sTr = contourOn && etrOn() && res.mode === "shell" && res.etrS ? +res.etrS.transp || 0 : 0;
+  const sTr = contourOn && etrOn() && res.mode === "shell" && res.etrS && +res.etrS.transp || (contourOn ? look.contourAlpha : 0);
   if (sTr > 0) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, 1 - sTr); gl.depthMask(true); gl.disable(gl.BLEND); }
   else if (!see || contourOn) solids(bufs.solidA, 1);
   // Grid lines after the solids, so members hide them; they do not hide anything themselves.
-  if (p.aux) { gl.depthMask(false); if (opt.grid) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, 1, 1, p.mode === "3d" && T.ground ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if (opt.supports) thick(p.aux.sup, 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
+  if (p.aux) { gl.depthMask(false); if (opt.grid) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, lookWidths().grid || 1, 1, p.mode === "3d" && T.ground && !look.ink.grid ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if (opt.supports) thick(p.aux.sup, lookWidths().support || 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
   // Members as thin lines (28 Nov): a beam or brace 2.2 times this width, a column 3 times (buildGeometry).
   const fw = p.mode === "3d" ? (T.dark ? 0.8 : 0.6) : 1;
   if (!extrude) thick(bufs.lines, fw, 1); else thick(bufs.bare, fw, 1);
   if (opt.edges) thin(bufs.edges, extrude ? T.edge : 0.75, !extrude && !T.dark ? [1, 1, 1] : undefined);
   if (see && !contourOn && !under) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-    solids(bufs.solidA, T.dark ? 0.34 : 0.55);
+    solids(bufs.solidA, look.alpha.floor ?? (T.dark ? 0.34 : 0.55), false, look.alpha.wall);
     gl.depthMask(true); gl.disable(gl.BLEND);
     // The program draws the floors' and walls' edges white over their see-through faces.
     if (opt.edges && !extrude && !T.dark) thin(bufs.edges, 1, [1, 1, 1]);
   }
+  if (opt.edges) thick(bufs.wide, 1, 0.8);
   if (p.diag) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
     const pr = prog.flat; gl.useProgram(pr.p); gl.uniformMatrix4fv(pr.u.uVP, false, M.vp); gl.uniform1f(pr.u.uBias, 0.002);
@@ -3226,7 +3240,8 @@ function drawScene(p, M, R, dpr, mode) {
   }
   gl.bindVertexArray(null);
 }
-const bandSet = () => res.bands <= bandsDef.length ? bandsDef.slice(bandsDef.length - res.bands) : bandsDef;
+// The engineer's own fifteen contour colours, Min to Max, spread over the bands shown.
+const bandSet = () => { const n = Math.min(res.bands, bandsDef.length); return look.bands ? Array.from({length: n}, (_, i) => look.bands[n < 2 ? 0 : Math.round(i * (look.bands.length - 1) / (n - 1))]) : bandsDef.slice(bandsDef.length - n); };
 function drawPane(p, n, vr, dpr, T, now) {
   const R = paneRect(p, vr, dpr), cv = p.cv, g = p.g;
   p.el.classList.toggle("act", n === active);
@@ -3294,11 +3309,11 @@ function bubble(g, T, x, y, label, ring) {
   g.beginPath(); if (ring) ring.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); else if (program === "sap2000") for (let i = 0; i < 8; i++) g[i ? "lineTo" : "moveTo"](x + BUB * Math.cos(Math.PI * (i + 0.5) / 4), y + BUB * Math.sin(Math.PI * (i + 0.5) / 4)); else g.arc(x, y, BUB, 0, 7);
   g.closePath(); g.fillStyle = T.bubble; g.fill(); g.strokeStyle = css(T.grid); g.lineWidth = 1; g.setLineDash([]); g.stroke();
   const fs = ring ? Math.max(9, Math.min(13, Math.min(...[0, 1].map(k => Math.max(...ring.map(q => q[k])) - Math.min(...ring.map(q => q[k]))) ) * 0.5)) : label.length > 2 ? 10.5 : 13;
-  g.fillStyle = T.gridText; g.font = (program === "sap2000" ? "bold " : "") + fs + "px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(label.slice(0, 5), x, y + 0.5);
+  g.fillStyle = T.gridText; g.font = lookFont(fs, program === "sap2000"); g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(label.slice(0, 5), x, y + 0.5);
 }
 // The plan's dimension strings between grid lines, as the programs draw them: "8 (m)" along the top and the left.
 function drawDims(g, to, T, bub) {
-  g.save(); g.strokeStyle = css(T.grid); g.fillStyle = T.gridText; g.lineWidth = 1; g.setLineDash([]); g.font = "10px Segoe UI, sans-serif";
+  g.save(); g.strokeStyle = css(T.grid); g.fillStyle = T.gridText; g.lineWidth = 1; g.setLineDash([]); g.font = lookFont(10);
   for (const dir of ["X", "Y"]) {
     const list = bub.filter(b => b.dir === dir).map(b => { const a = to(b.at), c = to(b.from), dx = c[0] - a[0], dy = c[1] - a[1], l = Math.hypot(dx, dy) || 1; return {w: dir === "X" ? b.at[0] : b.at[1], s: [a[0] + dx / l * 10, a[1] + dy / l * 10], ok: a[3] && l > 4}; })
       .filter(b => b.ok).sort((a, b) => a.w - b.w);
@@ -3316,7 +3331,7 @@ function drawDims(g, to, T, bub) {
   g.restore();
 }
 function overlay(p, g, M, T, w, h) {
-  const to = M.to, font = s => g.font = s + "px Segoe UI, sans-serif";
+  const to = M.to, font = s => g.font = lookFont(s);
   g.lineJoin = "round"; g.setLineDash([]);
   if (opt.grid && p.auxInfo) {
     for (const b of p.auxInfo.bub) {
@@ -3371,9 +3386,9 @@ function overlay(p, g, M, T, w, h) {
   if ((res.mode === "contour" || res.mode === "shell") && contour) { const nb = bandSet().length, step = (contour.hi - contour.lo) / nb, dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(Math.abs(step) || 1)) + 1)); hScale(g, T, w, h, contour.title + " · " + res.case, bandSet(), k => (contour.lo + step * k).toFixed(dec)); }
   else if (res.mode === "energy" && program === "sap2000" && etrEnergy && etrEnergy.by.size) { const x = [...etrEnergy.by.values()], lo = Math.min(0, ...x), hi = Math.max(0, ...x), nb = bandSet().length; hScale(g, T, w, h, paneTitle(p).split("  ·  ").pop(), bandSet(), k => hi <= lo && k ? undefined : fmt(lo + (hi - lo) * k / nb)); }
   else if (dview && (dview.strips || /^etg:(mat|sec)$/.test(dview.show.id))) { }
-  else if (dview && dview.show.ratio) hScale(g, T, w, h, dview.title, ratioCols, k => ["0.00", "0.50", "0.70", "0.90", "1.00", ">1"][k]);
+  else if (dview && dview.show.ratio) hScale(g, T, w, h, dview.title, ratioCols, ratioTick);
   else if (dview) { const nb = bandSet().length, step = (dview.hi - dview.lo) / nb; hScale(g, T, w, h, dview.title, bandSet(), k => dview.hi <= dview.lo && k ? undefined : dview.k !== 1 ? String(Math.round((dview.lo + step * k) * dview.k)) : fmt(dview.lo + step * k)); }
-  else if ($("colour").value === "ratio" && ratio.size) hScale(g, T, w, h, "Design ratio (demand / capacity)", ratioCols, k => ["0.00", "0.50", "0.70", "0.90", "1.00", ">1"][k]);
+  else if ($("colour").value === "ratio" && ratio.size) hScale(g, T, w, h, "Design ratio (demand / capacity)", ratioCols, ratioTick);
   if (opt.axes) drawAxes(p, g, M, T, h);
   if (window.cpmLive) { wpPlaneDraw(p, g, M); drawPreview(p, g, M); wpPreview(p, g, M); snapHoverDraw(p, g, M); }
   if (p.spoly && p.spoly.length) { const pts = p.spoly.concat(p.spolyNext ? [p.spolyNext] : []); g.save(); g.strokeStyle = T.pick; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath(); pts.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); if (pts.length > 2) g.closePath(); g.stroke(); g.restore(); }
@@ -3384,10 +3399,10 @@ function hScale(g, T, w, h, title, cols, label) {
   const n = cols.length, bw = Math.min(56, (w - 150) / n), x0 = (w - bw * n) / 2, y = h - 30;
   if (bw < 10) return;
   g.fillStyle = T.dark ? "rgba(0,0,0,.6)" : "rgba(255,255,255,.75)"; g.fillRect(x0 - 8, y - 22, bw * n + 16, 50);
-  g.font = "11px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = T.text; g.fillText(title, w / 2, y - 8);
+  g.font = lookFont(11); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = T.text; g.fillText(title, w / 2, y - 8);
   for (let i = 0; i < n; i++) { g.fillStyle = cols[i]; g.fillRect(x0 + i * bw, y - 2, bw, 11); }
   g.strokeStyle = T.dark ? "#000" : "#666"; g.lineWidth = 1; g.strokeRect(x0 + 0.5, y - 1.5, bw * n - 1, 10);
-  g.font = "10px Segoe UI, sans-serif"; g.fillStyle = T.text;
+  g.font = lookFont(10); g.fillStyle = T.text;
   const every = bw < 44 ? 2 : 1; for (let i = 0; i <= n; i++) { const s = label(i); if (s !== undefined && i % every === 0) g.fillText(s, x0 + i * bw, y + 21); }
 }
 // What Set Display Options > Object Assignments shows on each object, as ETABS 23.2, SAP2000 26 and SAFE draw it: the
@@ -3439,7 +3454,7 @@ function drawAssigns(p, g, to, T) {
   if (!any) return;
   let n = 0; for (const o of frames) if (p.vis[o.id]) n++; for (const o of areas) if (p.vis[o.id]) n++;
   const many = n > 4000, L = size * 0.025, taken = [];
-  g.font = "10px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.setLineDash([]);
+  g.font = lookFont(10); g.textAlign = "center"; g.textBaseline = "middle"; g.setLineDash([]);
   const texts = (at, list, colour) => {
     if (!list.length || many) return; const q = to(at); if (!q[3]) return;
     const h = 11, y0 = q[1] - (list.length - 1) * h / 2;
@@ -3505,7 +3520,7 @@ function drawMarks(p, g, to, T) {
   if (mode !== "punching" && mode !== "soil") return;
   const list = marks[mode], max = Math.max(0, ...list.map(m => m.v)), u = ((P.manifest || {}).units || {});
   const z = p.mode === "plan" ? elevationOf(p.story) : null, onStory = z !== null && list.some(m => Math.abs(m.at[2] - z) <= tol() * 10);
-  g.font = "10.5px Segoe UI, sans-serif"; g.textAlign = "left"; g.textBaseline = "alphabetic";
+  g.font = lookFont(10.5); g.textAlign = "left"; g.textBaseline = "alphabetic";
   for (const m of list) {
     if (p.mode === "plan" && onStory && Math.abs(m.at[2] - z) > tol() * 10) continue;
     if (p.mode === "elev" && p.line && !onLine(m.at, p.line)) continue;
@@ -3525,7 +3540,7 @@ function drawPT(p, g, to, T) {
   const near = (pts, slack) => p.mode === "plan" ? z0 !== null && pts.every(q => Math.abs(q[2] - z0) <= slack) : p.mode === "elev" && p.line ? pts.every(q => onLine(q, p.line)) : true;
   const line = (pts, close) => { let first = true; g.beginPath(); for (const q of pts) { const [x, y, , ok] = to(q); if (!ok) { first = true; continue; } if (first) g.moveTo(x, y); else g.lineTo(x, y); first = false; } if (close) g.closePath(); g.stroke(); };
   // Strips: the centre line dashed and the band outlined, layer A in one colour and B in another (as SAFE colours its layers).
-  g.lineWidth = 1; g.font = "10px Segoe UI, sans-serif"; g.textBaseline = "bottom"; g.textAlign = "left";
+  g.lineWidth = 1; g.font = lookFont(10); g.textBaseline = "bottom"; g.textAlign = "left";
   for (const s of dstrips) {
     if (hidden.kind.has("strip")) break;
     // SAFE's Layers to Show (Set View Options, General): layer A, B or any other layer.
@@ -3600,7 +3615,7 @@ function drawReactions(p, g, to, T, given) {
   const comps = given || res.comp === "ALL" ? [0, 1, 2] : [{FX: 0, FY: 1, FZ: 2}[res.comp] ?? 2];
   let max = 0; map.forEach(r => comps.forEach(i => max = Math.max(max, Math.abs(r[i]))));
   const L = size * 0.06;
-  g.lineWidth = 1.6; g.font = "10.5px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.lineWidth = 1.6; g.font = lookFont(10.5); g.textAlign = "center"; g.textBaseline = "middle";
   map.forEach((r, name) => {
     const q = pointXyz.get(String(name)); if (!q) return;
     if (p.mode === "elev" && p.line && !onLine(q, p.line)) return;
@@ -3621,7 +3636,7 @@ function drawAxes(p, g, M, T, h) {
   const z = p.mode === "plan" ? (elevationOf(p.story) ?? 0) : stories.length ? stories[0].elevation : 0, A = p.axesAt, at = M.to(A ? [A[0], A[1], p.mode === "plan" ? z : A[2]] : [0, 0, z]);
   const w = p.R ? p.R.w : 1e9, inside = at[3] && at[0] > 4 && at[1] > 4 && at[0] < w - 4 && at[1] < h - 4;
   const o = inside ? [at[0], at[1]] : [38, h - 38], L = p.mode === "3d" ? 30 : 38;
-  g.lineWidth = 1.6; g.setLineDash([]); g.font = "bold 13px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.lineCap = "butt";
+  g.lineWidth = 1.6; g.setLineDash([]); g.font = lookFont(13, true); g.textAlign = "center"; g.textBaseline = "middle"; g.lineCap = "butt";
   for (const [name, v, c] of [["X", [1, 0, 0], "#ff1a1a"], ["Y", [0, 1, 0], "#1fd41f"], ["Z", [0, 0, 1], "#1a3cff"]]) {
     const dx = dot(v, M.right), dy = dot(v, M.up), l = Math.hypot(dx, dy);
     if (l < 0.08) continue;
@@ -4540,8 +4555,8 @@ function act(name) {
     case "zprev": if (p && p.camPrev) { const was = {...p.cam}; go(p, p.camPrev); p.camPrev = was; } return;
     case "selPrev": for (const id of prevSel.f) sel.add(id); for (const n of prevSel.j) selJ.add(n); return selChanged();
     case "fitActive": return p && fit(p);
-    case "zin": panes.forEach(q => q.camPrev = {...q.cam}); return zoomAll(0.8);
-    case "zout": panes.forEach(q => q.camPrev = {...q.cam}); return zoomAll(1.25);
+    case "zin": panes.forEach(q => q.camPrev = {...q.cam}); return zoomAll(look.zoom ? 1 / (1 + look.zoom) : 0.8);
+    case "zout": panes.forEach(q => q.camPrev = {...q.cam}); return zoomAll(look.zoom ? 1 + look.zoom : 1.25);
     case "persp": if (p && p.mode === "3d") { go(p, {...p.cam, persp: !p.cam.persp}, false); syncTools(); } return;
     case "storyUp": return stepStory(1);
     case "storyDown": return stepStory(-1);
@@ -7303,7 +7318,7 @@ function buildTree() {
   // Model Windows opens to the view windows there are at that moment; a click makes one the active view.
   const wins = $("tree").querySelector('details[data-k="wins"]');
   if (wins) { const fill = () => { wins.querySelectorAll(".leaf").forEach(x => x.remove()); panes.forEach((p, i) => { const e = document.createElement("div"); e.className = "leaf go"; e.textContent = paneTitle(p).split("  ·  ")[0]; e.onclick = () => { active = i; syncTools(); draw(); }; wins.appendChild(e); }); }; wins.ontoggle = () => wins.open && fill(); if (wins.open) fill(); }
-  if (sap && window.cpmLive) sapColorLoad();
+  if (window.cpmLive) lookLoad();
   $("tree").querySelectorAll("[data-story]").forEach(el => el.onclick = () => setStory(el.dataset.story));
   $("tree").querySelectorAll("[data-line]").forEach(el => el.onclick = () => act("line:" + el.dataset.line));
   $("tree").querySelectorAll("[data-table]").forEach(el => el.onclick = () => { showTables(true); pickTable(el.dataset.table); });
@@ -8436,6 +8451,7 @@ async function hmRun(tool, args, quiet) {
   if (j.ok) {
     hm.lastError = ""; hm.defs = null; if (window.cpmPull) await window.cpmPull(); await hmDefs();
     etnChanged(tool, args);
+    if (tool === "undo" || tool === "redo" || tool === "set_program_form" && lookTables.test((args || {}).table || "")) lookLoad(true);
     if (program === "etabs" && drawing() && /^add_/.test(tool)) await pobjAfter(newNames(j.result));
     if (program === "sap2000" && drawing() && /^add_/.test(tool)) await sapPobjAfter(newNames(j.result));
     // A new length unit turns every coordinate into it (feet are 3.28 times the metres), so each window's camera is
@@ -8477,6 +8493,7 @@ const hmU = () => { const u = (hm.defs && hm.defs.units) || {}; return {f: hmFor
 function modelerMenus(m) {
   etnStash.items = {}; // each build hands Engine Commands its items afresh, for the model's program only
   etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"]]);
+  etnStash("View", [["Line Thickness...", "m:look:lines"]]);
   const s = hm.state || {}, any = sel.size > 0, fr = [...sel].some(id => (objOf(id) || {}).type === "f"), ar = [...sel].some(id => (objOf(id) || {}).type === "a");
   m.File = [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], 0, ["Save", "m:save", "Ctrl+S"], ["Save As...", "m:saveAs"], 0,
     ["Model for " + progLabel(program) + " (change)...", "m:program"], 0,
@@ -10382,7 +10399,9 @@ async function hmPrefs(kind, code, changed) {
   q(dlg, "#pCode").onchange = e => { const c = e.target.value; dlg.close(); hmPrefs(kind, c, true); };
 }
 const hmIsColor = field => !/^(DeviceType|Darkness|Trans|RatioVal|Transpare)/i.test(field);
-const hmColorHex = v => { const n = Number(v); if (!(v !== "" && Number.isFinite(n) && n >= 0)) return "#808080"; const r = n & 255, g = (n >> 8) & 255, b = (n >> 16) & 255; return "#" + [r, g, b].map(x => x.toString(16).padStart(2, "0")).join(""); };
+// A colour of the model's file is a number, or the program's word for it ("Red", "Gray4"), as its tables write it.
+const etoColorWord = {black: 0, red: 255, orange: 33023, green: 65280, yellow: 65535, darkcyan: 8421376, gray8dark: 8421504, gray7: 9474192, gray6: 10526880, gray5: 11579568, gray4: 12632256, gray3: 13684944, gray2: 14737632, gray1light: 15790320, blue: 16711680, magenta: 16711935, cyan: 16776960, white: 16777215};
+const hmColorHex = v => { const w = etoColorWord[String(v).trim().toLowerCase()], n = w === undefined ? Number(v) : w; if (!(v !== "" && Number.isFinite(n) && n >= 0)) return "#808080"; const r = n & 255, g = (n >> 8) & 255, b = (n >> 16) & 255; return "#" + [r, g, b].map(x => x.toString(16).padStart(2, "0")).join(""); };
 const hmColorNumber = hex => { const x = parseInt(hex.slice(1), 16); return ((x >> 16) & 255) + ((x >> 8) & 255) * 256 + (x & 255) * 65536; };
 // An Analyze option form (Set Active Degrees of Freedom, Set Analysis Options, the mesh settings, SAPFire): the program's
 // items; the degrees of freedom as its check boxes with its Fast DOFs.
@@ -10741,10 +10760,7 @@ const sapDispDef = {Points: "Blue", LinesFrame: "Blue", "~FrameEdges": "Blue", L
 const sapOutDef = {Contour1: "13107400", Contour2: "6553828", Contour3: "Red", Contour4: "16639", Contour5: "Orange", Contour6: "43775", Contour7: "54527", Contour8: "Yellow", Contour9: "65408", Contour10: "Green", Contour11: "8453888", Contour12: "Cyan", Contour13: "16755200", Contour14: "16733440", Contour15: "Blue",
   Ratio1: "Cyan", Ratio2: "Green", Ratio3: "Yellow", Ratio4: "Orange", Ratio5: "Red", RatioNotD: "Gray4", RatioNotC: "Red", DFillPos: "Blue", DFillNeg: "Red", DFillRPos: "9498256", DFillRNeg: "9109504",
   "~HState1": "14737632", "~HState2": "Green", "~HState3": "Cyan", "~HState4": "Magenta", "~HState5": "Red", "~HStatus1": "14737632", "~HStatus2": "Green", "~HStatus3": "Cyan", "~HStatus4": "Red"};
-async function sapColorLoad() {
-  const f = (hm.state && hm.state.file) || "model"; if (hm.sapColFor === f) return; hm.sapColFor = f;
-  sapColorView(await etoItems("Options - Colors - Display"));
-}
+async function sapColorLoad() { sapColorView(await etoItems("Options - Colors - Display")); }
 // The views take the colours that differ from SAP2000's own; the rest keep what was measured on its window.
 function sapColorView(v) {
   const out = {}, put = (k, ...to) => { if (v[k] !== undefined && v[k] !== "" && sapColorHex(v[k]) !== sapColorHex(sapDispDef[k])) to.forEach(t => out[t] = sapColorHex(v[k])); };
@@ -12205,7 +12221,7 @@ function etnCommands() {
   if (!window.cpmLive || !ecOn()) return;
   menus(); // the menu builders hand etnStash the items as they stand now (greyed, ticked)
   const rows = [], walk = (list, path) => { for (const it of list || []) { if (!it) continue; if (Array.isArray(it[1])) walk(it[1], path + it[0] + " > "); else if (it[1]) rows.push({label: path + it[0], act: it[1], off: !!it[3]}); } };
-  for (const k of ["Model", "File", "Define", "Draw", "Analyze", "Design", "Detailing", "Options", "Tools"]) { const before = rows.length; walk(forProgram({x: (etnStash.items || {})[k] || []}).x, ""); rows.splice(before, 0, ...(rows.length > before ? [{group: k}] : [])); }
+  for (const k of ["Model", "View", "File", "Define", "Draw", "Analyze", "Design", "Detailing", "Options", "Tools"]) { const before = rows.length; walk(forProgram({x: (etnStash.items || {})[k] || []}).x, ""); rows.splice(before, 0, ...(rows.length > before ? [{group: k}] : [])); }
   const html = rows.map((r, i) => r.group ? `</optgroup><optgroup label="${esc(r.group)}">` : `<option value="${i}"${r.off ? " disabled" : ""}>${esc(r.label)}${ticked(r.act) ? " (on)" : ""}</option>`).join("").replace(/^<\/optgroup>/, "") + "</optgroup>";
   const run = d => { const r = rows[+q(d, "#ecL").value]; if (!r || r.off) return false; d.close(); act(r.act); return false; };
   const d = dialog("Engine Commands", `<select id="ecL" size="18" style="width:100%;min-width:360px">${html}</select>`, [["Run", run], ["Close"]], {width: 420});
@@ -13591,7 +13607,7 @@ const etoRgb = (r, g, b) => String(r + g * 256 + b * 65536);
 // Miscellaneous Options' ticks as ETABS 23.2 shows them on a new install (picture "00 Options menu").
 const etoMiscDefault = {StartPage: "Yes", CursorValue: "Yes", FrameInfo: "Yes", BoundPlane: "No", ArchDim: "No", MomentTens: "Yes", AniSound: "Yes", AutoSave: "No", AutoSaveInt: "10", Crosshairs: "No", ModelExp: "Yes"};
 const eto = {misc: null};
-async function etoItems(table) { const j = await hmPost({tool: "program_forms", args: {table}}).catch(() => null); return j && j.ok ? Object.fromEntries(j.result.items.map(i => [i.field, i.value])) : {}; }
+async function etoItems(table) { const j = await hmPost({tool: "program_forms", args: {table}}).catch(() => null); return j && j.ok ? Object.fromEntries(j.result.items.flatMap(i => i.field.endsWith("?") ? [[i.field, i.value], [i.field.slice(0, -1), i.value]] : [[i.field, i.value]])) : {}; }
 async function etoSet(table, values, quiet) {
   const changed = Object.keys(values).length; if (!changed) return {ok: true};
   const r = await hmRun("set_program_form", {table, values}, true);
@@ -13705,7 +13721,7 @@ async function etoForm(a) {
       [["OK", x => {
         const out = {}; for (const b of x.querySelectorAll("[data-f]")) { if (!isFinite(+b.value) || b.value === "") { formError(x, "Each value must be a number."); return false; } if (b.value !== val(b.dataset.f)) out[b.dataset.f] = b.value; }
         for (const b of x.querySelectorAll("[data-c]")) { const y = b.checked ? "Yes" : "No"; if (y !== (etoYes(val(b.dataset.c)) ? "Yes" : "No")) out[b.dataset.c] = y; }
-        etoLocal.font = font; etoSave(); etoSet("Preferences - Graphics", out);
+        etoLocal.font = font; etoSave(); etoSet("Preferences - Graphics", out).then(() => lookLoad(true));
       }], ["Cancel"]], {width: 400});
     const line = () => { q(d, "#gpLine").disabled = q(d, '[data-c="ConstantLineThick"]').checked; };
     q(d, '[data-c="ConstantLineThick"]').onchange = line; line();
@@ -13925,13 +13941,83 @@ async function etoColors(output) {
     const devv = q(x, "input[name=ecD]:checked").value; if (devv !== (v.DeviceType || "Screen")) out.DeviceType = devv;
     loc.background = q(x, "#ecBg").value; loc.colorPrinter = q(x, "#ecCp").checked;
     etoLocal[output ? "outColors" : "dispColors"] = loc; etoSave();
-    etoSet(table, out).then(r => { if (r.ok) hmSay((output ? "Output" : "Display") + " colors set."); });
+    // Black or white behind the model, as the list beside Screen says.
+    if (loc.background !== store.background && /^(white|black) background$/i.test(loc.background) && bg !== loc.background.slice(0, 5).toLowerCase()) act("bg");
+    etoSet(table, out).then(r => { lookLoad(true); if (r.ok) hmSay((output ? "Output" : "Display") + " colors set."); });
   }], ["Cancel"]], {width: output ? 1000 : 900});
   // OK and Cancel beside Reset Defaults (Set Display Colors) or under it (Set Output Colors), as pictured.
   dfInto(d, "#ecOk", true);
   q(d, "#ecReset").onclick = () => { d.querySelectorAll("[data-k]").forEach(b => { b.value = hmColorHex(etoRgb(...defs[b.dataset.k])); }); };
   // A swatch opens the Windows "Color" box, as in ETABS (picture Options/Color picker.jpg), not the browser's own.
   d.querySelectorAll("input[type=color][data-k]").forEach(b => b.addEventListener("click", e => { e.preventDefault(); winColorBox(b.value, h => { b.value = h; }); }));
+  return d;
+}
+// What the views take from those forms. A value the file holds counts as the engineer's own only when it is none of the
+// program's defaults: the ones read off ETABS's form, or the ones a new SAFE or ETABS file holds.
+const lookTables = /Options - Colors|Preferences - Graphics/, lookFile = {ColorColumns: 10507331, ColorBeams: 10507331, ColorBraces: 10507331, ColorLinks: 10507331, ColorFloors: "Gray4", ColorNullObjects: "Gray8Dark", ColorDimLines: 10461087, ColorText: "Black", ColorGridLines: "Gray6", ColorUserMeshEdge: 5065984, ColorConcDesign: 4227327, ColorNoDesign: 4227327};
+const lookSet = v => v !== undefined && v !== "";
+async function lookLoad(again) {
+  const f = program + "|" + ((hm.state && hm.state.file) || "model"); if (look.file === f && !again) return; look.file = f;
+  const sap = program === "sap2000", [disp, out, gfx] = await Promise.all([etoItems("Options - Colors - Display"), etoItems("Options - Colors - Output"), sap ? {} : etoItems("Preferences - Graphics")]);
+  if (sap) sapColorView(disp);
+  lookApply(sap ? {} : disp, out, gfx);
+}
+function lookApply(disp, out, gfx) {
+  const sap = program === "sap2000", hex = sap ? sapColorHex : hmColorHex, near = (a, b) => [1, 3, 5].every(i => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) < 4);
+  const outDef = k => sap ? sapColorHex(sapOutDef[k]) : etoOut[k] ? hmColorHex(etoRgb(...etoOut[k])) : "";
+  const own = (v, k, defs) => { if (!lookSet(v[k])) return null; const h = hex(v[k]); return defs.some(d => d && near(h, d)) ? null : h; };
+  const dOwn = k => own(disp, k, [etoDisp[k] && hmColorHex(etoRgb(...etoDisp[k])), lookFile[k] !== undefined && hmColorHex(lookFile[k])]), oOwn = k => own(out, k, [outDef(k)]);
+  const ink = {}, put = (k, ...to) => { const h = dOwn(k); if (h) to.forEach(t => ink[t] = h); };
+  for (const [k, ...to] of [["ColorColumns", "column"], ["ColorBeams", "beam"], ["ColorBraces", "brace", "other"], ["ColorLinks", "link"], ["ColorTendons", "tendon"], ["ColorSprings", "support"], ["ColorNullObjects", "none"], ["ColorOpenings", "opening"], ["ColorWalls", "wall"], ["ColorFloors", "floor"], ["ColorText", "text", "gridText"], ["ColorGridLines", "grid"], ["ColorBackground", "canvas", "bubble"]]) put(k, ...to);
+  if (ink.grid) ink.grid = rgb(ink.grid); if (ink.canvas) ink.canvas = rgb(ink.canvas);
+  const num0 = (v, k, d) => lookSet(v[k]) && isFinite(+v[k]) ? +v[k] : d, tr = num0(disp, "TransFloors", 0.5), wl = num0(disp, "TransWalls", 0.4);
+  const alpha = {}; if (tr !== 0.5) alpha.floor = Math.max(0, Math.min(1, 1 - tr)); if (wl !== 0.4) alpha.wall = Math.max(0, Math.min(1, 1 - wl));
+  // Diagrams: the fill's colour with its transparency, the line round it in the same colour.
+  const fill = {}, dt = num0(out, "TransDiag", 0.2), da = dt === 0.2 ? 0.38 : Math.max(0, Math.min(1, 1 - dt));
+  for (const [k, t, e, was] of [["DFillPos", "pos", "posEdge", [0.16, 0.43, 0.86]], ["DFillNeg", "neg", "negEdge", [0.84, 0.2, 0.2]]]) { const h = oOwn(k); if (h || dt !== 0.2) fill[t] = [...(h ? rgb(h) : was), da]; if (h) fill[e] = h; }
+  const contours = Array.from({length: 15}, (_, i) => "Contour" + (i + 1)), ratios = [1, 2, 3, 4, 5].map(i => "Ratio" + i);
+  look.ink = ink; look.out = fill; look.alpha = alpha; look.dark = (num0(disp, "Darkness", 0.3) - 0.3) * 0.6;
+  look.type = Object.fromEntries([["Steel Frame", "ColorStlDesign"], ["Concrete Frame", "ColorConcDesign"], ["No Design", "ColorNoDesign"]].map(([n, k]) => [n, dOwn(k)]).filter(x => x[1]));
+  look.bands = contours.some(oOwn) ? contours.map(k => lookSet(out[k]) ? hex(out[k]) : outDef(k)) : null;
+  look.contourAlpha = Math.max(0, Math.min(1, num0(out, sap ? "Transpare" : "TransContours", 0)));
+  ratioCols = ratios.some(oOwn) ? ratios.map(k => lookSet(out[k]) ? hex(out[k]) : outDef(k)) : ratioOwn;
+  const vals = ratioAt.map((d, i) => num0(out, "RatioVal" + (i + 1), d)); ratioVals = vals.every((v, i) => !i || v >= vals[i - 1]) ? vals : ratioAt;
+  const aa = etoYes(gfx.AntiAliasing, "Yes");
+  look.minLine = Math.max(0, num0(gfx, "MinSLineThick", 1));
+  look.zoom = sap ? 0 : Math.max(0.01, num0(gfx, "AutoZoomStep", 10) / 100);
+  look.shrink = sap ? 0.85 : Math.max(0.05, Math.min(1, num0(gfx, "ShrinkFactor", 70) / 100));
+  look.font = etoLocal.font && etoLocal.font !== "Arial" ? etoLocal.font : ""; look.big = num0(gfx, "MaxFontSize", 8) / 8; look.small = num0(gfx, "MinFontSize", 3) * 96 / 72;
+  if (aa !== look.aa) { look.aa = aa; lookCanvas(); }
+  lookDraw();
+}
+function lookDraw() { colourDirty = geometryDirty = pointsDirty = true; panes.forEach(p => { p.sig = ""; p.diagSig = ""; }); draw(); }
+// Anti Aliasing belongs to the drawing surface itself, so a change makes a new one in its place.
+function lookCanvas() {
+  if (!gl) return;
+  const was = glc, now = was.cloneNode(false); delete now.dataset.watched; was.removeEventListener("webglcontextlost", glContextLost); was.removeEventListener("webglcontextrestored", glContextRestored);
+  const free = gl.getExtension("WEBGL_lose_context"); was.replaceWith(now); if (free) free.loseContext();
+  for (const p of panes) { p.aux = p.diag = null; p.auxSig = p.diagSig = ""; }
+  glContextRestored();
+}
+// A label's font in the views: the font and the largest and smallest sizes of Graphics Preferences.
+const lookFont = (px, bold) => `${bold ? "bold " : ""}${+Math.max(look.small, px * look.big).toFixed(2)}px ${look.font ? `"${look.font.replace(/["\\;]/g, "")}", ` : ""}Segoe UI, sans-serif`;
+// The Engine's own Line Thickness: ETABS 23.2 greys every box of Set Line Thickness for Objects and Entities, and SAP2000
+// and SAFE have no such form, so this one is in Engine Commands > View. In pixels, kept on this PC; empty is the program's look.
+const lookKinds = () => program === "sap2000" ? [["frame", "Frames"], ["cable", "Cables"], ["tendon", "Tendons"], ["link", "Links"], ["area", "Area Edges"], ["grid", "Grid Lines"], ["support", "Restraints"]]
+  : [["column", "Columns"], ["beam", "Beams"], ["brace", "Braces"], ["none", "Null Lines"], ["link", "Links"], ["wall", "Wall Edges"], ["floor", "Floor Edges"], ["opening", "Opening Edges"], ["grid", "Grid Lines"], ["support", "Supports"]];
+const lookWidths = () => (typeof etoLocal !== "undefined" && etoLocal.widths) || {};
+function lookWidth(o) {
+  const w = lookWidths(); if (!Object.keys(w).length) return 0;
+  if (program === "sap2000") return +(o.type === "a" ? w.area : w[o.other || "frame"]) || 0;
+  return +(o.type === "f" && !o.other && /^(none)?$/i.test(o.section || "") && w.none || w[o.kind]) || 0;
+}
+function lookLines() {
+  const now = lookWidths(), d = dialog("Line Thickness", `<fieldset><legend>Line Thickness for:</legend><div class="gu" style="grid-template-columns:auto 70px auto 70px;gap:6px 8px;align-items:center">${lookKinds().map(([k, n]) => `<label class="kv">${n}</label><input data-w="${k}" value="${esc(now[k] ?? "")}" placeholder="default"><span>pixels</span><span data-s="${k}" style="border-top:1px solid currentColor;align-self:center"></span>`).join("")}</div></fieldset><div style="font-size:11px;opacity:.75">Leave a box empty for the program's own thickness. Kept on this PC, for every model.</div>`,
+    [["Reset", x => { x.querySelectorAll("[data-w]").forEach(b => { b.value = ""; b.oninput(); }); return false; }], ["OK", x => {
+      const w = {}; for (const b of x.querySelectorAll("[data-w]")) { const t = b.value.trim(); if (!t) continue; if (!(+t > 0) || +t > 20) { formError(x, "A thickness must be a number above 0, up to 20 pixels."); return false; } w[b.dataset.w] = +t; }
+      etoLocal.widths = w; etoSave(); lookDraw();
+    }], ["Cancel"]], {width: 400});
+  d.querySelectorAll("[data-w]").forEach(b => { b.oninput = () => { q(d, `[data-s="${b.dataset.w}"]`).style.borderTopWidth = Math.max(1, Math.min(20, +b.value || 1)) + "px"; }; b.oninput(); });
   return d;
 }
 // Customize: the Toolbars tab (which toolbars show) and the Keyboard tab (a key for any menu command), as ETABS 23.2.
@@ -15662,6 +15748,7 @@ async function modelAct(a) {
   // Not awaited: the menu returns while the file chooser waits for its answer.
   if (a === "umesh") { etiOpen("Import DXF File", [["DXF Files (*.DXF)", "*.DXF"]]).then(f => { if (f) etUserMesh(f.path); }); return; }
   if (a.startsWith("etg:")) { await hmDefs(); return etgAct(a.slice(4)); }
+  if (a === "look:lines") return lookLines();
   if (a.startsWith("cleanup:")) return ({compare: cuCompare, unused: cuUnused, rename: cuRename})[a.slice(8)]();
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
