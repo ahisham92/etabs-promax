@@ -60,20 +60,48 @@ public sealed partial class EdbEdits
     /// <summary>The joints ETABS's slab panels and support lines stand on, numbered like a strip's.</summary>
     IEnumerable<Value> PanelJoints() => PanelsOf(Model).Where(p => p.Record.Object > 0).SelectMany(p => p.Item.Field("Corners")!.Items ?? []);
 
+    /// <summary>The name the Engine calls one by. ETABS gives a support line on Layer B the name of one on Layer A (both "1", V1-support-B, 2026-12-31),
+    /// so the second of a name is "1 (2)": by one name the Engine kept one of them, and every save of such a file was refused.</summary>
+    static string PanelName(IReadOnlyList<Value> items, Value item)
+    {
+        var name = item.Field("Name")!.Text ?? "";
+        var same = items.Where(v => v.Class == item.Class && v.Field("Name")?.Text == name).ToList();
+        var place = same.IndexOf(item);
+        if (place <= 0) return name;
+        for (var n = place + 1; ; n++) if (items.All(v => v.Field("Name")?.Text != $"{name} ({n})")) return $"{name} ({n})";
+    }
+
+    /// <summary>The names of a kind that stand twice in the file, as the Engine calls them, each with its record's GUID and layer (ETABS's only).</summary>
+    internal static IEnumerable<(string Kind, string Name, string? Guid, long Layer)> PanelIds(ProgramModel file) =>
+        PanelsOf(file).Where(p => p.Record.Object > 0).Select(p => (p.Record.Class, PanelName(PanelListOf(file, p.Record)!.Items!, p.Item), p.Item.Field("Guid")?.Text, p.Item.Field("On4")?.Number ?? 0));
+
+    /// <summary>True when two of a kind have one name in the file.</summary>
+    internal static bool PanelNamedTwice(ProgramModel file, string kind) =>
+        PanelsOf(file).Where(p => p.Record.Kind == kind).GroupBy(p => p.Item.Field("Name")?.Text).Any(g => g.Count() > 1);
+
+    /// <summary>Gives each its own name, before a save that changes one of them.</summary>
+    internal void NamePanelsApart(string kind)
+    {
+        foreach (var (item, name) in PanelsOf(Model).Where(p => p.Record.Kind == kind).Select(p => (p.Item, PanelName(PanelListOf(Model, p.Record)!.Items!, p.Item))).ToList())
+            if (item.Field("Name")!.Text != name) SetText(item.Field("Name")!, name);
+        Changed();
+    }
+
     /// <summary>The file's slab panels and support lines: kind, name, story and corners in plan.</summary>
     public static List<(string Kind, string Name, string Story, List<double[]> Points)> Panels(ProgramModel file, StructuralModel m) =>
         PanelsOf(file).Select(p =>
         {
+            var name = PanelName(PanelListOf(file, p.Record)!.Items!, p.Item);
             if (p.Record.Object > 0)
             {
                 var joints = file.Section(ObjectsSection).Items![JointList].Items ?? [];
                 var corners = (p.Item.Field("Corners")!.Items ?? []).Where(c => c.Number >= 1 && c.Number <= joints.Count).Select(c => joints[(int)c.Number - 1].Items!).ToList();
                 var on = corners.Count == 0 ? 0 : m.Stories.Count - (int)corners[0][JStory].Number;
-                return (p.Record.Kind, p.Item.Field("Name")!.Text ?? "", on > 0 && on < m.Stories.Count ? m.Stories[on].Name : "", corners.Select(j => new[] { j[JX].Double, j[JY].Double }).ToList());
+                return (p.Record.Kind, name, on > 0 && on < m.Stories.Count ? m.Stories[on].Name : "", corners.Select(j => new[] { j[JX].Double, j[JY].Double }).ToList());
             }
             var level = m.Stories.Count - (int)p.Item.Field("Story")!.Number;
             var (x, y) = (p.Item.Field("X")!.Items ?? [], p.Item.Field("Y")!.Items ?? []);
-            return (p.Record.Kind, p.Item.Field("Name")!.Text ?? "", level > 0 && level < m.Stories.Count ? m.Stories[level].Name : "", x.Zip(y, (a, b) => new[] { a.Double, b.Double }).ToList());
+            return (p.Record.Kind, name, level > 0 && level < m.Stories.Count ? m.Stories[level].Name : "", x.Zip(y, (a, b) => new[] { a.Double, b.Double }).ToList());
         }).ToList();
 
     /// <summary>Draws one, or gives the one of that name its new story and corners in place.</summary>
