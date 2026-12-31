@@ -106,7 +106,7 @@ public static class DefineTables
         // they are kept beside it and go in at the Run (SapKept).
         ["Frame Design Bracing - Point"] = ["Frame", "Type", "DistType", "RelDist", "AbsDist"],
         ["Frame Design Bracing - Uniform"] = ["Frame", "Type", "DistType", "RelDistA", "RelDistB", "AbsDistA", "AbsDistB"],
-        ["Area Design Requests"] = ["Request", "Group", "LoadCombo"],
+        ["Area Design Requests"] = ["Request", "Group", "LoadCombo", "Notes"], // Notes: the Engine's own column, in the .SDB and never in SAP2000's table
         ["Steel Frame Design Lateral Displacement Targets"] = ["StaticCase", "PointObj", "MaxDispl", "Active"],
         ["Steel Frame Design Time Period Targets"] = ["ModalCase", "ModeNum", "Period", "Active"],
         // A frame section's Time Dependent Properties (Notional Size, h: Auto with its factor, User-defined, None), for every

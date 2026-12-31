@@ -9924,15 +9924,17 @@ async function sapShellRequests(find) {
 }
 async function sapShellRequest(name, rows, names, old, done) {
   const T = "Area Design Requests", groups = ["ALL", ...(((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(g => !/^all$/i.test(g))], combos = ((await hmDefs()).combinations || []).map(c => c.name || c), hasG = [...new Set(rows.map(r => r.Group).filter(Boolean))], hasC = [...new Set(rows.map(r => r.LoadCombo).filter(Boolean))];
-  const d = dialog("Concrete Shell Design Request Data", `${sapListCss}<fieldset><legend>Design Request</legend><div class="gu" style="grid-template-columns:120px 1fr"><b>Name</b><input id="sqN" value="${esc(name)}"><span>Notes</span><button type="button" disabled title="SAP2000's table of the requests has no notes: type them in SAP2000.">Modify/Show...</button></div></fieldset>
+  const d = dialog("Concrete Shell Design Request Data", `${sapListCss}<fieldset><legend>Design Request</legend><div class="gu" style="grid-template-columns:120px 1fr"><b>Name</b><input id="sqN" value="${esc(name)}"><span>Notes</span><button type="button" id="sqT">Modify/Show...</button></div></fieldset>
       <fieldset><legend>Choose Groups</legend>${sapLists("sqG", "List of Groups", "Design Groups", groups.filter(g => !hasG.includes(g)), hasG)}</fieldset>
       <fieldset><legend>Load Combinations for Design</legend><fieldset><legend>Select Type of Design Load Combination</legend><div class="gu" style="grid-template-columns:160px 1fr"><span>Load Combination Type</span><select>${opts(["Strength"], "Strength")}</select></div></fieldset>
       <fieldset><legend>Select Load Combinations</legend>${sapLists("sqC", "List of Load Combinations", "Design Load Combinations", combos.filter(c => !hasC.includes(c)), hasC, "show")}</fieldset></fieldset>
       <fieldset><legend>Automatic Design Load Combinations</legend><div style="text-align:center;padding:8px 0 2px"><button type="button" disabled title="SAP2000's tables have no row for a shell design's own load cases, so nothing the Engine sets here would reach it: set them in SAP2000.">Create Automatic Design Load Combination Data...</button></div></fieldset>`,
     [["OK", x => { const n = q(x, "#sqN").value.trim(), g = G.right(), c = C.right(); if (!n) return formError(x, "Give the request a name."), false; if (n !== old && names.some(k => k.toLowerCase() === n.toLowerCase())) return formError(x, `There is a request ${n} already.`), false;
       if (!g.length || !c.length) return formError(x, "Choose at least one group and one load combination."), false;
-      (async () => { let j = await hmRun("define_table_rows", {table: T, name: n, rows: Array.from({length: Math.max(g.length, c.length)}, (_, i) => ({Request: n, Group: g[i] || "", LoadCombo: c[i] || ""}))}, true); if (j.ok && old && old !== n) j = await hmRun("define_table_rows", {table: T, name: old, rows: []}, true);
+      (async () => { let j = await hmRun("define_table_rows", {table: T, name: n, rows: Array.from({length: Math.max(g.length, c.length)}, (_, i) => ({Request: n, Group: g[i] || "", LoadCombo: c[i] || "", ...(i || !notes ? {} : {Notes: notes})}))}, true); if (j.ok && old && old !== n) j = await hmRun("define_table_rows", {table: T, name: old, rows: []}, true);
         if (!j.ok) return formError(x, j.error); x.close(); done(n); })(); return false; }], ["Cancel"]], {width: 500});
+  let notes = (rows.find(r => r.Notes) || {}).Notes || "";
+  q(d, "#sqT").onclick = () => etNotes("Notes", () => notes, v => { notes = v.replace(/\s*[\r\n]+\s*/g, " ").replace(/"/g, "'").trim(); });
   const G = sapListsWire(d, "sqG"), C = sapListsWire(d, "sqC"); return d;
 }
 // The frames a Design menu item works on: the selected ones, or all of them where none is, as [name, kind].

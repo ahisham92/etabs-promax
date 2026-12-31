@@ -144,9 +144,8 @@ public static class DesignResults
     /// <summary>SAP2000's design tables no model of ours has had rows in yet (2026-12-30).</summary>
     private static readonly (string Table, string What)[] NotSeen =
     [
-        ("Concrete Shell Design", "Concrete Shell Design"), ("Beam Summary Data", "Concrete Frame Design of beams"), ("Joint Summary Data", "Concrete Frame Design of joints"),
-        ("Serviceability Summary", "Crack widths of concrete frames"), ("Continuity Plates", "Steel continuity plates"), ("Doubler Plates", "Steel doubler plates"),
-        ("Beam/Column Ratios", "Steel beam/column capacity ratios"), ("Brace Max Axial", "Largest axial forces of steel braces"), ("Deflection Checks", "Steel deflection checks"),
+        ("Concrete Shell Design", "Concrete Shell Design"), ("Joint Summary Data", "Concrete Frame Design of joints"),
+        ("Serviceability Summary", "Crack widths of concrete frames"), ("Beam/Column Ratios", "Steel beam/column capacity ratios"),
     ];
 
     /// <summary>Tables that say which walls (and columns, beams) make each pier and spandrel, and their sections.</summary>

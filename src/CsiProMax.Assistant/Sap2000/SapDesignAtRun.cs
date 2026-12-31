@@ -45,7 +45,7 @@ public static class SapDesignAtRun
         var own = tables.Where(t => t.Key.StartsWith("MATERIAL PROPERTIES 05", StringComparison.OrdinalIgnoreCase)).ToDictionary(t => t.Key, t => t.Value.Select(r => r.GetValueOrDefault("Material") ?? "").ToList(), StringComparer.OrdinalIgnoreCase);
         foreach (var k in SapBracing.InWords(SapKept.ForTheRun(tables), tables))
         {
-            if (items.Contains(k) || SapKept.IsTarget(k) || SapKept.IsDesignTarget(k.Table)) continue;
+            if (items.Contains(k) || SapKept.IsTarget(k) || SapKept.IsDesignTarget(k.Table) || k is { Field: "Notes", Table: "AREA DESIGN REQUESTS" }) continue;
             // Bracing chosen in the Engine's form until 2026-12-30 has ETABS's words; SAP2000's are RelDist and AbsDist.
             if (k.Field == "DistType" && DesignSelections.SapDistance(k.Value) is var word && word != k.Value) { items.Add(k with { Value = word }); continue; }
             // The one overwrite table SAP2000 names its object otherwise in: AreaName for the concrete shells (K1, SAP2000 26.3, 2026-12-30: two covers not taken).

@@ -457,8 +457,8 @@ S_HingeFEMA356@1: x125
 S_FrameHingeResult@3: x32   # P12 (2026-12-14): all 0 in a model not run
 S_HingeCaltrans@2: x88   # P12: 88 bytes in a frame's user hinge; the 38 after it in the frame's own S_Hinge are S_FrameHingeAssign's
 ConcreteShellDesignRequest@1: b s:Name s:Notes x15 o:Data
-ConcreteShellDesignRequestData@1: s:Guid b L(i) L(o):CasesAndCombos
-S_CaseAndCombos@1: i i i
+ConcreteShellDesignRequestData@1: s:Guid b L(i):Groups L(o):CasesAndCombos
+S_CaseAndCombos@1: i:Combo i i   # the combination's place, 1, and the place of its request in the list (NPQ8 R1, 2026-12-31)
 S_ConcreteShellPreferencesACI@1: x24 L(o):DesignRequests x3   # SAP2000 26: new, after the Eurocode 2 shell preferences
 S_GeomCntrlDataSet@1: x13   # SAP2000 26: new, where the 24 file has a null record
 # SAP2000 26.3 assignment, load and constraint records, each from one save of the writer batch (sap-writer, 2026-12-04).
