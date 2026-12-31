@@ -365,9 +365,9 @@ words SAP2000 26.3 takes), soil profiles and soil-structure interaction are SAP2
 -profiles, -soil) and put back by the Engine, the records are the same. SAP2000's table import keeps one wave composition ratio at
 frequency 0, with equal shares, whatever is typed; the Engine writes the ratios typed for each frequency into the file, and SAP2000 opened
 it, listed both ratios and saved every record of it the same (CK4-ssi). SAP2000's own table of the response interpolation names the case
-and none of its values, whatever they are, so the order of its four choices (even steps, modal frequencies, deviations, specified ones)
-is seen in its form only: the form of the three cases of CK4-ssi, pictured, closes it. The forms (Soil-Structure Interaction, Soil Profiles) are made without a picture, by
-the fields of SAP2000's tables.
+and none of its values, whatever they are. SAP2000 26.3's own Load Case form shows none of the soil-structure interaction, in any of the three
+cases of CK4-ssi (pictures of 2026-12-31): only Hysteretic Damping and Integration Parameters. So the Engine's form offers what SAP2000's
+does; a case whose file already has the interaction keeps it, and shows it so that nothing is changed unseen.
 
 Proven on 2026-12-23 by SAP2000 26.3 opening 49 files the Engine wrote and saving them again (NP4, one kind a file). 37 came back with
 the same records. In ten SAP2000 only filled in or put in order what is its own: an axis of a new system that has no grid line gets one
@@ -736,7 +736,8 @@ Engine goes into an exported .e2k as User Defined points. One read from an .EDB 
 
 ## The right-click Information forms (2026-12-26)
 
-ETABS's and SAP2000's Information forms are built from pictures of each (ETABS Ultimate 23.2 and SAP2000 26.3, 2026-12-26 and 2026-12-30). What no picture or save shows:
+ETABS's and SAP2000's Information forms are built from pictures of each (ETABS Ultimate 23.2 and SAP2000 26.3, 2026-12-26 to 2026-12-31). SAP2000's, with values given to a frame, an area,
+a joint, a cable, a link and two solids, locked and not, have the rows, words and four decimals of its pictures of 2026-12-31. What no picture or save shows:
 
 | What | Written from | What would prove it |
 | --- | --- | --- |
@@ -751,9 +752,6 @@ ETABS's and SAP2000's Information forms are built from pictures of each (ETABS U
 | A link given another unique name (the record's name alone changes) | | ETABS opens such a file (CLICKS2 line 7 has ETABS's own) |
 | Slab Information: the rows under Property Modifiers, Joint Offsets, Thickness Overwrites, Floor Meshing Options, Edge Releases and Groups, and the words of a value other than the default | The items of the Assign forms | Pictures with each one open, and with a value given |
 | The "..." button that opens an item's own Assign form | The program's property lists elsewhere | A picture of such a row picked |
-| SAP2000's Information: an item with a value given lists the columns of SAP2000's own table under it; the pictures show "None" there | The tables | A picture of a frame, an area and a joint with springs, masses, releases and a mesh |
-| SAP2000's Information while the model is not locked: a double click on a row opens its Assign form, and OK stays grey | The pictures are of a locked model | A picture on an unlocked one |
-| SAP2000's Information of a link, a cable and a solid, laid out as pictured on 2026-12-31: a one joint link, the loads of each, what Assign Load... opens (the Engine lists the Assign menu's load forms) | SAP2000 26.3's pictures show each with no loads. The GUID is empty where the file read has none for the object; a coordinate is changed with Edit > Move, not in the form; a cable's and a link's label is not changed here | A picture of each with a load, and of Assign Load... open |
 
 ## Forms pressed one by one (2026-12-30)
 
@@ -768,8 +766,7 @@ value no save holds:
 | SAFE: bar sizes of quick cracking, least compression ratio | ETABS 23.2's file with 16 and 20 | A SAFE save with other sizes |
 | SAFE: grid systems, reference points, uniform load sets, dimension lines, the order of load cases | ETABS's records | One of each |
 | The automatic combinations of a shell design request, greyed (its notes are proven: SAP2000 26.3 opened the Engine's file and kept them, 2026-12-31) | SAP2000 26.3's pictures of 2026-12-31 show the form it opens from, laid out as pictured | A SAP2000 save with one load case moved |
-| SAP2000's Pushover Parameter Sets: the small forms of Modify/Show... and Modify/Show SSI... (the sets of all five kinds are in the .SDB and their words are SAP2000's own, U02 and V01 of 2026-12-31) | The small forms show the table's field names | A picture of the small forms |
-| SAP2000's Virtual Work Diagram: the numbers. The forms are SAP2000's own (C11, 2026-12-31), and a foundation assembly is read, drawn, renamed, updated, unlinked and deleted as SAP2000's own saves have it (part 3) | Each member's forces and joint movements as the program gives them; Relative is of the largest member | A picture of the diagram with Show Values on, relative and absolute (asked for in CK3) |
+| SAP2000's Virtual Work Diagram: the numbers of areas, which the Engine does not give (so Relative is of the largest frame, and SAP2000's of the largest of all), and more than one digit of the frames' (the forms, the title and the frames' numbers are SAP2000's own, 2026-12-31: FC1, FC2 and FB1 of DEAD/DEAD read 0.0009, 0.0009 and 0.0002 in its picture and are 0.00088, 0.00092 and 0.00023 here) | The work per volume: one case's forces times the strains of the other's, summed along the frame, over area times length | The same picture in newtons, with an area's number (CK-forms2) |
 | SAP2000's analysis options: the hinges' damping other than Tangent Stiffness and its mixed fraction (memory-mapped files No, the process of its own and the number of parallel cores are proven, F04 and Q07 of 2026-12-31) | The same record in ETABS 23.2's file, whose other fields stand in the same order; the rest is proven by SAP2000's own saves (sap-vars v001 to v013) | A save with each set |
 
 Not in the program's own file:
