@@ -141,9 +141,9 @@ public static class DesignResults
         foreach (var name in shown)
         {
             if (FamilyOf(name) is not { } f) continue;
-            // The steel connections read from the saved model are proven by CSI's own examples (ConnectionResults, 2026-12-31), its column base plates not:
-            // the file keeps the ratio of the plate before it is rounded up. A connection table brought in from an export was never seen.
-            if (f == Connection && name != BeamConnections) { var what = name == BasePlates ? "Steel column base plates" : f.Name; if (!not.Contains(what)) not.Add(what); }
+            // The steel connections and base plates read from the saved model are proven by CSI's own examples and ETABS's own form (ConnectionResults,
+            // 2026-12-31). A connection table brought in from an export was never seen.
+            if (f == Connection && name != BeamConnections && name != BasePlates && !not.Contains(f.Name)) not.Add(f.Name);
         }
         if (objects > LargeForDesign)
             not.AddRange(shown.Select(FamilyOf).OfType<Family>().Where(f => f == Shell).Select(f => f.Name + " of a model this large").Distinct());
@@ -308,7 +308,7 @@ public static class DesignResults
     /// <summary>
     /// The steel connection design's results as tables, from the model file the program saved: it gives them in no table and no API
     /// call (ConnectionResults, 2026-12-31). The beam's own name comes from a design table already read, by its story and label.
-    /// Base plates are a table of their own, since their number is not proven. None when the file holds none, which is so until the model is saved after that design.
+    /// Base plates are a table of their own, since they are a column's and not a beam's. None when the file holds none, which is so until the model is saved after that design.
     /// </summary>
     public static List<(string Name, TableData Data)> Connections(CsiProgram program, string modelFile, JsonObject tables)
     {

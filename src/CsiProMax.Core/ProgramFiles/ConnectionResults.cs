@@ -24,8 +24,8 @@ public sealed record ConnectionResult(string Name, string Story, string Between,
 /// can leave a piece of the same list once more, byte for byte, so a connection already read is not taken twice.
 /// The number is the largest D/C ratio of the connection's checks: in CSI's own AISC 360-22 examples 001 to 004, designed by ETABS 23.2, it is
 /// 0.6803, 0.8704, 0.8479 and 1.0139 where CSI's report of each gives 0.680, 0.870, 0.848 and 1.014 as the largest; so it is in the four
-/// AISC 360-10 and 360-16 examples CSI saved with their results (0.762, 0.870, 0.870, 1.014). A column's base plate is another matter: example 005
-/// holds 0.9049, for the plate of 21.7 x 21.2 in that its record has, and CSI's report 0.860 for the same plate rounded up to 22 x 22.
+/// AISC 360-10 and 360-16 examples CSI saved with their results (0.762, 0.870, 0.870, 1.014). A column's base plate too: example 005
+/// holds 0.9049 and ETABS 23.2's own form for it says 0.905, for a plate of 21.2 x 21.7 in (CSI's older report has a plate of 22 x 22 in and 0.860).
 /// Only what the record says in words, and its one number, are read; nothing is worked out here.
 /// </summary>
 public static class ConnectionResults
