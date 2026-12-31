@@ -106,6 +106,26 @@ static class TowersTests
                 static string Lines(StructuralModel m) => string.Join("\n", E2kWriter.Write(m).Split('\n').Where(l => l.Contains("ASSIGN") || l.TrimStart().StartsWith("STORY") || l.TrimStart().StartsWith("TOWER") || l.TrimStart().StartsWith("POINT ") || l.TrimStart().StartsWith("LINE ")).Select(l => l.TrimEnd()).Order());
                 Equal(Lines(Text(n)), Lines(Edb(n)), "the stories and objects");
             });
+        yield return ("towers: story levels stay as they are while an assigned object stands on another tower's joints (CPM_TOWERS)", () =>
+        {
+            // ETABS places such an object by its joints, the Engine by its story (ours-2.EDB, saved by ETABS 2026-12-31).
+            var shapes = File.ReadAllBytes(Path.Combine(folder, "T0.EDB"));
+            string made = Path.Combine(Path.GetTempPath(), $"cpm-towers-{Guid.NewGuid():N}.EDB"), next = made + ".2.EDB";
+            try
+            {
+                var m = Edb("T4");
+                Towers.Assign(m, [(false, "B1", "T1-Story2")], "T2");
+                Check(EdbSave.Save(Path.Combine(folder, "T4.EDB"), m, made, shapes).Written, "B1 given to T2");
+                foreach (var (story, refused) in new[] { ("T2-Story1", true), ("T1-Story1", true), ("", false) })
+                {
+                    m = EdbSave.Open(made);
+                    if (story.Length > 0) m.Stories.Find(s => s.Name == story)!.Height += 500; else Towers.Add(m, "T3", 2, 3000, 3000);
+                    var r = EdbSave.Save(made, m, next, shapes);
+                    Check(r.Written == !refused && (!refused || r.Refused.Single().Contains("another tower's joints")), $"'{story}': " + string.Join(" | ", r.Refused));
+                }
+            }
+            finally { File.Delete(made); File.Delete(next); }
+        });
         foreach (var (from, to, how) in new (string, string, Action<StructuralModel>)[]
         {
             ("T0", "T1", Towers.Allow), ("T1", "T2", m => Towers.Add(m, "T2", 4, 3000, 3000)), ("T4", "T5", m => Towers.Rename(m, "T1", "TA")), ("T5", "T6", m => Towers.Delete(m, "T2", null)),
