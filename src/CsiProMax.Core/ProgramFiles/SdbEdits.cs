@@ -152,7 +152,7 @@ public sealed partial class SdbEdits
     /// (PC check, 2026-12-30). They change as one row, a cover only where its layer is, so they are not in <see cref="ProvenFields"/>.</summary>
     static bool ProvenTogether(string table) => table.Equals("AREA SECTION PROPERTY DESIGN PARAMETERS", StringComparison.OrdinalIgnoreCase);
 
-    static bool Proven(string table, string field) => new[] { ProvenFields, KeptFields }.Any(t => t.TryGetValue(table, out var proven) && proven.Contains(field, StringComparer.OrdinalIgnoreCase));
+    static bool Proven(string table, string field) => new[] { ProvenFields, KeptFields, KeptAlone }.Any(t => t.TryGetValue(table, out var proven) && proven.Contains(field, StringComparer.OrdinalIgnoreCase));
 
     /// <summary>Changes fields of one row of SAP2000's table text in the places the reader has for them, also where no save has shown the
     /// field changed alone (Ahmed 2026-12-23: try what has no save): those are named as not proven. The rest of
@@ -338,6 +338,135 @@ public sealed partial class SdbEdits
         ["TENDON LAYOUT DATA 02 - SEGMENTS"] = ["SegType", "XGlobal", "YGlobal", "ZGlobal"],
     };
 
+    /// <summary>More of them: 14 files with 277 fields each changed alone, opened, saved and listed by SAP2000 26.3 with the value given (NPQ13,
+    /// 2026-12-31). A vehicle class given a factor gets a "-1" after its name when a vehicle has the same one: SAP2000 keeps that name for the vehicle's own class.</summary>
+    static readonly IReadOnlyDictionary<string, string[]> KeptAlone = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["AREA ADDED MASS ASSIGNMENTS"] = ["MassPerArea"],
+        ["AREA AUTO MESH ASSIGNMENTS"] = ["LocalEdge", "LocalFace", "Max1", "Max2", "SubMesh", "SubMeshSize", "SuppEdge", "SuppFace"],
+        ["AREA EDGE RELEASE ASSIGNMENTS"] = ["StiffRot"],
+        ["AREA LOADS - GRAVITY"] = ["MultiplierX", "MultiplierY", "MultiplierZ"],
+        ["AREA LOADS - TEMPERATURE"] = ["Temp"],
+        ["AREA LOADS - UNIFORM"] = ["UnifLoad"],
+        ["AREA LOADS - UNIFORM TO FRAME"] = ["UnifLoad"],
+        ["AREA MATERIAL TEMPERATURES"] = ["Temp"],
+        ["AREA OVERWRITES - JOINT OFFSETS"] = ["Offset1", "Offset2", "Offset3", "Offset4"],
+        ["AREA OVERWRITES - THICKNESS"] = ["Thick1", "Thick2", "Thick3", "Thick4"],
+        ["AREA SECTION PROPERTIES"] = ["Arc", "MatAngle"],
+        ["AREA SECTION PROPERTY LAYERS"] = ["Distance", "Thickness"],
+        ["AREA STIFFNESS MODIFIER DEFINITIONS"] = ["MassMod", "WeightMod", "f11", "f12", "f22", "m11", "m12", "m22", "v13", "v23"],
+        ["CASE - BUCKLING 2 - LOAD ASSIGNMENTS"] = ["LoadSF"],
+        ["CASE - FREQUENCY HISTORY 2 - LOAD ASSIGNMENTS"] = ["ArrivalTime", "LoadSF"],
+        ["CASE - FREQUENCY HISTORY 5 - INTEGRATION PARAMETERS"] = ["PadFact", "SubSteps"],
+        ["CASE - MODAL 1 - GENERAL"] = ["EigenTol", "MinNumModes"],
+        ["CASE - MOVING LOAD 1 - LANE ASSIGNMENTS"] = ["ScaleFactor"],
+        ["CASE - MOVING LOAD 3 - MULTILANE FACTORS"] = ["ScaleFactor"],
+        ["CASE - POWER SPECTRAL DENSITY 1 - GENERAL"] = ["FirstFreq", "LastFreq"],
+        ["CASE - POWER SPECTRAL DENSITY 2 - LOAD ASSIGNMENTS"] = ["LoadSF", "PhaseAngle"],
+        ["CASE - STATIC 1 - LOAD ASSIGNMENTS"] = ["LoadSF"],
+        ["CASE - STEADY STATE 1 - GENERAL"] = ["FirstFreq", "LastFreq"],
+        ["CASE - STEADY STATE 2 - LOAD ASSIGNMENTS"] = ["LoadSF", "PhaseAngle"],
+        ["CONSTRAINT DEFINITIONS - DIAPHRAGM"] = ["MultiLevel"],
+        ["CONSTRAINT DEFINITIONS - WELD"] = ["Tolerance"],
+        ["COORDINATE SYSTEMS"] = ["AboutZ", "X", "Y"],
+        ["FLOOR VIBRATION EXCITATION SETS"] = ["Damping", "Ejoint", "Rjoint"],
+        ["FRAME ADDED MASS ASSIGNMENTS"] = ["MassPerLen"],
+        ["FRAME CURVE DATA"] = ["XGlobal", "YGlobal", "ZGlobal"],
+        ["FRAME LOADS - DEFORMATION"] = ["IncludeR1", "IncludeR2", "IncludeR3", "IncludeU1", "IncludeU2", "IncludeU3"],
+        ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB"],
+        ["FRAME LOADS - GRAVITY"] = ["MultiplierZ"],
+        ["FRAME LOADS - TARGET FORCE"] = ["IncludeM2", "IncludeM3", "IncludeP", "IncludeT", "IncludeV2", "IncludeV3"],
+        ["FRAME LOADS - TEMPERATURE"] = ["Temp", "TempGrad2", "TempGrad3"],
+        ["FRAME PROPERTY MODIFIER DEFINITIONS"] = ["AMod", "AS2Mod", "AS3Mod", "I22Mod", "I33Mod", "JMod", "MassMod", "WeightMod"],
+        ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["Cover", "SpacingC"],
+        ["FRAME SECTION PROPERTIES 03 - CONCRETE BEAM"] = ["BotCover", "BotLeftArea", "BotRghtArea", "TopCover", "TopLeftArea", "TopRghtArea"],
+        ["FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL"] = ["AnalysisI33", "Color", "Depth", "UnitWt"],
+        ["FRAME SECTION PROPERTIES 11 - STEEL JOIST DATA"] = ["I33", "LLDeflCap", "SpanLength", "TLCap"],
+        ["FUNCTION - POWER SPECTRAL DENSITY - USER"] = ["Frequency", "Value"],
+        ["FUNCTION - RESPONSE SPECTRUM - AASHTO 2006"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - AASHTO 2007"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - AASHTO 2012"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - ARGENTINA INPRES-CIRSOC 103"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - ASCE 7-16"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - BOCA96"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - CHILE NORMA NCH2369-2003"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - CHILE NORMA NCH433+DS61"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - CHINESE 2010"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - CJJ1662011"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - COLOMBIA NSR-10"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - COSTA RICA SEISMIC CODE 2010"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - DOMINICAN REPUBLIC R-001"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - ECUADOR NEC-11 CAPITULO 2"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - ECUADOR NORMA NEC-SE-DS 2015"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - EUROCODE8"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - EUROCODE8 2004"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - GB501112006"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - GUATEMALA AGIES NSE 2-10"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - IBC2003"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - IBC2006"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - IBC2009"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - IBC2012"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - IS 1893:2016"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - IS1893:2002"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - ITALIAN 3274"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - ITALIAN NTC 2008"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - ITALIAN NTC 2018"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - JTGT2231-01-2020"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - JTGTB02-2013"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - KBC 2016"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - KDS 41 17 00-2019"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - KOREAN KBC 2009"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - MEXICO CFE-2008"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - MEXICO CFE-93"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - MEXICO NTC 2004"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - NBCC 2005"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - NBCC 2010"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - NBCC 2015"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - NBCC 2020"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - NBCC95"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - NCHRP 20-07"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - NEHRP97"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - NZS 1170.5-2016"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - NZS4203"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - PERU NORMA E.030"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - PERU NTE E.030 2014"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - SI 413(1995)"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - SP 14_13330_2014"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - TCVN 9386-2012"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - TSC-2007"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - TSC-2018"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - UBC94"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - UBC97"] = ["FuncDamp"],
+        ["FUNCTION - RESPONSE SPECTRUM - USER"] = ["Accel", "FuncDamp", "Period"],
+        ["FUNCTION - RESPONSE SPECTRUM - VENEZUELA COVENIN 1756-2:2001"] = ["FuncDamp"],
+        ["FUNCTION - STEADY STATE - USER"] = ["Frequency", "Value"],
+        ["FUNCTION - TIME HISTORY - USER"] = ["Time", "Value"],
+        ["FUNCTION - TIME HISTORY - USER PERIODIC"] = ["Time", "Value"],
+        ["GENERAL REFERENCE LINE 01 - GENERAL"] = ["Color", "DiscAngle", "DiscLength", "Visible"],
+        ["GENERAL REFERENCE LINE 02 - PLAN POINTS"] = ["X", "Y"],
+        ["GENERAL REFERENCE LINE 03 - ELEVATION POINTS"] = ["S"],
+        ["GRID LINES"] = ["BubbleSize", "Visible", "XRYZCoord"],
+        ["JOINT ADDED MASS BY WEIGHT ASSIGNMENTS"] = ["WMI1", "WMI2", "WMI3", "Weight1", "Weight2", "Weight3"],
+        ["JOINT LOADS - GROUND DISPLACEMENT"] = ["U3"],
+        ["JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL"] = ["AngleA", "AngleB", "AngleC"],
+        ["JOINT RESTRAINT ASSIGNMENTS"] = ["R1", "R2", "R3", "U1", "U2", "U3"],
+        ["LANE DEFINITION DATA"] = ["Color", "DiscAcross", "DiscAlong", "DiscLane", "DiscLaneFac", "Width"],
+        ["LINK FREQUENCY DEPENDENT PROPERTIES 01 - GENERAL"] = ["Color"],
+        ["LINK LOADS - DEFORMATION"] = ["IncludeR1", "IncludeR2", "IncludeR3", "IncludeU1", "IncludeU2", "IncludeU3"],
+        ["LINK LOADS - TARGET FORCE"] = ["IncludeM2", "IncludeM3", "IncludeP", "IncludeT", "IncludeV2", "IncludeV3"],
+        ["LINK PROPERTY DEFINITIONS 01 - GENERAL"] = ["Color"],
+        ["MASS SOURCE"] = ["Elements", "Loads", "Masses"],
+        ["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"] = ["A1", "E1", "U12"],
+        ["MATERIAL PROPERTIES 03A - STEEL DATA"] = ["EffFu", "Fu", "Fy"],
+        ["MATERIAL PROPERTIES 03E - REBAR DATA"] = ["EffFu", "Fu", "Fy"],
+        ["MATERIAL PROPERTIES 03F - TENDON DATA"] = ["Fu"],
+        ["SECTION CUTS 3 - QUADRILATERAL DEFINITIONS"] = ["X", "Z"],
+        ["SOLID PROPERTY DEFINITIONS"] = ["Color"],
+        ["TENDON SECTION DEFINITIONS"] = ["A2Mod", "A3Mod", "AMod", "Color", "I2Mod", "I3Mod", "JMod", "MMod", "WMod"],
+        ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMaxD", "InterMinD", "InterUnif"],
+        ["VEHICLES 4 - VEHICLE CLASSES"] = ["ScaleFactor"]
+    };
+
     /// <summary>The 0-based row of a table whose field <paramref name="key"/> is <paramref name="value"/>, as the reader
     /// lists it (rows of the same key, as a combination's cases, give the first).</summary>
     /// <param name="occurrence">Which of the rows with that value, from 0 (a combination's second case is occurrence 1).</param>
@@ -504,8 +633,10 @@ public sealed partial class SdbEdits
         if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var whole)) { yield return whole; yield break; }
         // A colour by its word, as SAP2000's tables give it (SdbModel.Colors: P2's CPM-PLATE Cyan, 2026-12-14).
         if (SdbModel.Colors.FirstOrDefault(kv => kv.Value.Equals(text, StringComparison.OrdinalIgnoreCase)) is { Value: not null } colour) { yield return colour.Key; yield break; }
-        if (text == "Yes") { yield return 1; yield return -1; yield return 0; yield break; }
-        if (text == "No") { yield return 0; yield return 1; yield break; } // 1 where the file keeps the opposite (a frame's load transfer)
+        // 0 where the file keeps the opposite (a plane section's incompatible modes), 2 and 3 where one number holds both ends of a frame (a named
+        // release's start and end). -1 read as Yes there too, and SAP2000 took it for No (NPQ13, 2026-12-31), so it comes last.
+        if (text == "Yes") { yield return 1; yield return 0; yield return 2; yield return 3; yield return -1; yield break; }
+        if (text == "No") { yield return 0; yield return 1; yield return 2; yield break; } // 1 where the file keeps the opposite (a frame's load transfer)
         for (long n = -2; n <= 64; n++) yield return n;
     }
 

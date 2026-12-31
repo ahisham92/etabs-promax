@@ -207,10 +207,11 @@ public sealed partial class SdbEdits
 
     /// <summary>After an object goes from its place (1 joint, 2 frame, 3 area, 7 link): a foundation drawn lists the objects it
     /// made by kind and place, and the joints it was drawn at (sap2000-objects part 3 02-04), so the places after it move
-    /// down. An object of the foundation itself keeps its entry with place 0, and a foundation with none left goes.</summary>
+    /// down. An object of the foundation itself keeps its entry with place 0, and so does a foundation whose every object is deleted (NPQ12 F3,
+    /// 2026-12-31).</summary>
     void FoundationsAfter(int kind, long place)
     {
-        if (root.Field("FoundationAssemblies") is not { Items: { Count: > 0 } drawn } field) return;
+        if (root.Field("FoundationAssemblies") is not { Items: { Count: > 0 } drawn }) return;
         for (var k = drawn.Count - 1; k >= 0; k--)
         {
             var a = drawn[k];
@@ -234,15 +235,7 @@ public sealed partial class SdbEdits
             a.Field("NumObjects")!.Number = kinds.Items?.Count ?? 0;
             Count(kinds);
             Count(places);
-            if (places.Items?.Exists(p => p.Number > 0) == true) continue;
-            drawn.RemoveAt(k);
-            // The link a foundation made ends with a 2 and the foundation's place (04_strip: links 5 to 8 with 1, 2, 3, 3).
-            foreach (var l in root.Field("Links")?.Items ?? [])
-                if (l.Items![^1] is { Kind: Kind.Raw, Bytes.Length: 53 } tail && BitConverter.ToInt32(tail.Bytes, FoundationOfLink) is var of && of > k + 1)
-                    BinaryPrimitives.WriteInt32LittleEndian(tail.Bytes.AsSpan(FoundationOfLink), of - 1);
         }
-        if (drawn.Count == 0) { field.Items = null; field.Rows = field.Columns = 0; }
-        else Count(field);
     }
 
     /// <summary>Where a link's last 53 bytes keep the place of the foundation that made it.</summary>
