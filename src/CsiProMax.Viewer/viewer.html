@@ -22699,6 +22699,8 @@ function hmMaterialTime(st, row, setRow, pd, name, typeLabel) {
   };
   q(t, "#tT").onchange = params; ["#tE", "#tC", "#tS"].forEach(id => q(t, id).onchange = params); t.querySelectorAll("input[name=tCt]").forEach(r => r.onchange = params); params();
   q(t, "#tPlot").onclick = () => {
+    // Only this code's curve is drawn: another type's plot must not show CEB-FIP 90's numbers (2026-12-31).
+    if (q(t, "#tT").value !== "CEB-FIP 90") return formError(t, `The Engine draws the CEB-FIP 90 creep curve only, not ${q(t, "#tT").value}'s. The values above are kept as typed.`);
     // CEB-FIP 90 creep coefficient phi(t, 28 days) with the form's relative humidity, a 150 mm notional size and the
     // material's f'c (fcm = fck + 8 MPa): phi = phiRH * b(fcm) * b(t0) * bc(t - t0).
     const rh = parseFloat((t.querySelector('#tP [data-k="RelHumid"]') || {}).value) || 70, h = 150, t0 = 28;
