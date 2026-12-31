@@ -241,7 +241,7 @@ public static partial class ModelUnits
         foreach (var c in m.LoadCases)
             foreach (var line in c.Lines)
                 // A response spectrum or time history case scales an acceleration: its SF is a length per second squared.
-                if (line.Any(t => E2k.E2kText.Unquote(t).Equals("ACC", StringComparison.OrdinalIgnoreCase)))
+                if (line.Any(t => t.Equals("ACCEL", StringComparison.OrdinalIgnoreCase) || E2k.E2kText.Unquote(t).Equals("ACC", StringComparison.OrdinalIgnoreCase)))
                     Tokens(line, k => k.Equals("SF", StringComparison.OrdinalIgnoreCase) ? Dim.Len : Dim.None, K);
         foreach (var p in m.LoadPatterns)
             if (p.Auto is { } auto)
