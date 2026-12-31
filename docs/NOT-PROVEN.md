@@ -842,3 +842,15 @@ Built from ETABS 23.2's, SAP2000 26.3's and SAFE's forms, menus and saved files.
 | Add Design Strips Using Grids: grid lines at unequal distances, a fixed width together with middle strips, and strips from support lines | ETABS's strips on a 6 m grid with middle strips (names, layers, 1.5 m each side) | The same on a grid of 4, 6 and 9 m, saved |
 | Slab panels and support lines added using grids: their names, corner order and whether a bay with no slab gets one | The panels and support lines ETABS saved when drawn one by one | Each made with Add Slab Panels and Add Support Lines, saved |
 | Add Tendons Using Selected Strips, Support Lines and Beams: the form's fields, the tendons' number and spacing, and the supports Reset Supports and Spans to Default finds | SAFE's Quick Tendon Layout, and the columns, walls and column strips that a tendon passes | The three forms' pictures and one save after each |
+
+## The results windows of 2026-12-31 (pushover, spectra of joints, hinges, energy, ratios on the model)
+
+Proven on a test model made for it (RS1P, ETABS 23.2.0): the curve, Gamma, C0, C1, C2, Sa, Te, Ki, Ke, Vy, Dy and the uStrength of ASCE 41-13 NSP, the target points of
+EC 8 2004 and NTC 2008, the soil pressures and the diaphragm forces. Not proven yet:
+
+| What | Why |
+| --- | --- |
+| A target point past the first yield | ETABS's pictures so far have it in the elastic part. The bilinear line there follows the codes' own text |
+| The target of ASCE 41-13 NSP and the point of FEMA 440 EL while the frame is elastic | ETABS's are 1% and up to 7% away: on a straight curve its bilinear line depends on the last digits of its own numbers |
+| Peak values of Response Spectrum Curves, energy of a history | The test model's histories had no load; the next run (RS1N) has |
+| SAP2000's and SAFE's windows | SAP2000's own pushover tables are shown as they are; its test model (RS2C) is still to run |
