@@ -5609,7 +5609,7 @@ const hovWords = {MINNUMSTA: "at least", MAXSTASPC: "every", CARDINALPOINT: "", 
 const hovUsual = {MINNUMSTA: /^3$/, AUTOMESH: /^yes$/i, MESHATINTERSECTIONS: /^yes$/i, OBJMESHTYPE: /^default$/i, CARDINALPOINT: /^(middle|top|10|8|bottom ?center|top ?center)$/i, TRANSFORMSTIFFNESSFOROFFSETS: /./, MASS: /^0$/};
 function hovText(it, o, s) {
   if (!(it[2] instanceof RegExp)) return asgText(it, o, s);
-  return Object.entries(s.x || {}).filter(([w, v]) => it[2].test(w) && !(hovUsual[w] && hovUsual[w].test(String(v)))).map(([w, v]) => ((hovWords[w] ?? w.toLowerCase()) + " " + (/^[A-Z ]+$/.test(v) ? v.toLowerCase() : v)).trim()).join(", ");
+  return Object.entries(s.x || {}).filter(([w, v]) => it[2].test(w) && !(hovUsual[w] && hovUsual[w].test(String(v)))).map(([w, v]) => ((hovWords[w] ?? w.toLowerCase()) + " " + (/^[A-Z ]+$/.test(v) ? v.toLowerCase() : /^-?\d+\.\d{4,}$/.test(v) ? num(+v) : v)).trim()).join(", ");
 }
 const clip = t => t.length > 70 ? t.slice(0, 67) + "..." : t;
 function jointTip(name) {
