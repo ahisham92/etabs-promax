@@ -73,6 +73,12 @@ public static class FrameTableShapes
                 or "LengthYC" or "LengthES" or "PanelWidth" or "WallThick" or "PlateThick" or "R33" or "R22" or "CGOffset3" or "CGOffset2" or "PNAOffset3" or "PNAOffset2" or "SCOffset3" or "SCOffset2":
                 return ModelUnits.Dim.Len;
             case "AreaYC": return ModelUnits.Dim.Area;
+            // A brace's own force-deformation values (NPZ15, 2026-12-31): the stiffnesses, the forces, and the displacements with the acceptance ones.
+            case "InitStiff" or "FinalStiff": return ModelUnits.Dim.PerLen;
+            case "TensFy" or "TensFu0" or "CompFy" or "CompFu0": return ModelUnits.Dim.Force;
+            case "TensDu" or "TensDx" or "CompDu" or "CompDx": return ModelUnits.Dim.Len;
+            case "TensIO" or "TensLS" or "TensCP" or "CompIO" or "CompLS" or "CompCP" when row.ContainsKey("AreaYC"): return ModelUnits.Dim.Len;
+            case "Weight" when row.ContainsKey("AreaYC"): return ModelUnits.Dim.Force;
             case "AnalysisI33" or "MomInertia": return ModelUnits.Dim.Inertia;
             case "S33Pos" or "S33Neg" or "S22Pos" or "S22Neg": return ModelUnits.Dim.Vol;
             case "ShearCap": return ModelUnits.Dim.Force;
@@ -84,6 +90,23 @@ public static class FrameTableShapes
             default: return null;
         }
     }
+
+    /// <summary>
+    /// Whether ETABS keeps this value of a brace or a standard joist (NPZ15, 2026-12-31): a brace's Fy and Du go with Trilinear only and its compression values with one that is not symmetric; a joist's capacities
+    /// and span range go with Envelope only, and the values of a span table are dropped from every row its own table is given. // ETABS itself
+    /// </summary>
+    public static bool Keeps(string shape, string field, IReadOnlyDictionary<string, string> row) => shape switch
+    {
+        "Buckling Restrained Brace" => !(field is "TensFy" or "TensDu" or "CompFy" or "CompDu" && row.GetValueOrDefault("FDType") != "Trilinear")
+            && !(field.StartsWith("Comp", StringComparison.Ordinal) && row.GetValueOrDefault("Symmetric") != "No"),
+        "Standard Joist Section" => field switch
+        {
+            "MomentCap" or "ShearCap" or "MinSpanLen" or "MaxSpanLen" => row.GetValueOrDefault("DesignType") == "Envelope",
+            "SpanLength" or "TLCapacity" or "LLDeflCap" or "MomInertia" => false,
+            _ => true,
+        },
+        _ => true,
+    };
 
     /// <summary>
     /// Adds or changes a section of one of these shapes: its material (none for the shapes made of other sections), its

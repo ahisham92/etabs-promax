@@ -160,9 +160,9 @@ public static partial class EdbModel
                     if (f.Field("JoistSpans")?.Items is [{ } panel, { } truss, ..]) (row["PanelWidth"], row["TrussType"]) = (N(panel.Double), truss.Double == 2 ? "Pratt" : "Warren");
                     break;
                 case EdbEdits.JoistShape:
-                    (row["DesignType"], row["Depth"], row["AnalysisI33"]) = ("Standard", N(D(f, 12)), N(D(f, 36)));
+                    (row["DesignType"], row["Depth"], row["AnalysisI33"]) = (f.Items is { Count: > 95 } of && of[95].Number == 2 ? "Envelope" : "Standard", N(D(f, 12)), N(D(f, 36)));
                     if (f.Field("JoistSpans")?.Items is [{ } weight, ..]) row["UnitWeight"] = N(weight.Double);
-                    if (f.Field("JoistSpans")?.Items is { Count: 5 } spans) foreach (var (key, i) in new[] { ("MinSpanLen", 1), ("MaxSpanLen", 2), ("MomentCap", 3), ("ShearCap", 4) }) row[key] = N(spans[i].Double);
+                    if (row["DesignType"] == "Envelope" && f.Field("JoistSpans")?.Items is { Count: 5 } spans) foreach (var (key, i) in new[] { ("MinSpanLen", 1), ("MaxSpanLen", 2), ("MomentCap", 3), ("ShearCap", 4) }) row[key] = N(spans[i].Double);
                     break;
                 case EdbEdits.CompositeWallShape:
                     if (f.Field("CompositeWall")?.Items is { Count: > 10 } wall)
@@ -176,9 +176,7 @@ public static partial class EdbModel
                     break;
                 case EdbEdits.RestrainedBraceShape:
                     (row["t3"], row["t2"]) = (N(D(f, 12)), N(D(f, 13)));
-                    // The brace's own values, beside its hysteresis: weight, yielding core area, elastic stiffness, the two lengths.
-                    if (f.Items![100].Items is { Count: > 7 } brace && brace[7].Items is { Count: > 17 } core)
-                        foreach (var (key, part, at, proven) in EdbEdits.BraceFields) if (proven || brace[part].Items is { } values && values.Count > at) row[key] = N(brace[part].Items![at].Double);
+                    EdbEdits.ReadBrace(f, row, N);
                     break;
                 default:
                     (row["t3"], row["t2"], row["tw"], row["Radius"], row["LipDepth"]) = (N(D(f, 12)), N(D(f, 13)), N(D(f, 15)), N(D(f, 21)), N(D(f, 22)));
