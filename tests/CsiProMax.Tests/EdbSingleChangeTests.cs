@@ -135,6 +135,14 @@ static class EdbSingleChangeTests
                 }
             }
             catch (Exception e) { (state, words) = ("TOOL", e.Message.Split('\n')[0]); }
+            // CPM_SINGLE_CHANGES_KEEP = a folder that keeps each file with an edit no save of ETABS shows, to open them there, and the list of them.
+            if (Environment.GetEnvironmentVariable("CPM_SINGLE_CHANGES_KEEP") is { Length: > 0 } keep && state == "WRITTEN" && words.StartsWith("NOT PROVEN", StringComparison.Ordinal))
+            {
+                Directory.CreateDirectory(keep);
+                var number = $"{(char)('A' + shard[0])}{Directory.GetFiles(keep, (char)('A' + shard[0]) + "*.EDB").Length + 1:000}";
+                File.Copy(output, Path.Combine(keep, number + ".EDB"), true);
+                File.AppendAllText(Path.Combine(keep, "list-" + shard[0] + ".tsv"), $"{number}\t{c.Part}\t{c.Name}\t{c.Tool}\t{JsonSerializer.Serialize(c.Args)}\t{words.Replace('\n', ' ')}\n");
+            }
             Row(c.Part, c.Name, state, words);
         }
         if (refused.Count > 0) throw new Exception($"{refused.Count} changes are not written: {string.Join("; ", refused.Take(20))}");

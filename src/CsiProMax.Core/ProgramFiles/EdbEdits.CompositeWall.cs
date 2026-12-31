@@ -19,9 +19,9 @@ namespace CsiProMax.ProgramFiles;
 /// Y01 and Y02 of FINALSAVES4 (2026-12-22, Wall1 made in the form on Ahmed's run copy) place three more: with
 /// CSTIFFNESSMODIFIER1 0.7 and CSTIFFNESSMODIFIER2 0.5 field 9 is 0.7 and field 10 is 0.5, and changing the wall to
 /// Beam / Spandrel turns byte 5 to 1 and nothing else.
-/// No save shows two different values in the pairs 0 and 1 (plates) and 2 and 4 (total thickness, tie spacing): they are written in the
-/// order of ETABS's own .e2k line (total thickness, web plate, flange plate, tie diameter, tie spacing), with the tie spacing
-/// after its diameter, and said not proven until script IU7 shows them (Ahmed 2026-12-24: every real wall was refused for it).
+/// IU7 (ETABS 23.2, 2026-12-31: two walls with every size different, plates 11 and 14, total 420, tie bars 17 at 230) places the
+/// last ones: 0 the web plate (PLATETHICK), 1 the flange plate, 2 the total thickness, 4 the tie bar spacing. ETABS's import
+/// of its own text gave both walls the modifiers 1 where the text said 0.7 and 0.5, so an .e2k does not carry those two.
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -74,7 +74,6 @@ public sealed partial class EdbEdits
         SetDouble(d[8], c.Length!.Value);
         SetDouble(d[9], c.InPlane);
         SetDouble(d[10], c.OutOfPlane);
-        if (c.PlateThick != c.FlangeThick || c.TotalThick != c.TieSpacing) NotProvenInEtabs($"composite wall {name}: which plate is the web's and which thickness the wall's, by the order of ETABS's text file");
         shells.Add(copy);
         Changed();
     }
@@ -107,9 +106,7 @@ public sealed partial class EdbEdits
     const int CompositeModelField = 6;
 
     /// <summary>The .e2k words of a composite wall's second line from its CompositeWallData (EdbModel's reader), in the order
-    /// ETABS 23.2's own .e2k gives them (tests/samples/etabs23-forms-scratch.e2k, Wall2). Where W01 shows two fields equal
-    /// (web and flange plates, total thickness and tie spacing) the first of each pair is read as the
-    /// first word; a file with two different values reads them so until a save shows which is which.</summary>
+    /// ETABS 23.2's own .e2k gives them (tests/samples/etabs23-forms-scratch.e2k, Wall2). IU7 (2026-12-31) shows each at its place.</summary>
     public static List<string> CompositeWallWords(Value data, Func<long, string> material)
     {
         var d = data.Items!;

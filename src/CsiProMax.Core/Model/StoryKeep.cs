@@ -132,6 +132,7 @@ public static class StoryKeep
         m.DefinitionTables?.GetValueOrDefault(StoryGridOptions.StoryTable)?.RemoveAll(r => r.GetValueOrDefault("Story") == gone);
         m.Stories.Remove(old);
         m.Lines.RemoveAll(l => !m.LineAssigns.Exists(a => a.Label == l.Label));
+        SlabDefs.DropNullLines(m);
         m.Areas.RemoveAll(x => !m.AreaAssigns.Exists(a => a.Label == x.Label));
         StorySpans.DropOpenings(m);
         StorySpans.DropPoints(m, kept.Points.Keys);

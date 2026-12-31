@@ -3467,6 +3467,7 @@ function drawAssigns(p, g, to, T) {
       if (oj > 0) { const a = to(f.b), b = to(at(1 - Math.min(0.5, oj / len))); if (a[3] && b[3]) { g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); } } }
     texts(mid, fOn.map(it => asgText(it, f, s)).filter(Boolean));
   }
+  if (program === "sap2000" && opt.otherShow && sapOtherText && sapOtherText.kind === "solid") for (const o of P.model.sap_objects || []) if (o[0] === "solid" && sapOtherText.words.get(String(o[1]))) texts(mul(o[2].reduce(add, [0, 0, 0]), 1 / o[2].length), [sapOtherText.words.get(String(o[1]))]);
   for (const a of areas) {
     if (!p.vis[a.id]) continue;
     const s = assign.a[a.name] || {}, cen = mul(a.pts.reduce(add, [0, 0, 0]), 1 / a.pts.length);
@@ -6411,29 +6412,37 @@ async function applyInfoRows(name, kind, c, L, run) {
 // SAP2000's own Information forms, "Object Model - Line / Area / Point Information" (SAP2000 26.3, pictures sap2000/Information
 // of 2026-12-30): the tabs at the top, Identification, a two-column list on grey, the units, and Update Display, Modify
 // Display, OK and Cancel at the right. A row that has its own Assign form opens it with a double click; that form makes the
-// change, so OK here has nothing of its own to keep and is grey, as pictured.
+// change, so OK here has nothing of its own to keep and is grey, as pictured. Those pictures are of a locked model; an unlocked one (pictures
+// sap2000/1231-information, 2026-12-31) has white cells, Reset All, OK for the label typed, and Assign Load... on the Loads tab.
 const sapInfoCss = `<style>.dlg.sapinfo .db{padding:8px 10px 12px}.sapI .itabs{margin:0 0 0 2px}.sapI .bd{border:1px solid #a0a0a0;border-top-color:#c8c8c8;padding:12px 16px 14px}.sapI fieldset{margin:0 0 12px;border:1px solid var(--line,#dcdcdc);padding:6px 12px 14px}.sapI legend{color:var(--sapInfoInk)}
 .sapI .idr{display:grid;grid-template-columns:44px 128px 1fr auto 112px;gap:0 6px;align-items:center}.sapI .idr input{height:20px;border-radius:0;background:var(--form)}.sapI .gd{color:var(--mute);padding:14px 0 0;user-select:text;min-height:16px}
 .sapI .mn{display:grid;grid-template-columns:346px 1fr;gap:12px}.sapI .gr{border:1px solid var(--line,#dcdcdc);padding:10px 8px}.sapI .gw{height:310px;overflow-y:auto;background:#a0a0a0;border:2px solid #606060}.sapI .gw table{border-collapse:collapse;width:298px;table-layout:fixed}
-.sapI .gw td{border:1px solid #808080;height:17px;padding:0 3px;color:var(--sapInfoInk);background:var(--form);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sapI .gw td+td{background:var(--sapInfoVal);width:116px}.sapI .gw td.b{font-weight:bold}.sapI .gw tr.on td{outline:1px solid #0078d7;outline-offset:-1px}.sapI .gw tr.fm{cursor:default}
+.sapI .gw td{border:1px solid #808080;height:17px;padding:0 3px;color:var(--sapInfoInk);background:var(--form);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sapI .gw td+td{background:var(--sapInfoVal);width:116px}.sapI .gw td.b{font-weight:bold}.sapI .gw tr.on td{outline:1px solid #0078d7;outline-offset:-1px}.sapI .gw tr.fm{cursor:default}.sapI.free .gw td+td{background:var(--field,#fff)}.sapI.free .gw td.g{background:var(--sapInfoVal)}.sapI .nt{padding:3px 6px 0;margin-bottom:-6px}.sapI.free .idr input:not([readonly]){background:var(--field,#fff)}
 .dlg.sapinfo{--sapInfoInk:#000080;--sapInfoVal:#e0e0e0}.dark .dlg.sapinfo,.dlg.sapinfo.dark{--sapInfoInk:#a9c4ff;--sapInfoVal:#3a3a3a}
-.sapI .rt{display:flex;flex-direction:column;gap:7px;align-items:center;padding:62px 0 16px}.sapI .rt select{width:94px;margin-bottom:auto}.sapI .rt button{width:92px}.sapI .rt button.s{width:62px}</style>`;
+.sapI .rt{display:flex;flex-direction:column;gap:7px;align-items:center;padding:62px 0 16px}.sapI .rt select{width:94px;margin-bottom:auto}.sapI .rt button{width:92px}.sapI .rt button.s{width:62px}.sapI.free .rt{padding-top:10px}.sapI.free .rt select{margin:20px 0 8px}.sapI .rt .sp{flex:1}.sapI .rt .al{visibility:hidden}</style>`;
 const sapInfoNum = v => { const n = +v; return v === "" || v == null || !isFinite(n) ? String(v ?? "") : Number.isInteger(+n.toPrecision(7)) ? +n.toPrecision(7) + "." : String(+n.toPrecision(7)); };
 // A row: [level 0 to 2, words, value, {dim: [force power, length power], form: an Assign form's key, bold: the value in bold, at: a distance said after it}].
 function sapInfoForm(spec) {
-  const G = sapGeoUnits(); let units = G.at, page = 0, on = -1;
+  const G = sapGeoUnits(), free = !modelLocked(); let units = G.at, page = 0, on = -1;
   const num = (v, dim) => { const k = G.k(units), f = G.fk(units); return sapInfoNum(+v / Math.pow(f, dim[0]) / Math.pow(k, dim[1])); };
-  const d = dialog(spec.title, `${sapInfoCss}<div class="sapI"><div class="itabs">${spec.tabs.map((t, i) => `<button type="button" data-t="${i}" class="${i ? "" : "on"}">${esc(t[0])}</button>`).join("")}</div><div class="bd">
-    <fieldset><legend>Identification</legend><div class="idr"><span>Label</span><input readonly value="${esc(spec.label)}"><span></span>${spec.proc ? `<span>Design Procedure</span><select disabled><option>${esc(spec.proc)}</option></select>` : ""}</div><div class="gd">GUID:&nbsp; ${esc(spec.guid || "")}</div></fieldset>
-    <div class="mn"><div class="gr"><div class="gw"></div></div><div class="rt">${G.html("siU")}<button type="button" class="up">Update Display</button><button type="button" class="md">Modify Display</button><button type="button" class="s" data-b="0" disabled>OK</button><button type="button" class="s" data-b="1">Cancel</button></div></div></div></div>`, [["OK"], ["Cancel"]], {float: true, info: true, width: 502});
+  const d = dialog(spec.title, `${sapInfoCss}<div class="sapI ${free ? "free" : ""}"><div class="itabs">${spec.tabs.map((t, i) => `<button type="button" data-t="${i}" class="${i ? "" : "on"}">${esc(t[0])}</button>`).join("")}</div><div class="bd">
+    <fieldset><legend>Identification</legend><div class="idr"><span>Label</span><input class="lb" ${free && spec.relabel ? "" : "readonly"} value="${esc(spec.label)}"><span></span>${spec.proc ? `<span>Design Procedure</span><select disabled><option>${esc(spec.proc)}</option></select>` : ""}</div><div class="gd">GUID:&nbsp; ${esc(spec.guid || "")}</div></fieldset>
+    <div class="mn"><div class="gr"><div class="gw"></div>${free ? '<div class="nt">Double click white background cell to edit item.</div>' : ""}</div><div class="rt">${free ? '<button type="button" class="al">Assign Load...</button>' : ""}${G.html("siU")}${free ? '<button type="button" class="ra">Reset All</button><span class="sp"></span>' : ""}${spec.layout ? '<button type="button" class="ly">Show Layout...</button><span class="sp"></span>' : ""}<button type="button" class="up">Update Display</button><button type="button" class="md">Modify Display</button><button type="button" class="s" data-b="0" ${free ? "" : "disabled"}>OK</button><button type="button" class="s" data-b="1">Cancel</button></div></div></div></div>`, [["OK", x => { const v = x.querySelector(".lb").value.trim(); if (!free || !spec.relabel || v === spec.label) return; if (!v) return formError(x, "Give the label."), false;
+    sapXRun("relabel_objects", {[spec.relabel]: {[spec.label]: v}}).then(err => { if (err) hmSay(err, true); else { sel.clear(); selJ.clear(); selChanged(); } }); }], ["Cancel"]], {float: true, info: true, width: 502});
   d.querySelector(".df").remove(); d.classList.add("sapinfo");
   const box = d.querySelector(".gw"), rows = () => spec.tabs[page][1];
   const val = ([, , v, o = {}]) => o.dim && v !== "" ? num(v, o.dim) + (o.at !== undefined ? " at " + num(o.at, [0, 1]) : "") + (o.unit ? " " + o.unit : "") : String(v ?? "");
-  const draw = () => { const top = box.scrollTop; box.innerHTML = `<table>${rows().map((r, i) => `<tr data-i="${i}" class="${i === on ? "on " : ""}${(r[3] || {}).form ? "fm" : ""}"><td class="${r[0] < 2 && !(r[3] || {}).thin ? "b" : ""}" style="padding-left:${3 + r[0] * 10}px" title="${esc(r[1])}">${esc(r[1])}</td><td class="${(r[3] || {}).bold ? "b" : ""}" title="${esc(val(r))}">${esc(val(r))}</td></tr>`).join("")}</table>`; box.scrollTop = top;
-    box.querySelectorAll("tr").forEach(tr => { tr.onclick = () => { on = +tr.dataset.i; box.querySelectorAll("tr.on").forEach(x => x.classList.remove("on")); tr.classList.add("on"); }; tr.ondblclick = () => { const f = (rows()[+tr.dataset.i][3] || {}).form; if (f) edit(f); }; }); };
+  const draw = () => { const top = box.scrollTop; box.innerHTML = `<table>${rows().map((r, i) => `<tr data-i="${i}" class="${i === on ? "on " : ""}${(r[3] || {}).form ? "fm" : ""}"><td class="${r[0] < 2 && !(r[3] || {}).thin ? "b" : ""}" style="padding-left:${3 + r[0] * 10}px" title="${esc(r[1])}">${esc(r[1])}</td><td class="${(r[3] || {}).bold ? "b" : ""}${/^(Group|Plot Functions|Design Overwrites)$/.test(r[1]) ? " g" : ""}" title="${esc(val(r))}">${esc(val(r))}</td></tr>`).join("")}</table>`; box.scrollTop = top;
+    box.querySelectorAll("tr").forEach(tr => { tr.onclick = () => { on = +tr.dataset.i; box.querySelectorAll("tr.on").forEach(x => x.classList.remove("on")); tr.classList.add("on"); }; tr.ondblclick = () => { const r = rows()[+tr.dataset.i], f = (r[3] || {}).form; if (f) edit(f); else if (free && /^[XYZ]$/.test(r[1])) hmSay("Coordinates are changed with Edit > Move."); }; });
+    const al = d.querySelector(".al"); if (al) al.style.visibility = spec.tabs[page][0] === "Loads" && spec.loads ? "visible" : ""; };
   const edit = key => { sel.clear(); selJ.clear(); spec.pick(); selChanged(); d.close(); etaThen(() => act("m:sapa:" + key), () => spec.again().then(x => { if (x) { const b = x.querySelector(`[data-t="${page}"]`); if (b) b.click(); } })); };
   d.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { page = +b.dataset.t; on = -1; d.querySelectorAll("[data-t]").forEach(x => x.classList.toggle("on", x === b)); box.scrollTop = 0; draw(); });
   q(d, "#siU").onchange = e => { units = e.target.value; draw(); };
+  if (free) {
+    d.querySelector(".ra").onclick = () => { d.querySelector(".lb").value = spec.label; draw(); };
+    d.querySelector(".al").onclick = e => { const list = (hmSapAssignMenu().find(x => x && x[0] === spec.loads) || [0, []])[1]; popMenu(e.target, list.map(x => x && [x[0], () => edit(x[1].slice(7))])); };
+  }
+  if (spec.layout) d.querySelector(".ly").onclick = () => { d.close(); spec.pick(); selChanged(); spec.layout(); };
   d.querySelector(".up").onclick = () => { geometryDirty = true; draw(); sel.clear(); selJ.clear(); spec.pick(); selChanged(); };
   d.querySelector(".md").onclick = () => act(/Loads/.test(spec.tabs[page][0]) ? spec.showLoads : spec.showMisc);
   draw(); return d;
@@ -6462,7 +6471,36 @@ function sapInfoLoads(loads, now, kind, length) {
   }
   // The kinds of load only SAP2000 has are kept as its own table rows.
   for (const [t, rows] of Object.entries(now.tables || {})) if (/ Loads - /.test(t) && !/\(kept\)$/.test(t)) for (const r of rows) put(r.LoadPat || r.LoadPattern || "", [[1, t.replace(/^.* Loads - /, "") + " Load", ""], ...Object.entries(r).filter(([k, v]) => !/^LoadPat/.test(k) && v !== "" && v != null).map(([k, v]) => [2, k.replace(/([a-z0-9])([A-Z])/g, "$1 $2"), isNum(v) ? sapInfoNum(v) : v])]);
-  return [...byPat].flatMap(([p, rows]) => [[0, "Load Pattern", p, {bold: true}], ...rows]);
+  return byPat.size ? [...byPat].flatMap(([p, rows]) => [[0, "Load Pattern", p, {bold: true}], ...rows]) : [[0, "Loads", "None"]];
+}
+// SAP2000's Information of a cable, a link and a solid (pictures sap2000/1231-information, 2026-12-31), from the rows of its own assignment tables.
+async function sapOtherInfo(o) {
+  const kind = o.other, j = await hmRun("sap_object_data", {kind, objects: [o.name]}, true), had = ((j.ok && j.result.objects) || [])[0]; if (!had) return null;
+  const all = await sapRows(), me = ((j.result.objects_by_kind || {})[kind] || []).find(x => x.name === o.name) || {joints: [], points: []}, joint = i => String(me.joints[i] || "").replace(/@[^@]*$/, "");
+  const now = {tables: had.tables || {}, groups: sapRowsAll(all, "Groups 2 - Assignments").filter(r => String(r.ObjectType).toLowerCase() === kind && r.ObjectLabel === o.name).map(r => r.GroupName)}, first = t => infoTable(now, t)[0] || {}, T = {dim: [0, 1]};
+  // A row that only says what an object starts with counts as nothing assigned.
+  const plain = ([k, v]) => v === "" || v == null || /^(no|none|default)$/i.test(v) || (/Mod(ifier)?$/.test(k) ? +v === 1 : +v === 0), item = (n, form, tables, none) => sapInfoItem({tables: Object.fromEntries(tables.map(t => [t, infoTable(now, t).filter(r => !Object.entries(r).filter(([k]) => k !== "GUID").every(plain))]))}, n, form, tables, none);
+  const at = (p, bold) => [[1, "Coordinate System", "GLOBAL", {thin: !bold}], ...["X", "Y", "Z"].map((n, i) => [1, n, p[i], {...T, thin: !(bold > i + 1)}])], ends = (a, b) => [[0, "Start Joint (I)", joint(0), {bold: true}], ...at(o.a, a), [0, "End Joint (J)", joint(1), {bold: true}], ...at(o.b, b)];
+  const pick = () => frames.concat(areas).filter(x => x.other === kind && x.name === o.name).forEach(x => sel.add(x.id)), again = () => infoWindow(0, frames.concat(areas).find(x => x.other === kind && x.name === o.name));
+  const base = {label: o.name, guid: had.guid || first({cable: "Cable Section Assignments", link: "Link Property Assignments", solid: "Solid Property Assignments"}[kind]).GUID || "", pick, again, showLoads: "sdl:" + kind, showMisc: "sdl:o-" + kind}, tail = [...sapInfoGroups(now), [0, "Plot Functions", "None"]], loads = ["Loads", sapInfoLoads([], now, kind, 0)], long = len(sub(o.b || [0, 0, 0], o.a || [0, 0, 0]));
+  if (kind === "link") {
+    const p = first("Link Property Assignments"), one = long < 1e-9;
+    return sapInfoForm({...base, title: "Object Model - Link Information", loads: "Link/Support Loads", tabs: [["Location", [[0, "Length", long, T], [0, "Link Connected To", one ? "One Joint" : "Two Joints"], ...ends(3, 0)]],
+      ["Assignments", [[0, "Link Property", p.LinkProp || "None", {form: "lSections"}], [0, "Property Modifier", p.PropMod === undefined || +p.PropMod === 1 ? "None" : sapInfoNum(p.PropMod), {form: "lModifiers"}], [0, "Link Type", p.LinkType || (sapRowsAll(all, "Link Property Definitions 01 - General").find(r => r.Link === p.LinkProp) || {}).LinkType || "", {form: "lSections"}], ...item("Local Axes", "lAxes", ["Link Local Axes Assignments 1 - Typical", "Link Local Axes Assignments 2 - Advanced"], "Default"), ...tail]], loads]});
+  }
+  if (kind === "cable") {
+    const p = first("Cable Section Assignments"), st = first("Cable Output Station Assignments"), least = st.StationType !== "MaxStaSpcg", yes = k => infoYes(st[k] ?? "Yes") ? "Yes" : "No", mat = p.MatProp && !/^default$/i.test(p.MatProp);
+    return sapInfoForm({...base, title: "Object Model - Line Information", proc: "No Design", loads: "Cable Loads", layout: () => sapCableForm(), tabs: [["Location", [[0, "Length", long, T], [0, "Line Object Type", "Cable", {bold: true}], ...ends(2, 3)]],
+      ["Assignments", [[0, "Cable Property", p.CableSect || "None", {form: "cSections"}], ...item("Property Modifiers", "cModifiers", ["Cable Property Modifiers"]), [0, "Material Overwrite", mat ? p.MatProp : "None", {form: "cMaterial"}], [0, "Insertion Point", "Default"],
+        least ? [0, "Min. Number Stations", String(st.MinNumSta ?? 3), {form: "cStations"}] : [0, "Max. Station Spacing", st.MaxStaSpcg, {...T, form: "cStations"}], [1, "Station at Elm Intersect", yes("AddAtElmInt"), {form: "cStations", thin: true}], [1, "Station at Conc Loads", yes("AddAtPtLoad"), {form: "cStations", thin: true}],
+        ...item("Line Mass", "cMass", ["Cable Added Mass Assignments"]), ...item("Material Temp", "cMatTemp", ["Cable Material Temperatures"], "Default"), ...tail]], loads, ["Design", [[0, "Design Overwrites", "None"]]]]});
+  }
+  const pts = me.points; if (pts.length !== 8) return null;
+  const h = [0, 1, 3, 2, 4, 5, 7, 6].map(i => sub(pts[i], pts[0])), tet = (a, b, c) => { const n = [b[1] * c[2] - b[2] * c[1], b[2] * c[0] - b[0] * c[2], b[0] * c[1] - b[1] * c[0]]; return (a[0] * n[0] + a[1] * n[1] + a[2] * n[2]) / 6; };
+  const volume = Math.abs([[1, 2], [2, 3], [3, 7], [7, 4], [4, 5], [5, 1]].reduce((t, [a, b]) => t + tet(h[6], h[a], h[b]), 0));
+  return sapInfoForm({...base, title: "Object Model - Solid Information", relabel: "solids", loads: "Solid Loads", tabs: [["Location", [[0, "Volume", volume, {dim: [0, 3]}], ...pts.flatMap((p, i) => [[0, "Point", joint(i), {bold: true}], ...at(p, 0)])]],
+    ["Assignments", [[0, "Solid Property", first("Solid Property Assignments").SolidProp || "None", {form: "sSections"}], ...item("Local Axes", "sAxes", ["Solid Local Axes Assignments 1 - Typical", "Solid Local Axes Assignments 2 - Advanced"], "Default"), ...item("Surface Springs", "sSprings", ["Solid Spring Assignments"]), ...item("Automatic Solid Mesh", "sMesh", ["Solid Auto Mesh Assignments"]),
+      [0, "Auto Edge Constraint", infoTable(now, "Solid Edge Constraint Assignments").some(r => infoYes(r.Constrained)) ? "Yes" : "No", {form: "sEdgeConstraints"}], ...item("Material Temp", "sMatTemp", ["Solid Material Temperatures"], "Default"), ...tail]], loads]});
 }
 async function sapObjectInfo(o) {
   const line = o.type === "f", L = await liveData(o.name, line ? "frame" : "area"), now = L && L.now; if (!now) return null;
@@ -6472,7 +6510,7 @@ async function sapObjectInfo(o) {
     const long = o.curve ? o.curve.slice(1).reduce((t, p, i) => t + len(sub(p, o.curve[i])), 0) : len(sub(o.b, o.a)), w = now.words || {}, rel = k => (now[k] || []).join(", ") || "None", adv = infoTable(now, "Frame Local Axes Assignments 2 - Advanced"), st = infoTable(now, "Frame Output Station Assignments")[0] || {}, most = st.StationType !== "MinNumSta", mesh = infoTable(now, "Frame Auto Mesh Assignments")[0], tr = infoTable(now, "Frame Load Transfer Options")[0], ends = [["Start", "release_i"], ["End", "release_j"]];
     const off = now.offset_user || now.offset_i || now.offset_j || now.rigid_zone, over = Object.entries(now.tables || {}).filter(([t]) => /^Overwrites - /.test(t)).flatMap(([, r]) => r).flatMap(r => Object.entries(r)).filter(([, v]) => v !== "" && v !== "Program Determined" && +v !== 0 && v !== "No");
     const ways = mesh ? [["AtJoints", "At Intermediate Joints"], ["AtFrames", "At Intersecting Frames"]].filter(k => infoYes(mesh[k[0]])).map(k => k[1]) : ["At Intermediate Joints"]; if (mesh && +mesh.NumSegments) ways.push(mesh.NumSegments + " Segments"); if (mesh && +mesh.MaxLength) ways.push("Max Length " + sapInfoNum(mesh.MaxLength));
-    return sapInfoForm({title: "Object Model - Line Information", label: plain(o.name), guid: now.guid, proc: infoTable(now, "Frame Design Procedures")[0]?.DesignProc || "From Material", pick, again, showLoads: "sdl:frame", showMisc: "sdl:o-frame", tabs: [
+    return sapInfoForm({title: "Object Model - Line Information", label: plain(o.name), guid: now.guid, proc: infoTable(now, "Frame Design Procedures")[0]?.DesignProc || "From Material", pick, again, showLoads: "sdl:frame", showMisc: "sdl:o-frame", relabel: "frames", loads: "Frame Loads", tabs: [
       ["Location", [[0, "Length", long, T], [0, "Line Object Type", o.curve ? "Curved Frame" : "Straight Frame", {bold: true}], [0, "Start Joint (I)", plain(jointName(o.a)), {bold: true}], ...at(o.a, true), [0, "End Joint (J)", plain(jointName(o.b)), {bold: true}], ...at(o.b, true)]],
       ["Assignments", [[0, "Section Property", o.section || "None", {form: "fSections"}], ...sapInfoMods(now, "fModifiers"), ...item("Material Overwrite", "fMaterial", ["Frame Assignments - Material Overwrites"]),
         [0, "Releases", (now.release_i || []).length + (now.release_j || []).length ? "" : "None", {form: "fReleases"}], ...((now.release_i || []).length + (now.release_j || []).length ? ends.map(([n, k]) => [1, n, rel(k), {form: "fReleases", thin: true}]) : []),
@@ -6487,7 +6525,7 @@ async function sapObjectInfo(o) {
       ["Loads", sapInfoLoads(loads, now, "frame", long)], ["Design", [[0, "Design Overwrites", over.length ? "" : "None"], ...over.map(([k, v]) => [1, k.replace(/([a-z0-9])([A-Z])/g, "$1 $2"), isNum(v) ? sapInfoNum(v) : v, {thin: true}])]]]});
   }
   const g = shellGeometry(o.pts), sec = await sapAreaRow(o.section), adv = infoTable(now, "Area Local Axes Assignments 2 - Advanced"), offs = infoTable(now, "Area Overwrites - Joint Offsets"), thick = infoTable(now, "Area Overwrites - Thickness"), held = L.pd.shell_sections.find(s => s.name === o.section) || {}, kind = sec ? sec.AreaType + (sec.Type ? ` (${sapShellWords[sec.Type] || sec.Type})` : "") : held.modeling ? `Shell (${sapShellWords[held.modeling] || held.modeling})` : "";
-  return sapInfoForm({title: "Object Model - Area Information", label: plain(o.name), guid: now.guid, pick, again, showLoads: "sdl:info-shell", showMisc: "sdl:o-area", tabs: [
+  return sapInfoForm({title: "Object Model - Area Information", label: plain(o.name), guid: now.guid, pick, again, showLoads: "sdl:info-shell", showMisc: "sdl:o-area", relabel: "areas", loads: "Area Loads", tabs: [
     ["Location", [[0, "Area", g.area, {dim: [0, 2]}], [0, "Number of Points", o.pts.length], ...o.pts.flatMap((p, i) => [[0, "Point " + (i + 1), plain(jointName(p)), {bold: true}], ...at(p)])]],
     ["Assignments", [[0, "Section Property", o.section ? "" : "None", {form: "aSections"}], ...(o.section ? [[1, "Section Name", o.section, {form: "aSections", thin: true}], [1, "Section Type", kind, {form: "aSections", thin: true}]] : []), ...sapInfoMods(now, "aModifiers"), ...item("Material Overwrite", "aMaterial", ["Area Assignments - Material Overwrites"]),
       ...item("Thickness Overwrite", "aThickness", ["Area Overwrites - Thickness"]), ...item("Joint Offset Overwrite", "aThickness", ["Area Overwrites - Joint Offsets"]), [0, "Local Axes", now.angle || adv.length || infoTable(now, "Area Assignments - Local Axes").length ? "" : "Default", {form: "aAxes"}], ...(now.angle || infoTable(now, "Area Assignments - Local Axes").length ? [[1, "Angle (deg)", sapInfoNum(now.angle || infoTable(now, "Area Assignments - Local Axes")[0].Angle), {form: "aAxes", thin: true}]] : []), ...(adv.length ? [[1, "Advanced Axes", "Yes", {form: "aAxes", thin: true}]] : []),
@@ -6500,7 +6538,7 @@ async function sapJointInfo(name) {
   const T = {dim: [0, 1]}, on = jointLinks(name), plain = n => String(n).replace(/@[^@]*$/, ""), item = (n, form, tables, none) => sapInfoItem(now, n, form, tables, none), xd = (await hmRun("extra_definitions", {}, true)).result || {};
   const cons = (xd.constraints || []).filter(c => (c.joints || []).some(j => (typeof j === "string" ? j : j.name) === name || (typeof j === "string" ? j : j.name) === plain(name))), word = o => o.other ? o.other[0].toUpperCase() + o.other.slice(1) : o.type === "f" ? "Frame" : "Area", seen = new Set(), held = (now.restraint || "").split(/\s+/).filter(Boolean), dofs = {UX: "U1", UY: "U2", UZ: "U3", RX: "R1", RY: "R2", RZ: "R3"};
   const merge = infoTable(now, "Joint Merge Number Assignments")[0] || {};
-  return sapInfoForm({title: "Object Model - Point Information", label: plain(name), guid: now.guid, pick: () => selJ.add(name), again: () => jointInfo(name), showLoads: "sdl:joint", showMisc: "sdl:o-joint", tabs: [
+  return sapInfoForm({title: "Object Model - Point Information", label: plain(name), guid: now.guid, pick: () => selJ.add(name), again: () => jointInfo(name), showLoads: "sdl:joint", showMisc: "sdl:o-joint", relabel: "joints", loads: "Joint Loads", tabs: [
     ["Location", [[0, "Joint Coordinates", ""], [1, "Coordinate System", "GLOBAL"], [1, "X", xyz[0], T], [1, "Y", xyz[1], T], [1, "Z", xyz[2], T], [0, "Connectivity", ""], ...on.filter(o => { const k = word(o) + o.name; return !seen.has(k) && seen.add(k); }).map(o => [1, word(o), plain(o.name), {thin: true}]), [0, "Special Jt (User Def)", now.special ? "Yes" : "No"]]],
     ["Assignments", [...(cons.length ? cons.map(c => [0, "Constraints", c.name, {form: "jConstraints"}]) : [[0, "Constraints", "None", {form: "jConstraints"}]]), [0, "Restraint", held.length ? held.map(x => dofs[x] || x).join(", ") : "None", {form: "jRestraints"}], ...item("Local Axes", "jAxes", ["Joint Local Axes Assignments 1 - Typical", "Joint Local Axes Assignments 2 - Advanced"], "Default"),
       ...item("Springs", "jSprings", ["Joint Spring Assignments 1 - Uncoupled", "Joint Spring Assignments 2 - Coupled"]), ...item("Masses", "jMasses", ["Joint Added Mass Assignments", "Joint Added Mass By Weight Assignments", "Joint Added Mass By Volume Assignments"]), ...item("Panel Zone", "jPanelZones", ["Joint Panel Zone Assignments"]), ...item("Joint Patterns", "jPatterns", ["Joint Pattern Assignments"]), ...sapInfoGroups(now),
@@ -6516,8 +6554,8 @@ async function infoWindow(id, given) {
     sel.clear(); selJ.clear(); sel.add(id); selChanged();
     return etaThen(() => sapTendonForm(), back);
   }
-  // SAP2000's own form for a frame or an area of a live model; its links, cables and solids have no picture yet and keep the Engine's.
-  if (window.cpmLive && program === "sap2000" && !o.other) { const own = await sapObjectInfo(o); if (own) return own; }
+  // SAP2000's own form for an object of a live model.
+  if (window.cpmLive && program === "sap2000") { const own = o.other ? await sapOtherInfo(o) : await sapObjectInfo(o); if (own) return own; }
   const U = infoUnits(), l = U.l, L = await liveData(o.name, o.type === "f" ? "frame" : "area"), now = (L && L.now) || null, sap = program === "sap2000";
   const ends = o.type === "f" ? [o.a, o.b] : o.pts, names = ends.map(jointName);
   const at = o.name.lastIndexOf("@"), label = at > 0 ? o.name.slice(0, at) : o.name, story = at > 0 ? o.name.slice(at + 1) : o.story || "";
@@ -6938,19 +6976,24 @@ const etlSheetDefaults = {SheetType: "ANSI Engineering", SheetSize: "E", SheetWi
   Plans: "Scale to fit", Tables: "Autowrap", Elevations: "Autowrap", BeamElevNewLine: "Yes", Border: "Predefined", Position: "Right", TitleBlockSize: "4", UserFile: "",
   SheetNoPrefix: "S-", SheetTitlePrefix: "Drawing-", TextHeight: "0.2", SymbolSize: "0.15", LineThickness: "0.15", ViewGapDx: "0.15", ViewGapDy: "0.15"};
 const etlSheetLengths = ["SheetWidth", "SheetHeight", "MarginTop", "MarginLeft", "MarginRight", "MarginBottom", "TitleBlockSize", "TextHeight", "SymbolSize", "LineThickness", "ViewGapDx", "ViewGapDy"];
-// ETABS's lists (pictures Drawing-Sheet-...-list, 2026-12-31). The sizes are those of ANSI Engineering; the other three
-// types' own sizes, the width and height of every size but E, and the places of the title block beside Right are in no
-// picture: another type offers Custom, and a size without a known width and height asks for them (docs/NOT-PROVEN.md).
+// ETABS's lists and what each size sets (pictures etabs-1231/sheet-*, 2026-12-31): width, height, then [left margin, title block, text, symbol, line,
+// gap Dx and Dy]; the other margins are 0.5. ANSI Engineering A to D, Letter and A4 are pictured, and Architectural A but for its width and height. The other
+// sizes have their published width and height and leave the rest as it is (docs/NOT-PROVEN.md). In inches; Metric (ISO) is shown in mm.
 const etlSheetPlace = ["None", "Scale to fit", "Autowrap"];
-const etlSheetLists = {SheetType: ["Standard", "Metric (ISO)", "ANSI Engineering", "ANSI Architectural"], SheetSize: [["A", "A"], ["B", "B"], ["C", "C"], ["D", "D"], ["E", "E", 40, 30], ["Custom", "Custom"]], Plans: etlSheetPlace, Tables: etlSheetPlace, Elevations: etlSheetPlace, Position: ["Right"]};
-const etlSheetSizes = type => type === "ANSI Engineering" ? etlSheetLists.SheetSize : [["Custom", "Custom"]];
+const etlSheetA = [0.5, 2, 0.08, 0.03, 0.005, 1, 1], etlSheetB = [0.75, 2.5, 0.1, 0.05, 0.006, 1.2, 1];
+const etlSheetSizes = {"Standard": [["Letter", 11, 8.5, etlSheetA], ["Folio", 13, 8.5], ["Legal", 14, 8.5], ["Tabloid", 17, 11], ["Custom"]],
+  "Metric (ISO)": [["A4", 297 / 25.4, 210 / 25.4, etlSheetA], ["A3", 420 / 25.4, 297 / 25.4], ["A2", 594 / 25.4, 420 / 25.4], ["A1", 841 / 25.4, 594 / 25.4], ["A0", 1189 / 25.4, 841 / 25.4], ["Custom"]],
+  "ANSI Engineering": [["A", 11, 8.5, etlSheetA], ["B", 17, 11, etlSheetB], ["C", 22, 17, [0.75, 3, 0.11, 0.06, 0.008, 1.5, 1.2]], ["D", 34, 22, [1, 4, 0.15, 0.08, 0.01, 2, 1.5]], ["E", 44, 34], ["Custom"]],
+  "ANSI Architectural": [["A", 12, 9, etlSheetB], ["B", 18, 12], ["C", 24, 18], ["D", 36, 24], ["E", 48, 36], ["E1", 42, 30], ["Custom"]]};
+const etlSheetLists = {SheetType: Object.keys(etlSheetSizes), Plans: etlSheetPlace, Tables: etlSheetPlace, Elevations: etlSheetPlace, Position: ["Right", "Right Small", "Bottom"]};
 async function etlSheetSetupForm() {
   const row = (await etlRows(ETL_SHEET_TABLE))[0] || {}, v = {...etlSheetDefaults};
   for (const k of Object.keys(v)) if (row[k] !== undefined && row[k] !== "") v[k] = row[k];
-  const un = "in", k = 1;
-  const show = (x, id) => /^(Sheet|Margin)/.test(id || "") && Number.isInteger(+x) ? (+x).toFixed(1) : String(+(+x).toPrecision(10));
+  let k = v.SheetType === "Metric (ISO)" ? 25.4 : 1, picked = null;
+  const un = k === 1 ? "in" : "mm", places = id => (/^(TextHeight|SymbolSize|LineThickness)$/.test(id) ? 3 : 2) - (k === 1 ? 0 : 1);
+  const show = (x, id) => k !== 1 ? (+x * k).toFixed(places(id)) : /^(Sheet|Margin)/.test(id || "") && Number.isInteger(+x) ? (+x).toFixed(1) : String(+(+x).toPrecision(10));
   const num = (id, label) => `<span>${label}</span><input id="es${id}" value="${esc(show(v[id], id))}" style="width:100%;box-sizing:border-box"><span class="un">${un}</span>`;
-  const sel = (id, label) => `<span>${label}</span><select id="es${id}" style="width:100%">${opts((id === "SheetSize" ? etlSheetSizes(v.SheetType) : etlSheetLists[id]).map(x => Array.isArray(x) ? [x[0], x[1]] : x), v[id])}</select><span></span>`;
+  const sel = (id, label) => `<span>${label}</span><select id="es${id}" style="width:100%">${opts(id === "SheetSize" ? (etlSheetSizes[v.SheetType] || etlSheetSizes["ANSI Engineering"]).map(x => x[0]) : etlSheetLists[id], v[id])}</select><span></span>`;
   const d = dialog("Drawing Sheet Setup", `
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px">
       <fieldset><legend>Drawing Units and Size</legend><div class="g3" style="display:grid;grid-template-columns:110px 1fr auto;gap:5px 10px;align-items:center">
@@ -6972,7 +7015,7 @@ async function etlSheetSetupForm() {
         <span></span><button id="esRestore" style="width:100%;box-sizing:border-box">Restore Defaults</button><span></span></div></fieldset>
       <div id="esPic" style="border:1px solid var(--line);margin:0 0 9px;background:#fff;display:flex;align-items:center;justify-content:center;min-height:190px"></div>
     </div>`,
-    [["OK", d => { etlSheetSave(d, un, k); return false; }, true], ["Cancel"]], {width: 690});
+    [["OK", d => { etlSheetSave(d, k === 1 ? "in" : "mm", k); return false; }, true], ["Cancel"]], {width: 690});
   const read = id => { const x = parseFloat(q(d, "#es" + id).value); return Number.isFinite(x) ? x / k : NaN; };
   // The sheet's picture: the sheet, its margins, and the border with the title block on the side picked.
   const pic = () => {
@@ -6991,9 +7034,21 @@ async function etlSheetSetupForm() {
     q(d, "#esPic").innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${g}</svg>`;
   };
   const sync = () => { const none = q(d, "[name=esB][value=None]").checked; q(d, "#esPosition").disabled = q(d, "#esTitleBlockSize").disabled = none; pic(); };
-  q(d, "#esSheetSize").onchange = () => { const s = etlSheetLists.SheetSize.find(x => x[0] === q(d, "#esSheetSize").value); if (s && s[2]) { q(d, "#esSheetWidth").value = show(s[2], "SheetWidth"); q(d, "#esSheetHeight").value = show(s[3], "SheetHeight"); } else if (s && s[0] !== "Custom") { q(d, "#esSheetWidth").value = q(d, "#esSheetHeight").value = ""; hmSay(`Type the width and height of sheet ${s[0]}.`); } pic(); };
-  q(d, "#esSheetType").onchange = () => { const l = etlSheetSizes(q(d, "#esSheetType").value), now = q(d, "#esSheetSize").value; q(d, "#esSheetSize").innerHTML = opts(l.map(x => [x[0], x[1]]), l.some(x => x[0] === now) ? now : l[l.length - 1][0]); };
-  q(d, "#esRestore").onclick = () => { for (const id of ["TextHeight", "SymbolSize", "LineThickness", "ViewGapDx", "ViewGapDy"]) q(d, "#es" + id).value = show(etlSheetDefaults[id]); };
+  // A size picked sets its width and height, which are then grey, and its margins, title block and text sizes; Custom opens the two.
+  const put = (id, x) => { q(d, "#es" + id).value = (x * k).toFixed(places(id)); }, ownSizes = ["MarginLeft", "TitleBlockSize", "TextHeight", "SymbolSize", "LineThickness", "ViewGapDx", "ViewGapDy"];
+  const pick = () => {
+    const s = etlSheetSizes[q(d, "#esSheetType").value].find(x => x[0] === q(d, "#esSheetSize").value), own = s && s[1]; picked = own ? s : null;
+    q(d, "#esSheetWidth").disabled = q(d, "#esSheetHeight").disabled = !!own;
+    if (own) { put("SheetWidth", s[1]); put("SheetHeight", s[2]); if (s[3]) { ["MarginTop", "MarginRight", "MarginBottom"].forEach(id => put(id, 0.5)); ownSizes.forEach((id, i) => put(id, s[3][i])); } }
+    pic();
+  };
+  q(d, "#esSheetSize").onchange = pick;
+  q(d, "#esSheetType").onchange = () => {
+    const type = q(d, "#esSheetType").value, was = Object.fromEntries(etlSheetLengths.map(id => [id, read(id)]));
+    k = type === "Metric (ISO)" ? 25.4 : 1; d.querySelectorAll(".un").forEach(x => { x.textContent = k === 1 ? "in" : "mm"; }); for (const [id, x] of Object.entries(was)) if (Number.isFinite(x)) put(id, x);
+    q(d, "#esSheetSize").innerHTML = opts(etlSheetSizes[type].map(x => x[0]), etlSheetSizes[type][0][0]); pick();
+  };
+  q(d, "#esRestore").onclick = () => ownSizes.slice(2).forEach((id, i) => { if (picked && picked[3]) put(id, picked[3][i + 2]); else q(d, "#es" + id).value = show(etlSheetDefaults[id], id); });
   d.querySelectorAll("[name=esB]").forEach(r => r.onchange = sync);
   d.querySelectorAll("input:not([type=radio]):not([type=checkbox])").forEach(i => i.addEventListener("input", pic));
   sync();
@@ -7126,7 +7181,7 @@ function buildTree() {
       node("asec", "Area Sections", as.length, secLeaves("a", as, areas)) + defs("solp", "Solid Properties", defNames(/^Solid Property Definitions/i), "m:dt:Solid Property Definitions") +
       defs("bars", "Reinforcement Bar Sizes", defNames(/^Rebar Sizes/i), "m:rebarSizes") + defs("linkp", "Link/Support Properties", defNames(/^Link Property Definitions 01/i), "m:links") +
       defs("freq", "Frequency-Dependent Link Properties", defNames(/^Frequency Dep.*Link/i), "m:sapFreqLinks") + defs("hinge", "Hinge Properties", defNames(/^Hinges Def 01/i), "m:sapHinges")) +
-    node("found", "Foundations", null, defs("foundP", "Foundation Properties", defNames(/^Foundation Propert/i), "m:sapFoundProps") + defs("foundA", "Foundation Assemblies", defNames(/^Foundation Assemblies 1/i), "m:dt:Foundation Assemblies 1 - Definitions|Foundation Assemblies 2 - Connection Points")) +
+    node("found", "Foundations", null, defs("foundP", "Foundation Properties", defNames(/^Foundation Propert/i), "m:sapFoundProps") + defs("foundA", "Foundation Assemblies", defNames(/^Foundation Assemblies 1/i), "m:sapFoundAsm")) +
     node("other", "Other Definitions", null, node("jrest", "Joint Restraints", null, `<div class="leaf go" data-act="selSupports">Restrained joints<span class="n">${supports.length}</span></div>`) + defs("jcon", "Joint Constraints", defNames(/^Constraint Definitions/i), "m:ex:constraints") +
       defs("jpat", "Joint Patterns", defNames(/^Joint Pattern Definitions/i), "m:dt:Joint Pattern Definitions") +
       node("nps", "Named Property Sets", null, one("Frame Modifiers", "m:sapNs:fmod") + one("Area Modifiers", "m:sapNs:amod") + one("Frame Releases", "m:sapNs:frel"))) +
@@ -7137,8 +7192,8 @@ function buildTree() {
       defs("pat", "Load Patterns", (m.load_patterns || []).map(p => p.name), "m:patterns") + defs("msrc", "Mass Sources", defNames(/^Mass Source/i), "m:mass") + defs("cases", "Load Cases", m.load_cases || [], "m:cases") + defs("combos", "Load Combos", m.combinations || [], "m:combos") +
       node("mov", "Moving Loads", null, one("Paths", "m:ex:lanes") + one("Vehicles", "m:ex:vehicles") + one("Vehicle Classes", "m:ex:classes")) + one("Floor Vibration Excitation Sets", "m:sapExcite")) +
     node("named", "Named Output Items", null, (cuts.length ? defs("cuts", "Section Cuts", cuts, "m:st:cut") : one("Section Cuts", "m:st:cut")) + one("Generalized Displacements", "m:dt:Generalized Displacement Definitions") +
-      node("push", "Pushover Parameter Sets", null, [["ATC 40 Capacity Spectrum", "ATC40"], ["FEMA 356 Coefficient Method", "FEMA356"], ["ASCE 41-13 NSP", "ASCE 41-13 NSP"], ["FEMA 440 Equivalent Linearization", "FEMA440 Equivalent Linearization"], ["Force Displacement", "Force Displacement"]].map(([t, a]) => one(t, "m:dt:Pushover Parameters - " + a)).join("")) +
-      node("nset", "Named Sets", null, sapNamedSets.map(([t, a]) => one(t.replace("...", ""), "m:dt:" + a)).join(""))), true);
+      node("push", "Pushover Parameter Sets", null, Object.entries(sapPoKinds).map(([k, x]) => one(x.item.replace("...", ""), "m:sapPo:" + k)).join("")) +
+      node("nset", "Named Sets", null, sapNamedSets.filter(Boolean).map(([t, a]) => one(t.replace("...", ""), a ? "m:dt:" + a : "m:sapVw")).join(""))), true);
   const model = sap && window.cpmLive ? sapModel() : node("model", "Model", null,
     node("project", "Project", null, `<div class="leaf">Program<span class="n">${esc(progLabel(program) + (man.etabs && !/modeler/i.test(man.etabs) ? " " + man.etabs : ""))}</span></div><div class="leaf">Units<span class="n">${esc(unitsText)}</span></div><div class="leaf">${esc(tw.analysed)}</div>`) +
     node("layout", sap ? "Coordinate Systems" : "Structure Layout", null,
@@ -8451,12 +8506,12 @@ const etgHas = fam => (typeof design !== "undefined" ? design : []).some(f => f.
 function etgDesignMenu() {
   const fr = hmSelected("f").length > 0, live = !!window.cpmLive, ran = !!engine.res;
   // A design of frames is grey but for its preferences while the model has no frame it designs (03, 04 and 05 against Composite-Beam-submenu,
-  // Composite-Column-submenu and Steel-Joist-submenu, 2026-12-31): by the section's shape and material, a steel beam as composite too once a deck is used.
+  // Composite-Column-submenu and Steel-Joist-submenu, and etabs-1231/design-*-menu of an empty model, 2026-12-31): by the section's shape and material, a steel beam as composite too once a deck is used.
   const defs = hm.defs, secOf = new Map(((defs || {}).frame_sections || []).map(s => [s.name, s])), matOf = new Map(((defs || {}).materials || []).map(m => [m.name, m.type || ""])), decks = ((defs || {}).shell_sections || []).some(s => s.kind === "deck" && s.used);
   const mine = new Set(); if (defs) for (const f of frames) { const s = secOf.get(f.section); if (!s) continue; const shape = String(s.shape || ""), mat = matOf.get(s.material) || "";
     if (/joist|^\d+(K|KCS|LH|DLH|SLH|LJ|G|VG|BG)\d/i.test(shape)) mine.add("joist"); else if (/encased|filled|^Shape(27|28|29)$/i.test(shape)) mine.add("composite_column"); else if (/^concrete/i.test(mat)) mine.add("concrete"); else { mine.add("steel"); if (decks && f.kind === "beam") mine.add("composite"); } }
   const frameSub = (kind, keys, extra) => {
-    const no = !!defs && frames.length > 0 && !mine.has(kind) && !["steel", "concrete"].includes(kind);
+    const no = (!!defs || !frames.length) && !mine.has(kind) && !["steel", "concrete"].includes(kind);
     const fam = etgFam[kind], has = etgHas(fam), a = s => "m:etg:" + s + ":" + kind, [run, info] = keys || [];
     return [["View/Revise Preferences...", a("pref")], 0,
       ["View/Revise Overwrites...", "m:over:" + kind, "", !fr || no], ...(extra.bracing ? [["Lateral Bracing...", a("bracing"), "", !fr || no]] : []), 0,
@@ -8502,7 +8557,7 @@ function etgDesignMenu() {
   const shell = [["View/Revise Preferences...", "m:etg:pref:shell"], ["View/Revise Design Overwrites...", "m:over:shell", "", !ar], 0,
     ["Define Design Requests...", "m:etg:requests:shell"], ["Start Concrete Shell Design", "eng:design", "", !live || !ran],
     ["Display Design Info...", "m:etg:info:shell", "", !shellHas],
-    ["Reset All Concrete Shell Overwrites...", "m:etg:resetOver:shell"], ["Delete Concrete Shell Design Results...", "m:etg:delete:shell", "", !shellHas]];
+    ["Reset All Concrete Shell Overwrites...", "m:etg:resetOver:shell", "", !areas.length], ["Delete Concrete Shell Design Results...", "m:etg:delete:shell", "", !shellHas]];
   const etcOn = typeof etcConnectionMenu === "function";
   const conn = etcOn ? etcConnectionMenu() : [["View/Revise Preferences...", "m:etc:pref"], 0, ["Select Design Combinations...", "m:etc:combos"], 0, ["Start Design/Check", "eng:design", "Shift+F9", !live || !ran], ["Interactive Design", "m:etc:interactive", "", !etgHas("connection")], 0,
     ["Display Design Info...", "m:etc:info", "", !etgHas("connection")], 0, ["Verify All Connections Passed...", "m:etc:passed", "", !etgHas("connection")], 0, ["Reset All Overwrites...", "m:etc:resetOver"], ["Delete Design Results...", "m:etc:delete", "", !etgHas("connection")]];
@@ -8512,7 +8567,7 @@ function etgDesignMenu() {
     ["Composite Column Design", frameSub("composite_column", ["Shift+F8", "Shift+Ctrl+F8"], {})],
     ["Steel Joist Design", frameSub("joist", [], {bracing: 1})], 0,
     ["Overwrite Frame Design Procedure...", "m:etg:procedure:", "", !fr], 0,
-    ["Shear Wall Design", wall], ["Concrete Slab Design", slab], 0, ["Concrete Shell Design", shell], 0, ["Steel Connection Design", conn], 0,
+    ["Shear Wall Design", wall], ["Concrete Slab Design", slab], 0, ["Concrete Shell Design", shell], 0, ["Steel Connection Design", conn, "", !frames.length], 0,
     ["Live Load Reduction Factors...", "m:etc:llrf"], ["Set Lateral Displacement Targets...", "m:etc:dispTargets"], ["Set Time Period Targets...", "m:etc:periodTargets"]];
 }
 
@@ -8611,6 +8666,9 @@ etgSpecs["slab|ACI 318-19"] = {tabs: [
 // grey heading rows, no row numbers, the code under the grid. Every item is a field of ETABS's own table; another code's
 // Factors tab holds that code's own fields. A metric model starts at covers of its own (15, 15, 25, 40, 25 mm, bar 18). // ETABS itself
 const etgSlabFactors = {PhiTen: ["Phi Tension Controlled", 0.9], PhiComp: ["Phi Compression Controlled", 0.65], PhiShear: ["Phi Shear", 0.75], IncreaseFlexRebar: ["Increase Flexural Rebar For Enhanced Concrete Shear Capacity?", "No", YN],
+  // The other codes' own words (pictures slab-preferences-*, 2026-12-31: BS 8110-97, CSA A23.3-19, Eurocode 2-2004, AS 3600-2018).
+  DuctClass: ["Reinforcement Ductility Class", "Class N"], SlabAsMin: ["Two-way Slab Minimum Reinforcement Criteria", "Eq. 9.1.1 a"], GammaSteel: ["Gamma Steel"], GammaConc: ["Gamma Concrete"], GammaShear: ["Gamma Shear"], PhiSteel: ["Phi Steel"], PhiConc: ["Phi Concrete"],
+  Country: ["Country", "CEN Default"], ComboSet: ["Load Combo Set", "Eq. 6.10"], RelClass: ["Reliability Class", "Class 2"], Theta: ["Theta0"], AlphaCC: ["Alpha CC"], AlphaCT: ["Alpha CT"], AlphaCCLW: ["Alpha CC (Light-Weight)"], AlphaCTLW: ["Alpha CT (Light-Weight)"],
   OverwriteShearLambdas: ["Overwrite Shear Lambdas to One for Mats and Footings?", "Yes", YN], IgnorePu: ["Ignore Beneficial Pu in Slab Design?", "Yes", YN]};
 function etgSlabTabs(code, table) {
   const aci = /^ACI 318/.test(code), head = (l, d) => [l, "", "", null, null, {head: true, d}], has = f => !(table || []).length || table.some(x => x.field === f), rest = new Set(["PatLLF"]), us = /^(in|ft)$/.test(hmU().l);
@@ -8624,8 +8682,8 @@ function etgSlabTabs(code, table) {
     .map(x => { const y = [...x]; if (/^(Init|Fin|Sus)(Top|Bot|Ex)/.test(x[1])) y[5] = {...(x[5] || {}), ...etgPtOff}; if (!aci && y[3] !== null && y[5] && y[5].off) y[3] = null; return y; });
   const keep = l => l.filter(x => (x[5] || {}).head || has(x[1])); [...cover, ...pt].forEach(x => x[1] && rest.add(x[1]));
   const sf = aci ? {} : safeFactorsOf(code), own = (table || []).filter(f => !rest.has(f.field)).map(f => { const w = etgSlabFactors[f.field] || []; return [w[0] || f.name, f.field, "", sf[f.field] ?? (aci || !/^Phi/.test(f.field) ? w[1] ?? null : null), w[2] || (/\?$/.test(f.name) ? YN : f.picks || null)]; });
-  const factors = aci && !own.length ? Object.entries(etgSlabFactors).map(([f, w]) => [w[0], f, "", w[1], w[2] || null]) : own;
-  return [["Factors", [...(aci || factors.some(x => /^Phi/.test(x[1])) ? [head("Resistance Factors:", "Resistance factors as described in the next few items.")] : []), ...factors]], ["Minimum Cover for Slabs", keep(cover)], ["P/T Stress Check", keep(pt)]];
+  const factors = aci && !own.length ? Object.entries(etgSlabFactors).filter(([f]) => /^(Phi(Ten|Comp|Shear)|IncreaseFlexRebar|OverwriteShearLambdas|IgnorePu)$/.test(f)).map(([f, w]) => [w[0], f, "", w[1], w[2] || null]) : own;
+  return [["Factors", [head("Resistance Factors:", "Resistance factors as described in the next few items."), ...factors]], ["Minimum Cover for Slabs", keep(cover)], ["P/T Stress Check", keep(pt)]];
 }
 // The concrete a new slab, wall or deck starts with. SAFE 20.1's new slab and new concrete sections start with CONC (Define/
 // Slab Property Data, 1-12; Frame Section Property Data, 1-29), not with a name of its own choice: SAFE's is the first concrete
@@ -8649,7 +8707,7 @@ const etgCodes = {
   composite: ["AISC 360-22", "AISC 360-16", "AISC 360-10", "AISC 360-05", "BS 5950-1990", "CSA S16-24", "CSA S16-19", "CSA S16-14", "Eurocode 4-2004", "IS 11384:2022", "KDS 14 31 80 : 2022"],
   composite_column: ["AISC 360-22", "AISC 360-16", "AISC 360-10", "CSA S16-19", "CSA S16-24", "Eurocode 4-2004", "IS 11384:2022", "KDS 14 31 00 : 2022"],
   joist: ["SJI-2010", "SJI 100-2020"],
-  slab: ["ACI 318-25", "ACI 318-19", "ACI 318-14", "ACI 318-11", "ACI 318-08", "AS 3600-2018", "AS 3600-09", "BS 8110-97", "CSA A23.3-19", "CSA A23.3-14", "Eurocode 2-2004", "Hong Kong CP 2013", "IS 456:2000", "KDS 14 20 00:2022", "Italian NTC 2008", "NZS 3101:2006", "Singapore CP 65:99", "SP 63.13330.2012"],
+  slab: ["ACI 318-25", "ACI 318-19", "ACI 318-14", "ACI 318-11", "ACI 318-08", "AS 3600-2018", "AS 3600-09", "BS 8110-97", "CSA A23.3-19", "CSA A23.3-14", "Eurocode 2-2004", "Hong Kong CP 2013", "IS 456:2000", "KDS 14 20 00:2022", "Italian NTC 2008", "NZS 3101:2006", "Singapore CP 65:99", "SP 63.13330.2012", "TS 500-2000"],
   shear_wall: ["ACI 318-25", "ACI 318-19", "ACI 318-14", "ACI 318-11", "ACI 318-08", "AS 3600-2018", "AS 3600-09", "BS 8110-97", "CSA A23.3-24", "CSA A23.3-19", "CSA A23.3-14", "Eurocode 2-2004", "Hong Kong CP 2013", "IS 456:2000", "KBC 2016", "KBC 2009", "KDS 14 20 00:2022", "Mexican RCDF 2017", "Mexican RCDF 2004", "NZS 3101:2006", "Singapore CP 65:99", "SP 63.13330.2012", "TS 500-2000(R2018)", "TS 500-2000"],
 };
 const etgWallTabs = [["Concrete", null], ["Composite", ["AISC 360-22 Composite"]], ["Masonry", ["ACI 530-11 Masonry"]]];
@@ -9211,7 +9269,7 @@ function csiCalculator(box) {
   return d;
 }
 document.addEventListener("keydown", e => {
-  const b = e.target; if (e.key !== "Enter" || !e.shiftKey || !b || b.tagName !== "INPUT" || !/^(text|number|)$/.test(b.type) || b.readOnly || b.disabled || !b.closest(".dlg") || b.id === "ccF" || (b.value.trim() !== "" && !Number.isFinite(Number(b.value)))) return;
+  const b = e.target; if (e.key !== "Enter" || !e.shiftKey || !b || b.tagName !== "INPUT" || !/^(text|number|)$/.test(b.type) || b.readOnly || b.disabled || !b.closest(".dlg") || !b.closest(".etgG") || b.id === "ccF" || (b.value.trim() !== "" && !Number.isFinite(Number(b.value)))) return;
   e.preventDefault(); e.stopPropagation(); csiCalculator(b);
 }, true);
 const etgSay = text => dialog(progLabel(program), `<p style="max-width:380px">${esc(text)}</p>`, [["OK"]], {width: 420});
@@ -9535,21 +9593,33 @@ async function etgPunching() {
 // 2026-12-30: until then these forms said "set" and the save lost it). No picture of ETABS's bracing and
 // studs forms yet: they have the program's own table fields. SAP2000's are laid out as its own (pictures of 2026-12-31). ----
 const dmRead = async () => (await hmRun("design_menu", {}, true)).result || {};
-// Design > Lateral Bracing (picture of 2026-12-31): Program Determined or User Specified, with a form each for the point and the uniform braces. Those
-// two forms have no picture: they have the fields of SAP2000's own tables.
+// Design > Lateral Bracing (picture of 2026-12-31): Program Determined or User Specified, with a form each for the point and the uniform braces
+// (pictures sap2000/1231-design, 2026-12-31): the boxes stand over the lists, one kind of distance for all the braces.
 async function dmBracing() {
   const names = hmSelected("f"); if (!names.length) return hmSay("Select the frames first.", true);
   const now = (((await dmRead()).bracing || {})[names[0]] || {})["Lateral Bracing"] || {point: [], uniform: []}, abs = r => /^abs/i.test(r.DistType || ""), how = r => abs(r) ? "Absolute" : "Relative";
   let point = now.point.map(r => ({k: r.Type || "Top", d: how(r), a: abs(r) ? r.AbsDist : r.RelDist})), uniform = now.uniform.map(r => ({k: r.Type || "Top", d: how(r), a: abs(r) ? r.AbsDistA : r.RelDistA, b: abs(r) ? r.AbsDistB : r.RelDistB}));
-  const user = point.length + uniform.length > 0, kinds = ["Top", "Bottom", "All"], dist = ["Relative", "Absolute"], at = (r, ends) => Object.assign({Type: r.k, DistType: r.d}, ...ends.map(([k, v]) => ({[(r.d === "Absolute" ? "Abs" : "Rel") + k]: String(r[v])})));
+  const user = point.length + uniform.length > 0, kinds = ["Top", "Bottom", "All"], at = (r, ends) => Object.assign({Type: r.k, DistType: r.d}, ...ends.map(([k, v]) => ({[(r.d === "Absolute" ? "Abs" : "Rel") + k]: String(r[v])})));
   const d = dialog("Lateral Bracing", `<fieldset><legend></legend><label style="display:block;margin:6px 4px"><input type="radio" name="lbT" value="" ${user ? "" : "checked"}> Program Determined</label><label style="display:block;margin:6px 4px"><input type="radio" name="lbT" value="User" ${user ? "checked" : ""}> User Specified</label>
       <div style="display:flex;flex-direction:column;gap:8px;padding:2px 26px 6px"><button type="button" id="lbP">Specify Point Bracing</button><button type="button" id="lbU">Specify Uniform Bracing</button></div></fieldset>`,
     [["OK", x => { const on = q(x, "input[name=lbT]:checked").value; if (on && !point.length && !uniform.length) return formError(x, "Specify a brace, or choose Program Determined."), false;
       return submit(x, "set_design_menu", {frames: names, bracing: {"Lateral Bracing": on ? {point: point.map(r => at(r, [["Dist", "a"]])), uniform: uniform.map(r => at(r, [["DistA", "a"], ["DistB", "b"]]))} : {point: [], uniform: []}}}); }], ["Cancel"]], {width: 260});
   const sync = () => { const off = !q(d, "input[name=lbT]:checked").value; q(d, "#lbP").disabled = q(d, "#lbU").disabled = off; }; d.querySelectorAll("[name=lbT]").forEach(b => b.onchange = sync); sync();
-  const grid = (uni, rows, done) => { const list = rows.map(r => ({...r})), x = dialog(uni ? "Uniform Bracing" : "Point Bracing", `<div style="display:flex;gap:10px"><div id="lbG" style="flex:1;height:170px;overflow:auto;border:1px solid #444;background:#fff"></div><div style="display:flex;flex-direction:column;gap:6px;width:70px"><button type="button" id="lbA">Add</button><button type="button" id="lbD">Delete</button></div></div>
-      <p class="kv">Relative distances are from 0 to 1 along the frame, absolute ones in ${esc(hmU().l)}.</p>`, [["OK", () => { done(list); }], ["Cancel"]], {width: 500});
-    const g = etdGrid(x, "#lbG", [{head: "Type", key: "k", list: () => kinds}, {head: "Distance", key: "d", list: () => dist}, ...(uni ? [{head: "Start", key: "a"}, {head: "End", key: "b"}] : [{head: "At", key: "a"}])], list, () => uni ? {k: "Top", d: "Relative", a: 0, b: 1} : {k: "Top", d: "Relative", a: 0.5}); q(x, "#lbA").onclick = g.add; q(x, "#lbD").onclick = g.del; };
+  const span = (o => o ? len(sub(o.b, o.a)) : 1)(frames.find(o => o.name === names[0]));
+  const grid = (uni, rows, done) => {
+    const list = rows.map(r => ({...r})), abs0 = list.some(r => r.d === "Absolute"); let at = -1, isAbs = abs0;
+    const col = (head, key, box) => `<div style="width:80px"><div style="text-align:center;height:17px">${head}</div>${box}<div class="tgL" data-k="${key}" style="height:100px;border:1px solid #606060;background:var(--field,#fff);overflow:hidden"></div></div>`, inp = id => `<input id="${id}" value="0" style="width:100%">`;
+    const x = dialog(uni ? "Uniform Braces" : "Point Braces", `<fieldset><legend>${uni ? "Define Uniform Braces" : "Define Point Braces"}</legend><div style="display:flex;padding:0 6px 6px">${uni ? col("Start", "a", inp("brA")) + col("End", "b", inp("brB")) : col("Location", "a", inp("brA"))}${col("Type", "k", `<select id="brK" style="width:100%">${opts(kinds, "Top")}</select>`)}
+      <div style="display:flex;flex-direction:column;gap:9px;padding:42px 0 0 18px"><button type="button" id="brAdd" style="width:58px">Add</button><button type="button" id="brMod">Modify</button><button type="button" id="brDel">Delete</button></div></div></fieldset>
+      <label style="display:block;margin:4px 16px"><input type="radio" name="brD" value="" ${abs0 ? "" : "checked"}> Relative Distance from End-I</label><label style="display:block;margin:4px 16px"><input type="radio" name="brD" value="A" ${abs0 ? "checked" : ""}> Absolute Distance from End-I</label>`,
+      [["OK", () => { done(list.map(r => ({...r, d: isAbs ? "Absolute" : "Relative"}))); }], ["Cancel"]], {width: uni ? 397 : 319});
+    const paint = () => { x.querySelectorAll(".tgL").forEach(b => { b.innerHTML = list.map((r, i) => `<div data-i="${i}" style="padding:1px 3px;height:15px;cursor:default${i === at ? ";background:#0078d7;color:#fff" : ""}">${esc(r[b.dataset.k])}</div>`).join(""); });
+      x.querySelectorAll(".tgL [data-i]").forEach(b => b.onclick = () => { at = +b.dataset.i; const r = list[at]; q(x, "#brA").value = r.a; if (uni) q(x, "#brB").value = r.b; q(x, "#brK").value = r.k; paint(); }); q(x, "#brMod").disabled = q(x, "#brDel").disabled = at < 0; };
+    x.querySelectorAll(".tgL").forEach(b => b.onwheel = e => x.querySelectorAll(".tgL").forEach(y => { y.scrollTop += Math.sign(e.deltaY) * 30; }));
+    const read = () => { const n = id => { const t = q(x, id).value.trim(); return t === "" ? NaN : +t; }, a = n("#brA"), b = uni ? n("#brB") : a, most = isAbs ? span * (1 + 1e-9) : 1; if (!(a >= 0 && b >= a && b <= most) || (uni && b === a)) return formError(x, `${uni ? "Start and End are" : "The location is"} from 0 to ${isAbs ? num(span) + " " + hmU().l : "1"}${uni ? ", End after Start" : ""}.`), null; formError(x, ""); return {k: q(x, "#brK").value, a, ...(uni ? {b} : {})}; };
+    q(x, "#brAdd").onclick = () => { const r = read(); if (r) { list.push(r); list.sort((u, v) => u.a - v.a); at = list.indexOf(r); paint(); } }; q(x, "#brMod").onclick = () => { const r = read(); if (r) { list[at] = r; paint(); } }; q(x, "#brDel").onclick = () => { list.splice(at, 1); at = Math.min(at, list.length - 1); paint(); };
+    x.querySelectorAll("[name=brD]").forEach(b => b.onchange = () => { const on = b.value === "A"; if (on === isAbs) return; isAbs = on; const k = on ? span : 1 / span, to = v => +(+v * k).toPrecision(7); list.forEach(r => { r.a = to(r.a); if (uni) r.b = to(r.b); }); ["#brA", "#brB"].forEach(id => { const e = x.querySelector(id); if (e && isFinite(+e.value)) e.value = to(e.value); }); paint(); });
+    paint(); };
   q(d, "#lbP").onclick = () => grid(false, point, v => { point = v; }); q(d, "#lbU").onclick = () => grid(true, uniform, v => { uniform = v; });
   return d;
 }
@@ -10616,13 +10686,141 @@ function safeDefineMenu() {
     ["Load Patterns...", "m:patterns"], ["Shell Uniform Load Sets...", "m:dt:Shell Uniform Load Sets"], 0, ["Load Cases...", "m:cases"], ["Load Combinations...", "m:combos"], 0,
     ["Table Named Sets...", "m:etdTableSets"]];
 }
-// SAP2000's Define > Named Sets, each with its own tables; Bridge named sets are CSiBridge's. Its submenu is not pictured yet: only Pushover Curves'
-// words are SAP2000's, the others follow its table names.
-const sapNamedSets = [["Database Tables...", "Named Sets - Database Tables 1 - General|Named Sets - Database Tables 2 - Selections"], ["Virtual Work...", "Named Sets - Virtual Work"], ["Pushover Curves...", "Named Sets - Pushover"],
-  ["Response Spectrum...", "Named Sets - Response Spectrum 1 - General|Named Sets - Response Spectrum 2 - Joints|Named Sets - Response Spectrum 3 - Damping|Named Sets - Response Spectrum 4 - User Freq/Periods"],
+// ---- SAP2000's Define > Pushover Parameter Sets, Named Sets and Foundation Assemblies (pictures sap2000/1231-define, 2026-12-31) ----
+// Each kind: the menu's words, its table, the list's and the form's titles, the first name, and what a new one starts with. Only the list of
+// Force vs Displacement is pictured; the words the tables keep for the radio buttons are the form's own (docs/NOT-PROVEN.md).
+const sapPoAt = (p, v) => Object.fromEntries(v.map((x, i) => [p + (i + 1), x])), sapPoGrey = "13882323";
+const sapPoKinds = {
+  "Force Displacement": {item: "Force vs Displacement...", list: "Base Shear vs Displ", form: "Base Shear vs Monitored Displ", name: "VDPO", start: {CapColor: "Green"}},
+  "ATC40": {item: "ATC 40 Capacity Spectrum...", list: "ATC-40 Capacity Spectrum", form: "ATC-40 Capacity Spectrum", name: "A40PO", start: {PlotAxes: "Sa-Sd", DemandFrom: "User Coeffs", FuncSF: 1, Ca: 0.4, Cv: 0.4, AddDamp: 0.05, StructType: "B", PlotCap: "Yes", PlotDemand: "Yes", PlotLocus: "Yes", PlotPeriod: "Yes", CapColor: "Green", DemandColor: "Red", LocusColor: "Yellow", PeriodColor: sapPoGrey, ...sapPoAt("Damp", [0.05, 0.1, 0.15, 0.2]), ...sapPoAt("Period", [0.5, 1, 1.5, 2])}},
+  "FEMA356": {item: "FEMA 356 Coefficient Method...", list: "FEMA 356 Coefficient Method", form: "FEMA 356 Coefficient Method", name: "F356PO", start: {Beff: 0.05, DemandFrom: "FEMA 356 General Response Spectrum", FuncSF: 1, Ss: 1, S1: 0.4, SiteClass: "D", PlotCap: "Yes", PlotBiLin: "Yes", CapColor: "Green", BiLinColor: "Red"}},
+  "FEMA440 Equivalent Linearization": {item: "FEMA 440 Equivalent Linearization...", list: "FEMA 440 Equivalent Linearization", form: "FEMA 440 Equivalent Linearization", name: "F440POEL", start: {PlotAxes: "Sa-Sd", DemandFrom: "User Coeffs", FuncSF: 1, Ca: 0.4, Cv: 0.4, AddDamp: 0.05, PlotCap: "Yes", PlotDemand: "Yes", PlotLocus: "Yes", PlotPeriod: "Yes", CapColor: "Green", DemandColor: "Red", LocusColor: "Yellow", PeriodColor: sapPoGrey, ...sapPoAt("DuctRatio", [1, 1.5, 2, 2.5]), ...sapPoAt("Period", [0.5, 1, 1.5, 2])}},
+  "ASCE 41-13 NSP": {item: "ASCE 41-13 NSP...", list: "ASCE 41-13 NSP", form: "ASCE 41-13 NSP", name: "ASCENSP", start: {Beff: 0.05, DemandFrom: "ASCE 7-10 General Response Spectrum", FuncSF: 1, Ss: 1, S1: 0.4, SiteClass: "D", Tl: 8, PlotCap: "Yes", PlotBiLin: "Yes", CapColor: "Green", BiLinColor: "Red"}}};
+const sapPoAxis = "Pushover Parameters - Axis Data", sapPoSsi = "Pushover Parameters - FEMA440 Soil Structure Interaction";
+async function sapPushoverSets(kind) {
+  const K = sapPoKinds[kind], table = "Pushover Parameters - " + kind, dd = (await hmRun("definition_data", {}, true)).result || {}, t = (dd.tables || {})[table]; if (!t) return hmSay("The model has no " + table + ".", true);
+  const rows = t.rows, names = [...new Set(rows.map(r => r.ParamName))], again = d => { d.close(); sapPushoverSets(kind); }, open = (d, row, old) => sapPushoverForm(kind, row, names.filter(n => n !== old), dd.tables, old, () => again(d));
+  const next = () => { let i = 1; while (names.includes(K.name + i)) i++; return K.name + i; }, of = n => rows.find(r => r.ParamName === n) || {};
+  const drop = async (n, d) => { for (const x of [sapPoAxis, sapPoSsi]) { const err = await sapPoSide(x, kind, n, null); if (err) return formError(d, err); } const err = await sapXRun("define_table_rows", {table, name: n, rows: []}); if (err) formError(d, err); else again(d); };
+  const f = listForm("Define Pushover Parameters for " + K.list, "Pushover Parameters", names, [["Add New Parameters...", (n, d) => open(d, {...K.start, ParamName: next()})], ["Add Copy of Parameters...", (n, d) => open(d, {...of(n), ParamName: next()})],
+    ["Modify/Show Parameters...", (n, d) => open(d, {...of(n)}, n)], ["Delete Parameters", drop]], (n, d) => open(d, {...of(n)}, n));
+  f.style.width = "434px"; q(f, "#hmList").style.minWidth = "0"; dfInto(f, "#lfR", true); return f; // OK and Cancel side by side, as pictured
+}
+// The axis data and the soil-structure interaction of a set are rows of tables shared by the kinds: the kind first, then the set's name.
+async function sapPoSide(table, kind, name, row) {
+  const rows = ((((await hmRun("definition_data", {}, true)).result || {}).tables || {})[table] || {}).rows || [], mine = rows.filter(r => r.PlotType === kind), was = mine.filter(r => r.ParamName !== name); if (was.length === mine.length && !row) return null;
+  return sapXRun("define_table_rows", {table, name: kind, rows: [...was, ...(row ? [{...row, ParamName: name}] : [])].map(({PlotType, ...r}) => r)});
+}
+function sapPushoverForm(kind, row, taken, tables, old, done) {
+  const K = sapPoKinds[kind], two = kind === "ATC40" || kind === "FEMA440 Equivalent Linearization", ssi = /440|ASCE/.test(kind), v = k => row[k] ?? "", yes = k => infoYes(v(k)), side = t => old && ((tables[t] || {}).rows || []).find(r => r.PlotType === kind && r.ParamName === old) || null;
+  let axis = side(sapPoAxis), soil = side(sapPoSsi); const more = {};
+  const inp = (k, w, on) => `<input data-k="${k}" ${on ? `data-on="${on}"` : ""} value="${esc(v(k) === "" ? "" : sapInfoNum(v(k)))}" style="width:${w}px;box-sizing:border-box">`, rad = (k, val, label) => `<label><input type="radio" name="po${k}" data-k="${k}" value="${val}" ${String(v(k)) === val ? "checked" : ""}> ${label}</label>`;
+  const chk = (k, label) => `<label><input type="checkbox" data-k="${k}" ${yes(k) ? "checked" : ""}> ${label}</label>`, col = k => `<span>Color</span><input type="color" data-k="${k}" value="${sapColorHex(v(k))}" style="width:22px;height:13px;padding:0;border:1px solid #888;border-radius:0">`;
+  const units = `<fieldset style="margin:0"><legend>Units</legend><select id="poU" style="width:84px">${opts(sapUnitNames, sapUnitName(hmU()))}</select></fieldset>`, funcs = ((hm.defs || {}).functions || []).filter(f => /spectr/i.test(f.kind || f.type || "")).map(f => f.name), fn = w => `<select data-k="Function" data-on="DemandFrom=Function" style="width:${w}px">${opts(funcs, v("Function"))}</select>`;
+  const line = (a, b, c = "") => `<div style="display:flex;align-items:center;justify-content:space-between;min-height:23px;gap:6px"><span style="flex:1">${a}</span>${b}${c}</div>`, four = p => `<div style="display:flex;justify-content:space-between;padding:0 10px 0 24px;margin:3px 0 8px">${[1, 2, 3, 4].map(i => inp(p + i, 74)).join("")}</div>`;
+  const name = `<fieldset style="margin:0;flex:1"><legend>Pushover Parameters Name</legend><b style="display:inline-block;width:68px;font-weight:600">Name</b><input id="poN" value="${esc(v("ParamName"))}" style="width:158px;box-sizing:border-box"></fieldset>`, reset = `<div style="text-align:center;margin:6px 0 2px"><button type="button" id="poR" style="width:158px">Reset Default Colors</button></div>`;
+  const site = `<select data-k="SiteClass" data-on="DemandFrom=${K.start.DemandFrom}" style="width:88px">${opts(["A", "B", "C", "D", "E"], v("SiteClass"))}</select>`, G = "DemandFrom=" + K.start.DemandFrom, F = "DemandFrom=Function";
+  const body = kind === "Force Displacement" ? `<fieldset><b style="display:inline-block;width:192px;font-weight:600">Pushover Parameters Name</b><input id="poN" value="${esc(v("ParamName"))}" style="width:158px;box-sizing:border-box"></fieldset>
+      <fieldset><legend>Colors</legend>${line("Base Shear vs Monitored Displacement Curve Color", col("CapColor").replace("<span>Color</span>", ""))}<div style="text-align:center;margin:8px 0 4px"><button type="button" id="poR" style="width:158px">Reset Default Color</button></div></fieldset>
+      <div style="display:flex;gap:12px">${units}<fieldset style="margin:0;flex:1"><legend>Axis Labels and Range</legend><button type="button" id="poA" style="width:100%">Set Axis Data...</button></fieldset></div>`
+    : two ? `<div style="display:flex;gap:10px;margin-bottom:8px">${name}${units}</div><div style="display:flex;gap:10px;margin-bottom:8px"><fieldset style="margin:0;flex:1"><legend>Plot Axes</legend><div style="display:flex;gap:14px">${rad("PlotAxes", "Sa-Sd", "Sa - Sd")}${rad("PlotAxes", "Sa-T", "Sa - T")}${rad("PlotAxes", "Sd-T", "Sd - T")}</div></fieldset><fieldset style="margin:0"><legend>Axis Labels and Range</legend><button type="button" id="poA" style="width:126px">Set Axis Data...</button></fieldset></div>
+      <fieldset><legend>Demand Spectrum Definition</legend><div style="display:grid;grid-template-columns:104px 134px 20px 88px;gap:4px 6px;align-items:center">${rad("DemandFrom", "Function", "Function")}${fn(134)}<span data-on="${F}">SF</span>${inp("FuncSF", 88, F)}
+        ${rad("DemandFrom", "User Coeffs", "User Coeffs")}<span style="display:flex;justify-content:flex-end;gap:10px;align-items:center"><span>Ca</span>${inp("Ca", 88, G)}</span><span>Cv</span>${inp("Cv", 88, G)}</div>${ssi ? line(chk("IncludeSSI", "Include Soil-Structure Interaction Effects"), `<button type="button" id="poS" data-on="IncludeSSI=Yes" style="width:110px">Modify/Show SSI...</button>`) : ""}</fieldset>
+      ${kind === "ATC40" ? `<fieldset><legend>Damping Parameters Definition</legend>${line("Inherent + Additional Damping", inp("AddDamp", 88))}<div>Structural Behavior Type</div><div style="display:flex;gap:26px;align-items:center;padding-left:8px">${rad("StructType", "A", "A")}${rad("StructType", "B", "B")}${rad("StructType", "C", "C")}${rad("StructType", "User", "User")}<span style="flex:1"></span><button type="button" data-more="BetaZero1,Kappa1,BetaZero2,Kappa2" data-on="StructType=User" style="width:92px">Modify/Show...</button></div></fieldset>`
+      : `<fieldset><legend>Damping and Period Parameters</legend>${line("Inherent + Additional Damping", inp("AddDamp", 88))}${line(chk("UserBeff", "User Defined Effective Damping, Beff"), `<button type="button" data-more="A,B,C,D,E,F" data-on="UserBeff=Yes" style="width:88px">Modify/Show...</button>`)}${line(chk("UserTeff", "User Defined Effective Period, Teff"), `<button type="button" data-more="G,H,I,J,K,L" data-on="UserTeff=Yes" style="width:88px">Modify/Show...</button>`)}</fieldset>`}
+      <fieldset><legend>Items Visible On Plot</legend>${line(chk("PlotCap", "Show Capacity Curve"), col("CapColor"))}${line(chk("PlotDemand", kind === "ATC40" ? "Show Family of Demand Spectra" : "Show Family of Demand Spectra (MADRS)"), col("DemandColor"))}<div style="padding-left:24px">${kind === "ATC40" ? "Damping Ratios" : "Ductility Ratios"}</div>${four(kind === "ATC40" ? "Damp" : "DuctRatio")}
+        ${line(chk("PlotLocus", `Show Single&nbsp; Demand Spectrum (${kind === "ATC40" ? "ADRS" : "MADRS"})`), col("LocusColor"))}<div style="padding-left:46px;margin:-4px 0 6px">(Variable Damping)</div>${line(chk("PlotPeriod", "Show Constant Period Lines at"), col("PeriodColor"))}${four("Period")}${reset}</fieldset><div style="text-align:center"><button type="button" id="poP" style="width:132px">Update Plot</button></div>`
+    : `<div style="display:flex;gap:10px;margin-bottom:8px">${name}${units}</div><fieldset><legend>Demand Spectrum Definition</legend>${line("Effective Viscous Damping&nbsp; (0 &lt; Damp &lt; 1)", inp("Beff", 88))}${line(rad("DemandFrom", "Function", "Defined Function"), fn(160))}<div style="padding-left:26px">${line(`<span data-on="${F}">Scale Factor</span>`, inp("FuncSF", 88, F))}${line(`<span data-on="${F}">Characteristic Period of Resp Spec, Ts</span>`, inp("FuncTs", 88, F))}</div>
+        ${line(rad("DemandFrom", K.start.DemandFrom, K.start.DemandFrom), "")}<div style="padding-left:26px">${line("Mapped Spectral Accel at Short Period, Ss", inp("Ss", 88, G))}${line("Mapped Spectral Accel at 1 Sec Period, S1", inp("S1", 88, G))}${line("Site Class", site)}${ssi ? line("Long Period Transition, Tl", inp("Tl", 88, G)) : ""}</div>${ssi ? line(chk("IncludeSSI", "Include Soil-Structure Interaction Effects"), `<button type="button" id="poS" data-on="IncludeSSI=Yes" style="width:110px">Modify/Show SSI...</button>`) : ""}</fieldset>
+      <fieldset><legend>Selected Coefficients</legend>${(ssi ? ["C2", "Cm"] : ["C2", "C3", "Cm"]).map(c => line(chk("User" + c, "User Value for " + c), inp(c, 88, `User${c}=Yes`))).join("")}</fieldset>
+      <fieldset><legend>Items Visible On Plot</legend>${line(chk("PlotCap", "Show Capacity Curve"), col("CapColor"))}${line(chk("PlotBiLin", "Show Idealized Bilinear Force-Displ Curve"), col("BiLinColor"))}${reset}</fieldset><div style="display:flex;justify-content:space-between;padding:0 6px"><button type="button" id="poP" style="width:172px">Update Plot</button><button type="button" id="poA" style="width:172px">Set Axis Labels and Range...</button></div>`;
+  const val = k => { const e = [...d.querySelectorAll(`[data-k="${k}"]`)]; return e[0].type === "radio" ? (e.find(x => x.checked) || {}).value || "" : e[0].type === "checkbox" ? (e[0].checked ? "Yes" : "No") : e[0].type === "color" ? sapColorOf(e[0].value) : e[0].value.trim(); };
+  const d = dialog("Parameters For " + K.form, body, [["OK", () => { save(); return false; }, true], ["Cancel"]], {width: 432});
+  const sync = () => d.querySelectorAll("[data-on]").forEach(e => { const i = e.dataset.on.indexOf("="), off = val(e.dataset.on.slice(0, i)) !== e.dataset.on.slice(i + 1); if (e.tagName === "SPAN") e.style.color = off ? "var(--mute)" : ""; else { e.disabled = off; if (e.tagName === "INPUT") { if (off && e.value) { e.dataset.was = e.value; e.value = ""; } else if (!off && !e.value) e.value = e.dataset.was || ""; } } });
+  d.querySelectorAll("[type=radio],[type=checkbox]").forEach(e => e.onchange = sync); sync();
+  q(d, "#poR").onclick = () => d.querySelectorAll("[type=color]").forEach(e => { e.value = sapColorHex(K.start[e.dataset.k]); });
+  q(d, "#poA").onclick = () => sapPoAxisForm(axis, two ? val("PlotAxes") : "", q(d, "#poU").value, r => { axis = r; });
+  const small = (title, fields, now, take) => dialog(title, `<fieldset><legend></legend>${fields.map(k => line(k, `<input data-k="${k}" value="${esc(now(k) === "" ? "" : now(k))}" style="width:88px">`)).join("")}</fieldset>`, [["OK", x => { x.querySelectorAll("[data-k]").forEach(e => take(e.dataset.k, e.value.trim())); }], ["Cancel"]], {width: 280});
+  d.querySelectorAll("[data-more]").forEach(b => b.onclick = () => small("Modify/Show", b.dataset.more.split(","), k => more[k] ?? v(k), (k, x) => { more[k] = x; }));
+  if (d.querySelector("#poS")) q(d, "#poS").onclick = () => { const r = {...(soil || {})}; small("Soil-Structure Interaction", ((tables[sapPoSsi] || {}).fields || []).map(f => f[0]).filter(k => !/^(PlotType|ParamName)$/.test(k)), k => r[k] ?? "", (k, x) => { r[k] = x; soil = r; }); };
+  if (d.querySelector("#poP")) q(d, "#poP").onclick = () => Object.values((P && P.tables) || {}).some(t => /pushover|capacitycurve/.test(norm(t.name)) && t.rows && t.rows.length) ? act("xy:pushover") : hmSay("There is no pushover curve to plot: run a nonlinear static pushover case first.", true);
+  async function save() {
+    const n = q(d, "#poN").value.trim(); if (!n) return formError(d, "Give the parameters a name."); if (taken.includes(n)) return formError(d, `There is already a set named ${n}.`);
+    const out = {...row, ...more}; delete out.ParamName;
+    for (const k of new Set([...d.querySelectorAll("[data-k]")].map(e => e.dataset.k))) { const e = d.querySelector(`[data-k="${k}"]`); if (e.disabled) { delete out[k]; continue; } const x = val(k); if (e.tagName === "INPUT" && !/^(radio|checkbox|color)$/.test(e.type) && !(x !== "" && Number.isFinite(+x))) { e.focus(); return formError(d, "Each open box needs a number."); } out[k] = x; }
+    if ("Beff" in out && !(+out.Beff > 0 && +out.Beff < 1)) return formError(d, "The effective viscous damping is between 0 and 1.");
+    if (out.DemandFrom === "Function" && !out.Function) return formError(d, "The model has no response spectrum function: define one first.");
+    const table = "Pushover Parameters - " + kind; if (old && old !== n) { for (const x of [sapPoAxis, sapPoSsi]) await sapPoSide(x, kind, old, null); const err = await sapXRun("define_table_rows", {table, name: old, rows: []}); if (err) return formError(d, err); }
+    const clean = r => Object.fromEntries(Object.entries(r).filter(([, x]) => x !== "" && x != null).map(([k, x]) => [k, String(x)])), err = await sapXRun("define_table_rows", {table, name: n, rows: [clean(out)]}) || (axis || old ? await sapPoSide(sapPoAxis, kind, n, axis && clean(axis)) : null) || (soil && out.IncludeSSI === "Yes" ? await sapPoSide(sapPoSsi, kind, n, clean(soil)) : null);
+    if (err) return formError(d, err); d.close(); done();
+  }
+  return d;
+}
+// Set Axis Labels and Range: both axes' ranges (0 to 0 is the program's own), labels and notes. Which fields hold them follows the axes plotted.
+function sapPoAxisForm(axis, plot, at, done) {
+  const G = sapGeoUnits(), a = axis || {}, P2 = {"Sa-Sd": ["Displ", "Sa"], "Sa-T": ["Period", "Sa"], "Sd-T": ["Period", "Displ"]}[plot] || ["Displ", "Force"], words = {Displ: plot ? "Spectral Displacement" : "Displacement", Sa: "Spectral Acceleration", Period: "Period", Force: "Base Reaction"};
+  const k = (f, u) => f === "Displ" ? G.k(u) : f === "Force" ? G.fk(u) : 1; let units = at; const box = (id, f, m) => `<span>${m}</span><input id="${id}" value="${sapInfoNum(+(a[f + m] || 0) / k(f, units))}" style="width:75px">`;
+  const d = dialog("Set Axis Labels and Range", `<div style="display:flex;gap:10px;margin-bottom:10px">${[["Horizontal Range", "H", P2[0]], ["Vertical Range", "V", P2[1]]].map(([l, i, f]) => `<fieldset style="margin:0;flex:1"><legend>${l}</legend><div style="display:grid;grid-template-columns:44px auto;gap:6px 4px;padding:2px 8px">${box("ax" + i + "n", f, "Min")}${box("ax" + i + "x", f, "Max")}</div></fieldset>`).join("")}</div>
+    <fieldset><legend>Axis Labels</legend><div style="display:grid;grid-template-columns:56px 1fr;gap:6px 0;padding:0 8px"><span>Horizontal</span><input id="axHl" value="${esc(a.HorizLabel ?? words[P2[0]])}"><span>Vertical</span><input id="axVl" value="${esc(a.VertLabel ?? words[P2[1]])}"></div></fieldset>
+    <fieldset><legend>Additional Notes for Printed Graphical Output</legend><textarea id="axN" style="width:100%;box-sizing:border-box;height:32px;min-height:0;resize:none">${esc(a.Note || "")}</textarea></fieldset>
+    <div style="display:flex;gap:10px"><fieldset style="margin:0"><legend>Units</legend><select id="axU" style="width:84px">${opts(sapUnitNames, units)}</select></fieldset><fieldset style="margin:0;flex:1"><legend>Reset</legend><button type="button" id="axR" style="width:100%">Reset Defaults</button></fieldset></div>`,
+    [["OK", x => { const r = {}; for (const [id, f] of [["#axHn", P2[0] + "Min"], ["#axHx", P2[0] + "Max"], ["#axVn", P2[1] + "Min"], ["#axVx", P2[1] + "Max"]]) { const n = +q(x, id).value; if (!Number.isFinite(n)) return formError(x, "The ranges are numbers."), false; r[f] = +(n * k(f.replace(/M..$/, ""), units)).toPrecision(10); }
+      const l = [q(x, "#axHl").value, q(x, "#axVl").value, q(x, "#axN").value.trim()], none = Object.values(r).every(n => !n) && l[0] === words[P2[0]] && l[1] === words[P2[1]] && !l[2]; done(none ? null : {...r, HorizLabel: l[0], VertLabel: l[1], Note: l[2]}); }], ["Cancel"]], {width: 396});
+  q(d, "#axU").onchange = e => { const u = e.target.value; [["#axHn", P2[0]], ["#axHx", P2[0]], ["#axVn", P2[1]], ["#axVx", P2[1]]].forEach(([id, f]) => { const n = +q(d, id).value; if (Number.isFinite(n)) q(d, id).value = sapInfoNum(n * k(f, units) / k(f, u)); }); units = u; };
+  q(d, "#axR").onclick = () => { ["#axHn", "#axHx", "#axVn", "#axVx"].forEach(id => { q(d, id).value = "0."; }); q(d, "#axHl").value = words[P2[0]]; q(d, "#axVl").value = words[P2[1]]; q(d, "#axN").value = ""; };
+  return d;
+}
+// Define > Named Sets > Virtual Work...: the diagram's own form; Save Named Set... keeps what it shows under a name. OK waits for results.
+const sapVwTable = "Named Sets - Virtual Work";
+async function sapVirtualWork() {
+  const defs = await hmDefs(), cases = [...(defs.load_cases || []), ...(defs.combinations || [])].map(c => c.name || c), sets = () => etlRows(sapVwTable); let had = await sets();
+  const d = dialog("Virtual Work Diagram", `${[["Forces", "vwF"], ["Displacements", "vwD"]].map(([l, id]) => `<fieldset><div style="display:grid;grid-template-columns:92px 1fr;align-items:center;padding:0 12px"><span>${l}</span><select id="${id}">${opts(cases, cases.includes("DEAD") ? "DEAD" : cases[0])}</select></div></fieldset>`).join("")}
+    <fieldset><legend>Value Type</legend><div style="display:flex;gap:28px;padding-left:12px"><label><input type="radio" name="vwT" value="Relative"> Relative</label><label><input type="radio" name="vwT" value="Absolute" checked> Absolute</label></div></fieldset><label style="display:block;margin:4px 2px 12px"><input type="checkbox" id="vwV" checked> Show Values</label>
+    <div style="display:flex;justify-content:space-between"><button type="button" id="vwS" style="width:114px">Save Named Set...</button><button type="button" id="vwO" style="width:114px">Show Named Set...</button></div>`, [["OK", () => { setTimeout(() => act("edl:energy")); }], ["Cancel"]], {width: 293});
+  const ok = d.querySelector(".df [data-b]") || d.querySelector(".df button"); ok.disabled = !forces.size; const grey = () => { q(d, "#vwO").disabled = !had.length; }; grey();
+  const now = () => ({ForceCase: q(d, "#vwF").value, DisplCase: q(d, "#vwD").value, ShowValues: q(d, "#vwV").checked ? "Yes" : "No", ValueType: q(d, "[name=vwT]:checked").value});
+  q(d, "#vwS").onclick = () => sapVwSets(had, now(), async () => { had = await sets(); grey(); });
+  q(d, "#vwO").onclick = () => listForm("Show Named Set", "Virtual Work Set", had.map(r => r.VWNamedSet), [["Show Set", (n, x) => { const r = had.find(y => y.VWNamedSet === n); if (!r) return; q(d, "#vwF").value = r.ForceCase; q(d, "#vwD").value = r.DisplCase; q(d, "#vwV").checked = r.ShowValues !== "No"; const t = d.querySelector(`[name=vwT][value="${r.ValueType || "Absolute"}"]`); if (t) t.checked = true; x.close(); }]]);
+  return d;
+}
+function sapVwSets(had, now, done) {
+  const list = had.map(r => ({was: r.VWNamedSet, name: r.VWNamedSet, row: null})), gone = []; let at = -1;
+  const d = dialog("Virtual Work Named Sets", `<div style="display:flex;gap:10px"><fieldset style="margin:0"><legend>Virtual Work Set</legend><input id="vsN" style="width:160px;box-sizing:border-box;display:block"><select id="vsL" size="10" style="width:160px;height:158px;display:block"></select></fieldset>
+    <div id="vsR" style="flex:1"><fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:12px;padding:20px 4px 14px"><button type="button" id="vsA">Add New VW Set</button><button type="button" id="vsC">Change VW Set Name</button><button type="button" id="vsD">Delete VW Set</button></div></fieldset></div></div>`,
+    [["OK", x => { save(x); return false; }, true], ["Cancel"]], {width: 433});
+  dfInto(d, "#vsR", true);
+  const paint = () => { q(d, "#vsL").innerHTML = list.map((r, i) => `<option value="${i}" ${i === at ? "selected" : ""}>${esc(r.name)}</option>`).join(""); q(d, "#vsC").disabled = q(d, "#vsD").disabled = at < 0; };
+  const name = other => { const n = q(d, "#vsN").value.trim(); if (!n || list.some((r, i) => r.name === n && i !== other)) return formError(d, n ? `There is already a set named ${n}.` : "Type the set's name in the box."), null; formError(d, ""); return n; };
+  q(d, "#vsL").onchange = e => { at = +e.target.value; q(d, "#vsN").value = list[at].name; paint(); };
+  q(d, "#vsA").onclick = () => { const n = name(-1); if (n) { list.push({name: n, row: now}); at = list.length - 1; paint(); } }; q(d, "#vsC").onclick = () => { const n = name(at); if (n) { list[at].name = n; paint(); } };
+  q(d, "#vsD").onclick = () => { const r = list.splice(at, 1)[0]; if (r.was) gone.push(r.was); at = -1; paint(); };
+  async function save(x) {
+    const put = (n, rows) => sapXRun("define_table_rows", {table: sapVwTable, name: n, rows}), changed = list.filter(r => r.row || r.name !== r.was);
+    for (const n of [...gone, ...changed.map(r => r.was).filter(Boolean)]) { const err = await put(n, []); if (err) return formError(x, err); }
+    for (const r of changed) { const {VWNamedSet, ...own} = r.row || had.find(y => y.VWNamedSet === r.was); const err = await put(r.name, [own]); if (err) return formError(x, err); }
+    x.close(); done();
+  }
+  paint(); return d;
+}
+// Define > Foundation Assemblies...: the assemblies of the model with what each is of. Modify/Show has no picture: it opens the rows of SAP2000's own two tables.
+async function sapFoundAssemblies() {
+  const A = "Foundation Assemblies 1 - Definitions", B = "Foundation Assemblies 2 - Connection Points", rows = await etlRows(A), pts = await etlRows(B), props = await etlRows("Foundation Property Definitions"); let at = -1;
+  const word = r => { const p = props.find(x => x.Name === r.FndProp); return (r.FndProp || "None") + (p && p.FndType ? ` (${p.FndType})` : ""); }, cells = f => rows.map((r, i) => `<div data-i="${i}" style="padding:1px 4px;height:15px;cursor:default">${esc(f(r))}</div>`).join(""), col = (h, f) => `<div style="flex:1"><div style="text-align:center;height:17px">${h}</div><div style="height:168px;border:1px solid #606060;background:var(--field,#fff);overflow:auto">${cells(f)}</div></div>`;
+  const d = dialog("Foundation Assembly Operations", `<div style="display:flex;gap:12px"><fieldset style="margin:0;flex:1"><legend>Foundation Assemblies</legend><div style="display:flex">${col("Name", r => r.Name)}${col("Property (Type)", word)}</div></fieldset><div style="width:158px"><fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:11px;padding:4px"><button type="button" data-f="mod">Modify/Show...</button><button type="button" data-f="upd">Update</button><button type="button" data-f="unl">Unlink</button><button type="button" data-f="del">Delete</button></div></fieldset>
+    <label style="display:block;margin:10px 14px 18px"><input type="checkbox" id="faS"> Select Objects</label><div style="text-align:center"><button type="button" id="faC" style="width:122px">Close</button></div></div></div>`, [["Close"]], {width: 517});
+  d.querySelector(".df").remove(); q(d, "#faC").onclick = () => d.close();
+  const show = () => { d.querySelectorAll("[data-i]").forEach(x => { const on = +x.dataset.i === at; x.style.background = on ? "#0078d7" : ""; x.style.color = on ? "#fff" : ""; }); d.querySelectorAll("[data-f]").forEach(b => { b.disabled = at < 0; }); if (at >= 0 && q(d, "#faS").checked) { sel.clear(); selJ.clear(); pts.filter(p => p.Name === rows[at].Name).forEach(p => { const n = [...pointXyz.keys()].find(k => k === p.PointName || String(k).replace(/@.*$/, "") === p.PointName); if (n) selJ.add(n); }); selChanged(); } };
+  d.querySelectorAll("[data-i]").forEach(x => x.onclick = () => { at = +x.dataset.i; show(); }); q(d, "#faS").onchange = show; show();
+  const off = async () => { for (const t of [B, A]) { const err = await sapXRun("define_table_rows", {table: t, name: rows[at].Name, rows: []}); if (err) return formError(d, err); } d.close(); sapFoundAssemblies(); };
+  const f = {mod: () => { d.close(); hmDefineTable(A + "|" + B); }, upd: () => formError(d, "Update is done by SAP2000 itself: it makes an assembly's objects again from its property."), unl: off, del: off}; d.querySelectorAll("[data-f]").forEach(b => b.onclick = () => f[b.dataset.f]());
+  return d;
+}
+// SAP2000's Define > Named Sets (picture sap2000/1231-define/named-sets-menu, 2026-12-31): the last three are grey until there are results. Bridge named sets are CSiBridge's.
+const sapNamedSets = [["Tables...", "Named Sets - Database Tables 1 - General|Named Sets - Database Tables 2 - Selections"], 0, ["Virtual Work...", ""], ["Pushover Named Sets...", "Named Sets - Pushover"],
+  ["Joint TH Response Spectra...", "Named Sets - Response Spectrum 1 - General|Named Sets - Response Spectrum 2 - Joints|Named Sets - Response Spectrum 3 - Damping|Named Sets - Response Spectrum 4 - User Freq/Periods"],
   ["Plot Function Traces...", "Named Sets - Plot Function Traces 1 - General|Named Sets - Plot Function Traces 2 - Vertical Functions"]];
 // The words SAP2000's own field list gives for these, picked from a list in the table form.
-const sapNamedWords = {SortOrder: ["Elem, Cases", "Cases, Elem"], DirectHist: ["Envelopes", "StepByStep"], ModalHist: ["Envelopes", "StepByStep"], NLStatic: ["Last Step", "StepByStep"], Combo: ["Envelopes", "Correspondence", "MultiValued"], Steady: ["Envelopes", "Frequencies"], PSD: ["RMS", "At PSD"], Multistep: ["Envelopes", "StepByStep"], SSType: ["Magnitude", "Phased"], SteadyOpt: ["Phases", "Magnitude", "All"],
+const sapNamedWords = {SortOrder: ["Elem, Cases", "Cases, Elem"], DirectHist: ["Envelopes", "StepByStep"], ModalHist: ["Envelopes", "StepByStep"], NLStatic: ["Last Step", "StepByStep"], Combo: ["Envelopes", "Correspondence", "MultiValued"], Steady: ["Envelopes", "Frequencies"], PSD: ["RMS", "PSD"], Multistep: ["Envelopes", "StepByStep"], SSType: ["Magnitude", "Phased"], SteadyOpt: ["Phases", "Magnitude", "All"],
   SelectType: ["Table", "LoadPattern", "LoadCase", "Combo", "GenDispl", "SectionCut", "VWNamedSet", "RSNamedSet", "PFNamedSet"], ValueType: ["Relative", "Absolute"], LineType: ["Solid", "Dashed", "Dotted"], OrdType: ["SD", "SV", "PSV", "SA", "PSA"]};
 function hmDefineMenu() {
   const dt = label => { const x = defTables.find(t => t[0] === label); return x ? only(x[2] || ["etabs"], [program === "sap2000" && x[3] || x[0], "m:dt:" + x[1].join("|")]) : 0; };
@@ -10637,7 +10835,7 @@ function hmDefineMenu() {
   if (program === "sap2000") return [["Materials...", "m:materials"], 0,
     ["Section Properties", [["Frame Sections...", "m:frameSections"], ["Tendon Sections...", "m:ex:tendonsections"], tab("Cable Sections...", "Cable Section Definitions"), 0, ["Area Sections...", "m:shellSections"], 0, tab("Solid Properties...", "Solid Property Definitions"), 0,
       ["Reinforcement Bar Sizes...", "m:rebarSizes"], 0, ["Link/Support Properties...", "m:links"], ["Frequency Dep. Link Props...", "m:sapFreqLinks"], 0, ["Hinge Properties...", "m:sapHinges"]]], 0,
-    ["Foundation Properties...", "m:sapFoundProps"], tab("Foundation Assemblies...", "Foundation Assemblies 1 - Definitions", "Foundation Assemblies 2 - Connection Points"), 0, ["Mass Source...", "m:mass"], 0, ["Coordinate Systems/Grids...", "m:grids"], 0,
+    ["Foundation Properties...", "m:sapFoundProps"], ["Foundation Assemblies...", "m:sapFoundAsm"], 0, ["Mass Source...", "m:mass"], 0, ["Coordinate Systems/Grids...", "m:grids"], 0,
     ["Joint Constraints...", "m:ex:constraints"], tab("Joint Patterns...", "Joint Pattern Definitions"), 0,
     ["Groups...", "m:st:group"], ["Section Cuts...", "m:st:cut"], dt("Generalized Displacements..."), 0, fns, 0, ["Load Patterns...", "m:patterns"], ["Load Cases...", "m:cases"], ["Load Combinations...", "m:combos"], 0,
     // Moving Loads and Named Property Sets as SAP2000 26.3 Plus shows them (Define/Moving Loads/Moving Loads submenu.jpg and
@@ -10646,8 +10844,7 @@ function hmDefineMenu() {
     // SAP2000 26.3 has no Moving Load Cases item here (its moving cases are Load Cases); each item opens SAP2000's own form.
     ["Moving Loads", [["Paths...", "m:ex:lanes"], ["Vehicles...", "m:ex:vehicles"], ["Vehicles Classes...", "m:ex:classes"], ["Moving Load Case Results Saved...", "m:sapMoveSaved"]]], ["Floor Vibration", [["Excitation Sets...", "m:sapExcite"]]], 0,
     ["Named Property Sets", [["Frame Modifiers...", "m:sapNs:fmod"], ["Area Modifiers...", "m:sapNs:amod"], ["Frame Releases...", "m:sapNs:frel"]]],
-    ["Pushover Parameter Sets", [tab("ATC 40 Capacity Spectrum...", "Pushover Parameters - ATC40"), tab("FEMA 356 Coefficient Method...", "Pushover Parameters - FEMA356"), tab("ASCE 41-13 NSP...", "Pushover Parameters - ASCE 41-13 NSP"),
-      tab("FEMA 440 Equivalent Linearization...", "Pushover Parameters - FEMA440 Equivalent Linearization"), tab("Force Displacement...", "Pushover Parameters - Force Displacement")]], ["Named Sets", sapNamedSets.map(([t, a]) => [t, "m:dt:" + a])]];
+    ["Pushover Parameter Sets", Object.entries(sapPoKinds).map(([k, x]) => [x.item, "m:sapPo:" + k])], ["Named Sets", sapNamedSets.map(x => x && [x[0], x[1] ? "m:dt:" + x[1] : "m:sapVw", "", /^(Pushover|Joint|Plot)/.test(x[0]) && !engine.res])]];
   if (program === "safe") return safeDefineMenu();
   // ETABS 23.2's Define menu and its Section Properties submenu, item for item and in its order (pictured Define/00 Define
   // menu, 00 Section Properties submenu). The Engine's own extras the menu does not have follow its last separator, so
@@ -15235,6 +15432,7 @@ async function modelAct(a) {
   if (a.startsWith("sapNs:")) return hmSapNamedSets(a.slice(6));
   if (a === "sapMoveSaved") return hmSapMovingResults();
   if (a === "sapExcite") return hmSapExcitationSets();
+  if (a.startsWith("sapPo:")) return sapPushoverSets(a.slice(6)); if (a === "sapVw") return sapVirtualWork(); if (a === "sapFoundAsm") return sapFoundAssemblies();
   if (a.startsWith("dt:")) return hmDefineTable(a.slice(3));
   if (a.startsWith("st:")) return hmStructure(a.slice(3));
   if (a.startsWith("sa:")) return hmAssignStructure(a.slice(3));
@@ -18363,16 +18561,15 @@ function safeDisplayMenu(has) {
 }
 // ---- SAP2000 26.3's Display menu, item for item, from the pictures taken on Ahmed's PC 2026-12-17
 // (field/reference-forms/sap2000/Display): Show Object Load Assigns opens SAP2000's Display Load Assigns forms for
-// joints, frames and areas (cable, tendon, solid and link greyed until the model has loads on them); the result items
+// joints, frames and areas (each greyed until the model has such an object); the result items
 // are greyed until the run's results are there. Show Misc Object Assigns, Show Misc Element Assigns, Show Element Load
 // Assigns and Show Floor Vibration Results are from the pictures of 2026-12-22 (sapMiscForm, sapElLoadForm, sapWalking). ----
 function sapDisplayMenu(has) {
-  const ld = k => !loadTables(k).length, other = k => !(P && Object.values(P.tables).some(t => t.rows && t.rows.length && new RegExp("^" + k + "loads").test(norm(t.name))));
-  // Cable, Tendon, Solid and Link are grey while the model has none; Link has no dots in the first list, as pictured.
+    // Each kind of object is grey while the model has none, with loads on it or not (picture show-object-load-assigns, 2026-12-31); Link has no dots in the first list, as pictured.
   const of = k => !frames.concat(areas).some(o => o.other === k), misc = k => [["Joint...", `sdl:${k}-joint`], ["Frame...", `sdl:${k}-frame`, "", !frames.length], ["Cable...", `sdl:${k}-cable`, "", of("cable")], ["Tendon...", `sdl:${k}-tendon`, "", of("tendon")], ["Area...", `sdl:${k}-area`, "", !areas.length], ["Solid...", `sdl:${k}-solid`, "", of("solid")], [k === "o" ? "Link" : "Link...", `sdl:${k}-link`, "", of("link")]];
   return [["Show Undeformed Shape", "r:model", "F4"], ["Show Misc Object Assigns", misc("o")], ["Show Misc Element Assigns", misc("e")],
-    ["Show Object Load Assigns", [["Joint...", "sdl:joint", "", ld("joint")], ["Frame...", "sdl:frame", "", ld("frame")], ["Cable...", "sdl:cable", "", of("cable")], ["Tendon...", "sdl:tendon", "", of("tendon")],
-      ["Area...", "sdl:shell", "", ld("shell")], ["Solid...", "sdl:solid", "", other("solid")], ["Link...", "sdl:link", "", of("link")], 0, ["Load Pattern...", "sdl:pattern"], ["Load Case...", "sdl:case"]]],
+    ["Show Object Load Assigns", [["Joint...", "sdl:joint"], ["Frame...", "sdl:frame", "", !frames.some(o => !o.other)], ["Cable...", "sdl:cable", "", of("cable")], ["Tendon...", "sdl:tendon", "", of("tendon")],
+      ["Area...", "sdl:shell", "", !areas.some(o => !o.other)], ["Solid...", "sdl:solid", "", of("solid")], ["Link...", "sdl:link", "", of("link")], 0, ["Load Pattern...", "sdl:pattern"], ["Load Case...", "sdl:case"]]],
     ["Show Element Load Assigns", misc("l")], ["Show Paths...", "sdl:paths", "", true], 0,
     ["Show Load Case Tree...", "sdl:tree"], 0,
     ["Show Deformed Shape...", "dlg:deformed", "F6", !disp.size], ["Show Forces/Stresses", [["Joints...", "dlg:reactions", "", !reacts.size], ["Frames/Cables/Tendons...", "dlg:forces", "", !forces.size], ["Shells...", "dlg:shells", "", !shellRes.size], ["Links...", "vals:link", "", !has(/link/)]], "", !reacts.size && !forces.size && !shellRes.size],
@@ -18392,7 +18589,7 @@ function sapDisplay(k) {
     const what = k.slice(2); if (["cable", "tendon", "link"].includes(what)) return k[0] === "o" ? sapMiscOther(what) : sapNeedsModel(() => k[0] === "e" ? sapMiscOther(what, true) : sapOtherLoads(what, true));
     return k[0] === "o" ? sapMiscForm(what, false) : sapNeedsModel(() => k[0] === "e" ? sapMiscForm(what, true) : sapElLoadForm(what));
   }
-  if (["cable", "tendon", "link"].includes(k)) return sapOtherLoads(k);
+  if (["cable", "tendon", "link", "solid"].includes(k)) return sapOtherLoads(k);
   if (k === "pattern" || k === "case") return sapShowLoadsBy(k);
   return hmSay("SAP2000 shows nothing for this until the model has it.", true);
 }
@@ -40350,19 +40547,21 @@ async function sapMiscOther(kind, el) {
 // such load on them, and OK and Apply with it.
 const sapOtherLoadTypes = {
   cable: [["Span Loading (Forces)", /distributed/, 1], ["Span Loading (Moments)", /distributed.*moment/, 1], ["Gravity Multipliers", /gravity/, 1], ["Temperature Contours", /temperature/], ["Temperature Values", /temperature/], ["Deformation Load", /deformation/], ["Target Force", /targetforce/], ["Strain Loads", /strain/]],
-  tendon: [["Applied Load Data", /tension|prestress|tendonloads?(?!.*(gravity|temp|strain|deform))/], ["Calculated Load Data", /calculated/], ["Gravity Multipliers", /gravity/, 1], ["Temperature Contours", /temperature/], ["Temperature Values", /temperature/], ["Deformation Load", /deformation/], ["Strain Loads", /strain/]], link: [["Gravity Multipliers", /gravity/, 1]]};
+  tendon: [["Applied Load Data", /tension|prestress|tendonloads?(?!.*(gravity|temp|strain|deform))/], ["Calculated Load Data", /calculated/], ["Gravity Multipliers", /gravity/, 1], ["Temperature Contours", /temperature/], ["Temperature Values", /temperature/], ["Deformation Load", /deformation/], ["Strain Loads", /strain/]], link: [["Gravity Multipliers", /gravity/, 1]],
+  // A solid's object form has no picture: the load types are those of its element form.
+  solid: [["Gravity Multipliers", /gravity/, 1], ["Surface Pressure Contours", /surfacepressure/], ["Surface Pressure Values", /surfacepressure/], ["Pore Pressure Contours", /porepressure/], ["Pore Pressure Values", /porepressure/], ["Temperature Contours", /temperature/], ["Temperature Values", /temperature/], ["Strain Load", /strain/]]};
 // The element form of a cable (sap-cable-element-loads, 2026-12-22) and of a link has the same boxes; a tendon's has neither
 // Applied and Calculated Load Data nor the tick box below, and opens on Temperature Values with gravity grey (slot-1223-noon, 2026-12-23).
 async function sapOtherLoads(kind, el) {
   const pats = ((await hmDefs()).load_patterns || []).map(p => p.name), rows = sapOtherLoadTypes[kind].filter(r => !el || !/^(Applied|Calculated) Load/.test(r[0])), cs = ["Current Display System", "GLOBAL", "Local"];
   // A model open in the Engine has these loads in its objects' own rows and not among its tables, so every type was grey (2026-12-23).
-  const names = [...new Set(frames.filter(o => o.other === kind).map(o => o.name))], j = names.length ? await hmRun("sap_object_data", {kind, objects: names}, true) : null, own = new Map();
+  const names = [...new Set(frames.concat(areas).filter(o => o.other === kind).map(o => o.name))], j = names.length ? await hmRun("sap_object_data", {kind, objects: names}, true) : null, own = new Map();
   for (const o of (j && j.ok && j.result.objects) || []) for (const [t, rs] of Object.entries(o.tables || {})) if (/ Loads - /.test(t)) for (const r of rs) { if (!own.has(t)) own.set(t, {name: t, own: []}); own.get(t).own.push({...r, "": o.object}); }
   const has = t => { const pat = q(d, "#olP").value; if (t.own) return t.own.some(r => r.LoadPat === pat); const c = patCol(t.fields); return t.rows.some(r => c < 0 || String(r[c]) === pat); };
   const tabs = () => [...(P ? Object.values(P.tables).filter(t => t.rows && t.rows.length && new RegExp("^" + kind + "loads").test(norm(t.name))) : []), ...own.values()].filter(has);
   // Each loaded object's own values at its middle, as Show Misc Object Assigns writes its words.
   const showOwn = (t, pat, values) => {
-    const words = new Map(); for (const r of t.own.filter(r => r.LoadPat === pat)) { const w = values ? Object.entries(r).filter(([k, v]) => k && !/^(LoadPat|GUID|Cable|Tendon|Link|Frame)$/.test(k) && v !== "").map(([k, v]) => k + "=" + v).join(" ") : pat; words.set(r[""], (words.has(r[""]) ? words.get(r[""]) + "; " : "") + w); }
+    const words = new Map(); for (const r of t.own.filter(r => r.LoadPat === pat)) { const w = values ? Object.entries(r).filter(([k, v]) => k && !/^(LoadPat|GUID|Cable|Tendon|Link|Frame|Solid)$/.test(k) && v !== "").map(([k, v]) => k + "=" + v).join(" ") : pat; words.set(r[""], (words.has(r[""]) ? words.get(r[""]) + "; " : "") + w); }
     sapMiscKeys().forEach(k => opt[k] = false); sapOtherText = {kind, axes: false, words}; opt.otherShow = true; res.mode = "model"; colourDirty = true; syncResults(); panes.forEach(p => p.diagSig = null); syncTools(); draw();
     hmSay(`${t.name} (${pat}) shown on the model. Display > Show Undeformed Shape clears it.`);
   };

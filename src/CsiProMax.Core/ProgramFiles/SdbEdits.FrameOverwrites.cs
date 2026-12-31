@@ -107,6 +107,25 @@ public sealed partial class SdbEdits
         _ => null,
     };
 
+    /// <summary>The design section of every design overwrite: the frame's place, the bytes it stands in and where in them. It is the frame's
+    /// own section's place while SAP2000 chooses it, and minus the place of one the user chose.</summary>
+    List<(long Frame, Value Raw, int At)> OverwriteSections()
+    {
+        var all = new List<(long, Value, int)>();
+        foreach (var kind in SapDesign.Kinds.Where(k => k.Overwrites.Length > 0))
+            foreach (var o in Nested(root, kind.Overwrites)?.Items ?? [])
+                if (OverwriteBlocks(o) is { } x) all.Add((x.Frame, o.Items![x.At[0]], OverwriteShape(kind.Kind).Section));
+        return all;
+    }
+
+    static int OverwriteSection((long Frame, Value Raw, int At) o) => BinaryPrimitives.ReadInt32LittleEndian(o.Raw.Bytes.AsSpan(o.At));
+
+    static void OverwriteSection((long Frame, Value Raw, int At) o, int place)
+    {
+        o.Raw.Bytes = (byte[])o.Raw.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(o.Raw.Bytes.AsSpan(o.At), place);
+    }
+
     const int BeforeSecond = 27, BeforeLists = 640, EmptyLists = 670;
 
     /// <summary>A block as the record keeps it: a steel one's first ends where the braces begin, its second starts after them.</summary>
@@ -243,8 +262,7 @@ public sealed partial class SdbEdits
                 // The list sits, present or not, after the design's preferences (Model-B has the steel one, P01 has none).
                 var present = PlacesAfter(own.Record).FirstOrDefault() ?? throw NoTemplate($"the {kind.ToLowerInvariant()} design overwrites");
                 present.Items = [holder = new Value { Kind = steel ? Kind.ListNoFlag : Kind.List, Name = own.Overwrites, Items = [] }];
-                // SAP2000 has opened 30 files with a first concrete overwrite, 7 with aluminum and cold formed ones, none with steel yet (2026-12-24).
-                if (steel) NotProven("the model's first steel design overwrite");
+                // SAP2000 has opened 30 files with a first concrete overwrite, 7 with aluminum and cold formed ones (2026-12-24) and 28 with steel ones (2026-12-31).
             }
             holder.Items ??= [];
             record = AddOverwrite(kind, holder, frames, place, fresh);

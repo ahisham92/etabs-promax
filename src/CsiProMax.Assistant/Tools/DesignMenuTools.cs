@@ -50,7 +50,7 @@ public static class DesignMenuTools
         foreach (var k in Kinds(m))
             designs[k.Key] = new JsonObject
             {
-                ["combinations"] = new JsonObject(DesignSelections.Types(m, k).Select(t => KeyValuePair.Create(t, (JsonNode?)Names(m.Combos.Where(c => DesignSelections.TypeOf(m, c, k) == t).Select(c => c.Name))))),
+                ["combinations"] = new JsonObject(DesignSelections.Types(m, k).Select(t => KeyValuePair.Create(t, (JsonNode?)Names(m.Combos.Where(c => DesignSelections.InList(m, c, k, t)).Select(c => c.Name))))),
                 ["has_groups"] = DesignSelections.HasGroups(m, k),
                 ["groups"] = DesignSelections.HasGroups(m, k) ? Names(DesignSelections.Groups(m, k)) : null,
             };

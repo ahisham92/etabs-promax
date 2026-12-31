@@ -59,7 +59,7 @@ static class EdbModelTests
             Rec("LoadCase", 13, 72, (0, Txt("Dead", "Name")), (5, Int(1, "Type")), (8, Int(-1)), (18, List(Load(1, 1, 1.2)))),
             Rec("LoadCase", 13, 72, (0, Txt("~LLRF", "Name")), (5, Int(1, "Type")), (8, Int(-1)), (18, List())));
         cases.Items!.AddRange(moreCases);
-        var combos = List(Rec("Combo", 9, 56, (0, Txt("1.4D", "Name")), (2, Txt("", "Notes")), (4, Int(0, "Type")), (22, Int(1)),
+        var combos = List(Rec("Combo", 9, 56, (0, Txt("1.4D", "Name")), (2, Txt("", "Notes")), (4, Int(0, "Type")), (13, Int(1)), (22, Int(1)),
             (6, List(Rec("ComboLoad", 2, 9, (0, Int(0, "Kind")), (1, Int(2, "Case")), (8, Dbl(1.4, "ScaleFactor")))))));
         var functions = List(Rec("Function", 13, 162, (1, Txt("RampTH", "Name")), (3, Int(2, "FuncType")), (4, Int(1)), (9, Dbl(0.05, "DampRatio")),
             (160, Int(2, "NPoints")), (161, List(Rec("TimeValuePair", 2, 2, (0, Dbl(0, "Time")), (1, Dbl(0, "Value"))), Rec("TimeValuePair", 2, 2, (0, Dbl(1.5, "Time")), (1, Dbl(1, "Value")))))));

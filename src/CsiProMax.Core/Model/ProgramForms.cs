@@ -208,11 +208,21 @@ public static class ProgramForms
     /// Eurocode came in ETABS 23.2, and SAFE's notes name none. // ETABS itself</summary>
     public static readonly (string Code, double Since)[] SafeCodesSince = [("CSA A233-19", 20.3), ("ACI 318-25", 23), ("Eurocode 2-2023", 23.2), ("KDS 14 20 00:2022", 23.2)];
 
+    /// <summary>Codes ETABS 23.2 has tables for but not in its Design Code lists (pictures of the lists, 2026-12). It takes none of
+    /// them: sent by table (PREFS2, 2026-12-24) or opened in an .EDB that names one (DS00 to DS27, 2026-12-31), it goes to its own
+    /// default without a word, so the design would be to another code.</summary>
+    static readonly Dictionary<string, string[]> EtabsCodesNotListed = new()
+    {
+        ["steel"] = ["Chinese 2010", "Chinese 2018", "SP 16-13330-2011"], ["concrete"] = ["Chinese 2010"], ["composite"] = ["Chinese 2010", "Chinese 2018", "CSA S16-09"],
+        ["composite_column"] = ["Chinese 2010"], ["shear_wall"] = ["Chinese 2010"], ["slab"] = ["Chinese 2010", "Eurocode 2-2023"],
+    };
+
     /// <summary>The codes a design of this model can take: SAFE's list without what its version has not got yet, so none is offered that
     /// the save must refuse (Ahmed 2026-12-24 "so that everything is closed clearly"). The model's own code always stays.</summary>
     public static List<string> CodesFor(StructuralModel m, string kind)
     {
         var codes = Codes(m.Target, kind);
+        if (m.Target is not (ProgramOptions.Sap2000 or ProgramOptions.Safe) && EtabsCodesNotListed.TryGetValue(kind, out var none)) { var has = Code(m, kind); return codes.Where(c => c == has || !none.Contains(c)).ToList(); }
         if (m.Target != ProgramOptions.Safe || kind != "slab") return codes;
         var (version, own) = (SafeVersionOf(m), Code(m, kind));
         return codes.Where(c => c == own || !SafeCodesSince.Any(x => x.Code == c && x.Since > version)).ToList();
@@ -233,6 +243,7 @@ public static class ProgramForms
     {
         var known = Codes(m.Target, kind).FirstOrDefault(c => c.Equals(code.Trim(), StringComparison.OrdinalIgnoreCase));
         if (known is null || CodesFor(m, kind) is var codes && codes.Contains(known)) return;
+        if (m.Target != ProgramOptions.Safe) throw new ArgumentException($"{Design(m.Target, kind).Name}: {known} is not in the Design Code list of ETABS 23.2, which changes it to its own default when it opens the model. The codes it has: {string.Join(", ", codes)}."); // ETABS itself
         throw new ArgumentException($"SAFE {E2kText.Number(SafeVersionOf(m))}, which this model is saved as, has no {known} for slabs: it came with a later version. The codes it has: {string.Join(", ", codes)}.");
     }
 
@@ -446,6 +457,9 @@ public static class ProgramForms
                 }
             }
             if (!done && value.Length > 0) s.Lines.Add(Line([d.E2kKeyword!, word, TryNumber(value, out _) ? value : Quote(value)]));
+            // An item the text had no line for is kept beside it with the file's value, which would win over the one just set (the PT
+            // stresses of a concrete frame code, while User Defined Allowable PT Stresses was No: TS1, 2026-12-31).
+            if (value.Length > 0) m.Kept?.GetValueOrDefault(ProgramFiles.EdbModel.PreferencesKept)?.Find(r => r.GetValueOrDefault("Kind") == kind)?.Remove(word);
         }
     }
 }

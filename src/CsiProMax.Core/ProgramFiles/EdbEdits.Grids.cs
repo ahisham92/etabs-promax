@@ -178,6 +178,24 @@ public sealed partial class EdbEdits
 
 public sealed partial class EdbEdits
 {
+    /// <summary>Gives every open view the number of levels the tower has now: a view that shows them all keeps the lowest level's
+    /// number (Display 15, Limits 11) and the top elevation (Display 3), and ETABS 23.2 moved them with the stories (S01 of
+    /// Ahmed's run copy 9 to 10; ST1 and ST2D of the small model 5 and 4).</summary>
+    void ShowLevels(long before, double topBefore)
+    {
+        var levels = Model.Section(1).All("Tower").Single().Items![6].Number;
+        var top = Stories()[0].Field("Elevation")!.Double;
+        foreach (var view in Enumerable.Range(1, Model.SectionCount).SelectMany(s => Model.Section(s).All("WindowState")))
+        {
+            if (view.Field("Display") is { Items: { Count: > 15 } display })
+            {
+                if (display[15].Number == before) display[15].Number = levels;
+                if (display[3].Kind == Kind.Double && Math.Abs(display[3].Double - topBefore) < 1e-6 * Math.Max(1, Math.Abs(topBefore))) SetDouble(display[3], top);
+            }
+            if (view.Field("Limits") is { Items: { Count: > 11 } limits } && limits[11].Number == before) limits[11].Number = levels;
+        }
+    }
+
     /// <summary>Adds a story above the top story with no objects on it, as ETABS 23.2 saved S01 of Ahmed's run copy
     /// (Edit Stories > Add Story above ROOF-TOC, 3 m, replicate none, 2026-12-05). Stories are numbered from the top, so
     /// every place that keeps a story by its number moves down one: each joint, frame and area, each wall's design
@@ -204,6 +222,8 @@ public sealed partial class EdbEdits
         var number = k + 1; // the new story's number, from the top; the story below and every one under it go one down
         var tower = Model.Section(1).All("Tower").Single();
         var t = tower.Items!;
+        var (levelsBefore, topBefore) = (t[6].Number, stories[0].Field("Elevation")!.Double);
+        var levelTexts = LevelTextsOf(levelsBefore, $"story {name} added");
         var under = stories[k];
         var underName = under.Field("Name")!.Text;
         var guides = t[8].Items ?? throw NoTemplate("the tower's level guides");
@@ -357,6 +377,8 @@ public sealed partial class EdbEdits
         SetDouble(story.Field("Elevation")!, underElevation + height);
         BitConverter.GetBytes(underElevation + height).CopyTo(guide.Items![2].Bytes, GuideOrdinate);
         NotProvenIn227($"story {name} added");
+        ShowLevels(levelsBefore, topBefore);
+        if (levelTexts is var (added, places)) added.Bytes = LevelTexts.Add(added.Bytes, places, (int)levelsBefore - k);
         Changed();
     }
 
@@ -429,6 +451,8 @@ public sealed partial class EdbEdits
         var number = k + 1;
         var tower = Model.Section(1).All("Tower").Single();
         var t = tower.Items!;
+        var (levelsBefore, topBefore) = (t[6].Number, stories[0].Field("Elevation")!.Double);
+        var levelTexts = LevelTextsOf(levelsBefore, $"story {name} deleted");
         var guides = t[8].Items ?? throw NoTemplate("the tower's level guides");
         var guide = guides.FirstOrDefault(g => g.Class == "Guide" && g.Field("Name")?.Text == name) ?? throw NoTemplate($"the level guide of {name}");
         var joints = List(ObjectsSection, JointList, "joints");
@@ -536,6 +560,8 @@ public sealed partial class EdbEdits
         LeaveDesignStory(number);
         foreach (var st in SelectedStories()) if (st.Number > number) st.Number--;
         if (!more) SettleSpans(name);
+        ShowLevels(levelsBefore, topBefore);
+        if (levelTexts is var (texts, places)) texts.Bytes = LevelTexts.Drop(texts.Bytes, places, (int)levelsBefore - 1 - k);
         Changed();
     }
 

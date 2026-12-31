@@ -143,6 +143,9 @@ public static class SapDesign
     /// <summary>The overwrites SAP2000 shows as the program's own word, not "Program Determined", while the user has not set them (the unset rows of DS03, DS08 and DS71).</summary>
     public static readonly HashSet<string> ShowsOwn = new(StringComparer.OrdinalIgnoreCase) { "TransferObj", "CornerCol", "Rolled", "FastToDeck", "WithHole", "ZaProgDet", "ZsProgDet", "C1C2C3Option", "CombinedBendingShearAxial" };
 
+    /// <summary>Whether SAP2000 shows this overwrite by its own word while it is not set. Under SP 16 the plastic strains and the top loading are too: every unset frame says Yes (DSA5, 2026-12-24; SP 16 2011 and 2017 saved again, 2026-12-31).</summary>
+    public static bool ShowsOwnWord(string code, string item) => ShowsOwn.Contains(item) || item is "PlasticStr" or "TopLoaded" && code.StartsWith("SP 16", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>SAP2000's name for its own choice where it has another once the user has set it (RMEC and K2, SAP2000 26.3, 2026-12-30).</summary>
     public static string? OwnWord(string kind, string item, long number) => number == 1 && item.Equals("C1C2C3Option", StringComparison.OrdinalIgnoreCase)
         ? kind switch { "Steel" => "Method 1 - EC3", "Aluminum" => "Method 1 - EC9", _ => null } : null;

@@ -527,7 +527,7 @@ public static class EngineRun
             if (mustAnalyse || kinds.Count > 0)
             {
                 List<string> put;
-                try { put = program != CsiProgram.Etabs ? [] : EtabsDesignAtRun.PutInto(window.Link, _model!.ForSave, Say); }
+                try { put = program != CsiProgram.Etabs ? [] : EtabsDesignAtRun.PutInto(window.Link, _model!.ForSave, Say, fromText: meshed is null && Path.GetExtension(file).Equals(".e2k", StringComparison.OrdinalIgnoreCase)); }
                 // The window is still at it and answers nothing more, so the Run ends here and says which table it was (PC check, 2026-12-30).
                 catch (EtabsException ex) when (ex.NoAnswer) { Fail(ex.Message); return; }
                 foreach (var line in program == CsiProgram.Etabs ? put : program == CsiProgram.Sap2000 ? Sap2000.SapDesignAtRun.PutInto(window.Link, _model!.Model) : Sap2000.SapDesignAtRun.PutIntoSafe(window.Link, _model!.Model))

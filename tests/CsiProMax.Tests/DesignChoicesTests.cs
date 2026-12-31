@@ -41,7 +41,7 @@ static class DesignChoicesTests
             Check(m.Kept is not { Count: > 0 }, "kept in the Engine alone");
             Check(string.Join(" ", m.Combos[0].Lines.SelectMany(l => l)) == "TYPE \"Linear Add\" DESIGN \"Steel\" COMBOTYPE \"Strength\" DESIGN \"Concrete\" COMBOTYPE \"Strength\" LOADCASE \"Dead\" SF 1", string.Join(" ", m.Combos[0].Lines.SelectMany(l => l)));
             var steel = ProgramForms.PreferenceExtras(m, "steel");
-            Check(steel["Design Combinations"] == "U1" && steel["Deflection Combinations"] == "U2" && steel["Design Groups"] == "G1", string.Join("; ", steel));
+            Check(steel["Design Combinations"] == "U1;U2" && steel["Deflection Combinations"] == "U2" && steel["Design Groups"] == "G1", string.Join("; ", steel));
             Set(m, "steel", "Design Groups", "All;G2");
             Check(ProgramForms.PreferenceExtras(m, "steel")["Design Groups"] == "All;G2", "the groups");
             Set(m, "steel", "Design Combinations", "");
@@ -50,7 +50,7 @@ static class DesignChoicesTests
             throw new Exception("a combination that is not there was taken");
         });
 
-        yield return ("design choices: a frame's procedure is refused for a section it can't design, and one ETABS's text has no known word for is named in an export", () =>
+        yield return ("design choices: a frame's procedure is refused for a section it can't design, and goes into the text in ETABS's own words", () =>
         {
             var m = Small();
             Set(m, "procedure", "B1@Story1", "Composite Beam Design");
@@ -61,14 +61,14 @@ static class DesignChoicesTests
             Set(m, "procedure", "B2@Story1", "Concrete Frame Design");
             var left = new List<string>();
             var text = E2kWriter.Write(m, null, left);
-            Check(text.Contains("\"COMPOSITE\"", StringComparison.Ordinal) && !text.Contains("\"CONCRETE\"", StringComparison.Ordinal) && left.Count == 1 && left[0].StartsWith("B2@Story1", StringComparison.Ordinal), string.Join("; ", left));
+            Check(Said(text.Split('\n')).Contains("\"B2\" \"STORY1\" DESIGN \"CONCRETE\"") && left.Count == 0, "ETABS's word for concrete (EX1, 2026-12-31): " + string.Join("; ", left));
             Set(m, "procedure", "B1@Story1", "");
             Check(ProgramForms.PreferenceExtras(m, "procedure").Count == 1, "not put back");
             foreach (var (frame, to) in new[] { ("B1@Story1", "Concrete Frame Design"), ("B2@Story1", "Steel Frame Design") })
                 try { Set(m, "procedure", frame, to); throw new Exception($"{frame} took {to}"); } catch (ArgumentException) { }
         });
 
-        yield return ("design choices: a frame's bracing and stud rows and a composite design group go with the file in its log, and come back", () =>
+        yield return ("design choices: a composite design group goes with the file in its log and comes back; bracing and stud rows go to the Run only with a text file", () =>
         {
             var m = Small();
             var rows = new Dictionary<string, List<Dictionary<string, string>>>
@@ -78,16 +78,15 @@ static class DesignChoicesTests
             };
             AssignTables.Set(m.LineAssigns[0], rows);
             Set(m, "composite", "Design Groups", "G2");
-            Check(DesignKept.Rows(m).Count == 4 && DesignKept.Rows(m)[^1] is { Kind: "Name", Name: "G2" }, "the rows for ETABS");
+            Check(DesignKept.Rows(m) is [{ Kind: "Name", Name: "G2" }], "the .EDB has the bracing itself (2026-12-31)");
+            Check(DesignKept.Rows(m, fromText: true).Count == 4, "a text file has no bracing: the Run puts it in");
             DesignKept.IntoLog(m);
             var back = Small();
             back.Units = new Units { Force = m.Units.Force, Length = "mm", Temperature = "C" }; m.Units = new Units { Force = m.Units.Force, Length = "m", Temperature = "C" };
             DesignKept.IntoLog(m);
             back.Passthrough.AddRange(m.Passthrough.Where(s => s.Heading == "LOG" || s.Heading.Contains("COMMENT", StringComparison.Ordinal)));
             Check(DesignKept.Read(back, "/nowhere.EDB").Length > 0, "nothing read");
-            var steel = back.LineAssigns[0].Tables!["Steel Frame Lateral Bracing - Point"];
-            Check(steel.Count == 2 && steel[0]["RelDist"] == "0.25" && steel[1]["AbsDist"] == "2000", string.Join("; ", steel.SelectMany(r => r)));
-            Check(back.LineAssigns[0].Tables!["Composite Beam Additional Sections With Studs"][0]["NumStuds"] == "12" && ProgramForms.PreferenceExtras(back, "composite")["Design Groups"] == "G2", "the studs or the group");
+            Check(ProgramForms.PreferenceExtras(back, "composite")["Design Groups"] == "G2", "the group");
         });
 
         yield return ("design choices: the settings ETABS's file loses can be put into a model open in the program with no Engine Run, and only when asked", () =>
@@ -105,9 +104,91 @@ static class DesignChoicesTests
                 Check(html.Contains(part), "viewer.html lost " + part);
         });
 
+        yield return ("design choices: codes ETABS has tables for but does not list are not offered and are refused; the model's own stays", () =>
+        {
+            foreach (var (kind, code) in new[] { ("steel", "Chinese 2018"), ("concrete", "Chinese 2010"), ("composite", "CSA S16-09"), ("slab", "Eurocode 2-2023") })
+            {
+                var m = Small();
+                Check(ProgramForms.Codes(m.Target, kind).Contains(code) && !ProgramForms.CodesFor(m, kind).Contains(code), kind + " offers " + code);
+                var refused = false;
+                try { ProgramForms.NeedsCode(m, kind, code); } catch (ArgumentException) { refused = true; }
+                Check(refused, kind + " takes " + code);
+                ProgramForms.SetCode(m, kind, code);
+                Check(ProgramForms.CodesFor(m, kind).Contains(code), "the model's own code is not in its list");
+            }
+        });
+
+        yield return ("design choices: one combination in several lists of a design is one line of the text, as ETABS writes it, and reads back", () =>
+        {
+            var m = Small();
+            Set(m, "slab", "Service Sustained Combinations", "U1"); Set(m, "slab", "Design Combinations", "U1"); Set(m, "steel", "Design Combinations", "U1"); Set(m, "steel", "Deflection Combinations", "U1"); Set(m, "joist", "Design Combinations", "U2");
+            var text = E2kWriter.Write(m);
+            var said = text.Split('\n').Select(l => string.Join(" ", E2kText.Tokenize(l))).ToList();
+            foreach (var line in new[] { "COMBO \"U1\" DESIGN \"Steel\" COMBOTYPE \"Strength\" COMBOTYPE \"Deflection\"", "COMBO \"U1\" DESIGN \"Slab\" COMBOTYPE \"Strength\" COMBOTYPE \"Service Sustained\"", "COMBO \"U2\" DESIGN \"Joist\" COMBOTYPE \"Strength\"" })
+                Check(said.Contains(line), "not in the text: " + line);
+            Set(m, "steel", "Design Combinations", "");
+            var steel = DesignChoices.Read(m, "steel");
+            Check(!steel.ContainsKey("Design Combinations") && steel["Deflection Combinations"] == "U1" && DesignChoices.Read(m, "slab")["Service Sustained Combinations"] == "U1", "taking it out of one list took it out of another");
+        });
+
         if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is not { Length: > 0 } folder) yield break;
         var saves = Path.Combine(Path.GetDirectoryName(folder)!, "tonight", "sapsaves26", "results");
         if (!Directory.Exists(saves)) yield break;
+
+        // ETABS keeps its own default combinations out of the .e2k, so the test takes that mark off a copy in memory to see how they are read.
+        foreach (var version in new[] { "20.1", "22.5" })
+            yield return ($"design choices: the combinations ETABS {version} picked for composite beams are read as picked", () =>
+            {
+                var saved = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(folder)!)!, "older-versions", "floor-load", $"etabs{version}-composite-as-saved.EDB");
+                if (!File.Exists(saved)) return;
+                var file = ProgramModel.Open(saved);
+                var combos = file.Section(6).Items!.SelectMany(x => x.Items ?? []).Where(x => x.Class == "Combo").ToList();
+                foreach (var c in combos) c.Items![c.Format == 8 ? 53 : 48].Number = 0;
+                var text = EdbModel.E2k("ETABS", version, file.Section(1), file.Section(2), file.Section(5), file.Section(6), file.Section(7), file.Section(8));
+                foreach (var use in new[] { "D", "S" })
+                    Check(System.Text.RegularExpressions.Regex.IsMatch(text, $"COMBO +\"DCmp{use}1\" +DESIGN +\"Composite\" +COMBOTYPE +\"{(use == "D" ? "Deflection" : "Strength")}\""), $"DCmp{use}1: " + string.Join(" | ", text.Split('\n').Where(l => l.Contains($"\"DCmp{use}1\"")).Take(3)));
+            });
+
+        yield return ("design choices: bracing, studs, combinations in several lists and the settings ETABS saved on 2026-12-31 are written and read back", () =>
+        {
+            var source = Path.Combine(Path.GetDirectoryName(folder)!, "one-check", "design-more", "walls-composite.EDB");
+            if (!File.Exists(source)) return;
+            var temp = Path.Combine(Path.GetTempPath(), "cpm-design-rows-" + Guid.NewGuid().ToString("N") + ".EDB");
+            try
+            {
+                var m = EdbSave.Open(source);
+                string Mark(LineAssign a) => DesignChoices.FrameName(a);
+                bool Steel(LineAssign a) => a.Label.StartsWith('B') && m.Materials.Find(x => x.Name == E2kText.Unquote(PropertyDefs.Value(m.FrameSections.Find(f => f.Name == a.Section)?.Lines ?? [], "MATERIAL") ?? ""))?.Lines.Exists(l => string.Join(" ", l).Contains("\"Steel\"", StringComparison.Ordinal)) == true;
+                var beams = m.LineAssigns.Where(Steel).Take(2).ToList();
+                Check(beams.Count == 2, "no steel beams");
+                var one = new Dictionary<string, List<Dictionary<string, string>>>
+                {
+                    ["Steel Frame Lateral Bracing - Point"] = [new() { ["Type"] = "Top", ["DistType"] = "RelDist", ["RelDist"] = "0.13" }, new() { ["Type"] = "Bottom", ["DistType"] = "RelDist", ["RelDist"] = "0.37" }],
+                    ["Steel Frame Lateral Bracing - Uniform"] = [new() { ["Type"] = "All", ["DistType"] = "RelDist", ["RelDistS"] = "0.52", ["RelDistE"] = "0.71" }],
+                };
+                AssignTables.Set(beams[0], one);
+                foreach (var n in new[] { "CPM-U1", "CPM-U2" }) m.Combos.Add(new() { Name = n, Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", E2kText.Quote(m.LoadPatterns[0].Name), "SF", "1"]] });
+                Set(m, "steel", "Design Combinations", "CPM-U1;CPM-U2"); Set(m, "steel", "Deflection Combinations", "CPM-U2");
+                Set(m, "slab", "Design Combinations", "CPM-U1"); Set(m, "slab", "Service Initial Combinations", "CPM-U1;CPM-U2"); Set(m, "slab", "Service Sustained Combinations", "CPM-U2"); Set(m, "concrete", "Crack Width Combinations", "CPM-U1");
+                ProgramForms.Set(m, "Composite Beam Design Preferences - " + ProgramForms.Code(m, "composite"), new Dictionary<string, string> { ["StudPos"] = "Weak Position" });
+                ProgramForms.Set(m, "Concrete Slab Design Preferences - " + ProgramForms.Code(m, "slab"), new Dictionary<string, string> { ["IncreaseFlexRebar"] = "Yes" });
+                var r = EdbSave.Save(source, m, temp);
+                Check(r.Written, string.Join("; ", r.Refused));
+                var back = EdbSave.Open(temp);
+                Check(!File.ReadAllText(temp, System.Text.Encoding.Latin1).Contains("Lateral Bracing - Point", StringComparison.Ordinal), "still in the Comments and Log");
+                foreach (var (table, rows) in one)
+                    Check(back.LineAssigns.Single(a => Mark(a) == Mark(beams[0])).Tables?.GetValueOrDefault(table) is { } got && got.Count == rows.Count && got.Zip(rows).All(x => x.Second.All(f => x.First.GetValueOrDefault(f.Key) == f.Value)), table);
+                foreach (var kind in new[] { "steel", "slab", "concrete" })
+                    foreach (var (item, value) in DesignChoices.Read(m, kind).Where(x => x.Key.EndsWith("Combinations", StringComparison.Ordinal)))
+                        Check(DesignChoices.Read(back, kind).GetValueOrDefault(item) == value, $"{kind} {item}: {value}, read {DesignChoices.Read(back, kind).GetValueOrDefault(item)}");
+                Check(ProgramForms.Values(back, "Composite Beam Design Preferences - " + ProgramForms.Code(m, "composite")).First(v => v.Field.Key == "StudPos").Value.StartsWith("Weak", StringComparison.Ordinal)
+                    && ProgramForms.Values(back, "Concrete Slab Design Preferences - " + ProgramForms.Code(m, "slab")).First(v => v.Field.Key == "IncreaseFlexRebar").Value == "Yes", "the settings");
+                // ETABS shows a combination as picked only with the mark beside its number (TW1, 2026-12-31).
+                foreach (var c in ProgramModel.Open(temp).Section(6).Items![5].Items!.Where(c => c.Class == "Combo" && c.Format != 8))
+                    for (var k = 0; k < 9; k++) Check(c.Items![16 + k].Number > 0 == c.Items[7 + k].Number > 0, $"{c.Items[0].Text}: the mark of design {k}");
+            }
+            finally { File.Delete(temp); }
+        });
 
         yield return ("design choices: a pier section's drawn shape goes into the model with its material, comes back line for line, and goes with the section", () =>
         {
@@ -185,7 +266,7 @@ static class DesignChoicesTests
                 var area = back.AreaAssigns.Find(a => a.Label == shell.Label && a.Story == shell.Story)!;
                 Check(area.Tables?.GetValueOrDefault(overwrites) is [{ } row] && row["CoverTop1"] == "0.05" && row["LongBarLayer"] == "Two", "the area's overwrites");
                 Check(DesignKept.Rows(back).Exists(x => x.Kind == "Area" && x.Name == shell.Label && x.Story == shell.Story) && !DesignKept.Rows(back).Exists(x => x.Table == table || x.Values.ContainsKey("CoverTop1")), "the Run's rows: only what the file has no place for");
-                Check(ProgramForms.PreferenceExtras(back, "slab").GetValueOrDefault("Service Normal Combinations") == combo && DesignKept.Rows(back).Exists(x => x.Kind == "Combo" && x.Name == combo && x.Values["ComboType"] == "Crack Width"), "the service combinations");
+                Check(ProgramForms.PreferenceExtras(back, "slab").GetValueOrDefault("Service Normal Combinations") == combo && ProgramForms.PreferenceExtras(back, "concrete").GetValueOrDefault("Crack Width Combinations") == combo && !DesignKept.Rows(back).Exists(x => x.Kind == "Combo"), "the service combinations, in the .EDB itself since 2026-12-31");
                 Set(back, "slab", "Service Normal Combinations", ""); Set(back, "concrete", "Crack Width Combinations", "");
                 AssignTables.Set(area, new Dictionary<string, List<Dictionary<string, string>>> { [overwrites] = [] });
                 ProgramForms.Set(back, table, was);
