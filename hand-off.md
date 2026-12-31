@@ -88,6 +88,8 @@ A save that uses one of these says "Not proven" where the program has not shown 
 - **ETABS: a new wall's local axis 1** runs opposite to the one ETABS gives it. Mind this for loads and results by local axis. *The correction comes in the next release.*
 - **ETABS: a new floor has no diaphragm** unless you assign one, as in ETABS. Before 0.5.0 it got one by itself.
 - **ETABS towers:** changing a tower's story levels is refused, by name, while an object given to another tower stands on its joints. A tower's colour and notes are only in the .EDB, not in the .e2k.
+- **SAP2000: a channel, tee or angle resized in the Engine** keeps its old warping constant, centre of gravity and shear centre in the .sdb, in this version and earlier ones. Resize those in SAP2000 for now, and look at the ones you resized before. *The correction comes in the next release.*
+- **SAP2000: double angles and double channels** of a .sdb show as General sections in the Engine, in this version and earlier ones. *The correction comes in the next release.*
 - **SAP2000:** pushover targets come only from SAP2000's own tables. A matched time history's plots are empty in SAP2000 until it is matched there again.
 
 The full list, with what would prove each, is [docs/NOT-PROVEN.md](docs/NOT-PROVEN.md).
