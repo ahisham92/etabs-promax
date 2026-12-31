@@ -34,7 +34,7 @@ public sealed partial class SdbEdits
     internal static List<CollapseObject> Collapse(Value root, Value loadCase, Action<string> odd)
     {
         var found = new List<CollapseObject>();
-        foreach (var r in loadCase.Field("NonlinearDisp")?.Items is [{ } disp] ? disp.Field("Removed")?.Items ?? [] : [])
+        foreach (var r in RemovedObjects(loadCase)?.List.Items ?? [])
         {
             var (code, place) = (r.Field("ObjType")!.Number, (int)r.Field("Object")!.Number);
             var kind = CollapseKinds.FirstOrDefault(k => k.Code == code);
@@ -50,7 +50,7 @@ public sealed partial class SdbEdits
         Unlocked();
         var c = List("LoadCases").Find(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no load case {name}.");
         if (c.Field("Type")!.Number != 8) throw Refused($"objects to remove in load case {name}, which is no nonlinear direct integration history");
-        if (c.Field("NonlinearDisp")?.Items is not [{ } disp] || disp.Field("Removed") is not { } list || disp.Field("NumRemoved") is not { } count) throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
+        if (RemovedObjects(c) is not (var count, var list)) throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
         var records = objects.Select(o =>
         {
             if (o.Refusal is { } why) throw Refused($"load case {name} removing {why}");
@@ -71,6 +71,6 @@ public sealed partial class SdbEdits
 
     /// <summary>The numbers in the histories' lists of objects to remove that name an object of one kind by place.</summary>
     IEnumerable<(Value Place, string Case)> CollapseObjects(int kind) => (root.Field("LoadCases")?.Items ?? [])
-        .SelectMany(c => (c.Field("NonlinearDisp")?.Items is [{ } d] ? d.Field("Removed")?.Items ?? [] : [])
+        .SelectMany(c => (RemovedObjects(c)?.List.Items ?? [])
             .Where(r => r.Field("ObjType")!.Number == kind).Select(r => (r.Field("Object")!, c.Field("Name")!.Text)));
 }
