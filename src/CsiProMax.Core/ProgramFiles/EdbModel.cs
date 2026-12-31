@@ -1372,7 +1372,7 @@ public static partial class EdbModel
                     {
                         // Generated time histories (I03 of batch I): their values follow the site coefficients, 795 bytes from field 3 on in formats 12 and 13.
                         // Formats 10 and 11 (ETABS 19 and 20, SAFE 20.1's field test model) have less between Fv and them (Ehab 2026-12-06).
-                        var run = SapFunctionRecords.Run(f)[(f.Format switch { 10 => 746, 11 => 759, _ => 795 })..];
+                        var run = code == 1 ? [] : SapFunctionRecords.Run(f)[(f.Format switch { 10 => 746, 11 => 759, _ => 795 })..];
                         double Rd(int at) => BitConverter.ToDouble(run, at);
                         int Ri(int at) => BitConverter.ToInt32(run, at);
                         string[] more = code switch
