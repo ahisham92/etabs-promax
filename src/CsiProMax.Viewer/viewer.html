@@ -3792,18 +3792,27 @@ function shapeOf(sec) {
   const s = sizes[sec]; let out = null;
   if (s && s[1] > 0) {
     const name = String(s[0] || "").toLowerCase(), d = s[1], b = s[2] > 0 ? s[2] : s[1], tf = s[3] > 0 ? s[3] : Math.max(d * 0.055, b * 0.07), tw = s[4] > 0 ? s[4] : Math.max(b * 0.045, d * 0.03), h = d / 2, w = b / 2;
-    let pts, smooth = false, kind = "rect";
+    let pts, smooth = false, kind = "rect", gaps = [], tris = null, inner = null;
     if (/circ|pipe|round/.test(name)) { pts = []; for (let i = 0; i < 20; i++) { const t = i * Math.PI * 2 / 20; pts.push([Math.cos(t) * h, Math.sin(t) * h]); } smooth = true; kind = "round"; }
     else if (/channel|^c\b|^mc|^c\d/.test(name)) { pts = [[-h, -w], [-h, w], [-h + tf, w], [-h + tf, -w + tw], [h - tf, -w + tw], [h - tf, w], [h, w], [h, -w]]; kind = "c"; }
     // Whole words: "tee" is in "Steel I/Wide Flange" and "angle" in "Rectangle" (every steel I section was drawn as a tee).
     else if (/\btee\b|^wt|^t\b/.test(name)) { pts = [[h, -w], [h, w], [h - tf, w], [h - tf, tw / 2], [-h, tw / 2], [-h, -tw / 2], [h - tf, -tw / 2], [h - tf, -w]]; kind = "t"; }
-    else if (/\bangle\b|\bl\b|^l\d/.test(name)) { const t = Math.max(tf, tw); pts = [[-h, -w], [h, -w], [h, -w + t], [-h + t, -w + t], [-h + t, w], [-h, w]]; kind = "l"; }
+    // Two angles back to back, their level legs on top (SAP2000 26.3, pictured 2026-12-31): one outline, and gaps are its sides that only join the two.
+    else if (/\bdouble angle\b/.test(name)) {
+      const g = Math.max(0, s[5] || 0) / 2;
+      pts = [[h, -w], [h, -g], [h, g], [h, w], [h - tf, w], [h - tf, g + tw], [-h, g + tw], [-h, g], [h, g], [h, -g], [-h, -g], [-h, -g - tw], [h - tf, -g - tw], [h - tf, -w]]; kind = "2l"; gaps = [1, 8];
+      tris = [[2, 3, 4, 5, 6, 7], [0, 1, 10, 11, 12, 13]].flatMap(own => earclip(own.map(i => pts[i])).map(t => t.map(k => own[k])));
+    }
+    else if (/\bangle\b|\bl\b|^l\d/.test(name)) { pts = [[-h, -w], [h, -w], [h, -w + tw], [-h + tf, -w + tw], [-h + tf, w], [-h, w]]; kind = "l"; }
     else if (/\bi\b|wide flange|i\/|^w\d|^w\b|^hp|^s\d|^ipe|^he[abm]|^ub|^uc|i-shape|ishape|i section|^i\d/.test(name)) { pts = [[-h, -w], [-h, w], [-h + tf, w], [-h + tf, tw / 2], [h - tf, tw / 2], [h - tf, w], [h, w], [h, -w], [h - tf, -w], [h - tf, -tw / 2], [-h + tf, -tw / 2], [-h + tf, -w]]; kind = "i"; }
     else pts = [[h, w], [h, -w], [-h, -w], [-h, w]];
-    if (frames.length > 9000 && kind !== "rect") { pts = [[h, w], [h, -w], [-h, -w], [-h, w]]; smooth = false; }
-    out = {pts, smooth, d, b, kind, tris: earclip(pts)};
+    if (frames.length > 9000 && kind !== "rect") { pts = [[h, w], [h, -w], [-h, -w], [-h, w]]; smooth = false; gaps = []; tris = null; }
+    // SAP2000 shows a pipe and a box open at their ends, with the wall round the hole when the thickness is on (pictured 2026-12-31).
+    else if (program === "sap2000" && /pipe|tube/.test(name)) inner = kind === "round" ? pts.map(q => [q[0] * Math.max(0, 1 - tw / h), q[1] * Math.max(0, 1 - tw / h)]) : pts.map(q => [Math.sign(q[0]) * Math.max(0, h - tf), Math.sign(q[1]) * Math.max(0, w - tw)]);
+    out = {pts, smooth, d, b, kind, gaps, inner, tris: tris || earclip(pts)};
     let iu = 0, ju = 0; // the outline's four outermost corners carry the long edges
     out.long = smooth ? [] : [...new Set([[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([su, sv]) => { let best = 0, bv = -1e30; pts.forEach((q, i) => { const v = q[0] * su + q[1] * sv; if (v > bv + 1e-9) { bv = v; best = i; } }); return best; }))];
+    if (program === "sap2000" && !smooth && frames.length <= 9000) out.long = pts.map((_, i) => i); // SAP2000 inks every corner of a steel shape
   }
   shapeCache.set(sec, out); return out;
 }
@@ -3812,8 +3821,9 @@ const beamDrop = (f, sh) => f.kind === "beam" && program !== "sap2000" ? sh.d / 
 // The plates an open section is drawn as when its thickness is not (SAP2000 26.3, pictured on an I section 2026-12-31): the
 // flanges at the section's outer faces, the web at its middle, a channel's and an angle's at their back. The others stay solid.
 function platesOf(sh) {
-  const h = sh.d / 2, w = sh.b / 2, top = [[h, -w], [h, w]], bottom = [[-h, -w], [-h, w]];
-  return {i: [top, bottom, [[h, 0], [-h, 0]]], c: [top, bottom, [[h, -w], [-h, -w]]], t: [top, [[h, 0], [-h, 0]]], l: [bottom, [[h, -w], [-h, -w]]]}[sh.kind] || null;
+  const h = sh.d / 2, w = sh.b / 2, top = [[h, -w], [h, w]], bottom = [[-h, -w], [-h, w]], g = sh.kind === "2l" ? sh.pts[2][1] : 0;
+  return {i: [top, bottom, [[h, 0], [-h, 0]]], c: [top, bottom, [[h, -w], [-h, -w]]], t: [top, [[h, 0], [-h, 0]]], l: [bottom, [[h, -w], [-h, -w]]],
+    "2l": [[[h, -w], [h, -g]], [[h, g], [h, w]], [[h, -g], [-h, -g]], [[h, g], [-h, g]]]}[sh.kind] || null;
 }
 function earclip(pts) {
   // Triangles of a simple polygon in the plane, as index triples.
@@ -3903,6 +3913,7 @@ function buildGeometry() {
     const A = sh.pts.map(o => at(0, o)), B = sh.pts.map(o => at(1, o));
     const nrm = (o, k) => sh.smooth ? unitv(add(mul(ax.e2, o[0]), mul(ax.e3, o[1]))) : k;
     for (let i = 0; i < m; i++) {
+      if (sh.gaps.includes(i)) continue;
       const j = (i + 1) % m, du = sh.pts[j][0] - sh.pts[i][0], dv = sh.pts[j][1] - sh.pts[i][1];
       const fn = unitv(add(mul(ax.e2, dv), mul(ax.e3, -du))), ni = nrm(sh.pts[i], fn), nj = nrm(sh.pts[j], fn);
       tri(solidF, A[i], ni, f.id, piA, W); tri(solidF, A[j], nj, f.id, piA, W); tri(solidF, B[j], nj, f.id, piB, W);
@@ -3910,8 +3921,21 @@ function buildGeometry() {
       edge(A[i], f.ia, A[j], f.ia, f.id); edge(B[i], f.ib, B[j], f.ib, f.id);
     }
     const na = mul(ax.a, -1);
-    for (const t of sh.tris) { for (const k of t) tri(solidF, A[k], na, f.id, piA, W); for (const k of [t[0], t[2], t[1]]) tri(solidF, B[k], ax.a, f.id, piB, W); }
     for (const k of sh.long) edge(A[k], f.ia, B[k], f.ib, f.id);
+    if (sh.inner) {
+      if (!opt.fThick) continue;
+      const C = sh.inner.map(o => at(0, o)), D = sh.inner.map(o => at(1, o));
+      for (let i = 0; i < m; i++) {
+        const j = (i + 1) % m, p = sh.inner[i], q = sh.inner[j], fn = unitv(add(mul(ax.e2, p[1] - q[1]), mul(ax.e3, q[0] - p[0]))), ni = sh.smooth ? unitv(add(mul(ax.e2, -p[0]), mul(ax.e3, -p[1]))) : fn, nj = sh.smooth ? unitv(add(mul(ax.e2, -q[0]), mul(ax.e3, -q[1]))) : fn;
+        tri(solidF, C[i], ni, f.id, piA, W); tri(solidF, D[j], nj, f.id, piB, W); tri(solidF, C[j], nj, f.id, piA, W);
+        tri(solidF, C[i], ni, f.id, piA, W); tri(solidF, D[i], ni, f.id, piB, W); tri(solidF, D[j], nj, f.id, piB, W);
+        for (const [O, I, n, pi] of [[A, C, na, piA], [B, D, ax.a, piB]]) for (const v of [O[i], O[j], I[j], O[i], I[j], I[i]]) tri(solidF, v, n, f.id, pi, W);
+        edge(C[i], f.ia, C[j], f.ia, f.id); edge(D[i], f.ib, D[j], f.ib, f.id);
+        if (!sh.smooth) edge(C[i], f.ia, D[i], f.ib, f.id);
+      }
+      continue;
+    }
+    for (const t of sh.tris) { for (const k of t) tri(solidF, A[k], na, f.id, piA, W); for (const k of [t[0], t[2], t[1]]) tri(solidF, B[k], ax.a, f.id, piB, W); }
   }
   // Shading within Element: "a shading effect is added to the fill" (ETABS's help): the light falls on each element as on a slightly rounded one.
   let round = null;
@@ -18536,10 +18560,10 @@ function rayScene(p, asView) {
   const thin = size * 0.0015;
   for (const f of frames.flatMap(edxPieces)) {
     if (!vis[f.id]) continue;
-    const mat = (sectionMat.get(f.section) || "") + " " + f.section, sh = shapeOf(f.section), m = /steel|^s\d|a992|a36|a500|fy/i.test(mat) || sh && /^(i|c|t|l)$/.test(sh.kind) ? 1 : /conc|^c\d|fc|\d000psi/i.test(mat) || sh ? 2 : 3;
-    const pts = sh ? sh.pts : [[thin, thin], [thin, -thin], [-thin, -thin], [-thin, thin]], ax = memberAxes(f), drop = sh && f.kind === "beam" ? sh.d / 2 : 0, col = colour(f.id);
+    const mat = (sectionMat.get(f.section) || "") + " " + f.section, sh = shapeOf(f.section), m = /steel|^s\d|a992|a36|a500|fy/i.test(mat) || sh && /^(i|c|t|l|2l)$/.test(sh.kind) ? 1 : /conc|^c\d|fc|\d000psi/i.test(mat) || sh ? 2 : 3;
+    const pts = sh ? sh.pts : [[thin, thin], [thin, -thin], [-thin, -thin], [-thin, thin]], ax = memberAxes(f), drop = sh ? beamDrop(f, sh) : 0, col = colour(f.id);
     const at = (q, o) => add(q, add(mul(ax.e2, o[0] - drop), mul(ax.e3, o[1]))), A = pts.map(o => at(f.a, o)), B = pts.map(o => at(f.b, o));
-    for (let i = 0; i < pts.length; i++) { const j = (i + 1) % pts.length; tri(A[i], A[j], B[j], m, -1, col); tri(A[i], B[j], B[i], m, -1, col); }
+    for (let i = 0; i < pts.length; i++) { if (sh && sh.gaps.includes(i)) continue; const j = (i + 1) % pts.length; tri(A[i], A[j], B[j], m, -1, col); tri(A[i], B[j], B[i], m, -1, col); }
     for (const t of sh ? sh.tris : [[0, 1, 2], [0, 2, 3]]) { tri(A[t[0]], A[t[1]], A[t[2]], m, -1, col); tri(B[t[0]], B[t[1]], B[t[2]], m, -1, col); }
   }
   const cuts = areas.filter(a => a.kind === "opening").map(a => ({pts: a.draw || a.pts, lo: [0, 1, 2].map(k => Math.min(...a.pts.map(q => q[k]))), hi: [0, 1, 2].map(k => Math.max(...a.pts.map(q => q[k])))}));
@@ -48770,7 +48794,7 @@ function etxDxfText(st) {
     const sh = shapeOf(f.section);
     if (s.outline && sh) {
       const pts = sh.pts.map(p => [at[0] + p[0], at[1] + p[1]]);
-      pts.forEach((p, i) => prims.push({t: "line", l: memberLayer(f), a: p, b: pts[(i + 1) % pts.length]}));
+      pts.forEach((p, i) => sh.gaps.includes(i) || prims.push({t: "line", l: memberLayer(f), a: p, b: pts[(i + 1) % pts.length]}));
     }
     if (s.centerline || !s.outline || !sh) prims.push({t: "point", l: s.outline && sh ? layer("Center Lines") : memberLayer(f), at});
     if (s.captions) prims.push({t: "text", l: layer("Captions"), at, s: f.name, rot: 0, dy: 1});
@@ -48849,7 +48873,7 @@ function etxDxfText(st) {
       const used = [...new Set(frames.filter(f => floors.has(f.story) && kindOn(f) && f.section).map(f => f.section))].sort();
       for (const sec of used) {
         const sh = shapeOf(sec); if (!sh) continue;
-        const prims = sh.pts.map((p, i) => { const q2 = sh.pts[(i + 1) % sh.pts.length]; return {t: "line", l: layer("Sections"), a: [p[1], p[0]], b: [q2[1], q2[0]]}; });
+        const prims = sh.pts.map((p, i) => { const q2 = sh.pts[(i + 1) % sh.pts.length]; return {t: "line", l: layer("Sections"), a: [p[1], p[0]], b: [q2[1], q2[0]]}; }).filter((_, i) => !sh.gaps.includes(i));
         prims.push({t: "text", l: layer("Captions"), at: [0, -sh.d / 2], s: sec, rot: 0, dy: -2});
         sheets.push({title: sec, prims, small: true});
       }
@@ -50230,7 +50254,7 @@ function etfSolids() {
     const ax = memberAxes(f), drop = beamDrop(f, sh);
     const at = (end, p) => { const q0 = end ? f.b : f.a; return [0, 1, 2].map(k => q0[k] + ax.e2[k] * (p[0] - drop) + ax.e3[k] * p[1]); };
     const A = sh.pts.map(p => at(0, p)), B = sh.pts.map(p => at(1, p)), m = A.length;
-    for (let i = 0; i < m; i++) { const j = (i + 1) % m; o.tris.push([A[i], A[j], B[j]], [A[i], B[j], B[i]]); }
+    for (let i = 0; i < m; i++) { if (sh.gaps.includes(i)) continue; const j = (i + 1) % m; o.tris.push([A[i], A[j], B[j]], [A[i], B[j], B[i]]); }
     for (const t of sh.tris) { o.tris.push([A[t[0]], A[t[2]], A[t[1]]]); o.tris.push([B[t[0]], B[t[1]], B[t[2]]]); }
     o.profile = {pts: sh.pts, drop, axes: ax};
   }

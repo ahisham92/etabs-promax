@@ -1286,14 +1286,14 @@ public static class SdbModel
                 }
                 Add(row, "Material", Name(materials, s.Field("Material")!.Number, $"Section {name}'s material"), from + ".Material -> Materials");
                 // 28: the Trapezoidal FSEC2 of the SAP2000 26.3 save P1 (2026-12-14).
-                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (2, "Channel"), (3, "Tee"), (4, "Angle"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (23, "Built Up I"), (13, "SD Section"), (28, "Trapezoidal"),
+                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (2, "Channel"), (3, "Tee"), (4, "Angle"), (5, "Double Angle"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (23, "Built Up I"), (13, "SD Section"), (28, "Trapezoidal"),
                     // P6, P9 and P10 (pc-captures/sap-forms, 2026-12-14).
-                    (17, "Cold Formed C"), (19, "Cold Formed Z"), (20, "Cold Formed L"), (22, "Cold Formed Hat"), (29, "Cold Formed Box"), (30, "Cold Formed Pipe"), (31, "Cold Formed I"), (32, "Cold Formed T")), from + ".Shape"); // 6: big test Model-B; 2 to 4: P4 2026-12-14
+                    (17, "Cold Formed C"), (19, "Cold Formed Z"), (20, "Cold Formed L"), (22, "Cold Formed Hat"), (29, "Cold Formed Box"), (30, "Cold Formed Pipe"), (31, "Cold Formed I"), (32, "Cold Formed T")), from + ".Shape"); // 6: big test Model-B; 2 to 4: P4 2026-12-14; 5: c-sap-shapes 2026-12-31
                 // The dimensions each shape's row gives, as the export writes them.
                 string[] dims = shape switch
                 {
                     1 => ["T3", "T2", "Tf", "Tw", "T2b", "Tfb"],
-                    2 or 3 or 4 or 6 => ["T3", "T2", "Tf", "Tw"],
+                    2 or 3 or 4 or 5 or 6 => ["T3", "T2", "Tf", "Tw"],
                     7 => ["T3", "Tw"],
                     8 => ["T3", "T2"],
                     9 => ["T3"],
@@ -1302,6 +1302,8 @@ public static class SdbModel
                     _ => [],
                 };
                 foreach (var d in dims) Add(row, d.ToLowerInvariant(), N(s.Field(d)!.Double), $"{from}.{d}");
+                // The gap between a double angle's two backs: field 17 (0.0127 of SAP2000 26.3's c-sap-shapes, 2026-12-31).
+                if (shape == 5) Add(row, "dis", N(At(s, 17).Double), from + ".17");
                 var cold = SdbSave.ColdFormedCodes.FirstOrDefault(x => x.Value == shape).Key;
                 if (cold is not null) foreach (var (k, at) in SdbSave.ColdFormedSizes(cold)) { var v = int.TryParse(at, out var i19) ? At(s, i19) : s.Field(at)!; Add(row, k, N(v.Double), $"{from}.{at}"); }
                 if (shape is 1 or 2 or 3 or 4 or 6) Add(row, "FilletRadius", N(At(s, 18).Double), from + ".18 (sap-vars v120; a box's: 0 on Model-B; channel, tee, angle: P4)");

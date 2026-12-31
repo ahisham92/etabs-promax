@@ -17,7 +17,7 @@ public interface IModelDrawing
 
 /// <param name="Direction">"X": a line at x = Coordinate. "Y": a line at y = Coordinate.</param>
 public sealed record GridRow(string Label, string Direction, double Coordinate, string? Tower = null);
-public sealed record SectionSize(string Name, string Shape, double Depth, double Width, double Flange = 0, double Web = 0, string Material = "");
+public sealed record SectionSize(string Name, string Shape, double Depth, double Width, double Flange = 0, double Web = 0, string Material = "", double Gap = 0);
 public sealed record SupportRow(double X, double Y, double Z, bool[] Restraint, string? Tower = null);
 
 /// <summary>
@@ -40,9 +40,9 @@ public static class Drawing
             model["grids"] = new JsonArray(grids.Select(g => (JsonNode)(g.Tower is null ? new JsonArray(g.Label, g.Direction, R(g.Coordinate)) : new JsonArray(g.Label, g.Direction, R(g.Coordinate), g.Tower))).ToArray()); // the tower last, with several: a hidden one's lines go too
         if (sizes is { Count: > 0 })
         {
-            // [shape, depth, width] and, for steel shapes, flange and web thickness: the Viewer draws the true outline.
+            // [shape, depth, width] and, where the section has them, flange and web thickness and the gap between a double angle's backs: the Viewer draws the true outline.
             model["frame_sizes"] = new JsonObject(sizes.DistinctBy(s => s.Name).Select(s => KeyValuePair.Create(s.Name, (JsonNode?)(s.Flange > 0 || s.Web > 0
-                ? new JsonArray(s.Shape, R(s.Depth), R(s.Width), R(s.Flange), R(s.Web))
+                ? s.Gap > 0 ? new JsonArray(s.Shape, R(s.Depth), R(s.Width), R(s.Flange), R(s.Web), R(s.Gap)) : new JsonArray(s.Shape, R(s.Depth), R(s.Width), R(s.Flange), R(s.Web))
                 : new JsonArray(s.Shape, R(s.Depth), R(s.Width))))));
             var materials = sizes.Where(s => s.Material.Length > 0).DistinctBy(s => s.Name).ToList();
             if (materials.Count > 0)

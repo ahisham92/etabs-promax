@@ -178,9 +178,47 @@ static class ViewColoursTests
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
             string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
-            var js = "let program = 'sap2000';\n" + Taken("const beamDrop =", "function earclip(") + "const beam = {kind: 'beam'}, sh = {d: 4}; console.log(['i', 'c', 't', 'l', 'rect', 'round'].map(kind => JSON.stringify(platesOf({kind, d: 4, b: 2}))).concat(beamDrop(beam, sh), (program = 'etabs', beamDrop(beam, sh))).join(';'));";
-            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "[[[2,-1],[2,1]],[[-2,-1],[-2,1]],[[2,0],[-2,0]]];[[[2,-1],[2,1]],[[-2,-1],[-2,1]],[[2,-1],[-2,-1]]];[[[2,-1],[2,1]],[[2,0],[-2,0]]];[[[-2,-1],[-2,1]],[[2,-1],[-2,-1]]];null;null;0;2", "the plates: " + said);
+            var js = "let program = 'sap2000';\n" + Taken("const beamDrop =", "function earclip(") + "const beam = {kind: 'beam'}, sh = {d: 4}; console.log(['i', 'c', 't', 'l', 'rect', 'round', '2l'].map(kind => JSON.stringify(platesOf({kind, d: 4, b: 2, pts: [[2, -1], [2, -.25], [2, .25]]}))).concat(beamDrop(beam, sh), (program = 'etabs', beamDrop(beam, sh))).join(';'));";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "[[[2,-1],[2,1]],[[-2,-1],[-2,1]],[[2,0],[-2,0]]];[[[2,-1],[2,1]],[[-2,-1],[-2,1]],[[2,-1],[-2,-1]]];[[[2,-1],[2,1]],[[2,0],[-2,0]]];[[[-2,-1],[-2,1]],[[2,-1],[-2,-1]]];null;null;[[[2,-1],[2,-0.25]],[[2,0.25],[2,1]],[[2,-0.25],[-2,-0.25]],[[2,0.25],[-2,0.25]]];0;2", "the plates: " + said);
             foreach (var part in new[] { "program === \"sap2000\" && !opt.fThick && platesOf(sh)", "opt.fThick, opt.extrudeA", "if (sap) for (const g of grids.X) for (const h of grids.Y) rise(g.at, h.at)", "(sap || program === \"etabs\") && zt - z" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
+
+        yield return ("views: an extruded steel shape has its own thicknesses, a double angle its two halves, and SAP2000's pipe and box are open at their ends", () =>
+        {
+            // The model sends each section's flange, web and gap, so the page guesses none of them.
+            var m = Templates.ConcreteFrame("Shapes", [6], [4], 1, 3);
+            m.FrameSections.Add(new() { Name = "2L", Lines = [["SHAPE", "\"Steel Double Angle\"", "D", "4", "B", "2.5", "TF", "0.5", "TW", "0.25", "DIS", "0.5"]] });
+            var sent = new CsiProMax.Assistant.Etabs.OfflineEtabs(m).FrameSizes().Single(s => s.Name == "2L");
+            Check((sent.Depth, sent.Width, sent.Flange, sent.Web, sent.Gap) == (4, 2.5, 0.5, 0.25, 0.5), "sent: " + sent);
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
+            var js = "let program = 'sap2000'; const frames = [], sizes = {a: ['Steel Double Angle', 4, 2.5, .5, .25, .5], l: ['Steel Angle', 4, 2, .5, .25], p: ['Steel Pipe', 4, 0, 0, .5], b: ['Steel Tube', 4, 2, .5, .25], r: ['Concrete Rectangular', 4, 2]};\n" +
+                Taken("const shapeCache =", "// How far a beam's") + Taken("function earclip(", "function memberAxes(") + """
+                const area = p => Math.abs(p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2), filled = s => s.tris.reduce((t, k) => t + area(k.map(i => s.pts[i])), 0);
+                const a = shapeOf('a'), l = shapeOf('l'), p = shapeOf('p'), b = shapeOf('b'), said = [area(a.pts), filled(a), a.gaps.length, a.tris.length, area(l.pts), Math.round(Math.hypot(...p.inner[3]) * 1e6) / 1e6, area(b.inner), shapeOf('r').inner];
+                program = 'etabs'; shapeCache.clear(); console.log(said.concat(shapeOf('b').inner, shapeOf('b').long.length, shapeOf('a').kind).join(';'));
+                """;
+            // Two legs of 1 x 0.5 and two of 3.5 x 0.25; the angle 2 x 0.5 and 3.5 x 0.25; the pipe's hole 1.5 in radius, the box's 3 x 1.5.
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "2.75;2.75;2;8;1.875;1.5;4.5;;;4;2l", "the shapes: " + said);
+        });
+
+        // CPM_SAP_SHAPES: SAP2000 26.3's own save of a channel, a tee, an angle, a double angle, a pipe and a box (c-sap-shapes.sdb, 2026-12-31). No .sdb is in the repo.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_SHAPES") is { Length: > 0 } shapes)
+            yield return ("views: a SAP2000 double angle is read from the .SDB with its gap, and the file can be saved with an edit", () =>
+            {
+                var m = CsiProMax.ProgramFiles.SdbSave.Open(shapes);
+                var s = m.FrameSections.Single(x => x.Name == "DBLANGLE");
+                Check(s.Shape == "Steel Double Angle" && s.Number("DIS") == 0.0127 && s.Number("B") == 0.2159 && s.Number("TW") == 0.00635, $"{s.Shape} {s.Number("DIS")}");
+                m.LoadPatterns[0].SelfWeight = 0.25;
+                var to = Path.Combine(Path.GetTempPath(), $"cpm-shapes-{Guid.NewGuid():N}.sdb");
+                try
+                {
+                    var r = CsiProMax.ProgramFiles.SdbSave.Save(shapes, m, to);
+                    Check(r.Written, "not saved: " + string.Join("; ", r.Refused));
+                    var back = CsiProMax.ProgramFiles.SdbSave.Open(to);
+                    Check(back.LoadPatterns[0].SelfWeight == 0.25 && back.FrameSections.Single(x => x.Name == "DBLANGLE").Number("DIS") == 0.0127, "the save lost something");
+                }
+                finally { File.Delete(to); }
+            });
     }
 }
