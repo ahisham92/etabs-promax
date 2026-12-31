@@ -180,7 +180,7 @@ static class ExtrasTests
             Check(joint.Rows.Any(r => r[Array.IndexOf(joint.Fields.ToArray(), "UniqueName")] == point.Name && r[Array.IndexOf(joint.Fields.ToArray(), "FZ")] == "-80"), "the joint load is a row named as the Modeler names the joint");
             var tables = (JsonObject)Pack.Build(link, ["Grid Definitions", .. OfflineEtabs.LoadTables], [], [], null, null).Content["tables"]!;
             Check(tables.ContainsKey("Frame Loads - Distributed") && tables.ContainsKey("Joint Loads - Force"), "the Modeler page's pack carries them: " + string.Join(", ", tables.Select(t => t.Key)));
-            foreach (var file in new[] { "src/CsiProMax.Assistant/Panel/Host/ModelView.cs", "src/CsiProMax.Assistant/Field/ModelerCheck.cs" })
+            foreach (var file in new[] { "src/CsiProMax.Assistant/Tools/LiveView.cs", "src/CsiProMax.Assistant/Field/ModelerCheck.cs" })
                 Check(File.ReadAllText(Path.Combine(SourceText.Root(), file)).Contains(".. OfflineEtabs.LoadTables]"), file + " does not give the Modeler page its load tables");
         });
         yield return ("extras: the Viewer and Modeler select joints and supports, open information on a right click, and filter the selection (Ahmed 2026-11-26)", () =>
@@ -228,9 +228,9 @@ static class ExtrasTests
             string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
             // Two elements of one floor and one of another meet at joint 2: 10 and 20 of the first, 60 of the second.
             var js = "const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ''), etgShellCase = 'x', geoGen = 1, program = 'etabs', pointXyz = new Map([['2', [0, 0, 0]]]), meshPts = new Map(), pointAt = new Map(), key = () => '';\n" +
-                "const col = (f, ...n) => { for (const x of n) { const i = f.findIndex(y => norm(y) === norm(x)); if (i >= 0) return i; } return -1; }, caseCol = f => col(f, 'OutputCase'), stepCol = () => -1, stepNumCol = () => -1, caseKey = (t, r, c) => r[c], isShellTable = n => n === 'elementforcesareashells';\n" +
+                "const col = (f, ...n) => { for (const x of n) { const i = f.findIndex(y => norm(y) === norm(x)); if (i >= 0) return i; } return -1; }, caseCol = f => col(f, 'OutputCase'), stepCol = () => -1, stepNumCol = () => -1, caseKey = (t, r, c) => r[c], isShellTable = n => n === 'elementforcesareashells', envRows = t => t;\n" +
                 "const P = {tables: {T: {name: 'Element Forces - Area Shells', fields: ['UniqueName', 'Element', 'Joint', 'OutputCase', 'M11'], rows: [['A', 'A-1', '2', 'Dead', '10'], ['A', 'A-2', '2', 'Dead', '20'], ['B', 'B-1', '2', 'Dead', '60'], ['B', 'B-1', '2', 'Live', '7']]}}}, tablesLike = test => Object.values(P.tables).filter(t => test(norm(t.name)));\n" +
-                "const res = {mode: 'shell', case: 'Dead', comp: 'M11', etrS: {avg: 'None'}}, shellFields = [{name: 'M11', f: 'M11', t: 'T'}], assign = {a: {A: {grp: ['G']}, B: {grp: ['G']}}}; let etrShellGroups = ['All'];\n" +
+                "const runName = (k, n) => String(n), envOf = () => ({part: 'Max'}), res = {mode: 'shell', case: 'Dead', comp: 'M11', etrS: {avg: 'None'}}, shellFields = [{name: 'M11', f: 'M11', t: 'T'}], assign = {a: {A: {grp: ['G']}, B: {grp: ['G']}}}; let etrShellGroups = ['All'];\n" +
                 Taken("function shellSplit() {", "// The corners of every shell element") + Taken("let shellPartsKept", "// Which object, pier, spandrel, joint or story a row") +
                 "const say = d => { const s = shellSplit(), v = s && shellParts(s), dom = s && shellDomain(s); return s ? [['A-1', 'A'], ['A-2', 'A'], ['B-1', 'B']].map(([e, o]) => v.get(dom(e, o) + '\\u0001' + '2')).join() : 'all'; };\n" +
                 "const out = [say()]; res.etrS.avg = 'By Objects'; out.push(say()); res.etrS.avg = 'By Selected Groups'; out.push(say()); etrShellGroups = ['G']; out.push(say()); console.log(out.join(' | '));";
@@ -369,6 +369,19 @@ static class ExtrasTests
                 Check(i > last, "Edit menu: " + item + (i < 0 ? " is missing" : " is out of ETABS's order"));
                 last = i;
             }
+            // ETABS 23.2 Ultimate's Assign menu (pictures of 2026-12-30): Tendon after Link, Tendon Loads after Shell Loads, then Gauge Properties.
+            var asg = Fn("function hmEtabsAssignMenu()"); last = -1;
+            foreach (var item in new[] { "[\"Link\", [", "[\"Tendon\", [it(\"Tendon Properties...\"", "[\"Shell Loads\", [", "[\"Tendon Loads\", [it(\"Tendon Loads...\", \"tLoads\"", "it(\"Tendon Losses...\", \"tLosses\"", "[\"Gauge Properties\", [it(\"Line Gauge Property...\"", "it(\"Quad Gauge Property...\"", "it(\"Assign Objects to Group...\"" })
+            {
+                var i = asg.IndexOf(item, StringComparison.Ordinal);
+                Check(i > last, "Assign menu: " + item + (i < 0 ? " is missing" : " is out of ETABS's order"));
+                last = i;
+            }
+            // A right click while results are drawn opens the program's own diagram or displacements, from its rows only.
+            var rc = Fn("function rightClick(");
+            Check(rc.Contains("return frameDiagramForm(objOf(id))", StringComparison.Ordinal) && rc.Contains("? jointDisplForm(j) : jointInfo(j)", StringComparison.Ordinal) && rc.IndexOf("frameDiagramForm", StringComparison.Ordinal) < rc.IndexOf("return infoWindow(id)", StringComparison.Ordinal), "a right click on a drawn diagram opens the information only");
+            // A slab rebar drawn by clicks lies below the slab top in ETABS as in SAFE: the offset goes as typed, negative.
+            Check(Fn("async function safeDrawClick(").Contains("vertical_offset: +S.rOff.toPrecision(12)", StringComparison.Ordinal), "a drawn slab rebar's offset changes its sign");
             var ec = Fn("function etnCommands()");
             Check(ec.Contains("dialog(\"Engine Commands\"", StringComparison.Ordinal) && html.Contains("e.key.toLowerCase() !== \"e\" || (e.getModifierState && e.getModifierState(\"AltGraph\"))", StringComparison.Ordinal), "no Engine Commands list on Ctrl+Alt+E");
         });
@@ -484,7 +497,7 @@ static class ExtrasTests
                 Check(html.Contains(part), "viewer.html lost " + part);
             // The four ETABS tools that were greyed out are now real (Ahmed 2026-11-26 22:37: "Add please the tools that we don't have").
             foreach (var part in new[] { "[\"reshape\", \"Reshape Object (click an end or corner, then its new place)\", \"d:reshape\"]", "[\"dqsec\", \"Quick Draw Secondary Beams (click in a bay)\", \"d:qsec\"]", "[\"dcirc\", \"Draw Circular Floor (click the centre, then a point on the edge)\", \"d:circ\"]",
-                "[\"sint\", \"Select Using Intersecting Line (drag a line across the objects)\", \"t:iline\"]", "hmRun(\"reshape_object\", {object: r.name, from: r.from, to})", "function lineSelect(p, a, b)", "const circleOutline = (c, r, n)", "[\"Using Intersecting Line\", \"t:iline\"]" })
+                "[\"sint\", \"Select Using Intersecting Line (drag a line across the objects)\", \"t:iline\"]", "return hmRun(\"reshape_object\", {object: r.name", "function lineSelect(p, a, b)", "const circleOutline = (c, r, n)", "[\"Using Intersecting Line\", \"t:iline\"]" })
                 Check(html.Contains(part), "viewer.html lost " + part);
             Check(!html.Contains("(not in CSI ProMax yet)\", \"\", 0, 0, 1]"), "a strip button is still greyed out as not in CSI ProMax");
             // The old corner-only axes must not come back: the triad stands at the global origin when it is in view.
@@ -1054,7 +1067,7 @@ static class ExtrasTests
                 "[\"Select Load Patterns...\", pickPats], 0, [\"Show Named Set...\"", "\"Interactive Database Editing - \" + cur.name", "<button id=\"idUndo\" style=\"min-width:110px\">Undo Last Apply</button><button id=\"idApply\" style=\"min-width:110px\">Apply to Model</button><button id=\"idDone\" style=\"min-width:110px\">Done</button>",
                 "[\"Apply to Model\", cmd.apply", "[\"Done (Close and Return to Model)\", cmd.done, true, null, \"Ctrl+Q\"]", "[\"Send Table to Excel\", cmd.send, true, null, \"Ctrl+E\"]", "[\"Retrieve Table from Excel\", cmd.retrieve, !!cur.excel, null, \"Ctrl+L\"]", "[\"Cancel Table in Excel\", cmd.cancelXl, !!cur.excel]",
                 "\"Can't Undo\"", "[\"Paste Append\", cmd.pasteAppend, true, null, \"Ctrl+J\"]", "[\"Delete Row\", cmd.delRow, true, null, \"Ctrl+U\"]", "[\"Insert Blank Rows\", cmd.insRows, true, null, \"Ctrl+I\"]", "[\"Append Blank Rows\", cmd.appRows, true, null, \"Ctrl+P\"]", "[\"Move Row Up\", cmd.up]", "[\"Replace...\", cmd.replace, true, null, \"Ctrl+R\"]",
-                "[\"Maximize (Toggle)\", cmd.max, true, null, \"Ctrl+M\"]", "[\"Goto Specified Row\", cmd.row, true, null, \"Ctrl+S\"]", "[\"Hide Selected Column\", cmd.hide, true, null, \"Ctrl+N\"]", "[\"Autofit Column\", cmd.autofit]", "[\"Field Description...\", cmd.field, true, null, \"Ctrl+D\"]", "[\"Drop Down List\", () => {}, false, null, \"Ctrl+W\"]",
+                "[\"Maximize (Toggle)\", cmd.max, true, null, \"Ctrl+M\"]", "[\"Goto Specified Row\", cmd.row, true, null, \"Ctrl+S\"]", "[\"Hide Selected Column\", cmd.hide, true, null, \"Ctrl+N\"]", "[\"Autofit Column\", cmd.autofit]", "[\"Field Description...\", cmd.field, true, null, \"Ctrl+D\"]", "[\"Drop Down List\", cmd.drop,",
                 "[\"Overwrite Mode\", cmd.overwrite, true, () => eteIdbOpt.overwrite, \"Insert\"]", "[\"Highlight Table Changes\", cmd.highlight, true, () => eteIdbOpt.highlight, \"Ctrl+H\"]", "[\"Always Display Log After Import\", cmd.log, true, () => eteIdbOpt.log, \"Ctrl+G\"]", "[\"Advanced Import Options...\", cmd.adv, true, null, \"Ctrl+O\"]",
                 "q(d, \".dt b\").textContent = \"Tabular Database Import Options - Interactive Editing\";", "<button data-pg=\"del\">Items Deleted from Database</button>", "Delete from model when model is unlocked", "Do not delete from model",
                 "const j = await hmRun(\"import_tables_file\", args, true);", "hmPost({tool: \"model_tables\", args: {rows: names}})", "function eteIdb() { if (program === \"etabs\" && P) return eteIdbChoose();" })

@@ -277,6 +277,8 @@ $ AREA CURVE DATA
             // Convert Current Mesh to User Mesh: a floor of 6 by 5 in four elements, then the same mesh after the floor is another.
             var r0 = Run(link, "user_mesh", new { action = "import", section = slab, faces = new[] { new[] { new[] { 40.0, 0, 0 }, new[] { 46.0, 0, 0 }, new[] { 46.0, 5, 0 }, new[] { 40.0, 5, 0 } } } })["floor"]!.ToString();
             double[][][] Mesh(double x) => (from i in new[] { 0, 1 } from k in new[] { 0, 1 } let a = x + 3 * i let b = 2.5 * k select new[] { new[] { a, b, 0 }, new[] { a + 3, b, 0 }, new[] { a + 3, b + 2.5, 0 }, new[] { a, b + 2.5, 0 } }).ToArray();
+            // an older line of the menu answered "no current mesh" before the command was reached (found on RS1P.EDB, 2026-12-31)
+            Check(!File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Contains("have no current mesh to convert"), "Convert Current Mesh to User Mesh stops at its old answer");
             Check((int)Run(link, "user_mesh", new { action = "convert", objects = new[] { r0 }, meshes = new[] { Mesh(40) } })["elements"]! == 4, "four elements");
             var own = UserMeshes.Of(link.Model, r0.Split('@')[0], r0.Split('@')[1])!;
             Check(own.Points.Count == 9 && own.Quads.Count == 4, $"nine joints and four quads ({own.Points.Count}, {own.Quads.Count})");

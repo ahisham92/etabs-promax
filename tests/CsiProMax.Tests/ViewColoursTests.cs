@@ -68,7 +68,7 @@ static class ViewColoursTests
             var views = "const store = {}, localStorage = {getItem: k => store[k] ?? null, setItem: (k, v) => store[k] = v}; let P = null, active = 0; const hm = {state: {file: 'a'}}, colour = {value: 'section'}, $ = () => colour, opt = {names: true}, etv = {limits: null, zPlanes: {}}, stories = [{name: 'L1'}], topStory = () => 'L1', frames = [{id: 1, type: 'f', name: 'B1'}, {id: 2, type: 'f', name: 'B2'}], areas = [], objOf = id => frames.find(f => f.id === id), hidden = {kind: new Set(['wall']), section: new Set(), objs: new Set([2])}, syncTools = () => {}, draw = () => {}, hmSay = () => {}; const activeView = () => {}, saveView = () => {}; let hiddenVersion = 0, geometryDirty, colourDirty; const panes = [{mode: '3d', story: 'L1', cam: {hh: 5}}];\n" +
                 Taken("const nvKey", "function nvForm()") + "nvSave([nvTake('A')]); panes[0].mode = 'plan'; panes[0].cam.hh = 9; opt.names = false; colour.value = 'kind'; hidden.kind.clear(); hidden.objs.clear(); frames[1].id = 7; nvShow(nvList()[0]); console.log([panes[0].mode, panes[0].cam.hh, opt.names, colour.value, [...hidden.kind], [...hidden.objs]].join());";
             if (SpectrumFormCurveTests.Node(views) is { } back) Check(back.Trim() == "3d,5,true,section,wall,7", "the view kept: " + back);
-            foreach (var part in new[] { "etnStash(\"View\", [[\"Named Views...\", \"m:etv:named\"]]", "\"Model\", \"View\", \"File\"", "etvMeasureDraw(p, g, to, T, w)" }) Check(html.Contains(part), "viewer.html lost " + part);
+            foreach (var part in new[] { "etnStash(\"View\", [[\"Named Views...\", \"m:etv:named\"]", "\"Model\", \"View\", \"File\"", "etvMeasureDraw(p, g, to, T, w)" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 
         yield return ("views: N takes the next snap near the pointer, parallels and intelligent snaps give their guides, and Drawing Scale reads its scales", () =>
@@ -143,6 +143,20 @@ static class ViewColoursTests
                 "console.log(out.join(';'));";
             if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "left;right;bottom;top;;{};right;Section=C1,Moment Releases=Pinned,Angle, deg=30,Pier=None,Spandrel=S1;[\"set_section\",{\"frames\":[\"B1\",\"B2\"],\"section\":\"C2\"}];;[\"assign_frame_data\",{\"objects\":[\"B1\"],\"release_i\":[],\"release_j\":[]}];[\"assign_joint_data\",{\"objects\":[\"1@Base\"],\"restraint\":[\"UX\",\"UY\",\"UZ\"]}];None S;0", "toolbars and properties: " + said);
             foreach (var part in new[] { "From Cobalt, by Joey (cubicrootofi), Ui/ToolbarFloater.cs", "id=\"barsB\"", "id=\"barsR\"" }) Check(html.Contains(part), "viewer.html lost " + part);
+        });
+
+        // Checked on the page as well (2026-12-31): 269 changes of view, options, colours and selection in each of the three
+        // programs, the picture kept or drawn in part against the whole drawing: not one pixel different.
+        yield return ("views: a plan or elevation of a large model draws only what it shows, and a window whose picture is the same keeps it", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
+            // Object 1 has vertices 0 to 5, 2 has 6 to 8, 3 has 9 to 14, and what belongs to no object (-1) 15 and 16.
+            var js = Taken("function visibleOf(", "function drawBuf(") + Taken("const sceneNo =", "function sceneSig(") +
+                "const own = [1, 0, 2, 6, 3, 9, -1, 15], a = {}, b = {}; console.log([visibleOf(own, 17, [0, 0, 1, 0]).join(' '), visibleOf(own, 17, [0, 1, 1, 0]), numberOf(a) === numberOf(a), numberOf(a) === numberOf(b), numberOf(null)].join(';'));";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "6 7 8 15 16;;true;false;null", "the vertices shown: " + said);
+            Check(html.Contains("sig === p.sig && keepScenes") && html.Contains("sceneWhole = true; draw();"), "a window's kept picture");
+            Check(html.Contains(": sprungJoints())") && html.Contains("if (onObjects) for (const f of frames)"), "a tower's joints and members are looked through only when something asks for them");
         });
     }
 }

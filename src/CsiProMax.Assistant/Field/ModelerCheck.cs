@@ -865,6 +865,36 @@ public static class ModelerCheck
           const j = await hmRun("edit_towers", {action: "disallow", tower: "T1", combine: false}, true), now = stories.map(s => s.name).join();
           return said === "T2: Story4,Story3,Story2,Story1,Base" && open && both === "T1,T2" && !seen && j.ok && now === was && frames.length + areas.length === count && !items() ? {ok: "T1 and T2, and back"} : {fail: JSON.stringify({said, open, both, seen, error: j.error, was, now})};
         });
+        // A form opened while the definitions are being read again keeps the model's units (2026-12-31: Move and Replicate said m in an inch model).
+        await step("Units of a form opened right after a change", async () => {
+          const defs = hm.defs, units = P.manifest.units;
+          try {
+            hm.defs = null; P.manifest.units = {force: "LB", length: "IN", temperature: "F"};
+            const u = hmU(); act("m:ete:move"); await wait(100);
+            const forms = document.querySelectorAll(".dlg"), text = forms.length ? forms[forms.length - 1].textContent : ""; closeDialogs();
+            return u.l === "in" && u.f === "lb" && / in/.test(text) && !/ m\b/.test(text) ? {ok: "lb and in"} : {fail: `${u.f}, ${u.l}: ${text.slice(0, 120)}`};
+          } finally { hm.defs = defs; P.manifest.units = units; }
+        });
+        // The template forms' Add P/T and Special Moment Beams (checklist 4.17, 2026-12-31): both open their form and hand the build what is picked.
+        await step("Flat Slab's P/T Data and Steel Deck's Specify Type", async () => {
+          if (program !== "etabs") return {ok: "not ETABS"};
+          const last = () => { const l = document.querySelectorAll(".dlg"); return l[l.length - 1]; }, press = (d, t) => [...d.querySelectorAll("button")].find(b => b.textContent.trim() === t).click();
+          const open = kind => { nmTemplateForm(null, {init: {units: "us"}, kind, u: nmU.us, grids: {x: [], y: []}, stories: []}); return last(); };
+          let f = open("flat_slab"); const pt = f.querySelector("#tPT");
+          if (!pt || !pt.disabled) { closeDialogs(); return {fail: "P/T Data ... is not greyed before Add P/T"}; }
+          f.querySelector('[data-k="add_pt"]').click(); pt.click(); await wait(50);
+          let d = last(); if (d === f || !/Tendon Parameters/.test(d.textContent)) { closeDialogs(); return {fail: "P/T Data ... opened nothing"}; }
+          d.querySelector('[data-k="pt_b_spacing"]').value = "5"; press(d, "OK"); await wait(50); if (last() !== f) { closeDialogs(); return {fail: "P/T Data stays open after OK"}; }
+          const slab = {add_pt: true}; nmEtabsQuick(f, slab, "us", 0.0254); closeDialogs();
+          if (Math.abs(slab.pt_b_spacing - 1.524) > 1e-9) return {fail: "the spacing of 5 ft became " + slab.pt_b_spacing + " m"};
+          f = open("steel_deck"); f.querySelector('[data-k="special_moment_beams"]').click();
+          const none = nmEtabsQuick(f, {special_moment_beams: true}, "us", 0.0254);
+          f.querySelector("#tSpec").click(); await wait(100); d = last();
+          if (d === f || !d.querySelector("[name=cT]")) { closeDialogs(); return {fail: "Specify Type... opened nothing"}; }
+          d.querySelector("[name=cT][value=rbs]").click(); d.querySelector("[name=cR][value=abs]").click(); press(d, "OK"); await wait(50); if (last() !== f) { closeDialogs(); return {fail: "Specify Type stays open after OK"}; }
+          const deck = {special_moment_beams: true}, no = nmEtabsQuick(f, deck, "us", 0.0254), row = deck.moment_beam_type || {}; closeDialogs();
+          return none && !no && row.Type === "Reduced Beam Section" && row.x1 === "0.127" ? {ok: "tendons and beam type reach the build"} : {fail: JSON.stringify({none, no, row})};
+        });
         // The Design and Tools menus item by item in the program's words and order (field/reference-forms/etabs/Design, /Tools),
         // and a preference set in the form reaching the program's table and its .e2k line.
         await step("Design and Tools menus, as the program has them (23.2 pictures)", async () => {
@@ -1079,7 +1109,7 @@ public static class ModelerCheck
             // The program (23.2) greys the composite beam, composite column and steel joist items while the model has no such member (the Design submenus pictured 2026-12-30 and 31); the check's has none.
             if (offNow(it.act) && program === "etabs" && /:(composite|composite_column|joist)$/.test(it.act)) return {ok: "greyed out until the model has a member of that design, as the program greys it"};
             // The program (23.2) greys the tendon, slab rebar, slab panel and strip items until such an object is selected (Edit/Edit Tendons submenu, 2026-12-30); the check's model has none.
-            if (offNow(it.act) && /^m:etl:/.test(it.act)) return {ok: "greyed out until a tendon, strip, slab rebar or support line is selected, as the program greys it"};
+            if (offNow(it.act) && /^m:(etl:|eta:(t(Props|Loads|Losses)|g(Line|Axes|Quad))$)/.test(it.act)) return {ok: "greyed out until a tendon, strip, slab rebar, support line or gauge is selected, as the program greys it"};
             // SAP2000 greys three of its Named Sets until there are results (Define/named-sets-menu, 2026-12-31).
             if (offNow(it.act) && program === "sap2000" && /dt:Named Sets - (Pushover|Response Spectrum|Plot Function)/.test(it.act)) return {ok: "greyed out until there are results, as the program greys it"};
             // Create Video waits for joint displacements to film: greyed without results, and with some its form opens (2026-12-31).
@@ -1131,21 +1161,20 @@ public static class ModelerCheck
         Directory.CreateDirectory(files);
         var link = new OfflineEtabs(Scratch());
         var gate = new object();
+        var view = new LiveView();
         var endpoint = new McpEndpoint("CSI ProMax Modeler check", "1", () => "", _ => [], (_, _, _, _) => throw new InvalidOperationException("no tools here"));
         using var server = new McpHttpServer(endpoint);
         server.ViewHandler = (path, query) =>
         {
             lock (gate)
             {
-                var content = Pack.Build(link, ModelerTables, [], [], null, null).Content;
                 switch (path)
                 {
                     case "":
-                        var html = Pack.LiveViewerHtml(content, link.Revision, chat).Replace("</body>", "<script>" + PageScript(chat, files) + "</script></body>", StringComparison.Ordinal);
+                        var html = view.Page(link, chat).Replace("</body>", "<script>" + PageScript(chat, files) + "</script></body>", StringComparison.Ordinal);
                         return (Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8");
                     case "model":
-                        if (query == "rev=" + link.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture)) return ([], "application/json");
-                        return (Encoding.UTF8.GetBytes(new JsonObject { ["rev"] = link.Revision, ["pack"] = content }.ToJsonString()), "application/json");
+                        return (view.Answer(link, query), "application/json");
                     case "check-file":
                         // Only a file the check itself wrote in its own folder: the page reads back its workbook.
                         var asked = Uri.UnescapeDataString(query.StartsWith("name=", StringComparison.Ordinal) ? query[5..] : "");

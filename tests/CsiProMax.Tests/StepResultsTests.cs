@@ -37,6 +37,19 @@ static class StepResultsTests
             console.log([go("Dead", 1), go("Live", 1), go("ENV", 1), go("Modal · Mode 2", 1), go("Modal · Mode 1", -1), go("Dead", -1)].join("|"));
             """, "Live|Dead|ADD|Modal · Mode 12|Modal · Mode 12|Live"));
 
+        // The Engine's names are label@story, a run's rows hold the program's own: known by place, also where the units differ (2026-12-31).
+        yield return ("results of a run: its joints, frames and areas are found on the Engine's model by their place", () => Same("""
+            const chunk = a => { const o = []; for (let i = 0; i < a.length; i += 3) o.push(a.slice(i, i + 3)); return o; };
+            const P = {engine: true, manifest: {units: {length: "mm"}}}, points = [["1@Base", 0, 0, 0], ["1@S1", 0, 0, 3000], ["2@S1", 4000, 0, 3000], ["3@S1", 4000, 4000, 3000]];
+            const frames = [{name: "C1@S1", a: [0, 0, 0], b: [0, 0, 3000]}, {name: "B1@S1", a: [0, 0, 3000], b: [4000, 0, 3000]}, {name: "B2@S1", a: [0, 0, 3000], b: [4000, 0, 3000]}];
+            const areas = [{name: "F1@S1", pts: [[0, 0, 3000], [4000, 0, 3000], [4000, 4000, 3000]]}];
+            const engine = {res: {manifest: {units: {length: "m"}}, model: {points: [["J0", 0, 0, 0], ["J1", 0, 0, 3], ["J2", 4, 0, 3], ["J9", 9, 9, 9]],
+              frames: [["B2", "beam", "", "", 0, 0, 3, 4, 0, 3], ["C1", "column", "", "", 0, 0, 3, 0, 0, 0], ["B1", "beam", "", "", 0, 0, 3, 4, 0, 3]], areas: [{n: "77", c: [4, 0, 3, 4, 4, 3, 0, 0, 3]}]}}};
+            """ + "\n" + Cut(html, "let runNames =", "// A joint row's name on this model") + """
+            readRunNames(); const f = n => runName("f", n);
+            console.log([runName("p", "J0"), runName("p", "J2"), runName("p", "J9"), f("C1"), f("B1"), f("B2"), runName("a", "77")].join());
+            """, "1@Base,2@S1,J9,C1@S1,B1@S1,B2@S1,F1@S1"));
+
         // ETABS's own form (its picture of 2026-12-24): only the element cut all the way through counts, left is left of start to end.
         yield return ("section cut: the elements cut through, each side with its own joints, moments about the place given, 1 and 2 turned", () => Same(
             "const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], sub = (a, b) => a.map((x, i) => x - b[i]), mul = (a, k) => a.map(x => x * k), len = a => Math.hypot(...a), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];\n" +
