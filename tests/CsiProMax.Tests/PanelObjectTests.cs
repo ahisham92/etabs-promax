@@ -410,6 +410,24 @@ static class PanelObjectTests
                     }
                     finally { File.Delete(output); }
                 });
+            var strips = Path.Combine(ultimate, "..", "design-more", "strips.EDB");
+            if (File.Exists(strips))
+                yield return ("panel objects: a column copied in a file with design overwrites and no analysis is written, with none of its own", () =>
+                {
+                    var output = Temp();
+                    try
+                    {
+                        var link = new OfflineEtabs();
+                        link.Replace(ProgramModelOpen.ReadItself(strips)!.Model, "");
+                        var column = link.Model.LineAssigns.First(a => a.Story == "L1" && link.Model.Line(a.Label)?.Kind == LineKind.Column && a.Section == "COL400");
+                        var count = link.Model.LineAssigns.Count;
+                        Run(link, "replicate_objects", $$"""{"objects":["{{column.Label}}@L1"],"mode":"linear","dx":0,"dy":20000,"number":1}""");
+                        var r = EdbSave.Save(strips, link.Model, output);
+                        Check(r.Written, string.Join("; ", r.Refused));
+                        Check(EdbSave.Open(output).LineAssigns.Count == count + 1, "the column is not there");
+                    }
+                    finally { File.Delete(output); }
+                });
             var made = Path.Combine(ultimate, "cg");
             if (File.Exists(Path.Combine(made, "CG-composite.EDB")))
                 yield return ("panel objects: composite design groups, group All's too, are ETABS's own numbers in the file and its own words in the text", () =>

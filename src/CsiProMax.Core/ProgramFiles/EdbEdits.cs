@@ -467,7 +467,8 @@ public sealed partial class EdbEdits
         var mesh = g[FAutoMesh].Items![11].Items?.ElementAtOrDefault(3)?.Items;
         // A column copied from a model with no meshed record (29 of series 2, on 10-unlocked): ETABS's own new column kept
         // the auto mesh record of the column it is like, unchanged.
-        if (mesh is null && g[FAutoMesh].Items![11].Items is null or { Count: < 4 }) { frames.Add(frame); Changed(); return name; }
+        // So does one whose place for it is empty: a file with design overwrites and no analysis (strips.EDB, 2026-12-31).
+        if (mesh is null) { frames.Add(frame); Changed(); return name; }
         if (mesh is not { Count: > 94 }) throw NoTemplate("a column's auto mesh record");
         // 31.75 mm in the file's length unit: the auto mesh record's field 8 holds 76.2 mm (3 in) in every model seen, 76.2
         // in a millimetre file and 0.0762 in Ahmed's run copy, in metres (R02, 2026-12-05).
