@@ -58,15 +58,18 @@ static class DesignOverwriteTextTests
         {
             const string beams = "Composite Beam Design Overwrites - AISC 360-16";
             var m = Small();
+            foreach (var shown in new[] { false, true })
+            {
             m.LineAssigns[0].Tables = new() { [beams] = [new() { ["DeckLeftWidthCond"] = "User Defined", ["DeckWidthLeft"] = "900" }] };
             var link = System.Reflection.DispatchProxy.Create<ICsiLink, FrameStandInTests.StuckOn>();
             var stuck = (FrameStandInTests.StuckOn)(object)link;
             stuck.Table = "none"; stuck.Names = [new TableName(beams, beams, false)];
-            var api = new OverwriteTable();
+            var api = new OverwriteTable { DisplayAlone = shown };
             stuck.Api = api;
             var report = EtabsDesignAtRun.PutInto(link, m);
             Check(report.Count == 1 && !report[0].Contains("did not take"), string.Join(" | ", report));
             Check(string.Join(" ", api.Rows.Select(r => string.Join(",", r))) == "6,0,Program Determined,0 7,0.8,User Defined,900", string.Join(" ", api.Rows.Select(r => string.Join(",", r))));
+            }
         });
 
         yield return ("engine run: the design values an .EDB has no place for go into the program as rows of its own tables, each checked as it is read back", () =>
@@ -248,10 +251,18 @@ public sealed class OverwriteTable
     public int GetAllFieldsInTable(string key, ref int version, ref int n, ref string[] keys, ref string[] names, ref string[] about, ref string[] units, ref bool[] importable)
     { keys = names = about = Fields; units = [.. Fields.Select(_ => "")]; importable = [.. Fields.Select(_ => true)]; n = Fields.Length; return 0; }
     public int GetTableForEditingArray(string key, string group, ref int version, ref string[] fields, ref int records, ref string[] data)
+    {
+        // A table opened with no rows is given again as it was opened, until its editing is cancelled.
+        opened ??= group == "All" && !DisplayAlone ? Rows : [];
+        fields = Fields; records = opened.Count; data = [.. opened.SelectMany(r => r)]; return 0;
+    }
+    public bool DisplayAlone;
+    List<string[]>? opened;
+    public int GetTableForDisplayArray(string key, ref string[] ask, string group, ref int version, ref string[] fields, ref int records, ref string[] data)
     { fields = Fields; records = group == "All" ? Rows.Count : 0; data = group == "All" ? [.. Rows.SelectMany(r => r)] : []; return 0; }
     public int SetTableForEditingArray(string key, ref int version, ref string[] fields, int records, ref string[] data)
     { staged = fields.SequenceEqual(Fields) ? [.. data.Chunk(Fields.Length)] : []; return 0; }
     public int ApplyEditedTables(bool fill, ref int fatal, ref int errors, ref int warnings, ref int info, ref string log)
-    { if (staged.Count == 0) { errors = 17; log = "Record: 1"; return 0; } Rows = staged; return 0; }
-    public int CancelTableEditing() { staged = []; return 0; }
+    { if (staged.Count == 0) { errors = 17; log = "Record: 1"; return 0; } Rows = staged; opened = null; return 0; }
+    public int CancelTableEditing() { staged = []; opened = null; return 0; }
 }
