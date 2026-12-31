@@ -148,6 +148,14 @@ static class EngineLookTests
             foreach (var kind in new[] { "slab_rebar", "slab_panel", "support_line", "line_gauge", "quad_gauge" }) Check(page.Contains(kind), kind);
             foreach (var f in new[] { "function etgOverGrid(", "async function overObjectInfo(", "function sapInfoForm(", "async function sapJointInfo(", "const openingInfo = " }) Check(page.Contains(f), f + " is not there");
         });
+        // ETABS's Deck tab (WF, WG and WI, 2026-12-31): b-eff is typed, and Deck Width stays grey whatever else is picked.
+        yield return ("composite beam overwrites: b-eff each side is typed in the form, and Deck Width is grey as in ETABS", () =>
+        {
+            Check(page.Contains("add(3, `BEff${side}`, `b-eff ${w}`, {start: \"0\", off: g => user(g(`BEff${side}Cond`))});"), "b-eff is not typed");
+            Check(page.Contains("add(3, `DeckWidth${side}`, `Deck Width ${w}`, {start: \"0\", off: () => true});"), "Deck Width can be typed");
+            var fields = AssignTables.Tables["Composite Beam Design Overwrites - AISC 360-22"].Fields.Select(f => f.Key).ToList();
+            foreach (var key in new[] { "BEffLeftCond", "BEffLeft", "BEffRightCond", "BEffRight" }) Check(fields.Contains(key), key + " is not among the table's items");
+        });
         // 4 ft became 13.12 m: the length was divided where it is multiplied (found 2026-12-31, in every SAP2000 form that changes units).
         yield return ("sap2000 forms: a length and a stress change units the right way round", () =>
             Check(page.Contains("toModel(b, v / Math.pow(uForce[a.f] || 1, fp) / Math.pow(uLen[a.l] || 1, lp), fp, -lp)"), "sapConv is not as proven"));
