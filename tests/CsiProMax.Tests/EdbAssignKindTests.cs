@@ -111,6 +111,36 @@ static class EdbAssignKindTests
             }
             finally { File.Delete(output); }
         });
+        yield return ("EDB save (AS1): a wall's restraints on its edges and a rigid zone factor with automatic lengths are written and read back", () =>
+        {
+            if (!File.Exists(Of("AS1a"))) return;
+            static List<List<string>> Wall(CsiProMax.Model.StructuralModel m, string label) => m.AreaAssigns.Find(x => x.Label == label && x.Story == "Story1")!.Extra;
+            static List<List<string>> Beam(CsiProMax.Model.StructuralModel m) => m.LineAssigns.Find(x => x.Label == "B29" && x.Story == "Story1")!.Extra;
+            static string? Said(List<List<string>> words, string key) => words.Select(l => l.IndexOf(key) is >= 0 and var i ? l[i + 1].Trim('"') : null).FirstOrDefault(x => x is not null);
+            static void Put(List<List<string>> words, string key, string value) { foreach (var l in words) if (l.IndexOf(key) is >= 0 and var i) l[i + 1] = $"\"{value}\""; }
+            var path = Of("AS1a");
+            Check(Said(Wall(EdbSave.Open(path), "W3"), "ADDRESTRAINT") == "No" && Said(Wall(EdbSave.Open(path), "W7"), "ADDRESTRAINT") == "Yes", "AS1a's own walls are read otherwise");
+            foreach (var zone in new[] { "0.3", null })
+            {
+                var target = EdbSave.Open(path);
+                Put(Wall(target, "W3"), "ADDRESTRAINT", zone is null ? "No" : "Yes");
+                Put(Wall(target, "W7"), "ADDRESTRAINT", zone is null ? "Yes" : "No");
+                var beam = Beam(target);
+                foreach (var key in new[] { "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE" })
+                    foreach (var l in beam) if (l.IndexOf(key) is >= 0 and var i) l.RemoveRange(i, 2);
+                beam.RemoveAll(l => l.Count == 0);
+                if (zone is not null) beam.Add(["RIGIDZONE", zone]);
+                var output = Path.Combine(Path.GetTempPath(), $"cpm-edges-{Guid.NewGuid():N}.EDB");
+                var result = EdbSave.Save(path, target, output);
+                Check(result.Written, "not written:\n  " + string.Join("\n  ", result.Refused));
+                var back = EdbSave.Open(output);
+                Check(Said(Wall(back, "W3"), "ADDRESTRAINT") == (zone is null ? "No" : "Yes") && Said(Wall(back, "W7"), "ADDRESTRAINT") == (zone is null ? "Yes" : "No"), "the walls' restraints are not as given");
+                Check(Said(Beam(back), "RIGIDZONE") == zone && Said(Beam(back), "LENGTHOFFI") is null, $"B29's rigid zone is {Said(Beam(back), "RIGIDZONE")}, not {zone}");
+                if (path != Of("AS1a")) File.Delete(path);
+                path = output;
+            }
+            File.Delete(path);
+        });
     }
 
     static List<Value> Objects(string path) => ProgramModel.Open(ProgramFile.Read(path)).Section(4).Items![2].Items!;

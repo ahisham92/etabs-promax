@@ -248,9 +248,9 @@ public static partial class EdbSave
     /// <summary>An area's mesh, insertion point, creep ratio and spandrel label, where its words differ from the file's.</summary>
     static void AreaWordSteps(string label, string unique, bool wall, List<List<string>> was, List<List<string>> now, Action<string, Action<EdbEdits>> Do, Action<string, Action<EdbEdits>> Late, Action<string> No, bool rigidMesh = false)
     {
-        // A wall's is always Yes in the file. A floor of ours that does not say is as the file has it.
-        if (!wall && Text(now, "ADDRESTRAINT") is { } edge && SaysYes(edge) != SaysYes(Text(was, "ADDRESTRAINT")))
-            Do($"{label}: restraints added on its edges {(SaysYes(edge) ? "Yes" : "No")}", e => e.SetFloorEdgeRestraints(unique, SaysYes(edge)));
+        // An area of ours that does not say is as the file has it.
+        if (Text(now, "ADDRESTRAINT") is { } edge && SaysYes(edge) != SaysYes(Text(was, "ADDRESTRAINT")))
+            Do($"{label}: restraints added on its edges {(SaysYes(edge) ? "Yes" : "No")}", e => { if (wall) e.SetWallEdgeRestraints(unique, SaysYes(edge)); else e.SetFloorEdgeRestraints(unique, SaysYes(edge)); });
         if (!rigidMesh && Words(was, AreaMeshWords) != Words(now, AreaMeshWords))
         {
             var type = Text(now, "OBJMESHTYPE");

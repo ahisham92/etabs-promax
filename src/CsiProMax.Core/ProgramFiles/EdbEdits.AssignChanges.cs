@@ -70,6 +70,8 @@ public sealed partial class EdbEdits
     public string OwnMesh(string frame)
     {
         if (FindFrame(frame).Items![FAt(FAutoMesh)] is { Items.Count: > 6 } mesh && Is(mesh, "S_FrameAutoMesh", 1) && mesh.Items[4].Number != 0) { mesh.Items[4].Number = 0; Changed(); }
+        // Nor the rigid zone factor that one has with its automatic lengths: the Engine's own is written after it.
+        if (FindFrame(frame).Field("AutoOffset") is { Number: 1 }) SetAutomaticRigidZone(frame, 0);
         return frame;
     }
 
@@ -156,7 +158,18 @@ public sealed partial class EdbEdits
         shell.Items[SEdgeRestraints].Number = on ? 1 : 0;
         Changed();
     }
-    const int SEdgeRestraints = 52;
+    const int SEdgeRestraints = 52, SWallEdgeRestraints = 51;
+
+    /// <summary>A wall's Add Restraints on Edge if Corners have Restraints: the byte before the floors' (AS1a's W3 has 0 and says No; the
+    /// other walls of our files have 1).</summary>
+    public void SetWallEdgeRestraints(string area, bool on)
+    {
+        var shell = FindArea(area);
+        if (IsSafe20 || IsSafe227 || shell.Format < 28 || shell.Items![SWallEdgeRestraints].Kind != Kind.Byte) throw NoTemplate("a wall's added edge restraints");
+        shell.Items[SWallEdgeRestraints].Number = on ? 1 : 0;
+        NotProven($"restraints added on the edges of wall {area}");
+        Changed();
+    }
 
     /// <summary>A floor's fields for its mesh. A slab of SAFE's holds -2 in the wall mesh field whatever its own option is (RC-PN,
     /// Model-A), and is read as automatic by it; given an option of its own the field goes to 0, as ETABS's floors have it, so the
