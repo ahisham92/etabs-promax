@@ -2926,6 +2926,14 @@ public sealed partial class SdbEdits
         else throw Refused($"combination {name} with {field} {value}");
     }
 
+    /// <summary>A code combination, made by the program, has its own name a second time in its record (DSTL1, DCON1, DALM1, DCLD1 and QR1_DCONS1 in SAP2000 26.3's
+    /// saves, 2026-12-31); one of the user's has nothing there.</summary>
+    internal void SetCombinationMade(string name)
+    {
+        Unlocked();
+        if (List("Combinations").Find(x => x.Field("Name")?.Text == name) is { } c && c.Items![3].Kind == Kind.Text) SetText(c.Items[3], name);
+    }
+
     /// <summary>Deletes a combination no other combination uses, as RespCombo.Delete does (x031: COMB1, the only one, leaves
     /// no list). Only the last combination is deleted, while combinations that use combinations would move.</summary>
     public void DeleteCombination(string name)

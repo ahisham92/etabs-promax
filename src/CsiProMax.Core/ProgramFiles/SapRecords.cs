@@ -322,6 +322,10 @@ public sealed partial class SdbEdits
             Fill(data.Field("Groups")!, [.. r.Groups.Select(g => Whole(PlaceOf(groups, g, "group")))]);
             Fill(data.Field("CasesAndCombos")!, [.. r.Combos.Select(c => Record("S_CaseAndCombos", null, Whole(PlaceOf(combos, c, "combination"), "Combo"), Whole(1), Whole(at)))]);
             made.Add(q);
+            // SAP2000's own form marks each combination a request takes as one of the shell design's strength ones: -1 and 1 at the end of its record, as each frame design
+            // has its pair (ULT and QR1_DCONS1 of R1-auto.sdb, 2026-12-31).
+            foreach (var c in r.Combos)
+                if (combos.Find(x => x.Field("Name")?.Text == c)?.Items is { Count: > 29 } items && items[29] is { Kind: Kind.Raw, Bytes.Length: 8 } use) use.Bytes = [255, 255, 255, 255, 1, 0, 0, 0];
         }
         Fill(holder, made);
     }

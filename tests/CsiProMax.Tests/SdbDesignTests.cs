@@ -414,6 +414,27 @@ static class SdbDesignTests
                 }
                 finally { Directory.Delete(folder, true); }
             });
+        // CPM_SAP_AUTOCOMBOS = the folder of R1-note.sdb and R1-auto.sdb (r1-saves.zip): SAP2000 26.3 before and after a request's Create Automatic Design Load Combination Data.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_AUTOCOMBOS") is { Length: > 0 } autoFolder)
+            yield return ("sdb design requests: the automatic combination of a request is written as SAP2000 saved it (real files)", () =>
+            {
+                string note = Path.Combine(autoFolder, "R1-note.sdb"), auto = Path.Combine(autoFolder, "R1-auto.sdb"), made = Path.Combine(Path.GetTempPath(), "cpm-" + Guid.NewGuid().ToString("N") + ".sdb");
+                try
+                {
+                    var (t, want) = (Rows(note), Rows(auto));
+                    foreach (var table in new[] { "COMBINATION DEFINITIONS", "AREA DESIGN REQUESTS" }) t[table] = want[table];
+                    var saved = SdbSave.Save(note, t, made);
+                    That(saved.Written && !File.Exists(SapKept.FileFor(made)), string.Join("; ", saved.Refused.Concat(saved.Edits)));
+                    static string Whole(Value v, string at) => v.Name == "Guid" || v.Name == "GUID" ? "" : $"\n{at} {v.Kind} {v.Number} {Convert.ToHexString(v.Bytes ?? [])}{string.Concat((v.Items ?? []).Select((x, i) => Whole(x, at + "." + (x.Name ?? i.ToString()))))}";
+                    static string[] Lines(string f, string field) => Whole(ProgramModel.ReadOnly(ProgramFile.Read(File.ReadAllBytes(f))).Section(1).Field(field)!, field).Split('\n');
+                    foreach (var field in new[] { "Combinations", "ConcreteShellACI" })
+                    {
+                        var (a, b) = (Lines(made, field), Lines(auto, field));
+                        That(a.SequenceEqual(b), field + ": " + string.Join(" / ", a.Except(b).Take(8)) + " instead of " + string.Join(" / ", b.Except(a).Take(8)));
+                    }
+                }
+                finally { File.Delete(made); }
+            });
         // SAP2000's Chinese 2010 concrete has one word for the column design procedure (its exports of 2026-12-31): shown as SAP2000 shows it, with nothing to keep or to send.
         yield return ("sdb design: a choice of one word is shown and neither kept nor sent", () =>
         {
