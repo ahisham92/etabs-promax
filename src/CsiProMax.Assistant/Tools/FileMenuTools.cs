@@ -375,7 +375,8 @@ public static class FileMenuTools
         if (access)
         {
             byte[] made;
-            try { made = JetFile.Write(ToAccess(tables), accdb); } catch (InvalidDataException x) { throw new ToolInputException(x.Message); }
+            // SAP2000's own .mdb is in the newer Access form too, whatever its name ends with (its export of 2026-12-31).
+            try { made = JetFile.Write(ToAccess(tables, o.Model.Target), accdb || o.Model.Target == "sap2000"); } catch (InvalidDataException x) { throw new ToolInputException(x.Message); }
             Write(path, p => File.WriteAllBytes(p, made));
         }
         else Write(path, p => File.WriteAllText(p, xml ? Xml(o.Model.Title, tables) : Text(Path.GetFileName(path), s2k ? tables.Select(x => x with { Name = x.Name.ToUpperInvariant() }) : tables), new UTF8Encoding(false)));
@@ -417,13 +418,20 @@ public static class FileMenuTools
         CsiTableText.Document("File " + title, tables.Select(t => CsiTableText.Table(t.Name,
             t.Rows.Select(row => (IReadOnlyList<(string Key, string Value)>)t.Fields.Select((f, i) => (f, i < row.Count ? row[i] : "")).Where(p => p.Item2.Length > 0).ToList()))));
 
-    /// <summary>The tables for an Access database: a field of numbers is one of doubles, every other is text.</summary>
-    public static List<JetTable> ToAccess(IEnumerable<ModelTable> tables) => tables.Where(t => t.Fields.Count > 0).Select(t =>
+    /// <summary>The tables for an Access database: each field is of the kind the program's own export gives it (<see cref="AccessFields"/>); one it
+    /// does not know is a double where it holds numbers with a unit, else text. A value that is no number keeps its field as text.</summary>
+    public static List<JetTable> ToAccess(IEnumerable<ModelTable> tables, string? program = null) => tables.Where(t => t.Fields.Count > 0).Select(t =>
     {
         double? N(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
-        var numbers = t.Fields.Select((_, i) => TableTools.Numeric(t, i) && t.Rows.All(r => i >= r.Count || r[i].Length == 0 || N(r[i]) is not null)).ToArray();
-        return new JetTable(t.Name, t.Fields.Select((f, i) => new JetColumn(f, numbers[i] ? JetType.Double : JetType.Text)).ToList(),
-            t.Rows.Select(r => t.Fields.Select((_, i) => i >= r.Count || r[i].Length == 0 ? null : numbers[i] ? (object?)N(r[i]) : r[i]).ToArray()).ToList());
+        var kinds = t.Fields.Select((f, i) =>
+        {
+            var kind = AccessFields.Of(program, t.Name, f) ?? (TableTools.Numeric(t, i) ? JetType.Double : JetType.Text);
+            var values = t.Rows.Where(r => i < r.Count && r[i].Length > 0).Select(r => N(r[i]));
+            if (kind == JetType.Long && !values.All(v => v is { } d && d == Math.Floor(d) && Math.Abs(d) <= int.MaxValue)) kind = JetType.Double;
+            return kind == JetType.Double && values.Any(v => v is null) ? JetType.Text : kind;
+        }).ToArray();
+        return new JetTable(AccessFields.Name(program, t.Name), t.Fields.Select((f, i) => new JetColumn(f, kinds[i])).ToList(),
+            t.Rows.Select(r => t.Fields.Select((_, i) => i >= r.Count || r[i].Length == 0 ? null : kinds[i] == JetType.Long ? (object?)(int)N(r[i])!.Value : kinds[i] == JetType.Double ? N(r[i]) : r[i]).ToArray()).ToList());
     }).ToList();
 
     /// <summary>An Access database's tables as the Engine's import takes them: every value as text, the numbers in full.</summary>

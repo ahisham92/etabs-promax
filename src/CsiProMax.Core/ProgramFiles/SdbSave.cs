@@ -1710,6 +1710,8 @@ public static partial class SdbSave
                     if (rows.Exists(r => Value(S(r, item.Name)) is { Length: > 0 } v && v != "0" && !v.StartsWith("Prog", StringComparison.OrdinalIgnoreCase))) fields.Add(item.Name);
             // A file whose items have no note has no Notes column: the first one typed was dropped here (single changes test on Model-B, 2026-12-23).
             if (fields is not null && WithNotes.Any(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase)) && rows.Exists(r => S(r, "Notes").Length > 0)) fields.Add("Notes");
+            // The same for a combination's notes, and for the ones SAP2000 writes on a code combination (R1-auto.sdb, 2026-12-31).
+            if (fields is not null && table.Equals("COMBINATION DEFINITIONS", StringComparison.OrdinalIgnoreCase) && rows.Exists(r => S(r, "Notes").Length > 0)) fields.Add("Notes");
             // A seismic code's row has a field only when its options use it (S04's S1 beside S03's row without one).
             if (fields is not null && (table.StartsWith("AUTO SEISMIC - ", StringComparison.OrdinalIgnoreCase) || table.StartsWith("AUTO WIND - ", StringComparison.OrdinalIgnoreCase))) fields.UnionWith(rows.SelectMany(r => r.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key)));
             if (fields is not null && SapFunctionRecords.Of(table) is not null) fields.UnionWith(rows.SelectMany(r => r.Keys));
@@ -2874,7 +2876,8 @@ public static partial class SdbSave
                 var same = string.Join("\n", old.Select(Row)) == string.Join("\n", rows.Select(Row))
                     || kept.Count < old.Count && kept.Count == rows.Count && Entries(kept) == Entries(rows) && Head(old) == Head(rows);
                 static string Head(List<Dictionary<string, string>> rs) => S(rs.FirstOrDefault(r => S(r, "ComboType") != "") ?? [], "ComboType") is { Length: > 0 } t ? t : "Linear Add";
-                if (same) continue;
+                // Rows are compared without their notes, so a combination's note changed alone was left out without a word (2026-12-31).
+                if (same && (kept.Count < old.Count || S(old[0], "Notes") == S(rows[0], "Notes"))) continue;
                 // A combination given new cases or combinations (the first row's options unchanged): a linear one's is Convert Combos to Nonlinear
                 // Cases when its one entry is a new nonlinear static case at 1 (sap-kind-cd N02, N03), else its new list.
                 var entriesNow = rows.Select(r => (S(r, "CaseName"), D(r, "ScaleFactor"))).ToList();
@@ -2914,6 +2917,7 @@ public static partial class SdbSave
             {
                 e.AddCombination(name, number, entries);
                 foreach (var (field, value) in given) e.SetCombinationOption(name, field, value);
+                if (given.Exists(g => g.Field == "AutoDesign")) e.SetCombinationMade(name);
             });
         }
         foreach (var name in wasCombos.Keys.Where(n => !nowCombos.ContainsKey(n))) Delete($"delete combination {name}", e => e.DeleteCombination(name));
@@ -4155,7 +4159,11 @@ public static partial class SdbSave
             else Change("MATERIAL PROPERTIES 01 - GENERAL", plain, r, $"material {name}");
             var temps = Yes(r, "TempDepend") ? AtTemperatures(name) : [];
             if (Yes(r, "TempDepend") && temps.Count == 0) { No($"material {name}, temperature dependent with no temperatures"); continue; }
-            DoMaterial(temps.Count == 0 ? $"material {name}: not temperature dependent" : $"material {name} at {string.Join(", ", temps.Select(t => N(t.Temperature)))} degrees", e => e.SetMaterialTemperatures(name, temps));
+            // Made plain, it has the one set of values the Engine gives it.
+            var own = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var x in both[1].Where(x => x.Table.StartsWith("MATERIAL PROPERTIES 02", StringComparison.OrdinalIgnoreCase) || x.Table.StartsWith("MATERIAL PROPERTIES 03", StringComparison.OrdinalIgnoreCase)))
+                foreach (var (k, v) in x.Row) own.TryAdd(k, v);
+            DoMaterial(temps.Count == 0 ? $"material {name}: not temperature dependent" : $"material {name} at {string.Join(", ", temps.Select(t => N(t.Temperature)))} degrees", e => e.SetMaterialTemperatures(name, temps, own));
         }
 
         // Load cases: a new modal case, other loads in a linear static case, a deleted case.

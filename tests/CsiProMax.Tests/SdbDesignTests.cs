@@ -1,4 +1,7 @@
 using System.Globalization;
+using CsiProMax.Assistant;
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Assistant.Tools;
 using CsiProMax.CsiTables;
 using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
@@ -414,6 +417,38 @@ static class SdbDesignTests
                 }
                 finally { Directory.Delete(folder, true); }
             });
+        // CPM_SAP_AUTOCOMBOS = the folder of R1-note.sdb and R1-auto.sdb (r1-saves.zip): SAP2000 26.3 before and after a request's Create Automatic Design Load Combination Data.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_AUTOCOMBOS") is { Length: > 0 } autoFolder)
+            yield return ("sdb design requests: the automatic combination of a request is written as SAP2000 saved it (real files)", () =>
+            {
+                string note = Path.Combine(autoFolder, "R1-note.sdb"), auto = Path.Combine(autoFolder, "R1-auto.sdb"), made = Path.Combine(Path.GetTempPath(), "cpm-" + Guid.NewGuid().ToString("N") + ".sdb");
+                try
+                {
+                    var (t, want) = (Rows(note), Rows(auto));
+                    foreach (var table in new[] { "COMBINATION DEFINITIONS", "AREA DESIGN REQUESTS" }) t[table] = want[table];
+                    var saved = SdbSave.Save(note, t, made);
+                    That(saved.Written && !File.Exists(SapKept.FileFor(made)), string.Join("; ", saved.Refused.Concat(saved.Edits)));
+                    static string Whole(Value v, string at) => v.Name == "Guid" || v.Name == "GUID" ? "" : $"\n{at} {v.Kind} {v.Number} {Convert.ToHexString(v.Bytes ?? [])}{string.Concat((v.Items ?? []).Select((x, i) => Whole(x, at + "." + (x.Name ?? i.ToString()))))}";
+                    static string[] Lines(string f, string field) => Whole(ProgramModel.ReadOnly(ProgramFile.Read(File.ReadAllBytes(f))).Section(1).Field(field)!, field).Split('\n');
+                    void Same(string how) { foreach (var field in new[] { "Combinations", "ConcreteShellACI" })
+                    {
+                        var (a, b) = (Lines(made, field), Lines(auto, field));
+                        That(a.SequenceEqual(b), how + field + ": " + string.Join(" / ", a.Except(b).Take(8)) + " instead of " + string.Join(" / ", b.Except(a).Take(8)));
+                    } }
+                    Same("");
+                    // The same through the Engine's own form: define_combination and the request's rows.
+                    File.Copy(note, made, true);
+                    var engine = new OfflineEtabs();
+                    engine.Replace((ProgramModelOpen.ReadItself(made) ?? throw new Exception("not read")).Model, "");
+                    void Say(string tool, object o) => HandModel.Tools[tool].Invoke(System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(o)).RootElement, engine);
+                    Say("define_combination", new { name = "QR1_DCONS1", type = "Linear Add", notes = "Dead Only; Strength", auto = true, cases = new[] { new { @case = "DEAD", factor = 1.35 } } });
+                    Say("define_table_rows", new { table = "Area Design Requests", name = "QR1", rows = new[] { new { Request = "QR1", Group = "QG0", LoadCombo = "QR1_DCONS1", Notes = "note one" }, new { Request = "QR1", Group = "", LoadCombo = "ULT", Notes = "" } } });
+                    var said = engine.SaveIntoOpenedFile() ?? "";
+                    That(said.StartsWith("Saved", StringComparison.Ordinal), said);
+                    Same("by the form: ");
+                }
+                finally { File.Delete(made); }
+            });
         // SAP2000's Chinese 2010 concrete has one word for the column design procedure (its exports of 2026-12-31): shown as SAP2000 shows it, with nothing to keep or to send.
         yield return ("sdb design: a choice of one word is shown and neither kept nor sent", () =>
         {
@@ -651,7 +686,7 @@ static class SdbDesignTests
                     var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(file)!.Model);
                     void Call(string tool, object args)
                     {
-                        var r = new CsiProMax.Tools.ModelTool(CsiProMax.Assistant.Tools.HandModel.Tools[tool]).Execute(new CsiProMax.ETABS.EtabsApp(engine), new CsiProMax.Tools.ToolArgs(
+                        var r = new CsiProMax.Tools.ModelTool(HandModel.Tools[tool]).Execute(new CsiProMax.ETABS.EtabsApp(engine), new CsiProMax.Tools.ToolArgs(
                             System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, System.Text.Json.JsonElement>>(System.Text.Json.JsonSerializer.Serialize(args))!));
                         That(!r.IsError, tool + ": " + r.Text);
                     }

@@ -394,7 +394,7 @@ static class EngineCoverageTests
         var started = false;
         var reloadBeforeNext = false;
         var away = false;
-        string[] exports = ["export_e2k", "export_tables_file", "export_tables_excel", "write_export_file", "write_report_file", "write_picture_file", "export_pack", "save_model_s2k", "save_safe_file", "save_model_settings"];
+        string[] exports = ["export_e2k", "export_tables_file", "export_tables_excel", "write_export_file", "write_report_file", "write_picture_file", "export_pack", "save_model_s2k", "save_safe_file", "save_model_settings", "save_table_formats"];
         // The steps' own "Dead" and "Live" are the real model's dead and live patterns where it names them otherwise.
         ctx.InputNames = json =>
         {

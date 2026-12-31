@@ -307,7 +307,7 @@ static class FrameStandInTests
             engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines.RemoveAt(engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines.Count - 1);
 
             // One apply for all is refused by one table: each goes in on its own, and that one is named.
-            stuck.Api = api = new ShapeTables(rows) { Refuses = FrameTableShapes.Table("BU I Cover Plate")! };
+            stuck.Api = api = new ShapeTables(rows) { Refuses = FrameTableShapes.Table("Buckling Restrained Brace")! };
             said.Clear();
             report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
             Check(api.Rows.Count == rows.Count - 1 && report.Count == 2 && report[1].Contains("section S-COVER ISection S-I") && !report[1].Contains("S-SJ") && report[1].Contains("not this one"), string.Join(" | ", report));
