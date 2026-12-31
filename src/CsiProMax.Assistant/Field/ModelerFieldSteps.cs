@@ -916,6 +916,9 @@ public static class ModelerFieldSteps
         ctx.Tool("draw_tendon", """{"name":"CPM-TEN2","story":"CPM-Roof","points":[[0,3.5],[6,3.5]],"spans":[{"depth_left":0.05,"depth_low":0.1,"depth_right":0.05,"a":0,"b":0}],"section":"CPM-T15","strands":2,""" +
             """ "jacking":{"transfer_pattern":"CPM-PTT","final_pattern":"CPM-PTF","stress":1400000,"end":"I"},"losses":{"method":"Detailed","curvature":0.07,"wobble":0.0003,"anchor_slip":0.006,"elastic_shortening":7000,"creep":48000,"shrinkage":41000,"relaxation":21000}}""",
             a => FieldContext.Expect(((string?)a["losses"])?.StartsWith("Detailed", StringComparison.Ordinal) == true, "not detailed losses: " + a.ToJsonString()), "tool draw_tendon, a parabola with detailed losses");
+        // A vertical profile copied from one tendon to another and put back (Edit > Add/Edit Tendons; Ahmed 2026-12-31).
+        ctx.Tool("lay_out_slab", """{"what":"paste_profile","from":"CPM-TEN","tendons":["CPM-TEN2"]}""", a => FieldContext.Expect((int?)a["changed"] == 1, "not one tendon changed: " + a.ToJsonString()), "tool lay_out_slab, a tendon's vertical profile pasted");
+        ctx.Refused("lay_out_slab", """{"what":"tendons","strips":["CPM-NONE"],"section":"CPM-T15"}""", "CPM-NONE", "tool lay_out_slab says no to a strip the model does not have");
         var slabStory = CsiProMax.Model.SlabDefs.Tendons(modeler.Model).Find(t => t.Name == "CPM-TEN")?.Story ?? "";
         var at = modeler.Model.Points.Find(p => p.Below == 0 && Math.Abs(p.X) < 1e-6 && Math.Abs(p.Y - 2.5) < 1e-6)?.Name ?? "";
         ctx.Tool("set_punching_overwrite", """{"point":""" + Q(at) + ""","story":""" + Q(slabStory) + ""","location":"Edge 1","perimeter":[[-0.3,-0.3],[0.3,-0.3],[0.3,0.3],[-0.3,0.3]],""" +

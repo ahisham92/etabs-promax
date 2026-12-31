@@ -268,6 +268,11 @@ public static class SlabDefs
     {
         var L = sp.Length;
         if (L <= 0) return sp.ZL;
+        if (sp.Type == "Linear")
+        {
+            double la = Math.Clamp(sp.A, 0, 1) * L, lb = L - Math.Clamp(sp.B, 0, 1) * L;
+            return x <= la ? sp.ZL : x >= lb ? sp.ZR : sp.ZL + (sp.ZR - sp.ZL) * (x - la) / (lb - la);
+        }
         var xc = sp.C * L;
         if (x <= xc)
         {
@@ -448,9 +453,14 @@ public static class SlabDefs
         return list;
     }
 
+    /// <summary>The span types the program's files show: 1 a parabola and 2 a reverse parabola (ETABS's W01 and W02), and Linear, which stands
+    /// before them in ETABS's own list (picture Edit/Tendon Vertical Profile list), so it is taken as 0: not proven (docs/NOT-PROVEN.md).</summary>
+    public static readonly string[] SpanTypes = ["Linear", "Parabola", "Reverse Parabola"];
+
     /// <summary>A span as the tools give it: its length (0: the rest of the tendon shared out), the depth of the tendon's
     /// centroid below the slab top at its left end, low point and right end, and A, B, C as fractions of its length.</summary>
-    public sealed record SpanInput(double Length, double DepthLeft, double DepthLow, double DepthRight, double A = 0.1, double B = 0.1, double C = 0.5);
+    /// <param name="Type">Parabola, or Reverse Parabola with its inflection points at A and B.</param>
+    public sealed record SpanInput(double Length, double DepthLeft, double DepthLow, double DepthRight, double A = 0.1, double B = 0.1, double C = 0.5, string Type = "Reverse Parabola");
 
     /// <summary>Adds or replaces a tendon on a story: through plan points (x, y) at the slab top of the story, its profile
     /// span by span, its section and strands, and its jacking and losses.</summary>
@@ -489,11 +499,16 @@ public static class SlabDefs
                 if (thick > 0 && v > thick) throw new ArgumentException($"Span {i + 1}: the depth at the {what} ({N(v)}) is below the slab, which is {N(thick)} thick.");
             }
             if (!(s.C > 0 && s.C < 1)) throw new ArgumentException($"Span {i + 1}: C (where the low point is, as a fraction of the span) is between 0 and 1.");
-            if (s.A < 0 || s.A > s.C || s.B < 0 || s.B > 1 - s.C) throw new ArgumentException($"Span {i + 1}: A is from 0 to C, and B from 0 to 1 - C.");
+            if (!s.Type.Equals("Linear", StringComparison.OrdinalIgnoreCase) && (s.A < 0 || s.A > s.C || s.B < 0 || s.B > 1 - s.C)) throw new ArgumentException($"Span {i + 1}: A is from 0 to C, and B from 0 to 1 - C.");
             if (i > 0 && Math.Abs(spans[i - 1].DepthRight - s.DepthLeft) > 1e-9) throw new ArgumentException($"Span {i + 1} starts at depth {N(s.DepthLeft)} but span {i} ends at {N(spans[i - 1].DepthRight)}: a tendon is continuous.");
             var len = s.Length > 0 ? s.Length : share;
             var label = spans.Count == 1 ? "Span 1" : $"Span {i + 1}";
-            made.Add(new TendonSpan(len, s.A, s.B, s.C, datum - s.DepthLeft, datum - s.DepthLow, datum - s.DepthRight, label));
+            // A parabola has no inflection points; the other eight types of the program's list have no save yet (docs/NOT-PROVEN.md).
+            var type = Array.Find(SpanTypes, x => x.Equals(s.Type, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"Span {i + 1}: a span is a {string.Join(" or a ", SpanTypes)}.");
+            var bare = type == "Parabola";
+            // A linear span has no low point: it stands half way, where the table's own columns are grey.
+            if (type == "Linear") { if (s.A + s.B > 1) throw new ArgumentException($"Span {i + 1}: A and B together are the span at most."); s = s with { C = 0.5, DepthLow = (s.DepthLeft + s.DepthRight) / 2 }; }
+            made.Add(new TendonSpan(len, bare ? 0 : s.A, bare ? 0 : s.B, s.C, datum - s.DepthLeft, datum - s.DepthLow, datum - s.DepthRight, label, type));
         }
         (jack, loss) = CheckedLoads(m, jack, loss);
 
