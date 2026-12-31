@@ -67,6 +67,7 @@ public static class TowerTools
                         return Said(m, $"tower {copy} added with the stories and grid systems of {Need("tower")}");
                     case "set":
                         var tower = Need("tower");
+                        if (m.Towers?.Exists(t => t.Name == tower) != true) throw new ToolInputException(m.Towers is null ? "The model does not allow several towers: turn on Options > Allow Multiple Towers first." : $"There is no tower '{tower}'. Towers: {string.Join(", ", m.Towers.Select(t => t.Name))}.");
                         if (Text(a, "new_name") is { } to) { Towers.Rename(m, tower, to); tower = to; }
                         Look(m, tower, a);
                         return Said(m, $"tower {tower} changed");

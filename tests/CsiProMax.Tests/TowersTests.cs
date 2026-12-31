@@ -60,7 +60,9 @@ static class TowersTests
         yield return ("towers: the tools change one tower's stories and draw in it", () =>
         {
             var e = new OfflineEtabs(Frame());
+            Check(Refused(() => Tower(e, """{"action":"set","tower":"Story1","notes":"C1"}""")).Contains("Allow Multiple Towers"), "a note without towers");
             Tower(e, """{"action":"allow"}""");
+            Check(Refused(() => Tower(e, """{"action":"set","tower":"T9","notes":"C1"}""")).Contains("no tower"), "a note on a tower that is not there");
             Tower(e, """{"action":"add","stories":2,"typical_height":3,"bottom_height":3}""");
             var one = string.Join(" ", e.Model.Stories.Where(s => s.Tower == "T1").Select(s => s.Name));
             Check(Refused(() => Run(HandTools.All, e, "define_stories", """{"stories":[{"name":"Story1","height":3}]}""")).Contains("tower"), "the tower is asked for");
@@ -123,8 +125,17 @@ static class TowersTests
                     Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused.Take(10)));
                     var left = Differ(EdbSave.Open(output), theirs);
                     Check(left.Count == 0, "the file: " + string.Join(" | ", left.Take(10)));
+                    // A view left on a tower that is gone made ETABS refuse the file ("Error in performing miOpen", ours-3.EDB, 2026-12-31).
+                    if (to is "T6" or "T6B" or "T7" or "T7B") Equal(Views(Path.Combine(folder, to + ".EDB")), Views(output), "what the open views show");
                 }
                 finally { File.Delete(output); }
             });
+    }
+
+    /// <summary>Each open view's height, story, tower and level (Display 3, 13, 14, 15).</summary>
+    static string Views(string file)
+    {
+        var p = CsiProMax.ProgramFiles.ProgramModel.Open(file);
+        return string.Join("; ", Enumerable.Range(1, p.SectionCount).SelectMany(n => p.Section(n).All("WindowState")).Select(v => v.Field("Display")!.Items!).Select(d => $"{d[3].Double} {d[13].Number} {d[14].Number} {d[15].Number}"));
     }
 }
