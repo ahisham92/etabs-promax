@@ -8659,7 +8659,7 @@ const rwPushOwn = [
   ["atc40", "ATC-40 Capacity Spectrum", ["SdCapacity", "SaCapacity"], ["SdDemand", "SaDemand"], "PPtFound", ["PPtSD", "PPtSA"], ["PPtShear", "PPtDispl", "PPtTeff", "PPtBeff"]],
   ["fema356", "FEMA 356 Coefficient Method", ["Displ", "BaseForce"], null, "TDFound", ["TDDispl", "TDShear"], ["C0", "C1", "C2", "C3", "Sa", "Te", "Ti", "Ki", "Ke", "Alpha", "R", "Vy", "Weight", "Cm"]],
   ["asce4113nsp", "ASCE 41-13 NSP", ["Displ", "BaseForce"], null, "TDFound", ["TDDispl", "TDShear"], ["C0", "C1", "C2", "Sa", "Te", "Ti", "Ki", "Ke", "Alpha", "uStrength", "Dy", "Vy", "Weight", "Cm"]],
-  ["fema440equivalentlinearization", "FEMA 440 Equivalent Linearization", ["SdCapacity", "SaCapacity"], ["SdDemand", "SaDemand"], "PPtFound", ["PPtSD", "PPtSA"], ["PPtShear", "PPtDispl", "PPtTeff", "PPtTsecant", "PPtBeff", "PPtDuctility", "PPtModFactor"]]];
+  ["fema440equivalentlinearization", "FEMA 440 Equivalent Linearization", ["SdCapacity", "SaCapacity"], ["SdDemand", "SaDemand"], "PPtFound", ["PPtSD", "PPtSA"], ["PPtShear", "PPtDispl", "PPtTSecant", "PPtBeff", "PPtDuctility", "PPtModFact"]]];
 function rwPushSets() {
   const out = [];
   for (const t of rwTables(/^pushoverresults/)) { const K = rwPushOwn.find(k => norm(t.name).endsWith(k[0])), s = col(t.fields, "PONamedSet"), c = caseCol(t.fields); if (!K || c < 0) continue;
@@ -8802,12 +8802,14 @@ async function rwPush() {
   }, "<b>Empty boxes</b><br>The value in brackets is taken, from the program's own results. Type a value to use yours.");
 }
 function rwPushOwnRows(o) { return o.t.rows.filter(r => (o.s < 0 || String(r[o.s]) === o.set) && String(r[o.c]) === o.case); }
+// Where a value of the curve stands in the table: SAP2000 has the two the other way round in two of its tables.
+function rwPushAt(o) { const s = pushSwapped(o.t); return k => col(o.t.fields, s ? {Displ: "BaseForce", BaseForce: "Displ"}[k] || k : k); }
 function rwPushOwnSaid(o) {
   const f = o.t.fields, rows = rwPushOwnRows(o), i = o.K[4] ? col(f, o.K[4]) : -1, r = i < 0 ? null : rows.find(x => /^(yes|true|1)$/i.test(String(x[i]))); if (!o.K[4]) return [];
   return r ? [...o.K[5], ...o.K[6]].filter(k => col(f, k) >= 0).map(k => [k, rwSay(isNum(r[col(f, k)]) ? +r[col(f, k)] : r[col(f, k)])]) : [["Point found", "No"]];
 }
 function rwPushOwnPlot(o, demand, heads) {
-  const f = o.t.fields, U = etrUnits(), rows = rwPushOwnRows(o), at = k => col(f, k), pts = p => rows.map(r => p.map(k => parseFloat(r[at(k)]))).filter(p0 => p0.every(isFinite)), sp = /^Sd/.test(o.K[2][0]), i = o.K[4] ? at(o.K[4]) : -1, hit = i < 0 ? null : rows.find(x => /^(yes|true|1)$/i.test(String(x[i]))), marks = [];
+  const f = o.t.fields, U = etrUnits(), rows = rwPushOwnRows(o), at = rwPushAt(o), pts = p => rows.map(r => p.map(k => parseFloat(r[at(k)]))).filter(p0 => p0.every(isFinite)), sp = /^Sd/.test(o.K[2][0]), i = o.K[4] ? at(o.K[4]) : -1, hit = i < 0 ? null : rows.find(x => /^(yes|true|1)$/i.test(String(x[i]))), marks = [];
   const series = [{name: "Capacity", ink: "#00a000", pts: pts(o.K[2])}]; if (demand && o.K[3]) series.push({name: "Demand", ink: "#ff0000", pts: pts(o.K[3]), dots: false}); if (demand && hit) { const m = o.K[5].map(k => parseFloat(hit[at(k)])); if (m.every(isFinite)) marks.push({x: m[0], y: m[1]}); }
   return {title: `${o.K[1]} (${o.case})`, xl: `${sp ? "Spectral Displacement" : "Displacement"}, ${U.l}`, yl: sp ? "Spectral Acceleration, g" : `Base Reaction, ${U.f}`, series, marks, foot: marks.length ? `Point found by ${progLabel(program)}: ${rwSay(marks[0].x)}, ${rwSay(marks[0].y)}` : undefined, table: {heads: f, rows}};
 }
@@ -8846,12 +8848,14 @@ async function sapPushWindow(own, D) {
     const l = names().length ? names() : [start().ParamName]; if (!l.includes(K.param[K.kind])) K.param[K.kind] = l[0]; el("pcP").innerHTML = opts(l, K.param[K.kind]);
     const T = sapPcTypes.find(t => t[0] === K.kind), R = row(), o = mine(), U = etrUnits(), to = sapUnitOf(K.unit), kf = forceK2(U.f) / forceK2(to.f), kl = lenM(U.l) / lenM(to.l), spec = /ATC40|440/.test(K.kind), ink = k => K.gray ? "#404040" : sapColorHex(R[k] || (sapPoKinds[K.kind].start || {})[k]), series = []; let vals = null, lost = "";
     if (o) {
-      const f = o.t.fields, own1 = rwPushOwnRows(o), at = k => col(f, k), pts = (p, a, b) => own1.map(r => [parseFloat(r[at(p[0])]) * a, parseFloat(r[at(p[1])]) * b]).filter(x => x.every(isFinite)); series.push({name: "Capacity", ink: ink("CapColor"), pts: pts(o.K[2], kl, spec ? 1 : kf)}); if (o.K[3]) series.push({name: "Demand", ink: ink("LocusColor"), pts: pts(o.K[3], kl, 1)});
+      const f = o.t.fields, own1 = rwPushOwnRows(o), at = rwPushAt(o), pts = (p, a, b) => own1.map(r => [parseFloat(r[at(p[0])]) * a, parseFloat(r[at(p[1])]) * b]).filter(x => x.every(isFinite)); series.push({name: "Capacity", ink: ink("CapColor"), pts: pts(o.K[2], kl, spec ? 1 : kf)}); if (o.K[3]) series.push({name: "Demand", ink: ink("LocusColor"), pts: pts(o.K[3], kl, 1)});
       const h = o.K[4] ? own1.find(r => /^(yes|true|1)$/i.test(String(r[at(o.K[4])]))) : null; if (h) vals = k => { const v = parseFloat(h[at(k)]); return /Shear$|^Vy$|^Weight$/.test(k) ? v * kf : /Displ$|SD$|^Dy$/.test(k) ? v * kl : /^K[ie]$/.test(k) ? v * kf / kl : v; }; else if (o.K[4]) lost = "SAP2000 found no point for this demand.";
+      // The idealized line in red, to the yield and on to the target (pictures po-3 and po-5); FEMA 356's table has no Dy, it is Vy over Ke.
+      if (vals && !spec && !/^no$/i.test(String(R.PlotBiLin ?? "Yes"))) { const y = [vals("Vy") / vals("Ke"), vals("Vy")], e = [vals("TDDispl"), vals("TDShear")]; if ([...y, ...e].every(isFinite)) series.push({name: "Idealized", ink: ink("BiLinColor"), pts: [[0, 0], y, ...(e[0] > y[0] ? [e] : [])]}); }
     } else if (!spec) { const e = D.get(K.case), r = e && rwPushSolve({type: "SD", case: K.case, joint: e.joint, dir: e.dir ? "Y" : "X"}, D, []); if (r && r.pts) series.push({name: "Capacity", ink: ink("CapColor"), pts: r.pts.map(([a, b]) => [a * kl, b * kf])}); }
     if (!o && K.kind !== "Force Displacement") lost = "SAP2000 gives this result in its tables for a Pushover Named Set. Save one with File > Save Named Set, run the analysis, and it is shown here.";
     now = {title: `${T[1]} (${K.case})`, xl: spec ? "Spectral Displacement" : "Displacement", yl: spec ? "Spectral Acceleration - g" : K.kind === "Force Displacement" ? "Base Shear" : "Base Reaction", series, table: o ? {heads: o.t.fields, rows: rwPushOwnRows(o)} : {heads: ["Step", `Displacement, ${to.l}`, `Base Shear, ${to.f}`], rows: series[0] ? series[0].pts.map((p, i) => [i, ...p]) : []}}; hit = sapPcDraw(el("pcV"), now);
-    const pair = (a, b) => vals ? `( ${sapPcNum(vals(a), 3)} , ${sapPcNum(vals(b), 3)} )` : "", R2 = ({"ATC40": [["Performance Point (V, D)", "PPtShear", "PPtDispl"], ["Performance Point (Sa, Sd)", "PPtSA", "PPtSD"], ["Performance Point (Teff, Beff)", "PPtTeff", "PPtBeff"]], "FEMA440 Equivalent Linearization": [["Performance Point (V, D)", "PPtShear", "PPtDispl"], ["Performance Point (Sa, Sd)", "PPtSA", "PPtSD"], ["Performance Point (Tsec, Ductility)", "PPtTsecant", "PPtDuctility"], ["Performance Point (Beff, M)", "PPtBeff", "PPtModFactor"]]})[K.kind] || (K.kind === "Force Displacement" ? [] : [["Target Displacement (V, D)", "TDShear", "TDDispl"]]);
+    const pair = (a, b) => vals ? `( ${sapPcNum(vals(a), 3)} , ${sapPcNum(vals(b), 3)} )` : "", R2 = ({"ATC40": [["Performance Point (V, D)", "PPtShear", "PPtDispl"], ["Performance Point (Sa, Sd)", "PPtSA", "PPtSD"], ["Performance Point (Teff, Beff)", "PPtTeff", "PPtBeff"]], "FEMA440 Equivalent Linearization": [["Performance Point (V, D)", "PPtShear", "PPtDispl"], ["Performance Point (Sa, Sd)", "PPtSA", "PPtSD"], ["Performance Point (Tsec, Ductility)", "PPtTSecant", "PPtDuctility"], ["Performance Point (Beff, M)", "PPtBeff", "PPtModFact"]]})[K.kind] || (K.kind === "Force Displacement" ? [] : [["Target Displacement (V, D)", "TDShear", "TDDispl"]]);
     el("pcR").innerHTML = R2.map(([t, a, b]) => `<div style="margin:0 0 3px -8px">${t}</div><input ${ro}width:150px;margin:0 0 13px 12px" value="${esc(pair(a, b))}">`).join("") + (lost ? `<div class="kv" style="line-height:1.35">${esc(lost)}</div>` : ""); el("pcS").hidden = spec || K.kind === "Force Displacement"; el("pcS").disabled = !vals;
     el("pcS").onclick = () => sapPcValues(o.K[6].filter(k => col(o.t.fields, k) >= 0).map(k => [k, sapPcNum(vals(k), 4)]), K.unit); el("pcX").value = el("pcY").value = ""; for (const i of ["pcA", "pcB", "pcE"]) el(i).disabled = !window.cpmLive;
   };
@@ -11051,6 +11055,14 @@ const resultDims = (() => {
 })();
 const forceK2 = f => ({kn: 1, n: 0.001, kip: 4.4482216152605, lb: 0.0044482216152605, kgf: 0.00980665, tonf: 9.80665, ton: 9.80665})[String(f).toLowerCase()];
 const lenM = l => ({m: 1, mm: 0.001, cm: 0.01, in: 0.0254, ft: 0.3048})[String(l).toLowerCase()];
+// SAP2000 26.3's FEMA 356 and ASCE 41-13 pushover result tables hold the displacement under BaseForce and the shear under Displ (RS2W, 2026-12-31:
+// 0.35 and 6254.34 where its Force Displacement table has 6254.343 and 0.350081). The table's own Ki says which way round a table is.
+function pushSwapped(t) {
+  const at = k => (t.fields || []).findIndex(f => String(f).toLowerCase() === k), b = at("baseforce"), d = at("displ"), k = at("ki"), rows = t.rows || []; if (b < 0 || d < 0 || k < 0) return false;
+  const K = rows.map(r => parseFloat(r[k])).find(v => v > 0), r = rows.find(x => Math.abs(parseFloat(x[b])) > 0 && Math.abs(parseFloat(x[d])) > 0); if (!K || !r) return false;
+  const q = Math.abs(parseFloat(r[b]) / parseFloat(r[d])); return Math.abs(Math.log(q / K)) > Math.abs(Math.log(1 / q / K));
+}
+const pushDims = {vy: [1, 0], dy: [0, 1], ki: [1, -1], ke: [1, -1]};
 function convertTables(tables, from, to) {
   const ff = forceK2(from.force), tf = forceK2(to.force), fl = lenM(from.length), tl = lenM(to.length);
   if (!ff || !tf || !fl || !tl || ff === tf && fl === tl) return tables;
@@ -11058,7 +11070,8 @@ function convertTables(tables, from, to) {
   for (const [n, t] of Object.entries(tables || {})) {
     // UX, UY, UZ are masses in the mass tables and plain ratios in the modes' ones, not movements (2026-12-31).
     const own = /assembled ?joint ?mass|^mass summary/i.test(n) ? [1, -1] : /participating|participation|direction factors/i.test(n) ? null : undefined;
-    const k = (t.fields || []).map(f => { const d = own !== undefined && /^u[xyz123]$/i.test(f) ? own : resultDims[String(f).toLowerCase()]; return d ? Math.pow(ff / tf, d[0]) * Math.pow(fl / tl, d[1]) : 0; });
+    const push = /^pushover results/i.test(n), swap = push && pushSwapped(t);
+    const k = (t.fields || []).map(f => { const l = String(f).toLowerCase(), d = push && pushDims[l] ? pushDims[l] : swap && /^(baseforce|displ)$/.test(l) ? resultDims[l === "displ" ? "baseforce" : "displ"] : own !== undefined && /^u[xyz123]$/i.test(f) ? own : resultDims[String(f).toLowerCase()]; return d ? Math.pow(ff / tf, d[0]) * Math.pow(fl / tl, d[1]) : 0; });
     if (!k.some(Boolean)) { out[n] = t; continue; }
     out[n] = Object.assign({}, t, {rows: (t.rows || []).map(r => r.map((v, i) => { if (!k[i] || v === "" || v === null) return v; const x = typeof v === "number" ? v : parseFloat(v); return isFinite(x) && (typeof v === "number" || /^\s*-?[\d.]/.test(v)) ? +(x * k[i]).toPrecision(12) : v; }))});
   }

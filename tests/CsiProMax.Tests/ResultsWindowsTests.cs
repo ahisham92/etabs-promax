@@ -22,6 +22,13 @@ static class ResultsWindowsTests
             if (SpectrumFormCurveTests.Node(html[a..b] + "\nconst periods = " + Regex.Match(html, @"const rwSpecFreq = (\[[^\]]*\])").Groups[1].Value + ";\n" + File.ReadAllText(Path.Combine(root, "tests/fixtures/results-windows-check.js")), Path.Combine(root, "tests/fixtures/pushover-etabs-rs1p.txt"), Path.Combine(root, "tests/fixtures/pushover-etabs-rs1p-history.txt")) is { } said) Check(said == "ok", said);
         });
 
+        yield return ("results windows: SAP2000's own pushover tables, two of them with shear and displacement the other way round, in any units (RS2W, 2026-12-31)", () =>
+        {
+            var root = SourceText.Root(); var html = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Viewer/viewer.html"));
+            int a = html.IndexOf("const resultDims = ", StringComparison.Ordinal), b = html.IndexOf("function syncUnits()", StringComparison.Ordinal), k = html.IndexOf("const rwPushOwn = [", StringComparison.Ordinal);
+            if (SpectrumFormCurveTests.Node(html[a..b] + "\nprocess.argv[3] = " + System.Text.Json.JsonSerializer.Serialize(html[k..html.IndexOf("];\n", k, StringComparison.Ordinal)]) + ";\n" + File.ReadAllText(Path.Combine(root, "tests/fixtures/pushover-tables-check.js")), Path.Combine(root, "tests/fixtures/pushover-sap2000-rs2w.txt")) is { } said) Check(said == "ok", said);
+        });
+
         yield return ("results windows: a pushover's steps from the run files of ETABS and SAP2000, and ETABS's own FEMA 440 point while the frame is elastic (RS1P, RS2U, 2026-12-31)", () =>
         {
             var root = SourceText.Root(); var folder = Path.Combine(Path.GetTempPath(), "cpm-push-" + Guid.NewGuid().ToString("N")[..8]);
