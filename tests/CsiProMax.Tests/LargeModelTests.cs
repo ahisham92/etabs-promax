@@ -280,6 +280,44 @@ static class LargeModelTests
             Check(ResultsCheck.Run(link, content, [], [], new HashSet<string>(), known).Lines.Count > 0 && link.ListsAfter == 0, "the check asks a program that no longer answers");
         });
 
+        yield return ("a table of sums the time ended has its combinations, one ended part way is read on, and a design table listed late is read (large model, 2026-12-31)", () =>
+        {
+            var link = new SumTables(new OfflineEtabs(Templates.ConcreteFrame("Sums", [6.0], [5.0], 1, 3.2)));
+            var defs = new Dictionary<string, Combos.Def> { ["ULT"] = new("ULT", "linear", [new("DEAD", false, 1.2), new("LIVE", false, 1.6)]) };
+            string Rows(JsonObject c, string table) => string.Join("; ", c["tables"]![table]!["rows"]!.AsArray().Select(r => r![1] + "=" + r[3]));
+            static JsonObject Held(params (string, string)[] rows) => new()
+            {
+                ["fields"] = new JsonArray("Pier", "OutputCase", "CaseType", "P"),
+                ["rows"] = new JsonArray(rows.Select(r => (JsonNode)new JsonArray("P1", r.Item1, r.Item1 == "ULT" ? "Combination" : "LinStatic", r.Item2)).ToArray()),
+            };
+            var content = new JsonObject { ["tables"] = new JsonObject { ["Diaphragm Forces"] = Held(("DEAD", "10")), ["Story Forces"] = Held(("DEAD", "10")) }, ["manifest"] = new JsonObject
+            {
+                ["left_out_for_time"] = new JsonArray("Pier Forces"),
+                ["notes"] = new JsonArray("'Diaphragm Forces' was read for 1 of 2 load cases and combinations in 3.0 minutes, the most one table may take; left out: LIVE. Open it in ETABS for those."),
+                ["design"] = new JsonObject { ["not_run"] = new JsonArray("Shear Wall Pier Design", "Steel Frame Design") },
+            } };
+            Equal("Pier Forces", string.Join(", ", ResultsCheck.ReadCutForCases(link, content, null, false, defs)), "the table there was no time for");
+            Equal("DEAD=10; LIVE=5; ULT=20", Rows(content, "Pier Forces"), "with its combination built");
+            Equal("Diaphragm Forces", string.Join(", ", ResultsCheck.ReadLeftCases(link, content, defs)), "only the one ended part way");
+            Equal("DEAD=10; LIVE=5; ULT=20", Rows(content, "Diaphragm Forces"), "whole now");
+            Equal("LIVE", link.Asked[^1].Split('|')[1], "only the load case left out is asked for");
+            Check(!content["manifest"]!["notes"]!.AsArray().Any(n => n!.ToString().Contains("was read for", StringComparison.Ordinal)), "no longer named as cut");
+            Equal("Shear Wall Pier Design Summary - ACI 318-19", string.Join(", ", ResultsCheck.ReadLateDesigns(link, content, link.Tables())), "the design table listed late");
+            Equal("Steel Frame Design", string.Join(", ", content["manifest"]!["design"]!["not_run"]!.AsArray().Select(n => n!.ToString())), "the walls are no longer named as not designed");
+            Check(content["manifest"]!["design"]!["pier"] is JsonObject, "and where they come from is said");
+            Equal(0, ResultsCheck.ReadLateDesigns(link, content, link.Tables()).Count, "read once");
+            // No more combinations than there is room for; the others are named.
+            var most = CsiProMax.Assistant.Tools.Combos.MostBuilt;
+            try
+            {
+                CsiProMax.Assistant.Tools.Combos.MostBuilt = 0;
+                var notes = new List<string>();
+                Equal(2, CsiProMax.Assistant.Tools.Combos.WithCombos(link.ReadTable("Pier Forces", ["DEAD", "LIVE"], []), defs, ["ULT"], notes, "Pier Forces").Rows.Count, "none built without room");
+                Check(notes.Any(n => n.Contains("1 combinations left out", StringComparison.Ordinal) && n.Contains("ULT", StringComparison.Ordinal)), "and named");
+            }
+            finally { CsiProMax.Assistant.Tools.Combos.MostBuilt = most; }
+        });
+
         yield return ("a large SAP2000 run reads no joint or member table it has already, and the frame stresses a load case at a time without the modes that would not come back (P01, 2026-12-24)", () =>
         {
             var link = new SapResults(new OfflineEtabs(Templates.ConcreteFrame("Sap", [6.0], [5.0], 1, 3.2)));
@@ -340,6 +378,22 @@ static class LargeModelTests
             Thread.Sleep(Wait);
             if (Asked[^1] == Silent) throw new EtabsException("it did not come back");
             return new(["Case", "Mode"], [[key.StartsWith("Modal", StringComparison.Ordinal) ? "MODAL" : "DEAD", "1"]]);
+        }
+    }
+
+    /// <summary>Two tables of sums and a wall design table.</summary>
+    sealed class SumTables(ICsiLink inner) : TesterBugTests.Forward(inner)
+    {
+        internal readonly List<string> Asked = [];
+        public override IReadOnlyList<string> LoadCases() => ["DEAD", "LIVE"];
+        public override IReadOnlyList<string> Combos() => ["ULT"];
+        public override IReadOnlyList<TableName> Tables() => [.. new[] { "Pier Forces", "Diaphragm Forces", "Story Forces", "Shear Wall Pier Design Summary - ACI 318-19" }.Select(n => new TableName(n, n, false, 0)),
+            new TableName("Steel Frame Design Summary - AISC 360-22", "Steel Frame Design Summary - AISC 360-22", true, 0)];
+        public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
+        {
+            Asked.Add($"{key}|{string.Join("+", (cases ?? []).Concat(combos ?? []))}");
+            if (key.Contains("Design", StringComparison.Ordinal)) return new(["Pier", "DCRatio"], [["P1", "0.5"]]);
+            return new(["Pier", "OutputCase", "CaseType", "P"], (cases ?? []).Select(c => new[] { "P1", c, "LinStatic", c == "DEAD" ? "10" : "5" }).ToArray());
         }
     }
 

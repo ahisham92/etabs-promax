@@ -448,6 +448,9 @@ public static class Combos
     {
         "storyforces", "basereactions", "diaphragmforces", "pierforces", "spandrelforces",
         "stripforces", "soilpressures", "sectioncutforcesanalysis", "sectioncutforcesdesign",
+        // A wall bay's reactions at its own point: 1.2 DL + 1.6 LL of the two is ETABS's combination (model CW2). 608 cases and
+        // combinations were asked for one by one on the large model, and 31 read in the time there was (2026-12-31).
+        "integratedwallreactions",
     };
 
     /// <summary>A results table whose values are sums over the load cases' results, so its combinations add up as the joints' do.</summary>
@@ -480,6 +483,9 @@ public static class Combos
     /// </summary>
     private static bool TurnedRound(string table) => ResultTools.Norm(table) == "diaphragmforces";
 
+    /// <summary>The most rows of combinations built into one table of the results.</summary>
+    internal static int MostBuilt { get; set; } = 500_000;
+
     private static readonly HashSet<string> CaseFields = new(StringComparer.OrdinalIgnoreCase) { "OutputCase", "Output Case", "CaseType", "Case Type", "StepType", "Step Type", "StepNum", "Step Num", "StepNumber", "StepLabel", "Step Label" };
 
     /// <summary>
@@ -487,6 +493,7 @@ public static class Combos
     /// give them (OutputCase the combination, CaseType "Combination", StepType Max and Min where it has both). A
     /// combination that cannot be built is said in the notes.
     /// </summary>
+    /// <remarks>At most <see cref="MostBuilt"/> rows are built: two notional load cases of the large model have 214,164 rows each in "Diaphragm Forces" (2026-12-31).</remarks>
     internal static TableData WithCombos(TableData cases, IReadOnlyDictionary<string, Def> defs, IReadOnlyList<string> combos, List<string> notes, string table)
     {
         var f = cases.Fields;
@@ -512,11 +519,14 @@ public static class Combos
         var all = cases.Rows.ToList();
         var turned = TurnedRound(table);
         var notBuilt = new List<string>();
-        foreach (var combo in combos)
+        var room = combos.Count;
+        for (var c = 0; c < combos.Count; c++)
         {
+            var combo = combos[c];
             NumericResults.Read b;
             try { b = Build(table, combo, defs, Load); }
             catch (NotBuilt ex) { notBuilt.Add($"{combo} ({ex.Message})"); continue; }
+            if (all.Count - cases.Rows.Count + b.Rows > MostBuilt) { room = c; break; }
             for (var i = 0; i < b.Rows; i++)
             {
                 var row = new string[f.Count];
@@ -529,6 +539,7 @@ public static class Combos
                 all.Add(row);
             }
         }
+        if (room < combos.Count) notes.Add($"'{table}': {combos.Count - room} combinations left out, for the results to stay small enough to open: {string.Join(", ", combos.Skip(room).Take(4))}{(combos.Count - room > 4 ? ", ..." : "")}. Their load cases are there.");
         if (notBuilt.Count > 0) notes.Add($"'{table}': {notBuilt.Count} combinations not built from the load cases: {string.Join("; ", notBuilt.Take(4))}{(notBuilt.Count > 4 ? "; ..." : "")}.");
         if (f.Where(NotASum).ToList() is { Count: > 0 } blank && combos.Count > notBuilt.Count)
             notes.Add($"'{table}': {string.Join(", ", blank)} are where a resultant acts, not sums of the load cases, so they are left blank in the combinations built here; the load cases have them as the program gives them.");
@@ -555,6 +566,12 @@ public static class Combos
                 try { theirs = Pack.ReadTableFor(link, t, [], [def.Name]); }
                 catch (EtabsException ex) { lines.Add($"Combinations in '{t.Name}' ({kind}): {link.Program.Name} did not give {def.Name} ({ex.Message})."); continue; }
                 var (diff, scale, field, rows) = CompareRows(fields, mine.Where(r => fields.IndexOf("OutputCase") is var oc && oc >= 0 && r[oc] == def.Name).ToList(), theirs, Weight(def.Name, defs));
+                // Not among those built (its load cases were not all read, or there was no room for it): that is said by its table's own note.
+                if (rows == 0 && !mine.Exists(r => fields.IndexOf("OutputCase") is var at && at >= 0 && r[at] == def.Name))
+                {
+                    lines.Add($"Combinations in '{t.Name}' ({kind}): not proven, {def.Name} is not among those built.");
+                    continue;
+                }
                 lines.Add(rows == 0 ? $"Combinations in '{t.Name}' ({kind}): {def.Name} had no rows in common with {link.Program.Name}'s."
                     : Same(diff, scale) ? $"Combinations in '{t.Name}' ({kind}): {def.Name} built in the Engine is the same as {link.Program.Name}'s ({rows} rows)."
                     : $"Combinations in '{t.Name}' ({kind}): {def.Name} built in the Engine differs from {link.Program.Name}'s: {field} by {diff.ToString("G4", CultureInfo.InvariantCulture)} of {scale.ToString("G4", CultureInfo.InvariantCulture)}.");
