@@ -8589,7 +8589,7 @@ const hmU = () => { const u = (hm.defs && hm.defs.units) || {}; return {f: hmFor
 // ---- menus ----
 function modelerMenus(m) {
   etnStash.items = {}; // each build hands Engine Commands its items afresh, for the model's program only
-  etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"]]);
+  etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"], ["Checklist for " + progLabel(program) + "...", "m:cleanup:checklist"]]);
   const s = hm.state || {}, any = sel.size > 0, fr = [...sel].some(id => (objOf(id) || {}).type === "f"), ar = [...sel].some(id => (objOf(id) || {}).type === "a");
   m.File = [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], 0, ["Save", "m:save", "Ctrl+S"], ["Save As...", "m:saveAs"], 0,
     ["Model for " + progLabel(program) + " (change)...", "m:program"], 0,
@@ -12418,6 +12418,36 @@ function cuCompared(r) {
   d.querySelectorAll("#cuG, [data-w]").forEach(x => x.onchange = paint); paint();
   return d;
 }
+// Checklist: what the program's own file does not take from the model, as steps to do in the program, each ticked when done; a click
+// on a step selects its objects and brings them into view (from Yousef's list, item 4.16, Ahmed 2026-12-31). A refused save opens it.
+const cuDone = new Set();
+async function cuChecklist() {
+  hmSay("Comparing the model with its file...");
+  const j = await hmRun("program_checklist", {}); if (!j.ok) return;
+  hmSay("");
+  const r = j.result, list = r.steps, key = s => r.file + "|" + s.what;
+  const d = dialog("Checklist for " + r.program, `<p style="margin:0 0 6px">${r.file ? `<b>${esc(r.file)}</b>: ` : ""}${esc(r.note)}</p>
+    <div ${list.length ? "" : "hidden "}style="height:320px;overflow:auto;border:1px solid var(--line,#bbb)"><table class="list" style="width:100%;overflow-wrap:anywhere"><tr><th>Done</th><th>Step</th><th>Object</th></tr>
+    ${list.map((s, i) => `<tr data-r="${i}" style="vertical-align:top"><td><input type="checkbox" data-i="${i}"${cuDone.has(key(s)) ? " checked" : ""}></td><td style="white-space:normal"><b>${i + 1}.</b> ${esc(s.step)}<div class="kv" style="white-space:normal">${s.kind === "refused" ? "Not taken: " : "Not proven: "}${esc(s.what)}</div></td><td>${s.objects.length ? esc(s.objects.slice(0, 3).map(etsLabel0).join(", ")) + (s.objects.length > 3 ? ` and ${s.objects.length - 3} more` : "") : ""}</td></tr>`).join("")}</table></div>
+    <div ${list.length ? "" : "hidden "}style="display:flex;gap:8px;align-items:center;margin-top:6px"><button type="button" id="cuA">Check All</button><button type="button" id="cuN">Uncheck All</button><span id="cuC"></span></div>`,
+    [["Check Again", () => { setTimeout(cuChecklist, 0); }], ["Copy", () => { const t = list.map((s, i) => `${i + 1}. [${cuDone.has(key(s)) ? "x" : " "}] ${s.step}\n   ${s.what}`).join("\n"); if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => hmSay("Copied the checklist.")); return false; }], ["Close"]], {width: 700, float: true});
+  const paint = () => { d.querySelectorAll("[data-i]").forEach(b => { b.checked = cuDone.has(key(list[+b.dataset.i])); b.closest("tr").style.opacity = b.checked ? 0.55 : 1; }); q(d, "#cuC").textContent = `${list.filter(s => cuDone.has(key(s))).length} of ${list.length} done`; };
+  const set = (s, on) => on ? cuDone.add(key(s)) : cuDone.delete(key(s));
+  d.querySelectorAll("[data-i]").forEach(b => b.onchange = () => { set(list[+b.dataset.i], b.checked); paint(); });
+  d.querySelectorAll("[data-r]").forEach(t => t.onclick = e => { if (e.target.tagName !== "INPUT") cuShow(list[+t.dataset.r].objects); });
+  q(d, "#cuA").onclick = () => { list.forEach(s => set(s, true)); paint(); }; q(d, "#cuN").onclick = () => { list.forEach(s => set(s, false)); paint(); };
+  paint();
+  return d;
+}
+const etsLabel0 = n => (program === "sap2000" ? n.split("@")[0] : n).replace(/^joint:/, "Joint ");
+function cuShow(names) {
+  if (!names.length) return hmSay("This step is about the whole model, not an object.");
+  const want = new Set(names.filter(n => !n.startsWith("joint:"))), ids = frames.concat(areas).filter(o => want.has(o.name) || want.has(o.name + "@" + (o.story || ""))).map(o => o.id);
+  const js = names.filter(n => n.startsWith("joint:")).map(n => n.slice(6)), jn = js.flatMap(n => [n, n.split("@")[0]].filter(x => pointIdx.has(x)).slice(0, 1));
+  if (!ids.length && !jn.length) return hmSay("The view does not show " + names.slice(0, 3).map(etsLabel0).join(", ") + ".", true);
+  sel.clear(); selJ.clear(); ids.forEach(i => sel.add(i)); jn.forEach(n => selJ.add(n)); selChanged();
+  if (ids.length) zoomTo(panes[active], ids);
+}
 async function cuUnused() {
   hmSay("Looking for what nothing uses...");
   const j = await hmRun("unused_definitions", {}); if (!j.ok) return;
@@ -15810,7 +15840,7 @@ async function modelAct(a) {
   // Not awaited: the menu returns while the file chooser waits for its answer.
   if (a === "umesh") { etiOpen("Import DXF File", [["DXF Files (*.DXF)", "*.DXF"]]).then(f => { if (f) etUserMesh(f.path); }); return; }
   if (a.startsWith("etg:")) { await hmDefs(); return etgAct(a.slice(4)); }
-  if (a.startsWith("cleanup:")) return ({compare: cuCompare, unused: cuUnused, rename: cuRename})[a.slice(8)]();
+  if (a.startsWith("cleanup:")) return ({compare: cuCompare, unused: cuUnused, rename: cuRename, checklist: cuChecklist})[a.slice(8)]();
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
   if (a.startsWith("etf:")) return etfAct(a.slice(4));
@@ -39966,7 +39996,7 @@ async function workspaceLoad() {
 async function hmSave(as) {
   await workspaceSend(); // the windows as they are now go into the model's own file with the save
   const file = (hm.state && hm.state.file) || "";
-  if (!as && file) return hmRun("save_model", {}).then(j => { if (j.ok) { etfRemember(file); hmSay("Saved " + file + (j.result && j.result.note && /\.e2k$/i.test(j.result.saved || "") ? ". " + j.result.note : "")); } });
+  if (!as && file) return hmRun("save_model", {}).then(j => { if (!j.ok && /^Not saved into .*: /.test(j.error || "")) return void cuChecklist(); if (j.ok) { etfRemember(file); hmSay("Saved " + file + (j.result && j.result.note && /\.e2k$/i.test(j.result.saved || "") ? ". " + j.result.note : "")); } });
   // The program's own model file first (.EDB, .SDB, .FDB, written with no program, Ahmed 2026-12-07), then its text
   // file (.e2k, .s2k, .f2k, with the Engine's own .cpme/.cpms/.cpmf beside it).
   const k = progExt[program] ? program : "etabs", own = progFile[k], text = progText[k][0];
