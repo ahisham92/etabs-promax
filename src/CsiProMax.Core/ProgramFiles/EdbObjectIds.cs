@@ -73,11 +73,11 @@ public static class EdbObjectIds
                     {
                         said.TryAdd(kind + "|" + name, guid);
                     }
-        // By the name the Engine calls it, with a support line's layer (A 1 and B 2: ULT3 and V1-support-B, saved by ETABS Ultimate; another value is left unsaid).
+        // By the name the Engine calls it, with a support line's layer (EdbEdits.LayerWord).
         foreach (var (kind, name, guid, layer) in EdbEdits.PanelIds(model))
         {
             if (guid is { Length: > 0 }) said[kind + "|" + name] = guid;
-            if (kind == "Support Line" && layer is 1 or 2) said[kind + "|" + name + "|layer"] = layer == 1 ? "Layer A" : "Layer B";
+            if (kind == "Support Line") said[kind + "|" + name + "|layer"] = "Layer " + EdbEdits.LayerWord(layer);
         }
         return said;
     }

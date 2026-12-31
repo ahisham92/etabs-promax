@@ -713,7 +713,7 @@ ETABS's and SAP2000's Information forms are built from pictures of each (ETABS U
 | A frame's Design Overwrites and the overwrites forms: End I and End J of an automatic end offset (blank here), a composite beam's deck and floor sizes (blank), "Program Determined" of Beam Fu, Plate Fy and of every pier and spandrel item, whose program's own value is not read from the .EDB | The items' own words | Pictures of each on a designed model, with its .EDB |
 | A composite beam's Consider Axial Force and Magnify Moments, Lx, Ly and Lz: shown, not changed, as ETABS's table has no column for them | | A save with each changed |
 | Rows of a bracing or vibration choice other than the pictured one (Length Specified; criteria other than Walking) | The table's columns | A picture of each choice |
-| Drawing a support line on Layer B in the Engine: a new one goes on Layer A | ETABS's own save of one on Layer B: read, named and kept through a save | Nothing: it is not offered |
+| A support line on layer Other (A and B are ETABS's own records, 2026-12-31) | The number 0, as ETABS's design strip and slab rebar on Other have it | A save with a support line on Other |
 | Slab rebar counted by spacing: the words "Maximum Bar Spacing" | ETABS's table (Max Spacing) | A picture of one |
 | A strain gauge, slab panel, support line or slab rebar given another unique name: made again under it, with a GUID of its own | | |
 | A link's unique name: shown, not changed | | |

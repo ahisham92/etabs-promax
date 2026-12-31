@@ -292,16 +292,16 @@ public static class ExtraTools
             }), a => $"{(a.Flag("delete") ? "Delete" : "Draw")} the slab rebar {a.Text("name")}"),
         new("draw_panel_object",
             "Draws, changes or deletes one of the Draw menu's line strain gauges (kind line_gauge: two joints), quad strain gauges (quad_gauge: four joints), slab panels (slab_panel: its corners in plan) or support lines (support_line: its points in plan), " +
-            "by points [x, y] on the story, or [x, y, z] for a gauge that runs up a wall. property: a gauge's property (define_table_rows, 'Line Gauge Property Definitions' or 'Quad Gauge Property Definitions'); angle: a line gauge's local axis angle. No name takes the next free one. " +
+            "by points [x, y] on the story, or [x, y, z] for a gauge that runs up a wall. property: a gauge's property (define_table_rows, 'Line Gauge Property Definitions' or 'Quad Gauge Property Definitions'); angle: a line gauge's local axis angle; layer: a support line's layer, A (a new one's), B or Other. No name takes the next free one. " +
             "A gauge goes into the program's own file; a slab panel or support line goes into an .EDB as ETABS keeps it. In a .FDB its record is a guess, as no save of SAFE's shows it: SAFE may refuse to open the file, so each save keeps a copy without them beside it, '<name> (no slab panels)', and says so. Tell a SAFE user this. The .e2k has them as a comment.", // ETABS itself
-            """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["line_gauge","quad_gauge","slab_panel","support_line"]},"name":{"type":"string"},"story":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"property":{"type":"string"},"angle":{"type":"number"}""" + Del + "}}",
+            """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["line_gauge","quad_gauge","slab_panel","support_line"]},"name":{"type":"string"},"story":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"property":{"type":"string"},"angle":{"type":"number"},"layer":{"type":"string","enum":["A","B","Other"]}""" + Del + "}}",
             Ask.Changes, (a, e) => Core(e, m =>
             {
                 var kind = PanelObjects.Of(a.Need("kind"));
                 if (kind.PropertyTable is not null && m.Target == ProgramOptions.Safe) throw new ArgumentException($"{StructuralModel.TargetName(ProgramOptions.Safe)} has no strain gauges.");
                 if (a.Flag("delete")) { PanelObjects.Delete(m, kind, a.Need("name")); return new JsonObject { ["deleted"] = a.Text("name") }; }
-                var o = PanelObjects.Set(m, kind, a.Text("name"), a.Need("story"), a.Items("points").Select(p => p.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList(), a.Text("property"), a.Number("angle", 0));
-                return new JsonObject { ["kind"] = kind.Key, ["name"] = o.Name, ["story"] = o.Story, ["points"] = o.Points.Count, ["note"] = kind.Plan ? "Not proven: kept with the Engine's model, not written into the program's own file yet." : "It goes into the program's own file with a save." };
+                var o = PanelObjects.Set(m, kind, a.Text("name"), a.Need("story"), a.Items("points").Select(p => p.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList(), a.Text("property"), a.Number("angle", 0), a.Text("layer"));
+                return new JsonObject { ["kind"] = kind.Key, ["name"] = o.Name, ["story"] = o.Story, ["points"] = o.Points.Count, ["note"] = kind.Plan && m.Target == ProgramOptions.Safe ? "Not proven: its record in the program's own file is a guess, so a save keeps a copy without it too." : "It goes into the program's own file with a save." };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Draw")} the {a.Text("kind").Replace('_', ' ')} {a.Text("name")}".TrimEnd()),
         new("extra_definitions",
             "What the joint constraint, moving load, design strip, tendon, punching and opening forms show: the constraint types, axes and standard vehicles, and the model's constraints (with their joints), lanes, vehicles, vehicle classes, moving load cases, strips, tendon sections, tendons (with each tendon's 3D shape), punching overwrites, openings, slab line releases and slab rebar.",
@@ -430,7 +430,7 @@ public static class ExtraTools
             ["object_guids"] = new JsonObject(PropertyTools.OtherGuids(m).Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value))),
             ["panel_objects"] = new JsonArray(PanelObjects.Kinds.SelectMany(k => PanelObjects.All(m, k).Select(o => (JsonNode)new JsonObject
             {
-                ["kind"] = k.Key, ["name"] = o.Name, ["story"] = o.Story, ["property"] = o.Property, ["angle"] = o.Angle,
+                ["kind"] = k.Key, ["name"] = o.Name, ["story"] = o.Story, ["property"] = o.Property, ["angle"] = o.Angle, ["layer"] = k.Key == "support_line" ? o.Layer : null,
                 ["points"] = new JsonArray(o.Points.Select(p => (JsonNode)new JsonArray(p[0], p[1], p[2])).ToArray()),
             })).ToArray()),
             ["slab_rebar"] = new JsonArray(SlabDefs.SlabRebars(m).Select(b => (JsonNode)new JsonObject
