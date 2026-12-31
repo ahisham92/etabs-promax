@@ -1487,6 +1487,7 @@ foreach (var (name, body) in SafeRenameTests.All()) Test(name, body);
 foreach (var (name, body) in CleanUpTests.All()) Test(name, body);
 foreach (var (name, body) in HistorySpectraTests.All()) Test(name, body);
 foreach (var (name, body) in SlabLayoutTests.All()) Test(name, body);
+foreach (var (name, body) in WallAcceptanceTests.All()) Test(name, body);
 foreach (var (name, body) in SafeUndoTests.All()) Test(name, body);
 foreach (var (name, body) in SafeRealFileTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20EdgeReleaseTests.All()) Test(name, body);

@@ -4900,7 +4900,7 @@ public sealed partial class EdbEdits
 
     static void SetInts(Value list, int a, int b) => SetInts(list, (long)a, b);
 
-    static void SetDouble(Value v, double d)
+    internal static void SetDouble(Value v, double d)
     {
         if (v.Kind != Kind.Double) throw new InvalidDataException($"Field {v.Name} is a {v.Kind}, not a double.");
         var bytes = new byte[8];

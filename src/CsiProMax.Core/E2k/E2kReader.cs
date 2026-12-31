@@ -74,6 +74,7 @@ public static class E2kReader
             model.Stories.Insert(0, new Story { Name = "Base" });
         PanelObjectsText.Take(model); // strain gauges
         SoilText.Take(model); // soil profiles and column footings
+        ProgramFiles.WallAcceptance.Take(model); // pier and spandrel force acceptance criteria
         foreach (var line in panels) PanelsKept.TakeLine(model, line);
         if (panels.Count > 0) PanelsKept.DropWords(model);
         if (model.UnparsedLines.TryGetValue(S.Controls, out var controls)) for (var i = 0; i < controls.Count; i++) controls[i] = EtabsAssignText.Reduction(controls[i], true);

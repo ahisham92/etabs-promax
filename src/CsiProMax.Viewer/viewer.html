@@ -17984,6 +17984,7 @@ function hmEtabsAssignMenu() {
     ["Joint Loads", [it("Force...", "jlForce"), it("Ground Displacement...", "jlDispl"), it("Temperature...", "jlTemp")]],
     ["Frame Loads", [it("Point...", "flPoint"), it("Distributed...", "flDistributed"), it("Temperature...", "flTemp"), 0, it("Open Structure Wind Parameters...", "flWind")]],
     ["Shell Loads", [it("Uniform Load Sets...", "alLoadSets"), it("Uniform...", "alUniform"), it("Non-uniform...", "alNonUniform"), it("Temperature...", "alTemp"), 0, it("Wind Pressure Coefficient...", "alWindCp")]], 0,
+    it("Assign Pier Force Acceptance Criteria...", "pierAccept"), it("Assign Spandrel Force Acceptance Criteria...", "spandrelAccept"), 0,
     it("Assign Objects to Group...", "group", !any), 0,
     it("Clear Display of Assigns", "clearDisplay"), 0,
     it("Copy Assigns", "copy", !any),
@@ -17997,7 +17998,7 @@ function hmEtabsAssignMenu() {
 // frame and shell loads, groups). Links, hinges, piers, spandrels, diaphragms, panel zones, creep, cracking, material
 // and thickness overwrites and wind loads are not SAFE's. ----
 const safeAssignOff = new Set(["jDiaphragms", "jPanelZone", "fTCLimits", "fHinges", "fHingeOw", "fPier", "fSpandrel", "fBeamConn", "fSplice", "fMaterial", "fCreep", "fCracking",
-  "aThickness", "aDiaphragms", "aPier", "aSpandrel", "aWallHinge", "aWallHingeRebar", "aMaterial", "aCreep", "aCracking", "jlTemp", "flWind", "alWindCp", "pasteL"]);
+  "aThickness", "aDiaphragms", "aPier", "aSpandrel", "aWallHinge", "aWallHingeRebar", "aMaterial", "aCreep", "aCracking", "jlTemp", "flWind", "alWindCp", "pasteL", "pierAccept", "spandrelAccept"]);
 function safeAssignMenu() {
   const keep = list => { const out = list.filter(x => !x || !(typeof x[1] === "string" && safeAssignOff.has(x[1].replace(/^m:eta:/, ""))))
       .map(x => x && Array.isArray(x[1]) ? [x[0], keep(x[1]), ...x.slice(2)] : x)
@@ -18973,6 +18974,49 @@ Object.assign(etaAssignForms, {
   fFloorMesh: etaFrameFloorMesh, fBeamConn: etaBeamConnection, fSplice: etaColumnSplice, fNonprismatic: etaNonprismatic, fMaterial: () => etaMaterialOverwrite(false), fCreep: () => etaCreep(false), fCracking: () => etaCracking(false),
   aMass: () => etaAddedMass(true), aPier: () => etaLabel("pier", true), aSpandrel: () => etaLabel("spandrel", true), aMaterial: () => etaMaterialOverwrite(true), aCreep: () => etaCreep(true), aCracking: () => etaCracking(true),
 });
+
+// ---- ETABS Ultimate's Assign > Assign Pier (Spandrel) Force Acceptance Criteria (its menu is pictured, the forms not yet: docs/NOT-PROVEN.md).
+// The fields, their names and what each type uses are those of ETABS 23.2's own two tables; the values were read from its saves (Ahmed 2026-12-31).
+async function etaAcceptance(pier) {
+  const K = pier ? "pier" : "spandrel", word = pier ? "Pier" : "Spandrel", key = pier ? "PierName" : "SpandName", T = `Wall ${word} Force Acceptance Criteria`, ratio = "Stress as Ratio of Sqrt(f'c)", at = ([l, s]) => l + "@" + s;
+  const picked = () => [...new Map([...sel].map(objOf).filter(o => o && o[K]).map(o => [o[K], o.story || String(o.name).split("@")[1] || ""]).map(x => [at(x), x])).values()];
+  const rows = async () => ((((await hmRun("definition_data", {}, true)).result || {}).tables || {})[T] || {}).rows || [];
+  const first = picked()[0], had = (first && (await rows()).find(r => r[key] === first[0] && r.Story === first[1])) || {Type: "None", Units: "MPa", ShearV2: "Yes", ShearV3: "Yes", DepOnAxial: "No", TensShrFact: "0.5", CompShrFact: "2"};
+  const L = ["IO", "LS", "CP"], full = {IO: "Immediate Occupancy", LS: "Life Safety", CP: "Collapse Prevention"}, F = etDU("force"), S = etDU("stress"), dim = t => t === "Force" ? F : t === "Stress" ? S : null;
+  const kind = t => t === ratio ? "Ratio" : t, ax = t => t === "Force" ? "Force" : t === "Stress" ? "Str" : "Ratio", num = (t, v) => v === undefined || v === "" ? "" : dim(t) ? dim(t).show(v) : v;
+  const box = (id, v) => `<input id="${id}" value="${esc(String(v ?? ""))}" style="width:80px">`, tick = (id, text, on) => `<label><input type="checkbox" id="${id}" ${on ? "checked" : ""}> ${text}</label>`;
+  const d = dialog(`Assign ${word} Force Acceptance Criteria`, `${etaCss}<div class="etaF">
+    <fieldset><legend>${word}s Selected</legend><div id="acN" style="max-height:60px;overflow:auto"></div></fieldset>
+    <fieldset><legend>Acceptance Criteria Type</legend><div style="display:grid;gap:4px">${["None", "Force", "Stress", ratio].map(t => `<label><input type="radio" name="acT" value="${esc(t)}" ${had.Type === t ? "checked" : ""}> ${esc(t)}</label>`).join("")}
+      <div>Stress Units of the Ratio <select id="acU">${opts(["psi", "MPa"], had.Units || "MPa")}</select></div></div></fieldset>
+    <fieldset><legend>Shear</legend><table><tr><th></th>${(pier ? ["V2", "V3"] : ["V2"]).map(v => `<th>${pier ? tick("ac" + v, "Shear " + v, had["Shear" + v] === "Yes") : "Shear V2"}</th>`).join("")}<th></th></tr>
+      ${L.map(l => `<tr><td>${full[l]} (${l})</td>${(pier ? ["V2", "V3"] : ["V2"]).map(v => `<td>${box("ac" + l + v, num(had.Type, had[l + v + kind(had.Type)]))}</td>`).join("")}<td class="acD"></td></tr>`).join("")}</table></fieldset>
+    ${pier ? `<fieldset><legend>Axial Force</legend>${tick("acA", "Depends on Axial Force", had.DepOnAxial === "Yes")}<table><tr><th></th><th>Shear Factor</th><th id="acX">Axial Force</th><th></th></tr>
+      ${[["Tens", "Tension"], ["Comp", "Compression"]].map(([k, n]) => `<tr><td>${n}</td><td>${box("ac" + k + "F", had[k + "ShrFact"] ?? (k === "Tens" ? "0.5" : "2"))}</td><td>${box("ac" + k + "X", num(had.Type, had[k + "Ax" + ax(had.Type)]))}</td><td class="acD"></td></tr>`).join("")}</table></fieldset>` : ""}</div>`,
+    sapOkCloseApply(async d => {
+      const to = picked(); if (!to.length) { formError(d, `Select the walls of a ${K} first: give them a ${K} label with Assign > Shell > ${word} Label...`); return false; }
+      const t = type(), r = {Type: t}, on = id => q(d, "#" + id).checked;
+      const read = (id, field, u, what) => { const v = q(d, "#" + id).value.trim(); if (v === "" || !isFinite(+v)) { formError(d, what + ": give a number."); return false; } r[field] = String(u ? u.back(+v) : +v); return true; };
+      if (t === ratio) r.Units = q(d, "#acU").value;
+      for (const v of t === "None" ? [] : pier ? ["V2", "V3"] : ["V2"]) { if (pier) { r["Shear" + v] = on("ac" + v) ? "Yes" : "No"; if (!on("ac" + v)) continue; } for (const l of L) if (!read("ac" + l + v, l + v + kind(t), dim(t), `${full[l]}, shear ${v}`)) return false; }
+      if (pier && t !== "None") { r.DepOnAxial = on("acA") ? "Yes" : "No"; if (on("acA")) for (const [k, n] of [["Tens", "Tension"], ["Comp", "Compression"]]) if (!read("ac" + k + "F", k + "ShrFact", null, n + " shear factor") || !read("ac" + k + "X", k + "Ax" + ax(t), dim(t), n + " axial value")) return false; }
+      const now = await rows();
+      for (const l of [...new Set(to.map(x => x[0]))]) { // a label's rows go in together, its other stories' as they are
+        const own = to.filter(x => x[0] === l), keep = now.filter(x => x[key] === l && !own.some(o => o[1] === x.Story)); if (t === "None" && keep.length === now.filter(x => x[key] === l).length) continue;
+        const j = await hmRun("define_table_rows", {table: T, name: l, rows: [...keep, ...(t === "None" ? [] : own.map(o => ({[key]: l, Story: o[1], ...r})))]}, true); if (!j.ok) { formError(d, j.error); return false; } }
+      hmSay(`Force acceptance criteria of ${to.length} ${K}${to.length === 1 ? "" : "s"} ${t === "None" ? "taken out" : "set"}. Edit > Undo steps back.`); return true;
+    }), {width: 430});
+  const type = () => q(d, "[name=acT]:checked").value; let was = had.Type;
+  const sync = () => { const t = type(), u = dim(t) ? dim(t).label : "", p = picked(), off = t === "None";
+    // A value typed for one type is no value of another: the boxes of the shears and the axial values start empty.
+    if (t !== was) d.querySelectorAll("input[id$=V2]:not([type=checkbox]),input[id$=V3]:not([type=checkbox]),#acTensX,#acCompX").forEach(b => b.value = t === had.Type ? num(t, had[/X$/.test(b.id) ? b.id.slice(2, 6) + "Ax" + ax(t) : b.id.slice(2) + kind(t)]) : ""); was = t;
+    q(d, "#acN").textContent = p.length ? p.map(([l, s]) => `${l} at ${s}`).join(", ") : `None: select the walls of a ${K}`; d.querySelectorAll(".acD").forEach(c => c.textContent = u); q(d, "#acU").disabled = t !== ratio;
+    if (pier) { q(d, "#acX").textContent = t === "Force" || off ? "Axial Force" : t === "Stress" ? "Axial Stress" : "Axial Ratio"; ["acV2", "acV3", "acA"].forEach(k => q(d, "#" + k).disabled = off); }
+    for (const v of pier ? ["V2", "V3"] : ["V2"]) for (const l of L) q(d, "#ac" + l + v).disabled = off || pier && !q(d, "#ac" + v).checked;
+    if (pier) for (const k of ["TensF", "TensX", "CompF", "CompX"]) q(d, "#ac" + k).disabled = off || !q(d, "#acA").checked; };
+  d.querySelectorAll("[name=acT],[type=checkbox]").forEach(x => x.onchange = sync); sync(); return d;
+}
+Object.assign(etaAssignForms, {pierAccept: () => etaAcceptance(true), spandrelAccept: () => etaAcceptance(false)});
 
 // ---- ETABS 23.2's Assign > Shell > Wall Hinge... and Reinforcement for Wall Hinge... (pictures Assign/Shell). ----
 // A Vertical Shear Wall hinge is a row of "Area Assignments - Wall Hinge - Auto Fiber PM3"; a General Shear Wall hinge a
