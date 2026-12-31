@@ -101,8 +101,8 @@ public static partial class EdbModel
     [
         Named("DesignSect", OverwriteType.Section), Named("BeamType", OverwriteType.Choice, list: ["Composite", "NC w/ Studs", "NC w/o Studs", "Force Composite", "Fit Max Studs"]),
         Named("Shored", OverwriteType.YesNo, OverwriteForm.Own), Named("BeamFy", form: OverwriteForm.Own), Named("BeamFu", form: OverwriteForm.Own),
-        // One number for the two: 1 none, 2 a cover plate, 3 a bottom tee. A cover plate's own is not in the saves.
-        Named("CoverPlate", OverwriteType.Is, OverwriteForm.Plain, "CoverPlateType", false, "2"), Named("BottomTee", OverwriteType.Is, OverwriteForm.Plain, "CoverPlateType", true, "3"),
+        // One number for the two: 1 none, 2 a cover plate (E7-PL-form, 2026-12-31), 3 a bottom tee.
+        Named("CoverPlate", OverwriteType.Is, OverwriteForm.Plain, "CoverPlateType", true, "2"), Named("BottomTee", OverwriteType.Is, OverwriteForm.Plain, "CoverPlateType", true, "3"),
         Named("PlWidth", form: OverwriteForm.Plain), Named("PlThick", form: OverwriteForm.Plain), Named("BottomTeeSection", OverwriteType.Section, OverwriteForm.Plain),
         Named("phiBC", form: OverwriteForm.Plain, field: "PhiBC"), Named("phiB", form: OverwriteForm.Plain, field: "PhiB"),
         Named("ResDepth", OverwriteType.YesNo, OverwriteForm.Plain), Named("MaxDepth", form: OverwriteForm.Plain), Named("MinDepth", form: OverwriteForm.Plain),
@@ -147,10 +147,11 @@ public static partial class EdbModel
         // Of BS 5950-1990 and the Chinese codes (OW40, 2026-12-24): the number of beams is the user's beside the condition at 2, User
         // Defined, and would be worked out from the spacing at 1, which no save shows.
         Shared("nEffCondition", "NeffCondition"), Named("NumEffBeams"), Named("BeamSpacing"),
-        // The empty places of the record where the table has these: after the beam's Fu, between the velocity limit and the lower
-        // frequency, and after the live load factor (2026-12-24). ETABS kept none in OV03 to OV06, so no save has one filled.
-        Named("PlateFy", form: OverwriteForm.Own, proven: false), Named("TypeOfWalking", OverwriteType.Choice, OverwriteForm.Own, proven: false, list: ["Very Slow", "Slow", "Moderate", "Fast"]),
-        Named("LongTermLLRatio", form: OverwriteForm.Own, proven: false),
+        // The empty places of the record where the table has these: between the velocity limit and the lower frequency
+        // (2026-12-24); no form of ETABS's has the walking speed. The plate's Fy and the long term share are what its forms saved (E7-PL-form
+        // and E7-IS-form, 2026-12-31): the share stands after the plate's Fy, not after the live load factor as we had it.
+        Named("PlateFy", form: OverwriteForm.Own), Named("TypeOfWalking", OverwriteType.Choice, OverwriteForm.Own, proven: false, list: ["Very Slow", "Slow", "Moderate", "Fast"]),
+        Named("LongTermLLRatio", form: OverwriteForm.Own),
     ];
 
     /// <summary>Another code's own name for the same place, as ETABS's tables of the OW saves showed them: steel frames,

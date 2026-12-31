@@ -9007,6 +9007,9 @@ function etgOverComposite(table, def, make, rows, owns) {
   add(0, "PlWidth", "Plate Width", {start: "0", off: g => g("~plate") !== "Cover Plate"}); add(0, "PlThick", "Plate Thickness", {start: "0", off: g => g("~plate") !== "Cover Plate"}); const tee = add(0, "BottomTeeSection", "Bottom Tee", {start: "", off: g => g("~plate") !== "Bottom Tee"}); if (tee) tee.sections = true;
   add(0, "PlateFy", "Plate Fy", {off: g => g("~plate") !== "Cover Plate"});
   add(0, "LLRFCond", "Live Load Reduction Determination", {}); add(0, "LLRF", "Live Load Reduction Factor", {start: "1", off: g => user(g("LLRFCond"))});
+  // A share of the whole in the table and the file, a percentage in the form (IS 11384's row as ETABS shows it at 37, and OV03's 0.29453; 2026-12-31).
+  const pct = {show: v => v * 100, back: v => v / 100, label: "%"};
+  add(0, "LongTermLLRatio", "Percentage of Long-term Live Load, %", {start: (def.starts || {}).LongTermLLRatio, D: pct, noUnit: true, d: "Percentage of the live load that is considered long-term."});
   for (const [tab, c, phi, isAbs, abs, rel, t] of [[1, "C", "phiBC", "IsL22CAbs", "ABSL22C", "RELL22C", "Construction"], [2, "", "phiB", "IsL22Abs", "ABSL22", "RELL22", "Strength"]]) {
     const m = "Bracing" + c, when = {0: "for construction", 1: "for service condition"}[tab - 1];
     add(tab, phi, "Cb Factor", {start: "0", d: `Unitless factor used in determining allowable bending capacity, Cb, for ${tab === 1 ? "construction" : "service"} load combinations. Specifying 0 in the overwrites means that this value is program calculated.`});
@@ -9029,7 +9032,7 @@ function etgOverComposite(table, def, make, rows, owns) {
   }
   const bt = add(4, "BeamType", "Beam Type", {start: S("Composite"), words: v => v === "Composite" ? "Composite as required" : v, d: "Type of beam design. \"NonComposite w studs\" is short for not composite with minimum shear studs. \"NonComposite w/o studs\" is short for not composite without shear studs. \"Force Composite\" is short for always design with composite action."});
   if (bt) bt.choices = bt.choices.filter(c => c !== etgPD);
-  add(4, "MinPCCPercent", "Minimum PCC, %", {start: S("25")}); add(4, "MaxPCCPercent", "Maximum PCC, %", {start: S("100")});
+  add(4, "MinPCCPercent", "Minimum PCC, %", {start: S("0.25"), D: pct, noUnit: true}); add(4, "MaxPCCPercent", "Maximum PCC, %", {start: S("1"), D: pct, noUnit: true});
   add(4, "UserStudPattern", "User Pattern?", {start: "No", choices: ["Yes", "No"], d: "Toggle to indicate if a user-defined shear connector pattern is defined."}); add(4, "UnifSpacing", "Uniform Spacing", {start: "0", off: g => g("UserStudPattern") !== "Yes", d: "Uniform average spacing of shear studs along the beam. The actual spacing depends on the number of shear studs per row, which depends on the row spacing. The row spacing is controlled by the deck if it has ribs and they are perpendicular to the beam, or by the minimum longitudinal shear stud spacing set in the Preferences."});
   add(4, "NumAddSections", "No. Additional Sections", {start: "0", rowsOf: "Composite Beam Additional Sections With Studs", off: g => g("UserStudPattern") !== "Yes", d: "Number of sections in which additional uniformly spaced shear studs are specified. Clicking in this box opens the Additional Sections dialog box where you specify the section length and the number of uniformly spaced connectors in the section."});
   add(4, "SingleSegment", "Single Segment?", {start: S("No"), choices: ["No", "Yes"], off: g => g("UserStudPattern") === "Yes"}); add(4, "MaxStudsPerRow", "Max. Studs Per Row", {start: S("3")}); add(4, "StudCapacity", "Qn", {start: "0"});
@@ -9038,24 +9041,27 @@ function etgOverComposite(table, def, make, rows, owns) {
   for (const [k, l, d] of [["PCDLLimit", "PreComp DL Limit", "0"], ["SDLLLimit", "Super DL+LL Limit", "240"], ["LLLimit", "Live Load Limit", "360"], ["NetLimit", "Total–Camber Limit", "240"]]) add(5, k, l + (k === "NetLimit" ? ", L/" : ", L /"), {start: S(d), off: rat, noUnit: true});
   for (const [k, l] of [["PCDLLimitAbs", "PreComp DL Limit"], ["SDLLLimitAbs", "Super DL+LL Limit"], ["LLLimitAbs", "Live Load Limit"], ["NetLimitAbs", "Total–Camber Limit"]]) add(5, k, l + ", abs", {start: "0", off: ab});
   add(5, "CalculateCamber", "Calculate Camber?", {start: S("Yes"), choices: ["No", "Yes"]}); add(5, "FixedCamber", "Fixed Camber", {start: "0", off: g => g("CalculateCamber") !== "No"});
-  // Vibration: the rows of Walking as pictured; the other criteria's own items are the table's, by its words.
+  // Vibration: the rows of each criterion as pictured. IS 11384 has AISC 360's rows and values (E7-IS-vibration, 2026-12-31).
+  const is = /IS 11384/.test(table), V = v => aisc || is ? v : undefined;
   const crit = g => { const v = g("VibCriterion"); return v === etgPD ? "Walking" : v; }, on = (...c) => ({show: g => c.includes(crit(g))}), W = on("Walking", "Running", "Varies"), R = on("Rythmic"), E = on("Sensitive Equipment"), all = {show: g => crit(g) !== "None"}, F = {D: etDU("absLen")}, A = {D: etDU("forceArea")};
-  const psf = n => S(String(+sapConv(n * 0.04788026, {f: "kN", l: "m"}, hmU(), 1, -2, 0).toPrecision(9))); // 4 and 11 lb/ft², pictured as 0.192 and 0.527 kN/m²
+  const psf = n => V(String(+sapConv(n * 0.04788026, {f: "kN", l: "m"}, hmU(), 1, -2, 0).toPrecision(9))); // 4 and 11 lb/ft², pictured as 0.192 and 0.527 kN/m²
   // Another criterion brings its own values, red as the form shows them (pictures of each criterion, 2026-12-31).
   const own = {Walking: {OccCategory: "Paper Office", DampingRatio: "0.025", WalkAccelLimit: "0.005", AddLLLoad: psf(11)}, Running: {OccCategory: "Exercise Room", DampingRatio: "0.02", WalkAccelLimit: "0.02", AddLLLoad: "0"}, Rythmic: {DampingRatio: "0.06", AddLLLoad: "0"}, "Sensitive Equipment": {DampingRatio: "0.03", AddLLLoad: "0"}};
-  const vib = add(6, "VibCriterion", "Vibration Criterion", {start: S("Walking"), words: v => v === "Rythmic" ? "Rhythmic" : v, brings: v => aisc && own[v], d: "Vibration criterion to be considered in the design."});
+  const vib = add(6, "VibCriterion", "Vibration Criterion", {start: V("Walking"), words: v => v === "Rythmic" ? "Rhythmic" : v, brings: v => aisc && own[v], d: "Vibration criterion to be considered in the design."});
   if (vib && vib.choices) vib.choices = ["Walking", "Running", "Rythmic", "Sensitive Equipment", "None"].filter(c => vib.choices.includes(c));
-  add(6, "OccCategory", "Occupancy Category", {start: S("Paper Office"), ...W}); add(6, "ActivityType", "Rhythmic Activity Type", {start: S("Aerobics"), ...R}); add(6, "AffectedOccCategory", "Affected Occupancy Category", {start: S("Office or Residential"), ...R});
-  add(6, "EqOrUseCAtegory", "Equipment Or Use Category", {start: S("Computer System"), ...E}); add(6, "TypeOfWalking", "Walking Speed", {show: g => crit(g) === "Sensitive Equipment" && !aisc}); add(6, "VibVelocityLimit", "Vibrational Velocity Limit (mips)", {start: S("8000"), ...E});
-  add(6, "DampingRatio", "Damping Ratio", {start: S("0.025"), ...all}); add(6, "BayFreq", "Bay Frequency, cyc/sec", {start: "0", ...all});
-  for (const [k, l, v] of [["fStep", "f step, cyc/sec", "1.25"], ["f_L", "f_L, cyc/sec", "6"], ["f_U", "f_U, cyc/sec", "8"], ["YFactor", "γ", "0.1"], ["ModeShapeFactor", "ϕ Mode Shape Factor", "1"]]) add(6, k, l, {start: S(v), ...E, noUnit: true});
-  const force = add(6, "DrivingForce", "Driving Force, P0", {start: S("65"), ...W, noUnit: true}); if (force) { force.labelOf = g => crit(g) === "Running" ? "Body Weight, Q" : "Driving Force, P0"; force.ownOf = g => aisc && crit(g) === "Running" ? "168" : null; }
+  add(6, "OccCategory", "Occupancy Category", {start: V("Paper Office"), ...W}); add(6, "ActivityType", "Rhythmic Activity Type", {start: V("Aerobics"), ...R}); add(6, "AffectedOccCategory", "Affected Occupancy Category", {start: V("Office or Residential"), ...R});
+  add(6, "EqOrUseCAtegory", "Equipment Or Use Category", {start: V("Computer System"), ...E}); add(6, "TypeOfWalking", "Walking Speed", {show: () => false}); /* in the table, in no form pictured */ add(6, "VibVelocityLimit", "Vibrational Velocity Limit (mips)", {start: V("8000"), ...E});
+  add(6, "DampingRatio", "Damping Ratio", {start: V("0.025"), ...all}); add(6, "BayFreq", "Bay Frequency, cyc/sec", {start: "0", ...all});
+  for (const [k, l, v] of [["fStep", "f step, cyc/sec", "1.25"], ["f_L", "f_L, cyc/sec", "6"], ["f_U", "f_U, cyc/sec", "8"], ["YFactor", "γ", "0.1"], ["ModeShapeFactor", "ϕ Mode Shape Factor", "1"]]) add(6, k, l, {start: V(v), ...E, noUnit: true});
+  const force = add(6, "DrivingForce", "Driving Force, P0", {start: V("65"), ...W, noUnit: true}); if (force) { force.labelOf = g => crit(g) === "Running" ? "Body Weight, Q" : "Driving Force, P0"; force.ownOf = g => aisc && crit(g) === "Running" ? "168" : null; }
   add(6, "BjCond", "Bj Determination", W); add(6, "Bj", "Effective Beam Panel Width, Bj", {start: "0", ...W, ...F, off: g => user(g("BjCond"))}); add(6, "BgCond", "Bg Determination", W); add(6, "Bg", "Effective Girder Panel Width, Bg", {start: "0", ...W, ...F, off: g => user(g("BgCond"))});
-  add(6, "WalkAccelLimit", "Acceleration Limit, a0/g", {start: S("0.005"), ...W}); add(6, "RhythmicAccelLimit", "Acceleration Limit, a0/g", {start: S("0.005"), ...R});
-  for (const [k, l, v] of [["UStepFreq", "Upper Step Frequency, cyc/sec", "2.75"], ["LStepFreq", "Lower Step Frequency, cyc/sec", "2"], ["NumFreqChecked", "Number Frequencies Checked", "16"]]) add(6, k, l, {start: S(v), ...R, noUnit: true});
+  add(6, "WalkAccelLimit", "Acceleration Limit, a0/g", {start: V("0.005"), ...W}); add(6, "RhythmicAccelLimit", "Acceleration Limit, a0/g", {start: V("0.005"), ...R});
+  for (const [k, l, v] of [["UStepFreq", "Upper Step Frequency, cyc/sec", "2.75"], ["LStepFreq", "Lower Step Frequency, cyc/sec", "2"], ["NumFreqChecked", "Number Frequencies Checked", "16"]]) add(6, k, l, {start: V(v), ...R, noUnit: true});
   add(6, "AddDLLoad", "Additional Dead Load", {start: psf(4), ...all, ...A}); add(6, "AddLLLoad", "Additional Live Load", {start: psf(11), ...all, ...A}); add(6, "ColateralLoad", "Additional Colateral Load", {start: "0", ...all, ...A});
   add(6, "FloorLengthCond", "Floor Length Determination", all); add(6, "FloorLength", "Floor Length", {start: "0", ...all, ...F, off: g => user(g("FloorLengthCond"))}); add(6, "FloorWidthCond", "Floor Width Determination", all); add(6, "FloorWidth", "Floor Width", {start: "0", ...all, ...F, off: g => user(g("FloorWidthCond"))});
   add(6, "CompSteelGirder", "Comp. Steel Girder", {start: "Yes", ...all}); add(6, "FreeEdgeCond", "Free Edge Determination", all); add(6, "FreeEdge", "Free Edge", {start: "Yes", ...all, off: g => user(g("FreeEdgeCond"))});
+  // Under IS 11384 another criterion's values stay blue: Sensitive Equipment is pictured, Running and Rhythmic are not.
+  if (is) for (const x of out) if (x.tab === 6 && x.k !== "VibCriterion" && x.v !== etgPD && !/^(BayFreq|Bj|Bg|ColateralLoad|FloorLength|FloorWidth|CompSteelGirder|FreeEdge)$/.test(x.k)) x.ownOf = g => /^(Running|Rythmic)$/.test(crit(g)) ? etgPD : x.k === "DampingRatio" && crit(g) === "Sensitive Equipment" ? "0.03" : null;
   // What another code's table has beside these goes on the Beam tab, by the table's words; Design Section and Damp3 are not in the form.
   for (const [k, l] of def.fields) if (!used.has(k) && !/^(DesignSect|Damp3)$/.test(k)) add(0, k, l);
   // Items unset that the file or the pictures give no value for stay blank where they are greyed, never a made up number.
@@ -9179,11 +9185,12 @@ async function etgWallOverwrites(pier, d) {
     if (aci) v.SDGrade = Object.keys(aciGrades).find(k => aciGrades[k] === said || k === said);
     const parts = picked.filter(x => x[K] === o[K] && x.story === o.story);
     if (pier) { v.PierSecType = "Uniform Reinforcing Section"; const mm = {mm: 1, cm: 10, m: 1000}[hmU().l];
-      // Spacing and cover: 250 mm and 31.3 mm (1.25 in at 25 mm), 12 in and 1.5 in in a US model. The bars pictured are 10 in a wall of 250 mm, 12 in one of
-      // 400, 10 in one of 600 and #3 in one of 8 in (L6-pier, L6b, L6d, L11p, 2026-12-31): no rule fits them all, so another wall's stays "Program Determined".
+      // Spacing and cover: 250 mm and 31.3 mm (1.25 in at 25 mm), 12 in and 1.5 in in a US model. The bar is 10
+      // whatever the wall's thickness (200 to 800 mm, each file opened afresh, L13, 2026-12-31) and #3 in a US model (L11p). ETABS shows another one (8 or
+      // 12) only after a wall's thickness was changed in the same sitting; the file opened again gives 10.
       const inch = {in: 1, ft: 12}[hmU().l];
       if (aci && (mm || inch)) { v.EdgeBarSpc = mm ? 250 / mm : 12 / inch; v.ClearCover = mm ? 31.3 / mm : 1.5 / inch;
-        const bar = (mm ? {250: "10", 400: "12", 600: "10"} : {8: "#3"})[Math.round((at.thickness || 0) * (mm || inch))]; if (bar && bars.includes(bar)) v.EndBar = v.EdgeBar = bar; } return v; }
+        const bar = mm ? "10" : "#3"; if (bars.includes(bar)) v.EndBar = v.EdgeBar = bar; } return v; }
     if (parts.length !== 1) return v;
     const g = o.type === "f" ? {L: len(sub(o.b, o.a)), t: (at.dims || {}).B, d: (at.dims || {}).D} : o.pts.length === 4 ? (() => { const z = o.pts.map(p => p[2]), lo = o.pts.filter(p => p[2] - Math.min(...z) < 1e-6 * (1 + Math.abs(p[2]))); return {L: lo.length === 2 ? len(sub(lo[1], lo[0])) : NaN, t: at.thickness, d: Math.max(...z) - Math.min(...z)}; })() : {};
     if (g.L > 0 && g.t > 0 && g.d > 0) { v.Length = g.L; for (const e of ["Left", "Right"]) Object.assign(v, {["Thk" + e]: g.t, ["Depth" + e]: g.d, ["CovBot" + e]: g.d / 10, ["CovTop" + e]: g.d / 10, ["SlabWidth" + e]: 0, ["SlabDepth" + e]: 0}); }
@@ -9298,8 +9305,8 @@ function etgStripView(fam) {
 }
 // A strip's diagram as ETABS 23.2 draws it (L12b-1 and L12b-2, 2026-12-31). On a plan it lies in the slab: a positive force on the
 // left of the strip's direction, and of the design the top bars there and the bottom bars on the right. In the other views it stands on
-// the strip: a positive force downward (a design's own 3-D picture is not taken: top bars up, bottom bars down). Yellow and red, with a
-// dark red outline. The scale is measured on those pictures: the largest value is 0.05 of the longest strip for a force, 0.065 for a design.
+// the strip: a positive force downward, a design's top bars up and its bottom bars down (L13). Yellow and red, with a dark red
+// outline; a force's line runs along the whole strip, a design's only where bars are wanted. The scale is measured on those pictures: the largest value is 0.05 of the longest strip for a force, 0.065 for a design.
 function etgDrawStrips(p, g, to, T) {
   const S = dview.S || {}, longest = Math.max(...dview.strips.map(s => Math.hypot(...sub(s.at[s.at.length - 1], s.at[0])))), ext = longest * (dview.strips.some(s => s.v) ? 0.05 : 0.065) * (S.sf || 1), yellow = "#ffff00", red = "#ff0000", line = "#a01414";
   for (const s of dview.strips) { if (!s.at.some(q0 => ptShown(p, q0))) continue; const a = s.at[0], z = s.at[s.at.length - 1], L = Math.hypot(z[0] - a[0], z[1] - a[1]) || 1, left = [-(z[1] - a[1]) / L, (z[0] - a[0]) / L, 0], up = [0, 0, 1], flat = p.mode === "plan";
@@ -9313,7 +9320,7 @@ function etgDrawStrips(p, g, to, T) {
           g.beginPath(); g.moveTo(top[i - 1][0], top[i - 1][1]); g.lineTo(top[i][0], top[i][1]); if (!s.v) g.lineTo(base[i][0], base[i][1]); g.stroke(); } }
       // Where bars are wanted: a blue line beside the strip.
       if (S.ext) { g.lineWidth = 1.5; g.strokeStyle = "#0000ff"; for (let i = 1; i < v.length; i++) if (v[i - 1] > 0 || v[i] > 0) { const q0 = off(i - 1, ext * .3), q1 = off(i, ext * .3); if (!q0[3] || !q1[3]) continue; g.beginPath(); g.moveTo(q0[0], q0[1]); g.lineTo(q1[0], q1[1]); g.stroke(); } } }
-    g.lineWidth = 1.5; g.strokeStyle = line; g.beginPath(); base.forEach((q0, i) => i ? g.lineTo(q0[0], q0[1]) : g.moveTo(q0[0], q0[1])); g.stroke(); }
+    g.lineWidth = 1.5; g.strokeStyle = line; g.beginPath(); base.forEach((q0, i) => i && (s.v || [s.t, s.b].some(v => v && (v[i - 1] > 0 || v[i] > 0))) ? g.lineTo(q0[0], q0[1]) : g.moveTo(q0[0], q0[1])); g.stroke(); }
 }
 // The controlling stations of a strip's bars: the largest value of each stretch, one stretch ending where the bars fall under a fifth of its largest.
 function etgPeaks(v) {
@@ -11209,7 +11216,7 @@ const sapNamedSets = [["Tables...", "Named Sets - Database Tables 1 - General|Na
   ["Plot Function Traces...", "Named Sets - Plot Function Traces 1 - General|Named Sets - Plot Function Traces 2 - Vertical Functions"]];
 // The words SAP2000's own field list gives for these, picked from a list in the table form.
 const sapNamedWords = {SortOrder: ["Elem, Cases", "Cases, Elem"], DirectHist: ["Envelopes", "StepByStep"], ModalHist: ["Envelopes", "StepByStep"], NLStatic: ["Last Step", "StepByStep"], Combo: ["Envelopes", "Correspondence", "MultiValued"], Steady: ["Envelopes", "Frequencies"], PSD: ["RMS", "PSD"], Multistep: ["Envelopes", "StepByStep"], SSType: ["Magnitude", "Phased"], SteadyOpt: ["Phases", "Magnitude", "All"],
-  SelectType: ["Table", "LoadPattern", "LoadCase", "Combo", "GenDispl", "SectionCut", "VWNamedSet", "RSNamedSet", "PFNamedSet"], ValueType: ["Relative", "Absolute"], LineType: ["Solid", "Dashed", "Dotted"], OrdType: ["SD", "SV", "PSV", "SA", "PSA"]};
+  SelectType: ["Table", "LoadPattern", "LoadCase", "Combo", "GenDispl", "SectionCut", "VWNamedSet", "RSNamedSet", "PFNamedSet"], ValueType: ["Relative", "Absolute"], LineType: ["Solid", "Dashed", "Dotted"], OrdType: ["SD", "SV", "PSV", "SA", "PSA"], PlotType: ["Force-Displ", "ATC40", "FEMA356", "FEMA440EL", "ASCE4113NSP"]};
 function hmDefineMenu() {
   const dt = label => { const x = defTables.find(t => t[0] === label); return x ? only(x[2] || ["etabs"], [program === "sap2000" && x[3] || x[0], "m:dt:" + x[1].join("|")]) : 0; };
   const springs = [["Point Springs...", "m:spr:point"], ["Line Springs...", "m:spr:line"], ["Area Springs...", "m:spr:area"], only(["etabs"], 0), only(["etabs"], ["Soil Profiles...", "m:spr:soil"]), only(["etabs"], ["Isolated Column Footings...", "m:spr:footing"])];

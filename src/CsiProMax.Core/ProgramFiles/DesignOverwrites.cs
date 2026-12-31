@@ -314,6 +314,13 @@ public static partial class EdbModel
         Designed.TryGetValue(guid, out var kept) && kept.Split('\n') is [var section, var of, .. var values] && section == (a.Section ?? "") && of.Equals(table, StringComparison.OrdinalIgnoreCase)
             ? values.Where(v => v.Contains('=')).ToDictionary(v => v[..v.IndexOf('=')], v => v[(v.IndexOf('=') + 1)..]) : [];
 
+    /// <summary>What a composite beam's overwrites form starts at from the design's own preferences: the long term share of the live load of
+    /// IS 11384 (E7-IS-form-as-opened, 2026-12-31: 23, in blue, as its preference). The preference is a percentage, the overwrite a share.</summary>
+    public static Dictionary<string, string> OverwriteStarts(StructuralModel m, string table) =>
+        table.StartsWith(CompositeBeamOverwrites, StringComparison.Ordinal) && AssignTables.Tables.TryGetValue(table, out var known) && known.Fields.Any(f => f.Item1 == "LongTermLLRatio")
+        && HeldValues(m, "Composite Beam Design Preferences - " + table[CompositeBeamOverwrites.Length..]).TryGetValue("LongTermLLRatio", out var share) && double.TryParse(share, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var percent)
+            ? new() { ["LongTermLLRatio"] = N(percent / 100) } : [];
+
     internal sealed partial class Writer
     {
         /// <summary>The overwrites a frame's design record holds, as the row of the model's own code.</summary>
