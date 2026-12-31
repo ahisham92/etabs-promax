@@ -96,6 +96,7 @@ public sealed class LiveView
         private Dictionary<string, string> _small = [], _tables = [];
         private string _manifest = "";
         private Dictionary<string, TableData> _rows = [];
+        private TableData[] _read = [];
 
         /// <summary>An object's assignments as they are sent, with the item they were made from: the same item says the same again.</summary>
         private readonly record struct Assign(string Name, string Json, object From);
@@ -107,20 +108,39 @@ public sealed class LiveView
                 if (_ready) return;
                 var m = link.Model;
                 var tables = new TableData?[RowTables.Length];
-                // Each part goes over the whole model once, and none of them changes it.
+                // Each part goes over the whole model once, and none of them changes it. A part whose lists are the ones of the state
+                // before is that state's own: the kept copy gives a list that changed a new one, so the same list says the same.
+                var o = like?.Link.Model;
+                bool Kept(params Func<StructuralModel, object?>[] lists) => o is not null && lists.All(l => ReferenceEquals(l(o), l(m)));
+                bool frames = Kept(x => x.Points, x => x.Lines, x => x.Stories, x => x.LineAssigns), areas = Kept(x => x.Points, x => x.Areas, x => x.Stories, x => x.AreaAssigns);
                 Parallel.Invoke(
-                    () => _points = [.. link.Points()],
-                    () => _frames = [.. link.Frames()],
-                    () => _areas = [.. link.Areas()],
+                    () => _frames = frames ? like!._frames : [.. link.Frames()],
+                    () => _areas = areas ? like!._areas : [.. link.Areas()],
+                    () => _beside = new Drawing.AssignRows(m),
+                    () => tables[0] = frames ? like!._read[0] : link.ReadTable(RowTables[0], null, null),
+                    () => tables[1] = areas ? like!._read[1] : link.ReadTable(RowTables[1], null, null),
                     () =>
                     {
-                        _beside = new Drawing.AssignRows(m);
-                        _f = Rows(m.LineAssigns, like?._f, like, "LINE", x => (x.Label, x.Story), _beside.Of);
-                        _a = Rows(m.AreaAssigns, like?._a, like, "AREA", x => (x.Label, x.Story), _beside.Of);
-                        _j = Rows(m.PointAssigns, like?._j, like, "POINT", x => (x.Point, x.Story), _beside.Of);
-                    },
-                    () => tables[0] = link.ReadTable(RowTables[0], null, null),
-                    () => { for (var i = 1; i < RowTables.Length; i++) tables[i] = link.ReadTable(RowTables[i], null, null); });
+                        // The slabs' uniform loads come from their load sets too; the others are each of one list.
+                        for (var i = 2; i < RowTables.Length; i++)
+                            tables[i] = RowTables[i] switch
+                            {
+                                var n when n.StartsWith("Frame Loads", StringComparison.Ordinal) && Kept(x => x.LineLoads) => like!._read[i],
+                                var n when n.StartsWith("Joint Loads", StringComparison.Ordinal) && Kept(x => x.PointLoads) => like!._read[i],
+                                "Shell Loads - Temperature" when Kept(x => x.AreaLoads) => like!._read[i],
+                                var n => link.ReadTable(n, null, null),
+                            };
+                    });
+                _read = tables!;
+                // The joints are the ends and corners of the objects: a new section moves none of them.
+                var stay = Kept(x => x.Points, x => x.Stories, x => x.PointAssigns)
+                    && (frames || _frames.Count == like!._frames.Count && !_frames.Where((f, i) => like._frames[i] is var g && !(f.X1 == g.X1 && f.Y1 == g.Y1 && f.Z1 == g.Z1 && f.X2 == g.X2 && f.Y2 == g.Y2 && f.Z2 == g.Z2)).Any())
+                    && (areas || _areas.Count == like!._areas.Count && !_areas.Where((x, i) => !x.Corners.SequenceEqual(like._areas[i].Corners)).Any());
+                Parallel.Invoke(
+                    () => _points = stay ? like!._points : [.. link.Points()],
+                    () => _f = Rows(m.LineAssigns, like?._f, like, "LINE", x => (x.Label, x.Story), _beside.Of),
+                    () => _a = Rows(m.AreaAssigns, like?._a, like, "AREA", x => (x.Label, x.Story), _beside.Of),
+                    () => _j = Rows(m.PointAssigns, like?._j, like, "POINT", x => (x.Point, x.Story), _beside.Of));
                 for (var i = 0; i < RowTables.Length; i++) if (tables[i]!.Rows.Count > 0) _rows[RowTables[i]] = tables[i]!;
                 var rest = Pack.Build(link, ["Grid Definitions"], [], [], null, null, zip: false,
                     given: new Pack.ViewRows(_points, _frames, _areas, [new("Story Definitions", "Story Definitions", m.Stories.Count < 2), new("Grid Definitions", "Grid Definitions", m.Grids.Count == 0)], _rows.Count)).Content;

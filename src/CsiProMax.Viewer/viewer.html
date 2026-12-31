@@ -1568,6 +1568,8 @@ const $ = id => document.getElementById(id) || [...popDocs].map(d => d.getElemen
 const qsa = sel => [document, ...popDocs].flatMap(d => [...d.querySelectorAll(sel)]);
 const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+// Names sorted as people read them (B2 before B10): one comparer, as making one for each pair took seconds on a long list.
+const byNumber = new Intl.Collator(undefined, {numeric: true}).compare;
 const num = v => { const r = Math.round(v * 1000) / 1000; return String(Object.is(r, -0) ? 0 : r); };
 function fmt(v) { const a = Math.abs(v); return a === 0 ? "0" : a >= 1000 ? v.toFixed(0) : a >= 100 ? v.toFixed(1) : a >= 1 ? v.toFixed(2) : a >= 0.001 ? v.toFixed(4) : v.toExponential(2); }
 // The instability checker's last answer and what of it is shown (its code is further down).
@@ -4986,7 +4988,7 @@ function paneTitle(p) {
   return what ? t + "  ·  " + what + (laterUnproven(res.mode, res.case) ? " (not proven)" : "") + (laterWhy(res.mode, res.case) ? " - no results: " + laterWhy(res.mode, res.case) : "") : t;
 }
 function drawLegend() {
-  const el = $("legend"), list = [...legendSeen].sort((a, b) => a[0].localeCompare(b[0], undefined, {numeric: true}));
+  const el = $("legend"), list = [...legendSeen].sort((a, b) => byNumber(a[0], b[0]));
   el.hidden = list.length === 0 || $("colour").value === "kind";
   el.innerHTML = list.slice(0, 40).map(([k, c]) => `<div><i style="background:${c}"></i>${esc(k)}</div>`).join("");
 }
@@ -11533,7 +11535,8 @@ function popOut(k, sx, sy) {
   const s = panelState(k), el = panelInfo[k].el(), r = el.getBoundingClientRect();
   const w = Math.round(Math.max(260, r.width || s.fw || 320)), h = Math.round(Math.max(260, r.height || s.fh || 480));
   const x = Math.round(sx ?? window.screenX + r.left), y = Math.round(sy ?? window.screenY + r.top);
-  popWindow(k, el, panelTitles[k], x, y, w, h, () => {
+  popWindow(k, el, panelTitles[k], x, y, w, h, doc => {
+    forwardKeys(doc, true); // Undo and Redo work from the Tables' or the Explorer's own window too
     s.side = "window";
     el.classList.remove("float", "max", "doff"); el.classList.add("popped");
     Object.assign(el.style, {left: "", top: "", width: "", height: ""});
@@ -11583,9 +11586,13 @@ function paneBack(p) {
 // The docked windows share the views again (one has left or come back).
 function retile() { $("views").querySelectorAll(".vsplit").forEach(e => e.remove()); viewTemplate(); addViewSplits(); draw(); }
 // Keys pressed in a window of its own work as in this page, whose shortcuts listen here (not while typing in a field).
-function forwardKeys(doc) {
+// Whether a key belongs to the text being typed: a list, a tick or a box that cannot be typed in has no undo of its own, so Ctrl+Z
+// and Ctrl+Y there are the model's, from any view and any window (Ahmed 2026-12-31).
+const typingIn = t => !!(t && t.closest && (t.closest("textarea, [contenteditable]") || t.matches("input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=range]):not([type=color])") && !t.readOnly && !t.disabled));
+const stepKey = e => (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && /^[zy]$/i.test(e.key) && !typingIn(e.target);
+function forwardKeys(doc, stepsOnly) {
   for (const type of ["keydown", "keyup"]) doc.addEventListener(type, e => {
-    if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
+    if (!stepKey(e) && (stepsOnly || e.target.closest && e.target.closest("input, textarea, select, [contenteditable]"))) return;
     const c = new KeyboardEvent(type, e); document.body.dispatchEvent(c); if (c.defaultPrevented) e.preventDefault();
   });
 }
@@ -18285,16 +18292,23 @@ function etsApply(on, objIds, jointNames) {
   selChanged();
   hmSay(`${sel.size} objects and ${selJ.size} joints selected.`);
 }
+// The names of a list box: the first ones at once and the rest after the form is up, as a tower has 51,240 of them.
+function longList(l, names) {
+  const html = part => part.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join(""), turn = l.turn = (l.turn || 0) + 1; let at = 1000;
+  l.innerHTML = html(names.slice(0, at));
+  const more = () => { if (l.turn !== turn || !l.isConnected || at >= names.length) return; l.insertAdjacentHTML("beforeend", html(names.slice(at, at += 5000))); setTimeout(more); };
+  setTimeout(more);
+}
 // One list form: pick names, then Select or Deselect what they name; the form stays open (Close closes it).
 function etsList(title, legend, names, pick, o) {
   o = o || {};
   const storyBox = o.story ? `<fieldset><legend>Select at This Story Level</legend><div class="g2"><span>Story</span><select id="esS">${opts(["All", ...stories.slice().reverse().map(s => s.name)], "All")}</select></div></fieldset>` : "";
   const filterBox = o.filter ? `<fieldset><legend>Filter</legend><div style="display:flex;gap:6px"><input id="esF" style="flex:1"><button id="esC">Clear Filter</button></div></fieldset>` : "";
-  const d = dialog(title, `${storyBox}${filterBox}<fieldset><legend>${esc(legend)}</legend><select id="esL" multiple size="${o.rows || 16}" style="width:100%;min-width:240px">${names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select></fieldset>`,
+  const d = dialog(title, `${storyBox}${filterBox}<fieldset><legend>${esc(legend)}</legend><select id="esL" multiple size="${o.rows || 16}" style="width:100%;min-width:240px"></select></fieldset>`,
     [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 360, float: true});
   const go = (x, on) => { const chosen = [...q(x, "#esL").selectedOptions].map(op => op.value); if (!chosen.length) return hmSay("Pick at least one in the list.", true); const st = o.story ? q(x, "#esS").value : "All"; Promise.resolve(pick(chosen, st, on)).then(r => etsApply(on, r.ids, r.joints)); };
-  if (o.filter) { const f = q(d, "#esF"), paint = () => { const t = f.value.toLowerCase(); q(d, "#esL").innerHTML = names.filter(n => n.toLowerCase().includes(t)).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join(""); }; f.oninput = paint; q(d, "#esC").onclick = () => { f.value = ""; paint(); }; }
-  const l = q(d, "#esL"); if (l.options.length) l.options[0].selected = true;
+  if (o.filter) { const f = q(d, "#esF"), paint = () => { const t = f.value.toLowerCase(); longList(q(d, "#esL"), names.filter(n => n.toLowerCase().includes(t))); }; f.oninput = paint; q(d, "#esC").onclick = () => { f.value = ""; paint(); }; }
+  const l = q(d, "#esL"); longList(l, names); if (l.options.length) l.options[0].selected = true;
   return d;
 }
 // The program's own unique name of an object, "" when its file is not known (the lists then show label@story).
@@ -18306,17 +18320,23 @@ async function etsByUnique(title, legend, names, keyOf, answer, o) {
   return etsList(title, legend, etaByName([...of.keys()]), chosen => answer(chosen.map(c => of.get(c))), o);
 }
 const etsOnStory = (o, st) => st === "All" || o.story === st;
-// What an object's assignments say (pier, spandrel, groups, springs, panel zone), asked of the model once per form.
-async function etsInfo() {
-  const names = etsObjs().map(o => o.name).concat(points.map(p => { const s = etsJointStory(p[0]); return s ? etsLabel(p[0]) + "@" + s : ""; }).filter(Boolean));
-  const j = await hmPost({tool: "property_definitions", args: {objects: names}}).catch(() => null);
-  return new Map(((j && j.ok && j.result.objects) || []).map(x => [x.object, x]));
+// What an object's assignments say (pier, spandrel, groups, springs, panel zone, its unique name), asked of the model once for
+// as long as it stands as it is: {"brief"} says no more than this of each, as a tower has 85,000 objects (2026-12-31).
+let etsInfoOf = null, etsInfoIs = null;
+function etsInfo() {
+  if (etsInfoIs && etsInfoOf === assign) return etsInfoIs;
+  etsInfoOf = assign;
+  return etsInfoIs = hmPost({tool: "property_definitions", args: {brief: true}}).catch(() => null).then(j => {
+    if (!j || !j.ok) etsInfoIs = null;
+    return new Map(((j && j.ok && j.result.objects) || []).map(x => [x.object, x]));
+  });
 }
+window.cpmOnModel(() => { etsInfoIs = null; });
 const etsJointsOf = info => (pred) => points.filter(p => { const s = etsJointStory(p[0]); const x = info.get(etsLabel(p[0]) + "@" + s); return x && pred(x); }).map(p => String(p[0]));
 async function etsForm(what) {
   // ETABS 23.2's own words and boxes (pictured 2026-12-22, B2-select-*): "Materials", "Slabs", "Walls"... with no Filter
   // box, None among them, sorted by name; only frame sections and unique names have the Filter. SAFE keeps its own.
-  const et = program === "etabs", byName = l => [...new Set(l)].sort((a, b) => String(a).localeCompare(String(b), undefined, {numeric: true}));
+  const et = program === "etabs", byName = l => [...new Set(l)].sort((a, b) => byNumber(String(a), String(b)));
   const defs = await hmDefs(), objs = etsObjs(), byKind = k => objs.filter(o => k === "floor" ? o.kind === "floor" || o.kind === "ramp" : o.kind === k);
   const ids = list => list.map(o => o.id);
   switch (what) {
@@ -18352,13 +18372,13 @@ async function etsForm(what) {
       const info = await etsInfo(), list = [...new Set([...info.values()].map(x => x[what]).filter(Boolean))].sort();
       return etsList(`Select by ${what === "pier" ? "Pier" : "Spandrel"} Label`, et ? (what === "pier" ? "Piers" : "Spandrels") : `${what === "pier" ? "Pier" : "Spandrel"} Labels`, list, (chosen, st) => ({ids: ids(objs.filter(o => etsOnStory(o, st) && chosen.includes((info.get(o.name) || {})[what])))}), {story: true});
     }
-    case "jlabel": return etsList("Select by Joint Label", "Joint Labels", [...new Set(points.map(p => etsLabel(p[0])))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true})), (chosen, st) => ({joints: points.filter(p => chosen.includes(etsLabel(p[0])) && (st === "All" || etsJointStory(p[0]) === st)).map(p => String(p[0]))}), {story: true});
-    case "flabel": return etsList("Select by Frame Label", "Frame Labels", [...new Set(frames.map(o => etsLabel(o.name)))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true})), (chosen, st) => ({ids: ids(frames.filter(o => etsOnStory(o, st) && chosen.includes(etsLabel(o.name))))}), {story: true});
-    case "slabel": return etsList("Select by Shell Label", "Shell Labels", [...new Set(areas.map(o => etsLabel(o.name)))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true})), (chosen, st) => ({ids: ids(areas.filter(o => etsOnStory(o, st) && chosen.includes(etsLabel(o.name))))}), {story: true});
+    case "jlabel": return etsList("Select by Joint Label", "Joint Labels", [...new Set(points.map(p => etsLabel(p[0])))].sort((a, b) => byNumber(a, b)), (chosen, st) => ({joints: points.filter(p => chosen.includes(etsLabel(p[0])) && (st === "All" || etsJointStory(p[0]) === st)).map(p => String(p[0]))}), {story: true});
+    case "flabel": return etsList("Select by Frame Label", "Frame Labels", [...new Set(frames.map(o => etsLabel(o.name)))].sort((a, b) => byNumber(a, b)), (chosen, st) => ({ids: ids(frames.filter(o => etsOnStory(o, st) && chosen.includes(etsLabel(o.name))))}), {story: true});
+    case "slabel": return etsList("Select by Shell Label", "Shell Labels", [...new Set(areas.map(o => etsLabel(o.name)))].sort((a, b) => byNumber(a, b)), (chosen, st) => ({ids: ids(areas.filter(o => etsOnStory(o, st) && chosen.includes(etsLabel(o.name))))}), {story: true});
     case "jname": return etsByUnique("Select by Joint Unique Names", "Joint Unique Names", points.map(p => String(p[0])), n => etsLabel(n) + "@" + etsJointStory(n), chosen => ({joints: chosen}), {filter: true});
-    case "fname": return etsByUnique("Select by Frame Unique Names", "Frame Unique Names", frames.filter(o => o.kind !== "link").map(o => o.name), n => n, chosen => ({ids: ids(frames.filter(o => chosen.includes(o.name)))}), {filter: true});
-    case "sname": return etsByUnique("Select by Shell Unique Names", "Shell Unique Names", areas.map(o => o.name), n => n, chosen => ({ids: ids(areas.filter(o => chosen.includes(o.name)))}), {filter: true});
-    case "lname": return etsByUnique(et ? "Select by Link Unique Name" : "Select by Link Unique Names", "Link Unique Names", frames.filter(o => o.kind === "link").map(o => o.name), n => n, chosen => ({ids: ids(frames.filter(o => chosen.includes(o.name)))}), {filter: true});
+    case "fname": return etsByUnique("Select by Frame Unique Names", "Frame Unique Names", frames.filter(o => o.kind !== "link").map(o => o.name), n => n, chosen => { const c = new Set(chosen); return {ids: ids(frames.filter(o => c.has(o.name)))}; }, {filter: true});
+    case "sname": return etsByUnique("Select by Shell Unique Names", "Shell Unique Names", areas.map(o => o.name), n => n, chosen => { const c = new Set(chosen); return {ids: ids(areas.filter(o => c.has(o.name)))}; }, {filter: true});
+    case "lname": return etsByUnique(et ? "Select by Link Unique Name" : "Select by Link Unique Names", "Link Unique Names", frames.filter(o => o.kind === "link").map(o => o.name), n => n, chosen => { const c = new Set(chosen); return {ids: ids(frames.filter(o => c.has(o.name)))}; }, {filter: true});
     case "groups": {
       const sd = (await hmRun("structure_definitions", {}, true)).result || {groups: []}, all = program === "safe" ? "ALL" : "All", list = [all, ...(sd.groups || []).map(g => g.name).filter(n => !/^all$/i.test(n))];
       // SAFE 20.1 spells its own group ALL (picture Select/Select by Groups); ETABS, All.
@@ -18410,13 +18430,13 @@ function sapSelectMenu() {
 // A SAP2000 list form (Select by Frame Section Properties, Select by Groups...): Filter with Clear Filter above the list,
 // then Select, Deselect and Close; the form stays open until Close.
 function sapSelList(title, legend, names, pick) {
-  names = [...names].sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
+  names = [...names].sort((a, b) => byNumber(a, b));
   const d = dialog(title, `<fieldset><legend>Filter</legend><div style="display:flex;gap:6px"><input id="esF" style="flex:1"><button id="esC">Clear Filter</button></div></fieldset>
-    <fieldset><legend>${esc(legend)}</legend><select id="esL" multiple size="14" style="width:100%;min-width:240px">${names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select></fieldset>`,
+    <fieldset><legend>${esc(legend)}</legend><select id="esL" multiple size="14" style="width:100%;min-width:240px"></select></fieldset>`,
     [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 360, float: true});
   const go = (x, on) => { const chosen = [...q(x, "#esL").selectedOptions].map(op => op.value); if (!chosen.length) return hmSay("Pick at least one in the list.", true); Promise.resolve(pick(chosen)).then(r => etsApply(on, r.ids, r.joints)); };
-  const fl = q(d, "#esF"), paint = () => { const t = fl.value.toLowerCase(); q(d, "#esC").disabled = !t; q(d, "#esL").innerHTML = names.filter(n => n.toLowerCase().includes(t)).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join(""); };
-  fl.oninput = paint; q(d, "#esC").onclick = () => { fl.value = ""; paint(); };
+  const fl = q(d, "#esF"), paint = () => { const t = fl.value.toLowerCase(); q(d, "#esC").disabled = !t; longList(q(d, "#esL"), names.filter(n => n.toLowerCase().includes(t))); };
+  longList(q(d, "#esL"), names); fl.oninput = paint; q(d, "#esC").onclick = () => { fl.value = ""; paint(); };
   q(d, "#esC").disabled = true;
   return d;
 }
@@ -22232,7 +22252,7 @@ const etaCss = `<style>.etaF fieldset{margin:0 0 8px}.etaF legend{color:var(--fb
 const etaGreyOkApply = (d, off) => [0, 2].forEach(i => { const b = q(d, `.df [data-b="${i}"]`); if (b) b.disabled = off; });
 // ETABS's lists of names: by letters, with the numbers in them by size (W8X31 before W10X12; pictures Frame Sections 1,
 // Select by Frame Property, Frame Material Overwrite). SAFE and SAP2000 keep the order they had.
-const etaByName = l => program === "etabs" ? [...new Set(l)].sort((a, b) => String(a).localeCompare(String(b), undefined, {numeric: true})) : l;
+const etaByName = l => program === "etabs" ? [...new Set(l)].sort((a, b) => byNumber(String(a), String(b))) : l;
 const etaRow = (label, id, v, unit, dis) => `<span>${label}</span><input id="${id}" value="${esc(String(v ?? 0))}" ${dis ? "disabled" : ""}><span class="u">${esc(unit || "")}</span>`;
 // Opens a definitions form (Modify/Show Definitions...) and calls back once it is closed, to list what it now holds.
 function etaThen(open, after) {
@@ -24973,7 +24993,7 @@ async function hmEtHinges() {
   dfInto(d, "#hgR");
   const live = () => { const m = new Map(); for (const e of all) if (!gone.has(e.name) || e.gen) m.set(e.name + (e.gen ? "\u0001" : ""), e); for (const [n, h] of out) m.set(n, {name: n, type: h.type, force: h.force, gen: false, from: "", h}); return [...m.values()]; };
   const paint = () => {
-    const list = live().filter(e => showGen || !e.gen).sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
+    const list = live().filter(e => showGen || !e.gen).sort((a, b) => byNumber(a.name, b.name));
     if (!list.some(e => e.name === pick)) pick = list[0]?.name || "";
     d.style.width = details ? "860px" : "470px";
     q(d, "#hgL").innerHTML = `<tr><th>Name</th>${details ? "<th>Type</th><th>Behavior</th><th>Generated</th><th>From</th>" : ""}</tr>` + list.map(e => `<tr data-n="${esc(e.name)}" style="cursor:default"><td class="pt" style="text-align:left;padding:1px 6px;${e.name === pick ? "background:#0078d7;color:#fff" : ""}">${esc(e.name)}</td>${details ? `<td class="pt">${esc(e.type)}</td><td class="pt">${e.force ? "Force Controlled" : "Deformation Controlled"}</td><td class="pt">${e.gen ? "Yes" : "No"}</td><td class="pt">${esc(e.from)}</td>` : ""}</tr>`).join("");
@@ -26054,7 +26074,7 @@ function hmEtabsRebarSizes(now) {
     body.querySelectorAll("input").forEach(i => { i.onchange = () => { read(); paint(); }; i.onfocus = () => body.querySelectorAll("tr").forEach(tr => tr.firstChild.textContent = tr.contains(i) ? "\u25B6" : tr === body.lastChild ? "*" : ""); });
   };
   q(d, "#rbClr").onclick = () => { bars = []; paint(); };
-  q(d, "#rbSort").onclick = () => { read(); bars.sort((a, b) => a[0].localeCompare(b[0], undefined, {numeric: true})); paint(); };
+  q(d, "#rbSort").onclick = () => { read(); bars.sort((a, b) => byNumber(a[0], b[0])); paint(); };
   q(d, "#rbCom").onclick = () => dialog("Select Common Rebar Set", `<fieldset><legend>Select</legend><select id="crS" size="14" style="width:100%;height:240px">${Object.keys(commonBarSets).map((k, i) => `<option ${i ? "" : "selected"}>${esc(k)}</option>`).join("")}</select></fieldset>`,
     [["OK", x => { read(); const [from, set] = commonBarSets[q(x, "#crS").value]; const f = (uLen[u.l] || 1) / (from === "in" ? 39.37008 : 1000);
       for (const [id, a, di] of set) if (!bars.some(b => b[0] === id)) bars.push([id, String(n(DA.show(a * f * f))), String(n(DL.show(di * f)))]); paint(); }], ["Cancel"]], {width: 240});
@@ -52340,7 +52360,7 @@ function modelerStart() {
   buildBars();
   $("similar").onchange = e => { hm.similar = e.target.value; showObjBox(); $("hint").textContent = hintText(); };
   document.addEventListener("keydown", e => {
-    if (e.target.closest && e.target.closest("input, textarea, select") || document.querySelector(".veil")) return;
+    if (!stepKey(e) && e.target.closest && e.target.closest("input, textarea, select") || document.querySelector(".veil")) return;
     const k = e.key, ctrl = e.ctrlKey || e.metaKey;
     if (k === "Escape" && hm.chain.length) { e.stopImmediatePropagation(); drawEnd(panes[active]); return; }
     // Enter, as ETABS's help says: it ends the line being drawn, and closes a floor or wall that has three corners.
