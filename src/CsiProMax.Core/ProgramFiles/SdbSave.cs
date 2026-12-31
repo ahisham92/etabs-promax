@@ -2062,7 +2062,7 @@ public static partial class SdbSave
     /// "Program Determined" (a rolled section, C3): the records every frame of a design gets with the first overwrite (2026-12-24).</summary>
     static bool Untouched(string table, Dictionary<string, string> r) =>
         table.StartsWith("OVERWRITES - ", StringComparison.OrdinalIgnoreCase) && SapDesign.Of(table) is var (kind, code)
-            && Plain(table, r.Where(kv => !SapDesign.ShowsOwnWord(code, kv.Key) && SapDesign.PlaceOf(kind, 'O', code, kv.Key)?.Type != 'U').ToDictionary(StringComparer.OrdinalIgnoreCase));
+            && Plain(table, r.Where(kv => !SapDesign.ShowsOwnWord(code, kv.Key) && !SapDesign.ShowsOwnNumber(kind, code, kv.Key) && SapDesign.PlaceOf(kind, 'O', code, kv.Key)?.Type != 'U').ToDictionary(StringComparer.OrdinalIgnoreCase));
 
     /// <summary>A combination's options (type, design use) as on every one of its rows: SAP2000's export gives them on
     /// some rows only, and a combination the Engine rewrites (one naming a deleted combination) gives them on its first

@@ -475,7 +475,7 @@ public static class SdbModel
                         if (p.Type == 'D')
                         {
                             var v = BitConverter.ToDouble(blocks[p.Block], p.At);
-                            if (SapDesign.Sane(v)) Add(row, item.Name, double.IsNegative(v) && v != 0 ? N(-v) : "0", From(p) + " (minus the value when set)");
+                            if (SapDesign.Sane(v)) Add(row, item.Name, double.IsNegative(v) && v != 0 ? N(-v) : SapDesign.ShowsOwnNumber(kind.Kind, code, item.Name) ? N(v) : "0", From(p) + " (minus the value when set)");
                             continue;
                         }
                         var n = BitConverter.ToInt32(blocks[p.Block], p.At);
