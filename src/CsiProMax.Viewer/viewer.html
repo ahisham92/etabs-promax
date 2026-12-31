@@ -19056,6 +19056,8 @@ function safeEditMenu() {
   const out = eteEditMenu().filter(x => !x || x[0] !== "Edit Links").map(x => x && x[1] === "m:storyGrid" ? ["Edit Grid Systems...", "m:storyGrid"] : x);
   // SAFE is where the tendons are, and its menu is not pictured: Add/Edit Tendons is never grey there (Ahmed 2026-12-30).
   const t = out.find(x => x && x[0] === "Add/Edit Tendons"); if (t) t[3] = false;
+  // User meshes are kept in ETABS's file only (user_mesh), so SAFE's menu greys their items (2026-12-31).
+  const es = out.find(x => x && x[0] === "Edit Shells"); if (es) es[1] = es[1].map(x => x && ["m:ete:explode", "m:ete:userMesh", "m:ete:removeMesh", "m:ete:convertMesh"].includes(x[1]) ? [x[0], x[1], "", true] : x);
   return out.filter((x, i) => x || (i > 0 && out[i - 1] && i < out.length - 1));
 }
 function etePick(d, n, done) {

@@ -281,6 +281,9 @@ $ AREA CURVE DATA
             Check(!File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Contains("have no current mesh to convert"), "Convert Current Mesh to User Mesh stops at its old answer");
             Check((int)Run(link, "user_mesh", new { action = "convert", objects = new[] { r0 }, meshes = new[] { Mesh(40) } })["elements"]! == 4, "four elements");
             var own = UserMeshes.Of(link.Model, r0.Split('@')[0], r0.Split('@')[1])!;
+            Check(!link.Model.AreaAssigns.Single(a => a.Label + "@" + a.Story == r0).Extra.Any(l => l.Contains("OBJMESHTYPE")), "the floor's own mesh option goes, as ETABS's M1 (2026-12-31)");
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(page.Split("case \"convertMesh\"").Length == 1 && page.Contains("if (a === \"convertMesh\") return edxConvertMesh();"), "the menu item starts it");
             Check(own.Points.Count == 9 && own.Quads.Count == 4, $"nine joints and four quads ({own.Points.Count}, {own.Quads.Count})");
             try { Run(link, "user_mesh", new { action = "convert", objects = new[] { r0 }, meshes = new[] { Mesh(41) } }); Check(false, "a mesh of another shape was taken"); } catch (Exception e) when (e.Message.Contains("older shape")) { }
             m.UserMeshes!.Clear(); var before = m.Areas.Count;
