@@ -45,11 +45,22 @@ public static class EdbObjectIds
         var written = File.GetLastWriteTimeUtc(path);
         if (held is { } h && h.Path == Path.GetFullPath(path) && h.Written == written) return h;
         var model = ProgramModel.Open(ProgramFile.Read(path));
-        return held = new(Path.GetFullPath(path), written, Read(model), Others(model));
+        return held = Path.GetExtension(path).Equals(".sdb", StringComparison.OrdinalIgnoreCase) ? new(Path.GetFullPath(path), written, [], SapObjects(model)) : new(Path.GetFullPath(path), written, Read(model), Others(model));
     }
 
     /// <summary>Keeps those of a file just opened, from its records.</summary>
     public static void Keep(string path, ProgramModel records) => held = new(Path.GetFullPath(path), File.GetLastWriteTimeUtc(path), Read(records), Others(records));
+
+    /// <summary>The GUIDs of a SAP2000 file's joints, frames and areas, by the class of the record and the label ("S_LINEOBJECTS|5").</summary>
+    static Dictionary<string, string> SapObjects(ProgramModel model)
+    {
+        var said = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var section in new[] { "Points", "Frames", "Areas" })
+            if (model.Section(1).Field(section)?.Items is { } records)
+                foreach (var r in records)
+                    if (r.Class is { Length: > 0 } kind && r.Field("Guid")?.Text is { Length: > 0 } guid && r.Field("Name")?.Text is { Length: > 0 } name) said.TryAdd(kind + "|" + name, guid);
+        return said;
+    }
 
     static Dictionary<string, string> Others(ProgramModel model)
     {
