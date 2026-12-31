@@ -244,7 +244,8 @@ public sealed class RunResults : IDisposable
     /// <summary>
     /// The program's own participation of a modal case, in its "Case" file: a block of a count and that many pairs (102,
     /// the direction 1 to 6), then a block for each direction of 4 values a mode and 2 more: the factors first, the mass
-    /// ratios third.
+    /// ratios third. Found again from the files alone (2026-12-31): ETABS's own table of mass ratios of five small models was
+    /// looked for in every place of their files, and each direction's column stands once in each larger one, at these places.
     /// </summary>
     private (double[][] Factor, double[][] Ratio)? Participation(RunCase c)
     {
