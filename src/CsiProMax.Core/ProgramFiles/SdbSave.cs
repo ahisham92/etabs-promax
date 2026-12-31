@@ -513,6 +513,8 @@ public static partial class SdbSave
             was = was.ToDictionary(t => t.Key, t => t.Key.Equals("LOAD CASE DEFINITIONS", StringComparison.OrdinalIgnoreCase) || t.Key.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase) ? t.Value.Where(r => !names.Contains(S(r, "Case"))).ToList() : t.Value, was.Comparer);
         }
         var plan = Plan(was, planned, refused, edits, out var addedPatterns);
+        // SAP2000's analysis options say which way the geometry is changed; it follows what Modify Undeformed Geometry did (UG1 to UG3).
+        foreach (var r in now.GetValueOrDefault("ANALYSIS OPTIONS") ?? []) if (r.ContainsKey("GeomMod")) r["GeomMod"] = records.Shape.Kind switch { 1 => "Target Displacement", 2 => "Scaled Mode Shape", _ => "None" };
         foreach (var step in NotesTyped(was, planned)) { plan.Add(step); edits.Add(step.Item1); }
         plan.InsertRange(0, retyped.Select(x => ($"load case {x.Name}: {x.Was} -> {x.To}", (Action<SdbEdits>)(e => e.SetCaseAside(x.Name)))));
         edits.InsertRange(0, retyped.Select(x => $"load case {x.Name}: {x.Was} -> {x.To}"));
@@ -3442,7 +3444,7 @@ public static partial class SdbSave
             {
                 static long Code((long Number, string Word)[] words, string word) => word.Length == 0 ? words[0].Number : Array.Find(words, w => w.Word.Equals(word, StringComparison.OrdinalIgnoreCase)).Number;
                 var kind = Code(SdbModel.NonprismaticLengths, S(p, "LengthType"));
-                made.Add(new(S(p, "StartSect"), S(p, "EndSect"), kind, D(p, kind == 2 ? "AbsLength" : "VarLength"), Code(SdbModel.NonprismaticVariations, S(p, "EI33Var")), Code(SdbModel.NonprismaticVariations, S(p, "EI22Var"))));
+                made.Add(new(S(p, "StartSect"), S(p, "EndSect"), kind, S(p, kind == 2 ? "AbsLength" : "VarLength").Length > 0 ? D(p, kind == 2 ? "AbsLength" : "VarLength") : 0, Code(SdbModel.NonprismaticVariations, S(p, "EI33Var")), Code(SdbModel.NonprismaticVariations, S(p, "EI22Var"))));
             }
             if (made.Count == 0 || made.Exists(p => p.LengthType == 0 || p.EI33 == 0 || p.EI22 == 0 || !(p.Length > 0))) { No($"nonprismatic section {name}, whose parts are not complete"); continue; }
             var (colour, notes) = (S(r, "Color"), S(r, "Notes"));
@@ -4384,8 +4386,10 @@ public static partial class SdbSave
             {
                 if (Straight(r)) return SdbEdits.ReferenceCurve.None;
                 var kind = Array.Find(SdbEdits.ReferenceCurves, c => c.Word.Equals(S(r, "CurveType"), StringComparison.OrdinalIgnoreCase)).Kind;
-                return kind == 0 || kind == 1 && !(D(r, "Radius") > 0) || kind == 2 && !(D(r, "CurveLength") > 0) ? null
-                    : new(kind, D(r, "CurveLength"), D(r, "Radius"), D(r, "AngleSym"), D(r, "SlopeRate"), (int)D(r, "NumContPts"), (int)D(r, "NumDiscPts"), (int)D(r, "CurveOrder"));
+                // A curve's row has only the values of its own kind.
+                double Has(string k) => S(r, k).Length > 0 ? D(r, k) : 0;
+                return kind == 0 || kind == 1 && !(Has("Radius") > 0) || kind == 2 && !(Has("CurveLength") > 0) ? null
+                    : new(kind, Has("CurveLength"), Has("Radius"), Has("AngleSym"), Has("SlopeRate"), (int)Has("NumContPts"), (int)Has("NumDiscPts"), (int)Has("CurveOrder"));
             }
             var simple = !(nowLines[name].Count != 1 || S(g, "CoordSys") is not ("" or "GLOBAL" or "Global")
                 || S(g, "Visible") is not ("" or "Yes" or "YES") || planPoints.Count < 2 || along.Skip(1).Zip(along).Any(p => p.First <= p.Second) || !planPoints.All(Straight) || elevation.Count != planPoints.Count || !elevation.All(Straight)
