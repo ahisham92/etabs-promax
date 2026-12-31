@@ -839,7 +839,7 @@ public static class Pack
         return forces * StressRowsPerForceRow > HeavyMostRows;
     }
 
-    private static JsonObject TableJson(string name, TableData data, int most, List<string> notes, string? from)
+    internal static JsonObject TableJson(string name, TableData data, int most, List<string> notes, string? from)
     {
         var table = new JsonObject
         {

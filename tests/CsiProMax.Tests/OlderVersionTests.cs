@@ -168,6 +168,20 @@ static class OlderVersionTests
             }
         });
 
+        yield return ("sdb design: the steel preferences say that the model has steel overwrites, whatever the code", () =>
+        {
+            // SAP2000 left out every steel overwrite of a file that says it has none (AISC 360-16, 2026-12-31).
+            Value Root(byte mark, int overwrites) => new() { Kind = RecordLayouts.Kind.Record, Items = [
+                new Value { Kind = RecordLayouts.Kind.Record, Name = "SteelPreferences", Items = [new Value { Kind = RecordLayouts.Kind.Raw, Bytes = [.. new byte[1205], mark] }] },
+                new Value { Kind = RecordLayouts.Kind.Present, Items = overwrites < 0 ? null : [new Value { Kind = RecordLayouts.Kind.ListNoFlag, Name = "SteelOverwrites", Items = [.. Enumerable.Range(0, overwrites).Select(_ => new Value())] }] }] };
+            foreach (var (mark, overwrites, wanted) in new (byte, int, byte)[] { (0, 2, 1), (1, 2, 1), (1, -1, 0), (0, -1, 0) })
+            {
+                var root = Root(mark, overwrites);
+                SdbEdits.MarkSteelOverwrites(root);
+                Check(root.Field("SteelPreferences")!.Items![0].Bytes[^1] == wanted, $"{overwrites} overwrites, marked {mark}");
+            }
+        });
+
         yield return ("older versions: only the versions a real file proves are proven, and only those a save proves are written", () =>
         {
             ProgramFile Of(string program, string first, string second) => new() { Program = program, Version = first, Version2 = second, Data = [] };

@@ -16,7 +16,7 @@ public static partial class SdbSave
             {
                 var c = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Joint"] = S(r, "Joint") };
                 foreach (var k in numbers) c[k] = N(Of(r, k));
-                if (table is SdbEdits.MassTable or SdbEdits.MassByWeightTable) c["CoordSys"] = S(r, "CoordSys").Length > 0 ? S(r, "CoordSys") : "GLOBAL";
+                if (table is SdbEdits.MassTable or SdbEdits.MassByWeightTable) c["CoordSys"] = S(r, "CoordSys") switch { "" => "GLOBAL", "Local" => SdbEdits.MassLocal, var system => system };
                 foreach (var (k, v) in r) if (!c.ContainsKey(k) && k != "GUID" && v.Length > 0 && !v.Equals("No", StringComparison.OrdinalIgnoreCase)) c[k] = v;
                 return c;
             }).ToList();
@@ -66,7 +66,7 @@ public static partial class SdbSave
         {
             var what = $"joint {joint}: added mass{(weight ? " by weight" : "")}";
             if (r is null) { Do($"{what} taken off", e => e.SetJointMass(joint, weight, false, null)); continue; }
-            var local = S(r, "CoordSys").Equals("Local", StringComparison.OrdinalIgnoreCase);
+            var local = S(r, "CoordSys").Equals("Local", StringComparison.OrdinalIgnoreCase) || S(r, "CoordSys").Equals(SdbEdits.MassLocal, StringComparison.OrdinalIgnoreCase);
             if (!local && !S(r, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) { No($"{what} in coordinate system {S(r, "CoordSys")}"); continue; }
             if (Yes(r, "AutoBridge") || S(r, "BridgeObj") is not ("" or "None")) { No($"{what} of bridge object {S(r, "BridgeObj")}"); continue; }
             var six = SdbEdits.MassFields(weight).Select(k => D(r, k)).ToArray();
