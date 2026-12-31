@@ -541,6 +541,38 @@ static class ProgramFileTests
             Check(below.SequenceEqual([1.2, 1.0, 0.8, 0.6]), "the joints along the beam lie " + string.Join(", ", below) + " below the level");
         });
 
+        yield return ("Divide at story levels keeps a brace and a wall on their own lines when an end stands below its level (2026-12-31)", () =>
+        {
+            CsiProMax.Model.StructuralModel Model() => CsiProMax.Model.Templates.ConcreteFrame("x", [6], [5], 2, 3.0);
+            // A brace from (0, 0) at the base to (6, 0), 1.5 under the second level: z = 0 to 4.5, so it crosses z = 3 at x = 4.
+            var m = Model(); var top = m.Stories[^1].Name; var low = m.Stories[^2].Name;
+            var like = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == CsiProMax.Model.LineKind.Beam);
+            m.Lines.Add(new CsiProMax.Model.LineObject { Label = "D90", Kind = CsiProMax.Model.LineKind.Brace, PointI = m.PointAt(0, 0).Name, PointJ = m.PointAt(6, 0, 1.5).Name, StoriesBelowI = 2 });
+            m.LineAssigns.Add(new CsiProMax.Model.LineAssign { Label = "D90", Story = top, Section = like.Section });
+            var parts = CsiProMax.Model.ModelOps.DivideAtLevels(m, new(true, "D90", top)).Select(o => (o.Story, L: m.Line(o.Label)!)).ToList();
+            var mid = m.Point(parts.Single(p => p.Story == low).L.PointJ)!;
+            Check(parts.Count == 2 && Math.Abs(mid.X - 4) < 1e-6 && mid.Below == 0, $"the brace is cut at x = {mid.X}, {mid.Below} below the level");
+            Check(Math.Abs(m.Point(parts.Single(p => p.Story == top).L.PointJ)!.Below - 1.5) < 1e-6, "the brace's top end left its height");
+            // A wall over both stories whose top edge stands 1 below the level at one end.
+            m = Model(); top = m.Stories[^1].Name; low = m.Stories[^2].Name;
+            var (a0, a1, b1) = (m.PointAt(0, 0).Name, m.PointAt(6, 0).Name, m.PointAt(6, 0, 1.0).Name);
+            m.Areas.Add(new CsiProMax.Model.AreaObject { Label = "W90", Kind = CsiProMax.Model.AreaKind.Wall, PointNames = [a0, a1, b1, a0], StoriesBelow = [2, 2, 0, 0] });
+            m.AreaAssigns.Add(new CsiProMax.Model.AreaAssign { Label = "W90", Story = top });
+            var walls = CsiProMax.Model.ModelOps.DivideAreaAtLevels(m, new(false, "W90", top)).ToDictionary(o => o.Story, o => m.Area(o.Label)!);
+            List<string> Corners(string story) => [.. walls[story].PointNames.Select((n, k) => (P: m.Point(n)!, Z: m.Elevation(m.StoryIndex(story) - walls[story].StoriesBelow[k]) - m.Point(n)!.Below)).Select(c => $"{c.P.X:0.##} {c.Z:0.##}").Order(StringComparer.Ordinal)];
+            Check(string.Join(", ", Corners(low)) == "0 0, 0 3, 6 0, 6 3", "the lower wall: " + string.Join(", ", Corners(low)));
+            Check(string.Join(", ", Corners(top)) == "0 3, 0 6, 6 3, 6 5", "the upper wall: " + string.Join(", ", Corners(top)));
+        });
+
+        yield return ("a link's end moved in plan keeps its height below the level (2026-12-31)", () =>
+        {
+            var m = CsiProMax.Model.Templates.ConcreteFrame("x", [6], [5], 2, 3.0); var story = m.Stories[^1].Name;
+            (m.Links ??= []).Add(new CsiProMax.Model.LinkObject { Label = "K90", PointI = m.PointAt(0, 0, 0.8).Name, PointJ = m.PointAt(2, 0, 0.8).Name, StoryI = story, StoryJ = story });
+            CsiProMax.Model.ObjectReshape.Move(m, "link", "K90", [2, 0], [3, 1]);
+            var j = m.Point(m.Links.Find(k => k.Label == "K90")!.PointJ)!;
+            Check(j.X == 3 && j.Y == 1 && Math.Abs(j.Below - 0.8) < 1e-6, $"the end went to ({j.X}, {j.Y}), {j.Below} below the level");
+        });
+
         yield return ("a floor below its level is divided where it lies, level or sloping (2026-12-31)", () =>
         {
             var m = CsiProMax.Model.Templates.ConcreteFrame("x", [6], [5], 1, 3.0);

@@ -130,7 +130,8 @@ public static partial class EdbModel
             var j = new Dictionary<(string, string), string>();
             // Not the joints on ETABS's own points (OwnPoint): the model has not got them, and a new floor whose corners the Engine named 19 and 20
             // was put on two diaphragms' centres of those names; the read back refused the save (RS1P.EDB, 2026-12-31).
-            foreach (var x in joints.Where(x => SafeFile || !OwnPoint(x.Field("Number")!.Number))) j.TryAdd(Where(x), x.Field("Name")!.Text);
+            // A joint the user drew alone stands on such a point too and is the model's (AS1a's 214 and 216, with loads on them).
+            foreach (var x in joints.Where(x => SafeFile || !OwnPoint(x.Field("Number")!.Number) || x.Items![28] is not { Kind: Kind.Double } on || BitConverter.ToInt32(on.Bytes, 0) == 0)) j.TryAdd(Where(x), x.Field("Name")!.Text);
             var f = new Dictionary<(string, string), string>();
             var seconds = new Dictionary<(string, string), List<string>>();
             foreach (var x in frames)
