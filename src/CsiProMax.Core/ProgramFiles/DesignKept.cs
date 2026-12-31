@@ -40,7 +40,7 @@ public static partial class DesignKept
     static IEnumerable<Kept> Of(StructuralModel m, bool fromText = false)
     {
         if (m.Target != ProgramOptions.Etabs) yield break;
-        foreach (var (table, name, values) in FrameStandIns.Kept(m)) yield return new(table, name, values);
+        foreach (var (table, name, values) in FrameStandIns.Kept(m, fromText)) yield return new(table, name, values);
         foreach (var a in m.LineAssigns)
             foreach (var (table, rows) in a.Tables ?? [])
                 if (EdbBracing.Has(table) && !fromText) continue; // in the frame's own records since 2026-12-31

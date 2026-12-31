@@ -83,8 +83,40 @@ public static partial class EdbModel
             m.BarsForText = bars.Count > 0 ? bars : null;
         }
 
+        /// <summary>ETABS's composite column shapes, concrete box, pipe and cross and steel plate by their numbers (EdbEdits.CompositeShapes.cs); null for another. // ETABS itself</summary>
+        string? CompositeName(Value f) => SafeFile ? null : f.Field("Shape")!.Number switch
+        {
+            EdbEdits.FilledTubeShape => "Filled Steel Tube", EdbEdits.FilledPipeShape => "Filled Steel Pipe",
+            EdbEdits.EncasedRectangleShape => "Concrete Encasement Rectangle", EdbEdits.EncasedCircleShape => "Concrete Encasement Circle",
+            EdbEdits.ConcreteBoxShape when MaterialType(I(f, 6)) == 2 => "Concrete Box", EdbEdits.ConcretePipeShape when MaterialType(I(f, 6)) == 2 => "Concrete Pipe", EdbEdits.ConcreteCrossShape when MaterialType(I(f, 6)) == 2 => "Concrete Cross",
+            EdbEdits.SteelPlateShape when MaterialType(I(f, 6)) != 2 => "Steel Plate", _ => null,
+        };
+
+        Dictionary<string, string> CompositeRow(Value f)
+        {
+            var row = new Dictionary<string, string> { ["t3"] = N(D(f, 12)) };
+            var shape = f.Field("Shape")!.Number;
+            if (shape is EdbEdits.ConcreteBoxShape or EdbEdits.ConcreteCrossShape or EdbEdits.SteelPlateShape) row["t2"] = N(D(f, 13));
+            if (shape is EdbEdits.ConcreteBoxShape or EdbEdits.ConcreteCrossShape) row["tf"] = N(D(f, 14));
+            if (shape is EdbEdits.ConcreteBoxShape or EdbEdits.ConcreteCrossShape or EdbEdits.ConcretePipeShape) row["tw"] = N(D(f, 15));
+            if (shape >= EdbEdits.ConcreteBoxShape) return row;
+            if (shape is EdbEdits.FilledTubeShape or EdbEdits.EncasedRectangleShape) row["t2"] = N(D(f, 13));
+            if (shape is EdbEdits.FilledTubeShape) row["tf"] = N(D(f, 14));
+            if (shape is EdbEdits.FilledTubeShape or EdbEdits.FilledPipeShape) { row["tw"] = N(D(f, 15)); row["FillMat"] = Material(I(f, 86)); }
+            else
+            {
+                row["EmbedISect"] = Name(frameSections, (f.Field("Polygons")?.Items ?? []).Select(x => x.Items is { Count: > 8 } ? I(x, 8) : 0).FirstOrDefault(x => x > 0));
+                row["EncaseMat"] = Material(I(f, 87));
+            }
+            if (shape is EdbEdits.FilledTubeShape && D(f, 20) != 0) row["CornerRad"] = N(D(f, 20));
+            return row;
+        }
+
         internal void PutSafeShapes(StructuralModel m)
         {
+            foreach (var f in Records(s2, 2))
+                if (CompositeName(f) is { } composite && m.FrameSections.Find(x => x.Name == f.Field("Name")!.Text) is { } column && column.Shape == composite)
+                    (column.Tables ??= new(StringComparer.OrdinalIgnoreCase))[composite] = [CompositeRow(f)];
             foreach (var f in Records(s2, 2))
             {
                 if (SafeShapeWords(f) is null || m.FrameSections.Find(x => x.Name == f.Field("Name")!.Text) is not { } section) continue;
