@@ -152,6 +152,14 @@ public static class SlabDefs
     /// <summary>Takes out every tendon section the Engine holds, before a file's own list is read in its place.</summary>
     internal static void ClearTendonSections(StructuralModel m) => RemoveRows(m, TendonSections, t => t[0] == "TENDONSECTION");
 
+    /// <summary>A file's tendon section with no material (a blank model's Tendon1), kept as the file has it.</summary>
+    internal static void KeepTendonSection(StructuralModel m, string name, double strandArea, string notes)
+    {
+        Named(name, "tendon section");
+        RemoveRows(m, TendonSections, t => t[0] == "TENDONSECTION" && Unquote(t[1]) == name);
+        Section(m, TendonSections).Lines.Add(Line([.. new[] { "TENDONSECTION", Quote(name), "MATERIAL", Quote(" "), "STRANDAREA", N(strandArea) }, .. notes.Length > 0 ? new[] { "NOTES", Quote(notes) } : []]));
+    }
+
     public static void DeleteTendonSection(StructuralModel m, string name)
     {
         if (!TendonSectionList(m).Exists(s => s.Name == name)) throw new ArgumentException($"There is no tendon section '{name}'.");

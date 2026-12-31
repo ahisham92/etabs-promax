@@ -362,7 +362,7 @@ public static class F2kReader
         // A new model starts with a Tendon1 of its own: the file's list takes its place, or a Tendon1 renamed in the Engine came back beside it.
         if (T("TENDON SECTION PROPERTIES").Count > 0) SlabDefs.ClearTendonSections(m);
         foreach (var r in T("TENDON SECTION PROPERTIES"))
-            try { SlabDefs.SetTendonSection(m, S(r, "Name"), S(r, "Material"), D(r, "StrandArea"), S(r, "Notes")); }
+            try { if (S(r, "Material").Trim().Length == 0) SlabDefs.KeepTendonSection(m, S(r, "Name"), D(r, "StrandArea"), S(r, "Notes")); else SlabDefs.SetTendonSection(m, S(r, "Name"), S(r, "Material"), D(r, "StrandArea"), S(r, "Notes")); }
             catch (ArgumentException ex) { notes.Add($"Tendon section {S(r, "Name")}: {ex.Message}"); }
         var props = T("TENDON ASSIGNMENTS - PROPERTIES").GroupBy(r => S(r, "Name")).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var jacks = T("TENDON LOAD ASSIGNMENTS - JACKING STRESS").GroupBy(r => S(r, "Name")).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
