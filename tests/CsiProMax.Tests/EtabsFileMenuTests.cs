@@ -143,7 +143,7 @@ static class EtabsFileMenuTests
             Check(all.Select(t => t.Name).Distinct().Count() == all.Count, "two tendons have one name");
             // As the program's own Quick Tendon Layout placed them (Q1, 2026-12-31): 304.8 mm apart for a band of 1524, jacked at the end.
             var band = all.Where(t => t.Story == "Story1" && t.Layer == "A" && Math.Abs(t.Plan[0][1] - 8) < 1).Select(t => Math.Round(t.Plan[0][1] - 8, 4)).Order().ToList();
-            Check(band.SequenceEqual([-0.6096, -0.3048, 0, 0.3048, 0.6096]) && all.TrueForAll(t => t.Jack!.End == "J" && t.Spans.All(s => s.Type == "Parabola" && s.A == 0.1 && s.B == 0.1)), "the band is " + string.Join(", ", band));
+            Check(band.SequenceEqual([-0.6096, -0.3048, 0, 0.3048, 0.6096]) && all.TrueForAll(t => t.Jack!.End == "J" && t.Spans.All(s => s.Type == "Parabola" && s.A == 0 && s.B == 0)), "the band is " + string.Join(", ", band));
             var back = SlabDefs.Tendons(CsiProMax.E2k.E2kReader.Read(CsiProMax.E2k.E2kWriter.Write(link.Model)));
             Check(back.Count == all.Count && back.Sum(t => t.Strands) == all.Sum(t => t.Strands), "the tendons do not come back from the .e2k");
 

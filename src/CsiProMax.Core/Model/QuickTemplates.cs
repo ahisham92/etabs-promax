@@ -452,8 +452,8 @@ public static class QuickTemplates
             for (var i = 0; i + 1 < stops.Count; i++)
             {
                 double left = i == 0 ? h / 2 : pt.CgsTop, right = i + 2 == stops.Count ? h / 2 : pt.CgsTop, l = stops[i + 1] - stops[i], drape = low - (left + right) / 2;
-                // Both start a tenth of the span in: a Parabola runs straight there, a Reverse Parabola curves back (Q1's two pictures).
-                spans.Add(new(l, left, low, right, 0.1, 0.1, 0.5, parabola ? "Parabola" : "Reverse Parabola"));
+                // A Reverse Parabola turns a tenth of the span in; a Parabola has no such points, as ETABS saved one (A and B 0, W08).
+                spans.Add(new(l, left, low, right, parabola ? 0 : 0.1, parabola ? 0 : 0.1, 0.5, parabola ? "Parabola" : "Reverse Parabola"));
                 if (drape > 0) force = Math.Max(force, pt.BalanceRatio * weight * l * l / (8 * drape)); // per width: P = w L² / 8a
             }
             force = Math.Clamp(force, pt.MinPrecompression * h, pt.MaxPrecompression * h);
