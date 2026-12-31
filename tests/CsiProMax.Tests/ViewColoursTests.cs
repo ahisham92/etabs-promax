@@ -69,5 +69,22 @@ static class ViewColoursTests
             if (SpectrumFormCurveTests.Node(views) is { } back) Check(back.Trim() == "3d,5,true,section,wall,7", "the view kept: " + back);
             foreach (var part in new[] { "etnStash(\"View\", [[\"Named Views...\", \"m:etv:named\"]]", "\"Model\", \"View\", \"File\"", "etvMeasureDraw(p, g, to, T, w)" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
+
+        yield return ("views: N takes the next snap near the pointer, parallels and intelligent snaps give their guides, and Drawing Scale reads its scales", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
+            // A plan 10 points to a unit: grid A at 0 and B at 10, grid 1 at 0, and a sloped beam B7 of 1 in 2 from (4, 4) to (8, 6).
+            var js = "const document = {addEventListener() {}}, window = {}, snapOpt = {joints: true, grid: true, snapTol: 12}, tol = () => 1e-6, elevationOf = () => 0, frames = [{id: 1, name: 'B7@L1', a: [4, 4, 0], b: [8, 6, 0]}], areas = [], visOf = () => [0, 1], points = [], edx = {umesh: []}, etoMisc = () => false, perM = () => 1;\n" +
+                "const grids = {X: [{at: 0, label: 'A'}, {at: 10, label: 'B'}], Y: [{at: 0, label: '1'}]}, hm = {chain: []}, len2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), p = {story: 'L1', M: {to: q => [q[0] * 10, q[1] * 10, 0, 1], back: (x, y) => [x / 10, y / 10, 0]}}, gridPointName = (a, b, s) => a.label + b.label, snapBoth = h => h;\n" +
+                "const segDist = (x, y, a, b) => { const l = len2(a, b) ** 2, t = Math.max(0, Math.min(1, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / l)); return len2([x, y], [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); };\n" +
+                Taken("function snapSegs(p, z)", "function snapAt(p, x, y)") + Taken("function snapAt(p, x, y)", "// The form as ETABS 23.2 has it (picture Draw/Snap Options)") +
+                "const out = [snapAt(p, 2, 3).what]; Object.assign(snapOpt, {lines: true}); snapPassed = [snapAt(p, 2, 3)]; snapPassedAt = {p, x: 2, y: 3}; out.push(snapAt(p, 2, 3).what); snapPassed.push(snapAt(p, 2, 3)); out.push(snapAt(p, 2, 3).what); snapPassed.push(snapAt(p, 2, 3)); out.push(snapAt(p, 2, 3).what, snapPassed.length);\n" +
+                "Object.assign(snapOpt, {lines: false, par: true}); hm.chain = [[1, 1]]; const a = snapAt(p, 51, 31); out.push(a.what, a.q.join(' '), a.guides.length); Object.assign(snapOpt, {par: false, smart: true}); const b = snapAt(p, 98, 70); out.push(b.what, b.q.join(' '));\n" +
+                "out.push(Math.round(1 / snapScaleOf('1/16\" = 1 ft')), Math.round(1 / snapScaleOf('1:100')), snapScaleOf('x')); console.log(out.join('|'));";
+            if (SpectrumFormCurveTests.Node(js) is not { } said) return; // a PC without node; GitHub's runners have it
+            Check(said.Trim() == "A1|Grid Line A L1|Grid Line 1 L1|A1|0|parallel to B7|5.12 3.06|2|in line with B1 along Y|10 7|192|100|NaN", "the snaps: " + said);
+            foreach (var part in new[] { "crossDraw(p, g, w, h); snapGuideDraw(p, g, M);", "if (snapNext()) { e.preventDefault();" }) Check(html.Contains(part), "viewer.html lost " + part);
+        });
     }
 }

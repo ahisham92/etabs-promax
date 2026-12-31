@@ -3464,7 +3464,7 @@ function overlay(p, g, M, T, w, h) {
   else if (dview) { const nb = bandSet().length, step = (dview.hi - dview.lo) / nb; hScale(g, T, w, h, dview.title, bandSet(), k => dview.hi <= dview.lo && k ? undefined : dview.k !== 1 ? String(Math.round((dview.lo + step * k) * dview.k)) : fmt(dview.lo + step * k)); }
   else if ($("colour").value === "ratio" && ratio.size) hScale(g, T, w, h, "Design ratio (demand / capacity)", ratioCols, k => ["0.00", "0.50", "0.70", "0.90", "1.00", ">1"][k]);
   if (opt.axes) drawAxes(p, g, M, T, h);
-  if (window.cpmLive) { wpPlaneDraw(p, g, M); drawPreview(p, g, M); wpPreview(p, g, M); snapHoverDraw(p, g, M); }
+  if (window.cpmLive) { crossDraw(p, g, w, h); snapGuideDraw(p, g, M); wpPlaneDraw(p, g, M); drawPreview(p, g, M); wpPreview(p, g, M); snapHoverDraw(p, g, M); }
   if (p.spoly && p.spoly.length) { const pts = p.spoly.concat(p.spolyNext ? [p.spolyNext] : []); g.save(); g.strokeStyle = T.pick; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath(); pts.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); if (pts.length > 2) g.closePath(); g.stroke(); g.restore(); }
   if (p.iline) { g.save(); g.strokeStyle = T.pick; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(...p.iline[0]); g.lineTo(...p.iline[1]); g.stroke(); g.restore(); }
 }
@@ -4203,7 +4203,7 @@ function wire(p) {
   });
   cv.addEventListener("pointermove", e => {
     const [x, y] = local(e);
-    showCoords(p, x, y);
+    showCoords(p, x, y); snapPtr = {p, x, y}; if (window.cpmLive && etoMisc("Crosshairs")) draw();
     if (!drag && etv.measure && etv.measure.pts.length && tool.startsWith("measure:")) { const at = etvPoint(p, x, y); etv.measureAt = at && {p, at}; draw(); }
     if (!drag) { if (/^[sd]i?poly$/.test(tool)) { if (p.spoly && p.spoly.length) { p.spolyNext = [x, y]; draw(); } } else if (tool.startsWith("wp:")) wpPickMove(p, x, y); else if (tool.startsWith("d:")) drawMove(p, x, y); else { snapHoverMove(p, x, y); scheduleHover(p, x, y, e.clientX, e.clientY); } return; }
     const dx = x - drag.x, dy = y - drag.y;
@@ -13851,7 +13851,7 @@ async function etoAct(a) {
     case "resetToolbars": etoLocal.toolbars = null; etoSave(); etoBars(); return hmSay("The toolbars are back to their defaults.");
   }
 }
-function etoCross() { document.querySelectorAll("canvas").forEach(c => { c.style.cursor = etoMisc("Crosshairs") ? "crosshair" : ""; }); }
+function etoCross() { panes.forEach(p => { if (p.cv) p.cv.style.cursor = etoMisc("Crosshairs") ? "none" : ""; }); draw(); } // the lines themselves: crossDraw
 // The forms
 async function etoForm(a) {
   const u = hmU();
@@ -45046,12 +45046,81 @@ function segCross(A, B) {
 const sub2 = (a, b) => [a[0] - b[0], a[1] - b[1]];
 // The point of a line (or its extension) nearest to q, with how far along it is (0 at a, 1 at b).
 function segFoot(s, q) { const r = sub2(s.b, s.a), l = r[0] * r[0] + r[1] * r[1], t = l ? ((q[0] - s.a[0]) * r[0] + (q[1] - s.a[1]) * r[1]) / l : 0; return {q: [s.a[0] + r[0] * t, s.a[1] + r[1] * t], t}; }
-function snapAt(p, x, y) {
+// N goes through the snaps near the pointer (Ahmed 2026-12-31, from the feature list): each press passes the one marked and takes the
+// next that Snap Options has there; after the last it starts again, as it does once the pointer moves on.
+let snapPassed = [], snapPassedAt = null;
+const snapSame = (a, b) => a.q.every((v, i) => b.q[i] === undefined || Math.abs(v - b.q[i]) <= 2e-3);
+const snapFree = c => !snapPassed.some(s => snapSame(s, c) || (s.what === c.what && !/^(Joint|First Point|User Mesh Joint)$/.test(s.what)));
+function snapCycled(p, x, y, find) {
+  const at = snapPassedAt; if (at && (at.p !== p || Math.hypot(at.x - x, at.y - y) > 3)) { snapPassed = []; snapPassedAt = null; }
+  const s = find(); if ((s && s.what) || !snapPassed.length) return s;
+  snapPassed = []; return find();
+}
+function snapNext() {
+  const h = hm.hover && hm.hover.snap ? hm.hover : snapHover, at = snapPtr; if (!h || !h.snap || !h.snap.what || !at || at.p !== h.p) return false;
+  snapPassed.push({q: h.snap.q.slice(), what: h.snap.what}); snapPassedAt = at;
+  if (drawing()) drawMove(at.p, at.x, at.y); else snapHoverMove(at.p, at.x, at.y);
+  const n = hm.hover && hm.hover.snap || snapHover && snapHover.snap; hmSay(n && n.what ? "Snap: " + n.what + ". N takes the next one here." : "No other snap here."); return true;
+}
+let snapPtr = null; // where the pointer is: {p, x, y}
+// Parallels and Intelligent Snaps in a plan. Parallels: from the last point, along the direction of a frame, edge or grid line near
+// the pointer. Intelligent Snaps: level with, or straight above or below, a joint, a grid point or the last point, with the guide drawn.
+function snapGuides(p, x, y, z, raw, last, pts, segs, lineTol, px) {
+  const M = p.M, guide = (a, b) => [[a[0], a[1], z], [b[0], b[1], z]];
+  if (snapOpt.par && last) {
+    const list = segs.map(sg => ({v: sub2(sg.b, sg.a), name: sg.name, d: segDist(x, y, M.to([sg.a[0], sg.a[1], z]), M.to([sg.b[0], sg.b[1], z])), sg})), v = sub2(raw, last); let best = null;
+    for (const c of list) {
+      const l = c.v[0] * c.v[0] + c.v[1] * c.v[1]; if (!l) continue; const t = (v[0] * c.v[0] + v[1] * c.v[1]) / l, q = [last[0] + c.v[0] * t, last[1] + c.v[1] * t], off = px(q);
+      if (off > lineTol || Math.abs(t) < 1e-9 || !snapFree({q, what: "parallel to " + c.name})) continue;
+      if (!best || off < best.off - 1 || (off < best.off + 1 && c.d < best.d)) best = {q, off, d: c.d, what: "parallel to " + c.name, guides: [guide(last, q), guide(c.sg.a, c.sg.b)]};
+    }
+    if (best) return best;
+  }
+  if (snapOpt.smart) {
+    const seen = pts.concat(last ? [{q: last, what: "the last point"}] : []), best = [null, null];
+    for (const c of seen) {
+      const s = M.to([c.q[0], c.q[1], z]), far = Math.hypot(s[0] - x, s[1] - y); if (far > 260 || far < 1) continue;
+      for (const k of [0, 1]) { const q = k ? [raw[0], c.q[1]] : [c.q[0], raw[1]]; if (px(q) <= lineTol && (!best[k] || far < best[k].far)) best[k] = {c, far}; }
+    }
+    const [ax, ay] = best, said = b => b.c.what === "Joint" ? "a joint" : b.c.what.replace(/^First Point$/, "the first point");
+    const all = [ax && ay && {q: [ax.c.q[0], ay.c.q[1]], what: `in line with ${said(ax)} and ${said(ay)}`}, ax && {q: [ax.c.q[0], raw[1]], what: "in line with " + said(ax) + " along Y"}, ay && {q: [raw[0], ay.c.q[1]], what: "in line with " + said(ay) + " along X"}].filter(c => c && snapFree(c));
+    if (all[0]) return {...all[0], guides: [ax, ay].filter(b => b && (b === ax ? all[0].q[0] === ax.c.q[0] : all[0].q[1] === ay.c.q[1])).map(b => guide(b.c.q, all[0].q))};
+  }
+  return null;
+}
+function snapGuideDraw(p, g, M) {
+  const s = (hm.hover && hm.hover.p === p && hm.hover.snap) || (!drawing() && snapHover && snapHover.p === p && snapHover.snap); if (!s || !s.guides) return;
+  g.save(); g.setLineDash([6, 4]); g.lineWidth = 1; g.strokeStyle = bg === "black" ? "#27d8ff" : "#0b97b8";
+  for (const l of s.guides) { const [a, b] = l.map(q => M.to(q)); if (a[3] && b[3]) { g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); } }
+  g.restore();
+}
+// Options > Show Crosshairs: two lines through the pointer, across the window it is in.
+function crossDraw(p, g, w, h) {
+  if (!snapPtr || snapPtr.p !== p || !window.cpmLive || !etoMisc("Crosshairs")) return;
+  g.save(); g.setLineDash([]); g.lineWidth = 1; g.strokeStyle = bg === "black" ? "#ffffff" : "#000000"; g.beginPath(); const x = Math.round(snapPtr.x) + .5, y = Math.round(snapPtr.y) + .5; g.moveTo(0, y); g.lineTo(w, y); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); g.restore();
+}
+document.addEventListener("keydown", e => {
+  if (e.key.toLowerCase() !== "n" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !window.cpmLive || (e.target.closest && e.target.closest("input, textarea, select, .dlg"))) return;
+  if (snapNext()) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+// Drawing Scale: the plan views zoomed so that a length on the screen is the drawing's at that scale (96 screen points to an inch).
+function snapScaleOf(text) {
+  const n = t => { const m = /^\s*(?:(\d+(?:\.\d+)?)(?:\s+|$))?(?:(\d+)\s*\/\s*(\d+))?\s*$/.exec(t); return m && (m[1] || m[3]) ? (+m[1] || 0) + (m[3] ? m[2] / m[3] : 0) : NaN; };
+  const f = /^\s*([\d.\s\/]+)\s*"\s*=\s*([\d.]+)\s*(?:ft|')\s*$/.exec(text); if (f) return n(f[1]) / (f[2] * 12);
+  const r = /^\s*1\s*:\s*([\d.]+)\s*$/.exec(text); return r ? 1 / r[1] : NaN;
+}
+function snapScaleViews() {
+  const k = snapOpt.scale && snapScaleOf(snapOpt.scaleV); if (!(k > 0)) return;
+  const want = 96 / 0.0254 * k / perM(); // screen points to a model unit
+  for (const p of panes) if (p.mode === "plan" && p.M) { const c = p.cam.target, a = p.M.to(c), b = p.M.to([c[0] + 1, c[1], c[2]]), now = Math.hypot(a[0] - b[0], a[1] - b[1]); if (now > 0) { p.cam.hh *= now / want; p.anim = null; p.sig = ""; } }
+}
+function snapAt(p, x, y) { return snapCycled(p, x, y, () => snapPlan(p, x, y)); }
+function snapPlan(p, x, y) {
   const M = p.M; if (!M) return null;
   const z = elevationOf(p.story) ?? 0, raw = M.back(x, y), tolPx = Math.max(2, +snapOpt.snapTol || 12), lineTol = Math.max(2, tolPx * 2 / 3);
   const px = q => { const s = M.to([q[0], q[1], z]); return Math.hypot(s[0] - x, s[1] - y); };
-  const nearest = (list, within) => { let best = null, bd = within; for (const c of list) { const d = px(c.q); if (d < bd) { bd = d; best = c; } } return best; };
-  const exact = c => c && {q: c.q.slice(), what: c.what, kind: c.kind}, round = c => c && {q: c.q.map(v => Math.round(v * 1000) / 1000), what: c.what, kind: c.kind};
+  const nearest = (list, within) => { let best = null, bd = within; for (const c of list) { const d = px(c.q); if (d < bd && snapFree(c)) { bd = d; best = c; } } return best; };
+  const exact = c => c && {q: c.q.slice(), what: c.what, kind: c.kind}, round = c => c && {q: c.q.map(v => Math.round(v * 1000) / 1000), what: c.what, kind: c.kind, guides: c.guides};
   const last = hm.chain.length ? hm.chain[hm.chain.length - 1] : null, st = p.story ? " " + p.story : "";
   // Joints and grid intersections (and the first point, which closes a floor).
   const pts = [];
@@ -45065,8 +45134,9 @@ function snapAt(p, x, y) {
   }
   if (snapOpt.joints) for (const pt of points) if (Math.abs(pt[3] - z) < 1e-6) pts.push({q: [pt[1], pt[2]], what: "Joint", kind: "joint"});
   if (hm.chain.length) pts.push({q: hm.chain[0], what: "First Point", kind: "first"});
+  if (snapOpt.mesh) for (const u of edx.umesh) if (u.area && p.vis && p.vis[u.area.id]) for (const q of u.pts) if (Math.abs(q[2] - z) < 1e-6) pts.push({q: [q[0], q[1]], what: "User Mesh Joint", kind: "mesh"});
   let hit = nearest(pts, tolPx); if (hit) return exact(snapBoth(hit, pts));
-  const segs = snapOpt.ends || snapOpt.inter || snapOpt.perp || snapOpt.lines || snapOpt.edges || snapOpt.ext ? snapSegs(p, z) : [];
+  const segs = snapOpt.ends || snapOpt.inter || snapOpt.perp || snapOpt.lines || snapOpt.edges || snapOpt.ext || snapOpt.par ? snapSegs(p, z) : [];
   const segPx = sg => segDist(x, y, M.to([sg.a[0], sg.a[1], z]), M.to([sg.b[0], sg.b[1], z]));
   const kinds = sg => sg.edge ? snapOpt.edges : snapOpt.lines;
   // Line ends and midpoints.
@@ -45087,18 +45157,19 @@ function snapAt(p, x, y) {
   }
   // Perpendicular from the last point to the frame or edge under the pointer.
   const under = near.filter(sg => segPx(sg) <= lineTol).sort((a, b) => segPx(a) - segPx(b) + (a.edge - b.edge) * 0.5)[0]; // a frame before an edge that lies on it, as ETABS lists them
-  if (snapOpt.perp && last && under) { const f = segFoot(under, last); if (f.t >= 0 && f.t <= 1 && Math.hypot(f.q[0] - last[0], f.q[1] - last[1]) > 1e-9) return round({q: f.q, what: "perpendicular to " + under.name + st}); }
+  if (snapOpt.perp && last && under) { const f = segFoot(under, last); if (f.t >= 0 && f.t <= 1 && Math.hypot(f.q[0] - last[0], f.q[1] - last[1]) > 1e-9 && snapFree({q: f.q, what: "perpendicular to " + under.name + st})) return round({q: f.q, what: "perpendicular to " + under.name + st}); }
   // Lines and edges: frames, shell edges and grid lines.
-  if (under && kinds(under)) { const f = segFoot(under, raw); if (f.t >= 0 && f.t <= 1) return round({q: f.q, what: (under.edge ? "edge of " : "on ") + under.name + st}); }
+  if (under && kinds(under)) { const f = segFoot(under, raw), what = (under.edge ? "edge of " : "on ") + under.name + st; if (f.t >= 0 && f.t <= 1 && snapFree({q: f.q, what})) return round({q: f.q, what}); }
   if (snapOpt.lines) {
-    let bd = lineTol, onLine = null;
-    for (const g of grids.X) { const sx = M.to([g.at, raw[1], z]), dd = Math.abs(sx[0] - x); if (dd < bd) { bd = dd; onLine = {q: [g.at, raw[1]], what: "Grid Line " + g.label + st}; } }
-    for (const g of grids.Y) { const sy = M.to([raw[0], g.at, z]), dd = Math.abs(sy[1] - y); if (dd < bd) { bd = dd; onLine = {q: [raw[0], g.at], what: "Grid Line " + g.label + st}; } }
-    for (const g of (grids.G || []).filter(g => g.vis)) { const sg = {a: [g.a[0], g.a[1], z], b: [g.b[0], g.b[1], z]}, dd = segPx(sg); if (dd < bd) { const f = segFoot(sg, raw); if (f.t >= 0 && f.t <= 1) { bd = dd; onLine = {q: f.q, what: "Grid Line " + g.label + st}; } } }
+    let bd = lineTol, onLine = null; const lineFree = g => !snapPassed.some(s => s.what === "Grid Line " + g.label + st);
+    for (const g of grids.X) { const sx = M.to([g.at, raw[1], z]), dd = Math.abs(sx[0] - x); if (dd < bd && lineFree(g)) { bd = dd; onLine = {q: [g.at, raw[1]], what: "Grid Line " + g.label + st}; } }
+    for (const g of grids.Y) { const sy = M.to([raw[0], g.at, z]), dd = Math.abs(sy[1] - y); if (dd < bd && lineFree(g)) { bd = dd; onLine = {q: [raw[0], g.at], what: "Grid Line " + g.label + st}; } }
+    for (const g of (grids.G || []).filter(g => g.vis)) { const sg = {a: [g.a[0], g.a[1], z], b: [g.b[0], g.b[1], z]}, dd = segPx(sg); if (dd < bd && lineFree(g)) { const f = segFoot(sg, raw); if (f.t >= 0 && f.t <= 1) { bd = dd; onLine = {q: f.q, what: "Grid Line " + g.label + st}; } } }
     if (onLine) return round(onLine);
   }
   // Extensions of frames and shell edges beyond their ends.
-  if (snapOpt.ext) for (const sg of segs) { const f = segFoot(sg, raw); if ((f.t < 0 || f.t > 1) && px(f.q) <= lineTol) return round({q: f.q, what: "extension of " + sg.name + st}); }
+  if (snapOpt.ext) for (const sg of segs) { const f = segFoot(sg, raw); if ((f.t < 0 || f.t > 1) && px(f.q) <= lineTol && snapFree({q: f.q, what: "extension of " + sg.name + st})) return round({q: f.q, what: "extension of " + sg.name + st}); }
+  if (snapOpt.par || snapOpt.smart) { const c = snapGuides(p, x, y, z, raw, last, pts, segs, lineTol, px); if (c) return round(c); }
   // The fine grid.
   const fine = (+snapOpt.fineM || 0) * perM();
   if (snapOpt.fine && fine > 0) { const q = [Math.round(raw[0] / fine) * fine, Math.round(raw[1] / fine) * fine]; if (px(q) <= tolPx) return round({q, what: "fine grid"}); }
@@ -45117,8 +45188,7 @@ function snapAt(p, x, y) {
 }
 // The form as ETABS 23.2 has it (picture Draw/Snap Options): Snap to in four columns with Select All, Deselect All and
 // Arch. Layer; Snap Increments (inches, mm, degrees, each a list); Settings in the length the picture shows (in);
-// Drawing Scale's list and button greyed until it is ticked; OK, Close, Apply. User Mesh Joints, Parallels, Intelligent
-// Snaps, Arch. Layer and Drawing Scale are kept with the others; the Engine's pointer does not snap by them yet.
+// Drawing Scale's list and button greyed until it is ticked; OK, Close, Apply.
 function snapOptionsForm() {
   const o = snapOpt, DL = etDU("secLen"), lenOf = m => +DL.show(+m * perM()).toPrecision(6);
   const cb = (k, l) => `<label><input type="checkbox" data-s="${k}" ${o[k] ? "checked" : ""}> ${l}</label>`;
@@ -45140,7 +45210,8 @@ function snapOptionsForm() {
     [["OK", t => applySnap(t) !== false], ["Close"], ["Apply", t => { applySnap(t); return false; }, true]], {width: 660});
   const sync = () => { const on = q(d, '[data-s="scale"]').checked; q(d, "#snScale").disabled = q(d, "#snScaleB").disabled = !on; };
   q(d, '[data-s="scale"]').onchange = sync; sync();
-  q(d, "#snScaleB").onclick = () => hmSay("Drawing Scale: pick the scale in the list.");
+  if (![...q(d, "#snScale").options].some(x => x.value === o.scaleV)) q(d, "#snScale").add(new Option(o.scaleV, o.scaleV, true, true));
+  q(d, "#snScaleB").onclick = () => dialog("Drawing Scale", `<div class="g2"><span>Scale</span><input id="scT" value="${esc(q(d, "#snScale").value)}" style="width:140px"></div><div style="margin-top:6px">As 3/32" = 1 ft, or 1:100</div>`, [["OK", x => { const v = q(x, "#scT").value.trim(); if (!(snapScaleOf(v) > 0)) { formError(x, 'Type the scale as 3/32" = 1 ft, or 1:100.'); return false; } const l = q(d, "#snScale"); if (![...l.options].some(y => y.value === v)) l.add(new Option(v, v)); l.value = v; }], ["Cancel"]], {width: 260});
   q(d, "#snAll").onclick = () => d.querySelectorAll("[data-s]").forEach(x => { if (!/^inc|^scale$/.test(x.dataset.s)) x.checked = true; });
   q(d, "#snNone").onclick = () => d.querySelectorAll("[data-s]").forEach(x => { if (!/^inc|^scale$/.test(x.dataset.s)) x.checked = false; });
 }
@@ -45163,7 +45234,7 @@ function applySnap(d) {
   const fine = n("#snFine", 0), step = n("#snNudge", 0), selPx = n("#snSel", 1), snapPx = n("#snTol", 1);
   if (fine !== null) snapOpt.fineM = DL.back(fine) / perM(); if (step !== null) snapOpt.nudgeM = DL.back(step) / perM(); if (selPx !== null) snapOpt.selTol = Math.round(selPx); if (snapPx !== null) snapOpt.snapTol = Math.round(snapPx);
   try { localStorage.setItem(snapKey(), JSON.stringify(snapOpt)); } catch (e) {}
-  $("hint").textContent = "Snap Options applied."; draw();
+  snapScaleViews(); $("hint").textContent = "Snap Options applied."; draw();
 }
 // ---- Drawing constraints: ETABS's Drawing Control Type (its help: Drawing Constraints in ETABS) ----
 // In a plan, once a line has a point, X, Y, D, A, L or S locks part of the next point, as the Drawing Control Type in
@@ -45858,15 +45929,16 @@ const draw3dKinds = ["joint", "column", "beam", "wall", "brace", "floor", "rect"
 const elevKinds = ["joint", "beam", "brace", "floor", "rect", "qbeam", "qfloor", "qbrace"];
 const elevDraws = p => !!p && p.mode === "elev" && !!p.line && program === "etabs";
 function elevPlane(p) { const l = p.line, x = l.dir === "X"; return {name: "Elevation " + l.label, normal: x ? [1, 0, 0] : [0, 1, 0], points: [x ? [l.at, 0, 0] : [0, l.at, 0]]}; }
-function elevSnap(p, x, y) {
-  const was = hm.wp; let s; hm.wp = ""; try { s = snap3d(p, x, y, wpOnly(p)); } finally { hm.wp = was; }
+function elevSnap(p, x, y) { return snapCycled(p, x, y, () => elevFind(p, x, y)); }
+function elevFind(p, x, y) {
+  const was = hm.wp; let s; hm.wp = ""; try { s = spaceFind(p, x, y, wpOnly(p)); } finally { hm.wp = was; }
   if (s) return s;
   // Away from grid crossings and joints, as Snap Options says (Line Ends and Midpoints, then Lines and Frames): the
   // midpoint of a story line's span, else a point on a story line, so a brace can end at mid-span.
   const g = elevGrid(p), M = p.M, tolPx = Math.max(2, +snapOpt.snapTol || 12), raw = M.back(x, y), name = z => (stories.find(v => v.elevation === z) || {}).name || "";
   let best = null, bd = tolPx;
   if (snapOpt.ends) for (const z of g.levels) for (let i = 0; i + 1 < g.along.length; i++) {
-    const q = g.at((g.along[i] + g.along[i + 1]) / 2, z), t = M.to(q), d = Math.hypot(t[0] - x, t[1] - y); if (d < bd) { bd = d; best = q; }
+    const q = g.at((g.along[i] + g.along[i + 1]) / 2, z), t = M.to(q), d = Math.hypot(t[0] - x, t[1] - y); if (d < bd && snapFree({q, what: ""})) { bd = d; best = q; }
   }
   if (best) return {q: best.map(wpRound), what: "midpoint, " + name(best[2]), story: name(best[2])};
   if (!snapOpt.lines) return null;
@@ -45939,7 +46011,8 @@ function onWorkPlane(w, q, tol) {
 }
 // The point under the pointer (14 px): the nearest on screen, the nearer one to the eye when two overlap. "only" keeps
 // the candidates a view can show (a plan's story, an elevation's grid line).
-function snap3d(p, x, y, only) {
+function snap3d(p, x, y, only) { return snapCycled(p, x, y, () => spaceFind(p, x, y, only)); }
+function spaceFind(p, x, y, only) {
   const M = p.M; if (!M || !grids.X.length || !grids.Y.length) return null;
   const w = wpOf(hm.wp), tol = Math.max(1e-6, size * 1e-6), cand = [], tolPx = Math.max(2, +snapOpt.snapTol || 12);
   const xs = grids.X.map(g => g.at), ys = grids.Y.map(g => g.at), X0 = Math.min(...xs), X1 = Math.max(...xs), Y0 = Math.min(...ys), Y1 = Math.max(...ys);
@@ -45955,11 +46028,12 @@ function snap3d(p, x, y, only) {
     }
   }
   if (snapOpt.joints) for (const pt of points) cand.push({q: [pt[1], pt[2], pt[3]], what: "Joint", kind: "joint"});
+  if (snapOpt.mesh) for (const u of edx.umesh) if (u.area && p.vis && p.vis[u.area.id]) for (const q of u.pts) cand.push({q: q.slice(0, 3), what: "User Mesh Joint", kind: "mesh"});
   if (hm.chain.length && hm.chain[0].length === 3) cand.push({q: hm.chain[0], what: "First Point", kind: "first"});
   const ok = q => onWorkPlane(w, q, tol * 10) && (!only || only(q));
   let best = null, bd = tolPx;
   for (const c of cand) {
-    if (!ok(c.q)) continue;
+    if (!ok(c.q) || !snapFree(c)) continue;
     const s = M.to(c.q); if (!s[3]) continue;
     const d = Math.hypot(s[0] - x, s[1] - y);
     if (d < bd - 0.5 || (best && Math.abs(d - bd) <= 0.5 && s[2] < best.depth)) { bd = Math.min(bd, d); best = {...c, depth: s[2]}; }
@@ -45991,7 +46065,7 @@ function snapLevels(p, x, y, ok, tolPx) {
   const xs = grids.X.map(g => g.at).sort((a, b) => a - b), ys = grids.Y.map(g => g.at).sort((a, b) => a - b);
   const scr = q => { const s = M.to(q); return s[3] ? Math.hypot(s[0] - x, s[1] - y) : Infinity; };
   const segPx = sg => { const a = M.to(sg.a), b = M.to(sg.b); return a[3] && b[3] ? segDist(x, y, a, b) : Infinity; };
-  const nearest = list => { let best = null, bd = tolPx; for (const c of list) { const d = scr(c.q); if (d < bd) { bd = d; best = c; } } return best; };
+  const nearest = list => { let best = null, bd = tolPx; for (const c of list) { const d = scr(c.q); if (d < bd && snapFree(c)) { bd = d; best = c; } } return best; };
   // The point of a line nearest the pointer on the screen, found along the line itself (the view may be in perspective).
   const along = sg => { let lo = 0, hi = 1; for (let i = 0; i < 40; i++) { const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3; if (scr(at(sg.a, sg.b, m1)) < scr(at(sg.a, sg.b, m2))) hi = m2; else lo = m1; } return at(sg.a, sg.b, (lo + hi) / 2); };
   const segs = levelSegs(p).filter(sg => ok(sg.a) && ok(sg.b)), near = segs.filter(sg => segPx(sg) <= tolPx * 2);
