@@ -34049,8 +34049,8 @@ const EC8_COUNTRY = v => {
   return {"Norway A": [1, 0.1, 0.2, 1.7], "Norway B": [1.3, 0.1, 0.25, 1.5], "Norway C": [1.4, 0.1, 0.3, 1.5], "Norway D": [1.55, 0.15, 0.4, 1.6], "Norway E": [1.65, 0.1, 0.3, 1.4],
     "Portugal A": [1, 0.1, 0.6, 2], "Portugal B": [falls(1.35), 0.1, 0.6, 2], "Portugal C": [falls(1.6), 0.1, 0.6, 2], "Portugal D": [falls(2), 0.1, 0.8, 2], "Portugal E": [falls(1.8), 0.1, 0.6, 2],
     "Singapore C": [1.6, 0.4, 1.1, 10.4], "Singapore D": [2.5, 0.9, 1.6, 4.6], "Singapore S1": [3.2, 1.6, 2.4, 2.4],
-    "Malaysia Peninsular A": [1, 0.05, 0.2, 2.2], "Malaysia Peninsular B": [1.4, 0.05, 0.3, 2.2], "Malaysia Peninsular D": [1.35, 0.3, 0.8, 2.2], "Malaysia Sabah A": [1, 0.1, 0.4, 2], "Malaysia Sabah B": [1.4, 0.15, 0.4, 2],
-    "Malaysia Sabah D": [1.35, 0.2, 0.8, 2], "Malaysia Sarawak A": [1, 0.05, 0.5, 1.2], "Malaysia Sarawak B": [1.2, 0.15, 0.5, 1.2], "Malaysia Sarawak D": [1.35, 0.2, 0.5, 1.2]}[
+    "Malaysia Peninsular A": [1, 0.05, 0.2, 2.2], "Malaysia Peninsular B": [1.4, 0.05, 0.3, 2.2], "Malaysia Peninsular C": [1.15, 0.05, 0.5, 2.2], "Malaysia Peninsular D": [1.35, 0.3, 0.8, 2.2], "Malaysia Peninsular E": [1.4, 0.15, 0.5, 2.2], "Malaysia Sabah A": [1, 0.1, 0.4, 2], "Malaysia Sabah B": [1.4, 0.15, 0.4, 2],
+    "Malaysia Sabah C": [1.35, 0.15, 0.6, 2], "Malaysia Sabah D": [1.35, 0.2, 0.8, 2], "Malaysia Sabah E": [1.4, 0.15, 0.5, 2], "Malaysia Sarawak A": [1, 0.05, 0.5, 1.2], "Malaysia Sarawak B": [1.2, 0.15, 0.5, 1.2], "Malaysia Sarawak C": [1.3, 0.2, 0.5, 1.2], "Malaysia Sarawak D": [1.35, 0.2, 0.5, 1.2], "Malaysia Sarawak E": [1.4, 0.15, 0.5, 1.2]}[
     v.Country + " " + (v.Country === "Malaysia" ? v.MSpecType + " " : "") + ground];
 };
 // ETABS has type 2 for CEN Default only, and a vertical spectrum for CEN Default, Norway and Portugal only: anything else sent came back as type 1 and Horizontal (NPZ11).
@@ -35271,7 +35271,7 @@ const ET_RS = {
     {k: "SiteClass", label: "Site Class"}, {k: "Fa", label: "Site Coefficient, Fa", indent: true}, {k: "Fv", label: "Site Coefficient, Fv", indent: true}, {blank: true},
     etCalcHead, {k: "SDS", label: "SDS = (2/3) * Fa * Ss", indent: true}, {k: "SD1", label: "SD1 = (2/3) * Fv * S1", indent: true}], {okLeft: true}),
   "ASCE7-22": etRs("ASCE7-22", "Response Spectrum ASCE 7-22 Function Definition", "W", "ASCE 7-22", [
-    {k: "Direction", label: "Spectrum Direction", choices: [["Horizontal", "Horizonal"], ["Vertical", "Vertical"]]}, {k: "Type", s: "SpecType", label: "Spectrum Type"},
+    {k: "Direction", label: "Spectrum Direction", choices: [["Horizontal", "Horizonal"]]}, {k: "Type", s: "SpecType", label: "Spectrum Type"},
     {k: "SDS", s: "Sds", label: "Short-Period Design Spectral Accel, Sds"}, {k: "SD1", s: "Sd1", label: "1 sec Design Spectral Accel, Sd1"}, {k: "TL", label: "Long-Period Transition Period", def: "8"},
     {k: "SiteClass", label: "Site Class"}, {k: "SMS", s: "Sms", hidden: true}, {k: "SM1", s: "Sm1", hidden: true}], {okLeft: true,
     // A MCE_R function keeps SMS and SM1 and no SDS and SD1: the two boxes start from them.
@@ -35415,18 +35415,19 @@ for (const k of ["NBCC2020", "NBCC2025"]) ET_RS[k].items.forEach(i => i.label = 
 ET_RS["SNiP KR 20-02:2018"] = etRs("SNIP KR 20-02:2018", "Response Spectrum Function - Kyrgyz Republic (SNiP) KR 20-02:2018", "A", null, [
   {k: "Direction", label: "Direction", choices: ["Horizontal", "Vertical"], def: "Horizontal"}, {k: "AgOverg", label: "Design Ground Acceleration, ag/g", def: "1"},
   {k: "AgvOverg", label: "Design Vertical Acceleration, agv/g", out: true, en: v => v.Direction === "Vertical"}, {k: "k", label: "Indicator of a degree, k", out: true, en: () => false},
-  {k: "SoilType", label: "Soil Type", choices: ["IB", "II", "III"], def: "II"}, {k: "Tc", label: "Spectrum Period, Tc", out: true},
+  {k: "SoilType", label: "Soil Type", choices: ["IA", "IB", "II", "III"], def: "II"}, {k: "Tc", label: "Spectrum Period, Tc", out: true},
   {k: "Beta", label: "Lower Bound Factor, Beta", def: "0.2"}, {k: "q", label: "Behavior Factor, q", def: "3"}], {legend: "Define Function", greyOff: ["AgvOverg", "k"],
   calc(v) {
     const ag = RS.n(v.AgOverg), q = RS.n(v.q), beta = RS.n(v.Beta);
-    // Tc by soil type is ETABS's (F355, F359, IB in F09 of 2026-12-31). The vertical spectrum turns at 0.45 s (0.35 s for
-    // soil III, 0.2 s for IB) and falls by the power k, 0.2 (0.6 for IB), and agv is 0.9 ag at 1 g and 0.8 ag at 0.4 g (F357, G365 to G369, 2026-12-23), 0.9 at 0.6 g too (F09). ETABS's own height does not follow ag, so this one is kept as points.
-    const vert = v.Direction === "Vertical", soil = v.SoilType === "I" ? "IB" : v.SoilType, [Th, Tv, kv] = {IB: [0.48, 0.2, 0.6], II: [0.72, 0.45, 0.2], III: [0.96, 0.35, 0.2]}[soil] || [NaN, NaN, NaN], Tc = vert ? Tv : Th, k = vert ? kv : 0.45;
-    const agv = (vert && ag > 0.4 + 1e-9 ? 0.9 : 0.8) * ag, a = v.Direction === "Vertical" ? agv : ag;
-    const sa = t => Math.max(2.5 * a / q * (t > Tc ? Math.pow(Tc / t, vert ? k : 1) : 1), beta * a);
-    // ETABS lists 0, Tc, then ten equal steps from Tc to 5 s (0.428 s for soil II); 6 to 10 s by whole seconds is a guess.
+    // Tc by soil type is ETABS's (F355, F359, IB in F09 of 2026-12-31, IA as IB in FORMS6). Its vertical spectrum is 2.25 agv/q with agv 0.8 up to ag 0.4 and 0.9 over it, whatever ag is, level to 0.6 s (IA and IB),
+    // 0.45 s (II) or 0.35 s (III), then falling by the power 0.2, in 15 steps to 2 s (its own curves in NPZ14, 2026-12-31). The k and Tc it shows for it are others: 0.6 and 0.2 s for IA and IB. The lower bound is seen on the horizontal one only.
+    const vert = v.Direction === "Vertical", soil = v.SoilType === "I" ? "IB" : v.SoilType, [Tc, Ts, kv, turn] = {IA: [0.48, 0.2, 0.6, 0.6], IB: [0.48, 0.2, 0.6, 0.6], II: [0.72, 0.45, 0.2, 0.45], III: [0.96, 0.35, 0.2, 0.35]}[soil] || [NaN, NaN, NaN, NaN];
+    const agv = vert && ag > 0.4 + 1e-9 ? 0.9 : 0.8;
+    if (vert) return {set: {AgvOverg: agv, k: kv, Tc: Ts}, pts: RS.curve(t => Math.max(2.25 * agv / q * Math.pow(turn / Math.max(t, turn), 0.2), beta * ag), [0, turn, ...RS.range(turn, 2, (2 - turn) / 15).slice(1)])};
+    const sa = t => Math.max(2.5 * ag / q * (t > Tc ? Tc / t : 1), beta * ag);
+    // ETABS lists 0, Tc, then ten equal steps from Tc to 5 s (0.428 s for soil II), and whole seconds from 6 to 10 s.
     const grid = [0, Tc, ...RS.range(Tc, 5, (5 - Tc) / 10).slice(1), 6, 7, 8, 9, 10];
-    return {set: {AgvOverg: agv, k, Tc}, pts: RS.curve(sa, grid)};
+    return {set: {AgvOverg: agv, k: 0.45, Tc}, pts: RS.curve(sa, grid)};
   }});
 delete ET_RS.User; delete ET_RS["From File"];
 

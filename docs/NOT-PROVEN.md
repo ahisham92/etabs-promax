@@ -707,20 +707,24 @@ byte for byte (`EdbFunctionCodesTests`). What they do not show:
 | Italian NTC: the words EH, EV and DV of the .e2k and its site OPTION USER; the limit states SLO and SLC, the use classes I, III and IV; the 3274's elastic vertical | DH, LAT/LONG and ISLAND, SLD and SLV, class II and the elastic horizontal of U5, and the lists' order | One such function saved by ETABS |
 
 ETABS's saves of 2026-12-31 (NPZ11, U1 to U7, 62 functions, and its form's TSC-2018, F09) added a site by latitude and longitude, zip code or island, a site class F with its
-coefficients, Eurocode 8 for every ground of Norway and Portugal, for A, B and D of Malaysia's three territories and for Other, the Italian 3274's elastic levels, the zone User of
+coefficients, Eurocode 8 for every ground of Norway and Portugal, for Malaysia's three territories and for Other, the Italian 3274's elastic levels, the zone User of
 KDS 41 17 00 and SNiP's soils IA and IB. The Engine reads each with ETABS's values, writes it the same and words it in the .e2k as ETABS does. A file with a zip code or an island did
 not open in the Engine before. ETABS looks Ss and S1 (ag, F0 and Tc*) of a place up in data of its own, which the Engine has not: the form asks for them. ETABS's own .e2k export stops
-at a Malaysian function, so the Engine's has its points there. Choices ETABS does not have are out of its forms: the 3274's SLD, Mexico CFE-2008's I 0.9 and 0.7, Peru 2014's A1 and
+at a Eurocode function of Other and at an Italian one with ag, F0 and Tc* given, so the Engine's has their points there. Choices ETABS does not have are out of its forms: the 3274's SLD, Mexico CFE-2008's I 0.9 and 0.7, Peru 2014's A1 and
 A2, Venezuela's 0.65 and 0.85, TSC-2018's ZF. ETABS's own table names the zone of a KDS function one line too far down (I as II, II as User): its file is right.
 
-These stay User Defined points of the same curve, and the save says so, because no save shows how ETABS keeps them: a site class F without its own coefficients; ASCE 7-22's vertical
-spectrum, which ETABS's own table does not know; Malaysia's grounds C and E; SNiP's soil IA, whose curve no save shows.
+ETABS's saves NPZ14 and its forms' FORMS6 of 2026-12-31 added the rest: R, D and I of TSC-2018 and its vertical spectrum, Malaysia's grounds C and E (its form's functions export,
+its table's do not: the table leaves the soil depth out, which the Engine fills in), SNiP's soil IA and its vertical spectrum, and the .e2k's own words of KBC 2009, Mexico CFE-93 and NTC-2004,
+NBCC 95 to 2025, NEHRP 97 and NZS 1170. The curves of these are in `tests/fixtures/etabs-spectrum-points.txt`. SNiP's vertical spectrum is as ETABS works it: 2.25 agv/q with agv 0.8 or 0.9, whatever
+ag is. ETABS has no vertical spectrum of ASCE 7-22, so the form offers none. ETABS's .e2k has no direction for TSC-2018 and reads a vertical one back as horizontal: the Engine's has its points.
+
+A site class F without its own coefficients stays User Defined points of the same curve, and the save says so: the program has no values for it either.
 
 ETABS also opened the 48 functions the Engine wrote at places no save had shown (EF2.EDB, 2026-12-24): it read every choice as it was written.
 ETABS opened 395 functions the Engine wrote (EF1.EDB, 2026-12-23) with the values given and the Engine's curve, but for these, which stay
 User Defined points now because ETABS's own curve is another: Peru E.030's irregular structure (ETABS takes a quarter off R again at each
 opening: 7 became 5.25, and its save held 3.94), NBCC 2015 (its save puts Sa(5.0) where F(5.0) is, so 5 s is wrong when the file is opened
-again), SNiP's vertical spectrum (it does not follow ag) and SP 14 at seismicity 9 with soil
+again) and SP 14 at seismicity 9 with soil
 III or IV (it gives nought, and the form gives no spectrum). The first two are ETABS's own saves of functions made by its own tables too.
 
 ETABS left 18 of these tables out of the .e2k it wrote of FN2 (NBCC, the Italian codes, KBC, KDS, Mexico, NEHRP 97, NZS 1170); NPZ11's have its words for the Italian 3274, KDS and

@@ -72,12 +72,12 @@ static class SpectrumFormCurveTests
                 Check(row.Keys.All(k => CsiProMax.Model.EtabsFunctions.Tables[shape.Table].Contains(k)), one[0] + " has no " + string.Join(", ", row.Keys.Where(k => !CsiProMax.Model.EtabsFunctions.Tables[shape.Table].Contains(k))));
                 if (EtabsFunctionRecords.Completed(shape, row) is null) points.Add(one[0]["Functions - Response Spectrum - ".Length..] + ": " + one[1]);
             }
-            // No save shows how ETABS keeps these, so such a function stays the User Defined points of its curve (docs/NOT-PROVEN.md). A site class F needs coefficients of its own, which the form has empty here. Peru's irregular structure, NBCC 2015 and SNiP's vertical: ETABS's own curve of them is another (EF1).
+            // No save shows how ETABS keeps these, so such a function stays the User Defined points of its curve (docs/NOT-PROVEN.md). A site class F needs coefficients of its own, which the form has empty here. Peru's irregular structure and NBCC 2015: ETABS's own curve of them is another (EF1).
             string[] kept =
             [
-                "ASCE7-10: SiteClass F", "ASCE7-16: SiteClass F", "ASCE7-22: Direction Vertical",
+                "ASCE7-10: SiteClass F", "ASCE7-16: SiteClass F",
                 "Eurocode8-2004: Country Other", // S, Tb, Tc and Td are the user's: empty in this test, the last ones shown in the form
-                "NBCC2005: SiteClass F", "NBCC2010: SiteClass F", "NBCC2015: as it opens", .. new[] { "A", "B", "D", "E", "F" }.Select(x => "NBCC2015: SiteClass " + x), "Peru Norma E030: Config Irregular", "SNIP KR 20-02:2018: Direction Vertical",
+                "NBCC2005: SiteClass F", "NBCC2010: SiteClass F", "NBCC2015: as it opens", .. new[] { "A", "B", "D", "E", "F" }.Select(x => "NBCC2015: SiteClass " + x), "Peru Norma E030: Config Irregular",
             ];
             Check(!points.Except(kept).Any(), "kept as points: " + string.Join("; ", points.Except(kept)));
             Check(!kept.Except(points).Any(), "now in the code's form, take it off the list: " + string.Join("; ", kept.Except(points)));
