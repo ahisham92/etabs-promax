@@ -180,6 +180,14 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>A new floor's axes: along X and Y, or 1 and 3 turned over for corners clockwise in plan.</summary>
+    void FloorAxes(List<Value> f, bool clockwise)
+    {
+        if (f[SAxes].Items is not { Count: 9 } ax) return;
+        double[] m = clockwise ? [-1, 0, 0, 0, 1, 0, 0, 0, -1] : [1, 0, 0, 0, 1, 0, 0, 0, 1];
+        for (var k = 0; k < 9; k++) SetDouble(ax[k], m[k]);
+    }
+
     /// <summary>What ETABS 23.2 gives a floor added by coordinates, whatever the floor copied for it held (R24 on Ahmed's
     /// run copy, 2026-12-05: a 5 m square on four new corners at LVL 02-TOC, D600): its bay left selected, the new-area
     /// flag 7, no angle (local axes along X and Y, or turned over for corners clockwise), insertion point not at the top,
@@ -191,11 +199,7 @@ public sealed partial class EdbEdits
         bay.Field("Selected")!.Number = 1;
         f[SNewAreaFlag].Number = 7;
         SetDouble(shell.Field("Angle")!, 0);
-        if (f[SAxes].Items is { Count: 9 } ax)
-        {
-            double[] m = clockwise ? [-1, 0, 0, 0, 1, 0, 0, 0, -1] : [1, 0, 0, 0, 1, 0, 0, 0, 1];
-            for (var k = 0; k < 9; k++) SetDouble(ax[k], m[k]);
-        }
+        FloorAxes(f, clockwise);
         if (shell.Field("InsertionTop") is { } top) top.Number = 0;
         foreach (var k in new[] { 40, 66, 67 })
             if (f[k].Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) f[k].Number = 0;
