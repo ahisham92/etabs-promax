@@ -99,8 +99,13 @@ internal static class MeshedDelta
         try { File.Delete(file); } catch (IOException) { }
         var said = Convert.ToInt32(link.Raw("export the model as text", m => (object)Convert.ToInt32(m.File.ExportFile(file, Enum.Parse(kinds, "TextFile")))));
         if (said != 0 || !File.Exists(file)) throw new EtabsException($"{link.Program.Name} did not export the model as text (answer {said})");
-        return File.ReadAllText(file);
+        var text = File.ReadAllText(file);
+        return WholeText(text) ? text : throw new EtabsException($"{link.Program.Name} stopped before the end of the text it exported: its last line is not \"$ END OF MODEL FILE\", so it is not used");
     }
+
+    /// <summary>Whether the program's own text export has its last line. ETABS 24.0.0 can stop halfway, answer 0 all the same and leave the file cut
+    /// (seen by Yousef's Cobalt, 2026-12-31).</summary>
+    internal static bool WholeText(string text) => text.TrimEnd().EndsWith("$ END OF MODEL FILE", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Puts the edited model, open in <paramref name="link"/> and saved as <paramref name="copyPath"/>, into
@@ -143,6 +148,7 @@ internal static class MeshedDelta
                 var refused = (string?)link.Raw("put the changed tables in", m =>
                 {
                     try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing staged */ }
+                    var newer = Etabs24Tables.Before(link.Program, (object)m, changed.Select(k => LiveBridge.CsvRows(k, target[k])));
                     foreach (var key in changed)
                     {
                         int version = 0; string csv = target[key];
@@ -152,6 +158,7 @@ internal static class MeshedDelta
                     int fatal = 0, errors = 0, warnings = 0, info = 0; string log = "";
                     var units = EditableTables.PresentUnits(m);
                     var applied = Convert.ToInt32(m.DatabaseTables.ApplyEditedTables(true, ref fatal, ref errors, ref warnings, ref info, ref log));
+                    newer?.After((object)m, ref fatal, ref log);
                     EditableTables.KeepUnits(m, units);
                     if (applied != 0 || fatal > 0 || errors > 0)
                     {

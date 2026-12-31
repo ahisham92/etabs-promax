@@ -4,6 +4,20 @@ Ahmed 2026-12-23: things that wait for a save of ETABS are built from what we ha
 Each item here is written into the program's own file from its other saves, its tables and its text files. The save says
 so ("Not proven: ..."). An item leaves this list when a save of the program shows the same record.
 
+## ETABS 24: nothing here has run in ETABS 24 yet
+
+Ahmed 2026-12-31: "I don't have etabs 24 but supposedly he already have its code act accordingly please". Built from what Yousef saw in ETABS 24.0.0 and
+from his 17 text files of it, which the Engine opens and writes back.
+
+| What | Built from | What would prove it |
+| --- | --- | --- |
+| An .EDB of ETABS 24 (file format 23.33) opened by the Engine: read by ETABS 23.2's records, a record with a newer number by the newest known one, and only when the whole file fits byte for byte. It is read only, and a changed model is saved as its .e2k | Four real 23.2 files with their version and 219 record numbers raised: the same model each time | One .EDB saved by ETABS 24 with its .e2k |
+| The plug-in, Run and results in ETABS 24: its API reached as 23.2's is; the window started on .NET 10 when the API file asks for it | What Yousef's program does with ETABS 24.0.0; the tests of CSI ProMax run on .NET 10 | Help > Run modelling field test in ETABS 24 |
+| After edited tables go into ETABS 24: level members it turned round are turned back, its repeated "Auto1" load case is taken off, and an import with no log is a failed one | Yousef's program does the same after each import | The same field test |
+| SAP2000 27 and SAFE 23.3 and 24: their files are tried the same way; their text files and API as the version before | No file or test of either | One file of each with its text file |
+
+## The other versions
+
 | What | Built from | What a save would show |
 | --- | --- | --- |
 | Section Designer: an L of another size than the fifteen of SDALL, SDBAR and SDN, and the torsion constant of a turned steel shape. (Proven by SDN, 24 sections ETABS made from its text beside ours, 2026-12-31: a polygon's bars by number, drawn either way round and with bare sides, a wall's by number, bars at the ends of a line or an arc, the Other design type.) ETABS 23.2 takes no concrete L from its own table (F15) | A steel I turned 15 and 45 degrees and a polygon with bars along one side by their spacing are ETABS's own (F15, 2026-12-31): area, inertias, moduli and shear areas the same to nine figures. The torsion constant is ETABS's own mesh's: ours is 0.7% under at 15 degrees, 4.1% at 45, up to 3.3% at five other angles, and 0.4 to 0.6% for the polygons. That of three Ls in fifteen is a fifth less than the rule gives, and no reason was found: those three sizes are written as ETABS has them | ETABS's own mesh, which no file shows |

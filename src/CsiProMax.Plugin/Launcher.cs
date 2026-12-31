@@ -78,12 +78,17 @@ internal static class Launcher
         var dotnet = (found.FirstOrDefault(HasDesktopRuntime8) ?? found.FirstOrDefault()) is { } home ? Path.Combine(home, file)
             : throw new IOException("CSI ProMax needs the .NET 8 Desktop Runtime, and it was not found on this PC (looked in " + string.Join(", ", tried) + "). " +
                                      "It is free from Microsoft: install \".NET Desktop Runtime 8\" (x64) once, then start CSI ProMax again.");
+        // The window is built for .NET 8 and runs on it wherever it is. A program on a newer .NET (ETABS 24 is on .NET 10) can have an API file only that .NET
+        // loads: then the window runs on the newest Desktop Runtime there is, which it also does on a PC with no .NET 8 (2026-12-31; not tried in ETABS 24 yet).
+        var newer = MajorOf(runtimeFolder) is > 8 and var hosts && (ApiNeeds?.Invoke() ?? 0) > 8 ? found.FirstOrDefault(f => DesktopRuntimes(f).Any(v => v >= hosts)) : null;
+        if (newer is null && !found.Any(HasDesktopRuntime8)) newer = found.FirstOrDefault(f => DesktopRuntimes(f).Any(v => v > 8));
+        if (newer is not null) dotnet = Path.Combine(newer, file);
         return new ProcessStartInfo(dotnet)
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = appFolder ?? pluginFolder,
             // A downloaded version is told it is the one to run and where the installed files are, as the installed
             // copy tells it when it hands over (Program.Start).
-            Arguments = Quote(assistant) + " --etabs-pid " + pid.ToString(System.Globalization.CultureInfo.InvariantCulture) + " --program " + program.ToLowerInvariant() +
+            Arguments = (newer is null ? "" : "--roll-forward LatestMajor ") + Quote(assistant) + " --etabs-pid " + pid.ToString(System.Globalization.CultureInfo.InvariantCulture) + " --program " + program.ToLowerInvariant() +
                         (appFolder is null ? "" : " --this-version --installed-in " + Quote(pluginFolder)),
         };
     }
@@ -97,6 +102,29 @@ internal static class Launcher
             return Directory.Exists(shared) && Directory.GetDirectories(shared, "8.*").Length > 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>The .NET the program's API file asks for, 0 when any will do or it is not known; a test gives its own.</summary>
+    internal static Func<int>? ApiNeeds = () => AppDomain.CurrentDomain.GetAssemblies()
+        .Where(a => a.GetName().Name is "ETABSv1" or "SAP2000v1" or "SAFEv1" or "CSiAPIv1")
+        .SelectMany(a => a.GetReferencedAssemblies()).Where(r => r.Name == "System.Runtime").Select(r => r.Version?.Major ?? 0).DefaultIfEmpty(0).Max();
+
+    /// <summary>10 for C:\Program Files\dotnet\shared\Microsoft.NETCore.App\10.0.1, 0 for the .NET Framework's folder.</summary>
+    static int MajorOf(string runtimeFolder)
+    {
+        var parts = (runtimeFolder ?? "").TrimEnd('\\', '/').Split('\\', '/');
+        return parts.Length > 1 && parts[parts.Length - 2] == "Microsoft.NETCore.App" && int.TryParse(parts[parts.Length - 1].Split('.')[0], out var major) ? major : 0;
+    }
+
+    /// <summary>The Desktop Runtimes in a dotnet folder, by their first number.</summary>
+    static IEnumerable<int> DesktopRuntimes(string dotnetFolder)
+    {
+        try
+        {
+            var shared = Path.Combine(dotnetFolder, "shared", "Microsoft.WindowsDesktop.App");
+            return Directory.Exists(shared) ? Directory.GetDirectories(shared).Select(d => int.TryParse(Path.GetFileName(d).Split('.')[0], out var v) ? v : 0).ToArray() : Array.Empty<int>();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Array.Empty<int>(); }
     }
 
     private static string Quote(string path) => "\"" + path.TrimEnd('\\') + "\"";

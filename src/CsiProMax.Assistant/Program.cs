@@ -101,6 +101,8 @@ public static class Program
     internal static ProcessStartInfo Start(string dotnet, string folder, string[] args, int? afterPid)
     {
         var info = new ProcessStartInfo(dotnet) { UseShellExecute = false, WorkingDirectory = folder };
+        // A window started on a newer .NET than its own (Launcher, for ETABS 24's API) hands over on the same one. // ETABS itself
+        if (Environment.Version.Major > 8) { info.ArgumentList.Add("--roll-forward"); info.ArgumentList.Add("LatestMajor"); }
         info.ArgumentList.Add(Path.Combine(folder, "CsiProMax.dll"));
         for (var i = 0; i < args.Length; i++)
         {

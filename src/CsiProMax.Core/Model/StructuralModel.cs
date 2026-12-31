@@ -38,6 +38,9 @@ public sealed class StructuralModel
     public List<LinkObject>? Links { get; set; }
     /// <summary>Curved beams and floor edges ($ LINE CURVE DATA, $ AREA CURVE DATA); null when every one is straight.</summary>
     public List<CurveData>? Curves { get; set; }
+    /// <summary>The tendons' support points as the program's own text gave them ($ TENDON SUPPORT POINTS), each with what it is (a column, a wall, the user's own);
+    /// null when there were none. A tendon still as it was read gets them back (SlabDefs.ForEtabs).</summary>
+    public List<string>? TendonSupportPoints { get; set; }
     /// <summary>Shells meshed by the user (AREAUSERMESH lines under each area's assignment); null when there are none.</summary>
     public List<UserMesh>? UserMeshes { get; set; }
     /// <summary>Reference points and planes (REFERENCEPOINT, REFERENCEPLANE in $ GRIDS); null when there are none.</summary>

@@ -50,7 +50,7 @@ public static class E2kWriter
         passthrough = passthrough.Select(r => !r.Lines.Any(InternalTableSetName) ? r
             : new RawSection { Heading = r.Heading, After = r.After, Lines = r.Lines.Where(l => !InternalTableSetName(l)).ToList() }).ToList();
         passthrough = passthrough.Select(r => r.Heading != ProgramFiles.EdbPerformanceChecks.Heading ? r
-            : new RawSection { Heading = r.Heading, After = r.After, Lines = r.Lines.Select(ProgramFiles.EdbPerformanceChecks.ForEtabs).ToList() }).ToList();
+            : new RawSection { Heading = r.Heading, After = r.After, Lines = r.Lines.Select(l => ProgramFiles.EdbPerformanceChecks.ForEtabs(l, model.ProgramVersion)).ToList() }).ToList();
         // A code's function that has no word in ETABS's text goes into a file as the points of its curve.
         if (path is not null)
             passthrough = passthrough.Select(r => r.Heading != AnalysisDefs.Functions ? r
