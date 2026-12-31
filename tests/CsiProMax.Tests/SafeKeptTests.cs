@@ -74,7 +74,7 @@ static class SafeKeptTests
         {
             var m = New("flat_slab", Edges(0.5, new { slab_thickness = 0.25, column_size = 0.4, add_pt = true, pt_b_spacing = 1.5 })).Model;
             var all = SlabDefs.Tendons(m);
-            Check(all.Count(t => t.Layer == "A") == 6 && all.Count(t => t.Layer == "B") == 12, $"the tendons are not two a band and one a spacing: {all.Count(t => t.Layer == "A")}, {all.Count(t => t.Layer == "B")}");
+            Check(all.Count(t => t.Layer == "A") == 15 && all.Count(t => t.Layer == "B") == 12, $"the tendons are not five a band and one a spacing: {all.Count(t => t.Layer == "A")}, {all.Count(t => t.Layer == "B")}");
             Check(all.All(t => t.Story == "Story1" && t.Strands >= 1 && t.Spans.Count == 2), "a tendon has no strand, or its spans are not the grid's");
             Check(E2kReads(m), "the P/T slab's .f2k does not read back");
             Check(SlabDefs.Tendons(New("flat_slab", Edges(0.5, new { slab_thickness = 0.25, column_size = 0.4 })).Model).Count == 0, "tendons were made without Add P/T");

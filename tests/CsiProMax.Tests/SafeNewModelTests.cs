@@ -93,7 +93,7 @@ static class SafeNewModelTests
             Saved("flat_slab", slab + "\"add_pt\":true,\"pt_a_layout\":\"Banded\",\"pt_a_band\":1.5,\"pt_b_layout\":\"Distributed\",\"pt_b_spacing\":1,\"pt_cgs_top\":0.04,\"pt_cgs_bottom\":0.03,", m =>
             {
                 var t = SlabDefs.Tendons(m);
-                Check(t.Count(x => x.Layer == "A") == 6 && t.Count(x => x.Layer == "B") == 15, "the tendons are not two a band and one a metre");
+                Check(t.Count(x => x.Layer == "A") == 15 && t.Count(x => x.Layer == "B") == 15, "the tendons are not five a band and one a metre");
                 Check(CsiProMax.Checks.ModelChecks.Run(m).TrueForAll(f => !f.Message.Contains("PT-", StringComparison.Ordinal)), "a tendon's pattern is said to have no loads");
             }));
         yield return ("safe new model 12-23: a beam with no width and a part of a secondary beam are refused, not built", () =>

@@ -485,7 +485,7 @@ public static class SlabDefs
 
     /// <summary>A span as the tools give it: its length (0: the rest of the tendon shared out), the depth of the tendon's
     /// centroid below the slab top at its left end, low point and right end, and A, B, C as fractions of its length.</summary>
-    public sealed record SpanInput(double Length, double DepthLeft, double DepthLow, double DepthRight, double A = 0.1, double B = 0.1, double C = 0.5);
+    public sealed record SpanInput(double Length, double DepthLeft, double DepthLow, double DepthRight, double A = 0.1, double B = 0.1, double C = 0.5, string Type = "Reverse Parabola");
 
     /// <summary>Adds or replaces a tendon on a story: through plan points (x, y) at the slab top of the story, its profile
     /// span by span, its section and strands, and its jacking and losses.</summary>
@@ -528,7 +528,7 @@ public static class SlabDefs
             if (i > 0 && Math.Abs(spans[i - 1].DepthRight - s.DepthLeft) > 1e-9) throw new ArgumentException($"Span {i + 1} starts at depth {N(s.DepthLeft)} but span {i} ends at {N(spans[i - 1].DepthRight)}: a tendon is continuous.");
             var len = s.Length > 0 ? s.Length : share;
             var label = spans.Count == 1 ? "Span 1" : $"Span {i + 1}";
-            made.Add(new TendonSpan(len, s.A, s.B, s.C, datum - s.DepthLeft, datum - s.DepthLow, datum - s.DepthRight, label));
+            made.Add(new TendonSpan(len, s.A, s.B, s.C, datum - s.DepthLeft, datum - s.DepthLow, datum - s.DepthRight, label, s.Type));
         }
         (jack, loss) = CheckedLoads(m, jack, loss);
 
