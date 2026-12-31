@@ -638,8 +638,9 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // equal to the case define_load_case wrote: every-command run on 00-base, 2026-12-17) are named as held, not refused.
         var rowsHeld = false;
         var places = sap ? null : CsiProMax.ProgramFiles.EdbSave.PanelPlaces(Model, from.Path);
-        var engineOnly = sap ? "" : PanelsKept.Said(Model, from.Path, places);
-        var panelsChanged = !sap && PanelsKept.Changed(ForSave, from.Path);
+        var inFile = !sap && CsiProMax.ProgramFiles.EdbSave.PanelsProven(from.Path); // ETABS keeps them as its own saves show (2026-12-30)
+        var engineOnly = sap ? "" : PanelsKept.Said(Model, from.Path, places, inFile);
+        var panelsChanged = !sap && PanelsKept.Changed(ForSave, from.Path, inFile);
         // What SAFE's forms set that its .FDB has no known place for goes into the Engine's file beside it, and is said.
         var kept = own == CsiProgram.Safe ? ForSave : null;
         var keptChanged = kept is not null && SafeKept.Changed(kept, from.Path);
@@ -650,13 +651,13 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             if (held is { Count: > 0 }) rowsHeld = true; else if (sap || !SaysTheSame(from.Path)) throw new EtabsException($"Not saved into {name}: the model changed since {name} was read, but the change is not one the Engine writes into {program}'s own file yet, so nothing was written (no line of its text and no row of its definition tables differs from {name}: the change is in what {program}'s file has no place for, such as a work plane).");
         // Slab panels and support lines. The program's own file is saved by now, so a file beside it that can't be written is said, not thrown.
         if (panelsChanged)
-            try { PanelsKept.Write(ForSave, from.Path); }
+            try { PanelsKept.Write(ForSave, from.Path, inFile); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { engineOnly += $". {System.IO.Path.GetFileName(PanelsKept.FileFor(from.Path))} could not be written ({ex.Message}), so the slab panels and support lines are not saved"; }
         // The design values its own file has no place for are in its Comments and Log by now: the file beside it that an earlier version kept them in goes.
         if (own == CsiProgram.Etabs)
             try { CsiProMax.ProgramFiles.DesignKept.DropBeside(from.Path); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { engineOnly += $". {System.IO.Path.GetFileName(CsiProMax.ProgramFiles.DesignKept.FileFor(from.Path))} could not be taken away ({ex.Message}); its design values are in the model's own file now"; }
-        if (!sap && (written || panelsChanged)) engineOnly += KeepOpenable(from.Path, places!.Count > 0,
+        if (!sap && (written || panelsChanged)) engineOnly += KeepOpenable(from.Path, places!.Count > 0 && !inFile,
             panelsChanged || edits.Any(e => e.EndsWith(" deleted", StringComparison.Ordinal) && PanelObjects.Kinds.Any(k => k.Plan && e.StartsWith(k.Word + " ", StringComparison.Ordinal))));
         if (written && own == CsiProgram.Safe) engineOnly += KeepWithoutLayers(from.Path);
         // Written too when only the .FDB changed: the file beside it says which .FDB it is for.
@@ -897,7 +898,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             if (own == CsiProgram.Sap2000)
                 try { if (File.Exists(SapKept.FileFor(work))) File.Move(SapKept.FileFor(work), SapKept.FileFor(path), true); else File.Delete(SapKept.FileFor(path)); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { keptLost = $". The Engine's file beside it, {System.IO.Path.GetFileName(SapKept.FileFor(path))}, was not written ({ex.Message.TrimEnd('.')}): save again"; }
-            if (own != CsiProgram.Sap2000) { PanelsKept.Write(ForSave, path); if (File.Exists(PanelsKept.FileFor(work))) File.Delete(PanelsKept.FileFor(work)); }
+            if (own != CsiProgram.Sap2000) { PanelsKept.Write(ForSave, path, own == CsiProgram.Etabs); if (File.Exists(PanelsKept.FileFor(work))) File.Delete(PanelsKept.FileFor(work)); }
             if (own == CsiProgram.Etabs) CsiProMax.ProgramFiles.DesignKept.DropBeside(path);
             // The copy without slab panels and support lines goes with it under the new name.
             if (own != CsiProgram.Sap2000 && File.Exists(PanelsKept.CleanCopy(work))) File.Move(PanelsKept.CleanCopy(work), PanelsKept.CleanCopy(path), true);

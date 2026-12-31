@@ -47,7 +47,7 @@ public static partial class DesignKept
                     yield return new(table, a.Label + "@" + a.Story, values);
         foreach (var a in m.AreaAssigns)
             foreach (var (table, rows) in a.Tables ?? [])
-                if (AssignTables.IsDesignRows(table) && rows is [var row, ..] && row.Where(f => Said(f.Value)).ToDictionary() is { Count: > 0 } values) yield return new(table, a.Label + "@" + a.Story, values);
+                if (AssignTables.IsDesignRows(table) && rows is [var row, ..] && row.Where(f => Said(f.Value) && !AssignTables.HasShellPlace(table, f.Key)).ToDictionary() is { Count: > 0 } values) yield return new(table, a.Label + "@" + a.Story, values);
         foreach (var (table, field) in Walls)
             foreach (var (name, rows) in (m.DefinitionTables ?? []).Where(t => t.Key.StartsWith(table, StringComparison.OrdinalIgnoreCase)))
                 foreach (var row in rows)
@@ -122,7 +122,8 @@ public static partial class DesignKept
     {
         if (m.Target != ProgramOptions.Etabs) return "";
         // The model a save compares with has the sections the file itself holds.
-        if (InLog(m).Where(k => !placelessOnly || !FrameStandIns.IsTable(k.Table)).ToList() is { Count: > 0 } held)
+        // A value an earlier version kept in the log and the file has a place for since is no part of that model, so the save writes it there.
+        if (InLog(m).Where(k => !placelessOnly || !FrameStandIns.IsTable(k.Table)).Select(k => placelessOnly ? k with { Values = k.Values.Where(v => !HasPlace(m, k, v.Key)).ToDictionary() } : k).Where(k => k.Values.Count > 0).ToList() is { Count: > 0 } held)
         {
             var put = PutBack(m, held);
             return put.Count == 0 ? "" : $"Design values the program itself does not keep, read from the file's Comments and Log: {string.Join(", ", put.Take(6))}{(put.Count > 6 ? $" and {put.Count - 6} more" : "")}.";
@@ -137,7 +138,8 @@ public static partial class DesignKept
         return back.Count == 0 ? "" : $"Design values the program's own file does not hold, put back from {Path.GetFileName(FileFor(path))}: {string.Join(", ", back.Take(6))}{(back.Count > 6 ? $" and {back.Count - 6} more" : "")}.";
     }
 
-    static bool HasPlace(StructuralModel m, Kept k, string field) => k.Name.Length > 0
+    static bool HasPlace(StructuralModel m, Kept k, string field) => AssignTables.HasShellPlace(k.Table, field) || k.Name.Length == 0 && k.Table.StartsWith("Concrete Shell Preferences", StringComparison.OrdinalIgnoreCase)
+            && EdbModel.PreferencesOf(m, k.Table).Items.Any(p => p.Key == field && p.At != EdbModel.NoPlace) || k.Name.Length > 0 && !IsCombos(k.Table) && k.Table != StructureExtras.GroupTable && !FrameStandIns.IsTable(k.Table)
         && !AssignTables.IsDesignRows(k.Table) && (Array.Find(Walls, w => k.Table.StartsWith(w.Table, StringComparison.OrdinalIgnoreCase)) is { Field: { } wall } ? !EdbSave.HasNoWallPlace(m, wall == "Pier", field) : !EdbModel.HasNoPlace(k.Table, field));
 
     /// <summary>Gives a model just read from the .EDB the values another model of the same file has beside it, both in the same units.</summary>
@@ -152,7 +154,9 @@ public static partial class DesignKept
         foreach (var rows in all.Where(k => AssignTables.IsDesignRows(k.Table)).GroupBy(k => (k.Table, k.Name)))
             if ((rows.Key.Table.StartsWith(AssignTables.ShellOverwrites, StringComparison.OrdinalIgnoreCase) ? m.AreaAssigns.Find(a => a.Label + "@" + a.Story == rows.Key.Name) : (Assign?)m.LineAssigns.Find(a => a.Label + "@" + a.Story == rows.Key.Name)) is { } braced)
             {
-                AssignTables.Set(braced, new Dictionary<string, List<Dictionary<string, string>>> { [rows.Key.Table] = [.. rows.Select(r => new Dictionary<string, string>(r.Values))] });
+                // An area's other overwrites are in its own record, so the log's join them.
+                var own = braced is AreaAssign ? braced.Tables?.GetValueOrDefault(rows.Key.Table)?.FirstOrDefault() : null;
+                AssignTables.Set(braced, new Dictionary<string, List<Dictionary<string, string>>> { [rows.Key.Table] = [.. rows.Select(r => new Dictionary<string, string>((own ?? []).Where(f => !r.Values.ContainsKey(f.Key)).Concat(r.Values)))] });
                 back.Add($"{rows.Key.Name} {rows.Key.Table} ({rows.Count()})");
             }
         foreach (var k in all.Where(k => !AssignTables.IsDesignRows(k.Table)))

@@ -117,7 +117,8 @@ public static class DesignResults
     /// <summary>
     /// The design results shown that have not yet been held value by value against a running ETABS (Ahmed 2026-12-24: what
     /// ETABS has not confirmed says "not proven"; docs/NOT-PROVEN.md). They are ETABS's own tables all the same. Proven on
-    /// a small model that day: steel, concrete, composite beams, filled composite columns, joists, piers and spandrels.
+    /// a small model that day: steel, concrete, composite beams, filled composite columns, joists, piers and spandrels;
+    /// punching shear, slab strips, concrete shells, encased columns, masonry and composite walls on 2026-12-30.
     /// </summary>
     internal static List<string> NotProven(CsiProgram program, IEnumerable<string> shown, int objects)
     {
@@ -137,11 +138,8 @@ public static class DesignResults
         {
             if (FamilyOf(name) is not { } f) continue;
             any = true;
-            var what = f == Slab || f == Punching || f == Connection || f == Shell ? f.Name
-                : f == CompositeColumn && name.Contains("Encased", StringComparison.OrdinalIgnoreCase) ? "Composite Column Design of encased columns"
-                : (f == Pier || f == Spandrel) && name.Contains("Masonry", StringComparison.OrdinalIgnoreCase) ? f.Name + " of masonry walls"
-                : (f == Pier || f == Spandrel) && name.Contains(" Comp", StringComparison.OrdinalIgnoreCase) ? f.Name + " of composite walls" : null;
-            if (what is not null && !not.Contains(what)) not.Add(what);
+            // ETABS 23.2's own rows of 2026-12-30 were the same for concrete shells, encased columns, masonry and composite walls: only steel connections are left.
+            if (f == Connection && !not.Contains(f.Name)) not.Add(f.Name);
         }
         if (any && objects > LargeForDesign) not.Add("every design of a model this large");
         return not;
@@ -312,8 +310,8 @@ public static class DesignResults
         ("joist", "", "Design > Steel Joist Design > Start Design/Check"),
         ("shear_wall", "DesignShearWall", "Design > Shear Wall Design > Start Design/Check"),
         ("slab", "DesignConcreteSlab", "Design > Concrete Slab Design > Start Design"), // no "/Check" there (picture of ETABS 23.2's own menu, 2026-12-14)
-        // ETABS 23.2's own Concrete Shell Design submenu, whose result is the table "Concrete Shell Summary" (Ahmed 2026-12-30: every design). Not run in ETABS yet.
-        ("shell", "", "Design > Concrete Shell Design > Start Design"),
+        // ETABS 23.2's own Concrete Shell Design submenu, whose result is the table "Concrete Shell Summary" (Ahmed 2026-12-30: every design). The item's words are from ETABS Ultimate's own menu (2026-12-30).
+        ("shell", "", "Design > Concrete Shell Design > Start Concrete Shell Design"),
     ];
 
     /// <summary>
@@ -350,7 +348,9 @@ public static class DesignResults
             // An ETABS with no Concrete Shell Design menu (before 23, or a smaller licence level) has nothing of it to design.
             if (kind == "shell" && outcome.Contains("the menu has no \"Concrete Shell Design\"", StringComparison.Ordinal)) outcome = "nothing";
             if (outcome == "ran") ran.Add(kind);
-            else if (outcome == "nothing") nothing.Add(new JsonObject { ["kind"] = kind, ["note"] = $"{e.Program.Name} did not design (no members of this kind, or no design code set). If there are, run {menu} there." });
+            else if (outcome == "nothing") nothing.Add(new JsonObject { ["kind"] = kind, ["note"] = kind == "shell"
+                ? $"{e.Program.Name} did not design (its Start is grey: the model has no design request). Add one in Design > Concrete Shell Design > Define Design Requests in the Engine or there (a group and its strength combinations), then run it again."
+                : $"{e.Program.Name} did not design (no members of this kind, or no design code set). If there are, run {menu} there." });
             else manual.Add(new JsonObject { ["kind"] = kind, ["menu"] = menu, ["why"] = outcome == "no api" ? $"{e.Program.Name}'s API has no call to start this design" : outcome.StartsWith("no api; ", StringComparison.Ordinal) ? $"{e.Program.Name}'s API has no call to start this design, and " + outcome["no api; ".Length..] : outcome });
         }
         var result = new JsonObject { ["ran"] = ran, ["not_designed"] = nothing };

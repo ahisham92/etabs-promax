@@ -373,6 +373,16 @@ public static partial class EdbModel
             return HasLength(beam, construction) && beam.Field(construction ? "IsL22CAbs" : "IsL22Abs")!.Number == 1 == key.StartsWith("ABS", StringComparison.Ordinal) ? beam.Field(construction ? UnbracedC : Unbraced)!.Double : null;
         }
 
+        /// <summary>An area's concrete shell design overwrites: the user's covers with their sign turned, shear design -2 Yes and -1 No (S3, 2026-12-30).</summary>
+        void PutShellOverwrites(StructuralModel model, AreaAssign a, Value shell)
+        {
+            if (!program.StartsWith("ETABS", StringComparison.Ordinal) || EdbEdits.ShellDesignOf(shell) is not { } d) return; // ETABS itself
+            var row = new Dictionary<string, string>();
+            foreach (var key in AssignTables.ShellPlaced[..4]) if (d.Field(key)!.Double < 0) row[key] = N(-d.Field(key)!.Double);
+            if (d.Field("CShrDes")!.Number is (-1 or -2) and var shear) row["CShrDes"] = shear == -2 ? "Yes" : "No";
+            if (row.Count > 0) AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { [AssignTables.ShellOverwrites + ProgramForms.Code(model, "shell")] = [row] });
+        }
+
         /// <summary>A slab's design overwrites (Finite Element Based), when it has any.</summary>
         void PutSlabOverwrites(AreaAssign a, Value shell)
         {
@@ -610,6 +620,43 @@ public sealed partial class EdbEdits
         return made;
     }
 
+    const string ShellDesignHolder = "45fd7830-79d6-4613-8ba5-bbc84ba41b9b", ShellDesignRecord = "19f8b16d-8238-4c68-9c16-2ab5e4ecb4e3";
+
+    /// <summary>The record of an area's concrete shell design overwrites, when the program has made one.</summary>
+    internal static Value? ShellDesignOf(Value shell) => shell.Items?.LastOrDefault() is { Class: ShellDesignHolder, Items: [.., { Class: ShellDesignRecord } d] } ? d : null;
+
+    /// <summary>An area's concrete shell design overwrites: a cover given, or shear design, is the user's (S3 of ETABS Ultimate 23.2,
+    /// 2026-12-30); one left out goes back to the program, which works its own out again. An area's results of an earlier design go.</summary>
+    internal void SetShellOverwrites(string area, IReadOnlyDictionary<string, double> values)
+    {
+        var shells = List(ObjectsSection, ShellList, "areas");
+        var shell = Find(shells, SName, area, "area", "Shell", 30);
+        if (ShellDesignOf(shell) is not { } d)
+        {
+            // ETABS gives an area this record at its first save after the area was drawn; ours is what it wrote for the walls and slabs of S0.
+            if (shell.Items![^1] is not { Kind: Kind.GuidRecord, Class: RecordReader.NothingObject } none) throw NoTemplate($"area {area}'s concrete shell design record of ETABS 23.2's file"); // ETABS itself
+            static Value D(double n, string name) { var v = new Value { Kind = Kind.Double, Name = name, Bytes = new byte[8] }; SetDouble(v, n); return v; }
+            Value G(string cls, string? name, params Value[] items) => new() { Kind = Kind.GuidRecord, Name = name, Class = cls, Format = 1, Items = [.. items] };
+            var like = shells.Select(s => s.Items![^1]).FirstOrDefault(v => v.Class == ShellDesignHolder);
+            var own = 20 / MillimetresPerUnit();
+            d = G(ShellDesignRecord, null, Whole(1), Words("c1ca25e2-4591-4370-890e-7ee7cd7193b5", "Guid"), Whole(shells.IndexOf(shell) + 1, "Area"), Whole(shell.Items[SKind].Number == WallKind ? 5 : 3), Whole(2),
+                D(own, "CoverTop1"), D(own, "CoverTop2"), D(own, "CoverBot1"), D(own, "CoverBot2"), Whole(1), Whole(2, "CShrDes"), new Value { Kind = Kind.List, Name = "Results" });
+            shell.Items[^1] = like is not null ? G(ShellDesignHolder, none.Name, [.. like.Items![..^1].Select(Fresh), d]) : throw NoTemplate($"area {area}'s concrete shell design record (no area of the file has one yet)");
+            NoSaveShows($"area {area}'s concrete shell design overwrites, which had no design record of its own");
+        }
+        // A record the program has not worked out yet names no area.
+        if (d.Field("Area")!.Number == 0) (d.Field("Area")!.Number, d.Items![3].Number) = (shells.IndexOf(shell) + 1, shell.Items![SKind].Number == WallKind ? 5 : 3);
+        foreach (var key in AssignTables.ShellPlaced[..4])
+        {
+            var v = d.Field(key)!;
+            SetDouble(v, values.TryGetValue(key, out var cover) ? -cover : v.Double < 0 ? 20 / MillimetresPerUnit() : v.Double);
+        }
+        var shear = d.Field("CShrDes")!;
+        shear.Number = values.TryGetValue("CShrDes", out var yes) ? yes == 1 ? -2 : -1 : 2;
+        DropShellResults();
+        Changed();
+    }
+
     /// <summary>A slab's design overwrites (PR00 to PR07: the cover type and rebar material in field 111, then the values).</summary>
     internal void SetSlabOverwrites(string area, IReadOnlyDictionary<string, double> values)
     {
@@ -651,7 +698,7 @@ public static partial class EdbSave
         var materials = MaterialNames(now);
         static string Say(Dictionary<string, double> v) => v.Count == 0 ? "the program's own" : string.Join(" ", v.Select(x => x.Key + " " + N(x.Value)));
         // Its bracing and stud sections: in the file's Comments and Log, which DesignKept writes (Ahmed 2026-12-30).
-        static List<string> Kept(Assign? a) => [.. (a?.Tables ?? []).Where(t => AssignTables.IsDesignRows(t.Key)).OrderBy(t => t.Key).SelectMany(t => t.Value.Select(r => t.Key + ": " + string.Join(" ", r.Select(f => f.Key + " " + f.Value))))];
+        static List<string> Kept(Assign? a) => [.. (a?.Tables ?? []).Where(t => AssignTables.IsDesignRows(t.Key)).OrderBy(t => t.Key).SelectMany(t => t.Value.Select(r => r.Where(f => !AssignTables.HasShellPlace(t.Key, f.Key)).ToList()).Where(r => r.Count > 0).Select(r => t.Key + ": " + string.Join(" ", r.Select(f => f.Key + " " + f.Value))))];
         foreach (var a in now.LineAssigns)
             if (Kept(a) is var rows && !rows.SequenceEqual(Kept(wasLines.GetValueOrDefault((a.Label, a.Story)))))
                 Do($"frame {a.Label} at {a.Story}: lateral bracing and stud sections ({rows.Count} rows)", e => e.SayNotInFile($"frame {a.Label} at {a.Story}: its lateral bracing and stud sections"));
@@ -676,10 +723,27 @@ public static partial class EdbSave
             if (unknown.Count > 0) No($"area {a.Label} at {a.Story}: design overwrite {string.Join(", ", unknown)}");
             var (label, story) = (a.Label, a.Story);
             if (!Kept(a).SequenceEqual(Kept(wasAreas.GetValueOrDefault((label, story)))))
-                Do($"area {label} at {story}: concrete shell design overwrites", e => e.SayNotInFile($"area {label} at {story}: its concrete shell design overwrites"));
+                Do($"area {label} at {story}: concrete shell design overwrites", e => e.SayNotInFile($"area {label} at {story}: its concrete shell design overwrites (design section, number of layers)"));
+            if (ShellValues(a, No) is var shell && !EdbModel.SameOverwrites(ShellValues(wasAreas.GetValueOrDefault((label, story))), shell))
+                Do($"area {label} at {story}: concrete shell design overwrites, {Say(shell)}", e => e.SetShellOverwrites(area(label, story) ?? throw new NotSupportedException($"area {label} at {story}: its design overwrites (the area was not made)"), shell));
             if (EdbModel.SameOverwrites(EdbModel.OverwriteValues(wasAreas.GetValueOrDefault((label, story)), ProgramForms.SlabOverwrites, materials), to)) continue;
             Do($"area {label} at {story}: slab design overwrites, {Say(to)}", e => e.SetSlabOverwrites(area(label, story) ?? throw new NotSupportedException($"area {label} at {story}: its design overwrites (the area was not made)"), to));
         }
+    }
+
+    /// <summary>An area's concrete shell overwrites that go into its own record, as numbers; shear design 1 Yes, 0 No.</summary>
+    static Dictionary<string, double> ShellValues(Assign? a, Action<string>? no = null)
+    {
+        var to = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var (table, rows) in a?.Tables ?? [])
+            if (rows is [var row, ..])
+                foreach (var key in AssignTables.ShellPlaced.Where(k => AssignTables.HasShellPlace(table, k)))
+                {
+                    if (row.GetValueOrDefault(key) is not { Length: > 0 } text || text.Equals("Program Determined", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (key == "CShrDes" ? text is "Yes" or "No" : E2kText.TryNumber(text, out var cover) && cover > 0) to[key] = key == "CShrDes" ? text == "Yes" ? 1 : 0 : E2kText.TryNumber(text, out var n) ? n : 0;
+                    else no?.Invoke($"area design overwrite {key} {text}");
+                }
+        return to;
     }
 
     /// <summary>The written file read back holds each object's overwrites as the Engine has them.</summary>
@@ -695,7 +759,14 @@ public static partial class EdbSave
         var lines = back.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in frames ? target.LineAssigns : []) foreach (var kind in EdbModel.FrameOverwriteKinds) Check($"frame {a.Label} at {a.Story}", a, lines.GetValueOrDefault((a.Label, a.Story)), kind);
         var areas = back.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
-        foreach (var a in target.AreaAssigns) Check($"area {a.Label} at {a.Story}", a, areas.GetValueOrDefault((a.Label, a.Story)), ProgramForms.SlabOverwrites);
+        foreach (var a in target.AreaAssigns)
+        {
+            Check($"area {a.Label} at {a.Story}", a, areas.GetValueOrDefault((a.Label, a.Story)), ProgramForms.SlabOverwrites);
+            if (ShellValues(a) is var ours && ShellValues(areas.GetValueOrDefault((a.Label, a.Story))) is var file && !EdbModel.SameOverwrites(file, ours))
+                said.Add($"read back: area {a.Label} at {a.Story} concrete shell design overwrites are {string.Join(" ", file)}, the Engine's {string.Join(" ", ours)}");
+        }
+        foreach (var (kind, item) in new[] { ("slab", DesignChoices.StoriesItem), ("shell", DesignChoices.RequestsItem) })
+            if (DesignChoices.Held(target, kind, item) is var wanted && DesignChoices.Held(back, kind, item) is var held && wanted != held) said.Add($"read back: {item} of the {kind} design {(held.Length > 0 ? held : "none")}, the Engine's {(wanted.Length > 0 ? wanted : "none")}");
         return said.Take(10);
     }
 }

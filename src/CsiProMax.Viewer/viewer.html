@@ -8368,12 +8368,13 @@ function etgDesignMenu() {
     ["Display Flexural Design ...", "m:etg:info:slab", "", !flex], ["Display Punching Check", "m:etg:info:punching", "", !etgHas("punching")], ["Display Crack Widths ...", "m:etg:crack:slab", "", !flex], 0,
     ["Reset All Flexural Design Overwrites...", [["Finite Element Based...", "m:etg:resetOver:slab"], ["Strip Based...", "m:etg:resetStrips:slab"]]],
     ["Reset All Punching Overwrites...", "m:etg:resetPunching:slab"], 0, ["Delete Design Results...", "m:etg:delete:slab", "", !slabHas]];
-  // Concrete Shell Design (the same picture): its submenu is not pictured, so it has what the program's own tables hold of it,
-  // in the order of the other designs (Ahmed 2026-12-30).
+  // Concrete Shell Design as ETABS Ultimate 23.2 draws it (Ahmed's PC, 2026-12-30). Define Design Requests waits for a save that
+  // shows where ETABS keeps a request: without one ETABS's own Start is grey, so the Run says so.
   const shellHas = etgHas("shell");
-  const shell = [["View/Revise Preferences...", "m:etg:pref:shell"], 0, ["View/Revise Overwrites...", "m:over:shell", "", !ar], 0,
-    ["Start Design", "eng:design", "", !live || !ran], 0, ["Display Design Info...", "m:etg:info:shell", "", !shellHas], 0,
-    ["Reset All Overwrites...", "m:etg:resetOver:shell"], ["Delete Design Results...", "m:etg:delete:shell", "", !shellHas]];
+  const shell = [["View/Revise Preferences...", "m:etg:pref:shell"], ["View/Revise Design Overwrites...", "m:over:shell", "", !ar], 0,
+    ["Define Design Requests...", "m:etg:requests:shell"], ["Start Concrete Shell Design", "eng:design", "", !live || !ran],
+    ["Display Design Info...", "m:etg:info:shell", "", !shellHas],
+    ["Reset All Concrete Shell Overwrites...", "m:etg:resetOver:shell"], ["Delete Concrete Shell Design Results...", "m:etg:delete:shell", "", !shellHas]];
   const etcOn = typeof etcConnectionMenu === "function";
   const conn = etcOn ? etcConnectionMenu() : [["View/Revise Preferences...", "m:etc:pref"], 0, ["Select Design Combinations...", "m:etc:combos"], 0, ["Start Design/Check", "eng:design", "Shift+F9", !live || !ran], ["Interactive Design", "m:etc:interactive", "", !etgHas("connection")], 0,
     ["Display Design Info...", "m:etc:info", "", !etgHas("connection")], 0, ["Verify All Connections Passed...", "m:etc:passed", "", !etgHas("connection")], 0, ["Reset All Overwrites...", "m:etc:resetOver"], ["Delete Design Results...", "m:etc:delete", "", !etgHas("connection")]];
@@ -9197,6 +9198,44 @@ async function etgRows(d, list, change) {
   }
   return n;
 }
+// Design > Concrete Shell Design > Define Design Requests: each a name, notes, groups and strength combinations, which the program's own file
+// keeps (ETABS Ultimate 23.2's saves of 2026-12-30). Laid out as its two forms (field/reference-forms/etabs/Design/Concrete Shell Design Requests.jpg and
+// Concrete Shell Design Request Data.jpg); the combinations' Show and Create Automatic Design Load Combination Data are ETABS's own and not here.
+async function etgRequests() {
+  await hmDefs();
+  const groups = ["All", ...(((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(g => !/^all$/i.test(g))], combos = ((hm.defs || {}).combinations || []).map(c => c.name || c);
+  const text = String((((await hmRun("program_forms", {design: "shell"}, true)).result || {}).kept || {})["Design Requests"] || "");
+  const list = text.split("||").filter(t => t.trim()).map(t => t.split("|").map(x => x.trim())).map(([name, notes, g, c]) => ({name, notes: notes || "", groups: (g || "").split(";").filter(Boolean), combos: (c || "").split(";").filter(Boolean)}));
+  const d = dialog("Concrete Shell Design Requests - Eurocode 2-2004", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><fieldset><legend>Requests</legend><span>Find this request:</span><input id="crF" style="width:100%;box-sizing:border-box;margin:2px 0 4px"><select id="crL" size="8" style="width:100%"></select></fieldset>
+    <fieldset><legend>Click to:</legend><div style="display:grid;gap:8px"><button type="button" id="crA">Add New Request...</button><button type="button" id="crC">Add Copy of Request...</button><button type="button" id="crM">Modify/Show Request...</button><button type="button" id="crD">Delete Request</button></div></fieldset></div>`,
+    [["OK", x => { hmRun("set_program_form", {design: "shell", items: {"kept:Design Requests": list.map(r => `${r.name} | ${r.notes} | ${r.groups.join(";")} | ${r.combos.join(";")}`).join(" || ")}}).then(r => { if (r.ok) hmSay(`Concrete Shell Design: ${list.length} design request(s).`); }); }], ["Cancel"]], {width: 460});
+  const paint = at => { q(d, "#crL").innerHTML = list.map(r => `<option>${esc(r.name)}</option>`).join(""); q(d, "#crL").selectedIndex = Math.min(at, list.length - 1); q(d, "#crC").disabled = q(d, "#crM").disabled = q(d, "#crD").disabled = !list.length; };
+  q(d, "#crF").oninput = e => { const at = list.findIndex(r => r.name.toLowerCase().startsWith(e.target.value.toLowerCase())); if (at >= 0) q(d, "#crL").selectedIndex = at; };
+  // at: the request changed, -1 for a new one; from: the one a new one starts from.
+  const edit = (at, from) => {
+    const r = at >= 0 ? list[at] : from ? {...from, name: ""} : {name: "", notes: "", groups: [], combos: []}; let notes = r.notes;
+    const on = {g: [...r.groups], c: [...r.combos]}, all = {g: groups, c: combos};
+    const pair = (k, left, right) => `<div style="display:grid;grid-template-columns:1fr 80px 1fr;gap:8px;align-items:center"><div>${left}<select data-from="${k}" multiple size="7" style="width:100%"></select></div>
+      <div style="display:grid;gap:8px"><button type="button" data-add="${k}">Add -&gt;</button><button type="button" data-rem="${k}">&lt;- Remove</button></div><div>${right}<select data-to="${k}" multiple size="7" style="width:100%"></select></div></div>`;
+    const f = dialog("Concrete Shell Design Request Data", `<fieldset><legend>Design Request</legend><div class="g2"><b>Name</b><input id="crN" value="${esc(r.name)}"><span>Notes</span><button type="button" id="crT">Modify/Show...</button></div></fieldset>
+      <fieldset><legend>Choose Groups</legend>${pair("g", "List of Groups", "Design Groups")}</fieldset>
+      <fieldset><legend>Load Combinations for Design</legend><fieldset><legend>Select Type of Design Load Combination</legend><div class="g2"><span>Load Combination Type</span><select><option>Strength</option></select></div></fieldset>
+      <fieldset><legend>Select Load Combinations</legend>${pair("c", "List of Load Combinations", "Design Load Combinations")}</fieldset></fieldset>`,
+      [["OK", x => { const made = {name: q(x, "#crN").value.trim(), notes, groups: all.g.filter(n => on.g.includes(n)), combos: all.c.filter(n => on.c.includes(n))};
+        const why = !made.name ? "Give the request a name." : /["|]/.test(made.name) ? "A name cannot hold a quote or a bar." : list.some((o, i) => i !== at && o.name.toLowerCase() === made.name.toLowerCase()) ? `There is already a request named ${made.name}.` : !made.groups.length ? "Pick a group." : !made.combos.length ? "Pick a combination." : "";
+        if (why) return formError(x, why), false;
+        if (at < 0) list.push(made); else list[at] = made; paint(at < 0 ? list.length - 1 : at); }], ["Cancel"]], {width: 480});
+    const show = k => { q(f, `[data-from=${k}]`).innerHTML = all[k].filter(n => !on[k].includes(n)).map(n => `<option>${esc(n)}</option>`).join(""); q(f, `[data-to=${k}]`).innerHTML = all[k].filter(n => on[k].includes(n)).map(n => `<option>${esc(n)}</option>`).join(""); };
+    for (const k of ["g", "c"]) { show(k);
+      q(f, `[data-add=${k}]`).onclick = () => { on[k].push(...[...q(f, `[data-from=${k}]`).selectedOptions].map(o => o.value)); show(k); };
+      q(f, `[data-rem=${k}]`).onclick = () => { const out = [...q(f, `[data-to=${k}]`).selectedOptions].map(o => o.value); on[k] = on[k].filter(n => !out.includes(n)); show(k); }; }
+    q(f, "#crT").onclick = () => dialog("Notes", `<textarea id="crNt" rows="6" style="width:100%;box-sizing:border-box">${esc(notes)}</textarea>`, [["OK", x => { const said = q(x, "#crNt").value.replace(/\s*\n\s*/g, " ").trim(); if (/["|]/.test(said)) return formError(x, "Notes cannot hold a quote or a bar."), false; notes = said; }], ["Cancel"]], {width: 360});
+  };
+  q(d, "#crA").onclick = () => edit(-1); q(d, "#crC").onclick = () => edit(-1, list[q(d, "#crL").selectedIndex]); q(d, "#crM").onclick = () => edit(q(d, "#crL").selectedIndex);
+  q(d, "#crD").onclick = () => { const at = q(d, "#crL").selectedIndex; if (at >= 0) { list.splice(at, 1); paint(at); } };
+  paint(0);
+  return d;
+}
 async function etgAct(s) {
   const [what, kind] = s.split(":"), d = ((hm.forms || {}).designs || []).find(x => x.design === kind), name = d ? d.name : "Frame Design", fam = etgFam[kind] || "";
   const box = (text, buttons) => dialog(progLabel(program), `<p style="max-width:380px;white-space:pre-wrap">${esc(text)}</p>`, buttons || [["OK"]], {width: 420});
@@ -9209,7 +9248,18 @@ async function etgAct(s) {
   if (program === "sap2000" && ["null", "change", "reset"].includes(what)) return dmSection(what, name, fam);
   switch (what) {
     case "pref": return etgPrefs(kind);
-    case "stories": return box("ETABS designs the slabs of the stories picked in its own form. It gives this choice in no table and no text file, so the Engine leaves what the model's file holds as it is. Pick the stories in ETABS: Design > Concrete Slab Design > Select Stories for Design.");
+    case "requests": return etgRequests();
+    case "stories": {
+      // As ETABS Ultimate 23.2 shows it (field/reference-forms/etabs/Design/Select Stories for Slab Design.jpg), kept in the model's own file.
+      const kept = String((((await hmRun("program_forms", {design: kind}, true)).result || {}).kept || {})["Design Stories"] || "").split(";"), defs = await hmDefs(), masters = (defs.stories || []).filter(s => s.master).map(s => s.name);
+      const names = (defs.stories || []).map(s => s.name).reverse().concat((defs.base || {}).name || "Base");
+      const d = dialog("Select Stories for Slab Design", `<fieldset><legend>Stories</legend><select id="dsL" multiple size="14" style="width:100%">${names.map(n => `<option${kept.includes(n) ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></fieldset>
+        <fieldset><legend>Quick Select</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button type="button" data-q="all">Select All</button><button type="button" data-q="none">Clear All</button><button type="button" data-q="master" style="grid-column:1/3;justify-self:center">Select Master Stories</button></div></fieldset>`,
+        [["OK", x => { const picked = [...q(x, "#dsL").selectedOptions].map(o => o.value);
+          hmRun("set_program_form", {design: kind, items: {"kept:Design Stories": picked.join(";")}}).then(r => { if (r.ok) hmSay(picked.length ? `Slab design: ${picked.length} stories picked.` : "Slab design: every story."); }); }], ["Cancel"]], {width: 320});
+      d.querySelectorAll("[data-q]").forEach(k => { k.onclick = () => [...q(d, "#dsL").options].forEach(o => { o.selected = k.dataset.q === "all" || k.dataset.q === "master" && masters.includes(o.value); }); });
+      return d;
+    }
     case "stripOver": return etgStripOverwrites();
     case "crack": { const t = famResults().filter(x => /crack/i.test(x.name) || (x.fields || []).some(f => /crack/i.test(f))); return t.length ? act("des:" + fam) : hmSay("The design results have no crack widths: they come with a cracked section check in the program's slab design.", true); }
     case "resetStrips": return box("Reset all strip based flexural design overwrites to their default values?", [["OK", async () => {

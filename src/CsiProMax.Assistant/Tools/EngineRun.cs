@@ -596,6 +596,8 @@ public static class EngineRun
                         lock (Gate) Lines.Add("Design codes set: " + string.Join(", ", codes.Select(c => $"{c.Key} {c.Value}")) + ".");
                 }
                 Say("Running the design: " + string.Join(", ", kinds.Select(k => Kinds[program.Key].First(x => x.Kind == k).Name)) + (only is not null ? " (selected objects)" : ""));
+                using var boxes = ScratchDialogs.DuringDesign(ctx.Link is { } live ? DesignResults.ProcessOf(live) : null, program,
+                    _model?.Model is { } asked && DesignChoices.Held(asked, "slab", DesignChoices.StoriesItem).Length > 0);
                 if (ctx.Tool("run_design", DesignArgs(program, kinds)) is not { } designed)
                 {
                     var why = Failed(ctx);

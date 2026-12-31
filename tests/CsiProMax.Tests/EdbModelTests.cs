@@ -95,7 +95,7 @@ static class EdbModelTests
         switch (f.Kind)
         {
             case Kind.Named: foreach (var inner in Layouts.Of(f.Name!, 0)!) Add(inner, output); return;
-            case Kind.Before: return;
+            case Kind.Before or Kind.When: return;
             case Kind.Since or Kind.Group or Kind.Tail:
                 var fields = new List<Value>();
                 foreach (var inner in f.Items!) Add(inner, fields);

@@ -5,7 +5,8 @@ namespace CsiProMax.ProgramFiles;
 /// <summary>
 /// Slab rebar objects (draw_slab_rebar) in SAFE 20.1's own file (EdbEdits.SlabRebar.cs, Ehab's four saves of 2026-12-20/21):
 /// read into the model the Engine opens, written as steps, and read back from the written file against the Engine's. ETABS's
-/// own .EDB takes the same record (its own save RB1, 2026-12-23); layers A and B and a number of bars are marked not proven there.
+/// own .EDB takes the same record (its own save RB1, 2026-12-23); layers A and B are marked not proven there (a number of bars is as ETABS
+/// Ultimate saved it, ULT4 and ULT5, 2026-12-30).
 /// </summary>
 public static partial class EdbSave
 {
@@ -47,7 +48,7 @@ public static partial class EdbSave
             if (was.TryGetValue(b.Name, out var old) && RebarKey(old) == RebarKey(b)) continue;
             var what = $"slab rebar {b.Name} {(old is null ? "drawn" : "changed")}";
             if (EdbEdits.Safe20SlabRebarRefusal(target, b) is { } why) { refused.Add($"{what}: {why}"); continue; }
-            if (!safe && (b.Layer != "Other" || b.TotalBars > 0)) what += NotProvenMark; // SAFE 22.7's own is said by the step itself
+            if (!safe && (b.Layer != "Other")) what += NotProvenMark; // SAFE 22.7's own is said by the step itself
             plan.Add((what, e => e.SetSafe20SlabRebar(target, b)));
             edits.Add(what);
         }
