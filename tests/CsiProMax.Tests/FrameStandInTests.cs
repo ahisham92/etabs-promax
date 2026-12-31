@@ -47,7 +47,7 @@ static class FrameStandInTests
         ("S-CROSS", "Concrete Cross", Concrete, new() { ["t3"] = "600", ["t2"] = "500", ["tf"] = "200", ["tw"] = "150" }, 600 * 150 + 500 * 200 - 200 * 150),
         ("S-BOX", "Concrete Box", Concrete, new() { ["t3"] = "600", ["t2"] = "500", ["tf"] = "100", ["tw"] = "80" }, 600 * 500 - 400 * 340),
         ("S-PIPE", "Concrete Pipe", Concrete, new() { ["t3"] = "600", ["tw"] = "100" }, null),
-        ("S-PREC", "Precast I", Concrete, new() { ["B1"] = "300", ["B2"] = "400", ["B3"] = "150", ["B4"] = "0", ["D1"] = "900", ["D2"] = "150", ["D3"] = "75", ["D4"] = "0", ["D5"] = "100", ["D6"] = "150" },
+        ("S-PREC", "Precast I", Concrete, new() { ["B1"] = "300", ["B2"] = "400", ["B3"] = "150", ["B4"] = "0", ["D1"] = "900", ["D2"] = "150", ["D3"] = "75", ["D4"] = "0", ["D5"] = "100", ["D6"] = "150", ["SketchType"] = "I Girder" },
             300 * 150 + 400 * 150 + 150 * (900 - 300) + 75 * (300 - 150) / 2.0 + 100 * (400 - 150) / 2.0),
         ("S-PLATE", "Steel Plate", Steel, new() { ["t3"] = "300", ["t2"] = "20" }, 6000),
         ("S-TUBE", "Filled Steel Tube", Steel, new() { ["t3"] = "300", ["t2"] = "250", ["tf"] = "10", ["tw"] = "12", ["FillMat"] = Concrete }, null),
@@ -164,7 +164,10 @@ static class FrameStandInTests
             var engine = new OfflineEtabs(m);
             Define(engine);
             EtabsDesignAtRun.NeverCameBack.Clear();
+            engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines.Add([.. PropertyDefs.FrameModifiers.SelectMany(k => new[] { k, "1" })]);
             var rows = DesignKept.Rows(engine.Model);
+            Check(rows.Find(r => r.Name == "S-PREC")!.Values.ContainsKey("SketchType"), "the girder's sketch type");
+            Check(rows.Find(r => r.Name == "S-SJ")!.Values.GetValueOrDefault("AMod") == "1", "the joist has modifiers");
             var link = DispatchProxy.Create<ICsiLink, StuckOn>();
             var stuck = (StuckOn)(object)link;
             stuck.Names = [.. rows.Select(r => r.Table).Distinct().Select(t => new TableName(t, t, false))];
@@ -177,6 +180,14 @@ static class FrameStandInTests
             // The joist's word in ETABS's table, and the castellated beam's hole that the table does not read back.
             Check(api.Rows[FrameTableShapes.Table("Standard Joist Section")!][0]["DesignType"] == "Standard", "the joist's design type");
             Check(EtabsDesignAtRun.NotTaken(rows.Find(r => r.Name == "S-CAST")!, new() { ["Name"] = "S-CAST" }, []).Count > 2, "a castellated beam that is not there at all is not taken");
+
+            // Modifiers of the user's that the joist's table cannot take are named; the joist still goes in.
+            engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines[^1] = ["AMOD", "0.5", "JMOD", "1"];
+            api = stuck.Api = new ShapeTables(rows);
+            report = EtabsDesignAtRun.PutInto(link, engine.Model);
+            Check(api.Applies == 1 && api.Rows.Count == rows.Count && report.Count == 2 && report[1].Contains("not take 1 design setting,") && report[1].Contains("section S-SJ AMod 0.5"), string.Join(" | ", report));
+
+            engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines.RemoveAt(engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines.Count - 1);
 
             // One apply for all is refused by one table: each goes in on its own, and that one is named.
             api = stuck.Api = new ShapeTables(rows) { Refuses = FrameTableShapes.Table("Steel Cellular")! };
@@ -249,7 +260,8 @@ public sealed class ShapeTables(List<DesignKept.Row> rows)
     public int Applies;
     public readonly Dictionary<string, List<Dictionary<string, string>>> Rows = [];
     readonly Dictionary<string, List<Dictionary<string, string>>> staged = [];
-    string[] Of(string key) => ["Name", .. rows.Where(r => r.Table == key).SelectMany(r => r.Values.Keys).Distinct()];
+    // ETABS 23.2's joist table has no property modifiers.
+    string[] Of(string key) => ["Name", .. rows.Where(r => r.Table == key).SelectMany(r => r.Values.Keys).Distinct().Where(k => !key.EndsWith("Steel Joist") || !k.EndsWith("Mod")).Where(k => k != "SketchType")];
     public ShapeTables DatabaseTables => this;
     public int GetAllFieldsInTable(string key, ref int version, ref int n, ref string[] keys, ref string[] names, ref string[] about, ref string[] units, ref bool[] importable)
     { keys = names = about = Of(key); units = [.. keys.Select(_ => "")]; importable = [.. keys.Select(_ => true)]; n = keys.Length; return 0; }
