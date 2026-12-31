@@ -1272,6 +1272,9 @@ public static class ModelerFieldSteps
         File.WriteAllText(planDxf, string.Join("\n", "0", "SECTION", "2", "ENTITIES", "0", "LINE", "8", "WALLS", "10", "0", "20", "0", "11", "6000", "21", "0", "0", "ENDSEC", "0", "EOF", ""));
         ctx.Tool("read_plan_drawing", $$"""{"path":{{Q(planDxf)}}}""", a => FieldContext.Expect(a["layers"]!.AsArray().Count == 1 && a["paths"]!.AsArray().Count == 1,
             "the plan's one line was not read: " + a.ToJsonString()), "tool read_plan_drawing reads an architectural plan");
+        // Engine Commands > Checklist: a model in no file of the program yet says so; one in a file lists its steps (Ahmed 2026-12-31).
+        ctx.Tool("program_checklist", "{}", a => FieldContext.Expect(a["steps"] is JsonArray && a["note"]!.GetValue<string>().Length > 0,
+            "the checklist gave no steps and no note: " + a.ToJsonString()), "tool program_checklist lists what the program's file does not take");
         // File > Create Report: Export Report to Word, and the report's XML contents file written and read back.
         var docx = Path.Combine(ctx.Folder, "CPM export check report.docx");
         ctx.Tool("write_report_file", $$"""{"path":{{Q(docx)}},"format":"word","title":"Project Report","content":"# 1 Structure Data\n\n| Story | Height |\n| --- | --- |\n| Story1 | 3 |"}""", a =>

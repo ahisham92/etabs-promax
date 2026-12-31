@@ -761,6 +761,7 @@ public static partial class EdbSave
         differ.AddRange(InteractingRowDifferences(target, RowInteractingHinges(before, target), writtenHinges));
         differ.AddRange(FiberHingeRowDifferences(target, RowFiberHinges(before, target), writtenHinges));
         differ.AddRange(DesignPrefRowDifferences(before, target, bytes));
+        differ.AddRange(AcceptanceDifferences(before, target, bytes));
         differ = PanelEdgeDifferences(before, planned, names, bytes, differ);
         differ.AddRange(SlabRebarDifferences(target, bytes));
         differ.AddRange(GaugeDifferences(planned, bytes));
@@ -1035,7 +1036,7 @@ public static partial class EdbSave
         foreach (var raw in JoinTimeValues(E2kWriter.Write(m).Split('\n').Select(l => WithNotes(Regex.Replace(l.Trim(), @"\s+", " ")))))
         {
             var line = raw;
-            if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal) || PanelObjectsText.IsLine(line) || SoilText.IsLine(line)) continue; // the gauges: EdbSave.Gauges.cs; soil profiles and footings by their rows
+            if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal) || PanelObjectsText.IsLine(line) || SoilText.IsLine(line) || WallAcceptance.IsLine(line)) continue; // the gauges: EdbSave.Gauges.cs; soil profiles and footings by their rows
             line = Normal(line);
             if (openings.Count > 0 && line.StartsWith("AREA ", StringComparison.Ordinal) && E2kText.Tokenize(line) is { Count: > 3 } at && at[2] is "FLOOR" or "PANEL" && openings.Contains(at[1]))
                 line = "AREA " + at[1] + " AREA " + string.Join(" ", at.Skip(3));
@@ -3514,6 +3515,7 @@ public static partial class EdbSave
         InteractingHingePlan(was, now, Do);
         FiberHingePlan(was, now, Do);
         DesignPrefPlan(was, now, Do);
+        AcceptancePlan(was, now, Do);
         TargetPlan(was, now, Do);
         ColumnBarPlan(was, now, names, Do); // a concrete column's bar sizes by name (EdbSave.ColumnBars.cs)
 
@@ -4037,7 +4039,7 @@ public static partial class EdbSave
             }
             // The Engine's own Detailing drawing settings play no part in the analysis (Ahmed 2026-12-05 "ignore detailing
             // sheet setup, it doesn't matter in the analysis"): they stay with the Engine and are no change to the .EDB.
-            if (table is DefineTables.SoilProfiles or DefineTables.ColumnFootings) continue; // EdbSoil writes them and reads them back
+            if (table is DefineTables.SoilProfiles or DefineTables.ColumnFootings || WallAcceptance.Is(table)) continue; // EdbSoil and WallAcceptance write them and read them back
             if (EtabsDetailingTables.IsEngineOnly(table) || PanelObjects.Tables.ContainsKey(table)) continue; // the gauges: EdbSave.Gauges.cs
             var (was, now) = (a.GetValueOrDefault(table) ?? [], b.GetValueOrDefault(table) ?? []);
             var gone = Unmatched(was, now);
