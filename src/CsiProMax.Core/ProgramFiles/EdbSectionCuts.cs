@@ -95,9 +95,13 @@ public static class EdbSectionCuts
         var (turnY, turnX) = (f[16].Double, f[17].Double);
         var (definedBy, type, angle, side, quads, byDefault) = (f[3].Number, f[6].Number, f[8].Double, f[9].Number, f[10].Items, f[11].Number);
         (double, double, double) at = (f[12].Double, f[13].Double, f[14].Double);
-        if (definedBy == 1 && type == 1 && angle == 0 && side == 0 && quads is null && byDefault == 1 && at == (0, 0, 0) && Zero(f[21]))
+        // Once the program has shown a cut or run the model it keeps the default place it worked out (the middle of the group's joints) and the axes
+        // its turns give: the cut of a run model was not read at all before (RS1N and RS1P of 2026-12-31).
+        if (byDefault == 1) at = (0, 0, 0);
+        bool Fits() => Zero(f[21]) || f[21].Items is { Count: 9 } x && (turnY != 0 || turnX != 0 || x.Zip(Turned(turnZ)).All(v => Math.Abs(v.First.Double - v.Second) < 1e-6));
+        if (definedBy == 1 && type == 1 && angle == 0 && side == 0 && quads is null && byDefault == 1 && Fits())
             return new Cut(f[1].Text, group, TurnY: turnY, TurnX: turnX, TurnZ: turnZ);
-        if (definedBy == 1 && type == 1 && angle == 0 && side == 0 && quads is null && byDefault == 0 && Zero(f[21]))
+        if (definedBy == 1 && type == 1 && angle == 0 && side == 0 && quads is null && byDefault == 0 && Fits())
             return new Cut(f[1].Text, group, At: at, TurnY: turnY, TurnX: turnX, TurnZ: turnZ);
         if (turnY != 0 || turnX != 0 || turnZ != 0 && definedBy != 257) return null;
         if (definedBy == 1 && type == 2 && side == 0 && quads is null && f[21].Items is { Count: 9 } axes && (Zero(f[21]) || Same(axes, Axes(angle))) && (byDefault == 1 ? at == (0, 0, 0) : byDefault == 0))
@@ -106,7 +110,7 @@ public static class EdbSectionCuts
         if (definedBy == 1 && type is 3 or 4 && side == 0 && quads is null && (byDefault == 1 ? at == (0, 0, 0) : byDefault == 0) && f[21].Items is { Count: 9 } sa && (Zero(f[21]) || Same(sa, TurnedSpandrelSlabAxes(angle))))
             return new Cut(f[1].Text, group, true, angle, byDefault == 0 ? at : null, Axes: DesignTypes[type], Negative: f[7].Number == 1);
         if (definedBy == 257 && type == 1 && angle == 0 && side == 1 && quads is [{ Class: "SectionCutQuad", Items: [{ Items: { Count: 4 } x }, { Items: { Count: 4 } y }, { Items: { Count: 4 } z }] }]
-            && (byDefault == 1 ? at == (0, 0, 0) && Zero(f[21]) : byDefault == 0 && f[21].Items is { Count: 9 } turned && turned.Zip(Turned(f[15].Double)).All(v => Math.Abs(v.First.Double - v.Second) < 1e-6)))
+            && (byDefault == 1 ? Fits() : byDefault == 0 && f[21].Items is { Count: 9 } turned && turned.Zip(Turned(f[15].Double)).All(v => Math.Abs(v.First.Double - v.Second) < 1e-6)))
             return new Cut(f[1].Text, group, At: byDefault == 0 ? at : null, TurnZ: f[15].Double, Negative: f[7].Number == 1, Quad: Enumerable.Range(0, 4).Select(i => new[] { x[i].Double, y[i].Double, z[i].Double }).ToArray());
         return null;
     }
