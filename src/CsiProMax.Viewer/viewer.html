@@ -872,6 +872,7 @@ const opt = {grid: true, extrude: false, fill: true, supports: true, names: fals
 for (const it of Object.values(typeof asgItems === "undefined" ? {} : asgItems).flat()) if (!(it[0] in opt)) opt[it[0]] = false;
 // Each object's assignments from the pack (releases, local axes, modifiers, offsets, hinges, springs, diaphragms, piers, spandrels).
 let assign = {f: {}, a: {}, j: {}};
+let ownColours = {}; // the model's own colours: {f, a, mat, grp, spr, story: {name: colour}, devices: [...], design, designed} (ViewColours.cs)
 // SAP2000's View by Colors of > Selected Groups: the groups picked with Select Groups... (all when none is picked).
 const selGroups = new Set();
 const groupNames = () => [...new Set([assign.f, assign.a].flatMap(m => Object.values(m).flatMap(x => x.grp || [])))].sort();
@@ -908,7 +909,27 @@ function bgForTheme() {
 bg = bgForTheme();
 function themeChanged() { bg = bgForTheme(); colourDirty = true; if (P) buildTree(); syncTools(); draw(); }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", themeChanged);
+// View by Colors of the printers: the colours the model has for that device (Options > Graphics Colors > Display). A model
+// that has none yet takes those each program gives a new model, read from its own saved files (2026-12-31).
+const printerDef = {
+  etabs: {bw: {ColorColumns: "Black", ColorBeams: "Black", ColorBraces: "Black", ColorLinks: "Gray8Dark", ColorWalls: "Gray4", ColorFloors: "Gray4", ColorNullObjects: "Gray4", ColorOpenings: "Gray8Dark", ColorText: "Black", ColorGridLines: "Gray4", ColorBackground: "White"},
+    printer: {ColorColumns: "Blue", ColorBeams: "Blue", ColorBraces: "Blue", ColorLinks: "10516060", ColorWalls: "14865869", ColorFloors: "Gray4", ColorNullObjects: "Gray8Dark", ColorOpenings: "Black", ColorText: "Black", ColorGridLines: "Gray8Dark", ColorBackground: "White"}},
+  safe: {bw: {ColorColumns: "Black", ColorBeams: "Black", ColorBraces: "Black", ColorLinks: "Gray8Dark", ColorWalls: "Gray4", ColorFloors: "Gray4", ColorNullObjects: "Gray4", ColorOpenings: "Gray8Dark", ColorText: "Black", ColorGridLines: "Gray4", ColorBackground: "White"},
+    printer: {ColorColumns: "10507331", ColorBeams: "Blue", ColorBraces: "Blue", ColorLinks: "10507331", ColorWalls: "Blue", ColorFloors: "Gray4", ColorNullObjects: "Gray8Dark", ColorOpenings: "Black", ColorText: "Black", ColorGridLines: "Gray6", ColorBackground: "White"}},
+  sap2000: {bw: {LinesFrame: "Black", LinesCable: "Black", LinesTendon: "Black", SpringLinks: "Gray8Dark", Restraints: "Gray8Dark", Axes: "Black", Text: "Black", GuideLines: "Gray4", AreaFillSd: "Gray4", Background: "White"},
+    printer: {LinesFrame: "Blue", LinesCable: "Green", LinesTendon: "Green", SpringLinks: "Green", Restraints: "Green", Axes: "Cyan", Text: "Black", GuideLines: "Gray8Dark", AreaFillSd: "Red", Background: "White"}}};
+function deviceInk() {
+  const mode = $("colour").value; if (mode !== "bw" && mode !== "printer") return null;
+  const name = mode === "bw" ? "Printer" : "Color Printer", row = {...(printerDef[program] || printerDef.etabs)[mode], ...((ownColours.devices || []).find(r => r.DeviceType === name) || {})}, c = k => sapColorHex(row[k]), sap = program === "sap2000";
+  const line = sap ? c("LinesFrame") : null, area = !sap ? null : c("AreaFillSd") === "#ff0000" ? sapInk.floor : c("AreaFillSd"); // SAP2000 draws its red areas dark red, as measured
+  return sap ? {canvas: rgb(c("Background")), column: line, beam: line, brace: line, other: line, floor: area, wall: area, opening: area, cable: c("LinesCable"), tendon: c("LinesTendon"), link: c("SpringLinks"), support: c("Restraints"), axes: c("Axes"), text: c("Text"), gridText: c("Text"), grid: rgb(c("GuideLines"))}
+    : {canvas: rgb(c("ColorBackground")), column: c("ColorColumns"), beam: c("ColorBeams"), brace: c("ColorBraces"), other: c("ColorNullObjects"), link: c("ColorLinks"), floor: c("ColorFloors"), ramp: c("ColorFloors"), wall: c("ColorWalls"), opening: c("ColorOpenings"), text: c("ColorText"), gridText: c("ColorText"), grid: rgb(c("ColorGridLines"))};
+}
 function theme() {
+  const dev = deviceInk(); if (dev) { const was = bg; bg = "white"; try { return {...themeOf(), ...dev, device: true}; } finally { bg = was; } }
+  return themeOf();
+}
+function themeOf() {
   // The model windows: black as analysis programs draw them, or white for printing.
   return bg === "black"
     ? {canvas: [0, 0, 0], column: "#2f8ff7", beam: "#f0cf34", brace: "#ff8a3c", other: "#c79bff", floor: "#8d9aa4", wall: "#d4625c", grid: [0.42, 0.47, 0.52], gridText: "#c9d2d8", bubble: "#000000", ground: [0.1, 0.16, 0.25], level: [0.25, 0.29, 0.33], text: "#d5dde1", pick: "#ff4df0", support: "#35e06f", lit: "#ffffff", pos: [1, 0.84, 0.24, 0.55], neg: [1, 0.33, 0.33, 0.55], posEdge: "#ffd83c", negEdge: "#ff6a6a", ghost: [0.42, 0.46, 0.5], edge: 0.45, joint: "#d5dde1", dark: true}
@@ -1289,7 +1310,7 @@ function load(pack, keep) {
   // their label, with their link property as the section (Select by Link/Support Property finds them).
   if (program === "etabs") for (const k of m.links || []) frames.push({id: frames.length + 1, type: "f", name: String(k[0]), kind: "link", section: String(k[1] || ""), story: "", a: k[2], b: k[3], angle: +k[4] || 0, other: "link"});
   frames.forEach(f => { f.ia = idxAt(f.a); f.ib = idxAt(f.b); });
-  assign = Object.assign({f: {}, a: {}, j: {}}, m.assign || {});
+  assign = Object.assign({f: {}, a: {}, j: {}}, m.assign || {}); ownColours = m.colours || {};
   // An area assigned as an opening, or a ramp, keeps its own kind: the form turns each on and off (ETABS's Object Present in View).
   areas = (m.areas || []).map((a, i) => ({id: frames.length + i + 1, type: "a", name: String(a.n), kind: (assign.a[String(a.n)] || {}).kind || a.k, section: a.s, pts: chunk(a.c)}));
   // SAP2000's solids: their six faces (SAP2000's face order, corners 1 3 7 5 and so on), each picking the solid.
@@ -2826,23 +2847,31 @@ const ratioCols = ["#38b6e8", "#35c24a", "#f0d824", "#f3961c", "#e8291c"];
 function ratioColour(r) { return r === undefined ? null : ratioCols[r > 1 ? 4 : r > 0.9 ? 3 : r > 0.7 ? 2 : r > 0.5 ? 1 : 0]; }
 const ratioLabel = r => r === undefined ? "no ratio" : r > 1 ? "above 1.0" : r > 0.9 ? "0.9 to 1.0" : r > 0.7 ? "0.7 to 0.9" : r > 0.5 ? "0.5 to 0.7" : "up to 0.5";
 let legend = new Map();
+const kindInk = (o, T) => T[o.kind] || (o.type === "a" ? (o.kind === "wall" ? T.wall : T.floor) : T.other);
+// What designs a frame, and its colour in Options > Graphics Colors > Display: the procedure chosen for it, else by its material's type.
+const designInk = {"Steel Frame Design": "ColorStlDesign", "Steel Joist Design": "ColorStlDesign", "Composite Beam Design": "ColorCompDesign", "Composite Column Design": "ColorCompDesign", "Concrete Frame Design": "ColorConcDesign", "No Design": "ColorNoDesign"};
+function designTypeOf(o, row) {
+  const by = {Steel: "Steel Frame Design", Concrete: "Concrete Frame Design"}[(ownColours.design || {})[o.section]] || "No Design", name = (ownColours.designed || {})[o.name] || by, k = designInk[name] || "ColorNoDesign";
+  return [name, row[k] !== undefined && row[k] !== "" ? sapColorHex(row[k]) : "#" + etoDisp[k].map(x => x.toString(16).padStart(2, "0")).join("")];
+}
 function buildColours() {
   const T = theme(), mode = $("colour").value, N = objCount(), out = new Uint8Array((N + 1) * 3), secs = sortedSections(), mats = [...new Set(sectionMat.values())].sort();
   legend = new Map();
+  const own = (kind, name) => { const v = (ownColours[kind] || {})[name]; return v === undefined || v === "" ? null : sapColorHex(v); }, devScreen = (ownColours.devices || []).find(r => r.DeviceType === "Screen") || {};
+  const springs = mode === "spring" ? [...new Set(Object.values(assign.f).concat(Object.values(assign.a)).map(x => x.spr).filter(Boolean))].sort() : [];
   buildDesignView();
   const put = (id, hex) => { const c = rgb(hex); out[id * 3] = c[0] * 255; out[id * 3 + 1] = c[1] * 255; out[id * 3 + 2] = c[2] * 255; };
   const kindName = {column: "Columns", beam: "Beams", brace: "Braces", floor: "Floors", wall: "Walls", ramp: "Ramps", opening: "Openings"};
   for (const o of frames.concat(areas)) {
     let c, label;
     if (dview) { const v = dview.byObj.get(o.id); c = designColour(v) || (o.type === "a" ? (T.dark ? "#3a4248" : "#dde2e5") : T.dark ? "#59636a" : "#b4bcc1"); label = null; }
-    else if (mode === "section") { c = palette[secs.indexOf(o.type + ":" + o.section) % palette.length]; label = o.section || "(none)"; }
-    else if (mode === "material" && sectionMat.size) { const m = sectionMat.get(o.section) || ""; c = palette[(mats.indexOf(m) + 3) % palette.length]; label = m || "(not known)"; }
-    else if (mode === "spring") { const s = (o.type === "f" ? assign.f : assign.a)[o.name] || {}; label = s.spr || "None"; c = s.spr ? palette[[...new Set(Object.values(assign.f).concat(Object.values(assign.a)).map(x => x.spr).filter(Boolean))].sort().indexOf(s.spr) % palette.length] : (T.dark ? "#59636a" : "#b4bcc1"); }
-    else if (mode === "group") { const s = (o.type === "f" ? assign.f : assign.a)[o.name] || {}, gname = (s.grp || []).find(x => !selGroups.size || selGroups.has(x)); label = gname || "None"; c = gname ? palette[groupNames().indexOf(gname) % palette.length] : (T.dark ? "#59636a" : "#b4bcc1"); }
-    else if (mode === "designtype") { const m = (sectionMat.get(o.section) || "").toLowerCase(); label = o.type === "a" ? "No Design" : /steel|^s\d|a992|a36|fy/.test(m) ? "Steel Frame" : /conc|^c\d|fc|4000/.test(m) ? "Concrete Frame" : "No Design"; c = {"Steel Frame": "#d0342c", "Concrete Frame": "#2f8ff7", "No Design": T.dark ? "#59636a" : "#9aa4aa"}[label]; }
-    else if (mode === "bw") { c = T.dark ? "#ffffff" : "#000000"; label = null; }
-    else if (mode === "printer") { c = {column: "#c00000", beam: "#0000c0", brace: "#008000", floor: "#a0a0a0", wall: "#c08040", ramp: "#a0a0a0", opening: "#606060"}[o.kind] || "#404040"; label = kindName[o.kind] || o.kind; }
-    else if (mode === "story") { const st = o.story || ""; label = st || "(none)"; c = palette[Math.max(0, stories.findIndex(x => x.name === st)) % palette.length]; }
+    else if (mode === "section") { c = own(o.type, o.section) || palette[secs.indexOf(o.type + ":" + o.section) % palette.length]; label = o.section || "(none)"; }
+    else if (mode === "material" && sectionMat.size) { const m = sectionMat.get(o.section) || ""; c = own("mat", m) || palette[(mats.indexOf(m) + 3) % palette.length]; label = m || "(not known)"; }
+    else if (mode === "spring") { const s = (o.type === "f" ? assign.f : assign.a)[o.name] || {}; label = s.spr || "None"; c = s.spr ? own("spr", s.spr) || palette[springs.indexOf(s.spr) % palette.length] : (T.dark ? "#59636a" : "#b4bcc1"); }
+    else if (mode === "group") { const s = (o.type === "f" ? assign.f : assign.a)[o.name] || {}, gname = (s.grp || []).find(x => !selGroups.size || selGroups.has(x)); label = gname || "None"; c = gname ? own("grp", gname) || palette[groupNames().indexOf(gname) % palette.length] : (T.dark ? "#59636a" : "#b4bcc1"); }
+    else if (mode === "designtype") { [label, c] = o.type === "a" ? ["No Design", kindInk(o, T)] : designTypeOf(o, devScreen); }
+    else if (mode === "bw" || mode === "printer") { c = kindInk(o, T); label = mode === "bw" ? null : kindName[o.kind] || o.kind; }
+    else if (mode === "story") { const st = o.story || ""; label = st || "(none)"; c = own("story", st) || palette[Math.max(0, stories.findIndex(x => x.name === st)) % palette.length]; }
     else if (mode === "ratio") { const r = ratio.get(o.id); c = ratioColour(r) || (o.type === "a" ? (o.kind === "wall" ? T.wall : T.floor) : T.dark ? "#59636a" : "#b4bcc1"); label = o.type === "a" && r === undefined ? null : ratioLabel(r); }
     else { c = o.type === "a" ? (o.kind === "wall" ? T.wall : T.floor) : T[o.kind] || T.other; label = kindName[o.kind] || o.kind; }
     const ec = etrFrameContour(o) || etrEnergyColour(o); if (ec) { c = ec; label = null; }
@@ -10877,7 +10906,7 @@ function etnOptionForm(f, was) {
 // 2). A click on a name or a swatch opens the Windows Color box. The colours are the ones the model's file keeps
 // ("Options - Colors - Display" and "- Output"), by SAP2000's words or its number; what the file has no place for (Frame
 // Edges, User Mesh Edge, the hinge colours, the transparencies) is kept on this PC. Only Screen's colours are changed.
-const sapColorWord = {blue: "#0000ff", red: "#ff0000", green: "#00ff00", cyan: "#00ffff", yellow: "#ffff00", white: "#ffffff", black: "#000000", magenta: "#ff00ff", orange: "#ff8000", darkred: "#800000", gray8dark: "#a9a9a9", gray4: "#c0c0c0"};
+const sapColorWord = {blue: "#0000ff", red: "#ff0000", green: "#00ff00", cyan: "#00ffff", yellow: "#ffff00", white: "#ffffff", black: "#000000", magenta: "#ff00ff", orange: "#ff8000", darkred: "#800000", gray8dark: "#808080", gray7: "#909090", gray6: "#a0a0a0", gray5: "#b0b0b0", gray4: "#c0c0c0", gray3: "#d0d0d0", gray2: "#e0e0e0", gray1light: "#f0f0f0", darkcyan: "#008080"};
 const sapColorHex = v => { const w = String(v === undefined ? "" : v).trim(); return sapColorWord[w.toLowerCase()] || (/^\d+$/.test(w) ? hmColorHex(w) : "#808080"); };
 const sapColorOf = h => { const w = {"#0000ff": "Blue", "#ff0000": "Red", "#00ff00": "Green", "#00ffff": "Cyan", "#ffff00": "Yellow", "#ffffff": "White", "#000000": "Black"}[h]; return w || String(hmColorNumber(h)); };
 const sapDispDef = {Points: "Blue", LinesFrame: "Blue", "~FrameEdges": "Blue", LinesFrmDL: "Blue", LinesCable: "Green", LinesTendon: "Green", SpringLinks: "Green", Restraints: "Green", Releases: "Green", Axes: "Cyan", Text: "Black", ShadowLines: "Gray8Dark", GuideLines: "Gray8Dark", Highlight: "Red",

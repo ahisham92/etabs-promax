@@ -57,7 +57,9 @@ public static class SdbModel
     public static StructuralModel Read(ProgramFile file, string title = "Model", IReadOnlyList<SapKept.Item>? beside = null)
     {
         var section = Section(file);
-        var model = S2kReader.Read(new Writer(section, file.Program, file.Version) { Beside = beside ?? [] }.Write().Text, title).Model;
+        var writer = new Writer(section, file.Program, file.Version) { Beside = beside ?? [] };
+        var model = S2kReader.Read(writer.Write().Text, title).Model;
+        model.ColoursOfFile = Colours(writer);
         // Define > Foundation Properties: SAP2000's text file has no rows of them, so the Engine's own table is filled from
         // the records (SdbEdits.Foundations, sap2000-objects part 3, 2026-12-04), and a save writes back what changed.
         // Drawn sections (Section Designer): their shapes in the Engine's own lines, so they are shown and edited there (SDS, 2026-12-24).
@@ -72,6 +74,21 @@ public static class SdbModel
         if (SdbEdits.FoundationAssemblies(section) is { Count: > 0 } drawn3)
             (model.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundationAssemblies.Table] = drawn3;
         return model;
+    }
+
+    /// <summary>The colours of the file's definitions and devices, for View by Colors of (2026-12-31).</summary>
+    static ViewColours.OfFile Colours(Writer w)
+    {
+        var all = new ViewColours.OfFile();
+        void Put(string kind, string table, string named)
+        {
+            foreach (var row in w.RowsOf(table))
+                if (row.Find(c => c.Key == named).Value is { Length: > 0 } name && row.Find(c => c.Key == "Color").Value is { Length: > 0 } colour) all.Names[(kind, name)] = colour;
+        }
+        Put(ViewColours.Materials, "MATERIAL PROPERTIES 01 - GENERAL", "Material"); Put(ViewColours.Frames, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
+        Put(ViewColours.Shells, "AREA SECTION PROPERTIES", "Section"); Put(ViewColours.Groups, "GROUPS 1 - DEFINITIONS", "GroupName");
+        all.Devices.AddRange(w.RowsOf("OPTIONS - COLORS - DISPLAY").Select(r => r.ToDictionary(c => c.Key, c => c.Value)));
+        return all;
     }
 
     /// <summary>The file's model as SAP2000's table text.</summary>
@@ -218,6 +235,9 @@ public static class SdbModel
             Fill();
             return tables.ToDictionary(t => t.Key.ToUpperInvariant(), t => t.Value.Rows, StringComparer.OrdinalIgnoreCase);
         }
+
+        /// <summary>One table's rows, after <see cref="Write"/>.</summary>
+        public List<List<(string Key, string Value, string From)>> RowsOf(string table) => tables.TryGetValue(table, out var t) ? t.Rows : [];
 
         /// <summary>Values the Engine keeps beside the file, put into their rows.</summary>
         public IReadOnlyList<SapKept.Item> Beside { get; init; } = [];
