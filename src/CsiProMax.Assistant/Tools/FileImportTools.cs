@@ -204,14 +204,14 @@ public static class FileImportTools
                 }
             }
             // SAP2000's Edit > Interactive Database Editing: tables of its own names replace the model's own.
-            if (offline.Model.Target == "sap2000" && mode == "edit" && TableTools.EditTables(offline.Model) is var own && tables.All(t => own.Any(x => x.Name.Equals(t.Name, StringComparison.OrdinalIgnoreCase))))
+            if (offline.Model.Target == "sap2000" && mode == "edit" && TableTools.EditTables(offline.Model) is var sapOwn && tables.All(t => sapOwn.Any(x => x.Name.Equals(t.Name, StringComparison.OrdinalIgnoreCase))))
             {
                 StructuralModel Of(List<ModelTable> list)
                 {
-                    try { var r = CsiProMax.S2k.S2kReader.Read(SapText(list, offline.Model), "tables"); if (!ReferenceEquals(list, own)) notes.AddRange(r.Notes); return r.Model; }
+                    try { var r = CsiProMax.S2k.S2kReader.Read(SapText(list, offline.Model), "tables"); if (!ReferenceEquals(list, sapOwn)) notes.AddRange(r.Notes); return r.Model; }
                     catch (Exception ex) when (ex is InvalidDataException or CsiProMax.E2k.E2kFormatException or ArgumentException) { throw new ToolInputException(ex.Message + " Nothing was changed."); }
                 }
-                var (was, now) = (Of(own), Of(EditedWhole(own, tables, notes)));
+                var (was, now) = (Of(sapOwn), Of(EditedWhole(sapOwn, tables, notes)));
                 var edited = ModelChange.Edit(offline.Model, was, now);
                 offline.Restore(edited, offline.Path);
                 return new JsonObject
@@ -221,6 +221,27 @@ public static class FileImportTools
                     ["notes"] = new JsonArray(notes.Distinct().Take(60).Select(x => (JsonNode)x).ToArray()),
                     ["checks"] = new JsonArray(CsiProMax.Checks.ModelChecks.Run(edited).Take(20).Select(f => (JsonNode)$"{f.Severity}: {f.Message}").ToArray()),
                 };
+            }
+            StructuralModel? own = null;
+            if (offline.Model.Target == "etabs" && mode != "edit" && EtabsOwnTables.Are(tables))
+            {
+                // ETABS's own export: whole for a new model; added to the one open by the Engine's rules, in its own tables. // ETABS itself
+                try { own = EtabsOwnTables.Read(tables, offline.Model.Units, notes); }
+                catch (Exception ex) when (ex is InvalidDataException or CsiProMax.E2k.E2kFormatException or ArgumentException) { throw new ToolInputException(ex.Message + " Nothing was changed."); }
+                if (!ModelUnits.Same(own.Units, offline.Model.Units)) own = ModelUnits.Convert(own, offline.Model.Units);
+                if (mode == "new")
+                {
+                    own.Title = Path.GetFileNameWithoutExtension(a.Text("file_name").Length > 0 ? a.Text("file_name") : path);
+                    offline.Restore(own, "");
+                    return new JsonObject
+                    {
+                        ["mode"] = "New Model",
+                        ["read"] = new JsonArray(tables.Select(x => (JsonNode)x.Name).ToArray()),
+                        ["notes"] = new JsonArray(notes.Distinct().Take(60).Select(x => (JsonNode)x).ToArray()),
+                        ["checks"] = new JsonArray(CsiProMax.Checks.ModelChecks.Run(own).Take(20).Select(f => (JsonNode)$"{f.Severity}: {f.Message}").ToArray()),
+                    };
+                }
+                tables = ModelTables.Export(own);
             }
             if (mode == "new")
             {
@@ -239,6 +260,12 @@ public static class FileImportTools
             else
             {
                 copy = ModelFile.FromJson(ModelFile.ToJson(offline.Model));
+                // Definitions the Engine's tables have no row for (steel sections, decks, other materials) go in as they are where the name is free.
+                if (own is not null)
+                {
+                    void Bring<T>(List<T> mine, List<T> theirs, Func<T, string> name) { foreach (var x in theirs) if (!mine.Exists(y => name(y) == name(x))) mine.Add(x); }
+                    Bring(copy.Materials, own.Materials, x => x.Name); Bring(copy.FrameSections, own.FrameSections, x => x.Name); Bring(copy.ShellSections, own.ShellSections, x => x.Name); Bring(copy.Diaphragms, own.Diaphragms, x => x.Name);
+                }
                 try { tables = TableImport.Merge(copy, tables, o, notes); }
                 catch (ArgumentException ex) { throw new ToolInputException(ex.Message + " Nothing was changed."); }
             }
