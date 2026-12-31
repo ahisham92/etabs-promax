@@ -180,8 +180,7 @@ same too (NPQ10 M1 to M4, 2026-12-31). A response spectrum's by such a ratio is 
 Consider Collapse is as SAP2000 saved it for groups, joints, frames and areas (CD2, CD3). A solid or a link to remove is written by
 SAP2000's order of object kinds and said to be not proven; a cable or tendon is refused by name.
 
-Forms built without a picture of the program's own: SAP2000's Consider Collapse, and the
-tendon Quick Start's Parabolic 2 to 4 and circular shapes; ETABS's At Angle(s) grid lines (length and label).
+Forms built without a picture of the program's own: SAP2000's Consider Collapse; ETABS's At Angle(s) grid lines (length and label).
 SAP2000's Integration Parameters of a time history in the frequency domain too (its values are as
 SAP2000 saved them, FD1, 2026-12-23).
 
@@ -335,10 +334,9 @@ type, as in SAP2000's form. Still seen in no save: a target whose Active is No.
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| A foundation property deleted while foundations are drawn; a drawn foundation whose every object is deleted (the Engine takes it out) | FD01 to FD04, and NPQ8 F1 for one object deleted, which keeps its entry with no place | The same model before and after each delete |
+| A drawn foundation whose every object is deleted (the Engine takes it out) | FD01 to FD04, and NPQ8 F1 for one object deleted, which keeps its entry with no place; a property deleted beside drawn foundations is SAP2000's own record (NPQ12 F4, 2026-12-31) | The same model before and after |
 | A hinge on a steel shape other than I, channel, double channel, tee, angle, double angle, box, pipe and plate; a circular P-M2-M3 interaction surface of the user's own | NQ1 to NQ4 (2026-12-23) and NPQ8, NPQ10 (2026-12-31: a curvature hinge of any length, a circular M2-M3 surface, a double channel), the same on the shapes they have. SAP2000 deletes a hinge with yield values from a General section and a cold formed C or Z, so the Engine refuses it there by name | One of each |
 | A field of something the model has changed alone, where no save shows that one field changed (the save names each one). SAP2000 opened and kept 182 of them, in 35 tables, on 2026-12-24 (NP5): those are proven | The place SAP2000's own files read it from; only that value changes when the file is read back | The field changed in its form, OK, save |
-| A Sumitomo damper's damping fluctuation coefficient other than 1 | SC3d and SC4b (SAP2000's table import drops the coefficient) | One damper with a coefficient of 1.2, saved |
 | A tube's shear areas with a corner radius: up to 3.5% off, and up to half where a corner ends on one of the 100 slices. An angle's plastic modulus about 2 with a fillet: up to 4.3% off. A channel's torsion constant with a fillet and a web thicker than its flanges: up to 1.8% under | 161 tubes, 180 angles and 341 channels made by SAP2000 26.3 (2026-12-31), whose other values are the same; the Engine's Run has SAP2000 work it out itself before the analysis, so results are on SAP2000's own value | The rule SAP2000 has for these |
 | A frame's concrete design overwrites (ACI 318-19), changed or set back to the program | w006 to w008 for the values set; the program's own as a new frame of Model-B has them (N01 to N04) | Each overwrite set, then cleared, saved |
 | SAP2000's design codes: 72 of the 96 in its tables are written. The other 24 are older editions SAP2000 26.3 itself does not take, and are refused by name. Six that SAP2000 opens under another code (Chinese 2010 and AASHTO Concrete 07 concrete; AASHTO LRFD 2007 and 2020, Chinese 2010 and 2018 steel, 2026-12-31) are set again at the Engine's Run, with their preferences and overwrites | SAP2000's own SetCode took 58 of the names in its tables and 14 under another name, all saved (CSA A23.3-19 for CSA-A233-19), which the file then has (2026-12-24). A code change writes the name alone, as ETABS does (PR00 to PR07). The first four open the same way from files that are SAP2000's own there, byte for byte (DOPN) | One file whose code the Engine changed, opened in SAP2000, for each kind; one Run of each of the six |
@@ -451,11 +449,8 @@ A thickness by joint pattern is proven too: SAP2000 26.3 opened the Engine's fil
 Some values SAP2000's forms have no box for, or only beside a choice. The Engine sets them the way SAP2000's user does and the save says what
 else changed (Ahmed 2026-12-24). SAP2000 26.3 opened the Engine's files of these on 2026-12-31 (NPQ2), saved them and exported each as given: a
 load case started from a linear static case (its nonlinear copy), a vehicle's class with a factor, a shell section's material angle (17 and -31), an
-X grid line's bubble at the start, a joint made special, and the automatic combinations of steel and of concrete turned off. Left:
-
-| Asked for | What the save does | Proof wanted |
-| --- | --- | --- |
-| Station spacing by the other rule, with no number given | The choice, with the number the file has for it | The choice and the number in SAP2000's export |
+X grid line's bubble at the start, a joint made special, and the automatic combinations of steel and of concrete turned off.
+Output stations by the other rule are proven too, each way (NPQ12, 2026-12-31).
 
 A shear modulus typed gives Poisson's ratio, the Von Mises yield stress the material's own strength, and a load's distance along the frame its
 relative distance: values proven on their own.
@@ -482,14 +477,11 @@ The eight shapes (C, Z, L, Hat, Box, Pipe, I and T) are written with SAP2000's o
 | What | Built from | What a save would show |
 | --- | --- | --- |
 | A Cold Formed Z whose lips are not at 90 degrees: its warping constant | The middle line's own, which is SAP2000's at 90 degrees; on the sloped ones SAP2000 saved it is 0.03 to 1% off, by a rule not found; the Engine's Run has SAP2000 work it out itself before the analysis, so results are on SAP2000's own value | The rule SAP2000 has |
-| A Cold Formed Hat with Include Shear Center Offset in Analysis unticked | A steel channel's tick (P5), the same field of the same record; a C came back as written (2026-12-31) | One unticked |
 
 ### Load patterns, kept in the .SDB (run on Model-B, 2026-12-23)
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| Notional load patterns | A Live or Other pattern of the file, with the API's number for the type (12), as the Snow, Temperature and Roof Live ones SAP2000 kept have theirs | One with its load case: the case's design type and action |
-| Notional load patterns | A Live or Other pattern of the file, with the API's number for the type (12), which every type a save did show keeps | One pattern of each with its load case: the case's design type and action |
 
 ### Definitions SAP2000 has and no save used until 2026-12-31
 
@@ -507,7 +499,6 @@ the Resultant one too (0.123 asked, 0.03898773 the largest: every joint moved 3.
 
 | What | What would show it |
 | --- | --- |
-| GL2000's last two values | One concrete with those values changed, saved by SAP2000. Its tables did not take them |
 | A Highway Curve in plan is drawn as an arc at the corner; how many points a Circular Curve in elevation is drawn with; a Highway Curve in elevation given a radius | The line drawn in SAP2000, beside the Engine's: SAP2000 kept the Engine's points as they were when it saved the file again |
 | A stage or step number of the target's case | One joint with a target set in the form: SAP2000 kept the Engine's in the file, but its export does not show it |
 
@@ -747,7 +738,6 @@ value no save holds:
 | The notes and automatic combinations of a shell design request, greyed | SAP2000 26.3's pictures of 2026-12-31 show the menus and the forms these open from, which are laid out as pictured | A request with notes |
 | SAP2000's Pushover Parameter Sets: the small forms of Modify/Show... and Modify/Show SSI... (the sets of all five kinds are in the .SDB and their words are SAP2000's own, U02 and V01 of 2026-12-31) | The small forms show the table's field names | A picture of the small forms |
 | SAP2000's Virtual Work Diagram > Show Named Set..., and the Foundation Assembly Operations form of a model with an assembly: Modify/Show... opens the rows of SAP2000's two tables, Unlink and Delete take the assembly's definition off and leave its objects, Update is left to SAP2000 | The pictures of 2026-12-31 show both forms with nothing in them | A picture of each with one item |
-| SAP2000's analysis options: the hinges' damping other than Tangent Stiffness and its mixed fraction (memory-mapped files No, the process of its own and the number of parallel cores are proven, F04 and Q07 of 2026-12-31) | The same record in ETABS 23.2's file, whose other fields stand in the same order; the rest is proven by SAP2000's own saves (sap-vars v001 to v013) | A save with each set |
 | SAP2000's design targets picked in the Engine (the combinations of all four designs, the bracing and the design groups are proven: Q06, U01 and F09 of 2026-12-31) | SAP2000's own tables. Steel design targets are written into the .SDB as SAP2000 keeps them | One Run with a target of each kind; a target whose Active is No |
 
 Not in the program's own file:

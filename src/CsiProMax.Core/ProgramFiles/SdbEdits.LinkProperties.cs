@@ -350,11 +350,8 @@ public sealed partial class SdbEdits
                 Pivot = hysteresis == 3 ? [N(r, "PivotAlpha1", 10), N(r, "PivotAlpha2", 10), N(r, "PivotBeta1", 0.7), N(r, "PivotBeta2", 0.7), N(r, "PivotEta")] : null,
             });
         }
-        foreach (var x in dofs.Where(x => x.Nonlinear && type == 16))
-        {
-            // The four product models are SAP2000's own (NPQ8 S1, 2026-12-31).
-            if (x.Values[6] != 1) unproven.Add($"{LinkDirections[x.Dof]}'s damping fluctuation coefficient other than 1");
-        }
+        // A Sumitomo damper: the four product models are SAP2000's own (NPQ8 S1, 2026-12-31), and it kept a damping fluctuation
+        // coefficient of 1.2, listed as CoStrain2 (NPQ12 T6, 2026-12-31).
         foreach (var x in dofs.Where(x => x.Hysteresis == 6))
             if (x.Hysteretic is { } w && (w[1] < w[2] || w[2] < w[3] || w[7] < w[8] || w[8] < w[9])) return (null, $"{word}: {LinkDirections[x.Dof]}'s degrading factors f0, f1 and f2 must not rise, or the program does not take them", unproven);
         // The program takes no row where these are the other way round (SC3d).

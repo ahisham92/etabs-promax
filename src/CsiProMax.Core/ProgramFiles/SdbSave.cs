@@ -3533,7 +3533,6 @@ public static partial class SdbSave
                     if (shape == "Channel") e.SetShearCentreOffset(key, S(r, "IncludeSCAn") != "No");
                     if (!changed) FillNew(e, now, name, "SectionName", t => t.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase), k => k.EndsWith("Mod", StringComparison.Ordinal));
                     if (unproven is not null) e.SectionNotProven($"frame section {name} ({shape}): {unproven}{RunWorksOut}");
-                    if (offset && shape.Contains("Hat", StringComparison.OrdinalIgnoreCase)) e.SectionNotProven($"frame section {name} ({shape}): Include Shear Center Offset in Analysis unticked, kept where a channel keeps it");
                 });
                 InPlace();
                 continue;
