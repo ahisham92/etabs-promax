@@ -126,7 +126,7 @@ public sealed partial class EdbEdits
     {
         "Concrete Box" => ConcreteBoxShape, "Concrete Pipe" => ConcretePipeShape, "Concrete Cross" => ConcreteCrossShape, "Steel Plate" => SteelPlateShape,
         "Steel Castellated" => CastellatedShape, "Steel Cellular" => CellularShape, "Precast I" => PrecastIShape,
-        "Cold Formed C" => ColdFormedCShape, "Cold Formed Z" => ColdFormedZShape, "Cold Formed Hat" => ColdFormedHatShape, _ => CompositeShape(shape),
+        "Cold Formed C" => ColdFormedCShape, "Cold Formed Z" => ColdFormedZShape, "Cold Formed Hat" => ColdFormedHatShape, "BU I Cover Plate" => CoverPlatedShape, _ => CompositeShape(shape),
     };
 
     /// <summary>
@@ -222,6 +222,76 @@ public sealed partial class EdbEdits
         SetDouble(section.Field("TimeDependent")!.Items![1], 1);
         section.Field("Color")!.Number = NewColour;
         return section;
+    }
+
+    /// <summary>A cover plate: its width, thickness and material.</summary>
+    public sealed record Plate(double Width, double Thick, string Material);
+
+    /// <summary>
+    /// Adds a steel I section with a cover plate on its top, its bottom or both as ETABS 23.2 made its own in NPZ9 (CV1 to CV4, 2026-12-31): the I section and the plates by their places, an outline for each, and
+    /// the values of all together, a plate of another material counted by its modulus. ETABS's table gave its own the model's first concrete; here it is the I section's material.
+    /// </summary>
+    public void AddCoverPlated(string name, string inside, Plate? top, Plate? bottom, double lengthM)
+    {
+        var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
+        if (sections.Any(x => x.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        var at = sections.FindIndex(x => x.Field("Name")?.Text == inside);
+        if (at < 0) throw new InvalidDataException($"The model has no frame section {inside}.");
+        var root = sections[at].Items!;
+        if (root[FsShape].Number != 1 || SteelOutlines(root, lengthM) is not [{ } steel]) throw Refused($"cover plated section {name} of {inside}, which is not a steel I section");
+        if (top is null && bottom is null || top is { } t0 && !(t0.Width > 0 && t0.Thick > 0) || bottom is { } b0 && !(b0.Width > 0 && b0.Thick > 0)) throw Refused($"cover plated section {name}, whose plates have no size");
+        double own = Math.Max(root[FsT2].Double, root[FsWidth].Double), under = bottom?.Thick ?? 0, tall = root[FsT3].Double, d = tall + under + (top?.Thick ?? 0);
+        double high = Math.Max(root[FsT2].Double, top?.Width ?? 0), low = Math.Max(root[FsWidth].Double, bottom?.Width ?? 0), wide = Math.Max(high, low), c = wide / 2;
+        (double X, double Y)[] Rectangle(double width, double from, double to) => [(c - width / 2, to), (c + width / 2, to), (c + width / 2, from), (c - width / 2, from)];
+        var place = root[FsMaterial].Number;
+        double E(long material, string modulus = "E") => Model.Section(PropertiesSection).Items![0].Items![(int)material - 1].Field("Temperatures")!.Items![0].Field(modulus)!.Items![0].Double;
+        var parts = new List<((double X, double Y)[] Outline, long Material, double Ratio)> { ([.. steel.Select(p => (p.X - own / 2 + c, p.Y + under))], place, 1) };
+        void Add(Plate? plate, double from)
+        {
+            if (plate is null) return;
+            var of = MaterialOf(plate.Material).Number;
+            parts.Add((Rectangle(plate.Width, from, from + plate.Thick), of, of == place ? 1 : E(of) / E(place)));
+        }
+        Add(bottom, 0); Add(top, under + tall);
+        var v = SdShapes.Work([.. parts.Select((p, k) => SdShapes.Outlined(k.ToString(System.Globalization.CultureInfo.InvariantCulture), p.Outline))], x => parts[int.Parse(x.Material, System.Globalization.CultureInfo.InvariantCulture)].Ratio);
+        double plastic = PlasticAxis(y => parts.Sum(p => p.Ratio * AreaBelow(p.Outline, y)), v.Area, d, v.Y);
+        (double X, double Y)[][] outlines = [.. parts.Select(p => p.Outline)];
+        var section = Blank(name, CoverPlatedShape, place, lengthM);
+        var s = section.Items!;
+        // Each flange with its plate, about axis 2: the shear centre and the warping constant.
+        static double Bent(double width, double thick) => width * width * width * thick / 12;
+        double i1 = Bent(root[FsT2].Double, root[14].Double), p1 = top is null ? 0 : Bent(top.Width, top.Thick), i2 = Bent(root[FsWidth].Double, root[18].Double), p2 = bottom is null ? 0 : Bent(bottom.Width, bottom.Thick);
+        double y1 = (i1 * (under + tall - root[14].Double / 2) + p1 * (d - (top?.Thick ?? 0) / 2)) / (i1 + p1), y2 = (i2 * (under + root[18].Double / 2) + p2 * under / 2) / (i2 + p2), apart = y1 - y2;
+        (i1, i2) = (i1 + p1, i2 + p2);
+        SetDoubles(s, (FsT3, d), (FsT2, high), (14, 0.15 / lengthM), (15, 0.2 / lengthM), (16, 0.2 / lengthM), (FsWidth, low), (18, 0.15 / lengthM), (19, 0.02 / lengthM), (28, v.Y - d / 2), (30, plastic - d / 2), (32, y2 + apart * i1 / (i1 + i2) - d / 2),
+            (33, v.Area), (34, parts.Sum(p => AreaBelow(p.Outline, d) * (p.Material == place ? 1 : Weight(p.Material) / Weight(place)))), (35, SdTorsion.Of([.. parts.Select(p => (p.Outline, p.Material == place ? 1 : E(p.Material, "G") / E(place, "G")))])), (36, v.I33), (37, v.I22), (39, parts.Any(p => p.Ratio != 1) ? v.As2 : OutlineShearArea(outlines, false, v.I33)), (40, parts.Any(p => p.Ratio != 1) ? v.As3 : OutlineShearArea(outlines, true, v.I22)),
+            (41, v.I33 / (d - v.Y)), (42, v.I33 / v.Y), (43, v.I22 / c), (44, v.I22 / c), (45, v.Z33), (46, v.Z22), (47, Math.Sqrt(v.I33 / v.Area)), (48, Math.Sqrt(v.I22 / v.Area)), (50, Math.Max(v.I33, v.I22)), (51, Math.Min(v.I33, v.I22)),
+            (52, v.I33 >= v.I22 ? 90 : 0), (68, apart * apart * i1 * i2 / (i1 + i2)));
+        DrawPieces(section, CompositeTemplate(Model)!.Field("Polygons")!.Items![0], [.. parts.Select(p => p.Outline)], place);
+        for (var k = 0; k < parts.Count; k++)
+        {
+            var record = section.Field("Polygons")!.Items![k].Items!;
+            (record[0].Number, record[10].Number) = (parts[k].Material, k == 0 ? 1 : parts.Count - k + 1);
+        }
+        List<Value> items = [BuiltUpItem(1, at + 1, null)];
+        if (top is not null) items.Add(BuiltUpItem(2, 0, top));
+        if (bottom is not null) items.Add(BuiltUpItem(3, 0, bottom));
+        var list = section.Field("BuiltUpItems")!;
+        list.Items = items;
+        s[s.IndexOf(list) - 1].Number = items.Count;
+        sections.Add(section);
+        Changed();
+
+        double Weight(long material) => Model.Section(PropertiesSection).Items![0].Items![(int)material - 1].Field("WeightPerVolume")!.Double;
+        Value BuiltUpItem(int kind, int of, Plate? plate)
+        {
+            var item = Blank("BuiltUpItem", 1);
+            (item.Field("Kind")!.Number, item.Field("Section")!.Number) = (kind, of);
+            if (plate is null) return item;
+            SetDouble(item.Field("Thickness")!, plate.Thick); SetDouble(item.Field("Width")!, plate.Width);
+            item.Field("Material")!.Number = MaterialOf(plate.Material).Number;
+            return item;
+        }
     }
 
     static void DrawPieces(Value section, Value outline, (double X, double Y)[][] pieces, long material)

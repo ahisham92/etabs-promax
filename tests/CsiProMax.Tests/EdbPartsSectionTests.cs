@@ -143,6 +143,8 @@ static class EdbPartsSectionTests
             Ok(new { name = "CPM-RI2", shape = "Steel I/Wide Flange", material = Of("Steel"), dims = new { D = 400, B = 300, TF = 25, TW = 14 } });
             Ok(new { name = "CPM-CA2", shape = "Steel Castellated", extras = new { TopRootISection = "CPM-RI", BottomRootISection = "CPM-RI2", HoleSpacing = "600", HoleWidth = "200", HoleHeight = "300" } });
             Ok(new { name = "CPM-CE2", shape = "Steel Cellular", extras = new { TopRootISection = "CPM-RI", BottomRootISection = "CPM-RI2", HoleSpacing = "600", HoleDiameter = "350" } });
+            Ok(new { name = "CPM-CV1", shape = "BU I Cover Plate", extras = new { ISection = "CPM-RI", IsTopPlate = "Yes", TPMaterial = Of("Steel"), TPWidth = "220", TPThickness = "18", IsBotPlate = "No" } });
+            Ok(new { name = "CPM-CV2", shape = "BU I Cover Plate", extras = new { ISection = "CPM-RI", IsTopPlate = "Yes", TPMaterial = Of("Steel"), TPWidth = "180", TPThickness = "20", IsBotPlate = "Yes", BPMaterial = Of("Steel"), BPWidth = "250", BPThickness = "16" } });
             Ok(new { name = "CPM-ER", shape = "Concrete Encasement Rectangle", material = Of("Steel"), extras = new { t3 = "900", t2 = "450", EmbedISect = "CPM-RI2", EncaseMat = Of("Concrete") } });
             Ok(new { name = "CPM-PI1", shape = "Precast I", material = Of("Concrete"), extras = new { B1 = "300", B2 = "400", B3 = "150", B4 = "0", D1 = "900", D2 = "150", D3 = "75", D4 = "0", D5 = "100", D6 = "150", SketchType = "I Girder" } });
             var r = EdbSave.Save(path, m, output);
@@ -161,12 +163,25 @@ static class EdbPartsSectionTests
                 for (var i = 0; i < own.Length; i++)
                     Check(Math.Abs(At(i) / own[i] - 1) < (i == 3 ? 0.012 : 1e-6), $"{name}, value {i}: {At(i)}, ETABS's {own[i]}");
             }
+            // Cover plated ones: ETABS's own over the ratio of the two moduli its table counts the steel by. The torsion constant is within 0.3%, the warping constant within 20% and the shear centre (32) near, by the two flanges with their plates.
+            int[] at = [12, 13, 17, 28, 30, 32, 35, 36, 37, 39, 40, 41, 42, 43, 44, 45, 46, 68];
+            foreach (var (name, own) in new (string, double[])[]
+            {
+                ("CPM-CV1", [518, 220, 200, 59.19414894, 188.9865586, 117.8456429, 2882248.129, 656170526.4, 37344333.33, 5201.641717, 9851.626553, 3284040.597, 2062170.309, 339493.9394, 339493.9394, 2729960.002, 549500, 1.947918646e+12]),
+                ("CPM-CV2", [536, 200, 250, -7.139186296, -21.99802209, -87.05032954, 4805703.864, 969693464.8, 51925666.67, 5373.050066, 13218.8464, 3524374.255, 3717282.987, 415405.3333, 415405.3333, 4060360, 743700, 3.865625824e+12]),
+            })
+            {
+                var s = after.First(x => x.Field("Name")!.Text == name);
+                Check(s.Field("Shape")!.Number == 23 && s.Field("BuiltUpItems")!.Items!.Count == (name == "CPM-CV1" ? 2 : 3), $"{name}'s parts");
+                var off = at.Select((f, i) => (f, Ours: s.Items![f].Double, Own: own[i])).Where(x => Math.Abs(x.Ours - x.Own) > x.f switch { 35 => 0.003, 32 => 0.4, 68 => 0.2, _ => 1e-6 } * Math.Max(1, Math.Abs(x.Own))).Select(x => $"/{x.f}: {x.Ours:G10}, ETABS's {x.Own:G10}").ToList();
+                Check(off.Count == 0, name + "\n" + string.Join("\n", off));
+            }
             var back = EdbSave.Open(output);
             Check(PropertyDefs.FrameExtras(back.FrameSections.Find(f => f.Name == "CPM-CE2")!)["HoleDiameter"] == "350", "read back");
             // The steel inside an encased column is named a second time, by the place ETABS's own form and .e2k go by; it follows a section deleted before it.
             static int Inside(List<Value> list) => BitConverter.ToInt32(list.First(x => x.Field("Name")!.Text == "CPM-ER").Items![83].Bytes, 2);
             Check(Inside(after) == after.FindIndex(x => x.Field("Name")!.Text == "CPM-RI2") + 1, $"the steel inside is number {Inside(after)}");
-            back.FrameSections.RemoveAll(f => f.Name is "CPM-RI" or "CPM-CA2" or "CPM-CE2");
+            back.FrameSections.RemoveAll(f => f.Name is "CPM-RI" or "CPM-CA2" or "CPM-CE2" or "CPM-CV1" or "CPM-CV2");
             var fewer = Path.Combine(Path.GetTempPath(), "cpm-cut-fewer.EDB");
             r = EdbSave.Save(output, back, fewer);
             Check(r.Written, "deleted, not written: " + string.Join(" | ", r.Refused));
