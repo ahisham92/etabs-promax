@@ -10238,7 +10238,8 @@ function popOut(k, sx, sy) {
   const s = panelState(k), el = panelInfo[k].el(), r = el.getBoundingClientRect();
   const w = Math.round(Math.max(260, r.width || s.fw || 320)), h = Math.round(Math.max(260, r.height || s.fh || 480));
   const x = Math.round(sx ?? window.screenX + r.left), y = Math.round(sy ?? window.screenY + r.top);
-  popWindow(k, el, panelTitles[k], x, y, w, h, () => {
+  popWindow(k, el, panelTitles[k], x, y, w, h, doc => {
+    forwardKeys(doc, true); // Undo and Redo work from the Tables' or the Explorer's own window too
     s.side = "window";
     el.classList.remove("float", "max", "doff"); el.classList.add("popped");
     Object.assign(el.style, {left: "", top: "", width: "", height: ""});
@@ -10292,9 +10293,9 @@ function retile() { $("views").querySelectorAll(".vsplit").forEach(e => e.remove
 // and Ctrl+Y there are the model's, from any view and any window (Ahmed 2026-12-31).
 const typingIn = t => !!(t && t.closest && (t.closest("textarea, [contenteditable]") || t.matches("input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=range]):not([type=color])") && !t.readOnly && !t.disabled));
 const stepKey = e => (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && /^[zy]$/i.test(e.key) && !typingIn(e.target);
-function forwardKeys(doc) {
+function forwardKeys(doc, stepsOnly) {
   for (const type of ["keydown", "keyup"]) doc.addEventListener(type, e => {
-    if (!stepKey(e) && e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
+    if (!stepKey(e) && (stepsOnly || e.target.closest && e.target.closest("input, textarea, select, [contenteditable]"))) return;
     const c = new KeyboardEvent(type, e); document.body.dispatchEvent(c); if (c.defaultPrevented) e.preventDefault();
   });
 }
