@@ -232,7 +232,7 @@ static class SafeTests
                 Check(PackTables.Kind(new TableName(name, name, false)) == "result", name + " is not taken as a result");
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             Check(html.Contains("cannot be drawn: it has no column for"), "Strip Forces draws a table without its columns");
-            Check(html.Contains("if (lack) { shellLacks.push(lack); continue; }") && html.Contains("hmSay(shellLacks[0], true)") && html.Contains("if (l) soilLacks.push(l);") && html.Contains("if (lack) hmSay(lack, true)"), "a shell or soil table without its columns leaves a grey button and no word");
+            Check(html.Contains("if (lack) { shellLacks.push(lack); continue; }") && html.Contains("hmSay(shellLacks[0], true)") && html.Contains("if (l) soilLacks.push(l);") && html.Contains("if (lack) hmSay(lack, true)") && html.Contains("hmNone(soilLacks[0] ||"), "a shell or soil table without its columns leaves a grey button and no word");
         });
 
         // Found on the walk through the list for 0.5.0 (2026-12-31): each worked when called, and no menu led to it.

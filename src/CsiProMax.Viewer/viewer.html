@@ -8544,7 +8544,7 @@ function rwSoilRead() {
 }
 // ETABS 23.2's form Display Soil Pressure, item for item (pictures of 2026-12-31).
 function rwSoilForm() {
-  const cs = rwSoilRead(); if (!cs.length) return hmNone("The results have no soil pressures: they come from floors on area springs, or on soil supports, after a run."); const U = etrUnits(), S = res.soilS || {copt: "Display on Undeformed Shape", lines: false, lw: 1, fill: true, transp: "0.0", values: false, range: [0, 0], scale: "auto", sf: 1};
+  const cs = rwSoilRead(); if (!cs.length) return hmNone(soilLacks[0] || "The results have no soil pressures: they come from floors on area springs, or on soil supports, after a run."); const U = etrUnits(), S = res.soilS || {copt: "Display on Undeformed Shape", lines: false, lw: 1, fill: true, transp: "0.0", values: false, range: [0, 0], scale: "auto", sf: 1};
   const d = dialog("Display Soil Pressure", `<div class="etr">${etrCaseBox()}
     <fieldset><legend>Options</legend><div class="etrCA"><span>Contour Option</span><select id="sO">${opts(["Display on Undeformed Shape", "Display on Deformed Shape", "Display in Extruded Form"], S.copt)}</select>
       <label><input type="checkbox" id="sL" ${S.lines ? "checked" : ""}>Show Lines</label><span data-en="lw" class="r">Line Width</span><input type="number" min="1" max="10" step="1" id="sW" data-en="lw" value="${S.lines ? S.lw : ""}">
