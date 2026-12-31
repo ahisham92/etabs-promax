@@ -172,6 +172,9 @@ public sealed partial class EdbEdits
                 throw Refused($"deleting slab or wall property {name}, which area {ai[SName].Text} uses");
         var decksOver = OverwriteDecks().Select(x => x.Place).ToList();
         if (decksOver.Exists(v => v.Number == at)) throw Refused($"deleting slab or wall property {name}, which a composite beam's design overwrites name");
+        // The design section of an area's concrete shell record, below 0 for the user's own (UL3, 2026-12-31).
+        var designed = ItemsAt(ObjectsSection, ShellList).Select(a => (Area: a, Design: ShellDesignOf(a)?.Items![3])).Where(x => x.Design is not null).ToList();
+        if (designed.Find(x => x.Design!.Number == -at) is { Area: { } by }) throw Refused($"deleting slab or wall property {name}, which area {by.Items![SName].Text}'s concrete shell design overwrites name");
         // Wall auto select lists name walls by place (L13); deleting a list, or a wall at or before one a list names, is not
         // captured yet.
         if (IsWallAutoSelect(list[(int)at - 1])) throw Refused($"deleting wall auto select list {name}");
@@ -184,6 +187,7 @@ public sealed partial class EdbEdits
         RemoveLast(list, at, name, "slab or wall property", () =>
         {
             foreach (var v in decksOver.Where(v => v.Number > at)) v.Number--;
+            foreach (var (_, design) in designed) if (Math.Abs(design!.Number) > at) design.Number -= Math.Sign(design.Number);
             EdbSafeValues.SlabGone(Model, at); // SAFE's drop panels name their slab by its place too
             foreach (var a in ItemsAt(ObjectsSection, ShellList))
                 if (a.Items is { Count: > SProperty2 } ai)
@@ -262,27 +266,38 @@ public sealed partial class EdbEdits
         if (PerformanceCheckCases().Where(x => x.Case.Number == at).Select(x => x.Check).FirstOrDefault() is { } check)
             throw Refused($"deleting load case {name}, which performance check {check} takes");
         if (list[at - 1].Field("CaseIndex") is { } index && index.Number != at - 1) throw NoTemplate("a load case whose index is its place in the list");
-        // A case names another as its initial conditions (field 8) or its modal case (field 9 of a nonlinear static case,
-        // type 2, as NL1 of F4 names Modal 3, or of a response spectrum case, type 8): one that names this case uses it.
+        // A case names another as its initial conditions (field 8), its modal case (field 9) or the case a hyperstatic one is of (field 10).
+        // One that started from this case starts from zero (ZNB of NPY2's R23 after ZNA was deleted, ETABS 23.2, 2026-12-31); a modal case in use stays.
         foreach (var c in list)
-            if (c != list[at - 1] && c.Items is { Count: > 9 } ci && (ci[8].Number == at || ci[9].Number == at && c.Field("Type")?.Number is NonlinearStaticType or ResponseSpectrumType))
-                throw Refused($"deleting load case {name}, which load case {ci[0].Text} starts from or takes as its modal case");
+        {
+            if (c == list[at - 1] || c.Items is not { Count: > 10 } ci) continue;
+            var type = c.Field("Type")?.Number;
+            if (ci[9].Number == at && type is NonlinearStaticType or ResponseSpectrumType or LinearModalHistoryType) throw Refused($"deleting load case {name}, which load case {ci[0].Text} takes as its modal case");
+            if (ci[10].Number == at && type == HyperstaticType) throw Refused($"deleting load case {name}, which load case {ci[0].Text} is the hyperstatic case of");
+        }
+        foreach (var c in list)
+        {
+            if (c == list[at - 1] || c.Items is not { Count: > 10 } ci) continue;
+            foreach (var place in new[] { ci[8], ci[9] }) if (place.Number == at) place.Number = 0;
+        }
         // Before the end of the list: each later case's index and each combination's place for a later case move down
         // one (E3, E4 and F4 of 2026-12-05, ETABS 23.2 deleting P1's case and LC1, also with nonlinear case NL1 after it:
-        // CP2, CL2 and CN's places went down one, NL1's index too, and NL1 itself named no case). A nonlinear or
-        // response spectrum case naming a later modal case is not read so and is refused.
+        // CP2, CL2 and CN's places went down one, NL1's index too, and NL1 itself named no case). A later modal or base case moves the same way.
         // G4, G5: a staged construction case after it changed only by its index; NL2 starting from NL1 after it went from
         // initial case 5 to 4. Every case after it was marked 10002 where it was 0 (not run), as ETABS marks a case changed.
-        var unread = list.Any(c => c.Items is { Count: > 9 } ci && c.Field("Type")?.Number is NonlinearStaticType or ResponseSpectrumType && ci[9].Number > at);
         LeaveTableSets(3, at, "load case " + name);
-        if (!unread || at == list.Count) TargetsFollow(false, n => n == at ? 0 : n > at ? n - 1 : n, $"load case {name} deleted");
-        RemoveLast(list, at, name, "load case", unread ? null : () =>
+        TargetsFollow(false, n => n == at ? 0 : n > at ? n - 1 : n, $"load case {name} deleted");
+        RemoveLast(list, at, name, "load case", () =>
         {
             foreach (var c in list)
             {
+                if (c.Items is { Count: > 10 } ci)
+                {
+                    foreach (var place in new[] { ci[8], ci[9] }) if (place.Number > at) place.Number--;
+                    if (c.Field("Type")?.Number == HyperstaticType && ci[10].Number > at) ci[10].Number--;
+                }
                 if (c.Field("CaseIndex") is not { } i || i.Number < at) continue;
                 i.Number--;
-                if (c.Items is { Count: > 8 } ci && ci[8].Number > at) ci[8].Number--;
                 if (c.Field("RunState") is { Number: 0 } state) state.Number = ChangedCase;
             }
             foreach (var combo in ItemsAt(LoadsSection, ComboList))

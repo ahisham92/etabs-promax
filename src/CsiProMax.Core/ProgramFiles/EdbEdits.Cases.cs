@@ -80,7 +80,7 @@ public sealed partial class EdbEdits
     /// none (0), and every other value ETABS's default.</summary>
     public void AddNonlinearStaticCase(string name, IReadOnlyList<(string Pattern, double Scale)> loads, bool pDelta)
     {
-        if (loads.Count == 0) throw Refused("a nonlinear static case with no loads");
+        // One without loads, which only keeps the state it starts from, is a case to ETABS too (2026-12-31).
         var (_, c) = NewCase(name, NonlinearStaticType, loads.Select(l => (1, PatternIndex(l.Pattern), 0, l.Scale)).ToList());
         c[CaseInitial].Number = 0;
         // SAFE's own nonlinear static cases on a model with no modal case hold 0 there (Case-1 to Case-3 of Ahmed's SAFE 22.7
@@ -96,7 +96,8 @@ public sealed partial class EdbEdits
         control.Field("Point")!.Number = highest + 1;
         var nonlinearity = c[30].Class == "Nonlinearity" ? c[30] : throw NoTemplate("a load case's geometric nonlinearity");
         nonlinearity.Field("Type")!.Number = pDelta ? PDeltaNonlinearity : 0;
-        SetCaseKind(c, loads[0].Pattern);
+        if (loads.Count > 0) SetCaseKind(c, loads[0].Pattern);
+        else if (c.Count > 46 && c[46].Field("CaseKind") is { } kind) kind.Number = NoPatternCaseKind;
         Changed();
     }
 

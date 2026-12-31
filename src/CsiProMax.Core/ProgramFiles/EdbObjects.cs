@@ -318,7 +318,12 @@ public static partial class EdbModel
                         $"  POINTASSIGN  {Q(own)}  {Q(level)}{(fixedDofs.Count > 0 ? $"  RESTRAINT  {Q(string.Join(" ", fixedDofs))}" : "")}{(spring > 0 ? $"  SPRINGPROP  {Q(Name(SpringNames("PointSprings"), spring))}" : "")}{(inMesh ? "  INCLUDEINANALYSISMESH  \"Yes\"" : "")}  USERJOINT  \"Yes\""));
                     continue;
                 }
-                if (!inMesh && fixedDofs.Count == 0 && spring <= 0 && jointDiaphragm <= 0 && !(I(j, 15) != 0 && OnTendon(j))) continue;
+                if (!inMesh && fixedDofs.Count == 0 && spring <= 0 && jointDiaphragm <= 0 && !(I(j, 15) != 0 && OnTendon(j)))
+                {
+                    // A joint that has only the user's own mark: for the text file alone (E1 of 2026-12-31).
+                    if (!SafeFile && I(j, 15) != 0 && !OwnPoint(j.Field("Number")!.Number) && Where(j) is var (marked, at15)) UserJoints.Add($"  POINTASSIGN  {Q(marked)}  {Q(at15)}  USERJOINT {Q("Yes")}");
+                    continue;
+                }
                 // A joint on one of the program's own points (byte 11, which POINT COORDINATES leaves out) has no line either:
                 // the run copy's diaphragm joints 41, 396, 399... (DIAPH "D-RF-01" USERJOINT) are not in ETABS 23.2's own
                 // text of the same file (R00-resave-unchanged: 4501 POINTASSIGN lines, the Engine had 16 more). Read in,
@@ -430,6 +435,7 @@ public static partial class EdbModel
         }
 
         internal readonly List<(string Point, string Place, string Assign)> LoneJoints = [];
+        internal readonly List<string> UserJoints = [];
 
         void LineAssigns()
         {
@@ -621,7 +627,7 @@ public static partial class EdbModel
                 else if (wall) words.AddRange(["OBJMESHTYPE", Q("DEFAULT")]);
                 else switch (I(s, 40))
                 {
-                    case 0: words.AddRange(["OBJMESHTYPE", Q("DEFAULT")]); break;
+                    case 0 or 4: words.AddRange(["OBJMESHTYPE", Q("DEFAULT")]); break; // 4: a deck's default as the program worked it out (2026-12-31)
                     case -2: words.AddRange(["OBJMESHTYPE", Q("NOAUTOMESH")]); break;
                     case -3: words.AddRange(["OBJMESHTYPE", Q("MESHN1XN2"), "MESHFLOORN1", Whole(46), "MESHFLOORN2", Whole(47)]); break;
                     case -4:

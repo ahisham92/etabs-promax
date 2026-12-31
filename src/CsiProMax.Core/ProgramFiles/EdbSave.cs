@@ -164,6 +164,7 @@ public static partial class EdbSave
         if (HoldsSlabRebar(file)) TakeSlabRebars(before, ProgramModel.Open(file));
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) TakeSafeCodeFactors(before, ProgramModel.Open(file));
         if (HoldsGauges(file)) TakeGauges(before, ProgramModel.Open(file));
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) NameByMaterial(target); // ETABS itself
         if (file.Program.StartsWith("ETABS", StringComparison.Ordinal) && ProgramModel.Open(file) is var own) { TakeJoistCode(before, own); TakeTargets(before, own); TakeAllGroup(before, own); } // ETABS itself
         if (HoldsCodeFunctions(before)) EtabsFunctionRecords.IntoModel(before, ProgramModel.Open(file));
         if (HoldsPanels(file)) TakePanels(before, ProgramModel.Open(file));
@@ -3726,7 +3727,7 @@ public static partial class EdbSave
         switch (d.Type)
         {
             case "Nonlinear Static":
-                if (accels.Count > 0 || patterns.Count == 0 || d.Geometric is not ("None" or "P-Delta" or "P-Delta and Large Displacements")) { No($"{what} ({d.Geometric}, {accels.Count} accelerations)"); return; }
+                if (accels.Count > 0 || d.Geometric is not ("None" or "P-Delta" or "P-Delta and Large Displacements")) { No($"{what} ({d.Geometric}, {accels.Count} accelerations)"); return; }
                 var pDelta = d.Geometric == "P-Delta";
                 // P-Delta plus large displacements (FS06, EdbEdits.CaseKinds.cs), from zero or from another case.
                 if (d.Geometric != "None" && !pDelta) { var geo = d.Geometric; Do($"add nonlinear static case {name} with {geo}{(start is null ? "" : " starting from " + start)}", e => e.AddNonlinearStaticCase(name, patterns, geo, start)); return; }

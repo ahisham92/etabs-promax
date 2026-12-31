@@ -36,6 +36,7 @@ public static partial class EdbModel
         model.HingesOfFile = writer.HingesOfFile(model.Units);
         model.LoneJointsForText = writer.LoneJoints.Count > 0 ? writer.LoneJoints : null;
         writer.PutDefinitionWords(model);
+        writer.PutTextChanges(model);
         if (loneJoints) writer.PutLoneJoints(model);
         return model;
     }
@@ -535,7 +536,7 @@ public static partial class EdbModel
                 var shape = f.Field("Shape")!.Number;
                 if (shape == 12)
                 {
-                    Line("FRAMESECTION", name, "SHAPE", Q("Auto Select"), "AUTOSELECTDESIGNTYPE", Q(MaterialType(I(f, 6)) == 2 ? "Concrete" : "Steel"));
+                    Line("FRAMESECTION", name, "SHAPE", Q("Auto Select"), "AUTOSELECTDESIGNTYPE", Q(MaterialType(Sized(f)) == 2 ? "Concrete" : "Steel"));
                     continue;
                 }
                 // A nonprismatic section has no material and keeps placeholder sizes: ETABS's .e2k says only its shape
@@ -546,9 +547,10 @@ public static partial class EdbModel
                     continue;
                 }
                 var words = new List<string> { "FRAMESECTION", name, "MATERIAL", Q(Material(I(f, 6))) };
-                string[] notional = f.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1 ? ["NOTIONALUSERVALUE", N(td.Items[1].Double)] : [];
+                string[] notional = f.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1 ? ["NOTIONALUSERVALUE", N(NotionalSize(td))] : [];
                 if (SafeShapeWords(f) is { } safe) { Line([.. words, .. safe, .. notional]); continue; } // a tee's too (Model-A, 2026-12-23)
-                if (Text(f.Field("FileSection")) is { } fromFile)
+                // A concrete rectangle or circle an import named after itself is one of sizes to ETABS (OW39, 2026-12-31).
+                if (Text(f.Field("FileSection")) is { } fromFile && !(shape is 8 or 9 && !SafeFile && fromFile == f.Field("Name")!.Text && Text(f.Field("LibraryFile")) is null))
                 {
                     words.AddRange(["SHAPE", Q(fromFile)]);
                     var library = Path.GetFileNameWithoutExtension((Text(f.Field("LibraryFile")) ?? "").Replace('\\', '/'));
@@ -637,6 +639,13 @@ public static partial class EdbModel
             };
         }
 
+        /// <summary>A section's notional size as the user's: the fourth value, 100 mm until changed; the second is the automatic one, 1 on an imported section (OW01, OW02 and OW39 in inches and feet, 2026-12-31).</summary>
+        static double NotionalSize(Value time) => time.Items!.Count > 3 && time.Items[3].Kind == Kind.Double ? time.Items[3].Double : time.Items[1].Double;
+
+        /// <summary>The material an auto select list goes by: its first size's, as an imported list's own can be another (A-TrWebHSSr of OW39, 2026-12-31).</summary>
+        long Sized(Value list) => !SafeFile && list.Field("AutoSelectList")?.Items is [{ Number: > 0 } first, ..] && Records(s2, 2).ElementAtOrDefault((int)first.Number - 1) is { } size ? I(size, 6)
+            : !SafeFile && list.Field("AutoSelectList")?.Items is [{ Number: 0 }] ? 0 : I(list, 6);
+
         void ConcreteSections()
         {
             Heading("CONCRETE SECTIONS");
@@ -655,10 +664,10 @@ public static partial class EdbModel
             var words = new List<string> { "CONCRETESECTION", name, "LONGBARMATERIAL", Q(Material(I(c, 1))), "CONFINEBARMATERIAL", Q(Material(I(c, 2))) };
             if (I(c, 3) == 1)
             {
-                var circle = f.Field("Shape")!.Number == 9;
+                var circle = f.Field("Shape")!.Number is 9 or 30 or 42;
                 words.AddRange(["TYPE", Q("Column"), "PATTERN", Q(circle || I(c, 10) == 2 && f.Field("Shape")!.Number == 8 ? $"C-{I(c, 13)}" : $"R-{I(c, 15)}-{I(c, 14)}"), "TRANSREINF", Q(I(c, 11) == 2 ? "SPIRAL" : "TIES"),
                     "DESIGNCHECK", Q(I(c, 16) == 1 ? "DESIGN" : "CHECK"), "COVER", N(D(c, 12)), "LONGBARAREA", N(D(c, 20)), "CONFINEBARAREA", N(D(c, 22)), "CONFINEBARSPACING", N(D(c, 23))]);
-                if (!circle) words.AddRange(["NUMCONFINEBARS3", I(c, 24).ToString(CultureInfo.InvariantCulture), "NUMCONFINEBARS2", I(c, 25).ToString(CultureInfo.InvariantCulture)]);
+                if (!circle) words.AddRange(["NUMCONFINEBARS3", I(c, 25).ToString(CultureInfo.InvariantCulture), "NUMCONFINEBARS2", I(c, 24).ToString(CultureInfo.InvariantCulture)]);
             }
             else
                 words.AddRange(["TYPE", Q("Beam"), "COVERTOP", N(D(c, 4)), "COVERBOTTOM", N(D(c, 5)), "ATI", N(D(c, 6)), "ABI", N(D(c, 7)), "ATJ", N(D(c, 8)), "ABJ", N(D(c, 9))]);
@@ -973,7 +982,7 @@ public static partial class EdbModel
                             words.AddRange(ribWords);
                         }
                         else if (kind == 1 && I(deck, 19) != 0) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19)))]); // ETABS's own .e2k leaves the type out (GP8); said here, as the record keeps it
-                        if (s.Field("TimeDependent") is { Items: not null } own && own.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(own.Items[1].Double)]); // as below
+                        if (s.Field("TimeDependent") is { Items: not null } own && own.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(NotionalSize(own))]); // as below
                         Line([.. words]);
                         foreach (var l in layerList.Items ?? [])
                             Line(["SHELLPROP", name, .. EdbEdits.LayerWords(new EdbEdits.ShellLayer(l.Field("Name")!.Text, Material(l.Field("Material")!.Number + 1),
@@ -1000,7 +1009,7 @@ public static partial class EdbModel
                         if (RibWords(s, kind, deck) is { } ribWords) words.AddRange(ribWords);
                         else if (kind == 1) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19))), "SLABTHICKNESS", N(s.Field("SlabThickness")!.Double)]);
                         else words.AddRange(["WALLTHICKNESS", N(wallThickness)]);
-                        if (s.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
+                        if (s.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(NotionalSize(td))]);
                         // A wall's automatic rigid zone (C RZN and C RZY of GP8, 2026-12-23). SAFE's wall table has the field too, and its walls the same place.
                         if (kind == 3 && s.Field("TimeDependent") is { Items: { Count: 5 } zone } && zone[4].Number == 1) words.AddRange(["AUTORIGIDZONEAREA", Q("Yes")]);
                     }
@@ -2010,6 +2019,7 @@ public static partial class EdbModel
                 foreach (var l in Records(c, 6))
                 {
                     var combo = l.Field("Kind")!.Number == 1;
+                    if (l.Field("Case")!.Number < 1) continue; // a part whose case or combination was deleted (NPY2's Y08, 2026-12-31): ETABS's text has no line for it
                     Line("COMBO", name, combo ? "LOADCOMBO" : "LOADCASE", Q(Name(combo ? combos : cases, l.Field("Case")!.Number)), "SF", N(l.Field("ScaleFactor")!.Double));
                 }
             }

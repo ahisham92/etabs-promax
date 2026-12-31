@@ -129,6 +129,8 @@ public static partial class EdbModel
     static string? PreferenceText(Func<Pref, List<string>> names, Value section8, Value record, Preference p)
     {
         if (PreferenceField(section8, record, p) is not { } v) return null;
+        // Two words ETABS's text has only when they are not 0 (DS00 to DS27, 2026-12-31).
+        if (p.Key.Length == 0 && p.Word is "MINNUMEXTRASTUDS" or "RATIOLONGTERMLIVELOAD" && (v.Kind == Kind.Double ? v.Double == 0 : v.Number == 0)) return null;
         string? Named(List<string> names) => v.Number > 0 && v.Number <= names.Count ? names[(int)v.Number - 1] : null;
         return p.How switch
         {

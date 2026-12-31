@@ -104,6 +104,17 @@ public static partial class EdbSave
             return (strain, stress, letter.Length == 1 && char.ToUpperInvariant(letter[0]) is >= 'A' and <= 'Z' and var c ? (id[0] == '-' ? -1 : 1) * (c - 'A' + 1) : 0);
         })];
 
+    static bool TwoNames(FrameSection f) => f.Shape is "Concrete Rectangular" or "Concrete Circle" or "Steel Rectangular" or "Steel Circle";
+
+    /// <summary>A rectangle or circle is one shape to ETABS, of concrete or of steel (S-RECT and Y51, 2026-12-31): the Engine's name of it follows its material.</summary>
+    static void NameByMaterial(StructuralModel m)
+    {
+        var types = m.Materials.GroupBy(x => x.Name).ToDictionary(g => g.Key, g => g.First().IsConcrete);
+        foreach (var f in m.FrameSections)
+            if (TwoNames(f) && types.TryGetValue(f.Material, out var concrete) && f.Shape.StartsWith("Concrete ", StringComparison.Ordinal) != concrete)
+                foreach (var l in f.Lines) if (l.IndexOf("SHAPE") is >= 0 and var at && at + 1 < l.Count) l[at + 1] = E2kText.Quote((concrete ? "Concrete " : "Steel ") + f.Shape[(f.Shape.IndexOf(' ') + 1)..]);
+    }
+
     /// <summary>The steps for the materials the file has already: values, strengths, grade, type, nonlinear data and curve.
     /// Only what changed is written: the rest stays as the file has it to the last digit (the text has 12 decimals).</summary>
     static void MaterialChangePlan(StructuralModel was, StructuralModel now, bool safe, Action<string, Action<EdbEdits>> Do, Action<string> No)
@@ -114,7 +125,7 @@ public static partial class EdbSave
             var (mn, type, concrete, retyped) = (m.Name, m.Type, m.IsConcrete, old.Type != m.Type);
             if (type is not ("Concrete" or "Steel" or "Rebar" or "Tendon" or "Other")) continue;
             // A concrete section on a material that is no concrete is another section to the program (a Steel Rectangular).
-            if (retyped && (old.IsConcrete || concrete) && now.FrameSections.Where(f => f.Material == m.Name && f.Shape.StartsWith("Concrete ", StringComparison.Ordinal) == old.IsConcrete).Select(f => f.Name).ToList() is { Count: > 0 } on)
+            if (retyped && (old.IsConcrete || concrete) && now.FrameSections.Where(f => f.Material == m.Name && f.Shape.StartsWith("Concrete ", StringComparison.Ordinal) == old.IsConcrete && !TwoNames(f)).Select(f => f.Name).ToList() is { Count: > 0 } on)
             {
                 No($"material {mn} made {type} while {(old.IsConcrete ? "concrete" : "steel")} section{(on.Count == 1 ? "" : "s")} {string.Join(", ", on.Take(3))}{(on.Count > 3 ? $" and {on.Count - 3} more" : "")} use it: give them another material first, as the program turns them into other shapes; this");
                 continue;

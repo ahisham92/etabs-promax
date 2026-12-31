@@ -68,7 +68,7 @@ public static partial class EdbModel
                 if (f.Format < 18) continue;
                 Notes("FRAMESECTION", f, f.Items![4]);
                 if (f.Field("Shape")!.Number == 1 && Text(f.Field("FileSection")) is null && D(f, 20) > 0) words.Add(("FRAMESECTION", f.Field("Name")!.Text!, "R", N(D(f, 20))));
-                if (f.Field("Shape")!.Number == 62 && f.Field("Concrete") is { Items: not null } c) bars.Add((f.Field("Name")!.Text!, "  " + string.Join("  ", BarWords(f, c))));
+                if (f.Field("Shape")!.Number is 62 or 29 or 30 or 41 or 42 or 43 or EdbEdits.ConcreteTeeShape or EdbEdits.ConcreteLShape && f.Field("Concrete") is { Items: not null } c) bars.Add((f.Field("Name")!.Text!, "  " + string.Join("  ", BarWords(f, c))));
             }
             m.WordsOfDefinitions = words.Count > 0 ? words : null;
             m.BarsForText = bars.Count > 0 ? bars : null;

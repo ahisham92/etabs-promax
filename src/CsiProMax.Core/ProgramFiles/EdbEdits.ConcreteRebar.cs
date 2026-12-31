@@ -39,8 +39,9 @@ public sealed partial class EdbEdits
                 case "LONGBARAREA" when column: SetDouble(c[20], Num(key)); break;
                 case "CONFINEBARAREA" when column: SetDouble(c[22], Num(key)); break;
                 case "CONFINEBARSPACING" when column: SetDouble(c[23], Num(key)); break;
-                case "NUMCONFINEBARS3" when column: c[24].Number = Whole(key); break;
-                case "NUMCONFINEBARS2" when column: c[25].Number = Whole(key); break;
+                // The legs in direction 2 come first in the record, as the bars do (seven sections of ETABS's own .EDB beside its .e2k; the other way round until 2026-12-31).
+                case "NUMCONFINEBARS3" when column: c[25].Number = Whole(key); break;
+                case "NUMCONFINEBARS2" when column: c[24].Number = Whole(key); break;
                 case "DESIGNCHECK" when column && value is "DESIGN" or "CHECK": c[16].Number = value == "DESIGN" ? 1 : 0; break;
                 case "PATTERN" when column:
                     var p = value.Split('-');

@@ -43,6 +43,13 @@ public sealed partial class EdbEdits
         m.Field("SymType")!.Number = type is "Rebar" or "Tendon" ? UniaxialSym : 0;
         Changed();
         ClearStrengthCurves(name);
+        // A frame of a section in it is designed as the new material from now on, unless the user chose its procedure (ETABS 23.2, 2026-12-31).
+        var procedure = type == "Steel" ? 1 : type == "Concrete" ? 2 : 0;
+        if (procedure == 0 || Model.Section(PropertiesSection).Field("FrameSections")?.Items is not { } sections) return;
+        var place = Model.Section(PropertiesSection).Field("Materials")!.Items!.IndexOf(m) + 1;
+        foreach (var f in ItemsAt(ObjectsSection, FrameList))
+            if (f.Items is { Count: > FSection } fi && fi[FSection].Number is > 0 and var at && at <= sections.Count && sections[(int)at - 1].Items![FrameSectionMaterial].Number == place && fi[FDesignProcedure].Number is 1 or 2)
+                fi[FDesignProcedure].Number = procedure;
     }
 
     /// <summary>The values of a material's nonlinear line, by the words the text file gives them, and its time dependent code.
