@@ -38,7 +38,8 @@ public static class ModelEdit
 
     public static Story AddStory(this StructuralModel m, string name, double height)
     {
-        if (height <= 0) throw new ArgumentException($"Story '{name}' needs a height above 0.");
+        // Coordinates are kept to five places: a story lower than that stands on the level below it, and the program's file loses it.
+        if (!(Math.Round(height, 5) > 0)) throw new ArgumentException($"Story '{name}' needs a height above 0.");
         if (m.StoryIndex(name) >= 0) throw new ArgumentException($"There is already a story named '{name}'.");
         var story = new Story { Name = name, Height = height };
         m.Stories.Add(story);
