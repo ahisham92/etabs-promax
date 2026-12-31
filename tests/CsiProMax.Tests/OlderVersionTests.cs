@@ -40,6 +40,26 @@ static class OlderVersionTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        // CSI's older examples opened and saved again by SAP2000 26.3 (2026-12-31): the two lists near the end of a steel overwrite are empty
+        // there, and an aluminum or cold formed one can have braces. Sixteen such files were refused.
+        yield return ("SAP2000 26.3's design overwrites are read with their lists empty or filled, and braces in any of them (2026-12-31)", () =>
+        {
+            var layouts = RecordLayouts.Parse("Section@1: o", File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Core", "Seeds", "layouts-sap2000.txt")));
+            byte[] Named(string name, int format) => [1, (byte)name.Length, .. System.Text.Encoding.ASCII.GetBytes(name), .. BitConverter.GetBytes(format)];
+            byte[] List(int n, int size) => n == 0 ? [0] : [1, .. BitConverter.GetBytes(n), .. new byte[n * size]];
+            // a frame's place, the block before the braces, the braces (their two texts empty) and what follows them
+            byte[] Record(string name, int format, int before, int braces, byte[] after) =>
+                [.. Named(name, format), 7, 0, 0, 0, .. new byte[before], 1, 0, 0, 0, 0, .. BitConverter.GetBytes(braces), .. List(braces, 1), .. List(braces, 8), 0, 0, 0, 0, 0, 0, 0, 0, 0, .. after];
+            void Reads(string what, byte[] data) => Check(new RecordReader(data, layouts, 2622).CheckSection(1, 0, data.Length), what);
+            foreach (var braces in new[] { 0, 2 })
+            {
+                Reads("steel, lists filled", Record("S_SteelData", 11, 264, braces, [.. new byte[640], .. List(15, 8), .. List(10, 4), .. new byte[28]]));
+                Reads("steel, lists empty", Record("S_SteelData", 11, 264, braces, new byte[670]));
+                Reads("aluminum", Record("S_AluminumData", 8, 436, braces, new byte[172]));
+                Reads("cold formed", Record("S_ColdFormedData", 7, 456, braces, new byte[196]));
+            }
+        });
+
         yield return ("older versions: a value an older record does not have keeps its place, is never written, and a change to it is refused", () =>
         {
             var layouts = RecordLayouts.Parse("Thing@2: d:A i:New d:B L(i):List\nThing@1: d:A -i:New d:B -L:List");
