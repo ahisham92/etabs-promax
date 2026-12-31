@@ -190,6 +190,58 @@ static class FrameStandInTests
             finally { EtabsDesignAtRun.TableLimit = was; EtabsDesignAtRun.NeverCameBack.Clear(); stuck.Free.Set(); }
         });
 
+        yield return ("section shapes in the .e2k: ETABS's own lines of 17 shapes are read into their forms and written again word for word (SHAPES, NPZ8, NPZ9)", () =>
+        {
+            // ETABS 23.2's own lines, as it writes them, under the names of this test's materials.
+            string[] frames = [
+                """FRAMESECTION "RI" MATERIAL "A992Fy50" SHAPE "Steel I/Wide Flange" D 500 B 200 TF 16 TW 10""",
+                """FRAMESECTION "FT" MATERIAL "A992Fy50" SHAPE "Filled Steel Tube" D 500 B 300 TF 20 TW 20 R 30 FILLMATERIAL "4000Psi" """,
+                """FRAMESECTION "FT1" MATERIAL "A992Fy50" SHAPE "Filled Steel Tube" D 350 B 300 TF 12 TW 12 FILLMATERIAL "4000Psi" """,
+                """FRAMESECTION "FP" MATERIAL "A992Fy50" SHAPE "Filled Steel Pipe" D 450 T 16.1 FILLMATERIAL "4000Psi" """,
+                """FRAMESECTION "ER" MATERIAL "A992Fy50" SHAPE "Concrete Encasement Rectangle" D 900 B 450 ENCASEMENTMATERIAL "4000Psi" """,
+                """FRAMESECTION "EC" MATERIAL "A992Fy50" SHAPE "Concrete Encasement Circle" D 700 ENCASEMENTMATERIAL "4000Psi" """,
+                """FRAMESECTION "BX" MATERIAL "4000Psi" SHAPE "Concrete Box" D 820 B 620 TF 130 TW 140""",
+                """FRAMESECTION "XX" MATERIAL "4000Psi" SHAPE "Concrete Cross" D 830 B 730 TF 230 TW 240""",
+                """FRAMESECTION "PP" MATERIAL "4000Psi" SHAPE "Concrete Pipe" D 810 T 120""",
+                """FRAMESECTION "PL" MATERIAL "A992Fy50" SHAPE "Steel Plate" D 430 B 19""",
+                """FRAMESECTION "PI" MATERIAL "4000Psi" SHAPE "Precast I" B1 300 B2 400 B3 150 B4 0 D1 900 D2 150 D3 75 D4 0 D5 100 D6 150""",
+                """FRAMESECTION "CC" MATERIAL "A992Fy50" SHAPE "Cold Formed C" D 200 B 70 T 2 RAD 4 LIP 15 MIRROR2 "Yes" """,
+                """FRAMESECTION "CC3" MATERIAL "A992Fy50" SHAPE "Cold Formed C" D 150 B 50 T 1.5 RAD 3""",
+                """FRAMESECTION "CZ" MATERIAL "A992Fy50" SHAPE "Cold Formed Z" D 200 B 70 T 2 RAD 4 LIP 15 ANG 90""",
+                """FRAMESECTION "CH" MATERIAL "A992Fy50" SHAPE "Cold Formed Hat" D 200 B 70 T 2 RAD 4 LIP 15""",
+                """FRAMESECTION "BR" MATERIAL "A992Fy50" SHAPE "Buckling Restrained Brace" D 200 B 200""",
+                """FRAMESECTION "SJ" MATERIAL "A992Fy50" SHAPE "Standard Joist Section" JOISTSHAPE "USER" """,
+                """FRAMESECTION "CV" MATERIAL "4000Psi" SHAPE "BU I Cover Plate" """,
+                """FRAMESECTION "CA" MATERIAL "4000Psi" SHAPE "Steel Castellated" """,
+                """FRAMESECTION "CE" MATERIAL "4000Psi" SHAPE "Steel Cellular" """,
+                """FRAMESECTION "ER" EMBEDDEDSECTION "RI" """, """FRAMESECTION "EC" EMBEDDEDSECTION "RI" """,
+                """BUILTUPISECTION "CV" ISECTION "RI" """, """BUILTUPISECTION "CV" TOPPLATEMATERIAL "A992Fy50" TOPPLATEWIDTH 220 TOPPLATETHICK 12""",
+                """CASTELLATEDSECTION "CA" TOPROOTSECTION "RI" BOTTOMROOTSECTION "RI" HOLESPACING 600 HOLEWIDTH 200 HOLEHEIGHT 300""",
+                """CELLULARSECTION "CE" TOPROOTSECTION "RI" BOTTOMROOTSECTION "RI" HOLESPACING 600 HOLEWIDTH 350 HOLEHEIGHT 350""",
+            ];
+            string[] joists = ["""JOISTSECTION "SJ" DESIGNTYPE "Standard" DEPTH 500 UNITWT 0.15 ANALYSISI33 50000000"""];
+            string[] braces = ["""BRBSECTION "BR" BRBWEIGHT 5000 AREAYIELDINGCORE 3000 STIFFNESSELASTICSEGMENT 400000 LENGTHYIELDINGCORE 4267.2 LENGTHELASTICSEGMENT 1441.3484""", """BRBSECTION "BR" INELASTICDATATYPE "Default" """];
+            var text = Blank + "\n\n$ FRAME SECTIONS\n" + string.Join("\n", frames) + "\n\n$ USER STEEL JOIST SECTIONS\n" + string.Join("\n", joists) + "\n\n$ BUCKLING RESTRAINED BRACE SECTIONS\n" + string.Join("\n", braces) + "\n";
+            var m = E2kReader.Read(text);
+            m.Target = "etabs";
+            string Form(string section, string field) => PropertyDefs.FrameExtras(m.FrameSections.Find(f => f.Name == section)!).GetValueOrDefault(field) ?? "";
+            Check(Form("ER", "EmbedISect") == "RI" && Form("FT", "CornerRad") == "30" && Form("CV", "IsTopPlate") == "Yes" && Form("CV", "IsBotPlate") == "No" && Form("CV", "TPWidth") == "220" && Form("CE", "HoleDiameter") == "350"
+                && Form("SJ", "Depth") == "500" && Form("BR", "AreaYC") == "3000" && Form("CC", "MirrorAbt2") == "Yes" && Form("PI", "D6") == "150", "the forms have the values: " + string.Join(" | ", m.FrameSections.Select(f => f.Name + " " + string.Join(",", PropertyDefs.FrameExtras(f)))));
+            static string One(string line) => string.Join(' ', E2kText.Tokenize(line));
+            foreach (var whole in new[] { E2kWriter.Write(m), E2kWriter.Write(E2kReader.Read(E2kWriter.Write(m))) })
+            {
+                var lines = whole.Split('\n').Select(One).ToList();
+                foreach (var line in frames.Concat(joists).Concat(braces).Select(One)) Check(lines.Count(l => l == line) == 1, $"{lines.Count(l => l == line)} times: {line}");
+                Check(lines.IndexOf(One(frames[^1])) < lines.IndexOf(One(joists[0])) && lines.IndexOf(One(joists[0])) < lines.IndexOf(One(braces[0])), "the order of the blocks");
+            }
+            // One made in the Engine says the same words, and a changed one its new size.
+            Define(new OfflineEtabs(m));
+            m.FrameSections.Find(f => f.Name == "CC")!.Tables!["Cold Formed C"][0]["LipDepth"] = "20";
+            var made = E2kWriter.Write(m).Split('\n').Select(One).ToList();
+            Check(made.Contains(One("""FRAMESECTION "S-CC" MATERIAL "A992Fy50" SHAPE "Cold Formed C" D 200 B 70 T 2 RAD 4 LIP 15""")) && made.Contains(One("""CELLULARSECTION "S-CELL" TOPROOTSECTION "S-I" BOTTOMROOTSECTION "S-I" HOLESPACING 400 HOLEWIDTH 300 HOLEHEIGHT 300"""))
+                && made.Contains(One("""FRAMESECTION "CC" MATERIAL "A992Fy50" SHAPE "Cold Formed C" D 200 B 70 T 2 RAD 4 LIP 20 MIRROR2 "Yes" """)), "made in the Engine: " + string.Join(" / ", made.Where(l => l.Contains("\"S-CC\"") || l.Contains("\"S-CELL\"") || l.Contains("\"CC\""))));
+        });
+
         yield return ("composite columns: the Run has ETABS work out their torsion itself, by a plain section's row sent back as it is (NPZ10)", () =>
         {
             var m = E2kReader.Read(Blank);

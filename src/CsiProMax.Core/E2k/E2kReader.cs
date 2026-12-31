@@ -66,6 +66,7 @@ public static class E2kReader
                 if (!model.UnparsedLines.TryGetValue(S.Areas, out var kept)) model.UnparsedLines[S.Areas] = kept = [];
                 kept.Add(nullLine);
             }
+        FrameShapeText.TakeBlocks(model);
         SlabDefs.FromEtabs(model);
         storiesTopFirst.Reverse();
         model.Stories = storiesTopFirst;
@@ -147,10 +148,14 @@ public static class E2kReader
             case "MATERIAL":
                 Definition(model.Materials, Name(0)).Lines.Add(rest.Skip(1).ToList());
                 return true;
+            case "FRAMESECTION" when rest.Count > 2 && rest[1] == "EMBEDDEDSECTION" && FrameShapeText.Take(model, t[0], rest):
+            case "BUILTUPISECTION" or "CASTELLATEDSECTION" or "CELLULARSECTION" when FrameShapeText.Take(model, t[0], rest):
+                return true;
             case "FRAMESECTION":
                 var frame = Definition(model.FrameSections, Name(0));
                 frame.Lines.Add(rest.Skip(1).ToList());
                 PropertyDefs.TakeFlangedWords(frame);
+                FrameShapeText.Take(model, t[0], rest);
                 return true;
             case "SHELLPROP":
                 var shell = Definition(model.ShellSections, Name(0));

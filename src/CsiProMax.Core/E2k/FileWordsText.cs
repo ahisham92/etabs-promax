@@ -13,12 +13,16 @@ static class FileWordsText
     const string Steel = "STEEL DESIGN PREFERENCES", Bars = "CONCRETE SECTIONS", Frames = "FRAME SECTIONS";
 
     /// <summary>A joist of its own sizes has a second line after the concrete sections, without which ETABS's import has no depth or inertia for it (NPZ9's V05, 2026-12-31). // ETABS itself</summary>
-    static string Joists(StructuralModel m, string text)
+    internal static string Joists(StructuralModel m, string text, List<string> leftOut)
     {
-        const string Heading = "$ USER STEEL JOIST SECTIONS";
+        foreach (var (title, lines) in FrameShapeText.Blocks(m).Reverse()) text = Block(text, "$ " + title, [.. lines.Select(l => E2kText.Line(l))]);
+        leftOut.AddRange(FrameShapeText.NotSaid(m));
+        return text;
+    }
+
+    static string Block(string text, string Heading, List<string> rows)
+    {
         if (text.Contains(Heading, StringComparison.Ordinal)) return text;
-        var rows = m.FrameSections.Where(f => f.Get("JOISTSHAPE") == "USER").Select(f => (f.Name, Row: PropertyDefs.FrameExtras(f))).Where(x => x.Row.ContainsKey("Depth") && x.Row.ContainsKey("AnalysisI33"))
-            .Select(x => E2kText.Line(["JOISTSECTION", E2kText.Quote(x.Name)], ["DESIGNTYPE", E2kText.Quote(x.Row.GetValueOrDefault("DesignType") ?? "Standard"), "DEPTH", x.Row["Depth"], .. x.Row.TryGetValue("UnitWeight", out var weight) ? new[] { "UNITWT", weight } : [], "ANALYSISI33", x.Row["AnalysisI33"]])).ToList();
         if (rows.Count == 0) return text;
         var after = text.IndexOf("\r\n$ " + Bars + "\r\n", StringComparison.Ordinal) is >= 0 and var at ? at : text.IndexOf("\r\n$ " + Frames + "\r\n", StringComparison.Ordinal);
         if (after < 0) return text;
@@ -42,7 +46,7 @@ static class FileWordsText
         var drawn = m.Points.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         var lone = (m.LoneJointsForText ?? []).Where(j => !drawn.Contains(j.Point)).ToList();
         leftOut.AddRange((m.LoneJointsForText ?? []).Where(j => drawn.Contains(j.Point)).Select(j => $"joint {j.Point} standing on its own, whose name a new point has"));
-        text = Joists(m, text);
+        text = Joists(m, text, leftOut);
         if (words.Count + bars.Count + targets.Count + lone.Count == 0) return text;
         var (lines, heading, trapezoids) = (new List<string>(), "", new List<string>());
         var (put, barsHaveAPlace) = (targets.Count == 0, text.Contains("\r\n$ " + Bars + "\r\n", StringComparison.Ordinal));
