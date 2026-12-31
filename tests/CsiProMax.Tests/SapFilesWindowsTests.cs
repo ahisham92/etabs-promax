@@ -334,6 +334,21 @@ static class SapFilesWindowsTests
             foreach (var (j, x, y, z) in new[] { (1, 3.0307311193054294, 4.952180633360425, 2.1388124867597487), (2, 3.0795589801863916, 4.923989854736847, 2.1182912781602083), (8, 3.079412928616894, 5.053497277264331, 2.1154626696980086) })
                 Check(Math.Abs(at[j - 1][0] - x) < 1e-9 && Math.Abs(at[j - 1][1] - y) < 1e-9 && Math.Abs(at[j - 1][2] - z) < 1e-9, $"joint {j} is SAP2000's ({string.Join(", ", at[j - 1])})");
             Check(at.Count == 264 && turned["GRID LINES"].Select(x => $"{x["CoordSys"]} {x["AxisDir"]} {Math.Round(V(x, "XRYZCoord"), 6).ToString(CultureInfo.InvariantCulture)}").SequenceEqual(["GLOBAL X 2.91325", "GLOBAL X 3.575029", "GLOBAL Y 4.586447", "GLOBAL Y 5.131645", "GLOBAL Z 1.65437", "GLOBAL Z 2.140418"]), "SAP2000's grid lines");
+            // CK4-pipe-A: Locate... with scales, turns, a move and the XY mirror. CK4-pipe-B: the same numbers with the 13 and 23 mirrors in the
+            // component's own Locate in Model..., then Locate... turned 40 about Z and moved. SAP2000's joints of both, and its grid lines (A has none; the Engine keeps two levels).
+            var scaled = Pipe(new { type = "Straight Pipe", origin = new[] { 3.0, 5, 2, 30, 20, 10 }, values = new { scale_x = 2, scale_y = 1.5, scale_z = 3, mirror_xy = 1 } });
+            var both = Pipe(new { type = "Straight Pipe", origin = new[] { 1.0, 2, 4, 40, 0, 0 }, values = new { own_scale_1 = 2, own_scale_2 = 1.5, own_scale_3 = 3, own_turn_1 = 10, own_turn_2 = 20, own_turn_3 = 30, own_move_1 = 3, own_move_2 = 5, own_move_3 = 2, own_mirror_13 = 1, own_mirror_23 = 1 } });
+            foreach (var (which, tables, theirs) in new[]
+            {
+                ("A", scaled, new[] { (1, new[] { 2.9078066420837123, 5.143458099918726, 1.5835625397207544 }), (2, new[] { 3.005462363845637, 5.087076542671571, 1.5425201225216743 }), (264, new[] { 3.8558352467318837, 4.5268174232456495, 1.1778256975510786 }) }),
+                ("B", both, new[] { (1, new[] { 6.490482498176951, 3.7327033581081395, 6.416437460279246 }), (2, new[] { 6.451915241595759, 3.8386660246952777, 6.457479877478326 }), (264, new[] { 6.160619440262558, 4.814458562570938, 6.822174302448921 }) }),
+            })
+            {
+                var ours = tables["JOINT COORDINATES"].Select(x => new[] { V(x, "XorR"), V(x, "Y"), V(x, "Z") }).ToList();
+                Check(ours.Count == 264 && theirs.All(t => ours[t.Item1 - 1].Zip(t.Item2).All(p => Math.Abs(p.First - p.Second) < 1e-9)), $"pipe {which}: the joints are SAP2000's");
+            }
+            Check(scaled["GRID LINES"].Count == 2 && scaled["GRID LINES"].All(x => x["AxisDir"] == "Z"), "pipe A has no grid lines but the Engine's two levels");
+            Check(both["GRID LINES"].Select(x => Math.Round(V(x, "XRYZCoord"), 9)).SequenceEqual([5.913609662, 6.724860528, 3.722102523, 5.141242916, 5.58356254, 6.826861632]), "pipe B's grid lines are SAP2000's");
             // The component's own Locate in Model... comes first; a scale and a mirror go before its turns.
             var twice = Pipe(new { type = "Straight Pipe", origin = new[] { 0.0, 0, 1, 90, 0, 0 }, values = new { own_move_1 = 2, own_scale_1 = 2, own_mirror_23 = 1 } });
             Check(twice["JOINT COORDINATES"].All(x => V(x, "Y") > -2 - 1e-9 && V(x, "Y") < -0.8 + 1e-9 && Math.Abs(V(x, "Z") - 1) < 0.15 + 1e-9), "0.6 long twice over, turned back from 2, then about Z");
