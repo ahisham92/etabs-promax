@@ -51,6 +51,8 @@ public static class MenuCommand
             var shown = !IsWindowVisible(window) && ShowWindow(window, 4 /* SW_SHOWNOACTIVATE */) is var _ && IsWindowVisible(window);
             // So does a minimised one, put up for the pick and minimised again after.
             using var up = ScratchDialogs.WhileUp(processId);
+            // And a narrow one, whose menu bar leaves its last menus out.
+            using var wide = ScratchDialogs.WhileWide(processId);
             try { return OnItsOwn(p, step => PickIn(window, path, processId, most, step)); }
             finally { if (shown) ShowWindowAsync(window, 0 /* SW_HIDE */); } // asked, not waited for: the program may hang
         }

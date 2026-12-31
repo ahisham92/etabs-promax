@@ -371,6 +371,13 @@ public static class EngineRun
             if (meshed is null && meshBase is not null && !File.Exists(meshBase) && EditedSource(_model!.Model, program) is { } edited) SeedCopy(edited, meshBase);
             if (meshed is not null && meshBase is not null) MeshedDelta.Remove(meshBase);
             window = meshed is not null ? ScratchProgram.Start(program, ctx, meshed, asIs: true, name: copyName) : ScratchProgram.Start(program, ctx, file, asIs: !mustAnalyse, name: copyName);
+            // A copy with its finished analysis is tried once more in a new window before it is given up: ETABS ended while a large
+            // one was opening, and its analysis of 35 minutes was removed with it (large timed run, 2026-12-31).
+            if (window is null && meshed is not null && copyName is not null && !Cancelled() && Analysed(meshed))
+            {
+                Say($"{program.Name} did not open {Path.GetFileName(meshed)}, which holds a finished analysis, so it is tried once more");
+                window = ScratchProgram.Start(program, ctx, meshed, asIs: true, name: copyName);
+            }
             if (window is null && meshed is not null && copyName is not null && !Cancelled())
             {
                 // The kept or seeded file would not open (an .EDB of a newer ETABS, say): the text file goes in, as before.
@@ -1409,6 +1416,10 @@ public static class EngineRun
         foreach (var f in Directory.EnumerateFiles(dir, stem + ".*"))
             try { File.Delete(f); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
+
+    /// <summary>True when the program's own result files stand beside the copy, so an analysis of it finished.</summary>
+    internal static bool Analysed(string copy) =>
+        File.Exists(Path.ChangeExtension(copy, ".Y")) || File.Exists(Path.ChangeExtension(copy, ".Y_"));
 
     /// <summary>
     /// The files an earlier run left under the copy's name (its model and its analysis files), in the run folder only:
