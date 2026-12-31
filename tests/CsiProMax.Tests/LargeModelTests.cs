@@ -316,6 +316,14 @@ static class LargeModelTests
             // A wall bay named by a number is a name, not a value to add up.
             var bays = CsiProMax.Assistant.Tools.Combos.WithCombos(new(["Story", "WallBay", "UniqueName", "OutputCase", "CaseType", "FX"], [["S1", "7", "9", "DEAD", "LinStatic", "10"], ["S1", "7", "9", "LIVE", "LinStatic", "5"]]), defs, ["ULT"], [], "Integrated Wall Reactions");
             Equal("S1 7 9 ULT Combination 20", string.Join(" ", bays.Rows[^1]), "the wall bay's combination");
+            // A combination has the joints of all its load cases, and a load case without a load adds nothing: it is not one that was not read.
+            string[] fields = ["Joint", "OutputCase", "CaseType", "StepType", "FX"];
+            var three = new TableData(fields, [["1", "A", "LinStatic", "", "10"], ["1", "B", "LinStatic", "", "5"], ["2", "B", "LinStatic", "", "7"]]);
+            var sums = new Dictionary<string, Combos.Def> { ["SUM"] = new("SUM", "linear", [new("A", false, 1), new("B", false, 2), new("IDLE", false, 1)]), ["ENV"] = new("ENV", "envelope", [new("SUM", true, 1), new("A", false, 1)]) };
+            string Made(IReadOnlyCollection<string>? idle) => string.Join("; ", CsiProMax.Assistant.Tools.Combos.WithCombos(three, sums, ["SUM", "ENV"], [], "Story Forces", idle).Rows.Skip(3).Select(r => $"{r[1]} {r[0]} {r[3]} {r[4]}".Replace("  ", " ")));
+            Equal("SUM 1 20; SUM 2 14; ENV 1 Max 20; ENV 1 Min 10; ENV 2 Max 14; ENV 2 Min 0", Made(["IDLE"]), "every joint, the idle load case as nothing");
+            Equal("", Made(null), "one that was not read stays not built");
+            Equal(1, CsiProMax.Assistant.Tools.Combos.CompareRows(fields, [["1", "SUM", "Combination", "", "20"]], new TableData(fields, [["1", "SUM", "Combination", "", "20"], ["2", "SUM", "Combination", "", "14"], ["3", "SUM", "Combination", "", "0"]])).Only, "a row only the program has is counted");
             // No more combinations than there is room for; the others are named.
             var most = CsiProMax.Assistant.Tools.Combos.MostBuilt;
             try

@@ -86,13 +86,13 @@ static class SapFormsRoundC
             Check(rows.Split(' ').Length == 2 && rows.Contains("214=0.08", StringComparison.Ordinal) && rows.EndsWith("=0.02", StringComparison.Ordinal), "saved: " + rows);
         });
 
-        if (File.Exists(At("F3.sdb"))) yield return ("SAP2000 forms C: F3's cable takes modifiers and an added mass, not proven (CPM_SAP_SAVES26)", () =>
+        if (File.Exists(At("F3.sdb"))) yield return ("SAP2000 forms C: F3's cable takes modifiers and an added mass, as SAP2000 kept them (2026-12-31, CPM_SAP_SAVES26)", () =>
         {
             var t = Saved(At("F3.sdb"), m => SapOtherObjects.Set(m, "cable", ["CB-SAG"], new Dictionary<string, List<Dictionary<string, string>>>
             {
                 ["Cable Property Modifiers"] = [new() { ["AMod"] = "0.8", ["MassMod"] = "0.5", ["WeightMod"] = "1.2" }],
                 ["Cable Added Mass Assignments"] = [new() { ["MassPerLen"] = "0.3" }],
-            }), "added mass");
+            }));
             Check(t["CABLE PROPERTY MODIFIERS"].Single() is var r && r["AMod"] == "0.8" && r["MassMod"] == "0.5" && r["WeightMod"] == "1.2", "modifiers");
             Check(t["CABLE ADDED MASS ASSIGNMENTS"].Single()["MassPerLen"] == "0.3", "added mass");
         });
