@@ -374,9 +374,7 @@ static class SdbWind
                 }
                 if (x.Value.Length > 0 && row.ContainsKey(x.Value)) { if (Num(x.Value) is { } d) Double(e, x.At + 1, d); else why.Add($"{x.Value} {Get(x.Value)} (not a number)"); }
             }
-            // C1c turned the tower, the across and the torsion wind on together: apart, which byte is whose is by their order beside their numbers. No save has a circular one.
-            if (new[] { e[327], e[336], e[354] }.Distinct().Count() > 1) guessed?.Add("the tower, the across wind and the torsion wind not all on or off together");
-            if (e[345] == 1) guessed?.Add("IsCircular Yes");
+            // Each of the four switched alone and all at once, as SAP2000 26.3 saved them (V03 of 2026-12-31).
             done.Add("UserT1");
             if (row.ContainsKey("UserT1")) { if (Num("UserT1") is { } t1) { Double(e, 297, t1); BinaryPrimitives.WriteInt32LittleEndian(e.AsSpan(293), 1); } else why.Add($"UserT1 {Get("UserT1")} (not a number)"); }
         }

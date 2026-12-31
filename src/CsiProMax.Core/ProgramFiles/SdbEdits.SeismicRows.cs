@@ -444,8 +444,9 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>The eccentricity overrides. S04's model had one diaphragm: every load keeps a value for it, 0 without an override,
-    /// and Q-ECC the tick, the diaphragm's place (1) and its 0.5. With more than one diaphragm the save does not tell a value
-    /// for each from a value for each override, so an override is written only where every diaphragm has one.</summary>
+    /// and Q-ECC the number of overrides (1), the diaphragm's place (1) and its 0.5. Three diaphragms with an override each hold 3,
+    /// their three places and values (Q11, 2026-12-31). With an override on some only, no save tells a value for each diaphragm from a
+    /// value for each override, so an override is written only where every diaphragm has one.</summary>
     void PutEccentricities(string pattern, List<Value> f, IReadOnlyList<(string Diaphragm, double Eccen)> rows)
     {
         var constraints = root.Field("Constraints") is { Items.Count: > 0 } ? List("Constraints") : [];
@@ -460,7 +461,7 @@ public sealed partial class SdbEdits
             if (!diaphragms.Any(c => c.Field("Name")!.Text == name)) throw Refused($"the eccentricity override of {pattern} on {name}, which is not a diaphragm of the model");
         if (diaphragms.Any(c => rows.Count(r => r.Diaphragm == c.Field("Name")!.Text) != 1) || constraints.Take(diaphragms.Count).Any(c => c.Field("Type")?.Number != 2))
             throw Refused($"the eccentricity override of {pattern} on {string.Join(" and ", rows.Select(r => r.Diaphragm))} only: a save with more than one diaphragm, or one behind another constraint, is missing");
-        Field("EccOverrides").Number = 1;
+        Field("EccOverrides").Number = diaphragms.Count;
         var on = Field("EccDiaphragms");
         on.Items = diaphragms.Select((_, i) => new Value { Kind = Kind.Int32, Number = i + 1 }).ToList(); on.Rows = 1; on.Columns = diaphragms.Count;
         SetDoubles(Field("EccValues"), diaphragms.Select(c => rows.First(r => r.Diaphragm == c.Field("Name")!.Text).Eccen).ToList());
@@ -470,7 +471,7 @@ public sealed partial class SdbEdits
     public const string SpectrumOverrides = "CASE - RESPONSE SPECTRUM 6 - ECCENTRICITY OVERRIDES";
 
     /// <summary>A response spectrum case's Override Eccentricities, as SAP2000 26.3 saved F7's RS-NRC (Ahmed's PC, 2026-12-22): in
-    /// the case's settings block the tick (byte 63), the diaphragm's place among the constraints and its 0.5; a case with none has
+    /// the case's settings block the number of them (byte 63, as an auto seismic load's, Q11), the diaphragm's place among the constraints and its 0.5; a case with none has
     /// the block without them. With more than one diaphragm, or one behind another constraint, the save does not tell the
     /// places, so an override is written only where every diaphragm has one, as an auto seismic load's.</summary>
     public void SetSpectrumOverrides(string name, IReadOnlyList<(string Diaphragm, double Eccen)> rows)
@@ -489,7 +490,7 @@ public sealed partial class SdbEdits
             rows = [.. diaphragms.Select(x => rows.First(r => r.Diaphragm == x.Field("Name")!.Text))];
         }
         block.Bytes = (byte[])block.Bytes.Clone();
-        block.Bytes[63] = (byte)(rows.Count > 0 ? 1 : 0);
+        block.Bytes[63] = (byte)rows.Count;
         Value List6(string list, int at, Func<int, Value> item) => new() { Kind = Kind.List, Name = list, Number = at, Rows = 1, Columns = rows.Count, Items = [.. Enumerable.Range(0, rows.Count).Select(item)] };
         Value Double6(double v) { var d = new Value { Kind = Kind.Double, Bytes = new byte[8] }; SetDouble(d, v); return d; }
         block.Items = rows.Count == 0 ? null : [List6("EccDiaphragms", 68, i => new Value { Kind = Kind.Int32, Number = i + 1 }), List6("EccValues", 69, i => Double6(rows[i].Eccen))];

@@ -520,7 +520,7 @@ static class SdbDesignTests
                     var now = Rows(file);
                     That(now[table.ToUpperInvariant()].First(r => r["Frame"] == beam)["RLLF"] == "0.77", "the overwrite of " + beam);
                     var o = now["ANALYSIS OPTIONS"][0];
-                    That(o["Solver"] == "Multithreaded" && o["SolverProc"] == "Separate Process" && o["NumParallel"] == "4" && o["HingeOpt"] == "As Links" && o["HingeLnkOpt"] == "Mixed" && o["LinkF0"] == "0.3" && o["NumDThreads"] == "3" && o["UseMMFiles"] == "No" && o["StiffCase"] == "DEAD", "the analysis options: " + string.Join(" ", o));
+                    That(o["Solver"] == "Multithreaded" && o["SolverProc"] == "Analysis Process" && o["NumParallel"] == "4" && o["HingeOpt"] == "As Links" && o["HingeLnkOpt"] == "Mixed" && o["LinkF0"] == "0.3" && o["NumDThreads"] == "3" && o["UseMMFiles"] == "No" && o["StiffCase"] == "DEAD", "the analysis options: " + string.Join(" ", o));
                     That(now["AUTO COMBINATION OPTION DATA 01 - GENERAL"].Any(r => r["DesignType"] == "Concrete" && r["AutoGen"] == "No"), "the automatic combinations");
                     // Back to what SAP2000 starts with: the ones not in use leave the row.
                     engine = new(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(file)!.Model);

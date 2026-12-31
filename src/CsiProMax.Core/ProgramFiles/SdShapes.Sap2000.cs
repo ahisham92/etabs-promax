@@ -17,12 +17,14 @@ public sealed partial class SdShapes
         // A pipe is whole here, without the narrow seam ETABS draws it with (SD38).
         static Shape Whole(Shape s, (double X, double Y)[] round) => s with { Outline = round, Worked = round };
         var shapes = all.Where(s => s.Solid).Select(s => s.Kind != Kind.Pipe ? s : Whole(s, [.. Facets(s.Size[0] / 2, 0, 360).Select(p => (p.X + s.X, p.Y + s.Y)), .. Facets(s.Size[0] / 2 - s.Size[1], 0, 360).Reverse().Select(p => (p.X + s.X, p.Y + s.Y))])).ToList();
-        var upright = Work(shapes, ratio, strength);
+        // A shear area is never more than the whole area: two rectangles with a gap between them (Q-TWO, NPQ5 U04, 2026-12-31).
+        static Values Within(Values v) => v with { As2 = Math.Min(v.As2, v.Area), As3 = Math.Min(v.As3, v.Area) };
+        var upright = Within(Work(shapes, ratio, strength));
         // The principal axes, between 0 and 90 degrees (SD16: 60.2).
         var angle = Math.Abs(upright.I23) < 1e-9 * (upright.I33 + upright.I22) ? 0 : Math.Atan2(2 * upright.I23, upright.I33 - upright.I22) / 2;
         if (angle < -1e-12) angle += Math.PI / 2;
         var turned = angle == 0 ? shapes : [.. shapes.Select(s => Turned(s, angle))];
-        var principal = angle == 0 ? upright : Work(turned, ratio, strength);
+        var principal = angle == 0 ? upright : Within(Work(turned, ratio, strength));
         var (across, up) = Halves(shapes, strength);
         var (principalAcross, principalUp) = angle == 0 ? (across, up) : Halves(turned, strength);
         var (alongX, alongY) = Thirds(turned, ratio, principal);

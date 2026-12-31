@@ -4,7 +4,7 @@ namespace CsiProMax.ProgramFiles;
 /// SC TUBE, one section of each). The fillets are chords, as an I's are (<see cref="SapFilletChords"/>); area, inertias, moduli and the
 /// centre of gravity follow that outline to 1e-9 and the shear areas ETABS's outline rule to 1e-4. The shear centre and the warping constant stay
 /// the plain shape's. Torsion is Roark's: a tee's joint grows with the fillet, an angle's and a channel's do not. A tube's radius is
-/// its outer corner's, the inner one's less the wall, each of five chords; its shear areas are named not proven, about 1% off SAP2000's.</summary>
+/// its outer corner's, the inner one's less the wall (the thicker of two), each of five chords; its shear areas are named not proven, about 1% off SAP2000's.</summary>
 public static partial class SdbSave
 {
     static List<(double X, double Y)> Chords(double cx, double cy, double r, double from, double sweep, int n) =>
@@ -24,9 +24,11 @@ public static partial class SdbSave
                 return [[(0, d), (b, d), (b, d - tf), .. Chords(m + w + r, d - tf - r, r, 90, 90, n), (m + w, 0), (m - w, 0), .. Chords(m - w - r, d - tf - r, r, 0, 90, n), (0, d - tf)]];
             case 4 when d - tf >= r && b - tw >= r:
                 return [[(0, 0), (0, d), (tw, d), .. Chords(tw + r, tf + r, r, 180, 90, n), (b, tf), (b, 0)]];
-            case 6 when tf == tw && Math.Min(d, b) >= 2 * r:
-                (double X, double Y)[] Box(double t, double c) => [.. Chords(t + c, d - t - c, c, 180, -90, 5), .. Chords(b - t - c, d - t - c, c, 90, -90, 5), .. Chords(b - t - c, t + c, c, 0, -90, 5), .. Chords(t + c, t + c, c, 270, -90, 5)];
-                return [Box(0, r), [.. Enumerable.Reverse(Box(tw, Math.Max(0, r - tw)))]];
+            case 6 when Math.Min(d, b) >= 2 * r:
+                // A tube's corners have 5 chords in metres whatever the radius, and 6 in millimetres (Q02-sections and Q04-millimetres, 2026-12-31).
+                n = filletUnitsInMetre is 1000 ? 6 : 5;
+                (double X, double Y)[] Box(double x, double y, double c) => [.. Chords(x + c, d - y - c, c, 180, -90, n), .. Chords(b - x - c, d - y - c, c, 90, -90, n), .. Chords(b - x - c, y + c, c, 0, -90, n), .. Chords(x + c, y + c, c, 270, -90, n)];
+                return [Box(0, 0, r), [.. Enumerable.Reverse(Box(tw, tf, Math.Max(0, r - Math.Max(tf, tw))))]]; // less the thicker plate, where they differ (Q02 of 2026-12-31)
             default:
                 return null;
         }
@@ -40,7 +42,6 @@ public static partial class SdbSave
         double d = size("D"), b = size("B"), tf = size("TF"), tw = size("TW"), bb = size("BBOTTOM") is > 0 and var x ? x : b, tfb = size("TFBOTTOM") is > 0 and var y ? y : tf;
         var code = shape switch { "Steel I/Wide Flange" => 1, "Steel Channel" => 2, "Steel Tee" => 3, "Steel Angle" => 4, "Steel Tube" => 6, _ => 0 };
         if (code == 0 || d <= 0 || b <= 0 || (code == 1 ? SapFilletI(d, b, tf, tw, bb, tfb, r) is not null : FilletOutlines(code, d, b, tf, tw, r) is not null)) return null;
-        if (code == 6 && tf != tw) return "A tube with a corner radius has flanges and webs of one thickness. Give both the same, or a corner radius of 0.";
         var most = code switch
         {
             1 => Math.Min((d - tf - tfb) / 2, (Math.Min(b, bb) - tw) / 2), 2 => Math.Min((d - 2 * tf) / 2, b - tw), 3 => Math.Min(d - tf, (b - tw) / 2), 4 => Math.Min(d - tf, b - tw), _ => Math.Min(d, b) / 2,

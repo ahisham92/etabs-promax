@@ -141,6 +141,7 @@ public static class DefineTables
         // The other named sets of Define > Named Sets, every field of SAP2000 26.3's own field list (2026-12-30); the bridge ones are CSiBridge's.
         ["Named Sets - Database Tables 1 - General"] = ["DBNamedSet", "SortOrder", "Unformatted", "ModeStart", "ModeEnd", "ModalHist", "DirectHist", "NLStatic", "BaseReacX", "BaseReacY", "BaseReacZ", "Combo", "Steady", "SteadyOpt", "PSD", "Multistep", "NumTables", "NumLoads", "NumCases", "NumGenDispl", "NumSectCuts", "NumVWSets", "NumNLSSets", "NumRSSets", "NumPFSets"],
         ["Named Sets - Database Tables 2 - Selections"] = ["DBNamedSet", "SelectType", "Selection"],
+        ["Named Sets - Run Analysis"] = ["RANamedSet", "LoadCase", "Action", "MonitorOpt", "ShowMsgOpt"],
         ["Named Sets - Virtual Work"] = ["VWNamedSet", "ForceCase", "DisplCase", "ShowValues", "ValueType"],
         ["Named Sets - Plot Function Traces 1 - General"] = ["PFNamedSet", "Case", "HorizFunc", "NumVertFunc", "TimeFrom", "TimeTo", "OverrideH", "OverrideV", "HorizMin", "HorizMax", "VertMin", "VertMax", "HorizLabel", "VertLabel", "GridOverlay", "SSType", "SSPhaseAng"],
         ["Named Sets - Plot Function Traces 2 - Vertical Functions"] = ["PFNamedSet", "VertFunc", "LineType", "LineColor", "VertSF"],

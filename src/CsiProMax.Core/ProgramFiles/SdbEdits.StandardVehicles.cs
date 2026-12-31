@@ -7,7 +7,9 @@ namespace CsiProMax.ProgramFiles;
 /// things you can't do"). SAP2000 26.3 itself keeps such a vehicle as a general one: it turned the HL-93K of P1 and the permit load P5 of P17a, both
 /// from its Vehicles 1 table, into general vehicles with their loads when it opened those files (P2, P17b). The Engine writes the
 /// others that way from the start, with the loads of the code, so no number of a vehicle type is guessed. SAP2000 opened HL-93M, HL-93S, P7, P9, P13,
-/// HS20-44, H15-44 and HL-93K at two scales so written and kept every load (NP4 A01 to A05, 2026-12-23); it was not seen to work the loads out itself.</summary>
+/// HS20-44, H15-44 and HL-93K at two scales so written and kept every load (NP4 A01 to A05, 2026-12-23). The loads are those SAP2000 works out itself, and the record
+/// the one it saves after opening such a file again (Q01 and V05 of 2026-12-31: HL-93M, HL-93S, P5 to P13 and H15-44, and the allowance on the axle loads alone).
+/// SAP2000 uses a scale for the H and HS trucks only (a P5 at 1.7 has the loads of one at 1); the Engine's is on the loads, as asked.</summary>
 public sealed partial class SdbEdits
 {
     /// <summary>A standard vehicle: its loads in kip and feet (uniform in kip/ft), front to back. It is for every response: the Engine wrote
@@ -66,7 +68,14 @@ public sealed partial class SdbEdits
     public void SetConvertedVehicle(string name, string type, double scale, IReadOnlyList<VehicleLoad> loads, double allowance = 0)
     {
         SetGeneralVehicle(name, loads, false, true);
-        NotProven($"vehicle {name}: SAP2000's {type}{(scale == 1 ? "" : $" times {N(scale)}")}{(allowance == 0 ? "" : $" with a dynamic allowance of {N(allowance)}% on its axle loads")}, kept as a general vehicle with its loads from the code");
+        var v = root.Field("BridgeMisc")!.Field("Vehicles")!.Items!.First(x => x.Field("Name")?.Text == name);
+        // What SAP2000's own vehicles have beside their loads: 1, and 1 ft and 2 ft between a wheel and the edge of its lane; and where they come from (Q01).
+        if (v.Items![5] is { Kind: Kind.Raw, Bytes.Length: 73 } edges)
+        {
+            edges.Bytes = (byte[])edges.Bytes.Clone();
+            foreach (var (at, x) in new[] { (49, 1.0), (57, 0.3048), (65, 0.6096) }) BinaryPrimitives.WriteDoubleLittleEndian(edges.Bytes.AsSpan(at), x);
+        }
+        if (v.Field("Source") is { } source) SetText(source, "Program Default");
     }
 
     /// <summary>The widths SAP2000's own vehicles have (P1 and P17a: 3, 2, 3.048 and 1.8288): a lane load of 10 ft and wheels 6 ft apart.</summary>
@@ -76,6 +85,11 @@ public sealed partial class SdbEdits
         if (axle.Field("LoadType")!.Number == 3) SetDouble(axle.Field("MaxDistance")!, axle.Field("MinDistance")!.Double); // a fixed length is there twice (P1, P17a)
         SetDouble(axle.Items[5], 3.048); SetDouble(axle.Items[6], 1.8288000000000002);
     }
+
+    /// <summary>What SAP2000 keeps of one of its own vehicles beside its loads: the H and HS trucks' scale (bytes 5 to 8, 15 of an H15-44; no other kind has one) and the
+    /// dynamic allowance in percent (bytes 9 to 16), which the axle loads have in them already (V05, 2026-12-31).</summary>
+    internal static (double Scale, double Allowance) StandardVehicleHead(Value v) => v.Items![2] is { Kind: Kind.Raw, Bytes.Length: 63 } head
+        ? (BinaryPrimitives.ReadInt32LittleEndian(head.Bytes.AsSpan(5)) is > 0 and var n ? n : 1, BinaryPrimitives.ReadDoubleLittleEndian(head.Bytes.AsSpan(9))) : (1, 0);
 
     /// <summary>A general vehicle's number (1, bytes 1 to 4 after its type: P2, where P1's HL-93K has 8) and its three uses (bytes 17 to 19): negative
     /// moments at supports, interior reactions, other responses, in the order of SAP2000's form.</summary>

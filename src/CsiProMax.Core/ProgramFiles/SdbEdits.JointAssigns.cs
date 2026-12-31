@@ -210,7 +210,6 @@ public sealed partial class SdbEdits
     {
         var zones = (root.Field("JointPanelZones")?.Items ?? []).Where(z => z.Field("LinkProperty")?.Number >= place).ToList();
         if (zones.Find(z => z.Field("LinkProperty")!.Number == place) is { } used) throw Refused($"deleting {what}, which joint {PointName(used.Field("Point")!.Number)}'s panel zone uses");
-        if (zones.Count > 0) NotProven($"{what} deleted before one that a panel zone uses");
         foreach (var z in zones) z.Field("LinkProperty")!.Number--;
     }
 
@@ -236,7 +235,7 @@ public sealed partial class SdbEdits
         foreach (var name in JointAssignLists)
         {
             if (root.Field(name) is not { Items: { } items } list) continue;
-            if (items.Exists(r => r.Field("Point")?.Number >= place)) NotProven("a joint deleted at or before one with an added mass, springs, a panel zone or a joint pattern value");
+            // As SAP2000 26.3 saved it (R03 of 2026-12-31).
             items.RemoveAll(r => r.Field("Point")?.Number == place);
             foreach (var r in items) if (r.Field("Point") is { } p && p.Number > place) p.Number--;
             if (items.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; } else Count(list);

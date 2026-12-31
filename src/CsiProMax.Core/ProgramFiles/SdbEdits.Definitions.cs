@@ -457,7 +457,6 @@ public sealed partial class SdbEdits
         var elevations = List("DevelopedElevations", create: true);
         var z3 = elevations.Where(e => e.Field("Axis")!.Number == 3).ToList();
         if (z3.Count == zs.Count) { elevations.Remove(z3[at]); NumberZElevations(elevations); Recount("DevelopedElevations"); }
-        NotProven($"Z grid line {id} at {N(coordinate)} deleted");
     }
 
     /// <summary>The first elevation along X (k 0) or Y (k 1) of a system that had none, as SAP2000 made it in Model-B

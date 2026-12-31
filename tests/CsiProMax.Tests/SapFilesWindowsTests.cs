@@ -137,11 +137,11 @@ static class SapFilesWindowsTests
                 var r = Run(FileMenuTools.All, "export_tables_file", link, new { path, format = "dxf", layers = new { Joint = "NONE", Frame = "STEEL" }, selection = new { Joint = new[] { "2" }, Frame = new[] { "1" } } });
                 var e = Entities(File.ReadAllText(path));
                 Check(e.Count == 1 && e[0][0].Value == "LINE" && Of(e[0], 8) == "STEEL" && (int)r["written"]!["Frame"]! == 1, $"only frame 1, on STEEL ({e.Count})");
-                // The plan at Z 2, with the frames' labels shown: frame 2 flat, its label, the four joints there.
+                // The plan at Z 2, with the frames' labels shown: frame 2 at its level (11-plan.dxf of 2026-12-31), its label, the four joints there.
                 Run(FileMenuTools.All, "export_tables_file", link, new { path, format = "dxf", view = new { at = new[] { 0, 0, 2 }, right = new[] { 0, 1, 0 }, up = new[] { -1, 0, 0 }, near = 0.001, labels = new[] { "Frame" } } });
                 e = Entities(File.ReadAllText(path));
                 var line = e.Single(x => x[0].Value == "LINE"); var text = e.Single(x => x[0].Value == "TEXT");
-                Check(e.Count(x => x[0].Value == "POINT") == 4 && V(line, 21) == -2 && V(line, 30) == 0 && Of(text, 1) == "2" && Of(text, 8) == "TEXT" && V(text, 20) == -1, "the plan is drawn flat, with its label");
+                Check(e.Count(x => x[0].Value == "POINT") == 4 && V(line, 11) == 2 && V(line, 30) == 2 && Of(text, 1) == "2" && Of(text, 8) == "TEXT" && V(text, 10) == 1, "the plan is drawn at its level, with its label");
                 foreach (var (bad, says) in new (object, string)[] { (new { path, format = "dxf", layers = new { Joint = "A", Frame = "A" } }, "one object type only"), (new { path, format = "dxf", selection = new { Frame = new[] { "77" } } }, "nothing to draw") })
                 {
                     string? why = null; try { Run(FileMenuTools.All, "export_tables_file", link, bad); } catch (ToolInputException x) { why = x.Message; }
