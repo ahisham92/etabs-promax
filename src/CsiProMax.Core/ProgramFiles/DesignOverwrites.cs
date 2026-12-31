@@ -258,7 +258,7 @@ public static partial class EdbModel
             else if (said == "Program Determined") o.Remove(x.Field!);
             else if (said == "User Defined" && Unset(Text(x.Field!))) unknown?.Add($"{x.Key} User Defined with no {x.Field}");
         }
-        foreach (var (bracing, absolute, length, ratio, to) in new[] { ("BracingC", "IsL22CAbs", "ABSL22C", "RELL22C", UnbracedC), ("Bracing", "IsL22Abs", "ABSL22", "RELL22", Unbraced) })
+        foreach (var (bracing, absolute, length, ratio, to, _) in BeamLengths)
         {
             var (given, other) = Text(absolute) == "Yes" ? (length, ratio) : (ratio, length);
             if (Text(bracing) != "Length Specified") { Out(length, $"{bracing} is not Length Specified"); Out(ratio, $"{bracing} is not Length Specified"); o.Remove(absolute); }
@@ -335,7 +335,7 @@ public static partial class EdbModel
                 if (x.Type == OverwriteType.UserDefined) { if (v.Items is { Count: > 0 }) row[key] = "User Defined"; continue; }
                 if (key == "nEffCondition") { if (record.Field("NumEffBeams")?.Double < 0) row[key] = "User Defined"; continue; }
                 if (x.Type == OverwriteType.Shared) { if (SharedValue(record, key) is { } shared) row[key] = N(shared); continue; }
-                if (key is "IsL22CAbs" or "IsL22Abs") { if (HasLength(record, key == "IsL22CAbs")) row[key] = v.Number == 1 ? "Yes" : "No"; continue; }
+                if (Array.Find(BeamLengths, y => y.Absolute == key) is { How: not null } l) { if (HasLength(record, l)) row[key] = v.Number == 1 ? "Yes" : "No"; continue; }
                 if (key == "FixedCamber" && record.Field("CalculateCamber")?.Items is not [{ Number: 0 }]) continue;
                 if (key is "za" or "zs" && record.Field(key + "ProgDet")?.Number != -1) continue;
                 if (x.Form == OverwriteForm.Own) { if (v.Items is not [{ } inner, ..]) continue; v = inner; }
@@ -374,15 +374,14 @@ public static partial class EdbModel
             if (EdbBracing.Read(frame, EdbEdits.CompositeOverwriteOf(s8, frame, false), Length) is { Count: > 0 } rows) AssignTables.Set(a, rows);
         }
 
-        /// <summary>Whether a composite beam's unbraced length is the user's: Length Specified, 3 for construction and turned for service.</summary>
-        static bool HasLength(Value beam, bool construction) => beam.Field(construction ? "BracingC" : "Bracing")?.Number == (construction ? 3 : -3);
+        /// <summary>Whether a composite beam's length is the user's: Length Specified, 3 for construction and turned for service, 2 for those of axial force.</summary>
+        static bool HasLength(Value beam, (string How, string Absolute, string Length, string Ratio, string Place, int Specified) of) => beam.Field(of.How)?.Number == of.Specified;
 
         /// <summary>The number of a table's field whose place it shares with another, when the record's says it is this one's.</summary>
         static double? SharedValue(Value beam, string key)
         {
-            var construction = key.EndsWith('C');
             if (key == "DrivingForce") return beam.Field("VibCriterion")?.Items is [{ Number: 1 or 5 } criterion, ..] && beam.Field(criterion.Number == 5 ? RunningForce : WalkingForce)?.Items is [{ } force, ..] ? force.Double : null;
-            return HasLength(beam, construction) && beam.Field(construction ? "IsL22CAbs" : "IsL22Abs")!.Number == 1 == key.StartsWith("ABS", StringComparison.Ordinal) ? beam.Field(construction ? UnbracedC : Unbraced)!.Double : null;
+            return Array.Find(BeamLengths, x => x.Length == key || x.Ratio == key) is { How: not null } of && HasLength(beam, of) && beam.Field(of.Absolute)!.Number == 1 == (of.Length == key) ? beam.Field(of.Place)!.Double : null;
         }
 
         /// <summary>An area's concrete shell design overwrites: the user's covers with their sign turned, shear design -2 Yes and -1 No (S3, 2026-12-30),
@@ -466,7 +465,7 @@ public sealed partial class EdbEdits
                 var now = whole ? v.Number : v.Double;
                 double to;
                 if (x.Type == OverwriteType.Is) to = given && user == 1 ? E2kText.TryNumber(x.List[0], out var is_) ? is_ : now : E2kText.TryNumber(x.List[0], out var was) && now == was ? 1 : now;
-                else if (x.Form == OverwriteForm.Plain) to = given ? user : x.Key is "CompSteelGirder" or "BracingC" or "L22C" or "L22" ? 1 : x.Key is "za" or "zs" || x.Key[..3] is "Max" or "Min" ? now : 0;
+                else if (x.Form == OverwriteForm.Plain) to = given ? user : x.Key is "CompSteelGirder" or "BracingC" or "L22C" or "L22" || x.Key[0] == 'L' && x.Key[1] is 'x' or 'y' or 'z' ? 1 : x.Key is "za" or "zs" || x.Key[..3] is "Max" or "Min" ? now : 0;
                 // Left to the program: a design section is the frame's own; a choice of a concrete frame keeps the number it had; the rest
                 // are what ETABS gave a frame with no overwrite, until it works its own out.
                 else to = given ? -user : now >= 0 ? now : x.Key == "Bracing" ? -1 : x.Type == OverwriteType.Section ? record.Items![FSection].Number

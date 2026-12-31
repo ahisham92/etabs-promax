@@ -60,6 +60,9 @@ public static class DesignOverwriteText
         "UserStudPattern" => row.ContainsKey("UnifSpacing") || row.ContainsKey("MaxStudsPerRow"),
         "CalculateCamber" => row[field] == "No" || row.ContainsKey("FixedCamber"),
         "BracingC" or "IsL22CAbs" => row.ContainsKey("ABSL22C") || row.ContainsKey("RELL22C"),
+        // Lx, Ly and Lz of a composite beam: ETABS's text has the length or the ratio of Lx and Ly (F27, F29, 2026-12-31), Lz not at all.
+        "LxMethodC" or "IsLxCAbs" or "LyMethodC" or "IsLyCAbs" or "LzMethodC" or "IsLzCAbs" or "LxMethod" or "IsLxAbs" or "LyMethod" or "IsLyAbs" or "LzMethod" or "IsLzAbs"
+            => (field.TrimStart('I', 's')[..2] + (field.Contains("dC") || field.Contains("CAbs") ? "C" : "")) is var of && (row.ContainsKey("ABS" + of) || row.ContainsKey("REL" + of)),
         "Bracing" or "IsL22Abs" => row.ContainsKey("ABSL22") || row.ContainsKey("RELL22"),
         _ => field.EndsWith("Cond", StringComparison.Ordinal) && row.ContainsKey(field[..^4]) || field == "nEffCondition" && row.ContainsKey("NumEffBeams"),
     };

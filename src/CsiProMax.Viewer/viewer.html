@@ -5986,7 +5986,7 @@ const infoDesc = {
   "Joint Offsets": "The offsets of the object's ends from its joints.",
   "Transform Frame Stiffness": "Indicates if the frame's stiffness is transformed for its offsets from the centroid.", "TC Limits": "The tension and compression limits of the frame object.", "End Releases": "The end releases and partial fixity springs of the frame object.", "Material Overwrites": "A material that overwrites the section's for this object.",
   "Transform Stiffness for Offsets": "Indicates if the stiffness is transformed for the joint offsets.",
-  "Thickness Overwrites": "A thickness that overwrites the section's for this object.",
+  "Thickness Overwrites": "A thickness that overwrites the section's for this object.", "Joints": "The joint objects and their thickness overwrites at the corners of the shell object.",
   "Springs": "The spring property assigned to the object.",
   "Area Mass": "Additional mass per unit area assigned to the shell object.",
   "Line Mass": "Additional mass per unit length assigned to the frame object.",
@@ -6235,6 +6235,9 @@ const infoGroups = groups => { const all = ["All"].concat(groups.filter(g => !/^
 const infoAngle = a => Math.abs(+a || 0) < 1e-6 ? "Default" : infoNum(a);
 function infoModifiers(now, keys) {
   const m = now.modifiers || {};
+  // A shell's are named "Membrane F11 Modifier" and the row itself names the ones changed (CLICKS2 L2, ETABS 23.2, 2026-12-31).
+  const shell = {F11MOD: "Membrane F11", F22MOD: "Membrane F22", F12MOD: "Membrane F12", M11MOD: "Bending M11", M22MOD: "Bending M22", M12MOD: "Bending M12", V13MOD: "Shear V13", V23MOD: "Shear V23", MMOD: "Mass", WMOD: "Weight"};
+  if (program === "etabs" && keys.includes("F11MOD")) return pr("Property Modifiers", keys.filter(k => (m[k] ?? 1) !== 1).map(k => shell[k].replace(/^.* /, "")).join(", ") || "None", keys.map(k => pr(shell[k] + (/^[MW]MOD$/.test(k) ? "" : " Modifier"), m[k] ?? 1, null, {key: "mod:" + k, type: "num"})));
   return pr("Property Modifiers", keys.every(k => (m[k] ?? 1) === 1) ? "None" : "Modified", keys.map(k => pr(({AMOD: "Area", A2MOD: "As2", A3MOD: "As3", JMOD: "Torsion", I2MOD: "I22", I3MOD: "I33"})[k] || modTitle[k] || k, m[k] ?? 1, null, {key: "mod:" + k, type: "num"})));
 }
 const infoTable = (now, t) => ((now.tables || {})[t] || []);
@@ -6313,20 +6316,22 @@ function infoOverwrites(o, L, now) {
       const page = w.closest(".ipage").dataset.page, foot = d.querySelector(".pgdesc"); d.querySelectorAll(".odata .itabs button").forEach(b => b.addEventListener("click", () => { const on = b.dataset.page === page, h = foot.offsetHeight + 4; if (on === (foot.style.display === "none")) return; if (on) pg.style.height = pg.offsetHeight + h + "px"; foot.style.display = on ? "none" : ""; }));
       const draw = () => { const top = w.scrollTop; w.innerHTML = etgOverGrid(items, at, st); w.scrollTop = top; box.textContent = (st.cur || items.find(x => x.tab === at) || {}).d || (st.cur || {}).label || "";
         w.querySelectorAll("tr[data-i]").forEach(tr => tr.addEventListener("click", () => { st.cur = items[+tr.dataset.i]; box.textContent = st.cur.d || st.cur.label; }));
-        w.querySelectorAll("[data-v]").forEach(b => b.onchange = () => { const i = +b.dataset.v; etgOverPut(items[i], b.value, was[i], st.red, m => formError(d, m)); draw(); }); };
+        w.querySelectorAll("[data-v]").forEach(b => b.onchange = () => { const i = +b.dataset.v; etgOverPut(items[i], b.value, was[i], st.red, m => formError(d, m), {items, was}); draw(); }); };
       d.querySelectorAll("[data-ot]").forEach(b => b.onclick = () => { at = +b.dataset.ot; st.cur = null; d.querySelectorAll("[data-ot]").forEach(x => x.classList.toggle("on", x === b)); draw(); }); draw(); }};
 }
-function infoShellRows(o, L, now) {
+function infoShellRows(o, L, now, cornerNames = []) {
   const w = now.words || {}, T = "Area Assignments - ", rows = t => infoTable(now, T + t), one = t => rows(t)[0] || {}, etabs = program === "etabs", wall = o.kind === "wall", DS = etDU("secLen"), DM = infoMass("massArea");
   const sections = L.defs.shell_sections.map(s => s.name), diaphs = L.sd ? L.sd.diaphragms.map(x => x.name) : [], sp = L.pd.springs.filter(x => x.kind === "area").map(x => x.name), mats = (L.defs.materials || []).map(m => m.name);
   const ins = one("Insertion Point"), cp = String(ins.CardinalPt || w.CARDINALPOINT || "Middle"), tr = ins.Transform ?? w.TRANSFORMSTIFFNESSFOROFFSETS;
   const offs = rows("Insertion Point").filter(r => r.PointNumber && [1, 2, 3].some(k => +r["Offset" + k])), thick = rows("Thickness Overwrites").filter(r => +r.Thickness > 0);
   const edge = rows("Edge Releases"), freed = r => ["InShear", "DirForce", "OutShear", "Bending", "Twisting"].filter(k => infoYes(r["R" + k]));
   const m = one(wall ? "Wall Auto Mesh Options" : "Floor Auto Mesh Options"), said = {DEFAULT: "Default", AUTOMESH: wall ? w.MESHVERT ? "Mesh Object" : "Auto Rectangular" : "Auto Cookie Cut", NOAUTOMESH: "No Auto Meshing", MESHN1XN2: "Mesh Object Into"}, mesh = m.MeshOption || said[String(w.OBJMESHTYPE || "DEFAULT").toUpperCase()] || "Default";
+  const deckOf = () => mesh === "Default" && (L.defs.shell_sections.find(s => s.name === o.section) || {}).kind === "deck";
   const at = String(w.MESHAT || "").split(","), meshKids = [["Mesh Object Into", m.N1 || w.MESHFLOORN1 ? `${m.N1 || w.MESHFLOORN1} by ${m.N2 || w.MESHFLOORN2}` : ""], ["Mesh Object", m.Nv || w.MESHVERT ? `${m.Nv || w.MESHVERT} Vertical and ${m.Nh || w.MESHHORIZ} Horizontal` : ""]].filter(x => x[0] === mesh).map(x => pr(x[0], x[1], null, null, infoRo));
   if (mesh === "Auto Cookie Cut") for (const [n, k, word] of [["Mesh at Beams and Other Meshing Lines", "AtBeams", "BEAMS"], ["Mesh at Vertical/Inclined Wall Edges", "AtWalls", "WALLS"], ["Mesh at Visible Grids", "AtGrids", "GRIDS"]]) meshKids.push(pr(n, (m.MeshOption ? infoYes(m[k]) : at.includes(word)) ? "Yes" : "No", null, null, infoRo));
   if (mesh === "Auto Cookie Cut") { const z = m.MeshOption ? infoYes(m.Submesh) && m.SubmeshSize : w.MAXMESHSIZE; meshKids.push(pr("Maximum Element Size", z ? infoNum(DS.show(+z)) : "None", null, null, {unit: DS.label, ro: true})); }
-  meshKids.push(pr("Add Restraints on Edge", infoYes(m.Restraints ?? w.ADDRESTRAINT) ? "Yes" : "No", null, null, infoRo));
+  if (etabs && !wall) meshKids.unshift(pr("Floor Meshing Type", etabs && deckOf() ? "Auto Cookie Cut" : mesh, null, null, infoRo));
+  meshKids.push(pr(etabs && !wall ? "Add Restraint" : "Add Restraints on Edge", infoYes(m.Restraints ?? w.ADDRESTRAINT) ? "Yes" : "No", null, null, infoRo));
   // An opening has fewer rows (picture Opening-1).
   const con = one("Auto Edge Constraints").Constraint, labels = k => infoPick(k, ["None"].concat(((L.sd || {})[k + "s"] || []).map(x => x.name))), steel = one("Wall Hinge Reinforcement");
   const hole = etabs && now.opening;
@@ -6341,7 +6346,9 @@ function infoShellRows(o, L, now) {
     pr("Cardinal Point", cp[0].toUpperCase() + cp.slice(1).toLowerCase(), null, infoPick("cp", ["Top", "Middle", "Bottom"])),
     pr("Joint Offsets", offs.length ? "Yes" : "None", o.pts.map((_, i) => { const r = offs.find(x => +x.PointNumber === i + 1) || {}; return pr("Joint " + (i + 1), [1, 2, 3].map(k => infoNum(DS.show(+r["Offset" + k] || 0))).join("; ") + " " + DS.label, null, null, infoRo); }), null, {form: "aInsertion"}),
     etabs ? pr("Transform Stiffness for Offsets", infoYes(tr) ? "Yes" : "No", null, infoYesNo("tr")) : null,
-    pr("Thickness Overwrites", thick.length ? "Yes" : "None", o.pts.map((_, i) => { const r = thick.find(x => +x.PointNumber === i + 1); return pr("Joint " + (i + 1), r ? infoNum(DS.show(+r.Thickness)) + " " + DS.label : "None", null, null, infoRo); }), null, {form: "aThickness"}),
+    etabs ? pr("Thickness Overwrites", thick.length ? "Yes" : "None", [pr("Thickness Type", thick.length ? "User Thickness Overwrites" : "From Section Property", null, null, infoRo),
+      thick.length ? pr("Joints", String(thick.length), o.pts.map((_, i) => { const r = thick.find(x => +x.PointNumber === i + 1), n = String(cornerNames[i] || "").replace(/@.*$/, ""); return pr("Joint " + (i + 1) + (n ? ": " + n : ""), infoNum(DS.show(r ? +r.Thickness : 0)) + " " + DS.label, null, null, infoRo); }), null, {form: "aThickness"}) : null].filter(Boolean), null, {form: "aThickness"})
+    : pr("Thickness Overwrites", thick.length ? "Yes" : "None", o.pts.map((_, i) => { const r = thick.find(x => +x.PointNumber === i + 1); return pr("Joint " + (i + 1), r ? infoNum(DS.show(+r.Thickness)) + " " + DS.label : "None", null, null, infoRo); }), null, {form: "aThickness"}),
     hole ? null : pr("Springs", now.spring || "None", null, infoPick("spring", ["None"].concat(sp))),
     hole ? null : pr("Area Mass", infoNum(DM.show(+one("Additional Mass").AddedMass || 0)), null, {key: "mass", type: "num"}, {unit: DM.label}),
     wall && etabs && !hole ? pr("Pier", now.pier || "None", null, labels("pier")) : null, wall && etabs && !hole ? pr("Spandrel", now.spandrel || "None", null, labels("spandrel")) : null,
@@ -6670,7 +6677,7 @@ async function infoWindow(id, given) {
   if (!sap) {
     const labels = ends.map((q, i) => { const n = pointAt.get(key(q[0], q[1], q[2])); return n !== undefined ? String(n) : given && now && Object.keys(now.joints || {}).length === ends.length ? Object.keys(now.joints)[i] : ""; }); // an opening's own corners are no joints of the drawing
     geo = infoGeometry(o, now, ends, labels);
-    if (live) asg = o.type === "f" ? infoFrameRows(o, L, now) : infoShellRows(o, L, now);
+    if (live) asg = o.type === "f" ? infoFrameRows(o, L, now) : infoShellRows(o, L, now, labels);
   }
   const link = o.other === "link" && program === "etabs";
   let linkGuid = "";
@@ -6699,7 +6706,7 @@ async function infoWindow(id, given) {
   const deck = !!d && o.type === "a" && (d.shell_sections.find(s => s.name === o.section) || {}).kind === "deck";
   const w = infoDialog({title: infoTitle(o, deck, now && now.opening), width: sap ? extra.length > 1 ? 520 : 400 : over ? 938 : 500, desc: link ? infoDescLink : o.type === "f" && !sap ? infoDescFrame : null, save: over && over.save,
     id: sap ? [["Label", label], ["GUID", guid]] : [["Story", link ? infoLinkStory(o) : story], ["Label", link ? "N.A." : label], link ? ["Unique Name", live ? now.unique_name : o.name, window.cpmLive ? "unique" : ""] : ["Unique Name", live ? now.unique_name : o.name, "unique"], ["GUID", linkGuid || (live && now.guid) || guid]],
-    tabs: [[sap ? "Location" : "Geometry", geo], ["Assignments", asg], ...(link ? [] : [["Loads", etabsLoads(loadGrid(loads))]]), ...(over ? over.tabs : [])], extra,
+    tabs: [[sap ? "Location" : "Geometry", geo], ["Assignments", asg], ...(link ? [] : [["Loads", etabsLoads(loadGrid(loads))]]), ...(over ? over.tabs : o.type === "a" && live && now.opening && program === "etabs" ? [["Design", ""]] : [])], extra,
     form: (key, then) => infoForm(key, then, () => { if (o.id) sel.add(o.id); }, () => { const i = frames.findIndex(x => x.name === o.name), k = areas.findIndex(x => x.name === o.name); return given && k < 0 ? infoWindow(0, given) : infoWindow(o.type === "f" ? i + 1 : k + frames.length + 1); }),
     apply: link && window.cpmLive ? c => applyInfoLink(o, c) : live ? c => applyInfo(o.name, o.type, c, L) : null});
   if (over) over.wire(w);
@@ -8862,9 +8869,11 @@ function etgOverComposite(table, def, make, rows, owns) {
   const user = v => v !== "User Defined" && v !== "Varies", N = {uses: []};
   // Rows of the form that ETABS's table has no column for: shown as they stand, not to be changed here.
   const fixed = (tab, label, v) => out.push({k: "~" + label, tab, label, v, own: v, user: false, off: () => true, d: label});
+  const axial = g => g("AxialForce") !== "Yes" && g("AxialForce") !== "Varies"; // the axial lengths are the user's only then (pictures of 2026-12-31)
   add(0, "ResDepth", "Restrict Beam Depth?", {start: "No", d: "Toggle to limit beam depth considered in an auto select section list."}); add(0, "MaxDepth", "Maximum Depth", {start: "", off: g => g("ResDepth") !== "Yes"}); add(0, "MinDepth", "Minimum Depth", {start: "0", off: g => g("ResDepth") !== "Yes"});
   add(0, "ResWidth", "Restrict Beam Width?", {start: "No"}); add(0, "MaxWidth", "Maximum Width", {start: "", off: g => g("ResWidth") !== "Yes"}); add(0, "MinWidth", "Minimum Width", {start: "0", off: g => g("ResWidth") !== "Yes"});
-  if (aisc) { fixed(0, "Consider Axial Force?", "No"); fixed(0, "Magnify Moments?", "Yes"); }
+  add(0, "AxialForce", "Consider Axial Force?", {start: "No", choices: ["Yes", "No"], d: "Toggle for considering axial force when checking the strength of the beam."});
+  add(0, "MagnifyMoments", "Magnify Moments?", {start: "Yes", choices: ["Yes", "No"], off: axial, d: "Toggle for moment magnification to account for p-delta when axial forces are considered."});
   add(0, "Shored", "Shored Construction?", {start: S("No"), choices: ["No", "Yes"]}); add(0, "BeamFy", "Beam Fy"); add(0, "BeamFu", "Beam Fu");
   // One item of the form for the table's two: a cover plate or a bottom tee.
   if (has.has("CoverPlate")) { used.add("CoverPlate"); used.add("BottomTee"); const of = r => r.CoverPlate === "Yes" ? "Cover Plate" : r.BottomTee === "Yes" ? "Bottom Tee" : "None", vs = [...new Set(rows.map(of))];
@@ -8877,9 +8886,13 @@ function etgOverComposite(table, def, make, rows, owns) {
     add(tab, phi, "Cb Factor", {start: "0", d: `Unitless factor used in determining allowable bending capacity, Cb, for ${tab === 1 ? "construction" : "service"} load combinations. Specifying 0 in the overwrites means that this value is program calculated.`});
     add(tab, m, "Unbraced Length Lb Method", {d: `This item defines how the unbraced length Lb is calculated. Lb is the length between points that are braced against displacement of the compression flange or braced against twist of the cross-section ${when}.`});
     for (const [f, l, part] of [["nPtBraces" + c, "No. Point Braces", "Point"], ["nUnifBraces" + c, "No. Uniform Braces", "Uniform"]]) add(tab, f, l, {start: "0", rowsOf: `Composite Beam ${t} Bracing - ${part}`, show: g => g(m) === "Bracing Specified", d: `The number of user-specified ${part.toLowerCase()} braces ${tab === 1 ? "for construction" : "for service condition"}. Clicking in this box opens the ${part} Braces dialog box where you specify the ${part.toLowerCase()} braces.`});
-    // Length Specified is in no picture: the table's own three items.
-    add(tab, isAbs, "Absolute Length Lb?", {start: "No", show: g => g(m) === "Length Specified"}); add(tab, abs, "Unbraced Length Lb", {start: "", show: g => g(m) === "Length Specified" && g(isAbs) === "Yes"}); add(tab, rel, "Unbraced Length Lb Ratio", {start: "", show: g => g(m) === "Length Specified" && g(isAbs) !== "Yes"});
-    if (aisc) for (const x of ["Lx", "Ly", "Lz"]) out.push({k: "~" + x + c, tab, label: `Unbraced Length ${x} Method`, v: etgPD, own: etgPD, user: false, off: () => true, d: `Unbraced Length ${x} Method`});
+    // Length Specified as pictured on 2026-12-31: the length and the ratio both stand there, the one not in use greyed.
+    const long = (x, how, isA, len, ratio, d, off) => { const on = g => g(how) === "Length Specified"; add(tab, isA, `Absolute Length ${x}?`, {start: "No", choices: ["Yes", "No"], show: on, off});
+      add(tab, len, `Unbraced Length ${x} Value`, {start: "", show: on, off: g => !!(off && off(g)) || g(isA) !== "Yes", d}); add(tab, ratio, `Unbraced Length ${x} Ratio`, {start: "1", show: on, off: g => !!(off && off(g)) || g(isA) === "Yes", d}); };
+    long("Lb", m, isAbs, abs, rel);
+    const cond = tab === 1 ? "construction condition axial loads" : "service condition axial loads", most = "maximum unbraced length of the beam for ", about = {Lx: "buckling about the strong axis", Ly: "buckling about the weak axis", Lz: "constrained-axis torsional buckling about the longitudinal axis"};
+    for (const x of ["Lx", "Ly", "Lz"]) { add(tab, x + "Method" + c, `Unbraced Length ${x} Method`, {choices: [etgPD, "Length Specified"], off: axial, d: `This item defines how the unbraced length ${x} is calculated. ${x} is the ${most}${about[x]} for ${cond}.`});
+      long(x, x + "Method" + c, `Is${x}${c}Abs`, `ABS${x}${c}`, `REL${x}${c}`, `Maximum unbraced length of the beam for ${about[x]} for ${cond}.`, axial); }
   }
   for (const [side, w] of [["Left", "Left"], ["Right", "Right"]]) {
     add(3, `Deck${side}Cond`, `Deck ID ${w} ${side === "Left" ? "Determination" : "Determniation"}`, {d: `Toggle specifying how the Deck ID on the ${side.toLowerCase()} side of beam is determined.`}); const dk = add(3, `Deck${side}`, `Deck ID ${w}`, {start: "", off: g => user(g(`Deck${side}Cond`))}); if (dk) dk.decks = true;
@@ -8898,17 +8911,23 @@ function etgOverComposite(table, def, make, rows, owns) {
   for (const [k, l] of [["PCDLLimitAbs", "PreComp DL Limit"], ["SDLLLimitAbs", "Super DL+LL Limit"], ["LLLimitAbs", "Live Load Limit"], ["NetLimitAbs", "Total–Camber Limit"]]) add(5, k, l + ", abs", {start: "0", off: ab});
   add(5, "CalculateCamber", "Calculate Camber?", {start: S("Yes"), choices: ["No", "Yes"]}); add(5, "FixedCamber", "Fixed Camber", {start: "0", off: g => g("CalculateCamber") !== "No"});
   // Vibration: the rows of Walking as pictured; the other criteria's own items are the table's, by its words.
-  const crit = g => { const v = g("VibCriterion"); return v === etgPD ? "Walking" : v; }, on = (...c) => ({show: g => c.includes(crit(g))}), W = on("Walking", "Running", "None", "Varies"), all = {show: g => crit(g) !== "None"}, F = {D: etDU("absLen")}, A = {D: etDU("forceArea")};
-  add(6, "VibCriterion", "Vibration Criterion", {start: S("Walking"), d: "Vibration criterion to be considered in the design."}); add(6, "OccCategory", "Occupancy Category", {start: S("Paper Office"), ...W}); add(6, "DampingRatio", "Damping Ratio", {start: S("0.025"), ...all});
-  add(6, "ActivityType", "Activity Type", on("Rythmic")); add(6, "AffectedOccCategory", "Affected Occupancy Category", on("Rythmic")); add(6, "EqOrUseCAtegory", "Equipment or Use Category", on("Sensitive Equipment")); add(6, "TypeOfWalking", "Walking Speed", on("Sensitive Equipment")); add(6, "VibVelocityLimit", "Vibrational Velocity Limit (mips)", on("Sensitive Equipment"));
-  add(6, "BayFreq", "Bay Frequency, cyc/sec", {start: "0", ...all}); add(6, "DrivingForce", "Driving Force, P0", {start: S("65"), ...W, noUnit: true});
-  add(6, "BjCond", "Bj Determination", all); add(6, "Bj", "Effective Beam Panel Width, Bj", {start: "0", ...all, ...F, off: g => user(g("BjCond"))}); add(6, "BgCond", "Bg Determination", all); add(6, "Bg", "Effective Girder Panel Width, Bg", {start: "0", ...all, ...F, off: g => user(g("BgCond"))});
-  add(6, "WalkAccelLimit", "Acceleration Limit, a0/g", {start: S("0.005"), ...W}); add(6, "RhythmicAccelLimit", "Rhythmic Acceleration Limit, a0/g", on("Rythmic"));
-  for (const k of ["UStepFreq", "LStepFreq", "NumFreqChecked"]) add(6, k, (def.fields.find(f => f[0] === k) || [])[1], on("Rythmic")); for (const k of ["f_L", "f_U", "fStep", "YFactor", "ModeShapeFactor"]) add(6, k, (def.fields.find(f => f[0] === k) || [])[1], on("Sensitive Equipment"));
+  const crit = g => { const v = g("VibCriterion"); return v === etgPD ? "Walking" : v; }, on = (...c) => ({show: g => c.includes(crit(g))}), W = on("Walking", "Running", "Varies"), R = on("Rythmic"), E = on("Sensitive Equipment"), all = {show: g => crit(g) !== "None"}, F = {D: etDU("absLen")}, A = {D: etDU("forceArea")};
   const psf = n => S(String(+sapConv(n * 0.04788026, {f: "kN", l: "m"}, hmU(), 1, -2, 0).toPrecision(9))); // 4 and 11 lb/ft², pictured as 0.192 and 0.527 kN/m²
+  // Another criterion brings its own values, red as the form shows them (pictures of each criterion, 2026-12-31).
+  const own = {Walking: {OccCategory: "Paper Office", DampingRatio: "0.025", WalkAccelLimit: "0.005", AddLLLoad: psf(11)}, Running: {OccCategory: "Exercise Room", DampingRatio: "0.02", WalkAccelLimit: "0.02", AddLLLoad: "0"}, Rythmic: {DampingRatio: "0.06", AddLLLoad: "0"}, "Sensitive Equipment": {DampingRatio: "0.03", AddLLLoad: "0"}};
+  const vib = add(6, "VibCriterion", "Vibration Criterion", {start: S("Walking"), words: v => v === "Rythmic" ? "Rhythmic" : v, brings: v => aisc && own[v], d: "Vibration criterion to be considered in the design."});
+  if (vib && vib.choices) vib.choices = ["Walking", "Running", "Rythmic", "Sensitive Equipment", "None"].filter(c => vib.choices.includes(c));
+  add(6, "OccCategory", "Occupancy Category", {start: S("Paper Office"), ...W}); add(6, "ActivityType", "Rhythmic Activity Type", {start: S("Aerobics"), ...R}); add(6, "AffectedOccCategory", "Affected Occupancy Category", {start: S("Office or Residential"), ...R});
+  add(6, "EqOrUseCAtegory", "Equipment Or Use Category", {start: S("Computer System"), ...E}); add(6, "TypeOfWalking", "Walking Speed", {show: g => crit(g) === "Sensitive Equipment" && !aisc}); add(6, "VibVelocityLimit", "Vibrational Velocity Limit (mips)", {start: S("8000"), ...E});
+  add(6, "DampingRatio", "Damping Ratio", {start: S("0.025"), ...all}); add(6, "BayFreq", "Bay Frequency, cyc/sec", {start: "0", ...all});
+  for (const [k, l, v] of [["fStep", "f step, cyc/sec", "1.25"], ["f_L", "f_L, cyc/sec", "6"], ["f_U", "f_U, cyc/sec", "8"], ["YFactor", "γ", "0.1"], ["ModeShapeFactor", "ϕ Mode Shape Factor", "1"]]) add(6, k, l, {start: S(v), ...E, noUnit: true});
+  const force = add(6, "DrivingForce", "Driving Force, P0", {start: S("65"), ...W, noUnit: true}); if (force) { force.labelOf = g => crit(g) === "Running" ? "Body Weight, Q" : "Driving Force, P0"; force.ownOf = g => aisc && crit(g) === "Running" ? "168" : null; }
+  add(6, "BjCond", "Bj Determination", W); add(6, "Bj", "Effective Beam Panel Width, Bj", {start: "0", ...W, ...F, off: g => user(g("BjCond"))}); add(6, "BgCond", "Bg Determination", W); add(6, "Bg", "Effective Girder Panel Width, Bg", {start: "0", ...W, ...F, off: g => user(g("BgCond"))});
+  add(6, "WalkAccelLimit", "Acceleration Limit, a0/g", {start: S("0.005"), ...W}); add(6, "RhythmicAccelLimit", "Acceleration Limit, a0/g", {start: S("0.005"), ...R});
+  for (const [k, l, v] of [["UStepFreq", "Upper Step Frequency, cyc/sec", "2.75"], ["LStepFreq", "Lower Step Frequency, cyc/sec", "2"], ["NumFreqChecked", "Number Frequencies Checked", "16"]]) add(6, k, l, {start: S(v), ...R, noUnit: true});
   add(6, "AddDLLoad", "Additional Dead Load", {start: psf(4), ...all, ...A}); add(6, "AddLLLoad", "Additional Live Load", {start: psf(11), ...all, ...A}); add(6, "ColateralLoad", "Additional Colateral Load", {start: "0", ...all, ...A});
-  add(6, "FloorLengthCond", "Floor Length Determination", all); add(6, "FloorLength", "Floor Length", {start: "", ...all, ...F, off: g => user(g("FloorLengthCond"))}); add(6, "FloorWidthCond", "Floor Width Determination", all); add(6, "FloorWidth", "Floor Width", {start: "", ...all, ...F, off: g => user(g("FloorWidthCond"))});
-  add(6, "CompSteelGirder", "Comp. Steel Girder", {start: "Yes", ...all}); add(6, "FreeEdgeCond", "Free Edge Determination", all); add(6, "FreeEdge", "Free Edge", {start: "", ...all, off: g => user(g("FreeEdgeCond"))});
+  add(6, "FloorLengthCond", "Floor Length Determination", all); add(6, "FloorLength", "Floor Length", {start: "0", ...all, ...F, off: g => user(g("FloorLengthCond"))}); add(6, "FloorWidthCond", "Floor Width Determination", all); add(6, "FloorWidth", "Floor Width", {start: "0", ...all, ...F, off: g => user(g("FloorWidthCond"))});
+  add(6, "CompSteelGirder", "Comp. Steel Girder", {start: "Yes", ...all}); add(6, "FreeEdgeCond", "Free Edge Determination", all); add(6, "FreeEdge", "Free Edge", {start: "Yes", ...all, off: g => user(g("FreeEdgeCond"))});
   // What another code's table has beside these goes on the Beam tab, by the table's words; Design Section and Damp3 are not in the form.
   for (const [k, l] of def.fields) if (!used.has(k) && !/^(DesignSect|Damp3)$/.test(k)) add(0, k, l);
   // Items unset that the file or the pictures give no value for stay blank where they are greyed, never a made up number.
@@ -8917,10 +8936,10 @@ function etgOverComposite(table, def, make, rows, owns) {
 // The grid of one tab. ro: the Information form's Design Overwrites tab, nothing to change.
 function etgOverGrid(items, tab, st, ro) {
   const g = k => (items.find(x => x.k === k) || {}).v, list = items.filter(x => x.tab === tab && (!x.show || x.show(g))), two = list.length >= 10;
-  return `<table class="etgG"><thead><tr><th></th><th>Item</th><th>Value</th></tr></thead><tbody>${list.map((x, i) => { const n = items.indexOf(x), off = !!(x.off && x.off(g)), col = st.red && st.red.has(x) ? "r" : x.user ? "k" : "b", w = x.words || (v => v), text = x.v === etgPD || x.v === "Varies" ? x.v : x.choices ? w(x.v) : etgOverShow(x, x.v);
+  return `<table class="etgG"><thead><tr><th></th><th>Item</th><th>Value</th></tr></thead><tbody>${list.map((x, i) => { const n = items.indexOf(x), off = !!(x.off && x.off(g)), col = st.red && st.red.has(x) ? "r" : x.user ? "k" : "b", w = x.words || (v => v), val = !x.user && x.ownOf && x.ownOf(g) || x.v, text = val === etgPD || val === "Varies" ? val : x.choices ? w(val) : etgOverShow(x, val);
     const cs = x.choices && [...new Set([...(x.v === "Varies" ? ["Varies"] : []), ...x.choices, ...(x.v && x.v !== "Varies" ? [x.v] : [])])];
     const cell = ro || off || x.rowsOf ? `<span ${x.rowsOf && !ro && !off ? `data-rows="${n}" style="display:block"` : ""}>${esc(text)}</span>` : cs ? `<select data-v="${n}">${opts(cs.map(c => [c, w(c)]), x.v)}</select>` : `<input data-v="${n}" value="${esc(text)}">`;
-    return `<tr data-i="${n}" class="${off ? "off" : ""} ${st.picked && st.picked.has(x) ? "sel" : ""}"><td class="n">${st.cur === x ? "&#9654; " : ""}${two ? String(i + 1).padStart(2, "0") : i + 1}</td><td class="l">${esc(x.label)}</td><td class="v ${off && !/^(DL|SDLandLL|LL|Total|Camber)Abs$|^(ConnectionType|RelHingeDistL|RelHingeDistR|RelYcYLMParam)$/.test(x.k) ? "" : col}">${cell}</td></tr>`; }).join("")}</tbody></table>`;
+    return `<tr data-i="${n}" class="${off ? "off" : ""} ${st.picked && st.picked.has(x) ? "sel" : ""}"><td class="n">${st.cur === x ? "&#9654; " : ""}${two ? String(i + 1).padStart(2, "0") : i + 1}</td><td class="l">${esc(x.labelOf ? x.labelOf(g) : x.label)}</td><td class="v ${off && !/^(DL|SDLandLL|LL|Total|Camber)Abs$|^(ConnectionType|RelHingeDistL|RelHingeDistR|RelYcYLMParam)$/.test(x.k) ? "" : col}">${cell}</td></tr>`; }).join("")}</tbody></table>`;
 }
 const etgOverCss = `<style>.etgG{border-collapse:collapse;width:100%;font-size:12px;background:#fff}.etgG th{background:#f0f0f0;border:1px solid #a0a0a0;font-weight:normal;padding:3px}.etgG td{border:1px solid #a0a0a0;padding:0 4px;height:24px}
   .etgG td.n{background:#fff;width:40px;text-align:center;white-space:nowrap}.etgG td.l{background:#f0f0f0;white-space:nowrap}.etgComp .etgG td.l{color:var(--group)}.etgG td.v{text-align:center;width:34%}.etgG tr.sel td.l{background:#0a64c8;color:#fff!important}.etgG tr.off td.v{background:#d4d4d4}
@@ -8930,7 +8949,8 @@ const etgOverCss = `<style>.etgG{border-collapse:collapse;width:100%;font-size:1
   .etgOvr .etgTabs button{white-space:nowrap;padding:2px 5px}.etgOvr.etgComp .etgWrap{height:476px}.etgOvr.etgComp .etgG td{height:22px}.etgOvr.etgComp .etgDesc{height:340px}</style>`;
 const etgOverChange = (x, v, user, [w, u], red) => { x.v = v; x.user = user; w === v && u === user ? red.delete(x) : red.add(x); };
 // What is typed or picked is the user's; the program's own word, or an emptied box, takes the user's off.
-function etgOverPut(x, text, was, red, wrong) {
+function etgOverPut(x, text, was, red, wrong, all) { // all: {items, was}, for an item that brings others with it
+  if (x.choices && x.brings && all) { const more = x.brings(text) || {}; for (const [k, v] of Object.entries(more)) { const y = all.items.find(i => i.k === k); if (y && y.v !== v) etgOverChange(y, v, y.own !== v, all.was[all.items.indexOf(y)], red); } }
   if (x.choices) { if (text === "Varies") return; return text === etgPD || (text === x.own && !was[1] && x.own !== "") ? etgOverChange(x, x.own, false, was, red) : etgOverChange(x, text, text !== "", was, red); }
   const t = text.trim(); if (t === "" || t === etgPD) return etgOverChange(x, x.own, false, was, red); if (t === etgOverShow(x, x.v)) return;
   const n = Number(t); if (!Number.isFinite(n)) return wrong(x.label + ": give a number."); wrong(""); etgOverChange(x, String(x.D ? x.D.back(n) : n), true, was, red);
@@ -8950,7 +8970,7 @@ function etgOverDialog(title, items, {tabs, tab, extra, save, pd}) {
     [["OK", x => { const list = items.filter(i => st.red.has(i)); if (!list.length && !Object.keys(sub).length) return true; formError(x, ""); return save(list, sub, x); }], ["Cancel"]], {width: comp ? 800 : 740});
   if (comp) { dfInto(d, "#evOK", true); q(d, ".df").style.paddingTop = "28px"; }
   const first = () => items.find(x => x.tab === at && (!x.show || x.show(g))), desc = x => q(d, "#evD").textContent = x ? x.d || x.label.replace(/,[^,]*$/, "") : "";
-  const change = (x, v, user) => etgOverChange(x, v, user, was[items.indexOf(x)], st.red), put = (x, text) => etgOverPut(x, text, was[items.indexOf(x)], st.red, m => formError(d, m));
+  const change = (x, v, user) => etgOverChange(x, v, user, was[items.indexOf(x)], st.red), put = (x, text) => etgOverPut(x, text, was[items.indexOf(x)], st.red, m => formError(d, m), {items, was});
   const draw = () => { const w = q(d, "#evW"), top = w.scrollTop; w.innerHTML = etgOverGrid(items, at, st); w.scrollTop = top;
     w.querySelectorAll("tr[data-i]").forEach(tr => tr.onclick = e => { const x = items[+tr.dataset.i]; if (e.ctrlKey) st.picked.has(x) ? st.picked.delete(x) : st.picked.add(x); else if (e.shiftKey && st.cur) { const rs = [...w.querySelectorAll("tr[data-i]")].map(r => items[+r.dataset.i]), a = rs.indexOf(st.cur), b = rs.indexOf(x); rs.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(y => st.picked.add(y)); } else st.picked = new Set([x]);
       st.cur = x; desc(x); w.querySelectorAll("tr[data-i]").forEach(r => { const y = items[+r.dataset.i]; r.classList.toggle("sel", st.picked.has(y)); const c = r.querySelector("td.n"); c.textContent = (y === x ? "▶ " : "") + c.textContent.replace(/^▶\s*/, ""); }); });
@@ -9013,18 +9033,36 @@ async function etgWallOverwrites(pier, d) {
   const code = kind === "Composite" ? "AISC 360-22 Composite" : kind === "Masonry" ? "ACI 530-11 Masonry" : table.replace(/^.*? - /, ""), rowsOf = l => dd.tables[table].rows.filter(r => r[key] === l), row = ([l, s]) => rowsOf(l).find(r => r.Story === s) || {}, had = labels.map(row);
   const bars = (dd.rebar_sizes || []).map(b => String(b.name)), mats = ((hm.defs || {}).materials || []).map(m => m.name);
   const kept = pier ? await hmPost({tool: "program_forms", args: {design: "pier_sections"}}).catch(() => null) : null, secN = Object.keys((kept && kept.ok && kept.result.kept) || {}), yn = [etgPD, "No", "Yes"];
-  const W = {DoDesign: pier ? "Design this Pier?" : "Design this Spandrel", LLRF: "LL Reduction Factor", Seismic: "Design is Seismic?", EndBar: "End/Corner Bar Name", EdgeBar: "Edge Bar Name", EdgeBarSpc: "Edge Bar Spacing", Material: "Material", DesignCheck: "Check/Design Reinforcing", SDGrade: "Seismic Design Grade", SeisDesignGrade: "Seismic Design Grade",
+  const W = {DoDesign: pier ? "Design this Pier?" : "Design this Spandrel", LLRF: "LL Reduction Factor", Seismic: "Design is Seismic?", EndBar: "End/Corner Bar Name", EdgeBar: "Edge Bar Name", EdgeBarSpc: "Edge Bar Spacing", Material: "Material", DesignCheck: "Check/Design Reinforcing", CheckCompBlock: "Check Compression Block Depth for BZ?", SDGrade: "Seismic Design Grade", SeisDesignGrade: "Seismic Design Grade",
     Length: "Length", ThkLeft: "Thick Left", ThkRight: "Thick Right", ProtectedZone: "On Protected Zone", NonPlanar: "Design as Non-Planar Wall", PNAIter: "PNA Iterations", PNAStep: "PMM Step", ConcModifier2: "Concrete Bending Stiffness Modifier", ConcModifier1: "Concrete Axial Stiffness Modifier", NeglectConcTensStiff: "Neglect Concrete Tension Stiffness"};
   const grades = /Eurocode/.test(table) ? ["DC High", "DC Medium", "DC Low", "Secondary"] : /CSA.*14$/.test(table) ? ["Ductile Flexural Wall", "Ductile Coupled Wall", "Ductile Partially Coupled Wall", "Moderately Ductile Wall", "Ordinary Wall"] : ["Ductile Shear Wall", "Ductile Coupled Wall", "Ductile Partially Coupled Wall", "Moderately Ductile Shear Wall", "Moderately Ductile Coupled Wall", "Moderately Ductile Partially Coupled Wall", "Conventional Wall"];
   const C = {PierSecType: [etgPD, "General Reinforcing Section", "Simplified C and T", "Uniform Reinforcing Section", "NEHRP Wall Section"], DesignCheck: [etgPD, "Design", "Check"], SDGrade: [etgPD, "Super I", "Grade I", "Grade II", "Grade III", "Grade IV", "Non Seismic"], SeisDesignGrade: [etgPD, ...grades], EndBar: [etgPD, ...bars], EdgeBar: [etgPD, ...bars], Material: [etgPD, ...mats], PierSecBot: [etgPD, ...secN], PierSecTop: [etgPD, ...secN]};
   const say = {"General Reinforcing Section": "General Reinforcing", "Simplified C and T": "Simplified T and C", "Uniform Reinforcing Section": "Uniform Reinforcing"}, start = {PNAIter: "200", PNAStep: "30", ConcModifier2: "0.35", ConcModifier1: "0.45"};
+  // What ETABS shows in blue where nothing is the user's (L6-pier, L6-spandrel, Pier-Overwrites-masonry and Spandrel-Overwrites of
+  // 2026-12-31): its own sizes, material and grade, not "Program Determined". What no picture shows stays "Program Determined".
+  const aci = /ACI 318-(19|25)/.test(table) && kind === "Concrete", aciGrades = {"Super I": "Special Structural Wall", "Grade I": "Special Ductile Coupled Wall", "Grade II": "Special Structural Wall Precast", "Grade III": "Intermediate Structural Wall Precast", "Grade IV": "Ordinary Wall"};
+  const prefs = aci ? await hmPost({tool: "program_forms", args: {design: "shear_wall"}}).catch(() => null) : null, said = String(((prefs && prefs.ok && prefs.result.kept) || {}).Ductility || "Special Structural Wall");
+  if (aci) C.SDGrade = [etgPD, ...Object.keys(aciGrades)];
+  const ownOf = o => {
+    const at = o.type === "f" ? secs.frame_sections.find(s => s.name === o.section) || {} : secs.shell_sections.find(s => s.name === o.section) || {}, v = {LLRF: "1", Material: at.material};
+    if (aci) v.SDGrade = Object.keys(aciGrades).find(k => aciGrades[k] === said || k === said);
+    const parts = picked.filter(x => x[K] === o[K] && x.story === o.story);
+    if (pier) { v.PierSecType = "Uniform Reinforcing Section"; if (hmU().l !== "in" && hmU().l !== "ft" && bars.includes("10")) v.EndBar = v.EdgeBar = "10"; return v; }
+    if (parts.length !== 1) return v;
+    const g = o.type === "f" ? {L: len(sub(o.b, o.a)), t: (at.dims || {}).B, d: (at.dims || {}).D} : o.pts.length === 4 ? (() => { const z = o.pts.map(p => p[2]), lo = o.pts.filter(p => p[2] - Math.min(...z) < 1e-6 * (1 + Math.abs(p[2]))); return {L: lo.length === 2 ? len(sub(lo[1], lo[0])) : NaN, t: at.thickness, d: Math.max(...z) - Math.min(...z)}; })() : {};
+    if (g.L > 0 && g.t > 0 && g.d > 0) { v.Length = g.L; for (const e of ["Left", "Right"]) Object.assign(v, {["Thk" + e]: g.t, ["Depth" + e]: g.d, ["CovBot" + e]: g.d / 10, ["CovTop" + e]: g.d / 10, ["SlabWidth" + e]: 0, ["SlabDepth" + e]: 0}); }
+    return v; };
+  const owns = kind === "Composite" ? [] : labels.map(([l, s]) => ownOf(picked.find(o => o[K] === l && (o.story || String(o.name).split("@")[1] || "") === s))), own1 = k => { const v = [...new Set(owns.map(x => x[k] === undefined || x[k] === null || x[k] === "" ? etgPD : String(typeof x[k] === "number" ? +x[k].toPrecision(12) : x[k])))]; return v.length === 1 ? v[0] : v.length ? "Varies" : etgPD; };
   // Only a section type's own rows are in the form (the pictured masonry pier with Uniform Reinforcing has no sections and no sizes).
   const type = g => g("PierSecType"), uni = g => /^(Uniform|Program|Varies)/.test(type(g)), only = {EndBar: uni, EdgeBar: uni, EdgeBarSpc: uni, ClearCover: uni, DesignCheck: g => !/^Simplified/.test(type(g)), PierSecBot: g => /^General/.test(type(g)), PierSecTop: g => /^General/.test(type(g)), PTMax: g => /^Simplified/.test(type(g)), PCMax: g => /^Simplified/.test(type(g))};
   const masonry = ["DoDesign", "LLRF", "Seismic", "PierSecType", "EndBar", "EdgeBar", "EdgeBarSpc", "PierSecBot", "PierSecTop", "Material", "DesignCheck"], fields = dd.tables[table].fields.filter(([k]) => k !== key && k !== "Story" && (kind !== "Masonry" || !pier || masonry.includes(k)));
   const lens = /^(EdgeBarSpc|ClearCover|Length|Thk|Len|DB\d|Depth|Cov|SlabWidth|SlabDepth|EndDepth|EndThick)/;
-  const items = fields.map(([k, l]) => { const v = [...new Set(had.map(r => r[k] || ""))], user = v.some(x => x && x !== etgPD), own = start[k] || etgPD, ch = C[k] || (/\?$/.test(l) || /^(DoDesign|Seismic|ConsiderVc|IgnorePu|FrameSupportedWall|BotStrWall|ShortLimbWall|EnergyDisMem|ProtectedZone|NeglectConcTensStiff|CheckCompBlock|NonPlanar)$/.test(k) ? yn : null);
-    return {k, tab: 0, label: W[k] || l.replace(/^Pier Sec\. /, "Section ").replace(/^Thickness /, "Thick "), choices: ch, D: lens.test(k) ? etDU("secLen") : null, own, user, v: v.length > 1 ? "Varies" : v[0] || own, words: k === "PierSecType" ? x => say[x] || x : null, show: only[k] || (/^(ThkBot|LenBot|DB|ThkTop|LenTop)/.test(k) && pier ? g => /^Simplified/.test(type(g)) : null), d: k === "DoDesign" ? pier ? "Design this Pier" : "Design this Spandrel" : W[k] || l}; });
+  const items = fields.map(([k, l]) => { const v = [...new Set(had.map(r => r[k] || ""))], user = v.some(x => x && x !== etgPD), own = start[k] || own1(k), ch = C[k] || (/\?$/.test(l) || /^(DoDesign|Seismic|ConsiderVc|IgnorePu|FrameSupportedWall|BotStrWall|ShortLimbWall|EnergyDisMem|ProtectedZone|NeglectConcTensStiff|CheckCompBlock|NonPlanar)$/.test(k) ? yn : null);
+    return {k, tab: 0, label: W[k] || l.replace(/^Pier Sec\. /, "Section ").replace(/^Thickness /, "Thick "), choices: ch, D: lens.test(k) ? etDU("secLen") : null, own, user, v: v.length > 1 ? "Varies" : v[0] && v[0] !== etgPD ? v[0] : own, words: k === "PierSecType" ? x => say[x] || x : k === "SDGrade" && aci ? x => aciGrades[x] || x : null, show: only[k] || (/^(ThkBot|LenBot|DB|ThkTop|LenTop)/.test(k) && pier ? g => /^Simplified/.test(type(g)) : null), d: k === "DoDesign" ? pier ? "Design this Pier" : "Design this Spandrel" : W[k] || l}; });
   items.forEach(x => { if (!x.words) delete x.words; });
+  // A pier's grade comes after Design is Seismic, and Design stands in black where nobody picked it (L6-pier, 2026-12-31).
+  if (pier) { const g = items.findIndex(x => /DGrade$/.test(x.k)), z = items.findIndex(x => x.k === "Seismic"); if (g >= 0 && z > g) items.splice(z, 0, items.splice(g, 1)[0]); }
+  if (pier && kind !== "Composite") items.filter(x => x.k === "DesignCheck" && x.v === etgPD).forEach(x => { x.own = x.v = "Design"; x.user = true; });
   return etgOverDialog(`Wall ${key} Design Overwrites for ${code}`, items, {tab: kind, save: async (list, sub, x) => {
     for (const l of [...new Set(labels.map(y => y[0]))]) { const rows = rowsOf(l).map(r => ({...r}));
       for (const [, s] of labels.filter(y => y[0] === l)) { let r = rows.find(y => y.Story === s); if (!r) rows.push(r = {[key]: l, Story: s}); for (const it of list) if (it.user) r[it.k] = it.v; else delete r[it.k]; }
