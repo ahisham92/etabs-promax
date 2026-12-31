@@ -1218,7 +1218,8 @@ internal static class NumericResults
     {
         if (Index(folder) is not { } index || index.Stamp != stamp) return null;
         // Joint Drifts and Joint Design Reactions of a large model, made from the joint results (JointTables)
-        if (names.Where(n => JointTables.Serves(folder, stamp, n)).ToList() is { Count: > 0 } joint)
+        // and its frame stresses, made from the frame forces (FrameStresses)
+        if (names.Where(n => JointTables.Serves(folder, stamp, n) || FrameStresses.Serves(folder, stamp, n)).ToList() is { Count: > 0 } joint)
         {
             var given0 = new List<string>();
             var others = names.Except(joint).ToList();
@@ -1228,7 +1229,7 @@ internal static class NumericResults
             foreach (var n in joint)
             {
                 var mine = new List<string>();
-                all[n] = JointTables.Table(folder, stamp, index.Cases, n, cases, notes, mine, text, combos);
+                all[n] = FrameStresses.Is(n) ? FrameStresses.Table(folder, stamp, index.Cases, n, cases, notes, mine, text, combos) : JointTables.Table(folder, stamp, index.Cases, n, cases, notes, mine, text, combos);
                 both = both.Intersect(mine).ToList();
             }
             served?.AddRange(both);
@@ -1345,6 +1346,10 @@ internal static class NumericResults
     }
 
     /// <summary>The rows of one mode.</summary>
+    /// <summary>One mode's rows of a call, from the folder or from the program's own files; null when neither has it.</summary>
+    internal static Read? OfMode(string folder, string call, int at, string modal, int mode) =>
+        InFolder(folder, call, at) ? Only(Load(folder, call, at), mode) : Worked(folder, call, at) is { } by && mode <= by.From.ModesOfCase(modal) ? by.From.Mode(call, modal, mode) : null;
+
     private static Read Only(Read all, int mode)
     {
         var type = all.Texts.FirstOrDefault(t => t.Name == "StepType").Values;

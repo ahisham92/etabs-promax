@@ -773,7 +773,8 @@ public static class EngineRun
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The results folder could not be written ({ex.Message}), so the joint and member tables are read as tables."); numeric = null; }
                 numeric?.Helpers(helpers);
             }
-            bool ByNumbers(TableName t) => Pack.Later(t) && NumericResults.CallFor(t.Name) is { } c && numericCalls.Contains(c);
+            // The frame stresses are made from the frame forces once those are in (FrameStresses), or read after them when they can't be.
+            bool ByNumbers(TableName t) => Pack.Later(t) && NumericResults.CallFor(t.Name) is { } c && numericCalls.Contains(c) || need > 0 && !CheckLoss && numericCalls.Contains("FrameForce") && FrameStresses.Is(t.Name);
             lock (Gate) Lines.Add(numericCalls.Count > 0
                 ? "Joint and member results are read for the load cases only (the combinations are built from them later); the story, base, modal, pier and design results for every load case and combination."
                 : "Joint and member results are read for the load cases only; the story, base, modal, pier and design results for every load case and combination.");
@@ -845,6 +846,14 @@ public static class EngineRun
                 if (numeric is not null && !_cancel)
                     try { var said = numeric.ProveModes(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" not proven", StringComparison.Ordinal))); } }
                     catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The modes of the frames and shells could not be checked: " + ex.Message); }
+                // The frame stresses of every load case from the frame forces, when a load case of the program's own is the same (2026-12-31).
+                if (numeric is not null && copyName is not null && !_cancel)
+                {
+                    using var steps = PackTables.MultistepEnvelopes(window.Link, null);
+                    var said = FrameStresses.Make(window.Link, built.Content, NumericResults.Folder(folder, copyName), numericCalls, Say, ranCombos);
+                    lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.StartsWith("Not read: ", StringComparison.Ordinal))); }
+                    jointTables |= said.Count > 0;
+                }
                 // Joint Drifts and Joint Design Reactions from the joint results, when one load case of ETABS's own is the same (2026-12-24).
                 if (numeric is not null && copyName is not null && !_cancel)
                     try
@@ -852,7 +861,7 @@ public static class EngineRun
                         using var steps = PackTables.MultistepEnvelopes(window.Link, null);
                         var said = JointTables.Make(window.Link, built.Content, NumericResults.Folder(folder, copyName), numericCalls, Say, ranCombos);
                         lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.StartsWith("Not read: ", StringComparison.Ordinal))); }
-                        jointTables = said.Count > 0;
+                        jointTables |= said.Count > 0;
                     }
                     catch (Exception ex) when (!_cancel && ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The joint tables could not be made from the joint results: " + ex.Message); }
                 if (!_cancel) using (PackTables.MultistepEnvelopes(window.Link, null)) CutTables(slow: true);
