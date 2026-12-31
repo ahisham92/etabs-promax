@@ -151,6 +151,23 @@ static class OlderVersionTests
             }
         });
 
+        yield return ("older versions: a SAP2000 load case's own settings are found with and without the objects it takes away", () =>
+        {
+            // 0.4.129 and 0.4.130 looked for them at the sixth place, where they no longer were: a response spectrum's combinations and
+            // damping were left out, and new history, buckling and nonlinear cases were refused (found 2026-12-31).
+            var layouts = RecordLayouts.Shipped("SAP2000");
+            byte[] first = [.. Enumerable.Repeat((byte)5, 20)], last = [.. Enumerable.Range(1, 78).Select(i => (byte)i)];
+            foreach (var version in new[] { 2001, 2100, 2603 })
+            {
+                var bytes = Rec("TYNLCDisp", 1, [.. first, .. I(0), 0, .. version < 2100 ? Array.Empty<byte>() : [.. I(0), 0], .. last]);
+                var settings = layouts.ReadRecord(bytes, version);
+                var loadCase = new Value { Kind = RecordLayouts.Kind.Record, Items = [new Value { Kind = RecordLayouts.Kind.List, Name = "NonlinearDisp", Rows = 1, Columns = 1, Items = [settings] }] };
+                Check(SdbEdits.CaseBlock(loadCase, "NonlinearDisp") is { } block && block.Bytes.AsSpan().SequenceEqual(last), $"{version}: the case's settings are not found");
+                Check(SdbEdits.CaseBlock(loadCase, "Monitor") is { } monitor && monitor.Bytes.AsSpan().SequenceEqual(first), $"{version}: the monitored joint is not found");
+                Check(SdbEdits.RemovedObjects(loadCase) is null == version < 2100, $"{version}: the objects the case takes away");
+            }
+        });
+
         yield return ("older versions: only the versions a real file proves are proven, and only those a save proves are written", () =>
         {
             ProgramFile Of(string program, string first, string second) => new() { Program = program, Version = first, Version2 = second, Data = [] };

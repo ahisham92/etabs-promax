@@ -106,10 +106,20 @@ public sealed partial class SdbEdits
     ];
 
     /// <summary>The raw bytes of a case's block, null when the record has another shape.</summary>
-    internal static Value? CaseBlock(Value loadCase, string block) => block == "NonlinearDisp"
-        ? loadCase.Field(block)?.Items is [{ Items: [_, _, _, _, _, { Kind: Kind.Raw } disp] }] ? disp : null
+    public static Value? CaseBlock(Value loadCase, string block) => block == "NonlinearDisp"
+        ? loadCase.Field(block)?.Items is [{ Items: [{ Kind: Kind.Raw }, .., { Kind: Kind.Raw } disp] }] ? disp : null
         : block == "Monitor" ? loadCase.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw } monitor, ..] }] ? monitor : null
         : loadCase.Field(block)?.Items is [{ Kind: Kind.Raw } raw] ? raw : null;
+
+    /// <summary>The objects a case takes away and how many (NumRemoved, Removed), null in a file from before SAP2000 21, which has none.
+    /// They are a group of their own since the older versions are read (2026-12-30), so the block after them is the last one, not
+    /// the sixth: counting to six left every response spectrum's and history's own settings out in 0.4.129 and 0.4.130.</summary>
+    public static (Value Count, Value List)? RemovedObjects(Value loadCase)
+    {
+        if (loadCase.Field("NonlinearDisp")?.Items is not [{ Items: { } parts }]) return null;
+        var all = parts.SelectMany(p => p.Kind == Kind.Group ? p.Items ?? [] : [p]).ToList();
+        return all.Find(p => p.Name == "NumRemoved") is { } count && all.Find(p => p.Name == "Removed") is { } list ? (count, list) : null;
+    }
 
     /// <summary>Where each time integration method keeps its own numbers: Newmark's at 4 and 12 and Hilber-Hughes-Taylor's from 52 were
     /// changed in W1; every save has the others' defaults between and after them (theta 1; 0.5, 1/6, 1; 0.5, 0.25, 0, 0), in the order of
@@ -143,7 +153,7 @@ public sealed partial class SdbEdits
         if (f.Block == "Integration" && f.Field != "IntMethod")
             return IntegrationPlaces.TryGetValue((Whole("IntMethod"), f.Field), out var own1) && block.Bytes.Length >= own1 + 8 ? Say(BitConverter.ToDouble(block.Bytes, own1)) : null;
         if (f.Field is "MDampType" or "MConstDamp" or "MaxModFreq" && (Whole("MDampType") is var added && added == 0 || f.Field == "MConstDamp" && added != 4 || f.Field == "MaxModFreq" && block.Bytes[Place(f) - 1] == 0)) return null;
-        if (f.Field == "ConstDamp" && loadCase.Field("NonlinearDisp")!.Items![0].Items![5].Bytes is var kind && BitConverter.ToInt32(kind, DampingKind) != 4) return null;
+        if (f.Field == "ConstDamp" && CaseBlock(loadCase, "NonlinearDisp")!.Bytes is var kind && BitConverter.ToInt32(kind, DampingKind) != 4) return null;
         if (f.Kind == 'd') return Say(BitConverter.ToDouble(block.Bytes, Place(f)));
         var n = f.Kind == 'i' ? BitConverter.ToInt32(block.Bytes, Place(f)) : block.Bytes[Place(f)];
         if (f.Words.Length > 0) return f.Words.FirstOrDefault(w => w.Number == n).Word;
@@ -289,7 +299,7 @@ public sealed partial class SdbEdits
         if (BinaryPrimitives.ReadInt32LittleEndian(block.Bytes.AsSpan(31)) == (on ? 2 : 1)) return;
         block.Bytes = (byte[])block.Bytes.Clone();
         BinaryPrimitives.WriteInt32LittleEndian(block.Bytes.AsSpan(31), on ? 2 : 1);
-        if (on && c.Field("NonlinearDisp")?.Items is [{ Items: { Count: > 5 } parts }, ..] && parts[5] is { Kind: Kind.Raw, Bytes.Length: 78 } n && BinaryPrimitives.ReadDoubleLittleEndian(n.Bytes.AsSpan(37)) == 60)
+        if (on && CaseBlock(c, "NonlinearDisp") is { Bytes.Length: 78 } n && BinaryPrimitives.ReadDoubleLittleEndian(n.Bytes.AsSpan(37)) == 60)
         {
             n.Bytes = (byte[])n.Bytes.Clone();
             n.Bytes.AsSpan(37, 8).Clear();

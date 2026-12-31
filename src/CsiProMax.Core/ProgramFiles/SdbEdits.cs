@@ -2481,7 +2481,7 @@ public sealed partial class SdbEdits
         AddStaticCase(name, [.. loads.Select(l => (l.Pattern, l.Factor))]);
         AddLimitStateEntries(states);
         var c = List("LoadCases")[^1];
-        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [_, _, _, _, _, { Kind: Kind.Raw, Bytes.Length: > 75 - Disp } disp] }] ? disp : null;
+        var block = CaseBlock(c, "NonlinearDisp") is { Bytes.Length: > 75 - Disp } disp ? disp : null;
         var control = c.Field("SolutionControl")?.Items is [{ Kind: Kind.Raw, Bytes.Length: >= 56 } sc] ? sc : null;
         var items = c.Field("Loads")!.Items!;
         if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || block is null || control is null || c.Items[6] is not { Kind: Kind.Raw, Bytes.Length: >= 8 } six || items.Count != loads.Count
@@ -2551,7 +2551,7 @@ public sealed partial class SdbEdits
         AddStaticCase(name, [(patterns[0].Field("Name")!.Text, 1)]);
         AddLimitStateEntries(states, first: 2);
         var c = List("LoadCases")[^1];
-        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [_, _, _, _, _, { Kind: Kind.Raw, Bytes.Length: >= 100 - Disp } disp] }] ? disp : null;
+        var block = CaseBlock(c, "NonlinearDisp") is { Bytes.Length: >= 100 - Disp } disp ? disp : null;
         var list = c.Field("Loads")!;
         if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || block is null || c.Items[6] is not { Kind: Kind.Raw, Bytes.Length: >= 8 } six
             || list.Items is not [{ Items: [{ Kind: Kind.Int32 }, _, _, { Kind: Kind.Double, Bytes.Length: 8 }, { Kind: Kind.Int32 }, _, { Kind: Kind.Double }, _, { Kind: Kind.Raw, Bytes.Length: 49 }] } first])

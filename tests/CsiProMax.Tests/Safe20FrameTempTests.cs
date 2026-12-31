@@ -16,6 +16,16 @@ static class Safe20FrameTempTests
             Check(line.Contains("L(o):Loads L(o):TemperatureLoads o:Wind", StringComparison.Ordinal), "SAFE 20.1's frame layout has no temperature load list");
         });
 
+        // SAFE 22.7's files (written as 23.01) did not open for one night of work on 2026-12-31: ETABS's section 8 took the
+        // floor vibration list's byte that SAFE's own story list still read. Both lines must end at the same byte.
+        yield return ("safe records: the stories chosen for slab design end in SAFE's own line where section 8, taken from ETABS, goes on", () =>
+        {
+            string Line(string program, string start) => File.ReadAllLines(Path.Combine(SourceText.Root(), $"src/CsiProMax.Core/Seeds/layouts-{program}.txt")).Single(l => l.StartsWith(start, StringComparison.Ordinal)).Split("   #")[0].Trim();
+            Check(!File.ReadAllLines(Path.Combine(SourceText.Root(), "src/CsiProMax.Core/Seeds/layouts-safe.txt")).Any(l => l.StartsWith("Section@8:", StringComparison.Ordinal)), "SAFE has its own section 8 now: check the two again");
+            Check(Line("etabs", "Section@8:").Contains("o:SelectedStories V2121(L(o):FloorVibrationSets)", StringComparison.Ordinal), "section 8 no longer reads the floor vibration list from 21.21 on");
+            Check(Line("safe", "SelectedStoryList@1:").EndsWith("d b*5", StringComparison.Ordinal), "SAFE's story list reads the floor vibration list's byte: " + Line("safe", "SelectedStoryList@1:"));
+        });
+
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is not { Length: > 0 } folder) yield break;
         var start = Path.Combine(folder, "safe20-RC-PN-asis.FDB");
         var theirs = Path.Combine(folder, "frame-temp.FDB");
