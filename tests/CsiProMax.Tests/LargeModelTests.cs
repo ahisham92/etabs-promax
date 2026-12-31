@@ -306,6 +306,9 @@ static class LargeModelTests
             Equal("Steel Frame Design", string.Join(", ", content["manifest"]!["design"]!["not_run"]!.AsArray().Select(n => n!.ToString())), "the walls are no longer named as not designed");
             Check(content["manifest"]!["design"]!["pier"] is JsonObject, "and where they come from is said");
             Equal(0, ResultsCheck.ReadLateDesigns(link, content, link.Tables()).Count, "read once");
+            // A wall bay named by a number is a name, not a value to add up.
+            var bays = CsiProMax.Assistant.Tools.Combos.WithCombos(new(["Story", "WallBay", "UniqueName", "OutputCase", "CaseType", "FX"], [["S1", "7", "9", "DEAD", "LinStatic", "10"], ["S1", "7", "9", "LIVE", "LinStatic", "5"]]), defs, ["ULT"], [], "Integrated Wall Reactions");
+            Equal("S1 7 9 ULT Combination 20", string.Join(" ", bays.Rows[^1]), "the wall bay's combination");
             // No more combinations than there is room for; the others are named.
             var most = CsiProMax.Assistant.Tools.Combos.MostBuilt;
             try

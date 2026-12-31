@@ -465,6 +465,8 @@ public static class Combos
         "StripObject", "Strip", "Station", "CutWidth", "SpanID", "SectionCut", "AreaObject", "UniqueName", "ShellElm", "Joint", "Point",
         // Diaphragm forces: where the joint is (added up as forces until the timed run of 2026-12-23 told them apart).
         "X-Coor", "Y-Coor", "Z-Coor", "Unique Name",
+        // Integrated wall reactions: a wall bay may be named by a number.
+        "WallBay", "Wall Bay",
     };
 
     /// <summary>A field the same in every load case, named by its start (SAP2000's section cut axes "DirCos1X" ...).</summary>
