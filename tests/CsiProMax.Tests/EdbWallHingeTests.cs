@@ -103,16 +103,20 @@ static class EdbWallHingeTests
         {
             ("fibers", "WH4", m => GeneratedHinges.SetFibers(m, "W1H1", [.. m.GeneratedHinges![0].Fibers.Select((f, i) => i == 0 ? f with { Area = 49999.99999999999, Coord2 = -1406.3 } : f)])),
             ("a copy", "WH5", m => GeneratedHinges.Copy(m, "W1H1", "FH1")), ("another name", "WH7", m => GeneratedHinges.Rename(m, "W1H1", "MYH")), ("a copy of ETABS's own", "WH8", m => GeneratedHinges.Copy(m, "W2H1", "FH1")),
+            ("a fiber more", "WH9", m => GeneratedHinges.SetFibers(m, "W1H1", [.. m.GeneratedHinges![0].Fibers.Select((f, i) => i == 15 ? f with { Area = 229.99999999999994 } : f), new(29999.999999999993, 1000, "4000Psi", 0)])),
+            ("a fiber less", "WH10", m => GeneratedHinges.SetFibers(m, "W1H1", [.. m.GeneratedHinges![0].Fibers.Skip(1).Select((f, i) => i == 2 ? f with { Area = 93519.99999999999 } : f)])),
+            ("a delete", "WH11", m => GeneratedHinges.Delete(m, "FH1")),
         })
             yield return ($"edb wall hinges: {what} is saved as ETABS saves it, and again changes nothing", () =>
             {
                 string Theirs(string name) => Path.Combine(Path.GetDirectoryName(File1)!, name);
-                var m = EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(Theirs("WH3.EDB"))));
+                var from = Theirs(theirs == "WH11" ? "WH5.EDB" : "WH3.EDB");
+                var m = EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(from)));
                 change(m);
                 var (one, two) = (Path.Combine(Path.GetTempPath(), $"cpm-{theirs}-{Guid.NewGuid():N}.EDB"), Path.Combine(Path.GetTempPath(), $"cpm-{theirs}-{Guid.NewGuid():N}.EDB"));
                 try
                 {
-                    var r = EdbSave.Save(Theirs("WH3.EDB"), ModelFile.FromJson(ModelFile.ToJson(m)), one);
+                    var r = EdbSave.Save(from, ModelFile.FromJson(ModelFile.ToJson(m)), one);
                     Check(r.Written && r.Refused.Count == 0, string.Join("; ", r.Refused));
                     List<string> Hinges(string f) { var p = ProgramModel.Open(f); return [.. ProgramFileDiff.Dump(p, 4, null).Where(l => l.Contains("/Hinge/")), .. ProgramFileDiff.Dump(p, 6, null).Where(l => l.StartsWith("/11/") && !l.Contains("Guid"))]; }
                     var (ours, etabs) = (Hinges(one), Hinges(Theirs(theirs + ".EDB")));
@@ -131,5 +135,17 @@ static class EdbWallHingeTests
                 }
                 finally { File.Delete(one); File.Delete(two); }
             });
+        yield return ("edb wall hinges: the walls' numbers move up when a hinge before theirs is deleted", () =>
+        {
+            string Theirs(string name) => Path.Combine(Path.GetDirectoryName(File1)!, name);
+            var (ours, etabs) = (ProgramModel.Open(Theirs("WH3.EDB")), ProgramModel.Open(Theirs("WH12.EDB")));
+            List<Value> Walls(ProgramModel p) => p.Section(4).Items![2].Items!;
+            Refused(() => new EdbEdits(ours).DeleteFiberHinge("W1H1"), "which a wall or frame uses");
+            Walls(ours)[0].Field("Hinge")!.Field("Hinges")!.Items = []; // Assign > Shell > Wall Hinge took it off
+            new EdbEdits(ours).DeleteFiberHinge("W1H1");
+            List<string> Wall2(ProgramModel p) => [.. ProgramFileDiff.Dump(p, 4, null).Where(l => l.StartsWith("/2/1/") && l.Contains("/Hinge/"))];
+            List<string> List(ProgramModel p) => [.. ProgramFileDiff.Dump(p, 6, null).Where(l => l.StartsWith("/11/") && l.Contains("/Name"))];
+            Check(Wall2(ours).SequenceEqual(Wall2(etabs)) && List(ours).SequenceEqual(List(etabs)), "not as ETABS left them: " + Wall2(ours).Except(Wall2(etabs)).FirstOrDefault());
+        });
     }
 }

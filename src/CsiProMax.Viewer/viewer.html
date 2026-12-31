@@ -25652,11 +25652,9 @@ async function hmEtHinges() {
   q(d, "#hgC").onclick = () => pick && one(pick, true);
   q(d, "#hgM").onclick = () => pick && edit(pick);
   q(d, "#hgX").onclick = () => { if (!pick) return; const e = live().find(e => e.name === pick && e.made);
-    // In ETABS's words (WH6). One that no wall uses is deleted here only if it was copied here: no save shows the other yet.
+    // In ETABS's words (WH6, WH11).
     if (e && e.wall.label) return formError(d, `This hinge property can not be deleted! It is assigned to 1 hinges, including one on the area object named ${e.wall.label}!`);
-    if (e && !e.fresh) return formError(d, `${e.name} is in the model file already: delete it in the program itself for now.`);
-    if (e) { all.splice(all.indexOf(e), 1); for (let i = ops.length; i--;) if (ops[i][0] === e.name || ops[i][1][0].To === e.name) ops.splice(i, 1); return paint(); }
-    out.delete(pick); gone.add(pick); paint(); };
+    dialog(progLabel(program), `<p style="margin:10px 6px 14px">Ok to delete Frame Hinge ${esc(pick)} from list?</p>`, [["Yes", () => { if (e) { all.splice(all.indexOf(e), 1); ops.push([pick, [{Do: "Delete"}]]); } else { out.delete(pick); gone.add(pick); } paint(); }], ["No"]], {width: 320}); };
   // Convert Auto To User Prop: no question asked, the hinge is the user's in the list at once (WH3-2, 2026-12-31). Its fibers and
   // name are changed as any user's hinge's from then on (WH4, WH7).
   q(d, "#hgV").onclick = () => { const e = all.find(e => e.name === pick && e.gen && e.wall); if (!e) return; Object.assign(e, {gen: false, made: true}); ops.push([pick, []]); paint(); };

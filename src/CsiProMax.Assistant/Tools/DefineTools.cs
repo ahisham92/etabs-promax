@@ -184,9 +184,10 @@ public static class DefineTools
                 {
                     if (act == "Convert") { if (!GeneratedHinges.Convert(m, hinge)) throw new ToolInputException($"The model has no hinge {hinge} the program made for a wall as it is now."); }
                     else if (act == "Copy") GeneratedHinges.Copy(m, hinge, to);
+                    else if (act == "Delete") GeneratedHinges.Delete(m, hinge);
                     else if (act == "Rename") GeneratedHinges.Rename(m, hinge, to);
                     else if (act == "Fibers") GeneratedHinges.SetFibers(m, hinge, [.. asked.Skip(1).Select(x => new GeneratedFiber(Num(x, "Area"), Num(x, "Coord2"), Of(x, "Material"), long.TryParse(Of(x, "Color"), out var c) ? c : 0))]);
-                    else throw new ToolInputException($"'{act}' is not Convert, Copy, Rename or Fibers.");
+                    else throw new ToolInputException($"'{act}' is not Convert, Copy, Rename, Fibers or Delete.");
                 }
                 catch (ArgumentException x) { throw new ToolInputException(x.Message); }
                 return (JsonNode)new JsonObject { ["table"] = table, ["name"] = to.Length > 0 ? to : hinge, ["user"] = true };

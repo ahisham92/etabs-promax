@@ -16,6 +16,8 @@ public sealed record GeneratedHinge(string Name, string Area, string AreaName, s
     /// <summary>The names it had before, oldest first (a hinge of the user's renamed here), and the one it was copied from, with that one's names.</summary>
     public List<string>? Names { get; init; }
     public List<string>? CopyOf { get; init; }
+    /// <summary>Taken out by Delete Property: kept only so that a save takes it out of the file.</summary>
+    public bool Deleted { get; init; }
     /// <summary>The hinge length as ETABS's text says it.</summary>
     public string LengthText { get; init; } = "HINGERELLENGTH 1";
     /// <summary>ETABS's own table of them.</summary>
@@ -29,7 +31,7 @@ public static class GeneratedHinges
     /// <summary>The hinges whose wall is still as ETABS made them for: the same wall, length, section and thickness (the fibers fill
     /// it, to 1 in 1000: a file saved before ETABS made them again is found by this too), with no hinge
     /// or bars given in the Engine since. One that is not is left out, so no fibers of an older wall are shown.</summary>
-    public static List<GeneratedHinge> Current(StructuralModel m) => [.. (m.GeneratedHinges ?? []).Where(h => h.User ||
+    public static List<GeneratedHinge> Current(StructuralModel m) => [.. (m.GeneratedHinges ?? []).Where(h => h.User ? !h.Deleted :
         m.AreaAssigns.Find(a => a.Label == h.Area && a.Story == h.Story) is { } a && a.Section == h.Section && !HasRows(a)
         && Length(m, h.Area) is { } l && Same(l, h.Length)
         && m.ShellSections.Find(s => s.Name == h.Section)?.Thickness is { } t && Same(t, h.Thickness)
@@ -70,7 +72,15 @@ public static class GeneratedHinges
         Put(m, h, h with { Fibers = [.. fibers] });
     }
 
-    static GeneratedHinge Users(StructuralModel m, string name) => m.GeneratedHinges?.Find(h => h.Name == name && h.User) ?? throw new ArgumentException($"The model has no fiber hinge {name} of the user's.");
+    /// <summary>Delete Property on a user's hinge, refused in ETABS's words while a wall uses it (WH6, WH11).</summary>
+    public static void Delete(StructuralModel m, string name)
+    {
+        var h = Users(m, name);
+        if (h.Area.Length > 0) throw new ArgumentException($"This hinge property can not be deleted! It is assigned to 1 hinges, including one on the area object named {h.Area}!");
+        Put(m, h, h with { Deleted = true });
+    }
+
+    static GeneratedHinge Users(StructuralModel m, string name) => m.GeneratedHinges?.Find(h => h.Name == name && h.User && !h.Deleted) ?? throw new ArgumentException($"The model has no fiber hinge {name} of the user's.");
     static void Put(StructuralModel m, GeneratedHinge was, GeneratedHinge now) => m.GeneratedHinges = [.. m.GeneratedHinges!.Select(h => ReferenceEquals(h, was) ? now : h)];
     static void Free(StructuralModel m, string name)
     {

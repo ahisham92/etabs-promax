@@ -110,7 +110,7 @@ public static partial class EdbSave
     static void UserHingePlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
     {
         if (was.GeneratedHinges is not { } old || now.GeneratedHinges is not { } all) return;
-        var users = all.Where(h => h.User).ToList();
+        var users = all.Where(h => h.User && !h.Deleted).ToList();
         var later = new List<Action>();
         foreach (var h in users)
         {
@@ -132,6 +132,8 @@ public static partial class EdbSave
             }
             if (file is not null && !SameFibers(h, file)) later.Add(() => Do($"change the fibers of hinge {h.Name}", e => e.SetHingeFibers(h.Name, [.. h.Fibers.Select(f => (f.Material, f.Area, f.Coord2))])));
         }
+        foreach (var h in all.Where(h => h.Deleted && !users.Exists(x => x.Name == h.Name)))
+            if (((string[])[.. h.Names ?? [], h.Name]).LastOrDefault(n => old.Exists(x => x.Name == n)) is { } gone) later.Add(() => Do($"delete hinge {gone}", e => e.DeleteFiberHinge(gone)));
         foreach (var step in later) step();
     }
 
@@ -139,7 +141,8 @@ public static partial class EdbSave
     {
         if (before.GeneratedHinges is null || target.GeneratedHinges is not { } all) yield break;
         var file = FiberHingesOf(opened.Value);
-        foreach (var h in all.Where(h => h.User))
+        foreach (var h in all.Where(h => h.Deleted && file.Exists(x => x.Name == h.Name) && !all.Exists(x => x.Name == h.Name && !x.Deleted))) yield return $"hinge {h.Name} is in the file still";
+        foreach (var h in all.Where(h => h.User && !h.Deleted))
             if (file.Find(x => x.Name == h.Name) is not { User: true } its) yield return $"hinge {h.Name} is not the user's in the file";
             else if (!SameFibers(h, its)) yield return $"the fibers of hinge {h.Name} are not in the file";
     }
