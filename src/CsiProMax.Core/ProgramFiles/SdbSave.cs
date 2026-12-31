@@ -2508,7 +2508,8 @@ public static partial class SdbSave
                 var (ji, jj) = (S(r, "JointI"), S(r, "JointJ"));
                 if (section.Length == 0 || Yes(r, "IsCurved") && !curveDone) { No($"frame {name}"); continue; }
                 owned.Add(("Frame", name));
-                Do($"add frame {name} from joint {ji} to {jj}, {given}", e => { e.AddFrame(ji, jj, section, name); if (given != section) e.SetFrameSection(name, given); });
+                // A frame without a section (a beam made into a slab) is drawn with any and then given None, as SAP2000 keeps one.
+                Do($"add frame {name} from joint {ji} to {jj}, {given}", e => { e.AddFrame(ji, jj, section.Equals("None", StringComparison.OrdinalIgnoreCase) ? e.AnyFrameSection() : section, name); if (section.Equals("None", StringComparison.OrdinalIgnoreCase)) e.SetFrameSection(name, section); else if (given != section) e.SetFrameSection(name, given); });
                 continue;
             }
             Handled("CONNECTIVITY - FRAME", old);

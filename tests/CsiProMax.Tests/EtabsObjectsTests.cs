@@ -343,6 +343,30 @@ $ AREA CURVE DATA
             }
         });
 
+        // SAP2000 has no stories: a file with two Z grid lines refused every frame drawn, imported, moved, copied or trimmed between them
+        // (one SAP2000 file with each of the new tools used once, 2026-12-31).
+        yield return ("etabs objects: a SAP2000 model's frames and areas go in, move, copy, reshape and trim at any height; ETABS's stay on the stories", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Any", [6, 6], [6], 1, 3)); var m = link.Model; m.Target = "sap2000";
+            var beam = m.FrameSections[0].Name; var slab = m.ShellSections.First(s => m.AreaAssigns.Any(a => a.Section == s.Name && m.Area(a.Label)!.Kind == AreaKind.Floor)).Name;
+            double[] Ends(string name) { var f = Physical.Frames(m).Single(x => x.Label + "@" + x.Story == name); return [f.I.X, f.I.Y, f.I.Z, f.J.X, f.J.Y, f.J.Z]; }
+            void At(string name, string what, params double[] want) { var got = Ends(name); Check(got.Zip(want).All(p => Math.Abs(p.First - p.Second) < 1e-6), $"{what}: {string.Join(" ", got)}"); }
+            var r = Run(link, "add_dxf_model", new { kind = "3d", frames = new[] { new[] { 20.0, 0, 1.2, 26.0, 0, 1.2 }, new[] { 20.0, 0, 0, 20.0, 0, 1.2 }, new[] { 23.0, -1, 1.2, 23.0, 2, 1.2 } },
+                areas = new[] { new[] { new[] { 20.0, 0, 1.2 }, new[] { 26.0, 0, 1.2 }, new[] { 26.0, 5, 1.2 } } }, beam, column = beam, brace = beam, floor = slab })["objects"]!.AsArray().Select(x => x!.GetValue<string>()).ToList();
+            At(r[0], "a beam between two levels", 20, 0, 1.2, 26, 0, 1.2); At(r[1], "a column up to it", 20, 0, 0, 20, 0, 1.2);
+            Check(m.Line(r[1].Split('@')[0])!.Kind == LineKind.Column && m.Line(r[0].Split('@')[0])!.Kind == LineKind.Beam && r.Count == 4, "a column, a beam and an area");
+            Run(link, "align_joints", new { mode = "trim", objects = new[] { r[2], r[0] }, ends = new[] { new[] { 23.0, 2, 1.2 } } });
+            At(r[2], "trimmed at the beam", 23, -1, 1.2, 23, 0, 1.2);
+            var up = Run(link, "replicate_objects", new { objects = new[] { r[1] }, mode = "linear", number = 1, dx = 1.0, dy = 0.0, dz = 4.0 })["made"]![0]!.GetValue<string>();
+            At(up, "a copy above the top level", 21, 0, 4, 21, 0, 5.2);
+            var moved = Run(link, "move_objects", new { objects = new[] { r[0] }, dx = 0.0, dy = 1.0, dz = 0.5 })["moved"]![0]!.GetValue<string>();
+            At(moved, "moved up by half a metre", 20, 1, 1.7, 26, 1, 1.7);
+            var e = new OfflineEtabs(Templates.ConcreteFrame("Story", [6, 6], [6], 1, 3)); var said = "";
+            try { Run(e, "add_frames_by_points", new { frames = new[] { new[] { 20.0, 0, 1.2, 26.0, 0, 1.2 } }, section = beam }); } catch (Exception x) { said = x.Message; }
+            Check(said.Contains("is not a story level"), "ETABS's frames stand on its stories: " + said);
+            Check(SapFunctions.KindOf("Function - Time History - Matched to Response Spectrum") == "history", "a matched time history is a time history");
+        });
+
         yield return ("etabs objects: a wall stack is walls on each story in a Wallstack group; cladding is null walls round the floors", () =>
         {
             var link = new OfflineEtabs(Templates.ConcreteFrame("Stack", [6, 6], [6], 2, 3));

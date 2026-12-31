@@ -488,7 +488,8 @@ public static class EtabsObjectTools
                 }
                 var x = m.AddFrame(i, j, Section(level ? "beam" : column ? "column" : "brace", true));
                 // FP1, 3D1: a beam from the DXF is at insertion point 8 (top center), and so is a brace (F20, 2026-12-31).
-                if (!column && !sap) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPT", "8");
+                if (sap) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPT", null); // SAP2000's own, the centroid
+                else if (!column) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPT", "8");
                 made.Add(x.Label + "@" + x.Story);
             }
             foreach (var c in areas)
