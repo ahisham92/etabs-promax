@@ -218,6 +218,18 @@ static class EtabsProof1231Tests
                     ours.RemoveWhere(l => noCase.Exists(p => l.StartsWith($"LOADCASE {p} ")));
                     var wrong = theirs.Except(ours).Take(6).Select(l => "ETABS: " + l).Concat(ours.Except(theirs).Where(l => l is not ("PIERNAME \"P1\"" or "SPANDRELNAME \"S1\"" or "DIAPHRAGM \"D1\" TYPE RIGID")).Take(6).Select(l => "Engine: " + l)).ToList();
                     Check(wrong.Count == 0, string.Join("\n", wrong));
+                    // What has no word in the text: slab ribs, and the colours of soil profiles, column footings and springs (NPZ12).
+                    static HashSet<string> Rows(string f)
+                    {
+                        var m = EdbSave.Open(f);
+                        static string Row(Dictionary<string, string> r) => string.Join("|", r.Where(kv => kv.Value.Length > 0).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + (CsiProMax.E2k.E2kText.TryNumber(kv.Value, out var v) ? v.ToString("G9", System.Globalization.CultureInfo.InvariantCulture) : kv.Value)));
+                        return [.. m.AreaAssigns.Where(x => x.Tables?.ContainsKey(SafeKept.RibTable) == true).Select(x => $"rib {x.Label}@{x.Story} {Row(x.Tables![SafeKept.RibTable][0])}"),
+                            .. new[] { DefineTables.SoilProfiles, DefineTables.ColumnFootings, StructureExtras.SpringTable("point") }.SelectMany(t => (m.DefinitionTables?.GetValueOrDefault(t) ?? []).Select(r => t + " " + Row(r)))];
+                    }
+                    var (rowsOurs, rowsTheirs) = (Rows(to), Rows(file));
+                    // A number read a byte beside its place is an absurd one, and the same absurd one on both sides.
+                    Check(EdbSave.Open(file).AreaAssigns.SelectMany(x => x.Tables?.GetValueOrDefault(SafeKept.RibTable) ?? []).SelectMany(r => r.Values).All(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture) is 0 or (> 1e-6 and < 1e7) or (> -1e7 and < -1e-6)), "a rib location read from the wrong place");
+                    Check(rowsOurs.SetEquals(rowsTheirs), "rows: ETABS " + string.Join(" / ", rowsTheirs.Except(rowsOurs)) + " ours " + string.Join(" / ", rowsOurs.Except(rowsTheirs)));
                 }
                 finally { File.Delete(to); }
             });

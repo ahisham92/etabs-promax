@@ -508,6 +508,7 @@ public static partial class EdbSave
         RigidZonePlan(planned, file, plan, edits); // EdbSave.RigidZone.cs
         NewRigidZonesOff(before, target, plan);
         if (safe20 || safe227 || target.Target == ProgramOptions.Etabs) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value, springRenames, beams: false)) { plan.Add(step); edits.Add(step.What); }
+        foreach (var step in EdbSoil.Plan(target, fileModel.Value)) { plan.Add(step); edits.Add(step.What); }
         SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         for (var i = takenNames.Count - 1; i >= 0; i--) { plan.Insert(0, takenNames[i]); edits.Insert(0, takenNames[i].What); }
@@ -665,7 +666,7 @@ public static partial class EdbSave
         refused.AddRange(SafeShapesReadBack(back, target, safe20 || safe227));
         refused.AddRange(CompositesReadBack(back, target));
         if (safe20 || safe227 || file.Program.StartsWith("ETABS", StringComparison.Ordinal)) refused.AddRange(OverwritesReadBack(back, target, frames: !safe20 && !safe227)); // ETABS itself
-        if (safe20 || safe227 || target.Target == ProgramOptions.Etabs) refused.AddRange(EdbSafeValues.ReadBack(target, ProgramModel.Open(ProgramFile.Read(bytes))));
+        if (safe20 || safe227 || target.Target == ProgramOptions.Etabs) { var written = ProgramModel.Open(ProgramFile.Read(bytes)); refused.AddRange(EdbSafeValues.ReadBack(target, written)); refused.AddRange(EdbSoil.ReadBack(target, written)); }
         // A code change shows that code's own values: every code keeps its own in the file, and ETABS 23.2 puts some of 360-16's
         // back itself (H15a: AISC 360-22 to 360-16 set SRLimit 0.95). What the Engine left as it was follows the file, as
         // ETABS's form shows it after the change (every-button test on Ahmed's run copy, 2026-12-06).
@@ -3185,6 +3186,22 @@ public static partial class EdbSave
                     takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: POINTSPRING " + w[1] + " NONLINEARSPECOPTION", StringComparison.Ordinal)));
                     break;
                 }
+                // Made of a soil profile and a footing: the spring here, what it is made of in EdbSoil's step.
+                case "POINTSPRING" when Uq(E2kText.Value(w, "STIFFNESSOPTION") ?? "") == SoilText.SoilWord:
+                {
+                    if (!FileHas("POINTSPRING", w[1])) Do($"add point spring {name}", e => e.AddPointSpring(name, "first", [0, 0, 0, 0, 0, 0]));
+                    takenLines.Add(text);
+                    takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: POINTSPRING " + w[1] + " ", StringComparison.Ordinal)));
+                    break;
+                }
+                // One made of a soil profile in the file, given its own stiffness.
+                case "POINTSPRING" when Uq(E2kText.Value(w, "NONLINEARSPECOPTION") ?? "") == "QUICK" && lineDiffs.Any(d => d.StartsWith("only in the file: POINTSPRING " + w[1] + " STIFFNESSOPTION \"" + SoilText.SoilWord, StringComparison.Ordinal)):
+                {
+                    var stiffness = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Number(w, k) ?? 0).ToList();
+                    Do($"point spring {name}: stiffness", e => e.SetPointSpringStiffness(name, stiffness)); takenLines.Add(text);
+                    takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: POINTSPRING " + w[1] + " ", StringComparison.Ordinal)));
+                    break;
+                }
                 case "POINTSPRING" when Uq(E2kText.Value(w, "NONLINEARSPECOPTION") ?? "") == "QUICK" && !FileHas("POINTSPRING", w[1]):
                 {
                     var stiffness = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Number(w, k) ?? 0).ToList();
@@ -4010,6 +4027,7 @@ public static partial class EdbSave
             }
             // The Engine's own Detailing drawing settings play no part in the analysis (Ahmed 2026-12-05 "ignore detailing
             // sheet setup, it doesn't matter in the analysis"): they stay with the Engine and are no change to the .EDB.
+            if (table is DefineTables.SoilProfiles or DefineTables.ColumnFootings) continue; // EdbSoil writes them and reads them back
             if (EtabsDetailingTables.IsEngineOnly(table) || PanelObjects.Tables.ContainsKey(table)) continue; // the gauges: EdbSave.Gauges.cs
             var (was, now) = (a.GetValueOrDefault(table) ?? [], b.GetValueOrDefault(table) ?? []);
             var gone = Unmatched(was, now);

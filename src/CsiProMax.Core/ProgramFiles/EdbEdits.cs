@@ -2712,7 +2712,7 @@ public sealed partial class EdbEdits
         if (field.Items is null or { Count: 0 }) { AddFirstPointSpring(field, name, stiffness); return; }
         var list = field.Items;
         if (list.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second point spring named {name}");
-        var sibling = like == "first" ? list.FirstOrDefault() : list.FirstOrDefault(p => p.Field("Name")?.Text == like);
+        var sibling = like == "first" ? list.Find(p => Stiffness(p)?.Items is { Count: 21 }) ?? list.FirstOrDefault() : list.FirstOrDefault(p => p.Field("Name")?.Text == like);
         if (sibling is null || !Is(sibling, "PointSpringProperty", 5) || Stiffness(sibling)?.Items is not { Count: 21 }) throw Refused($"a point spring like {like}, which is not one kept inline");
         var copy = Fresh(sibling);
         SetText(copy.Field("Name")!, name);
@@ -2720,6 +2720,8 @@ public sealed partial class EdbEdits
         foreach (var t in terms) SetDouble(t, 0);
         int[] diagonal = [0, 2, 5, 9, 14, 20];
         for (var k = 0; k < 6; k++) SetDouble(terms[diagonal[k]], stiffness[k]);
+        // The one copied may be made of a soil profile and a footing (EdbSoil).
+        foreach (var (part, at) in new[] { ("Option", 1), ("Soil", 0), ("Footing", 0) }) copy.Items![7].Field(part)!.Number = at;
         copy.Field("Color")!.Number = -1; // what the program kept for PSP1
         list.Add(copy);
         Changed();
@@ -2730,8 +2732,8 @@ public sealed partial class EdbEdits
     /// colour 65280, and the values ETABS gave the rest.</summary>
     void AddFirstPointSpring(Value field, string name, IReadOnlyList<double> stiffness)
     {
-        static Value D(double x) => new() { Kind = Kind.Double, Bytes = BitConverter.GetBytes(x) };
-        static Value I(long n) => new() { Kind = Kind.Int32, Number = n };
+        static Value D(double x, string? name = null) => new() { Kind = Kind.Double, Name = name, Bytes = BitConverter.GetBytes(x) };
+        static Value I(long n, string? name = null) => new() { Kind = Kind.Int32, Name = name, Number = n };
         static Value B(long n) => new() { Kind = Kind.Byte, Number = n };
         var terms = Enumerable.Range(0, 21).Select(_ => D(0)).ToList();
         int[] diagonal = [0, 2, 5, 9, 14, 20];
@@ -2745,7 +2747,7 @@ public sealed partial class EdbEdits
             [
                 nameValue, guid, B(0), colour, B(0), B(1),
                 new Value { Kind = Kind.Present },
-                new Value { Kind = Kind.Otherwise, Items = [new Value { Kind = Kind.List, Name = "Stiffness", Items = terms }, I(1), I(1), D(0), D(0.1), I(0), D(1), D(1), D(1), D(1), I(0)] },
+                new Value { Kind = Kind.Otherwise, Items = [new Value { Kind = Kind.List, Name = "Stiffness", Items = terms }, I(1), I(1, "Option"), I(0, "Soil"), I(0, "Footing"), D(0.1, "Period"), I(0), D(1), D(1), D(1), D(1), I(0)] },
                 I(1),
             ],
         };
@@ -2761,8 +2763,8 @@ public sealed partial class EdbEdits
     {
         var list = field.Items ??= [];
         if (list.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second point spring named {name}");
-        static Value D(double x) => new() { Kind = Kind.Double, Bytes = BitConverter.GetBytes(x) };
-        static Value I(long n) => new() { Kind = Kind.Int32, Number = n };
+        static Value D(double x, string? name = null) => new() { Kind = Kind.Double, Name = name, Bytes = BitConverter.GetBytes(x) };
+        static Value I(long n, string? name = null) => new() { Kind = Kind.Int32, Name = name, Number = n };
         static Value B(long n) => new() { Kind = Kind.Byte, Number = n };
         var terms = Enumerable.Range(0, 21).Select(_ => D(0)).ToList();
         int[] diagonal = [0, 2, 5, 9, 14, 20];
@@ -2775,7 +2777,7 @@ public sealed partial class EdbEdits
             [
                 nameValue, guid, B(0), new Value { Kind = Kind.Int32, Name = "Color", Number = Safe20SpringColour }, B(0), B(1),
                 new Value { Kind = Kind.Present, Name = "Links" },
-                new Value { Kind = Kind.Otherwise, Items = [new Value { Kind = Kind.List, Name = "Stiffness", Items = terms }, I(0), I(1), D(0), D(0.1), I(0), D(1), D(1), D(1), D(1), I(0)] },
+                new Value { Kind = Kind.Otherwise, Items = [new Value { Kind = Kind.List, Name = "Stiffness", Items = terms }, I(0), I(1, "Option"), I(0, "Soil"), I(0, "Footing"), D(0.1, "Period"), I(0), D(1), D(1), D(1), D(1), I(0)] },
             ],
         });
         Changed();
@@ -4827,6 +4829,7 @@ public sealed partial class EdbEdits
             NoAssignmentsOfCopiedJoint(copy);
         }
         if (copy.Class == "Frame") NoOverwrites(copy); // DesignOverwrites.cs
+        if (copy.Class == "Shell") foreach (var rib in new[] { "RibX", "RibY" }) if (copy.Field(rib) is { } at) SetDouble(at, 0); // the rib location of the floor copied
         return copy;
     }
 
@@ -4865,7 +4868,7 @@ public sealed partial class EdbEdits
         v.Bytes = bytes;
     }
 
-    static void SetText(Value v, string text)
+    internal static void SetText(Value v, string text)
     {
         if (v.Kind != Kind.Text) throw new InvalidDataException($"Field {v.Name} is a {v.Kind}, not a text.");
         v.Bytes = Encoding.UTF8.GetBytes(text);
