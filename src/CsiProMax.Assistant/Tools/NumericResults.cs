@@ -501,6 +501,14 @@ internal static class NumericResults
             foreach (var (_, kind, at) in checks)
             {
                 var watch = System.Diagnostics.Stopwatch.StartNew();
+                // A program that does not come back gives nothing in the place of what is worked out either: that stays shown and says it
+                // is not proven (large-6 of 2026-12-31: one call ETABS did not answer took every joint and member result off the model).
+                if (!InFolder(folder, call, at) && !Solved!.EachCase && why is not null && Silent(why))
+                {
+                    SolvedNotes.Add($"{call} is worked out from the displacements and not proven: {main.Program.Name} did not give {cases[at]} to check it on ({why}).");
+                    TraceLine(SolvedNotes[^1]);
+                    break;
+                }
                 if (!InFolder(folder, call, at)) { GiveUp(main, call, $"it did not give {cases[at]} to check it on ({why ?? _diskFull ?? "no answer"})"); break; }
                 // a call given up while its load cases are checked one by one: the ones read are the program's own
                 if (Solved!.EachCase && !Solved.Has(call, cases[at])) break;
@@ -515,6 +523,9 @@ internal static class NumericResults
             }
             if (same.Count > 0) SolvedNotes.Add($"{call} worked out from the displacements is {main.Program.Name}'s own, checked row by row on {string.Join(", ", same.Take(6))}{(same.Count > 6 ? $" and {same.Count - 6} more load cases" : "")}.");
         }
+
+        /// <summary>Whether a refused call is one the program did not come back from, by the link's own words.</summary>
+        private static bool Silent(string why) => why.Contains("did not come back from", StringComparison.Ordinal) || why.Contains("has still not come back from", StringComparison.Ordinal);
 
         /// <summary>A call is not worked out after all, and the run's report says why.</summary>
         private void GiveUp(ICsiLink main, string call, string why)

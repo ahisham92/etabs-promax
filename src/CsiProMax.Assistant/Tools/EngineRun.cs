@@ -682,7 +682,8 @@ public static class EngineRun
             NumericResults.Writer? numeric = null;
             List<string> wantedCalls = [];
             var shown = false;
-            // The story, modal and design tables shown first: what the model keeps when the program stops answering after them.
+            // What was shown first, the joint and member results and then the story, modal and design tables: what the model keeps
+            // when the program stops answering after them (large-6 of 2026-12-31 lost the joint and member ones it had shown).
             Pack.Built? back = null;
             if (need > 0 && !CheckLoss && copyName is not null && stamp is not null)
             {
@@ -714,7 +715,7 @@ public static class EngineRun
                                 later: t => Pack.Later(t) && NumericResults.CallFor(t.Name) is { } c && served.Contains(c));
                             lock (Gate)
                             {
-                                _first = opened.Content; shown = true; _early = null;
+                                _first = opened.Content; shown = true; _early = null; back = opened;
                                 Lines.Add($"The joint and member results are shown on the model {sinceResults.Elapsed.TotalSeconds:0} s after the results step began; they say so until they are proven against {program.Name}. The story, modal and design results follow.");
                             }
                             Say($"The joint and member results are shown; proving them against {program.Name}");
@@ -761,7 +762,7 @@ public static class EngineRun
                 try
                 {
                     numeric.Prove(window.Link, first: false);
-                    foreach (var said in numeric.SolvedNotes) lock (Gate) Lines.Add(said);
+                    foreach (var said in numeric.SolvedNotes) lock (Gate) { Lines.Add(said); if (said.Contains(" not proven", StringComparison.Ordinal)) _short.Add(said); }
                     numericCalls = numeric.Probe(window.Link, wantedCalls);
                     if (numeric.YNote is { } yNote) { lock (Gate) Lines.Add(yNote); Say(yNote); }
                     // Said now, not after the tables: a call that did not work is read as a table, which takes far longer.
@@ -785,7 +786,7 @@ public static class EngineRun
             // The large timed run of 2026-12-23: ETABS stopped answering near the end, and an hour's results were thrown away.
             catch (Exception ex) when (back is not null && !_cancel && ex is (EtabsException or InvalidOperationException))
             {
-                built = back!;
+                built = back!.Zip.Length > 0 ? back : back with { Zip = Pack.ZipOf(back.Content) };
                 lock (Gate) { Lines.Add($"The other result tables could not all be read, so the model keeps the results shown so far: {ex.Message}"); _short.Add("Only the first results were read: " + ex.Message); }
             }
             finally { oneRead?.Dispose(); Pack.Reading = null; Pack.ResultsBudget = budgetWas; if (traceWas is null) Pack.TraceFile = null; }

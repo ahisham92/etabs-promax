@@ -404,11 +404,17 @@ internal sealed class SolvedResults
     }
 
     /// <summary>
-    /// Whether a load case is the modes of a frame or shell call. They are worked out from each mode's displacements, and
-    /// set against the program last of all: ETABS did not come back from them on Ahmed's large model (timed run of
+    /// Whether a load case is modes that wait for the end: those of a frame or shell call, and a large model's joints. They
+    /// are worked out from each mode's displacements, and set against the program last of all: ETABS did not come back from them on Ahmed's large model (timed run of
     /// 2026-12-23, FrameJointForce and AreaForceShell for Modal, 3 minutes each), and everything asked after them was lost.
+    /// The joints' too on a large model: ETABS gave them at once before a design, and not in 3 minutes after the shear walls
+    /// were designed, so that everything asked after them was lost twice (large-5 and large-6 of 2026-12-31). Asked joint by
+    /// joint in that same window, ETABS gave all 4,787 joints' 30 modes in 55 seconds.
     /// </summary>
-    internal bool MemberModes(string call, string loadCase) => !IsJoint(call) && KindOf(call, loadCase) == ModesOf;
+    internal bool MemberModes(string call, string loadCase) => (!IsJoint(call) || LargeJoints) && KindOf(call, loadCase) == ModesOf;
+
+    /// <summary>Whether the model has so many joints that its modes are asked of the program for a few of them only.</summary>
+    private bool LargeJoints => _m.JointNames.Count >= SampleFrom;
 
     /// <summary>Rows of one mode from which a call's modes are set against the program for a few elements, and how many of them.</summary>
     internal static int SampleFrom { get; set; } = 5_000;
@@ -421,7 +427,7 @@ internal sealed class SolvedResults
     internal List<string> Sample(string call)
     {
         var elm = LayoutOf(call).Elm;
-        if (elm.Length < SampleFrom) return [];
+        if (IsJoint(call) ? !LargeJoints : elm.Length < SampleFrom) return [];
         List<string> rest;
         lock (_lock) rest = _rest.GetValueOrDefault(call, []);
         var all = elm.Distinct(StringComparer.Ordinal).Except(rest).Except(Odd(call)).ToList();
