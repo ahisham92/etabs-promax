@@ -223,7 +223,7 @@ static class ExtrasTests
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             foreach (var part in new[] { "[\"Strip Forces...\", \"dlg:strips\", \"\", !etrStripTable()], 0, [\"Diaphragm Forces...\"", "dialog(\"Strip Forces\"", "[\"M3\", \"Moment\"], [\"P\", \"Axial Force\"], [\"V2\", \"Shear Force\"], [\"T\", \"Torsion\"]",
-                "<legend>Show Forces for These Strip Layers</legend>", "Show Values on Diagram</label>", "uniform vec3 uBands[15]", "us(\"#7\")", "us(\"#9\")", "{250: \"10\", 400: \"12\", 600: \"10\"} : {8: \"#3\"}", "r.vals.ConcWidth || wide(at0)" })
+                "<legend>Show Forces for These Strip Layers</legend>", "Show Values on Diagram</label>", "uniform vec3 uBands[15]", "us(\"#7\")", "us(\"#9\")", "const bar = mm ? \"10\" : \"#3\";", "r.vals.ConcWidth || wide(at0)" })
                 Check(html.Contains(part), "viewer.html lost " + part);
             string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
             // Two elements of one floor and one of another meet at joint 2: 10 and 20 of the first, 60 of the second.
@@ -236,6 +236,19 @@ static class ExtrasTests
                 "const out = [say()]; res.etrS.avg = 'By Objects'; out.push(say()); res.etrS.avg = 'By Selected Groups'; out.push(say()); etrShellGroups = ['G']; out.push(say()); console.log(out.join(' | '));";
             if (SpectrumFormCurveTests.Node(js) is not { } said) return; // a PC without node; GitHub's runners have it
             Check(said.Trim() == "10,20,60 | 15,15,60 | all | 30,30,30", "the values at joint 2: each element's own, each floor's, every shell's, the group's: " + said);
+        });
+        yield return ("extras: a slab strip's design diagram stands on the strip in 3-D, top bars up and bottom bars down, with no line where no bars are wanted; a force's line runs along the whole strip (L13 and L12b, 2026-12-31)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            var i = html.IndexOf("function etgDrawStrips(", StringComparison.Ordinal);
+            // A strip of 10 with a station at each end of three stretches: bars at the top of the first, at the bottom of the second, none in the third.
+            var js = "const sub = (a, b) => a.map((x, i) => x - b[i]), add = (a, b) => a.map((x, i) => x + b[i]), mul = (a, k) => a.map(x => x * k), ptShown = () => true; let dview, path, lines;\n" +
+                "const g = {beginPath() { path = []; }, moveTo(x, y) { path.push('M' + x + ',' + +y.toFixed(3)); }, lineTo(x, y) { path.push('L' + x + ',' + +y.toFixed(3)); }, closePath() {}, fill() {}, stroke() { lines.push(path.join('')); }};\n" +
+                html[i..html.IndexOf("// The controlling stations", i, StringComparison.Ordinal)] +
+                "const say = s => { lines = []; dview = {S: {}, hi: 2, strips: [{at: [[0, 0, 0], [2, 0, 0], [6, 0, 0], [10, 0, 0]], ...s}]}; etgDrawStrips({mode: '3d'}, g, q => [q[0], q[2], 0, 1]); return lines.join(' '); };\n" +
+                "console.log(say({t: [2, 0, 0, 0], b: [0, 0, 0, 0]}) + ' | ' + say({t: [0, 0, 0, 0], b: [0, 2, 0, 0]}) + ' | ' + say({v: [0, 0, 0, 0]}));";
+            if (SpectrumFormCurveTests.Node(js) is not { } said) return; // a PC without node; GitHub's runners have it
+            Check(said.Trim() == "M0,0.65L2,0L2,0 M0,0L2,0M6,0M10,0 | M0,0L2,-0.65L2,0 M2,-0.65L6,0L6,0 M0,0L2,0L6,0M10,0 | M0,0L2,0L6,0L10,0", "the lines of a top bar, a bottom bar and a force: " + said);
         });
         yield return ("extras: Display Design Info as the programs (Design Output and Design Input lists by their names), the Detailing menu's schedules and the Units button (Ahmed 2026-11-26)", () =>
         {

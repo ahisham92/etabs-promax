@@ -743,7 +743,6 @@ a joint, a cable, a link and two solids, locked and not, have the rows, words an
 | --- | --- | --- |
 | SAFE's Information forms: the order and words of their rows | ETABS 23.2's help pages of the same forms, and the look of ETABS's | A picture of each form's tabs |
 | An opening's Design tab: not made; a wall's Wall Curve Type is shown, not changed | | A picture of the tab |
-| The bar ETABS chooses for a pier with Uniform Reinforcing in a wall other than 250 mm (10) or 400 mm (12), and all of it in US units | Shown as Program Determined | A picture of the pier's overwrites at 200, 300, 500 and 600 mm, and one in US units |
 | A frame's Design Overwrites and the overwrites forms: End I and End J of an automatic end offset (blank here), a composite beam's deck and floor sizes (blank), "Program Determined" of Beam Fu, Plate Fy and of every pier and spandrel item, whose program's own value is not read from the .EDB | The items' own words | Pictures of each on a designed model, with its .EDB |
 | A composite beam's Consider Axial Force and Magnify Moments, Lx, Ly and Lz: shown, not changed, as ETABS's table has no column for them | | A save with each changed |
 | Rows of a bracing or vibration choice other than the pictured one (Length Specified; criteria other than Walking) | The table's columns | A picture of each choice |
@@ -805,7 +804,7 @@ follows is in no picture, save or table:
 
 | What | Written from | What would prove it |
 | --- | --- | --- |
-| A strip's design diagram in a 3-D view; the scale of a strip's diagram in a model of another size; the length of the blue lines where bars are wanted | The plan of both diagrams and the 3-D view of a moment are pictured (2026-12-31); the scale is measured on them | A picture in 3-D, and one of a second model |
+| The scale of a strip's diagram in a model of another size; the length of the blue lines where bars are wanted | Both diagrams are pictured on the plan and in 3-D (2026-12-31); the scale is measured on them | A picture of a second model |
 | The bar a pier is offered in Pier Overwrites for a wall other than 250, 400 and 600 mm or 8 in | Those are pictured (10, 12, 10, #3) and no rule fits them; others read Program Determined. Nothing of it is saved | Pictures at more thicknesses, or CSI's rule |
 | Slab reinforcing on the finite elements and crack widths | In no table of ETABS's: the forms say so and draw nothing | A table or an API call that gives them |
 | Contour averaging By Selected Groups for a shell in none of the groups picked, which keeps each element's own values here; how ETABS rounds the ends of the contour range | The pictured form, and M11 with None (2026-12-31), which is drawn element by element as ETABS's | A picture with one group of two picked |
