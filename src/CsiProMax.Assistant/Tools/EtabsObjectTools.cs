@@ -70,8 +70,8 @@ public static class EtabsObjectTools
             """{"type":"object","required":["links"],"properties":{"links":{"type":"array","items":{"type":"array","items":{"type":"number"}},"description":"[x1, y1, x2, y2] with stories, or [x1, y1, z1, x2, y2, z2]"},"stories":{"type":"array","items":{"type":"string"}},"property":{"type":"string","description":"Link property; the first defined when left out."},"angle":{"type":"number"}}}""",
             Ask.Changes, AddLinks, a => $"Draw {a.Items("links").Count()} links"),
         new("assign_links",
-            "Assign > Link > Link Properties and Local Axes: the property and/or the local axis angle (degrees) of the links named.",
-            "{\"type\":\"object\",\"required\":[\"links\"],\"properties\":{" + Links + ",\"property\":{\"type\":\"string\"},\"angle\":{\"type\":\"number\"}}}",
+            "Assign > Link > Link Properties and Local Axes: the property and/or the local axis angle (degrees) of the links named. unique_name: another name for one link, as its Information form gives.",
+            "{\"type\":\"object\",\"required\":[\"links\"],\"properties\":{" + Links + ",\"property\":{\"type\":\"string\"},\"angle\":{\"type\":\"number\"},\"unique_name\":{\"type\":\"string\"}}}",
             Ask.Changes, AssignLinks, a => $"Assign {a.Texts("links").Count} links"),
         new("edit_links",
             "Edit > Edit Links: 'reverse' (Reverse Link Connectivity: end I becomes end J) or 'delete'. ETABS 23.2's Edit Links has no Divide Links, so 'divide' is refused on an ETABS model.", // ETABS itself
@@ -209,7 +209,9 @@ public static class EtabsObjectTools
         var names = Named(a, link.Model);
         var property = a.Text("property") is { Length: > 0 } p ? p : null;
         double? angle = a.TryGetProperty("angle", out var an) && an.ValueKind == JsonValueKind.Number ? an.GetDouble() : null;
-        if (property is null && angle is null) throw new ToolInputException("Give a property or an angle.");
+        var named = a.TryGetProperty("unique_name", out _) ? a.Text("unique_name", "") : null;
+        if (property is null && angle is null && named is null) throw new ToolInputException("Give a property, an angle or a unique_name.");
+        if (named is not null && names.Count != 1) throw new ToolInputException("A unique name is given to one link at a time.");
         return Core(() => link.Edit(m =>
         {
             if (property is not null && property != "None" && !EtabsObjects.PropertyExists(m, property)) throw new ArgumentException($"There is no link property '{property}'.");
@@ -218,6 +220,7 @@ public static class EtabsObjectTools
                 var k = EtabsObjects.Link(m, n)!;
                 if (property is not null) k.Property = property == "None" ? null : property;
                 if (angle is { } g) k.Angle = g;
+                if (named is not null) EtabsObjects.Rename(m, n, named);
             }
             return (JsonNode)new JsonObject { ["assigned"] = names.Count };
         }));

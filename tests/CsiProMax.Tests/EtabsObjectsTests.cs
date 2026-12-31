@@ -196,6 +196,16 @@ $ AREA CURVE DATA
             try { Run(link, "edit_links", new { links = new[] { "NO-SUCH-LINK" }, action = "divide", parts = 2 }); throw new Exception("divided on an ETABS model"); }
             catch (Exception ex) when (ex.Message.Contains("no Divide Links")) { }
             Check(EtabsObjects.Links(m).Count == 2, "nothing divided");
+            // The Information form's Unique Name (ETABS keeps it as the link's own name; the Label reads N.A.).
+            Run(link, "assign_links", new { links = new[] { "K2" }, unique_name = "CPM-NEW" });
+            Check(EtabsObjects.Link(m, "CPM-NEW") is { NameInFile: "K2", Property: "LinCap" } && EtabsObjects.Link(m, "K2") is null, "renamed");
+            try { Run(link, "assign_links", new { links = new[] { "CPM-NEW" }, unique_name = EtabsObjects.Links(m)[0].Label }); throw new Exception("two links of one name"); }
+            catch (Exception ex) when (ex.Message.Contains("already")) { }
+            var (steps, no) = (new List<string>(), new List<string>());
+            var file = E2kReader.Read(E2kWriter.Write(m)); EtabsObjects.Link(file, "CPM-NEW")!.Label = "K2";
+            CsiProMax.ProgramFiles.EdbSave.RefGeometryPlan(file, m, (what, _) => steps.Add(what), no.Add);
+            Check(no.Count == 0 && steps.SequenceEqual(["unique name CPM-NEW for link K2"]), "the save only names it: " + string.Join("; ", steps.Concat(no)));
+            Run(link, "assign_links", new { links = new[] { "CPM-NEW" }, unique_name = "K2" });
             var text = E2kWriter.Write(m);
             Check(Again(m).Links!.Count == 2 && Has(text, "LINKASSIGN \"K2\" PROPERTY \"LinCap\" ANG 45"), "to the .e2k and back");
             Run(link, "edit_links", new { links = new[] { "K2" }, action = "delete" });
