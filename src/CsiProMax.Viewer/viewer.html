@@ -4160,13 +4160,70 @@ function rightClick(p, x, y, shift, cx, cy) {
   // As ETABS: right click on an object gives its information; on a joint the joint's. Shift, or empty space, the menu.
   const {j, id} = shift ? {j: null, id: idAt(p, x, y)} : pickAt(p, x, y, 8);
   // The information leaves the selection as it is (only Esc and Clear Selection clear it); the menu acts on the object.
-  if (j) return jointInfo(j);
+  if (j) return res.mode === "deformed" && (disp.get(res.case) || new Map()).has(String(j)) ? jointDisplForm(j) : jointInfo(j);
   // What is drawn over a floor (a tendon, strip, slab rebar, panel, support line or gauge) comes before the floor itself.
   // One that lies along a beam gives the beam: Shift and a right click lists it in the menu.
   const over = overlayAt(p, x, y); if (over && !shift && !(id && objOf(id)?.type === "f")) return overlayInfo(over);
+  if (id && !shift && res.mode === "forces" && (forces.get(res.case) || new Map()).has((objOf(id) || {}).name)) return frameDiagramForm(objOf(id));
   if (id && !shift) return infoWindow(id);
   if (id && !sel.has(id)) { sel.clear(); selJ.clear(); sel.add(id); selChanged(); }
   contextMenu(p, cx ?? x, cy ?? y, id, over);
+}
+// A right click while results are drawn: a frame's diagrams (force diagrams shown) and a joint's displacements (deformed shape shown), as the
+// programs do (3.36, 2026-12-31). Every number is a row of the program's own table: Scroll for Values goes from station to station and
+// nothing is worked out between them. Their layout has no picture yet, and the program's equivalent loads and deflections are in no table
+// (docs/NOT-PROVEN.md).
+function stepRows(test, name, key, read) {
+  // An envelope's rows are Max and Min; any other case has one row a station. [the rows shown, the Min rows or null]
+  const max = [], min = [];
+  for (const t of tablesLike(test)) {
+    const u = col(t.fields, "UniqueName", "Unique Name", "Frame", "Joint", "Label"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber"); if (u < 0 || c < 0) continue;
+    const nm = /joint/i.test(t.name) ? jointNamer(t, u) : r => String(r[u]);
+    for (const r of t.rows) if (String(r[c]) === key.split(" · Mode ")[0] && nm(r) === name && caseKey(t, r, c, st, sn) === key) (st >= 0 && /min/i.test(r[st]) ? min : max).push(read(t, r));
+  }
+  return [max, min.length ? min : null];
+}
+function frameDiagramForm(o) {
+  const cases = [...forces.keys()].filter(c => forces.get(c).has(o.name)), U = infoUnits(), sap = program === "sap2000", at = o.name.lastIndexOf("@"), label = at > 0 ? o.name.slice(0, at) : o.name, story = at > 0 ? o.name.slice(at + 1) : o.story || "";
+  const word = {beam: "Beam", column: "Column", brace: "Brace"}[o.kind] || "Frame", sets = [["Major (V2 and M3)", ["V2", "M3"]], ["Minor (V3 and M2)", ["V3", "M2"]], ["Axial (P and T)", ["P", "T"]]];
+  let comp = ["V3", "M2"].includes(res.comp) ? 1 : ["P", "T"].includes(res.comp) ? 2 : 0, at_ = 0, rows = [], low = null;
+  const unit = k => /^[MT]/.test(k) ? `${U.f}-${U.l}` : U.f, names = {P: "Axial Force P", V2: "Shear V2", V3: "Shear V3", T: "Torsion T", M2: "Moment M2", M3: "Moment M3"};
+  const d = dialog(sap ? `Diagrams for Frame Object ${label}  (${o.section || "None"})` : `Diagram for ${word} ${label}${story ? " at Story " + story : ""}  (${o.section || "None"})`, `<div style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px">
+      <fieldset><legend>Load Case/Load Combination</legend><select id="fdC" style="width:100%">${opts(cases, res.case)}</select><div id="fdS" class="kv" style="margin-top:6px"></div></fieldset>
+      <fieldset><legend>Component</legend><select id="fdK" style="width:100%">${opts(sets.map((x, i) => [i, x[0]]), comp)}</select></fieldset>
+      <fieldset><legend>Display Location</legend><label style="display:block"><input type="radio" name="fdL" value="max" checked> Show Max</label><label style="display:block"><input type="radio" name="fdL" value="scroll"> Scroll for Values</label></fieldset></div>
+    <div id="fdG"></div><div class="g2" style="align-items:center"><span>Station</span><input type="range" id="fdR" min="0" step="1" value="0" disabled></div>`,
+    [["Object Information...", () => { d.close(); infoWindow(o.id); }], ["Done"]], {width: 620});
+  const load = () => {
+    const c = q(d, "#fdC").value, num0 = x => parseFloat(x) || 0, F = ["P", "V2", "V3", "T", "M2", "M3"], got = stepRows(n => /(element|frame|beam|column|brace)forces/.test(n), o.name, c, (t, r) => { const w = {s: num0(r[col(t.fields, "Station", "Loc", "ElemStation")])}; F.forEach(k => { const i = col(t.fields, k); w[k] = i >= 0 ? num0(r[i]) : 0; }); return w; });
+    const by = (a, b) => a.s - b.s; rows = got[0].length ? got[0].sort(by) : forces.get(c).get(o.name); low = got[1] && got[1].sort(by);
+    // A history has a row a station for each step: one step is drawn at a time.
+    const seen = new Map(), steps = []; if (!low) for (const w of rows) { const k = seen.get(w.s) || 0; seen.set(w.s, k + 1); (steps[k] = steps[k] || []).push(w); }
+    if (steps.length > 1) { const all = steps; rows = all[0]; q(d, "#fdS").innerHTML = `Step <select id="fdP">${opts(all.map((_, i) => [i, i + 1]), 0)}</select>`; q(d, "#fdP").onchange = e => { rows = all[+e.target.value]; show(); }; } else q(d, "#fdS").textContent = low ? "Envelope: Max and Min" : ""; q(d, "#fdR").max = rows.length - 1; at_ = Math.min(at_, rows.length - 1); show();
+  };
+  const show = () => {
+    const scroll = q(d, "[name=fdL]:checked").value === "scroll", L = Math.max(...rows.map(r => r.s)) || 1, W = 560, H = 104, X = v => 14 + v / L * (W - 28); q(d, "#fdR").disabled = !scroll;
+    q(d, "#fdG").innerHTML = sets[comp][1].map(k => {
+      const all = rows.concat(low || []), top = Math.max(1e-12, ...all.map(r => Math.abs(r[k]))), sgn = /^M/.test(k) ? 1 : -1, Y = v => H / 2 + sgn * v / top * (H / 2 - 8), path = l => `M${X(l[0].s)},${H / 2} ` + l.map(r => `L${X(r.s).toFixed(1)},${Y(r[k]).toFixed(1)}`).join(" ") + ` L${X(l[l.length - 1].s)},${H / 2}`;
+      const big = l => l.reduce((a, b) => Math.abs(b[k]) > Math.abs(a[k]) ? b : a), say = scroll ? rows[at_] : big(rows), sayL = low && (scroll ? low[at_] : big(low)), pt = r => r ? `<circle cx="${X(r.s)}" cy="${Y(r[k])}" r="3" fill="#c00"/>` : "";
+      return `<fieldset style="margin-top:8px"><legend>${names[k]}</legend><div style="display:grid;grid-template-columns:1fr auto;gap:8px"><svg viewBox="0 0 ${W} ${H}" style="width:100%;height:${H}px;background:var(--field,#fff);border:1px solid var(--line,#ccc)" data-fd="${k}"><path d="${path(rows)}" fill="rgba(208,40,40,.25)" stroke="#c02020"/>${low ? `<path d="${path(low)}" fill="rgba(40,80,208,.2)" stroke="#2040c0"/>` : ""}<line x1="14" x2="${W - 14}" y1="${H / 2}" y2="${H / 2}" stroke="currentColor" stroke-width="1.5"/>${scroll ? `<line x1="${X(rows[at_].s)}" x2="${X(rows[at_].s)}" y1="2" y2="${H - 2}" stroke="#888" stroke-dasharray="3 3"/>` : ""}${pt(say)}${pt(sayL)}</svg>
+        <div style="width:150px;user-select:text"><b>${fmt(say[k])} ${esc(unit(k))}</b><br>at ${num(say.s)} ${esc(U.l)}${sayL ? `<br><br>Min <b>${fmt(sayL[k])}</b><br>at ${num(sayL.s)} ${esc(U.l)}` : ""}</div></div></fieldset>`; }).join("");
+    d.querySelectorAll("[data-fd]").forEach(g => g.onclick = e => { const b = g.getBoundingClientRect(), v = ((e.clientX - b.left) / b.width * W - 14) / (W - 28) * L; at_ = rows.reduce((m, r, i) => Math.abs(r.s - v) < Math.abs(rows[m].s - v) ? i : m, 0); q(d, "[name=fdL][value=scroll]").checked = true; q(d, "#fdR").value = at_; show(); });
+  };
+  q(d, "#fdC").onchange = load; q(d, "#fdK").onchange = e => { comp = +e.target.value; show(); }; q(d, "#fdR").oninput = e => { at_ = +e.target.value; show(); }; d.querySelectorAll("[name=fdL]").forEach(x => x.onchange = show);
+  load(); return d;
+}
+function jointDisplForm(name) {
+  const cases = [...disp.keys()].filter(c => disp.get(c).has(String(name))), U = infoUnits(), sap = program === "sap2000", at = name.lastIndexOf("@"), xyz = pointXyz.get(name) || [0, 0, 0], st = stories.slice().reverse().find(s => Math.abs(s.elevation - xyz[2]) <= tol() * 10);
+  const d = dialog(sap ? "Joint Displacements" : "Point Displacements", `<fieldset><legend>Joint</legend><div class="g2">${sap ? "" : `<span>Story</span><input class="grey" readonly value="${esc(at > 0 ? name.slice(at + 1) : st ? st.name : "")}">`}<span>${sap ? "Joint Object" : "Label"}</span><input class="grey" readonly value="${esc(at > 0 ? name.slice(0, at) : name)}"><span>Load Case/Combo</span><select id="jdC">${opts(cases, res.case)}</select></div></fieldset><div id="jdT"></div>`,
+    [["Object Information...", () => { d.close(); jointInfo(name); }], ["Done"]], {width: 420});
+  const show = () => {
+    const c = q(d, "#jdC").value, ax = [["Ux", "UX", "U1"], ["Uy", "UY", "U2"], ["Uz", "UZ", "U3"], ["Rx", "RX", "R1"], ["Ry", "RY", "R2"], ["Rz", "RZ", "R3"]], [max, min] = stepRows(n => n === "jointdisplacements", String(name), c, (t, r) => ax.map(k => { const i = col(t.fields, ...k); return i >= 0 ? parseFloat(r[i]) : NaN; }));
+    // More than one row with no Min among them: the steps of a history. The largest is shown on the shape, so each is listed here.
+    const rows = max.length ? max : [disp.get(c).get(String(name)).concat([NaN, NaN, NaN])], v = x => isFinite(x) ? fmt(x) : "";
+    q(d, "#jdT").innerHTML = `<fieldset><legend>Displacements</legend><div style="max-height:220px;overflow:auto"><table class="list" style="width:100%"><tr><th></th><th>Translation, ${esc(U.l)}</th><th>Rotation, rad</th></tr>${[...rows.map(r => ["", r]), ...(min || []).map(r => ["Min ", r])].map(([w, r], i) => [0, 1, 2].map(k => `<tr><td>${min && !w ? "Max " : w}${rows.length > 1 && !min ? "Step " + (i + 1) + " " : ""}${sap ? k + 1 : "XYZ"[k]}</td><td class="r">${v(r[k])}</td><td class="r">${v(r[k + 3])}</td></tr>`).join("")).join("")}</table></div></fieldset>`;
+  };
+  q(d, "#jdC").onchange = show; show(); return d;
 }
 function selChanged() { selVersion++; showPick(); if (!$("dock").hidden) { if ($("tsel").checked) drawTable(); else markRows(); } draw(); }
 

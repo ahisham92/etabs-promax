@@ -377,6 +377,9 @@ static class ExtrasTests
                 Check(i > last, "Assign menu: " + item + (i < 0 ? " is missing" : " is out of ETABS's order"));
                 last = i;
             }
+            // A right click while results are drawn opens the program's own diagram or displacements, from its rows only.
+            var rc = Fn("function rightClick(");
+            Check(rc.Contains("return frameDiagramForm(objOf(id))", StringComparison.Ordinal) && rc.Contains("? jointDisplForm(j) : jointInfo(j)", StringComparison.Ordinal) && rc.IndexOf("frameDiagramForm", StringComparison.Ordinal) < rc.IndexOf("return infoWindow(id)", StringComparison.Ordinal), "a right click on a drawn diagram opens the information only");
             // A slab rebar drawn by clicks lies below the slab top in ETABS as in SAFE: the offset goes as typed, negative.
             Check(Fn("async function safeDrawClick(").Contains("vertical_offset: +S.rOff.toPrecision(12)", StringComparison.Ordinal), "a drawn slab rebar's offset changes its sign");
             var ec = Fn("function etnCommands()");
