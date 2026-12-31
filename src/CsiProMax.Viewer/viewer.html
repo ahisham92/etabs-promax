@@ -10314,6 +10314,7 @@ async function safeStripOverwrites() {
       })(); }], ["Cancel"]], {width: 560});
   const own = () => { const on = q(d, "#soC").value === "User Specified"; ["#soA", "#soB"].forEach(k => q(d, k).disabled = !on); };
   const show = () => { const s = list.find(x => x.name === safePicked(d, "soN")[0]); if (!s) return;
+    if (s.layer === "OTHER" && ![...q(d, "#soL").options].some(o => o.value === "OTHER")) q(d, "#soL").add(new Option("Other", "OTHER")); // a strip of the file on neither layer
     q(d, "#soL").value = s.layer; q(d, "#soT").value = s.design_type; q(d, "#soD").value = s.design ? "Yes" : "No"; q(d, "#soP").value = s.ignore_pt ? "Yes" : "No"; if (s.rebar_material) q(d, "#soM").value = s.rebar_material;
     q(d, "#soC").value = s.cover_top != null ? "User Specified" : "From Preferences"; q(d, "#soA").value = s.cover_top != null ? u.show(s.cover_top) : ""; q(d, "#soB").value = s.cover_bottom != null ? u.show(s.cover_bottom) : ""; q(d, "#soR").value = s.llrf; own(); };
   q(d, "#soN").onchange = show; q(d, "#soC").onchange = own;

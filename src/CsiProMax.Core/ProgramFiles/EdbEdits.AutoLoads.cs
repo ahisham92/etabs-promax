@@ -92,9 +92,12 @@ public sealed partial class EdbEdits
             var diaphragm = diaphragms.IndexOf(E2kText.Unquote(t[6]));
             if (story < 0 || diaphragm < 0) throw new InvalidDataException($"The model has no story {t[5]} or diaphragm {t[6]}.");
             double V(string key) => E2kText.Value(t.Skip(7).ToList(), key) is { } v && E2kText.TryNumber(v, out var d) ? d : 0;
-            return (Story: story + 1, Diaphragm: diaphragm + 1, Fx: V("FX"), Fy: V("FY"), Mz: V("MZ"), X: V("XLOC"), Y: V("YLOC"), Ecc: V("ECC"));
+            return (Story: story + 1, Diaphragm: diaphragm + 1, Fx: V("FX"), Fy: V("FY"), Mz: V("MZ"), X: V("XLOC"), Y: V("YLOC"), Ecc: V("ECC"), AtPoint: E2kText.Value(t.Skip(7).ToList(), "XLOC") is not null);
         }).ToList();
-        if (rows.Count == 0) throw Refused($"user loads on {pattern} with no row");
+        // Seismic loads stand at the mass centre with an eccentricity (ECC) or at a point of their own (Load at CM? No: XLOC, YLOC),
+        // one or the other for the whole set (U24b, 2026-12-31).
+        var atPoint = !wind && rows.Exists(x => x.AtPoint);
+        if (atPoint && !rows.TrueForAll(x => x.AtPoint)) throw Refused($"user loads on {pattern} with some rows at the mass centre and some at a point; ETABS keeps one of the two per load set");
         if (!wind && rows.Select(x => x.Ecc).Distinct().Count() > 1) throw Refused($"user loads on {pattern} with rows of different eccentricities; ETABS keeps one per load set");
         var reversible = wind && E2kText.Value(lines[0], "REVERSIBLE") == "Yes";
 
@@ -103,23 +106,30 @@ public sealed partial class EdbEdits
         var f = set.Items!;
         static Value Ints(IEnumerable<long> v) { var items = v.Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList(); return new Value { Kind = Kind.List, Items = items, Rows = 1, Columns = items.Count }; }
         static Value Doubles(IEnumerable<double> v) { var items = v.Select(DoubleValue).ToList(); return new Value { Kind = Kind.List, Items = items, Rows = 1, Columns = items.Count }; }
+        // The eccentricity and the place of the set the pattern has already, for what the lines do not say (a set at a point has
+        // no ECC, one with no row neither).
+        var had = r.Find(v => v.Class == "UserLateralLoadSet")?.Items?[1].Items is [{ Items: { Count: > 10 } own }, ..] ? own : null;
         f[0].Number = rows.Count;
-        f[1] = Named(Ints(rows.Select(_ => 1L)), f[1].Name);
-        f[2] = Named(Ints(rows.Select(x => (long)x.Story)), f[2].Name);
-        f[3] = Named(Ints(rows.Select(x => (long)x.Diaphragm)), f[3].Name);
-        f[4] = Named(Doubles(rows.Select(x => x.Fx)), f[4].Name);
-        f[5] = Named(Doubles(rows.Select(x => x.Fy)), f[5].Name);
-        f[6] = Named(Doubles(rows.Select(x => x.Mz)), f[6].Name);
-        f[7] = Named(Doubles(rows.Select(x => x.X)), f[7].Name);
-        f[8] = Named(Doubles(rows.Select(x => x.Y)), f[8].Name);
-        SetDouble(f[9], wind ? 0.05 : rows[0].Ecc);
-        f[10].Number = 1;
+        // A set with no row, left when the diaphragm of its only row is deleted, has no lists (U25b, 2026-12-31).
+        if (rows.Count > 0)
+        {
+            f[1] = Named(Ints(rows.Select(_ => 1L)), f[1].Name);
+            f[2] = Named(Ints(rows.Select(x => (long)x.Story)), f[2].Name);
+            f[3] = Named(Ints(rows.Select(x => (long)x.Diaphragm)), f[3].Name);
+            f[4] = Named(Doubles(rows.Select(x => x.Fx)), f[4].Name);
+            f[5] = Named(Doubles(rows.Select(x => x.Fy)), f[5].Name);
+            f[6] = Named(Doubles(rows.Select(x => x.Mz)), f[6].Name);
+            f[7] = Named(Doubles(rows.Select(x => x.X)), f[7].Name);
+            f[8] = Named(Doubles(rows.Select(x => x.Y)), f[8].Name);
+        }
+        SetDouble(f[9], wind ? 0.05 : rows.Count == 0 || atPoint ? had?[9].Double ?? 0.05 : rows[0].Ecc);
+        f[10].Number = atPoint ? 0 : !wind && rows.Count == 0 ? had?[10].Number ?? 1 : 1; // Load at CM? No is 0
         var outerAt = r.FindIndex(v => v.Class == "UserLateralLoadSet");
         if (outerAt < 0) throw NoTemplate("the user load sets of an automatic load record");
         var outer = new Value { Kind = Kind.Record, Class = "UserLateralLoadSet", Format = 1, Items = BlankFields(Model.Layouts.Of("UserLateralLoadSet", 1, Model.Version)!) };
         outer.Items![0].Number = 1;
         outer.Items[1].Items = [set]; outer.Items[1].Rows = 1; outer.Items[1].Columns = 1;
-        // Seismic: Load at CM (the only one saved); wind: Reversible.
+        // Seismic: 1 in every save, also with Load at CM? No (U24b); wind: Reversible.
         outer.Items[2].Number = wind ? (reversible ? 1 : 0) : 1;
         r[outerAt] = Named(outer, r[outerAt].Name);
         if (wind && r[WExposure].Items is { Count: > 1 } ex) { ex[0].Number = 0; ex[1].Items = null; }

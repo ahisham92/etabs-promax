@@ -1649,7 +1649,6 @@ public static partial class EdbModel
             if (a.Items!.FirstOrDefault(v => v.Class == "UserLateralLoadSet") is not { Items: { } outer }) return;
             var key = wind ? "WIND" : "SEISMIC";
             var flag = outer[^1].Number;
-            // Seismic Load at CM "No" (the rows then name a point) was not saved: no line rather than a wrong one.
             if (!wind && flag != 1) return;
             Line(wind ? [key, name, Q("User Loads"), "REVERSIBLE", Q(flag != 0 ? "Yes" : "No")] : [key, name, Q("User Loads")]);
             foreach (var set in outer[1].Items ?? [])
@@ -1663,7 +1662,7 @@ public static partial class EdbModel
                     var words = new List<string> { key, name, wind ? Q("USERLOAD") : "USERLOAD", "SET", wind ? Q(setNumber) : setNumber,
                         Q(Name(stories, Whole(2))), Q(Whole(3) >= 1 && Whole(3) <= diaphragms.Count ? diaphragms[(int)Whole(3) - 1] : "") };
                     foreach (var (word, k) in new[] { ("FX", 4), ("FY", 5), ("MZ", 6) }) if (Dbl(k) != 0) words.AddRange([word, N(Dbl(k))]);
-                    words.AddRange(wind ? ["XLOC", N(Dbl(7)), "YLOC", N(Dbl(8))] : ["ECC", N(f[9].Double)]);
+                    words.AddRange(wind ? ["XLOC", N(Dbl(7)), "YLOC", N(Dbl(8))] : f[10].Number == 0 ? ["XLOC", N(Dbl(7)), "YLOC", N(Dbl(8))] : ["ECC", N(f[9].Double)]); // Load at CM? No (U24b, 2026-12-31)
                     Line([.. words]);
                 }
             }

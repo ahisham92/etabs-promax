@@ -184,11 +184,24 @@ static class EtabsProof1231Tests
                         .Select(l => System.Text.RegularExpressions.Regex.Replace(l, l.StartsWith("MATERIAL ") ? " +NOTES +\"[^\"]*\"" : l.StartsWith("FRAMESECTION ") && l.Contains("Steel I/Wide Flange") ? " +R +[-0-9.E+]+$" : l.StartsWith("STEELDATA ") ? " +kw +[-0-9.E+]+" : "$^", ""))
                         .Select(l => string.Join(" ", CsiProMax.E2k.E2kText.Tokenize(l).Select(w => CsiProMax.E2k.E2kText.TryNumber(w, out var v) ? v.ToString("G9", System.Globalization.CultureInfo.InvariantCulture) : w)))];
                     var (ours, theirs) = (Text(to), Text(file));
+                    // A pattern made through ETABS's API without its load case (U16c, U24): the Engine gives a new pattern its case, as
+                    // ETABS's own Define > Load Patterns form does.
+                    var noCase = theirs.Where(l => l.StartsWith("LOADPATTERN ")).Select(l => CsiProMax.E2k.E2kText.Tokenize(l)[1]).Where(p => !theirs.Any(l => l.StartsWith($"LOADCASE {p} "))).ToList();
+                    ours.RemoveWhere(l => noCase.Exists(p => l.StartsWith($"LOADCASE {p} ")));
                     var wrong = theirs.Except(ours).Take(6).Select(l => "ETABS: " + l).Concat(ours.Except(theirs).Where(l => l is not ("PIERNAME \"P1\"" or "SPANDRELNAME \"S1\"" or "DIAPHRAGM \"D1\" TYPE RIGID")).Take(6).Select(l => "Engine: " + l)).ToList();
                     Check(wrong.Count == 0, string.Join("\n", wrong));
                 }
                 finally { File.Delete(to); }
             });
+        yield return ("etabs proof 1231: a floor's bar material alone gives the whole design line of ETABS's text, a wall's own none", () =>
+        {
+            var m = new StructuralModel();
+            m.Areas.AddRange([new AreaObject { Label = "F1", Kind = AreaKind.Floor }, new AreaObject { Label = "W1", Kind = AreaKind.Wall }]);
+            foreach (var label in new[] { "F1", "W1" })
+                m.AreaAssigns.Add(new AreaAssign { Label = label, Story = "Story2", Tables = new() { [ProgramForms.SlabOverwrites] = [new() { ["RebarMat"] = "RREB" }] } });
+            var lines = CsiProMax.E2k.E2kWriter.Write(m, null, []).Split('\n').Where(l => l.Contains("SLABFEMDESIGNOVERWRITES")).Select(l => string.Join(" ", CsiProMax.E2k.E2kText.Tokenize(l))).ToList();
+            Check(lines is ["SLABFEMDESIGNOVERWRITES \"F1\" \"Story2\" REBARMAT \"RREB\" COVERTYPE \"Preferences\" RLLF 1 DESIGN \"Yes\" IGNOREPT \"No\""], string.Join(" | ", lines));
+        });
         yield return ("etabs proof 1231: a floor's concrete shell design section and layers are written, read back and taken off (CPM_ETABS_PAIRS)", () =>
         {
             var f = Path.Combine(pairs, "UL3-section-layers.EDB");
