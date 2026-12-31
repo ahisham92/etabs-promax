@@ -357,6 +357,9 @@ public sealed partial class SdbEdits
     /// 2026-12-31). A vehicle class given a factor gets a "-1" after its name when a vehicle has the same one: SAP2000 keeps that name for the vehicle's own class.</summary>
     static readonly IReadOnlyDictionary<string, string[]> KeptAlone = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
+        // A named release's ends and a plane section's incompatible modes: NPQ14 G3, after the numbers were put right.
+        ["FRAME RELEASE DEFINITIONS"] = ["PI", "V2I", "V3I", "TI", "M2I", "M3I", "PJ", "V2J", "V3J", "TJ", "M2J", "M3J", "StiffPI", "StiffV2I", "StiffV3I", "StiffTI", "StiffM2I", "StiffM3I",
+            "StiffPJ", "StiffV2J", "StiffV3J", "StiffTJ", "StiffM2J", "StiffM3J"],
         ["AREA ADDED MASS ASSIGNMENTS"] = ["MassPerArea"],
         ["AREA AUTO MESH ASSIGNMENTS"] = ["LocalEdge", "LocalFace", "Max1", "Max2", "SubMesh", "SubMeshSize", "SuppEdge", "SuppFace"],
         ["AREA EDGE RELEASE ASSIGNMENTS"] = ["StiffRot"],
@@ -367,7 +370,7 @@ public sealed partial class SdbEdits
         ["AREA MATERIAL TEMPERATURES"] = ["Temp"],
         ["AREA OVERWRITES - JOINT OFFSETS"] = ["Offset1", "Offset2", "Offset3", "Offset4"],
         ["AREA OVERWRITES - THICKNESS"] = ["Thick1", "Thick2", "Thick3", "Thick4"],
-        ["AREA SECTION PROPERTIES"] = ["Arc", "MatAngle"],
+        ["AREA SECTION PROPERTIES"] = ["InComp", "Arc", "MatAngle"],
         ["AREA SECTION PROPERTY LAYERS"] = ["Distance", "Thickness"],
         ["AREA STIFFNESS MODIFIER DEFINITIONS"] = ["MassMod", "WeightMod", "f11", "f12", "f22", "m11", "m12", "m22", "v13", "v23"],
         ["CASE - BUCKLING 2 - LOAD ASSIGNMENTS"] = ["LoadSF"],
@@ -1466,9 +1469,8 @@ public sealed partial class SdbEdits
         if (block.Kind != Kind.Raw || block.Bytes.Length != 9) throw NoTemplate("a frame's local axes");
         if (block.Bytes[8] != 0) { SetLocalAxes("Frame", frame, degrees, AdvancedRow("Frame", f, PointName)); return; }
         var b = (byte[])block.Bytes.Clone();
-        // One turned already turns by the difference (Ahmed 2026-12-23: try what has no save).
+        // One turned already turns by the difference (SAP2000 the same, 17 to -31 degrees: NPQ8 L1-loads-17, 2026-12-31).
         var had = BinaryPrimitives.ReadDoubleLittleEndian(b);
-        if (had != 0) NotProven($"frame {frame} turned from {N(had)} to {N(degrees)} degrees");
         BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(0), degrees);
         block.Bytes = b;
         degrees -= had;
@@ -1499,10 +1501,11 @@ public sealed partial class SdbEdits
         if (block.Bytes[8] != 0) { SetLocalAxes("Area", area, degrees, AdvancedRow("Area", a, PointName)); return; }
         var b = (byte[])block.Bytes.Clone();
         var had = BinaryPrimitives.ReadDoubleLittleEndian(b);
-        if (had != 0) NotProven($"area {area} turned from {N(had)} to {N(degrees)} degrees");
         BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(0), degrees);
         block.Bytes = b;
         double c = Math.Cos(degrees * Math.PI / 180), s = Math.Sin(degrees * Math.PI / 180);
+        // An area turned before is turned on by the difference: its axes stand where the old angle put them (NPQ8 L1, 17 to -31 degrees, 2026-12-31).
+        double c2 = Math.Cos((degrees - had) * Math.PI / 180), s2 = Math.Sin((degrees - had) * Math.PI / 180);
         // Axes 1 and 2 turn about axis 3 (rows X, Y, Z; columns axis 1, 2, 3): axis 1 to c a1 + s a2, axis 2 to c a2 - s a1
         // with one rounding (a fused multiply-add), as SAP2000's bits show on sloping area 10 of Model-B at 30 and 45 degrees
         // (D04, D12, 2026-12-05) and on level area 1 at 45 (x051).
@@ -1520,8 +1523,8 @@ public sealed partial class SdbEdits
             for (var row = 0; row < 3; row++)
             {
                 double a1 = m[row * 3].Double, a2 = m[row * 3 + 1].Double;
-                SetDouble(m[row * 3], c * a1 + s * a2);
-                SetDouble(m[row * 3 + 1], Math.FusedMultiplyAdd(c, a2, -(s * a1)));
+                SetDouble(m[row * 3], c2 * a1 + s2 * a2);
+                SetDouble(m[row * 3 + 1], Math.FusedMultiplyAdd(c2, a2, -(s2 * a1)));
             }
         }
     }
@@ -2167,7 +2170,8 @@ public sealed partial class SdbEdits
         var s = sections.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no frame section {name}.");
         var place = sections.IndexOf(s) + 1;
         // Cables (field 42 2) and tendons (3) are in the frames' list, but their sections are their own lists'.
-        var frames = List("Frames").Where(f => f.Items?[FCurved].Number is 0 or 1).ToList();
+        // A model with no frame drawn yet has no list of them, and its sections go all the same (2026-12-31).
+        var frames = (root.Field("Frames")?.Items ?? []).Where(f => f.Items?[FCurved].Number is 0 or 1).ToList();
         if (frames.Any(f => f.Items?[FSection].Number == place)) throw Refused($"deleting section {name}, which a frame uses");
         // Areas name their area section in a field also called Section, and frames theirs at FSection: both are left to
         // their own lists here, so an area's section place is never taken for a frame section's.
@@ -2201,7 +2205,7 @@ public sealed partial class SdbEdits
             // J1b (2026-12-23): the joist's own record goes with it, and the later ones' places move down.
         }
         foreach (var f in frames) if (f.Items?[FSection] is { } at && at.Number > place) at.Number--;
-        var all = List("Frames");
+        var all = (root.Field("Frames")?.Items ?? []);
         foreach (var o in designs)
             if (OverwriteSection(o) is var of && of == place) OverwriteSection(o, o.Frame >= 1 && o.Frame <= all.Count ? (int)all[(int)o.Frame - 1].Items![FSection].Number : 0);
             else if (Math.Abs(of) > place) OverwriteSection(o, of - Math.Sign(of));
@@ -2220,7 +2224,7 @@ public sealed partial class SdbEdits
         var s = shells.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no area section {name}.");
         if (!Is(s, "SHELLSECTIONARRAY", 1)) throw Refused($"deleting area section {name}, a {s.Class} of format {s.Format}");
         var place = shells.IndexOf(s) + 1;
-        var areas = List("Areas");
+        var areas = root.Field("Areas")?.Items ?? [];
         if (areas.Any(a => a.Items?[ASection].Number == place)) throw Refused($"deleting area section {name}, which an area uses");
         shells.Remove(s);
         Recount("ShellSections");
@@ -4601,7 +4605,7 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         Find(List("Points"), JName, name, "joint", "S_POINTOBJECTS", 3).Items![16].Number = special ? -1 : 0;
-        if (!special) NotProven($"joint {name} no longer a special joint"); // made one: SAP2000 kept it (NPQ2, 2026-12-31)
+        // Made one: SAP2000 kept it (NPQ2). Made none again: its own record (NPQ8 L1-loads-19, 2026-12-31).
     }
 
     /// <summary>Gives a joint its place in the coordinate system it is defined in, as "JOINT COORDINATES" says it (C2b, 2026-12-23: J-CS1 in
@@ -5548,9 +5552,6 @@ public sealed partial class SdbEdits
             if (int.TryParse(field, NumberStyles.Integer, CultureInfo.InvariantCulture, out var at)) { if (f[at].Kind != Kind.Double) throw NoTemplate($"a number at field {at}"); SetDouble(f[at], value); }
             else SetDouble(section.Field(field) ?? throw NoTemplate($"a section's {field}"), value);
         }
-        // How round SAP2000 draws a fillet is known in metres and millimetres, and in inches up to 0.8 (SdbSave.SapFilletChords); CSI's units 1 and 3 are lb and kip with inches, 5 to 12 those with mm and m.
-        if (shape is 1 or 2 or 3 or 4 or 6 && fields.GetValueOrDefault("18") is > 0 and var fillet && !(root.Field("StartUp")?.Items?[0].Number is >= 5 and <= 12 || root.Field("StartUp")?.Items?[0].Number is 1 or 3 && shape != 6 && fillet <= 0.8 + 1e-9))
-            NotProven($"frame section {name}: how round its fillets are drawn, in a model whose length unit is the centimetre or the foot, or in inches for a tube or a radius over 0.8");
         // Include Shear Center Offset in Analysis is ticked on a new section (field 76; SetShearCentreOffset unticks it).
         if (cold) f[76].Number = 1;
         // A cold formed L keeps fields 77 and 78 at 0, the other seven shapes at 1 (DA, eight of each).

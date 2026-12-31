@@ -50,6 +50,29 @@ static class ProgramFileTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("a strip's stored design results stay packed until asked for, and are copied, changed and written like any record", () =>
+        {
+            // A model of 5 MB took over 13 GB: a value of its own for each of 98 million numbers, 90 of them in these records (2026-12-31).
+            var layouts = RecordLayouts.Parse("Section@1: L(o)\nStory@3: s:Name d:Height\nS_StripStationCutDesign@6: L(o) d:As i:N\nS_PTStressCheck@1: d f b");
+            byte[] D(double v) => BitConverter.GetBytes(v);
+            var inner = Record("S_PTStressCheck", 1, [.. D(-0.0), .. BitConverter.GetBytes(1.5f), 7]);
+            byte[] Cut(double steel) => Record("S_StripStationCutDesign", 6, [1, 1, 0, 0, 0, .. inner, .. D(steel), 9, 0, 0, 0]);
+            byte[] data = [1, 3, 0, 0, 0, .. Record("Story", 3, [1, (byte)'A', .. D(3)]), .. Cut(0.25), .. Cut(0)];
+            byte[] Written(Value v) { using var m = new MemoryStream(); RecordReader.Write(v, m); return m.ToArray(); }
+            var read = new RecordReader(data, layouts, 2305).ReadSection(1, 0, data.Length);
+            var cuts = read.Items![0].Items!.Skip(1).ToList();
+            Check(cuts.All(c => c.Closed) && Written(read).AsSpan().SequenceEqual(data), "packed, and the same bytes");
+            Check(!read.All("Beam").Any() && cuts.All(c => c.Closed), "a class not in them leaves them packed");
+            var copy = cuts[0].Clone();
+            Check(copy.Closed && copy.Class == "S_StripStationCutDesign" && copy.Format == 6 && Written(copy).AsSpan().SequenceEqual(Cut(0.25)), "a copy");
+            BitConverter.GetBytes(0.5).CopyTo(copy.Field("As")!.Bytes, 0);
+            Check(!copy.Closed && copy.Field("As")!.Double == 0.5 && copy.Field("N")!.Number == 9 && Written(copy).AsSpan().SequenceEqual(Cut(0.5)), "changed in place");
+            Check(cuts[0].Field("As")!.Double == 0.25 && Written(read).AsSpan().SequenceEqual(data), "the one copied is as it was, opened too");
+            var check = read.All("S_PTStressCheck").ToList();
+            Check(check.Count == 2 && BitConverter.DoubleToInt64Bits(check[0].Items![0].Double) == BitConverter.DoubleToInt64Bits(-0.0) && check[1].Items![1].Double == 1.5 && check[1].Items![2].Number == 7, "the records inside");
+            check[1].Items![0].Bytes = D(2);
+            Check(Written(read).Length == data.Length && !Written(read).AsSpan().SequenceEqual(data), "a change inside one is written");
+        });
         yield return ("an ETABS 23.2 .edb (no picture, a section table) reads and writes back with the same model data", () =>
         {
             var data = Data("ETABS", "23.05", "23.2.0", Record("Story", 3, 8, (byte)'R', (byte)'O', (byte)'O', (byte)'F'), Record("Story", 3, 4, (byte)'B', (byte)'a', (byte)'s', (byte)'e'));
