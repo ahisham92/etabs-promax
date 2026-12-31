@@ -2153,7 +2153,7 @@ public static partial class EdbSave
                 var beamSpacing = Number(a.Extra, "MAXSTASPC");
                 Do($"{label}: {section}", e =>
                 {
-                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.OwnMesh(e.AddFrame(ji, jj, section)); e.NewLabel = null;
+                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.OwnMesh(e.DrawBeam(ji, jj, section)); e.NewLabel = null;
                     NewFrameSpacing(e, made, beamSpacing);
                     if (beamAngle != 0) e.SetFrameAngle(made, beamAngle);
                     // No CARDINALPT in the Engine is 10, centroid: a copied beam that had one drawn at 8 goes back (replicate after a
@@ -2187,7 +2187,7 @@ public static partial class EdbSave
                         return newJoints[(p.Name, story)] = j;
                     }
                     var (a1, a2) = (End(pi), End(pj));
-                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.OwnMesh(e.AddFrame(a1, a2, section)); e.NewLabel = null;
+                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.OwnMesh(e.DrawBeam(a1, a2, section)); e.NewLabel = null;
                     NewFrameSpacing(e, made, newSpacing);
                     if ((int)(newCardinal ?? 10) is var cp && e.CardinalPointOf(made) != cp) e.SetDrawnCardinalPoint(made, cp);
                     if (newOffsets is var (oi, oj, rz)) EndOffsets(e, made, a, oi, oj, rz);
