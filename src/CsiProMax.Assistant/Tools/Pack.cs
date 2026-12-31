@@ -398,7 +398,7 @@ public static class Pack
         // Tables read a load case at a time that took longer than one table may (ComEtabs.PagedTableBudget): named.
         notes.AddRange(Etabs.ComEtabs.TakeCuts());
         if (withTables && tables.Count <= 1 && !info.Locked) notes.Add("The analysis has not been run, so the pack holds the model without results.");
-        if (withTables) manifest["design"] = AddDesign(e, info, known, tables, designFiles ?? [], Math.Max(mostRows, DesignMostRows), notes, frames.Count + areas.Count,
+        if (withTables) manifest["design"] = AddDesign(e, info, known, tables, designFiles ?? [], Math.Max(mostRows, DesignMostRows), notes,
             savedConnections: info.Locked && by != "CSI ProMax Engine"); // a run reads them itself, from the copy it saves after its own design: before that the copy can hold an older design's
         timing.Step("design");
         if (withTables && (areas.Any(a => a.Kind == "wall") || tables.Select(t => t.Key).Any(n => DesignResults.FamilyOf(n) is { On: "pier" or "spandrel" })))
@@ -861,7 +861,7 @@ public static class Pack
     /// then tables exported from the program into files (given, or beside the model). Says per family where its
     /// results came from, and what to do in the program for a family that has none.
     /// </summary>
-    private static JsonObject AddDesign(ICsiLink e, ModelInfo info, IReadOnlyList<TableName> known, JsonObject tables, IReadOnlyList<string> files, int most, List<string> notes, int objects, bool savedConnections)
+    private static JsonObject AddDesign(ICsiLink e, ModelInfo info, IReadOnlyList<TableName> known, JsonObject tables, IReadOnlyList<string> files, int most, List<string> notes, bool savedConnections)
     {
         var from = new Dictionary<string, List<string>>();
         void Took(string family, string what) { if (!from.TryGetValue(family, out var l)) from[family] = l = []; if (!l.Contains(what)) l.Add(what); }
@@ -905,7 +905,7 @@ public static class Pack
         notes.AddRange(apiNotes.Take(3));
         var o = new JsonObject();
         foreach (var (k, list) in from) o[k] = new JsonObject { ["name"] = DesignResults.All.First(f => f.Key == k).Name, ["from"] = new JsonArray(list.Select(x => (JsonNode)x).ToArray()) };
-        var unproven = DesignResults.NotProven(e.Program, tables.Where(t => t.Value?["rows"] is JsonArray { Count: > 0 }).Select(t => t.Key), objects);
+        var unproven = DesignResults.NotProven(e.Program, tables.Where(t => t.Value?["rows"] is JsonArray { Count: > 0 }).Select(t => t.Key));
         if (unproven.Count > 0)
         {
             o["not_proven"] = new JsonArray(unproven.Select(n => (JsonNode)n).ToArray());
@@ -941,7 +941,7 @@ public static class Pack
                 if (manifest["design"] is not JsonObject design) manifest["design"] = design = [];
                 design[family] = new JsonObject { ["name"] = DesignResults.Connection.Name, ["from"] = new JsonArray(from) };
                 var added = tables.Select(t => t.Key).Where(t => !before.Contains(t));
-                foreach (var not in DesignResults.NotProven(program, added, 0))
+                foreach (var not in DesignResults.NotProven(program, added))
                 {
                     if (design["not_proven"] is not JsonArray list) design["not_proven"] = list = [];
                     list.Add((JsonNode)not);
