@@ -22,7 +22,7 @@ static class StepResultsTests
     }
 
     static string Line(string html, string start) => Cut(html, start, "\n") + "\n";
-    static string CasePart(string html) => Line(html, "const casePart =");
+    static string CasePart(string html) => Line(html, "const envOf =") + Line(html, "const casePart =");
     static string Columns(string html) => Line(html, "const isNum = v =>") + Line(html, "function col(fields, ...names)") + Line(html, "const caseCol = f =>") + Line(html, "const stepCol = f =>") + Line(html, "const stepNumCol = f =>") + Cut(html, "function numericCols(", "\n}\n") + "\n}\n";
 
     public static IEnumerable<(string, Action)> All(string root)
@@ -32,7 +32,7 @@ static class StepResultsTests
         yield return ("step buttons: cases go to cases, combinations to combinations, modes to modes, and round at the ends", () => Same("""
             const $ = () => ({}), syncTools = () => {}, panes = [], res = {case: ""}, syncResults = () => {}, draw = () => {};
             const resCases = () => ["Dead", "Live", "Modal · Mode 1", "Modal · Mode 2", "Modal · Mode 12", "ADD", "ENV"], etrSplit = () => ({case: ["Dead", "Live"], combo: ["ADD", "ENV"], mode: ["Modal"]});
-            """ + "\n" + CasePart(html) + Cut(html, "const stepList = () =>", "$(\"stepB\").addEventListener") + """
+            """ + "\n" + CasePart(html) + Cut(html, "const stepList = () =>", "$(\"envB\").addEventListener") + """
             const go = (c, way) => { res.case = c; stepCase(way); return res.case; };
             console.log([go("Dead", 1), go("Live", 1), go("ENV", 1), go("Modal · Mode 2", 1), go("Modal · Mode 1", -1), go("Dead", -1)].join("|"));
             """, "Live|Dead|ADD|Modal · Mode 12|Modal · Mode 12|Live"));
@@ -47,6 +47,14 @@ static class StepResultsTests
             const both = etsCutSums(els, [-0.2, 0.5, 3], [2.5, 0.5, 3], .1, all, [1, 0.5, 3], 90), back = etsCutSums(els, [2.5, 0.5, 3], [-0.2, 0.5, 3], .1, all, [1, 0.5, 3], 0);
             console.log([one.count, n(one.Left), n(one.Right), both.count, n(both.Left), n(back.Left), etsCutSums(els, [-1, 1, 3], [3, 1, 3], .1, all, [0, 0, 3], 0).along, etsCutSums(els, [-1, .5, 0], [3, .5, 0], .1, all, [0, 0, 0], 0).count].join("\n"));
             """, "1\n0,0,10,5,0,0\n0,0,-10,5,0,0\n2\n0,0,24,-2,-12,0\n0,0,-24,12,2,0\ntrue\n0"));
+
+        yield return ("envelopes: Min and Absolute Max are the program's own rows, by station, and Absolute Max keeps the sign", () => Same("""
+            const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+            """ + "\n" + Columns(html) + Cut(html, "const envWords = [", "// Makes the shown part") + """
+            const t = {name: "Element Forces - Beams", fields: "UniqueName|OutputCase|CaseType|StepType|StepNumber|Station|P|M3".split("|"), rows: ["1|ENV|C|Max||0|5|10", "1|ENV|C|Max||3|1|4", "1|ENV|C|Min||0|-2|-30", "1|ENV|C|Min||3|-1|2", "1|Dead|L|||0|7|7"].map(r => r.split("|"))};
+            const P = {tables: {}}, show = k => envRows(t, k).rows.map(r => r.join("|")).join(";");
+            console.log([[...envCases(t)].join(), show("ENV · Min"), show("ENV · Absolute Max"), envOf("ENV · Absolute Max").base, envOf("Modal · Mode 2").part].join("\n"));
+            """, "ENV\n1|ENV · Min|C|||0|-2|-30;1|ENV · Min|C|||3|-1|2\n1|ENV · Absolute Max|C|||0|5|-30;1|ENV · Absolute Max|C|||3|1|4\nENV\nMax"));
 
         yield return ("plot functions: every table with steps gives functions, and a link's force stands against its deformation of the same step", () => Same("""
             const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), laterLike = () => [], etrUnits = () => ({f: "kN", l: "m"});

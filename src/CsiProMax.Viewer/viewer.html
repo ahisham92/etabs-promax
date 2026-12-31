@@ -1536,7 +1536,7 @@ button,select,label,summary,input[type=checkbox],input[type=radio]{cursor:defaul
     </div>
   </div>
 </main>
-<footer><span id="vname"></span><span id="hint">Ready</span><button id="sbCancel" hidden title="Cancel the run: only the program window the run opened is ended">Cancel</button><span id="sel"></span><span id="coords"></span><span id="stepWrap" hidden><button id="stepB" title="The load case, mode or step before">&lt;&lt;</button><button id="stepF" title="The next load case, mode or step">&gt;&gt;</button></span><span id="similarWrap" hidden><select id="similar" title="Draw and select in a plan view on one story, on all stories, or on the story and its similar stories" style="height:19px;padding:0 2px"><option value="one">One Story</option><option value="all">All Stories</option><option value="similar">Similar Stories</option></select></span><select id="csys" title="Coordinate system" style="height:19px;padding:0 2px"><option>Global</option></select><span id="wpWrap" hidden style="margin-left:4px"><select id="wpMode" title="Drawing plane: World, or a work plane to draw on in the 3-D view (Engine Commands (Ctrl+Alt+E) > Work Planes)" style="height:19px;padding:0 2px"></select></span><select id="unitsSap" hidden title="Units" style="height:19px;padding:0 2px"></select><button id="units" title="Units"></button><button id="fbFilter" disabled title="Filter: the selected objects by kind (Check All / Check None)"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 2h13l-5 6v5l-3 1.5V8z" fill="currentColor"/></svg><b id="fbN">0</b></button></footer>
+<footer><span id="vname"></span><span id="hint">Ready</span><button id="sbCancel" hidden title="Cancel the run: only the program window the run opened is ended">Cancel</button><span id="sel"></span><span id="coords"></span><span id="stepWrap" hidden><select id="envB" title="The largest, the smallest, or the one farther from 0 of an envelope's two values" hidden><option>Max</option><option>Min</option><option>Absolute Max</option></select><button id="stepB" title="The load case, mode or step before">&lt;&lt;</button><button id="stepF" title="The next load case, mode or step">&gt;&gt;</button></span><span id="similarWrap" hidden><select id="similar" title="Draw and select in a plan view on one story, on all stories, or on the story and its similar stories" style="height:19px;padding:0 2px"><option value="one">One Story</option><option value="all">All Stories</option><option value="similar">Similar Stories</option></select></span><select id="csys" title="Coordinate system" style="height:19px;padding:0 2px"><option>Global</option></select><span id="wpWrap" hidden style="margin-left:4px"><select id="wpMode" title="Drawing plane: World, or a work plane to draw on in the 3-D view (Engine Commands (Ctrl+Alt+E) > Work Planes)" style="height:19px;padding:0 2px"></select></span><select id="unitsSap" hidden title="Units" style="height:19px;padding:0 2px"></select><button id="units" title="Units"></button><button id="fbFilter" disabled title="Filter: the selected objects by kind (Check All / Check None)"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 2h13l-5 6v5l-3 1.5V8z" fill="currentColor"/></svg><b id="fbN">0</b></button></footer>
 <div id="rubber"></div><div id="tip"></div><div id="dockHint"></div>
 <script id="pack" type="application/json"></script>
 <script>
@@ -2656,17 +2656,51 @@ function laterAhead() {
 const forceComps = [["P", "Axial force"], ["V2", "Shear 2-2"], ["V3", "Shear 3-3"], ["T", "Torsion"], ["M2", "Moment 2-2"], ["M3", "Moment 3-3"]];
 const resComps = mode => { mode = mode || res.mode; return mode === "shell" ? shellFields.map(s => [s.name, s.name]) : mode === "forces" ? forceComps : mode === "contour" ? [["UZ", "Displacement UZ"], ["UX", "Displacement UX"], ["UY", "Displacement UY"], ["U", "Resultant displacement"]] : mode === "reactions" ? [["FZ", "Vertical FZ"], ["FX", "FX"], ["FY", "FY"], ["ALL", "FX, FY and FZ"]] : []; };
 const compName = () => (resComps().find(c => c[0] === res.comp) || ["", res.comp])[1];
+// ---- Max, Min and Absolute Max of an envelope (an envelope combination, a response in both directions, a history kept as envelopes). The
+// program gives two rows a value, Max and Min; the views read the Max. The Min, or of the two the one farther from 0 with its sign, is a case
+// of its own in the views, "ENV · Min", made from the same rows when it is picked and let go when another is (Ahmed 2026-12-31). ----
+const envWords = ["Max", "Min", "Absolute Max"], envSep = " \u00B7 ", envModes = {deformed: n => n === "jointdisplacements", contour: n => n === "jointdisplacements", reactions: n => n === "jointreactions", forces: n => /(element|frame|beam|column|brace)forces/.test(n), shell: n => isShellTable(n)};
+const envOf = k => { const m = /^(.*) \u00B7 (Min|Absolute Max)$/.exec(String(k)); return m ? {base: m[1], part: m[2]} : {base: k, part: "Max"}; };
+const envSeen = new WeakMap(), envMade = new Map();
+// The cases of a table with a Min row; only the rows that came since are gone through again.
+function envCases(t) {
+  let s = envSeen.get(t); if (!s || s.n > t.rows.length || s.rows !== t.rows) envSeen.set(t, s = {n: 0, rows: t.rows, cases: new Set()});
+  const c = caseCol(t.fields), st = stepCol(t.fields); if (c >= 0 && st >= 0) for (let i = s.n; i < t.rows.length; i++) if (/^min/i.test(t.rows[i][st])) s.cases.add(String(t.rows[i][c]));
+  s.n = t.rows.length; return s.cases;
+}
+const envHas = (mode, base) => !!envModes[mode] && !!P && tablesLike(envModes[mode]).some(t => envCases(t).has(String(base)));
+// The rows of one table for a part of an envelope, with the case named after it and no step type, as a case with one value has them.
+function envRows(t, key) {
+  const {base, part} = envOf(key), f = t.fields, c = caseCol(f), st = stepCol(f), rows = t.rows.filter(r => String(r[c]) === base), as = r => { const x = [...r]; x[c] = key; x[st] = ""; return x; };
+  const min = rows.filter(r => /^min/i.test(r[st])); if (part === "Min") return {name: t.name, fields: f, rows: min.map(as)};
+  const value = f.map(x => /^(u[xyz123]|r[xyz123]|p|v[23]|t|m[xyz123]|f[xyz123]|[fmvsegn](11|22|33|12|13|23|max|min|vm|maxv|1|2|3)?(top|bot|avg|angle)*)$/.test(norm(x))), id = r => r.filter((_, i) => !value[i] && i !== st).join("\u0001");
+  const low = new Map(min.map(r => [id(r), r]));
+  return {name: t.name, fields: f, rows: rows.filter(r => /^max/i.test(r[st])).map(r => { const l = low.get(id(r)), x = as(r); if (l) value.forEach((v, i) => { if (v && isNum(r[i]) && isNum(l[i]) && Math.abs(l[i]) > Math.abs(r[i])) x[i] = l[i]; }); return x; })};
+}
+// Makes the shown part for the shown view; answers the case to show: the envelope itself where this view has no such part.
+function envEnsure(mode, key) {
+  const {base, part} = envOf(key), kind = mode === "contour" ? "deformed" : mode, stamp = part === "Max" || !envHas(mode, base) ? "" : [kind, key, tablesLike(envModes[mode]).reduce((n, t) => n + t.rows.length, 0)].join("\u0001");
+  if (envMade.size && envMade.get("stamp") !== stamp || envMade.get("tables") !== P.tables) { for (const m of [disp, forces, reacts, shellRes]) for (const k of [...m.keys()]) if (envOf(k).part !== "Max") m.delete(k); envMade.clear(); }
+  if (!stamp) return base; if (envMade.get("stamp") === stamp) return key;
+  const only = Object.fromEntries(tablesLike(envModes[mode]).map(t => [t.name, envRows(t, key)]));
+  if (kind === "deformed") readDisplacements(only); else if (kind === "forces") readForces(only); else if (kind === "reactions") readReactions(only); else { readShells(only); const m = shellRes.get(key); if (m) shellFields.filter(s => s.derived).forEach(s => etrFaceValues(s.name, m)); }
+  for (const n of laterFor(mode)) laterGot(n, key); // it is made here, never asked of the program by this name
+  envMade.set("stamp", stamp); envMade.set("tables", P.tables); return key;
+}
+function envPick(part) { const base = envOf(res.case).base; res.case = part === "Max" ? base : base + envSep + part; pointsDirty = colourDirty = true; panes.forEach(p => p.diagSig = null); syncResults(); syncTools(); draw(); }
 function syncResults() {
   if (!P) return;
   const have = {deformed: disp.size || laterFor("deformed").length, contour: disp.size || laterFor("contour").length, forces: forces.size || laterFor("forces").length, reactions: reacts.size || laterFor("reactions").length, ratios: ratio.size, design: design.length, shell: shellRes.size || laterFor("shell").length, energy: etrEnergy && etrEnergy.by ? 1 : 0, wallforces: res.fInc ? 1 : 0, values: P.tables[res.vt] ? 1 : 0, loads: P.tables[res.lt] ? 1 : 0, strips: res.etrSt && etrStripTable() ? 1 : 0, model: 1};
   if (!have[res.mode] || res.mode === "ratios") res.mode = "model";
   document.querySelectorAll("[data-res]").forEach(b => { b.disabled = !have[b.dataset.res]; b.classList.toggle("on", b.dataset.res === "ratios" ? res.mode === "model" && $("colour").value === "ratio" : b.dataset.res === res.mode && !(res.mode === "model" && $("colour").value === "ratio")); });
+  if (envMade.size || envOf(res.case).part !== "Max") res.case = envEnsure(res.mode, res.case);
   const cases = resCases(), comps = resComps();
   if (!cases.includes(res.case)) res.case = cases.find(c => !/mode/i.test(c)) || cases[0] || "";
   if (!comps.some(c => c[0] === res.comp)) res.comp = comps.length ? (comps.find(c => c[0] === "M3") || comps[0])[0] : "";
   $("case").innerHTML = cases.map(c => `<option>${esc(c)}</option>`).join(""); $("case").value = res.case; $("case").disabled = !cases.length || res.mode === "model";
   $("comp").innerHTML = comps.map(c => `<option value="${c[0]}">${c[1]}</option>`).join(""); $("comp").value = res.comp; $("comp").disabled = !comps.length;
   const stepping = res.mode !== "model" && cases.length > 0; $("stepWrap").hidden = !stepping; document.querySelector("footer").classList.toggle("stepping", stepping);
+  const parts = stepping && envHas(res.mode, envOf(res.case).base); $("envB").hidden = !parts; if (parts) $("envB").value = envOf(res.case).part;
   if (stepping) $("stepB").disabled = $("stepF").disabled = stepList().length < 2;
   $("scale").disabled = !(res.mode === "deformed" || res.mode === "forces" || res.mode === "loads" && loadMap);
   const anim = document.querySelector('[data-act="anim"]'); if (anim) { anim.disabled = res.mode !== "deformed"; anim.classList.toggle("on", res.anim && res.mode === "deformed"); }
@@ -2781,7 +2815,7 @@ function shellParts(split) {
   if (shellPartsKept && shellPartsKept.sig === sig && shellPartsKept.tables === P.tables) return shellPartsKept.vals;
   const dom = shellDomain(split), sums = names.map(() => new Map());
   names.forEach((name, i) => { const s0 = shellFields.find(s => s.name === name);
-    for (const [t, field, k] of design ? from : s0 && P.tables[s0.t] ? [[P.tables[s0.t], s0.f, 1]] : []) {
+    for (const [t, field, k] of design ? from : s0 && P.tables[s0.t] ? [[envOf(res.case).part === "Max" ? P.tables[s0.t] : envRows(P.tables[s0.t], res.case), s0.f, 1]] : []) {
       const f = t.fields, v = f.findIndex(x => norm(x) === norm(field || "")), c = design ? -1 : caseCol(f), st = stepCol(f), sn = stepNumCol(f), j = col(f, "Joint", "Point", "PointElm"), o = col(f, "UniqueName", "Unique Name", "Area", "Shell"), e = col(f, "ShellElm", "Element", "AreaElem", "Elm"), g = ["GlobalX", "GlobalY", "GlobalZ"].map(x => col(f, x));
       if (v < 0 || o < 0) continue;
       for (const r of t.rows) { const x = parseFloat(r[v]); if (isNaN(x) || !design && (st >= 0 && /min/i.test(r[st]) || caseKey(t, r, c, st, sn) !== res.case)) continue;
@@ -6201,12 +6235,13 @@ $("case").addEventListener("input", () => { res.case = $("case").value; pointsDi
 // The step buttons: the shown result for the case before or after. From a load case to the next load case, from a combination to the
 // next combination, and through the modes or steps of one case. After the last comes the first. (Ahmed 2026-12-31: idea from Cobalt.)
 const stepList = () => { const list = resCases(), now = casePart(res.case), sp = etrSplit(list), kind = k => ["mode", "combo", "case"].find(x => sp[x].includes(casePart(k).base));
-  return now.by ? list.filter(k => casePart(k).base === now.base && casePart(k).by).sort((a, b) => casePart(a).n - casePart(b).n) : list.filter(k => !casePart(k).by && kind(k) === kind(res.case)); };
+  return now.by ? list.filter(k => casePart(k).base === now.base && casePart(k).by).sort((a, b) => casePart(a).n - casePart(b).n) : list.filter(k => !casePart(k).by && envOf(k).part === "Max" && kind(k) === kind(res.case)); };
 function stepCase(way) {
-  const list = stepList(), at = list.indexOf(res.case); if (at < 0 || list.length < 2) return false;
+  const list = stepList(), at = list.indexOf(envOf(res.case).base); if (at < 0 || list.length < 2) return false;
   res.case = list[(at + way + list.length) % list.length];
   $("case").value = res.case; pointsDirty = colourDirty = true; panes.forEach(p => p.diagSig = null); syncResults(); syncTools(); draw(); return true;
 }
+$("envB").addEventListener("input", () => envPick($("envB").value));
 $("stepB").addEventListener("click", () => stepCase(-1)); $("stepF").addEventListener("click", () => stepCase(1));
 $("comp").addEventListener("input", () => { res.comp = $("comp").value; pointsDirty = true; res.range = null; draw(); });
 $("scale").addEventListener("input", () => { res.scale = +$("scale").value; res.userScale = 0; draw(); });
@@ -6591,7 +6626,7 @@ const caseGroups = list => {
 const q = (d, s) => d.querySelector(s);
 // The programs' Load Case/Load Combination box, field by field: the type (Load Case or Load Combination), the
 // name, and for a case with several values its Multivalued Options (a mode number or a step), greyed for one value.
-const casePart = k => { const m = /^(.*) · (Mode|Step) (\d+)$/.exec(k); return m ? {base: m[1], by: m[2], n: m[3]} : {base: k, by: "", n: ""}; };
+const casePart = k0 => { const k = envOf(k0).base, m = /^(.*) · (Mode|Step) (\d+)$/.exec(k); return m ? {base: m[1], by: m[2], n: m[3]} : {base: k, by: "", n: ""}; };
 function caseBox(list) {
   const combos = new Set((P.model.combinations || []).map(String)), typeOf = c => combos.has(casePart(c).base) || combos.has(c) ? "combo" : "case";
   const cur = list.includes(res.case) ? res.case : list[0] || "", t = typeOf(cur), types = [["case", "Load Case"], ["combo", "Load Combination"]].filter(([k]) => list.some(c => typeOf(c) === k));
@@ -6852,6 +6887,11 @@ const etrShellTypes = {
   strains: {label: "Shell Strains", comps: [["E11", "E11"], ["EMax", "EMax"], ["G13", "G13"], ["E22", "E22"], ["EMin", "EMin"], ["G23", "G23"], ["G12", "G12"], ["EVM", "EVM"], ["GMaxV", "GMaxV"]], cols: 3},
 };
 const etrFaces = ["Visible Face", "Top Face", "Bottom Face", "Maximum", "Minimum", "Absolute Maximum"];
+function etrFaceValues(name, m) {
+  const f = /^(\S+) \((Maximum|Minimum|Absolute Maximum)\)$/.exec(name); if (!f) return;
+  m.forEach(a => { const t = a[f[1] + "Top"], b = a[f[1] + "Bot"]; if (!t || !b || !t[1] || !b[1]) return; const x = t[0] / t[1], y = b[0] / b[1];
+    a[name] = [f[2] === "Maximum" ? Math.max(x, y) : f[2] === "Minimum" ? Math.min(x, y) : Math.abs(x) >= Math.abs(y) ? x : y, 1]; });
+}
 function etrShellField(type, comp, face) {
   // ETABS's table fields: F11 ... in Element Forces - Area Shells; S11Top / S11Bot, S13Avg, SMaxVAvg in Element
   // Stresses; E11Top / G12Bot, G13Avg, GMaxVAvg in Element Strains. Maximum, Minimum and Absolute Maximum of the
@@ -6864,8 +6904,7 @@ function etrShellField(type, comp, face) {
   const name = comp + " (" + face + ")";
   if (!shellFields.some(s => s.name === name) && shellFields.some(s => s.name === comp + "Top")) {
     shellFields.push({name, derived: true, stress: type === "stresses"});
-    shellRes.forEach(m => m.forEach(a => { const t = a[comp + "Top"], b = a[comp + "Bot"]; if (!t || !b || !t[1] || !b[1]) return; const x = t[0] / t[1], y = b[0] / b[1];
-      a[name] = [face === "Maximum" ? Math.max(x, y) : face === "Minimum" ? Math.min(x, y) : Math.abs(x) >= Math.abs(y) ? x : y, 1]; }));
+    shellRes.forEach(m => etrFaceValues(name, m));
   }
   return name;
 }
