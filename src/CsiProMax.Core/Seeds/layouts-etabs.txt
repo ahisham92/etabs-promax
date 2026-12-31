@@ -221,9 +221,9 @@ ConstraintJoint@1: s:Guid b i:Point i:Constraint
 Section@7: L(o) L(o):SectionCuts   # the section cuts after the groups (I08 of batch I: CPM-SC by group All); none is one 0
 SectionCut@1: s:Guid s:Name b i:DefinedBy b i:Group i:ResultType i d:DesignAngle i:Side L(o:SectionCutQuad):Quads b:DefaultPlace d:X d:Y d:Z d*4 o o M(d):Axes d*6 b b b   # I08 and Q01: by a group, for analysis, at the default place; E1 of 2026-12-14: Wall Design at a user place (X Y Z) at angle 30 (result type 2, the axes local 1 Z, 2 at the angle); E2: by one quadrilateral (DefinedBy 257, Side 1), the corners in SectionCutQuad
 SectionCutQuad@1: L(d):X L(d):Y L(d):Z   # E2 of 2026-12-14: the four corners of a quadrilateral cut, x, y and z lists
-Group@7: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*28
-Group@6: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*24
-Group@5: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid s b*19   # a text after the GUID ("~NothingString~" in a SAFE 20.1 model), one byte when empty as the 20 bytes before (the real SAFE 20.1 model on Ehab's PC, 20140721_KT_Level B1M Zone A4, 2026-12-14)
+Group@7: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i:CompositeDesign i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*28
+Group@6: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i:CompositeDesign i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*24
+Group@5: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i:CompositeDesign i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid s b*19   # a text after the GUID ("~NothingString~" in a SAFE 20.1 model), one byte when empty as the 20 bytes before (the real SAFE 20.1 model on Ehab's PC, 20140721_KT_Level B1M Zone A4, 2026-12-14)
 Section@6: L(o) L(o) o L(o) o L(o) L(o) L(o) L(o) L(o) b L(o)
 WalkingVibration@3: b s:Name s:Guid b i:Color i i:Story i:ModesPerStep L(d):X L(d):Y d:Weight d:LoadFactor d:Frequency d:Speed d:Duration i d:UserThreshold b:ProgramModal i i:ModalCase i d:Damping d i   # Define > Walking Vibrations, one sample (H17 of batch H 2026-12-05)
 LoadPattern@4: s:Name s:Guid b i:Type i i i i i:AutoSeismic i:AutoWind i i i d b d d:SelfWeight d:PDeltaFactor i:NUserLateral L(i) b b b b b i
@@ -272,7 +272,7 @@ HingeParametricPM2M3Steel@2: b d*4 b d*4 d*4 d d i b b b b d*21 i d*6 d*5 i d*9
 HingeCurveData@1: b
 CrackSec@4: i i d d d d d b b d d b b
 Stage@1: d:Duration s:Comment b:Output s:Name i:NOperations L(i) L(i) L(i) L(d) L(i) L(i) L(d)
-Group@4: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*15
+Group@4: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i:CompositeDesign i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*15
 
 # Sections 8 to 11: design preferences and overwrites, piers, wall sections, window state, connection settings, the log of saves
 SteelPreferences@15: s:Guid s:Code i*5 d i*2 d:ImportanceFactor d:SystemRho d:SystemSDS d:SystemR d:Omega0 d:SystemCd d*3 i*2 d*2 i d*2 i*7 d:PhiB d:PhiC d:PhiTY d:PhiTF d:PhiV d:PhiVRolledI d:PhiTorsion d*7 i*3 d:Beta d:BetaOmega d*17 i*2 d*5 i d*13 i d*20 i*4 d*3 i*2 d*4 i*4 d i*6 d:DLDeflectionLimit d:SLDeflectionLimit d:LLDeflectionLimit d:TLDeflectionLimit d:TLMCDeflectionLimit d*5 i d*5 i d:PatternLLF i:MaxIteration d:SRLimit i b b L(o):DisplacementTargets L(o):TimePeriodTargets   # design optimization targets: lateral displacement (J04 of batch J: Dead, joint 19, 50 mm) and time period (I09 of batch I, J03: Modal, mode 1, 0.75 s)

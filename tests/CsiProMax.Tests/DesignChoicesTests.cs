@@ -68,7 +68,7 @@ static class DesignChoicesTests
                 try { Set(m, "procedure", frame, to); throw new Exception($"{frame} took {to}"); } catch (ArgumentException) { }
         });
 
-        yield return ("design choices: a composite design group goes with the file in its log and comes back; bracing and stud rows go to the Run only with a text file", () =>
+        yield return ("design choices: a composite design group an older version kept in the log comes back; it, bracing and stud rows go to the Run only with a text file", () =>
         {
             var m = Small();
             var rows = new Dictionary<string, List<Dictionary<string, string>>>
@@ -78,13 +78,12 @@ static class DesignChoicesTests
             };
             AssignTables.Set(m.LineAssigns[0], rows);
             Set(m, "composite", "Design Groups", "G2");
-            Check(DesignKept.Rows(m) is [{ Kind: "Name", Name: "G2" }], "the .EDB has the bracing itself (2026-12-31)");
+            Check(DesignKept.Rows(m).Count == 0, "the .EDB has the bracing and the group itself (2026-12-31)");
+            Check(CsiProMax.E2k.E2kWriter.Write(m).Contains("GROUP \"G2\" COMPOSITEDESIGN", StringComparison.Ordinal), "the group's word in the text");
             Check(DesignKept.Rows(m, fromText: true).Count == 4, "a text file has no bracing: the Run puts it in");
-            DesignKept.IntoLog(m);
             var back = Small();
             back.Units = new Units { Force = m.Units.Force, Length = "mm", Temperature = "C" }; m.Units = new Units { Force = m.Units.Force, Length = "m", Temperature = "C" };
-            DesignKept.IntoLog(m);
-            back.Passthrough.AddRange(m.Passthrough.Where(s => s.Heading == "LOG" || s.Heading.Contains("COMMENT", StringComparison.Ordinal)));
+            back.Passthrough.Add(new RawSection { Heading = ProjectInformation.LogHeading, Lines = ["  STARTCOMMENTS", ProjectInformation.KeptLine + "[m]: Group Definitions | G2 | Composite = Yes", "  ENDCOMMENTS", "  END"] });
             Check(DesignKept.Read(back, "/nowhere.EDB").Length > 0, "nothing read");
             Check(ProgramForms.PreferenceExtras(back, "composite")["Design Groups"] == "G2", "the group");
         });

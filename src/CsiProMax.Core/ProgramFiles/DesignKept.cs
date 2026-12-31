@@ -55,8 +55,8 @@ public static partial class DesignKept
                 foreach (var row in rows)
                     if (row.Where(f => f.Key != field && f.Key != "Story" && Said(f.Value) && EdbSave.HasNoWallPlace(m, field == "Pier", f.Key)).ToDictionary() is { Count: > 0 } values)
                         yield return new(name, row.GetValueOrDefault(field) + "@" + row.GetValueOrDefault("Story"), values);
-        // A composite design group: ETABS's .e2k has a word for the steel and concrete ones alone, and every group of its files has 0 beside them. // ETABS itself
-        foreach (var row in m.DefinitionTables?.GetValueOrDefault(StructureExtras.GroupTable) ?? [])
+        // A composite design group is in the group's own record since 2026-12-31 (EdbSave.GroupUses.cs): only a model that goes in as its text file needs the row.
+        if (fromText) foreach (var row in m.DefinitionTables?.GetValueOrDefault(StructureExtras.GroupTable) ?? [])
             if (row.GetValueOrDefault("Composite") == "Yes") yield return new(StructureExtras.GroupTable, row.GetValueOrDefault("Name") ?? "", new() { ["Composite"] = "Yes" });
         foreach (var d in ProgramForms.Designs(m.Target))
         {
@@ -138,8 +138,8 @@ public static partial class DesignKept
         return back.Count == 0 ? "" : $"Design values the program's own file does not hold, put back from {Path.GetFileName(FileFor(path))}: {string.Join(", ", back.Take(6))}{(back.Count > 6 ? $" and {back.Count - 6} more" : "")}.";
     }
 
-    static bool HasPlace(StructuralModel m, Kept k, string field) => EdbBracing.Has(k.Table) || IsCombos(k.Table) || AssignTables.HasShellPlace(k.Table, field) || k.Name.Length == 0 && k.Table.StartsWith("Concrete Shell Preferences", StringComparison.OrdinalIgnoreCase)
-            && EdbModel.PreferencesOf(m, k.Table).Items.Any(p => p.Key == field && p.At != EdbModel.NoPlace) || k.Name.Length > 0 && !IsCombos(k.Table) && k.Table != StructureExtras.GroupTable && !FrameStandIns.IsTable(k.Table)
+    static bool HasPlace(StructuralModel m, Kept k, string field) => EdbBracing.Has(k.Table) || k.Table == StructureExtras.GroupTable || IsCombos(k.Table) || AssignTables.HasShellPlace(k.Table, field) || k.Name.Length == 0 && k.Table.StartsWith("Concrete Shell Preferences", StringComparison.OrdinalIgnoreCase)
+            && EdbModel.PreferencesOf(m, k.Table).Items.Any(p => p.Key == field && p.At != EdbModel.NoPlace) || k.Name.Length > 0 && !IsCombos(k.Table) && !FrameStandIns.IsTable(k.Table)
         && !AssignTables.IsDesignRows(k.Table) && (Array.Find(Walls, w => k.Table.StartsWith(w.Table, StringComparison.OrdinalIgnoreCase)) is { Field: { } wall } ? !EdbSave.HasNoWallPlace(m, wall == "Pier", field) : !EdbModel.HasNoPlace(k.Table, field));
 
     /// <summary>Gives a model just read from the .EDB the values another model of the same file has beside it, both in the same units.</summary>

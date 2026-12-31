@@ -352,6 +352,27 @@ static class PackSpeedTests
             Check(timing["slowest"] is System.Text.Json.Nodes.JsonArray, "slowest tables");
             Check(timing["steps_ms"]!["table list"] is not null, "the steps");
         });
+
+        yield return ("a concrete shell design in which no joint was designed, for want of rebar, is asked for two combinations and not for all 225 (a large SAP2000 model, 2026-12-31)", () =>
+        {
+            var (above, fakes) = (ComEtabs.PageAboveCells, new CpmFakes.ShellDesignTables());
+            string[] combos = [.. Enumerable.Range(1, 225).Select(i => "C" + i)];
+            try
+            {
+                ComEtabs.PageAboveCells = 10;
+                using var link = new ComEtabs(CsiProgram.Sap2000, () => new CpmFakes.ShellDesignModel { DatabaseTables = fakes });
+                Equal(4, link.ReadTable("Concrete Shell Design 1 - Summary Data - Eurocode 2-2004", [], combos).Rows.Count, "the rows of two combinations");
+                Equal(2, fakes.Read, "asked");
+                var said = string.Join(" ", ComEtabs.TakeCuts());
+                Check(said.Contains("SAP2000 designed no shell joint, because it found no reinforcement", StringComparison.Ordinal), "why is said: " + said);
+                Check(!said.Contains("left out", StringComparison.Ordinal), "and it is no gap of the reading: " + said);
+                // One joint that was designed: every combination is read.
+                (fakes.Read, fakes.OneDesigned) = (0, true);
+                Equal(450, link.ReadTable("Concrete Shell Design 1 - Summary Data - Eurocode 2-2004", [], combos).Rows.Count, "every combination");
+                Equal(0, ComEtabs.TakeCuts().Count, "nothing to say");
+            }
+            finally { ComEtabs.PageAboveCells = above; ComEtabs.TakeCuts(); }
+        });
     }
 }
 
@@ -379,6 +400,39 @@ namespace CpmFakes
             return 0;
         }
     }
+    /// <summary>A concrete shell design read a combination at a time: every joint says no rebar was found, or in one combination one joint does not.</summary>
+    public sealed class ShellDesignTables
+    {
+        public int Read;
+        public bool OneDesigned;
+        private string _combo = "";
+        public int GetAllFieldsInTable(string key, ref int version, ref int n, ref string[] keys, ref string[] names, ref string[] about, ref string[] units, ref bool[] importable)
+        {
+            keys = names = ["Area", "OutputCase", "As1Top", "ErrMsg"]; n = keys.Length;
+            return 0;
+        }
+        public int SetLoadCasesSelectedForDisplay(ref string[] list) => 0;
+        public int SetLoadCombinationsSelectedForDisplay(ref string[] list) { _combo = list.FirstOrDefault() ?? ""; return 0; }
+        public int SetLoadPatternsSelectedForDisplay(ref string[] list) => 0;
+        public int GetTableForDisplayArray(string key, ref string[] ask, string group, ref int version, ref string[] fields, ref int records, ref string[] data)
+        {
+            Read++;
+            const string none = "Reinforcement is not found. Design will not be performed at this joint.";
+            fields = ["Area", "OutputCase", "As1Top", "ErrMsg"]; records = 2;
+            data = ["1", _combo, "0", none, "2", _combo, "0", OneDesigned ? "No Messages" : none];
+            return 0;
+        }
+    }
+    public sealed class ShellDesignModel
+    {
+        public object DatabaseTables = new ShellDesignTables();
+        public object LoadPatterns = new PackPatterns();
+        public object PointObj { get; } = new ManyObjects();
+        public string GetModelFilename(bool path) => "";
+        public bool GetModelIsLocked() => true;
+        public int GetPresentUnits() => 6;
+    }
+    public sealed class ManyObjects { public int Count() => 100_000; }
     public sealed class PackPatterns
     {
         public int Asked;

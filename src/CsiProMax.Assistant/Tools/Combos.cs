@@ -495,8 +495,12 @@ public static class Combos
     /// give them (OutputCase the combination, CaseType "Combination", StepType Max and Min where it has both). A
     /// combination that cannot be built is said in the notes.
     /// </summary>
-    /// <remarks>At most <see cref="MostBuilt"/> rows are built: two notional load cases of the large model have 214,164 rows each in "Diaphragm Forces" (2026-12-31).</remarks>
-    internal static TableData WithCombos(TableData cases, IReadOnlyDictionary<string, Def> defs, IReadOnlyList<string> combos, List<string> notes, string table)
+    /// <param name="none">The load cases that ran and that the program lists no row for: ETABS leaves those without a load out of "Diaphragm Forces" (77 of the large model's 109 have rows). They add nothing.</param>
+    /// <remarks>
+    /// At most <see cref="MostBuilt"/> rows are built: two notional load cases of the large model have 214,164 rows each in "Diaphragm Forces" (2026-12-31).
+    /// A combination has the rows of all its load cases, not of its first one only: the same table lists 1,440 joints for one load case and 1,451 for another.
+    /// </remarks>
+    internal static TableData WithCombos(TableData cases, IReadOnlyDictionary<string, Def> defs, IReadOnlyList<string> combos, List<string> notes, string table, IReadOnlyCollection<string>? none = null)
     {
         var f = cases.Fields;
         int Col(params string[] names) => names.Select(n => f.ToList().FindIndex(x => string.Equals(x, n, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(i => i >= 0, -1);
@@ -508,9 +512,47 @@ public static class Combos
         var values = Enumerable.Range(0, f.Count).Where(i => !CaseFields.Contains(f[i]) && !IsKeyField(f[i]) && !NotASum(f[i]) && cases.Rows.All(r => i >= r.Length || Num(r[i]))).ToList();
         var keys = Enumerable.Range(0, f.Count).Where(i => !CaseFields.Contains(f[i]) && !NotASum(f[i]) && !values.Contains(i)).ToList();
         var byCase = cases.Rows.GroupBy(r => r[oc]).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        // The rows each load case has, by their names; load cases with the same ones share one set.
+        string NameOf(string[] x) => string.Join("\u0001", keys.Select(k => k < x.Length ? x[k] : ""));
+        var sets = new List<Dictionary<string, string[]>>();
+        var setOf = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (c, rows) in byCase)
+        {
+            var own = new Dictionary<string, string[]>(StringComparer.Ordinal);
+            foreach (var x in rows) own.TryAdd(NameOf(x), x);
+            var at = sets.FindIndex(s => s.Count == own.Count && own.Keys.All(s.ContainsKey));
+            if (at < 0) { at = sets.Count; sets.Add(own); }
+            setOf[c] = at;
+        }
+        var together = new Dictionary<string, Dictionary<string, string[]>>(StringComparer.Ordinal);
+        Dictionary<string, string[]>? union = null; // the rows of the combination being built, when its load cases do not all have the same
+        void Ready(string combo)
+        {
+            var parts = new HashSet<string>(StringComparer.Ordinal);
+            void Add(string c, int deep) { if (deep < 20 && defs.TryGetValue(c, out var d)) foreach (var p in d.Parts) Add(p.Name, deep + 1); else parts.Add(c); }
+            Add(combo, 0);
+            var which = parts.Where(setOf.ContainsKey).Select(c => setOf[c]).Distinct().Order().ToList();
+            union = null;
+            if (which.Count == 0 || which.Count == 1 && parts.All(setOf.ContainsKey)) return;
+            var id = string.Join(",", which);
+            if (together.TryGetValue(id, out union)) return;
+            union = new Dictionary<string, string[]>(StringComparer.Ordinal);
+            foreach (var w in which) foreach (var (k, x) in sets[w]) union.TryAdd(k, x);
+            together[id] = union;
+        }
         NumericResults.Read Load(string c)
         {
-            if (!byCase.TryGetValue(c, out var rows)) throw new KeyNotFoundException($"{table} has no rows for it");
+            if (!byCase.TryGetValue(c, out var rows))
+            {
+                if (union is null || none?.Contains(c) != true) throw new KeyNotFoundException($"{table} has no rows for it");
+                rows = [];
+            }
+            if (union is { } whole && (rows.Count == 0 || sets[setOf[c]].Count < whole.Count))
+            {
+                var own = rows.Count == 0 ? null : sets[setOf[c]];
+                // No value and no step: nothing to the largest and nothing to the smallest.
+                rows = [.. rows, .. whole.Where(w => own?.ContainsKey(w.Key) != true).Select(w => { var x = new string[f.Count]; Array.Fill(x, ""); foreach (var k in keys) x[k] = k < w.Value.Length ? w.Value[k] : ""; return x; })];
+            }
             var r = new NumericResults.Read { Rows = rows.Count };
             foreach (var k in keys) r.Texts.Add((f[k], rows.Select(x => k < x.Length ? x[k] : "").ToArray()));
             r.Texts.Add(("LoadCase", rows.Select(_ => c).ToArray()));
@@ -521,14 +563,14 @@ public static class Combos
         var all = cases.Rows.ToList();
         var turned = TurnedRound(table);
         var notBuilt = new List<string>();
-        var room = combos.Count;
+        var noRoom = new List<string>();
         for (var c = 0; c < combos.Count; c++)
         {
             var combo = combos[c];
             NumericResults.Read b;
-            try { b = Build(table, combo, defs, Load); }
+            try { Ready(combo); b = Build(table, combo, defs, Load); }
             catch (NotBuilt ex) { notBuilt.Add($"{combo} ({ex.Message})"); continue; }
-            if (all.Count - cases.Rows.Count + b.Rows > MostBuilt) { room = c; break; }
+            if (all.Count - cases.Rows.Count + b.Rows > MostBuilt) { noRoom.Add(combo); continue; } // a smaller one after it may still go in
             for (var i = 0; i < b.Rows; i++)
             {
                 var row = new string[f.Count];
@@ -541,7 +583,7 @@ public static class Combos
                 all.Add(row);
             }
         }
-        if (room < combos.Count) notes.Add($"'{table}': {combos.Count - room} combinations left out, for the results to stay small enough to open: {string.Join(", ", combos.Skip(room).Take(4))}{(combos.Count - room > 4 ? ", ..." : "")}. Their load cases are there.");
+        if (noRoom.Count > 0) notes.Add($"'{table}': {noRoom.Count} combinations left out, for the results to stay small enough to open: {string.Join(", ", noRoom.Take(4))}{(noRoom.Count > 4 ? ", ..." : "")}. Their load cases are there.");
         if (notBuilt.Count > 0) notes.Add($"'{table}': {notBuilt.Count} combinations not built from the load cases: {string.Join("; ", notBuilt.Take(4))}{(notBuilt.Count > 4 ? "; ..." : "")}.");
         if (f.Where(NotASum).ToList() is { Count: > 0 } blank && combos.Count > notBuilt.Count)
             notes.Add($"'{table}': {string.Join(", ", blank)} are where a resultant acts, not sums of the load cases, so they are left blank in the combinations built here; the load cases have them as the program gives them.");
@@ -567,14 +609,20 @@ public static class Combos
                 TableData theirs;
                 try { theirs = Pack.ReadTableFor(link, t, [], [def.Name]); }
                 catch (EtabsException ex) { lines.Add($"Combinations in '{t.Name}' ({kind}): {link.Program.Name} did not give {def.Name} ({ex.Message})."); continue; }
-                var (diff, scale, field, rows) = CompareRows(fields, mine.Where(r => fields.IndexOf("OutputCase") is var oc && oc >= 0 && r[oc] == def.Name).ToList(), theirs, Weight(def.Name, defs));
+                List<string[]> Of(IEnumerable<string[]> all) => all.Where(r => fields.IndexOf("OutputCase") is var oc && oc >= 0 && r[oc] == def.Name).ToList();
+                var built = Of(mine);
+                // Left out of the table for its size: built for this check, from the same load cases.
+                if (built.Count == 0 && fields.IndexOf("CaseType") is var type && type >= 0)
+                    built = Of(WithCombos(new TableData(fields, mine.Where(r => r[type] != "Combination").ToList()), defs, [def.Name], [], t.Name, (held["no_rows"] as System.Text.Json.Nodes.JsonArray ?? []).Select(x => x?.ToString() ?? "").ToHashSet(StringComparer.Ordinal)).Rows);
+                var (diff, scale, field, rows, only) = CompareRows(fields, built, theirs, Weight(def.Name, defs));
                 // Not among those built (its load cases were not all read, or there was no room for it): that is said by its table's own note.
-                if (rows == 0 && !mine.Exists(r => fields.IndexOf("OutputCase") is var at && at >= 0 && r[at] == def.Name))
+                if (built.Count == 0)
                 {
                     lines.Add($"Combinations in '{t.Name}' ({kind}): not proven, {def.Name} is not among those built.");
                     continue;
                 }
                 lines.Add(rows == 0 ? $"Combinations in '{t.Name}' ({kind}): {def.Name} had no rows in common with {link.Program.Name}'s."
+                    : only > 0 ? $"Combinations in '{t.Name}' ({kind}): {def.Name} built in the Engine differs from {link.Program.Name}'s: {only} of its {rows + only} rows are not in ours."
                     : Same(diff, scale) ? $"Combinations in '{t.Name}' ({kind}): {def.Name} built in the Engine is the same as {link.Program.Name}'s ({rows} rows)."
                     : $"Combinations in '{t.Name}' ({kind}): {def.Name} built in the Engine differs from {link.Program.Name}'s: {field} by {diff.ToString("G4", CultureInfo.InvariantCulture)} of {scale.ToString("G4", CultureInfo.InvariantCulture)}.");
             }
@@ -588,9 +636,10 @@ public static class Combos
     /// <summary>
     /// The largest difference of the value fields between rows built and the program's, matched by their other fields. A table is written
     /// to a few decimals (two for a model in kip and inch, 2026-12-31: 1.4 times two of them was 0.016 off of 5,645): what that alone
-    /// can make, <paramref name="weight"/> times half the last decimal and the sum's own half, is no difference.
+    /// can make, <paramref name="weight"/> times half the last decimal and the sum's own half, is no difference. The program's rows with a value
+    /// that are not among those built are counted too: 11 joints of a combination were missing and it was called the same (2026-12-31).
     /// </summary>
-    internal static (double Diff, double Scale, string Field, int Rows) CompareRows(IReadOnlyList<string> fields, List<string[]> mine, TableData theirs, double weight = 0)
+    internal static (double Diff, double Scale, string Field, int Rows, int Only) CompareRows(IReadOnlyList<string> fields, List<string[]> mine, TableData theirs, double weight = 0)
     {
         static bool Num(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
         var tf = theirs.Fields;
@@ -599,12 +648,16 @@ public static class Combos
         string Key(IReadOnlyList<string> fs, string[] r) => string.Join("\u0001", keys.Select(k => fs.ToList().IndexOf(k) is var i && i >= 0 && i < r.Length ? r[i].Trim() : ""));
         var map = new Dictionary<string, string[]>(StringComparer.Ordinal);
         foreach (var r in mine) map.TryAdd(Key(fields, r), r);
-        double diff = 0, scale = 0; var worst = ""; var n = 0;
+        double diff = 0, scale = 0; var worst = ""; int n = 0, only = 0;
         static int Decimals(string v) => v.Contains('E', StringComparison.OrdinalIgnoreCase) || v.IndexOf('.') is var p && p < 0 ? 0 : v.Length - p - 1;
         var written = values.ToDictionary(v => v, v => tf.ToList().IndexOf(v) is var i && theirs.Rows.Where(r => i < r.Length).Select(r => Decimals(r[i])).DefaultIfEmpty(0).Max() is var d && d > 0 ? 0.5 * Math.Pow(10, -d) * (1 + weight) * 1.001 : 0, StringComparer.Ordinal);
         foreach (var r in theirs.Rows)
         {
-            if (!map.TryGetValue(Key(tf, r), out var m)) continue;
+            if (!map.TryGetValue(Key(tf, r), out var m))
+            {
+                if (values.Exists(v => tf.ToList().IndexOf(v) is var i && i < r.Length && double.TryParse(r[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var y) && y != 0)) only++;
+                continue;
+            }
             n++;
             foreach (var v in values)
             {
@@ -615,7 +668,7 @@ public static class Combos
                 if (Math.Abs(x - y) > diff && !(weight > 0 && Math.Abs(x - y) <= written[v])) { diff = Math.Abs(x - y); worst = v; }
             }
         }
-        return (diff, scale, worst, n);
+        return (diff, scale, worst, n, only);
     }
 
     /// <summary>Whether a difference is beyond what the program's double holds for results of that size (a millionth of the largest).</summary>
