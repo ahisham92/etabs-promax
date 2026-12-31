@@ -89,7 +89,7 @@ public static class EdbSafeValues
             row = Named(new() { [OptionU2] = Options[3] }, name); Values(row);
             rows.Add(new(LineSprings, name, row));
         }
-        foreach (var s in properties.All("PointSpringProperty"))
+        foreach (var s in properties.All("PointSpringProperty").Where(s => s.Format > 1)) // format 1 is a column footing (EdbSoil)
         {
             var row = new Dictionary<string, string>(StringComparer.Ordinal);
             if (PointOption(s) is { } p && p[PointNonlinear].Number is > 0 and < 4 and var option)
@@ -97,6 +97,7 @@ public static class EdbSafeValues
                 row["NonlinOpt"] = Options[option];
                 if (option == 3) for (var i = 0; i < 4; i++) row[Plastic[i]] = E2kText.Number(p[PointNonlinear + 1 + i].Double);
             }
+            EdbSoil.SpringRow(file, s, row);
             Look(s, row);
             if (row.Count > 0) rows.Add(new(PointTable, s.Items![0].Text, Named(row, s.Items[0].Text)));
         }
@@ -158,13 +159,13 @@ public static class EdbSafeValues
     /// <summary>Whether everything an ETABS spring's row says is written: its options, colour and notes. A spring made of a link
     /// property or a soil profile and footing says more, and is refused by name.</summary>
     internal static bool SpringRowWritten(IReadOnlyDictionary<string, string> row) => row.All(kv => kv.Value.Length == 0 || kv.Key is "Name" or "Color" or "Notes" || Plastic.Contains(kv.Key)
-        || kv.Key.StartsWith("NonlinOpt", StringComparison.Ordinal) && Options.Contains(kv.Value) || kv.Key == "Stiffness Option" && kv.Value == "User" || kv.Key == "Nonlinearity Specification" && kv.Value == "Quick");
+        || kv.Key.StartsWith("NonlinOpt", StringComparison.Ordinal) && Options.Contains(kv.Value) || kv.Key == "Stiffness Option" && kv.Value == "User" || EdbSoil.OfSoil(row) && EdbSoil.SpringFields.Contains(kv.Key) || kv.Key == "Nonlinearity Specification" && kv.Value == "Quick");
 
     static readonly string PointTable = StructureExtras.SpringTable("point");
-    /// <summary>A point spring's fields when it is kept by its stiffness: the stiffnesses, two numbers, the soil profile and footing, the first period, then the option.</summary>
+    /// <summary>A point spring's fields when it is kept by its stiffness: the stiffnesses, a number, how it is given, the soil profile and footing, the first period, then the option.</summary>
     internal static List<Value>? PointOption(Value spring) => spring is { Class: "PointSpringProperty", Format: 4 or 5, Items.Count: > 7 } && spring.Items[7].Items is { Count: > PointNonlinear + 4 } p
         && p[PointNonlinear].Kind == Kind.Int32 && Enumerable.Range(PointNonlinear + 1, 4).All(i => p[i].Kind == Kind.Double) ? p : null;
-    internal const int PointNonlinear = 5;
+    internal const int PointNonlinear = 6;
 
     /// <summary>A spring's notes and colour.</summary>
     static void Look(Value spring, Dictionary<string, string> row)
@@ -172,7 +173,7 @@ public static class EdbSafeValues
         if (spring.Items![2].Kind == Kind.Text && spring.Items[2].Text is { Length: > 0 } notes && notes != "~NothingString~") row["Notes"] = notes;
         if (spring.Field("Color") is { } c) row["Color"] = ColourWord((int)c.Number);
     }
-    static string ColourWord(int number) => EdbModel.ColourNames.GetValueOrDefault(number) ?? number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    internal static string ColourWord(int number) => EdbModel.ColourNames.GetValueOrDefault(number) ?? number.ToString(System.Globalization.CultureInfo.InvariantCulture);
     /// <summary>The number of a colour given by name or number; null for a word the program does not have.</summary>
     internal static int? Colour(string? word) => word switch
     {
@@ -187,8 +188,11 @@ public static class EdbSafeValues
         {
             m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
             if (!m.DefinitionTables.TryGetValue(r.Table, out var list)) m.DefinitionTables[r.Table] = list = [];
-            if (!list.Exists(x => NameOf(x) == r.Name)) list.Add(r.Values);
+            if (list.Find(x => NameOf(x) == r.Name) is not { } held) list.Add(r.Values);
+            else if (r.Table == PointTable) foreach (var (k, v) in r.Values) held.TryAdd(k, v); // its line said the soil profile
         }
+        EdbSoil.Take(m, file);
+        EdbWorkPlanes.Take(m, file);
     }
 
     /// <summary>
@@ -272,7 +276,7 @@ public static class EdbSafeValues
 
     /// <summary>The file says every value the model gives (it may say more: a default the model left out).</summary>
     static bool Same(Dictionary<string, string>? file, Dictionary<string, string>? model) =>
-        model is null ? file is null || file.Keys.All(k => k is "Name" or "Color") : file is not null && model.All(kv => Equal(file.GetValueOrDefault(kv.Key), kv.Value)) && file.All(kv => model.ContainsKey(kv.Key) || !(kv.Key is "Notes" or "NonlinOpt" or "NonlinOpt2" or "NonlinOpt3" or CoverType || kv.Key == Llrf && kv.Value != "1"
+        model is null ? file is null || file.Keys.All(k => k is "Name" or "Color" || EdbSoil.SpringFields.Contains(k)) : file is not null && model.All(kv => Equal(file.GetValueOrDefault(kv.Key), kv.Value)) && file.All(kv => model.ContainsKey(kv.Key) || !(kv.Key is "Notes" or "NonlinOpt" or "NonlinOpt2" or "NonlinOpt3" or CoverType || kv.Key == Llrf && kv.Value != "1"
             || kv.Value == "Yes" && kv.Key is DropOn or CapitalOn or IgnorePt or Plate or Rigid or Offsets));
 
     /// <summary>The fields of a section's or beam's form that say something: not the sizes of what is off, nor a default.</summary>
@@ -479,7 +483,7 @@ public sealed partial class EdbEdits
     /// <summary>A point spring's nonlinear option, colour and notes (<see cref="EdbSafeValues"/>).</summary>
     public void SetPointSpringOptions(string name, IReadOnlyDictionary<string, string> row)
     {
-        var s = Model.Section(PropertiesSection).All("PointSpringProperty").FirstOrDefault(p => p.Items?[0].Text == name) ?? throw NoTemplate($"spring {name}");
+        var s = Model.Section(PropertiesSection).All("PointSpringProperty").FirstOrDefault(p => p.Format > 1 && p.Items?[0].Text == name) ?? throw NoTemplate($"spring {name}");
         var option = EdbSafeValues.Option(row.GetValueOrDefault("NonlinOpt"));
         if (EdbSafeValues.PointOption(s) is { } p)
         {

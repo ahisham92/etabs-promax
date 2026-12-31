@@ -123,6 +123,39 @@ public static class EditableTables
         finally { try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing more to undo */ } }
     });
 
+    /// <summary>
+    /// The table's rows for editing by the group "All", when no group gave none. ETABS 23.2 gave no row of the frame design overwrites
+    /// without a group and every frame's with "All": the one row sent alone then lacked every other field (17 errors, a Run on the PC,
+    /// 2026-12-31), and whole rows are read ("16 of 16 records", 2026-12-30). Null when there are none that way either.
+    /// </summary>
+    internal static object? ReadByGroupAll(CsiProgram program, dynamic m, string key, bool staged = false)
+    {
+        if (program.Key != CsiProgram.Etabs.Key) return null;
+        int version = 0, records = 0; string[] fields = [], data = [];
+        bool Whole() => fields is { Length: > 0 } && records > 0 && data is not null && data.Length == records * fields.Length;
+        ShowEveryPattern(m);
+        var said = "";
+        try
+        {
+            // The read without a group opened the table with no rows: closed first, so the next one is not given that again.
+            if (!staged) try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing open */ }
+            int answer = Convert.ToInt32(m.DatabaseTables.GetTableForEditingArray(key, "All", ref version, ref fields, ref records, ref data));
+            said = $"for editing {answer}, {records} rows";
+            if (answer == 0 && Whole()) { RowsByAll = said; return (fields, data, version); }
+            // As ETABS shows the table, every field of it: a read for editing does not change what this one gives.
+            string[] ask = []; fields = []; data = []; records = 0;
+            answer = Convert.ToInt32(m.DatabaseTables.GetTableForDisplayArray(key, ref ask, "All", ref version, ref fields, ref records, ref data));
+            said += $", for display {answer}, {records} rows";
+            if (answer == 0 && Whole()) { RowsByAll = said; return (fields, data, version); }
+        }
+        catch (Exception ex) when (ex is not EtabsException) { said += ", " + ex.Message; }
+        RowsByAll = said;
+        return null;
+    }
+
+    /// <summary>What the last read by the group "All" gave, for the Run Report when a setting was not taken.</summary>
+    internal static string RowsByAll { get; private set; } = "";
+
     /// <summary>Nothing staged by an earlier call goes in with the next <see cref="ApplyStaged"/>.</summary>
     public static void ClearStaged(ICsiLink e, string what) => e.Raw(what, m => { try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing staged */ } return null; });
 
@@ -205,8 +238,11 @@ public static class EditableTables
             int tableVersion = 0, records = 0;
             string[] fields = [], data = [];
             ShowEveryPattern(m);
+            CsiProMax.Assistant.Sap2000.SapDesignAtRun.Refuse(e.Program, m, key);
             int read = Convert.ToInt32(m.DatabaseTables.GetTableForEditingArray(key, "", ref tableVersion, ref fields, ref records, ref data));
             fields ??= []; data ??= [];
+            if (records == 0 && ReadByGroupAll(e.Program, m, key, stageOnly) is (string[] allFields, string[] allData, int allVersion))
+                (fields, data, tableVersion, records) = (allFields, allData, allVersion, allData.Length / allFields.Length);
             if (fields.Length == 0)
             {
                 int n = 0; string[] keys = [], names = [], about = [], units = []; bool[] importable = [];

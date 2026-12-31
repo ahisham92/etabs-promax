@@ -23,9 +23,10 @@ public sealed partial class SdbEdits
     /// <summary>Gives a material its temperatures, as PropMaterial.SetTemp does, each with the values of its rows in tables 02
     /// and 03 (one dictionary per temperature, SAP2000's words). SAP2000 repeats the whole block of the first temperature for
     /// each later one and changes only what is given for it: the shear modulus and the coupled yield stress stay the first
-    /// one's (DB-TD-ST, U 0.3 to 0.21 and Fy 35153 to 30000). An empty list turns the option off, with the first block kept:
-    /// SAP2000's own save of that has not been seen.</summary>
-    public void SetMaterialTemperatures(string name, IReadOnlyList<(double Temperature, IReadOnlyDictionary<string, string> Values)> temperatures)
+    /// one's (DB-TD-ST, U 0.3 to 0.21 and Fy 35153 to 30000). An empty list turns the option off, as SAP2000's tables do
+    /// (NPQ10 T1, 2026-12-31, the four kinds): given one set of values, that is the only block left; given none, every block stays in the file, unused.</summary>
+    /// <param name="plain">The one set of values the material has once it is plain.</param>
+    public void SetMaterialTemperatures(string name, IReadOnlyList<(double Temperature, IReadOnlyDictionary<string, string> Values)> temperatures, IReadOnlyDictionary<string, string>? plain = null)
     {
         Unlocked();
         var m = List("Materials").FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no material {name}.");
@@ -38,6 +39,16 @@ public sealed partial class SdbEdits
 
         int start = m.Items!.IndexOf(first), end = m.Items.IndexOf(more);
         if (m.Items[start - 1].Kind != Kind.Int32) throw NoTemplate("a material's count of temperatures");
+        if (temperatures.Count == 0)
+        {
+            m.Field("TempDepend")!.Number = 0;
+            if (plain is null) return;
+            more.Items = [];
+            m.Items[start - 1].Number = 1;
+            (first.Rows, first.Columns) = (1, 1);
+            Fill(m, first.Items![0], plain);
+            return;
+        }
         var blocks = new List<Value>();
         for (var i = 1; i < temperatures.Count; i++)
         {
@@ -46,19 +57,23 @@ public sealed partial class SdbEdits
             blocks.Add(new Value { Kind = Kind.Group, Items = [mt, .. m.Items[(start + 1)..end].Select(Clone)] });
         }
         more.Items = blocks;
-        var count = Math.Max(1, temperatures.Count);
+        var count = temperatures.Count;
         m.Items[start - 1].Number = count;
         (first.Rows, first.Columns) = (1, count);
-        m.Field("TempDepend")!.Number = temperatures.Count > 0 ? 1 : 0;
-        if (temperatures.Count == 0) return;
+        m.Field("TempDepend")!.Number = 1;
 
         for (var i = 0; i < temperatures.Count; i++)
         {
             var (temperature, values) = temperatures[i];
             var block = i == 0 ? m : blocks[i - 1];
             var mt = i == 0 ? first.Items![0] : block.Field("MT")!;
-            double? Given(string word) => values.TryGetValue(word, out var t) && t.Length > 0 ? double.Parse(t, CultureInfo.InvariantCulture) : null;
             SetDouble(mt.Field("Temperature")!, temperature);
+            Fill(block, mt, values);
+        }
+
+        void Fill(Value block, Value mt, IReadOnlyDictionary<string, string> values)
+        {
+            double? Given(string word) => values.TryGetValue(word, out var t) && t.Length > 0 ? double.Parse(t, CultureInfo.InvariantCulture) : null;
             if (Given("UnitWeight") is { } weight)
             {
                 SetDouble(mt.Field("UnitWeight")!, weight);

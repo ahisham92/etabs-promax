@@ -304,17 +304,27 @@ public sealed partial class SdbEdits
     {
         if (noDrop) return WithoutDrop(ForFrame(given, record, frame, had, false));
         // Every direction is made the same way (NL4b, 2026-12-23: P, V2, V3, T and M2 with values given).
+        // A curvature of its own is one over the hinge's length too: 0.0123 on 0.25 m is a rotation of 0.003075 (NPQ10C H6, 2026-12-31).
+        if (given.Curvature && !given.YieldDispl)
+        {
+            var over = given.Relative ? given.Length * record.Items![FLength].Double : given.Length;
+            given = given with { Curvature = false, Relative = false, Length = 1, DisplSF = given.DisplSF * over, NegDisplSF = given.NegDisplSF * over };
+        }
         if (!given.YieldForce && !given.YieldDispl) return given;
-        if (had is { } h && h.Property.YieldForce == given.YieldForce && h.Property.YieldDispl == given.YieldDispl && h.Property.Curvature == given.Curvature)
+        if (had is { } h && h.Property.YieldForce == given.YieldForce && h.Property.YieldDispl == given.YieldDispl && h.Property.Curvature == given.Curvature
+            && !(given.Curvature && given.YieldDispl))
             return given with { YieldForce = false, YieldDispl = false, ForceSF = given.YieldForce ? h.Generated.ForceSF : given.ForceSF, NegForceSF = given.YieldForce ? h.Generated.NegForceSF : given.NegForceSF,
                 DisplSF = given.YieldDispl ? h.Generated.DisplSF : given.DisplSF, NegDisplSF = given.YieldDispl ? h.Generated.NegDisplSF : given.NegDisplSF };
         var (force, negative, displ, negativeDispl) = YieldIn(given.Direction, SteelOf(record, frame), frame);
         if (given.Curvature && given.YieldDispl)
         {
-            NotProven($"the yield curvature of the hinge on frame {frame}, the yield moment over E I");
+            // The yield curvature M / (E I) over the hinge's length: the hinge SAP2000 26.3 generates is one of rotation,
+            // of length 1 (0.1 m long on frames of 3 and 5 m: NPQ8 H3b; 0.25 m and 0.08 of the frame: NPQ10C H6, 2026-12-31).
             var y = SteelOf(record, frame);
-            (displ, negativeDispl) = (given.Direction == 5 ? y.Curvature2 : y.Curvature3, null);
+            var length = given.Relative ? given.Length * y.Length : given.Length;
+            (displ, negativeDispl) = ((given.Direction == 5 ? y.Curvature2 : y.Curvature3) * length, null);
         }
+        if (given.Curvature && given.YieldDispl) given = given with { Curvature = false, Relative = false, Length = 1 };
         return given with { YieldForce = false, YieldDispl = false, ForceSF = given.YieldForce ? force : given.ForceSF, NegForceSF = given.YieldForce ? negative : given.NegForceSF,
             DisplSF = given.YieldDispl ? displ : given.DisplSF, NegDisplSF = given.YieldDispl ? negativeDispl : given.NegDisplSF };
     }
@@ -349,7 +359,7 @@ public sealed partial class SdbEdits
             throw Refused($"\"no load drop\" changed on frame {frame}, whose hinge {property.Field("Name")?.Text} is not of a kind SAP2000 was seen to save");
         if (made.Type is 13 or 14)
         {
-            if (made.Type == 13) { made.Concrete[concreteLoss] = noDrop ? (byte)0 : from.Concrete[concreteLoss]; NotProven($"\"no load drop\" changed on frame {frame} with the parametric concrete hinge {property.Field("Name")?.Text}"); }
+            if (made.Type == 13) { made.Concrete[concreteLoss] = noDrop ? (byte)0 : from.Concrete[concreteLoss]; }
             else HingeBody.Put(made.Steel, steelLoss, noDrop ? 0 : HingeBody.Int(from.Steel, steelLoss));
         }
         else
@@ -370,7 +380,7 @@ public sealed partial class SdbEdits
             {
                 var angle = asks.Angles[c % asks.Angles.Count] % 180;
                 var at = has.Angles.IndexOf(angle);
-                if (at < 0 && (at = has.Angles.IndexOf(180 - angle)) >= 0) NotProven($"\"no load drop\" taken off frame {frame} with hinge {property.Field("Name")?.Text}, for its angle {180 - angle}");
+                if (at < 0) at = has.Angles.IndexOf(180 - angle); // SAP2000 does the same for an angle of 40 (NPQ8 D2, 2026-12-31)
                 if (at >= 0) return c / asks.Angles.Count * has.Angles.Count + at;
             }
             throw Refused($"\"no load drop\" taken off frame {frame}: the curves of hinge {property.Field("Name")?.Text} are not those of the hinge generated for it");
@@ -389,7 +399,11 @@ public sealed partial class SdbEdits
         var sp = (int)f[FSection].Number;
         if (sp < 1 || sp > sections.Count) throw Refused($"a hinge on frame {frame}, which has no section");
         var section = sections[sp - 1];
-        if (section.Field("Shape")?.Number is not (>= 1 and <= 4 or >= 6 and <= 9)) NotProven($"a hinge on frame {frame} of section {section.Field("Name")?.Text}, a shape whose yield values no save shows");
+        // SAP2000 26.3 itself deletes a hinge with yield values from a General section ("Error in regenerating hinges", NPQ8 H4, 2026-12-31), and from a
+        // cold formed C (17) or Z (19) (NPQ10B H4).
+        if (section.Field("Shape")?.Number is 10 or 17 or 19) throw Refused($"a hinge with yield values on frame {frame} of the {(section.Field("Shape")!.Number == 10 ? "General" : "cold formed")} section {section.Field("Name")?.Text}, which SAP2000 itself deletes; give the hinge its own scale factors");
+        // A double channel (11) is as the rest (NPQ8 H4, 2026-12-31).
+        if (section.Field("Shape")?.Number is not (>= 1 and <= 4 or >= 6 and <= 9 or 11)) NotProven($"a hinge on frame {frame} of section {section.Field("Name")?.Text}, a shape whose yield values no save shows");
         var materials = List("Materials");
         var mp = (int)section.Field("Material")!.Number;
         if (mp < 1 || mp > materials.Count) throw NoTemplate("the section's material");
@@ -408,7 +422,7 @@ public sealed partial class SdbEdits
     {
         var sections = List("FrameSections"); var materials = List("Materials");
         return List("Frames")[place - 1].Items![FSection].Number is >= 1 and var s && s <= sections.Count && sections[(int)s - 1].Field("Material")?.Number is >= 1 and var m && m <= materials.Count
-            && materials[(int)m - 1].Field("Concrete")?.Items is not null;
+            && materials[(int)m - 1].Field("Type")!.Number == 2; // a steel's record can hold the concrete part too (P12)
     }
 
     void PlaceUserHinge(Value assign, Value generated, int property, int place, HingeAt at, bool yield)

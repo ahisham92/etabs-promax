@@ -257,7 +257,7 @@ static class EtabsFileMenuTests
                 "[\"MODEL DEFINITION\", new Map(groups.map(g => [g, new Map()]))], [\"DESIGN DATA\", new Map([[\"Design Definition Data\", new Map()]])]",
                 // The Engine's tables go out through its own exports, with the rows the form keeps.
                 "submit(d, \"export_tables_excel\", {...args, name: x.name, folder: x.folder, format: \"model\"}, said)", "submit(d, \"export_tables_file\", {...args, path, format: xml ? \"xml\" : \"text\"}, said)",
-                "args.load_patterns = ", "args.objects = [...engineSelected(), ...selJ]", "The Engine cannot write an Access database",
+                "args.load_patterns = ", "args.objects = [...engineSelected(), ...selJ]", "submit(d, \"export_tables_file\", {...args, path, format: \"access\"}, said)",
                 "case \"xlsxOut\": return etnOn() ? etfChooseTables(\"excel\") : hmTablesOut();", "case \"mdb\": return etfChooseTables(\"access\");", "async function etfExportTables(format) { return etfChooseTables(format === \"xml\" ? \"xml\" : \"text\"); }",
                 // Select Load Patterns (picture 73): Select, the list, OK, Cancel, Clear All.
                 "<fieldset><legend>Select</legend><select id=\"slL\" multiple", "<button id=\"slOK\">OK</button><button id=\"slCa\">Cancel</button><span></span><button id=\"slClr\">Clear All</button>" })

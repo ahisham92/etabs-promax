@@ -88,8 +88,9 @@ public static partial class SdbSave
         var foundations = target.DefinitionTables?.GetValueOrDefault(SapFoundations.PropertyTable);
         if (foundations is not null) codes.AddRange(FoundationSteps(SapFoundations.Properties(opened), foundations,
             was.GetValueOrDefault("MATERIAL PROPERTIES 01 - GENERAL") is { Count: > 1 } mats ? mats[1].GetValueOrDefault("Material") : null));
+        codes.AddRange(AssemblySteps(SapFoundationAssemblies.Of(opened), SapFoundationAssemblies.Of(target)));
         return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes, shapes, foundations,
-            target.LoadPatterns.Where(p => p.Auto is not null).Select(p => p.Name).ToHashSet(StringComparer.Ordinal), relabels);
+            target.LoadPatterns.Where(p => p.Auto is not null).Select(p => p.Name).ToHashSet(StringComparer.Ordinal), relabels, SapFoundationAssemblies.Of(target));
     }
 
     /// <summary>The joints, frames, areas and solids given new names (Edit > Change Labels), as the first steps of the save, and the file's
@@ -136,6 +137,36 @@ public static partial class SdbSave
         }
         return steps;
     }
+
+    /// <summary>Define > Foundation Assemblies: the footings drawn, compared with the file's records as the properties are. One with the same
+    /// objects and another name was renamed; one gone was unlinked, or went with its objects; a new one was drawn.</summary>
+    internal static List<(string What, Action<SdbEdits>? Step, string? Refusal)> AssemblySteps(List<Dictionary<string, string>> file, List<Dictionary<string, string>> engine)
+    {
+        var steps = new List<(string, Action<SdbEdits>?, string?)>();
+        var left = engine.ToList();
+        foreach (var had in file)
+        {
+            var name = had["Name"];
+            if (left.Find(r => r["Name"] == name && SameAssembly(had, r)) is { } same) { left.Remove(same); continue; }
+            if (left.Find(r => !file.Exists(f => f["Name"] == r["Name"]) && SameAssembly(had, r)) is { } renamed)
+            {
+                left.Remove(renamed);
+                var to = renamed["Name"];
+                steps.Add(($"rename foundation assembly {name} to {to}", e => e.RenameFoundation(name, to), null));
+            }
+            else steps.Add(($"foundation assembly {name} unlinked", e => e.UnlinkFoundation(name), null));
+        }
+        foreach (var r in left)
+        {
+            var row = new Dictionary<string, string>(r, StringComparer.Ordinal);
+            steps.Add(($"add foundation assembly {row["Name"]} ({row["Property"]})", e => e.AddFoundationAssembly(row), null));
+        }
+        return steps;
+    }
+
+    /// <summary>The same property, angle and shells: joints and frames may have been given other names, or one of them deleted.</summary>
+    static bool SameAssembly(Dictionary<string, string> a, Dictionary<string, string> b) =>
+        a.GetValueOrDefault("Property") == b.GetValueOrDefault("Property") && Value(a.GetValueOrDefault("Rotation") ?? "0") == Value(b.GetValueOrDefault("Rotation") ?? "0") && a.GetValueOrDefault("Areas") == b.GetValueOrDefault("Areas") && a.GetValueOrDefault("Links") == b.GetValueOrDefault("Links");
 
     /// <summary>A case whose monitored joint is deleted watches none: the delete itself takes it out of the case (13-new, 2026-12-31), so it is no edit of its own.</summary>
     static void NoGoneMonitors(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
@@ -480,11 +511,14 @@ public static partial class SdbSave
     public static Result Save(string source, Dictionary<string, List<Dictionary<string, string>>> now, string output)
     {
         var file = ProgramFile.Read(source);
-        return Save(file, Path.GetFileNameWithoutExtension(source), CsiTableText.Parse(SdbModel.S2k(file).Text), now, output);
+        var was = CsiTableText.Parse(SdbModel.S2k(file).Text);
+        // An area of more than four corners stands on several rows in SAP2000's text: one row here, on both sides.
+        foreach (var t in new[] { was, now }) if (t.TryGetValue("CONNECTIVITY - AREA", out var areas)) t["CONNECTIVITY - AREA"] = S2kReader.WholeAreas(areas);
+        return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output);
     }
 
     static Result Save(ProgramFile file, string title, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string output,
-        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null, byte[]? shapes = null, List<Dictionary<string, string>>? foundations = null, IReadOnlySet<string>? coded = null, List<(string What, Action<SdbEdits> Step)>? relabels = null)
+        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null, byte[]? shapes = null, List<Dictionary<string, string>>? foundations = null, IReadOnlySet<string>? coded = null, List<(string What, Action<SdbEdits> Step)>? relabels = null, List<Dictionary<string, string>>? assemblies = null)
     {
         var refused = new List<string>();
         var edits = new List<string>();
@@ -623,6 +657,12 @@ public static partial class SdbSave
                 if (got.Find(g => g.GetValueOrDefault("Name") == r.GetValueOrDefault("Name")) is not { } g || !SdbEdits.SameFoundation(g, r)) differ.Add($"foundation property {r.GetValueOrDefault("Name")} is not the Engine's");
             foreach (var g in got)
                 if (!foundations.Exists(r => r.GetValueOrDefault("Name") == g.GetValueOrDefault("Name"))) differ.Add($"foundation property {g.GetValueOrDefault("Name")} is still in the file");
+        }
+        if (assemblies is not null)
+        {
+            var got = SapFoundationAssemblies.Of(back);
+            foreach (var r in assemblies) if (!got.Exists(g => g["Name"] == r["Name"] && g["Property"] == r["Property"])) differ.Add($"foundation assembly {r["Name"]} is not the Engine's");
+            foreach (var g in got) if (!assemblies.Exists(r => r["Name"] == g["Name"])) differ.Add($"foundation assembly {g["Name"]} is still in the file");
         }
         differ.AddRange(SapPlaces.Lost(placed, placedBack));
         differ.AddRange(SapRecords.Lost(records, recordsBack));
@@ -1366,7 +1406,7 @@ public static partial class SdbSave
         foreach (var (t, keep) in new[] { ("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE", new[] { "Frame", "HgeDistrTyp" }),
             ("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", new[] { "Frame", "HgeDistrTyp", "AssignProp", "SaveFibResp", "DistType", "RelDist", "DistFromEnd", "LenOWType" }) })
             if (engine.TryGetValue(t, out var hr))
-                engine[t] = hr.Select(HingePlaceAsExported).Select(r => S(r, "HgeDistrTyp") != "User Defined" ? r : r.Where(kv => keep.Contains(kv.Key, StringComparer.OrdinalIgnoreCase)
+                engine[t] = hr.Select(r => t == SdbHingeSpread.Table ? r : HingePlaceAsExported(r)).Select(r => S(r, "HgeDistrTyp") != "User Defined" ? r : r.Where(kv => keep.Contains(kv.Key, StringComparer.OrdinalIgnoreCase)
                     || !(kv.Value is "" or "0" or "No" || kv.Key is "GenHinge" or "ActualRDist" or "ActualDist")).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
         // A frame of no hinges with SAP2000's default distribution has no row (P19e: only another length is exported).
         if (engine.TryGetValue(SdbHingeSpread.Table, out var spread))
@@ -1670,6 +1710,8 @@ public static partial class SdbSave
                     if (rows.Exists(r => Value(S(r, item.Name)) is { Length: > 0 } v && v != "0" && !v.StartsWith("Prog", StringComparison.OrdinalIgnoreCase))) fields.Add(item.Name);
             // A file whose items have no note has no Notes column: the first one typed was dropped here (single changes test on Model-B, 2026-12-23).
             if (fields is not null && WithNotes.Any(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase)) && rows.Exists(r => S(r, "Notes").Length > 0)) fields.Add("Notes");
+            // The same for a combination's notes, and for the ones SAP2000 writes on a code combination (R1-auto.sdb, 2026-12-31).
+            if (fields is not null && table.Equals("COMBINATION DEFINITIONS", StringComparison.OrdinalIgnoreCase) && rows.Exists(r => S(r, "Notes").Length > 0)) fields.Add("Notes");
             // A seismic code's row has a field only when its options use it (S04's S1 beside S03's row without one).
             if (fields is not null && (table.StartsWith("AUTO SEISMIC - ", StringComparison.OrdinalIgnoreCase) || table.StartsWith("AUTO WIND - ", StringComparison.OrdinalIgnoreCase))) fields.UnionWith(rows.SelectMany(r => r.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key)));
             if (fields is not null && SapFunctionRecords.Of(table) is not null) fields.UnionWith(rows.SelectMany(r => r.Keys));
@@ -1682,7 +1724,10 @@ public static partial class SdbSave
             if (table.ToUpperInvariant() is "FRAME INSERTION POINT ASSIGNMENTS" or "FRAME OFFSET ALONG LENGTH ASSIGNMENTS") fields = null;
             // Force limits, the loads of cables and tendons and a frame's hinges are already as SAP2000 exports them, with the fields their choices use:
             // a file with no tension limit on any tendon has no Tension column (TQ2D).
-            if (fields is not null && (OwnColumns(table) || table.Equals("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", StringComparison.OrdinalIgnoreCase))) fields = null;
+            // An automatic hinge too: one with a typed ratio on a model whose other hinge has none was refused, its ratio dropped here (NPQ8 A1, 2026-12-31).
+            if (fields is not null && (OwnColumns(table) || table.Equals("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", StringComparison.OrdinalIgnoreCase)
+                || SdbAutoHinge.Tables.Contains(table, StringComparer.OrdinalIgnoreCase))) fields = null;
+            if (fields is not null && table.Equals(SdbHingeSpread.Table, StringComparison.OrdinalIgnoreCase)) fields.UnionWith(rows.Where(r => S(r, "HgeDistrTyp") != "User Defined").SelectMany(r => r.Keys));
             // A cable's added weight, projected load and geometry switches are not in an export whose cables have none: kept
             // when set, so a cable given one is refused by name rather than written without it (every-option test 2026-12-15).
             var used = table.Equals("CABLE SHAPE DATA", StringComparison.OrdinalIgnoreCase) ? new[] { "AddedWt", "ProjLoad", "UseDefGeom", "UseFrames" } : [];
@@ -1908,6 +1953,18 @@ public static partial class SdbSave
                     foreach (var (k, v) in own) if (Value(v) is "0" or "NO" || v.StartsWith("Program", StringComparison.OrdinalIgnoreCase)) r.TryAdd(k, v);
             rows.RemoveAll(r => KeyOf(r) is { } k && k is "Frame" or "Area" && !known.Contains(k + "=" + r[k]) && !saved.Contains(k + "=" + r[k])
                 && r.Where(kv => kv.Key != k).All(kv => Value(kv.Value) is "0" || kv.Value.StartsWith("Program", StringComparison.OrdinalIgnoreCase)));
+        }
+        // A system a reference line stands in has a line at 0 without a name on each axis it had none on, as SAP2000 gives it (CK3-ref-none, 2026-12-31).
+        foreach (var system in (o.GetValueOrDefault("GENERAL REFERENCE LINE 01 - GENERAL") ?? []).Select(r => S(r, "CoordSys")).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            List<Dictionary<string, string>> Of(Dictionary<string, List<Dictionary<string, string>>> t) => (t.GetValueOrDefault("GRID LINES") ?? []).Where(r => S(r, "CoordSys").Equals(system, StringComparison.OrdinalIgnoreCase)).ToList();
+            var (mine, filled) = (Of(o), Of(back));
+            var unnamed = filled.Where(r => S(r, "GridID").Length == 0 && Value(S(r, "XRYZCoord") + S(r, "TAngle")) == "0" && !mine.Exists(m => S(m, "AxisDir") == S(r, "AxisDir"))).ToList();
+            if (unnamed.Count == 0) continue;
+            if (!o.TryGetValue("GRID LINES", out var lines)) o["GRID LINES"] = lines = [];
+            lines.AddRange(unnamed.Select(r => new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase)));
+            // The bubble size and whether all lines are shown stand on the system's first line.
+            foreach (var r in mine) foreach (var k in new[] { "BubbleSize", "AllVisible" }) if (S(r, k).Length > 0 && !filled.Exists(f => S(f, k).Length > 0 && S(f, "AxisDir") == S(r, "AxisDir"))) r.Remove(k);
         }
         // A new response spectrum case's entry in the first design limit state (SdbEdits.AddResponseSpectrumCase: 0 and 2,
         // as P16a and P17a CPM-RSM hold it) shows in SAP2000's export as a row of that limit state (P17a: Steel Strength
@@ -2569,6 +2626,7 @@ public static partial class SdbSave
             owned.Add(("SolidProp", name));
             DoSection($"{(old is null ? "add" : "set")} solid property {name} of {material}", e => e.SetSolidProperty(name, material, c, angles, modes));
         }
+        var goneSoils = SoilProfiles(was, now, Handled, name => owned.Add(("SoilProName", name)), (what, e) => DoSection(what, e), No);
         var wasSolids = ByKey(was, "CONNECTIVITY - SOLID", "Solid");
         var nowSolids = ByKey(now, "CONNECTIVITY - SOLID", "Solid");
         var wasSolidAssigns = ByKey(was, "SOLID PROPERTY ASSIGNMENTS", "Solid");
@@ -2818,7 +2876,8 @@ public static partial class SdbSave
                 var same = string.Join("\n", old.Select(Row)) == string.Join("\n", rows.Select(Row))
                     || kept.Count < old.Count && kept.Count == rows.Count && Entries(kept) == Entries(rows) && Head(old) == Head(rows);
                 static string Head(List<Dictionary<string, string>> rs) => S(rs.FirstOrDefault(r => S(r, "ComboType") != "") ?? [], "ComboType") is { Length: > 0 } t ? t : "Linear Add";
-                if (same) continue;
+                // Rows are compared without their notes, so a combination's note changed alone was left out without a word (2026-12-31).
+                if (same && (kept.Count < old.Count || S(old[0], "Notes") == S(rows[0], "Notes"))) continue;
                 // A combination given new cases or combinations (the first row's options unchanged): a linear one's is Convert Combos to Nonlinear
                 // Cases when its one entry is a new nonlinear static case at 1 (sap-kind-cd N02, N03), else its new list.
                 var entriesNow = rows.Select(r => (S(r, "CaseName"), D(r, "ScaleFactor"))).ToList();
@@ -2858,6 +2917,7 @@ public static partial class SdbSave
             {
                 e.AddCombination(name, number, entries);
                 foreach (var (field, value) in given) e.SetCombinationOption(name, field, value);
+                if (given.Exists(g => g.Field == "AutoDesign")) e.SetCombinationMade(name);
             });
         }
         foreach (var name in wasCombos.Keys.Where(n => !nowCombos.ContainsKey(n))) Delete($"delete combination {name}", e => e.DeleteCombination(name));
@@ -3917,7 +3977,7 @@ public static partial class SdbSave
                 var old = wasVehicles.Contains(vn);
                 if (!old) newVehicles.Add(vn);
                 if (!SdbEdits.KeptAsStandard(type, scale)) { No($"vehicle {vn}: {type} at scale {N(scale)} (not one of SAP2000's vehicles the Engine knows the loads of)"); continue; }
-                Do($"{(old ? "change" : "add")} vehicle {vn} ({type})", e => { if (old) e.MakeStandardVehicle(vn); else e.AddStandardVehicle(vn, type, scale); });
+                Do($"{(old ? "change" : "add")} vehicle {vn} ({type})", e => { if (type != "HL-93K") e.SetOwnVehicle(vn, type, scale); else if (old) e.MakeStandardVehicle(vn); else e.AddStandardVehicle(vn, type, scale); });
             }
             // General vehicles by their loads (S02 of 2026-12-22, P2).
             {
@@ -4099,9 +4159,12 @@ public static partial class SdbSave
             else Change("MATERIAL PROPERTIES 01 - GENERAL", plain, r, $"material {name}");
             var temps = Yes(r, "TempDepend") ? AtTemperatures(name) : [];
             if (Yes(r, "TempDepend") && temps.Count == 0) { No($"material {name}, temperature dependent with no temperatures"); continue; }
-            DoMaterial(temps.Count == 0 ? $"material {name}: not temperature dependent" : $"material {name} at {string.Join(", ", temps.Select(t => N(t.Temperature)))} degrees", e => e.SetMaterialTemperatures(name, temps));
+            // Made plain, it has the one set of values the Engine gives it.
+            var own = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var x in both[1].Where(x => x.Table.StartsWith("MATERIAL PROPERTIES 02", StringComparison.OrdinalIgnoreCase) || x.Table.StartsWith("MATERIAL PROPERTIES 03", StringComparison.OrdinalIgnoreCase)))
+                foreach (var (k, v) in x.Row) own.TryAdd(k, v);
+            DoMaterial(temps.Count == 0 ? $"material {name}: not temperature dependent" : $"material {name} at {string.Join(", ", temps.Select(t => N(t.Temperature)))} degrees", e => e.SetMaterialTemperatures(name, temps, own));
         }
-        foreach (var name in wasMaterials.Keys.Where(n => !ByKey(now, "MATERIAL PROPERTIES 01 - GENERAL", "Material").ContainsKey(n))) { owned.Add(("Material", name)); Delete($"delete material {name}", e => e.DeleteMaterial(name)); }
 
         // Load cases: a new modal case, other loads in a linear static case, a deleted case.
         var wasCases = ByKey(was, "LOAD CASE DEFINITIONS", "Case");
@@ -4134,6 +4197,9 @@ public static partial class SdbSave
         // History, response spectrum and buckling cases, new or changed (SdbSave.CaseSettings.cs).
         CaseRows(was, now, Handled, name => owned.Add(("Case", name)), Do, No);
         foreach (var name in wasCases.Keys.Where(n => !nowCases.ContainsKey(n))) { owned.Add(("Case", name)); owned.Add(("LCName", name)); Delete($"delete load case {name}", e => e.DeleteLoadCase(name)); }
+        // A soil profile goes after the cases that stand on it, and a material after the profiles of it.
+        foreach (var name in goneSoils) Delete($"delete soil profile {name}", e => e.DeleteSoilProfile(name));
+        foreach (var name in wasMaterials.Keys.Where(n => !ByKey(now, "MATERIAL PROPERTIES 01 - GENERAL", "Material").ContainsKey(n))) { owned.Add(("Material", name)); Delete($"delete material {name}", e => e.DeleteMaterial(name)); }
         foreach (var name in deletedPatterns) Delete($"delete load pattern {name}", e => e.DeleteLoadPattern(name));
         // A new linear static case with its own loads (not the case a new pattern brings): SdbEdits.AddStaticCase.
         var newPatterns = addedPatterns.ToHashSet(StringComparer.Ordinal);
@@ -4908,6 +4974,9 @@ public static partial class SdbSave
         {
             var (gone, added) = Diff(T(was, t), T(now, t));
             foreach (var r in gone.Concat(added)) if (Owned(r)) Handled(t, r);
+            // A new frame meshed another way than SAP2000's new ones, or a new section with a notional size of its own, is given it once it is in the
+            // file: a footing drawn has four such frames of a new section, and could not be saved (2026-12-31).
+            if (t.ToUpperInvariant() is "FRAME AUTO MESH ASSIGNMENTS" or "FRAME SECTION PROPERTIES 13 - TIME DEPENDENT" && added.Where(Owned).ToList() is { Count: > 0 } own) plan.Add(($"what is new in {t.ToLowerInvariant()}", e => e.GiveRows(t, own)));
         }
         // Steel, concrete, aluminum and cold formed design overwrites changed: a row left to the program altogether says nothing, so each frame's is set by its own step.
         foreach (var overwrites in was.Keys.Union(now.Keys, StringComparer.OrdinalIgnoreCase).Where(k => k.StartsWith("OVERWRITES - ", StringComparison.OrdinalIgnoreCase)).ToList())

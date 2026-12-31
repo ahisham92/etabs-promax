@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using CsiProMax.E2k;
 
 namespace CsiProMax.Model;
@@ -17,14 +18,15 @@ public static class PanelsKept
     /// <summary>How a line of the .e2k that holds one starts, after its $.</summary>
     public const string Mark = "CSI ProMax ";
 
-    sealed record Kept(string Kind, string Name, string Story, double[][] Points);
+    /// <param name="Layer">A support line's layer when it is not A.</param>
+    sealed record Kept(string Kind, string Name, string Story, double[][] Points, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Layer = null);
 
     static IEnumerable<(PanelObjects.Kind Kind, PanelObjects.Item Item)> Of(StructuralModel m) =>
         PanelObjects.Kinds.Where(k => k.Plan).SelectMany(k => PanelObjects.All(m, k).Select(o => (k, o)));
 
-    /// <summary>The lines for the .e2k, just before its end: "$ CSI ProMax slab_panel "SP1" "Story1" X Y X Y ...".</summary>
+    /// <summary>The lines for the .e2k, just before its end: "$ CSI ProMax slab_panel "SP1" "Story1" X Y X Y ...", with a support line's "LAYER B" last when it is not on A.</summary>
     public static IEnumerable<string> Lines(StructuralModel m) => Of(m).Select(x =>
-        $"$ {Mark}{x.Kind.Key} {E2kText.Quote(x.Item.Name)} {E2kText.Quote(x.Item.Story)} " + string.Join(" ", x.Item.Points.SelectMany(p => new[] { E2kText.Number(p[0]), E2kText.Number(p[1]) })));
+        $"$ {Mark}{x.Kind.Key} {E2kText.Quote(x.Item.Name)} {E2kText.Quote(x.Item.Story)} " + string.Join(" ", x.Item.Points.SelectMany(p => new[] { E2kText.Number(p[0]), E2kText.Number(p[1]) })) + (x.Item.Layer == "A" ? "" : $" LAYER {x.Item.Layer}"));
 
     /// <summary>ETABS's own sections of them (ULT4, 2026-12-30): name, story and plan points.</summary>
     static readonly (string Kind, string Heading, string Word)[] Sections = [("slab_panel", "SLAB PANEL CONNECTIVITIES", "SLABPANEL"), ("support_line", "SUPPORT LINE CONNECTIVITIES", "SUPPORTLINE")];
@@ -74,13 +76,15 @@ public static class PanelsKept
     {
         if (!line.StartsWith(Mark, StringComparison.Ordinal)) return false;
         var t = E2kText.Tokenize(line[Mark.Length..]);
+        string? layer = null;
+        if (t.Count > 2 && t[^2] == "LAYER") { layer = t[^1]; t = [.. t.Take(t.Count - 2)]; }
         if (t.Count < 5 || (t.Count - 3) % 2 != 0) return false;
         var numbers = new List<double>();
         foreach (var token in t.Skip(3)) if (E2kText.TryNumber(token, out var v)) numbers.Add(v); else return false;
-        return Put(m, new Kept(t[0], E2kText.Unquote(t[1]), E2kText.Unquote(t[2]), numbers.Chunk(2).ToArray()));
+        return Put(m, new Kept(t[0], E2kText.Unquote(t[1]), E2kText.Unquote(t[2]), numbers.Chunk(2).ToArray(), layer));
     }
 
-    /// <summary>A working plane (Draw > Working Planes) in the same file: no save of ETABS shows a place for one.</summary>
+    /// <summary>A working plane (Draw > Working Planes) in the same file: for a program whose file has no place for one. ETABS's has (EdbWorkPlanes, 2026-12-31).</summary>
     const string WorkPlaneKind = "work_plane";
 
     static bool Put(StructuralModel m, Kept k)
@@ -93,7 +97,7 @@ public static class PanelsKept
             m.WorkPlanes.Add(new WorkPlane { Name = k.Name, Points = [.. k.Points] });
             return true;
         }
-        try { PanelObjects.Set(m, PanelObjects.Kinds.First(x => x.Plan && x.Key == k.Kind), k.Name, k.Story, k.Points, "", 0); return true; }
+        try { PanelObjects.Set(m, PanelObjects.Kinds.First(x => x.Plan && x.Key == k.Kind), k.Name, k.Story, k.Points, "", 0, k.Layer); return true; }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return false; } // a story the model no longer has
     }
 
@@ -103,11 +107,11 @@ public static class PanelsKept
     /// <summary>The copy of the program's file without them, which the program surely opens.</summary>
     public static string CleanCopy(string path) => Path.Combine(Path.GetDirectoryName(path) ?? "", $"{Path.GetFileNameWithoutExtension(path)} (no slab panels){Path.GetExtension(path)}");
 
-    static string Json(StructuralModel m, bool inFile) => JsonSerializer.Serialize((inFile ? [] : Of(m)).Select(x => new Kept(x.Kind.Key, x.Item.Name, x.Item.Story, x.Item.Points.Select(p => new[] { p[0], p[1] }).ToArray()))
-        .Concat((m.WorkPlanes ?? []).Select(w => new Kept(WorkPlaneKind, w.Name, "", [.. w.Points]))));
+    static string Json(StructuralModel m, bool inFile) => JsonSerializer.Serialize((inFile ? [] : Of(m)).Select(x => new Kept(x.Kind.Key, x.Item.Name, x.Item.Story, x.Item.Points.Select(p => new[] { p[0], p[1] }).ToArray(), x.Item.Layer == "A" ? null : x.Item.Layer))
+        .Concat((inFile ? [] : m.WorkPlanes ?? []).Select(w => new Kept(WorkPlaneKind, w.Name, "", [.. w.Points]))));
 
     /// <summary>True when the file beside the program's says something else than the model, both in the same units.</summary>
-    /// <param name="inFile">The program's own file keeps slab panels and support lines as the program does (ETABS), so only the working planes are kept beside it.</param>
+    /// <param name="inFile">The program's own file keeps slab panels and support lines, and the working planes, as the program does (ETABS), so nothing is kept beside it.</param>
     public static bool Changed(StructuralModel m, string path, bool inFile = false) => Json(m, inFile) != (File.Exists(FileFor(path)) ? File.ReadAllText(FileFor(path)) : "[]");
 
     /// <summary>Writes the file beside the program's, or takes it away when the model has none. The points are in the units of <paramref name="m"/>, the file's own.</summary>
@@ -124,7 +128,13 @@ public static class PanelsKept
         if (!File.Exists(FileFor(path))) return "";
         try
         {
-            var gone = (JsonSerializer.Deserialize<List<Kept>>(File.ReadAllText(FileFor(path))) ?? [])
+            var kept = JsonSerializer.Deserialize<List<Kept>>(File.ReadAllText(FileFor(path))) ?? [];
+            // SAFE's guessed record has no place for the layer: the program's file gives the line, this one its layer.
+            foreach (var row in m.Kept?.GetValueOrDefault(PanelObjects.Of("support_line").Kept) ?? [])
+                if (kept.Find(k => k.Kind == "support_line" && k.Name == row.GetValueOrDefault("Name"))?.Layer is { } on && !row.ContainsKey("Layer")) row["Layer"] = on;
+            // One an earlier version kept beside ETABS's file: the file's own of that name wins, another goes into it at the next save.
+            kept.RemoveAll(k => k.Kind == WorkPlaneKind && m.WorkPlanes?.Exists(w => w.Name == k.Name) == true);
+            var gone = kept
                 .Where(k => !(places?.Contains(k.Kind) == true && k.Kind != WorkPlaneKind && PanelObjects.All(m, PanelObjects.Of(k.Kind)).Exists(o => o.Name == k.Name))) // the program's own wins
                 .Where(k => !Put(m, k)).Select(k => k.Name).ToList();
             return gone.Count == 0 ? "" : $"Slab panels or support lines left out, as their story is not in the model any more: {string.Join(", ", gone)}.";
@@ -142,7 +152,7 @@ public static class PanelsKept
         var (file, beside) = (Path.GetFileName(path), Path.GetFileName(FileFor(path)));
         return (guessed.Length == 0 ? "" : $". In {file} as a guess: {guessed}. No save of the program shows how it keeps them, so it may refuse to open {file}: then open {Path.GetFileName(CleanCopy(path))}, the same model without them, saved beside it, and draw them there. The Engine keeps them in {beside} too, which must stay with the file")
             + (left.Length == 0 ? "" : $". Not in {file} itself: {left}. This file has no list for them, so the Engine keeps them beside it ({beside}, which must stay with it): draw them in the program before you rely on them there")
-            + (m.WorkPlanes is not { Count: > 0 } planes ? "" : $". Working plane{(planes.Count > 1 ? "s" : "")} {string.Join(", ", planes.Take(4).Select(w => w.Name))}{(planes.Count > 4 ? $" and {planes.Count - 4} more" : "")} kept beside {file} ({beside}, which must stay with it): no save of the program shows a place for one");
+            + (inFile || m.WorkPlanes is not { Count: > 0 } planes ? "" : $". Working plane{(planes.Count > 1 ? "s" : "")} {string.Join(", ", planes.Take(4).Select(w => w.Name))}{(planes.Count > 4 ? $" and {planes.Count - 4} more" : "")} kept beside {file} ({beside}, which must stay with it): no save of the program shows a place for one");
     }
 
     /// <summary>ETABS 23.2's own table of slab panels, one row a corner (field/table-keys). There is no table of support lines.</summary>

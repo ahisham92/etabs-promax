@@ -1,4 +1,7 @@
 using System.Globalization;
+using CsiProMax.Assistant;
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Assistant.Tools;
 using CsiProMax.CsiTables;
 using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
@@ -309,6 +312,16 @@ static class SdbDesignTests
             That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "CSA A23.3-19", "CSA-A233-19") && !CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "ACI 318-99", "Chinese 2010"), "a code by either name");
             That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.ToPut(tables, new HashSet<string> { "Steel" }).Select(i => i.Field).SequenceEqual(["PatLLF", "NSInteractionMethod"]), "a code set again: its preferences");
         });
+        // SAP2000 26.3 asked for the preferences of a code the model does not have lists 10 tables after the next analysis, and no result can be read (COD2, 2026-12-31).
+        yield return ("sdb design codes: a design table SAP2000 does not list now is never asked for, by the Run or the chat's tables", () =>
+        {
+            var api = new OneDesignTable();
+            var link = new SafeMemory(new CsiProMax.Assistant.Etabs.MemoryEtabs(), new object(), CsiProMax.Assistant.Etabs.CsiProgram.Sap2000) { Api = api };
+            That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.Rows(link, "Preferences - Steel Design - AISC-LRFD99").Count == 0 && api.DatabaseTables.Asked.Count == 0, "the Run asked for it");
+            That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.Rows(link, OneDesignTable.Has).Single()["THDesign"] == "Envelopes", "the one it has");
+            try { CsiProMax.Assistant.Etabs.EditableTables.Put(link, "Preferences - Steel Design - AISC-LRFD99", "", [], "test"); throw new Exception("it was sent"); }
+            catch (CsiProMax.Assistant.Etabs.EtabsException ex) { That(ex.Message.Contains("Set the design code first") && api.DatabaseTables.Asked.Count == 1, ex.Message); }
+        });
         // A row of them sent through the table damaged the model open in SAP2000 26.3 ("System memory preserve error for OptimizationD!", PC check 2026-12-30).
         yield return ("sdb design targets: never sent to SAP2000, by the Run, the chat's tables or the .s2k, and named", () =>
         {
@@ -356,6 +369,86 @@ static class SdbDesignTests
                 That(kind == 1 ? t.Field("Displacement")!.Double is > 0.01729 and < 0.0174 : t.Field("Period")!.Double == 0.73, "value of " + kind);
             }
         });
+        // Define Design Requests of concrete shell design (NPQ8's R1, SAP2000 26.3, 2026-12-31): its table's rows make one request each, and the notes, which that table has not,
+        // go into the file and never into a table SAP2000 reads.
+        yield return ("sdb design: a shell design request's rows are one request, and its notes stay out of SAP2000's table", () =>
+        {
+            const string table = "AREA DESIGN REQUESTS";
+            Dictionary<string, List<Dictionary<string, string>>> Made(string version) => new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["PROGRAM CONTROL"] = [new() { ["Version"] = version }], ["GROUPS 1 - DEFINITIONS"] = [new() { ["GroupName"] = "QG0" }, new() { ["GroupName"] = "QG1" }], ["COMBINATION DEFINITIONS"] = [new() { ["ComboName"] = "ULT" }],
+                [table] = [new() { ["Request"] = "QR2", ["Group"] = "QG1", ["LoadCombo"] = "ULT", ["Notes"] = "note one" }, new() { ["Request"] = "QR2", ["Group"] = "QG0", ["LoadCombo"] = "gone" }],
+            };
+            var t = Made("26.3.0");
+            That(SapKept.ForTheRun(t).Count == 0, "SAP2000 26's file has a place for them, so nothing goes through the table");
+            t = Made("24.0.0");
+            That(SapKept.ForTheRun(t).Count == 7, "an older file has no list for them: " + SapKept.ForTheRun(Made("24.0.0")).Count);
+            const string text = "TABLE:  \"AREA DESIGN REQUESTS\"\r\n   Request=QR2   Group=QG1   LoadCombo=ULT   Notes=\"note one\"\r\n \r\nTABLE:  \"X\"\r\n   A=1   Notes=kept\r\n";
+            That(CsiProMax.S2k.S2kWriter.ForProgram(text) == text.Replace("   Notes=\"note one\"", ""), "the notes in the program's table");
+        });
+        // CPM_SAP_REQUESTS = the folder of NPQ8's saves (R1-requests-0, -1 and -2, npq8-b.zip).
+        if (Environment.GetEnvironmentVariable("CPM_SAP_REQUESTS") is { Length: > 0 } requestFolder)
+            yield return ("sdb design requests: written as SAP2000 saved them, changed, renamed with their group and combination, and taken away (real files)", () =>
+            {
+                const string R = "AREA DESIGN REQUESTS";
+                string One(int n) => Path.Combine(requestFolder, $"R1-requests-{n}.sdb");
+                static string Text(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("; ", (t.GetValueOrDefault(R) ?? []).Select(r => string.Join(" ", r.Select(k => k.Key + "=" + k.Value))));
+                static string Whole(Value v) => v.Name == "Guid" ? "" : $"{v.Kind} {v.Number} {Convert.ToHexString(v.Bytes ?? [])} [{string.Join(",", (v.Items ?? []).Select(Whole))}]";
+                static string Records(string f) => Whole(ProgramModel.ReadOnly(ProgramFile.Read(File.ReadAllBytes(f))).Section(1).Field("ConcreteShellACI")!);
+                const string two = "Request=QR1 Group=QG0 LoadCombo=ULT; Request=QR2 Group=QG1 LoadCombo=ult 2; Request=QR2 Group=QG0 LoadCombo=SERV";
+                That(Text(Rows(One(0))) == "" && Text(Rows(One(1))) == "Request=QR1 Group=QG0 LoadCombo=ULT" && Text(Rows(One(2))) == two, "read: " + Text(Rows(One(2))));
+                var folder = Directory.CreateTempSubdirectory("cpm-requests").FullName;
+                try
+                {
+                    string At(string n) => Path.Combine(folder, n + ".sdb");
+                    void Save(string from, string to, Action<Dictionary<string, List<Dictionary<string, string>>>> change, string want)
+                    {
+                        var t = Rows(from); change(t);
+                        var saved = SdbSave.Save(from, t, At(to));
+                        That(saved.Written && Text(Rows(At(to))) == want && !File.Exists(SapKept.FileFor(At(to))), to + ": " + string.Join("; ", saved.Refused.Concat(saved.Edits)) + " | " + (saved.Written ? Text(Rows(At(to))) : ""));
+                    }
+                    Save(One(0), "one", t => t[R] = Rows(One(1))[R], "Request=QR1 Group=QG0 LoadCombo=ULT");
+                    That(Records(At("one")) == Records(One(1)), "not SAP2000's own record: " + Records(At("one")) + " / " + Records(One(1)));
+                    Save(One(0), "two", t => t[R] = Rows(One(2))[R], two);
+                    Save(At("two"), "notes", t => t[R][1]["Notes"] = "note one", two.Replace("ult 2;", "ult 2 Notes=note one;"));
+                    Save(At("notes"), "less", t => t[R].RemoveAll(r => r["Request"] == "QR1"), "Request=QR2 Group=QG1 LoadCombo=ult 2 Notes=note one; Request=QR2 Group=QG0 LoadCombo=SERV");
+                    Save(At("less"), "none", t => t.Remove(R), "");
+                    That(Records(At("none")) == Records(One(0)), "not as a file without any");
+                }
+                finally { Directory.Delete(folder, true); }
+            });
+        // CPM_SAP_AUTOCOMBOS = the folder of R1-note.sdb and R1-auto.sdb (r1-saves.zip): SAP2000 26.3 before and after a request's Create Automatic Design Load Combination Data.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_AUTOCOMBOS") is { Length: > 0 } autoFolder)
+            yield return ("sdb design requests: the automatic combination of a request is written as SAP2000 saved it (real files)", () =>
+            {
+                string note = Path.Combine(autoFolder, "R1-note.sdb"), auto = Path.Combine(autoFolder, "R1-auto.sdb"), made = Path.Combine(Path.GetTempPath(), "cpm-" + Guid.NewGuid().ToString("N") + ".sdb");
+                try
+                {
+                    var (t, want) = (Rows(note), Rows(auto));
+                    foreach (var table in new[] { "COMBINATION DEFINITIONS", "AREA DESIGN REQUESTS" }) t[table] = want[table];
+                    var saved = SdbSave.Save(note, t, made);
+                    That(saved.Written && !File.Exists(SapKept.FileFor(made)), string.Join("; ", saved.Refused.Concat(saved.Edits)));
+                    static string Whole(Value v, string at) => v.Name == "Guid" || v.Name == "GUID" ? "" : $"\n{at} {v.Kind} {v.Number} {Convert.ToHexString(v.Bytes ?? [])}{string.Concat((v.Items ?? []).Select((x, i) => Whole(x, at + "." + (x.Name ?? i.ToString()))))}";
+                    static string[] Lines(string f, string field) => Whole(ProgramModel.ReadOnly(ProgramFile.Read(File.ReadAllBytes(f))).Section(1).Field(field)!, field).Split('\n');
+                    void Same(string how) { foreach (var field in new[] { "Combinations", "ConcreteShellACI" })
+                    {
+                        var (a, b) = (Lines(made, field), Lines(auto, field));
+                        That(a.SequenceEqual(b), how + field + ": " + string.Join(" / ", a.Except(b).Take(8)) + " instead of " + string.Join(" / ", b.Except(a).Take(8)));
+                    } }
+                    Same("");
+                    // The same through the Engine's own form: define_combination and the request's rows.
+                    File.Copy(note, made, true);
+                    var engine = new OfflineEtabs();
+                    engine.Replace((ProgramModelOpen.ReadItself(made) ?? throw new Exception("not read")).Model, "");
+                    void Say(string tool, object o) => HandModel.Tools[tool].Invoke(System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(o)).RootElement, engine);
+                    Say("define_combination", new { name = "QR1_DCONS1", type = "Linear Add", notes = "Dead Only; Strength", auto = true, cases = new[] { new { @case = "DEAD", factor = 1.35 } } });
+                    Say("define_table_rows", new { table = "Area Design Requests", name = "QR1", rows = new[] { new { Request = "QR1", Group = "QG0", LoadCombo = "QR1_DCONS1", Notes = "note one" }, new { Request = "QR1", Group = "", LoadCombo = "ULT", Notes = "" } } });
+                    var said = engine.SaveIntoOpenedFile() ?? "";
+                    That(said.StartsWith("Saved", StringComparison.Ordinal), said);
+                    Same("by the form: ");
+                }
+                finally { File.Delete(made); }
+            });
         // SAP2000's Chinese 2010 concrete has one word for the column design procedure (its exports of 2026-12-31): shown as SAP2000 shows it, with nothing to keep or to send.
         yield return ("sdb design: a choice of one word is shown and neither kept nor sent", () =>
         {
@@ -593,7 +686,7 @@ static class SdbDesignTests
                     var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(file)!.Model);
                     void Call(string tool, object args)
                     {
-                        var r = new CsiProMax.Tools.ModelTool(CsiProMax.Assistant.Tools.HandModel.Tools[tool]).Execute(new CsiProMax.ETABS.EtabsApp(engine), new CsiProMax.Tools.ToolArgs(
+                        var r = new CsiProMax.Tools.ModelTool(HandModel.Tools[tool]).Execute(new CsiProMax.ETABS.EtabsApp(engine), new CsiProMax.Tools.ToolArgs(
                             System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, System.Text.Json.JsonElement>>(System.Text.Json.JsonSerializer.Serialize(args))!));
                         That(!r.IsError, tool + ": " + r.Text);
                     }
@@ -713,3 +806,23 @@ static class SdbDesignTests
         });
     }
 }
+
+    /// <summary>A SAP2000 with one design table, which remembers what it was asked for.</summary>
+    public sealed class OneDesignTable
+    {
+        public const string Has = "Preferences - Steel Design - AISC 360-16";
+        public TablesOf DatabaseTables { get; } = new();
+        public sealed class TablesOf
+        {
+            public List<string> Asked { get; } = [];
+            public int GetAvailableTables(ref int n, ref string[] keys, ref string[] names, ref int[] import) { (n, keys, names, import) = (1, [Has], [Has], [2]); return 0; }
+            public int CancelTableEditing() => 0;
+            public int GetTableForEditingArray(string key, string group, ref int version, ref string[] fields, ref int records, ref string[] data)
+            {
+                Asked.Add(key);
+                if (key != Has) return 1;
+                (fields, records, data) = (["THDesign"], 1, ["Envelopes"]);
+                return 0;
+            }
+        }
+    }

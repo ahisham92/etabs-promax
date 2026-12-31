@@ -352,7 +352,7 @@ public sealed partial class SdbEdits
         }
         foreach (var x in dofs.Where(x => x.Nonlinear && type == 16))
         {
-            if (x.Values[0] != 0) unproven.Add($"{LinkDirections[x.Dof]}'s Sumitomo product model");
+            // The four product models are SAP2000's own (NPQ8 S1, 2026-12-31).
             if (x.Values[6] != 1) unproven.Add($"{LinkDirections[x.Dof]}'s damping fluctuation coefficient other than 1");
         }
         foreach (var x in dofs.Where(x => x.Hysteresis == 6))

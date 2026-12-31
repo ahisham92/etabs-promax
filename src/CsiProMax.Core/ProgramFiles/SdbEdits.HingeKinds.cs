@@ -87,7 +87,7 @@ public sealed partial class SdbEdits
     static void Check(string name, HingeM3 h)
     {
         if (h.Force.Length != 9 || h.Displ.Length != 9 || h.Positive.Length != 3 || h.Negative.Length != 3) throw Refused($"hinge property {name} without its nine points and three acceptance values a side");
-        if (h.Curvature && h.Direction != 6) throw Refused($"hinge property {name} of {h.DofType} by curvature");
+        if (h.Curvature && h.Direction is not (5 or 6)) throw Refused($"hinge property {name} of {h.DofType} by curvature");
         if (h.Symmetric && (h.NegForceSF is not null || h.NegDisplSF is not null)) throw Refused($"symmetric hinge property {name} with other scale factors on its negative side");
         if (h.Symmetric && (Enumerable.Range(0, 4).Any(i => h.Force[i] != -h.Force[8 - i] || h.Displ[i] != -h.Displ[8 - i]) || Enumerable.Range(0, 3).Any(i => h.Negative[i] != -h.Positive[i])))
             throw Refused($"symmetric hinge property {name} whose negative side is not its positive side's");

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -41,8 +42,8 @@ public static class FileMenuTools
             """{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"length":{"type":"string"},"force":{"type":"string"},"temperature":{"type":"string","enum":["F","C"]}}}""",
             Ask.Always, ExportE2k, a => $"Export the model to {Path.GetFileName(a.Text("path"))}"),
         new("export_tables_file",
-            "Writes the model's database tables to a file at 'path', as ETABS's File > Export > ETABS Database Tables to Text (format text: each table as TABLE: \"name\" then one line of Field=Value pairs per row) or to XML (format xml); format s2k writes the same table text to an .s2k, as SAP2000's File > Export > SAP2000 .s2k Text File does; format sassi writes the structure as SAP2000's File > Export > SASSI House File does; format dxf draws the model as SAP2000's File > Export > AutoCAD .dxf File does ('layers': the DXF Export form's layer of each object type, NONE leaves the type out; 'selection': only those objects; 'view': a 2D view, drawn flat with its labels). 'tables' picks some by name (default every table with rows). " + RowOptions, // ETABS itself
-            """{"type":"object","required":["path","format"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["text","xml","s2k","sassi","dxf"]},"tables":{"type":"array","items":{"type":"string"}},"layers":{"type":"object","description":"dxf: Joint, Frame, Link, Area, Solid and Text to a layer name each (JOINTS, FRAMES, NLLINKS, SHELLS, SOLIDS, TEXT when not given).","additionalProperties":{"type":"string"}},"view":{"type":"object","description":"dxf: the 2D view exported: at (a point of its plane), right and up (its directions), near (how far from it an object may be), all in the units shown, and labels (the object types whose labels it shows).","properties":{"at":{"type":"array","items":{"type":"number"}},"right":{"type":"array","items":{"type":"number"}},"up":{"type":"array","items":{"type":"number"}},"near":{"type":"number"},"labels":{"type":"array","items":{"type":"string"}}}},""" + RowSchema + "}}",
+            "Writes the model's database tables to a file at 'path', as ETABS's File > Export > ETABS Database Tables to Text (format text: each table as TABLE: \"name\" then one line of Field=Value pairs per row) or to XML (format xml); format access writes them to a Microsoft Access database, an .accdb where the path ends so and an .mdb otherwise; format s2k writes the same table text to an .s2k, as SAP2000's File > Export > SAP2000 .s2k Text File does; format sassi writes the structure as SAP2000's File > Export > SASSI House File does; format dxf draws the model as SAP2000's File > Export > AutoCAD .dxf File does ('layers': the DXF Export form's layer of each object type, NONE leaves the type out; 'selection': only those objects; 'view': a 2D view, drawn flat with its labels). 'tables' picks some by name (default every table with rows). " + RowOptions, // ETABS itself
+            """{"type":"object","required":["path","format"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["text","xml","access","s2k","sassi","dxf"]},"tables":{"type":"array","items":{"type":"string"}},"layers":{"type":"object","description":"dxf: Joint, Frame, Link, Area, Solid and Text to a layer name each (JOINTS, FRAMES, NLLINKS, SHELLS, SOLIDS, TEXT when not given).","additionalProperties":{"type":"string"}},"view":{"type":"object","description":"dxf: the 2D view exported: at (a point of its plane), right and up (its directions), near (how far from it an object may be), all in the units shown, and labels (the object types whose labels it shows).","properties":{"at":{"type":"array","items":{"type":"number"}},"right":{"type":"array","items":{"type":"number"}},"up":{"type":"array","items":{"type":"number"}},"near":{"type":"number"},"labels":{"type":"array","items":{"type":"string"}}}},""" + RowSchema + "}}",
             Ask.Always, ExportTables, a => $"Export the model's tables to {Path.GetFileName(a.Text("path"))}"),
         new("write_export_file",
             "Writes a file the Engine's page made of the model (File > Export: .dxf, .igs, .stl, .obj, .ifc, .sdnf, .html; Options > Database: the table and field keys .xml and an edited format file .xml; File > Print Tables and Create Report: .rtf, .html, .txt) at 'path'. Only those file types. 'open' true opens an .rtf, .txt or .html once written.",
@@ -81,9 +82,9 @@ public static class FileMenuTools
     /// <summary>The Choose Tables form's options that pick rows (Load Patterns (Model Def.), Selection Only) and its
     /// Open File After Export, as export_tables_file and export_tables_excel take them.</summary>
     internal const string RowOptions =
-        "'load_patterns' keeps only the rows of those load patterns in the tables that are by load pattern (as the form's Load Patterns (Model Def.) pick); 'objects' (label@story, or a joint's label) keeps only the rows of those objects in the tables of objects (Selection Only), the definitions whole; 'selection' does the same for SAP2000, where a joint, a frame and an area can have one name: the names by object type (Joint, Frame, Cable, Tendon, Area, Solid, Link); 'open' opens the file after it is written (true, or \"word\" for Microsoft Word).";
+        "'own' true writes a SAP2000 model's tables as SAP2000 names them, which its File > Import reads. 'load_patterns' keeps only the rows of those load patterns in the tables that are by load pattern (as the form's Load Patterns (Model Def.) pick); 'objects' (label@story, or a joint's label) keeps only the rows of those objects in the tables of objects (Selection Only), the definitions whole; 'selection' does the same for SAP2000, where a joint, a frame and an area can have one name: the names by object type (Joint, Frame, Cable, Tendon, Area, Solid, Link); 'open' opens the file after it is written (true, or \"word\" for Microsoft Word).";
     internal const string RowSchema =
-        "\"load_patterns\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"selection\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"open\":{\"type\":[\"boolean\",\"string\"]}";
+        "\"own\":{\"type\":\"boolean\"},\"load_patterns\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"selection\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"open\":{\"type\":[\"boolean\",\"string\"]}";
 
     /// <summary>
     /// The rows the Choose Tables form keeps (Ahmed 2026-12-14, pictures 70-73): with 'load_patterns', a table by load
@@ -342,7 +343,9 @@ public static class FileMenuTools
     private static List<ModelTable> Tables(StructuralModel m, JsonElement a)
     {
         var picked = a.TryGetProperty("tables", out var t) && t.ValueKind == JsonValueKind.Array ? t.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList() : [];
-        var tables = ModelTables.Export(m, picked);
+        // SAP2000's own tables by its own names, which SAP2000's Import reads; the Engine's have ETABS's names (found 2026-12-31).
+        var own = a.Flag("own", false) && m.Target == "sap2000";
+        var tables = own ? TableTools.OwnTables(m).Where(x => picked.Count == 0 || picked.Contains(x.Name, StringComparer.OrdinalIgnoreCase)).ToList() : ModelTables.Export(m, picked);
         if (picked.Count == 0) tables = tables.Where(x => x.Rows.Count > 0).ToList();
         if (tables.Count == 0) throw new ToolInputException("No table was picked.");
         return tables;
@@ -364,9 +367,19 @@ public static class FileMenuTools
         var xml = a.Text("format").Equals("xml", StringComparison.OrdinalIgnoreCase);
         // s2k: SAP2000's File > Export > SAP2000 .s2k Text File writes the tables picked in the same CSI table text.
         var s2k = a.Text("format").Equals("s2k", StringComparison.OrdinalIgnoreCase);
-        var path = FilePath(a, xml ? ".xml" : s2k ? ".s2k" : ".txt");
+        // Access without Access on the PC (Ahmed 2026-12-31, "Find ways of these refuses"): JetFile writes the file itself.
+        var access = a.Text("format").Equals("access", StringComparison.OrdinalIgnoreCase);
+        var accdb = access && a.Text("path").Trim().Trim('"').EndsWith(".accdb", StringComparison.OrdinalIgnoreCase);
+        var path = FilePath(a, xml ? ".xml" : s2k ? ".s2k" : accdb ? ".accdb" : access ? ".mdb" : ".txt");
         var tables = Only(Tables(o.ForSave, a), a);
-        Write(path, p => File.WriteAllText(p, xml ? Xml(o.Model.Title, tables) : Text(Path.GetFileName(path), tables), new UTF8Encoding(false)));
+        if (access)
+        {
+            byte[] made;
+            // SAP2000's own .mdb is in the newer Access form too, whatever its name ends with (its export of 2026-12-31).
+            try { made = JetFile.Write(ToAccess(tables, o.Model.Target), accdb || o.Model.Target == "sap2000"); } catch (InvalidDataException x) { throw new ToolInputException(x.Message); }
+            Write(path, p => File.WriteAllBytes(p, made));
+        }
+        else Write(path, p => File.WriteAllText(p, xml ? Xml(o.Model.Title, tables) : Text(Path.GetFileName(path), s2k ? tables.Select(x => x with { Name = x.Name.ToUpperInvariant() }) : tables), new UTF8Encoding(false)));
         var answer = new JsonObject { ["saved"] = path, ["tables"] = new JsonArray(tables.Select(x => (JsonNode)new JsonObject { ["name"] = x.Name, ["rows"] = x.Rows.Count }).ToArray()) };
         if (Open(path, a) is { } opened) answer["opened"] = opened;
         return answer;
@@ -404,6 +417,33 @@ public static class FileMenuTools
     public static string Text(string title, IEnumerable<ModelTable> tables) =>
         CsiTableText.Document("File " + title, tables.Select(t => CsiTableText.Table(t.Name,
             t.Rows.Select(row => (IReadOnlyList<(string Key, string Value)>)t.Fields.Select((f, i) => (f, i < row.Count ? row[i] : "")).Where(p => p.Item2.Length > 0).ToList()))));
+
+    /// <summary>The tables for an Access database: each field is of the kind the program's own export gives it (<see cref="AccessFields"/>); one it
+    /// does not know is a double where it holds numbers with a unit, else text. A value that is no number keeps its field as text.</summary>
+    public static List<JetTable> ToAccess(IEnumerable<ModelTable> tables, string? program = null) => tables.Where(t => t.Fields.Count > 0).Select(t =>
+    {
+        double? N(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
+        var kinds = t.Fields.Select((f, i) =>
+        {
+            var kind = AccessFields.Of(program, t.Name, f) ?? (TableTools.Numeric(t, i) ? JetType.Double : JetType.Text);
+            var values = t.Rows.Where(r => i < r.Count && r[i].Length > 0).Select(r => N(r[i]));
+            if (kind == JetType.Long && !values.All(v => v is { } d && d == Math.Floor(d) && Math.Abs(d) <= int.MaxValue)) kind = JetType.Double;
+            return kind == JetType.Double && values.Any(v => v is null) ? JetType.Text : kind;
+        }).ToArray();
+        return new JetTable(AccessFields.Name(program, t.Name), t.Fields.Select((f, i) => new JetColumn(f, kinds[i])).ToList(),
+            t.Rows.Select(r => t.Fields.Select((_, i) => i >= r.Count || r[i].Length == 0 ? null : kinds[i] == JetType.Long ? (object?)(int)N(r[i])!.Value : kinds[i] == JetType.Double ? N(r[i]) : r[i]).ToArray()).ToList());
+    }).ToList();
+
+    /// <summary>An Access database's tables as the Engine's import takes them: every value as text, the numbers in full.</summary>
+    public static List<ModelTable> FromAccess(IEnumerable<JetTable> tables) => tables.Select(t => new ModelTable(TableImport.KnownName(t.Name) ?? t.Name, t.Columns.Select(c => c.Name).ToList(), t.Columns.Select(_ => "").ToList(),
+        t.Rows.Select(r => r.Select(v => v switch
+        {
+            null or byte[] => "",
+            bool b => b ? "Yes" : "No",
+            double d => d.ToString("R", CultureInfo.InvariantCulture),
+            DateTime at => at.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            _ => Convert.ToString(v, CultureInfo.InvariantCulture) ?? "",
+        }).ToList()).ToList())).ToList();
 
     /// <summary>The tables as XML: one element per table with its fields' units, one Row element per row.</summary>
     public static string Xml(string title, IEnumerable<ModelTable> tables)

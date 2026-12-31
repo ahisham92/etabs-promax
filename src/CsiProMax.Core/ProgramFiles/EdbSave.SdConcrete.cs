@@ -71,7 +71,26 @@ public static partial class EdbSave
     public static List<string> WorkedOutClose(StructuralModel m) => [.. m.FrameSections.Where(f =>
         f.Shape is "Filled Steel Tube" or "Filled Steel Pipe" or "Concrete Encasement Rectangle" or "Concrete Encasement Circle" or "Concrete Box" or "Concrete Pipe" or "Concrete Cross"
             or "Steel Castellated" or "Steel Cellular" or "Precast I"
-        || SdDrawnShapes(m, f, out _) is { } drawn && !SdShapes.Seen(drawn.Shapes)).Select(f => f.Name)];
+        || SdDrawnShapes(m, f, out _) is { } drawn && !SdShapes.Seen(drawn.Shapes) || SizeOnlyClose(m, f)).Select(f => f.Name)];
+
+    /// <summary>A plain steel or trapezoid section typed in by size whose shear areas or torsion constant ETABS may round otherwise (docs/NOT-PROVEN.md, row 19 of
+    /// 0.5.0). In millimetres the ones the rules are not known for; in other units only where a corner is on one of ETABS's slice lines, or the size is not known in
+    /// millimetres either: the others follow the same rules, and a Run is not made longer for them.</summary>
+    static bool SizeOnlyClose(StructuralModel m, FrameSection f)
+    {
+        if (f.Get("FILE") is not null || f.Shape is not ("Steel I/Wide Flange" or "Steel Angle" or "Concrete Trapezoid") || f.Number("D") is not { } d || f.Number("B") is not { } b || d <= 0 || b <= 0) return false;
+        var metres = ModelUnits.LengthM(m.Units.Length) ?? 1;
+        double tf = f.Number("TF") ?? 0, tw = f.Number("TW") ?? 0, bb = f.Number("BB") ?? 0;
+        if (f.Shape == "Concrete Trapezoid" ? bb <= 0 : tf <= 0 || tw <= 0) return false;
+        (string? Why, (double, double)[] Outline) At(double unit, double k) => f.Shape switch
+        {
+            "Steel Angle" => (EdbEdits.AngleUnknown(d * k, b * k, tf * k, tw * k, unit), EdbEdits.AngleOutline(d, b, tf, tw)),
+            "Concrete Trapezoid" => (EdbEdits.TrapezoidUnknown(d * k, b * k, bb * k, unit), EdbEdits.TrapezoidOutline(d, b, bb)),
+            _ => (EdbEdits.SteelIUnknown(d * k, b * k, tf * k, tw * k, unit), EdbEdits.IOutline(d, b, tf, tw, b, tf))
+        };
+        var (own, outline) = At(metres, 1);
+        return own is not null && (Math.Abs(metres - 0.001) < 1e-12 || At(0.001, metres * 1000).Why is not null || EdbEdits.CornerOnSlice(outline));
+    }
 
     static bool SdSameWords(List<string> a, List<string> b) => a.Count == b.Count && a.Zip(b).All(p => p.First == p.Second
         || E2kText.TryNumber(p.First, out var x) && E2kText.TryNumber(p.Second, out var y) && x == y);

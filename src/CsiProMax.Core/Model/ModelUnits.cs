@@ -127,7 +127,7 @@ public static partial class ModelUnits
         ["EndOffI"] = Dim.Len, ["EndOffJ"] = Dim.Len, ["Area"] = Dim.Area, ["AS2"] = Dim.Area, ["AS3"] = Dim.Area, ["BarArea"] = Dim.Area,
         ["DefArea"] = Dim.Area, ["I33"] = Dim.Inertia, ["I22"] = Dim.Inertia, ["I23"] = Dim.Inertia, ["J"] = Dim.Inertia, ["TorsConst"] = Dim.Inertia,
         ["S33"] = Dim.Vol, ["S22"] = Dim.Vol, ["Z33"] = Dim.Vol, ["Z22"] = Dim.Vol, ["Fy"] = Dim.Stress, ["Fu"] = Dim.Stress, ["Fye"] = Dim.Stress, ["PlateFy"] = Dim.Stress, ["dBarFy"] = Dim.Stress,
-        ["DeckWidthLeft"] = Dim.Len, ["DeckWidthRight"] = Dim.Len, ["EndDepth"] = Dim.Len, ["EndThick"] = Dim.Len,
+        ["BEffLeft"] = Dim.Len, ["BEffRight"] = Dim.Len, ["DeckWidthLeft"] = Dim.Len, ["DeckWidthRight"] = Dim.Len, ["EndDepth"] = Dim.Len, ["EndThick"] = Dim.Len,
         ["Fue"] = Dim.Stress, ["Fc"] = Dim.Stress, ["Fce"] = Dim.Stress, ["E"] = Dim.Stress, ["E1"] = Dim.Stress, ["G12"] = Dim.Stress, ["StudFu"] = Dim.Stress,
         ["UnitWeight"] = Dim.UnitWeight, ["UnitWt"] = Dim.UnitWeight, ["WeightPerVolume"] = Dim.UnitWeight, ["UnitMass"] = Dim.MassPerVol,
         ["DeckUnitWt"] = Dim.Stress, ["FOverL"] = Dim.PerLen, ["UnifLoad"] = Dim.Stress, ["Force"] = Dim.Force, ["Moment"] = Dim.Moment,
@@ -148,7 +148,7 @@ public static partial class ModelUnits
         ["SpecCamber"] = Dim.Len, ["DLAbs"] = Dim.Len, ["LLAbs"] = Dim.Len, ["TotalAbs"] = Dim.Len, ["CamberAbs"] = Dim.Len,
         ["SDLandLLAbs"] = Dim.Len, ["PCDLLimitAbs"] = Dim.Len, ["SDLLLimitAbs"] = Dim.Len, ["LLLimitAbs"] = Dim.Len, ["NetLimitAbs"] = Dim.Len,
         ["MaxDepth"] = Dim.Len, ["MinDepth"] = Dim.Len, ["MaxWidth"] = Dim.Len, ["MinWidth"] = Dim.Len, ["BeamFy"] = Dim.Stress, ["BeamFu"] = Dim.Stress,
-        ["ABSL22C"] = Dim.Len, ["ABSL22"] = Dim.Len, ["UnifSpacing"] = Dim.Len, ["FixedCamber"] = Dim.Len, ["Bj"] = Dim.Len, ["Bg"] = Dim.Len, ["FloorLength"] = Dim.Len, ["FloorWidth"] = Dim.Len,
+        ["ABSL22C"] = Dim.Len, ["ABSL22"] = Dim.Len, ["ABSLxC"] = Dim.Len, ["ABSLyC"] = Dim.Len, ["ABSLzC"] = Dim.Len, ["ABSLx"] = Dim.Len, ["ABSLy"] = Dim.Len, ["ABSLz"] = Dim.Len, ["UnifSpacing"] = Dim.Len, ["FixedCamber"] = Dim.Len, ["Bj"] = Dim.Len, ["Bg"] = Dim.Len, ["FloorLength"] = Dim.Len, ["FloorWidth"] = Dim.Len,
         ["Pnc"] = Dim.Force, ["Pnt"] = Dim.Force, ["Vn2"] = Dim.Force, ["Vn3"] = Dim.Force, ["Mn3"] = Dim.Moment, ["Mn2"] = Dim.Moment,
         // The same capacities under the other codes' own names, a warping constant and an aggregate size (OW35, OW39, OW49, OW64 and OW65, 2026-12-24).
         ["NcRd"] = Dim.Force, ["NtRd"] = Dim.Force, ["V2Rd"] = Dim.Force, ["V3Rd"] = Dim.Force, ["NcrT"] = Dim.Force, ["NcrTF"] = Dim.Force, ["Crc"] = Dim.Force, ["Tr"] = Dim.Force,
@@ -378,7 +378,7 @@ public static partial class ModelUnits
     internal static Dim RowDim(string table, Dictionary<string, string> row, string key) =>
         // SAP2000's tables of areas name the area in their Area field: area 9671 came back from ft as 9671.000000000025 (2026-12-30).
         key == "Area" && table[(table.IndexOf('|') + 1)..] is var t && (t.StartsWith("AREA ", StringComparison.OrdinalIgnoreCase) || t.Equals("CONNECTIVITY - AREA", StringComparison.OrdinalIgnoreCase)) && !t.Contains("PROPERT", StringComparison.OrdinalIgnoreCase) ? Dim.None
-        : SafeKept.Has(table) ? SafeKept.DimOf(key) : SapDim(table, key) ?? DesignUnits.FieldDim(table, key) ?? EtabsLoadTables.FieldDim(table, key) ?? FrameTableShapes.FieldDim(key, row) ?? FieldDim(key);
+        : SafeKept.Has(table) ? SafeKept.DimOf(key) : SoilText.DimOf(table, key) ?? SapDim(table, key) ?? DesignUnits.FieldDim(table, key) ?? EtabsLoadTables.FieldDim(table, key) ?? FrameTableShapes.FieldDim(key, row) ?? FieldDim(key);
 
     /// <summary>The kind of value after a keyword of a definition, an assignment or a load, as <see cref="Convert"/> takes it.</summary>
     internal static Dim DefinitionDim(string key) => NotInDefinitions.Contains(key) ? Dim.None : KeywordDim(key);

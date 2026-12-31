@@ -207,8 +207,7 @@ public sealed partial class SdbEdits
 
     /// <summary>After an object goes from its place (1 joint, 2 frame, 3 area, 7 link): a foundation drawn lists the objects it
     /// made by kind and place, and the joints it was drawn at (sap2000-objects part 3 02-04), so the places after it move
-    /// down. An object of the foundation itself leaves its list, and a foundation with none left goes. No save shows
-    /// either of those two yet.</summary>
+    /// down. An object of the foundation itself keeps its entry with place 0, and a foundation with none left goes.</summary>
     void FoundationsAfter(int kind, long place)
     {
         if (root.Field("FoundationAssemblies") is not { Items: { Count: > 0 } drawn } field) return;
@@ -222,9 +221,7 @@ public sealed partial class SdbEdits
                 if (places.Items![i].Number > place) places.Items[i].Number--;
                 else if (places.Items[i].Number == place)
                 {
-                    kinds.Items.RemoveAt(i);
-                    places.Items.RemoveAt(i);
-                    NotProven($"an object of the drawn foundation {a.Field("Name")!.Text} deleted");
+                    places.Items[i].Number = 0; // SAP2000 leaves its entry, with no place (NPQ8 F1-found-3, 2026-12-31)
                 }
             }
             if (kind == JointObject && joints.Items is { } at)
@@ -237,7 +234,7 @@ public sealed partial class SdbEdits
             a.Field("NumObjects")!.Number = kinds.Items?.Count ?? 0;
             Count(kinds);
             Count(places);
-            if (kinds.Items is { Count: > 0 }) continue;
+            if (places.Items?.Exists(p => p.Number > 0) == true) continue;
             drawn.RemoveAt(k);
             // The link a foundation made ends with a 2 and the foundation's place (04_strip: links 5 to 8 with 1, 2, 3, 3).
             foreach (var l in root.Field("Links")?.Items ?? [])
@@ -246,6 +243,98 @@ public sealed partial class SdbEdits
         }
         if (drawn.Count == 0) { field.Items = null; field.Rows = field.Columns = 0; }
         else Count(field);
+    }
+
+    /// <summary>The foundations drawn, as the Engine's own rows (SapFoundationAssemblies): SAP2000's text file has none.</summary>
+    public static List<Dictionary<string, string>> FoundationAssemblies(Value root)
+    {
+        var rows = new List<Dictionary<string, string>>();
+        var properties = FoundationRows(root) ?? [];
+        var names = root.Field("BridgeMisc")?.Field("FoundationProperties")?.Items ?? [];
+        foreach (var a in root.Field("FoundationAssemblies")?.Items ?? [])
+        {
+            string Name(string list, long place) => root.Field(list)?.Items is { } all && place >= 1 && place <= all.Count ? all[(int)place - 1].Field("Name")?.Text ?? "" : "";
+            var place = a.Field("Property")!.Number;
+            var property = place >= 1 && place <= names.Count ? names[(int)place - 1].Field("Name")!.Text : "";
+            var (kinds, places) = (a.Field("Kinds")!.Items ?? [], a.Field("Places")!.Items ?? []);
+            var row = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["Name"] = a.Field("Name")!.Text, ["Property"] = property, ["Type"] = properties.Find(p => p["Name"] == property)?["Type"] ?? "",
+                ["Rotation"] = a.Field("Angle")!.Double.ToString("R", CultureInfo.InvariantCulture),
+                ["Points"] = string.Join('\t', (a.Field("Joints")!.Items ?? []).Select(j => Name("Points", j.Number))),
+            };
+            foreach (var (number, field, list) in SapFoundationAssemblies.Kinds)
+                row[field] = string.Join('\t', kinds.Select((k, i) => (k.Number, i)).Where(k => k.Number == number).Select(k => Name(list, places[k.i].Number)));
+            rows.Add(row);
+        }
+        return rows;
+    }
+
+    /// <summary>FNASM1 of sap2000-objects part 3 02 (SAP2000 26.3, 2026-12-04) byte for byte.</summary>
+    const string FoundationAssembly01 = "0116535F464F554E444154494F4E415353454D424C49455301000000010006464E41534D3101000000010100000005000000000000000000000000030000002E000000012E00000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000020000000200000002000000020000000300000003000000030000000300000003000000030000000300000003000000030000000300000003000000030000000300000003000000030000000300000007000000012E0000001100000012000000130000001400000015000000160000001700000018000000190000001A0000001B0000001C0000001D0000001E0000001F000000200000002100000022000000230000002400000025000000260000002700000028000000290000000B0000000C0000000D0000000E000000030000000400000005000000060000000700000008000000090000000A0000000B0000000C0000000D0000000E0000000F00000010000000110000001200000005000000";
+
+    Value? Assembly(string name) => root.Field("FoundationAssemblies")?.Items?.Find(a => a.Field("Name")!.Text == name);
+
+    public void RenameFoundation(string name, string to)
+    {
+        Unlocked();
+        SetText((Assembly(name) ?? throw new InvalidDataException($"The model has no foundation assembly {name}.")).Field("Name")!, to);
+    }
+
+    /// <summary>Define > Foundation Assemblies > Unlink: the record goes, its objects stay and its links are any other link
+    /// (their last bytes 0, as links 1 to 4 of sap2000-objects part 3). One already gone with its objects is left alone.</summary>
+    public void UnlinkFoundation(string name)
+    {
+        Unlocked();
+        if (root.Field("FoundationAssemblies") is not { Items: { } drawn } field || Assembly(name) is not { } a) return;
+        var place = drawn.IndexOf(a) + 1;
+        drawn.RemoveAt(place - 1);
+        foreach (var tail in FoundationLinks())
+            if (BitConverter.ToInt32(tail, FoundationOfLink) is var of && of == place) tail.AsSpan(FoundationOfLink - 4).Clear();
+            else if (of > place) BinaryPrimitives.WriteInt32LittleEndian(tail.AsSpan(FoundationOfLink), of - 1);
+        if (drawn.Count == 0) { field.Items = null; field.Rows = field.Columns = 0; }
+        else Count(field);
+    }
+
+    IEnumerable<byte[]> FoundationLinks() => (root.Field("Links")?.Items ?? []).Select(l => l.Items![^1]).Where(t => t is { Kind: Kind.Raw, Bytes.Length: 53 } && BitConverter.ToInt32(t.Bytes, FoundationOfLink - 4) == 2).Select(t => t.Bytes);
+
+    /// <summary>A foundation drawn, once its objects are in the file: the record SAP2000 26.3 writes for it (FNASM1 to FNASM3 of
+    /// sap2000-objects part 3 02 to 04: a 1 for a strip, the property and every object by place, and its links say whose they are).</summary>
+    public void AddFoundationAssembly(IReadOnlyDictionary<string, string> row)
+    {
+        Unlocked();
+        var name = row["Name"];
+        var field = root.Field("FoundationAssemblies") ?? throw new InvalidDataException("This version of SAP2000 keeps no foundation assemblies");
+        if (Assembly(name) is not null) throw new InvalidDataException($"The model already has a foundation assembly {name}.");
+        long Place(string list, string thing)
+        {
+            var at = root.Field(list)?.Items?.FindIndex(x => x.Field("Name")?.Text == thing) ?? -1;
+            return at >= 0 ? at + 1 : throw new InvalidDataException($"foundation {name}: {thing} is not in the file");
+        }
+        var property = root.Field("BridgeMisc")?.Field("FoundationProperties")?.Items?.FindIndex(p => p.Field("Name")?.Text == row["Property"]) ?? -1;
+        if (property < 0) throw new InvalidDataException($"foundation {name}: there is no foundation property {row["Property"]}");
+        static Value Int(long n) => new() { Kind = Kind.Int32, Number = n };
+        var points = SapFoundationAssemblies.Names(row, "Points").Select(p => Place("Points", p)).ToList();
+        var objects = SapFoundationAssemblies.Kinds.SelectMany(k => SapFoundationAssemblies.Names(row, k.Field).Select(o => (k.Number, At: Place(k.List, o)))).ToList();
+        var a = Model.Layouts.ReadRecord(Convert.FromHexString(FoundationAssembly01), Model.Version);
+        SetText(a.Field("Name")!, name);
+        a.Field("NumJoints")!.Number = points.Count;
+        void Fill(string list, IEnumerable<long> values) { var f = a.Field(list)!; f.Items = values.Select(Int).ToList(); Count(f); }
+        Fill("Joints", points);
+        a.Field("Intermediate")!.Number = row.GetValueOrDefault("Type") == "Combined Footing" ? 1 : 0;
+        SetDouble(a.Field("Angle")!, double.Parse(row.GetValueOrDefault("Rotation") is { Length: > 0 } r ? r : "0", CultureInfo.InvariantCulture));
+        a.Field("Property")!.Number = property + 1;
+        a.Field("NumObjects")!.Number = objects.Count;
+        Fill("Kinds", objects.Select(o => o.Number));
+        Fill("Places", objects.Select(o => o.At));
+        (field.Items ??= []).Add(a);
+        Count(field);
+        foreach (var (_, at) in objects.Where(o => o.Number == 7))
+            if (root.Field("Links")!.Items![(int)at - 1].Items![^1] is { Kind: Kind.Raw, Bytes.Length: 53 } tail)
+            {
+                BinaryPrimitives.WriteInt32LittleEndian(tail.Bytes.AsSpan(FoundationOfLink - 4), 2);
+                BinaryPrimitives.WriteInt32LittleEndian(tail.Bytes.AsSpan(FoundationOfLink), field.Items.Count);
+            }
     }
 
     /// <summary>Where a link's last 53 bytes keep the place of the foundation that made it.</summary>

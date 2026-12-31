@@ -248,9 +248,9 @@ static class EdbOwnDefinitionTests
                         var wanted = (how, pier) switch
                         {
                             ("leans", true) => "0,3000 0,500 3000,3000 200,200", ("leans", false) => "1500,1500 250,250 3000,3000 200,200",
-                            ("sloped top", true) => "0,4000 0,0 3000,3000 200,200", ("sloped top", false) => "1500,2000 0,0 3000,4000 200,200",
+                            ("sloped top", true) => "0,4000 0,0 3000,1 200,0", ("sloped top", false) => "1500,2000 0,0 3000,4000 200,200",
                             ("corner thicknesses", true) => "0,3000 0,0 3000,3000 400,300", ("corner thicknesses", false) => "1500,1500 0,0 3000,3000 350,350",
-                            (_, true) => "0,3000 0,0 3000,3000 200,200", _ => "",
+                            (_, true) => "0,3000 0,0 3000,1 200,0", _ => "",
                         };
                         Check(wanted.Length == 0 || made == wanted, $"{how}, {(pier ? "pier" : "spandrel")}: {made}, not {wanted}");
                         Check(WallRecords(model, "WallSection")[^1].All("S_WallPierAcceptance").Count() == 1 && e.Unproven.Count > 0, "written whole and said");

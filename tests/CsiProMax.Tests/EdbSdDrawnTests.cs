@@ -89,5 +89,32 @@ static class EdbSdDrawnTests
                 Check(string.Join("\n", SectionDesigner.Lines(back, n).Select(l => string.Join(" ", l))) == Say(n), n + " read back");
             File.Delete(output);
         });
+
+        // ETABS's Polygon form has no turn: a turned polygon is its corners turned. Its LineBar form has a Rotation, which moves the two
+        // ends: its tables and its file hold X1, Y1, X2, Y2 alone (pictures of ETABS 23.2; Ahmed 2026-12-31: nothing left open in 0.5.0).
+        yield return ("edb section designer: a line of bars on a slope and a polygon with its corners turned keep their places (needs the capture)", () =>
+        {
+            var file = Folder + "FINALSAVES2/W10/W10.EDB";
+            if (!File.Exists(file)) return;
+            var output = Path.Combine(Path.GetTempPath(), "cpm-sd-slope.EDB");
+            var m = EdbSave.Open(file);
+            string[] shapes =
+            [
+                "SHAPE 1 MATERIAL \"4000Psi\" SHAPETYPE \"POLYGON\" NUMCORNERPTS 4", "SHAPE 1 POLYCORNER 1 X -100 Y -373.20508", "SHAPE 1 POLYCORNER 2 X 373.20508 Y -100",
+                "SHAPE 1 POLYCORNER 3 X 100 Y 373.20508", "SHAPE 1 POLYCORNER 4 X -373.20508 Y 100",
+                "SHAPE 2 MATERIAL \"A615Gr60\" SHAPETYPE \"LINE REBAR\" BARSIZE \"20\" SPACING 150 ENDBAR \"YES\" X1 -50 Y1 -300 X2 300 Y2 -100",
+                "SHAPE 3 MATERIAL \"A615Gr60\" SHAPETYPE \"LINE REBAR\" BARSIZE \"20\" SPACING 150 ENDBAR \"NO\" X1 100 Y1 300 X2 -300 Y2 50",
+                "SHAPE 4 MATERIAL \"A615Gr60\" SHAPETYPE \"LINE REBAR\" BARSIZE \"20\" SPACING 100 ENDBAR \"YES\" X1 -200 Y1 100 X2 150 Y2 -200",
+            ];
+            m.FrameSections.Add(new FrameSection { Name = "CPM-SLOPE", Lines = [["MATERIAL", "\"4000Psi\"", "SHAPE", "\"SD Section\""]] });
+            SectionDesigner.Set(m, "CPM-SLOPE", [E2kText.Tokenize("TYPE \"FRAME\" DESIGNTYPE \"CONCRETE\" DESIGNCHECK \"CHECK\" NUMSHAPES 4 ANGLE 90"), .. shapes.Select(E2kText.Tokenize)]);
+            string Say(StructuralModel of) => string.Join("\n", SectionDesigner.Lines(of, "CPM-SLOPE").Select(l => string.Join(" ", l)));
+            var asked = Say(m);
+            var r = EdbSave.Save(file, m, output);
+            Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+            Check(EdbSave.NotProven(r.Edits).Count == 0, "not proven: " + string.Join("; ", EdbSave.NotProven(r.Edits)));
+            Check(Say(EdbSave.Open(output)) == asked, "read back:\n" + Say(EdbSave.Open(output)) + "\nasked:\n" + asked);
+            File.Delete(output);
+        });
     }
 }

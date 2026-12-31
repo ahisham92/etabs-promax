@@ -634,10 +634,10 @@ Test("design: results ETABS has not confirmed yet say \"not proven\", the others
     Equal("", Not("Story Drifts"), "a large model with no design");
     Equal("Punching Shear", string.Join("; ", DesignResults.NotProven(CsiProgram.Safe, ["Concrete Slab Design - Punching Shear Data", "Joint Reactions"])), "SAFE's design results are all still to be compared");
     Equal("", Not("Shear Wall Pier Design Summary - ACI 530-11 Masonry", "Shear Wall Spandrel Design Summary - AISC 360-22 Comp", "Composite Column Encased Summary - AISC 360-16", "Concrete Shell Summary - Eurocode 2-2004"), "compared on 2026-12-30");
-    // SAP2000's columns and frames were compared with its own rows; its beams, joints, shells and the like had no row in any model of ours.
+    // Every kind of SAP2000 design was compared with its own rows (2026-12-24 and 2026-12-31).
     string Sap(params string[] tables) => string.Join("; ", DesignResults.NotProven(CsiProgram.Sap2000, tables));
     Equal("", Sap("Concrete Design 1 - Column Summary Data - ACI 318-19", "Steel Design 1 - Summary Data - AISC 360-16", "Aluminum Design 1 - Summary Data - AA 2015"), "SAP2000's compared designs");
-    Equal("Concrete Frame Design of beams; Concrete Shell Design", Sap("Concrete Design 2 - Beam Summary Data - ACI 318-19", "Concrete Shell Design 1 - Envelope Data - Eurocode 2-2004"), "SAP2000's not seen yet");
+    Equal("", Sap("Concrete Design 2 - Beam Summary Data - ACI 318-19", "Concrete Design 3 - Joint Summary Data - ACI 318-19", "Concrete Design 4 - Serviceability Summary Data - Eurocode 2-2004", "Steel Design 6 - Beam/Column Ratios - AISC 360-16", "Concrete Shell Design 1 - Summary Data - Eurocode 2-2004"), "SAP2000's beams, joints, crack widths, ratios and shells");
     var e = new MemoryEtabs();
     e.ResultTables["Steel Connection Design Summary - AISC 360-16"] = new(["Story", "Label", "PMMRatio"], [["S1", "C1", "0.5"]]);
     var built = Pack.Build(e, [], [], [], null, null);
@@ -688,8 +688,12 @@ Test("design: exported Excel and text table files fill what the program's tables
         Equal("spandrel", DesignResults.FamilyOf(text[0].Name)?.Key, "the text table's kind"); Equal("S1", text[0].Data.Rows[0][1], "the text table's rows");
         Check(DesignResults.ExportsBeside(Path.Combine(folder, "Tower.EDB")).Count() == 2, "both files beside the model, named after it, are found");
         Check(!DesignResults.ExportsBeside(Path.Combine(folder, "Other.EDB")).Any(), "files named after another model are not");
-        try { DesignResults.ReadExport(Path.Combine(folder, "Tower.mdb")); Check(false, "an Access file should be refused"); }
-        catch (InvalidDataException ex) { Check(ex.Message.Contains("Excel"), "an Access file says to use Excel"); }
+        var mdb = Path.Combine(folder, "Tower.mdb");
+        File.WriteAllBytes(mdb, CsiProMax.CsiTables.JetFile.Write([new("Shear Wall Pier Design Summary - ACI 318-19", [new("Pier", CsiProMax.CsiTables.JetType.Text), new("DCRatio", CsiProMax.CsiTables.JetType.Double)], [["P1", 0.912]])]));
+        var access = DesignResults.ReadExport(mdb);
+        Check(access.Count == 1 && DesignResults.FamilyOf(access[0].Name)?.Key == "pier" && string.Join(",", access[0].Data.Rows[0]) == "P1,0.912", "an Access file's table");
+        Check(DesignResults.ExportsBeside(Path.Combine(folder, "Tower.EDB")).Count() == 3, "the Access file beside the model is found");
+        File.Delete(mdb);
 
         // The pack takes the file's pier design, as the program's tables have none.
         var e = new MemoryEtabs();
@@ -1039,6 +1043,7 @@ foreach (var (name, body) in SdbDesignTests.All()) Test(name, body);
 foreach (var (name, body) in SapMoreDefinitionsTests.All()) Test(name, body);
 foreach (var (name, body) in SdbCommandFixTests.All()) Test(name, body);
 foreach (var (name, body) in SapSuperTTests.All()) Test(name, body);
+foreach (var (name, body) in SapTableFormatTests.All()) Test(name, body);
 foreach (var (name, body) in SdbSilentDropTests.All()) Test(name, body);
 foreach (var (name, body) in DesktopMcpTests.All()) Test(name, body);
 foreach (var (name, body) in CsiFieldStepsTests.All()) Test(name, body);
@@ -1517,6 +1522,7 @@ foreach (var (name, body) in SdbEditsTests.All()) Test(name, body);
 foreach (var (name, body) in SdbCommandCaptureTests.All()) Test(name, body);
 foreach (var (name, body) in SdbBodyTests.All()) Test(name, body);
 foreach (var (name, body) in SdbObjectValuesTests.All()) Test(name, body);
+foreach (var (name, body) in SdbCaseSaves3Tests.All()) Test(name, body);
 foreach (var (name, body) in SdbHingeAssignTests.All()) Test(name, body);
 foreach (var (name, body) in SdbLinkChangeTests.All()) Test(name, body);
 foreach (var (name, body) in SdbColumnRebarAddTests.All()) Test(name, body);
@@ -1566,6 +1572,7 @@ foreach (var (name, body) in SdbKindCaptureTests.All()) Test(name, body);
 foreach (var (name, body) in SdbCurveTests.All()) Test(name, body);
 foreach (var (name, body) in SapFileExportTests.All()) Test(name, body);
 foreach (var (name, body) in SapFilesWindowsTests.All()) Test(name, body);
+foreach (var (name, body) in JetFileTests.All()) Test(name, body);
 
 var failed = 0;
 // ---- SAP2000 ----

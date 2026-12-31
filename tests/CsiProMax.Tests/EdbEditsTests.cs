@@ -1225,13 +1225,13 @@ static partial class EdbEditsTests
             Check(wall == "2" && w[1].Text == "2" && w[11].Number == 1 && w[12].Number == 1 && w[3].Number == 2 && w[27].Number == 2 && w[29].Number == 2, "wall 2, a wall on Story1 in Wall1");
             Check(Numbers(w[6]) == "7 8 2 1" && w[22].Double == 18000000 && w[23].Double == 18000 && w[24].Double == 3000 && w[25].Double == 0 && w[26].Double == 67500000000000, "its joints, 6 x 3 m, centred at (3, 0) m");
             Check(Numbers(w[20]) == "1 0 0 0 0 -1 0 1 0" && w[7].Items![1].Items![6].Items![1].Double == 3000, "axis 1 along X, 2 up; the second edge going up");
-            Check(w[68].Class is null && w[79].Items is null && w[178].Items![3].Items![3].Number == 1 && w[178].Items![3].Items![5].Double == 25.4, "no modifiers or loads, the slab design defaults");
+            Check(w[68].Class is null && w[79].Items is null && shells[1].Field("SlabDesign")!.Items![3].Items![3].Number == 1 && shells[1].Field("SlabDesign")!.Items![3].Items![5].Double == 25.4, "no modifiers or loads, the slab design defaults");
             var wallBay = List(again, 3, 6)[0].Items!;
             Check(wallBay[1].Text == "W1" && Numbers(wallBay[5]) == "1 2 2 1" && Numbers(wallBay[6]) == "1 1 0 0", "bay W1 over plan points 1 and 2");
             var j = List(again, 4, 0);
             Check(Connected(j[6]) == ("2 3", "8 2") && j[6].Items![20].Items![2].Number == 1, "base joint 7 lists the wall");
             var o = shells[2].Items!;
-            Check(opening == "3" && o[17].Number == 1 && o[12].Number == 4 && o[27].Number == 0 && o[178].Class == RecordReader.NothingObject && o[64].Items![0].Number == 1, "opening 3 with no property and no slab design");
+            Check(opening == "3" && o[17].Number == 1 && o[12].Number == 4 && o[27].Number == 0 && shells[2].Field("SlabDesign")!.Class == RecordReader.NothingObject && o[64].Items![0].Number == 1, "opening 3 with no property and no slab design");
             Check(Math.Abs(o[22].Double - 4000000) < 1e-6 && j.Count == 13 && j[12].Items![0].Text == "13" && Connected(j[12]) == ("3", "3"), "2 x 2 m, four new joints 10 to 13 listing area 3");
             var points = List(again, 3, 0);
             Check(points.Count == 10 && points[6].Items![1].Text == "7" && points[6].Field("Selected")!.Number == 1 && List(again, 3, 8)[0].Items![1].Text == "A1", "plan points 7 to 10 and bay A1");
@@ -1519,7 +1519,7 @@ static partial class EdbEditsTests
             edits.SetUserFunction("CPM-RS", 1, [(0, 0.2), (1, 0.3), (2, 0.1)], 0.04);
             var again = Open(back.Write());
             var f = again.Section(6).Items![9].Items!;
-            byte[] RunOf(Value r, int a, int b) => r.Items!.Skip(a).Take(b - a + 1).SelectMany(x => x.Kind == RecordLayouts.Kind.Int32 ? BitConverter.GetBytes((int)x.Number) : x.Kind == RecordLayouts.Kind.Byte ? [(byte)x.Number] : x.Bytes).ToArray();
+            byte[] RunOf(Value r, int a, int b) => r.Items!.Skip(a).Take(b - a + 1).SelectMany(x => x.Kind == RecordLayouts.Kind.Int32 ? BitConverter.GetBytes((int)x.Number) : x.Kind == RecordLayouts.Kind.Byte ? [(byte)x.Number] : x.Kind == RecordLayouts.Kind.Text ? [0] : x.Bytes).ToArray();
             var sine = RunOf(f[2], 113, 159);
             Check(f[2].Items![4].Number == 2 && BitConverter.ToDouble(sine, 241) == 1 && BitConverter.ToInt32(sine, 249) == 8 && BitConverter.ToInt32(sine, 253) == 2 && BitConverter.ToDouble(sine, 257) == 1 && f[2].Items[161].Items is null,
                 "sine: code 2, period, steps, cycles and amplitude at I03's places, no points");

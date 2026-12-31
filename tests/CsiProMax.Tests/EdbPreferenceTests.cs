@@ -22,6 +22,7 @@ static class EdbPreferenceTests
     /// <summary>The words ETABS's text has that say nothing of the file: the driving forces run into their numbers (P065), the Italian
     /// and Turkish slab factors always the same, and the Canadian ones the .EDB does not hold.</summary>
     static bool Unread(string kind, string code, string word) => Regex.IsMatch(word, @"^[PQ]\d") || kind == "slab" && word is "NTCGAMMAS08" or "NTCGAMMAC08" or "GAMMASHEARTS"
+        || kind == "shear_wall" && code == "AS 3600-2018" && word == "DUCTILITY" // always MODERATE there and in its table, whatever the file has (ETABS's saves WD, 2026-12-31)
         || kind == "slab" && code == "CSA A23.3-19" && word.EndsWith("CSA", StringComparison.Ordinal) || kind == "concrete" && code == "CSA A23.3-24" && (word is "SC" or "FRAMETYPE");
 
     public static IEnumerable<(string, Action)> All()
@@ -52,10 +53,49 @@ static class EdbPreferenceTests
                 }
         });
 
+        yield return ("design preferences: a wall's ductility stands where ETABS reads it for its code, and AS 3600-2018 has three wall types", () =>
+        {
+            foreach (var (code, at) in new[] { ("ACI 318-19", 27), ("ACI 318-25", 27), ("CSA A233-14", 38), ("CSA A233-19", 37), ("CSA A233-24", 37), ("AS 3600-2018", 85), ("NZS 3101-2006", 85) })
+            {
+                var m = new StructuralModel { Target = "etabs" };
+                ProgramForms.SetCode(m, "shear_wall", code);
+                var item = EdbModel.PreferencesOf(m, "Shear Wall Design Preferences - " + code).Items.Single(p => p.Word == "DUCTILITY");
+                Check(item.At == at && (code != "AS 3600-2018" || item.Choices is ["MODERATE=Moderately Ductile Wall", ..] and { Length: 3 }), $"{code}: {item.At} {string.Join(", ", item.Choices ?? [])}");
+            }
+        });
+
         var folder = Environment.GetEnvironmentVariable("CPM_BIG_TEST");
         if (string.IsNullOrEmpty(folder)) yield break;
         var saves = Path.Combine(Path.GetDirectoryName(folder)!, "tonight", "sapsaves26", "results", "PREFS");
         if (!Directory.Exists(saves)) yield break;
+        // ETABS 23.2 took a ductility from its own table and saved it at both places (WD, 2026-12-31); written at one alone, ETABS showed the old one.
+        yield return ("edb save: a wall's ductility picked in the Engine stands at both places ETABS writes it", () =>
+        {
+            var done = 0;
+            static Value Wall(Value v) => v.Class == "WallPreferences" ? v : v.Items!.Select(x => x.Items is null ? null : Find(x)).First(x => x is not null)!;
+            static Value? Find(Value v) => v.Class == "WallPreferences" ? v : v.Items?.Select(Find).FirstOrDefault(x => x is not null);
+            static string Of(StructuralModel m, string table, string key) => ProgramForms.Values(m, table).First(v => v.Field.Key == key).Value;
+            foreach (var name in new[] { "PR04", "PR09", "PR10", "PR20" })
+            {
+                var file = Path.Combine(saves, name, name + ".EDB");
+                var model = EdbSave.Open(file);
+                var table = "Shear Wall Design Preferences - " + ProgramForms.Code(model, "shear_wall");
+                var item = EdbModel.PreferencesOf(model, table).Items.SingleOrDefault(p => p.Word == "DUCTILITY");
+                if (item is null || item.At == 85) continue;
+                var texts = item.Choices!.Select(c => c[(c.IndexOf('=') + 1)..]).ToList();
+                var pick = texts.First(t => t != Of(model, table, item.Key));
+                ProgramForms.Set(model, table, new Dictionary<string, string> { [item.Key] = pick });
+                var output = Path.Combine(Path.GetTempPath(), "cpm-wall-ductility.EDB");
+                var r = EdbSave.Save(file, model, output);
+                Check(r.Written && r.Refused.Count == 0, $"{table}: " + string.Join(" | ", r.Refused));
+                var record = Wall(ProgramModel.Open(output).Section(8));
+                Check(Of(EdbSave.Open(output), table, item.Key) == pick && record.Items![item.At].Number == texts.IndexOf(pick) + 1 && record.Items[85].Number == texts.IndexOf(pick) + 1,
+                    $"{table}: {record.Items![item.At].Number} {record.Items[85].Number}");
+                File.Delete(output);
+                done++;
+            }
+            Check(done > 0, "no save has a wall code with a ductility of its own place");
+        });
         foreach (var name in Enumerable.Range(0, 29).Select(i => $"PR{i:00}").Concat(["PR19b", "PR23c", "PR25b", "PR26b", "PR26c"]).Where(n => File.Exists(Path.Combine(saves, n, n + ".EDB"))))
         {
             var file = Path.Combine(saves, name, name);
@@ -127,6 +167,38 @@ static class EdbPreferenceTests
 
         // As the engineer does it in the Engine: set, saved, opened again, saved again and taken off (Ahmed 2026-12-24).
         var deck = Path.Combine(saves, "..", "PREFSOV", "OV03", "OV03.EDB");
+        // The form's b-eff each side (WF, 2026-12-31): typed in ETABS as 700 and 850. Taken off and typed again in the Engine, the file is ETABS's own.
+        if (Environment.GetEnvironmentVariable("CPM_ETABS_BEFF") is { Length: > 0 } typed && File.Exists(typed))
+            yield return ("edb save: a composite beam's b-eff each side is what ETABS's own form saves", () =>
+            {
+                var work = Path.Combine(Path.GetTempPath(), "cpm-beff-" + Guid.NewGuid().ToString("N") + ".EDB");
+                File.Copy(typed, work);
+                try
+                {
+                    string[] items = ["BEffLeftCond", "BEffLeft", "BEffRightCond", "BEffRight"];
+                    string Set(params string[] values)
+                    {
+                        var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+                        engine.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model, "");
+                        var beam = engine.Model.LineAssigns.First(a => a is { Label: "B11" } && a.Tables?.Keys.Any(t => t.StartsWith("Composite Beam Design Overwrites", StringComparison.Ordinal)) == true);
+                        var table = beam.Tables!.Keys.First(t => t.StartsWith("Composite Beam Design Overwrites", StringComparison.Ordinal));
+                        var row = new Dictionary<string, string>(beam.Tables[table][0]);
+                        var was = string.Join("|", items.Select(k => row.GetValueOrDefault(k)));
+                        foreach (var (key, value) in items.Zip(values)) if (value.Length == 0) row.Remove(key); else row[key] = value;
+                        AssignTables.Set(beam, new Dictionary<string, List<Dictionary<string, string>>> { [table] = [row] });
+                        var said = engine.SaveIntoOpenedFile() ?? "";
+                        Check(said.StartsWith("Saved", StringComparison.Ordinal) && !said.Contains("BEff"), said);
+                        return was;
+                    }
+                    var read = Set("", "", "", "");
+                    Check(read == "User Defined|700|User Defined|850", read);
+                    read = Set("User Defined", "700", "User Defined", "850");
+                    Check(read == "|||", "taken off: " + read);
+                    read = Set("User Defined", "701", "", "");
+                    Check(read == "User Defined|700|User Defined|850", "typed again: " + read);
+                }
+                finally { File.Delete(work); }
+            });
         if (File.Exists(deck))
             yield return ("edb save: a composite beam's own slab width, which ETABS's save loses, is there again when the Engine opens the file", () =>
             {
@@ -218,7 +290,7 @@ static class EdbPreferenceTests
                 var mine = held.GetValueOrDefault(pair[0]) ?? "nothing";
                 // A word of the form's own list, a bar and a length in metres are laid beside the text above.
                 if (!Number(pair[1], out var said) ? mine.Equals(pair[1], StringComparison.OrdinalIgnoreCase) || mine == "nothing" : Same(mine, pair[1]) || Number(mine, out var m) && Math.Abs(m - said * 1000) <= Math.Max(1e-4 * m, 0.006)) continue;
-                if (mine.Length == 0 || pair[0] is "TypeOfWalking" or "DrivingForce" or "Damp1" or "Damp2" or "Damp3") continue;
+                if (mine.Length == 0 || pair[0] is "WallType" or "TypeOfWalking" or "DrivingForce" or "Damp1" or "Damp2" or "Damp3") continue;
                 wrong.Add($"{table} {pair[0]}: ETABS's table {pair[1]}, the Engine's form {mine}");
             }
         }

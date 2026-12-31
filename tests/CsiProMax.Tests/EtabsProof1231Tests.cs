@@ -98,7 +98,7 @@ static class EtabsProof1231Tests
             {
                 var to = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
                 foreach (var line in text.Split('\n'))
-                    if (CsiProMax.E2k.E2kText.Tokenize(line.Trim()) is { Count: > 2 } t && t[0] is "FRAMESECTION" or "CONCRETESECTION" or "LINKPROP" or "WALLPROP" or "MATERIAL" or "GROUP" or "LOADCASE" or "STEELPREFERENCE" or "CONCRETEPREFERENCE"
+                    if (CsiProMax.E2k.E2kText.Tokenize(line.Trim()) is { Count: > 2 } t && t[0] is "FRAMESECTION" or "CONCRETESECTION" or "LINKPROP" or "WALLPROP" or "MATERIAL" or "GROUP" or "HINGE" or "FUNCTION" or "LOADCASE" or "STEELPREFERENCE" or "CONCRETEPREFERENCE"
                         or "COMPOSITEPREFERENCE" or "WALLPREFERENCE" or "STEELDATA" or "CONCRETEDATA" or "COMPOSITEDATA" or "SPANDRELDATA" or "PIERDATA")
                     {
                         var i = 1;
@@ -120,6 +120,45 @@ static class EtabsProof1231Tests
                     if (words.Where(w => !known.Contains(w) && !w.StartsWith("P060.48") && !ours.GetValueOrDefault(what, []).Contains(w)).ToList() is { Count: > 0 } gone) wrong.Add($"{Path.GetFileName(edb)}: {what} {string.Join(" ", gone)}");
             }
             Check(wrong.Count == 0, $"{wrong.Count}: " + string.Join("\n", wrong.Take(20)));
+        });
+        yield return ("etabs proof 1231: new walls of three corners and with a sloped top or bottom are ETABS's own in size, place, axes and corners (CPM_ETABS_WALLS)", () =>
+        {
+            // J0.EDB is the model before the seven walls of W0.EDB.
+            var walls = Environment.GetEnvironmentVariable("CPM_ETABS_WALLS") ?? "";
+            if (!File.Exists(Path.Combine(walls, "J0.EDB"))) { Console.Write("(no folder) "); return; }
+            var to = Path.Combine(Path.GetTempPath(), "cpm-walls-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+            try
+            {
+                var theirs = Path.Combine(walls, "W0.EDB");
+                var r = EdbSave.Save(Path.Combine(walls, "J0.EDB"), EdbSave.Open(theirs), to);
+                Check(r.Written && r.Refused.Count == 0, string.Join("; ", r.Refused));
+                // Where a wall's corners start is the only thing that may differ: the numbers of its joints, and the list each edge is in.
+                static List<string> Of(string file)
+                {
+                    static string N(Value v) => v.Double.ToString("G7", System.Globalization.CultureInfo.InvariantCulture).Replace("-0", "0");
+                    return [.. ProgramModel.Open(file).Section(4).All("Shell").Where(s => int.Parse(s.Field("Name")!.Text) >= 13).Select(s => $"{s.Field("Name")!.Text}: {s.Field("NumPoints")!.Number} corners, kind {s.Field("Kind")!.Number}, "
+                        + string.Join(" ", s.Items!.Skip(20).Take(1).Concat(s.Items!.Skip(22).Take(5)).Select(v => v.Items is { } l ? string.Join(",", l.Select(x => x.Double == 0 ? "0" : N(x))) : N(v))))];
+                }
+                var (ours, own) = (Of(to), Of(theirs));
+                Check(ours.Count == 7 && ours.SequenceEqual(own), "ETABS " + string.Join(" / ", own.Except(ours)) + "\nEngine " + string.Join(" / ", ours.Except(own)));
+            }
+            finally { File.Delete(to); }
+        });
+        yield return ("etabs proof 1231: the first overwrites of piers and spandrels on walls with a sloped top or bottom or three corners have ETABS's own sections (CPM_ETABS_WALLS)", () =>
+        {
+            // Set CPM_ETABS_WALLS to the folder of ER's W1.EDB (seven such walls with their labels) and W2.EDB (their design tables worked out by ETABS 23.2).
+            var walls = Environment.GetEnvironmentVariable("CPM_ETABS_WALLS") ?? "";
+            if (!File.Exists(Path.Combine(walls, "W2.EDB"))) { Console.Write("(no folder) "); return; }
+            static Dictionary<string, string> Sections(ProgramModel m) => m.Section(8).All("WallSection").ToDictionary(
+                s => $"{s.Items![4].Number} {s.Items[5].Number} {s.Items[7].Number}",
+                s => string.Join(" ", s.Items!.Skip(1).Take(28).Select((v, i) => $"{i + 1}:" + string.Join(",", (v.Items ?? [v]).Select(x => x.Kind == RecordLayouts.Kind.Double ? (x.Double + 0.0).ToString("G6", System.Globalization.CultureInfo.InvariantCulture).Replace("-0,", "0,") is var d && d == "-0" ? "0" : d : x.Number.ToString())))));
+            var model = ProgramModel.Open(Path.Combine(walls, "W1.EDB"));
+            var edits = new EdbEdits(model);
+            for (var k = 1; k <= 5; k++) edits.SetWallOverwrites(true, "L1", "WP" + k, new Dictionary<string, string?> { ["LLRF"] = "0.8" });
+            for (var k = 1; k <= 2; k++) edits.SetWallOverwrites(false, "L1", "WS" + k, new Dictionary<string, string?> { ["LLRF"] = "0.8" });
+            var (ours, theirs) = (Sections(ProgramModel.Open(ProgramFile.Read(model.Write()))), Sections(ProgramModel.Open(Path.Combine(walls, "W2.EDB"))));
+            Check(ours.Count >= 7, $"{ours.Count} sections");
+            foreach (var (label, section) in ours) Check(theirs.GetValueOrDefault(label) == section, $"{label}\n  ETABS  {theirs.GetValueOrDefault(label)}\n  Engine {section}");
         });
         yield return ("etabs proof 1231: a load case another starts from is deleted, the later cases keep theirs, and a nonlinear case without loads is saved (CPM_ETABS_PAIRS)", () =>
         {
@@ -218,6 +257,19 @@ static class EtabsProof1231Tests
                     ours.RemoveWhere(l => noCase.Exists(p => l.StartsWith($"LOADCASE {p} ")));
                     var wrong = theirs.Except(ours).Take(6).Select(l => "ETABS: " + l).Concat(ours.Except(theirs).Where(l => l is not ("PIERNAME \"P1\"" or "SPANDRELNAME \"S1\"" or "DIAPHRAGM \"D1\" TYPE RIGID")).Take(6).Select(l => "Engine: " + l)).ToList();
                     Check(wrong.Count == 0, string.Join("\n", wrong));
+                    // What has no word in the text: slab ribs, and the colours of soil profiles, column footings and springs (NPZ12).
+                    static HashSet<string> Rows(string f)
+                    {
+                        var m = EdbSave.Open(f);
+                        static string Row(Dictionary<string, string> r) => string.Join("|", r.Where(kv => kv.Value.Length > 0).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + (CsiProMax.E2k.E2kText.TryNumber(kv.Value, out var v) ? v.ToString("G9", System.Globalization.CultureInfo.InvariantCulture) : kv.Value)));
+                        return [.. m.AreaAssigns.Where(x => x.Tables?.ContainsKey(SafeKept.RibTable) == true).Select(x => $"rib {x.Label}@{x.Story} {Row(x.Tables![SafeKept.RibTable][0])}"),
+                            .. (m.WorkPlanes ?? []).Select(w => $"plane {w.Name} {string.Join(" / ", w.Points.Select(p => string.Join(",", p.Select(CsiProMax.E2k.E2kText.Number))))}"),
+                            .. new[] { DefineTables.SoilProfiles, DefineTables.ColumnFootings, StructureExtras.SpringTable("point") }.SelectMany(t => (m.DefinitionTables?.GetValueOrDefault(t) ?? []).Select(r => t + " " + Row(r)))];
+                    }
+                    var (rowsOurs, rowsTheirs) = (Rows(to), Rows(file));
+                    // A number read a byte beside its place is an absurd one, and the same absurd one on both sides.
+                    Check(EdbSave.Open(file).AreaAssigns.SelectMany(x => x.Tables?.GetValueOrDefault(SafeKept.RibTable) ?? []).SelectMany(r => r.Values).All(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture) is 0 or (> 1e-6 and < 1e7) or (> -1e7 and < -1e-6)), "a rib location read from the wrong place");
+                    Check(rowsOurs.SetEquals(rowsTheirs), "rows: ETABS " + string.Join(" / ", rowsTheirs.Except(rowsOurs)) + " ours " + string.Join(" / ", rowsOurs.Except(rowsTheirs)));
                 }
                 finally { File.Delete(to); }
             });
@@ -312,7 +364,7 @@ static class EtabsProof1231Tests
                 ("12", "DOF \"FiberPM3\"  FROMSECTION \"No\""), ("11", "MATERIAL \"C30\"  SSCURVE \" \"") })
                 Check(texts[key].Contains(line), $"{key}: {line} is not in\n{texts[key]}");
             var degrading = records["1"].Clone();
-            degrading.Field("Nonlinear")!.Field("Hysteresis")!.Items![11].Bytes = [0, 0, 0, 0, 2, 0, 0, 0]; // Takeda, which no text of ETABS's has shown
+            degrading.Field("Nonlinear")!.Field("Hysteresis")!.Items![11].Bytes = [0, 0, 0, 0, 99, 0, 0, 0]; // a type no list of ETABS's has (Takeda has its words since H1 to H3 of 2026-12-31)
             Check(EdbHingeText.Lines(_ => null, degrading) is null, "a hinge with an unknown word is written");
 
             var m = new StructuralModel { Target = "etabs" };

@@ -14,7 +14,7 @@ public static class StoryKeep
     /// <summary>What a delete of a story with its structure kept changed: the names of what moved, before and after.</summary>
     public sealed class Kept
     {
-        public string Gone = "", Above = "";
+        public string Gone = "", Above = "", Below = "";
         /// <summary>The deleted story's plan points, and the new one each joint there stands on.</summary>
         public Dictionary<string, string> Points = new(StringComparer.Ordinal);
         public Dictionary<(string Label, string Story), (string Label, string Story)> Lines = [], Areas = [];
@@ -31,7 +31,7 @@ public static class StoryKeep
         // The story its objects go to, and how far that one is above it (below it, under the top story).
         var (old, above) = (m.Stories[g], m.Stories[top ? g - 1 : g + 1]);
         var rise = top ? -old.Height : above.Height;
-        var kept = new Kept { Gone = gone, Above = above.Name };
+        var kept = new Kept { Gone = gone, Above = above.Name, Below = m.Stories[g - 1].Name };
         var lines = m.Lines.GroupBy(l => l.Label, StringComparer.Ordinal).ToDictionary(x => x.Key, x => x.First(), StringComparer.Ordinal);
         var areas = m.Areas.GroupBy(a => a.Label, StringComparer.Ordinal).ToDictionary(x => x.Key, x => x.First(), StringComparer.Ordinal);
         var openings = StorySpans.Openings(m).GroupBy(o => o.Label, StringComparer.Ordinal).ToDictionary(x => x.Key, x => x.First().Points, StringComparer.Ordinal);
@@ -158,7 +158,7 @@ public static class StoryKeep
         (string, string)? Point(string name, string story) => story == kept.Gone ? (kept.Points.GetValueOrDefault(name, name), kept.Above) : null;
         (string, string)? Line(string name, string story) => kept.Lines.TryGetValue((name, story), out var to) ? to : null;
         (string, string)? Area(string name, string story) => kept.Areas.TryGetValue((name, story), out var to) ? to : null;
-        Follow(m, kept.Gone, kept.Above, Point, Line, Area);
+        Follow(m, kept.Gone, kept.Above, kept.Below, Point, Line, Area);
     }
 
     /// <summary>Everything that names a frame or an area by its label and story takes the new label: its assignments and loads, and
@@ -166,12 +166,12 @@ public static class StoryKeep
     public static void FollowLabels(StructuralModel m, IReadOnlyDictionary<string, string> frames, IReadOnlyDictionary<string, string> areas)
     {
         var stories = m.Stories.Select(s => s.Name).Concat(m.LineAssigns.Select(a => a.Story)).Concat(m.AreaAssigns.Select(a => a.Story)).ToHashSet(StringComparer.Ordinal);
-        Follow(m, null, "", (_, _) => null,
+        Follow(m, null, "", "", (_, _) => null,
             (name, story) => stories.Contains(story) && frames.TryGetValue(name, out var to) ? (to, story) : null,
             (name, story) => stories.Contains(story) && areas.TryGetValue(name, out var to) ? (to, story) : null);
     }
 
-    static void Follow(StructuralModel m, string? gone, string above, Func<string, string, (string, string)?> Point, Func<string, string, (string, string)?> Line, Func<string, string, (string, string)?> Area)
+    static void Follow(StructuralModel m, string? gone, string above, string below, Func<string, string, (string, string)?> Point, Func<string, string, (string, string)?> Line, Func<string, string, (string, string)?> Area)
     {
         foreach (var a in m.LineAssigns) if (Line(a.Label, a.Story) is var (l, s)) (a.Label, a.Story) = (l, s);
         foreach (var a in m.AreaAssigns) if (Area(a.Label, a.Story) is var (l, s)) (a.Label, a.Story) = (l, s);
@@ -216,7 +216,7 @@ public static class StoryKeep
                         : word.StartsWith("AREA", StringComparison.Ordinal) ? Area(name, story) : Line(name, story) ?? Area(name, story);
                     if (to is var (l, s)) { (t[k], t[k + 1], changed) = (E2k.E2kText.Quote(l), E2k.E2kText.Quote(s), true); k++; continue; }
                 }
-                if (name == gone && (t[k - 1] is "STORY" or "TOPSTORY" or "BOTTOMSTORY" || k == 2 && (t[0].EndsWith("DATA", StringComparison.Ordinal) || t[0].EndsWith("OVERWRITES", StringComparison.Ordinal) || t[0].StartsWith("TENDON", StringComparison.Ordinal)))) (t[k], changed) = (E2k.E2kText.Quote(above), true);
+                if (name == gone && (t[k - 1] is "STORY" or "TOPSTORY" or "BOTTOMSTORY" || k == 2 && (t[0].EndsWith("DATA", StringComparison.Ordinal) || t[0].EndsWith("OVERWRITES", StringComparison.Ordinal) || t[0].StartsWith("TENDON", StringComparison.Ordinal)))) (t[k], changed) = (E2k.E2kText.Quote(t[k - 1] == "BOTTOMSTORY" ? below : above), true); // an auto load that starts there starts at the story below (F21 of ETABS 23.2, 2026-12-31)
             }
             return changed;
         }

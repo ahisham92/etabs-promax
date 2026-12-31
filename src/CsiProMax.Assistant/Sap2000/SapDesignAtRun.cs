@@ -45,7 +45,7 @@ public static class SapDesignAtRun
         var own = tables.Where(t => t.Key.StartsWith("MATERIAL PROPERTIES 05", StringComparison.OrdinalIgnoreCase)).ToDictionary(t => t.Key, t => t.Value.Select(r => r.GetValueOrDefault("Material") ?? "").ToList(), StringComparer.OrdinalIgnoreCase);
         foreach (var k in SapBracing.InWords(SapKept.ForTheRun(tables), tables))
         {
-            if (items.Contains(k) || SapKept.IsTarget(k) || SapKept.IsDesignTarget(k.Table)) continue;
+            if (items.Contains(k) || SapKept.IsTarget(k) || SapKept.IsDesignTarget(k.Table) || k is { Field: "Notes", Table: "AREA DESIGN REQUESTS" }) continue;
             // Bracing chosen in the Engine's form until 2026-12-30 has ETABS's words; SAP2000's are RelDist and AbsDist.
             if (k.Field == "DistType" && DesignSelections.SapDistance(k.Value) is var word && word != k.Value) { items.Add(k with { Value = word }); continue; }
             // The one overwrite table SAP2000 names its object otherwise in: AreaName for the concrete shells (K1, SAP2000 26.3, 2026-12-30: two covers not taken).
@@ -93,12 +93,28 @@ public static class SapDesignAtRun
                 if (!taken) again.Remove(kind);
             }
             var targets = tables.GetValueOrDefault("JOINT COORDINATES")?.Count(r => r.GetValueOrDefault("TargetGX") is { Length: > 0 }) ?? 0;
-            Put(link, ToPut(tables, again), said);
+            // SAP2000 26.3 goes back to the code it opened the file with (AASHTO Concrete 07 to ACI 318-08) as soon as any table is applied, and keeps it once it is set after the last one:
+            // through the save, the analysis and the design (COD2, 2026-12-31). So the codes set again are looked at before and after each table.
+            void Keep()
+            {
+                foreach (var (kind, api) in Designs.Where(d => again.Contains(d.Kind)))
+                {
+                    var want = SapDesign.FileCode(kind, SapKept.CodesOf(tables).First(c => c.Kind == kind).Code);
+                    if (CodeIn(link, api) is { } has && !SameCode(kind, has, want)) link.Raw($"set the {kind.ToLowerInvariant()} design code to {want}", m => Convert.ToInt32(Design(m, api).SetCode(want)));
+                }
+            }
+            Put(link, ToPut(tables, again), said, Keep);
 // The Engine's own Analyze > Modify Undeformed Geometry has moved the joints towards them, and the moved joints are in the file (2026-12-30).
             var shaped = tables.GetValueOrDefault("JOINT COORDINATES")?.Exists(r => r.GetValueOrDefault("TargetCase") is { Length: > 0 }) == true;
             if (targets > 0) said.Add(shaped ? $"The model was run in the shape Analyze > Modify Undeformed Geometry gave it for the target position{(targets == 1 ? "" : "s")} of {targets} joint{(targets == 1 ? "" : "s")}. Use it again if the loaded shape is not close enough yet."
                 : $"{targets} joint{(targets == 1 ? " has a target position" : "s have target positions")}. {program} works from {(targets == 1 ? "it" : "them")} after an analysis: use Analyze > Modify Undeformed Geometry with these results, then run again.");
-            Inferred(link, tables, again, said);
+            Inferred(link, tables, again, said, Keep);
+            Keep();
+            foreach (var (kind, api) in Designs.Where(d => again.Contains(d.Kind)))
+            {
+                var want = SapDesign.FileCode(kind, SapKept.CodesOf(tables).First(c => c.Kind == kind).Code);
+                if (CodeIn(link, api) is { } has && !SameCode(kind, has, want)) said.Add($"{program} went back to {has} for the {kind.ToLowerInvariant()} design and did not take {want} again: its design results are by {has}.");
+            }
         }
         catch (Exception ex) when (Expected(ex)) { said.Add(NotIn(link, ex)); }
         return said;
@@ -106,7 +122,7 @@ public static class SapDesignAtRun
 
     /// <summary>The settings written at a place no save of SAP2000's shows, against what SAP2000 reads there: an overwrite it reads otherwise is the user's, so it
     /// goes in through the table; a preference is named only, since the file may not have held what the Engine showed.</summary>
-    static void Inferred(ICsiLink link, Dictionary<string, List<Dictionary<string, string>>> tables, IReadOnlySet<string> again, List<string> said)
+    static void Inferred(ICsiLink link, Dictionary<string, List<Dictionary<string, string>>> tables, IReadOnlySet<string> again, List<string> said, Action keep)
     {
         var names = new Lazy<IReadOnlyList<TableName>>(() => [.. link.Tables()]);
         foreach (var group in InferredItems(tables, again).GroupBy(i => i.Table))
@@ -116,7 +132,7 @@ public static class SapDesignAtRun
             // Nor does the same choice under SAP2000's other name for it: nobody had set it, and the Run made it the user's in 74 steel frames (RMEC, 2026-12-30).
             var other = Missing(rows, [.. group.Where(i => rows.Exists(r => (i.Key.Length == 0 || r.GetValueOrDefault(i.Key) == i.Object) && r.GetValueOrDefault(i.Field) is { Length: > 0 } shown && !SameChoice(shown, i.Value)))]);
             if (other.Count == 0) continue;
-            if (other[0].Key.Length > 0) Put(link, other, said);
+            if (other[0].Key.Length > 0) Put(link, other, said, keep);
             else said.Add($"{link.Program.Name} did not read {(other.Count == 1 ? "a preference" : "preferences")} as the Engine wrote {(other.Count == 1 ? "it" : "them")}: {SapKept.Names(other)}. Check {(other.Count == 1 ? "it" : "them")} in its form.");
         }
     }
@@ -167,7 +183,7 @@ public static class SapDesignAtRun
     internal static bool Expected(Exception ex) => ex is EtabsException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or System.Runtime.InteropServices.COMException;
     internal static string NotIn(ICsiLink link, Exception ex) => $"The settings kept beside the file did not go into {link.Program.Name}: {ex.Message}";
 
-    static void Put(ICsiLink link, List<SapKept.Item> items, List<string> said)
+    static void Put(ICsiLink link, List<SapKept.Item> items, List<string> said, Action? keep = null)
     {
         if (items.Count == 0) return;
         var program = link.Program.Name;
@@ -176,6 +192,7 @@ public static class SapDesignAtRun
         var why = new List<string>();
         foreach (var group in items.GroupBy(i => i.Table))
         {
+            keep?.Invoke();
             if (names.FirstOrDefault(t => Plain(t.Name) == Plain(group.Key) || Plain(t.Key) == Plain(group.Key)) is not { } table) { missed.AddRange(group); why.Add($"{program} has no table {group.Key}"); continue; }
             // SAP2000 stops in a box of its own after 20 errors, and nobody may be there to answer it (RMEC, 2026-12-30: 3 minutes lost, 60 times one word
             // it did not know). So each word meant for many frames is tried once first, and one it refuses is not sent for the others.
@@ -183,6 +200,8 @@ public static class SapDesignAtRun
             // Bracing is in the .sdb the Engine wrote (SapBracing, 2026-12-30), so only a row SAP2000 does not have goes in: sent again it could stand there twice.
             if (group.Key.StartsWith("FRAME DESIGN BRACING", StringComparison.OrdinalIgnoreCase) && Rows(link, table.Key) is { Count: > 0 } there)
                 send = [.. group.GroupBy(i => i.Object).Where(g => Missing(there, [.. g]).Count > 0).SelectMany(g => g)];
+            // A code's preferences are one row: what SAP2000 shows already is not sent, because applying the table can change the code itself (COD, 2026-12-31).
+            if (send[..1] is [{ WholeRow: false, Key.Length: 0 }]) send = Missing(Rows(link, table.Key), send);
             if (send.Count == 0) continue;
             if (!send[0].WholeRow && send.Select(i => i.Object).Distinct().Count() >= 20 && Words(send) is { Count: > 0 } words && Send(link, table.Key, words) is not null)
                 foreach (var one in words)
@@ -193,6 +212,7 @@ public static class SapDesignAtRun
                 if (send[0].WholeRow || send.Select(i => i.Field).Distinct().Count() == 1) why.Add(refused);
                 else foreach (var one in send.GroupBy(i => i.Field)) if (Send(link, table.Key, [.. one]) is { } no) why.Add(no);
             }
+            keep?.Invoke();
             missed.AddRange(Missing(Rows(link, table.Key), [.. group]));
         }
         var put = items.Count - missed.Count;
@@ -242,13 +262,35 @@ public static class SapDesignAtRun
             return (List<Dictionary<string, string>>)link.Raw($"read {key}", m =>
             {
                 int version = 0, records = 0; string[] fields = [], data = [];
-                m.DatabaseTables.GetTableForEditingArray(key, "", ref version, ref fields, ref records, ref data);
+                // Asked to edit a table that is not there now, SAP2000 26.3 lists only 10 of its tables after the next analysis, and no result can be read; giving the edit up or opening another
+                // file does not bring them back (COD, COD2, 2026-12-31). So only a table it lists now is asked for.
+                if (link.Program.Key == CsiProgram.Sap2000.Key && Listed(m) is HashSet<string> now && !now.Contains(key)) return new List<Dictionary<string, string>>();
+                if (Convert.ToInt32(m.DatabaseTables.GetTableForEditingArray(key, "", ref version, ref fields, ref records, ref data)) != 0) m.DatabaseTables.CancelTableEditing();
                 fields ??= []; data ??= [];
+                if (data.Length == 0 && Etabs.EditableTables.ReadByGroupAll(link.Program, m, key) is (string[] allFields, string[] allData, int _)) (fields, data) = (allFields, allData);
                 return Enumerable.Range(0, fields.Length == 0 ? 0 : data.Length / fields.Length)
                     .Select(r => { var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); for (var c = 0; c < fields.Length; c++) row[fields[c]] = data[r * fields.Length + c] ?? ""; return row; }).ToList();
             })!;
         }
         catch (EtabsException ex) when (!ex.NoAnswer) { return []; }
+    }
+
+    /// <summary>The tables with something in them now, or null when the program does not say.</summary>
+    static HashSet<string>? Listed(dynamic m)
+    {
+        try
+        {
+            int n = 0; string[] keys = [], names = []; int[] import = [];
+            return Convert.ToInt32(m.DatabaseTables.GetAvailableTables(ref n, ref keys, ref names, ref import)) == 0 && keys is { Length: > 0 } ? new(keys, StringComparer.OrdinalIgnoreCase) : null;
+        }
+        catch (Exception ex) when (Expected(ex) || ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return null; }
+    }
+
+    /// <summary>Refuses, before SAP2000 is asked, a design table of a code the open model does not have: asking for it costs SAP2000 its list of tables (Rows above).</summary>
+    internal static void Refuse(CsiProgram program, dynamic m, string key)
+    {
+        if (program.Key != CsiProgram.Sap2000.Key || !key.StartsWith("Preferences - ", StringComparison.OrdinalIgnoreCase) && !key.StartsWith("Overwrites - ", StringComparison.OrdinalIgnoreCase)) return;
+        if (Listed(m) is HashSet<string> now && !now.Contains(key)) throw new EtabsException($"{program.Name} has no table {key} now: the open model has another design code, or nothing it is for. Set the design code first.");
     }
 
     /// <summary>The settings the program's rows do not show after they were sent.</summary>

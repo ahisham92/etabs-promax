@@ -81,7 +81,6 @@ public sealed partial class SdbEdits
             props.Add(GeneratedFor(name, h, place));
             items.Add(HingeRecord(assign, h.Bytes(CaseAt, props.Count), spread.Placed, frame));
             results.Add(Blank("S_FrameHingeResult", 3));
-            if (h.Guessed() is { } guess) NotProven($"frame {frame}: {guess}, in the place beside the ones SAP2000's saves show");
         }
         Count(root.Field("BR")!.Field("HingeProperties")!);
         assign.Field("Generated")!.Number = items.Count;

@@ -71,6 +71,14 @@ static class EdbLinkObjectsTests
             Check(d.Count == 0, "differences:\n" + string.Join("\n", d.Take(30)));
         });
 
+        yield return ("EDB edits: two links swap their unique names and nothing else in the file changes", () =>
+        {
+            var m = Read("E2");
+            new EdbEdits(m).NameLinks(new Dictionary<string, string> { ["CPM-K3"] = "CPM-K4", ["CPM-K4"] = "CPM-K3" });
+            var d = Diff(m, Read("E2"));
+            Check(d.Count == 2 && d.All(x => x.Contains("Name")), "differences:\n" + string.Join("\n", d.Take(30)));
+        });
+
         yield return ("EDB edits: link CPM-K4 drawn again on E3 is E2's: its record, bay N3 and two new joints (tonight 2026-12-14)", () =>
         {
             // ETABS drew CPM-K4 before E2's later points, so its plan points sit before them in E2; drawn on E3 they come

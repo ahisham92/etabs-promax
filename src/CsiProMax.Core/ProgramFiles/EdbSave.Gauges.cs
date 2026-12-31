@@ -79,8 +79,8 @@ public static partial class EdbSave
                 var what = $"{kind.Word} {g.Name} {(had is null ? "drawn" : "changed")}";
                 var at = g.Points.Select(p => PanelObjectsText.PointOf(target, p)).ToList();
                 if (at.Exists(p => p is null)) { refused.Add($"{what}: a point above the top story"); continue; }
-                // GA1 and GA3 show a gauge with a property only (docs/NOT-PROVEN.md).
-                Step(what + (g.Property.Length > 0 ? "" : NotProvenMark), e =>
+                // A quad gauge with no property is in no save of ETABS's yet; a line gauge is (F13-0, 2026-12-31).
+                Step(what + (g.Property.Length > 0 || !quad ? "" : NotProvenMark), e =>
                 {
                     var joints = at.Select(p =>
                     {

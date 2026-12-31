@@ -113,11 +113,21 @@ static class SdbConcreteRebarTests
             }));
         }
         if (!File.Exists(Path.Combine(folder, "DC2.sdb"))) yield break;
-        yield return ("sdb rebar: a round column's bars along its sides are refused by name, as SAP2000 refuses them (DC-C2)", () => Saved(Path.Combine(folder, "P01.sdb"), e =>
+        yield return ("sdb rebar: a round column's bars along its sides are refused by name, as SAP2000 refuses them (DC-C2)", () =>
         {
-            Run(e, "define_frame_shape", new { name = "CPM-RO", shape = "Concrete Circle", material = ConcreteOf(e), dims = new { D = 0.7 } });
-            Run(e, "define_frame_rebar", new { section = "CPM-RO", values = new { PATTERN = "R-4-4" } });
-        }, (said, _, _) => Check(!said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("CPM-RO", StringComparison.Ordinal) && said.Contains("circle of bars only", StringComparison.Ordinal), said)));
+            // The command itself says so since 2026-12-24, before any save.
+            var said = "";
+            try
+            {
+                Saved(Path.Combine(folder, "P01.sdb"), e =>
+                {
+                    Run(e, "define_frame_shape", new { name = "CPM-RO", shape = "Concrete Circle", material = ConcreteOf(e), dims = new { D = 0.7 } });
+                    Run(e, "define_frame_rebar", new { section = "CPM-RO", values = new { PATTERN = "R-4-4" } });
+                }, (text, _, _) => said = text);
+            }
+            catch (Exception x) { said = x.Message; }
+            Check(!said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("CPM-RO", StringComparison.Ordinal) && said.Contains("stand in a circle", StringComparison.Ordinal), said);
+        });
         string At(string name) => Path.Combine(folder, name);
         yield return ("sdb rebar: columns in a circle, with a spiral, along the sides and a beam's areas are SAP2000's records byte for byte (CPM_SAP_SAVES26)", () =>
         {

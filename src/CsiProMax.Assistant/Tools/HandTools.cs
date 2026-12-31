@@ -141,7 +141,7 @@ public static class HandTools
             ["load_cases"] = new JsonArray(m.LoadCases.Select(c => (JsonNode)new JsonObject { ["name"] = c.Name, ["type"] = Value(c.Lines, "TYPE") ?? "" }).ToArray()),
             ["combinations"] = new JsonArray(m.Combos.Select(c => (JsonNode)new JsonObject
             {
-                ["name"] = c.Name, ["type"] = Value(c.Lines, "TYPE") ?? "Linear Add", ["notes"] = c.Notes ?? "", ["auto"] = c.Auto,
+                ["name"] = c.Name, ["type"] = Value(c.Lines, "TYPE") ?? "Linear Add", ["notes"] = c.Notes ?? DesignSelections.SapSaid(m, c, "Notes"), ["auto"] = c.Auto || DesignSelections.SapSaid(m, c, "AutoDesign") == "Yes",
                 ["cases"] = new JsonArray(c.Lines.Where(l => l.Count >= 2 && l[0] is "LOADCASE" or "LOADCOMBO").Select(l => (JsonNode)new JsonObject
                 {
                     ["case"] = E2kText.Unquote(l[1]), ["factor"] = E2kText.TryNumber(E2kText.Value(l, "SF"), out var f) ? f : 1,
@@ -393,6 +393,8 @@ public static class HandTools
             }
             m.Grids.AddRange(others);
             // SAP2000's Define Grid System Data shows GLOBAL as the name: naming it is no rename (every-button run, Ahmed 2026-12-30).
+            // A name of blanks is no name: the text file loses it (edit carry, 2026-12-31), and the forms ask for one.
+            if (Opt(a, "system_name") is { } typed && string.IsNullOrWhiteSpace(typed)) throw new ToolInputException("A grid system needs a name.");
             if (Opt(a, "system_name") is { } sys && sys != m.GridSystem && !(m.Target == "sap2000" && sys.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)))
             {
                 // SAP2000's grids belong to a coordinate system (GLOBAL), which has no grid system name to keep.
@@ -562,8 +564,7 @@ public static class HandTools
     /// Why a work plane is refused on this model, or null. A model opened from SAP2000's own .SDB is saved back into it,
     /// and that file keeps no work plane: the plane stayed in the Engine and was lost at the save, which the save said as
     /// "already holds the model" (0.4.113 report bug 4, Ehab 2026-12-07). ETABS has them (Draw > Working Planes, pictured
-    /// in 23.2), so there they are taken and kept beside the .EDB, which no save shows a place for them in (PanelsKept,
-    /// every-button sweep 2026-12-30; refused from 2026-12-15 until then).
+    /// in 23.2), so there they are taken and go into the .EDB as ETABS's own (EdbWorkPlanes, 2026-12-31).
     /// </summary>
     public static string? WorkPlaneRefusal(StructuralModel m)
     {
@@ -857,10 +858,21 @@ public static class HandTools
             var combo = Existing(m.Combos, was, c => c.Name, "combination");
             var notes = a.TryGetProperty("notes", out var nv) && nv.ValueKind == JsonValueKind.String ? nv.GetString() : null;
             var auto = a.TryGetProperty("auto", out var av) && av.ValueKind == JsonValueKind.True;
-            if (combo is null) { m.Combos.Add(new LoadCombo { Name = name, Lines = lines, Notes = notes is { Length: > 0 } ? notes : null, Auto = auto }); return Done($"added {name}"); }
+            // SAP2000 keeps both in its own row of the combination: typed here they never reached its file (2026-12-31).
+            var sap = m.Target == ProgramOptions.Sap2000;
+            if (combo is null)
+            {
+                var made = new LoadCombo { Name = name, Lines = lines, Notes = !sap && notes is { Length: > 0 } ? notes : null, Auto = !sap && auto };
+                m.Combos.Add(made);
+                // One deleted under this name before leaves its row; the new one starts without it.
+                if (sap && m.DefinitionTables?.GetValueOrDefault("Combination Definitions") is { } rows) rows.RemoveAll(r => r.GetValueOrDefault("ComboName") == name);
+                if (sap) DesignSelections.SapSay(m, made, notes, auto);
+                return Done($"added {name}");
+            }
             if (combo.Auto && !auto) throw new ToolInputException($"'{was}' is a default design combination (Auto Combination: Yes, Not Editable).");
-            if (notes is not null) combo.Notes = notes.Length > 0 ? notes : null;
-            if (auto) combo.Auto = true; // Add Default Design Combos over one of the same name
+            if (sap) DesignSelections.SapSay(m, combo, notes, auto);
+            else if (notes is not null) combo.Notes = notes.Length > 0 ? notes : null;
+            if (auto && !sap) combo.Auto = true; // Add Default Design Combos over one of the same name
             // What ETABS keeps on a combination beyond its type and cases (design use, ...) stays.
             combo.Lines = lines.Concat(combo.Lines.Skip(1).Where(l => l.Count > 0 && l[0] is not ("LOADCASE" or "LOADCOMBO" or "TYPE"))).ToList();
             if (was != name) { combo.Name = name; RenameCase(m, was!, name); SapLoadTables.Rename(m, "combo", was!, name); SafeRenameFollow.Now(m, "combo", was, name); }

@@ -22,6 +22,14 @@ public static partial class EdbModel
     const string UnbracedC = "L22C", Unbraced = "L22", WalkingForce = "WalkingForce", RunningForce = "RunningForce";
     static readonly string[] Bracings = ["Program Determined", "Bracing Specified", "Length Specified"], DeckDirections = ["Perpendicular", "Parallel"];
 
+    /// <summary>The lengths of a composite beam for bracing: the field that says how, whether it is a length, the length, the ratio, the one place both have, and
+    /// the number of Length Specified there. Lx, Ly and Lz go with Consider Axial Force; ETABS's table has none of them, its form and file do (F27, 2026-12-31).</summary>
+    static readonly (string How, string Absolute, string Length, string Ratio, string Place, int Specified)[] BeamLengths =
+    [
+        ("BracingC", "IsL22CAbs", "ABSL22C", "RELL22C", UnbracedC, 3), ("Bracing", "IsL22Abs", "ABSL22", "RELL22", Unbraced, -3),
+        .. new[] { "C", "" }.SelectMany(c => new[] { "Lx", "Ly", "Lz" }.Select(x => (x + "Method" + c, "Is" + x + c + "Abs", "ABS" + x + c, "REL" + x + c, x + c, 2))),
+    ];
+
     /// <summary>A table's field that says whether the one it goes with is the user's.</summary>
     static DesignOverwrite UserDefined(string key, string of) => Named(key, OverwriteType.UserDefined, OverwriteForm.Own, of);
 
@@ -104,11 +112,15 @@ public static partial class EdbModel
         // The unbraced length is one number, a length or a ratio of the beam's own; 1 is the program's own of each.
         Named("BracingC", OverwriteType.Choice, OverwriteForm.Plain, list: Bracings), Named("IsL22CAbs", OverwriteType.YesNo, OverwriteForm.Plain), Named(UnbracedC, form: OverwriteForm.Plain), Shared("ABSL22C", UnbracedC), Shared("RELL22C", UnbracedC),
         Named("Bracing", OverwriteType.Choice, list: Bracings), Named("IsL22Abs", OverwriteType.YesNo, OverwriteForm.Plain), Named(Unbraced, form: OverwriteForm.Plain), Shared("ABSL22", Unbraced), Shared("RELL22", Unbraced),
+        Named("AxialForce", OverwriteType.YesNo, OverwriteForm.Own), Named("MagnifyMoments", OverwriteType.YesNo, OverwriteForm.Own),
+        .. BeamLengths[2..].SelectMany(x => new[] { Named(x.How, OverwriteType.Choice, OverwriteForm.Plain, list: ["Program Determined", "Length Specified"]), Named(x.Absolute, OverwriteType.YesNo, OverwriteForm.Plain), Named(x.Place, form: OverwriteForm.Plain), Shared(x.Length, x.Place), Shared(x.Ratio, x.Place) }),
         UserDefined("LLRFCond", "LLRF"), Named("LLRF", form: OverwriteForm.Own),
         // The left side is the first of the two places: PB1 (2026-12-31), a deck and Parallel left and Perpendicular right in ETABS.
         UserDefined("DeckLeftCond", "DeckLeft"), Named("DeckLeft", OverwriteType.Deck, OverwriteForm.Own), UserDefined("DeckRightCond", "DeckRight"), Named("DeckRight", OverwriteType.Deck, OverwriteForm.Own),
         UserDefined("DeckDirLeftCond", "DeckDirLeft"), Named("DeckDirLeft", OverwriteType.Direction, OverwriteForm.Own, list: DeckDirections),
         UserDefined("DeckDirRightCond", "DeckDirRight"), Named("DeckDirRight", OverwriteType.Direction, OverwriteForm.Own, list: DeckDirections),
+        // The form's b-eff each side, which its table has no field for: typed as 700 and 850 in ETABS's form, kept over a reopening (WF, 2026-12-31).
+        UserDefined("BEffLeftCond", "BEffLeft"), Named("BEffLeft", form: OverwriteForm.Own), UserDefined("BEffRightCond", "BEffRight"), Named("BEffRight", form: OverwriteForm.Own),
         Named("UnifSpacing", form: OverwriteForm.Plain), Named("StudCapacity"), Named("FixedCamber", form: OverwriteForm.Plain),
         // ETABS made 1 of the fractions sent to it (OW01, OW08 and OW15); 2 to 6 written by the Engine are read as they are (DS00 to DS28, 2026-12-31).
         Named("MaxStudsPerRow", OverwriteType.Whole, OverwriteForm.Own),
