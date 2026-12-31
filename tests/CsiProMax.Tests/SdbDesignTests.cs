@@ -119,6 +119,8 @@ static class SdbDesignTests
                             if (first?.GetValueOrDefault(pair[0]) is not { } shown) { unread++; missing.Add(pair[0]); }
                             else if (Same(shown, pair[1].Trim())) right++;
                             // SAP2000's own table says Yes for TS 500's seismic zone and takes no other word; the record holds 5, Zone 4, as AASHTO's does.
+                            // SAP2000's table says Program Determined for ACI 350-20's durability whatever its form and its file have (D9, 2026-12-31).
+                            else if (pair[0] == "CDurability" && pair[1].Trim() == "Program Determined") unread++;
                             else if (pair[0] == "Zone" && pair[1].Trim() == "Yes" && code.StartsWith("TS 500", StringComparison.Ordinal)) unread++;
                             else faults.Add($"{name} {kind} {code} file 0 {pair[0]}: SAP2000 {pair[1]}, read {shown}");
                     }
@@ -305,10 +307,11 @@ static class SdbDesignTests
             // What goes into the file at a sister code's or ETABS's place is laid beside what SAP2000 reads there; the program's own is no question.
             Dictionary<string, List<Dictionary<string, string>>> inferred = new(StringComparer.OrdinalIgnoreCase)
             {
-                ["PROGRAM CONTROL"] = [new() { ["ConcCode"] = "Indian IS 456-2000" }],
-                ["OVERWRITES - CONCRETE DESIGN - INDIAN IS 456-2000"] = [new() { ["Frame"] = "7", ["TopLeftAs"] = "0.5", ["BotLeftAs"] = "Program Determined", ["XLMajor"] = "0.9" }],
+                ["PROGRAM CONTROL"] = [new() { ["SteelCode"] = "Italian NTC 2008" }],
+                ["OVERWRITES - STEEL DESIGN - ITALIAN NTC 2008"] = [new() { ["Frame"] = "7", ["C1C2C3Option"] = "Method 2 - General", ["Ly"] = "0.9" }, new() { ["Frame"] = "8", ["C1C2C3Option"] = "Program Determined" }],
             };
-            That(SapKept.TakeOut(inferred).Count == 0 && CsiProMax.Assistant.Sap2000.SapDesignAtRun.InferredItems(inferred, new HashSet<string>()).Single() is { Object: "7", Field: "TopLeftAs", Value: "0.5" }, "the inferred ones are checked at the Run");
+            That(SapKept.TakeOut(inferred).Count == 0 && !CsiProMax.Assistant.Sap2000.SapDesignAtRun.InferredItems(inferred, new HashSet<string>()).Any(), "none of a listed code is inferred any more (D9C)");
+            foreach (var code in new[] { "Italian NTC 2008", "Italian NTC 2018" }) That(SapDesign.Words("Steel", 'O', code, "C1C2C3Option").SequenceEqual(["Method 1 - ENV 1993-1-1:1992", "Method 2 - General", "Method 3 - User Defined"]) && !SapDesign.Inferred("Steel", 'O', code, "C1C2C3Option"), code + "'s C1, C2, C3 option");
             That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "CSA A23.3-19", "CSA-A233-19") && !CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "ACI 318-99", "Chinese 2010"), "a code by either name");
             That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.ToPut(tables, new HashSet<string> { "Steel" }).Select(i => i.Field).SequenceEqual(["PatLLF", "NSInteractionMethod"]), "a code set again: its preferences");
         });
@@ -342,6 +345,15 @@ static class SdbDesignTests
                 That(put.Exists(i => i is { Field: "PatLLF", Value: "0.74" }) && put.Exists(i => i is { Field: "SRatioLimit", Value: "0.89" }) && put.Exists(i => i is { Field: "XLMajor", Object: "DSS1", Value: "0.86" }), "its settings go in after the code");
             }
             finally { File.Delete(copy); }
+        });
+        yield return ("sdb design codes: what the Run puts in goes on after bracing that is all there, and AASHTO LRFD preferences are not sent but named", () =>
+        {
+            var api = new BracedAashto();
+            var link = new SafeMemory(new CsiProMax.Assistant.Etabs.MemoryEtabs(), new object(), CsiProMax.Assistant.Etabs.CsiProgram.Sap2000) { Api = api, Listed = [.. BracedAashto.Tables.Keys.Select(k => new CsiProMax.Assistant.Etabs.TableName(k, k, false))] };
+            var said = new List<string>();
+            CsiProMax.Assistant.Sap2000.SapDesignAtRun.Put(link, [new("FRAME DESIGN BRACING - POINT", "#Frame", "DSS1", "Frame", "DSS1"), new("FRAME DESIGN BRACING - POINT", "#Frame", "DSS1", "RelDist", "0.4"),
+                new("PREFERENCES - STEEL DESIGN - AASHTO-LRFD-2020", "", "", "PatLLF", "0.74"), new("PREFERENCES - STEEL DESIGN - AASHTO-LRFD-2020", "", "", "PhiC", "0.95")], said);
+            That(said.Count == 2 && said[0].Contains("did not keep") && said[0].Contains("PatLLF 0.74") && !said[0].Contains("PhiC") && said[1].StartsWith("2 "), string.Join(" / ", said));
         });
         // A row of them sent through the table damaged the model open in SAP2000 26.3 ("System memory preserve error for OptimizationD!", PC check 2026-12-30).
         yield return ("sdb design targets: never sent to SAP2000, by the Run, the chat's tables or the .s2k, and named", () =>
@@ -611,7 +623,7 @@ static class SdbDesignTests
             That(words.Count == 2 && words[0] is { Object: "1", Value: "Method 1" } && words[1] is { Object: "31", Value: "Method 2" }, "each word once: " + string.Join("; ", words));
             That(SapDesign.OwnWord("Aluminum", "C1C2C3Option", 1) == "Method 1 - EC9" && SapDesign.OwnWord("Cold Formed", "C1C2C3Option", 1) is null && SapDesign.PlaceOf("Concrete", 'O', "Eurocode 2-2004", "BracedMinor") is { At: 826 } && SapDesign.InFile("Cold Formed", 'O', "AISI-16", "WithHole"), "the places and words of the PC check");
             That(SapDesign.ShowsOwnWord("SP 16-13330-2017", "TopLoaded") && !SapDesign.ShowsOwnWord("Chinese 2018", "TopLoaded") && SapDesign.Words("Steel", 'O', "EN 1993-1-1:2005", "C1C2C3Option")[2] == "Method 3 - User Defined"
-                && SapDesign.Words("Steel", 'O', "Italian NTC 2008", "C1C2C3Option")[2] == "Method 3", "SAP2000's words of 2026-12-31");
+                && SapDesign.Words("Steel", 'O', "Italian NTC 2008", "C1C2C3Option")[2] == "Method 3 - User Defined", "SAP2000's words of 2026-12-31");
             Dictionary<string, List<Dictionary<string, string>>> braced = new(StringComparer.OrdinalIgnoreCase)
             {
                 ["CONNECTIVITY - FRAME"] = [new() { ["Frame"] = "7" }], ["FRAME DESIGN BRACING - POINT"] = [new() { ["Frame"] = "7", ["Type"] = "Top", ["DistType"] = "Relative", ["RelDist"] = "0.25" }],
@@ -643,6 +655,74 @@ static class SdbDesignTests
                 ("Cold Formed", "Eurocode 3 1-3 2006", "MemberBucklingInteractionEquation", 476, 5), ("Concrete", "Eurocode 2-2023", "Country", 461, 13), ("Concrete", "ACI 350-20", "CDurability", 1087, 2) })
                 That(SapDesign.PlaceOf(kind, 'P', code, item)?.At == at && !SapDesign.Inferred(kind, 'P', code, item) && SapDesign.Words(kind, 'P', code, item).Length == words, $"{code} {item}: {SapDesign.PlaceOf(kind, 'P', code, item)}, {string.Join("~", SapDesign.Words(kind, 'P', code, item))}");
         });
+        yield return ("sdb design: AA 2015's and AA 2020's K1, B1 and B2 are where SAP2000's own saves have them, and their demand limit is shown as SAP2000 shows it", () =>
+        {
+            foreach (var code in new[] { "AA 2015", "AA 2020" })
+                foreach (var (item, at) in new[] { ("CmMajor", 216), ("CmMinor", 224), ("Za", 420), ("K1Major", 456), ("K1Minor", 464), ("B1Major", 580), ("B1Minor", 588), ("B2Major", 596), ("B2Minor", 604) })
+                    That(SapDesign.PlaceOf("Aluminum", 'O', code, item)?.At == at && !SapDesign.Inferred("Aluminum", 'O', code, item), $"{code} {item}: {SapDesign.PlaceOf("Aluminum", 'O', code, item)}");
+            That(SapDesign.ShowsOwnNumber("Aluminum", "AA 2015", "SRLimit") && !SapDesign.ShowsOwnNumber("Aluminum", "AA 2015", "LLRF") && !SapDesign.ShowsOwnNumber("Cold Formed", "AISI-16", "SRLimit"), "the demand limit");
+            // Script D9B set each through SAP2000's table: No for the shear check is the last number of ACI 350-20's shell record, No for the durability the first.
+            foreach (var (item, at) in new[] { ("CDurability", 0), ("ShrDesMet", 4), ("CotTheta", 8), ("AddTenForce", 16), ("CShrDes", 20) }) That(SapDesign.PlaceOf("Concrete Shell", 'P', "ACI 350-20", item) is { Block: 1 } p && p.At == at && !SapDesign.Inferred("Concrete Shell", 'P', "ACI 350-20", item), "ACI 350-20 shell " + item);
+            foreach (var (code, item) in new[] { ("Indian IS 456-2000", "TopLeftAs"), ("SP 63-13330-2012", "a-crc-ult"), ("Italian NTC 2008", "RebarBot"), ("ACI 350-20", "RebarTop") }) That(!SapDesign.Inferred("Concrete", 'O', code, item), code + " " + item);
+            foreach (var (code, item) in new[] { ("Italian NTC 2008", "AlphaLCC"), ("Italian NTC 2008", "RebarTop"), ("SP 63-13330-2012", "Reliability"), ("SP 63-13330-2012", "RibbedBar") }) That(!SapDesign.Inferred("Concrete", 'P', code, item), code + " " + item);
+        });
+        // SAP2000's own saves with each design item set through its API (PC scripts D9 and D9B, 2026-12-31; not in the repo, a folder each with ; between): log.txt has SAP2000's own table row after each step.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_D9") is { Length: > 0 } folders)
+            yield return ("sdb design D9: every setting put by SAP2000's design API reads as SAP2000's own table has it, and is written as SAP2000 writes it", () =>
+            {
+                static Dictionary<string, string> Pairs(string s) => s.Split(" | ").Select(x => x.Split('=', 2)).Where(x => x.Length == 2 && x[0].Trim().Length > 0).ToDictionary(x => x[0].Trim(), x => x[1].Trim(), StringComparer.OrdinalIgnoreCase);
+                static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase) || double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) <= 1e-6 * Math.Max(1, Math.Abs(y));
+                // SAP2000's table names a beam's bar with a word of another list under NTC 2008 and SP 63 (#7 typed comes back as Heavily Welded, its number in the file is #7's), has one word for ACI 350-20's durability whatever its form has, and the plain word for an item it was told to free.
+                static bool Own(string code, string item, string has) => item is "RebarTop" or "RebarBot" && has is "Hot Rolled" or "Hot Finished" or "Cold Formed" or "Stress Relieved" or "Lightly Welded" or "Heavily Welded" ||  item == "CDurability" && has == "Program Determined" || SapDesign.ShowsOwnWord(code, item) || item == "B2Minor" && code == "AA 2015" && has == "1";
+                foreach (var d9 in folders.Split(';')) {
+                string pt = "", ot = ""; var prefs = new Dictionary<string, string>(); var frames = new Dictionary<string, Dictionary<string, string>>(); var faults = new List<string>(); int right = 0, files = 0;
+                foreach (var line in File.ReadLines(Path.Combine(d9, "log.txt")).Select(l => l.TrimEnd()))
+                {
+                    string? After(string word) => line.IndexOf(word, StringComparison.Ordinal) is > 0 and var i ? line[(i + word.Length)..] : null;
+                    if (line.Contains(" PART ")) { pt = ot = ""; prefs = []; frames = []; }
+                    if (After(" fields Preferences - ") is { } f) { pt = "Preferences - " + f[..f.LastIndexOf(" (", StringComparison.Ordinal)]; prefs = []; }
+                    if (After(" fields Overwrites - ") is { } g) { ot = "Overwrites - " + g[..g.LastIndexOf(" (", StringComparison.Ordinal)]; frames = []; }
+                    if (After(" HAS Preferences ") is { } h) prefs = Pairs(h);
+                    if (After(" HAS Overwrites ") is { } w && Pairs(w) is var row && row.TryGetValue("Frame", out var on)) frames[on] = row;
+                    if (After(" save ") is not { } save || save.Contains("-0.sdb", StringComparison.Ordinal) || prefs.Count == 0 && frames.Count == 0) continue;
+                    var name = save[(save.LastIndexOf('\\') + 1)..save.IndexOf(".sdb", StringComparison.Ordinal)]; var path = Path.Combine(d9, name + ".sdb");
+                    if (!File.Exists(path)) continue;
+                    files++; var rows = Rows(path);
+                    void Compare(string table, string who, Dictionary<string, string> has, Dictionary<string, string>? got)
+                    {
+                        var code = table[(table.IndexOf(" Design - ", StringComparison.Ordinal) + 10)..];
+                        foreach (var (item, value) in has.Where(kv => kv.Value.Length > 0 && kv.Key is not ("Frame" or "DesignSect")))
+                            if (got?.GetValueOrDefault(item) is { } ours && Same(ours, value)) right++; else if (!Own(code, item, value)) faults.Add($"{name} {who} {item}: SAP2000 {value}, ours {got?.GetValueOrDefault(item)}");
+                    }
+                    if (prefs.Count > 0) Compare(pt, "", prefs, rows.GetValueOrDefault(pt.ToUpperInvariant())?.FirstOrDefault());
+                    foreach (var (frame, has) in frames) Compare(ot, frame, has, rows.GetValueOrDefault(ot.ToUpperInvariant())?.FirstOrDefault(r => r["Frame"] == frame));
+                }
+                That(files > 0 && faults.Count == 0, $"{faults.Count} different of {right + faults.Count}: " + string.Join("; ", faults.Take(8)));
+                Console.WriteLine($"      {files} saves, {right} values the same");
+                // ACI 350-20's shell, one choice turned at a time: the Engine's record is SAP2000's.
+                if (File.Exists(Path.Combine(d9, "H350-tab-4.sdb")) && File.Exists(Path.Combine(d9, "H350-tab-5.sdb")))
+                    foreach (var (n, item, word) in new[] { (1, "CShrDes", "No"), (2, "ShrDesMet", "Method 2"), (3, "AddTenForce", "No"), (4, "CDurability", "No") })
+                    {
+                        var from = Path.Combine(d9, "H350-tab-0.sdb"); var to = Path.Combine(Path.GetTempPath(), $"cpm-shell-{n}.sdb"); var now = Rows(from);
+                        now["PREFERENCES - CONCRETE SHELL DESIGN - ACI 350-20"][0][item] = word;
+                        var said = SdbSave.Save(from, now, to); That(said.Refused.Count == 0, item + ": " + string.Join("; ", said.Refused));
+                        static string Shell(string f) => Convert.ToHexString(ProgramModel.Open(ProgramFile.Read(f)).Section(1).Field("ConcreteShellACI")!.Items![0].Bytes);
+                        That(Shell(to) == Shell(Path.Combine(d9, $"H350-tab-{n}.sdb")), $"{item} {word}: {Shell(to)}"); File.Delete(to);
+                    }
+                // The values SAP2000 put on one frame, put on another one by the Engine: the two records are the same but for the frame.
+                foreach (var (file, code) in new[] { ("AA15-api-DSA2-1", "AA 2015"), ("AA20-api-DSA2-1", "AA 2020") }.Where(x => File.Exists(Path.Combine(d9, x.Item1 + ".sdb"))))
+                {
+                    var model = ProgramModel.Open(ProgramFile.Read(Path.Combine(d9, file + ".sdb")));
+                    var set = Rows(Path.Combine(d9, file + ".sdb"))[SapDesign.Table('O', "Aluminum", code)].First(r => r["Frame"] == "DSA2").Where(kv => kv.Key != "Frame").ToDictionary();
+                    new SdbEdits(model).SetFrameOverwrites("Aluminum", "DSA3", set);
+                    static Value? In(Value v, string name) => v.Name == name ? v : (v.Items ?? []).Where(x => x.Items is not null).Select(x => In(x, name)).FirstOrDefault(x => x is not null);
+                    var after = ProgramModel.Open(ProgramFile.Read(model.Write())).Section(1);
+                    byte[] Of(string frame) => In(after, "AluminumOverwrites")!.Items!.First(x => x.Items![0].Number == after.Field("Frames")!.Items!.FindIndex(y => y.Items![0].Text == frame) + 1).Items![1].Bytes;
+                    var differ = Enumerable.Range(0, 628).Where(k => Of("DSA2")[k] != Of("DSA3")[k]).ToList();
+                    That(differ.Count == 0, $"{file}: bytes {string.Join(",", differ)}");
+                }
+                }
+            });
         yield return ("sdb design: SAP2000's Design and Analyze menus have its items in its order (pictures, 2026-12-31), and a changed design section keeps the frame's other overwrites", () =>
         {
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
@@ -828,6 +908,22 @@ static class SdbDesignTests
         });
     }
 }
+
+    /// <summary>A SAP2000 with steel code AASHTO LRFD 2020 and one bracing; it has no call that applies a table, so sending one fails.</summary>
+    public sealed class BracedAashto
+    {
+        public static readonly Dictionary<string, (string[] Fields, string[] Data)> Tables = new()
+        {
+            ["Frame Design Bracing - Point"] = (["Frame", "RelDist"], ["DSS1", "0.4"]), ["Preferences - Steel Design - AASHTO-LRFD-2020"] = (["PatLLF", "PhiC"], ["0.75", "0.95"]),
+        };
+        public TablesOf DatabaseTables { get; } = new();
+        public sealed class TablesOf
+        {
+            public int GetAvailableTables(ref int n, ref string[] keys, ref string[] names, ref int[] import) { keys = names = [.. Tables.Keys]; (n, import) = (keys.Length, new int[keys.Length]); return 0; }
+            public int CancelTableEditing() => 0;
+            public int GetTableForEditingArray(string key, string group, ref int version, ref string[] fields, ref int records, ref string[] data) { (fields, data) = Tables[key]; records = 1; return 0; }
+        }
+    }
 
     /// <summary>A SAP2000 with one design table, which remembers what it was asked for.</summary>
     public sealed class OneDesignTable

@@ -196,7 +196,8 @@ public static class SapTemplates
             made = ModelUnits.Convert(made, m.Units);
             for (var i = 0; i < 3; i++) origin[i] = m.FromMetres(origin[i]);
         }
-        var place = At(origin);
+        // The pipe has its own Locate Component form, whose turns are not the coordinate systems', and is built where that puts it.
+        var place = f.Kind.Equals(SapPipesPlates.Kind, StringComparison.OrdinalIgnoreCase) ? p => p : At(origin);
         var template = new SapSheet(S2kWriter.Write(made).Text);
         var written = S2kWriter.Write(m).Text;
         var sheet = new SapSheet(written);

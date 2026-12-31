@@ -495,7 +495,7 @@ public static class SdbModel
                         if (p.Type == 'D')
                         {
                             var v = BitConverter.ToDouble(blocks[p.Block], p.At);
-                            if (SapDesign.Sane(v)) Add(row, item.Name, double.IsNegative(v) && v != 0 ? N(-v) : "0", From(p) + " (minus the value when set)");
+                            if (SapDesign.Sane(v)) Add(row, item.Name, double.IsNegative(v) && v != 0 ? N(-v) : SapDesign.ShowsOwnNumber(kind.Kind, code, item.Name) ? N(v) : "0", From(p) + " (minus the value when set)");
                             continue;
                         }
                         var n = BitConverter.ToInt32(blocks[p.Block], p.At);
@@ -726,8 +726,8 @@ public static class SdbModel
                 Number(row, shell, e, "CotTheta", 44);
                 Code(row, shell, e, "AddTenForce", 52, NoYes);
             }
-            // ACI 350-20 shells: the design's time history choice is in the preferences' own record, the rest in the code's (DS13, 2026-12-24).
-            if (model.Field("ConcreteShellPreferences") is { } shells && shells.Field("Code")?.Text == "ACI 350-20" && model.Field("ConcreteShellACI") is { Format: 1, Items: [{ Kind: Kind.Raw, Bytes.Length: 28 }] } aci)
+            // ACI 350-20 shells: the design's time history choice is in the preferences' own record, the rest in the code's (DS13, 2026-12-24), before its list of design requests.
+            if (model.Field("ConcreteShellPreferences") is { } shells && shells.Field("Code")?.Text == "ACI 350-20" && model.Field("ConcreteShellACI") is { Format: 1, Items: [{ Kind: Kind.Raw, Bytes.Length: 24 }, ..] } aci)
             {
                 var row = Row("PREFERENCES - CONCRETE SHELL DESIGN - ACI 350-20");
                 var main = shells.Items!.FindLastIndex(v => v.Kind == Kind.Raw);

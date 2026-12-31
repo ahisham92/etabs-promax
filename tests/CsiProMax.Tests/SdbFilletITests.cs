@@ -35,6 +35,13 @@ static class SdbFilletITests
                     if (Math.Abs(f[keys[k]] / p[5 + k] - 1) > 1e-12) throw new Exception($"tf {p[2]} tw {p[3]} r {p[4]}: {keys[k]} {f[keys[k]]:R}, SAP2000 {p[5 + k]:R}");
             }
             if (SdbSave.SapFilletChords(0.02) != 4 || SdbSave.SapFilletChords(0.03) != 5 || SdbSave.SapFilletChords(0.002) != 3 || SdbSave.SapFilletChords(0.05) != 6) throw new Exception("chord count");
+            // Every step of SAP2000 26.3's own in a foot and an inch model (NPQ14 K2 and K3, 2026-12-31): the last fillet of each count and the first of the next, in mm.
+            foreach (var unit in new[] { 1 / 0.3048, 1 / 0.0254 })
+            {
+                using var units = new SdbSave.FilletUnits(unit);
+                foreach (var (mm, n) in new[] { (5.0, 3), (23, 3), (23.5, 4), (31, 4), (31.5, 5), (38.5, 5), (39, 6), (45, 6) })
+                    if (SdbSave.SapFilletChords(mm / 1000 * unit) is var had && had != n) throw new Exception($"{mm} mm, {unit:G4} units in a metre: {had} chords, SAP2000 {n}");
+            }
         });
         yield return ("sdb fillet I: its shear areas are SAP2000's within 0.07%, and within 1.2% where it is named not proven, on all 14 of P22g", () =>
         {

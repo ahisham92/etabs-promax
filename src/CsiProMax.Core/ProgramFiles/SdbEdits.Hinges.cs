@@ -403,8 +403,9 @@ public sealed partial class SdbEdits
         // SAP2000 26.3 itself deletes a hinge with yield values from a General section ("Error in regenerating hinges", NPQ8 H4, 2026-12-31), and from a
         // cold formed C (17) or Z (19) (NPQ10B H4).
         if (section.Field("Shape")?.Number is 10 or 17 or 19) throw Refused($"a hinge with yield values on frame {frame} of the {(section.Field("Shape")!.Number == 10 ? "General" : "cold formed")} section {section.Field("Name")?.Text}, which SAP2000 itself deletes; give the hinge its own scale factors");
-        // A double channel (11) is as the rest (NPQ8 H4, 2026-12-31).
-        if (section.Field("Shape")?.Number is not (>= 1 and <= 4 or >= 6 and <= 9 or 11)) NotProven($"a hinge on frame {frame} of section {section.Field("Name")?.Text}, a shape whose yield values no save shows");
+        // A double channel (11) is as the rest (NPQ8 H4, 2026-12-31), and SAP2000 kept the hinges the Engine gave a drawn section (13), a cold
+        // formed Hat (22) and a built up I with cover plates (23) as written (NPQ14 G1).
+        if (section.Field("Shape")?.Number is not (>= 1 and <= 4 or >= 6 and <= 9 or 11 or 13 or 22 or 23)) NotProven($"a hinge on frame {frame} of section {section.Field("Name")?.Text}, a shape whose yield values no save shows");
         var materials = List("Materials");
         var mp = (int)section.Field("Material")!.Number;
         if (mp < 1 || mp > materials.Count) throw NoTemplate("the section's material");

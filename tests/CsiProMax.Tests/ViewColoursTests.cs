@@ -49,7 +49,7 @@ static class ViewColoursTests
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
             string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
             var js = "let mode = 'printer', program = 'etabs', ownColours = {devices: [{DeviceType: 'Color Printer', ColorBeams: 'Red'}]}; const $ = () => ({value: mode}), rgb = x => x;\n" +
-                Taken("const hmColorHex", "\n") + Taken("const sapColorWord", "\n") + "\n" + Taken("const sapColorHex", "\n") + "\n" + Taken("const sapInk = ", "\n") + "\n" + Taken("const printerDef", "function theme()") +
+                Taken("const etoColorWord", "\n") + "\n" + Taken("const hmColorHex", "\n") + Taken("const sapColorWord", "\n") + "\n" + Taken("const sapColorHex", "\n") + "\n" + Taken("const sapInk = ", "\n") + "\n" + Taken("const printerDef", "function theme()") +
                 "const a = deviceInk(); mode = 'bw'; const b = deviceInk(); program = 'sap2000'; const c = deviceInk(); mode = 'kind'; console.log([a.beam, a.column, b.column, b.wall, c.beam, c.floor, deviceInk()].join());";
             if (SpectrumFormCurveTests.Node(js) is not { } said) return; // a PC without node; GitHub's runners have it
             Check(said.Trim() == "#ff0000,#0000ff,#000000,#c0c0c0,#000000,#c0c0c0,", "the inks: " + said);
@@ -114,6 +114,19 @@ static class ViewColoursTests
                 "const l = ribLines({pts: [[0, 0, 3], [10, 0, 3], [10, 5, 3], [5, 5, 3], [5, 10, 3], [0, 10, 3]]}, [2.5, 0], 0); console.log(l.map(([a, b]) => [a[1], b[0] - a[0], a[2]].join(' ')).join('|'));";
             if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "2.5 10 3|5 5 3|7.5 5 3|10 5 3" || said.Trim() == "0 10 3|2.5 10 3|5 5 3|7.5 5 3", "the ribs: " + said);
             foreach (var part in new[] { "opt.tStrands && w.strands", "ribDraw(p, g, to, T); soilDraw(p, g, to, T);", "if (held && !held.has(key(...at))) continue;", "program !== \"safe\" || opt.dsWidth" }) Check(html.Contains(part), "viewer.html lost " + part);
+        });
+
+        yield return ("views: elongation, stations and connections come from the program's results, and the print's lines from the preferences", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
+            var js = "const program = 'safe', num = String, isNum = x => x !== '' && isFinite(x), slabLevel = () => 7, opt = {}, look = {minLine: 1, printLine: 4};\n" + Taken("const norm = s =>", "\n") + "\n" + Taken("function col(fields", "\n") + "\n" +
+                "const P = {tables: {a: {name: 'Tendon - Total Elongation', fields: ['Name', 'Jacking Location', 'Force - End J', 'Elongation - End J'], units: ['', '', 'kN', 'mm'], rows: [['T1', 'J End', 100, 42.5]]}, b: {name: 'Strip Forces', fields: ['Strip', 'Station', 'GlobalX', 'GlobalY'], rows: [['CSA1', 0, 0, 1], ['CSA1', 2, 2, 1], ['CSA1', 2, 2, 1]]}}};\n" +
+                "const frames = [{id: 1, name: 'B1'}, {id: 2, name: 'B2'}, {id: 3, name: 'B3'}], assign = {f: {B2: {w: {fConn: 'Type SidePlate, Connection Location I-End'}}}}, design = [{key: 'connection', items: new Map([['x', {objs: [1]}]])}];\n" +
+                Taken("const rowsOfResult =", "function connDraw(") + Taken("let printing = null;", "function printed(") +
+                "console.log([tendonElong('T1'), tendonElong('T9'), JSON.stringify(stripStations('CSA1')), stripStations('no').length, JSON.stringify(connEnds().map(e => [e[0].name, e[1], e[2]])), printerMin(1).toFixed(2), printerMin(0.5).toFixed(2), screenMin()].join(';'));";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "Elongation J 42.5 mm;;[[0,1,7],[2,1,7]];0;[[\"B1\",true,true],[\"B2\",true,false]];0.64;1.28;1", "shown from results: " + said);
+            foreach (var part in new[] { "opt.tElong && tendonElong(t.name)", "look.fillShade ? {n, c: cen", "MinPLineThick: gfx.PLineThick", "printed(onPage, () => etfRShot(p, 3))", "\"beforeprint\"" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
     }
 }
