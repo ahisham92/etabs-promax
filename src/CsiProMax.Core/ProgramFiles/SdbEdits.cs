@@ -2026,6 +2026,10 @@ public sealed partial class SdbEdits
         var halves = frames.Where(f => f.Items?.Count > 9).Select(f => (Value: f.Items![9], At: 0))
             .Concat(sections.Where(x => x != s && x.Field("Shape")?.Number == 12 && x.Items!.Count > 56).Select(x => (Value: x.Items![56], At: 4))).ToList();
         if (halves.Exists(h => Half(h.Value, h.At) == place)) throw Refused($"deleting section {name}, which a frame's auto select list or its start is");
+        // A frame's design overwrite names its design section by place too. Left as they were, SAP2000 opened the file, said "Error cleaning
+        // Frame Section Arrays - Error No.9" at the analysis and analysed the frames wrong (C4: the pile model without its unused sections, 2026-12-31).
+        var designs = OverwriteSections();
+        if (designs.Exists(o => OverwriteSection(o) == -place)) throw Refused($"deleting section {name}, which a frame's design overwrites choose");
         DropDrawn(s);
         sections.Remove(s);
         Recount("FrameSections");
@@ -2038,6 +2042,10 @@ public sealed partial class SdbEdits
             // J1b (2026-12-23): the joist's own record goes with it, and the later ones' places move down.
         }
         foreach (var f in frames) if (f.Items?[FSection] is { } at && at.Number > place) at.Number--;
+        var all = List("Frames");
+        foreach (var o in designs)
+            if (OverwriteSection(o) is var of && of == place) OverwriteSection(o, o.Frame >= 1 && o.Frame <= all.Count ? (int)all[(int)o.Frame - 1].Items![FSection].Number : 0);
+            else if (Math.Abs(of) > place) OverwriteSection(o, of - Math.Sign(of));
         foreach (var (v, at) in halves)
             if (Half(v, at) is var of && of > place) { v.Bytes = (byte[])v.Bytes.Clone(); BinaryPrimitives.WriteInt32LittleEndian(v.Bytes.AsSpan(at), of - 1); }
         foreach (var v in others) Lower(v, place, "Section", "AutoSection", "AnalSect", "DesignSect", "StartSect", "EndSect");
@@ -4690,6 +4698,12 @@ public sealed partial class SdbEdits
         }
         else if (list.Field("Shape")!.Number == 12) throw NoTemplate("a frame's auto select list");
         record.Items![FSection].Number = place;
+        // The design section of its design overwrite is the frame's own while SAP2000 chooses it: the same in every record of 38 files
+        // SAP2000 26.3 saved (2026-12-31).
+        if (SapDesign.Kinds.FirstOrDefault(k => k.Overwrites.Length > 0 && OverwriteShape(k.Kind).Procedure == record.Items[FOverwrite].Number) is { Kind: not null } kind
+            && Nested(root, kind.Overwrites)?.Items is { } own && (int)record.Items[FMesh].Number is > 0 and var at && at <= own.Count && OverwriteBlocks(own[at - 1]) is { } blocks
+            && blocks.Frame == List("Frames").IndexOf(record) + 1 && (blocks.Frame, own[at - 1].Items![blocks.At[0]], OverwriteShape(kind.Kind).Section) is var design && OverwriteSection(design) > 0)
+            OverwriteSection(design, (int)place);
     }
 
     /// <summary>The place, from 0, of the section an auto select list starts at when nothing else is chosen: the middle one by

@@ -409,6 +409,43 @@ static class SdbDesignTests
             // The tool names an object by "object"; read by "name" the frame had no overwrites, and the change wrote its row without them.
             That(!page.Contains("(pd.objects || []).map(o => [o.name", StringComparison.Ordinal), "an object read by a name it does not have");
         });
+        if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGN") is { Length: > 0 } unused)
+            yield return ("sdb design: deleting the sections nothing uses and changing a frame's keep every design overwrite's section (the pile model C4 SAP2000 could not analyse, 2026-12-31)", () =>
+            {
+                var model = ProgramModel.Open(unused);
+                var e = new SdbEdits(model);
+                var root = model.Section(1);
+                var (frames, sections) = (root.Field("Frames")!.Items!, root.Field("FrameSections")!.Items!);
+                string Name(long place) => sections[(int)place - 1].Field("Name")!.Text;
+                // The concrete overwrites: the frame's place, then its design section's.
+                static IEnumerable<Value> Records(Value v) => v.Class == "S_ConcreteData" ? [v] : (v.Items ?? []).SelectMany(Records);
+                var records = Records(root).ToList();
+                That(records.Count > 0, "a model with concrete design overwrites");
+                List<string> Wrong() => records.Select(r => (Frame: frames[BitConverter.ToInt32(r.Items![0].Bytes, 0) - 1], Section: BitConverter.ToInt32(r.Items![0].Bytes, 4)))
+                    .Where(r => r.Section > 0 && r.Section != r.Frame.Field("Section")!.Number).Select(r => $"{r.Frame.Field("Name")!.Text}: {r.Section}").ToList();
+                That(Wrong().Count == 0, "as SAP2000 saved it" + ": " + string.Join(", ", Wrong().Take(3)));
+                var before = frames.Select(f => Name(f.Field("Section")!.Number)).ToList();
+                var gone = 0;
+                foreach (var name in sections.Select(s => s.Field("Name")!.Text).Except(before).ToList())
+                    try { e.DeleteFrameSection(name); gone++; } catch (Exception ex) when (ex is NotSupportedException or InvalidDataException) { /* something else uses it */ }
+                That(gone > 0, "a section nothing uses");
+                That(frames.Select(f => Name(f.Field("Section")!.Number)).SequenceEqual(before), "each frame has its section");
+                That(Wrong().Count == 0, "after the deletes" + ": " + string.Join(", ", Wrong().Take(3)));
+                if (Environment.GetEnvironmentVariable("CPM_SAP_CLEANED") is { Length: > 0 } to)
+                {
+                    foreach (var name in root.Field("ShellSections")!.Items!.Select(m => m.Field("Name")!.Text).ToList())
+                        try { e.DeleteShellSection(name); } catch (Exception ex) when (ex is NotSupportedException or InvalidDataException) { }
+                    foreach (var name in root.Field("Materials")!.Items!.Select(m => m.Field("Name")!.Text).ToList())
+                        try { e.DeleteMaterial(name); } catch (Exception ex) when (ex is NotSupportedException or InvalidDataException) { }
+                    model.Write(to);
+                }
+                if (sections.Count > 1)
+                {
+                    var frame = frames[BitConverter.ToInt32(records[0].Items![0].Bytes, 0) - 1];
+                    e.SetFrameSection(frame.Field("Name")!.Text, Name(frame.Field("Section")!.Number == 1 ? 2 : 1));
+                    That(Wrong().Count == 0, "after a frame's own change" + ": " + string.Join(", ", Wrong().Take(3)));
+                }
+            });
         if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGN") is { Length: > 0 } menus)
             yield return ("sdb design: what the Design and Analyze menus set is in the saved .sdb", () =>
             {
