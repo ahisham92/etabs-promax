@@ -25,7 +25,7 @@ public static class AssignTables
         [Insertion] = ("frame", [("Mirror2", "Mirror2"), ("Mirror3", "Mirror3"), ("OffsetCSys", "Offset CSys"), ("XI", "XI"), ("YI", "YI"), ("ZI", "ZI"), ("XJ", "XJ"), ("YJ", "YJ"), ("ZJ", "ZJ"), ("NoTransform", "No Transform Stiffness")]),
         // Assign > Frame > Releases/Partial Fixity: the springs of the partial fixity at a released end (ETABS 23.2's table).
         [PartialFixity] = ("frame", PropertyDefs.Releases.SelectMany(r => new[] { (r + "ISpring", r + "I Spring"), (r + "JSpring", r + "J Spring") }).ToArray()),
-        ["Frame Assignments - Moment Frame Beam Connection Type"] = ("frame", [("Type", "Type"), ("ConnLoc", "Connection Location"), ("SidePlOpt", "Sideplate Option"), ("RBSOption", "RBS Option"), ("x1", "x1"), ("x2", "x2"), ("x3", "x3"), ("a", "a"), ("b", "b"), ("c", "c")]),
+        [MomentBeam.Table] = ("frame", [("Type", "Type"), ("ConnLoc", "Connection Location"), ("SidePlOpt", "Sideplate Option"), ("RBSOption", "RBS Option"), ("x1", "x1"), ("x2", "x2"), ("x3", "x3"), ("a", "a"), ("b", "b"), ("c", "c")]),
         ["Frame Assignments - Output Stations"] = ("frame", [("StationOpt", "Station Option"), ("MaxSpacing", "Max Spacing"), ("MinStations", "Min Stations")]),
         ["Frame Assignments - Rebar Ratio For Creep Analysis"] = ("frame", [("RebarOpt", "Rebar Option"), ("UserRatio", "User Ratio")]),
         ["Frame Assignments - Hinge - Overwrites"] = ("frame", [("AutoDivide", "Auto Subdivide"), ("RelLength", "Relative Length"), ("UseHngLenOW", "Use Hinge Length Overwrite"), ("NoDropLoad", "Does Not Drop Load"), ("StiffRatio", "Limiting Neg Stiffness Ratio")]),
@@ -163,6 +163,13 @@ public static class AssignTables
     /// <summary>An object's rows as the forms and tables show them, the one its word holds with them.</summary>
     public static IReadOnlyDictionary<string, List<Dictionary<string, string>>> Shown(Assign a)
     {
+        var shown = ShownByOthers(a);
+        if (a is not LineAssign || shown.ContainsKey(MomentBeam.Table) || MomentBeam.Of(a) is not { } type) return shown;
+        return new Dictionary<string, List<Dictionary<string, string>>>(shown, StringComparer.OrdinalIgnoreCase) { [MomentBeam.Table] = [type.Row()] };
+    }
+
+    static IReadOnlyDictionary<string, List<Dictionary<string, string>>> ShownByOthers(Assign a)
+    {
         if (SelfWeightOf(a) > 0)
         {
             var with = new Dictionary<string, List<Dictionary<string, string>>>(a.Tables!, StringComparer.OrdinalIgnoreCase) { [EndOffsets] = [EndOffsetRow(a)] };
@@ -247,6 +254,12 @@ public static class AssignTables
             if (name == EndOffsets) { SetEndOffsets(a, clean.FirstOrDefault()); continue; }
             if (clean.Count == 0) a.Tables.Remove(name);
             else a.Tables[name] = clean;
+            if (name == MomentBeam.Table)
+            {
+                if (MomentBeam.Of(clean.FirstOrDefault()) is { } type) a.Tables[name] = [type.Row()];
+                MomentBeam.PutWords(a);
+                if (clean.Count == 0) foreach (var w in MomentBeam.Words) PropertyDefs.Put(a.Extra, w, null);
+            }
             // A joint has one set of springs in SAP2000: the row is all of it, in place of the spring read from the file and of the other kind.
             if (name.StartsWith("Joint Spring Assignments", StringComparison.OrdinalIgnoreCase))
             {

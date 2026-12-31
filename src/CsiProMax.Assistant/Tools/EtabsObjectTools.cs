@@ -96,8 +96,8 @@ public static class EtabsObjectTools
             """{"type":"object","required":["numbers"],"properties":{"numbers":{"type":"array","items":{"type":"integer"}}}}""",
             Ask.Changes, DeleteDimensions, a => $"Delete {a.Items("numbers").Count()} dimension lines"),
         new("set_developed_elevation",
-            "Draw > Draw Developed Elevation Definition: the developed elevation 'name' along the plan points 'points' ([x, y] in order); with 'delete', takes it away.",
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"delete":{"type":"boolean"}}}""",
+            "Draw > Draw Developed Elevation Definition: the developed elevation 'name' along the plan points 'points' ([x, y] in order); with 'rename', gives it that name; with 'delete', takes it away (View > Set Elevation View's Change Name and Delete Elevation).",
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"rename":{"type":"string"},"delete":{"type":"boolean"}}}""",
             Ask.Changes, SetElevation, a => $"Developed elevation {a.Text("name")}"),
         new("add_dxf_model",
             "File > Import > .DXF File of Floor Plan ('plan') or of 3D Model ('3d'), as ETABS 23.2 Ultimate imports them (FP1 and 3D1 saves, 2026-12-14): frames [[x1, y1, z1, x2, y2, z2], ...] in the model's length " +
@@ -118,8 +118,8 @@ public static class EtabsObjectTools
             """{"type":"object","properties":{"shape":{"type":"string"},"fields":{"type":"object","additionalProperties":{"type":["number","string"]}}}}""",
             Ask.Never, StackShapes, _ => "List the wall stack shapes"),
         new("add_wall_stack",
-            "Draw > Draw Wall Stacks: a wall stack of one of the New Wall Stack form's shapes (wall_stack_shapes lists them and their fields), its local origin at 'at' [x, y], turned 'angle' degrees, from 'bottom_story' to 'top_story' (the whole building when left out), mirrored about axis 2 or 3 when asked. 'fields' are the form's Layout Data by symbol (L, LX1, T2, HO, N, Uniform Width ...): lengths in m, thicknesses in mm, as the form shows them; a field left out takes the form's default. Made as ETABS 23.2 makes it: wall panels on each story, cut at the openings' heads, a wall section Wall<n> per thickness, a pier label of its own, the group Wallstack<n>, supports at the base.", // ETABS itself
-            """{"type":"object","required":["shape","at"],"properties":{"shape":{"type":"string","enum":["straight","end-zones","opening","C","C-lips","C-middle","L","I","E","F","single-cell","multi-cell","multi-cell-2","double-cell","double-cell-4","double-C","C-zones","C-zones-closed"]},"at":{"type":"array","items":{"type":"number"}},"angle":{"type":"number"},"bottom_story":{"type":"string"},"top_story":{"type":"string"},"fields":{"type":"object","additionalProperties":{"type":["number","string"]}},"mirror2":{"type":"boolean"},"mirror3":{"type":"boolean"}}}""",
+            "Draw > Draw Wall Stacks: a wall stack of one of the New Wall Stack form's shapes (wall_stack_shapes lists them and their fields), its local origin at 'at' [x, y], turned 'angle' degrees, from 'bottom_story' to 'top_story' (the whole building when left out), mirrored about axis 2 or 3 when asked. 'fields' are the form's Layout Data by symbol (L, LX1, T2, HO, N, Uniform Width ...): lengths in m, thicknesses in mm, as the form shows them; a field left out takes the form's default. The shape general (General Wall Section) takes 'walls' instead, each [x1, y1, x2, y2, thickness], the ends in m from the origin and the thickness in mm. Made as ETABS 23.2 makes it: wall panels on each story, cut at the openings' heads, a wall section Wall<n> per thickness, a pier label of its own, the group Wallstack<n>, supports at the base.", // ETABS itself
+            """{"type":"object","required":["shape","at"],"properties":{"shape":{"type":"string","enum":["straight","end-zones","opening","C","C-lips","C-middle","L","I","E","F","single-cell","multi-cell","multi-cell-2","double-cell","double-cell-4","double-C","C-zones","C-zones-closed","general"]},"walls":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"at":{"type":"array","items":{"type":"number"}},"angle":{"type":"number"},"bottom_story":{"type":"string"},"top_story":{"type":"string"},"fields":{"type":"object","additionalProperties":{"type":["number","string"]}},"mirror2":{"type":"boolean"},"mirror3":{"type":"boolean"}}}""",
             Ask.Changes, AddWallStack, a => $"Draw a {a.Text("shape")} wall stack"),
         new("auto_draw_cladding",
             "Draw > Auto Draw Cladding: null areas (section None, no stiffness or mass) round the outermost perimeter of every story, one per edge: along the outline of its floors ('use' floors, the default) or beams ('beams'), each panel in a group of its own (Cladding -A1, ...), or round the outer columns ('columns', no groups); with 'selected', only the objects named count.",
@@ -406,7 +406,8 @@ public static class EtabsObjectTools
         var link = Offline(e);
         var name = a.Need("name");
         var delete = a.TryGetProperty("delete", out var d) && d.ValueKind == JsonValueKind.True;
-        var pts = delete ? [] : a.Items("points").Select(x => x.ValueKind == JsonValueKind.Array ? x.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.Number ? v.GetDouble() : double.NaN).ToArray() : []).ToList();
+        var rename = a.Text("rename").Trim();
+        var pts = delete || rename.Length > 0 ? [] : a.Items("points").Select(x => x.ValueKind == JsonValueKind.Array ? x.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.Number ? v.GetDouble() : double.NaN).ToArray() : []).ToList();
         if (pts.Any(p => p.Length != 2 || !p.All(double.IsFinite))) throw new ToolInputException("Each point of a developed elevation is [x, y].");
         return Core(() => link.Edit(m =>
         {
@@ -416,6 +417,13 @@ public static class EtabsObjectTools
                 if (n == 0) throw new ArgumentException($"There is no developed elevation '{name}'.");
                 if (m.DevelopedElevations!.Count == 0) m.DevelopedElevations = null;
                 return (JsonNode)new JsonObject { ["deleted"] = name };
+            }
+            if (rename.Length > 0)
+            {
+                var one = m.DevelopedElevations?.Find(x => x.Name == name) ?? throw new ArgumentException($"There is no developed elevation '{name}'.");
+                if (m.DevelopedElevations.Any(x => x != one && x.Name.Equals(rename, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException($"There is a developed elevation '{rename}' already.");
+                one.Name = rename;
+                return new JsonObject { ["elevation"] = rename };
             }
             var x = EtabsObjects.SetDevelopedElevation(m, name, pts);
             return new JsonObject { ["elevation"] = x.Name, ["points"] = x.Points.Count };
@@ -668,9 +676,10 @@ public static class EtabsObjectTools
         double Num(string k, double d) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : d;
         bool Flag(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
         var fields = StackFields(a);
+        var drawn = (a.TryGetProperty("walls", out var own) && own.ValueKind == JsonValueKind.Array ? own.EnumerateArray().ToList() : []).Select(Nums).Select(w => w.Length == 5 ? new StackWall(w[0] * 1000, w[1] * 1000, w[2] * 1000, w[3] * 1000, w[4]) : throw new ToolInputException("Each of 'walls' is [x1, y1, x2, y2, thickness].")).ToList();
         return Core(() => link.Edit(m =>
         {
-            var r = WallStacks.Add(m, a.Need("shape"), at[0], at[1], Num("angle", 0), fields, a.Text("bottom_story"), a.Text("top_story"), Flag("mirror2"), Flag("mirror3"));
+            var r = WallStacks.Add(m, a.Need("shape"), at[0], at[1], Num("angle", 0), fields, a.Text("bottom_story"), a.Text("top_story"), Flag("mirror2"), Flag("mirror3"), drawn);
             return (JsonNode)new JsonObject
             {
                 ["group"] = r.Group, ["pier"] = r.Pier, ["sections"] = new JsonArray(r.Sections.Select(x => (JsonNode)x).ToArray()),

@@ -89,7 +89,7 @@ public static class EdbSafeValues
             row = Named(new() { [OptionU2] = Options[3] }, name); Values(row);
             rows.Add(new(LineSprings, name, row));
         }
-        foreach (var s in properties.All("PointSpringProperty").Where(s => s.Format > 1)) // format 1 is a column footing (EdbSoil)
+        foreach (var s in PointSprings(properties.All("PointSpringProperty")))
         {
             var row = new Dictionary<string, string>(StringComparer.Ordinal);
             if (PointOption(s) is { } p && p[PointNonlinear].Number is > 0 and < 4 and var option)
@@ -165,6 +165,10 @@ public static class EdbSafeValues
         || kv.Key.StartsWith("NonlinOpt", StringComparison.Ordinal) && Options.Contains(kv.Value) || kv.Key == "Stiffness Option" && kv.Value == "User" || EdbSoil.OfSoil(row) && EdbSoil.SpringFields.Contains(kv.Key) || kv.Key == "Nonlinearity Specification" && kv.Value == "Quick");
 
     static readonly string PointTable = StructureExtras.SpringTable("point");
+    /// <summary>The point spring definitions among a file's records. Format 1 is a column footing (EdbSoil). A spring given to a joint
+    /// itself (the API's SetSpring) has a record with no name, one per joint: it is no definition, and two of them stopped the save of
+    /// the whole file ("an item with the same key", RS1P.EDB, 2026-12-31).</summary>
+    public static IEnumerable<Value> PointSprings(IEnumerable<Value> records) => records.Where(s => s.Format > 1 && s.Items![0].Text is { Length: > 0 } name && name != "~NothingString~");
     /// <summary>A point spring's fields when it is kept by its stiffness: the stiffnesses, a number, how it is given, the soil profile and footing, the first period, then the option.</summary>
     internal static List<Value>? PointOption(Value spring) => spring is { Class: "PointSpringProperty", Format: 4 or 5, Items.Count: > 7 } && spring.Items[7].Items is { Count: > PointNonlinear + 4 } p
         && p[PointNonlinear].Kind == Kind.Int32 && Enumerable.Range(PointNonlinear + 1, 4).All(i => p[i].Kind == Kind.Double) ? p : null;

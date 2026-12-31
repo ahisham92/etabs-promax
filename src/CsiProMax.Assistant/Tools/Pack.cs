@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
+using CsiProMax.Model;
 
 namespace CsiProMax.Assistant.Tools;
 
@@ -305,6 +306,8 @@ public static class Pack
         var points = given?.Points ?? PackSession.Keep(e, "points", e.Points);
         var frames = given?.Frames ?? PackSession.Keep(e, "frames", e.Frames);
         var areas = given?.Areas ?? PackSession.Keep(e, "areas", e.Areas);
+        // A SAP2000 joint has its own name after its place, where the file's is not the Engine's number.
+        var ownJoint = given is null && e is OfflineEtabs offline ? SapOtherObjects.OwnJointNames(offline.Model) : (_, _, _) => "";
         var model = new JsonObject
         {
             ["stories"] = new JsonArray(Levels(e, points).Select(s => (JsonNode)new JsonObject { ["name"] = s.Name, ["elevation"] = R(s.Elevation), ["height"] = R(s.Height) }).ToArray()),
@@ -314,7 +317,7 @@ public static class Pack
                 ["n"] = a.Name, ["k"] = a.Kind, ["s"] = a.Section,
                 ["c"] = new JsonArray(a.Corners.SelectMany(c => new[] { (JsonNode)R(c.X), R(c.Y), R(c.Z) }).ToArray()),
             }).ToArray()),
-            ["points"] = given is not null ? null : new JsonArray(points.Select(p => (JsonNode)new JsonArray(p.Name, R(p.X), R(p.Y), R(p.Z))).ToArray()),
+            ["points"] = given is not null ? null : new JsonArray(points.Select(p => ownJoint(p.X, p.Y, p.Z) is { Length: > 0 } own && own != p.Name ? new JsonArray(p.Name, R(p.X), R(p.Y), R(p.Z), own) : (JsonNode)new JsonArray(p.Name, R(p.X), R(p.Y), R(p.Z))).ToArray()),
             ["frame_sections"] = Texts(e.FrameSections()), ["area_sections"] = Texts(e.AreaSections()), ["materials"] = Texts(e.Materials()),
             ["load_patterns"] = new JsonArray(e.LoadPatterns().Select(p => (JsonNode)new JsonObject { ["name"] = p.Name, ["type"] = p.Type, ["self_weight"] = p.SelfWeight }).ToArray()),
             ["load_cases"] = Texts(e.LoadCases()), ["combinations"] = Texts(e.Combos()),
@@ -406,6 +409,8 @@ public static class Pack
         if (withTables) manifest["design"] = AddDesign(e, info, known, tables, designFiles ?? [], Math.Max(mostRows, DesignMostRows), notes,
             savedConnections: info.Locked && by != "CSI ProMax Engine"); // a run reads them itself, from the copy it saves after its own design: before that the copy can hold an older design's
         timing.Step("design");
+        // The pushovers' steps as the program's own curve window takes them (its tables do not have them).
+        if (withTables && !quick && info.Locked && PushoverPack.Make(e, info, known, tables) is { } pushovers) manifest["pushover_steps"] = pushovers;
         if (withTables && (areas.Any(a => a.Kind == "wall") || tables.Select(t => t.Key).Any(n => DesignResults.FamilyOf(n) is { On: "pier" or "spandrel" })))
             model["wall_labels"] = DesignResults.WallLabels(e, known, notes);
         else if (e is OfflineEtabs) model["wall_labels"] = DesignResults.WallLabels(e, [], notes);

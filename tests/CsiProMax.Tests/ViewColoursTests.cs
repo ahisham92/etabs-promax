@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
 using CsiProMax.Model;
@@ -157,6 +158,29 @@ static class ViewColoursTests
             if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "6 7 8 15 16;;true;false;null", "the vertices shown: " + said);
             Check(html.Contains("sig === p.sig && keepScenes") && html.Contains("sceneWhole = true; draw();"), "a window's kept picture");
             Check(html.Contains(": sprungJoints())") && html.Contains("if (onObjects) for (const f of frames)"), "a tower's joints and members are looked through only when something asks for them");
+        });
+
+        yield return ("views: SAP2000 says an object by its label and a joint by its own name, and a question never stands in the way of an edit", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
+            var js = "let program = 'sap2000'; const kindWord = () => 'Column', shownWords = {joints: [['J7', 1, 2, 3]]}, pointXyz = new Map([['12@Story1', [1, 2, 3]], ['13@Story1', [4, 2, 3]]]), document = {body: {classList: {add() {}, remove() {}}}}, etnLocked = () => false, hm = {busy: true}, posts = [], hmPost = async x => { posts.push(x.tool); return {ok: true, rev: 5}; };\n" +
+                Taken("const key = (x, y, z)", "\n") + "\n" + Taken("const shortName =", "\n") + "\n" + Taken("function describe(o)", "// What the pointer shows of an object") + Taken("const onlyAsks =", "  const steps = (tool") +
+                "return {ok: false, error: 'changed'}; }\nconst o = {name: 'C30@Story1', section: 'SC', story: 'Story1'}, said = [describe(o), jointSaid('12@Story1'), jointSaid('13@Story1')]; program = 'etabs'; said.push(describe(o), jointSaid('12@Story1'));\n" +
+                "(async () => { said.push((await hmRun('definition_data', {}, true)).ok, (await hmRun('sap_foundation_properties', {delete: 'F1'})).ok, posts.join(), hm.state.rev); console.log(said.join(';')); })();";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "Column C30 \u00b7 SC;J7;13;Column C30@Story1 \u00b7 SC \u00b7 Story1;12@Story1;true;false;definition_data;5", "said: " + said);
+            // Every tool asked that way only reads.
+            foreach (Match x in Regex.Matches(Taken("const onlyAsks =", "\n"), "\"([a-z_]+)\"").Where(x => x.Groups[1].Value != "sap_foundation_properties"))
+                Check(HandModel.Tools[x.Groups[1].Value].Ask == Ask.Never, x.Groups[1].Value + " only reads");
+        });
+
+        yield return ("views: SAP2000's extruded frames are flat plates until their thickness is asked for, and its grid stands at every Z with a post at every crossing", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
+            var js = "let program = 'sap2000';\n" + Taken("const beamDrop =", "function earclip(") + "const beam = {kind: 'beam'}, sh = {d: 4}; console.log(['i', 'c', 't', 'l', 'rect', 'round'].map(kind => JSON.stringify(platesOf({kind, d: 4, b: 2}))).concat(beamDrop(beam, sh), (program = 'etabs', beamDrop(beam, sh))).join(';'));";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "[[[2,-1],[2,1]],[[-2,-1],[-2,1]],[[2,0],[-2,0]]];[[[2,-1],[2,1]],[[-2,-1],[-2,1]],[[2,-1],[-2,-1]]];[[[2,-1],[2,1]],[[2,0],[-2,0]]];[[[-2,-1],[-2,1]],[[2,-1],[-2,-1]]];null;null;0;2", "the plates: " + said);
+            foreach (var part in new[] { "program === \"sap2000\" && !opt.fThick && platesOf(sh)", "opt.fThick, opt.extrudeA", "if (sap) for (const g of grids.X) for (const h of grids.Y) rise(g.at, h.at)", "(sap || program === \"etabs\") && zt - z" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
     }
 }

@@ -137,6 +137,96 @@ static class SapFilesWindowsTests
                 finally { folder.Delete(true); }
             });
 
+        yield return ("sap2000 files and windows: Interactive Database puts an edited table into the model and leaves the rest as it was", () =>
+        {
+            var link = Link();
+            link.Model.LoadPatterns.First(x => x.Name == "DEAD").SelfWeight = 1.0 / 3; // more decimals than a table shows: must not be rounded by an edit elsewhere
+            var was = JsonNode.Parse(ModelFile.ToJson(link.Model))!;
+            var own = TableTools.EditTables(link.Model);
+            void Send(params ModelTable[] tables) => Run(FileImportTools.All, "import_tables_file", link, new { mode = "edit", file_name = "Interactive Database Editing.txt", data = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(FileMenuTools.Text("t", tables))) });
+            foreach (var t in own) Send(t);
+            Check(JsonNode.DeepEquals(was, JsonNode.Parse(ModelFile.ToJson(link.Model))), "sending each table back as it is changed the model");
+            List<Dictionary<string, string>> Now(string table) => CsiTableText.Parse(S2kWriter.Write(link.Model).Text)[table];
+            // A definition: the live load's self weight, and nothing else.
+            var pats = own.First(t => t.Name == "Load Pattern Definitions");
+            Send(pats with { Rows = pats.Rows.Select(r => r.Select((v, i) => r[0] == "LIVE" && pats.Fields[i] == "SelfWtMult" ? "0.5" : v).ToList()).ToList() });
+            Check(link.Model.LoadPatterns.First(x => x.Name == "LIVE").SelfWeight == 0.5 && link.Model.LoadPatterns.First(x => x.Name == "DEAD").SelfWeight == 1.0 / 3, "the load pattern alone was not changed");
+            // A joint moved: its frame, area and solid follow, all names stay.
+            var joints = own.First(t => t.Name == "Joint Coordinates");
+            Send(joints with { Rows = joints.Rows.Select(r => r.Select((v, i) => r[0] == "6" && joints.Fields[i] == "XorR" ? "2.5" : v).ToList()).ToList() });
+            Check(Now("JOINT COORDINATES").Count == 10 && double.Parse(Now("JOINT COORDINATES").First(r => r["Joint"] == "6")["XorR"], CultureInfo.InvariantCulture) == 2.5, "joint 6 did not move");
+            Check(Now("CONNECTIVITY - FRAME").First(r => r["Frame"] == "2") is var f2 && f2["JointI"] == "5" && f2["JointJ"] == "6" && link.Model.LoadPatterns.First(x => x.Name == "LIVE").SelfWeight == 0.5, "frame 2 left its joints");
+            // A frame's row deleted: the frame goes with its load, the joints stay.
+            var frames = own.First(t => t.Name == "Connectivity - Frame");
+            Send(frames with { Rows = frames.Rows.Where(r => r[0] != "1").ToList() });
+            var (left, loads) = (string.Join(",", Now("CONNECTIVITY - FRAME").Select(r => r["Frame"])), string.Join(",", Now("FRAME LOADS - DISTRIBUTED").Select(r => r["Frame"])));
+            Check(left == "2" && loads == "2" && Now("JOINT COORDINATES").Count == 10, $"frame 1 did not go alone: frames {left}, loads on {loads}, {Now("JOINT COORDINATES").Count} joints");
+            // A joint an object stands on is not deleted under it.
+            try { Send(joints with { Rows = joints.Rows.Where(r => r[0] != "6").ToList() }); Check(false, "joint 6 went from under frame 2"); }
+            catch (Exception ex) when ((ex.InnerException ?? ex).Message.Contains("which the model does not have")) { }
+            Check(Now("JOINT COORDINATES").Count == 10, "a refused edit changed the model");
+        });
+
+        // CPM_SAP_IDB: a folder of SAP2000's own .$2k or .sdb files. Every table sent back as it is leaves the model as it was,
+        // and a changed self weight changes that alone.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_IDB") is { Length: > 0 } real)
+            foreach (var file in Directory.GetFiles(real).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".$2k" or ".s2k" or ".sdb").Order())
+                yield return ($"sap2000 files and windows: Interactive Database on {Path.GetFileName(file)}", () =>
+                {
+                    var sdb = Path.GetExtension(file).Equals(".sdb", StringComparison.OrdinalIgnoreCase); var m = sdb ? CsiProMax.ProgramFiles.SdbSave.Open(file) : S2kReader.Read(File.ReadAllText(file), "real").Model; m.Target = "sap2000"; var link = new OfflineEtabs(m);
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    void Send(ModelTable[] tables) => Run(FileImportTools.All, "import_tables_file", link, new { mode = "edit", file_name = "t.txt", data = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(FileMenuTools.Text("t", tables))) });
+                    var (was, text, own) = (ModelFile.ToJson(link.Model), S2kWriter.Write(link.Model).Text, TableTools.EditTables(link.Model));
+                    Send(own.ToArray());
+                    Check(ModelFile.ToJson(link.Model) == was, "the tables sent back as they are changed the model");
+                    var once = clock.ElapsedMilliseconds;
+                    var pats = own.First(t => t.Name == "Load Pattern Definitions"); var at = pats.Fields.IndexOf("SelfWtMult");
+                    Send([pats with { Rows = pats.Rows.Select((r, n) => r.Select((v, i) => n == 0 && i == at ? "0.25" : v).ToList()).ToList() }]);
+                    static HashSet<string> Lines(string t) => t.Split('\n').Select(x => x.Trim()).Where(x => !x.StartsWith("File ")).ToHashSet();
+                    var (a, b) = (Lines(text), Lines(S2kWriter.Write(link.Model).Text));
+                    Check(b.Except(a).Count() <= 1 && a.Except(b).Count() <= 1, string.Join(" | ", b.Except(a).Take(4)));
+                    var frames = own.FirstOrDefault(t => t.Name == "Connectivity - Frame"); var had = link.Model.Lines.Count;
+                    var before = b;
+                    if (frames is not null)
+                    {
+                        Send([frames with { Rows = frames.Rows.Skip(1).ToList() }]);
+                        var now = Lines(S2kWriter.Write(link.Model).Text);
+                        Check(now.Except(before).Count() == 0, $"deleting frame {frames.Rows[0][0]} changed: " + string.Join(" | ", now.Except(before).Take(4)));
+                    }
+                    if (sdb)
+                    {
+                        var output = Path.Combine(Path.GetTempPath(), "cpm-idb.sdb");
+                        try
+                        {
+                            var r = CsiProMax.ProgramFiles.SdbSave.Save(file, link.Model, output);
+                            Check(r.Written, "not saved: " + string.Join("; ", r.Refused.Take(5)));
+                            var saved = CsiProMax.ProgramFiles.SdbSave.Open(output);
+                            Check(saved.LoadPatterns.Any(x => x.SelfWeight == 0.25) && saved.Lines.Count == link.Model.Lines.Count, "the edits are not in the .sdb");
+                        }
+                        finally { File.Delete(output); }
+                    }
+                    Console.WriteLine($"      {link.Model.Lines.Count} frames, all tables back in {once} ms");
+                });
+        // CPM_SAFE_IDB: a folder of SAFE's own .f2k files, the same way.
+        if (Environment.GetEnvironmentVariable("CPM_SAFE_IDB") is { Length: > 0 } slabs)
+            foreach (var file in Directory.GetFiles(slabs, "*.f2k").Order())
+                yield return ($"sap2000 files and windows: Interactive Database in SAFE on {Path.GetFileName(file)}", () =>
+                {
+                    var m = CsiProMax.F2k.F2kReader.Read(File.ReadAllText(file), "real").Model; m.Target = "safe"; var link = new OfflineEtabs(m);
+                    static HashSet<string> Lines(StructuralModel x) => CsiProMax.F2k.F2kWriter.Write(x).Text.Split('\n').Select(l => l.Trim()).Where(l => !l.StartsWith("File ")).ToHashSet();
+                    var was = Lines(link.Model); var said = new List<string>();
+                    var tables = ModelTables.Export(link.Model, []).Where(t => t.Rows.Count > 0).ToList();
+                    foreach (var t in tables)
+                    {
+                        link.Restore(ModelFile.FromJson(ModelFile.ToJson(m)), "");
+                        try { Run(FileImportTools.All, "import_tables_file", link, new { mode = "edit", file_name = "t.txt", data = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(FileMenuTools.Text("t", [t]))) }); }
+                        catch (Exception ex) { said.Add($"{t.Name}: {(ex.InnerException ?? ex).Message}"); continue; }
+                        var now = Lines(link.Model);
+                        if (!now.SetEquals(was)) said.Add($"{t.Name}: {string.Join(" | ", now.Except(was).Take(2))} FOR {string.Join(" | ", was.Except(now).Take(2))}");
+                    }
+                    Check(said.Count == 0, $"{said.Count} of {tables.Count} tables: " + string.Join("\n      ", said));
+                });
+
         yield return ("sap2000 files and windows: the .dxf has joints as points, frames as lines, shells as 3D faces and solids as polygon meshes, each on its layer, in SAP2000's order", () =>
         {
             var made = SapDxf.Write(Link().Model);

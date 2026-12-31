@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
 
 namespace CsiProMax.Assistant.Tools;
 
@@ -192,6 +193,14 @@ public static class DefineTools
         if (!a.TryGetProperty("rows", out var r) || r.ValueKind != JsonValueKind.Array) throw new ToolInputException("rows is a list of {field: value}.");
         using var wrap = JsonDocument.Parse(new JsonObject { ["tables"] = new JsonObject { [table] = JsonNode.Parse(r.GetRawText()) } }.ToJsonString());
         var rows = PropertyTools.AssignRows(wrap.RootElement)![table];
+        // A pier's or spandrel's force acceptance criteria: only what the type uses, as ETABS's own table (Ahmed 2026-12-31).
+        if (WallAcceptance.Is(table))
+        {
+            if (rows.FirstOrDefault(x => x.GetValueOrDefault("Story") is { Length: > 0 } st && link.Model.Stories.All(s => s.Name != st)) is { } lost) throw new ToolInputException($"The model has no story {lost["Story"]}.");
+            var pier = WallAcceptance.Table(true).Equals(table, StringComparison.OrdinalIgnoreCase);
+            foreach (var x in rows) x[WallAcceptance.Key(pier)] = name;
+            try { rows = WallAcceptance.Checked(table, rows); } catch (ArgumentException x) { throw new ToolInputException(x.Message); }
+        }
         // SAP2000's link form starts with a General row that names the link's type: on a SAFE model only a Linear one is
         // taken (SAFE's links are linear; the damper and rubber isolator steps failed on Ehab's SAFE 20.1 file, Ahmed 2026-12-17).
         if (DefineTables.FullName(table) == DefineTables.SapLinkGeneral && rows.FirstOrDefault(x => x.GetValueOrDefault("LinkType") is { } t && !t.Equals("Linear", StringComparison.OrdinalIgnoreCase)) is { } nonlinear

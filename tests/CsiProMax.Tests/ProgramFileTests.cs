@@ -487,6 +487,13 @@ static class ProgramFileTests
             Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte");
         });
 
+        yield return ("springs given to joints themselves are no definitions: two without a name do not stop the save (RS1P.EDB, 2026-12-31)", () =>
+        {
+            static Value Spring(string name, int format) => new() { Kind = RecordLayouts.Kind.Record, Class = "PointSpringProperty", Format = format, Items = [new() { Kind = RecordLayouts.Kind.Text, Name = "Name", Bytes = Encoding.UTF8.GetBytes(name) }] };
+            var named = EdbSafeValues.PointSprings([Spring("~NothingString~", 5), Spring("PSP", 5), Spring("~NothingString~", 5), Spring("Footing", 1)]).Select(s => s.Items![0].Text).ToList();
+            Check(named.SequenceEqual(["PSP"]), "only the named spring is a definition: " + string.Join(", ", named));
+        });
+
         yield return ("an ETABS 20.0 line (Class.19.14@n) is used for ETABS 20.0 files only (gap E14, Ehab 2026-12-13)", () =>
         {
             var shipped = RecordLayouts.Shipped("ETABS"); // ETABS itself
