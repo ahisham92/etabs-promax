@@ -8328,8 +8328,8 @@ function rwnNear(pts, x, y) {
 }
 // The values at a displacement between two steps, each on its straight line.
 function rwnRowAt(rows, d) { const out = {}; for (const k of Object.keys(rows[0])) out[k] = rwnAt(rows.map(r => [r.d, r[k]]), d); return out; }
-// ---- SAP2000 26.3's own way to its pushover points, found from its tables for two demands of each kind to every printed digit (RS2W) and six more (RS2X,
-// 2026-12-31). S = {v: the resultant shear of each step, d: the joint's movement from the unloaded model, u: the same from the case's start, sums: [sum of
+// ---- SAP2000 26.3's own way to its pushover points, found from its tables for two demands of each kind to every printed digit (RS2W) and six more on a straight curve (RS2X)
+// and on one that bends (RS2Z, 2026-12-31). S = {v: the resultant shear of each step, d: the joint's movement from the unloaded model, u: the same from the case's start, sums: [sum of
 // m q, sum of m q2] of each step from the case's start, w: the weight, g}. All that a point needs is the run's own; nothing is analysed here. ----
 // The curve as its coefficient methods see it: gone along once, each point after which the slope rises is left out.
 function rwnSapSweep(c) { const h = [c[0]]; for (let i = 1; i < c.length; i++) { const p = c[i], n = c[i + 1], a = h[h.length - 1]; if (n && (n[1] - p[1]) / (n[0] - p[0]) > (p[1] - a[1]) / (p[0] - a[0])) continue; h.push(p); } return h; }
@@ -8339,23 +8339,27 @@ function rwnSapTarget(S, o) {
   const at0 = S.d.map((d, i) => [d, c0[Math.max(1, i)]]), ki = c[1][1] / c[1][0], ke = h[1][1] / h[1][0], straight = c.every(p => Math.abs(p[0] - p[1] / ki) <= 1e-12 * end), ti = 2 * Math.PI * Math.sqrt(Math.abs(S.u[1]) / c0[1] / (S.v[1] * S.sums[1][1] / (S.sums[1][0] ** 2 * S.g)) / S.g), te = ti * Math.sqrt(ki / ke), sa = o.sa(te);
   // Before the first point kept the frame is elastic; past it equal areas up to d with that point's stiffness. A curve with no bend leaves only the rounding of the numbers
   // to make the line from: SAP2000 found a target on one such frame and none on another (RS2Y, RS2X), so none is given here.
-  const line = d => { if (d <= h[1][0]) return {vy: h[1][1], alpha: 1}; const v = rwnAt(h, d), over = d - v / ke; if (Math.abs(over) < 1e-12 * d) return {vy: NaN}; const vy = 2 * (rwnArea(h, d) - v * d / 2) / over; return {vy, alpha: (v - vy) / (d - vy / ke) / ke}; };
+  const line = d => { if (d > c[1][0] && Math.abs(d - rwnAt(c, d) / ki) < 1e-12 * d) return {vy: NaN}; if (d <= h[1][0]) return {vy: h[1][1], alpha: 1}; const v = rwnAt(h, d), over = d - v / ke; if (Math.abs(over) < 1e-12 * d) return {vy: NaN}; const vy = 2 * (rwnArea(h, d) - v * d / 2) / over; return {vy, alpha: (v - vy) / (d - vy / ke) / ke}; };
   const at = d => { const l = line(Math.min(d, end)), r = sa * S.w / l.vy, c1 = o.fema ? r < 1 || te >= o.ts ? 1 : Math.min(te >= o.ts ? 1 : 1.5 - 0.5 * (Math.max(te, 0.1) - 0.1) / (o.ts - 0.1), (1 + (r - 1) * o.ts / te) / r) : te > 1 ? 1 : 1 + (r - 1) / (o.a * te * te), c2 = o.fema || te > 0.7 ? 1 : 1 + ((r - 1) / te) ** 2 / 800, C0 = rwnAt(at0, d); return {C0, C1: c1, C2: c2, C3: 1, Sa: sa, Te: te, Ti: ti, Vy: l.vy, Dy: l.vy / ke, Ki: ki, Ke: ke, Alpha: l.alpha, R: r, uStrength: r, Weight: S.w, Cm: 1, t: C0 * c1 * c2 * sa * k(te)}; };
-  let d = 1.2 * o.sa(ti) * k(ti), far = d, i = 0; if (straight) return {far, vals: null, straight}; for (; i < 200; i++) { const {t, Vy} = at(d); if (!isFinite(t) || !isFinite(Vy)) return {far, vals: null, straight: true}; if (Math.abs(t - d) <= 0.01 * d) break; d = (d + t) / 2; far = Math.max(far, d); }
-  return i === 200 || d > end ? {far, vals: null} : {far, vals: {...at(d), TDDispl: d, TDShear: rwnAt(h, d)}};
+  let d = Math.min(end, 1.2 * o.sa(ti) * k(ti)), far = d, i = 0, over = 1.2 * o.sa(ti) * k(ti) > end; if (straight) return {far, vals: null, straight}; for (; i < 200; i++) { const {t, Vy} = at(d); if (!isFinite(t) || !isFinite(Vy)) return {far, vals: null, straight: true}; if (Math.abs(t - d) <= 0.01 * d) break; d = (d + t) / 2; if (d > end) { over = true; break; } far = Math.max(far, d); }
+  // A demand past the last step: SAP2000 names the end of the curve as its target (RS2Z, ASCE 41-13 with Ss 5), which is none, so it is not shown here.
+  return i === 200 || over ? {far, vals: null, over: true} : {far, vals: {...at(d), TDDispl: d, TDShear: rwnAt(h, d)}};
 }
-// ATC-40 8.2.2.1 (o.kappa = [[damping, factor], [damping, factor]] of the behaviour type) and FEMA 440 6.4 (without o.kappa), with the ATC-40 spectrum of Ca
+// ATC-40 8.2.2.1 (o.kind = its behaviour type, A, B or C) and FEMA 440 6.4 (without o.kind), with the ATC-40 spectrum of Ca
 // and Cv. o = {ca, cv, damp in %}. Each step's demand has the step's own secant period; the point is where demand less capacity comes to 0 between two steps.
+// ATC-40 Table 8-1 (the damping factor kappa) and Table 8-2 (the least SRA and SRV) by behaviour type. SAP2000 follows 8-1 for A, B and C and 8-2's SRV of type A
+// (RS2Z); a step that needs one of the other least values, or a damping past 45%, was not seen: unsure.
+const rwnAtc = {A: {k: 1, from: 16.25, a: 1.13, b: 0.51, least: [0.33, 0.5]}, B: {k: 0.67, from: 25, a: 0.845, b: 0.446, least: [0.44, 0.56]}, C: {k: 0.33, from: Infinity, a: 0.33, b: 0, least: [0.56, 0.67]}};
 function rwnSapSpectral(S, o) {
   const cap = [[0, 0]]; for (let i = 1; i < S.v.length; i++) { const [a, b] = S.sums[i]; cap.push([b / a, S.v[i] / (a * a / b * S.g)]); }
-  const ki = cap[1][1] / cap[1][0], cut = b => b <= 5 + 1e-9 ? [1, 1] : [(3.21 - 0.68 * Math.log(b)) / 2.12, (2.31 - 0.41 * Math.log(b)) / 1.65], lin = rwnLinearize(cap, {sa: () => 1, b0: o.damp, g: S.g}).rows;
+  const ki = cap[1][1] / cap[1][0], cut = b => b <= 5 + 1e-9 ? [1, 1] : [(3.21 - 0.68 * Math.log(b)) / 2.12, (2.31 - 0.41 * Math.log(b)) / 1.65], lin = rwnLinearize(cap, {sa: () => 1, b0: o.damp, g: S.g}).rows; let unsure = null;
   const rows = lin.map((r, i) => { const T = 2 * Math.PI * Math.sqrt(r.d / r.a / S.g); let b = r.beff, m = r.m;
-    if (o.kappa) { const dy = r.d / r.mu, b0 = Math.max(0, i ? 63.7 * (dy * ki * r.d - dy * r.a) / (r.a * r.d) : 0); b = o.damp + Math.min(b0, o.kappa[1][0]) * rwnAt(o.kappa, b0); m = 1; }
-    const [ra, rv] = cut(b), sa = m * Math.min(2.5 * o.ca * ra, o.cv / T * rv); return {SdCapacity: r.d, SaCapacity: r.a, SdDemand: sa * S.g * (T / 2 / Math.PI) ** 2, SaDemand: sa, Teff: o.kappa ? T : r.teff, Tsecant: T, Beff: b / 100, Ductility: r.mu, ModFactor: m, D: S.d[i + 1], V: S.v[i + 1]}; });
+    if (o.kind) { const K = rwnAtc[o.kind], dy = r.d / r.mu, b0 = Math.max(0, i ? 63.7 * (dy * ki * r.d - dy * r.a) / (r.a * r.d) : 0); if (b0 > 45) unsure = unsure ?? i + 1; b = o.damp + Math.min(b0, 45) * (b0 <= K.from ? K.k : K.a - K.b * Math.min(b0, 45) / 63.7); m = 1; }
+    let [ra, rv] = cut(b); if (o.kind) { const [fa, fv] = rwnAtc[o.kind].least; if (ra < fa || rv < fv && o.kind !== "A") unsure = unsure ?? i + 1; ra = Math.max(ra, fa); rv = Math.max(rv, fv); } const sa = m * Math.min(2.5 * o.ca * ra, o.cv / T * rv); return {SdCapacity: r.d, SaCapacity: r.a, SdDemand: sa * S.g * (T / 2 / Math.PI) ** 2, SaDemand: sa, Teff: o.kind ? T : r.teff, Tsecant: T, Beff: b / 100, Ductility: r.mu, ModFactor: m, D: S.d[i + 1], V: S.v[i + 1]}; });
   const T0 = rows[0].Tsecant, [ra, rv] = cut(o.damp), s0 = Math.min(2.5 * o.ca * ra, o.cv / T0 * rv), zero = {...rows[0], SdCapacity: 0, SaCapacity: 0, SaDemand: s0, SdDemand: s0 * S.g * (T0 / 2 / Math.PI) ** 2, D: S.d[0], V: 0, Beff: o.damp / 100, Ductility: 1, ModFactor: 1}, all = [zero, ...rows];
-  const i = all.findIndex((r, j) => j && r.SdCapacity >= r.SdDemand); if (i < 0) return {far: Infinity, rows: all, vals: null};
+  const i = all.findIndex((r, j) => j && r.SdCapacity >= r.SdDemand); if (i < 0) return {far: Infinity, rows: all, vals: null, unsure: unsure !== null};
   const p = all[i - 1], n = all[i], z = (p.SdDemand - p.SdCapacity) / (p.SdDemand - p.SdCapacity + n.SdCapacity - n.SdDemand), at = k => p[k] + (n[k] - p[k]) * z;
-  return {far: n.D, rows: all, vals: {PPtDispl: at("D"), PPtShear: at("V"), PPtSD: at("SdCapacity"), PPtSA: at("SaCapacity"), PPtTeff: at("Teff"), PPtTSecant: at("Tsecant"), PPtDuctility: at("Ductility"), PPtBeff: at("Beff"), PPtModFact: at("ModFactor")}};
+  return {far: n.D, rows: all, unsure: unsure !== null && unsure <= i, vals: {PPtDispl: at("D"), PPtShear: at("V"), PPtSD: at("SdCapacity"), PPtSA: at("SaCapacity"), PPtTeff: at("Teff"), PPtTSecant: at("Tsecant"), PPtDuctility: at("Ductility"), PPtBeff: at("Beff"), PPtModFact: at("ModFactor")}};
 }
 // ---- the results windows' numbers end here ----
 // A table of the results by its name; the one read step by step is taken first.
@@ -8869,17 +8873,17 @@ function sapPcDraw(c, p) {
 function sapPcWork(kind, R, e) {
   const yes = k => infoYes(R[k] ?? "No"), n = k => parseFloat(R[k]), spec = /ATC40|440/.test(kind), damp = n(spec ? "AddDamp" : "Beff");
   if (["UserC2", "UserC3", "UserCm", "UserBeff", "UserTeff"].some(yes) || R.StructType === "User") return {why: "It is not worked out here with your own coefficients."}; if (yes("IncludeSSI")) return {why: "It is not worked out here with soil-structure interaction."}; if (R.DemandFrom === "Function") return {why: "It is not worked out here for a spectrum function."};
-  if (!(damp >= 0.05 - 1e-9 && damp <= (kind === "FEMA356" ? 0.05 : 0.1) + 1e-9)) return {why: "It is not worked out here for this damping."}; if (!spec && !/^[CD]$/.test(R.SiteClass)) return {why: "It is not worked out here for this site class."};
+  if (!(damp >= 0.05 - 1e-9 && damp <= 0.1 + 1e-9) || kind === "FEMA356" && Math.abs(damp - 0.05) > 1e-9 && Math.abs(damp - 0.1) > 1e-9) return {why: "It is not worked out here for this damping."}; if (!spec && !/^[CD]$/.test(R.SiteClass)) return {why: "It is not worked out here for this site class."};
   const own = e && e.own, m = e && e.u.get(e.joint), sums = own && own[e.dir ? "y" : "x"]; if (!own || !own.mass_whole || !m || !sums || sums.length < 3) return {why: "The results have too few digits to work it out: run the analysis from the Engine, or open the results with the run's files beside the model."};
   const U = etrUnits(), g = 9.80665 / (lenM(U.l) || 1), at = (own.starts[Object.keys(own.starts).find(k => runName("p", k) === e.joint)] || [0, 0])[e.dir] * e.kl, d = [...m.values()].map(x => x[e.dir]), sign = Math.sign(d[d.length - 1] - at) || 1, S = {v: own.shear.map(x => Math.hypot(...x) * e.kf), d: d.map(x => sign * x), u: d.map(x => sign * (x - at)), sums: sums.map(([a, b]) => [a * e.kf, b * e.kf * e.kl]), w: e.all[e.dir] * g, g};
-  let r = null; if (spec) r = rwnSapSpectral(S, {ca: n("Ca"), cv: n("Cv"), damp: damp * 100, kappa: kind === "ATC40" ? sapPcKappa[R.StructType] || sapPcKappa.B : null});
-  // FEMA 356 Tables 1-4 and 1-5 give site classes C and D the same factors as ASCE 7-10 Tables 11.4-1 and 11.4-2.
-  else { const E = rwAsceSpectrum({ss: R.Ss, s1: R.S1, site: R.SiteClass, tl: R.Tl ?? 8}); if (!E) return {why: "The site factors of this demand could not be found."}; const b = rwnB(damp * 100); r = rwnSapTarget(S, kind === "FEMA356" ? {fema: true, sa: T => Math.min(E.a, E.b / T), ts: E.b / E.a} : {sa: T => E.sa(T) / b, a: rwnSite["41"][R.SiteClass]}); }
-  // Past the yield SAP2000's way has not been seen yet: every step it looks at must lie on the first line to 2%.
-  const k = S.v[1] / S.u[1], till = S.d.findIndex(x => x >= r.far); if (S.v.some((v, i) => i && (till < 0 || i <= till) && Math.abs(v / S.u[i] / k - 1) > 0.02)) return {why: "The frame yields at this demand."};
-  return r.straight ? {why: "The curve is one straight line, and then SAP2000's own answer hangs on the last digits of its numbers."} : r;
+  let r = null; if (spec) r = rwnSapSpectral(S, {ca: n("Ca"), cv: n("Cv"), damp: damp * 100, kind: kind === "ATC40" ? /^[ABC]$/.test(R.StructType) ? R.StructType : "B" : null});
+  // FEMA 356 Tables 1-4 and 1-5 give site classes C and D the same factors as ASCE 7-10 Tables 11.4-1 and 11.4-2; Bs and B1 at 5% and 10% are its Table 1-6.
+  else { const E = rwAsceSpectrum({ss: R.Ss, s1: R.S1, site: R.SiteClass, tl: R.Tl ?? 8}); if (!E) return {why: "The site factors of this demand could not be found."}; const b = rwnB(damp * 100), [bs, b1] = damp > 0.075 ? [1.3, 1.2] : [1, 1]; r = rwnSapTarget(S, kind === "FEMA356" ? {fema: true, sa: T => Math.min(E.a / bs, E.b / b1 / T), ts: E.b * bs / E.a / b1} : {sa: T => E.sa(T) / b, a: rwnSite["41"][R.SiteClass]}); }
+  // A curve that loses strength has not been seen in SAP2000's tables: every step up to the last one it looks at must hold what the one before had.
+  const till = S.d.findIndex(x => x >= r.far * (1 - 1e-9)); if (S.v.some((v, i) => i && (till < 0 || i <= till) && v < S.v[i - 1] * (1 - 1e-9))) return {why: "The frame loses strength on the way to this demand."};
+  if (r.over) return {why: "The demand goes past the end of the curve: push the model further."}; if (r.unsure) return {why: "The frame's damping at this demand is past what has been compared with SAP2000."};
+  return r.straight ? {why: "The curve is still one straight line at this demand, and then SAP2000's own answer hangs on the last digits of its numbers."} : r;
 }
-const sapPcKappa = {A: [[16.25, 1], [45, 0.77]], B: [[25, 0.67], [45, 0.53]], C: [[16.25, 0.33], [45, 0.33]]}; // damping and factor of each behaviour type, from its Pushover Parameters - ATC40 table (RS2X)
 const sapPcKept = {};
 async function sapPushWindow(own, D) {
   const cases = [...new Set([...D.keys(), ...own.map(o => o.case)])], K = sapPcKept.of === P ? sapPcKept : Object.assign(sapPcKept, {of: P, kind: "Force Displacement", case: cases[0], param: {}, unit: sapUnitName(hmU()), gray: false}); if (!cases.includes(K.case)) K.case = cases[0];
