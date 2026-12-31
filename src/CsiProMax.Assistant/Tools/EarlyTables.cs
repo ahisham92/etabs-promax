@@ -119,8 +119,40 @@ internal static class EarlyTables
             tables.Add(("Story Drifts", new([.. head, "Drift", "Label", "X", "Y", "Z"], made.Drifts)));
             tables.Add(("Story Max Over Avg Drifts", new([.. head, "Max Drift", "Avg Drift", "Ratio"], made.Averages)));
         }
-        if (!sap && stories.Count > 1) tables.AddRange(LinkTables());
+        if (!sap && stories.Count > 1) { tables.AddRange(LinkTables()); tables.AddRange(PanelZones()); }
         return tables;
+
+        // The panel zones' forces and deformations in ETABS's two tables (Ahmed 2026-12-31, "everything he has"): each is a link the program makes
+        // at the joint, from the joint to one of its own beside it. The linear cases and modes, as for the drawn links.
+        List<(string, TableData)> PanelZones()
+        {
+            if (y.Links is not { } all) return [];
+            var zones = all.Select((l, k) => (Link: l, At: k)).Where(l => l.Link is { Hinge: 0, Axes.Length: > 0 } z && z.Name.StartsWith('~') && !y.Joints[z.I].Name.StartsWith('~') && y.Joints[z.J].Name.StartsWith('~')
+                && Math.Abs(y.Joints[z.I].X - y.Joints[z.J].X) + Math.Abs(y.Joints[z.I].Y - y.Joints[z.J].Y) + Math.Abs(y.Joints[z.I].Z - y.Joints[z.J].Z) < 1e-6)
+                .OrderBy(l => y.Joints[l.Link.I].Name.Length).ThenBy(l => y.Joints[l.Link.I].Name, StringComparer.Ordinal).ToList();
+            List<string[]> forces = [], moved = [];
+            string D(double v) => (Math.Abs(v) < 5e-7 ? 0 : Math.Round(v, 6)).ToString("G10", CultureInfo.InvariantCulture);
+            foreach (var (link, at) in zones)
+            {
+                var joint = y.Joints[link.I];
+                var story = stories.FirstOrDefault(t => Math.Abs(t.Z - joint.Z * length) <= 1e-3 * Math.Max(1, length)).Name;
+                if (story is null || label?.Invoke(joint.X * length, joint.Y * length) is not { } called1) return [];
+                foreach (var c in linear.Where(c => c.Kind != CsiProMax.ProgramFiles.RunCaseKind.LinearMultiStep))
+                {
+                    var modal = c.Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal;
+                    for (var s = 0; s < (modal ? Math.Min(c.Steps, ModesListed) : c.Steps); s++)
+                    {
+                        if (y.GetLinkForces(c, s) is not { } f || y.GetLinkDeformations(c, s) is not { } d) return [];
+                        string[] of = [story, called1, joint.Name, called[c], Type(c), modal ? "Mode" : "", modal ? (s + 1).ToString(CultureInfo.InvariantCulture) : ""];
+                        foreach (var (end, v) in new[] { ("I-End", f[at].I), ("J-End", f[at].J) }) forces.Add([.. of, end, .. v.Select((x, q) => F(x * (q < 3 ? force : force * length)))]);
+                        moved.Add([.. of, .. d[at].Select((x, q) => D(q < 3 ? x * length : x))]);
+                    }
+                }
+            }
+            if (forces.Count == 0) return [];
+            string[] head = ["Story", "Joint", "UniqueName", "OutputCase", "CaseType", "StepType", "StepNumber"];
+            return [("Element Forces - Panel Zones", new([.. head, "Location", "P", "V2", "V3", "T", "M2", "M3"], forces)), ("Element Deformations - Panel Zones", new([.. head, "U1", "U2", "U3", "R1", "R2", "R3"], moved))];
+        }
 
         // The drawn links' forces, joint forces and deformations in ETABS's three tables (Ahmed 2026-12-31): the linear cases and modes; the
         // nonlinear ones and the combinations come with the program's own tables. SAP2000's have not been compared yet.

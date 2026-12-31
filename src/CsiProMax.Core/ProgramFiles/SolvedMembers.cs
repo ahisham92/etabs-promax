@@ -147,14 +147,29 @@ public sealed class SolvedMembers
         return (m.JointNames, m.Xyz);
     }
 
-    private const int TagLink = 0x1B5B;
+    private const int TagLink = 0x1B5B, TagHinge = 9022;
 
     /// <summary>
     /// A link of the analysis model: one drawn, or one the program makes for a spring, a panel zone or a hinge ("~10"). Its local
     /// axes 1, 2 and 3, one after the other, and its two joints. One made for an area spring is laid out another way that has not been
     /// read yet: it keeps its place in the order, with no axes and joints of -1.
     /// </summary>
-    public sealed record Link(string Name, double[] Axes, int I, int J);
+    public sealed record Link(string Name, double[] Axes, int I, int J)
+    {
+        /// <summary>The place, from 1, of the hinge this link stands for in <see cref="OpenHinges"/>; 0 when it is none.</summary>
+        public int Hinge { get; init; }
+    }
+
+    /// <summary>
+    /// The names of the hinges the program made on the frames ("C2H1", its table's GenHinge), in the order the links name them by;
+    /// empty when there are none or they could not be read. Learnt from the run RS1P of ETABS 23.2 (2026-12-31).
+    /// </summary>
+    public static List<string> OpenHinges(string path)
+    {
+        var b = File.ReadAllBytes(path);
+        try { return [.. (Lists(b).GetValueOrDefault(TagHinge) ?? []).Select(r => Str(b, r.At + 20).Text)]; }
+        catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException) { return []; }
+    }
 
     /// <summary>
     /// The links in the analysis model's order, which is the order of their forces in the result files; null when the file does
@@ -177,7 +192,9 @@ public sealed class SolvedMembers
                     for (var l = k; l < 3 && met; l++)
                         met = Math.Abs(Enumerable.Range(0, 3).Sum(x => axes[3 * k + x] * axes[3 * l + x]) - (k == l ? 1 : 0)) < 1e-6;
                 int i = met ? I32(b, q + 89) - 1 : -1, j = met ? I32(b, q + 93) - 1 : -1;
-                if (met && i >= 0 && j >= 0) links.Add(new(name, axes, i, j));
+                // after them a count of hinges, 1 for the link of a hinge, and then which one
+                var hinge = met && q + 195 <= at + size && b.AsSpan(q + 158, 13).SequenceEqual(HingeStart) && I32(b, q + 171) == 1 && I32(b, q + 175) == 22002 ? I32(b, q + 191) : 0;
+                if (met && i >= 0 && j >= 0) links.Add(new(name, axes, i, j) { Hinge = hinge });
                 else if (name.StartsWith('~')) links.Add(new(name, [], -1, -1));
                 else return null; // a drawn link is not passed over
             }
@@ -185,6 +202,9 @@ public sealed class SolvedMembers
         catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException) { return null; }
         return links;
     }
+
+    /// <summary>What a link's record has before its count of hinges: int32 2007, 1, 2 and a byte 1.</summary>
+    private static readonly byte[] HingeStart = [0xD7, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1];
 
     private static int I32(byte[] b, int p) => BitConverter.ToInt32(b, p);
     private static double F64(byte[] b, int p) => BitConverter.ToDouble(b, p);

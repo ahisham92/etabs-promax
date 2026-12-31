@@ -2632,15 +2632,19 @@ function laterEnsure() { if (P && later.names.size && res.case && res.mode !== "
 // After a Run the load case on the screen comes first, then the others are read one at a time while the user works, so a
 // diagram or a table does not wait for the files (Ahmed 2026-12-31). Carried over from Cobalt's ResultPreload.cs (Joey /
 // Yousef Sedik, with his permission), with his rules: each case on its own, so the user's own ask gets in between two;
-// combinations stay out, as adding one up from its cases takes a moment and a model can have hundreds; it stops before the
+// a combination's shell forces stay out, worked out only when asked for, as they take long; it stops before the
 // cases would hold more than the limit (the largest one read is added), and when newer results came. Ours beside it: the
-// shown case and the ones after it come first, and it stops when the run did not keep the results, as no program is opened for it.
+// shown case and the ones after it come first, the combinations' joint and frame results come after the last case, so that one shows at once, and it stops when the run did not keep the results, as no program is opened for it.
 const laterRowsMost = 600000;
 const laterFull = () => later.rows + later.largest > laterRowsMost;
 function laterNext() {
   const cases = (P.model && P.model.load_cases) || [], at = Math.max(0, cases.indexOf(res.case)), names = laterFor(res.mode);
   for (const c of [...cases.slice(at), ...cases.slice(0, at)]) {
     const wanted = names.filter(n => !laterHave(n, c) && !later.tried.has(n + "\u0001" + c));
+    if (wanted.length) return {names: wanted, c};
+  }
+  if (res.mode !== "shell") for (const x of (P.model && P.model.combinations) || []) {
+    const c = typeof x === "string" ? x : x && x.name, wanted = c ? names.filter(n => !laterHave(n, c) && !later.tried.has(n + "\u0001" + c)) : [];
     if (wanted.length) return {names: wanted, c};
   }
   return null;
