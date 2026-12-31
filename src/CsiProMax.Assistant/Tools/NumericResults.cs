@@ -396,13 +396,45 @@ internal static class NumericResults
                     if (why is not null || !InFolder(folder, c, at)) { said.Add($"{c} for {cases[at]} is worked out from the modes' displacements and not proven: {main.Program.Name} did not give it ({why ?? _diskFull ?? "no answer"})."); continue; }
                     var differs = Solved.Prove(c, kind, cases[at], Load(folder, c, at));
                     TraceLine($"{c} ({kind}, {cases[at]}) worked out against {main.Program.Name}: {differs ?? "the same"}");
-                    said.Add(differs is null ? $"{c} (modes load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[at]} row by row." : $"{c} for {cases[at]} is {main.Program.Name}'s, the first mode only: what was worked out is not the same ({differs}).");
+                    said.Add(differs is null ? $"{c} (modes load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[at]} row by row." : $"{c} for {cases[at]} is {main.Program.Name}'s: what was worked out is not the same ({differs}).");
                     // the worked out rows have every mode, the program's the first one: those are shown when they are the same
                     if (differs is null) WhenFree(() => File.Delete(CaseFile(folder, c, at)));
                     if (differs is null && OtherModes(main, c, at) is { } others) said.Add(others);
                 }
+            // A call read from the program whole has the first mode only, and every later mode was picked empty (an ETABS 21.2 example with a
+            // deck and a steel beam, 2026-12-31: 40 rows of 480). Those are read again with every mode.
+            foreach (var c in _calls.OrderBy(c => Array.IndexOf(Order, c)).ToList())
+                for (var at = 0; at < cases.Count && silent is null; at++)
+                    if (Solved.ModesOfCase(cases[at]) is var modes && modes > 1 && !Solved.Has(c, cases[at]) && InFolder(folder, c, at)
+                        && Load(folder, c, at) is var had && had.Rows > 0 && had.Numbers.FirstOrDefault(n => n.Name == "StepNum").Values is { } steps && steps.All(s => s == 1))
+                    {
+                        if ((long)had.Rows * modes > MostModesAsked) { said.Add($"{c} for {cases[at]}: only the first of {modes} modes is read from {main.Program.Name}, as the model is large. Open the others there."); continue; }
+                        var whole = EveryMode(main, () => Read(main, c, [at], out silent, out _));
+                        whole = whole && silent is null && Load(folder, c, at).Numbers.First(n => n.Name == "StepNum").Values.Distinct().Count() == modes;
+                        said.Add(whole ? $"{c} for {cases[at]} is read from {main.Program.Name}, every mode." : $"{c} for {cases[at]}: only the first of {modes} modes is read from {main.Program.Name} ({silent ?? "no answer"}).");
+                    }
             if (said.Count > 0) { Solved.Save(); WriteIndex(complete: true); }
             return said;
+        }
+
+        /// <summary>The most rows of every mode asked of the program in one call: a large model's did not come back in 3 minutes (2026-12-24).</summary>
+        internal static int MostModesAsked { get; set; } = 200_000;
+
+        /// <summary>Asks the program with its output options set to every mode: it gives the first one only otherwise. The options are put back.</summary>
+        private static T EveryMode<T>(ICsiLink main, Func<T> ask)
+        {
+            var had = main.Raw("ask for every mode", m =>
+            {
+                dynamic setup = m.Results.Setup;
+                int first = 1, last = 1; var all = false;
+                try { setup.GetOptionModeShape(ref first, ref last, ref all); setup.SetOptionModeShape(1, 1, true); return (object)(first, last, all); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { return null!; }
+            });
+            try { return ask(); }
+            finally
+            {
+                if (had is (int f, int l, bool a)) main.Raw("put the modes asked for back", m => { try { m.Results.Setup.SetOptionModeShape(f, l, a); } catch (Exception ex) when (ex is not OutOfMemoryException) { } return (object)0; });
+            }
         }
 
         /// <summary>
@@ -412,24 +444,10 @@ internal static class NumericResults
         private string? OtherModes(ICsiLink main, string call, int at)
         {
             if (!Solved!.Has(call, cases[at]) || Solved.Odd(call) is not { Count: > 0 } odd || Solved.HasOdd(call, at)) return null;
-            // the program gives the first mode only, unless its output options ask for every one; they are put back
-            var had = main.Raw("ask for every mode", m =>
-            {
-                dynamic setup = m.Results.Setup;
-                int first = 1, last = 1; var all = false;
-                try { setup.GetOptionModeShape(ref first, ref last, ref all); setup.SetOptionModeShape(1, 1, true); return (object)(first, last, all); }
-                catch (Exception ex) when (ex is not OutOfMemoryException) { return null!; }
-            });
-            try
-            {
-                var (rows, asked) = Few(main, call, cases[at], [.. odd], out var why);
-                if (asked.Count == odd.Count && Solved.KeepOdd(call, at, rows)) return $"{call} for {cases[at]}: {odd.Count:N0} elements ({Solved.OddWhy(call)}) are read from {main.Program.Name}, every mode.";
-                return $"{call} for {cases[at]}: {odd.Count:N0} elements ({Solved.OddWhy(call)}) are not in it, as {main.Program.Name} did not give every mode of them ({why ?? "not in the time given"}).";
-            }
-            finally
-            {
-                if (had is (int f, int l, bool a)) main.Raw("put the modes asked for back", m => { try { m.Results.Setup.SetOptionModeShape(f, l, a); } catch (Exception ex) when (ex is not OutOfMemoryException) { } return (object)0; });
-            }
+            var why = default(string);
+            var (rows, asked) = EveryMode(main, () => Few(main, call, cases[at], [.. odd], out why));
+            if (asked.Count == odd.Count && Solved.KeepOdd(call, at, rows)) return $"{call} for {cases[at]}: {odd.Count:N0} elements ({Solved.OddWhy(call)}) are read from {main.Program.Name}, every mode.";
+            return $"{call} for {cases[at]}: {odd.Count:N0} elements ({Solved.OddWhy(call)}) are not in it, as {main.Program.Name} did not give every mode of them ({why ?? "not in the time given"}).";
         }
 
         /// <summary>The fewest elements of <see cref="SolvedResults.Sample"/> that say anything of a whole model, and how long one call's are asked for.</summary>
