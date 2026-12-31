@@ -175,5 +175,57 @@ static class EngineLookTests
         // 4 ft became 13.12 m: the length was divided where it is multiplied (found 2026-12-31, in every SAP2000 form that changes units).
         yield return ("sap2000 forms: a length and a stress change units the right way round", () =>
             Check(page.Contains("toModel(b, v / Math.pow(uForce[a.f] || 1, fp) / Math.pow(uLen[a.l] || 1, lp), fp, -lp)"), "sapConv is not as proven"));
+
+        // Checklist 3.11 (Ahmed 2026-12-31, "everything Yousef has"): Customize in the three programs.
+        yield return ("engine look: Customize gives a key to one command only, and every toolbar in its list shows something", () =>
+        {
+            int a = page.IndexOf("const kbSame = ", StringComparison.Ordinal), b = page.IndexOf("const kbPage = ", StringComparison.Ordinal);
+            Check(a > 0 && b > a, "the shortcut rules are not where this test reads them");
+            var js = "let program = 'etabs', store = {}; const kbStore = () => store; const press = o => kbName({ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, code: '', ...o});" + page[a..b] + """
+                const bad = [], is = (x, y, what) => { if (x !== y) bad.push(what + ": " + x + ", not " + y); };
+                is(press({key: "%", code: "Digit5", ctrlKey: true, shiftKey: true}), "Shift+Ctrl+5", "a digit with Shift"); is(press({key: "Control", ctrlKey: true}), "", "Ctrl alone");
+                program = "sap2000"; is(press({key: "s", ctrlKey: true, shiftKey: true}), "Ctrl+Shift+S", "SAP2000's order"); is(kbSame("Shift+Ctrl+Esc"), kbSame("Ctrl+Shift+Escape"), "the order of the words");
+                for (const [k, may] of [["A", false], ["Shift+A", false], ["Ctrl+A", true], ["F5", true], ["Shift+F5", true], ["Alt+F4", false], ["Escape", false], ["Ctrl+Enter", false], ["Delete", true]]) is(kbMay(k), may, k);
+                store = {run: "", make: "F5"}; is(kbShown(["Run", "run", "F5"]), "", "a key taken away"); is(kbShown(["New", "make", "Ctrl+N"]), "F5", "a key given"); is(kbShown(["Open", "open", "Ctrl+O"]), "Ctrl+O", "a key left alone");
+                console.log(bad.join("; ") || "ok");
+                """;
+            if (SpectrumFormCurveTests.Node(js, "") is { } output) Check(output == "ok", output);
+            foreach (var bar in Regex.Matches(Regex.Match(page, @"const etoBarNames = \[(.*?)\];").Groups[1].Value, "\"(.*?)\"").Select(m => m.Groups[1].Value))
+                Check(Regex.IsMatch(page, $@"shown\.{bar}\b|const etoMenuBars = \{{.*""?{bar}""?: \["), "ticking " + bar + " shows nothing");
+        });
+
+        // Checklist 3.16 (2026-12-31): the words of a form are drawn by the browser at any scale; its plots and pictures are canvases.
+        yield return ("engine look: every plot and picture drawn in a form has the screen's own pixels at 125 % and 150 %", () =>
+        {
+            int a = page.IndexOf("const canvasInk = ", StringComparison.Ordinal), b = page.IndexOf("function dialog(title, body, buttons, opts) {", StringComparison.Ordinal);
+            Check(a > 0 && b > a, "the rule is not where this test reads it");
+            var js = """
+                "use strict";
+                class HTMLCanvasElement { constructor(w, h, form, shown) { this.w = w; this.h = h; this.form = form; this.shown = shown; this.style = {}; this.offsetWidth = shown || 0; this.clientWidth = shown || 0; this.g = new CanvasRenderingContext2D(); }
+                  get width() { return this.w; } set width(v) { this.w = v; this.g.t = [1, 0, 0, 1, 0, 0]; } get height() { return this.h; } set height(v) { this.h = v; } getContext() { return this.g; } closest() { return this.form; } matches() { return false; } }
+                class CanvasRenderingContext2D { constructor() { this.t = [1, 0, 0, 1, 0, 0]; } setTransform(...t) { this.t = t; } }
+                const window = {devicePixelRatio: 1};
+                """ + page[a..b] + """
+                const bad = [], real = c => canvasSize.width.get.call(c), is = (x, y, what) => { if (x !== y) bad.push(what + ": " + x + ", not " + y); };
+                for (const d of [1, 1.25, 1.5, 2]) {
+                  window.devicePixelRatio = d;
+                  const c = new HTMLCanvasElement(180, 150, true), g = c.getContext("2d"); is(real(c), Math.round(180 * d), "pixels at " + d); is(c.width, 180, "what the form reads at " + d); is(g.t[0], d, "the scale at " + d); is(c.style.width, "180px", "its size on the form");
+                  c.width = 200; is(real(c), 200 * d, "a new size at " + d); is(g.t[0], d, "the scale after a new size"); g.setTransform(2, 0, 0, 2, 10, 0); is(g.t[0], 2 * d, "a form's own scale"); is(g.t[4], 10 * d, "a form's own shift"); g.resetTransform(); is(g.t[0], d, "back to the plain scale");
+                  const wide = new HTMLCanvasElement(230, 230, true, 374); wide.getContext("2d"); is(real(wide), Math.round(374 * d), "one drawn wider than written"); is(wide.style.width, undefined, "a size the page gives");
+                  const view = new HTMLCanvasElement(500, 400, null); view.getContext("2d"); is(real(view), 500, "a model view, which sees to it itself");
+                }
+                console.log(bad.join("; ") || "ok");
+                """;
+            if (SpectrumFormCurveTests.Node(js, "") is { } output) Check(output == "ok", output);
+            Check(!Regex.IsMatch(page, @"url\([""']?data:image/(png|jpe?g|gif)"), "a picture of the page is made of pixels, so it blurs at 125 %");
+        });
+
+        yield return ("engine look: the status bar has a Cancel while a run goes, which asks and ends only the run's own program", () =>
+        {
+            Check(page.Contains("<button id=\"sbCancel\" hidden") && page.Contains("b.hidden = !v; b.disabled = false; }};"), "the button does not come and go with the run");
+            Check(page.Contains("$(\"sbCancel\").onclick = () => etnAskCancel();") && page.Contains("if (c) c.onclick = () => etnAskCancel(mon.model_file || run.file);"), "the status bar and the run window do not cancel the same way");
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "EngineRun.cs"));
+            Check(run.Contains("window is ScratchProgram sp ? sp.Kill()"), "Cancel ends something else than the window the run opened");
+        });
     }
 }
