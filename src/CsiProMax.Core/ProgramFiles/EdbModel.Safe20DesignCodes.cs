@@ -61,12 +61,12 @@ public static partial class EdbModel
     /// <summary>The form's other items, which its text line has no word for (Ahmed 2026-12-24, all not proven). The seven stresses stand
     /// between the user's own yes or no and the live load fraction, with the form's defaults in that order in Model-A (3, 3, 0.6, 6, 6, 0.6,
     /// 0.45). The pattern factor is the frame preferences' one, before the limit, as in ETABS. The last three are ETABS 23.2's own places
-    /// in the same record and format (EdbModel.Preferences). // ETABS itself</summary>
+    /// in the same record and format (EdbModel.Preferences), the flexural rebar's a byte, 0 or 1 (SV-flex-rebar, 2026-12-31). // ETABS itself</summary>
     public static readonly Safe20Item[] Safe20Items =
     [
         new("InitTopTen", 'S', 0, "3", Label: "Top Fiber Tensile Stress / f'ci^(1/2)"), new("InitBotTen", 'S', 1, "3", Label: "Bottom Fiber Tensile Stress / f'ci^(1/2)"), new("InitExComp", 'S', 2, "0.6", Label: "Extreme Fiber Compressive Stress / f'ci"), new("FinTopTen", 'S', 3, "6", Label: "Top Fiber Tensile Stress / f'c^(1/2)"), new("FinBotTen", 'S', 4, "6", Label: "Bottom Fiber Tensile Stress / f'c^(1/2)"), new("FinExComp", 'S', 5, "0.6", Label: "Extreme Fiber Compressive Stress / f'c"), new("SusExComp", 'S', 6, "0.45", Label: "Sustained Extreme Fiber Compressive Stress / f'c"),
         new("PatLLF", 'N', 0, "0.75"), new("IgnorePu", 'W', 135, "Yes", null, ["No", "Yes"], Only227: true, Label: "Ignore Beneficial Pu In Slab Design?"),
-        new("OverwriteShearLambdas", 'W', 137, "Yes", ["ACI 318-19"], ["No", "Yes"], Only227: true), new("IncreaseFlexRebar", 'W', 138, "No", ["ACI 318-19", "IS 456-2000"], ["No", "Yes"], Only227: true, Label: "Increase Flexural Rebar For Enhanced Concrete Shear Capacity?"),
+        new("OverwriteShearLambdas", 'W', 137, "Yes", ["ACI 318-19"], ["No", "Yes"], Only227: true), new("IncreaseFlexRebar", 'W', 136, "No", ["ACI 318-19", "IS 456-2000"], ["No", "Yes"], 0, Only227: true, Label: "Increase Flexural Rebar For Enhanced Concrete Shear Capacity?"),
         new("Country", 'W', 53, "CEN Default", ["Eurocode 2-2004"], ["Other", "CEN Default", "United Kingdom", "Slovenia", "Bulgaria", "Norway", "Singapore", "Sweden", "Finland", "Denmark", "Portugal", "Germany", "Poland", "Ireland", "Italy", "Malaysia", "Kyrgyztan"], 0),
         new("ComboSet", 'W', 54, "Eq. 6.10", ["Eurocode 2-2004"], ["Eq. 6.10", "Max of Eq. 6.10a/6.10b"]), new("RelClass", 'W', 55, "Class 2", ["Eurocode 2-2004"], ["Class 1", "Class 2", "Class 3"]),
         new("ComboSet", 'W', 72, "Eq. 2.5.1", ["Italian NTC 2008"], ["Eq. 2.5.1", "Eq. 2.5.5"]),
@@ -93,7 +93,7 @@ public static partial class EdbModel
     internal static Value? Safe20ItemField(Value slab, Value? frame, Safe20Item item) => item.How switch
     {
         'N' => frame is { Class: "ConcretePreferences" } f && f.Items!.ElementAtOrDefault(f.Format switch { 12 => 129, 14 or 15 => 140, _ => -1 }) is { Kind: Kind.Double } v ? v : null,
-        'W' => (!item.Only227 || slab.Format == 16) && slab.Items!.ElementAtOrDefault(SlabPreferencePlace(slab, item.At)) is { Kind: Kind.Int32 } w && w.Number >= item.First && w.Number < item.First + item.Words!.Length ? w : null,
+        'W' => (!item.Only227 || slab.Format == 16) && slab.Items!.ElementAtOrDefault(SlabPreferencePlace(slab, item.At)) is { Kind: Kind.Int32 or Kind.Byte } w && w.Number >= item.First && w.Number < item.First + item.Words!.Length ? w : null,
         _ => null,
     };
 

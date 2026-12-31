@@ -52,9 +52,9 @@ public static partial class EdbModel
         Named("ElemType", OverwriteType.Choice, proven: false, list: ["Column", "Beam", "Brace", "Truss"]), Named("TransferMember", OverwriteType.YesNo, proven: false),
         Named("GasCut", OverwriteType.YesNo, proven: false), Named("BothEndsPinned", OverwriteType.YesNo, proven: false), Named("IgnoreBT", OverwriteType.YesNo, proven: false), Named("BeamFlexo", OverwriteType.YesNo, proven: false),
         Named("SDGrade", OverwriteType.Choice, proven: false, list: ["Grade I", "Grade II", "Grade III", "Grade IV", "Non Seismic"]), Named("FictShear", OverwriteType.YesNo, proven: false),
-        Named("BCurveYY", OverwriteType.Choice, proven: false), Named("BCurveZZ", OverwriteType.Choice, proven: false), Named("BCurveLTB", OverwriteType.Choice),
+        Named("BCurveYY", OverwriteType.Choice), Named("BCurveZZ", OverwriteType.Choice), Named("BCurveLTB", OverwriteType.Choice),
         Named("CFactorOption", OverwriteType.Choice, list: ["Method 1 - EC3", "Method 2 - General", "Method 3 - User Defined"]),
-        .. new[] { "SeisMagFact", "DualSMF", "BetaTMajor", "BetaTMinor", "PhiMajor", "PhiMinor", "PhibMajor", "PhibMinor", "GammaMajor", "GammaMinor", "EtaSect", "EtaBC", "L0RLimitC", "LRLimitT", "F", "Fv", RySp }.Select(k => Named(k, proven: false)),
+        .. new[] { "SeisMagFact", "DualSMF", "BetaTMajor", "BetaTMinor", "PhiMajor", "PhiMinor", "PhibMajor", "PhibMinor", "GammaMajor", "GammaMinor", "EtaSect", "EtaBC", "L0RLimitC", "LRLimitT", "F", "Fv" }.Select(k => Named(k, proven: false)), Named(RySp),
         // SAP2000 has neither of these two. ETABS's record has two choices more than SAP2000's: one beside the seismic grade, as the
         // energy dissipation member is in ETABS's table, and one after the ratio limit, which leaves the Phi_b choice.
         Named("EDMember", OverwriteType.YesNo, proven: false), Named("IgnorePhiB", OverwriteType.YesNo, proven: false),
@@ -93,23 +93,23 @@ public static partial class EdbModel
         Named("Shored", OverwriteType.YesNo, OverwriteForm.Own), Named("BeamFy", form: OverwriteForm.Own), Named("BeamFu", form: OverwriteForm.Own),
         // One number for the two: 1 none, 2 a cover plate, 3 a bottom tee. A cover plate's own is not in the saves.
         Named("CoverPlate", OverwriteType.Is, OverwriteForm.Plain, "CoverPlateType", false, "2"), Named("BottomTee", OverwriteType.Is, OverwriteForm.Plain, "CoverPlateType", true, "3"),
-        Named("PlWidth", form: OverwriteForm.Plain, proven: false), Named("PlThick", form: OverwriteForm.Plain, proven: false), Named("BottomTeeSection", OverwriteType.Section, OverwriteForm.Plain),
+        Named("PlWidth", form: OverwriteForm.Plain), Named("PlThick", form: OverwriteForm.Plain), Named("BottomTeeSection", OverwriteType.Section, OverwriteForm.Plain),
         Named("phiBC", form: OverwriteForm.Plain, field: "PhiBC"), Named("phiB", form: OverwriteForm.Plain, field: "PhiB"),
-        Named("ResDepth", OverwriteType.YesNo, OverwriteForm.Plain), Named("MaxDepth", form: OverwriteForm.Plain, proven: false), Named("MinDepth", form: OverwriteForm.Plain, proven: false),
-        Named("ResWidth", OverwriteType.YesNo, OverwriteForm.Plain), Named("MaxWidth", form: OverwriteForm.Plain, proven: false), Named("MinWidth", form: OverwriteForm.Plain, proven: false),
+        Named("ResDepth", OverwriteType.YesNo, OverwriteForm.Plain), Named("MaxDepth", form: OverwriteForm.Plain), Named("MinDepth", form: OverwriteForm.Plain),
+        Named("ResWidth", OverwriteType.YesNo, OverwriteForm.Plain), Named("MaxWidth", form: OverwriteForm.Plain), Named("MinWidth", form: OverwriteForm.Plain),
         Named("MinPCCPercent", form: OverwriteForm.Own), Named("MaxPCCPercent", form: OverwriteForm.Own),
         Named("UserStudPattern", OverwriteType.YesNo, OverwriteForm.Plain), Named("SingleSegment", OverwriteType.YesNo, OverwriteForm.Own),
         // The unbraced length is one number, a length or a ratio of the beam's own; 1 is the program's own of each.
         Named("BracingC", OverwriteType.Choice, OverwriteForm.Plain, list: Bracings), Named("IsL22CAbs", OverwriteType.YesNo, OverwriteForm.Plain), Named(UnbracedC, form: OverwriteForm.Plain), Shared("ABSL22C", UnbracedC), Shared("RELL22C", UnbracedC),
         Named("Bracing", OverwriteType.Choice, list: Bracings), Named("IsL22Abs", OverwriteType.YesNo, OverwriteForm.Plain), Named(Unbraced, form: OverwriteForm.Plain), Shared("ABSL22", Unbraced), Shared("RELL22", Unbraced),
         UserDefined("LLRFCond", "LLRF"), Named("LLRF", form: OverwriteForm.Own),
-        // Every save has the same deck, parallel, on both sides, so which of the two places is the left one is not proven.
-        UserDefined("DeckLeftCond", "DeckLeft"), Named("DeckLeft", OverwriteType.Deck, OverwriteForm.Own, proven: false), UserDefined("DeckRightCond", "DeckRight"), Named("DeckRight", OverwriteType.Deck, OverwriteForm.Own, proven: false),
-        UserDefined("DeckDirLeftCond", "DeckDirLeft"), Named("DeckDirLeft", OverwriteType.Direction, OverwriteForm.Own, proven: false, list: DeckDirections),
-        UserDefined("DeckDirRightCond", "DeckDirRight"), Named("DeckDirRight", OverwriteType.Direction, OverwriteForm.Own, proven: false, list: DeckDirections),
+        // The left side is the first of the two places: PB1 (2026-12-31), a deck and Parallel left and Perpendicular right in ETABS.
+        UserDefined("DeckLeftCond", "DeckLeft"), Named("DeckLeft", OverwriteType.Deck, OverwriteForm.Own), UserDefined("DeckRightCond", "DeckRight"), Named("DeckRight", OverwriteType.Deck, OverwriteForm.Own),
+        UserDefined("DeckDirLeftCond", "DeckDirLeft"), Named("DeckDirLeft", OverwriteType.Direction, OverwriteForm.Own, list: DeckDirections),
+        UserDefined("DeckDirRightCond", "DeckDirRight"), Named("DeckDirRight", OverwriteType.Direction, OverwriteForm.Own, list: DeckDirections),
         Named("UnifSpacing", form: OverwriteForm.Plain), Named("StudCapacity"), Named("FixedCamber", form: OverwriteForm.Plain),
-        // ETABS made 1 of the fractions sent to it (OW01, OW08 and OW15); no save has another number.
-        Named("MaxStudsPerRow", OverwriteType.Whole, OverwriteForm.Own, proven: false),
+        // ETABS made 1 of the fractions sent to it (OW01, OW08 and OW15); 2 to 6 written by the Engine are read as they are (DS00 to DS28, 2026-12-31).
+        Named("MaxStudsPerRow", OverwriteType.Whole, OverwriteForm.Own),
         Named("DeflType", OverwriteType.Choice, list: DeflectionTypes),
         Named("PCDLLimit", form: OverwriteForm.Own), Named("SDLLLimit", form: OverwriteForm.Own), Named("LLLimit", form: OverwriteForm.Own), Named("NetLimit", form: OverwriteForm.Own),
         .. Numbers("PCDLLimitAbs", "SDLLLimitAbs", "LLLimitAbs", "NetLimitAbs"), Named("CalculateCamber", OverwriteType.YesNo, OverwriteForm.Own),
@@ -132,7 +132,7 @@ public static partial class EdbModel
         Named("CompSteelGirder", OverwriteType.YesNo, OverwriteForm.Plain),
         // Of BS 5950-1990 and the Chinese codes (OW40, 2026-12-24): the number of beams is the user's beside the condition at 2, User
         // Defined, and would be worked out from the spacing at 1, which no save shows.
-        Shared("nEffCondition", "NeffCondition"), Named("NumEffBeams"), Named("BeamSpacing", proven: false),
+        Shared("nEffCondition", "NeffCondition"), Named("NumEffBeams"), Named("BeamSpacing"),
         // The empty places of the record where the table has these: after the beam's Fu, between the velocity limit and the lower
         // frequency, and after the live load factor (2026-12-24). ETABS kept none in OV03 to OV06, so no save has one filled.
         Named("PlateFy", form: OverwriteForm.Own, proven: false), Named("TypeOfWalking", OverwriteType.Choice, OverwriteForm.Own, proven: false, list: ["Very Slow", "Slow", "Moderate", "Fast"]),
@@ -179,17 +179,18 @@ public static partial class EdbModel
     [
         (ConcreteColumnOverwrites, "Chinese", "SMF", "SMFColumn"), (ConcreteColumnOverwrites, "Chinese", "AFMF", "AFMFColumn"), // a beam's are other places
         (SteelOverwrites, "EN 1993", "Omega0", "Omega0EN"), (SteelOverwrites, "Italian NTC", "Omega0", "Omega0EN"), (SteelOverwrites, "IS 800", "Mcr", "Mb"),
-        (SteelOverwrites, "SP 16", "Ry", RySp), (SteelOverwrites, "SP 16", "BCurveYY", "BCurveZZ"), // SP 16 has the two curves XX and YY (SAP2000's DS saves)
+        (SteelOverwrites, "SP 16", "Ry", RySp), (SteelOverwrites, "IS 800", "BCurveYY", "BCurveZZ"), (SteelOverwrites, "IS 800", "BCurveZZ", "BCurveYY"), // the major axis is ZZ there, and its curve comes first (DS18, 2026-12-31)
+        (SteelOverwrites, "SP 16", "BCurveYY", "BCurveZZ"), // SP 16 has the two curves XX and YY (SAP2000's DS saves)
     ];
 
-    /// <summary>The section classes of a steel code, by their numbers. ETABS shows Italian NTC's first class as a0 (OW67) and its
-    /// second as Class 2 (one set through ETABS's own API, 2026-12-31).</summary>
-    static string[] SectionClasses(string table) => table.Contains("Italian NTC", StringComparison.OrdinalIgnoreCase) ? ["a0", "Class 2", "Class 3", "Class 4"]
+    /// <summary>The section classes of a steel code, by their numbers. ETABS shows Italian NTC 2018's first class as a0 (OW67) and its
+    /// second as Class 2 (one set through ETABS's own API, 2026-12-31); NTC 2008's first is Class 1 (DS19, 2026-12-31).</summary>
+    static string[] SectionClasses(string table) => table.Contains("Italian NTC 2018", StringComparison.OrdinalIgnoreCase) ? ["a0", "Class 2", "Class 3", "Class 4"]
         : table.Contains("IS 800", StringComparison.OrdinalIgnoreCase) ? ["Class 1 (Plastic)", "Class 2 (Compact)", "Class 3 (Semicompact)", "Class 4 (Slender)"] : ["Class 1", "Class 2", "Class 3", "Class 4"];
 
     /// <summary>The buckling curves of a steel code by their numbers from 1: SAP2000 26.3's saves show a0, a and b as 1 to 3 under EN 1993 and
-    /// Italian NTC, and a, b and c under SP 16. IS 800's own list has no a0 either.</summary>
-    static string[] BucklingCurves(string table) => table.Contains("SP 16", StringComparison.OrdinalIgnoreCase) || table.Contains("IS 800", StringComparison.OrdinalIgnoreCase) ? ["a", "b", "c", "d"] : ["a0", "a", "b", "c", "d"];
+    /// Italian NTC, and a, b and c under SP 16. IS 800's own list has no a0 either, and SP 16's ends at c: ETABS showed nothing for a fourth (DS09, 2026-12-31).</summary>
+    static string[] BucklingCurves(string table) => table.Contains("SP 16", StringComparison.OrdinalIgnoreCase) ? ["a", "b", "c"] : table.Contains("IS 800", StringComparison.OrdinalIgnoreCase) ? ["a", "b", "c", "d"] : ["a0", "a", "b", "c", "d"];
 
     /// <summary>A code's frame types in the order of ETABS's own list, whose numbers the record holds from 1. In OW00 to OW19
     /// ETABS's table of every one of these codes showed the type at the number's place in its list.</summary>

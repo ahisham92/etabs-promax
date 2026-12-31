@@ -137,7 +137,7 @@ public static partial class EdbModel
             Pref.Whole or Pref.BarPlace => v.Kind == Kind.Int32 ? v.Number.ToString(CultureInfo.InvariantCulture) : null,
             Pref.YesNo => v.Kind == Kind.Int32 && v.Number is 1 or 2 ? v.Number == 2 ? "YES" : "NO" : null,
             Pref.Flag => v.Kind == Kind.Byte ? p.Choices is { } own ? WordOf(own[v.Number == 0 ? 0 : 1]) : v.Number == 0 ? "NO" : "YES" : null,
-            Pref.Choice => v.Kind == Kind.Int32 && v.Number - p.First >= 0 && v.Number - p.First < p.Choices!.Length ? WordOf(p.Choices[v.Number - p.First]) : null,
+            Pref.Choice => v.Kind is Kind.Int32 or Kind.Byte && v.Number - p.First >= 0 && v.Number - p.First < p.Choices!.Length ? WordOf(p.Choices[v.Number - p.First]) : null,
             Pref.Material => Named(names(p.How)),
             Pref.Bar => Named(names(p.How)),
             Pref.Story => v.Number == 0 ? "NONE" : Named(names(p.How)),
@@ -469,9 +469,6 @@ public static partial class EdbSave
     /// <summary>Each preference changed in the Engine: a step of its own.</summary>
     static void PreferencePlan(StructuralModel was, StructuralModel now, List<string> lineDiffs, HashSet<string> taken, Action<string, Action<EdbEdits>> Do, Action<string> No)
     {
-        foreach (var t in DesignChoices.ByTable)
-            if (DesignChoices.Picked(now, t.Kind, t.Item) is var picked && !picked.SequenceEqual(DesignChoices.Picked(was, t.Kind, t.Item)))
-                Do($"{PreferenceName(t.Kind)} design: {picked.Count} {t.Type} combinations", e => e.SayNotInFile($"the {PreferenceName(t.Kind)} design's {t.Type} combinations"));
         foreach (var kind in EdbModel.Preferences.Keys)
         {
             var (a, b) = (EdbModel.WordsOf(was, kind), EdbModel.WordsOf(now, kind));

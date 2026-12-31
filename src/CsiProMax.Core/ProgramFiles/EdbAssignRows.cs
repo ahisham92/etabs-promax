@@ -73,6 +73,7 @@ public static partial class EdbModel
                 var a = lines.GetValueOrDefault((LineName(f), Story(f.Field("Story")!.Number)));
                 if (a is null) continue;
                 PutFrameOverwrites(model, a, f); // DesignOverwrites.cs
+                PutBracing(a, f);
                 if (f.Field("Mass") is { Class: "FrameMass", Items: { Count: 3 } m }) Put(a, FrameMassTable, new() { ["AddedMass"] = N(m[2].Double) });
                 if (f.Field("Fixity") is { Class: "FrameFixity", Items: { Count: 3 } fx } && fx[2].Items is { Count: 12 } springs)
                 {
