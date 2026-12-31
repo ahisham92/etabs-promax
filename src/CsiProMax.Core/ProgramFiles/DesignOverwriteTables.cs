@@ -109,6 +109,8 @@ public static partial class EdbModel
         UserDefined("DeckLeftCond", "DeckLeft"), Named("DeckLeft", OverwriteType.Deck, OverwriteForm.Own), UserDefined("DeckRightCond", "DeckRight"), Named("DeckRight", OverwriteType.Deck, OverwriteForm.Own),
         UserDefined("DeckDirLeftCond", "DeckDirLeft"), Named("DeckDirLeft", OverwriteType.Direction, OverwriteForm.Own, list: DeckDirections),
         UserDefined("DeckDirRightCond", "DeckDirRight"), Named("DeckDirRight", OverwriteType.Direction, OverwriteForm.Own, list: DeckDirections),
+        // The form's b-eff each side, which its table has no field for: typed as 700 and 850 in ETABS's form, kept over a reopening (WF, 2026-12-31).
+        UserDefined("BEffLeftCond", "BEffLeft"), Named("BEffLeft", form: OverwriteForm.Own), UserDefined("BEffRightCond", "BEffRight"), Named("BEffRight", form: OverwriteForm.Own),
         Named("UnifSpacing", form: OverwriteForm.Plain), Named("StudCapacity"), Named("FixedCamber", form: OverwriteForm.Plain),
         // ETABS made 1 of the fractions sent to it (OW01, OW08 and OW15); 2 to 6 written by the Engine are read as they are (DS00 to DS28, 2026-12-31).
         Named("MaxStudsPerRow", OverwriteType.Whole, OverwriteForm.Own),

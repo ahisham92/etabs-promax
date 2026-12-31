@@ -167,6 +167,38 @@ static class EdbPreferenceTests
 
         // As the engineer does it in the Engine: set, saved, opened again, saved again and taken off (Ahmed 2026-12-24).
         var deck = Path.Combine(saves, "..", "PREFSOV", "OV03", "OV03.EDB");
+        // The form's b-eff each side (WF, 2026-12-31): typed in ETABS as 700 and 850. Taken off and typed again in the Engine, the file is ETABS's own.
+        if (Environment.GetEnvironmentVariable("CPM_ETABS_BEFF") is { Length: > 0 } typed && File.Exists(typed))
+            yield return ("edb save: a composite beam's b-eff each side is what ETABS's own form saves", () =>
+            {
+                var work = Path.Combine(Path.GetTempPath(), "cpm-beff-" + Guid.NewGuid().ToString("N") + ".EDB");
+                File.Copy(typed, work);
+                try
+                {
+                    string[] items = ["BEffLeftCond", "BEffLeft", "BEffRightCond", "BEffRight"];
+                    string Set(params string[] values)
+                    {
+                        var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+                        engine.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model, "");
+                        var beam = engine.Model.LineAssigns.First(a => a is { Label: "B11" } && a.Tables?.Keys.Any(t => t.StartsWith("Composite Beam Design Overwrites", StringComparison.Ordinal)) == true);
+                        var table = beam.Tables!.Keys.First(t => t.StartsWith("Composite Beam Design Overwrites", StringComparison.Ordinal));
+                        var row = new Dictionary<string, string>(beam.Tables[table][0]);
+                        var was = string.Join("|", items.Select(k => row.GetValueOrDefault(k)));
+                        foreach (var (key, value) in items.Zip(values)) if (value.Length == 0) row.Remove(key); else row[key] = value;
+                        AssignTables.Set(beam, new Dictionary<string, List<Dictionary<string, string>>> { [table] = [row] });
+                        var said = engine.SaveIntoOpenedFile() ?? "";
+                        Check(said.StartsWith("Saved", StringComparison.Ordinal) && !said.Contains("BEff"), said);
+                        return was;
+                    }
+                    var read = Set("", "", "", "");
+                    Check(read == "User Defined|700|User Defined|850", read);
+                    read = Set("User Defined", "700", "User Defined", "850");
+                    Check(read == "|||", "taken off: " + read);
+                    read = Set("User Defined", "701", "", "");
+                    Check(read == "User Defined|700|User Defined|850", "typed again: " + read);
+                }
+                finally { File.Delete(work); }
+            });
         if (File.Exists(deck))
             yield return ("edb save: a composite beam's own slab width, which ETABS's save loses, is there again when the Engine opens the file", () =>
             {
