@@ -22,6 +22,8 @@ public sealed class RunCase
     public RunCaseKind Kind => Code switch { 501 => RunCaseKind.LinearStatic, 502 => RunCaseKind.NonlinearStatic, 503 => RunCaseKind.Modal, 518 => RunCaseKind.LinearMultiStep, _ => RunCaseKind.Other };
     /// <summary>The load case it starts from, or the modes it uses; empty when it has none.</summary>
     public string From { get; init; } = "";
+    /// <summary>The nonlinear case it goes on from (a pushover after gravity); empty when it starts from nothing.</summary>
+    public string After { get; init; } = "";
     /// <summary>Where the case starts in the .Y index.</summary>
     public long RecordOffset { get; init; }
     /// <summary>The blocks of each result ("Displ", "React", "Frame"...), one per step.</summary>
@@ -135,7 +137,7 @@ public sealed class RunResults : IDisposable
             var results = new Dictionary<string, List<(long, long)>>(StringComparer.OrdinalIgnoreCase);
             foreach (var (name, file) in families)
                 if (c.Steps.TryGetValue(file, out var steps) && steps.Where(s => s.End > s.Start).ToList() is { Count: > 0 } kept) results[name] = kept;
-            cases.Add(new RunCase { Name = c.Name, Code = c.Kind, From = c.Second, RecordOffset = c.IndexStart, Results = results });
+            cases.Add(new RunCase { Name = c.Name, Code = c.Kind, From = c.Second, After = c.After, RecordOffset = c.IndexStart, Results = results });
         }
         return cases;
     }

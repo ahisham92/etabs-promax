@@ -646,7 +646,7 @@ internal sealed class SolvedResults
         {
             if (_starts.TryGetValue(from, out var had)) return had;
             if (from.Length == 0) return _starts[from] = (new SolvedFrames(_m), null);
-            if (_y.Case(from) is not { Kind: RunCaseKind.NonlinearStatic, HasResults: true } start || !_y.HasFrameForces(start)) return null;
+            if (_y.Case(from) is not { Kind: RunCaseKind.NonlinearStatic, HasResults: true, After: "" } start || !_y.HasFrameForces(start)) return null;
             var ends = _y.GetFrameEndForces(start, start.Steps - 1);
             var u = _y.GetDisplacements(start, start.Steps - 1);
             if (ends is null || u is null) return null;

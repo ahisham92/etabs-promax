@@ -48,6 +48,8 @@ public sealed class SolverResults
     {
         /// <summary>The second 128 characters of the name field: another case kept with it (a linear case: the P-delta case it starts from; a P-delta case: the modal case), or empty.</summary>
         public string Second { get; init; } = "";
+        /// <summary>The nonlinear case it goes on from (a pushover after gravity), or empty.</summary>
+        public string After { get; init; } = "";
         /// <summary>Where the case's record starts and ends in the .Y index.</summary>
         public int IndexStart { get; init; }
         public int IndexEnd { get; init; }
@@ -129,7 +131,7 @@ public sealed class SolverResults
     {
         // A case record: 256 printable characters (the name, padded with spaces), then its number as a negative whole
         // number and its kind. Records are not on 4-byte boundaries, so every position is tried.
-        var starts = new List<(int At, string Name, string Second, int Number, int Kind)>();
+        var starts = new List<(int At, string Name, string After, string Second, int Number, int Kind)>();
         for (var p = 0; p + 264 <= y.Length; p++)
         {
             if (y[p] <= 32 || y[p] >= 127) continue;
@@ -139,8 +141,9 @@ public sealed class SolverResults
             var ok = true;
             for (var i = p; i < p + 256 && ok; i++) ok = y[i] >= 32 && y[i] < 127;
             if (!ok || y[p + 255] != 32) continue;
-            // Two fields of 128: the case's name, then (for a case that starts from another) that case's name.
-            starts.Add((p, Encoding.ASCII.GetString(y, p, 128).TrimEnd(), Encoding.ASCII.GetString(y, p + 128, 128).Trim(), -number, kind));
+            // Fields of 64: the case's name, then the nonlinear case it goes on from (a pushover after gravity: the run RS1 of
+            // 2026-12-31, whose name was taken together with it before, so the case was not found), then the case whose stiffness or modes it has.
+            starts.Add((p, Encoding.ASCII.GetString(y, p, 64).TrimEnd(), Encoding.ASCII.GetString(y, p + 64, 64).Trim(), Encoding.ASCII.GetString(y, p + 128, 128).Trim(), -number, kind));
             p += 263;
         }
         var cases = new List<Case>();
@@ -161,7 +164,7 @@ public sealed class SolverResults
                 p += 22;
             }
             cases.Add(new Case(starts[c].Name, starts[c].Number, starts[c].Kind,
-                steps.ToDictionary(k => k.Key, k => (IReadOnlyList<(long, long)>)k.Value, StringComparer.OrdinalIgnoreCase)) { Second = starts[c].Second, IndexStart = starts[c].At, IndexEnd = to });
+                steps.ToDictionary(k => k.Key, k => (IReadOnlyList<(long, long)>)k.Value, StringComparer.OrdinalIgnoreCase)) { Second = starts[c].Second, After = starts[c].After, IndexStart = starts[c].At, IndexEnd = to });
         }
         return cases;
     }

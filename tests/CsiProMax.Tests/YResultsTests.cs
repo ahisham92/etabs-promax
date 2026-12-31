@@ -34,6 +34,8 @@ static class YResultsTests
             try
             {
                 ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-links.zip"), folder);
+                using (var run = RunResults.Open(Path.Combine(folder, "links.EDB")))
+                    Check(run.Case("PUSHX") is { After: "GRAV", Kind: RunCaseKind.NonlinearStatic } && run.Case("NDH")?.After == "GRAV" && run.Case("GRAV")?.After == "", "a case that goes on from another is found by its own name");
                 string[] cases = ["Dead", "Live", "SDL", "LIV", "EX", "RITZ"];
                 var made = CsiProMax.Assistant.Tools.EarlyTables.Make(Path.Combine(folder, "links.EDB"), CsiProMax.Assistant.Etabs.CsiProgram.Etabs, cases, 1e-3, 1e-3, [("Story3", 10.5), ("Story2", 7), ("Story1", 3.5), ("Base", 0)], ritz: new HashSet<string> { "RITZ" });
                 foreach (var name in new[] { "Element Forces - Links", "Element Joint Forces - Links", "Element Deformations - Links" })
