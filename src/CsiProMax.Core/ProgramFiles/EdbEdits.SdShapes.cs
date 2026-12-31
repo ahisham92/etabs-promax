@@ -100,22 +100,87 @@ public sealed partial class EdbEdits
             if (x.Bars.Length > 0) Pull(SdBarCounts(x, Bar).Area, x.BarMaterial.Length > 0 ? x.BarMaterial : x.Material, (x.X, x.Y));
         }
         SetDoubles(s[38].Items!, (5, pull), (6, -squash), (11, -squash / 2));
+        s[5].Items = SdShapeRecords(shapes, name, Material, Bar);
+        Changed();
+    }
+
+    // The shapes' records, each with its parts numbered through the section.
+    List<Value> SdShapeRecords(IReadOnlyList<SdShapes.Shape> shapes, string name, Func<string, int> material, Func<string, (Value Size, int Place)> bar)
+    {
         var part = 0;
-        s[5].Items = [.. shapes.Select((shape, i) =>
+        return [.. shapes.Select((shape, i) =>
         {
-            var record = SdShapeRecord(shape, i + 1, name, Material, Bar);
+            var record = SdShapeRecord(shape, i + 1, name, material, bar);
             // A shape's parts, numbered through the section: itself, and the bars of its own (S04); two for each place of a tee's, an
             // L's, a box's and a cross's sides, and a wall's each bar and corner (SDBAR).
             var parts = !shape.Solid || shape.BarMaterial.Length == 0 || shape.Kind == SdShapes.Kind.ConcretePipe ? 1 : shape.Kind switch
             {
                 SdShapes.Kind.Tee or SdShapes.Kind.Ell or SdShapes.Kind.Cross => 17, SdShapes.Kind.Box => 33,
-                SdShapes.Kind.Wall => 5 + SdBarCounts(shape, Bar).Sides.Sum(), _ => 2,
+                SdShapes.Kind.Wall => 5 + SdBarCounts(shape, bar).Sides.Sum(), _ => 2,
             };
             record.Field("NumParts")!.Number = parts;
             record.Field("Parts")!.Items = [.. Enumerable.Range(part + 1, parts).Select(n => new Value { Kind = Kind.Int32, Number = n })];
             part += parts;
             return record;
         })];
+    }
+
+    /// <summary>A pier section's design type in the section designer list. Its drawing is found there by its name: the two saves with one
+    /// (CW2-pier-section-overwrites of 2026-12-31 and OW03) have both whole numbers of the pier record's fifth field, and its sixth, at 1, so
+    /// they do not show which of them is the place.</summary>
+    internal const int SdPier = 5;
+    internal static int PierDrawing(Value pier, List<Value>? drawings) => (drawings?.FindIndex(d => d.Items is { Count: > 3 } s && s[3].Number == SdPier && d.Field("Name")?.Text == pier.Field("Name")?.Text) ?? -1) + 1;
+    static void NamePierDrawing(Value pier, int place)
+    {
+        var p = pier.Items!;
+        p[2].Number = 2; p[6].Number = 1;
+        SetDouble(p[4], BitConverter.Int64BitsToDouble((long)place << 32 | 1));
+    }
+
+    /// <summary>
+    /// The drawn shape of a general pier section (Define General Pier Sections > Section Designer...), from its SDSECTION lines, as ETABS 23.2
+    /// keeps the two it saved: an entry of its own in the section designer list, about the drawing's own origin (not the section's middle), its
+    /// base material, angle 0 and the box and middle of its shapes. ETABS works the section's values out itself, as for a frame's drawn section.
+    /// </summary>
+    public void SetPierShapes(string name, IReadOnlyList<List<string>> lines)
+    {
+        var properties = Model.Section(PropertiesSection);
+        var pier = properties.Field("PierSections")?.Items?.Find(p => p.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no pier section {name}.");
+        if (lines.Count == 0) throw Refused($"the drawn shape of pier section {name} taken away");
+        var alone = lines.Where(l => CsiProMax.E2k.E2kText.Value(l, "SHAPETYPE") is not null && CsiProMax.E2k.E2kText.Value(l, "REBARMATERIAL") is null).Select(l => l[1]).ToHashSet(StringComparer.Ordinal);
+        var shapes = SdShapes.Read(CsiProMax.Model.DesignChoices.PierShapes(lines), out var why) ?? throw Refused($"pier section {name} with {why}");
+        var materials = properties.Field("Materials")?.Items ?? throw NoTemplate("the material list");
+        var rebars = properties.Field("Rebars")?.Items ?? [];
+        int Material(string n) => materials.FindIndex(x => x.Field("Name")?.Text == n) is var i and >= 0 ? i + 1 : throw Refused($"{name} with a shape of {n}, which the file has no material of");
+        (Value Size, int Place) Bar(string n) => rebars.FindIndex(x => x.Field("Name")?.Text == n) is var i and >= 0 ? (rebars[i], i + 1) : throw Refused($"{name} with bars {n}, a size the file does not have");
+        var (left, right) = ((float)shapes.Min(x => x.Box.Left), (float)shapes.Max(x => x.Box.Right));
+        var (bottom, top) = ((float)shapes.Min(x => x.Box.Bottom), (float)shapes.Max(x => x.Box.Top));
+        var entry = SdOneShape(name, pier.Items![3].Number, 1, "", new double[6], 0, 0, 0);
+        var s = entry.Items!;
+        s[3].Number = SdPier; s[4].Number = shapes.Count; s[10].Number = 1; s[12].Number = 0; s[13].Items = null; s[18].Number = 1; s[11].Number = 0;
+        var middle = SdShapes.Work(shapes, _ => 1);
+        SetDoubles(s, (6, 0), (14, 0.04), (15, 0.0025), (23, Math.Round(middle.X, 6)), (24, Math.Round(middle.Y, 6)));
+        SetDoubles(s[38].Items!, (13, left), (14, right), (15, bottom), (16, top));
+        s[5].Items = SdShapeRecords(shapes, name, Material, Bar);
+        for (var i = 0; i < shapes.Count; i++)
+            if (shapes[i] is { Kind: SdShapes.Kind.Polygon, Bars.Length: > 0 } && alone.Contains((i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture))) s[5].Items![i].Field("RebarMaterial")!.Items = [SdMaterial(-1)];
+        var list = properties.Field("SDSections") ?? throw NoTemplate("the section designer list");
+        list.Items ??= [];
+        if (PierDrawing(pier, list.Items) is >= 1 and var at) list.Items[at - 1] = entry;
+        else if (!list.Items.Exists(d => d.Items is { Count: > 3 } x && x[3].Number == SdPier))
+        {
+            // The first one goes first in the list, where both saves have it; the frame sections' drawings move one on.
+            list.Items.Insert(0, entry);
+            foreach (var f in properties.Field("FrameSections")?.Items ?? []) if (DrawingPlace(f) > 0) f.Items![FsSdIndex].Number++;
+            NamePierDrawing(pier, 1);
+        }
+        else
+        {
+            list.Items.Add(entry);
+            NamePierDrawing(pier, list.Items.Count);
+            NoSaveShows($"a second pier section with a drawn shape ({name})");
+        }
+        NotProvenInEtabs($"the drawn shape of pier section {name}");
         Changed();
     }
 
@@ -157,7 +222,7 @@ public sealed partial class EdbEdits
     {
         double Size(string n, string field) => bar(n).Size.Field(field)!.Double;
         var own = shape.BarMaterial.Length > 0;
-        var sides = shape.Counts.Length > 0 ? shape.Counts : own ? SdShapes.OwnCounts(shape, n => Size(n, "Diameter"))
+        var sides = shape.Counts.Length > 0 ? shape.Counts : own ? SdShapes.OwnCounts(shape, n => n.Length == 0 ? 0 : Size(n, "Diameter")) // no tie picked: a pier section (CW2, OW03)
             : [.. shape.Spacings.Select((at, i) => Math.Max(1, (int)Math.Floor((shape.Size[i % 2 == 0 ? 1 : 0] - Size(shape.Bars[i], "Diameter")) / at + 1e-9)))];
         if (shape.Kind == SdShapes.Kind.ConcretePipe) return (sides, sides[0], 0);
         var counted = own && shape.Counts.Length > 0 && shape.Kind != SdShapes.Kind.Circle ? new int[sides.Length] : sides;

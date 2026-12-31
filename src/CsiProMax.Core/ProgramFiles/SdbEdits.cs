@@ -2663,6 +2663,60 @@ public sealed partial class SdbEdits
     /// <summary>The words of the automatic combinations' designs, by their number from 1.</summary>
     internal static readonly string[] DesignWords = ["Steel", "Concrete", "Aluminum", "Cold Formed"];
 
+    /// <summary>Whether SAP2000 makes a design's combinations itself (the tick of Select Design Combos), in a file that has no such options for the design yet.</summary>
+    public void SetAutomaticCombinations(string design, bool on)
+    {
+        Unlocked();
+        var number = Array.FindIndex(DesignWords, w => w.Equals(design, StringComparison.OrdinalIgnoreCase)) + 1;
+        DesignOptions(number);
+        root.Field("ComboOptions")!.Items!.First(o => o.Items![0].Number == number).Items![1].Number = on ? 1 : 0;
+    }
+
+    /// <summary>
+    /// Analyze > Set Analysis Options, Design and Response Recovery Options and Analysis Model for Nonlinear Hinges: the run record, by byte.
+    /// A field no save of SAP2000's shows changed alone (sap-vars v001 to v013) is named not proven: the parallel cores, the process of its
+    /// own, no memory-mapped files, initial stiffness or mixed hinge damping. Their places and numbers are those of the same record in
+    /// ETABS's file, whose other fields stand in the same order (2026-12-31). // ETABS itself
+    /// </summary>
+    public void SetAnalysisOptions(IReadOnlyDictionary<string, string> to)
+    {
+        Unlocked();
+        var run = root.Field("RunOptions");
+        if (run is not { Format: 7, Items.Count: > 8 } || run.Items[8] is not { Kind: Kind.Raw, Bytes.Length: 63 } raw) throw NoTemplate("the analysis options' record");
+        var b = (byte[])raw.Bytes.Clone();
+        void Int(int at, int v) => BitConverter.GetBytes(v).CopyTo(b, at);
+        foreach (var (key, value) in to)
+        {
+            int Choice(params (string Word, int Number)[] list) => list.FirstOrDefault(c => c.Word.Equals(value, StringComparison.OrdinalIgnoreCase)) is { Word: not null } c ? c.Number
+                : throw Refused($"the analysis option {key} {value}; it is one of {string.Join(", ", list.Select(c => c.Word))}");
+            int Whole(int most) => E2k.E2kText.TryNumber(value, out var v) && v == Math.Floor(v) && v >= 0 && v <= most ? (int)v : throw Refused($"the analysis option {key} {value}");
+            var free = value.Trim().Length == 0;
+            switch (key)
+            {
+                case "Solver": b[3] = (byte)(free ? 1 : Choice(("Standard", 0), ("Advanced", 1), ("Multithreaded", 2))); break;
+                case "SolverProc": b[17] = (byte)(free ? 0 : Choice(("Auto", 0), ("GUI Process", 1), ("Separate Process", 2))); break;
+                case "NumParallel": Int(21, free ? 1 : Whole(256)); break;
+                case "HingeOpt": b[25] = (byte)(free ? 0 : Choice(("In Elements", 0), ("As Links", 1))); break;
+                case "HingeLnkOpt": Int(26, free ? 2 : Choice(("Initial Stiffness", 1), ("Tangent Stiffness", 2), ("Mixed", 3))); break;
+                case "LinkF0": BitConverter.GetBytes(free ? 0 : E2k.E2kText.TryNumber(value, out var f) && f is >= 0 and <= 1 ? f : throw Refused($"the analysis option {key} {value}")).CopyTo(b, 30); break;
+                case "NumAThreads": Int(38, free ? 0 : Whole(256)); break;
+                case "MaxFileSize": Int(42, free ? 0 : Whole(int.MaxValue)); break;
+                case "NumDThreads": Int(46, free ? 0 : Whole(256)); break;
+                case "NumRThreads": Int(50, free ? 0 : Whole(256)); break;
+                case "UseMMFiles": Int(54, free ? 0 : Choice(("Program Determined", 0), ("Yes", 1), ("No", -1))); break;
+                case "AllowDiff": b[58] = (byte)(free ? 0 : Choice(("No", 0), ("Yes", 1))); break;
+                case "StiffCase":
+                    var place = free || value.Equals("None", StringComparison.OrdinalIgnoreCase) ? 0 : List("LoadCases").FindIndex(c => c.Field("Name")?.Text == value) + 1;
+                    if (place == 0 && !free && !value.Equals("None", StringComparison.OrdinalIgnoreCase)) throw Refused($"the stiffness case {value}, which is not a load case of the model");
+                    run.Items[2].Number = run.Items[2].Number & 0xFFFF | (long)place << 16; // sap-vars v006
+                    break;
+                default: throw Refused($"the analysis option {key} {value}");
+            }
+            if (key is "NumParallel" or "LinkF0" || key == "SolverProc" && b[17] == 2 || key == "UseMMFiles" && b[54] == 255 || key == "HingeLnkOpt" && b[26] != 2) NotProven($"analysis option {key} {value}");
+        }
+        raw.Bytes = b;
+    }
+
     /// <summary>A design's automatic combination options, made when the file has none for it.</summary>
     void DesignOptions(int design)
     {
@@ -3193,6 +3247,9 @@ public sealed partial class SdbEdits
                 Kind.Double => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[8] },
                 Kind.Text => new Value { Kind = f.Kind, Name = f.Name, Bytes = [] },
                 Kind.Raw => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[f.Size] },
+                // Blocks with lists inside are read as raw ones: one of a fixed size, and one as long as its lists, which its maker fills.
+                Kind.RawWithLists => new Value { Kind = Kind.Raw, Name = f.Name, Bytes = new byte[f.Size] },
+                Kind.Block => new Value { Kind = Kind.Raw, Name = f.Name, Bytes = [] },
                 Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64 or Kind.List or Kind.Record or Kind.Table => new Value { Kind = f.Kind, Name = f.Name },
                 _ => throw NoTemplate($"a blank field of kind {f.Kind}"),
             });

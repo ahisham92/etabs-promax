@@ -126,7 +126,9 @@ public sealed partial class EdbEdits
             var (b, t) = (Follow(bottom), Follow(top));
             if ((b, t) != (bottom, top)) SetDouble(pier.Items![EdbModel.PierSectionPair], BitConverter.Int64BitsToDouble((long)t << 32 | (uint)b));
         }
+        var drawing = PierDrawing(list[at], Model.Section(PropertiesSection).Field("SDSections")?.Items);
         list.RemoveAt(at);
+        if (drawing >= 1) RemoveDrawing(drawing);
         NoSaveShows($"the pier section {name} deleted");
         Changed();
     }
@@ -138,6 +140,7 @@ public sealed partial class EdbEdits
         var index = (Model.Section(PropertiesSection).Field("Materials")?.Items ?? []).FindIndex(m => m.Field("Name")?.Text == material) + 1;
         if (index == 0) throw new InvalidDataException($"The model has no material {material}.");
         section.Items![3].Number = index;
+        if (Model.Section(PropertiesSection).Field("SDSections")?.Items is { } drawings && PierDrawing(section, drawings) is >= 1 and var at) drawings[at - 1].Items![2].Number = index;
         NotProvenInEtabs($"the pier section {name}'s base material changed to {material}");
         Changed();
     }

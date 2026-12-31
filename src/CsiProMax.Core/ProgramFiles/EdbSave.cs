@@ -3194,8 +3194,15 @@ public static partial class EdbSave
         // General pier sections (Design > Shear Wall Design > Define General Pier Sections, Ahmed 2026-12-30).
         var (piersWas, piersNow) = (DesignChoices.Read(was, "pier_sections"), DesignChoices.Read(now, "pier_sections"));
         foreach (var (pier, material) in piersNow)
-            if (!piersWas.TryGetValue(pier, out var had)) Do($"add pier section {pier} of {material}", e => e.AddPierSection(pier, material));
-            else if (had != material) Do($"pier section {pier}: base material {material}", e => e.SetPierSectionMaterial(pier, material));
+            if (material.Split('\n')[0] is var of && !piersWas.TryGetValue(pier, out var had)) Do($"add pier section {pier} of {of}", e => e.AddPierSection(pier, of));
+            else if (had.Split('\n')[0] != of) Do($"pier section {pier}: base material {of}", e => e.SetPierSectionMaterial(pier, of));
+        // Their drawn shapes (2026-12-31), once each section is there.
+        foreach (var pier in piersNow.Keys.Where(p => SectionDesigner.Lines(now, p) is var drawn && !SectionDesigner.Lines(was, p).SelectMany(l => l.Append("")).SequenceEqual(drawn.SelectMany(l => l.Append("")))))
+        {
+            Do($"pier section {pier}: its drawn shape", e => e.SetPierShapes(pier, SectionDesigner.Lines(now, pier)));
+            takenLines.UnionWith(lineDiffs.Where(d => E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: > 1 } t && t[0] == "SDSECTION" && E2kText.Unquote(t[1]) == pier));
+        }
+        takenLines.UnionWith(lineDiffs.Where(d => E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: > 1 } t && t[0] == "SDSECTION" && E2kText.Unquote(t[1]) is var gone && piersWas.ContainsKey(gone) && !piersNow.ContainsKey(gone)));
         foreach (var pier in piersWas.Keys.Where(p => !piersNow.ContainsKey(p))) Delete(1, $"delete pier section {pier}", e => e.DeletePierSection(pier));
         takenLines.UnionWith(lineDiffs.Where(d => d.Contains(": PIERSECTION ", StringComparison.Ordinal)));
         // A group the file has, made a steel or concrete design group or no longer one.

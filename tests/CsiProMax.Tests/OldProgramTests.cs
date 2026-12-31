@@ -88,6 +88,12 @@ static class OldProgramTests
             Check(MenuCommand.Limited(step => { step(MenuCommand.Pressing); never.Wait(); return null; }, S(0.5), S(0.3), () => DateTime.UtcNow < busyUntil) is null && DateTime.UtcNow >= busyUntil, "pressed: picked, once the program is free");
             Check(MenuCommand.Limited(_ => "greyed", S(5), S(1), () => false) == "greyed", "the pick's own answer");
             Check(MenuCommand.Limited(_ => throw new FileNotFoundException("no such file"), S(5), S(1), () => false)!.Contains("no such file"), "a failure is told, never thrown");
+            // too busy to answer about its menu (the large building's concrete design had just ended, 2026-12-30): asked again; once pressed, it runs
+            var tries = 0;
+            Check(MenuCommand.Again(() => ++tries < 3 ? "the menu could not be picked (COMException: Operation timed out. (0x80131505))" : null, () => false, S(5), S(0.05)) is null && tries == 3, "picked at the third try: " + tries);
+            Check(MenuCommand.Again(() => { tries++; return "greyed out"; }, () => false, S(5), S(0.05)) == "greyed out" && tries == 4, "another answer is not asked again");
+            Check(MenuCommand.Again(() => "timed out (0x80131505)", () => false, S(0.3), S(0.05)) == "timed out (0x80131505)", "and not for ever");
+            Check(MenuCommand.Limited(step => { step(MenuCommand.Pressing); return "(COMException: Operation timed out. (0x80131505))"; }, S(0.5), S(0.2), () => false) is null, "pressed, and busy with it");
             never.Set();
         });
         yield return ("ETABS 23 shear wall design: no StartDesign in its API, so its own menu Design > Shear Wall Design > Start Design/Check is picked", () =>

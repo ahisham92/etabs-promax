@@ -130,8 +130,22 @@ public static class SapDesign
         return Of(part) is { Length: > 0 } own ? own : Of(part == 'P' ? 'O' : 'P') is { Length: > 0 } other ? other : Toggles.Contains(item) ? ["No", "Yes"] : [];
     }
 
+    /// <summary>The lists of one preferences ('P') or overwrites ('O') table, by its fields.</summary>
+    public static Dictionary<string, string[]> Choices(char part, string table)
+    {
+        var picks = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        if (Of(table) is var (kind, code))
+            foreach (var item in Items(kind, part, code))
+                if (Words(kind, part, code, item.Name) is { Length: > 1 } words) picks.TryAdd(item.Name, words);
+        return picks;
+    }
+
     /// <summary>The overwrites SAP2000 shows as the program's own word, not "Program Determined", while the user has not set them (the unset rows of DS03, DS08 and DS71).</summary>
     public static readonly HashSet<string> ShowsOwn = new(StringComparer.OrdinalIgnoreCase) { "TransferObj", "CornerCol", "Rolled", "FastToDeck", "WithHole", "ZaProgDet", "ZsProgDet", "C1C2C3Option", "CombinedBendingShearAxial" };
+
+    /// <summary>SAP2000's name for its own choice where it has another once the user has set it (RMEC and K2, SAP2000 26.3, 2026-12-30).</summary>
+    public static string? OwnWord(string kind, string item, long number) => number == 1 && item.Equals("C1C2C3Option", StringComparison.OrdinalIgnoreCase)
+        ? kind switch { "Steel" => "Method 1 - EC3", "Aluminum" => "Method 1 - EC9", _ => null } : null;
 
     static Dictionary<string, Place> Places(int block, char type, params (string Name, int At)[] at) => at.ToDictionary(x => x.Name, x => new Place(block, x.At, type), StringComparer.OrdinalIgnoreCase);
     static Dictionary<string, Place> Join(params Dictionary<string, Place>[] parts) => parts.SelectMany(p => p).ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);

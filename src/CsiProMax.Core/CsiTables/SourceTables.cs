@@ -432,8 +432,9 @@ public static class SourceTables
             return (row.Get("ObjectType") ?? "").ToUpperInvariant() switch { "JOINT" => Kind.Joint, "FRAME" => Kind.Frame, "AREA" => Kind.Area, "LINK" => Kind.Link, _ => null };
         if (JointField.IsMatch(field) && (t.StartsWith("JOINT", StringComparison.Ordinal) || t.StartsWith("CONNECTIVITY", StringComparison.Ordinal) || t.StartsWith("CONSTRAINT", StringComparison.Ordinal))) return Kind.Joint;
         // A lane names its frames too (kind J, 2026-12-06: the Engine's 39_Story2 is the file's frame 97).
-        if (field.Equals("Frame", StringComparison.OrdinalIgnoreCase) && (t.StartsWith("FRAME", StringComparison.Ordinal) || t == "CONNECTIVITY - FRAME" || t == "LANE DEFINITION DATA")) return Kind.Frame;
-        if (field.Equals("Area", StringComparison.OrdinalIgnoreCase) && (t.StartsWith("AREA", StringComparison.Ordinal) || t == "CONNECTIVITY - AREA")) return Kind.Area;
+        // A design's overwrites name the frame too: the Engine's 5_Story1 was no frame of the file, so what was set on it was left out of the save without a word (2026-12-31).
+        if (field.Equals("Frame", StringComparison.OrdinalIgnoreCase) && (t.StartsWith("FRAME", StringComparison.Ordinal) || t.StartsWith("OVERWRITES - ", StringComparison.Ordinal) || t == "CONNECTIVITY - FRAME" || t == "LANE DEFINITION DATA")) return Kind.Frame;
+        if (field.Equals("Area", StringComparison.OrdinalIgnoreCase) && (t.StartsWith("AREA", StringComparison.Ordinal) || t.StartsWith("OVERWRITES - ", StringComparison.Ordinal) || t == "CONNECTIVITY - AREA")) return Kind.Area;
         if (field.Equals("Link", StringComparison.OrdinalIgnoreCase) && (t.StartsWith("LINK", StringComparison.Ordinal) || t == "CONNECTIVITY - LINK")) return Kind.Link;
         return null;
     }

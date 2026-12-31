@@ -349,6 +349,7 @@ public static class Pack
             else wanted.Add(t);
         }
         if (cases.Count == 0 && combos.Count == 0) { cases = e.LoadCases(); combos = e.Combos(); }
+        if (buildCombos is not null) buildCombos = Combos.AsRan(e, buildCombos, combos);
         // A large Engine run: the load assignments are the engineer's input, held by the model that ran (ran), and took ETABS
         // 10 minutes to list. Only those the program lists are taken, so none is shown that it does not have.
         if (ran is not null)
@@ -363,6 +364,7 @@ public static class Pack
             if (taken.Count > 0) notes.Add($"Taken from the model that ran, not asked of {e.Program.Name}: {string.Join(", ", taken)}.");
         }
         var tables = new JsonObject();
+        var shellDesign = ShellDesignFor(e, known, combos, notes);
         foreach (var t in wanted.DistinctBy(t => t.Key))
         {
             TableData data;
@@ -375,7 +377,8 @@ public static class Pack
             // A table of sums of the load cases (story, base forces...) of a large Engine run: read for the load cases, its
             // combinations built from them (Ahmed 2026-12-02: the program's time went into working out 497 combinations).
             var sum = buildCombos is not null && Combos.IsSumTable(t.Name) && combos.Count > 0;
-            try { data = objects ? timing.Read(e, t, [], objectCombos!) : onlyCases ? timing.Read(e, t, cases, []) : sum ? Combos.WithCombos(timing.Read(e, t, cases, []), buildCombos!, combos, notes, t.Name) : timing.Read(e, t, cases, combos); }
+            try { data = objects ? timing.Read(e, t, [], objectCombos!) : onlyCases ? timing.Read(e, t, cases, []) : sum ? Combos.WithCombos(timing.Read(e, t, cases, []), buildCombos!, combos, notes, t.Name)
+                : shellDesign is not null && IsSapShellDesign(t.Name) ? timing.Read(e, t, [], shellDesign) : timing.Read(e, t, cases, combos); }
             catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
             if (data.Rows.Count == 0) continue;
             tables[t.Name] = TableJson(t.Name, data, DesignResults.IsDesignTable(t.Name) ? Math.Max(mostRows, DesignMostRows) : mostRows, notes, null);
@@ -435,6 +438,7 @@ public static class Pack
         var parts = (content["manifest"]?["notes"] as JsonArray ?? []).Select(n => n?.ToString() ?? "").Where(n => n.Contains("at a time", StringComparison.Ordinal)).ToList();
         var lost = new List<string>();
         var readEmpty = DesignListedEmpty(e.Tables(), e.Program).Select(t => t.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var shellDesign = ShellDesignFor(e, e.Tables(), combos, null);
         foreach (var t in e.Tables().DistinctBy(t => t.Key))
         {
             var kind = PackTables.Kind(t);
@@ -455,7 +459,7 @@ public static class Pack
                 continue;
             }
             TableData data;
-            try { data = ReadTable(e, t.Key, cases, combos); }
+            try { data = shellDesign is not null && IsSapShellDesign(t.Name) ? ReadTable(e, t.Key, [], shellDesign) : ReadTable(e, t.Key, cases, combos); }
             catch (EtabsException) { if (held is null && !t.Empty) lost.Add($"'{t.Name}': not in the pack, and the program would not give it"); continue; }
             if (data.Rows.Count == 0) continue;
             if (held is null) { lost.Add($"'{t.Name}': {data.Rows.Count} rows, not in the pack"); continue; }
@@ -466,6 +470,31 @@ public static class Pack
             if (gone.Count > 0) lost.Add($"'{t.Name}': fields {string.Join(", ", gone)} not in the pack");
         }
         return lost;
+    }
+
+    internal static bool IsSapShellDesign(string table) => table.StartsWith("Concrete Shell Design ", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The combinations SAP2000's concrete shell design is read for, null for every load case and combination. SAP2000 designs the
+    /// shells for whatever load case is selected for its tables and has no list of design combinations for them, so a Run brought
+    /// 206,640 rows, most of them a "design" for Dead or Live alone, where its one combination has 20,664 (model O4, 2026-12-30). Read:
+    /// the combinations of the model's own Area Design Requests when it has any, else its combinations; a model with none keeps every load case.
+    /// </summary>
+    internal static IReadOnlyList<string>? ShellDesignFor(ICsiLink e, IReadOnlyList<TableName> known, IReadOnlyList<string> combos, List<string>? notes)
+    {
+        if (e.Program.Key != CsiProgram.Sap2000.Key || combos.Count == 0 || !known.Any(t => !t.Empty && IsSapShellDesign(t.Name))) return null;
+        List<string> asked = [];
+        if (known.FirstOrDefault(t => !t.Empty && t.Name.Equals("Area Design Requests", StringComparison.OrdinalIgnoreCase)) is { } requests)
+            try
+            {
+                var data = ReadTable(e, requests.Key, [], []);
+                var at = data.Fields.ToList().FindIndex(f => f.Equals("LoadCombo", StringComparison.OrdinalIgnoreCase));
+                if (at >= 0) asked = combos.Where(c => data.Rows.Any(r => at < r.Length && string.Equals(r[at], c, StringComparison.OrdinalIgnoreCase))).ToList();
+            }
+            catch (EtabsException) { } // the combinations then, as for a model without requests
+        var read = asked.Count > 0 ? asked : combos;
+        notes?.Add($"The concrete shell design is for the {(asked.Count > 0 ? "combinations of the model's Area Design Requests" : "model's combinations")} ({string.Join(", ", read.Take(8))}{(read.Count > 8 ? ", ..." : "")}), not for the load cases one by one.");
+        return read;
     }
 
     /// <summary>

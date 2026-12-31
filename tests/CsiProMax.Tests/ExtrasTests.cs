@@ -453,7 +453,7 @@ static class ExtrasTests
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             foreach (var part in new[] { "function infoDialog(spec)", "<legend>Object ID</legend>", "<legend>Object Data</legend>", "class=\"pgdesc\"", "[\"OK\", w => {", "[\"Cancel\"]], {float: true, info: true",
-                "[sap ? \"Location\" : \"Geometry\", geo], [\"Assignments\", asg], [\"Loads\", loadGrid(loads)]", "\"Opening\": \"Indicates if the shell object is an opening or not.\"", "\"Polar Inertia (Ix + Iy)\"",
+                "[sap ? \"Location\" : \"Geometry\", geo], [\"Assignments\", asg], ...(link ? [] : [[\"Loads\", etabsLoads(loadGrid(loads))]])", "\"Opening\": \"Indicates if the shell object is an opening or not.\"", "\"Polar Inertia (Ix + Iy)\"",
                 "async function applyInfo(name, kind, c, L)", "document.addEventListener(\"contextmenu\", e => {", "pickAt(p, x, y, 8)", "if (n === undefined) { n = \"(\"" })
                 Check(html.Contains(part), "viewer.html lost " + part);
             Check(!html.Contains("[[\"Show in Tables\", () => showInTable(o)], [\"Close\"]]"), "the old information window's buttons are back");
@@ -1057,7 +1057,7 @@ static class ExtrasTests
         yield return ("extras: ETABS Shear Wall Design greys as pictured (Design 06, 08) and LLRF User Parameters unticks the default minimum factors (picture 92)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            foreach (var part in new[] { "[\"Define General Pier Sections...\", \"m:etg:pierSections:shear_wall\", \"\", !piers]", "[\"View/Revise Pier Overwrites...\", a(\"pierOver\"), \"\", !walls]", "[\"Reset All Overwrites...\", a(\"resetOver\"), \"\", !piers]",
+            foreach (var part in new[] { "[\"Define General Pier Sections...\", \"m:etg:pierSections:shear_wall\", \"\", !piers]", "[\"View/Revise Pier Overwrites...\", a(\"pierOver\"), \"\", !piers || !(fr || hmSelected(\"a\").length)]", "[\"Reset All Overwrites...\", a(\"resetOver\"), \"\", !piers]",
                 "s.single = 0.6; s.multiple = 0.4; s.defMin = false; q(d, \"#llDef\").checked = false;" })
                 Check(html.Contains(part, StringComparison.Ordinal), "viewer.html lacks " + part);
         });

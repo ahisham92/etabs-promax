@@ -34,7 +34,7 @@ public static class SapUndeformed
     static double Length(double x, double y, double z) => Math.Sqrt(x * x + y * y + z * z);
 
     /// <summary>Target Displacement: the displacements of the load case by SAP2000's joint names.</summary>
-    public static Moved ToTarget(StructuralModel m, string loadCase, string stage, double factor, IReadOnlyDictionary<string, double[]> displacements)
+    public static Moved ToTarget(StructuralModel m, string loadCase, string stage, double factor, IReadOnlyDictionary<string, double[]> displacements, bool[]? along = null, IReadOnlySet<string>? only = null)
     {
         if (!RunCases.List(m).Any(c => c.Name == loadCase)) throw new ArgumentException($"There is no load case '{loadCase}'.");
         if (!double.IsFinite(factor) || factor == 0) throw new ArgumentException("The scale factor for displacements is a number other than 0.");
@@ -45,26 +45,32 @@ public static class SapUndeformed
             var original = Three(r, Original) ?? (now == 1 ? Three(r, Target) : null) ?? at;
             var target = Three(r, Target) ?? original;
             var u = displacements.GetValueOrDefault(name) ?? [0, 0, 0];
-            left = Math.Max(left, Length(target[0] - at[0] - u[0], target[1] - at[1] - u[1], target[2] - at[2] - u[2]));
+            if (only?.Contains(name) != false) left = Math.Max(left, Length(target[0] - at[0] - u[0], target[1] - at[1] - u[1], target[2] - at[2] - u[2]));
             foreach (var k in Asked.Concat(Way)) r.Remove(k);
             // SAP2000 keeps one place of a joint, its target. The original one is said beside it only where a target set by hand is another.
             if (Length(target[0] - original[0], target[1] - original[1], target[2] - original[2]) > 1e-8) Put(r, Original, original); else foreach (var k in Original) r.Remove(k);
             Put(r, Target, target);
-            return [.. at.Select((c, i) => c + factor * (target[i] - (c + u[i])))];
-        }, [("TargetCase", loadCase), ("TargetStage", stage), ("TargetSF", E2kText.Number(factor)), ("ModCSys", "GLOBAL"), ("ModDirX", "Yes"), ("ModDirY", "Yes"), ("ModDirZ", "Yes")]);
+            // A joint left out of the change keeps its place, and its row still says so: SAP2000 has a place for every joint.
+            return only?.Contains(name) == false ? [.. at] : [.. at.Select((c, i) => along?[i] == false ? c : c + factor * (target[i] - (c + u[i])))];
+        }, [("TargetCase", loadCase), ("TargetStage", stage), ("TargetSF", E2kText.Number(factor)), ("ModCSys", "GLOBAL"), .. "XYZ".Select((d, i) => ("ModDir" + d, along?[i] == false ? "No" : "Yes"))]);
         return made with { Left = left };
     }
 
     /// <summary>Scaled Mode Shape: the original geometry and the mode's shape, its largest displacement in the direction (X, Y, Z or Resultant) made <paramref name="largest"/>.</summary>
-    public static Moved ToMode(StructuralModel m, string loadCase, int mode, double largest, string direction, IReadOnlyDictionary<string, double[]> shape)
+    public static Moved ToMode(StructuralModel m, string loadCase, int mode, double largest, string direction, IReadOnlyDictionary<string, double[]> shape, bool[]? along = null, IReadOnlySet<string>? only = null)
     {
         if (!RunCases.List(m).Any(c => c.Name == loadCase)) throw new ArgumentException($"There is no load case '{loadCase}'.");
         if (mode < 1) throw new ArgumentException("The mode is a number from 1.");
         if (!double.IsFinite(largest) || largest == 0) throw new ArgumentException("The maximum displacement is a number other than 0.");
         var way = Array.FindIndex(["X", "Y", "Z", "RESULTANT"], d => d.Equals(direction, StringComparison.OrdinalIgnoreCase));
         if (way < 0) throw new ArgumentException("The direction is X, Y, Z or Resultant.");
+        // Directions and Apply to Selected Joints Only: the largest displacement is that of the joints and directions the form names.
+        shape = shape.Where(u => only?.Contains(u.Key) != false).ToDictionary(u => u.Key, u => (double[])[.. u.Value.Select((v, i) => along?[i] == false ? 0 : v)], StringComparer.Ordinal);
+        if (shape.Count == 0) throw new ArgumentException("The results have no displacement for the joints picked.");
         var most = shape.Values.Select(u => way == 3 ? Length(u[0], u[1], u[2]) : Math.Abs(u[way])).DefaultIfEmpty(0).Max();
         if (most <= 0) throw new ArgumentException($"Mode {mode} of {loadCase} has no displacement {(way == 3 ? "" : $"along {direction} ")}in the results.");
+        // The form's three directions are SAP2000's own ModDirX, Y and Z; without them the direction of the largest displacement is the one.
+        bool Moves(int i) => along?[i] ?? (way == 3 || way == i);
         return Change(m, shape.Keys, (name, r, at, now) =>
         {
             if (now == 1) throw new ArgumentException("The geometry was changed to a target displacement. Reinstate the original geometry first: the two cannot be used together.");
@@ -72,8 +78,8 @@ public static class SapUndeformed
             var u = shape.GetValueOrDefault(name) ?? [0, 0, 0];
             foreach (var k in Mode.Concat(Way)) r.Remove(k);
             Put(r, Original, original);
-            return [.. original.Select((c, i) => way == 3 || way == i ? c + u[i] * largest / most : c)];
-        }, [("SModeCase", loadCase), ("SModeNumber", mode.ToString(CultureInfo.InvariantCulture)), ("SModeDispl", E2kText.Number(largest)), ("ModCSys", "GLOBAL"), .. "XYZ".Select((d, i) => ("ModDir" + d, way == 3 || way == i ? "Yes" : "No"))]);
+            return [.. original.Select((c, i) => Moves(i) ? c + u[i] * largest / most : c)];
+        }, [("SModeCase", loadCase), ("SModeNumber", mode.ToString(CultureInfo.InvariantCulture)), ("SModeDispl", E2kText.Number(largest)), ("ModCSys", "GLOBAL"), .. "XYZ".Select((d, i) => ("ModDir" + d, Moves(i) ? "Yes" : "No"))]);
     }
 
     /// <summary>Reinstate Original Undeformed Geometry. A target set on a joint by hand stays for the next time.</summary>
@@ -91,6 +97,17 @@ public static class SapUndeformed
         return any ? made : throw new ArgumentException("The geometry is the original one: Modify Undeformed Geometry has not changed it.");
     }
 
+    /// <summary>The form's Current Undeformed Geometry Modification Type.</summary>
+    public static string State(StructuralModel m)
+    {
+        var rows = CsiTableText.Parse(S2kWriter.Write(m).Text).GetValueOrDefault(Joints) ?? [];
+        return Stands(rows) switch { 2 => "Scaled Mode Shape", 1 => "Target Displacement", _ => "None" };
+    }
+
+    /// <summary>How the geometry stands: 0 the original one, 1 changed to a target, 2 in the shape of a mode.</summary>
+    static int Stands(List<Dictionary<string, string>> rows) => rows.Exists(r => S(r, "SModeCase").Length > 0) ? 2
+        : ToTargetNow(rows.Count, rows.Count(r => S(r, "TargetGX").Length > 0), rows.Exists(r => S(r, "TargetCase").Length > 0)) ? 1 : 0;
+
     static void Put(Dictionary<string, string> r, string[] keys, double[] v) { for (var i = 0; i < 3; i++) r[keys[i]] = E2kText.Number(Math.Round(v[i], 9)); }
 
     static Moved Change(StructuralModel m, IEnumerable<string>? named, Func<string, Dictionary<string, string>, double[], int, double[]?> move, (string Field, string Value)[] asked)
@@ -106,8 +123,7 @@ public static class SapUndeformed
         }
         // The Z grid lines: a joint less than a tenth of a millimetre off one stands on it, as the Engine reads a model.
         var levels = (tables.GetValueOrDefault("GRID LINES") ?? []).Where(g => S(g, "AxisDir") == "Z").Select(g => E2kText.TryNumber(S(g, "XRYZCoord"), out var z) ? z : double.NaN).Where(double.IsFinite).ToList();
-        // How the geometry stands: 0 the original one, 1 changed to a target, 2 in the shape of a mode.
-        var stands = rows.Exists(r => S(r, "SModeCase").Length > 0) ? 2 : ToTargetNow(rows.Count, rows.Count(r => S(r, "TargetGX").Length > 0), rows.Exists(r => S(r, "TargetCase").Length > 0)) ? 1 : 0;
+        var stands = Stands(rows);
         var (count, largest) = (0, 0.0);
         var first = FirstJoint(rows.Select(r => S(r, "Joint")));
         var changed = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);

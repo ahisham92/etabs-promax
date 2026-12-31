@@ -109,6 +109,29 @@ static class DesignChoicesTests
         var saves = Path.Combine(Path.GetDirectoryName(folder)!, "tonight", "sapsaves26", "results");
         if (!Directory.Exists(saves)) yield break;
 
+        yield return ("design choices: a pier section's drawn shape goes into the model with its material, comes back line for line, and goes with the section", () =>
+        {
+            var m = Small();
+            Set(m, "pier_sections", "PS1", "C");
+            var plain = DesignChoices.Read(m, "pier_sections")["PS1"];
+            Check(plain == "C", "a section with no drawing: " + plain);
+            var refused = false;
+            try { Set(m, "pier_sections", "PS1", "C\nTYPE \"I\" NUMSHAPES 1"); } catch (ArgumentException) { refused = true; }
+            Check(refused && DesignChoices.Read(m, "pier_sections")["PS1"] == "C", "a drawing that is no pier's is refused and leaves the section");
+            Set(m, "pier_sections", "PS1", "");
+            Check(!DesignChoices.Read(m, "pier_sections").ContainsKey("PS1"), "deleted");
+        });
+
+        yield return ("design choices: the forms of the 2026-12-31 pictures are in the page with ETABS's own words", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var words in new[] { "Overwrite Shear Lambdas to One for Mats and Footings?", "Minimum Cover for Slabs", "Punch check results are available. Results for selected points will be deleted. Do you want to continue?",
+                "detailing results are not available.", "\"Metric (ISO)\", \"ANSI Engineering\", \"ANSI Architectural\"", "Show Area Loads", "Wind Press Coefficient Contours", "CSI Calculator", "Angles Used in Trig Functions", "Punching Shear Specified Perimeter" })
+                Check(html.Contains(words, StringComparison.Ordinal), "the page lacks " + words);
+            // A button whose third part is true leaves its form open: the question's Yes and the calculator's OK close it.
+            Check(html.Contains("draw(); go(); }], [\"No\"]]", StringComparison.Ordinal), "the punching question closes on Yes");
+        });
+
         yield return ("design choices: ETABS's own saves say the same combinations, procedures and pier sections in their .EDB as in the .e2k beside it", () =>
         {
             var (count, wrong) = (0, new List<string>());

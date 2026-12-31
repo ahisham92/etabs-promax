@@ -106,7 +106,8 @@ public static class DesignChoices
         }
         if (kind == "pier_sections")
         {
-            foreach (var t in PierLines(m)) o[E2kText.Unquote(t[1])] = E2kText.Unquote(E2kText.Value(t, "BASEMATERIAL") ?? "");
+            // The base material, then each line of its drawn shape (2026-12-31).
+            foreach (var t in PierLines(m)) o[E2kText.Unquote(t[1])] = string.Join("\n", SectionDesigner.Lines(m, E2kText.Unquote(t[1])).Select(l => string.Join(" ", l)).Prepend(E2kText.Unquote(E2kText.Value(t, "BASEMATERIAL") ?? "")));
             return o;
         }
         if (Array.Find(Combinations, c => c.Kind == kind) is { Word: { } design })
@@ -200,8 +201,20 @@ public static class DesignChoices
 
     static IEnumerable<List<string>> PierLines(StructuralModel m) => m.Passthrough.Where(s => s.Heading.Trim() == PierSections).SelectMany(s => s.Lines).Select(E2kText.Tokenize).Where(t => t.Count >= 2 && t[0] == "PIERSECTION");
 
-    static void SetPierSection(StructuralModel m, string name, string material)
+    /// <summary>A pier section's base material and, on the lines after it, the lines of its drawn shape without SDSECTION and its name;
+    /// a value of one line leaves the shape as it is, and an empty one deletes the section.</summary>
+    static void SetPierSection(StructuralModel m, string name, string value)
     {
+        var lines = value.Split('\n', StringSplitOptions.TrimEntries);
+        var material = lines[0];
+        if (lines.Length > 1 && material.Length > 0)
+        {
+            if (m.FrameSections.Exists(f => f.Name == name) && SectionDesigner.Has(m, name)) throw new ArgumentException($"A frame section drawn in the Section Designer is named {name} already.");
+            var why = "";
+            var drawn = lines.Skip(1).Where(l => l.Length > 0).Select(E2kText.Tokenize).ToList();
+            if (drawn.Count > 0 && (E2kText.Unquote(E2kText.Value(drawn[0], "TYPE") ?? "") != "PIER" || ProgramFiles.SdShapes.Read(PierShapes(drawn), out why) is null)) throw new ArgumentException($"The drawing of pier section {name} is not written: {(why.Length > 0 ? why : "it is no pier section")}.");
+            SectionDesigner.Set(m, name, drawn);
+        }
         var s = m.Passthrough.Find(x => x.Heading.Trim() == PierSections);
         var at = s?.Lines.FindIndex(l => E2kText.Tokenize(l) is { Count: >= 2 } t && t[0] == "PIERSECTION" && E2kText.Unquote(t[1]) == name) ?? -1;
         if (material.Length == 0)
@@ -213,7 +226,7 @@ public static class DesignChoices
             s!.Lines.RemoveAt(at);
             if (s.Lines.Count == 0) m.Passthrough.Remove(s);
             // Its drawn shape goes with it.
-            foreach (var x in m.Passthrough.Where(x => x.Heading == "SECTION DESIGNER SECTIONS")) x.Lines.RemoveAll(l => E2kText.Tokenize(l) is { Count: >= 2 } t && t[0] == "SDSECTION" && E2kText.Unquote(t[1]) == name);
+            SectionDesigner.Set(m, name, []);
             return;
         }
         if (m.Materials.Find(x => x.Name == material) is not { } mat) throw new ArgumentException($"There is no material '{material}'.");
@@ -222,6 +235,11 @@ public static class DesignChoices
         var line = $"  PIERSECTION {E2kText.Quote(name)}  BASEMATERIAL {E2kText.Quote(material)}";
         if (at >= 0) s.Lines[at] = line; else s.Lines.Add(line);
     }
+
+    /// <summary>The shapes of a pier section's lines, with the bars' material said twice where ETABS names it alone (a section started from a
+    /// wall pier, CW2 of 2026-12-31), so that they read as any drawn section's.</summary>
+    internal static List<List<string>> PierShapes(IReadOnlyList<List<string>> lines) => [.. lines.Skip(1).Select(l =>
+        E2kText.Value(l, "SHAPETYPE") == "POLYGON" && E2kText.Value(l, "REBARMATERIAL") is null && lines.Any(x => x.Count > 2 && x[1] == l[1] && x[2] == "EDGE") && E2kText.Value(l, "MATERIAL") is { } bars ? [.. l, "REBARMATERIAL", E2kText.Quote(bars)] : l)];
 
     /// <summary>Takes out of a text file for ETABS the words no .e2k of ETABS's shows (a wrong one stops its import with a box), and names them.</summary>
     public static List<List<string>> ForText(LoadCombo c, List<string>? leftOut) => leftOut is null ? c.Lines : [.. c.Lines.Where(l =>

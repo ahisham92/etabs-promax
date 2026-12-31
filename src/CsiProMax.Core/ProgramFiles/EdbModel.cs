@@ -657,7 +657,7 @@ public static partial class EdbModel
         }
 
         /// <summary>Define General Pier Sections: each one's name and base material (Model-A's CORE1 and OW03's PSEC1, whose .e2k ETABS wrote beside it).
-        /// Its drawn shape stays in the program's own file. Left out until 2026-12-30.</summary>
+        /// Its drawn shape is in SectionDesignerSections (2026-12-31). Left out until 2026-12-30.</summary>
         void PierSections()
         {
             if (SafeFile || s2.Field("PierSections")?.Items is not { Count: > 0 } all) return;
@@ -678,11 +678,30 @@ public static partial class EdbModel
         /// <summary>Section designer sections whose shapes are read (<see cref="SdLines"/>), as ETABS 23.2's .e2k has them.</summary>
         void SectionDesignerSections()
         {
-            var lines = Records(s2, 2).Select(f => (Name: f.Field("Name")!.Text, Lines: SdLines(f))).Where(x => x.Lines is not null).ToList();
+            var lines = Records(s2, 2).Select(f => (Name: f.Field("Name")!.Text, Lines: SdLines(f)))
+                .Concat((s2.Field("PierSections")?.Items ?? []).Select(p => (Name: p.Field("Name")!.Text, Lines: PierSdLines(p)))).Where(x => x.Lines is not null).ToList();
             if (lines.Count == 0) return;
             Heading(SectionDesigner.Heading);
             foreach (var (name, sd) in lines)
                 foreach (var l in sd!) Line(["SDSECTION", Q(name), .. l]);
+        }
+
+        /// <summary>
+        /// The SDSECTION lines of a general pier section, as ETABS 23.2 wrote them: TYPE "PIER" NUMSHAPES n, then its shapes (CW2-pier-section-
+        /// overwrites, 2026-12-31, and OW03's PSEC1).
+        /// </summary>
+        List<List<string>>? PierSdLines(Value p)
+        {
+            if (EdbEdits.PierDrawing(p, List(s2, 4)) is not (>= 1 and var at) || List(s2, 4)[at - 1] is not { Class: "S_SDSection", Format: 5 } sd) return null;
+            var shapes = sd.Field("Shapes")!.Items ?? [];
+            if (shapes.Count == 0) return null;
+            var o = new List<List<string>> { new() { "TYPE", Q("PIER"), "NUMSHAPES", shapes.Count.ToString(CultureInfo.InvariantCulture) } };
+            for (var i = 0; i < shapes.Count; i++)
+            {
+                if (shapes[i] is not { Class: "S_SDSectionObject", Format: 2 } || SdOtherLines(shapes[i], i + 1) is not { } lines) return null;
+                o.AddRange(lines);
+            }
+            return o;
         }
 
         // S_SDSection@5 and S_SDSectionObject@2 fields (V03, V03b of the big test, 2026-12-06).
@@ -733,7 +752,9 @@ public static partial class EdbModel
                 return [words];
             }
             var concrete = kind is SdShapes.Kind.Rectangle or SdShapes.Kind.Circle or SdShapes.Kind.Sector or SdShapes.Kind.Polygon or SdShapes.Kind.Wall or SdShapes.Kind.Tee or SdShapes.Kind.Ell or SdShapes.Kind.Box or SdShapes.Kind.ConcretePipe or SdShapes.Kind.Cross;
-            if (Of(concrete ? "RebarMaterial" : "Material") is not { } material) return null;
+            // A pier section started from a wall pier has its bars' material alone, and ETABS's text names it as the shape's (CW2, 2026-12-31).
+            var barsAlone = concrete && Of("RebarMaterial") is null;
+            if (Of(concrete && !barsAlone ? "RebarMaterial" : "Material") is not { } material) return null;
             words.AddRange(["MATERIAL", material]);
             if (concrete)
             {
@@ -759,9 +780,11 @@ public static partial class EdbModel
                     if (turn != 0 || solid.Field("Y")!.Items is not { } ys || solid.Field("X")!.Items is not { } xs || ys.Count != xs.Count) return null;
                     List<List<string>> points = [.. xs.Select((x, k) => new List<string> { "SHAPE", n, "POLYCORNER", (k + 1).ToString(CultureInfo.InvariantCulture), "X", N(x.Double), "Y", N(ys[k].Double) })];
                     if (!barred) return [[.. words, .. type], .. points];
-                    return Of("Material") is { } polygonBars && Size(solid.Items![26]) is { } polygonTie
+                    // No tie bar picked: ETABS writes its area, 0 (both pier sections seen).
+                    var polygonTie = Size(solid.Items![26]);
+                    return Of("Material") is { } polygonBars && (polygonTie is not null || solid.Items![26].Items is { Count: > 2 } none && none[1].Number == 0)
                         && SdSides(n, solid.Items[19].Items, solid.Items[18].Items, solid.Items[20].Items, solid.Items[21].Items, solid.Items[22].Items, solid.Items[17].Items, false) is { } around
-                        ? [[.. words, "REBARMATERIAL", polygonBars, .. type], .. points, .. around, ["SHAPE", n, "TIEBARSIZE", Q(polygonTie)]] : null;
+                        ? [[.. words, .. barsAlone ? (string[])[] : ["REBARMATERIAL", polygonBars], .. type], .. points, .. around, polygonTie is null ? ["SHAPE", n, "TIEBARAREA", "0"] : ["SHAPE", n, "TIEBARSIZE", Q(polygonTie)]] : null;
                 }
                 // Reinforced with no bars along its sides: ETABS keeps the material and the ties alone (SDBAR).
                 if (!barred && kind is SdShapes.Kind.Tee or SdShapes.Kind.Ell or SdShapes.Kind.Box or SdShapes.Kind.Cross or SdShapes.Kind.Sector && shape.Items![15].Number == 0

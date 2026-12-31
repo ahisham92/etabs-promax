@@ -296,6 +296,24 @@ public static partial class EdbModel
     internal static bool SameOverwrites(Dictionary<string, double> file, Dictionary<string, double> ours) =>
         file.Keys.All(k => ours.ContainsKey(k) || k.EndsWith("Cov", StringComparison.Ordinal) && ours.ContainsKey("CoverType")) && ours.All(x => file.TryGetValue(x.Key, out var y) && Math.Abs(x.Value - y) <= 1e-9 * Math.Max(1, Math.Abs(y)));
 
+    // What the program itself worked out for each frame's design (its unbraced length ratios, live load reduction, factors ...), as the file
+    // last read holds it: ETABS's overwrites form shows these in blue where the user set nothing (pictures of 2026-12-30). Kept beside the
+    // model and not in it, one short text a frame by its GUID, so a step of undo copies none of it.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Designed = new(StringComparer.OrdinalIgnoreCase);
+
+    static void DesignedKeep(string? guid, string? section, string table, List<string> values)
+    {
+        if (string.IsNullOrEmpty(guid)) return;
+        if (Designed.Count > 300000) Designed.Clear();
+        Designed[guid] = section + "\n" + table + "\n" + string.Join('\n', values);
+    }
+
+    /// <summary>The program's own design values of a frame from the file, by the field of its overwrite table; none when the frame has
+    /// another section or its design another code since.</summary>
+    public static Dictionary<string, string> DesignedValues(string guid, LineAssign a, string table) =>
+        Designed.TryGetValue(guid, out var kept) && kept.Split('\n') is [var section, var of, .. var values] && section == (a.Section ?? "") && of.Equals(table, StringComparison.OrdinalIgnoreCase)
+            ? values.Where(v => v.Contains('=')).ToDictionary(v => v[..v.IndexOf('=')], v => v[(v.IndexOf('=') + 1)..]) : [];
+
     internal sealed partial class Writer
     {
         /// <summary>The overwrites a frame's design record holds, as the row of the model's own code.</summary>
@@ -310,6 +328,7 @@ public static partial class EdbModel
                 : EdbEdits.FrameDesignOf(frame) is { } concrete ? ("concrete", column ? ConcreteColumnOverwrites : ConcreteBeamOverwrites, concrete) : ("", "", null);
             if (record is null || OverwriteTable(kind, prefix, ProgramForms.Code(model, kind)) is not { } table || !AssignTables.Tables.TryGetValue(table, out var known)) return;
             var row = new Dictionary<string, string>();
+            var own = new List<string>();
             foreach (var (key, _) in known.Fields)
             {
                 if (key is "Type" or "Damp3" || OverwriteOf(table, key) is not { } x || x.Of(record) is not { } v) continue;
@@ -319,9 +338,10 @@ public static partial class EdbModel
                 if (key is "IsL22CAbs" or "IsL22Abs") { if (HasLength(record, key == "IsL22CAbs")) row[key] = v.Number == 1 ? "Yes" : "No"; continue; }
                 if (key == "FixedCamber" && record.Field("CalculateCamber")?.Items is not [{ Number: 0 }]) continue;
                 if (key is "za" or "zs" && record.Field(key + "ProgDet")?.Number != -1) continue;
-                if (x.Form == OverwriteForm.Own) { if (v.Items is not [{ } own, ..]) continue; v = own; }
+                if (x.Form == OverwriteForm.Own) { if (v.Items is not [{ } inner, ..]) continue; v = inner; }
                 var number = v.Kind == RecordLayouts.Kind.Double ? v.Double : v.Number;
-                if (x.Form == OverwriteForm.Turned) { if (number >= 0) continue; number = -number; }
+                var programs = x.Form == OverwriteForm.Turned && number >= 0; // the program's own value: shown in blue in its form, no overwrite
+                if (x.Form == OverwriteForm.Turned) number = Math.Abs(number);
                 var text = x.Type switch
                 {
                     OverwriteType.YesNo => x.Form == OverwriteForm.Turned ? number == 2 ? "Yes" : "No" : number == 1 ? "Yes" : "No",
@@ -333,11 +353,13 @@ public static partial class EdbModel
                     OverwriteType.Section => number >= 1 && number <= frameSections.Count ? frameSections[(int)number - 1] : "",
                     _ => N(number),
                 };
-                if (text is "" or "Program Determined" || x.Form == OverwriteForm.Plain && (x.Key == "CompSteelGirder" ? text == "Yes" : text is "No" or "0" && key is not ("za" or "zs"))) continue;
+                if (programs) { if (text.Length > 0 && (x.Type != OverwriteType.YesNo || key == "RBSCapDes")) own.Add(key + "=" + text); continue; }
+                if (text is "" or "Program Determined" || x.Form == OverwriteForm.Plain && (x.Key == "CompSteelGirder" ? text == "Yes" : text is "No" or "0" && key is not ("za" or "zs"))) { if (text is not ("" or "Program Determined")) own.Add(key + "=" + text); continue; }
                 row[key] = text;
             }
-            foreach (var part in new[] { "Depth", "Width" }) if (!row.ContainsKey("Res" + part)) { row.Remove("Max" + part); row.Remove("Min" + part); }
+            foreach (var part in new[] { "Depth", "Width" }) if (!row.ContainsKey("Res" + part)) foreach (var end in new[] { "Max", "Min" }) if (row.Remove(end + part, out var limit)) own.Add(end + part + "=" + limit);
             if (row.Count > 0) AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { [table] = [row] });
+            DesignedKeep(frame.Field("Guid")?.Text, a.Section, table, own);
         }
 
         /// <summary>Whether a composite beam's unbraced length is the user's: Length Specified, 3 for construction and turned for service.</summary>

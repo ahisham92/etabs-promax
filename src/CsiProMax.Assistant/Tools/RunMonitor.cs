@@ -411,15 +411,24 @@ public static class RunLog
             }).ToArray());
     }
 
+    /// <summary>
+    /// True when a failure is about the program's licence, or its start. A call that did not come back only gives a licence notice
+    /// as an example of what may be waiting: ETABS was still designing a large model's walls, and the headline blamed a licence
+    /// message there was none of (large timed run, 2026-12-31).
+    /// </summary>
+    internal static bool OfLicence(string message) =>
+        message.Replace("(such as \"Analysis Complete\" or a licence notice)", "", StringComparison.Ordinal).Contains("licen", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("did not start within", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>What a failure message of CSI ProMax itself (not the log) means, in the same shape as <see cref="Trouble"/>.</summary>
     public static JsonObject? Plain(string message)
     {
         if (message.Length == 0) return null;
-        if (message.Contains("licen", StringComparison.OrdinalIgnoreCase) || message.Contains("did not start within", StringComparison.OrdinalIgnoreCase))
+        if (OfLicence(message))
             return Entry("licence", "error", "The program did not start, or it is waiting on a licence message in its window.", "Press Show program window to see it. Answer a licence message there yourself, then run again.", message);
         if (message.Contains("not installed", StringComparison.OrdinalIgnoreCase))
             return Entry("installed", "error", "The program is not installed on this PC.", "Save the model and run it on a PC that has the program, or open its review pack with File > Import > Results.", message);
-        if (message.Contains("stopped answering", StringComparison.OrdinalIgnoreCase) || message.Contains("did not close within", StringComparison.OrdinalIgnoreCase) || message.Contains("RPC", StringComparison.Ordinal) || message.Contains("disconnected", StringComparison.OrdinalIgnoreCase))
+        if (message.Contains("stopped answering", StringComparison.OrdinalIgnoreCase) || message.Contains("did not come back from", StringComparison.OrdinalIgnoreCase) || message.Contains("did not close within", StringComparison.OrdinalIgnoreCase) || message.Contains("RPC", StringComparison.Ordinal) || message.Contains("disconnected", StringComparison.OrdinalIgnoreCase))
             return Entry("hung", "error", "The program stopped answering (it may have crashed, or it is held by a box).", "If it is still open, press Show program window to see what it shows; otherwise run again. Open in the program opens the model as it ran.", message);
         if (message.Contains("not analysed", StringComparison.OrdinalIgnoreCase) || message.Contains("did not finish", StringComparison.OrdinalIgnoreCase))
             return Entry("not-finished", "error", "The program answered, but the analysis did not finish.", "Read the program's own lines below: they name the reason. Open in the program shows the model as it ran.", message);

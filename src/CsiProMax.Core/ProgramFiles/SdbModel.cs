@@ -388,17 +388,25 @@ public static class SdbModel
             var b = raw.Bytes;
             var row = Row("ANALYSIS OPTIONS");
             Add(row, "Solver", Word("Solver", b[3], (0, "Standard"), (1, "Advanced"), (2, "Multithreaded")), "RunOptions.8 byte 3");
-            Add(row, "SolverProc", Word("Solver process", b[17], (0, "Auto"), (1, "GUI Process")), "RunOptions.8 byte 17");
+            Add(row, "SolverProc", Word("Solver process", b[17], (0, "Auto"), (1, "GUI Process"), (2, "Separate Process")), "RunOptions.8 byte 17");
+            // SAP2000 shows these three only where they are in use, as ETABS does: the parallel cores for the multithreaded solver in a process of its own,
+            // and the hinges' damping for hinges as links (sap-vars v007: 2 is Tangent Stiffness), its fraction for Mixed. // ETABS itself
+            if (b[3] == 2 && b[17] == 2) Add(row, "NumParallel", I32(b, 21), "RunOptions.8 bytes 21-24");
             Add(row, "Force32Bit", "No", "fixed: SAP2000 26.3 kept No when asked for Yes (sap-vars v005)");
             var stiff = At(run, 2).Number >> 16;
             Add(row, "StiffCase", stiff == 0 ? "None" : Name(cases, stiff, "The stiffness case"), "RunOptions.2 bytes 2-3 -> LoadCases (sap-vars v006)");
             Add(row, "GeomMod", Word("Geometry modification", model.Field("UndeformedGeometry")?.Field("Kind")?.Number ?? 0, (0, "None"), (1, "Target Displacement"), (2, "Scaled Mode Shape")), "UndeformedGeometry.Kind (UG1 to UG3, 2026-12-31)");
             Add(row, "HingeOpt", Word("Hinge option", b[25], (0, "In Elements"), (1, "As Links")), "RunOptions.8 byte 25");
+            if (b[25] == 1)
+            {
+                Add(row, "HingeLnkOpt", Word("Hinge damping", BitConverter.ToInt32(b, 26), (1, "Initial Stiffness"), (2, "Tangent Stiffness"), (3, "Mixed")), "RunOptions.8 bytes 26-29");
+                if (b[26] == 3) Add(row, "LinkF0", D64(b, 30), "RunOptions.8 bytes 30-37");
+            }
             Add(row, "NumAThreads", I32(b, 38), "RunOptions.8 bytes 38-41");
             Add(row, "MaxFileSize", I32(b, 42), "RunOptions.8 bytes 42-45");
             Add(row, "NumDThreads", I32(b, 46), "RunOptions.8 bytes 46-49");
             Add(row, "NumRThreads", I32(b, 50), "RunOptions.8 bytes 50-53");
-            Add(row, "UseMMFiles", Word("Memory-mapped files", b[54], (0, "Program Determined"), (1, "Yes")), "RunOptions.8 byte 54");
+            Add(row, "UseMMFiles", Word("Memory-mapped files", b[54], (0, "Program Determined"), (1, "Yes"), (255, "No")), "RunOptions.8 byte 54");
             Add(row, "AllowDiff", b[58] != 0 ? "Yes" : "No", "RunOptions.8 byte 58");
         }
 
@@ -435,6 +443,17 @@ public static class SdbModel
                 for (var i = 0; i < list.Count; i++)
                 {
                     if (SdbEdits.OverwriteBlocks(list[i]) is not var (frame, blocks, raws)) { notes.Add($"{kind.Kind} overwrite {i + 1} is not the record learnt (format {list[i].Format}); its table is left out."); tables.Remove(table); break; }
+                    if (kind.Kind == "Steel")
+                    {
+                        var (braces, why) = SapBracing.Of(list[i]);
+                        var braced = Name(frames, frame, $"{kind.Kind} overwrite {i + 1}'s frame");
+                        if (braces is null) notes.Add($"Frame {braced}'s lateral bracing is given {why}; it stays in the file and is not shown.");
+                        foreach (var (of, fields) in SapBracing.Rows(braced ?? "", braced is null ? [] : braces ?? []))
+                        {
+                            var brace = Row(of);
+                            foreach (var (field, value) in fields) Add(brace, field, value, $"{kind.Overwrites}[{i}].Braces");
+                        }
+                    }
                     var row = Row(table);
                     string From(SapDesign.Place p) => $"{kind.Overwrites}[{i}].{raws[p.Block]} bytes {p.At}-{p.At + (p.Type is 'D' or 'U' ? 7 : 3)}";
                     Add(row, "Frame", Name(frames, frame, $"{kind.Kind} overwrite {i + 1}'s frame"), $"{kind.Overwrites}[{i}] -> Frames");
@@ -454,7 +473,7 @@ public static class SdbModel
                         var n = BitConverter.ToInt32(blocks[p.Block], p.At);
                         // SAP2000's own table leaves torsion out until a user has set it (Model-B's export).
                         if (n >= 0 && item.Name == "CTorsion") continue;
-                        if (n > 0 && SapDesign.ShowsOwn.Contains(item.Name) && SapDesign.Words(kind.Kind, 'O', code, item.Name) is var own && n <= own.Length && own[n - 1].Length > 0) Add(row, item.Name, own[n - 1], From(p) + " (minus the number when set)");
+                        if (n > 0 && SapDesign.ShowsOwn.Contains(item.Name) && SapDesign.Words(kind.Kind, 'O', code, item.Name) is var own && n <= own.Length && own[n - 1].Length > 0) Add(row, item.Name, SapDesign.OwnWord(kind.Kind, item.Name, n) ?? own[n - 1], From(p) + " (minus the number when set)");
                         else if (n < 0 && p.Type == 'B') Add(row, item.Name, Name(rebars, -(long)n, $"{kind.Kind} overwrite {i + 1}'s bar"), From(p) + " (minus the bar's place when set)");
                         else if (n >= 0) Add(row, item.Name, "Program Determined", From(p) + " (minus the number when set)");
                         else if (p.Type == 'S') Add(row, item.Name, Name(sections, -(long)n, $"{kind.Kind} overwrite {i + 1}'s design section"), From(p) + " (minus the section's place when set)");

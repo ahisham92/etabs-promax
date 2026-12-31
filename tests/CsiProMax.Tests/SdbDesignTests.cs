@@ -274,8 +274,8 @@ static class SdbDesignTests
             // What goes into the file at a sister code's or ETABS's place is laid beside what SAP2000 reads there; the program's own is no question.
             Dictionary<string, List<Dictionary<string, string>>> inferred = new(StringComparer.OrdinalIgnoreCase)
             {
-                ["PROGRAM CONTROL"] = [new() { ["ConcCode"] = "Eurocode 2-2004" }],
-                ["OVERWRITES - CONCRETE DESIGN - EUROCODE 2-2004"] = [new() { ["Frame"] = "7", ["BracedMajor"] = "Yes", ["BracedMinor"] = "Program Determined", ["XLMajor"] = "0.9" }],
+                ["PROGRAM CONTROL"] = [new() { ["ConcCode"] = "Eurocode 2-2023" }],
+                ["OVERWRITES - CONCRETE DESIGN - EUROCODE 2-2023"] = [new() { ["Frame"] = "7", ["BracedMajor"] = "Yes", ["BracedMinor"] = "Program Determined", ["XLMajor"] = "0.9" }],
             };
             That(SapKept.TakeOut(inferred).Count == 0 && CsiProMax.Assistant.Sap2000.SapDesignAtRun.InferredItems(inferred, new HashSet<string>()).Single() is { Object: "7", Field: "BracedMajor", Value: "Yes" }, "the inferred ones are checked at the Run");
             That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "CSA A23.3-19", "CSA-A233-19") && !CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "ACI 318-99", "Chinese 2010"), "a code by either name");
@@ -316,6 +316,52 @@ static class SdbDesignTests
             }
             finally { File.Delete(file); }
         });
+        // A model with a point brace and a braced length, as SAP2000 26.3 saved it (K1, 2026-12-30): each record of one is shorter, and the file did not open.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_BRACED") is { Length: > 0 } bracedFile)
+            yield return ("sdb design: a steel frame's lateral bracing is read from the .sdb and written into it, as SAP2000 saved it (real file)", () =>
+            {
+                var bytes = File.ReadAllBytes(bracedFile);
+                var file = ProgramFile.Read(bytes);
+                That(ProgramModel.Open(file).Write().Length > 0, "the file opens for a change");
+                var rows = Rows(bracedFile);
+                static string Text(Dictionary<string, List<Dictionary<string, string>>> t, string table) => string.Join("; ", (t.GetValueOrDefault(table) ?? []).Select(r => string.Join(" ", r.Where(k => k.Key != "GUID").Select(k => k.Value))));
+                That(Text(rows, "FRAME DESIGN BRACING - POINT") == "DSS1 Top RelDist 0.4" && Text(rows, "FRAME DESIGN BRACING - UNIFORM") == "DSS2 Bottom RelDist 0.2 0.7", "read: " + Text(rows, "FRAME DESIGN BRACING - POINT") + " / " + Text(rows, "FRAME DESIGN BRACING - UNIFORM"));
+                var folder = Directory.CreateTempSubdirectory("cpm-brace").FullName;
+                try
+                {
+                    string At(string n) => Path.Combine(folder, n + ".sdb");
+                    // Taken away, and given again: the two records are SAP2000's own, byte for byte.
+                    var none = Rows(bracedFile); none.Remove("FRAME DESIGN BRACING - POINT"); none.Remove("FRAME DESIGN BRACING - UNIFORM");
+                    var saved = SdbSave.Save(bracedFile, none, At("a"));
+                    That(saved.Refused.Count == 0 && saved.Edits.Count(e => e.Contains("lateral bracing: left to the program", StringComparison.Ordinal)) == 2, "taken away: " + string.Join("; ", saved.Refused.Concat(saved.Edits)));
+                    That(!Rows(At("a")).ContainsKey("FRAME DESIGN BRACING - POINT"), "none left");
+                    var again = Rows(At("a"));
+                    again["FRAME DESIGN BRACING - POINT"] = [new() { ["Frame"] = "DSS1", ["Type"] = "Top", ["DistType"] = "RelDist", ["RelDist"] = "0.4" }, new() { ["Frame"] = "DSC1", ["Type"] = "Top", ["DistType"] = "RelDist", ["RelDist"] = "0.5" }];
+                    again["FRAME DESIGN BRACING - UNIFORM"] = [new() { ["Frame"] = "DSS2", ["Type"] = "Bottom", ["DistType"] = "Relative", ["RelDistA"] = "0.2", ["RelDistB"] = "0.7" }];
+                    saved = SdbSave.Save(At("a"), again, At("b"));
+                    That(saved.Refused.Count == 0 && saved.Kept.Count > 0 && saved.Kept.All(k => k.Object == "2" || !k.Table.Contains("BRACING", StringComparison.Ordinal)), "given again, a concrete frame's beside the file: " + string.Join("; ", saved.Refused) + " " + SapKept.Names(saved.Kept));
+                    static List<Value> Steel(string f) => [.. ProgramModel.ReadOnly(ProgramFile.Read(File.ReadAllBytes(f))).Section(1).All("S_SteelData")];
+                    var (own, ours) = (Steel(bracedFile), Steel(At("b")));
+                    That(own.Count == ours.Count && own.Zip(ours).All(p => p.First.Items!.Zip(p.Second.Items!).All(x => x.First.Number == x.Second.Number && (x.First.Bytes ?? []).SequenceEqual(x.Second.Bytes ?? [])
+                        && (x.First.Items?.Count ?? 0) == (x.Second.Items?.Count ?? 0) && (x.First.Items ?? []).Zip(x.Second.Items ?? []).All(y => (y.First.Bytes ?? []).SequenceEqual(y.Second.Bytes ?? [])))), "the same records as SAP2000's: " + string.Join("; ", own.Zip(ours).Select((p, i) => (i, p.First.Items!.Zip(p.Second.Items!).Select((x, k) => (k, x)).Where(x => x.x.First.Number != x.x.Second.Number || !(x.x.First.Bytes ?? []).SequenceEqual(x.x.Second.Bytes ?? [])).Select(x => x.k).ToList())).Where(x => x.Item2.Count > 0).Take(3).Select(x => $"{x.i}: {string.Join(",", x.Item2)}")));
+                    static string Whole(Value? v) => v is null ? "none" : $"{v.Kind} {v.Number} {Convert.ToHexString(v.Bytes ?? [])} [{string.Join(",", (v.Items ?? []).Select(Whole))}]";
+                    static Value? Braces(string f) => ProgramModel.ReadOnly(ProgramFile.Read(File.ReadAllBytes(f))).Section(1).Field("BR")?.Field("LateralBraces");
+                    That(Whole(Braces(At("b"))) == Whole(Braces(bracedFile)) && Braces(At("a")) is { Items: null }, "the model's own list is SAP2000's: " + Whole(Braces(At("b"))) + " / " + Whole(Braces(bracedFile)));
+                    // A frame before them deleted: the braces stay on their frames.
+                    var fewer = Rows(bracedFile);
+                    foreach (var rows2 in fewer.Values) rows2.RemoveAll(r => r.GetValueOrDefault("Frame") == fewer["CONNECTIVITY - FRAME"][0]["Frame"] && !ReferenceEquals(rows2, fewer["CONNECTIVITY - FRAME"]));
+                    fewer["CONNECTIVITY - FRAME"].RemoveAt(0);
+                    saved = SdbSave.Save(bracedFile, fewer, At("d"));
+                    That(saved.Refused.Count == 0 && Braces(At("d"))!.Items!.Select(x => x.Field("Frame")!.Number).SequenceEqual(Braces(bracedFile)!.Items!.Select(x => x.Field("Frame")!.Number - 1)) && Text(Rows(At("d")), "FRAME DESIGN BRACING - POINT") == "DSS1 Top RelDist 0.4", "after a delete: " + string.Join("; ", saved.Refused));
+                    var b = Rows(At("b"));
+                    That(Text(b, "FRAME DESIGN BRACING - UNIFORM") == "DSS2 Bottom RelDist 0.2 0.7", "read back");
+                    // By a distance and on both flanges: a part of the 3 m length, and one brace on each.
+                    b["FRAME DESIGN BRACING - POINT"] = [new() { ["Frame"] = "DSS1", ["Type"] = "All", ["DistType"] = "AbsDist", ["AbsDist"] = "1.5" }];
+                    saved = SdbSave.Save(At("b"), b, At("c"));
+                    That(saved.Refused.Count == 0 && Text(Rows(At("c")), "FRAME DESIGN BRACING - POINT") == "DSS1 Top RelDist 0.5; DSS1 Bottom RelDist 0.5", "both flanges: " + string.Join("; ", saved.Refused) + Text(Rows(At("c")), "FRAME DESIGN BRACING - POINT"));
+                }
+                finally { Directory.Delete(folder, true); }
+            });
         // The one PC check, 2026-12-30 (RMEC, SAP2000 26.3): the Run sent C1C2C3Option for every frame though nobody had set it.
         yield return ("sdb design: a choice SAP2000 names otherwise is not sent as the user's, a word is tried once, and bracing has SAP2000's words", () =>
         {
@@ -325,6 +371,7 @@ static class SdbDesignTests
             SapKept.Item At(int frame, string field, string value) => new("OVERWRITES", "Frame", frame.ToString(CultureInfo.InvariantCulture), field, value);
             var words = CsiProMax.Assistant.Sap2000.SapDesignAtRun.Words([.. Enumerable.Range(1, 60).SelectMany(f => new[] { At(f, "C1C2C3Option", f < 31 ? "Method 1" : "Method 2"), At(f, "Za", "0.1") })]);
             That(words.Count == 2 && words[0] is { Object: "1", Value: "Method 1" } && words[1] is { Object: "31", Value: "Method 2" }, "each word once: " + string.Join("; ", words));
+            That(SapDesign.OwnWord("Aluminum", "C1C2C3Option", 1) == "Method 1 - EC9" && SapDesign.OwnWord("Cold Formed", "C1C2C3Option", 1) is null && SapDesign.PlaceOf("Concrete", 'O', "Eurocode 2-2004", "BracedMinor") is { At: 826 } && SapDesign.InFile("Cold Formed", 'O', "AISI-16", "WithHole"), "the places and words of the PC check");
             Dictionary<string, List<Dictionary<string, string>>> braced = new(StringComparer.OrdinalIgnoreCase)
             {
                 ["CONNECTIVITY - FRAME"] = [new() { ["Frame"] = "7" }], ["FRAME DESIGN BRACING - POINT"] = [new() { ["Frame"] = "7", ["Type"] = "Top", ["DistType"] = "Relative", ["RelDist"] = "0.25" }],
@@ -335,6 +382,78 @@ static class SdbDesignTests
             That(DesignSelections.Along(m, m.LineAssigns[0], DesignSelections.SapBracingPoint).Single()["DistType"] == "AbsDist", "a new brace has SAP2000's word");
             That(CsiProMax.Assistant.Tools.MeshedDelta.NeverWritten(CsiProMax.Assistant.Etabs.CsiProgram.Sap2000, DesignSelections.SapDisplacementTargets), "a target never goes in with a mesh kept");
         });
+        // The Design menu's own way in (2026-12-31): the Engine calls a frame of the file 5_Story1, and an overwrite set on it was left out of the save without a word.
+        yield return ("sdb design: a design's overwrites name the file's own frame and area, and each table has SAP2000's lists", () =>
+        {
+            var kindOf = typeof(SourceTables).GetMethod("KindOf", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            string Kind(string table, string field) => kindOf.Invoke(null, [table, field, System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(kindOf.GetParameters()[2].ParameterType)])?.ToString() ?? "";
+            foreach (var (kind, _) in CodeFields)
+                That(kind == "Concrete Shell" ? Kind(SapDesign.Table('O', kind, SapDesign.Codes(kind).First()).ToUpperInvariant(), "Area") == "Area" : Kind(SapDesign.Table('O', kind, SapDesign.Codes(kind).First()).ToUpperInvariant(), "Frame") == "Frame", kind + ": the overwrites' object is no object of the file");
+            That(Kind("PREFERENCES - STEEL DESIGN - AISC 360-16", "Frame").Length == 0, "preferences name no frame");
+            var asd = SapDesign.Choices('P', SapDesign.Table('P', "Steel", "AISC-ASD89"));
+            That(asd["CmOption"].SequenceEqual(["Program Determined", "Ignore Small Lateral Loads", "Ignore All Lateral Loads"]) && SapDesign.Choices('P', "No such table").Count == 0, "the lists of a table");
+        });
+        yield return ("sdb design: SAP2000's Design and Analyze menus have its items in its order (pictures, 2026-12-31), and a changed design section keeps the frame's other overwrites", () =>
+        {
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            void Order(string function, params string[] items)
+            {
+                var at = page.IndexOf("function " + function + "(", StringComparison.Ordinal);
+                That(at > 0, function);
+                foreach (var item in items) { var next = page.IndexOf(item, at, 6000, StringComparison.Ordinal); That(next > 0, $"{function}: {item} is missing or out of its place"); at = next; }
+            }
+            Order("sapDesignMenu", "View/Revise Preferences...", "View/Revise Overwrites...", "Select Design Groups...", "Select Design Combos...", "Set Displacement Targets...", "Set Time Period Targets...", "Start Design/Check of Structure", "Display Design Info...",
+                "Make Auto Select Section Null...", "Change Design ", "Reset Design ", "Verify Analysis vs Design ", "Verify All Members Passed...", "Reset All ", "Delete ");
+            Order("sapAnalyzeMenu", "Set Analysis Options...", "Design and Response Recovery Options...", "Analysis Model for Nonlinear Hinges...", "Create Analysis Model", "Set Load Cases to Run...", "Run Analysis", "Model Alive", "Merge Analysis Results", "Modify Undeformed Geometry...",
+                "Show Analysis Messages...", "Show Last Run Details...");
+            // The tool names an object by "object"; read by "name" the frame had no overwrites, and the change wrote its row without them.
+            That(!page.Contains("(pd.objects || []).map(o => [o.name", StringComparison.Ordinal), "an object read by a name it does not have");
+        });
+        if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGN") is { Length: > 0 } menus)
+            yield return ("sdb design: what the Design and Analyze menus set is in the saved .sdb", () =>
+            {
+                var folder = Directory.CreateTempSubdirectory("cpm-menus").FullName;
+                try
+                {
+                    var file = Path.Combine(folder, "a.sdb");
+                    File.Copy(menus, file);
+                    var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(file)!.Model);
+                    void Call(string tool, object args)
+                    {
+                        var r = new CsiProMax.Tools.ModelTool(CsiProMax.Assistant.Tools.HandModel.Tools[tool]).Execute(new CsiProMax.ETABS.EtabsApp(engine), new CsiProMax.Tools.ToolArgs(
+                            System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, System.Text.Json.JsonElement>>(System.Text.Json.JsonSerializer.Serialize(args))!));
+                        That(!r.IsError, tool + ": " + r.Text);
+                    }
+                    var was = Rows(file);
+                    var concrete = was["PROGRAM CONTROL"][0]["ConcCode"];
+                    var table = SapDesign.Table('O', "Concrete", concrete);
+                    var materials = was["MATERIAL PROPERTIES 01 - GENERAL"].Where(r => r["Type"] == "Concrete").Select(r => r["Material"]).ToHashSet();
+                    var sections = was["FRAME SECTION PROPERTIES 01 - GENERAL"].Where(r => materials.Contains(r.GetValueOrDefault("Material") ?? "")).Select(r => r["SectionName"]).ToHashSet();
+                    var beam = was["FRAME SECTION ASSIGNMENTS"].First(r => sections.Contains(r["AnalSect"]))["Frame"];
+                    var assign = engine.Model.LineAssigns.First(l => l.Label == beam || l.Label.StartsWith(beam + "_", StringComparison.Ordinal));
+                    Call("assign_frame_data", new { objects = new[] { assign.Label + "@" + assign.Story }, tables = new Dictionary<string, object> { [table] = new[] { new { RLLF = "0.77" } } } });
+                    // A code tried, its preferences typed, and another taken after it: the first one's do not stop the save.
+                    Call("set_program_form", new { design = "steel", code = "BS5950 2000", table = SapDesign.Table('P', "Steel", "BS5950 2000"), values = new { SRatioLimit = "0.9" } });
+                    Call("set_program_form", new { design = "steel", code = "Eurocode 3-2005" is var other && SapDesign.Codes("Steel").Contains(other) ? other : "AISC 360-10" });
+                    Call("set_program_form", new { table = "Analysis Options", values = new { Solver = "Multithreaded", SolverProc = "Separate Process", NumParallel = "4", HingeOpt = "As Links", HingeLnkOpt = "Mixed", LinkF0 = "0.3", NumDThreads = "3", UseMMFiles = "No", StiffCase = "DEAD" } });
+                    Call("define_table_rows", new { table = "Auto Combination Option Data 01 - General", name = "Concrete", rows = new[] { new { DesignType = "Concrete", AutoGen = "No" } } });
+                    engine.Save();
+                    That(engine.LastSave.StartsWith("Saved", StringComparison.Ordinal) && !File.Exists(Path.ChangeExtension(file, ".s2k")), "the save: " + engine.LastSave);
+                    That(engine.LastSave.Contains("not proven", StringComparison.OrdinalIgnoreCase), "what no save of SAP2000's shows is named: " + engine.LastSave);
+                    var now = Rows(file);
+                    That(now[table.ToUpperInvariant()].First(r => r["Frame"] == beam)["RLLF"] == "0.77", "the overwrite of " + beam);
+                    var o = now["ANALYSIS OPTIONS"][0];
+                    That(o["Solver"] == "Multithreaded" && o["SolverProc"] == "Separate Process" && o["NumParallel"] == "4" && o["HingeOpt"] == "As Links" && o["HingeLnkOpt"] == "Mixed" && o["LinkF0"] == "0.3" && o["NumDThreads"] == "3" && o["UseMMFiles"] == "No" && o["StiffCase"] == "DEAD", "the analysis options: " + string.Join(" ", o));
+                    That(now["AUTO COMBINATION OPTION DATA 01 - GENERAL"].Any(r => r["DesignType"] == "Concrete" && r["AutoGen"] == "No"), "the automatic combinations");
+                    // Back to what SAP2000 starts with: the ones not in use leave the row.
+                    engine = new(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(file)!.Model);
+                    Call("set_program_form", new { table = "Analysis Options", values = new { SolverProc = "Auto", HingeOpt = "In Elements" } });
+                    engine.Save();
+                    o = Rows(file)["ANALYSIS OPTIONS"][0];
+                    That(o["HingeOpt"] == "In Elements" && !o.ContainsKey("NumParallel") && !o.ContainsKey("HingeLnkOpt") && !o.ContainsKey("LinkF0"), "not in use: " + string.Join(" ", o));
+                }
+                finally { Directory.Delete(folder, true); }
+            });
         yield return ("sdb design: every code of SAP2000 is written, with every preference and overwrite whose place is known, and reads back", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-design").FullName;
