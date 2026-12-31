@@ -167,6 +167,8 @@ public static class SapLoadTables
         ["Combination Definitions"] = ["ComboName", "ComboType", "AutoDesign", "CaseType", "CaseName", "ModeNumber", "ScaleFactor", "SteelDesign", "ConcDesign", "AlumDesign", "ColdDesign", "GUID", "Notes"],
         ["Load Case Definitions"] = ["Case", "Type", "MLFactVert", "MLFactBrake", "MLFactCentr", "InitialCond", "ModalCase", "BaseCase", "MassSource", "IncludeSSI", "DesTypeOpt", "DesignType", "DesActOpt", "DesignAct", "AutoType", "RunCase", "CaseStatus", "GUID", "Notes"],
         ["Load Pattern Definitions"] = ["LoadPat", "DesignType", "SelfWtMult", "AutoLoad", "NotBasePat", "NotRatio", "NotDir", "GUID", "Notes"],
+        // The soils a history in the frequency domain stands on (its Soil-Structure Interaction; CK3-profiles, 2026-12-31).
+        ["Soil Profile Definitions"] = ["SoilProName", "LayerName", "Material", "Thickness", "Color", "IsHalfSpace", "HSMaterial", "GUID", "Notes"],
     };
 
     /// <summary>In the tables the .s2k writer makes from the model, the fields the model itself decides.</summary>

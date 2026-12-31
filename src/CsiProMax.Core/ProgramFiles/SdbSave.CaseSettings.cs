@@ -345,14 +345,16 @@ public static partial class SdbSave
         List<(string Table, Dictionary<string, string> Row)> Of(Dictionary<string, List<Dictionary<string, string>>> t) => NonlinearRows(t, name).Where(x => !x.Table.Equals(definitions, StringComparison.OrdinalIgnoreCase)).ToList();
         List<(string Table, Dictionary<string, string> Row)> rows = Of(now), rowsWas = Of(was);
         static string All(IEnumerable<(string Table, Dictionary<string, string> Row)> x) => string.Join("\n", x.Select(y => y.Table.ToUpperInvariant() + Row(y.Row)));
-        if (old is not null && All(rows) == All(rowsWas)) return;
+        if (old is not null && All(rows) == All(rowsWas) && Yes(old, "IncludeSSI") == Yes(r, "IncludeSSI")) return;
+        if (old is not null) { if (S(r, "IncludeSSI").Length > 0) old["IncludeSSI"] = S(r, "IncludeSSI"); else old.Remove("IncludeSSI"); }
         foreach (var (t, x) in rows.Concat(rowsWas)) handled(t, x);
         var what = $"LinFreqHist load case {name}";
         if (old is null) { handled(definitions, r); own(name); }
         List<Dictionary<string, string>> Rows(string table) => rows.Where(x => x.Table.Equals(SdbEdits.FrequencyHistory + table, StringComparison.OrdinalIgnoreCase)).Select(x => x.Row).ToList();
-        List<Dictionary<string, string>> general = Rows("1 - GENERAL"), loads = Rows("2 - LOAD ASSIGNMENTS"), damping = Rows("3 - CONSTANT DAMPING"), integration = Rows("5 - INTEGRATION PARAMETERS");
-        if (rows.Count != general.Count + loads.Count + damping.Count + integration.Count || general.Count > 1 || damping.Count > 1 || integration.Count > 1)
-        { no($"{what}: {string.Join(", ", rows.Select(x => x.Table).Distinct())} (its general, load, constant damping and integration rows are in SAP2000's save)"); return; }
+        List<Dictionary<string, string>> general = Rows("1 - GENERAL"), loads = Rows("2 - LOAD ASSIGNMENTS"), damping = Rows("3 - CONSTANT DAMPING"), integration = Rows("5 - INTEGRATION PARAMETERS"), byFrequency = Rows("4 - INTERPOLATED DAMPING"),
+            control = Rows("6 - SSI CONTROL PARAMETERS"), waves = Rows("7 - SSI WAVE FIELD PARAMETERS"), ratios = Rows("8 - SSI WAVE COMPOSITION RATIOS"), response = Rows("9 - SSI RESPONSE INTERPOLATION");
+        if (rows.Count != general.Count + loads.Count + damping.Count + integration.Count + byFrequency.Count + control.Count + waves.Count + ratios.Count + response.Count || control.Count > 1 || waves.Count > 1 || general.Count > 1 || damping.Count > 1 || integration.Count > 1)
+        { no($"{what}: {string.Join(", ", rows.Select(x => x.Table).Distinct())} (its rows are not as SAP2000's save has them)"); return; }
         Dictionary<string, string> First(List<Dictionary<string, string>> x) => x.FirstOrDefault() ?? new(StringComparer.OrdinalIgnoreCase);
         var (g, d, i) = (First(general), First(damping), First(integration));
         string? odd = null;
@@ -362,9 +364,11 @@ public static partial class SdbSave
         Only(i, "SubSteps", "PadFact", "TimeStepAdj");
         foreach (var l in loads) Only(l, "LoadType", "LoadName", "Function", "LoadSF", "TransAccSF", "RotAccSF", "TimeFactor", "ArrivalTime", "CoordSys", "Angle");
         if (S(g, "HistoryType").ToUpperInvariant() is not ("" or "TRANSIENT" or "PERIODIC")) odd ??= $"HistoryType {S(g, "HistoryType")}";
-        if (S(g, "DampingType").ToUpperInvariant() is not ("" or "CONSTANT")) odd ??= $"DampingType {S(g, "DampingType")}";
-        if (S(i, "TimeStepAdj").ToUpperInvariant() is not ("" or "NONE")) odd ??= $"TimeStepAdj {S(i, "TimeStepAdj")}";
-        if (S(r, "IncludeSSI").Equals("Yes", StringComparison.OrdinalIgnoreCase)) odd ??= "soil-structure interaction";
+        // SAP2000 takes None, Increase and Decrease and no other word (CK3-adjust, 2026-12-31).
+        var adjust = S(i, "TimeStepAdj").Length == 0 ? 0 : Array.FindIndex(SdbEdits.TimeStepAdjustments, x => x.Equals(S(i, "TimeStepAdj"), StringComparison.OrdinalIgnoreCase));
+        if (adjust < 0) odd ??= $"TimeStepAdj {S(i, "TimeStepAdj")}";
+        var hysteretic = Hysteretic(g, d, byFrequency, ref odd);
+        var soil = S(r, "IncludeSSI").Length > 0 ? Yes(r, "IncludeSSI") ? SoilOf(control, waves, ratios, response, ref odd) : null : control.Count > 0 ? SoilOf(control, waves, ratios, response, ref odd) : null;
         bool Accel(Dictionary<string, string> l) => S(l, "LoadType").StartsWith("Acc", StringComparison.OrdinalIgnoreCase);
         if (loads.Find(l => Accel(l) ? !SdbEdits.AccelWays.Contains(S(l, "LoadName").ToUpperInvariant().Replace("ACCEL ", "")) : !S(l, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase)) is { } strange) odd ??= $"the load {Row(strange)}";
         if (loads.Count == 0) odd ??= "no load";
@@ -372,13 +376,91 @@ public static partial class SdbSave
         double Or(Dictionary<string, string> x, string key, double none) => S(x, key).Length > 0 ? D(x, key) : none;
         // What a row leaves out is what SAP2000's records keep there with no such case: no mass part, 0.05, one sub-step, padding 2.
         var settings = new SdbEdits.FrequencyHistorySettings(S(g, "HistoryType").Equals("Periodic", StringComparison.OrdinalIgnoreCase), (int)Or(g, "OutSteps", 100), Or(g, "StepSize", 0.1),
-            Or(d, "MassCoeff", 0), Or(d, "StiffCoeff", 0.05), (int)Or(i, "SubSteps", 1), Or(i, "PadFact", 2));
+            hysteretic, (int)Or(i, "SubSteps", 1), Or(i, "PadFact", 2), adjust, soil);
         var list = loads.Select(l => LoadOf(l, Accel(l))).ToList();
-        step($"{(old is null ? "add " : "")}{what}: {settings.Steps} steps of {N(settings.StepSize)}, damping {N(settings.Mass)} and {N(settings.Stiffness)}, {settings.SubSteps} sub-steps, padding {N(settings.PadFactor)}, {string.Join(", ", list.Select(l => $"{N(l.Factor)} {l.Name} {l.Function}"))}", e =>
+        step($"{(old is null ? "add " : "")}{what}: {settings.Steps} steps of {N(settings.StepSize)}, damping {Said(hysteretic)}, {settings.SubSteps} sub-steps, padding {N(settings.PadFactor)}{(adjust > 0 ? ", time step " + SdbEdits.TimeStepAdjustments[adjust].ToLowerInvariant() : "")}{(soil is null ? "" : $", on soil profile {soil.Profile}")}, {string.Join(", ", list.Select(l => $"{N(l.Factor)} {l.Name} {l.Function}"))}", e =>
         {
-            if (old is null) e.AddFrequencyHistory(name, settings, list); else e.SetFrequencyHistory(name, settings, list);
+            if (old is null) e.AddFrequencyHistory(name, settings, list, S(r, "ModalCase")); else e.SetFrequencyHistory(name, settings, list);
             if (old is null && S(r, "RunCase").Equals("No", StringComparison.OrdinalIgnoreCase)) e.SetField(definitions, e.FindRow(definitions, "Case", name), "RunCase", "No");
         });
+    }
+
+    static string Said(SdbEdits.HystereticDamping d) => d.ByFrequency.Count > 0 ? $"at {d.ByFrequency.Count} frequencies" : $"{N(d.Mass)} and {N(d.Stiffness)}";
+
+    /// <summary>A case's hysteretic damping from its rows, constant or by frequency (CK3-damping, 2026-12-31).</summary>
+    static SdbEdits.HystereticDamping Hysteretic(Dictionary<string, string> general, Dictionary<string, string> constant, List<Dictionary<string, string>> byFrequency, ref string? odd)
+    {
+        var word = S(general, "DampingType").ToUpperInvariant();
+        if (word is not ("" or "CONSTANT" or "INTERPOLATED")) odd ??= $"DampingType {S(general, "DampingType")}";
+        if (word == "INTERPOLATED" && byFrequency.Count == 0) odd ??= "interpolated damping and no frequency";
+        // SAP2000 shows the units in the first row only.
+        var units = byFrequency.Select(x => S(x, "FreqUnits")).FirstOrDefault(x => x.Length > 0) ?? "Hz";
+        if (units.ToUpperInvariant() is not ("HZ" or "RPM")) odd ??= $"FreqUnits {units}";
+        if (byFrequency.FirstOrDefault(x => new[] { "Frequency", "MassCoeff", "StiffCoeff" }.Any(k => S(x, k).Length == 0)) is { } part) odd ??= $"the damping row {Row(part)}";
+        double Or(string key, double none) => S(constant, key).Length > 0 ? D(constant, key) : none;
+        return odd is not null || word == "CONSTANT" || byFrequency.Count == 0 ? SdbEdits.HystereticDamping.Constant(Or("MassCoeff", 0), Or("StiffCoeff", 0.05))
+            : new(0, 0.05, [.. byFrequency.Select(x => new SdbEdits.DampingAt(D(x, "Frequency"), D(x, "MassCoeff"), D(x, "StiffCoeff"))).OrderBy(x => x.Frequency)], units.Equals("RPM", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>A history's soil-structure interaction from SAP2000's tables 6 to 9 (CK3-soil, 2026-12-31). What a row leaves out is what SAP2000's records have there.</summary>
+    static SdbEdits.SoilInteraction? SoilOf(List<Dictionary<string, string>> control, List<Dictionary<string, string>> waves, List<Dictionary<string, string>> ratios, List<Dictionary<string, string>> response, ref string? odd)
+    {
+        Dictionary<string, string> none = new(StringComparer.OrdinalIgnoreCase);
+        var (c, w) = (control.FirstOrDefault() ?? none, waves.FirstOrDefault() ?? none);
+        double Or(Dictionary<string, string> x, string key, double other) => S(x, key).Length > 0 ? D(x, key) : other;
+        if (S(c, "SoilProfile").Length == 0) { odd ??= "soil-structure interaction and no soil profile"; return null; }
+        var type = S(w, "WaveType") switch { "" => 1, var t when t.Equals(SdbEdits.WavesRSP, StringComparison.OrdinalIgnoreCase) => 1, var t when t.Equals(SdbEdits.WavesSHL, StringComparison.OrdinalIgnoreCase) => 2, _ => 0 };
+        if (type == 0) { odd ??= $"WaveType {S(w, "WaveType")}"; return null; }
+        // The waves of the other type stay as SAP2000 has them in every case: included, at 0 degrees, their share 1.
+        bool In(int of, string key) => of != type || S(w, key).Length == 0 || Yes(w, key);
+        bool r = In(1, "IncludeR"), sv = In(1, "IncludeSV"), p = In(1, "IncludeP"), sh = In(2, "IncludeSH"), l = In(2, "IncludeL");
+        if (type == 1 ? !(r || sv || p) : !(sh || l)) { odd ??= "no wave included"; return null; }
+        double Share(Dictionary<string, string> x, int of, bool on, string key, int among) => of != type ? 1 : !on ? 0 : Or(x, key, 1.0 / among);
+        int first = new[] { r, sv, p }.Count(x => x), second = new[] { sh, l }.Count(x => x);
+        var list = (ratios.Count > 0 ? ratios : [none]).Select(x => new SdbEdits.WaveRatio(Or(x, "Frequency", 0), Share(x, 1, r, "RWaveRatio", first), Share(x, 1, sv, "SVWaveRatio", first), Share(x, 1, p, "PWaveRatio", first), Share(x, 2, sh, "SHWaveRatio", second), Share(x, 2, l, "LWaveRatio", second)))
+            .OrderBy(x => x.Frequency).ToList();
+        var radius = S(c, "RadiusType").ToUpperInvariant();
+        if (radius is not ("" or "AUTO" or "USER")) odd ??= $"RadiusType {S(c, "RadiusType")}";
+        var usual = SdbEdits.ResponseFrequencies.Default;
+        var a = response.FirstOrDefault() ?? none;
+        List<double> Values(string key) => response.Where(x => S(x, key).Length > 0).Select(x => D(x, key)).ToList();
+        var (deviations, specified) = (Values("Deviation"), Values("SpecFreq"));
+        var answer = new SdbEdits.ResponseFrequencies(Yes(a, "IsFreqReInt"), S(a, "IsMaxFreq").Length == 0 || Yes(a, "IsMaxFreq"), Or(a, "MaxFreq", usual.Max), S(a, "ModalCase") is { Length: > 0 } modal ? modal : null, Yes(a, "IsUnifInc"), Or(a, "FirstFreq", usual.First), Or(a, "LastFreq", usual.Last), (int)Or(a, "NumFreqInc", usual.Steps),
+            Yes(a, "IsModalFreq"), Yes(a, "IsDeviation"), deviations, Yes(a, "IsSpecFreq"), specified);
+        return new(S(c, "SoilProfile"), Or(c, "TopSoilElev", 0), Or(c, "X", 0), Or(c, "Y", 0), S(c, "ZLayer"), radius == "USER" ? Or(c, "UserRadius", 1) : null, (int)Or(c, "NumLayersHS", 5), type, Or(w, "AngleProp", 0),
+            r, sv, p, sh, l, Or(w, "IncAngleSV", 0), Or(w, "IncAngleP", 0), Or(w, "IncAngleSH", 0), list, answer);
+    }
+
+    /// <summary>Define > Soil Profiles: new and changed ones (CK3-profiles, 2026-12-31). Returns the names of those deleted.</summary>
+    static List<string> SoilProfiles(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, Action<string, Dictionary<string, string>> handled, Action<string> own, Action<string, Action<SdbEdits>> step, Action<string> no)
+    {
+        const string table = "SOIL PROFILE DEFINITIONS";
+        List<IGrouping<string, Dictionary<string, string>>> Of(Dictionary<string, List<Dictionary<string, string>>> t) => [.. (t.GetValueOrDefault(table) ?? []).GroupBy(x => S(x, "SoilProName"))];
+        static string All(IEnumerable<Dictionary<string, string>> x) => string.Join("\n", x.Select(y => Row(y) + S(y, "Notes")));
+        var (had, has) = (Of(was), Of(now));
+        foreach (var x in had.Concat(has).SelectMany(g => g)) handled(table, x);
+        foreach (var g in has)
+        {
+            if (had.Find(h => h.Key == g.Key) is { } old && All(old) == All(g)) continue;
+            string Any(string key) => g.Select(x => S(x, key)).FirstOrDefault(x => x.Length > 0) ?? "";
+            var half = Any("IsHalfSpace").Equals("Yes", StringComparison.OrdinalIgnoreCase);
+            if (g.Key.Length == 0 || g.Any(x => S(x, "Material").Length == 0 || S(x, "Thickness").Length == 0) || half && Any("HSMaterial").Length == 0) { no($"soil profile {g.Key}: each layer has a name, a material and a thickness, and a half space its material"); continue; }
+            List<SdbEdits.SoilLayer> layers = [];
+            foreach (var x in g)
+            {
+                var colour = S(x, "Color");
+                var code = colour.Length == 0 ? 255 : SdbModel.Colors.FirstOrDefault(kv => kv.Value.Equals(colour, StringComparison.OrdinalIgnoreCase)) is { Value: not null } kv ? kv.Key : long.TryParse(colour, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : -1;
+                if (code < 0) { no($"soil profile {g.Key} with the colour {colour}"); break; }
+                layers.Add(new(S(x, "LayerName") is { Length: > 0 } layer ? layer : $"Layer{layers.Count + 1}", S(x, "Material"), D(x, "Thickness"), code));
+            }
+            if (layers.Count != g.Count()) continue;
+            own(g.Key);
+            var made = new SdbEdits.SoilProfile(g.Key, layers, half, half ? Any("HSMaterial") : null, Any("Notes"));
+            step($"{(had.Exists(h => h.Key == g.Key) ? "set" : "add")} soil profile {g.Key}: {layers.Count} layers{(half ? " on a half space of " + made.HalfSpaceMaterial : "")}", e => e.SetSoilProfile(made));
+        }
+        List<string> gone = [.. had.Select(h => h.Key).Where(h => !has.Exists(x => x.Key == h))];
+        gone.ForEach(own);
+        return gone;
     }
 
     /// <summary>A steady state or power spectral density case that is new or not as the file has it (S08, V5, W7).</summary>
@@ -404,9 +486,9 @@ public static partial class SdbSave
         }
         var prefix = $"CASE - {(steady ? "STEADY STATE" : "POWER SPECTRAL DENSITY")} ";
         List<Dictionary<string, string>> Rows(string table) => rows.Where(x => x.Table.Equals(prefix + table, StringComparison.OrdinalIgnoreCase)).Select(x => x.Row).ToList();
-        List<Dictionary<string, string>> general = Rows("1 - GENERAL"), loads = Rows("2 - LOAD ASSIGNMENTS"), damping = Rows("6 - CONSTANT DAMPING"), more = Rows("3 - ADDED FREQUENCIES GENERAL"), deviations = Rows("4 - ADDED FREQUENCY DEVIATIONS"), specified = Rows("5 - ADDED SPECIFIED FREQUENCIES");
-        if (rows.Count != general.Count + loads.Count + damping.Count + more.Count + deviations.Count + specified.Count || more.Count > 1 || general.Count > 1 || damping.Count > 1)
-        { no($"{what}: {string.Join(", ", rows.Select(x => x.Table).Distinct())} (frequencies by first, last and number, constant damping and loads are in SAP2000's saves)"); return; }
+        List<Dictionary<string, string>> general = Rows("1 - GENERAL"), loads = Rows("2 - LOAD ASSIGNMENTS"), damping = Rows("6 - CONSTANT DAMPING"), byFrequency = Rows("7 - INTERPOLATED DAMPING"), more = Rows("3 - ADDED FREQUENCIES GENERAL"), deviations = Rows("4 - ADDED FREQUENCY DEVIATIONS"), specified = Rows("5 - ADDED SPECIFIED FREQUENCIES");
+        if (rows.Count != general.Count + loads.Count + damping.Count + byFrequency.Count + more.Count + deviations.Count + specified.Count || more.Count > 1 || general.Count > 1 || damping.Count > 1)
+        { no($"{what}: {string.Join(", ", rows.Select(x => x.Table).Distinct())} (frequencies by first, last and number, damping and loads are in SAP2000's saves)"); return; }
         var g = general.FirstOrDefault() ?? new(StringComparer.OrdinalIgnoreCase);
         var d = damping.FirstOrDefault() ?? new(StringComparer.OrdinalIgnoreCase);
         string? odd = null;
@@ -416,7 +498,7 @@ public static partial class SdbSave
         foreach (var l in loads) Only(l, "LoadType", "LoadName", "Function", "LoadSF", "TransAccSF", "PhaseAngle", "CoordSys", "Angle");
         var modes = S(g, "SolType").Equals("Modal", StringComparison.OrdinalIgnoreCase);
         if (!modes && S(g, "SolType").ToUpperInvariant() is not ("" or "DIRECT")) odd ??= $"SolType {S(g, "SolType")}";
-        if (S(g, "DampingType").ToUpperInvariant() is not ("" or "CONSTANT")) odd ??= $"DampingType {S(g, "DampingType")}";
+        var hysteretic = Hysteretic(g, d, byFrequency, ref odd);
         if (loads.Find(l => S(l, "CoordSys").ToUpperInvariant() is not ("" or "GLOBAL")) is { } system) odd ??= $"a load in {S(system, "CoordSys")}";
         bool Accel(Dictionary<string, string> l) => S(l, "LoadType").StartsWith("Acc", StringComparison.OrdinalIgnoreCase);
         static string Way(string s) => s.ToUpperInvariant().Replace("ACCEL ", "");
@@ -425,7 +507,7 @@ public static partial class SdbSave
         double Or(Dictionary<string, string> x, string key, double none) => S(x, key).Length > 0 ? D(x, key) : none;
         var list = loads.Select(l => new SdbEdits.PhasedLoad(Accel(l), Accel(l) ? Way(S(l, "LoadName")) : S(l, "LoadName"), S(l, "Function"), Accel(l) ? Or(l, "TransAccSF", Or(l, "LoadSF", 1)) : Or(l, "LoadSF", 1), Or(l, "PhaseAngle", 0), Or(l, "Angle", 0))).ToList();
         // SAP2000's own defaults, S08: 0 to 1 in one step, damping 0 and 0.05.
-        double first = Or(g, "FirstFreq", 0), last = Or(g, "LastFreq", 1), mass = Or(d, "MassCoeff", 0), stiffness = Or(d, "StiffCoeff", 0.05);
+        double first = Or(g, "FirstFreq", 0), last = Or(g, "LastFreq", 1);
         var steps = (int)Or(g, "NumFreqInc", 1);
         var modal = S(r, "ModalCase");
         var adds = more.FirstOrDefault() ?? new(StringComparer.OrdinalIgnoreCase);
@@ -436,7 +518,7 @@ public static partial class SdbSave
         step($"{(old is null ? "add " : "")}{what}: {N(first)} to {N(last)} in {steps}, {(modes ? "by modes of " + modal : "directly")}, {list.Count} loads", e =>
         {
             if (old is null) e.AddFrequencyCase(name, steady ? 11 : 12);
-            e.SetFrequencyCase(name, modes, modal, first, last, steps, mass, stiffness, list);
+            e.SetFrequencyCase(name, modes, modal, first, last, steps, hysteretic, list);
             if (addedWas) e.SetAddedFrequencies(name, added);
             if (old is null && S(r, "RunCase").Equals("No", StringComparison.OrdinalIgnoreCase)) e.SetField(definitions, e.FindRow(definitions, "Case", name), "RunCase", "No");
         });
