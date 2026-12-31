@@ -16272,6 +16272,7 @@ async function etlAct(a) {
   if (a === "tCopy") { etlClip = tends[0]; return hmSay(`Copied the vertical profile of tendon ${etlClip}. Select others and Paste Vertical Profile.`); }
   if (a === "tPaste") return eteApply(null, "lay_out_slab", {what: "paste_profile", tendons: tends, from: etlClip}, false, etlDone);
   if (a === "sWidths") return etlWidths(strips);
+  if (a === "tStrips" && program === "etabs") return etlQuick(strips);
   if (a[0] === "t") return etlTendons(a === "tStrips" ? {strips} : a === "tLines" ? {support_lines: lines} : {beams: hmSelected("f")});
   return etlGrid(a);
 }
@@ -16302,6 +16303,26 @@ function etlWidths(strips) {
     [["OK", x => { go(x); return false; }], ["Cancel"]], {width: 340});
   const go = x => { const w = [0, 1, 2, 3].map(i => fnum(x, "#ew" + i)), auto = q(x, "[name=ewW]:checked").value === "a"; if (!auto && w.some(v => !(v >= 0))) return formError(x, "Each width is a number, 0 or more.");
     return eteApply(x, "lay_out_slab", {what: "strip_widths", strips, ...(auto ? {} : {widths: w})}, true, etlDone); };
+  return d;
+}
+// Add Tendons Using Selected Strips: ETABS 23.2's own Quick Tendon Layout form (pictures Q1-*, 2026-12-31), its boxes, lists and starting values.
+async function etlQuick(strips) {
+  const xd = (await hmRun("extra_definitions", {}, true)).result; if (!xd) return;
+  if (!(xd.tendon_sections || []).length) return hmSay("Define a tendon section first (Define > Section Properties > Tendon Sections).", true);
+  const h = hmU(), us = h.l === "in" || h.l === "ft", [ul, kl] = us ? ["in", 1 / 0.0254] : ["mm", 1000], [up, kp] = us ? ["ksi", 1 / 6894.757] : ["MPa", 0.001], f = v => String(+v.toFixed(4)), size = {Banded: f(1.524 * kl), Distributed: f(0.9144 * kl)};
+  const r = (t, x, a) => `<span>${t}</span>${x}<span>${a || ""}</span>`, i = (id, v) => `<input id="${id}" value="${v}">`, g = 'class="g2" style="grid-template-columns:auto 100px 34px;align-items:center;gap:6px 8px"';
+  const d = dialog("Quick Tendon Layout", `<fieldset style="padding-bottom:26px"><legend>Using Selected Design Strips</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:28px"><div>
+      <div ${g}>${r("Layout Type", `<select id="tqH">${opts(["Distributed", "Banded"], "Banded")}</select>`)}<span id="tqW">Band Width</span>${i("tqB", size.Banded)}<span>${ul}</span>${r("Tendon Property", `<select id="tqS">${opts(xd.tendon_sections.map(t => t.name))}</select>`)}${r("Vertical Profile", `<select id="tqP">${opts(["Parabola", "Reverse Parabola"])}</select>`)}</div>
+      <svg id="tqD" viewBox="0 0 110 40" width="110" height="40" style="display:block;margin:6px auto 0;border:1px solid currentColor"></svg></div>
+    <div><div>Precompression Level</div><div ${g} data-in>${r("Maximum", i("tqX", f(1900 * kp)), up)}${r("Minimum", i("tqN", f(860 * kp)), up)}</div><div style="margin-top:10px">Self Load Balancing Ratio</div><div ${g} data-in>${r("Maximum", i("tqR", 0.8))}${r("Minimum", i("tqQ", 0.6))}</div></div></div></fieldset>`,
+    [["OK", x => { go(x, true); return false; }], ["Close"], ["Apply", x => { go(x, false); return false; }, true]], {width: 600});
+  let was = "Banded";
+  const draw = () => { const rev = q(d, "#tqP").value !== "Parabola"; q(d, "#tqD").innerHTML = `<path d="${rev ? "M6 8 C18 8 20 12 28 18 C38 27 46 28 55 28 C64 28 72 27 82 18 C90 12 92 8 104 8" : "M6 8 L20 8 C34 24 46 28 55 28 C64 28 76 24 90 8 L104 8"}" fill="none" stroke="currentColor"/><path d="M6 4V36M104 4V36" stroke="currentColor" stroke-dasharray="3 2"/><path d="M55 24V33" stroke="currentColor"/>`; };
+  q(d, "#tqP").onchange = draw; draw();
+  q(d, "#tqH").onchange = () => { size[was] = q(d, "#tqB").value; was = q(d, "#tqH").value; q(d, "#tqW").textContent = was === "Banded" ? "Band Width" : "Tendon Spacing"; q(d, "#tqB").value = size[was]; };
+  const go = (x, close) => { const n = k => fnum(x, "#tq" + k), b = n("B"); if (![b, n("X"), n("R")].every(v => v > 0) || !(n("N") >= 0 && n("N") <= n("X") && n("Q") >= 0 && n("Q") <= n("R"))) return formError(x, "Give a number more than zero in every box, each minimum no more than its maximum.");
+    const len = etlUnit(b / kl * 1000), P = v => v / kp / ({kn: 1, n: 0.001, kip: 4.4482216, lb: 0.0044482216, tonf: 9.80665, kgf: 0.00980665}[String(hmUnits().force || "kN").toLowerCase()] || 1) / etlUnit(1000) ** 2;
+    return eteApply(x, "lay_out_slab", {what: "tendons", strips, quick: was, [was === "Banded" ? "band" : "spacing"]: len, section: q(x, "#tqS").value, profile: q(x, "#tqP").value, max_precompression: P(n("X")), min_precompression: P(n("N")), max_balance: n("R"), min_balance: n("Q")}, close, etlDone); };
   return d;
 }
 async function etlTendons(from) {

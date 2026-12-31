@@ -91,6 +91,37 @@ static class SlabLayoutTests
             Check(Ok(e, "lay_out_slab", """{"what":"default_spans","tendons":["T2"],"top":0.05,"bottom":0.05}""")["spans"]!.AsArray().Count == 3, "the form's Reset asks for the spans");
         });
 
+        yield return ("slab layout: ETABS's Quick Tendon Layout along strips: five tendons a band, two strands, jacked at the end (its save QT1-banded, 2026-12-31)", () =>
+        {
+            void Laid(IReadOnlyList<SlabDefs.Tendon> t, double line, double mm, double force)
+            {
+                Check(t.Count == 5 && string.Join(" ", t.Select(x => Num((x.Plan[0][1] - line) * mm))) is "0 304.8 609.6 -304.8 -609.6", "places: " + string.Join(" ", t.Select(x => Num((x.Plan[0][1] - line) * mm))));
+                foreach (var x in t)
+                    Check(x.Strands == 2 && !x.Bonded && x.Jack is { End: "J" } j && Num(j.Stress * force) == "1488" && x.Loss is { Method: "Fixed" } l && Num(l.Stressing * force) == "186" && Num(l.LongTerm * force) == "93"
+                        && x.Spans.Count == 1 && x.Spans[0].Type == "Linear" && Num(x.Spans[0].A) == "0.1" && Num((x.Datum - x.Spans[0].ZL) * mm) == "100" && Num((x.Datum - x.Spans[0].ZR) * mm) == "100", $"{x.Name}: {x.Strands} strands, {x.Jack}, {x.Loss}, {string.Join(" ", x.Spans)}");
+            }
+            const string Asked = "\"what\":\"tendons\",\"quick\":\"Banded\",\"band\":1.524,\"section\":\"T1\",\"profile\":\"Parabola\",\"max_precompression\":1900,\"min_precompression\":860,\"max_balance\":0.8,\"min_balance\":0.6";
+            var e = Slab();
+            Ok(e, "define_tendon_section", """{"name":"T1","material":"Strand","strand_area":0.00009870948}""");
+            Ok(e, "lay_out_slab", """{"what":"strips","story":"Story1","direction":"X","layer":"A","width":3}""");
+            Ok(e, "lay_out_slab", "{" + Asked + ",\"strips\":[\"CSA1\"]}");
+            Laid(SlabDefs.Tendons(e.Model), 0, 1000, 0.001);
+            // over a column strip that crosses, the tendon is high, with the picked profile between two of them
+            Ok(e, "lay_out_slab", """{"what":"strips","story":"Story1","direction":"Y","layer":"B"}""");
+            Ok(e, "lay_out_slab", "{" + Asked + ",\"strips\":[\"CSA2\"]}");
+            var over = SlabDefs.Tendons(e.Model)[5];
+            Check(string.Join(" ", over.Spans.Select(s => $"{s.Type} {Num(s.Length)}")) == "Parabola 6 Parabola 6 Parabola 8" && Num((over.Datum - over.Spans[0].ZR) * 1000) == "25.4", string.Join(" ", over.Spans));
+            Check(No(e, "lay_out_slab", "{" + Asked.Replace("860", "2000") + ",\"strips\":[\"CSA2\"]}").Contains("minimum"), "a minimum over its maximum");
+            // ETABS's own model, its tendons taken off and laid again (CPM_QUICK_TENDONS = QT1-banded.e2k)
+            if (Environment.GetEnvironmentVariable("CPM_QUICK_TENDONS") is not { Length: > 0 } own) return;
+            var m = CsiProMax.E2k.E2kReader.Read(string.Join("\n", File.ReadLines(own).Where(l => !l.TrimStart().StartsWith("TENDON ") && !System.Text.RegularExpressions.Regex.IsMatch(l, "^\\s*TENDON(HL|VP|ASSIGN|LOAD) "))));
+            HandModel.Reset(); e = new OfflineEtabs(m);
+            Check(SlabDefs.Tendons(e.Model).Count == 0, "taken off");
+            Ok(e, "lay_out_slab", "{" + Asked.Replace("1.524", "1524").Replace("1900", "1.9").Replace("860", "0.86").Replace("T1", "Tendon1") + ",\"strips\":[\"CSA1\",\"MSA1\",\"CSA2\"]}");
+            var all = SlabDefs.Tendons(e.Model);
+            for (var k = 0; k < 3; k++) Laid([.. all.Skip(5 * k).Take(5)], 3000 * k, 1, 1);
+        });
+
         yield return ("trim and extend: only the end picked goes, to the nearest of several beams and floor edges; strips and tendons at both ends", () =>
         {
             var e = new OfflineEtabs(); HandModel.Reset();
