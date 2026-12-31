@@ -192,6 +192,7 @@ public static class EdbSafeValues
             else if (r.Table == PointTable) foreach (var (k, v) in r.Values) held.TryAdd(k, v); // its line said the soil profile
         }
         EdbSoil.Take(m, file);
+        EdbWorkPlanes.Take(m, file);
     }
 
     /// <summary>

@@ -460,7 +460,7 @@ static class EditCarryTests
         ["safe replace_floors"] = "an object whose joints move or turn gets a new name in the file (e.g. C1_Story1~1); its geometry goes across",
         ["safe reverse_objects"] = "an object whose joints move or turn gets a new name in the file (e.g. C1_Story1~1); its geometry goes across",
         ["safe set_lateral_load"] = "the code's story forces go across as joint loads (the Engine works them out); the code's own form stays in the .cpme",
-        ["etabs define_work_plane"] = "a work plane is the Engine's own drawing aid (no program file has one); it stays in the .cpme",
+        ["etabs define_work_plane"] = "a work plane goes into the .EDB (EdbWorkPlanes); the .e2k has no word for one",
         ["sap2000 define_work_plane"] = "a work plane is the Engine's own drawing aid (no program file has one); it stays in the .cpme",
         ["safe new_model"] = "a new model made for SAFE: a frame section's kind (beam or column) is read back from how it is used, the Engine's choice of SAFE story is its own, and the SAP2000 tables the file is read through (and their materials) show in the read-back view",
         ["sap2000 new_model"] = "a new model made for SAP2000: SAP2000 has no drop panels or decks and takes a concrete tee as a General section (SAP2000 refused Shape=\"Concrete Tee\", 0.4.54 field run)",

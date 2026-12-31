@@ -371,7 +371,8 @@ Section@8: o:Steel o:SteelJoist o:Concrete W2001(L(o:ConcreteOverwrite) L(o:Conc
 # Performance checks (PERF1, ETABS 23.2, 2026-12-23): their list stands just before the developed elevations. The first and the last b of a check are 1 in both.
 PerformanceCheckNew@5: b s:Name s:Guid i:Group i:SetCount L(o):Sets i:Method d:Multiplier b:FrameHinges b b b b:Links b b
 PerformanceCheckDemandSet@1: s:Name i:CaseCount L(i):Cases L(i):Steps i:Method
-Section@9: i:WindowCount L(o) x3 L(o):PerformanceChecks L(o:DevelopedElevation) (s:TypeGuid i i s:Name i i i s:Guid b i i i b i b)*6 L(g) L(g):Reports b   # the reports a model first made in ETABS 2016 keeps (Example01 saved by 23.2); the first list is empty in every sample
+Section@9: i:WindowCount L(o) x3 L(o):PerformanceChecks L(o:DevelopedElevation) (s:TypeGuid i i s:Name i i i s:Guid b i i i b i b)*6 L(g) L(g):Reports L(o:WORKINGPLANE):WorkingPlanes   # the working planes last (W0 to W3, 2026-12-31); the reports a model first made in ETABS 2016 keeps (Example01 saved by 23.2); the first list is empty in every sample
+WORKINGPLANE@1: s:Guid s:Name b L(d):X L(d):Y L(d):Z
 G_9E2E7529_254B_420F_A4A4_9B596B08BB1B@16: i s:Guid b i s:Name b b b b g:Contents x222 L(s)*6   # a report definition (Example01, first made in ETABS 2016, saved by 23.2)
 G_1BC5AD1F_F1DF_4308_AE81_F1EC238E4F21@1: i s:Guid s:Name i g:Contents i   # a report the user made
 G_1896236C_06D1_4544_9578_BAE198EB6404@3: i s:Guid i b*4 i L(s) L(s) L(s) i b b i i i i i L(i b*4)   # a report's contents; x222 not split yet; three samples, one with no items in the list before it (OW05, 2026-12-23), which gave each item its 8 bytes
