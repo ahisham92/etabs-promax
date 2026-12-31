@@ -25,6 +25,26 @@ static class SapDisplayMenuTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        // The pictures of 2026-12-31 (sap2000/1231-*, etabs-1231): forms that had none before.
+        yield return ("sap display: Information of links, cables and solids, Lateral Bracing, Pushover sets, Named Sets and Foundation Assemblies as pictured on 2026-12-31", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            InOrder(Fn(html, "async function sapOtherInfo("), "Information", "Object Model - Link Information", "\"Link Connected To\"", "\"Link Property\"", "\"Property Modifier\"", "\"Link Type\"",
+                "Object Model - Line Information", "\"Cable Property\"", "\"Insertion Point\"", "\"Min. Number Stations\"", "\"Line Mass\"", "Object Model - Solid Information", "\"Volume\"", "\"Solid Property\"", "\"Surface Springs\"", "\"Automatic Solid Mesh\"", "\"Auto Edge Constraint\"");
+            InOrder(Fn(html, "async function dmBracing("), "Lateral Bracing", "\"Point Braces\"", "Define Uniform Braces", "Relative Distance from End-I", "Absolute Distance from End-I");
+            InOrder(html[html.IndexOf("const sapPoKinds", StringComparison.Ordinal)..], "Pushover Parameter Sets", "\"Force vs Displacement...\"", "\"ATC 40 Capacity Spectrum...\"", "\"FEMA 356 Coefficient Method...\"", "\"FEMA 440 Equivalent Linearization...\"", "\"ASCE 41-13 NSP...\"");
+            InOrder(html[html.IndexOf("const sapNamedSets", StringComparison.Ordinal)..], "Named Sets", "\"Tables...\"", "\"Virtual Work...\"", "\"Pushover Named Sets...\"", "\"Joint TH Response Spectra...\"", "\"Plot Function Traces...\"");
+            InOrder(Fn(html, "async function sapFoundAssemblies("), "Foundation Assemblies", "Foundation Assembly Operations", "Modify/Show...", "Update", "Unlink", "Delete", "Select Objects");
+            // Each table a pushover form writes is one the Engine keeps, field for field.
+            foreach (var t in new[] { "ATC40", "FEMA356", "ASCE 41-13 NSP", "FEMA440 Equivalent Linearization", "Force Displacement", "Axis Data", "FEMA440 Soil Structure Interaction" })
+                Check(CsiProMax.Model.DefineTables.Tables.ContainsKey("Pushover Parameters - " + t), "no table for Pushover Parameters - " + t);
+        });
+        yield return ("sap display: ETABS's Drawing Sheet Setup has each type's sizes, and what a pictured size sets (2026-12-31)", () => // ETABS itself
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            InOrder(html[html.IndexOf("const etlSheetA =", StringComparison.Ordinal)..], "sheet sizes", "[0.5, 2, 0.08, 0.03, 0.005, 1, 1]", "[0.75, 2.5, 0.1, 0.05, 0.006, 1.2, 1]", "\"Letter\", 11, 8.5", "\"Folio\"", "\"Legal\"", "\"Tabloid\"", "\"A4\"", "\"A0\"",
+                "[\"C\", 22, 17, [0.75, 3, 0.11, 0.06, 0.008, 1.5, 1.2]]", "[\"D\", 34, 22, [1, 4, 0.15, 0.08, 0.01, 2, 1.5]]", "\"E1\"", "\"Right\", \"Right Small\", \"Bottom\"");
+        });
         yield return ("sap display: the Display menu and Show Object Load Assigns submenu are SAP2000 26.3's item for item", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
