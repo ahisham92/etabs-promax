@@ -1491,6 +1491,8 @@ foreach (var (name, body) in ArchPlanTests.All()) Test(name, body);
 // The Engine's crash safety: the watch, the copy from another thread, the reports in plain words (Ahmed 2026-12-31).
 foreach (var (name, body) in CrashSafetyTests.All()) Test(name, body);
 foreach (var (name, body) in EditSpeedTests.All()) Test(name, body);
+foreach (var (name, body) in ViewLookTests.All()) Test(name, body);
+foreach (var (name, body) in StartPageTests.All()) Test(name, body);
 foreach (var (name, body) in SafeUndoTests.All()) Test(name, body);
 foreach (var (name, body) in SafeRealFileTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20EdgeReleaseTests.All()) Test(name, body);

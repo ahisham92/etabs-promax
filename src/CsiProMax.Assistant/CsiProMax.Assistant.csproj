@@ -37,6 +37,12 @@
     <EmbeddedResource Include="../../assets/logo/csi-promax-64.png" LogicalName="CsiProMax.logo-64.png" />
     <EmbeddedResource Include="../../assets/logo/csi-promax.ico" LogicalName="CsiProMax.csi-promax.ico" />
     <EmbeddedResource Include="../CsiProMax.Viewer/viewer.html" LogicalName="CsiProMax.viewer.html" />
+    <!-- The Engine's Start Page (Panel/Host/StartPage.cs puts it together). -->
+    <EmbeddedResource Include="../CsiProMax.Viewer/start/index.html" LogicalName="CsiProMax.start.index.html" />
+    <EmbeddedResource Include="../CsiProMax.Viewer/start/start.css" LogicalName="CsiProMax.start.start.css" />
+    <EmbeddedResource Include="../CsiProMax.Viewer/start/start.js" LogicalName="CsiProMax.start.start.js" />
+    <EmbeddedResource Include="../CsiProMax.Viewer/start/whatsnew.json" LogicalName="CsiProMax.start.whatsnew.json" />
+    <EmbeddedResource Include="../CsiProMax.Viewer/start/handbook.json" LogicalName="CsiProMax.start.handbook.json" />
     <EmbeddedResource Include="Panel/Chat/chat-prompts.json" LogicalName="CsiProMax.chat-prompts.json" />
     <!-- Keeps CSI ProMax in the Tools menus when CSI ProMax is not open (MenuKeeper): the same file as the repository's. -->
     <EmbeddedResource Include="../../keep-plugins.ps1" LogicalName="CsiProMax.keep-plugins.ps1" />

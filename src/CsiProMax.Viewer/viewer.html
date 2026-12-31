@@ -198,7 +198,7 @@ html.live #menubar .brand{display:none}
 #rubber{position:fixed;border:1px solid #fff;outline:1px dashed #000;pointer-events:none;z-index:30;display:none}
 #rubber.cross{border-style:dashed;background:rgba(80,200,120,.10)}
 #rubber.win{background:rgba(60,130,230,.12)}
-#tip{position:fixed;z-index:35;pointer-events:none;background:#ffffe1;color:#111;border:1px solid #767676;padding:2px 6px;font-size:11.5px;box-shadow:1px 2px 4px rgba(0,0,0,.25);display:none;white-space:pre;max-width:420px}
+#tip{position:fixed;z-index:35;pointer-events:none;background:#ffffe1;color:#111;border:1px solid #767676;padding:2px 6px;font-size:11.5px;box-shadow:1px 2px 4px rgba(0,0,0,.25);display:none;white-space:pre;max-width:560px}
 /* tables window */
 #dock{height:38%;min-height:140px;display:flex;flex-direction:column;border-top:3px solid var(--line);background:var(--field);position:relative}
 #dock[hidden]{display:none}
@@ -1641,10 +1641,14 @@ function themeOf() {
   // The model windows: black as analysis programs draw them, or white for printing.
   return bg === "black"
     ? {canvas: [0, 0, 0], column: "#2f8ff7", beam: "#f0cf34", brace: "#ff8a3c", other: "#c79bff", floor: "#8d9aa4", wall: "#d4625c", grid: [0.42, 0.47, 0.52], gridText: "#c9d2d8", bubble: "#000000", ground: [0.1, 0.16, 0.25], level: [0.25, 0.29, 0.33], text: "#d5dde1", pick: "#ff4df0", support: "#35e06f", lit: "#ffffff", pos: [1, 0.84, 0.24, 0.55], neg: [1, 0.33, 0.33, 0.55], posEdge: "#ffd83c", negEdge: "#ff6a6a", ghost: [0.42, 0.46, 0.5], edge: 0.45, joint: "#d5dde1", dark: true}
-    : {canvas: [1, 1, 1], column: "#4254a0", beam: "#4254a0", brace: "#4254a0", other: "#4254a0", floor: "#737373", wall: "#c4463c", grid: [0.78, 0.78, 0.78], gridText: "#9a9a9a", bubble: "#ffffff", ground: [0.85, 0.925, 1], support: "#7a7a7a", level: [0.8, 0.83, 0.85], text: "#2f3a40", pick: "#e6007a", lit: "#e2620d", pos: [0.16, 0.43, 0.86, 0.38], neg: [0.84, 0.2, 0.2, 0.38], posEdge: "#1c5fd0", negEdge: "#c62828", ghost: [0.7, 0.74, 0.77], edge: 0.55, joint: "#2f3a40", dark: false, ...(program === "sap2000" ? {...sapInk, ...sapOwnInk} : {})};
+    : {canvas: [1, 1, 1], column: "#4254a0", beam: "#4254a0", brace: "#4254a0", other: "#4254a0", floor: "#737373", wall: "#c4463c", grid: [0.78, 0.78, 0.78], gridText: "#9a9a9a", bubble: "#ffffff", ground: [0.85, 0.925, 1], support: "#7a7a7a", level: [0.8, 0.83, 0.85], text: "#2f3a40", pick: "#e6007a", lit: "#e2620d", pos: [0.16, 0.43, 0.86, 0.38], neg: [0.84, 0.2, 0.2, 0.38], posEdge: "#1c5fd0", negEdge: "#c62828", ghost: [0.7, 0.74, 0.77], edge: 0.55, joint: "#2f3a40", dark: false, ...(program === "sap2000" ? {...sapInk, ...sapOwnInk} : {}), ...look.ink, ...look.out};
 }
 // SAP2000's own colours on white, read from its window: every frame blue, every area dark red, grid lines grey with
 // black names in eight-sided bubbles, supports green, axes cyan.
+// ---- the engineer's own colours and lines in the views (Ahmed 2026-12-31): Options > Graphics Colors > Display and Output,
+// Graphics Preferences, and the Engine's Line Thickness (Engine Commands > View). Only what differs from the program's own
+// defaults is taken; the rest keeps the colours measured on the program's window. Filled by lookLoad.
+const look = {file: null, ink: {}, out: {}, alpha: {}, dark: 0, type: {}, contourAlpha: 0, minLine: 1, zoom: 0, shrink: 0.85, font: "", big: 1, small: 0, aa: true};
 let sapOwnInk = {}; // the colours of the model that differ from these (Options > Colors > Display)
 const sapInk = {column: "#0000ff", beam: "#0000ff", brace: "#0000ff", other: "#0000ff", floor: "#a00000", wall: "#a00000", grid: [0.56, 0.56, 0.56], gridText: "#000000", support: "#00ff00", axes: "#00ffff"};
 const rgb = hex => { const n = parseInt(hex.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
@@ -3307,7 +3311,7 @@ void main(){
 }`;
 const SOLID_FS = `#version 300 es
 precision highp float; precision highp int;
-uniform int uMode; uniform vec3 uLight; uniform vec3 uFwd; uniform float uAlpha; uniform int uContour; uniform vec2 uRange; uniform int uNB; uniform vec3 uBands[15]; uniform vec3 uPickCol; uniform float uAmb; uniform float uCLine; uniform int uCFill;
+uniform int uMode; uniform vec3 uLight; uniform vec3 uFwd; uniform float uAlpha; uniform float uAlphaW; uniform int uContour; uniform vec2 uRange; uniform int uNB; uniform vec3 uBands[15]; uniform vec3 uPickCol; uniform float uAmb; uniform float uCLine; uniform int uCFill;
 in vec3 vNor; in vec3 vCol; in float vVal; in float vHas; flat in int vId; flat in int vFlag;
 out vec4 o;
 void main(){
@@ -3320,11 +3324,12 @@ void main(){
   c *= l;
   if ((vFlag & 2) != 0 && mod(gl_FragCoord.x + gl_FragCoord.y, 8.0) < 4.0) c = uPickCol;
   if ((vFlag & 4) != 0) c = mix(c, vec3(1.0), 0.33);
-  o = vec4(c, uAlpha);
+  if ((vFlag & 16) != 0) c = vec3(1.0, 0.45, 0.0);
+  o = vec4(c, (vFlag & 8) != 0 ? uAlphaW : uAlpha);
 }`;
 const LINE_VS = HEAD + `
 in vec3 aA; in vec3 aB; in vec2 aPi; in vec3 aES; in float aId; in float aDash; in vec4 aOff;
-uniform float uDpr; uniform vec2 uView; uniform float uWidth; uniform vec4 uColor; uniform float uShade; uniform float uBias;
+uniform float uDpr; uniform vec2 uView; uniform float uWidth; uniform float uMinW; uniform vec4 uColor; uniform float uShade; uniform float uBias;
 out vec3 vCol; flat out int vId; flat out int vFlag; out float vS; flat out float vDash;
 void main(){
   bool own = aId > -0.5; int id = own ? int(aId + 0.5) : 0;
@@ -3337,7 +3342,8 @@ void main(){
   ca.xy += aOff.xy * uDpr / (uView * 0.5) * ca.w; cb.xy += aOff.zw * uDpr / (uView * 0.5) * cb.w;
   vec2 sa = ca.xy / max(ca.w, 1e-6) * uView * 0.5, sb = cb.xy / max(cb.w, 1e-6) * uView * 0.5;
   vec2 dv = sb - sa; float L = length(dv); vec2 dir = L > 1e-4 ? dv / L : vec2(1.0, 0.0); vec2 nr = vec2(-dir.y, dir.x);
-  float w = uWidth * aES.z * 0.5;
+  // A width below nought is the engineer's own for the object, in pixels; the pick buffer keeps its wide lines.
+  float w = max(aES.z < 0.0 ? (uMode == 1 ? uWidth * 2.2 : -aES.z * uDpr) : uWidth * aES.z, uMinW) * 0.5;
   vec4 c = aES.x < 0.5 ? ca : cb;
   vec2 off = nr * aES.y * w + dir * (aES.x < 0.5 ? -1.0 : 1.0) * w * 0.6;
   c.xy += off / (uView * 0.5) * c.w;
@@ -3355,6 +3361,7 @@ void main(){
   vec3 c = vCol;
   if ((vFlag & 2) != 0) c = mod(vS, 10.0) < 6.0 ? uPickCol : c * 0.6;
   if ((vFlag & 4) != 0) c = mix(c, vec3(1.0), 0.45);
+  if ((vFlag & 16) != 0) c = vec3(1.0, 0.45, 0.0);
   o = vec4(c, uAlpha);
 }`;
 const EDGE_VS = HEAD + `
@@ -3372,7 +3379,7 @@ const EDGE_FS = `#version 300 es
 precision highp float; precision highp int;
 uniform vec3 uPickCol; uniform float uAlpha;
 in vec3 vCol; flat in int vFlag; out vec4 o;
-void main(){ vec3 c = vCol; if ((vFlag & 2) != 0) c = uPickCol; o = vec4(c, uAlpha); }`;
+void main(){ vec3 c = vCol; if ((vFlag & 2) != 0) c = uPickCol; if ((vFlag & 16) != 0) c = vec3(1.0, 0.45, 0.0); o = vec4(c, uAlpha); }`;
 const FLAT_VS = `#version 300 es
 precision highp float;
 uniform mat4 uVP; uniform float uBias;
@@ -3395,7 +3402,7 @@ function compile(vs, fs) {
 function initGL() {
   glc = $("gl");
   try {
-    gl = glc.getContext("webgl2", {antialias: true, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: true, powerPreference: "high-performance"});
+    gl = glc.getContext("webgl2", {antialias: look.aa, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: true, powerPreference: "high-performance"});
     if (!gl) throw new Error("no WebGL 2");
     prog.solid = compile(SOLID_VS, SOLID_FS); prog.line = compile(LINE_VS, LINE_FS); prog.edge = compile(EDGE_VS, EDGE_FS); prog.flat = compile(FLAT_VS, FLAT_FS);
     objTex = gl.createTexture(); ptsTex = gl.createTexture();
@@ -3512,17 +3519,18 @@ function buildGeometry() {
   // Object Shrink: each object drawn a little smaller than it is, towards its middle, so the joints between show.
   const shrinkTo = (q, c) => opt.shrink ? add(c, mul(sub(q, c), 0.85)) : q;
   const tri = (L, p, n, id, pi, pw) => L.push(p[0], p[1], p[2], n[0], n[1], n[2], id, pi[0], pi[1], pi[2], pi[3], pw[0], pw[1], pw[2], pw[3]);
+  const width = f => -lookWidth(f) || (f.kind === "column" ? 3 : 2.2), wide = new FL(1024), kShrink = look.shrink;
   const seg = (A, B, ia, ib, id, w, dash, L) => { for (const [e, s] of [[0, -1], [0, 1], [1, 1], [0, -1], [1, 1], [1, -1]]) (L || lines).push(A[0], A[1], A[2], B[0], B[1], B[2], ia, ib, e, s, w, id, dash || 0, 0, 0, 0, 0); };
   const edge = (p, pi, q, qi, id) => edges.push(p[0], p[1], p[2], pi, id, q[0], q[1], q[2], qi, id);
   // A curved beam (Line Drawing Type, Modify/Show Frame Type) is drawn piece by piece along its curve.
   // SAP2000's View Type Offset: a frame drawn between its end length offsets.
   const offsetOf = f => { const o = opt.offsetView && (assign.f[f.name] || {}).off; if (!o) return f; const l = len(sub(f.b, f.a)), [i, j] = [Math.max(0, o[0]), Math.max(0, o[1])]; return !(i + j > 0) || i + j >= l ? f : Object.assign(Object.create(f), {a: add(f.a, mul(sub(f.b, f.a), i / l)), b: add(f.b, mul(sub(f.a, f.b), j / l))}); };
   for (const f0 of frames.flatMap(edxPieces).map(offsetOf)) {
-    const mid = mul(add(f0.a, f0.b), 0.5), f = opt.shrink ? Object.assign(Object.create(f0), {a: shrinkTo(f0.a, mid), b: shrinkTo(f0.b, mid)}) : f0;
-    seg(f.a, f.b, f.ia, f.ib, f.id, f.kind === "column" ? 3 : 2.2);
+    const mid = mul(add(f0.a, f0.b), 0.5), f = opt.shrink ? Object.assign(Object.create(f0), {a: add(mid, mul(sub(f0.a, mid), kShrink)), b: add(mid, mul(sub(f0.b, mid), kShrink))}) : f0;
+    seg(f.a, f.b, f.ia, f.ib, f.id, width(f));
     if (!extrude) continue;
     // A member whose section size the pack does not give is drawn as a line, even among extruded ones.
-    const sh = shapeOf(f.section); if (!sh) { seg(f.a, f.b, f.ia, f.ib, f.id, f.kind === "column" ? 3 : 2.2, 0, bare); continue; }
+    const sh = shapeOf(f.section); if (!sh) { seg(f.a, f.b, f.ia, f.ib, f.id, width(f), 0, bare); continue; }
     const ax = memberAxes(f), drop = f.kind === "beam" ? sh.d / 2 : 0;
     const at = (end, o) => { const q = end ? f.b : f.a; return [q[0] + ax.e2[0] * (o[0] - drop) + ax.e3[0] * o[1], q[1] + ax.e2[1] * (o[0] - drop) + ax.e3[1] * o[1], q[2] + ax.e2[2] * (o[0] - drop) + ax.e3[2] * o[1]]; };
     const piA = [f.ia, -1, -1, -1], piB = [f.ib, -1, -1, -1], W = [1, 0, 0, 0], m = sh.pts.length;
@@ -3590,13 +3598,15 @@ function buildGeometry() {
         edge(bot[i], a.idx[i] ?? -1, bot[j], a.idx[j] ?? -1, a.id); edge(top[i], a.idx[i] ?? -1, bot[i], a.idx[i] ?? -1, a.id);
       }
     }
-    for (let i = 0; i < m; i++) { const j = (i + 1) % m; edge(top[i], a.idx[i] ?? -1, top[j], a.idx[j] ?? -1, a.id); }
+    const aw = lookWidth(a);
+    for (let i = 0; i < m; i++) { const j = (i + 1) % m; edge(top[i], a.idx[i] ?? -1, top[j], a.idx[j] ?? -1, a.id); if (aw) seg(top[i], top[j], a.idx[i] ?? -1, a.idx[j] ?? -1, a.id, -aw, 0, wide); }
   }
   bufs.solidF = makeBuf(prog.solid, solidF.out(), SOLID_L, bufs.solidF);
   bufs.solidA = makeBuf(prog.solid, solidA.out(), SOLID_L, bufs.solidA);
   bufs.edges = makeBuf(prog.edge, edges.out(), EDGE_L, bufs.edges);
   bufs.lines = makeBuf(prog.line, lines.out(), LINE_L, bufs.lines);
   bufs.bare = makeBuf(prog.line, bare.out(), LINE_L, bufs.bare);
+  bufs.wide = makeBuf(prog.line, wide.out(), LINE_L, bufs.wide); // the edges of floors, walls and openings given a thickness
   // The object texture is sized for the model once; each window fills it with its own colours and visibility.
   const rows = Math.ceil((objCount() + 2) / TEXW);
   gl.bindTexture(gl.TEXTURE_2D, objTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, TEXW, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -3606,9 +3616,13 @@ let objRows = 1, baseColour = new Uint8Array(4), objData = new Uint8Array(4);
 
 // ---- colours of the objects ----
 const sortedSections = () => [...new Set(frames.map(f => "f:" + f.section).concat(areas.map(a => "a:" + a.section)))].sort();
-const ratioCols = ["#38b6e8", "#35c24a", "#f0d824", "#f3961c", "#e8291c"];
-function ratioColour(r) { return r === undefined ? null : ratioCols[r > 1 ? 4 : r > 0.9 ? 3 : r > 0.7 ? 2 : r > 0.5 ? 1 : 0]; }
-const ratioLabel = r => r === undefined ? "no ratio" : r > 1 ? "above 1.0" : r > 0.9 ? "0.9 to 1.0" : r > 0.7 ? "0.7 to 0.9" : r > 0.5 ? "0.5 to 0.7" : "up to 0.5";
+const ratioOwn = ["#38b6e8", "#35c24a", "#f0d824", "#f3961c", "#e8291c"], ratioAt = [0.5, 0.7, 0.9, 1];
+let ratioCols = ratioOwn, ratioVals = ratioAt; // Options > Graphics Colors > Output changes them (lookLoad)
+const ratioStep = r => r > ratioVals[3] ? 4 : r > ratioVals[2] ? 3 : r > ratioVals[1] ? 2 : r > ratioVals[0] ? 1 : 0;
+function ratioColour(r) { return r === undefined ? null : ratioCols[ratioStep(r)]; }
+const ratioText = v => Number.isInteger(+v) ? (+v).toFixed(1) : String(+v);
+const ratioLabel = r => { if (r === undefined) return "no ratio"; const k = ratioStep(r); return k === 4 ? "above " + ratioText(ratioVals[3]) : k ? ratioText(ratioVals[k - 1]) + " to " + ratioText(ratioVals[k]) : "up to " + ratioText(ratioVals[0]); };
+const ratioTick = k => k === 0 ? "0.00" : k < 5 ? (+ratioVals[k - 1]).toFixed(2) : ">" + +ratioVals[3];
 let legend = new Map();
 const kindInk = (o, T) => T[o.kind] || (o.type === "a" ? (o.kind === "wall" ? T.wall : T.floor) : T.other);
 // What designs a frame, and its colour in Options > Graphics Colors > Display: the procedure chosen for it, else by its material's type.
@@ -3632,11 +3646,11 @@ function buildColours() {
     else if (mode === "material" && sectionMat.size) { const m = sectionMat.get(o.section) || ""; c = own("mat", m) || palette[(mats.indexOf(m) + 3) % palette.length]; label = m || "(not known)"; }
     else if (mode === "spring") { const s = (o.type === "f" ? assign.f : assign.a)[o.name] || {}; label = s.spr || "None"; c = s.spr ? own("spr", s.spr) || palette[springs.indexOf(s.spr) % palette.length] : (T.dark ? "#59636a" : "#b4bcc1"); }
     else if (mode === "group") { const s = (o.type === "f" ? assign.f : assign.a)[o.name] || {}, gname = (s.grp || []).find(x => !selGroups.size || selGroups.has(x)); label = gname || "None"; c = gname ? own("grp", gname) || palette[groupNames().indexOf(gname) % palette.length] : (T.dark ? "#59636a" : "#b4bcc1"); }
-    else if (mode === "designtype") { [label, c] = o.type === "a" ? ["No Design", kindInk(o, T)] : designTypeOf(o, devScreen); }
+    else if (mode === "designtype") { [label, c] = o.type === "a" ? ["No Design", kindInk(o, T)] : designTypeOf(o, devScreen); c = look.type[label] || c; }
     else if (mode === "bw" || mode === "printer") { c = kindInk(o, T); label = mode === "bw" ? null : kindName[o.kind] || o.kind; }
     else if (mode === "story") { const st = o.story || ""; label = st || "(none)"; c = own("story", st) || palette[Math.max(0, stories.findIndex(x => x.name === st)) % palette.length]; }
     else if (mode === "ratio") { const r = ratio.get(o.id); c = ratioColour(r) || (o.type === "a" ? (o.kind === "wall" ? T.wall : T.floor) : T.dark ? "#59636a" : "#b4bcc1"); label = o.type === "a" && r === undefined ? null : ratioLabel(r); }
-    else { c = o.type === "a" ? (o.kind === "wall" ? T.wall : T.floor) : T[o.kind] || T.other; label = kindName[o.kind] || o.kind; }
+    else { c = o.type === "a" ? (o.kind === "wall" ? T.wall : o.kind === "opening" && T.opening || T.floor) : !o.other && T.none && /^(none)?$/i.test(o.section || "") ? T.none : T[o.kind] || T.other; label = kindName[o.kind] || o.kind; }
     const ec = etrFrameContour(o) || etrEnergyColour(o); if (ec) { c = ec; label = null; }
     put(o.id, c); if (label) legend.set(label, c);
   }
@@ -3659,7 +3673,7 @@ function shown(o, p) {
   if (p.mode === "elev") return !p.line || (o.type === "f" ? onLine(o.a, p.line) && onLine(o.b, p.line) : o.pts.every(q => onLine(q, p.line)));
   return true;
 }
-function paneSig(p) { return [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", etvSig(p), p.cut ? p.cut.dir + p.cut.at + p.cut.side : "", opt.fill, [...hidden.kind].join(), [...hidden.section].join(), hidden.objs.size, selVersion, hover, objRows].join("|"); }
+function paneSig(p) { return [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", etvSig(p), p.cut ? p.cut.dir + p.cut.at + p.cut.side : "", opt.fill, [...hidden.kind].join(), [...hidden.section].join(), hidden.objs.size, selVersion, hover, blink.on, objRows].join("|"); }
 let selVersion = 0;
 function uploadObjects(p) {
   // The window's colours and flags: shown (1), selected (2), under the pointer (4).
@@ -3669,8 +3683,9 @@ function uploadObjects(p) {
   for (let id = 1; id <= N; id++) {
     const k = id * 4, b = id * 3;
     objData[k] = baseColour[b]; objData[k + 1] = baseColour[b + 1]; objData[k + 2] = baseColour[b + 2];
-    objData[k + 3] = (p.vis[id] ? 1 : 0) | (sel.has(id) ? 2 : 0) | (lit && litHas(id) ? 4 : 0) | (hover === id ? 4 : 0);
+    objData[k + 3] = (p.vis[id] ? 1 : 0) | (sel.has(id) ? 2 : 0) | (lit && litHas(id) ? 4 : 0) | (hover === id ? 4 : 0) | (blink.on && blink.ids.has(id) ? 16 : 0);
   }
+  if (look.alpha.wall !== undefined) for (const o of areas) if (o.kind === "wall") objData[o.id * 4 + 3] |= 8;
   gl.bindTexture(gl.TEXTURE_2D, objTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TEXW, objRows, gl.RGBA, gl.UNSIGNED_BYTE, objData);
 }
 function visOf(p) {
@@ -4008,10 +4023,10 @@ function drawScene(p, M, R, dpr, mode) {
   const contourOn = (res.mode === "contour" || res.mode === "shell") && contour;
   const L = etvLight(M, unitv(add(add(mul(M.d, -0.55), mul(M.up, 0.75)), mul(M.right, -0.35))));
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND);
-  const solids = (buf, alpha, noContour) => {
+  const solids = (buf, alpha, noContour, wallAlpha) => {
     if (!buf || !buf.count) return;
     const pr = prog.solid; setCommon(pr, M, R, dpr, mode);
-    gl.uniform3fv(pr.u.uLight, L); gl.uniform3fv(pr.u.uFwd, M.d); gl.uniform1f(pr.u.uAlpha, alpha); gl.uniform1f(pr.u.uAmb, etvAmbient(T.dark ? 0.38 : 0.46));
+    gl.uniform3fv(pr.u.uLight, L); gl.uniform3fv(pr.u.uFwd, M.d); gl.uniform1f(pr.u.uAlpha, alpha); gl.uniform1f(pr.u.uAlphaW, wallAlpha ?? alpha); gl.uniform1f(pr.u.uAmb, Math.max(0.05, Math.min(1, etvAmbient(T.dark ? 0.38 : 0.46) - look.dark)));
     gl.uniform1i(pr.u.uContour, contourOn && !(noContour && areas.length) ? 1 : 0);
     const eS = etrOn() && res.mode === "shell" && res.etrS; if (pr.u.uCLine) gl.uniform1f(pr.u.uCLine, eS && eS.lines ? eS.lw : 0); if (pr.u.uCFill) gl.uniform1i(pr.u.uCFill, eS && !eS.fill ? 0 : 1);
     if (contourOn) { const bands = bandSet(); gl.uniform2f(pr.u.uRange, contour.lo, contour.hi); gl.uniform1i(pr.u.uNB, bands.length); const flatB = new Float32Array(45); bands.forEach((c, i) => flatB.set(rgb(c), i * 3)); gl.uniform3fv(pr.u.uBands, flatB); }
@@ -4020,7 +4035,7 @@ function drawScene(p, M, R, dpr, mode) {
   const thick = (buf, width, shade, colour, alpha, bias) => {
     if (!buf || !buf.count) return;
     const pr = prog.line; setCommon(pr, M, R, dpr, mode);
-    gl.uniform1f(pr.u.uWidth, width * dpr); gl.uniform1f(pr.u.uShade, shade); gl.uniform1f(pr.u.uBias, bias ?? 0.0006); gl.uniform1f(pr.u.uAlpha, alpha ?? 1);
+    gl.uniform1f(pr.u.uWidth, width * dpr); gl.uniform1f(pr.u.uMinW, colour && colour === T.ground ? 0 : look.minLine * dpr); gl.uniform1f(pr.u.uShade, shade); gl.uniform1f(pr.u.uBias, bias ?? 0.0006); gl.uniform1f(pr.u.uAlpha, alpha ?? 1);
     if (colour) gl.uniform4f(pr.u.uColor, colour[0], colour[1], colour[2], 1);
     gl.bindVertexArray(buf.vao); gl.drawArrays(gl.TRIANGLES, 0, buf.count);
   };
@@ -4050,22 +4065,23 @@ function drawScene(p, M, R, dpr, mode) {
   const under = see && !contourOn && p.mode !== "3d";
   if (under) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, T.dark ? 0.42 : 0.23); gl.depthMask(true); gl.disable(gl.BLEND); gl.clear(gl.DEPTH_BUFFER_BIT); }
   if (extrude) solids(bufs.solidF, 1, true);
-  const sTr = contourOn && etrOn() && res.mode === "shell" && res.etrS ? +res.etrS.transp || 0 : 0;
+  const sTr = contourOn && etrOn() && res.mode === "shell" && res.etrS && +res.etrS.transp || (contourOn ? look.contourAlpha : 0);
   if (sTr > 0) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, 1 - sTr); gl.depthMask(true); gl.disable(gl.BLEND); }
   else if (!see || contourOn) solids(bufs.solidA, 1);
   // Grid lines after the solids, so members hide them; they do not hide anything themselves.
-  if (p.aux) { gl.depthMask(false); if (opt.grid) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, 1, 1, p.mode === "3d" && T.ground ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if (opt.supports) thick(p.aux.sup, 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
+  if (p.aux) { gl.depthMask(false); if (opt.grid) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, lookWidths().grid || 1, 1, p.mode === "3d" && T.ground && !look.ink.grid ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if (opt.supports) thick(p.aux.sup, lookWidths().support || 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
   // Members as thin lines (28 Nov): a beam or brace 2.2 times this width, a column 3 times (buildGeometry).
   const fw = p.mode === "3d" ? (T.dark ? 0.8 : 0.6) : 1;
   if (!extrude) thick(bufs.lines, fw, 1); else thick(bufs.bare, fw, 1);
   if (opt.edges) thin(bufs.edges, extrude ? T.edge : 0.75, !extrude && !T.dark ? [1, 1, 1] : undefined);
   if (see && !contourOn && !under) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-    solids(bufs.solidA, T.dark ? 0.34 : 0.55);
+    solids(bufs.solidA, look.alpha.floor ?? (T.dark ? 0.34 : 0.55), false, look.alpha.wall);
     gl.depthMask(true); gl.disable(gl.BLEND);
     // The program draws the floors' and walls' edges white over their see-through faces.
     if (opt.edges && !extrude && !T.dark) thin(bufs.edges, 1, [1, 1, 1]);
   }
+  if (opt.edges) thick(bufs.wide, 1, 0.8);
   if (p.diag) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
     const pr = prog.flat; gl.useProgram(pr.p); gl.uniformMatrix4fv(pr.u.uVP, false, M.vp); gl.uniform1f(pr.u.uBias, 0.002);
@@ -4149,11 +4165,11 @@ function bubble(g, T, x, y, label, ring) {
   g.beginPath(); if (ring) ring.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); else if (program === "sap2000") for (let i = 0; i < 8; i++) g[i ? "lineTo" : "moveTo"](x + BUB * Math.cos(Math.PI * (i + 0.5) / 4), y + BUB * Math.sin(Math.PI * (i + 0.5) / 4)); else g.arc(x, y, BUB, 0, 7);
   g.closePath(); g.fillStyle = T.bubble; g.fill(); g.strokeStyle = css(T.grid); g.lineWidth = 1; g.setLineDash([]); g.stroke();
   const fs = ring ? Math.max(9, Math.min(13, Math.min(...[0, 1].map(k => Math.max(...ring.map(q => q[k])) - Math.min(...ring.map(q => q[k]))) ) * 0.5)) : label.length > 2 ? 10.5 : 13;
-  g.fillStyle = T.gridText; g.font = (program === "sap2000" ? "bold " : "") + fs + "px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(label.slice(0, 5), x, y + 0.5);
+  g.fillStyle = T.gridText; g.font = lookFont(fs, program === "sap2000"); g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(label.slice(0, 5), x, y + 0.5);
 }
 // The plan's dimension strings between grid lines, as the programs draw them: "8 (m)" along the top and the left.
 function drawDims(g, to, T, bub) {
-  g.save(); g.strokeStyle = css(T.grid); g.fillStyle = T.gridText; g.lineWidth = 1; g.setLineDash([]); g.font = "10px Segoe UI, sans-serif";
+  g.save(); g.strokeStyle = css(T.grid); g.fillStyle = T.gridText; g.lineWidth = 1; g.setLineDash([]); g.font = lookFont(10);
   for (const dir of ["X", "Y"]) {
     const list = bub.filter(b => b.dir === dir).map(b => { const a = to(b.at), c = to(b.from), dx = c[0] - a[0], dy = c[1] - a[1], l = Math.hypot(dx, dy) || 1; return {w: dir === "X" ? b.at[0] : b.at[1], s: [a[0] + dx / l * 10, a[1] + dy / l * 10], ok: a[3] && l > 4}; })
       .filter(b => b.ok).sort((a, b) => a.w - b.w);
@@ -4171,7 +4187,7 @@ function drawDims(g, to, T, bub) {
   g.restore();
 }
 function overlay(p, g, M, T, w, h) {
-  const to = M.to, font = s => g.font = s + "px Segoe UI, sans-serif";
+  const to = M.to, font = s => g.font = lookFont(s);
   g.lineJoin = "round"; g.setLineDash([]);
   if (opt.grid && p.auxInfo) {
     for (const b of p.auxInfo.bub) {
@@ -4227,9 +4243,9 @@ function overlay(p, g, M, T, w, h) {
   if ((res.mode === "contour" || res.mode === "shell") && contour) { const nb = bandSet().length, step = (contour.hi - contour.lo) / nb, dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(Math.abs(step) || 1)) + 1)); hScale(g, T, w, h, contour.title + " · " + res.case, bandSet(), k => (contour.lo + step * k).toFixed(dec)); }
   else if (res.mode === "energy" && program === "sap2000" && etrEnergy && etrEnergy.by.size) { const x = [...etrEnergy.by.values()], lo = Math.min(0, ...x), hi = Math.max(0, ...x), nb = bandSet().length; hScale(g, T, w, h, paneTitle(p).split("  ·  ").pop(), bandSet(), k => hi <= lo && k ? undefined : fmt(lo + (hi - lo) * k / nb)); }
   else if (dview && (dview.strips || /^etg:(mat|sec)$/.test(dview.show.id))) { }
-  else if (dview && dview.show.ratio) hScale(g, T, w, h, dview.title, ratioCols, k => ["0.00", "0.50", "0.70", "0.90", "1.00", ">1"][k]);
+  else if (dview && dview.show.ratio) hScale(g, T, w, h, dview.title, ratioCols, ratioTick);
   else if (dview) { const nb = bandSet().length, step = (dview.hi - dview.lo) / nb; hScale(g, T, w, h, dview.title, bandSet(), k => dview.hi <= dview.lo && k ? undefined : dview.k !== 1 ? String(Math.round((dview.lo + step * k) * dview.k)) : fmt(dview.lo + step * k)); }
-  else if ($("colour").value === "ratio" && ratio.size) hScale(g, T, w, h, "Design ratio (demand / capacity)", ratioCols, k => ["0.00", "0.50", "0.70", "0.90", "1.00", ">1"][k]);
+  else if ($("colour").value === "ratio" && ratio.size) hScale(g, T, w, h, "Design ratio (demand / capacity)", ratioCols, ratioTick);
   if (opt.axes) drawAxes(p, g, M, T, h);
   if (window.cpmLive) { crossDraw(p, g, w, h); snapGuideDraw(p, g, M); wpPlaneDraw(p, g, M); drawPreview(p, g, M); wpPreview(p, g, M); snapHoverDraw(p, g, M); }
   if (p.spoly && p.spoly.length) { const pts = p.spoly.concat(p.spolyNext ? [p.spolyNext] : []); g.save(); g.strokeStyle = T.pick; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath(); pts.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); if (pts.length > 2) g.closePath(); g.stroke(); g.restore(); }
@@ -4247,10 +4263,10 @@ function hScale(g, T, w, h, title, cols, label) {
     return;
   }
   g.fillStyle = T.dark ? "rgba(0,0,0,.6)" : "rgba(255,255,255,.75)"; g.fillRect(x0 - 8, y - 22, bw * n + 16, 50);
-  g.font = "11px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = T.text; g.fillText(title, w / 2, y - 8);
+  g.font = lookFont(11); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = T.text; g.fillText(title, w / 2, y - 8);
   for (let i = 0; i < n; i++) { g.fillStyle = cols[i]; g.fillRect(x0 + i * bw, y - 2, bw, 11); }
   g.strokeStyle = T.dark ? "#000" : "#666"; g.lineWidth = 1; g.strokeRect(x0 + 0.5, y - 1.5, bw * n - 1, 10);
-  g.font = "10px Segoe UI, sans-serif"; g.fillStyle = T.text;
+  g.font = lookFont(10); g.fillStyle = T.text;
   const every = bw < 44 ? 2 : 1; for (let i = 0; i <= n; i++) { const s = label(i); if (s !== undefined && i % every === 0) g.fillText(s, x0 + i * bw, y + 21); }
 }
 // What Set Display Options > Object Assignments shows on each object, as ETABS 23.2, SAP2000 26 and SAFE draw it: the
@@ -4303,7 +4319,7 @@ function drawAssigns(p, g, to, T) {
   if (!any) return;
   let n = 0; for (const o of frames) if (p.vis[o.id]) n++; for (const o of areas) if (p.vis[o.id]) n++;
   const many = n > 4000, L = size * 0.025, taken = [];
-  g.font = "10px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.setLineDash([]);
+  g.font = lookFont(10); g.textAlign = "center"; g.textBaseline = "middle"; g.setLineDash([]);
   const texts = (at, list, colour) => {
     if (!list.length || many) return; const q = to(at); if (!q[3]) return;
     const h = 11, y0 = q[1] - (list.length - 1) * h / 2;
@@ -4383,7 +4399,7 @@ function drawMarks(p, g, to, T) {
   if (mode !== "punching" && mode !== "soil") return;
   const list = marks[mode], max = Math.max(0, ...list.map(m => m.v)), u = ((P.manifest || {}).units || {});
   const z = p.mode === "plan" ? elevationOf(p.story) : null, onStory = z !== null && list.some(m => Math.abs(m.at[2] - z) <= tol() * 10);
-  g.font = "10.5px Segoe UI, sans-serif"; g.textAlign = "left"; g.textBaseline = "alphabetic";
+  g.font = lookFont(10.5); g.textAlign = "left"; g.textBaseline = "alphabetic";
   for (const m of list) {
     if (p.mode === "plan" && onStory && Math.abs(m.at[2] - z) > tol() * 10) continue;
     if (p.mode === "elev" && p.line && !onLine(m.at, p.line)) continue;
@@ -4403,7 +4419,7 @@ function drawPT(p, g, to, T) {
   const near = (pts, slack) => p.mode === "plan" ? z0 !== null && pts.every(q => Math.abs(q[2] - z0) <= slack) : p.mode === "elev" && p.line ? pts.every(q => onLine(q, p.line)) : true;
   const line = (pts, close) => { let first = true; g.beginPath(); for (const q of pts) { const [x, y, , ok] = to(q); if (!ok) { first = true; continue; } if (first) g.moveTo(x, y); else g.lineTo(x, y); first = false; } if (close) g.closePath(); g.stroke(); };
   // Strips: the centre line dashed and the band outlined, layer A in one colour and B in another (as SAFE colours its layers).
-  g.lineWidth = 1; g.font = "10px Segoe UI, sans-serif"; g.textBaseline = "bottom"; g.textAlign = "left";
+  g.lineWidth = 1; g.font = lookFont(10); g.textBaseline = "bottom"; g.textAlign = "left";
   for (const s of dstrips) {
     if (hidden.kind.has("strip")) break;
     // SAFE's Layers to Show (Set View Options, General): layer A, B or any other layer.
@@ -4491,7 +4507,7 @@ function drawReactions(p, g, to, T, given) {
   const comps = given || res.comp === "ALL" ? [0, 1, 2] : [{FX: 0, FY: 1, FZ: 2}[res.comp] ?? 2];
   let max = 0; map.forEach(r => comps.forEach(i => max = Math.max(max, Math.abs(r[i]))));
   const L = size * 0.06;
-  g.lineWidth = 1.6; g.font = "10.5px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.lineWidth = 1.6; g.font = lookFont(10.5); g.textAlign = "center"; g.textBaseline = "middle";
   map.forEach((r, name) => {
     const q = pointXyz.get(String(name)); if (!q) return;
     if (p.mode === "elev" && p.line && !onLine(q, p.line)) return;
@@ -4512,7 +4528,7 @@ function drawAxes(p, g, M, T, h) {
   const z = p.mode === "plan" ? (elevationOf(p.story) ?? 0) : stories.length ? stories[0].elevation : 0, A = p.axesAt, at = M.to(A ? [A[0], A[1], p.mode === "plan" ? z : A[2]] : [0, 0, z]);
   const w = p.R ? p.R.w : 1e9, inside = at[3] && at[0] > 4 && at[1] > 4 && at[0] < w - 4 && at[1] < h - 4;
   const o = inside ? [at[0], at[1]] : [38, h - 38], L = p.mode === "3d" ? 30 : 38;
-  g.lineWidth = 1.6; g.setLineDash([]); g.font = "bold 13px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.lineCap = "butt";
+  g.lineWidth = 1.6; g.setLineDash([]); g.font = lookFont(13, true); g.textAlign = "center"; g.textBaseline = "middle"; g.lineCap = "butt";
   for (const [name, v, c] of [["X", [1, 0, 0], "#ff1a1a"], ["Y", [0, 1, 0], "#1fd41f"], ["Z", [0, 0, 1], "#1a3cff"]]) {
     const dx = dot(v, M.right), dy = dot(v, M.up), l = Math.hypot(dx, dy);
     if (l < 0.08) continue;
@@ -5077,10 +5093,11 @@ function scheduleHover(p, x, y, cx, cy) {
   clearTimeout(tipTimer); hideTip();
   tipTimer = setTimeout(() => {
     if (!P || p.mode === "plot") return;
-    const id = idAt(p, x, y, 4);
+    const at = hovOn("joint") && p.M ? pickAt(p, x, y, 5) : {id: idAt(p, x, y, 4)}, id = at.id;
     if (id !== hover) { hover = id; draw(); }
-    $("hint").textContent = id ? describe(objOf(id)) : hintText();
-    if (id) showTip(cx, cy, tipText(objOf(id)), p.el.ownerDocument);
+    $("hint").textContent = id ? describe(objOf(id)) : at.j ? "Joint " + at.j : hintText();
+    const text = id ? tipText(objOf(id)) : at.j ? jointTip(at.j) : "";
+    if (text) showTip(cx, cy, text, p.el.ownerDocument);
   }, 110);
 }
 // The tip shows in the window the pointer is in (a view window may be in a window of its own).
@@ -5090,11 +5107,47 @@ function hideTip() { qsa("#tip").forEach(t => t.style.display = "none"); }
 function docEl(doc, id) { return doc.getElementById(id) || doc.body.appendChild(Object.assign(doc.createElement("div"), {id})); }
 const kindWord = o => o ? ({column: "Column", beam: "Beam", brace: "Brace", floor: "Floor", wall: "Wall"}[o.kind] || (o.type === "f" ? "Frame" : "Shell")) : "";
 function describe(o) { return o ? `${kindWord(o)} ${o.name} · ${o.section || "no section"}${o.story ? " · " + o.story : ""}` : ""; }
+// What the pointer shows of an object: its size and what is assigned to it, each only when there is something to say.
+// Details on Hover (Engine Commands > View) turns any of them off; the choice is kept on this PC.
+const hovItems = [["joint", "Joints under the pointer"], ["uid", "Unique Name"], ["size", "Length, area and thickness"], ["mat", "Material"], ["ang", "Local axis angle"], ["asg", "Assignments: releases, modifiers, offsets, hinges, springs, mesh..."], ["label", "Pier, spandrel and diaphragm"], ["grp", "Groups"], ["res", "Results shown in the view"]];
+const hovOn = k => !(typeof etoLocal !== "undefined" && (etoLocal.hoverOff || []).includes(k));
+// An assignment line's own keywords said in words, the program's defaults left out: the tip is for what was set.
+const hovWords = {MINNUMSTA: "at least", MAXSTASPC: "every", CARDINALPOINT: "", OBJMESHTYPE: "", MESHAT: "at", MAXMESHSIZE: "largest size", NUMMESH: "parts", RIGIDZONE: "rigid zone"};
+const hovUsual = {MINNUMSTA: /^3$/, AUTOMESH: /^yes$/i, MESHATINTERSECTIONS: /^yes$/i, OBJMESHTYPE: /^default$/i, CARDINALPOINT: /^(middle|top|10|8|bottom ?center|top ?center)$/i, TRANSFORMSTIFFNESSFOROFFSETS: /./, MASS: /^0$/};
+function hovText(it, o, s) {
+  if (!(it[2] instanceof RegExp)) return asgText(it, o, s);
+  return Object.entries(s.x || {}).filter(([w, v]) => it[2].test(w) && !(hovUsual[w] && hovUsual[w].test(String(v)))).map(([w, v]) => ((hovWords[w] ?? w.toLowerCase()) + " " + (/^[A-Z ]+$/.test(v) ? v.toLowerCase() : v)).trim()).join(", ");
+}
+const clip = t => t.length > 70 ? t.slice(0, 67) + "..." : t;
+function jointTip(name) {
+  const at = pointXyz.get(name) || pointXyz.get(shortName(name)), sup = supportOf.get(name), lines = ["Joint " + name];
+  if (at) lines.push(`X ${num(L(at[0]))}  Y ${num(L(at[1]))}  Z ${num(L(at[2]))}` + (lu() ? " " + lu() : ""));
+  const st = at && stories.find(s => Math.abs(s.elevation - at[2]) <= tol() * 10), s = assign.j[name] || (st && assign.j[name + "@" + st.name]) || {};
+  if (sup) lines.push("Support: " + (sup.kind || "restraint"));
+  if (hovOn("label") && s.dia) lines.push("Diaphragm: " + s.dia);
+  if (hovOn("asg")) for (const it of asgItems.j) if (!/^(label|uid)$/.test(it[2])) { const v = hovText(it, {name}, s); if (v) lines.push(clip(it[1] + ": " + v)); }
+  if (hovOn("grp") && s.grp) lines.push(clip("Groups: " + s.grp.join(", ")));
+  return lines.join("\n");
+}
+function hoverForm() {
+  return dialog("Details on Hover", `<fieldset><legend>Show when the pointer rests on an object</legend>${hovItems.map(([k, t]) => `<label class="kv" style="display:block;margin:3px 0"><input type="checkbox" data-h="${k}" ${hovOn(k) ? "checked" : ""}> ${t}</label>`).join("")}</fieldset>`,
+    [["OK", x => { etoLocal.hoverOff = [...x.querySelectorAll("[data-h]")].filter(b => !b.checked).map(b => b.dataset.h); etoSave(); }], ["Cancel"]], {width: 380});
+}
 function tipText(o) {
-  const lines = [describe(o)];
-  if (o.type === "f") lines.push("Length " + num(L(len(sub(o.b, o.a)))) + (lu() ? " " + lu() : ""));
+  const lines = [describe(o)], s = (o.type === "f" ? assign.f : assign.a)[o.name] || {}, uid = s.uid ? String(s.uid) : uidOf(o.name), unit1 = lu() ? " " + lu() : "";
+  if (hovOn("uid") && uid && uid !== shortName(o.name)) lines[0] += "  (Unique Name " + uid + ")";
+  if (hovOn("size")) {
+    if (o.type === "f") lines.push("Length " + num(L(len(sub(o.b, o.a)))) + unit1);
+    else { const t = +slabT[o.section]; lines.push("Area " + num(shellGeometry(o.pts).area) + (lu() ? " " + lu() + "²" : "") + (t > 0 ? ", thickness " + num(L(t)) + unit1 : "")); }
+  }
+  if (hovOn("mat") && sectionMat.get(o.section)) lines.push("Material: " + sectionMat.get(o.section));
+  if (hovOn("ang") && s.ang) lines.push("Local axis angle: " + num(s.ang) + "°");
+  if (hovOn("asg")) for (const it of asgItems[o.type]) if (!/^(label|uid|section|axes|slabrel|grp)$/.test(it[2])) { const v = hovText(it, o, s); if (v) lines.push(clip(it[1] + ": " + v)); }
+  if (hovOn("label") && s.dia) lines.push("Diaphragm: " + s.dia);
+  if (hovOn("grp") && s.grp && s.grp.length) lines.push(clip("Groups: " + s.grp.join(", ")));
+  if (!hovOn("res")) return lines.join("\n");
   if (ratio.has(o.id)) lines.push("Design ratio " + ratio.get(o.id).toFixed(3));
-  if (o.pier || o.spandrel) lines.push([o.pier ? "Pier " + o.pier : "", o.spandrel ? "Spandrel " + o.spandrel : ""].filter(Boolean).join(" · "));
+  if (hovOn("label") && (o.pier || o.spandrel)) lines.push([o.pier ? "Pier " + o.pier : "", o.spandrel ? "Spandrel " + o.spandrel : ""].filter(Boolean).join(" · "));
   if (dview && dview.byObj.has(o.id) && !dview.show.ratio && isFinite(dview.byObj.get(o.id))) lines.push(dview.show.name.replace(/ \(.*\)$/, "") + " " + fmt(dview.byObj.get(o.id) * dview.k) + dview.suffix);
   if (res.mode === "forces" && o.type === "f") { const rows = (forces.get(res.case) || new Map()).get(o.name); if (rows) { const vals = rows.map(r => r[res.comp]); lines.push(`${compName()} ${res.case}: max ${fmt(Math.max(...vals))}, min ${fmt(Math.min(...vals))}`); } }
   if ((res.mode === "contour" || res.mode === "deformed") && disp.has(res.case)) { const idx = o.type === "f" ? [o.ia, o.ib] : o.idx; const ds = idx.filter(i => i >= 0).map(i => disp.get(res.case).get(String(points[i][0]))).filter(Boolean); if (ds.length) { const c = ["UX", "UY", "UZ"], best = ds.reduce((m, d) => Math.max(m, Math.hypot(...d)), 0); lines.push(`Largest movement ${fmt(best)}${unit ? " " + unit : ""} (${res.case})`); } }
@@ -6168,8 +6221,8 @@ function act(name) {
     case "zprev": if (p && p.camPrev) { const was = {...p.cam}; go(p, p.camPrev); p.camPrev = was; } return;
     case "selPrev": for (const id of prevSel.f) sel.add(id); for (const n of prevSel.j) selJ.add(n); return selChanged();
     case "fitActive": return p && fit(p);
-    case "zin": panes.forEach(q => q.camPrev = {...q.cam}); return zoomAll(0.8);
-    case "zout": panes.forEach(q => q.camPrev = {...q.cam}); return zoomAll(1.25);
+    case "zin": panes.forEach(q => q.camPrev = {...q.cam}); return zoomAll(look.zoom ? 1 / (1 + look.zoom) : 0.8);
+    case "zout": panes.forEach(q => q.camPrev = {...q.cam}); return zoomAll(look.zoom ? 1 + look.zoom : 1.25);
     case "persp": if (p && p.mode === "3d") { go(p, {...p.cam, persp: !p.cam.persp}, false); syncTools(); } return;
     case "storyUp": return stepStory(1);
     case "storyDown": return stepStory(-1);
@@ -6354,7 +6407,14 @@ function etabsBgMenu(p) {
     ["Snap Options...", () => act("m:snapOpts")], ["Graphics Preferences...", () => act("m:eto:graphics")], 0,
     ["Restore Full View", () => fit(p)], ["Set Display Options...", () => dialogs.display()], ["Plan View", () => setMode(p, "plan")], ["Elevation View", () => setMode(p, "elev")], ["3-D View", () => setMode(p, "3d")]];
 }
+// An object picked in a table, a checklist or a message blinks three times, so it is found at once (Ahmed 2026-12-31).
+const blink = {ids: new Set(), on: false, left: 0, timer: 0};
+function blinkObjs(ids) {
+  clearInterval(blink.timer); blink.ids = new Set(ids); blink.on = ids.length > 0; blink.left = 5; draw(); if (!ids.length) return;
+  blink.timer = setInterval(() => { blink.on = !blink.on; if (--blink.left <= 0) { clearInterval(blink.timer); blink.on = false; } draw(); }, 260);
+}
 function zoomTo(p, ids) {
+  blinkObjs(ids);
   const pts = ids.map(objOf).filter(Boolean).flatMap(o => o.type === "f" ? [o.a, o.b] : o.pts); if (!pts.length) return;
   const c = mul(pts.reduce(add, [0, 0, 0]), 1 / pts.length); let r = 0; for (const q of pts) r = Math.max(r, len(sub(q, c)));
   go(p, {...p.cam, target: c, hh: Math.max(r * 2.2, size * 0.03)});
@@ -8979,7 +9039,7 @@ function buildTree() {
   // Model Windows opens to the view windows there are at that moment; a click makes one the active view.
   const wins = $("tree").querySelector('details[data-k="wins"]');
   if (wins) { const fill = () => { wins.querySelectorAll(".leaf").forEach(x => x.remove()); panes.forEach((p, i) => { const e = document.createElement("div"); e.className = "leaf go"; e.textContent = paneTitle(p).split("  ·  ")[0]; e.onclick = () => { active = i; syncTools(); draw(); }; wins.appendChild(e); }); }; wins.ontoggle = () => wins.open && fill(); if (wins.open) fill(); }
-  if (sap && window.cpmLive) sapColorLoad();
+  if (window.cpmLive) lookLoad();
   if (window.cpmLive) outColorLoad();
   $("tree").querySelectorAll("[data-story]").forEach(el => el.onclick = () => setStory(el.dataset.story));
   $("tree").querySelectorAll("[data-line]").forEach(el => el.onclick = () => act("line:" + el.dataset.line));
@@ -9393,7 +9453,7 @@ function paintRows() {
   body.innerHTML = h;
   body.querySelectorAll("tr[data-r]").forEach(tr => tr.onclick = e => {
     const i = +tr.dataset.r; if (!(e.ctrlKey || e.metaKey)) rowSel.clear(); rowSel.has(i) && (e.ctrlKey || e.metaKey) ? rowSel.delete(i) : rowSel.add(i);
-    const o = nc >= 0 && findObj(String(t.rows[i][nc])); if (o) { if (!(e.ctrlKey || e.metaKey)) sel.clear(); sel.add(o.id); selVersion++; showPick(); draw(); }
+    const o = nc >= 0 && findObj(String(t.rows[i][nc])); if (o) { if (!(e.ctrlKey || e.metaKey)) sel.clear(); sel.add(o.id); blinkObjs([o.id]); selVersion++; showPick(); draw(); }
     paintRows();
   });
 }
@@ -9979,6 +10039,7 @@ async function instRun() {
   inst.busy = true; const d = inst.dlg; q(d, "#instHead").textContent = "Checking the model..."; q(d, "#instAgain").disabled = true;
   let j;
   try { j = await instCheck(); } catch (e) { j = {ok: false, error: "The check could not be made: " + e.message}; }
+  stpWarnings(j);
   inst.busy = false; if (!inst.dlg) return; q(d, "#instAgain").disabled = !window.cpmLive && !!P.instabilities;
   if (!j.ok) { q(d, "#instHead").innerHTML = `<span class="instsum bad">${esc(j.error || "The check did not work.")}</span>`; return; }
   inst.answer = j; inst.cur = -1; inst.show = true;
@@ -10114,6 +10175,7 @@ async function hmRun(tool, args, quiet) {
   if (j.ok) {
     hm.lastError = ""; hm.defs = null; if (window.cpmPull) await window.cpmPull(); await hmDefs();
     etnChanged(tool, args);
+    if (tool === "undo" || tool === "redo" || tool === "set_program_form" && lookTables.test((args || {}).table || "")) lookLoad(true);
     if (program === "etabs" && drawing() && /^add_/.test(tool)) await pobjAfter(newNames(j.result));
     if (program === "sap2000" && drawing() && /^add_/.test(tool)) await sapPobjAfter(newNames(j.result));
     // A new length unit turns every coordinate into it (feet are 3.28 times the metres), so each window's camera is
@@ -10153,7 +10215,7 @@ const hmU = () => { const u = (hm.defs && hm.defs.units) || {}; return {f: hmFor
 
 // ---- menus ----
 function modelerMenus(m) {
-  etnStash.items = {}; etnStash("View", [["Named Views...", "m:etv:named"]]); // each build hands Engine Commands its items afresh, for the model's program only
+  etnStash.items = {}; etnStash("View", [["Named Views...", "m:etv:named"], ["Line Thickness...", "m:look:lines"], ["Details on Hover...", "m:look:hover"], ["Rendered View (Ray Tracing)...", "m:look:rays"], ["Start Page", "m:look:start"]]); // each build hands Engine Commands its items afresh, for the model's program only
   etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"],
     // ETABS has both in its own menus (File > Import, Options); SAP2000 and SAFE have no such item pictured (Ahmed 2026-12-31: for all three).
     ...(program === "etabs" ? [] : [["Architectural Plan Background (.dxf/.dwg)...", "m:arch:import"], ["Architectural Plan Options...", "m:arch:options", "", !archHere().length]])]);
@@ -12096,7 +12158,9 @@ async function hmPrefs(kind, code, changed) {
   q(dlg, "#pCode").onchange = e => { const c = e.target.value; dlg.close(); hmPrefs(kind, c, true); };
 }
 const hmIsColor = field => !/^(DeviceType|Darkness|Trans|RatioVal|Transpare)/i.test(field);
-const hmColorHex = v => { const n = Number(v); if (!(v !== "" && Number.isFinite(n) && n >= 0)) return "#808080"; const r = n & 255, g = (n >> 8) & 255, b = (n >> 16) & 255; return "#" + [r, g, b].map(x => x.toString(16).padStart(2, "0")).join(""); };
+// A colour of the model's file is a number, or the program's word for it ("Red", "Gray4"), as its tables write it.
+const etoColorWord = {black: 0, red: 255, orange: 33023, green: 65280, yellow: 65535, darkcyan: 8421376, gray8dark: 8421504, gray7: 9474192, gray6: 10526880, gray5: 11579568, gray4: 12632256, gray3: 13684944, gray2: 14737632, gray1light: 15790320, blue: 16711680, magenta: 16711935, cyan: 16776960, white: 16777215};
+const hmColorHex = v => { const w = etoColorWord[String(v).trim().toLowerCase()], n = w === undefined ? Number(v) : w; if (!(v !== "" && Number.isFinite(n) && n >= 0)) return "#808080"; const r = n & 255, g = (n >> 8) & 255, b = (n >> 16) & 255; return "#" + [r, g, b].map(x => x.toString(16).padStart(2, "0")).join(""); };
 const hmColorNumber = hex => { const x = parseInt(hex.slice(1), 16); return ((x >> 16) & 255) + ((x >> 8) & 255) * 256 + (x & 255) * 65536; };
 // An Analyze option form (Set Active Degrees of Freedom, Set Analysis Options, the mesh settings, SAPFire): the program's
 // items; the degrees of freedom as its check boxes with its Fast DOFs.
@@ -12455,10 +12519,7 @@ const sapDispDef = {Points: "Blue", LinesFrame: "Blue", "~FrameEdges": "Blue", L
 const sapOutDef = {Contour1: "13107400", Contour2: "6553828", Contour3: "Red", Contour4: "16639", Contour5: "Orange", Contour6: "43775", Contour7: "54527", Contour8: "Yellow", Contour9: "65408", Contour10: "Green", Contour11: "8453888", Contour12: "Cyan", Contour13: "16755200", Contour14: "16733440", Contour15: "Blue",
   Ratio1: "Cyan", Ratio2: "Green", Ratio3: "Yellow", Ratio4: "Orange", Ratio5: "Red", RatioNotD: "Gray4", RatioNotC: "Red", DFillPos: "Blue", DFillNeg: "Red", DFillRPos: "9498256", DFillRNeg: "9109504",
   "~HState1": "14737632", "~HState2": "Green", "~HState3": "Cyan", "~HState4": "Magenta", "~HState5": "Red", "~HStatus1": "14737632", "~HStatus2": "Green", "~HStatus3": "Cyan", "~HStatus4": "Red"};
-async function sapColorLoad() {
-  const f = (hm.state && hm.state.file) || "model"; if (hm.sapColFor === f) return; hm.sapColFor = f;
-  sapColorView(await etoItems("Options - Colors - Display"));
-}
+async function sapColorLoad() { sapColorView(await etoItems("Options - Colors - Display")); }
 // The views take the colours that differ from SAP2000's own; the rest keep what was measured on its window.
 function sapColorView(v) {
   const out = {}, put = (k, ...to) => { if (v[k] !== undefined && v[k] !== "" && sapColorHex(v[k]) !== sapColorHex(sapDispDef[k])) to.forEach(t => out[t] = sapColorHex(v[k])); };
@@ -15305,7 +15366,7 @@ const etoRgb = (r, g, b) => String(r + g * 256 + b * 65536);
 // Miscellaneous Options' ticks as ETABS 23.2 shows them on a new install (picture "00 Options menu").
 const etoMiscDefault = {StartPage: "Yes", CursorValue: "Yes", FrameInfo: "Yes", BoundPlane: "No", ArchDim: "No", MomentTens: "Yes", AniSound: "Yes", AutoSave: "No", AutoSaveInt: "10", Crosshairs: "No", ModelExp: "Yes"};
 const eto = {misc: null};
-async function etoItems(table) { const j = await hmPost({tool: "program_forms", args: {table}}).catch(() => null); return j && j.ok ? Object.fromEntries(j.result.items.map(i => [i.field, i.value])) : {}; }
+async function etoItems(table) { const j = await hmPost({tool: "program_forms", args: {table}}).catch(() => null); return j && j.ok ? Object.fromEntries(j.result.items.flatMap(i => i.field.endsWith("?") ? [[i.field, i.value], [i.field.slice(0, -1), i.value]] : [[i.field, i.value]])) : {}; }
 async function etoSet(table, values, quiet) {
   const changed = Object.keys(values).length; if (!changed) return {ok: true};
   const r = await hmRun("set_program_form", {table, values}, true);
@@ -15358,6 +15419,7 @@ function sapOptionsMenu(forms, engine) {
 }
 const etoGuidHidden = field => !!(typeof etoLocal !== "undefined" && etoLocal.hideGuids) && /^GUID$/i.test(String(field));
 function etoTicked(a) {
+  if (a === "eto:t:StartPage") return !etoLocal.startOff; // the person's own choice, as ETABS keeps it, not each model's
   if (a.startsWith("eto:t:")) return etoMisc(a.slice(6));
   if (a === "eto:std") return true;
   if (a === "eto:towers") return !!etoLocal.towers;
@@ -15366,9 +15428,10 @@ function etoTicked(a) {
 }
 async function etoAct(a) {
   if (a.startsWith("t:")) {
-    const k = a.slice(2), v = etoMisc(k) ? "No" : "Yes";
+    const k = a.slice(2), v = (k === "StartPage" ? !etoLocal.startOff : etoMisc(k)) ? "No" : "Yes";
     eto.misc = {...(eto.misc || {}), [k]: v};
     if (k === "Crosshairs") etoCross();
+    if (k === "StartPage") { etoLocal.startOff = v === "No"; etoSave(); }
     await etoSet("Miscellaneous Options", {[k]: v});
     return hmSay(`${k === "Crosshairs" ? "Show Crosshairs" : k}: ${v === "Yes" ? "on" : "off"}.`);
   }
@@ -15419,7 +15482,7 @@ async function etoForm(a) {
       [["OK", x => {
         const out = {}; for (const b of x.querySelectorAll("[data-f]")) { if (!isFinite(+b.value) || b.value === "") { formError(x, "Each value must be a number."); return false; } if (b.value !== val(b.dataset.f)) out[b.dataset.f] = b.value; }
         for (const b of x.querySelectorAll("[data-c]")) { const y = b.checked ? "Yes" : "No"; if (y !== (etoYes(val(b.dataset.c)) ? "Yes" : "No")) out[b.dataset.c] = y; }
-        etoLocal.font = font; etoSave(); etoSet("Preferences - Graphics", out);
+        etoLocal.font = font; etoSave(); etoSet("Preferences - Graphics", out).then(() => lookLoad(true));
       }], ["Cancel"]], {width: 400});
     const line = () => { q(d, "#gpLine").disabled = q(d, '[data-c="ConstantLineThick"]').checked; };
     q(d, '[data-c="ConstantLineThick"]').onchange = line; line();
@@ -15639,7 +15702,9 @@ async function etoColors(output) {
     const devv = q(x, "input[name=ecD]:checked").value; if (devv !== (v.DeviceType || "Screen")) out.DeviceType = devv;
     loc.background = q(x, "#ecBg").value; loc.colorPrinter = q(x, "#ecCp").checked;
     etoLocal[output ? "outColors" : "dispColors"] = loc; etoSave();
-    etoSet(table, out).then(r => { if (r.ok) hmSay((output ? "Output" : "Display") + " colors set."); if (output) { hm.outColFor = null; outColorLoad(); } });
+    // Black or white behind the model, as the list beside Screen says.
+    if (loc.background !== store.background && /^(white|black) background$/i.test(loc.background) && bg !== loc.background.slice(0, 5).toLowerCase()) act("bg");
+    etoSet(table, out).then(r => { lookLoad(true); if (r.ok) hmSay((output ? "Output" : "Display") + " colors set."); if (output) { hm.outColFor = null; outColorLoad(); } });
   }], ["Cancel"]], {width: output ? 1000 : 900});
   // OK and Cancel beside Reset Defaults (Set Display Colors) or under it (Set Output Colors), as pictured.
   dfInto(d, "#ecOk", true);
@@ -15647,6 +15712,433 @@ async function etoColors(output) {
   // A swatch opens the Windows "Color" box, as in ETABS (picture Options/Color picker.jpg), not the browser's own.
   d.querySelectorAll("input[type=color][data-k]").forEach(b => b.addEventListener("click", e => { e.preventDefault(); winColorBox(b.value, h => { b.value = h; }); }));
   return d;
+}
+// What the views take from those forms. A value the file holds counts as the engineer's own only when it is none of the
+// program's defaults: the ones read off ETABS's form, or the ones a new SAFE or ETABS file holds.
+const lookTables = /Options - Colors|Preferences - Graphics/, lookFile = {ColorColumns: 10507331, ColorBeams: 10507331, ColorBraces: 10507331, ColorLinks: 10507331, ColorFloors: "Gray4", ColorNullObjects: "Gray8Dark", ColorDimLines: 10461087, ColorText: "Black", ColorGridLines: "Gray6", ColorUserMeshEdge: 5065984, ColorConcDesign: 4227327, ColorNoDesign: 4227327};
+const lookSet = v => v !== undefined && v !== "";
+async function lookLoad(again) {
+  const f = program + "|" + ((hm.state && hm.state.file) || "model"); if (look.file === f && !again) return; look.file = f;
+  const sap = program === "sap2000", [disp, out, gfx] = await Promise.all([etoItems("Options - Colors - Display"), etoItems("Options - Colors - Output"), sap ? {} : etoItems("Preferences - Graphics")]);
+  if (sap) sapColorView(disp);
+  lookApply(sap ? {} : disp, out, gfx);
+}
+function lookApply(disp, out, gfx) {
+  const sap = program === "sap2000", hex = sap ? sapColorHex : hmColorHex, near = (a, b) => [1, 3, 5].every(i => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) < 4);
+  const outDef = k => sap ? sapColorHex(sapOutDef[k]) : etoOut[k] ? hmColorHex(etoRgb(...etoOut[k])) : "";
+  const own = (v, k, defs) => { if (!lookSet(v[k])) return null; const h = hex(v[k]); return defs.some(d => d && near(h, d)) ? null : h; };
+  const dOwn = k => own(disp, k, [etoDisp[k] && hmColorHex(etoRgb(...etoDisp[k])), lookFile[k] !== undefined && hmColorHex(lookFile[k])]), oOwn = k => own(out, k, [outDef(k)]);
+  const ink = {}, put = (k, ...to) => { const h = dOwn(k); if (h) to.forEach(t => ink[t] = h); };
+  for (const [k, ...to] of [["ColorColumns", "column"], ["ColorBeams", "beam"], ["ColorBraces", "brace", "other"], ["ColorLinks", "link"], ["ColorTendons", "tendon"], ["ColorSprings", "support"], ["ColorNullObjects", "none"], ["ColorOpenings", "opening"], ["ColorWalls", "wall"], ["ColorFloors", "floor"], ["ColorText", "text", "gridText"], ["ColorGridLines", "grid"], ["ColorBackground", "canvas", "bubble"]]) put(k, ...to);
+  if (ink.grid) ink.grid = rgb(ink.grid); if (ink.canvas) ink.canvas = rgb(ink.canvas);
+  const num0 = (v, k, d) => lookSet(v[k]) && isFinite(+v[k]) ? +v[k] : d, tr = num0(disp, "TransFloors", 0.5), wl = num0(disp, "TransWalls", 0.4);
+  const alpha = {}; if (tr !== 0.5) alpha.floor = Math.max(0, Math.min(1, 1 - tr)); if (wl !== 0.4) alpha.wall = Math.max(0, Math.min(1, 1 - wl));
+  // Diagrams: the fill's colour with its transparency, the line round it in the same colour.
+  const fill = {}, dt = num0(out, "TransDiag", 0.2), da = dt === 0.2 ? 0.38 : Math.max(0, Math.min(1, 1 - dt));
+  for (const [k, t, e, was] of [["DFillPos", "pos", "posEdge", [0.16, 0.43, 0.86]], ["DFillNeg", "neg", "negEdge", [0.84, 0.2, 0.2]]]) { const h = oOwn(k); if (h || dt !== 0.2) fill[t] = [...(h ? rgb(h) : was), da]; if (h) fill[e] = h; }
+  const ratios = [1, 2, 3, 4, 5].map(i => "Ratio" + i);
+  look.ink = ink; look.out = fill; look.alpha = alpha; look.dark = (num0(disp, "Darkness", 0.3) - 0.3) * 0.6;
+  look.type = Object.fromEntries([["Steel Frame", "ColorStlDesign"], ["Concrete Frame", "ColorConcDesign"], ["No Design", "ColorNoDesign"]].map(([n, k]) => [n, dOwn(k)]).filter(x => x[1]));
+  look.contourAlpha = Math.max(0, Math.min(1, num0(out, sap ? "Transpare" : "TransContours", 0)));
+  ratioCols = ratios.some(oOwn) ? ratios.map(k => lookSet(out[k]) ? hex(out[k]) : outDef(k)) : ratioOwn;
+  const vals = ratioAt.map((d, i) => num0(out, "RatioVal" + (i + 1), d)); ratioVals = vals.every((v, i) => !i || v >= vals[i - 1]) ? vals : ratioAt;
+  const aa = etoYes(gfx.AntiAliasing, "Yes");
+  look.minLine = Math.max(0, num0(gfx, "MinSLineThick", 1));
+  look.zoom = sap ? 0 : Math.max(0.01, num0(gfx, "AutoZoomStep", 10) / 100);
+  look.shrink = sap ? 0.85 : Math.max(0.05, Math.min(1, num0(gfx, "ShrinkFactor", 70) / 100));
+  look.font = etoLocal.font && etoLocal.font !== "Arial" ? etoLocal.font : ""; look.big = num0(gfx, "MaxFontSize", 8) / 8; look.small = num0(gfx, "MinFontSize", 3) * 96 / 72;
+  if (aa !== look.aa) { look.aa = aa; lookCanvas(); }
+  lookDraw();
+}
+function lookDraw() { colourDirty = geometryDirty = pointsDirty = true; panes.forEach(p => { p.sig = ""; p.diagSig = ""; }); draw(); }
+// Anti Aliasing belongs to the drawing surface itself, so a change makes a new one in its place.
+function lookCanvas() {
+  if (!gl) return;
+  const was = glc, now = was.cloneNode(false); delete now.dataset.watched; was.removeEventListener("webglcontextlost", glContextLost); was.removeEventListener("webglcontextrestored", glContextRestored);
+  const free = gl.getExtension("WEBGL_lose_context"); was.replaceWith(now); if (free) free.loseContext();
+  for (const p of panes) { p.aux = p.diag = null; p.auxSig = p.diagSig = ""; }
+  glContextRestored();
+}
+// A label's font in the views: the font and the largest and smallest sizes of Graphics Preferences.
+const lookFont = (px, bold) => `${bold ? "bold " : ""}${+Math.max(look.small, px * look.big).toFixed(2)}px ${look.font ? `"${look.font.replace(/["\\;]/g, "")}", ` : ""}Segoe UI, sans-serif`;
+// The Engine's own Line Thickness: ETABS 23.2 greys every box of Set Line Thickness for Objects and Entities, and SAP2000
+// and SAFE have no such form, so this one is in Engine Commands > View. In pixels, kept on this PC; empty is the program's look.
+const lookKinds = () => program === "sap2000" ? [["frame", "Frames"], ["cable", "Cables"], ["tendon", "Tendons"], ["link", "Links"], ["area", "Area Edges"], ["grid", "Grid Lines"], ["support", "Restraints"]]
+  : [["column", "Columns"], ["beam", "Beams"], ["brace", "Braces"], ["none", "Null Lines"], ["link", "Links"], ["wall", "Wall Edges"], ["floor", "Floor Edges"], ["opening", "Opening Edges"], ["grid", "Grid Lines"], ["support", "Supports"]];
+const lookWidths = () => (typeof etoLocal !== "undefined" && etoLocal.widths) || {};
+function lookWidth(o) {
+  const w = lookWidths(); if (!Object.keys(w).length) return 0;
+  if (program === "sap2000") return +(o.type === "a" ? w.area : w[o.other || "frame"]) || 0;
+  return +(o.type === "f" && !o.other && /^(none)?$/i.test(o.section || "") && w.none || w[o.kind]) || 0;
+}
+function lookLines() {
+  const now = lookWidths(), d = dialog("Line Thickness", `<fieldset><legend>Line Thickness for:</legend><div class="gu" style="grid-template-columns:auto 70px auto 70px;gap:6px 8px;align-items:center">${lookKinds().map(([k, n]) => `<label class="kv">${n}</label><input data-w="${k}" value="${esc(now[k] ?? "")}" placeholder="default"><span>pixels</span><span data-s="${k}" style="border-top:1px solid currentColor;align-self:center"></span>`).join("")}</div></fieldset><div style="font-size:11px;opacity:.75">Leave a box empty for the program's own thickness. Kept on this PC, for every model.</div>`,
+    [["Reset", x => { x.querySelectorAll("[data-w]").forEach(b => { b.value = ""; b.oninput(); }); return false; }], ["OK", x => {
+      const w = {}; for (const b of x.querySelectorAll("[data-w]")) { const t = b.value.trim(); if (!t) continue; if (!(+t > 0) || +t > 20) { formError(x, "A thickness must be a number above 0, up to 20 pixels."); return false; } w[b.dataset.w] = +t; }
+      etoLocal.widths = w; etoSave(); lookDraw();
+    }], ["Cancel"]], {width: 400});
+  d.querySelectorAll("[data-w]").forEach(b => { b.oninput = () => { q(d, `[data-s="${b.dataset.w}"]`).style.borderTopWidth = Math.max(1, Math.min(20, +b.value || 1)) + "px"; }; b.oninput(); });
+  return d;
+}
+// ---- Show Rendered View (Ray Tracing): the active view's model as solids of their sections and thickness, lit, shaded and
+// mirrored (Ahmed 2026-12-31, for ETABS, SAP2000 and SAFE models). From Cobalt, by Joey (cubicrootofi): the way a ray is
+// followed and lit, its shader, its numbers and the packing of the scene (Ui/RayTracer.cs, Web/View3D/raytrace.js); the
+// scene itself comes from this page's own model. The graphics card draws a band of rows at a time, since Windows resets a
+// card that is busy for about 2 seconds; the processor draws the same picture in as many workers as asked for. ----
+const RAY = {
+  // The materials: ground, steel, concrete, others, floors, walls; the share each mirrors and lets through.
+  color: [1, 1, 1, 0.60, 0.64, 0.86, 0.76, 0.76, 0.76, 0.74, 0.71, 0.62, 0.88, 0.88, 0.88, 0.87, 0.80, 0.74], reflect: [0.30, 0.20, 0.05, 0.05, 0.05, 0.05], transmit: [0, 0, 0, 0, 0.20, 0.20],
+  sky: 0.80, ambient: 0.30, gain: 1.4, shine: 40, spark: 0.5, depth: 4, minWeight: 0.05, check: 0.05, checkShade: 0.82, texW: 4096, lights: 8,
+};
+const RAY_VS = `#version 300 es
+in vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }`;
+const RAY_FS = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D uTri, uNode, uHole; uniform int uNodes; uniform vec3 uA0, uAx, uAy, uB0, uBx, uBy; uniform vec2 uSamples[16]; uniform int uNSamples; uniform float uBlock;
+uniform vec3 uMatColor[6]; uniform float uMatReflect[6], uMatTransmit[6]; uniform vec3 uMid; uniform float uSky, uAmbient, uGain, uShine, uSpark, uEps, uGroundZ, uSize, uCheck, uCheckShade, uMinWeight;
+uniform int uMaxDepth, uLights; uniform vec3 uLightAt[8], uLightColor[8]; uniform bool uDiffuse, uShadow, uSpec, uReflect, uRefract, uTexture;
+out vec4 outColor;
+const float FAR = 1e30; const int STACK = 64; const int RAYS = 16;
+vec4 F(sampler2D t, int i) { int w = textureSize(t, 0).x; return texelFetch(t, ivec2(i % w, i / w), 0); }
+bool hitsBox(vec3 mn, vec3 mx, vec3 o, vec3 inv, float tMax) { vec3 t0 = (mn - o) * inv, t1 = (mx - o) * inv, lo = min(t0, t1), hi = max(t0, t1); return max(max(lo.x, lo.y), max(lo.z, 0.)) <= min(min(hi.x, hi.y), min(hi.z, tMax)); }
+float hitTri(int i, vec3 o, vec3 d) {
+  vec3 a = F(uTri, 4 * i).xyz, e1 = F(uTri, 4 * i + 1).xyz, e2 = F(uTri, 4 * i + 2).xyz, p = cross(d, e2); float det = dot(e1, p); if (abs(det) < 1e-12) return -1.;
+  float f = 1. / det; vec3 s = o - a; float u = f * dot(s, p); if (u < 0. || u > 1.) return -1.; vec3 q = cross(s, e1); float v = f * dot(d, q); if (v < 0. || u + v > 1.) return -1.; return f * dot(e2, q);
+}
+vec2 corner(int at, int i) { vec4 t = F(uHole, at + i / 2); return i % 2 == 0 ? t.xy : t.zw; }
+bool inOpening(int h, vec3 p) {
+  vec4 h0 = F(uHole, h), h1 = F(uHole, h + 1), h2 = F(uHole, h + 2); vec3 dd = p - h0.xyz; float x = dot(dd, h1.xyz), y = dot(dd, h2.xyz); int at = h + 3;
+  for (int r = 0; r < int(h0.w); r++) { int n = int(F(uHole, at).x); at++; bool inside = false;
+    for (int i = 0, j = n - 1; i < n; j = i++) { vec2 a = corner(at, i), b = corner(at, j); if ((a.y > y) != (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside = !inside; }
+    if (inside) return true; at += (n + 1) / 2; }
+  return false;
+}
+int nearest(vec3 o, vec3 d, inout float tMax, bool any) {
+  if (uNodes == 0) return -1;
+  vec3 dd = vec3(abs(d.x) < 1e-20 ? 1e-20 : d.x, abs(d.y) < 1e-20 ? 1e-20 : d.y, abs(d.z) < 1e-20 ? 1e-20 : d.z), inv = 1. / dd;
+  int stack[STACK]; int sp = 0, best = -1; stack[sp++] = 0;
+  while (sp > 0) {
+    int k = stack[--sp]; vec4 n0 = F(uNode, 2 * k), n1 = F(uNode, 2 * k + 1); if (!hitsBox(n0.xyz, n1.xyz, o, inv, tMax)) continue;
+    int left = int(n0.w);
+    if (left < 0) { int start = -1 - left, count = int(n1.w);
+      for (int q = start; q < start + count; q++) { float t = hitTri(q, o, d); if (t <= uEps || t >= tMax) continue; int h = int(F(uTri, 4 * q + 1).w); if (h >= 0 && inOpening(h, o + d * t)) continue; best = q; tMax = t; if (any) return best; }
+      continue; }
+    if (sp + 2 > STACK) break; stack[sp++] = int(n1.w); stack[sp++] = left;
+  }
+  return best;
+}
+// Each ray's mirrored and see-through rays wait on a small stack with their share of the pixel.
+vec3 trace(vec3 o0, vec3 d0) {
+  vec3 ro[RAYS], rd[RAYS]; float share[RAYS], weight[RAYS]; int depth[RAYS]; ro[0] = o0; rd[0] = d0; share[0] = 1.; weight[0] = 1.; depth[0] = 0; int nr = 1; vec3 sum = vec3(0.);
+  while (nr > 0) {
+    nr--; vec3 o = ro[nr], d = rd[nr]; float sh = share[nr], wt = weight[nr]; int dep = depth[nr]; float t = FAR; int tri = nearest(o, d, t, false);
+    float tg = d.z < 0. && o.z > uGroundZ ? (uGroundZ - o.z) / d.z : FAR; if (tri < 0 && tg >= FAR) { sum += sh * uSky; continue; }
+    bool ground = tg < t; vec3 p = o + d * (ground ? tg : t), n = ground ? vec3(0., 0., 1.) : F(uTri, 4 * tri + 3).xyz; if (dot(n, d) > 0.) n = -n;
+    int m = ground ? 0 : int(F(uTri, 4 * tri).w); vec3 col = uMatColor[m];
+    if (!ground) { float own = F(uTri, 4 * tri + 2).w; if (own >= 0.) { int c24 = int(own); col = vec3(float(c24 >> 16), float((c24 >> 8) & 255), float(c24 & 255)) / 255.; } }
+    if (ground && uTexture) { vec3 q = p + uMid; float st = uSize * uCheck; if (((int(floor(q.x / st)) + int(floor(q.y / st))) & 1) == 1) col *= uCheckShade; }
+    vec3 c = col * uAmbient, off = p + n * uEps;
+    for (int l = 0; l < uLights; l++) {
+      vec3 toL = uLightAt[l] - p; float dist = length(toL); if (dist < 1e-6) continue; toL /= dist; float ndl = dot(n, toL); if (ndl <= 0.) continue;
+      if (uShadow) { float tl = dist; if (nearest(off, toL, tl, true) >= 0) continue; }
+      c += col * uLightColor[l] * (uGain * (uDiffuse ? ndl : 1.)); if (uSpec) c += uLightColor[l] * (pow(max(0., dot(reflect(-toL, n), -d)), uShine) * uSpark);
+    }
+    float mr = uMatReflect[m], mt = uMatTransmit[m], R = uReflect && dep < uMaxDepth && wt * mr >= uMinWeight ? mr : 0., T = uRefract && dep < uMaxDepth && wt * mt >= uMinWeight ? mt : 0.;
+    sum += sh * (1. - R) * (1. - T) * clamp(c, 0., 1.);
+    if (R > 0. && nr < RAYS) { ro[nr] = off; rd[nr] = reflect(d, n); share[nr] = sh * R * (1. - T); weight[nr] = wt * mr; depth[nr] = dep + 1; nr++; }
+    if (T > 0. && nr < RAYS) { ro[nr] = p - n * uEps; rd[nr] = d; share[nr] = sh * T; weight[nr] = wt * mt; depth[nr] = dep + 1; nr++; }
+  }
+  return sum;
+}
+void main() {
+  vec2 base = floor(floor(gl_FragCoord.xy) / uBlock) * uBlock; vec3 sum = vec3(0.);
+  for (int k = 0; k < uNSamples; k++) { vec2 at = base + uSamples[k]; vec3 a = uA0 + uAx * at.x + uAy * at.y, b = uB0 + uBx * at.x + uBy * at.y; sum += trace(a, normalize(b - a)); }
+  outColor = vec4((floor(clamp(sum / float(uNSamples), 0., 1.) * 255.) + .25) / 255., 1.);
+}`;
+// Runs in a worker: sorts the triangles into boxes in boxes (halved at the middle, down to four triangles), and follows
+// the rays on the processor. It is sent to the worker as its own text, so it uses nothing of the page.
+function rayWorker() {
+  let S = null;
+  function build(P, M, H, C) { // corners (9 a triangle, from the scene's middle), material, opening, own colour
+    const n = M.length, cen = new Float32Array(n * 3), order = new Int32Array(n), node = [];
+    for (let i = 0; i < n; i++) { order[i] = i; for (let k = 0; k < 3; k++) cen[3 * i + k] = (P[9 * i + k] + P[9 * i + 3 + k] + P[9 * i + 6 + k]) / 3; }
+    const nth = (from, to, mid, ax) => { let lo = from, hi = to - 1; while (lo < hi) { const pv = cen[3 * order[(lo + hi) >> 1] + ax]; let i = lo, j = hi; while (i <= j) { while (cen[3 * order[i] + ax] < pv) i++; while (cen[3 * order[j] + ax] > pv) j--; if (i <= j) { const t = order[i]; order[i] = order[j]; order[j] = t; i++; j--; } } if (mid <= j) hi = j; else if (mid >= i) lo = i; else break; } };
+    const split = (from, to) => {
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+      for (let q = from; q < to; q++) { const b = 9 * order[q]; for (let v = 0; v < 9; v += 3) { const x = P[b + v], y = P[b + v + 1], z = P[b + v + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; } }
+      const me = node.length / 8; node.push(x0, y0, z0, 0, x1, y1, z1, 0);
+      if (to - from <= 4) { node[8 * me + 3] = -1 - from; node[8 * me + 7] = to - from; return me; }
+      const sx = x1 - x0, sy = y1 - y0, sz = z1 - z0, mid = (from + to) >> 1; nth(from, to, mid, sx >= sy && sx >= sz ? 0 : sy >= sz ? 1 : 2);
+      const l = split(from, mid), r = split(mid, to); node[8 * me + 3] = l; node[8 * me + 7] = r; return me;
+    };
+    if (n) split(0, n);
+    const T = new Float32Array(n * 16);
+    for (let q = 0; q < n; q++) {
+      const i = order[q], b = 9 * i, o = 16 * q, e = [0, 1, 2].map(k => P[b + 3 + k] - P[b + k]), f = [0, 1, 2].map(k => P[b + 6 + k] - P[b + k]), c = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]], l = Math.hypot(...c);
+      T.set([P[b], P[b + 1], P[b + 2], M[i], ...e, H[i], ...f, C[i], ...(l > 0 ? c.map(v => v / l) : [0, 0, 1]), 0], o);
+    }
+    return {tri: T, node: new Float32Array(node), nodes: node.length / 8};
+  }
+  const stack = new Int32Array(128), hit = {i: -1, t: 0};
+  function inside(h, x, y, z) {
+    const D = S.hole, a = 4 * h, dx = x - D[a], dy = y - D[a + 1], dz = z - D[a + 2], u = dx * D[a + 4] + dy * D[a + 5] + dz * D[a + 6], v = dx * D[a + 8] + dy * D[a + 9] + dz * D[a + 10]; let at = a + 12;
+    for (let r = 0; r < D[a + 3]; r++) { const n = D[at]; at += 4; let on = false; for (let i = 0, j = n - 1; i < n; j = i++) { const xi = D[at + 2 * i], yi = D[at + 2 * i + 1], xj = D[at + 2 * j], yj = D[at + 2 * j + 1]; if ((yi > v) !== (yj > v) && u < (xj - xi) * (v - yi) / (yj - yi) + xi) on = !on; } if (on) return true; at += 4 * ((n + 1) >> 1); }
+    return false;
+  }
+  function nearest(ox, oy, oz, dx, dy, dz, tMax, any) {
+    hit.i = -1; hit.t = tMax; if (!S.nodes) return -1;
+    const N = S.node, T = S.tri, ix = 1 / (Math.abs(dx) < 1e-20 ? 1e-20 : dx), iy = 1 / (Math.abs(dy) < 1e-20 ? 1e-20 : dy), iz = 1 / (Math.abs(dz) < 1e-20 ? 1e-20 : dz); let sp = 0; stack[sp++] = 0;
+    while (sp > 0) {
+      const k = 8 * stack[--sp]; let a = (N[k] - ox) * ix, b = (N[k + 4] - ox) * ix, lo = 0, hi = tMax, t; if (a > b) { t = a; a = b; b = t; } if (a > lo) lo = a; if (b < hi) hi = b;
+      a = (N[k + 1] - oy) * iy; b = (N[k + 5] - oy) * iy; if (a > b) { t = a; a = b; b = t; } if (a > lo) lo = a; if (b < hi) hi = b; a = (N[k + 2] - oz) * iz; b = (N[k + 6] - oz) * iz; if (a > b) { t = a; a = b; b = t; } if (a > lo) lo = a; if (b < hi) hi = b; if (lo > hi) continue;
+      const left = N[k + 3]; if (left >= 0) { stack[sp++] = N[k + 7]; stack[sp++] = left; continue; }
+      for (let q = -1 - left, e = q + N[k + 7]; q < e; q++) {
+        const o = 16 * q, ax = T[o + 4], ay = T[o + 5], az = T[o + 6], bx = T[o + 8], by = T[o + 9], bz = T[o + 10], px = dy * bz - dz * by, py = dz * bx - dx * bz, pz = dx * by - dy * bx, det = ax * px + ay * py + az * pz; if (Math.abs(det) < 1e-12) continue;
+        const f = 1 / det, sx = ox - T[o], sy = oy - T[o + 1], sz = oz - T[o + 2], u = f * (sx * px + sy * py + sz * pz); if (u < 0 || u > 1) continue;
+        const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax, v = f * (dx * qx + dy * qy + dz * qz); if (v < 0 || u + v > 1) continue;
+        const d = f * (bx * qx + by * qy + bz * qz); if (d <= S.eps || d >= tMax) continue; if (T[o + 7] >= 0 && inside(T[o + 7], ox + dx * d, oy + dy * d, oz + dz * d)) continue;
+        hit.i = q; hit.t = tMax = d; if (any) return q;
+      }
+    }
+    return hit.i;
+  }
+  const cl = v => v < 0 ? 0 : v > 1 ? 1 : v;
+  function trace(ox, oy, oz, dx, dy, dz, dep, wt) {
+    const R = S.k, tri = nearest(ox, oy, oz, dx, dy, dz, 1e30, false), t0 = hit.t, tg = dz < 0 && oz > S.groundZ ? (S.groundZ - oz) / dz : 1e30; if (tri < 0 && tg >= 1e30) return [R.sky, R.sky, R.sky];
+    const ground = tg < t0, t = ground ? tg : t0, px = ox + dx * t, py = oy + dy * t, pz = oz + dz * t, o = 16 * tri; let nx = 0, ny = 0, nz = 1; if (!ground) { nx = S.tri[o + 12]; ny = S.tri[o + 13]; nz = S.tri[o + 14]; } if (nx * dx + ny * dy + nz * dz > 0) { nx = -nx; ny = -ny; nz = -nz; }
+    const m = ground ? 0 : S.tri[o + 3], own = ground ? -1 : S.tri[o + 11]; let r = R.color[3 * m], g = R.color[3 * m + 1], b = R.color[3 * m + 2]; if (own >= 0) { r = (own >> 16) / 255; g = (own >> 8 & 255) / 255; b = (own & 255) / 255; }
+    if (ground && S.texture) { const st = S.size * R.check; if ((Math.floor((px + S.mid[0]) / st) + Math.floor((py + S.mid[1]) / st)) & 1) { r *= R.checkShade; g *= R.checkShade; b *= R.checkShade; } }
+    let cr = r * R.ambient, cg = g * R.ambient, cb = b * R.ambient; const e = S.eps, fx = px + nx * e, fy = py + ny * e, fz = pz + nz * e;
+    for (const l of S.lights) {
+      let lx = l.at[0] - px, ly = l.at[1] - py, lz = l.at[2] - pz; const dist = Math.hypot(lx, ly, lz); if (dist < 1e-6) continue; lx /= dist; ly /= dist; lz /= dist; const ndl = nx * lx + ny * ly + nz * lz; if (ndl <= 0) continue; if (S.shadow && nearest(fx, fy, fz, lx, ly, lz, dist, true) >= 0) continue;
+      const k = R.gain * (S.diffuse ? ndl : 1); let s = 0; if (S.spec) { const q = -((2 * ndl * nx - lx) * dx + (2 * ndl * ny - ly) * dy + (2 * ndl * nz - lz) * dz); s = q > 0 ? Math.pow(q, R.shine) * R.spark : 0; } cr += l.color[0] * (r * k + s); cg += l.color[1] * (g * k + s); cb += l.color[2] * (b * k + s);
+    }
+    cr = cl(cr); cg = cl(cg); cb = cl(cb); const mr = R.reflect[m], mt = R.transmit[m];
+    if (dep < R.depth && S.reflection && wt * mr >= R.minWeight) { const k = 2 * (dx * nx + dy * ny + dz * nz), q = trace(fx, fy, fz, dx - k * nx, dy - k * ny, dz - k * nz, dep + 1, wt * mr); cr += (q[0] - cr) * mr; cg += (q[1] - cg) * mr; cb += (q[2] - cb) * mr; }
+    if (dep < R.depth && S.refraction && wt * mt >= R.minWeight) { const q = trace(px - nx * e, py - ny * e, pz - nz * e, dx, dy, dz, dep + 1, wt * mt); cr += (q[0] - cr) * mt; cg += (q[1] - cg) * mt; cb += (q[2] - cb) * mt; }
+    return [cr, cg, cb];
+  }
+  function band(y0, rows) {
+    const W = S.w, c = S.cam, B = S.block, px = new Uint8ClampedArray(W * rows * 4), ns = S.samples.length;
+    for (let y = y0; y < y0 + rows; y++) for (let x = 0; x < W; x++) {
+      const at = 4 * ((y - y0) * W + x); if (B > 1 && (x % B || (y % B && y > y0))) { const from = x % B ? at - 4 : at - 4 * W; px[at] = px[from]; px[at + 1] = px[from + 1]; px[at + 2] = px[from + 2]; px[at + 3] = 255; continue; }
+      let r = 0, g = 0, b = 0; const bx = Math.floor(x / B) * B, by = Math.floor(y / B) * B;
+      for (const [sx, sy] of S.samples) { const u = bx + sx, v = by + sy, a = [0, 1, 2].map(k => c[k] + c[3 + k] * u + c[6 + k] * v), d = [0, 1, 2].map(k => c[9 + k] + c[12 + k] * u + c[15 + k] * v - a[k]), l = Math.hypot(d[0], d[1], d[2]), q = trace(a[0], a[1], a[2], d[0] / l, d[1] / l, d[2] / l, 0, 1); r += q[0]; g += q[1]; b += q[2]; }
+      px[at] = Math.floor(r / ns * 255); px[at + 1] = Math.floor(g / ns * 255); px[at + 2] = Math.floor(b / ns * 255); px[at + 3] = 255;
+    }
+    return px;
+  }
+  onmessage = e => { const m = e.data; try { if (m.build) { const r = build(...m.build); postMessage(r, [r.tri.buffer, r.node.buffer]); } else if (m.scene) { S = m.scene; postMessage({ready: true}); } else { const px = band(m.y0, m.rows); postMessage({y0: m.y0, rows: m.rows, px}, [px.buffer]); } } catch (x) { postMessage({error: String(x && x.message || x)}); } };
+}
+const rayStart = () => { const u = URL.createObjectURL(new Blob(["(" + rayWorker.toString() + ")()"], {type: "text/javascript"})), w = new Worker(u); setTimeout(() => URL.revokeObjectURL(u), 10000); return w; };
+const rayAsk = (w, m, move) => new Promise((ok, no) => { w.onmessage = e => e.data.error ? no(new Error(e.data.error)) : ok(e.data); w.onerror = e => no(new Error(e.message || "the worker stopped")); w.postMessage(m, move || []); });
+// The solids of what the view shows: frames of their sections (the extruded view's outlines and places), floors and walls of
+// their thickness with the openings in their plane left out.
+function rayScene(p, asView) {
+  const P0 = [], M = [], H = [], C = [], hole = [], T = theme(), vis = p.vis || [];
+  const tri = (a, b, c, m, h, col) => { P0.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); M.push(m); H.push(h); C.push(col); };
+  const colour = id => asView ? (baseColour[id * 3] << 16) + (baseColour[id * 3 + 1] << 8) + baseColour[id * 3 + 2] : -1;
+  const thin = size * 0.0015;
+  for (const f of frames.flatMap(edxPieces)) {
+    if (!vis[f.id]) continue;
+    const mat = (sectionMat.get(f.section) || "") + " " + f.section, sh = shapeOf(f.section), m = /steel|^s\d|a992|a36|a500|fy/i.test(mat) || sh && /^(i|c|t|l)$/.test(sh.kind) ? 1 : /conc|^c\d|fc|\d000psi/i.test(mat) || sh ? 2 : 3;
+    const pts = sh ? sh.pts : [[thin, thin], [thin, -thin], [-thin, -thin], [-thin, thin]], ax = memberAxes(f), drop = sh && f.kind === "beam" ? sh.d / 2 : 0, col = colour(f.id);
+    const at = (q, o) => add(q, add(mul(ax.e2, o[0] - drop), mul(ax.e3, o[1]))), A = pts.map(o => at(f.a, o)), B = pts.map(o => at(f.b, o));
+    for (let i = 0; i < pts.length; i++) { const j = (i + 1) % pts.length; tri(A[i], A[j], B[j], m, -1, col); tri(A[i], B[j], B[i], m, -1, col); }
+    for (const t of sh ? sh.tris : [[0, 1, 2], [0, 2, 3]]) { tri(A[t[0]], A[t[1]], A[t[2]], m, -1, col); tri(B[t[0]], B[t[1]], B[t[2]], m, -1, col); }
+  }
+  const cuts = areas.filter(a => a.kind === "opening").map(a => ({pts: a.draw || a.pts, lo: [0, 1, 2].map(k => Math.min(...a.pts.map(q => q[k]))), hi: [0, 1, 2].map(k => Math.max(...a.pts.map(q => q[k])))}));
+  for (const a of areas) {
+    if (!vis[a.id] || a.kind === "opening" || a.pts.length < 3) continue;
+    const pts = a.wstrip ? a.wstrip.bot.concat(a.wstrip.top.slice().reverse()) : a.draw || a.pts; let n = newell(pts); if (!n.every(isFinite) || Math.hypot(...n) < 0.5) continue; if (n[2] < 0) n = mul(n, -1);
+    const t = +slabT[a.section] || 0, flat = n[2] > 0.7, m = flat ? 4 : 5, col = colour(a.id), top = flat ? 0 : t / 2, bot = flat ? -t : -t / 2, solid = a.other === "solid"; let h = -1;
+    const lo = [0, 1, 2].map(k => Math.min(...pts.map(q => q[k])) - tol() * 10), hi = [0, 1, 2].map(k => Math.max(...pts.map(q => q[k])) + tol() * 10), o = pts[0];
+    const mine = cuts.filter(c => c.lo.every((v, k) => v <= hi[k] && c.hi[k] >= lo[k]) && c.pts.every(q => Math.abs(dot(sub(q, o), n)) < tol() * 20));
+    const u = unitv(sub(pts[1], o)), w = cross(n, u), rings = mine.map(c => c.pts.map(q => [dot(sub(q, o), u), dot(sub(q, o), w)]));
+    if (rings.length) { h = hole.length / 4; hole.push(o[0], o[1], o[2], rings.length, ...u, 0, ...w, 0); for (const r of rings) { hole.push(r.length, 0, 0, 0, ...r.flat()); if (r.length % 2) hole.push(0, 0); } }
+    const tris = areaTris(pts), side = (ring, inv) => { for (let i = 0; i < ring.length; i++) { const q0 = ring[i], q1 = ring[(i + 1) % ring.length], a0 = add(q0, mul(n, bot)), a1 = add(q1, mul(n, bot)), b1 = add(q1, mul(n, top)), b0 = add(q0, mul(n, top)); tri(a0, a1, b1, m, inv, col); tri(a0, b1, b0, m, inv, col); } };
+    for (const z of t > 0 && !solid ? [top, bot] : [0]) for (const k of tris) tri(add(pts[k[0]], mul(n, z)), add(pts[k[1]], mul(n, z)), add(pts[k[2]], mul(n, z)), solid ? 2 : m, h, col);
+    if (t > 0 && !solid) { side(pts, -1); for (const c of mine) side(c.pts, -1); }
+  }
+  let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; for (let i = 0; i < P0.length; i++) { const k = i % 3; if (P0[i] < lo[k]) lo[k] = P0[i]; if (P0[i] > hi[k]) hi[k] = P0[i]; }
+  if (!P0.length) lo = hi = [0, 0, 0];
+  const mid = mul(add(lo, hi), 0.5), pos = new Float32Array(P0.length); for (let i = 0; i < P0.length; i++) pos[i] = P0[i] - mid[i % 3];
+  // An opening's corner is moved to the middle too; its rings are in its own plane.
+  for (const at of new Set(H)) if (at >= 0) for (let k = 0; k < 3; k++) hole[4 * at + k] -= mid[k];
+  const diag = Math.hypot(...sub(hi, lo)) || 1, joints = frames.flatMap(f => vis[f.id] ? [f.a[2], f.b[2]] : []).reduce((m, z) => Math.min(m, z), Infinity);
+  return {arrays: [pos, new Float32Array(M), new Float32Array(H), new Float32Array(C)], hole: new Float32Array(hole), mid, size: diag, eps: diag * 1e-5, groundZ: Math.min(lo[2], joints) - mid[2], count: M.length};
+}
+// The rays of the view for a picture w by h: a point of each before the scene and one past it, both moving evenly with the pixel.
+function rayCamera(p, s, w, h) {
+  const M = matrices(p, w, h), far = s.size * 2, plane = (x, y, by) => { const q = M.back(x, y), t = dot(sub(add(s.mid, mul(M.d, by)), q), M.d); return sub(add(q, mul(M.d, t)), s.mid); };
+  const three = f => { const a = f(0, 0), x = f(w, 0), y = f(0, h); return [...a, ...mul(sub(x, a), 1 / w), ...mul(sub(y, a), 1 / h)]; };
+  return M.persp ? [...sub(M.eye, s.mid), 0, 0, 0, 0, 0, 0, ...three((x, y) => sub(M.back(x, y), s.mid))] : [...three((x, y) => plane(x, y, -far)), ...three((x, y) => plane(x, y, far))];
+}
+const rayAA = {"Very High": 4, High: 3, Medium: 2, Low: 0, None: 1, Quick: -1};
+const raySamples = k => k === 0 ? [[0.25, 0.25], [0.75, 0.75]] : k < 0 ? [[1, 1]] : Array.from({length: k * k}, (_, i) => [(i % k + 0.5) / k, (Math.floor(i / k) + 0.5) / k]);
+// The graphics card's side: the scene in textures, then the bands asked for.
+function rayCard(S) {
+  const c = document.createElement("canvas"); c.width = S.w; c.height = S.h;
+  const g = c.getContext("webgl2", {antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true, powerPreference: "high-performance"}); if (!g) throw new Error("the graphics card gives no WebGL 2");
+  const most = g.getParameter(g.MAX_TEXTURE_SIZE), tw = Math.min(RAY.texW, most); for (const f of [S.tri, S.node]) if (Math.ceil(f.length / 4 / tw) > most) throw new Error("the model is too large for the graphics card");
+  const sh = (t, src) => { const s = g.createShader(t); g.shaderSource(s, src); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(s) || "the shader was refused"); return s; };
+  const pr = g.createProgram(); g.attachShader(pr, sh(g.VERTEX_SHADER, RAY_VS)); g.attachShader(pr, sh(g.FRAGMENT_SHADER, RAY_FS)); g.linkProgram(pr); if (!g.getProgramParameter(pr, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(pr) || "the shader was refused"); g.useProgram(pr);
+  g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); const at = g.getAttribLocation(pr, "p"); g.enableVertexAttribArray(at); g.vertexAttribPointer(at, 2, g.FLOAT, false, 0, 0);
+  const U = n => g.getUniformLocation(pr, n), k = S.k;
+  [["uTri", S.tri], ["uNode", S.node], ["uHole", S.hole]].forEach(([n, f], i) => { const tx = Math.max(1, Math.ceil(f.length / 4)), w = Math.min(tx, tw), h = Math.ceil(tx / w), d = new Float32Array(w * h * 4); d.set(f); g.activeTexture(g.TEXTURE0 + i); g.bindTexture(g.TEXTURE_2D, g.createTexture()); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA32F, w, h, 0, g.RGBA, g.FLOAT, d); g.uniform1i(U(n), i); });
+  g.uniform1i(U("uNodes"), S.nodes); ["uA0", "uAx", "uAy", "uB0", "uBx", "uBy"].forEach((n, i) => g.uniform3fv(U(n), S.cam.slice(3 * i, 3 * i + 3)));
+  const sm = new Float32Array(32); sm.set(S.samples.flat()); g.uniform2fv(U("uSamples"), sm); g.uniform1i(U("uNSamples"), S.samples.length); g.uniform1f(U("uBlock"), S.block);
+  g.uniform3fv(U("uMatColor"), k.color); g.uniform1fv(U("uMatReflect"), k.reflect); g.uniform1fv(U("uMatTransmit"), k.transmit); g.uniform3fv(U("uMid"), S.mid); g.uniform1i(U("uMaxDepth"), k.depth); g.uniform1i(U("uLights"), S.lights.length);
+  for (const [n, v] of [["uSky", k.sky], ["uAmbient", k.ambient], ["uGain", k.gain], ["uShine", k.shine], ["uSpark", k.spark], ["uEps", S.eps], ["uGroundZ", S.groundZ], ["uSize", S.size], ["uCheck", k.check], ["uCheckShade", k.checkShade], ["uMinWeight", k.minWeight]]) g.uniform1f(U(n), v);
+  if (S.lights.length) { g.uniform3fv(U("uLightAt"), S.lights.flatMap(l => l.at)); g.uniform3fv(U("uLightColor"), S.lights.flatMap(l => l.color)); }
+  for (const [n, v] of [["uDiffuse", S.diffuse], ["uShadow", S.shadow], ["uSpec", S.spec], ["uReflect", S.reflection], ["uRefract", S.refraction], ["uTexture", S.texture]]) g.uniform1i(U(n), v ? 1 : 0);
+  g.viewport(0, 0, S.w, S.h);
+  return {band: (y0, rows) => { if (g.isContextLost()) throw new Error("the graphics card was reset"); g.enable(g.SCISSOR_TEST); g.scissor(0, y0, S.w, rows); g.drawArrays(g.TRIANGLES, 0, 3); const px = new Uint8Array(S.w * rows * 4); g.readPixels(0, y0, S.w, rows, g.RGBA, g.UNSIGNED_BYTE, px); return new Uint8ClampedArray(px.buffer); }, end: () => { const x = g.getExtension("WEBGL_lose_context"); if (x) x.loseContext(); }};
+}
+// The window. Its choices are kept on this PC.
+const rayDefault = {diffuse: true, shadow: true, spec: true, reflection: true, refraction: true, texture: false, aa: "High", on: "card", colours: "material", lights: [{plan: 40, elev: 50, bright: 0.5}, {plan: 160, elev: 35, bright: 0.3}]};
+async function rayWindow() {
+  const p = panes[active]; if (!p || !p.M || p.mode === "plot") return hmSay("Make a model view active first.", true);
+  const O = {...rayDefault, ...(etoLocal.rays || {})}, cores = navigator.hardwareConcurrency || 4; O.lights = O.lights.map(l => ({...l})); if (!(O.cores >= 1)) O.cores = Math.max(1, Math.min(4, cores - 1));
+  const r = p.hold.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, W = Math.max(64, Math.round(r.width * dpr)), Ht = Math.max(64, Math.round(r.height * dpr)), show = Math.min(1, (window.innerWidth - 330) / r.width, (window.innerHeight - 150) / r.height);
+  const ck = (k, t) => `<label class="kv" style="display:block"><input type="checkbox" data-r="${k}" ${O[k] ? "checked" : ""}> ${t}</label>`;
+  let run = 0, scene = null, sceneFor = "", workers = [], drawn = false;
+  const d = dialog("Rendered View (Ray Tracing)", `<div style="display:flex;gap:10px"><div><canvas id="ryC" width="${W}" height="${Ht}" style="width:${Math.round(r.width * show)}px;height:${Math.round(r.height * show)}px;border:1px solid #808080;background:#ccc;display:block"></canvas>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><progress id="ryP" max="1" value="0" style="flex:1"></progress><span id="ryT" style="min-width:210px"></span></div></div>
+    <div style="width:210px"><fieldset><legend>Settings</legend>${ck("diffuse", "Diffuse")}${ck("shadow", "Shadow")}${ck("spec", "Highlights")}${ck("reflection", "Reflection")}${ck("refraction", "Light through floors and walls")}${ck("texture", "Checkered ground")}</fieldset>
+      <fieldset><legend>Picture</legend><div class="gu" style="grid-template-columns:auto 1fr;gap:5px 6px;align-items:center"><span>Antialiasing</span><select id="ryA">${opts(Object.keys(rayAA), O.aa)}</select><span>Colors</span><select id="ryK"><option value="material">Materials</option><option value="view" ${O.colours === "view" ? "selected" : ""}>As in the view</option></select>
+        <span>Run on</span><select id="ryO"><option value="card">Graphics card</option><option value="cpu" ${O.on === "cpu" ? "selected" : ""}>Processor</option></select><span>Cores</span><select id="ryN">${opts(Array.from({length: cores}, (_, i) => String(i + 1)), String(Math.min(cores, O.cores)))}</select></div></fieldset>
+      <fieldset><legend>Lights</legend><div id="ryL"></div><button id="ryAdd">Add Light</button></fieldset></div></div>`,
+    [["Render", () => { draw1(); return false; }], ["Stop", () => { stop("Stopped."); return false; }], ["Copy", () => { copy(); return false; }], ["Save Picture...", () => { q(d, "#ryC").toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "Rendered View.png"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }); return false; }], ["Close"]], {width: Math.round(r.width * show) + 270});
+  const cv = q(d, "#ryC"), g = cv.getContext("2d"), say = t => { q(d, "#ryT").textContent = t; }, end = () => { workers.forEach(w => w.terminate()); workers = []; };
+  const stop = t => { run++; end(); if (t) say(t); };
+  d.addEventListener("close", () => stop());
+  const lights = () => {
+    q(d, "#ryL").innerHTML = `<div style="display:grid;grid-template-columns:1fr 1fr 1fr 22px;gap:3px;align-items:center;font-size:11px"><span>Plan (°)</span><span>Height (°)</span><span>Brightness</span><span></span>${O.lights.map((l, i) => ["plan", "elev", "bright"].map(k => `<input data-l="${i}:${k}" value="${esc(l[k])}" style="width:100%;box-sizing:border-box">`).join("") + `<button data-x="${i}" title="Remove" style="min-width:0;padding:0">×</button>`).join("")}</div>`;
+    q(d, "#ryAdd").disabled = O.lights.length >= RAY.lights;
+    d.querySelectorAll("[data-l]").forEach(b => { b.onchange = () => { const [i, k] = b.dataset.l.split(":"); if (isFinite(+b.value) && b.value !== "") O.lights[i][k] = +b.value; else b.value = O.lights[i][k]; }; });
+    d.querySelectorAll("[data-x]").forEach(b => { b.onclick = e => { e.preventDefault(); O.lights.splice(+b.dataset.x, 1); lights(); }; });
+  };
+  q(d, "#ryAdd").onclick = e => { e.preventDefault(); O.lights.push({plan: 0, elev: 45, bright: 0.4}); lights(); }; lights();
+  const cpu = () => { q(d, "#ryN").disabled = q(d, "#ryO").value !== "cpu"; }; q(d, "#ryO").onchange = cpu; cpu();
+  const copy = async () => { try { const b = await new Promise(z => cv.toBlob(z)); await navigator.clipboard.write([new ClipboardItem({"image/png": b})]); say("The picture was copied."); } catch (e) { say("The picture could not be copied: " + e.message); } };
+  async function draw1() {
+    stop(); const me = ++run, t0 = performance.now(), live = () => me === run && d.isConnected;
+    d.querySelectorAll("[data-r]").forEach(b => { O[b.dataset.r] = b.checked; }); O.aa = q(d, "#ryA").value; O.colours = q(d, "#ryK").value; O.on = q(d, "#ryO").value; O.cores = +q(d, "#ryN").value; etoLocal.rays = O; etoSave();
+    try {
+      say("Preparing the model..."); q(d, "#ryP").value = 0; await new Promise(z => setTimeout(z, 20));
+      if (!scene || sceneFor !== O.colours) { const s = rayScene(p, O.colours === "view"); if (!s.count) return say("The view shows no objects."); const w = rayStart(); workers.push(w); const b = await rayAsk(w, {build: s.arrays}); w.terminate(); if (!live()) return; delete s.arrays; scene = {...s, ...b}; sceneFor = O.colours; }
+      const k = rayAA[O.aa], M = matrices(p, W, Ht), S = {...scene, k: RAY, w: W, h: Ht, cam: rayCamera(p, scene, W, Ht), samples: raySamples(k), block: k < 0 ? 2 : 1, diffuse: O.diffuse, shadow: O.shadow, spec: O.spec, reflection: O.reflection, refraction: O.refraction, texture: O.texture};
+      // A light's place: turned from the eye's side in plan, at its height, three times the model's size away.
+      const eye = Math.atan2(-M.d[1], -M.d[0]); S.lights = O.lights.slice(0, RAY.lights).map(l => { const a = eye + l.plan * Math.PI / 180, e = Math.max(1, Math.min(90, l.elev)) * Math.PI / 180, far = scene.size * 3; return {at: [far * Math.cos(e) * Math.cos(a), far * Math.cos(e) * Math.sin(a), far * Math.sin(e)], color: [l.bright, l.bright, l.bright]}; });
+      let done = 0; const put = (y0, rows, px) => { g.putImageData(new ImageData(px, W, rows), 0, y0); done += rows; q(d, "#ryP").value = done / Ht; say(Math.round(done / Ht * 100) + " %"); };
+      let on = O.on;
+      if (on === "card") {
+        let card = null;
+        try { card = rayCard(S); let y = 0, rows = 8; while (y < Ht && live()) { const n = Math.min(rows, Ht - y), t = performance.now(); put(y, n, card.band(y, n)); y += n; const ms = performance.now() - t; rows = Math.max(2, Math.min(256, Math.round(rows * Math.max(0.5, Math.min(2, 120 / Math.max(ms, 1)))))); if (rows % 2) rows++; await new Promise(z => setTimeout(z)); } }
+        catch (e) { console.warn("ray tracing on the graphics card:", e.message); on = "cpu"; done = 0; O.fell = e.message; }
+        finally { if (card) card.end(); }
+      }
+      if (on === "cpu" && live()) {
+        let y = 0; const one = async () => { const w = rayStart(); workers.push(w); await rayAsk(w, {scene: S}); while (live() && y < Ht) { const y0 = y, n = Math.min(8, Ht - y0); y += n; const b = await rayAsk(w, {y0, rows: n}); if (live()) put(b.y0, b.rows, b.px); } };
+        await Promise.all(Array.from({length: Math.max(1, Math.min(cores, O.cores))}, one));
+      }
+      if (!live()) return; end(); drawn = true;
+      say(`Done in ${((performance.now() - t0) / 1000).toFixed(1)} s on the ${on === "card" ? "graphics card" : "processor"}.` + (O.on === "card" && on === "cpu" ? " (The graphics card could not: " + O.fell + ")" : ""));
+    } catch (e) { if (live()) { end(); say("Not drawn: " + e.message); } }
+  }
+  draw1();
+  return d;
+}
+// ---- the Start Page (Ahmed 2026-12-31): over the whole window until a model is opened or made. The page and the way it
+// works are from Cobalt, by Joey (cubicrootofi): src/CsiProMax.Viewer/start, its lists from StartPage.cs. It is a page of its own in
+// a frame, so its style and this page's never meet. stpAsk is what it calls; stpState in it is what it shows. ----
+const stp = {el: null, was: "", timer: 0};
+const stpPost = b => fetch("start-page", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify(b), cache: "no-store"}).then(r => r.ok ? r.json() : null).catch(() => null);
+const stpNow = () => `${(hm.state && hm.state.rev) || 0}|${(hm.state && hm.state.file) || ""}|${program}`;
+function stpShow() {
+  if (!window.cpmLive || stp.el) return stp.el;
+  const f = document.createElement("iframe");
+  f.id = "startp"; f.title = "Start Page"; f.src = "start-page";
+  f.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;z-index:40;background:#e9e9e9";
+  document.querySelector("main").appendChild(f);
+  stp.el = f; stp.was = stpNow(); hmSay("Use the File menu to create or open a model.");
+  // It goes when a model was opened or made, from it, from the menus or by the chat.
+  stp.timer = setInterval(() => { if (stpNow() !== stp.was) stpHide(); }, 300);
+  return f;
+}
+function stpHide() { if (!stp.el) return; clearInterval(stp.timer); stp.el.remove(); stp.el = null; draw(); }
+async function stpPush(from) {
+  const s = from || await stpPost({t: "state"}), w = stp.el && stp.el.contentWindow; if (!s || !s.recent || !w || !w.stpState) return;
+  const pic = svg => svg ? "data:image/svg+xml," + encodeURIComponent(svg.replace(/^\s*<svg /, '<svg xmlns="http://www.w3.org/2000/svg" ')) : "";
+  s.templates = program === "sap2000" ? sapTemplates.map(t => ({id: t, name: t, img: pic(sapTplIcon(t))})) : (program === "safe" ? nmSafeTemplates : nmTemplates).map(([k, l]) => ({id: k, name: l, img: pic(nmIcon(k))}));
+  Object.assign(s, {program: progLabel(program), programKey: program, importKind: {etabs: ".e2k", sap2000: ".s2k", safe: ".f2k"}[program], showAtStartup: !etoLocal.startOff});
+  w.stpState(s);
+}
+// A command by its place in the menus ("View > Set 3D View..."), or in Engine Commands; null when this program has not got it.
+function stpCommand(path) {
+  const parts = String(path || "").split(" > "), all = menus(), top = parts.shift();
+  let list = top === "Engine Commands" ? forProgram({x: (etnStash.items || {})[parts.shift()] || []}).x : all[top], it = null;
+  for (const p of parts) { it = (list || []).find(x => Array.isArray(x) && x[0] === p); if (!it) return null; list = it[1]; }
+  return it && !Array.isArray(it[1]) && !it[3] ? it[1] : null;
+}
+async function stpOpen(path) {
+  if (!(await etfSaveFirst())) return false;
+  const j = await hmOpenFile(path);
+  if (!j || !j.ok) { if (!(j && j.cancelled)) hmSay(`${path} could not be opened: ${(j && j.error) || "no answer"}`, true); stpPush(); return false; }
+  stpHide(); return true;
+}
+// A template picked: the program's own New Model forms open, with that template chosen in them.
+function stpTemplate(id) {
+  if (program === "sap2000") { const d = hmNewSap(), b = d && [...d.querySelectorAll("[data-s]")].find(x => x.dataset.s === id); if (b) b.click(); return; }
+  stp.template = id; hmNew();
+}
+window.stpAsk = (m, files) => {
+  const path = String(m.path || "");
+  switch (m.t) {
+    case "ready": return stpPush();
+    case "new": stp.template = ""; return act("m:new");
+    case "open": return act("m:open");
+    case "import": return act(program === "sap2000" ? "m:sapf:i:s2k" : program === "safe" ? "m:etf:i:f2k" : "m:etf:i:e2k");
+    case "openPath": return stpOpen(path);
+    case "continue": return stpPost({t: "state"}).then(s => s && s.cont && stpOpen(s.cont.path));
+    case "show": return stpOpen(path).then(ok => ok && instOpen());
+    case "template": return stpTemplate(m.id);
+    case "pin": case "remove": return stpPost(m).then(stpPush);
+    case "startup": etoLocal.startOff = !m.on; etoSave(); return;
+    case "try": { const a = stpCommand(m.menu); if (!a) return hmSay("That command is not in this program's menus now."); stpHide(); return typeof a === "function" ? a() : act(a); }
+    case "drop":
+      if (window.chrome && window.chrome.webview && window.chrome.webview.postMessageWithAdditionalObjects) return window.chrome.webview.postMessageWithAdditionalObjects("cpm-drop", files);
+      return hmSay("A browser does not say where a dropped file is: use Open Existing Model.", true);
+  }
+};
+// The model just opened or saved goes first in the list, with a picture of its 3-D view once that is drawn.
+function stpRemember(path) {
+  if (!window.cpmLive || !path) return;
+  setTimeout(async () => {
+    if (!hm.state || String(hm.state.file || "").toLowerCase() !== String(path).toLowerCase()) return;
+    const p = panes[active];
+    await stpPost({t: "touch", path, frames: frames.length, shells: areas.length, analysed: !!engine.res, view: p ? paneTitle(p) : ""});
+    const data = stpPicture(); if (data) await stpPost({t: "thumb", path, data});
+  }, 1500);
+}
+// 480 x 300 from the middle of a 3-D window (else the active one), as the card shows it.
+function stpPicture() {
+  try {
+    const p = panes.find(x => x.mode === "3d") || panes[active]; if (!p || !gl || !glc) return "";
+    draw(); const g = glc.getBoundingClientRect(), b = p.cv.getBoundingClientRect(), k = glc.width / g.width; if (!(b.width > 20 && b.height > 20)) return "";
+    let w = b.width, h = b.height, x = b.left - g.left, y = b.top - g.top; const a = 1.6;
+    if (w / h > a) { x += (w - h * a) / 2; w = h * a; } else { y += (h - w / a) / 2; h = w / a; }
+    const c = document.createElement("canvas"); c.width = 480; c.height = 300; const t = c.getContext("2d");
+    t.imageSmoothingQuality = "high"; t.fillStyle = "#fff"; t.fillRect(0, 0, 480, 300); t.drawImage(glc, x * k, y * k, w * k, h * k, 0, 0, 480, 300);
+    return c.toDataURL("image/jpeg", 0.85).split(",")[1];
+  } catch (e) { return ""; }
+}
+// What the check found last, for the page's note on that model.
+function stpWarnings(j) {
+  if (!window.cpmLive || !j || !j.ok || !hm.state || !hm.state.file) return;
+  const list = (j.findings || j.issues || []).map(x => String(x.title || x.message || x.what || x.text || "")).filter(Boolean);
+  stpPost({t: "warnings", path: hm.state.file, list});
 }
 // Customize: the Toolbars tab (which toolbars show) and the Keyboard tab (a key for any menu command), as ETABS 23.2.
 const etoBarNames = ["Draw", "Select", "Snap", "Assign Joint", "Assign Frame", "Assign Shell", "Edit", "View", "Define", "Standard", "Design"];
@@ -16014,7 +16506,7 @@ function etvViewMenu() {
     ["Show Selected Objects Only", "m:etv:only", "Shift+Ctrl+J", !anySel], ["Invert Visibility of Objects", "m:etv:invert", "", !anyHidden], ["Make Selected Objects Invisible", "m:etv:hide", "", !sel.size],
     ["Restore Visibility of Previous Selection", "m:etv:restore", "", !etv.lastHidden.length], ["Show All Objects", "showAll", "Shift+Ctrl+A", !anyHidden], 0,
     ["Refresh Window", "m:etv:refreshW", "Shift+Ctrl+W"], ["Refresh View", "m:etv:refreshV", "Shift+Ctrl+V"], 0,
-    ["Show Rendered View (Ray Tracing)", "m:etv:render", "", true], ["DirectX View Settings", "m:etv:dx"]];
+    ["Show Rendered View (Ray Tracing)", "m:look:rays"], ["DirectX View Settings", "m:etv:dx"]];
 }
 // ---- SAFE 20.1's View menu (Ehab's pictures 2026-12-15, field/reference-forms/safe/View): the menu itself is not
 // pictured, its forms are. SAFE runs on ETABS's platform, so it is ETABS's View menu with SAFE's form names: Set View
@@ -17437,6 +17929,10 @@ async function modelAct(a) {
   if (a.startsWith("etg:")) { await hmDefs(); return etgAct(a.slice(4)); }
   if (a === "arch:import") { archPick(); return; }
   if (a === "arch:options") return archOptions();
+  if (a === "look:lines") return lookLines();
+  if (a === "look:hover") return hoverForm();
+  if (a === "look:rays") return rayWindow();
+  if (a === "look:start") return stpShow();
   if (a.startsWith("cleanup:")) return ({compare: cuCompare, unused: cuUnused, rename: cuRename})[a.slice(8)]();
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
@@ -40431,7 +40927,7 @@ async function nmInitOk(d) {
 }
 function nmQuick(init) {
   const u = nmU[init.units] || nmU.si, df = nmDefaults(init.units).grid;
-  const st = {kind: "grid_only", labels: {x: "A", xDir: "lr", y: "1", yDir: "bt"}, grids: null, stories: null};
+  const st = {kind: stp.template || "grid_only", labels: {x: "A", xDir: "lr", y: "1", yDir: "bt"}, grids: null, stories: null};
   const num = (id, v, unit) => `<input id="${id}" type="number" step="any" value="${v}"><span class="nmu">${unit || ""}</span>`;
   const d = dialog("New Model Quick Templates", `<div class="nmtop"><fieldset><legend>Grid Dimensions (Plan)</legend>
       <label class="nmhead"><input type="radio" name="gU" value="uniform" checked>Uniform Grid Spacing${safeInfo("The grid lines are evenly spaced.")}</label>
@@ -40453,6 +40949,7 @@ function nmQuick(init) {
     if (program !== "safe") { ["#qSn", "#qH", "#qHb"].forEach(s => q(d, s).disabled = !su); q(d, "#qStory").disabled = su; }
     d.querySelectorAll(".nmtop fieldset").forEach((f, n) => n && program === "safe" ? 0 : f.querySelectorAll(".nmf").forEach((x, j) => x.querySelectorAll("span:not(.nmkeep)").forEach(s => s.classList.toggle("dis", (j === 0) !== (n === 0 ? gu : su)))));
   };
+  stp.template = "";
   d.querySelectorAll("[name=gU],[name=sU]").forEach(r => r.onchange = grey); grey();
   d.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { st.kind = b.dataset.t; d.querySelectorAll("[data-t]").forEach(x => x.classList.toggle("on", x === b)); });
   d.querySelectorAll("[data-t]").forEach(b => b.ondblclick = () => { st.kind = b.dataset.t; nmQuickOk(d, init, st); });
@@ -41516,6 +42013,7 @@ function hmChooseProgram() {
       hm.defs = null; if (window.cpmPull) await window.cpmPull(); await hmDefs();
       $("similarWrap").hidden = program === "sap2000";
       hmSay(`Working in ${progLabel(k)}.`);
+      if (!etoLocal.startOff) stpShow();
     }]], {width: 400});
   d.dataset.chooseProgram = "1";
   return d;
@@ -43545,6 +44043,7 @@ const etfRecentKey = () => "cpm.recent." + (program === "etabs" ? "etabs" : prog
 function etfRecent() { try { const a = JSON.parse(localStorage.getItem(etfRecentKey()) || "[]"); return Array.isArray(a) ? a.filter(x => typeof x === "string").slice(0, 6) : []; } catch (e) { return []; } }
 function etfRemember(path) {
   if (!path) return;
+  stpRemember(path);
   try { localStorage.setItem(etfRecentKey(), JSON.stringify([path, ...etfRecent().filter(p => p.toLowerCase() !== path.toLowerCase())].slice(0, 6))); } catch (e) { }
 }
 function etfShort(p) {
@@ -43598,7 +44097,7 @@ function etfSaveFirst() {
 async function etfClose() {
   if (!(await etfSaveFirst())) return;
   const j = await hmRun("new_model", {title: "Untitled", template: "empty", program: program === "safe" ? "safe" : "etabs"});
-  if (j.ok) { hm.etfClosedAt = hm.state && hm.state.rev; hmSay("The model was closed."); }
+  if (j.ok) { hm.etfClosedAt = hm.state && hm.state.rev; hmSay("The model was closed."); if (!etoLocal.startOff) stpShow(); }
 }
 async function etfExit() {
   if (!(await etfSaveFirst())) return;
@@ -49190,7 +49689,7 @@ function modelerStart() {
     // A number typed while a line is drawn goes into the draft helper's L, θ box.
     else if (!ctrl && !e.altKey && /^[0-9.\-]$/.test(k) && draftOn()) { e.preventDefault(); e.stopImmediatePropagation(); draftType(k); }
   }, true);
-  hmDefs().then(() => { if (hm.state && hm.state.choose_program) hmChooseProgram(); else workspaceLoad(); }); // a file given at the start: its windows as saved
+  hmDefs().then(() => { if (hm.state && hm.state.choose_program) hmChooseProgram(); else { if (hm.state && hm.state.file) stpRemember(hm.state.file); workspaceLoad(); } }); // a file given at the start: its windows as saved
   setInterval(hmPendingOpen, 1000);
 }
 // A fault in this page's own script stopped a click without a word before (Ahmed 2026-12-31: crash reports in plain

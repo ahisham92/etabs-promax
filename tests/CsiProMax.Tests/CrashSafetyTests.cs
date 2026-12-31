@@ -29,6 +29,18 @@ static class CrashSafetyTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        // The script that makes the Engine fail (tools/check-crashes.ps1) only works in a folder of its own: with none
+        // named, or a kind it does not know, nothing starts, so the user's recovery copies are never touched.
+        yield return ("crash safety: the crash test needs a folder of its own and a kind it knows", () => InFolder(folder =>
+        {
+            Check(CrashTest.Read(["--modeler"], null) && !CrashTest.On, "a normal start is no crash test");
+            Check(!CrashTest.Read(["--modeler", "--crash-test", "hang"], null) && !CrashTest.On, "no folder, no test");
+            Check(!CrashTest.Read(["--modeler", "--crash-test", "other"], folder) && !CrashTest.On, "an unknown kind is refused");
+            Check(!CrashTest.Read(["--modeler", "--crash-test"], folder) && !CrashTest.On, "a missing kind is refused");
+            var script = File.ReadAllText(Path.Combine(SourceText.Root(), "tools/check-crashes.ps1"));
+            foreach (var kind in CrashTest.Kinds) Check(script.Contains($"'{kind}'"), "the script runs " + kind);
+        }));
+
         yield return ("Crash safety: a window that stops answering is noticed once, and again when it answers", () =>
         {
             using var hold = new ManualResetEventSlim(true);
@@ -110,5 +122,11 @@ static class CrashSafetyTests
             Check(CrashNotes.TakeLeft((_, _) => false)[0] is { Outside: true } o && o.Says.Contains("ended from outside"), "a window that answered again is still called frozen");
             Check(CrashNotes.Reports().Count >= 1, "the reports are not kept");
         }));
+        yield return ("Crash safety: the Engine leaves its note too, though it counts as a start with no CSI program", () =>
+        {
+            // On a PC the first run of the crash test found none (2026-12-31): "demo" is true for the Engine as well.
+            var start = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Program.cs"));
+            Check(start.Contains("if (!args.Contains(\"--demo\")) CsiProMax.Host.CrashNotes.Open("), "the Engine's window leaves no note when it crashes");
+        });
     }
 }
