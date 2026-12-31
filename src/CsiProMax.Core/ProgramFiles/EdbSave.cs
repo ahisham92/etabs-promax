@@ -1712,14 +1712,16 @@ public static partial class EdbSave
                 // A pipe's wall is T in ETABS's own line (T02) and TW in the Engine's define_frame_shape (every-button test
                 // 2026-12-06: CPM-PIPE refused on the run copy): either is the wall.
                 var (sd, sb, stf, stw) = sp ? (f.Number("D"), f.Number("D"), 0.0, f.Number("T") ?? f.Number("TW")) : (f.Number("D"), f.Number("B"), f.Number("TF") ?? double.NaN, f.Number("TW"));
-                var unequal = !sp && (f.Get("BB") is not null || f.Get("TFB") is not null);
-                if (sd is not { } dd || sb is not { } bb || stw is not { } tww || double.IsNaN(stf) || unequal) { No($"frame section {f.Name} ({f.Shape})"); continue; }
+                // The bottom flange, when it is not the top one (RI3 of NPZ8, 2026-12-31).
+                var (low, lowT) = sp ? (0, 0) : (f.Number("BB") ?? f.Number("BBOTTOM") ?? sb ?? 0, f.Number("TFB") ?? f.Number("TFBOTTOM") ?? stf);
+                var unequal = !sp && (low != sb || lowT != stf);
+                if (sd is not { } dd || sb is not { } bb || stw is not { } tww || double.IsNaN(stf)) { No($"frame section {f.Name} ({f.Shape})"); continue; }
                 var smods = FrameModifiers(f.Lines);
-                if (!(tww > 0 && (sp ? 2 * tww < dd : stf > 0 && 2 * stf < dd && tww < bb))) { No($"frame section {f.Name} ({f.Shape} of these sizes)"); continue; }
+                if (!(tww > 0 && (sp ? 2 * tww < dd : stf > 0 && lowT > 0 && stf + lowT < dd && tww < bb && tww < low))) { No($"frame section {f.Name} ({f.Shape} of these sizes)"); continue; }
                 // Its fillet radius, when ETABS's own values for it are known (NotesPlan writes the others after it).
-                var fillet = !sp && RowFillets(now).TryGetValue(f.Name, out var fr) && EdbEdits.FilletKnown(lengthM, dd, bb, stf, tww, fr.R) ? fr.R : 0;
-                var steelSaid = SizeNotProven(sp ? EdbEdits.PipeUnknown(dd, tww, lengthM) : fillet > 0 ? null : EdbEdits.SteelIUnknown(dd, bb, stf, tww, lengthM));
-                Do($"add {(sp ? "steel pipe" : "steel I")} {f.Name} {N(dd)} x {N(sp ? tww : bb)} like {anyLike.Name}{steelSaid}", e => { e.AddSteelSection(f.Name, anyLike.Name, f.Material, sp, dd, bb, stf, tww, lengthM, fillet); e.SetFrameSectionModifiers(f.Name, smods); });
+                var fillet = !sp && !unequal && RowFillets(now).TryGetValue(f.Name, out var fr) && EdbEdits.FilletKnown(lengthM, dd, bb, stf, tww, fr.R) ? fr.R : 0;
+                var steelSaid = SizeNotProven(sp ? EdbEdits.PipeUnknown(dd, tww, lengthM) : fillet > 0 ? null : EdbEdits.SteelIUnknown(dd, bb, stf, tww, lengthM) ?? (unequal ? EdbEdits.SteelIUnknown(dd, low, lowT, tww, lengthM) : null));
+                Do($"add {(sp ? "steel pipe" : "steel I")} {f.Name} {N(dd)} x {N(sp ? tww : bb)} like {anyLike.Name}{steelSaid}", e => { e.AddSteelSection(f.Name, anyLike.Name, f.Material, sp, dd, bb, stf, tww, lengthM, fillet, low, lowT); e.SetFrameSectionModifiers(f.Name, smods); });
                 continue;
             }
             // From a rectangle of the same material and the same kind of rebar (beam or column), so the copy's other values are
