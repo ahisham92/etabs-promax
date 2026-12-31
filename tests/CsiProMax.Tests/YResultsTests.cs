@@ -142,6 +142,46 @@ static class YResultsTests
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
 
+        yield return ("results reader: SAP2000's links, and its reactions at joints on area springs and one-joint links, are its own (run RS2N, 2026-12-31)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-sapsprings-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/sap-springs.zip"), folder);
+                using var run = RunResults.Open(Path.Combine(folder, "springs.sdb"));
+                static double N(string t) => double.Parse(t, System.Globalization.CultureInfo.InvariantCulture);
+                foreach (var (table, first) in new[] { ("JointReact", 5), ("LinkForce", 6), ("LinkDeformation", 5) })
+                {
+                    var values = 0;
+                    var seen = new Dictionary<string, int>();
+                    foreach (var row in File.ReadAllLines(Path.Combine(folder, table + ".txt")).Skip(1).Select(l => l.Split('\t')))
+                    {
+                        var c = run.Case(row[first - 3])!;
+                        // a mode or a pushover step is numbered from 1, a history's from 0; one value has the step 0
+                        var step = c.Name == "LMH" ? -1 : Math.Max(0, (int)N(row[first - 1]) - 1);
+                        var nth = seen[string.Join("|", row.Take(2)) + c.Name + row[first - 1]] = seen.GetValueOrDefault(string.Join("|", row.Take(2)) + c.Name + row[first - 1]) + 1;
+                        if (step < 0) step = (int)Math.Round(N(row[first - 1]) / 0.05);
+                        double[] ours;
+                        if (table == "JointReact") ours = CsiProMax.Assistant.Tools.YJointResults.AtTheirJoints(run, run.GetReactions(c, step))![run.Joints.First(j => j.Name == row[1]).Index];
+                        else
+                        {
+                            var link = run.Links!.ToList().FindIndex(l => l.Name == row[0]);
+                            if (table == "LinkForce") { var both = (run.GetLinkStateForces(c, step) ?? run.GetLinkForces(c, step))![link]; ours = nth == 1 ? both.I : both.J; }
+                            else ours = run.GetLinkStates(c, step)?[link].Moved ?? run.GetLinkDeformations(c, step)![link];
+                        }
+                        for (var k = 0; k < 6; k++)
+                        {
+                            var own = N(row[first + k]);
+                            Check(Math.Abs(own - ours[k]) <= 1e-9 * Math.Max(1, Math.Abs(own)) + 1e-9, $"{table} {string.Join("|", row.Take(first))} number {k + 1}: SAP2000 {own}, ours {ours[k]}");
+                            if (own != 0) values++;
+                        }
+                    }
+                    Check(values > 300, table + " compared only " + values + " values other than 0");
+                }
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
         yield return ("results reader: Structa's is gone, its author is named for what follows its work, and cpm y-results and y-compare go by ours", () =>
         {
             var root = SourceText.Root();

@@ -20033,7 +20033,7 @@ function eteMore(a) {
     case "wallCurve": return eteWallCurve();
     case "relabel": return eteRelabel();
     case "beamsToSlab": return eteBeamsToSlab();
-    case "convertMesh": return hmSay("The selected floors have no current mesh to convert.");
+    case "convertMesh": return edxConvertMesh();
     case "divLinks": case "revLinks": return edxAct(a);
     default: return eteShellEdit(a);
   }
