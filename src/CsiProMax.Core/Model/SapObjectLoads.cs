@@ -169,10 +169,10 @@ public static class SapObjectLoads
         var at = o.LastIndexOf('@');
         if (at <= 0) throw new ArgumentException($"'{o}' is not label@story.");
         var (label, story) = (o[..at], o[(at + 1)..]);
-        if (kind == "frame") return (m.LineAssigns.Find(x => x.Label == label && x.Story == story) ?? throw new ArgumentException($"There is no frame {o}."), label);
-        if (kind == "area") return (m.AreaAssigns.Find(x => x.Label == label && x.Story == story) ?? throw new ArgumentException($"There is no area {o}."), label);
+        if (kind == "frame") return (m.LineOn(label, story) ?? throw new ArgumentException($"There is no frame {o}."), label);
+        if (kind == "area") return (m.AreaOn(label, story) ?? throw new ArgumentException($"There is no area {o}."), label);
         if (m.Point(label) is null || m.StoryIndex(story) < 0) throw new ArgumentException($"There is no joint {o}.");
-        var pa = m.PointAssigns.Find(x => x.Point == label && x.Story == story);
+        var pa = m.PointOn(label, story);
         if (pa is null) m.PointAssigns.Add(pa = new PointAssign { Point = label, Story = story });
         return (pa, label);
     }
