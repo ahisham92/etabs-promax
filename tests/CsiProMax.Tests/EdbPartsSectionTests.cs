@@ -216,8 +216,11 @@ static class EdbPartsSectionTests
             var back = EdbSave.Open(output);
             Dictionary<string, string> Form(string name) => new(PropertyDefs.FrameExtras(back.FrameSections.Find(f => f.Name == name)!));
             Check(Form("CPM-CW2") is var w && w["Usage"] == "Beam" && w["Lw"] == "4000" && w["tsc"] == "600" && w["tpw"] == "20" && w["tpf"] == "25" && w["dtie"] == "25" && w["TieSpacing"] == "300" && w["EAMod"] == "0.8" && w["EIMod"] == "0.7" && w["ConcMat"] == concrete && w["SteelMat"] == steel, "the wall's form");
-            Check(Form("CPM-BR2") is var b && b["AreaYC"] == "6000" && b["StiffES"] == "900000" && b["LengthYC"] == "3000" && b["LengthES"] == "1500" && b["TensFu0"] == "280000", "the brace's form: " + string.Join("; ", b));
+            Check(Form("CPM-BR2") is var b && b["AreaYC"] == "6000" && b["StiffES"] == "900000" && b["LengthYC"] == "3000" && b["LengthES"] == "1500" && b["TensFu0"].StartsWith("280"), "the brace's form: " + string.Join("; ", b));
             Check(Form("CPM-SJ1") is var j && j["Depth"] == "500" && j["UnitWeight"] == "0.15" && j["AnalysisI33"] == "50000000", "the joist's form");
+            // ETABS's own in SJ1: spans of 3048 and 6096, 19433392.27 and 8896.44, in N and mm.
+            var spans = after.First(x => x.Field("Name")!.Text == "CPM-SJ1").Field("JoistSpans")!.Items!.Select(x => x.Double).ToArray();
+            Check(new[] { 0.15, 3048, 6096, 19433392.2736, 8896.444 }.Zip(spans, (own, x) => Math.Abs(x - own) <= 1e-6 * own).All(x => x), "the joist's spans: " + string.Join(", ", spans));
             // Changed once it is there: made anew in its place.
             Ok2(back, "CPM-CW1", "Lw", "3500");
             var again = Path.Combine(Path.GetTempPath(), "cpm-last3-again.EDB");

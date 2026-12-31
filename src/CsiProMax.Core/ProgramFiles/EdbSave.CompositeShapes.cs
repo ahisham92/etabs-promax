@@ -101,7 +101,7 @@ public static partial class EdbSave
             var (own, of, had, metre) = (f.Name, f.Material, FrameModifiers(f.Lines), ModelUnits.LengthM(was.Units.Length) ?? 1);
             Do($"add standard joist {own} {N(V("Depth"))} deep", e =>
             {
-                e.AddStandardJoist(own, of, V("Depth"), V("UnitWeight"), Typed(row, "AnalysisI33") is > 0 and var i ? i : V("MomInertia"), V("MomentCap"), V("ShearCap"), V("MinSpanLen"), V("MaxSpanLen"), metre);
+                e.AddStandardJoist(own, of, V("Depth"), V("UnitWeight"), Typed(row, "AnalysisI33") is > 0 and var i ? i : V("MomInertia"), V("MomentCap"), V("ShearCap"), V("MinSpanLen"), V("MaxSpanLen"), metre, ModelUnits.ForceKn(was.Units.Force) ?? 1);
                 e.SetFrameSectionModifiers(own, had);
             });
             return;

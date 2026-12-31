@@ -310,8 +310,8 @@ static class FrameStandInTests
             stuck.Api = api = new ShapeTables(rows) { Refuses = FrameTableShapes.Table("Buckling Restrained Brace")! };
             said.Clear();
             report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
-            Check(api.Rows.Count == rows.Count - 1 && report.Count == 2 && report[1].Contains("section S-COVER ISection S-I") && !report[1].Contains("S-SJ") && report[1].Contains("not this one"), string.Join(" | ", report));
-            Check(said.Exists(l => l.Contains("section S-COVER into ETABS (" + api.Refuses)), "its own line: " + string.Join(" | ", said));
+            Check(api.Rows.Count == rows.Count - 1 && report.Count == 2 && report[1].Contains("section S-BRB t3 200") && !report[1].Contains("S-SJ") && report[1].Contains("not this one"), string.Join(" | ", report));
+            Check(said.Exists(l => l.Contains("section S-BRB into ETABS (" + api.Refuses)), "its own line: " + string.Join(" | ", said));
 
             const string log = "Table name:  FRAME SECTION PROPERTY DEFINITIONS - BUCKLING RESTRAINED BRACE Record:  1 The UserInElast field was not found; default values will be used | Table name:  FRAME SECTION PROPERTY DEFINITIONS - BUCKLING RESTRAINED BRACE Record:  1 The FDType field was not found; default values will be used";
             Check(EditableTables.OnlyFieldsIgnored(log, 2) && !EditableTables.OnlyFieldsIgnored(log, 3) && !EditableTables.OnlyFieldsIgnored(log + " record skipped", 2), "a field left at its default is not a refusal");

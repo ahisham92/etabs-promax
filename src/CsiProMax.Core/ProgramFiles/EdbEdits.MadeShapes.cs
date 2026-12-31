@@ -57,7 +57,7 @@ public sealed partial class EdbEdits
             (41, v.I33 / (side - v.Y)), (42, v.I33 / v.Y), (43, v.I22 / (bottom / 2)), (44, v.I22 / (bottom / 2)), (45, v.Z33), (46, v.Z22), (47, Math.Sqrt(v.I33 / v.Area)), (48, Math.Sqrt(v.I22 / v.Area)), (50, Math.Max(v.I33, v.I22)), (51, Math.Min(v.I33, v.I22)), (52, 0));
         NoOutline(section);
         if (s[FsBrace].Items is not { Count: > 7 } brace) throw NoTemplate("the hysteresis data of a brace");
-        // A new brace's own: 280 kN and 0.8 mm, where every other section has 240 and 6 (BR1 beside SJ1 and CW1).
+        // As ETABS keeps them in a file in N and mm, whatever the numbers say. A new brace's own: 280 and 0.0008, where every other section has 240 and 6 (BR1 beside SJ1 and CW1).
         var force = brace[4].Items![8].Double / 280;
         SetDoubles(brace[4].Items!, (7, 280 * force), (10, -280 * force), (13, brace[4].Items![14].Double / 60 * 0.0008), (15, -brace[4].Items![14].Double / 60 * 0.0008));
         foreach (var (field, part, at, proven) in BraceFields)
@@ -74,7 +74,7 @@ public sealed partial class EdbEdits
     /// Adds a standard steel joist: its depth, its inertia for the analysis and its weight per length, from which its area comes. ETABS leaves the other values of a new section's
     /// own rectangle in it, 900 by 600 mm.
     /// </summary>
-    public void AddStandardJoist(string name, string material, double depth, double weight, double inertia, double moment, double shear, double shortest, double longest, double lengthM)
+    public void AddStandardJoist(string name, string material, double depth, double weight, double inertia, double moment, double shear, double shortest, double longest, double lengthM, double forceKn)
     {
         if (!(depth > 0 && inertia > 0)) throw Refused($"standard joist {name} without its depth or its moment of inertia");
         var sections = NewSections(name);
@@ -89,7 +89,7 @@ public sealed partial class EdbEdits
         NoOutline(section);
         var spans = section.Field("JoistSpans")!;
         // The defaults ETABS gave SJ1 and SJ2: spans of 10 and 20 ft, 2 kips, 14.33 kip-ft.
-        var kip = s[FsBrace].Items?[4].Items?[8].Double is { } f280 ? f280 / 280 * 4.4482220 : throw NoTemplate("the hysteresis data of a brace");
+        var kip = 4.448222 / forceKn;
         double[] row = [weight, shortest > 0 ? shortest : 3.048 / lengthM, longest > 0 ? longest : 6.096 / lengthM, moment > 0 ? moment : 172.0 * kip * 0.0254 / lengthM, shear > 0 ? shear : 2 * kip];
         spans.Items = [.. row.Select(x => new Value { Kind = Kind.Double, Bytes = BitConverter.GetBytes(x) })];
         s[s.IndexOf(spans) - 1].Number = 5;
