@@ -47206,13 +47206,13 @@ function etfVideo() {
   const cases = [...disp.keys()]; if (!cases.length) return hmSay("There are no joint displacements to film: run the analysis first.", true);
   if (!panes[active] || panes[active].mode === "plot") return hmSay("Make a 3-D, plan or elevation view the active window first.", true);
   const row = (l, h) => `<span>${l}</span>${h}`, num = (id, v, a) => `<input type="number" id="${id}" value="${v}" ${a || 'min="1" step="1"'}>`;
-  const at = cases.includes(res.case) ? res.case : cases[0], src = panes[active].cv;
+  const at = cases.includes(res.case) ? res.case : cases[0], src = panes[active].cv, plot = plotSpec || defaultStorySpec(); // the plot last made, or the story drifts
   const d = dialog("Create Video", `<fieldset><legend>Video</legend><div class="g2">${row("Load Case, Combination or Mode", `<select id="vdC">${cases.map(c => `<option ${c === at ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>`)}</div>
       <label style="display:block;margin:6px 0 2px"><input type="radio" name="vdK" value="cycle" checked> Cyclic: the shape swings to one side and the other</label>
       <div class="g2" style="padding-left:22px">${row("Number of Cycles", num("vdN", 3))}${row("Duration, sec", num("vdT", 6, 'min="0.1" step="any"'))}</div>
       <label style="display:block;margin:6px 0 2px"><input type="radio" name="vdK" value="steps"> Multi-step: the case's saved steps, one after the other</label>
       <div class="g2" style="padding-left:22px">${row("First Step", num("vdA", 0, 'step="any"'))}${row("Last Step", num("vdB", 0, 'step="any"'))}${row("Every", num("vdE", 1))}</div></fieldset>
-    <fieldset><legend>Picture</legend><div class="g2">${row("Pictures per Second", num("vdF", 20, 'min="1" max="60" step="1"'))}${row("Width, pixels", num("vdW", src.width, 'min="16" max="7680" step="1"'))}${row("Scale Factor (0: automatic)", num("vdS", res.userScale || 0, 'min="0" step="any"'))}</div>
+    <fieldset><legend>Picture</legend><div class="g2">${row("Pictures per Second", num("vdF", 20, 'min="1" max="60" step="1"'))}${row("Width, pixels", num("vdW", src.width, 'min="16" max="7680" step="1"'))}${row("Scale Factor (0: automatic)", num("vdS", res.userScale || 0, 'min="0" step="any"'))}${row("Plot beside the Model", `<select id="vdG"><option value="">None</option>${plot && plot.title ? `<option value="1">${esc(plot.title)}</option>` : ""}</select>`)}</div>
       <label style="display:block;margin-top:6px"><input type="checkbox" id="vdP"> Also save each picture as a .bmp file beside the video</label></fieldset>
     <div class="note" id="vdSay"></div>`, [["Save As...", d => { etfVideoSave(d); return false; }], ["Cancel", d => { d.stop = true; }]], {width: 470});
   const sync = () => {
@@ -47241,7 +47241,7 @@ function etfVideoPictures(o) {
 }
 async function etfVideoSave(d) {
   if (d.busy) return; formError(d, "");
-  const o = {case: q(d, "#vdC").value, kind: q(d, "[name=vdK]:checked").value, cycles: etrNum(d, "#vdN"), seconds: etrNum(d, "#vdT"), first: etrNum(d, "#vdA"), last: etrNum(d, "#vdB"), every: etrNum(d, "#vdE"), fps: Math.round(etrNum(d, "#vdF")), width: Math.round(etrNum(d, "#vdW")), scale: Math.abs(etrNum(d, "#vdS")), pictures: q(d, "#vdP").checked};
+  const o = {case: q(d, "#vdC").value, kind: q(d, "[name=vdK]:checked").value, cycles: etrNum(d, "#vdN"), seconds: etrNum(d, "#vdT"), first: etrNum(d, "#vdA"), last: etrNum(d, "#vdB"), every: etrNum(d, "#vdE"), fps: Math.round(etrNum(d, "#vdF")), width: Math.round(etrNum(d, "#vdW")), scale: Math.abs(etrNum(d, "#vdS")), pictures: q(d, "#vdP").checked, plot: q(d, "#vdG").value ? plotSpec || defaultStorySpec() : null};
   if (!(o.fps >= 1 && o.fps <= 60)) return formError(d, "Pictures per second go from 1 to 60.");
   if (!(o.width >= 16 && o.width <= 7680)) return formError(d, "The width goes from 16 to 7680 pixels.");
   const film = etfVideoPictures(o); if (film.error) return formError(d, film.error);
@@ -47266,7 +47266,14 @@ async function etfVideoSave(d) {
 async function etfVideoFilm(list, o, say, stopped, each) {
   const was = {mode: res.mode, case: res.case, anim: res.anim, defContour: res.defContour, own: disp.get(o.case)}, frames = [], p = panes[active];
   const size0 = [p.cv.width, p.cv.height], w = o.width & ~1, h = Math.max(2, Math.round(size0[1] * w / size0[0]) & ~1);
-  let last = null;
+  let last = null, beside = null;
+  if (o.plot) {
+    // one plot at the model's right, half as wide or as wide as its numbers need, drawn once at the view's own size of letters
+    const k = h / Math.max(1, p.cv.clientHeight || size0[1]), had = plotSpec, T = theme(), g = (beside = document.createElement("canvas")).getContext("2d");
+    beside.width = Math.round(Math.max(w / 2, 380 * k)) & ~1; beside.height = h; g.fillStyle = css(T.canvas); g.fillRect(0, 0, beside.width, h); g.scale(k, k);
+    try { plotSpec = o.plot; drawPlot({mode: "plot", id: -1}, g, T, beside.width / k, h / k); } finally { plotSpec = had; }
+  }
+  const all = w + (beside ? beside.width : 0);
   try {
     res.mode = "deformed"; res.case = o.case; res.anim = false; syncResults(); colourDirty = true;
     for (let i = 0; i < list.length; i++) {
@@ -47275,7 +47282,7 @@ async function etfVideoFilm(list, o, say, stopped, each) {
       if (last !== list[i].map) { disp.set(o.case, last = list[i].map); pointsDirty = true; }
       video = {k: list[i].k}; render(performance.now());
       const c = document.createElement("canvas"), g = c.getContext("2d"), pic = etfPaneCanvas(false); video = null;
-      c.width = w; c.height = h; g.imageSmoothingQuality = "high"; g.drawImage(pic, 0, 0, w, h);
+      c.width = all; c.height = h; g.imageSmoothingQuality = "high"; g.drawImage(pic, 0, 0, w, h); if (beside) g.drawImage(beside, w, 0);
       frames.push(etfJpeg(c).bytes);
       if (each) await each(c, i);
       say(i + 1); await new Promise(r => setTimeout(r, 0));
@@ -47284,7 +47291,7 @@ async function etfVideoFilm(list, o, say, stopped, each) {
     video = null; if (was.own) disp.set(o.case, was.own);
     res.mode = was.mode; res.case = was.case; res.anim = was.anim; res.defContour = was.defContour; pointsDirty = colourDirty = true; syncResults(); draw();
   }
-  return etfAvi(frames, w, h, o.fps);
+  return etfAvi(frames, all, h, o.fps);
 }
 // An AVI of JPEG pictures with its index, as Cobalt writes it (AnimationVideoWriter.cs by Joey, github.com/cubicrootofi, used with
 // the author's permission: docs/CREDITS.md). Every picture stands by itself, so any player can go to any of them.

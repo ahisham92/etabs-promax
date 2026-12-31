@@ -400,6 +400,7 @@ static class EtabsFileMenuTests
         {
             var v = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             Check(v.Split("[\"Create Video...\", \"m:etf:video\", \"\", !disp.size]").Length == 3, "Create Video is not in ETABS's and SAP2000's File menus, greyed without displacements");
+            Check(v.Contains("etfAvi(frames, all, h, o.fps)", StringComparison.Ordinal) && v.Contains("Plot beside the Model", StringComparison.Ordinal), "no plot beside the model");
             Check(v.Contains("if (a === \"video\") return etfVideo();", StringComparison.Ordinal) && v.Contains("append: i > 0", StringComparison.Ordinal), "the form does not open, or a long film goes in one message");
             var picture = v[v.IndexOf("function etfPaneCanvas(", StringComparison.Ordinal)..];
             Check(picture[..picture.IndexOf("\n}", StringComparison.Ordinal)].Contains("g.drawImage(glc,", StringComparison.Ordinal), "the picture of a docked view has no model in it");
