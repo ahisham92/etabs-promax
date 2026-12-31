@@ -9062,7 +9062,9 @@ async function etgWallOverwrites(pier, d) {
     const at = o.type === "f" ? secs.frame_sections.find(s => s.name === o.section) || {} : secs.shell_sections.find(s => s.name === o.section) || {}, v = {LLRF: "1", Material: at.material};
     if (aci) v.SDGrade = Object.keys(aciGrades).find(k => aciGrades[k] === said || k === said);
     const parts = picked.filter(x => x[K] === o[K] && x.story === o.story);
-    if (pier) { v.PierSecType = "Uniform Reinforcing Section"; if (hmU().l !== "in" && hmU().l !== "ft" && bars.includes("10")) v.EndBar = v.EdgeBar = "10"; return v; }
+    if (pier) { v.PierSecType = "Uniform Reinforcing Section"; const mm = {mm: 1, cm: 10, m: 1000}[hmU().l];
+      // L6-pier and L6b-pier-400 (2026-12-31): bars of 10 in a wall of 250 mm and of 12 in one of 400, both at 250 with a cover of 31.3 (1.25 in at 25 mm). Another thickness's bar is not pictured.
+      if (mm && aci) { v.EdgeBarSpc = 250 / mm; v.ClearCover = 31.3 / mm; const bar = {250: "10", 400: "12"}[Math.round((at.thickness || 0) * mm)]; if (bar && bars.includes(bar)) v.EndBar = v.EdgeBar = bar; } return v; }
     if (parts.length !== 1) return v;
     const g = o.type === "f" ? {L: len(sub(o.b, o.a)), t: (at.dims || {}).B, d: (at.dims || {}).D} : o.pts.length === 4 ? (() => { const z = o.pts.map(p => p[2]), lo = o.pts.filter(p => p[2] - Math.min(...z) < 1e-6 * (1 + Math.abs(p[2]))); return {L: lo.length === 2 ? len(sub(lo[1], lo[0])) : NaN, t: at.thickness, d: Math.max(...z) - Math.min(...z)}; })() : {};
     if (g.L > 0 && g.t > 0 && g.d > 0) { v.Length = g.L; for (const e of ["Left", "Right"]) Object.assign(v, {["Thk" + e]: g.t, ["Depth" + e]: g.d, ["CovBot" + e]: g.d / 10, ["CovTop" + e]: g.d / 10, ["SlabWidth" + e]: 0, ["SlabDepth" + e]: 0}); }

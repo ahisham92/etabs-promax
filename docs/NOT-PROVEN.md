@@ -748,6 +748,7 @@ a joint, a cable, a link and two solids, locked and not, have the rows, words an
 | --- | --- | --- |
 | SAFE's Information forms: the order and words of their rows | ETABS 23.2's help pages of the same forms, and the look of ETABS's | A picture of each form's tabs |
 | An opening's Design tab: not made; a wall's Wall Curve Type is shown, not changed | | A picture of the tab |
+| The bar ETABS chooses for a pier with Uniform Reinforcing in a wall other than 250 mm (10) or 400 mm (12), and all of it in US units | Shown as Program Determined | A picture of the pier's overwrites at 200, 300, 500 and 600 mm, and one in US units |
 | A frame's Design Overwrites and the overwrites forms: End I and End J of an automatic end offset (blank here), a composite beam's deck and floor sizes (blank), "Program Determined" of Beam Fu, Plate Fy and of every pier and spandrel item, whose program's own value is not read from the .EDB | The items' own words | Pictures of each on a designed model, with its .EDB |
 | A composite beam's Consider Axial Force and Magnify Moments, Lx, Ly and Lz: shown, not changed, as ETABS's table has no column for them | | A save with each changed |
 | Rows of a bracing or vibration choice other than the pictured one (Length Specified; criteria other than Walking) | The table's columns | A picture of each choice |
