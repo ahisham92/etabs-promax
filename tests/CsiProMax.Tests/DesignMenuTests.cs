@@ -151,7 +151,8 @@ static class DesignMenuTests
                 Check(List(now["designs"]!["steel"]!["combinations"]!["Strength"]).SequenceEqual([combo]), "the steel combination: " + now["designs"]!["steel"]!.ToJsonString());
                 Check(List(now["designs"]!["steel"]!["groups"]).SequenceEqual(["CPM-DG"]), "the steel design group: " + now["designs"]!["steel"]!.ToJsonString());
                 Check(now["procedure_of"]![frame]?.ToString() == "No Design", "the procedure: " + now["procedure_of"]!.ToJsonString());
-                Check((now["bracing"]![frame]?["Lateral Bracing"]?["point"] as JsonArray)?.Count == 3, "the bracing: " + now["bracing"]!.ToJsonString());
+                // The file has the braces of every frame since 2026-12-31 (U01), a top and a bottom one where All was picked.
+                Check((now["bracing"]![frame]?["Lateral Bracing"]?["point"] as JsonArray)?.Select(b => $"{b!["Type"]} {b["RelDist"]}").Order(StringComparer.Ordinal).SequenceEqual(["Bottom 0.75", "Top 0.25", "Top 0.75"]) == true, "the bracing: " + now["bracing"]!.ToJsonString());
                 Check((now["displacement_targets"] as JsonArray)!.Count == 2, "the targets: " + now["displacement_targets"]!.ToJsonString());
             });
         });

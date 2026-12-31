@@ -49,7 +49,7 @@ static class SafeShapesTests
         {
             using var text = new StreamReader(typeof(EdbSave).Assembly.GetManifestResourceStream("layouts-etabs.txt")!);
             var line = text.ReadToEnd().Split('\n').First(l => l.StartsWith("FrameSection@19:", StringComparison.Ordinal));
-            Check(line.Contains(" b i b i d s i s d*7 b b i L(d):JoistSpans d d h i i i L(o):Polygons ", StringComparison.Ordinal), "the fields before a section's outline moved: move MirrorPlaces in EdbEdits.SafeShapes.cs with them, and run the TEEL tests (CPM_TEEL)");
+            Check(line.Contains(" b i b i d s i s d*6 x5 i L(o):BuiltUpItems i L(d):JoistSpans x6 (i i):Roots i i i i L(o):Polygons ", StringComparison.Ordinal), "the fields before a section's outline moved: move MirrorPlaces in EdbEdits.SafeShapes.cs with them, and run the TEEL tests (CPM_TEEL)");
         });
         yield return ("etabs shapes: ETABS's own .e2k line of a tee and an L, with the tip, Ignore Flange and the Mirror ticks, is read and written word for word", () =>
         {

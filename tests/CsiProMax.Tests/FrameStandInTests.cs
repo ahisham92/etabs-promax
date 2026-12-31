@@ -94,6 +94,7 @@ static class FrameStandInTests
             var link = new OfflineEtabs(m);
             Define(link);
             var no = new List<string>();
+            FrameStandIns.Composites(link.Model, ownRecords: false); // as for a file with no concrete section to make their own records from
             var made = FrameStandIns.Into(link.Model, [], no);
             Check(no.Count == 0, string.Join("; ", no));
             Check(link.Model.FrameSections.Find(f => f.Name == "S-CROSS")!.Shape == "Concrete Cross", "the Engine's own model keeps the shape");
@@ -124,6 +125,38 @@ static class FrameStandInTests
             Check(rows.Count == Shapes.Length - 2 && rows.All(r => r.Kind == "Section" && !r.Values.Keys.Any(k => k.StartsWith("Sizes", StringComparison.Ordinal))), "a row for each shape ETABS has a table for: " + rows.Count);
         });
 
+        yield return ("composite columns: the outlines and values of a filled pipe and tube and of an encased rectangle and circle are ETABS's own (SHAPES, CG-form, U07)", () =>
+        {
+            // E over the section's own: 7 in U07, A992 over 4000 psi in the others. Sizes in mm.
+            const double psi = 24855.578060051776 / 199947.97879595764;
+            (double X, double Y)[] I(double d, double b, double id, double ib, double tf, double tw)
+            {
+                double x = (b - ib) / 2, y = (d - id) / 2, w = b / 2 - tw / 2;
+                return [(x, y + id), (x + ib, y + id), (x + ib, y + id - tf), (w + tw, y + id - tf), (w + tw, y + tf), (x + ib, y + tf), (x + ib, y), (x, y), (x, y + tf), (w, y + tf), (w, y + id - tf), (x, y + id - tf)];
+            }
+            foreach (var (name, shape, d, b, tf, tw, steel, first, second, counts, area, i33, i22, z33) in new (string, string, double, double, double, double, (double, double)[]?, double, double, int[], double, double, double, double)[]
+            {
+                ("RFP", "Filled Steel Pipe", 400, 400, 0, 12, null, 1, 1 / 7.0, [34, 34, 32], 30294.071123400438, 410367589.7224834, 410367589.7224839, 3043234.7388891354),
+                ("FST300", "Filled Steel Tube", 300, 300, 12, 12, null, 1, psi, [8, 8, 4], 23293.455633931033, 251546856.36419427, 251546856.36419398, 2147248.438741241),
+                ("RER", "Concrete Encasement Rectangle", 700, 500, 0, 0, I(700, 500, 500, 200, 16, 10), 1 / 7.0, 1, [16, 4, 12], 59497.14285714285, 2436265660.9523764, 1059985809.523808, 10546880),
+                ("T-ECIRC", "Concrete Encasement Circle", 710, 710, 0, 0, I(710, 710, 310, 205, 17.1, 11.1), psi, 1, [33, 7, 12], 57476.79884453372, 1664392223.2555838, 1537101144.4025793, 8372963.651075138),
+            })
+            {
+                var (drawn, parts) = EdbEdits.CompositeOutlines(EdbEdits.CompositeShape(shape), d, b, tf, tw, steel);
+                Check(drawn.Select(o => o.Length).SequenceEqual(counts), $"{name}'s outlines have {string.Join(", ", drawn.Select(o => o.Length))} points");
+                var both = parts.Select(p => SdShapes.Outlined("", p)).ToList();
+                var v = SdShapes.Work(both, s => ReferenceEquals(s, both[0]) ? first : second);
+                foreach (var (what, got, own) in new[] { ("area", v.Area, area), ("I33", v.I33, i33), ("I22", v.I22, i22), ("Z33", v.Z33, z33) })
+                    Check(Math.Abs(got - own) < 1e-5 * own, $"{name}'s {what} is {got}, ETABS's {own}");
+            }
+            // NPZ8 (2026-12-31): the rounded corners of FT3, the inner circle of FP3 (28 sides), and the gap over EC1's steel, 75 degrees up.
+            var tube = EdbEdits.CompositeOutlines(EdbEdits.CompositeShape("Filled Steel Tube"), 500, 300, 20, 20, null, 30).Drawn;
+            Check(tube[0].Length == 32 && tube[1].Length == 32 && tube[2].Length == 28 && Math.Abs(tube[0][2].Y - 477.7645713530756) < 1e-9 && Math.Abs(tube[0][18].X - 279.65925826289066) < 1e-9, "a tube's rounded corners");
+            Check(EdbEdits.CompositeOutlines(EdbEdits.CompositeShape("Filled Steel Pipe"), 150, 150, 0, 20, null).Drawn[0].Length == 32, "a small pipe's inner circle has fewer sides");
+            var gap = EdbEdits.CompositeOutlines(EdbEdits.CompositeShape("Concrete Encasement Circle"), 700, 700, 0, 0, I(700, 700, 500, 200, 16, 10)).Drawn;
+            Check(gap[0].Length == 35 && gap[1].Length == 5 && Math.Abs(gap[0][12].X - 440.59) < 0.01, "the gap over the steel of a circle");
+        });
+
         yield return ("section shapes no save shows: ETABS that does not come back from one of their tables ends the Run by name, and the next Run leaves those out", () =>
         {
             var m = E2kReader.Read(Blank);
@@ -134,27 +167,52 @@ static class FrameStandInTests
             var stuck = (StuckOn)(object)link;
             stuck.Api = new ShapeTables(DesignKept.Rows(engine.Model)) { Refuses = "every" };
             stuck.Names = [.. DesignKept.Rows(engine.Model).Select(r => r.Table).Distinct().Select(t => new TableName(t, t, false))];
-            stuck.Table = FrameTableShapes.Table("Steel Cellular")!;
+            stuck.Table = FrameTableShapes.Table("BU I Cover Plate")!;
             var (was, said) = (EtabsDesignAtRun.TableLimit, new List<string>());
             try
             {
                 EtabsDesignAtRun.TableLimit = TimeSpan.FromSeconds(2);
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 try { EtabsDesignAtRun.PutInto(link, engine.Model, said.Add); throw new Exception("it went on past a table ETABS did not come back from"); }
-                catch (EtabsException ex) { Check(ex.NoAnswer && ex.Message.Contains("S-CELL") && ex.Message.Contains("Run again"), ex.Message); }
+                catch (EtabsException ex) { Check(ex.NoAnswer && ex.Message.Contains("S-COVER") && ex.Message.Contains("Run again"), ex.Message); }
                 Check(clock.Elapsed < TimeSpan.FromSeconds(60), $"it waited {clock.Elapsed}");
-                Check(said.Count == 1 && said[0].Contains("S-CELL"), "the Run Report's last line names the sections: " + string.Join(" | ", said));
+                Check(said.Count == 1 && said[0].Contains("S-COVER"), "the Run Report's last line names the sections: " + string.Join(" | ", said));
                 said.Clear();
                 var report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
-                Check(said.Count == 0 && report.Count == 1 && report[0].Contains("S-CROSS") && report[0].Contains("did not come back"), "the next Run leaves them as they are in the file: " + string.Join(" | ", report));
+                Check(said.Count == 0 && report.Count == 1 && report[0].Contains("S-COVER") && report[0].Contains("did not come back"), "the next Run leaves them as they are in the file: " + string.Join(" | ", report));
 
                 // One section on its own, and the link's own limit, say the same.
-                Ok(engine, "define_frame_shape", new { name = "ONE", shape = "Steel Plate", material = Steel, extras = new { t3 = "200", t2 = "10" } });
-                stuck.Table = FrameTableShapes.Table("Steel Plate")!; stuck.Says = true; said.Clear();
+                Ok(engine, "define_frame_shape", new { name = "ONE", shape = "Cold Formed Hat", material = Steel, extras = new { t3 = "200", t2 = "70", tw = "2", Radius = "4", LipDepth = "15" } });
+                stuck.Table = FrameTableShapes.Table("Cold Formed Hat")!; stuck.Says = true; said.Clear();
                 try { EtabsDesignAtRun.PutInto(link, engine.Model, said.Add); throw new Exception("it went on"); }
                 catch (EtabsException ex) { Check(ex.NoAnswer && ex.Message.Contains("section ONE (" + stuck.Table), ex.Message); }
             }
             finally { EtabsDesignAtRun.TableLimit = was; EtabsDesignAtRun.NeverCameBack.Clear(); stuck.Free.Set(); }
+        });
+
+        yield return ("composite columns: the Run has ETABS work out their torsion itself, by a plain section's row sent back as it is (NPZ10)", () =>
+        {
+            var m = E2kReader.Read(Blank);
+            m.Target = "etabs";
+            var engine = new OfflineEtabs(m);
+            EtabsDesignAtRun.NeverCameBack.Clear();
+            var link = DispatchProxy.Create<ICsiLink, StuckOn>();
+            var stuck = (StuckOn)(object)link;
+            stuck.Table = "none";
+            const string plain = "Frame Section Property Definitions - Concrete Rectangular";
+            stuck.Names = [new TableName(plain, plain, false)];
+            ShapeTables Tables() { var t = new ShapeTables([new(plain, "Section", "C1", "", new() { ["Material"] = "C30", ["t3"] = "500" })]); t.Rows[plain] = [new() { ["Name"] = "C1", ["Material"] = "C30", ["t3"] = "500" }]; return t; }
+            stuck.Api = Tables();
+            Check(EtabsDesignAtRun.PutInto(link, engine.Model).Count == 0 && stuck.Api.Applies == 0, "a model without such a section is left alone");
+            Ok(engine, "define_frame_shape", new { name = "FP", shape = "Filled Steel Pipe", material = Steel, extras = new { t3 = "300", tw = "10", FillMat = Concrete } });
+            Check(EdbSave.WorkedOutClose(engine.Model) is ["FP"], "the section is one of them");
+            var said = new List<string>();
+            var report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
+            Check(stuck.Api.Applies == 1 && stuck.Api.Rows[plain] is [{ } row] && row["t3"] == "500" && said.Count == 1, "one plain row, as it was");
+            Check(report.Count == 1 && report[0].Contains("section FP itself") && report[0].Contains("FP by 2%"), string.Join(" | ", report));
+            stuck.Api = Tables(); stuck.Api.Refuses = plain;
+            report = EtabsDesignAtRun.PutInto(link, engine.Model);
+            Check(report.Count == 1 && report[0].Contains("did not work") && report[0].Contains("FP"), string.Join(" | ", report));
         });
 
         yield return ("section shapes no save shows: the Run puts them all into ETABS with one apply, and only one it did not take goes in again on its own", () =>
@@ -166,7 +224,6 @@ static class FrameStandInTests
             EtabsDesignAtRun.NeverCameBack.Clear();
             engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines.Add([.. PropertyDefs.FrameModifiers.SelectMany(k => new[] { k, "1" })]);
             var rows = DesignKept.Rows(engine.Model);
-            Check(rows.Find(r => r.Name == "S-PREC")!.Values.ContainsKey("SketchType"), "the girder's sketch type");
             Check(rows.Find(r => r.Name == "S-SJ")!.Values.GetValueOrDefault("AMod") == "1", "the joist has modifiers");
             var link = DispatchProxy.Create<ICsiLink, StuckOn>();
             var stuck = (StuckOn)(object)link;
@@ -175,11 +232,11 @@ static class FrameStandInTests
             var api = stuck.Api = new ShapeTables(rows);
             var said = new List<string>();
             var report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
-            Check(api.Applies == 1 && said.Count == 1 && said[0].Contains("S-CELL") && said[0].Contains("S-CH"), $"{api.Applies} applies: " + string.Join(" | ", said.Concat(report)));
+            Check(api.Applies == 1 && said.Count == 1 && said[0].Contains("S-COVER") && said[0].Contains("S-CH"), $"{api.Applies} applies: " + string.Join(" | ", said.Concat(report)));
             Check(api.Rows.Count == rows.Count && report.Count == 1 && !report[0].Contains("did not take"), string.Join(" | ", report));
             // The joist's word in ETABS's table, and the castellated beam's hole that the table does not read back.
             Check(api.Rows[FrameTableShapes.Table("Standard Joist Section")!][0]["DesignType"] == "Standard", "the joist's design type");
-            Check(EtabsDesignAtRun.NotTaken(rows.Find(r => r.Name == "S-CAST")!, new() { ["Name"] = "S-CAST" }, []).Count > 2, "a castellated beam that is not there at all is not taken");
+            Check(EtabsDesignAtRun.NotTaken(new(FrameTableShapes.Table("Steel Castellated")!, "Section", "S-CAST", "", new() { ["HoleSpacing"] = "400", ["HoleWidth"] = "150", ["TopRootISection"] = "S-I" }), new() { ["Name"] = "S-CAST" }, []).Count > 2, "a castellated beam that is not there at all is not taken");
 
             // Modifiers of the user's that the joist's table cannot take are named; the joist still goes in.
             engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines[^1] = ["AMOD", "0.5", "JMOD", "1"];
@@ -190,11 +247,11 @@ static class FrameStandInTests
             engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines.RemoveAt(engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines.Count - 1);
 
             // One apply for all is refused by one table: each goes in on its own, and that one is named.
-            api = stuck.Api = new ShapeTables(rows) { Refuses = FrameTableShapes.Table("Steel Cellular")! };
+            api = stuck.Api = new ShapeTables(rows) { Refuses = FrameTableShapes.Table("BU I Cover Plate")! };
             said.Clear();
             report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
-            Check(api.Rows.Count == rows.Count - 1 && report.Count == 2 && report[1].Contains("section S-CELL HoleDiameter 300") && !report[1].Contains("S-CAST") && report[1].Contains("not this one"), string.Join(" | ", report));
-            Check(said.Exists(l => l.Contains("section S-CELL into ETABS (" + api.Refuses)), "its own line: " + string.Join(" | ", said));
+            Check(api.Rows.Count == rows.Count - 1 && report.Count == 2 && report[1].Contains("section S-COVER ISection S-I") && !report[1].Contains("S-CAST") && report[1].Contains("not this one"), string.Join(" | ", report));
+            Check(said.Exists(l => l.Contains("section S-COVER into ETABS (" + api.Refuses)), "its own line: " + string.Join(" | ", said));
 
             const string log = "Table name:  FRAME SECTION PROPERTY DEFINITIONS - BUCKLING RESTRAINED BRACE Record:  1 The UserInElast field was not found; default values will be used | Table name:  FRAME SECTION PROPERTY DEFINITIONS - BUCKLING RESTRAINED BRACE Record:  1 The FDType field was not found; default values will be used";
             Check(EditableTables.OnlyFieldsIgnored(log, 2) && !EditableTables.OnlyFieldsIgnored(log, 3) && !EditableTables.OnlyFieldsIgnored(log + " record skipped", 2), "a field left at its default is not a refusal");
@@ -224,6 +281,42 @@ static class FrameStandInTests
                 Check(PropertyDefs.FrameExtras(link.Model.FrameSections.Find(f => f.Name == "S-CROSS")!)["t3"] == "700" && PropertyDefs.FrameExtras(link.Model.FrameSections.Find(f => f.Name == "S-CC")!)["t3"] == "220", "the new sizes");
                 Check(!link.Model.FrameSections.Exists(f => f.Name == "S-PLATE") && !ProjectInformation.LogLines(link.Model).Exists(l => l.Contains("S-PLATE")), "the deleted one and its line are gone");
                 Check(!ProjectInformation.Log(link.Model).Contains("S-CROSS"), "the Engine's log form does not show the lines");
+
+                // The composite columns are ETABS's own shapes in the file: one changed, the steel inside two changed, and that steel not deleted.
+                string Shapes() => string.Join(" ", new[] { "S-TUBE", "S-FPIPE", "S-ENCR", "S-ENCC" }.Select(n => EdbModel.Read(ProgramFile.Read(copy)).FrameSections.Find(f => f.Name == n)?.Shape));
+                Check(Shapes() == "Filled Steel Tube Filled Steel Pipe Concrete Encasement Rectangle Concrete Encasement Circle", "in the file: " + Shapes());
+                double Area(string n) => ProgramModel.Open(ProgramFile.Read(copy)).Section(2).Field("FrameSections")!.Items!.First(f => f.Field("Name")!.Text == n).Items![33].Double;
+                var (tube, round) = (Area("S-TUBE"), Area("S-ENCC"));
+                Ok(link, "define_frame_shape", new { name = "S-TUBE", was = "S-TUBE", shape = "Filled Steel Tube", material = Steel, extras = new { t3 = "350", t2 = "250", tf = "10", tw = "12", FillMat = Concrete } });
+                Ok(link, "define_frame_shape", new { name = "S-I", was = "S-I", shape = "Steel I/Wide Flange", material = Steel, dims = new { D = 400, B = 200, TF = 20, TW = 10 } });
+                link.SaveIntoOpenedFile();
+                Check(Area("S-TUBE") > tube * 1.05 && Area("S-ENCC") > round * 1.01, $"the areas follow the new sizes: {tube} to {Area("S-TUBE")}, {round} to {Area("S-ENCC")}");
+                link = Open();
+                Check(PropertyDefs.FrameExtras(link.Model.FrameSections.Find(f => f.Name == "S-ENCC")!)["EmbedISect"] == "S-I", "the steel in it");
+                link.Model.FrameSections.RemoveAll(f => f.Name is "S-I" or "S-COVER" or "S-CAST" or "S-CELL" or "S-CJ");
+                var output = copy + ".2.EDB";
+                var refused = EdbSave.Save(copy, link.Model, output);
+                Check(!refused.Written && refused.Refused.Any(r => r.Contains("S-I")), "the steel inside is not deleted: " + string.Join("; ", refused.Refused.Concat(refused.Edits)));
+
+                // A file an Engine of 0.4.128 to 0.4.130 saved has the drawn parts: the next save gives it the shapes.
+                link = Open();
+                FrameStandIns.Composites(link.Model, ownRecords: false);
+                var no = new List<string>();
+                var old = FrameStandIns.Into(link.Model, [], no);
+                try
+                {
+                    var drawn = EdbSave.Save(copy, old, output);
+                    Check(drawn.Written, "drawn parts: " + string.Join("; ", drawn.Refused.Concat(no)));
+                    File.Copy(output, copy, true);
+                    Check(Shapes() == "SD Section SD Section SD Section SD Section", "drawn: " + Shapes());
+                    link = Open();
+                    Check(link.Model.FrameSections.Find(f => f.Name == "S-ENCR")!.Shape == "Concrete Encasement Rectangle", "the shape comes back");
+                    var again = EdbSave.Save(copy, link.Model, output);
+                    Check(again.Written && again.Refused.Count == 0, "the shapes in their place: " + string.Join("; ", again.Refused));
+                    File.Copy(output, copy, true);
+                    Check(Shapes() == "Filled Steel Tube Filled Steel Pipe Concrete Encasement Rectangle Concrete Encasement Circle", "after it: " + Shapes());
+                }
+                finally { File.Delete(output); }
             }
             finally { File.Delete(copy); }
         });
@@ -263,6 +356,10 @@ public sealed class ShapeTables(List<DesignKept.Row> rows)
     // ETABS 23.2's joist table has no property modifiers.
     string[] Of(string key) => ["Name", .. rows.Where(r => r.Table == key).SelectMany(r => r.Values.Keys).Distinct().Where(k => !key.EndsWith("Steel Joist") || !k.EndsWith("Mod")).Where(k => k != "SketchType")];
     public ShapeTables DatabaseTables => this;
+    public ShapeTables PropFrame => this;
+    /// <summary>The torsion constant is 2% more once the sections have been worked out again.</summary>
+    public int GetSectProps(string name, ref double a, ref double as2, ref double as3, ref double j, ref double i22, ref double i33, ref double s22, ref double s33, ref double z22, ref double z33, ref double r22, ref double r33)
+    { j = Applies > 0 ? 102 : 100; return 0; }
     public int GetAllFieldsInTable(string key, ref int version, ref int n, ref string[] keys, ref string[] names, ref string[] about, ref string[] units, ref bool[] importable)
     { keys = names = about = Of(key); units = [.. keys.Select(_ => "")]; importable = [.. keys.Select(_ => true)]; n = keys.Length; return 0; }
     public int GetTableForEditingArray(string key, string group, ref int version, ref string[] fields, ref int records, ref string[] data)

@@ -88,18 +88,21 @@ public sealed partial class EdbEdits
 
     /// <summary>ETABS 23.2's shear area from an outline: across the depth (As2) or across the width (As3).</summary>
     /// <param name="inertia">The moment of inertia about the axis the shear bends about: I33 for As2, I22 for As3.</param>
-    public static double OutlineShearArea((double X, double Y)[] clockwise, bool acrossWidth, double inertia)
+    public static double OutlineShearArea((double X, double Y)[] clockwise, bool acrossWidth, double inertia) => OutlineShearArea([clockwise], acrossWidth, inertia);
+
+    /// <summary>The same of a section in pieces, as a castellated one is at a hole: the slices of all its pieces are added up (NPZ9, 2026-12-31).</summary>
+    public static double OutlineShearArea((double X, double Y)[][] pieces, bool acrossWidth, double inertia)
     {
         const int slices = 100;
         const double close = 1e-6;                                          // of a slice: a corner that stands on a slice line
         // s runs across the slices from the section's edge, in slices; t is the other direction, up from the triangle's long side.
         double At((double X, double Y) p) => acrossWidth ? p.X : p.Y;
-        double low = clockwise.Min(At), h = (clockwise.Max(At) - low) / slices;
+        double low = pieces.Min(o => o.Min(At)), h = (pieces.Max(o => o.Max(At)) - low) / slices;
         (double S, double T) Turned((double X, double Y) p) => ((At(p) - low) / h, acrossWidth ? p.Y : -p.X);
-        var outline = clockwise.Select(Turned).ToArray();
         var lines = SliceLines(h * slices);
         var area = new double[slices];
         var moment = new double[slices];
+        foreach (var outline in pieces.Select(o => o.Select(Turned).ToArray()))
         for (var side = 0; side < outline.Length; side++)
         {
             var (p, q) = (outline[side], outline[(side + 1) % outline.Length]);
@@ -114,7 +117,7 @@ public sealed partial class EdbEdits
             }
         }
         var centroid = moment.Sum() / area.Sum();
-        foreach (var triangle in OutlineTriangles(clockwise))
+        foreach (var triangle in pieces.SelectMany(OutlineTriangles))
         {
             var corners = triangle.Select(Turned).OrderBy(c => c.S).ToArray();
             var (first, middle, last) = (corners[0], corners[1], corners[2]);

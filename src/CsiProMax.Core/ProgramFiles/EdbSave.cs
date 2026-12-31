@@ -172,7 +172,10 @@ public static partial class EdbSave
         if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) // ETABS itself
         {
             // The shapes no save shows go in as sections the file can hold (FrameStandIns.cs, 2026-12-30).
-            if (target.FrameSections.Exists(f => FrameStandIns.Is(f.Shape)))
+            FrameStandIns.Composites(target, EdbEdits.HoldsCompositeTemplate(ProgramModel.Open(file)));
+            FrameStandIns.AsMadeIn(before, target);
+            CutSectionMaterials(before, target);
+            if (target.FrameSections.Exists(f => FrameStandIns.GoesIn(target, f)))
             {
                 var no = new List<string>();
                 var made = FrameStandIns.Into(target, SectionSizes(file), no);
@@ -660,6 +663,7 @@ public static partial class EdbSave
         if (massGone.Count > 0) DropLoneJoints(target, massGone);
         refused.AddRange(AssignRowsReadBack(back, target));
         refused.AddRange(SafeShapesReadBack(back, target, safe20 || safe227));
+        refused.AddRange(CompositesReadBack(back, target));
         if (safe20 || safe227 || file.Program.StartsWith("ETABS", StringComparison.Ordinal)) refused.AddRange(OverwritesReadBack(back, target, frames: !safe20 && !safe227)); // ETABS itself
         if (safe20 || safe227 || target.Target == ProgramOptions.Etabs) refused.AddRange(EdbSafeValues.ReadBack(target, ProgramModel.Open(ProgramFile.Read(bytes))));
         // A code change shows that code's own values: every code keeps its own in the file, and ETABS 23.2 puts some of 360-16's
@@ -1626,10 +1630,12 @@ public static partial class EdbSave
         var sdCopies = new List<(string Name, string Source, List<double> Mods)>();
         var autoLists = new List<(FrameSection List, List<string> Sizes)>();
         var sdDrawn = new HashSet<string>(StringComparer.Ordinal);
+        var composites = new List<FrameSection>(); // after every new section too, as an encased one names the steel in it
         var lengthM = ModelUnits.LengthM(was.Units.Length) ?? 1;
         foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))
         {
             if (SafeShapePlan(was, now, f, outlined, Do, refused, names.Safe20 || names.Safe227)) continue;
+            if (EdbEdits.OwnShape(f.Shape) > 0) { composites.Add(f); continue; }
             if (AutoSizes(f) is { Count: > 0 } listed) { autoLists.Add((f, listed)); continue; } // after every new section, as it takes them by name
             if (SdCopySource(now, f) is { } sdSource) { sdCopies.Add((f.Name, sdSource, FrameModifiers(f.Lines))); continue; }
             if (SdOneRectangle(now, f) is not null || SdDrawnShapes(now, f, out var sdWhy) is not null) { sdDrawn.Add(f.Name); continue; }
@@ -1708,14 +1714,16 @@ public static partial class EdbSave
                 // A pipe's wall is T in ETABS's own line (T02) and TW in the Engine's define_frame_shape (every-button test
                 // 2026-12-06: CPM-PIPE refused on the run copy): either is the wall.
                 var (sd, sb, stf, stw) = sp ? (f.Number("D"), f.Number("D"), 0.0, f.Number("T") ?? f.Number("TW")) : (f.Number("D"), f.Number("B"), f.Number("TF") ?? double.NaN, f.Number("TW"));
-                var unequal = !sp && (f.Get("BB") is not null || f.Get("TFB") is not null);
-                if (sd is not { } dd || sb is not { } bb || stw is not { } tww || double.IsNaN(stf) || unequal) { No($"frame section {f.Name} ({f.Shape})"); continue; }
+                // The bottom flange, when it is not the top one (RI3 of NPZ8, 2026-12-31).
+                var (low, lowT) = sp ? (0, 0) : (f.Number("BB") ?? f.Number("BBOTTOM") ?? sb ?? 0, f.Number("TFB") ?? f.Number("TFBOTTOM") ?? stf);
+                var unequal = !sp && (low != sb || lowT != stf);
+                if (sd is not { } dd || sb is not { } bb || stw is not { } tww || double.IsNaN(stf)) { No($"frame section {f.Name} ({f.Shape})"); continue; }
                 var smods = FrameModifiers(f.Lines);
-                if (!(tww > 0 && (sp ? 2 * tww < dd : stf > 0 && 2 * stf < dd && tww < bb))) { No($"frame section {f.Name} ({f.Shape} of these sizes)"); continue; }
+                if (!(tww > 0 && (sp ? 2 * tww < dd : stf > 0 && lowT > 0 && stf + lowT < dd && tww < bb && tww < low))) { No($"frame section {f.Name} ({f.Shape} of these sizes)"); continue; }
                 // Its fillet radius, when ETABS's own values for it are known (NotesPlan writes the others after it).
-                var fillet = !sp && RowFillets(now).TryGetValue(f.Name, out var fr) && EdbEdits.FilletKnown(lengthM, dd, bb, stf, tww, fr.R) ? fr.R : 0;
-                var steelSaid = SizeNotProven(sp ? EdbEdits.PipeUnknown(dd, tww, lengthM) : fillet > 0 ? null : EdbEdits.SteelIUnknown(dd, bb, stf, tww, lengthM));
-                Do($"add {(sp ? "steel pipe" : "steel I")} {f.Name} {N(dd)} x {N(sp ? tww : bb)} like {anyLike.Name}{steelSaid}", e => { e.AddSteelSection(f.Name, anyLike.Name, f.Material, sp, dd, bb, stf, tww, lengthM, fillet); e.SetFrameSectionModifiers(f.Name, smods); });
+                var fillet = !sp && !unequal && RowFillets(now).TryGetValue(f.Name, out var fr) && EdbEdits.FilletKnown(lengthM, dd, bb, stf, tww, fr.R) ? fr.R : 0;
+                var steelSaid = SizeNotProven(sp ? EdbEdits.PipeUnknown(dd, tww, lengthM) : fillet > 0 ? null : EdbEdits.SteelIUnknown(dd, bb, stf, tww, lengthM) ?? (unequal ? EdbEdits.SteelIUnknown(dd, low, lowT, tww, lengthM) : null));
+                Do($"add {(sp ? "steel pipe" : "steel I")} {f.Name} {N(dd)} x {N(sp ? tww : bb)} like {anyLike.Name}{steelSaid}", e => { e.AddSteelSection(f.Name, anyLike.Name, f.Material, sp, dd, bb, stf, tww, lengthM, fillet, low, lowT); e.SetFrameSectionModifiers(f.Name, smods); });
                 continue;
             }
             // From a rectangle of the same material and the same kind of rebar (beam or column), so the copy's other values are
@@ -1811,6 +1819,7 @@ public static partial class EdbSave
             Do($"section {fn}: rebar", e => e.SetConcreteRebar(fn, words));
         }
         // An auto select list that is new, or that a section is made into (EdbSave.AutoSelect.cs).
+        foreach (var f in composites) CompositePlan(was, f, Do, refused.Add);
         foreach (var (list, sizes) in autoLists)
         {
             if (sizes.FirstOrDefault(n => !now.FrameSections.Exists(x => x.Name == n)) is { } gone) { No($"auto select list {list.Name}: there is no frame section {gone}; the list"); continue; }
@@ -4290,7 +4299,7 @@ public static partial class EdbSave
         }
         // Notes and a frame section's colour are written from the rows and read back (EdbSave.DefinitionNotes.cs).
         foreach (var x in m.Materials) Add("material", x.Name, WithoutMaterialValues(x, WithoutNotes("material", x.Tables)));
-        foreach (var x in m.FrameSections) Add("frame section", x.Name, WithoutAutoSelect(x, WithoutSafeType(m, x, WithoutSafeShapes(m, x, WithoutNotes("frame section", x.Tables)))));
+        foreach (var x in m.FrameSections) Add("frame section", x.Name, WithoutAutoSelect(x, WithoutSafeType(m, x, WithoutSafeShapes(m, x, WithoutComposites(m, x, WithoutNotes("frame section", x.Tables))))));
         foreach (var x in m.ShellSections) Add("shell property", x.Name, WithoutNotes("shell property", x.Tables, x.IsDeck));
         // An object's rows as the .EDB can hold them (AssignRowsView): the ones written from the records (added mass,
         // partial fixity, insertion, a beam's LLRF) are compared there (AssignRowSteps, OverwritesReadBack).
