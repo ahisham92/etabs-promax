@@ -4872,7 +4872,7 @@ function drawPlanColumns(p, g, to, T) {
 // The Undo and Redo buttons' lists, brought over from Cobalt by Joey (cubicrootofi), Ui/MainForm.UndoList.cs, with his approval
 // (Ahmed 2026-12-31): the tip names the step the button takes back or brings back, and its arrow drops a list of the steps, newest
 // first. Pointing at a step marks it and every step above it; a click takes them all back (or brings them all back) at once.
-const stepRows = 16; // rows in sight, then it scrolls
+const undoListRows = 16; // rows in sight, then it scrolls
 const stepsOf = undo => { const s = hm.state || {}; return (undo ? s.undo_list : s.redo_list) || []; };
 function stepTip(undo) {
   const verb = undo ? "Undo" : "Redo", s = stepsOf(undo);
@@ -4882,7 +4882,7 @@ function stepList(undo, btn) {
   const doc = btn.ownerDocument, win = doc.defaultView, verb = undo ? "Undo" : "Redo", steps = stepsOf(undo), r = btn.getBoundingClientRect();
   doc.querySelectorAll(".ddm").forEach(m => m.remove());
   const m = doc.createElement("div"); m.className = "ddm steps"; m.style.top = r.bottom + "px"; m.style.left = r.left + "px";
-  m.innerHTML = `<div class="sl" style="max-height:${stepRows * 18}px">${steps.map((s, i) => `<div data-i="${i}">${esc(s)}</div>`).join("")}</div><div class="foot"></div>`;
+  m.innerHTML = `<div class="sl" style="max-height:${undoListRows * 18}px">${steps.map((s, i) => `<div data-i="${i}">${esc(s)}</div>`).join("")}</div><div class="foot"></div>`;
   const list = m.firstChild, foot = m.lastChild; let hover = steps.length ? 0 : -1;
   const mark = () => { [...list.children].forEach((x, i) => x.classList.toggle("on", i <= hover)); const n = hover + 1; foot.textContent = !steps.length ? `Nothing to ${verb.toLowerCase()}` : n === 1 ? `${verb} 1 step` : `${verb} ${n} steps`; };
   const at = e => { const x = e.target.closest("[data-i]"); return x ? +x.dataset.i : -1; };
