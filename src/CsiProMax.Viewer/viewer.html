@@ -2070,7 +2070,7 @@ function load(pack, keep) {
   for (const s of supports) { const n = pointAt.get(key(...s.p)); s.name = n === undefined ? "(" + s.p.map(v => +v.toFixed(3)).join(", ") + ")" : String(n); if (n === undefined) pointXyz.set(s.name, s.p); }
   supportOf = new Map(supports.map(s => [s.name, s]));
   // Post-tensioning tendons (their 3D profile) and design strips (centre line and width), drawn over the slabs as the programs do.
-  tendons = (m.tendons || []).map(t => ({name: String(t[0]), story: t[1], pts: t[2] || []}));
+  tendons = (m.tendons || []).map(t => ({name: String(t[0]), story: t[1], pts: t[2] || [], plan: (t[3] || []).length > 1 ? t[3] : null}));
   dstrips = (m.strips || []).map(s => ({name: String(s[0]), layer: s[1], wl: s[2], wr: s[3], pts: s[4] || [], el: s[5] ?? s[2], er: s[6] ?? s[3]}));
   openings = (m.openings || []).map(o => ({name: String(o[0]), pts: o[1] || []}));
   slabLines = (m.slab_lines || []).map(o => ({name: String(o[0]), pts: o[1] || [], what: String(o[2] || ""), wl: +o[3] || 0, wr: +o[4] || 0}));
@@ -2106,7 +2106,7 @@ function load(pack, keep) {
   if (window.cpmLive) { const su = man.saved_units; ownU = su && su.force ? {force: su.force, length: su.length, temperature: su.temperature || ""} : null; if (!ownU) unitSet = null; }
   syncUnits();
   $("story").innerHTML = stories.slice().reverse().map(s => `<option value="${esc(s.name)}">${esc(s.name)}</option>`).join("");
-  $("line").innerHTML = allLines().map(g => `<option value="${esc(g.dir + g.label)}">${esc(g.label)}</option>`).join("");
+  $("line").innerHTML = elevLines().map(g => `<option value="${esc(g.dir + g.label)}">${esc(g.label)}</option>`).join("");
   laterReset(); readRatios(); readDisplacements(); readMarks(); readForces(); readReactions(); readDrifts(); readMesh(); readShells(); derivePushover(); res.rw = null; if (res.comp === rwSoil) rwSoilRead(); if (plotSpec && !P.tables[plotSpec.table]) plotSpec = null; syncResults();
   $("drop").style.display = "none";
   const overWas = [...selO]; sel.clear(); selJ.clear(); hover = 0;
@@ -2134,6 +2134,9 @@ function guessGrids() {
   gridsGuessed = true;
 }
 const allLines = () => grids.Y.concat(grids.X);
+// Every elevation there is to look at: the grid lines and the developed elevations (Draw > Draw Developed Elevation
+// Definition), each shown unrolled (devUnroll).
+const elevLines = () => allLines().concat(typeof edx === "undefined" ? [] : devLines());
 // ---- design results: every kind the programs give (steel, concrete, composite, shear wall pier and spandrel, slab),
 // read from their design tables as they are. Nothing is designed here. ----
 const famInfo = {steel: "Steel Frame Design", concrete: "Concrete Frame Design", composite: "Composite Beam Design", compcol: "Composite Column Design", joist: "Steel Joist Design", connection: "Steel Connection Design", pier: "Shear Wall Pier Design", spandrel: "Shear Wall Spandrel Design", slab: "Concrete Slab Design", punching: "Punching Shear", aluminum: "Aluminum Frame Design", coldformed: "Cold-Formed Steel Frame Design", shell: "Concrete Shell Design", otherframe: "Other Frame Design"};
@@ -3627,7 +3630,7 @@ function buildGeometry() {
   const split = !!shellSplit(), slots = split ? shellCorners().at : null, slot0 = points.length + meshList.length;
   const fine = areas.length > 6000 ? 1 : areas.length > 2000 ? 3 : 5;
   meshDrawn = meshWanted(); if (meshDrawn) meshIndex();
-  const mxyz = n => pointXyz.has(n) ? pointXyz.get(n) : meshPts.get(n), midx = n => pointIdx.has(n) ? pointIdx.get(n) : meshIdx.has(n) ? meshIdx.get(n) : -1;
+  const mxyz = n => devReal && devReal.pointXyz.has(n) ? devReal.pointXyz.get(n) : pointXyz.has(n) ? pointXyz.get(n) : meshPts.get(n), midx = n => pointIdx.has(n) ? pointIdx.get(n) : meshIdx.has(n) ? meshIdx.get(n) : -1;
   for (const a0 of areas) {
     // A curved wall is drawn as strips along its curve; a floor with curved edges by its outline along them (edxLoad).
     if (a0.wstrip) { edxWallStrips(a0, tri, edge, solidA); continue; }
@@ -3650,7 +3653,7 @@ function buildGeometry() {
     let slot = split ? slot0 + slots.get(a0.name) : -1;
     if (mesh) {
       for (const el of mesh) {
-        const q = el.map(mxyz), ii = split ? el.map(() => slot++) : el.map(midx);
+        const q = el.map(n => a0.unroll ? a0.unroll(mxyz(n)) : mxyz(n)), ii = split ? el.map(() => slot++) : el.map(midx);
         for (const tr of el.length === 4 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 2]]) {
           const pi = [ii[tr[0]], ii[tr[1]], ii[tr[2]], -1];
           faceTri(solidA, q[tr[0]], n, a.id, pi, [1, 0, 0, 0]); faceTri(solidA, q[tr[1]], n, a.id, pi, [0, 1, 0, 0]); faceTri(solidA, q[tr[2]], n, a.id, pi, [0, 0, 1, 0]);
@@ -3748,6 +3751,7 @@ function shown(o, p) {
     if (o.type === "f") { const z = elevationOf(p.story); return o.story ? o.story === p.story : z !== null && Math.abs(Math.max(o.a[2], o.b[2]) - z) <= tol() * 10; }
     return o.story === p.story;
   }
+  if (p.mode === "elev" && p.line && p.line.devel) return !!o.dev;
   if (p.mode === "elev") return !p.line || (o.type === "f" ? onLine(o.a, p.line) && onLine(o.b, p.line) : o.pts.every(q => onLine(q, p.line)));
   return true;
 }
@@ -3766,7 +3770,8 @@ function uploadObjects(p) {
   if (look.alpha.wall !== undefined) for (const o of areas) if (o.kind === "wall") objData[o.id * 4 + 3] |= 8;
   gl.bindTexture(gl.TEXTURE_2D, objTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TEXW, objRows, gl.RGBA, gl.UNSIGNED_BYTE, objData);
 }
-function visOf(p) {
+function visOf(p) { return inDevel(p, () => visOfNow(p)); }
+function visOfNow(p) {
   // Which objects a window shows (by its own display options), worked out now if it was not yet drawn since its view
   // changed.
   const N = objCount();
@@ -4028,13 +4033,83 @@ function viewToAll() { saveView(); const v = viewNow(); for (const p of panes) p
 // analysis mesh): each combination the windows use has its own buffers, made when a window first needs them and made
 // again after the model changes. A combination no window draws with any more is let go after the frame.
 const geoSets = new Map(); let geoGen = 0;
+// A developed elevation (ETABS's Draw > Draw Developed Elevation Definition) is seen unrolled: every object standing
+// on its line in plan, laid flat side by side along the line (Ahmed 2026-12-31: everything Yousef's program has). While
+// such a window is drawn or picked in (inDevel), the page's objects are swapped for unrolled ones with the same
+// numbers: X is the distance along the line, Y is 0, Z stays. Forms, tables and selections keep the model as it is.
+const devLines = () => edx.devs.filter(d => d.pts.length > 1).map(d => ({dir: "D", at: 0, label: d.name, devel: d.pts}));
+// The line's straight parts, each with its start distance; points on the way along a straight part make no new one.
+function devParts(pts) {
+  const out = []; let s = 0;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i], b = pts[i + 1], n = Math.hypot(b[0] - a[0], b[1] - a[1]); if (n < 1e-9) continue;
+    const u = [(b[0] - a[0]) / n, (b[1] - a[1]) / n], last = out[out.length - 1];
+    if (last && Math.abs(last.u[0] * u[1] - last.u[1] * u[0]) < 1e-6 && last.u[0] * u[0] + last.u[1] * u[1] > 0) last.n += n; else out.push({a, u, n, s});
+    s += n;
+  }
+  return out;
+}
+const devLength = parts => parts.reduce((t, w) => t + w.n, 0);
+// The distance along the line where all these points stand on one straight part, one for each point; null when they don't.
+function devUnroll(parts, pts, t, last) {
+  for (const w of last ? parts.slice().reverse() : parts) {
+    const at = pts.map(q => { const x = q[0] - w.a[0], y = q[1] - w.a[1], d = x * w.u[0] + y * w.u[1]; return Math.abs(x * w.u[1] - y * w.u[0]) <= t && d >= -t && d <= w.n + t ? w.s + d : NaN; });
+    if (at.every(isFinite)) return at;
+  }
+  return null;
+}
+function devBack(pts, d) { const parts = devParts(pts), w = parts.filter(w => w.s <= d).pop() || parts[0]; return w ? [w.a[0] + w.u[0] * (d - w.s), w.a[1] + w.u[1] * (d - w.s)] : [0, 0]; }
+// The grid lines the line crosses, at their distances (two at one place, as at a corner, share a bubble), and its corners.
+function devGrids(parts, g, t) {
+  const at = [], put = (d, label) => { const o = at.find(x => Math.abs(x.at - d) <= t); if (!o) at.push({at: d, label, vis: true}); else if (label && !o.label.split("/").includes(label)) o.label = o.label ? o.label + "/" + label : label; };
+  const cross = (p, u, label, n) => { for (const w of parts) { const c = u[0] * w.u[1] - u[1] * w.u[0]; if (Math.abs(c) < 1e-6) continue; const x = w.a[0] - p[0], y = w.a[1] - p[1], d = (u[1] * x - u[0] * y) / c, e = (w.u[1] * x - w.u[0] * y) / c; if (d >= -t && d <= w.n + t && (n === undefined || e >= -t && e <= n + t)) put(w.s + d, label); } };
+  for (const x of g.X) cross([x.at, 0], [0, 1], x.label);
+  for (const y of g.Y) cross([0, y.at], [1, 0], y.label);
+  for (const l of g.G || []) if (l.vis && l.a && l.b) { const n = Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]); if (n > t) cross(l.a, [(l.b[0] - l.a[0]) / n, (l.b[1] - l.a[1]) / n], l.label, n); }
+  for (const w of parts) put(w.s, ""); put(devLength(parts), "");
+  return at.sort((a, b) => a.at - b.at);
+}
+let devReal = null; const devMade = new Map();
+function devModel(line) {
+  const c = devMade.get(line.label), sig = JSON.stringify(line.devel);
+  if (c && c.frames0 === frames && c.areas0 === areas && c.stamp === geometryStamp && c.sig === sig && c.grids0 === grids) return c;
+  const parts = devParts(line.devel), t = Math.max(size * 1e-5, 1e-6) * 10, end = devLength(parts), P0 = line.devel[0], Pn = line.devel[line.devel.length - 1], shut = Math.hypot(P0[0] - Pn[0], P0[1] - Pn[1]) <= t;
+  const flat = (o, pts, last) => { const at = devUnroll(parts, pts, t, last); return at && pts.map((q, i) => [at[i], 0, q[2]]); };
+  const same = (o, all, f) => { const u = flat(o, all); return u ? f(u) : null; };
+  const frame = f => {
+    const all = [f.a, f.b, ...(f.curve || [])], make = u => Object.assign(Object.create(f), {dev: f, a: u[0], b: u[1], curve: f.curve ? u.slice(2) : f.curve});
+    const got = same(f, all, make); if (!got) return f;
+    if (shut) { const v = flat(f, all, true); if (v && Math.abs(v[0][0] - got.a[0]) > t) got.twin = make(v); }
+    return got;
+  };
+  const area = a => same(a, a.pts, u => {
+    const one = q => { const v = flat(a, [q]); return v ? v[0] : u[0]; }, w = parts.find(w => w.s - t <= Math.min(...u.map(q => q[0])) && w.s + w.n + t >= Math.max(...u.map(q => q[0])));
+    const roll = q => w ? [w.s + (q[0] - w.a[0]) * w.u[0] + (q[1] - w.a[1]) * w.u[1], 0, q[2]] : one(q);
+    return Object.assign(Object.create(a), {dev: a, pts: u, unroll: roll}, a.draw ? {draw: a.draw.map(roll)} : {}, a.wstrip ? {wstrip: {...a.wstrip, bot: a.wstrip.bot.map(roll), top: a.wstrip.top.map(roll)}} : {});
+  }) || a;
+  const xyz = new Map(), at = new Map();
+  for (const [n, q] of pointXyz) { const u = flat(null, [q]); if (u) { xyz.set(n, u[0]); at.set(key(...u[0]), n); if (shut && u[0][0] <= t) at.set(key(end, 0, q[2]), n); } }
+  // A corner of a wall is the same joint on both its sides.
+  const sup = supports.map(s => { const u = flat(null, [s.p]); return u ? Object.assign(Object.create(s), {p: u[0]}) : null; }).filter(Boolean);
+  const z = [lo[2], hi[2]], m = {frames: frames.map(frame), areas: areas.map(area), pointXyz: xyz, pointAt: at, supports: sup, supportOf: new Map(sup.map(s => [s.name, s])), grids: {X: devGrids(parts, grids, t), Y: [], G: []}, lo: [0, 0, z[0]], hi: [end, 0, z[1]], tendons: [], dstrips: [], openings: [], slabLines: []};
+  const made = {frames0: frames, areas0: areas, grids0: grids, stamp: geometryStamp, sig, m}; devMade.set(line.label, made); return made;
+}
+const devNow = () => ({frames, areas, pointXyz, pointAt, supports, supportOf, grids, lo, hi, tendons, dstrips, openings, slabLines});
+const devPut = m => { ({frames, areas, pointXyz, pointAt, supports, supportOf, grids, lo, hi, tendons, dstrips, openings, slabLines} = m); };
+function inDevel(p, f) {
+  if (devReal || !P || !p || p.mode !== "elev" || !p.line || !p.line.devel) return f();
+  const m = devModel(p.line).m; devReal = devNow(); devPut(m);
+  try { return f(); } finally { devPut(devReal); devReal = null; }
+}
 function useGeometry(used) {
   if (!gl || glLost) return;
-  const key = [opt.extrude, opt.extrudeA, opt.sections, opt.shrink, opt.offsetView, meshWanted(), !!shellSplit()].join();
+  const v = viewHolder, dev = v && v.mode === "elev" && v.line && v.line.devel ? v : null; // a developed elevation has its own, unrolled
+  const key = [opt.extrude, opt.extrudeA, opt.sections, opt.shrink, opt.offsetView, meshWanted(), !!shellSplit(), dev ? dev.line.label : ""].join();
   let set = geoSets.get(key);
   if (!set) geoSets.set(key, set = {bufs: {}, gen: -1});
   bufs = set.bufs; if (used) used.add(key);
-  if (set.gen !== geoGen) { buildGeometry(); set.gen = geoGen; }
+  const sig = dev ? JSON.stringify(dev.line.devel) : "";
+  if (set.gen !== geoGen || set.sig !== sig) { inDevel(dev, buildGeometry); set.gen = geoGen; set.sig = sig; }
 }
 function dropGeometry(used) {
   for (const [key, set] of geoSets) if (!used.has(key)) { for (const b of Object.values(set.bufs)) { gl.deleteBuffer(b.b); gl.deleteVertexArray(b.vao); } geoSets.delete(key); }
@@ -4185,7 +4260,8 @@ async function outColorLoad() {
   const v = await etoItems("Options - Colors - Output"), own = bandsDef.map((d, i) => { const x = v["Contour" + (i + 1)]; return x === undefined || x === "" ? d : sapColorHex(x); });
   const next = own.some((c, i) => c !== bandsDef[i]) ? own : null; if (String(next) !== String(bandsOwn)) { bandsOwn = next; colourDirty = true; draw(); }
 }
-function drawPane(p, n, vr, dpr, T, now) {
+function drawPane(p, n, vr, dpr, T, now) { return inDevel(p, () => drawPaneNow(p, n, vr, dpr, T, now)); }
+function drawPaneNow(p, n, vr, dpr, T, now) {
   const R = paneRect(p, vr, dpr), cv = p.cv, g = p.g;
   p.el.classList.toggle("act", n === active);
   p.title.firstChild.textContent = paneTitle(p) + drawModeName();
@@ -4200,7 +4276,7 @@ function drawPane(p, n, vr, dpr, T, now) {
   const M = matrices(p, R.w, R.h); p.M = M; p.R = R;
   if (!P) { if (gl) { scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } return; }
   if (p.mode === "plot") { if (gl) { scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } drawPlot(p, g, T, R.w, R.h); return; }
-  curDefK = video ? video.k : deformK() * (res.anim && res.mode === "deformed" ? Math.sin(now / 420) : 1);
+  curDefK = devReal ? 0 : video ? video.k : deformK() * (res.anim && res.mode === "deformed" ? Math.sin(now / 420) : 1);
   const auxSig = [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", grids.X.length + grids.Y.length, (grids.G || []).map(g => g.label + g.a + g.b + g.end + g.vis).join(";"), supports.length, geometryStamp, P ? P.manifest.created : ""].join("|");
   if (gl) {
     uploadObjects(p); // every window shares one object texture, so each fills it before it draws
@@ -4702,7 +4778,7 @@ function newPane(mode, n) {
 function refreshPanes() {
   for (const p of panes) {
     if (!stories.some(s => s.name === p.story)) p.story = topStory();
-    if (p.line) { const k = p.line.label + p.line.dir; p.line = allLines().find(g => g.label + g.dir === k) || allLines()[0] || null; }
+    if (p.line) { const k = p.line.label + p.line.dir; const was = p.line; p.line = elevLines().find(g => g.label + g.dir === k) || allLines()[0] || null; if (was.devel && p.line && !p.line.devel) p.cam = fitCam(p, {...p.cam, ...planeCam(p)}); }
     p.sig = ""; p.vis = null; p.auxSig = ""; p.diagSig = null; p.pickOk = false;
   }
 }
@@ -4717,7 +4793,7 @@ function buildPanes(before) {
     if (was) {
       p.mode = was.mode; p.cam = was.cam; if (was.view) p.view = was.view;
       if (stories.some(s => s.name === was.story)) p.story = was.story;
-      p.line = allLines().find(g => g.label + g.dir === was.line) || p.line;
+      p.line = elevLines().find(g => g.label + g.dir === was.line) || p.line;
     }
     paneWindow(p, host);
     if (!was) requestAnimationFrame(() => { fit(p, false); draw(); });
@@ -4912,12 +4988,14 @@ function freePane(p) {
 new ResizeObserver(() => draw()).observe($("views"));
 
 // ---- the camera ----
-function visiblePoints(p) {
+function visiblePoints(p) { return inDevel(p, () => visiblePointsNow(p)); }
+function visiblePointsNow(p) {
   const out = [];
   if (P) inView(p, () => { for (const o of frames.concat(areas)) { if (p.vis ? !p.vis[o.id] : !shown(o, p)) continue; if (o.type === "f") out.push(o.a, o.b); else out.push(...o.pts); } });
   return out;
 }
-function fitCam(p, cam) {
+function fitCam(p, cam) { return inDevel(p, () => fitCamNow(p, cam)); }
+function fitCamNow(p, cam) {
   // The camera that shows everything the window shows, with room for the grid bubbles.
   const {d, right, up} = camAxes(cam), pts = visiblePoints(p), s = gridSpan(), R = p.hold.getBoundingClientRect(), asp = R.width / Math.max(R.height, 1) || 1.5;
   if (opt.grid && (p.mode === "plan" || p.mode === "elev")) {
@@ -4965,7 +5043,8 @@ function pickRender(p) {
   useView(p); useGeometry();
   try { return pickNow(p); } finally { activeView(); useGeometry(); }
 }
-function pickNow(p) {
+function pickNow(p) { return inDevel(p, () => pickNowNow(p)); }
+function pickNowNow(p) {
   const W = glc.width, H = glc.height, R = p.R, dpr = R.d || window.devicePixelRatio || 1;
   if (pickSize[0] !== W || pickSize[1] !== H) {
     gl.bindTexture(gl.TEXTURE_2D, pickTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -4975,7 +5054,7 @@ function pickNow(p) {
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, pickFb);
   uploadObjects(p); scissor(R); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  curDefK = deformK();
+  curDefK = devReal ? 0 : deformK();
   drawScene(p, p.M, R, dpr, 1);
   const data = new Uint8Array(R.W * R.H * 4);
   gl.readPixels(R.X, R.Y, R.W, R.H, gl.RGBA, gl.UNSIGNED_BYTE, data);
@@ -4995,7 +5074,8 @@ function idAt(p, x, y, r) {
   }
   return best;
 }
-function idAt2D(p, x, y) {
+function idAt2D(p, x, y) { return inDevel(p, () => idAt2DNow(p, x, y)); }
+function idAt2DNow(p, x, y) {
   const to = p.M.to; let best = 0, bd = 7;
   for (const f of frames) { if (!p.vis || !p.vis[f.id]) continue; const a = to(f.a), b = to(f.b), k = segDist(x, y, a, b); if (k < bd) { bd = k; best = f.id; } }
   if (best) return best;
@@ -5011,7 +5091,8 @@ function segHitsRect(a, b, r) {
   for (let i = 0; i < 4; i++) { const p = c[i], q = c[(i + 1) % 4]; if (cr(a, b, p) * cr(a, b, q) <= 0 && cr(p, q, a) * cr(p, q, b) <= 0) return true; }
   return false;
 }
-function jointsIn(p) {
+function jointsIn(p) { return inDevel(p, () => jointsInNow(p)); }
+function jointsInNow(p) {
   // The joints a window shows: the ends and corners of the objects it draws, and its supports (a foundation joint
   // with nothing drawn on it among them), each once, by name.
   visOf(p);
@@ -5025,7 +5106,8 @@ function jointsIn(p) {
 // ETABS's Selection List (its help, Select > Pointer/Window): where objects lie one on another, Ctrl and a left click
 // list every one within reach of the click (the selection tolerance), nearest first, and the ones highlighted are
 // selected (double click takes one). With one object there, the click selects it as any click does.
-function objsAt(p, x, y) {
+function objsAt(p, x, y) { return inDevel(p, () => objsAtNow(p, x, y)); }
+function objsAtNow(p, x, y) {
   const to = p.M.to, tolPx = Math.max(5, +snapOpt.selTol || 3), out = []; visOf(p); // as far as a click picks (pickAt's 5 px), or the tolerance if larger
   for (const j of jointsIn(p)) { const s = to(j.at), d = Math.hypot(s[0] - x, s[1] - y); if (s[3] && d <= tolPx) out.push({j: j.name, d, text: "Joint " + j.name}); }
   for (const o of frames.concat(areas)) {
@@ -5047,19 +5129,22 @@ function selectionList(p, x, y) {
   q(d, "#slL").ondblclick = () => q(d, '[data-b="0"]').click();
   return true;
 }
-function jointAt(p, x, y, r) {
+function jointAt(p, x, y, r) { return inDevel(p, () => jointAtNow(p, x, y, r)); }
+function jointAtNow(p, x, y, r) {
   const to = p.M.to; let best = null, bd = r ?? 6;
   for (const j of jointsIn(p)) { const q = to(j.at); if (!q[3]) continue; const d = Math.hypot(q[0] - x, q[1] - y); if (d < bd) { bd = d; best = j.name; } }
   return best;
 }
-function pickAt(p, x, y, r) {
+function pickAt(p, x, y, r) { return inDevel(p, () => pickAtNow(p, x, y, r)); }
+function pickAtNow(p, x, y, r) {
   // A joint under the pointer wins over the object, as in the programs, except a frame seen end on (a column in a
   // plan), which is the object the engineer means.
   const j = jointAt(p, x, y, r), id = idAt(p, x, y), o = objOf(id);
   if (j && o && o.type === "f") { const a = p.M.to(o.a), b = p.M.to(o.b); if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 6) return {j: null, id}; }
   return j ? {j, id: 0} : {j: null, id};
 }
-function boxSelect(p, r, crossing, add) {
+function boxSelect(p, r, crossing, add) { return inDevel(p, () => boxSelectNow(p, r, crossing, add)); }
+function boxSelectNow(p, r, crossing, add) {
   // Left to right: what lies wholly inside. Right to left: whatever it touches. As the programs do.
   const to = p.M.to, got = []; visOf(p);
   for (const o of frames.concat(areas)) {
@@ -5181,6 +5266,7 @@ function showCoords(p, x, y) {
   if (!P || !p.M || p.mode === "plot") { $("coords").textContent = ""; return; }
   const q = p.M.back(x, y);
   if (p.mode === "plan") { const z = elevationOf(p.story); q[2] = z ?? q[2]; }
+  if (p.mode === "elev" && p.line && p.line.devel) { const u = devBack(p.line.devel, q[0]); $("coords").textContent = `${num(L(q[0]))} along  X ${num(L(u[0]))}  Y ${num(L(u[1]))}  Z ${num(L(q[2]))}` + (lu() ? " (" + lu() + ")" : ""); return; }
   if (p.mode === "elev" && p.line) q[p.line.dir === "X" ? 0 : 1] = p.line.at;
   $("coords").textContent = p.mode === "3d" ? "" : `X ${num(L(q[0]))}  Y ${num(L(q[1]))}  Z ${num(L(q[2]))}` + (lu() ? " (" + lu() + ")" : "");
 }
@@ -6276,7 +6362,7 @@ function syncTools() {
   for (const [k, keys] of Object.entries(snapBtns)) on(`[data-act="snap:${k}"]`, keys.every(o => snapOpt[o]));
   document.querySelectorAll("[data-lay]").forEach(b => b.classList.toggle("on", +b.dataset.lay === layout));
   const plan = p.mode === "plan", elev = p.mode === "elev";
-  $("story").disabled = !plan || !stories.length; $("line").disabled = !elev || !allLines().length;
+  $("story").disabled = !plan || !stories.length; $("line").disabled = !elev || !elevLines().length;
   for (const a of ["storyUp", "storyDown"]) document.querySelectorAll(`[data-act="${a}"]`).forEach(b => b.disabled = !plan);
   for (const a of ["linePrev", "lineNext"]) document.querySelectorAll(`[data-act="${a}"]`).forEach(b => b.disabled = !elev);
   if (plan) $("story").value = p.story;
@@ -6308,16 +6394,16 @@ function setLine(g) {
   let p = panes[active];
   if (!p || p.mode !== "elev") { const i = panes.findIndex(q => q.mode === "elev"); if (i >= 0) { active = i; p = panes[i]; } else if (p) p.mode = "elev"; }
   if (!p) return;
-  const turned = !p.line || p.line.dir !== g.dir;
+  const turned = !p.line || p.line.dir !== g.dir || g.devel && p.line.label !== g.label;
   p.line = g; p.sig = ""; p.vis = null; p.cam = {...p.cam, ...planeCam(p)};
   if (turned) p.cam = fitCam(p, p.cam); else { const t = p.cam.target.slice(); t[g.dir === "X" ? 0 : 1] = g.at; p.cam.target = t; }
   syncTools(); draw();
 }
 // Move Up/Down in List goes round: Up from the top story comes back to the bottom one (Base), Down from the bottom goes to the top.
 function stepStory(d) { const p = panes[active], n = stories.length; if (!p || p.mode !== "plan" || !n) return; const i = stories.findIndex(s => s.name === p.story), j = i < 0 ? (d > 0 ? 0 : n - 1) : (i + d + n) % n; setStory(stories[j].name); }
-function stepLine(d) { const p = panes[active]; if (!p || p.mode !== "elev") return; const lines = p.line ? grids[p.line.dir] : allLines(), i = lines.indexOf(p.line), j = Math.max(0, Math.min(lines.length - 1, i + d)); if (lines[j]) setLine(lines[j]); }
+function stepLine(d) { const p = panes[active]; if (!p || p.mode !== "elev") return; const lines = !p.line ? elevLines() : p.line.devel ? devLines() : grids[p.line.dir], i = p.line && p.line.devel ? lines.findIndex(g => g.label === p.line.label) : lines.indexOf(p.line), j = Math.max(0, Math.min(lines.length - 1, i + d)); if (lines[j]) setLine(lines[j]); }
 $("story").onchange = () => setStory($("story").value);
-$("line").onchange = () => { const g = allLines().find(g => g.dir + g.label === $("line").value); if (g) setLine(g); };
+$("line").onchange = () => { const g = elevLines().find(g => g.dir + g.label === $("line").value); if (g) setLine(g); };
 $("colour").addEventListener("input", () => { if (/^(design|values|loads|strips)$/.test(res.mode)) res.mode = "model"; colourDirty = true; syncResults(); syncTools(); draw(); });
 $("case").addEventListener("input", () => { res.case = $("case").value; pointsDirty = true; draw(); });
 // The step buttons: the shown result for the case before or after. From a load case to the next load case, from a combination to the
@@ -6390,7 +6476,7 @@ function act(name) {
   if (name.startsWith("dshow:")) { const [, k, id] = name.split(":"); return showDesign(k, id); }
   if (name.startsWith("lay")) return document.querySelector(`[data-lay="${name.slice(3)}"]`).click();
   if (name.startsWith("story:")) return setStory(name.slice(6));
-  if (name.startsWith("line:")) { const g = allLines().find(g => g.dir + g.label === name.slice(5)); if (g) setLine(g); return; }
+  if (name.startsWith("line:")) { const g = elevLines().find(g => g.dir + g.label === name.slice(5)); if (g) setLine(g); return; }
   switch (name) {
     case "open": return $("file").click();
     case "saveComments": return $("save").click();
@@ -17935,6 +18021,7 @@ function etvInLimits(o, p) {
   // Set Building View Limits: an object shows when all of it lies inside the plan box and the story range.
   // SAP2000's Set Limits is the window's own (p.limits), with Z limits in place of stories.
   const l = p && p.limits || etv.limits; if (!l || l.ignore) return true;
+  if (o.dev) o = o.dev; // unrolled in a developed elevation: where it stands in the model
   const pts = o.type === "f" ? [o.a, o.b] : o.pts || [], t = tol() * 10, zt = l.z1 !== undefined ? l.z1 : elevationOf(l.top), zb = l.z0 !== undefined ? l.z0 : elevationOf(l.bot);
   return pts.every(q => q[0] >= l.x0 - t && q[0] <= l.x1 + t && q[1] >= l.y0 - t && q[1] <= l.y1 + t && (zt === null || q[2] <= zt + t) && (zb === null || q[2] >= zb - t));
 }
@@ -18173,7 +18260,7 @@ function etvElevView() {
     <div style="display:flex;flex-direction:column;gap:6px"><button type="button" id="seAdd">Add at Ordinate...</button><button type="button" id="seBeam">Add at Selected Beam</button><button type="button" id="seRen">Change Name...</button><button type="button" id="seDel">Delete Elevation</button>
       <div style="margin-top:auto"><label style="display:block"><input type="checkbox" id="seCut"> 3D Section Cut</label><label style="display:block;margin-top:6px"><input type="radio" name="seS" value="Left" ${etv.cutSide !== "Right" ? "checked" : ""}> Left</label><label style="display:block;margin-top:6px"><input type="radio" name="seS" value="Right" ${etv.cutSide === "Right" ? "checked" : ""}> Right</label></div></div></div></fieldset>`,
     [["OK", d => apply(d)], ["Close"], ["Apply", d => { apply(d); return false; }, true]], {width: 420});
-  const list = () => { const f = q(d, "#seF").value.trim().toLowerCase(), out = []; if (q(d, "#seG").checked) for (const g of grids.X.concat(grids.Y)) out.push({...g, grid: true}); if (q(d, "#seU").checked) for (const u of etvUserElev()) out.push({...u, user: true}); return out.filter(g => !f || g.label.toLowerCase().includes(f)); };
+  const list = () => { const f = q(d, "#seF").value.trim().toLowerCase(), out = []; if (q(d, "#seG").checked) for (const g of grids.X.concat(grids.Y)) out.push({...g, grid: true}); if (q(d, "#seU").checked) { for (const u of etvUserElev()) out.push({...u, user: true}); for (const u of devLines()) out.push(u); } return out.filter(g => !f || g.label.toLowerCase().includes(f)); };
   let shown = [];
   const fill = keep => { const was = keep ?? q(d, "#seL").value, cur = p && p.mode === "elev" && p.line ? p.line.dir + p.line.label : ""; shown = list(); q(d, "#seL").innerHTML = shown.map((g, i) => `<option value="${i}" ${g.dir + g.label === (was !== "" && shown[+was] ? shown[+was].dir + shown[+was].label : cur) ? "selected" : ""}>${esc(g.label)}</option>`).join(""); if (q(d, "#seL").selectedIndex < 0 && shown.length) q(d, "#seL").selectedIndex = 0; sync(); };
   const pick = () => shown[+q(d, "#seL").value];
@@ -18190,7 +18277,8 @@ function etvElevView() {
   fill();
   function apply(d) {
     const g = pick(); if (!g) { formError(d, "Select an elevation."); return false; }
-    const line = {dir: g.dir, label: g.label, at: g.at};
+    const line = g.devel ? g : {dir: g.dir, label: g.label, at: g.at};
+    if (g.devel && q(d, "#seCut").checked) { formError(d, "A 3D section cut needs a straight elevation."); return false; }
     if (q(d, "#seCut").checked) {
       // 3D Section Cut: a 3-D view of the model on one side of the elevation, seen from the cut.
       const side = q(d, "[name=seS]:checked").value, pp = panes[active]; if (!pp) return; etv.cutSide = side;
@@ -18199,7 +18287,7 @@ function etvElevView() {
       pp.sig = ""; pp.vis = null; go(pp, fitCam(pp, {...pp.cam, yaw: yaw + (side === "Left" ? -0.35 : 0.35), pitch: 0.3})); syncTools(); return;
     }
     const pp = panes[active]; if (pp) pp.cut = null;
-    setLine(allLines().find(x => x.dir === line.dir && x.label === line.label) || line);
+    setLine(elevLines().find(x => x.dir === line.dir && x.label === line.label) || line);
   }
 }
 function etvAddAtOrdinate(done) {
@@ -48441,7 +48529,8 @@ function etfPdf(canvas) {
 // Current Window as DXF: what the active window draws, flat in its own plane: each frame a LINE, each floor and wall
 // its edges, on the layers of File > Export > DXF (Columns, Beams, Braces, Floors, Walls), in the model's length unit
 // (a perspective 3-D view in the window's pixels, as it has no one scale).
-function etfViewDxf(p) {
+function etfViewDxf(p) { return inDevel(p, () => etfViewDxfNow(p)); }
+function etfViewDxfNow(p) {
   visOf(p);
   const M = matrices(p, p.cv.clientWidth || p.cv.width, p.cv.clientHeight || p.cv.height), t = p.cam.target;
   const at = q => M.persp ? (s => [s[0], (p.cv.clientHeight || p.cv.height) - s[1]])(M.to(q)) : [dot(sub(q, t), M.right), dot(sub(q, t), M.up)];
@@ -49052,7 +49141,9 @@ const drawKinds = {reshape: "reshape", qsec: "beam", circ: "slab", column: "colu
   link: "link", dim: "dim", cut: "dim", grid: "grid", wopen: "wopen", refpt: "refpt", refpl: "refpl", devel: "devel", stack: "stack", qarea: "slab", lgauge: "gauge", qgauge: "gauge", spanel: "slab", suppline: "slab"};
 const drawing = () => tool.startsWith("d:");
 const drawKind = () => tool.slice(2);
+const reshapeHint = "Click the end of a frame, the corner of a floor or wall, or a point of another drawn object (link, tendon, strip, opening, gauge, panel or line) to move it.";
 function drawHint() {
+  if (drawKind() === "reshape") { const p = panes[active], ok = p && (p.mode === "plan" || p.mode === "3d" || p.mode === "elev" && p.line && !p.line.devel); return !ok ? "Reshape works in a plan view, an elevation of a grid line and the 3-D view: click one of them." : hm.chain.length ? "Click the new place of the point, on the level it is on (Esc to choose another)." + ctlHint() : reshapeHint; }
   if (program === "sap2000" && sapDrawKinds[sapDrawK()]) return sapDrawHint();
   const k = drawKind(), p = panes[active];
   if (edxKinds.includes(k)) return edxHint(p);
@@ -49063,7 +49154,6 @@ function drawHint() {
     wall: `Click the start, then each next point of the walls ${where}. Right click, Enter or Esc ends the line.`, qwall: `Click a grid line between two crossings: a wall fills that span ${where}.`,
     floor: `Click the floor's corners in order round it; click the first corner again, double click or press Enter to close it, ${where}.`, rect: `Click two opposite corners of the floor ${where}.`, qfloor: `Click inside a grid bay: a floor fills it ${where}.`,
     brace: `Click the brace's bottom end (on the story below), then its top end ${where}.`, qbrace: `Click a grid line between two crossings for ${braceName()} bracing in the panel under it, down to the story below, or inside a grid bay for ${braceName()} bracing in the floor's plane, ${where}.`,
-    reshape: hm.chain.length ? "Click the new place of the end or corner (Esc to choose another)." : "Click the end of a beam, column or brace, or the corner of a floor or wall, to reshape it on " + p.story + ".",
     qsec: `Click inside a grid bay: ${hm.secN} secondary beams parallel to ${hm.secDir} fill it ${where}.`, circ: hm.chain.length ? "Click a point on the floor's edge." : `Click the centre of the circular floor ${where}.`, joint: `Click a point to place a joint ${where}, for a support, spring, load or link where no member ends.`}[k] || "") + ctlHint() + winHint();
 }
 function drawStories(p) { return storiesFor(p.story); }
@@ -49876,6 +49966,7 @@ function pobjWire(box) {
 }
 function pobjKeep(box) { try { localStorage.setItem("cpm-pobj", JSON.stringify({float: !!hm.pobjFloat, x: parseFloat(box.style.left), y: parseFloat(box.style.top)})); } catch (e) {} }
 async function drawClick(p, x, y, dbl) {
+  if (drawKind() === "reshape") return reshapeClick(p, x, y);
   if (edxKinds.includes(drawKind())) return edxClick(p, x, y, dbl);
   if (program === "sap2000" && sapDrawKinds[sapDrawK()]) return sapDrawClick(p, x, y);
   if (qdClicks(p, drawKind())) return qdClick(p, x, y);
@@ -49884,12 +49975,6 @@ async function drawClick(p, x, y, dbl) {
   const k = drawKind(), kind = drawKinds[k], sec = (await drawSection(kind)).now, st = drawStories(p);
   if (!drawCtl.typed && hm.snapOnly && etnOn() && !["qbeam", "qwall", "qfloor", "qsec", "reshape"].includes(k) && !snapAt(p, x, y).what) return hmSay("Draw Using Snap Only is on: click a grid crossing, a joint or a grid line.", true);
   if (k === "joint") return hmRun("add_joints", {points: [sapJointAt(snapAt(p, x, y).q)], stories: st});
-  if (k === "reshape") {
-    // Draw > Reshape Object: an end or corner of an object on this story, then where it goes.
-    if (!hm.reshape) { const r = reshapeAt(p, x, y); if (!r) return hmSay("Click on the end of a frame or the corner of a floor or wall in this plan.", true); hm.reshape = r; hm.chain = [r.from]; draw(); $("hint").textContent = hintText(); return; }
-    const r = hm.reshape, to = drawCtl.typed || ctlPoint(snapAt(p, x, y)).q; hm.reshape = null; hm.chain = []; if (!drawCtl.keep) drawCtl.k = ""; ctlShow();
-    return hmRun("reshape_object", {object: r.name, from: r.from, to});
-  }
   if (!sec) return hmSay(`Define a ${kind === "slab" ? "slab" : kind} section first (Define menu).`, true);
   const s = drawCtl.typed ? {q: drawCtl.typed, what: "typed"} : ctlPoint(snapAt(p, x, y)); if (drawCtl.k && hm.chain.length && !drawCtl.keep) { drawCtl.k = ""; ctlShow(); } // a key's lock ends with the point it placed
   if (k === "column") return hmRun("add_columns", {points: [s.q], stories: st, section: sec});
@@ -49989,16 +50074,51 @@ async function floorClose(p) {
 }
 const circleOutline = (c, r, n) => Array.from({length: n}, (_, i) => { const t = i / n * Math.PI * 2; return [Math.round((c[0] + r * Math.cos(t)) * 1e4) / 1e4, Math.round((c[1] + r * Math.sin(t)) * 1e4) / 1e4]; });
 function reshapeAt(p, x, y) {
-  // The end or corner nearest the pointer (12 px) among the objects of the plan's story.
-  const to = p.M.to; let best = null, bd = 12;
+  // The point nearest the pointer (12 px) of everything drawn that the window shows: frames' ends, floors' and walls'
+  // corners, and the points of links, tendons, strips, rebar, openings, gauges, panels, support, dimension and developed
+  // elevation lines (Ahmed 2026-12-31: every drawn object).
+  const to = p.M.to, rnd = v => Math.round(v * 1e4) / 1e4; let best = null, bd = 12;
+  const put = (q, make) => { const s = to(q), d = Math.hypot(s[0] - x, s[1] - y); if (s[3] && d < bd) { bd = d; best = {...make(), from: [rnd(q[0]), rnd(q[1])], at: q}; } };
   for (const o of frames.concat(areas)) {
     if (!p.vis || !p.vis[o.id]) continue;
-    for (const q of o.type === "f" ? [o.a, o.b] : o.pts) { const s = to(q), d = Math.hypot(s[0] - x, s[1] - y); if (s[3] && d < bd) { bd = d; best = {o, from: [Math.round(q[0] * 1e4) / 1e4, Math.round(q[1] * 1e4) / 1e4]}; } }
+    for (const q of o.type === "f" ? [o.a, o.b] : o.pts) put(q, () => o.other ? {name: o.name, kind: o.other, high: true} : {name: o.name.includes("@") ? o.name : o.name + "@" + (o.story || p.story)});
   }
-  if (!best) return null;
-  const n = best.o.name, story = best.o.story || p.story;
-  return {name: n.includes("@") ? n : n + "@" + story, from: best.from};
+  for (const o of reshapeOthers(p)) o.pts.forEach(q => put(q, () => ({name: o.name, kind: o.kind, high: o.kind.endsWith("_gauge")})));
+  return best;
 }
+// The other drawn objects the window shows: their kind, name and points in space.
+function reshapeOthers(p) {
+  const z0 = p.mode === "plan" ? elevationOf(p.story) : null, t = tol() * 10, out = [], put = (kind, name, pts, z) => out.push({kind, name, pts: z === undefined ? pts : pts.map(q => [q[0], q[1], z])});
+  const near = z => p.mode === "3d" || z0 !== null && Math.abs(z - z0) <= t, level = n => elevationOf(n);
+  if (p.mode !== "plan" && p.mode !== "3d") return out;
+  for (const o of edx.panels || []) if (o.pts.length && (p.mode === "3d" || o.story === p.story) && !lineLayerOff(o)) put(o.kind, o.name, o.pts);
+  if (opt.pt !== false) {
+    if (!hidden.kind.has("strip")) for (const s of dstrips) if (s.pts.length && near(s.pts[0][2])) put("strip", s.name, s.pts);
+    for (const s of tendons) { const z = level(s.story); if (s.plan && z !== null && near(z)) put("tendon", s.name, s.plan, z); }
+    if (!hidden.kind.has("opening")) for (const o of openings) if (o.pts.length && near(o.pts[0][2]) && !areas.some(a => a.name.replace(/@.*$/, "") === o.name)) put("opening", o.name, o.pts);
+  }
+  if (p.mode === "plan" && z0 !== null) {
+    edx.dims.forEach((d, i) => put("dimension", String(i + 1), [[d[0], d[1]], [d[2], d[3]]], z0));
+    for (const d of edx.devs) put("developed", d.name, d.pts, z0);
+  }
+  return out;
+}
+// Draw > Reshape Object, in a plan, an elevation of a grid line or the 3-D view: a click on a point of an object, then a
+// click where it goes, on the level it is on.
+function reshapeClick(p, x, y) {
+  const elev = p.mode === "elev" && p.line && !p.line.devel;
+  if (p.mode !== "plan" && p.mode !== "3d" && !elev) return hmSay("Reshape works in a plan view, an elevation of a grid line and the 3-D view: click one of them.", true);
+  if (!hm.reshape) {
+    const r = reshapeAt(p, x, y); if (!r) return hmSay("Click on the end of a frame, the corner of a floor or wall, or a point of another drawn object.", true);
+    hm.reshape = r; hm.chain = [p.mode === "plan" ? r.from : r.at]; draw(); $("hint").textContent = hintText(); return;
+  }
+  const r = hm.reshape, s = drawCtl.typed ? {q: drawCtl.typed} : reshapeSnap(p, x, y, elev);
+  if (!s) return hmSay("Click a grid crossing, a joint or a point on a level.", true);
+  if (p.mode !== "plan" && s.q.length > 2 && Math.abs(s.q[2] - r.at[2]) > tol() * 10) return hmSay(`Reshape moves a point on the level it is on (Z ${num(L(r.at[2]))}): click a point there. To end on another level, draw the object again.`, true);
+  hm.reshape = null; hm.chain = []; if (!drawCtl.keep) drawCtl.k = ""; ctlShow();
+  return hmRun("reshape_object", {object: r.name, ...(r.kind ? {kind: r.kind} : {}), from: r.high ? [...r.from, r.at[2]] : r.from, to: [s.q[0], s.q[1]]});
+}
+const reshapeSnap = (p, x, y, elev) => elev ? elevSnap(p, x, y) : p.mode === "3d" ? snap3d(p, x, y) : ctlPoint(snapAt(p, x, y));
 // Select (Deselect) > Poly and Intersecting Poly: clicked corners make a polygon; Poly takes the objects and joints
 // wholly inside it, Intersecting Poly the objects its sides cross. Enter, a right click or a double click ends it.
 function etsPolyClick(p, x, y) {
@@ -50035,7 +50155,8 @@ function etsCoordClick(p, x, y) {
   const ids = frames.concat(areas).filter(o => (o.type === "f" ? [o.a, o.b] : o.pts).every(inPlane)).map(o => o.id);
   etsApply(tool[0] === "s", ids, points.filter(q => inPlane([q[1], q[2], q[3]])).map(q => String(q[0])));
 }
-function lineSelect(p, a, b) {
+function lineSelect(p, a, b) { return inDevel(p, () => lineSelectNow(p, a, b)); }
+function lineSelectNow(p, a, b) {
   // Select Using Intersecting Line: every object the drawn line crosses.
   const to = p.M.to, cross = (p1, p2, p3, p4) => { const d = (p2[0] - p1[0]) * (p4[1] - p3[1]) - (p2[1] - p1[1]) * (p4[0] - p3[0]); if (Math.abs(d) < 1e-9) return false; const t = ((p3[0] - p1[0]) * (p4[1] - p3[1]) - (p3[1] - p1[1]) * (p4[0] - p3[0])) / d, u = ((p3[0] - p1[0]) * (p2[1] - p1[1]) - (p3[1] - p1[1]) * (p2[0] - p1[0])) / d; return t >= 0 && t <= 1 && u >= 0 && u <= 1; };
   visOf(p); const got = [];
@@ -50080,12 +50201,17 @@ function drawPreview(p, g, M) {
 }
 function drawMove(p, x, y) {
   const k = drawKind(); drawCtl.at = {p, x, y};
+  if (k === "reshape" && (p.mode !== "plan" || !hm.chain.length)) {
+    const r = hm.chain.length ? null : reshapeAt(p, x, y);
+    hm.hover = r ? {snap: {q: p.mode === "plan" ? r.from : r.at, what: "reshape " + r.name.replace(/@.*$/, "")}, p} : hm.chain.length && (p.mode === "3d" || p.mode === "elev" && p.line && !p.line.devel) ? {snap: reshapeSnap(p, x, y, p.mode === "elev"), p} : null;
+    draftShow(p, x, y); draw(); return;
+  }
   if (qdClicks(p, k)) { const it = qdPick(p, x, y, k); hm.hover = {qd: it ? [it] : [], p}; draw(); return; }
   if (elevDraws(p)) { hm.hover = elevKinds.includes(k) || ["link", "refpl", "stack"].includes(k) ? {snap: elevSnap(p, x, y), p} : null; draw(); return; }
   if (p.mode === "3d" && program === "etabs") { hm.hover = draw3dKinds.includes(k) || k === "link" || k === "stack" ? {snap: snap3d(p, x, y), p} : null; draw(); return; }
   if (p.mode === "3d" && program === "sap2000" && sapDrawKinds[sapDrawK()]) { hm.hover = {snap: snap3d(p, x, y), p}; draw(); return; }
   if (p.mode !== "plan") { hm.hover = null; return; }
-  hm.hover = k === "reshape" && !hm.chain.length ? (() => { const r = reshapeAt(p, x, y); return r ? {snap: {q: r.from, what: "reshape " + r.name.replace(/@.*$/, "")}, p} : null; })() : {snap: ctlPoint(snapAt(p, x, y)), p};
+  hm.hover = {snap: ctlPoint(snapAt(p, x, y)), p};
   draftShow(p, x, y); draw();
 }
 // ---- drawing in the 3-D view, and work planes (an ETABS model) ----
@@ -50102,10 +50228,10 @@ const draw3dKinds = ["joint", "column", "beam", "wall", "brace", "floor", "rect"
 // beam or brace by its inclination, an area a wall (Options > Tolerances). A frame or wall drawn across story levels
 // stays one object (the user's choice, 28 Nov): Edit > Edit Frames > Divide Frames and Edit > Edit Shells > Divide
 // Shells break them at the levels when wanted. Quick Draw Beams/Columns, Braces and Floor/Wall work on the elevation's own grid
-// (qdGrid, by click or window); Quick Draw Columns, Secondary Beams and Walls, Draw Walls and Reshape stay in a plan
+// (qdGrid, by click or window); Quick Draw Columns, Secondary Beams and Walls, and Draw Walls stay in a plan
 // view, as their names in the menu say. Joints are drawn here too.
 const elevKinds = ["joint", "beam", "brace", "floor", "rect", "qbeam", "qfloor", "qbrace"];
-const elevDraws = p => !!p && p.mode === "elev" && !!p.line && program === "etabs";
+const elevDraws = p => !!p && p.mode === "elev" && !!p.line && !p.line.devel && program === "etabs";
 function elevPlane(p) { const l = p.line, x = l.dir === "X"; return {name: "Elevation " + l.label, normal: x ? [1, 0, 0] : [0, 1, 0], points: [x ? [l.at, 0, 0] : [0, l.at, 0]]}; }
 function elevSnap(p, x, y) { return snapCycled(p, x, y, () => elevFind(p, x, y)); }
 function elevFind(p, x, y) {
@@ -50299,9 +50425,9 @@ function rectCorners(a, b, w = wpOf(hm.wp)) {
 function draw3dHint() {
   const k = drawKind(), p = panes[active], elev = elevDraws(p), plane = elev ? ` on elevation ${p.line.label}` : hm.wp && wpOf(hm.wp) ? ` on the work plane ${hm.wp}` : "";
   if (qdClicks(p, k)) return qdHint(p, k, plane);
-  if (elev && !elevKinds.includes(k)) return "In an elevation, joints, beams, columns, braces, floors and walls are drawn by their points, and Quick Draw Beams/Columns, Quick Draw Braces and Quick Draw Floor/Wall work. Quick Draw Columns, Secondary Beams and Walls, Draw Walls and Reshape work in a plan view.";
+  if (elev && !elevKinds.includes(k)) return "In an elevation, joints, beams, columns, braces, floors and walls are drawn by their points, and Quick Draw Beams/Columns, Quick Draw Braces and Quick Draw Floor/Wall work. Quick Draw Columns, Secondary Beams and Walls, and Draw Walls work in a plan view.";
   if (elev && k === "rect") return `Click two opposite corners${plane}: its sides run level and upright; one object however many stories it spans.`;
-  if (!draw3dKinds.includes(k)) return "In the 3-D view, joints, columns, beams, walls, braces and floors are drawn by their points, and Quick Draw Beams/Columns, Columns, Secondary Beams and Braces work. Quick Draw Floor/Wall, Quick Draw Walls and Reshape work in a plan view.";
+  if (!draw3dKinds.includes(k)) return "In the 3-D view, joints, columns, beams, walls, braces and floors are drawn by their points, and Quick Draw Beams/Columns, Columns, Secondary Beams and Braces work. Quick Draw Floor/Wall and Quick Draw Walls work in a plan view.";
   if (k === "beam") return `Click the start, then each next point of the frames${plane}, at any story levels: ${wpInclText("frame")}. Right click, Enter or Esc ends the line.`;
   if (k === "floor") return `Click the corners${plane} in order round it, at any story levels; click the first corner again, double click or press Enter to close it: ${wpInclText("area")}.`;
   if (plane && k === "brace") return `Click the two ends${plane}, at any story levels: ${wpInclText("frame")}.`;
@@ -50640,6 +50766,7 @@ function edxLoad(m) {
 const edxOrient = (poly, start) => { const d = q => Math.hypot(q[0] - start[0], q[1] - start[1]); return d(poly[0]) <= d(poly[poly.length - 1]) ? poly : poly.slice().reverse(); };
 // A frame as the pieces it is drawn by: itself, or the straight pieces along its curve.
 function edxPieces(f) {
+  if (f.twin) return [Object.assign(Object.create(f), {twin: null}), f.twin].flatMap(edxPieces); // the column where a developed elevation closes
   const c = f.curve; if (!c || c.length < 3) return [f];
   return c.slice(1).map((q, i) => Object.assign(Object.create(f), {a: c[i], b: q, ia: i ? -1 : f.ia, ib: i === c.length - 2 ? f.ib : -1}));
 }

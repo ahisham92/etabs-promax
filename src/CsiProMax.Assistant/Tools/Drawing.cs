@@ -50,10 +50,11 @@ public static class Drawing
         if (slabs is { Count: > 0 })
             model["area_sizes"] = new JsonObject(slabs.DistinctBy(s => s.Name).Select(s => KeyValuePair.Create(s.Name, (JsonNode?)JsonValue.Create(R(s.Thickness)))));
         // Post-tensioning tendons in 3D and design strips in plan, as the programs draw them over the slab.
-        var tendons = Try(() => e is OfflineEtabs o ? o.Model is var mm ? CsiProMax.Model.SlabDefs.Tendons(mm).Select(t => (t.Name, t.Story, t.Shape())).ToList() : null : TendonsFromTables(e));
+        var tendons = Try(() => e is OfflineEtabs o ? o.Model is var mm ? CsiProMax.Model.SlabDefs.Tendons(mm).Select(t => (t.Name, t.Story, t.Shape(), Plan: (List<double[]>?)t.Plan)).ToList() : null : TendonsFromTables(e).Select(t => (t.Name, t.Story, t.Item3, Plan: (List<double[]>?)null)).ToList());
         if (tendons is { Count: > 0 })
             model["tendons"] = new JsonArray(tendons.Take(MostSupports).Select(t => (JsonNode)new JsonArray(t.Name, t.Story,
-                new JsonArray(t.Item3.Select(p => (JsonNode)new JsonArray(R(p[0]), R(p[1]), R(p[2]))).ToArray()))).ToArray());
+                new JsonArray(t.Item3.Select(p => (JsonNode)new JsonArray(R(p[0]), R(p[1]), R(p[2]))).ToArray()),
+                new JsonArray((t.Plan ?? []).Select(p => (JsonNode)new JsonArray(R(p[0]), R(p[1]))).ToArray()))).ToArray()); // the points it was drawn by, for Reshape
         // SAP2000's cables, tendons, solids and links of a model opened from a .s2k (kept as its tables): [kind, name, [[x, y, z], ...]].
         var others = Try(() => e is OfflineEtabs oo ? CsiProMax.Model.SapOtherObjects.List(oo.Model) : null);
         if (others is { Count: > 0 })
