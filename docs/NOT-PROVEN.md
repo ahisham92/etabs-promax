@@ -718,15 +718,25 @@ Engine goes into an exported .e2k as User Defined points. One read from an .EDB 
 
 ## The right-click Information forms (2026-12-26)
 
-ETABS's Slab Information is built from pictures of its three tabs. What no picture or save shows:
+ETABS's and SAP2000's Information forms are built from pictures of each (ETABS Ultimate 23.2 and SAP2000 26.3, 2026-12-26 and 2026-12-30). What no picture or save shows:
 
 | What | Written from | What would prove it |
 | --- | --- | --- |
-| Beam, Column, Brace, Wall, Deck and Joint Information, and SAFE's: the order and words of their rows | ETABS 23.2's help pages of the same forms, and the look of Slab Information | A picture of each form's three tabs |
+| SAFE's Information forms: the order and words of their rows | ETABS 23.2's help pages of the same forms, and the look of ETABS's | A picture of each form's tabs |
+| An opening's Design tab: not made; a wall's Wall Curve Type is shown, not changed | | A picture of the tab |
+| A frame's Design Overwrites and the overwrites forms: End I and End J of an automatic end offset (blank here), a composite beam's deck and floor sizes (blank), "Program Determined" of Beam Fu, Plate Fy and of every pier and spandrel item, whose program's own value is not read from the .EDB | The items' own words | Pictures of each on a designed model, with its .EDB |
+| A composite beam's Consider Axial Force and Magnify Moments, Lx, Ly and Lz: shown, not changed, as ETABS's table has no column for them | | A save with each changed |
+| Rows of a bracing or vibration choice other than the pictured one (Length Specified; criteria other than Walking) | The table's columns | A picture of each choice |
+| A support line's layer other than Layer A: the two last numbers of its record are 1 in every save, so another value is left blank | | A save with a line on Layer B |
+| Slab rebar counted by spacing: the words "Maximum Bar Spacing" | ETABS's table (Max Spacing) | A picture of one |
+| A strain gauge, slab panel, support line or slab rebar given another unique name: made again under it, with a GUID of its own | | |
+| A link's unique name: shown, not changed | | |
 | Slab Information: the rows under Property Modifiers, Joint Offsets, Thickness Overwrites, Floor Meshing Options, Edge Releases and Groups, and the words of a value other than the default | The items of the Assign forms | Pictures with each one open, and with a value given |
 | The "..." button that opens an item's own Assign form | The program's property lists elsewhere | A picture of such a row picked |
 | ETABS Link Properties on a frame: left out, as the Engine does not hold a link property on a frame | | A save with one |
-| SAP2000's Frame, Area and Joint Information: the layout is the Engine's own | | A picture of each |
+| SAP2000's Information: an item with a value given lists the columns of SAP2000's own table under it; the pictures show "None" there | The tables | A picture of a frame, an area and a joint with springs, masses, releases and a mesh |
+| SAP2000's Information while the model is not locked: a double click on a row opens its Assign form, and OK stays grey | The pictures are of a locked model | A picture on an unlocked one |
+| SAP2000's Information of a link, a cable and a solid: the layout is the Engine's own | | A picture of each |
 | A unique name typed over, in the .EDB | The "Name" of the object's own record | A save with one typed over |
 | A joint made special, or no longer, in the .EDB | Field 15 of the joint's record, as ETABS writes it for a joint drawn on its own | A save with it changed |
 

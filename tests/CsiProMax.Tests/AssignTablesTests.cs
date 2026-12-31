@@ -156,6 +156,23 @@ static class AssignTablesTests
             Check(after[0] == before[0] && after[1] == before[^1] && after[^1] == before[1], "Reverse Local 3 runs the corners the other way: " + string.Join(",", after));
             if (others.Length > 1) Refused(link, "reverse_objects", new { objects = new[] { obj } }, "select it on each");
         });
+        // SAP2000 numbers frames, areas and joints each on their own: area 4's and joint 4's forms showed frame 4 (2026-12-31).
+        yield return ("assign tables: with the kind given, a frame, an area and a joint of one number are each answered with their own assignments", () =>
+        {
+            var link = Frame();
+            var m = link.Model;
+            var beam = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == LineKind.Beam && a.Story == "Story1");
+            var slab = m.AreaAssigns.First(a => a.Story == "Story1");
+            var (line, was) = (m.Line(beam.Label)!, slab.Label);
+            m.Area(was)!.Label = line.Label;
+            foreach (var a in m.AreaAssigns.Where(a => a.Label == was)) a.Label = line.Label;
+            var name = line.Label + "@Story1";
+            string Kind(object args) => Run(link, "property_definitions", args)["objects"]![0]!["kind"]!.GetValue<string>();
+            Check(Kind(new { objects = new[] { name }, kind = "area" }) == "shell", "the area is answered with another object");
+            Check(Kind(new { objects = new[] { name }, kind = "frame" }) == "frame" && Kind(new { objects = new[] { name } }) == "frame", "the frame is not the frame");
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(page.Contains("function pdKind(names)") && page.Contains("liveData(o.name, o.type === \"f\" ? \"frame\" : \"area\")") && page.Contains("liveData(full, \"joint\")"), "the forms do not say which kind they ask for");
+        });
         yield return ("assign tables: added mass, output stations, T/C limits, edge releases and an opening reach the model, the .cpm, Replicate and SAP2000's tables", () =>
         {
             var link = Frame();

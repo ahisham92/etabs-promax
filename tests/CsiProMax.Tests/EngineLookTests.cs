@@ -139,5 +139,17 @@ static class EngineLookTests
             Check(rows != m.Kept["sap2000|PROJECT INFORMATION"] && m.Kept["sap2000|PROJECT INFORMATION"].Count == 14 && ProjectInformation.SapOwn(m).Single() == ("My item", "x"), "a row of the user's own is not kept after the thirteen");
             Check(page.Contains("sapProjectInfo(j.result.fields, j.result.rows)"), "SAP2000's form is not opened");
         });
+
+        // Pictures of ETABS Ultimate 23.2 and SAP2000 26.3 (Ahmed's PC, 2026-12-30), each form drawn and laid beside its picture.
+        yield return ("information forms: every object of ETABS and SAP2000 opens the program's own form, and each design's overwrites its item and value grid", () =>
+        {
+            foreach (var title in new[] { "Object Model - Line Information", "Object Model - Area Information", "Object Model - Point Information", "Slab Rebar Object Information", "Link Object Information", "Joint Object Information", "Lateral Bracing" })
+                Check(page.Contains(title), title + " is not there");
+            foreach (var kind in new[] { "slab_rebar", "slab_panel", "support_line", "line_gauge", "quad_gauge" }) Check(page.Contains(kind), kind);
+            foreach (var f in new[] { "function etgOverGrid(", "async function overObjectInfo(", "function sapInfoForm(", "async function sapJointInfo(", "const openingInfo = " }) Check(page.Contains(f), f + " is not there");
+        });
+        // 4 ft became 13.12 m: the length was divided where it is multiplied (found 2026-12-31, in every SAP2000 form that changes units).
+        yield return ("sap2000 forms: a length and a stress change units the right way round", () =>
+            Check(page.Contains("toModel(b, v / Math.pow(uForce[a.f] || 1, fp) / Math.pow(uLen[a.l] || 1, lp), fp, -lp)"), "sapConv is not as proven"));
     }
 }
