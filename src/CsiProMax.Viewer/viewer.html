@@ -832,7 +832,7 @@ function fmt(v) { const a = Math.abs(v); return a === 0 ? "0" : a >= 1000 ? v.to
 // The instability checker's last answer and what of it is shown (its code is further down).
 const inst = {answer: null, cur: -1, show: false, busy: false, dlg: null, only: "all"};
 let P = null, frames = [], areas = [], stories = [], grids = {X: [], Y: []}, gridsGuessed = false, sizes = {}, slabT = {}, supports = [], points = [], tendons = [], dstrips = [], openings = [], slabLines = [];
-let supportOf = new Map(), ratio = new Map(), marks = {punching: [], soil: []}, pointXyz = new Map(), pointIdx = new Map(), disp = new Map(), pointAt = new Map(), newComments = [], lit = null;
+let supportOf = new Map(), ratio = new Map(), marks = {punching: [], soil: []}, pointXyz = new Map(), pointIdx = new Map(), disp = new Map(), dispSteps = new Map(), pointAt = new Map(), newComments = [], lit = null;
 // The units the views read out (the bottom-right units control); null: the model's own.
 const lenK = {m: 1, mm: 1000, cm: 100, in: 39.37008, ft: 3.28084}, forceK = {kn: 1, n: 1000, kip: 0.2248089, lb: 224.8089, tonf: 0.1019716, ton: 0.1019716, kgf: 101.9716};
 const sapUnitSets = [["lb", "in", "F"], ["lb", "ft", "F"], ["Kip", "in", "F"], ["Kip", "ft", "F"], ["KN", "mm", "C"], ["KN", "m", "C"], ["Kgf", "mm", "C"], ["Kgf", "m", "C"], ["N", "mm", "C"], ["N", "m", "C"], ["Tonf", "mm", "C"], ["Tonf", "m", "C"], ["KN", "cm", "C"], ["Kgf", "cm", "C"], ["N", "cm", "C"], ["Tonf", "cm", "C"]];
@@ -1721,7 +1721,7 @@ function jointNamer(t, u) {
   return r => { const n = String(r[u]); if (pointIdx.has(n) || lb < 0 || sc < 0) return n; const m = String(r[lb]) + "@" + r[sc]; return pointIdx.has(m) ? m : n; };
 }
 function readDisplacements(only) {
-  if (!only) disp = new Map();
+  if (!only) { disp = new Map(); dispSteps = new Map(); }
   const t = (only || P.tables)["Joint Displacements"];
   if (t) {
     const u = col(t.fields, "UniqueName", "Unique Name", "Joint", "Label"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), x = col(t.fields, "Ux", "UX", "U1"), y = col(t.fields, "Uy", "UY", "U2"), z = col(t.fields, "Uz", "UZ", "U3"); // SAP2000 names them U1 U2 U3
@@ -1734,6 +1734,9 @@ function readDisplacements(only) {
         if (!disp.has(k)) disp.set(k, new Map());
         const d = [parseFloat(r[x]) || 0, parseFloat(r[y]) || 0, parseFloat(r[z]) || 0], had = disp.get(k).get(nm(r));
         if (!had || Math.hypot(...d) > Math.hypot(...had)) disp.get(k).set(nm(r), d);
+        // the saved steps of a case of many (a pushover, a history), for its video: the largest of them is what is shown
+        const n = sn >= 0 ? parseFloat(r[sn]) : NaN;
+        if (Number.isFinite(n) && !(st >= 0 && /mode|max|min/i.test(r[st]))) { let m = dispSteps.get(k); if (!m) dispSteps.set(k, m = new Map()); let of = m.get(n); if (!of) m.set(n, of = new Map()); of.set(nm(r), d); }
       }
   }
 }
@@ -3093,6 +3096,7 @@ function diagram(p, M) {
 }
 
 // ---- drawing ----
+let video = null; // while File > Create Video draws its pictures: how much of the shape the one being drawn has
 let waiting = false;
 // The next frame comes from a window that shows: with CSI ProMax's window hidden or minimised, a view window in a window
 // of its own still draws, from that window's frames.
@@ -3104,6 +3108,7 @@ function draw() {
 }
 function frame(now) {
   waiting = false;
+  if (video) return; // the video draws its own pictures, one by one
   let moving = false;
   for (const p of panes) if (p.anim) { const t = Math.min(1, (now - p.anim.t0) / p.anim.dur), e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; p.cam = lerpCam(p.anim.from, p.anim.to, e); if (t >= 1) p.anim = null; else moving = true; p.pickOk = false; }
   if (res.anim && res.mode === "deformed") moving = true;
@@ -3302,7 +3307,7 @@ function drawPane(p, n, vr, dpr, T, now) {
   const M = matrices(p, R.w, R.h); p.M = M; p.R = R;
   if (!P) { if (gl) { scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } return; }
   if (p.mode === "plot") { if (gl) { scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } drawPlot(p, g, T, R.w, R.h); return; }
-  curDefK = deformK() * (res.anim && res.mode === "deformed" ? Math.sin(now / 420) : 1);
+  curDefK = video ? video.k : deformK() * (res.anim && res.mode === "deformed" ? Math.sin(now / 420) : 1);
   const auxSig = [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", grids.X.length + grids.Y.length, (grids.G || []).map(g => g.label + g.a + g.b + g.end + g.vis).join(";"), supports.length, geometryStamp, P ? P.manifest.created : ""].join("|");
   if (gl) {
     uploadObjects(p); // every window shares one object texture, so each fills it before it draws
@@ -41211,7 +41216,7 @@ function sapDivide() {
   }
 }
 // SAP2000 26.3's File menu, item for item (pictured 2026-12-16: field/reference-forms/sap2000/File/File menu.jpg): New
-// Model, Open, Save, Save As, Import, Export, Batch File Control, Create Video (greyed), Print Setup for Graphics, Print
+// Model, Open, Save, Save As, Import, Export, Batch File Control, Create Video (greyed until there are displacements), Print Setup for Graphics, Print
 // Graphics, Print Tables, Report Setup, Create Report, Advanced Report Writer, Capture Enhanced Metafile, Capture Picture,
 // Modify/Show Project Information, Modify/Show Comments and Log, Show Input/Log Files, the recent files and Exit.
 // Import and Export are SAP2000's own submenus, item for item and in its words (pictured 2026-12-17: File/Import
@@ -41233,7 +41238,7 @@ const sapFileExport = [["SAP2000 MS Access Database .mdb File...", "m:etf:x:mdb"
 function sapFileMenu() {
   const recent = etfRecent();
   return [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], 0, ["Save", "m:save", "Ctrl+S"], ["Save As...", "m:saveAs", "Ctrl+Shift+S"], 0,
-    ["Import", sapFileImport], ["Export", sapFileExport], 0, ["Batch File Control...", "m:sapf:batch"], 0, ["Create Video...", [], "", true], 0,
+    ["Import", sapFileImport], ["Export", sapFileExport], 0, ["Batch File Control...", "m:sapf:batch"], 0, ["Create Video...", "m:etf:video", "", !disp.size], 0,
     ["Print Setup for Graphics...", "m:sapf:printSetup"], ["Print Graphics", "print", "Ctrl+P"], ["Print Tables...", "m:sapf:printTables", "Ctrl+Shift+T"], 0,
     ["Report Setup...", "m:sapf:reportSetup"], ["Create Report", "m:sapf:report", "Ctrl+Shift+R"], 0, ["Advanced Report Writer...", "m:sapf:writer"], 0,
     ["Capture Enhanced Metafile", "m:sapf:emf"], ["Capture Picture", sapFilePicture], 0,
@@ -41889,7 +41894,7 @@ function etfFileMenu() {
       ["Export Web Graphics...", "m:etf:x:web"],
       ["Perform3D Text File...", "m:etf:p3dTxt", "", true], ["Perform3D Structure File...", "m:etf:p3dStr", "", true]], "", no], 0,
     // ETABS greys Create Video until the model has a run to animate (pictured greyed on a model with no results).
-    ["Create Video...", [], "", true], 0,
+    ["Create Video...", "m:etf:video", "", !disp.size], 0,
     ["Print Graphics...", "m:etf:print", "Ctrl+P", no], 0,
     ["Create Report", [["Show Project Report", "m:etf:r:project"], ["Show Summary Report", "m:etf:r:summary"], ["Add New User Report...", "m:etf:r:user"],
       ["Advanced", [["Add New From XML Contents File...", "m:etf:r:xml"]]]], "", no], 0,
@@ -41927,6 +41932,7 @@ async function etfDo(a) {
   if (a.startsWith("x:")) return etfExportMore(a.slice(2));
   if (a.startsWith("r:")) return etfReport(a.slice(2));
   if (a.startsWith("c:")) return etfCapture(a.slice(2));
+  if (a === "video") return etfVideo();
   switch (a) {
     case "info": return etfProjectInfo();
     case "log": return etfCommentsLog();
@@ -44024,10 +44030,113 @@ async function etfCapture(kind, title) {
   if (j.ok) hmSay("Saved " + ((j.result && j.result.saved) || path));
   else hmSay(j.error || "The picture was not written.", true);
 }
+// File > Create Video: the active view's deformed or mode shape as an AVI film (Ahmed 2026-12-31: everything Yousef's program
+// has). The shape swings from one side to the other, or goes through a case's saved steps. NOT PROVEN: the programs' own form
+// is asked of the capture thread; this one's fields are the Engine's until its picture comes.
+function etfVideo() {
+  const cases = [...disp.keys()]; if (!cases.length) return hmSay("There are no joint displacements to film: run the analysis first.", true);
+  if (!panes[active] || panes[active].mode === "plot") return hmSay("Make a 3-D, plan or elevation view the active window first.", true);
+  const row = (l, h) => `<span>${l}</span>${h}`, num = (id, v, a) => `<input type="number" id="${id}" value="${v}" ${a || 'min="1" step="1"'}>`;
+  const at = cases.includes(res.case) ? res.case : cases[0], src = panes[active].cv;
+  const d = dialog("Create Video", `<fieldset><legend>Video</legend><div class="g2">${row("Load Case, Combination or Mode", `<select id="vdC">${cases.map(c => `<option ${c === at ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>`)}</div>
+      <label style="display:block;margin:6px 0 2px"><input type="radio" name="vdK" value="cycle" checked> Cyclic: the shape swings to one side and the other</label>
+      <div class="g2" style="padding-left:22px">${row("Number of Cycles", num("vdN", 3))}${row("Duration, sec", num("vdT", 6, 'min="0.1" step="any"'))}</div>
+      <label style="display:block;margin:6px 0 2px"><input type="radio" name="vdK" value="steps"> Multi-step: the case's saved steps, one after the other</label>
+      <div class="g2" style="padding-left:22px">${row("First Step", num("vdA", 0, 'step="any"'))}${row("Last Step", num("vdB", 0, 'step="any"'))}${row("Every", num("vdE", 1))}</div></fieldset>
+    <fieldset><legend>Picture</legend><div class="g2">${row("Pictures per Second", num("vdF", 20, 'min="1" max="60" step="1"'))}${row("Width, pixels", num("vdW", src.width, 'min="16" max="7680" step="1"'))}${row("Scale Factor (0: automatic)", num("vdS", res.userScale || 0, 'min="0" step="any"'))}</div>
+      <label style="display:block;margin-top:6px"><input type="checkbox" id="vdP"> Also save each picture as a .bmp file beside the video</label></fieldset>
+    <div class="note" id="vdSay"></div>`, [["Save As...", d => { etfVideoSave(d); return false; }], ["Cancel", d => { d.stop = true; }]], {width: 470});
+  const sync = () => {
+    const steps = [...(dispSteps.get(q(d, "#vdC").value) || new Map()).keys()].sort((a, b) => a - b), many = steps.length > 1, r = q(d, "[name=vdK][value=steps]");
+    r.disabled = !many; if (!many && r.checked) q(d, "[name=vdK][value=cycle]").checked = true;
+    if (many && d.of !== q(d, "#vdC").value) { q(d, "#vdA").value = steps[0]; q(d, "#vdB").value = steps[steps.length - 1]; }
+    d.of = q(d, "#vdC").value;
+    for (const i of ["vdN", "vdT"]) q(d, "#" + i).disabled = r.checked; for (const i of ["vdA", "vdB", "vdE"]) q(d, "#" + i).disabled = !r.checked;
+  };
+  d.addEventListener("change", sync); sync();
+  return d;
+}
+// What the video shows, picture by picture: {map: the joints' movements, k: how much of them}. A cycle goes from the shape
+// before loading and comes back to it, so the film can be played round and round.
+function etfVideoPictures(o) {
+  const max = m => { let v = 0; m.forEach(d => v = Math.max(v, Math.hypot(...d))); return v; }, auto = v => v > 0 ? size * 0.07 * Math.pow(res.scale / 50, 2) / v : 0;
+  if (o.kind === "cycle") {
+    const n = Math.round(o.seconds * o.fps), map = disp.get(o.case), k = o.scale || auto(max(map));
+    if (!(o.cycles >= 1) || !(n >= 4 * o.cycles)) return {error: "Give a duration and pictures per second with at least four pictures a cycle."};
+    return {list: Array.from({length: n}, (_, i) => ({map, k: k * Math.sin(2 * Math.PI * o.cycles * i / n)}))};
+  }
+  const all = dispSteps.get(o.case) || new Map(), steps = [...all.keys()].sort((a, b) => a - b).filter(n => n >= o.first && n <= o.last).filter((_, i) => i % Math.max(1, Math.round(o.every)) === 0);
+  if (steps.length < 2) return {error: "These steps have fewer than two saved ones."};
+  const k = o.scale || auto(Math.max(...steps.map(n => max(all.get(n))))); // one scale for them all, so they can be compared
+  return {list: steps.map(n => ({map: all.get(n), k, step: n}))};
+}
+async function etfVideoSave(d) {
+  if (d.busy) return; formError(d, "");
+  const o = {case: q(d, "#vdC").value, kind: q(d, "[name=vdK]:checked").value, cycles: etrNum(d, "#vdN"), seconds: etrNum(d, "#vdT"), first: etrNum(d, "#vdA"), last: etrNum(d, "#vdB"), every: etrNum(d, "#vdE"), fps: Math.round(etrNum(d, "#vdF")), width: Math.round(etrNum(d, "#vdW")), scale: Math.abs(etrNum(d, "#vdS")), pictures: q(d, "#vdP").checked};
+  if (!(o.fps >= 1 && o.fps <= 60)) return formError(d, "Pictures per second go from 1 to 60.");
+  if (!(o.width >= 16 && o.width <= 7680)) return formError(d, "The width goes from 16 to 7680 pixels.");
+  const film = etfVideoPictures(o); if (film.error) return formError(d, film.error);
+  const name = `${etfModelName()} - ${o.case.replace(/[<>:"/\\|?*·]+/g, "-")}`, live = !!window.cpmLive;
+  d.busy = true;
+  try {
+    const path = live ? await etfCaptureSave(["Create Video", [["AVI Video (*.avi)", "*.avi"]], "avi", 1], name) : name + ".avi";
+    if (!path) return;
+    const put = async (p, bytes) => {
+      if (!live) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes])); a.download = p; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); return; }
+      const part = 12e6; // in parts, as a film can be far bigger than one message to the Engine
+      for (let i = 0; i < bytes.length; i += part) { const j = await hmPost({tool: "write_picture_file", args: {path: p, base64: etfB64(bytes.subarray(i, i + part)), append: i > 0}}); if (!j.ok) throw new Error(j.error || "The video was not written."); }
+    };
+    const bytes = await etfVideoFilm(film.list, o, n => q(d, "#vdSay").textContent = `Picture ${n} of ${film.list.length}`, () => d.stop || !d.isConnected,
+      o.pictures ? (c, i) => put(path.replace(/\.avi$/i, "") + "-" + String(i + 1).padStart(4, "0") + ".bmp", etfBmp(c.getContext("2d").getImageData(0, 0, c.width, c.height))) : null);
+    if (!bytes) return hmSay("The video was stopped; nothing was saved.");
+    await put(path, bytes);
+    d.close(); hmSay(`Saved ${path} (${film.list.length} pictures)`);
+  } catch (e) { formError(d, String(e && e.message || e)); } finally { d.busy = false; }
+}
+// Draws each picture in the active view and gives the film's bytes, or null when it was stopped. The view is put back as it was.
+async function etfVideoFilm(list, o, say, stopped, each) {
+  const was = {mode: res.mode, case: res.case, anim: res.anim, defContour: res.defContour, own: disp.get(o.case)}, frames = [], p = panes[active];
+  const size0 = [p.cv.width, p.cv.height], w = o.width & ~1, h = Math.max(2, Math.round(size0[1] * w / size0[0]) & ~1);
+  let last = null;
+  try {
+    res.mode = "deformed"; res.case = o.case; res.anim = false; syncResults(); colourDirty = true;
+    for (let i = 0; i < list.length; i++) {
+      if (stopped()) return null;
+      if (panes[active] !== p || res.case !== o.case || res.mode !== "deformed") throw new Error("The view was changed while the video was made. Start it again.");
+      if (last !== list[i].map) { disp.set(o.case, last = list[i].map); pointsDirty = true; }
+      video = {k: list[i].k}; render(performance.now());
+      const c = document.createElement("canvas"), g = c.getContext("2d"), pic = etfPaneCanvas(false); video = null;
+      c.width = w; c.height = h; g.imageSmoothingQuality = "high"; g.drawImage(pic, 0, 0, w, h);
+      frames.push(etfJpeg(c).bytes);
+      if (each) await each(c, i);
+      say(i + 1); await new Promise(r => setTimeout(r, 0));
+    }
+  } finally {
+    video = null; if (was.own) disp.set(o.case, was.own);
+    res.mode = was.mode; res.case = was.case; res.anim = was.anim; res.defContour = was.defContour; pointsDirty = colourDirty = true; syncResults(); draw();
+  }
+  return etfAvi(frames, w, h, o.fps);
+}
+// An AVI of JPEG pictures with its index, as Cobalt writes it (AnimationVideoWriter.cs by Joey, github.com/cubicrootofi, used with
+// the author's permission: docs/CREDITS.md). Every picture stands by itself, so any player can go to any of them.
+function etfAvi(frames, w, h, fps) {
+  const even = n => n + (n & 1), movie = frames.reduce((n, f) => n + 8 + even(f.length), 0), peak = Math.max(...frames.map(f => f.length)), size = 224 + movie + 8 + 16 * frames.length;
+  if (size > 0x7fffffff) throw new Error("The video would be over 2 GB: take a smaller picture or fewer of them.");
+  const b = new Uint8Array(size), v = new DataView(b.buffer); let at = 0;
+  const word = t => { for (const c of t) b[at++] = c.charCodeAt(0); }, n4 = (...x) => x.forEach(n => { v.setUint32(at, n >>> 0, true); at += 4; }), n2 = (...x) => x.forEach(n => { v.setUint16(at, n, true); at += 2; });
+  word("RIFF"); n4(size - 8); word("AVI LIST"); n4(192); word("hdrlavih"); n4(56, Math.round(1e6 / fps), Math.min(0xffffffff, (8 + even(peak)) * fps), 0, 0x10, frames.length, 0, 1, peak, w, h, 0, 0, 0, 0);
+  word("LIST"); n4(116); word("strlstrh"); n4(56); word("vidsMJPG"); n4(0, 0, 0, 1, fps, 0, frames.length, peak, -1, 0); n2(0, 0, w, h);
+  word("strf"); n4(40, 40, w, h); n2(1, 24); word("MJPG"); n4(peak, 0, 0, 0, 0);
+  word("LIST"); n4(4 + movie); word("movi");
+  for (const f of frames) { word("00dc"); n4(f.length); b.set(f, at); at += even(f.length); }
+  word("idx1"); n4(16 * frames.length);
+  let from = 4; for (const f of frames) { word("00dc"); n4(0x10, from, f.length); from += 8 + even(f.length); }
+  return b;
+}
 // Windows' save box with the item's title and types, or in a plain browser (and the field check) a box of the same
 // fields where the full path is typed. Resolves the path, or null when cancelled.
-async function etfCaptureSave(box) {
-  const [title, types, ext, index] = box, name = etfModelName() + "." + ext, folder = modelFolder();
+async function etfCaptureSave(box, own) {
+  const [title, types, ext, index] = box, name = (own || etfModelName()) + "." + ext, folder = modelFolder();
   const p = await hostPick({kind: "save", title, ext, filter: types.map(t => t[0] + "|" + t[1]).join("|"), folder, name, index});
   if (p) return p.cancelled ? null : p.path;
   return new Promise(done => {
@@ -44072,6 +44181,9 @@ function etfPaneCanvas(withTitle) {
     g.fillStyle = cs.color || "#000"; g.font = `${Math.round(parseFloat(cs.fontSize || "12") * k)}px ${cs.fontFamily || "Segoe UI, Arial"}`; g.textBaseline = "middle";
     g.fillText((span ? span.textContent : p.title.textContent) || "", Math.round(20 * k), t / 2);
   }
+  // The model is on the one 3-D canvas under every window; the window's own holds its labels and marks (a floating
+  // window, or one of its own, has both already). Without it the picture had no model in it.
+  if (gl && glc && !glLost && p.mode !== "plot" && !p.fl && !p.pop && p.R) g.drawImage(glc, p.R.X, glc.height - p.R.Y - p.R.H, p.R.W, p.R.H, 0, t, c.width, src.height);
   g.drawImage(src, 0, t);
   return c;
 }
