@@ -20,6 +20,8 @@ static class EdbDefinitionChangeTests
         if (Environment.GetEnvironmentVariable("CPM_LINK_CHANGES") is { Length: > 0 } saves && File.Exists(Path.Combine(saves, "LC0.EDB")))
             foreach (var save in new[] { "LC1", "LC2" })
                 yield return ($"edb definition change: links, springs and load patterns changed as ETABS saved them ({save})", () => AsEtabs(saves, save));
+        if (Environment.GetEnvironmentVariable("CPM_LINK_CHANGES") is { Length: > 0 } hys && File.Exists(Path.Combine(hys, "NPE10.EDB")))
+            yield return ("edb definition change: multilinear plastic links of every hysteresis type are read and written as ETABS has them (NPE10)", () => HysteresisLinks(Path.Combine(hys, "NPE10.EDB")));
         if (Environment.GetEnvironmentVariable("CPM_LINK_CHANGES") is { Length: > 0 } gaps && File.Exists(Path.Combine(gaps, "GP4.EDB")))
             yield return ("edb definition change: links with two and three nonlinear directions from their form, as ETABS saved them (GP4)", () => FormLinks(Path.Combine(gaps, "GP4.EDB")));
         if (Environment.GetEnvironmentVariable("CPM_00_BASE") is not { Length: > 0 } file || !File.Exists(file)) yield break;
@@ -62,6 +64,41 @@ static class EdbDefinitionChangeTests
                 // ETABS adds a multi-step case to a Pattern Live - Auto pattern at each table edit of the script.
                 && !(d.Section == 6 && d.Path == "/3")).ToList();
         Check(diffs.Count == 0, diffs.Count + ": " + string.Join(" | ", diffs.Take(12).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
+    });
+
+    /// <summary>ETABS 23.2's multilinear plastic links of each hysteresis type (NPE10, 2026-12-31): the file reads as ETABS's own .e2k says them, and each made
+    /// again from the form's rows is ETABS's record.</summary>
+    static void HysteresisLinks(string file) => On(file, b =>
+    {
+        // ETABS keeps the values in the file's own units: a last digit may differ.
+        static string Near(string v) => double.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out var d) ? CsiProMax.E2k.E2kText.Number(Math.Round(d, 9)) : v;
+        static List<string> Lines(string text) => [.. text.Split('\n').Select(l => string.Join(" ", CsiProMax.E2k.E2kText.Tokenize(l).Select(Near))).Where(l => l.StartsWith("LINKPROP", StringComparison.Ordinal) && l.Contains("HYSTYPE", StringComparison.Ordinal)).Distinct().Order(StringComparer.Ordinal)];
+        var (mine, theirs) = (Lines(CsiProMax.E2k.E2kWriter.Write(ProgramModelOpen.ReadItself(file)!.Model, null, [])), Lines(File.ReadAllText(Path.ChangeExtension(file, ".e2k"))));
+        Check(theirs.Count > 0 && mine.SequenceEqual(theirs), "the .e2k: " + string.Join(" | ", theirs.Except(mine).Take(2)) + " / ours " + string.Join(" | ", mine.Except(theirs).Take(2)));
+        object two = new { U1 = new { stiffness = 1000.0, damping = 0.0 }, U2 = new { stiffness = 1100.0, damping = 0.0 } };
+        const string words = "Pivot PivotAlpha1=10.1 PivotAlpha2=11.2 PivotBeta1=0.71 PivotBeta2=0.72 PivotEta=0.13|Pivot PivotAlpha1=12.1 PivotAlpha2=13.2 PivotBeta1=0.61 PivotBeta2=0.62 PivotEta=0.23;Concrete ConcreteFact=0.31|Concrete ConcreteFact=0.42;"
+            + "BRB_Hardening BRBSym=Yes BRBTensHF=1.31 BRBTensMPD=21 BRBTensAPD=210 BRBTensPro=0.51|BRB_Hardening BRBSym=No BRBTensHF=1.32 BRBTensMPD=22 BRBTensAPD=220 BRBTensPro=0.52 BRBCompHF=1.43 BRBCompMPD=23 BRBCompAPD=230 BRBCompPro=0.53;"
+            + "Degrading DegSym=Yes DegTensf0=0.91 DegTensf1=0.71 DegTensf2=0.41 DegTensx1=4 DegTensx2=9 DegTensADWF=0.11 DegStiff=0.21 DegLargeSml=0.31|Degrading DegSym=No DegTensf0=0.92 DegTensf1=0.72 DegTensf2=0.42 DegTensx1=5 DegTensx2=10 DegTensADWF=0.12 DegCompf0=0.93 DegCompf1=0.73 DegCompf2=0.43 DegCompx1=6 DegCompx2=11 DegCompADWF=0.13 DegStiff=0.22 DegLargeSml=0.32";
+        var names = new[] { "QPIV", "QCON", "QBRB", "QDEG" };
+        b.Save(e =>
+        {
+            foreach (var (name, dirs) in names.Zip(words.Split(';')))
+                Rows(e, "T" + name, "MULTILINEAR PLASTIC", "Multilinear - Plastic", two, [.. dirs.Split('|').SelectMany((own, d) => new[] { (-100.0, -120000), (-10.0, -100000), (0.0, 0), (10.0, 100000), (100.0, 120000) }.Select((pt, i) =>
+                {
+                    var r = new Dictionary<string, string> { ["Name"] = "T" + name, ["Direction"] = "U" + (d + 1), ["TransPoint"] = (i + 1).ToString(), ["Displ"] = CsiProMax.E2k.E2kText.Number(pt.Item1), ["Force"] = pt.Item2.ToString() };
+                    if (i > 0) return r;
+                    (r["Fixed"], r["TransKE"], r["TransCE"], r["HysType"]) = ("No", d == 0 ? "1000" : "1100", "0", own.Split(' ')[0].Replace('_', ' '));
+                    foreach (var kv in own.Split(' ').Skip(1).Select(x => x.Split('='))) r[kv[0]] = kv[1];
+                    return r;
+                }))]);
+        });
+        static string Say(Value v) => v.Items is { } items ? "[" + string.Join(" ", items.Select(Say)) + "]" : v.Kind == RecordLayouts.Kind.Double ? v.Double.ToString("G10", System.Globalization.CultureInfo.InvariantCulture) : v.Kind == RecordLayouts.Kind.Text ? v.Text : v.Number.ToString();
+        foreach (var name in names)
+        {
+            var (ours, own) = (b.Of("Links", "T" + name).Fields, b.Of("Links", name).Fields);
+            var off = Enumerable.Range(3, 27).Where(k => Say(ours[k]) != Say(own[k])).ToList();
+            Check(off.Count == 0, name + ": " + string.Join(" | ", off.Select(k => $"{k}: {Say(ours[k])} / {Say(own[k])}")));
+        }
     });
 
     /// <summary>The five links script GP4 made in ETABS 23.2 (2026-12-23), made again beside them from the form's rows.</summary>

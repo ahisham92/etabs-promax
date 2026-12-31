@@ -211,7 +211,7 @@ public static partial class EdbModel
                         foreach (var (word, v) in (type == 6 ? new[] { "YIELD", "KRATIO" } : ["CSLOW", "CFAST", "RATE", "RADIUS"]).Select((x, i) => (x, i)))
                             if (v * 2 + d - 1 < p.Count) w.AddRange([word, N(p[v * 2 + d - 1].Double)]);
                     if (type == 7 && d == 0 && p.Count > EdbEdits.FrictionDamping) Given("CDAMP", p[EdbEdits.FrictionDamping].Double);
-                    if (type == 9 && List(l, 19) is { Count: > 5 } h && h[d].Number is 1 or 2) w.AddRange(["HYSTYPE", Q(List(l, 19)[d].Number == 1 ? "Kinematic" : "Takeda")]);
+                    if (type == 9 && List(l, 19) is { Count: > 5 }) w.AddRange(EdbSave.LinkHysteresisWords(l.Items!, d));
                 }
                 var line = TextLine(["LINKPROP", Q(name), .. w]);
                 lines.Add(line);

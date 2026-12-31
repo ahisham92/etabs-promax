@@ -96,7 +96,8 @@ Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
   limits, material overwrites, floor cracking, thickness overwrites, edge releases with their stiffnesses, a wall and a floor made openings,
   loads in every direction and a second load beside a first.
 - Links from the link form with two or three nonlinear directions: damper, Wen, multilinear elastic and plastic (Kinematic and Takeda), and a
-  friction isolator with U3 and U1's damping (GP4). A multilinear plastic link with another hysteresis type is refused by name.
+  friction isolator with U3 and U1's damping (GP4). Multilinear plastic links of
+  every hysteresis type with its values too (NPE10, 2026-12-31: ETABS's own save and .e2k of each); only an isotropic one, number 0 as in a hinge, is not proven.
 - A link property, a point, line or area spring and a load pattern's type changed after they were saved, a damper and a Wen link with nothing
   nonlinear, and the pattern types Pattern Live, Pattern Live - Auto, Seismic (Drift) and Construction (LC0, LC1, LC2).
 - A slab, deck, wall or diaphragm in use changed to another type (GP5a, GP5b): stiff, mat, footing, ribbed, waffle and membrane slabs, a

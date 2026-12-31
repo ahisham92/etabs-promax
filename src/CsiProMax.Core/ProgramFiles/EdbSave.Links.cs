@@ -347,6 +347,25 @@ public static partial class EdbSave
             .Select(l => l.Name).ToHashSet(StringComparer.Ordinal);
     }
 
+    // The .e2k's words for the values of HysteresisRow, in its order (ETABS 23.2's own export of each type, NPE10, 2026-12-31).
+    static readonly string[][] HysteresisWords =
+    [
+        [], [], [], ["ALPHA1", "ALPHA2", "BETA1", "BETA2", "ETA"], ["ENERGYDEGFACT"],
+        ["BRBSYM", "BRBHARDFACTTEN", "BRBMAXSTRAINTEN", "BRBACCUMSTRAINTEN", "BRBPROPORTIONTEN", "BRBHARDFACTCOMP", "BRBMAXSTRAINCOMP", "BRBACCUMSTRAINCOMP", "BRBPROPORTIONCOMP"],
+        ["DEGRADINGSYM", "DEGRADINGENERFACTYIELDTEN", "DEGRADINGENERFACTMODDEFTEN", "DEGRADINGENERFACTMAXDEFTEN", "DEGRADINGMODDEFLEVELTEN", "DEGRADINGMAXDEFLEVELTEN", "DEGRADINGACCDEFWTFACTTEN",
+            "DEGRADINGENERFACTYIELDCOMP", "DEGRADINGENERFACTMODDEFCOMP", "DEGRADINGENERFACTMAXDEFCOMP", "DEGRADINGMODDEFLEVELCOMP", "DEGRADINGMAXDEFLEVELCOMP", "DEGRADINGACCDEFWTFACTCOMP", "DEGRADINGSTIFFWTFACT", "DEGRADINGLARGESMALLWTFACT"],
+    ];
+
+    /// <summary>A multilinear plastic link's hysteresis in a direction as ETABS's .e2k says it; an isotropic one is left unsaid, as in a hinge.</summary>
+    internal static List<string> LinkHysteresisWords(List<Value> link, int dof)
+    {
+        if (EdbEdits.HysteresisOf(link, dof) is not { } own || own[0] == 0) return [];
+        var words = new List<string> { "HYSTYPE", E2kText.Quote(Hysteresis[(int)own[0]].Word) };
+        foreach (var (key, value) in HysteresisRow(own).Skip(1))
+            words.AddRange([HysteresisWords[(int)own[0]][Array.IndexOf(Hysteresis[(int)own[0]].Keys, key)], key.EndsWith("Sym", StringComparison.Ordinal) ? E2kText.Quote(value) : value]);
+        return words;
+    }
+
     /// <summary>A direction's hysteresis type and values (EdbEdits.HysteresisOf) as the columns of its row: no compression ones when it is symmetric.</summary>
     internal static List<(string Key, string Value)> HysteresisRow(IReadOnlyList<double> own)
     {
