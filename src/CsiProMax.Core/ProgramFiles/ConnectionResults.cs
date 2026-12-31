@@ -24,8 +24,8 @@ public sealed record ConnectionResult(string Name, string Story, string Between,
 /// can leave a piece of the same list once more, byte for byte, so a connection already read is not taken twice.
 /// The number is the largest D/C ratio of the connection's checks: in CSI's own AISC 360-22 examples 001 to 004, designed by ETABS 23.2, it is
 /// 0.6803, 0.8704, 0.8479 and 1.0139 where CSI's report of each gives 0.680, 0.870, 0.848 and 1.014 as the largest; so it is in the four
-/// AISC 360-10 and 360-16 examples CSI saved with their results (0.762, 0.870, 0.870, 1.014). A column's base plate is another matter: example 005
-/// holds 0.9049, for the plate of 21.7 x 21.2 in that its record has, and CSI's report 0.860 for the same plate rounded up to 22 x 22.
+/// AISC 360-10 and 360-16 examples CSI saved with their results (0.762, 0.870, 0.870, 1.014). A column's base plate too: example 005
+/// holds 0.9049 and ETABS 23.2's own form for it says 0.905, for a plate of 21.2 x 21.7 in (CSI's older report has a plate of 22 x 22 in and 0.860).
 /// Only what the record says in words, and its one number, are read; nothing is worked out here.
 /// </summary>
 public static class ConnectionResults
@@ -40,6 +40,42 @@ public static class ConnectionResults
         var bytes = new byte[file.Length];
         file.ReadExactly(bytes);
         return Read(ProgramFile.Read(bytes));
+    }
+
+    /// <summary>
+    /// The connections of a model the program was told to save just now. ETABS answers the save before its file can be read: on the PC
+    /// (four runs, 2026-12-31) the file was written up to 0.1 s after the answer, and read at once it gave nothing, though the finished
+    /// file holds every connection. So the file is read again until two readings in a row give the same connections (a file half written can hold some of them); when it was written after <paramref name="before"/>, reads whole and
+    /// still holds none for <paramref name="settle"/>, it has none. Throws what the last try said when it can't be read by the end of <paramref name="most"/>.
+    /// </summary>
+    public static List<ConnectionResult> ReadSaved(string path, DateTime before, TimeSpan settle, TimeSpan most, Func<bool>? cancelled = null, Func<string, List<ConnectionResult>>? read = null)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        TimeSpan? empty = null;
+        List<ConnectionResult>? last = null;
+        for (var written = DateTime.MinValue; ;)
+        {
+            Exception? wrong = null;
+            try
+            {
+                var now = File.GetLastWriteTimeUtc(path);
+                if (now != written) empty = null;
+                written = now;
+                // The file as it was before this save can hold an older design's connections: only the new one is read.
+                if (now > before)
+                {
+                    var found = (read ?? Read)(path);
+                    if (found.Count > 0 && last is not null && found.SequenceEqual(last)) return found;
+                    last = found;
+                    if (found.Count > 0) empty = null;
+                    else if (clock.Elapsed - (empty ??= clock.Elapsed) >= settle) return [];
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { wrong = ex; empty = null; last = null; }
+            if (cancelled?.Invoke() == true) return [];
+            if (clock.Elapsed >= most) throw wrong ?? new IOException($"{Path.GetFileName(path)} was not written again within {most.TotalSeconds:0} s of the save.");
+            Thread.Sleep(200);
+        }
     }
 
     public static List<ConnectionResult> Read(ProgramFile file)
