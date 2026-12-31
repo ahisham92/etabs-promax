@@ -210,6 +210,7 @@ static class SafeEveryOptionTests
         ("move_objects in plan", "move_objects", """add_beams|{"lines":[[{X0},{Y4},{X2},{Y4}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>M;;SAVE;;move_objects|{"objects":["{M}"],"dx":{U},"dy":{U}}"""),
         ("replicate_objects linear", "replicate_objects", """replicate_objects|{"objects":["{BEAM}"],"mode":"linear","dx":0,"dy":{U},"number":1}"""),
         ("divide_frames", "divide_frames", """add_beams|{"lines":[[{X0},{Y7},{X4},{Y7}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>D;;SAVE;;divide_frames|{"objects":["{D}"],"parts":2}"""),
+        ("beams_to_slabs", "beams_to_slabs", """add_beams|{"lines":[[{X5},{Y5},{X7},{Y5}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>J;;SAVE;;beams_to_slabs|{"objects":["{J}"]}"""),
         ("join_frames", "join_frames", """add_beams|{"lines":[[{X5},{Y5},{X7},{Y5}],[{X7},{Y5},{X9},{Y5}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>J;;SAVE;;join_frames|{"objects":["{J}","{J2}"]}"""),
         ("merge_joints", "merge_joints", """add_joints|{"points":[[{X10},{Y0}],[{X10E},{Y0}]],"stories":["{STORY}"]}=>P;;SAVE;;merge_joints|{"joints":["{P:point}","{P2:point}"],"tolerance":{TOL}}"""),
         ("align_joints x", "align_joints", """add_joints|{"points":[[{X11},{Y1}]],"stories":["{STORY}"]}=>P;;SAVE;;align_joints|{"mode":"x","joints":[[{X11},{Y1},"{STORY}"]],"value":{X12}}"""),
