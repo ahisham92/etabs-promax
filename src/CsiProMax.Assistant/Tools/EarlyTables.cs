@@ -64,12 +64,12 @@ internal static class EarlyTables
         if (y is null) return tables;
         var sap = program.Key == CsiProgram.Sap2000.Key;
         // the files write a case's name in capitals: the rows carry the model's own
-        var called = new Dictionary<EtabsY.YCase, string>();
+        var called = new Dictionary<CsiProMax.ProgramFiles.RunCase, string>();
         foreach (var name in cases) if (y.Case(name) is { HasResults: true } c) called.TryAdd(c, name);
         var known = called.Keys.ToList();
-        var linear = known.Where(c => c.Kind is EtabsY.CaseKind.LinearStatic or EtabsY.CaseKind.LinearMultiStep or EtabsY.CaseKind.Modal).ToList();
+        var linear = known.Where(c => c.Kind is CsiProMax.ProgramFiles.RunCaseKind.LinearStatic or CsiProMax.ProgramFiles.RunCaseKind.LinearMultiStep or CsiProMax.ProgramFiles.RunCaseKind.Modal).ToList();
         string F(double v) => (Math.Abs(v) < 5e-5 ? 0 : Math.Round(v, 4)).ToString("G10", CultureInfo.InvariantCulture);
-        string Type(EtabsY.YCase c) => c.Kind switch { EtabsY.CaseKind.Modal => sap ? "LinModal" : ritz?.Contains(called[c]) == true ? "LinModRitz" : "LinModEigen", EtabsY.CaseKind.LinearMultiStep => "LinMSStat", _ => "LinStatic" };
+        string Type(CsiProMax.ProgramFiles.RunCase c) => c.Kind switch { CsiProMax.ProgramFiles.RunCaseKind.Modal => sap ? "LinModal" : ritz?.Contains(called[c]) == true ? "LinModRitz" : "LinModEigen", CsiProMax.ProgramFiles.RunCaseKind.LinearMultiStep => "LinMSStat", _ => "LinStatic" };
 
         // ETABS takes the moments about the base's level (the large building of 2026-12-30, whose base is at -10.35), SAP2000 about the origin
         var level = sap || stories.Count == 0 ? 0 : stories[^1].Z;
@@ -78,17 +78,17 @@ internal static class EarlyTables
         foreach (var c in linear)
         {
             double[]? max = null, min = null;
-            for (var s = 0; s < (c.Kind == EtabsY.CaseKind.Modal && !sap ? Math.Min(c.Steps, ModesListed) : c.Steps); s++)
+            for (var s = 0; s < (c.Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal && !sap ? Math.Min(c.Steps, ModesListed) : c.Steps); s++)
             {
                 if (y.GetBaseReaction(c, s) is not { } r) { max = null; break; }
                 for (var k = 0; k < 6; k++) r[k] *= k < 3 ? force : force * length;
                 (r[3], r[4]) = (r[3] + level * r[1], r[4] - level * r[0]);
-                if (c.Kind == EtabsY.CaseKind.LinearMultiStep)
+                if (c.Kind == CsiProMax.ProgramFiles.RunCaseKind.LinearMultiStep)
                 {
                     max = max is null ? r : max.Zip(r, Math.Max).ToArray();
                     min = min is null ? r : min.Zip(r, Math.Min).ToArray();
                 }
-                else reactions.Add([called[c], Type(c), c.Kind == EtabsY.CaseKind.Modal ? "Mode" : "", c.Kind == EtabsY.CaseKind.Modal ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", .. r.Select(F), "0", "0", z]);
+                else reactions.Add([called[c], Type(c), c.Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal ? "Mode" : "", c.Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", .. r.Select(F), "0", "0", z]);
             }
             // ETABS calls a case of several steps LinStatic in this one table (the large building's Run of 2026-12-31)
             if (max is not null && min is not null) foreach (var (step, r) in new[] { ("Max", max), ("Min", min) }) reactions.Add([called[c], sap ? Type(c) : "LinStatic", step, "", .. r.Select(F), "0", "0", z]);
@@ -98,7 +98,7 @@ internal static class EarlyTables
                 : ["OutputCase", "CaseType", "StepType", "StepNumber", "FX", "FY", "FZ", "MX", "MY", "MZ", "X", "Y", "Z"], reactions)));
 
         List<string[]> periods = [], masses = [];
-        foreach (var c in linear.Where(c => c.Kind == EtabsY.CaseKind.Modal))
+        foreach (var c in linear.Where(c => c.Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal))
         {
             if (y.GetModal(c) is not { } modal || modal.Modes.Any(m => !double.IsFinite(m.Period))) continue;
             foreach (var m in modal.Modes)
@@ -107,7 +107,7 @@ internal static class EarlyTables
                 string[] name = sap ? [called[c], "Mode", n] : [called[c], n];
                 string N(double v, int digits) => Math.Round(v, digits).ToString("G12", CultureInfo.InvariantCulture);
                 periods.Add([.. name, N(m.Period, 3), N(m.Frequency, 3), N(m.CircularFrequency, 4), N(m.Eigenvalue, 4)]);
-                if (modal.FromEtabs) masses.Add([.. name, N(m.Period, 3), .. m.Ratio.Take(3).Concat(m.Sum.Take(3)).Concat(m.Ratio.Skip(3)).Concat(m.Sum.Skip(3)).Select(v => N(v, 4))]);
+                if (modal.FromProgram) masses.Add([.. name, N(m.Period, 3), .. m.Ratio.Take(3).Concat(m.Sum.Take(3)).Concat(m.Ratio.Skip(3)).Concat(m.Sum.Skip(3)).Select(v => N(v, 4))]);
             }
         }
         string[] mode = sap ? ["OutputCase", "StepType", "StepNum"] : ["Case", "Mode"];
@@ -125,20 +125,20 @@ internal static class EarlyTables
         {
             // The model's own joints at each story's level, each with the one straight below at the next: joints one above the other have one label.
             const double near = 1e-3;
-            var at = new Dictionary<(long, long, int), EtabsY.YJoint>();
+            var at = new Dictionary<(long, long, int), CsiProMax.ProgramFiles.RunJoint>();
             int Level(double z) { for (var i = 0; i < stories.Count; i++) if (Math.Abs(stories[i].Z / length - z) <= near * Math.Max(1, 1 / length)) return i; return -1; }
             var step = near * Math.Max(1, 1 / length);
             // One label is one place to the digit: ETABS gave a wall's top and a base joint 0.4 mm beside it two labels, so that top has no drift,
             // while it moved 13 averages of the large building's lowest story here (its Run of 2026-12-31).
-            (long, long, int) Key(EtabsY.YJoint j, int level) => ((long)Math.Round(j.X / step * 10), (long)Math.Round(j.Y / step * 10), level);
+            (long, long, int) Key(CsiProMax.ProgramFiles.RunJoint j, int level) => ((long)Math.Round(j.X / step * 10), (long)Math.Round(j.Y / step * 10), level);
             var own = y.Joints.Where(j => !j.Name.StartsWith('~')).Select(j => (Joint: j, Level: Level(j.Z))).Where(j => j.Level >= 0).ToList();
             foreach (var (j, level) in own) at.TryAdd(Key(j, level), j);
             // a joint anywhere, for the lower end of a leaning frame, which need not stand at a story's level
             (long, long, long) Spot(double px, double py, double pz) => ((long)Math.Round(px / step), (long)Math.Round(py / step), (long)Math.Round(pz / step));
-            var spots = new Dictionary<(long, long, long), EtabsY.YJoint>();
+            var spots = new Dictionary<(long, long, long), CsiProMax.ProgramFiles.RunJoint>();
             foreach (var j in y.Joints.Where(j => !j.Name.StartsWith('~'))) spots.TryAdd(Spot(j.X, j.Y, j.Z), j);
             var tops = uprights?.GroupBy(u => Spot(u.Top.X / length, u.Top.Y / length, u.Top.Z / length)).ToDictionary(g => g.Key, g => g.Where(u => u.Low is not null).OrderBy(u => u.Low!.Value.Z).Select(u => u.Low).FirstOrDefault());
-            EtabsY.YJoint? Under(EtabsY.YJoint j, int level)
+            CsiProMax.ProgramFiles.RunJoint? Under(CsiProMax.ProgramFiles.RunJoint j, int level)
             {
                 (double X, double Y, double Z)? low = null;
                 if (level + 1 >= stories.Count || tops is not null && !tops.TryGetValue(Spot(j.X, j.Y, j.Z), out low)) return null;
@@ -184,13 +184,13 @@ internal static class EarlyTables
             var kept = new Dictionary<string, double[]>(StringComparer.OrdinalIgnoreCase); // of each linear static case, for the combinations
             for (var c = 0; c < linear.Count; c++)
             {
-                if (linear[c].Kind == EtabsY.CaseKind.LinearMultiStep) continue; // ETABS lists the largest and smallest of each direction by a rule of its own not seen yet
+                if (linear[c].Kind == CsiProMax.ProgramFiles.RunCaseKind.LinearMultiStep) continue; // ETABS lists the largest and smallest of each direction by a rule of its own not seen yet
                 for (var s = 0; s < Math.Min(linear[c].Steps, ModesListed); s++)
                 {
                     if (y.GetDisplacements(linear[c], s) is not { } u) break;
                     var moved = new double[flat.Count * 2];
                     for (var n = 0; n < flat.Count; n++) for (var d = 0; d < 2; d++) moved[n * 2 + d] = (u[flat[n].Joint.Index][d] - u[flat[n].Below.Index][d]) * High(flat[n].Level) / (flat[n].Joint.Z - flat[n].Below.Z); // of the story's own height, where the frame passes another
-                    var isMode = linear[c].Kind == EtabsY.CaseKind.Modal;
+                    var isMode = linear[c].Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal;
                     if (!isMode) kept[called[linear[c]]] = moved;
                     Rows(c, s, called[linear[c]], Type(linear[c]), isMode ? "Mode" : "", isMode ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", (n, d) => moved[n * 2 + d]);
                 }
