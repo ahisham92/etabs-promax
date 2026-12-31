@@ -197,7 +197,7 @@ public sealed partial class SdbEdits
         if (drawn.FirstOrDefault(a => a.Field("Property")!.Number == place) is { } user)
             throw Refused($"deleting foundation property {name}, which the drawn foundation {user.Field("Name")!.Text} has; delete that foundation first");
         foreach (var a in drawn) if (a.Field("Property")!.Number > place) a.Field("Property")!.Number--;
-        if (drawn.Count > 0) NotProven($"foundation property {name} deleted in a model with foundations drawn");
+        // The same delete in SAP2000 26.3 with foundations drawn gave this record (NPQ12 F4, 2026-12-31).
         list.Remove(p);
         // The last one gone: SAP2000 writes no list at all, as in a model that never had one (S12b, SAP2000 26.3, Ahmed's PC
         // 2026-12-22: P22a with CPM-FOOT3, its only footing, deleted; nothing else in the file differs).

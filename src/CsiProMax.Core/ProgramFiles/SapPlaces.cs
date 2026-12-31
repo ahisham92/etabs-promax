@@ -7,7 +7,7 @@ namespace CsiProMax.ProgramFiles;
 /// <summary>
 /// The time dependence, soil and relaxation values of a material, and where the .SDB holds each (Ahmed's rule: the Engine works directly in the .SDB with nothing missing).
 /// SAP2000 26.3 was given every one with a value of its own on 2026-12-31 (saves MD, learn-*.sdb) and its files show the places. The few it did not take then
-/// (<see cref="Place.Proven"/> false: CEB-FIP 2010, a lightweight density, two of GL2000's) are known by their default, their unit or ETABS's record of the same
+/// (<see cref="Place.Proven"/> false: CEB-FIP 2010, a lightweight density) are known by their default, their unit or ETABS's record of the same
 /// class (EdbEdits.MaterialPlaces); each is written as "not proven" (docs/NOT-PROVEN.md). A word whose number no save shows stays in SapKept.
 /// </summary>
 static class SapPlaces
@@ -74,10 +74,11 @@ static class SapPlaces
             Word(Table(code), "Environment", 2, 3, Of(record, 1), (1, "Arid"), (2, "Interior"), (3, "Temperate Inland"), (4, "Tropical/Near-coastal"));
         }
         Code("GL2000", "GL2000", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("StrDevParam", 3, 0.4), ("Correction", 4, 0.75));
+        // The last two are in no table of SAP2000's; it kept 0.31 and 0.83 in these places when it opened and saved the file (NPQ12 T10, 2026-12-31).
         Word(Table("GL2000"), "CementType", 2, 2, Of("GL2000", 2), (1, "Type I"), (2, "Type II"), (3, "Type III"));
         Code("NZS 3101-2006", "NZS3101", ("RelHumid", 0, 50), ("CreepCoeff", 1, 4.2), ("AggTypeFact", 2, 1), ("DryShrink", 3, 0.0008), ("DeltaF", 4, 10));
         Word(Table("NZS 3101-2006"), "CementType", 2, 3, Of("NZS3101", 5), Strengths);
-        foreach (var p in all.Where(p => p.Field is "LtwtDensity" or "StrDevParam" or "Correction").ToList()) Alter(p, x => x with { Proven = false });
+        foreach (var p in all.Where(p => p.Field is "LtwtDensity").ToList()) Alter(p, x => x with { Proven = false });
 
         // A concrete's three effects, each with its factor, and the way creep is worked out.
         Word(Concrete, "TimeType", 2, 1, m => m.Field("Concrete")?.Field("TimeDepType"), Codes);
