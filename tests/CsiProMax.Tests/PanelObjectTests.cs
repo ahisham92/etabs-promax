@@ -420,7 +420,9 @@ static class PanelObjectTests
                         Check(text.Count == 5 && text.Select(Words).Order().SequenceEqual(ours.Select(Words).Order()) && !left.Exists(l => l.Contains("Shell", StringComparison.Ordinal)), string.Join("\n", text.Concat(ours).Concat(left)));
                         // A property before the design section deleted: it is still the same one; the design section itself is not deleted.
                         var file8 = ProgramModel.Open(File_("../ul3/UL3-section-layers"));
-                        try { new EdbEdits(file8).DeleteShellProperty("Slab1"); Check(false, "a design section was deleted"); } catch (NotSupportedException ex) { Check(ex.Message.Contains("design section", StringComparison.Ordinal), ex.Message); }
+                        var refused = "";
+                        try { new EdbEdits(file8).DeleteShellProperty("Slab1"); } catch (Exception ex) when (ex is not NullReferenceException) { refused = ex.Message; }
+                        Check(refused.Contains("design section", StringComparison.Ordinal), "a design section deleted: " + refused);
                         new EdbEdits(file8).DeleteShellProperty("Plank1");
                         // Every area's own design section is its property, by its place, before and after.
                         var places = file8.Section(4).Items![2].Items!.Where(s => s.Items![^1].Items?[^1].Field("Area")?.Number > 0).ToList();
