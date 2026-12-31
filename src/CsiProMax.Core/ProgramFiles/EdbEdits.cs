@@ -536,13 +536,28 @@ public sealed partial class EdbEdits
         return next.ToString(CultureInfo.InvariantCulture);
     }
 
+    static bool IsNoSection(string section) => section.Equals("None", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A beam between two joints, with a section or without one: a beam drawn and made into a slab before the save has none
+    /// (2026-12-31). It is drawn with a section the file's beams have, and given None after it.</summary>
+    internal string DrawBeam(string jointI, string jointJ, string section)
+    {
+        var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? [];
+        if (!IsNoSection(section) || sections.Exists(s => s.Field("Name")?.Text == section)) return AddFrame(jointI, jointJ, section);
+        var beam = List(ObjectsSection, FrameList, "frames").Where(f => f.Items![FKind].Number == BeamKind && f.Items[FSection].Number > 0).Select(f => (int)f.Items![FSection].Number).FirstOrDefault(1);
+        var made = AddFrame(jointI, jointJ, sections.ElementAtOrDefault(beam - 1)?.Field("Name")?.Text ?? throw NoTemplate("a frame section"));
+        SetFrameSection(made, section);
+        return made;
+    }
+
     /// <summary>Gives a frame another frame section, by name: the one field the series changed (beam 43 to BM300x600).</summary>
     public void SetFrameSection(string frame, string section)
     {
         var record = FindFrame(frame);
         // No section (Convert Beams to Slab Areas, ETABS 23.2's own saves B0 to B3 of 2026-12-31): the section 0 and the
-        // design procedure 7 (none), nothing else of the frame changed.
-        if (section.Equals("None", StringComparison.OrdinalIgnoreCase) && IsEtabsFile && Model.Section(PropertiesSection).Field("FrameSections")?.Items?.Exists(s => s.Field("Name")?.Text == section) != true)
+        // design procedure 7 (none), nothing else of the frame changed. SAFE 23.0.1's own files keep their 108 lines without a section
+        // the same way (safe-samples, 2026-12-31); one made so by the Engine has not been opened in SAFE.
+        if (IsNoSection(section) && Model.Section(PropertiesSection).Field("FrameSections")?.Items?.Exists(s => s.Field("Name")?.Text == section) != true)
         {
             record.Items![FSection].Number = 0;
             record.Items[FDesignProcedure].Number = NoDesign;

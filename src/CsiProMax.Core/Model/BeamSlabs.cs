@@ -35,7 +35,7 @@ public static class BeamSlabs
             var floor = m.AddFloorOn(corners, o.Story, Slab(m, section.Material, section.Number("D")!.Value));
             var angle = Math.Round(Math.Atan2(dy, dx) * 180 / Math.PI, 6);
             if (angle != 0) floor.Extra[0].InsertRange(0, ["ANG", E2kText.Number(angle)]);
-            assign.Section = m.Target is "etabs" ? "NONE" : "None";
+            assign.Section = m.Target == ProgramOptions.Sap2000 ? "None" : "NONE"; // SAFE's file is read with ETABS's word
             made.Add(new ModelOps.Obj(false, floor.Label, o.Story));
         }
         return (made, left);

@@ -862,3 +862,14 @@ Built from ETABS 23.2's, SAP2000 26.3's and SAFE's forms, menus and saved files.
 | Add Tendons Using Selected Strips, Support Lines and Beams: the form's fields, the tendons' number and spacing, and the supports Reset Supports and Spans to Default finds | SAFE's Quick Tendon Layout, and the columns, walls and column strips that a tendon passes | The three forms' pictures and one save after each |
 | Assign Pier and Spandrel Force Acceptance Criteria: how the two forms are laid out, and what they show with walls of several piers selected. The values, the .EDB and the .e2k are proven (ETABS 23.2's saves A02 to A12) | The fields and words of ETABS's own two tables | A picture of each form, with the type at Force and at the ratio |
 
+
+## Load tools in SAP2000 and SAFE (2026-12-31)
+
+Proven in SAP2000 26.3: one file with every load tool used once opened with no message and its export has every value as written
+(frames without a section, beams between levels, trim, extend, copy, a tendon, site criteria, assigned and pasted loads, a record);
+SAP2000's own .dxf import gives the same objects at the same places. Its two saves with a time history matched to a spectrum open and
+read as their forms showed them.
+
+- A time history matched in the Engine is not written into a .SDB as a matched one: it is refused by name, and Convert to User Defined
+  writes its points. SAP2000 keeps the plotted spectra beside it, which it works out itself.
+- SAFE: the same tools were used on two of SAFE's own files, saved and read back right by our reader. Not opened in SAFE.

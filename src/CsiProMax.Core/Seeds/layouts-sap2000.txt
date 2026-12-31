@@ -294,7 +294,7 @@ AutoSeismic_NBCC2010@1: x112
 AutoSeismic_IBC2012@1: P(s:Zip x288)
 AutoSeismic_NBCC2015@1: x152
 AutoSeismic_ASCE716@1: x141
-THSCALING@3: x110
+THSCALING@3: i:Method i:Target i:Reference d:Step x8 i:NTarget L(d) L(d) L(d) i:NReference L(d) L(d) L(d) i:NHistory L(d):History i:NContent L(d) L(d) L(d) i:Range d:F1 d:F2 d d i:TargetUnits i:ReferenceUnits i:Recursions d:Factor   # a time history matched to a spectrum: the plotted spectra, the matched record and its frequency content (L418-M1 and M2 of 2026-12-31)
 TVARRAY@1: i:Function d:X d:Value
 # A foundation drawn (sap2000-objects part 3 02-04, Draw > Draw Isolated / Strip Foundation, SAP2000 26.3, 2026-12-04): its name,
 # the joints it was drawn at (one for the footing, two or more for the strip), Intermediate Points, its property's place from 1
