@@ -5,7 +5,7 @@ namespace CsiProMax.ProgramFiles;
 
 /// <summary>What an exported .e2k says of one definition of the .EDB besides the Engine's own lines (FileWordsText). The change is to the lines of <paramref name="Kind"/> and
 /// <paramref name="Name"/> that have the word <paramref name="Having"/> ("" for every one, "!TYPE" for those without the word TYPE), with that value when one is given: they take the words <paramref name="Set"/> (one without a value goes), or
-/// <paramref name="Instead"/> stands in their place; <paramref name="After"/> follows the definition's last line. A kind that starts with $ is the heading of a section, whose end <paramref name="After"/> goes to. Without a kind, <paramref name="Name"/> only says what the text leaves out.</summary>
+/// <paramref name="Instead"/> stands in their place; <paramref name="After"/> follows the definition's last line. A kind that starts with $ is the heading of a section, whose end <paramref name="After"/> goes to (named "?", only where the text has that section); the kind - takes the line of these words out. Without a kind, <paramref name="Name"/> only says what the text leaves out.</summary>
 public sealed record TextChange(string Kind, string Name, string Having = "", string? HavingValue = null, IReadOnlyList<(string Word, string? Value)>? Set = null, IReadOnlyList<string>? Instead = null, IReadOnlyList<string>? After = null);
 
 public static partial class EdbModel
@@ -30,10 +30,6 @@ public static partial class EdbModel
             foreach (var c in Records(s6, 3)) CaseText(c, all);
             foreach (var p in s8.Items!.Where(v => v.Items is not null).SelectMany(v => v.Items!).Where(v => v.Class == "WallSpandrel" && v.Items is { Count: > 3 } && I(v, 3) != 0))
                 all.Add(new("SPANDRELNAME", p.Field("Name")!.Text!, Set: [("MULTISTORY", Q("Yes"))]));
-            // A group for composite beam design, beside the steel and the concrete one (CG-form, CG-three).
-            foreach (var g in s7.Field("Groups")?.Items ?? Records(s7, 0))
-                if (g is { Class: "Group", Items.Count: > 7 } && g.Items[6].Name == "ConcreteDesign" && I(g, 7) != 0)
-                    all.Add(new("GROUP", g.Field("Name")!.Text!, After: [TextLine(["GROUP", Q(g.Field("Name")!.Text!), "COMPOSITEDESIGN"])]));
             var openings = new List<string>();
             // The web openings of a composite beam (OW01 of PREFS2): their number, then one line each.
             foreach (var f in s4 is null ? [] : Records(s4, 1))
@@ -46,6 +42,13 @@ public static partial class EdbModel
                 }
             if (openings.Count > 0) all.Add(new("$ " + E2kSections.LineAssigns, "", After: openings));
             if (UserJoints.Count > 0) all.Add(new("$ " + E2kSections.PointAssigns, "", After: UserJoints));
+            // A composite beam's effective width as ETABS works it out: left unsaid beside the beam's other overwrites, ETABS reads the text as one beam each side (DS04, 2026-12-31).
+            var widths = (s4 is null ? [] : Records(s4, 1)).Where(f => EdbEdits.CompositeOverwriteOf(s8, f, false)?.Field("NeffCondition")?.Number == 1)
+                .Select(f => TextLine(["COMPOSITEDATA", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "NEFFPROGCALC", Q("YES")])).ToList();
+            if (widths.Count > 0) all.Add(new("$ COMPOSITE DESIGN OVERWRITES", "?", After: widths));
+            // The dimension lines ETABS draws itself from the grids and stories: ETABS's text leaves them out, and one read from a text stands beside its own.
+            if (s4?.Items is { Count: > EdbDimensionLines.ListIndex })
+                all.AddRange(Records(s4, EdbDimensionLines.ListIndex).Where(d => EdbDimensionLines.Proven(d) && I(d, 6) == 1).Select(d => new TextChange("-", string.Join(" ", EdbDimensionLines.Words(d).Prepend("DIMLINE")))));
             m.TextChanges = all.Count > 0 ? all : null;
         }
 

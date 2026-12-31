@@ -467,7 +467,8 @@ public sealed partial class EdbEdits
         var mesh = g[FAutoMesh].Items![11].Items?.ElementAtOrDefault(3)?.Items;
         // A column copied from a model with no meshed record (29 of series 2, on 10-unlocked): ETABS's own new column kept
         // the auto mesh record of the column it is like, unchanged.
-        if (mesh is null && g[FAutoMesh].Items![11].Items is null or { Count: < 4 }) { frames.Add(frame); Changed(); return name; }
+        // So does one whose place for it is empty: a file with design overwrites and no analysis (strips.EDB, 2026-12-31).
+        if (mesh is null) { frames.Add(frame); Changed(); return name; }
         if (mesh is not { Count: > 94 }) throw NoTemplate("a column's auto mesh record");
         // 31.75 mm in the file's length unit: the auto mesh record's field 8 holds 76.2 mm (3 in) in every model seen, 76.2
         // in a millimetre file and 0.0762 in Ahmed's run copy, in metres (R02, 2026-12-05).
@@ -2960,7 +2961,7 @@ public sealed partial class EdbEdits
 
     /// <summary>The same with areas, and with the steel and concrete design group flags as the Engine has them (-1 is
     /// yes, as G1 of series 2 had them; 0 no, the text file then has no STEELDESIGN or CONCRETEDESIGN line).</summary>
-    public void AddGroup(string name, IReadOnlyList<string> joints, IReadOnlyList<string> frames, IReadOnlyList<string> areas, bool steelDesign, bool concreteDesign)
+    public void AddGroup(string name, IReadOnlyList<string> joints, IReadOnlyList<string> frames, IReadOnlyList<string> areas, bool steelDesign, bool concreteDesign, bool compositeDesign = false)
     {
         var groups = List(GroupsSection, 0, "groups");
         if (groups.Any(g => g.Field("Name")?.Text == name)) throw Refused($"a second group named {name}");
@@ -2974,6 +2975,7 @@ public sealed partial class EdbEdits
         group.Field("Color")!.Number = 16776960; // the program's colour for G1 (series 2, 25)
         group.Field("SteelDesign")!.Number = steelDesign ? -1 : 0;
         group.Field("ConcreteDesign")!.Number = concreteDesign ? -1 : 0;
+        if (compositeDesign) group.Field("CompositeDesign")!.Number = 1; // CG-composite and CG-form of 2026-12-31
         group.Field("NPoints")!.Number = joints.Count;
         f[f.IndexOf(group.Field("NPoints")!) + 1].Items = joints.Count == 0 ? null : joints.Select(j => new Value { Kind = Kind.Int32, Number = jointList.IndexOf(Find(jointList, JName, j, "joint", "Joint", 8)) + 1 }).ToList();
         group.Field("NLines")!.Number = frames.Count;

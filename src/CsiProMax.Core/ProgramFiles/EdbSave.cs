@@ -3210,12 +3210,12 @@ public static partial class EdbSave
         takenLines.UnionWith(lineDiffs.Where(d => E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: > 1 } t && t[0] == "SDSECTION" && E2kText.Unquote(t[1]) is var gone && piersWas.ContainsKey(gone) && !piersNow.ContainsKey(gone)));
         foreach (var pier in piersWas.Keys.Where(p => !piersNow.ContainsKey(p))) Delete(1, $"delete pier section {pier}", e => e.DeletePierSection(pier));
         takenLines.UnionWith(lineDiffs.Where(d => d.Contains(": PIERSECTION ", StringComparison.Ordinal)));
-        // A group the file has, made a steel or concrete design group or no longer one.
+        // A group the file has, made a steel, concrete or composite design group or no longer one.
         AllGroupPlan(was, now, Do);
         foreach (var change in GroupUseChanges(was, now))
         {
-            Do($"group {change.Name}: {(change.Steel ? "a" : "no")} steel design group, {(change.Concrete ? "a" : "no")} concrete design group", e => e.SetGroupUses(change.Name, change.Steel, change.Concrete));
-            takenLines.UnionWith(lineDiffs.Where(d => E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: 3 } t && t[0] == "GROUP" && Uq(t[1]) == change.Name && t[2] is "STEELDESIGN" or "CONCRETEDESIGN"));
+            Do($"group {change.Name}: {UsesSaid(change.Steel, change.Concrete, change.Composite)}", e => e.SetGroupUses(change.Name, change.Steel, change.Concrete, change.Composite));
+            takenLines.UnionWith(lineDiffs.Where(d => E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: 3 } t && t[0] == "GROUP" && Uq(t[1]) == change.Name && t[2] is "STEELDESIGN" or "CONCRETEDESIGN" or "COMPOSITEDESIGN"));
         }
         // A new group: its members by the file's own names (joints and frames; areas in a group are not proven yet).
         foreach (var g in engineOnly.Where(x => x.Words.Count == 2 && x.Words[0] == "GROUP" && !FileHas("GROUP", x.Words[1])).ToList())
@@ -3223,7 +3223,7 @@ public static partial class EdbSave
             var gname = Uq(g.Words[1]);
             var all = engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "GROUP" && x.Words[1] == g.Words[1]).ToList();
             var gj = new List<string>(); var gf = new List<string>(); var ga = new List<string>(); var ok = true;
-            var (steel, concrete) = (false, false);
+            var (steel, concrete, composite) = (false, false, false);
             // Members this save adds are found by the names their steps gave them, once those steps have run (SAFE 20.1's
             // own file only, Ehab 2026-12-06: its point and slab drawn and grouped, written as one save).
             var lateJoints = new List<(string, string)>(); var lateFrames = new List<(string, string)>(); var lateAreas = new List<(string, string)>();
@@ -3232,6 +3232,7 @@ public static partial class EdbSave
                 var key = (m.Count > 3 ? Uq(m[3]) : "", m.Count > 4 ? Uq(m[4]) : "");
                 if (m.Count == 3 && m[2] == "STEELDESIGN") steel = true;
                 else if (m.Count == 3 && m[2] == "CONCRETEDESIGN") concrete = true;
+                else if (m.Count == 3 && m[2] == "COMPOSITEDESIGN") composite = true;
                 else if (m.Count == 5 && m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
                 else if (m.Count == 5 && m[2] == "POINT" && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
                 else if (m.Count == 5 && m[2] == "AREA" && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
@@ -3250,7 +3251,7 @@ public static partial class EdbSave
                 string Made<T>(Dictionary<(string, string), T> made, (string, string) key) => made.TryGetValue(key, out var v) && v?.ToString() is { } n ? n
                     : throw new NotSupportedException($"group {gname}: {key.Item1} at {key.Item2} was not made in this save");
                 e.AddGroup(gname, [.. gj, .. lateJoints.Select(k => Made(newJoints, k))], [.. gf, .. lateFrames.Select(k => Made(newFrames, k))],
-                    [.. ga, .. lateAreas.Select(k => Made(newAreas, k))], steel, concrete);
+                    [.. ga, .. lateAreas.Select(k => Made(newAreas, k))], steel, concrete, composite);
             });
             takenLines.Add(g.Text);
             foreach (var m in all) takenLines.Add(m.Text);

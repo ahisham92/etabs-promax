@@ -92,7 +92,7 @@ static class EtabsProof1231Tests
         {
             if (!Directory.Exists(pairs)) { Console.Write("(no folder) "); return; }
             // ETABS's text says these otherwise than its own .EDB, or works them out itself.
-            string[] known = ["DLDEFLECTIONLIMITABS", "SLDEFLECTIONLIMITABS", "LLDEFLECTIONLIMITABS", "TLDEFLECTIONLIMITABS", "TLMCDEFLECTIONLIMITABS", "P065", "Q168", "CPLATEPRESENT", "CPLATEWIDTH", "CPLATETHICK", "CPLATEFY", "NEFFBEAMS", "NEFFPROGCALC", "ADDLDEADLOAD", "ADDLLIVELOAD", "CRITICALSECT", "COUNTRY", "COUNTRY23", "DUCTILITY", "PHI-VS", "NONE", "NTCGAMMAS08", "NTCGAMMAC08", "PHICONCCSA", "PHISTEELCSA",
+            string[] known = ["DLDEFLECTIONLIMITABS", "SLDEFLECTIONLIMITABS", "LLDEFLECTIONLIMITABS", "TLDEFLECTIONLIMITABS", "TLMCDEFLECTIONLIMITABS", "P065", "Q168", "CPLATEPRESENT", "CPLATEWIDTH", "CPLATETHICK", "CPLATEFY", "NEFFBEAMS", "ADDLDEADLOAD", "ADDLLIVELOAD", "CRITICALSECT", "COUNTRY", "COUNTRY23", "DUCTILITY", "PHI-VS", "NONE", "NTCGAMMAS08", "NTCGAMMAC08", "PHICONCCSA", "PHISTEELCSA",
                 "MIN%COMPOSITE", "MAX%COMPOSITE", "DLLIMITABS", "SDLLLLIMITABS", "LLLIMITABS", "TLLIMITABS", "CAMBERLIMITABS", "DESIGNCHECK", "STRANDAREA", "COVERTYPE", "DESIGN", "IGNOREPT"];
             static Dictionary<string, HashSet<string>> Words(string text)
             {
@@ -112,7 +112,10 @@ static class EtabsProof1231Tests
             foreach (var edb in Directory.GetFiles(pairs, "*.EDB"))
             {
                 if (!File.Exists(Path.ChangeExtension(edb, ".e2k"))) continue;
-                var ours = Words(CsiProMax.E2k.E2kWriter.Write(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(edb)!.Model, null, []));
+                var text = CsiProMax.E2k.E2kWriter.Write(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(edb)!.Model, null, []);
+                var ours = Words(text);
+                // ETABS draws the grids' dimension lines itself: a second set of them is not written.
+                if (text.Split("DIMLINE").Length > File.ReadAllText(Path.ChangeExtension(edb, ".e2k")).Split("DIMLINE").Length) wrong.Add($"{Path.GetFileName(edb)}: dimension lines");
                 foreach (var (what, words) in Words(File.ReadAllText(Path.ChangeExtension(edb, ".e2k"))))
                     if (words.Where(w => !known.Contains(w) && !w.StartsWith("P060.48") && !ours.GetValueOrDefault(what, []).Contains(w)).ToList() is { Count: > 0 } gone) wrong.Add($"{Path.GetFileName(edb)}: {what} {string.Join(" ", gone)}");
             }
