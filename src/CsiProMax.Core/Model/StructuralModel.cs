@@ -127,7 +127,7 @@ public sealed class StructuralModel
 
     /// <summary>A second hold of the same lists and items: for the kept copy of ModelHistory, whose lists and items are replaced and
     /// never changed, so what is made from this one stays as it was while the model moves on.</summary>
-    internal StructuralModel AsItStands() => (StructuralModel)MemberwiseClone();
+    public StructuralModel AsItStands() => (StructuralModel)MemberwiseClone();
 
     private readonly NameIndex<PlanPoint> _points = new(p => p.Name);
     private readonly NameIndex<LineObject> _lines = new(l => l.Label);

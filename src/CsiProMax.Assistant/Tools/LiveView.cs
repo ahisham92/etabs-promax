@@ -113,12 +113,37 @@ public sealed class LiveView
                 var o = like?.Link.Model;
                 bool Kept(params Func<StructuralModel, object?>[] lists) => o is not null && lists.All(l => ReferenceEquals(l(o), l(m)));
                 bool frames = Kept(x => x.Points, x => x.Lines, x => x.Stories, x => x.LineAssigns), areas = Kept(x => x.Points, x => x.Areas, x => x.Stories, x => x.AreaAssigns);
+                // Of a list that changed, only the items that did are worked out again (the kept copy keeps the others as they are).
+                List<R>? Patched<T, R>(List<T> had, List<T> has, IReadOnlyList<R> rows, Action<StructuralModel, List<T>> put, Func<OfflineEtabs, IReadOnlyList<R>> read) where T : class
+                {
+                    if (rows.Count != had.Count) return null; // an item that is not drawn: the rows are not one to one
+                    var runs = ListRuns.Of(had, has, ReferenceEquals);
+                    var items = runs.SelectMany(x => has.GetRange(x.NowAt, x.Put)).ToList();
+                    if (items.Count > has.Count / 4) return null;
+                    var some = m.AsItStands(); put(some, items);
+                    IReadOnlyList<R> made = items.Count == 0 ? [] : read(new OfflineEtabs(some, link.Path));
+                    if (made.Count != items.Count) return null;
+                    var to = new List<R>(has.Count);
+                    int from = 0, at = 0;
+                    foreach (var x in runs)
+                    {
+                        while (from < x.WasAt) to.Add(rows[from++]);
+                        for (var i = 0; i < x.Put; i++) to.Add(made[at++]);
+                        from += x.Gone;
+                    }
+                    while (from < rows.Count) to.Add(rows[from++]);
+                    return to;
+                }
+                bool lines = !frames && Kept(x => x.Points, x => x.Lines, x => x.Stories), slabs = !areas && Kept(x => x.Points, x => x.Areas, x => x.Stories);
+                List<R>? Lines<R>(IReadOnlyList<R> rows, Func<OfflineEtabs, IReadOnlyList<R>> read) => lines ? Patched(o!.LineAssigns, m.LineAssigns, rows, (x, some) => x.LineAssigns = some, read) : null;
+                List<R>? Slabs<R>(IReadOnlyList<R> rows, Func<OfflineEtabs, IReadOnlyList<R>> read) => slabs ? Patched(o!.AreaAssigns, m.AreaAssigns, rows, (x, some) => x.AreaAssigns = some, read) : null;
+                TableData Rows0(int i, List<string[]>? rows) => rows is null ? link.ReadTable(RowTables[i], null, null) : like!._read[i] with { Rows = rows };
                 Parallel.Invoke(
-                    () => _frames = frames ? like!._frames : [.. link.Frames()],
-                    () => _areas = areas ? like!._areas : [.. link.Areas()],
+                    () => _frames = frames ? like!._frames : Lines(like?._frames ?? [], x => x.Frames()) ?? [.. link.Frames()],
+                    () => _areas = areas ? like!._areas : Slabs(like?._areas ?? [], x => x.Areas()) ?? [.. link.Areas()],
                     () => _beside = new Drawing.AssignRows(m),
-                    () => tables[0] = frames ? like!._read[0] : link.ReadTable(RowTables[0], null, null),
-                    () => tables[1] = areas ? like!._read[1] : link.ReadTable(RowTables[1], null, null),
+                    () => tables[0] = frames ? like!._read[0] : Rows0(0, lines ? Lines(like!._read[0].Rows, x => x.ReadTable(RowTables[0], null, null).Rows) : null),
+                    () => tables[1] = areas ? like!._read[1] : Rows0(1, slabs ? Slabs(like!._read[1].Rows, x => x.ReadTable(RowTables[1], null, null).Rows) : null),
                     () =>
                     {
                         // The slabs' uniform loads come from their load sets too; the others are each of one list.
