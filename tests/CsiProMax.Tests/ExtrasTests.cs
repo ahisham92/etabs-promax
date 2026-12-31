@@ -219,6 +219,24 @@ static class ExtrasTests
                 Check(html.Contains(part), "viewer.html lost " + part);
             Check(ViewerCheck.Script.Contains("Display result forms as the program draws them: Deformed Shape, Reactions, Member Force Diagram"), "the field test lost the ETABS Display result forms step");
         });
+        yield return ("extras: Display > Strip Forces of ETABS 23.2, its contour colours from magenta to blue, and contours not averaged at the joints (pictures of 2026-12-31)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Strip Forces...\", \"dlg:strips\", \"\", !etrStripTable()], 0, [\"Diaphragm Forces...\"", "dialog(\"Strip Forces\"", "[\"M3\", \"Moment\"], [\"P\", \"Axial Force\"], [\"V2\", \"Shear Force\"], [\"T\", \"Torsion\"]",
+                "<legend>Show Forces for These Strip Layers</legend>", "Show Values on Diagram</label>", "uniform vec3 uBands[15]", "us(\"#7\")", "us(\"#9\")" })
+                Check(html.Contains(part), "viewer.html lost " + part);
+            string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
+            // Two elements of one floor and one of another meet at joint 2: 10 and 20 of the first, 60 of the second.
+            var js = "const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ''), etgShellCase = 'x', geoGen = 1, program = 'etabs', pointXyz = new Map([['2', [0, 0, 0]]]), meshPts = new Map(), pointAt = new Map(), key = () => '';\n" +
+                "const col = (f, ...n) => { for (const x of n) { const i = f.findIndex(y => norm(y) === norm(x)); if (i >= 0) return i; } return -1; }, caseCol = f => col(f, 'OutputCase'), stepCol = () => -1, stepNumCol = () => -1, caseKey = (t, r, c) => r[c], isShellTable = n => n === 'elementforcesareashells';\n" +
+                "const P = {tables: {T: {name: 'Element Forces - Area Shells', fields: ['UniqueName', 'Element', 'Joint', 'OutputCase', 'M11'], rows: [['A', 'A-1', '2', 'Dead', '10'], ['A', 'A-2', '2', 'Dead', '20'], ['B', 'B-1', '2', 'Dead', '60'], ['B', 'B-1', '2', 'Live', '7']]}}}, tablesLike = test => Object.values(P.tables).filter(t => test(norm(t.name)));\n" +
+                "const res = {mode: 'shell', case: 'Dead', comp: 'M11', etrS: {avg: 'None'}}, shellFields = [{name: 'M11', f: 'M11', t: 'T'}], assign = {a: {A: {grp: ['G']}, B: {grp: ['G']}}}; let etrShellGroups = ['All'];\n" +
+                Taken("function shellSplit() {", "// The corners of every shell element") + Taken("let shellPartsKept", "// Which object, pier, spandrel, joint or story a row") +
+                "const say = d => { const s = shellSplit(), v = s && shellParts(s), dom = s && shellDomain(s); return s ? [['A-1', 'A'], ['A-2', 'A'], ['B-1', 'B']].map(([e, o]) => v.get(dom(e, o) + '\\u0001' + '2')).join() : 'all'; };\n" +
+                "const out = [say()]; res.etrS.avg = 'By Objects'; out.push(say()); res.etrS.avg = 'By Selected Groups'; out.push(say()); etrShellGroups = ['G']; out.push(say()); console.log(out.join(' | '));";
+            if (SpectrumFormCurveTests.Node(js) is not { } said) return; // a PC without node; GitHub's runners have it
+            Check(said.Trim() == "10,20,60 | 15,15,60 | all | 30,30,30", "the values at joint 2: each element's own, each floor's, every shell's, the group's: " + said);
+        });
         yield return ("extras: Display Design Info as the programs (Design Output and Design Input lists by their names), the Detailing menu's schedules and the Units button (Ahmed 2026-11-26)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
