@@ -308,9 +308,10 @@ static class SdbDesignTests
             Dictionary<string, List<Dictionary<string, string>>> inferred = new(StringComparer.OrdinalIgnoreCase)
             {
                 ["PROGRAM CONTROL"] = [new() { ["SteelCode"] = "Italian NTC 2008" }],
-                ["OVERWRITES - STEEL DESIGN - ITALIAN NTC 2008"] = [new() { ["Frame"] = "7", ["C1C2C3Option"] = "Method 2", ["Ly"] = "0.9" }, new() { ["Frame"] = "8", ["C1C2C3Option"] = "Program Determined" }],
+                ["OVERWRITES - STEEL DESIGN - ITALIAN NTC 2008"] = [new() { ["Frame"] = "7", ["C1C2C3Option"] = "Method 2 - General", ["Ly"] = "0.9" }, new() { ["Frame"] = "8", ["C1C2C3Option"] = "Program Determined" }],
             };
-            That(SapKept.TakeOut(inferred).Count == 0 && CsiProMax.Assistant.Sap2000.SapDesignAtRun.InferredItems(inferred, new HashSet<string>()).Single() is { Object: "7", Field: "C1C2C3Option", Value: "Method 2" }, "the inferred ones are checked at the Run");
+            That(SapKept.TakeOut(inferred).Count == 0 && !CsiProMax.Assistant.Sap2000.SapDesignAtRun.InferredItems(inferred, new HashSet<string>()).Any(), "none of a listed code is inferred any more (D9C)");
+            foreach (var code in new[] { "Italian NTC 2008", "Italian NTC 2018" }) That(SapDesign.Words("Steel", 'O', code, "C1C2C3Option").SequenceEqual(["Method 1 - ENV 1993-1-1:1992", "Method 2 - General", "Method 3 - User Defined"]) && !SapDesign.Inferred("Steel", 'O', code, "C1C2C3Option"), code + "'s C1, C2, C3 option");
             That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "CSA A23.3-19", "CSA-A233-19") && !CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "ACI 318-99", "Chinese 2010"), "a code by either name");
             That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.ToPut(tables, new HashSet<string> { "Steel" }).Select(i => i.Field).SequenceEqual(["PatLLF", "NSInteractionMethod"]), "a code set again: its preferences");
         });
@@ -613,7 +614,7 @@ static class SdbDesignTests
             That(words.Count == 2 && words[0] is { Object: "1", Value: "Method 1" } && words[1] is { Object: "31", Value: "Method 2" }, "each word once: " + string.Join("; ", words));
             That(SapDesign.OwnWord("Aluminum", "C1C2C3Option", 1) == "Method 1 - EC9" && SapDesign.OwnWord("Cold Formed", "C1C2C3Option", 1) is null && SapDesign.PlaceOf("Concrete", 'O', "Eurocode 2-2004", "BracedMinor") is { At: 826 } && SapDesign.InFile("Cold Formed", 'O', "AISI-16", "WithHole"), "the places and words of the PC check");
             That(SapDesign.ShowsOwnWord("SP 16-13330-2017", "TopLoaded") && !SapDesign.ShowsOwnWord("Chinese 2018", "TopLoaded") && SapDesign.Words("Steel", 'O', "EN 1993-1-1:2005", "C1C2C3Option")[2] == "Method 3 - User Defined"
-                && SapDesign.Words("Steel", 'O', "Italian NTC 2008", "C1C2C3Option")[2] == "Method 3", "SAP2000's words of 2026-12-31");
+                && SapDesign.Words("Steel", 'O', "Italian NTC 2008", "C1C2C3Option")[2] == "Method 3 - User Defined", "SAP2000's words of 2026-12-31");
             Dictionary<string, List<Dictionary<string, string>>> braced = new(StringComparer.OrdinalIgnoreCase)
             {
                 ["CONNECTIVITY - FRAME"] = [new() { ["Frame"] = "7" }], ["FRAME DESIGN BRACING - POINT"] = [new() { ["Frame"] = "7", ["Type"] = "Top", ["DistType"] = "Relative", ["RelDist"] = "0.25" }],
