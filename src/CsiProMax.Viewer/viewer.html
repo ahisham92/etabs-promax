@@ -4699,7 +4699,7 @@ function contextMenu(p, x, y, id, over) {
       o.story ? ["Open Its Story in Plan", () => setStory(o.story)] : null, 0, ["Clear Selection", () => act("selNone")], ["Show All Objects", () => act("showAll"), !hidden.objs.size]]
     : window.cpmLive && etnOn() ? etabsBgMenu(p)
     : [["Restore Full View", () => fit(p)], ["Set Display Options...", () => dialogs.display()], 0, ["Plan View", () => setMode(p, "plan")], ["Elevation View", () => setMode(p, "elev")], ["3-D View", () => setMode(p, "3d")], ["Perspective", () => act("persp"), p.mode !== "3d"], 0, ["Show Tables", () => showTables(true)], ["Show All Objects", () => act("showAll"), !hidden.objs.size && !hidden.kind.size]];
-  if (over) items.unshift([`${{tendons: "Tendon", strips: "Design Strip", slabrebar: "Slab Rebar", slabpanels: "Slab Panel", supportlines: "Support Line", line_gauge: "Line Strain Gauge", quad_gauge: "Quad Strain Gauge"}[over.what]} ${over.name}...`, () => overlayInfo(over)], 0);
+  if (over) items.unshift([`${{tendons: "Tendon", strips: "Design Strip", slabrebar: "Slab Rebar", slabpanels: "Slab Panel", supportlines: "Support Line", line_gauge: "Line Strain Gauge", quad_gauge: "Quad Strain Gauge", opening: "Opening"}[over.what]} ${over.name}...`, () => overlayInfo(over)], 0);
   m.innerHTML = (o ? `<div class="head">${esc(describe(o))}</div>` : "") + items.filter(i => i !== null).map((i, n) => i ? `<div class="mi ${i[2] ? "off" : ""}${i[3] ? " tick" : ""}" data-n="${n}">${esc(i[0])}</div>` : "<hr>").join("");
   const list = items.filter(i => i !== null);
   m.querySelectorAll("[data-n]").forEach(el => el.onclick = () => { hideMenus(); list[+el.dataset.n][1](); });
@@ -6324,7 +6324,9 @@ function infoShellRows(o, L, now) {
   meshKids.push(pr("Add Restraints on Edge", infoYes(m.Restraints ?? w.ADDRESTRAINT) ? "Yes" : "No", null, null, infoRo));
   // An opening has fewer rows (picture Opening-1).
   const con = one("Auto Edge Constraints").Constraint, labels = k => infoPick(k, ["None"].concat(((L.sd || {})[k + "s"] || []).map(x => x.name))), steel = one("Wall Hinge Reinforcement");
-  const hole = etabs && now.opening, meshName = wall && etabs && mesh === "Default" ? "None (Default)" : mesh;
+  const hole = etabs && now.opening;
+  // A deck left at the program's default is meshed by cookie cut, and its form says so (picture Deck-Assignments); a slab says Default.
+  const deck = etabs && (L.defs.shell_sections.find(s => s.name === o.section) || {}).kind === "deck", meshName = mesh !== "Default" || !etabs ? mesh : wall ? "None (Default)" : deck ? "Auto Cookie Cut" : mesh;
   return infoHead("Assignments", [
     pr("Opening", now.opening ? "Yes" : "No", null, infoYesNo("opening")),
     hole ? null : pr("Section Property", o.section || "None", null, infoPick("section", sections.includes(o.section) ? sections : ["None"].concat(sections))),
@@ -6403,8 +6405,8 @@ async function applyInfoRows(name, kind, c, L, run) {
   if (Object.keys(t).length) a.tables = t;
   return Object.keys(a).length ? run({f: "assign_frame_data", a: "assign_shell_data", j: "assign_joint_data"}[kind], {objects: [name], ...a}) : null;
 }
-async function infoWindow(id) {
-  const o = objOf(id); if (!o) return;
+async function infoWindow(id, given) {
+  const o = given || objOf(id); if (!o) return;
   // A right click on a tendon in SAP2000 opens "Tendon Data For Line Object", not an Information form (SAP2000 26.3's TQ1,
   // pictured 2026-12-23); the selection is put back after it.
   if (window.cpmLive && program === "sap2000" && o.other === "tendon") {
@@ -6472,7 +6474,7 @@ async function infoWindow(id) {
       pr("Material Overwrite", none), groupRow, !wall && program === "etabs" ? pr("Consider for Floor Cracking", live ? "No" : "", null, null, {grey: true}) : null].filter(Boolean);
   }
   if (!sap) {
-    const labels = ends.map(q => { const n = pointAt.get(key(q[0], q[1], q[2])); return n === undefined ? "" : String(n); });
+    const labels = ends.map((q, i) => { const n = pointAt.get(key(q[0], q[1], q[2])); return n !== undefined ? String(n) : given && now && Object.keys(now.joints || {}).length === ends.length ? Object.keys(now.joints)[i] : ""; }); // an opening's own corners are no joints of the drawing
     geo = infoGeometry(o, now, ends, labels);
     if (live) asg = o.type === "f" ? infoFrameRows(o, L, now) : infoShellRows(o, L, now);
   }
@@ -6504,7 +6506,7 @@ async function infoWindow(id) {
   const w = infoDialog({title: infoTitle(o, deck, now && now.opening), width: sap ? extra.length > 1 ? 520 : 400 : over ? 938 : 500, desc: link ? infoDescLink : o.type === "f" && !sap ? infoDescFrame : null, save: over && over.save,
     id: sap ? [["Label", label], ["GUID", guid]] : [["Story", link ? infoLinkStory(o) : story], ["Label", link ? "N.A." : label], ["Unique Name", live ? now.unique_name : o.name, link ? "" : "unique"], ["GUID", linkGuid || (live && now.guid) || guid]],
     tabs: [[sap ? "Location" : "Geometry", geo], ["Assignments", asg], ...(link ? [] : [["Loads", etabsLoads(loadGrid(loads))]]), ...(over ? over.tabs : [])], extra,
-    form: (key, then) => infoForm(key, then, () => { sel.add(o.id); }, () => { const i = frames.findIndex(x => x.name === o.name), k = areas.findIndex(x => x.name === o.name); return infoWindow(o.type === "f" ? i + 1 : k + frames.length + 1); }),
+    form: (key, then) => infoForm(key, then, () => { if (o.id) sel.add(o.id); }, () => { const i = frames.findIndex(x => x.name === o.name), k = areas.findIndex(x => x.name === o.name); return given && k < 0 ? infoWindow(0, given) : infoWindow(o.type === "f" ? i + 1 : k + frames.length + 1); }),
     apply: link && window.cpmLive ? c => applyInfoLink(o, c) : live ? c => applyInfo(o.name, o.type, c, L) : null});
   if (over) over.wire(w);
   const box = w.querySelector(".iRes");
@@ -44477,6 +44479,7 @@ function overlayAt(p, x, y) {
     if (o.pts.length < 2 || (p.mode === "plan" && o.story !== p.story) || (o.kind === "slab_rebar" && hidden.kind.has("rebar"))) continue;
     all.push([{slab_rebar: "slabrebar", slab_panel: "slabpanels", support_line: "supportlines"}[o.kind] || o.kind, o.name, o.pts, o.kind === "slab_panel" || o.kind === "quad_gauge"]);
   }
+  if (!hidden.kind.has("opening")) for (const o of openings) if (o.pts.length > 2 && on(o.pts)) all.push(["opening", openingAt(o), o.pts, true]);
   let best = null, bd = 5;
   for (const [what, name, pts, closed] of all) {
     const s = pts.map(p.M.to); if (closed) s.push(s[0]);
@@ -44488,7 +44491,10 @@ function overlayAt(p, x, y) {
   }
   return best;
 }
-const overlayInfo = o => { const k = {slabrebar: "slab_rebar", slabpanels: "slab_panel", supportlines: "support_line"}[o.what] || o.what; return program === "etabs" && /^(slab_rebar|slab_panel|support_line|line_gauge|quad_gauge)$/.test(k) ? overObjectInfo(k, o.name) : hmExtras(o.what, {name: o.name}); };
+// A floor opening is no member of the list of slabs and walls: its form is asked for by its own name and story (picture Opening-1).
+const openingAt = o => { const st = stories.find(s => Math.abs(s.elevation - o.pts[0][2]) <= tol() * 10); return o.name + (st ? "@" + st.name : ""); };
+const openingInfo = name => { const o = openings.find(x => openingAt(x) === name); return o && infoWindow(0, {type: "a", kind: "opening", name, pts: o.pts, section: "", edgeTypes: {}}); };
+const overlayInfo = o => { if (o.what === "opening") return openingInfo(o.name); const k = {slabrebar: "slab_rebar", slabpanels: "slab_panel", supportlines: "support_line"}[o.what] || o.what; return program === "etabs" && /^(slab_rebar|slab_panel|support_line|line_gauge|quad_gauge)$/.test(k) ? overObjectInfo(k, o.name) : hmExtras(o.what, {name: o.name}); };
 // The Information form of what is drawn over a slab or a wall: strain gauges, slab panels, support lines and slab rebar, as
 // ETABS Ultimate 23.2 draws them (field/reference-forms/etabs/Information, 2026-12-30): Object ID, a bordered table on each
 // tab, Reset All at the right and OK over Cancel under it. The Detailing tab is empty in the program too.
