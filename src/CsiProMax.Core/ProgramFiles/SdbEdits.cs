@@ -1967,8 +1967,6 @@ public sealed partial class SdbEdits
         if (g.Items![GroupObjects(k)] is not { Kind: Kind.Group, Items: [{ } count, { } objects] }) throw Refused("a group record of a shape not seen");
         var list = objects.Items ?? [];
         if (list.Any(v => v.Number == place)) return;
-        // Joints, frames and areas are in lists 2 to 4 in SAP2000's own order; no save has shown the next two in use yet.
-        if (k is SolidObject or LinkObject) NotProven($"{kind.ToLowerInvariant()}s in a group, in the list that follows the areas'");
         var item = new Value { Kind = Kind.Int32, Number = place };
         var at = list.FindIndex(v => v.Number > place);
         if (at < 0) list.Add(item); else list.Insert(at, item);

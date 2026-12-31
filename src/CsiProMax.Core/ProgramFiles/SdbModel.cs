@@ -3976,9 +3976,8 @@ public static class SdbModel
                     {
                         var r = Row("GROUPS 2 - ASSIGNMENTS");
                         Add(r, "GroupName", name, from + ".Name");
-                        // SAP2000 keeps cables and tendons among the frames, and names them as what they are.
-                        var kind = slot == 2 && members[k].Number is > 0 and var place && place <= frames.Count ? frames[(int)place - 1].Items?[42].Number switch { 2 => "Cable", 3 => "Tendon", _ => type } : type;
-                        Add(r, "ObjectType", kind, $"{from}.{18 + slot}");
+                        // SAP2000 keeps cables and tendons among the frames, and calls them frames in this table (CK13-all).
+                        Add(r, "ObjectType", type, $"{from}.{18 + slot}");
                         Add(r, "ObjectLabel", Object(list!, members[k].Number, $"Group {name}'s {type.ToLowerInvariant()}"), $"{from}.{18 + slot}.1[{k}] -> {(slot switch { 1 => "Points", 2 => "Frames", 3 => "Areas", 4 => "Solids", _ => "Links" })}");
                     }
                 }

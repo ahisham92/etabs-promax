@@ -55,8 +55,8 @@ static class SapGroupObjectsTests
            GroupName=G1   ObjectType=Solid   ObjectLabel=1
            GroupName=G1   ObjectType=Link   ObjectLabel=1
            GroupName=G1   ObjectType=Frame   ObjectLabel=1
-           GroupName=G1   ObjectType=Cable   ObjectLabel=C1
-           GroupName=G1   ObjectType=Tendon   ObjectLabel=T1
+           GroupName=G1   ObjectType=Frame   ObjectLabel=C1
+           GroupName=G1   ObjectType=Frame   ObjectLabel=T1
 
         END TABLE DATA
         """;
@@ -68,7 +68,7 @@ static class SapGroupObjectsTests
 
     public static IEnumerable<(string, Action)> All()
     {
-        const string all = "G1.Cable C1, G1.Frame 1, G1.Link 1, G1.Solid 1, G1.Tendon T1";
+        const string all = "G1.Frame 1, G1.Frame C1, G1.Frame T1, G1.Link 1, G1.Solid 1";
         yield return ("sap2000 groups: a cable, a tendon, a solid and a link in a group are read, assigned, deleted and written to the .s2k", () =>
         {
             var link = new OfflineEtabs(S2kReader.Read(Text).Model);
@@ -80,9 +80,9 @@ static class SapGroupObjectsTests
             Run(link, "assign_group_data", """{"group":"G2","kind":"link","objects":["1"],"replace":true}""");
             Check(Written(link.Model, "G2") == "G2.Link 1", "Replace Group: " + Written(link.Model, "G2"));
             Run(link, "assign_group_data", """{"group":"G1","kind":"cable","objects":["C1"],"remove":true}""");
-            Check(!Written(link.Model, "G1").Contains("Cable"), "Delete from Group: " + Written(link.Model, "G1"));
+            Check(!Written(link.Model, "G1").Contains("Frame C1"), "Delete from Group: " + Written(link.Model, "G1"));
             Run(link, "draw_sap_object", """{"kind":"solid","delete":true,"objects":["1"]}""");
-            Check(Written(link.Model, "G1") == "G1.Frame 1, G1.Link 1, G1.Tendon T1", "a deleted solid leaves its group: " + Written(link.Model, "G1"));
+            Check(Written(link.Model, "G1") == "G1.Frame 1, G1.Frame T1, G1.Link 1", "a deleted solid leaves its group: " + Written(link.Model, "G1"));
             Run(link, "define_group", """{"name":"G1","delete":true}""");
             Check(Written(link.Model) == "G2.Link 1", "a deleted group takes its rows with it: " + Written(link.Model));
             try { Run(link, "assign_group_data", """{"group":"G2","kind":"link","objects":["9"]}"""); Check(false, "a link that is not there was taken"); }
@@ -115,19 +115,21 @@ static class SapGroupObjectsTests
                     foreach (var (kind, name) in new[] { ("solid", "Q-1"), ("solid", "Q-2"), ("link", "LQ1"), ("cable", "CQ1"), ("tendon", "TQ2") })
                         Run(link, "assign_group_data", $$"""{"group":"GMIX","kind":"{{kind}}","objects":["{{name}}"]}""");
                 });
-                Check(Of(made, "GMIX") == "GMIX.Cable CQ1, GMIX.Link LQ1, GMIX.Solid Q-1, GMIX.Solid Q-2, GMIX.Tendon TQ2", "in the .SDB: " + Of(made, "GMIX"));
+                Check(Of(made, "GMIX") == "GMIX.Frame CQ1, GMIX.Frame TQ2, GMIX.Link LQ1, GMIX.Solid Q-1, GMIX.Solid Q-2", "in the .SDB: " + Of(made, "GMIX"));
                 Check(GroupDefs.Groups(SdbSave.Open(made)).First(g => g.Name == "GMIX").Members.Count == 5, "opened again");
                 var fewer = Save(made, "b.sdb", link => Run(link, "assign_group_data", """{"group":"GMIX","kind":"solid","objects":["Q-1"],"remove":true}"""));
-                Check(Of(fewer, "GMIX") == "GMIX.Cable CQ1, GMIX.Link LQ1, GMIX.Solid Q-2, GMIX.Tendon TQ2", "one taken out: " + Of(fewer, "GMIX"));
+                Check(Of(fewer, "GMIX") == "GMIX.Frame CQ1, GMIX.Frame TQ2, GMIX.Link LQ1, GMIX.Solid Q-2", "one taken out: " + Of(fewer, "GMIX"));
             }
             finally { Directory.Delete(work, true); }
         });
 
-        var ck13 = Path.Combine(Environment.GetEnvironmentVariable("CPM_SAP_CK13") ?? "", "CK13-sap.sdb");
-        if (File.Exists(ck13)) yield return ("sap2000 groups: SAP2000's own save with such groups reads as SAP2000 exports it", () =>
-        {
-            var (ours, sap) = (Rows(CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(ck13)).Text)), Rows(CsiTableText.Parse(File.ReadAllText(Path.ChangeExtension(ck13, ".$2k")))));
-            Check(sap.Contains("Solid", StringComparison.Ordinal) && ours == sap, $"SAP2000's:\n{sap}\nours:\n{ours}");
-        });
+        foreach (var (name, text) in new[] { ("CK13-sap", ".$2k"), ("CK13-all", ".s2k") })
+            if (Path.Combine(Environment.GetEnvironmentVariable("CPM_SAP_CK13") ?? "", name + ".sdb") is var file && File.Exists(file)) yield return ($"sap2000 groups: {name}, SAP2000's own save with such groups, reads as SAP2000 exports it, and its .s2k is written the same", () =>
+            {
+                var saps = File.ReadAllText(Path.ChangeExtension(file, text));
+                var (ours, sap) = (Rows(CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(file)).Text)), Rows(CsiTableText.Parse(saps)));
+                Check(sap.Contains("Solid", StringComparison.Ordinal) && ours == sap, $"SAP2000's:\n{sap}\nours:\n{ours}");
+                Check(Written(S2kReader.Read(saps).Model, "GMIX") == Rows(CsiTableText.Parse(saps), "GMIX"), "the .s2k: " + Written(S2kReader.Read(saps).Model, "GMIX"));
+            });
     }
 }

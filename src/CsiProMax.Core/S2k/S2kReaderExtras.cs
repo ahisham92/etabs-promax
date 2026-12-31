@@ -136,7 +136,10 @@ public static partial class S2kReader
                 "JOINT" when joints.ContainsKey(label) => jointAt(label).Split('@') is var j ? ("POINT", j[0], j[1]) : null,
                 "FRAME" when frameAt.TryGetValue(label, out var f) => ("LINE", f.Label, f.Story),
                 "AREA" when areaAt.TryGetValue(label, out var a) => ("AREA", a.Label, a.Story),
-                // A cable, tendon, solid or link by its own name, on no story.
+                // SAP2000 calls a cable and a tendon "Frame" here, as the three share their names (CK13-all, SAP2000 26.3, 2026-12-31).
+                "FRAME" when others["CABLE"].Contains(label) => ("CABLE", label, ""),
+                "FRAME" when others["TENDON"].Contains(label) => ("TENDON", label, ""),
+                // A solid or link by its own name, on no story.
                 "CABLE" or "TENDON" or "SOLID" or "LINK" when others[type].Contains(label) => (type, label, ""),
                 _ => null,
             };
