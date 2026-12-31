@@ -380,7 +380,7 @@ internal sealed class SolvedResults
     }
 
     /// <summary>The analysis model's floors, columns, braces and walls for the table of diaphragm forces: which element is of what is told by its object's name.</summary>
-    internal DiaphragmForces Floors(IReadOnlySet<string> floors, IReadOnlySet<string> walls, IReadOnlySet<string> uprights)
+    internal DiaphragmForces Floors(IReadOnlySet<string> floors, IReadOnlySet<string> walls, IReadOnlySet<string> uprights, Func<string, bool>? level = null)
     {
         static HashSet<string> Of(IReadOnlyList<string> elements, bool always, IReadOnlySet<string> objects)
         {
@@ -390,7 +390,7 @@ internal sealed class SolvedResults
         }
         var shells = _m.Shells.Select(x => x.Name).ToList();
         HashSet<string> onFloor = Of(shells, false, floors), onWall = Of(shells, false, walls), up = Of(_m.Frames.Select(f => f.Frame.Name).ToList(), _sap, uprights);
-        return new DiaphragmForces(_m, onFloor.Contains, onWall.Contains, up.Contains);
+        return new DiaphragmForces(_m, onFloor.Contains, onWall.Contains, up.Contains, level is null ? null : j => level(j.Trim()));
     }
 
     /// <summary>A joint's name in the analysis model.</summary>

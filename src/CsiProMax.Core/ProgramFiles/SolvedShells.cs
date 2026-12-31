@@ -314,14 +314,22 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
                     for (var k = 0; k < n; k++) rows[6 * k + a] += lx[4 * g + k] * fx + ly[4 * g + k] * fy;
                 }
             }
-        if (ties && n == 4 && Math.Abs(r[8]) <= 0.999) Ties(el, u, r, xy, mat.E * sec.Thickness * sec.Modifiers[1], rows);
+        if (ties && n == 4 && Tied(Math.Abs(r[8])) != false) Ties(el, u, r, xy, mat.E * sec.Thickness * sec.Modifiers[1], rows);
         return true;
     }
 
     /// <summary>
+    /// Whether ETABS takes an element for a wall, and ties it, by how far its normal is from upright (1 for a level slab). A slab that slopes 30.3 degrees
+    /// is one and a slab of 16.3 degrees is not, whichever property each has (ETABS 23.2's own 22 ramps, 2026-12-31); null in between, where the change is not known yet.
+    /// </summary>
+    public static bool? Tied(double upright) => upright <= 0.8638 ? true : upright >= 0.9599 ? false : null;
+
+    /// <summary>
     /// The tie ETABS adds to a wall element at a corner a frame ends at (one of the ties it makes itself along the edges of
     /// meshes that do not meet counts too): the corner's rotation about the wall's normal
-    /// held to the turn of the element's side nearest the level, as a beam along that side half the element deep.
+    /// held to the turn of the element's side nearest the level, as a beam along that side half the element deep. The depth is half the sum of the
+    /// two sides that meet it; on the side from the last corner back to the first, ETABS takes that side itself in place of the one at its far end.
+    /// So a ramp drawn up from its foot has a weaker tie there than one drawn along it (its own ramps, each to the last digit, 2026-12-31).
     /// </summary>
     private void Ties(SolvedMembers.Shell el, double[][] u, ReadOnlySpan<double> r, ReadOnlySpan<double> xy, double et, Span<double> rows)
     {
@@ -339,7 +347,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             int next = (c + 1) % 4, prev = (c + 3) % 4;
             var back = climb[prev] < climb[c];
             int p = back ? prev : next, side = back ? prev : c;
-            double s = length[side], d = 0.5 * (length[back ? c : prev] + length[back ? (prev + 3) % 4 : next]), k = et * d * d * d / (32 * s);
+            double s = length[side], k = et * TieOver(length, c, back);
             double ex = xy[2 * p] - xy[2 * c], ey = xy[2 * p + 1] - xy[2 * c + 1], turn = 0;
             double[] uc = u[el.Joints[c]], up = u[el.Joints[p]];
             for (var a = 0; a < 3; a++)
@@ -350,6 +358,14 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             turn *= k;
             for (var a = 0; a < 3; a++) { rows[6 * c + 3 + a] += r[6 + a] * turn; rows[6 * c + a] += pn[a] * turn; rows[6 * p + a] -= pn[a] * turn; }
         }
+    }
+
+    /// <summary>A tie's stiffness over E t, from the lengths of the element's sides (each from its corner to the next): <paramref name="back"/>, along the side that ends at the corner, not the one that begins there.</summary>
+    public static double TieOver(ReadOnlySpan<double> length, int corner, bool back)
+    {
+        int prev = (corner + 3) % 4, side = back ? prev : corner;
+        var d = 0.5 * (length[back ? corner : prev] + length[side == 3 ? 3 : back ? (prev + 3) % 4 : (corner + 1) % 4]);
+        return d * d * d / (32 * length[side]);
     }
 
     internal static void Jacobian(int n, ReadOnlySpan<double> xy, ReadOnlySpan<double> lx, ReadOnlySpan<double> ly, Span<double> j)
