@@ -27,6 +27,24 @@ static class EdbDesignedFileTests
                 Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte");
             }
         });
+        // A special truss of 2026-12-31 (OLD201, an ETABS 20.1 model run in 23.2): beams over their limits keep a number in each of the last three lists.
+        yield return ("edb records: a steel design result reads with its last three lists empty or not, and is written back the same", () =>
+        {
+            foreach (var held in new[] { 0, 1, 3 })
+            {
+                var s = new MemoryStream(); var w = new BinaryWriter(s);
+                void Text(string t) { w.Write((byte)t.Length); w.Write(System.Text.Encoding.ASCII.GetBytes(t)); }
+                Text("1968860a-d4ea-4bb7-acf5-09c24e1ef465"); w.Write(7); w.Write(1); w.Write(1);
+                Text(Guid.Empty.ToString()); w.Write(25); Text(Guid.Empty.ToString());
+                w.Write((byte)1); w.Write(2.125); foreach (var i in new[] { 255, 4, 1 }) w.Write(i); w.Write(2.125); w.Write(13); w.Write(8);
+                Text("(13.8.2-2)"); w.Write(new byte[85]); Text("~NothingString~"); w.Write(new byte[365]);
+                for (var k = 0; k < 3; k++) { w.Write((byte)1); w.Write(held); for (var i = 0; i < held; i++) w.Write(i + 1); }
+                var record = RecordLayouts.Shipped("ETABS").ReadRecord(s.ToArray(), 2305);
+                Check(record.Field("Ratio")!.Double == 2.125 && record.Items![^1].Items!.Count == held, $"{held} held");
+                var back = new MemoryStream(); RecordReader.Write(record, back);
+                Check(back.ToArray().AsSpan().SequenceEqual(s.ToArray()), "written back byte for byte");
+            }
+        });
         // The empty ETABS file is not in the public repository: the generic save on this PC, else the project's small model.
         const string small = "/mnt/project-files/pc-captures/big-test/models/etabs-small-00-base.EDB";
         if ((BlankFiles.For("etabs") ?? (File.Exists(small) ? File.ReadAllBytes(small) : null)) is { } start) yield return ("edb records: several composite beams' overwrites, their design envelopes only when the file says so, and a joist's capacities", () =>
