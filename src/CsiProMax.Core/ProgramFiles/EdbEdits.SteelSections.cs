@@ -183,6 +183,7 @@ public sealed partial class EdbEdits
         foreach (var k in new[] { 1, 5, 10, 11 }) SetText(f[k], "");
         foreach (var k in new[] { 9, FsSdIndex, 58, 59 }) f[k].Number = 0;
         section.Field("AutoSelectList")!.Items = null;
+        NoParts(section);
     }
 
     /// <summary>The 50-strip shear area (what OutlineShearArea is without its triangles) of a section made of bands across one axis (from, to, width; bands may overlap and

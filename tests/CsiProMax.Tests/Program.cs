@@ -1414,6 +1414,7 @@ foreach (var (name, body) in EdbSdColumnCopyTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSdDrawnTests.All()) Test(name, body);
 foreach (var (name, body) in EdbConnectionTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSteelOutlineTests.All()) Test(name, body);
+foreach (var (name, body) in EdbPartsSectionTests.All()) Test(name, body);
 foreach (var (name, body) in EdbShellReshapeTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSdShapesTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSecondFrameTests.All()) Test(name, body);

@@ -26,7 +26,7 @@ public static partial class EdbSave
         old.Shape == "Concrete Rectangular" && now.Shape == "Concrete Rectangular" || safe && (SafeShape(now.Shape) || now.Shape == "Concrete Rectangular" && SafeShape(old.Shape));
 
     /// <summary>A section's own line without its notional size: its material, shape and sizes.</summary>
-    static string SectionLine(FrameSection f)
+    internal static string SectionLine(FrameSection f)
     {
         if (f.Lines.Find(l => l.Count > 0 && l[0] == "MATERIAL" || l.Contains("SHAPE")) is not { } line) return "";
         var words = new List<string>();
