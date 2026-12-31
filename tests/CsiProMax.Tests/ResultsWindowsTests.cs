@@ -50,6 +50,8 @@ static class ResultsWindowsTests
                     var push = PushoverPack.From(run, "kN", "m", Bases(["EX", "-590", "0"], ["PUSHX", "-6254.177908980881", "0.1711"]), null)!["cases"]!["PUSHX"]!;
                     var shear = push["shear"]!.AsArray().Select(s => s![0]!.GetValue<double>()).ToList();
                     Check(shear.Count == 41 && Math.Abs(shear[40] - 590 * 10.600582154029473) < 1e-6 && Math.Abs(shear[1] - 590 * 0.2658202426407475) < 1e-6, $"SAP2000: {shear[1]}, {shear[^1]}");
+                    // Its own curve counts from the unloaded model: joint J32 had moved 0.0814 mm under gravity before the push.
+                    Check(Math.Abs(push["starts"]!["J32"]![0]!.GetValue<double>() - 8.14072666448374E-05) < 1e-15 && Math.Abs(push["joints"]!["J32"]![40]![0]!.GetValue<double>() - 0.35) < 1e-9, $"J32: {push["starts"]!["J32"]}, {push["joints"]!["J32"]![40]}");
                     Check(PushoverPack.From(run, "kN", "m", Bases(["PUSHX", "-9000", "0.1711"]), null) is null, "a shear nothing proves is not given");
                 }
             }
@@ -63,6 +65,7 @@ static class ResultsWindowsTests
             var known = Regex.Matches(html[a..b], @"(\w+): (rw\w+)").ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value); known["file"] = "rwFromFile";
             var asked = Regex.Matches(html, "\"rw:(\\w+)\"").Select(m => m.Groups[1].Value).Distinct().ToList(); Check(asked.Count >= 11, "items: " + string.Join(", ", asked));
             foreach (var k in asked) Check(known.TryGetValue(k, out var f) && Regex.IsMatch(html, $@"(function {f}\(|const {f} =)"), "no window for rw:" + k);
+            Check(Regex.Matches(html, "\"rw:push\", \"\", !rwHasPush\\(\\)\\]").Count == 3, "Static Pushover Curve goes by everything its window can read");
             foreach (var t in new[] { "Hinge States", "Total Energy Components" }) Check(PackTables.HistoryTables.Contains(t), t);
         });
     }
