@@ -259,6 +259,12 @@ public static class Program
                 try { using var old = Process.GetProcessById(before); old.WaitForExit(20000); }
                 catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { /* already gone */ }
 
+            // The crash test (tools/check-crashes.ps1): a folder of its own, beside whatever is open.
+            if (!CsiProMax.Host.CrashTest.Read(args, Environment.GetEnvironmentVariable("CPM_CRASH_TEST_FOLDER")))
+            {
+                Console.WriteLine("--crash-test needs one of " + string.Join(", ", CsiProMax.Host.CrashTest.Kinds) + " and a folder in CPM_CRASH_TEST_FOLDER.");
+                return 2;
+            }
             CarryOver();
             // The review packs kept up to date after every run and design, with no window (AutoPack, PackWatcher).
             if (args.Contains("--packs")) return CsiProMax.Assistant.Packs.PackWatcher.Run(args);
@@ -267,7 +273,8 @@ public static class Program
             // The Viewer on its own (its shortcut, or a pack opened with CSI ProMax): one window, no CSI program, no chat.
             if (args.Contains("--viewer")) return RunViewer(args);
             // One window per ETABS: started again from ETABS's menu, the open window comes forward.
-            var name = "CsiProMax." + (modeler ? "modeler" : demo ? "demo" : etabsPid?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "any");
+            var name = "CsiProMax." + (modeler ? "modeler" : demo ? "demo" : etabsPid?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "any") +
+                (CsiProMax.Host.CrashTest.On ? ".crash-test-" + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) : "");
             using var one = new Mutex(true, name, out var first);
             using var show = new EventWaitHandle(false, EventResetMode.AutoReset, name + ".show");
             using var shown = new EventWaitHandle(false, EventResetMode.AutoReset, name + ".shown");
@@ -291,7 +298,7 @@ public static class Program
                 return 2;
             }
             using var com = new ComEtabs(etabsPid, program);
-            ICsiLink link = modeler ? OpenModeler(args) : demo ? new MemoryEtabs() : CsiProMax.Assistant.Tools.ProgramTools.Live(com);
+            ICsiLink link = CsiProMax.Host.CrashTest.On ? CsiProMax.Host.CrashTest.Model() : modeler ? OpenModeler(args) : demo ? new MemoryEtabs() : CsiProMax.Assistant.Tools.ProgramTools.Live(com);
             var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnMainWindowClose };
             app.DispatcherUnhandledException += (_, e) => Note("window", e.Exception);
             // The 3D view and the Viewer open in CSI ProMax windows of their own, not in the browser.
@@ -317,6 +324,7 @@ public static class Program
                 if (window.WindowState == System.Windows.WindowState.Minimized) window.WindowState = CsiProMax.App.Modeler ? System.Windows.WindowState.Maximized : System.Windows.WindowState.Normal;
                 window.Activate();
             };
+            if (CsiProMax.Host.CrashTest.On) window.ContentRendered += (_, _) => CsiProMax.Host.CrashTest.Start(window, link as OfflineEtabs);
             app.MainWindow = window;
 
             CsiProMax.App.SwitchTo = folder =>
@@ -401,7 +409,8 @@ public static class Program
             {
                 var copy = "";
                 try { copy = CsiProMax.Host.AutoSave.Rescue(CsiProMax.App.Etabs?.Link as OfflineEtabs) ?? ""; CsiProMax.Host.CrashNotes.Fatal(ex, copy); } catch (Exception) { }
-                if (OperatingSystem.IsWindows())
+                if (CsiProMax.Host.CrashTest.On) CsiProMax.Host.CrashTest.Say("has to close: " + CsiProMax.Host.CrashNotes.Plain(ex));
+                else if (OperatingSystem.IsWindows())
                     MessageBoxW(IntPtr.Zero, $"CSI ProMax has to close. The reason: {CsiProMax.Host.CrashNotes.Plain(ex)}.\n\n" +
                         (copy.Length > 0 ? "A copy of your unsaved changes was kept. Open CSI ProMax again and it offers the copy." : "Open CSI ProMax again to go on.") + "\n\nThe model's own file was not touched.", "CSI ProMax", 0x30);
                 return 1;

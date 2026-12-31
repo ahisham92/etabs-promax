@@ -52,6 +52,9 @@ jobs:
       - run: dotnet publish src/CsiProMax.Assistant -c Release -p:DebugType=none -o "publish/CSI ProMax"
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/window.Tests.ps1 -Folder "publish/CSI ProMax" -Picture window.png
         shell: cmd
+      # The Engine made to freeze, crash and start with damaged settings: what it keeps and says (Ahmed 2026-12-31).
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-crashes.ps1 -Folder "publish/CSI ProMax" -DamagedSettings
+        shell: cmd
       - uses: actions/upload-artifact@v4
         if: always()
         with:
