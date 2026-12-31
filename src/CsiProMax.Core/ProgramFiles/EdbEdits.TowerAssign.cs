@@ -15,6 +15,13 @@ static partial class TowerEdits
     /// <summary>Whether an object of another tower stands on a joint of this one, as Assign leaves it.</summary>
     internal static bool Lends(ProgramModel model, string name) => Lent(model, name).Any();
 
+    /// <summary>The towers whose objects stand on another tower's joints, and the towers those joints are of.</summary>
+    internal static HashSet<string> Sharing(ProgramModel model)
+    {
+        var names = TowerRecords.TowersOf(model.Section(1)).Select(t => t.Field("Name")!.Text).ToList();
+        return [.. names.SelectMany(n => Lent(model, n).SelectMany(x => new[] { n, names[x.Tower - 1] }))];
+    }
+
     static IEnumerable<(Value Joint, int Tower)> Lent(ProgramModel model, string name)
     {
         var objects = model.Section(4).Items!;

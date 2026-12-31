@@ -12,6 +12,8 @@ public static partial class EdbSave
     /// <summary>On while the ordinary save goes through what the towers' own steps left it.</summary>
     [ThreadStatic] static bool towersDone;
 
+    static IEnumerable<double> Levels(StructuralModel m, string tower) => m.Stories.Select((s, i) => (s.Tower, Z: Math.Round(m.Elevation(i), 4))).Where(x => x.Tower == tower).Select(x => x.Z);
+
     static Result? SaveTowers(ProgramFile file, string source, StructuralModel before, StructuralModel target, string output, byte[]? shapes)
     {
         if (!file.Program.StartsWith("ETABS", StringComparison.Ordinal)) return null; // ETABS itself
@@ -93,6 +95,17 @@ public static partial class EdbSave
             catch (Exception e) when (e is InvalidDataException or InvalidOperationException or NotSupportedException) { return (null, e.Message); }
         }
 
+        // An object given to another tower stands on the first tower's joints (U3), and ETABS places it by them: with a level of either
+        // tower moved, the Engine would show it with its story and ETABS where the joints are (ours-2.EDB, saved by ETABS 2026-12-31).
+        var levelled = first.Towers!.Select(t => t.Name).Where(t => !goes.Contains(t) && !Levels(first, t).SequenceEqual(Levels(end, t))).ToList();
+        if (levelled.Count > 0)
+        {
+            string Filed(string tower) => filed.FirstOrDefault(x => x.Key.Tower == tower).Value is { } story ? before.Stories.Find(s => s.Name == story)?.Tower ?? "" : "";
+            var sharing = TowerEdits.Sharing(ProgramModel.Open(file, null, towersAsFiled: true));
+            sharing.UnionWith(assigned.SelectMany(x => x.Of.Select(o => first.Stories.Find(s => s.Name == o.Story)?.Tower ?? "").Append(x.Tower)).Select(Filed));
+            if (levelled.Where(name => sharing.Contains(Filed(name))).ToList() is { Count: > 0 } moved)
+                return new Result(false, edits, [$"Not changed without the program: the story levels of tower {string.Join(", ", moved)} while an object assigned to a tower stands on another tower's joints. Give the levels before the objects are assigned."]);
+        }
         if (edits.Count == 0 && goes.Count == 0 && target.Towers is not null) return null;
         byte[]? done = null;
         var folder = Path.GetTempPath();
