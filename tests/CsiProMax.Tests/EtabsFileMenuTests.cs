@@ -139,8 +139,11 @@ static class EtabsFileMenuTests
             var link = new OfflineEtabs();
             Modeler(link, "new_model", new { title = "P", template = "flat_slab", x_grids = Grids("A", 3, 8), y_grids = Grids("1", 3, 8), story_data = stories, quick });
             var all = SlabDefs.Tendons(link.Model);
-            foreach (var s in new[] { "Story1", "Story2" }) Check(all.Count(t => t.Story == s && t.Layer == "A") == 6 && all.Count(t => t.Story == s && t.Layer == "B") == 16, $"{s} has not its two tendons a band and one a metre");
+            foreach (var s in new[] { "Story1", "Story2" }) Check(all.Count(t => t.Story == s && t.Layer == "A") == 15 && all.Count(t => t.Story == s && t.Layer == "B") == 16, $"{s} has not its five tendons a band and one a metre");
             Check(all.Select(t => t.Name).Distinct().Count() == all.Count, "two tendons have one name");
+            // As the program's own Quick Tendon Layout placed them (Q1, 2026-12-31): 304.8 mm apart for a band of 1524, jacked at the end.
+            var band = all.Where(t => t.Story == "Story1" && t.Layer == "A" && Math.Abs(t.Plan[0][1] - 8) < 1).Select(t => Math.Round(t.Plan[0][1] - 8, 4)).Order().ToList();
+            Check(band.SequenceEqual([-0.6096, -0.3048, 0, 0.3048, 0.6096]) && all.TrueForAll(t => t.Jack!.End == "J" && t.Spans.All(s => s.Type == "Parabola" && s.A == 0 && s.B == 0)), "the band is " + string.Join(", ", band));
             var back = SlabDefs.Tendons(CsiProMax.E2k.E2kReader.Read(CsiProMax.E2k.E2kWriter.Write(link.Model)));
             Check(back.Count == all.Count && back.Sum(t => t.Strands) == all.Sum(t => t.Strands), "the tendons do not come back from the .e2k");
 
@@ -148,7 +151,7 @@ static class EtabsFileMenuTests
             var plain = new OfflineEtabs();
             Modeler(plain, "new_model", new { title = "Q", template = "flat_slab", x_grids = Grids("A", 3, 8), y_grids = Grids("1", 3, 8), story_data = stories, quick = new { slab_thickness = 0.25, column_size = 0.4 } });
             var us = ModelUnits.Convert(plain.Model, new CsiProMax.Model.Units { Force = "kip", Length = "ft", Temperature = "F" });
-            QuickTemplates.AddTo(us, new QuickTemplate { Kind = "flat_slab", Use = { ["slab"] = "Slab1", ["column"] = "ConcCol" }, Tendons = new(new("Banded", 1.2, 1.2), new("Distributed", 1, 1.2), "Reverse Parabola", 861.845, 2068.43, 0.8, 0.000098709, 1489269, 186159, 93079, 0.0254, 0.0254) },
+            QuickTemplates.AddTo(us, new QuickTemplate { Kind = "flat_slab", Use = { ["slab"] = "Slab1", ["column"] = "ConcCol" }, Tendons = new(new("Banded", 0.9144, 1.524), new("Distributed", 1, 1.524), "Parabola", 860, 1900, 0.8, 0.000098709, 1489269, 186159, 93079, 0.0254, 0.0254) },
                 ["Story2"], [.. us.Grids.Where(g => g.Direction == "X").Select(g => g.Coordinate)], [.. us.Grids.Where(g => g.Direction == "Y").Select(g => g.Coordinate)]);
             var (mine, first) = (SlabDefs.Tendons(us), all.Where(t => t.Story == "Story2").ToList());
             Check(mine.Count == first.Count && mine.Sum(t => t.Strands) == first.Sum(t => t.Strands), $"in kip and ft it is {mine.Count} tendons of {mine.Sum(t => t.Strands)} strands, not {first.Count} of {first.Sum(t => t.Strands)}");

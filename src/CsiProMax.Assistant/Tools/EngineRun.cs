@@ -795,6 +795,8 @@ public static class EngineRun
             // 2026-12-01, "it is 94 and still same thing").
             var budgetWas = Pack.ResultsBudget;
             if (need > 0 && !CheckLoss) Pack.ResultsBudget = Pack.LargeMostTime;
+            var ownTables = need > 0 && !CheckLoss && numeric is not null && copyName is not null && DiaphragmTable.Can(window.Link, SolvedResults.Of(NumericResults.Folder(folder, copyName)));
+            if (ownTables) Pack.Made = DiaphragmTable.Is;
             try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: numeric is null ? helpers : null, modelStamp: _startStamp, later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null, envelopes: true, objectCasesOnly: need > 0 && !CheckLoss, buildCombos: need > 0 && !CheckLoss ? ranCombos : null, ran: need > 0 && !CheckLoss && _model!.Revision == _startRevision ? _model.Model : null); }
             // The large timed run of 2026-12-23: ETABS stopped answering near the end, and an hour's results were thrown away.
             catch (Exception ex) when (back is not null && !_cancel && ex is (EtabsException or InvalidOperationException))
@@ -802,7 +804,7 @@ public static class EngineRun
                 built = back!.Zip.Length > 0 ? back : back with { Zip = Pack.ZipOf(back.Content) };
                 lock (Gate) { Lines.Add($"The other result tables could not all be read, so the model keeps the results shown so far: {ex.Message}"); _short.Add("Only the first results were read: " + ex.Message); }
             }
-            finally { oneRead?.Dispose(); Pack.Reading = null; Pack.ResultsBudget = budgetWas; if (traceWas is null) Pack.TraceFile = null; }
+            finally { oneRead?.Dispose(); Pack.Reading = null; Pack.Made = null; Pack.ResultsBudget = budgetWas; if (traceWas is null) Pack.TraceFile = null; }
             try { if (numeric is not null) { var said = new List<string>(); numericCalls = numeric.Finish(window.Link, said); lock (Gate) Lines.AddRange(said); } }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EtabsException or InvalidOperationException) { lock (Gate) Lines.Add($"The results folder could not be finished: {ex.Message}"); }
             finally { if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
@@ -836,6 +838,15 @@ public static class EngineRun
                     built = built with { Tables = [.. built.Tables, .. late] };
                     lock (Gate) Lines.Add($"Read once more, because {program.Name} listed them only after the first results: {string.Join(", ", late)}.");
                 }
+                // Diaphragm Forces from the element forces, when a load case of each kind is the program's own (Ahmed 2026-12-31).
+                if (ownTables)
+                    try
+                    {
+                        var said = DiaphragmTable.Make(window.Link, built.Content, NumericResults.Folder(folder, copyName!), ranCombos, Say);
+                        lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.StartsWith("Not read: ", StringComparison.Ordinal))); }
+                        if (built.Content["tables"]?[DiaphragmTable.Name] is not null) built = built with { Tables = [.. built.Tables, DiaphragmTable.Name] };
+                    }
+                    catch (Exception ex) when (!_cancel && ex is not OutOfMemoryException) { lock (Gate) Lines.Add($"{DiaphragmTable.Name} could not be made from the element forces, so it is read from {program.Name}: " + ex.Message); }
                 CutTables(slow: false);
                 if (need > 0 && !CheckLoss && ResultsCheck.ReadLeftCases(window.Link, built.Content, ranCombos, Say) is { Count: > 0 } more)
                     lock (Gate) Lines.Add($"Read on for the load cases there was no time for at first: {string.Join(", ", more)}.");
@@ -858,6 +869,10 @@ public static class EngineRun
                 if (numeric is not null && !_cancel)
                     try { var said = numeric.ProveModes(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" not proven", StringComparison.Ordinal))); } }
                     catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The modes of the frames and shells could not be checked: " + ex.Message); }
+                // Every element of a large model's shells, of which a few were checked so far: last, as nothing waits for it (2026-12-31).
+                if (numeric is not null && !_cancel)
+                    try { var said = numeric.ProveWhole(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" is not ", StringComparison.Ordinal))); } }
+                    catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The shells could not be checked for every element: " + ex.Message); }
                 // The frame stresses of every load case from the frame forces, when a load case of the program's own is the same (2026-12-31).
                 if (numeric is not null && copyName is not null && !_cancel)
                 {

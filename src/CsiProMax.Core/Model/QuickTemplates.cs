@@ -435,7 +435,7 @@ public static class QuickTemplates
             SlabDefs.SetTendonSection(m, "Tendon1", steel, pt.StrandArea);
         Pattern(m, "PT-TRANSFER", "Prestress-Transfer"); Pattern(m, "PT-FINAL", "Prestress-Final");
         SlabDefs.SetHyperstatic(m, "PT-FINAL-HP", "PT-FINAL");
-        var jack = new SlabDefs.TendonJack("PT-TRANSFER", "PT-FINAL", pt.JackStress, "I");
+        var jack = new SlabDefs.TendonJack("PT-TRANSFER", "PT-FINAL", pt.JackStress, "J"); // End, as Q1's tendons
         var loss = new SlabDefs.TendonLoss("Fixed", pt.StressingLoss, pt.LongTermLoss);
         // One name a tendon in the whole model, and none another tendon has (Add to Model from Template).
         var taken = SlabDefs.Tendons(m).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -452,7 +452,8 @@ public static class QuickTemplates
             for (var i = 0; i + 1 < stops.Count; i++)
             {
                 double left = i == 0 ? h / 2 : pt.CgsTop, right = i + 2 == stops.Count ? h / 2 : pt.CgsTop, l = stops[i + 1] - stops[i], drape = low - (left + right) / 2;
-                spans.Add(new(l, left, low, right, parabola ? 0 : 0.1, parabola ? 0 : 0.1, 0.5));
+                // A Reverse Parabola turns a tenth of the span in; a Parabola has no such points, as ETABS saved one (A and B 0, W08).
+                spans.Add(new(l, left, low, right, parabola ? 0 : 0.1, parabola ? 0 : 0.1, 0.5, parabola ? "Parabola" : "Reverse Parabola"));
                 if (drape > 0) force = Math.Max(force, pt.BalanceRatio * weight * l * l / (8 * drape)); // per width: P = w L² / 8a
             }
             force = Math.Clamp(force, pt.MinPrecompression * h, pt.MaxPrecompression * h);
@@ -469,8 +470,12 @@ public static class QuickTemplates
                 for (var i = 0; i < lines.Length; i++)
                 {
                     double lo = i == 0 ? c0 : (lines[i - 1] + lines[i]) / 2, hi = i + 1 == lines.Length ? c1 : (lines[i] + lines[i + 1]) / 2;
-                    // Two tendons in the band, each at the middle of its half, sharing the strip's force.
-                    foreach (var side in new[] { -1, 1 }) Draw(Math.Clamp(lines[i] + side * layer.BandWidth / 4, c0 + h / 2, c1 - h / 2), (hi - lo) / 2);
+                    // Five tendons a fifth of the band apart, sharing the strip's force: ETABS 23.2's Quick Tendon Layout put them so
+                    // (Q1, 2026-12-31: a band of 1524 mm, tendons at 0, 304.8 and 609.6 mm each side of the strip's line).
+                    var at = Enumerable.Range(-2, 5).Select(k => lines[i] + k * layer.BandWidth / 5).ToList();
+                    // At a slab's edge the band moves in, so that every tendon is in the slab.
+                    var shift = Math.Max(0, c0 + h / 2 - at[0]) - Math.Max(0, at[^1] - (c1 - h / 2));
+                    foreach (var one in at) Draw(one + shift, (hi - lo) / 5);
                 }
             }
             else if (layer.Layout.Equals("Distributed", StringComparison.OrdinalIgnoreCase))

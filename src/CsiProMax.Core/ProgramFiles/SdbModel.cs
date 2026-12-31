@@ -3963,21 +3963,23 @@ public static class SdbModel
                 Add(row, "MassWeight", Yes(At(g, 12).Number), from + ".12");
                 Add(row, "Color", ColorOrNumber(g.Field("Color")!.Number), from + ".Color");
                 // Ten (count, list) pairs from field 18 on, one per kind of object: the second holds joints, the
-                // third frames, the fourth areas (by their 1-based place in their lists: sap-writer x004, area 1 in G2).
-                // The others are not learnt yet.
+                // third frames, cables and tendons, the fourth areas (by their 1-based place in their lists: sap-writer x004, area 1 in G2),
+                // the fifth solids and the sixth links. The others are not learnt yet.
                 for (var slot = 0; slot < 10; slot++)
                 {
                     var pair = At(g, 18 + slot);
-                    var members = Items(At(pair, 1));
+                    // The list can be longer than its count: SAP2000's import of a text file leaves empty places, 0, after the objects (CK13, 2026-12-31).
+                    var members = Items(At(pair, 1)).Where(v => v.Number > 0).ToList();
                     if (members.Count == 0) continue;
-                    var (type, list) = slot switch { 1 => ("Joint", points), 2 => ("Frame", frames), 3 => ("Area", areas), _ => ((string?)null, (List<Value>?)null) };
+                    var (type, list) = slot switch { 1 => ("Joint", points), 2 => ("Frame", frames), 3 => ("Area", areas), 4 => ("Solid", List(model, "Solids")), 5 => ("Link", List(model, "Links")), _ => ((string?)null, (List<Value>?)null) };
                     if (type is null) { notes.Add($"Group {name} holds objects of kind {slot}, which is not learnt yet; they are left out."); continue; }
                     for (var k = 0; k < members.Count; k++)
                     {
                         var r = Row("GROUPS 2 - ASSIGNMENTS");
                         Add(r, "GroupName", name, from + ".Name");
+                        // SAP2000 keeps cables and tendons among the frames, and calls them frames in this table (CK13-all).
                         Add(r, "ObjectType", type, $"{from}.{18 + slot}");
-                        Add(r, "ObjectLabel", Object(list!, members[k].Number, $"Group {name}'s {type.ToLowerInvariant()}"), $"{from}.{18 + slot}.1[{k}] -> {(slot switch { 1 => "Points", 2 => "Frames", _ => "Areas" })}");
+                        Add(r, "ObjectLabel", Object(list!, members[k].Number, $"Group {name}'s {type.ToLowerInvariant()}"), $"{from}.{18 + slot}.1[{k}] -> {(slot switch { 1 => "Points", 2 => "Frames", 3 => "Areas", 4 => "Solids", _ => "Links" })}");
                     }
                 }
             }

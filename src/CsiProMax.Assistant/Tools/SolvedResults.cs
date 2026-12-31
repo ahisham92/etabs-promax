@@ -379,6 +379,85 @@ internal sealed class SolvedResults
         finally { lock (_lock) _y.Dispose(); }
     }
 
+    /// <summary>The analysis model's floors, columns, braces and walls for the table of diaphragm forces: which element is of what is told by its object's name.</summary>
+    internal DiaphragmForces Floors(IReadOnlySet<string> floors, IReadOnlySet<string> walls, IReadOnlySet<string> uprights)
+    {
+        static HashSet<string> Of(IReadOnlyList<string> elements, bool always, IReadOnlySet<string> objects)
+        {
+            var named = ObjectsOf(elements, always);
+            // the only piece of a frame can have a number behind its name too
+            return Enumerable.Range(0, elements.Count).Where(i => objects.Contains(named[i].Trim()) || elements[i].LastIndexOf('-') is > 0 and var cut && objects.Contains(elements[i][..cut])).Select(i => elements[i]).ToHashSet(StringComparer.Ordinal);
+        }
+        var shells = _m.Shells.Select(x => x.Name).ToList();
+        HashSet<string> onFloor = Of(shells, false, floors), onWall = Of(shells, false, walls), up = Of(_m.Frames.Select(f => f.Frame.Name).ToList(), _sap, uprights);
+        return new DiaphragmForces(_m, onFloor.Contains, onWall.Contains, up.Contains);
+    }
+
+    /// <summary>A joint's name in the analysis model.</summary>
+    internal string JointName(int at) => _m.JointNames[at].Trim();
+
+    private const string FrameEnds = "FrameJointForce", ShellCorners = "AreaJointForceShell";
+
+    /// <summary>
+    /// Each step's (or mode's) forces at the floors' joints for one load case, as <see cref="DiaphragmForces.Work"/> gives them, in the results' units.
+    /// Null when they were all given to <paramref name="use"/>; otherwise why the load case is left to the program. An element the
+    /// program's own values are kept for has those.
+    /// </summary>
+    internal string? FloorForces(DiaphragmForces floors, string loadCase, int most, Action<int, double[]> use)
+    {
+        if (_y.Case(loadCase) is not { HasResults: true } c) return "it is not in the program's result files";
+        foreach (var call in new[] { FrameEnds, ShellCorners })
+            if ((call == FrameEnds ? floors.FrameNames : floors.WallNames).Count > 0 && !Has(call, loadCase)) return $"its {(call == FrameEnds ? "frame" : "wall")} forces are not worked out from the displacements";
+        var modes = c.Kind == RunCaseKind.Modal;
+        var at = _cases.IndexOf(loadCase);
+        // the program's own values: each element's rows, the modes' one mode after the other
+        var given = new Dictionary<(bool Wall, string Element), List<double[]>>();
+        foreach (var (call, needed) in new[] { (FrameEnds, floors.FrameNames), (ShellCorners, floors.WallNames) })
+            foreach (var (of, names) in new[] { (OddOf, Odd(call).ToList()), (RestOf, modes ? [] : Rest(call).ToList()) })
+            {
+                var wanted = names.Intersect(needed, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
+                if (wanted.Count == 0) continue;
+                if (c.Kind == RunCaseKind.LinearMultiStep) { if (of == OddOf) return $"{wanted.Count} of its elements are read from the program, which gives no step by itself"; continue; }
+                if (at < 0 || !NumericResults.InFolder(_folder, call + of, at)) { if (of == OddOf) return $"{wanted.Count} of its elements are read from the program, and are not in"; continue; }
+                var read = NumericResults.Load(_folder, call + of, at);
+                var elm = read.Texts.First(t => t.Name == "Elm").Values;
+                var f = Fields[call].Names.Select(n => read.Numbers.First(x => x.Name == n).Values).ToArray();
+                for (var i = 0; i < read.Rows; i++)
+                    if (wanted.Contains(elm[i].Trim()))
+                    {
+                        if (!given.TryGetValue((call == ShellCorners, elm[i].Trim()), out var rows)) given[(call == ShellCorners, elm[i].Trim())] = rows = [];
+                        rows.Add(f.Select((v, k) => v[i] / Scale(call, k)).ToArray());
+                    }
+            }
+        try
+        {
+            if (StartOf(c) is not { } from) return "the case it starts from is not in the result files";
+            var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
+            for (var step = 0; step < Math.Min(c.Steps, most); step++)
+            {
+                var factors = modes ? new double[_m.Patterns.Count] : Factors(loadCase, c, step);
+                if (factors is null) return "its loads are not known";
+                if (!floors.Knows(factors)) return "a joint has a load of a kind not read yet";
+                var u = Joints("JointDispl", c, step);
+                bool Given(bool wall, string name, int count, Span<double> o)
+                {
+                    if (given.Count == 0 || !given.TryGetValue((wall, name), out var rows) || (step + 1) * count > rows.Count) return false;
+                    for (var i = 0; i < count; i++) for (var k = 0; k < 6; k++) o[6 * i + k] = rows[step * count + i][k];
+                    return true;
+                }
+                var v = floors.Work(factors,
+                    (e, o) => Given(false, _m.Frames[e].Frame.Name.Trim(), 2, o) || from.Frames.Work(e, u, factors, default, default, o),
+                    (e, o) => Given(true, _m.Shells[e].Name.Trim(), _m.Shells[e].Joints.Length, o) || shells.Joints(e, u, from.Start, factors, o), out var failed);
+                if (v is null) return $"element {failed} could not be worked out";
+                for (var i = 0; i < v.Length; i++) v[i] *= _force;
+                use(step, v);
+            }
+            return null;
+        }
+        catch (IOException ex) { return ex.Message; }
+        finally { lock (_lock) _y.Dispose(); }
+    }
+
     internal string? KindOf(string call, string loadCase)
     {
         if (_y.Case(loadCase) is not { HasResults: true } c) return null;
@@ -394,7 +473,7 @@ internal sealed class SolvedResults
         if (c.Kind is not (RunCaseKind.LinearStatic or RunCaseKind.LinearMultiStep) || c.Kind == RunCaseKind.LinearStatic && c.Steps != 1) return null;
         for (var s = 0; s < c.Steps; s++) if (Factors(loadCase, c, s) is null) return null;
         if (StartOf(c) is null) return null;
-        // a load on a shell that is not along Z is in its displacements, but not in what is worked out for its joints' forces
+        // a load along a shell's own axes is in its displacements, but not in what is worked out for its joints' forces
         if (call == "AreaJointForceShell" && _pressedPatterns.Count > 0)
             for (var s = 0; s < c.Steps; s++) if (Factors(loadCase, c, s) is { } z && _pressedPatterns.Any(p => z[p] != 0)) return null;
         if (c.Kind == RunCaseKind.LinearMultiStep) return Steps;

@@ -205,7 +205,7 @@ public sealed partial class EdbEdits
         if (shell.Field("Diaphragm") is { } d) d.Number = 0;
         if (shell.Field("LoadSet") is { } ls) ls.Number = 0;
         if (shell.Field("Modifiers") is { Class: not null } modifiers) f[f.IndexOf(modifiers)] = new Value { Kind = modifiers.Kind, Name = modifiers.Name };
-        foreach (var k in new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads }) f[ShellField(shell, k)].Items = null;
+        foreach (var k in ShellLoadLists) f[ShellField(shell, k)].Items = null;
         if (shell.Field("SlabDesign")?.Items?.ElementAtOrDefault(3)?.Items is { Count: > 8 } design)
         {
             design[2].Number = 0; design[3].Number = 1;

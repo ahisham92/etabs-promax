@@ -332,5 +332,62 @@ static partial class TowerEdits
         else others.Remove(others.Where(g => g.Kind == Kind.Group).ElementAt(at - 1));
         f[TowerRecords.FirstTower].Columns = towers.Count - 1;
         if (towers.Count == 2) Plain(TowerRecords.TowersOf(s1).Single());
+        Views(model, at + 1);
+    }
+
+    /// <summary>A plan view of a level that is gone, because the tower has fewer stories now, shows its tower's top story: ETABS cannot
+    /// open a file whose view names a level that is not there (ours-3.EDB, 2026-12-31).</summary>
+    internal static void ViewsInRange(ProgramModel model)
+    {
+        var towers = TowerRecords.TowersOf(model.Section(1));
+        foreach (var view in Enumerable.Range(1, model.SectionCount).SelectMany(s => model.Section(s).All("WindowState")))
+            if (view.Field("Display") is { Format: 3, Items: { Count: > 15 } d } && d[13].Number > 0 && d[15].Number > 0 && d[14].Number >= 1 && d[14].Number <= towers.Count
+                && TowerRecords.StoriesOf(towers[(int)d[14].Number - 1]) is { Count: > 0 } levels && d[13].Number > levels.Count)
+            {
+                (d[13].Number, d[15].Number) = (1, levels.Count);
+                EdbEdits.SetDouble(d[3], levels[0].Field("Elevation")!.Double);
+            }
+    }
+
+    /// <summary>The open views after a tower is gone. A view keeps its level as the story's number in its tower (Display 13), the
+    /// tower's number (14) and the level's number from the bottom (15). A plan of the gone tower shows the first tower's top story,
+    /// as ETABS 23.2 saved T6 and T7 of 2026-12-31; left as it was, ETABS answers "Error in performing miOpen", draws nothing and
+    /// cannot save (ours-3.EDB on Ahmed's PC, 2026-12-31).</summary>
+    static void Views(ProgramModel model, int gone)
+    {
+        var towers = TowerRecords.TowersOf(model.Section(1));
+        List<Value> Levels(Value t) => TowerRecords.StoriesOf(t);
+        double Top(Value t) => Levels(t)[0].Field("Elevation")!.Double;
+        var highest = towers.Max(Top);
+        var views = Enumerable.Range(1, model.SectionCount).SelectMany(s => model.Section(s).All("WindowState")).ToList();
+        for (var w = 0; w < views.Count; w++)
+        {
+            if (views[w].Field("Display") is not { Format: 3, Items: { Count: > 15 } d }) continue;
+            var (story, tower, level) = (d[13], d[14], d[15]);
+            if (story.Number == 0 || level.Number == 0)
+            {
+                // A 3-D view shows every level: up to the highest there is.
+                if (tower.Number > towers.Count) tower.Number = 1;
+                if (d[3].Double > highest) EdbEdits.SetDouble(d[3], highest);
+                continue;
+            }
+            if (tower.Number > gone) { tower.Number--; continue; }
+            if (tower.Number < gone) continue;
+            var (was, top) = (d[3].Double, Top(towers[0]));
+            (story.Number, tower.Number, level.Number) = (1, 1, Levels(towers[0]).Count);
+            EdbEdits.SetDouble(d[3], top);
+            TowerRecords.DropCuttingPlane(towers[0]);
+            // The first tower's grid lines as this view draws them, at its level.
+            foreach (var system in model.Section(1).Items![TowerRecords.Systems].Items ?? [])
+                if (system.All("Grid").ElementAtOrDefault(w) is { Items: { Count: > 8 } grid })
+                {
+                    void At(Value v) { if (v.Kind == Kind.Double && Math.Abs(v.Double - was) < 1e-6 * Math.Max(1, Math.Abs(was))) EdbEdits.SetDouble(v, top); }
+                    foreach (var (list, count, number, heights) in new[] { (2, 1, 4, new[] { 15, 16 }), (4, 3, 6, [12]), (6, 5, 4, [15, 16]) })
+                        foreach (var line in (grid[list].Items ?? []).Take((int)grid[count].Number))
+                            if (line.Items is { } l && l.Count > heights[^1]) { l[number].Number = 1; foreach (var h in heights) At(l[h]); }
+                    foreach (var area in (grid[8].Items ?? []).Take((int)grid[7].Number))
+                        if (area.Items is { Count: > 8 } a) { a[3].Number = 1; foreach (var h in a[8].Items ?? []) At(h); }
+                }
+        }
     }
 }

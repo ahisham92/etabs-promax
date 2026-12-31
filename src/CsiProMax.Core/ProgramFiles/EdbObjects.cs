@@ -69,6 +69,7 @@ public static partial class EdbModel
         new("SHELL OBJECT LOADS", "AREALOAD", "TEMP", "ShellTemperatureLoad", "LoadPattern, T", "LC pattern, T"),
         new("SHELL OBJECT LOADS", "AREALOAD", "UNIFF", "ShellUniformLoad", "LoadPattern, Dir, Load", "Dir 6 GRAV"),
         new("SHELL OBJECT LOADS", "AREALOAD", "NONUNIF", "ShellNonUniformLoad", "LoadPattern, A, B, C, D, Dir, Restriction", "Restriction 0 All, 1 Zero Negative"),
+        new("SHELL OBJECT LOADS", "AREALOAD", "WINDPRESS", "ShellWindPressureLoad", "Windward, LoadPattern, Cp", "Windward 1 YES, 2 NO"),
         new("DEVELOPED ELEVATIONS", "ELEVATION", "name PTCOORDS", "DevelopedElevation", "Name, fields 6 and 7", "x and y lists, written as singles"),
         new("PROJECT INFORMATION", "PROJECTINFO", "CLIENTNAME PROJECTNAME COMPANYNAME ENGINEER MODELNAME MODELDESCRIPTION", "ProjectInformation", "1, 2, Title1, 6, Title2, 10", "the same fields as TITLE1 and TITLE2"),
         new("LOG", "STARTCOMMENTS", "the lines", "section 11", "its first text", "one line each"),
@@ -729,6 +730,8 @@ public static partial class EdbModel
                         Line("AREALOAD", area, story, "TYPE", Q("NONUNIF"), "DIR", Q(dir), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)),
                             "A", N(l.Field("A")!.Double), "B", N(l.Field("B")!.Double), "C", N(l.Field("C")!.Double), "D", N(l.Field("D")!.Double),
                             "RESTRICTION", Q(Restriction(l.Field("Restriction")!.Number)));
+                foreach (var l in Children(s, "ShellWindPressureLoad"))
+                    Line("AREALOAD", area, story, "TYPE", Q("WINDPRESS"), "WINDWARD", Q(l.Field("Windward")!.Number == 1 ? "YES" : "NO"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "CP", N(l.Field("Cp")!.Double));
             }
         }
 

@@ -20,7 +20,7 @@ static partial class SolvedResultsTests
     internal static readonly string[] Calls = ["JointDispl", "JointReact", .. Members];
 
     /// <summary>The model's own two combinations, as its .e2k has them.</summary>
-    static readonly CsiProMax.Model.LoadCombo[] Combinations =
+    internal static readonly CsiProMax.Model.LoadCombo[] Combinations =
     [
         new() { Name = "LIN", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"Dead\"", "SF", "1.2"], ["LOADCASE", "\"Live\"", "SF", "1.6"], ["LOADCASE", "\"PX\"", "SF", "1"]] },
         new() { Name = "ENV", Lines = [["TYPE", "\"Envelope\""], ["LOADCASE", "\"Dead\"", "SF", "1"], ["LOADCASE", "\"PX\"", "SF", "1"]] },
@@ -396,6 +396,24 @@ static partial class SolvedResultsTests
                             Check(few.Single(l => l.StartsWith(call + " ", StringComparison.Ordinal)).Contains("elements spread over the model") && SolvedResults.Of(results)!.Unproven(call, modal) is null, call + ": " + string.Join("; ", few));
                     }
                     SolvedResults.MostModeRows = many;
+                    // the shells of a large model: a few elements before the story results, every element at the very end (2026-12-31)
+                    foreach (var wrong in new[] { false, true })
+                    {
+                        results = Path.Combine(folder, "whole" + (wrong ? " wrong" : ""));
+                        fake.Changed = (_, _) => 1;
+                        w = Start();
+                        fake.Asked.Clear();
+                        w = new NumericResults.Writer(results = results + " 2", "S", cases, _ => { }) { YModel = Path.Combine(folder, name == "m5" ? "m5.EDB" : "s5.sdb") };
+                        w.Fast(link, calls); w.Prove(link, true); w.Prove(link, false); w.Probe(link, calls); w.Finish(link, []);
+                        var full = fake.Asked.Where(a => a.Call.StartsWith("Area") && a.Name == "All").SelectMany(a => a.Cases.Select(c => (a.Call, c))).Where(a => w.Solved!.Has(a.Call, a.c)).ToList();
+                        Check(full.Count == 0, "no shell call is asked for every element of a load case worked out before the end: " + string.Join(", ", full));
+                        Check(calls.Where(c => c.StartsWith("Area")).All(c => w.SolvedNotes.Any(n => n.StartsWith(c + " (plain", StringComparison.Ordinal) && n.Contains("elements spread over the model"))), string.Join("; ", w.SolvedNotes));
+                        if (wrong) fake.Changed = (call, _) => call == "AreaForceShell" ? 1.001 : 1;
+                        var whole = w.ProveWhole(link);
+                        // so few elements that differ are read from the program (the SAP2000 model has eight), more take the call off
+                        Check(whole.Count == 2 && (wrong ? whole[0].Contains("is not shown") || w.Solved!.Rest("AreaForceShell").Count > 0 : whole[0].Contains("checked on every element")) && whole[1].Contains("checked on every element"), string.Join("; ", whole));
+                    }
+                    fake.Changed = (_, _) => 1;
                     // a program that stops answering at the first check takes nothing off the model that was shown
                     results = Path.Combine(folder, "silent");
                     fake.Silent = cases.First(c => c != modal && fake.Rows("JointDispl", [c]).Rows.Count > 0);
@@ -676,6 +694,24 @@ static partial class SolvedResultsTests
             var defs = Combos.Of([new() { Name = "C", Lines = [["LOADCASE", "\"P\"", "SF", "2"], ["LOADCASE", "\"W\"", "SF", "1"]] }, new() { Name = "D", Lines = [["LOADCASE", "\"P\"", "SF", "2"]] }]);
             double[] V2(string combo) => Combos.Build("FrameForce", combo, defs, c => cases[c]).Numbers.First(n => n.Name == "V2").Values;
             Check(V2("D").SequenceEqual([-10.0, -10, 10]), "one load case: " + string.Join(", ", V2("D")));
+            // a combination of half a million rows is looked along, not matched by name (2026-12-31): the same rows in another order give the same
+            var names = Enumerable.Range(0, 40).ToArray();
+            NumericResults.Read Shell(int[] order, bool two) => new()
+            {
+                Rows = order.Length * (two ? 2 : 1), Texts = [("Elm", All(order, two, i => "A" + i / 4)), ("PointElm", All(order, two, i => "~" + i)), ("StepType", two ? [.. order.Select(_ => "Max"), .. order.Select(_ => "Min")] : order.Select(_ => "Single Value").ToArray())],
+                Numbers = [.. new[] { "F11", "F22", "F12", "FMax", "FMin", "FAngle", "FVM" }.Select((f, k) => (f, order.Select(i => Math.Sin(i + 1.0) * (k + 1) + (two ? 9 : 0)).Concat(two ? order.Select(i => Math.Cos(i + 1.0) * (k + 1) - 9) : []).ToArray()))],
+            };
+            static string[] All(int[] order, bool two, Func<int, string> of) => [.. order.Select(of), .. two ? order.Select(of) : []];
+            var reads = new Dictionary<string, NumericResults.Read> { ["P"] = Shell(names, false), ["Q"] = Shell(names, false), ["W"] = Shell(names, true), ["Q turned"] = Shell([.. Enumerable.Reverse(names)], false), ["W turned"] = Shell([.. Enumerable.Reverse(names)], true) };
+            foreach (var type in new[] { "Linear Add", "Envelope", "SRSS", "Absolute Add", "Range Add" })
+                foreach (var with in new[] { "Q", "W" })
+                {
+                    var add = Combos.Of([new() { Name = "C", Lines = [["TYPE", $"\"{type}\""], ["LOADCASE", "\"P\"", "SF", "1.2"], ["LOADCASE", $"\"{with}\"", "SF", "-1.6"]] }]);
+                    var (one, other) = (Combos.Build("AreaForceShell", "C", add, c => reads[c]), Combos.Build("AreaForceShell", "C", add, c => reads[c == "P" ? c : c + " turned"]));
+                    Check(one.Rows == other.Rows && one.Numbers.Zip(other.Numbers).All(p => p.First.Values.SequenceEqual(p.Second.Values)) && one.Texts.Zip(other.Texts).All(p => p.First.Values.SequenceEqual(p.Second.Values)), $"{type} with {with}: rows in another order");
+                    Check(one.Numbers.First(n => n.Name == "F11").Values.Any(v => v != 0), "it has values");
+                }
+            Check(reads["P"].Numbers.First(n => n.Name == "FMax").Values[1] == Math.Sin(2) * 4, "a load case's own rows are left as they were");
             Check(V2("C").SequenceEqual([-9.0, -11, -9, -11, 12, 8]), "with one that has a largest and a smallest: " + string.Join(", ", V2("C")));
         });
 

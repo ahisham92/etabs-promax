@@ -638,7 +638,8 @@ public static class SourceTables
                 for (var i = 0; i < r.Pairs.Count; i++)
                 {
                     var (k, v) = r.Pairs[i];
-                    if (KindOf(t.Name, k, r) is { } kind && map[kind].TryGetValue(v, out var to) && !to.Equals(v, StringComparison.Ordinal))
+                    // SAP2000's links are kept as the file names them, so a group names them the same way (2026-12-31: LQ1 became LQ1~1).
+                    if (KindOf(t.Name, k, r) is { } kind && !(kind == Kind.Link && filed.Contains("CONNECTIVITY - LINK")) && map[kind].TryGetValue(v, out var to) && !to.Equals(v, StringComparison.Ordinal))
                         r.Pairs[i] = (k, to);
                 }
     }

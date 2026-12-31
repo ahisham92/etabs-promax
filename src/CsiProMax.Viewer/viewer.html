@@ -1619,7 +1619,7 @@ let shownWords = {}; // what Set Display Options writes of tendons, slab rebar, 
 let ownColours = {}; // the model's own colours: {f, a, mat, grp, spr, story: {name: colour}, devices: [...], design, designed} (ViewColours.cs)
 // SAP2000's View by Colors of > Selected Groups: the groups picked with Select Groups... (all when none is picked).
 const selGroups = new Set();
-const groupNames = () => [...new Set([assign.f, assign.a].flatMap(m => Object.values(m).flatMap(x => x.grp || [])))].sort();
+const groupNames = () => [...new Set([assign.f, assign.a].flatMap(m => Object.values(m).flatMap(x => x.grp || [])).concat(frames.concat(areas).flatMap(o => o.other && o.grp || [])))].sort();
 const hidden = {kind: new Set(), section: new Set(), objs: new Set()};
 let panes = [], active = 0, layout = 2, paneIds = 0;
 let forces = new Map(), reacts = new Map(), drifts = new Map();
@@ -2073,7 +2073,7 @@ function load(pack, keep, moved) {
   const idxAt = q => { const n = pointAt.get(key(q[0], q[1], q[2])); return n === undefined ? -1 : pointIdx.get(String(n)); };
   frames = (m.frames || []).map((f, i) => ({id: i + 1, type: "f", name: String(f[0]), kind: f[1], section: f[2], story: f[3], a: [f[4], f[5], f[6]], b: [f[7], f[8], f[9]]}));
   // SAP2000's cables, tendons and links (kept as its tables) drawn and picked as lines, marked with what they are.
-  for (const o of m.sap_objects || []) if (o[0] !== "solid" && (o[2] || []).length) frames.push({id: frames.length + 1, type: "f", name: String(o[1]), kind: o[0], section: "", story: "", a: o[2][0], b: o[2][1] || o[2][0], other: o[0]});
+  for (const o of m.sap_objects || []) if (o[0] !== "solid" && (o[2] || []).length) frames.push({id: frames.length + 1, type: "f", name: String(o[1]), kind: o[0], section: "", story: "", a: o[2][0], b: o[2][1] || o[2][0], other: o[0], grp: o[3] || []});
   // ETABS's link objects of the Engine's model (Draw > Draw Links), drawn and picked as lines as ETABS draws them, by
   // their label, with their link property as the section (Select by Link/Support Property finds them).
   if (program === "etabs") for (const k of m.links || []) frames.push({id: frames.length + 1, type: "f", name: String(k[0]), kind: "link", section: String(k[1] || ""), story: "", a: k[2], b: k[3], angle: +k[4] || 0, other: "link"});
@@ -2087,7 +2087,7 @@ function load(pack, keep, moved) {
   areas = (m.areas || []).map((a, i) => ({id: frames.length + i + 1, type: "a", name: String(a.n), kind: (assign.a[String(a.n)] || {}).kind || a.k, section: a.s, pts: chunk(a.c)}));
   // SAP2000's solids: their six faces (SAP2000's face order, corners 1 3 7 5 and so on), each picking the solid.
   for (const o of m.sap_objects || []) if (o[0] === "solid" && (o[2] || []).length === 8)
-    for (const f of [[1, 3, 5, 7], [2, 4, 6, 8], [1, 2, 5, 6], [3, 4, 7, 8], [1, 2, 3, 4], [5, 6, 7, 8]]) areas.push({id: frames.length + areas.length + 1, type: "a", name: String(o[1]), kind: "solid", section: "", pts: [0, 1, 3, 2].map(k => o[2][f[k] - 1]), other: "solid"});
+    for (const f of [[1, 3, 5, 7], [2, 4, 6, 8], [1, 2, 5, 6], [3, 4, 7, 8], [1, 2, 3, 4], [5, 6, 7, 8]]) areas.push({id: frames.length + areas.length + 1, type: "a", name: String(o[1]), kind: "solid", section: "", pts: [0, 1, 3, 2].map(k => o[2][f[k] - 1]), other: "solid", grp: o[3] || []});
   areas.forEach((a, i) => { const k = wasA(i), w = k >= 0 ? had.as[k] : null; a.idx = w ? w[0].slice() : a.pts.map(idxAt); a.story = w && sameStories ? w[1] : storyAt(a, m.stories || []); if (i < rowsA.length) stands.as.push(w && w[1] === a.story ? w : [a.idx.slice(), a.story]); });
   // Two towers can have a story at one height: a shell's own name says which it is on (Ahmed 2026-12-31).
   if (program === "etabs") { const own = new Set((m.stories || []).map(s => s.name)), at = new Map(); for (const s of m.stories || []) at.set(+s.elevation.toFixed(6), (at.get(+s.elevation.toFixed(6)) || 0) + 1);
@@ -10091,7 +10091,7 @@ function sapInfoLoads(loads, now, kind, length) {
 async function sapOtherInfo(o) {
   const kind = o.other, j = await hmRun("sap_object_data", {kind, objects: [o.name]}, true), had = ((j.ok && j.result.objects) || [])[0]; if (!had) return null;
   const all = await sapRows(), me = ((j.result.objects_by_kind || {})[kind] || []).find(x => x.name === o.name) || {joints: [], points: []}, joint = i => String(me.joints[i] || "").replace(/@[^@]*$/, "");
-  const now = {tables: had.tables || {}, groups: sapRowsAll(all, "Groups 2 - Assignments").filter(r => String(r.ObjectType).toLowerCase() === kind && r.ObjectLabel === o.name).map(r => r.GroupName)}, first = t => infoTable(now, t)[0] || {}, T = {dim: [0, 1]};
+  const now = {tables: had.tables || {}, groups: had.groups || sapRowsAll(all, "Groups 2 - Assignments").filter(r => String(r.ObjectType).toLowerCase() === kind && r.ObjectLabel === o.name).map(r => r.GroupName)}, first = t => infoTable(now, t)[0] || {}, T = {dim: [0, 1]};
   // A row that only says what an object starts with counts as nothing assigned.
   const plain = ([k, v]) => v === "" || v == null || /^(no|none|default)$/i.test(v) || (/Mod(ifier)?$/.test(k) ? +v === 1 : +v === 0), item = (n, form, tables, none) => sapInfoItem({tables: Object.fromEntries(tables.map(t => [t, infoTable(now, t).filter(r => !Object.entries(r).filter(([k]) => k !== "GUID").every(plain))]))}, n, form, tables, none);
   const at = (p, bold) => [[1, "Coordinate System", "GLOBAL", {thin: !bold}], ...["X", "Y", "Z"].map((n, i) => [1, n, p[i], {...T, thin: !(bold > i + 1)}])], ends = (a, b) => [[0, "Start Joint (I)", joint(0), {bold: true}], ...at(o.a, a), [0, "End Joint (J)", joint(1), {bold: true}], ...at(o.b, b)];
@@ -16272,6 +16272,7 @@ async function etlAct(a) {
   if (a === "tCopy") { etlClip = tends[0]; return hmSay(`Copied the vertical profile of tendon ${etlClip}. Select others and Paste Vertical Profile.`); }
   if (a === "tPaste") return eteApply(null, "lay_out_slab", {what: "paste_profile", tendons: tends, from: etlClip}, false, etlDone);
   if (a === "sWidths") return etlWidths(strips);
+  if (a === "tStrips" && program === "etabs") return etlQuick(strips);
   if (a[0] === "t") return etlTendons(a === "tStrips" ? {strips} : a === "tLines" ? {support_lines: lines} : {beams: hmSelected("f")});
   return etlGrid(a);
 }
@@ -16302,6 +16303,26 @@ function etlWidths(strips) {
     [["OK", x => { go(x); return false; }], ["Cancel"]], {width: 340});
   const go = x => { const w = [0, 1, 2, 3].map(i => fnum(x, "#ew" + i)), auto = q(x, "[name=ewW]:checked").value === "a"; if (!auto && w.some(v => !(v >= 0))) return formError(x, "Each width is a number, 0 or more.");
     return eteApply(x, "lay_out_slab", {what: "strip_widths", strips, ...(auto ? {} : {widths: w})}, true, etlDone); };
+  return d;
+}
+// Add Tendons Using Selected Strips: ETABS 23.2's own Quick Tendon Layout form (pictures Q1-*, 2026-12-31), its boxes, lists and starting values.
+async function etlQuick(strips) {
+  const xd = (await hmRun("extra_definitions", {}, true)).result; if (!xd) return;
+  if (!(xd.tendon_sections || []).length) return hmSay("Define a tendon section first (Define > Section Properties > Tendon Sections).", true);
+  const h = hmU(), us = h.l === "in" || h.l === "ft", [ul, kl] = us ? ["in", 1 / 0.0254] : ["mm", 1000], [up, kp] = us ? ["ksi", 1 / 6894.757] : ["MPa", 0.001], f = v => String(+v.toFixed(4)), size = {Banded: f(1.524 * kl), Distributed: f(0.9144 * kl)};
+  const r = (t, x, a) => `<span>${t}</span>${x}<span>${a || ""}</span>`, i = (id, v) => `<input id="${id}" value="${v}">`, g = 'class="g2" style="grid-template-columns:auto 100px 34px;align-items:center;gap:6px 8px"';
+  const d = dialog("Quick Tendon Layout", `<fieldset style="padding-bottom:26px"><legend>Using Selected Design Strips</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:28px"><div>
+      <div ${g}>${r("Layout Type", `<select id="tqH">${opts(["Distributed", "Banded"], "Banded")}</select>`)}<span id="tqW">Band Width</span>${i("tqB", size.Banded)}<span>${ul}</span>${r("Tendon Property", `<select id="tqS">${opts(xd.tendon_sections.map(t => t.name))}</select>`)}${r("Vertical Profile", `<select id="tqP">${opts(["Parabola", "Reverse Parabola"])}</select>`)}</div>
+      <svg id="tqD" viewBox="0 0 110 40" width="110" height="40" style="display:block;margin:6px auto 0;border:1px solid currentColor"></svg></div>
+    <div><div>Precompression Level</div><div ${g} data-in>${r("Maximum", i("tqX", f(1900 * kp)), up)}${r("Minimum", i("tqN", f(860 * kp)), up)}</div><div style="margin-top:10px">Self Load Balancing Ratio</div><div ${g} data-in>${r("Maximum", i("tqR", 0.8))}${r("Minimum", i("tqQ", 0.6))}</div></div></div></fieldset>`,
+    [["OK", x => { go(x, true); return false; }], ["Close"], ["Apply", x => { go(x, false); return false; }, true]], {width: 600});
+  let was = "Banded";
+  const draw = () => { const rev = q(d, "#tqP").value !== "Parabola"; q(d, "#tqD").innerHTML = `<path d="${rev ? "M6 8 C18 8 20 12 28 18 C38 27 46 28 55 28 C64 28 72 27 82 18 C90 12 92 8 104 8" : "M6 8 L20 8 C34 24 46 28 55 28 C64 28 76 24 90 8 L104 8"}" fill="none" stroke="currentColor"/><path d="M6 4V36M104 4V36" stroke="currentColor" stroke-dasharray="3 2"/><path d="M55 24V33" stroke="currentColor"/>`; };
+  q(d, "#tqP").onchange = draw; draw();
+  q(d, "#tqH").onchange = () => { size[was] = q(d, "#tqB").value; was = q(d, "#tqH").value; q(d, "#tqW").textContent = was === "Banded" ? "Band Width" : "Tendon Spacing"; q(d, "#tqB").value = size[was]; };
+  const go = (x, close) => { const n = k => fnum(x, "#tq" + k), b = n("B"); if (![b, n("X"), n("R")].every(v => v > 0) || !(n("N") >= 0 && n("N") <= n("X") && n("Q") >= 0 && n("Q") <= n("R"))) return formError(x, "Give a number more than zero in every box, each minimum no more than its maximum.");
+    const len = etlUnit(b / kl * 1000), P = v => v / kp / ({kn: 1, n: 0.001, kip: 4.4482216, lb: 0.0044482216, tonf: 9.80665, kgf: 0.00980665}[String(hmUnits().force || "kN").toLowerCase()] || 1) / etlUnit(1000) ** 2;
+    return eteApply(x, "lay_out_slab", {what: "tendons", strips, quick: was, [was === "Banded" ? "band" : "spacing"]: len, section: q(x, "#tqS").value, profile: q(x, "#tqP").value, max_precompression: P(n("X")), min_precompression: P(n("N")), max_balance: n("R"), min_balance: n("Q")}, close, etlDone); };
   return d;
 }
 async function etlTendons(from) {
@@ -18986,7 +19007,7 @@ async function sapSelForm(a) {
       return sapSelList("Select by Groups", "Groups", list, async chosen => {
         if (chosen.some(n => /^all$/i.test(n))) return {ids: ids(objs), joints: points.map(p => String(p[0]))};
         const info = await etsInfo(), inG = x => (x.groups || []).some(g => chosen.includes(g));
-        return {ids: ids(objs.filter(o => inG(info.get(o.name) || {}))), joints: etsJointsOf(info)(x => x.kind === "joint" && inG(x))};
+        return {ids: ids(objs.filter(o => inG(o.other ? {groups: o.grp} : info.get(o.name) || {}))), joints: etsJointsOf(info)(x => x.kind === "joint" && inG(x))};
       });
     }
     case "constraints": {
@@ -22401,8 +22422,8 @@ async function hmSapAssignJointPatterns() {
 }
 // Assign > Assign to Group (Ctrl+Shift+G): the groups, Add to Group, Replace Group or Delete from Group, Define Groups...
 async function hmSapAssignGroups() {
-  const fr = hmSelected("f"), ar = hmSelected("a"), jt = [...selJ].filter(n => pointIdx.has(n));
-  if (!fr.length && !ar.length && !jt.length) return hmSay("Select the objects first.", true);
+  const fr = hmSelected("f"), ar = hmSelected("a"), jt = [...selJ].filter(n => pointIdx.has(n)), others = ["cable", "tendon", "solid", "link"].map(k => [sapOtherSelected(k), false, k]);
+  if (!fr.length && !ar.length && !jt.length && !others.some(x => x[0].length)) return hmSay("Select the objects first.", true);
   const sd = (await hmRun("structure_definitions", {}, true)).result || {}, groups = (sd.groups || []).map(g => g.name).filter(n => n !== "ALL");
   const d = dialog("Assign to Groups", `${sapFormCss}<div class="sapF"><select id="gL" multiple size="16" style="width:100%;height:330px">${groups.map(g => `<option>${esc(g)}</option>`).join("")}</select>
     <fieldset><legend>Options</legend><label><input type="radio" name="gO" value="add"> Add to Group</label><label><input type="radio" name="gO" value="replace" checked> Replace Group</label><label><input type="radio" name="gO" value="delete"> Delete from Group</label></fieldset>
@@ -22412,9 +22433,9 @@ async function hmSapAssignGroups() {
       if (!picked.length) { formError(d, "Pick a group."); return false; }
       for (const g of picked) {
         let first = true;
-        for (const [objects, joints] of [[[...fr, ...ar], false], [jt, true]]) {
+        for (const [objects, joints, kind] of [[[...fr, ...ar], false], [jt, true], ...others]) {
           if (!objects.length) continue;
-          const j = await hmRun("assign_group_data", {group: g, objects, joints, remove: o === "delete", replace: o === "replace" && first}, true);
+          const j = await hmRun("assign_group_data", {group: g, objects, joints, ...(kind ? {kind} : {}), remove: o === "delete", replace: o === "replace" && first}, true);
           if (!j.ok) { hmSay(j.error, true); return false; }
           first = false;
         }
@@ -22543,7 +22564,7 @@ Object.assign(sapPasteOther, {
 async function hmSapPasteOther(kind) {
   const c = sapCopied(kind) ? hm.copiedAssigns : null, cfg = sapPasteOther[kind];
   if (!c) return hmSay(`Copy the assignments of one ${cfg.title.toLowerCase()} first (Assign > Copy Assigns).`, true);
-  const defs = await hmDefs(), pats = (defs.load_patterns || []).map(p => p.name || p), groups = (cfg.own ? [] : ((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(n => n !== "ALL");
+  const defs = await hmDefs(), pats = (defs.load_patterns || []).map(p => p.name || p), groups = (((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(n => n !== "ALL");
   let picked = [...pats], gpick = [];
   const col = (items, g) => items.map(([l], i) => `<label style="display:block;margin:3px 0"><input type="checkbox" data-p="${g}.${i}"> ${esc(l)}</label>`).join("");
   const d = dialog(`${cfg.title} Assigns Paste Options (Copied From ${cfg.title} ${etsLabel(c.from)})`, `<div style="display:grid;grid-template-columns:auto auto auto;gap:10px;align-items:stretch">
@@ -22565,8 +22586,6 @@ async function hmSapPasteOther(kind) {
   q(d, "#pLoad").onclick = () => pickList("Select Load Patterns", pats, picked, v => picked = v);
   q(d, "#pLAll").onclick = () => { picked = [...pats]; count(); };
   q(d, "#pGs").onclick = () => pickList("Select Groups", groups, gpick, v => gpick = v);
-  // Groups of solids and links are not kept by the Engine yet, so the box is grey, as SAP2000 has it for an object in no group.
-  q(d, "#pG").disabled = !!cfg.own;
   count();
   return d;
 }
@@ -22594,7 +22613,7 @@ async function sapDoPasteOther(kind, c, d, picked, gpick) {
     for (const name of cs.length ? cs : [""]) { j = await hmRun("assign_joint_constraint", {objects: to, constraint: name}, true); if (!j.ok) return sapDone(j); }
   }
   if (types.length) { j = await hmRun("paste_object_loads", {from: c.from, objects: to, types}, true); if (!j.ok) return sapDone(j); }
-  if (q(d, "#pG").checked) for (const g of gpick) { j = await hmRun("assign_group_data", {group: g, objects: to, joints: kind === "j"}, true); if (!j.ok) return sapDone(j); }
+  if (q(d, "#pG").checked) for (const g of gpick) { j = await hmRun("assign_group_data", {group: g, objects: to, joints: kind === "j", ...(cfg.own ? {kind: cfg.own} : {})}, true); if (!j.ok) return sapDone(j); }
   sapDone(j);
 }
 Object.assign(hmSapAssignForms, {jPatterns: () => hmSapAssignJointPatterns(), group: () => hmSapAssignGroups(), clearDisplay: () => hmSapClearAssignDisplay(), copy: () => hmSapCopyAssigns(), paste: () => hmSapPasteAssigns(),
@@ -25567,49 +25586,57 @@ async function hmEtHinges() {
   const defs = await hmDefs().catch(() => ({materials: [], frame_sections: []}));
   // Every hinge the model has: its name, type, behaviour and rows, from the 24 tables (and the generated ones).
   const all = [];
+  const own = new Set();   // hinges ETABS made that are made the user's here (Convert Auto To User Prop), written on OK
   for (const t of etHgTypes) for (const force of [false, true]) {
     if (force && etHgNoForce(t)) continue;
     for (const gen of [false, true]) {
       const T = gen ? etHgTable(t, force).replace("Hinge Definitions", "Generated Hinges") : etHgTable(t, force), rows = ((dd.tables || {})[T] || {}).rows || [];
-      for (const n of [...new Set(rows.map(r => r.Name))]) all.push({name: n, type: t, force, gen, from: gen ? (rows.find(r => r.Name === n) || {}).AssignHinge || "" : "", h: etHgFromRows(t, force, rows.filter(r => r.Name === n))});
+      for (const n of [...new Set(rows.map(r => r.Name))]) all.push({name: n, type: t, force, gen, from: gen ? (rows.find(r => r.Name === n) || {}).AssignHinge || "" : "", wall: (((dd.tables || {})[T] || {}).walls || {})[n], rows: rows.filter(r => r.Name === n), h: etHgFromRows(t, force, rows.filter(r => r.Name === n))});
     }
   }
   const out = new Map(), gone = new Set();   // name -> hinge to write; names to delete (written on OK)
   let showGen = false, details = false, pick = all.filter(x => !x.gen)[0]?.name || "";
   const d = dialog("Define Frame/Wall Hinge Properties", `${etHgCss}<div class="etH" style="display:flex;gap:12px">
-    <fieldset style="flex:1;margin:0"><legend>Defined Hinge Props</legend><div class="hpbox" style="height:270px;background:#fff;border:2px solid #333"><table class="hp" id="hgL" style="width:100%;background:#fff"></table></div></fieldset>
+    <fieldset style="flex:1;margin:0"><legend id="hgT">Defined Hinge Props</legend><div class="hpbox" style="height:270px;background:#fff;border:2px solid #333"><table class="hp" id="hgL" style="width:100%;background:#fff"></table></div><div id="hgW" class="kv" style="margin-top:6px;display:none"></div></fieldset>
     <div id="hgR" style="width:170px;display:flex;flex-direction:column"><fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="hgA">Add New Property...</button><button id="hgC">Add Copy of Property...</button><button id="hgM">Modify/Show Property...</button><button id="hgX">Delete Property</button></div></fieldset>
-      <label style="margin-top:10px"><input type="checkbox" id="hgDet"> Show Hinge Details</label><label><input type="checkbox" id="hgGen"> Show Generated Props</label><div style="flex:1"></div></div></div>`,
+      <label style="margin-top:10px"><input type="checkbox" id="hgDet"> Show Hinge Details</label><label><input type="checkbox" id="hgGen"> Show Generated Props</label><button id="hgV" style="margin-top:14px;display:none">Convert Auto To User Prop</button><div style="flex:1"></div></div></div>`,
     [["OK", async x => {
+      for (const n of own) { const j = await hmRun("define_table_rows", {table: "Generated Hinges - Fiber PM3", name: n, rows: []}, true); if (!j.ok) { formError(x, n + ": " + j.error); return false; } }
       for (const n of gone) for (const e of all.filter(e => e.name === n && !e.gen)) { const j = await hmRun("define_table_rows", {table: etHgTable(e.type, e.force), name: n, rows: []}, true); if (!j.ok) { formError(x, j.error); return false; } }
       for (const [n, h] of out) {
         for (const e of all.filter(e => e.name === n && !e.gen && etHgTable(e.type, e.force) !== etHgTable(h.type, h.force))) { const j = await hmRun("define_table_rows", {table: etHgTable(e.type, e.force), name: n, rows: []}, true); if (!j.ok) { formError(x, j.error); return false; } }
         const j = await hmRun("define_table_rows", {table: etHgTable(h.type, h.force), name: n, rows: etHgRows(h)}, true); if (!j.ok) { formError(x, n + ": " + j.error); return false; }
       }
-      if (out.size || gone.size) hmSay("Done: hinge properties. Edit > Undo steps back.");
+      if (out.size || gone.size || own.size) hmSay("Done: hinge properties. Edit > Undo steps back.");
       d.close();
     }, true], ["Cancel"]], {width: 470});
   dfInto(d, "#hgR");
-  const live = () => { const m = new Map(); for (const e of all) if (!gone.has(e.name) || e.gen) m.set(e.name + (e.gen ? "\u0001" : ""), e); for (const [n, h] of out) m.set(n, {name: n, type: h.type, force: h.force, gen: false, from: "", h}); return [...m.values()]; };
+  const live = () => { const m = new Map(); for (const e of all) if (!gone.has(e.name) || e.gen) m.set(e.name + (e.gen ? "\u0001" : ""), e.gen && (own.has(e.name) || e.wall && e.wall.user) ? {...e, gen: false, from: "N.A.", made: true} : e); for (const [n, h] of out) m.set(n, {name: n, type: h.type, force: h.force, gen: false, from: "", h}); return [...m.values()]; };
   const paint = () => {
     const list = live().filter(e => showGen || !e.gen).sort((a, b) => byNumber(a.name, b.name));
     if (!list.some(e => e.name === pick)) pick = list[0]?.name || "";
     d.style.width = details ? "860px" : "470px";
     q(d, "#hgL").innerHTML = `<tr><th>Name</th>${details ? "<th>Type</th><th>Behavior</th><th>Generated</th><th>From</th>" : ""}</tr>` + list.map(e => `<tr data-n="${esc(e.name)}" style="cursor:default"><td class="pt" style="text-align:left;padding:1px 6px;${e.name === pick ? "background:#0078d7;color:#fff" : ""}">${esc(e.name)}</td>${details ? `<td class="pt">${esc(e.type)}</td><td class="pt">${e.force ? "Force Controlled" : "Deformation Controlled"}</td><td class="pt">${e.gen ? "Yes" : "No"}</td><td class="pt">${esc(e.from)}</td>` : ""}</tr>`).join("");
     d.querySelectorAll("#hgL tr[data-n]").forEach(tr => { tr.onclick = () => { pick = tr.dataset.n; paint(); }; tr.ondblclick = () => { pick = tr.dataset.n; edit(pick); }; });
-    const has = !!pick, gen = has && list.find(e => e.name === pick)?.gen;
-    q(d, "#hgC").disabled = !has; q(d, "#hgM").disabled = !has; q(d, "#hgX").disabled = !has || gen;
+    const has = !!pick, it = has && list.find(e => e.name === pick), gen = it && it.gen, v = q(d, "#hgV");
+    v.style.display = showGen ? "" : "none"; v.disabled = !(gen && it.wall);
+    q(d, "#hgC").disabled = !has; q(d, "#hgM").disabled = !has; q(d, "#hgX").disabled = !has || gen || !!it.made; q(d, "#hgC").disabled ||= !!it.made;
   };
   const find = n => out.get(n) || (live().find(e => e.name === n) || {}).h;
   const taken = () => new Set(live().map(e => e.name));
   q(d, "#hgDet").onchange = () => { details = q(d, "#hgDet").checked; paint(); };
-  q(d, "#hgGen").onchange = () => { showGen = q(d, "#hgGen").checked; paint(); };
+  q(d, "#hgGen").onchange = () => { showGen = q(d, "#hgGen").checked; q(d, "#hgT").textContent = showGen ? "All Hinge Props" : "Defined Hinge Props"; const w = q(d, "#hgW"); w.style.display = showGen && waits.length ? "" : "none";
+    w.textContent = `The fibers of ${waits.slice(0, 6).join(", ")}${waits.length > 6 ? " and " + (waits.length - 6) + " more" : ""} are made by the program itself: they are here once it has saved the model with the wall as it is now.`; paint(); };
   q(d, "#hgA").onclick = () => { const x = dialog("Default For Added Hinges", `${etHgCss}<div class="etH"><fieldset style="margin:0"><legend>Use Defaults For</legend>${["Steel", "Concrete", "User Defined"].map((k, i) => `<label><input type="radio" name="hdU" value="${k}" ${i ? "" : "checked"}> ${k}</label>`).join("")}</fieldset></div>`,
     [["OK", x => { const u = q(x, "[name=hdU]:checked").value; setTimeout(() => one(null, null, u)); }], ["Cancel"]], {width: 230}); };
   q(d, "#hgC").onclick = () => pick && one(pick, true);
   q(d, "#hgM").onclick = () => pick && edit(pick);
   q(d, "#hgX").onclick = () => { if (!pick) return; out.delete(pick); gone.add(pick); paint(); };
-  const edit = n => one(n, false);
+  // Convert Auto To User Prop: no question asked, the hinge is the user's in the list at once (WH3-2, 2026-12-31). The wall uses it, so
+  // it is not deleted here, and its fibers are looked at in the form that shows them.
+  q(d, "#hgV").onclick = () => { own.add(pick); paint(); };
+  // A wall's fibers are the program's own: shown as it made them, or said to be missing (Ahmed's PC, WALLHINGE of 2026-12-31).
+  const waits = dd.generated_waiting || [], edit = n => { const g = live().find(e => e.name === n && (e.gen || e.made) && e.wall); return g && !out.has(n) ? etHgGenerated(g) : one(n, false); };
   paint();
   // Hinge Property Data: the name, Force Controlled (Brittle) or Deformation Controlled (Ductile), and the type.
   function one(n, copy, use) {
@@ -26354,6 +26381,38 @@ function etHgFibers(name, h, defs) {
     dialog(`Fiber Hinge Properties for Hinge ${name}`, `${etHgCss}<div class="etH"><fieldset><legend>Properties</legend><div class="hpbox" style="background:#fff"><table class="hp" style="width:100%"><tr><th>Item</th><th>Fiber Hinge</th><th>Section</th></tr>${rows.map(([l, a, b]) => `<tr><td class="pt" style="text-align:left;padding:2px 6px">${l}</td><td style="text-align:center">${etHgN(a)}</td><td class="ro" style="text-align:center">${b}</td></tr>`).join("")}</table></div>
       <p style="margin:8px 0 0">Note:&nbsp;&nbsp;&nbsp;&nbsp; Properties are not transformed; no modular ratio is considered.</p></fieldset></div>`, [["Done"]], {width: 370}); };
   paint();
+  return d;
+}
+// Fibers for Generated Wall Hinge W1H1 (Story1 - W1): the fibers ETABS made for a wall with an Auto Fiber P-M3 hinge, to look
+// at only (pictures 6 to 9 of WALLHINGE, ETABS 23.2, Ahmed's PC 2026-12-31): the wall on its side with each fiber in its material's
+// colour or gray, the fibers' table and Show Properties. The Scale Factor draws the thickness 1 to 5 times
+// as large, and the whole wall smaller where it would not fit (WH3-1, pictured at 1 and 5).
+function etHgGenerated(e) {
+  const w = e.wall, fib = e.rows.map(r => ({area: +r.Area, c2: +r.Coord2, mat: r.Material, color: matColorCss(String(r.Color ?? "0"))})), DL = etDU("secLen"), DA = etDU("secArea"), D4 = etDU("secLen4"), r1 = v => String(+(+v).toFixed(1));
+  let at = 0, lit = true;
+  const d = dialog(`Fibers for Generated Wall Hinge ${e.name}  (${w.story} -  ${w.label})`, `${etHgCss}<div class="etH"><canvas id="gfP" width="720" height="176" style="width:100%;height:176px;border:1px solid #999;background:#fff;margin-bottom:8px"></canvas>
+    <div style="display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:12px"><fieldset><legend>Fiber Color</legend><label><input type="radio" name="gfC" value="m" checked> Same as Material Property Color</label><label><input type="radio" name="gfC" value="g"> Make All Fibers Gray</label></fieldset>
+      <fieldset><legend>Graphic Wall Width Factor</legend><div class="rw"><span>Scale Factor</span><select id="gfS" style="width:60px">${opts(["1", "2", "3", "4", "5"], "1")}</select></div></fieldset>
+      <fieldset><legend>Properties</legend><button id="gfPr" style="width:100%">Show Properties...</button></fieldset></div>
+    <fieldset><legend>Fiber Definition Data</legend><div class="hpbox" style="height:320px"><table class="hp" id="gfT" style="width:100%"><tr><th style="width:52px">Fiber</th><th>Area<br>${esc(DA.label)}</th><th>Coord2<br>${esc(DL.label)}</th><th style="width:38%">Material</th><th style="width:54px">Color</th></tr>${fib.map((f, i) => `<tr data-i="${i}"><td class="pt" style="cursor:default">${i + 1}</td><td style="text-align:right;padding:4px">${r1(DA.show(f.area))}</td><td style="text-align:right;padding:4px">${r1(DL.show(f.c2))}</td><td style="padding:4px">${esc(f.mat)}</td><td style="background:${f.color}"></td></tr>`).join("")}</table></div></fieldset>
+    <label><input type="checkbox" id="gfB" checked> Blink Currently Selected Fiber</label></div>`, [["Done"]], {width: 760});
+  const plot = () => {
+    const cv = q(d, "#gfP"), g = cv.getContext("2d"), W = cv.width, H = cv.height, k = +q(d, "#gfS").value, s = Math.min((W - 52) / w.length, 0.74 * H / (w.thickness * k)), t = w.thickness * s * k, l = w.length * s, gray = q(d, "[name=gfC]:checked").value === "g", x = W / 2, y = H / 2;
+    g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.strokeStyle = "#000"; g.strokeRect(x - l / 2, y - t / 2, l, t);
+    fib.forEach((f, i) => { if (i === at && !lit) return; g.fillStyle = gray ? "#808080" : f.color; g.beginPath(); g.arc(x + f.c2 * s, y, 6, 0, 7); g.fill(); });
+    g.strokeStyle = "#ff0000"; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - 62); g.moveTo(x - 5, y - 53); g.lineTo(x, y - 63); g.lineTo(x + 5, y - 53); g.moveTo(x, y); g.lineTo(x + 62, y); g.moveTo(x + 53, y - 5); g.lineTo(x + 63, y); g.lineTo(x + 53, y + 5); g.stroke(); g.lineWidth = 1;
+    g.fillStyle = "#000"; g.font = "bold 15px sans-serif"; g.fillText("3", x - 18, y - 54); g.fillText("2", x + 68, y - 10);
+  };
+  const pick = i => { at = i; d.querySelectorAll("#gfT tr[data-i]").forEach((tr, k) => { tr.cells[0].style.background = k === at ? "#0078d7" : ""; tr.cells[0].style.color = k === at ? "#fff" : ""; }); plot(); };
+  d.querySelectorAll("#gfT tr[data-i]").forEach(tr => tr.onclick = () => pick(+tr.dataset.i));
+  d.querySelectorAll("[name=gfC],#gfS").forEach(b => b.onchange = plot);
+  const tick = setInterval(() => { if (!d.isConnected) return clearInterval(tick); const on = q(d, "#gfB").checked ? !lit : true; if (on !== lit) { lit = on; plot(); } }, 500);
+  // Fiber Hinge Properties for Hinge W1H1: the fibers' area, centroid and second moments beside the wall's own.
+  q(d, "#gfPr").onclick = () => { const A = fib.reduce((s, f) => s + f.area, 0), c = A ? fib.reduce((s, f) => s + f.area * f.c2, 0) / A : 0, I = fib.reduce((s, f) => s + f.area * (f.c2 - c) ** 2, 0), z = Math.abs(c) < 1e-9 * w.length ? 0 : c;
+    const rows = [[`Area,  ${DA.label}`, DA.show(A), DA.show(w.length * w.thickness)], [`Centroid3,  ${DL.label}`, 0, 0], [`Centroid2,  ${DL.label}`, DL.show(z), 0], [`I33,  ${D4.label}`, D4.show(I), D4.show(w.thickness * w.length ** 3 / 12)], [`I22,  ${D4.label}`, 0, D4.show(w.length * w.thickness ** 3 / 12)]];
+    dialog(`Fiber Hinge Properties for Hinge ${e.name}`, `${etHgCss}<div class="etH"><fieldset><legend>Properties</legend><div class="hpbox" style="background:#fff"><table class="hp" style="width:100%"><tr><th>Item</th><th>Fiber Hinge</th><th>Area ${esc(w.name)}</th></tr>${rows.map(([l, a, b]) => `<tr><td style="padding:2px 6px">${esc(l)}</td><td style="text-align:center">${r1(a)}</td><td style="text-align:center">${r1(b)}</td></tr>`).join("")}</table></div>
+      <p style="margin:8px 0 0">Note:&nbsp;&nbsp;&nbsp;&nbsp; Properties are not transformed; no modular ratio is considered.</p></fieldset></div>`, [["Done"]], {width: 370}); };
+  pick(0);
   return d;
 }
 // Force Controlled (Brittle) hinges, as ETABS 23.2 shows them (pictured 2026-12-22, B5-brittle-*): Maximum Allowed Force as a
@@ -44345,13 +44404,13 @@ function safeTemplateLook(f, kind, units) {
 // SAFE's Quick Tendon Layout, from the Flat Slab form's P/T Data ... (no picture of it: its boxes are the ones CSI's public
 // SAFE help names, Ahmed 2026-12-23; not checked against a picture). The strand, stresses and losses are a new model's
 // own: 0.5 in 270 ksi strand, 216 ksi at the jack, 27 ksi stressing and 13.5 ksi long term losses.
-const safePtDefaults = units => { const us = units === "us"; return {pt_a_layout: "Banded", pt_a_spacing: us ? 4 : 1.2, pt_a_band: us ? 4 : 1.2, pt_b_layout: "Distributed", pt_b_spacing: us ? 4 : 1.2, pt_b_band: us ? 4 : 1.2, pt_property: "Tendon1", pt_profile: "Reverse Parabola", pt_min_precompression: us ? 125 : 0.85, pt_max_precompression: us ? 300 : 2, pt_balance: 0.8, pt_cgs_top: us ? 1 : 25, pt_cgs_bottom: us ? 1 : 25}; };
+const safePtDefaults = units => { const us = units === "us"; return {pt_a_layout: "Banded", pt_a_spacing: us ? 3 : 0.9144, pt_a_band: us ? 5 : 1.524, pt_b_layout: "Distributed", pt_b_spacing: us ? 3 : 0.9144, pt_b_band: us ? 5 : 1.524, pt_property: "Tendon1", pt_profile: "Parabola", pt_min_precompression: us ? 125 : 0.86, pt_max_precompression: us ? 275 : 1.9, pt_balance: 0.8, pt_cgs_top: us ? 1 : 25, pt_cgs_bottom: us ? 1 : 25}; };
 function safeQuickTendons(f, units) {
   const v = f.safePt, us = units === "us", u = nmU[units] || nmU.si, P = us ? "lb/in²" : "N/mm²", sL = us ? "in" : "mm";
   const num = (k, l) => `<input data-k="${k}" type="number" step="any" value="${esc(String(v[k]))}"><span class="nmu">${l}</span>`, pick = (k, list) => `<select data-k="${k}">${opts(list, v[k])}</select><span></span>`;
   const layer = (p, t) => `<fieldset><legend>${t}</legend><div class="nmf"><span>Layout Type</span>${pick(p + "layout", ["None", "Distributed", "Banded"])}<span>Tendon Spacing</span>${num(p + "spacing", u.L)}<span>Band Width</span>${num(p + "band", u.L)}</div></fieldset>`;
   const d = dialog("Quick Tendon Layout", `<div class="nmcols"><div>${layer("pt_a_", "Layer A (Along X)")}</div><div>${layer("pt_b_", "Layer B (Along Y)")}</div></div>
-    <fieldset><legend>Tendon Parameters</legend><div class="nmf" style="grid-template-columns:1fr 140px 44px"><span>Tendon Property</span>${pick("pt_property", ["Tendon1"])}<span>Vertical Profile</span>${pick("pt_profile", ["Reverse Parabola", "Parabola"])}<span>Minimum Precompression Level</span>${num("pt_min_precompression", P)}<span>Maximum Precompression Level</span>${num("pt_max_precompression", P)}
+    <fieldset><legend>Tendon Parameters</legend><div class="nmf" style="grid-template-columns:1fr 140px 44px"><span>Tendon Property</span>${pick("pt_property", ["Tendon1"])}<span>Vertical Profile</span>${pick("pt_profile", ["Parabola", "Reverse Parabola"])}<span>Minimum Precompression Level</span>${num("pt_min_precompression", P)}<span>Maximum Precompression Level</span>${num("pt_max_precompression", P)}
       <span>Self Load Balancing Ratio</span>${num("pt_balance", "")}<span>CGS of Tendon from Top of Slab</span>${num("pt_cgs_top", sL)}<span>CGS of Tendon from Bottom of Slab</span>${num("pt_cgs_bottom", sL)}</div>
       <label class="dis"><input type="checkbox" disabled> Add Partial Tendons if Needed</label></fieldset>`,
     [["OK", d => { const o = {}; for (const x of d.querySelectorAll("[data-k]")) { if (x.tagName === "SELECT") { o[x.dataset.k] = x.value; continue; } const n = parseFloat(x.value); if (!(n >= 0)) { formError(d, "Give a number, 0 or more, in every box."); return false; } o[x.dataset.k] = n; } f.safePt = o; }], ["Cancel"]], {width: 640});

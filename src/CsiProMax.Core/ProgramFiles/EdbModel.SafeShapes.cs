@@ -52,6 +52,27 @@ public static partial class EdbModel
             return properties.Count + left.Count == 0 ? null : new(properties, left, units.Force, units.Length);
         }
 
+        /// <summary>The fiber hinges ETABS made for walls, each with its wall; null with none.</summary>
+        internal List<GeneratedHinge>? GeneratedHinges(StructuralModel m)
+        {
+            if (SafeFile) return null;
+            var made = new List<GeneratedHinge>();
+            foreach (var h in (s6.Items?.ElementAtOrDefault(11)?.Items ?? []).Where(EdbEdits.MadeForObject))
+            {
+                // The wall by its place among the areas; a frame's generated hinge has its frame's. The Length the file keeps
+                // with the fibers is the hinge's own, up the wall (3000 for walls of 1000 to 8000, WH2.EDB), so the wall's comes from its joints.
+                if (h.Items![2].Number != 12 || h.Field("FiberHinge")?.Field("Fibers")?.Items is not { Count: > 0 } fibers) continue;
+                if (shells4.ElementAtOrDefault((int)h.Items[19].Number - 1) is not { } wall || !EdbEdits.HasWallHinges(wall)) continue;
+                // Its name begins with its wall's label (W1H1): another wall's fibers are never shown for this one.
+                if (h.Field("Name")?.Text?.StartsWith(AreaName(wall) + "H", StringComparison.Ordinal) != true) continue;
+                var (area, story) = (AreaName(wall), Story(wall.Field("Story")!.Number));
+                if (m.AreaAssigns.Find(a => a.Label == area && a.Story == story)?.Section is not { } section || m.ShellSections.Find(s => s.Name == section)?.Thickness is not { } thickness || CsiProMax.Model.GeneratedHinges.Length(m, area) is not { } length) continue;
+                made.Add(new(h.Field("Name")!.Text!, area, wall.Field("Name")?.Text ?? "", story, section, length, thickness, [.. fibers.Select(f =>
+                    new GeneratedFiber(f.Field("Area")!.Double, f.Field("Coord2")!.Double, Material(f.Field("Material")!.Number), Records(s2, 0).ElementAtOrDefault((int)f.Field("Material")!.Number - 1)?.Field("Color")?.Number ?? 0))]) { User = !EdbEdits.GeneratedHinge(h) });
+            }
+            return made.Count > 0 ? made : null;
+        }
+
         /// <summary>What ETABS's text says of the file's definitions and the Engine's model does not: for an exported .e2k only (FileWordsText, 2026-12-31).</summary>
         internal void PutDefinitionWords(StructuralModel m)
         {

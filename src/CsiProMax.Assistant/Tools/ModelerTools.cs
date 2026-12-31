@@ -292,8 +292,8 @@ public static class ModelerTools
         }
         if (kind == "flat_slab" && B("add_pt", false))
         {
-            QuickTendonLayer Layer(string p, string d) => new(S(p + "layout", d), N(p + "spacing", 1.2), N(p + "band", 1.2));
-            t.Tendons = new(Layer("pt_a_", "Banded"), Layer("pt_b_", "Distributed"), S("pt_profile", "Reverse Parabola"), N("pt_min_precompression", 861.845), N("pt_max_precompression", 2068.43), N("pt_balance", 0.8),
+            QuickTendonLayer Layer(string p, string d) => new(S(p + "layout", d), N(p + "spacing", 0.9144), N(p + "band", 1.524));
+            t.Tendons = new(Layer("pt_a_", "Banded"), Layer("pt_b_", "Distributed"), S("pt_profile", "Parabola"), N("pt_min_precompression", 860), N("pt_max_precompression", 1900), N("pt_balance", 0.8),
                 N("pt_strand_area", 0.000098709), N("pt_jack_stress", 1489269), N("pt_stressing_loss", 186159), N("pt_long_term_loss", 93079), N("pt_cgs_top", 0.0254), N("pt_cgs_bottom", 0.0254));
         }
         return t;

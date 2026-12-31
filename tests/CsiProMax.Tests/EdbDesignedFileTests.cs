@@ -38,12 +38,17 @@ static class EdbDesignedFileTests
                 var line = File.ReadLines(Path.Combine(SourceText.Root(), "src/CsiProMax.Core/Seeds/records-etabs.txt")).First(l => l.StartsWith("CompositeOverwrite@26 frame ", StringComparison.Ordinal));
                 return layouts.ReadRecord(Convert.FromHexString(line.Split(' ')[^1].Trim()), 2305);
             }
-            foreach (var envelopes in new[] { false, true })
+            // the third way: the Run's own design, where the byte two before says it (DE8-16 of 2026-12-31, a joist and 13 beams)
+            foreach (var (envelopes, results) in new[] { (false, false), (true, false), (true, true) })
             {
                 var model = ProgramModel.Open(file);
                 var composite = model.Section(8).Field("Composite")!;
                 composite.Field("Overwrites")!.Items = [Seed(), Seed(), Seed()];
-                (composite.Field("HasOverwrites")!.Number, composite.Field("HasEnvelopes")!.Number) = (1, envelopes ? 1 : 0);
+                (composite.Field("HasOverwrites")!.Number, composite.Field("HasEnvelopes")!.Number) = (1, envelopes && !results ? 1 : 0);
+                composite.Field("Results")!.Number = results ? 1 : 0;
+                var joists = model.Section(8).Field("SteelJoist")!;
+                joists.Field("Results")!.Number = results ? 1 : 0;
+                if (results) joists.Items!.Add(new Value { Kind = RecordLayouts.Kind.List, Items = [] });
                 if (envelopes) composite.Field("Envelopes")!.Items = [new Value { Kind = RecordLayouts.Kind.List, Items = [] }];
                 var joist = model.Section(2).All("FrameSection").First();
                 joist.Field("JoistSpans")!.Items = [.. new double[] { 0.19, 3048, 6096 }.Select(Number)];
@@ -55,6 +60,24 @@ static class EdbDesignedFileTests
                 Check(envelopes == back.Field("Envelopes")!.Items is not null, "the envelopes are read only when the byte before the overwrites says so");
                 Check(again.Section(2).All("FrameSection").First().Field("JoistSpans")!.Items is { Count: 3 } spans && spans[1].Double == 3048, "the joist's spans");
             }
+        });
+
+        // DIA of 2026-12-31: a wall with Assign > Shell Loads > Wind Pressure Coefficient could not be opened.
+        if (File.Exists(small)) yield return ("edb records: an area's wind pressure coefficient is read, shown as ETABS's line and kept through a save", () =>
+        {
+            var records = ProgramModel.Open(small);
+            var area = records.Section(4).All("Shell").First();
+            // ETABS 23.2's own record: Cp 0.8, windward, with what the wind gives each of the four corners.
+            const string own = "01155368656C6C57696E6450726573737572654C6F616401000000010000000000000000070000009A9999999999E93F010000000001040000001613818D78D8473F1613818D78D8473F10587E6730154A3F10587E6730154A3F2438396262356236382D353830662D343963392D393531352D656261343165306165663730";
+            var load = RecordLayouts.Shipped("ETABS").ReadRecord(Convert.FromHexString(own), 2305);
+            (load.Field("Shell")!.Number, load.Field("LoadPattern")!.Number) = (1, 1);
+            area.Field("WindPressures")!.Items = [load];
+            var pattern = records.Section(6).All("LoadPattern").First().Items![0].Text;
+            var again = ProgramFile.Read(records.Write());
+            var line = EdbModel.E2k(again).Split('\n').Single(l => l.Contains("WINDPRESS", StringComparison.Ordinal));
+            Check(line.Contains("TYPE  \"WINDPRESS\"  WINDWARD  \"YES\"  LC  \"" + pattern + "\"  CP  0.8", StringComparison.Ordinal), line);
+            var kept = ProgramModel.Open(again).Section(4).All("Shell").First().Field("WindPressures")!.Items!.Single();
+            Check(kept.Field("Cp")!.Double == 0.8 && kept.Field("Windward")!.Number == 1, "kept through a save");
         });
 
         var saved = Environment.GetEnvironmentVariable("CPM_BIG_TEST") is { Length: > 0 } folder

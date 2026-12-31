@@ -56,10 +56,11 @@ public static class Drawing
             model["tendons"] = new JsonArray(tendons.Take(MostSupports).Select(t => (JsonNode)new JsonArray(t.Name, t.Story,
                 new JsonArray(t.Item3.Select(p => (JsonNode)new JsonArray(R(p[0]), R(p[1]), R(p[2]))).ToArray()),
                 new JsonArray((t.Plan ?? []).Select(p => (JsonNode)new JsonArray(R(p[0]), R(p[1]))).ToArray()))).ToArray()); // the points it was drawn by, for Reshape
-        // SAP2000's cables, tendons, solids and links of a model opened from a .s2k (kept as its tables): [kind, name, [[x, y, z], ...]].
+        // SAP2000's cables, tendons, solids and links of a model opened from a .s2k (kept as its tables): [kind, name, [[x, y, z], ...], [its groups]].
         var others = Try(() => e is OfflineEtabs oo ? CsiProMax.Model.SapOtherObjects.List(oo.Model) : null);
+        var held = others is { Count: > 0 } && e is OfflineEtabs og ? CsiProMax.Model.GroupDefs.Groups(og.Model).SelectMany(g => g.Members.Select(x => (x.Type, x.Label, g.Name))).ToLookup(x => (x.Type, x.Label), x => x.Name) : null;
         if (others is { Count: > 0 })
-            model["sap_objects"] = new JsonArray(others.Select(x => (JsonNode)new JsonArray(x.Kind, x.Name, new JsonArray(x.Points.Select(p => (JsonNode)new JsonArray(R(p[0]), R(p[1]), R(p[2]))).ToArray()))).ToArray());
+            model["sap_objects"] = new JsonArray(others.Select(x => (JsonNode)new JsonArray(x.Kind, x.Name, new JsonArray(x.Points.Select(p => (JsonNode)new JsonArray(R(p[0]), R(p[1]), R(p[2]))).ToArray()), new JsonArray((held?[(x.Kind.ToUpperInvariant(), x.Name)] ?? []).Select(g => (JsonNode)g).ToArray()))).ToArray());
         var strips = Try(() => e is OfflineEtabs o ? o.Model is var mm ? CsiProMax.Model.SlabDefs.Strips(mm).Select(s => (s.Name, s.Layer, s.WidthLeft, s.WidthRight, Z: StripZ(mm, s.Story), s.Plan, s.AtEndLeft, s.AtEndRight)).ToList() : null : null);
         if (strips is { Count: > 0 })
             model["strips"] = new JsonArray(strips.Select(s => (JsonNode)new JsonArray(s.Name, s.Layer, R(s.WidthLeft), R(s.WidthRight),

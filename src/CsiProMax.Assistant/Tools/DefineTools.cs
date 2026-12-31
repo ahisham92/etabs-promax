@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
+using CsiProMax.E2k;
 using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 
@@ -169,6 +170,13 @@ public static class DefineTools
     {
         var link = Offline(e);
         var table = a.Need("table");
+        // Convert Auto To User Prop, on a hinge ETABS made for a wall (its .EDB before and after, WALLHINGE of 2026-12-31).
+        if (table == GeneratedHinge.Table)
+        {
+            var hinge = a.Need("name").Trim();
+            return Core(() => link.Edit(m => GeneratedHinges.Convert(m, hinge) ? (JsonNode)new JsonObject { ["table"] = table, ["name"] = hinge, ["user"] = true }
+                : throw new ToolInputException($"The model has no hinge {hinge} the program made for a wall as it is now.")));
+        }
         // What SAFE's forms set that no save of SAFE shows a place for (Ahmed 2026-12-23): kept by the Engine, said at each save.
         if (SafeKept.Full(table) is { } kept)
         {
@@ -260,6 +268,17 @@ public static class DefineTools
                 ["fields"] = new JsonArray(DefineTables.FieldsFor(m.Target, name).Select(f => (JsonNode)new JsonArray(f.Key, f.Label)).ToArray()),
                 ["rows"] = new JsonArray((m.DefinitionTables?.GetValueOrDefault(name) ?? []).Select(x => (JsonNode)Obj(x)).ToArray()),
             };
+        // The hinges ETABS made for walls, as its file has them (Show Generated Props), and the walls it has made none for yet.
+        if (GeneratedHinges.Current(m) is { Count: > 0 } made)
+            tables[GeneratedHinge.Table] = new JsonObject
+            {
+                ["rows"] = new JsonArray(made.SelectMany(h => h.Fibers.Select((f, i) => (JsonNode)new JsonObject
+                {
+                    ["Name"] = h.Name, ["AssignHinge"] = h.User ? "N.A." : "Auto", ["FiberNum"] = $"{i + 1}", ["Area"] = E2kText.Number(f.Area), ["Coord2"] = E2kText.Number(f.Coord2), ["Material"] = f.Material, ["SSCurve"] = "", ["Color"] = E2kText.Number(f.Color),
+                })).ToArray()),
+                ["walls"] = new JsonObject(made.Select(h => KeyValuePair.Create(h.Name, (JsonNode?)new JsonObject { ["label"] = h.Area, ["name"] = h.AreaName, ["story"] = h.Story, ["length"] = h.Length, ["thickness"] = h.Thickness, ["user"] = h.User }))),
+            };
+        var waiting = GeneratedHinges.Waiting(m);
         // SAFE's staged construction cases, from the cases themselves: its model keeps no rows of them (StagedCases.cs).
         var staged = m.Target != ProgramOptions.Safe ? null : new JsonObject
         {
@@ -305,6 +324,7 @@ public static class DefineTools
             ["rebar_sizes"] = new JsonArray(DefineTables.RebarSizes(m).Select(x => (JsonNode)new JsonObject { ["name"] = x.Name, ["area"] = x.Area, ["diameter"] = x.Diameter }).ToArray()),
             ["section_rebar"] = sections,
             ["tables"] = tables,
+            ["generated_waiting"] = waiting.Count > 0 ? new JsonArray(waiting.Select(w => (JsonNode)w).ToArray()) : null,
             // SAP2000's load tables' fields (its load forms lay them out), the key first.
             ["sap_load_fields"] = m.Target == ProgramOptions.Sap2000 ? new JsonObject(SapLoadTables.Fields.Select(f => KeyValuePair.Create(f.Key, (JsonNode?)new JsonArray(f.Value.Select(x => (JsonNode)x).ToArray())))) : null,
         };

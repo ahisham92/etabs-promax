@@ -205,7 +205,7 @@ public sealed class SolvedFrames
                         a = oi; b = 1 - oj;
                     }
                     var q = load.Values[0] * s.WeightPerLength * z;
-                    (pieces ??= []).Add(new(a, b, 1, 1, r[2] * q, r[5] * q, r[8] * q, 0));
+                    (pieces ??= []).Add(new(a, b, 1, 1, r[load.Axis] * q, r[3 + load.Axis] * q, r[6 + load.Axis] * q, 0));
                     break;
                 default:
                     double f1 = 0, f2 = 0, f3 = 0, m1 = 0;

@@ -640,6 +640,9 @@ public static class SapOtherObjects
             if (list.Count == 0) m.Kept!.Remove(KeptKey(table));
         }
         if (m.Kept?.GetValueOrDefault(KeptKey(Connectivity(kind))) is { Count: 0 }) m.Kept.Remove(KeptKey(Connectivity(kind)));
+        // Its groups no longer hold it, as with a frame.
+        foreach (var raw in m.Passthrough.Where(r => r.Heading == GroupDefs.Heading))
+            raw.Lines.RemoveAll(l => GroupDefs.IsOther(l) && E2k.E2kText.Tokenize(l) is var t && t[2] == key.ToUpperInvariant() && names.Contains(E2k.E2kText.Unquote(t[3])));
         return gone;
     }
 

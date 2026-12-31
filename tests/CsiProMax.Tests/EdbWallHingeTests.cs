@@ -1,3 +1,4 @@
+using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 
 /// <summary>
@@ -36,6 +37,66 @@ static class EdbWallHingeTests
         {
             Refused(() => new EdbEdits(ProgramModel.Open(File1)).DeleteArea("1"), "has hinges");
             Refused(() => new EdbEdits(ProgramModel.Open(File1)).DeleteMaterial("A416Gr270"), "A416Gr270");
+        });
+        yield return ("edb wall hinges: the fibers ETABS made are its table's 36 rows, and go when their wall changes", () =>
+        {
+            var m = EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(File1)));
+            m = ModelFile.FromJson(ModelFile.ToJson(m)); // as an undo step keeps it
+            var made = GeneratedHinges.Current(m);
+            var theirs = File.ReadAllLines(Path.Combine(Path.GetDirectoryName(File1)!, "WH-fibers-mm.txt")).Skip(2).Where(l => l.Contains('|')).Select(l => l.Split('|')).ToList();
+            var ours = made.SelectMany(h => h.Fibers.Select((f, i) => (h.Name, N: i + 1, F: f))).ToList();
+            Check(ours.Count == 36 && theirs.Count == 36, $"{ours.Count} fibers, {theirs.Count} rows");
+            double D(string t) => double.Parse(t, System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var (o, t) in ours.Zip(theirs))
+                Check(o.Name == t[0] && $"{o.N}" == t[2] && Math.Abs(o.F.Area - D(t[3])) < 0.06 && Math.Abs(o.F.Coord2 - D(t[4])) < 0.06 && o.F.Material == t[5], $"{o} is not {string.Join("|", t)}");
+            Check(made[0] is { Area: "W1", AreaName: "1", Story: "Story1", Length: 3000, Thickness: 250 } && made[0].Fibers[^1].Color == 255, made[0].ToString());
+            Check(GeneratedHinges.Waiting(m).Count == 0, "a wall waits");
+            foreach (var p in m.Areas.Find(a => a.Label == "W1")!.PointNames.Distinct().Take(1)) m.Point(p)!.X -= 500;
+            Check(GeneratedHinges.Current(m).Single().Name == "W2H1" && GeneratedHinges.Waiting(m).SequenceEqual(["W1 at Story1"]), "a longer wall kept its fibers");
+        });
+        yield return ("edb wall hinges: the form of a wall's fibers is in the page, and a wall without them is said to wait", () =>
+        {
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            foreach (var t in new[] { "Fibers for Generated Wall Hinge ${e.name}", "Fiber Hinge Properties for Hinge ${e.name}", "Blink Currently Selected Fiber", "dd.generated_waiting", "All Hinge Props", "Convert Auto To User Prop" })
+                Check(page.Contains(t), "missing: " + t);
+        });
+        yield return ("edb wall hinges: eight walls of other lengths, thicknesses, meshes and bars have ETABS's 142 fibers", () =>
+        {
+            var folder = Path.GetDirectoryName(File1)!;
+            var ours = GeneratedHinges.Current(EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(Path.Combine(folder, "WH2.EDB"))))).SelectMany(h => h.Fibers.Select((f, i) => (h.Name, N: i + 1, F: f))).ToList();
+            var theirs = File.ReadAllLines(Path.Combine(folder, "WH2-fibers-mm.txt")).Select(l => l.Split('|')).Where(l => l.Length > 5 && l[0].StartsWith('W') && l[0].EndsWith("H1")).ToList();
+            Check(ours.Count == 142 && theirs.Count == 142, $"{ours.Count} fibers, {theirs.Count} rows");
+            double D(string t) => double.Parse(t, System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var t in theirs)
+                Check(ours.Exists(o => o.Name == t[0] && $"{o.N}" == t[2] && Math.Abs(o.F.Area - D(t[3])) < 0.06 && Math.Abs(o.F.Coord2 - D(t[4])) < 0.06 && o.F.Material == t[5]), string.Join("|", t));
+        });
+        yield return ("edb wall hinges: one made the user's in ETABS (Convert Auto To User Prop) is the user's in the Engine, in ETABS's words in the .e2k", () =>
+        {
+            var file = Path.Combine(Path.GetDirectoryName(File1)!, "WH3.EDB");
+            var m = EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(file)));
+            Check(GeneratedHinges.Current(m).Single(h => !h.User).Name == "W2H1", "W1H1 is still one ETABS made");
+            Check(m.HingesOfFile!.Properties.Single() is { Lines: { Count: > 0 } }, "W1H1 has no words");
+            string Line(string l) => string.Join(' ', l.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(t => double.TryParse(t, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : t));
+            List<string> Hinges(IEnumerable<string> lines) => lines.Select(l => Line(l.Replace("\" \"", "\"\""))).Where(l => l.StartsWith("HINGE \"")).ToList();
+            var (ours, theirs) = (Hinges(CsiProMax.E2k.E2kWriter.Write(m, null, []).Split('\n').Select(l => l.TrimEnd('\r'))), Hinges(File.ReadAllLines(Path.ChangeExtension(file, ".e2k"))));
+            Check(theirs.Count == 18 && ours.SequenceEqual(theirs), $"{ours.Count} lines of 18; {ours.Except(theirs).FirstOrDefault()} | {theirs.Except(ours).FirstOrDefault()}");
+        });
+        yield return ("edb wall hinges: Convert Auto To User Prop is saved as ETABS saves it", () =>
+        {
+            var m = EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(File1)));
+            Check(!GeneratedHinges.Convert(m, "W9H1") && GeneratedHinges.Convert(m, "W1H1") && !GeneratedHinges.Convert(m, "W1H1"), "converted what cannot be, or not what can");
+            var output = Path.Combine(Path.GetTempPath(), "cpm-wall-hinge-" + Guid.NewGuid().ToString("N") + ".EDB");
+            try
+            {
+                var r = EdbSave.Save(File1, ModelFile.FromJson(ModelFile.ToJson(m)), output);
+                Check(r.Written && r.Refused.Count == 0, string.Join("; ", r.Refused));
+                List<string> Hinges(string file) { var p = ProgramModel.Open(file); return [.. ProgramFileDiff.Dump(p, 4, null).Where(l => l.Contains("/Hinge/")), .. ProgramFileDiff.Dump(p, 6, null).Where(l => l.StartsWith("/11/"))]; }
+                var (was, ours, theirs) = (Hinges(File1), Hinges(output), Hinges(Path.Combine(Path.GetDirectoryName(File1)!, "WH3.EDB")));
+                Check(ours.SequenceEqual(theirs), "not ETABS's own save: " + ours.Except(theirs).FirstOrDefault());
+                Check(was.Zip(ours).Count(x => x.First != x.Second) == 2, "more than the two values changed");
+                Check(GeneratedHinges.Current(EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(output)))).Single(h => h.User).Name == "W1H1", "read back as ETABS's own");
+            }
+            finally { File.Delete(output); }
         });
     }
 }
