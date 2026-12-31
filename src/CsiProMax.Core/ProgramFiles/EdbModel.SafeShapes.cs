@@ -57,7 +57,7 @@ public static partial class EdbModel
         {
             if (SafeFile) return null;
             var made = new List<GeneratedHinge>();
-            foreach (var h in (s6.Items?.ElementAtOrDefault(11)?.Items ?? []).Where(EdbEdits.GeneratedHinge))
+            foreach (var h in (s6.Items?.ElementAtOrDefault(11)?.Items ?? []).Where(EdbEdits.MadeForObject))
             {
                 // The wall by its place among the areas; a frame's generated hinge has its frame's. The Length the file keeps
                 // with the fibers is the hinge's own, up the wall (3000 for walls of 1000 to 8000, WH2.EDB), so the wall's comes from its joints.
@@ -68,7 +68,7 @@ public static partial class EdbModel
                 var (area, story) = (AreaName(wall), Story(wall.Field("Story")!.Number));
                 if (m.AreaAssigns.Find(a => a.Label == area && a.Story == story)?.Section is not { } section || m.ShellSections.Find(s => s.Name == section)?.Thickness is not { } thickness || CsiProMax.Model.GeneratedHinges.Length(m, area) is not { } length) continue;
                 made.Add(new(h.Field("Name")!.Text!, area, wall.Field("Name")?.Text ?? "", story, section, length, thickness, [.. fibers.Select(f =>
-                    new GeneratedFiber(f.Field("Area")!.Double, f.Field("Coord2")!.Double, Material(f.Field("Material")!.Number), Records(s2, 0).ElementAtOrDefault((int)f.Field("Material")!.Number - 1)?.Field("Color")?.Number ?? 0))]));
+                    new GeneratedFiber(f.Field("Area")!.Double, f.Field("Coord2")!.Double, Material(f.Field("Material")!.Number), Records(s2, 0).ElementAtOrDefault((int)f.Field("Material")!.Number - 1)?.Field("Color")?.Number ?? 0))]) { User = !EdbEdits.GeneratedHinge(h) });
             }
             return made.Count > 0 ? made : null;
         }

@@ -91,6 +91,27 @@ public static partial class EdbSave
         return FiberHingeNames(target).Where(n => !had.Contains(n) || HingeChanged(before, target, FiberHingeTables.Keys, n)).Distinct().Where(n => FiberHingeFromRows(target, n, out _) is not null).ToHashSet(StringComparer.Ordinal);
     }
 
+    /// <summary>The hinges ETABS made for walls that the file still has as its own, of those the Engine's model has as the user's.</summary>
+    static void TakeMadeHinges(StructuralModel before, StructuralModel target, ProgramModel own)
+    {
+        if (target.GeneratedHinges?.Exists(h => h.User) != true) return;
+        var made = (own.Section(6).Items?.ElementAtOrDefault(11)?.Items ?? []).Where(EdbEdits.GeneratedHinge).Select(h => h.Field("Name")!.Text).ToHashSet();
+        before.GeneratedHinges = [.. target.GeneratedHinges.Where(h => h.User && made.Contains(h.Name)).Select(h => h with { User = false })];
+    }
+
+    /// <summary>Convert Auto To User Prop (GeneratedHinges.Convert): each hinge that is the user's now and ETABS's own in the file.</summary>
+    static IEnumerable<string> MadeUsers(StructuralModel was, StructuralModel now) =>
+        (was.GeneratedHinges ?? []).Where(h => !h.User && now.GeneratedHinges?.Exists(x => x.User && x.Name == h.Name) == true).Select(h => h.Name);
+
+    static void UserHingePlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
+    {
+        foreach (var name in MadeUsers(was, now)) Do($"make hinge {name} the user's", e => e.ConvertHingeToUser(name));
+    }
+
+    static IEnumerable<string> UserHingeDifferences(StructuralModel before, StructuralModel target, Lazy<ProgramModel> opened) =>
+        MadeUsers(before, target).Where(n => !(opened.Value.Section(6).Items![11].Items!.Find(h => h.Field("Name")?.Text == n) is { } h && !EdbEdits.GeneratedHinge(h)))
+            .Select(n => $"hinge {n} is not the user's in the file");
+
     static void FiberHingePlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
     {
         foreach (var name in RowFiberHinges(was, now).Order(StringComparer.Ordinal))

@@ -165,7 +165,7 @@ public static partial class EdbSave
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) TakeSafeCodeFactors(before, ProgramModel.Open(file));
         if (HoldsGauges(file)) TakeGauges(before, ProgramModel.Open(file));
         if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) NameByMaterial(target); // ETABS itself
-        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal) && ProgramModel.Open(file) is var own) { TakeJoistCode(before, own); TakeTargets(before, own); TakeAllGroup(before, own); } // ETABS itself
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal) && ProgramModel.Open(file) is var own) { TakeJoistCode(before, own); TakeTargets(before, own); TakeAllGroup(before, own); TakeMadeHinges(before, target, own); } // ETABS itself
         if (HoldsCodeFunctions(before)) EtabsFunctionRecords.IntoModel(before, ProgramModel.Open(file));
         if (HoldsPanels(file)) TakePanels(before, ProgramModel.Open(file));
         if (source.Length > 0) DesignKept.Read(before, source, placelessOnly: true); // the file has them already: no change, and nothing to say again
@@ -766,6 +766,7 @@ public static partial class EdbSave
         differ.AddRange(ForceControlledRowDifferences(target, RowForceControlled(before, target), writtenHinges));
         differ.AddRange(InteractingRowDifferences(target, RowInteractingHinges(before, target), writtenHinges));
         differ.AddRange(FiberHingeRowDifferences(target, RowFiberHinges(before, target), writtenHinges));
+        differ.AddRange(UserHingeDifferences(before, target, writtenHinges));
         differ.AddRange(DesignPrefRowDifferences(before, target, bytes));
         differ.AddRange(AcceptanceDifferences(before, target, bytes));
         differ = PanelEdgeDifferences(before, planned, names, bytes, differ);
@@ -3522,6 +3523,7 @@ public static partial class EdbSave
         ForceControlledPlan(was, now, Do);
         InteractingHingePlan(was, now, Do);
         FiberHingePlan(was, now, Do);
+        UserHingePlan(was, now, Do);
         DesignPrefPlan(was, now, Do);
         AcceptancePlan(was, now, Do);
         TargetPlan(was, now, Do);
@@ -3640,6 +3642,7 @@ public static partial class EdbSave
         // Which program the model is for, which the text does not say: a SAFE floor put back after Auto Relabel had its
         // temperature gradient refused as ETABS's own (F32 of Ahmed's Model-A 061520, 2026-12-23).
         copy.Target = from.Target;
+        copy.GeneratedHinges = from.GeneratedHinges;
         // SAFE's display colours and cracking options are rows too, and name no story or label: without them a save that renamed
         // a story wrote SAFE's default colours over the file's own (2026-12-23).
         foreach (var table in (string[])[ DisplayColourTable, SafeTables.Prefix + DisplayColourTable, CrackingTable, .. RunTables(from) ])

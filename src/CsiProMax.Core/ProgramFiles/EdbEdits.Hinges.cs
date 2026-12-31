@@ -156,7 +156,26 @@ public sealed partial class EdbEdits
     /// <summary>True for a hinge property ETABS made for an object it was assigned to (W1H1), not one the user defined: field 18
     /// begins with 2 on it and with 0 on a user's. Field 19 is the object's place, and stays when Convert Auto To User Prop makes
     /// the hinge the user's (WH.EDB beside WH3.EDB, WALLHINGE of 2026-12-31).</summary>
-    internal static bool GeneratedHinge(Value property) => property.Format == 3 && property.Items is { Count: > 19 } f && f[19].Number > 0 && f[18].Bytes is { Length: 8 } own && BitConverter.ToInt32(own) != 0;
+    internal static bool GeneratedHinge(Value property) => MadeForObject(property) && property.Items![18].Bytes is { Length: 8 } own && BitConverter.ToInt32(own) != 0;
+
+    /// <summary>True for a hinge property ETABS made for an object, also one that is the user's since.</summary>
+    internal static bool MadeForObject(Value property) => property.Format == 3 && property.Items is { Count: > 19 } f && f[19].Number > 0;
+
+    /// <summary>Convert Auto To User Prop on a hinge ETABS made for a wall, as ETABS 23.2 saves it (WH.EDB beside WH3.EDB, 2026-12-31):
+    /// the property's field 18 begins with 0 instead of 2, and the wall's hinge names the property by its place instead of -1
+    /// (automatic). Nothing else of the two changes. The wall's hinge holds that place beside it already, and is found by it.</summary>
+    public void ConvertHingeToUser(string name)
+    {
+        var list = ItemsAt(LoadsSection, HingePropertyList).ToList();
+        var at = list.FindIndex(h => h.Field("Name")?.Text == name);
+        if (at < 0 || !GeneratedHinge(list[at]) || list[at].Items![HingeKindA].Number != 12) throw Refused($"making {name} the user's, which is not a fiber hinge the program made for a wall");
+        var uses = ItemsAt(ObjectsSection, ShellList).Where(HasWallHinges).SelectMany(s => s.Field("Hinge")!.Field("Hinges")!.Items!)
+            .Where(h => h.Items![0].Bytes is { Length: 8 } b && BitConverter.ToInt32(b, 4) == at + 1).ToList();
+        if (uses.Count != 1 || BitConverter.ToInt32(uses[0].Items![0].Bytes!) != -1) throw Refused($"making {name} the user's: its wall's hinge is not kept as in the save that shows it");
+        uses[0].Items![0].Bytes = [.. BitConverter.GetBytes(at + 1), .. uses[0].Items![0].Bytes![4..]];
+        list[at].Items![18].Bytes = [0, 0, 0, 0, .. list[at].Items![18].Bytes![4..]];
+        Changed();
+    }
 
     // Frame@17's hinge record; FrameHingeAssign.23.05@2's count of hinges; FrameSection@19's material (1-based).
     internal const int FHinge = 144, HingeCount = 2, MaterialOfSection = 6;
