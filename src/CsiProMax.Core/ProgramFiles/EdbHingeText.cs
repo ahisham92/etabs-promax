@@ -222,8 +222,9 @@ public static class EdbHingeText
         w.Say("DOF", dof).Say("FROMSECTION", section ? "Yes" : "No").Num(n[11].Number == 0 ? "HINGELENGTH" : "HINGERELLENGTH", n[10].Double);
         foreach (var fiber in section ? [] : own.Field("Fibers")!.Items ?? [])
         {
-            // A stress-strain curve of its own is a number after the coordinates; ETABS has kept none so far.
-            if (fiber.Items![5].Number != 0 || material(fiber.Field("Material")!.Number) is not { } its) throw new NoWord();
+            // The number after the coordinates counts the parts that follow: none on a fiber typed in, one on one ETABS made (WH3, 2026-12-31),
+            // and its text says the same of both.
+            if (fiber.Items![5].Number != (fiber.Field("Stresses")?.Items?.Count ?? 0) || material(fiber.Field("Material")!.Number) is not { } its) throw new NoWord();
             w.Start().Bare("FIBERDATA").Num("AREA", fiber.Field("Area")!.Double);
             if (type == 11) w.Num("COORD3", fiber.Field("Coord3")!.Double);
             w.Num("COORD2", fiber.Field("Coord2")!.Double).Say("MATERIAL", its).Say("SSCURVE", " ");
