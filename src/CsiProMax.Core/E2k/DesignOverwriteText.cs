@@ -45,7 +45,6 @@ public static class DesignOverwriteText
         (EdbEdits.PierOverwriteTable, "pier", "PIER DESIGN OVERWRITES", "WALL DESIGN PREFERENCES"),
         (EdbEdits.SpandrelOverwriteTable, "spandrel", "SPANDREL DESIGN OVERWRITES", "WALL DESIGN PREFERENCES"),
         (ProgramForms.SlabOverwrites, "slab", "CONCRETE SLAB DESIGN OVERWRITES - FEM BASED", "CONCRETE SLAB DESIGN PREFERENCES"),
-        // ETABS names each area there by a wrong label ("C1" for floor F1, UL3-layers of 2026-12-31); the area's own is written.
         (AssignTables.ShellOverwrites, "shell", "CONCRETE SHELL DESIGN OVERWRITES", "CONCRETE SHELL DESIGN PREFERENCES"),
     ];
 

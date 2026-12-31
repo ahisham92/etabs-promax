@@ -172,9 +172,9 @@ public sealed partial class EdbEdits
                 throw Refused($"deleting slab or wall property {name}, which area {ai[SName].Text} uses");
         var decksOver = OverwriteDecks().Select(x => x.Place).ToList();
         if (decksOver.Exists(v => v.Number == at)) throw Refused($"deleting slab or wall property {name}, which a composite beam's design overwrites name");
-        // The design section of an area's concrete shell record, below 0 for the user's own (UL3, 2026-12-31).
-        var designed = ItemsAt(ObjectsSection, ShellList).Select(a => (Area: a, Design: ShellDesignOf(a)?.Items![3])).Where(x => x.Design is not null).ToList();
-        if (designed.Find(x => x.Design!.Number == -at) is { Area: { } by }) throw Refused($"deleting slab or wall property {name}, which area {by.Items![SName].Text}'s concrete shell design overwrites name");
+        // So does an area's concrete shell design section, minus when the user gave it (UL3, 2026-12-31).
+        var shellsOver = ItemsAt(ObjectsSection, ShellList).Select(a => (Name: a.Items![SName].Text, Place: ShellDesignOf(a)?.Field("DesignSect"))).Where(x => x.Place is not null).ToList();
+        if (shellsOver.Find(x => x.Place!.Number == -at) is { Name: { } designed }) throw Refused($"deleting slab or wall property {name}, which is area {designed}'s design section (its concrete shell design overwrites)");
         // Wall auto select lists name walls by place (L13); deleting a list, or a wall at or before one a list names, is not
         // captured yet.
         if (IsWallAutoSelect(list[(int)at - 1])) throw Refused($"deleting wall auto select list {name}");
@@ -187,7 +187,7 @@ public sealed partial class EdbEdits
         RemoveLast(list, at, name, "slab or wall property", () =>
         {
             foreach (var v in decksOver.Where(v => v.Number > at)) v.Number--;
-            foreach (var (_, design) in designed) if (Math.Abs(design!.Number) > at) design.Number -= Math.Sign(design.Number);
+            foreach (var (_, v) in shellsOver) if (Math.Abs(v!.Number) > at) v.Number -= Math.Sign(v.Number);
             EdbSafeValues.SlabGone(Model, at); // SAFE's drop panels name their slab by its place too
             foreach (var a in ItemsAt(ObjectsSection, ShellList))
                 if (a.Items is { Count: > SProperty2 } ai)

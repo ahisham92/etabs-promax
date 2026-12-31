@@ -422,6 +422,8 @@ slab|SLABFEMDESIGNOVERWRITES|0|DIR2BOTCOVER|Dir2BotCov||
 slab|SLABFEMDESIGNOVERWRITES|0|RLLF|LLRF||
 slab|SLABFEMDESIGNOVERWRITES|0|DESIGN|DoDesign||Yes=Yes~No=No
 slab|SLABFEMDESIGNOVERWRITES|0|IGNOREPT|IgnorePT||Yes=Yes~No=No
+# A concrete shell's, of UL3 (ETABS Ultimate 23.2, 2026-12-31). ETABS's own text names the frame that has the area's number (C1 for floor
+# F1, C3 for wall W1): a fault of its export. Ours names the area.
 shell|CONCRETESHELLDATA|0|SECTION|DesignSect||
 shell|CONCRETESHELLDATA|1|NUMBERREBARLAYERS|LongBarLayer||
 shell|CONCRETESHELLDATA|1|TOPREBARDIR1COVER|CoverTop1||

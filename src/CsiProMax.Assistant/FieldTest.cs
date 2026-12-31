@@ -406,7 +406,7 @@ public static class FieldTest
             try
             {
                 var after = ToolsMenu.Repair(o.InstallFolder, o.SettingsRoot);
-                var lost = after.Where(e => e.State is ToolsMenu.State.Added or ToolsMenu.State.Moved).Select(e => e.Label).ToList();
+                var lost = after.Where(e => e.State is ToolsMenu.State.Added or ToolsMenu.State.Moved or ToolsMenu.State.Shown).Select(e => e.Label).ToList();
                 var missing = after.Where(e => !e.Listed).ToList();
                 ctx.Section(PcFieldSteps.Section);
                 if (after.Count > 0)
