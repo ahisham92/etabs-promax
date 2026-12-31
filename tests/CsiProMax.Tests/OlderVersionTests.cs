@@ -159,7 +159,8 @@ static class OlderVersionTests
             Check(SafeVersions.NotWritten(Of("SAP2000", "26.3.0", "26.22")) is null, "SAP2000 26.3 was written before");
             foreach (var (program, first, second) in new[] { ("ETABS", "22.06", "22.4.0"), ("SAP2000", "24.2.0", "24.04"), ("SAP2000", "21.0.0", "21.0") }) // ETABS itself
                 Check(SafeVersions.Proven(Of(program, first, second)) && SafeVersions.NotWritten(Of(program, first, second)) is { } why && why.Contains(program + " 2", StringComparison.Ordinal), $"{program} {first} {second}");
-            Check(!SafeVersions.Proven(Of("SAP2000", "24.1.0", "24.03")) && SafeVersions.NotProvenSaid(Of("SAP2000", "24.1.0", "24.03")).Contains("no file of this version", StringComparison.Ordinal), "SAP2000 24.1 is said to be proven");
+            Check(SafeVersions.Proven(Of("SAP2000", "24.1.0", "24.03")), "SAP2000 24.1 has files of its own since 2026-12-31");
+            Check(!SafeVersions.Proven(Of("SAP2000", "25.2.0", "25.12")) && SafeVersions.NotProvenSaid(Of("SAP2000", "25.2.0", "25.12")).Contains("no file of this version", StringComparison.Ordinal), "SAP2000 25.2 is said to be proven");
         });
 
         yield return ("older versions: SAP2000's sixteen units are each read as their own", () =>

@@ -865,7 +865,7 @@ static class RunMonitorTests
             var again = run.IndexOf("ResultsCheck.ReadCutForCases(window.Link", StringComparison.Ordinal);
             var check = run.IndexOf("var whole = ResultsCheck.Run(", StringComparison.Ordinal);
             Check(build > 0 && again > build && check > again, "the results step is not laid out as this test knows it");
-            Check(run[build..again].Contains("built = back!;", StringComparison.Ordinal), "a read that stops half way throws the first results away");
+            Check(run[build..again].Contains("built = back!.Zip.Length > 0 ? back : back with { Zip = Pack.ZipOf(back.Content) };", StringComparison.Ordinal), "a read that stops half way throws the first results away");
             Check(run[again..check].Contains("catch (Exception ex) when (!_cancel && ex is (EtabsException or InvalidOperationException))", StringComparison.Ordinal), "a table that cannot be read again throws the results away");
         });
 
