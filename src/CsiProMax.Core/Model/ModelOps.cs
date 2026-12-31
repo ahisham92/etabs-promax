@@ -43,10 +43,11 @@ public static class ModelOps
         if (m.StoryIndex(story) < 0) throw new ArgumentException($"There is no story '{story}'.");
         var same = Math.Abs(dx) < ModelEdit.Tolerance && Math.Abs(dy) < ModelEdit.Tolerance;
         if (same && story == o.Story) throw new ArgumentException($"{o} would be copied onto itself: give dx, dy or another story.");
-        return CopyMapped(m, o, story, same, (p, _) =>
+        return CopyMapped(m, o, story, same, (p, below) =>
         {
+            if (p.Below != 0 && m.Target == ProgramOptions.Etabs) KeepsHeight(m, o, p, m.Stories[m.StoryIndex(story) - below].Name, "move");
             if (same) return p;
-            if (p.Below != 0 && !AnyHeight(m)) throw new ArgumentException($"{o} has a point set below its story ({p.Name}); move it in the program.");
+            KeepsHeight(m, o, p, story, "move");
             return m.PointAt(p.X + dx, p.Y + dy, p.Below);
         });
     }
@@ -54,6 +55,65 @@ public static class ModelOps
     /// <summary>SAP2000 has no stories: its joints stand at any height, so what is moved, copied or reshaped there keeps its own height
     /// under the level it is read on (Ahmed 2026-12-31: every tool in SAP2000 too; an object between two levels was refused).</summary>
     private static bool AnyHeight(StructuralModel m) => m.Target == ProgramOptions.Sap2000;
+
+    /// <summary>ETABS keeps a point set below its story as far below the story it goes to (Ahmed 2026-12-31: "fix the etabs edits
+    /// refused"); one that would then stand at or under the level below, and any in SAFE, is refused.</summary>
+    private static void KeepsHeight(StructuralModel m, Obj o, PlanPoint p, string story, string what)
+    {
+        if (p.Below == 0 || AnyHeight(m)) return;
+        if (m.Target == ProgramOptions.Safe) throw new ArgumentException($"{o} has a point set below its story ({p.Name}); {what} it in the program.");
+        var i = m.StoryIndex(story);
+        if (story != o.Story && !m.IsBase(i) && p.Below >= m.Elevation(i) - m.Elevation(i - 1) - ModelEdit.Tolerance || story != o.Story && m.IsBase(i))
+            throw new ArgumentException($"{o} has a point {p.Below} below its story ({p.Name}), which is under the bottom of {story}: {what} it to a taller story.");
+    }
+
+    /// <summary>The ETABS beams whose joints go to a height of their own when moved up by dz: those off their story's level, or put off
+    /// every level by it. The rest go from level to level, as before.</summary>
+    private static bool OffLevel(StructuralModel m, Obj o, double dz)
+    {
+        if (m.Target != ProgramOptions.Etabs || !o.Line || m.Line(o.Label) is not { Kind: LineKind.Beam, StoriesBelowI: 0 } l) return false;
+        if (m.Point(l.PointI)!.Below != 0 || m.Point(l.PointJ)!.Below != 0) return true;
+        var z = m.Elevation(m.StoryIndex(o.Story)) + dz;
+        return !m.Levels(o.Story).Any(k => Math.Abs(m.Elevation(k) - z) <= ModelEdit.Tolerance * 10);
+    }
+
+    /// <summary>A copy of a beam (dx, dy) on in plan and dz up in ETABS: it is on the lowest story of its tower at or above both its
+    /// joints, each joint as far below that level as it stands, both within the one story.</summary>
+    private static Obj CopyBeamUp(StructuralModel m, Obj o, double dx, double dy, double dz, bool move)
+    {
+        var l = m.Line(o.Label)!;
+        var from = m.Elevation(m.StoryIndex(o.Story)) + dz;
+        double zi = from - m.Point(l.PointI)!.Below, zj = from - m.Point(l.PointJ)!.Below, top = Math.Max(zi, zj), t = ModelEdit.Tolerance * 10;
+        var levels = m.Levels(o.Story).OrderBy(m.Elevation).ToList();
+        var to = levels.FindIndex(k => m.Elevation(k) >= top - t);
+        if (to < 0) throw new ArgumentException($"{o} moved up by {dz} would stand at Z = {top}, above the top story: add a story there first.");
+        if (Math.Min(zi, zj) < (to == 0 ? m.Elevation(levels[0]) - t : m.Elevation(levels[to - 1]) + t) && Math.Abs(zi - zj) > t || Math.Min(zi, zj) < m.Elevation(levels[0]) - t)
+            throw new ArgumentException($"{o} moved up by {dz} would run from Z = {Math.Min(zi, zj)} to {top}, over more than one story or under the base: move it in the program.");
+        var (level, story) = (m.Elevation(levels[to]), m.Stories[levels[to]].Name);
+        PlanPoint To(PlanPoint p) { var below = level - (from - p.Below); return m.PointAt(p.X + dx, p.Y + dy, Math.Abs(below) <= t ? 0 : below); }
+        // Where a moved beam comes onto one that is there, ETABS keeps one, with the moved one's loads (B6 of refused-3: no load on the one there, the
+        // same section). What it does when the two differ no save shows, so that stays refused.
+        var (i, j, own) = (To(m.Point(l.PointI)!).Name, To(m.Point(l.PointJ)!).Name, m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story));
+        static string Words(LineAssign a) => a.Section + "|" + string.Join("|", a.Extra.Select(x => string.Join(" ", x)).Order(StringComparer.Ordinal)) + "|" + JsonSerializer.Serialize(a.Seconds);
+        if (move && m.Lines.Find(x => x.Kind == LineKind.Beam && x.StoriesBelowI == 0 && x.PointI == i && x.PointJ == j && x.Label != o.Label) is { } there && m.LineOn(there.Label, story) is not null
+            && Words(m.LineAssigns.First(a => a.Label == there.Label && a.Story == story)) == Words(own) && !m.LineLoads.Exists(x => x.Object == there.Label && x.Story == story)
+            && PropertyDefs.HingesOf(m, there.Label, story).Count == 0 && PropertyDefs.HingesOf(m, o.Label, o.Story).Count == 0 && !(m.Curves ?? []).Any(c => c.Kind == "line" && (c.Label == there.Label || c.Label == o.Label)))
+        {
+            foreach (var x in m.LineLoads.Where(x => x.Object == o.Label && x.Story == o.Story).ToList()) { var c = Clone(x); c.Object = there.Label; c.Story = story; m.LineLoads.Add(c); }
+            return new Obj(true, there.Label, story);
+        }
+        return CopyMapped(m, o, story, false, (p, _) => To(p));
+    }
+
+    /// <summary>Takes the object moved away off, and in ETABS the plan points below a story it leaves with nothing on them (B1, B2 and
+    /// B7 of refused-3; a floor's or beam's points on the story stay as before).</summary>
+    private static void RemoveMoved(StructuralModel m, Obj o)
+    {
+        List<string> names = m.Target != ProgramOptions.Etabs ? [] : o.Line ? m.Line(o.Label) is { } l ? [l.PointI, l.PointJ] : [] : m.Area(o.Label)?.PointNames.ToList() ?? [];
+        Remove(m, o);
+        names.RemoveAll(n => m.Point(n) is not { Below: not 0 });
+        if (names.Count > 0) StorySpans.DropPoints(m, names);
+    }
 
     /// <summary>A copy (dx, dy) on in plan and dz up, each joint at its own new height, whatever levels the model has.</summary>
     private static Obj CopyUp(StructuralModel m, Obj o, double dx, double dy, double dz)
@@ -126,12 +186,12 @@ public static class ModelOps
         var made = CopyMapped(m, o, o.Story, false, (p, _) =>
         {
             if (!At(p)) return p;
-            if (p.Below != 0 && !AnyHeight(m)) throw new ArgumentException($"{o} has a point set below its story ({p.Name}); reshape it in the program.");
+            KeepsHeight(m, o, p, o.Story, "reshape");
             return m.PointAt(toX, toY, p.Below);
         });
         if (made.Line) { var l = m.Line(made.Label)!; if (l.Kind != LineKind.Column && l.PointI == l.PointJ && l.StoriesBelowI == 0) { Remove(m, made); throw new ArgumentException($"{o} would have both its ends at one point."); } }
         else { var a = m.Area(made.Label)!; if (a.PointNames.Zip(a.StoriesBelow).Distinct().Count() < 3) { Remove(m, made); throw new ArgumentException($"{o} would have fewer than three corners."); } }
-        Remove(m, o);
+        RemoveMoved(m, o);
         return made;
     }
 
@@ -260,7 +320,14 @@ public static class ModelOps
         if (stories.Count == 0) throw new ArgumentException("Give the stories to replicate to.");
         var made = new List<Obj>();
         foreach (var s in stories)
-            foreach (var o in objects.Where(o => o.Story != s)) made.Add(Copy(m, o, 0, 0, s));
+            foreach (var o in objects.Where(o => o.Story != s))
+            {
+                made.Add(Copy(m, o, 0, 0, s));
+                // ETABS 23.2 writes insertion point 8 on such a copy of a beam between two levels that had none said (B4 of refused-3).
+                if (m.Target == ProgramOptions.Etabs && o.Line && m.Line(o.Label) is { Kind: LineKind.Beam } l && m.Point(l.PointI)!.Below != 0
+                    && m.LineAssigns.First(a => a.Label == l.Label && a.Story == s) is var copy && PropertyDefs.Value(copy.Extra, "CARDINALPT") is null)
+                    PropertyDefs.Put(copy.Extra, "CARDINALPT", "8");
+            }
         if (made.Count == 0) throw new ArgumentException("Each object is already on the stories given: name other stories to replicate to.");
         return made;
     }
@@ -270,7 +337,7 @@ public static class ModelOps
     {
         if (Math.Abs(dx) < ModelEdit.Tolerance && Math.Abs(dy) < ModelEdit.Tolerance) throw new ArgumentException("Give dx or dy to move by.");
         var made = objects.Select(o => Copy(m, o, dx, dy)).ToList();
-        foreach (var o in objects) Remove(m, o);
+        foreach (var o in objects) RemoveMoved(m, o);
         return made;
     }
 
@@ -355,7 +422,16 @@ public static class ModelOps
 
     /// <summary>A load that lies on the whole length, so each part of a divided frame takes it as it is: a uniform one, or a
     /// temperature, which the program's text calls TEMP (Model-A's beam B1 could not be divided for it, 2026-12-24).</summary>
-    static bool WholeLength(ObjectLoad l) => E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "").ToUpperInvariant() is "UNIFF" or "TEMP" or "TEMPERATURE";
+    static bool WholeLength(ObjectLoad l) => E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "").ToUpperInvariant() is "UNIFF" or "TEMP" or "TEMPERATURE" || EvenTrapezoid(l);
+
+    /// <summary>A trapezoidal load of one value from end to end, as ETABS keeps a distributed load given through its API: each part of the
+    /// divided beam has it whole (B5 of refused-3, 2026-12-31).</summary>
+    static bool EvenTrapezoid(ObjectLoad l)
+    {
+        double? N(string word) => E2k.E2kText.Value(l.Tokens, word) is { } v && E2k.E2kText.TryNumber(v, out var n) ? n : null;
+        return E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "").Equals("TRAPF", StringComparison.OrdinalIgnoreCase)
+            && N("FSTART") is { } a && N("FEND") == a && N("RDSTART") == 0 && N("RDEND") == 1 && l.Tokens.Count(t => t.Equals("FSTART", StringComparison.OrdinalIgnoreCase)) == 1;
+    }
 
     /// <summary>
     /// Edit > Edit Frames > Divide Frames, Break at Intersections with Story Levels: a column or brace that spans more
@@ -478,7 +554,7 @@ public static class ModelOps
         if (m.StoryIndex(story) < 0) throw new ArgumentException($"There is no story '{story}'.");
         return CopyMapped(m, o, story, false, (p, _) =>
         {
-            if (p.Below != 0 && !AnyHeight(m)) throw new ArgumentException($"{o} has a point set below its story ({p.Name}); copy it in the program.");
+            KeepsHeight(m, o, p, story, "copy");
             var (x, y) = f(p.X, p.Y);
             return m.PointAt(x, y, p.Below);
         });
@@ -517,7 +593,7 @@ public static class ModelOps
 
     /// <summary>
     /// Edit > Move Joints/Frames/Shells: each object (dx, dy) in plan and dz up, keeping what it has. The model's objects
-    /// stand on stories, so dz must take each object to another story's level.
+    /// stand on stories, so dz must take each object to another story's level; an ETABS beam may stop between two.
     /// </summary>
     public static List<Obj> Move(StructuralModel m, IReadOnlyList<Obj> objects, double dx, double dy, double dz)
     {
@@ -529,9 +605,9 @@ public static class ModelOps
             if (i < 0) throw new ArgumentException($"{o} moved up by {dz} would stand at Z = {z}, where the model has no story: add a story there first.");
             return m.Stories[i].Name;
         }
-        var targets = AnyHeight(m) ? [] : objects.Select(To).ToList();
-        var made = objects.Select((o, k) => AnyHeight(m) ? CopyUp(m, o, dx, dy, dz) : Copy(m, o, dx, dy, targets[k])).ToList();
-        foreach (var o in objects) Remove(m, o);
+        var targets = AnyHeight(m) ? [] : objects.Select(o => OffLevel(m, o, dz) ? "" : To(o)).ToList();
+        var made = objects.Select((o, k) => AnyHeight(m) ? CopyUp(m, o, dx, dy, dz) : targets[k].Length == 0 ? CopyBeamUp(m, o, dx, dy, dz, true) : Copy(m, o, dx, dy, targets[k])).ToList();
+        foreach (var o in objects) RemoveMoved(m, o);
         return made;
     }
 
@@ -757,6 +833,7 @@ public static class ModelOps
             foreach (var o in objects)
             {
                 if (AnyHeight(m)) { made.Add(CopyUp(m, o, dx * n, dy * n, dz * n)); continue; }
+                if (OffLevel(m, o, dz * n)) { made.Add(CopyBeamUp(m, o, dx * n, dy * n, dz * n, false)); continue; }
                 var z = m.Elevation(m.StoryIndex(o.Story)) + dz * n;
                 var i = m.Levels(o.Story).FirstOrDefault(k => Math.Abs(m.Elevation(k) - z) <= ModelEdit.Tolerance * 10, -1);
                 if (i < 0) throw new ArgumentException($"{o} copied up by {dz * n} would stand at Z = {z}, where the model has no story: add a story there first.");
