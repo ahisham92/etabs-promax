@@ -6928,6 +6928,9 @@ function etrStripLayers() {
 }
 function etrStripForces() {
   const t = etrStripTable(); if (!t) return;
+  // SAFE lists a table of this name (its field tests of 2026-11-26 and 27), but its columns are not seen yet: say so when they are not ETABS's.
+  const lacks = [["the strip", ["StripObject", "Strip"]], ["the load case", null], ["X", ["GlobalX", "X"]], ["Y", ["GlobalY", "Y"]], ["a force", ["M3", "P", "V2", "T"]]].filter(([, n]) => (n ? col(t.fields, ...n) : caseCol(t.fields)) < 0).map(x => x[0]);
+  if (lacks.length) return hmSay(`"${t.name}" cannot be drawn: it has no column for ${lacks.join(", ")}. Its columns are ${t.fields.join(", ")}. The table itself is in Show Tables.`, true);
   const S = res.etrSt || {comp: "M3", user: 0, layers: {}, fill: true, vals: false}, at = col(t.fields, "StripObject", "Strip"), of = etrStripLayers(), has = new Set(t.rows.map(r => of(String(r[at]))));
   const d = dialog("Strip Forces", `<div class="etr">${etrCaseBox()}
     <fieldset><legend>Scaling</legend><div class="etrSc"><label><input type="radio" name="sc" value="auto" ${S.user ? "" : "checked"}>Automatic</label><span></span><span></span>
