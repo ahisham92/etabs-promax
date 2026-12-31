@@ -258,6 +258,7 @@ AutoWindLoad@9: s:Guid i:Code b b i:LoadPattern i b b b b i i i i b:IncludeParap
 WindExposure@1: i:NSets L(o)
 WindExposureSet@1: d:Angle i:NPoints L(i) L(i) L(i) L(d) L(d) L(d) L(d) b
 Function@13: s:Guid s:Name b i:FuncType i d*3 i:FreqUnit d:DampRatio i*2 d*51 i d i*4 d*15 i b d d*9 b i:SsS1From d d b d:Ss d:S1 d:TL i:SiteClass d:Fa d:Fv i i d d d i d*45 i b i:NPoints L(o) o d d d
+Function@12: s:Guid s:Name b i:FuncType i d*3 i:FreqUnit d:DampRatio i*2 d*51 i d i*4 d*15 i b d d*9 b i:SsS1From d d b d:Ss d:S1 d:TL i:SiteClass d:Fa d:Fv i i d d d i d*45 i b i:NPoints L(o) o   # format 13 before its last three numbers (a model saved by ETABS 21.2, format 21.03, Ahmed's PC 2026-12-31)
 Function@11: s:Guid s:Name b i:FuncType i d*3 i:FreqUnit d:DampRatio i*2 d*51 i d i*4 d*15 i b d d*9 b i:SsS1From d d b d:Ss d:S1 d:TL i:SiteClass d:Fa d:Fv d*45 i b i:NPoints L(o) o
 Function@10: s:Guid s:Name b i:FuncType i d*3 i:FreqUnit d:DampRatio i*2 d*51 i d i*4 d*15 d*9 b i:SsS1From d d b d:Ss d:S1 d:TL i:SiteClass d:Fa d:Fv d*45 i b i:NPoints L(o) o
 TimeValuePair@2: d:Time d:Value
@@ -346,7 +347,7 @@ ConcreteSlabPreferences@14: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*3 i*3 d*16 i 
 ConcreteSlabPreferences@13: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*3 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*3 b i b*2
 ConcreteSlabPreferences@8: s:Code d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*3 i*3 d*15 i d*35 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*11 b*3
 SelectedStoryList.23.05@1: i L(o:SelectedStory) d b*5   # ETABS 23.2: a count, then the stories when some are chosen (Model-C saved by 23.2); the byte after it is section 8's floor vibration list (Q02)
-SelectedStoryList@1: i L(o:SelectedStory) V2105(d) V2121(b) V1916(b*5)   # the count, the stories, the slabs' pattern live load factor from 21.2 on (0.75 in every file), as 23.2 has them; its byte was read alone from 20.01 on until 2026-12-30
+SelectedStoryList@1: i L(o:SelectedStory) V2103(d) V2121(b) V1916(b*5)   # the count, the stories, the slabs' pattern live load factor from 21.2 on (0.75 in every file), as 23.2 has them; its byte was read alone from 20.01 on until 2026-12-30
 SelectedStory@1: i:Story i i b
 SelectedStory@2: i:Story i b
 FloorVibrationExcitationData@2: s:Name s:ExcitationJoint s:ResponseJoint s:Function b i:LastFrequency d:Damping i s:ModalCase b s:Guid   # Q02 of batch Q: CPM-EX, Walking, joints by unique name (23, 19), UnifSS, 20, 0.05, Modal; the two unnamed 1s not known yet
