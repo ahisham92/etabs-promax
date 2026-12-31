@@ -610,7 +610,7 @@ public sealed partial class SdShapes
 
 /// <summary>The torsion constant of solid shapes that may touch or lie on each other: the warping function on rectangles between
 /// lines through every corner, a cell being the last shape its centre is in. Exact as the mesh is made finer.</summary>
-static class SdTorsion
+public static class SdTorsion
 {
     const int Cells = 90;
 

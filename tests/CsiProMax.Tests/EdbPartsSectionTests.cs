@@ -76,5 +76,55 @@ static class EdbPartsSectionTests
             Check(PropertyDefs.FrameExtras(back).GetValueOrDefault("HoleSpacing") == "500", $"the changed value comes back: {back.Shape} {back.Material} {string.Join(", ", PropertyDefs.FrameExtras(back))} after {string.Join("; ", r.Edits)}");
             File.Delete(path); File.Delete(output);
         });
+
+        yield return ("edb steel outlines: a castellated, a cellular and a precast section the Engine adds are ETABS's own shapes with ETABS's own values (NPZ9)", () =>
+        {
+            var path = Path.Combine(Path.GetTempPath(), "cpm-cut.EDB");
+            File.WriteAllBytes(path, start);
+            var output = Path.Combine(Path.GetTempPath(), "cpm-cut-out.EDB");
+            var m = EdbSave.Open(path);
+            var link = new CsiProMax.Assistant.Etabs.OfflineEtabs(m);
+            string Of(string type) => m.Materials.First(x => x.Type == type).Name;
+            void Ok(object args)
+            {
+                var a = CsiProMax.Assistant.Tools.HandModel.Handle(link, System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new { tool = "define_frame_shape", args })).RootElement);
+                Check(a["ok"]!.GetValue<bool>(), a["error"]?.ToString() ?? "refused");
+            }
+            Ok(new { name = "CPM-RI", shape = "Steel I/Wide Flange", material = Of("Steel"), dims = new { D = 500, B = 200, TF = 16, TW = 10 } });
+            Ok(new { name = "CPM-RI2", shape = "Steel I/Wide Flange", material = Of("Steel"), dims = new { D = 400, B = 300, TF = 25, TW = 14 } });
+            Ok(new { name = "CPM-CA2", shape = "Steel Castellated", extras = new { TopRootISection = "CPM-RI", BottomRootISection = "CPM-RI2", HoleSpacing = "600", HoleWidth = "200", HoleHeight = "300" } });
+            Ok(new { name = "CPM-CE2", shape = "Steel Cellular", extras = new { TopRootISection = "CPM-RI", BottomRootISection = "CPM-RI2", HoleSpacing = "600", HoleDiameter = "350" } });
+            Ok(new { name = "CPM-ER", shape = "Concrete Encasement Rectangle", material = Of("Steel"), extras = new { t3 = "900", t2 = "450", EmbedISect = "CPM-RI2", EncaseMat = Of("Concrete") } });
+            Ok(new { name = "CPM-PI1", shape = "Precast I", material = Of("Concrete"), extras = new { B1 = "300", B2 = "400", B3 = "150", B4 = "0", D1 = "900", D2 = "150", D3 = "75", D4 = "0", D5 = "100", D6 = "150", SketchType = "I Girder" } });
+            var r = EdbSave.Save(path, m, output);
+            Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+            var after = ProgramModel.Open(ProgramFile.Read(output)).Section(2).Field("FrameSections")!.Items!;
+            // ETABS 23.2's own: shape, depth, area, torsion constant, I33, I22, As2, As3, S33 top and bottom, Z33, Z22.
+            foreach (var (name, own) in new (string, double[])[]
+            {
+                ("CPM-CA2", [60, 600, 15490, 1938680.0068993364, 916523535.9686968, 66956416.666666806, 13790, 10497.058477561512, 2323343.261927893, 4459638.066660078, 2675584.9166744193, 731975]),
+                ("CPM-CE2", [61, 572.4744871391588, 15490, 1875456.4384493476, 814408480.433955, 66940689.353327036, 12759.693845669904, 10316.582473355553, 2183090.0415771273, 4083857.0091102254, 2408881.1823633546, 728506.556024149]),
+                ("CPM-PI1", [24, 900, 213125, 2401243937.9986606, 18727747039.4469, 1545247395.833334, 133006.3392493004, 204655.79221417557, 38631819.77386536, 45102666.63846549, 56957682.36295817, 14770833.33333334]),
+            })
+            {
+                var s = after.First(x => x.Field("Name")!.Text == name);
+                double At(int i) => i == 0 ? s.Field("Shape")!.Number : s.Items![new[] { 0, 12, 33, 35, 36, 37, 39, 40, 41, 42, 45, 46 }[i]].Double;
+                for (var i = 0; i < own.Length; i++)
+                    Check(Math.Abs(At(i) / own[i] - 1) < (i == 3 ? 0.012 : 1e-6), $"{name}, value {i}: {At(i)}, ETABS's {own[i]}");
+            }
+            var back = EdbSave.Open(output);
+            Check(PropertyDefs.FrameExtras(back.FrameSections.Find(f => f.Name == "CPM-CE2")!)["HoleDiameter"] == "350", "read back");
+            // The steel inside an encased column is named a second time, by the place ETABS's own form and .e2k go by; it follows a section deleted before it.
+            static int Inside(List<Value> list) => BitConverter.ToInt32(list.First(x => x.Field("Name")!.Text == "CPM-ER").Items![83].Bytes, 2);
+            Check(Inside(after) == after.FindIndex(x => x.Field("Name")!.Text == "CPM-RI2") + 1, $"the steel inside is number {Inside(after)}");
+            back.FrameSections.RemoveAll(f => f.Name is "CPM-RI" or "CPM-CA2" or "CPM-CE2");
+            var fewer = Path.Combine(Path.GetTempPath(), "cpm-cut-fewer.EDB");
+            r = EdbSave.Save(output, back, fewer);
+            Check(r.Written, "deleted, not written: " + string.Join(" | ", r.Refused));
+            after = ProgramModel.Open(ProgramFile.Read(fewer)).Section(2).Field("FrameSections")!.Items!;
+            Check(Inside(after) == after.FindIndex(x => x.Field("Name")!.Text == "CPM-RI2") + 1, "after a section before it was deleted");
+            File.Delete(fewer);
+            File.Delete(path); File.Delete(output);
+        });
     }
 }
