@@ -11,35 +11,102 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed class Value
 {
-    public Kind Kind { get; init; }
+    // A large model has a hundred million of these (a model of 34 MB took 1 GB, one of 183 MB over 13 GB, 2026-12-31), so a
+    // value holds only its name, one number and one object: its bytes, its items, or More when it needs both or a rarer thing.
+    // The 8 or 4 bytes of a number with a fraction stand in the number itself until somebody asks for them as bytes.
+    readonly byte kind;
+    readonly bool absent;
+    bool inside;
+    long number;
+    object? held;
+
+    sealed class More
+    {
+        public byte[]? Bytes;
+        public List<Value>? Items, After;
+        public string? Class;
+        public int Format, Rows, Columns, Depth, Pad;
+        public int? FileFormat;
+        public long Number;
+        public Packed? Packed;
+    }
+
+    More? Rare => held as More;
+    More Own() => held as More ?? (More)(held = new More { Bytes = held as byte[], Items = held as List<Value> });
+
+    public Kind Kind { get => (Kind)kind; init => kind = checked((byte)value); }
     public string? Name { get; init; }
     /// <summary>A whole number (b, h, i, q).</summary>
-    public long Number { get; set; }
+    public long Number
+    {
+        get => inside ? Rare?.Number ?? 0 : number;
+        set { if (inside) { if (value != 0 || Rare is not null) Own().Number = value; } else number = value; }
+    }
     /// <summary>The bytes of a d, f, s or x field.</summary>
-    public byte[] Bytes { get; set; } = [];
+    public byte[] Bytes
+    {
+        get
+        {
+            if ((held as byte[] ?? Rare?.Bytes) is { } own) return own;
+            if (!inside) return [];
+            var bytes = new byte[Kind == Kind.Single ? 4 : 8];
+            Put(bytes);
+            Bytes = bytes; // kept, so a change made in it is a change of this value
+            return bytes;
+        }
+        set { if (held is null && !inside && value.Length == 0) return; if (held is null or byte[]) held = value; else Own().Bytes = value; }
+    }
+    /// <summary>A number with a fraction from the file's bytes, kept without an array of its own.</summary>
+    internal static Value Fraction(Field f, ReadOnlySpan<byte> bytes) => new()
+    {
+        Kind = f.Kind, Name = f.Name, inside = true,
+        number = f.Kind == Kind.Single ? BinaryPrimitives.ReadInt32LittleEndian(bytes) : BinaryPrimitives.ReadInt64LittleEndian(bytes),
+    };
+    void Put(Span<byte> to) { if (Kind == Kind.Single) BinaryPrimitives.WriteInt32LittleEndian(to, (int)number); else BinaryPrimitives.WriteInt64LittleEndian(to, number); }
+    /// <summary>The bytes written into a file, without making an array for a number read and never changed.</summary>
+    internal void WriteBytes(Stream output)
+    {
+        if (!inside || held is byte[] || Rare?.Bytes is not null) { output.Write(Bytes); return; }
+        Span<byte> bytes = stackalloc byte[Kind == Kind.Single ? 4 : 8];
+        Put(bytes);
+        output.Write(bytes);
+    }
     /// <summary>A record: its class and format number. Null when the program wrote "no record" (a 0 byte).</summary>
-    public string? Class { get; init; }
-    public int Format { get; init; }
+    public string? Class { get => Rare?.Class; init { if (value is not null) Own().Class = value; } }
+    public int Format { get => Rare?.Format ?? 0; init { if (value != 0) Own().Format = value; } }
 
     /// <summary>The number the file itself gives the record, when it is newer than any known and was read as <see cref="Format"/>.</summary>
-    public int? FileFormat { get; init; }
+    public int? FileFormat { get => Rare?.FileFormat; init { if (value is not null) Own().FileFormat = value; } }
+
     /// <summary>The fields of a record or group, the items of a list or table, the fields of a Z(...); null when the
     /// list, table or record is not there (the program wrote 0).</summary>
-    public List<Value>? Items { get; set; }
-    public int Rows { get; set; }
-    public int Columns { get; set; }
+    public List<Value>? Items
+    {
+        get
+        {
+            if (held as List<Value> is { } own) return own;
+            if (Rare is not { } rare) return null;
+            if (rare.Packed is not null)
+                lock (rare)
+                    if (rare.Packed is { } packed) { rare.Items = packed.Fields(); rare.Packed = null; }
+            return rare.Items;
+        }
+        set { if (held is null or List<Value>) held = value; else { var rare = Own(); lock (rare) { rare.Items = value; rare.Packed = null; } } }
+    }
+    public int Rows { get => Rare?.Rows ?? 0; set { if (value != 0 || Rare is not null) Own().Rows = value; } }
+    public int Columns { get => Rare?.Columns ?? 0; set { if (value != 0 || Rare is not null) Own().Columns = value; } }
     /// <summary>The third size of a K(...) table.</summary>
-    public int Depth { get; set; }
+    public int Depth { get => Rare?.Depth ?? 0; set { if (value != 0 || Rare is not null) Own().Depth = value; } }
     /// <summary>A place an older version's record does not have ("-d"): 0 or empty here, so every later field keeps the
     /// place it has in the newest version, and never written into the file.</summary>
-    public bool Absent { get; init; }
+    public bool Absent { get => absent; init => absent = value; }
     /// <summary>How many of the last <see cref="Bytes"/> an older version's block does not have ("x42/63").</summary>
-    public int Pad { get; init; }
+    public int Pad { get => Rare?.Pad ?? 0; init { if (value != 0) Own().Pad = value; } }
     /// <summary>Fields only an older version writes, right after this one ("A(...)"): kept, but in no place of their own.</summary>
-    public List<Value>? After { get; set; }
+    public List<Value>? After { get => Rare?.After; set { if (value is not null || Rare is not null) Own().After = value; } }
 
-    public double Double => Kind == Kind.Double ? BinaryPrimitives.ReadDoubleLittleEndian(Bytes)
-        : Kind == Kind.Single ? BinaryPrimitives.ReadSingleLittleEndian(Bytes) : Number;
+    public double Double => Kind == Kind.Double ? inside && held is null ? BitConverter.Int64BitsToDouble(number) : BinaryPrimitives.ReadDoubleLittleEndian(Bytes)
+        : Kind == Kind.Single ? inside && held is null ? BitConverter.Int32BitsToSingle((int)number) : BinaryPrimitives.ReadSingleLittleEndian(Bytes) : Number;
     public string Text => Encoding.UTF8.GetString(Bytes);
 
     /// <summary>The first field of this record (or group) with the given name, searching groups but not lists.</summary>
@@ -54,17 +121,31 @@ public sealed class Value
         return null;
     }
 
+    /// <summary>A record kept as the file's own bytes until somebody asks for its fields: the stored design results of strips, a record at
+    /// every station for every combination, which made 90 of the 98 million values of a model of 5 MB (174 MB unpacked, 2026-12-31).</summary>
+    internal sealed record Packed(RecordReader Reader, int Start, int End)
+    {
+        public List<Value> Fields() => Reader.Again(Start, End);
+    }
+    /// <summary>Nobody has asked for the fields of this record yet.</summary>
+    public bool Closed => Kept is not null;
+    internal Packed? Kept { get => Rare?.Packed; init { if (value is not null) Own().Packed = value; } }
+
     /// <summary>A deep copy: a new record built from one the program wrote (EdbEdits) never shares a value with it.</summary>
     public Value Clone() => new()
     {
         Kind = Kind, Name = Name, Number = Number, Bytes = (byte[])Bytes.Clone(), Class = Class, Format = Format, FileFormat = FileFormat,
-        Items = Items?.Select(v => v.Clone()).ToList(), Rows = Rows, Columns = Columns, Depth = Depth,
+        Items = Kept is null ? Items?.Select(v => v.Clone()).ToList() : null,
+        Kept = Kept, // after Items, whose setting unpacks
+        Rows = Rows, Columns = Columns, Depth = Depth,
         Absent = Absent, Pad = Pad, After = After?.Select(v => v.Clone()).ToList(),
     };
 
     /// <summary>Every record of a class anywhere under this value (lists and records included).</summary>
     public IEnumerable<Value> All(string cls)
     {
+        // A record still packed is opened only when the class's name is in its bytes.
+        if (Kept is { } packed && !packed.Reader.Holds(packed.Start, packed.End, cls)) yield break;
         if (Items is null) yield break;
         foreach (var v in Items)
         {
@@ -103,6 +184,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
     /// stretch must be read: a layout that stops short or runs past the end is refused.</summary>
     public Value ReadSection(int section, int start, int end)
     {
+        packing = true;
         var fields = layouts.OfSection(section, version) ?? throw new InvalidDataException($"No layout says what section {section} holds.");
         var items = new List<Value>();
         var at = start;
@@ -171,6 +253,28 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
         Bytes = new byte[f.Kind switch { Kind.Double => 8, Kind.Single => 4, Kind.Raw => f.Size, _ => 0 }],
     };
 
+    // The records of stored design results kept packed. CheckSection never packs: it proves that each is written back the same.
+    static readonly HashSet<string> Results = ["S_StripStationCutDesign", "S_StripSpanResult"];
+    bool packing;
+
+    /// <summary>The fields of a record kept packed, read as they were the first time: in the same owner and after the same bytes.</summary>
+    internal List<Value> Again(int start, int end)
+    {
+        var read = new List<Value>(1);
+        if (Copy().Read(new Field(Kind.RecordNoFlag), start, read, end) != end) throw new InvalidDataException($"A record at byte {start:N0} was read twice and not to the same place.");
+        return read[0].Items!;
+    }
+
+    internal bool Holds(int start, int end, string text) => data.AsSpan(start, end - start).IndexOf(Encoding.UTF8.GetBytes(text)) >= 0;
+    internal void WriteAsRead(int start, int end, Stream output) => output.Write(data, start, end - start);
+
+    RecordReader Copy()
+    {
+        var copy = new RecordReader(data, layouts, version) { lastIf = lastIf, lastResults = lastResults, designed = designed };
+        if (owners.TryPeek(out var owner)) copy.owners.Push(owner);
+        return copy;
+    }
+
     int Read(Field f, int at, List<Value> output, int end)
     {
         switch (f.Kind)
@@ -179,8 +283,8 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             case Kind.Int16: Need(at, 2, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(at)) }); return at + 2;
             case Kind.Int32: Need(at, 4, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = Int(at) }); return at + 4;
             case Kind.Int64: Need(at, 8, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(at)) }); return at + 8;
-            case Kind.Single: Need(at, 4, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[at..(at + 4)] }); return at + 4;
-            case Kind.Double: Need(at, 8, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[at..(at + 8)] }); return at + 8;
+            case Kind.Single: Need(at, 4, end); output.Add(Value.Fraction(f, data.AsSpan(at, 4))); return at + 4;
+            case Kind.Double: Need(at, 8, end); output.Add(Value.Fraction(f, data.AsSpan(at, 8))); return at + 8;
             case Kind.Absent: output.Add(NotThere(f.Items![0])); return at;
             case Kind.Block:
             {
@@ -356,13 +460,15 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 Reached = Math.Max(Reached, start);
                 var fields = new List<Value>(layout.Count());
                 at = after + length + 4;
+                var before = packing && Results.Contains(cls) ? Copy() : null;
                 owners.Push((cls, format));
                 try { foreach (var inner in layout) at = Read(inner, at, fields, end); }
                 finally { owners.Pop(); }
                 // The byte that says a design's results follow is the last of the concrete preferences; the steel ones keep it
                 // before their own "has overwrites" byte (SAP2000 24 to 26 models with one and not the other, 2026-12-30).
                 if (owners.Count == 0 && cls.EndsWith("Preferences", StringComparison.Ordinal)) designed = data[at - (cls == "S_SteelPreferences" ? 2 : 1)] == 1;
-                output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = cls, Format = format, FileFormat = own, Items = fields });
+                output.Add(before is null ? new Value { Kind = f.Kind, Name = f.Name, Class = cls, Format = format, FileFormat = own, Items = fields }
+                    : new Value { Kind = f.Kind, Name = f.Name, Class = cls, Format = format, FileFormat = own, Kept = new(before, start, at) });
                 return at;
             }
             case Kind.List or Kind.ListNoFlag or Kind.Table:
@@ -560,7 +666,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 if (value.Bytes.AsSpan(value.Bytes.Length - value.Pad).ContainsAnyExcept((byte)0)) throw new InvalidDataException($"This version's file has no place for the last part of {value.Name ?? "a block of settings"}; it was not written.");
                 output.Write(value.Bytes.AsSpan(0, value.Bytes.Length - value.Pad));
                 return;
-            case Kind.Single or Kind.Double or Kind.Raw: output.Write(value.Bytes); return;
+            case Kind.Single or Kind.Double or Kind.Raw: value.WriteBytes(output); return;
             case Kind.Text: WriteLength(value.Bytes.Length, output); output.Write(value.Bytes); return;
             case Kind.GuidRecord:
             {
@@ -594,6 +700,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             case Kind.Record or Kind.RecordNoFlag:
                 if (value.Class is null) { output.WriteByte(0); return; }
                 if (value.Kind == Kind.Record) output.WriteByte(1);
+                if (value.Kept is { } kept) { kept.Reader.WriteAsRead(kept.Start, kept.End, output); return; }
                 var name = Encoding.UTF8.GetBytes(value.Class);
                 WriteLength(name.Length, output); output.Write(name);
                 BinaryPrimitives.WriteInt32LittleEndian(buffer, value.FileFormat ?? value.Format); output.Write(buffer[..4]);
