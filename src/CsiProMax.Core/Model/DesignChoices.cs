@@ -14,12 +14,14 @@ public static class DesignChoices
     /// Steel Joist's word is in no .e2k we have: its place is from ETABS's own default combination DJST1.</summary>
     public static readonly (string Kind, string Word, int Place)[] Combinations =
     [
-        ("steel", "Steel", 1), ("composite", "Composite", 2), ("composite_column", "Composite Column", 3), ("joist", "Steel Joist", 4),
+        ("steel", "Steel", 1), ("composite", "Composite", 2), ("composite_column", "Composite Column", 3), ("joist", "Joist", 4),
         ("connection", "Connection", 5), ("concrete", "Concrete", 6), ("shear_wall", "Wall", 7), ("slab", "Slab", 8),
     ];
 
-    /// <summary>What a combination is for in a design, by its number in the .EDB (4: ETABS's own DCmpC1, composite beams while built).</summary>
-    public static readonly string[] Uses = ["", "Strength", "Deflection", "", "Construction"];
+    /// <summary>What a combination is for in a design, by its number in the .EDB (4: ETABS's own DCmpC1, composite beams while built; the
+    /// last four are ETABS Ultimate 23.2's own saves of its tables' rows, TB of 2026-12-31).</summary>
+    public static readonly (string Use, int Number)[] Uses =
+        [("Strength", 1), ("Deflection", 2), ("Construction", 4), ("Service Initial", 64), ("Service Normal", 128), ("Service Sustained", 256), ("Crack Width", 512)];
 
     /// <summary>The form's lists, a tab each.</summary>
     static readonly (string Item, string Use)[] Lists = [("Design Combinations", "Strength"), ("Deflection Combinations", "Deflection"), ("Construction Combinations", "Construction")];
@@ -28,23 +30,32 @@ public static class DesignChoices
     static readonly Dictionary<string, string> GroupUse = new(StringComparer.Ordinal) { ["steel"] = "Steel", ["concrete"] = "Concrete", ["composite"] = "Composite" };
 
     /// <summary>ETABS's procedures by the number a frame's record has (design-small.EDB designed by ETABS: 4 its joists, 7 an encased column, 13 a filled one).
-    /// The words of No Design and Composite Column Design are from an .e2k of ETABS Ultimate 23.2 (ULT4, 2026-12-30); concrete's and the joists' are not shown by any yet.</summary>
-    public static readonly (string Name, int Number, string Word, bool InText)[] Procedures =
+    /// The words are ETABS Ultimate 23.2's own .e2k's (ULT4, 2026-12-30; concrete's and the joists', EX1, 2026-12-31).</summary>
+    public static readonly (string Name, int Number, string Word)[] Procedures =
     [
-        ("Steel Frame Design", 1, "STEEL", true), ("Concrete Frame Design", 2, "CONCRETE", false), ("Composite Beam Design", 3, "COMPOSITE", true),
-        ("Steel Joist Design", 4, "STEEL JOIST", false), ("No Design", 7, "NODESIGN", true), ("Composite Column Design", 13, "COMPOSITECOLUMN", true),
+        ("Steel Frame Design", 1, "STEEL"), ("Concrete Frame Design", 2, "CONCRETE"), ("Composite Beam Design", 3, "COMPOSITE"),
+        ("Steel Joist Design", 4, "JOIST"), ("No Design", 7, "NODESIGN"), ("Composite Column Design", 13, "COMPOSITECOLUMN"),
     ];
 
     public const string ProcedureWord = "DESIGN", PierSections = "PIER SECTIONS";
 
     public static string FrameName(LineAssign a) => a.Label + "@" + a.Story;
 
-    /// <summary>A combination's use in a design, or "".</summary>
-    public static string UseOf(LoadCombo c, string word) => c.Lines.Where(l => E2kText.Value(l, "DESIGN") is { } d && E2kText.Unquote(d) == word)
-        .Select(l => E2kText.Unquote(E2kText.Value(l, "COMBOTYPE") ?? "Strength")).FirstOrDefault() ?? "";
+    /// <summary>The uses a line COMBO ... DESIGN "Slab" COMBOTYPE "Strength" COMBOTYPE "Service Initial" names: ETABS writes one line a design (TX1, 2026-12-31).</summary>
+    public static IEnumerable<string> UsesIn(List<string> line)
+    {
+        var named = Enumerable.Range(0, Math.Max(0, line.Count - 1)).Where(i => line[i] == "COMBOTYPE").Select(i => E2kText.Unquote(line[i + 1])).ToList();
+        return named.Count > 0 ? named : ["Strength"];
+    }
 
-    /// <summary>The combinations of a design's service checks: ETABS's own table of the design's combinations has a type for each (ComboType),
-    /// its text and the saves we have show none, so they go with the file in its log and into the table at the Run (DesignKept).</summary>
+    /// <summary>Whether a line picks the combination for a design. "Steel Joist" is what the Engine wrote for ETABS's "Joist" before 2026-12-31.</summary>
+    static bool For(List<string> l, string word) => E2kText.Value(l, "DESIGN") is { } d && (E2kText.Unquote(d) == word || word == "Joist" && E2kText.Unquote(d) == "Steel Joist");
+
+    /// <summary>Every use of a combination in a design, in the order of their numbers.</summary>
+    public static string[] UsesOf(LoadCombo c, string word) => [.. c.Lines.Where(l => For(l, word)).SelectMany(UsesIn).Distinct().OrderBy(u => Array.FindIndex(Uses, x => x.Use == u))];
+
+    /// <summary>The combinations of a design's service checks, a type each in ETABS's own table of the design's combinations. Its text and its
+    /// file have them beside the other uses (TB, 2026-12-31); until then they went with the file in its log and into the table at the Run.</summary>
     internal static readonly (string Kind, string Item, string Table, string Type)[] ByTable =
     [
         ("concrete", "Crack Width Combinations", "Concrete Frame Design Load Combination Data", "Crack Width"),
@@ -54,9 +65,8 @@ public static class DesignChoices
     ];
 
     /// <summary>The combinations picked for one of them that the model still has.</summary>
-    internal static List<string> Picked(StructuralModel m, string kind, string item) => m.Target != ProgramOptions.Etabs ? []
-        : [.. (m.Kept?.GetValueOrDefault(ProgramForms.PreferenceExtrasKept)?.Find(r => r.GetValueOrDefault("Kind") == kind && r.GetValueOrDefault("Item") == item)?.GetValueOrDefault("Value") ?? "")
-            .Split(';', StringSplitOptions.RemoveEmptyEntries).Where(n => m.Combos.Exists(c => c.Name == n))];
+    internal static List<string> Picked(StructuralModel m, string kind, string item) => m.Target != ProgramOptions.Etabs || Array.Find(ByTable, t => t.Kind == kind && t.Item == item) is not { Type: { } type } ? []
+        : [.. m.Combos.Where(c => UsesOf(c, Array.Find(Combinations, d => d.Kind == kind).Word).Contains(type)).Select(c => c.Name)];
 
     /// <summary>The slab design's picked stories and the concrete shell design's requests. ETABS has a table for neither; both are in its .EDB
     /// (SL2 to SL4, S4 and S5 of ETABS Ultimate 23.2, 2026-12-30), where the Engine reads and writes them.</summary>
@@ -112,7 +122,8 @@ public static class DesignChoices
         }
         if (Array.Find(Combinations, c => c.Kind == kind) is { Word: { } design })
             foreach (var (item, use) in Lists)
-                if (m.Combos.Where(c => UseOf(c, design) == use).Select(c => c.Name).ToList() is { Count: > 0 } picked) o[item] = string.Join(";", picked);
+                if (m.Combos.Where(c => UsesOf(c, design).Contains(use)).Select(c => c.Name).ToList() is { Count: > 0 } picked) o[item] = string.Join(";", picked);
+        foreach (var t in ByTable) if (t.Kind == kind && Picked(m, kind, t.Item) is { Count: > 0 } checks) o[t.Item] = string.Join(";", checks);
         if (GroupUse.TryGetValue(kind, out var field) && GroupNames(m).Prepend("All").Where(g => InDesign(m, g, field)).ToList() is { Count: > 0 } groups) o[Groups] = string.Join(";", groups);
         return o;
     }
@@ -126,13 +137,17 @@ public static class DesignChoices
         if (kind == "pier_sections") { SetPierSection(m, item, value); return true; }
         if (kind == "slab" && item == StoriesItem && names.FirstOrDefault(n => m.Stories.All(s => s.Name != n)) is { } story) throw new ArgumentException($"There is no story named '{story}'.");
         if (kind == "shell" && item == RequestsItem) CheckRequests(m, Requests(value));
-        if (Array.Exists(ByTable, t => t.Kind == kind && t.Item == item) && names.FirstOrDefault(n => m.Combos.All(c => c.Name != n)) is { } gone) throw new ArgumentException($"There is no load combination named '{gone}'.");
+        if (Array.Find(ByTable, t => t.Kind == kind && t.Item.Equals(item, StringComparison.OrdinalIgnoreCase)) is { Type: { } type })
+        {
+            if (names.FirstOrDefault(n => m.Combos.All(c => c.Name != n)) is { } gone) throw new ArgumentException($"There is no load combination named '{gone}'.");
+            var word = Array.Find(Combinations, c => c.Kind == kind).Word;
+            foreach (var c in m.Combos) if (names.Contains(c.Name) != UsesOf(c, word).Contains(type)) PutUse(c, word, type, names.Contains(c.Name));
+            return true;
+        }
         if (Array.Find(Lists, l => l.Item.Equals(item, StringComparison.OrdinalIgnoreCase)) is { Use: { } use } && Array.Find(Combinations, c => c.Kind == kind) is { Word: { } design })
         {
             if (names.FirstOrDefault(n => m.Combos.All(c => c.Name != n)) is { } none) throw new ArgumentException($"There is no load combination named '{none}'.");
-            foreach (var c in m.Combos)
-                if (names.Contains(c.Name)) SetUse(c, design, use);
-                else if (UseOf(c, design) == use) SetUse(c, design, "");
+            foreach (var c in m.Combos) if (names.Contains(c.Name) != UsesOf(c, design).Contains(use)) PutUse(c, design, use, names.Contains(c.Name));
             return true;
         }
         if (item.Equals(Groups, StringComparison.OrdinalIgnoreCase) && GroupUse.TryGetValue(kind, out var field))
@@ -161,17 +176,18 @@ public static class DesignChoices
         }
     }
 
-    /// <summary>Gives a combination one use in a design, "" for none. ETABS keeps one number for each design, so a combination is picked for strength or for deflection, not both.</summary>
-    public static void SetUse(LoadCombo c, string word, string use)
+    /// <summary>Picks a combination for one use in a design, or takes it out of that one; its other uses stay, as ETABS keeps one
+    /// combination in several lists of a design (TC-many of 2026-12-31: Strength and Deflection of one in steel).</summary>
+    internal static void PutUse(LoadCombo c, string word, string use, bool on)
     {
-        var at = c.Lines.FindIndex(l => E2kText.Value(l, "DESIGN") is { } d && E2kText.Unquote(d) == word);
-        if (at >= 0) c.Lines.RemoveAt(at);
-        // After the type, before the cases, as ETABS writes them, in the order of the designs.
-        if (use.Length == 0) return;
-        int Place(List<string> l) => E2kText.Value(l, "DESIGN") is { } d ? Array.FindIndex(Combinations, k => k.Word == E2kText.Unquote(d)) : -1;
+        List<string> uses = [.. UsesOf(c, word).Where(u => u != use)];
+        if (on) uses.Add(use);
+        c.Lines.RemoveAll(l => For(l, word));
+        if (uses.Count == 0) return;
+        // After the type, before the cases, one line a design in the order of the designs, as ETABS writes them.
         var mine = Array.FindIndex(Combinations, k => k.Word == word);
-        var last = c.Lines.FindLastIndex(l => E2kText.Value(l, "TYPE") is not null || Place(l) is >= 0 and var p && p < mine);
-        c.Lines.Insert(last + 1, ["DESIGN", E2kText.Quote(word), "COMBOTYPE", E2kText.Quote(use)]);
+        var last = c.Lines.FindLastIndex(l => E2kText.Value(l, "TYPE") is not null || E2kText.Value(l, "DESIGN") is { } d && Array.FindIndex(Combinations, k => k.Word == E2kText.Unquote(d)) < mine);
+        c.Lines.Insert(last + 1, ["DESIGN", E2kText.Quote(word), .. uses.OrderBy(u => Array.FindIndex(Uses, x => x.Use == u)).SelectMany(u => new[] { "COMBOTYPE", E2kText.Quote(u) })]);
     }
 
     static List<List<string>> GroupLines(StructuralModel m) => [.. m.Passthrough.Where(s => s.Heading == GroupDefs.Heading).SelectMany(s => s.Lines).Select(E2kText.Tokenize).Where(t => t.Count >= 2 && t[0] == "GROUP")];
@@ -240,22 +256,4 @@ public static class DesignChoices
     /// wall pier, CW2 of 2026-12-31), so that they read as any drawn section's.</summary>
     internal static List<List<string>> PierShapes(IReadOnlyList<List<string>> lines) => [.. lines.Skip(1).Select(l =>
         E2kText.Value(l, "SHAPETYPE") == "POLYGON" && E2kText.Value(l, "REBARMATERIAL") is null && lines.Any(x => x.Count > 2 && x[1] == l[1] && x[2] == "EDGE") && E2kText.Value(l, "MATERIAL") is { } bars ? [.. l, "REBARMATERIAL", E2kText.Quote(bars)] : l)];
-
-    /// <summary>Takes out of a text file for ETABS the words no .e2k of ETABS's shows (a wrong one stops its import with a box), and names them.</summary>
-    public static List<List<string>> ForText(LoadCombo c, List<string>? leftOut) => leftOut is null ? c.Lines : [.. c.Lines.Where(l =>
-    {
-        var no = E2kText.Value(l, "DESIGN") is { } d && E2kText.Unquote(d) is var word && (word == "Steel Joist" || E2kText.Unquote(E2kText.Value(l, "COMBOTYPE") ?? "") == "Construction");
-        if (no) leftOut.Add($"{c.Name} (picked for {E2kText.Unquote(E2kText.Value(l, "DESIGN")!)} design)");
-        return !no;
-    })];
-
-    /// <summary>The same for a frame's procedure; the frame's lines as they go into the text.</summary>
-    public static List<List<string>> ForText(LineAssign a, List<string>? leftOut)
-    {
-        if (leftOut is null || PropertyDefs.Value(a.Extra, ProcedureWord) is not { } word || Array.Exists(Procedures, p => p.InText && p.Word == E2kText.Unquote(word))) return a.Extra;
-        leftOut.Add($"{FrameName(a)} (design procedure {E2kText.Unquote(word)})");
-        List<List<string>> lines = [.. a.Extra.Select(l => new List<string>(l))];
-        PropertyDefs.Put(lines, ProcedureWord, null);
-        return lines;
-    }
 }

@@ -27,7 +27,7 @@ public static partial class EdbModel
         new("PierSecType", 24, OverwriteType.Choice) { List = PierSectionTypes }, new("EndBar", 69, OverwriteType.Bar), new("EdgeBar", 70, OverwriteType.Bar), new("EdgeBarSpc", 71), new("ClearCover", 72),
         .. new[] { "ThkBot", "LenBot", "DB1LBot", "DB2LBot", "DB1RBot", "DB2RBot", "ThkTop", "LenTop", "DB1LTop", "DB2LTop", "DB1RTop", "DB2RTop" }.Select((k, i) => new DesignOverwrite(k, 54 + i)),
         new("PierSecBot", PierSectionPair, OverwriteType.PierSection), new("PierSecTop", PierSectionPair, OverwriteType.PierSection), new("Material", 66, OverwriteType.Material),
-        new("DesignCheck", 27, OverwriteType.Choice) { List = ["Design", "Check"] }, new("CheckCompBlock", 86, OverwriteType.YesNo), new("PTMax", 67), new("PCMax", 68),
+        new("DesignCheck", PierDesignCheck, OverwriteType.Choice) { List = ["Design", "Check"] }, new("CheckCompBlock", 86, OverwriteType.YesNo), new("PTMax", 67), new("PCMax", 68),
         // No save has a user's value of these (2026-12-24). The distributed bars' strength is at 74, 420 MPa or 60 ksi in every pier. The
         // Chinese code's three yes or no items follow the grade, and its factors are the three numbers ETABS leaves at 1, 0 and 0. The
         // composite wall's are known by the values their descriptions give: 200 turns, 30 degrees, 0.45 and 0.35.
@@ -46,7 +46,7 @@ public static partial class EdbModel
     /// <summary>The yes or no items whose No is the program's own too, once a pier's table was applied.</summary>
     internal static bool NoIsOwn(string key) => key is "CheckCompBlock" or "NonPlanar";
 
-    internal const int PierSectionPair = 26;
+    internal const int PierSectionPair = 26, PierDesignCheck = 27;
 
     /// <summary>The bottom and top pier sections a pier's overwrites hold in one place.</summary>
     internal static (int Bottom, int Top) PierSectionsOf(Value record) => BitConverter.DoubleToInt64Bits(record.Items![PierSectionPair].Double) is var both ? ((int)(both & 0xFFFFFFFF), (int)(both >> 32)) : default;
@@ -101,7 +101,7 @@ public static partial class EdbModel
             else if (item.Type is OverwriteType.Choice or OverwriteType.Bar or OverwriteType.Material)
             {
                 var list = item.Type == OverwriteType.Bar ? (IList<string>)bars : item.Type == OverwriteType.Material ? materials : item.Key == "SeisDesignGrade" ? SeismicGrades(table) : item.List;
-                if (v is { Kind: Kind.Int32, Number: < 0 } && -v.Number <= list.Count) row[item.Key] = list[(int)-v.Number - 1];
+                if (v is { Kind: Kind.Int32, Number: < 0 } && -v.Number <= (item.Key == "DesignCheck" ? 1 : list.Count)) row[item.Key] = list[(int)-v.Number - 1];
             }
             else if (item.Type == OverwriteType.YesNo) { if (v is { Kind: Kind.Int32, Number: -2 or -1 } && !(NoIsOwn(item.Key) && v.Number == -1)) row[item.Key] = v.Number == -2 ? "Yes" : "No"; }
             else if (item.Type == OverwriteType.Whole) { if (v is { Kind: Kind.Int32, Number: < 0 }) row[item.Key] = (-v.Number).ToString(CultureInfo.InvariantCulture); }

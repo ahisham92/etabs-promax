@@ -115,7 +115,7 @@ static class DesignMenuTests
                 Check(now["procedure_of"]![Name(frame)]?.ToString() == "No Design", "the procedure: " + now["procedure_of"]!.ToJsonString());
                 Check((now["bracing"]![Name(frame)]!["Lateral Bracing"]!["point"] as JsonArray)!.Count == 2 && (now["bracing"]![Name(frame)]!["Construction Bracing"]!["uniform"] as JsonArray)!.Count == 1, "the bracing: " + now["bracing"]!.ToJsonString());
                 Check((now["studs"]![Name(frame)] as JsonArray)!.Count == 1, "the studs");
-                Check(DesignKept.Rows(link.Model).Count == 4, "four rows for the Run");
+                Check(DesignKept.Rows(link.Model).Count == 0 && DesignKept.Rows(link.Model, fromText: true).Count == 4, "four rows for a Run from a text file, none for the .EDB");
                 var targets = Ok(link, "design_settings", new { });
                 Check(targets["displacement_targets"]![0]!["Active"]!.ToString() == "No" && targets["displacement_targets"]![0]!["MaxDispl"]!.ToString() == "0.04", "the displacement target: " + targets["displacement_targets"]!.ToJsonString());
                 Check(targets["period_targets"]![0]!["TargetPeriod"]!.ToString() == "0.75", "the period target");

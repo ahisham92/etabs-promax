@@ -91,6 +91,9 @@ public sealed partial class EdbEdits
             if (item.Type is OverwriteType.Choice or OverwriteType.Bar or OverwriteType.Material || EdbModel.GoesWithPierType(key))
             {
                 SetWallPick(what, label, story, item, v, value, type);
+                // With its section type gone back, a pier that was to be checked is designed again, as every pier nobody has overwritten: left at 0
+                // ETABS kept it at CHECK (EX7, 2026-12-31). // ETABS itself
+                if (key == "PierSecType" && value is null && w.Items![EdbModel.PierDesignCheck] is { Number: 0 } check) check.Number = -1;
                 continue;
             }
             if (value is null)
@@ -169,8 +172,9 @@ public sealed partial class EdbEdits
             var list = item.Type is OverwriteType.Bar or OverwriteType.Material ? (Model.Section(PropertiesSection).Field(item.Type == OverwriteType.Bar ? "Rebars" : "Materials")?.Items ?? []).Select(b => b.Field("Name")?.Text ?? "").ToList() : (key == "SeisDesignGrade" ? grades : item.List).ToList();
             var at = list.IndexOf(value) + 1;
             if (at == 0) throw Refused($"the {what} design overwrite {key} {value}, which is not in the list");
-            v.Number = -at;
-            if (!item.Proven || key == "PierSecType" && value == "NEHRP Wall Section" || key == "DesignCheck" && value == "Check") NoSaveShows($"the {what} design overwrite {key} {value}");
+            // Check is 0: ETABS's own table put it there, and its .e2k says CHECK for it, DESIGN for -1 and -2 alike (SV-pier-check, 2026-12-31).
+            v.Number = key == "DesignCheck" && value == "Check" ? 0 : -at;
+            if (!item.Proven) NoSaveShows($"the {what} design overwrite {key} {value}");
         }
         if (type is { Number: > 0 } && EdbModel.GoesWithPierType(key)) type.Number = -type.Number;
     }
