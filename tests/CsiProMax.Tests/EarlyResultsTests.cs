@@ -190,6 +190,18 @@ static partial class SolvedResultsTests
             }
         });
 
+        yield return ("results before the program answers: a design's own combinations are left out until it has set them (RM2, 2026-12-31)", () =>
+        {
+            var m = OwnModel(["Dead", "Live"]);
+            CsiProMax.Model.LoadCombo C(string name, params (string Kind, string Of)[] parts) => new() { Name = name, Lines = [["TYPE", "\"Linear Add\""], .. parts.Select(p => new List<string> { p.Kind, "\"" + p.Of + "\"", "SF", "1" })] };
+            m.Combos.AddRange([C("DSTL1", ("LOADCASE", "Dead")), C("OWN", ("LOADCASE", "Live")), C("BOTH", ("LOADCOMBO", "DSTL1"), ("LOADCASE", "Live")), C("DCon2", ("LOADCASE", "Live"))]);
+            m.Combos[^1].Auto = true;
+            (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))["Combination Definitions"] = [new() { ["ComboName"] = "DSTL1", ["AutoDesign"] = "Yes" }, new() { ["ComboName"] = "OWN", ["AutoDesign"] = "No" }];
+            Check(EarlyResults.Automatic(m).Order().SequenceEqual(["BOTH", "DCon2", "DSTL1"]), string.Join(" ", EarlyResults.Automatic(m)));
+            string Listed(bool designing) => string.Join(" ", EarlyResults.Pack(new OfflineEtabs(m), CsiProgram.Etabs, [], null, "M", null, designing)["model"]!["combinations"]!.AsArray().Select(c => c!.ToString()));
+            Check(Listed(true) == "OWN" && Listed(false).Split(' ').Length == m.Combos.Count, $"with a design: {Listed(true)}; without: {Listed(false)}");
+        });
+
         yield return ("results before the program answers: shown once its .LOG says the analysis is complete and its files are whole, with the program free to replace them (Ahmed 2026-12-30)", () => With((folder, fake, _) =>
         {
             const string copy = "m5";
