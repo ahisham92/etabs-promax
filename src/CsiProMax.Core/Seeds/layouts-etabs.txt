@@ -517,7 +517,7 @@ G_c7ca06fe_8519_42d1_b95f_15cf00ffcf38@2: i i s:Guid s:Guid d*6 i*2 i:DesignSect
 G_c7ca06fe_8519_42d1_b95f_15cf00ffcf38@1: i i s:Guid s:Guid
 G_1968860a_d4ea_4bb7_acf5_09c24e1ef465@2: i i s:Guid s:Guid b d:Ratio i i i d i i s:Equation x377   # a steel frame's design result, kept as it is (CSI's own AISC 360-22 examples saved by ETABS 22.0)
 G_45fd7830_79d6_4613_8ba5_bbc84ba41b9b@1: i s:Guid b g
-G_19f8b16d_8238_4c68_9c16_2ab5e4ecb4e3@1: i s:Guid i:Area i i d:CoverTop1 d:CoverTop2 d:CoverBot1 d:CoverBot2 i i:CShrDes L(g):Results   # an area's concrete shell design overwrites: covers top 1, top 2, bottom 1, bottom 2 (minus: the user's), and shear design last (S3, 2026-12-30); then its results once designed (S6)
+G_19f8b16d_8238_4c68_9c16_2ab5e4ecb4e3@1: i s:Guid i:Area i:DesignSect i:LongBarLayer d:CoverTop1 d:CoverTop2 d:CoverBot1 d:CoverBot2 i i:CShrDes L(g):Results   # an area's concrete shell design overwrites: covers top 1, top 2, bottom 1, bottom 2 (minus: the user's), shear design last (S3, 2026-12-30), the design section's place and the number of layers before them (UL3, 2026-12-31); then its results once designed (S6)
 G_8af3f578_f246_46df_b6b4_0e9e2938c53c@1: i s:Guid i L(g)
 G_0389b59c_5704_42e3_b3a7_f3b3c1c27171@2: i s:Guid i d:Thick b:Cracked d:PhiMax x8 o o x52
 S_ConcreteShellDesignLayer@1: i d*24

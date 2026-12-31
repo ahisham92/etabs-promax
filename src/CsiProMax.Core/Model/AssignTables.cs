@@ -81,8 +81,9 @@ public static class AssignTables
     /// <summary>The concrete shell design overwrites of an area (ETABS 23.2's one code, Eurocode 2-2004).</summary>
     public const string ShellOverwrites = "Concrete Shell Overwrites - ";
 
-    /// <summary>The concrete shell overwrites ETABS keeps in the area's own record (S3 of ETABS Ultimate 23.2, 2026-12-30); the other two go into the log.</summary>
-    public static readonly string[] ShellPlaced = ["CoverTop1", "CoverTop2", "CoverBot1", "CoverBot2", "CShrDes"];
+    /// <summary>The concrete shell overwrites ETABS keeps in the area's own record (S3 of ETABS Ultimate 23.2, 2026-12-30; the design section and the
+    /// number of layers UL3, 2026-12-31): the four covers first.</summary>
+    public static readonly string[] ShellPlaced = ["CoverTop1", "CoverTop2", "CoverBot1", "CoverBot2", "CShrDes", "DesignSect", "LongBarLayer"];
 
     /// <summary>True for an overwrite of a design row the .EDB itself has a place for.</summary>
     public static bool HasShellPlace(string table, string field) => table.StartsWith(ShellOverwrites, StringComparison.OrdinalIgnoreCase) && ShellPlaced.Contains(field, StringComparer.OrdinalIgnoreCase);
