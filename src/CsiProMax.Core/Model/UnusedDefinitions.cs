@@ -71,6 +71,15 @@ public static class UnusedDefinitions
         return (items, left);
     }
 
+    /// <summary>Everything that names one definition, other than itself (Material Usage, 2026-12-31): a section made of it by its kind and
+    /// name, any other place by the table or part of the model it is in, with how many times.</summary>
+    public static List<(NameKind Kind, string Name, string Place, int Count)> Users(StructuralModel m, NameKind kind, string name) =>
+        NamePlaces.Find(m, new HashSet<string>(StringComparer.Ordinal) { name })
+            .Where(p => NameKinds.At(p) is var at && at != NameKind.None && (at is not { } known || (known & kind) != 0) && !(at is not null && NameKinds.Own(p, kind)))
+            .Select(p => (User: NameKinds.User(p), p.Of)).Where(p => p.User != (kind, name))
+            .GroupBy(p => p.User is { } u ? (u.Kind, u.Name, "") : (NameKind.None, "", p.Of))
+            .Select(g => (g.Key.Item1, g.Key.Item2, g.Key.Item3, g.Count())).OrderBy(x => x.Item1 == NameKind.None).ToList();
+
     static string About(StructuralModel m, NameKind kind, string name) => kind switch
     {
         NameKind.Material => m.Materials.Find(x => x.Name == name)?.Type ?? "",

@@ -14,7 +14,7 @@ public static class HandModel
 {
     /// <summary>The tools the window may call: the Modeler's model tools. No code, no files outside the model.</summary>
     public static IReadOnlyDictionary<string, Tool> Tools { get; } =
-        EtabsTools.All.Concat(ModelerTools.All).Concat(ProgramTools.Modeler).Concat(HandTools.All).Concat(TableTools.All).Concat(LateralTools.All).Concat(CaseTools.All).Concat(ModelTextTools.All).Concat(PropertyTools.All).Concat(StructureTools.All).Concat(ExtraTools.All).Concat(EditTools.All).Concat(DefineTools.All).Concat(EtabsDefineTools.All).Concat(EtabsDesignTools.All).Concat(DetailingTools.All).Concat(EtabsObjectTools.All)
+        EtabsTools.All.Concat(ModelerTools.All).Concat(ProgramTools.Modeler).Concat(HandTools.All).Concat(TowerTools.All).Concat(TableTools.All).Concat(LateralTools.All).Concat(CaseTools.All).Concat(ModelTextTools.All).Concat(PropertyTools.All).Concat(StructureTools.All).Concat(ExtraTools.All).Concat(EditTools.All).Concat(DefineTools.All).Concat(EtabsDefineTools.All).Concat(EtabsDesignTools.All).Concat(DetailingTools.All).Concat(EtabsObjectTools.All)
             .Where(t => t.Name is not ("run_analysis" or "run_design"))
             .GroupBy(t => t.Name).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
@@ -30,6 +30,38 @@ public static class HandModel
         if (link is not OfflineEtabs model)
             return Answer(false, "Modelling by hand is in the Modeler (no CSI program behind it). In ETABS, use ETABS's own commands.", null); // ETABS itself
         _of = model;
+        return Do(model, request);
+    }
+
+    /// <summary>
+    /// The usual changes made on a small model of its own that nobody sees, once the page is open: the first edit of a session then
+    /// takes no longer than the next ones (0.7 s against 0.3 s on a tower, Ahmed 2026-12-31). The engineer's model is not touched.
+    /// </summary>
+    internal static void WarmUp(string program)
+    {
+        var small = new OfflineEtabs(Templates.ConcreteFrame("Warm-up", [6, 6], [6, 6], 2, 3)); small.Model.Target = program;
+        var view = new LiveView(small);
+        var sections = small.FrameSections();
+        int at = small.Revision;
+        void Step(object request)
+        {
+            Do(small, JsonSerializer.SerializeToElement(request)).ToJsonString();
+            view.Answer(small, $"rev={at}&late={at}"); at = small.Revision;
+        }
+        for (var i = 0; i < 40; i++)
+        {
+            var name = small.Frames()[0].Name;
+            Step(new { tool = "set_section", args = new { frames = new[] { name }, section = sections[i % sections.Count] } });
+            Step(new { undo = true }); Step(new { redo = true });
+            Step(new { tool = "delete_objects", args = new { frames = new[] { name } } });
+            Step(new { undo = true });
+        }
+    }
+
+    private static JsonObject Do(OfflineEtabs model, JsonElement request)
+    {
+        // The lists of the Undo and Redo buttons, after a change that did not come from this page (the chat).
+        if (request.TryGetProperty("steps", out _)) return Answer(true, null, model);
         if (Steps(request, "undo") is > 0 and var u) return Go(model, true, u);
         if (Steps(request, "redo") is > 0 and var r) return Go(model, false, r);
         // The program the Engine works in, chosen when it starts with no file: the new, empty model is made for it. It is

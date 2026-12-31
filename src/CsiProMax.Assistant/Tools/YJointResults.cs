@@ -51,13 +51,33 @@ internal static class YJointResults
         return order;
     }
 
+    /// <summary>
+    /// A joint on an area spring or a link to the ground has a joint the program makes under it ("M11" has "M11~Link"), and
+    /// the files keep the reaction there. SAP2000 lists it at the joint itself and 0 at the made one (its runs RS2N and RS2U,
+    /// 2026-12-31). ETABS's made joints have no such name, and its rows are as the files have them (run RS1N).
+    /// </summary>
+    internal static double[][]? AtTheirJoints(CsiProMax.ProgramFiles.RunResults y, double[][]? reactions)
+    {
+        const string made = "~Link";
+        if (reactions is null || !y.Joints.Any(j => j.Name.EndsWith(made, StringComparison.Ordinal))) return reactions;
+        var at = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var j in y.Joints) at.TryAdd(j.Name, j.Index);
+        foreach (var (name, ground) in at)
+        {
+            if (!name.EndsWith(made, StringComparison.Ordinal) || !at.TryGetValue(name[..^made.Length], out var joint)) continue;
+            for (var k = 0; k < 6; k++) reactions[joint][k] += reactions[ground][k];
+            reactions[ground] = new double[6];
+        }
+        return reactions;
+    }
+
     /// <summary>One load case's rows for one call, as the API lays them out; null when the .Y files do not hold the case that way.</summary>
     internal static NumericResults.Read? Rows(CsiProMax.ProgramFiles.RunResults y, List<(string Obj, int Joint)> order, string call, string loadCase)
     {
         var (kind, names) = Calls[call];
         var c = y.Case(loadCase);
         if (c is null || !c.HasResults) return null;
-        double[][]? Get(int step) => kind == "Displ" ? y.GetDisplacements(c, step) : y.GetReactions(c, step);
+        double[][]? Get(int step) => kind == "Displ" ? y.GetDisplacements(c, step) : AtTheirJoints(y, y.GetReactions(c, step));
         // (step type, step number, values) blocks, joint by joint
         var blocks = new List<(string Type, double Num, double[][] V)>();
         switch (c.Kind)

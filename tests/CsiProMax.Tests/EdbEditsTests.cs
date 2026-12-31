@@ -73,7 +73,7 @@ static partial class EdbEditsTests
 
         // Stories, top first.
         var tower = Rec("Tower", 3);
-        tower.Items![8].Items = new[] { ("Story2", 6000.0), ("Story1", 3000.0), ("Base", 0.0) }.Select(s =>
+        tower.Items![9].Number = 3; tower.Items[10].Items = new[] { ("Story2", 6000.0), ("Story1", 3000.0), ("Base", 0.0) }.Select(s =>
         {
             var story = Rec("Story", 3);
             Txt(story.Items![0], G()); Txt(story.Items[1], s.Item1); Dbl(story.Field("Elevation")!, s.Item2); Dbl(story.Field("Height")!, s.Item2 == 0 ? 0 : 3000);

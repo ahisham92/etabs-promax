@@ -124,6 +124,9 @@ public sealed partial class EdbEdits
         return Model.Layouts.ReadRecord(Convert.FromHexString(line.Hex), IsSafe227 && key != "SAFE20" ? 2305 : Model.Version);
     }
 
+    /// <summary>The records of one key, in the order ETABS has them.</summary>
+    List<Value> SeedList(string key) => [.. SeedRecords.Value.Where(l => l.Key == key).Select(l => Model.Layouts.ReadRecord(Convert.FromHexString(l.Hex), Model.Version))];
+
     static readonly Lazy<List<(string Record, string Key, string Hex)>> SeedRecords = new(() =>
     {
         using var stream = typeof(EdbEdits).Assembly.GetManifestResourceStream("records-etabs.txt") ?? throw new InvalidOperationException("The record list records-etabs.txt is missing.");

@@ -1,0 +1,47 @@
+using System.Diagnostics;
+
+/// <summary>Number boxes that take a formula and units, and the Tables panel's find, links, pages and formats (Ahmed 2026-12-31).</summary>
+static class NumberBoxTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    public static IEnumerable<(string, Action)> All()
+    {
+        var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+
+        yield return ("number box: formulas and units give the number in the unit the form shows, and nothing is guessed", () =>
+        {
+            int a = page.IndexOf("const boxUnits = (", StringComparison.Ordinal), b = page.IndexOf("// The unit beside the box", StringComparison.Ordinal);
+            Check(a > 0 && b > a, "the formula reader is gone");
+            var file = Path.Combine(Path.GetTempPath(), "cpm-box-" + Guid.NewGuid().ToString("N")[..8] + ".js");
+            File.WriteAllText(file, "let csiCalcRad = false;\n" + page[a..b] + """
+
+                const near = (t, v) => { const r = boxFormula(t); if (!r || Math.abs(r.v - v) > Math.abs(v) * 1e-9) throw new Error(t + " gives " + JSON.stringify(r)); };
+                const T = {"3*2.4": 7.2, "=1+2": 3, "12 ft 6 in": 3.81, "12' 6\"": 3.81, "250 mm": 0.25, "3*250 mm": 0.75, "5 kN/m^2": 5000, "5 kN/m2": 5000, "5 kN/m\u00b2": 5000, "(1+2)*3^2": 27, "-2^2": -4, "2e3/4": 500, "sqrt(9)": 3, "sin(30)": 0.5, "6 m - 300 mm": 5.7, "1 ksi": 6894757.2931683, "1 pcf": 157.08746384634, "100 kgf": 980.665};
+                for (const t in T) near(t, T[t]);
+                for (const t of ["250 mm + 3", "2 3", "C1", "1-", "4*Tower", "constructor", "1 m + 1 kN", "alert(1)", "1.2.3", "", "1/0"]) if (boxFormula(t)) throw new Error(t + " was read as a number");
+                for (const u of ["m", "(mm)", "kN-m/m", "kN/m\u00b2", "1/m"]) if (!boxUnit(u)) throw new Error(u + " is not known as a unit");
+                for (const u of ["Name", "per", "Dead", "%", "of 12", "sec"]) if (boxUnit(u)) throw new Error(u + " was taken for a unit");
+                """);
+            try
+            {
+                Process? node;
+                try { node = Process.Start(new ProcessStartInfo("node", $"\"{file}\"") { RedirectStandardError = true, UseShellExecute = false }); }
+                catch (System.ComponentModel.Win32Exception) { return; } // no node here
+                var error = node!.StandardError.ReadToEnd(); node.WaitForExit();
+                Check(node.ExitCode == 0, error);
+            }
+            finally { File.Delete(file); }
+        });
+        yield return ("number box: a name's box is left alone, and a unit the form does not show is refused", () =>
+        {
+            Check(page.Contains("!boxNotNumber.test(boxLabel(b)", StringComparison.Ordinal), "a box for a name may be read as a formula");
+            Check(page.Contains("The form does not say this box's unit", StringComparison.Ordinal), "a unit may be guessed");
+        });
+        yield return ("tables panel: find, links between tables, pages and column formats, with the exported values as they were read", () =>
+        {
+            foreach (var part in new[] { "id=\"tgo\"", "function tLinks(", "const TPAGE = ", "\"Decimal Places\"", "\"Hide Column\"", "id=\"tback\"" }) Check(page.Contains(part, StringComparison.Ordinal), part + " is gone");
+            Check(page.Contains("function shownRows() { const t = tables[tCur]; return [t.fields].concat(tRows.map(i => t.rows[i])); }", StringComparison.Ordinal), "a copy or export takes the rounded values");
+        });
+    }
+}

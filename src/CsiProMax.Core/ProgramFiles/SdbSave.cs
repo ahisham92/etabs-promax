@@ -2508,7 +2508,8 @@ public static partial class SdbSave
                 var (ji, jj) = (S(r, "JointI"), S(r, "JointJ"));
                 if (section.Length == 0 || Yes(r, "IsCurved") && !curveDone) { No($"frame {name}"); continue; }
                 owned.Add(("Frame", name));
-                Do($"add frame {name} from joint {ji} to {jj}, {given}", e => { e.AddFrame(ji, jj, section, name); if (given != section) e.SetFrameSection(name, given); });
+                // A frame without a section (a beam made into a slab) is drawn with any and then given None, as SAP2000 keeps one.
+                Do($"add frame {name} from joint {ji} to {jj}, {given}", e => { e.AddFrame(ji, jj, section.Equals("None", StringComparison.OrdinalIgnoreCase) ? e.AnyFrameSection() : section, name); if (section.Equals("None", StringComparison.OrdinalIgnoreCase)) e.SetFrameSection(name, section); else if (given != section) e.SetFrameSection(name, given); });
                 continue;
             }
             Handled("CONNECTIVITY - FRAME", old);
@@ -3290,19 +3291,21 @@ public static partial class SdbSave
             static (string X, string Y) Axes(int type) => type switch { 1 => ("Period", "Accel"), 2 => ("Time", "Value"), _ => ("Frequency", "Value") };
             var wasOf = was.Where(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals("FUNCTION - PLOT FUNCTIONS", StringComparison.OrdinalIgnoreCase))
                 .SelectMany(kv => kv.Value.GroupBy(r => S(r, "Name")).Select(g => (Table: kv.Key, Name: g.Key, Rows: g.ToList()))).GroupBy(x => x.Name).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-            foreach (var (table, all) in now.Where(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase)).ToList())
+            // The matched histories last: they name a spectrum and a history, which may be new too.
+            foreach (var (table, all) in now.Where(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase)).OrderBy(kv => kv.Key.Contains(" - MATCHED", StringComparison.OrdinalIgnoreCase)).ToList())
             {
                 var shape = SapFunctionRecords.Of(table);
+                var matched = table.Equals(SdbEdits.MatchedTable, StringComparison.OrdinalIgnoreCase);
                 var type = shape?.Type ?? table.ToUpperInvariant() switch
                 {
-                    "FUNCTION - RESPONSE SPECTRUM - USER" => 1, "FUNCTION - TIME HISTORY - USER" => 2, "FUNCTION - POWER SPECTRAL DENSITY - USER" => 3, "FUNCTION - STEADY STATE - USER" => 4, _ => 0,
+                    "FUNCTION - RESPONSE SPECTRUM - USER" => 1, "FUNCTION - TIME HISTORY - USER" => 2, "FUNCTION - POWER SPECTRAL DENSITY - USER" => 3, "FUNCTION - STEADY STATE - USER" => 4, SdbEdits.MatchedTable => 2, _ => 0,
                 };
                 if (type == 0) continue;
                 foreach (var g in all.GroupBy(r => S(r, "Name")).ToList())
                 {
                     var (name, rows) = (g.Key, g.ToList());
                     var had = wasOf.TryGetValue(name, out var old);
-                    if (shape is null && !had) continue; // a new user function, above
+                    if (shape is null && !had && !matched) continue; // a new user function, above
                     if (had && old.Table.Equals(table, StringComparison.OrdinalIgnoreCase) && old.Rows.Count == rows.Count && old.Rows.Zip(rows).All(p => Row(p.First) == Row(p.Second))) continue;
                     rows.ForEach(x => Handled(table, x));
                     if (had) old.Rows.ForEach(x => Handled(old.Table, x));
@@ -3311,10 +3314,11 @@ public static partial class SdbSave
                     var curve = shape is null or { HasPoints: true };
                     double[] xs = curve ? [.. rows.Select(x => D(x, xKey))] : [], ys = curve ? [.. rows.Select(x => D(x, yKey))] : [];
                     double? damping = type == 1 && S(rows[0], "FuncDamp").Length > 0 ? D(rows[0], "FuncDamp") : null;
-                    var words = shape is null ? "user" : table[(table.LastIndexOf(" - ", StringComparison.Ordinal) + 3)..];
+                    var words = matched ? "matched" : shape is null ? "user" : table[(table.LastIndexOf(" - ", StringComparison.Ordinal) + 3)..];
                     Do($"{(had ? "change" : "add")} {words} function {name}", e =>
                     {
-                        if (shape is not null) e.SetCodedFunction(name, shape, rows[0], xs, ys, damping, had);
+                        if (matched) e.SetMatchedHistory(name, rows[0].ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase), xs, ys, had);
+                        else if (shape is not null) e.SetCodedFunction(name, shape, rows[0], xs, ys, damping, had);
                         else e.ChangeFunction(name, type, xs, ys, damping);
                     });
                 }
@@ -3388,10 +3392,10 @@ public static partial class SdbSave
             foreach (var r in gone)
             {
                 Handled("GROUPS 2 - ASSIGNMENTS", r);
-                if (owned.Contains(("GroupName", S(r, "GroupName"))) || owned.Contains(("Frame", S(r, "ObjectLabel"))) || owned.Contains(("Area", S(r, "ObjectLabel"))) || owned.Contains(("Joint", S(r, "ObjectLabel")))) continue;
+                if (owned.Contains(("GroupName", S(r, "GroupName"))) || owned.Contains(("Frame", S(r, "ObjectLabel"))) || owned.Contains(("Area", S(r, "ObjectLabel"))) || owned.Contains(("Joint", S(r, "ObjectLabel"))) || owned.Contains((S(r, "ObjectType"), S(r, "ObjectLabel")))) continue;
                 // An object taken out of a group that stays (P15g: frame 214 out of CPM-SCG; SdbEdits.RemoveFromGroup).
                 var (group, type, label) = (S(r, "GroupName"), S(r, "ObjectType"), S(r, "ObjectLabel"));
-                if (type is "Joint" or "Frame" or "Area" && wasGroups.ContainsKey(group) && ByKey(now, "GROUPS 1 - DEFINITIONS", "GroupName").ContainsKey(group))
+                if (type is "Joint" or "Frame" or "Area" or "Cable" or "Tendon" or "Solid" or "Link" && wasGroups.ContainsKey(group) && ByKey(now, "GROUPS 1 - DEFINITIONS", "GroupName").ContainsKey(group))
                     Do($"take {type} {label} out of group {group}", e => e.RemoveFromGroup(group, type, label));
                 else No($"taking {type} {label} out of group {group}");
             }
@@ -3400,7 +3404,7 @@ public static partial class SdbSave
                 Handled("GROUPS 2 - ASSIGNMENTS", r);
                 var (g, kind, obj) = (S(r, "GroupName"), S(r, "ObjectType"), S(r, "ObjectLabel"));
                 // A new object goes into group ALL with it (the writer's add does that).
-                if (g == "ALL" && (owned.Contains(("Frame", obj)) || owned.Contains(("Area", obj)) || owned.Contains(("Joint", obj)))) continue;
+                if (g == "ALL" && (owned.Contains((kind, obj)) || owned.Contains(("Frame", obj)) || owned.Contains(("Area", obj)) || owned.Contains(("Joint", obj)))) continue;
                 Do($"{kind.ToLowerInvariant()} {obj} into group {g}", e => e.AddToGroup(g, kind, obj));
             }
         }

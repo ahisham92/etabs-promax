@@ -178,14 +178,15 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         Span<double> plate = stackalloc double[12];
         if (sec.Thick && !ThickPlate.Joints(n, xy, ub, sec, mat, thick, plate)) return false;
 
-        double hot = 0, face = 0;
+        double hot = 0;
+        Span<double> face = stackalloc double[3]; // the load on it along X, Y and Z
         foreach (var t in el.Loads)
         {
             var z = factors[t.Pattern];
             if (z == 0) continue;
             if (t.Kind == SolvedMembers.LoadKind.Unknown) return false;
             if (t.Kind == SolvedMembers.LoadKind.Temperature) hot += z * t.Values[0];
-            else face += z * t.Values[0] * (t.Kind == SolvedMembers.LoadKind.SelfWeight ? sec.WeightPerArea : 1);
+            else face[t.Axis] += z * t.Values[0] * (t.Kind == SolvedMembers.LoadKind.SelfWeight ? sec.WeightPerArea : 1);
         }
         hot *= mat.Alpha;
 
@@ -298,7 +299,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
                 rows[6 * k + a] = r[a] * fm[3 * k] + r[3 + a] * fm[3 * k + 1] + r[6 + a] * fb[3 * k];
                 rows[6 * k + 3 + a] = r[a] * fb[3 * k + 2] - r[3 + a] * fb[3 * k + 1] + r[6 + a] * fm[3 * k + 2];
             }
-        for (var k = 0; k < n; k++) rows[6 * k + 2] -= face * share[k];
+        for (var k = 0; k < n; k++) for (var a = 0; a < 3; a++) rows[6 * k + a] -= face[a] * share[k];
         // the membrane force of the case it starts from
         if (start is not null)
             for (var g = 0; g < n; g++)

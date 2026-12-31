@@ -130,6 +130,52 @@ static class EtabsFileMenuTests
             Check(deck.Model.ReferencePoints is { Count: 1 } && deck.Model.ReferencePlanes is { Count: 1 }, "the reference points and planes are not in the model");
         });
 
+        // Checklist 4.17 (2026-12-31): the two parts of ETABS's template forms that were greyed or did nothing.
+        yield return ("etabs templates: Add P/T lays tendons on every floor, in a new model and in one in kip and ft", () =>
+        {
+            object Grids(string first, int n, double step) => Enumerable.Range(0, n).Select(i => new { label = first == "A" ? ((char)('A' + i)).ToString() : (i + 1).ToString(), at = i * step }).ToArray();
+            var stories = new[] { new { name = "Story1", height = 3.0 }, new { name = "Story2", height = 3.0 } };
+            var quick = new { slab_thickness = 0.25, column_size = 0.4, add_pt = true, pt_a_layout = "Banded", pt_b_layout = "Distributed", pt_b_spacing = 1.0 };
+            var link = new OfflineEtabs();
+            Modeler(link, "new_model", new { title = "P", template = "flat_slab", x_grids = Grids("A", 3, 8), y_grids = Grids("1", 3, 8), story_data = stories, quick });
+            var all = SlabDefs.Tendons(link.Model);
+            foreach (var s in new[] { "Story1", "Story2" }) Check(all.Count(t => t.Story == s && t.Layer == "A") == 15 && all.Count(t => t.Story == s && t.Layer == "B") == 16, $"{s} has not its five tendons a band and one a metre");
+            Check(all.Select(t => t.Name).Distinct().Count() == all.Count, "two tendons have one name");
+            // As the program's own Quick Tendon Layout placed them (Q1, 2026-12-31): 304.8 mm apart for a band of 1524, jacked at the end.
+            var band = all.Where(t => t.Story == "Story1" && t.Layer == "A" && Math.Abs(t.Plan[0][1] - 8) < 1).Select(t => Math.Round(t.Plan[0][1] - 8, 4)).Order().ToList();
+            Check(band.SequenceEqual([-0.6096, -0.3048, 0, 0.3048, 0.6096]) && all.TrueForAll(t => t.Jack!.End == "J" && t.Spans.All(s => s.Type == "Parabola" && s.A == 0 && s.B == 0)), "the band is " + string.Join(", ", band));
+            var back = SlabDefs.Tendons(CsiProMax.E2k.E2kReader.Read(CsiProMax.E2k.E2kWriter.Write(link.Model)));
+            Check(back.Count == all.Count && back.Sum(t => t.Strands) == all.Sum(t => t.Strands), "the tendons do not come back from the .e2k");
+
+            // Edit > Add to Model from Template, on a model in kip and ft: the same slab gets the same strands and depths.
+            var plain = new OfflineEtabs();
+            Modeler(plain, "new_model", new { title = "Q", template = "flat_slab", x_grids = Grids("A", 3, 8), y_grids = Grids("1", 3, 8), story_data = stories, quick = new { slab_thickness = 0.25, column_size = 0.4 } });
+            var us = ModelUnits.Convert(plain.Model, new CsiProMax.Model.Units { Force = "kip", Length = "ft", Temperature = "F" });
+            QuickTemplates.AddTo(us, new QuickTemplate { Kind = "flat_slab", Use = { ["slab"] = "Slab1", ["column"] = "ConcCol" }, Tendons = new(new("Banded", 0.9144, 1.524), new("Distributed", 1, 1.524), "Parabola", 860, 1900, 0.8, 0.000098709, 1489269, 186159, 93079, 0.0254, 0.0254) },
+                ["Story2"], [.. us.Grids.Where(g => g.Direction == "X").Select(g => g.Coordinate)], [.. us.Grids.Where(g => g.Direction == "Y").Select(g => g.Coordinate)]);
+            var (mine, first) = (SlabDefs.Tendons(us), all.Where(t => t.Story == "Story2").ToList());
+            Check(mine.Count == first.Count && mine.Sum(t => t.Strands) == first.Sum(t => t.Strands), $"in kip and ft it is {mine.Count} tendons of {mine.Sum(t => t.Strands)} strands, not {first.Count} of {first.Sum(t => t.Strands)}");
+            Check(Math.Abs(mine[0].Spans[0].ZL * 0.3048 - first[0].Spans[0].ZL) < 1e-6 && Math.Abs(mine[0].Spans[0].ZC * 0.3048 - first[0].Spans[0].ZC) < 1e-6 && Math.Abs(mine[0].Jack!.Stress * 4.4482216152605 / (0.3048 * 0.3048) / 1489269 - 1) < 1e-6, "the depths or the jacking stress are not in the model's units");
+        });
+
+        yield return ("etabs templates: Special Moment Beams give the moment frames' beams the type picked, and the standard connection with none", () =>
+        {
+            object Grids(string first, int n) => Enumerable.Range(0, n).Select(i => new { label = first == "A" ? ((char)('A' + i)).ToString() : (i + 1).ToString(), at = i * 8.0 }).ToArray();
+            JsonNode New(OfflineEtabs link, object quick) => Modeler(link, "new_model", new { title = "D", template = "steel_deck", x_grids = Grids("A", 3), y_grids = Grids("1", 3), story_data = new[] { new { name = "Story1", height = 3.0 } }, quick });
+            var link = new OfflineEtabs();
+            New(link, new { moment_frame = "perimeter", special_moment_beams = true, moment_beam_type = new { Type = "Reduced Beam Section", ConnLoc = "I-End Only", RBSOption = "Program Default" } });
+            const string T = MomentBeam.Table;
+            var with = link.Model.LineAssigns.Where(a => AssignTables.Row(a, T).Count > 0).ToList();
+            Check(with.Count == 8 && with.All(a => a.Section == "A-LatBm" && AssignTables.Row(a, T)["RBSOption"] == "Program Default"), $"{with.Count} beams have the type, not the 8 of the perimeter's moment frames");
+            var plain = new OfflineEtabs(); New(plain, new { moment_frame = "perimeter", special_moment_beams = true });
+            Check(plain.Model.LineAssigns.Count > 0 && plain.Model.LineAssigns.All(a => MomentBeam.Of(a) is null), "a type nobody picked");
+            foreach (var (quick, said) in new (object, string)[] { (new { special_moment_beams = true, moment_frame = "none", moment_beam_type = new { Type = "SidePlate" } }, "None") })
+            {
+                var no = ""; try { New(new OfflineEtabs(), quick); } catch (Exception e) { no = e.Message; }
+                Check(no.Contains(said, StringComparison.Ordinal), "not refused: " + said);
+            }
+        });
+
         yield return ("ETABS File > Open and Save As: the type lists ETABS shows (pictures 12 and 14, 2026-11-28), the Engine's own files still open", () =>
         {
             var v = Viewer();

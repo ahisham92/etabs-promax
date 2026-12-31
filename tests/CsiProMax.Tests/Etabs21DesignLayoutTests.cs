@@ -21,8 +21,8 @@ static class Etabs21DesignLayoutTests
         yield return ("ETABS 21.2 layouts: a wall pier's acceptance has no number at the end in 21.2, and keeps it in 21.0 and from 22.4 on", () =>
         {
             var layouts = RecordLayouts.Shipped("ETABS");
-            // i, b, an empty list of lists, the Z flag 0, four numbers: 39 bytes; the older and newer files add an int.
-            byte[] body = [.. new byte[4], 1, 0, 0, .. new byte[32]];
+            // The type, the two shears, the units, both lists left out, the axial tick and four numbers: 45 bytes; the older and newer files add an int.
+            byte[] body = [.. new byte[4], 1, 1, 2, 0, 0, 0, 0, 0, 0, .. new byte[32]];
             var v21 = Record("S_WallPierAcceptance", 1, body);
             var other = Record("S_WallPierAcceptance", 1, [.. body, .. new byte[4]]);
             Check(layouts.ReadRecord(v21, 2120) is not null, "21.2 reads its record whole");

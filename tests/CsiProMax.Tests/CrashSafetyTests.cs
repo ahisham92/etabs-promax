@@ -60,7 +60,7 @@ static class CrashSafetyTests
                 hold.Set();
                 Check(back.Wait(10000), "the window's answer was not noticed");
             }
-            asks.CompleteAdding();
+            asks.CompleteAdding(); window.Join(10000); // it reads the list until it is told; the list goes only after
         });
         yield return ("Crash safety: a busy page gets half a minute, a stopped one is loaded again, three times in ten minutes", () =>
         {

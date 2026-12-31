@@ -19,7 +19,7 @@ public static partial class EdbModel
 
     /// <summary>The tables the file's records hold and the Engine writes: the rows are compared by what they mean.</summary>
     public static readonly string[] RecordTables = [FrameMassTable, AreaMassTable, JointMassTable, AssignTables.PartialFixity, AssignTables.Insertion, AreaMaterialTable, AutoEdgeTable, FrameMeshTable, FloorMeshTable,
-        FrameLimitsTable, FrameMaterialTable, FrameCrackingTable, AreaCrackingTable, AreaThicknessTable, AreaInsertionTable, AreaRibTable, OpenWindTable, AssignTables.EndOffsets];
+        FrameLimitsTable, FrameMaterialTable, FrameCrackingTable, AreaCrackingTable, AreaThicknessTable, AreaInsertionTable, AreaRibTable, OpenWindTable, AssignTables.EndOffsets, MomentBeam.Table];
 
     /// <summary>A frame's open structure wind: whether the wind loads it, its ice thickness and a net force coefficient of the user's
     /// (138 of series 3). Its LINELOAD line says the last two.</summary>
@@ -123,6 +123,7 @@ public static partial class EdbModel
                     Put(a, OpenWindTable, new() { ["IsLoaded"] = loaded ? "Yes" : "No", ["IceThick"] = N(ice), ["CoeffType"] = coefficient is null ? "Program Calculated" : "User", ["UserCoeff"] = coefficient is { } own ? N(own) : "" });
                 // The words hold the offsets themselves; the row's option is left out of Set's reading of them by giving none.
                 if (EdbEdits.SelfWeightOf(f) is var weight and > 0) Put(a, AssignTables.EndOffsets, new() { ["SelfWtOpt"] = AssignTables.SelfWeightOptions[weight] });
+                if (EdbEdits.MomentBeamOf(f) is { } connection) Put(a, MomentBeam.Table, connection.Row());
                 if (EdbEdits.CrackingOf(f)) Put(a, FrameCrackingTable, new() { ["Consider"] = "Yes" });
             }
             var areas = model.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
@@ -308,6 +309,8 @@ public static partial class EdbModel
     public static Dictionary<string, string> MeaningOf(Assign a, string table)
     {
         var rows = a.Tables?.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value;
+        // The words of a file that has no row say a type too; a row that is none of ETABS's own stays as it is, to be named.
+        if (table == MomentBeam.Table) return MomentBeam.Of(a)?.Row() ?? MeaningOf(table, rows?.FirstOrDefault());
         var offsets = table.Equals(AreaInsertionTable, StringComparison.OrdinalIgnoreCase);
         if (!offsets && !table.Equals(AreaThicknessTable, StringComparison.OrdinalIgnoreCase)) return MeaningOf(table, rows?.FirstOrDefault());
         var o = new Dictionary<string, string>(StringComparer.Ordinal);

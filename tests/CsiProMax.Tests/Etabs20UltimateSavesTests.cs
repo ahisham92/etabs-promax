@@ -67,9 +67,9 @@ static class Etabs20UltimateSavesTests
         });
         yield return ("etabs20 ultimate: U2a given B1's connection type is U1a's frames, and U1a without it is U2a's", () =>
         {
-            var d = Differences(Edited(u2a, e => e.SetMomentBeam(Frame, true)), u1a, "/1/");
+            var d = Differences(Edited(u2a, e => e.SetMomentBeam(Frame, new(false, 1, CsiProMax.Model.MomentBeam.Defaults, 1, 1))), u1a, "/1/");
             Check(d.Count == 0, string.Join("; ", d.Take(8)));
-            d = Differences(Edited(u1a, e => e.SetMomentBeam(Frame, false)), u2a, "/1/");
+            d = Differences(Edited(u1a, e => e.SetMomentBeam(Frame, null)), u2a, "/1/");
             Check(d.Count == 0, string.Join("; ", d.Take(8)));
         });
         yield return ("etabs20 ultimate: what the saves do not show is refused by name on ETABS 20.0's file", () =>
@@ -81,25 +81,5 @@ static class Etabs20UltimateSavesTests
                 catch (InvalidDataException e) { Check(e.Message.Contains(word) && e.Message.Contains("ETABS 20.0"), e.Message); }
             }
         });
-
-        // Through the Engine's plan, where ETABS 23.2's punching save P0 is on this machine: the connection type row becomes
-        // SPECMOMENTBEAM words and goes to SetMomentBeam, which refuses ETABS 23.2's frame by name (no save of 23.2 shows it).
-        // ETABS 20.0's own .EDB is not yet read into the Engine's model (EdbModel reads 23.2's section 1 by place, and
-        // 20.0's differs from record 7 on), so the plan cannot be run on U1a-U2c themselves until it is.
-        const string p0 = "/mnt/project-files/pc-captures/tonight/punching-ultimate/P0.EDB";
-        if (File.Exists(p0))
-            yield return ("etabs20 ultimate: a connection type row on ETABS 23.2's file is refused by name through EdbSave", () =>
-            {
-                var output = Path.Combine(Path.GetTempPath(), "cpm-etabs23-rbs.EDB");
-                try
-                {
-                    var model = EdbSave.Open(p0);
-                    var frame = model.LineAssigns.First();
-                    frame.Tables = new(StringComparer.OrdinalIgnoreCase) { [EdbSave.MomentBeamTable] = [new() { ["Type"] = "Reduced Beam Section", ["ConnLoc"] = "I-End Only", ["RBSOption"] = "Program Default" }] };
-                    var r = EdbSave.Save(p0, model, output);
-                    Check(!r.Written && r.Refused.Any(x => x.Contains("moment frame beam connection type") && x.Contains("ETABS 20.0")), string.Join(" | ", r.Refused));
-                }
-                finally { File.Delete(output); }
-            });
     }
 }

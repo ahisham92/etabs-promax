@@ -64,11 +64,11 @@ public sealed partial class EdbEdits
         var fromColumn = template is null && !vertical;
         // SAFE 22.7's model may have a load on every column: the copy's loads are taken off below.
         bool Column(Value f) => Is(f, "Frame", FrameFormat) && f.Items![FKind].Number == ColumnKind && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData" && f.Items[FAt(127)].Items is { Count: > 0 };
-        if (fromColumn) template = frames.FirstOrDefault(PlainColumn) ?? (IsSafe227 ? frames.FirstOrDefault(Column) : null);
+        if (fromColumn) template = frames.FirstOrDefault(PlainColumn) ?? ShapesList(ObjectsSection, FrameList).FirstOrDefault(PlainColumn) ?? (IsSafe227 ? frames.FirstOrDefault(Column) : null);
         // A column over several levels in a SAFE file with no brace: a plain column of the file's own is copied.
         if ((IsSafe20 || IsSafe227) && vertical) template ??= frames.FirstOrDefault(PlainColumn) ?? (IsSafe227 ? frames.FirstOrDefault(Column) : null);
         // ETABS 23.2 the same: its own column between two points on one story line, in a model with no brace (F03, 2026-12-31).
-        if (vertical) template ??= frames.LastOrDefault(PlainColumn);
+        if (vertical) template ??= frames.LastOrDefault(PlainColumn) ?? ShapesList(ObjectsSection, FrameList).LastOrDefault(PlainColumn);
         if (template is null) throw NoTemplate("a brace");
         // The first brace bay of a model with none: ETABS's D1 (B01, B02) is a column bay with its label, its J point and
         // left selected, which the lines below set.
@@ -80,7 +80,7 @@ public sealed partial class EdbEdits
         if (bay == 0)
         {
             var bayTemplate = braceBays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == delta) ?? braceBays.LastOrDefault(b => Is(b, "LineBay", 1))
-                ?? (braceBays.Count == 0 ? List(BaysSection, ColumnBayList, "column bays").FirstOrDefault(b => Is(b, "LineBay", 1)) : null) ?? throw NoTemplate("a brace bay");
+                ?? (braceBays.Count == 0 ? List(BaysSection, ColumnBayList, "column bays").Concat(ShapesList(BaysSection, ColumnBayList)).FirstOrDefault(b => Is(b, "LineBay", 1)) : null) ?? throw NoTemplate("a brace bay");
             var newBay = Fresh(bayTemplate);
             SetText(newBay.Items![1], BayLabel(braceBays, vertical ? "C" : "D"));
             newBay.Items[4].Number = pi;

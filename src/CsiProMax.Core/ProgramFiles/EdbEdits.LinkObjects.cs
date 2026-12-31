@@ -104,7 +104,7 @@ public sealed partial class EdbEdits
         bay.Field("PointI")!.Number = fa[JNumber].Number;
         bay.Field("PointJ")!.Number = fb[JNumber].Number;
         bay.Field("JStoryDelta")!.Number = delta;
-        var beamBay = List(BaysSection, BeamBayList, "beam bays").FirstOrDefault(x => Is(x, "LineBay", 1)) ?? throw NoTemplate("a beam bay's straight curve");
+        var beamBay = List(BaysSection, BeamBayList, "beam bays").Concat(ShapesList(BaysSection, BeamBayList)).FirstOrDefault(x => Is(x, "LineBay", 1)) ?? throw NoTemplate("a beam bay's straight curve");
         bf[^1] = Fresh(beamBay.Items![^1]);
         bays.Items.Add(bay);
 

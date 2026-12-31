@@ -48,7 +48,7 @@ public static class EditTools
             "{\"type\":\"object\",\"required\":[\"mode\"],\"properties\":{" + Objects + ",\"links\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Link objects, by label.\"},\"mode\":{\"type\":\"string\",\"enum\":[\"linear\",\"radial\",\"mirror\",\"story\"]},\"dx\":{\"type\":\"number\"},\"dy\":{\"type\":\"number\"},\"dz\":{\"type\":\"number\",\"description\":\"linear: up by this each copy, to another story's level (Paste).\"},\"number\":{\"type\":\"integer\"},\"cx\":{\"type\":\"number\"},\"cy\":{\"type\":\"number\"},\"angle\":{\"type\":\"number\"},\"x1\":{\"type\":\"number\"},\"y1\":{\"type\":\"number\"},\"x2\":{\"type\":\"number\"},\"y2\":{\"type\":\"number\"},\"stories\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"delete_original\":{\"type\":\"boolean\"},\"skip\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Replicate Assigns options left off the copies, as 'Frames:Hinges', 'Shells:Diaphragms', 'Frames:Distributed' (loads) ...\"}}}",
             Ask.Changes, Replicate, a => $"Replicate {a.Texts("objects").Count + a.Texts("links").Count} objects"),
         new("move_objects",
-            "Edit > Move Joints/Frames/Shells: moves frames, slabs, walls and links ('links', by label) by dx, dy in plan and dz up (dz must reach another story's level), with their sections, assignments, loads and hinges.",
+            "Edit > Move Joints/Frames/Shells: moves frames, slabs, walls and links ('links', by label) by dx, dy in plan and dz up (dz must reach another story's level; an ETABS beam may also stop between two levels), with their sections, assignments, loads and hinges.", // ETABS itself
             "{\"type\":\"object\",\"required\":[],\"properties\":{" + Objects + ",\"links\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Link objects, by label.\"},\"dx\":{\"type\":\"number\"},\"dy\":{\"type\":\"number\"},\"dz\":{\"type\":\"number\"}}}",
             Ask.Changes, MoveObjects, a => $"Move {a.Texts("objects").Count + a.Texts("links").Count} objects"),
         new("add_wall_openings",
@@ -94,8 +94,9 @@ public static class EditTools
             """{"type":"object","required":["joints","tolerance"],"properties":{"joints":{"type":"array","items":{"type":"string"},"description":"Joint (point) names."},"tolerance":{"type":"number"}}}""",
             Ask.Changes, MergeJoints, a => $"Merge {a.Texts("joints").Count} joints"),
         new("reshape_object",
-            "Draw > Reshape Object: moves the end or corner of one frame, slab or wall that stands at 'from' [x, y] in plan to 'to' [x, y], on its own story, keeping its section, assignments, loads and hinges. A column moves whole.",
-            "{\"type\":\"object\",\"required\":[\"object\",\"from\",\"to\"],\"properties\":{\"object\":{\"type\":\"string\",\"description\":\"label@story\"},\"from\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}},\"to\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}}}",
+            "Draw > Reshape Object: moves the end or corner of one frame, slab or wall that stands at 'from' [x, y] in plan to 'to' [x, y], on its own story, keeping its section, assignments, loads and hinges. A column moves whole. " +
+            "With 'kind' (" + string.Join(", ", ObjectReshape.Kinds) + ") 'object' is another drawn object's name (a dimension line's place in the list, from 1) and its point at 'from' moves; 'from' may be [x, y, z] where two of its points share a place in plan.",
+            "{\"type\":\"object\",\"required\":[\"object\",\"from\",\"to\"],\"properties\":{\"kind\":{\"type\":\"string\",\"enum\":[\"" + string.Join("\",\"", ObjectReshape.Kinds) + "\"]},\"object\":{\"type\":\"string\",\"description\":\"label@story, or the name with kind\"},\"from\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}},\"to\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}}}",
             Ask.Changes, Reshape, a => $"Reshape {a.Text("object")}"),
         new("divide_frames",
             "Edit > Edit Frames > Divide Frames: beams into 'parts' equal beams (2 to 20), or, with 'points', broken at each plan point [x, y] that lies on a beam between its ends (Break at Intersections); with 'levels', each column, brace, wall or ramp named that spans more than one story broken at every story level between its ends (Divide Frames' Break at Intersections with Story Levels, Divide Shells' Walls and Ramps at Story Levels); each part keeps the section and assignments; uniform loads go on every part, end releases and offsets stay at the frame's ends.",
@@ -187,7 +188,7 @@ public static class EditTools
             if (!link.Model.ShellSections.Exists(s => s.Name == name)) throw new ToolInputException($"There is no slab or wall section '{name}'.");
         return Core(() => link.Edit(m =>
         {
-            var diaphragm = m.Diaphragms.FirstOrDefault()?.Name ?? "D1"; // a floor's, as Draw Floor gives it
+            var diaphragm = m.NewFloorDiaphragm(); // a floor's, as Draw Floor gives it
             var made = areas.Select(c => m.AddArea(c, section, diaphragm, wall)).Select(x => (JsonNode)(x.Label + "@" + x.Story)).ToArray();
             return (JsonNode)new JsonObject { ["areas"] = new JsonArray(made) };
         }));
@@ -572,6 +573,13 @@ public static class EditTools
     private static JsonNode Reshape(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
+        if (a.Text("kind") is { Length: > 0 } kind)
+        {
+            var at = a.Items("from").Select(x => x.ValueKind == JsonValueKind.Number ? x.GetDouble() : double.NaN).ToArray();
+            if (at.Length is not (2 or 3) || at.Any(double.IsNaN)) throw new ToolInputException("Give from as [x, y] or [x, y, z].");
+            var put = Pair(a, "to"); var name = a.Need("object");
+            return Core(() => link.Edit(m => { ObjectReshape.Move(m, kind, name, at, put); return (JsonNode)new JsonObject { ["reshaped"] = name, ["kind"] = kind }; }));
+        }
         var o = Core(() => ModelOps.Find(link.Model, a.Need("object")));
         var f = Pair(a, "from"); var t = Pair(a, "to");
         return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["reshaped"] = ModelOps.Reshape(m, o, f[0], f[1], t[0], t[1]).ToString() }));

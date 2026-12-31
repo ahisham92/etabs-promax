@@ -308,8 +308,8 @@ public static class PropertyTools
             Ask.Changes, AssignJoints, a => "Assign joint data"),
         new("property_definitions",
             "What the property forms show: material types and each material's values, every section shape with its dimensions, the frame and shell sections with their modifiers, slab and modeling types, the spring properties with where they are used; with objects (label@story), what is assigned to each. kind (frame, area or joint) says which of them is meant where the program numbers each kind on its own (SAP2000's frame 4, area 4 and joint 4).",
-            """{"type":"object","properties":{"objects":{"type":"array","items":{"type":"string"}},"kind":{"type":"string","enum":["frame","area","joint"]}}}""",
-            Ask.Never, (a, e) => Definitions(Offline(e).Model, a.Texts("objects"), a.Text("kind"))),
+            """{"type":"object","properties":{"objects":{"type":"array","items":{"type":"string"}},"kind":{"type":"string","enum":["frame","area","joint"]},"brief":{"type":"boolean","description":"every object of the model with only its unique name, pier, spandrel, spring, restraint, groups and panel zone"}}}""",
+            Ask.Never, (a, e) => Has(a, "brief") ? Brief(Offline(e).Model) : Definitions(Offline(e).Model, a.Texts("objects"), a.Text("kind"))),
         new("section_properties",
             "The section properties of a frame shape and its dimensions in the model's units (Frame Section Property Data > Show Section Properties): area, torsional constant, moments and product of inertia, shear areas, section and plastic moduli, radii of gyration.",
             """{"type":"object","required":["shape","dims"],"properties":{"shape":{"type":"string"},"dims":""" + Numbers + "}}",
@@ -670,7 +670,7 @@ public static class PropertyTools
         if (a.ValueKind == JsonValueKind.Object && a.TryGetProperty("objects", out _) && a.Text("kind", "") is { Length: > 0 } kind)
             o["objects"] = new JsonArray(a.Texts("objects").Select(n => (JsonNode)new JsonObject
             {
-                ["object"] = n, ["kind"] = kind,
+                ["object"] = n, ["kind"] = kind, ["groups"] = GroupsOf(m, kind.ToUpperInvariant(), n, ""),
                 ["tables"] = new JsonObject(SapOtherObjects.RowsOf(m, kind, n).Select(t => KeyValuePair.Create(t.Key, (JsonNode?)new JsonArray(t.Value.Select(r => (JsonNode)new JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value)))).ToArray())))),
             }).ToArray());
         return o;
@@ -1091,7 +1091,7 @@ public static class PropertyTools
         if (!link.Model.ShellSections.Exists(x => x.Name == section)) throw new ToolInputException($"There is no area section '{section}'.");
         return Core(() => link.Edit(m =>
         {
-            var diaphragm = m.Diaphragms.FirstOrDefault()?.Name ?? "D1";
+            var diaphragm = m.NewFloorDiaphragm();
             var made = new JsonArray();
             for (var i = 0; i + 1 < lines.Count; i++)
             {
@@ -1253,6 +1253,40 @@ public static class PropertyTools
     /// <summary>The groups an object is in, for its information window (Assignments > Groups).</summary>
     private static JsonArray GroupsOf(StructuralModel m, string type, string label, string story) =>
         new(GroupDefs.Groups(m).Where(g => g.Members.Contains((type, label, story))).Select(g => (JsonNode)g.Name).ToArray());
+
+    /// <summary>What the Select forms ask of every object of the model. The full answer for each object of a tower took over 5 s, so
+    /// Select > Labels > Frame Unique Names opened after that (the window timing run, 2026-12-31).</summary>
+    private static JsonNode Brief(StructuralModel m)
+    {
+        var ids = m.Target == ProgramOptions.Sap2000 ? [] : ObjectIds(m);
+        var groups = new Dictionary<(string, string, string), JsonArray>();
+        foreach (var g in GroupDefs.Groups(m)) foreach (var k in g.Members) { if (!groups.TryGetValue(k, out var l)) groups[k] = l = []; l.Add((JsonNode)g.Name); }
+        var list = new JsonArray();
+        void Add(EdbObjectIds.Kind kind, string type, string word, string label, string story, Assign? a)
+        {
+            var o = new JsonObject { ["object"] = label + "@" + story, ["kind"] = word };
+            void Say(string key, string? v) { if (!string.IsNullOrEmpty(v)) o[key] = v; }
+            Say("unique_name", ids.GetValueOrDefault(new(kind, label, story))?.Name);
+            if (a is not null)
+            {
+                Say("spring", PropertyDefs.Value(a.Extra, "SPRINGPROP"));
+                Say("pier", PropertyDefs.Value(a.Extra, "PIER")?.Trim('"')); Say("spandrel", PropertyDefs.Value(a.Extra, "SPANDREL")?.Trim('"'));
+                Say("restraint", (a as PointAssign)?.Restraint);
+                if (kind == EdbObjectIds.Kind.Joint && AssignTables.Shown(a) is { Count: > 0 } t && t.Where(x => x.Key.Contains("Panel Zone", StringComparison.OrdinalIgnoreCase)).ToDictionary(x => x.Key, x => x.Value) is { Count: > 0 } zones)
+                    o["tables"] = JsonSerializer.SerializeToNode(zones);
+            }
+            if (groups.TryGetValue((type, label, story), out var gl)) o["groups"] = gl.DeepClone();
+            list.Add(o);
+        }
+        foreach (var l in m.LineAssigns) Add(EdbObjectIds.Kind.Frame, "LINE", "frame", l.Label, l.Story, l);
+        foreach (var x in m.AreaAssigns) Add(EdbObjectIds.Kind.Shell, "AREA", "shell", x.Label, x.Story, x);
+        var said = new HashSet<(string, string)>();
+        foreach (var x in m.PointAssigns) if (said.Add((x.Point, x.Story))) Add(EdbObjectIds.Kind.Joint, "POINT", "joint", x.Point, x.Story, x);
+        // The joints with nothing assigned have a name of their own too, and may be in a group.
+        foreach (var k in ids.Keys.Where(k => k.Kind == EdbObjectIds.Kind.Joint).Select(k => (k.Label, k.Story)).Concat(groups.Keys.Where(k => k.Item1 == "POINT").Select(k => (k.Item2, k.Item3))))
+            if (said.Add(k)) Add(EdbObjectIds.Kind.Joint, "POINT", "joint", k.Item1, k.Item2, null);
+        return new JsonObject { ["objects"] = list };
+    }
 
     private static JsonNode Definitions(StructuralModel m, List<string> objects, string kind = "")
     {

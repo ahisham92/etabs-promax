@@ -22,7 +22,7 @@ namespace CsiProMax.ProgramFiles;
 /// own unit, said to be not proven (Ahmed 2026-12-23: metric models are the normal case).
 /// ETABS 23.2 writes the same record into its own .EDB (its own save RB1, 2026-12-23: slab rebar on Story2 of two stories, put
 /// in through its tables). It told two more things: the story is counted from the top (Story2 is 1), and ETABS keeps the
-/// vertical offset as the depth below the slab top, 50 for 50, where SAFE keeps it negative. Its layer came out as Other
+/// vertical offset as typed (50 for 50 in its table; a bar drawn in it has -50, below the slab top, as SAFE's: 2026-12-30). Its layer came out as Other
 /// (0). Its table refused A and B; ETABS opened both, by number and by spacing, and showed them as written (NPZ15, 2026-12-31).
 /// </summary>
 public sealed partial class EdbEdits

@@ -43,7 +43,7 @@ public static class E2kWriter
         // ETABS 23 cannot read a group's colour line ("Error reading line 348. Line Ignored. GROUP "CPM-G" COLOR "Blue"",
         // a box that waits for OK on every open, 2026-11-26): its own export writes GROUP "name" alone. The model keeps the colour.
         passthrough = passthrough.Select(r => r.Heading != GroupDefs.Heading ? r
-            : new RawSection { Heading = r.Heading, After = r.After, Lines = r.Lines.Select(l => Tokenize(l) is { Count: >= 3 } t && t[0] == "GROUP" && t[2] == "COLOR" ? "  GROUP " + t[1] : l).ToList() }).ToList();
+            : new RawSection { Heading = r.Heading, After = r.After, Lines = r.Lines.Where(l => !GroupDefs.IsOther(l)).Select(l => Tokenize(l) is { Count: >= 3 } t && t[0] == "GROUP" && t[2] == "COLOR" ? "  GROUP " + t[1] : l).ToList() }).ToList();
         // ETABS 23.2 writes its internal live load reduction pattern and case into a named table set
         // (DBTABLESETLOADPATTERN "Test" "~LLRF") but cannot read them back: "Error reading line 250. Line Ignored.", a box
         // on every open (Verification example KBC 2009 Ex002, 0.4.70 full test). They name nothing the model defines.
@@ -60,6 +60,7 @@ public static class E2kWriter
         if (leftOut is not null) passthrough = EtabsAssignText.Springs(model, DesignOverwriteText.Add(model, passthrough, leftOut));
         passthrough.InsertRange(0, PanelObjectsText.Sections(model)); // strain gauges
         SoilText.Add(model, passthrough); // soil profiles, column footings and the springs made of them
+        ProgramFiles.WallAcceptance.Add(model, passthrough); // pier and spandrel force acceptance criteria
         if (leftOut is not null) PanelsKept.AddWords(model, passthrough, leftOut);
         EmitPassthroughAfter(text, passthrough, "");
 
@@ -76,7 +77,7 @@ public static class E2kWriter
             anchors.Add(heading);
             var lines = SectionLines(model, heading, leftOut).ToList();
             if (model.UnparsedLines.TryGetValue(heading, out var unparsed)) lines.AddRange(model.Target is "etabs" or "" && heading == S.Controls ? unparsed.Select(l => EtabsAssignText.Reduction(l, false)) : unparsed);
-            if (lines.Count > 0 || AlwaysWritten.Contains(heading)) Section(text, heading, lines);
+            if (lines.Count > 0 || AlwaysWritten.Contains(heading)) Section(text, heading == S.Stories && model.Towers is not null ? S.TowerStories : heading, lines);
         }
         foreach (var anchor in anchors) EmitPassthroughAfter(text, passthrough, anchor);
         // Sections whose place in the file is not known (the section they followed is not in this model).
@@ -103,7 +104,7 @@ public static class E2kWriter
             foreach (var (name, own) in file.Properties)
                 if (own is null || !units || rows.Contains(name) || own.Any(l => Tokenize(l) is var t && t.IndexOf("SSCURVE") > 1 && model.Materials.All(m => Quote(m.Name) != t[t.IndexOf("MATERIAL") + 1]))) rows.Add(name);
                 else lines.AddRange(own);
-            leftOut.AddRange(file.Frames.Select(f => $"hinges of frame {f}"));
+            leftOut.AddRange(file.Frames.Select(f => $"hinges of {f}"));
         }
         leftOut.AddRange(rows.Order(StringComparer.Ordinal).Select(h => $"hinge property {h}"));
         if (lines.Count == 0 || passthrough.Exists(p => p.Heading == heading)) return;
@@ -149,25 +150,44 @@ public static class E2kWriter
                 if (m.Title.Length > 0) yield return Line(["TITLE2", Quote(m.Title)]);
                 foreach (var line in m.Controls) yield return line;
                 break;
+            case S.Towers:
+                foreach (var tower in m.Towers ?? []) yield return Line(["TOWER", Quote(tower.Name)], tower.Extra);
+                break;
             case S.Stories:
                 for (var i = m.Stories.Count - 1; i >= 0; i--)
                 {
                     var s = m.Stories[i];
-                    yield return i == 0
-                        ? Line(["STORY", Quote(s.Name), "ELEV", Number(s.Elevation)], s.Extra)
-                        : Line(["STORY", Quote(s.Name), "HEIGHT", Number(s.Height)], s.Extra);
+                    var (name, extra) = m.Towers is null ? (s.Name, s.Extra) : Towers.StoryWords(m, i);
+                    yield return m.IsBase(i)
+                        ? Line(["STORY", Quote(name), "ELEV", Number(s.Elevation)], extra)
+                        : Line(["STORY", Quote(name), "HEIGHT", Number(s.Height)], extra);
                 }
                 break;
             case S.Grids:
                 // The grid system goes even with no grid lines: ETABS 23.2 writes it that way ("GRIDSYSTEM "G1"  TYPE "CARTESIAN"
                 // BUBBLESIZE 1.25" alone) and rejects a file with no $ GRIDS ("Error importing from file. May not be a valid ETABS
                 // 23.2.0 text file", Ahmed's real model in the Engine, 2026-11-27).
-                yield return Line(["GRIDSYSTEM", Quote(m.GridSystem.Length > 0 ? m.GridSystem : "G1")],
-                    m.GridSystemExtra.Count > 0 ? m.GridSystemExtra : ["TYPE", Quote("CARTESIAN"), "BUBBLESIZE", "1.25"]);
-                // Every other grid system after the first, then each system's grid lines (ETABS keeps any number of them).
-                foreach (var system in m.MoreGridSystems) yield return Line(["GRIDSYSTEM", Quote(system.Name)], system.Extra);
-                foreach (var g in m.Grids.Where(g => !IsOther(m, g)).Concat(m.MoreGridSystems.SelectMany(sy => m.Grids.Where(g => g.System == sy.Name))))
-                    yield return Line(["GRID", Quote(IsOther(m, g) ? g.System! : m.GridSystem), "LABEL", Quote(g.Label), "DIR", Quote(g.Direction), "COORD", Number(g.Coordinate)], g.Extra);
+                if (m.Towers is not null)
+                {
+                    // Each tower's systems with their lines, then the next tower's (T2.e2k of ETABS 23.2, 2026-12-31).
+                    var systems = m.MoreGridSystems.Select(x => (x.Name, x.Extra)).Prepend((m.GridSystem, m.GridSystemExtra)).GroupBy(x => Towers.OfSystem(m, x.Item1)).ToList();
+                    foreach (var tower in m.Towers.Select(t => systems.Find(x => x.Key == t.Name)).Append(systems.Find(x => x.Key is null)).Where(x => x is not null))
+                    {
+                        foreach (var (name, extra) in tower!) { var (own, words) = Towers.SystemWords(m, name, extra); yield return Line(["GRIDSYSTEM", Quote(own)], words); }
+                        foreach (var (name, _) in tower)
+                            foreach (var g in m.Grids.Where(g => (IsOther(m, g) ? g.System : m.GridSystem) == name))
+                                yield return Line(["GRID", Quote(name), "LABEL", Quote(g.Label), "DIR", Quote(g.Direction), "COORD", Number(g.Coordinate)], g.Extra);
+                    }
+                }
+                else
+                {
+                    yield return Line(["GRIDSYSTEM", Quote(m.GridSystem.Length > 0 ? m.GridSystem : "G1")],
+                        m.GridSystemExtra.Count > 0 ? m.GridSystemExtra : ["TYPE", Quote("CARTESIAN"), "BUBBLESIZE", "1.25"]);
+                    // Every other grid system after the first, then each system's grid lines (ETABS keeps any number of them).
+                    foreach (var system in m.MoreGridSystems) yield return Line(["GRIDSYSTEM", Quote(system.Name)], system.Extra);
+                    foreach (var g in m.Grids.Where(g => !IsOther(m, g)).Concat(m.MoreGridSystems.SelectMany(sy => m.Grids.Where(g => g.System == sy.Name))))
+                        yield return Line(["GRID", Quote(IsOther(m, g) ? g.System! : m.GridSystem), "LABEL", Quote(g.Label), "DIR", Quote(g.Direction), "COORD", Number(g.Coordinate)], g.Extra);
+                }
                 foreach (var g in m.GeneralGrids ?? [])
                     yield return Line(["GENGRID", Quote(g.System), "LABEL", Quote(g.Label), "X1", Number(g.X1), "Y1", Number(g.Y1), "X2", Number(g.X2), "Y2", Number(g.Y2),
                         "VISIBLE", Quote(g.Visible ? "Yes" : "No"), "BUBBLELOC", Quote(g.BubbleAtEnd ? "End" : "Start")], g.Extra);

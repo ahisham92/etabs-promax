@@ -86,6 +86,85 @@ static class EditSpeedTests
                 Check(e.GoSteps(true, 25).Count == 25 && Text(e.Model) == said[^26], "25 steps at once");
                 Check(e.GoSteps(false, 1000).Count == 25 && Text(e.Model) == said[^1], "all of them forward");
             });
+        foreach (var (target, file) in new[] { ("ETABS", "etabs23-forms-scratch.e2k"), ("SAP2000", "sap2000-test-frame.s2k"), ("SAFE", "safe-RC-PN-v23.f2k") })
+            yield return ($"live view: after random edits, undo and redo of a {target} model the window sent only the changes has the whole model", () =>
+            {
+                var e = new OfflineEtabs(OfflineEtabs.Load(Path.Combine(AppContext.BaseDirectory, "samples", file)), Path.Combine(Path.GetTempPath(), file));
+                var view = new LiveView();
+                var random = new Random(77);
+                var tools = HandModel.Tools.Values.Where(t => t.Ask != Ask.Never && ModelFuzz.Fuzzed(t)).ToList();
+                var page = LiveView.Whole(e);
+                view.Page(e, false);
+                int rev = e.Revision, late = rev, deltas = 0;
+                var done = "";
+                for (var i = 0; i < 1500 && deltas < 60; i++)
+                {
+                    var n = random.Next(12);
+                    if (n == 0) { e.GoSteps(true, random.Next(1, 4)); done = "undo"; }
+                    else if (n == 1) { e.GoSteps(false, random.Next(1, 4)); done = "redo"; }
+                    else
+                    {
+                        var tool = tools[random.Next(tools.Count)]; done = tool.Name;
+                        try { tool.Invoke(JsonDocument.Parse(ModelFuzz.Make(tool.Schema, ModelFuzz.Names(e.Model), random).ToJsonString()).RootElement, e); }
+                        catch (Exception ex) when (ex is ToolInputException or EtabsException) { continue; }
+                    }
+                    var answer = view.Answer(e, $"rev={rev}&late={late}");
+                    if (e.Revision == rev) { Check(answer.Length == 0, "an answer though nothing moved"); continue; }
+                    var said = JsonNode.Parse(answer)!.AsObject();
+                    Check(said["pack"] is null, $"{done}: the whole model was sent");
+                    Apply(page, said); rev = said["rev"]!.GetValue<int>(); deltas++;
+                    Apply(page, JsonNode.Parse(view.Answer(e, $"rev={rev}&late={late}"))!.AsObject()); late = rev;
+                    Check(rev == e.Revision && view.Answer(e, $"rev={rev}&late={late}").Length == 0, "the window is not at the model's revision");
+                    var whole = LiveView.Whole(e);
+                    foreach (var o in new[] { page, whole }) foreach (var k in new[] { "created", "timing", "read_rows" }) o["manifest"]!.AsObject().Remove(k);
+                    // The joints keep their places in the window, the new ones last: the same joints, and a window opened now has that order too.
+                    List<string> Joints(JsonNode of) => of["model"]!["points"]!.AsArray().Select(p => p!.ToJsonString()).ToList();
+                    var joints = Joints(page);
+                    Check(joints.Order(StringComparer.Ordinal).SequenceEqual(Joints(whole).Order(StringComparer.Ordinal)), $"after {done} the window has other joints than the model");
+                    Check(joints.SequenceEqual(Joints(JsonNode.Parse(view.Answer(e, "rev=-5&late=-5"))!["pack"]!)), $"after {done} a window opened now has its joints in another order");
+                    whole["model"]!["points"] = page["model"]!["points"]!.DeepClone();
+                    var where = Differs(page, whole, "");
+                    Check(where is null, $"after {done} the window differs from the model at {where}");
+                }
+                Check(deltas > 30, $"only {deltas} changes");
+                Check(JsonNode.Parse(view.Answer(e, "rev=-5&late=-5"))!["pack"] is JsonObject, "a window at a state not known gets the whole model");
+            });
+        yield return ("results kept: choosing cases to run and design settings leave the analysis's results, any other change takes them away", () =>
+        {
+            var e = new OfflineEtabs(Tower(2, 2));
+            var ran = e.History.AsItStands();
+            (bool Kept, bool Design) Now() => (AnalysisInput.Same(ran, e.History.AsItStands(), out var d), d);
+            Check(Now() == (true, true), "nothing changed");
+            Invoke(e, "set_load_cases_to_run", new { not_run = new[] { e.Model.LoadCases[0].Name } });
+            Check(Now() == (true, true), "a case not to run takes the results away");
+            (e.Model.DefinitionTables ??= [])["Concrete Frame Design Preferences - ACI 318-19"] = [new() { ["PhiTension"] = "0.9" }]; e.NoteStep("Preferences");
+            Check(Now() == (true, false), "design preferences: the analysis stays and the design goes");
+            (e.Model.LineAssigns[0].Tables ??= [])["Steel Frame Design Overwrites - AISC 360-16"] = [new() { ["FrameType"] = "SMF" }]; e.NoteStep("Overwrites");
+            Check(Now() == (true, false), "design overwrites of a frame");
+            Invoke(e, "set_section", new { frames = new[] { e.Frames()[0].Name }, section = e.FrameSections().First(s => s != e.Frames()[0].Section) });
+            Check(!Now().Kept, "a new section keeps the results of the old one");
+            e.GoSteps(true, 1);
+            Check(Now() == (true, false), "and undone, the results are the model's again");
+            e.GoSteps(true, 3);
+            Check(Now() == (true, true), "all undone");
+            Invoke(e, "define_load_pattern", new { name = "MORE", type = "Live" });
+            Check(!Now().Kept, "a new load pattern keeps the results");
+        });
+        yield return ("live view: one section, or one deleted frame, on a tower is sent as a few rows", () =>
+        {
+            var e = new OfflineEtabs(Tower());
+            var view = new LiveView();
+            var whole = view.Page(e, false).Length;
+            var rev = e.Revision;
+            Invoke(e, "set_section", new { frames = new[] { e.Frames()[5].Name }, section = e.FrameSections()[^1] });
+            var answer = System.Text.Encoding.UTF8.GetString(view.Answer(e, $"rev={rev}&late={rev}"));
+            Check(answer.Length < 1500, $"{answer.Length} characters for one frame: {answer[..Math.Min(1500, answer.Length)]}");
+            // One deleted column sent every joint of the tower that came after its own (472,000 characters, 2026-12-31).
+            rev = e.Revision;
+            Invoke(e, "delete_objects", new { frames = new[] { e.Frames()[5].Name } });
+            answer = System.Text.Encoding.UTF8.GetString(view.Answer(e, $"rev={rev}&late={rev}"));
+            Check(answer.Length < 1500, $"{answer.Length} characters for one deleted frame: {answer[..Math.Min(1500, answer.Length)]}");
+        });
         yield return ("undo steps: a step holds only what changed, also for items deleted all over the list", () =>
         {
             var e = new OfflineEtabs(Tower());
@@ -124,6 +203,58 @@ static class EditSpeedTests
             try { Invoke(e, "save_model_as", new { name = "steps", folder }); Check(e.History.Undos.Count == 3 && e.GoSteps(true, 1).Count == 1 && !e.Model.LoadPatterns.Exists(p => p.Name == "TWO") && e.Path.Contains("steps"), "a save takes the list away, or an undo after it the file"); }
             finally { Directory.Delete(folder, true); }
         });
+    }
+
+    /// <summary>What viewer.html's livePatch does with an answer.</summary>
+    static void Apply(JsonObject pack, JsonObject said)
+    {
+        JsonObject model = pack["model"]!.AsObject(), tables = pack["tables"]!.AsObject();
+        static void Runs(JsonArray list, JsonNode? runs)
+        {
+            foreach (var r in runs as JsonArray ?? [])
+            {
+                int at = r![0]!.GetValue<int>(), gone = r[1]!.GetValue<int>();
+                for (var i = 0; i < gone; i++) list.RemoveAt(at);
+                foreach (var x in r[2]!.AsArray()) list.Insert(at++, x?.DeepClone());
+            }
+        }
+        static void Put(JsonObject to, JsonNode? from) { foreach (var (k, v) in from as JsonObject ?? []) if (v is null) to.Remove(k); else to[k] = v.DeepClone(); }
+        if (said["manifest"] is { } man) pack["manifest"] = man.DeepClone();
+        foreach (var (k, runs) in said["model"] as JsonObject ?? []) Runs(model[k]!.AsArray(), runs);
+        if (said["assign"] is JsonObject { Count: > 0 } assign)
+        {
+            var all = model["assign"] as JsonObject ?? []; model["assign"] = all;
+            var names = new JsonArray[2];
+            foreach (var (part, i) in new[] { ("f", 0), ("a", 1), ("j", 2) })
+            {
+                var to = all[part] as JsonObject ?? []; all[part] = to;
+                if (i < 2) names[i] = new JsonArray(to.Select(x => (JsonNode)x.Key).ToArray());
+                if (assign[part] is not JsonObject change) continue;
+                foreach (var n in change["gone"]!.AsArray()) to.Remove(n!.GetValue<string>());
+                Put(to, change["set"]);
+                if (i < 2) Runs(names[i], change["names"]); else foreach (var k in to.Where(x => x.Value!.AsObject().Count == 0).Select(x => x.Key).ToList()) to.Remove(k);
+            }
+            var uid = 0;
+            foreach (var (part, i) in new[] { ("f", 0), ("a", 1) }) foreach (var n in names[i]) all[part]![n!.GetValue<string>()]!["uid"] = ++uid;
+            // In their order again, as the page keeps it beside them.
+            foreach (var (part, i) in new[] { ("f", 0), ("a", 1) }) { var was = all[part]!.AsObject(); all[part] = new JsonObject(names[i].Select(n => KeyValuePair.Create(n!.GetValue<string>(), was[n!.GetValue<string>()]?.DeepClone()))); }
+            foreach (var k in all.Where(x => x.Value!.AsObject().Count == 0).Select(x => x.Key).ToList()) all.Remove(k);
+            if (all.Count == 0) model.Remove("assign");
+        }
+        Put(model, said["whole"]); Put(tables, said["tables"]);
+        foreach (var (k, runs) in said["rows"] as JsonObject ?? []) Runs(tables[k]!["rows"]!.AsArray(), runs);
+    }
+
+    // Where two answers differ (the order of an object's names is none).
+    static string? Differs(JsonNode? a, JsonNode? b, string at)
+    {
+        if (JsonNode.DeepEquals(a, b)) return null;
+        if (a is JsonObject x && b is JsonObject y) return x.Select(k => k.Key).Union(y.Select(k => k.Key)).Select(k => Differs(x[k], y[k], at + "/" + k)).FirstOrDefault(d => d is not null);
+        if (a is JsonArray p && b is JsonArray q && p.Count == q.Count) return p.Select((v, i) => Differs(v, q[i], at + "/" + i)).FirstOrDefault(d => d is not null);
+        // 1 and 1.0 are the same number.
+        if (a is JsonValue && b is JsonValue && double.TryParse(a.ToJsonString(), out var m) && double.TryParse(b.ToJsonString(), out var n) && m == n) return null;
+        string Short(JsonNode? v) { var t = v?.ToJsonString() ?? "nothing"; return t.Length > 200 ? t[..200] : t; }
+        return $"{at}: {Short(a)} and {Short(b)}";
     }
 
     static void Invoke(OfflineEtabs e, string tool, object args) => HandModel.Tools[tool].Invoke(JsonSerializer.SerializeToElement(args), e);

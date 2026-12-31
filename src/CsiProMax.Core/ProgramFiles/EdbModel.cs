@@ -28,6 +28,7 @@ public static partial class EdbModel
     {
         var writer = MakeWriter(file);
         var model = E2kReader.Read(writer.Write());
+        writer.PutTowers(model);
         writer.PutSlabLineReleases(model);
         writer.PutAssignRows(model);
         writer.PutDisplayColours(model);
@@ -35,6 +36,7 @@ public static partial class EdbModel
         writer.PutRigidZones(model);
         model.AutoLoadsLeftOut = writer.UnsaidAutoLoads.Count > 0 ? writer.UnsaidAutoLoads : null;
         model.HingesOfFile = writer.HingesOfFile(model.Units);
+        model.GeneratedHinges = writer.GeneratedHinges(model);
         model.LoneJointsForText = writer.LoneJoints.Count > 0 ? writer.LoneJoints : null;
         writer.PutDefinitionWords(model);
         writer.PutTextChanges(model);
@@ -57,16 +59,20 @@ public static partial class EdbModel
         }
     }
 
-    static Writer MakeWriter(ProgramFile file)
+    internal static Writer MakeWriter(ProgramFile file)
     {
         var layouts = RecordLayouts.For(file);
         var reader = new RecordReader(file.Data, layouts, RecordCoverage.FormatVersion(file));
+        Value? first = null;
         Value Section(int n)
         {
+            if (n == 1 && first is not null) return first;
             if (file.Sections is null || n > file.Sections.Length) throw new InvalidDataException($"The file has no section {n}.");
             var start = (int)file.Sections[n - 1];
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
-            return Safe227Records.Of(file, n, reader.ReadSection(n, start, end));
+            var values = TowerRecords.Of(() => Section(1), n, Safe227Records.Of(file, n, reader.ReadSection(n, start, end)));
+            if (n == 1) first = values;
+            return values;
         }
         return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) };
     }
@@ -76,12 +82,16 @@ public static partial class EdbModel
     {
         var layouts = RecordLayouts.For(file);
         var reader = new RecordReader(file.Data, layouts, RecordCoverage.FormatVersion(file));
+        Value? first = null;
         Value Section(int n)
         {
+            if (n == 1 && first is not null) return first;
             if (file.Sections is null || n > file.Sections.Length) throw new InvalidDataException($"The file has no section {n}.");
             var start = (int)file.Sections[n - 1];
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
-            return Safe227Records.Of(file, n, reader.ReadSection(n, start, end));
+            var values = TowerRecords.Of(() => Section(1), n, Safe227Records.Of(file, n, reader.ReadSection(n, start, end)));
+            if (n == 1) first = values;
+            return values;
         }
         return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) }.Write();
     }
@@ -93,6 +103,8 @@ public static partial class EdbModel
     {
         /// <summary>The file's default design combinations (Is Auto, field 48), which ETABS's .e2k leaves out (K06).</summary>
         public HashSet<string> AutoCombos { get; init; } = [];
+        /// <summary>The joints on ETABS's own points, at the diaphragms' centres: the model has not got them, but a load can be on one (AS1a, 2026-12-31).</summary>
+        public Dictionary<(string Point, string Story), string> Centres { get; init; } = [];
         /// <summary>The further frames on a line that has one already, in the file's order (LineAssign.Seconds).</summary>
         public Dictionary<(string Label, string Story), List<string>> Seconds { get; init; } = [];
         /// <summary>Each concrete column section's longitudinal, corner and confinement bar by name (EdbEdits.ColumnBars.cs):
@@ -109,12 +121,16 @@ public static partial class EdbModel
     {
         var layouts = RecordLayouts.For(file);
         var reader = new RecordReader(file.Data, layouts, RecordCoverage.FormatVersion(file));
+        Value? first = null;
         Value Section(int n)
         {
+            if (n == 1 && first is not null) return first;
             if (file.Sections is null || n > file.Sections.Length) throw new InvalidDataException($"The file has no section {n}.");
             var start = (int)file.Sections[n - 1];
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
-            return Safe227Records.Of(file, n, reader.ReadSection(n, start, end));
+            var values = TowerRecords.Of(() => Section(1), n, Safe227Records.Of(file, n, reader.ReadSection(n, start, end)));
+            if (n == 1) first = values;
+            return values;
         }
         var writer = new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) };
         var text = writer.Write();
@@ -308,31 +324,60 @@ public static partial class EdbModel
             }
         }
 
-        /// <summary>The stories of the first tower, top first. A story's similar-to is its 1-based place in that list;
-        /// the master story flag is the top byte of the whole number after the elevation.</summary>
-        List<Value> StoryRecords()
+        /// <summary>What the towers have beside their names: the colour, the notes and the name they have in this file.</summary>
+        internal void PutTowers(StructuralModel model)
         {
-            var tower = Records(s1, 33).FirstOrDefault();
-            if (tower is null) return [];
-            return List(tower, 10).Where(s => s.Class is not null && s.Field("Name")!.Text != Nothing).ToList();
+            foreach (var t in Towers())
+                if (model.Towers?.Find(x => x.Name == t.Items![TowerRecords.TowerName].Text) is { } tower)
+                    (tower.InFile, tower.Notes, tower.Color) = (tower.Name, t.Items![TowerRecords.TowerNotes].Text is { Length: > 0 } note ? note : null, $"{t.Items![TowerRecords.TowerColour].Number & 0xFF},{t.Items[TowerRecords.TowerColour].Number >> 8 & 0xFF},{t.Items[TowerRecords.TowerColour].Number >> 16 & 0xFF}");
         }
+
+        /// <summary>The stories, top first, one tower after the other (TowerRecords). A story's similar-to is its 1-based place in
+        /// that list; the master story flag is the top byte of the whole number after the elevation.</summary>
+        List<Value> StoryRecords() => TowerRecords.TowersOf(s1).SelectMany(StoriesIn).ToList();
+
+        static IEnumerable<Value> StoriesIn(Value tower) => List(tower, TowerRecords.StoryList).Where(s => s.Class is not null && s.Field("Name")!.Text != Nothing);
+
+        /// <summary>The towers in a file that allows several (Options > Allow Multiple Towers), or none.</summary>
+        List<Value> Towers() => program.StartsWith("ETABS", StringComparison.Ordinal) && TowerRecords.Allowed(s1) ? TowerRecords.TowersOf(s1) : []; // ETABS itself
 
         void Stories()
         {
-            Heading("STORIES - IN SEQUENCE FROM TOP");
+            var towers = Towers();
+            if (towers.Count > 0)
+            {
+                Heading("TOWERS");
+                foreach (var tower in towers) Line("TOWER", Q(tower.Items![TowerRecords.TowerName].Text));
+                Heading("STORIES - IN SEQUENCE FROM TOP - FOR EACH TOWER");
+            }
+            else Heading("STORIES - IN SEQUENCE FROM TOP");
             var all = StoryRecords();
+            // The first story of each tower says the tower, and every name on these lines goes without it.
+            Dictionary<int, string> tops = [], bases = [];
+            var cut = new string[all.Count];
+            var next = 0;
+            foreach (var tower in towers)
+            {
+                var (own, count) = (tower.Items![TowerRecords.TowerName].Text, StoriesIn(tower).Count());
+                tops[next] = own;
+                bases[next + count - 1] = own;
+                for (var i = next; i < next + count; i++) cut[i] = towers.Count > 1 ? own + "-" : "";
+                next += count;
+            }
+            string Plain(int i) => all[i].Field("Name")!.Text[(cut[i]?.Length ?? 0)..];
             for (var i = 0; i < all.Count; i++)
             {
                 var s = all[i];
-                var name = s.Field("Name")!.Text;
-                if (i == all.Count - 1) { Line("STORY", Q(name), "ELEV", N(s.Field("Elevation")!.Double)); continue; }
+                var name = Plain(i);
+                if (i == all.Count - 1 || bases.ContainsKey(i)) { Line("STORY", Q(name), "ELEV", N(s.Field("Elevation")!.Double)); continue; }
                 var words = new List<string> { "STORY", Q(name), "HEIGHT", N(s.Field("Height")!.Double) };
                 var master = (I(s, 7) >> 24 & 0xFF) != 0;
                 var similar = (int)I(s, 2);
                 if (master) words.AddRange(["MASTERSTORY", Q("Yes")]);
-                else if (similar > 0 && similar <= all.Count) words.AddRange(["SIMILARTO", Q(all[similar - 1].Field("Name")!.Text)]);
+                else if (similar > 0 && similar <= all.Count) words.AddRange(["SIMILARTO", Q(Plain(similar - 1))]);
                 // A splice story after them, as ETABS's own E1.e2k (2026-12-14) says it: SPLICE "Yes" SPLICEHEIGHT 1500.
                 if (EdbEdits.StorySplice(s) is (true, var spliceAt)) words.AddRange(["SPLICE", Q("Yes"), "SPLICEHEIGHT", N(spliceAt)]);
+                if (tops.TryGetValue(i, out var top)) words.AddRange(["TOWER", Q(top)]);
                 Line([.. words]);
             }
             stories = all.Select(s => s.Field("Name")!.Text).ToList();
@@ -342,9 +387,12 @@ public static partial class EdbModel
         {
             Heading("GRIDS");
             var storyNames = StoryRecords().Select(s => s.Field("Name")!.Text).ToList();
-            foreach (var g in Records(s1, 35))
+            var towers = Towers();
+            foreach (var (g, tower) in TowerRecords.SystemLists(s1).SelectMany((list, t) => (list.Items ?? []).Where(x => x.Class is not null).Select(x => (x, towers.ElementAtOrDefault(t)?.Items![TowerRecords.TowerName].Text))))
             {
-                var words = new List<string> { "GRIDSYSTEM", Q(g.Field("Name")!.Text), "TYPE", Q(I(g, 3) == 2 ? "CYLINDRICAL" : "CARTESIAN") };
+                var words = new List<string> { "GRIDSYSTEM", Q(tower is null || towers.Count < 2 ? g.Field("Name")!.Text : g.Field("Name")!.Text[(tower.Length + 1)..]) };
+                if (tower is not null) words.AddRange(["TOWER", Q(tower)]);
+                words.AddRange(["TYPE", Q(I(g, 3) == 2 ? "CYLINDRICAL" : "CARTESIAN")]);
                 // The origin and rotation: field 10's first two doubles and its last (degrees), written only when not 0 (E4 of
                 // 2026-12-14: G1 and G2 at 10000,5000 turned 30; G3 none).
                 var place = g.Items![10].Bytes;

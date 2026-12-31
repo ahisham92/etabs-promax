@@ -37,6 +37,26 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Takes out a joint that is still there with nothing standing on it.</summary>
+    internal void RemoveIfAlone(string unique)
+    {
+        var at = List(ObjectsSection, JointList, "joints").FindIndex(j => j.Items![JName].Text == unique) + 1;
+        if (at == 0 || List(ObjectsSection, FrameList, "frames").Exists(f => f.Items![FJoints].Items!.Exists(v => v.Number == at)) || List(ObjectsSection, ShellList, "areas").Exists(s => (s.Items![SJoints].Items ?? []).Exists(v => v.Number == at))
+            || LinkJoints().Any(v => v.Number == at)) return;
+        RemoveLoneJoint(unique, drawnAgain: true);
+    }
+
+    /// <summary>Plan points a step of its own left without a joint or a bay.</summary>
+    internal void DropPointsAlone(IEnumerable<int> points)
+    {
+        orphanPoints.UnionWith(points);
+        DropOrphanPoints(List(ObjectsSection, JointList, "joints"));
+    }
+
+    /// <summary>The joints that keep a support in the Engine's model with nothing on them: a delete leaves these (a tower's joint
+    /// another tower's object stood on, 2026-12-31).</summary>
+    internal readonly HashSet<string> SupportsKept = new(StringComparer.Ordinal);
+
     /// <summary>Takes out a joint SAFE made for a strip that is gone, with its plan point, when nothing is connected to it any
     /// more. A joint the user drew (field 15 = 1) stays, as SAFE 20.1 keeps one (its save 16).</summary>
     internal void RemoveStripEnd(string unique)

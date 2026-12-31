@@ -82,6 +82,30 @@ public static class StorySpans
             }
     }
 
+    /// <summary>Takes these stories' objects away with everything on them, as ETABS does when a story or a tower is deleted with what
+    /// is on it. Returns the objects and the supports that went.</summary>
+    public static (int Objects, int Supports) DropStories(StructuralModel m, IReadOnlySet<string> gone)
+    {
+        var supports = gone.Count == 0 ? 0 : DropJoints(m, gone);
+        for (var i = 0; i < m.Stories.Count; i++)
+        {
+            if (!gone.Contains(m.Stories[i].Name)) continue;
+            var under = i;
+            while (under >= 0 && gone.Contains(m.Stories[under].Name) && !m.IsBase(under)) under--;
+            if (under >= 0 && !gone.Contains(m.Stories[under].Name)) KeepJoints(m, m.Stories[i].Name, m.Stories[under].Name, gone);
+        }
+        var standing = PointsOn(m, gone);
+        var removed = m.LineAssigns.RemoveAll(x => gone.Contains(x.Story)) + m.AreaAssigns.RemoveAll(x => gone.Contains(x.Story));
+        m.PointAssigns.RemoveAll(x => gone.Contains(x.Story));
+        m.LineLoads.RemoveAll(x => gone.Contains(x.Story)); m.AreaLoads.RemoveAll(x => gone.Contains(x.Story)); m.PointLoads.RemoveAll(x => gone.Contains(x.Story));
+        m.Lines.RemoveAll(l => !m.LineAssigns.Exists(x => x.Label == l.Label));
+        SlabDefs.DropNullLines(m);
+        m.Areas.RemoveAll(l => !m.AreaAssigns.Exists(x => x.Label == l.Label));
+        DropOpenings(m);
+        DropPoints(m, standing);
+        return (removed, supports);
+    }
+
     /// <summary>The plan points the objects on these stories stand on (its lines' ends, its areas' corners, its points).</summary>
     public static HashSet<string> PointsOn(StructuralModel m, IReadOnlySet<string> stories)
     {

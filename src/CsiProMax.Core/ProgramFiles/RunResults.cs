@@ -225,13 +225,55 @@ public sealed class RunResults : IDisposable
     /// <summary>Each joint's UX, UY, UZ, RX, RY and RZ of a step (a mode, for modes); null when they are not kept.</summary>
     public double[][]? GetDisplacements(RunCase c, int step = 0) => ByJoint("Displ", c, step);
 
-    /// <summary>Each joint's FX, FY, FZ, MX, MY and MZ (0 where it is free); null when they are not kept.</summary>
-    public double[][]? GetReactions(RunCase c, int step = 0) => ByJoint("React", c, step);
+    /// <summary>
+    /// Each joint's FX, FY, FZ, MX, MY and MZ (0 where it is free), its springs' forces included; null when they are not kept.
+    /// The files keep what the supports give and what the springs give apart, and ETABS's tables have the sum: a joint on
+    /// a point spring had a reaction of 0 here, and the base reactions were short of the springs (found on its run RS1N, 2026-12-31).
+    /// </summary>
+    public double[][]? GetReactions(RunCase c, int step = 0)
+    {
+        if (Reactions(c, step) is not { } all) return null;
+        var v = new double[Joints.Count][];
+        for (var j = 0; j < v.Length; j++) v[j] = all.AsSpan(6 * j, 6).ToArray();
+        return v;
+    }
+
+    private double[]? Reactions(RunCase c, int step)
+    {
+        if (JointValues("React", c, step) is not { } all) return null;
+        if (!c.Results.TryGetValue("Spring", out var blocks) || blocks.Count == 0) return all;
+        if (step >= blocks.Count || FileOf("Spring") is not { } f) return null;
+        var (start, end) = blocks[step];
+        var n = Joints.Count;
+        if (end > f.Length) return null;
+        // a linear case or a mode: six forces for every joint, as the reactions
+        if (end - start == 48L * n)
+        {
+            var linear = Doubles(f, start, 6 * n);
+            for (var k = 0; k < all.Length; k++) all[k] += linear[k];
+            return all;
+        }
+        // a nonlinear one: where each joint's record is, then the records. A record is a count and as many energies of 16 bytes, with the
+        // six forces before them for a joint that has springs.
+        if (end - start < 12L * n) return null;
+        var block = new byte[end - start];
+        f.Position = start;
+        f.ReadExactly(block);
+        for (var j = 0; j < n; j++)
+        {
+            long at = BitConverter.ToInt64(block, 8 * j) - start, next = j + 1 < n ? BitConverter.ToInt64(block, 8 * j + 8) - start : block.Length, size = next - at;
+            if (at < 8L * n || size < 4 || next > block.Length) return null;
+            if (4 + 16L * BitConverter.ToInt32(block, (int)at) == size) continue;
+            if (size < 52 || 52 + 16L * BitConverter.ToInt32(block, (int)at + 48) != size) return null;
+            for (var k = 0; k < 6; k++) all[6 * j + k] += BitConverter.ToDouble(block, (int)at + 8 * k);
+        }
+        return all;
+    }
 
     /// <summary>The reactions' sum: FX, FY, FZ, and MX, MY, MZ about the origin.</summary>
     public double[]? GetBaseReaction(RunCase c, int step = 0)
     {
-        if (JointValues("React", c, step) is not { } r) return null;
+        if (Reactions(c, step) is not { } r) return null;
         var t = new double[6];
         for (var j = 0; j < Joints.Count; j++)
         {
@@ -322,7 +364,7 @@ public sealed class RunResults : IDisposable
     ///
     /// The same as ETABS's own tables on its run RS1P (2026-12-31): the forces of 61 hinges in a pushover of 37 steps, a direct history of
     /// 61 and a gravity case (13,167 values), and the forces and deformations of two panel zones in those and in a linear modal history of 101
-    /// steps. The shears and moments of a link with a length have not been compared yet.
+    /// steps; and of drawn links in its run RS1N (see <see cref="GetLinkStateForces"/>).
     /// </summary>
     public (double[] Moved, double[] Force)[]? GetLinkStates(RunCase c, int step = 0)
     {
@@ -331,13 +373,13 @@ public sealed class RunResults : IDisposable
         var (start, end) = blocks[step];
         var n = links.Count;
         if (end > f.Length) return null;
-        if (end - start == 14L * 8 * n)
+        if (end - start == 14L * 8 * n || end - start == 20L * 8 * n)
         {
-            // a modal history: every link's six deformations, then every link's six forces, then two energies each
+            // a modal history: every link's six deformations, then every link's six forces, then two energies each (a nonlinear one has eight)
             var all = Doubles(f, start, 12 * n);
             return [.. links.Select((_, k) => (all.AsSpan(6 * k, 6).ToArray(), all.AsSpan(6 * (n + k), 6).ToArray()))];
         }
-        if (end - start != (8L + size) * n) return null;
+        if (end - start < (8L + size) * n) return null; // a multilinear link has 48 bytes more, after its energies
         var block = new byte[end - start];
         f.Position = start;
         f.ReadExactly(block);
@@ -350,6 +392,27 @@ public sealed class RunResults : IDisposable
             states[k] = (Six(24), Six(36));
         }
         return states;
+    }
+
+    /// <summary>
+    /// Each link's P, V2, V3, T, M2 and M3 at its I end and its J end in a step of a nonlinear static case, a direct history or a modal
+    /// history, as ETABS's table "Element Forces - Links" gives them: the program keeps the J end's, and the I end's moments are larger by
+    /// the shears times the link's length. The same as ETABS's table for eight kinds of links 3.5 m and 3.64 m long, one leaning and two
+    /// turned, in a nonlinear static case of 3 steps and a nonlinear modal history of 101 (its run RS1N, 2026-12-31). All had their shear
+    /// at the J end, as ETABS sets it when nothing else is given.
+    /// </summary>
+    public (double[] I, double[] J)[]? GetLinkStateForces(RunCase c, int step = 0)
+    {
+        if (GetLinkStates(c, step) is not { } states) return null;
+        return [.. states.Select((s, k) =>
+        {
+            var l = Links![k];
+            if (l.Axes.Length == 0) return (s.Force, s.Force);
+            RunJoint p = Joints[l.I], q = Joints[l.J];
+            var length = Math.Sqrt((q.X - p.X) * (q.X - p.X) + (q.Y - p.Y) * (q.Y - p.Y) + (q.Z - p.Z) * (q.Z - p.Z));
+            var f = s.Force;
+            return (new[] { f[0], f[1], f[2], f[3], f[4] + length * f[2], f[5] + length * f[1] }, f);
+        })];
     }
 
     private static double[] Along(double[] axes, double[] v, int from) => [.. Enumerable.Range(0, 3).Select(k => axes[3 * k] * v[from] + axes[3 * k + 1] * v[from + 1] + axes[3 * k + 2] * v[from + 2])];

@@ -22,6 +22,7 @@ public static class Cladding
         // Top story first, as ETABS lists the assignments; an edge on several stories is one object assigned to each.
         for (var si = m.Stories.Count - 1; si >= 1; si--)
         {
+            if (m.IsBase(si)) continue;
             var story = m.Stories[si].Name;
             List<((double X, double Y) A, (double X, double Y) B)> edges;
             if (use == "columns")
