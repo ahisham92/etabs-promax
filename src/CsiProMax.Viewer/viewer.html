@@ -11250,7 +11250,10 @@ async function hmDefs() {
 }
 // The units by the names the forms know: SAFE's own file says LB, which made each form's defaults the kN ones (4.44822 for 1000 lb/in/in, 2026-12-23).
 const hmForce = {kn: "kN", n: "N", kip: "kip", lb: "lb", tonf: "tonf", kgf: "kgf"};
-const hmU = () => { const u = (hm.defs && hm.defs.units) || {}; return {f: hmForce[(u.force || "kN").toLowerCase()] || u.force, l: (u.length || "m").toLowerCase()}; };
+// The definitions are thrown away after each change and read again: a form opened in between takes the units of the model in view. It said kN and m
+// then, whatever the model was in, so 1 typed under "m" moved the members 1 in (SAFE's forms beside their pictures, 2026-12-31).
+const hmUnits = () => (hm.defs && hm.defs.units) || modelU();
+const hmU = () => { const u = hmUnits(); return {f: hmForce[(u.force || "kN").toLowerCase()] || u.force, l: (u.length || "m").toLowerCase()}; };
 
 // ---- menus ----
 function modelerMenus(m) {
@@ -19686,7 +19689,7 @@ async function sapObjRows(names) {
 // project files field/reference-forms/sap2000/Assign/JointLoads and FrameLoads, Frame/Frame Fireproofing *). Every
 // form sets SAP2000's own table rows on the selected objects through assign_sap_loads, with SAP2000's Add to Existing,
 // Replace Existing and Delete Existing options; the rows go into the .s2k as SAP2000 has them.
-const sapLdTemp = () => ((hm.defs && hm.defs.units) || {}).temperature || (/^(ft|in)$/.test(hmU().l) ? "F" : "C");
+const sapLdTemp = () => hmUnits().temperature || (/^(ft|in)$/.test(hmU().l) ? "F" : "C");
 const sapLdOpts = (id, del, what) => `<fieldset><legend>Options</legend>${del ? "" : `<label><input type="radio" name="${id}" value="add"> Add to Existing ${what || "Loads"}</label>`}<label><input type="radio" name="${id}" value="replace" checked> Replace Existing ${what || "Loads"}</label><label><input type="radio" name="${id}" value="delete"> Delete Existing ${what || "Loads"}</label></fieldset>`;
 const sapLdPat = (defs, id) => `<select id="${id}" style="width:225px">${opts(defs.load_patterns.map(p => p.name), hm.pattern && defs.load_patterns.some(p => p.name === hm.pattern) ? hm.pattern : (defs.load_patterns[0] || {}).name)}</select>`;
 const sapLdGrid = rows => `<div style="display:grid;grid-template-columns:1fr 225px;gap:6px 8px;align-items:center">${rows.map(([l, c]) => `<span>${l}</span>${c}`).join("")}</div>`;
@@ -21444,7 +21447,7 @@ const etInM = (v, D, u) => D.l === "in" ? v / D.k : inTo(v, u);
 // A new wall's sizes: round inches in an inch or foot model, ETABS's own round millimetres in a metric one (250 thick; a composite wall's
 // 300, 12, 12, 16 and 300: pictured 2026-12-31).
 const etStartM = (inch, mm, D, u) => /^(in|ft)$/.test(D.l) ? etInM(inch, D, u) : inTo(mm / 25.4, u);
-function etaUnits() { const u = hmU(); return {f: u.f, l: u.l, mass: `${u.f}-s²/${u.l}`, mmi: `${u.f}-${u.l}-s²`, fl: `${u.f}-${u.l}`, temp: (hm.defs && hm.defs.units && hm.defs.units.temperature) || (u.f === "kip" || u.f === "lb" ? "F" : "C")}; }
+function etaUnits() { const u = hmU(); return {f: u.f, l: u.l, mass: `${u.f}-s²/${u.l}`, mmi: `${u.f}-${u.l}-s²`, fl: `${u.f}-${u.l}`, temp: hmUnits().temperature || (u.f === "kip" || u.f === "lb" ? "F" : "C")}; }
 const etaCss = `<style>.etaF fieldset{margin:0 0 8px}.etaF legend{color:var(--fblue)}.etaF label{display:block;margin:4px 0}.etaF .g3{display:grid;grid-template-columns:1fr 120px 70px;gap:5px 8px;align-items:center}.etaF .g3 input{width:120px}.etaF .mid{display:block;margin:8px auto 0}.etaF fieldset.dis legend{color:#999}.etaF div[style*="grid"]>input,.etaF div[style*="grid"]>select{min-width:0}</style>`;
 // ETABS greys OK and Apply (and the form's other buttons it names) while nothing the form assigns to is selected; Close
 // stays (Assign/Shell/Shell Thickness Overwrites (nothing selected).jpg, Shell Insertion Point 1, Shell Edge Releases; Ahmed 2026-12-15).
@@ -28846,7 +28849,7 @@ const sapXRadio = (name, val, label, on) => `<label class="sapx-r"><input type="
 const sapXRadioVal = (d, name) => (d.querySelector(`input[name="${name}"]:checked`) || {}).value;
 const sapXPlus = (id, list, v, w) => `<span style="display:inline-flex;gap:4px;align-items:center"><button type="button" class="sapx-plus" data-plus="${id}">+</button><select id="${id}" style="width:${w || 220}px">${opts(list, v || list[0] || "")}</select></span>`;
 const sapXEnable = (d, ids, on) => ids.forEach(id => { const x = q(d, "#" + id); if (x) { x.disabled = !on; const row = x.closest(".sapx-l"); if (row) row.classList.toggle("sapx-off", !on); } });
-const sapXUnits = () => { const u = hmU(), t = ((hm.defs && hm.defs.units) || {}).temperature || "C"; return {...u, t, mass: u.f + "-s²/" + u.l, perArea: u.f + "/" + u.l + "/" + u.l + "²"}; };
+const sapXUnits = () => { const u = hmU(), t = hmUnits().temperature || "C"; return {...u, t, mass: u.f + "-s²/" + u.l, perArea: u.f + "/" + u.l + "/" + u.l + "²"}; };
 async function sapXJointPatterns() { const dd = (await hmRun("definition_data", {}, true)).result || {tables: {}}; return ["Default", ...(((dd.tables || {})["Joint Pattern Definitions"] || {}).rows || []).map(r => r.Pattern).filter(n => n && n !== "Default")]; }
 function sapXWirePlus(d, act) { d.querySelectorAll("[data-plus]").forEach(b => b.onclick = () => act(b.dataset.plus)); }
 // Assign to every object one call, or one per object when each keeps its own value (Add to Existing).
