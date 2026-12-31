@@ -238,6 +238,8 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
+| The first column of a file that has none: **refused at the save by name**, nothing is written (found 2026-12-31) | Nothing: a new column is copied from one of the file's own, and such a file has none | SAFE 20.1: a file with one slab and a column section, saved with no column (`column-0.FDB`); one column drawn below the slab with nothing assigned, saved again (`column-1.FDB`) |
+| A wall drawn from the base in a file with no support anywhere: **refused at the save by name**, nothing is written (found 2026-12-31) | Nothing: the wall's new joints at the base are copied from a supported joint there, and such a file has none | SAFE 20.1: a file with one slab, a wall section and no support, saved (`wall-0.FDB`); one wall drawn from the base up to the slab, saved again (`wall-1.FDB`) |
 | A column drawn between two points, a column on the plan point of one over several stories, a sloping wall deleted | ETABS's saves (R41, M03, S02) | The same drawn in SAFE |
 | Column sections: bar sizes | ETABS's column bar record. The bars drawn in the section follow its cover, ties, bar size and counts (bars that do not fit are left as drawn), as on every column of Ehab's saves and of the ETABS and SAFE 22.7 files | A column section with other longitudinal and tie bars |
 | A second temperature load on a floor that has one | ETABS keeps a frame's second temperature as a record after the first (E2, 2026-12-14) | A floor given two temperatures |
