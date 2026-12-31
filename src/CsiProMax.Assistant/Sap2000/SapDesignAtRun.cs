@@ -94,6 +94,15 @@ public static class SapDesignAtRun
             }
             var targets = tables.GetValueOrDefault("JOINT COORDINATES")?.Count(r => r.GetValueOrDefault("TargetGX") is { Length: > 0 }) ?? 0;
             Put(link, ToPut(tables, again), said);
+            // A preference table put in can bring the code SAP2000 opened the file with back (AASHTO Concrete 07 became ACI 318-08 again, COD of 2026-12-31), so each is looked at once more.
+            foreach (var (kind, api) in Designs.Where(d => again.Contains(d.Kind)))
+            {
+                var want = SapDesign.FileCode(kind, SapKept.CodesOf(tables).First(c => c.Kind == kind).Code);
+                if (CodeIn(link, api) is not { } has || SameCode(kind, has, want)) continue;
+                var back = (bool)link.Raw($"set the {kind.ToLowerInvariant()} design code to {want}", m => Convert.ToInt32(Design(m, api).SetCode(want)) == 0)! && CodeIn(link, api) is { } now && SameCode(kind, now, want);
+                said.Add(back ? $"{program} went back to {has} for the {kind.ToLowerInvariant()} design as it took the preferences; it is set to {want} again. Check its preferences in the program."
+                    : $"{program} went back to {has} for the {kind.ToLowerInvariant()} design as it took the preferences and did not take {want} again: its design results are by {has}.");
+            }
 // The Engine's own Analyze > Modify Undeformed Geometry has moved the joints towards them, and the moved joints are in the file (2026-12-30).
             var shaped = tables.GetValueOrDefault("JOINT COORDINATES")?.Exists(r => r.GetValueOrDefault("TargetCase") is { Length: > 0 }) == true;
             if (targets > 0) said.Add(shaped ? $"The model was run in the shape Analyze > Modify Undeformed Geometry gave it for the target position{(targets == 1 ? "" : "s")} of {targets} joint{(targets == 1 ? "" : "s")}. Use it again if the loaded shape is not close enough yet."
@@ -183,6 +192,8 @@ public static class SapDesignAtRun
             // Bracing is in the .sdb the Engine wrote (SapBracing, 2026-12-30), so only a row SAP2000 does not have goes in: sent again it could stand there twice.
             if (group.Key.StartsWith("FRAME DESIGN BRACING", StringComparison.OrdinalIgnoreCase) && Rows(link, table.Key) is { Count: > 0 } there)
                 send = [.. group.GroupBy(i => i.Object).Where(g => Missing(there, [.. g]).Count > 0).SelectMany(g => g)];
+            // A code's preferences are one row: what SAP2000 shows already is not sent, because applying the table can change the code itself (COD, 2026-12-31).
+            if (send[..1] is [{ WholeRow: false, Key.Length: 0 }]) send = Missing(Rows(link, table.Key), send);
             if (send.Count == 0) continue;
             if (!send[0].WholeRow && send.Select(i => i.Object).Distinct().Count() >= 20 && Words(send) is { Count: > 0 } words && Send(link, table.Key, words) is not null)
                 foreach (var one in words)
@@ -242,7 +253,8 @@ public static class SapDesignAtRun
             return (List<Dictionary<string, string>>)link.Raw($"read {key}", m =>
             {
                 int version = 0, records = 0; string[] fields = [], data = [];
-                m.DatabaseTables.GetTableForEditingArray(key, "", ref version, ref fields, ref records, ref data);
+                // A table that is not there now leaves SAP2000's list of tables with 10 of its some 200, and no result can be read, until the edit is given up (COD, 2026-12-31).
+                if (Convert.ToInt32(m.DatabaseTables.GetTableForEditingArray(key, "", ref version, ref fields, ref records, ref data)) != 0) m.DatabaseTables.CancelTableEditing();
                 fields ??= []; data ??= [];
                 if (data.Length == 0 && Etabs.EditableTables.ReadByGroupAll(link.Program, m, key) is (string[] allFields, string[] allData, int _)) (fields, data) = (allFields, allData);
                 return Enumerable.Range(0, fields.Length == 0 ? 0 : data.Length / fields.Length)

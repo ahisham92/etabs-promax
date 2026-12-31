@@ -1370,11 +1370,9 @@ public static partial class EdbModel
                 {
                     case 2:
                     {
-                        // Generated time histories (I03 of batch I): their values in the run of 45 numbers, an int and a
-                        // byte after the site coefficients (fields 113 to 159 of format 13). Formats 10 and 11 (ETABS 19 and
-                        // 20, SAFE 20.1's field test model) have no i i d d d i between Fv and that run (Ehab 2026-12-06).
-                        var first = f.Format == 13 ? 113 : f.Items!.FindIndex(x => x.Name == "Fv") + 1;
-                        var run = EdbEdits.Run(f.Items!, first, first + 46);
+                        // Generated time histories (I03 of batch I): their values follow the site coefficients, 795 bytes from field 3 on in formats 12 and 13.
+                        // Formats 10 and 11 (ETABS 19 and 20, SAFE 20.1's field test model) have less between Fv and them (Ehab 2026-12-06).
+                        var run = SapFunctionRecords.Run(f)[(f.Format switch { 10 => 746, 11 => 759, _ => 795 })..];
                         double Rd(int at) => BitConverter.ToDouble(run, at);
                         int Ri(int at) => BitConverter.ToInt32(run, at);
                         string[] more = code switch
@@ -1396,12 +1394,15 @@ public static partial class EdbModel
                         else if (code == 15)
                         {
                             // Eurocode 8 2004: ag, country, direction, spectrum type, ground type, vertical ratio, q.
-                            var vertical = I(f, 66) == 2;
-                            words.AddRange(["SPECTYPE", Q("EUROCODE8-2004"), "COUNTRY", Q(I(f, 65) == 1 ? "CEN Default" : "Country" + I(f, 65)),
-                                "DIRECTION", Q(vertical ? "Vertical" : "Horizontal"), "AG", N(D(f, 64)), "SPECTRUMTYPE", Q(N(I(f, 67)))]);
-                            if (vertical) words.AddRange(["ACCRATIO", N(D(f, 70))]);
-                            else words.AddRange(["GROUNDTYPE", Q(Word(["", "A", "B", "C", "D", "E"], I(f, 68)))]);
-                            words.AddRange(["Q", N(D(f, 75))]);
+                            var ec = SapFunctionRecords.Run(f);
+                            int Whole(int at) => BitConverter.ToInt32(ec, at);
+                            double Real(int at) => BitConverter.ToDouble(ec, at);
+                            var vertical = Whole(476) == 2;
+                            words.AddRange(["SPECTYPE", Q("EUROCODE8-2004"), "COUNTRY", Q(Whole(472) == 1 ? "CEN Default" : "Country" + Whole(472)),
+                                "DIRECTION", Q(vertical ? "Vertical" : "Horizontal"), "AG", N(Real(464)), "SPECTRUMTYPE", Q(N(Whole(480)))]);
+                            if (vertical) words.AddRange(["ACCRATIO", N(Real(496))]);
+                            else words.AddRange(["GROUNDTYPE", Q(Word(["", "A", "B", "C", "D", "E"], Whole(484)))]);
+                            words.AddRange(["Q", N(Real(536))]);
                         }
                         else if (code == 18)
                         {
@@ -1412,9 +1413,9 @@ public static partial class EdbModel
                         }
                         else if (code == 3)
                         {
-                            // UBC 97 (I04): Ca and Cv at bytes 2 and 10 of the run from field 12.
-                            var run = EdbEdits.Run(f.Items!, 12, 14);
-                            words.AddRange(["SPECTYPE", Q("UBC97"), "CA", N(BitConverter.ToDouble(run, 2)), "CV", N(BitConverter.ToDouble(run, 10))]);
+                            // UBC 97 (I04): Ca and Cv.
+                            var run = SapFunctionRecords.Run(f);
+                            words.AddRange(["SPECTYPE", Q("UBC97"), "CA", N(BitConverter.ToDouble(run, 54)), "CV", N(BitConverter.ToDouble(run, 62))]);
                         }
                         else if (code == 44)
                             // ASCE 7-16 (I04): as ETABS writes it, without Fa and Fv.

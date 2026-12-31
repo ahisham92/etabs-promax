@@ -34037,16 +34037,28 @@ SAP_RS["EuroCode8 1994"] = {
 };
 
 // A country with values of its own and ground S1 (Q5, 2026-12-23): the Engine does not know them, so S, Tb, Tc, Td and Beta are typed.
-const EC8_OWN = v => (["Norway", "Portugal", "Singapore", "Other"].includes(v.Country) || v.GroundType === "S1") && !EC8_COUNTRY(v);
-// Five ETABS has itself and lets no one change (F119, F120, F122, G107 to G111, 2026-12-23): [S, TB, TC, TD], type 1.
-const EC8_COUNTRY = v => v._etabs && v.Direction !== "Vertical" && v.SpecType !== "2" && {"Norway B": [1.3, 0.1, 0.25, 1.5],
-  "Portugal B": [1.35 - 0.35 / 3 * (Math.min(4, Math.max(1, RS.n(v.Ag) * 9.80665)) - 1), 0.1, 0.6, 2], "Singapore C": [1.6, 0.4, 1.1, 10.4], "Singapore D": [2.5, 0.9, 1.6, 4.6], "Singapore S1": [3.2, 1.6, 2.4, 2.4]}[v.Country + " " + v.GroundType];
+const EC8_OWN = v => v._etabs ? v.Country === "Other" || (v.Country === "Malaysia" && !EC8_COUNTRY(v)) : ["Norway", "Portugal", "Singapore", "Other"].includes(v.Country) || v.GroundType === "S1";
+// Those ETABS has itself and lets no one change, as its own tables gave them back (F119, F120, F122, G107 to G111, 2026-12-23; every ground of Norway and Portugal and A, B and D of
+// Malaysia's territories, NPZ11 of 2026-12-31): [S, TB, TC, TD], type 1. A vertical one of Norway or Portugal has ground B's. The same as EtabsFunctionRecords.OfCountry.
+const EC8_COUNTRY = v => {
+  if (!v._etabs) return null;
+  const vert = v.Direction === "Vertical" && ["Norway", "Portugal"].includes(v.Country), ground = vert ? "B" : v.Country === "Singapore" ? v.SGroundType || v.GroundType : v.GroundType;
+  const falls = most => most - (most - 1) / 3 * (Math.min(4, Math.max(1, RS.n(v.Ag) * 9.80665)) - 1);
+  return {"Norway A": [1, 0.1, 0.2, 1.7], "Norway B": [1.3, 0.1, 0.25, 1.5], "Norway C": [1.4, 0.1, 0.3, 1.5], "Norway D": [1.55, 0.15, 0.4, 1.6], "Norway E": [1.65, 0.1, 0.3, 1.4],
+    "Portugal A": [1, 0.1, 0.6, 2], "Portugal B": [falls(1.35), 0.1, 0.6, 2], "Portugal C": [falls(1.6), 0.1, 0.6, 2], "Portugal D": [falls(2), 0.1, 0.8, 2], "Portugal E": [falls(1.8), 0.1, 0.6, 2],
+    "Singapore C": [1.6, 0.4, 1.1, 10.4], "Singapore D": [2.5, 0.9, 1.6, 4.6], "Singapore S1": [3.2, 1.6, 2.4, 2.4],
+    "Malaysia Peninsular A": [1, 0.05, 0.2, 2.2], "Malaysia Peninsular B": [1.4, 0.05, 0.3, 2.2], "Malaysia Peninsular D": [1.35, 0.3, 0.8, 2.2], "Malaysia Sabah A": [1, 0.1, 0.4, 2], "Malaysia Sabah B": [1.4, 0.15, 0.4, 2],
+    "Malaysia Sabah D": [1.35, 0.2, 0.8, 2], "Malaysia Sarawak A": [1, 0.05, 0.5, 1.2], "Malaysia Sarawak B": [1.2, 0.15, 0.5, 1.2], "Malaysia Sarawak D": [1.35, 0.2, 0.5, 1.2]}[
+    v.Country + " " + (v.Country === "Malaysia" ? v.MSpecType + " " : "") + ground];
+};
+// ETABS has type 2 for CEN Default only, and a vertical spectrum for CEN Default, Norway and Portugal only: anything else sent came back as type 1 and Horizontal (NPZ11).
+const EC8_VERTICAL = v => ["CEN Default", "Norway", "Portugal"].includes(v.Country);
 SAP_RS["EuroCode8 2004"] = {
   table: "Function - Response Spectrum - EuroCode8 2004",
   title: "Response Spectrum EuroCode 8 - 2004 Function Definition",
   layout: "side",
   items: [
-    {k: "Country", label: "Country", choices: ["CEN Default", "Norway", "Portugal", "Singapore", "Other"], etChoices: ["CEN Default", "Bulgaria", "Denmark", "Finland", "Greece", "Ireland", "Italy", "Norway", "Portugal", "Romania", "Singapore", "Slovenia", "Sweden", "United Kingdom"], def: "CEN Default"},
+    {k: "Country", label: "Country", choices: ["CEN Default", "Norway", "Portugal", "Singapore", "Other"], etChoices: ["CEN Default", "Norway", "Singapore", "Portugal", "Malaysia", "Other"], def: "CEN Default"},
     {k: "Direction", label: "Direction", choices: ["Horizontal", "Vertical"], def: "Horizontal"},
     {k: "Ag", label: "Horizontal Ground Accel.,  ag/g", def: "0.4"},
     {k: "SpecType", label: "Spectrum Type", choices: ["1", "2"], def: "1"},
@@ -34060,7 +34072,7 @@ SAP_RS["EuroCode8 2004"] = {
     {k: "BehaveFact", label: "Behavior Factor, q", def: "2."},
   ],
   calc(v) {
-    const ag = RS.n(v.Ag), q = RS.n(v.BehaveFact), type2 = v.SpecType === "2", vert = v.Direction === "Vertical";
+    const cen = !v._etabs || v.Country === "CEN Default", ag = RS.n(v.Ag), q = RS.n(v.BehaveFact), type2 = v.SpecType === "2" && cen, vert = v.Direction === "Vertical" && (!v._etabs || EC8_VERTICAL(v));
     // EN 1998-1 Tables 3.2 (Type 1), 3.3 (Type 2): S, TB, TC, TD.
     const T1 = {A: [1.0, 0.15, 0.4, 2.0], B: [1.2, 0.15, 0.5, 2.0], C: [1.15, 0.20, 0.6, 2.0], D: [1.35, 0.20, 0.8, 2.0], E: [1.4, 0.15, 0.5, 2.0]};
     const T2 = {A: [1.0, 0.05, 0.25, 1.2], B: [1.35, 0.05, 0.25, 1.2], C: [1.5, 0.10, 0.25, 1.2], D: [1.8, 0.10, 0.30, 1.2], E: [1.6, 0.05, 0.25, 1.2]};
@@ -34070,7 +34082,7 @@ SAP_RS["EuroCode8 2004"] = {
       a = ag * avg; S = 1; TB = 0.05; TC = 0.15; TD = 1.0;
     }
     let beta = 0.2;
-    if (EC8_COUNTRY(v)) [S, TB, TC, TD] = EC8_COUNTRY(v);
+    const own = EC8_COUNTRY(v); if (own) { [S, TB, TC, TD] = own; if (vert) S = 1; }
     if (EC8_OWN(v)) { [S, TB, TC, TD, beta] = ["SoilFact", "Tb", "Tc", "Td", "LBFact"].map(k => RS.n(v[k])); if (![S, TB, TC, TD, beta].every(isFinite)) return sapNoCurve; }
     // ETABS's vertical one has the 3.0 of the elastic spectrum (3.2.2.3) over q where 3.2.2.5 has 2.5, 20% on the safe side, whatever S and
     // ground its record has (F126, G100 and EF3's G003, 2026-12-23). SAP2000's own is not known and stays the code's.
@@ -34078,7 +34090,7 @@ SAP_RS["EuroCode8 2004"] = {
     // The lower bound is beta ag for the vertical spectrum too: the programs do not take avg there (ETABS's F126; TCVN's F376).
     const sa = T => T < TB ? a * S * (2 / 3 + T / TB * (top / q - 2 / 3)) : T <= TC ? a * S * top / q : T <= TD ? Math.max(a * S * top / q * TC / T, beta * ag) : Math.max(a * S * top / q * TC * TD / (T * T), beta * ag);
     const grid = [0, ...RS.range(0.05, TB, 0.05), TB, TC, ...RS.range(0.25, 10, 0.25).filter(t => t > TC + 1e-9)];
-    return {set: {SoilFact: S, AvgOverAg: avg, Tb: TB, Tc: TC, Td: TD, LBFact: beta}, pts: RS.curve(sa, grid)};
+    return {set: {SoilFact: vert && own ? "" : S, AvgOverAg: avg, Tb: TB, Tc: TC, Td: TD, LBFact: beta, ...(cen ? {} : {SpecType: "1", Direction: vert ? "Vertical" : "Horizontal"})}, pts: RS.curve(sa, grid)};
   },
   notes: "EN 1998-1 3.2.2.5 design spectrum with CEN Tables 3.2/3.3; all visible rows match. S, Tb, Tc, Td and Beta are greyed (calculated) as in the picture. Avg/Ag is greyed and blank for Horizontal (as shown); for Vertical it stays greyed and is filled from Table 3.4 (0.90 Type 1, 0.45 Type 2), with S = 1, Tb/Tc/Td = 0.05/0.15/1.0 (behaviour from knowledge, not pictured). Country list is from knowledge (only 'CEN Default' is visible); National Annex values are not implemented - every country uses the CEN tables (gap). Direction, Spectrum Type (1/2) and Ground Type (A..E) lists from knowledge. Grid past 1.25 s (0.25 s steps to 10 s) is a guess.",
 };
@@ -34334,7 +34346,7 @@ SAP_RS["Italian 3274"] = {
     {k: "PGA", label: "Peak Ground Acceleration", def: "0.25"},
     {k: "SoilType", label: "Soil Type", choices: ["A", "B", "C", "D", "E"], def: "C"},
     {k: "StructFact", label: "Structure Factor", def: "1."},
-    {k: "SpecLevel", label: "Spec Level/Direction/Structure", choices: ["SLU/H/Building", "SLU/V/Building", "Elastic/H/Building", "Elastic/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "Elastic/H/Bridge", "Elastic/V/Bridge"], etChoices: ["SLU/H/Building", "SLU/V/Building", "SLD/H/Building", "SLD/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "SLD/H/Bridge", "SLD/V/Bridge"], def: "SLU/H/Building"},
+    {k: "SpecLevel", label: "Spec Level/Direction/Structure", choices: ["SLU/H/Building", "SLU/V/Building", "Elastic/H/Building", "Elastic/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "Elastic/H/Bridge", "Elastic/V/Bridge"], etChoices: ["SLU/H/Building", "SLU/H/Bridge", "SLU/V/Building", "SLU/V/Bridge", "EL/H/Building", "EL/H/Bridge", "EL/V/Building", "EL/V/Bridge"], def: "SLU/H/Building"},
     // One SAP2000 drop-down writes three table fields: Direction and StructType follow it and are not drawn.
     {k: "Direction", label: "Direction", out: true, hidden: true},
     {k: "StructType", label: "Structure Type", out: true, hidden: true},
@@ -34520,7 +34532,7 @@ function KBC_ITEMS(extra) {
     {k: "S1", label: "1 Sec Spectral Accel, S1", indent: true, def: "0.22"},
     ...extra,
     {sep: true},
-    {k: "SiteClass", label: "Site Class", choices: ["SA", "SB", "SC", "SD", "SE"], etChoices: ["SA", "SB", "SC", "SD", "SE", "SF"], def: "SB"},
+    {k: "SiteClass", label: "Site Class", choices: ["SA", "SB", "SC", "SD", "SE"], def: "SB"},
     {k: "Fa", label: "Site Coefficient, Fa", indent: true, out: true, def: "1.", en: v => v.SiteClass === "SF"},
     {k: "Fv", label: "Site Coefficient, Fv", indent: true, out: true, def: "1.", en: v => v.SiteClass === "SF"},
     {sep: true},
@@ -34557,7 +34569,7 @@ SAP_RS["KDS 41 17 00:2019"] = {
     {k: "TL", label: "Long-Period Transition Period", indent: true, out: true, def: "5."},
     {k: "SWave", check: true, label: "Depth to MR >20m and S-Wave Velocity >=360m/s", indent: true, def: "Yes"},
     {sep: true},
-    {k: "SiteClass", label: "Site Class", choices: ["S1", "S2", "S3", "S4", "S5"], etChoices: ["S1", "S2", "S3", "S4", "S5", "S6"], def: "S2"},
+    {k: "SiteClass", label: "Site Class", choices: ["S1", "S2", "S3", "S4", "S5"], def: "S2"},
     {k: "Fa", label: "Site Coefficient, Fa", indent: true, out: true, def: "1.38", en: v => v.SiteClass === "S6"},
     {k: "Fv", label: "Site Coefficient, Fv", indent: true, out: true, def: "1.104", en: v => v.SiteClass === "S6"},
     {sep: true},
@@ -34608,13 +34620,13 @@ function CFE_CALC(v) {
   const sa = t => a(t) / Qp(t);
   return {set: {}, pts: RS.curve(sa, [...RS.range(0, 1, 0.1), Ta, Tb, 1.2, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 8, 10])};
 }
-function CFE_ITEMS(classLabel, irrLabel, irrChoices) {
+function CFE_ITEMS(classLabel, irrLabel) {
   return [
     {k: "Zone", label: "Seismic Zone, Z", choices: ["A", "B", "C", "D"], def: "B"},
     {k: "Classification", label: classLabel, choices: ["1", "2"], def: "2"},
     {k: "SoilType", label: "Soil Type, S", choices: ["I", "II", "III"], def: "II"},
     {k: "BehaviorFactor", label: "Seismic Behavior Factor, Q", choices: ["1", "1.5", "2", "3", "4"], def: "3"},
-    {k: "CorrectionFactor", label: irrLabel, choices: ["1", "0.8"], etChoices: irrChoices, def: "0.8"},
+    {k: "CorrectionFactor", label: irrLabel, choices: ["1", "0.8"], def: "0.8"},
   ];
 }
 const CFE_NOTES = "Spectrum of CFE MDOC 1993 (Tabla 3.1): a = a0 + (c-a0)T/Ta, c, c(Tb/T)^r; Q' = 1+(T/Ta)(Q-1) below Ta, multiplied by the irregularity factor; reproduces all visible rows. " +
@@ -34624,7 +34636,7 @@ SAP_RS["Mexico CFE-2008"] = {
   table: "Function - Response Spectrum - Mexico CFE-2008",
   title: "Mexico CFE-2008 Function Definition",
   layout: "top",
-  items: CFE_ITEMS("Structural Calssification", "Correction Factor by Irregulartyr, I", ["1", "0.9", "0.8", "0.7"]),
+  items: CFE_ITEMS("Structural Calssification", "Correction Factor by Irregulartyr, I"),
   calc: CFE_CALC,
   notes: CFE_NOTES + " Labels keep SAP2000's typos ('Calssification', 'Irregulartyr'). The SAP2000 CFE-2008 form has the same parameters and default curve as CFE-93, so the 1993 table is used. Irregularity list 1/0.9/0.8/0.7 (MDOC 2008 factors) is a guess.",
 };
@@ -34633,7 +34645,7 @@ SAP_RS["Mexico CFE-93"] = {
   table: "Function - Response Spectrum - Mexico CFE-93",
   title: "Mexico CFE-93 Function Definition",
   layout: "top",
-  items: CFE_ITEMS("Structural Classification", "Correction Factor by Irregularity, I", ["1", "0.8"]),
+  items: CFE_ITEMS("Structural Classification", "Correction Factor by Irregularity, I"),
   calc: CFE_CALC,
   notes: CFE_NOTES + " Irregularity list 1 / 0.8 (CFE-93: Q' x 0.8 for irregular structures) is a guess.",
 };
@@ -34944,7 +34956,7 @@ SAP_RS["Peru NTE E.030 2014"] = {
   layout: "side",
   items: [
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3"], etChoices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4"], def: "Zone 2"},
-    {k: "Category", label: "Occupation Category", choices: ["A", "B", "C"], etChoices: ["A1", "A2", "B", "C"], def: "B"},
+    {k: "Category", label: "Occupation Category", choices: ["A", "B", "C"], def: "B"},
     {k: "SoilType", label: "Soil Type", choices: ["S0", "S1", "S2", "S3"], def: "S1"},
     {k: "Ia", label: "Irregularity Factor, Ia", def: "1."},
     {k: "Ip", label: "Irregularity Factor, Ip", def: "1."},
@@ -34999,8 +35011,8 @@ SAP_RS["SP 14.13330.2014"] = {
   layout: "side",
   items: [
     {k: "StructDir", label: "Structure Type and Direction", choices: ["Building Horiz", "Building Vert", "Bridge Horiz", "Bridge Vert"], etChoices: ["Building Horiz", "Building Vert"], def: "Building Horiz"},
-    {k: "Seismicity", label: "Region Seismicity", choices: ["6", "7", "8", "9"], etChoices: ["7", "8", "9"], def: "7"},
-    {k: "SoilCat", label: "Soil Category", choices: ["I", "II", "III", "IV"], etChoices: ["I", "II", "III"], def: "II"},
+    {k: "Seismicity", label: "Region Seismicity", choices: ["6", "7", "8", "9"], def: "7"},
+    {k: "SoilCat", label: "Soil Category", choices: ["I", "II", "III", "IV"], def: "II"},
     {k: "K0Factor", label: "K0 Factor", def: "1."},
     {k: "K1Factor", label: "K1 Factor", def: "0.25"},
     {k: "KPsiFactor", label: "KPsi Factor", def: "1."},
@@ -35112,7 +35124,7 @@ SAP_RS["TSC-2018"] = {
     {k: "D", label: "System Overstrength, D", indent: true, def: "3."},
     {k: "I", label: "Occupancy Importance, I", indent: true, def: "1."},
     {blank: true},
-    {k: "SiteClass", label: "Site Class", choices: ["ZA", "ZB", "ZC", "ZD", "ZE"], etChoices: ["ZA", "ZB", "ZC", "ZD", "ZE", "ZF"], def: "ZB"},
+    {k: "SiteClass", label: "Site Class", choices: ["ZA", "ZB", "ZC", "ZD", "ZE"], def: "ZB"},
     {k: "Fs", label: "Site Coefficient, Fs", indent: true, out: true, en: v => v.SiteClass === "ZF"},
     {k: "F1", label: "Site Coefficient, F1", indent: true, out: true, en: v => v.SiteClass === "ZF"},
     {k: "SpecDir", label: "Design Spectrum Direction", indent: true, choices: ["Horizontal", "Vertical"], def: "Horizontal"},
@@ -35191,7 +35203,7 @@ SAP_RS["Venezuela COVENIN 1756-2:2019"] = {
   items: [
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4", "Zone 5", "Zone 6", "Zone 7"], def: "Zone 3"},
     {k: "Form", label: "Spectral form", choices: ["1", "2", "3", "4"], def: "2"},
-    {k: "Correction", label: "Correction Factor", choices: ["0.70", "0.75", "0.80", "0.90", "0.95", "1.00"], etChoices: ["0.65", "0.70", "0.75", "0.80", "0.85", "0.90", "0.95", "1.00"], def: "0.80"},
+    {k: "Correction", label: "Correction Factor", choices: ["0.70", "0.75", "0.80", "0.90", "0.95", "1.00"], def: "0.80"},
     {k: "Classification", label: "Classification by Use", choices: ["A", "B1", "B2", "C"], def: "B2"},
     {k: "R", label: "Response Modification Factor, R", def: "2."},
   ],
@@ -35243,12 +35255,15 @@ const etRs = (table, title, layout, sap, items, more) => ({table: "Functions - R
 const etSep = {sep: true}, etCalcHead = {heading: "Calculated Values for Response Spectrum Curve"};
 const ET_RS = {
   "ASCE7-10": etRs("ASCE7-10", "Response Spectrum ASCE 7-10 Function Definition", "W", "IBC 2012", [
-    {k: "SsAndS1From", s: "AccOption", label: "Ss and S1 from USGS -", choices: [["Lat/Long", "By Lat/Long"], ["Zip Code", "By Zip Code"], ["User Specified", "User Specified"]], def: "User Specified",
+    {k: "SsAndS1From", s: "AccOption", label: "Ss and S1 from USGS -", words: {"Latitude and Longitude": "Lat/Long", "User Defined": "User Specified"}, choices: [["Lat/Long", "By Lat/Long"], ["Zip Code", "By Zip Code"], ["User Specified", "User Specified"]], def: "User Specified",
       map: {"Lat/Long": "Ss and S1 from USGS - by Lat./Long.", "Zip Code": "Ss and S1 from USGS - by Zip Code", "User Specified": "Ss and S1 User Specified"}},
     {k: "Latitude", label: "Site Latitude (degrees)", help: true, keepLabel: true}, {k: "Longitude", label: "Site Longitude (degrees)", help: true, keepLabel: true}, {k: "ZipCode", label: "Site Zip Code (5-Digits)", help: true, keepLabel: true},
-    {k: "Ss", label: "0.2 Sec Spectral Accel, Ss"}, {k: "S1", label: "1 Sec Spectral Accel, S1"}, {k: "TL", label: "Long-Period Transition Period", def: "8"}, {blank: true},
+    {k: "Ss", label: "0.2 Sec Spectral Accel, Ss", en: () => true}, {k: "S1", label: "1 Sec Spectral Accel, S1", en: () => true}, {k: "TL", label: "Long-Period Transition Period", def: "8"}, {blank: true},
     {k: "SiteClass", label: "Site Class"}, {k: "Fa", label: "Site Coefficient, Fa", indent: true}, {k: "Fv", label: "Site Coefficient, Fv", indent: true}, {blank: true},
-    etCalcHead, {k: "SDS", label: "SDS = (2/3) * Fa * Ss", indent: true}, {k: "SD1", label: "SD1 = (2/3) * Fv * S1", indent: true}]),
+    etCalcHead, {k: "SDS", label: "SDS = (2/3) * Fa * Ss", indent: true}, {k: "SD1", label: "SD1 = (2/3) * Fv * S1", indent: true}], {
+    // ETABS looks Ss and S1 of a place up in data of its own, which the Engine has not: a new place empties the two boxes, so no other site's values stay with it.
+    place: (d, v, was) => { if (was && v.SsAndS1From !== "User Specified" && ["SsAndS1From", "Latitude", "Longitude", "ZipCode"].some(k => v[k] !== was[k])) for (const k of ["Ss", "S1"]) { v[k] = ""; q(d, `[data-k="${k}"]`).value = ""; } },
+    noCurve: v => v.SsAndS1From !== "User Specified" && "ETABS looks up Ss and S1 of a place in its own data, which is not here: type them as its form shows them."}),
   "ASCE7-16": etRs("ASCE7-16", "Response Spectrum ASCE 7-16 Function Definition", "W", "ASCE 7-16", [
     {k: "Ss", label: "0.2 Sec Spectral Accel, Ss"}, {k: "S1", label: "1 Sec Spectral Accel, S1"}, {k: "TL", label: "Long-Period Transition Period", def: "8"}, {blank: true},
     {k: "SiteClass", label: "Site Class"}, {k: "Fa", label: "Site Coefficient, Fa", indent: true}, {k: "Fv", label: "Site Coefficient, Fv", indent: true}, {blank: true},
@@ -35285,9 +35300,13 @@ const ET_RS = {
   "EUROCODE8": etRs("Eurocode8", "Response Spectrum Function Definition - EuroCode 8", "B", "EuroCode8 1994", [
     {k: "Ag", label: "Design Ground Acceleration, Ag"}, {k: "SoilClass", label: "Subsoil Class"}, {k: "n", s: "DampFactor", label: "Damping Correction Factor, n", def: "1"}]),
   "EUROCODE8-2004": etRs("Eurocode8-2004", "EuroCode 8 - 2004 Function Definition", "W", "EuroCode8 2004", [
-    {k: "Country", label: "Country"}, {k: "Direction", label: "Direction"}, {k: "Ag", label: "Ground Acceleration, ag/g"}, {k: "SpecType", label: "Spectrum Type"}, {k: "GroundType", label: "Ground Type"},
+    {k: "Country", label: "Country"}, {k: "Direction", label: "Direction", en: v => EC8_VERTICAL(v)}, {k: "Ag", label: "Ground Acceleration, ag/g"},
+    // Malaysia has a territory in place of the type, Singapore ground types of its own: the names ETABS's table gives them.
+    {k: "SpecType", label: "Spectrum Type", when: v => v.Country !== "Malaysia", en: v => v.Country === "CEN Default"}, {k: "MSpecType", label: "Territories/States", when: v => v.Country === "Malaysia", choices: ["Peninsular", "Sabah", "Sarawak"], def: "Peninsular"},
+    {k: "GroundType", label: "Ground Type", when: v => v.Country !== "Singapore"}, {k: "SGroundType", label: "Singapore Ground Type", when: v => v.Country === "Singapore", choices: ["C", "D", "S1"], def: "C"},
     {k: "S", s: "SoilFact", label: "Soil Factor, S"}, {k: "AvgOverAg", label: "Acceleration Ratio, Avg/Ag"}, {k: "Tb", label: "Spectrum Period, Tb", unit: "sec"}, {k: "Tc", label: "Spectrum Period, Tc", unit: "sec"},
-    {k: "Td", label: "Spectrum Period, Td", unit: "sec"}, {k: "Beta", s: "LBFact", label: "Lower Bound Factor, Beta"}, {k: "q", s: "BehaveFact", label: "Behavior Factor, q", def: "2"}]),
+    {k: "Td", label: "Spectrum Period, Td", unit: "sec"}, {k: "Beta", s: "LBFact", label: "Lower Bound Factor, Beta"}, {k: "q", s: "BehaveFact", label: "Behavior Factor, q", def: "2"}], {
+    load: x => x.Country === "Singapore" && !x.SGroundType ? {...x, SGroundType: x.GroundType} : x}), // kept so by the Engine until 2026-12-31
   "Guatemala AGIES NSE 2-10": etRs("Guatemala AGIES NSE 2-10", "Response Spectrum Function - Guatemala AGIES NSE 2-10", "A", "Guatemala AGIES NSE 2-10", [
     {k: "IO", s: "I0", label: "Seismicity Index, I0", def: "4"}, {k: "Scr", label: "Spectral sorted for Short Period, Scr"}, {k: "S1r", label: "Spectral sorted for Long Period, S1r"},
     {k: "Fs", s: "FS", label: "Type of Seismic Source, Fs"}, {k: "Dh", label: "Horizontal Distance to Seismic Source, Dh"}, {k: "TS", label: "Type of Earthquake, TS"},
@@ -35363,7 +35382,8 @@ const ET_RS = {
 for (const y of ["2008", "2018"]) ET_RS["Italian NTC" + y] = etRs("Italian NTC" + y, `Response Spectrum Italian NTC ${y} Function Definition`, "I", "Italian NTC " + y, [
   {k: "Source", s: "AccOption", label: "ag, F0 and Tc* from", choices: [["By Lat/Long", "Latitude/Longitude"], ["By Island", "Island"], ["User Specified", "User Specified"]], def: "User Specified"},
   {k: "Longitude", label: "Site Longitude", unit: "deg", indent: true}, {k: "Latitude", label: "Site Latitude", unit: "deg", indent: true},
-  {k: "IslandName", s: "Island", label: "Island Name", indent: true, wide: true}, {k: "LimitState", label: "Limit State", indent: true, wide: true, en: v => v.Source !== "User Specified"},
+  {k: "IslandName", s: "Island", label: "Island Name", indent: true, wide: true, choices: ["Alicudi", "Arcipelago Toscano", "Filicudi", "Isole Egadi", "Lampedusa", "Linosa", "Lipari", "Palmarola", "Panarea", "Pantelleria",
+    "Ponza", "Salina", "Santo Stefano", "Sardegna", "Stromboli", "Tremiti", "Ustica", "Ventotene", "Vulcano", "Zannone"]}, {k: "LimitState", label: "Limit State", indent: true, wide: true, en: v => v.Source !== "User Specified"},
   {k: "UsageClass", label: "Usage Class", indent: true, wide: true, en: v => v.Source !== "User Specified"}, {k: "NominalLife", label: "Nominal Life", indent: true, en: v => v.Source !== "User Specified"},
   {k: "PGA", s: "agOverg", label: "Peak Ground Acc., ag/g", indent: true, def: "0.1972"}, {k: "F0", label: "Magnification Factor, F0", indent: true}, {k: "TcStar", s: "Tcs", label: "Reference Period, Tc*", indent: true, def: "0.3332", unit: "sec"},
   {blank: true}, {k: "SpecType", s: "SpectrumType", label: "Spectrum Type"}, {k: "SoilType", label: "Soil Type"}, {k: "Topography", label: "Topography"}, {k: "hOverH", s: "hoverH", label: "h/H Ratio", def: "1"},
@@ -35429,6 +35449,11 @@ function etToSap(code, v) {
   if (sap) for (const i of sap.items) if (i.k) out[i.k] = String(i.def ?? "");
   out._etabs = true; // the few places where the two programs work a curve out differently
   for (const i of S._items || S.items) if (i.k && !i.nf && v[i.k] !== undefined) { const x = v[i.k]; out[i.s || i.k] = i.map && i.map[x] !== undefined ? i.map[x] : x; }
+  return out;
+}
+// ETABS's own table words to the form's, where the two differ.
+function etRsSaid(items, vals) {
+  const out = {...vals}; for (const i of items) if (i.words && i.words[out[i.k]] !== undefined) out[i.k] = i.words[out[i.k]];
   return out;
 }
 function etRsCalc(code, v) {
@@ -35591,7 +35616,7 @@ const etOkCancel = (center) => `<div style="display:flex;justify-content:${cente
 // the points ETABS makes from them (its list is read-only), the Function Graph and Plot Options, Convert to User Defined.
 async function hmEtabsCode(code, f, after) {
   const S = ET_RS[code]; if (!S) return hmSay(`There is no ${code} form.`, true);
-  const items = etRsItems(code), vals = (S.load || (x => x))(f && f.etabs_values || {}), src = f && f.source || {}, name = f ? f.name : await etNewName(), damp = f ? f.damping : 0.05;
+  const items = etRsItems(code), vals = etRsSaid(items, (S.load || (x => x))(f && f.etabs_values || {})), src = f && f.source || {}, name = f ? f.name : await etNewName(), damp = f ? f.damping : 0.05;
   const v0 = {}; for (const i of items) if (i.k) v0[i.k] = i.nf ? (src["e:" + i.k] ?? (i.choices ? (Array.isArray(i.choices[0]) ? i.choices[0][0] : i.choices[0]) : i.def)) : vals[i.k] ?? (i.def ?? "");
   const item = i => {
     if (i.hidden) return "";
@@ -35604,7 +35629,8 @@ async function hmEtabsCode(code, f, after) {
     const w = i.wide ? "width:150px" : "width:105px";
     const ctl = i.choices ? `<select data-k="${esc(i.k)}" style="${w}">${opts(i.choices, String(v0[i.k]))}</select>` : `<input data-k="${esc(i.k)}" value="${esc(v0[i.k])}" style="${w}">`;
     const lab = i.sameRow ? "" : `<span data-l="${esc(i.k)}" style="white-space:pre;${pad}">${esc(i.label || "")}</span>`;
-    return `${lab}<span style="display:flex;gap:6px;justify-content:flex-end">${help}${ctl}</span><span class="u">${esc(i.unit || "")}</span>`;
+    const all = `${lab}<span style="display:flex;gap:6px;justify-content:flex-end">${help}${ctl}</span><span class="u">${esc(i.unit || "")}</span>`;
+    return i.when ? `<span data-w="${esc(i.k)}" style="display:contents">${all}</span>` : all;
   };
   const shown = items.filter(i => !i.hidden);
   const rowsHtml = shown.map((i, n) => { const next = shown[n + 1]; if (i.check && next && next.sameRow) return item({...i, sameNext: true}); return item(i); }).join("");
@@ -35628,12 +35654,14 @@ async function hmEtabsCode(code, f, after) {
       <div style="display:flex;gap:10px;margin-top:8px">${graph}<div style="width:150px;display:flex;flex-direction:column;gap:10px">${etPlotOpts("efPO")}<div style="display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:20px"><button id="efOK" class="primary" style="min-width:80px">OK</button><button id="efCan" style="min-width:80px">Cancel</button></div></div></div>`;
   const d = dialog(S.title, body, [], {width: S.layout === "W" || S.layout === "I" ? 1000 : 620});
   q(d, ".dt b").style.whiteSpace = "pre"; // ETABS's own title spacing ("Response Spectrum Function -  Chile ...")
-  let pts = [], last = {};
+  let pts = [], last = {}, before = null;
   const read = () => { const v = {}; d.querySelectorAll("[data-k]").forEach(x => v[x.dataset.k] = x.type === "checkbox" ? (x.checked ? "Yes" : "No") : x.value);
     for (const i of items) if (i.k && !(i.k in v)) v[i.k] = String(v0[i.k] ?? ""); return v; };
   const plot = () => (d.querySelector("[name=efPO]:checked") || {}).value;
   const run = () => {
     const v = read();
+    if (S.place) S.place(d, v, before); before = {...v};
+    for (const i of items) if (i.when) q(d, `[data-w="${i.k}"]`).style.display = i.when(v) ? "contents" : "none";
     // Which boxes ETABS greys in this state; a calculated box is filled by the form.
     for (const i of items) if (i.k) d.querySelectorAll(`[data-k="${CSS.escape(i.k)}"]`).forEach(x => { x.disabled = i.en ? !i.en(v) : !!i.out; });
     let r; try { r = etRsCalc(code, v); } catch (e) { r = null; }
@@ -35642,13 +35670,13 @@ async function hmEtabsCode(code, f, after) {
     for (const i of items) if (i.k && i.show) { const box = d.querySelector(`[data-k="${CSS.escape(i.k)}"]`); if (box) box.value = i.show(last); }
     for (const [k, x] of Object.entries(last)) { const box = d.querySelector(`[data-k="${CSS.escape(k)}"]`); if (box && box.disabled && box.tagName === "INPUT" && box.type !== "checkbox") box.value = typeof x === "number" ? etNum(x) : x; else if (box && box.disabled && box.tagName === "SELECT") box.value = x; }
     pts = r && r.pts ? r.pts.map(p => [+p[0], +p[1]]) : [];
-    formError(d, pts.length >= 2 ? "" : "These parameters give no spectrum: check the values.");
+    formError(d, pts.length >= 2 ? "" : S.noCurve && S.noCurve(v) || "These parameters give no spectrum: check the values.");
     etPaintPoints(d, pts, -1); etGraph(q(d, "#efG"), pts, q(d, "#efXY"), plot());
   };
   // The table's fields: what the form shows (a greyed calculated box as worked out), the form-only boxes apart.
   const values = () => { const v = read(), out = {}, form = {};
     for (const i of items) if (i.k) { const box = d.querySelector(`[data-k="${CSS.escape(i.k)}"]`), off = box && box.disabled, x = off && i.k in last ? (typeof last[i.k] === "number" ? String(+last[i.k].toPrecision(10)) : last[i.k]) : v[i.k];
-      if (i.nf) form[i.k] = String(x ?? ""); else out[i.k] = String(x ?? ""); }
+      if (i.nf) form[i.k] = String(x ?? ""); else out[i.k] = i.when && !i.when(v) ? "" : String(x ?? ""); }
     return {out, form}; };
   const ok = () => { const {out, form} = values(); return etSave(d, "spectrum", f, {from: "points", points: pts, etabs_table: S.table, etabs_values: out, etabs_form: Object.keys(form).length ? form : undefined}, after); };
   q(d, "#efOK").onclick = ok; q(d, "#efCan").onclick = () => d.close();
