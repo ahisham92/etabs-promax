@@ -10030,14 +10030,64 @@ async function sapShellRequest(name, rows, names, old, done) {
       <fieldset><legend>Choose Groups</legend>${sapLists("sqG", "List of Groups", "Design Groups", groups.filter(g => !hasG.includes(g)), hasG)}</fieldset>
       <fieldset><legend>Load Combinations for Design</legend><fieldset><legend>Select Type of Design Load Combination</legend><div class="gu" style="grid-template-columns:160px 1fr"><span>Load Combination Type</span><select>${opts(["Strength"], "Strength")}</select></div></fieldset>
       <fieldset><legend>Select Load Combinations</legend>${sapLists("sqC", "List of Load Combinations", "Design Load Combinations", combos.filter(c => !hasC.includes(c)), hasC, "show")}</fieldset></fieldset>
-      <fieldset><legend>Automatic Design Load Combinations</legend><div style="text-align:center;padding:8px 0 2px"><button type="button" disabled title="SAP2000's tables have no row for a shell design's own load cases, so nothing the Engine sets here would reach it: set them in SAP2000.">Create Automatic Design Load Combination Data...</button></div></fieldset>`,
+      <fieldset><legend>Automatic Design Load Combinations</legend><div style="text-align:center;padding:8px 0 2px"><button type="button" id="sqA">Create Automatic Design Load Combination Data...</button></div></fieldset>`,
     [["OK", x => { const n = q(x, "#sqN").value.trim(), g = G.right(), c = C.right(); if (!n) return formError(x, "Give the request a name."), false; if (n !== old && names.some(k => k.toLowerCase() === n.toLowerCase())) return formError(x, `There is a request ${n} already.`), false;
       if (!g.length || !c.length) return formError(x, "Choose at least one group and one load combination."), false;
       (async () => { let j = await hmRun("define_table_rows", {table: T, name: n, rows: Array.from({length: Math.max(g.length, c.length)}, (_, i) => ({Request: n, Group: g[i] || "", LoadCombo: c[i] || "", ...(i || !notes ? {} : {Notes: notes})}))}, true); if (j.ok && old && old !== n) j = await hmRun("define_table_rows", {table: T, name: old, rows: []}, true);
         if (!j.ok) return formError(x, j.error); x.close(); done(n); })(); return false; }], ["Cancel"]], {width: 500});
   let notes = (rows.find(r => r.Notes) || {}).Notes || "";
   q(d, "#sqT").onclick = () => etNotes("Notes", () => notes, v => { notes = v.replace(/\s*[\r\n]+\s*/g, " ").replace(/"/g, "'").trim(); });
-  const G = sapListsWire(d, "sqG"), C = sapListsWire(d, "sqC"); return d;
+  const G = sapListsWire(d, "sqG"), C = sapListsWire(d, "sqC");
+  // SAP2000 names them after the request, so the request has its name first; they come to the right list beside what is there.
+  q(d, "#sqA").onclick = () => { const n = q(d, "#sqN").value.trim(); if (!n) return formError(d, "Give the request a name."); sapShellAuto(n, made => { const all = [...new Set([...combos, ...made])].sort(), on = [...new Set([...C.right(), ...made])].sort(); combos.push(...made); C.fill(all.filter(c => !on.includes(c)), on); }); };
+  return d;
+}
+// The combinations SAP2000 26.3's own form makes for the shell design (the 141 of its saves form-E, form-H and types-E, 2026-12-31), in its order: Eurocode 2-2004 by EN 1990's 6.10 with 1.35 and 1.5, the wind's 0.6 and the live
+// load's 0.7 and 0.3 with it. ACI 350-20: none, whatever the load cases. Roof live, snow, notional, earth and water pressure are listed by its form but in none of them; snow is only named in a note. A request without live or dead load has the same ones
+// without it, but for the two that would be only that load. The dead and live cases of a combination come first, in the model's order.
+const sapShellDead = ["Dead", "Super Dead"], sapShellLive = ["Live", "Reducible Live"];
+// What the form lists as valid: linear static and response spectrum cases (a nonlinear, multistep or time history one is not in its list) of these design load types, one of each of SAP2000's 60 tried.
+const sapCombosTake = c => /^(LinStatic|LinRespSpec)$/i.test(c.kind) && [...sapShellDead, ...sapShellLive, "Roof Live", "Snow", "Wind", "Quake", "Notional", "Hor Earth Pr", "Hydrostatic"].includes(c.type);
+function sapCodeCombos(code, cases) {
+  if (!/^Eurocode/i.test(code)) return [];
+  cases = [...cases].sort((a, b) => a.at - b.at);
+  const of = (...types) => cases.filter(c => types.includes(c.type)), D = of(...sapShellDead), L = of(...sapShellLive), W = of("Wind"), E = of("Quake"), stat = E.filter(c => !/RespSpec/i.test(c.kind)), spec = E.filter(c => /RespSpec/i.test(c.kind));
+  const out = [], say = (notes, ...parts) => { const f = new Map(parts.flatMap(([list, x]) => list.map(c => [c.name, x]))); out.push({notes, cases: [...cases.filter(c => D.includes(c) || L.includes(c)), ...W, ...E].filter(c => f.has(c.name)).map(c => ({case: c.name, factor: f.get(c.name)}))}); };
+  const both = (list, make) => list.forEach(c => { make([c], 1, "+"); make([c], -1, "-"); });
+  if (D.length) say("Dead Only; Strength", [D, 1.35]);
+  if (L.length) say(`Dead + Live${of("Snow").length ? " + Snow (Partial)" : ""}; Strength`, [D, 1.35], [L, 1.5]);
+  both(W, (w, x) => say("", [D, 1.35], [L, 1.5], [w, x * 1.5 * 0.6]));
+  both(W, (w, x) => say("", [D, 1.35], [L, 1.5 * 0.7], [w, x * 1.5]));
+  both(W, (w, x, sign) => say(`Dead ${sign} Wind; Strength`, [D, 1.35], [w, x * 1.5]));
+  both(W, (w, x, sign) => say(`Dead (min) ${sign} Wind; Strength`, [D, 1], [w, x * 1.5]));
+  both(stat, (e, x, sign) => say(`Dead + Live ${sign} Static Earthquake; Strength`, [D, 1], [L, 0.3], [e, x]));
+  both(stat, (e, x, sign) => say(`Dead (min) ${sign} Static Earthquake; Strength`, [D, 1], [e, x]));
+  spec.forEach(e => say("Dead + Live + Response Spectrum; Strength", [D, 1], [L, 0.3], [[e], 1]));
+  spec.forEach(e => say("Dead (min) + Response Spectrum; Strength", [D, 1], [[e], 1]));
+  return out;
+}
+// Create Automatic Design Load Combination Data (SAP2000 26.3, pictures auto-as-it-opens.jpg and auto-Live-moved.jpg, 2026-12-31): the limit states, and the load cases of each with their
+// type and design load type, all on the right as it opens. Its OK makes the code's combinations, each marked as the program's own with a note of what is in it.
+async function sapShellAuto(request, done) {
+  const defs = await hmDefs(), tables = ((await hmRun("definition_data", {}, true)).result || {}).tables || {}, form = ((hm.forms || {}).designs || []).find(x => x.design === "shell") || {}, code = sapCodeShown("shell", form, form.code || "Eurocode 2-2004");
+  const own = new Map((tables["Load Case Definitions"] || {rows: []}).rows.map(r => [r.Case, r])), typeOf = n => ((defs.load_patterns || []).find(p => p.name === n) || {}).type || "Other";
+  const cases = (defs.load_cases || []).filter(c => !/^modal/i.test(c.type || "")).map((c, at) => ({at, name: c.name, kind: (own.get(c.name) || {}).Type || "LinStatic", type: sapPatternShown((own.get(c.name) || {}).DesignType || typeOf(c.name))})).sort((a, b) => a.name.localeCompare(b.name));
+  const valid = sapCombosTake, row = c => `<option value="${esc(c.name)}">${[c.name, c.kind, c.type].map((x, i) => esc(x).slice(0, 13).padEnd(i < 2 ? 14 : 0, "\u00a0")).join("")}</option>`;
+  let right = new Set(cases.filter(valid).map(c => c.name));
+  const head = `<pre style="margin:0;font:12px monospace">${["Load Case Name", "Load Case Type", "Design Load Type"].map(x => x.replace("Load Case ", "").padEnd(14)).join("")}</pre>`, side = (id, title) => `<div><div>${title}</div>${head}<select id="${id}" multiple size="7" style="width:100%;height:auto;font:12px monospace"></select></div>`;
+  const d = dialog(`Code-Generated Automatic Load Combinations for Concrete Shell Design - ${code}`, `<fieldset><legend>Limit States for which Automatic Load Combinations are to be Generated</legend><label><input type="checkbox" id="xaS" checked> Strength</label></fieldset>
+      <fieldset><legend>Choose Load Cases to Use for Limit State</legend><div class="gu" style="grid-template-columns:90px 160px"><span>Limit State</span><select><option>Strength</option></select></div>
+      <div style="display:grid;grid-template-columns:1fr 40px 1fr;gap:10px;align-items:center;margin-top:8px">${side("xaL", "List of Load Cases")}<div style="display:grid;gap:8px"><button type="button" id="xaA" disabled style="min-width:0">&gt;&gt;</button><button type="button" id="xaR" disabled style="min-width:0">&lt;&lt;</button></div>${side("xaD", "Load Cases for Automatic Load Combinations")}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><label><input type="checkbox" id="xaV" checked> Show Only Load Cases with Valid Design Load Types</label><span><button type="button" id="xaC">Copy to</button> <select><option>All</option></select></span></div></fieldset>`,
+    [["OK", x => { if (!q(x, "#xaS").checked) { done([]); return; }
+      const made = sapCodeCombos(code, cases.filter(c => right.has(c.name))); if (!made.length) { done([]); return; } // SAP2000 says nothing here; its request form then asks for a combination
+      const all = (defs.combinations || []).map(c => c.name || c), from = Math.max(0, ...all.map(c => c.startsWith(request + "_DCONS") ? Number(c.slice(request.length + 6)) || 0 : 0)); // more come after the ones it has (form-E-RA-twice.sdb)
+      (async () => { const names = []; for (const [i, m] of made.entries()) { const name = `${request}_DCONS${from + i + 1}`, j = await hmRun("define_combination", {name, type: m.type || "Linear Add", cases: m.cases, notes: m.notes, auto: true}, true); if (!j.ok) return formError(x, name + ": " + j.error); names.push(name); }
+        if (typeof hm.defs === "object") hm.defs = null; x.close(); done(names); })(); return false; }], ["Cancel"]], {width: 660});
+  const L = q(d, "#xaL"), D = q(d, "#xaD"), on = () => { q(d, "#xaA").disabled = !L.selectedOptions.length; q(d, "#xaR").disabled = !D.selectedOptions.length; };
+  const paint = () => { const all = !q(d, "#xaV").checked; L.innerHTML = cases.filter(c => !right.has(c.name) && (all || valid(c))).map(row).join(""); D.innerHTML = cases.filter(c => right.has(c.name)).map(row).join(""); on(); };
+  L.onchange = D.onchange = on; const mv = (from, add) => { [...from.selectedOptions].forEach(o => add ? right.add(o.value) : right.delete(o.value)); paint(); };
+  q(d, "#xaA").onclick = L.ondblclick = () => mv(L, true); q(d, "#xaR").onclick = D.ondblclick = () => mv(D, false); q(d, "#xaV").onchange = paint; q(d, "#xaC").onclick = () => hmSay("Copied to every limit state."); paint(); return d;
 }
 // The frames a Design menu item works on: the selected ones, or all of them where none is, as [name, kind].
 const etgFramesOf = () => { const s = hmSelected("f"), of = new Map((typeof frames !== "undefined" ? frames : []).map(f => [f.name, f.kind])); return (s.length ? s : [...of.keys()]).map(n => [n, of.get(n)]); };
@@ -34110,13 +34160,15 @@ SAP_RS["EuroCode8 1994"] = {
 };
 
 // A country with values of its own and ground S1 (Q5, 2026-12-23): the Engine does not know them, so S, Tb, Tc, Td and Beta are typed.
-const EC8_OWN = v => v._etabs ? v.Country === "Other" || (v.Country === "Malaysia" && !EC8_COUNTRY(v)) : ["Norway", "Portugal", "Singapore", "Other"].includes(v.Country) || v.GroundType === "S1";
-// Those ETABS has itself and lets no one change, as its own tables gave them back (F119, F120, F122, G107 to G111, 2026-12-23; every ground of Norway and Portugal and A, B and D of
-// Malaysia's territories, NPZ11 of 2026-12-31): [S, TB, TC, TD], type 1. A vertical one of Norway or Portugal has ground B's. The same as EtabsFunctionRecords.OfCountry.
+const EC8_OWN = v => v._etabs ? v.Country === "Other" : ["Norway", "Portugal", "Singapore", "Other"].includes(v.Country) || v.GroundType === "S1";
+// Those ETABS has itself and lets no one change, as its own tables gave them back (F119, F120, F122, G107 to G111, 2026-12-23; every ground of Norway and Portugal, NPZ11, and of
+// Malaysia's territories, NPZ11 and NPZ14 of 2026-12-31): [S, TB, TC, TD], type 1. A vertical one of Norway or Portugal has ground B's. The same as EtabsFunctionRecords.OfCountry.
 const EC8_COUNTRY = v => {
   if (!v._etabs) return null;
   const vert = v.Direction === "Vertical" && ["Norway", "Portugal"].includes(v.Country), ground = vert ? "B" : v.Country === "Singapore" ? v.SGroundType || v.GroundType : v.GroundType;
   const falls = most => most - (most - 1) / 3 * (Math.min(4, Math.max(1, RS.n(v.Ag) * 9.80665)) - 1);
+  // "Soil deposit exceeding 30m in depth" ticked (FORMS7 and NPZ15, 2026-12-31).
+  if (v.Country === "Malaysia" && v.SoilDepth === "Yes") return {A: [1, 0.1, 0.3, {Sabah: 4, Sarawak: 1.25}[v.MSpecType] || 2], B: [1.5, 0.1, 0.3, {Sabah: 4, Sarawak: 1.25}[v.MSpecType] || 1.5], C: [1.8, 0.1, 0.6, 1], D: [1.35, 0.1, 0.8, 1.5], E: [1.8, 0.1, 0.6, 2]}[ground];
   return {"Norway A": [1, 0.1, 0.2, 1.7], "Norway B": [1.3, 0.1, 0.25, 1.5], "Norway C": [1.4, 0.1, 0.3, 1.5], "Norway D": [1.55, 0.15, 0.4, 1.6], "Norway E": [1.65, 0.1, 0.3, 1.4],
     "Portugal A": [1, 0.1, 0.6, 2], "Portugal B": [falls(1.35), 0.1, 0.6, 2], "Portugal C": [falls(1.6), 0.1, 0.6, 2], "Portugal D": [falls(2), 0.1, 0.8, 2], "Portugal E": [falls(1.8), 0.1, 0.6, 2],
     "Singapore C": [1.6, 0.4, 1.1, 10.4], "Singapore D": [2.5, 0.9, 1.6, 4.6], "Singapore S1": [3.2, 1.6, 2.4, 2.4],
