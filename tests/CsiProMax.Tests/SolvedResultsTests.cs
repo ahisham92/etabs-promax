@@ -702,7 +702,7 @@ static partial class SolvedResultsTests
                 Numbers = [.. new[] { "F11", "F22", "F12", "FMax", "FMin", "FAngle", "FVM" }.Select((f, k) => (f, order.Select(i => Math.Sin(i + 1.0) * (k + 1) + (two ? 9 : 0)).Concat(two ? order.Select(i => Math.Cos(i + 1.0) * (k + 1) - 9) : []).ToArray()))],
             };
             static string[] All(int[] order, bool two, Func<int, string> of) => [.. order.Select(of), .. two ? order.Select(of) : []];
-            var reads = new Dictionary<string, NumericResults.Read> { ["P"] = Shell(names, false), ["Q"] = Shell(names, false), ["W"] = Shell(names, true), ["Q turned"] = Shell([.. names.Reverse()], false), ["W turned"] = Shell([.. names.Reverse()], true) };
+            var reads = new Dictionary<string, NumericResults.Read> { ["P"] = Shell(names, false), ["Q"] = Shell(names, false), ["W"] = Shell(names, true), ["Q turned"] = Shell([.. Enumerable.Reverse(names)], false), ["W turned"] = Shell([.. Enumerable.Reverse(names)], true) };
             foreach (var type in new[] { "Linear Add", "Envelope", "SRSS", "Absolute Add", "Range Add" })
                 foreach (var with in new[] { "Q", "W" })
                 {
