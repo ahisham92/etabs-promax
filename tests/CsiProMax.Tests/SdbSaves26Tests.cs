@@ -253,11 +253,11 @@ static partial class SdbSaves26Tests
                 finally { File.Delete(output); }
             });
         }
-        yield return ("sdb saves26: a direct history's additional modal damping, in no SAP2000 save, is said to be not proven (CPM_SAP_SAVES26)", () =>
+        yield return ("sdb saves26: a direct history's additional modal damping, proven by NPQ10, is no longer said to be not proven (CPM_SAP_SAVES26)", () =>
         {
             var e = new SdbEdits(ProgramModel.Open(Path.Combine(folder, "S06.sdb")));
             e.SetCaseDamping("CPM-LD", new([], null, []), true, "MODAL");
-            if (!e.Unproven.Any(x => x.Contains("CPM-LD") && x.Contains("additional modal damping"))) throw new Exception("not proven: " + string.Join("; ", e.Unproven));
+            if (e.Unproven.Count > 0) throw new Exception("not proven: " + string.Join("; ", e.Unproven));
         });
         if (File.Exists(Path.Combine(folder, "PP1.sdb")))
             yield return ("sdb saves26: P1's arc by radius, parabola, axial hinge and damper made by table are read as exported, and the two curves made on P01 are P1's (CPM_SAP_SAVES26)", () =>
@@ -1355,16 +1355,14 @@ static partial class SdbSaves26Tests
             var said = rows.Where(t => t.Key.StartsWith("HINGES DEF", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value).Where(r => r.GetValueOrDefault("HingeName") == "CPM-H10").SelectMany(r => r.Values).ToList();
             if (!said.Contains("Shear V2") || said.Contains("Moment M3")) throw new Exception("CPM-H10 reads " + string.Join(", ", said));
         });
-        if (File.Exists(Path.Combine(folder, "Z4.sdb"))) yield return ("sdb saves26: what no save shows of multi-step loads, additional modal damping, typed surfaces and auto select lists is said to be not proven (CPM_SAP_SAVES26)", () =>
+        if (File.Exists(Path.Combine(folder, "Z4.sdb"))) yield return ("sdb saves26: what no save shows of multi-step loads, typed surfaces and auto select lists is said to be not proven (CPM_SAP_SAVES26)", () =>
         {
             void Says(string save, string what, Action<SdbEdits> edit) { var e = new SdbEdits(ProgramModel.Open(Path.Combine(folder, save + ".sdb"))); edit(e); if (!e.Unproven.Any(u => u.Contains(what))) throw new Exception($"{what}: said {string.Join("; ", e.Unproven)}"); }
             Says("Z4", "Repeat Range", e => e.SetMultiStepLoads("MSN", [new("DEAD", 1, Extrapolate: "Repeat Range")]));
-            Says("W1", "additional modal damping", e => e.SetCaseDamping(ProgramModelCase("W1", 7), new([], null, []), true, "MODAL"));
             Says("Z6a", "even number", e => e.SetAutoSelect("AUTO1", ["I1", "I2"]));
             var clean = new SdbEdits(ProgramModel.Open(Path.Combine(folder, "Z4.sdb")));
             clean.SetMultiStepLoads("MSN", [new("DEAD", 1.2, true, 2, 7, 3)]);
             if (clean.Unproven.Count > 0) throw new Exception("Z4's own load is said to be not proven");
-            string ProgramModelCase(string save, int type) => ProgramModel.Open(Path.Combine(folder, save + ".sdb")).Section(1).Field("LoadCases")!.Items!.First(c => c.Field("Type")!.Number == type).Field("Name")!.Text;
         });
         // W9's two histories have no load, which the Engine gives no case for.
         yield return ("sdb saves26: W9's starts from a nonlinear case save into W5 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "W5", "W9", ["NLD-ST", "LD-ST"], "CASE - ", "LOAD CASE DEFINITIONS"));

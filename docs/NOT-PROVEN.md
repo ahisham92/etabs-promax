@@ -37,7 +37,7 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | Concrete Shell overwrites in the exported text (.e2k) | In the .EDB all of them are ETABS Ultimate 23.2's own, and what the Engine writes is the same: the design section, one layer and two, the covers and shear design (2026-12-31). ETABS's own text names the frame that has the area's number (C1 for floor F1); ours names the area. ETABS's table of these overwrites takes a row without a word and keeps nothing, so only the .EDB carries them | An exported text with a cover imported and saved |
 | A Chinese pier's end column depth and thickness and its middle zone reinforcing ratio | Written at the last three numbers of ETABS's pier record, in the table's order: the only three that no other item of the pier tables has, 0 in every save | One Chinese pier with the three set in the form, saved |
 | Design overwrites in the exported ETABS text (.e2k): the words of 99 of ETABS's own saves are used (3,291 checked, the same). A word seen under one edition is also used for its sister editions with the same item | The export names every overwrite whose word ETABS's text has not shown | An ETABS import of an exported .e2k with overwrites, and its table compared |
-| The units of a composite beam's stud capacity (ETABS's table takes no value for it, 2026-12-31: nothing to prove there) and a steel frame's za and zs in ETABS, and of a fastener's eccentricity in SAP2000: the programs' own tables name none | Taken as a force and as lengths in the file's units. A composite beam's driving force is pounds in every file (ETABS's own is 65 in files of three unit sets) and is never converted | An ETABS file in kN, m with a stud capacity, and ETABS's design detail showing the capacity it used |
+| The units of a composite beam's stud capacity (ETABS's table takes no value for it, 2026-12-31: nothing to prove there) and a steel frame's za and zs in ETABS: its own tables name none | Taken as a force and as lengths in the file's units. A composite beam's driving force is pounds in every file (ETABS's own is 65 in files of three unit sets) and is never converted | An ETABS file in kN, m with a stud capacity, and ETABS's design detail showing the capacity it used |
 | ETABS composite column TrColType and ColLoc under the Chinese code, which ETABS 23.2 does not pick (Italian GammaOV is proven, 2026-12-31) | The place ETABS gave them, though its table showed the pick before the one asked for | One of each picked in the form, saved |
 | A material the model has made another type, given another colour, viscous damping, nonlinear data, acceptance strains, its own stress-strain curve or time dependent values (SAFE; proven in ETABS 2026-12-31) | The fields a new material of that type is given and the reader takes them from | One material changed in each tab of its form, saved |
 | A frame section the model has made another shape, given other modifiers, another material, notional size or steel sizes; an auto select list given other sizes (SAFE; proven in ETABS 2026-12-31, but for a notional size of the user's) | A new section of that shape and size put in the old one's place with its name; the list a new auto select section is given | One section of each changed in its form, saved |
@@ -173,8 +173,9 @@ A slab panel is also offered to an open ETABS through its table Slab Panel Geome
 ETABS 23.2 Plus does not take it: the table has no fields to fill there, and setting and applying it both failed (GA4, 2026-12-23); the save names the
 panel then. Support lines have no table.
 
-Proportional damping by a period or frequency ratio of a mode is as SAP2000 saved it in both direct histories (CD1, 2026-12-23). A
-modal history's and the additional modal damping use the same record, and the save says they are not proven.
+Proportional damping by a period or frequency ratio of a mode is as SAP2000 saved it in both direct histories (CD1, 2026-12-23), in both modal
+histories and as a direct history's additional modal damping, whose constant, proportional and interpolated kinds and overrides by mode are the
+same too (NPQ10 M1 to M4, 2026-12-31). A response spectrum's by such a ratio is in no save, and the save says so.
 
 Consider Collapse is as SAP2000 saved it for groups, joints, frames and areas (CD2, CD3). A solid or a link to remove is written by
 SAP2000's order of object kinds and said to be not proven; a cable or tendon is refused by name.
@@ -185,7 +186,8 @@ SAP2000's Integration Parameters of a time history in the frequency domain too (
 SAP2000 saved them, FD1, 2026-12-23).
 
 A material made temperature dependent, or given other temperatures, is written as SAP2000's saves of one are (DB-TD-ST, -CO, -RB,
--TN, 2026-12-23). A material made plain again keeps its first temperature's values: no save shows that yet.
+-TN, 2026-12-23). A material made plain again keeps the one set of values it is given, as SAP2000's own does
+(steel, concrete, rebar and tendon, NPQ10 T1, 2026-12-31).
 
 ## SAFE 20.1's own file (.FDB)
 
@@ -334,7 +336,7 @@ type, as in SAP2000's form. Still seen in no save: a target whose Active is No.
 | What | Built from | What a save would show |
 | --- | --- | --- |
 | A foundation property deleted while foundations are drawn; a drawn foundation whose every object is deleted (the Engine takes it out) | FD01 to FD04, and NPQ8 F1 for one object deleted, which keeps its entry with no place | The same model before and after each delete |
-| A moment curvature hinge with a length relative to the frame, or other than 0.1; hinges on steel shapes other than I, channel, tee, angle, double angle, box, pipe and plate; a circular interaction surface of the user's own | NQ1 to NQ4 (2026-12-23), every kind and its values the same byte for byte on the shapes they have | One of each |
+| A hinge on a steel shape other than I, channel, double channel, tee, angle, double angle, box, pipe and plate; a circular P-M2-M3 interaction surface of the user's own | NQ1 to NQ4 (2026-12-23) and NPQ8, NPQ10 (2026-12-31: a curvature hinge of any length, a circular M2-M3 surface, a double channel), the same on the shapes they have. SAP2000 deletes a hinge with yield values from a General section and a cold formed C or Z, so the Engine refuses it there by name | One of each |
 | A field of something the model has changed alone, where no save shows that one field changed (the save names each one). SAP2000 opened and kept 182 of them, in 35 tables, on 2026-12-24 (NP5): those are proven | The place SAP2000's own files read it from; only that value changes when the file is read back | The field changed in its form, OK, save |
 | A Sumitomo damper's damping fluctuation coefficient other than 1 | SC3d and SC4b (SAP2000's table import drops the coefficient) | One damper with a coefficient of 1.2, saved |
 | A tube's shear areas with a corner radius: up to 3.5% off, and up to half where a corner ends on one of the 100 slices. An angle's plastic modulus about 2 with a fillet: up to 4.3% off. A channel's torsion constant with a fillet and a web thicker than its flanges: up to 1.8% under | 161 tubes, 180 angles and 341 channels made by SAP2000 26.3 (2026-12-31), whose other values are the same; the Engine's Run has SAP2000 work it out itself before the analysis, so results are on SAP2000's own value | The rule SAP2000 has for these |
@@ -434,9 +436,7 @@ the same values for a joist changed, one deleted and that circle and trapezoid; 
 SAP2000 itself refuses a column's rebar on a tube, a pipe and a tee, and bars along the sides of a round column; it gives bars along the
 sides ties when a spiral is asked, and reads any joist type but Standard and Envelope as Envelope. The Engine does the same.
 
-| What | Built from | What a save would show |
-| --- | --- | --- |
-| A steel joist in a file with no steel section | SAP2000's own I record (P19c) as the start instead of the file's | A joist made in a file with concrete sections only |
+Nothing of it is left to prove: a joist in a file with concrete sections only is as SAP2000 saved one (NPQ10C J3, 2026-12-31).
 
 ## SAP2000's small area and frame assigns (.SDB)
 
@@ -467,7 +467,7 @@ Area, inertias, moduli, radii, and an I's torsion and warping constants are SAP2
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| Section Designer: a turned polygon, sector, bar shape, double angle or plate: its torsion constant | Every shape and arrangement of bars of SDS1 to SDS3 (25 sections, 2026-12-24) and, since 2026-12-31, shapes of two materials, shapes that do not touch, a steel shape in concrete, a third design type and a turned channel, tee, angle and tube (U04 to U07): each drawn again (47 turned tubes of 2026-12-31 within 0.5%) gives SAP2000's own record, its torsion constant within 0.5% (a polygon's, a sector's and a turned I's within 2.5%, as SAP2000 meshes them its own way) | How SAP2000 meshes these |
+| Section Designer: a turned double angle: its torsion constant | The upright one's, as a turned tube, plate, polygon, sector and segment hardly change theirs (at most 1.1%). SAP2000 made these turned 0, 20, 45 and 90 degrees (NPQ10 SD, 2026-12-31): a polygon's, a sector's and a segment's are within 0.25% of SAP2000's, a plate's within 1.1%, a tube's within 0.5%. Every other shape and arrangement of SDS1 to SDS3 and U04 to U07 drawn again gives SAP2000's own record | One turned double angle |
 | A trapezoid's torsion constant, on sizes whose mesh cuts a corner off (27 of the 40) | ETABS's mesh rule: SAP2000's own value on the other 13, up to 0.7% off on these; the Engine's Run has SAP2000 work it out itself before the analysis, so results are on SAP2000's own value | How SAP2000 meshes such a corner |
 | A trapezoid's shear areas | Read off SAP2000's saves between their proportions: within 0.014%; the Engine's Run has SAP2000 work it out itself before the analysis, so results are on SAP2000's own value | Trapezoids of more proportions |
 | A steel I, tee, channel or angle whose fillet ends on one of the 100 lines SAP2000 slices the depth at: its shear area along 2 | SAP2000's outline rule, against 1,562 sections SAP2000 26.3 made (2026-12-31): up to 1.7% off on an I, 3% on a tee; on channels and angles SAP2000's own value jumps by up to half; the Engine's Run has SAP2000 work it out itself before the analysis, so results are on SAP2000's own value | Nothing more: 166 channels show that the jump follows the last digit of SAP2000's own sums |

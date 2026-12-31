@@ -304,6 +304,12 @@ public sealed partial class SdbEdits
     {
         if (noDrop) return WithoutDrop(ForFrame(given, record, frame, had, false));
         // Every direction is made the same way (NL4b, 2026-12-23: P, V2, V3, T and M2 with values given).
+        // A curvature of its own is one over the hinge's length too: 0.0123 on 0.25 m is a rotation of 0.003075 (NPQ10C H6, 2026-12-31).
+        if (given.Curvature && !given.YieldDispl)
+        {
+            var over = given.Relative ? given.Length * record.Items![FLength].Double : given.Length;
+            given = given with { Curvature = false, Relative = false, Length = 1, DisplSF = given.DisplSF * over, NegDisplSF = given.NegDisplSF * over };
+        }
         if (!given.YieldForce && !given.YieldDispl) return given;
         if (had is { } h && h.Property.YieldForce == given.YieldForce && h.Property.YieldDispl == given.YieldDispl && h.Property.Curvature == given.Curvature
             && !(given.Curvature && given.YieldDispl))
@@ -313,10 +319,9 @@ public sealed partial class SdbEdits
         if (given.Curvature && given.YieldDispl)
         {
             // The yield curvature M / (E I) over the hinge's length: the hinge SAP2000 26.3 generates is one of rotation,
-            // of length 1 (0.1 m long on frames of 3 and 5 m: NPQ8 H3b, 2026-12-31).
+            // of length 1 (0.1 m long on frames of 3 and 5 m: NPQ8 H3b; 0.25 m and 0.08 of the frame: NPQ10C H6, 2026-12-31).
             var y = SteelOf(record, frame);
             var length = given.Relative ? given.Length * y.Length : given.Length;
-            if (given.Relative || given.Length != 0.1) NotProven($"the yield rotation of the hinge on frame {frame}, its yield curvature over a hinge length of {length}");
             (displ, negativeDispl) = ((given.Direction == 5 ? y.Curvature2 : y.Curvature3) * length, null);
         }
         if (given.Curvature && given.YieldDispl) given = given with { Curvature = false, Relative = false, Length = 1 };
@@ -394,7 +399,11 @@ public sealed partial class SdbEdits
         var sp = (int)f[FSection].Number;
         if (sp < 1 || sp > sections.Count) throw Refused($"a hinge on frame {frame}, which has no section");
         var section = sections[sp - 1];
-        if (section.Field("Shape")?.Number is not (>= 1 and <= 4 or >= 6 and <= 9)) NotProven($"a hinge on frame {frame} of section {section.Field("Name")?.Text}, a shape whose yield values no save shows");
+        // SAP2000 26.3 itself deletes a hinge with yield values from a General section ("Error in regenerating hinges", NPQ8 H4, 2026-12-31), and from a
+        // cold formed C (17) or Z (19) (NPQ10B H4).
+        if (section.Field("Shape")?.Number is 10 or 17 or 19) throw Refused($"a hinge with yield values on frame {frame} of the {(section.Field("Shape")!.Number == 10 ? "General" : "cold formed")} section {section.Field("Name")?.Text}, which SAP2000 itself deletes; give the hinge its own scale factors");
+        // A double channel (11) is as the rest (NPQ8 H4, 2026-12-31).
+        if (section.Field("Shape")?.Number is not (>= 1 and <= 4 or >= 6 and <= 9 or 11)) NotProven($"a hinge on frame {frame} of section {section.Field("Name")?.Text}, a shape whose yield values no save shows");
         var materials = List("Materials");
         var mp = (int)section.Field("Material")!.Number;
         if (mp < 1 || mp > materials.Count) throw NoTemplate("the section's material");
