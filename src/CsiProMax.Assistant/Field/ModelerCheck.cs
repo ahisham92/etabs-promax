@@ -855,6 +855,26 @@ public static class ModelerCheck
             return u.l === "in" && u.f === "lb" && / in/.test(text) && !/ m\b/.test(text) ? {ok: "lb and in"} : {fail: `${u.f}, ${u.l}: ${text.slice(0, 120)}`};
           } finally { hm.defs = defs; P.manifest.units = units; }
         });
+        // The template forms' Add P/T and Special Moment Beams (checklist 4.17, 2026-12-31): both open their form and hand the build what is picked.
+        await step("Flat Slab's P/T Data and Steel Deck's Specify Type", async () => {
+          if (program !== "etabs") return {ok: "not ETABS"};
+          const last = () => { const l = document.querySelectorAll(".dlg"); return l[l.length - 1]; }, press = (d, t) => [...d.querySelectorAll("button")].find(b => b.textContent.trim() === t).click();
+          const open = kind => { nmTemplateForm(null, {init: {units: "us"}, kind, u: nmU.us, grids: {x: [], y: []}, stories: []}); return last(); };
+          let f = open("flat_slab"); const pt = f.querySelector("#tPT");
+          if (!pt || !pt.disabled) { closeDialogs(); return {fail: "P/T Data ... is not greyed before Add P/T"}; }
+          f.querySelector('[data-k="add_pt"]').click(); pt.click(); await wait(50);
+          let d = last(); if (d === f || !/Tendon Parameters/.test(d.textContent)) { closeDialogs(); return {fail: "P/T Data ... opened nothing"}; }
+          d.querySelector('[data-k="pt_b_spacing"]').value = "5"; press(d, "OK"); await wait(50);
+          const slab = {add_pt: true}; nmEtabsQuick(f, slab, "us", 0.0254); closeDialogs();
+          if (Math.abs(slab.pt_b_spacing - 1.524) > 1e-9) return {fail: "the spacing of 5 ft became " + slab.pt_b_spacing + " m"};
+          f = open("steel_deck"); f.querySelector('[data-k="special_moment_beams"]').click();
+          const none = nmEtabsQuick(f, {special_moment_beams: true}, "us", 0.0254);
+          f.querySelector("#tSpec").click(); await wait(100); d = last();
+          if (d === f || !d.querySelector("[name=cT]")) { closeDialogs(); return {fail: "Specify Type... opened nothing"}; }
+          d.querySelector("[name=cT][value=rbs]").click(); d.querySelector("[name=cR][value=abs]").click(); press(d, "OK"); await wait(50);
+          const deck = {special_moment_beams: true}, no = nmEtabsQuick(f, deck, "us", 0.0254), row = deck.moment_beam_type || {}; closeDialogs();
+          return none && !no && row.Type === "Reduced Beam Section" && row.x1 === "0.127" ? {ok: "tendons and beam type reach the build"} : {fail: JSON.stringify({none, no, row})};
+        });
         // The Design and Tools menus item by item in the program's words and order (field/reference-forms/etabs/Design, /Tools),
         // and a preference set in the form reaching the program's table and its .e2k line.
         await step("Design and Tools menus, as the program has them (23.2 pictures)", async () => {
