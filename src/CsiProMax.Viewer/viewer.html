@@ -7922,8 +7922,11 @@ function rwnLinearize(c, o) {
     const t0 = 2 * Math.PI * Math.sqrt(1 / (ki * o.g)), e = rwnEffective(mu, alpha, t0, o.b0, o.k), sa = o.sa(e.teff) / rwnB(e.beff);
     return {d, a, sd: sa * o.g * Math.pow(e.teff / (2 * Math.PI), 2), sa: sa * e.m, teff: e.teff, tsec: e.tsec, beff: e.beff, mu, alpha, m: e.m};
   });
-  const d = rwnMeet(rows, r => r.sd, r => r.d), at = k => rwnAt(rows.map(r => [r.d, r[k]]), d);
-  return {rows, d, a: d === null ? null : rwnAt(c, d), ...(d === null ? {} : {teff: at("teff"), tsec: at("tsec"), beff: at("beff"), mu: at("mu"), m: at("m")})};
+  // Between two steps the program goes by a straight line in capacity over demand, up to 1, and takes every value at that same part of
+  // the way (ETABS 23.2, RS1P: before and past the first yield to 0.01%, 2026-12-31).
+  let i = rows.findIndex(r => r.sd > 0 && r.d >= r.sd); if (i < 0) return {rows, d: null, a: null};
+  const p = rows[Math.max(0, i - 1)], n = rows[i], u = 1 - p.d / p.sd, w = i ? u / (u - 1 + n.d / n.sd) : 0, at = k => p[k] + (n[k] - p[k]) * w;
+  return {rows, ...Object.fromEntries(["d", "a", "teff", "tsec", "beff", "mu", "m"].map(k => [k, at(k)]))};
 }
 // The N2 method: EN 1998-1:2004 Annex B, and NTC 2008 with its Circolare 617/2009 C7.3.4.1. c is the curve of the building
 // (shear, displacement), o = {t the period when it is not the bilinear line's own: ETABS 23.2 takes the first step's for NTC 2008; m equivalent mass, gamma, se(T) in length/s2, tc, italian, iterate}.
@@ -8185,7 +8188,7 @@ function rwSpectra() {
   const f = t.fields, c = caseCol(f), u = col(f, "UniqueName", "Unique Name", "Joint"), lb = col(f, "Label"), sy = col(f, "Story"), step = rwStepOf(t), st = stepCol(f), dirs = [["UX", "U1"], ["UY", "U2"], ["UZ", "U3"]].map(n => [n[program === "sap2000" ? 1 : 0], col(f, ...n)]);
   const steps = c2 => t.rows.filter(r => String(r[c]) === c2 && !(st >= 0 && /max|min/i.test(r[st]))), cases = rwCases(t).filter(x => new Set(steps(x).slice(0, 4000).map(step)).size > 2), names = new Map(t.rows.map(r => [String(r[u]), lb >= 0 && sy >= 0 ? `${r[lb]} ${r[sy]} (${r[u]})` : String(r[u])]));
   if (!cases.length) return hmNone("The joint accelerations of the results are largest values only: the curves need every step of a time history load case.");
-  const picked = [...selJ].map(String).filter(n => names.has(n));
+  const back = new Map([...names.keys()].map(n => [runName("p", n), n])), picked = [...selJ].map(n => back.get(String(n)) || String(n)).filter(n => names.has(n));
   const et = program === "etabs", modes = () => { const m = rwTable(/^modalperiodsandfrequencies$/), p = m ? col(m.fields, "Period") : -1, cc = m ? caseCol(m.fields) : -1; return p < 0 ? [] : m.rows.filter(r => cc < 0 || String(r[cc]) === String(m.rows[0][cc])).map(r => +r[p]).filter(x => x > 0); };
   return rwWindow("Response Spectrum Curves", () => ({case: cases.find(x => steps(x).some(r => dirs.some(k => k[1] >= 0 && Math.abs(parseFloat(r[k[1]])) > 0))) || cases[0], joints: picked.length ? picked : [names.keys().next().value], dir: dirs[0][0], y: "PSA", x: "Period", xs: "Linear", ys: "Linear", damp: "0; 0.02; 0.03; 0.05; 0.07; 0.1", widen: "0", dt: "", def: true, own: true, user: ""}), S => [
     ["", et ? "Show" : "Define", "", "head"], ["case", "Time History Case", S.case, cases], ["joints", et ? "Joint Label" : "Joints", S.joints, {many: [...names]}], ["dir", "Response Direction", S.dir, dirs.map(x => x[0])],
@@ -8222,7 +8225,7 @@ function rwHinges() {
   const all = rwTables(rwRe.hinge), t0 = rwTable(rwRe.hinge); if (!t0) return hmNone("The results have no hinge results: they come from a nonlinear load case of a model with hinges.");
   const list = [t0, ...all.filter(x => x !== t0 && norm(x.name).replace(/stepbystep$/, "") !== norm(t0.name).replace(/stepbystep$/, ""))], hinges = new Map();
   for (const t of list) { const H = rwHingeData(t); for (const r of t.rows) { const k = H.key(r); if (!hinges.has(k)) hinges.set(k, {t, o: String(r[H.at.o]), said: `${H.at.n >= 0 ? r[H.at.n] : r[H.at.o]}${H.at.s >= 0 ? " " + r[H.at.s] : ""}: ${H.at.g >= 0 && r[H.at.g] ? r[H.at.g] : r[H.at.h]}${H.at.d >= 0 ? " at " + rwSay(+r[H.at.d]) : ""}`}); } }
-  const chosen = new Set([...sel].map(id => (frames.concat(areas).find(o => o.id === id) || {}).name)), from = [...hinges].find(([, h]) => chosen.has(h.o)) || [...hinges][0], U = etrUnits();
+  const chosen = new Set([...sel].map(id => (frames.concat(areas).find(o => o.id === id) || {}).name)), from = [...hinges].find(([, h]) => chosen.has(h.o) || chosen.has(runName("f", h.o)) || chosen.has(runName("a", h.o))) || [...hinges][0], U = etrUnits();
   const moves = (h, S) => rwHingeParts.filter(p => { const H = rwHingeData(h.t); return h.t.rows.some(r => H.key(r) === S.hinge && (Math.abs(H.dof(r, p[2])) > 0 || Math.abs(H.val(r, p[1])) > 0)); }).map(p => p[0]);
   // Opens at the nonlinear static load case with the most steps (the pushover), then at a history.
   const start = t => { const k = col(t.fields, "CaseType"), c = caseCol(t.fields), n = new Map(); if (k >= 0) for (const r of t.rows) { const w = /non.*static|nonstatic/i.test(r[k]) ? 1e6 : /hist/i.test(r[k]) ? 1 : 0; if (w) n.set(String(r[c]), (n.get(String(r[c])) || 0) + w); } return n.size ? [...n].sort((a, b) => b[1] - a[1])[0][0] : rwCases(t)[0]; };
@@ -8244,7 +8247,7 @@ function rwVibration() {
   const f = t.fields, i = {n: col(f, "Name"), psa: col(f, "MaxPSA", "PeakSinusoidalAcc%g"), lim: col(f, "ComfLimit", "ComfortLimit%g"), dc: col(f, "DCratio", "DesignDCR"), fr: col(f, "DomFreq", "DominantFrequency"), e: col(f, "Ejoint", "ExcitationJoint"), r: col(f, "Rjoint", "ResponseJoint")}, num0 = (r, k) => parseFloat(r[i[k]]);
   const d = dialog("Walking Vibrations", `<div class="scroll" style="max-height:50vh"><table class="list"><tr>${f.map(x => `<th>${esc(x)}</th>`).join("")}</tr>${t.rows.map((r, k) => `<tr data-r="${k}">${r.map((v, j) => `<td class="${isNum(v) ? "r" : ""}"${j === i.dc && +v > 1 ? ' style="color:#d00000;font-weight:bold"' : ""}>${esc(String(v))}</td>`).join("")}</tr>`).join("")}</table></div><p class="kv">Pick a row to select its joints on the model. A D/C ratio over 1 is past the comfort limit.</p>`,
     [["Plot...", () => { rwWindow("Vibration Response", () => ({}), () => [["", "Show", "", "head"], ["", "Excitation Sets", String(t.rows.length), "said"]], () => ({title: "Peak acceleration and comfort limit", xl: "Dominant frequency, Hz", yl: "Acceleration, %g", series: [{name: "Peak acceleration", loose: true, pts: t.rows.map(r => [num0(r, "fr"), num0(r, "psa")])}, {name: "Comfort limit", loose: true, ink: "#ff0000", pts: t.rows.map(r => [num0(r, "fr"), num0(r, "lim")])}]})); return false; }], ["Close"]], {width: 860, float: true});
-  d.querySelectorAll("[data-r]").forEach(x => x.onclick = () => { const r = t.rows[+x.dataset.r]; selJ.clear(); for (const k of ["e", "r"]) { const n = String(r[i[k]] ?? ""); if (pointXyz.has(n)) selJ.add(n); } selChanged(); draw(); });
+  d.querySelectorAll("[data-r]").forEach(x => x.onclick = () => { const r = t.rows[+x.dataset.r]; selJ.clear(); for (const k of ["e", "r"]) { const n = runName("p", r[i[k]] ?? ""); if (pointXyz.has(n)) selJ.add(n); } selChanged(); draw(); });
   return d;
 }
 // ---- values of several tables on the model at once: performance check ratios, cracks. The table's own number, largest of each object. ----
@@ -8281,9 +8284,9 @@ function rwSoilRead() {
   // A table file may bring the pressures without the mesh: the table's own elements and joints then make it.
   const el = col(f, "ShellElm", "Shell Element", "AreaElem"), ob = col(f, "AreaObject", "Shell Object", "Area"), un = col(f, "UniqueName", "Unique Name"), sy = col(f, "Story"), own = new Set(areas.map(a => a.name)), made = new Map();
   if (el >= 0 && j >= 0 && g.every(i => i >= 0)) { const c0 = String((t.rows[0] || [])[c]);
-    for (const r of t.rows) { if (String(r[c]) !== c0) continue; const a = [un >= 0 && String(r[un]), ob >= 0 && String(r[ob]), ob >= 0 && sy >= 0 && r[ob] + "@" + r[sy]].find(x => x && own.has(x)); if (!a || meshOf.has(a)) continue; if (!made.has(a)) made.set(a, new Map()); const m = made.get(a), e = String(r[el]), n = String(r[j]); if (!m.has(e)) m.set(e, []); if (!m.get(e).includes(n)) m.get(e).push(n); if (!pointXyz.has(n) && !meshPts.has(n)) meshPts.set(n, g.map(i => +r[i])); }
+    for (const r of t.rows) { if (String(r[c]) !== c0) continue; const a = [un >= 0 && runName("a", r[un]), ob >= 0 && runName("a", r[ob]), ob >= 0 && sy >= 0 && r[ob] + "@" + r[sy]].find(x => x && own.has(x)); if (!a || meshOf.has(a)) continue; if (!made.has(a)) made.set(a, new Map()); const m = made.get(a), e = String(r[el]), n = runName("p", r[j]); if (!m.has(e)) m.set(e, []); if (!m.get(e).includes(n)) m.get(e).push(n); if (!pointXyz.has(n) && !meshPts.has(n)) meshPts.set(n, g.map(i => +r[i])); }
     made.forEach((m, a) => meshOf.set(a, [...m].filter(x => x[1].length > 2).map(([e, l]) => Object.assign(l, {elm: e})))); if (made.size) { meshList = [...meshPts.keys()]; geometryDirty = true; geometryStamp++; } }
-  for (const r of t.rows) { if (!isNum(r[v])) continue; let n = j >= 0 ? String(r[j]) : ""; if (!pointXyz.has(n) && !meshPts.has(n) && g.every(i => i >= 0)) n = String(pointAt.get(key(+r[g[0]], +r[g[1]], +r[g[2]])) ?? ""); if (!n) continue;
+  for (const r of t.rows) { if (!isNum(r[v])) continue; let n = j >= 0 ? runName("p", r[j]) : ""; if (!pointXyz.has(n) && !meshPts.has(n) && g.every(i => i >= 0)) n = String(pointAt.get(key(+r[g[0]], +r[g[1]], +r[g[2]])) ?? ""); if (!n) continue;
     const k = st >= 0 && /max|min/i.test(r[st]) ? r[c] + " " + String(r[st]).trim() : caseKey(t, r, c, st, sn); if (!cases.has(k)) cases.set(k, new Map()); const m = cases.get(k); if (!m.has(n)) m.set(n, [0, 0]); const e = m.get(n); e[0] += parseFloat(r[v]); e[1]++; }
   cases.forEach((m, k) => { if (!shellRes.has(k)) shellRes.set(k, new Map()); const s = shellRes.get(k); m.forEach((e, n) => { if (!s.has(n)) s.set(n, {}); s.get(n)[rwSoil] = e; }); });
   if (!shellFields.some(s => s.name === rwSoil)) shellFields.push({name: rwSoil, f: f[v], i: v, t: t.name, derived: true}); return [...cases.keys()];
@@ -8384,22 +8387,32 @@ async function rwPushMonitor() {
 }
 // The steps of the nonlinear static load cases: base shear from the base reactions, every joint's movement beside it.
 function rwPushCases(own) {
+  const out = rwPushTables(own), x = ((P.engine && engine.res ? engine.res.manifest : P.manifest) || {}).pushover_steps; if (!x || !x.cases) return out;
+  // The steps read from the run's own files (PushoverSteps): what the program's window works from, to the last digit. The tables stay for what they lack.
+  const U = etrUnits(), kf = forceK2(x.units.force) / forceK2(U.f), kl = lenM(x.units.length) / lenM(U.l); if (!(kf > 0) || !(kl > 0)) return out;
+  for (const [k, s] of Object.entries(x.cases)) { const e = {v: new Map(s.shear.map((r, i) => [i, [-r[0] * kf, -r[1] * kf]])), u: new Map(), own: s, all: s.mass.map(m => m * kf / kl), kf, kl}; let big = -1;
+    for (const [n, r] of Object.entries(s.joints)) { const j = runName("p", n), z = r[r.length - 1]; e.u.set(j, new Map(r.map((m, i) => [i, [m[0] * kl, m[1] * kl]]))); for (const d of [0, 1]) if (Math.abs(z[d]) > big) { big = Math.abs(z[d]); e.joint = j; e.dir = d; } }
+    const m = own && own.get(k), j = m && [m.joint, runName("p", m.joint)].find(n => e.u.has(n)); if (j) { e.joint = j; if (/^U[12]$/.test(m.dof)) e.dir = m.dof === "U2" ? 1 : 0; } if (e.u.size) out.set(k, e); }
+  return out;
+}
+function rwPushTables(own) {
   const br = rwTable(/^basereactions$/), jd = rwTable(/^jointdisplacementsincludinginternalmeshjoints$/) || rwTable(/^jointdisplacements$/), out = new Map(); if (!br || !jd) return out;
   const c = caseCol(br.fields), ty = col(br.fields, "CaseType"), n = stepNumCol(br.fields), st = stepCol(br.fields), fx = col(br.fields, "FX", "GlobalFX"), fy = col(br.fields, "FY", "GlobalFY"), jc = caseCol(jd.fields), jn = stepNumCol(jd.fields), jt = stepCol(jd.fields), ju = col(jd.fields, "UniqueName", "Unique Name", "Joint"), ux = col(jd.fields, "Ux", "U1"), uy = col(jd.fields, "Uy", "U2"), jl = col(jd.fields, "Label"), js = col(jd.fields, "Story");
-  if ([c, ty, n, fx, fy, jc, jn, ju, ux, uy].some(i => i < 0)) return out; const whole = (r, i) => i < 0 || !/max|min/i.test(r[i]);
+  if ([c, ty, n, fx, fy, jc, jn, ju, ux, uy].some(i => i < 0)) return out; const whole = (r, i) => i < 0 || !/max|min/i.test(r[i]), name = jointNamer(jd, ju);
   for (const r of br.rows) if (/non.*static|nonstatic/i.test(r[ty]) && isNum(r[n]) && whole(r, st)) { const k = String(r[c]); if (!out.has(k)) out.set(k, {v: new Map(), u: new Map()}); out.get(k).v.set(+r[n], [parseFloat(r[fx]) || 0, parseFloat(r[fy]) || 0]); }
-  for (const r of jd.rows) { const e = out.get(String(r[jc])); if (!e || !isNum(r[jn]) || !whole(r, jt)) continue; const j = String(r[ju]); if (!e.u.has(j)) { e.u.set(j, new Map()); if (jl >= 0 && js >= 0) { e.of = e.of || new Map(); e.of.set(r[jl] + "@" + r[js], j); } } e.u.get(j).set(+r[jn], [parseFloat(r[ux]) || 0, parseFloat(r[uy]) || 0]); }
+  for (const r of jd.rows) { const e = out.get(String(r[jc])); if (!e || !isNum(r[jn]) || !whole(r, jt)) continue; const j = name(r); if (!e.u.has(j)) { e.u.set(j, new Map()); if (jl >= 0 && js >= 0) { e.of = e.of || new Map(); e.of.set(r[jl] + "@" + r[js], j); } } e.u.get(j).set(+r[jn], [parseFloat(r[ux]) || 0, parseFloat(r[uy]) || 0]); }
   for (const [k, e] of out) if (e.v.size < 2 || !e.u.size) out.delete(k); else {
     const last = Math.max(...e.v.keys()); let big = -1; e.u.forEach((m, j) => { const a = m.get(last), b = m.get(0) || [0, 0]; if (a) for (const d of [0, 1]) if (Math.abs(a[d] - b[d]) > big) { big = Math.abs(a[d] - b[d]); e.joint = j; e.dir = d; } });
-    const m = own && own.get(k), j = m && [m.joint, e.of && e.of.get(m.joint)].find(x => x && e.u.has(x)); if (j) { e.joint = j; if (/^U[12]$/.test(m.dof)) e.dir = m.dof === "U2" ? 1 : 0; }
+    const m = own && own.get(k), j = m && [m.joint, e.of && e.of.get(m.joint)].find(x => x && e.u.has(x)) || [runName("p", m && m.joint)].find(x => e.u.has(x)); if (j) { e.joint = j; if (/^U[12]$/.test(m.dof)) e.dir = m.dof === "U2" ? 1 : 0; }
   }
   return out;
 }
 // Every step's participation, from the joints' masses and movements (FEMA 440 6.4, EN 1998-1 B.2); null without the masses.
 function rwPushShape(e, joint, dir) {
+  if (e.own) { const S = e.own[dir ? "y" : "x"], u = e.u.get(joint), out = new Map(); S.forEach(([a, b], s) => { if (s && b > 0 && u && u.has(s)) out.set(s, {pf: a * Math.abs(u.get(s)[dir]) / (b * e.kl), part: a * a / b * e.kf / e.kl}); }); return out.size ? {steps: out, first: out.values().next().value, all: e.all[dir]} : null; }
   const t = rwTable(/^assembledjointmasses$/); if (!t) return null; const j = col(t.fields, "PointElm", "Joint", "UniqueName"), m = col(t.fields, dir ? "UY" : "UX", dir ? "U2" : "U1"), xi = col(t.fields, "X", "GlobalX", "CenterX"), yi = col(t.fields, "Y", "GlobalY", "CenterY"), zi = col(t.fields, "Z", "GlobalZ", "CenterZ"); if (j < 0 || m < 0) return null;
-  const steps = [...e.v.keys()].sort((a, b) => a - b), s0 = steps[0], place = (n, r) => r && zi >= 0 && isNum(r[zi]) ? [+r[xi], +r[yi], +r[zi]] : pointXyz.get(n) || meshPts.get(n), move = (n, s, d) => { const x = e.u.get(n); return x && x.get(s) ? x.get(s)[d] - (x.get(s0) || [0, 0])[d] : null; };
-  const mass = t.rows.filter(r => parseFloat(r[m]) > 0).map(r => ({n: String(r[j]), w: +r[m], p: place(String(r[j]), r)})), lv = new Map(), out = new Map(); for (const x of mass) if (x.p && e.u.has(x.n)) { const k = x.p[2].toFixed(3); if (!lv.has(k)) lv.set(k, []); lv.get(k).push(x); }
+  const named = jointNamer(t, j), steps = [...e.v.keys()].sort((a, b) => a - b), s0 = steps[0], place = (n, r) => r && zi >= 0 && isNum(r[zi]) ? [+r[xi], +r[yi], +r[zi]] : pointXyz.get(n) || meshPts.get(n), move = (n, s, d) => { const x = e.u.get(n); return x && x.get(s) ? x.get(s)[d] - (x.get(s0) || [0, 0])[d] : null; };
+  const mass = t.rows.filter(r => parseFloat(r[m]) > 0).map(r => { const n = named(r); return {n, w: +r[m], p: place(n, r)}; }), lv = new Map(), out = new Map(); for (const x of mass) if (x.p && e.u.has(x.n)) { const k = x.p[2].toFixed(3); if (!lv.has(k)) lv.set(k, []); lv.get(k).push(x); }
   for (const s of steps) { if (s === s0) continue; const top = move(joint, s, dir); if (!top) continue; const plane = new Map(), at = (x, d) => { const u = move(x.n, s, d); if (u !== null) return u; const k = x.p && x.p[2].toFixed(3); if (!lv.has(k)) return null; if (!plane.has(k + d)) plane.set(k + d, lv.get(k).map(y => [y.p[0], y.p[1], move(y.n, s, d) || 0])); return rwnNear(plane.get(k + d), x.p[0], x.p[1]); };
     const list = mass.map(x => [x.w, at(x, 0), at(x, 1)]).filter(x => x[1] !== null), r = list.length ? rwnShape(list, top) : null; if (r) out.set(s, r); }
   return out.size ? {steps: out, first: out.values().next().value, all: mass.reduce((a, x) => a + x.w, 0)} : null;
@@ -8431,8 +8444,10 @@ function rwPushSolve(S, D, funcs) {
   out.sa = sa; if (S.type === "EC8" || S.type === "NTC") tc = n("tc") ?? tc; const damp = (n("damp") ?? 0.05) * 100;
   if (S.type === "EL") {
     const r = rwnLinearize(cap, {sa, b0: damp, g}); out.r = r;
+    // While the frame is elastic, and for the first steps after, the point hangs on digits the tables round away: not shown from them, for it can be 7% off the program's own (RS1P: from the fourth step after the first yield on the tables give it to 0.2%).
+    if (!e.own && r.d !== null && r.d <= cap[Math.min(cap.length - 1, rwnYield(cap) + 3)][0]) { r.d = null; out.none = `The frame is elastic, or has only just yielded, at this demand, and ${progLabel(program)} works its point out from digits that its tables do not have. Open the results with the run's own files beside the model, or run it from the Engine.`; }
     if (r.d !== null) out.point = {x: r.d, y: r.a, d: back(r.d), v: rwnAt(c, back(r.d))};
-    out.res = ["Performance Point", r.d === null ? [["Point Found", "No"]] : [["Point Found", "Yes"], [`Shear (${U.f})`, rwSay(out.point.v)], [`Displacement (${U.l})`, rwSay(out.point.d)], ["Sa (g)", rwSay(r.a)], [`Sd (${U.l})`, rwSay(r.d)], ["T secant (sec)", rwSay(r.tsec)], ["T effective (sec)", rwSay(r.teff)], ["Ductility Ratio", rwSay(r.mu)], ["Damping Ratio, Beff", rwSay(r.beff / 100)], ["Modification Factor, M", rwSay(r.m)]]];
+    out.res = ["Performance Point", r.d === null ? [["Point Found", out.none ? "Not from the tables alone" : "No"]] : [["Point Found", "Yes"], [`Shear (${U.f})`, rwSay(out.point.v)], [`Displacement (${U.l})`, rwSay(out.point.d)], ["Sa (g)", rwSay(r.a)], [`Sd (${U.l})`, rwSay(r.d)], ["T secant (sec)", rwSay(r.tsec)], ["T effective (sec)", rwSay(r.teff)], ["Ductility Ratio", rwSay(r.mu)], ["Damping Ratio, Beff", rwSay(r.beff / 100)], ["Modification Factor, M", rwSay(r.m)]]];
   } else if (S.type === "DM" || S.type === "41") {
     const b = rwnB(damp), r = rwnCoefficient(c, {w, c0: n("c0") ?? (d => rwnAt(c.slice(1).map(p => [p[0], pfOf(p[0])]), d)), cm: S.type === "41" ? n("cm") ?? 1 : 1, ti, sa: T => sa(T) / b, a: rwnSite[S.type === "41" ? "41" : "440"][S.site] || 60, g, program: S.type === "41"}), at = r.at; out.r = r;
     if (at) { out.point = {x: r.d, y: r.ideal.vt, d: r.d, v: r.ideal.vt}; out.line = [[0, 0], ...(r.ideal.dy < r.d ? [[r.ideal.dy, r.ideal.vy]] : []), [r.d, r.ideal.vt]]; }

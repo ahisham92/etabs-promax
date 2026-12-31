@@ -825,6 +825,19 @@ follows is in no picture, save or table:
 | SAP2000's File > Import > AutoCAD .dxf File: which layers' lines become what, and whether it makes supports | It opens ETABS's 3D model form; lines become plain frames, closed lines plain areas (2026-12-31) | SAP2000's form and a .SDB saved after its own import |
 | The CSI Calculator: the key that opens it, its functions, its View and Edit menus | One picture of the form. ETABS 23.2's Tools and Options menus have no entry for it (pictures of 2026-12-31). In Drawing Sheet Setup, Shift+Enter pressed OK and opened nothing (ETABS 23.2, 2026-12-31), so the Engine opens it only in a number cell of the design grids | A picture of each menu open, and the key |
 
+## The results windows of 2026-12-31 (pushover, spectra of joints, hinges, energy, ratios on the model)
+
+Proven on a test model made for it (RS1P, ETABS 23.2.0), against ETABS's own pictures and tables of 2026-12-31, before and past the first yield: the target
+points and every calculated value of ASCE 41-13 NSP, EC 8 2004 and NTC 2008 (within 0.1%), the performance point of FEMA 440 EL, elastic (0.03%) and past yield (0.02%, its damping
+0.2%), Response Spectrum Curves at 6 dampings (the last digit but one), Combined Story Response, the soil pressures and the diaphragm forces. Not proven yet:
+
+| What | Why |
+| --- | --- |
+| The point of FEMA 440 EL from the tables alone (no result files beside the model), elastic or within three steps of the first yield | It depends on digits that ETABS's tables round away, so the window says so and shows no point. From the run's own files it is ETABS's (RS1P: within 0.03%) |
+| A target of EC 8 2004 past the end of the pushover curve | ETABS goes on along a flat line and gives 8 m on a frame pushed 0.29 m; ours says the target is not reached |
+| FEMA 440 DM | ETABS 23.2's plot type list does not have it, so only SAP2000's window offers it; no picture of it yet |
+| SAP2000's and SAFE's windows | SAP2000's own pushover tables are shown as they are; its test model (RS2C) is still to run |
+
 ## Views, snaps and named views (2026-12-31)
 
 Built from ETABS 23.2's, SAP2000 26.3's and SAFE's forms, menus and saved files. No picture shows these at work:
@@ -849,15 +862,3 @@ Built from ETABS 23.2's, SAP2000 26.3's and SAFE's forms, menus and saved files.
 | Slab panels and support lines added using grids: their names, corner order and whether a bay with no slab gets one | The panels and support lines ETABS saved when drawn one by one | Each made with Add Slab Panels and Add Support Lines, saved |
 | Add Tendons Using Selected Strips, Support Lines and Beams: the form's fields, the tendons' number and spacing, and the supports Reset Supports and Spans to Default finds | SAFE's Quick Tendon Layout, and the columns, walls and column strips that a tendon passes | The three forms' pictures and one save after each |
 
-## The results windows of 2026-12-31 (pushover, spectra of joints, hinges, energy, ratios on the model)
-
-Proven on a test model made for it (RS1P, ETABS 23.2.0), against ETABS's own pictures and tables of 2026-12-31, before and past the first yield: the target
-points and every calculated value of ASCE 41-13 NSP, EC 8 2004 and NTC 2008 (within 0.1%), the performance point of FEMA 440 EL past yield (0.02%, its damping
-0.2%), Response Spectrum Curves at 6 dampings (the last digit but one), Combined Story Response, the soil pressures and the diaphragm forces. Not proven yet:
-
-| What | Why |
-| --- | --- |
-| The point of FEMA 440 EL while the frame is elastic | ETABS's is up to 7% away: on a straight curve its bilinear line depends on the last digits of its own numbers |
-| A target of EC 8 2004 past the end of the pushover curve | ETABS goes on along a flat line and gives 8 m on a frame pushed 0.29 m; ours says the target is not reached |
-| FEMA 440 DM | ETABS 23.2's plot type list does not have it, so only SAP2000's window offers it; no picture of it yet |
-| SAP2000's and SAFE's windows | SAP2000's own pushover tables are shown as they are; its test model (RS2C) is still to run |
