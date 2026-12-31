@@ -320,6 +320,11 @@ public sealed partial class EdbEdits
         bool Framed(Value j, int story) => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JForces].Items is null && j.Items[JRestraint].Class is null
             && j.Items[JConnected].Number >= 1 && Connections(j).Types.Items is { Count: > 0 } types && types.All(t => t.Number == FrameObject)
             && Connections(j).Numbers.Items?.Count == types.Count && j.Items[20].Items is { Count: >= 10 };
+        // A model whose every joint above the base carries a floor or a wall (RS1P.EDB, 2026-12-31): such a joint is copied and made one of a
+        // column alone too. It differs from one in what is set again below (14, 20, 29, 32, 48); one that holds more in 13, 28 or 39 to 46 is not taken.
+        bool Floored(Value j, int story) => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JForces].Items is null && j.Items[JRestraint].Class is null
+            && j.Items[JConnected].Number >= 1 && Connections(j) is { Types.Items: { Count: > 0 } kinds, Numbers.Items: { } which } && which.Count == kinds.Count && j.Items[20].Items is { Count: >= 10 }
+            && Enumerable.Range(39, 8).Concat([13, 28]).All(k => j.Items[k] is { Class: null, Items: null, Number: 0 } v && (v.Kind != Kind.Double || v.Double == 0));
         Value? AloneOrFramed(int story)
         {
             if (story == baseLevel) return joints.LastOrDefault(j => Alone(j, story)) ?? OtherBases.Select(b => joints.LastOrDefault(j => Alone(j, b))).FirstOrDefault(j => j is not null) ?? FromShapes(story);
@@ -329,7 +334,7 @@ public sealed partial class EdbEdits
             if (OnStoryOrNear(joints, story, Framed) is not { } framed)
             {
                 if (OnStoryOrNear(joints, story, Alone, evenIfJointsThere: true) is { } far) return far;
-                if (OnStoryOrNear(joints, story, Framed, evenIfJointsThere: true) is not { } farFramed) return FromShapes(story);
+                if ((OnStoryOrNear(joints, story, Framed, evenIfJointsThere: true) ?? OnStoryOrNear(joints, story, Floored, evenIfJointsThere: true)) is not { } farFramed) return FromShapes(story);
                 framed = farFramed;
             }
             madeAlone.Add(framed);
@@ -415,6 +420,7 @@ public sealed partial class EdbEdits
                 for (var k = 2; k <= 9; k++) f[20].Items![k].Number = 0;
                 var (types, numbers) = Connections(joint);
                 types.Items!.RemoveRange(1, types.Items.Count - 1);
+                types.Items[0].Number = FrameObject;
                 numbers.Items!.RemoveRange(1, numbers.Items.Count - 1);
             }
             // Field 20's first flag is 1 on the top story's joints only (29 of series 2): a joint copied from another level gets its own.

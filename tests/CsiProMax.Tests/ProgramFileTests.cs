@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 
 /// <summary>
@@ -527,6 +528,17 @@ static class ProgramFileTests
                 ? new Value { Kind = RecordLayouts.Kind.List, Items = [new() { Kind = RecordLayouts.Kind.Int32, Number = 1 }] } : new Value { Kind = RecordLayouts.Kind.Int32, Number = i })] };
             EdbEdits.NoAssignmentsOfCopiedJoint(joint);
             Check(joint.Items![35].Items is not null && Enumerable.Range(36, 3).All(i => joint.Items[i].Items is null), "its restraint stays; forces, displacements and temperatures go");
+        });
+
+        yield return ("Divide Frames cuts a beam below its level on the beam itself, level or sloping (a SAP2000 frame at mid height, 2026-12-31)", () =>
+        {
+            var m = CsiProMax.Model.Templates.ConcreteFrame("x", [6], [5], 1, 3.0);
+            var beam = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == CsiProMax.Model.LineKind.Beam); var line = m.Line(beam.Label)!;
+            var (i, j) = (m.Point(line.PointI)!, m.Point(line.PointJ)!);
+            line.PointI = m.PointAt(i.X, i.Y, 1.2).Name; line.PointJ = m.PointAt(j.X, j.Y, 0.6).Name;
+            var parts = CsiProMax.Model.ModelOps.Divide(m, new(true, beam.Label, beam.Story), 3).Select(o => m.Line(o.Label)!).ToList();
+            var below = parts.Select(l => m.Point(l.PointI)!.Below).Append(m.Point(parts[^1].PointJ)!.Below).Select(b => Math.Round(b, 6)).ToList();
+            Check(below.SequenceEqual([1.2, 1.0, 0.8, 0.6]), "the joints along the beam lie " + string.Join(", ", below) + " below the level");
         });
 
         yield return ("an ETABS 20.0 line (Class.19.14@n) is used for ETABS 20.0 files only (gap E14, Ehab 2026-12-13)", () =>
