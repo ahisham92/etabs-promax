@@ -45,7 +45,7 @@ static class EtabsProof1231Tests
                 ("Area Assignments - Thickness Overwrites", [("PointNumber", "1"), ("Thickness", "301")])) });
             m.PointAssigns.Add(new PointAssign { Point = "10", Story = "Story1", Restraint = "UX UY", Tables = T(("Joint Assignments - Additional Mass", [("MassXY", "1.5")])) });
             m.LoadCases.Add(new LoadCase { Name = "TH", Lines = [["TYPE", "\"Linear Direct History\"", "INITCOND", "\"PRESET\""]] });
-            m.HingesNotRead = ["H1"];
+            m.HingesOfFile = new([("H1", null)], [], m.Units.Force, m.Units.Length);
             var left = new List<string>();
             var text = System.Text.RegularExpressions.Regex.Replace(CsiProMax.E2k.E2kWriter.Write(m, null, left).Replace("\r", ""), " +", " ");
             // Each line as ETABS 23.2 wrote it for the same choice (AS1a, AS1c, S00002).
@@ -70,6 +70,56 @@ static class EtabsProof1231Tests
                 .Select(t => string.Join(" ", t.Select(w => double.TryParse(w, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d.ToString("G6", System.Globalization.CultureInfo.InvariantCulture) : w).Order(StringComparer.Ordinal))).ToHashSet();
             var differ = own.Except(bare).Concat(bare.Except(own)).ToList();
             Check(own.Count > 100 && differ.Count == 0, $"{own.Count} lines, {differ.Count} differ: " + string.Join("\n", differ.Take(8)));
+        });
+        yield return ("etabs proof 1231: a user hinge of an .EDB is in ETABS's own words in the .e2k, and what has no word is named", () =>
+        {
+            // ETABS's own records of the app's list (Seeds/records-etabs.txt), one of each kind.
+            var layouts = CsiProMax.ProgramFiles.RecordLayouts.Shipped("ETABS");
+            var records = File.ReadLines(Path.Combine(SourceText.Root(), "src/CsiProMax.Core/Seeds/records-etabs.txt")).Where(l => l.StartsWith("HingeProperty@3 ", StringComparison.Ordinal)).Select(l => l.Split(' ', 3))
+                .ToDictionary(p => p[1], p => layouts.ReadRecord(Convert.FromHexString(p[2].Trim())));
+            var texts = records.ToDictionary(r => r.Key, r => string.Join("\n", EdbHingeText.Lines(_ => "C30", r.Value) ?? []));
+            foreach (var (key, line) in new[]
+            {
+                ("6", "BEHAVIOR \"Deformation Controlled\"  DOF \"M3\"  TYPE \"Moment-Rotation\""), ("6", "\"-E\"  "), ("6", "IO "), ("13", "DOF \"Parametric Concrete PM2M3\"  TYPE \"Moment-Rotation\""), ("13", "CYCLICDEGRADATIONTYPE \"None\""),
+                ("14", "USEYIELDDEFORMATIONASSF \"Yes\""), ("FC-M3", "BEHAVIOR \"Force Controlled\"  DOF \"M3\"  SYMMETRIC \"Yes\"  FCPROPORTIONP"), ("FC-PMM", "CAPACITYFACTOR"), ("interacting-9", "ACCEPTANCE 1 "), ("interacting-7", "FORCES "),
+                ("12", "DOF \"FiberPM3\"  FROMSECTION \"No\""), ("11", "MATERIAL \"C30\"  SSCURVE \" \"") })
+                Check(texts[key].Contains(line), $"{key}: {line} is not in\n{texts[key]}");
+            var degrading = records["1"].Clone();
+            degrading.Field("Nonlinear")!.Field("Hysteresis")!.Items![11].Bytes = [0, 0, 0, 0, 2, 0, 0, 0]; // Takeda, which no text of ETABS's has shown
+            Check(EdbHingeText.Lines(_ => null, degrading) is null, "a hinge with an unknown word is written");
+
+            var m = new StructuralModel { Target = "etabs" };
+            m.HingesOfFile = new([("A", ["  HINGE \"A\"  DOF \"P\"  "]), ("B", null), ("C", ["  HINGE \"C\"  DOF \"P\"  "])], ["B1 at Story1"], m.Units.Force, m.Units.Length);
+            (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))["Hinge Definitions - Axial P"] = [new() { ["Name"] = "C" }];
+            var left = new List<string>();
+            var text = CsiProMax.E2k.E2kWriter.Write(m, null, left);
+            Check(text.Contains("$ FRAME HINGE PROPERTIES\r\n  HINGE \"A\"") && !text.Contains("HINGE \"C\""), text);
+            Check(string.Join("|", left) == "hinges of frame B1 at Story1|hinge property B|hinge property C", string.Join("|", left));
+            m.Units.Length = "MM";
+            CsiProMax.E2k.E2kWriter.Write(m, null, left = []);
+            Check(left.Contains("hinge property A"), "a hinge in other units than the model's is not named");
+        });
+        yield return ("etabs proof 1231: ETABS's own hinges and our text of them say the same (CPM_HINGES)", () =>
+        {
+            // Set CPM_HINGES to a folder with GP9a to GP9f, .EDB and .e2k, of the PC's captures (GAPS, 2026-12-23).
+            if (Environment.GetEnvironmentVariable("CPM_HINGES") is not { Length: > 0 } folder) { Console.WriteLine("  (skipped: CPM_HINGES is not set)"); return; }
+            static List<List<string>> Of(string text) => text.Split('\n').Select(l => CsiProMax.E2k.E2kText.Tokenize(l.Trim()).ToList()).Where(t => t.Count > 2 && t[0] == "HINGE").ToList();
+            static bool Same(string a, string b) => a == b || double.TryParse(a, System.Globalization.CultureInfo.InvariantCulture, out var x) && double.TryParse(b, System.Globalization.CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) <= 1e-6 * Math.Max(Math.Abs(x), Math.Abs(y)) + 1e-12;
+            var (lines, wrong) = (0, new List<string>());
+            foreach (var file in Directory.GetFiles(folder, "*.EDB").Order(StringComparer.Ordinal))
+            {
+                var left = new List<string>();
+                List<List<string>> ours = Of(CsiProMax.E2k.E2kWriter.Write(EdbSave.Open(file), null, left)), theirs = Of(File.ReadAllText(Path.ChangeExtension(file, ".e2k")));
+                lines += theirs.Count;
+                wrong.AddRange(left.Where(l => l.Contains("hinge")).Select(l => Path.GetFileName(file) + " left out: " + l));
+                for (var i = 0; i < Math.Max(ours.Count, theirs.Count); i++)
+                {
+                    var (a, b) = (ours.ElementAtOrDefault(i) ?? [], theirs.ElementAtOrDefault(i) ?? []);
+                    if (a.Count != b.Count || !a.Zip(b).All(p => Same(p.First, p.Second))) wrong.Add($"{Path.GetFileName(file)}\n   ours   {string.Join(" ", a)}\n   ETABS  {string.Join(" ", b)}");
+                }
+            }
+            Console.WriteLine($"  {lines} lines of ETABS's, {wrong.Count} differ");
+            Check(lines > 100 && wrong.Count == 0, string.Join("\n", wrong.Take(12)));
         });
         yield return ("etabs proof 1231: the three texts of each level are counted, added and dropped at their place", () =>
         {

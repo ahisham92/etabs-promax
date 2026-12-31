@@ -40,9 +40,16 @@ public static partial class EdbModel
         }
 
         /// <summary>What the text of these sections has no words for, in the rows the Engine's forms keep it in: a General section's values, a tee's web at its tip and Ignore Flange.</summary>
-        /// <summary>The names of the file's hinge properties, null with none.</summary>
-        internal List<string>? HingeNames() =>
-            (SafeFile ? [] : s6.Items?.ElementAtOrDefault(11)?.Items ?? []).Where(h => h.Class == "HingeProperty").Select(h => h.Field("Name")?.Text ?? "").Where(n => n.Length > 0).ToList() is { Count: > 0 } names ? names : null;
+        /// <summary>The file's user hinge properties as ETABS's text has them, and the frames with hinges the text leaves out; null with neither.</summary>
+        internal FileHinges? HingesOfFile(Units units)
+        {
+            if (SafeFile) return null;
+            var properties = (s6.Items?.ElementAtOrDefault(11)?.Items ?? []).Where(h => h.Class == "HingeProperty" && h.Field("Name")?.Text is { Length: > 0 })
+                .Select(h => (h.Field("Name")!.Text!, h.Format == 3 ? EdbHingeText.Lines(n => Material(n) is { Length: > 0 } m ? m : null, h) : null)).ToList();
+            var left = frames.Where(f => f.Items is { Count: > EdbEdits.FHinge } i && i[EdbEdits.FHinge].Field("Hinges")?.Items is { Count: > 0 } && EdbEdits.AutoHinges(i[EdbEdits.FHinge]) is null)
+                .Select(f => $"{LineName(f)} at {Story(f.Field("Story")!.Number)}").ToList();
+            return properties.Count + left.Count == 0 ? null : new(properties, left, units.Force, units.Length);
+        }
 
         internal void PutSafeShapes(StructuralModel m)
         {

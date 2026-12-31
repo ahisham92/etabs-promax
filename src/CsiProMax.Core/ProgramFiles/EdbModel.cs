@@ -33,7 +33,7 @@ public static partial class EdbModel
         writer.PutDisplayColours(model);
         writer.PutSafeShapes(model);
         writer.PutRigidZones(model);
-        model.HingesNotRead = writer.HingeNames();
+        model.HingesOfFile = writer.HingesOfFile(model.Units);
         if (loneJoints) writer.PutLoneJoints(model);
         return model;
     }
