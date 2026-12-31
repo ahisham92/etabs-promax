@@ -259,6 +259,52 @@ public sealed class RunResults : IDisposable
         })];
     }
 
+    private List<string>? _hinges;
+
+    /// <summary>The names of the program's hinges on frames; a link says which of them it stands for (<see cref="SolvedMembers.Link.Hinge"/>, from 1).</summary>
+    public IReadOnlyList<string> Hinges => _hinges ??= SolvedMembers.OpenHinges(BasePath + ".Y_");
+
+    /// <summary>How many steps of a nonlinear or history case the program kept its links, panel zones and hinges for.</summary>
+    public int LinkSteps(RunCase c) => c.Results.TryGetValue("Link", out var blocks) ? blocks.Count : 0;
+
+    /// <summary>
+    /// Each link's U1, U2, U3, R1, R2, R3 and its own P, V2, V3, T, M2, M3 in a step of a nonlinear static case, a direct history or a
+    /// modal history, in its local axes, as the program kept them. The links of the program's hinges and panel zones are among them; a
+    /// hinge's deformation is its whole one, elastic part included, which is not the plastic one of ETABS's table. Null when they are not kept
+    /// or are laid out in a way not met yet.
+    ///
+    /// The same as ETABS's own tables on its run RS1P (2026-12-31): the forces of 61 hinges in a pushover of 37 steps, a direct history of
+    /// 61 and a gravity case (13,167 values), and the forces and deformations of two panel zones in those and in a linear modal history of 101
+    /// steps. The shears and moments of a link with a length have not been compared yet.
+    /// </summary>
+    public (double[] Moved, double[] Force)[]? GetLinkStates(RunCase c, int step = 0)
+    {
+        const int size = 381; // int32 a number, 47 doubles (forces on both joints in global axes, 12 not used, 12 deformations, forces, energies) and a byte
+        if (Links is not { Count: > 0 } links || !c.Results.TryGetValue("Link", out var blocks) || step < 0 || step >= blocks.Count || FileOf("Link") is not { } f) return null;
+        var (start, end) = blocks[step];
+        var n = links.Count;
+        if (end > f.Length) return null;
+        if (end - start == 14L * 8 * n)
+        {
+            // a modal history: every link's six deformations, then every link's six forces, then two energies each
+            var all = Doubles(f, start, 12 * n);
+            return [.. links.Select((_, k) => (all.AsSpan(6 * k, 6).ToArray(), all.AsSpan(6 * (n + k), 6).ToArray()))];
+        }
+        if (end - start != (8L + size) * n) return null;
+        var block = new byte[end - start];
+        f.Position = start;
+        f.ReadExactly(block);
+        var states = new (double[], double[])[n];
+        for (var k = 0; k < n; k++)
+        {
+            var at = BitConverter.ToInt64(block, 8 * k) - start;
+            if (at < 8L * n || at + size > block.Length) return null;
+            double[] Six(int from) => [.. Enumerable.Range(from, 6).Select(q => BitConverter.ToDouble(block, (int)at + 4 + 8 * q))];
+            states[k] = (Six(24), Six(36));
+        }
+        return states;
+    }
+
     private static double[] Along(double[] axes, double[] v, int from) => [.. Enumerable.Range(0, 3).Select(k => axes[3 * k] * v[from] + axes[3 * k + 1] * v[from + 1] + axes[3 * k + 2] * v[from + 2])];
 
     /// <summary>Whether the program kept frame forces for the case: it does for nonlinear ones; the linear ones' it works out when they are asked for.</summary>

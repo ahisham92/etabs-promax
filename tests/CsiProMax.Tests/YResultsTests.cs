@@ -37,8 +37,8 @@ static class YResultsTests
                 using (var run = RunResults.Open(Path.Combine(folder, "links.EDB")))
                     Check(run.Case("PUSHX") is { After: "GRAV", Kind: RunCaseKind.NonlinearStatic } && run.Case("NDH")?.After == "GRAV" && run.Case("GRAV")?.After == "", "a case that goes on from another is found by its own name");
                 string[] cases = ["Dead", "Live", "SDL", "LIV", "EX", "RITZ"];
-                var made = CsiProMax.Assistant.Tools.EarlyTables.Make(Path.Combine(folder, "links.EDB"), CsiProMax.Assistant.Etabs.CsiProgram.Etabs, cases, 1e-3, 1e-3, [("Story3", 10.5), ("Story2", 7), ("Story1", 3.5), ("Base", 0)], ritz: new HashSet<string> { "RITZ" });
-                foreach (var name in new[] { "Element Forces - Links", "Element Joint Forces - Links", "Element Deformations - Links" })
+                var made = CsiProMax.Assistant.Tools.EarlyTables.Make(Path.Combine(folder, "links.EDB"), CsiProMax.Assistant.Etabs.CsiProgram.Etabs, cases, 1e-3, 1e-3, [("Story3", 10.5), ("Story2", 7), ("Story1", 3.5), ("Base", 0)], (x, z) => Math.Abs(x - 6) > 0.01 ? null : z < 1 ? "3" : "4", ritz: new HashSet<string> { "RITZ" });
+                foreach (var name in new[] { "Element Forces - Links", "Element Joint Forces - Links", "Element Deformations - Links", "Element Forces - Panel Zones", "Element Deformations - Panel Zones" })
                 {
                     var own = File.ReadAllLines(Path.Combine(folder, name + ".txt")).Select(l => l.Split('\t')).ToList();
                     var ours = made.First(t => t.Name == name).Data;
@@ -57,7 +57,51 @@ static class YResultsTests
                             if (a != 0) values++;
                         }
                     }
-                    Check(values > 20, name + " compared only " + values + " values other than 0");
+                    Check(values > (name.Contains("Panel") ? 7 : 20), name + " compared only " + values + " values other than 0");
+                }
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
+        yield return ("results reader: the hinges' and panel zones' forces in a pushover, a direct history and a modal history are ETABS's own (run RS1P, 2026-12-31)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-hinges-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-hinges.zip"), folder);
+                using var run = RunResults.Open(Path.Combine(folder, "hinges.EDB"));
+                Check(run.Hinges.Count == 61 && run.Hinges.Distinct().Count() == 61 && run.Links!.Count(l => l.Hinge > 0) == 61, $"61 hinges, each a link: {run.Hinges.Count}");
+                Check(run.LinkSteps(run.Case("PUSHX")!) == 37 && run.LinkSteps(run.Case("LMH")!) == 101 && run.GetLinkStates(run.Case("PUSHX")!, 37) is null, "the steps kept");
+                static double N(string t) => double.Parse(t, System.Globalization.CultureInfo.InvariantCulture);
+                var seen = new Dictionary<string, (double[] Moved, double[] Force)[]>();
+                (double[] Moved, double[] Force)[] State(string name, string number)
+                {
+                    var step = name == "GRAV" ? 0 /* only its end is kept, ETABS's step 1 */ : (int)Math.Round(name == "PUSHX" ? N(number) : N(number) / 0.05);
+                    return seen.TryGetValue(name + step, out var had) ? had : seen[name + step] = run.GetLinkStates(run.Case(name)!, step) ?? throw new Exception($"nothing read for {name} step {step}");
+                }
+                foreach (var (table, first, kinds) in new[] { ("Hinge States", "P", 3), ("Element Forces - Panel Zones", "P", 1), ("Element Deformations - Panel Zones", "U1", 1) })
+                {
+                    var own = File.ReadAllLines(Path.Combine(folder, table + ".txt")).Select(l => l.Split('\t')).ToList();
+                    var head = own[0].ToList();
+                    int At(string f) => head.IndexOf(f);
+                    var values = 0;
+                    foreach (var row in own.Skip(1))
+                    {
+                        var link = kinds == 3 ? run.Links!.ToList().FindIndex(l => l.Hinge == run.Hinges.ToList().IndexOf(row[At("GenHinge")]) + 1)
+                            : run.Links!.ToList().FindIndex(l => l.I >= 0 && l.Hinge == 0 && run.Joints[l.I].Name == row[At("UniqueName")]);
+                        Check(link >= 0, table + ": no link for " + string.Join("|", row.Take(9)));
+                        var (moved, force) = State(row[At("OutputCase")], row[At("StepNumber")])[link];
+                        for (var k = 0; k < 6; k++)
+                        {
+                            // ETABS's table has a hinge's own directions only, with 0 for the others
+                            if (kinds == 3 && !(row[At("Hinge")] switch { "Auto P" => k == 0, "Auto M3" => k == 5, _ => k is 0 or 4 or 5 })) continue;
+                            var etabs = N(row[At(first) + k]);
+                            var ours = first == "P" ? force[k] / (k < 3 ? 1e3 : 1e6) : moved[k] / (k < 3 ? 1e3 : 1);
+                            Check(Math.Abs(etabs - ours) <= (first == "P" ? 6e-5 : 6e-7), $"{table} {string.Join("|", row.Take(9))} direction {k + 1}: ETABS {etabs}, ours {ours}");
+                            if (etabs != 0) values++;
+                        }
+                    }
+                    Check(values > (kinds == 3 ? 500 : 8), table + " compared only " + values + " values other than 0");
                 }
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
