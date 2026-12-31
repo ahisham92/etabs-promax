@@ -333,6 +333,27 @@ static class PanelObjectTests
                     Check(r.Refused.Count == 0 && r.Edits.All(e => moved && (e.Contains("concrete shell design overwrites", StringComparison.Ordinal) || e.StartsWith("comments and log", StringComparison.Ordinal) || e.StartsWith("results cleared", StringComparison.Ordinal))), $"{Path.GetFileName(f)} untouched: {string.Join("; ", r.Refused.Concat(r.Edits))}");
                 }
             });
+            // Design settings of other codes set through ETABS's own API and named against its own tables (2026-12-31): three the Engine
+            // had at a wrong place or by a wrong name.
+            if (File.Exists(Path.Combine(ultimate, "PREFSOV.zip")))
+                yield return ("panel objects: the design settings ETABS set for other codes are read as its own tables show them", () =>
+                {
+                    StructuralModel Read(string name)
+                    {
+                        var file = Temp();
+                        using (var zip = System.IO.Compression.ZipFile.OpenRead(Path.Combine(ultimate, "PREFSOV.zip")))
+                        using (var from = zip.GetEntry(name)!.Open())
+                        using (var to = File.Create(file)) from.CopyTo(to);
+                        try { return EdbSave.Open(file); } finally { File.Delete(file); }
+                    }
+                    string Preference(StructuralModel m, string table, string key) => ProgramForms.Values(m, table).First(v => v.Field.Key == key).Value;
+                    var method = Preference(Read("API/EN1993_1_1_2022/EN1993_1_1_2022.EDB"), "Steel Frame Design Preferences - EN 1993-1-1-2022", "AnalysisMethod");
+                    Check(method == "M0", "EN 1993-1-1:2022 analysis method " + method);
+                    var least = Preference(Read("NEAR/N64/N64.EDB"), "Shear Wall Design Preferences - Eurocode 2-2004", "MinEcc");
+                    Check(least == "No", "Eurocode 2-2004 walls' minimum eccentricity " + least);
+                    var ntc = Read("API/Italian_NTC_2008/Italian_NTC_2008.EDB").LineAssigns.Where(a => a.Tables is not null).SelectMany(a => a.Tables!).Where(t => t.Key.Contains("Italian NTC")).SelectMany(t => t.Value).ToList();
+                    Check(ntc.Any(r => r.GetValueOrDefault("SectClass") == "Class 2"), "Italian NTC section class");
+                });
             if (File.Exists(Path.Combine(ultimate, "SCREEN", "design-engine-8.EDB")))
                 yield return ("panel objects: a combination deleted goes out of ETABS's own concrete shell design request, and the later one follows", () =>
                 {
