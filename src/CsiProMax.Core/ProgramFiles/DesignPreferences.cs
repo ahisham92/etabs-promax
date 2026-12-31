@@ -262,10 +262,11 @@ public static partial class EdbModel
     }
 
     /// <summary>What a code's form lets the engineer pick for a table field, in the table's own words, so the form of a code
-    /// that is not pictured has ETABS's lists too (Ahmed 2026-12-24). Empty for a program other than ETABS.</summary>
+    /// that is not pictured has ETABS's lists too (Ahmed 2026-12-24), and SAP2000's its own. Empty for SAFE.</summary>
     public static Dictionary<string, string[]> PreferenceChoices(StructuralModel m, string kind, string code)
     {
         var picks = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        if (m.Target == ProgramOptions.Sap2000 && ProgramForms.Designs(m.Target).FirstOrDefault(d => d.Kind == kind) is { } sap) return SapDesign.Choices('P', sap.TablePrefix + code);
         if (m.Target != ProgramOptions.Etabs) return picks;
         if (kind == "shear_wall") kind = code.StartsWith("ACI 530", StringComparison.OrdinalIgnoreCase) ? MasonryWalls : code.Equals(ProgramForms.CompositeWallCode, StringComparison.OrdinalIgnoreCase) ? CompositeWalls : kind;
         foreach (var p in Preferences.GetValueOrDefault(kind) ?? [])

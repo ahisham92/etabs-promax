@@ -173,6 +173,38 @@ static class SapMoreDefinitionsTests
             Check(Refused(engine, "modify_undeformed_geometry", new { how = "target", @case = "DEAD", displacements = Array.Empty<object>() }), "no results");
         });
 
+        yield return ("sap2000 more definitions: Modify Undeformed Geometry moves only the directions and joints the form names", () =>
+        {
+            var engine = new OfflineEtabs(Templates.ConcreteFrame("Sap", [6], [4], 1, 3.2));
+            engine.Model.Target = "sap2000";
+            Call(engine, "define_load_pattern", new { name = "DEAD", type = "Dead", self_weight = 1 });
+            Rows JointRows() => Of(S2kWriter.Write(engine.Model, "a.s2k").Text)["JOINT COORDINATES"];
+            static double N(Dictionary<string, string> r, string k) => double.Parse(At(r, k), System.Globalization.CultureInfo.InvariantCulture);
+            string State() => Call(engine, "modify_undeformed_geometry", new { how = "state" });
+            Check(State().Contains("None"), State());
+            var first = JointRows();
+            var up = first.Where(r => N(r, "Z") > 0).Select(r => At(r, "Joint")).ToList();
+            var moves = up.Select(j => new object[] { j, 0.002, 0.004, -0.003 });
+            void Moved(double x, double z, string what)
+            {
+                foreach (var r in JointRows())
+                {
+                    var was = first.Find(o => At(o, "Joint") == At(r, "Joint"))!; var one = At(r, "Joint") == up[0];
+                    Check(Math.Abs(N(r, "XorR") - N(was, "XorR") - (one ? x : 0)) < 1e-8 && Math.Abs(N(r, "Y") - N(was, "Y")) < 1e-8 && Math.Abs(N(r, "Z") - N(was, "Z") - (one ? z : 0)) < 1e-8, $"{what}: joint {string.Join(" ", r)}");
+                }
+            }
+            Call(engine, "modify_undeformed_geometry", new { how = "target", @case = "DEAD", scale = 1, directions = new[] { "X" }, joints = new[] { up[0] }, displacements = moves });
+            Moved(-0.002, 0, "the target");
+            Check(State().Contains("Target Displacement"), State());
+            Call(engine, "modify_undeformed_geometry", new { how = "reinstate" });
+            Moved(0, 0, "put back");
+            // The largest displacement is that of the directions and joints named.
+            Call(engine, "modify_undeformed_geometry", new { how = "mode", @case = "DEAD", mode = 1, max_displacement = 0.05, directions = new[] { "Z" }, joints = new[] { up[0] }, displacements = moves });
+            Moved(0, -0.05, "the mode shape");
+            Check(State().Contains("Scaled Mode Shape"), State());
+            Check(Refused(engine, "modify_undeformed_geometry", new { how = "mode", @case = "DEAD", mode = 1, max_displacement = 0.05, directions = Array.Empty<string>(), displacements = moves }), "no direction");
+        });
+
         yield return ("sap2000 more definitions: a soil is SAP2000's alone, and wrong words are refused", () =>
         {
             var engine = new OfflineEtabs(Templates.ConcreteFrame("Etabs", [6], [4], 1, 3.2)) { };

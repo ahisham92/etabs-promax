@@ -373,17 +373,25 @@ public static class SdbModel
             var b = raw.Bytes;
             var row = Row("ANALYSIS OPTIONS");
             Add(row, "Solver", Word("Solver", b[3], (0, "Standard"), (1, "Advanced"), (2, "Multithreaded")), "RunOptions.8 byte 3");
-            Add(row, "SolverProc", Word("Solver process", b[17], (0, "Auto"), (1, "GUI Process")), "RunOptions.8 byte 17");
+            Add(row, "SolverProc", Word("Solver process", b[17], (0, "Auto"), (1, "GUI Process"), (2, "Separate Process")), "RunOptions.8 byte 17");
+            // SAP2000 shows these three only where they are in use, as ETABS does: the parallel cores for the multithreaded solver in a process of its own,
+            // and the hinges' damping for hinges as links (sap-vars v007: 2 is Tangent Stiffness), its fraction for Mixed. // ETABS itself
+            if (b[3] == 2 && b[17] == 2) Add(row, "NumParallel", I32(b, 21), "RunOptions.8 bytes 21-24");
             Add(row, "Force32Bit", "No", "fixed: SAP2000 26.3 kept No when asked for Yes (sap-vars v005)");
             var stiff = At(run, 2).Number >> 16;
             Add(row, "StiffCase", stiff == 0 ? "None" : Name(cases, stiff, "The stiffness case"), "RunOptions.2 bytes 2-3 -> LoadCases (sap-vars v006)");
             Add(row, "GeomMod", "None", "fixed: not in SAP2000 26.3's editable table (sap-vars v014)");
             Add(row, "HingeOpt", Word("Hinge option", b[25], (0, "In Elements"), (1, "As Links")), "RunOptions.8 byte 25");
+            if (b[25] == 1)
+            {
+                Add(row, "HingeLnkOpt", Word("Hinge damping", BitConverter.ToInt32(b, 26), (1, "Initial Stiffness"), (2, "Tangent Stiffness"), (3, "Mixed")), "RunOptions.8 bytes 26-29");
+                if (b[26] == 3) Add(row, "LinkF0", D64(b, 30), "RunOptions.8 bytes 30-37");
+            }
             Add(row, "NumAThreads", I32(b, 38), "RunOptions.8 bytes 38-41");
             Add(row, "MaxFileSize", I32(b, 42), "RunOptions.8 bytes 42-45");
             Add(row, "NumDThreads", I32(b, 46), "RunOptions.8 bytes 46-49");
             Add(row, "NumRThreads", I32(b, 50), "RunOptions.8 bytes 50-53");
-            Add(row, "UseMMFiles", Word("Memory-mapped files", b[54], (0, "Program Determined"), (1, "Yes")), "RunOptions.8 byte 54");
+            Add(row, "UseMMFiles", Word("Memory-mapped files", b[54], (0, "Program Determined"), (1, "Yes"), (255, "No")), "RunOptions.8 byte 54");
             Add(row, "AllowDiff", b[58] != 0 ? "Yes" : "No", "RunOptions.8 byte 58");
         }
 

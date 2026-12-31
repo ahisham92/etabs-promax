@@ -335,6 +335,62 @@ static class SdbDesignTests
             That(DesignSelections.Along(m, m.LineAssigns[0], DesignSelections.SapBracingPoint).Single()["DistType"] == "AbsDist", "a new brace has SAP2000's word");
             That(CsiProMax.Assistant.Tools.MeshedDelta.NeverWritten(CsiProMax.Assistant.Etabs.CsiProgram.Sap2000, DesignSelections.SapDisplacementTargets), "a target never goes in with a mesh kept");
         });
+        // The Design menu's own way in (2026-12-31): the Engine calls a frame of the file 5_Story1, and an overwrite set on it was left out of the save without a word.
+        yield return ("sdb design: a design's overwrites name the file's own frame and area, and each table has SAP2000's lists", () =>
+        {
+            var kindOf = typeof(SourceTables).GetMethod("KindOf", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            string Kind(string table, string field) => kindOf.Invoke(null, [table, field, System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(kindOf.GetParameters()[2].ParameterType)])?.ToString() ?? "";
+            foreach (var (kind, _) in CodeFields)
+                That(kind == "Concrete Shell" ? Kind(SapDesign.Table('O', kind, SapDesign.Codes(kind).First()).ToUpperInvariant(), "Area") == "Area" : Kind(SapDesign.Table('O', kind, SapDesign.Codes(kind).First()).ToUpperInvariant(), "Frame") == "Frame", kind + ": the overwrites' object is no object of the file");
+            That(Kind("PREFERENCES - STEEL DESIGN - AISC 360-16", "Frame").Length == 0, "preferences name no frame");
+            var asd = SapDesign.Choices('P', SapDesign.Table('P', "Steel", "AISC-ASD89"));
+            That(asd["CmOption"].SequenceEqual(["Program Determined", "Ignore Small Lateral Loads", "Ignore All Lateral Loads"]) && SapDesign.Choices('P', "No such table").Count == 0, "the lists of a table");
+        });
+        if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGN") is { Length: > 0 } menus)
+            yield return ("sdb design: what the Design and Analyze menus set is in the saved .sdb", () =>
+            {
+                var folder = Directory.CreateTempSubdirectory("cpm-menus").FullName;
+                try
+                {
+                    var file = Path.Combine(folder, "a.sdb");
+                    File.Copy(menus, file);
+                    var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(file)!.Model);
+                    void Call(string tool, object args)
+                    {
+                        var r = new CsiProMax.Tools.ModelTool(CsiProMax.Assistant.Tools.HandModel.Tools[tool]).Execute(new CsiProMax.ETABS.EtabsApp(engine), new CsiProMax.Tools.ToolArgs(
+                            System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, System.Text.Json.JsonElement>>(System.Text.Json.JsonSerializer.Serialize(args))!));
+                        That(!r.IsError, tool + ": " + r.Text);
+                    }
+                    var was = Rows(file);
+                    var concrete = was["PROGRAM CONTROL"][0]["ConcCode"];
+                    var table = SapDesign.Table('O', "Concrete", concrete);
+                    var materials = was["MATERIAL PROPERTIES 01 - GENERAL"].Where(r => r["Type"] == "Concrete").Select(r => r["Material"]).ToHashSet();
+                    var sections = was["FRAME SECTION PROPERTIES 01 - GENERAL"].Where(r => materials.Contains(r.GetValueOrDefault("Material") ?? "")).Select(r => r["SectionName"]).ToHashSet();
+                    var beam = was["FRAME SECTION ASSIGNMENTS"].First(r => sections.Contains(r["AnalSect"]))["Frame"];
+                    var assign = engine.Model.LineAssigns.First(l => l.Label == beam || l.Label.StartsWith(beam + "_", StringComparison.Ordinal));
+                    Call("assign_frame_data", new { objects = new[] { assign.Label + "@" + assign.Story }, tables = new Dictionary<string, object> { [table] = new[] { new { RLLF = "0.77" } } } });
+                    // A code tried, its preferences typed, and another taken after it: the first one's do not stop the save.
+                    Call("set_program_form", new { design = "steel", code = "BS5950 2000", table = SapDesign.Table('P', "Steel", "BS5950 2000"), values = new { SRatioLimit = "0.9" } });
+                    Call("set_program_form", new { design = "steel", code = "Eurocode 3-2005" is var other && SapDesign.Codes("Steel").Contains(other) ? other : "AISC 360-10" });
+                    Call("set_program_form", new { table = "Analysis Options", values = new { Solver = "Multithreaded", SolverProc = "Separate Process", NumParallel = "4", HingeOpt = "As Links", HingeLnkOpt = "Mixed", LinkF0 = "0.3", NumDThreads = "3", UseMMFiles = "No", StiffCase = "DEAD" } });
+                    Call("define_table_rows", new { table = "Auto Combination Option Data 01 - General", name = "Concrete", rows = new[] { new { DesignType = "Concrete", AutoGen = "No" } } });
+                    engine.Save();
+                    That(engine.LastSave.StartsWith("Saved", StringComparison.Ordinal) && !File.Exists(Path.ChangeExtension(file, ".s2k")), "the save: " + engine.LastSave);
+                    That(engine.LastSave.Contains("not proven", StringComparison.OrdinalIgnoreCase), "what no save of SAP2000's shows is named: " + engine.LastSave);
+                    var now = Rows(file);
+                    That(now[table.ToUpperInvariant()].First(r => r["Frame"] == beam)["RLLF"] == "0.77", "the overwrite of " + beam);
+                    var o = now["ANALYSIS OPTIONS"][0];
+                    That(o["Solver"] == "Multithreaded" && o["SolverProc"] == "Separate Process" && o["NumParallel"] == "4" && o["HingeOpt"] == "As Links" && o["HingeLnkOpt"] == "Mixed" && o["LinkF0"] == "0.3" && o["NumDThreads"] == "3" && o["UseMMFiles"] == "No" && o["StiffCase"] == "DEAD", "the analysis options: " + string.Join(" ", o));
+                    That(now["AUTO COMBINATION OPTION DATA 01 - GENERAL"].Any(r => r["DesignType"] == "Concrete" && r["AutoGen"] == "No"), "the automatic combinations");
+                    // Back to what SAP2000 starts with: the ones not in use leave the row.
+                    engine = new(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(file)!.Model);
+                    Call("set_program_form", new { table = "Analysis Options", values = new { SolverProc = "Auto", HingeOpt = "In Elements" } });
+                    engine.Save();
+                    o = Rows(file)["ANALYSIS OPTIONS"][0];
+                    That(o["HingeOpt"] == "In Elements" && !o.ContainsKey("NumParallel") && !o.ContainsKey("HingeLnkOpt") && !o.ContainsKey("LinkF0"), "not in use: " + string.Join(" ", o));
+                }
+                finally { Directory.Delete(folder, true); }
+            });
         yield return ("sdb design: every code of SAP2000 is written, with every preference and overwrite whose place is known, and reads back", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-design").FullName;
