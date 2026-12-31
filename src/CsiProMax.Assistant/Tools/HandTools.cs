@@ -264,8 +264,8 @@ public static class HandTools
             + (supports > 0 ? $"; {supports} supports went with the objects that stood on them, as {Csi.Name} does it: assign supports to what stands there now" : ""));
     }
 
-    /// <summary>The stories deleted with Keep Existing Structure at Story (ETABS 23.2's saves ST2K and ST3K, 2026-12-23). A story with none
-    /// above it is refused: what ETABS does with its objects no save shows. So is a height for the story above that leaves the
+    /// <summary>The stories deleted with Keep Existing Structure at Story (ETABS 23.2's saves ST2K and ST3K, 2026-12-23). The top story's
+    /// objects go to the story below, above its level (F03, 2026-12-31); the model's only story is refused. So is a height for the story above that leaves the
     /// deleted one's out: the stories above would come down onto what is kept.</summary>
     private static HashSet<string> Kept(StructuralModel m, JsonElement a, List<(string Name, double Height, string? Was)> rows)
     {
@@ -280,7 +280,14 @@ public static class HandTools
             if (rows.Exists(r => r.Was == n)) throw new ToolInputException($"Story '{n}' is in keep_structure, so it is deleted: leave it out of stories.");
             var up = at + 1;
             while (up < names.Count && keep.Contains(names[up])) up++;
-            if (up >= names.Count) throw new ToolInputException($"No story stands above '{n}' to keep its objects on. Move them to another story first, or delete them with it.");
+            if (up >= names.Count)
+            {
+                var down = at - 1;
+                while (down > 0 && keep.Contains(names[down])) down--;
+                if (down < 1) throw new ToolInputException($"No other story is left to keep the objects of '{n}' on. Move them to another story first, or delete them with it.");
+                if (!rows.Exists(r => r.Was == names[down])) throw new ToolInputException($"The objects of '{n}' go to '{names[down]}', which is deleted too. Delete one of the two first.");
+                continue;
+            }
             var above = rows.FindIndex(r => r.Was == names[up]);
             if (above < 0) throw new ToolInputException($"The objects of '{n}' go to '{names[up]}', which is deleted too. Delete one of the two first.");
             var (was, sum) = (m.Stories[up].Height, Enumerable.Range(at, up - at + 1).Sum(i => m.Stories[i].Height));
