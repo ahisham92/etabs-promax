@@ -442,6 +442,9 @@ public static class LiveBridge
         return rows.Count == 0 ? new Csv([], []) : new Csv(rows[0], rows.Skip(1).ToList());
     }
 
+    /// <summary>A table's editing text as its fields and rows.</summary>
+    internal static (string Key, IReadOnlyList<string> Fields, IEnumerable<string[]> Rows) CsvRows(string key, string text) => ParseCsv(text) is var t ? (key, t.Fields, t.Rows) : default;
+
     internal static string WriteCsv(Csv table)
     {
         static string Cell(string v) => v.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? "\"" + v.Replace("\"", "\"\"") + "\"" : v;
@@ -512,6 +515,7 @@ public static class LiveBridge
         var refused = (string?)live.Raw("put the changed rows in", m =>
         {
             try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing staged */ }
+            var newer = Etabs24Tables.Before(live.Program, (object)m, tables.Select(t => CsvRows(t.Key, t.Value)));
             foreach (var (key, text) in tables)
             {
                 int version = 0; string csv = text;
@@ -521,6 +525,7 @@ public static class LiveBridge
             int fatal = 0, errors = 0, warnings = 0, info = 0; string log = "";
             var units = EditableTables.PresentUnits(m);
             var applied = Convert.ToInt32(m.DatabaseTables.ApplyEditedTables(true, ref fatal, ref errors, ref warnings, ref info, ref log));
+            newer?.After((object)m, ref fatal, ref log);
             EditableTables.KeepUnits(m, units);
             if (applied != 0 || fatal > 0 || errors > 0)
             {

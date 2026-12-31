@@ -1451,6 +1451,7 @@ foreach (var (name, body) in SdbSaveTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20FdbTests.All()) Test(name, body);
 foreach (var (name, body) in Safe203Tests.All()) Test(name, body);
 foreach (var (name, body) in OlderVersionTests.All()) Test(name, body);
+foreach (var (name, body) in Etabs24Tests.All()) Test(name, body);
 foreach (var (name, body) in Safe22ResultsTests.All()) Test(name, body);
 foreach (var (name, body) in Safe227Tests.All()) Test(name, body);
 foreach (var (name, body) in SafeCaseChangeTests.All()) Test(name, body);

@@ -20,6 +20,9 @@ public sealed class Value
     /// <summary>A record: its class and format number. Null when the program wrote "no record" (a 0 byte).</summary>
     public string? Class { get; init; }
     public int Format { get; init; }
+
+    /// <summary>The number the file itself gives the record, when it is newer than any known and was read as <see cref="Format"/>.</summary>
+    public int? FileFormat { get; init; }
     /// <summary>The fields of a record or group, the items of a list or table, the fields of a Z(...); null when the
     /// list, table or record is not there (the program wrote 0).</summary>
     public List<Value>? Items { get; set; }
@@ -54,7 +57,7 @@ public sealed class Value
     /// <summary>A deep copy: a new record built from one the program wrote (EdbEdits) never shares a value with it.</summary>
     public Value Clone() => new()
     {
-        Kind = Kind, Name = Name, Number = Number, Bytes = (byte[])Bytes.Clone(), Class = Class, Format = Format,
+        Kind = Kind, Name = Name, Number = Number, Bytes = (byte[])Bytes.Clone(), Class = Class, Format = Format, FileFormat = FileFormat,
         Items = Items?.Select(v => v.Clone()).ToList(), Rows = Rows, Columns = Columns, Depth = Depth,
         Absent = Absent, Pad = Pad, After = After?.Select(v => v.Clone()).ToList(),
     };
@@ -256,12 +259,14 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 if (guid == NothingObject) { output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid }); return after + length; }
                 Need(after, length + 4, end);
                 var format = Int(after + length);
+                int? own = null;
+                if (layouts.Newest(GuidLayout(guid), format, version) is { } known) (own, format) = (format, known);
                 var layout = layouts.Of(GuidLayout(guid), format, version) ?? throw UnknownRecord.At(GuidLayout(guid), format, start);
                 Reached = Math.Max(Reached, start);
                 var fields = new List<Value>(layout.Count());
                 at = after + length + 4;
                 foreach (var inner in layout) at = Read(inner, at, fields, end);
-                output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid, Format = format, Items = fields });
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid, Format = format, FileFormat = own, Items = fields });
                 return at;
             }
             case Kind.FirstOfList:
@@ -341,6 +346,8 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 Need(after, length + 4, end);
                 var cls = Encoding.UTF8.GetString(data, after, length);
                 var format = Int(after + length);
+                int? own = null;
+                if (layouts.Newest(cls, format, version) is { } known) (own, format) = (format, known);
                 // A line Class<Owner@n wins inside a record of class Owner: ETABS 23.2 writes two different records
                 // under one name and format (S_PTStressCheckData@2 is a strip on its own and 29 bytes inside a
                 // S_PTStressCheck; Model-C and Model-A saved by 23.2, 2026-12-04).
@@ -355,7 +362,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 // The byte that says a design's results follow is the last of the concrete preferences; the steel ones keep it
                 // before their own "has overwrites" byte (SAP2000 24 to 26 models with one and not the other, 2026-12-30).
                 if (owners.Count == 0 && cls.EndsWith("Preferences", StringComparison.Ordinal)) designed = data[at - (cls == "S_SteelPreferences" ? 2 : 1)] == 1;
-                output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = cls, Format = format, Items = fields });
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = cls, Format = format, FileFormat = own, Items = fields });
                 return at;
             }
             case Kind.List or Kind.ListNoFlag or Kind.Table:
@@ -560,7 +567,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 var guid = Encoding.UTF8.GetBytes(value.Class!);
                 WriteLength(guid.Length, output); output.Write(guid);
                 if (value.Class == NothingObject) return;
-                BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Format); output.Write(buffer[..4]);
+                BinaryPrimitives.WriteInt32LittleEndian(buffer, value.FileFormat ?? value.Format); output.Write(buffer[..4]);
                 foreach (var v in value.Items!) Write(v, output);
                 return;
             }
@@ -589,7 +596,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 if (value.Kind == Kind.Record) output.WriteByte(1);
                 var name = Encoding.UTF8.GetBytes(value.Class);
                 WriteLength(name.Length, output); output.Write(name);
-                BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Format); output.Write(buffer[..4]);
+                BinaryPrimitives.WriteInt32LittleEndian(buffer, value.FileFormat ?? value.Format); output.Write(buffer[..4]);
                 foreach (var v in value.Items!) Write(v, output);
                 return;
             case Kind.List or Kind.ListNoFlag or Kind.Table:
