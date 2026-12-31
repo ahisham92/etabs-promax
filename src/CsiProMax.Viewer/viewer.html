@@ -36852,17 +36852,39 @@ function etsCutSums(els, a, b, h, kindOf, at, deg, normal) {
   const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180), turn = v => [c * v[0] + s * v[1], c * v[1] - s * v[0], v[2], c * v[3] + s * v[4], c * v[4] - s * v[3], v[5]];
   return {Left: turn(sums.Left), Right: turn(sums.Right), count, along};
 }
+// The shell contour's values along a cut on a plan, as ETABS's form draws them (picture 1-SDL of RS1P, 2026-12-31): [share of the line, value].
+// The elements are the run's own mesh, or the floor itself where it has none.
+function etsCutLine(p, e, parts = 160) {
+  if (res.mode !== "shell" || !contour || !contour.at) return [];
+  const tri = [], at = n => pointXyz.get(n) || meshPts.get(n), near = 1e-3 * Math.max(1, Math.abs(p[2]));
+  for (const o of areas) for (const names of meshOf.get(o.name) || [o.idx.map(i => i >= 0 ? String(points[i][0]) : "")]) {
+    const c = [...new Set(names)].map(n => [at(n), contour.at(n)]); if (c.length < 3 || c.some(x => !x[0] || x[1] === undefined || Math.abs(x[0][2] - p[2]) > near)) continue;
+    for (let i = 1; i + 1 < c.length; i++) tri.push([c[0], c[i], c[i + 1]]);
+  }
+  const out = [];
+  for (let k = 0; k <= parts; k++) {
+    const t = k / parts, x = p[0] + (e[0] - p[0]) * t, y = p[1] + (e[1] - p[1]) * t; let v;
+    for (const [A, B, C] of tri) {
+      const [[ax, ay]] = A, [[bx, by]] = B, [[cx, cy]] = C, D = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy); if (!D) continue;
+      const u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / D, w = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / D;
+      if (u >= -1e-6 && w >= -1e-6 && u + w <= 1 + 1e-6) { v = u * A[1] + w * B[1] + (1 - u - w) * C[1]; break; }
+    }
+    out.push([t, v]);
+  }
+  return out.some(q => q[1] !== undefined) ? out : [];
+}
 async function etsCutForces(a, b, n = [0, 0, 1]) {
-  // The axis square to the view does not change along the line: Z in a plan, X or Y in an elevation. Its boxes are greyed.
+  // As pictured on RS1P (ETABS 23.2, 2026-12-31): in a plan Z is greyed; in an elevation all three can be typed, and the form has no diagram
+  // and no Auto Refresh Results. The location stays as drawn when the line is typed anew.
   const fixed = [0, 1, 2].find(i => Math.abs(n[i]) > .5), onPlan = fixed === 2;
   const U = modelU(), Lu = U.length || "m", Fu = U.force || "kN", h = {mm: 100, cm: 10, m: .1, in: 100 / 25.4, ft: 100 / 304.8}[Lu] || .1, N = v => +(+v).toPrecision(10);
   const box = (id, v, grey) => `<input id="${id}" value="${esc(v)}" ${grey ? 'disabled class="grey"' : ""} style="width:78px">`, sum = side => `<table style="border-spacing:4px 2px"><tr><th></th><th colspan="3" style="font-weight:400">${side} Side</th></tr><tr><th></th><th style="font-weight:400">1</th><th style="font-weight:400">2</th><th style="font-weight:400">Z</th></tr>${["Force", "Moment"].map(w => `<tr><td>${side === "Left" ? w : ""}</td>${[0, 1, 2].map(i => `<td><input disabled class="grey" data-sum="${side}|${i + (w === "Moment" ? 3 : 0)}" style="width:78px"></td>`).join("")}<td>${side === "Right" ? (w === "Force" ? Fu : Fu + "-" + Lu) : ""}</td></tr>`).join("")}<tr><td></td><td colspan="3" style="text-align:center"><button type="button" data-side="${side}">Save ${side} Side Cut</button></td></tr></table>`;
-  const d = dialog("Section Cut Forces", `<fieldset><canvas id="scV" width="660" height="86" style="border:1px solid #888;background:#fff;display:block;margin:auto"></canvas><div style="text-align:right;padding:4px 60px 0 0">Transparency <input type="range" id="scT" min="0" max="100" value="0" style="width:110px;vertical-align:middle"></div></fieldset>
-    <div style="display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:10px"><fieldset><legend>Section Cutting Line</legend><table><tr><td></td><td>Start Point</td><td>End Point</td></tr>${["X", "Y", "Z"].map((x, i) => `<tr><td>Global ${x}</td><td>${box("scA" + i, N(a[i]), i === fixed)}</td><td>${box("scB" + i, N(b[i]), i === fixed)}</td><td>${Lu}</td></tr>`).join("")}</table></fieldset>
-      <div><fieldset><legend>Load Case</legend><input disabled class="grey" value="${esc(res.case || "")}" style="width:100%"></fieldset><fieldset><legend>Objects to Include</legend><div style="display:grid;grid-template-columns:1fr 1fr 1fr">${etsCutKinds.map(k => `<label><input type="checkbox" data-kind="${k[0]}" checked> ${k[0]}</label>`).join("")}</div></fieldset></div>
+  const d = dialog("Section Cut Forces", `<fieldset${onPlan ? "" : " hidden"}><canvas id="scV" width="660" height="86" style="border:1px solid #888;background:#fff;display:block;margin:auto"></canvas><div style="text-align:right;padding:4px 60px 0 0">Transparency <input type="range" id="scT" min="0" max="100" value="0" style="width:110px;vertical-align:middle"></div></fieldset>
+    <div style="display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:10px"><fieldset><legend>Section Cutting Line</legend><table><tr><td></td><td>Start Point</td><td>End Point</td></tr>${["X", "Y", "Z"].map((x, i) => `<tr><td>Global ${x}</td><td>${box("scA" + i, N(a[i]), onPlan && i === fixed)}</td><td>${box("scB" + i, N(b[i]), onPlan && i === fixed)}</td><td>${Lu}</td></tr>`).join("")}</table></fieldset>
+      <div><fieldset><legend>Load Case</legend><input disabled class="grey" value="${esc(res.case || "")}" style="width:100%"></fieldset><fieldset><legend>Objects to Include</legend><div style="display:grid;grid-template-columns:auto auto auto;gap:0 10px;white-space:nowrap">${etsCutKinds.map(k => `<label><input type="checkbox" data-kind="${k[0]}" checked> ${k[0]}</label>`).join("")}</div></fieldset></div>
       <fieldset><legend>Resultant Force Location and Angle</legend><table>${["X", "Y", "Z"].map((x, i) => `<tr><td>Global ${x}</td><td>${box("scR" + i, "")}</td><td>${Lu}</td></tr>`).join("")}<tr><td>Angle</td><td>${box("scR3", "")}</td><td>deg</td></tr></table></fieldset></div>
     <fieldset><legend>Integrated Forces</legend><div style="display:flex;justify-content:space-around">${sum("Left")}${sum("Right")}</div></fieldset>
-    <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><label><input type="checkbox" id="scAuto"> Auto Refresh Results</label><button type="button" id="scF" style="width:70px">Refresh</button></div>`, [["OK"], ["Cancel"]], {width: 740});
+    <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><label${onPlan ? "" : " hidden"}><input type="checkbox" id="scAuto"> Auto Refresh Results</label><button type="button" id="scF" style="width:70px">Refresh</button></div>`, [["OK"], ["Cancel"]], {width: 740});
   const line = () => [[0, 1, 2].map(i => +q(d, "#scA" + i).value), [0, 1, 2].map(i => +q(d, "#scB" + i).value)], kinds = () => [...d.querySelectorAll("[data-kind]:checked")].map(x => x.dataset.kind);
   const bad = () => { const [p, e] = line(); return ![...p, ...e, ...[0, 1, 2, 3].map(i => +q(d, "#scR" + i).value)].every(isFinite) ? "The line, the location and the angle are numbers." : !(etsCutFrame(p, e, n).L > 1e-9) ? "The start and the end of the line are at one place." : ""; };
   const middle = () => { const [p, e] = line(); [0, 1, 2].forEach(i => q(d, "#scR" + i).value = N((p[i] + e[i]) / 2)); const g = onPlan ? N(Math.atan2(e[1] - p[1], e[0] - p[0]) * 180 / Math.PI) : fixed === 0 ? 90 : 0, x = q(d, "#scR3"); x.dataset.full = g; x.value = +g.toFixed(3); };
@@ -36872,6 +36894,16 @@ async function etsCutForces(a, b, n = [0, 0, 1]) {
   const paint = () => {
     const c = q(d, "#scV"), g = c.getContext("2d"); g.clearRect(0, 0, c.width, c.height); if (bad()) return;
     const [p, e] = line(), {L, loc} = etsCutFrame(p, e, n), k = (c.width - 24) / L, at = v => { const q = loc(v); return [12 + q[0] * k, c.height / 2 - q[1] * k]; };
+    // Positive values hang down from the 0 line, in the contour's own colours.
+    const vals = onPlan ? etsCutLine(p, e) : [];
+    if (vals.length) {
+      const known = vals.map(v => v[1]).filter(v => v !== undefined), lo = Math.min(0, ...known), hi = Math.max(0, ...known), bands = bandSet(), H = c.height - 24, y = v => 14 + (hi > lo ? (v - lo) / (hi - lo) : 0) * H, W = c.width - 28;
+      g.save(); g.globalAlpha = 1 - q(d, "#scT").value / 100;
+      for (let i = 0; i + 1 < vals.length; i++) { const [t0, v0] = vals[i], [t1, v1] = vals[i + 1]; if (v0 === undefined || v1 === undefined) continue;
+        g.fillStyle = bands[Math.max(0, Math.min(bands.length - 1, Math.floor(((v0 + v1) / 2 - contour.lo) / (contour.hi - contour.lo) * bands.length)))];
+        g.beginPath(); g.moveTo(14 + t0 * W, y(0)); g.lineTo(14 + t0 * W, y(v0)); g.lineTo(14.5 + t1 * W, y(v1)); g.lineTo(14.5 + t1 * W, y(0)); g.fill(); }
+      g.restore(); return;
+    }
     g.save(); g.globalAlpha = 1 - q(d, "#scT").value / 100; g.beginPath(); g.rect(12, 8, c.width - 24, c.height - 16); g.clip();
     for (const o of etsCutObjects(p, e, h, kinds(), n)) { const pts = (o.type === "a" ? o.pts : [o.a, o.b]).map(at); g.beginPath(); pts.forEach((v, i) => i ? g.lineTo(...v) : g.moveTo(...v)); if (o.type === "a") { g.closePath(); g.fillStyle = "#00a2ff"; g.fill(); } g.strokeStyle = "#004a80"; g.stroke(); }
     g.restore(); g.strokeStyle = "#c00"; g.beginPath(); g.moveTo(12, c.height / 2); g.lineTo(c.width - 12, c.height / 2); g.stroke();
@@ -36888,7 +36920,7 @@ async function etsCutForces(a, b, n = [0, 0, 1]) {
     formError(d, ""); d.querySelectorAll("[data-sum]").forEach(x => { const [side, i] = x.dataset.sum.split("|"), v = r[side][i]; x.value = String(+(Math.abs(v) < 5e-5 ? 0 : v).toFixed(4)); });
   };
   const changed = () => { paint(); if (q(d, "#scAuto").checked) forces(); else clear(); };
-  ["scA0", "scA1", "scA2", "scB0", "scB1", "scB2"].forEach(i => q(d, "#" + i).onchange = () => { if (!bad()) middle(); changed(); });
+  ["scA0", "scA1", "scA2", "scB0", "scB1", "scB2"].forEach(i => q(d, "#" + i).onchange = changed);
   ["scR0", "scR1", "scR2", "scR3"].forEach(i => q(d, "#" + i).onchange = changed);
   d.querySelectorAll("[data-kind]").forEach(x => x.onchange = changed); q(d, "#scT").oninput = paint;
   q(d, "#scF").onclick = () => { paint(); forces(); }; q(d, "#scAuto").onchange = () => { if (q(d, "#scAuto").checked) forces(); };

@@ -37,6 +37,18 @@ static class StepResultsTests
             console.log([go("Dead", 1), go("Live", 1), go("ENV", 1), go("Modal · Mode 2", 1), go("Modal · Mode 1", -1), go("Dead", -1)].join("|"));
             """, "Live|Dead|ADD|Modal · Mode 12|Modal · Mode 12|Live"));
 
+        // ETABS's form on RS1P (pictures of 2026-12-31): the shell values along the line on a plan; none of it on an elevation.
+        yield return ("section cut: the shell contour's values along the line, and the form of an elevation without the diagram", () =>
+        {
+            Same("""
+                const pointXyz = new Map([["1", [0, 0, 7]], ["2", [4, 0, 7]], ["3", [4, 4, 7]], ["4", [0, 4, 7]]]), meshPts = new Map(), points = [["1"], ["2"], ["3"], ["4"]];
+                const res = {mode: "shell"}, v = {1: 0, 2: 4, 3: 8, 4: 4}, contour = {at: n => v[n]}, meshOf = new Map(), areas = [{name: "F1", idx: [0, 1, 2, 3]}];
+                """ + "\n" + Cut(html, "function etsCutLine(", "async function etsCutForces") + """
+                console.log(etsCutLine([-1, 1, 7], [3, 1, 7], 4).map(q => q[1] === undefined ? "-" : +q[1].toFixed(6)).join() + " " + etsCutLine([-1, 1, 3], [3, 1, 3], 4).length);
+                """, "-,1,2,3,4 0");
+            Check(html.Contains("<fieldset${onPlan ? \"\" : \" hidden\"}><canvas id=\"scV\"") && html.Contains("onPlan && i === fixed)"), "an elevation's form has no diagram and lets all three coordinates be typed");
+        });
+
         // The Engine's names are label@story, a run's rows hold the program's own: known by place, also where the units differ (2026-12-31).
         yield return ("results of a run: its joints, frames and areas are found on the Engine's model by their place", () => Same("""
             const chunk = a => { const o = []; for (let i = 0; i < a.length; i += 3) o.push(a.slice(i, i + 3)); return o; };
