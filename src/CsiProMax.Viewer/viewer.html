@@ -5176,6 +5176,7 @@ function etrDrawShellValues(p, g, to, T) {
 // Energy); where the pack has no row for the pair, from the member end forces and joint displacements.
 let etrEnergy = null;
 function etrEnergyDialog() {
+  if (program === "sap2000") return sapShowVirtualWork();
   const cs = [...new Set([...forces.keys(), ...disp.keys()].map(c => casePart(c).base))].filter(c => !(P.model.combinations || []).map(String).includes(c));
   if (!cs.length) return;
   const E = etrEnergy || {fc: cs[0], dc: cs[0], values: true}, stepsOf = c => [...new Set([...forces.keys(), ...disp.keys()].filter(k => casePart(k).base === c && casePart(k).by))];
@@ -10855,7 +10856,7 @@ async function sapVirtualWork() {
   const ok = d.querySelector(".df [data-b]") || d.querySelector(".df button"); ok.disabled = !forces.size; const grey = () => { q(d, "#vwO").disabled = !had.length; }; grey();
   const now = () => ({ForceCase: q(d, "#vwF").value, DisplCase: q(d, "#vwD").value, ShowValues: q(d, "#vwV").checked ? "Yes" : "No", ValueType: q(d, "[name=vwT]:checked").value});
   q(d, "#vwS").onclick = () => sapVwSets(had, now(), async () => { had = await sets(); grey(); });
-  q(d, "#vwO").onclick = () => listForm("Show Named Set", "Virtual Work Set", had.map(r => r.VWNamedSet), [["Show Set", (n, x) => { const r = had.find(y => y.VWNamedSet === n); if (!r) return; q(d, "#vwF").value = r.ForceCase; q(d, "#vwD").value = r.DisplCase; q(d, "#vwV").checked = r.ShowValues !== "No"; const t = d.querySelector(`[name=vwT][value="${r.ValueType || "Absolute"}"]`); if (t) t.checked = true; x.close(); }]]);
+  q(d, "#vwO").onclick = () => sapPickVwSet(had, r => { q(d, "#vwF").value = r.ForceCase; q(d, "#vwD").value = r.DisplCase; q(d, "#vwV").checked = r.ShowValues !== "No"; const t = d.querySelector(`[name=vwT][value="${r.ValueType || "Absolute"}"]`); if (t) t.checked = true; });
   return d;
 }
 function sapVwSets(had, now, done) {
@@ -10891,6 +10892,29 @@ async function sapFoundAssemblies() {
   return d;
 }
 // SAP2000's Define > Named Sets (picture sap2000/1231-define/named-sets-menu, 2026-12-31): the last three are grey until there are results. Bridge named sets are CSiBridge's.
+// Display > Show Virtual Work Diagram...: SAP2000's own form (pictures C11 of 2026-12-31), DEAD on DEAD, Relative and Show Values at first. A set
+// saved here is one of Define > Named Sets > Virtual Work. Relative gives the largest member 100 and the others their share of it.
+const sapVwShown = {}, sapVwFirst = cases => ({fc: cases.includes("DEAD") ? "DEAD" : cases[0], dc: cases.includes("DEAD") ? "DEAD" : cases[0], type: "Relative", values: true});
+async function sapShowVirtualWork() {
+  const cases = [...new Set([...forces.keys()].filter(c => disp.has(c)))]; if (!cases.length) return; const sets = () => etlRows(sapVwTable); let had = await sets();
+  const pick = (id, l) => `<div style="display:grid;grid-template-columns:150px 1fr;align-items:center;margin:5px 4px"><span>${l}</span><select id="${id}">${opts(cases)}</select></div>`;
+  const d = dialog("Display Virtual Work Diagram", `<fieldset><legend>Virtual Work Load Cases</legend>${pick("svF", "Forces")}${pick("svD", "Displacements")}</fieldset>
+    <fieldset><legend>Value Type</legend><div style="display:grid;grid-template-columns:1fr 1fr;padding-left:12px"><label><input type="radio" name="svT" value="Relative"> Relative</label><label><input type="radio" name="svT" value="Absolute"> Absolute</label></div><label style="display:block;padding:6px 12px"><input type="checkbox" id="svV"> Show Values</label></fieldset>
+    <fieldset><legend>Named Sets</legend><div style="display:flex;justify-content:space-around;padding:4px"><button type="button" id="svS" style="width:120px">Save Named Set...</button><button type="button" id="svO" style="width:120px">Show Named Set...</button></div></fieldset>
+    <div style="display:flex;flex-direction:column;gap:6px;align-items:center;margin-top:12px"><button type="button" id="svR" style="width:232px">Reset Form to Default Values</button><button type="button" id="svW" style="width:232px">Reset Form to Current Window Settings</button></div>`, etrBtns(d => show(d)), {width: 390});
+  const put = v => { q(d, "#svF").value = v.fc; q(d, "#svD").value = v.dc; q(d, "#svV").checked = v.values; d.querySelectorAll("[name=svT]").forEach(x => { x.checked = x.value === v.type; }); }, now = () => ({fc: q(d, "#svF").value, dc: q(d, "#svD").value, values: q(d, "#svV").checked, type: (q(d, "[name=svT]:checked") || {}).value || "Relative"});
+  const grey = () => { q(d, "#svO").disabled = !had.length; q(d, "#svW").disabled = !(res.mode === "energy" && sapVwShown.now); };
+  function show() {
+    const v = now(), by = etrEnergyValues(v.fc, v.dc); let top = 0; by.forEach(x => { top = Math.max(top, Math.abs(x)); }); if (v.type === "Relative" && top) by.forEach((x, k) => by.set(k, 100 * x / top));
+    etrEnergy = {fc: v.fc, dc: v.dc, f: v.fc, u: v.dc, values: v.values, by}; sapVwShown.now = v; if ($("colour").value === "ratio") $("colour").value = "kind"; res.mode = "energy"; colourDirty = true; syncTools(); draw(); grey();
+  }
+  q(d, "#svR").onclick = () => put(sapVwFirst(cases)); q(d, "#svW").onclick = () => put(sapVwShown.now);
+  q(d, "#svS").onclick = () => { const v = now(); sapVwSets(had, {ForceCase: v.fc, DisplCase: v.dc, ShowValues: v.values ? "Yes" : "No", ValueType: v.type}, async () => { had = await sets(); grey(); }); };
+  q(d, "#svO").onclick = () => sapPickVwSet(had, r => put({fc: r.ForceCase, dc: r.DisplCase, values: r.ShowValues !== "No", type: r.ValueType || "Relative"}));
+  put(res.mode === "energy" && sapVwShown.now || sapVwFirst(cases)); grey(); return d;
+}
+// "Select Virtual Work Named Set" (picture C11-list): one list, OK and Cancel.
+const sapPickVwSet = (had, then) => { const d = dialog("Select Virtual Work Named Set", `<div style="display:flex;gap:18px"><fieldset style="margin:0;flex:1"><legend>Select</legend><select id="svL" size="9" style="width:100%">${opts(had.map(r => r.VWNamedSet), had[0] && had[0].VWNamedSet)}</select></fieldset><div id="svB" style="width:96px;padding-top:22px"></div></div>`, [["OK", x => { const r = had.find(y => y.VWNamedSet === q(x, "#svL").value); if (r) then(r); }], ["Cancel"]], {width: 360}); dfInto(d, "#svB"); return d; };
 const sapNamedSets = [["Tables...", "Named Sets - Database Tables 1 - General|Named Sets - Database Tables 2 - Selections"], 0, ["Virtual Work...", ""], ["Pushover Named Sets...", "Named Sets - Pushover"],
   ["Joint TH Response Spectra...", "Named Sets - Response Spectrum 1 - General|Named Sets - Response Spectrum 2 - Joints|Named Sets - Response Spectrum 3 - Damping|Named Sets - Response Spectrum 4 - User Freq/Periods"],
   ["Plot Function Traces...", "Named Sets - Plot Function Traces 1 - General|Named Sets - Plot Function Traces 2 - Vertical Functions"]];
@@ -40958,7 +40982,7 @@ const sapWriterCell = (v, unit) => { const t = v == null ? "" : String(v); if (!
 // The columns of a table on the page, in twips: 0.8 in each, wider for the ones SF1d.rtf shows wider and where a value needs
 // it. Those that do not fit go to a further part, which starts with the first column again.
 function sapWriterParts(t, wide) {
-  const at = {Frame: 1728, CoordSys: 1728, GUID: 2016}, w = t.fields.map((f, i) => at[f] || (t.units[i] ? 1152 : Math.max(1152, Math.min(2880, 200 + 95 * t.rows.reduce((m, r) => Math.max(m, String(r[i] ?? "").length), 0)))));
+  const at = {Frame: 1728, CoordSys: 1728, SectionType: 1728, AutoSelect: 1728, AnalSect: 1728, DesignSect: 1728, GUID: 2016}, w = t.fields.map((f, i) => at[f] || (t.units[i] ? 1152 : Math.max(1152, Math.min(2880, 200 + 95 * t.rows.reduce((m, r) => Math.max(m, String(r[i] ?? "").length), 0)))));
   const parts = [[0]]; let sum = w[0];
   for (let i = 1; i < t.fields.length; i++) { const now = parts[parts.length - 1]; if (sum + w[i] > wide && now.length > 1) { parts.push([0, i]); sum = w[0] + w[i]; } else { now.push(i); sum += w[i]; } }
   return parts.map(list => { let x = 0; return list.map(i => ({i, x: x += w[i]})); });
@@ -40967,7 +40991,9 @@ function sapWriterParts(t, wide) {
 function sapWriterDoc(parts, type, S, cover, title, file) {
   const sect = [0, 0, 0]; let fig = 0;
   const heads = parts.map(p => { if (p.k === "table") return `Table:  ${p.t.name}${S.files ? ` (${p.file ? p.file.split(/[\\/]/).pop() : file})` : ""}`; if (p.k === "picture") return p.caption || p.auto ? `${p.auto ? `Figure ${++fig}:  ` : ""}${p.caption || ""}` : ""; if (p.k !== "section") return "";
-    sect[p.level - 1]++; sect.fill(0, p.level); return p.auto ? `${sect.slice(0, p.level).join(".")}  ${p.text}` : p.text; });
+    sect[p.level - 1]++; sect.fill(0, p.level); return p.auto ? `${sect.slice(0, p.level).join(".")}.  ${p.text}` : p.text; });
+  // The table's pieces, each with its title: SAP2000 26.3 cuts a wide table the same way in all three kinds of file (its own report, 2026-12-31).
+  const pieces = (p, i) => { const l = sapWriterParts(p.t, wide); return l.map((cols, n) => ({cols, title: heads[i] + (l.length > 1 ? `, Part ${n + 1} of ${l.length}` : ""), id: `${i}_${n}`})); };
   const isHead = p => p.k === "section" || p.k === "table", css1 = S.unit;
   // A picture's size: its own at 96 dots an inch, made smaller to fit the largest size given (0: none) and the page.
   const size = (p, wide) => { const m = (p.unit === "mm" ? 1440 / 25.4 : 1440), k = Math.min(1, wide / (p.w * 15), ...(p.maxW > 0 ? [p.maxW * m / (p.w * 15)] : []), ...(p.maxH > 0 ? [p.maxH * m / (p.h * 15)] : [])); return [Math.round(p.w * 15 * k), Math.round(p.h * 15 * k)]; };
@@ -40976,30 +41002,32 @@ function sapWriterDoc(parts, type, S, cover, title, file) {
     const css = k => { const f = S.fonts[k]; return `font:${f.i ? "italic " : ""}${f.b ? "bold " : ""}${f.size}pt '${f.name.replace(/['"<>\\]/g, "")}';color:${/^#[0-9a-f]{6}$/i.test(f.color) ? f.color : "#000"};text-decoration:${[f.u && "underline", f.s && "line-through"].filter(Boolean).join(" ") || "none"}`; }, br = n => "<br>".repeat(n || 0), pg = on => on ? `<div class="br"></div>` : "";
     return `<!doctype html><meta charset="utf-8"><title>${esc(title)}</title><style>@page{size:${S.landscape ? "landscape" : "portrait"};margin:${S.top}${css1} ${S.right}${css1} ${S.bottom}${css1} ${S.left}${css1}}h1{${css("s1")}}h2{${css("s2")}}h3{${css("s3")}}h4{${css("heading")}}p{${css("text")};white-space:pre-wrap}h5{${css("title")};margin:12px 0 4px}p.cap{${css("caption")}}table{border-collapse:collapse;margin:0 0 14px}td,th{border-bottom:1px solid #999;padding:2px 8px;text-align:center;${css("data")}}th{background:#c0c0c0;${css("field")}}.n{text-align:right}.br{break-after:page}</style>`
       + (cover ? cover.map(([k, v]) => `<h1>${esc(v)}</h1>`).join("") + pg(true) : "")
-      + (S.contents ? `<ul>${parts.map((p, i) => isHead(p) ? `<li><a href="#i${i}">${esc(heads[i])}</a></li>` : "").join("")}</ul>` : "")
+      + (S.contents ? [["Contents", parts.flatMap((p, i) => p.k === "section" ? [[i, heads[i], p.level]] : [])], ["List of Tables", parts.flatMap((p, i) => p.k === "table" ? pieces(p, i).map(x => [x.id, x.title, 1]) : [])]].map(([t, l]) => l.length ? `<h1>${t}</h1><p>${l.map(([id, w, lv]) => `<a href="#i${id}" style="margin-left:${(lv - 1) * 24}px">${esc(w)}</a>`).join("<br>")}</p>` : "").join("") + pg(true) : "")
       + parts.map((p, i) => p.k === "section" ? `${pg(p.before)}${br(p.above)}<h${p.level} id="i${i}" style="text-align:${p.align}">${esc(heads[i])}</h${p.level}>${br(p.below)}${pg(p.after)}` : p.k === "text" ? (p.head ? `<h4>${esc(p.head)}</h4>` : "") + (p.text ? `<p>${esc(p.text)}</p>` : "")
         : p.k === "break" ? pg(true) : p.k === "blank" ? br(p.n)
         : p.k === "picture" ? (c => `${pg(p.before)}${br(p.blankA)}<div style="text-align:${p.align}">${p.above ? c : ""}<img src="${p.data}" alt="${esc(p.name)}" width="${Math.round(size(p, wide)[0] / 15)}">${p.above ? "" : c}</div>${br(p.blankB)}${pg(p.after)}`)(heads[i] ? `<p class="cap" style="text-align:${p.capAlign}">${esc(heads[i])}</p>` : "")
-        : `<h5 id="i${i}">${esc(heads[i])}</h5>${S.filter && sapWriterSaid(p.f) ? `<p>${esc(sapWriterSaid(p.f))}</p>` : ""}<table><tr>${p.t.fields.map(f => `<th>${esc(f)}</th>`).join("")}</tr>${p.t.units.some(Boolean) ? `<tr>${p.t.units.map(u => `<th>${esc(u)}</th>`).join("")}</tr>` : ""}${p.t.rows.map(r => `<tr>${r.map((v, c) => `<td${p.t.units[c] ? ` class="n"` : ""}>${esc(sapWriterCell(v, p.t.units[c]))}</td>`).join("")}</tr>`).join("")}</table>`).join("\n");
+        : pieces(p, i).map(({cols, title, id}) => { const n = c => p.t.units[c.i] ? ` class="n"` : ""; return `<h5 id="i${id}">${esc(title)}</h5>${S.filter && sapWriterSaid(p.f) ? `<p>${esc(sapWriterSaid(p.f))}</p>` : ""}<table><tr>${cols.map(c => `<th${n(c)}>${esc(p.t.fields[c.i])}</th>`).join("")}</tr>${p.t.units.some(Boolean) ? `<tr>${cols.map(c => `<th${n(c)}>${esc(p.t.units[c.i])}</th>`).join("")}</tr>` : ""}${p.t.rows.map(r => `<tr>${cols.map(c => `<td${n(c)}>${esc(sapWriterCell(r[c.i], p.t.units[c.i]))}</td>`).join("")}</tr>`).join("")}</table>`; }).join("\n")).join("\n");
   }
   if (type === "rtf") {
     // Written as SAP2000 26.3 writes it (SF1d.rtf, 2026-12-23): its nine styles, its page header and footer, and its tables.
     // The header's program and licence line is SAP2000's own, so CSI ProMax stands there.
-    const R = s => (s == null ? "" : String(s)).replace(/[\\{}]/g, "\\$&").replace(/\r?\n/g, "\\line ").replace(/[^\x00-\x7f]/g, c => { const n = c.charCodeAt(0); return `\\u${n > 32767 ? n - 65536 : n}?`; });
+    const R = s => (s == null ? "" : String(s)).replace(/[\\{}]/g, "\\$&").replace(/\r?\n/g, "\\line\n").replace(/[^\x00-\x7f]/g, c => { const n = c.charCodeAt(0); return `\\u${n > 32767 ? n - 65536 : n}?`; });
     const styles = [["s1", 42, "SectLev1"], ["s2", 43, "SectLev2"], ["s3", 44, "SectLev3"], ["heading", 48, "TextHead"], ["text", 49, "Text"], ["title", 45, "TableTitle"], ["field", 46, "FieldHead"], ["data", 47, "TableData"], ["caption", 50, "FigCap"]];
     const st = Object.fromEntries(styles.map(([k, cf], n) => { const f = S.fonts[k], on = (v, w) => "\\" + w + (v ? "" : "0"); return [k, `\\s${11 + n} \\f${n + 1}\\fs${Math.round(f.size * 2)}\\cf${cf}${on(f.b, "b")}${on(f.i, "i")}${on(f.u, "ul")}${on(f.s, "strike")}\\sb${k === "heading" ? 180 : 0}\\sa${sapWriterFonts[k][5]}`]; }));
     const rgb = c => { const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(c || "") || [0, "0", "0", "0"]; return m.slice(1).map(x => parseInt(x, 16)); };
     const colours = [...sapWriterColours, ...["s1", "s2", "s3", "title", "field", "data", "heading", "text", "caption"].map(k => rgb(S.fonts[k].color))];
     const al = {left: "\\ql", center: "\\qc", right: "\\qr"}, page = "\\page\n", blank = n => "\\par\n".repeat(n || 0);
-    // Contents and bookmarks: only when asked for, as SF1d.rtf has none.
-    const mark = (i, t) => S.contents ? `{\\*\\bkmkstart i${i}}${t}{\\*\\bkmkend i${i}}` : t;
+    // Contents and bookmarks: only when asked for, as SF1d.rtf has none; their names and places are those of SAP2000's report with a
+    // contents list (2026-12-31): Section1, DBTable1_1of2, Picture1, each kind counted on its own.
+    const nth = i => parts.slice(0, i + 1).filter(x => x.k === parts[i].k).length, start = b => S.contents ? `{\\*\\bkmkstart ${b}}\n` : "", end = b => S.contents ? `{\\*\\bkmkend ${b}}\n` : "", tableMark = (i, n, of) => `DBTable${nth(i)}${of > 1 ? `_${n + 1}of${of}` : ""}`;
+    const heading = (k, t, a, b) => `${st[k]}\n${al[a] || "\\ql"}\n${b ? start(b) : ""}${t}\n${b ? end(b) : ""}\\keepn\n\\par\\pard\n${st.text}\n`;
     const line = (k, t, a) => `${st[k]}${a && a !== "left" ? al[a] : ""}\n${t}\n\\par\n${a && a !== "left" ? "\\ql\n" : ""}`;
-    const pic = p => { const b = atob(p.data.split(",")[1]), [w, h] = size(p, wide); let x = ""; for (let i = 0; i < b.length; i++) x += b.charCodeAt(i).toString(16).padStart(2, "0"); return `{\\pict\\pngblip\\picw${p.w}\\pich${p.h}\\picwgoal${w}\\pichgoal${h}\n${x}}`; };
+    const pic = p => { const b = atob(p.data.split(",")[1]), [w, h] = size(p, wide); let x = ""; for (let i = 0; i < b.length; i++) x += b.charCodeAt(i).toString(16).padStart(2, "0"); return `{\\pict{\\*\\picprop{\\sp{\\sn wzDescription}{\\sv Image}}{\\sp{\\sn posv}{\\sv 1}}\n}\\pngblip\\picw${p.w}\\pich${p.h}\\picwgoal${w}\\pichgoal${h}\n${x}}`; };
     const table = (p, i) => {
       const t = p.t, list = sapWriterParts(t, wide), q_ = c => t.units[c] ? "\\qr" : "\\qc", said = S.filter && sapWriterSaid(p.f);
       return list.map((cols, n) => {
         const name = R(heads[i]) + (list.length > 1 ? `, Part ${n + 1} of ${list.length}` : ""), edge = b => cols.map(c => `${b}\\cellx${c.x}\n`).join(""), head = "\\keepn\\trowd\\trkeep\\trgaph100\\trleft0\\trhdr\\sb20\\sa20\n";
-        return `${st.title}\n\\keepn\n${n ? name : mark(i, name)}\n\\keepn\\par\n${said ? `${st.text}\n${R(said)}\n\\par\n` : ""}${st.text}\n${st.field}\n\\intbl\\keep${head}\\clbrdrb\\brdrs\\brdrw9\\cellx${cols[cols.length - 1].x}\n${name}\\qc\\cell\n\\row\n`
+        return `${st.title}\n${start(tableMark(i, n, list.length))}\\keepn\n${name}\n\\keepn\\par\n${end(tableMark(i, n, list.length))}${said ? `${st.text}\n${R(said)}\n\\par\n` : ""}${st.text}\n${st.field}\n\\intbl\\keep${head}\\clbrdrb\\brdrs\\brdrw9\\cellx${cols[cols.length - 1].x}\n${name}\\qc\\cell\n\\row\n`
           + `${st.field}\n${head}${edge("\\clcbpat16\\clbrdrt\\brdrs\\brdrw9")}${cols.map(c => `${R(t.fields[c.i])}${q_(c.i)}\\cell\n`).join("")}\\row\n`
           + `${st.data}\n${head}${edge("\\clcbpat16\\clbrdrb\\brdrs\\brdrw9")}${cols.map(c => `${R(t.units[c.i])}${q_(c.i)}\\cell\n`).join("")}\\keepn0\\row\n${st.data}\n`
           + t.rows.map((r, k) => `\\trowd\\trkeep\\trgaph100\\trleft0\\sb20\\sa${k === t.rows.length - 1 ? 60 : 20}\n${edge("")}${cols.map(c => `${R(sapWriterCell(r[c.i], t.units[c.i]))}${q_(c.i)}\\cell\n`).join("")}\\row\n`).join("")
@@ -41007,28 +41035,38 @@ function sapWriterDoc(parts, type, S, cover, title, file) {
       }).join("\\par\n\\par\n");
     };
     const items = parts.map((p, i) => {
-      if (p.k === "section") return (p.before ? page : "") + blank(p.above) + line("s" + p.level, "\\keepn\n" + mark(i, R(heads[i])), p.align) + blank(p.below) + (p.after ? page : "");
-      if (p.k === "text") return (p.head ? line("heading", "\\keepn\n" + R(p.head)) : "") + (p.text ? line("text", R(p.text)) : "");
+      if (p.k === "section") return (p.before ? page : "") + blank(p.above) + heading("s" + p.level, R(heads[i]), p.align, "Section" + nth(i)) + blank(p.below) + (p.after ? page : "");
+      if (p.k === "text") return (p.head ? `${st.heading}\n${R(p.head)}\n\\par\n\\par\n` : "") + (p.text ? `${st.text}\n${R(p.text)}\n` : "") + (i < parts.length - 1 ? "\\par\n\\par\n" : "");
       if (p.k === "break") return page; if (p.k === "blank") return st.text + "\n" + blank(p.n);
-      if (p.k === "picture") { const c = heads[i] ? line("caption", R(heads[i]), p.capAlign) : ""; return (p.before ? page : "") + blank(p.blankA) + (p.above ? c : "") + line("text", pic(p), p.align) + (p.above ? "" : c) + blank(p.blankB) + (p.after ? page : ""); }
+      if (p.k === "picture") { const c = heads[i] ? line("caption", R(heads[i]), p.capAlign) : ""; return (p.before ? page : "") + blank(p.blankA) + (p.above ? c : "") + `${start("Picture" + nth(i))}{\\pard${al[p.align] || "\\ql"}${pic(p)}\\par}\n${end("Picture" + nth(i))}${st.text}\n` + (p.above ? "" : c) + blank(p.blankB) + (p.after ? page : ""); }
       return table(p, i) + (i < parts.length - 1 ? `\\par\n\\par\n${st.text}\n` : "");
     });
+    // The contents list: the sections, then every piece of every table, with the page each is on. Word fills the pages in.
+    const link = (b, t, level) => `${"     ".repeat(level - 1)}{\\field{\\*\\fldinst { HYPERLINK  \\\\l  "${b}" }}{\\fldrslt {\\ul\\cf2 \n${t}}}}\n{\\tab} \\tqr\\tldot\\tx${wide} {\\field{\\*\\fldinst { PAGEREF ${b}  \\\\* MERGEFORMAT }}{\\fldrslt 1}}\n{\\par}\n`;
+    const listed = [["Contents", parts.flatMap((p, i) => p.k === "section" ? [link("Section" + nth(i), R(heads[i]), p.level)] : [])], ["List of Tables", parts.flatMap((p, i) => p.k === "table" ? pieces(p, i).map((x, n, l) => link(tableMark(i, n, l.length), R(x.title), 1)) : [])]].filter(x => x[1].length).map(([t, l]) => `${st.s1}\n${t}\n\\keepn\n\\par\n${st.text}\n${l.join("")}{\\par\\par}\n`).join("");
+    // The cover: SAP2000's sizes and empty lines, without its logo and licence line, which are SAP2000's own. In its report of 2026-12-31 only the
+    // company, model and date were filled in; the project, its number, the client and the revision stand where that file has an empty line of their size.
+    const has = k => ((cover || []).find(x => x[0] === k) || [])[1] || "", C = (size, bold, ...l) => `\\f9\\fs${size}\\cf0\\b${bold ? "" : "0"}\n${l.map(t => (t ? R(t) : "") + "\\par\n").join("")}`, gap = n => Array(n).fill("");
+    const front = () => "\\qc\n" + C(32, 1, ...gap(3)) + C(48, 1, has("Project")) + C(32, 1, has("Project Number")) + C(24, 0, ...gap(4)) + C(32, 1, has("Client")) + C(24, 0, ...gap(13)) + C(32, 1, "") + C(24, 0, "", has("Company") ? "Prepared by" : "") + C(32, 1, has("Company")) + C(24, 0, ...gap(2)) + C(32, 1, has("Model") && "Model Name: " + has("Model")) + C(28, 1, has("Revision") && "Revision: " + has("Revision")) + C(24, 0, ...gap(2)) + C(32, 1, has("Date")) + "\\ql\n\\sect\\sectd\\sbkpage\n";
     const text_ = st.text.replace(/^\\s\d+ /, ""), tab = `{\\tab } \\tqr\\tx${wide}\n`;
     return `{\\rtf1\\ansi\\ansicpg1252\\deff0\\deflang1033\n{\\fonttbl\n${["Arial", ...styles.map(([k]) => S.fonts[k].name), "Arial"].map((n, i) => `{\\f${i}\\fcharset0 ${R(n).replace(/;/g, "")};}\n`).join("")}}\n{\\colortbl;\n${colours.map(c => `\\red${c[0]}\\green${c[1]}\\blue${c[2]};\n`).join("")}}\n`
       + `\\paperw${tw(pw)}\\paperh${tw(ph)}${S.landscape ? "\\landscape" : ""}\\margl${tw(S.left)}\\margr${tw(S.right)}\\margt${tw(S.top)}\\margb${tw(S.bottom)}\\headery${tw(S.head)}\\footery${tw(S.foot)}\n\\widowctrl\n`
       + `{\\stylesheet${styles.map(([k, , n]) => `{${st[k]} CSI${n};}\n`).join("")}}\n`
-      + `{\\footer  \n${text_}\n\n  ${tab}Page {\\field{\\*\\fldinst { PAGE  }}}\n of {\\field{\\*\\fldinst { NUMPAGES  }}}\n{\\par }}\n`
+      + (cover ? `{\\header \n${text_}\n{\\par }}\n` + front() : "")
+      + `{\\footer  \n${text_}\n${R(has("Company"))}\n  ${tab}Page {\\field{\\*\\fldinst { PAGE  }}}\n of {\\field{\\*\\fldinst { NUMPAGES  }}}\n{\\par }}\n`
       + `{\\header \n${text_}\n${R(file)}\n${tab}CSI ProMax\n{\\par }\n{\\field{\\*\\fldinst {\\b0 STYLEREF CSISectLev1 \\\\* MERGEFORMAT }}}\n${tab}${new Date().toLocaleDateString("en-GB", {day: "numeric", month: "long", year: "numeric"})}\n{\\par }\n}\n`
-      + (cover ? cover.map(([, v]) => line("s1", R(v), "center")).join("") + page : "")
-      + (S.contents ? parts.map((p, i) => isHead(p) ? line("text", `{\\field{\\*\\fldinst HYPERLINK \\\\l "i${i}"}{\\fldrslt ${R(heads[i])}}}`) : "").join("") + page : "")
+      + (S.contents && listed ? listed + "\\sect\\sectd\\sbkpage\n" : "")
       + (parts[0] && parts[0].k !== "section" ? `${st.s1}\n\\keepn\n\\par\n` : "") + items.join("") + "}\n";
   }
-  // Text: columns padded to their widest value; a picture is only named.
-  return (cover ? cover.map(([, v]) => v).join("\n") + "\n\n\n" : "") + parts.map((p, i) => {
-    if (p.k === "section") return "\n".repeat(p.above || 0) + heads[i] + "\n" + "\n".repeat(p.below || 0); if (p.k === "text") return [p.head, p.text].filter(Boolean).join("\n") + "\n";
+  // Text, as SAP2000's own (2026-12-31): the cover in the middle of 80 letters, a heading with two empty lines after it, a table in the same
+  // pieces as on the page with every column to the right, one letter for each 96 twips. A picture leaves nothing there in SAP2000; here it is named.
+  const mid = t => " ".repeat(Math.max(0, Math.floor((80 - t.length) / 2))) + t, on = k => ((cover || []).find(x => x[0] === k) || [])[1] || "";
+  return (cover ? [`CSI ProMax    ${new Date().toLocaleString("en-GB")}`, ...Array(3).fill(""), ...["Project", "Project Number", "Client"].flatMap(k => on(k) ? [mid(on(k)), "", ""] : ["", "", ""]), "", ...(on("Company") ? [mid("Prepared by"), mid(on("Company"))] : []), "", "", on("Model") && mid("Model Name: " + on("Model")), on("Revision") && mid("Revision: " + on("Revision")), "", "", mid(on("Date")), "", "", "", "", "", ""].join("\n") : "") + parts.map((p, i) => {
+    if (p.k === "section") return "\n".repeat(p.above || 0) + heads[i] + "\n\n" + "\n".repeat(p.below || 0); if (p.k === "text") return [p.head, p.text].filter(Boolean).join("\n") + "\n";
     if (p.k === "break") return "\f"; if (p.k === "blank") return "\n".repeat(p.n); if (p.k === "picture") return `[Picture: ${p.name}${heads[i] ? ", " + heads[i] : ""}]\n`;
-    const all = [p.t.fields, ...(p.t.units.some(Boolean) ? [p.t.units] : []), ...p.t.rows.map(r => r.map((v, c) => sapWriterCell(v, p.t.units[c])))], wd = p.t.fields.map((_, c) => all.reduce((m, r) => Math.max(m, String(r[c] ?? "").length), 0) + 2);
-    return heads[i] + "\n" + (S.filter && sapWriterSaid(p.f) ? sapWriterSaid(p.f) + "\n" : "") + all.map(r => r.map((v, c) => String(v ?? "").padStart(wd[c])).join("")).join("\n") + "\n";
+    return pieces(p, i).map(({cols, title}) => {
+      const row = r => cols.map((c, n) => { const w = Math.round((c.x - (n ? cols[n - 1].x : 0)) / 96), v = String(r[c.i] ?? ""); return v.length < w ? v.padStart(w) : " " + v; }).join("");
+      return title + "\n" + (S.filter && sapWriterSaid(p.f) ? sapWriterSaid(p.f) + "\n" : "") + "\n" + [p.t.fields, p.t.units, ...p.t.rows.map(r => r.map((v, c) => sapWriterCell(v, p.t.units[c])))].map(row).join("\n") + "\n\n"; }).join("\n");
   }).join("\n");
 }
 function sapReportWriter() {
