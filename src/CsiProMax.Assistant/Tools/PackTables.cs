@@ -35,7 +35,8 @@ public static class PackTables
     public static readonly string[] HistoryTables =
     [
         "Base Reactions", "Story Forces", "Story Drifts", "Diaphragm Center Of Mass Displacements", "Story Accelerations",
-        "Joint Displacements", "Joint Reactions", "Joint Accelerations - Absolute", "Joint Velocities - Absolute", "Element Forces - Links",
+        "Joint Displacements", "Joint Reactions", "Joint Accelerations - Absolute", "Joint Velocities - Absolute", "Element Forces - Links", // the results windows (2026-12-31): hinges and energy step by step
+        "Hinge States", "Frame Hinge States", "Fiber Hinge States", "Total Energy Components",
     ];
 
     /// <summary>The suffix of a table read with every step: "Base Reactions (Step by Step)".</summary>

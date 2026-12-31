@@ -804,3 +804,15 @@ follows is in no picture, save or table:
 | Design components of the concrete shells other than As, Asw, the spacing and Crack Phi | The table's fields | A picture of each |
 | Drawing Sheet Setup: whether a Metric (ISO) sheet's sizes are in inches in the file | Every size of every type is as pictured (2026-12-31); the Engine keeps inches, as for the other types | A file saved with A4 |
 | The CSI Calculator: the key that opens it, its functions, its View and Edit menus | One picture of the form. ETABS 23.2's Tools and Options menus have no entry for it (pictures of 2026-12-31). In Drawing Sheet Setup, Shift+Enter pressed OK and opened nothing (ETABS 23.2, 2026-12-31), so the Engine opens it only in a number cell of the design grids | A picture of each menu open, and the key |
+
+## The results windows of 2026-12-31 (pushover, spectra of joints, hinges, energy, ratios on the model)
+
+Proven on a test model made for it (RS1P, ETABS 23.2.0): the curve, Gamma, C0, C1, C2, Sa, Te, Ki, Ke, Vy, Dy and the uStrength of ASCE 41-13 NSP, the target points of
+EC 8 2004 and NTC 2008, the soil pressures and the diaphragm forces. Not proven yet:
+
+| What | Why |
+| --- | --- |
+| A target point past the first yield | ETABS's pictures so far have it in the elastic part. The bilinear line there follows the codes' own text |
+| The target of ASCE 41-13 NSP and the point of FEMA 440 EL while the frame is elastic | ETABS's are 1% and up to 7% away: on a straight curve its bilinear line depends on the last digits of its own numbers |
+| Peak values of Response Spectrum Curves, energy of a history | The test model's histories had no load; the next run (RS1N) has |
+| SAP2000's and SAFE's windows | SAP2000's own pushover tables are shown as they are; its test model (RS2C) is still to run |

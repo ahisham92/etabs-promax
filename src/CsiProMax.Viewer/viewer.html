@@ -1342,7 +1342,7 @@ function load(pack, keep) {
   syncUnits();
   $("story").innerHTML = stories.slice().reverse().map(s => `<option value="${esc(s.name)}">${esc(s.name)}</option>`).join("");
   $("line").innerHTML = allLines().map(g => `<option value="${esc(g.dir + g.label)}">${esc(g.label)}</option>`).join("");
-  laterReset(); readRatios(); readDisplacements(); readMarks(); readForces(); readReactions(); readDrifts(); readMesh(); readShells(); derivePushover(); if (plotSpec && !P.tables[plotSpec.table]) plotSpec = null; syncResults();
+  laterReset(); readRatios(); readDisplacements(); readMarks(); readForces(); readReactions(); readDrifts(); readMesh(); readShells(); derivePushover(); res.rw = null; if (res.comp === rwSoil) rwSoilRead(); if (plotSpec && !P.tables[plotSpec.table]) plotSpec = null; syncResults();
   $("drop").style.display = "none";
   sel.clear(); selJ.clear(); hover = 0;
   for (const n of selJNames) if (pointXyz.has(n)) selJ.add(n);
@@ -1568,7 +1568,7 @@ function designShows(fam) {
 const areaField = name => /^a[sv]|area|rebar|reinf|ast|asc|^al$|^at$/.test(norm(name)) && !/ratio|percent|spacing/.test(norm(name));
 function buildDesignView() {
   dview = null;
-  if (res.mode === "values") return buildValuesView();
+  if (res.mode === "values") return res.rw ? rwValues() : buildValuesView();
   if (res.mode === "loads") return buildLoadsView();
   if (res.mode === "strips") return etrStripForcesView();
   if (res.mode !== "design") return;
@@ -1857,7 +1857,7 @@ const resComps = mode => { mode = mode || res.mode; return mode === "shell" ? sh
 const compName = () => (resComps().find(c => c[0] === res.comp) || ["", res.comp])[1];
 function syncResults() {
   if (!P) return;
-  const have = {deformed: disp.size || laterFor("deformed").length, contour: disp.size || laterFor("contour").length, forces: forces.size || laterFor("forces").length, reactions: reacts.size || laterFor("reactions").length, ratios: ratio.size, design: design.length, shell: shellRes.size || laterFor("shell").length, energy: etrEnergy && etrEnergy.by ? 1 : 0, wallforces: res.fInc ? 1 : 0, values: P.tables[res.vt] ? 1 : 0, loads: P.tables[res.lt] ? 1 : 0, strips: res.etrSt && etrStripTable() ? 1 : 0, model: 1};
+  const have = {deformed: disp.size || laterFor("deformed").length, contour: disp.size || laterFor("contour").length, forces: forces.size || laterFor("forces").length, reactions: reacts.size || laterFor("reactions").length, ratios: ratio.size, design: design.length, shell: shellRes.size || laterFor("shell").length, energy: etrEnergy && etrEnergy.by ? 1 : 0, wallforces: res.fInc ? 1 : 0, values: P.tables[res.vt] || res.rw ? 1 : 0, loads: P.tables[res.lt] ? 1 : 0, strips: res.etrSt && etrStripTable() ? 1 : 0, model: 1};
   if (!have[res.mode] || res.mode === "ratios") res.mode = "model";
   document.querySelectorAll("[data-res]").forEach(b => { b.disabled = !have[b.dataset.res]; b.classList.toggle("on", b.dataset.res === "ratios" ? res.mode === "model" && $("colour").value === "ratio" : b.dataset.res === res.mode && !(res.mode === "model" && $("colour").value === "ratio")); });
   const cases = resCases(), comps = resComps();
@@ -1902,12 +1902,13 @@ function readMesh() {
   const at = n => pointXyz.has(n) ? pointXyz.get(n) : meshPts.get(n);
   for (const t of tablesLike(n => /^objectsandelements(shells|areas|slabs|walls|floors)$/.test(n))) {
     const f = t.fields, en = col(f, "ElmName", "ElemName", "ShellElm", "AreaElem"), o = col(f, "ObjName", "AreaObject", "Area Object", "ObjLabel", "Object", "UniqueName", "Area", "Shell"), js = f.map((x, i) => /^(elm|elem)?(joint|jt|pt|point|node)\s*-?\s*\d$/.test(norm(x).replace(/[^a-z0-9]/g, "")) ? i : -1).filter(i => i >= 0);
-    if (o < 0 || js.length < 3) continue;
+    if (o < 0 || js.length < 3) continue; const lb = col(f, "ObjLabel", "Label"), sy = col(f, "Story"), own = new Set(areas.map(x => x.name));
     for (const r of t.rows) {
       const names = js.map(i => String(r[i] ?? "")).filter(n => n && n !== "None");
       if (names.length < 3 || !names.every(n => at(n))) continue;
       if (en >= 0) names.elm = String(r[en]);
-      const a = String(r[o]); let l = meshOf.get(a); if (!l) meshOf.set(a, l = []); l.push(names);
+      let a = String(r[o]); if (!own.has(a) && lb >= 0 && sy >= 0 && own.has(r[lb] + "@" + r[sy])) a = r[lb] + "@" + r[sy]; // the Engine's own name of the object (RS1, 2026-12-31: its contours stayed on the corners)
+      let l = meshOf.get(a); if (!l) meshOf.set(a, l = []); l.push(names);
     }
   }
   meshList = [...meshPts.keys()];
@@ -2089,7 +2090,7 @@ function openValues(kind) {
   note();
 }
 function applyValues(d) {
-  res.mode = "values"; res.vt = q(d, "#vT").value; res.vf = q(d, "#vF").value; res.vcase = q(d, "#vC").value; res.dvalues = q(d, "#vVals").checked; res.dnames = q(d, "#vNames").checked;
+  res.rw = null; res.mode = "values"; res.vt = q(d, "#vT").value; res.vf = q(d, "#vF").value; res.vcase = q(d, "#vC").value; res.dvalues = q(d, "#vVals").checked; res.dnames = q(d, "#vNames").checked;
   if ($("colour").value === "ratio") $("colour").value = "kind";
   colourDirty = true; syncResults(); panes.forEach(p => p.diagSig = null); syncTools(); draw();
 }
@@ -3411,6 +3412,7 @@ function overlay(p, g, M, T, w, h) {
   if (res.mode === "reactions") (etrOn() && res.etrR ? etrDrawReactions : drawReactions)(p, g, to, T);
   if (etrOn()) { if (res.mode === "forces" || res.mode === "wallforces") etrDrawWallForces(p, g, to, T); etrDrawShellValues(p, g, to, T); }
   if (etrOn() || program === "sap2000") etrDrawEnergy(p, g, to, T);
+  rwDrawArrows(p, g, to, T);
   if (res.mode === "loads" && jointLoads) drawReactions(p, g, to, T, jointLoads);
   if (p.diag && p.diag.labels) {
     font(10.5); g.textBaseline = "middle"; const taken = [];
@@ -3432,7 +3434,7 @@ function overlay(p, g, M, T, w, h) {
   else if (res.mode === "energy" && program === "sap2000" && etrEnergy && etrEnergy.by.size) { const x = [...etrEnergy.by.values()], lo = Math.min(0, ...x), hi = Math.max(0, ...x), nb = bandSet().length; hScale(g, T, w, h, paneTitle(p).split("  ·  ").pop(), bandSet(), k => hi <= lo && k ? undefined : fmt(lo + (hi - lo) * k / nb)); }
   else if (dview && (dview.strips || /^etg:(mat|sec)$/.test(dview.show.id))) { }
   else if (dview && dview.show.ratio) hScale(g, T, w, h, dview.title, ratioCols, k => ["0.00", "0.50", "0.70", "0.90", "1.00", ">1"][k]);
-  else if (dview) { const nb = bandSet().length, step = (dview.hi - dview.lo) / nb; hScale(g, T, w, h, dview.title, bandSet(), k => dview.hi <= dview.lo && k ? undefined : dview.k !== 1 ? String(Math.round((dview.lo + step * k) * dview.k)) : fmt(dview.lo + step * k)); }
+  else if (dview && dview.items) { const nb = bandSet().length, step = (dview.hi - dview.lo) / nb; hScale(g, T, w, h, dview.title, bandSet(), k => dview.hi <= dview.lo && k ? undefined : dview.k !== 1 ? String(Math.round((dview.lo + step * k) * dview.k)) : fmt(dview.lo + step * k)); }
   else if ($("colour").value === "ratio" && ratio.size) hScale(g, T, w, h, "Design ratio (demand / capacity)", ratioCols, k => ["0.00", "0.50", "0.70", "0.90", "1.00", ">1"][k]);
   if (opt.axes) drawAxes(p, g, M, T, h);
   if (window.cpmLive) { wpPlaneDraw(p, g, M); drawPreview(p, g, M); wpPreview(p, g, M); snapHoverDraw(p, g, M); }
@@ -4596,6 +4598,7 @@ function act(name) {
   if (name.startsWith("edl:")) return etaDisplay(name.slice(4));
   if (name.startsWith("sdl:")) return sapDisplay(name.slice(4));
   if (name.startsWith("xy:")) return openPlotFunctions(name.slice(3));
+  if (name.startsWith("rw:")) return rwAct(name.slice(3));
   if (name.startsWith("dshow:")) { const [, k, id] = name.split(":"); return showDesign(k, id); }
   if (name.startsWith("lay")) return document.querySelector(`[data-lay="${name.slice(3)}"]`).click();
   if (name.startsWith("story:")) return setStory(name.slice(6));
@@ -4699,6 +4702,7 @@ const viewerMenus = () => {
       ...(window.cpmLive ? [0, ["Run Analysis...", "eng:run", "F5"], ["Run Analysis and Design...", "eng:runDesign"], 0, ["Show Results from a Review Pack (.cpmx)...", "eng:import"], ["Unlock Model (clear its results)", "eng:clear", "", !engine.res]] : [])],
     Tools: [["Tables...", "tables", "Ctrl+T"], ["Model Explorer", "explorer"], ["Side Panel", "side"], ...(window.cpmChat ? [["Chat", "chat"]] : []), 0, ["Results Coverage...", "dlg:coverage", "", !P], ["Summary of Design Results...", "dlg:designSummary", "", !P], ...(appMenu.length ? [0, ...appItems(["CSI ProMax", "Chat", "View"])] : [])],
     Display: (() => {
+      if (P) etnStash("Display", rwCommands());
       const has = re => Object.values(P ? P.tables : {}).some(t => t.rows && t.rows.length && re.test(norm(t.name))), plots = P ? Object.values(P.tables).some(t => t.rows && t.rows.length > 1) : false;
       if (program === "etabs") return etaDisplayMenu(has);
       if (program === "safe" && window.cpmLive) return safeDisplayMenu(has);
@@ -4708,8 +4712,8 @@ const viewerMenus = () => {
           ...(program === "sap2000" ? [] : [["Pier and Spandrel Forces...", "vals:pier", "", !has(/pierforces|spandrelforces/)]]), only(["etabs", "sap2000"], ["Link Forces and Deformations...", "vals:link", "", !has(/link/)]), ["Spring Forces and Soil Pressures...", "vals:spring", "", !has(/spring|soilpressure/)],
           only(["etabs", "sap2000"], ["Hinge Results...", "vals:hinge", "", !has(/hinge/)]), ["Section Cut Forces...", "vals:cut", "", !has(/sectioncut/)], only(["etabs", "sap2000", "safe"], ["Tendon and Cable Results...", "vals:tendon", "", !has(/tendon|cable/)])]],
         ["Joint Displacement Contours...", "dlg:contour", "", !disp.size], ["Table Values on Model...", "vals:", "", !P || !valueTables().length], ["Design Ratios", "r:ratios", "", !ratio.size], 0,
-        only(["etabs"], ["Story Response Plots...", "dlg:storyPlot", "", !P || !storyTables().length]), ["Plot Functions...", "xy:history", "", !plots], only(["etabs", "sap2000"], ["Static Pushover Curve...", "xy:pushover", "", !has(/pushover|capacitycurve/)]),
-        only(["etabs", "sap2000"], ["Response Spectrum Curves...", "xy:spectrum", "", !has(/responsespectrum/)]), only(["etabs", "sap2000"], ["Modal Results Plot...", "xy:modal", "", !has(/^modal/)]), 0,
+        only(["etabs"], ["Story Response Plots...", "dlg:storyPlot", "", !P || !storyTables().length]), ["Plot Functions...", "xy:history", "", !plots], only(["etabs", "sap2000"], ["Static Pushover Curve...", "rw:push", "", !has(/pushoverresults|pushovercurve/)]),
+        only(["etabs", "sap2000"], ["Response Spectrum Curves...", "rw:spectra", "", !rwHas("acc")]), only(["etabs", "sap2000"], ["Modal Results Plot...", "xy:modal", "", !has(/^modal/)]), 0,
         ["Tables...", "tables", "Ctrl+T"], ["Results Coverage...", "dlg:coverage", "", !P]];
     })(),
     Design: [...(window.cpmLive ? [["Start Design/Check...", "eng:design", "Shift+F5"], 0] : []), ...(design.length ? [...design.map(f => [f.name, [["Display Design Info...", "des:" + f.key], ...designShows(f).map(s => [designOutputName(f, s), "dshow:" + f.key + ":" + s.id])]]), 0, ["All Design Ratios", "r:ratios", "", !ratio.size], ["Display Design Results...", "des:"], ["Summary of Design Results...", "dlg:designSummary"]]
@@ -5290,7 +5294,8 @@ function etrDrawShellValues(p, g, to, T) {
 let etrEnergy = null;
 function etrEnergyDialog() {
   if (program === "sap2000") return sapShowVirtualWork();
-  const cs = [...new Set([...forces.keys(), ...disp.keys()].map(c => casePart(c).base))].filter(c => !(P.model.combinations || []).map(String).includes(c));
+  const vw = rwTables(rwRe.vw).flatMap(t => ["CaseForce", "CaseDisp"].map(n => col(t.fields, n)).filter(i => i >= 0).flatMap(i => t.rows.map(r => String(r[i])))); // a table file brings the pairs the program worked out
+  const cs = [...new Set([...vw, ...[...forces.keys(), ...disp.keys()].map(c => casePart(c).base)])].filter(c => !(P.model.combinations || []).map(String).includes(c));
   if (!cs.length) return;
   const E = etrEnergy || {fc: cs[0], dc: cs[0], values: true}, stepsOf = c => [...new Set([...forces.keys(), ...disp.keys()].filter(k => casePart(k).base === c && casePart(k).by))];
   const stepBox = (id, c) => { const st = stepsOf(c); return st.length ? `<select id="${id}">${opts(st.map(k => [k, casePart(k).n]), st[0])}</select>` : `<input id="${id}" readonly value="Not Applicable" class="off">`; };
@@ -5449,6 +5454,617 @@ function etrStoryResponse() {
   grid(); plot();
   return d;
 }
+// ---- Results windows (Ahmed 2026-12-31: everything of Yousef's results but his solver): pushover targets, spectra of
+// joints, combined story response, hinges, energy, floor vibration, ratios and cracks on the model, from the run's own
+// tables or from a table file the program saved. The analysis values are always the program's; what is worked out here is
+// what a code's text asks for from them, each with its clause. rwn* are the numbers alone (tests run them with node). ----
+// A curve [[x, y], ...] with rising x: its value at x, and the area under it up to x.
+function rwnAt(c, x) {
+  if (!c.length) return NaN; if (x <= c[0][0]) return c[0][1];
+  for (let i = 1; i < c.length; i++) if (x <= c[i][0]) { const [a, p] = c[i - 1], [b, q] = c[i]; return b > a ? p + (q - p) * (x - a) / (b - a) : q; }
+  return c[c.length - 1][1];
+}
+function rwnArea(c, x) {
+  let s = 0; for (let i = 1; i < c.length && c[i - 1][0] < x; i++) { const b = Math.min(x, c[i][0]); s += (b - c[i - 1][0]) * (c[i - 1][1] + rwnAt(c, b)) / 2; } return s;
+}
+// Where the curve first reaches y.
+function rwnFirst(c, y) {
+  for (let i = 1; i < c.length; i++) if (c[i][1] >= y && c[i - 1][1] <= y) { const [a, p] = c[i - 1], [b, q] = c[i]; return q > p ? a + (b - a) * (y - p) / (q - p) : b; }
+  return NaN;
+}
+// The capacity curve from the origin, moving forward only: a step of a hinge's unloading that goes back is left out.
+function rwnCurve(pts) { const out = [[0, 0]]; for (const [d, v] of pts) if (d > out[out.length - 1][0] + 1e-12) out.push([d, v]); return out; }
+// ASCE 41-13 7.4.3.2.4: Ke through 0.6 Vy, the second line to the curve at dt, equal areas, Vy not over the largest shear up to dt.
+function rwnIdeal(c, dt) {
+  const vt = rwnAt(c, dt), area = rwnArea(c, dt), top = Math.max(vt, ...c.filter(p => p[0] <= dt).map(p => p[1])), ki = c[1][1] / c[1][0];
+  const of = vy => { const ke = 0.6 * vy / rwnFirst(c, 0.6 * vy), dy = vy / ke; return {ke, dy, a: dy >= dt ? ke * dt * dt / 2 : vy * dy / 2 + (vy + vt) * (dt - dy) / 2}; };
+  let a = top * 1e-6, b = top; if (of(b).a > area) for (let i = 0; i < 80; i++) { const m = (a + b) / 2; if (of(m).a > area) b = m; else a = m; } else a = b;
+  const vy = (a + b) / 2, {ke, dy} = of(vy), elastic = dy >= dt * (1 - 1e-9);
+  return {ki, ke, vy, dy: Math.min(dy, dt), alpha: elastic ? 1 : (vt - vy) / (dt - dy) / ke, dt, vt};
+}
+// The first displacement whose target is not past it: between two steps by a straight line.
+function rwnMeet(rows, need, at) {
+  let pd = 0, pg = null;
+  for (const r of rows) { const g = need(r) - at(r); if (!isFinite(g)) continue; if (g <= 0) return pg === null ? need(r) : pd + (at(r) - pd) * pg / (pg - g); pd = at(r); pg = g; }
+  return null;
+}
+// The coefficient method, ASCE 41-13 7.4.3.3.2 (Eq. 7-28 to 7-31) and FEMA 440 5.2, 5.3: o = {w weight, c0, cm, ti, sa(T) in g, a site
+// factor 130, 90 or 60, g}. FEMA 440 takes no Cm and C2 up to 0.7 s, as ASCE 41-13 does; its site factors are 130 (B), 90 (C), 60 (D).
+// ETABS 23.2's own numbers (RS1P, 2026-12-31) also show: a target before the first yield keeps the curve's yield point, and C1 and C2 are not held at 1 there.
+const rwnSite = {"41": {A: 130, B: 130, C: 90, D: 60, E: 60, F: 60}, "440": {A: 130, B: 130, C: 90, D: 60, E: 60}};
+// The first point after which the curve is clearly softer than at its start.
+function rwnYield(c) { const k = c[1][1] / c[1][0]; for (let i = 1; i + 1 < c.length; i++) if ((c[i + 1][1] - c[i][1]) / (c[i + 1][0] - c[i][0]) < 0.98 * k) return i; return c.length - 1; }
+function rwnCoefficient(c, o) {
+  const yi = rwnYield(c), [yd, yv] = c[yi], c0 = o.c0;
+  const at = d => {
+    const v = rwnAt(c, d), i = d <= yd ? {ki: c[1][1] / c[1][0], ke: yv / yd, vy: yv, dy: yd, alpha: 1, dt: d, vt: yv / yd * d} : rwnIdeal(c, d), te = o.ti * Math.sqrt(i.ki / i.ke), sa = o.sa(te), r = sa / (i.vy / o.w) * (o.cm || 1), low = o.program ? r : Math.max(r, 1), t = o.program ? te : Math.max(te, 0.2);
+    const c1 = te > 1 ? 1 : 1 + (low - 1) / (o.a * t * t), c2 = te > 0.7 ? 1 : 1 + Math.pow((low - 1) / t, 2) / 800, C0 = typeof c0 === "function" ? c0(d) : c0;
+    return {d, v, c0: C0, c1, c2, sa, te, ti: o.ti, vy: i.vy, dy: i.dy, ki: i.ki, ke: i.ke, alpha: i.alpha, r, w: o.w, cm: o.cm || 1, t: C0 * c1 * c2 * sa * o.g * te * te / (4 * Math.PI * Math.PI), ideal: i};
+  };
+  const rows = c.slice(1).map(p => at(p[0])); let d = rwnMeet(rows, r => r.t, r => r.d);
+  if (d !== null) { let a = 0, b = d; for (const r of rows) if (r.t > r.d) a = r.d; else { b = r.d; break; } for (let i = 0; i < 60; i++) { const m = (a + b) / 2; if (at(m).t > m) a = m; else b = m; } d = (a + b) / 2; }
+  const end = d === null ? null : at(d);
+  return {rows, d, v: end && end.v, at: end, ideal: end && end.ideal};
+}
+// Equivalent linearization, FEMA 440 6.2.1 to 6.2.3 and 6.3: Eq. 6-3 to 6-5 (damping), 6-6 to 6-8 (period), 6-10 to 6-12 (M), 6-16 (B).
+// The twelve numbers are the ones of the general equations; the programs' form takes the user's own.
+const rwnEl = {A: 4.9, B: -1.1, C: 14, D: 0.32, E: 19, F: 0.64, G: 0.2, H: -0.038, I: 0.28, J: 0.13, K: 0.89, L: 0.05};
+const rwnB = b => 4 / (5.6 - Math.log(Math.max(b, 0.01)));
+function rwnEffective(mu, alpha, t0, b0, k) {
+  k = k || rwnEl; const m = Math.max(0, mu - 1);
+  const f = m < 3 ? k.G * m * m + k.H * m * m * m : m <= 5.5 ? k.I + k.J * m : k.K * (Math.sqrt(m / (1 + k.L * (m - 1))) - 1), teff = t0 * (1 + f), x = k.F * m;
+  const beff = b0 + (m < 3 ? k.A * m * m + k.B * m * m * m : m <= 5.5 ? k.C + k.D * m : k.E * (x - 1) / (x * x) * Math.pow(teff / t0, 2));
+  const tsec = t0 * Math.sqrt(Math.max(1, mu) / (1 + alpha * m)); return {teff, beff, tsec, m: Math.pow(teff / tsec, 2)};
+}
+// c is the capacity in spectral coordinates [[Sd, Sa in g]], o = {sa(T) in g at 5%, b0 % damping, g, k}.
+function rwnLinearize(c, o) {
+  const ki = c[1][1] / c[1][0], rows = c.slice(1).map(([d, a]) => {
+    let ay = (2 * rwnArea(c, d) - a * d) / (d - a / ki), dy = ay / ki, mu = 1, alpha = 1;
+    if (!isFinite(ay) || dy >= d * (1 - 1e-9) || ay <= 0) { ay = a; dy = d; } else { mu = d / dy; alpha = (a - ay) / (d - dy) / ki; }
+    const t0 = 2 * Math.PI * Math.sqrt(1 / (ki * o.g)), e = rwnEffective(mu, alpha, t0, o.b0, o.k), sa = o.sa(e.teff) / rwnB(e.beff);
+    return {d, a, sd: sa * o.g * Math.pow(e.teff / (2 * Math.PI), 2), sa: sa * e.m, teff: e.teff, tsec: e.tsec, beff: e.beff, mu, alpha, m: e.m};
+  });
+  const d = rwnMeet(rows, r => r.sd, r => r.d), at = k => rwnAt(rows.map(r => [r.d, r[k]]), d);
+  return {rows, d, a: d === null ? null : rwnAt(c, d), ...(d === null ? {} : {teff: at("teff"), tsec: at("tsec"), beff: at("beff"), mu: at("mu"), m: at("m")})};
+}
+// The N2 method: EN 1998-1:2004 Annex B, and NTC 2008 with its Circolare 617/2009 C7.3.4.1. c is the curve of the building
+// (shear, displacement), o = {t the period when it is not the bilinear line's own: ETABS 23.2 takes the first step's for NTC 2008; m equivalent mass, gamma, se(T) in length/s2, tc, italian, iterate}.
+function rwnN2(c0, o) {
+  const c = c0.map(([d, v]) => [d / o.gamma, v / o.gamma]);
+  const demand = (t, fy) => { const se = o.se(t), det = se * Math.pow(t / (2 * Math.PI), 2), q = se * o.m / fy; let dt = det;
+    if (t < o.tc && q > 1) dt = Math.max(det, det / q * (1 + (q - 1) * o.tc / t)); if (!o.italian) dt = Math.min(dt, 3 * det); return {se, det, q, dt}; };
+  let fy, dy, dm;
+  if (o.italian) {
+    // The elastic line through 0.6 Fbu*, equal areas up to the displacement where the strength has dropped by 15% at most.
+    const top = Math.max(...c.map(p => p[1])), at = c.findIndex(p => p[1] === top); dm = c[c.length - 1][0];
+    for (let i = at + 1; i < c.length; i++) if (c[i][1] < 0.85 * top) { const [a, p] = c[i - 1], [b, q] = c[i]; dm = a + (b - a) * (p - 0.85 * top) / (p - q); break; }
+    const k = 0.6 * top / rwnFirst(c, 0.6 * top), e = rwnArea(c, dm); fy = k * dm - Math.sqrt(Math.max(0, k * k * dm * dm - 2 * k * e)); dy = fy / k;
+  } else {
+    // B.3: Fy* the strength at the plastic mechanism, taken at the largest shear; dy* = 2 (dm* - Em*/Fy*). B.5 allows the iteration.
+    const top = Math.max(...c.map(p => p[1])); dm = c.find(p => p[1] === top)[0];
+    const set = () => { fy = rwnAt(c, dm); dy = 2 * (dm - rwnArea(c, dm) / fy); }; set();
+    if (o.iterate) for (let i = 0; i < 50; i++) { const t = demand(2 * Math.PI * Math.sqrt(o.m * dy / fy), fy).dt; if (Math.abs(t - dm) < 1e-9 * dm || t > c[c.length - 1][0]) break; dm = t; set(); }
+  }
+  const t = o.t || 2 * Math.PI * Math.sqrt(o.m * dy / fy), r = demand(t, fy), d = r.dt * o.gamma;
+  return {fy, dy, dm, t, ...r, d, v: d <= c0[c0.length - 1][0] ? rwnAt(c0, d) : null, star: c};
+}
+// The spectrum of an acceleration history (straight between its points): the exact step of a one-degree system, as Nigam and
+// Jennings give it. SD, SV the largest relative displacement and velocity, SA the largest absolute acceleration.
+function rwnSpectrum(acc, dt, periods, z) {
+  return periods.map(T => {
+    if (!(T > 0)) return {T, sd: 0, sv: 0, psv: 0, sa: Math.max(...acc.map(Math.abs)), psa: Math.max(...acc.map(Math.abs))};
+    const n = Math.max(1, Math.ceil(dt / (T / 20))), h = dt / n, w = 2 * Math.PI / T, wd = w * Math.sqrt(1 - z * z), e = Math.exp(-z * w * h), S = Math.sin(wd * h), C = Math.cos(wd * h), w2 = w * w;
+    let u = 0, v = 0, sd = 0, sv = 0, sa = Math.abs(acc[0] || 0);
+    for (let i = 0; i + 1 < acc.length; i++) for (let k = 0; k < n; k++) {
+      const p0 = -(acc[i] + (acc[i + 1] - acc[i]) * k / n), p1 = -(acc[i] + (acc[i + 1] - acc[i]) * (k + 1) / n), s = (p1 - p0) / h;
+      // u = A cos + B sin decaying, on the straight particular part p/w2 - 2 z s/w3.
+      const q0 = p0 / w2 - 2 * z * s / (w2 * w), A = u - q0, B = (v + z * w * A - s / w2) / wd;
+      u = e * (A * C + B * S) + q0 + s * h / w2; v = e * ((B * wd - z * w * A) * C - (A * wd + z * w * B) * S) + s / w2;
+      sd = Math.max(sd, Math.abs(u)); sv = Math.max(sv, Math.abs(v)); sa = Math.max(sa, Math.abs(2 * z * w * v + w2 * u));
+    }
+    return {T, sd, sv, psv: w * sd, sa, psa: w2 * sd};
+  });
+}
+// The hinges of a step counted by state and by status, as the program's own pushover table counts them (AtoB ... BeyondCP).
+const rwnStates = ["AtoB", "BtoC", "CtoD", "DtoE", "BeyondE"], rwnStatus = ["AtoIO", "IOtoLS", "LStoCP", "BeyondCP"];
+function rwnHinge(said) {
+  const s = String(said || "").toUpperCase().replace(/[^A-Z>]/g, ""); if (!s) return null;
+  if (/^(>|BEYOND)E$/.test(s)) return "BeyondE"; if (/^(>|BEYOND)CP$/.test(s)) return "BeyondCP";
+  const m = /^(?:(A|B|C|D)TO(B|C|D|E)|(A|IO|LS)TO(IO|LS|CP))$/.exec(s); return m ? (m[1] ? m[1] + "to" + m[2] : m[3] + "to" + m[4]) : null;
+}
+function rwnCount(list) {
+  const out = Object.fromEntries([...rwnStates, ...rwnStatus].map(k => [k, 0])); out.TotalHinges = list.length;
+  for (const [state, status] of list) { const a = rwnHinge(state), b = rwnHinge(status); if (a in out) out[a]++; if (b in out) out[b]++; } return out;
+}
+// The tables of a file the program saved (File > Export or Show Tables): its text, XML, or the sheets of its Excel workbook as rows.
+function rwnText(text) {
+  const out = []; let t = null, line = "";
+  const row = l => { const m = {}; for (const x of l.matchAll(/([^\s=][^=]*?)=(?:"((?:[^"]|"")*)"|(\S*))/g)) m[x[1].trim()] = x[2] !== undefined ? x[2].replace(/""/g, "\"") : x[3]; return m; };
+  for (const l0 of text.split(/\r?\n/)) {
+    const h = /^\s*TABLE:\s*"?([^"]*)"?\s*$/i.exec(l0); if (h) { out.push(t = {name: h[1].trim(), fields: [], rows: [], units: []}); line = ""; continue; }
+    if (/^\s*END TABLE DATA/i.test(l0)) { t = null; continue; } if (!t || !l0.trim()) continue;
+    if (/\s_\s*$/.test(l0)) { line += l0.replace(/_\s*$/, " "); continue; }
+    const m = row(line + l0); line = ""; for (const k of Object.keys(m)) if (!t.fields.includes(k)) t.fields.push(k); t.rows.push(m);
+  }
+  return out.map(x => ({...x, rows: x.rows.map(m => x.fields.map(f => m[f] ?? ""))}));
+}
+function rwnSheet(rows) {
+  const out = []; let t = null, n = 0;
+  for (const r of rows) {
+    const first = String(r.find(c => String(c ?? "").trim() !== "") ?? "").trim(), h = /^TABLE:\s*"?(.*?)"?$/i.exec(first);
+    if (h) { out.push(t = {name: h[1], fields: [], units: [], rows: []}); n = 0; continue; } if (!t || !first) continue; n++;
+    if (n === 1) { t.fields = r.map(c => String(c ?? "").trim()); while (t.fields.length && !t.fields[t.fields.length - 1]) t.fields.pop(); continue; }
+    const v = t.fields.map((f, i) => String(r[i] ?? "").trim());
+    // The third row is the units: words only. A first row of data has a number, or is as full as the headings.
+    if (n === 2 && !v.some(x => x !== "" && !isNaN(+x)) && (v.some(x => rwnUnit(x)) || v.some(x => /^(text|unitless|yes\/no)$/i.test(x)) || v.every(x => !x))) { t.units = v; continue; }
+    t.rows.push(v);
+  }
+  return out;
+}
+// A unit such as kN-m/m or lb/ft² as [force power, length power, its size in kN and m], or null for a word that is none.
+const rwnForce = {kn: 1, n: 0.001, kip: 4.4482216152605, k: 4.4482216152605, lb: 0.0044482216152605, kgf: 0.00980665, tonf: 9.80665, ton: 9.80665}, rwnLen = {m: 1, mm: 0.001, cm: 0.01, in: 0.0254, ft: 0.3048};
+function rwnUnit(said) {
+  const s = String(said || "").toLowerCase().replace(/²/g, "2").replace(/³/g, "3").replace(/⁴/g, "4").replace(/\^/g, "").trim(); if (!s) return null;
+  if (/^(m|n)?pa$|^(p|k)s[if]$/.test(s)) return {mpa: [1, -2, 1000], pa: [1, -2, 0.001], psi: [1, -2, rwnForce.lb / rwnLen.in ** 2], ksi: [1, -2, rwnForce.kip / rwnLen.in ** 2], psf: [1, -2, rwnForce.lb / rwnLen.ft ** 2], ksf: [1, -2, rwnForce.kip / rwnLen.ft ** 2]}[s] || null;
+  let f = 0, l = 0, k = 1, any = false; const parts = s.split("/");
+  for (let i = 0; i < parts.length; i++) for (const w of parts[i].split(/[-·* ]/).filter(Boolean)) {
+    const m = /^([a-z]+)(\d?)$/.exec(w); if (!m) return null; const e = (i ? -1 : 1) * (+m[2] || 1);
+    if (m[1] in rwnForce) { f += e; k *= rwnForce[m[1]] ** e; } else if (m[1] in rwnLen) { l += e; k *= rwnLen[m[1]] ** e; } else if (!/^(sec|s|rad|1|deg|cyc)$/.test(m[1])) return null; else continue; any = true;
+  }
+  return any ? [f, l, k] : null;
+}
+// The table with its numbers in the model's units, by the unit each column of the file names.
+function rwnInUnits(t, to) {
+  const kf = rwnForce[String(to.force).toLowerCase()], kl = rwnLen[String(to.length).toLowerCase()]; if (!kf || !kl || !(t.units || []).length) return t;
+  const k = t.fields.map((f, i) => { const u = rwnUnit(t.units[i]); return u ? u[2] / (kf ** u[0] * kl ** u[1]) : 1; }); if (k.every(x => Math.abs(x - 1) < 1e-12)) return t;
+  return {...t, rows: t.rows.map(r => r.map((v, i) => k[i] === 1 || v === "" || isNaN(+v) ? v : String(+(v * k[i]).toPrecision(12))))};
+}
+// Values along a line in plan (Strip Deflections): where the line crosses an edge of the mesh the value lies on the straight line between the edge's two joints, as inside the program's own elements.
+function rwnAlong(line, edges) {
+  const out = []; let run = 0;
+  for (let i = 1; i < line.length; i++) { const [a, b] = [line[i - 1], line[i]], L0 = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!L0) continue; const dx = (b[0] - a[0]) / L0, dy = (b[1] - a[1]) / L0, eps = L0 * 1e-7;
+    for (const [p, q0, u, v] of edges) { const s = r => (r[0] - a[0]) * dx + (r[1] - a[1]) * dy, n = r => -(r[0] - a[0]) * dy + (r[1] - a[1]) * dx, n1 = n(p), n2 = n(q0); if (Math.abs(n1) <= eps && Math.abs(n2) <= eps) { for (const [r, w] of [[p, u], [q0, v]]) if (s(r) >= -eps && s(r) <= L0 + eps) out.push([run + s(r), w]); continue; }
+      if (n1 * n2 > 0 && Math.min(Math.abs(n1), Math.abs(n2)) > eps) continue; const t = n1 / (n1 - n2); if (t < -1e-6 || t > 1 + 1e-6) continue; const x = s(p) + (s(q0) - s(p)) * t; if (x >= -eps && x <= L0 + eps) out.push([run + x, u + (v - u) * t]); }
+    run += L0; }
+  out.sort((x, y) => x[0] - y[0]); return out.filter((x, i) => !i || x[0] - out[i - 1][0] > run * 1e-6);
+}
+// ASCE 41-13 2.4.1.7.1, the general horizontal response spectrum at 5% damping, in g (B1 of 2.4.1.7.1 is 1 there).
+function rwn41(T, sxs, sx1, tl) {
+  const ts = sx1 / sxs, t0 = 0.2 * ts; return T < t0 ? sxs * (3 * T / ts + 0.4) : T <= ts ? sxs : T <= tl ? sx1 / T : sx1 * tl / (T * T);
+}
+// ASCE 7-10 11.4.5, the shape of the general spectrum.
+function rwn7(T, a, b, tl) { const ts = b / a, t0 = 0.2 * ts; return T < t0 ? a * (0.4 + 0.6 * T / t0) : T <= ts ? a : T <= tl ? b / T : b * tl / (T * T); }
+// EN 1998-1:2004 3.2.2.2 (3.2) to (3.5) with F0 = 2.5, and NTC 2008 (3.2.4): the elastic spectrum at 5%; ags = ag S in g.
+function rwnEc(T, ags, f0, tb, tc, td) {
+  return T < tb ? ags * (1 + T / tb * (f0 - 1)) : T <= tc ? ags * f0 : T <= td ? ags * f0 * tc / T : ags * f0 * tc * td / (T * T);
+}
+// The horizontal design spectrum of EN 1998-1:2004 3.2.2.5 (3.13) to (3.16) and of NTC 2008 3.2.3.5 (the elastic one with 1/q for eta), in g.
+function rwnDesign(T, ag, s, f0, q, tb, tc, td, floor, italian) {
+  const a = ag * s, top = a * f0 / q; if (T < tb) return italian ? top * (T / tb + q / f0 * (1 - T / tb)) : a * (2 / 3 + T / tb * (f0 / q - 2 / 3));
+  return T <= tc ? top : Math.max(T <= td ? top * tc / T : top * tc * td / (T * T), floor * ag);
+}
+// The displaced shape's participation at one step, as ETABS 23.2 takes it: every mass with the length of its movement in plan (RS1P, 2026-12-31:
+// 1.23949 and 671.34 kN at the first step). list = [[mass, ux, uy]], top the monitored displacement.
+function rwnShape(list, top) { let a = 0, b = 0, all = 0; for (const [m, x, y] of list) { const u = x * x + y * y; a += m * Math.sqrt(u); b += m * u; all += m; } return b > 0 ? {pf: a * Math.abs(top) / b, part: a * a / b, star: a / Math.abs(top), mass: all} : null; }
+// The movement of a mass inside the mesh that has no row of its own: from the four nearest joints of its level, the near ones counting more.
+function rwnNear(pts, x, y) {
+  const l = pts.map(p => [(p[0] - x) ** 2 + (p[1] - y) ** 2, p[2]]).sort((a, b) => a[0] - b[0]).slice(0, 4); if (!(l[0][0] > 0)) return l[0][1];
+  let a = 0, b = 0; for (const [d, u] of l) { a += u / d; b += 1 / d; } return a / b;
+}
+// The values at a displacement between two steps, each on its straight line.
+function rwnRowAt(rows, d) { const out = {}; for (const k of Object.keys(rows[0])) out[k] = rwnAt(rows.map(r => [r.d, r[k]]), d); return out; }
+// ---- the results windows' numbers end here ----
+// A table of the results by its name; the one read step by step is taken first.
+const rwTables = re => Object.values((P && P.tables) || {}).filter(t => t.rows && t.rows.length && re.test(norm(t.name).replace(/stepbystep$/, "")));
+const rwTable = re => { const l = rwTables(re); return l.find(t => /stepbystep$/.test(norm(t.name))) || l[0]; };
+const rwRe = {soil: /^(soilpressures|elementsoilpressureareashells)$/, dia: /^diaphragmforces$/, hinge: /^(hingestates|framehingestates|fiberhingestates|framefiberhingestates01overallhinge)$/, energy: /^totalenergycomponents$/,
+  vib: /^floorvibrationwalkingexcitations$/, perf: /^performancecheckdcratios/, acc: /^jointaccelerationsabsolute$/, push: /^pushoverresults/, vw: /energyvirtualwork$|^elementvirtualwork$/,
+  crack: /^(shellelementcrackedsectionmodifiers|frameelementcrackedsectionmodifiers|concreteserviceabilitydesignsummary.*|slabcrackwidths?|concreteshellsummary.*)$/};
+const rwHas = k => rwTables(rwRe[k]).length > 0;
+const rwCases = t => { const c = t ? caseCol(t.fields) : -1; return c < 0 ? [] : [...new Set(t.rows.map(r => String(r[c])))]; };
+// A step row's number: the time where the program gives the time, else the step.
+function rwStepOf(t) {
+  const st = stepCol(t.fields), sn = stepNumCol(t.fields), sl = col(t.fields, "StepLabel", "Step Label");
+  return r => { const l = sl >= 0 ? /(-?[\d.]+(?:e[-+]?\d+)?)\s*(?:s|sec)?\s*$/i.exec(String(r[sl])) : null; if (l && /time/i.test(String(r[sl]))) return +l[1]; if (sn >= 0 && isNum(r[sn])) return +r[sn]; return st >= 0 && /max|min/i.test(r[st]) ? NaN : 0; };
+}
+// ---- one window for every plot: ETABS's own plot window, its property grid beside the picture (Story Response, pictured). ----
+const rwInks = ["#0000ff", "#ff0000", "#00a000", "#ff00ff", "#00a0a0", "#c08000", "#7030a0", "#606060", "#e06000", "#0070c0"], rwKept = {};
+function rwWindow(title, start, rows, data, help) {
+  const S = rwKept[title] = Object.assign(start(), rwKept[title] && rwKept[title].of === P ? rwKept[title] : {}, {of: P});
+  const d = dialog(title, `<div class="etrSR"><div class="etrTB"><button data-tb="save" title="Save">&#128190;</button><button data-tb="print" title="Print">&#128438;</button><button data-tb="image" title="Copy image">&#128444;</button><button data-tb="table" title="Show table">&#9638;</button><span></span><button data-tb="grid" title="Show or hide the properties">&#9776;</button></div>
+    <div class="etrSRb"><div class="etrPG" style="width:250px"><div style="max-height:470px;overflow:auto"><table class="rwG"></table></div><div class="etrHelp">${help || ""}</div></div>
+    <div class="etrPlot"><canvas class="rwC" width="620" height="480"></canvas><div class="kv rwM" style="white-space:pre-line"></div></div></div></div>`, [], {width: 920, float: true});
+  let now = null;
+  const cell = ([k, label, v, list, off]) => list === "head" ? `<tr class="h"><td colspan="2">&#8964; ${esc(label)}</td></tr>` : `<tr${off ? ' class="off"' : ""}><td>${esc(label)}</td><td>${list === "said" ? esc(String(v)) : list === "tick" ? `<input type="checkbox" data-k="${k}" style="width:auto" ${v ? "checked" : ""}>` : list && list.many ? `<select multiple size="${Math.min(6, Math.max(2, list.many.length))}" data-k="${k}">${list.many.map(x => { const [i, w] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(i)}" ${v.includes(i) ? "selected" : ""}>${esc(w)}</option>`; }).join("")}</select>`
+    : list ? `<select data-k="${k}" ${off ? "disabled" : ""}>${opts(list, v)}</select>` : `<input data-k="${k}" value="${esc(v ?? "")}" ${off ? "disabled" : ""}>`}</td></tr>`;
+  const grid = () => { const at = q(d, ".etrPG div").scrollTop; q(d, ".rwG").innerHTML = rows(S).map(r => r[1] === "" ? "" : cell(r)).join(""); q(d, ".etrPG div").scrollTop = at;
+    q(d, ".rwG").querySelectorAll("[data-k]").forEach(x => x.onchange = () => { S[x.dataset.k] = x.multiple ? [...x.selectedOptions].map(o => o.value) : x.type === "checkbox" ? x.checked : x.value; grid(); plot(); }); };
+  const plot = () => { try { now = data(S) || {title, series: []}; } catch (e) { now = {title, series: [], foot: "This could not be drawn: " + e.message}; } q(d, ".rwM").textContent = rwDraw(q(d, ".rwC"), now); };
+  d.querySelectorAll("[data-tb]").forEach(b => b.onclick = () => {
+    const k = b.dataset.tb, c = q(d, ".rwC");
+    if (k === "grid") { const pg = q(d, ".etrPG"); pg.style.display = pg.style.display === "none" ? "" : "none"; }
+    else if (k === "save") { const a = document.createElement("a"); a.href = c.toDataURL("image/png"); a.download = title + ".png"; a.click(); }
+    else if (k === "image") c.toBlob(x => { if (x && navigator.clipboard && window.ClipboardItem) navigator.clipboard.write([new ClipboardItem({"image/png": x})]).catch(() => {}); });
+    else if (k === "print") { const w0 = window.open(""); if (w0) { w0.document.write(`<img src="${c.toDataURL("image/png")}">`); w0.print(); } }
+    else if (k === "table" && now) rwShowTable(now);
+  });
+  grid(); plot(); return d;
+}
+const rwSay = v => typeof v === "number" ? (isFinite(v) ? String(+v.toPrecision(6)) : "") : v ?? "";
+function rwShowTable(p) {
+  const T = p.table || {heads: [p.xl || "X", ...p.series.map(s => s.name)], rows: (() => { const xs = [...new Set(p.series.flatMap(s => s.pts.map(a => a[0])))].sort((a, b) => a - b), by = p.series.map(s => new Map(s.pts)); return xs.map(x => [x, ...by.map(m => m.get(x) ?? "")]); })()};
+  const text = () => [T.heads, ...T.rows.map(r => r.map(rwSay))].map(r => r.join("\t")).join("\r\n");
+  return dialog(p.title + " - Table", `<div class="scroll" style="max-height:60vh"><table class="list"><tr>${T.heads.map(h => `<th>${esc(h)}</th>`).join("")}</tr>${T.rows.slice(0, 3000).map(r => `<tr>${r.map(v => `<td class="r">${esc(String(rwSay(v)))}</td>`).join("")}</tr>`).join("")}</table></div>${T.rows.length > 3000 ? `<p class="kv">The first 3000 of ${T.rows.length} rows; Copy takes all.</p>` : ""}`,
+    [["Copy", () => { if (navigator.clipboard) navigator.clipboard.writeText(text()).catch(() => {}); return false; }], ["Close"]], {width: 860, float: true});
+}
+// Draws a plot; what it returns is written under the picture. levels = the stories, for the plots that go up the building.
+function rwDraw(c, p) {
+  const g = c.getContext("2d"), w = c.width, h = c.height, all = p.series.flatMap(s => s.pts).concat((p.marks || []).map(m => [m.x, m.y])).filter(a => isFinite(a[0]) && isFinite(a[1]));
+  g.setLineDash([]); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.fillStyle = "#000"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = "italic bold 14px Segoe UI, sans-serif"; g.fillText(p.title || "", w / 2, 14);
+  if (!all.length) { g.font = "12px Segoe UI, sans-serif"; (p.none || "Nothing to plot for this choice.").match(/.{1,95}(\s|$)/g).forEach((l, i) => g.fillText(l, w / 2, h / 2 + i * 16)); return p.foot || ""; }
+  const L = 74, R = 24, T = 30 + 14 * Math.ceil(p.series.length / 3), B = 46, big = [Math.max(...all.map(a => Math.abs(a[0]))), Math.max(...all.map(a => Math.abs(a[1])))];
+  const span = (k, zero, n) => { let a = Math.min(...all.map(q => q[k])), b = Math.max(...all.map(q => q[k])); if (zero) { a = Math.min(0, a); b = Math.max(0, b); } if (!(b > a)) { a -= big[k] * 0.1 || 1; b += big[k] * 0.1 || 1; } const t = niceTicks(a, b, n), st = t[1] - t[0]; while (t[t.length - 1] < b - st * 1e-9) t.push(+(t[t.length - 1] + st).toPrecision(12)); return t; };
+  const xt = span(0, true, 8), yt = p.levels ? null : span(1, true, 7), x0 = xt[0], x1 = xt[xt.length - 1], y0 = yt ? yt[0] : Math.min(...p.levels.map(s => s.elevation), ...all.map(a => a[1])), y1 = yt ? yt[yt.length - 1] : Math.max(...p.levels.map(s => s.elevation), ...all.map(a => a[1]));
+  const X = v => L + (w - L - R) * (v - x0) / (x1 - x0), Y = v => h - B - (h - B - T) * (v - y0) / ((y1 - y0) || 1), scale = t => { const e = Math.max(...t.map(Math.abs)), n = e ? Math.floor(Math.log10(e)) : 0; return Math.abs(n) >= 4 ? n : 0; };
+  const line = (a, b, x, y) => { g.beginPath(); g.moveTo(a, b); g.lineTo(x, y); g.stroke(); }, sx = scale(xt), sy = yt ? scale(yt) : 0, dec = t => { const s = Math.abs(t[1] - t[0]); return s >= 1 ? 0 : Math.min(6, Math.ceil(-Math.log10(s) - 1e-9) + (/[1-9][1-9]/.test(s.toPrecision(2).replace(".", "")) ? 1 : 0)); };
+  g.lineWidth = 1; g.font = "10.5px Segoe UI, sans-serif"; g.strokeStyle = "#dcdcdc"; const xs = xt.map(v => v / 10 ** sx), ys = yt && yt.map(v => v / 10 ** sy);
+  xt.forEach((v, i) => { line(X(v), T, X(v), h - B); g.fillText((xs[i] || 0).toFixed(dec(xs)), X(v), h - B + 10); }); g.textAlign = "right";
+  if (yt) yt.forEach((v, i) => { line(L, Y(v), w - R, Y(v)); g.fillText((ys[i] || 0).toFixed(dec(ys)), L - 5, Y(v)); });
+  else { let last = 1e9; p.levels.slice().sort((a, b) => a.elevation - b.elevation).forEach(s => { line(L, Y(s.elevation), w - R, Y(s.elevation)); if (last - Y(s.elevation) > 11) { g.fillText(s.name, L - 5, Y(s.elevation)); last = Y(s.elevation); } }); }
+  g.textAlign = "left"; if (sx) g.fillText("E" + (sx > 0 ? "+" : "") + sx, w - R - 4, h - B + 22); if (sy) g.fillText("E" + (sy > 0 ? "+" : "") + sy, L - 30, T - 8);
+  g.strokeStyle = "#000"; g.strokeRect(L, T, w - L - R, h - B - T); if (x0 < 0 && x1 > 0) line(X(0), T, X(0), h - B); if (yt && y0 < 0 && y1 > 0) line(L, Y(0), w - R, Y(0));
+  g.font = "bold 12px Segoe UI, sans-serif"; g.textAlign = "center"; g.fillText(p.xl || "", (L + w - R) / 2, h - 12); g.save(); g.translate(12, (T + h - B) / 2); g.rotate(-Math.PI / 2); g.fillText(p.yl || "", 0, 0); g.restore();
+  g.save(); g.beginPath(); g.rect(L - 4, T - 4, w - L - R + 8, h - B - T + 8); g.clip();
+  p.series.forEach((s, n) => { g.strokeStyle = g.fillStyle = s.ink || rwInks[n % rwInks.length]; g.lineWidth = s.wide || 1.6; g.setLineDash(s.dash || []); g.beginPath(); let on = false; for (const [x, y] of s.pts) { if (!isFinite(x) || !isFinite(y)) { on = false; continue; } if (on) g.lineTo(X(x), Y(y)); else g.moveTo(X(x), Y(y)); on = true; } if (!s.loose) g.stroke(); g.setLineDash([]);
+    if (s.loose || s.dots !== false && s.pts.length <= 60) for (const [x, y] of s.pts) { g.beginPath(); g.arc(X(x), Y(y), 2.6, 0, 7); g.fill(); } });
+  for (const m of p.marks || []) { g.strokeStyle = "#000"; g.lineWidth = 1; g.setLineDash([4, 3]); line(X(m.x), Y(m.y), X(m.x), Y(0)); line(X(m.x), Y(m.y), X(0), Y(m.y)); g.setLineDash([]); g.fillStyle = m.ink || "#ffd000"; g.beginPath(); g.arc(X(m.x), Y(m.y), 5.5, 0, 7); g.fill(); g.stroke(); }
+  g.restore(); g.font = "11px Segoe UI, sans-serif"; g.textAlign = "left";
+  p.series.forEach((s, n) => { const x = L + (n % 3) * (w - L - R) / 3, y = 32 + Math.floor(n / 3) * 14; g.strokeStyle = s.ink || rwInks[n % rwInks.length]; g.lineWidth = 2; g.setLineDash(s.dash || []); line(x, y, x + 16, y); g.setLineDash([]); g.fillStyle = "#000"; g.fillText(s.name.length > 30 ? s.name.slice(0, 29) + "…" : s.name, x + 20, y); });
+  if (p.foot !== undefined) return p.foot;
+  const by = p.series.flatMap(s => s.pts.map(a => [a, s.name])), hi = by.reduce((a, b) => b[0][p.levels ? 0 : 1] > a[0][p.levels ? 0 : 1] ? b : a), lo = by.reduce((a, b) => b[0][p.levels ? 0 : 1] < a[0][p.levels ? 0 : 1] ? b : a), said = a => p.levels ? `${rwSay(a[0][0])}, ${(p.levels.find(s => Math.abs(s.elevation - a[0][1]) < 1e-6) || {name: rwSay(a[0][1])}).name}` : `${rwSay(a[0][0])}, ${rwSay(a[0][1])}`;
+  return `Max: (${said(hi)}) ${hi[1]};  Min: (${said(lo)}) ${lo[1]}`;
+}
+// ---- Combined Story Response: the Story Response of several load cases in one plot, each tower by itself. ----
+function rwStory() {
+  const U = etrUnits(), kinds = etrStoryTypes.filter(t => !t[6]), st = stories.map(s => s.name), at = ty => { const t = kinds.find(x => x[0] === ty); return t && Object.values(P.tables).find(x => norm(x.name) === t[2] && x.rows && x.rows.length); };
+  const casesOf = ty => { const t = at(ty); return t ? tableCases(t) : ty === "Max story displ" ? [...disp.keys()] : []; }, towers = t => { const i = t ? col(t.fields, "Tower") : -1; return i < 0 ? [] : [...new Set(t.rows.map(r => String(r[i])))]; };
+  const first = at("Max story displ") ? kinds.find(k => k[0] === "Max story displ") : kinds.find(k => at(k[0])) || kinds[4];
+  return rwWindow("Combined Story Response", () => ({type: first[0], cases: casesOf(first[0]).filter(c => !/mode/i.test(c)).slice(0, 3), dir: "Both", range: "All Stories", top: st[st.length - 1], bottom: st[0], tower: towers(at(first[0]))[0] || "", diaph: ""}), S => {
+    const cs = casesOf(S.type), t = at(S.type), tw = towers(t), dg = t ? col(t.fields, "Diaphragm") : -1, ds = dg < 0 ? [] : [...new Set(t.rows.map(r => String(r[dg])))];
+    S.cases = S.cases.filter(c => cs.includes(c)); if (!S.cases.length) S.cases = cs.filter(c => !/mode/i.test(c)).slice(0, 3); if (tw.length && !tw.includes(S.tower)) S.tower = tw[0]; if (ds.length && !ds.includes(S.diaph)) S.diaph = ds[0]; if (S.range === "All Stories") { S.top = st[st.length - 1]; S.bottom = st[0]; }
+    return [["", "Show", "", "head"], ["type", "Display Type", S.type, kinds.map(k => k[0])], ["cases", "Cases/Combos", S.cases, {many: cs}], ["dir", "Direction", S.dir, ["Both", "Global X", "Global Y"]],
+      ["", "Display For", "", "head"], ["range", "Story Range", S.range, ["All Stories", "User Specified"]], ["top", "Top Story", S.top, st.slice().reverse(), S.range === "All Stories"], ["bottom", "Bottom Story", S.bottom, st.slice().reverse(), S.range === "All Stories"],
+      ["tower", tw.length > 1 ? "Tower" : "", S.tower, tw], ["diaph", ds.length ? "Diaphragm" : "", S.diaph, ds]];
+  }, S => {
+    const series = []; let said = null;
+    for (const c of S.cases) { const r = etrStoryData({...S, case: c}); if (!r) continue; said = r; for (const s of r.series) if (s.pts.length && (S.dir === "Both" || S.dir === s.name)) series.push({name: c + (S.dir === "Both" ? " " + s.name.slice(-1) : ""), ink: rwInks[S.cases.indexOf(c) % rwInks.length], dash: S.dir === "Both" && s.name === "Global Y" ? [6, 3] : [], pts: s.pts.map(q0 => [q0.v, q0.z])}); }
+    const lv = stories.filter(s => s.elevation <= elevationOf(S.top) + tol() && s.elevation >= elevationOf(S.bottom) - tol());
+    return {title: said ? said.title + (S.tower && towers(at(S.type)).length > 1 ? " - " + S.tower : "") : S.type, xl: said ? said.axis : "", yl: "", levels: lv, series, none: "The results have no " + S.type.toLowerCase() + " for these load cases."};
+  }, "<b>Cases/Combos</b><br>Hold Ctrl to pick several.");
+}
+// ---- Response Spectrum Curves: the spectrum of the acceleration a joint has in a time history, for one or more dampings. ----
+const rwSpecKinds = {SD: ["Spectral Displacement", "sd"], SV: ["Spectral Velocity", "sv"], PSV: ["Pseudo Spectral Velocity", "psv"], SA: ["Spectral Acceleration", "sa"], PSA: ["Pseudo Spectral Acceleration", "psa"]};
+function rwSpectra() {
+  const t = rwTable(rwRe.acc); if (!t) return hmNone("The results have no joint accelerations step by step: run a time history load case, then Display > Response Spectrum Curves.");
+  const f = t.fields, c = caseCol(f), u = col(f, "UniqueName", "Unique Name", "Joint"), lb = col(f, "Label"), sy = col(f, "Story"), step = rwStepOf(t), st = stepCol(f), dirs = [["UX", "U1"], ["UY", "U2"], ["UZ", "U3"]].map(n => [n[program === "sap2000" ? 1 : 0], col(f, ...n)]);
+  const steps = c2 => t.rows.filter(r => String(r[c]) === c2 && !(st >= 0 && /max|min/i.test(r[st]))), cases = rwCases(t).filter(x => new Set(steps(x).slice(0, 4000).map(step)).size > 2), names = new Map(t.rows.map(r => [String(r[u]), lb >= 0 && sy >= 0 ? `${r[lb]} ${r[sy]} (${r[u]})` : String(r[u])]));
+  if (!cases.length) return hmNone("The joint accelerations of the results are largest values only: the curves need every step of a time history load case.");
+  const picked = [...selJ].map(String).filter(n => names.has(n));
+  return rwWindow("Response Spectrum Curves", () => ({case: cases[0], joints: picked.length ? picked : [names.keys().next().value], dir: dirs[0][0], y: "PSA", x: "Period", xs: "Linear", ys: "Linear", damp: "0, 0.02, 0.05", widen: "0", dt: "", from: "0.03", to: "4", n: "120"}), S => [
+    ["", "Define", "", "head"], ["case", "Load Case", S.case, cases], ["joints", "Joints", S.joints, {many: [...names]}], ["dir", "Direction", S.dir, dirs.map(x => x[0])], ["", "Axes", "", "head"], ["x", "Horizontal", S.x, ["Period", "Frequency"]], ["y", "Vertical", S.y, Object.keys(rwSpecKinds)], ["xs", "Horizontal Scale", S.xs, ["Linear", "Log"]], ["ys", "Vertical Scale", S.ys, ["Linear", "Log"]], ["widen", "Spectrum Widening, %", S.widen],
+    ["", "Options", "", "head"], ["damp", "Damping Ratios", S.damp], ["from", "Period From, sec", S.from], ["to", "Period To, sec", S.to], ["n", "Number of Periods", S.n], ["dt", "Output Time Step, sec", S.dt]], S => {
+    const i = dirs.find(x => x[0] === S.dir)[1], own = steps(S.case), U = etrUnits(), a = Math.max(1e-3, +S.from || 0.03), b = Math.max(a * 1.01, +S.to || 4), n = Math.min(1000, Math.max(5, +S.n || 120)), Ts = Array.from({length: n}, (_, k) => a * Math.pow(b / a, k / (n - 1))), series = [], wide = (parseFloat(S.widen) || 0) / 100;
+    for (const j of S.joints) { const h = own.filter(r => String(r[u]) === j).map(r => [step(r), parseFloat(r[i]) || 0]).sort((x, y) => x[0] - y[0]); if (h.length < 3) continue;
+      const dt = +S.dt || (h[h.length - 1][0] - h[0][0]) / (h.length - 1); if (!(dt > 0)) continue;
+      for (const z of S.damp.split(/[\s,;]+/).map(Number).filter(x => x >= 0 && x < 1)) { let r = rwnSpectrum(h.map(x => x[1]), dt, Ts, z).map(x => [x.T, x[rwSpecKinds[S.y][1]]]); if (wide) r = r.map(([T]) => [T, Math.max(...r.filter(x => x[0] >= T / (1 + wide) - 1e-12 && x[0] <= T * (1 + wide) + 1e-12).map(x => x[1]))]); series.push({name: names.get(j) + ", " + z, dots: false, pts: S.x === "Period" ? r : r.map(([T, v]) => [1 / T, v]).reverse()}); } }
+    const lx = S.xs === "Log", ly = S.ys === "Log"; if (lx || ly) for (const s of series) s.pts = s.pts.filter(q0 => (!lx || q0[0] > 0) && (!ly || q0[1] > 0)).map(([x, y]) => [lx ? Math.log10(x) : x, ly ? Math.log10(y) : y]);
+    const un = {SD: U.l, SV: U.l + "/sec", PSV: U.l + "/sec", SA: U.l + "/sec²", PSA: U.l + "/sec²"}[S.y];
+    return {title: `${rwSpecKinds[S.y][0]} (${S.case} ${S.dir})`, xl: (lx ? "log10 of " : "") + (S.x === "Period" ? "Period, sec" : "Frequency, cyc/sec"), yl: (ly ? "log10 of " : "") + S.y + ", " + un, series};
+  }, "<b>Output Time Step</b><br>Empty: taken from the steps of the results.");
+}
+const hmNone = t => dialog(program === "sap2000" ? "SAP2000" : progLabel(program), `<div style="display:flex;gap:12px;align-items:center"><span style="font-size:28px;color:#e0a800">&#9888;</span><span>${esc(t)}</span></div>`, [["OK"]], {width: 380});
+// ---- Cumulative Energy Components: each part of the energy against time, from Total Energy Components. ----
+const rwEnergyParts = [["Input Energy", "Input", "InputEnergy"], ["Kinetic Energy", "Kinetic", "KineticEnergy"], ["Potential Energy", "Potential", "PotentialEnergy"], ["Global Damping Energy", "GlobalDamp", "ModalDamp", "GlobalDampingEnergy"], ["Link Damper Energy", "LinkDampers", "LinkDamperEnergy"], ["Link Hysteresis Energy", "LinkHyst", "LinkHystrtc", "LinkHysteresisEnergy"], ["Energy Error", "EnergyError", "Error"]];
+function rwEnergy() {
+  const t = rwTable(rwRe.energy); if (!t) return hmNone("The results have no energy components: they come from a time history or a nonlinear load case.");
+  const parts = rwEnergyParts.map(([n, ...f]) => [n, col(t.fields, ...f)]).filter(x => x[1] >= 0), cases = rwCases(t), c = caseCol(t.fields), step = rwStepOf(t), U = etrUnits();
+  return rwWindow("Cumulative Energy Components", () => ({case: cases[0], parts: parts.map(x => x[0]).filter(x => x !== "Energy Error")}), S => [["", "Show", "", "head"], ["case", "Load Case", S.case, cases], ["parts", "Components", S.parts, {many: parts.map(x => x[0])}]], S => {
+    const own = t.rows.filter(r => String(r[c]) === S.case).map(r => [step(r), r]).filter(x => isFinite(x[0])).sort((a, b) => a[0] - b[0]);
+    return {title: `Cumulative Energy Components (${S.case})`, xl: "Time or step", yl: `Energy, ${U.f}-${U.l}`, series: parts.filter(x => S.parts.includes(x[0])).map(([n, i]) => ({name: n, dots: own.length < 3, pts: own.map(([x, r]) => [x, parseFloat(r[i]) || 0])}))};
+  }, "<b>Components</b><br>Hold Ctrl to pick several.");
+}
+// ---- Hinge Results: a hinge's force against its plastic deformation through the steps, with its state at each. ----
+const rwHingeParts = [["P - U1", "P", "U1"], ["V2 - U2", "V2", "U2"], ["V3 - U3", "V3", "U3"], ["T - R1", "T", "R1"], ["M2 - R2", "M2", "R2"], ["M3 - R3", "M3", "R3"]], rwStateInk = {AtoB: "#808080", BtoC: "#00a000", CtoD: "#00a0a0", DtoE: "#ff8000", BeyondE: "#ff0000", AtoIO: "#0000ff", IOtoLS: "#00a0a0", LStoCP: "#ff8000", BeyondCP: "#ff0000"};
+function rwHingeData(t) {
+  const f = t.fields, at = {c: caseCol(f), g: col(f, "GenHinge", "GeneratedHinge"), o: col(f, "UniqueName", "Unique Name", "Frame"), n: col(f, "FrameWall", "Frame"), s: col(f, "Story"), d: col(f, "RelDist"), h: col(f, "AssignHinge", "Hinge"), st: col(f, "HingeState"), ss: col(f, "HingeStatus")}, step = rwStepOf(t);
+  const key = r => at.g >= 0 && r[at.g] ? String(r[at.g]) : `${r[at.o]}|${r[at.h]}|${at.d >= 0 ? r[at.d] : ""}`, dof = (r, k) => { const i = col(f, k + "Plastic", k); return i < 0 ? NaN : parseFloat(r[i]); };
+  return {at, step, key, dof, val: (r, k) => { const i = col(f, k); return i < 0 ? NaN : parseFloat(r[i]); }};
+}
+function rwHinges() {
+  const all = rwTables(rwRe.hinge), t0 = rwTable(rwRe.hinge); if (!t0) return hmNone("The results have no hinge results: they come from a nonlinear load case of a model with hinges.");
+  const list = [t0, ...all.filter(x => x !== t0 && norm(x.name).replace(/stepbystep$/, "") !== norm(t0.name).replace(/stepbystep$/, ""))], hinges = new Map();
+  for (const t of list) { const H = rwHingeData(t); for (const r of t.rows) { const k = H.key(r); if (!hinges.has(k)) hinges.set(k, {t, o: String(r[H.at.o]), said: `${H.at.n >= 0 ? r[H.at.n] : r[H.at.o]}${H.at.s >= 0 ? " " + r[H.at.s] : ""}: ${H.at.g >= 0 && r[H.at.g] ? r[H.at.g] : r[H.at.h]}${H.at.d >= 0 ? " at " + rwSay(+r[H.at.d]) : ""}`}); } }
+  const chosen = new Set([...sel].map(id => (frames.concat(areas).find(o => o.id === id) || {}).name)), from = [...hinges].find(([, h]) => chosen.has(h.o)) || [...hinges][0], U = etrUnits();
+  const moves = (h, S) => rwHingeParts.filter(p => { const H = rwHingeData(h.t); return h.t.rows.some(r => H.key(r) === S.hinge && (Math.abs(H.dof(r, p[2])) > 0 || Math.abs(H.val(r, p[1])) > 0)); }).map(p => p[0]);
+  const typed = (t, k = col(t.fields, "CaseType")) => k < 0 ? null : t.rows.find(r => /non.*static|nonstatic/i.test(r[k])) || t.rows.find(r => /hist/i.test(r[k])), start = t => { const r = typed(t); return r ? String(r[caseCol(t.fields)]) : rwCases(t)[0]; };
+  return rwWindow("Hinge Results", () => ({hinge: from[0], case: start(from[1].t), part: ""}), S => {
+    const h = hinges.get(S.hinge), cs = rwCases(h.t), ps = moves(h, S); if (!cs.includes(S.case)) S.case = cs[0]; if (!ps.includes(S.part)) S.part = ps[ps.length - 1] || "M3 - R3";
+    return [["", "Show", "", "head"], ["case", "Load Case", S.case, cs], ["hinge", "Hinge", S.hinge, [...hinges].map(([k, x]) => [k, x.said])], ["part", "Hinge Response", S.part, ps.length ? ps : [S.part]]];
+  }, S => {
+    const h = hinges.get(S.hinge), H = rwHingeData(h.t), [n, fk, dk] = rwHingeParts.find(p => p[0] === S.part), rows = h.t.rows.filter(r => H.key(r) === S.hinge && String(r[H.at.c]) === S.case).map(r => [H.step(r), r]).filter(x => isFinite(x[0])).sort((a, b) => a[0] - b[0]), turn = /^R/.test(dk);
+    const pts = rows.map(([, r]) => [H.dof(r, dk), H.val(r, fk)]), by = new Map(); rows.forEach(([, r], i) => { const k = rwnHinge(r[H.at.ss]) || rwnHinge(r[H.at.st]); if (k && !/^Ato/.test(k)) { if (!by.has(k)) by.set(k, []); by.get(k).push(pts[i]); } });
+    const last = rows.length ? rows[rows.length - 1][1] : null;
+    return {title: `${h.said} (${S.case})`, xl: `Plastic ${dk}, ${turn ? "rad" : U.l}`, yl: `${fk}, ${/^(T|M)/.test(fk) ? U.f + "-" + U.l : U.f}`, series: [{name: n, pts, dots: rows.length < 60}, ...[...by].map(([k, p]) => ({name: k.replace("to", " to ").replace("Beyond", "> "), ink: rwStateInk[k], loose: true, pts: p}))],
+      foot: last ? `Last step: ${fk} = ${rwSay(H.val(last, fk))}, ${dk} plastic = ${rwSay(H.dof(last, dk))}, state ${last[H.at.st] ?? ""}, status ${last[H.at.ss] ?? ""}` : "",
+      table: {heads: ["Step", "P", "V2", "V3", "T", "M2", "M3", "U1", "U2", "U3", "R1", "R2", "R3", "State", "Status"], rows: rows.map(([x, r]) => [x, ...["P", "V2", "V3", "T", "M2", "M3"].map(k => H.val(r, k)), ...["U1", "U2", "U3", "R1", "R2", "R3"].map(k => H.dof(r, k)), r[H.at.st] ?? "", r[H.at.ss] ?? ""])}};
+  }, "<b>Hinge</b><br>Opens at the member selected on the model. Forces and plastic deformations are the program's.");
+}
+// ---- Floor vibration: the walking excitations' peak acceleration against the comfort limit, as the program gives them. ----
+function rwVibration() {
+  const t = rwTable(rwRe.vib); if (!t) return program === "sap2000" ? sapWalking() : hmNone("The results have no floor vibration: define an excitation set, then run the model.");
+  const f = t.fields, i = {n: col(f, "Name"), psa: col(f, "MaxPSA", "PeakSinusoidalAcc%g"), lim: col(f, "ComfLimit", "ComfortLimit%g"), dc: col(f, "DCratio", "DesignDCR"), fr: col(f, "DomFreq", "DominantFrequency"), e: col(f, "Ejoint", "ExcitationJoint"), r: col(f, "Rjoint", "ResponseJoint")}, num0 = (r, k) => parseFloat(r[i[k]]);
+  const d = dialog("Walking Vibrations", `<div class="scroll" style="max-height:50vh"><table class="list"><tr>${f.map(x => `<th>${esc(x)}</th>`).join("")}</tr>${t.rows.map((r, k) => `<tr data-r="${k}">${r.map((v, j) => `<td class="${isNum(v) ? "r" : ""}"${j === i.dc && +v > 1 ? ' style="color:#d00000;font-weight:bold"' : ""}>${esc(String(v))}</td>`).join("")}</tr>`).join("")}</table></div><p class="kv">Pick a row to select its joints on the model. A D/C ratio over 1 is past the comfort limit.</p>`,
+    [["Plot...", () => { rwWindow("Vibration Response", () => ({}), () => [["", "Show", "", "head"], ["", "Excitation Sets", String(t.rows.length), "said"]], () => ({title: "Peak acceleration and comfort limit", xl: "Dominant frequency, Hz", yl: "Acceleration, %g", series: [{name: "Peak acceleration", loose: true, pts: t.rows.map(r => [num0(r, "fr"), num0(r, "psa")])}, {name: "Comfort limit", loose: true, ink: "#ff0000", pts: t.rows.map(r => [num0(r, "fr"), num0(r, "lim")])}]})); return false; }], ["Close"]], {width: 860, float: true});
+  d.querySelectorAll("[data-r]").forEach(x => x.onclick = () => { const r = t.rows[+x.dataset.r]; selJ.clear(); for (const k of ["e", "r"]) { const n = String(r[i[k]] ?? ""); if (pointXyz.has(n)) selJ.add(n); } selChanged(); draw(); });
+  return d;
+}
+// ---- values of several tables on the model at once: performance check ratios, cracks. The table's own number, largest of each object. ----
+function rwValues() {
+  const S = res.rw, by = new Map(), labels = [], kept = res.dvalues; let items = 0, lo = Infinity, hi = -Infinity; res.dvalues = true; dview = null;
+  for (const spec of S.specs) { buildValuesView({...spec, title: S.title}); if (!dview) continue; dview.byObj.forEach((v, k) => { if (!by.has(k) || Math.abs(v) > Math.abs(by.get(k))) by.set(k, v); }); labels.push(...dview.labels); items += dview.items; if (dview.items) { lo = Math.min(lo, dview.lo); hi = Math.max(hi, dview.hi); } }
+  res.dvalues = kept; dview = {fam: {key: "values", name: S.title}, show: {id: "values", name: S.title, ratio: !!S.ratio}, byObj: by, labels: S.values === false ? [] : labels.map(l => S.ratio ? {...l, over: l.v > 1, text: l.v === undefined ? l.text : l.v.toFixed(3)} : l), items, lo: items ? lo : 0, hi: items ? hi : 1, k: 1, suffix: "", title: S.title};
+}
+function rwOnModel(S) {
+  res.rw = S; res.mode = "values"; if ($("colour").value === "ratio") $("colour").value = "kind";
+  colourDirty = true; syncResults(); panes.forEach(p => p.diagSig = null); syncTools(); draw(); hmSay(S.said || S.title);
+}
+function rwUsage() {
+  const list = rwTables(rwRe.perf).filter(t => norm(t.name) !== "performancecheckdcratios"); if (!list.length) return hmNone("The results have no performance check ratios: define a performance check, then run its load cases.");
+  const vals = (...n) => [...new Set(list.flatMap(t => { const i = col(t.fields, ...n); return i < 0 ? [] : t.rows.map(r => String(r[i])); }))], checks = vals("PerfCheck"), sets = vals("DemandSet"), kind = t => t.name.replace(/^[^-]*-\s*/, "");
+  return dialog("Display Performance Check Usage Ratio Diagram", `<fieldset><legend>Performance Check</legend><div class="g2"><span>Performance Check</span><select id="ruC">${opts(checks)}</select><span>Demand Set</span><select id="ruD">${opts([["", "Envelope of all"], ...sets.map(x => [x, x])], "")}</select><span>Acceptance Criteria</span><select id="ruL">${opts([["IO", "Immediate Occupancy (IO)"], ["LS", "Life Safety (LS)"], ["CP", "Collapse Prevention (CP)"]], "LS")}</select></div></fieldset>
+    <fieldset><legend>Show Ratios for</legend>${list.map((t, i) => `<label style="display:block"><input type="checkbox" data-u="${i}" checked> ${esc(kind(t))}</label>`).join("")}</fieldset><label><input type="checkbox" id="ruV" checked> Show Values</label>`, etrBtns(d => {
+    const L = q(d, "#ruL").value, C = q(d, "#ruC").value, D = q(d, "#ruD").value, specs = [...d.querySelectorAll("[data-u]:checked")].map(x => list[+x.dataset.u]).map(t => ({t, f: t.fields.find(x => norm(x) === "dcratio" + L.toLowerCase() || norm(x) === "dcratiofor" + L.toLowerCase()), keep: r => { const a = col(t.fields, "PerfCheck", "PerformanceCheck"), b = col(t.fields, "DemandSet"); return (a < 0 || String(r[a]) === C) && (!D || b < 0 || String(r[b]) === D); }})).filter(s => s.f);
+    rwOnModel({title: `Usage Ratio ${L} (${C}${D ? ", " + D : ""})`, ratio: true, values: q(d, "#ruV").checked, specs});
+  }), {width: 430, float: true});
+}
+const rwCrackWords = {sf11: "Stiffness modifier f11", sf22: "Stiffness modifier f22", sfm3: "Stiffness modifier M3", wk: "Crack width wk", crackwidth: "Crack width", phimax: "Crack Phi", w1: "Crack width 1", w2: "Crack width 2"};
+function rwCracks() {
+  const list = rwTables(rwRe.crack), pick = []; for (const t of list) for (const x of t.fields) if (rwCrackWords[norm(x)] || /crack.*width|^cw/.test(norm(x))) pick.push({t, f: x, said: (rwCrackWords[norm(x)] || x) + " - " + t.name});
+  if (!pick.length) return hmNone(`The results have no crack values. ${progLabel(program)} gives them after a cracking analysis (the stiffness modifiers of cracked elements) or a serviceability design (crack width wk); its own Crack Width window's values are in none of its tables.`);
+  const d = dialog("Cracks on Model", `<fieldset><legend>Value</legend><div class="g2"><span>Value</span><select id="rcF">${opts(pick.map((p, i) => [String(i), p.said]), "0")}</select><span>Case/Combo</span><select id="rcC"></select></div></fieldset><label><input type="checkbox" id="rcV" checked> Show Values</label>`, etrBtns(x => {
+    const p = pick[+q(x, "#rcF").value], c = caseCol(p.t.fields), C = q(x, "#rcC").value, st = stepCol(p.t.fields), sn = stepNumCol(p.t.fields); rwOnModel({title: p.said.split(" - ")[0] + (C ? ` (${C})` : ""), values: q(x, "#rcV").checked, specs: [{t: p.t, f: p.f, keep: r => !C || c < 0 || caseKey(p.t, r, c, st, sn) === C}]});
+  }), {width: 460, float: true}), fill = () => { const cs = tableCases(pick[+q(d, "#rcF").value].t); q(d, "#rcC").innerHTML = opts([["", cs.length ? "Largest of all" : "(no load cases)"], ...cs.map(x => [x, x])], cs[0] || ""); }; q(d, "#rcF").onchange = fill; fill(); return d;
+}
+// ---- Soil Pressure: the contours of the program's Soil Pressures table (SAP2000's Element Soil Pressure) on the shells of the mesh. ----
+const rwSoil = "Soil Pressure";
+function rwSoilRead() {
+  const t = rwTable(rwRe.soil); if (!t) return []; const f = t.fields, c = caseCol(f), st = stepCol(f), sn = stepNumCol(f), j = col(f, "Joint", "PointElm"), v = col(f, "SoilPressure", "Soil Pressure", "Pressure"), g = [col(f, "GlobalX"), col(f, "GlobalY"), col(f, "GlobalZ")], cases = new Map(); if (v < 0 || c < 0) return [];
+  // A table file may bring the pressures without the mesh: the table's own elements and joints then make it.
+  const el = col(f, "ShellElm", "Shell Element", "AreaElem"), ob = col(f, "AreaObject", "Shell Object", "Area"), un = col(f, "UniqueName", "Unique Name"), sy = col(f, "Story"), own = new Set(areas.map(a => a.name)), made = new Map();
+  if (el >= 0 && j >= 0 && g.every(i => i >= 0)) { const c0 = String((t.rows[0] || [])[c]);
+    for (const r of t.rows) { if (String(r[c]) !== c0) continue; const a = [un >= 0 && String(r[un]), ob >= 0 && String(r[ob]), ob >= 0 && sy >= 0 && r[ob] + "@" + r[sy]].find(x => x && own.has(x)); if (!a || meshOf.has(a)) continue; if (!made.has(a)) made.set(a, new Map()); const m = made.get(a), e = String(r[el]), n = String(r[j]); if (!m.has(e)) m.set(e, []); if (!m.get(e).includes(n)) m.get(e).push(n); if (!pointXyz.has(n) && !meshPts.has(n)) meshPts.set(n, g.map(i => +r[i])); }
+    made.forEach((m, a) => meshOf.set(a, [...m].filter(x => x[1].length > 2).map(([e, l]) => Object.assign(l, {elm: e})))); if (made.size) { meshList = [...meshPts.keys()]; geometryDirty = true; geometryStamp++; } }
+  for (const r of t.rows) { if (!isNum(r[v])) continue; let n = j >= 0 ? String(r[j]) : ""; if (!pointXyz.has(n) && !meshPts.has(n) && g.every(i => i >= 0)) n = String(pointAt.get(key(+r[g[0]], +r[g[1]], +r[g[2]])) ?? ""); if (!n) continue;
+    const k = st >= 0 && /max|min/i.test(r[st]) ? r[c] + " " + String(r[st]).trim() : caseKey(t, r, c, st, sn); if (!cases.has(k)) cases.set(k, new Map()); const m = cases.get(k); if (!m.has(n)) m.set(n, [0, 0]); const e = m.get(n); e[0] += parseFloat(r[v]); e[1]++; }
+  cases.forEach((m, k) => { if (!shellRes.has(k)) shellRes.set(k, new Map()); const s = shellRes.get(k); m.forEach((e, n) => { if (!s.has(n)) s.set(n, {}); s.get(n)[rwSoil] = e; }); });
+  if (!shellFields.some(s => s.name === rwSoil)) shellFields.push({name: rwSoil, f: f[v], i: v, t: t.name, derived: true}); return [...cases.keys()];
+}
+function rwSoilForm() {
+  const cs = rwSoilRead(); if (!cs.length) return hmNone("The results have no soil pressures: they come from floors on area springs, or on soil supports, after a run."); const U = etrUnits(), on = res.mode === "shell" && res.comp === rwSoil, R = on && res.range || [0, 0];
+  return dialog("Soil Pressure", `<div class="etr"><fieldset><legend>Load Case/Load Combination</legend><select id="spC" style="width:100%">${opts(cs, cs.includes(res.case) ? res.case : cs[0])}</select></fieldset><fieldset><legend>Contour Range</legend><div class="etrMM"><span>Min/Max Range</span><input type="number" step="any" id="spA" value="${R[0]}"><input type="number" step="any" id="spB" value="${R[1]}"><span>${esc(U.f + "/" + U.l + "²")}</span></div><p class="kv">0 and 0: the range of the values themselves.</p></fieldset><label><input type="checkbox" id="spV" ${res.etrS && res.etrS.values ? "checked" : ""}>Show Values</label></div>`, etrBtns(d => {
+    rwSoilRead(); shellPartsKept = null; res.etrS = {type: "forces", face: "Visible Face", scale: "auto", sf: 1, copt: "Display on Undeformed Shape", lines: false, lw: 1, fill: true, transp: "0.0", arrows: false, ...(res.etrS || {}), comp: "F11", avg: "By Objects", values: q(d, "#spV").checked, range: [etrNum(d, "#spA"), etrNum(d, "#spB")]};
+    res.mode = "shell"; syncResults(); res.case = q(d, "#spC").value; res.comp = rwSoil; res.range = etrRange(...res.etrS.range); $("case").value = res.case; pointsDirty = true; colourDirty = true; syncResults(); syncTools(); draw();
+  }), {width: 400, float: true});
+}
+// ---- Diaphragm Forces: the program's applied, reactive and diaphragm forces at the joints of each diaphragm, as arrows. ----
+function rwDiaphragm() {
+  const t = rwTable(rwRe.dia); if (!t) return hmNone("The results have no diaphragm forces."); const cs = tableCases(t), S = res.rw && res.rw.dia || {k: "Dia", dir: "Both"}, kinds = [["A", "Applied Load"], ["R", "Reactive Force"], ["Dia", "Diaphragm Force"]];
+  return dialog("Diaphragm Forces", `<fieldset><legend>Load Case/Load Combination</legend><select id="dfC" style="width:100%">${opts(cs, cs.includes(res.rw && res.rw.case) ? res.rw.case : cs[0])}</select></fieldset><fieldset><legend>Component</legend>${kinds.map(([k, l]) => `<label style="display:block"><input type="radio" name="dfK" value="${k}" ${S.k === k ? "checked" : ""}> ${l}</label>`).join("")}</fieldset><fieldset><legend>Direction</legend>${["Both", "X", "Y"].map(k => `<label style="margin-right:14px"><input type="radio" name="dfD" value="${k}" ${S.dir === k ? "checked" : ""}> ${k === "Both" ? "X and Y" : "Global " + k}</label>`).join("")}</fieldset><label><input type="checkbox" id="dfV" checked> Show Values</label>`, etrBtns(d => {
+    const k = q(d, "[name=dfK]:checked").value, dir = q(d, "[name=dfD]:checked").value, C = q(d, "#dfC").value, f = t.fields, c = caseCol(f), st = stepCol(f), sn = stepNumCol(f), word = {A: "Applied Load FX", R: "Reactive Force FX", Dia: "Diaphragm Force FX"}[k], x = col(f, "FX" + k, word), y = col(f, "FY" + k, word.replace(/X$/, "Y")), g = ["X-Coor", "Y-Coor", "Z-Coor"].map(n => col(f, n)), place = rowPlacer(t), arrows = [];
+    for (const r of t.rows) { if (caseKey(t, r, c, st, sn) !== C || st >= 0 && /min/i.test(r[st])) continue; const at = g.every(i => i >= 0) && isNum(r[g[0]]) ? g.map(i => +r[i]) : (place(r) || {}).at; if (!at) continue; const v = [dir === "Y" ? 0 : parseFloat(r[x]) || 0, dir === "X" ? 0 : parseFloat(r[y]) || 0, 0]; if (Math.hypot(...v)) arrows.push({at, v}); }
+    const U = etrUnits(); rwOnModel({dia: {k, dir}, case: C, arrows, values: q(d, "#dfV").checked, specs: [], title: `${kinds.find(z => z[0] === k)[1]} of Diaphragms (${C}) [${U.f}]`, said: arrows.length ? "" : "No joint has a value of this component in " + C + "."});
+  }), {width: 360, float: true});
+}
+function rwDrawArrows(p, g, to, T) {
+  const S = res.mode === "values" && res.rw; if (!S || !S.arrows || !S.arrows.length) return; const top = Math.max(...S.arrows.map(a => Math.hypot(...a.v))), len = size * 0.06; g.font = "10px Segoe UI, sans-serif"; g.lineWidth = 1.5; g.textBaseline = "bottom"; g.textAlign = "left"; let n = 0;
+  for (const a of S.arrows) { if (!ptShown(p, a.at)) continue; for (const i of [0, 1]) { if (Math.abs(a.v[i]) < top * 1e-6) continue; const e = [0, 0, 0]; e[i] = a.v[i] / top * len; const s = to(a.at), b = to([a.at[0] + e[0], a.at[1] + e[1], a.at[2]]); if (!s[3] || !b[3]) continue; const L0 = Math.hypot(b[0] - s[0], b[1] - s[1]); if (L0 < 1) continue; const ux = (b[0] - s[0]) / L0, uy = (b[1] - s[1]) / L0; g.strokeStyle = g.fillStyle = i ? "#ff0000" : "#0000ff";
+    g.beginPath(); g.moveTo(s[0], s[1]); g.lineTo(b[0], b[1]); g.stroke(); g.beginPath(); g.moveTo(b[0], b[1]); g.lineTo(b[0] - 6 * ux + 3 * uy, b[1] - 6 * uy - 3 * ux); g.lineTo(b[0] - 6 * ux - 3 * uy, b[1] - 6 * uy + 3 * ux); g.fill(); if (S.values !== false && n++ < 800) g.fillText(fmt(a.v[i]), b[0] + 3, b[1] - 1); } }
+}
+// ---- Strip Deflections: the program's vertical displacements along a design strip's line. ----
+function rwStrips() {
+  if (!dstrips.length) return hmNone("The model has no design strips."); if (!disp.size) return hmNone("There are no displacements yet: run the model.");
+  const cs = [...disp.keys()].filter(c => !/mode \d+$/i.test(c)), names = dstrips.map(s => s.name), U = etrUnits(), at = n => pointXyz.get(n) || meshPts.get(n), of = (D, n) => D.get(n) || D.get(String(pointAt.get(key(...at(n)))));
+  return rwWindow("Strip Deflections", () => ({case: cs.includes(res.case) ? res.case : cs[0], strips: [names[0]]}), S => [["", "Show", "", "head"], ["case", "Case/Combo", S.case, cs], ["strips", "Strips", S.strips, {many: names}]], S => {
+    const D = disp.get(S.case), series = [];
+    for (const s of dstrips.filter(x => S.strips.includes(x.name) && x.pts.length > 1)) { const z = s.pts[0][2], edges = [], seen = new Set(), near = r => r && Math.abs(r[2] - z) <= tol() * 10;
+      for (const a of areas) { if (a.kind === "wall") continue; for (const el of meshOf.get(a.name) || [a.idx.filter(i => i >= 0 && points[i]).map(i => String(points[i][0]))]) for (let i = 0; i < el.length; i++) { const m = String(el[i]), n = String(el[(i + 1) % el.length]), k = m < n ? m + "|" + n : n + "|" + m; if (seen.has(k)) continue; seen.add(k); const p = at(m), q0 = at(n), u = near(p) && of(D, m), v = near(q0) && of(D, n); if (near(p) && near(q0) && u && v) edges.push([p, q0, u[2], v[2]]); } }
+      series.push({name: s.name, pts: rwnAlong(s.pts, edges), dots: false}); }
+    return {title: `Strip Deflections (${S.case})`, xl: `Distance along the strip, ${U.l}`, yl: `UZ, ${U.l}`, series: series.filter(s => s.pts.length), none: "The displacements of the joints of the mesh under these strips are not in the results."};
+  }, "<b>Strips</b><br>Hold Ctrl to pick several.");
+}
+// ---- Results from a table file the program saved: Excel, text or XML (Show Tables > Export, File > Export). The result tables
+// join the model's results in its units, so every display above works from them. ----
+const rwResult = t => { const n = norm(t.name); return caseCol(t.fields) >= 0 && !/^(loadcasedef|case|functions?|loadpattern|combination|loadcombination|namedset|analysisoptions)/.test(n) || /energyvirtualwork|elementvirtualwork|performancecheckdc|pushoverresults|vibrationwalking|jointmasses|masssummary|^centersofmass|objectsandelements|summary|crackedsection|^modal/.test(n) && !/^(analysismodel|preferences|overwrites)/.test(n); };
+async function rwReadFile(name, buffer) {
+  const text = () => { const b = new Uint8Array(buffer); return new TextDecoder(b[0] === 0xff && b[1] === 0xfe ? "utf-16le" : "utf-8").decode(b); };
+  if (/\.xls[xm]$/i.test(name)) {
+    const z = await unzip(buffer), xml = n => z[n] && new DOMParser().parseFromString(new TextDecoder().decode(z[n]), "application/xml"), shared = xml("xl/sharedStrings.xml"), words = shared ? [...shared.getElementsByTagName("si")].map(s => [...s.getElementsByTagName("t")].map(t => t.textContent).join("")) : [], out = [];
+    for (const n of Object.keys(z).filter(x => /^xl\/worksheets\/sheet\d+\.xml$/.test(x)).sort((a, b) => parseInt(/(\d+)\.xml/.exec(a)[1], 10) - parseInt(/(\d+)\.xml/.exec(b)[1], 10))) {
+      const rows = []; for (const r of xml(n).getElementsByTagName("row")) { const row = []; let k = -1; for (const c of r.getElementsByTagName("c")) { const ref = (/^[A-Z]+/.exec(c.getAttribute("r") || "") || [""])[0]; k = ref ? [...ref].reduce((a, x) => a * 26 + x.charCodeAt(0) - 64, 0) - 1 : k + 1; const v = c.getElementsByTagName("v")[0], ty = c.getAttribute("t"); row[k] = ty === "s" ? words[+v.textContent] ?? "" : ty === "inlineStr" ? [...c.getElementsByTagName("t")].map(t => t.textContent).join("") : v ? v.textContent : ""; } rows.push(Array.from(row, x => x ?? "")); }
+      out.push(...rwnSheet(rows)); }
+    return out;
+  }
+  if (/\.xml$/i.test(name)) { const x = new DOMParser().parseFromString(text(), "application/xml"), back = s => s.replace(/_x([0-9A-Fa-f]{4})_/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    return [...x.getElementsByTagName("Table")].map(t => { const fs = [...t.getElementsByTagName("Field")], fields = fs.map(f => f.getAttribute("Name")), units = fs.map(f => f.getAttribute("Units") || ""), rows = [...t.getElementsByTagName("Row")].map(r => { const m = {}; for (const a of r.attributes) { const k = back(a.localName); m[k] = a.value; if (!fields.includes(k)) { fields.push(k); units.push(""); } } return m; }); return {name: t.getAttribute("Name") || "", fields, units, rows: rows.map(m => fields.map(f => m[f] ?? ""))}; }); }
+  return rwnText(text());
+}
+// The names a table has here: the field words of the program's files (Load Case/Combo, Output Case) are read either way, a text file writes its tables in capitals.
+function rwNamed(t) { const known = Object.values(P.tables).find(x => norm(x.name) === norm(t.name)); return {...t, name: known ? known.name : t.name === t.name.toUpperCase() ? t.name.toLowerCase().replace(/(^|[\s(-])([a-z])/g, (_, a, b) => a + b.toUpperCase()) : t.name}; }
+async function rwFromFile(file) {
+  try {
+    if (/\.(mdb|accdb)$/i.test(file.name)) return hmSay("An Access file cannot be read here: save the tables as Excel, text or XML in the same window of the program.", true);
+    const read = await rwReadFile(file.name, await file.arrayBuffer()), u = modelU(), pc = read.find(t => norm(t.name) === "programcontrol"), cu = pc && col(pc.fields, "CurrUnits") >= 0 && pc.rows[0] ? String(pc.rows[0][col(pc.fields, "CurrUnits")]).split(/\s*,\s*/) : null;
+    let took = read.filter(t => t.rows.length && rwResult(t)).map(rwNamed).map(t => rwnInUnits(t, u)); if (!took.length) return hmSay(`${file.name} has no result tables${read.length ? ` (${read.length} tables of the model itself)` : ""}. Tick tables under ANALYSIS RESULTS or DESIGN RESULTS in the program's Show Tables, then export them.`, true);
+    if (cu && cu.length > 1 && !took.some(t => (t.units || []).some(Boolean))) { const m = convertTables(Object.fromEntries(took.map(t => [t.name, t])), {force: cu[0], length: cu[1]}, u); took = Object.values(m); }
+    const got = Object.fromEntries(took.map(t => [t.name, {name: t.name, fields: t.fields, rows: t.rows, from: "file", file: file.name}]));
+    if (window.cpmLive) { const had = engine.res; engine.res = {...(had || {}), manifest: {...((had && had.manifest) || {}), units: u}, tables: {...((had && (had.manifest || {}).units ? convertTables(had.tables || {}, had.manifest.units, u) : had && had.tables) || {}), ...got}}; engine.from = file.name; load(engine.base || P, true); }
+    else { const base = P.rawPack || P; base.tables = {...(base.tables || {}), ...got}; load(base, true); }
+    if (typeof buildTree === "function") buildTree(); syncTools(); draw();
+    hmSay(`${took.length} result table${took.length === 1 ? "" : "s"} of ${file.name} ${took.length === 1 ? "is" : "are"} shown on the model: ${took.slice(0, 6).map(t => t.name).join(", ")}${took.length > 6 ? "..." : ""}.`);
+  } catch (e) { hmSay("That file could not be read: " + e.message, true); }
+}
+function rwAct(k) {
+  if (k === "file") { const f = document.createElement("input"); f.type = "file"; f.accept = ".xlsx,.xlsm,.txt,.xml,.$et,.s2k,.$2k,.f2k,.$tk,.mdb"; f.onchange = () => { if (f.files[0]) rwFromFile(f.files[0]); }; return f.click(); }
+  return ({story: rwStory, spectra: rwSpectra, energy: rwEnergy, hinges: rwHinges, vib: rwVibration, usage: rwUsage, cracks: rwCracks, soil: rwSoilForm, dia: rwDiaphragm, strips: rwStrips, push: rwPushover})[k]();
+}
+// The items no CSI program has in its Display menu, for Engine Commands (Ctrl+Alt+E).
+const rwCommands = () => [["Results from a Table File (Excel, Text, XML)...", "rw:file"], ["Hinge Values on Model...", "vals:hinge", "", !rwHas("hinge")], ["Table Values on Model...", "vals:", "", !P || !valueTables().length], ["Strip Deflections...", "rw:strips", "", !dstrips.length || !disp.size], ["Cracks on Model...", "rw:cracks", "", !rwHas("crack")], ...(program === "etabs" ? [] : [["Soil Pressure Contours...", "rw:soil", "", !rwHas("soil")]])];
+// ---- Static Pushover Curve: the base shear of a nonlinear static load case against a joint's displacement, step by step, with the
+// target point of the plot type drawn: FEMA 440 (6.2 to 6.4 and 5.2 to 5.4), ASCE 41-13 7.4.3.3, EN 1998-1:2004 Annex B, NTC 2008
+// (Circolare 617/2009 C7.3.4.1). Where the program gives the point itself (SAP2000's named sets) its own table is drawn. ----
+const rwPushKinds = [["SD", "V vs Displ", "Base Shear vs Monitored Displacement"], ["NTC", "NTC 2008 Target Displ", "NTC 2008 Target Displacement"], ["EL", "FEMA 440 EL", "FEMA 440 Equivalent Linearization"], ["EC8", "EC 8 2004 Target Displ", "EC 8 2004 Target Displacement"], ["41", "ASCE 41-13 NSP", "ASCE 41-13 NSP"], ["DM", "FEMA 440 DM", "FEMA 440 Displacement Modification"]];
+// SAP2000's own pushover tables: the curve, the demand, the point it found, and the words under the picture.
+const rwPushOwn = [
+  ["forcedisplacement", "Base shear vs displacement", ["Displ", "BaseForce"]],
+  ["atc40", "ATC-40 Capacity Spectrum", ["SdCapacity", "SaCapacity"], ["SdDemand", "SaDemand"], "PPtFound", ["PPtSD", "PPtSA"], ["PPtShear", "PPtDispl", "PPtTeff", "PPtBeff"]],
+  ["fema356", "FEMA 356 Coefficient Method", ["Displ", "BaseForce"], null, "TDFound", ["TDDispl", "TDShear"], ["C0", "C1", "C2", "C3", "Sa", "Te", "Ti", "Ki", "Ke", "Alpha", "R", "Vy", "Weight", "Cm"]],
+  ["asce4113nsp", "ASCE 41-13 NSP", ["Displ", "BaseForce"], null, "TDFound", ["TDDispl", "TDShear"], ["C0", "C1", "C2", "Sa", "Te", "Ti", "Ki", "Ke", "Alpha", "uStrength", "Dy", "Vy", "Weight", "Cm"]],
+  ["fema440equivalentlinearization", "FEMA 440 Equivalent Linearization", ["SdCapacity", "SaCapacity"], ["SdDemand", "SaDemand"], "PPtFound", ["PPtSD", "PPtSA"], ["PPtShear", "PPtDispl", "PPtTeff", "PPtTsecant", "PPtBeff", "PPtDuctility", "PPtModFactor"]]];
+function rwPushSets() {
+  const out = [];
+  for (const t of rwTables(/^pushoverresults/)) { const K = rwPushOwn.find(k => norm(t.name).endsWith(k[0])), s = col(t.fields, "PONamedSet"), c = caseCol(t.fields); if (!K || c < 0) continue;
+    for (const k of new Set(t.rows.map(r => (s < 0 ? "" : r[s]) + "|" + r[c]))) out.push({key: K[0] + "|" + k, said: `${K[1]}: ${k.split("|").filter(Boolean).join(", ")}`, t, K, set: k.split("|")[0], case: k.split("|").slice(1).join("|"), s, c}); }
+  return out;
+}
+// The joint and direction each nonlinear static load case is monitored at, from the model's own load case rows.
+async function rwPushMonitor() {
+  const out = new Map(); if (!window.cpmLive) return out; const T = [];
+  try { if (program === "etabs") T.push(...Object.values(await etabsLoadRows() || {})); else T.push(...Object.values(((await hmRun("definition_data", {}, true)).result || {}).tables || {})); } catch { return out; }
+  for (const t of T) for (const r of (t && t.rows) || (Array.isArray(t) ? t : [])) { const j = r.UniquePoint || r.MonitorJt, c = r.Name || r.Case; if (j && c && !out.has(String(c))) out.set(String(c), {joint: String(j), dof: String(r.DOF || r.MonitorDOF || "")}); }
+  return out;
+}
+// The steps of the nonlinear static load cases: base shear from the base reactions, every joint's movement beside it.
+function rwPushCases(own) {
+  const br = rwTable(/^basereactions$/), jd = rwTable(/^jointdisplacementsincludinginternalmeshjoints$/) || rwTable(/^jointdisplacements$/), out = new Map(); if (!br || !jd) return out;
+  const c = caseCol(br.fields), ty = col(br.fields, "CaseType"), n = stepNumCol(br.fields), st = stepCol(br.fields), fx = col(br.fields, "FX", "GlobalFX"), fy = col(br.fields, "FY", "GlobalFY"), jc = caseCol(jd.fields), jn = stepNumCol(jd.fields), jt = stepCol(jd.fields), ju = col(jd.fields, "UniqueName", "Unique Name", "Joint"), ux = col(jd.fields, "Ux", "U1"), uy = col(jd.fields, "Uy", "U2"), jl = col(jd.fields, "Label"), js = col(jd.fields, "Story");
+  if ([c, ty, n, fx, fy, jc, jn, ju, ux, uy].some(i => i < 0)) return out; const whole = (r, i) => i < 0 || !/max|min/i.test(r[i]);
+  for (const r of br.rows) if (/non.*static|nonstatic/i.test(r[ty]) && isNum(r[n]) && whole(r, st)) { const k = String(r[c]); if (!out.has(k)) out.set(k, {v: new Map(), u: new Map()}); out.get(k).v.set(+r[n], [parseFloat(r[fx]) || 0, parseFloat(r[fy]) || 0]); }
+  for (const r of jd.rows) { const e = out.get(String(r[jc])); if (!e || !isNum(r[jn]) || !whole(r, jt)) continue; const j = String(r[ju]); if (!e.u.has(j)) { e.u.set(j, new Map()); if (jl >= 0 && js >= 0) { e.of = e.of || new Map(); e.of.set(r[jl] + "@" + r[js], j); } } e.u.get(j).set(+r[jn], [parseFloat(r[ux]) || 0, parseFloat(r[uy]) || 0]); }
+  for (const [k, e] of out) if (e.v.size < 2 || !e.u.size) out.delete(k); else {
+    const last = Math.max(...e.v.keys()); let big = -1; e.u.forEach((m, j) => { const a = m.get(last), b = m.get(0) || [0, 0]; if (a) for (const d of [0, 1]) if (Math.abs(a[d] - b[d]) > big) { big = Math.abs(a[d] - b[d]); e.joint = j; e.dir = d; } });
+    const m = own && own.get(k), j = m && [m.joint, e.of && e.of.get(m.joint)].find(x => x && e.u.has(x)); if (j) { e.joint = j; if (/^U[12]$/.test(m.dof)) e.dir = m.dof === "U2" ? 1 : 0; }
+  }
+  return out;
+}
+// Every step's participation, from the joints' masses and movements (FEMA 440 6.4, EN 1998-1 B.2); null without the masses.
+function rwPushShape(e, joint, dir) {
+  const t = rwTable(/^assembledjointmasses$/); if (!t) return null; const j = col(t.fields, "PointElm", "Joint", "UniqueName"), m = col(t.fields, dir ? "UY" : "UX", dir ? "U2" : "U1"), xi = col(t.fields, "X", "GlobalX", "CenterX"), yi = col(t.fields, "Y", "GlobalY", "CenterY"), zi = col(t.fields, "Z", "GlobalZ", "CenterZ"); if (j < 0 || m < 0) return null;
+  const steps = [...e.v.keys()].sort((a, b) => a - b), s0 = steps[0], place = (n, r) => r && zi >= 0 && isNum(r[zi]) ? [+r[xi], +r[yi], +r[zi]] : pointXyz.get(n) || meshPts.get(n), move = (n, s, d) => { const x = e.u.get(n); return x && x.get(s) ? x.get(s)[d] - (x.get(s0) || [0, 0])[d] : null; };
+  const mass = t.rows.filter(r => parseFloat(r[m]) > 0).map(r => ({n: String(r[j]), w: +r[m], p: place(String(r[j]), r)})), lv = new Map(), out = new Map(); for (const x of mass) if (x.p && e.u.has(x.n)) { const k = x.p[2].toFixed(3); if (!lv.has(k)) lv.set(k, []); lv.get(k).push(x); }
+  for (const s of steps) { if (s === s0) continue; const top = move(joint, s, dir); if (!top) continue; const plane = new Map(), at = (x, d) => { const u = move(x.n, s, d); if (u !== null) return u; const k = x.p && x.p[2].toFixed(3); if (!lv.has(k)) return null; if (!plane.has(k + d)) plane.set(k + d, lv.get(k).map(y => [y.p[0], y.p[1], move(y.n, s, d) || 0])); return rwnNear(plane.get(k + d), x.p[0], x.p[1]); };
+    const list = mass.map(x => [x.w, at(x, 0), at(x, 1)]).filter(x => x[1] !== null), r = list.length ? rwnShape(list, top) : null; if (r) out.set(s, r); }
+  return out.size ? {steps: out, first: out.values().next().value, all: mass.reduce((a, x) => a + x.w, 0)} : null;
+}
+function rwPushTi(dir) {
+  const t = rwTable(/^modalparticipatingmassratios$/); if (!t) return ""; const p = col(t.fields, "Period"), x = col(t.fields, dir ? "UY" : "UX"); if (p < 0 || x < 0) return "";
+  const r = t.rows.reduce((a, b) => !a || (parseFloat(b[x]) || 0) > (parseFloat(a[x]) || 0) ? b : a, null); return r ? rwSay(+r[p]) : "";
+}
+const rwPushCount = (S, step) => { const t = rwTable(rwRe.hinge); if (!t) return null; const H = rwHingeData(t); if (S.hk !== S.case || S.ht !== t) { S.hk = S.case; S.ht = t; S.hm = new Map(); for (const r of t.rows) if (String(r[H.at.c]) === S.case) { const n = H.step(r); if (!S.hm.has(n)) S.hm.set(n, []); S.hm.get(n).push([r[H.at.st], r[H.at.ss]]); } } return S.hm.has(step) ? rwnCount(S.hm.get(step)) : null; };
+// One plot worked out: what the picture, the table and the property grid all show.
+function rwPushSolve(S, D, funcs) {
+  const e = D.get(S.case), dir = S.dir === "Y" ? 1 : 0, U = etrUnits(), g = 9.80665 / (lenM(U.l) || 1), out = {rows: [], said: [], U, g}; if (!e || !e.u.get(S.joint)) return out;
+  const steps = [...e.v.keys()].sort((a, b) => a - b).filter(s => e.u.get(S.joint).has(s)), s0 = steps[0], u0 = e.u.get(S.joint).get(s0)[dir], v0 = e.v.get(s0)[dir], last = steps[steps.length - 1], sign = Math.sign(e.u.get(S.joint).get(last)[dir] - u0) || 1;
+  // The curve begins at the start of the case: what the case before it left in the joint and the base is taken off.
+  out.steps = steps; out.pts = steps.map(s => [sign * (e.u.get(S.joint).get(s)[dir] - u0), -sign * (e.v.get(s)[dir] - v0)]); if (out.pts[out.pts.length - 1][1] < 0) out.pts = out.pts.map(([d, v]) => [d, -v]);
+  if (S.type === "SD") return out;
+  const shape = rwPushShape(e, S.joint, dir), n = k => { const v = parseFloat(S[k]); return isFinite(v) ? v : null; }; out.auto = shape ? {pf: shape.first.pf, alpha: shape.first.part / shape.all, w: shape.all * g} : {};
+  const c = rwnCurve(out.pts), w = n("w") ?? out.auto.w; if (c.length < 3) { out.none = "The curve has too few steps to look for a target point."; return out; }
+  if (!(w > 0) || !(n("pf") > 0 || shape)) { out.none = "Give the participation factor and the weight: the results have no Assembled Joint Masses to take them from."; return out; }
+  // Each step in spectral coordinates with its own displaced shape, or with the numbers typed in.
+  const of = new Map(out.pts.map(([d], i) => [d, shape && shape.steps.get(steps[i])])), pfOf = d => n("pf") ?? (of.get(d) || (shape || {}).first || {}).pf, partOf = d => n("alpha") !== null ? n("alpha") * w : (of.get(d) ? of.get(d).part : shape ? shape.first.part : w / g) * g;
+  const cap = c.map(([d, v]) => d === 0 ? [0, 0] : [d / pfOf(d), v / partOf(d)]), pf1 = pfOf(c[1][0]), ti = n("ti") ?? 2 * Math.PI * Math.sqrt(cap[1][0] / (cap[1][1] * g)); out.ti = 2 * Math.PI * Math.sqrt(cap[1][0] / (cap[1][1] * g)); out.cap = cap;
+  const back = d => { const l = c.slice(1).map((p, i) => [cap[i + 1][0], p[0]]); return rwnAt([[0, 0], ...l], d); };
+  // The spectrum in g at the damping it is made for.
+  let sa = null, tc = null; const fn = funcs.find(f => f.name === S.func), sf = parseFloat(S.sf) || 1;
+  if (S.from === "Function") { if (!fn || !fn.points.length) { out.none = "Pick a response spectrum function: the model has none."; return out; } const p = fn.points.map(x => [+x[0], +x[1]]).sort((a, b) => a[0] - b[0]); sa = T => rwnAt(p, T) * sf / g; }
+  else if (S.type === "EC8" || S.type === "NTC") { const E = rwEcSpectrum(S); sa = E.sa; tc = E.tc; out.said.push(["Tb; Tc; Td", E.said]); }
+  else { const E = rwAsceSpectrum(S); if (!E) { out.none = "ASCE 7-10 gives no site factors for this site class: use a function."; return out; } sa = E.sa; out.said.push(["SMS; SM1, g", E.said]); }
+  out.sa = sa; if (S.type === "EC8" || S.type === "NTC") tc = n("tc") ?? tc; const damp = (n("damp") ?? 0.05) * 100;
+  if (S.type === "EL") {
+    const r = rwnLinearize(cap, {sa, b0: damp, g}); out.r = r;
+    if (r.d !== null) out.point = {x: r.d, y: r.a, d: back(r.d), v: rwnAt(c, back(r.d))};
+    out.res = ["Performance Point", r.d === null ? [["Point Found", "No"]] : [["Point Found", "Yes"], [`Shear (${U.f})`, rwSay(out.point.v)], [`Displacement (${U.l})`, rwSay(out.point.d)], ["Sa (g)", rwSay(r.a)], [`Sd (${U.l})`, rwSay(r.d)], ["T secant (sec)", rwSay(r.tsec)], ["T effective (sec)", rwSay(r.teff)], ["Ductility Ratio", rwSay(r.mu)], ["Damping Ratio, Beff", rwSay(r.beff / 100)], ["Modification Factor, M", rwSay(r.m)]]];
+  } else if (S.type === "DM" || S.type === "41") {
+    const b = rwnB(damp), r = rwnCoefficient(c, {w, c0: n("c0") ?? (d => rwnAt(c.slice(1).map(p => [p[0], pfOf(p[0])]), d)), cm: S.type === "41" ? n("cm") ?? 1 : 1, ti, sa: T => sa(T) / b, a: rwnSite[S.type === "41" ? "41" : "440"][S.site] || 60, g, program: S.type === "41"}), at = r.at; out.r = r;
+    if (at) { out.point = {x: r.d, y: r.ideal.vt, d: r.d, v: r.ideal.vt}; out.line = [[0, 0], ...(r.ideal.dy < r.d ? [[r.ideal.dy, r.ideal.vy]] : []), [r.d, r.ideal.vt]]; }
+    out.res = ["Target Displacement Results", at ? [[`Displ. (${U.l})`, rwSay(r.d)], [`Shear (${U.f})`, rwSay(r.ideal.vt)]] : [["Target Displ Found", "No"]], "Calculated Parameters", at ? [["C0", "c0"], ["C1", "c1"], ["C2", "c2"], ["Sa, g", "sa"], ["Te (sec)", "te"], [`Ki (${U.f}/${U.l})`, "ki"], [`Ke (${U.f}/${U.l})`, "ke"], ["Ti (sec)", "ti"], ["Alpha", "alpha"], [S.type === "41" ? "uStrength" : "R", "r"], [`Dy (${U.l})`, "dy"], [`Vy (${U.f})`, "vy"], [`Weight (${U.f})`, "w"], ...(S.type === "41" ? [["Cm", "cm"]] : [])].map(([l, k]) => [l, rwSay(at[k])]) : []];
+  } else {
+    if (!(tc > 0)) { out.none = "Give the period Tc where the constant acceleration of the spectrum ends."; return out; }
+    // The one-degree system in accelerations: mass 1, its curve the capacity in spectral coordinates.
+    out.cap = cap.map(([, a], i) => [c[i][0] / pf1, a]); // its movements by the first step's Gamma, as ETABS 23.2 plots them
+    const r = rwnN2(out.cap.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: T => sa(T) * g, tc, italian: S.type === "NTC", iterate: true, t: S.type === "NTC" ? out.ti : 0}), d = r.dt * pf1, found = isFinite(d) && d <= c[c.length - 1][0]; out.r = {...r, d: found ? d : null};
+    if (found) out.point = {x: r.dt, y: rwnAt([[0, 0], [r.dy, r.fy / g], [Math.max(r.dm, r.dy), r.fy / g]], r.dt), d, v: rwnAt(c, d)};
+    out.line = [[0, 0], [r.dy, r.fy / g], [r.dm, r.fy / g]]; out.tc = tc; out.tstar = r.t; const top = Math.max(...cap.map(p => p[1]));
+    out.res = ["Target Displacement Results", [[`Displacement, dt (${U.l})`, isFinite(d) ? rwSay(d) : ""], [`Shear at dt (${U.f})`, found ? rwSay(rwnAt(c, d)) : "past the last step"]], "Calculated Parameters", [...(S.type === "NTC" ? [["Fbu*, g", rwSay(top)]] : [["Target Displ Found", found ? "Yes" : "No"]]), ["Fy*, g", rwSay(r.fy / g)], ...(S.type === "NTC" ? [] : [[`Em* (${U.l})`, rwSay(rwnArea(out.cap, r.dm))]]), [`dy* (${U.l})`, rwSay(r.dy)], ["T* (sec)", rwSay(r.t)], ["Se(T*), g", rwSay(r.se / g)], [`det* (${U.l})`, rwSay(r.det)], ["Tc (sec)", rwSay(tc)], [`dt* (${U.l})`, rwSay(r.dt)], ["Gamma", rwSay(pf1)]]];
+  }
+  return out;
+}
+// ASCE 7-10 11.4.1 to 11.4.5, the general spectrum of the demand (the maximum considered one, SMS and SM1), site factors from the Engine's own form.
+function rwAsceSpectrum(S) {
+  const it = etRsItems("ASCE7-10").filter(i => i.k), r = etRsCalc("ASCE7-10", {...Object.fromEntries(it.map(i => [i.k, String(i.def ?? "")])), ...rwAsceKeys(it, S)}), s = r.set || {}, fa = +(s.Fa ?? NaN), fv = +(s.Fv ?? NaN), a = (parseFloat(S.ss) || 0) * fa, b = (parseFloat(S.s1) || 0) * fv; if (!(a > 0) || !(b > 0)) return null;
+  return {sa: T => rwn7(T, a, b, parseFloat(S.tl) || 8), said: `${rwSay(a)}; ${rwSay(b)}`};
+}
+const rwAsceKeys = (it, S) => { const o = {}; for (const i of it) { const k = i.k.toLowerCase(); if (k === "ss") o[i.k] = S.ss; else if (k === "s1") o[i.k] = S.s1; else if (k === "siteclass") o[i.k] = S.site; else if (k === "tl") o[i.k] = S.tl; } return o; };
+// The horizontal design spectrum with the behavior factor q, as the ETABS form asks it, EN 1998-1 3.2.2.5 and NTC 2008 3.2.3.5: soil factor and corner periods from the Engine's own spectrum forms.
+function rwEcSpectrum(S) {
+  const f = k => parseFloat(S[k]) || 0;
+  if (S.type === "NTC") { S = {...S, ag: S.ag2}; const r = etRsCalc("Italian NTC2008", {...Object.fromEntries(etRsItems("Italian NTC2008").filter(i => i.k).map(i => [i.k, String(i.def ?? "")])), Source: "User Specified", PGA: S.ag, F0: S.f0, TcStar: S.tcs, SpecType: "Design Horizontal", q: S.q2, SoilType: S.soil, Topography: S.topo, hOverH: S.hh}), s = r.set || {};
+    return {sa: T => rwnDesign(T, f("ag"), (r.pts[0] || [0, f("ag")])[1] / (f("ag") || 1), f("f0"), f("q2") || 1, +s.Tb, +s.Tc, +s.Td, 0.2, true), tc: +s.Tc, said: [s.Tb, s.Tc, s.Td].map(x => rwSay(+x)).join("; "), pts: r.pts}; }
+  const r = etRsCalc("EUROCODE8-2004", {...Object.fromEntries(etRsItems("EUROCODE8-2004").filter(i => i.k).map(i => [i.k, String(i.def ?? "")])), Country: "CEN Default", Ag: S.ag, SpecType: S.stype, GroundType: S.ground, q: S.q}), s = r.set || {};
+  return {sa: T => rwnDesign(T, f("ag"), +s.S, 2.5, f("q") || 1, +s.Tb, +s.Tc, +s.Td, 0.2, false), tc: +s.Tc, said: [s.Tb, s.Tc, s.Td].map(x => rwSay(+x)).join("; ")};
+}
+async function rwPush() {
+  const own = rwPushSets(), D = rwPushCases(await rwPushMonitor()); if (!own.length && !D.size) return hmNone("The results have no pushover curve: run a nonlinear static load case with multiple steps saved, then Display > Static Pushover Curve.");
+  let funcs = []; if (window.cpmLive) funcs = ((await hmAnalysis()).functions || []).filter(f => /spectr/i.test(f.kind || "")).map(f => ({name: f.name, points: f.points && f.points.length ? f.points : f.etabs_points || []}));
+  const cases = [...D.keys()], first = D.get(cases[0]), kinds = [...own.map(o => ["own:" + o.key, o.said]), ...(cases.length ? rwPushKinds.filter(k => k[0] !== "DM" || program !== "etabs") : [])], tops = e => { const l = [...e.u.keys()].filter(j => pointXyz.has(j)), z = Math.max(...l.map(j => pointXyz.get(j)[2])); return l.filter(j => j === e.joint || pointXyz.get(j)[2] > z - tol() * 10).slice(0, 400); };
+  const solve = S => { const k = JSON.stringify({...S, of: 0, hm: 0, ht: 0, solved: 0}); if (S.key !== k) { S.solved = rwPushSolve(S, D, funcs); S.key = JSON.stringify({...S, of: 0, hm: 0, ht: 0, solved: 0}); } return S.solved; }, heads = ["AtoB", "BtoC", "CtoD", "DtoE", "BeyondE", "AtoIO", "IOtoLS", "LStoCP", "BeyondCP", "TotalHinges"];
+  return rwWindow(program === "sap2000" ? "Pushover Curve" : "Static Pushover Curve", () => ({type: kinds[0][0], case: cases[0], joint: first ? first.joint : "", dir: first && first.dir ? "Y" : "X", from: "User", func: funcs[0] ? funcs[0].name : "", sf: "9.80665", ss: "1", s1: "0.4", tl: "8", site: "D", damp: "0.05", ti: "", pf: "", alpha: "", w: "", c0: "", cm: "1", star: "", tc: "", ag: "0.4", ag2: "0.1972", q: "2", q2: "1", hh: "1", stype: "1", ground: "B", f0: "2.4438", tcs: "0.333", soil: "B", topo: "T1", bi: true, demand: true}), S => {
+    if (!kinds.some(k => k[0] === S.type)) S.type = kinds[0][0]; if (/^own:/.test(S.type)) return [["", "Plot Definition", "", "head"], ["type", "Plot Type", S.type, kinds], ["demand", "Show Demand and Point", S.demand, "tick"], ...rwPushOwnSaid(own.find(o => "own:" + o.key === S.type)).map(([l, v]) => ["", l, v, "said"])];
+    if (!cases.includes(S.case)) S.case = cases[0]; const e = D.get(S.case); if (!e.u.has(S.joint) || S.was !== S.case) { S.joint = e.joint; S.dir = e.dir ? "Y" : "X"; } S.was = S.case; const r = solve(S), ec = S.type === "EC8", it = S.type === "NTC", dm = S.type === "DM" || S.type === "41", fnOn = S.from === "Function", auto = v => v === undefined || v === null || v === "" ? "" : ` (${rwSay(+v)})`;
+    return [["", "Plot Definition", "", "head"], ["type", "Plot Type", S.type, kinds], ["case", "Load Case", S.case, cases], ["joint", "Monitored Joint", S.joint, tops(e)], ["dir", "Direction", S.dir, ["X", "Y"]],
+      ...(S.type === "SD" ? [] : [["", "Demand Spectrum", "", "head"], ["from", "Spectrum Source", S.from, [["User", ec ? "EC 8 2004 Horiz" : it ? "NTC 2008" : "ASCE 7-10 General"], ["Function", "Defined Function"]]],
+        ...(fnOn ? [["func", "Function Name", S.func, funcs.map(f => f.name)], ["sf", `Scale Factor, ${etrUnits().l}/sec²`, S.sf], ...(ec || it ? [["tc", "Tc (sec)", S.tc]] : dm ? [["site", "Site Class", S.site, ["A", "B", "C", "D", "E"]]] : [])]
+          : ec ? [["ag", "Ground Accel, ag/g", S.ag], ["stype", "Spectrum Type", S.stype, ["1", "2"]], ["ground", "Ground Type", S.ground, ["A", "B", "C", "D", "E"]], ["q", "Behavior Factor, q", S.q]]
+            : it ? [["ag2", "Peak Grnd Accel, ag/g", S.ag2], ["f0", "Magnification Factor, F0", S.f0], ["tcs", "Reference Period, Tc* (sec)", S.tcs], ["soil", "Soil Type", S.soil, ["A", "B", "C", "D", "E"]], ["topo", "Topography Type", S.topo, ["T1", "T2", "T3", "T4"]], ["hh", "h/H Ratio", S.hh], ["q2", "Behavior Factor, q", S.q2]]
+              : [["ss", "Acceleration Ss", S.ss], ["s1", "Acceleration S1", S.s1], ["site", "Site Class", S.site, ["A", "B", "C", "D", "E"]], ["tl", "Long Period, Tl (sec)", S.tl]]),
+        ...(ec || it ? [] : [["", "Damping Parameters", "", "head"], ["damp", "Damping Ratio", S.damp]]),
+        ["", "Taken from the Results", "", "head"], ["pf", "Gamma" + auto(r.auto && r.auto.pf), S.pf], ...(ec || it ? [] : [["w", `Weight (${etrUnits().f})` + auto(r.auto && r.auto.w), S.w]]), ...(dm ? [["ti", "Ti (sec)" + auto(r.ti), S.ti], ["c0", "C0", S.c0], ...(S.type === "41" ? [["cm", "Cm", S.cm]] : [])] : [["alpha", "Mass Participation" + auto(r.auto && r.auto.alpha), S.alpha]]),
+        ["", "Curves", "", "head"], ["demand", S.type === "EL" ? "Show Associated Demand" : "Show Target", S.demand, "tick"], ...(S.type === "EL" ? [] : [["bi", ec || it ? "Show Idealized EPP" : "Show Bilinear Curve", S.bi, "tick"]]),
+        ...(r.said.length ? [["", "Spectrum", "", "head"], ...r.said.map(([l, v]) => ["", l, v, "said"])] : []), ...(r.res || []).flatMap(x => typeof x === "string" ? [["", x, "", "head"]] : x.map(([l, v]) => ["", l, v, "said"]))])];
+  }, S => {
+    const U = etrUnits(); if (/^own:/.test(S.type)) return rwPushOwnPlot(own.find(o => "own:" + o.key === S.type), S.demand, heads);
+    const r = solve(S), title = S.type === "SD" ? "Base Shear vs Monitored Displacement" : rwPushKinds.find(k => k[0] === S.type)[2], el = S.type === "EL", ps = el || S.type === "EC8" || S.type === "NTC", series = [], marks = []; if (!r.pts) return {title, series, none: "This joint has no displacements in the steps of this load case."};
+    if (el && r.cap) { series.push({name: "Capacity", ink: "#00a000", pts: r.cap}); if (S.demand) { const top = Math.max(r.cap[r.cap.length - 1][0], r.point ? r.point.x * 1.3 : 0), b = r.r.d === null ? (parseFloat(S.damp) || 0.05) * 100 : r.r.beff, m = r.r.d === null ? 1 : r.r.m, line = []; for (let T = 0.02; T < 10; T *= 1.03) { const a = r.sa(T) / rwnB(b), d = a * r.g * (T / (2 * Math.PI)) ** 2; if (d > top) break; line.push([d, a * m]); } series.push({name: r.r.d === null ? "Demand" : "Demand (MADRS)", ink: "#ff0000", pts: line, dots: false}, {name: "Demand of each step", ink: "#c08000", dash: [4, 3], pts: r.r.rows.filter(x => x.sd <= top).map(x => [x.sd, x.sa]), dots: false}); } }
+    else if (ps && r.cap) { series.push({name: "Capacity", ink: "#00a000", pts: r.cap}); if (S.bi && r.line) series.push({name: "Idealized EPP", ink: "#ff0000", pts: r.line, dots: false});
+      if (S.demand && r.sa && r.tstar) { const wide = r.cap[r.cap.length - 1][0], high = Math.max(...r.cap.map(p => p[1])), line = [], ray = T => { const k = 4 * Math.PI * Math.PI / (T * T * r.g), d = Math.min(wide, high / k); return [[0, 0], [d, k * d]]; }; for (let T = 0.01; T < 10; T *= 1.03) { const d = r.sa(T) * r.g * (T / (2 * Math.PI)) ** 2; if (d > wide) break; line.push([d, r.sa(T)]); } series.push({name: "Demand", ink: "#ffa500", pts: line, dots: false}, {name: "Period T*", ink: "#0000ff", pts: ray(r.tstar), dots: false}, {name: "Period Tc", ink: "#0000ff", dash: [4, 3], pts: ray(r.tc), dots: false}); } }
+    else { series.push({name: "Capacity", ink: "#00a000", pts: r.pts}); if (S.bi && r.line) series.push({name: "Bilinear", ink: "#ff0000", pts: r.line, dots: false}); }
+    if (S.demand && r.point) marks.push({x: r.point.x, y: r.point.y});
+    const count = (r.steps || []).map(s => rwPushCount(S, s)), hinge = count.some(Boolean), more = S.type === "EL" ? [["Teff", "teff"], ["Tsecant", "tsec"], ["Beff", "beff"], ["Sd Capacity", "d"], ["Sa Capacity", "a"], ["Sd Demand", "sd"], ["Sa Demand", "sa"], ["Alpha", "alpha"], ["Ductility", "mu"], ["M", "m"]] : S.type === "DM" || S.type === "41" ? [["C0", "c0"], ["C1", "c1"], ["C2", "c2"], ["Sa", "sa"], ["Te", "te"], ["Ki", "ki"], ["Ke", "ke"], ["Alpha", "alpha"], ["R", "r"], ["Vy", "vy"], ["Dy", "dy"], ["Target", "t"]] : [], per = new Map(r.r && r.r.rows ? r.r.rows.map(x => [el ? r.pts[1 + r.r.rows.indexOf(x)] ? rwnAt(r.cap.map((p, i) => [p[0], i]), x.d) : x.d : x.d, x]) : []), near = d => { for (const [k, x] of per) if (Math.abs(k - d) <= 1e-9 * (1 + Math.abs(d))) return x; return null; };
+    return {title: `${title} (${S.case})`, xl: ps ? `Spectral Displacement, ${U.l}` : `Monitored Displacement, ${U.l}`, yl: ps ? "Spectral Acceleration, g" : `Base Shear, ${U.f}`, series, marks, none: r.none, foot: r.none || (S.type === "SD" ? undefined : r.point ? `${el ? "Performance point" : "Target point"}: ${rwSay(r.point.d)} ${U.l}, ${rwSay(r.point.v)} ${U.f}` : "The curve does not reach the target point: push the model further."),
+      table: {heads: ["Step", `Monitored Displ, ${U.l}`, `Base Force, ${U.f}`, ...(hinge ? heads : []), ...more.map(x => x[0])], rows: r.pts.map(([d, v], i) => { const x = el ? near(i) : near(d); return [r.steps[i], d, v, ...(hinge ? heads.map(k => count[i] ? count[i][k] : "") : []), ...more.map(k => x ? x[k[1]] : "")]; })}};
+  }, "<b>Empty boxes</b><br>The value in brackets is taken, from the program's own results. Type a value to use yours.");
+}
+function rwPushOwnRows(o) { return o.t.rows.filter(r => (o.s < 0 || String(r[o.s]) === o.set) && String(r[o.c]) === o.case); }
+function rwPushOwnSaid(o) {
+  const f = o.t.fields, rows = rwPushOwnRows(o), i = o.K[4] ? col(f, o.K[4]) : -1, r = i < 0 ? null : rows.find(x => /^(yes|true|1)$/i.test(String(x[i]))); if (!o.K[4]) return [];
+  return r ? [...o.K[5], ...o.K[6]].filter(k => col(f, k) >= 0).map(k => [k, rwSay(isNum(r[col(f, k)]) ? +r[col(f, k)] : r[col(f, k)])]) : [["Point found", "No"]];
+}
+function rwPushOwnPlot(o, demand, heads) {
+  const f = o.t.fields, U = etrUnits(), rows = rwPushOwnRows(o), at = k => col(f, k), pts = p => rows.map(r => p.map(k => parseFloat(r[at(k)]))).filter(p0 => p0.every(isFinite)), sp = /^Sd/.test(o.K[2][0]), i = o.K[4] ? at(o.K[4]) : -1, hit = i < 0 ? null : rows.find(x => /^(yes|true|1)$/i.test(String(x[i]))), marks = [];
+  const series = [{name: "Capacity", ink: "#00a000", pts: pts(o.K[2])}]; if (demand && o.K[3]) series.push({name: "Demand", ink: "#ff0000", pts: pts(o.K[3]), dots: false}); if (demand && hit) { const m = o.K[5].map(k => parseFloat(hit[at(k)])); if (m.every(isFinite)) marks.push({x: m[0], y: m[1]}); }
+  return {title: `${o.K[1]} (${o.case})`, xl: `${sp ? "Spectral Displacement" : "Displacement"}, ${U.l}`, yl: sp ? "Spectral Acceleration, g" : `Base Reaction, ${U.f}`, series, marks, foot: marks.length ? `Point found by ${progLabel(program)}: ${rwSay(marks[0].x)}, ${rwSay(marks[0].y)}` : undefined, table: {heads: f, rows}};
+}
+const rwPushover = () => rwPush();
 // ---- ETABS 23.2's Display > Show Tables (Ctrl+T): Choose Tables for Display, the table viewer window and
 // Modify/Show Database Table Format, item for item as pictured on Ahmed's PC (field/reference-forms/etabs/Display:
 // Show Tables 1-6, Table Viewer 1-5, Table Format 1-6). SAP2000 and SAFE keep the tables dock.
@@ -7479,12 +8095,17 @@ async function liveUnits(u) {
 // keeps its numbers (ratios, rotations, periods, names).
 const resultDims = (() => {
   const d = {}, put = (k, names) => names.split(" ").forEach(n => d[n.toLowerCase()] = k);
-  put([0, 1], "U1 U2 U3 UX UY UZ Station ObjSta ElemSta ElemStation Disp DispX DispY Elevation Height X Y Z GlobalX GlobalY GlobalZ CentroidX CentroidY CentroidZ XCM YCM XCR YCR XCCM YCCM Length CumulativeX CumulativeY");
+  put([0, 1], "U1 U2 U3 UX UY UZ Station ObjSta ElemSta ElemStation Disp DispX DispY Elevation Height X Y Z GlobalX GlobalY GlobalZ CentroidX CentroidY CentroidZ XCM YCM XCR YCR XCCM YCCM Length CumulativeX CumulativeY X-Coor Y-Coor Z-Coor");
   put([1, 0], "P V2 V3 F1 F2 F3 FX FY FZ VX VY Pu Vu2 Vu3 Vu Force Weight");
   put([1, 1], "T M1 M2 M3 MX MY MZ Mu2 Mu3 Tu Mu");
   put([1, -1], "F11 F22 F12 FMax FMin FVM V13 V23 VMax MassX MassY MassZ Mass");
   put([1, 0], "M11 M22 M12 MMax MMin");
   put([1, -2], "S11 S22 S12 S13 S23 SMax SMin SVM");
+  // Total Energy Components, the virtual work tables, soil pressures and diaphragm forces of a table file (2026-12-31).
+  put([1, 1], "Input Kinetic Potential GlobalDamp ModalDamp LinkDampers LinkHyst LinkHystrtc EnergyError Energy VirtualWork");
+  put([1, -2], "SoilPressure Pressure MaxPress MinPress");
+  put([1, 0], "FXA FYA FXR FYR FXDia FYDia BaseForce TDShear PPtShear");
+  put([0, 1], "Displ TDDispl PPtDispl PPtSD SdCapacity SdDemand U1Plastic U2Plastic U3Plastic");
   put([0, 2], "AsTop AsBot AsMin AsMax Ast TopArea BotArea");
   return d;
 })();
@@ -7495,7 +8116,9 @@ function convertTables(tables, from, to) {
   if (!ff || !tf || !fl || !tl || ff === tf && fl === tl) return tables;
   const out = {};
   for (const [n, t] of Object.entries(tables || {})) {
-    const k = (t.fields || []).map(f => { const d = resultDims[String(f).toLowerCase()]; return d ? Math.pow(ff / tf, d[0]) * Math.pow(fl / tl, d[1]) : 0; });
+    // UX, UY, UZ are masses in the mass tables and plain ratios in the modes' ones, not movements (2026-12-31).
+    const own = /assembled ?joint ?mass|^mass summary/i.test(n) ? [1, -1] : /participating|participation|direction factors/i.test(n) ? null : undefined;
+    const k = (t.fields || []).map(f => { const d = own !== undefined && /^u[xyz123]$/i.test(f) ? own : resultDims[String(f).toLowerCase()]; return d ? Math.pow(ff / tf, d[0]) * Math.pow(fl / tl, d[1]) : 0; });
     if (!k.some(Boolean)) { out[n] = t; continue; }
     out[n] = Object.assign({}, t, {rows: (t.rows || []).map(r => r.map((v, i) => { if (!k[i] || v === "" || v === null) return v; const x = typeof v === "number" ? v : parseFloat(v); return isFinite(x) && (typeof v === "number" || /^\s*-?[\d.]/.test(v)) ? +(x * k[i]).toPrecision(12) : v; }))});
   }
@@ -11052,7 +11675,7 @@ function sapPushoverForm(kind, row, taken, tables, old, done) {
   q(d, "#poA").onclick = () => sapPoAxisForm(axis, two ? val("PlotAxes") : "", q(d, "#poU").value, r => { axis = r; });
   d.querySelectorAll("[data-more]").forEach(b => b.onclick = () => sapPoMoreForm(b.dataset.more.split(",")[0], k => more[k] ?? v(k), (k, x) => { more[k] = x; }));
   if (d.querySelector("#poS")) q(d, "#poS").onclick = () => sapPoSoilForm(kind, soil, q(d, "#poU").value, r => { soil = r; });
-  if (d.querySelector("#poP")) q(d, "#poP").onclick = () => Object.values((P && P.tables) || {}).some(t => /pushover|capacitycurve/.test(norm(t.name)) && t.rows && t.rows.length) ? act("xy:pushover") : hmSay("There is no pushover curve to plot: run a nonlinear static pushover case first.", true);
+  if (d.querySelector("#poP")) q(d, "#poP").onclick = () => Object.values((P && P.tables) || {}).some(t => /pushover|capacitycurve/.test(norm(t.name)) && t.rows && t.rows.length) ? act("rw:push") : hmSay("There is no pushover curve to plot: run a nonlinear static pushover case first.", true);
   async function save() {
     const n = q(d, "#poN").value.trim(); if (!n) return formError(d, "Give the parameters a name."); if (taken.includes(n)) return formError(d, `There is already a set named ${n}.`);
     const out = {...row, ...more}; delete out.ParamName;
@@ -12352,7 +12975,7 @@ function etnCommands() {
   if (!window.cpmLive || !ecOn()) return;
   menus(); // the menu builders hand etnStash the items as they stand now (greyed, ticked)
   const rows = [], walk = (list, path) => { for (const it of list || []) { if (!it) continue; if (Array.isArray(it[1])) walk(it[1], path + it[0] + " > "); else if (it[1]) rows.push({label: path + it[0], act: it[1], off: !!it[3]}); } };
-  for (const k of ["Model", "File", "Define", "Draw", "Analyze", "Design", "Detailing", "Options", "Tools"]) { const before = rows.length; walk(forProgram({x: (etnStash.items || {})[k] || []}).x, ""); rows.splice(before, 0, ...(rows.length > before ? [{group: k}] : [])); }
+  for (const k of ["Model", "File", "Define", "Draw", "Analyze", "Display", "Design", "Detailing", "Options", "Tools"]) { const before = rows.length; walk(forProgram({x: (etnStash.items || {})[k] || []}).x, ""); rows.splice(before, 0, ...(rows.length > before ? [{group: k}] : [])); }
   const html = rows.map((r, i) => r.group ? `</optgroup><optgroup label="${esc(r.group)}">` : `<option value="${i}"${r.off ? " disabled" : ""}>${esc(r.label)}${ticked(r.act) ? " (on)" : ""}</option>`).join("").replace(/^<\/optgroup>/, "") + "</optgroup>";
   const run = d => { const r = rows[+q(d, "#ecL").value]; if (!r || r.off) return false; d.close(); act(r.act); return false; };
   const d = dialog("Engine Commands", `<select id="ecL" size="18" style="width:100%;min-width:360px">${html}</select>`, [["Run", run], ["Close"]], {width: 420});
@@ -18934,14 +19557,14 @@ function etaDisplayMenu(has) {
   const hist = has(/timehistory|historycase|plotfunction/);
   return [["Undeformed Shape", "r:model", "F4"], ["Load Assigns", [["Joint...", "edl:joint"], ["Frame...", "edl:frame"], ["Shell...", "edl:shell"]]], 0,
     ["Deformed Shape...", "dlg:deformed", "F6", !disp.size],
-    ["Force/Stress Diagrams", [["Support/Spring Reactions...", "dlg:reactions", "F7", !reacts.size], ["Soil Pressure...", "vals:spring", "", !has(/soilpressure/)], 0,
-      ["Frame/Pier/Spandrel/Link Forces...", "dlg:forces", "F8", !forces.size], 0, ["Shell Stresses/Forces...", "dlg:shells", "F9", !shellRes.size], ["Strip Forces...", "dlg:strips", "", !etrStripTable()], 0, ["Diaphragm Forces...", "vals:diaphragm", "", !has(/diaphragmforce/)]]],
-    ["Display Performance Check...", "vals:hinge", "", !has(/performance|acceptance/)], ["Display Performance Check Usage Ratio Diagram...", "vals:hinge", "", !has(/performance|acceptance/)], 0,
-    ["Energy/Virtual Work Diagram...", "edl:energy", "", !forces.size], ["Cumulative Energy Components...", "xy:energy", "", !has(/cumulativeenergy|energycomponent/)], 0,
-    ["Story Response Plots...", "dlg:storyPlot", "", !P || !storyTables().length], ["Combined Story Response Plots...", "dlg:storyPlot", "", !has(/combinedstory/)], 0,
-    ["Response Spectrum Curves...", "xy:spectrum", "", !has(/responsespectrumcurve|spectrumcurve/)], ["Plot Functions...", "xy:history", "F12", !hist],
-    ["Quick Hysteresis", [["Links...", "vals:link", "", !has(/hysteresis/)], ["Hinges...", "vals:hinge", "", !has(/hysteresis/)]]], 0,
-    ["Static Pushover Curve...", "xy:pushover", "", !has(/pushover|capacitycurve/)], ["Hinge Results...", "vals:hinge", "", !has(/hinge/)], ["Floor Vibration Results...", [["Vibration Response...", "vals:", "", !has(/floorvibration|walkingvibration/)]]], 0,
+    ["Force/Stress Diagrams", [["Support/Spring Reactions...", "dlg:reactions", "F7", !reacts.size], ["Soil Pressure...", "rw:soil", "", !rwHas("soil")], 0,
+      ["Frame/Pier/Spandrel/Link Forces...", "dlg:forces", "F8", !forces.size], 0, ["Shell Stresses/Forces...", "dlg:shells", "F9", !shellRes.size], ["Strip Forces...", "dlg:strips", "", !etrStripTable()], 0, ["Diaphragm Forces...", "rw:dia", "", !rwHas("dia")]]],
+    ["Display Performance Check...", "vals:hinge", "", !has(/performance|acceptance/)], ["Display Performance Check Usage Ratio Diagram...", "rw:usage", "", !rwHas("perf")], 0,
+    ["Energy/Virtual Work Diagram...", "edl:energy", "", !forces.size && !rwHas("vw")], ["Cumulative Energy Components...", "rw:energy", "", !rwHas("energy")], 0,
+    ["Story Response Plots...", "dlg:storyPlot", "", !P || !storyTables().length], ["Combined Story Response Plots...", "rw:story", "", !P || !storyTables().length], 0,
+    ["Response Spectrum Curves...", "rw:spectra", "", !rwHas("acc")], ["Plot Functions...", "xy:history", "F12", !hist],
+    ["Quick Hysteresis", [["Links...", "vals:link", "", !has(/hysteresis/)], ["Hinges...", "rw:hinges", "", !rwHas("hinge")]]], 0,
+    ["Static Pushover Curve...", "rw:push", "", !has(/pushoverresults|pushovercurve/)], ["Hinge Results...", "rw:hinges", "", !rwHas("hinge")], ["Floor Vibration Results...", [["Vibration Response...", "rw:vib", "", !rwHas("vib")]]], 0,
     ["Save Named Display...", "edl:save"], ["Show Named Display...", "edl:show", "", !etaNamed().length], 0, ["Show Tables...", "tables", "Ctrl+T"]];
 }
 // SAFE 20.1's Display menu: ETABS's (the same platform) without what SAFE has not (performance checks, energy, story
@@ -18968,9 +19591,9 @@ function sapDisplayMenu(has) {
     ["Show Element Load Assigns", misc("l")], ["Show Paths...", "sdl:paths", "", true], 0,
     ["Show Load Case Tree...", "sdl:tree"], 0,
     ["Show Deformed Shape...", "dlg:deformed", "F6", !disp.size], ["Show Forces/Stresses", [["Joints...", "dlg:reactions", "", !reacts.size], ["Frames/Cables/Tendons...", "dlg:forces", "", !forces.size], ["Shells...", "dlg:shells", "", !shellRes.size], ["Links...", "vals:link", "", !has(/link/)]], "", !reacts.size && !forces.size && !shellRes.size],
-    ["Show Virtual Work Diagram...", "edl:energy", "", !forces.size], ["Show Influence Lines...", "vals:", "", !has(/influence/)], 0,
-    ["Show Response Spectrum Curves...", "xy:spectrum", "", !has(/responsespectrum/)], ["Show Plot Functions...", "xy:history", "F12", !has(/timehistory|historycase|plotfunction/)], 0,
-    ["Show Static Pushover Curve...", "xy:pushover", "", !has(/pushover|capacitycurve/)], ["Show Hinge Results...", "vals:hinge", "", !has(/hinge/)], 0,
+    ["Show Virtual Work Diagram...", "edl:energy", "", !forces.size && !rwHas("vw")], ["Show Influence Lines...", "vals:", "", !has(/influence/)], 0,
+    ["Show Response Spectrum Curves...", "rw:spectra", "", !rwHas("acc")], ["Show Plot Functions...", "xy:history", "F12", !has(/timehistory|historycase|plotfunction/)], 0,
+    ["Show Static Pushover Curve...", "rw:push", "", !has(/pushoverresults|pushovercurve/)], ["Show Hinge Results...", "rw:hinges", "", !rwHas("hinge")], 0,
     ["Show Floor Vibration Results...", [["Walking Vibrations...", "sdl:walking"]]], 0,
     ["Show Tables...", "tables", "Ctrl+T"], 0,
     ["Save Named Display...", "edl:save"], ["Show Named Display...", "edl:show", "", !etaNamed().length], ["Show Named View...", "sdl:view", "", true]];
