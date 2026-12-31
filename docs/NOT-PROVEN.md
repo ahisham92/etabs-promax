@@ -805,10 +805,10 @@ follows is in no picture, save or table:
 
 | What | Written from | What would prove it |
 | --- | --- | --- |
-| Uniform and general reinforcing: what the forms start with in a US model | The metric pictures and ETABS's bar list | The two forms in a model in feet |
-| The side of the strip a design diagram is drawn on, and its scale | The strip pictures show the colours only | A picture of a strip's diagram with values |
+| The side of the strip a design or a force diagram (Display > Strip Forces) is drawn on, and its scale | The form is as pictured and the values are the program's own Strip Forces table; the side and the scale are ours | A picture of a strip's diagram with values |
 | Slab reinforcing on the finite elements and crack widths | In no table of ETABS's: the forms say so and draw nothing | A table or an API call that gives them |
-| Shell contours when joints are not averaged; design components other than As, Asw, the spacing and Crack Phi | The averaged picture and the table's fields | A picture of each |
+| Contour averaging By Selected Groups for a shell in none of the groups picked, which keeps each element's own values here; how ETABS rounds the ends of the contour range | The pictured form, and M11 with None (2026-12-31), which is drawn element by element as ETABS's | A picture with one group of two picked |
+| Design components of the concrete shells other than As, Asw, the spacing and Crack Phi | The table's fields | A picture of each |
 | Joists and composite beams told apart in the Design submenus | The section's own shape and name | A model with both, each menu open |
 | Drawing Sheet Setup: the margins, title block, text sizes and gaps that Folio, Legal, A3, A2, A0, ANSI Engineering E picked again and ANSI Architectural B to E1 set; whether a Metric (ISO) sheet's sizes are in inches in the file | Every width and height, and all of the other sizes, are as pictured (2026-12-31). These leave margins and text as they were; the Engine keeps inches, as for the other types | A picture of the whole form at each of these sizes, and a file saved with A4 |
 | The CSI Calculator: the key that opens it, its functions, its View and Edit menus | One picture of the form. ETABS 23.2's Tools and Options menus have no entry for it (pictures of 2026-12-31). In Drawing Sheet Setup, Shift+Enter pressed OK and opened nothing (ETABS 23.2, 2026-12-31), so the Engine opens it only in a number cell of the design grids | A picture of each menu open, and the key |
