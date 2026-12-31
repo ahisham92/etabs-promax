@@ -83,6 +83,12 @@ Proven since (2026-12-31, ETABS 23.2 on Ahmed's PC, 109 files the Engine wrote, 
   preferences of BS 5950, by its tables or its API; and a link property on a frame, for which it has no table. For masonry under ACI 530 its text
   file always says ductility Special and phi 0.8 for shear, whatever the form has: the .EDB holds the form's own, and the Engine reads that.
 - 212 more files (D0001 to D0396, each with the edits of those before it): ETABS opened the last one and eight others and kept every edit.
+- The composite shear wall, the brace with restrained buckling, the standard joist (also by its envelope), the tee, double angle, double channel, rod
+  and custom joist the Engine makes in the .EDB, opened by ETABS 23.2 with every size kept, and drawn again by it with the same values (NPZ15 and
+  NPZ16, 2026-12-31). A brace's own inelastic data and an Envelope joist are, in the record and in the .e2k, as ETABS saved them itself. ETABS keeps
+  no capacities for a Standard joist, and no Fy or Du for a brace whose curve is EPP.
+- The words EV and DV of an Italian NTC function, and slab rebar on layer A or B, by number or by spacing: opened by ETABS as written (NPZ15).
+- The Factors tab of the 19 slab design codes: every item, word and starting value as pictured in ETABS 23.2 (CLICKS2 line 10, 2026-12-31).
 - ETABS Ultimate's own saves (U1 to U11, V2): slab rebar on layers A and B, a strip's covers given and put back, a strip's end moved, a story added
   above strips, a slab's finite element covers, factor and Ignore PT, a tendon section's area and notes, and a tendon's own jacking and losses in N
   and mm are where the Engine writes them.
@@ -707,7 +713,6 @@ byte for byte (`EdbFunctionCodesTests`). What they do not show:
 
 | What | Written from | What would prove it |
 | --- | --- | --- |
-| Italian NTC: the words EV and DV of the .e2k | EH and DH, SLO to SLC and the four use classes, all ETABS's own words (NPZ14, 2026-12-31). A function whose site is User Specified has no words in ETABS: its own export stops there, so the Engine writes its points | One vertical function saved by ETABS (NPZ15, step I1) |
 
 ETABS's saves of 2026-12-31 (NPZ11, U1 to U7, 62 functions, and its form's TSC-2018, F09) added a site by latitude and longitude, zip code or island, a site class F with its
 coefficients, Eurocode 8 for every ground of Norway and Portugal, for A, B and D of Malaysia's three territories and for Other, the Italian 3274's elastic levels, the zone User of
@@ -742,7 +747,6 @@ ETABS's and SAP2000's Information forms are built from pictures of each (ETABS U
 | A composite beam's Consider Axial Force and Magnify Moments, Lx, Ly and Lz: shown, not changed, as ETABS's table has no column for them | | A save with each changed |
 | Rows of a bracing or vibration choice other than the pictured one (Length Specified; criteria other than Walking) | The table's columns | A picture of each choice |
 | A support line on layer Other (A and B are ETABS's own records, 2026-12-31) | The number 0, as ETABS's design strip and slab rebar on Other have it | A save with a support line on Other |
-| Slab rebar counted by spacing: the words "Maximum Bar Spacing" | ETABS's table (Max Spacing) | A picture of one |
 | A strain gauge, slab panel, support line or slab rebar given another unique name: made again under it, with a GUID of its own | | |
 | A link given another unique name (the record's name alone changes) | | ETABS opens such a file (CLICKS2 line 7 has ETABS's own) |
 | Slab Information: the rows under Property Modifiers, Joint Offsets, Thickness Overwrites, Floor Meshing Options, Edge Releases and Groups, and the words of a value other than the default | The items of the Assign forms | Pictures with each one open, and with a value given |
@@ -772,8 +776,7 @@ Not in the program's own file:
 
 | What | Where it goes |
 | --- | --- |
-| The composite shear wall, the brace with restrained buckling, the standard joist, the tee, double angle, double channel, rod and custom joist the Engine makes in the .EDB: ETABS's own shapes since 2026-12-31, not opened in ETABS yet. A brace's own force-deformation values and a joist's own capacities | Every byte of each record compared with ETABS's own record of the same section (F22, F23 and SHAPES), areas, inertias and moduli the same, torsion within 0.4% (a custom joist's 2%), shear areas within 0.5%. All other shapes were opened by ETABS, which kept every value but a precast one's torsion constant (1% more) (NPZ9 to NPZ13) | NPZ15, step S |
-| A joist section of Design Type Envelope made in the Engine: the one shape left on a stand-in | In the .EDB as a General section of the same properties, with the form's sizes in File > Comments and Log; the Run puts the joist in through ETABS's own table (proven 2026-12-30) | An Envelope joist saved by ETABS (NPZ15, step J) |
+| A custom joist whose top chord is two channels and whose bottom chord is two angles: its two plastic moduli and the height of its plastic axis | ETABS's own redrawn record of one such joist (NPZ16's E-JCL, 2026-12-31) says 0 for the three, of another (NPZ15's E-CJ2) the true ones; the Engine writes the true ones for both. No analysis uses them. All else of the seven chord pairs is ETABS's: areas, inertias and elastic moduli the same, torsion within 1.2%, shear areas within 1% | What makes ETABS stop at 0 |
 
 ## SAFE's forms beside its pictures (2026-12-30)
 
@@ -813,5 +816,4 @@ follows is in no picture, save or table:
 | Shell contours when joints are not averaged; design components other than As, Asw, the spacing and Crack Phi | The averaged picture and the table's fields | A picture of each |
 | Joists and composite beams told apart in the Design submenus | The section's own shape and name | A model with both, each menu open |
 | Drawing Sheet Setup: what Folio, Legal, Tabloid, A3 to A0, ANSI E picked again and ANSI Architectural B to E1 set; whether a Metric (ISO) sheet's sizes are in inches in the file | Letter, A4, ANSI A to D and the title block of Architectural A are as pictured (2026-12-31). The others get the published width and height of the size and leave margins and text as they were; the Engine keeps inches, as for the other types | A picture of the form at each of these sizes, and a file saved with A4 |
-| Concrete slab preferences of codes other than ACI 318, BS 8110-97, CSA A23.3-19, Eurocode 2-2004 and AS 3600-2018 (these are as pictured, 2026-12-31): the factors a new model starts with | The factors as SAFE's files hold them for the same code and edition; the four pictured codes agree with those | A picture of each code's Factors tab |
 | The CSI Calculator: the key that opens it, its functions, its View and Edit menus | One picture of the form. In Drawing Sheet Setup, Shift+Enter pressed OK and opened nothing (ETABS 23.2, 2026-12-31), so the Engine opens it only in a number cell of the design grids | A picture of each menu open, and the key |

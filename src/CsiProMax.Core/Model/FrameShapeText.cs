@@ -34,7 +34,13 @@ static class FrameShapeText
     };
 
     // A joist's and a brace's own values, in blocks of their own after the concrete sections.
-    static readonly (string Word, string Field)[] Joist = [("DESIGNTYPE", "DesignType"), ("DEPTH", "Depth"), ("UNITWT?", "UnitWeight"), ("ANALYSISI33", "AnalysisI33")];
+    static readonly (string Word, string Field)[] Joist = [("DESIGNTYPE", "DesignType"), ("DEPTH", "Depth"), ("UNITWT?", "UnitWeight"), ("ANALYSISI33", "AnalysisI33"), ("MOMCAP?", "MomentCap"), ("SHEARCAP?", "ShearCap"), ("MINSPAN?", "MinSpanLen"), ("MAXSPAN?", "MaxSpanLen")];
+    // The own inelastic data of a brace, three lines after the word User (U-EY to U-TN of NPZ15, 2026-12-31): FYTENSION is said of an EPP one too, with its FU0.
+    static readonly (string Word, string Field)[] BraceCurve = [("FDTYPE", "FDType"), ("ISSYMMETRIC", "Symmetric"), ("KO", "InitStiff"), ("KF", "FinalStiff"), ("FYTENSION", "TensFy"), ("FUOTENSION", "TensFu0"), ("FYCOMPRESSION?", "CompFy"), ("FUOCOMPRESSION?", "CompFu0"),
+            ("DUTENSION?", "TensDu"), ("DXTENSION", "TensDx"), ("DUCOMPRESSION?", "CompDu"), ("DXCOMPRESSION?", "CompDx")],
+        BraceLimits = [("TENSIONIO", "TensIO"), ("TENSIONLS", "TensLS"), ("TENSIONCP", "TensCP"), ("COMPRESSIONIO?", "CompIO"), ("COMPRESSIONLS?", "CompLS"), ("COMPRESSIONCP?", "CompCP")],
+        BraceHardening = [("TENSIONHARDENINGFACTOR", "TensHF"), ("TENSIONMAXSTRAIN", "TensMaxDef"), ("TENSIONACCUMSTRAIN", "TensAccDef"), ("TENSIONSTRAINPROPORTION", "TensProDef"), ("COMPRESSIONHARDENINGFACTOR?", "CompHF"), ("COMPRESSIONMAXSTRAIN?", "CompMaxDef"),
+            ("COMPRESSIONACCUMSTRAIN?", "CompAccDef"), ("COMPRESSIONSTRAINPROPORTION?", "CompProDef")];
     static readonly (string Word, string Field)[] Brace = [("BRBWEIGHT", "Weight"), ("AREAYIELDINGCORE", "AreaYC"), ("STIFFNESSELASTICSEGMENT", "StiffES"), ("LENGTHYIELDINGCORE", "LengthYC"), ("LENGTHELASTICSEGMENT", "LengthES")];
 
     // The lines of a section made of others, after all the sections: the first word of each, its words and their fields. The same word of a cellular one's hole twice, as ETABS writes it.
@@ -50,7 +56,7 @@ static class FrameShapeText
         ("Custom Steel Joist", "CUSTOMSTEELJOIST", [("DEPTH", "Depth"), ("PANELLENGTH", "PanelWidth"), ("TRUSSTYPE", "TrussType"), ("TOPCHORDSECTION", "TopChord"), ("BOTTOMCHORDSECTION", "BottomChord"), ("JOISTWEBSECTION", "WebMembers")]), // F22
     ];
 
-    static bool IsName(string field) => field is "DesignType" or "FillMat" or "EncaseMat" or "EmbedISect" or "ISection" or "TPMaterial" or "BPMaterial" or "TopRootISection" or "BottomRootISection" or "MirrorAbt2" or "TrussType" or "TopChord" or "BottomChord" or "WebMembers";
+    static bool IsName(string field) => field is "DesignType" or "FDType" or "Symmetric" or "FillMat" or "EncaseMat" or "EmbedISect" or "ISection" or "TPMaterial" or "BPMaterial" or "TopRootISection" or "BottomRootISection" or "MirrorAbt2" or "TrussType" or "TopChord" or "BottomChord" or "WebMembers";
 
     static bool Bottom(string field) => field.StartsWith("BP", StringComparison.Ordinal);
     static bool Plate(string field) => field.StartsWith("TP", StringComparison.Ordinal) || Bottom(field);
@@ -86,7 +92,17 @@ static class FrameShapeText
 
     /// <summary>The program's table and text say Standard or Envelope where the form's list may say how the loads are given (EtabsDesignAtRun).</summary>
     static IReadOnlyDictionary<string, string> JoistRow(IReadOnlyDictionary<string, string> row) =>
-        new Dictionary<string, string>(row) { ["DesignType"] = row.GetValueOrDefault("DesignType") is "Envelope" ? "Envelope" : "Standard" };
+        new Dictionary<string, string>(row.Where(v => FrameTableShapes.Keeps("Standard Joist Section", v.Key, row))) { ["DesignType"] = row.GetValueOrDefault("DesignType") is "Envelope" ? "Envelope" : "Standard" };
+
+    // The three lines of a brace's own data, or null when a value is not given.
+    static List<List<string>>? OwnBrace(IReadOnlyDictionary<string, string> given)
+    {
+        var row = new Dictionary<string, string>(given.Where(v => v.Value.Length > 0 && FrameTableShapes.Keeps("Buckling Restrained Brace", v.Key, given)));
+        row.TryAdd("FDType", "EPP"); row.TryAdd("Symmetric", "Yes");
+        if (row["FDType"] != "Trilinear") foreach (var side in new[] { "Tens", "Comp" }) if (row.TryGetValue(side + "Fu0", out var top)) row[side + "Fy"] = top;
+        var lines = new[] { BraceCurve, BraceLimits, BraceHardening }.Select(w => Tokens(w, row)).ToList();
+        return lines.Any(l => l is null) ? null : [.. lines.Select(l => l!)];
+    }
 
     /// <summary>The blocks of the joists and the braces, each with its heading; only what the model's own text does not have.</summary>
     public static IEnumerable<(string Heading, List<List<string>> Lines)> Blocks(StructuralModel m)
@@ -94,7 +110,8 @@ static class FrameShapeText
         IEnumerable<(FrameSection S, IReadOnlyDictionary<string, string> Row)> Of(string shape) => m.FrameSections.Where(s => s.Shape == shape).Select(s => (s, PropertyDefs.FrameExtras(s)));
         yield return ("USER STEEL JOIST SECTIONS", [.. Of("Standard Joist Section").Where(x => Tokens(Joist, JoistRow(x.Row)) is not null).Select(x => (List<string>)["JOISTSECTION", Quote(x.S.Name), .. Tokens(Joist, JoistRow(x.Row))!])]);
         yield return ("BUCKLING RESTRAINED BRACE SECTIONS", [.. Of("Buckling Restrained Brace").Where(x => Tokens(Brace, x.Row) is not null)
-            .SelectMany(x => new List<string>[] { ["BRBSECTION", Quote(x.S.Name), .. Tokens(Brace, x.Row)!], ["BRBSECTION", Quote(x.S.Name), "INELASTICDATATYPE", Quote("Default")] })]);
+            .SelectMany(x => new List<string>[] { ["BRBSECTION", Quote(x.S.Name), .. Tokens(Brace, x.Row)!], ["BRBSECTION", Quote(x.S.Name), "INELASTICDATATYPE", Quote(OwnData(x.Row) is null ? "Default" : "User")] }.Concat((OwnData(x.Row) ?? []).Select(l => (List<string>)["BRBSECTION", Quote(x.S.Name), .. l])))]);
+        static List<List<string>>? OwnData(IReadOnlyDictionary<string, string> row) => row.GetValueOrDefault("UserInElast") == "Yes" ? OwnBrace(row) : null;
     }
 
     /// <summary>The joists' and braces' blocks of a text just read put into their forms. A block with a word that is not known stays as it was read, and goes back so.</summary>
@@ -108,8 +125,8 @@ static class FrameShapeText
     public static IEnumerable<string> NotSaid(StructuralModel m)
     {
         foreach (var s in m.FrameSections)
-            if (s.Shape == "Buckling Restrained Brace" && PropertyDefs.FrameExtras(s).GetValueOrDefault("UserInElast") == "Yes") yield return $"section {s.Name}: the brace's own inelastic data (ETABS's default goes in the text)"; // ETABS itself
-            else if (s.Shape == "Standard Joist Section" && PropertyDefs.FrameExtras(s) is var row && new[] { "MomentCap", "ShearCap", "MinSpanLen", "MaxSpanLen", "SpanLength", "TLCapacity", "LLDeflCap", "MomInertia" }.Where(k => TryNumber(row.GetValueOrDefault(k) ?? "", out var v) && v != 0).ToList() is { Count: > 0 } more)
+            if (s.Shape == "Buckling Restrained Brace" && PropertyDefs.FrameExtras(s) is var brace && brace.GetValueOrDefault("UserInElast") == "Yes" && OwnBrace(brace) is null) yield return $"section {s.Name}: the brace's own inelastic data, which is not all given (ETABS's default goes in the text)"; // ETABS itself
+            else if (s.Shape == "Standard Joist Section" && PropertyDefs.FrameExtras(s) is var row && new[] { "SpanLength", "TLCapacity", "LLDeflCap", "MomInertia" }.Where(k => TryNumber(row.GetValueOrDefault(k) ?? "", out var v) && v != 0).ToList() is { Count: > 0 } more)
                 yield return $"section {s.Name}: the joist's {string.Join(", ", more)}";
     }
 
@@ -153,7 +170,13 @@ static class FrameShapeText
         foreach (var (line, words) in new[] { ("JOISTSECTION", Joist), ("BRBSECTION", Brace) })
             if (first == line && s.Shape == (line == "JOISTSECTION" ? "Standard Joist Section" : "Buckling Restrained Brace"))
             {
-                if (first == "BRBSECTION" && rest is [_, "INELASTICDATATYPE", { } type]) { if (Unquote(type) != "Default") return false; Put(s, new() { ["UserInElast"] = "No" }); return true; }
+                if (first == "BRBSECTION" && rest is [_, "INELASTICDATATYPE", { } type]) { if (Unquote(type) is not ("Default" or "User")) return false; Put(s, new() { ["UserInElast"] = Unquote(type) == "User" ? "Yes" : "No" }); return true; }
+                if (first == "BRBSECTION" && new[] { BraceCurve, BraceLimits, BraceHardening }.Select(w => Row(w, rest.Skip(1).ToList())).FirstOrDefault(r => r is not null) is { } data)
+                {
+                    if (data.GetValueOrDefault("FDType") is { } kind && kind != "Trilinear") { data.Remove("TensFy"); data.Remove("CompFy"); }
+                    Put(s, data);
+                    return true;
+                }
                 if (Row(words, rest.Skip(1).ToList()) is not { } own) return false;
                 Put(s, own);
                 return true;

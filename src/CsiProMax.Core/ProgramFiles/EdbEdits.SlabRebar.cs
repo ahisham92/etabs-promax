@@ -23,7 +23,7 @@ namespace CsiProMax.ProgramFiles;
 /// ETABS 23.2 writes the same record into its own .EDB (its own save RB1, 2026-12-23: slab rebar on Story2 of two stories, put
 /// in through its tables). It told two more things: the story is counted from the top (Story2 is 1), and ETABS keeps the
 /// vertical offset as the depth below the slab top, 50 for 50, where SAFE keeps it negative. Its layer came out as Other
-/// (0); ETABS's table refused A and B, so those two are said to be not proven in ETABS, and so is a number of bars.
+/// (0). Its table refused A and B; ETABS opened both, by number and by spacing, and showed them as written (NPZ15, 2026-12-31).
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -58,10 +58,10 @@ public sealed partial class EdbEdits
         if (Safe20SlabRebarRefusal(m, b) is { } why) throw Refused(why);
         var lengthM = ModelUnits.LengthM(m.Units.Length) ?? 0.0254;
         var inches = Math.Abs(lengthM - 0.0254) < 1e-9;
-        if (!inches || IsSafe227) NotProven($"slab rebar {b.Name} {(inches ? "in SAFE 22.7's file" : "in a file whose length unit is not the inch")}");
-        if (b.Layer == "Other") NotProven($"slab rebar {b.Name} on layer Other");
+        if ((!inches || IsSafe227) && !IsEtabsFile) NotProven($"slab rebar {b.Name} {(inches ? "in SAFE 22.7's file" : "in a file whose length unit is not the inch")}");
+        if (b.Layer == "Other" && !IsEtabsFile) NotProven($"slab rebar {b.Name} on layer Other");
         // Counted from the top in ETABS's own save (RB1); SAFE's saves have one story, where both ways give the same number.
-        if (Stories().Count > 2) NotProven($"slab rebar {b.Name} in a file of more than one story");
+        if (Stories().Count > 2 && !IsEtabsFile) NotProven($"slab rebar {b.Name} in a file of more than one story");
         var list = Model.Section(ObjectsSection).Items![SlabRebarList];
         var items = list.Items ?? [];
         var record = items.FirstOrDefault(r => r.Class == SlabRebarClass && r.Items?[1].Text == b.Name);
@@ -73,7 +73,10 @@ public sealed partial class EdbEdits
         Value Doubles(params double[] d) => new() { Kind = Kind.List, Items = d.Select(Dbl).ToList() };
         Value Ones() => new() { Kind = Kind.List, Items = Enumerable.Range(0, 10).Select(_ => new Value { Kind = Kind.Byte, Number = 1 }).ToList() };
         var total = b.TotalBars > 0;
-        var spacing = total ? (inches ? Safe20RebarSpacing : Safe20RebarSpacing * 0.0254 / lengthM) : b.MaxSpacing;
+        // Bars given by number keep the default spacing asked for, 12 in, or 300 mm in a metric file (ETABS Ultimate's own ULT4, 2026-12-30), and beside it the spacing they have, the width over their number: the forms
+        // show it as Calculated Bar Spacing (ULT4: 4 bars in 1200, 300; SAFE's 4 in 48 in, 12. A record with the 12 in there showed 304.8 for 7 bars, NPZ15 2026-12-31).
+        var spacing = total ? (inches ? Safe20RebarSpacing : Math.Abs(lengthM - 0.3048) < 1e-9 ? 1 : 0.3 / lengthM) : b.MaxSpacing;
+        var bars = total ? b.TotalBars : Safe20RebarBars(b)!.Value;
         var fresh = new Value
         {
             Kind = Kind.Record, Class = SlabRebarClass, Format = SlabRebarFormat,
@@ -82,8 +85,8 @@ public sealed partial class EdbEdits
                 new Value { Kind = Kind.Byte, Number = 1 }, Name(b.Name), I32(story), I32(1), I32(2),
                 Doubles(b.From[0], b.To[0]), Doubles(b.From[1], b.To[1]), Doubles(z, z),
                 I32(DefineTables.RebarSizes(m).FindIndex(x => x.Name == b.BarSize) + 1), I32(m.Materials.FindIndex(x => x.Name == b.Material) + 1),
-                I32(total ? 0 : 1), I32(total ? b.TotalBars : Safe20RebarBars(b)!.Value),
-                Dbl(spacing), Dbl(total ? spacing : (b.WidthLeft + b.WidthRight) / Safe20RebarBars(b)!.Value), Dbl(b.WidthLeft), Dbl(b.WidthRight), Dbl(b.VerticalOffset),
+                I32(total ? 0 : 1), I32(bars),
+                Dbl(spacing), Dbl((b.WidthLeft + b.WidthRight) / bars), Dbl(b.WidthLeft), Dbl(b.WidthRight), Dbl(b.VerticalOffset),
                 Byte0(), Byte0(), Ones(), Ones(), Name(guid), I32(b.Layer switch { "A" => 1, "B" => 2, _ => 0 }),
             ],
         };
