@@ -107,6 +107,41 @@ static class YResultsTests
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
 
+        yield return ("results reader: links with a length in a nonlinear static case and a history, and reactions with the springs' part, are ETABS's own (run RS1N, 2026-12-31)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-states-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-states.zip"), folder);
+                using var run = RunResults.Open(Path.Combine(folder, "states.EDB"));
+                static double N(string t) => double.Parse(t, System.Globalization.CultureInfo.InvariantCulture);
+                foreach (var (table, first) in new[] { ("Element Forces - Links", "P"), ("Element Deformations - Links", "U1"), ("Joint Reactions", "FX"), ("Base Reactions", "FX") })
+                {
+                    var own = File.ReadAllLines(Path.Combine(folder, table + ".txt")).Select(l => l.Split('\t')).ToList();
+                    var head = own[0].ToList();
+                    var values = 0;
+                    foreach (var row in own.Skip(1))
+                    {
+                        string Of(string f) => row[head.IndexOf(f)];
+                        var c = run.Case(Of("OutputCase"))!;
+                        var step = Of("StepNumber") == "" ? 0 : (int)Math.Round(c.Name == "FNA" ? N(Of("StepNumber")) / 0.05 : N(Of("StepNumber")));
+                        var link = first is "P" or "U1" ? run.Links!.ToList().FindIndex(l => l.Name == Of("UniqueName")) : -1;
+                        var ours = first == "P" ? (Of("Location") == "I-End" ? run.GetLinkStateForces(c, step)![link].I : run.GetLinkStateForces(c, step)![link].J)
+                            : first == "U1" ? run.GetLinkStates(c, step)![link].Moved
+                            : table == "Base Reactions" ? run.GetBaseReaction(c, step)! : run.GetReactions(c, step)![run.Joints.First(j => j.Name == Of("UniqueName")).Index];
+                        for (var k = 0; k < 6; k++)
+                        {
+                            double etabs = N(row[head.IndexOf(first) + k]), mine = ours[k] / (first == "U1" ? k < 3 ? 1e3 : 1 : k < 3 ? 1e3 : 1e6);
+                            Check(Math.Abs(etabs - mine) <= (first == "U1" ? 6e-7 : 6e-5), $"{table} {string.Join("|", row.Take(head.IndexOf(first)))} number {k + 1}: ETABS {etabs}, ours {mine}");
+                            if (etabs != 0) values++;
+                        }
+                    }
+                    Check(values > (table == "Base Reactions" ? 9 : 30), table + " compared only " + values + " values other than 0");
+                }
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
         yield return ("results reader: Structa's is gone, its author is named for what follows its work, and cpm y-results and y-compare go by ours", () =>
         {
             var root = SourceText.Root();
