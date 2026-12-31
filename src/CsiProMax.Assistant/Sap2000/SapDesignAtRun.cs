@@ -267,6 +267,7 @@ public static class SapDesignAtRun
                 if (link.Program.Key == CsiProgram.Sap2000.Key && Listed(m) is HashSet<string> now && !now.Contains(key)) return new List<Dictionary<string, string>>();
                 if (Convert.ToInt32(m.DatabaseTables.GetTableForEditingArray(key, "", ref version, ref fields, ref records, ref data)) != 0) m.DatabaseTables.CancelTableEditing();
                 fields ??= []; data ??= [];
+                if (data.Length == 0 && Etabs.EditableTables.ReadByGroupAll(link.Program, m, key) is (string[] allFields, string[] allData, int _)) (fields, data) = (allFields, allData);
                 return Enumerable.Range(0, fields.Length == 0 ? 0 : data.Length / fields.Length)
                     .Select(r => { var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); for (var c = 0; c < fields.Length; c++) row[fields[c]] = data[r * fields.Length + c] ?? ""; return row; }).ToList();
             })!;

@@ -617,6 +617,7 @@ public static partial class EdbModel
                 9 => steel ? "Steel Circle" : "Concrete Circle",
                 7 when steel => "Steel Pipe", // T02 of the big test (2026-12-06)
                 2 when steel => "Steel Channel", 6 when steel => "Steel Tube", // EdbEdits.SteelProfiles.cs
+                3 when steel => "Steel Tee", 5 when steel => "Steel Double Angle", 11 when steel => "Steel Double Channel", 51 when steel => "Steel Rod", // SHAPES, 2026-12-31: "Shape5" until then
                 4 when steel => "Steel Angle", // V01 of the big test (2026-12-06): D B TF TW as its .e2k export
                 62 when !steel => "Concrete Trapezoid", // I10, K04 (2026-12-05)
                 var s => "Shape" + s,
@@ -637,7 +638,9 @@ public static partial class EdbModel
                 8 => ["D", N(t3), "B", N(t2)],
                 9 => ["D", N(t3)],
                 7 => ["D", N(t3), "T", N(D(f, 15))],
-                2 or 4 or 6 when steel => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15))],
+                51 when steel => ["D", N(t3)],
+                5 or 11 when steel => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15)), "DIS", N(D(f, 19))],
+                2 or 3 or 4 or 6 when steel => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15))],
                 62 => ["D", N(t3), "B", N(t2), "BB", N(D(f, bottom))],
                 _ => ["D", N(t3), "B", N(t2)],
             };
@@ -1107,6 +1110,7 @@ public static partial class EdbModel
                     // .$et, 2026-12-04): 21 numbers, the upper half of the 6 x 6 matrix column by column, so UX UY UZ
                     // RX RY RZ are numbers 0, 2, 5, 9, 14 and 20. The program saves them through its units, so 100
                     // comes back as 100.00000000000003; 15 digits is what it writes.
+                    if (EdbSoil.SpringWords(s2, p) is { } soil) { Line(["POINTSPRING", name, .. soil]); continue; }
                     var k = p.Items!.FirstOrDefault(v => v.Kind == Kind.Otherwise)?.Items?[0].Items ?? [];
                     var words = new List<string> { "POINTSPRING", name, "NONLINEARSPECOPTION", Q("QUICK") };
                     string[] dofs = ["UX", "UY", "UZ", "RX", "RY", "RZ"];

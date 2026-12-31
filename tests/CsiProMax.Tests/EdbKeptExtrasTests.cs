@@ -57,7 +57,7 @@ static class EdbKeptExtrasTests
             var why = Refusal(Model(ProgramOptions.Etabs, "small.EDB"), "draw_sap_object", """{"kind":"link","property":"Link1","points":[[0,0,3.2],[2,0,3.2]]}""") ?? throw new Exception("drawn on an ETABS model");
             Check(why.Contains("add_links") && why.Contains("draw_tendon"), "the program's own tools are named: " + why);
         });
-        yield return ("work planes: kept beside an .EDB, which takes slab rebar too, kept on a Modeler model and an .SDB's refusal stays", () =>
+        yield return ("work planes: in ETABS's own .EDB, beside a file with no place for them; the .EDB takes slab rebar too; kept on a Modeler model and an .SDB's refusal stays", () =>
         {
             var plane = """{"name":"WP1","points":[[0,0,0],[6,0,0],[0,6,3]]}""";
             var rebar = """{"name":"SR1","story":"Story2","from":[1,1.5],"to":[5,1.5],"width_left":0.5,"width_right":0.5,"layer":"A","bar_size":"16","material":"DefaultRebar_500","total_bars":6}""";
@@ -67,6 +67,7 @@ static class EdbKeptExtrasTests
             try
             {
                 Check(PanelsKept.Changed(edb.Model, beside) && PanelsKept.Said(edb.Model, beside).Contains("Working plane WP1 kept beside"), "the save says where it is kept");
+                Check(!PanelsKept.Changed(edb.Model, beside, true) && PanelsKept.Said(edb.Model, beside, null, true) == "", "ETABS's own file holds it (EdbWorkPlanes), so nothing goes beside it");
                 PanelsKept.Write(edb.Model, beside);
                 var again = new StructuralModel();
                 Check(PanelsKept.Read(again, beside) == "" && again.WorkPlanes is [{ Name: "WP1", Points: [_, _, [0, 6, 3]] }] && !PanelsKept.Changed(edb.Model, beside), "it comes back with the model");

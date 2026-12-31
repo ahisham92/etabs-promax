@@ -508,6 +508,7 @@ public static partial class EdbSave
         RigidZonePlan(planned, file, plan, edits); // EdbSave.RigidZone.cs
         NewRigidZonesOff(before, target, plan);
         if (safe20 || safe227 || target.Target == ProgramOptions.Etabs) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value, springRenames, beams: false)) { plan.Add(step); edits.Add(step.What); }
+        foreach (var step in EdbSoil.Plan(target, fileModel.Value).Concat(EdbWorkPlanes.Plan(target, fileModel.Value))) { plan.Add(step); edits.Add(step.What); }
         SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         for (var i = takenNames.Count - 1; i >= 0; i--) { plan.Insert(0, takenNames[i]); edits.Insert(0, takenNames[i].What); }
@@ -665,7 +666,7 @@ public static partial class EdbSave
         refused.AddRange(SafeShapesReadBack(back, target, safe20 || safe227));
         refused.AddRange(CompositesReadBack(back, target));
         if (safe20 || safe227 || file.Program.StartsWith("ETABS", StringComparison.Ordinal)) refused.AddRange(OverwritesReadBack(back, target, frames: !safe20 && !safe227)); // ETABS itself
-        if (safe20 || safe227 || target.Target == ProgramOptions.Etabs) refused.AddRange(EdbSafeValues.ReadBack(target, ProgramModel.Open(ProgramFile.Read(bytes))));
+        if (safe20 || safe227 || target.Target == ProgramOptions.Etabs) { var written = ProgramModel.Open(ProgramFile.Read(bytes)); refused.AddRange(EdbSafeValues.ReadBack(target, written)); refused.AddRange(EdbSoil.ReadBack(target, written)); refused.AddRange(EdbWorkPlanes.ReadBack(target, written)); }
         // A code change shows that code's own values: every code keeps its own in the file, and ETABS 23.2 puts some of 360-16's
         // back itself (H15a: AISC 360-22 to 360-16 set SRLimit 0.95). What the Engine left as it was follows the file, as
         // ETABS's form shows it after the change (every-button test on Ahmed's run copy, 2026-12-06).
@@ -1032,7 +1033,7 @@ public static partial class EdbSave
         foreach (var raw in JoinTimeValues(E2kWriter.Write(m).Split('\n').Select(l => WithNotes(Regex.Replace(l.Trim(), @"\s+", " ")))))
         {
             var line = raw;
-            if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal) || PanelObjectsText.IsLine(line)) continue; // the gauges: EdbSave.Gauges.cs
+            if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal) || PanelObjectsText.IsLine(line) || SoilText.IsLine(line)) continue; // the gauges: EdbSave.Gauges.cs; soil profiles and footings by their rows
             line = Normal(line);
             if (openings.Count > 0 && line.StartsWith("AREA ", StringComparison.Ordinal) && E2kText.Tokenize(line) is { Count: > 3 } at && at[2] is "FLOOR" or "PANEL" && openings.Contains(at[1]))
                 line = "AREA " + at[1] + " AREA " + string.Join(" ", at.Skip(3));
@@ -1704,6 +1705,14 @@ public static partial class EdbSave
                 var angleSaid = SizeNotProven(EdbEdits.AngleUnknown(ad, ab, atf, atw, lengthM));
                 var angleMods = FrameModifiers(f.Lines);
                 Do($"add steel angle {f.Name} {N(ad)} x {N(ab)} x {N(atf)} like {angleLike.Name}{angleSaid}", e => { e.AddSteelAngle(f.Name, angleLike.Name, f.Material, ad, ab, atf, atw, lengthM); e.SetFrameSectionModifiers(f.Name, angleMods); });
+                continue;
+            }
+            // A tee, a double angle, a double channel or a rod of the engineer's own sizes, as ETABS's own (SHAPES, 2026-12-31).
+            if (was.Target == ProgramOptions.Etabs && f.Shape is "Steel Tee" or "Steel Double Angle" or "Steel Double Channel" or "Steel Rod")
+            {
+                if (f.Number("D") is not { } depth || f.Shape != "Steel Rod" && (f.Number("B") is null || f.Number("TF") is null || f.Number("TW") is null)) { No($"frame section {f.Name} ({f.Shape})"); continue; }
+                var (width, flange, wall, gap, shapeMods) = (f.Number("B") ?? depth, f.Number("TF") ?? 0, f.Number("TW") ?? 0, f.Number("DIS") ?? 0, FrameModifiers(f.Lines));
+                Do($"add {f.Shape.ToLowerInvariant()} {f.Name} {N(depth)}{(f.Shape == "Steel Rod" ? "" : " x " + N(width))}", e => { e.AddSteelShape(f.Name, f.Shape, f.Material, depth, width, flange, wall, gap, lengthM); e.SetFrameSectionModifiers(f.Name, shapeMods); });
                 continue;
             }
             // A steel I with equal flanges or a steel pipe, built on a copy of the last frame section of the file
@@ -3185,6 +3194,22 @@ public static partial class EdbSave
                     takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: POINTSPRING " + w[1] + " NONLINEARSPECOPTION", StringComparison.Ordinal)));
                     break;
                 }
+                // Made of a soil profile and a footing: the spring here, what it is made of in EdbSoil's step.
+                case "POINTSPRING" when Uq(E2kText.Value(w, "STIFFNESSOPTION") ?? "") == SoilText.SoilWord:
+                {
+                    if (!FileHas("POINTSPRING", w[1])) Do($"add point spring {name}", e => e.AddPointSpring(name, "first", [0, 0, 0, 0, 0, 0]));
+                    takenLines.Add(text);
+                    takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: POINTSPRING " + w[1] + " ", StringComparison.Ordinal)));
+                    break;
+                }
+                // One made of a soil profile in the file, given its own stiffness.
+                case "POINTSPRING" when Uq(E2kText.Value(w, "NONLINEARSPECOPTION") ?? "") == "QUICK" && lineDiffs.Any(d => d.StartsWith("only in the file: POINTSPRING " + w[1] + " STIFFNESSOPTION \"" + SoilText.SoilWord, StringComparison.Ordinal)):
+                {
+                    var stiffness = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Number(w, k) ?? 0).ToList();
+                    Do($"point spring {name}: stiffness", e => e.SetPointSpringStiffness(name, stiffness)); takenLines.Add(text);
+                    takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: POINTSPRING " + w[1] + " ", StringComparison.Ordinal)));
+                    break;
+                }
                 case "POINTSPRING" when Uq(E2kText.Value(w, "NONLINEARSPECOPTION") ?? "") == "QUICK" && !FileHas("POINTSPRING", w[1]):
                 {
                     var stiffness = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Number(w, k) ?? 0).ToList();
@@ -3492,7 +3517,7 @@ public static partial class EdbSave
 
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "PERFORMANCECHECKNEW", "PERFORMANCECHECKNEWDEMANDSET", "PERFORMANCECHECKNEWDEMANDSETLOAD", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
-            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "GENGRID", "GRIDSYSTEM", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
+            "MATERIAL", "FRAMESECTION", "BUILTUPISECTION", "CASTELLATEDSECTION", "CELLULARSECTION", "CUSTOMSTEELJOIST", "JOISTSECTION", "BRBSECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "GENGRID", "GRIDSYSTEM", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
         // Developed elevations, dimension lines, reference geometry and link objects: written or named by their plan (Ehab 2026-12-07).
         // A link's ends: joints the file has, or ones this save adds, as a strip's (tonight's E2, 2026-12-14).
         RefGeometryPlan(was, now, Do, No, (e, point, story) =>
@@ -4010,6 +4035,7 @@ public static partial class EdbSave
             }
             // The Engine's own Detailing drawing settings play no part in the analysis (Ahmed 2026-12-05 "ignore detailing
             // sheet setup, it doesn't matter in the analysis"): they stay with the Engine and are no change to the .EDB.
+            if (table is DefineTables.SoilProfiles or DefineTables.ColumnFootings) continue; // EdbSoil writes them and reads them back
             if (EtabsDetailingTables.IsEngineOnly(table) || PanelObjects.Tables.ContainsKey(table)) continue; // the gauges: EdbSave.Gauges.cs
             var (was, now) = (a.GetValueOrDefault(table) ?? [], b.GetValueOrDefault(table) ?? []);
             var gone = Unmatched(was, now);

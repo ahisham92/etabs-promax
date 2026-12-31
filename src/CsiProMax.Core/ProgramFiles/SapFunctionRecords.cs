@@ -106,45 +106,44 @@ public static class SapFunctionRecords
 
     static List<Value> Texts(Value record) => [.. Fields(record).Where(v => v.Kind == Kind.Text)];
 
-    static byte[] Bytes(Value v) => v.Kind switch
+    /// <summary>A text of ETABS's function record (a site's zip code or island) by its place in the bytes, where an empty one takes one.</summary>
+    internal static Value? TextAt(Value record, int place)
+    {
+        var at = 0;
+        foreach (var v in Fields(record))
+        {
+            if (at == place && v.Kind == Kind.Text) return v;
+            at += Bytes(v, record.Class == "Function").Length;
+        }
+        return null;
+    }
+
+    static byte[] Bytes(Value v, bool etabs) => v.Kind switch
     {
         Kind.Raw or Kind.Double => v.Bytes,
         Kind.Int32 => BitConverter.GetBytes((int)v.Number),
         Kind.Int16 => BitConverter.GetBytes((short)v.Number),
         Kind.Int64 => BitConverter.GetBytes(v.Number),
         Kind.Byte => [(byte)v.Number],
-        Kind.Text => [], // a zip code or an island, which has a length of its own
+        Kind.Text => etabs ? [0] : [], // a zip code or an island, which has a length of its own
         Kind.Record => [], // an empty one
         _ => throw new InvalidDataException($"A function's field is a {v.Kind}, which no save showed."),
     };
 
-    /// <summary>ETABS's places count a text as the one byte an empty one takes, SAP2000's as none.</summary>
-    static byte[] Bytes(Value v, bool etabs) => etabs && v.Kind == Kind.Text ? [0] : Bytes(v);
-
-    static bool Etabs(Value record) => record.Items!.Any(v => v.Name == "NPoints");
-
-    public static byte[] Run(Value record) { var etabs = Etabs(record); return [.. Fields(record).SelectMany(v => Bytes(v, etabs))]; }
+    public static byte[] Run(Value record) => [.. Fields(record).SelectMany(v => Bytes(v, record.Class == "Function"))];
 
     public static void SetRun(Value record, byte[] run)
     {
-        var (at, etabs) = (0, Etabs(record));
+        var at = 0;
         foreach (var v in Fields(record))
         {
-            var part = run[at..(at += Bytes(v, etabs).Length)];
+            var part = run[at..(at += Bytes(v, record.Class == "Function").Length)];
             if (v.Kind is Kind.Raw or Kind.Double) v.Bytes = part;
             else if (v.Kind == Kind.Int32) v.Number = BitConverter.ToInt32(part);
             else if (v.Kind == Kind.Int16) v.Number = BitConverter.ToInt16(part);
             else if (v.Kind == Kind.Int64) v.Number = BitConverter.ToInt64(part);
             else if (v.Kind == Kind.Byte) v.Number = part[0];
         }
-    }
-
-    /// <summary>An ETABS function's texts (a zip code, an island) by the byte an empty one takes in <see cref="Run"/>.</summary>
-    internal static Dictionary<int, Value> TextsAt(Value record)
-    {
-        var (at, found) = (0, new Dictionary<int, Value>());
-        foreach (var v in Fields(record)) { if (v.Kind == Kind.Text) found[at] = v; at += Bytes(v, true).Length; }
-        return found;
     }
 
     static string N(double x) => x.ToString("R", CultureInfo.InvariantCulture);

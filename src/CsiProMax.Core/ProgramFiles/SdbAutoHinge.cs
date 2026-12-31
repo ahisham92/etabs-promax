@@ -121,10 +121,11 @@ public sealed record SdbAutoHinge
                 }
                 r.Add(("ShrRRatOpt", RatioTyped ? "User" : "Design"));
                 if (RatioTyped) r.Add(("UserShrRRat", N(Ratio)));
-                if (!Controlled && Demand == 0)
+                // Listed with a typed demand too, as Design (NPQ8 A1, 2026-12-31); SAP2000 uses a typed spacing only with its own demand.
+                if (!Controlled && Demand != 2)
                 {
-                    r.Add(("ShrRSpcOpt", SpacingTyped ? "User" : "Design"));
-                    if (SpacingTyped) r.Add(("UserShrRSpc", N(Spacing)));
+                    r.Add(("ShrRSpcOpt", SpacingTyped && Demand == 0 ? "User" : "Design"));
+                    if (SpacingTyped && Demand == 0) r.Add(("UserShrRSpc", N(Spacing)));
                 }
                 break;
             case (_, SteelColumn):
@@ -297,13 +298,6 @@ public sealed record SdbAutoHinge
         }
         return (place, a17, a13, fema, caltrans);
     }
-
-    /// <summary>The choices whose place in the record is worked out from the ones beside it, because no save has them apart from their defaults; null when
-    /// every value of this hinge is where a SAP2000 save has it.</summary>
-    public string? Guessed() =>
-        Code == Asce17 && Kind == ConcreteColumn && !Controlled && Demand == 1 ? "its shear demand typed (VyE2, VyE3)"
-        : Code == Asce17 && Kind == ConcreteColumn && SpacingTyped && !Controlled && Demand == 0 ? "its shear reinforcement spacing typed"
-        : Code == Caltrans && Direction is 4 or 5 ? $"the number of curves of a {Directions[Direction]} Caltrans hinge" : null;
 }
 
 /// <summary>How a frame's hinges are spread along it (Hinge Distribution Type), as SAP2000 26.3 saved each kind in HA2d (2026-12-24).</summary>

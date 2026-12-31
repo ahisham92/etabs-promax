@@ -272,7 +272,8 @@ public static class PropertyDefs
         if (was is not null && was != name && m.FrameSections.Exists(x => x.Name == name)) throw new ArgumentException($"A frame section is already named '{name}'.");
         foreach (var k in dims.Keys) if (!def.Dims.Contains(k)) throw new ArgumentException($"{def.Name} has no dimension '{k}'. It takes {string.Join(", ", def.Dims)} ({def.About}).");
         var needed = def.Dims.Where(k => k is not ("BBOTTOM" or "TFBOTTOM")).ToList();
-        foreach (var k in needed) if (!dims.TryGetValue(k, out var v) || !(v > 0)) throw new ArgumentException($"{def.Name} needs {k} above 0 ({def.About}).");
+        // Two angles or channels may stand back to back with nothing between them, as 2L3X3X1/2 of ETABS's own library does.
+        foreach (var k in needed) if (!dims.TryGetValue(k, out var v) || !(v > 0 || v == 0 && k == "DIS")) throw new ArgumentException($"{def.Name} needs {k} above 0 ({def.About}).");
         double D(string k) => dims.TryGetValue(k, out var v) ? v : 0;
         if (needed.Contains("TF") && 2 * D("TF") >= D("D") && def.Name is not ("Steel Angle" or "Steel Double Angle" or "Steel Tee" or "Concrete Tee" or "Concrete L"))
             throw new ArgumentException("The flanges are thicker than the depth.");
@@ -978,6 +979,8 @@ public static class PropertyDefs
     /// <summary>The degrees of freedom of an auto hinge, as Assign > Frame > Hinges offers them (the program picks the
     /// hinge from the code's tables for the member's section and kind).</summary>
     public static readonly string[] HingeDofs = ["M3", "M2", "P", "V2", "V3", "T", "P-M2-M3", "P-M3", "M3-V2"];
+    /// <summary>The two SAP2000 has besides: its own export of a frame with such a hinge names them (NPQ8 A2, 2026-12-31).</summary>
+    public static readonly string[] MoreSapHingeDofs = ["P-M2", "M2-M3"];
 
     /// <summary>One hinge on a frame: where along it (0 to 1 of its length) and its degrees of freedom.</summary>
     public sealed record HingeDef(double At, string Dof);
@@ -1010,7 +1013,7 @@ public static class PropertyDefs
         foreach (var h in hinges)
         {
             if (!double.IsFinite(h.At) || h.At < 0 || h.At > 1) throw new ArgumentException("A hinge's relative distance is from 0 to 1 of the member's length.");
-            if (!HingeDofs.Contains(h.Dof)) throw new ArgumentException($"A hinge is one of {string.Join(", ", HingeDofs)}, not '{h.Dof}'.");
+            if (!HingeDofs.Contains(h.Dof) && !MoreSapHingeDofs.Contains(h.Dof)) throw new ArgumentException($"A hinge is one of {string.Join(", ", HingeDofs)}, not '{h.Dof}'.");
         }
         if (hinges.GroupBy(h => (Math.Round(h.At, 6), h.Dof)).Any(g => g.Count() > 1)) throw new ArgumentException("Two of the hinges are the same, at the same place.");
     }

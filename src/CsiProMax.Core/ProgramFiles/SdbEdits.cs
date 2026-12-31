@@ -182,6 +182,21 @@ public sealed partial class SdbEdits
         }
     }
 
+    /// <summary>Rows of things just added, by their first field: only the values the new record does not have already are written.</summary>
+    internal void GiveRows(string table, IReadOnlyList<Dictionary<string, string>> rows)
+    {
+        Unlocked();
+        var held = TableRows(out var words);
+        foreach (var r in rows)
+        {
+            var key = r.Keys.First();
+            var at = held.GetValueOrDefault(table)?.FindIndex(x => x.Any(c => c.Key == key && c.Value == r[key])) ?? -1;
+            if (at < 0) continue;
+            foreach (var (field, value) in r.Skip(1))
+                if (field != "GUID" && value.Length > 0 && held[table][at].FirstOrDefault(c => c.Key == field) is { Key: not null } had && !Same(had.Value, value)) held = PutField(table, at, field, value, true, held, words).Rows;
+        }
+    }
+
     /// <summary>The place written and the file's rows after it; <paramref name="before"/> are its rows now, when the caller has them.</summary>
     (string Place, Dictionary<string, List<List<(string Key, string Value, string From)>>> Rows) PutField(string table, int row, string field, string text, bool ownOnly = false,
         Dictionary<string, List<List<(string Key, string Value, string From)>>>? before = null, Func<string, IReadOnlyList<(long Code, string Word)>?>? words = null)
@@ -1164,6 +1179,8 @@ public sealed partial class SdbEdits
             known.Add(($"Areas[{i}].8", overwrite, -1));
         }
 
+        foreach (var (path, field) in SoilMaterials()) Field(path, field);
+
         long Of((string Path, Value Field, int At) r) => r.At < 0 ? r.Field.Number : BitConverter.ToInt32(r.Field.Bytes, r.At);
         if (known.FirstOrDefault(r => Of(r) == place) is { Path: not null } used) throw Refused($"deleting material {name}, which {used.Path} refers to");
 
@@ -2105,6 +2122,12 @@ public sealed partial class SdbEdits
         if (cases.FirstOrDefault(o => o != c && o.Items is { Count: > 6 } oi && oi[6] is { Kind: Kind.Raw, Bytes.Length: >= 12 } six
                 && new[] { 0, 4, 8 }.Any(at => BinaryPrimitives.ReadInt32LittleEndian(six.Bytes.AsSpan(at)) == place)) is { } user)
             throw Refused($"deleting case {name}, which case {user.Field("Name")?.Text} starts from or takes as its modal or base case");
+        foreach (var other in cases)
+            if (other.Field("SSIFrequencyResponse")?.Field("ModalCase") is { Number: > 0 } modes)
+            {
+                if (modes.Number == place && other != c) throw Refused($"deleting case {name}, whose modes the soil-structure interaction of case {other.Field("Name")?.Text} takes");
+                if (modes.Number > place) modes.Number--;
+            }
         // The case's entry in each design limit state that lists every case goes too (sap-cmd4 F01: the pile model's
         // two limit states; Model-B's lists are empty, F02). A list of another length is not one a save has shown.
         var states = new List<(Value State, Value Count, List<Value> List)>();
@@ -3214,15 +3237,14 @@ public sealed partial class SdbEdits
     /// 2.5 on area 1 in DEAD), 4, 5, 6 along global X, Y, Z (sap-cmd2 D07, D08; sap-cmd C10), 10 gravity (the real pile
     /// model's loads; sap-cmd2 D12) and 11 projected gravity (sap-cmd2 D11), each -2 or 1.5 on area 62 in DEAD of the pile
     /// model, 2026-12-06. Field 1 of the record is the system: -1 the area's own for 1 to 3, 1 the global one for the rest,
-    /// the system SetLoadUniform is given for those (only Global was in the saves, so another system is refused, as are
-    /// projected X, Y, Z (7 to 9), which no save showed). The record is a copy of an area load of the model, or of the
-    /// shapes file when the model has none. A second load on an area in the same pattern is refused: no save had two.
+    /// the system SetLoadUniform is given for those; projected X, Y, Z are 7 to 9, and another system and a second load of an area
+    /// in one pattern are SAP2000's own too (NPQ8 L1, 2026-12-31). The record is a copy of an area load of the model, or of the
+    /// shapes file, or a new one when neither has one.
     /// D12 (replace=False on an area with no load in that pattern) is the same record as a first load.</summary>
     public void AddAreaLoad(string area, string pattern, double value, long direction = Gravity, string system = "GLOBAL")
     {
         // Local 1 to 3, global 4 to 6, gravity (10) and projected gravity (11) were in the saves.
         if (direction is < 1 or > 11) throw Refused($"an area load in direction {direction}");
-        if (direction is 7 or 8 or 9 || !IsGlobal(system)) NotProven($"the load on area {area} in {pattern}: {LoadWay(direction, system)}");
         Unlocked();
         var areas = List("Areas");
         var patterns = List("LoadPatterns");
@@ -3230,11 +3252,10 @@ public sealed partial class SdbEdits
         var p = patterns.FindIndex(x => x.Field("Name")?.Text == pattern);
         if (p < 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
         var loads = List("AreaUniformLoads", create: true);
-        // A second load of an area in one pattern: a record of its own, as a frame's further line load is (big-test pile P15).
-        if (loads.Any(l => l.Field("Area")?.Number == areas.IndexOf(a) + 1 && l.Field("LoadPattern")?.Number == p + 1)) NotProven($"a second uniform load on area {area} in {pattern}");
+        // A second load of an area in one pattern: a record of its own, as a frame's further line load is (big-test pile P15; NPQ8 L1, 2026-12-31).
         static bool Fits(Value l) => Is(l, "TYShULoad", 1);
         var template = loads.LastOrDefault(Fits) ?? (shapes?.Section(1).Field("AreaUniformLoads")?.Items ?? []).LastOrDefault(Fits)
-            ?? throw NoTemplate("an area load (give a file that has one)");
+            ?? AreaLoad();
         var load = Fresh(template);
         load.Field("Area")!.Number = areas.IndexOf(a) + 1;
         load.Field("LoadPattern")!.Number = p + 1;
@@ -3244,6 +3265,14 @@ public sealed partial class SdbEdits
         SetDouble(load.Field("Value")!, value);
         loads.Add(load);
         Recount("AreaUniformLoads");
+    }
+
+    /// <summary>A model's first area load, as SAP2000 26.3 saved one in a model that had none (NPQ8 L1-loads-1, 2026-12-31): 1, the system, and the rest 0.</summary>
+    Value AreaLoad()
+    {
+        var load = Blank("TYShULoad", 1);
+        load.Items![0].Number = 1;
+        return load;
     }
 
     // ---------------------------------------------------------------- joint and frame assignments in lists of their own
@@ -3330,7 +3359,6 @@ public sealed partial class SdbEdits
         r.Field("Pattern")!.Number = PatternPlace1(pattern);
         SetDoubles(r.Field("Values")!, values);
         r.Items[6].Number = LoadSystem(4, system);
-        if (!IsGlobal(system)) NotProven($"the force on joint {joint} in {pattern}: in {system}");
         SetText(r.Field("Guid")!, Guid.NewGuid().ToString("D"));
         // big-test D02 (Model-B joint 76, before joints that have forces): SAP2000 adds it at the end of the list.
         Append("JointForceLoads", r, "Point", place, "a joint force", atEnd: true);
@@ -3350,7 +3378,6 @@ public sealed partial class SdbEdits
         SetDoubles(r.Field("Values")!, values);
         // The system, 1 for the global one, then 0, as a frame gravity load has them.
         r.Items[^1].Bytes = [.. BitConverter.GetBytes((int)LoadSystem(4, system)), 0, 0, 0, 0];
-        if (!IsGlobal(system)) NotProven($"the ground displacement of joint {joint} in {pattern}: in {system}");
         Append("JointGroundDisplacements", r, "Point", place, "a joint ground displacement");
     }
 
@@ -3366,7 +3393,6 @@ public sealed partial class SdbEdits
         r.Field("Pattern")!.Number = PatternPlace1(pattern);
         r.Field("CoordSys")!.Number = LoadSystem(4, system);
         // Its fields were put right by NP3 and by the other loads' order; SAP2000 opened one in another pattern and saved it the same (NP4 M04, 2026-12-23).
-        if (!IsGlobal(system)) NotProven($"the gravity load on frame {frame} in {pattern} in {system}");
         SetDouble(r.Field("X")!, x);
         SetDouble(r.Field("Y")!, y);
         SetDouble(r.Field("Z")!, z);
@@ -3506,7 +3532,6 @@ public sealed partial class SdbEdits
         if (direction is < 1 or > 11) throw Refused($"a frame point load in direction {direction}");
         // SAP2000 has no projected point load: it opened one (NP3, 2026-12-23) and named its direction "Force".
         if (direction is 7 or 8 or 9 or 11) throw new ArgumentException("A frame point load has no projected direction in SAP2000.");
-        if (!IsGlobal(system)) NotProven($"the point load on frame {frame} in {pattern}: {LoadWay(direction, system)}");
         if (relativeDistance is < 0 or > 1) throw new ArgumentException("A relative distance is from 0 to 1.");
         Unlocked();
         var r = Blank("TYFCLoad", 2);
@@ -5851,7 +5876,7 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), (int)codes.Second);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CasePlace), cases.Count);
         if (lateral) NewLateralCase(loadCase);
-        if (type != 4 && NewTypes.Contains(type)) NotProven($"load pattern {name}'s type, and its load case's design type and action");
+        if (type == 12) NotProven($"load pattern {name}'s type, and its load case's design type and action");
         NewLimitStateEntries(type, cases.Count);
         cases.Add(loadCase);
         Recount("LoadCases");
@@ -5900,7 +5925,7 @@ public sealed partial class SdbEdits
     /// second (2). Live and Super Dead 2 and 2, Other 0 and 0, Quake and Wind 2 and 0 (pile model: sap-cmd C02, C03 and
     /// sap-cmd2 D01 to D03, Ahmed 2026-12-06). A Dead pattern's was not in a save.</summary>
     static readonly Dictionary<long, (long First, long Second)> LimitStateChoices = new() { [2] = (2, 2), [3] = (2, 2), [5] = (2, 0), [6] = (2, 0), [8] = (0, 0), [34] = (0, 0),
-        [4] = (2, 2), [7] = (2, 2), [11] = (2, 2), [10] = (0, 0), [12] = (0, 0) }; // NewTypes, not proven
+        [4] = (2, 2), [7] = (2, 2), [11] = (2, 2), [10] = (0, 0), [12] = (0, 0) }; // Snow, Temperature and Roof Live opened and kept (F03, 2026-12-31); 12, Notional, not proven
 
     /// <summary>Adds the new case's entry to each design limit state that lists every case (an empty list is left as it
     /// is, as on Model-B). Anything else there is refused.</summary>
@@ -5963,7 +5988,6 @@ public sealed partial class SdbEdits
         // Forces in global X (4), Y (5), Z (6, big test Model-B) and gravity (10) and a moment about local 2 were in the files. The other
         // directions have the numbers the area loads have (sap-cmd2 D07 to D12), and another system its place in the model's list.
         if (direction is < 1 or > 11) throw Refused($"a line {(moment ? "moment" : "load")} in direction {direction}");
-        if (!IsGlobal(system)) NotProven($"the line {(moment ? "moment" : "load")} on frame {frame} in {pattern}: {LoadWay(direction, system)}");
         Unlocked();
         var frames = List("Frames");
         var patterns = List("LoadPatterns");

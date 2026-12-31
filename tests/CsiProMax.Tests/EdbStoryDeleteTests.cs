@@ -22,7 +22,7 @@ static class EdbStoryDeleteTests
         yield return ("story delete: with its structure kept nothing moves, and loads, groups, openings and walls follow to the story above", KeptInEngine);
         // F01 to F03 of 2026-12-31 (ETABS 23.2 by hand): a wall and a column over two stories, Story1 and Story2 deleted with the structure kept.
         if (Environment.GetEnvironmentVariable("CPM_STORY_KEEP") is { Length: > 0 } keeps)
-            foreach (var (save, gone, from) in new[] { ("F02", "Story1", "F01"), ("F03", "Story2", "F01"), ("F13", "Story1", "F13-0") })
+            foreach (var (save, gone, from) in new[] { ("F02", "Story1", "F01"), ("F03", "Story2", "F01"), ("F13", "Story1", "F13-0"), ("F21", "Story1", "F21-0") })
                 yield return ($"edb story delete: {gone} with its structure kept, as ETABS saved it ({save}; CPM_STORY_KEEP)", () => AsEtabs(Path.Combine(keeps, from + ".EDB"), Path.Combine(keeps, save + ".EDB"), gone, keep: true));
         if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is not { Length: > 0 } folder) yield break;
         // ETABS 23.2's own saves of the delete (script ST1, 2026-12-23): ST1 before, ST2D Story2 deleted, ST3D Story1, the lowest, deleted, each
@@ -154,8 +154,8 @@ static class EdbStoryDeleteTests
             if (keep)
             {
                 var diffs = ProgramFileDiff.Of(ProgramModel.Open(output), ProgramModel.Open(etabs), new HashSet<int> { 1, 2, 5, 6, 7, 8, 9, 10, 11 }).Where(d => !d.Path.Contains("/Shell@30/") && !d.Path.EndsWith("/Selected", StringComparison.Ordinal)).ToList();
-                // A gauge's story is left as it was by ETABS, as a walking vibration's is. The top story's mark on what rose to it: ETABS set it in F02 and ST3K and not in F13, so its own files hold both.
-                if (Path.GetFileName(etabs) == "F13.EDB") diffs.RemoveAll(d => d.Path.EndsWith("/LineStrinGauge@5/Story", StringComparison.Ordinal) || d.Path.EndsWith("/Joint@8/20/0", StringComparison.Ordinal) || d.Path.EndsWith("/Frame@17/127/0", StringComparison.Ordinal));
+                // A gauge's story is left as it was by ETABS, as a walking vibration's is.
+                if (Path.GetFileName(etabs) == "F13.EDB") diffs.RemoveAll(d => d.Path.EndsWith("/LineStrinGauge@5/Story", StringComparison.Ordinal));
                 Check(diffs.Count == 0, $"the records, {diffs.Count} differences: " + string.Join(" | ", diffs.Take(30).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
             }
         }

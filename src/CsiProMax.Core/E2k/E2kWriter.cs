@@ -59,6 +59,7 @@ public static class E2kWriter
         if (leftOut is not null) UserHinges(model, passthrough, leftOut);
         if (leftOut is not null) passthrough = EtabsAssignText.Springs(model, DesignOverwriteText.Add(model, passthrough, leftOut));
         passthrough.InsertRange(0, PanelObjectsText.Sections(model)); // strain gauges
+        SoilText.Add(model, passthrough); // soil profiles, column footings and the springs made of them
         if (leftOut is not null) PanelsKept.AddWords(model, passthrough, leftOut);
         EmitPassthroughAfter(text, passthrough, "");
 
@@ -85,7 +86,7 @@ public static class E2kWriter
         // Slab panels and support lines, which ETABS reads as comments (PanelsKept, Ahmed 2026-12-23).
         foreach (var line in PanelsKept.Lines(model)) text.Append("\r\n").Append(line).Append("\r\n");
         text.Append("\r\n$ ").Append(S.End).Append("\r\n");
-        return leftOut is null ? text.ToString() : FileWordsText.Add(model, text.ToString(), leftOut);
+        return leftOut is null ? FileWordsText.Joists(model, text.ToString(), []) : FileWordsText.Add(model, text.ToString(), leftOut);
     }
 
     /// <summary>The user hinge properties of the .EDB the model is of, put where ETABS writes them, after the panel zones. One the Engine
@@ -186,6 +187,7 @@ public static class E2kWriter
                 foreach (var f in m.FrameSections)
                     foreach (var line in Model.FrameTableShapes.Is(f.Shape) ? Model.FrameTableShapes.E2kLines(f, m) : f.Lines)
                         yield return Line(["FRAMESECTION", Quote(f.Name)], EtabsAssignText.RigidZone(f, PropertyDefs.FlangedLine(f, line), leftOut));
+                foreach (var line in Model.FrameShapeText.After(m)) yield return Line(line);
                 break;
             case S.SlabProperties:
                 foreach (var line in DefinitionLines("SHELLPROP", m.ShellSections.Where(s => !s.IsWall && !IsDeck(s)))) yield return line;

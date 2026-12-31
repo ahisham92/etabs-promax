@@ -6293,7 +6293,7 @@ function infoLinkRows(o, lists) {
 const infoLinkStory = o => { const top = Math.max(o.a[2], o.b[2]), at = stories.slice().sort((a, b) => (a.z ?? a.elevation) - (b.z ?? b.elevation)).find(s => (s.z ?? s.elevation) >= top - tol() * 10); return at ? at.name : ""; };
 async function applyInfoLink(o, c) {
   const angle = "angle" in c ? /^\s*(default)?\s*$/i.test(c.angle) ? 0 : +c.angle : undefined; if (angle !== undefined && !isFinite(angle)) return "The angle needs a number.";
-  const j = await hmRun("assign_links", {links: [o.name], ...("section" in c ? {property: c.section} : {}), ...(angle !== undefined ? {angle} : {})}, true); return j.ok ? null : j.error || "That did not work.";
+  const j = await hmRun("assign_links", {links: [o.name], ...("unique" in c ? {unique_name: c.unique} : {}), ...("section" in c ? {property: c.section} : {}), ...(angle !== undefined ? {angle} : {})}, true); return j.ok ? null : j.error || "That did not work.";
 }
 // The frame form's Design and Design Overwrites tabs (pictures Beam Design, Beam Design Overwrites, Brace- and Column-Design): the
 // procedure its section goes to, and the overwrites form's own grid with the words of the picked item beside it, saved on OK.
@@ -6450,10 +6450,15 @@ function sapInfoForm(spec) {
 }
 // Assign Load...: SAP2000's "Assign Load" form with the object's kinds of load (pictures 16-joint-assign-load and 16-solid-assign-load of 2026-12-31),
 // each opening its Assign form. An object with no picture has the words of its Assign menu.
-const sapInfoLoadWords = {"Joint Loads": {jlForces: "Joint Force", jlDispl: "Ground Displacement"}, "Solid Loads": {slGravity: "Gravity Load", slSurface: "Surface Pressure", slPore: "Pore Pressure", slTemperature: "Temperature Load", slStrain: "Strain Load"}};
+const sapInfoLine = {Gravity: "Gravity Load", Point: "Concentrated Load", Distributed: "Distributed Load", Temperature: "Temperature Load", Strain: "Strain Load", Deformation: "Deformation Load", Target: "Target Force"};
+const sapInfoLoadWords = {"Joint Loads": {jlForces: "Joint Force", jlDispl: "Ground Displacement"}, "Solid Loads": {slGravity: "Gravity Load", slSurface: "Surface Pressure", slPore: "Pore Pressure", slTemperature: "Temperature Load", slStrain: "Strain Load"},
+  "Area Loads": {alGravity: "Gravity Load (All)", alUniform: "Uniform Load (Shell)", alToFrame: "Uniform Load to Frame (Shell)", alSurface: "Surface Pressure (All)", alPore: "Pore Pressure (Plane, Asolid)", alTemperature: "Temperature Load (All)", alStrain: "Strain Load (All)", alRotate: "Rotate Load (Asolid)", alWindCp: "Wind Pressure Coefficients (Shell)"},
+  "Link/Support Loads": {llGravity: "Gravity Load"}, "Frame Loads": Object.fromEntries(Object.entries(sapInfoLine).map(([k, w]) => ["fl" + k, w])), "Cable Loads": Object.fromEntries(Object.entries(sapInfoLine).map(([k, w]) => ["cl" + k, w]))};
 function sapInfoAssignLoad(menu, edit) {
-  const list = (hmSapAssignMenu().find(x => x && x[0] === menu) || [0, []])[1].filter(Boolean).map(x => [x[1].slice(7), (sapInfoLoadWords[menu] || {})[x[1].slice(7)] || x[0].replace(/\.\.\.$/, "")]), kind = menu.replace(/ Loads$/, "");
-  dialog("Assign Load", `<fieldset><legend>Select ${esc(kind)} Load Type to Assign</legend>${list.map(([k, w], i) => `<label style="display:block"><input type="radio" name="siL" value="${esc(k)}"${i ? "" : " checked"}> ${esc(w)}</label>`).join("")}</fieldset>`,
+  // A cable has the frame's list with Concentrated Load grey (the pictures of 2026-12-31).
+  const kind = menu.replace(/ Loads$/, "").replace("/Support", "").replace(/^(Frame|Cable)$/, "Line"), own = (hmSapAssignMenu().find(x => x && x[0] === menu) || [0, []])[1].filter(Boolean).map(x => [x[1].slice(7), x[0].replace(/\.\.\.$/, "")]);
+  const list = sapInfoLoadWords[menu] ? Object.entries(sapInfoLoadWords[menu]) : own, first = list.find(([k]) => own.some(o => o[0] === k));
+  dialog("Assign Load", `<fieldset><legend>Select ${esc(kind)} Load Type to Assign</legend>${list.map(([k, w]) => `<label style="display:block"><input type="radio" name="siL" value="${esc(k)}"${first && k === first[0] ? " checked" : ""}${own.some(o => o[0] === k) ? "" : " disabled"}> ${esc(w)}</label>`).join("")}</fieldset>`,
     [["OK", d => { edit(d.querySelector("[name=siL]:checked").value); }], ["Cancel"]], {width: 300});
 }
 // What the model holds for one item: "None" (or the item's own word) with nothing assigned, else a row for each value under it.
@@ -6693,7 +6698,7 @@ async function infoWindow(id, given) {
   }
   const deck = !!d && o.type === "a" && (d.shell_sections.find(s => s.name === o.section) || {}).kind === "deck";
   const w = infoDialog({title: infoTitle(o, deck, now && now.opening), width: sap ? extra.length > 1 ? 520 : 400 : over ? 938 : 500, desc: link ? infoDescLink : o.type === "f" && !sap ? infoDescFrame : null, save: over && over.save,
-    id: sap ? [["Label", label], ["GUID", guid]] : [["Story", link ? infoLinkStory(o) : story], ["Label", link ? "N.A." : label], link ? ["Unique Name", live ? now.unique_name : o.name, ""] : ["Unique Name", live ? now.unique_name : o.name, "unique"], ["GUID", linkGuid || (live && now.guid) || guid]],
+    id: sap ? [["Label", label], ["GUID", guid]] : [["Story", link ? infoLinkStory(o) : story], ["Label", link ? "N.A." : label], link ? ["Unique Name", live ? now.unique_name : o.name, window.cpmLive ? "unique" : ""] : ["Unique Name", live ? now.unique_name : o.name, "unique"], ["GUID", linkGuid || (live && now.guid) || guid]],
     tabs: [[sap ? "Location" : "Geometry", geo], ["Assignments", asg], ...(link ? [] : [["Loads", etabsLoads(loadGrid(loads))]]), ...(over ? over.tabs : [])], extra,
     form: (key, then) => infoForm(key, then, () => { if (o.id) sel.add(o.id); }, () => { const i = frames.findIndex(x => x.name === o.name), k = areas.findIndex(x => x.name === o.name); return given && k < 0 ? infoWindow(0, given) : infoWindow(o.type === "f" ? i + 1 : k + frames.length + 1); }),
     apply: link && window.cpmLive ? c => applyInfoLink(o, c) : live ? c => applyInfo(o.name, o.type, c, L) : null});
@@ -10880,19 +10885,32 @@ function sapVwSets(had, now, done) {
   }
   paint(); return d;
 }
-// Define > Foundation Assemblies...: the assemblies of the model with what each is of. Modify/Show has no picture: it opens the rows of SAP2000's own two tables.
-async function sapFoundAssemblies() {
-  const A = "Foundation Assemblies 1 - Definitions", B = "Foundation Assemblies 2 - Connection Points", rows = await etlRows(A), pts = await etlRows(B), props = await etlRows("Foundation Property Definitions"); let at = -1;
-  const word = r => { const p = props.find(x => x.Name === r.FndProp); return (r.FndProp || "None") + (p && p.FndType ? ` (${p.FndType})` : ""); }, cells = f => rows.map((r, i) => `<div data-i="${i}" style="padding:1px 4px;height:15px;cursor:default">${esc(f(r))}</div>`).join(""), col = (h, f) => `<div style="flex:1"><div style="text-align:center;height:17px">${h}</div><div style="height:168px;border:1px solid #606060;background:var(--field,#fff);overflow:auto">${cells(f)}</div></div>`;
-  const d = dialog("Foundation Assembly Operations", `<div style="display:flex;gap:12px"><fieldset style="margin:0;flex:1"><legend>Foundation Assemblies</legend><div style="display:flex">${col("Name", r => r.Name)}${col("Property (Type)", word)}</div></fieldset><div style="width:158px"><fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:11px;padding:4px"><button type="button" data-f="mod">Modify/Show...</button><button type="button" data-f="upd">Update</button><button type="button" data-f="unl">Unlink</button><button type="button" data-f="del">Delete</button></div></fieldset>
+// Define > Foundation Assemblies...: every footing drawn with a foundation property, as the .sdb keeps them (pictures C9 of 2026-12-31). Update makes its
+// objects again from the property as it is now; Unlink leaves the objects as ordinary ones; Delete takes them too.
+async function sapFoundAssemblies(pick) {
+  const j = await hmRun("sap_foundation_properties", {}, true), rows = (j.ok && j.result.assemblies) || []; let at = Math.max(-1, rows.findIndex(r => r.Name === pick));
+  const word = r => `${r.Property || "None"}${r.Type ? ` (${r.Type.split(" ")[0]})` : ""}`, cells = f => rows.map((r, i) => `<div data-i="${i}" style="padding:1px 4px;height:15px;cursor:default;white-space:nowrap">${esc(f(r))}</div>`).join(""), col = (h, f) => `<div style="flex:1;min-width:0"><div style="text-align:center;height:17px">${h}</div><div style="height:168px;border:1px solid #606060;background:var(--field,#fff);overflow:auto">${cells(f)}</div></div>`;
+  const d = dialog("Foundation Assembly Operations", `<div style="display:flex;gap:12px"><fieldset style="margin:0;flex:1"><legend>Foundation Assemblies</legend><div style="display:flex">${col("Name", r => r.Name)}${col("Property (Type)", word)}</div></fieldset><div style="width:158px"><fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:11px;padding:4px"><button type="button" data-f="mod">Modify/Show...</button><button type="button" data-f="update">Update</button><button type="button" data-f="unlink">Unlink</button><button type="button" data-f="delete">Delete</button></div></fieldset>
     <label style="display:block;margin:10px 14px 18px"><input type="checkbox" id="faS"> Select Objects</label><div style="text-align:center"><button type="button" id="faC" style="width:122px">Close</button></div></div></div>`, [["Close"]], {width: 517});
   d.querySelector(".df").remove(); q(d, "#faC").onclick = () => d.close();
-  const show = () => { d.querySelectorAll("[data-i]").forEach(x => { const on = +x.dataset.i === at; x.style.background = on ? "#0078d7" : ""; x.style.color = on ? "#fff" : ""; }); d.querySelectorAll("[data-f]").forEach(b => { b.disabled = at < 0; }); if (at >= 0 && q(d, "#faS").checked) { sel.clear(); selJ.clear(); pts.filter(p => p.Name === rows[at].Name).forEach(p => { const n = [...pointXyz.keys()].find(k => k === p.PointName || String(k).replace(/@.*$/, "") === p.PointName); if (n) selJ.add(n); }); selChanged(); } };
+  const show = () => { d.querySelectorAll("[data-i]").forEach(x => { const on = +x.dataset.i === at; x.style.background = on ? "#0078d7" : ""; x.style.color = on ? "#fff" : ""; }); d.querySelectorAll("[data-f]").forEach(b => { b.disabled = at < 0; });
+    if (at >= 0 && q(d, "#faS").checked) { const own = n => String(n).replace(/@.*$/, ""), A = new Set((rows[at].Areas || "").split(",")), at_ = i => points[i] && String(points[i][0]); sel.clear(); selJ.clear();
+      // By the shells: the Engine gives joints and frames names of its own on the screen.
+      areas.forEach(x => { if (A.has(own(x.name))) { sel.add(x.id); x.idx.forEach(i => { if (i >= 0) selJ.add(at_(i)); }); } }); frames.forEach(f => { if (selJ.has(at_(f.ia)) && selJ.has(at_(f.ib))) sel.add(f.id); }); selChanged(); } };
   d.querySelectorAll("[data-i]").forEach(x => x.onclick = () => { at = +x.dataset.i; show(); }); q(d, "#faS").onchange = show; show();
-  const off = async () => { for (const t of [B, A]) { const err = await sapXRun("define_table_rows", {table: t, name: rows[at].Name, rows: []}); if (err) return formError(d, err); } d.close(); sapFoundAssemblies(); };
-  const f = {mod: () => { d.close(); hmDefineTable(A + "|" + B); }, upd: () => formError(d, "Update is done by SAP2000 itself: it makes an assembly's objects again from its property."), unl: off, del: off}; d.querySelectorAll("[data-f]").forEach(b => b.onclick = () => f[b.dataset.f]());
+  const act_ = async (action, more, where) => { const name = rows[at].Name, r = await hmRun("sap_foundation_properties", {assembly: {name, action, ...(more || {})}}); if (!r.ok) { formError(where || d, r.error); return false; } return true; };
+  const run = async (action, more) => { const name = rows[at].Name; if (await act_(action, more)) { d.close(); sapFoundAssemblies(action === "update" ? name : ""); } };
+  // "Foundation Assembly Data": the property and the connection point only say what they are.
+  const data = () => { const r = rows[at], strip = /^Combined/.test(r.Type || ""), line = (l, b) => `<div style="display:grid;grid-template-columns:1fr 130px;align-items:center;margin:6px 8px"><span>${l}</span>${b}</div>`;
+    const f = dialog("Foundation Assembly Data", `<fieldset>${line("Name", `<input id="fdN" value="${esc(r.Name)}">`)}</fieldset><fieldset style="margin-top:10px">${line("Property", `<input readonly disabled value="${esc(r.Property)}">`)}${line(strip ? "Connection Points" : "Connection Point", `<input readonly disabled value="${esc(r.Points)}">`)}${line("Rotation about Global Z", `<input id="fdR" value="${esc(sapDot(r.Rotation || "0"))}"${strip ? " disabled" : ""}>`)}</fieldset>
+      <div style="display:flex;justify-content:space-around;margin:14px 0 4px"><button type="button" id="fdU" style="width:112px">Update</button><button type="button" id="fdL" style="width:112px">Unlink</button></div>`, [["OK", x => { save(x, false); return false; }], ["Cancel"]], {width: 370});
+    const save = async (x, again) => { const n = q(x, "#fdN").value.trim(), a = parseFloat(q(x, "#fdR").value); if (!n) return formError(x, "Give the assembly a name."); if (!isFinite(a)) return formError(x, "Give the rotation in degrees.");
+      if ((again || a !== +(r.Rotation || 0)) && !(await act_("update", strip ? {} : {rotation: a}, x))) return; if (n !== r.Name && !(await act_("rename", {to: n}, x))) return; x.close(); d.close(); sapFoundAssemblies(n); };
+    q(f, "#fdU").onclick = () => save(f, true); q(f, "#fdL").onclick = async () => { if (await act_("unlink", {}, f)) { f.close(); d.close(); sapFoundAssemblies(); } }; return f; };
+  d.querySelectorAll("[data-f]").forEach(b => b.onclick = () => b.dataset.f === "mod" ? data() : run(b.dataset.f));
   return d;
 }
+const sapDot = v => /^-?\d+$/.test(String(v)) ? v + "." : String(v);
 // SAP2000's Define > Named Sets (picture sap2000/1231-define/named-sets-menu, 2026-12-31): the last three are grey until there are results. Bridge named sets are CSiBridge's.
 // Display > Show Virtual Work Diagram...: SAP2000's own form (pictures C11 of 2026-12-31), DEAD on DEAD, Relative and Show Values at first. A set
 // saved here is one of Define > Named Sets > Virtual Work. Relative gives the largest member 100 and the others their share of it.
@@ -16843,9 +16861,9 @@ async function hmSapFrameSprings() {
     sapOkCloseApply(async d => {
       const how = q(d, "[name=lO]:checked").value, got = await sapObjRows(names); if (!got) return false;
       const link = q(d, "[name=lT]:checked").value === "Link", dir = q(d, "[name=lD]:checked").value, cs = q(d, "#lCS").value;
-      const row = {Type: link ? "Link" : "Simple", Stiffness: link ? "0" : q(d, "#lK").value.trim() || "0", SimpleType: link ? "" : q(d, "#lR").value, LinkProp: link ? q(d, "#lL").value : "", Axis2Angle: link ? q(d, "#lA").value.trim() || "0" : "0",
-        Dir1Type: {Local: "Parallel to Local Axis", Plane: "In 2-3 Plane", Vector: "User Vector"}[dir], Dir: dir === "Local" ? q(d, "#lAx").value[0] : "", Axis1Angle: dir === "Plane" ? q(d, "#lAng").value.trim() || "0" : "0",
-        CoordSys: dir === "Vector" ? (cs === "Line Local Axes" ? "Local" : cs) : "", VecX: dir === "Vector" ? q(d, "#lV0").value.trim() || "0" : "0", VecY: dir === "Vector" ? q(d, "#lV1").value.trim() || "0" : "0", VecZ: dir === "Vector" ? q(d, "#lV2").value.trim() || "0" : "0"};
+      const row = {Type: link ? "Link Property" : "Simple", Stiffness: link ? "0" : q(d, "#lK").value.trim() || "0", SimpleType: link ? "" : q(d, "#lR").value, LinkProp: link ? q(d, "#lL").value : "", Axis2Angle: link ? q(d, "#lA").value.trim() || "0" : "0",
+        Dir1Type: {Local: "Object Axes", Plane: "Line 2-3 Plane", Vector: "User Vector"}[dir], Dir: dir === "Local" ? q(d, "#lAx").value[0] : "", Axis1Angle: dir === "Plane" ? q(d, "#lAng").value.trim() || "0" : "0",
+        CoordSys: dir === "Vector" ? (cs === "Line Local Axes" ? "Object Local" : cs) : "", VecX: dir === "Vector" ? q(d, "#lV0").value.trim() || "0" : "0", VecY: dir === "Vector" ? q(d, "#lV1").value.trim() || "0" : "0", VecZ: dir === "Vector" ? q(d, "#lV2").value.trim() || "0" : "0"};
       return sapSetEach("assign_frame_data", names, n => ({[T]: how === "delete" ? [] : how === "add" ? [...((got.by[n] || {})[T] || []), row] : [row]}), {spring: ""});
     }), {width: 720});
   const on = (id, yes, v) => { const x = q(d, id); x.disabled = !yes; if (!yes) x.value = x.tagName === "SELECT" ? x.value : ""; else if (x.tagName !== "SELECT" && x.value === "" && v != null) x.value = v; };
@@ -22651,6 +22669,8 @@ async function hmFrameSection(s, after, copy, newShape) {
   const matsOf = k => mats.filter(m => program === "safe" ? !/rebar|tendon/i.test(m.type) : k === "concrete" ? /concrete/i.test(m.type) : k === "cold" ? /coldformed|steel/i.test(m.type) : k === "steel" ? /steel|aluminum|coldformed/i.test(m.type) && !/rebar|tendon/i.test(m.type) : k === "any" ? true : !/concrete|rebar|tendon/i.test(m.type)).map(m => m.name);
   const conc = () => mats.filter(m => /concrete/i.test(m.type)).map(m => m.name);
   const iSecs = () => (pd.frame_sections || []).filter(x => x.shape === "Steel I/Wide Flange" && x.name !== (cur && cur.name)).map(x => x.name);
+  // A custom steel joist's chords are double angles or double channels and its web a steel rod: ETABS's lists hold no other (F22, 2026-12-31).
+  const ofShape = (...shapes) => (pd.frame_sections || []).filter(x => shapes.includes(x.shape)).map(x => x.name), chords = () => ofShape("Steel Double Angle", "Steel Double Channel"), rods = () => ofShape("Steel Rod");
   const secs = () => (pd.frame_sections || []).filter(x => x.name !== (cur && cur.name)).map(x => x.name);
   // The boxes in ETABS's display units, as pictured (Frame/00-31, kip-ft model): section sizes in in, areas in², I in⁴,
   // span and BRB lengths in ft, weight lb/ft, stiffness kip/in, force kip, moment kip-ft; the values kept in the model's.
@@ -22711,9 +22731,9 @@ async function hmFrameSection(s, after, copy, newShape) {
       <fieldset id="jEnv"><legend>ASD Joist Capacity Data (Envelope)</legend><div class="ex">${[["MomentCap", "Moment Capacity", "FL", 14.3333 * 12], ["ShearCap", "Shear Capacity", "F", 2], ["MinSpanLen", "Minimum Span Length", "Ls", 120], ["MaxSpanLen", "Maximum Span Length", "Ls", 240]].map(dimRow).join("")}</div></fieldset>
       <fieldset id="jUni"><legend>ASD Joist Capacity Data (Uniform Load)</legend><div class="ex">${[["SpanLength", "Span Length", "Lm", 240], ["TLCapacity", "Total Load Capacity", "FpL", 0], ["LLDeflCap", "LL Deflection Capacity", "FpL", 0], ["MomInertia", "Moment of Inertia", "L4m", 0]].map(dimRow).join("")}</div></fieldset>`; }
     else if (sp.special === "customJoist") own = `<fieldset><legend>Top Chord Bottom Chord and Web Member Sections</legend><div style="display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center">
-      <span>Top Chord</span>${sel("jTop", secs(), extras.TopChord)}<button class="dots" data-mb2="jTop">...</button><label><input type="radio" name="jTr" value="Warren" ${extras.TrussType !== "Pratt" ? "checked" : ""}> Warren Truss</label>
-      <span>Bottom Chord</span>${sel("jBot", secs(), extras.BottomChord)}<button class="dots" data-mb2="jBot">...</button><label><input type="radio" name="jTr" value="Pratt" ${extras.TrussType === "Pratt" ? "checked" : ""}> Pratt Truss</label>
-      <span>Web Members</span>${sel("jWeb", secs(), extras.WebMembers)}<span></span><span></span></div></fieldset>
+      <span>Top Chord</span>${sel("jTop", chords(), extras.TopChord)}<button class="dots" data-mb2="jTop">...</button><label><input type="radio" name="jTr" value="Warren" ${extras.TrussType !== "Pratt" ? "checked" : ""}> Warren Truss</label>
+      <span>Bottom Chord</span>${sel("jBot", chords(), extras.BottomChord)}<button class="dots" data-mb2="jBot">...</button><label><input type="radio" name="jTr" value="Pratt" ${extras.TrussType === "Pratt" ? "checked" : ""}> Pratt Truss</label>
+      <span>Web Members</span>${sel("jWeb", rods(), extras.WebMembers)}<span></span><span></span></div></fieldset>
       <fieldset><legend>Geometry</legend><div class="ex" style="grid-template-columns:auto 90px auto;justify-content:start">${[["Depth", "Depth", "L", 10], ["PanelWidth", "Panel Width", "L", 120]].map(dimRow).join("")}</div></fieldset>`;
     else if (sp.special === "brb") own = `<fieldset><legend>BRB Weight</legend><div class="ex">${dimRow(["Weight", "Total BRB Weight", "F", 0.9468])}</div></fieldset>
       <fieldset><legend>BRB Section Dimensions</legend><div class="ex">${[["t3", "Overall Depth (for drawing only)", "L", 6], ["t2", "Overall Width (for drawing only)", "L", 6], ["AreaYC", "Area of Yielding Core", "L2", 1], ["StiffES", "Stiffness of Elastic Segment", "K", 2329.7245], ["LengthYC", "Length of Yielding Core", "Ls", 168], ["LengthES", "Length of Elastic Segment", "Ls", 56.7456]].map(dimRow).join("")}</div>
@@ -28260,10 +28280,10 @@ async function hmExtras(what, direct) {
   // Edit > Add/Edit Slab Panels and Support Lines: the ones drawn, by their points in plan (Ahmed 2026-12-23).
   function panelList(kind, title, one) {
     return {title, list: (xd.panel_objects || []).filter(x => x.kind === kind), tool: "draw_panel_object", del: n => ({kind, name: n, delete: true}), form: (c, after) =>
-      dialog(`${one} Data`, `<div class="g2"><span>Name</span><input id="xN" value="${esc(c ? c.name : "")}" placeholder="next free name" ${c ? "disabled" : ""}><span>Story</span><select id="xSt">${opts(xd.stories, c ? c.story : xd.slab_story)}</select></div>
+      dialog(`${one} Data`, `<div class="g2"><span>Name</span><input id="xN" value="${esc(c ? c.name : "")}" placeholder="next free name" ${c ? "disabled" : ""}><span>Story</span><select id="xSt">${opts(xd.stories, c ? c.story : xd.slab_story)}</select>${kind === "support_line" ? `<span>Layer</span><select id="xLy">${opts(["A", "B", "Other"], c ? c.layer : "A")}</select>` : ""}</div>
         <fieldset><legend>Points, X Y in ${esc(u.l)}, one per line</legend><textarea id="xP" rows="6" style="width:100%">${esc(c ? c.points.map(p => p[0] + " " + p[1]).join("\n") : "")}</textarea></fieldset>`,
         [["OK", d => submit(d, "draw_panel_object", {kind, ...(q(d, "#xN").value.trim() ? {name: q(d, "#xN").value.trim()} : {}), story: q(d, "#xSt").value,
-          points: q(d, "#xP").value.trim().split(/\n+/).map(l => l.trim().split(/[\s,;]+/).map(parseFloat)).filter(l => l.length > 1)}, after), true], ["Cancel"]], {width: 380})};
+          points: q(d, "#xP").value.trim().split(/\n+/).map(l => l.trim().split(/[\s,;]+/).map(parseFloat)).filter(l => l.length > 1), ...(kind === "support_line" ? {layer: q(d, "#xLy").value} : {})}, after), true], ["Cancel"]], {width: 380})};
   }
   const k = kinds[what]; if (!k) return;
   if (what === "classes" && program === "sap2000") return hmSapVehicleClasses(xd, again, k);
@@ -32783,11 +32803,10 @@ async function etnAutoTabFile(f, done) {
 }
 // After a run: each file of Automatic Tabular Output written in the model's folder by the Engine's own table export
 // (XML: export_tables_file; Excel: export_tables_excel), the named set's tables and load patterns (every table for None),
-// and only the group's objects (every object for All). Access has no writer in the Engine: the run says so by name.
+// and only the group's objects (every object for All). Access is an .mdb, written by export_tables_file too.
 async function etnAutoTabWrite() {
   const ro = etnRunOpts(), kind = ro.tabKind || "none", files = ro.files || [];
   if (program !== "etabs" && program !== "safe" || kind === "none" || !files.length) return; // SAFE's form is the same, and its files were never written
-  if (kind === "access") return hmSay("Automatic Tabular Output: the Engine cannot write a Microsoft Access file, so " + files.map(f => f.name).join(", ") + " was not written.", true);
   const file = (hm.state && hm.state.file) || "", folder = file.replace(/[\\/][^\\/]*$/, "");
   if (!file) return hmSay("Automatic Tabular Output: save the model first; its files are written in the model's folder.", true);
   const sets = etdByName((await etdItems("DATABASE TABLE NAMED SETS")).lines), info = files.some(f => f.group !== "All") ? await etsInfo() : null, done = [], bad = [];
@@ -32795,7 +32814,7 @@ async function etnAutoTabWrite() {
     const args = {}, lines = f.set && f.set !== "None" ? sets.get(f.set) : null;
     if (lines) { args.tables = lines.filter(t => t[0] === "DBTABLESETTABLEKEY").map(t => e2u(t[2])); const pats = lines.filter(t => t[0] === "DBTABLESETLOADPATTERN").map(t => e2u(t[2])); if (pats.length) args.load_patterns = pats; }
     if (f.group !== "All" && info) args.objects = [...info.values()].filter(x => (x.groups || []).includes(f.group)).map(x => x.object);
-    const j = kind === "excel" ? await hmRun("export_tables_excel", {...args, name: f.name, folder, format: "model"}, true) : await hmRun("export_tables_file", {...args, path: folder + "/" + f.name + ".xml", format: "xml"}, true);
+    const j = kind === "excel" ? await hmRun("export_tables_excel", {...args, name: f.name, folder, format: "model"}, true) : await hmRun("export_tables_file", {...args, path: folder + "/" + f.name + (kind === "access" ? ".mdb" : ".xml"), format: kind === "access" ? "access" : "xml"}, true);
     (j.ok ? done : bad).push(f.name + (j.ok ? "" : " (" + j.error + ")"));
   }
   hmSay("Automatic Tabular Output: " + (done.length ? "wrote " + done.join(", ") : "") + (bad.length ? (done.length ? "; " : "") + "not written: " + bad.join(", ") : "") + ".", !!bad.length);
@@ -35312,7 +35331,7 @@ const ET_RS = {
   "Korean KDS 41 17 00:2019": null, "Korean KDS 41 17 00:2024": null,
   "Mexico CFE-2008": etRs("Mexico CFE-2008", "Response Spectrum Function - Mexico CFE-2008", "A", "Mexico CFE-2008", [
     {k: "Z", s: "Zone", label: "Seismic Zone, Z"}, {k: "Class", s: "Classification", label: "Structural Calssification"}, {k: "S", s: "SoilType", label: "Soil Type, S"},
-    {k: "Q", s: "BehaviorFactor", label: "Seismic Behavior Factor, Q"}, {k: "I", s: "CorrectionFactor", label: "Correction Factor by Irregularityr, I"}], {legend: "Define Function"}),
+    {k: "Q", s: "BehaviorFactor", label: "Seismic Behavior Factor, Q"}, {k: "I", s: "CorrectionFactor", label: "Correction Factor by Irregularityr, I", choices: ["1", "0.8"]}], {legend: "Define Function"}),
   "Mexico CFE-93": etRs("Mexico CFE-93", "Response Spectrum Function - Mexico CFE-93", "A", "Mexico CFE-93", [
     {k: "Z", s: "Zone", label: "Seismic Zone, Z"}, {k: "Class", s: "Classification", label: "Structural Calssification"}, {k: "S", s: "SoilType", label: "Soil Type, S"},
     {k: "Q", s: "BehaviorFactor", label: "Seismic Behavior Factor, Q"}, {k: "I", s: "CorrectionFactor", label: "Correction Factor by Irregularityr, I"}], {legend: "Define Function"}),
@@ -37475,11 +37494,122 @@ async function sapCaseRowsOut(name, tables) {
 }
 
 // The integration parameters of a history in the frequency domain: its sub-steps and padding factor, by the names of
-// SAP2000's own table (C1j, 2026-12-23). The form is not checked against a picture (docs/NOT-PROVEN.md); a time step
-// adjustment other than None is in no save, so it is shown as it is.
+// SAP2000's own table (C1j, 2026-12-23), and its time step adjustment: None, Increase or Decrease, the only words SAP2000
+// takes (CK3-adjust, 2026-12-31). The form is not checked against a picture (docs/NOT-PROVEN.md).
 function sapFrequencyIntegration(row, save) {
-  const d = dialog("Frequency Domain Integration Parameters", sapCaseFs("Integration Parameters", `<div style="display:grid;grid-template-columns:1fr 90px;gap:6px 12px;align-items:center"><span>Number of Substeps per Output Step</span><input id="fiS" value="${esc(row.SubSteps)}"><span>Padding Factor</span><input id="fiP" value="${esc(row.PadFact)}"><span>Time Step Adjustment</span><input class="grey" readonly value="${esc(row.TimeStepAdj || "None")}"></div>`),
-    [["OK", d => sapCaseOk(d, () => { const n = +q(d, "#fiS").value, p = +q(d, "#fiP").value; if (!Number.isInteger(n) || n < 1) throw new Error("The number of substeps is a whole number, 1 or more."); if (!(p >= 1)) throw new Error("The padding factor is 1 or more."); save({...row, SubSteps: String(n), PadFact: String(p)}); })], ["Cancel"]], {width: 380});
+  const d = dialog("Frequency Domain Integration Parameters", sapCaseFs("Integration Parameters", `<div style="display:grid;grid-template-columns:1fr 90px;gap:6px 12px;align-items:center"><span>Number of Substeps per Output Step</span><input id="fiS" value="${esc(row.SubSteps)}"><span>Padding Factor</span><input id="fiP" value="${esc(row.PadFact)}"><span>Time Step Adjustment</span><select id="fiA">${opts(["None", "Increase", "Decrease"], row.TimeStepAdj || "None")}</select></div>`),
+    [["OK", d => sapCaseOk(d, () => { const n = +q(d, "#fiS").value, p = +q(d, "#fiP").value; if (!Number.isInteger(n) || n < 1) throw new Error("The number of substeps is a whole number, 1 or more."); if (!(p >= 1)) throw new Error("The padding factor is 1 or more."); save({...row, SubSteps: String(n), PadFact: String(p), TimeStepAdj: q(d, "#fiA").value}); })], ["Cancel"]], {width: 380});
+  return d;
+}
+// Soil-Structure Interaction of a history in the frequency domain, by SAP2000's own tables 6 to 9 (CK3-soil, 2026-12-31): the soil profile
+// and its control point, the wave field with the share of each wave by frequency, and at which frequencies the response is worked out before
+// it is interpolated. The form is not checked against a picture (docs/NOT-PROVEN.md).
+const sapSsiWaves = {"R, SV and P": [["R", "R", ""], ["SV", "SV", "IncAngleSV"], ["P", "P", "IncAngleP"]], "SH and L": [["SH", "SH", "IncAngleSH"], ["L", "L", ""]]};
+function sapSoilInteraction(on, st0, a, save) {
+  const st = {ctl: {TopSoilElev: "0", X: "0", Y: "0", RadiusType: "Auto", NumLayersHS: "5", ...st0.ctl}, wave: {WaveType: "R, SV and P", AngleProp: "0", ...st0.wave}, ratios: st0.ratios.map(r => ({...r})), resp: st0.resp.map(r => ({...r}))};
+  const g = {IsMaxFreq: "Yes", MaxFreq: "500", FirstFreq: "0", LastFreq: "500", NumFreqInc: "10", ...st.resp[0]}, devs = st.resp.filter(r => r.Deviation).map(r => [r.Deviation]), specs = st.resp.filter(r => r.SpecFreq).map(r => [r.SpecFreq]);
+  let soils = [], list = [];
+  const grid2 = body => `<div style="display:grid;grid-template-columns:1fr 130px;gap:5px 12px;align-items:center">${body}</div>`, num = (l, id, v, off) => `<span>${l}</span><input id="${id}" value="${esc(sapCaseNum(v))}" ${off ? 'disabled class="grey"' : ""}>`;
+  const names = () => [...new Set(soils.map(r => r.SoilProName))], yes = (r, k) => String(r[k] || "Yes") !== "No";
+  const d = dialog("Soil-Structure Interaction", `<label style="display:block;margin-bottom:8px"><input id="ssOn" type="checkbox" ${on ? "checked" : ""}> Include Soil-Structure Interaction</label>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><div id="ssC"></div><div id="ssW"></div></div><div><div id="ssX2"></div><div id="ssR"></div></div></div>`,
+    [["OK", d => sapCaseOk(d, () => { const include = q(d, "#ssOn").checked; if (include) { read(); if (!st.ctl.SoilProfile) throw new Error("Define a soil profile first (Soil Profiles...)."); }
+      if (include && !sapSsiWaves[st.wave.WaveType].some(([w]) => yes(st.wave, "Include" + w))) throw new Error("Include at least one wave.");
+      save(include, include ? {ctl: st.ctl, wave: st.wave, ratios: ratioRows(), resp: respRows()} : st0); })], ["Cancel"]], {width: 860});
+  const keep = (o, k, id) => { const x = q(d, id); if (x && !x.disabled && x.value !== sapCaseNum(o[k])) o[k] = sapCaseRead(d, id); };
+  const read = () => {
+    if (!q(d, "#ssP")) return;
+    st.ctl.SoilProfile = q(d, "#ssP").value; st.ctl.ZLayer = q(d, "#ssZ").value; [["TopSoilElev", "#ssT"], ["X", "#ssX"], ["Y", "#ssY"], ["NumLayersHS", "#ssN"]].forEach(([k, i]) => keep(st.ctl, k, i));
+    if (!Number.isInteger(+st.ctl.NumLayersHS) || +st.ctl.NumLayersHS < 1) throw new Error("The number of half space layers is a whole number, 1 or more.");
+    st.ctl.RadiusType = q(d, "[name=ssU]:checked").value; if (st.ctl.RadiusType === "User") { keep(st.ctl, "UserRadius", "#ssUr"); if (!(+st.ctl.UserRadius > 0)) throw new Error("The radius is above 0."); } else delete st.ctl.UserRadius;
+    keep(st.wave, "AngleProp", "#ssA"); sapSsiWaves[st.wave.WaveType].forEach(([w, , k]) => { st.wave["Include" + w] = q(d, "#ssI" + w).checked ? "Yes" : "No"; if (k) keep(st.wave, k, "#ssK" + w); });
+    [["IsFreqReInt", "#ssF"], ["IsMaxFreq", "#ssM"], ["IsUnifInc", "#ssE"], ["IsModalFreq", "#ssG"], ["IsDeviation", "#ssD"], ["IsSpecFreq", "#ssS"]].forEach(([k, i]) => g[k] = q(d, i).checked ? "Yes" : "No");
+    [["MaxFreq", "#ssMx"], ["FirstFreq", "#ssF1"], ["LastFreq", "#ssF2"], ["NumFreqInc", "#ssFn"]].forEach(([k, i]) => keep(g, k, i)); g.ModalCase = q(d, "#ssMc").value;
+    if (g.IsFreqReInt === "Yes") {
+      if (g.IsUnifInc === "Yes" && !(+g.LastFreq > +g.FirstFreq)) throw new Error("The last frequency must be above the first.");
+      if (!Number.isInteger(+g.NumFreqInc) || +g.NumFreqInc < 1) throw new Error("The number of increments is a whole number, 1 or more.");
+      if ((g.IsModalFreq === "Yes" || g.IsDeviation === "Yes") && !g.ModalCase) throw new Error("Choose the modal load case whose frequencies are used.");
+      if (!["IsUnifInc", "IsModalFreq", "IsDeviation", "IsSpecFreq"].some(k => g[k] === "Yes")) throw new Error("Choose at which frequencies the response is worked out.");
+    }
+  };
+  const waves = () => sapSsiWaves[st.wave.WaveType].filter(([w]) => yes(st.wave, "Include" + w));
+  // The share of each wave in the motion, a row for each frequency; with one row it holds for all of them.
+  const ratioRows = () => { const w = waves(), rows = list.length ? list : [["0", ...w.map(() => String(1 / w.length))]]; return rows.map(r => Object.assign({Frequency: r[0]}, ...w.map(([n], i) => ({[n + "WaveRatio"]: r[i + 1]})))); };
+  const respRows = () => {
+    if (g.IsFreqReInt !== "Yes") return st0.resp.length ? st0.resp : [];
+    const first = {IsFreqReInt: "Yes", IsMaxFreq: g.IsMaxFreq, MaxFreq: g.MaxFreq, ...(g.ModalCase ? {ModalCase: g.ModalCase} : {}), IsUnifInc: g.IsUnifInc, FirstFreq: g.FirstFreq, LastFreq: g.LastFreq, NumFreqInc: g.NumFreqInc, IsModalFreq: g.IsModalFreq, IsDeviation: g.IsDeviation, IsSpecFreq: g.IsSpecFreq};
+    return Array.from({length: Math.max(1, devs.length, specs.length)}, (_, i) => ({...(i ? {} : first), ...(devs[i] ? {Deviation: devs[i][0]} : {}), ...(specs[i] ? {SpecFreq: specs[i][0]} : {})}));
+  };
+  const shares = fresh => { const w = waves(); list = fresh ? [] : st.ratios.map(r => [r.Frequency || "0", ...w.map(([n]) => r[n + "WaveRatio"] || "0")]); if (!list.length && w.length) list = [["0", ...w.map(() => String(1 / w.length))]]; };
+  const paint = () => {
+    const all = names(), user = st.ctl.RadiusType === "User"; if (!all.includes(st.ctl.SoilProfile)) st.ctl.SoilProfile = all[0] || "";
+    const layers = soils.filter(r => r.SoilProName === st.ctl.SoilProfile && r.LayerName).map(r => r.LayerName); if (!layers.includes(st.ctl.ZLayer)) st.ctl.ZLayer = layers[0] || "";
+    const tick = (id, k, l) => `<label><input id="${id}" type="checkbox" ${g[k] === "Yes" ? "checked" : ""}> ${l}</label>`, cases = a.load_cases.filter(x => x.type.startsWith("Modal")).map(x => x.name);
+    q(d, "#ssC").innerHTML = sapCaseFs("Soil Profile and Control Point", grid2(`<span>Soil Profile</span><select id="ssP">${opts(all, st.ctl.SoilProfile)}</select><span></span><button id="ssPd">Soil Profiles...</button>${num("Elevation of Top of Soil", "ssT", st.ctl.TopSoilElev)}${num("Control Point X", "ssX", st.ctl.X)}${num("Control Point Y", "ssY", st.ctl.Y)}
+      <span>Control Point at Top of Layer</span><select id="ssZ">${opts(layers, st.ctl.ZLayer)}</select><span>Radius of Central Zone</span><span><label><input type="radio" name="ssU" value="Auto" ${user ? "" : "checked"}> Auto</label> <label><input type="radio" name="ssU" value="User" ${user ? "checked" : ""}> User</label></span>${num("User Radius", "ssUr", user ? st.ctl.UserRadius || "1" : "", !user)}<span>Number of Half Space Layers</span><input id="ssN" value="${esc(st.ctl.NumLayersHS)}">`));
+    q(d, "#ssW").innerHTML = sapCaseFs("Wave Field", grid2(`<span>Wave Type</span><select id="ssY2">${opts(Object.keys(sapSsiWaves), st.wave.WaveType)}</select>${num("Angle of Propagation (deg)", "ssA", st.wave.AngleProp)}`)
+      + `<div style="display:grid;grid-template-columns:1fr 1fr 90px;gap:5px 10px;align-items:center;margin-top:6px">${sapSsiWaves[st.wave.WaveType].map(([w, l, k]) => `<label><input id="ssI${w}" data-w type="checkbox" ${yes(st.wave, "Include" + w) ? "checked" : ""}> ${l} Wave</label>${k ? `<span>Incident Angle (deg)</span><input id="ssK${w}" value="${esc(sapCaseNum(st.wave[k] || "0"))}">` : "<span></span><span></span>"}`).join("")}</div>`);
+    q(d, "#ssX2").innerHTML = sapCaseFs("Wave Composition Ratios", `<div id="ssL"></div>`);
+    q(d, "#ssR").innerHTML = sapCaseFs("Interpolation of the Frequency Response", `${tick("ssF", "IsFreqReInt", "Interpolate the Response Between Frequencies")}<div style="margin-top:5px">${grid2(`${tick("ssM", "IsMaxFreq", "Largest Frequency (Hz)")}<input id="ssMx" value="${esc(sapCaseNum(g.MaxFreq))}"><span>Modal Load Case</span><select id="ssMc">${opts([["", "None"], ...cases], g.ModalCase || "")}</select>
+      <span style="grid-column:1 / span 2">${tick("ssE", "IsUnifInc", "At Even Increments")}</span>${num("First Frequency (Hz)", "ssF1", g.FirstFreq)}${num("Last Frequency (Hz)", "ssF2", g.LastFreq)}<span>Number of Increments</span><input id="ssFn" value="${esc(g.NumFreqInc)}">`)}
+      ${tick("ssG", "IsModalFreq", "At Modal Frequencies")}<br>${tick("ssD", "IsDeviation", "At Deviations from Modal Frequencies")}<br>${tick("ssS", "IsSpecFreq", "At Specified Frequencies")}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px"><div id="ssDl"></div><div id="ssSl"></div></div>`);
+    const w = waves(); if (w.length) sapCaseList(q(d, "#ssL"), ["Frequency", ...w.map(x => x[1] + " Ratio")], list, ["0", ...w.map(() => String(1 / w.length))]);
+    sapCaseList(q(d, "#ssDl"), ["Deviation"], devs, ["0"]); sapCaseList(q(d, "#ssSl"), ["Frequency (Hz)"], specs, ["1"]);
+    const again = f => () => sapCaseOk(d, () => { read(); f(); formError(d, ""); paint(); });
+    q(d, "#ssP").onchange = again(() => { st.ctl.ZLayer = ""; }); d.querySelectorAll("[name=ssU]").forEach(r => r.onchange = () => { st.ctl.RadiusType = r.value; const x = q(d, "#ssUr"); x.disabled = r.value !== "User"; x.className = x.disabled ? "grey" : ""; x.value = x.disabled ? "" : st.ctl.UserRadius || "1"; });
+    q(d, "#ssY2").onchange = again(() => { st.wave = {WaveType: q(d, "#ssY2").value, AngleProp: st.wave.AngleProp}; shares(true); }); d.querySelectorAll("[data-w]").forEach(x => x.onchange = again(() => shares(true)));
+    q(d, "#ssPd").onclick = () => sapSoilProfiles(load);
+  };
+  const load = async () => { soils = sapRowsAll(await sapRows(), "Soil Profile Definitions"); if (d.isConnected) paint(); };
+  shares(false); load();
+  return d;
+}
+// SAP2000's soil profiles (its table Soil Profile Definitions, CK3-profiles, 2026-12-31): layers of the model's materials from the top down, on
+// a half space or not. SAP2000 26.3's Define menu shows no item for them; the soil-structure interaction form opens this one.
+async function sapSoilProfiles(after) {
+  const T = "Soil Profile Definitions", all = sapRowsAll(await sapRows(), T), names = [...new Set(all.map(r => r.SoilProName))];
+  const again = () => { d.close(); sapSoilProfiles(after); if (after) after(); };
+  const d = listForm("Soil Profiles", "Soil Profile", names, [
+    ["Add New Soil Profile...", () => sapSoilProfile(all, names, null, false, again)], ["Add Copy of Soil Profile...", n => n && sapSoilProfile(all, names, n, true, again)], ["Modify/Show Soil Profile...", n => n && sapSoilProfile(all, names, n, false, again)],
+    ["Delete Soil Profile", async n => {
+      if (!n) return; const used = sapRowsAll(await sapRows(), "Case - Frequency History 6 - SSI Control Parameters").find(r => r.SoilProfile === n);
+      if (used) return hmSay(`Soil profile ${n} is used by load case ${used.Case}.`, true);
+      const j = await sapPut(T, n, []); if (j.ok) again(); else hmSay(j.error, true); }],
+  ], n => sapSoilProfile(all, names, n, false, again));
+  return d;
+}
+async function sapSoilProfile(all, names, n, copy, after) {
+  const T = "Soil Profile Definitions", SSI = "Case - Frequency History 6 - SSI Control Parameters", mats = ((await hmDefs()).materials || []).map(m => m.name), mine = all.filter(r => r.SoilProName === n), first = mine[0] || {}, old = n && !copy ? n : null;
+  let k = 1; while (names.includes("SOIL" + k)) k++;
+  let layers = mine.filter(r => r.LayerName || r.Material).map(r => ({...r})), notes = first.Notes || ""; if (!layers.length) layers = [{LayerName: "Layer1", Material: mats[0] || "", Thickness: "1", Color: "Blue"}];
+  const d = dialog("Soil Profile Data", `<div style="display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;margin-bottom:8px"><span>Soil Profile Name</span><input id="spN" value="${esc(!n ? "SOIL" + k : copy ? n + "-1" : n)}"><span>Notes</span><button id="spT">Modify/Show Notes...</button></div>
+    ${sapCaseFs("Soil Layers, From the Top Down", `<table class="list hmgrid" style="width:100%"><thead><tr><th>Layer Name</th><th>Material</th><th>Thickness (${esc(hmU().l)})</th><th>Color</th><th></th></tr></thead><tbody id="spB"></tbody></table><div style="text-align:right;margin-top:6px"><button id="spA">Add Layer</button></div>`)}
+    ${sapCaseFs("Half Space", `<label><input id="spH" type="checkbox" ${first.IsHalfSpace === "Yes" ? "checked" : ""}> Half Space Below the Last Layer</label> <select id="spM" style="margin-left:12px">${opts(mats, first.HSMaterial || mats[0])}</select>`)}`,
+    [["OK", async d => {
+      read(); const name = q(d, "#spN").value.trim(), half = q(d, "#spH").checked;
+      if (!name) return formError(d, "Give the soil profile a name."), false;
+      if (name !== old && names.includes(name)) return formError(d, `There is already a soil profile named ${name}.`), false;
+      if (!layers.length || layers.some(l => !l.LayerName || !(+l.Thickness > 0))) return formError(d, "Each layer needs a name and a thickness above 0."), false;
+      if (new Set(layers.map(l => l.LayerName)).size !== layers.length) return formError(d, "Each layer needs a name of its own."), false;
+      const rows = layers.map((l, i) => ({LayerName: l.LayerName, Material: l.Material, Thickness: String(+l.Thickness), Color: l.Color || "Blue", ...(i ? {} : {IsHalfSpace: half ? "Yes" : "No", ...(half ? {HSMaterial: q(d, "#spM").value} : {}), ...(notes ? {Notes: notes} : {})})}));
+      const users = sapRowsAll(await sapRows(), SSI).filter(r => old && r.SoilProfile === old), lost = users.find(r => r.ZLayer && !layers.some(l => l.LayerName === r.ZLayer));
+      if (lost) return formError(d, `Load case ${lost.Case} has its control point at layer ${lost.ZLayer}: keep that layer, or change the load case first.`), false;
+      let j = await sapPut(T, name, rows);
+      // A profile given another name: the load cases on it follow.
+      if (j.ok && old && old !== name) { for (const r of users) { const x = {...r, SoilProfile: name}; delete x.Case; j = await sapPut(SSI, r.Case, [x]); if (!j.ok) break; } if (j.ok) j = await sapPut(T, old, []); }
+      if (!j.ok) return formError(d, j.error), false;
+      after(); return true;
+    }, true], ["Cancel"]], {width: 560});
+  const read = () => q(d, "#spB").querySelectorAll("tr").forEach((tr, i) => { const [nm, mt, th] = tr.querySelectorAll("input,select"); layers[i].LayerName = nm.value.trim(); layers[i].Material = mt.value; layers[i].Thickness = th.value; });
+  const paint = () => {
+    q(d, "#spB").innerHTML = layers.map((l, i) => `<tr><td><input value="${esc(l.LayerName || "")}" style="width:110px"></td><td><select>${opts(mats, l.Material)}</select></td><td><input type="number" step="any" value="${esc(l.Thickness || "")}" style="width:90px"></td><td data-c="${i}" style="background:${matColorCss(l.Color || "Blue")};width:40px;cursor:pointer" title="${esc(l.Color || "Blue")}"></td><td><button data-x="${i}" ${layers.length > 1 ? "" : "disabled"}>Delete</button></td></tr>`).join("");
+    d.querySelectorAll("[data-c]").forEach(c => c.onclick = () => { read(); hmColor(layers[+c.dataset.c].Color || "Blue", v => { layers[+c.dataset.c].Color = v; paint(); }); });
+    d.querySelectorAll("[data-x]").forEach(b => b.onclick = () => { read(); layers.splice(+b.dataset.x, 1); paint(); });
+  };
+  q(d, "#spA").onclick = () => { read(); let i = layers.length + 1; while (layers.some(l => l.LayerName === "Layer" + i)) i++; const last = layers[layers.length - 1]; layers.push({LayerName: "Layer" + i, Material: last.Material, Thickness: last.Thickness, Color: last.Color}); paint(); };
+  const half = () => { const x = q(d, "#spM"); x.disabled = !q(d, "#spH").checked; x.className = x.disabled ? "grey" : ""; }; q(d, "#spH").onchange = half; half();
+  q(d, "#spT").onclick = () => etNotes("Soil Profile Notes", () => notes, v => notes = v);
+  paint();
   return d;
 }
 async function hmSapCase(c, a, xd, after, copy) {
@@ -37512,6 +37642,8 @@ async function hmSapCase(c, a, xd, after, copy) {
   const FH = "Case - Frequency History ", isFh = !!c && c.sapType === "LinFreqHist", fhG = row(FH + "1 - General");
   // A linear history solved in the frequency domain (LinFreqHist): SAP2000 26.3's save C1j has its rows, 2026-12-23.
   let fhI = {SubSteps: "1", PadFact: "2", TimeStepAdj: "None", ...row(FH + "5 - Integration Parameters")};
+  // Its soil-structure interaction, tables 6 to 9 (CK3-soil, 2026-12-31).
+  let ssiOn = isFh && defRow.IncludeSSI === "Yes", ssi = {ctl: row(FH + "6 - SSI Control Parameters"), wave: row(FH + "7 - SSI Wave Field Parameters"), ratios: rows(FH + "8 - SSI Wave Composition Ratios"), resp: rows(FH + "9 - SSI Response Interpolation")};
   const freqT = c && c.sapType === "LinPower" ? "Case - Power Spectral Density" : "Case - Steady State", fg = row(freqT + " 1 - General"), fa = row(freqT + " 3 - Added Frequencies General");
   let hyst = {MassCoeff: "0", StiffCoeff: "0.05", ...row(isFh ? FH + "3 - Constant Damping" : freqT + " 6 - Constant Damping")}, af = {modal: defRow.ModalCase || "", freq: fa.AddMFreq === "Yes", dev: fa.AddMDev === "Yes", spec: fa.AddSpFreq === "Yes", devs: rows(freqT + " 4 - Added Frequency Deviations").map(r => [r.Deviation]), specs: rows(freqT + " 5 - Added Specified Frequencies").map(r => [r.Frequency])};
   let hystI = rows(isFh ? FH + "4 - Interpolated Damping" : freqT + " 7 - Interpolated Damping");
@@ -37651,13 +37783,14 @@ async function hmSapCase(c, a, xd, after, copy) {
         });
       } else if (own === "LinFreqHist") {
         if (!loads.length) throw new Error("Add at least one load.");
-        if (hystI.length) throw new Error("Interpolated Hysteretic Damping: no SAP2000 save shows where a history in the frequency domain keeps it. Use Constant.");
         const pick = q(d, "[name=cHt]:checked"), old = row("Load Case Definitions");
         if (!old.DesTypeOpt) Object.assign(def, {DesTypeOpt: "Prog Det", DesignType: desAuto()[0], DesActOpt: "Prog Det", DesignAct: desAuto()[1]});
-        one(FH + "1 - General", {HistoryType: pick && pick.value === "P" ? "Periodic" : "Transient", OutSteps: String(Math.max(1, Math.round(num("#cS")))), StepSize: String(num("#cSz")), DampingType: "Constant"});
+        one(FH + "1 - General", {HistoryType: pick && pick.value === "P" ? "Periodic" : "Transient", OutSteps: String(Math.max(1, Math.round(num("#cS")))), StepSize: String(num("#cSz")), DampingType: hystI.length ? "Interpolated" : "Constant"});
         out[FH + "2 - Load Assignments"] = loads.map(l => ({...accelRow(l), Function: l.function || "", TimeFactor: String(l.time ?? 1), ArrivalTime: String(+l.arrival || 0)}));
-        one(FH + "3 - Constant Damping", {MassCoeff: String(hyst.MassCoeff), StiffCoeff: String(hyst.StiffCoeff)});
+        if (hystI.length) out[FH + "4 - Interpolated Damping"] = hystI; else one(FH + "3 - Constant Damping", {MassCoeff: String(hyst.MassCoeff), StiffCoeff: String(hyst.StiffCoeff)});
         one(FH + "5 - Integration Parameters", fhI);
+        def.IncludeSSI = ssiOn ? "Yes" : "No"; if (defRow.ModalCase) def.ModalCase = defRow.ModalCase;
+        if (ssiOn) { one(FH + "6 - SSI Control Parameters", ssi.ctl); one(FH + "7 - SSI Wave Field Parameters", ssi.wave); if (ssi.ratios.length) out[FH + "8 - SSI Wave Composition Ratios"] = ssi.ratios; if (ssi.resp.length) out[FH + "9 - SSI Response Interpolation"] = ssi.resp; }
       } else {
         const t = own === "LinPower" ? "Case - Power Spectral Density" : "Case - Steady State";
         if (af.freq || af.dev || af.spec) { def.ModalCase = af.modal; one(t + " 3 - Added Frequencies General", {AddMFreq: af.freq ? "Yes" : "No", AddMDev: af.dev ? "Yes" : "No", AddSpFreq: af.spec ? "Yes" : "No"}); } else if (af.modal && defRow.ModalCase) def.ModalCase = af.modal;
@@ -37851,14 +37984,14 @@ async function hmSapCase(c, a, xd, after, copy) {
       : nlStat ? shown("Load Application", app, "cLap") + shown("Results Saved", saved, "cRs") + shown("Nonlinear Parameters", nlText("static", nlSt), "cNp")
       : nlMs ? shown("Results Saved", saved, "cRs") + shown("Nonlinear Parameters", nlText("static", nlSt), "cNp")
       : freq ? shown("Hysteretic Damping", hystI.length ? "Interpolated" : "Constant", "cHd")
-      : fh ? shown("Hysteretic Damping", hystI.length ? "Interpolated" : "Constant", "cHd") + shown("Time Integration", +fhI.SubSteps === 1 && +fhI.PadFact === 2 ? "Default" : "User Defined", "cFhI")
+      : fh ? shown("Hysteretic Damping", hystI.length ? "Interpolated" : "Constant", "cHd") + shown("Time Integration", +fhI.SubSteps === 1 && +fhI.PadFact === 2 && /^(|none)$/i.test(fhI.TimeStepAdj || "") ? "Default" : "User Defined", "cFhI") + shown("Soil-Structure Interaction", ssiOn ? ssi.ctl.SoilProfile || "Yes" : "None", "cSsi")
       : his ? shown("Damping", visc.SpecifyType && (visc.SpecifyType !== "Direct" || +visc.MassCoeff || +visc.StiffCoeff) ? (dirMd ? "Proportional and Modal" : "Proportional Damping") : dirMd ? "Modal Damping" : "None", "cDmpN") + shown("Time Integration", {Newmark: "Newmark"}[integ.IntMethod] || "Hilber-Hughes-Taylor", "cTi") + (nlHist ? shown("Nonlinear Parameters", nlText("direct", nlDir), "cNp") : "") : "";
     const on = (id, f) => { if (q(d, id)) q(d, id).onclick = f; };
     on("#cDmp", () => sapModalDamping({...md, damp: damping}, x => { md = x; damping = x.damp; paint(); }));
     on("#cNp", () => modalH ? sapNonlinearPar("fna", nlFna, x => { nlFna = x; paint(); }) : his ? sapNonlinearPar("direct", nlDir, x => { nlDir = x; paint(); }) : sapNonlinearPar("static", nlSt, x => { nlSt = {...x, TimeDepMat: staged && q(d, "#cTd").checked ? "Yes" : x.TimeDepMat}; if (!staged) delete nlSt.TimeDepMat; paint(); }));
     on("#cRs", () => staged ? sapStageResults({...nlSt}, x => { nlSt = x; paint(); }) : sapStaticResults(nlSt, x => { nlSt = x; paint(); }));
     on("#cLap", () => sapLoadApplication(nlApp, nlMore, [...new Map(sapRowsAll(tables, "Generalized Displacement Definitions").map(r => [r.Name, r.Type || ""]))], sapTopJoint(), (x, more) => { nlApp = x; nlMore = more; paint(); })); on("#cHd", () => sapHysteretic(hyst, hystI, (x, list) => { hyst = x; hystI = list; paint(); }));
-    on("#cFhI", () => sapFrequencyIntegration(fhI, x => { fhI = x; paint(); }));
+    on("#cFhI", () => sapFrequencyIntegration(fhI, x => { fhI = x; paint(); })); on("#cSsi", () => sapSoilInteraction(ssiOn, ssi, a, (x, more) => { ssiOn = x; ssi = more; paint(); }));
     on("#cDmpN", () => sapDirectDamping(visc, dirMd, modals, (x, more) => { visc = x; dirMd = more; paint(); })); on("#cTi", () => sapTimeIntegration(integ, x => { integ = x; paint(); }));
     q(d, "#cAFt").innerHTML = `Modal Case:  ${esc(af.modal || "None")}<br>Add Modal Frequencies?  ${af.freq ? "Yes" : "No"}<br>Num Modal Freq Deviations:  ${af.dev ? af.devs.length : 0}<br>Num Specified Frequencies:  ${af.spec ? af.specs.length : 0}`;
     // The two choices take loads of different kinds, so the list starts again with the other kind.
@@ -40818,7 +40951,7 @@ function sapFileMenu() {
     ["Exit", "m:etf:exit"]];
 }
 // SAP2000's File items: its Import > .mdb/.xls/.XML open its Import Tabular Database form (the Engine reads the tables
-// of .xlsx, .txt and .xml; .mdb says it cannot), Import > .s2k opens the text file as the model, as File > Open does,
+// of .mdb, .xlsx, .txt and .xml), Import > .s2k opens the text file as the model, as File > Open does,
 // Export > .s2k is its Choose Tables for Export to Text File form.
 async function sapFileAct(a) {
   switch (a) {
@@ -41135,7 +41268,7 @@ function sapReportWriter() {
   // A source: the tables' names of an exported file, or of the model open now.
   const source = async file => { const j = await hmRun("model_tables", file ? {file} : {own: true}, true); if (!j.ok) { formError(d, j.error); return null; } formError(d, ""); return [...j.result.tables, ...(j.result.others || [])].filter(t => t.rows > 0).map(t => t.name).sort((a, b) => a.localeCompare(b)); };
   const find = async (title, types) => { const p = await etiOpen(title, types, {name: etfModelName()}); if (!p) return; const names = await source(p.path); if (names) { W.file = p.path; W.tables = names; paint(); } };
-  const every = ["Exported tables (*.xlsx;*.xml;*.s2k;*.txt)", "*.xlsx;*.xml;*.s2k;*.txt"];
+  const every = ["Exported tables (*.xlsx;*.mdb;*.xml;*.s2k;*.txt)", "*.xlsx;*.mdb;*.accdb;*.xml;*.s2k;*.txt"];
   q(d, "#rwXml").onclick = () => find("Select XML File", [["XML Files (*.xml)", "*.xml"]]);
   q(d, "#rwFind").onclick = () => find("Microsoft Access Database", [["Access Database (*.mdb)", "*.mdb"]]);
   q(d, "#rwXls").onclick = () => find("Select Microsoft Excel Workbook", [["Excel Workbook (*.xlsx)", "*.xlsx"]]);
@@ -41253,10 +41386,10 @@ function sapReportWriter() {
   paint(); return d;
 }
 async function sapCreateReport() {
-  const j = await hmRun("model_tables", {}, true); if (!j.ok) return hmSay(j.error, true); const S = sapReportOpt, info = ((await hmRun("project_information", {}, true)).result || {});
+  const j = await hmRun("model_tables", {own: true}, true); if (!j.ok) return hmSay(j.error, true); const S = sapReportOpt, info = ((await hmRun("project_information", {}, true)).result || {});
   const cover = S.cover ? (Array.isArray(info.fields) ? info.fields.map(f => [f.label || f.key, f.value || f.text || ""]) : Object.entries(info.fields || {}).map(([k, v]) => v && typeof v === "object" ? [v.label || k, v.value || v.text || ""] : [k, v || ""])).filter(x => x[1]) : null;
   const say = {close() {}, querySelector: () => null}, names = j.result.tables.filter(t => t.rows > 0).map(t => t.name);
-  try { await sapDocOut(say, names, S.type === "printer" ? "html" : S.type, {title: etfModelName(), cover, contents: S.links, landscape: S.landscape, split: S.type !== "wide", printer: S.type === "printer", box: "Create Report"}); } catch (e) { hmSay("The report could not be written: " + e.message, true); }
+  try { await sapDocOut(say, names, S.type === "printer" ? "html" : S.type, {title: etfModelName(), cover, contents: S.links, landscape: S.landscape, split: S.type !== "wide", printer: S.type === "printer", box: "Create Report", part: {own: true}}); } catch (e) { hmSay("The report could not be written: " + e.message, true); }
 }
 // Export > SAFE .F2k Text File: "Export to SAFE", the areas at one elevation with their loads.
 async function sapExportSafe() {
@@ -41616,7 +41749,7 @@ async function etDxfModel(path, kind) {
       ${up}<span></span>${ign}</div>`;
   const d = dialog(plan ? "DXF Import - Floor Plan" : "DXF Import - 3D Model", body, [["OK", x => {
     const ticked = id => [...x.querySelectorAll(`#${id} input:checked`)].map(i => i.value), k = (uLen[lu] || 1) / (uLen[q(x, "#dmU").value] || 1), min = (+q(x, "#dmM").value || 0) * (uLen[lu] || 1) / uLen.mm;
-    // The drawing's up axis turned the short way to the model's Z; ETABS's own import was seen with Z only (docs/NOT-PROVEN.md).
+    // The drawing's up axis turned the short way to the model's Z; as ETABS's own imports with Y and X up have it (F20, F20X, 2026-12-31).
     const upTo = q(x, "#dmG").value, turn = {"Z": (a, b, c) => [a, b, c], "X": (a, b, c) => [-c, b, a], "Y": (a, b, c) => [a, -c, b], "-Z": (a, b, c) => [a, -b, -c], "-X": (a, b, c) => [c, b, -a], "-Y": (a, b, c) => [a, c, -b]}[upTo];
     const at = plan ? elev.get(q(x, "#dmL").value) : null, P = (a, b, c) => { const v = turn(a * k, b * k, c * k); return [v[0], v[1], plan ? at : v[2]]; };
     const beams = plan ? ticked("dmB") : [...q(x, "#dmX").selectedOptions].map(o => o.value), areas = plan ? ticked("dmA") : beams;
@@ -41648,8 +41781,7 @@ async function etDxfModel(path, kind) {
     if (tendons.length && !frames.length && !faces.length && !more) { x.close(); etDxfTendons(tendons, args.story); return false; }
     if (!frames.length && !faces.length && !more) return formError(x, "The layers picked have no lines, closed polylines, points or blocks to import."), false;
     if (!plan && q(x, "#dmPW").value) args.wall = q(x, "#dmPW").value;
-    const unseen = [upTo !== "Z" ? "Global Up Direction " + upTo : ""].filter(Boolean).join(" and ");
-    hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), tendons.length && etDxfTendons(tendons, args.story), hmSay(`Imported ${frames.length} lines, ${faces.length} areas${more ? ` and ${more} other items` : ""} from ${path.split(/[\\/]/).pop()}.${left > 0 ? ` ${left} items of those layers were left out: they are not lines, polylines, 3D faces, points or blocks the form reads there.` : ""}${unseen ? ` Not proven: no save of the program's own import with ${unseen} has been compared, so check them.` : ""}`)) : formError(x, r.error));
+    hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), tendons.length && etDxfTendons(tendons, args.story), hmSay(`Imported ${frames.length} lines, ${faces.length} areas${more ? ` and ${more} other items` : ""} from ${path.split(/[\\/]/).pop()}.${left > 0 ? ` ${left} items of those layers were left out: they are not lines, polylines, 3D faces, points or blocks the form reads there.` : ""}`)) : formError(x, r.error));
     return false; }, true], ["Cancel"]], {width: plan ? 900 : 560});
   const paint = bx => bx.querySelectorAll("label").forEach(l => { const on = l.classList.contains("on"); Object.assign(l.querySelector("span").style, {background: on ? "#0078d7" : "", color: on ? "#fff" : ""}); });
   d.querySelectorAll(".dmBox").forEach(bx => { paint(bx); bx.addEventListener("click", e => { const l = e.target.closest("label"); if (!l) return; bx.querySelectorAll("label.on").forEach(x => x.classList.remove("on")); l.classList.add("on"); paint(bx); }); });
@@ -41881,14 +42013,10 @@ function etiTabArgs() {
     rotation_z: +v.rot || 0, dx: +v.dx || 0, dy: +v.dy || 0, dz: +v.dz || 0, abort_errors: v.errAbort === "never" ? 0 : +v.errN, abort_warnings: v.warnAbort === "never" ? 0 : +v.warnN};
 }
 async function etiTabFile(kind, mode) {
-  if (kind === "mdb") {
-    if (await etiOpen("Import ETABS Microsoft Access Database", [["MS Access Files(*.accdb;*.mdb)", "*.accdb;*.mdb"]])) etiNot("ETABS Database Tables in Access", "Microsoft Access databases");
-    return;
-  }
   // A new model takes the place of the one open: ETABS's save box first (picture 47, as for an .e2k).
   if (mode === "new" && !(await etfSaveFirst())) return;
-  const types = {xlsx: [["Excel workbook (*.xlsx)", "*.xlsx"]], txt: [["Text Files (*.txt)", "*.txt"], ["All Files (*.*)", "*.*"]], xml: [["XML Files (*.xml)", "*.xml"]]}[kind];
-  const title = {xlsx: "Import Tables from Excel", txt: "Import Tables from Text File", xml: "Import Tables from XML File"}[kind];
+  const types = {xlsx: [["Excel workbook (*.xlsx)", "*.xlsx"]], txt: [["Text Files (*.txt)", "*.txt"], ["All Files (*.*)", "*.*"]], xml: [["XML Files (*.xml)", "*.xml"]], mdb: [["MS Access Files(*.accdb;*.mdb)", "*.accdb;*.mdb"]]}[kind];
+  const title = {xlsx: "Import Tables from Excel", txt: "Import Tables from Text File", xml: "Import Tables from XML File", mdb: "Import ETABS Microsoft Access Database"}[kind];
   const p = await etiOpen(title, types, {upload: true});
   if (!p) return;
   const args = {mode, ...(mode === "add" ? {options: etiTabArgs()} : {})};
@@ -42040,13 +42168,20 @@ const etfCTGroups = ["System Data", "Property Definitions", "Load Pattern Defini
 const etfCTGroupsAll = ["System Data", "Property Definitions", "Load Pattern Definitions", "Other Definitions", "Load Case Definitions", "Connectivity Data", "Joint Assignments", "Frame Assignments", "Tendon Assignments", "Area Assignments", "Link Assignments", "Line Gauge Assignments", "Quad Gauge Assignments", "Slab Rebar Assignments", "Options and Preferences Data", "Miscellaneous Data"];
 const etfCTTitle = {excel: "Choose Tables for Export to Excel", access: "Choose Tables for Export to Access", text: "Choose Tables for Export to Text File", xml: "Choose Tables for Export to XML File", s2k: "Choose Tables for Export to Text File", print: "Choose Tables for Printing"};
 let etfCTPicked = new Set(), etfCTPats = null;
+// SAP2000's own names of its tables, where its tree has them (SAP2000 writes its own tables, not the Engine's, since 2026-12-31).
+const sapCTRules = [["System Data", "Control Data", /^(program control|active degrees|analysis options|coordinate systems|grid lines)/], ["Property Definitions", "Properties", /(^(material|frame section|area section|cable section|tendon section|solid prop|link prop|hinges?|rebar sizes|named (area|frame|link|joint))|propert|section design)/], ["Load Pattern Definitions", "Load Patterns", /^(load pattern|auto (wave|wind|seismic)|function|masses)/], ["Other Definitions", "Miscellaneous", /^(groups? |constraint|joint pattern def|section cut|general|mass source|named sets?)/],
+  ["Load Case Definitions", "Load Case Definitions", /^(load case|case|combination)/], ["Connectivity Data", "Object Connectivity", /^(connectivity|joint coordinates|solid conn|tendon layout)/], ["Joint Assignments", "Joint Assignments", /^joint/], ["Frame Assignments", "Frame Assignments", /^(frame|cable|insertion)/], ["Tendon Assignments", "Tendon Assignments", /^tendon/], ["Area Assignments", "Area Assignments", /^area/], ["Link Assignments", "Link Assignments", /^link/], ["Options and Preferences Data", "Preferences", /^(preferences|options)/]];
 function etfCTPlace(name) {
   const n = String(name).toLowerCase();
+  if (program === "sap2000") {
+    if (/^(overwrites|preferences) - .*design/.test(n)) return ["DESIGN DATA", "Design Definition Data", /^pref/.test(n) ? "Design Preferences" : "Design Overwrites"];
+    for (const [b, c, r] of sapCTRules) if (r.test(n)) return ["MODEL DEFINITION", b, c];
+  }
   for (const r of etrTreeRules) if ((r[0] === "MODEL DEFINITION" || r[0] === "DESIGN DATA") && r[3].test(n)) return r;
   return ["MODEL DEFINITION", "Miscellaneous Data", "Miscellaneous"];
 }
 async function etfChooseTables(kind) {
-  const j = await hmPost({tool: "model_tables", args: {}}).catch(() => null);
+  const j = await hmPost({tool: "model_tables", args: program === "sap2000" ? {own: true} : {}}).catch(() => null);
   if (!j || !j.ok) return hmSay((j && j.error) || "The Engine is not answering.", true);
   const list = j.result.tables, rows = new Map(list.map(t => [t.name, t.rows]));
   const pats = ((P && P.model && P.model.load_patterns) || []).map(p => typeof p === "string" ? p : p.name).filter(Boolean);
@@ -42126,17 +42261,16 @@ async function etfChooseTables(kind) {
 }
 // OK: Windows' Save As, then the tables picked written by the Engine's own export (Excel: export_tables_excel; Text and
 // XML: export_tables_file), only the rows of the load patterns picked and, with Selection Only, of the objects selected.
-// Access: the Engine has no writer of an Access database, so nothing is written and the form says so.
+// Access: an .accdb or an .mdb, by the name given (export_tables_file, format access).
 function etfCTExport(d, kind, tables, pats) {
   if (!tables.length) { formError(d, "Pick a table at least."); return; }
   if (kind === "print") {
-    const part = {...(etfCTPats.sel.size !== pats.length ? {load_patterns: pats.filter(p => etfCTPats.sel.has(p))} : {}), ...(q(d, "#exSel").checked ? {selection: sapSelection()} : {})};
+    const part = {own: true, ...(etfCTPats.sel.size !== pats.length ? {load_patterns: pats.filter(p => etfCTPats.sel.has(p))} : {}), ...(q(d, "#exSel").checked ? {selection: sapSelection()} : {})};
     if (q(d, "#exFc").checked) return formError(d, "Filter Criteria: the Engine keeps no filter on a table, so there is none to print.");
     const type = q(d, "[name=exO]:checked").value;
     return sapDocOut(d, tables, type, {title: etfModelName(), contents: q(d, "#exHy").checked, landscape: q(d, "#exLa").checked, split: type !== "wide", printer: q(d, "#exPr").checked, box: "Print Tables to File", part});
   }
-  if (kind === "access") { formError(d, "The Engine cannot write an Access database (.accdb or .mdb), so nothing was written. ETABS Database Tables to Excel, Text or XML write the same tables."); return; }
-  const args = {tables};
+  const args = {tables, ...(program === "sap2000" ? {own: true} : {})};
   if (etfCTPats.sel.size !== pats.length || pats.some(p => !etfCTPats.sel.has(p))) args.load_patterns = pats.filter(p => etfCTPats.sel.has(p));
   if (q(d, "#exSel").checked) { if (program === "sap2000") args.selection = sapSelection(); else args.objects = [...engineSelected(), ...selJ].map(String); }
   if (q(d, "#exOpen").checked) args.open = kind === "text" && q(d, "input[name=exW]:checked").value === "word" ? "word" : true;
@@ -42147,6 +42281,11 @@ function etfCTExport(d, kind, tables, pats) {
       const x = pickParts(path);
       submit(d, "export_tables_excel", {...args, name: x.name, folder: x.folder, format: "model"}, said);
     });
+    return;
+  }
+  if (kind === "access") {
+    const mdb = ["MS Access Files (*.mdb)", "mdb"], accdb = ["MS Access Files (*.accdb)", "accdb"];
+    etfSaveAs("Export Tables to Microsoft Access", program === "etabs" ? [accdb, mdb] : [mdb, accdb], etfModelName()).then(path => { if (path) submit(d, "export_tables_file", {...args, path, format: "access"}, said); });
     return;
   }
   if (kind === "s2k") {
@@ -45507,7 +45646,7 @@ const panelKinds = {
   spanel: {kind: "slab_panel", word: "slab panel", type: "Slab Panel", least: 3, color: "#2b8a3e"},
   suppline: {kind: "support_line", word: "support line", type: "Support Line", least: 2, color: "#7048e8"},
 };
-const panelS = {props: {}, prop: {}, angle: 0};
+const panelS = {props: {}, prop: {}, angle: 0, layer: "A"};
 async function panelProps(k) {
   const x = panelKinds[k]; if (!x.table) return [];
   const j = await hmPost({tool: "definition_data", args: {}}).catch(() => ({ok: false}));
@@ -45519,8 +45658,9 @@ async function panelBox(box) {
   const k = drawKind(), x = panelKinds[k], names = await panelProps(k); if (drawKind() !== k) return;
   box.hidden = false; $("similar").value = hm.similar;
   box.innerHTML = `<div class="dt"><b>Properties of Object</b><button class="x" title="Close">&#10005;</button></div><div class="g2" style="padding:6px 8px"><span>Type of Object</span><input class="grey" readonly value="${x.type}">${x.table
-    ? `<span>Property</span><span style="display:flex;gap:4px"><select id="pnP" style="flex:1;min-width:0">${opts(["None"].concat(names), panelS.prop[k] || "None")}</select><button id="pnE" title="Define the strain gauge properties">...</button></span>` : ""}${k === "lgauge" ? `<span>Local Axis, deg</span><input id="pnA" type="number" step="any" value="${panelS.angle}">` : ""}</div>`;
+    ? `<span>Property</span><span style="display:flex;gap:4px"><select id="pnP" style="flex:1;min-width:0">${opts(["None"].concat(names), panelS.prop[k] || "None")}</select><button id="pnE" title="Define the strain gauge properties">...</button></span>` : ""}${k === "lgauge" ? `<span>Local Axis, deg</span><input id="pnA" type="number" step="any" value="${panelS.angle}">` : ""}${k === "suppline" ? `<span>Support Line Layer</span><select id="pnL">${opts(["Other", "A", "B"], panelS.layer)}</select>` : ""}</div>`;
   if (x.table) { q(box, "#pnP").onchange = e => { panelS.prop[k] = e.target.value === "None" ? "" : e.target.value; e.target.blur(); }; q(box, "#pnE").onclick = () => gaugeProps(k, () => panelBox(box)); }
+  if (k === "suppline") q(box, "#pnL").onchange = e => { panelS.layer = e.target.value; e.target.blur(); };
   if (k === "lgauge") q(box, "#pnA").onchange = e => { const v = parseFloat(e.target.value); if (isFinite(v)) panelS.angle = v; e.target.blur(); };
   pobjWire(box);
 }
@@ -45543,9 +45683,9 @@ async function panelDone(p) {
   hm.chain = []; draw(); $("hint").textContent = edxHint(p);
   // A gauge belongs to the story its highest point is at, as every other object does.
   const top = Math.max(...pts.map(c => c[2])), story = x.n ? (stories.find(s => s.z >= top - 1e-6) || {name: panelS.story}).name : panelS.story;
-  const j = await hmRun("draw_panel_object", {kind: x.kind, story, points: pts, ...(panelS.prop[k] ? {property: panelS.prop[k]} : {}), ...(k === "lgauge" && panelS.angle ? {angle: panelS.angle} : {})});
-  // The gauges go into the .EDB and the .e2k (GA1 and GA3, 2026-12-23); only the panels and support lines stay behind.
-  if (j.ok) hmSay(`${x.type} ${j.result.name} drawn. ` + (x.table ? "Right click it for its information. Edit > Undo steps back." : `It stays with the Engine's model: no file shows where ${progLabel(program)} keeps it, so the save leaves it out and says so.`));
+  const j = await hmRun("draw_panel_object", {kind: x.kind, story, points: pts, ...(panelS.prop[k] ? {property: panelS.prop[k]} : {}), ...(k === "lgauge" && panelS.angle ? {angle: panelS.angle} : {}), ...(k === "suppline" ? {layer: panelS.layer} : {})});
+  // All four go into the .EDB as ETABS keeps them (GA1 and GA3, 2026-12-23; ULT2 and ULT3, 2026-12-30); SAFE's record of a panel or support line is a guess.
+  if (j.ok) hmSay(`${x.type} ${j.result.name} drawn. ` + (x.table || program === "etabs" ? "Right click it for its information. Edit > Undo steps back." : `No file shows how ${progLabel(program)} keeps it, so the save writes it as a guess, keeps a copy without it and says so.`));
 }
 // The strain gauge properties: a list, then each one's data by ETABS 23.2's own table columns (Direction, Type for a quad
 // gauge, Enable Acceptance and the IO, LS and CP values each way, Color, Notes). Every direction and type is ETABS's own
@@ -45569,7 +45709,7 @@ function overlayAt(p, x, y) {
   if (!hidden.kind.has("tendon")) for (const t of tendons) if (t.pts.length > 1 && (p.mode === "plan" ? t.story === p.story : on(t.pts))) all.push(["tendons", t.name, t.pts, false]);
   if (!hidden.kind.has("strip")) for (const s of dstrips) if (s.pts.length > 1 && on(s.pts)) all.push(["strips", s.name, s.pts, false]);
   if (p.mode !== "elev") for (const o of edx.panels || []) {
-    if (o.pts.length < 2 || (p.mode === "plan" && o.story !== p.story) || (o.kind === "slab_rebar" && hidden.kind.has("rebar"))) continue;
+    if (o.pts.length < 2 || (p.mode === "plan" && o.story !== p.story) || (o.kind === "slab_rebar" && hidden.kind.has("rebar")) || lineLayerOff(o)) continue;
     all.push([{slab_rebar: "slabrebar", slab_panel: "slabpanels", support_line: "supportlines"}[o.kind] || o.kind, o.name, o.pts, o.kind === "slab_panel" || o.kind === "quad_gauge"]);
   }
   if (!hidden.kind.has("opening")) for (const o of openings) if (o.pts.length > 2 && on(o.pts)) all.push(["opening", openingAt(o), o.pts, true]);
@@ -45645,10 +45785,10 @@ async function overObjectInfo(kind, name) {
   const uniq = new Map(((said && said.ok && said.result.objects) || []).map(x => [x.name || x.object, x.unique_name]));
   const geo = [[line || kind === "support_line" ? "Number Plan Layout Points" : "Number Points", o.points.length, null, "h"], [`Point Global X, Y, Z Coords  (${D.label})`, "", null, "h"], ...o.points.map((p, i) => [`Point ${i + 1}:  ${uniq.get(ids[i]) || ""}`, at(p), null, "i"])];
   const asg = gauge ? [[line ? "Line Gauge Property" : "Area Gauge Property", o.property || "None", {key: "property", options: ["None"].concat(await panelProps(k))}], ...(line ? [["Angle From Default", infoNum(o.angle || 0), {key: "angle"}]] : [])] : null;
-  if (kind === "support_line") geo.push(["Support Line Layer", guids[`Support Line|${name}|layer`] || "", null, "h"]);
+  if (kind === "support_line") geo.push(["Support Line Layer", "Layer " + o.layer, {key: "layer", options: ["Layer A", "Layer B", "Layer Other"]}, "h"]);
   return overInfo({title: `${panelKinds[k].type} Object Information`, story: o.story, name, guid, tabs: [...(asg ? [["Assignments", asg]] : []), [kind === "support_line" ? "Geometry and Other Information" : "Geometry", geo], ["Detailing", []]],
     apply: async c => { const p = "property" in c ? c.property : o.property || "None", a = "angle" in c ? parseFloat(c.angle) : o.angle || 0; if (!isFinite(a)) return "The angle is a number.";
-      return redraw("draw_panel_object", {kind, name: c.name || name, story: o.story, points: gauge ? o.points : o.points.map(q => q.slice(0, 2)), ...(p === "None" ? {} : {property: p}), ...(a ? {angle: a} : {})}, c); }});
+      return redraw("draw_panel_object", {kind, name: c.name || name, story: o.story, points: gauge ? o.points : o.points.map(q => q.slice(0, 2)), ...(p === "None" ? {} : {property: p}), ...(a ? {angle: a} : {}), ...(kind === "support_line" ? {layer: (c.layer || "Layer " + o.layer).slice(6)} : {})}, c); }});
 }
 // Line and Quad Gauge Properties and their Property Data (pictured in ETABS 23.2 for Ahmed, 2026-12-31): Gauge Type is read only on a
 // line gauge, a new property is LineGauge1 magenta or QuadGauge1 yellow with 0.01, 0.02 and 0.04 as its acceptance strains.
@@ -45705,7 +45845,7 @@ const edxCurveTypes = ["Straight Line", "Circular Curve", "Multilinear Curve", "
 const edxLineTypes = ["Arc (3 Points)", "Arc (Center & 2 Points)", "Bezier", "Multilinear", "Spline", "Straight Line"];
 const edxLineCurve = {"Arc (3 Points)": "Circular Curve", "Arc (Center & 2 Points)": "Circular Curve", "Bezier": "Bezier Curve", "Multilinear": "Multilinear Curve", "Spline": "Spline Curve"};
 function edxLoad(m) {
-  edx.panels = (m.panel_objects || []).map(o => ({kind: String(o[0]), name: String(o[1]), story: String(o[2]), pts: o[3] || []}));
+  edx.panels = (m.panel_objects || []).map(o => ({kind: String(o[0]), name: String(o[1]), story: String(o[2]), pts: o[3] || [], layer: String(o[4] || "")}));
   const on = program === "etabs";
   edx.curves = on ? m.curves || [] : []; edx.linkProps = null;
   edx.refPts = on ? (m.ref_points || []).map(r => ({x: +r[0], y: +r[1], vis: r[2] !== false})) : [];
@@ -45753,12 +45893,14 @@ function edxWallStrips(a, tri, edge, L) {
   }
   edge(B[0], -1, U[0], -1, a.id); edge(B[B.length - 1], -1, U[U.length - 1], -1, a.id);
 }
+// Set View Options > Layers to Show: a support line on a layer that is not shown.
+const lineLayerOff = o => o.kind === "support_line" && hidden.kind.has(o.layer === "B" ? "layerB" : o.layer === "Other" ? "layerO" : "layerA");
 // Strain gauges, slab panels, support lines and slab rebar over the model: a plan view shows its own story's.
 function panelDraw(p, g, to, T) {
   if (!edx.panels || !edx.panels.length || p.mode === "elev") return;
   g.save(); g.font = "10.5px Segoe UI, sans-serif"; g.textAlign = "left"; g.textBaseline = "bottom";
   for (const o of edx.panels) {
-    if (p.mode === "plan" && o.story !== p.story) continue;
+    if (p.mode === "plan" && o.story !== p.story || lineLayerOff(o)) continue;
     const s = o.pts.map(to); if (s.length < 2 || s.some(v => !v[3])) continue;
     const rebar = o.kind === "slab_rebar", x = Object.values(panelKinds).find(v => v.kind === o.kind) || {color: "#1971c2"}, closed = o.kind === "slab_panel" || o.kind === "quad_gauge";
     g.strokeStyle = g.fillStyle = x.color; g.lineWidth = rebar ? 2 : 1.5; g.setLineDash(o.kind === "support_line" ? [8, 3] : o.kind === "slab_panel" ? [5, 4] : []);

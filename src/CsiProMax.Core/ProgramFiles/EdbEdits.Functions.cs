@@ -150,6 +150,7 @@ public sealed partial class EdbEdits
         RecordLayouts.Kind.Int64 => BitConverter.GetBytes(v.Number),
         RecordLayouts.Kind.Int16 => BitConverter.GetBytes((short)v.Number),
         RecordLayouts.Kind.Byte => [(byte)v.Number],
+        RecordLayouts.Kind.Text => [0], // a site's zip code or island: the one byte an empty one takes
         _ => throw new InvalidDataException($"Field {v.Name} is a {v.Kind}, not a fixed field."),
     };
 

@@ -1385,8 +1385,8 @@ static partial class SdbSaves26Tests
         {
             e.SetStages("CPM-STG", [new(10, [new("Add Structure", "Group", "ALL", 3), new("Load Objects", "Group", "ALL", 0, "DEAD", 1.1)], true, "ONE", "first"),
                 new(20, [new("Load Objects", "Group", "ALL", 0, "Live", 0.7), new("Remove Structure", "Frame", "214")])]);
-            e.SetFrequencyCase("CPM-SS", false, "MODAL", 0.5, 12, 24, 0.01, 0.04, [new(false, "DEAD", "CPM-FSS", 1.5), new(true, "U1", "CPM-FSS", 9.80665, 15, 30)]);
-            e.SetFrequencyCase("CPM-PSD", false, "MODAL", 0.6, 13, 26, 0.02, 0.03, [new(false, "DEAD", "CPM-FPSD", 1.5), new(true, "U1", "CPM-FPSD", 9.80665, 15, 30)]);
+            e.SetFrequencyCase("CPM-SS", false, "MODAL", 0.5, 12, 24, SdbEdits.HystereticDamping.Constant(0.01, 0.04), [new(false, "DEAD", "CPM-FSS", 1.5), new(true, "U1", "CPM-FSS", 9.80665, 15, 30)]);
+            e.SetFrequencyCase("CPM-PSD", false, "MODAL", 0.6, 13, 26, SdbEdits.HystereticDamping.Constant(0.02, 0.03), [new(false, "DEAD", "CPM-FPSD", 1.5), new(true, "U1", "CPM-FPSD", 9.80665, 15, 30)]);
         }));
         foreach (var (onto, from) in new[] { ("P01", "S08"), ("S08", "V5"), ("V5", "S08"), ("P01", "V5"), ("V5", "W7"), ("W7", "V5") })
             yield return ($"sdb saves26: {from}'s stages and frequency cases save into {onto} through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, onto, from, "CASE - ", "LOAD CASE DEFINITIONS"));

@@ -125,7 +125,7 @@ static class SapFormsRoundC
             {
                 var frame = m.LineAssigns.Find(a => a.Tables?.GetValueOrDefault(table)?.Count == 3)!;
                 AssignTables.Set(frame, new Dictionary<string, List<Dictionary<string, string>>> { [table] = [Hinge("H1", "0.33"), Hinge("H0", "0.75"), Hinge("H1", "0.9")] });
-            }, "its hinges changed");
+            });
             var rows = t[table.ToUpperInvariant()];
             string Of(string f) => string.Join(" ", rows.Where(r => r["Frame"] == f).Select(r => r["AssignProp"] + "@" + r["RelDist"]).Order(StringComparer.Ordinal));
             Check(Of("B3") == "H0@0.75 H1@0.33 H1@0.9", "B3: " + Of("B3"));
