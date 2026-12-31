@@ -67,6 +67,10 @@ public static class EditTools
             "Edit > Edit Frames > Join Frames: beams on one story that run on in a straight line, end to end, with the same loads and nothing else at the joint between, become one beam with the first one's section and assignments.",
             "{\"type\":\"object\",\"required\":[\"objects\"],\"properties\":{" + Objects + "}}",
             Ask.Changes, JoinFrames, a => $"Join {a.Texts("objects").Count} frames"),
+        new("beams_to_slabs",
+            "Edit > Edit Frames > Convert Beams to Slab Areas: each rectangular concrete beam named becomes a floor as wide as the beam along its line, with a slab property as thick as the beam is deep, in its material; the beam stays with no section, its other assignments and loads kept. Answers the floors made and the beams left as they were, each with why.",
+            "{\"type\":\"object\",\"required\":[\"objects\"],\"properties\":{" + Objects + "}}",
+            Ask.Changes, BeamsToSlabs, a => $"Convert {a.Texts("objects").Count} beams to slab areas"),
         new("align_joints",
             "Edit > Align Joints/Frames/Edges: mode 'x' or 'y' puts each joint ([x, y, story]) on the ordinate 'value', the frames, slabs and walls ending there following; mode 'trim' or 'extend' takes the beams named ('objects') to where they cross the 'boundary' beam.",
             "{\"type\":\"object\",\"required\":[\"mode\"],\"properties\":{\"mode\":{\"type\":\"string\",\"enum\":[\"x\",\"y\",\"nearest\",\"trim\",\"extend\"]},\"joints\":{\"type\":\"array\",\"items\":{\"type\":\"array\"},\"description\":\"[x, y, story] each.\"},\"value\":{\"type\":\"number\"}," + Objects + ",\"boundary\":{\"type\":\"string\"}}}",
@@ -149,7 +153,7 @@ public static class EditTools
                 {
                     var point = m.PointAt(p[0], p[1]);
                     // A joint of its own on the story: an assignment line, as ETABS writes a joint drawn by itself.
-                    if (!m.PointAssigns.Exists(x => x.Point == point.Name && x.Story == s)) m.PointAssigns.Add(new PointAssign { Point = point.Name, Story = s });
+                    if (m.PointOn(point.Name, s) is null) m.PointAssigns.Add(new PointAssign { Point = point.Name, Story = s });
                     made.Add(point.Name + "@" + s);
                 }
             return (JsonNode)new JsonObject { ["joints"] = new JsonArray(made.Select(x => (JsonNode)x).ToArray()) };
@@ -366,6 +370,18 @@ public static class EditTools
         // A point force stays as its record is, as ETABS 23.2 keeps it (W16, 2026-12-17); other programs' reverse is not seen.
         var pointForcesStay = link.Model.Target == StructuralModel.Targets[0];
         return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["reversed"] = Names(objects.Select(o => ModelOps.Reverse(m, o, pointForcesStay)).ToList()) }));
+    }
+
+    private static JsonNode BeamsToSlabs(JsonElement a, ICsiLink e)
+    {
+        var link = Offline(e);
+        var objects = Find(a, link.Model);
+        return Core(() => link.Edit(m =>
+        {
+            var (made, left) = BeamSlabs.Convert(m, objects);
+            if (made.Count == 0) throw new ArgumentException("None of the selected objects is a beam this converts: " + string.Join("; ", left.Take(5)) + ".");
+            return (JsonNode)new JsonObject { ["floors"] = Names(made), ["left"] = new JsonArray(left.Select(x => (JsonNode)x).ToArray()) };
+        }));
     }
 
     private static JsonNode JoinFrames(JsonElement a, ICsiLink e)

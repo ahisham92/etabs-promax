@@ -260,7 +260,7 @@ public static partial class EdbSave
         // series 3): every-command test 2026-12-06, define_table_rows set it on LVL 02-TOC joints and nothing wrote it.
         foreach (var key in now.PointAssigns.Select(a => (a.Point, a.Story)).Union(wasJoints.Keys).Distinct().ToList())
         {
-            var (inWas, inNow) = (InMesh(wasJoints.GetValueOrDefault(key)), InMesh(now.PointAssigns.FirstOrDefault(a => a.Point == key.Point && a.Story == key.Story)));
+            var (inWas, inNow) = (InMesh(wasJoints.GetValueOrDefault(key)), InMesh(now.PointOn(key.Point, key.Story)));
             if (inWas == inNow) continue;
             // A joint of a story that is deleted goes with it (S04, S05): asked of it as a step, the joint was gone and the whole save
             // was refused (fault hunt of 2026-12-23, the run copy's own ROOF-TOC and LVL 02-TOC).
@@ -290,7 +290,7 @@ public static partial class EdbSave
             }
         }
         // A joint whose only assignment was its mass has none left once the mass is taken off.
-        var massGone = wasJoints.Where(kv => M(kv.Value, EdbModel.JointMassTable).Count > 0 && !goneJoints.Contains(kv.Key) && now.Stories.Any(s => s.Name == kv.Key.Story) && !now.PointAssigns.Any(a => a.Point == kv.Key.Point && a.Story == kv.Key.Story))
+        var massGone = wasJoints.Where(kv => M(kv.Value, EdbModel.JointMassTable).Count > 0 && !goneJoints.Contains(kv.Key) && now.Stories.Any(s => s.Name == kv.Key.Story) && now.PointOn(kv.Key.Point, kv.Key.Story) is null)
             .Select(kv => new PointAssign { Point = kv.Key.Point, Story = kv.Key.Story }).ToList();
         foreach (var a in now.PointAssigns.Concat(massGone))
         {

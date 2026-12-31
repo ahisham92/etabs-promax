@@ -107,9 +107,9 @@ public static class EtabsObjectTools
             """ "openings":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},"strips":{"type":"array","items":{"type":"object","properties":{"layer":{"type":"string","enum":["A","B"]},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"left":{"type":"number"},"right":{"type":"number"}}}}}}""",
             Ask.Changes, ImportDxfModel, a => $"Import the DXF's {a.Items("frames").Count()} lines and {a.Items("areas").Count()} areas"),
         new("user_mesh",
-            "Edit > Edit Shells: 'merge' (Merge Shells to Create User Mesh: the floors named, on one story and sharing edges, become one floor whose user mesh is those floors), 'explode' (Explode User Mesh to Shells: each element of the floor's user mesh becomes a floor) or 'remove' (Remove User Mesh From Shell Object). " +
+            "Edit > Edit Shells: 'merge' (Merge Shells to Create User Mesh: the floors named, on one story and sharing edges, become one floor whose user mesh is those floors), 'explode' (Explode User Mesh to Shells: each element of the floor's user mesh becomes a floor) 'remove' (Remove User Mesh From Shell Object) or 'convert' (Convert Current Mesh to User Mesh: meshes has, for each of objects, the elements the last analysis divided it into). " +
             "'import' is Draw > Import User Mesh as Shell Object: faces (each [[x, y, z], ...] of 3 or 4 corners, on one story level, sharing edges) become one floor of the section whose user mesh they are, at the top insertion point and on no diaphragm.",
-            "{\"type\":\"object\",\"required\":[\"action\"],\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"merge\",\"explode\",\"remove\",\"import\"]},\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Floors as label@story.\"},\"faces\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}}},\"section\":{\"type\":\"string\"}}}",
+            "{\"type\":\"object\",\"required\":[\"action\"],\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"merge\",\"explode\",\"remove\",\"convert\",\"import\"]},\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Floors as label@story.\"},\"faces\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}}},\"meshes\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}}}},\"section\":{\"type\":\"string\"}}}",
             Ask.Changes, UserMeshTool, a => $"{a.Text("action")} user mesh of {a.Texts("objects").Count} floors"),
         new("wall_stack_shapes",
             "Draw > Draw Wall Stacks: the New Wall Stack form's shapes (key, number, Name) with their Layout Data fields (symbol, label, default, unit: m, mm, a count or yes/no), and each shape's walls in its own axes ([x1, y1, x2, y2] in m from the stack's origin, the thickness in mm, and for a panel over an opening the opening's height in m). With 'shape' and 'fields', the walls of that shape so dimensioned.",
@@ -328,7 +328,7 @@ public static class EtabsObjectTools
         var tension = a.TryGetProperty("tension", out var t) && t.ValueKind == JsonValueKind.Number ? E2k.E2kText.Number(t.GetDouble()) : null;
         return Core(() => link.Edit(m =>
         {
-            var kind = edge > 0 ? "area" : m.Area(label) is { Kind: AreaKind.Wall } && !m.LineAssigns.Exists(x => x.Label == label && x.Story == story) ? "wall" : "line";
+            var kind = edge > 0 ? "area" : m.Area(label) is { Kind: AreaKind.Wall } && m.LineOn(label, story) is null ? "wall" : "line";
             var c = EtabsObjects.SetCurve(m, kind, label, story, edge, a.Need("type"), through, tension);
             return (JsonNode)(c is null
                 ? new JsonObject { ["object"] = label + "@" + story, ["type"] = "Straight Line" }
@@ -508,7 +508,7 @@ public static class EtabsObjectTools
             foreach (var p in joints)
             {
                 var point = m.PointAt(p[0], p[1]);
-                var assign = m.PointAssigns.Find(x => x.Point == point.Name && x.Story == story);
+                var assign = m.PointOn(point.Name, story);
                 if (assign is null) m.PointAssigns.Add(assign = new PointAssign { Point = point.Name, Story = story });
                 // A joint of the plan is one the user drew, also where an object had its joint already (F11, ETABS 23.2, 2026-12-31).
                 CsiProMax.Model.PropertyDefs.Put(assign.Extra, "USERJOINT", "\"Yes\"");
@@ -562,7 +562,7 @@ public static class EtabsObjectTools
         {
             var same = l.PointI == low.Name && l.PointJ == high.Name;
             if (!same && !(below == 0 && l.PointI == high.Name && l.PointJ == low.Name)) continue;
-            if (m.LineAssigns.Find(x => x.Label == l.Label && x.Story == story) is { } assign) return (assign, l.Kind, !same);
+            if (m.LineOn(l.Label, story) is { } assign) return (assign, l.Kind, !same);
         }
         return null;
     }
@@ -596,8 +596,16 @@ public static class EtabsObjectTools
             "merge" => (JsonNode)new JsonObject { ["floor"] = UserMeshes.Merge(m, objects) },
             "explode" => new JsonObject { ["floors"] = new JsonArray(objects.SelectMany(o => UserMeshes.Explode(m, o.Label, o.Story)).Select(x => (JsonNode)x).ToArray()) },
             "remove" => new JsonObject { ["removed"] = objects.Count(o => UserMeshes.Remove(m, o.Label, o.Story)) },
-            _ => throw new ArgumentException("The action is merge, explode or remove."),
+            "convert" => Convert(m),
+            _ => throw new ArgumentException("The action is merge, explode, remove, convert or import."),
         }));
+
+        JsonNode Convert(StructuralModel m)
+        {
+            var meshes = a.Items("meshes").Select(e => e.EnumerateArray().Select(f => (IReadOnlyList<Xyz>)f.EnumerateArray().Select(c => c.GetArrayLength() == 3 ? new Xyz(c[0].GetDouble(), c[1].GetDouble(), c[2].GetDouble()) : throw new ArgumentException("Each corner is [x, y, z].")).ToList()).ToList()).ToList();
+            if (meshes.Count != objects.Count) throw new ArgumentException("Give one mesh for each floor.");
+            return new JsonObject { ["elements"] = objects.Select((o, i) => UserMeshes.Convert(m, o.Label, o.Story, meshes[i])).Sum() };
+        }
     }
 
     // ---- wall stacks and cladding ----

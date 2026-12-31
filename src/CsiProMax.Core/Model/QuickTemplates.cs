@@ -390,7 +390,7 @@ public static class QuickTemplates
             Put(t.DeadPattern, "Dead", l.DeadP, l.DeadMx, l.DeadMy);
             Put(t.LivePattern, "Live", l.LiveP, l.LiveMx, l.LiveMy);
             if (sizes.Count == 0) continue;
-            var joint = m.PointAssigns.Find(a => a.Point == point && a.Story == story);
+            var joint = m.PointOn(point, story);
             if (joint is null) m.PointAssigns.Add(joint = new PointAssign { Point = point, Story = story });
             AssignTables.Set(joint, new Dictionary<string, List<Dictionary<string, string>>> { [AssignTables.JointForceSize] = sizes });
         }

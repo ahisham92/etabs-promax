@@ -564,10 +564,12 @@ public static class ModelerFieldSteps
             if (beam is null) { ctx.Step("Edit > Replicate, Move and Divide Frames on a beam", () => throw new Exception("the Modeler's model has no beam on " + top)); return; }
             var name = Q(beam.Label + "@" + top);
             var loads = m.LineLoads.Count(l => l.Object == beam.Label && l.Story == top);
+            List<string> copies = [];
             ctx.Tool("replicate_objects", $$"""{"objects":[{{name}}],"mode":"linear","dy":{{far}},"number":2}""", a =>
             {
                 var made = a["made"]!.AsArray().Select(x => x!.GetValue<string>().Split('@')[0]).ToList();
                 FieldContext.Expect(made.Count == 2, "two copies were expected: " + a.ToJsonString());
+                copies = made;
                 foreach (var c in made)
                 {
                     FieldContext.Expect(m.LineAssigns.Single(x => x.Label == c && x.Story == top).Section == beam.Section, $"{c} lost the section");
@@ -578,10 +580,15 @@ public static class ModelerFieldSteps
             ctx.Tool("move_objects", $$"""{"objects":[{{name}}],"dx":0,"dy":{{-far}}}""", a =>
             {
                 var moved = a["moved"]![0]!.GetValue<string>().Split('@')[0];
-                FieldContext.Expect(!m.LineAssigns.Exists(x => x.Label == beam.Label && x.Story == top), "the beam is still where it was");
+                FieldContext.Expect(m.LineOn(beam.Label, top) is null, "the beam is still where it was");
                 FieldContext.Expect(m.LineLoads.Count(l => l.Object == moved && l.Story == top) == loads, "its loads did not go with it");
                 name = Q(moved + "@" + top);
             }, "tool move_objects, Edit > Move, with the section and loads");
+            // Edit > Edit Frames > Convert Beams to Slab Areas, on the second copy, where the model's beam is one it converts.
+            if (copies.Count == 2 && BeamSlabs.Converts(m, beam.Section))
+                ctx.Tool("beams_to_slabs", $$"""{"objects":[{{Q(copies[1] + "@" + top)}}]}""", a => FieldContext.Expect(a["floors"]!.AsArray().Count == 1 && m.AreaAssigns.Exists(x => x.Label + "@" + x.Story == a["floors"]![0]!.GetValue<string>()),
+                    "one floor was expected: " + a.ToJsonString()), "tool beams_to_slabs, Edit > Edit Frames > Convert Beams to Slab Areas");
+            else if (column is not null) ctx.Refused("beams_to_slabs", $$"""{"objects":[{{Q(column.Label + "@" + column.Story)}}]}""", "None of the selected objects", "tool beams_to_slabs says no to a column");
             var lineLoads = m.LineLoads.Where(l => l.Story == top && Q(l.Object + "@" + top) == name).ToList();
             m.LineLoads.RemoveAll(l => lineLoads.Contains(l) && !string.Equals(CsiProMax.E2k.E2kText.Unquote(CsiProMax.E2k.E2kText.Value(l.Tokens, "TYPE") ?? ""), "UNIFF", StringComparison.OrdinalIgnoreCase));
             var parts = new List<string>();
@@ -798,7 +805,7 @@ public static class ModelerFieldSteps
         // Assign > Shell Loads > Uniform Load Sets: None takes a slab's load set off (a slab that has one, when the model
         // has one: on a real model the first slab may have none, and None would change nothing).
         var slab = modeler.Model.AreaLoads.FirstOrDefault(l => l.Tokens.Contains("\"UNIFLOADSET\"")) is { } withSet
-            ? modeler.Model.AreaAssigns.FirstOrDefault(x => x.Label == withSet.Object && x.Story == withSet.Story) ?? modeler.Model.AreaAssigns.FirstOrDefault()
+            ? modeler.Model.AreaOn(withSet.Object, withSet.Story) ?? modeler.Model.AreaAssigns.FirstOrDefault()
             : modeler.Model.AreaAssigns.FirstOrDefault();
         if (slab is not null)
         {
@@ -1165,7 +1172,7 @@ public static class ModelerFieldSteps
             ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"tables":{"Frame Assignments - Additional Mass":[{"AddedMass":"0.05"}],"Frame Assignments - Output Stations":[{"StationOpt":"Min Stations","MinStations":"7"}]}}""",
                 // The beam as the model holds it now: a save into the program's own file takes the file's assignments in place of
                 // the ones the step began with (every-command test on 00-base, 2026-12-14).
-                _ => FieldContext.Expect(CsiProMax.Model.AssignTables.Row(modeler.Model.LineAssigns.Find(x => x.Label == beam.Label && x.Story == beam.Story) ?? beam, "Frame Assignments - Additional Mass").GetValueOrDefault("AddedMass") == "0.05", "the beam's added mass is not kept"),
+                _ => FieldContext.Expect(CsiProMax.Model.AssignTables.Row(modeler.Model.LineOn(beam.Label, beam.Story) ?? beam, "Frame Assignments - Additional Mass").GetValueOrDefault("AddedMass") == "0.05", "the beam's added mass is not kept"),
                 "tool assign_frame_data, added mass and output stations by the program's assignment tables");
             ctx.Refused("assign_frame_data", """{"objects":[""" + obj + """],"tables":{"Frame Assignments - Additional Mass":[{"Mass":"1"}]}}""", "no field", "tool assign_frame_data says no to a field the table does not have");
         }
@@ -1256,6 +1263,11 @@ public static class ModelerFieldSteps
         ctx.Tool("set_project_information", $$$"""{"fields":{"ClientName":{{{Q(info["ClientName"])}}},"CompanyName":{{{Q(info["CompanyName"])}}}}}""", _ => { }, "tool set_project_information puts the fields back");
         ctx.Tool("set_comments_and_log", $$"""{"text":{{Q(log)}}}""", _ => { }, "tool set_comments_and_log puts the log back");
         ctx.Tool("read_text_file", $$"""{"path":{{Q(e2k)}}}""", a => FieldContext.Expect(a["text"]!.GetValue<string>().Contains("$ END OF MODEL FILE", StringComparison.Ordinal), "the .e2k text was not given"), "tool read_text_file shows the model's text file");
+        // File > Import > .DXF/.DWG File of Architectural Plan: a drawing of one line on one layer, read for the background of the views.
+        var planDxf = Path.Combine(ctx.Folder, "CPM architectural plan check.dxf");
+        File.WriteAllText(planDxf, string.Join("\n", "0", "SECTION", "2", "ENTITIES", "0", "LINE", "8", "WALLS", "10", "0", "20", "0", "11", "6000", "21", "0", "0", "ENDSEC", "0", "EOF", ""));
+        ctx.Tool("read_plan_drawing", $$"""{"path":{{Q(planDxf)}}}""", a => FieldContext.Expect(a["layers"]!.AsArray().Count == 1 && a["paths"]!.AsArray().Count == 1,
+            "the plan's one line was not read: " + a.ToJsonString()), "tool read_plan_drawing reads an architectural plan");
         // File > Create Report: Export Report to Word, and the report's XML contents file written and read back.
         var docx = Path.Combine(ctx.Folder, "CPM export check report.docx");
         ctx.Tool("write_report_file", $$"""{"path":{{Q(docx)}},"format":"word","title":"Project Report","content":"# 1 Structure Data\n\n| Story | Height |\n| --- | --- |\n| Story1 | 3 |"}""", a =>

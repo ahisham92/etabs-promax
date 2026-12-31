@@ -176,7 +176,7 @@ public static class ModelEdit
             line = new LineObject { Label = NextName(m.Lines.Select(l => l.Label), prefix), Kind = kind, PointI = i.Name, PointJ = j.Name, StoriesBelowI = below };
             m.Lines.Add(line);
         }
-        var assign = m.LineAssigns.Find(a => a.Label == line.Label && a.Story == story);
+        var assign = m.LineOn(line.Label, story);
         if (assign is null)
         {
             m.LineAssigns.Add(assign = new LineAssign { Label = line.Label, Story = story, Extra = [LineAssignDefaults(kind, m.Units)] });
@@ -245,6 +245,23 @@ public static class ModelEdit
         return m.AssignArea(AreaKind.Wall, points, storiesBelow, "W", story, section, null);
     }
 
+    /// <summary>A floor on corner points as named, all on the story's own level (each may sit below it by the point's own
+    /// <see cref="PlanPoint.Below"/>).</summary>
+    public static AreaAssign AddFloorOn(this StructuralModel m, List<string> points, string story, string section)
+    {
+        m.RequireStory(story, 0);
+        return m.AssignArea(AreaKind.Floor, points, points.Select(_ => 0).ToList(), "F", story, section, null);
+    }
+
+    /// <summary>The plan point here that sits this far below its story, or a new one.</summary>
+    public static PlanPoint PointAt(this StructuralModel m, double x, double y, double below)
+    {
+        if (Math.Abs(below) <= Tolerance) return m.PointAt(x, y);
+        var point = m.Points.Find(p => Math.Abs(p.Below - below) <= Tolerance && Math.Abs(p.X - x) <= Tolerance && Math.Abs(p.Y - y) <= Tolerance);
+        if (point is null) m.Points.Add(point = new PlanPoint { Name = NextName(m.Points.Select(p => p.Name), ""), X = x, Y = y, Below = below });
+        return point;
+    }
+
     /// <summary>
     /// Options > Tolerances' two inclinations in degrees (ETABS's MaxInclVertCol and MaxInclHorzBmFlr; blank is its
     /// default, 1 and 20). A frame within the first of vertical is a column, one within the second of horizontal a
@@ -310,7 +327,7 @@ public static class ModelEdit
             area = new AreaObject { Label = NextName(m.Areas.Select(a => a.Label), prefix), Kind = kind, PointNames = names, StoriesBelow = below };
             m.Areas.Add(area);
         }
-        var assign = m.AreaAssigns.Find(a => a.Label == area.Label && a.Story == story);
+        var assign = m.AreaOn(area.Label, story);
         if (assign is null)
         {
             m.AreaAssigns.Add(assign = new AreaAssign { Label = area.Label, Story = story, Extra = [AreaAssignDefaults(kind, m.Target)] });
@@ -329,7 +346,7 @@ public static class ModelEdit
     {
         m.RequireStory(story, 0);
         var point = m.PointAt(x, y);
-        var assign = m.PointAssigns.Find(a => a.Point == point.Name && a.Story == story);
+        var assign = m.PointOn(point.Name, story);
         if (assign is null) m.PointAssigns.Add(assign = new PointAssign { Point = point.Name, Story = story });
         assign.Restraint = fixedSupport ? "UX UY UZ RX RY RZ" : "UX UY UZ";
         return assign;

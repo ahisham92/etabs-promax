@@ -172,7 +172,7 @@ internal static class CrashNotes
         var outside = s.ErrorAt is null && s.FrozenAt is null;
         var says = s.ErrorAt is { } e ? $"{name} closed by itself at {At(e)}{doing}. The reason: {s.Error}."
             : s.FrozenAt is { } f ? $"{name} stopped answering at {At(f)}{doing}, and was closed before it answered again."
-            : $"{name} was ended from outside after {At(s.Seen)}: Windows restarted, the PC lost power, or it was ended in Task Manager. It left no error.";
+            : $"{name} was ended from outside after {At(s.Seen)}: Windows restarted, the PC lost power, it was ended in Task Manager, or a driver stopped it. It left no error.";
         var model = !s.Engine ? $"The model is in {s.Program}, and CSI ProMax does not close it. If {s.Program} closed too, open the model there again."
             : s.Copy.Length > 0 ? "CSI ProMax kept a copy of the model as it was then, and offers it when the Engine opens:\r\n  " + s.Copy
             : s.Unsaved ? "The last autosaved copy, at most a minute old, is offered when the Engine opens."

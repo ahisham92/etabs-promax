@@ -184,6 +184,18 @@ internal sealed class WebPane : Border, IDisposable
     }
 
     /// <summary>Loads the page again (View > Reload, or after its process failed).</summary>
+    /// <summary>How many times a page finished loading in this process (the crash test counts them).</summary>
+    internal static int PagesLoaded { get; private set; }
+    private static WeakReference<WebPane>? _latest;
+
+    /// <summary>The crash test: the drawing process of the last page ends, by the browser's own command for that.</summary>
+    internal static bool CrashLatest()
+    {
+        if (_latest is null || !_latest.TryGetTarget(out var pane) || pane._web.CoreWebView2 is not { } core) return false;
+        _ = core.CallDevToolsProtocolMethodAsync("Page.crash", "{}");
+        return true;
+    }
+
     public void Reload()
     {
         try { _web.Reload(); }
@@ -235,6 +247,12 @@ internal sealed class WebPane : Border, IDisposable
             try
             {
                 using var json = System.Text.Json.JsonDocument.Parse(m.WebMessageAsJson);
+                // A model file dropped on the start page: a page gets no path, WebView2 gives it here. Opened as one double-clicked.
+                if (json.RootElement.ValueKind == System.Text.Json.JsonValueKind.String && json.RootElement.GetString() == "cpm-drop")
+                {
+                    if (m.AdditionalObjects?.OfType<CoreWebView2File>().FirstOrDefault() is { Path.Length: > 0 } dropped) ModelView.PendingOpens.Enqueue(dropped.Path);
+                    return;
+                }
                 if (json.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object && json.RootElement.TryGetProperty("theme", out var theme))
                     CsiProMax.UI.Brand.SetTheme(theme.GetString() == "dark");
             }
@@ -249,7 +267,7 @@ internal sealed class WebPane : Border, IDisposable
         };
         core.NavigationCompleted += (_, n) =>
         {
-            if (n.IsSuccess) WebPages.NoteShown(_address, _kind);
+            if (n.IsSuccess) { WebPages.NoteShown(_address, _kind); PagesLoaded++; _latest = new(this); }
             if (!n.IsSuccess || !_said) return;
             _said = false;
             _ = core.ExecuteScriptAsync("setTimeout(()=>{const h=document.getElementById('hint');if(h)h.textContent='This view stopped answering and was loaded again. The model and its changes are kept.'},1500)");
