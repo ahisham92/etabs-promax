@@ -106,7 +106,7 @@ public static class SapDesignAtRun
                 if (SapDesign.NoLonger(kind, code) || CodeIn(link, api) is not { } has || SameCode(kind, has, want)) continue;
                 again.Add(kind);
                 var taken = (bool)link.Raw($"set the {kind.ToLowerInvariant()} design code to {want}", m => Convert.ToInt32(Design(m, api).SetCode(want)) == 0)! && CodeIn(link, api) is { } now && SameCode(kind, now, want);
-                said.Add(taken ? $"{program} had opened the {kind.ToLowerInvariant()} design code as {(has.Length > 0 ? has : "none")}; it is set to {want} again, with its preferences and overwrites."
+                said.Add(taken ? $"{program} had opened the {kind.ToLowerInvariant()} design code as {(has.Length > 0 ? has : "none")}; it is set to {want} again, and the model's settings for it are put in after that."
                     : $"{program} opened the {kind.ToLowerInvariant()} design code as {(has.Length > 0 ? has : "none")} and did not take {want}: set it there before you use its design results.");
                 if (!taken) again.Remove(kind);
             }
