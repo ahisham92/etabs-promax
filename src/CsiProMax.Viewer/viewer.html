@@ -6605,7 +6605,7 @@ async function infoWindow(id, given) {
   }
   const deck = !!d && o.type === "a" && (d.shell_sections.find(s => s.name === o.section) || {}).kind === "deck";
   const w = infoDialog({title: infoTitle(o, deck, now && now.opening), width: sap ? extra.length > 1 ? 520 : 400 : over ? 938 : 500, desc: link ? infoDescLink : o.type === "f" && !sap ? infoDescFrame : null, save: over && over.save,
-    id: sap ? [["Label", label], ["GUID", guid]] : [["Story", link ? infoLinkStory(o) : story], ["Label", link ? "N.A." : label], ["Unique Name", live ? now.unique_name : o.name, link ? "" : "unique"], ["GUID", linkGuid || (live && now.guid) || guid]],
+    id: sap ? [["Label", label], ["GUID", guid]] : [["Story", link ? infoLinkStory(o) : story], ["Label", link ? "N.A." : label], link ? ["Unique Name", live ? now.unique_name : o.name, ""] : ["Unique Name", live ? now.unique_name : o.name, "unique"], ["GUID", linkGuid || (live && now.guid) || guid]],
     tabs: [[sap ? "Location" : "Geometry", geo], ["Assignments", asg], ...(link ? [] : [["Loads", etabsLoads(loadGrid(loads))]]), ...(over ? over.tabs : [])], extra,
     form: (key, then) => infoForm(key, then, () => { if (o.id) sel.add(o.id); }, () => { const i = frames.findIndex(x => x.name === o.name), k = areas.findIndex(x => x.name === o.name); return given && k < 0 ? infoWindow(0, given) : infoWindow(o.type === "f" ? i + 1 : k + frames.length + 1); }),
     apply: link && window.cpmLive ? c => applyInfoLink(o, c) : live ? c => applyInfo(o.name, o.type, c, L) : null});
