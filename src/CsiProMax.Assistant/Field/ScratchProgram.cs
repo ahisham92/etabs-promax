@@ -1945,11 +1945,13 @@ public sealed class ScratchProgram : IScratchWindow
 /// the API, rewrite their settings file with an empty [PlugIn] section (NumberPlugIns=0): the field test of 0.4.14 on
 /// Ahmed's PC emptied SAP2000 26's list as its scratch window started (19:29:42), and a scratch ETABS 23 closed with
 /// ApplicationExit emptied ETABS 23's (19:18:05), so Tools &gt; CSI ProMax was gone from both. The lists are read before
-/// the window starts and put back, the [PlugIn] section only, once it has closed.
+/// the window starts and put back, the [PlugIn] section only, once it has closed. The second list these programs keep,
+/// the PlugIn element of &lt;Program&gt;v&lt;number&gt;.settings, is kept and put back the same way (2026-12-31: CSI ProMax was
+/// marked hidden there, and the Tools menu left it out although the .ini named it).
 /// </summary>
 public static class KeptPlugIns
 {
-    /// <summary>Each settings file of the program (every version on the PC) with its [PlugIn] section as it is now.</summary>
+    /// <summary>Each settings file of the program (every version on the PC) with its plug-in list as it is now.</summary>
     public static Dictionary<string, string> Take(CsiProgram program, string? settingsRoot = null)
     {
         var kept = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -1961,12 +1963,16 @@ public static class KeptPlugIns
                 foreach (var ini in Directory.GetFiles(folder, "*.ini"))
                     if (FieldTest.PlugInSection(File.ReadAllText(ini, System.Text.Encoding.Latin1)) is { } section)
                         kept[ini] = section;
+            foreach (var folder in Directory.GetDirectories(root, program.Name + " *"))
+                foreach (var file in Directory.GetFiles(folder, program.Name + "*.settings"))
+                    if (ToolsMenu.SettingsList.Match(System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(file))) is { Success: true } list)
+                        kept[file] = list.Value;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         return kept;
     }
 
-    /// <summary>Puts back each [PlugIn] section that changed since <see cref="Take"/>. Returns the files put back.</summary>
+    /// <summary>Puts back each plug-in list that changed since <see cref="Take"/>. Returns the files put back.</summary>
     public static List<string> PutBack(IReadOnlyDictionary<string, string> kept)
     {
         var back = new List<string>();
@@ -1974,6 +1980,15 @@ public static class KeptPlugIns
             try
             {
                 if (!File.Exists(ini)) continue;
+                if (ini.EndsWith(".settings", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Byte for byte: this file is UTF-8 with a mark, which reading it as text would drop.
+                    var all = System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(ini));
+                    if (ToolsMenu.SettingsList.Match(all) is not { Success: true } list || list.Value == section) continue;
+                    File.WriteAllBytes(ini, System.Text.Encoding.Latin1.GetBytes(all[..list.Index] + section + all[(list.Index + list.Length)..]));
+                    back.Add(ini);
+                    continue;
+                }
                 var text = File.ReadAllText(ini, System.Text.Encoding.Latin1);
                 if (FieldTest.PlugInSection(text) is not { } now || now == section) continue;
                 if (Replace(text, section) is not { } fixedText) continue;
