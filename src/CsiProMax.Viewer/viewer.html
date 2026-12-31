@@ -35378,7 +35378,8 @@ const ET_RS = {
     {k: "SpecType", label: "Spectrum Type", when: v => v.Country !== "Malaysia", en: v => v.Country === "CEN Default"}, {k: "MSpecType", label: "Territories/States", when: v => v.Country === "Malaysia", choices: ["Peninsular", "Sabah", "Sarawak"], def: "Peninsular"},
     {k: "GroundType", label: "Ground Type", when: v => v.Country !== "Singapore"}, {k: "SGroundType", label: "Singapore Ground Type", when: v => v.Country === "Singapore", choices: ["C", "D", "S1"], def: "C"},
     {k: "S", s: "SoilFact", label: "Soil Factor, S"}, {k: "AvgOverAg", label: "Acceleration Ratio, Avg/Ag"}, {k: "Tb", label: "Spectrum Period, Tb", unit: "sec"}, {k: "Tc", label: "Spectrum Period, Tc", unit: "sec"},
-    {k: "Td", label: "Spectrum Period, Td", unit: "sec"}, {k: "Beta", s: "LBFact", label: "Lower Bound Factor, Beta"}, {k: "q", s: "BehaveFact", label: "Behavior Factor, q", def: "2"}], {
+    {k: "Td", label: "Spectrum Period, Td", unit: "sec"}, {k: "Beta", s: "LBFact", label: "Lower Bound Factor, Beta"}, {k: "q", s: "BehaveFact", label: "Behavior Factor, q", def: "2"},
+    {k: "SoilDepth", label: "Soil deposit exceeding 30m in depth", check: true, choices: ["No", "Yes"], def: "No", when: v => v.Country === "Malaysia"}], {
     load: x => x.Country === "Singapore" && !x.SGroundType ? {...x, SGroundType: x.GroundType} : x}), // kept so by the Engine until 2026-12-31
   "Guatemala AGIES NSE 2-10": etRs("Guatemala AGIES NSE 2-10", "Response Spectrum Function - Guatemala AGIES NSE 2-10", "A", "Guatemala AGIES NSE 2-10", [
     {k: "IO", s: "I0", label: "Seismicity Index, I0", def: "4"}, {k: "Scr", label: "Spectral sorted for Short Period, Scr"}, {k: "S1r", label: "Spectral sorted for Long Period, S1r"},

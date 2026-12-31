@@ -45,6 +45,9 @@ static class EdbFunctionCodesTests
         return null;
     }
 
+    /// <summary>What ETABS's own table leaves empty in an Italian function with ag, F0 and Tc* given, and its form fills in: the place, limit state, class, life, periods, Xi and q.</summary>
+    static readonly int[] UserNtc = [859, 867, 900, 904, 912, 948, 956, 964, 972, 980];
+
     public static IEnumerable<(string, Action)> All()
     {
         yield return ("edb function codes: every one of the 471 functions ETABS 23.2 saved is written as it did, byte for byte, and read as its tables and .e2k say it", () =>
@@ -118,7 +121,7 @@ static class EdbFunctionCodesTests
                         var made = EdbEdits.FunctionsIn(copy).Last();
                         byte[] mine = SapFunctionRecords.Run(made), own = SapFunctionRecords.Run(saved);
                         // What ETABS works out only later, in its form or an analysis: a zip code's latitude and longitude it has already, NTC's Tb, Tc and Td and SNiP's Tc not yet.
-                        foreach (var (at, n) in shape.Code switch { 13 when read["SsAndS1From"] == "Zip Code" => [(343, 16)], 18 when read["SsAndS1From"] == "Zip Code" => [(698, 16)], 20 or 47 => [(948, 24)], 51 => [(1350, 8)], _ => Array.Empty<(int, int)>() }) own.AsSpan(at, n).CopyTo(mine.AsSpan(at));
+                        foreach (var (at, n) in shape.Code switch { 13 when read["SsAndS1From"] == "Zip Code" => [(343, 16)], 18 when read["SsAndS1From"] == "Zip Code" => [(698, 16)], 20 or 47 => read["Source"] == "User Specified" ? [(859, 16), (900, 20), (948, 40)] : [(948, 24)], 15 => [(1306, 4)], 51 => [(1350, 8)], _ => Array.Empty<(int, int)>() }) own.AsSpan(at, n).CopyTo(mine.AsSpan(at));
                         if (Differs(mine, own, shape) is { } where) Bad(where);
                         string Texts(Value f) => string.Join("|", f.Items!.Skip(3).Where(v => v.Kind == RecordLayouts.Kind.Text).Select(v => v.Text));
                         if (Texts(made) != Texts(saved)) Bad($"texts {Texts(made)}, ETABS {Texts(saved)}");
@@ -196,7 +199,7 @@ static class EdbFunctionCodesTests
                     var made = EdbEdits.FunctionsIn(edits.Model).First(f => f.Field("Name")!.Text == (zip ? name : name + " new"));
                     var (ours, theirs) = (SapFunctionRecords.Run(made), SapFunctionRecords.Run(saved));
                     // The Italian codes' Tb, Tc and Td and SNiP's Tc are filled in when ETABS draws the curve, which these saves had not done yet (FN1 and FN3 had).
-                    foreach (var at in shape.Code is 20 or 47 ? [948, 956, 964] : shape.Code == 51 ? new[] { 1350 } : shape.Code == 15 ? [1306] : []) // 1306: a Malaysian one's soil depth, which only the form fills in
+                    foreach (var at in shape.Code is 20 or 47 ? row["Source"] == "User Specified" ? UserNtc : [948, 956, 964] : shape.Code == 51 ? new[] { 1350 } : shape.Code == 15 ? [1306] : []) // 1306: a Malaysian one's soil depth, which only the form fills in, as the place, state, class and life of an Italian one with ag, F0 and Tc* given
                         Array.Copy(ours, at, theirs, at, 8);
                     if (Differs(ours, theirs, shape) is { } where) Bad(where);
                 }
@@ -207,7 +210,7 @@ static class EdbFunctionCodesTests
 
         yield return ("edb function codes: the words of the .e2k and the records of TSC-2018, Malaysia, SNiP and the last codes are ETABS 23.2's own (NPZ14 and FORMS6, 2026-12-31)", () =>
         {
-            // CPM_NPZ14: a folder with the X-*.EDB, W*.EDB and FORMS6.EDB, each beside its .e2k.
+            // CPM_NPZ14: a folder with the X-*.EDB, W*.EDB, FORMS6.EDB and FORMS7.EDB, each beside its .e2k.
             if (Environment.GetEnvironmentVariable("CPM_NPZ14") is not { Length: > 0 } folder) return;
             var (bad, count, worded) = (new List<string>(), 0, 0);
             static string Short(string s) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x.ToString("G7", CultureInfo.InvariantCulture) : s;
@@ -236,7 +239,7 @@ static class EdbFunctionCodesTests
                     catch (Exception ex) { Bad(ex.Message); continue; }
                     var (ours, theirs) = (SapFunctionRecords.Run(EdbEdits.FunctionsIn(edits.Model).First(f => f.Field("Name")!.Text == name + " new")), SapFunctionRecords.Run(saved));
                     // What ETABS fills in only when it draws the curve or its form is used: SNiP's agv, k and Tc, the Italian periods, Malaysia's soil depth.
-                    foreach (var at in shape.Code switch { 20 or 47 => [948, 956, 964], 51 => [1334, 1342, 1350], 15 when Path.GetFileName(path)[0] == 'W' => [1306], _ => Array.Empty<int>() }) Array.Copy(ours, at, theirs, at, 8);
+                    foreach (var at in shape.Code switch { 20 or 47 => Path.GetFileName(path)[0] != 'F' && read["Source"] == "User Specified" ? UserNtc : [948, 956, 964], 51 => [1334, 1342, 1350], 15 when Path.GetFileName(path)[0] == 'W' => [1306], 15 when read["Country"] == "Other" => [496, 1306], _ => Array.Empty<int>() }) Array.Copy(ours, at, theirs, at, 8);
                     Array.Copy(ours, 28, theirs, 28, 4); // 4 in a file the program saved once more, 0 before
                     if (path.EndsWith("WT-s.EDB", StringComparison.Ordinal) && shape.Code == 46) Array.Copy(ours, 1306, theirs, 1306, 104); // numbers the script put at other codes' places to find R, D and I
                     if (Differs(ours, theirs, shape) is { } where) Bad(where);
@@ -264,11 +267,11 @@ static class EdbFunctionCodesTests
             EtabsFunctions.Set(m, table, "NTC", new Dictionary<string, string> { ["Zone"] = "II", ["DampRatio"] = "0.05" }, [(0, 0.2), (0.5, 0.6), (4, 0.05)]);
             string[] lines = ["  FUNCTION \"NTC\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"Code38\"  ZONE \"II\"", "  FUNCTION \"U\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"UBC97\"  CA 0.4  CV 0.4"];
             var text = EtabsFunctionRecords.ForText(m, lines);
-            // ETABS's own export stops at one of Other, so ours has its points too. A Malaysian one has words (FORMS6, 2026-12-31).
+            // Malaysia, Other and the Italian codes' User Specified have words of ETABS's (FORMS6 and FORMS7, 2026-12-31).
             const string ec = "Functions - Response Spectrum - Eurocode8-2004";
             EtabsFunctions.Set(m, ec, "MY", new Dictionary<string, string> { ["Country"] = "Other", ["DampRatio"] = "0.05" }, [(0, 0.2), (4, 0.05)]);
             var my = EtabsFunctionRecords.ForText(m, ["  FUNCTION \"MY\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"EUROCODE8-2004\"  COUNTRY \"Other\""]);
-            Check(my.Count == 2 && my[0].Contains("SPECTYPE \"USER\""), string.Join("\n", my));
+            Check(my.Count == 1 && my[0].Contains("COUNTRY"), string.Join("\n", my));
             // TSC-2018's vertical one would be read back as horizontal: ETABS's .e2k has no direction for it (NPZ14).
             EtabsFunctions.Set(m, "Functions - Response Spectrum - TSC-2018", "TV", new Dictionary<string, string> { ["Direction"] = "Vertical", ["DampRatio"] = "0.05" }, [(0, 0.2), (4, 0.05)]);
             EtabsFunctions.Set(m, "Functions - Response Spectrum - TSC-2018", "TH", new Dictionary<string, string> { ["Direction"] = "Horizontal", ["DampRatio"] = "0.05" }, [(0, 0.2), (4, 0.05)]);
