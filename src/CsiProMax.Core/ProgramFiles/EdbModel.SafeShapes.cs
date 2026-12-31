@@ -117,7 +117,7 @@ public static partial class EdbModel
         {
             EdbEdits.JoistShape => "Standard Joist Section", EdbEdits.CoverPlatedShape => "BU I Cover Plate", EdbEdits.CastellatedShape => "Steel Castellated", EdbEdits.CellularShape => "Steel Cellular", EdbEdits.CustomJoistShape => "Custom Steel Joist",
             EdbEdits.ColdFormedCShape => "Cold Formed C", EdbEdits.ColdFormedZShape => "Cold Formed Z", EdbEdits.ColdFormedHatShape => "Cold Formed Hat",
-            EdbEdits.PrecastIShape when f.Field("JoistSpans")?.Items is { Count: 10 } => "Precast I", EdbEdits.RestrainedBraceShape => "Buckling Restrained Brace", _ => null,
+            EdbEdits.PrecastIShape when f.Field("JoistSpans")?.Items is { Count: 10 } => "Precast I", EdbEdits.RestrainedBraceShape => "Buckling Restrained Brace", EdbEdits.CompositeWallShape => "Composite Shear Wall", _ => null,
         };
 
         static readonly string[] PrecastSizes = ["B1", "B2", "B3", "B4", "D1", "D2", "D3", "D4", "D5", "D6"];
@@ -162,6 +162,14 @@ public static partial class EdbModel
                 case EdbEdits.JoistShape:
                     (row["DesignType"], row["Depth"], row["AnalysisI33"]) = ("Standard", N(D(f, 12)), N(D(f, 36)));
                     if (f.Field("JoistSpans")?.Items is [{ } weight, ..]) row["UnitWeight"] = N(weight.Double);
+                    if (f.Field("JoistSpans")?.Items is { Count: 5 } spans) foreach (var (key, i) in new[] { ("MinSpanLen", 1), ("MaxSpanLen", 2), ("MomentCap", 3), ("ShearCap", 4) }) row[key] = N(spans[i].Double);
+                    break;
+                case EdbEdits.CompositeWallShape:
+                    if (f.Field("CompositeWall")?.Items is { Count: > 10 } wall)
+                    {
+                        (row["Usage"], row["ConcMat"], row["SteelMat"]) = (wall[5].Number == 1 ? "Beam" : "Wall", Material(wall[6].Number), Material(wall[7].Number));
+                        foreach (var (key, i) in new[] { ("Lw", 8), ("tsc", 2), ("tpw", 0), ("tpf", 1), ("dtie", 3), ("TieSpacing", 4), ("EAMod", 9), ("EIMod", 10) }) row[key] = N(wall[i].Double);
+                    }
                     break;
                 case EdbEdits.PrecastIShape:
                     for (var i = 0; i < PrecastSizes.Length; i++) row[PrecastSizes[i]] = N(f.Field("JoistSpans")!.Items![i].Double);
@@ -170,7 +178,7 @@ public static partial class EdbModel
                     (row["t3"], row["t2"]) = (N(D(f, 12)), N(D(f, 13)));
                     // The brace's own values, beside its hysteresis: weight, yielding core area, elastic stiffness, the two lengths.
                     if (f.Items![100].Items is { Count: > 7 } brace && brace[7].Items is { Count: > 17 } core)
-                        foreach (var (key, at) in new[] { ("Weight", 13), ("AreaYC", 14), ("StiffES", 15), ("LengthYC", 16), ("LengthES", 17) }) row[key] = N(core[at].Double);
+                        foreach (var (key, part, at, proven) in EdbEdits.BraceFields) if (proven || brace[part].Items is { } values && values.Count > at) row[key] = N(brace[part].Items![at].Double);
                     break;
                 default:
                     (row["t3"], row["t2"], row["tw"], row["Radius"], row["LipDepth"]) = (N(D(f, 12)), N(D(f, 13)), N(D(f, 15)), N(D(f, 21)), N(D(f, 22)));
