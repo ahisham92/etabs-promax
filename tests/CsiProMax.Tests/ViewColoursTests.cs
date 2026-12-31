@@ -17,6 +17,7 @@ static class ViewColoursTests
             {
                 var m = ProgramModelOpen.ReadItself(file)!.Model;
                 Console.WriteLine(file + "\n  " + string.Join("; ", ViewColours.Names(m).Take(40).Select(x => x.Key.Kind + ":" + x.Key.Name + "=" + x.Value)));
+                Console.WriteLine("  WORDS " + string.Join(" ", m.LineAssigns.SelectMany(x => x.Extra).Select(x => "f:" + x[0] + "=" + x.ElementAtOrDefault(1)).Concat(m.AreaAssigns.SelectMany(x => x.Extra).Select(x => "a:" + x[0] + "=" + x.ElementAtOrDefault(1))).Concat(m.PointAssigns.SelectMany(x => x.Extra).Select(x => "j:" + x[0] + "=" + x.ElementAtOrDefault(1))).GroupBy(x => x[..x.IndexOf('=')]).Select(g => g.First())));
                 foreach (var d in ViewColours.Devices(m)) Console.WriteLine("  " + string.Join(",", d.Select(x => x.Key + "=" + x.Value)));
                 Console.WriteLine("  design " + string.Join(";", ViewColours.DesignTypes(m).Sections.Take(12)));
             }
@@ -64,7 +65,7 @@ static class ViewColoursTests
                 Taken("  const blC = q(d", "  function paint() {") + "const h = blHandles(), out = [Math.round(h[1][0] - h[0][0]), Math.round(h[2][1] - h[3][1])];\n" +
                 "blC.onpointerdown({clientX: h[1][0], clientY: h[1][1], preventDefault() {}}); blC.onpointermove({clientX: h[0][0] + 44.5, clientY: 0}); blC.onpointerup(); out.push(vals['#blX1'].value, vals['#blX0'].value); console.log(out.join());";
             if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "89,32,21,0", "the squares and the side dragged: " + said);
-            var views = "const store = {}, localStorage = {getItem: k => store[k] ?? null, setItem: (k, v) => store[k] = v}; let P = null, active = 0; const hm = {state: {file: 'a'}}, colour = {value: 'section'}, $ = () => colour, opt = {names: true}, etv = {limits: null, zPlanes: {}}, stories = [{name: 'L1'}], topStory = () => 'L1', frames = [{id: 1, type: 'f', name: 'B1'}, {id: 2, type: 'f', name: 'B2'}], areas = [], objOf = id => frames.find(f => f.id === id), hidden = {kind: new Set(['wall']), section: new Set(), objs: new Set([2])}, syncTools = () => {}, draw = () => {}, hmSay = () => {}; let hiddenVersion = 0, geometryDirty, colourDirty; const panes = [{mode: '3d', story: 'L1', cam: {hh: 5}}];\n" +
+            var views = "const store = {}, localStorage = {getItem: k => store[k] ?? null, setItem: (k, v) => store[k] = v}; let P = null, active = 0; const hm = {state: {file: 'a'}}, colour = {value: 'section'}, $ = () => colour, opt = {names: true}, etv = {limits: null, zPlanes: {}}, stories = [{name: 'L1'}], topStory = () => 'L1', frames = [{id: 1, type: 'f', name: 'B1'}, {id: 2, type: 'f', name: 'B2'}], areas = [], objOf = id => frames.find(f => f.id === id), hidden = {kind: new Set(['wall']), section: new Set(), objs: new Set([2])}, syncTools = () => {}, draw = () => {}, hmSay = () => {}; const activeView = () => {}, saveView = () => {}; let hiddenVersion = 0, geometryDirty, colourDirty; const panes = [{mode: '3d', story: 'L1', cam: {hh: 5}}];\n" +
                 Taken("const nvKey", "function nvForm()") + "nvSave([nvTake('A')]); panes[0].mode = 'plan'; panes[0].cam.hh = 9; opt.names = false; colour.value = 'kind'; hidden.kind.clear(); hidden.objs.clear(); frames[1].id = 7; nvShow(nvList()[0]); console.log([panes[0].mode, panes[0].cam.hh, opt.names, colour.value, [...hidden.kind], [...hidden.objs]].join());";
             if (SpectrumFormCurveTests.Node(views) is { } back) Check(back.Trim() == "3d,5,true,section,wall,7", "the view kept: " + back);
             foreach (var part in new[] { "etnStash(\"View\", [[\"Named Views...\", \"m:etv:named\"]]", "\"Model\", \"View\", \"File\"", "etvMeasureDraw(p, g, to, T, w)" }) Check(html.Contains(part), "viewer.html lost " + part);
@@ -85,6 +86,34 @@ static class ViewColoursTests
             if (SpectrumFormCurveTests.Node(js) is not { } said) return; // a PC without node; GitHub's runners have it
             Check(said.Trim() == "A1|Grid Line A L1|Grid Line 1 L1|A1|0|parallel to B7|5.12 3.06|2|in line with B1 along Y|10 7|192|100|NaN", "the snaps: " + said);
             foreach (var part in new[] { "crossDraw(p, g, w, h); snapGuideDraw(p, g, M);", "if (snapNext()) { e.preventDefault();" }) Check(html.Contains(part), "viewer.html lost " + part);
+        });
+
+        yield return ("views: Set Display Options writes the assignments that stand in the tables, and draws tendons' values, ribs, footings and soil", () =>
+        {
+            var m = Templates.ConcreteFrame("Words", [6, 5], [4], 2, 3);
+            var beam = m.LineAssigns[0]; var floor = m.AreaAssigns[0]; var joint = m.PointAssigns[0];
+            (beam.Tables ??= new(StringComparer.OrdinalIgnoreCase))["Frame Assignments - Additional Mass"] = [new() { ["AddedMass"] = "0.5" }];
+            beam.Tables["Frame Assignments - Tension and Compression Limits"] = [new() { ["IncludeTens"] = "Yes", ["TensLimit"] = "0", ["IncludeComp"] = "No", ["CompLimit"] = "0" }];
+            (floor.Tables ??= new(StringComparer.OrdinalIgnoreCase))["Area Assignments - Edge Releases"] = [new() { ["EdgeNumber"] = "1", ["RBending"] = "Yes" }, new() { ["EdgeNumber"] = "2", ["RInShear"] = "Yes" }];
+            m.AreaLoads.Add(new() { Object = floor.Label, Story = floor.Story, Tokens = ["TYPE", "\"UNIFLOADSET\"", "\"Office\""] });
+            var assign = Drawing.Assignments(m);
+            Check((string?)assign["f"]![beam.Label + "@" + beam.Story]!["w"]!["fMass"] == "0.5" && (string?)assign["f"]![beam.Label + "@" + beam.Story]!["w"]!["fTC"] == "Yes", "a frame's mass and limits: " + assign["f"]![beam.Label + "@" + beam.Story]);
+            var w = assign["a"]![floor.Label + "@" + floor.Story]!["w"]!;
+            Check((string?)w["aRel"] == "Edge Number 1, Release Bending Yes; Edge Number 2, Release In Plane Shear Yes" && (string?)w["aLoadSet"] == "Office", "a floor's releases and load set: " + w);
+            m.ShellSections[0].Lines = [["SLABRIBSPACING", "0.9", "SLABRIBPARALLELTOAXIS", "2"]];
+            Check(ViewWords.Ribs(m)[m.ShellSections[0].Name] == (0, 0.9), "a ribbed slab's ribs along its axis 2");
+            (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))["Spring Property Definitions - Point Springs"] = [new() { ["Name"] = "S1", ["Stiffness Option"] = "Soil Profile", ["Soil Profile"] = "P1", ["Isolated Column Footing"] = "F1" }];
+            m.DefinitionTables["Spring Property Definitions - Isolated Column Footings"] = [new() { ["Name"] = "F1", ["Length"] = "2", ["Width"] = "1.5", ["Thickness"] = "0.5" }];
+            m.DefinitionTables["Spring Property Definitions - Soil Profiles"] = [new() { ["Name"] = "P1", ["Elevation of Top of Layer"] = "-3", ["Layer Color"] = "Red" }, new() { ["Name"] = "P1", ["Elevation of Top of Layer"] = "0", ["Layer Color"] = "Yellow" }];
+            var soil = ViewWords.Soil(m)["S1"];
+            Check(soil.Layers is [(0, "Yellow"), (-3, "Red")] && soil.Footing is [2, 1.5, 0.5], "a joint's soil and footing");
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
+            // An L-shaped slab, 10 by 10 with a 5 by 5 corner missing, ribs along X at 2.5: whole below, half as long above.
+            var js = "const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], sub = (a, b) => a.map((v, i) => v - b[i]), add = (a, b) => a.map((v, i) => v + b[i]), mul = (a, t) => a.map(v => v * t), shellAxes = () => [[1, 0, 0], [0, 1, 0]];\n" + Taken("function ribLines(", "function ribDraw(") +
+                "const l = ribLines({pts: [[0, 0, 3], [10, 0, 3], [10, 5, 3], [5, 5, 3], [5, 10, 3], [0, 10, 3]]}, [2.5, 0], 0); console.log(l.map(([a, b]) => [a[1], b[0] - a[0], a[2]].join(' ')).join('|'));";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "2.5 10 3|5 5 3|7.5 5 3|10 5 3" || said.Trim() == "0 10 3|2.5 10 3|5 5 3|7.5 5 3", "the ribs: " + said);
+            foreach (var part in new[] { "opt.tStrands && w.strands", "ribDraw(p, g, to, T); soilDraw(p, g, to, T);", "if (held && !held.has(key(...at))) continue;", "program !== \"safe\" || opt.dsWidth" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
     }
 }
