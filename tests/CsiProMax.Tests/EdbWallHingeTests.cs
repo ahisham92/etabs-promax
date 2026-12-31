@@ -98,5 +98,23 @@ static class EdbWallHingeTests
             }
             finally { File.Delete(output); }
         });
+        yield return ("edb wall hinges: a copy of a hinge made the user's is saved with its fibers, and the wall keeps its own", () =>
+        {
+            var file = Path.Combine(Path.GetDirectoryName(File1)!, "WH3.EDB");
+            var m = EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(file)));
+            string N(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))["Hinge Definitions - Fiber PM3"] = [.. m.GeneratedHinges![0].Fibers.Select((f, i) => new Dictionary<string, string>
+                { ["Name"] = "W1H1 copy", ["FiberNum"] = $"{i + 1}", ["Area"] = N(f.Area), ["Coord2"] = N(f.Coord2), ["Material"] = f.Material, ["SSCurve"] = "SSC1" })];
+            var output = Path.Combine(Path.GetTempPath(), "cpm-wall-hinge-" + Guid.NewGuid().ToString("N") + ".EDB");
+            try
+            {
+                var r = EdbSave.Save(file, m, output);
+                Check(r.Written && r.Refused.Count == 0, string.Join("; ", r.Refused));
+                List<string> Hinges(string f, string at) => [.. ProgramFileDiff.Dump(ProgramModel.Open(f), 6, null).Where(l => l.StartsWith(at))];
+                foreach (var at in new[] { "/11/0/", "/11/1/" }) Check(Hinges(output, at).SequenceEqual(Hinges(file, at)), "the walls' own hinges changed");
+                Check(GeneratedHinges.Current(EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(output)))).Count == 2, "the copy is taken for a wall's");
+            }
+            finally { File.Delete(output); }
+        });
     }
 }

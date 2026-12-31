@@ -25479,7 +25479,7 @@ const etHgYes = v => /^(y|true|1)/i.test(String(v ?? ""));
 
 // The hinge's state from its rows, and its rows from the state.
 function etHgFromRows(type, force, rows) {
-  const s = Object.assign({}, rows[0] || {}); delete s.Name; delete s.GUID;
+  const s = Object.assign({}, rows[0] || {}); for (const k of ["Name", "GUID", "AssignHinge", "Color"]) delete s[k]; // the last two: of a hinge ETABS made, not of a definition
   const h = {type, force, s, pts: [], forces: [], angles: [], curves: [], surf: [], fibers: []};
   const fam = etHgFamily(type);
   if (force) { for (const r of rows) if (r.Point != null && r.Point !== "") h.surf.push({curve: +(r.Curve || 1), p: +(r.POverSF || 0), m2: +(r.M2OverSF || 0), m3: +(r.M3OverSF || 0)}); return h; }
@@ -25510,7 +25510,7 @@ function etHgRows(h) {
     h.angles.forEach((v, i) => at(i).MRAngle = etHgN(v));
     let i = 0; h.curves.forEach((c, k) => c.pts.forEach((q, j) => { const r = at(i++); Object.assign(r, {MRCurveNum: String(k + 1), CurveAngle: etHgN(c.angle), MRPoint: q.p, Moment: etHgN(q.m), Rotation: etHgN(q.r)}); if (/P/.test(etHgKinds[h.type].replace("Interacting ", ""))) r.CurveForce = etHgN(c.force); if (!j) Object.assign(r, {IO: etHgN(c.io), LS: etHgN(c.ls), CP: etHgN(c.cp)}); }));
     if (h.s.IntSurfType === etHgW.surf[5]) surf();
-  } else if (fam === "fib") h.fibers.forEach((q, i) => { const r = Object.assign(at(i), {FiberNum: String(i + 1), Area: etHgN(q.area), Coord2: etHgN(q.c2), Material: q.mat, SSCurve: q.ssc}); if (h.type === "Fiber P-M2-M3") r.Coord3 = etHgN(q.c3); });
+  } else if (fam === "fib") h.fibers.forEach((q, i) => { const r = Object.assign(at(i), {FiberNum: String(i + 1), Area: String(+q.area), Coord2: String(+q.c2), Material: q.mat, SSCurve: q.ssc}); if (h.type === "Fiber P-M2-M3") r.Coord3 = String(+q.c3); });
   return rows.map(r => { const c = {}; for (const k in r) if (r[k] !== "" && r[k] != null) c[k] = String(r[k]); return c; });
 }
 // A new hinge's values: the Default For Added Hinges choice (Steel, Concrete or User Defined) and the type's defaults.
@@ -25634,11 +25634,11 @@ async function hmEtHinges() {
     const list = live().filter(e => showGen || !e.gen).sort((a, b) => byNumber(a.name, b.name));
     if (!list.some(e => e.name === pick)) pick = list[0]?.name || "";
     d.style.width = details ? "860px" : "470px";
-    q(d, "#hgL").innerHTML = `<tr><th>Name</th>${details ? "<th>Type</th><th>Behavior</th><th>Generated</th><th>From</th>" : ""}</tr>` + list.map(e => `<tr data-n="${esc(e.name)}" style="cursor:default"><td class="pt" style="text-align:left;padding:1px 6px;${e.name === pick ? "background:#0078d7;color:#fff" : ""}">${esc(e.name)}</td>${details ? `<td class="pt">${esc(e.type)}</td><td class="pt">${e.force ? "Force Controlled" : "Deformation Controlled"}</td><td class="pt">${e.gen ? "Yes" : "No"}</td><td class="pt">${esc(e.from)}</td>` : ""}</tr>`).join("");
+    q(d, "#hgL").innerHTML = `<tr><th>Name</th>${details ? "<th>Type</th><th>Behavior</th><th>Generated</th><th>From</th>" : ""}</tr>` + list.map(e => `<tr data-n="${esc(e.name)}" style="cursor:default"><td class="pt" style="text-align:left;padding:1px 6px;${e.name === pick ? "background:#0078d7;color:#fff" : ""}">${esc(e.name)}</td>${details ? `<td class="pt">${esc(e.type)}</td><td class="pt">${e.force ? "Force Controlled" : "Deformation Controlled"}</td><td class="pt">${e.gen ? "Yes" : "No"}</td><td class="pt">${esc(e.gen ? e.from : "N.A.")}</td>` : ""}</tr>`).join("");
     d.querySelectorAll("#hgL tr[data-n]").forEach(tr => { tr.onclick = () => { pick = tr.dataset.n; paint(); }; tr.ondblclick = () => { pick = tr.dataset.n; edit(pick); }; });
     const has = !!pick, it = has && list.find(e => e.name === pick), gen = it && it.gen, v = q(d, "#hgV");
     v.style.display = showGen ? "" : "none"; v.disabled = !(gen && it.wall);
-    q(d, "#hgC").disabled = !has; q(d, "#hgM").disabled = !has; q(d, "#hgX").disabled = !has || gen || !!it.made; q(d, "#hgC").disabled ||= !!it.made;
+    q(d, "#hgC").disabled = !has; q(d, "#hgM").disabled = !has; q(d, "#hgX").disabled = !has || gen || !!it.made;
   };
   const find = n => out.get(n) || (live().find(e => e.name === n) || {}).h;
   const taken = () => new Set(live().map(e => e.name));
