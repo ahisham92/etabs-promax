@@ -59,6 +59,15 @@ public static class SoilText
             }
     }
 
+    /// <summary>A line's notes, its last words (T2 and T4 of 2026-12-31), into the row.</summary>
+    static void Notes(List<string> t, Dictionary<string, string> row)
+    {
+        if (t.Count < 5 || t[^2] != "NOTES") return;
+        row["Notes"] = E2kText.Unquote(t[^1]);
+        t.RemoveRange(t.Count - 2, 2);
+    }
+    static string Notes(Dictionary<string, string> row) => Get(row, "Notes") is { Length: > 0 } notes ? $"NOTES {E2kText.Quote(notes)}  " : "";
+
     /// <summary>Puts a line's word and value pairs, from <paramref name="at"/>, into a row; false for a word that is not one of <paramref name="words"/>.</summary>
     static bool Fill(List<string> t, int at, (string Word, string Field)[] words, Dictionary<string, string> row)
     {
@@ -81,6 +90,7 @@ public static class SoilText
             if (t.Count < 4 || t[0] != ProfileWord) return null;
             var name = E2kText.Unquote(t[1]);
             var row = new Dictionary<string, string>(StringComparer.Ordinal) { ["Name"] = name };
+            Notes(t, row);
             if (t[2] != "LAYER") { if (!Fill(t, 2, ProfileWords, row)) return null; own[name] = row; continue; }
             row[LayerName] = E2kText.Unquote(t[3]);
             if (!Fill(t, 4, LayerWords, row)) return null;
@@ -97,6 +107,7 @@ public static class SoilText
         {
             if (t.Count < 4 || t[0] != FootingWord) return null;
             var row = new Dictionary<string, string>(StringComparer.Ordinal) { ["Name"] = E2kText.Unquote(t[1]) };
+            Notes(t, row);
             if (t.IndexOf("EMBEDMENTDEPTH") is > 1 and var at && at + 1 < t.Count)
             {
                 if (E2kText.Unquote(t[at + 1]) is var how && how is not ("USERDEFINED" or "PROGRAMDETERMINED")) return null;
@@ -121,13 +132,13 @@ public static class SoilText
         foreach (var p in Rows(m, DefineTables.SoilProfiles).GroupBy(r => Get(r, "Name")))
         {
             var name = E2kText.Quote(p.Key);
-            profiles.Add($"  {ProfileWord}  {name}  {Words(ProfileWords, p.First())}");
+            profiles.Add($"  {ProfileWord}  {name}  {Words(ProfileWords, p.First())}{Notes(p.First())}");
             profiles.AddRange(p.Select(r => $"  {ProfileWord}  {name}  LAYER {E2kText.Quote(Get(r, LayerName))}  {Words(LayerWords, r)}"));
         }
         var footings = Rows(m, DefineTables.ColumnFootings).Select(r =>
         {
             var user = Get(r, Embedment).StartsWith("User", StringComparison.OrdinalIgnoreCase);
-            return $"  {FootingWord}  {E2kText.Quote(Get(r, "Name"))}  {Words(SizeWords, r)}EMBEDMENTDEPTH {(user ? $"\"USERDEFINED\"  DEPTH  {Number(Get(r, UserEmbedment))} " : "\"PROGRAMDETERMINED\"  ")}";
+            return $"  {FootingWord}  {E2kText.Quote(Get(r, "Name"))}  {Words(SizeWords, r)}EMBEDMENTDEPTH {(user ? $"\"USERDEFINED\"  DEPTH  {Number(Get(r, UserEmbedment))} " : "\"PROGRAMDETERMINED\"  ")}{Notes(r)}";
         }).ToList();
         var springs = sections.FindIndex(s => s.Heading == Springs);
         var after = springs >= 0 ? sections[springs].After : "WALL PROPERTIES";
