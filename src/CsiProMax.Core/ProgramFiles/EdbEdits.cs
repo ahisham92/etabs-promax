@@ -1190,7 +1190,7 @@ public sealed partial class EdbEdits
             if (shell.Field(field)?.Items is { } w && w.Count > index + 1 && w[index].Number == 3 && w[index + 1].Number == 3) { w[index].Number = 1; w[index + 1].Number = 5; }
         var modifiers = shell.Field("Modifiers")!;
         f[f.IndexOf(modifiers)] = new Value { Kind = modifiers.Kind, Name = modifiers.Name };
-        foreach (var k in new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads }) f[ShellField(shell, k)].Items = null;
+        foreach (var k in ShellLoadLists) f[ShellField(shell, k)].Items = null;
         if (safe20) Safe20NewFloor(shell, propertyIndex, [], Safe20MeshSize());
         else
         {
@@ -1393,7 +1393,7 @@ public sealed partial class EdbEdits
         g[66].Number = 0; g[67].Number = 0;
         var modifiers = shell.Field("Modifiers")!;
         g[g.IndexOf(modifiers)] = new Value { Kind = modifiers.Kind, Name = modifiers.Name };
-        foreach (var k in new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads }) g[ShellField(shell, k)].Items = null;
+        foreach (var k in ShellLoadLists) g[ShellField(shell, k)].Items = null;
         if (safe20) { Safe20NewFloor(shell, 0, corner, Safe20MeshSize()); g[SProperty2].Number = 0; g[57].Items = null; }
         else
         {
@@ -2282,6 +2282,9 @@ public sealed partial class EdbEdits
     }
 
     const int STemperatureLoads = 82;
+
+    /// <summary>The lists of loads in an area's record: uniform, non-uniform, temperature, and the wind pressure coefficients (DIA, 2026-12-31).</summary>
+    static readonly int[] ShellLoadLists = [SUniformLoads, SNonUniformLoads, STemperatureLoads, 83];
 
     /// <summary>Adds a pier label (163 of series 3: P2 after P1), a copy of the last with its own name.</summary>
     public void AddPierLabel(string name)
