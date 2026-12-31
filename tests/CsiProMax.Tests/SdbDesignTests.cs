@@ -309,6 +309,16 @@ static class SdbDesignTests
             That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "CSA A23.3-19", "CSA-A233-19") && !CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "ACI 318-99", "Chinese 2010"), "a code by either name");
             That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.ToPut(tables, new HashSet<string> { "Steel" }).Select(i => i.Field).SequenceEqual(["PatLLF", "NSInteractionMethod"]), "a code set again: its preferences");
         });
+        // SAP2000 26.3 asked for the preferences of a code the model does not have lists 10 tables after the next analysis, and no result can be read (COD2, 2026-12-31).
+        yield return ("sdb design codes: a design table SAP2000 does not list now is never asked for, by the Run or the chat's tables", () =>
+        {
+            var api = new OneDesignTable();
+            var link = new SafeMemory(new CsiProMax.Assistant.Etabs.MemoryEtabs(), new object(), CsiProMax.Assistant.Etabs.CsiProgram.Sap2000) { Api = api };
+            That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.Rows(link, "Preferences - Steel Design - AISC-LRFD99").Count == 0 && api.DatabaseTables.Asked.Count == 0, "the Run asked for it");
+            That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.Rows(link, OneDesignTable.Has).Single()["THDesign"] == "Envelopes", "the one it has");
+            try { CsiProMax.Assistant.Etabs.EditableTables.Put(link, "Preferences - Steel Design - AISC-LRFD99", "", [], "test"); throw new Exception("it was sent"); }
+            catch (CsiProMax.Assistant.Etabs.EtabsException ex) { That(ex.Message.Contains("Set the design code first") && api.DatabaseTables.Asked.Count == 1, ex.Message); }
+        });
         // A row of them sent through the table damaged the model open in SAP2000 26.3 ("System memory preserve error for OptimizationD!", PC check 2026-12-30).
         yield return ("sdb design targets: never sent to SAP2000, by the Run, the chat's tables or the .s2k, and named", () =>
         {
@@ -761,3 +771,23 @@ static class SdbDesignTests
         });
     }
 }
+
+    /// <summary>A SAP2000 with one design table, which remembers what it was asked for.</summary>
+    public sealed class OneDesignTable
+    {
+        public const string Has = "Preferences - Steel Design - AISC 360-16";
+        public TablesOf DatabaseTables { get; } = new();
+        public sealed class TablesOf
+        {
+            public List<string> Asked { get; } = [];
+            public int GetAvailableTables(ref int n, ref string[] keys, ref string[] names, ref int[] import) { (n, keys, names, import) = (1, [Has], [Has], [2]); return 0; }
+            public int CancelTableEditing() => 0;
+            public int GetTableForEditingArray(string key, string group, ref int version, ref string[] fields, ref int records, ref string[] data)
+            {
+                Asked.Add(key);
+                if (key != Has) return 1;
+                (fields, records, data) = (["THDesign"], 1, ["Envelopes"]);
+                return 0;
+            }
+        }
+    }
