@@ -141,12 +141,10 @@ public static partial class EdbModel
                     break;
                 case 29:
                     Say([Q("Concrete Encasement Rectangle"), .. size, .. I(f, 87) > 0 ? ["ENCASEMENTMATERIAL", Q(Material(I(f, 87)))] : Array.Empty<string>()]);
-                    Embedded(f, name, all);
                     break;
                 case 28: Say([Q("Filled Steel Pipe"), "D", N(D(f, 12)), "T", N(D(f, 15)), .. I(f, 86) > 0 ? ["FILLMATERIAL", Q(Material(I(f, 86)))] : Array.Empty<string>()]); break;
                 case 30:
                     Say([Q("Concrete Encasement Circle"), "D", N(D(f, 12)), .. I(f, 87) > 0 ? ["ENCASEMENTMATERIAL", Q(Material(I(f, 87)))] : Array.Empty<string>()]);
-                    Embedded(f, name, all);
                     break;
                 // The shapes of ETABS's own forms, each made in it with its own sizes and saved both ways (SHAPES, 2026-12-31).
                 case 2 when Steel(): Profile("Steel Channel"); break;
@@ -167,13 +165,6 @@ public static partial class EdbModel
                     all.Add(new("CONCRETESECTION", name, Instead: []));
                     break;
             }
-        }
-
-        /// <summary>The steel inside is named by its outline among the section's polygons, whose ninth field is the section's place in the list.</summary>
-        void Embedded(Value f, string name, List<TextChange> all)
-        {
-            if (f.Field("Polygons")?.Items?.Select(x => x.Items is { Count: > 8 } ? I(x, 8) : 0).FirstOrDefault(x => x > 0) is > 0 and var inside)
-                all.Add(new("FRAMESECTION", name, After: [TextLine(["FRAMESECTION", Q(name), "EMBEDDEDSECTION", Q(Name(frameSections, inside))])]));
         }
 
         /// <summary>A link of any type but Linear in ETABS's own lines (GP3 to GP5, 2026-12-31): one line per direction with its effective stiffness and damping and, when nonlinear, its own values.</summary>
