@@ -120,10 +120,31 @@ static class DevelopedAndReshapeTests
                 """;
             var got = SpectrumFormCurveTests.Node(js);
             if (got is null) return; // no node here
-            Check(got == """[4,20,[7,9],null,[0],[20],[5,4],["0A","3B","6C/1","10C/2","13B","16A/2","20A/1"]]""" || got == """[4,20,[7,9],null,[0],[20],[5,4],["0A","3B","6C/1","10C/2","13B","16A/2","201"]]""", got);
+            // A corner has both its grid lines, as ETABS's picture E1 (2026-12-31).
+            Check(got == """[4,20,[7,9],null,[0],[20],[5,4],["0A/1","3B","6C/1","10C/2","13B","16A/2","20A/1"]]""", got);
             foreach (var part in new[] { "return inDevel(p, () => drawPaneNow(", "return inDevel(p, () => pickAtNow(", "return inDevel(p, () => visOfNow(", "finally { devPut(devReal); devReal = null; }", "if (drawKind() === \"reshape\") return reshapeClick(p, x, y);" })
                 Check(page.Contains(part), "the page has " + part);
         });
+
+        // CPM_ETABS_DEV: the folder of E0.EDB and E1.EDB (ETABS 23.2's own, pc-captures/towers-2-mesh-elevations/files, 2026-12-31).
+        if (Environment.GetEnvironmentVariable("CPM_ETABS_DEV") is { Length: > 0 } dev)
+            yield return ("developed elevation: ETABS's own Elev1 is read, renamed and deleted in its .EDB", () =>
+            {
+                var (source, output) = (Path.Combine(dev, "E1.EDB"), Path.Combine(Path.GetTempPath(), "cpm-dev.EDB"));
+                foreach (var args in new object[] { new { name = "Elev1", rename = "Core walls" }, new { name = "Elev1", delete = true } })
+                    try
+                    {
+                        var link = new OfflineEtabs(CsiProMax.ProgramFiles.EdbSave.Open(source));
+                        var one = link.Model.DevelopedElevations!.Single();
+                        Check(one.Name == "Elev1" && one.Points.Select(p => $"{p[0]:0.###},{p[1]:0.###}").SequenceEqual(["0,0", "6000,0", "6000,5000", "12000,5000"]), "Elev1: " + string.Join(" ", one.Points.Select(p => $"{p[0]},{p[1]}")));
+                        EtabsObjectTools.All.Single(t => t.Name == "set_developed_elevation").Invoke(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, link);
+                        var r = CsiProMax.ProgramFiles.EdbSave.Save(source, link.Model, output);
+                        Check(r.Written, string.Join("; ", r.Refused.Take(4)));
+                        var names = string.Join(",", (CsiProMax.ProgramFiles.EdbSave.Open(output).DevelopedElevations ?? []).Select(x => x.Name));
+                        Check(names == (link.Model.DevelopedElevations is null ? "" : "Core walls"), "in the file: " + names);
+                    }
+                    finally { File.Delete(output); }
+            });
 
         yield return ("interactive database: a wrong value is marked while it is typed, by what the column took when it was read, and Drop Down List has the column's values", () =>
         {

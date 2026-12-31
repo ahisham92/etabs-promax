@@ -94,8 +94,8 @@ public static class EtabsObjectTools
             """{"type":"object","required":["numbers"],"properties":{"numbers":{"type":"array","items":{"type":"integer"}}}}""",
             Ask.Changes, DeleteDimensions, a => $"Delete {a.Items("numbers").Count()} dimension lines"),
         new("set_developed_elevation",
-            "Draw > Draw Developed Elevation Definition: the developed elevation 'name' along the plan points 'points' ([x, y] in order); with 'delete', takes it away.",
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"delete":{"type":"boolean"}}}""",
+            "Draw > Draw Developed Elevation Definition: the developed elevation 'name' along the plan points 'points' ([x, y] in order); with 'rename', gives it that name; with 'delete', takes it away (View > Set Elevation View's Change Name and Delete Elevation).",
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"rename":{"type":"string"},"delete":{"type":"boolean"}}}""",
             Ask.Changes, SetElevation, a => $"Developed elevation {a.Text("name")}"),
         new("add_dxf_model",
             "File > Import > .DXF File of Floor Plan ('plan') or of 3D Model ('3d'), as ETABS 23.2 Ultimate imports them (FP1 and 3D1 saves, 2026-12-14): frames [[x1, y1, z1, x2, y2, z2], ...] in the model's length " +
@@ -404,7 +404,8 @@ public static class EtabsObjectTools
         var link = Offline(e);
         var name = a.Need("name");
         var delete = a.TryGetProperty("delete", out var d) && d.ValueKind == JsonValueKind.True;
-        var pts = delete ? [] : a.Items("points").Select(x => x.ValueKind == JsonValueKind.Array ? x.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.Number ? v.GetDouble() : double.NaN).ToArray() : []).ToList();
+        var rename = a.Text("rename").Trim();
+        var pts = delete || rename.Length > 0 ? [] : a.Items("points").Select(x => x.ValueKind == JsonValueKind.Array ? x.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.Number ? v.GetDouble() : double.NaN).ToArray() : []).ToList();
         if (pts.Any(p => p.Length != 2 || !p.All(double.IsFinite))) throw new ToolInputException("Each point of a developed elevation is [x, y].");
         return Core(() => link.Edit(m =>
         {
@@ -414,6 +415,13 @@ public static class EtabsObjectTools
                 if (n == 0) throw new ArgumentException($"There is no developed elevation '{name}'.");
                 if (m.DevelopedElevations!.Count == 0) m.DevelopedElevations = null;
                 return (JsonNode)new JsonObject { ["deleted"] = name };
+            }
+            if (rename.Length > 0)
+            {
+                var one = m.DevelopedElevations?.Find(x => x.Name == name) ?? throw new ArgumentException($"There is no developed elevation '{name}'.");
+                if (m.DevelopedElevations.Any(x => x != one && x.Name.Equals(rename, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException($"There is a developed elevation '{rename}' already.");
+                one.Name = rename;
+                return new JsonObject { ["elevation"] = rename };
             }
             var x = EtabsObjects.SetDevelopedElevation(m, name, pts);
             return new JsonObject { ["elevation"] = x.Name, ["points"] = x.Points.Count };

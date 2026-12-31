@@ -3711,7 +3711,7 @@ function auxLines(p) {
     const q = (c, z) => { const v = [at, at, z]; v[ax] = c; return v; }, left = ax ? s.y0 : s.x0, right = ax ? s.y1 : s.x1;
     mesh(first(along, ax), last(along, ax), s.z0, s.z1, first(along, ax), s.z0, q);
     for (const st of stories) { seg(L, q(left, st.elevation), q(right, st.elevation), 0); lev.push({at: q(left, st.elevation), name: st.name, z: st.elevation}); }
-    for (const g of along) { seg(G, q(g.at, s.z0 - s.pad * 0.3), q(g.at, s.z1 + s.pad), dash); bub.push({at: q(g.at, s.z1 + s.pad), from: q(g.at, s.z0), label: g.label}); }
+    for (const g of along) { seg(G, q(g.at, s.z0 - s.pad * 0.3), q(g.at, s.z1 + s.pad), dash); bub.push({at: q(g.at, s.z1 + s.pad), from: q(g.at, s.z0), label: g.label, labels: g.labels}); }
   } else {
     const z = p.mode === "plan" ? (elevationOf(p.story) ?? lo[2]) : s.z0;
     mesh(first(grids.X, 0), last(grids.X, 0), first(grids.Y, 1), last(grids.Y, 1), first(grids.X, 0), first(grids.Y, 1), (x, y) => [x, y, z]);
@@ -3891,14 +3891,22 @@ function devUnroll(parts, pts, t, last) {
   return null;
 }
 function devBack(pts, d) { const parts = devParts(pts), w = parts.filter(w => w.s <= d).pop() || parts[0]; return w ? [w.a[0] + w.u[0] * (d - w.s), w.a[1] + w.u[1] * (d - w.s)] : [0, 0]; }
-// The grid lines the line crosses, at their distances (two at one place, as at a corner, share a bubble), and its corners.
+// A line just drawn opens unrolled in the window it was drawn in, as in ETABS (picture E1, 2026-12-31).
+function devShow(name) { const g = devLines().find(x => x.label === name), p = panes[active]; if (!g || !p) return; setMode(p, "elev"); setLine(g); }
+// The grid lines the line crosses, at their distances and its corners. Two at one
+// place have a bubble each, the X grid's next to the model and the Y grid's above it, and a corner has both also where the
+// line runs along one of them (ETABS 23.2's own picture, 2026-12-31: E1-view-opened-after-drawing).
 function devGrids(parts, g, t) {
-  const at = [], put = (d, label) => { const o = at.find(x => Math.abs(x.at - d) <= t); if (!o) at.push({at: d, label, vis: true}); else if (label && !o.label.split("/").includes(label)) o.label = o.label ? o.label + "/" + label : label; };
+  const at = [], put = (d, label) => { const o = at.find(x => Math.abs(x.at - d) <= t); if (!o) at.push({at: d, label, labels: label ? [label] : [], vis: true}); else if (label && !o.labels.includes(label)) { o.labels.push(label); o.label = o.labels.join("/"); } };
+  // The grid lines through a corner or an end, at the distance the line has there.
+  const through = (q, d) => { for (const x of g.X) if (Math.abs(x.at - q[0]) <= t) put(d, x.label); for (const y of g.Y) if (Math.abs(y.at - q[1]) <= t) put(d, y.label); };
   const cross = (p, u, label, n) => { for (const w of parts) { const c = u[0] * w.u[1] - u[1] * w.u[0]; if (Math.abs(c) < 1e-6) continue; const x = w.a[0] - p[0], y = w.a[1] - p[1], d = (u[1] * x - u[0] * y) / c, e = (w.u[1] * x - w.u[0] * y) / c; if (d >= -t && d <= w.n + t && (n === undefined || e >= -t && e <= n + t)) put(w.s + d, label); } };
   for (const x of g.X) cross([x.at, 0], [0, 1], x.label);
   for (const y of g.Y) cross([0, y.at], [1, 0], y.label);
   for (const l of g.G || []) if (l.vis && l.a && l.b) { const n = Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]); if (n > t) cross(l.a, [(l.b[0] - l.a[0]) / n, (l.b[1] - l.a[1]) / n], l.label, n); }
-  for (const w of parts) put(w.s, ""); put(devLength(parts), "");
+  for (const w of parts) { put(w.s, ""); through(w.a, w.s); put(w.s + w.n, ""); through([w.a[0] + w.u[0] * w.n, w.a[1] + w.u[1] * w.n], w.s + w.n); }
+  const rank = l => g.X.some(x => x.label === l) ? 0 : 1;
+  for (const o of at) { o.labels.sort((a, b) => rank(a) - rank(b)); o.label = o.labels.join("/"); }
   return at.sort((a, b) => a.at - b.at);
 }
 let devReal = null; const devMade = new Map();
@@ -4184,7 +4192,7 @@ function overlay(p, g, M, T, w, h) {
         const c0 = to(cen); if (ring.length && c0[3]) bubble(g, T, c0[0], c0[1], b.label, ring);
         continue;
       }
-      bubble(g, T, a[0] + dx / l * (BUB + 3), a[1] + dy / l * (BUB + 3), b.label);
+      (b.labels || [b.label]).forEach((label, i) => bubble(g, T, a[0] + dx / l * (BUB + 3 + i * 2 * BUB), a[1] + dy / l * (BUB + 3 + i * 2 * BUB), label));
     }
     font(11); g.fillStyle = T.text; g.textAlign = "right"; g.textBaseline = "middle";
     const ys = p.auxInfo.lev.map(s => to(s.at)[1]), gap = ys.length > 1 ? Math.min(...ys.slice(1).map((y, i) => Math.abs(y - ys[i]))) : 99, every = gap < 13 ? Math.ceil(13 / Math.max(gap, 1)) : 1;
@@ -4520,7 +4528,7 @@ function ddMenu(btn, items) {
 }
 // ETABS says on every view's tab what is being drawn: "Line Draw Mode" with Draw Beam/Column/Brace, "Area Draw Mode" with
 // Draw Floor/Wall, nothing with Draw Reference Planes (pictures of 2026-11-28 and 2026-12-23; the others have no picture).
-const drawModeName = () => program !== "etabs" ? "" : tool === "d:beam" ? "\u00a0 Line Draw Mode" : tool === "d:floor" ? "\u00a0 Area Draw Mode" : "";
+const drawModeName = () => program !== "etabs" ? "" : tool === "d:beam" ? "\u00a0 Line Draw Mode" : tool === "d:floor" ? "\u00a0 Area Draw Mode" : tool === "d:reshape" ? "\u00a0 Reshape Mode" : tool === "d:devel" ? `\u00a0 Devel Elev Draw Mode (${edx.devName || "Elev1"})` : "";
 function paneTitle(p) {
   const what = res.mode === "design" && dview ? (dview.own ? "" : "Design: ") + dview.title : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.case === etgShellCase ? `${res.comp} (${res.case})` : program === "etabs" && res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp ? `Resultant ${res.comp} Diagram (${res.case}) [${etrUnits().f}${/^M/.test(res.comp) ? "-" + etrUnits().l : ""}/${etrUnits().l}]` : `Shell ${res.comp} (${res.case})`) : (res.mode === "values" || res.mode === "strips") && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "energy" && program === "sap2000" && sapVwShown.now ? `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})` : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
   let t;
@@ -16281,15 +16289,16 @@ function etvElevView() {
   const fill = keep => { const was = keep ?? q(d, "#seL").value, cur = p && p.mode === "elev" && p.line ? p.line.dir + p.line.label : ""; shown = list(); q(d, "#seL").innerHTML = shown.map((g, i) => `<option value="${i}" ${g.dir + g.label === (was !== "" && shown[+was] ? shown[+was].dir + shown[+was].label : cur) ? "selected" : ""}>${esc(g.label)}</option>`).join(""); if (q(d, "#seL").selectedIndex < 0 && shown.length) q(d, "#seL").selectedIndex = 0; sync(); };
   const pick = () => shown[+q(d, "#seL").value];
   const beam = () => { const f = [...sel].map(objOf).find(o => o && o.type === "f" && Math.abs(o.a[2] - o.b[2]) <= tol() * 10 && (Math.abs(o.a[0] - o.b[0]) <= tol() * 10 || Math.abs(o.a[1] - o.b[1]) <= tol() * 10)); return f; };
-  const sync = () => { const g = pick(); q(d, "#seRen").disabled = q(d, "#seDel").disabled = !(g && g.user); q(d, "#seBeam").disabled = !beam(); }; // Left and Right stay active with 3D Section Cut unticked, as ETABS shows them (picture Set Elevation View)
+  const sync = () => { const g = pick(); q(d, "#seRen").disabled = q(d, "#seDel").disabled = !(g && (g.user || g.devel)); q(d, "#seBeam").disabled = !beam(); }; // Left and Right stay active with 3D Section Cut unticked, as ETABS shows them (picture Set Elevation View)
   q(d, "#seF").oninput = () => fill(""); q(d, "#seC").onclick = () => { q(d, "#seF").value = ""; fill(""); };
   q(d, "#seG").onchange = q(d, "#seU").onchange = () => fill(""); q(d, "#seL").onchange = sync; q(d, "#seCut").onchange = sync;
   q(d, "#seL").ondblclick = () => { apply(d); d.close(); };
   const addUser = g => { const l = etvUserElev(); let n = g.label, i = 1; while (l.some(x => x.label === n) || allLines().some(x => x.label === n)) n = g.label + "-" + i++; l.push({...g, label: n}); etvUserElevSave(l); q(d, "#seU").checked = true; fill(""); const k = shown.findIndex(x => x.user && x.label === n); if (k >= 0) { q(d, "#seL").value = String(k); sync(); } };
   q(d, "#seAdd").onclick = () => etvAddAtOrdinate(addUser);
   q(d, "#seBeam").onclick = () => { const f = beam(); if (!f) return; const alongX = Math.abs(f.a[1] - f.b[1]) <= tol() * 10; addUser(alongX ? {dir: "Y", at: f.a[1], label: "Y = " + num(L(f.a[1]))} : {dir: "X", at: f.a[0], label: "X = " + num(L(f.a[0]))}); };
-  q(d, "#seRen").onclick = () => { const g = pick(); if (!g || !g.user) return; const r = dialog("Change Name", `<div class="row" style="margin:0"><span style="width:60px">Name</span><input id="cnN" value="${esc(g.label)}" style="flex:1"></div>`, [["OK", r => { const n = q(r, "#cnN").value.trim(); const l = etvUserElev(); if (!n) { formError(r, "Enter a name."); return false; } if (n !== g.label && (l.some(x => x.label === n) || allLines().some(x => x.label === n))) { formError(r, "That name is already used."); return false; } const it = l.find(x => x.label === g.label); if (it) it.label = n; etvUserElevSave(l); fill(""); }], ["Cancel"]], {width: 280}); };
-  q(d, "#seDel").onclick = () => { const g = pick(); if (!g || !g.user) return; etvUserElevSave(etvUserElev().filter(x => x.label !== g.label)); fill(""); };
+  q(d, "#seRen").onclick = () => { const g = pick(); if (!g || !g.user && !g.devel) return; const r = dialog("Change Name", `<div class="row" style="margin:0"><span style="width:60px">Name</span><input id="cnN" value="${esc(g.label)}" style="flex:1"></div>`, [["OK", r => { const n = q(r, "#cnN").value.trim(); const l = etvUserElev(); if (!n) { formError(r, "Enter a name."); return false; } if (n === g.label) return; if (l.concat(devLines(), allLines()).some(x => x.label === n)) { formError(r, "That name is already used."); return false; }
+    if (g.devel) { hmRun("set_developed_elevation", {name: g.label, rename: n}).then(j => { if (!j.ok) return formError(d, j.error); const now = devLines().find(x => x.label === n); if (now && p && p.line && p.line.devel && p.line.label === g.label) setLine(now); fill(""); }); return; } const it = l.find(x => x.label === g.label); if (it) it.label = n; etvUserElevSave(l); fill(""); }], ["Cancel"]], {width: 280}); };
+  q(d, "#seDel").onclick = () => { const g = pick(); if (g && g.devel) { hmRun("set_developed_elevation", {name: g.label, delete: true}).then(j => { if (!j.ok) return formError(d, j.error); if (p && p.line && p.line.devel && p.line.label === g.label) setMode(p, "plan"); fill(""); }); return; } if (!g || !g.user) return; etvUserElevSave(etvUserElev().filter(x => x.label !== g.label)); fill(""); };
   fill();
   function apply(d) {
     const g = pick(); if (!g) { formError(d, "Select an elevation."); return false; }
@@ -48195,7 +48204,7 @@ function edxEnter(p) {
   if (k === "devel") {
     if (hm.chain.length < 2) { hm.chain = []; draw(); hmSay("A developed elevation runs through two points at least.", true); return true; }
     const pts = hm.chain.map(q => [q[0], q[1]]); hm.chain = []; draw();
-    hmRun("set_developed_elevation", {name: edx.devName || "Elev1", points: pts}).then(j => { if (j.ok) { hmSay(`Developed elevation ${edx.devName} defined. Edit > Undo steps back.`); act("t:select"); } });
+    hmRun("set_developed_elevation", {name: edx.devName || "Elev1", points: pts}).then(j => { if (j.ok) { hmSay(`Developed elevation ${edx.devName} defined. Edit > Undo steps back.`); act("t:select"); devShow(edx.devName || "Elev1"); } });
     return true;
   }
   if ((k === "beam" || k === "wall") && edxCurving() && hm.chain.length >= 2) { edxCurveDone(p); return true; }
