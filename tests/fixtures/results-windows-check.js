@@ -34,7 +34,22 @@ eq(["A to B","A to <=B",">E","LS to CP","> CP"].map(rwnHinge), ["AtoB","AtoB","B
   near(pf1, 1.23949, 3e-5, "Gamma"); near(Math.max(...cap.map(p => p[1])), 7.768905, 1e-4, "largest Sa"); near(Math.max(...cap.slice(0, 31).map(p => p[0])), 0.221624, 5e-5, "its Sd");
   let k = rwnCoefficient(curve, {w, c0: d => rwnAt(rows.map(r => [r[0], r[2]]), d), cm: 1, ti: t1, sa: T => rwn7(T, ms, m1, 8) / rwnB(5), a: 60, g, program: true}).at;
   near(k.c0, 1.239196, 5e-5, "C0"); near(k.c1, 0.931383, 5e-5, "C1"); near(k.c2, 1.001486, 1e-5, "C2"); near(k.sa, 1.097405, 1e-5, "Sa"); near(k.r, 0.711247, 1e-5, "uStrength"); near(k.vy, 2270.0455, 1e-5, "Vy"); near(k.dy, 0.073021, 1e-5, "Dy"); near(k.ki, 31073.817, 1e-4, "Ki"); near(k.ke, 31087.774, 1e-4, "Ke");
-  near(k.d, 0.022313, 1.1e-2, "target of ASCE 41-13"); // ETABS's own point is 1% further here: on a straight curve its bilinear line is not one line only
+  near(k.d, 0.022313, 1e-4, "target of ASCE 41-13");
+  // Past the first yield (pictures "inelastic", 2026-12-31): Ss, S1 and site class of each, then ETABS's own numbers.
+  const c0 = d => rwnAt(rows.map(r => [r[0], r[2]]), d), much = (r, want, by, said) => { for (const x in want) near(r[x], want[x], by, said + " " + x); };
+  for (const [ss, s1, a, want] of [[5, 4.5, 60, {d: 0.160175, v: 4366.6295, c0: 1.252898, c1: 1.393869, c2: 1.048962, sa: 4.988203, r: 2.657482, dy: 0.088833, vy: 2761.6075, alpha: 0.72367}], [6, 6.5, 90, {d: 0.175701, v: 4562.9698, c0: 1.245689, c1: 1.285708, c2: 1.057968, sa: 5.985843, r: 2.803476, dy: 0.101048, vy: 3141.3535, alpha: 0.612557}]])
+    much(rwnCoefficient(curve, {w, c0, cm: 1, ti: t1, sa: T => rwn7(T, ss, s1, 8) / rwnB(5), a, g, program: true}).at, want, 1e-3, "ASCE 41-13 at Ss " + ss);
+  for (const [ss, s1, want] of [[5, 4.5, {d: 0.091243, a: 4.917472, tsec: 0.273, teff: 0.28, mu: 1.561049, beff: 6.35, m: 1.048714}], [6, 6.5, {d: 0.114712, a: 5.957086, tsec: 0.278, teff: 0.293, mu: 1.79405, beff: 7.54, m: 1.10975}]])
+    much(rwnLinearize(cap, {sa: T => rwn7(T, ss, s1, 8), b0: 5, g}), want, 2e-3, "FEMA 440 EL at Ss " + ss);
+  const e3 = rwnN2(n2.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: T => rwnDesign(T, 3, 1.2, 2.5, 1, 0.15, 0.5, 2, 0.2, false) * g, tc: 0.5, iterate: true});
+  much({...e3, fy: e3.fy / g, d: e3.dt * pf1, v: rwnAt(curve, e3.dt * pf1)}, {d: 0.251476, v: 5388.0815, fy: 7.556, dy: 0.151863, det: 0.18089, q: 1.191144, dt: 0.202887}, 2e-4, "EC 8 at 3 g");
+  const n3 = rwnN2(n2.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: T => rwnDesign(T, 3, 0.9, 2.4438, 1, 0.24, 0.722, 13.6, 0.2, true) * g, tc: 0.722, italian: true, t: t1});
+  much({...n3, d: n3.dt * pf1, v: rwnAt(curve, n3.dt * pf1)}, {d: 0.142552, v: 4034.2117, det: 0.115009, dy: 0.132515}, 3e-4, "NTC at 3 g");
+  // Response Spectrum Curves of joint 1 of Story3 in the modal history LMH: ETABS's own table, mm/sec2, dampings 0, 0.02, 0.03, 0.05, 0.07, 0.1.
+  const h = require("fs").readFileSync(process.argv[3], "utf8").split(/\s+/).filter(x => x).map(Number);
+  for (const [f, ...want] of [[33, 4413.66, 4411.51, 4411.36, 4411.3, 4411.28, 4410.75], [25, 4533.06, 4526.9, 4520.59, 4506.16, 4490.82, 4468.64], [22, 6220.3, 4607.53, 4489.96, 4457.22, 4443.6, 4429.78], [18, 4575.16, 4261.42, 4302.67, 4335.34, 4342.67, 4341.39], [13, 4365.69, 4358.46, 4356.08, 4351.82, 4347.71, 4341.47], [1.6, 71468.798]])
+    want.forEach((v, i) => near(1000 * rwnSpectrum(h, 0.05, [1 / f], [0, 0.02, 0.03, 0.05, 0.07, 0.1][i])[0].psa, v, 5e-5, "spectrum at " + f + " Hz"));
+  if (typeof periods !== "undefined") { eq(periods.length, 49, "default frequencies"); let top = [0, 0]; for (const x of rwnSpectrum(h, 0.05, periods.map(f => 1 / f), 0)) if (x.psa > top[1]) top = [x.T, x.psa]; near(top[0], 0.625, 1e-9, "the period of the largest"); near(1000 * top[1], 71468.798, 5e-5, "the largest"); }
   const ec = rwnN2(n2.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: T => rwnDesign(T, 0.4, 1.2, 2.5, 2, 0.15, 0.5, 2, 0.2, false) * g, tc: 0.5, iterate: true});
   near(ec.dt * pf1, 0.012963, 3e-4, "dt of EC 8"); near(rwnAt(curve, ec.dt * pf1), 402.8155, 3e-4, "its shear"); near(ec.dy, 0.010458, 2e-4, "dy*"); near(ec.fy / g, 0.6, 1e-3, "Fy*"); near(ec.t, 0.265, 2e-3, "T*");
   const nt = rwnN2(n2.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: T => rwnDesign(T, 0.1972, 1.2, 2.4438, 1, 0.152134, 0.456403, 2.3888, 0.2, true) * g, tc: 0.456403, italian: true, t: t1});
