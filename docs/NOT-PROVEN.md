@@ -848,12 +848,13 @@ Built from ETABS 23.2's, SAP2000 26.3's and SAFE's forms, menus and saved files.
 
 ## The results windows of 2026-12-31 (pushover, spectra of joints, hinges, energy, ratios on the model)
 
-Proven on a test model made for it (RS1P, ETABS 23.2.0): the curve, Gamma, C0, C1, C2, Sa, Te, Ki, Ke, Vy, Dy and the uStrength of ASCE 41-13 NSP, the target points of
-EC 8 2004 and NTC 2008, the soil pressures and the diaphragm forces. Not proven yet:
+Proven on a test model made for it (RS1P, ETABS 23.2.0), against ETABS's own pictures and tables of 2026-12-31, before and past the first yield: the target
+points and every calculated value of ASCE 41-13 NSP, EC 8 2004 and NTC 2008 (within 0.1%), the performance point of FEMA 440 EL past yield (0.02%, its damping
+0.2%), Response Spectrum Curves at 6 dampings (the last digit but one), Combined Story Response, the soil pressures and the diaphragm forces. Not proven yet:
 
 | What | Why |
 | --- | --- |
-| A target point past the first yield | ETABS's pictures so far have it in the elastic part. The bilinear line there follows the codes' own text |
-| The target of ASCE 41-13 NSP and the point of FEMA 440 EL while the frame is elastic | ETABS's are 1% and up to 7% away: on a straight curve its bilinear line depends on the last digits of its own numbers |
-| Peak values of Response Spectrum Curves, energy of a history | The test model's histories had no load; the next run (RS1N) has |
+| The point of FEMA 440 EL while the frame is elastic | ETABS's is up to 7% away: on a straight curve its bilinear line depends on the last digits of its own numbers |
+| A target of EC 8 2004 past the end of the pushover curve | ETABS goes on along a flat line and gives 8 m on a frame pushed 0.29 m; ours says the target is not reached |
+| FEMA 440 DM | ETABS 23.2's plot type list does not have it, so only SAP2000's window offers it; no picture of it yet |
 | SAP2000's and SAFE's windows | SAP2000's own pushover tables are shown as they are; its test model (RS2C) is still to run |
