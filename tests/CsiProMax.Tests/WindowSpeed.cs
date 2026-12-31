@@ -124,9 +124,20 @@ static class WindowSpeed
       act("selNone"); await painted();
       const f = frames[100], was = f.section, name = f.name, other = P.model.frame_sections.find(s => s !== was);
       const now = () => frames.find(x => x.name === name).section;
-      await time("Edit", async () => { await hmRun("set_section", {frames: [name], section: other}); while (now() !== other) await wait(5); });
-      await time("Undo", async () => { await hmRun("undo"); while (now() !== was) await wait(5); });
-      await time("Redo", async () => { await hmRun("redo"); while (now() !== other) await wait(5); });
+      // Until the picture shows the change; what the page asks for after it is let end before the next one. "handed over" is when the page
+      // had given its picture to the graphics card: the rest is the drawing itself, long where there is no card.
+      let shows = null, given = 0; const real = render; render = function () { const r = real.apply(this, arguments); if (shows && shows()) { shows = null; given = performance.now(); } return r; };
+      const step = async (label, run, seen) => {
+        let going; const from = performance.now(); shows = seen;
+        await time(label, async () => { going = run(); while (shows) await wait(2); }, () => "handed over at " + Math.round(given - from) + " ms");
+        await going; await wait(700);
+      };
+      await step("Edit", () => hmRun("set_section", {frames: [name], section: other}), () => now() === other);
+      await step("Undo", () => hmRun("undo"), () => now() === was);
+      await step("Redo", () => hmRun("redo"), () => now() === other);
+      const x0 = f.a[0], at = () => (frames.find(x => x.name === name) || {a: [x0]}).a[0], count = frames.length;
+      await step("Delete a frame", () => hmRun("delete_objects", {frames: [name]}), () => frames.length < count);
+      await step("Undo the delete", () => hmRun("undo"), () => frames.length === count);
       await hmRun("undo"); await wait(1200);
       const all = [], walk = (list, at) => { for (const it of list || []) { if (!Array.isArray(it)) continue; if (Array.isArray(it[1])) walk(it[1], at + "/" + it[0]); else if (typeof it[1] === "string" && !it[3]) all.push([at + "/" + it[0], it[1]]); } };
       const m = menus(); for (const k of Object.keys(m)) if (Array.isArray(m[k])) walk(m[k], k);
