@@ -319,33 +319,37 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
     }
 
     /// <summary>
-    /// Whether ETABS takes an element for a wall, and ties it, by how far its normal is from upright (1 for a level slab). A slab that slopes 30.3 degrees
-    /// is one and a slab of 16.3 degrees is not, whichever property each has (ETABS 23.2's own 22 ramps, 2026-12-31); null in between, where the change is not known yet.
+    /// Whether ETABS takes an element for a wall, and ties it, by how far its normal is from upright (1 for a level slab). The limit is 20 degrees: a slab that slopes 20.1
+    /// is one and a slab of 19.9 is not, whichever property each has (ETABS 23.2's own 56 ramps and walls, 2026-12-31); null between those two.
     /// </summary>
-    public static bool? Tied(double upright) => upright <= 0.8638 ? true : upright >= 0.9599 ? false : null;
+    public static bool? Tied(double upright) => upright <= 0.9391 ? true : upright >= 0.9402 ? false : null;
 
     /// <summary>
     /// The tie ETABS adds to a wall element at a corner a frame ends at (one of the ties it makes itself along the edges of
     /// meshes that do not meet counts too): the corner's rotation about the wall's normal
-    /// held to the turn of the element's side nearest the level, as a beam along that side half the element deep. The depth is half the sum of the
+    /// held to the turn of one of the element's sides, as a beam along that side half the element deep. The sides taken are the first and the third while
+    /// the first climbs less than 30 degrees, and the second and the fourth from there: a ramp of 20.1 to 29.95 degrees drawn up from its foot is tied
+    /// along its slope, one of 30.05 along its level sides, and only the first side counts (one 29.0 on one edge and 30.3 on the other goes by
+    /// the edge drawn first). The depth is half the sum of the
     /// two sides that meet it; on the side from the last corner back to the first, ETABS takes that side itself in place of the one at its far end.
-    /// So a ramp drawn up from its foot has a weaker tie there than one drawn along it (its own ramps, each to the last digit, 2026-12-31).
+    /// So a ramp drawn up from its foot has a weaker tie there than one drawn along it (its own 56 ramps and walls, each to the last digit, 2026-12-31).
     /// </summary>
     private void Ties(SolvedMembers.Shell el, double[][] u, ReadOnlySpan<double> r, ReadOnlySpan<double> xy, double et, Span<double> rows)
     {
-        Span<double> length = stackalloc double[4], climb = stackalloc double[4]; // of the side from each corner to the next
+        Span<double> length = stackalloc double[4]; // of the side from each corner to the next
         for (var k = 0; k < 4; k++)
         {
             double dx = xy[2 * ((k + 1) % 4)] - xy[2 * k], dy = xy[2 * ((k + 1) % 4) + 1] - xy[2 * k + 1];
             length[k] = Math.Sqrt(dx * dx + dy * dy);
-            climb[k] = Math.Abs(r[2] * dx + r[5] * dy) / length[k];
         }
+        var rise = Math.Abs(r[2] * (xy[2] - xy[0]) + r[5] * (xy[3] - xy[1])) / length[0];
+        var first = AlongFirst(rise);
         Span<double> pn = stackalloc double[3];
         for (var c = 0; c < 4; c++)
         {
             if (!members.Framed[el.Joints[c]]) continue;
             int next = (c + 1) % 4, prev = (c + 3) % 4;
-            var back = climb[prev] < climb[c];
+            var back = (c % 2 == 0) != first;
             int p = back ? prev : next, side = back ? prev : c;
             double s = length[side], k = et * TieOver(length, c, back);
             double ex = xy[2 * p] - xy[2 * c], ey = xy[2 * p + 1] - xy[2 * c + 1], turn = 0;
@@ -359,6 +363,9 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             for (var a = 0; a < 3; a++) { rows[6 * c + 3 + a] += r[6 + a] * turn; rows[6 * c + a] += pn[a] * turn; rows[6 * p + a] -= pn[a] * turn; }
         }
     }
+
+    /// <summary>Whether the ties run along the element's first and third sides, from what its first climbs over its length (30 degrees, see <see cref="Ties"/>).</summary>
+    public static bool AlongFirst(double climb) => climb < 0.5;
 
     /// <summary>A tie's stiffness over E t, from the lengths of the element's sides (each from its corner to the next): <paramref name="back"/>, along the side that ends at the corner, not the one that begins there.</summary>
     public static double TieOver(ReadOnlySpan<double> length, int corner, bool back)

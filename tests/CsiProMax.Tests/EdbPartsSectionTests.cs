@@ -148,7 +148,7 @@ static class EdbPartsSectionTests
             void Same(string file, string suffix)
             {
                 var after = ProgramModel.Open(ProgramFile.Read(file)).Section(2).Field("FrameSections")!.Items!;
-                // The torsion constant is within 1%, the shear areas of two pieces within 0.02%, a double channel's warping constant within 0.05% and the shear centre of a double angle within 0.0002 mm.
+                // The torsion constant is within 1%, the shear areas of two pieces within 0.02%, a double channel's warping constant within 0.05%.
                 var off = own.SelectMany(o => at.Select((f, i) => (o.Name, f, Ours: after.First(x => x.Field("Name")!.Text == o.Name + suffix).Items![f].Double, Own: o.Values[i])))
                     .Where(x => Math.Abs(x.Ours - x.Own) > x.f switch { 35 => 0.01, 39 or 40 => 2e-4, 68 => 1e-3, _ => 1e-6 } * Math.Max(1, Math.Abs(x.Own))).Select(x => $"{x.Name} /{x.f}: {x.Ours:G10}, ETABS's {x.Own:G10}").ToList();
                 Check(off.Count == 0, "not ETABS's:\n" + string.Join("\n", off));

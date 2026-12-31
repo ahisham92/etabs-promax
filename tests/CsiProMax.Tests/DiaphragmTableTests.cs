@@ -95,14 +95,14 @@ static class DiaphragmTableTests
             lines = DiaphragmTable.Make(link, content, results, Combos.Of([]));
             Check(lines.Count == 2 && lines.All(l => l.Contains("joint 99")) && content["manifest"]!["left_out_for_time"]!.AsArray().Count == 2 && content["tables"]!.AsObject().Count == 0, string.Join(" / ", lines));
 
-            // a floor at a slope where it is not known whether ETABS takes it for a wall: its rows are asked for outright, before any comparison (2026-12-31)
+            // a floor between 19.9 and 20.1 degrees, where it is not known whether ETABS takes it for a wall: its rows are asked for outright, before any comparison (2026-12-31)
             var solved = SolvedResults.Of(results)!;
             var m = (CsiProMax.ProgramFiles.SolvedMembers)typeof(SolvedResults).GetField("_m", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(solved)!;
             Check(DiaphragmTable.Floors(new Given(plain, tables, []), Cut(), solved) is { Sloping: null } level && level.Joints.Count > 0, "a level floor and upright walls are no slope");
             var corner = m.Shells.First(e => e.Joints.Length > 2 && e.Joints.All(j => Math.Abs(m.Xyz[3 * j + 2] - m.Xyz[3 * e.Joints[0] + 2]) < 1e-9)).Joints[0];
             var z = m.Xyz[3 * corner + 2];
             {
-                for (var up = 0.0; DiaphragmTable.Floors(new Given(plain, tables, []), Cut(), solved).Sloping is null && up < 3; up += 0.05) m.Xyz[3 * corner + 2] = z + up * Math.Abs(z);
+                for (var up = 0.0; DiaphragmTable.Floors(new Given(plain, tables, []), Cut(), solved).Sloping is null && up < 3; up += 0.0004) m.Xyz[3 * corner + 2] = z + up * Math.Abs(z);
                 link = new Given(plain, tables, []);
                 content = Cut();
                 lines = DiaphragmTable.Make(link, content, results, Combos.Of([]));
@@ -112,7 +112,7 @@ static class DiaphragmTableTests
             m.Xyz[3 * corner + 2] = z;
         }));
 
-        yield return ("a ramp's ties are ETABS's own at its foot and its head, and the slopes it takes for a wall (its 22 ramps, 2026-12-31)", () =>
+        yield return ("a ramp's ties are ETABS's own at its foot and its head, and the slopes it takes for a wall (its 56 ramps and walls, 2026-12-31)", () =>
         {
             // a ramp 4 m wide drawn up from its foot, one 2 m wide, and one 4 m wide at its foot and 6 m at its head: ETABS's own stiffness over E t at the corners, from its joint forces
             foreach (var (sides, own) in new (double[], double[])[] {
@@ -125,7 +125,12 @@ static class DiaphragmTableTests
                     Check(Math.Abs(got / own[c] - 1) < 1e-6, $"sides {string.Join(" ", sides)}, corner {c}: {got}, ETABS {own[c]}");
                 }
             static bool? Wall(double rise, double run) => CsiProMax.ProgramFiles.SolvedShells.Tied(run / Math.Sqrt(rise * rise + run * run));
-            Check(Wall(3.5, 6) == true && Wall(3.5, 1.5) == true && Wall(3.5, 0) == true && Wall(3.5, 12) == false && Wall(1.5, 6) == false && Wall(0, 6) == false && Wall(3.5, 8) is null, "the slopes known");
+            Check(Wall(3.5, 6) == true && Wall(3.5, 1.5) == true && Wall(3.5, 0) == true && Wall(3.5, 12) == false && Wall(1.5, 6) == false && Wall(0, 6) == false && Wall(3.5, 8) == true, "the slopes known");
+            // ETABS's own ramps at 19.9 and 20.1 degrees, and which sides its ties run along at 29.95 and 30.05: the slope itself, then the level sides
+            Check(CsiProMax.ProgramFiles.SolvedShells.Tied(0.9403) == false && CsiProMax.ProgramFiles.SolvedShells.Tied(0.9391) == true, "20 degrees");
+            Check(CsiProMax.ProgramFiles.SolvedShells.AlongFirst(3500 / 7010.5995) && !CsiProMax.ProgramFiles.SolvedShells.AlongFirst(3500 / 6989.4382) && !CsiProMax.ProgramFiles.SolvedShells.AlongFirst(1) && CsiProMax.ProgramFiles.SolvedShells.AlongFirst(0), "30 degrees");
+            // tapered, 20.1 to 30 degrees, drawn up from its foot: along the slope
+            Check(Math.Abs(CsiProMax.ProgramFiles.SolvedShells.TieOver([7228.4161, 6000, 6946.2220, 4000], 0, false) / 540401.9 - 1) < 1e-6 && Math.Abs(CsiProMax.ProgramFiles.SolvedShells.TieOver([7228.4161, 6000, 6946.2220, 4000], 3, true) / 562356.1 - 1) < 1e-6, "along the slope");
         });
 
         yield return ("Diaphragm Forces: a value is written as ETABS writes it, in kN and in N", () =>

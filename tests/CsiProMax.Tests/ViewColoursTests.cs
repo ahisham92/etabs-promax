@@ -178,8 +178,17 @@ static class ViewColoursTests
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
             string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
-            var js = "let program = 'sap2000';\n" + Taken("const beamDrop =", "function earclip(") + "const beam = {kind: 'beam'}, sh = {d: 4}; console.log(['i', 'c', 't', 'l', 'rect', 'round'].map(kind => JSON.stringify(platesOf({kind, d: 4, b: 2}))).concat(beamDrop(beam, sh), (program = 'etabs', beamDrop(beam, sh))).join(';'));";
+            var js = "let program = 'sap2000', sizes = {}, frames = []; const mul = (a, k) => a.map(x => x * k);\n" + Taken("const shapeCache =", "function memberAxes(") + "const beam = {kind: 'beam'}, sh = {d: 4}; console.log(['i', 'c', 't', 'l', 'rect', 'round'].map(kind => JSON.stringify(platesOf({kind, d: 4, b: 2}))).concat(beamDrop(beam, sh), (program = 'etabs', beamDrop(beam, sh))).join(';'));";
             if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "[[[2,-1],[2,1]],[[-2,-1],[-2,1]],[[2,0],[-2,0]]];[[[2,-1],[2,1]],[[-2,-1],[-2,1]],[[2,-1],[-2,-1]]];[[[2,-1],[2,1]],[[2,0],[-2,0]]];[[[-2,-1],[-2,1]],[[2,-1],[-2,-1]]];null;null;0;2", "the plates: " + said);
+            // Its pipe has twelve sides and it and the tube are hollow; two angles or channels stand on either side of their gap (a model of the six shapes, SAP2000 26.3, 2026-12-31).
+            var shapes = "let program = 'sap2000', sizes = {P: ['Steel Pipe', 4, 0, 0, 0.5], T: ['Steel Tube', 4, 2, 0.2, 0.1], A: ['Steel Double Angle', 4, 6, 0.5, 0.5, 1], C: ['Steel Double Channel', 4, 6, 0.5, 0.5, 1], R: ['Concrete Rectangular', 4, 2]}, frames = []; const mul = (a, k) => a.map(x => x * k);\n"
+                + Taken("const shapeCache =", "function memberAxes(") + """
+                const area = t => Math.abs((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0])) / 2;
+                const all = () => Object.keys(sizes).map(n => { const s = shapeOf(n), p = platesOf(s); return [n, s.kind, s.pts.length, s.next.filter((x, i) => x !== i + 1).length, s.tris.reduce((a, t) => a + area(t.map(k => s.pts[k])), 0).toFixed(3), s.long.length, p ? p.length : 0].join(' '); }).join(';');
+                const sap = all(); console.log(sap); shapeCache.clear(); program = 'etabs'; console.log(all()); console.log(JSON.stringify(platesOf(shapeOf('A'))));
+                """;
+            if (SpectrumFormCurveTests.Node(shapes) is { } drawn) Check(drawn.Replace("\r", "").Trim() == "P pipe 24 2 5.250 0 12;T tube 8 2 1.520 8 4;A 2l 12 2 6.000 12 4;C 2c 16 2 8.000 16 6;R rect 4 1 8.000 4 0\n"
+                + "P round 20 1 12.361 0 0;T rect 4 1 8.000 4 0;A 2l 12 2 6.000 12 4;C 2c 16 2 8.000 16 6;R rect 4 1 8.000 4 0\n[[[2,0.5],[2,3]],[[2,0.5],[-2,0.5]],[[2,-0.5],[2,-3]],[[2,-0.5],[-2,-0.5]]]", "the shapes: " + drawn);
             foreach (var part in new[] { "program === \"sap2000\" && !opt.fThick && platesOf(sh)", "opt.fThick, opt.extrudeA", "if (sap) for (const g of grids.X) for (const h of grids.Y) rise(g.at, h.at)", "(sap || program === \"etabs\") && zt - z" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
     }

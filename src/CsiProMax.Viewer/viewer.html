@@ -3791,29 +3791,48 @@ function shapeOf(sec) {
   if (shapeCache.has(sec)) return shapeCache.get(sec);
   const s = sizes[sec]; let out = null;
   if (s && s[1] > 0) {
-    const name = String(s[0] || "").toLowerCase(), d = s[1], b = s[2] > 0 ? s[2] : s[1], tf = s[3] > 0 ? s[3] : Math.max(d * 0.055, b * 0.07), tw = s[4] > 0 ? s[4] : Math.max(b * 0.045, d * 0.03), h = d / 2, w = b / 2;
-    let pts, smooth = false, kind = "rect";
-    if (/circ|pipe|round/.test(name)) { pts = []; for (let i = 0; i < 20; i++) { const t = i * Math.PI * 2 / 20; pts.push([Math.cos(t) * h, Math.sin(t) * h]); } smooth = true; kind = "round"; }
+    const name = String(s[0] || "").toLowerCase(), d = s[1], b = s[2] > 0 ? s[2] : s[1], tf = s[3] > 0 ? s[3] : Math.max(d * 0.055, b * 0.07), tw = s[4] > 0 ? s[4] : Math.max(b * 0.045, d * 0.03), h = d / 2, w = b / 2, g = Math.max(0, s[5] || 0) / 2;
+    let pts, smooth = false, kind = "rect", loops = null, tris = null; // loops: more than one outline, each with its points in turn; tris then covers them all
+    // SAP2000 draws a pipe with twelve sides and it and a tube hollow, open at their ends (pictured 2026-12-31).
+    const hollow = program === "sap2000" && s[4] > 0 && frames.length <= 9000 && (/pipe/.test(name) ? s[4] < h && "o" : /tube|\bbox\b/.test(name) && !/fill/.test(name) && tf < h && tw < w && "b");
+    if (hollow) {
+      const out = hollow === "o" ? [...Array(12).keys()].map(i => { const t = i * Math.PI / 6; return [Math.cos(t) * h, Math.sin(t) * h]; }) : [[h, w], [h, -w], [-h, -w], [-h, w]];
+      const inn = hollow === "o" ? out.map(q => mul(q, 1 - tw / h)) : [[h - tf, w - tw], [h - tf, -w + tw], [-h + tf, -w + tw], [-h + tf, w - tw]], n = out.length;
+      loops = [out, inn.slice().reverse()]; tris = []; kind = hollow === "o" ? "pipe" : "tube";
+      for (let i = 0; i < n; i++) { const j = (i + 1) % n, a = 2 * n - 1 - i, c = 2 * n - 1 - j; tris.push([i, j, c], [i, c, a]); }
+    }
+    // Two angles or channels back to back with a gap between them, the angles' flat legs on top (SAP2000 26.3, pictured 2026-12-31; ETABS's own outline).
+    else if (/double (angle|channel)/.test(name) && w - g > tw) {
+      kind = /angle/.test(name) ? "2l" : "2c";
+      const one = kind === "2l" ? [[-h, g], [-h, g + tw], [h - tf, g + tw], [h - tf, w], [h, w], [h, g]] : [[-h, g], [-h, w], [-h + tf, w], [-h + tf, g + tw], [h - tf, g + tw], [h - tf, w], [h, w], [h, g]];
+      loops = [one, one.map(q => [q[0], -q[1]]).reverse()];
+    }
+    else if (/circ|pipe|round/.test(name)) { pts = []; for (let i = 0; i < 20; i++) { const t = i * Math.PI * 2 / 20; pts.push([Math.cos(t) * h, Math.sin(t) * h]); } smooth = true; kind = "round"; }
     else if (/channel|^c\b|^mc|^c\d/.test(name)) { pts = [[-h, -w], [-h, w], [-h + tf, w], [-h + tf, -w + tw], [h - tf, -w + tw], [h - tf, w], [h, w], [h, -w]]; kind = "c"; }
     // Whole words: "tee" is in "Steel I/Wide Flange" and "angle" in "Rectangle" (every steel I section was drawn as a tee).
     else if (/\btee\b|^wt|^t\b/.test(name)) { pts = [[h, -w], [h, w], [h - tf, w], [h - tf, tw / 2], [-h, tw / 2], [-h, -tw / 2], [h - tf, -tw / 2], [h - tf, -w]]; kind = "t"; }
     else if (/\bangle\b|\bl\b|^l\d/.test(name)) { const t = Math.max(tf, tw); pts = [[-h, -w], [h, -w], [h, -w + t], [-h + t, -w + t], [-h + t, w], [-h, w]]; kind = "l"; }
     else if (/\bi\b|wide flange|i\/|^w\d|^w\b|^hp|^s\d|^ipe|^he[abm]|^ub|^uc|i-shape|ishape|i section|^i\d/.test(name)) { pts = [[-h, -w], [-h, w], [-h + tf, w], [-h + tf, tw / 2], [h - tf, tw / 2], [h - tf, w], [h, w], [h, -w], [h - tf, -w], [h - tf, -tw / 2], [-h + tf, -tw / 2], [-h + tf, -w]]; kind = "i"; }
     else pts = [[h, w], [h, -w], [-h, -w], [-h, w]];
-    if (frames.length > 9000 && kind !== "rect") { pts = [[h, w], [h, -w], [-h, -w], [-h, w]]; smooth = false; }
-    out = {pts, smooth, d, b, kind, tris: earclip(pts)};
+    if (frames.length > 9000 && kind !== "rect") { kind = "rect"; pts = [[h, w], [h, -w], [-h, -w], [-h, w]]; smooth = false; loops = tris = null; }
+    if (loops) { pts = loops.flat(); if (!tris) { let from = 0; tris = loops.flatMap(q => { const t = earclip(q).map(x => x.map(k => k + from)); from += q.length; return t; }); } }
+    const next = pts.map((_, i) => i + 1); let first = 0; for (const q of loops || [pts]) { next[first + q.length - 1] = first; first += q.length; }
+    out = {pts, next, loops, smooth, d, b, kind, g, tris: tris || earclip(pts)};
     let iu = 0, ju = 0; // the outline's four outermost corners carry the long edges
-    out.long = smooth ? [] : [...new Set([[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([su, sv]) => { let best = 0, bv = -1e30; pts.forEach((q, i) => { const v = q[0] * su + q[1] * sv; if (v > bv + 1e-9) { bv = v; best = i; } }); return best; }))];
+    // Its long edges: every corner of a tube or of a pair, none of a pipe.
+    out.long = smooth || kind === "pipe" ? [] : loops ? pts.map((_, i) => i) : [...new Set([[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([su, sv]) => { let best = 0, bv = -1e30; pts.forEach((q, i) => { const v = q[0] * su + q[1] * sv; if (v > bv + 1e-9) { bv = v; best = i; } }); return best; }))];
   }
   shapeCache.set(sec, out); return out;
 }
 // How far a beam's middle is under its line: ETABS and SAFE hang it there, SAP2000 has the line through its middle (pictured 2026-12-31).
 const beamDrop = (f, sh) => f.kind === "beam" && program !== "sap2000" ? sh.d / 2 : 0;
-// The plates an open section is drawn as when its thickness is not (SAP2000 26.3, pictured on an I section 2026-12-31): the
-// flanges at the section's outer faces, the web at its middle, a channel's and an angle's at their back. The others stay solid.
+// The plates a section is drawn as when its thickness is not (SAP2000 26.3, pictured 2026-12-31): the flanges at the section's outer faces, the
+// web at its middle, a channel's and an angle's at their back; a pair of them so on either side of its gap; a tube's four walls and a pipe's
+// twelve sides. The others stay solid.
 function platesOf(sh) {
   const h = sh.d / 2, w = sh.b / 2, top = [[h, -w], [h, w]], bottom = [[-h, -w], [-h, w]];
-  return {i: [top, bottom, [[h, 0], [-h, 0]]], c: [top, bottom, [[h, -w], [-h, -w]]], t: [top, [[h, 0], [-h, 0]]], l: [bottom, [[h, -w], [-h, -w]]]}[sh.kind] || null;
+  return {i: [top, bottom, [[h, 0], [-h, 0]]], c: [top, bottom, [[h, -w], [-h, -w]]], t: [top, [[h, 0], [-h, 0]]], l: [bottom, [[h, -w], [-h, -w]]], tube: [top, bottom, [[h, -w], [-h, -w]], [[h, w], [-h, w]]], pipe: sh.kind === "pipe" && sh.pts.slice(0, 12).map((q, i) => [q, sh.pts[(i + 1) % 12]]),
+    "2l": [1, -1].flatMap(k => [[[h, k * sh.g], [h, k * w]], [[h, k * sh.g], [-h, k * sh.g]]]), "2c": [1, -1].flatMap(k => [[[h, k * sh.g], [h, k * w]], [[-h, k * sh.g], [-h, k * w]], [[h, k * sh.g], [-h, k * sh.g]]])}[sh.kind] || null;
 }
 function earclip(pts) {
   // Triangles of a simple polygon in the plane, as index triples.
@@ -3896,14 +3915,14 @@ function buildGeometry() {
       for (const [p0, p1] of plates) {
         const q = [at(0, p0), at(0, p1), at(1, p1), at(1, p0)], fn = unitv(add(mul(ax.e2, p1[1] - p0[1]), mul(ax.e3, p0[0] - p1[0]))), pi = [piA, piA, piB, piB], end = [f.ia, f.ia, f.ib, f.ib];
         for (const k of [0, 1, 2, 0, 2, 3]) tri(solidF, q[k], fn, f.id, pi[k], W);
-        for (let k = 0; k < 4; k++) { const n = (k + 1) % 4; edge(q[k], end[k], q[n], end[n], f.id); }
+        for (let k = 0; k < 4; k += sh.kind === "pipe" ? 2 : 1) { const n = (k + 1) % 4; edge(q[k], end[k], q[n], end[n], f.id); }
       }
       continue;
     }
     const A = sh.pts.map(o => at(0, o)), B = sh.pts.map(o => at(1, o));
     const nrm = (o, k) => sh.smooth ? unitv(add(mul(ax.e2, o[0]), mul(ax.e3, o[1]))) : k;
     for (let i = 0; i < m; i++) {
-      const j = (i + 1) % m, du = sh.pts[j][0] - sh.pts[i][0], dv = sh.pts[j][1] - sh.pts[i][1];
+      const j = sh.next[i], du = sh.pts[j][0] - sh.pts[i][0], dv = sh.pts[j][1] - sh.pts[i][1];
       const fn = unitv(add(mul(ax.e2, dv), mul(ax.e3, -du))), ni = nrm(sh.pts[i], fn), nj = nrm(sh.pts[j], fn);
       tri(solidF, A[i], ni, f.id, piA, W); tri(solidF, A[j], nj, f.id, piA, W); tri(solidF, B[j], nj, f.id, piB, W);
       tri(solidF, A[i], ni, f.id, piA, W); tri(solidF, B[j], nj, f.id, piB, W); tri(solidF, B[i], ni, f.id, piB, W);
@@ -18536,10 +18555,10 @@ function rayScene(p, asView) {
   const thin = size * 0.0015;
   for (const f of frames.flatMap(edxPieces)) {
     if (!vis[f.id]) continue;
-    const mat = (sectionMat.get(f.section) || "") + " " + f.section, sh = shapeOf(f.section), m = /steel|^s\d|a992|a36|a500|fy/i.test(mat) || sh && /^(i|c|t|l)$/.test(sh.kind) ? 1 : /conc|^c\d|fc|\d000psi/i.test(mat) || sh ? 2 : 3;
+    const mat = (sectionMat.get(f.section) || "") + " " + f.section, sh = shapeOf(f.section), m = /steel|^s\d|a992|a36|a500|fy/i.test(mat) || sh && /^(i|c|t|l|2l|2c|tube|pipe)$/.test(sh.kind) ? 1 : /conc|^c\d|fc|\d000psi/i.test(mat) || sh ? 2 : 3;
     const pts = sh ? sh.pts : [[thin, thin], [thin, -thin], [-thin, -thin], [-thin, thin]], ax = memberAxes(f), drop = sh && f.kind === "beam" ? sh.d / 2 : 0, col = colour(f.id);
     const at = (q, o) => add(q, add(mul(ax.e2, o[0] - drop), mul(ax.e3, o[1]))), A = pts.map(o => at(f.a, o)), B = pts.map(o => at(f.b, o));
-    for (let i = 0; i < pts.length; i++) { const j = (i + 1) % pts.length; tri(A[i], A[j], B[j], m, -1, col); tri(A[i], B[j], B[i], m, -1, col); }
+    for (let i = 0; i < pts.length; i++) { const j = sh ? sh.next[i] : (i + 1) % pts.length; tri(A[i], A[j], B[j], m, -1, col); tri(A[i], B[j], B[i], m, -1, col); }
     for (const t of sh ? sh.tris : [[0, 1, 2], [0, 2, 3]]) { tri(A[t[0]], A[t[1]], A[t[2]], m, -1, col); tri(B[t[0]], B[t[1]], B[t[2]], m, -1, col); }
   }
   const cuts = areas.filter(a => a.kind === "opening").map(a => ({pts: a.draw || a.pts, lo: [0, 1, 2].map(k => Math.min(...a.pts.map(q => q[k]))), hi: [0, 1, 2].map(k => Math.max(...a.pts.map(q => q[k])))}));
@@ -48770,7 +48789,7 @@ function etxDxfText(st) {
     const sh = shapeOf(f.section);
     if (s.outline && sh) {
       const pts = sh.pts.map(p => [at[0] + p[0], at[1] + p[1]]);
-      pts.forEach((p, i) => prims.push({t: "line", l: memberLayer(f), a: p, b: pts[(i + 1) % pts.length]}));
+      pts.forEach((p, i) => prims.push({t: "line", l: memberLayer(f), a: p, b: pts[sh.next[i]]}));
     }
     if (s.centerline || !s.outline || !sh) prims.push({t: "point", l: s.outline && sh ? layer("Center Lines") : memberLayer(f), at});
     if (s.captions) prims.push({t: "text", l: layer("Captions"), at, s: f.name, rot: 0, dy: 1});
@@ -48849,7 +48868,7 @@ function etxDxfText(st) {
       const used = [...new Set(frames.filter(f => floors.has(f.story) && kindOn(f) && f.section).map(f => f.section))].sort();
       for (const sec of used) {
         const sh = shapeOf(sec); if (!sh) continue;
-        const prims = sh.pts.map((p, i) => { const q2 = sh.pts[(i + 1) % sh.pts.length]; return {t: "line", l: layer("Sections"), a: [p[1], p[0]], b: [q2[1], q2[0]]}; });
+        const prims = sh.pts.map((p, i) => { const q2 = sh.pts[sh.next[i]]; return {t: "line", l: layer("Sections"), a: [p[1], p[0]], b: [q2[1], q2[0]]}; });
         prims.push({t: "text", l: layer("Captions"), at: [0, -sh.d / 2], s: sec, rot: 0, dy: -2});
         sheets.push({title: sec, prims, small: true});
       }
@@ -48975,7 +48994,7 @@ function etxScaleSolids(solids, f) {
   if (f === 1) return solids;
   const P3 = p => p.map(v => v * f);
   return solids.map(o => ({...o, line: o.line && o.line.map(P3), outline: o.outline && o.outline.map(P3), thick: o.thick != null ? o.thick * f : o.thick,
-    tris: (o.tris || []).map(t => t.map(P3)), profile: o.profile && {...o.profile, pts: o.profile.pts.map(p => [p[0] * f, p[1] * f]), drop: o.profile.drop * f}}));
+    tris: (o.tris || []).map(t => t.map(P3)), profile: o.profile && {...o.profile, pts: o.profile.pts.map(p => [p[0] * f, p[1] * f]), loops: o.profile.loops && o.profile.loops.map(l => l.map(p => [p[0] * f, p[1] * f])), drop: o.profile.drop * f}}));
 }
 
 // ---- File > Export > CIS/2 STEP File: Create CIS/2 STEP File (pictures A0-AC) ----
@@ -50230,9 +50249,9 @@ function etfSolids() {
     const ax = memberAxes(f), drop = beamDrop(f, sh);
     const at = (end, p) => { const q0 = end ? f.b : f.a; return [0, 1, 2].map(k => q0[k] + ax.e2[k] * (p[0] - drop) + ax.e3[k] * p[1]); };
     const A = sh.pts.map(p => at(0, p)), B = sh.pts.map(p => at(1, p)), m = A.length;
-    for (let i = 0; i < m; i++) { const j = (i + 1) % m; o.tris.push([A[i], A[j], B[j]], [A[i], B[j], B[i]]); }
+    for (let i = 0; i < m; i++) { const j = sh.next[i]; o.tris.push([A[i], A[j], B[j]], [A[i], B[j], B[i]]); }
     for (const t of sh.tris) { o.tris.push([A[t[0]], A[t[2]], A[t[1]]]); o.tris.push([B[t[0]], B[t[1]], B[t[2]]]); }
-    o.profile = {pts: sh.pts, drop, axes: ax};
+    o.profile = {pts: sh.pts, loops: sh.loops, hole: sh.kind === "tube" || sh.kind === "pipe", drop, axes: ax};
   }
   for (const a of areas) {
     if (a.kind === "opening" || a.kind === "solid" || (a.pts || []).length < 3) continue;
@@ -50383,8 +50402,10 @@ function etfIfc(solids, name, path, o) {
       const [A, B] = o.line, ax = o.profile.axes, length = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]);
       if (!(length > 0)) continue;
       place = add1(`IFCAXIS2PLACEMENT3D(${pt(A)},${dir(unitv(sub(B, A)))},${dir(ax.e2)})`);
-      const poly = o.profile.pts.map(p => pt2(p[0] - o.profile.drop, p[1]));
-      profile = add1(`IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,${S(o.section)},${add1(`IFCPOLYLINE((${[...poly, poly[0]].join(",")}))`)})`);
+      // One outline; or a hollow section's two, the second a void in the first; or a pair of angles or channels, each by itself.
+      const rings = (o.profile.loops || [o.profile.pts]).map(l => { const poly = l.map(p => pt2(p[0] - o.profile.drop, p[1])); return add1(`IFCPOLYLINE((${[...poly, poly[0]].join(",")}))`); });
+      const closed = ring => add1(`IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,${S(o.section)},${ring})`);
+      profile = rings.length === 1 ? closed(rings[0]) : o.profile.hole ? add1(`IFCARBITRARYPROFILEDEFWITHVOIDS(.AREA.,${S(o.section)},${rings[0]},(${rings[1]}))`) : add1(`IFCCOMPOSITEPROFILEDEF(.AREA.,${S(o.section)},(${rings.map(closed).join(",")}),$)`);
       depth = length;
     } else {
       const pts = o.outline, n = o.normal, t = o.thick || 0;
