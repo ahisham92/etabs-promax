@@ -9179,11 +9179,12 @@ async function etgWallOverwrites(pier, d) {
     if (aci) v.SDGrade = Object.keys(aciGrades).find(k => aciGrades[k] === said || k === said);
     const parts = picked.filter(x => x[K] === o[K] && x.story === o.story);
     if (pier) { v.PierSecType = "Uniform Reinforcing Section"; const mm = {mm: 1, cm: 10, m: 1000}[hmU().l];
-      // Spacing and cover: 250 mm and 31.3 mm (1.25 in at 25 mm), 12 in and 1.5 in in a US model. The bars pictured are 10 in a wall of 250 mm, 12 in one of
-      // 400, 10 in one of 600 and #3 in one of 8 in (L6-pier, L6b, L6d, L11p, 2026-12-31): no rule fits them all, so another wall's stays "Program Determined".
+      // Spacing and cover: 250 mm and 31.3 mm (1.25 in at 25 mm), 12 in and 1.5 in in a US model. The bar is 10
+      // whatever the wall's thickness (200 to 800 mm, each file opened afresh, L13, 2026-12-31) and #3 in a US model (L11p). ETABS shows another one (8 or
+      // 12) only after a wall's thickness was changed in the same sitting; the file opened again gives 10.
       const inch = {in: 1, ft: 12}[hmU().l];
       if (aci && (mm || inch)) { v.EdgeBarSpc = mm ? 250 / mm : 12 / inch; v.ClearCover = mm ? 31.3 / mm : 1.5 / inch;
-        const bar = (mm ? {250: "10", 400: "12", 600: "10"} : {8: "#3"})[Math.round((at.thickness || 0) * (mm || inch))]; if (bar && bars.includes(bar)) v.EndBar = v.EdgeBar = bar; } return v; }
+        const bar = mm ? "10" : "#3"; if (bars.includes(bar)) v.EndBar = v.EdgeBar = bar; } return v; }
     if (parts.length !== 1) return v;
     const g = o.type === "f" ? {L: len(sub(o.b, o.a)), t: (at.dims || {}).B, d: (at.dims || {}).D} : o.pts.length === 4 ? (() => { const z = o.pts.map(p => p[2]), lo = o.pts.filter(p => p[2] - Math.min(...z) < 1e-6 * (1 + Math.abs(p[2]))); return {L: lo.length === 2 ? len(sub(lo[1], lo[0])) : NaN, t: at.thickness, d: Math.max(...z) - Math.min(...z)}; })() : {};
     if (g.L > 0 && g.t > 0 && g.d > 0) { v.Length = g.L; for (const e of ["Left", "Right"]) Object.assign(v, {["Thk" + e]: g.t, ["Depth" + e]: g.d, ["CovBot" + e]: g.d / 10, ["CovTop" + e]: g.d / 10, ["SlabWidth" + e]: 0, ["SlabDepth" + e]: 0}); }
@@ -9298,8 +9299,8 @@ function etgStripView(fam) {
 }
 // A strip's diagram as ETABS 23.2 draws it (L12b-1 and L12b-2, 2026-12-31). On a plan it lies in the slab: a positive force on the
 // left of the strip's direction, and of the design the top bars there and the bottom bars on the right. In the other views it stands on
-// the strip: a positive force downward (a design's own 3-D picture is not taken: top bars up, bottom bars down). Yellow and red, with a
-// dark red outline. The scale is measured on those pictures: the largest value is 0.05 of the longest strip for a force, 0.065 for a design.
+// the strip: a positive force downward, a design's top bars up and its bottom bars down (L13). Yellow and red, with a dark red
+// outline; a force's line runs along the whole strip, a design's only where bars are wanted. The scale is measured on those pictures: the largest value is 0.05 of the longest strip for a force, 0.065 for a design.
 function etgDrawStrips(p, g, to, T) {
   const S = dview.S || {}, longest = Math.max(...dview.strips.map(s => Math.hypot(...sub(s.at[s.at.length - 1], s.at[0])))), ext = longest * (dview.strips.some(s => s.v) ? 0.05 : 0.065) * (S.sf || 1), yellow = "#ffff00", red = "#ff0000", line = "#a01414";
   for (const s of dview.strips) { if (!s.at.some(q0 => ptShown(p, q0))) continue; const a = s.at[0], z = s.at[s.at.length - 1], L = Math.hypot(z[0] - a[0], z[1] - a[1]) || 1, left = [-(z[1] - a[1]) / L, (z[0] - a[0]) / L, 0], up = [0, 0, 1], flat = p.mode === "plan";
@@ -9313,7 +9314,7 @@ function etgDrawStrips(p, g, to, T) {
           g.beginPath(); g.moveTo(top[i - 1][0], top[i - 1][1]); g.lineTo(top[i][0], top[i][1]); if (!s.v) g.lineTo(base[i][0], base[i][1]); g.stroke(); } }
       // Where bars are wanted: a blue line beside the strip.
       if (S.ext) { g.lineWidth = 1.5; g.strokeStyle = "#0000ff"; for (let i = 1; i < v.length; i++) if (v[i - 1] > 0 || v[i] > 0) { const q0 = off(i - 1, ext * .3), q1 = off(i, ext * .3); if (!q0[3] || !q1[3]) continue; g.beginPath(); g.moveTo(q0[0], q0[1]); g.lineTo(q1[0], q1[1]); g.stroke(); } } }
-    g.lineWidth = 1.5; g.strokeStyle = line; g.beginPath(); base.forEach((q0, i) => i ? g.lineTo(q0[0], q0[1]) : g.moveTo(q0[0], q0[1])); g.stroke(); }
+    g.lineWidth = 1.5; g.strokeStyle = line; g.beginPath(); base.forEach((q0, i) => i && (s.v || [s.t, s.b].some(v => v && (v[i - 1] > 0 || v[i] > 0))) ? g.lineTo(q0[0], q0[1]) : g.moveTo(q0[0], q0[1])); g.stroke(); }
 }
 // The controlling stations of a strip's bars: the largest value of each stretch, one stretch ending where the bars fall under a fifth of its largest.
 function etgPeaks(v) {
