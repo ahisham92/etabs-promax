@@ -10656,7 +10656,7 @@ function safeResetOverwrites(what) {
 async function safeTendonAssign(what) {
   const xd = (await hmRun("extra_definitions", {}, true)).result || {}, list = xd.tendons || [];
   if (!list.length) return hmSay("The model has no tendon. Draw one first (Draw > Draw Tendons).", true);
-  if (what === "profile") return hmExtras("tendons");
+  if (what === "profile") return tvForm(overSel("tendons")[0] || list[0].name); // the form Edit > Add/Edit Tendons > Edit Vertical Profile opens; its list picks another tendon
   const tr = xd.prestress_transfer_patterns || [], fi = xd.prestress_final_patterns || [], S = etDU("stress"), L = etDU("secLen"), DJ = xd.default_jacking || {};
   if (what !== "props" && !(tr.length && fi.length)) return hmSay("Define a Prestress-Transfer and a Prestress-Final load pattern first (Define > Load Patterns).", true);
   const num = (label, id, unit) => `<span>${label}${unit ? ", " + esc(unit) : ""}</span><input id="${id}" type="number" step="any">`;
