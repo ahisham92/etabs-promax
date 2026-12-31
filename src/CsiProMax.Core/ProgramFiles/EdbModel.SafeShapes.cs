@@ -40,6 +40,10 @@ public static partial class EdbModel
         }
 
         /// <summary>What the text of these sections has no words for, in the rows the Engine's forms keep it in: a General section's values, a tee's web at its tip and Ignore Flange.</summary>
+        /// <summary>The names of the file's hinge properties, null with none.</summary>
+        internal List<string>? HingeNames() =>
+            (SafeFile ? [] : s6.Items?.ElementAtOrDefault(11)?.Items ?? []).Where(h => h.Class == "HingeProperty").Select(h => h.Field("Name")?.Text ?? "").Where(n => n.Length > 0).ToList() is { Count: > 0 } names ? names : null;
+
         internal void PutSafeShapes(StructuralModel m)
         {
             foreach (var f in Records(s2, 2))

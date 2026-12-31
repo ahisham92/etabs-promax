@@ -101,13 +101,14 @@ public sealed partial class EdbEdits
     internal static readonly string[] OffsetNames = ["XI", "YI", "ZI", "XJ", "YJ", "ZJ"];
 
     /// <summary>A frame's joint offsets (XI YI ZI XJ YJ ZJ) and whether they are in its own axes; null with none. The record keeps them as
-    /// XI in two halves after a 2, then XJ, YI, YJ, ZI, ZJ and the system, 1 Global and -1 Local (AS1a: 11 12 13 21 22 23 on B24).</summary>
+    /// XI in two halves after a 2, then XJ, YI, YJ, ZI, ZJ and the system, 1 Global, 0 Global too (AS1a's B24, whose line in ETABS's
+    /// .e2k has no OFFSETSYS; read as Local until 2026-12-31) and -1 Local (AS1a: 11 12 13 21 22 23 on B24).</summary>
     internal static (double[] Offsets, bool Local)? FrameOffsetsOf(Value frame)
     {
         if (frame.Field("Offset") is not { Class: "FrameOffset", Items: { Count: 9 } o } || o[2].Items is not { Count: 3 } x) return null;
         var xi = BitConverter.ToDouble([.. BitConverter.GetBytes((int)x[1].Number), .. BitConverter.GetBytes((int)x[2].Number)]);
         double[] all = [xi, o[4].Double, o[6].Double, o[3].Double, o[5].Double, o[7].Double];
-        return all.All(v => v == 0) ? null : (all, o[8].Number != 1);
+        return all.All(v => v == 0) ? null : (all, o[8].Number < 0);
     }
 
     /// <summary>Assign > Frame > Insertion Point beside the cardinal point: the mirrors about 2 and 3 and the joint offsets XI YI ZI

@@ -63,9 +63,9 @@ public static class DesignOverwriteText
         _ => field.EndsWith("Cond", StringComparison.Ordinal) && row.ContainsKey(field[..^4]) || field == "nEffCondition" && row.ContainsKey("NumEffBeams"),
     };
 
-    /// <summary>The left out overwrites in one sentence, for the line a save or an export ends with; "" when there are none.</summary>
+    /// <summary>The left out design overwrites, assignments and hinge properties in one sentence, for the line a save or an export ends with; "" when there are none.</summary>
     public static string Note(IReadOnlyList<string> left) => left.Count == 0 ? ""
-        : $"{left.Count} object{(left.Count == 1 ? " has" : "s have")} design overwrites the .e2k has no known word for, left out of it: {string.Join("; ", left.Take(10))}{(left.Count > 10 ? $"; and {left.Count - 10} more" : "")}.";
+        : $"{left.Count} object{(left.Count == 1 ? " has" : "s have")} values the .e2k has no known word for, left out of it: {string.Join("; ", left.Take(10))}{(left.Count > 10 ? $"; and {left.Count - 10} more" : "")}.";
 
     /// <summary>The unit of each word of an overwrite section of the text file, for a model of this steel code; null for another section.</summary>
     internal static Func<string, ModelUnits.Dim>? UnitsOf(string heading, string steelCode)

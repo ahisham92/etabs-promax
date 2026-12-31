@@ -55,7 +55,8 @@ public static class E2kWriter
         if (path is not null)
             passthrough = passthrough.Select(r => r.Heading != AnalysisDefs.Functions ? r
                 : new RawSection { Heading = r.Heading, After = r.After, Lines = ProgramFiles.EtabsFunctionRecords.ForText(model, r.Lines) }).ToList();
-        if (leftOut is not null) passthrough = DesignOverwriteText.Add(model, passthrough, leftOut);
+        leftOut?.AddRange((model.HingesNotRead ?? []).Select(h => $"hinge property {h}"));
+        if (leftOut is not null) passthrough = EtabsAssignText.Springs(model, DesignOverwriteText.Add(model, passthrough, leftOut));
         passthrough.InsertRange(0, PanelObjectsText.Sections(model)); // strain gauges
         EmitPassthroughAfter(text, passthrough, "");
 
@@ -71,7 +72,7 @@ public static class E2kWriter
             }
             anchors.Add(heading);
             var lines = SectionLines(model, heading, leftOut).ToList();
-            if (model.UnparsedLines.TryGetValue(heading, out var unparsed)) lines.AddRange(unparsed);
+            if (model.UnparsedLines.TryGetValue(heading, out var unparsed)) lines.AddRange(model.Target is "etabs" or "" && heading == S.Controls ? unparsed.Select(l => EtabsAssignText.Reduction(l, false)) : unparsed);
             if (lines.Count > 0 || AlwaysWritten.Contains(heading)) Section(text, heading, lines);
         }
         foreach (var anchor in anchors) EmitPassthroughAfter(text, passthrough, anchor);
@@ -158,7 +159,7 @@ public static class E2kWriter
             case S.FrameSections:
                 foreach (var f in m.FrameSections)
                     foreach (var line in Model.FrameTableShapes.Is(f.Shape) ? Model.FrameTableShapes.E2kLines(f, m) : f.Lines)
-                        yield return Line(["FRAMESECTION", Quote(f.Name)], PropertyDefs.FlangedLine(f, line));
+                        yield return Line(["FRAMESECTION", Quote(f.Name)], EtabsAssignText.RigidZone(f, PropertyDefs.FlangedLine(f, line), leftOut));
                 break;
             case S.SlabProperties:
                 foreach (var line in DefinitionLines("SHELLPROP", m.ShellSections.Where(s => !s.IsWall && !IsDeck(s)))) yield return line;
@@ -226,13 +227,13 @@ public static class E2kWriter
                     // A joint put on a story with nothing else assigned is a user joint, as ETABS writes it; without the
                     // line ETABS has no joint there at all (Engine's add_joints, Ahmed 2026-12-03: every edit reaches the program).
                     foreach (var line in AssignLines(["POINTASSIGN", Quote(a.Point), Quote(a.Story)],
-                                 [.. Pair("RESTRAINT", a.Restraint), .. Pair("DIAPH", a.Diaphragm)], a.Restraint is null && a.Diaphragm is null && a.Extra.Count == 0 ? [["USERJOINT", "\"Yes\""]] : a.Extra))
+                                 [.. Pair("RESTRAINT", a.Restraint), .. Pair("DIAPH", a.Diaphragm)], a.Restraint is null && a.Diaphragm is null && a.Extra.Count == 0 ? [["USERJOINT", "\"Yes\""]] : EtabsAssignText.Joint(a, a.Extra, leftOut)))
                         yield return line;
                 break;
             case S.LineAssigns:
                 foreach (var a in m.LineAssigns)
                 {
-                    foreach (var line in AssignLines(["LINEASSIGN", Quote(a.Label), Quote(a.Story)], [.. Pair("SECTION", a.Section)], EtabsModifiers.ToEtabs(DesignChoices.ForText(a, leftOut), EtabsModifiers.Frame)))
+                    foreach (var line in AssignLines(["LINEASSIGN", Quote(a.Label), Quote(a.Story)], [.. Pair("SECTION", a.Section)], EtabsAssignText.Frame(a, EtabsModifiers.ToEtabs(DesignChoices.ForText(a, leftOut), EtabsModifiers.Frame), leftOut, m.OpenedFrom?.Path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) == true)))
                         yield return line;
                     foreach (var b in a.Seconds ?? [])
                         foreach (var line in AssignLines(["LINEASSIGN", Quote(a.Label), Quote(a.Story)], [.. Pair("SECTION", b.Section)], EtabsModifiers.ToEtabs(b.Extra, EtabsModifiers.Frame)))
@@ -246,12 +247,13 @@ public static class E2kWriter
                 foreach (var a in m.AreaAssigns)
                 {
                     foreach (var line in AssignLines(["AREAASSIGN", Quote(a.Label), Quote(a.Story)],
-                                 [.. Pair("SECTION", a.Section), .. Pair("DIAPH", a.Diaphragm)], EtabsModifiers.ToEtabs(a.Extra, EtabsModifiers.Area)))
+                                 [.. Pair("SECTION", a.Section), .. Pair("DIAPH", a.Diaphragm)], EtabsAssignText.Area(a, EtabsModifiers.ToEtabs(a.Extra, EtabsModifiers.Area), leftOut)))
                         yield return line;
                     foreach (var u in meshes[(a.Label, a.Story)])
                         foreach (var line in MeshLines(u)) yield return line;
                 }
                 // A mesh whose area has no assignment line any more is left out: ETABS has nothing to put it on.
+                if (leftOut is not null) foreach (var a in m.AreaAssigns) foreach (var line in EtabsAssignText.EdgeReleases(a)) yield return line;
                 break;
             }
             case S.LoadPatterns:
@@ -269,7 +271,7 @@ public static class E2kWriter
                 break;
             case S.LoadCases:
                 foreach (var c in m.LoadCases)
-                    foreach (var line in c.Lines) yield return Line(["LOADCASE", Quote(c.Name)], line);
+                    foreach (var line in c.Lines) yield return Line(["LOADCASE", Quote(c.Name)], m.Target is "etabs" or "" ? EtabsAssignText.CaseForText(line) : line);
                 break;
             case S.Combos:
                 // ETABS 23.2 writes its user combinations only: a default design combination (Auto) is not a COMBO line

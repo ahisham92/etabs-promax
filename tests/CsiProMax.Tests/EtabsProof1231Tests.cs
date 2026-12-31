@@ -27,6 +27,50 @@ static class EtabsProof1231Tests
             SlabDefs.DropNullLines(m);
             Check(m.UnparsedLines["LINE CONNECTIVITIES"] is [var left] && left.Contains("LR2"), string.Join(" | ", m.UnparsedLines["LINE CONNECTIVITIES"]));
         });
+        yield return ("etabs proof 1231: the .e2k says the masses, partial fixity, offsets, limits, meshing and edge releases of the forms' rows in ETABS's words", () =>
+        {
+            static Dictionary<string, List<Dictionary<string, string>>> T(params (string Table, (string, string)[] Row)[] rows) =>
+                rows.GroupBy(r => r.Table).ToDictionary(g => g.Key, g => g.Select(r => r.Row.ToDictionary(x => x.Item1, x => x.Item2)).ToList());
+            var m = new StructuralModel();
+            LineAssign F(string label, params (string, (string, string)[])[] rows) => new() { Label = label, Story = "Story1", Section = "S", Tables = T(rows), Extra = [["MAXSTASPC", "500", "AUTOMESH", "\"YES\"", "MESHATINTERSECTIONS", "\"YES\""]] };
+            m.LineAssigns.AddRange([
+                F("B31", ("Frame Assignments - Additional Mass", [("AddedMass", "5.000000000000001E-05")]), ("Frame Assignments - Material Overwrites", [("Material", "4000Psi")])),
+                F("B15", ("Frame Assignments - Frame Auto Mesh Options", [("AtIntJoints", "No"), ("AtIntersect", "No"), ("AutoMesh", "Yes"), ("MinNumber", "Yes"), ("NumSegments", "3")])),
+                F("B25", ("Frame Assignments - Insertion Point", [("OffsetCSys", "Local"), ("XI", "31"), ("ZJ", "42.99999999999999"), ("Mirror3", "Yes")])),
+                F("B27", ("Frame Assignments - Releases and Partial Fixity", [("M3ISpring", "51000000.000000015"), ("M3JSpring", "52000000")])),
+                F("C12", ("Frame Assignments - Tension and Compression Limits", [("IncludeTens", "Yes"), ("TensLimit", "33000"), ("IncludeComp", "Yes"), ("CompLimit", "-44000.00000000001")])),
+            ]);
+            m.AreaAssigns.Add(new AreaAssign { Label = "F10", Story = "Story1", Section = "S", Extra = [["OBJMESHTYPE", "\"DEFAULT\"", "CARDINALPOINT", "\"MIDDLE\""]], Tables = T(
+                ("Area Assignments - Additional Mass", [("AddedMass", "2E-08")]), ("Area Assignments - Edge Releases", [("EdgeNumber", "4"), ("RBending", "Yes"), ("SBending", "44000"), ("RInShear", "Yes")]),
+                ("Area Assignments - Thickness Overwrites", [("PointNumber", "1"), ("Thickness", "301")])) });
+            m.PointAssigns.Add(new PointAssign { Point = "10", Story = "Story1", Restraint = "UX UY", Tables = T(("Joint Assignments - Additional Mass", [("MassXY", "1.5")])) });
+            m.LoadCases.Add(new LoadCase { Name = "TH", Lines = [["TYPE", "\"Linear Direct History\"", "INITCOND", "\"PRESET\""]] });
+            m.HingesNotRead = ["H1"];
+            var left = new List<string>();
+            var text = System.Text.RegularExpressions.Regex.Replace(CsiProMax.E2k.E2kWriter.Write(m, null, left).Replace("\r", ""), " +", " ");
+            // Each line as ETABS 23.2 wrote it for the same choice (AS1a, AS1c, S00002).
+            foreach (var line in (string[])[
+                "LINEASSIGN \"B31\" \"Story1\" SECTION \"S\" MAXSTASPC 500 MASS 0.00005 AUTOMESH \"YES\" MESHATINTERSECTIONS \"YES\" MATERIALOVERWRITE \"4000Psi\"",
+                "LINEASSIGN \"B15\" \"Story1\" SECTION \"S\" MAXSTASPC 500 AUTOMESH \"YES\" MESHATJOINTS \"NO\" MESHMINSEGMENTS \"YES\" MINMESHSEGMENTS 3",
+                "LINEASSIGN \"B25\" \"Story1\" OFFSETXI 31 OFFSETZJ 43 OFFSETSYS LOCAL", "MIRROR3 \"Yes\" MAXSTASPC", "LINEASSIGN \"B27\" \"Story1\" PARFIXM3I 51000000 PARFIXM3J 52000000",
+                "LIMITTENSION 33000 LIMITCOMPRESSION -44000 AUTOMESH", "MASS 0.00000002 OBJMESHTYPE", "AREAEDGERELEASE \"F10\" \"Story1\" 4 INPLANE\n", "AREAEDGERELEASE \"F10\" \"Story1\" 4 MOMENT 44000\n",
+                "POINTASSIGN \"10\" \"Story1\" RESTRAINT \"UX UY\" MASSUXUY 1.5", "TYPE \"Linear Direct Integration History\"" ])
+                Check(text.Contains(line), line + " is not in\n" + string.Join("\n", text.Split('\n').Where(l => l.Contains("ASSIGN") || l.Contains("EDGE") || l.Contains("LOADCASE"))));
+            Check(left.Count == 2 && left.Exists(l => l.Contains("F10") && l.Contains("Thickness 301")) && left.Exists(l => l.Contains("H1")), string.Join(" | ", left));
+            Check(CsiProMax.E2k.E2kReader.Read(CsiProMax.E2k.E2kWriter.Write(m, null, [])).LoadCases[0].Lines[0][1] == "\"Linear Direct History\"", "the case read back in the Engine's words");
+        });
+        yield return ("etabs proof 1231: ETABS's own .EDB and .e2k of the same model say the same frames, floors and nonlinear cases (CPM_AS1)", () =>
+        {
+            // Set CPM_AS1 to a folder with AS1a.EDB and AS1a.e2k of the PC's captures (GAPS, 2026-12-23).
+            if (Environment.GetEnvironmentVariable("CPM_AS1") is not { Length: > 0 } folder || !File.Exists(Path.Combine(folder, "AS1a.EDB"))) { Console.WriteLine("  (skipped: CPM_AS1 is not set)"); return; }
+            var m = EdbSave.Open(Path.Combine(folder, "AS1a.EDB"));
+            m.OpenedFrom ??= new() { Path = Path.Combine(folder, "AS1a.EDB") };
+            var bare = E(CsiProMax.E2k.E2kWriter.Write(m, null, [])); var own = E(File.ReadAllText(Path.Combine(folder, "AS1a.e2k")));
+            static HashSet<string> E(string text) => text.Split('\n').Select(l => CsiProMax.E2k.E2kText.Tokenize(l.Trim())).Where(t => t.Count > 3 && t[0] is "LINEASSIGN" or "AREAASSIGN" or "AREAEDGERELEASE" || t.Contains("LOADCONTROL"))
+                .Select(t => string.Join(" ", t.Select(w => double.TryParse(w, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d.ToString("G6", System.Globalization.CultureInfo.InvariantCulture) : w).Order(StringComparer.Ordinal))).ToHashSet();
+            var differ = own.Except(bare).Concat(bare.Except(own)).ToList();
+            Check(own.Count > 100 && differ.Count == 0, $"{own.Count} lines, {differ.Count} differ: " + string.Join("\n", differ.Take(8)));
+        });
         yield return ("etabs proof 1231: the three texts of each level are counted, added and dropped at their place", () =>
         {
             byte[] T(string t) => [(byte)t.Length, .. System.Text.Encoding.ASCII.GetBytes(t)];
