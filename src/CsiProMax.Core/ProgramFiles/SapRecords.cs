@@ -10,7 +10,7 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 static class SapRecords
 {
-    const string Fire = "FRAME FIREPROOFING ASSIGNMENTS", Work = "NAMED SETS - VIRTUAL WORK", Joints = "JOINT COORDINATES";
+    const string Fire = "FRAME FIREPROOFING ASSIGNMENTS", Work = "NAMED SETS - VIRTUAL WORK", Displacements = "STEEL FRAME DESIGN LATERAL DISPLACEMENT TARGETS", Periods = "STEEL FRAME DESIGN TIME PERIOD TARGETS", Joints = "JOINT COORDINATES";
     static readonly (long Number, string Word)[] FireTypes = [(1, "Sprayed (Auto Perimeter)"), (2, "Sprayed (User Perimeter)"), (3, "Concrete Encased")];
     static readonly string[] Target = ["TargetGX", "TargetGY", "TargetGZ"], Original = ["OriginalGX", "OriginalGY", "OriginalGZ"];
     static readonly string[] Global = ["TargetCase", "TargetStage", "TargetSF", "SModeCase", "SModeNumber", "SModeDispl", "ModCSys", "ModDirX", "ModDirY", "ModDirZ"];
@@ -19,8 +19,9 @@ static class SapRecords
     public sealed record Geometry(int Kind, Dictionary<string, string> Values, Dictionary<string, double[]> Places);
 
     /// <summary>The rows that go into the file.</summary>
-    public sealed record Content(List<Dictionary<string, string>> Fire, List<Dictionary<string, string>> Work, Geometry Shape, List<SapSets.Set> Sets, Dictionary<string, (double Length, double Start)> Advanced)
+    public sealed record Content(List<Dictionary<string, string>> Fire, List<Dictionary<string, string>> Work, Geometry Shape, List<SapSets.Set> Sets, Dictionary<string, (double Length, double Start)> Advanced, List<Dictionary<string, string>> Targets)
     {
+        public string TargetText => Text(Targets);
         static string Text(IEnumerable<Dictionary<string, string>> rows) => string.Join("\n", rows.Select(r => string.Join("|", r.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + Plain(x.Value)))).Order(StringComparer.Ordinal));
         static string Plain(string v) => E2kText.TryNumber(v, out var n) ? Math.Round(n, 9).ToString("G9", CultureInfo.InvariantCulture) : v;
         public string FireText => Text(Fire);
@@ -30,6 +31,7 @@ static class SapRecords
     }
 
     static string At(Dictionary<string, string> r, string k) => r.GetValueOrDefault(k) ?? "";
+    static double Value(Dictionary<string, string> r, string k) => E2kText.TryNumber(At(r, k), out var v) ? v : 0;
     static string Yes(Value? v) => v!.Number != 0 ? "Yes" : "No";
     static double[]? Three(Dictionary<string, string> r, string[] keys) => keys.Select(k => E2kText.TryNumber(At(r, k), out var v) ? v : double.NaN).ToArray() is var v && v.All(double.IsFinite) ? v : null;
 
@@ -68,6 +70,11 @@ static class SapRecords
 
         foreach (var r in work) Usual(r, ("ShowValues", "Yes"), ("ValueType", "Relative"));
 
+        // The steel design targets (Design > Steel Frame Design > Set Displacement Targets and Set Time Period Targets).
+        var targets = Rows(Displacements, r => Value(r, "MaxDispl") > 0 && cases.Contains(At(r, "StaticCase")) && Names(Joints, "Joint").Contains(At(r, "PointObj")));
+        targets.AddRange(Rows(Periods, r => Value(r, "Period") > 0 && Value(r, "ModeNum") >= 1 && cases.Contains(At(r, "ModalCase"))));
+        foreach (var r in targets) Usual(r, ("Active", "Yes"));
+
         var works = work.Select(r => At(r, "VWNamedSet")).ToHashSet(StringComparer.Ordinal);
         var known = new Dictionary<(string, string), HashSet<string>>();
         var sets = SapSets.Split(kept, gone, (table, field) => table == Work ? works : known.TryGetValue((table, field), out var n) ? n : known[(table, field)] = field.Split('@') is [var key, var type] ? Typed(table, key, type) : Names(table, field));
@@ -98,7 +105,7 @@ static class SapRecords
             if (kind != 2 && original is not null && target is not null && original.Zip(target).Any(x => Math.Abs(x.First - x.Second) > 1e-8)) gone.ExceptWith(items.Where(k => Original.Contains(k.Field)));
         }
         if (!stage) values.Remove("TargetStage");
-        return (kept.Where(k => !gone.Contains(k)).ToList(), new(fire, work, new(kind, values, places), sets, advanced));
+        return (kept.Where(k => !gone.Contains(k)).ToList(), new(fire, work, new(kind, values, places), sets, advanced, targets));
     }
 
     /// <summary>The steps that bring the file's records to these, and what must follow every other change (their places in the lists of frames, patterns and cases).</summary>
@@ -114,10 +121,13 @@ static class SapRecords
             One(sets.Count == 0 ? $"no {kind.What}" : $"{kind.What}s {string.Join(", ", sets.Select(s => s.Name))}", string.Join("\n\n", old.Select(s => s.Text)) != string.Join("\n\n", sets.Select(s => s.Text)), sets.Count > 0, e => e.PutNamedSets(kind, sets));
         }
         One(now.Advanced.Count == 0 ? "no advanced nonprismatic parameters on any frame" : $"nonprismatic parameters of frame{(now.Advanced.Count == 1 ? "" : "s")} {string.Join(", ", now.Advanced.Keys.Take(8))}{(now.Advanced.Count > 8 ? " and more" : "")}", was.AdvancedText != now.AdvancedText, now.Advanced.Count > 0, e => e.PutAdvanced(now.Advanced));
+        One(now.Targets.Count == 0 ? "no steel design target" : $"steel design targets {string.Join(", ", now.Targets.Select(TargetSaid))}", was.TargetText != now.TargetText, now.Targets.Count > 0, e => e.PutDesignTargets(now.Targets));
         One(now.Shape.Kind switch { 1 => $"undeformed geometry for the target displacement of {now.Shape.Values["TargetCase"]}", 2 => $"undeformed geometry in the shape of a mode of {now.Shape.Values["SModeCase"]}", _ => now.Shape.Places.Count > 0 ? "target joint positions" : "the original undeformed geometry" },
             was.ShapeText != now.ShapeText, now.Shape.Kind != 0 || now.Shape.Places.Count > 0, e => e.PutUndeformedGeometry(now.Shape));
         return (steps, after);
     }
+
+    static string TargetSaid(Dictionary<string, string> r) => At(r, "PointObj").Length > 0 ? $"{At(r, "MaxDispl")} at joint {At(r, "PointObj")} in {At(r, "StaticCase")}" : $"{At(r, "Period")} s for mode {At(r, "ModeNum")} of {At(r, "ModalCase")}";
 
     /// <summary>What was asked for and did not come back as it was, for the save's own proof.</summary>
     public static IEnumerable<string> Lost(Content asked, Content got)
@@ -133,6 +143,7 @@ static class SapRecords
             if (got.Sets.Find(x => x.Kind == set.Kind && x.Name == set.Name)?.Text != set.Text) yield return $"{set.Kind.What} {set.Name} came back otherwise";
         if (got.Sets.Count > asked.Sets.Count) yield return $"the file has {got.Sets.Count - asked.Sets.Count} more named sets";
         if (asked.AdvancedText != got.AdvancedText) yield return "the nonprismatic parameters of the frames came back otherwise";
+        if (asked.TargetText != got.TargetText) yield return "the steel design targets came back otherwise";
         var (s, t) = (asked.Shape, got.Shape);
         if (s.Kind != t.Kind || s.Places.Any(p => !(t.Places.TryGetValue(p.Key, out var place) ? p.Value.Zip(place).All(x => Math.Abs(x.First - x.Second) <= 1e-6) : s.Kind == 0))) yield return "the undeformed geometry came back otherwise";
     }
@@ -161,6 +172,10 @@ static class SapRecords
             if (w.Items![2].Bytes is { Length: 61 } b)
                 Add(Work, ("VWNamedSet", w.Field("Name")!.Text), ("ForceCase", Name("LoadCases", BitConverter.ToInt32(b, SdbEdits.ForceCaseAt))), ("DisplCase", Name("LoadCases", BitConverter.ToInt32(b, SdbEdits.DisplCaseAt))),
                     ("ShowValues", b[60] != 0 ? "Yes" : "No"), ("ValueType", BitConverter.ToInt32(b, 0) == 0 ? "Relative" : null));
+        foreach (var t in root.Field("DisplacementTargets")?.Items ?? [])
+            Add(Displacements, ("StaticCase", Name("LoadCases", t.Field("Case")!.Number)), ("PointObj", Name("Points", t.Field("Point")!.Number)), ("MaxDispl", E2kText.Number(t.Field("Displacement")!.Double)), ("Active", Yes(t.Field("Active"))));
+        foreach (var t in root.Field("PeriodTargets")?.Items ?? [])
+            Add(Periods, ("ModalCase", Name("LoadCases", t.Field("Case")!.Number)), ("ModeNum", t.Field("Mode")!.Number.ToString(CultureInfo.InvariantCulture)), ("Period", E2kText.Number(t.Field("Period")!.Double)), ("Active", Yes(t.Field("Active"))));
         foreach (var kind in SapSets.Kinds)
             foreach (var v in SapSets.ListOf(root, kind)?.Items ?? [])
                 if (!had.Contains((kind.Tables[0], v.Field("Name")!.Text)) && SapSets.Read(root, kind, v) is { } set)
@@ -236,6 +251,30 @@ public sealed partial class SdbEdits
         Whole("FrameFireproofing");
     }
 
+    /// <summary>The steel design targets, in SAP2000's two lists (a model it saved with one of each, 2026-12-31). They name the load case and the joint by place.</summary>
+    internal void PutDesignTargets(List<Dictionary<string, string>> rows)
+    {
+        Unlocked();
+        var (cases, joints) = (List("LoadCases"), List("Points"));
+        List<Value> displacements = [], periods = [];
+        foreach (var r in rows)
+        {
+            string S(string k) => r.GetValueOrDefault(k) ?? "";
+            double D(string k) => E2k.E2kText.TryNumber(S(k), out var v) ? v : 0;
+            var t = Blank("S_Optimization", 1);
+            var period = S("PointObj").Length == 0;
+            t.Field("Kind")!.Number = period ? 2 : 1;
+            t.Field("Case")!.Number = PlaceOf(cases, S(period ? "ModalCase" : "StaticCase"), "load case");
+            if (period) { t.Field("Mode")!.Number = (long)D("ModeNum"); SetDouble(t.Field("Period")!, D("Period")); }
+            else { t.Field("Point")!.Number = PlaceOf(joints, S("PointObj"), "joint"); SetDouble(t.Field("Displacement")!, D("MaxDispl")); }
+            t.Field("Active")!.Number = S("Active").Equals("No", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
+            if (t.Field("Active")!.Number == 0) NotProven("a steel design target that is not Active");
+            (period ? periods : displacements).Add(t);
+        }
+        foreach (var (name, list) in new[] { ("DisplacementTargets", displacements), ("PeriodTargets", periods) })
+            Fill(root.Field(name) ?? throw NoTemplate("the steel design targets"), list);
+    }
+
     /// <summary>The virtual work named sets (MD's named-sets, 2026-12-31).</summary>
     internal void PutVirtualWorkSets(List<Dictionary<string, string>> rows)
     {
@@ -295,11 +334,7 @@ public sealed partial class SdbEdits
             for (var i = 0; i < 3; i++) SetDouble(p.Items![12 + i], place[i]);
         }
         g.Field("Kind")!.Number = shape.Kind;
-        if (shape.Kind == 0)
-        {
-            if (shape.Places.Count == 0) return;
-            NotProven("joint target positions set by hand before the geometry is changed");
-        }
+        if (shape.Kind == 0 && shape.Places.Count == 0) return;
         string? S(string k) => shape.Values.GetValueOrDefault(k);
         double D(string k) => E2k.E2kText.TryNumber(S(k) ?? "", out var v) ? v : 1;
         if (shape.Kind != 2)

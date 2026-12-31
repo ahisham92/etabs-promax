@@ -1,3 +1,5 @@
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>An area's own weight, temperature and uniform-to-frame loads and its springs, each a list of records that name the area by its
@@ -6,7 +8,8 @@ public sealed partial class SdbEdits
 {
     /// <summary>The lists that name an area by place, with the field that does.</summary>
     static readonly (string List, string Area)[] AreaLists =
-        [("AreaUniformLoads", "Area"), ("AreaPressureLoads", "Area"), ("AreaModifiers", "Area"), ("AreaMasses", "Area"), ("AreaMeshes", "Area"), ("AreaGravityLoads", "Frame"), ("AreaTemperatureLoads", "Frame"), ("AreaUniformToFrameLoads", "Area"), ("AreaSprings", "Solid")];
+        [("AreaUniformLoads", "Area"), ("AreaPressureLoads", "Area"), ("AreaModifiers", "Area"), ("AreaMasses", "Area"), ("AreaMeshes", "Area"), ("AreaGravityLoads", "Frame"), ("AreaTemperatureLoads", "Frame"), ("AreaUniformToFrameLoads", "Area"),
+         ("AreaPorePressureLoads", "Object"), ("AreaStrainLoads", "Frame"), ("AreaRotateLoads", "Area"), ("AreaWindLoads", "Area"), ("AreaSprings", "Solid")];
 
     /// <summary>An area temperature load's type by its number, and the column that holds its value: 1 is the uniform one (Q1f), 3 the gradient
     /// along local axis 3, the number AreaObj.SetLoadTemperature gives it (not in a save).</summary>
@@ -17,6 +20,53 @@ public sealed partial class SdbEdits
 
     /// <summary>An area spring's directions of resistance by their number from 1.</summary>
     internal static readonly string[] SpringTypes = ["Tension and Compression", "Compression Only", "Tension Only"];
+
+    /// <summary>An area's strains by their number from 1, and the column that holds the value: CK2-loads showed the first three, the bending ones have
+    /// the numbers AreaObj.SetLoadStrain gives them.</summary>
+    internal static readonly (string Word, string Field)[] AreaStrains = [("Strain11", "Strain"), ("Strain22", "Strain"), ("Strain12", "Strain"), ("Curvature11", "Curvature"), ("Curvature22", "Curvature"), ("Curvature12", "Curvature")];
+
+    /// <summary>An area's strain, rotate, wind pressure coefficient or pore pressure load, as SAP2000 26.3 saved one of each (CK2-loads, 2026-12-31): the last
+    /// of its list. A wind load that goes to the joints is the only one seen; another way, or a direction of its own, is refused.</summary>
+    public void AddAreaOther(string area, string list, IReadOnlyDictionary<string, string> row)
+    {
+        Unlocked();
+        string S(string k) => row.GetValueOrDefault(k) ?? "";
+        double D(string k) => E2k.E2kText.TryNumber(S(k), out var v) ? v : S(k).Length == 0 ? 0 : throw Refused($"area {area}: {k} {S(k)}, which is not a number");
+        var areas = List("Areas");
+        var place = areas.IndexOf(Find(areas, AName, area, "area", "S_AREAOBJECTS", 8)) + 1;
+        var (record, version, field, what) = list switch
+        {
+            "AreaStrainLoads" => ("TYFSLoad", 1, "Frame", "strain load"), "AreaRotateLoads" => ("TYRtLoad", 1, "Area", "rotate load"),
+            "AreaWindLoads" => ("TYShWPLoad", 2, "Area", "wind pressure coefficient"), "AreaPorePressureLoads" => ("TYPPLoad", 1, "Object", "pore pressure"), _ => throw Refused($"area {area}: a load of {list}"),
+        };
+        var r = Blank(record, version);
+        r.Items![0].Number = 1;
+        r.Field(field)!.Number = place;
+        r.Field(list == "AreaStrainLoads" ? "Pattern" : "LoadPattern")!.Number = PatternPlace1(S("LoadPat"));
+        switch (list)
+        {
+            case "AreaStrainLoads":
+                var which = Array.FindIndex(AreaStrains, x => x.Word == S("Component"));
+                if (which < 0) throw Refused($"area {area}: a strain load of component {S("Component")}");
+                r.Field("Component")!.Number = which + 1;
+                SetDouble(r.Field("Value")!, D(AreaStrains[which].Field));
+                r.Field("JtPattern")!.Number = JointPatternPlace(S("JtPattern"));
+                break;
+            case "AreaRotateLoads": SetDouble(r.Field("AngularVel")!, D("AngularVel")); break;
+            case "AreaPorePressureLoads":
+                SetDouble(r.Field("Pressure")!, D("Pressure"));
+                r.Field("JointPattern")!.Number = JointPatternPlace(S("JtPattern"));
+                break;
+            default:
+                if (S("DistType") is not ("" or "To Joints") || D("XComponent") != 0 || D("YComponent") != 0 || D("ZComponent") != 0) throw Refused($"area {area}: a wind pressure coefficient that does not go to the joints");
+                SetDouble(r.Field("Cp")!, D("Cp"));
+                r.Field("Windward")!.Number = S("Windward").Equals("No", StringComparison.OrdinalIgnoreCase) ? 2 : 1;
+                r.Field("DistType")!.Number = 1;
+                if (r.Items[9].Items is not { Count: 4 }) Fill(r.Items[9], [.. Enumerable.Range(0, 4).Select(_ => new Value { Kind = Kind.Double, Bytes = new byte[8] })]);
+                break;
+        }
+        Append(list, r, field, place, "an area's " + what, atEnd: true);
+    }
 
     static void Emptied(Value holder)
     {

@@ -31,7 +31,7 @@ public static class SapObjectLoads
     private static readonly HashSet<string> PerObject = new(StringComparer.OrdinalIgnoreCase) { "Frame Fireproofing Assignments" };
 
     /// <summary>The SAP2000 tables a load form can set.</summary>
-    public static IEnumerable<string> Forms => Own.Keys.Concat(SapObjectTables.Tables.Keys.Where(k => !SapObjectTables.IsNative(k))).Concat(SapOtherObjects.Tables.Keys.Where(SapOtherObjects.IsLoad));
+    public static IEnumerable<string> Forms => Own.Keys.Concat(SapObjectTables.Tables.Keys.Where(k => !SapObjectTables.IsNative(k) && k != SapObjectTables.TargetPosition)).Concat(SapOtherObjects.Tables.Keys.Where(SapOtherObjects.IsLoad));
 
     /// <summary>Sets the rows on each object (label@story; a joint is point@story). option: add, replace or delete.
     /// Says how many objects changed. Throws ArgumentException for a wrong table, object, field or option.</summary>
@@ -136,10 +136,13 @@ public static class SapObjectLoads
         return objects.Distinct().Count();
     }
 
-    /// <summary>What SAP2000's own forms ask of these rows: a fireproofing type of its list, a nonprismatic length and place that can be, a target of a load case.</summary>
+    /// <summary>What SAP2000's own forms ask of these rows: a fireproofing type of its list, a nonprismatic length and place that can be. A joint's
+    /// target position is in none of its forms: Modify Undeformed Geometry works it out for every joint, and its field list says not to change it in the tables (its form, 2026-12-31).</summary>
     private static IReadOnlyList<Dictionary<string, string>> CheckOwn(StructuralModel m, string store, IReadOnlyList<Dictionary<string, string>> rows)
     {
         if (store != SapObjectTables.Nonprismatic && store != SapObjectTables.TargetPosition && store != "Frame Fireproofing Assignments") return rows;
+        if (store == SapObjectTables.TargetPosition)
+            return rows.Count == 0 ? rows : throw new ArgumentException("SAP2000 has no form for the target position of one joint: the target is the original geometry. Use Analyze > Modify Undeformed Geometry, with Apply to Selected Joints Only for some of the joints.");
         var made = rows.Select(r => new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase)).ToList();
         foreach (var r in made)
         {
@@ -151,12 +154,6 @@ public static class SapObjectLoads
                 if (r["NPSectType"] == "Default") { r.Remove("NPSectLen"); r.Remove("NPSectRD"); continue; }
                 Number("NPSectLen", "the total nonprismatic section length is a number above 0", v => v > 0);
                 Number("NPSectRD", "the relative distance along the nonprismatic section to the frame's I end is from 0 to 1", v => v is >= 0 and <= 1);
-            }
-            else if (store == SapObjectTables.TargetPosition)
-            {
-                foreach (var k in new[] { "TargetGX", "TargetGY", "TargetGZ" }) Number(k, "the target position is given in X, Y and Z, each a number", _ => true);
-                if (At("TargetCase").Length > 0 && !RunCases.List(m).Any(c => c.Name == At("TargetCase"))) throw new ArgumentException($"There is no load case '{At("TargetCase")}'.");
-                if (At("TargetSF").Length > 0) Number("TargetSF", "the target scale factor is a number", _ => true);
             }
             else
             {

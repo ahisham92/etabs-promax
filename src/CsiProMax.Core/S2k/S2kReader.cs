@@ -347,6 +347,9 @@ public static partial class S2kReader
         Cases(m, Use, notes);
         // Groups, constraints, springs, links, hinges, the mass source and moving loads.
         Extras(m, Use, t, joints, j => { var w = Where(j); return w.Point.Name + "@" + storyNames[w.Level]; }, frameAt, areaAt, storyNames, notes);
+        // A joint the springs made an assignment for keeps it: a second one held its local axes, mass, pattern and merge number, which the forms did
+        // not find, as they read the first (CK-all joint 14, 2026-12-31).
+        foreach (var held in m.PointAssigns) pointAssigns.TryAdd((held.Point, held.Story), held);
         Combos(m, Use, notes);
         // Analyze > Set Load Cases to Run: the cases the file has RunCase=No for (once every case, moving ones too, is in).
         var notRun = Use("LOAD CASE DEFINITIONS").Where(r => S(r, "RunCase", "Yes").Equals("No", StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "Case"))
@@ -814,6 +817,12 @@ public static partial class S2kReader
         foreach (var r in use("FRAME OFFSET ALONG LENGTH ASSIGNMENTS"))
         {
             if (Of(r) is not { } a) continue;
+            // Automatic from Connectivity (CK2-insertion, 2026-12-31): kept as SAP2000's own row, no lengths being given.
+            if (S(r, "Type").Equals("Automatic", StringComparison.OrdinalIgnoreCase))
+            {
+                AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { ["Frame Offset Along Length Assignments"] = [new() { ["Type"] = "Automatic", ["RigidFactor"] = S(r, "RigidFactor", "0") }] });
+                continue;
+            }
             // SAP2000 26's own tables (and the .SDB reader) say LengthI, LengthJ and RigidFactor; the older .s2k Offset1,
             // Offset2 and RZ. Read as 0, Model-B frame 41's 0.8 m end offset was lost in the Engine, and an end offset assigned
             // there afterwards was never written (every-command test 2026-12-06).
@@ -822,6 +831,15 @@ public static partial class S2kReader
             PropertyDefs.Put(a.Extra, "LENGTHOFFJ", Number(D(r, F("LengthJ", "Offset2"))));
             PropertyDefs.Put(a.Extra, "RIGIDZONE", Number(D(r, F("RigidFactor", "RZ"))));
         }
+        // Tension and compression limits: the Engine's form and the Information form had none of the file's (CK-all, 2026-12-31).
+        foreach (var r in use("FRAME TENSION AND COMPRESSION LIMITS"))
+            if (Of(r) is { } a && (Yes(r, "TensLimit") || Yes(r, "CompLimit")))
+            {
+                var limits = new Dictionary<string, string>(StringComparer.Ordinal) { ["IncludeTens"] = Yes(r, "TensLimit") ? "Yes" : "No", ["IncludeComp"] = Yes(r, "CompLimit") ? "Yes" : "No" };
+                if (Yes(r, "TensLimit")) limits["TensLimit"] = S(r, "Tension", "0");
+                if (Yes(r, "CompLimit")) limits["CompLimit"] = S(r, "Compression", "0");
+                AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { ["Frame Assignments - Tension and Compression Limits"] = [limits] });
+            }
         foreach (var r in use("FRAME ADDED MASS ASSIGNMENTS"))
             if (Of(r) is { } a && S(r, "MassPerLen").Length > 0) AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { ["Frame Assignments - Additional Mass"] = [new() { ["AddedMass"] = S(r, "MassPerLen") }] });
         foreach (var r in use("FRAME PROPERTY MODIFIERS"))

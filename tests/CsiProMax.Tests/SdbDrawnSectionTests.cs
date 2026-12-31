@@ -78,8 +78,8 @@ static class SdbDrawnSectionTests
                     // SDS2's bar, set by the API's own call, came with its area on the first side alone; the section with a reference circle was saved before its values were worked out.
                     differ.RemoveAll(d => d.StartsWith("SD.Shapes.0.Solid.PointRebars2.0.Area: 0 ", StringComparison.Ordinal) || d.StartsWith("SD.Shapes.0.Solid.PointRebars2.0.Diameter: 0 ", StringComparison.Ordinal));
                     if (name == "SD29-REF" && entry.Field("Properties")!.Items![4].Double == 0) differ.RemoveAll(d => (d.StartsWith("SD.25.", StringComparison.Ordinal) || d.StartsWith("Frame.", StringComparison.Ordinal)) && d.EndsWith(" SAP2000 0", StringComparison.Ordinal));
-                    // A tube drawn turned gets 6% more torsion constant there (docs/NOT-PROVEN.md): said when one is written.
-                    if (name == "Q-TUBE" && Math.Abs(madeFrame.Field("J")!.Double / frame.Field("J")!.Double - 0.939) < 0.001) differ.RemoveAll(d => d.StartsWith("SD.25.5:", StringComparison.Ordinal) || d.StartsWith("Frame.J:", StringComparison.Ordinal));
+                    // A tube drawn turned is meshed for its torsion constant as SAP2000 does it, within half a percent (47 of them, SECVAL of 2026-12-31).
+                    if (name == "Q-TUBE" && Math.Abs(madeFrame.Field("J")!.Double / frame.Field("J")!.Double - 1) < 0.005) differ.RemoveAll(d => d.StartsWith("SD.25.5:", StringComparison.Ordinal) || d.StartsWith("Frame.J:", StringComparison.Ordinal));
                     done++;
                     if (differ.Count > 0) said.Add($"{name} {string.Join("; ", differ.Take(14))}{(differ.Count > 14 ? $" and {differ.Count - 14} more" : "")}");
                 }
