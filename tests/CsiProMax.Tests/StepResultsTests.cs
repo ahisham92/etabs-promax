@@ -39,14 +39,17 @@ static class StepResultsTests
 
         // ETABS's own form (its picture of 2026-12-24): only the element cut all the way through counts, left is left of start to end.
         yield return ("section cut: the elements cut through, each side with its own joints, moments about the place given, 1 and 2 turned", () => Same(
-            Cut(html, "function etsCutSums(", "\nasync function etsCutForces") + "\n" + """
+            "const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], sub = (a, b) => a.map((x, i) => x - b[i]), mul = (a, k) => a.map(x => x * k), len = a => Math.hypot(...a), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];\n" +
+            Cut(html, "function etsCutFrame(", "// The objects the quadrilateral") + Cut(html, "function etsCutSums(", "\nasync function etsCutForces") + "\n" + """
             const el = (x, f) => ({at: [[x, 0, 3], [x + 1, 0, 3], [x + 1, 1, 3], [x, 1, 3]], f});
             const f = z => [[0, 0, -z, 0, 0, 0], [0, 0, -z, 0, 0, 0], [0, 0, z, 0, 0, 0], [0, 0, z, 0, 0, 0]];
             const els = [el(0, f(5)), el(1, f(7))], n = a => a.map(v => +v.toFixed(6) + 0).join(","), all = () => true;
             const one = etsCutSums(els, [-0.2, 0.5, 3], [1.5, 0.5, 3], .1, all, [0.5, 0.5, 3], 0);
             const both = etsCutSums(els, [-0.2, 0.5, 3], [2.5, 0.5, 3], .1, all, [1, 0.5, 3], 90), back = etsCutSums(els, [2.5, 0.5, 3], [-0.2, 0.5, 3], .1, all, [1, 0.5, 3], 0);
-            console.log([one.count, n(one.Left), n(one.Right), both.count, n(both.Left), n(back.Left), etsCutSums(els, [-1, 1, 3], [3, 1, 3], .1, all, [0, 0, 3], 0).along, etsCutSums(els, [-1, .5, 0], [3, .5, 0], .1, all, [0, 0, 0], 0).count].join("\n"));
-            """, "1\n0,0,10,5,0,0\n0,0,-10,5,0,0\n2\n0,0,24,-2,-12,0\n0,0,-24,12,2,0\ntrue\n0"));
+            // A column on an elevation seen towards +Y, cut at mid height from left to right: its top joint is on the left, that is above.
+            const wall = etsCutSums([{at: [[2, 5, 0], [2, 5, 3]], f: [[-4, 0, 100, 0, -12, 0], [4, 0, -100, 0, 0, 0]]}], [1, 5, 1.5], [3, 5, 1.5], .1, all, [2, 5, 1.5], 0, [0, -1, 0]);
+            console.log([one.count, n(one.Left), n(one.Right), both.count, n(both.Left), n(back.Left), etsCutSums(els, [-1, 1, 3], [3, 1, 3], .1, all, [0, 0, 3], 0).along, etsCutSums(els, [-1, .5, 0], [3, .5, 0], .1, all, [0, 0, 0], 0).count, wall.count, n(wall.Left), n(wall.Right)].join("\n"));
+            """, "1\n0,0,10,5,0,0\n0,0,-10,5,0,0\n2\n0,0,24,-2,-12,0\n0,0,-24,12,2,0\ntrue\n0\n1\n4,0,-100,0,6,0\n-4,0,100,0,-6,0"));
 
         yield return ("envelopes: Min and Absolute Max are the program's own rows, by station, and Absolute Max keeps the sign", () => Same("""
             const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");

@@ -35186,15 +35186,21 @@ function etdPerfData(c, taken, groups, cases, done) {
   d.querySelectorAll("[name=pcM]").forEach(x => x.onchange = mean); mean(); paint(); return d;
 }
 // ---- Draw > Draw Section Cut (ETABS 23.2, pictured 2026-12-23, etabs-section-cut-forces) ----
-// ETABS greys it until the active view shows a force or stress plot. The line is drawn in plan; Save Left / Right Side Cut each add a
+// ETABS greys it until the active view shows a force or stress plot. The line is drawn in a plan or an elevation; Save Left / Right Side Cut each add a
 // section cut SCut1, SCut2... at once: a quadrilateral 100 mm below and above the line, a group of its own name with the objects cut,
 // the forces at the line's middle turned to the line (SC1.EDB: left is the negative 3 side, right the positive). The integrated forces
 // are the program's: they are read from it after the cut is saved and the model run, and stay empty here.
 const etsCutOn = () => !!engine.res && ["forces", "shell"].includes(res.mode);
 const etsCutKinds = [["Columns", o => o.kind === "column"], ["Beams", o => o.kind === "beam"], ["Braces", o => o.kind === "brace"], ["Floors", o => o.type === "a" && o.kind !== "wall"], ["Walls", o => o.kind === "wall"], ["Links", o => o.kind === "link"]];
+// A place as the cut sees it: along the line, to its left, and towards the one who looks at the view. That is up in a plan; an elevation
+// gives its own direction (Ahmed 2026-12-31: a line on an elevation too). ETABS's own window of a cut on an elevation is not pictured yet.
+function etsCutFrame(a, b, n = [0, 0, 1]) {
+  const v = sub(b, a), k = dot(v, n), flat = sub(v, mul(n, k)), L = len(flat), u = mul(flat, 1 / L), left = cross(n, u);
+  return {L, loc: p => { const q = sub(p, a); return [dot(q, u), dot(q, left), dot(q, n)]; }};
+}
 // The objects the quadrilateral over the line a-b, h below to h above, passes through.
-function etsCutObjects(a, b, h, kinds) {
-  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy), loc = p => [((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L, ((p[1] - a[1]) * dx - (p[0] - a[0]) * dy) / L, p[2] - a[2]], e = 1e-6 * Math.max(1, L);
+function etsCutObjects(a, b, h, kinds, n) {
+  const {L, loc} = etsCutFrame(a, b, n), e = 1e-6 * Math.max(1, L);
   const within = (s, z) => s >= -e && s <= L + e && z >= -h - e && z <= h + e;
   // Where the segment p-q meets the plane of the cut: [along, height] of its one point, or of its two ends when it lies in it.
   const meets = (p, q) => { if (Math.abs(p[1]) <= e && Math.abs(q[1]) <= e) return [[p[0], p[2]], [q[0], q[2]]]; if (p[1] * q[1] > 0 && Math.min(Math.abs(p[1]), Math.abs(q[1])) > e) return []; const t = p[1] / (p[1] - q[1]); return [[p[0] + t * (q[0] - p[0]), p[2] + t * (q[2] - p[2])]]; };
@@ -35226,11 +35232,11 @@ function etsCutElements(key) {
 // ETABS's Integrated Forces, by its own form (etabs-section-cut-forces.png with SC1.e2k, 2026-12-23): an element counts when the line cuts all the
 // way through it, one the line ends in does not; its joints left of the line, looking from start to end, make the left side and the others the right.
 // Moments are about the place given, and 1 and 2 are turned by the angle. The sum is ETABS's own for a cut by a group too (SCG of RS1, 2026-12-31).
-function etsCutSums(els, a, b, h, kindOf, at, deg) {
-  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy), e = 1e-6 * Math.max(1, L), sums = {Left: [0, 0, 0, 0, 0, 0], Right: [0, 0, 0, 0, 0, 0]}; let count = 0, along = false;
+function etsCutSums(els, a, b, h, kindOf, at, deg, normal) {
+  const {L, loc} = etsCutFrame(a, b, normal), e = 1e-6 * Math.max(1, L), sums = {Left: [0, 0, 0, 0, 0, 0], Right: [0, 0, 0, 0, 0, 0]}; let count = 0, along = false;
   for (const x of els) {
     if (!kindOf(x)) continue;
-    const p = x.at.map(q => [((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L, ((q[1] - a[1]) * dx - (q[0] - a[0]) * dy) / L, q[2] - a[2]]), cut = [], n = p.length;
+    const p = x.at.map(loc), cut = [], n = p.length;
     const inside = q => q[0] >= -e && q[0] <= L + e && Math.abs(q[2]) <= h + e;
     for (let i = 0; i < (n === 2 ? 1 : n); i++) { const u = p[i], w = p[(i + 1) % n];
       if (Math.abs(u[1]) <= e && Math.abs(w[1]) <= e) { if (n > 2 && inside(u) && inside(w)) along = true; continue; }
@@ -35244,26 +35250,28 @@ function etsCutSums(els, a, b, h, kindOf, at, deg) {
   const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180), turn = v => [c * v[0] + s * v[1], c * v[1] - s * v[0], v[2], c * v[3] + s * v[4], c * v[4] - s * v[3], v[5]];
   return {Left: turn(sums.Left), Right: turn(sums.Right), count, along};
 }
-async function etsCutForces(a, b) {
+async function etsCutForces(a, b, n = [0, 0, 1]) {
+  // The axis square to the view does not change along the line: Z in a plan, X or Y in an elevation. Its boxes are greyed.
+  const fixed = [0, 1, 2].find(i => Math.abs(n[i]) > .5), onPlan = fixed === 2;
   const U = modelU(), Lu = U.length || "m", Fu = U.force || "kN", h = {mm: 100, cm: 10, m: .1, in: 100 / 25.4, ft: 100 / 304.8}[Lu] || .1, N = v => +(+v).toPrecision(10);
   const box = (id, v, grey) => `<input id="${id}" value="${esc(v)}" ${grey ? 'disabled class="grey"' : ""} style="width:78px">`, sum = side => `<table style="border-spacing:4px 2px"><tr><th></th><th colspan="3" style="font-weight:400">${side} Side</th></tr><tr><th></th><th style="font-weight:400">1</th><th style="font-weight:400">2</th><th style="font-weight:400">Z</th></tr>${["Force", "Moment"].map(w => `<tr><td>${side === "Left" ? w : ""}</td>${[0, 1, 2].map(i => `<td><input disabled class="grey" data-sum="${side}|${i + (w === "Moment" ? 3 : 0)}" style="width:78px"></td>`).join("")}<td>${side === "Right" ? (w === "Force" ? Fu : Fu + "-" + Lu) : ""}</td></tr>`).join("")}<tr><td></td><td colspan="3" style="text-align:center"><button type="button" data-side="${side}">Save ${side} Side Cut</button></td></tr></table>`;
   const d = dialog("Section Cut Forces", `<fieldset><canvas id="scV" width="660" height="86" style="border:1px solid #888;background:#fff;display:block;margin:auto"></canvas><div style="text-align:right;padding:4px 60px 0 0">Transparency <input type="range" id="scT" min="0" max="100" value="0" style="width:110px;vertical-align:middle"></div></fieldset>
-    <div style="display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:10px"><fieldset><legend>Section Cutting Line</legend><table><tr><td></td><td>Start Point</td><td>End Point</td></tr>${["X", "Y", "Z"].map((x, i) => `<tr><td>Global ${x}</td><td>${box("scA" + i, N(a[i]), i === 2)}</td><td>${box("scB" + i, N(b[i]), i === 2)}</td><td>${Lu}</td></tr>`).join("")}</table></fieldset>
+    <div style="display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:10px"><fieldset><legend>Section Cutting Line</legend><table><tr><td></td><td>Start Point</td><td>End Point</td></tr>${["X", "Y", "Z"].map((x, i) => `<tr><td>Global ${x}</td><td>${box("scA" + i, N(a[i]), i === fixed)}</td><td>${box("scB" + i, N(b[i]), i === fixed)}</td><td>${Lu}</td></tr>`).join("")}</table></fieldset>
       <div><fieldset><legend>Load Case</legend><input disabled class="grey" value="${esc(res.case || "")}" style="width:100%"></fieldset><fieldset><legend>Objects to Include</legend><div style="display:grid;grid-template-columns:1fr 1fr 1fr">${etsCutKinds.map(k => `<label><input type="checkbox" data-kind="${k[0]}" checked> ${k[0]}</label>`).join("")}</div></fieldset></div>
       <fieldset><legend>Resultant Force Location and Angle</legend><table>${["X", "Y", "Z"].map((x, i) => `<tr><td>Global ${x}</td><td>${box("scR" + i, "")}</td><td>${Lu}</td></tr>`).join("")}<tr><td>Angle</td><td>${box("scR3", "")}</td><td>deg</td></tr></table></fieldset></div>
     <fieldset><legend>Integrated Forces</legend><div style="display:flex;justify-content:space-around">${sum("Left")}${sum("Right")}</div></fieldset>
     <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><label><input type="checkbox" id="scAuto"> Auto Refresh Results</label><button type="button" id="scF" style="width:70px">Refresh</button></div>`, [["OK"], ["Cancel"]], {width: 740});
   const line = () => [[0, 1, 2].map(i => +q(d, "#scA" + i).value), [0, 1, 2].map(i => +q(d, "#scB" + i).value)], kinds = () => [...d.querySelectorAll("[data-kind]:checked")].map(x => x.dataset.kind);
-  const bad = () => { const [p, e] = line(); return ![...p, ...e, ...[0, 1, 2, 3].map(i => +q(d, "#scR" + i).value)].every(isFinite) ? "The line, the location and the angle are numbers." : Math.hypot(e[0] - p[0], e[1] - p[1]) < 1e-9 ? "The start and the end of the line are at one place." : ""; };
-  const middle = () => { const [p, e] = line(); [0, 1, 2].forEach(i => q(d, "#scR" + i).value = N((p[i] + e[i]) / 2)); const g = N(Math.atan2(e[1] - p[1], e[0] - p[0]) * 180 / Math.PI), x = q(d, "#scR3"); x.dataset.full = g; x.value = +g.toFixed(3); };
+  const bad = () => { const [p, e] = line(); return ![...p, ...e, ...[0, 1, 2, 3].map(i => +q(d, "#scR" + i).value)].every(isFinite) ? "The line, the location and the angle are numbers." : !(etsCutFrame(p, e, n).L > 1e-9) ? "The start and the end of the line are at one place." : ""; };
+  const middle = () => { const [p, e] = line(); [0, 1, 2].forEach(i => q(d, "#scR" + i).value = N((p[i] + e[i]) / 2)); const g = onPlan ? N(Math.atan2(e[1] - p[1], e[0] - p[0]) * 180 / Math.PI) : fixed === 0 ? 90 : 0, x = q(d, "#scR3"); x.dataset.full = g; x.value = +g.toFixed(3); };
   // The angle shows to three places, as pictured (0.158), and the cut keeps all of it (SC1: 0.15763499) until it is typed over.
   const turn = () => { const x = q(d, "#scR3"); return x.dataset.full !== undefined && +x.value === +(+x.dataset.full).toFixed(3) ? +x.dataset.full : +x.value; };
   // The floors and walls cut, seen from above along the line.
   const paint = () => {
     const c = q(d, "#scV"), g = c.getContext("2d"); g.clearRect(0, 0, c.width, c.height); if (bad()) return;
-    const [p, e] = line(), L = Math.hypot(e[0] - p[0], e[1] - p[1]), cx = (e[0] - p[0]) / L, cy = (e[1] - p[1]) / L, k = (c.width - 24) / L, at = v => [12 + ((v[0] - p[0]) * cx + (v[1] - p[1]) * cy) * k, c.height / 2 - ((v[1] - p[1]) * cx - (v[0] - p[0]) * cy) * k];
+    const [p, e] = line(), {L, loc} = etsCutFrame(p, e, n), k = (c.width - 24) / L, at = v => { const q = loc(v); return [12 + q[0] * k, c.height / 2 - q[1] * k]; };
     g.save(); g.globalAlpha = 1 - q(d, "#scT").value / 100; g.beginPath(); g.rect(12, 8, c.width - 24, c.height - 16); g.clip();
-    for (const o of etsCutObjects(p, e, h, kinds())) { const pts = (o.type === "a" ? o.pts : [o.a, o.b]).map(at); g.beginPath(); pts.forEach((v, i) => i ? g.lineTo(...v) : g.moveTo(...v)); if (o.type === "a") { g.closePath(); g.fillStyle = "#00a2ff"; g.fill(); } g.strokeStyle = "#004a80"; g.stroke(); }
+    for (const o of etsCutObjects(p, e, h, kinds(), n)) { const pts = (o.type === "a" ? o.pts : [o.a, o.b]).map(at); g.beginPath(); pts.forEach((v, i) => i ? g.lineTo(...v) : g.moveTo(...v)); if (o.type === "a") { g.closePath(); g.fillStyle = "#00a2ff"; g.fill(); } g.strokeStyle = "#004a80"; g.stroke(); }
     g.restore(); g.strokeStyle = "#c00"; g.beginPath(); g.moveTo(12, c.height / 2); g.lineTo(c.width - 12, c.height / 2); g.stroke();
   };
   // The twelve forces of the load case shown. They are worked out when the form opens and with Refresh; with Auto Refresh Results after each change.
@@ -35272,22 +35280,22 @@ async function etsCutForces(a, b) {
   const forces = () => {
     clear(); const w = bad(); if (w) return formError(d, w); const got = etsCutElements(key);
     if (got.ask) { if (!laterAsk(got.ask, key, () => { if (d.isConnected) forces(); }) && !later.asking.size) formError(d, "The element joint forces could not be read."); return; }
-    if (got.why) return formError(d, got.why); const [p, e] = line(), r = etsCutSums(got.els, p, e, h, counts, [0, 1, 2].map(i => +q(d, "#scR" + i).value), turn());
+    if (got.why) return formError(d, got.why); const [p, e] = line(), r = etsCutSums(got.els, p, e, h, counts, [0, 1, 2].map(i => +q(d, "#scR" + i).value), turn(), n);
     // ETABS's side for elements that only touch the line has not been seen: say so and show nothing.
     if (r.along) return formError(d, "The line runs along the edges of shell elements. Move it a little to one side, so that it cuts through them.");
     formError(d, ""); d.querySelectorAll("[data-sum]").forEach(x => { const [side, i] = x.dataset.sum.split("|"), v = r[side][i]; x.value = String(+(Math.abs(v) < 5e-5 ? 0 : v).toFixed(4)); });
   };
   const changed = () => { paint(); if (q(d, "#scAuto").checked) forces(); else clear(); };
-  ["scA0", "scA1", "scB0", "scB1"].forEach(i => q(d, "#" + i).onchange = () => { if (!bad()) middle(); changed(); });
+  ["scA0", "scA1", "scA2", "scB0", "scB1", "scB2"].forEach(i => q(d, "#" + i).onchange = () => { if (!bad()) middle(); changed(); });
   ["scR0", "scR1", "scR2", "scR3"].forEach(i => q(d, "#" + i).onchange = changed);
   d.querySelectorAll("[data-kind]").forEach(x => x.onchange = changed); q(d, "#scT").oninput = paint;
   q(d, "#scF").onclick = () => { paint(); forces(); }; q(d, "#scAuto").onchange = () => { if (q(d, "#scAuto").checked) forces(); };
   d.querySelectorAll("[data-side]").forEach(b => b.onclick = async () => {
-    const w = bad(); if (w) return formError(d, w); const [p, e] = line(), cut = etsCutObjects(p, e, h, kinds()); if (!cut.length) return formError(d, "The line cuts no object of the kinds ticked.");
+    const w = bad(); if (w) return formError(d, w); const [p, e] = line(), cut = etsCutObjects(p, e, h, kinds(), n); if (!cut.length) return formError(d, "The line cuts no object of the kinds ticked.");
     formError(d, ""); const sd = (await hmRun("structure_definitions", {}, true)).result || {}, taken = [...(sd.section_cuts || []), ...(sd.groups || [])].map(x => x.name), name = etdNext(taken, "SCut");
     let j = await hmRun("define_group", {name}, true); if (!j.ok) return formError(d, j.error);
     j = await hmRun("assign_group_data", {group: name, objects: cut.map(o => o.name)}, true);
-    if (j.ok) j = await hmRun("define_section_cut", {name, group: name, defined_by: "Quadrilateral", quads: [[[p[0], p[1], p[2] - h], [e[0], e[1], e[2] - h], [e[0], e[1], e[2] + h], [p[0], p[1], p[2] + h]]], user_location: true, x: +q(d, "#scR0").value, y: +q(d, "#scR1").value, z: +q(d, "#scR2").value, rot_z: turn(), elem_side: b.dataset.side === "Left" ? "Negative" : "Positive"}, true);
+    if (j.ok) j = await hmRun("define_section_cut", {name, group: name, defined_by: "Quadrilateral", quads: [[[p, -h], [e, -h], [e, h], [p, h]].map(([v, k]) => v.map((x, i) => N(x + n[i] * k)))], user_location: true, x: +q(d, "#scR0").value, y: +q(d, "#scR1").value, z: +q(d, "#scR2").value, rot_z: turn(), elem_side: b.dataset.side === "Left" ? "Negative" : "Positive"}, true);
     if (!j.ok) { formError(d, j.error); return hmRun("define_group", {name, delete: true}, true); }
     hmSay(`Section cut ${name} saved (${cut.length} object${cut.length === 1 ? "" : "s"}). Its forces come with the next run.`);
   });
@@ -49974,7 +49982,7 @@ function edxDraw(p, g, to, T) {
 function edxHint(p) {
   const k = drawKind(), where = p && p.mode === "plan" ? storiesWhere(p.story) : "";
   if (k === "link") return hm.chain.length ? "Click the link's second joint." : `Click the link's first joint, then its second, in a plan view ${where} or by points in an elevation or the 3-D view.`;
-  if (k === "cut") return hm.chain.length ? "Click the end point of the section cutting line." : "Click the start point of the section cutting line in a plan view, then its end point.";
+  if (k === "cut") return hm.chain.length ? "Click the end point of the section cutting line." : "Click the start point of the section cutting line in a plan or elevation view, then its end point.";
   if (k === "dim") return ["Click the first point the dimension line measures.", "Click the second point.", "Click where the dimension line is drawn (its offset from the two points)."][Math.min(2, hm.chain.length)];
   if (k === "wopen") return edxS.woLock.W && edxS.woLock.H ? "Click a wall in an elevation or the 3-D view: the opening goes there (its locked sizes and distances from Properties of Object)." : hm.chain.length ? "Click the opening's opposite corner on the wall." : "Click one corner of the opening on a wall in an elevation or the 3-D view, then the opposite corner.";
   if (k === "grid") return hm.chain.length ? "Click the grid line's second point (along X or Y)." : "Click the grid line's first point in a plan view, then its second: an X or Y grid line goes there, moved by the Plan Offset Normal.";
@@ -50031,12 +50039,14 @@ async function edxClick(p, x, y, dbl) {
     return hmRun("add_links", flat ? {links: [[a[0] + nx, a[1] + ny, q[0] + nx, q[1] + ny]], stories: st, property: prop} : {links: [[a[0] + nx, a[1] + ny, a[2], q[0] + nx, q[1] + ny, q[2]]], property: prop});
   }
   if (panelKinds[k]) return panelClick(p, q, st);
-  if (p.mode !== "plan" && k !== "refpl" && k !== "stack") return hmSay(edxHint(p) + " (in a plan view)", true);
+  if (p.mode !== "plan" && k !== "refpl" && k !== "stack" && !(k === "cut" && p.mode === "elev" && p.line)) return hmSay(edxHint(p) + " (in a plan view)", true);
   if (safeDrawKinds.includes(k)) return safeDrawClick(p, q, st);
   if (k === "cut") {
+    const n = p.mode === "elev" ? camAxes(p.cam).d.map(v => Math.round(-v) + 0) : [0, 0, 1];
     if (!hm.chain.length) { hm.chain = [q]; draw(); $("hint").textContent = edxHint(p); return; }
     const a = hm.chain[0]; hm.chain = []; $("hint").textContent = edxHint(p); draw();
-    return Math.hypot(q[0] - a[0], q[1] - a[1]) < 1e-9 ? hmSay("Click an end point away from the start point.", true) : etsCutForces(a, [q[0], q[1], a[2]]);
+    const e = q.map((v, i) => n[i] ? a[i] : v);
+    return !(etsCutFrame(a, e, n).L > 1e-9) ? hmSay("Click an end point away from the start point.", true) : etsCutForces(a, e, n);
   }
   if (k === "dim") {
     if (hm.chain.length < 2) { hm.chain.push(q); draw(); $("hint").textContent = edxHint(p); return; }
