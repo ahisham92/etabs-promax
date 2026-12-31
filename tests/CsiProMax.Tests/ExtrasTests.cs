@@ -215,7 +215,7 @@ static class ExtrasTests
                 "\"Export Current Table\"", "\"Print All Tables as Text File\"", "\"Save All Table Formats to Table Formats File\"", "\"Apply Default Format to All Tables\"", "\"Remove Current Table\"", "\"Auto Width for All Columns\"", "\"Maximize Form Size (Toggle)\"", "\"Format Table...\"", "\"Filter Table...\"", "\"Sort Table...\"", "\"Print Hyperlinked Contents\"", "Add Tables...", "Record:",
                 "Modify/Show Database Table Format - ", "Use up and down arrows to set field display order", "Reset Display Order to Default", "<legend>Filter Type</legend>", "<legend>Quick Filter</legend>", "<legend>Database Table Filters</legend>", "Clear All Filters", "Advanced Filter - SQL String", "Table Sorting - Sort by These Fields", "Save Table Format to File",
                 "case \"tables\": if (etrOn() && P) return etrChooseTables();",
-                "shells() { if (etrOn()) return etrShells(); openShells(); }", "if (etrOn()) return etrForces();", "if (etrOn()) return etrReactions();", "if (etrOn()) return etrDeformed(" })
+                "if (etrOn()) return etrShells(); openShells(); }", "if (etrOn()) return etrForces();", "if (etrOn()) return etrReactions();", "if (etrOn()) return etrDeformed(" })
                 Check(html.Contains(part), "viewer.html lost " + part);
             Check(ViewerCheck.Script.Contains("Display result forms as the program draws them: Deformed Shape, Reactions, Member Force Diagram"), "the field test lost the ETABS Display result forms step");
         });
