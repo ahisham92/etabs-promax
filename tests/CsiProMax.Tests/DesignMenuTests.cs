@@ -131,7 +131,7 @@ static class DesignMenuTests
             });
         });
 
-        yield return ("design menu: SAP2000's picks are saved into the .SDB, bracing and targets beside it (real file)", () =>
+        yield return ("design menu: SAP2000's picks are saved into the .SDB, bracing and targets too (real file)", () =>
         {
             if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGN") is not { Length: > 0 } file) return;
             On(file, (link, again) =>
@@ -151,7 +151,7 @@ static class DesignMenuTests
                 Check(List(now["designs"]!["steel"]!["combinations"]!["Strength"]).SequenceEqual([combo]), "the steel combination: " + now["designs"]!["steel"]!.ToJsonString());
                 Check(List(now["designs"]!["steel"]!["groups"]).SequenceEqual(["CPM-DG"]), "the steel design group: " + now["designs"]!["steel"]!.ToJsonString());
                 Check(now["procedure_of"]![frame]?.ToString() == "No Design", "the procedure: " + now["procedure_of"]!.ToJsonString());
-                Check((now["bracing"]![frame]?["Lateral Bracing"]?["point"] as JsonArray)?.Count == 2, "the bracing: " + now["bracing"]!.ToJsonString());
+                Check((now["bracing"]![frame]?["Lateral Bracing"]?["point"] as JsonArray)?.Count == 3, "the bracing: " + now["bracing"]!.ToJsonString());
                 Check((now["displacement_targets"] as JsonArray)!.Count == 2, "the targets: " + now["displacement_targets"]!.ToJsonString());
             });
         });

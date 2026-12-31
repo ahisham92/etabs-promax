@@ -48,7 +48,7 @@ public static class SapKept
 
     /// <summary>SAP2000's steel design targets. A row of the displacement targets sent through SAP2000 26.3's table gave "System memory preserve
     /// error for OptimizationD!" and damaged the open model (PC check, 2026-12-30), and the time period targets are kept in the same way there,
-    /// so neither table is ever sent to SAP2000: the engineer types them in SAP2000's own form.</summary>
+    /// so neither table is ever sent to SAP2000: the save writes them in the .SDB, where SAP2000's own form does (SapRecords, 2026-12-31).</summary>
     public static bool IsDesignTarget(string table) => DesignTargets.Contains(new string([.. table.Where(char.IsLetterOrDigit)]), StringComparer.OrdinalIgnoreCase);
     static readonly string[] DesignTargets = [.. new[] { DesignSelections.SapDisplacementTargets, DesignSelections.SapPeriodTargets }.Select(t => new string([.. t.Where(char.IsLetterOrDigit)]))];
 
@@ -141,7 +141,7 @@ public static class SapKept
                     if (part == 'O' && key.Length == 0) continue;
                     foreach (var field in row.Keys.Where(out_.Contains).ToList())
                     {
-                        if (row[field] is { } value && !Free(value)) kept.Add(new Item(name, key, key.Length == 0 ? "" : row[key], field, value));
+                        if (row[field] is { } value && !Free(value) && SapDesign.OnlyWord(kind, part, code, field) is null) kept.Add(new Item(name, key, key.Length == 0 ? "" : row[key], field, value));
                         row.Remove(field);
                     }
                     if (part == 'O' && row.Keys.All(k => k == key || k == "GUID")) tables[table].Remove(row);
@@ -202,7 +202,7 @@ public static class SapKept
         var joints = items.Where(IsTarget).Select(i => i.Object).Distinct().Count();
         return (rest.Count == 0 ? ""
             : $". Not in SAP2000's own file: {Names(rest)}. No save of SAP2000 shows where it keeps {(rest.Count == 1 ? "this" : "these")}: the Engine keeps {(rest.Count == 1 ? "it" : "them")} beside the file, and its Run puts {(rest.Count == 1 ? "it" : "them")} into SAP2000 through its own tables (not proven). Opening the file in SAP2000 by hand does not show {(rest.Count == 1 ? "it" : "them")}")
-            + (design.Count == 0 ? "" : $". Kept beside the file only: {Names(design)}. Neither the save nor the Engine's Run puts steel design targets into SAP2000, as {DesignTargetsWhy}: type them in SAP2000's own form")
+            + (design.Count == 0 ? "" : $". Kept beside the file only: {Names(design)}. A steel design target needs its load case, its joint or mode, and a value more than 0; set these again")
             + (joints == 0 ? "" : $". The original position{(joints == 1 ? "" : "s")} of {joints} joint{(joints == 1 ? "" : "s")} with a target of {(joints == 1 ? "its" : "their")} own (Analyze > Modify Undeformed Geometry) {(joints == 1 ? "is" : "are")} kept beside the file, as SAP2000 keeps only the target");
     }
 }

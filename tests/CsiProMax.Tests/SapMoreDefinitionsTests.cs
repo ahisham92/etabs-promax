@@ -101,8 +101,6 @@ static class SapMoreDefinitionsTests
                 Call(e, "general_reference_line", new { name, points = new[] { new[] { 0.0, 0 }, [30, 0], [60, 10], [90, 10] }, curves = new object[] { new { CurveType = "None" }, new { CurveType = "Circular Curve", Radius = "41" }, new { CurveType = "None" }, new { CurveType = "None" } },
                     elevation = new object[] { new { S = "0", Z = "0" }, new { S = end, Z = "1" } } });
         }, [("GENERAL REFERENCE LINE 02 - PLAN POINTS", "GRLName=GRSHORT|X=30|CurveType=Circular Curve|Radius=41"), ("GENERAL REFERENCE LINE 03 - ELEVATION POINTS", "GRLName=GRLONG|S=120|Z=1")], Kept: false);
-        yield return new("a target joint position", e => Call(e, "assign_sap_loads", new { table = "Joint Target Position", objects = new[] { Joint(e) }, rows = new[] { new { TargetGX = "1.5", TargetGY = "2.5", TargetGZ = "3.25", TargetCase = "DEAD", TargetSF = "1" } } }),
-            [("JOINT COORDINATES", "TargetGX=1.5|TargetGY=2.5|TargetGZ=3.25|TargetCase=DEAD")], Kept: false) { Placed = ["TargetGX", "TargetCase"] };
         yield return new("the geometry changed to a target displacement", e => Call(e, "modify_undeformed_geometry", new { how = "target", @case = SdbSave.Tables(e.Model)["LOAD CASE DEFINITIONS"].Select(r => At(r, "Case")).First(), scale = 1, displacements = Bent(e) }),
             [("JOINT COORDINATES", "TargetSF=1")], Kept: false) { Placed = ["TargetGX", "TargetCase", "TargetSF"] };
         yield return new("nonprismatic parameters", e => Call(e, "assign_sap_loads", new { table = "Frame Nonprismatic Section Assignments", objects = new[] { Frame(e) }, rows = new[] { new { NPSectType = "Advanced", NPSectLen = "1.7", NPSectRD = "0.23" } } }),
@@ -192,7 +190,12 @@ static class SapMoreDefinitionsTests
             double[] U(string j) => up.Contains(j) ? j == up[^1] ? [0.004, 0, -0.006] : [0.002, 0, -0.003] : [0, 0, 0];
             var last = first.Find(r => At(r, "Joint") == up[^1])!;
             engine.Edit(m => { var story = m.Stories.Find(s => Math.Abs(m.Elevation(m.Stories.IndexOf(s)) - N(last, "Z")) < 1e-6)!.Name; var p = m.Points.Find(q => Math.Abs(q.X - N(last, "XorR")) < 1e-6 && Math.Abs(q.Y - N(last, "Y")) < 1e-6 && q.Below == 0)!.Name;
-                return SapObjectLoads.Assign(m, "Joint Target Position", [p + "@" + story], "", [new() { ["TargetGX"] = At(last, "XorR"), ["TargetGY"] = At(last, "Y"), ["TargetGZ"] = CsiProMax.E2k.E2kText.Number(N(last, "Z") + 0.01) }], "replace"); });
+                
+                // SAP2000 has no form for it, so neither has the Engine; a SAP2000 file can hold one.
+                try { SapObjectLoads.Assign(m, "Joint Target Position", [p + "@" + story], "", [new() { ["TargetGX"] = "1" }], "replace"); throw new Exception("a joint's target was typed"); } catch (ArgumentException ex) when (ex.Message.Contains("Modify Undeformed Geometry")) { }
+                Check(!SapObjectLoads.Forms.Contains("Joint Target Position"), "the form is offered");
+                var on = m.PointAssigns.Find(x => x.Point == p && x.Story == story); if (on is null) m.PointAssigns.Add(on = new() { Point = p, Story = story });
+                (on.Tables ??= [])["Joint Target Position"] = [new() { ["TargetGX"] = At(last, "XorR"), ["TargetGY"] = At(last, "Y"), ["TargetGZ"] = CsiProMax.E2k.E2kText.Number(N(last, "Z") + 0.01) }]; return 1; });
             var said = Call(engine, "modify_undeformed_geometry", new { how = "target", @case = "DEAD", scale = 1.5, displacements = first.Select(r => { var u = U(At(r, "Joint")); return new object[] { At(r, "Joint"), u[0], u[1], u[2] }; }) });
             Check(said.Contains($"\"joints_moved\":{up.Count}") || said.Contains($"\"joints_moved\": {up.Count}"), "joints moved: " + said);
             foreach (var r in JointRows())

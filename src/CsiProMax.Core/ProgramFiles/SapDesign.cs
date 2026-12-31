@@ -130,13 +130,17 @@ public static class SapDesign
         return Of(part) is { Length: > 0 } own ? own : Of(part == 'P' ? 'O' : 'P') is { Length: > 0 } other ? other : Toggles.Contains(item) ? ["No", "Yes"] : [];
     }
 
+    /// <summary>The word of a choice SAP2000 gives one word for and has no place for in its file (Chinese 2010 concrete's ColDesign, "Appendix E" in every export of 2026-12-31): there is nothing to
+    /// choose, to keep or to send. Null for every other item.</summary>
+    public static string? OnlyWord(string kind, char part, string code, string item) => PlaceOf(kind, part, code, item) is null && Words(kind, part, code, item) is [{ Length: > 0 } only] ? only : null;
+
     /// <summary>The lists of one preferences ('P') or overwrites ('O') table, by its fields.</summary>
     public static Dictionary<string, string[]> Choices(char part, string table)
     {
         var picks = new Dictionary<string, string[]>(StringComparer.Ordinal);
         if (Of(table) is var (kind, code))
             foreach (var item in Items(kind, part, code))
-                if (Words(kind, part, code, item.Name) is { Length: > 1 } words) picks.TryAdd(item.Name, words);
+                if (Words(kind, part, code, item.Name) is { Length: > 1 } words || OnlyWord(kind, part, code, item.Name) is { } only && (words = [only]).Length == 1) picks.TryAdd(item.Name, words);
         return picks;
     }
 

@@ -33,7 +33,7 @@ public static class S2kWriter
     {
         var result = Write(m, Path.GetFileName(path));
         // Steel design targets typed in the Engine stay out of the tables SAP2000 imports: a row of them damages the open model there
-        // (SapKept.IsDesignTarget, 2026-12-30). They are in the Engine's part of the file, and a file SAP2000 wrote with them keeps them.
+        // (SapKept.IsDesignTarget, 2026-12-30). The .sdb has them (SapRecords), and a file SAP2000 wrote with them keeps them.
         foreach (var table in new[] { DesignSelections.SapDisplacementTargets, DesignSelections.SapPeriodTargets })
         {
             var head = $"TABLE:  \"{table.ToUpperInvariant()}\"";
@@ -41,7 +41,7 @@ public static class S2kWriter
             if (at < 0 || m.Source is { Program: "sap2000" } source && source.Original.Contains(head, StringComparison.OrdinalIgnoreCase)) continue;
             var next = result.Text.IndexOf("TABLE:  ", at + head.Length, StringComparison.Ordinal);
             if (next < 0) next = result.Text.IndexOf("END TABLE DATA", at, StringComparison.Ordinal);
-            if (next > at) result = result with { Text = result.Text.Remove(at, next - at), Notes = [.. result.Notes, $"{table} are not in the .s2k's tables: {SapKept.DesignTargetsWhy}. Type them in SAP2000's own form."] };
+            if (next > at) result = result with { Text = result.Text.Remove(at, next - at), Notes = [.. result.Notes, $"{table} are not in the .s2k's tables: {SapKept.DesignTargetsWhy}. Save the model as .sdb to keep them, or type them in SAP2000's own form."] };
         }
         // The whole model goes with the file, after the tables, so the Modeler opens it again with nothing lost.
         File.WriteAllText(path, EmbeddedModel.Attach(ForProgram(result.Text), m), new UTF8Encoding(false));

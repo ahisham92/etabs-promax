@@ -490,6 +490,7 @@ public static partial class SdbSave
         var edits = new List<string>();
         using var filletUnits = new FilletUnits(SapPushover.Metre(S(now.GetValueOrDefault("PROGRAM CONTROL")?.FirstOrDefault() ?? [], "CurrUnits")));
         RodSizes(now);
+        CrossedAreas(was, now, edits);
         // SAP2000's file has the preferences of the one code each design uses. Those set for a code the engineer then changed again stopped the save (2026-12-31).
         var inUse = SapKept.CodesOf(now).ToDictionary(c => c.Kind, c => SapDesign.TableCode(c.Kind, c.Code), StringComparer.OrdinalIgnoreCase);
         foreach (var t in now.Keys.Where(t => t.StartsWith("PREFERENCES - ", StringComparison.OrdinalIgnoreCase) && !was.ContainsKey(t)).ToList())
@@ -635,6 +636,35 @@ public static partial class SdbSave
         return new Result(true, edits, [], kept.Count > 0 ? Open(ProgramFile.Read(bytes), title, kept) : back) { NotProven = writer.Unproven, Kept = kept };
     }
 
+    /// <summary>An area whose edges cross is taken off, as SAP2000 does: one drawn so is not in its model at all (PC script G1, SAP2000 26.3, 2026-12-31), one moved so was gone after its own save (AR1).
+    /// Its joints stay, and the save says which area it was.</summary>
+    public static void CrossedAreas(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, List<string> edits)
+    {
+        static HashSet<string> Crossed(Dictionary<string, List<Dictionary<string, string>>> t)
+        {
+            var at = new Dictionary<string, double[]>(StringComparer.Ordinal);
+            foreach (var r in t.GetValueOrDefault("JOINT COORDINATES") ?? [])
+                if (S(r, "GlobalX").Length > 0) at[S(r, "Joint")] = [D(r, "GlobalX"), D(r, "GlobalY"), D(r, "GlobalZ")];
+                else if (S2k.SapJointSystem.IsGlobal(r)) at[S(r, "Joint")] = [D(r, "XorR"), D(r, "Y"), D(r, "Z")];
+            var found = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var area in (t.GetValueOrDefault("CONNECTIVITY - AREA") ?? []).GroupBy(r => S(r, "Area")))
+            {
+                var joints = area.SelectMany(r => new[] { "Joint1", "Joint2", "Joint3", "Joint4" }.Select(k => S(r, k))).Where(j => j.Length > 0).ToList();
+                if (joints.Count >= 4 && joints.TrueForAll(at.ContainsKey) && SdbEdits.EdgesCross([.. joints.Select(j => at[j])])) found.Add(area.Key);
+            }
+            return found;
+        }
+        var gone = Crossed(now);
+        if (gone.Count > 0) gone.ExceptWith(Crossed(was));
+        if (gone.Count == 0) return;
+        foreach (var table in now.Keys.ToList())
+        {
+            var groups = table.StartsWith("GROUPS 2", StringComparison.OrdinalIgnoreCase);
+            if (now[table].RemoveAll(r => gone.Contains(groups ? S(r, "ObjectType") == "Area" ? S(r, "ObjectLabel") : "" : S(r, "Area").Length > 0 ? S(r, "Area") : S(r, "AreaName"))) > 0 && now[table].Count == 0) now.Remove(table);
+        }
+        foreach (var area in gone.Order(StringComparer.Ordinal)) edits.Add($"area {area} is taken off, because its edges cross: SAP2000 keeps no such area. To keep it, put its corners in order round its edge and save again");
+    }
+
     /// <summary>A Highway Curve in plan is given by its length; SAP2000 works out its radius, the length over the angle the line turns there (learn-curve-highway, 2026-12-31).</summary>
     static void HighwayRadii(Dictionary<string, List<Dictionary<string, string>>> tables)
     {
@@ -742,11 +772,6 @@ public static partial class SdbSave
             if (axes[S(r, "SectionCut")].FirstOrDefault() is { } old)
                 foreach (var (option, vector) in new[] { ("AxOption1", "AxVec"), ("PlOption1", "PlVec") })
                     if (S(r, option) != "User Vector" && Same(r, old, option) && new[] { "X", "Y", "Z" }.Any(x => !Same(r, old, vector + x))) r[option] = "User Vector";
-
-        // The rebar diagram's negative fill is the positive one's number: typed alone, it is given to the positive one, and the file has it for both.
-        var colours = Was("OPTIONS - COLORS - OUTPUT", "DeviceType");
-        foreach (var r in Now("OPTIONS - COLORS - OUTPUT"))
-            if (colours[S(r, "DeviceType")].FirstOrDefault() is { } old && S(r, "DFillRNeg") != S(old, "DFillRNeg") && S(r, "DFillRPos") == S(old, "DFillRPos")) (r["DFillRPos"], r["DFillRNeg"]) = (S(r, "DFillRNeg"), S(old, "DFillRNeg"));
 
         // The distance along the frame typed on a load placed by relative distances: the relative distance that gives it.
         foreach (var table in new[] { "FRAME LOADS - DISTRIBUTED", "FRAME LOADS - POINT" })
@@ -1759,13 +1784,6 @@ public static partial class SdbSave
         foreach (var (table, rows) in o.Where(kv => kv.Key.StartsWith("PREFERENCES - ", StringComparison.OrdinalIgnoreCase)))
             if (rows is [var pref] && (was.GetValueOrDefault(table) ?? []) is [var had] && S(had, "Provision") != S(pref, "Provision") && (back.GetValueOrDefault(table) ?? []) is [var saved])
                 foreach (var (k, v) in saved) if (k.StartsWith("Omega", StringComparison.Ordinal) || k.StartsWith("Phi", StringComparison.Ordinal)) pref.TryAdd(k, v);
-        // The rebar diagram's negative fill is the positive one's number (SdbModel, sap-vars v222): a new positive colour changes both.
-        const string outputColours = "OPTIONS - COLORS - OUTPUT";
-        foreach (var r in o.GetValueOrDefault(outputColours) ?? [])
-        {
-            static Dictionary<string, string>? Device(Dictionary<string, List<Dictionary<string, string>>> t, string device) => (t.GetValueOrDefault(outputColours) ?? []).Find(x => S(x, "DeviceType") == device);
-            if (Device(was, S(r, "DeviceType")) is { } b && S(b, "DFillRPos") != S(r, "DFillRPos") && S(b, "DFillRNeg") == S(r, "DFillRNeg") && Device(back, S(r, "DeviceType")) is { } f && S(f, "DFillRPos") == S(r, "DFillRPos")) r["DFillRNeg"] = S(f, "DFillRNeg");
-        }
         // A new steel I's torsion constant is SAP2000's own, worked out from its plates (SdbEdits.SapITorsion, as written):
         // the Engine's model keeps the textbook value (define_frame_shape was, every-option test 2026-12-15).
         if (o.TryGetValue(generalTable, out var newSections))

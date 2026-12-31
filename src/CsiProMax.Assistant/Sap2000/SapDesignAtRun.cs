@@ -60,13 +60,13 @@ public static class SapDesignAtRun
             }
             items.Add(k);
         }
+        // A lane discretized by its span too is in the file, and SAP2000 26.3 turns that choice off as it opens any file, its own as well (PC script G6, 2026-12-31). Its table takes it
+        // in the open model, with the number, so it goes in there before the analysis.
+        foreach (var lane in (tables.GetValueOrDefault("LANE DEFINITION DATA") ?? []).Where(r => r.GetValueOrDefault("DiscSpan") == "Yes"))
+            foreach (var field in new[] { "DiscSpan", "DiscSpanFac" })
+                if (lane.GetValueOrDefault(field) is { Length: > 0 } value) items.Add(new("LANE DEFINITION DATA", "Lane", lane.GetValueOrDefault("Lane") ?? "", field, value));
         return items;
     }
-
-    /// <summary>The steel design targets of the model, which are never sent (SapKept.IsDesignTarget); null when it has none.</summary>
-    internal static string? DesignTargetsSaid(Dictionary<string, List<Dictionary<string, string>>> tables) =>
-        SapKept.TakeOut(tables.ToDictionary(t => t.Key, t => t.Value.Select(r => new Dictionary<string, string>(r, r.Comparer)).ToList(), StringComparer.OrdinalIgnoreCase)).Where(k => SapKept.IsDesignTarget(k.Table)).ToList() is { Count: > 0 } targets
-            ? $"Not put into SAP2000, as {SapKept.DesignTargetsWhy}: {SapKept.Names(targets)}. Type them in SAP2000's own form if its steel design needs them; the analysis results do not depend on them." : null;
 
     const string Mechanical = "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES";
 
@@ -91,9 +91,7 @@ public static class SapDesignAtRun
                 if (!taken) again.Remove(kind);
             }
             var targets = tables.GetValueOrDefault("JOINT COORDINATES")?.Count(r => r.GetValueOrDefault("TargetGX") is { Length: > 0 }) ?? 0;
-            var typed = DesignTargetsSaid(tables); // before ToPut, which takes the rows out
             Put(link, ToPut(tables, again), said);
-            if (typed is not null) said.Add(typed);
 // The Engine's own Analyze > Modify Undeformed Geometry has moved the joints towards them, and the moved joints are in the file (2026-12-30).
             var shaped = tables.GetValueOrDefault("JOINT COORDINATES")?.Exists(r => r.GetValueOrDefault("TargetCase") is { Length: > 0 }) == true;
             if (targets > 0) said.Add(shaped ? $"The model was run in the shape Analyze > Modify Undeformed Geometry gave it for the target position{(targets == 1 ? "" : "s")} of {targets} joint{(targets == 1 ? "" : "s")}. Use it again if the loaded shape is not close enough yet."
