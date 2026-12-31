@@ -211,7 +211,7 @@ public sealed partial class SdbEdits
     /// A property whose scale factors are given gives them to the generated hinge as they are, on a section of any kind (Y1a,
     /// 2026-12-23: H1 on a concrete rectangle); one that uses the yield values needs a steel I frame, as SAP2000 itself deletes such a
     /// hinge on a concrete section with no bars ("Error in regenerating hinges", Y1a's first try).</summary>
-    public void AssignUserHinge(string frame, string hinge, double relativeDistance) => AssignUserHinge(frame, hinge, new HingeAt(1, relativeDistance));
+    public void AssignUserHinge(string frame, string hinge, double relativeDistance) => AssignUserHinge(frame, hinge, new HingeAt(1, relativeDistance), byCall: true);
 
     /// <summary>Where a user hinge is on its frame and what it is given there (NQ1, 2026-12-23): 1 at a relative distance, 2 at a distance from the I-end
     /// offset and 3 from the J-end's; a hinge length of its own in place of the property's (1 none, 2 absolute, 3 relative); its fibres' response saved.</summary>
@@ -232,7 +232,8 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>The same, at a place of any kind.</summary>
-    public void AssignUserHinge(string frame, string hinge, HingeAt at)
+    /// <param name="byCall">As SAP2000's API assigns it (P12); otherwise as its table does (NL1 to NQ4, NPQ8, NPQ10). They differ in three numbers of the record.</param>
+    public void AssignUserHinge(string frame, string hinge, HingeAt at, bool byCall = false)
     {
         Unlocked();
         var relativeDistance = at.Kind == 1 ? at.Distance : 0;
@@ -267,7 +268,7 @@ public sealed partial class SdbEdits
             if (MayNotDrop(assign)) throw Refused($"hinge {hinge} on frame {frame}, whose hinges may not drop load: only a deformation controlled hinge of one direction was seen so (HO3)");
             generated.Items![^1].Bytes = MadeForFrame(prop.Items![^1].Bytes, hinge, record, frame, at);
         }
-        PlaceUserHinge(assign, generated, props.IndexOf(prop) + 1, place, at, given is { YieldForce: true, YieldDispl: true });
+        PlaceUserHinge(assign, generated, props.IndexOf(prop) + 1, place, at, byCall && given is { YieldForce: true, YieldDispl: true });
     }
 
     /// <summary>Takes every user hinge off a frame, with the hinges generated for it, before the ones it has now are assigned again
@@ -425,7 +426,7 @@ public sealed partial class SdbEdits
             && materials[(int)m - 1].Field("Type")!.Number == 2; // a steel's record can hold the concrete part too (P12)
     }
 
-    void PlaceUserHinge(Value assign, Value generated, int property, int place, HingeAt at, bool yield)
+    void PlaceUserHinge(Value assign, Value generated, int property, int place, HingeAt at, bool byCall)
     {
         var props = HingeProperties();
         var g = generated.Items![^1].Bytes;
@@ -443,8 +444,8 @@ public sealed partial class SdbEdits
         if (!Is(item, "S_Hinge", 8) || x.Length != 56) throw NoTemplate("the user hinge record's 56 bytes");
         BinaryPrimitives.WriteInt32LittleEndian(x.AsSpan(0), property);
         BinaryPrimitives.WriteInt32LittleEndian(x.AsSpan(4), props.Count);
-        // Y1a's hinge of given values has 0 and 1 where P12's of yield values have 6 and 0.3.
-        if (!yield) { BinaryPrimitives.WriteInt32LittleEndian(x.AsSpan(8), 0); BinaryPrimitives.WriteDoubleLittleEndian(x.AsSpan(48), 1); }
+        // 0 and 1 where P12's, of yield values and assigned by the API, have 6 and 0.3.
+        if (!byCall) { BinaryPrimitives.WriteInt32LittleEndian(x.AsSpan(8), 0); BinaryPrimitives.WriteDoubleLittleEndian(x.AsSpan(48), 1); }
         BinaryPrimitives.WriteDoubleLittleEndian(x.AsSpan(16), at.Kind == 1 ? at.Distance : 0);
         BinaryPrimitives.WriteDoubleLittleEndian(x.AsSpan(24), at.Kind == 1 ? 0 : at.Distance);
         // SAP2000's tables take the end but not the distance from it (NQ1: 0.7 given, 0 kept), so no save has one.
@@ -456,8 +457,8 @@ public sealed partial class SdbEdits
         var last = item.Items![^1];
         while (last.Items is { Count: > 0 } inside) last = inside[^1];
         if (last.Bytes is { Length: > 0 } tail) (last.Bytes = (byte[])tail.Clone())[^1] = (byte)(at.Fibres ? 1 : 0); else last.Number = at.Fibres ? 1 : 0;
-        // The kind of the section's material: 1 on P12's steel frames, 2 on Y1a's concrete one.
-        if (OnConcrete(place) && item.Field("ASCE4113")?.Items?[0].Bytes is { Length: 162 } asce) asce[113] = 2;
+        // 1 on P12's steel frames, 2 on its concrete ones and on every frame given its hinge by the table (NL1 to NQ4).
+        if ((!byCall || OnConcrete(place)) && item.Field("ASCE4113")?.Items?[0].Bytes is { Length: 162 } asce) asce[113] = 2;
         assign.Field("DistType")!.Number = 5;
         assign.Field("Generated")!.Number = (assign.Field("Hinges")!.Items?.Count ?? 0) + 1;
         SetList(assign.Field("Hinges")!, [.. assign.Field("Hinges")!.Items ?? [], item]);
