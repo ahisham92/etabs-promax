@@ -89,6 +89,70 @@ static class EdbFunctionCodesTests
             Check(unproven == 0, $"{unproven} said not proven");
         });
 
+        // U1 to U7 of 2026-12-31 (pc-captures/tonight/etabs-steps-1231/z11): what FN1 to FN4 did not show, made by ETABS's own tables.
+        yield return ("edb function codes: the sites by place, countries, Italian codes, KDS zones and soils of ETABS's seven later saves are read, written and said in the .e2k as it does (CPM_FUNCTION_SITES)", () =>
+        {
+            if (Environment.GetEnvironmentVariable("CPM_FUNCTION_SITES") is not { Length: > 0 } folder || Environment.GetEnvironmentVariable("CPM_00_BASE") is not { Length: > 0 } basis) return;
+            var (bad, count) = (new List<string>(), 0);
+            foreach (var file in Directory.GetFiles(folder, "U?.EDB").Order())
+            {
+                var e2k = File.ReadLines(Path.ChangeExtension(file, ".e2k")).Select(l => E2kText.Tokenize(l)).Where(t => t.Count > 3 && t[0] == "FUNCTION" && t[2] == "FUNCTYPE").ToDictionary(t => E2kText.Unquote(t[1]));
+                var copy = ProgramModel.Open(ProgramFile.Read(basis));
+                var edits = new EdbEdits(copy);
+                foreach (var saved in EdbEdits.FunctionsIn(ProgramModel.Open(ProgramFile.Read(file))))
+                {
+                    var name = saved.Field("Name")!.Text;
+                    if (EtabsFunctionRecords.Shaped(saved) is not { Code: not (1 or 46) } shape) continue; // TSC-2018 without R, D and I stays points
+                    count++;
+                    void Bad(string what) => bad.Add($"{Path.GetFileName(file)} {name}: {what}");
+                    var read = EtabsFunctionRecords.Read(saved, shape);
+                    if (read.Values.Any(v => v.StartsWith('#'))) Bad(string.Join(" ", read));
+                    var text = EtabsFunctionRecords.ForText(new StructuralModel(), ["FUNCTION \"F\" " + string.Join(" ", EtabsFunctionRecords.Words(shape, read, 0.05))])[0];
+                    if (e2k.TryGetValue(name, out var line) && !Near(E2kText.Tokenize(text).Skip(2), line.Skip(2))) Bad($".e2k {text}\n      ETABS {string.Join(" ", line.Skip(2))}");
+                    // A country's vertical spectrum keeps what the table held before; the Engine keeps such a one as points.
+                    if (shape.Code == 15 && read["Direction"] == "Vertical" && read["Country"] != "Other") continue;
+                    try
+                    {
+                        read["DampRatio"] = "0.05";
+                        edits.SetCodedFunction(name, shape.Table, read);
+                        var made = EdbEdits.FunctionsIn(copy).Last();
+                        byte[] mine = SapFunctionRecords.Run(made), own = SapFunctionRecords.Run(saved);
+                        // What ETABS works out only later, in its form or an analysis: a zip code's latitude and longitude it has already, NTC's Tb, Tc and Td and SNiP's Tc not yet.
+                        foreach (var (at, n) in shape.Code switch { 13 when read["SsAndS1From"] == "Zip Code" => [(343, 16)], 18 when read["SsAndS1From"] == "Zip Code" => [(698, 16)], 20 or 47 => [(948, 24)], 51 => [(1350, 8)], _ => Array.Empty<(int, int)>() }) own.AsSpan(at, n).CopyTo(mine.AsSpan(at));
+                        if (Differs(mine, own, shape) is { } where) Bad(where);
+                        string Texts(Value f) => string.Join("|", f.Items!.Skip(3).Where(v => v.Kind == RecordLayouts.Kind.Text).Select(v => v.Text));
+                        if (Texts(made) != Texts(saved)) Bad($"texts {Texts(made)}, ETABS {Texts(saved)}");
+                    }
+                    catch (Exception ex) { Bad(ex.Message); }
+                }
+            }
+            Check(bad.Count == 0 && count > 50, $"{bad.Count} of {count}:\n    " + string.Join("\n    ", bad.Take(40)));
+            // ETABS writes eight figures.
+            static bool Near(IEnumerable<string> a, IEnumerable<string> b) => a.Count() == b.Count() && a.Zip(b).All(p => p.First == p.Second
+                || double.TryParse(p.First, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.TryParse(p.Second, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) <= 1e-6 * Math.Abs(x));
+        });
+
+        yield return ("edb function codes: a site by place keeps its place, in the file and in the .e2k, and the program's own values must come with it", () =>
+        {
+            const string asce = "Functions - Response Spectrum - ASCE7-10", ntc = "Functions - Response Spectrum - Italian NTC2018", ec8 = "Functions - Response Spectrum - Eurocode8-2004";
+            Dictionary<string, string> zip = new() { ["SsAndS1From"] = "Zip Code", ["ZipCode"] = "90012", ["Ss"] = "2.5", ["S1"] = "0.88", ["TL"] = "8", ["SiteClass"] = "D" };
+            var row = EtabsFunctionRecords.Completed(EtabsFunctionRecords.Of(asce)!, zip)!;
+            Check(row["ZipCode"] == "90012" && !row.ContainsKey("Latitude"), string.Join(" ", row));
+            Check(string.Join(" ", EtabsFunctionRecords.Words(EtabsFunctionRecords.Of(asce)!, row, 0.05)).Contains("OPTION ZIPCODE ZIPCODE 90012 SS 2.5"), "its words");
+            zip.Remove("Ss");
+            Check(EtabsFunctionRecords.Completed(EtabsFunctionRecords.Of(asce)!, zip, out var why) is null && why!.Contains("its own maps"), why ?? "");
+            Dictionary<string, string> island = new() { ["Source"] = "By Island", ["IslandName"] = "Lipari", ["LimitState"] = "SLV", ["UsageClass"] = "II", ["NominalLife"] = "50", ["PGA"] = "0.22", ["F0"] = "2.58", ["TcStar"] = "0.306", ["SpecType"] = "Design Horizontal", ["SoilType"] = "B", ["Topography"] = "T1", ["hOverH"] = "1", ["q"] = "2" };
+            var shape = EtabsFunctionRecords.Of(ntc)!;
+            row = EtabsFunctionRecords.Completed(shape, island)!;
+            Check(row["IslandName"] == "Lipari" && row["Source"] == "Island" && shape.Word == "NTC2018", string.Join(" ", row));
+            var text = EtabsFunctionRecords.ForText(new StructuralModel(), ["FUNCTION \"F\" " + string.Join(" ", EtabsFunctionRecords.Words(shape, row, 0.05))]);
+            Check(text[0].Contains("SPECTYPE \"NTC2008\" OPTION ISLAND ISLAND Lipari LIMITSTATE SLV"), text[0]);
+            Dictionary<string, string> norway = new() { ["Country"] = "Norway", ["Direction"] = "Horizontal", ["Ag"] = "0.3", ["SpecType"] = "1", ["GroundType"] = "D", ["Beta"] = "0.2", ["q"] = "2" };
+            Check(EtabsFunctionRecords.Completed(EtabsFunctionRecords.Of(ec8)!, norway) is { } no && no["S"] == "1.55" && no["Td"] == "1.6", "ETABS's own values of a country");
+            Dictionary<string, string> sabah = new(norway) { ["Country"] = "Malaysia", ["MSpecType"] = "Sabah", ["SpecType"] = "" };
+            Check(EtabsFunctionRecords.Completed(EtabsFunctionRecords.Of(ec8)!, sabah) is { } my && my["MSpecType"] == "Sabah" && !my.ContainsKey("SpecType") && my["Tc"] == "0.8", "a part of Malaysia");
+        });
+
         yield return ("edb function codes: no value of a code is said by the word that names the code, its type or its damping", () =>
         {
             foreach (var shape in EtabsFunctionRecords.All)
@@ -103,9 +167,9 @@ static class EdbFunctionCodesTests
         yield return ("edb function codes: a function of a code ETABS's .e2k has no word for goes into an .e2k file as the points of its curve", () =>
         {
             var m = new StructuralModel { Stories = [new Story { Name = "Base" }] };
-            const string table = "Functions - Response Spectrum - Italian NTC2018";
-            EtabsFunctions.Set(m, table, "NTC", new Dictionary<string, string> { ["Source"] = "User Specified", ["DampRatio"] = "0.05" }, [(0, 0.2), (0.5, 0.6), (4, 0.05)]);
-            string[] lines = ["  FUNCTION \"NTC\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"Code47\"  PGA 0.2", "  FUNCTION \"U\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"UBC97\"  CA 0.4  CV 0.4"];
+            const string table = "Functions - Response Spectrum - Mexico NTC-2004";
+            EtabsFunctions.Set(m, table, "NTC", new Dictionary<string, string> { ["Zone"] = "II", ["DampRatio"] = "0.05" }, [(0, 0.2), (0.5, 0.6), (4, 0.05)]);
+            string[] lines = ["  FUNCTION \"NTC\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"Code30\"  ZONE \"II\"", "  FUNCTION \"U\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"UBC97\"  CA 0.4  CV 0.4"];
             var text = EtabsFunctionRecords.ForText(m, lines);
             Check(text.Count == 3 && text[0].Contains("SPECTYPE \"USER\"") && text[1].Contains("TIMEVAL \"0  0.2  0.5  0.6  4  0.05\"") && text[2] == lines[1], string.Join("\n", text));
         });
@@ -135,13 +199,13 @@ static class EdbFunctionCodesTests
                 Define(engine, "SAW", "Time History - Sawtooth", new { Period = "1", RampTime = "0.25", NumCycles = "3", Amplitude = "2" }, "history");
                 Define(engine, "TSC", "Response Spectrum - TSC-2018", new { Ss = "0.6", S1 = "0.2", TL = "6", R = "8", D = "3", I = "1", SiteClass = "ZB", Direction = "Horizontal" });
                 var r = Save(basis, engine, one);
-                Check(r.Edits.Count(e => e.StartsWith("add function ")) == 6 && r.Edits.Single(e => e.Contains("User Defined")).StartsWith("add function TSC as User Defined points: The function's R 8"), string.Join(" | ", r.Edits));
+                Check(r.Edits.Count(e => e.StartsWith("add function ")) == 6 && !r.Edits.Any(e => e.Contains("User Defined")), string.Join(" | ", r.Edits));
                 engine = Engine(one);
                 Check(Of(engine, "KDS", "S") == "Response Spectrum - KDS 41 17 00-2019: 0.22" && Of(engine, "SP14", "Seismicity") == "Response Spectrum - SP 14 13330 2014: 8" && Of(engine, "IS", "Zone") == "Response Spectrum - IS1893 2016: IV"
-                    && Of(engine, "NTC", "SpecType") == "Response Spectrum - Italian NTC2018: Design Horizontal" && Of(engine, "SAW", "Period") == "Time History - Sawtooth: 1" && !Of(engine, "TSC", "Ss").Contains("TSC"), "opened: " + string.Join("; ", new[] { "KDS", "SP14", "IS", "SAW", "TSC" }.Select(n => Of(engine, n, "S"))));
+                    && Of(engine, "NTC", "SpecType") == "Response Spectrum - Italian NTC2018: Design Horizontal" && Of(engine, "SAW", "Period") == "Time History - Sawtooth: 1" && Of(engine, "TSC", "R") == "Response Spectrum - TSC-2018: 8", "opened: " + string.Join("; ", new[] { "KDS", "SP14", "IS", "SAW", "TSC" }.Select(n => Of(engine, n, "S"))));
                 Define(engine, "KDS", "Response Spectrum - KDS 41 17 00-2019", new { Zone = "II", S = "0.14", SiteClass = "S2", TL = "5", S_Wave = "Yes" });
                 r = Save(one, engine, two);
-                Check(r.Edits is ["set function KDS (Code48)"], string.Join(" | ", r.Edits));
+                Check(r.Edits is ["set function KDS (KOREAN KDS 41 17 00:2019)"], string.Join(" | ", r.Edits));
                 Check(Of(Engine(two), "KDS", "SiteClass").EndsWith(": S2"), "changed: " + Of(Engine(two), "KDS", "SiteClass"));
                 // ETABS's own file of 150 functions, with one more: the others are no change.
                 foreach (var n in new[] { "FN1", "FN2", "FN3", "FN4" })

@@ -22551,6 +22551,8 @@ async function hmFrameSection(s, after, copy, newShape) {
   const matsOf = k => mats.filter(m => program === "safe" ? !/rebar|tendon/i.test(m.type) : k === "concrete" ? /concrete/i.test(m.type) : k === "cold" ? /coldformed|steel/i.test(m.type) : k === "steel" ? /steel|aluminum|coldformed/i.test(m.type) && !/rebar|tendon/i.test(m.type) : k === "any" ? true : !/concrete|rebar|tendon/i.test(m.type)).map(m => m.name);
   const conc = () => mats.filter(m => /concrete/i.test(m.type)).map(m => m.name);
   const iSecs = () => (pd.frame_sections || []).filter(x => x.shape === "Steel I/Wide Flange" && x.name !== (cur && cur.name)).map(x => x.name);
+  // A custom steel joist's chords are double angles or double channels and its web a steel rod: ETABS's lists hold no other (F22, 2026-12-31).
+  const ofShape = (...shapes) => (pd.frame_sections || []).filter(x => shapes.includes(x.shape)).map(x => x.name), chords = () => ofShape("Steel Double Angle", "Steel Double Channel"), rods = () => ofShape("Steel Rod");
   const secs = () => (pd.frame_sections || []).filter(x => x.name !== (cur && cur.name)).map(x => x.name);
   // The boxes in ETABS's display units, as pictured (Frame/00-31, kip-ft model): section sizes in in, areas in², I in⁴,
   // span and BRB lengths in ft, weight lb/ft, stiffness kip/in, force kip, moment kip-ft; the values kept in the model's.
@@ -22611,9 +22613,9 @@ async function hmFrameSection(s, after, copy, newShape) {
       <fieldset id="jEnv"><legend>ASD Joist Capacity Data (Envelope)</legend><div class="ex">${[["MomentCap", "Moment Capacity", "FL", 14.3333 * 12], ["ShearCap", "Shear Capacity", "F", 2], ["MinSpanLen", "Minimum Span Length", "Ls", 120], ["MaxSpanLen", "Maximum Span Length", "Ls", 240]].map(dimRow).join("")}</div></fieldset>
       <fieldset id="jUni"><legend>ASD Joist Capacity Data (Uniform Load)</legend><div class="ex">${[["SpanLength", "Span Length", "Lm", 240], ["TLCapacity", "Total Load Capacity", "FpL", 0], ["LLDeflCap", "LL Deflection Capacity", "FpL", 0], ["MomInertia", "Moment of Inertia", "L4m", 0]].map(dimRow).join("")}</div></fieldset>`; }
     else if (sp.special === "customJoist") own = `<fieldset><legend>Top Chord Bottom Chord and Web Member Sections</legend><div style="display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center">
-      <span>Top Chord</span>${sel("jTop", secs(), extras.TopChord)}<button class="dots" data-mb2="jTop">...</button><label><input type="radio" name="jTr" value="Warren" ${extras.TrussType !== "Pratt" ? "checked" : ""}> Warren Truss</label>
-      <span>Bottom Chord</span>${sel("jBot", secs(), extras.BottomChord)}<button class="dots" data-mb2="jBot">...</button><label><input type="radio" name="jTr" value="Pratt" ${extras.TrussType === "Pratt" ? "checked" : ""}> Pratt Truss</label>
-      <span>Web Members</span>${sel("jWeb", secs(), extras.WebMembers)}<span></span><span></span></div></fieldset>
+      <span>Top Chord</span>${sel("jTop", chords(), extras.TopChord)}<button class="dots" data-mb2="jTop">...</button><label><input type="radio" name="jTr" value="Warren" ${extras.TrussType !== "Pratt" ? "checked" : ""}> Warren Truss</label>
+      <span>Bottom Chord</span>${sel("jBot", chords(), extras.BottomChord)}<button class="dots" data-mb2="jBot">...</button><label><input type="radio" name="jTr" value="Pratt" ${extras.TrussType === "Pratt" ? "checked" : ""}> Pratt Truss</label>
+      <span>Web Members</span>${sel("jWeb", rods(), extras.WebMembers)}<span></span><span></span></div></fieldset>
       <fieldset><legend>Geometry</legend><div class="ex" style="grid-template-columns:auto 90px auto;justify-content:start">${[["Depth", "Depth", "L", 10], ["PanelWidth", "Panel Width", "L", 120]].map(dimRow).join("")}</div></fieldset>`;
     else if (sp.special === "brb") own = `<fieldset><legend>BRB Weight</legend><div class="ex">${dimRow(["Weight", "Total BRB Weight", "F", 0.9468])}</div></fieldset>
       <fieldset><legend>BRB Section Dimensions</legend><div class="ex">${[["t3", "Overall Depth (for drawing only)", "L", 6], ["t2", "Overall Width (for drawing only)", "L", 6], ["AreaYC", "Area of Yielding Core", "L2", 1], ["StiffES", "Stiffness of Elastic Segment", "K", 2329.7245], ["LengthYC", "Length of Yielding Core", "Ls", 168], ["LengthES", "Length of Elastic Segment", "Ls", 56.7456]].map(dimRow).join("")}</div>
@@ -33921,9 +33923,11 @@ SAP_RS["EuroCode8 1994"] = {
 
 // A country with values of its own and ground S1 (Q5, 2026-12-23): the Engine does not know them, so S, Tb, Tc, Td and Beta are typed.
 const EC8_OWN = v => (["Norway", "Portugal", "Singapore", "Other"].includes(v.Country) || v.GroundType === "S1") && !EC8_COUNTRY(v);
-// Five ETABS has itself and lets no one change (F119, F120, F122, G107 to G111, 2026-12-23): [S, TB, TC, TD], type 1.
-const EC8_COUNTRY = v => v._etabs && v.Direction !== "Vertical" && v.SpecType !== "2" && {"Norway B": [1.3, 0.1, 0.25, 1.5],
-  "Portugal B": [1.35 - 0.35 / 3 * (Math.min(4, Math.max(1, RS.n(v.Ag) * 9.80665)) - 1), 0.1, 0.6, 2], "Singapore C": [1.6, 0.4, 1.1, 10.4], "Singapore D": [2.5, 0.9, 1.6, 4.6], "Singapore S1": [3.2, 1.6, 2.4, 2.4]}[v.Country + " " + v.GroundType];
+// Those ETABS has itself and lets no one change (F119, F120, F122, G107 to G111 of 2026-12-23, U3 of 2026-12-31): [S, TB, TC, TD], type 1.
+const EC8_PT = (v, most) => most - (most - 1) / 3 * (Math.min(4, Math.max(1, RS.n(v.Ag) * 9.80665)) - 1);
+const EC8_COUNTRY = v => v._etabs && v.Direction !== "Vertical" && v.SpecType !== "2" && {"Norway A": [1, 0.1, 0.2, 1.7], "Norway B": [1.3, 0.1, 0.25, 1.5],
+  "Norway C": [1.4, 0.1, 0.3, 1.5], "Norway D": [1.55, 0.15, 0.4, 1.6], "Norway E": [1.65, 0.1, 0.3, 1.4],
+  "Portugal A": [1, 0.1, 0.6, 2], "Portugal B": [EC8_PT(v, 1.35), 0.1, 0.6, 2], "Portugal C": [EC8_PT(v, 1.6), 0.1, 0.6, 2], "Portugal D": [EC8_PT(v, 2), 0.1, 0.8, 2], "Portugal E": [EC8_PT(v, 1.8), 0.1, 0.6, 2], "Singapore C": [1.6, 0.4, 1.1, 10.4], "Singapore D": [2.5, 0.9, 1.6, 4.6], "Singapore S1": [3.2, 1.6, 2.4, 2.4]}[v.Country + " " + v.GroundType];
 SAP_RS["EuroCode8 2004"] = {
   table: "Function - Response Spectrum - EuroCode8 2004",
   title: "Response Spectrum EuroCode 8 - 2004 Function Definition",
@@ -34217,7 +34221,7 @@ SAP_RS["Italian 3274"] = {
     {k: "PGA", label: "Peak Ground Acceleration", def: "0.25"},
     {k: "SoilType", label: "Soil Type", choices: ["A", "B", "C", "D", "E"], def: "C"},
     {k: "StructFact", label: "Structure Factor", def: "1."},
-    {k: "SpecLevel", label: "Spec Level/Direction/Structure", choices: ["SLU/H/Building", "SLU/V/Building", "Elastic/H/Building", "Elastic/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "Elastic/H/Bridge", "Elastic/V/Bridge"], etChoices: ["SLU/H/Building", "SLU/V/Building", "SLD/H/Building", "SLD/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "SLD/H/Bridge", "SLD/V/Bridge"], def: "SLU/H/Building"},
+    {k: "SpecLevel", label: "Spec Level/Direction/Structure", choices: ["SLU/H/Building", "SLU/V/Building", "Elastic/H/Building", "Elastic/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "Elastic/H/Bridge", "Elastic/V/Bridge"], etChoices: ["SLU/H/Building", "SLU/V/Building", "EL/H/Building", "EL/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "EL/H/Bridge", "EL/V/Bridge"], def: "SLU/H/Building"},
     // One SAP2000 drop-down writes three table fields: Direction and StructType follow it and are not drawn.
     {k: "Direction", label: "Direction", out: true, hidden: true},
     {k: "StructType", label: "Structure Type", out: true, hidden: true},
@@ -34827,7 +34831,7 @@ SAP_RS["Peru NTE E.030 2014"] = {
   layout: "side",
   items: [
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3"], etChoices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4"], def: "Zone 2"},
-    {k: "Category", label: "Occupation Category", choices: ["A", "B", "C"], etChoices: ["A1", "A2", "B", "C"], def: "B"},
+    {k: "Category", label: "Occupation Category", choices: ["A", "B", "C"], def: "B"}, // ETABS has no A1 and A2 (U6, 2026-12-31),
     {k: "SoilType", label: "Soil Type", choices: ["S0", "S1", "S2", "S3"], def: "S1"},
     {k: "Ia", label: "Irregularity Factor, Ia", def: "1."},
     {k: "Ip", label: "Irregularity Factor, Ip", def: "1."},
@@ -34995,7 +34999,7 @@ SAP_RS["TSC-2018"] = {
     {k: "D", label: "System Overstrength, D", indent: true, def: "3."},
     {k: "I", label: "Occupancy Importance, I", indent: true, def: "1."},
     {blank: true},
-    {k: "SiteClass", label: "Site Class", choices: ["ZA", "ZB", "ZC", "ZD", "ZE"], etChoices: ["ZA", "ZB", "ZC", "ZD", "ZE", "ZF"], def: "ZB"},
+    {k: "SiteClass", label: "Site Class", choices: ["ZA", "ZB", "ZC", "ZD", "ZE"], def: "ZB"},
     {k: "Fs", label: "Site Coefficient, Fs", indent: true, out: true, en: v => v.SiteClass === "ZF"},
     {k: "F1", label: "Site Coefficient, F1", indent: true, out: true, en: v => v.SiteClass === "ZF"},
     {k: "SpecDir", label: "Design Spectrum Direction", indent: true, choices: ["Horizontal", "Vertical"], def: "Horizontal"},
@@ -35074,7 +35078,7 @@ SAP_RS["Venezuela COVENIN 1756-2:2019"] = {
   items: [
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4", "Zone 5", "Zone 6", "Zone 7"], def: "Zone 3"},
     {k: "Form", label: "Spectral form", choices: ["1", "2", "3", "4"], def: "2"},
-    {k: "Correction", label: "Correction Factor", choices: ["0.70", "0.75", "0.80", "0.90", "0.95", "1.00"], etChoices: ["0.65", "0.70", "0.75", "0.80", "0.85", "0.90", "0.95", "1.00"], def: "0.80"},
+    {k: "Correction", label: "Correction Factor", choices: ["0.70", "0.75", "0.80", "0.90", "0.95", "1.00"], def: "0.80"},
     {k: "Classification", label: "Classification by Use", choices: ["A", "B1", "B2", "C"], def: "B2"},
     {k: "R", label: "Response Modification Factor, R", def: "2."},
   ],
@@ -35193,7 +35197,7 @@ const ET_RS = {
   "Korean KDS 41 17 00:2019": null, "Korean KDS 41 17 00:2024": null,
   "Mexico CFE-2008": etRs("Mexico CFE-2008", "Response Spectrum Function - Mexico CFE-2008", "A", "Mexico CFE-2008", [
     {k: "Z", s: "Zone", label: "Seismic Zone, Z"}, {k: "Class", s: "Classification", label: "Structural Calssification"}, {k: "S", s: "SoilType", label: "Soil Type, S"},
-    {k: "Q", s: "BehaviorFactor", label: "Seismic Behavior Factor, Q"}, {k: "I", s: "CorrectionFactor", label: "Correction Factor by Irregularityr, I"}], {legend: "Define Function"}),
+    {k: "Q", s: "BehaviorFactor", label: "Seismic Behavior Factor, Q"}, {k: "I", s: "CorrectionFactor", label: "Correction Factor by Irregularityr, I", choices: ["1", "0.8"]}], {legend: "Define Function"}),
   "Mexico CFE-93": etRs("Mexico CFE-93", "Response Spectrum Function - Mexico CFE-93", "A", "Mexico CFE-93", [
     {k: "Z", s: "Zone", label: "Seismic Zone, Z"}, {k: "Class", s: "Classification", label: "Structural Calssification"}, {k: "S", s: "SoilType", label: "Soil Type, S"},
     {k: "Q", s: "BehaviorFactor", label: "Seismic Behavior Factor, Q"}, {k: "I", s: "CorrectionFactor", label: "Correction Factor by Irregularityr, I"}], {legend: "Define Function"}),

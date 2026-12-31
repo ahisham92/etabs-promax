@@ -30,6 +30,7 @@ static class FrameShapeText
         ["Steel Castellated"] = [],
         ["Steel Cellular"] = [],
         ["Standard Joist Section"] = [],
+        ["Custom Steel Joist"] = [],
     };
 
     // A joist's and a brace's own values, in blocks of their own after the concrete sections.
@@ -46,9 +47,10 @@ static class FrameShapeText
         ("BU I Cover Plate", "BUILTUPISECTION", [("BOTPLATEMATERIAL", "BPMaterial"), ("BOTPLATEWIDTH", "BPWidth"), ("BOTPLATETHICK", "BPThickness")]),
         ("Steel Castellated", "CASTELLATEDSECTION", [("TOPROOTSECTION", "TopRootISection"), ("BOTTOMROOTSECTION", "BottomRootISection"), ("HOLESPACING", "HoleSpacing"), ("HOLEWIDTH", "HoleWidth"), ("HOLEHEIGHT", "HoleHeight")]),
         ("Steel Cellular", "CELLULARSECTION", [("TOPROOTSECTION", "TopRootISection"), ("BOTTOMROOTSECTION", "BottomRootISection"), ("HOLESPACING", "HoleSpacing"), ("HOLEWIDTH", "HoleDiameter"), ("HOLEHEIGHT", "HoleDiameter")]),
+        ("Custom Steel Joist", "CUSTOMSTEELJOIST", [("DEPTH", "Depth"), ("PANELLENGTH", "PanelWidth"), ("TRUSSTYPE", "TrussType"), ("TOPCHORDSECTION", "TopChord"), ("BOTTOMCHORDSECTION", "BottomChord"), ("JOISTWEBSECTION", "WebMembers")]), // F22
     ];
 
-    static bool IsName(string field) => field is "DesignType" or "FillMat" or "EncaseMat" or "EmbedISect" or "ISection" or "TPMaterial" or "BPMaterial" or "TopRootISection" or "BottomRootISection" or "MirrorAbt2";
+    static bool IsName(string field) => field is "DesignType" or "FillMat" or "EncaseMat" or "EmbedISect" or "ISection" or "TPMaterial" or "BPMaterial" or "TopRootISection" or "BottomRootISection" or "MirrorAbt2" or "TrussType" or "TopChord" or "BottomChord" or "WebMembers";
 
     static bool Bottom(string field) => field.StartsWith("BP", StringComparison.Ordinal);
     static bool Plate(string field) => field.StartsWith("TP", StringComparison.Ordinal) || Bottom(field);

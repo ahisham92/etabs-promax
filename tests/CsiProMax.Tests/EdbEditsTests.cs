@@ -1519,7 +1519,7 @@ static partial class EdbEditsTests
             edits.SetUserFunction("CPM-RS", 1, [(0, 0.2), (1, 0.3), (2, 0.1)], 0.04);
             var again = Open(back.Write());
             var f = again.Section(6).Items![9].Items!;
-            byte[] RunOf(Value r, int a, int b) => r.Items!.Skip(a).Take(b - a + 1).SelectMany(x => x.Kind == RecordLayouts.Kind.Int32 ? BitConverter.GetBytes((int)x.Number) : x.Kind == RecordLayouts.Kind.Byte ? [(byte)x.Number] : x.Bytes).ToArray();
+            byte[] RunOf(Value r, int a, int b) => r.Items!.Skip(a).Take(b - a + 1).SelectMany(x => x.Kind == RecordLayouts.Kind.Int32 ? BitConverter.GetBytes((int)x.Number) : x.Kind == RecordLayouts.Kind.Byte ? [(byte)x.Number] : x.Kind == RecordLayouts.Kind.Text ? [0] : x.Bytes).ToArray();
             var sine = RunOf(f[2], 113, 159);
             Check(f[2].Items![4].Number == 2 && BitConverter.ToDouble(sine, 241) == 1 && BitConverter.ToInt32(sine, 249) == 8 && BitConverter.ToInt32(sine, 253) == 2 && BitConverter.ToDouble(sine, 257) == 1 && f[2].Items[161].Items is null,
                 "sine: code 2, period, steps, cycles and amplitude at I03's places, no points");

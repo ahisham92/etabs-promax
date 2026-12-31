@@ -1706,6 +1706,14 @@ public static partial class EdbSave
                 Do($"add steel angle {f.Name} {N(ad)} x {N(ab)} x {N(atf)} like {angleLike.Name}{angleSaid}", e => { e.AddSteelAngle(f.Name, angleLike.Name, f.Material, ad, ab, atf, atw, lengthM); e.SetFrameSectionModifiers(f.Name, angleMods); });
                 continue;
             }
+            // A tee, a double angle, a double channel or a rod of the engineer's own sizes, as ETABS's own (SHAPES, 2026-12-31).
+            if (was.Target == ProgramOptions.Etabs && f.Shape is "Steel Tee" or "Steel Double Angle" or "Steel Double Channel" or "Steel Rod")
+            {
+                if (f.Number("D") is not { } depth || f.Shape != "Steel Rod" && (f.Number("B") is null || f.Number("TF") is null || f.Number("TW") is null)) { No($"frame section {f.Name} ({f.Shape})"); continue; }
+                var (width, flange, wall, gap, shapeMods) = (f.Number("B") ?? depth, f.Number("TF") ?? 0, f.Number("TW") ?? 0, f.Number("DIS") ?? 0, FrameModifiers(f.Lines));
+                Do($"add {f.Shape.ToLowerInvariant()} {f.Name} {N(depth)}{(f.Shape == "Steel Rod" ? "" : " x " + N(width))}", e => { e.AddSteelShape(f.Name, f.Shape, f.Material, depth, width, flange, wall, gap, lengthM); e.SetFrameSectionModifiers(f.Name, shapeMods); });
+                continue;
+            }
             // A steel I with equal flanges or a steel pipe, built on a copy of the last frame section of the file
             // (EdbEdits.AddSteelSection), with ETABS's own values since 2026-12-22 (Ahmed: "it should be matched").
             if (f.Shape is "Steel I/Wide Flange" or "Steel Pipe" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } anyLike)
@@ -3492,7 +3500,7 @@ public static partial class EdbSave
 
         // Everything else the two models hold, compared as text: any other difference is named.
         var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "PERFORMANCECHECKNEW", "PERFORMANCECHECKNEWDEMANDSET", "PERFORMANCECHECKNEWDEMANDSETLOAD", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
-            "MATERIAL", "FRAMESECTION", "BUILTUPISECTION", "CASTELLATEDSECTION", "CELLULARSECTION", "JOISTSECTION", "BRBSECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "GENGRID", "GRIDSYSTEM", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
+            "MATERIAL", "FRAMESECTION", "BUILTUPISECTION", "CASTELLATEDSECTION", "CELLULARSECTION", "CUSTOMSTEELJOIST", "JOISTSECTION", "BRBSECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "GENGRID", "GRIDSYSTEM", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
         // Developed elevations, dimension lines, reference geometry and link objects: written or named by their plan (Ehab 2026-12-07).
         // A link's ends: joints the file has, or ones this save adds, as a strip's (tonight's E2, 2026-12-14).
         RefGeometryPlan(was, now, Do, No, (e, point, story) =>

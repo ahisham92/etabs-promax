@@ -62,9 +62,9 @@ Proven since (2026-12-31, ETABS 23.2 on Ahmed's PC, 109 files the Engine wrote, 
 - The .e2k exported from ETABS's own AS1a.EDB beside ETABS's own text of it: every frame, floor and edge release line the same. ETABS
   imported it, D0396, GP9a and GP9c with no error, and what it saved is what it makes of its own text, but for a floor's joint offsets and a wall's
   thickness overwrites (named), dimension lines, and steel deflection limits in length, which ETABS works out from the ratios. Words no text of ETABS's has shown are left out of it and named.
-- User hinge properties in that .e2k: all 2,313 lines of ETABS's own text of its hinges (GP9a to GP9f) are the same. Named instead, as no text
-  shows their words: a Kinematic, Takeda or Concrete hysteresis, degrading or BRB values that differ in compression, P-M3, a proportion of the
-  negative side only, and which frames have a user hinge.
+- User hinge properties in that .e2k: every line of ETABS's own text of its hinges (GP9a to GP9f, and H1 to H3 of 2026-12-31 with Kinematic, Takeda,
+  Concrete and unsymmetric BRB hysteresis and P-M3) is the same. Named instead, as no text shows their words: degrading values that differ in
+  compression, a proportion of the negative side only, and which frames have a user hinge.
 
 - 131 files ETABS 23.2 saved one after another, each after one more edit of its own (2026-12-31: scripts NPZ, NPZ2, NPZ4, NPZ5 and NPZ6, and 16 forms
   by hand): the Engine reads each, saves what it read onto the file before it, and both read the same, word for word of the text. New with
@@ -689,20 +689,23 @@ byte for byte (`EdbFunctionCodesTests`). What they do not show:
 
 | What | Written from | What would prove it |
 | --- | --- | --- |
-| Site class ZF of TSC-2018: ETABS's own list ends at ZE, so there is none to compare (F09, 2026-12-31) | The list's order; such a function is kept as points anyway | A function of ETABS's own form |
+| Italian NTC: the words EH, EV and DV of the .e2k and its site OPTION USER; the limit states SLO and SLC, the use classes I, III and IV; the 3274's elastic vertical; SNiP's Tc of soil IA | DH, LAT/LONG and ISLAND, SLD and SLV, class II and the elastic horizontal of U5, and the lists' order | One such function saved by ETABS |
 
-These stay User Defined points of the same curve, and the save says so, because no save shows how ETABS keeps them: a site by latitude and
-longitude, zip code or island; a site class F without its own coefficients; ASCE 7-22's vertical spectrum; Eurocode 8 for other countries than CEN Default,
-but for ground B of Norway and Portugal and Singapore's three grounds; the Italian 3274's SLD levels; KDS's zone User; Mexico CFE-2008 with I 0.9 or
-0.7; Peru 2014's A1 and A2; SNiP's soil I; TSC-2018; Venezuela's factors 0.65 and 0.85. A function of each made in ETABS's own form
-would show it.
+ETABS's saves U1 to U7 (2026-12-31) and its form's TSC-2018 (F09) hold 62 more: sites by latitude and longitude, zip code and island, Norway, Portugal, the
+three parts of Malaysia, KDS's zone User, SNiP's soils IA and IB. The Engine reads each with ETABS's values, writes it the same and words it in the .e2k as ETABS
+does. For a new site by place Ss and S1 (ag, F0 and Tc*) must come with it: ETABS takes them from maps of its own, which the Engine has not. Choices ETABS does not have
+are out of its forms: the Italian 3274's SLD, Mexico CFE-2008's I 0.9 and 0.7, Peru 2014's A1 and A2, Venezuela's 0.65 and 0.85, TSC-2018's ZF.
+
+These stay User Defined points of the same curve, and the save says so: a site class F without its own coefficients; ASCE 7-22's vertical spectrum (ETABS's table makes it
+horizontal); Eurocode 8 for other countries than CEN Default, Norway, Portugal, Singapore, Malaysia and Other, for the grounds of Malaysia no save has (C, E), and a country's
+vertical spectrum.
 
 ETABS also opened the 48 functions the Engine wrote at places no save had shown (EF2.EDB, 2026-12-24): it read every choice as it was written.
 ETABS opened 395 functions the Engine wrote (EF1.EDB, 2026-12-23) with the values given and the Engine's curve, but for these, which stay
 User Defined points now because ETABS's own curve is another: Peru E.030's irregular structure (ETABS takes a quarter off R again at each
 opening: 7 became 5.25, and its save held 3.94), NBCC 2015 (its save puts Sa(5.0) where F(5.0) is, so 5 s is wrong when the file is opened
-again), SNiP's vertical spectrum (it does not follow ag), a country's own Eurocode 8 values (it has its own), SP 14 at seismicity 9 with soil
-III or IV (it gives nought, and the form gives no spectrum), and TSC-2018, which has no curve without R, D and I. The first two are ETABS's own saves of functions made by its own tables too.
+again), SNiP's vertical spectrum (it does not follow ag), a country's own Eurocode 8 values (it has its own) and SP 14 at seismicity 9 with soil
+III or IV (it gives nought, and the form gives no spectrum). The first two are ETABS's own saves of functions made by its own tables too.
 
 ETABS leaves 18 of these tables out of its own .e2k (NBCC, the Italian codes, KBC, KDS, Mexico, NEHRP 97, NZS 1170). One of those made in the
 Engine goes into an exported .e2k as User Defined points. One read from an .EDB has no points there, and an .e2k does not carry it, as with ETABS's own export.
@@ -753,7 +756,7 @@ Not in the program's own file:
 | --- | --- |
 | Draw > Working Planes (ETABS) | Beside the .EDB (`.EDB.panels.json`), said at the save |
 | ETABS isolated column footings and soil profiles | No place known: the save says so by name |
-| ETABS section shapes the Engine makes by a stand-in: joists and braces with restrained buckling. A cover plated I is ETABS's own shape since 2026-12-31: every value of the record is that of two of ETABS's own (NPZ9) but for the torsion constant (0.3%), the shear centre and the warping constant (up to 20% under); its material is the I section's, where ETABS's table took the model's first concrete. Cold formed C, Z and Hat sections, with a lip or without, are ETABS's own shapes since 2026-12-31: the record's values are those of ETABS's own eleven (NPZ9) but for the warping constant of a Z whose lip is not upright (up to 8% under), the plastic modulus about axis 2 of a C (2%, ETABS's own mirror image of the same C has ours) and the drawing of a Z without a lip; ETABS has not opened them yet. The filled and encased composite columns, the concrete box, pipe, cross and the steel plate are ETABS's own shapes, opened and kept by ETABS (NPZ9 and NPZ10, 2026-12-31); castellated, cellular and precast I ones are too, each field of ETABS's own record of 9 of them the Engine's but for the torsion constant (within 0.3%, precast 1.1%) and, round library sections with fillets, the shear areas (within 0.2%). ETABS has not opened those three yet (NPZ11, C1) | In the .EDB as a Section Designer section of the same parts or a General section of the same properties, with the form's sizes as lines of File > Comments and Log; the Run puts the shape itself in through ETABS's own table (16 of 17 went in on 2026-12-30). In the .e2k each is in ETABS's own words since 2026-12-31, word for word those of ETABS's own text of V05; a text of the Engine's making is not imported yet (NPZ11, T1). No table and no text of ETABS's shows a custom steel joist or a composite shear wall | NPZ11's saves |
+| ETABS section shapes the Engine makes by a stand-in: the standard joist, the brace with restrained buckling and the composite shear wall. Every other shape is ETABS's own since 2026-12-31: filled and encased columns, concrete box, pipe and cross, steel plate, cover plated, castellated, cellular and precast I, cold formed C, Z and Hat, tee, double angle, double channel, rod and the custom joist. ETABS opened the Engine's and kept every value of them (NPZ9 to NPZ13), but worked a precast one's torsion constant out again (1% more). The tee, pairs, rod and custom joist were compared with ETABS's own records only (within 0.1%; the joist's torsion 2%) | In the .EDB as a Section Designer section of the same parts or a General section of the same properties, with the form's sizes as lines of File > Comments and Log; the Run puts the shape itself in through ETABS's own table (proven 2026-12-30). In the .e2k each is in ETABS's own words, and ETABS took the Engine's text of 17 of them (T1) | A composite shear wall saved by ETABS (F23), and an Engine file with a tee, a pair, a rod and a custom joist opened in ETABS |
 | Torsion constant and shear areas of a turned steel shape, an L of another size and the shapes made of parts | Close to ETABS's. The Run sends one plain section's row back as it is, at which ETABS works every section out again; NPZ10 showed that with a size changed (a steel I turned 30 degrees went from 658930 to ETABS's 675153), not yet with the same row | NPZ11, C3 |
 
 ## SAFE's forms beside its pictures (2026-12-30)

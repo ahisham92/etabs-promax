@@ -14,7 +14,7 @@ public static class EdbHingeText
 {
     static readonly Dictionary<long, string> Dofs = new()
     {
-        [1] = "P", [2] = "V2", [3] = "V3", [4] = "T", [5] = "M2", [6] = "M3", [7] = "PM2", [9] = "M2M3", [10] = "PM2M3",
+        [1] = "P", [2] = "V2", [3] = "V3", [4] = "T", [5] = "M2", [6] = "M3", [7] = "PM2", [8] = "PM3", [9] = "M2M3", [10] = "PM2M3",
         [11] = "FiberPM2M3", [12] = "FiberPM3", [13] = "Parametric Concrete PM2M3", [14] = "Parametric Steel PM2M3",
     };
     // By the number the record keeps, the order of the form's list (EdbSave.HingesInteracting).
@@ -82,6 +82,13 @@ public static class EdbHingeText
         switch (High(h[11]))
         {
             case 0: break; // isotropic, which ETABS leaves unsaid
+            case 1: w.Say("HYSTYPE", "Kinematic"); break; // H1 and H2 of 2026-12-31, as Takeda, Concrete and the unsymmetric BRB Hardening
+            case 2: w.Say("HYSTYPE", "Takeda"); break;
+            case 4: w.Say("HYSTYPE", "Concrete").Num("ENERGYDEGFACT", h[19].Double); break;
+            case 5 when h[18].Number == 0:
+                w.Say("HYSTYPE", "BRB Hardening").Say("BRBSYM", "No");
+                foreach (var (side, from) in new[] { ("TEN", 0), ("COMP", 4) }) w.Nums(["BRBHARDFACT" + side, "BRBMAXSTRAIN" + side, "BRBACCUMSTRAIN" + side, "BRBPROPORTION" + side], h[17].Items!, from);
+                break;
             case 3: w.Say("HYSTYPE", "Pivot").Nums(["ALPHA1", "ALPHA2", "BETA1", "BETA2", "ETA"], h, 12); break;
             case 5 when h[18].Number == 1: w.Say("HYSTYPE", "BRB Hardening").Say("BRBSYM", "Yes").Nums(["BRBHARDFACTTEN", "BRBMAXSTRAINTEN", "BRBACCUMSTRAINTEN", "BRBPROPORTIONTEN"], h[17].Items!, 0); break;
             case 6 when h[21].Number == 1:
@@ -138,15 +145,17 @@ public static class EdbHingeText
         List<double> p = List(s[6]), m2 = List(s[7]), m3 = List(s[8]);
         if (p.Count != curves * points || m2.Count != p.Count || m3.Count != p.Count) throw new NoWord();
         w.Start();
-        if (type == 7) w.Num("NPOINTS", points).Say("INTSYMMETRIC", s[5].Number == 1 ? "Yes" : throw new NoWord());
+        if (type is 7 or 8) w.Num("NPOINTS", points).Say("INTSYMMETRIC", s[5].Number == 1 ? "Yes" : throw new NoWord());
         else w.Num("NCURVES", curves).Num("NPOINTS", points).Say("INTSYMMETRYCONDITION", Symmetries[s[4].Number == 1 ? 0 : s[3].Number == 1 ? 1 : 2]);
-        w.Num("INTPSCALE", s[15].Double).Num("INTM2SCALE", s[16].Double);
-        if (type == 10) w.Num("INTM3SCALE", s[17].Double);
+        w.Num("INTPSCALE", s[15].Double);
+        if (type != 8) w.Num("INTM2SCALE", s[16].Double);
+        if (type != 7) w.Num("INTM3SCALE", s[17].Double);
         for (var c = 0; c < curves; c++)
             for (var k = 0; k < points; k++)
             {
-                w.Start().Bare("INTPOINT").Values(c + 1, k + 1).Num("P", p[k * curves + c]).Num("M2", m2[k * curves + c]);
-                if (type == 10) w.Num("M3", m3[k * curves + c]);
+                w.Start().Bare("INTPOINT").Values(c + 1, k + 1).Num("P", p[k * curves + c]);
+                if (type != 8) w.Num("M2", m2[k * curves + c]);
+                if (type != 7) w.Num("M3", m3[k * curves + c]);
             }
     }
 
@@ -163,10 +172,10 @@ public static class EdbHingeText
         if (f[5].Number == 0) w.Num(Curved(n) ? throw new NoWord() : "ROTATIONSF", f[7].Double);
         Between(w, n);
         var symmetry = h[0].Number;
-        if (type == 7) w.Say("SYMMETRIC", symmetry == 0 ? "Yes" : "No"); else w.Say("SYMMETRYCONDITION", Symmetries[symmetry]);
-        var at = h[type switch { 10 => 1, 7 => 2, _ => 4 }].Items!;
+        if (type is 7 or 8) w.Say("SYMMETRIC", symmetry == 0 ? "Yes" : "No"); else w.Say("SYMMETRYCONDITION", Symmetries[symmetry]);
+        var at = h[type switch { 10 => 1, 7 => 2, 8 => 3, _ => 4 }].Items!;
         if (type != 9) w.Start().Bare("FORCES").Values([.. List(at[2])]);
-        if (type != 7 && symmetry != 0) w.Start().Bare("ANGLES").Values([.. List(at[3])]);
+        if (type is not (7 or 8) && symmetry != 0) w.Start().Bare("ANGLES").Values([.. List(at[3])]);
         var curves = n.Field("Curves")!.Items!;
         for (var c = 0; c < curves.Count; c++)
         {
