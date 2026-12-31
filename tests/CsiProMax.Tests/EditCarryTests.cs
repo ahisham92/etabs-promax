@@ -486,6 +486,8 @@ static class EditCarryTests
         // free far end is not captured yet, so it is not written from memory.
         ("safe set_supports", "\"type\":\"free\"", "pointassign", "GAP: SAFE's own file for a column whose far end is free is still to be captured"),
         // SAFE's text file is one story: a grid system's own story range, general lines and reference points have no table seen in one.
+        // Found by the random edits once the slab layout tool moved the random picks (PR 1344, 2026-12-31).
+        ("safe define_combination", "\"notes\"", ".notes=", "SAFE's combination table has no field for notes in any file seen (tables-safe.txt); the save says so"),
         ("safe define_grid_system", "", "_story=", "a SAFE text file has one story, so no story range"),
         ("safe define_grid_system", "", ".general_grids", "GAP: no SAFE text file with a general grid line shows its table yet"),
         ("safe define_grid_system", "", ".reference_p", "GAP: no SAFE text file with a reference point or plane shows its table yet"),

@@ -877,7 +877,7 @@ public static class ModelerCheck
         });
         // The template forms' Add P/T and Special Moment Beams (checklist 4.17, 2026-12-31): both open their form and hand the build what is picked.
         await step("Flat Slab's P/T Data and Steel Deck's Specify Type", async () => {
-          if (program !== "etabs") return {ok: "not ETABS"};
+          if (program !== "etabs") return {ok: "another program: it has no such forms"};
           const last = () => { const l = document.querySelectorAll(".dlg"); return l[l.length - 1]; }, press = (d, t) => [...d.querySelectorAll("button")].find(b => b.textContent.trim() === t).click();
           const open = kind => { nmTemplateForm(null, {init: {units: "us"}, kind, u: nmU.us, grids: {x: [], y: []}, stories: []}); return last(); };
           let f = open("flat_slab"); const pt = f.querySelector("#tPT");
@@ -893,7 +893,7 @@ public static class ModelerCheck
           if (d === f || !d.querySelector("[name=cT]")) { closeDialogs(); return {fail: "Specify Type... opened nothing"}; }
           d.querySelector("[name=cT][value=rbs]").click(); d.querySelector("[name=cR][value=abs]").click(); press(d, "OK"); await wait(50); if (last() !== f) { closeDialogs(); return {fail: "Specify Type stays open after OK"}; }
           const deck = {special_moment_beams: true}, no = nmEtabsQuick(f, deck, "us", 0.0254), row = deck.moment_beam_type || {}; closeDialogs();
-          return none && !no && row.Type === "Reduced Beam Section" && row.x1 === "0.127" ? {ok: "tendons and beam type reach the build"} : {fail: JSON.stringify({none, no, row})};
+          return !none && !no && row.Type === "Reduced Beam Section" && row.a === "0.127" ? {ok: "tendons and beam type reach the build"} : {fail: JSON.stringify({none, no, row})};
         });
         // The Design and Tools menus item by item in the program's words and order (field/reference-forms/etabs/Design, /Tools),
         // and a preference set in the form reaching the program's table and its .e2k line.

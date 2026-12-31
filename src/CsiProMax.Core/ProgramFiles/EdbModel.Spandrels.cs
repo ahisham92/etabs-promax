@@ -34,6 +34,7 @@ public static partial class EdbModel
             foreach (var name in EdbEdits.MultistorySpandrels(s8))
                 StructureExtras.Set(model, StructureExtras.SpandrelTable, name, new Dictionary<string, string> { ["MultiStory"] = "Yes" });
             PutWallOverwriteRows(model); // WallOverwrites.cs
+            PutAcceptanceRows(model); // WallAcceptance.cs
             PutDesignLists(model);
         }
     }

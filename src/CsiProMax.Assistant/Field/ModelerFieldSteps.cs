@@ -397,6 +397,13 @@ public static class ModelerFieldSteps
         var (showForce, showLength) = string.Equals(ownLength, "mm", StringComparison.OrdinalIgnoreCase) ? ("kN", "m") : ("N", "mm");
         ctx.Tool("set_display_units", $$"""{"force":{{Q(showForce)}},"length":{{Q(showLength)}},"temperature":"C"}""", a => FieldContext.Expect(string.Equals(modeler.Model.Units.Length, showLength, StringComparison.OrdinalIgnoreCase) && modeler.SavedUnits is not null && (height == 0 || Math.Abs(modeler.Model.Stories[1].Height - height * CsiProMax.Model.ModelUnits.Factor(CsiProMax.Model.ModelUnits.Dim.Len, new CsiProMax.Model.Units { Force = "N", Length = ownLength }, new CsiProMax.Model.Units { Force = "N", Length = showLength })) < 1e-6 * Math.Max(1, Math.Abs(modeler.Model.Stories[1].Height))), $"the model is not shown in {showForce}, {showLength}: " + a.ToJsonString()), "tool set_display_units, N mm");
         ctx.Tool("set_display_units", """{"own":true}""", a => FieldContext.Expect(modeler.SavedUnits is null && Same(CsiProMax.E2k.E2kWriter.Write(modeler.Model), ownText), "back in its own units the model is not as it was: " + a.ToJsonString()), "tool set_display_units, back");
+        // Several towers (Ahmed 2026-12-31), which only ETABS models have: allowed, one added, and given up again with the model as it was.
+        ctx.Tool("set_model_program", """{"program":"etabs"}""", a => FieldContext.Expect(modeler.Model.Target == "etabs", "the model is not made for the first program: " + a.ToJsonString()), "tool set_model_program, for the towers");
+        ownText = CsiProMax.E2k.E2kWriter.Write(modeler.Model);
+        ctx.Tool("edit_towers", """{"action":"allow","tower":"T1"}""", a => FieldContext.Expect(modeler.Model.Towers?.Count == 1, "the model has no tower: " + a.ToJsonString()), "tool edit_towers allows several towers");
+        ctx.Tool("edit_towers", """{"action":"add","tower":"T2","stories":2,"typical_height":3,"bottom_height":3}""", a => FieldContext.Expect(modeler.Model.Towers?.Count == 2 && modeler.Model.Stories.Count(x => x.Tower == "T2") == 3, "T2 and its two stories are not in the model: " + a.ToJsonString()), "tool edit_towers adds a tower");
+        ctx.Tool("edit_towers", """{"action":"disallow","tower":"T1","combine":false}""", a => FieldContext.Expect(modeler.Model.Towers is null && Same(CsiProMax.E2k.E2kWriter.Write(modeler.Model), ownText), "without the towers the model is not as it was: " + a.ToJsonString()), "tool edit_towers gives them up");
+        ctx.Tool("set_model_program", $$"""{"program":{{Q(target)}}}""", a => FieldContext.Expect(modeler.Model.Target == target, "the model's program did not come back: " + a.ToJsonString()), "tool set_model_program, back from the towers");
         // The story data sent back as it is, but the top story 0.1 higher, so the call changes the model (Ahmed 2026-12-06:
         // a step that changes nothing tests nothing).
         var topName = modeler.Model.Stories[^1].Name;
@@ -463,6 +470,7 @@ public static class ModelerFieldSteps
     {
         var file = Path.Combine(ctx.Folder, "CPM compare" + Path.GetExtension(CsiProMax.Model.ModelFile.PathFor("a.e2k", modeler.Model.Target)));
         CsiProMax.Model.ModelFile.Save(modeler.Model, file);
+        ctx.Tool("program_checklist", "{}", a => FieldContext.Expect(a["steps"]!.AsArray().Count == 0 && a["note"]!.GetValue<string>().Contains(((ICsiLink)modeler).Program.Name), "a model in no file of the program has a checklist: " + a.ToJsonString()), "tool program_checklist asks for the program's file first");
         ctx.Tool("compare_models", $$"""{"before":{{Q(file)}}}""", a => FieldContext.Expect(a["changes"]!.AsArray().Count == 0, "the model just saved is not the same: " + a["changes"]!.ToJsonString()), "tool compare_models finds no change in the file just saved");
         ctx.Tool("define_material", """{"name":"CPM-UM","fc":40000,"elastic_modulus":35000000}""", null, "tool define_material, one nothing uses");
         ctx.Tool("define_shell_section", """{"name":"CPM-US","kind":"slab","thickness":0.2,"material":"CPM-UM"}""", null, "tool define_shell_section, one nothing uses");
@@ -481,6 +489,7 @@ public static class ModelerFieldSteps
             var names = a["unused"]!.AsArray().Select(x => x!["name"]!.GetValue<string>()).ToList();
             FieldContext.Expect(names.Contains("CPM-US-R") && names.Contains("CPM-UM2") && !names.Contains("CPM-C400"), "the list is not right: " + string.Join(", ", names));
         }, "tool unused_definitions");
+        ctx.Tool("definition_usage", """{"kind":"material","name":"CPM-UM2"}""", a => FieldContext.Expect(a["used"]!.AsArray().Any(x => x!["name"]?.GetValue<string>() == "CPM-US-R"), "the section made of it is not named: " + a.ToJsonString()), "tool definition_usage");
         ctx.Refused("delete_unused_definitions", """{"items":[{"kind":"frame_section","name":"CPM-C400"}]}""", "CPM-C400", "tool delete_unused_definitions keeps a section in use");
         ctx.Tool("delete_unused_definitions", """{"items":[{"kind":"shell_section","name":"CPM-US-R"},{"kind":"material","name":"CPM-UM2"}]}""", a =>
             FieldContext.Expect(!modeler.AreaSections().Contains("CPM-US-R") && !modeler.Materials().Contains("CPM-UM2") && modeler.Materials().Contains("CPM-C45"), "not deleted, or too much: " + a.ToJsonString()), "tool delete_unused_definitions, only the ones named");
@@ -1272,6 +1281,9 @@ public static class ModelerFieldSteps
         File.WriteAllText(planDxf, string.Join("\n", "0", "SECTION", "2", "ENTITIES", "0", "LINE", "8", "WALLS", "10", "0", "20", "0", "11", "6000", "21", "0", "0", "ENDSEC", "0", "EOF", ""));
         ctx.Tool("read_plan_drawing", $$"""{"path":{{Q(planDxf)}}}""", a => FieldContext.Expect(a["layers"]!.AsArray().Count == 1 && a["paths"]!.AsArray().Count == 1,
             "the plan's one line was not read: " + a.ToJsonString()), "tool read_plan_drawing reads an architectural plan");
+        // Engine Commands > Checklist: a model in no file of the program yet says so; one in a file lists its steps (Ahmed 2026-12-31).
+        ctx.Tool("program_checklist", "{}", a => FieldContext.Expect(a["steps"] is JsonArray && a["note"]!.GetValue<string>().Length > 0,
+            "the checklist gave no steps and no note: " + a.ToJsonString()), "tool program_checklist lists what the program's file does not take");
         // File > Create Report: Export Report to Word, and the report's XML contents file written and read back.
         var docx = Path.Combine(ctx.Folder, "CPM export check report.docx");
         ctx.Tool("write_report_file", $$"""{"path":{{Q(docx)}},"format":"word","title":"Project Report","content":"# 1 Structure Data\n\n| Story | Height |\n| --- | --- |\n| Story1 | 3 |"}""", a =>

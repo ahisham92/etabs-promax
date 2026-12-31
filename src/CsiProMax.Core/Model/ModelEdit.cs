@@ -282,17 +282,20 @@ public static class ModelEdit
     /// one on a single level too (bracing in a floor's plane).</summary>
     public static LineAssign AddFrame(this StructuralModel m, Xyz a, Xyz b, string section, bool brace = false)
     {
-        var at = m.LevelsOf([a.Z, b.Z]);
-        int la = at[0], lb = at[1];
+        var at = m.PlacesOf([a.Z, b.Z]);
+        var ((la, da), (lb, db)) = (at[0], at[1]);
         var plan = Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
-        if (la == lb && plan <= Tolerance) throw new ArgumentException("A frame needs two different ends.");
+        var flat = la == lb && Math.Abs(da - db) <= 1e-4;
+        if (flat && plan <= Tolerance) throw new ArgumentException("A frame needs two different ends.");
         if (brace && plan <= Tolerance) throw new ArgumentException("A brace's two ends are apart in plan (one above the other is a column).");
-        var (low, high) = la <= lb ? (a, b) : (b, a);
+        var upward = la < lb || (la == lb && da >= db - 1e-4);
+        var (low, high) = upward ? (a, b) : (b, a);
+        var (lowDrop, highDrop) = upward ? (da, db) : (db, da);
         int bottom = Math.Min(la, lb), top = Math.Max(la, lb);
         var (fromVertical, fromHorizontal) = m.Inclinations();
         var tilt = Math.Atan2(plan, Math.Abs(b.Z - a.Z)) * 180 / Math.PI; // 0 upright, 90 level
-        var (kind, prefix) = brace ? (LineKind.Brace, "D") : la == lb || 90 - tilt <= fromHorizontal + 1e-9 ? (LineKind.Beam, "B") : tilt <= fromVertical + 1e-9 ? (LineKind.Column, "C") : (LineKind.Brace, "D");
-        var i = m.PointAt(low.X, low.Y); var j = plan <= Tolerance ? i : m.PointAt(high.X, high.Y);
+        var (kind, prefix) = brace ? (LineKind.Brace, "D") : flat || 90 - tilt <= fromHorizontal + 1e-9 ? (LineKind.Beam, "B") : tilt <= fromVertical + 1e-9 ? (LineKind.Column, "C") : (LineKind.Brace, "D");
+        var i = m.PointAt(low.X, low.Y, lowDrop); var j = plan <= Tolerance && Math.Abs(lowDrop - highDrop) <= Tolerance ? i : m.PointAt(high.X, high.Y, highDrop);
         return m.AssignLine(kind, i, j, top - bottom, prefix, m.Stories[top].Name, section);
     }
 
@@ -301,13 +304,14 @@ public static class ModelEdit
     /// an upright wall takes <paramref name="wallSection"/> when one is given. One object however many stories it spans.</summary>
     public static AreaAssign AddArea(this StructuralModel m, IReadOnlyList<Xyz> corners, string section, string? diaphragm = null, string? wallSection = null)
     {
-        var levels = m.LevelsOf(corners.Select(c => c.Z).ToList());
+        var places = m.PlacesOf(corners.Select(c => c.Z).ToList());
+        var levels = places.Select(p => p.Level).ToList();
         var plane = new WorkPlane { Points = WorkPlanes.FromCorners(corners) }; // three or more, not on one line, flat
         for (var k = 0; k < corners.Count; k++)
             for (var l = k + 1; l < corners.Count; l++)
-                if (levels[k] == levels[l] && Math.Abs(corners[k].X - corners[l].X) <= Tolerance && Math.Abs(corners[k].Y - corners[l].Y) <= Tolerance)
+                if (levels[k] == levels[l] && Math.Abs(places[k].Below - places[l].Below) <= 1e-4 && Math.Abs(corners[k].X - corners[l].X) <= Tolerance && Math.Abs(corners[k].Y - corners[l].Y) <= Tolerance)
                     throw new ArgumentException("Two of the area's corners are at one place.");
-        if (levels.All(l => l == levels[0])) return m.AddSlab(corners.Select(c => (c.X, c.Y)).ToList(), m.Stories[levels[0]].Name, section, diaphragm);
+        if (places.All(p => p.Level == levels[0] && p.Below == 0)) return m.AddSlab(corners.Select(c => (c.X, c.Y)).ToList(), m.Stories[levels[0]].Name, section, diaphragm);
         var (fromVertical, fromHorizontal) = m.Inclinations();
         var tilt = Math.Acos(Math.Min(1, Math.Abs(WorkPlanes.Normal(plane)[2]))) * 180 / Math.PI; // 0 level, 90 upright
         // ETABS 23.2 has no ramp object: an area on a sloping plane is a wall, with the section it was drawn with (R41 on
@@ -315,7 +319,7 @@ public static class ModelEdit
         var kind = tilt <= fromHorizontal + 1e-9 ? AreaKind.Floor : AreaKind.Wall;
         var upright = 90 - tilt <= fromVertical + 1e-9;
         var top = levels.Max();
-        var names = corners.Select(c => m.PointAt(c.X, c.Y).Name).ToList();
+        var names = corners.Select((c, k) => m.PointAt(c.X, c.Y, places[k].Below).Name).ToList();
         return m.AssignArea(kind, names, levels.Select(l => top - l).ToList(), kind == AreaKind.Wall ? "W" : "F", m.Stories[top].Name,
             kind == AreaKind.Wall && upright && wallSection is { Length: > 0 } ? wallSection : section, null);
     }
@@ -416,6 +420,21 @@ public static class ModelEdit
         var index = m.StoryIndex(story);
         if (index < 0) throw new ArgumentException($"There is no story named '{story}'. Stories: {string.Join(", ", m.Stories.Select(s => s.Name))}.");
         if (index - m.BaseOf(index) < levelsBelowNeeded) throw new ArgumentException($"'{story}' is the base level: nothing can hang below it.");
+    }
+
+    /// <summary>Where joints at these elevations hang: each one's story and how far below that story's level it is. SAP2000 has no stories, so
+    /// on its model a joint goes anywhere: on the lowest level at or above it, as the file's own joints are read, and one above
+    /// the highest level that far above it. In the programs with stories an end is on a level. (Checking the .dxf import on a
+    /// SAP2000 file, 2026-12-31: a frame at a height without a level was refused, drawn or imported.)</summary>
+    internal static (int Level, double Below)[] PlacesOf(this StructuralModel m, IReadOnlyList<double> heights)
+    {
+        if (m.Target != ProgramOptions.Sap2000 || m.Stories.Count == 0) return [.. m.LevelsOf(heights).Select(l => (l, 0.0))];
+        return [.. heights.Select(z =>
+        {
+            var at = Enumerable.Range(0, m.Stories.Count).FirstOrDefault(i => m.Elevation(i) >= z - 1e-4, m.Stories.Count - 1);
+            var below = m.Elevation(at) - z;
+            return (at, Math.Abs(below) <= 1e-4 ? 0 : below);
+        })];
     }
 
     /// <summary>The stories whose levels are at these elevations (to 1e-4 of the model's length unit), all of one tower.</summary>

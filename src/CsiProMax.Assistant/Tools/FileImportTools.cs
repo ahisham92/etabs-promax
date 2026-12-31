@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -87,6 +88,66 @@ public static class FileImportTools
         return FileMenuTools.Text("tables", tables.Select(t => t with { Name = t.Name.ToUpperInvariant() }));
     }
 
+    private static readonly Regex EndJoint = new("^Joint([IJ]|\\d+)$");
+
+    /// <summary>
+    /// SAP2000's tables with the edited ones in their place. What stood on an object whose row was deleted (its section, its
+    /// loads, its place in a group) goes with it; an object on a joint the model hasn't is refused by name.
+    /// </summary>
+    private static List<ModelTable> EditedWhole(List<ModelTable> own, List<ModelTable> edited, List<string> notes)
+    {
+        ModelTable? In(List<ModelTable> list, string name) => list.FirstOrDefault(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        static string Cell(ModelTable t, List<string> r, string field) => t.Fields.FindIndex(f => f.Equals(field, StringComparison.OrdinalIgnoreCase)) is >= 0 and var i && i < r.Count ? r[i] : "";
+        // A table that came back as it went is the model's own, to the letter.
+        bool Same(ModelTable x, ModelTable t) => x.Rows.Count == t.Rows.Count && t.Fields.All(f => x.Fields.Contains(f, StringComparer.OrdinalIgnoreCase)) && x.Rows.Zip(t.Rows).All(p => x.Fields.All(f => Cell(x, p.First, f).Trim() == Cell(t, p.Second, f).Trim()));
+        edited = edited.Where(t => !Same(In(own, t.Name)!, t)).ToList();
+        var whole = own.Select(x => In(edited, x.Name) ?? x).ToList();
+        bool IsObjects(ModelTable t) => t.Name.StartsWith("Connectivity - ", StringComparison.OrdinalIgnoreCase);
+        foreach (var t in edited.Where(t => IsObjects(t) || t.Name.Equals("Joint Coordinates", StringComparison.OrdinalIgnoreCase)))
+        {
+            var had = In(own, t.Name)!;
+            var key = had.Fields[0];
+            var gone = had.Rows.Select(r => r[0]).Except(t.Rows.Select(r => Cell(t, r, key)), StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (gone.Count == 0) continue;
+            var n = Drop(key, gone);
+            // A joint left with nothing on it goes too, as SAP2000 takes it out itself, unless it is a special joint.
+            if (IsObjects(t) && In(whole, "Joint Coordinates") is { } all)
+            {
+                IEnumerable<string> On(ModelTable x, IEnumerable<List<string>> rows) => rows.SelectMany(r => r.Where((v, c) => c < x.Fields.Count && v.Length > 0 && EndJoint.IsMatch(x.Fields[c])));
+                var alone = On(had, had.Rows.Where(r => gone.Contains(r[0]))).Except(whole.Where(IsObjects).SelectMany(x => On(x, x.Rows)), StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                alone.ExceptWith(all.Rows.Where(r => Cell(all, r, "SpecialJt").Equals("Yes", StringComparison.OrdinalIgnoreCase)).Select(r => Cell(all, r, "Joint")));
+                if (alone.Count > 0) { Drop("Joint", alone); notes.Add($"Joint {string.Join(", ", alone.Take(12))}{(alone.Count > 12 ? $" and {alone.Count - 12} more" : "")} had nothing else on {(alone.Count == 1 ? "it" : "them")} and went too."); }
+            }
+            if (n > 0) notes.Add($"{key} {string.Join(", ", gone.Take(12))}{(gone.Count > 12 ? $" and {gone.Count - 12} more" : "")}: {n} row{(n == 1 ? "" : "s")} of other tables went with {(gone.Count == 1 ? "it" : "them")}.");
+        }
+        // Every row of these joints or objects, in all tables but the objects' own.
+        int Drop(string key, HashSet<string> gone)
+        {
+            var n = 0;
+            for (var i = 0; i < whole.Count; i++)
+            {
+                var x = whole[i];
+                if (IsObjects(x)) continue;
+                var groups = x.Name.Equals("Groups 2 - Assignments", StringComparison.OrdinalIgnoreCase);
+                if (!groups && !x.Fields[0].Equals(key, StringComparison.OrdinalIgnoreCase)) continue;
+                var rows = x.Rows.Where(r => groups ? !(Cell(x, r, "ObjectType").Equals(key, StringComparison.OrdinalIgnoreCase) && gone.Contains(Cell(x, r, "ObjectLabel"))) : !gone.Contains(r[0])).ToList();
+                n += x.Rows.Count - rows.Count;
+                if (rows.Count < x.Rows.Count) whole[i] = x with { Rows = rows };
+            }
+            return n;
+        }
+        if (In(whole, "Joint Coordinates") is { } joints)
+        {
+            var names = joints.Rows.Select(r => Cell(joints, r, "Joint")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in whole.Where(IsObjects))
+                foreach (var r in t.Rows)
+                    for (var i = 0; i < t.Fields.Count && i < r.Count; i++)
+                        if (EndJoint.IsMatch(t.Fields[i]) && r[i].Length > 0 && !names.Contains(r[i]))
+                            throw new ToolInputException($"{t.Fields[0]} {r[0]} is on joint {r[i]}, which the model does not have, so nothing was changed.");
+        }
+        return whole;
+    }
+
     private static JsonNode Import(JsonElement a, ICsiLink e)
     {
         var offline = Offline(e);
@@ -142,6 +203,46 @@ public static class FileImportTools
                     };
                 }
             }
+            // SAP2000's Edit > Interactive Database Editing: tables of its own names replace the model's own.
+            if (offline.Model.Target == "sap2000" && mode == "edit" && TableTools.EditTables(offline.Model) is var sapOwn && tables.All(t => sapOwn.Any(x => x.Name.Equals(t.Name, StringComparison.OrdinalIgnoreCase))))
+            {
+                StructuralModel Of(List<ModelTable> list)
+                {
+                    try { var r = CsiProMax.S2k.S2kReader.Read(SapText(list, offline.Model), "tables"); if (!ReferenceEquals(list, sapOwn)) notes.AddRange(r.Notes); return r.Model; }
+                    catch (Exception ex) when (ex is InvalidDataException or CsiProMax.E2k.E2kFormatException or ArgumentException) { throw new ToolInputException(ex.Message + " Nothing was changed."); }
+                }
+                var (was, now) = (Of(sapOwn), Of(EditedWhole(sapOwn, tables, notes)));
+                var edited = ModelChange.Edit(offline.Model, was, now);
+                offline.Restore(edited, offline.Path);
+                return new JsonObject
+                {
+                    ["mode"] = "Interactive Database",
+                    ["read"] = new JsonArray(tables.Select(x => (JsonNode)x.Name).ToArray()),
+                    ["notes"] = new JsonArray(notes.Distinct().Take(60).Select(x => (JsonNode)x).ToArray()),
+                    ["checks"] = new JsonArray(CsiProMax.Checks.ModelChecks.Run(edited).Take(20).Select(f => (JsonNode)$"{f.Severity}: {f.Message}").ToArray()),
+                };
+            }
+            StructuralModel? own = null;
+            if (offline.Model.Target == "etabs" && mode != "edit" && EtabsOwnTables.Are(tables))
+            {
+                // ETABS's own export: whole for a new model; added to the one open by the Engine's rules, in its own tables. // ETABS itself
+                try { own = EtabsOwnTables.Read(tables, offline.Model.Units, notes); }
+                catch (Exception ex) when (ex is InvalidDataException or CsiProMax.E2k.E2kFormatException or ArgumentException) { throw new ToolInputException(ex.Message + " Nothing was changed."); }
+                if (!ModelUnits.Same(own.Units, offline.Model.Units)) own = ModelUnits.Convert(own, offline.Model.Units);
+                if (mode == "new")
+                {
+                    own.Title = Path.GetFileNameWithoutExtension(a.Text("file_name").Length > 0 ? a.Text("file_name") : path);
+                    offline.Restore(own, "");
+                    return new JsonObject
+                    {
+                        ["mode"] = "New Model",
+                        ["read"] = new JsonArray(tables.Select(x => (JsonNode)x.Name).ToArray()),
+                        ["notes"] = new JsonArray(notes.Distinct().Take(60).Select(x => (JsonNode)x).ToArray()),
+                        ["checks"] = new JsonArray(CsiProMax.Checks.ModelChecks.Run(own).Take(20).Select(f => (JsonNode)$"{f.Severity}: {f.Message}").ToArray()),
+                    };
+                }
+                tables = ModelTables.Export(own);
+            }
             if (mode == "new")
             {
                 // A new model in the units of the model open: a text file carries none, and its numbers are in those.
@@ -159,6 +260,12 @@ public static class FileImportTools
             else
             {
                 copy = ModelFile.FromJson(ModelFile.ToJson(offline.Model));
+                // Definitions the Engine's tables have no row for (steel sections, decks, other materials) go in as they are where the name is free.
+                if (own is not null)
+                {
+                    void Bring<T>(List<T> mine, List<T> theirs, Func<T, string> name) { foreach (var x in theirs) if (!mine.Exists(y => name(y) == name(x))) mine.Add(x); }
+                    Bring(copy.Materials, own.Materials, x => x.Name); Bring(copy.FrameSections, own.FrameSections, x => x.Name); Bring(copy.ShellSections, own.ShellSections, x => x.Name); Bring(copy.Diaphragms, own.Diaphragms, x => x.Name);
+                }
                 try { tables = TableImport.Merge(copy, tables, o, notes); }
                 catch (ArgumentException ex) { throw new ToolInputException(ex.Message + " Nothing was changed."); }
             }

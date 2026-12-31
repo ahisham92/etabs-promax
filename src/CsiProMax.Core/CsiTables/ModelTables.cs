@@ -414,7 +414,7 @@ public static class ModelTables
     /// <summary>The null areas the model keeps as ETABS's own AREA lines (the openings, which E2kReader and the program
     /// file readers leave out of <see cref="StructuralModel.Areas"/>), each with its line: AREA "A1" AREA 4 "345" ... 0 0 0 0.
     /// They are areas of the model all the same, so the area table lists them and their assignments find them.</summary>
-    private static List<(AreaObject Area, string Line)> KeptNullAreas(StructuralModel m)
+    internal static List<(AreaObject Area, string Line)> KeptNullAreas(StructuralModel m)
     {
         var list = new List<(AreaObject, string)>();
         if (!m.UnparsedLines.TryGetValue(E2kSections.Areas, out var lines)) return list;

@@ -5859,6 +5859,9 @@ public sealed partial class SdbEdits
         ];
     }
 
+    /// <summary>The name of a frame section of the model, for a frame that is given its own after it is drawn.</summary>
+    internal string AnyFrameSection() => List("FrameSections").Select(s => s.Field("Name")?.Text).FirstOrDefault(n => n is { Length: > 0 }) ?? throw NoTemplate("a frame section");
+
     int SectionPlace(string section)
     {
         var sections = List("FrameSections");

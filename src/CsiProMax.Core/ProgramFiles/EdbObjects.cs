@@ -532,14 +532,13 @@ public static partial class EdbModel
                 // Local (AS1a), are the Insertion Point row.
                 if (Child(f, "FrameOffset") is { } offset && offset.Items![8].Number != 1 && EdbEdits.FrameOffsetsOf(f) is null) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
             }
-            // A beam's connection type (ETABS 20.0's FrameMomentBeam@5), on lines of its own after every frame's, as ETABS
-            // 20.0's own .e2k of Ehab's U1a has it. Only U1a's record has words; any other says "unknown", so it never reads
-            // as another type (EdbEdits.MomentBeam.cs).
+            // A beam's connection type, on lines of its own after every frame's, as ETABS's own .e2k has it (EdbEdits.MomentBeam.cs).
             foreach (var f in frames)
-                if (f.Items!.FirstOrDefault(v => v?.Name == "MomentBeam") is { Class: "FrameMomentBeam" } beam)
+                if (EdbEdits.MomentBeamOf(f) is { } type)
                 {
-                    if (EdbEdits.IsRbsIEndProgramDefault(beam)) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "SPECMOMENTBEAM", Q("RBS"), "RBSTYPE", Q("PROGCALC"));
-                    else Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "SPECMOMENTBEAM", Q("unknown"));
+                    var words = new LineAssign { Tables = new() { [MomentBeam.Table] = [type.Row()] } };
+                    MomentBeam.PutWords(words);
+                    Line(["LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), .. words.Extra.SelectMany(l => l)]);
                 }
         }
 

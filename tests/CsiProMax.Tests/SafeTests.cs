@@ -224,6 +224,27 @@ static class SafeTests
             Equal("not available", (string)Run("check_punching", "{}", new SafeMemory(new MemoryEtabs()))["status"]!, "no table: not available");
         });
 
+        // The names are SAFE 23.1's own list of tables (field test of 2026-11-26); SAFE 22.7's list has the first three too. Their columns are not seen in SAFE.
+        yield return ("SAFE: the result tables SAFE itself lists are taken by a Run, and a strip table with other columns is named, not drawn wrong", () =>
+        {
+            foreach (var name in new[] { "Element Forces - Area Shells", "Strip Forces", "Soil Pressures", "Element Stresses - Area Shells", "Element Joint Forces - Shells", "Joint Displacements", "Joint Reactions", "Base Reactions",
+                "Nodal Displacements Summary", "Soil Pressures Summary", "Strip Forces Summary", "Concrete Slab Design - Punching Shear Data", "Section Cut Forces - Analysis", "Modal Periods And Frequencies" })
+                Check(PackTables.Kind(new TableName(name, name, false)) == "result", name + " is not taken as a result");
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(html.Contains("cannot be drawn: it has no column for"), "Strip Forces draws a table without its columns");
+            Check(html.Contains("if (lack) { shellLacks.push(lack); continue; }") && html.Contains("hmSay(shellLacks[0], true)") && html.Contains("if (l) soilLacks.push(l);") && html.Contains("if (lack) hmSay(lack, true)"), "a shell or soil table without its columns leaves a grey button and no word");
+        });
+
+        // Found on the walk through the list for 0.5.0 (2026-12-31): each worked when called, and no menu led to it.
+        yield return ("menus: the results windows and SAFE's Customize stand in Engine Commands, and SAFE's Paste Assigns offers only what SAFE has", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(html.Contains("etnStash.items = {Display: P ? rwCommands() : []};") && !html.Contains("if (P) etnStash(\"Display\", rwCommands());"), "the results windows are put in before the menus start afresh, so they are lost");
+            Check(html.Contains("menu === \"Display\" ? (all.Display || []).concat(items || [])"), "a second giver of Display items takes the first one's out");
+            Check(html.Contains("...(program === \"safe\" ? [[\"Customize Toolbars and Keyboard...\", \"eto:customize\"]"), "SAFE has no way to Customize");
+            Check(html.Contains("spec = etaPasteSpec(kind);") && html.Contains("const safePasteOff = {f: [\"Tension and Compression Limits\", \"Hinges\""), "SAFE's Paste Frame Assigns offers hinges, which refuse the paste");
+        });
+
         yield return ("SAFE: soil pressure, deflection and strip forces", () =>
         {
             var e = Safe();

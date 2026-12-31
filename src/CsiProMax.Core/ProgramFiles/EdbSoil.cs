@@ -109,7 +109,7 @@ public static class EdbSoil
         var (soils, footings) = Rows(file);
         var (wantSoils, wantFootings) = (Ordered(soils, Wanted(target, DefineTables.SoilProfiles)), Ordered(footings, Wanted(target, DefineTables.ColumnFootings)));
         var springs = SafeKept.SpringRows(target).Where(r => r.Table == StructureExtras.SpringTable("point") && OfSoil(r.Row)).Select(r => (r.Name, r.Row)).ToList();
-        var was = file.Section(2).All("PointSpringProperty").Where(s => s.Format > 1).Select(s => { var row = new Dictionary<string, string>(StringComparer.Ordinal); SpringRow(file, s, row); return (Name: Name(s), Row: row); }).Where(s => s.Row.Count > 0).ToDictionary(s => s.Name, s => s.Row);
+        var was = EdbSafeValues.PointSprings(file.Section(2).All("PointSpringProperty")).Select(s => { var row = new Dictionary<string, string>(StringComparer.Ordinal); SpringRow(file, s, row); return (Name: Name(s), Row: row); }).Where(s => s.Row.Count > 0).ToDictionary(s => s.Name, s => s.Row);
         var said = new List<string>();
         if (!Same(soils, wantSoils)) said.Add("soil profiles " + Names(wantSoils));
         if (!Same(footings, wantFootings)) said.Add("isolated column footings " + Names(wantFootings));

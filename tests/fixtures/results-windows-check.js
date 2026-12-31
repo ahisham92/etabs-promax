@@ -43,6 +43,9 @@ eq(["A to B","A to <=B",">E","LS to CP","> CP"].map(rwnHinge), ["AtoB","AtoB","B
     much(rwnLinearize(cap, {sa: T => rwn7(T, ss, s1, 8), b0: 5, g}), want, 2e-3, "FEMA 440 EL at Ss " + ss);
   const e3 = rwnN2(n2.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: T => rwnDesign(T, 3, 1.2, 2.5, 1, 0.15, 0.5, 2, 0.2, false) * g, tc: 0.5, iterate: true});
   much({...e3, fy: e3.fy / g, d: e3.dt * pf1, v: rwnAt(curve, e3.dt * pf1)}, {d: 0.251476, v: 5388.0815, fy: 7.556, dy: 0.151863, det: 0.18089, q: 1.191144, dt: 0.202887}, 2e-4, "EC 8 at 3 g");
+  // Past the end of the curve, at 5 g on ground D: along the flat line.
+  const e5 = rwnN2(n2.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: (s => T => s(T) * g)(rwnSteps(T => rwnDesign(T, 5, 1.35, 2.5, 1, 0.2, 0.8, 2, 0.2, false), 0.2, 0.8, 2)), tc: 0.8, iterate: true});
+  much({...e5, fy: e5.fy / g, se: e5.se / g}, {fy: 7.769, dy: 15.823621, t: 2.863, se: 3.952, det: 8.050122, dt: 8.050122}, 3e-4, "EC 8 at 5 g"); if (!e5.past || e3.past) throw new Error("past the curve");
   const n3 = rwnN2(n2.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: T => rwnDesign(T, 3, 0.9, 2.4438, 1, 0.24, 0.722, 13.6, 0.2, true) * g, tc: 0.722, italian: true, t: t1});
   much({...n3, d: n3.dt * pf1, v: rwnAt(curve, n3.dt * pf1)}, {d: 0.142552, v: 4034.2117, det: 0.115009, dy: 0.132515}, 3e-4, "NTC at 3 g");
   // Response Spectrum Curves of joint 1 of Story3 in the modal history LMH: ETABS's own table, mm/sec2, dampings 0, 0.02, 0.03, 0.05, 0.07, 0.1.

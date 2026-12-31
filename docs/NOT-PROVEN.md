@@ -27,6 +27,7 @@ from his 17 text files of it, which the Engine opens and writes back.
 | SAFE 22.7: the old results cleared when a model that was run is changed (cases and combinations marked not run, the run's own ~LLRF pattern and case taken off) | ETABS 23.2's two pairs of one model run and then unlocked; two unlocked SAFE 22.7 files keep ~LLRF and the marks | One SAFE 22.7 model saved after its run, then unlocked and saved again |
 | SAFE 22.7: an edge release given or taken off | ETABS's E1 and SAFE 20.1's area-edge-release.FDB, the same record | Edge 1 of one slab released for moment in SAFE 22.7, saved |
 | A punching opening, rounded corner or null segment in an ETABS 20 file, and a rounded corner or null segment in SAFE | ETABS 23.2's own saves (F6-opening, F6-radius), whose records the older files share | One perimeter with a radius of 55 and a null segment, and one opening, in ETABS 20 and in SAFE, saved |
+| SAFE: contours of the shell forces, Strip Forces and soil pressures drawn from SAFE's own tables | The three tables' names in SAFE 23.1's own list (field test of 2026-11-26); their columns taken as ETABS 23.2's | One SAFE model with a design strip and an area spring, run from the Engine, with the three displays opened |
 | SAFE: a punching check's specified support size and user effective depth | ETABS 23.2's own saves of the same record (P7: 600 x 500 at 15 degrees; U1: depth 180); SAFE's file has the same perimeter record beside the check | One joint with a size of 600 x 500 at 15 degrees and one with a depth of 180 |
 | A user stress-strain curve on a rebar or a tendon in SAFE (ETABS proven, 2026-12-31) | The points ETABS saved for a concrete's, a steel's and an Other's user curve, which stand in the material's own curve and not in the part for its type | One rebar and one tendon with a curve of five points |
 | SAFE: a slab in use made stiff, mat, footing, ribbed, waffle or a membrane, and a deck given another type or other values (SAFE 20.1 and 22.7) | ETABS 23.2's own changes of each (GP5b), in the same fields of SAFE's record | One slab made a mat and one ribbed, and a deck's slab depth changed, in SAFE, saved |
@@ -347,7 +348,6 @@ origin has SAP2000's joints, areas and section. What those files do not show:
 | What | Built from | What a save would show |
 | --- | --- | --- |
 | Advanced Report Writer: SAP2000's logo and licence line are not put in; whether a table's numbers are written in full (SAP2000's option Unformatted, which it remembers). SAP2000's own .fmt is read and written (its default file's 261 tables go back byte for byte), and so are its sort, its Quick, Basic and Advanced filters, the columns' order, splits and width units: SAP2000's four files of 2026-12-31 read as its form shows them, and the first, given the format of each other, is that file but for the text width and decimals of one or two word fields. Not seen: whether a report in SAP2000 follows the .fmt's decimals and alignment as ours does, a filter's value in a unit other than a length's (N and mm are assumed), and how it writes the two values of Between; named reports are the Engine's own files | C12's report of sections, texts, a picture, a cover page and a contents list, in all three kinds (2026-12-31): the same but for what is named here | One report made in SAP2000 with a .fmt of its own |
-| Access files (.mdb, .accdb) of the tables in ETABS's Import and Export, written and read by the Engine itself (JetFile.cs) | SAP2000's, by the same writer: SAP2000 26.3 took five of ours on 2026-12-31 (CK10), among them a real model's 125 tables, 4,130 of 4,136 values the same and the other six SAP2000's own defaults. Until then it found no table in any of ours, as their names in the file's list were packed | ETABS opening one of ours, and ETABS's own Access export |
 
 ## SAP2000 26.3's own file (.SDB): loads, cases and objects
 
@@ -562,7 +562,7 @@ SAFE help (docs.csiamerica.com, Slab Property Data, Quick Tendon Layout, Structu
 | New Model: Flat Slab | The floor on the Model Datum story, columns below and above | Where SAFE puts the floor, drop panels and columns |
 | New Model: Flat Slab, Add P/T (P/T Data ...) | Tendons in Layer A along X and Layer B along Y, banded over the grid lines or distributed, high over the inner grid lines and at mid depth at the edges; strands from the self load balancing ratio within the precompression limits | Its form was never pictured, nor SAFE's strand rule, its defaults, its list of Tendon Property (Tendon1 here) and the words of the two CGS boxes, which CSI's help page does not have. "Add Partial Tendons if Needed" is greyed |
 | ETABS's New Model and Add to Model from Template: Flat Slab, Add P/T | The same form and tendons as SAFE's, on every floor the template makes | The same. Greyed in the picture, which is of ETABS Plus; tendons are ETABS Ultimate's |
-| ETABS's New Model and Add to Model from Template: Steel Deck, Special Moment Beams | Specify Type... is the assign form Moment Frame Beam Connection Type; every beam of the moment frames gets its row | Whether ETABS opens another form there, and what it does with no type picked (the Engine asks for one). Its place in ETABS 23.2's .EDB is not known, so saving it there is refused by name |
+| ETABS's New Model and Add to Model from Template: Steel Deck, Special Moment Beams | Specify Type... is the assign form Moment Frame Beam Connection Type, as ETABS 23.2 opens it (2026-12-31); every beam of the moment frames gets the type, none with no type picked; saved in the .EDB as ETABS keeps all eleven kinds | Which beams ETABS gives the type to. The .e2k does not say the end or the SidePlate's kind, ETABS's own neither: a model from an .e2k alone is read as Both Ends and PLUS SMF (R=8). In an ETABS 20 file only Reduced Beam Section, I-End Only is proven |
 | New Model: Flat Slab with Perimeter Beams, Waffle Slab, Two Way or Ribbed Slab, Steel Deck | As the Flat Slab | The same |
 | New Model: Single Footing, Combined Footing | One slab the edge distances about its load or loads, the first at the first grid crossing; an area spring with the Subgrade Modulus; the point loads with their size | Where SAFE puts the footing on the grid |
 | New Model: Base Mat | A slab a bay to the edge distances outside the outer grid lines, one area spring, the typical loads at every crossing | The same; one slab or one a bay |
@@ -817,11 +817,26 @@ follows is in no picture, save or table:
 | The bar a pier is offered in Pier Overwrites for a wall other than 250, 400 and 600 mm or 8 in | Those are pictured (10, 12, 10, #3) and no rule fits them; others read Program Determined. Nothing of it is saved | Pictures at more thicknesses, or CSI's rule |
 | Slab reinforcing on the finite elements and crack widths | In no table of ETABS's: the forms say so and draw nothing | A table or an API call that gives them |
 | Contour averaging By Selected Groups for a shell in none of the groups picked, which keeps each element's own values here; how ETABS rounds the ends of the contour range | The pictured form, and M11 with None (2026-12-31), which is drawn element by element as ETABS's | A picture with one group of two picked |
-| A right click on a frame while its force diagram is shown, and on a joint while the deformed shape is (Diagram for Beam, Point Displacements; SAP2000's Diagrams for Frame Object and Joint Displacements): the forms' layout, and the equivalent loads and deflections the program draws in the first, which are in no table and are left out | The programs' own names, and their tables' rows | A picture of each, in ETABS and in SAP2000 |
+| SAP2000's forms on a right click on a drawn force diagram and on a joint of the deformed shape (Diagrams for Frame Object, Joint Displacements): the Engine gives them ETABS's layout, which is as pictured (FORMS336, 2026-12-31). In ETABS: what the second list has for a combination and how an envelope's Max and Min are shown. The equivalent loads and the deflection (Relative to Beam Ends) are worked out and agree with ETABS on the one pictured beam: a level steel beam cut by the mesh, Major, one case. For Minor and Axial, columns and braces, envelopes, the other three deflection choices, turned beams, rigid end zones and SAP2000 the boxes say why they are empty | ETABS 23.2's own two forms; the programs' tables | A picture of each in SAP2000, and in ETABS one of an envelope, of Minor and Axial, of a column and of each deflection choice |
+| The layout of Set Vertical Plot Functions, Quick Plot Function Display Settings, Material Usage and Show Tendon Loads (Display > Load Assigns > Tendon, whose place is pictured), and where the first three are in the menus: they are in Engine Commands (Ctrl+Alt+E) | The forms' names; what each shows is the table's or the model's own | A picture of each |
 | Assign > Gauge Properties: the forms of a line and a quad gauge's property and a line gauge's local axes | Their names in the menu, and the forms beside them | A picture of each |
 | Design components of the concrete shells other than As, Asw, the spacing and Crack Phi | The table's fields | A picture of each |
 | Drawing Sheet Setup: whether a Metric (ISO) sheet's sizes are in inches in the file | Every size of every type is as pictured (2026-12-31); the Engine keeps inches, as for the other types | A file saved with A4 |
+| SAP2000's File > Import > AutoCAD .dxf File: which layers' lines become what, and whether it makes supports | It opens ETABS's 3D model form; lines become plain frames, closed lines plain areas (2026-12-31) | SAP2000's form and a .SDB saved after its own import |
 | The CSI Calculator: the key that opens it, its functions, its View and Edit menus | One picture of the form. ETABS 23.2's Tools and Options menus have no entry for it (pictures of 2026-12-31). In Drawing Sheet Setup, Shift+Enter pressed OK and opened nothing (ETABS 23.2, 2026-12-31), so the Engine opens it only in a number cell of the design grids | A picture of each menu open, and the key |
+
+## The results windows of 2026-12-31 (pushover, spectra of joints, hinges, energy, ratios on the model)
+
+Proven on a test model made for it (RS1P, ETABS 23.2.0), against ETABS's own pictures and tables of 2026-12-31, before and past the first yield: the target
+points and every calculated value of ASCE 41-13 NSP, EC 8 2004 and NTC 2008 (within 0.1%), the performance point of FEMA 440 EL, elastic (0.03%) and past yield (0.02%, its damping
+0.2%), Response Spectrum Curves at 6 dampings (the last digit but one), Combined Story Response, the soil pressures and the diaphragm forces. Not proven yet:
+
+| What | Why |
+| --- | --- |
+| The point of FEMA 440 EL from the tables alone (no result files beside the model), elastic or within three steps of the first yield | It depends on digits that ETABS's tables round away, so the window says so and shows no point. From the run's own files it is ETABS's (RS1P: within 0.03%) |
+| EC 8 2004: a target between the curve's largest shear and its last step; a period between TC and TD | One picture of a target far past the end (5 g, the same to 0.01 mm) shows the flat line from the largest shear on; the six points between TC and TD are read from its drawn line |
+| FEMA 440 DM | ETABS 23.2's plot type list does not have it, so only SAP2000's window offers it; no picture of it yet |
+| SAP2000's and SAFE's windows | SAP2000's own pushover tables are shown as they are; its test model (RS2C) is still to run |
 
 ## Views, snaps and named views (2026-12-31)
 
@@ -834,7 +849,7 @@ Built from ETABS 23.2's, SAP2000 26.3's and SAFE's forms, menus and saved files.
 | The small plan of Set Building View Limits when the limits are not the whole model | One picture with the whole model | A picture with the limits halved |
 | Frame Design Type for a composite beam or joist nobody chose a procedure for: drawn as Steel | The material of its section | A coloured view of a composite floor |
 | Set Display Options: how each program words what it writes beside an object; the ribs' start, the footings' and soil layers' look | The values are the model's own; the words are the program's table headings | A picture of each box ticked |
-| SAP2000's Guide Structure and Frame Section Thickness in Extruded View draw nothing of their own; ETABS's Connections draw as a plate at the beam's end | Neither the file nor the manual says how they look | The pictures asked for in views-1231 |
+| SAP2000's extruded frames without their thickness: channels, tees and angles drawn as flat plates like the pictured I section, and no fillets with the thickness on; ETABS's Connections draw as a plate at the beam's end; SAP2000's Show Guide Structure changes nothing in the picture, as in SAP2000 26.3 on a frame model with and without limits | Only an I section was pictured (views-1231, 2026-12-31) | An extruded view of a channel, a tee and an angle; a connection in ETABS's 3-D view |
 | Soil Profile for Areas draws nothing: an area spring of ETABS has no soil profile (its table: user specified or link properties) | The table's columns | One picture with the box ticked |
 | Shading within Element (the light falls on each element as on a slightly rounded one); Printer Line Thickness counted in dots of a 600 per inch printer | The manual: "a shading effect is added to the fill"; "minimum thickness of lines output to the printer, in pixels" | A picture with the box on; a print of ETABS beside ours |
 
@@ -846,16 +861,5 @@ Built from ETABS 23.2's, SAP2000 26.3's and SAFE's forms, menus and saved files.
 | Add Design Strips Using Grids: grid lines at unequal distances, a fixed width together with middle strips, and strips from support lines | ETABS's strips on a 6 m grid with middle strips (names, layers, 1.5 m each side) | The same on a grid of 4, 6 and 9 m, saved |
 | Slab panels and support lines added using grids: their names, corner order and whether a bay with no slab gets one | The panels and support lines ETABS saved when drawn one by one | Each made with Add Slab Panels and Add Support Lines, saved |
 | Add Tendons Using Selected Strips, Support Lines and Beams: the form's fields, the tendons' number and spacing, and the supports Reset Supports and Spans to Default finds | SAFE's Quick Tendon Layout, and the columns, walls and column strips that a tendon passes | The three forms' pictures and one save after each |
+| Assign Pier and Spandrel Force Acceptance Criteria: how the two forms are laid out, and what they show with walls of several piers selected. The values, the .EDB and the .e2k are proven (ETABS 23.2's saves A02 to A12) | The fields and words of ETABS's own two tables | A picture of each form, with the type at Force and at the ratio |
 
-## The results windows of 2026-12-31 (pushover, spectra of joints, hinges, energy, ratios on the model)
-
-Proven on a test model made for it (RS1P, ETABS 23.2.0), against ETABS's own pictures and tables of 2026-12-31, before and past the first yield: the target
-points and every calculated value of ASCE 41-13 NSP, EC 8 2004 and NTC 2008 (within 0.1%), the performance point of FEMA 440 EL past yield (0.02%, its damping
-0.2%), Response Spectrum Curves at 6 dampings (the last digit but one), Combined Story Response, the soil pressures and the diaphragm forces. Not proven yet:
-
-| What | Why |
-| --- | --- |
-| The point of FEMA 440 EL while the frame is elastic | ETABS's is up to 7% away: on a straight curve its bilinear line depends on the last digits of its own numbers |
-| A target of EC 8 2004 past the end of the pushover curve | ETABS goes on along a flat line and gives 8 m on a frame pushed 0.29 m; ours says the target is not reached |
-| FEMA 440 DM | ETABS 23.2's plot type list does not have it, so only SAP2000's window offers it; no picture of it yet |
-| SAP2000's and SAFE's windows | SAP2000's own pushover tables are shown as they are; its test model (RS2C) is still to run |

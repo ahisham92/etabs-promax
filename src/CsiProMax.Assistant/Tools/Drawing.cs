@@ -139,6 +139,9 @@ public static class Drawing
     {
         var all = new JsonObject();
         JsonObject? tendons = null, rebar = null, others = null;
+        // SAP2000's own names of the joints: the Engine numbers them by their place in plan and story, which SAP2000 has not.
+        if (m.Target == CsiProMax.Model.ProgramOptions.Sap2000 && CsiProMax.Model.SapOtherObjects.Joints(m) is { Count: > 0 } filed)
+            all["joints"] = new JsonArray(filed.Select(j => (JsonNode)new JsonArray(j.Key, R(j.Value[0]), R(j.Value[1]), R(j.Value[2]))).ToArray());
         foreach (var t in CsiProMax.Model.SlabDefs.Tendons(m))
         {
             var o = new JsonObject { ["sec"] = t.Section, ["strands"] = t.Strands, ["system"] = t.Bonded ? "Bonded" : "Unbonded", ["length"] = R(t.Length) };

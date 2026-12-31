@@ -26,6 +26,8 @@ public static class EtabsObjectTools
         // SAFE's Draw menu has Dimension Lines, Reference Points and Reference Planes too (Ehab's pictures of SAFE 20.1), and its
         // file keeps them as ETABS's does. The menu offered them and the tool said no (every-button run, Ahmed 2026-12-30).
         if (o.Model.Target == ProgramOptions.Safe && tool is "add_dimension_lines" or "delete_dimension_lines" or "set_reference_geometry") return o;
+        // File > Import of a drawing: SAFE's floor plan and SAP2000's AutoCAD .dxf file (2026-12-31).
+        if (tool is "add_dxf_model") return o;
         // These are one program's own objects (its .e2k has them); SAP2000's and SAFE's models have their own tools.
         if (o.Model.Target is "sap2000" or "safe")
             throw new ToolInputException($"These objects are {StructuralModel.TargetName("etabs")}'s own; this model is a {StructuralModel.TargetName(o.Model.Target)} model: use its own Draw and Assign items.");
@@ -94,8 +96,8 @@ public static class EtabsObjectTools
             """{"type":"object","required":["numbers"],"properties":{"numbers":{"type":"array","items":{"type":"integer"}}}}""",
             Ask.Changes, DeleteDimensions, a => $"Delete {a.Items("numbers").Count()} dimension lines"),
         new("set_developed_elevation",
-            "Draw > Draw Developed Elevation Definition: the developed elevation 'name' along the plan points 'points' ([x, y] in order); with 'delete', takes it away.",
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"delete":{"type":"boolean"}}}""",
+            "Draw > Draw Developed Elevation Definition: the developed elevation 'name' along the plan points 'points' ([x, y] in order); with 'rename', gives it that name; with 'delete', takes it away (View > Set Elevation View's Change Name and Delete Elevation).",
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"rename":{"type":"string"},"delete":{"type":"boolean"}}}""",
             Ask.Changes, SetElevation, a => $"Developed elevation {a.Text("name")}"),
         new("add_dxf_model",
             "File > Import > .DXF File of Floor Plan ('plan') or of 3D Model ('3d'), as ETABS 23.2 Ultimate imports them (FP1 and 3D1 saves, 2026-12-14): frames [[x1, y1, z1, x2, y2, z2], ...] in the model's length " +
@@ -116,8 +118,8 @@ public static class EtabsObjectTools
             """{"type":"object","properties":{"shape":{"type":"string"},"fields":{"type":"object","additionalProperties":{"type":["number","string"]}}}}""",
             Ask.Never, StackShapes, _ => "List the wall stack shapes"),
         new("add_wall_stack",
-            "Draw > Draw Wall Stacks: a wall stack of one of the New Wall Stack form's shapes (wall_stack_shapes lists them and their fields), its local origin at 'at' [x, y], turned 'angle' degrees, from 'bottom_story' to 'top_story' (the whole building when left out), mirrored about axis 2 or 3 when asked. 'fields' are the form's Layout Data by symbol (L, LX1, T2, HO, N, Uniform Width ...): lengths in m, thicknesses in mm, as the form shows them; a field left out takes the form's default. Made as ETABS 23.2 makes it: wall panels on each story, cut at the openings' heads, a wall section Wall<n> per thickness, a pier label of its own, the group Wallstack<n>, supports at the base.", // ETABS itself
-            """{"type":"object","required":["shape","at"],"properties":{"shape":{"type":"string","enum":["straight","end-zones","opening","C","C-lips","C-middle","L","I","E","F","single-cell","multi-cell","multi-cell-2","double-cell","double-cell-4","double-C","C-zones","C-zones-closed"]},"at":{"type":"array","items":{"type":"number"}},"angle":{"type":"number"},"bottom_story":{"type":"string"},"top_story":{"type":"string"},"fields":{"type":"object","additionalProperties":{"type":["number","string"]}},"mirror2":{"type":"boolean"},"mirror3":{"type":"boolean"}}}""",
+            "Draw > Draw Wall Stacks: a wall stack of one of the New Wall Stack form's shapes (wall_stack_shapes lists them and their fields), its local origin at 'at' [x, y], turned 'angle' degrees, from 'bottom_story' to 'top_story' (the whole building when left out), mirrored about axis 2 or 3 when asked. 'fields' are the form's Layout Data by symbol (L, LX1, T2, HO, N, Uniform Width ...): lengths in m, thicknesses in mm, as the form shows them; a field left out takes the form's default. The shape general (General Wall Section) takes 'walls' instead, each [x1, y1, x2, y2, thickness], the ends in m from the origin and the thickness in mm. Made as ETABS 23.2 makes it: wall panels on each story, cut at the openings' heads, a wall section Wall<n> per thickness, a pier label of its own, the group Wallstack<n>, supports at the base.", // ETABS itself
+            """{"type":"object","required":["shape","at"],"properties":{"shape":{"type":"string","enum":["straight","end-zones","opening","C","C-lips","C-middle","L","I","E","F","single-cell","multi-cell","multi-cell-2","double-cell","double-cell-4","double-C","C-zones","C-zones-closed","general"]},"walls":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"at":{"type":"array","items":{"type":"number"}},"angle":{"type":"number"},"bottom_story":{"type":"string"},"top_story":{"type":"string"},"fields":{"type":"object","additionalProperties":{"type":["number","string"]}},"mirror2":{"type":"boolean"},"mirror3":{"type":"boolean"}}}""",
             Ask.Changes, AddWallStack, a => $"Draw a {a.Text("shape")} wall stack"),
         new("auto_draw_cladding",
             "Draw > Auto Draw Cladding: null areas (section None, no stiffness or mass) round the outermost perimeter of every story, one per edge: along the outline of its floors ('use' floors, the default) or beams ('beams'), each panel in a group of its own (Cladding -A1, ...), or round the outer columns ('columns', no groups); with 'selected', only the objects named count.",
@@ -404,7 +406,8 @@ public static class EtabsObjectTools
         var link = Offline(e);
         var name = a.Need("name");
         var delete = a.TryGetProperty("delete", out var d) && d.ValueKind == JsonValueKind.True;
-        var pts = delete ? [] : a.Items("points").Select(x => x.ValueKind == JsonValueKind.Array ? x.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.Number ? v.GetDouble() : double.NaN).ToArray() : []).ToList();
+        var rename = a.Text("rename").Trim();
+        var pts = delete || rename.Length > 0 ? [] : a.Items("points").Select(x => x.ValueKind == JsonValueKind.Array ? x.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.Number ? v.GetDouble() : double.NaN).ToArray() : []).ToList();
         if (pts.Any(p => p.Length != 2 || !p.All(double.IsFinite))) throw new ToolInputException("Each point of a developed elevation is [x, y].");
         return Core(() => link.Edit(m =>
         {
@@ -415,6 +418,13 @@ public static class EtabsObjectTools
                 if (m.DevelopedElevations!.Count == 0) m.DevelopedElevations = null;
                 return (JsonNode)new JsonObject { ["deleted"] = name };
             }
+            if (rename.Length > 0)
+            {
+                var one = m.DevelopedElevations?.Find(x => x.Name == name) ?? throw new ArgumentException($"There is no developed elevation '{name}'.");
+                if (m.DevelopedElevations.Any(x => x != one && x.Name.Equals(rename, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException($"There is a developed elevation '{rename}' already.");
+                one.Name = rename;
+                return new JsonObject { ["elevation"] = rename };
+            }
             var x = EtabsObjects.SetDevelopedElevation(m, name, pts);
             return new JsonObject { ["elevation"] = x.Name, ["points"] = x.Points.Count };
         }));
@@ -424,8 +434,12 @@ public static class EtabsObjectTools
 
     private static JsonNode ImportDxfModel(JsonElement a, ICsiLink e)
     {
-        var link = Offline(e);
+        var link = Offline(e, "add_dxf_model");
         var threeD = a.Need("kind") == "3d";
+        // What the ETABS saves show (insertion point 8, a second frame on a frame, supports at the base) is ETABS's and SAFE's own.
+        // On a SAP2000 model a line is a plain frame and a closed line a plain area, one that is there stays as it is: no save of
+        // SAP2000's own import has been seen (docs/NOT-PROVEN.md).
+        var sap = link.Model.Target == ProgramOptions.Sap2000;
         static Xyz P(double[] v, int at) => new(v[at], v[at + 1], v[at + 2]);
         var frames = a.Items("frames").Select(f => f.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList();
         if (frames.Any(f => f.Length != 6)) throw new ToolInputException("Each frame is [x1, y1, z1, x2, y2, z2].");
@@ -453,9 +467,10 @@ public static class EtabsObjectTools
                 var level = Math.Abs(i.Z - j.Z) <= 1e-6 * Math.Max(1, Math.Abs(i.Z));
                 var (fromVertical, _) = m.Inclinations();
                 var column = !level && Math.Atan2(plan, Math.Abs(j.Z - i.Z)) * 180 / Math.PI <= fromVertical + 1e-9;
-                if (threeD) atBase.AddRange(new[] { i, j }.Where(OnBase));
+                if (threeD && !sap) atBase.AddRange(new[] { i, j }.Where(OnBase));
                 if (OnFrame(m, i, j) is { } under)
                 {
+                    if (sap) continue;
                     // W32 (ETABS 23.2, 2026-12-23): a 3D model's line on a frame that is there makes no second one. The frame keeps its
                     // section, and a beam goes to insertion point 8.
                     if (threeD)
@@ -473,19 +488,20 @@ public static class EtabsObjectTools
                 }
                 var x = m.AddFrame(i, j, Section(level ? "beam" : column ? "column" : "brace", true));
                 // FP1, 3D1: a beam from the DXF is at insertion point 8 (top center), and so is a brace (F20, 2026-12-31).
-                if (!column) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPT", "8");
+                if (sap) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPT", null); // SAP2000's own, the centroid
+                else if (!column) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPT", "8");
                 made.Add(x.Label + "@" + x.Story);
             }
             foreach (var c in areas)
             {
-                if (threeD) atBase.AddRange(c.Where(OnBase)); // a wall's foot too (F20, 2026-12-31)
+                if (threeD && !sap) atBase.AddRange(c.Where(OnBase)); // a wall's foot too (F20, 2026-12-31)
                 var x = m.AddArea(c, Section("floor", false), null, a.Text("wall") is { Length: > 0 } ? Section("wall", false) : null);
-                if (m.Area(x.Label)?.Kind == AreaKind.Floor && CsiProMax.Model.PropertyDefs.Value(x.Extra, "CARDINALPOINT") is not null) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPOINT", "\"TOP\"");
+                if (!sap && m.Area(x.Label)?.Kind == AreaKind.Floor && CsiProMax.Model.PropertyDefs.Value(x.Extra, "CARDINALPOINT") is not null) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPOINT", "\"TOP\"");
                 made.Add(x.Label + "@" + x.Story);
             }
             PlanItems(m, made);
             // 3D1: the new joints at the base were restrained UX UY UZ, as the others there.
-            if (threeD && m.Stories.Count > 0)
+            if (threeD && !sap && m.Stories.Count > 0)
                 foreach (var p in m.Points.Where(p => !had.Contains(p.Name)).ToList())
                     if (m.LineAssigns.Concat<Assign>(m.AreaAssigns).Any(x => x.Story == m.Stories[m.Levels().First()].Name) && UsedAtBase(m, p.Name)) m.AddSupport(p.X, p.Y, m.Stories[m.Levels().First()].Name, false);
             // W32: so was a joint there before, at the foot of a line of the DXF, that had been fixed.
@@ -660,9 +676,10 @@ public static class EtabsObjectTools
         double Num(string k, double d) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : d;
         bool Flag(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
         var fields = StackFields(a);
+        var drawn = (a.TryGetProperty("walls", out var own) && own.ValueKind == JsonValueKind.Array ? own.EnumerateArray().ToList() : []).Select(Nums).Select(w => w.Length == 5 ? new StackWall(w[0] * 1000, w[1] * 1000, w[2] * 1000, w[3] * 1000, w[4]) : throw new ToolInputException("Each of 'walls' is [x1, y1, x2, y2, thickness].")).ToList();
         return Core(() => link.Edit(m =>
         {
-            var r = WallStacks.Add(m, a.Need("shape"), at[0], at[1], Num("angle", 0), fields, a.Text("bottom_story"), a.Text("top_story"), Flag("mirror2"), Flag("mirror3"));
+            var r = WallStacks.Add(m, a.Need("shape"), at[0], at[1], Num("angle", 0), fields, a.Text("bottom_story"), a.Text("top_story"), Flag("mirror2"), Flag("mirror3"), drawn);
             return (JsonNode)new JsonObject
             {
                 ["group"] = r.Group, ["pier"] = r.Pier, ["sections"] = new JsonArray(r.Sections.Select(x => (JsonNode)x).ToArray()),

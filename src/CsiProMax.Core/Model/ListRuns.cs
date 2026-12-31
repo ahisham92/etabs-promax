@@ -13,6 +13,7 @@ public static class ListRuns
     public static List<ListRun> Of<T>(IReadOnlyList<T> was, IReadOnlyList<T> now, Func<T, T, bool> same)
     {
         var runs = new List<ListRun>();
+        if (ReferenceEquals(was, now)) return runs;
         int i = 0, j = 0, endI = was.Count, endJ = now.Count;
         while (i < endI && j < endJ && same(was[i], now[j])) { i++; j++; }
         while (endI > i && endJ > j && same(was[endI - 1], now[endJ - 1])) { endI--; endJ--; }
