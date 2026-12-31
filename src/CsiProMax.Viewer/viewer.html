@@ -7510,7 +7510,7 @@ const rwRe = {soil: /^(soilpressures|elementsoilpressureareashells)$/, dia: /^di
   crack: /^(shellelementcrackedsectionmodifiers|frameelementcrackedsectionmodifiers|concreteserviceabilitydesignsummary.*|slabcrackwidths?|concreteshellsummary.*)$/};
 const rwHas = k => rwTables(rwRe[k]).length > 0;
 // Whether Static Pushover Curve has something to show: the program's own pushover tables, the steps read from the run's files, or the base reactions of a
-// nonlinear static load case step by step. ETABS has no pushover table at all, so the item must not wait for one.
+// nonlinear static load case step by step. The item used to go by the pack's own made table "Pushover Curve (from base reactions)" alone.
 function rwHasPush() {
   if (!P) return false; const x = ((P.engine && engine.res ? engine.res.manifest : P.manifest) || {}).pushover_steps;
   if (rwTables(/^pushoverresults/).length || (x && x.cases && Object.keys(x.cases).length)) return true;

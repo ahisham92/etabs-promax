@@ -65,7 +65,7 @@ static class ResultsWindowsTests
             var known = Regex.Matches(html[a..b], @"(\w+): (rw\w+)").ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value); known["file"] = "rwFromFile";
             var asked = Regex.Matches(html, "\"rw:(\\w+)\"").Select(m => m.Groups[1].Value).Distinct().ToList(); Check(asked.Count >= 11, "items: " + string.Join(", ", asked));
             foreach (var k in asked) Check(known.TryGetValue(k, out var f) && Regex.IsMatch(html, $@"(function {f}\(|const {f} =)"), "no window for rw:" + k);
-            Check(Regex.Matches(html, "\"rw:push\", \"\", !rwHasPush\\(\\)\\]").Count == 3, "Static Pushover Curve waits for a table ETABS does not have");
+            Check(Regex.Matches(html, "\"rw:push\", \"\", !rwHasPush\\(\\)\\]").Count == 3, "Static Pushover Curve goes by everything its window can read");
             foreach (var t in new[] { "Hinge States", "Total Energy Components" }) Check(PackTables.HistoryTables.Contains(t), t);
         });
     }
