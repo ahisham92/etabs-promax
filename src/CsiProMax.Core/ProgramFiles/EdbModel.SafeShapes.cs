@@ -59,6 +59,8 @@ public static partial class EdbModel
             void Notes(string kind, Value v, Value? notes) { if (Text(notes) is { Length: > 0 } n) words.Add((kind, v.Field("Name")!.Text!, "NOTES", Q(n))); }
             foreach (var v in Records(s2, 0)) Notes("MATERIAL", v, v.Field("Notes"));
             foreach (var v in Records(s2, 8)) Notes("SHELLPROP", v, v.Field("Notes"));
+            // A linear direct integration history names a modal case in ETABS's text (E-LDH of AS1a and GP9a, 2026-12-31).
+            foreach (var c in Records(s6, 3).Where(c => c.Field("Type")!.Number == 11 && I(c, 9) > 0)) words.Add(("LOADCASE", c.Field("Name")!.Text!, "MODALCASE", Q(Name(cases, I(c, 9)))));
             var bars = new List<(string Name, string Line)>();
             foreach (var f in Records(s2, 2))
             {

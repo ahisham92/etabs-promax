@@ -68,7 +68,7 @@ static class EtabsProof1231Tests
             var m = EdbSave.Open(Path.Combine(folder, "AS1a.EDB"));
             m.OpenedFrom ??= new() { Path = Path.Combine(folder, "AS1a.EDB") };
             var bare = E(CsiProMax.E2k.E2kWriter.Write(m, null, [])); var own = E(File.ReadAllText(Path.Combine(folder, "AS1a.e2k")));
-            static HashSet<string> E(string text) => text.Split('\n').Select(l => CsiProMax.E2k.E2kText.Tokenize(l.Trim())).Where(t => t.Count > 3 && t[0] is "POINT" or "POINTASSIGN" or "LINEASSIGN" or "AREAASSIGN" or "AREAEDGERELEASE" || t.Contains("LOADCONTROL"))
+            static HashSet<string> E(string text) => text.Split('\n').Select(l => CsiProMax.E2k.E2kText.Tokenize(l.Trim())).Where(t => t.Count > 3 && t[0] is "POINT" or "POINTASSIGN" or "LINEASSIGN" or "AREAASSIGN" or "AREAEDGERELEASE" || t.Contains("LOADCONTROL") || t.Contains("\"Linear Direct Integration History\""))
                 .Select(t => string.Join(" ", t.Select(w => double.TryParse(w, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d.ToString("G6", System.Globalization.CultureInfo.InvariantCulture) : w).Order(StringComparer.Ordinal))).ToHashSet();
             var differ = own.Except(bare).Concat(bare.Except(own)).ToList();
             Check(own.Count > 100 && differ.Count == 0, $"{own.Count} lines, {differ.Count} differ: " + string.Join("\n", differ.Take(8)));
