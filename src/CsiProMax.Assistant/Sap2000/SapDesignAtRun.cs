@@ -68,6 +68,24 @@ public static class SapDesignAtRun
         return items;
     }
 
+    /// <summary>The steel codes SAP2000 26.3 opens a file of as "False", one it saved itself too: it then refuses its own design tables and lists no result after the analysis, though
+    /// nothing else was asked of it (PC scripts COD2 and COD4 and the Run CODE3, 2026-12-31). Its Design Code list does not have them; only an older file does.</summary>
+    static readonly string[] OpensAsNone = ["AASHTO-LRFD-2007", "AASHTO-LRFD-2020"];
+    const string OpensUnder = "AISC 360-16";
+
+    /// <summary>True for a model of such a code: a copy an earlier run left is not opened again, since SAP2000 saved it under that code.</summary>
+    internal static bool OpensWithNoSteelCode(StructuralModel model) => SapKept.CodesOf(SdbSave.Tables(model)).Any(c => c.Kind == "Steel" && OpensAsNone.Contains(SapDesign.TableCode("Steel", c.Code), StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>Such a run copy is given a code SAP2000 opens; <see cref="PutInto"/> sets the model's own once it is open, with its preferences and overwrites.</summary>
+    internal static void UnderACodeItOpens(string copy)
+    {
+        var file = ProgramModel.Open(copy);
+        var edits = new SdbEdits(file);
+        edits.ClearResults();
+        edits.SetDesignCode("SteelPreferences", OpensUnder);
+        File.WriteAllBytes(copy, file.Write());
+    }
+
     const string Mechanical = "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES";
 
     /// <summary>Puts them in and says what was done, a line each for the Run Report; nothing to do says nothing.</summary>
