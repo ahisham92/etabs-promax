@@ -2383,7 +2383,7 @@ public static partial class EdbSave
             // A wall whose corners are not joints in the file yet (add_walls on a new story): each joint is added at its
             // own story's level on the Engine's plan point, as a floor's are above.
             // Pieces of a wall divided for its openings (R37) have corners on plan points with DZ, and their own story offsets.
-            if (joints.Any(j => j is null) && area.Kind == AreaKind.Wall && area.StoriesBelow.Count == 4 && area.StoriesBelow.All(b => b >= 0 && b <= si) && si >= 1
+            if (joints.Any(j => j is null) && area.Kind == AreaKind.Wall && area.StoriesBelow.Count is (3 or 4) && area.StoriesBelow.All(b => b >= 0 && b <= si) && si >= 1
                 && area.PointNames.All(n => now.Point(n) is not null))
             {
                 var corners = area.PointNames.Select((n, k) => (P: now.Point(n)!, Story: now.Stories[si - area.StoriesBelow[k]].Name, Z: now.Elevation(si - area.StoriesBelow[k]))).ToList();
@@ -2416,7 +2416,7 @@ public static partial class EdbSave
                     if (fd is { Length: > 0 } d) e.SetAreaDiaphragm(made, d);
                 });
             }
-            else if (area.Kind == AreaKind.Wall && area.StoriesBelow.Count == 4 && area.StoriesBelow.All(b => b is 0 or 1))
+            else if (area.Kind == AreaKind.Wall && area.StoriesBelow.Count is (3 or 4) && area.StoriesBelow.All(b => b is 0 or 1))
                 Do($"{label}: wall {prop}", e => { e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); e.SetWallMeshType(wall, wallMesh); if (wallNoEdges) e.SetWallEdgeRestraints(wall, false); });
             else No($"{label} ({area.Kind})");
         }
