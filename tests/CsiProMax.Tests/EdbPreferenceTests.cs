@@ -257,7 +257,7 @@ static class EdbPreferenceTests
                 ("E6-CW-b", "Shear Wall Pier Design Overwrites - AISC 360-22 Composite", "P1", "ProtectedZone=No;NonPlanar=Yes;NeglectConcTensStiff=No"),
                 ("E6-CW-c", "Shear Wall Pier Design Overwrites - AISC 360-22 Composite", "P1", "ProtectedZone=No;NonPlanar=No;NeglectConcTensStiff=Yes"),
                 ("E6-A19-p", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=Ordinary Wall"), ("E6-A19-q", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=Special Ductile Coupled Wall"),
-                ("E6-A25-p", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=Special Structural Wall Precast"), ("E6-EC2-p", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=DC Medium"),
+                ("E6-A25-p", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=Special Structural Wall Precast"), ("E6-EC2-p", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=DC Medium"), ("E6-IS-q", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=Ordinary Wall"),
                 ("E6-A19-s", "Shear Wall Spandrel Design Overwrites", "", "SDGrade=Ordinary Wall"), ("E6-SLAB", "Concrete Slab Design Overwrites", "", "RebarMat=CPM-BAR2"),
             })
                 yield return ($"edb save: what ETABS's own tables set in {file} is read, and written as ETABS saved it", () =>
