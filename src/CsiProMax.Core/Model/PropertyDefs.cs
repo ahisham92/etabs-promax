@@ -156,15 +156,17 @@ public static class PropertyDefs
         if (NonlinearKeys(type) is { Length: > 0 } keys)
         {
             var oldLine = old?.Lines.FirstOrDefault(l => l.Count > 0 && l[0] == "HYSTYPE");
+            // A material made another type starts at that type's own: a concrete's Mander curve is no steel's (2026-12-31: the save refused it).
+            var same = old?.Type == type ? old : null;
             var given = values.Keys.Any(MaterialNonlinearValues.Contains) || texts.ContainsKey("HYSTYPE") || texts.ContainsKey("SSTYPE");
             if (oldLine is not null || given)
             {
                 var defaults = NonlinearDefaults(type);
                 string Val(string k)
                 {
-                    if (k is "HYSTYPE" or "SSTYPE") return Quote(texts.TryGetValue(k, out var t) && t.Length > 0 ? t : old?.Get(k) ?? defaults[k]);
-                    if (values.TryGetValue(k, out var v)) return Number(old?.Number(k) is { } own && Math.Abs(v - own) <= 1e-9 * Math.Abs(own) ? own : v);
-                    var at = oldLine?.IndexOf(k) ?? -1;
+                    if (k is "HYSTYPE" or "SSTYPE") return Quote(texts.TryGetValue(k, out var t) && t.Length > 0 ? t : same?.Get(k) ?? defaults[k]);
+                    if (values.TryGetValue(k, out var v)) return Number(same?.Number(k) is { } own && Math.Abs(v - own) <= 1e-9 * Math.Abs(own) ? own : v);
+                    var at = same is null ? -1 : oldLine?.IndexOf(k) ?? -1;
                     return at >= 0 && at + 1 < oldLine!.Count ? oldLine[at + 1] : defaults[k];
                 }
                 // A word the file's own line does not have (a SAFE 22.7 concrete's ENERGYDEGFACT) stays out unless it is given:

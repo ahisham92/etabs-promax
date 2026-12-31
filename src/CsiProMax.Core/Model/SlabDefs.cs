@@ -1105,6 +1105,14 @@ public static class SlabDefs
         DeleteLineRelease(m, name, quiet: true);
     }
 
+    /// <summary>The null lines nothing stands on any more go with their story, as beams do (2026-12-31: the top story deleted
+    /// with a slab line release on it could not be saved, "only in the Engine: LINE").</summary>
+    public static void DropNullLines(StructuralModel m)
+    {
+        if (!m.UnparsedLines.TryGetValue(LineConnect, out var lines)) return;
+        lines.RemoveAll(l => Tokenize(l) is { Count: >= 5 } t && t[0] == "LINE" && t[2] == "LINE" && !m.LineAssigns.Exists(a => a.Label == Unquote(t[1])));
+    }
+
     /// <summary>Which of a slab line release's four actions are released, on the line's left and right.</summary>
     public sealed record LineRelease(string Line, string Story, bool ShearLeft, bool MomentLeft, bool ShearRight, bool MomentRight);
 
