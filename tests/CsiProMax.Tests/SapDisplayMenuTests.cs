@@ -51,8 +51,8 @@ static class SapDisplayMenuTests
         yield return ("sap display: ETABS's Drawing Sheet Setup has each type's sizes, and what a pictured size sets (2026-12-31)", () => // ETABS itself
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            InOrder(html[html.IndexOf("const etlSheetA =", StringComparison.Ordinal)..], "sheet sizes", "[0.5, 2, 0.08, 0.03, 0.005, 1, 1]", "[0.75, 2.5, 0.1, 0.05, 0.006, 1.2, 1]", "\"Letter\", 11, 8.5", "\"Folio\"", "\"Legal\"", "\"Tabloid\"", "\"A4\"", "\"A0\"",
-                "[\"C\", 22, 17, [0.75, 3, 0.11, 0.06, 0.008, 1.5, 1.2]]", "[\"D\", 34, 22, [1, 4, 0.15, 0.08, 0.01, 2, 1.5]]", "\"E1\"", "\"Right\", \"Right Small\", \"Bottom\"");
+            InOrder(html[html.IndexOf("const etlSheetA =", StringComparison.Ordinal)..], "sheet sizes", "[0.5, 2, 0.08, 0.03, 0.005, 1, 1]", "[0.75, 2.5, 0.1, 0.05, 0.006, 1.2, 1]", "[1, 4, 0.15, 0.08, 0.01, 2, 1.5]", "\"Letter\", 11, 8.5", "\"Folio\"", "\"Legal\"", "[\"Tabloid\", 17, 11, etlSheetB]", "\"A4\"", "594 / 25.4, etlSheetD]", "\"A0\"",
+                "[\"C\", 22, 17, [0.75, 3, 0.11, 0.06, 0.008, 1.5, 1.2]]", "[\"D\", 34, 22, etlSheetD]", "\"E1\"", "\"Right\", \"Right Small\", \"Bottom\"");
         });
         yield return ("sap display: the Display menu and Show Object Load Assigns submenu are SAP2000 26.3's item for item", () =>
         {

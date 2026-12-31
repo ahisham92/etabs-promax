@@ -7046,13 +7046,13 @@ const etlSheetDefaults = {SheetType: "ANSI Engineering", SheetSize: "E", SheetWi
   SheetNoPrefix: "S-", SheetTitlePrefix: "Drawing-", TextHeight: "0.2", SymbolSize: "0.15", LineThickness: "0.15", ViewGapDx: "0.15", ViewGapDy: "0.15"};
 const etlSheetLengths = ["SheetWidth", "SheetHeight", "MarginTop", "MarginLeft", "MarginRight", "MarginBottom", "TitleBlockSize", "TextHeight", "SymbolSize", "LineThickness", "ViewGapDx", "ViewGapDy"];
 // ETABS's lists and what each size sets (pictures etabs-1231/sheet-*, 2026-12-31): width, height, then [left margin, title block, text, symbol, line,
-// gap Dx and Dy]; the other margins are 0.5. ANSI Engineering A to D, Letter and A4 are pictured, and Architectural A but for its width and height. The other
-// sizes have their published width and height and leave the rest as it is (docs/NOT-PROVEN.md). In inches; Metric (ISO) is shown in mm.
+// gap Dx and Dy]; the other margins are 0.5. Every width and height is as pictured (L8-*), and all of ANSI Engineering A to D, Architectural A, Letter, Tabloid, A4 and A1. The other
+// sizes leave the rest as it is (docs/NOT-PROVEN.md). In inches; Metric (ISO) is shown in mm.
 const etlSheetPlace = ["None", "Scale to fit", "Autowrap"];
-const etlSheetA = [0.5, 2, 0.08, 0.03, 0.005, 1, 1], etlSheetB = [0.75, 2.5, 0.1, 0.05, 0.006, 1.2, 1];
-const etlSheetSizes = {"Standard": [["Letter", 11, 8.5, etlSheetA], ["Folio", 13, 8.5], ["Legal", 14, 8.5], ["Tabloid", 17, 11], ["Custom"]],
-  "Metric (ISO)": [["A4", 297 / 25.4, 210 / 25.4, etlSheetA], ["A3", 420 / 25.4, 297 / 25.4], ["A2", 594 / 25.4, 420 / 25.4], ["A1", 841 / 25.4, 594 / 25.4], ["A0", 1189 / 25.4, 841 / 25.4], ["Custom"]],
-  "ANSI Engineering": [["A", 11, 8.5, etlSheetA], ["B", 17, 11, etlSheetB], ["C", 22, 17, [0.75, 3, 0.11, 0.06, 0.008, 1.5, 1.2]], ["D", 34, 22, [1, 4, 0.15, 0.08, 0.01, 2, 1.5]], ["E", 44, 34], ["Custom"]],
+const etlSheetA = [0.5, 2, 0.08, 0.03, 0.005, 1, 1], etlSheetB = [0.75, 2.5, 0.1, 0.05, 0.006, 1.2, 1], etlSheetD = [1, 4, 0.15, 0.08, 0.01, 2, 1.5];
+const etlSheetSizes = {"Standard": [["Letter", 11, 8.5, etlSheetA], ["Folio", 13, 8.5], ["Legal", 14, 8.5], ["Tabloid", 17, 11, etlSheetB], ["Custom"]],
+  "Metric (ISO)": [["A4", 297 / 25.4, 210 / 25.4, etlSheetA], ["A3", 420 / 25.4, 297 / 25.4], ["A2", 594 / 25.4, 420 / 25.4], ["A1", 841 / 25.4, 594 / 25.4, etlSheetD], ["A0", 1189 / 25.4, 841 / 25.4], ["Custom"]],
+  "ANSI Engineering": [["A", 11, 8.5, etlSheetA], ["B", 17, 11, etlSheetB], ["C", 22, 17, [0.75, 3, 0.11, 0.06, 0.008, 1.5, 1.2]], ["D", 34, 22, etlSheetD], ["E", 44, 34], ["Custom"]],
   "ANSI Architectural": [["A", 12, 9, etlSheetB], ["B", 18, 12], ["C", 24, 18], ["D", 36, 24], ["E", 48, 36], ["E1", 42, 30], ["Custom"]]};
 const etlSheetLists = {SheetType: Object.keys(etlSheetSizes), Plans: etlSheetPlace, Tables: etlSheetPlace, Elevations: etlSheetPlace, Position: ["Right", "Right Small", "Bottom"]};
 async function etlSheetSetupForm() {
@@ -9064,7 +9064,9 @@ async function etgWallOverwrites(pier, d) {
     const at = o.type === "f" ? secs.frame_sections.find(s => s.name === o.section) || {} : secs.shell_sections.find(s => s.name === o.section) || {}, v = {LLRF: "1", Material: at.material};
     if (aci) v.SDGrade = Object.keys(aciGrades).find(k => aciGrades[k] === said || k === said);
     const parts = picked.filter(x => x[K] === o[K] && x.story === o.story);
-    if (pier) { v.PierSecType = "Uniform Reinforcing Section"; if (hmU().l !== "in" && hmU().l !== "ft" && bars.includes("10")) v.EndBar = v.EdgeBar = "10"; return v; }
+    if (pier) { v.PierSecType = "Uniform Reinforcing Section"; const mm = {mm: 1, cm: 10, m: 1000}[hmU().l];
+      // L6-pier and L6b-pier-400 (2026-12-31): bars of 10 in a wall of 250 mm and of 12 in one of 400, both at 250 with a cover of 31.3 (1.25 in at 25 mm). Another thickness's bar is not pictured.
+      if (mm && aci) { v.EdgeBarSpc = 250 / mm; v.ClearCover = 31.3 / mm; const bar = {250: "10", 400: "12"}[Math.round((at.thickness || 0) * mm)]; if (bar && bars.includes(bar)) v.EndBar = v.EdgeBar = bar; } return v; }
     if (parts.length !== 1) return v;
     const g = o.type === "f" ? {L: len(sub(o.b, o.a)), t: (at.dims || {}).B, d: (at.dims || {}).D} : o.pts.length === 4 ? (() => { const z = o.pts.map(p => p[2]), lo = o.pts.filter(p => p[2] - Math.min(...z) < 1e-6 * (1 + Math.abs(p[2]))); return {L: lo.length === 2 ? len(sub(lo[1], lo[0])) : NaN, t: at.thickness, d: Math.max(...z) - Math.min(...z)}; })() : {};
     if (g.L > 0 && g.t > 0 && g.d > 0) { v.Length = g.L; for (const e of ["Left", "Right"]) Object.assign(v, {["Thk" + e]: g.t, ["Depth" + e]: g.d, ["CovBot" + e]: g.d / 10, ["CovTop" + e]: g.d / 10, ["SlabWidth" + e]: 0, ["SlabDepth" + e]: 0}); }
