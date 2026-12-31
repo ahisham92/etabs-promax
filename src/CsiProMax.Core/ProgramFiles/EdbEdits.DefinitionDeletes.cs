@@ -24,6 +24,7 @@ public sealed partial class EdbEdits
             if (f.Items is { Count: > 6 } fi && fi[6].Number == at
                 || f.Field("Concrete")?.Items is { Count: > 2 } bars && (bars[1].Number == at || bars[2].Number == at))
                 throw Refused($"deleting material {name}, which frame section {f.Field("Name")?.Text} uses");
+            else if (InnerMaterials(f).Any(v => v.Number == at)) throw Refused($"deleting material {name}, which composite column section {f.Field("Name")?.Text} is filled or encased with");
         foreach (var s in Model.Section(PropertiesSection).Field("Shells")?.Items ?? [])
             if (s.Items is { Count: > 3 } si && si[3].Number == at || s.Field("Deck")?.Items is { Count: > 5 } deck && deck[5].Number == at)
                 throw Refused($"deleting material {name}, which slab or wall property {s.Field("Name")?.Text} uses");
@@ -54,6 +55,7 @@ public sealed partial class EdbEdits
         {
             if (f.Items is not { Count: > 6 } fi) continue;
             seen.Add(fi[6]);
+            later.AddRange(InnerMaterials(f).Where(v => v.Number > at));
             seen.AddRange((f.Field("Polygons")?.Items ?? []).Where(p => p.Items is { Count: > 0 }).Select(p => p.Items![0]));
             if (f.Field("Concrete")?.Items is { Count: > 2 } bars) later.AddRange(new[] { bars[1], bars[2] }.Where(v => v.Number > at));
         }
@@ -140,6 +142,7 @@ public sealed partial class EdbEdits
         if (DesignSectionNumbers().Any(d => d.Number == -at)) throw Refused($"deleting frame section {name}, which is a frame's own design section (its design overwrites)");
         foreach (var f in list)
             if (f.Field("AutoSelectList")?.Items?.Any(m => m.Number == at) == true) throw Refused($"deleting frame section {name}, which auto select list {f.Field("Name")?.Text} takes");
+            else if (EmbeddedPlaces(f).Any(v => v.Number == at)) throw Refused($"deleting frame section {name}, which composite column section {f.Field("Name")?.Text} is round");
         // Before the end of the list: every frame on a later section moves down one (E2 of 2026-12-05, ETABS 23.2 deleting
         // S1 of S1, S2: beam 10 on S2 went from 131 to 130, nothing else changed). An auto select list taking a later
         // section would move too; that is not read yet.
@@ -157,6 +160,7 @@ public sealed partial class EdbEdits
                 foreach (var m in f.Field("AutoSelectList")?.Items ?? [])
                     if (m.Number > at) m.Number--;
                 if (AutoSelectStart(f) is { } start && start.Number > at) start.Number--;
+                foreach (var v in EmbeddedPlaces(f)) if (v.Number > at) v.Number--;
             }
             foreach (var f in List(ObjectsSection, FrameList, "frames"))
                 if (f.Items is { Count: > FSection } fi)

@@ -161,20 +161,24 @@ public sealed partial class SdShapes
         return shapes;
     }
 
-    /// <summary>Whether ETABS's own saves (E9, SDALL, SDBAR, and NP04 it opened and kept) show such a section: its record, and its values as
-    /// ours (docs/NOT-PROVEN.md). Not: a turned steel shape (ETABS's torsion constant of an I turned 30 degrees is 2.6% over ours), an L of a size not seen (EllsSeen), a wall's or a polygon's own bars by number, those of a polygon drawn counter-clockwise, bars at a line's ends.</summary>
-    public static bool Seen(IReadOnlyList<Shape> shapes) => shapes.All(s => (s.Turn == 0 || !s.Steel) && !s.EndBars && (s.Kind != Kind.Ell || EllsSeen.Any(l => l.Zip(s.Size).All(p => p.First == p.Second)))
-        && (s.BarMaterial.Length == 0 || s.Kind is not (Kind.Wall or Kind.Polygon) || s.Spacings.Length > 0 && (s.Kind == Kind.Wall || Clockwise(s.Outline))));
+    /// <summary>Whether ETABS's own saves (E9, SDALL, SDBAR, SDN, and NP04 it opened and kept) show such a section: its record, and its values as
+    /// ours (docs/NOT-PROVEN.md). Not: a turned steel shape (ETABS's torsion constant of a turned I is up to 3.3% over ours, by the mesh it makes of it) or an L of a size not seen (EllsSeen).</summary>
+    public static bool Seen(IReadOnlyList<Shape> shapes) => shapes.All(s => (s.Turn == 0 || !s.Steel) && (s.Kind != Kind.Ell || EllsSeen.Any(l => l.Zip(s.Size).All(p => p.First == p.Second))));
 
-    // The Ls ETABS was seen to make (S09, L01 to L06), in mm: it left part of its torsion mesh out of the first, by no rule found (Own).
-    static readonly double[][] EllsSeen = [[600, 500, 150, 200], [600, 600, 200, 200], [600, 500, 200, 200], [800, 500, 150, 200], [500, 600, 150, 200], [600, 500, 150, 100], [1000, 1000, 250, 250]];
+    // The Ls ETABS leaves the left column of its torsion mesh out of: D, B, TF, TW.
+    static readonly double[][] EllsCut = [[600, 500, 150, 200], [1000, 600, 300, 200], [700, 500, 150, 250]];
+
+    // The Ls ETABS was seen to make (S09, L01 to L06, SDN), in mm: it left part of its torsion mesh out of the first, by no rule found (Own).
+    static readonly double[][] EllsSeen = [[600, 500, 150, 200], [600, 600, 200, 200], [600, 500, 200, 200], [800, 500, 150, 200], [500, 600, 150, 200], [600, 500, 150, 100], [1000, 1000, 250, 250],
+        [700, 500, 150, 250], [800, 400, 120, 160], [500, 500, 100, 100], [1000, 600, 300, 200], [600, 900, 200, 300], [900, 900, 250, 150], [650, 450, 80, 120], [400, 1200, 150, 150]];
 
     static bool Clockwise((double X, double Y)[] p) => p.Select((a, i) => (A: a, B: p[(i + 1) % p.Length])).Sum(e => e.A.X * e.B.Y - e.B.X * e.A.Y) < 0;
 
     /// <summary>
     /// The bars on each side of a shape of its own bars by spacing, between its corners' (SDBAR: a rectangle's 2, 4, 2 and 3, a wall's 12, 1, 10
-    /// and 1, a polygon's 1, 2, 3, 3 and 2 bars). A side runs between its neighbours' covers and ties, less half a bar of its own each
-    /// way, and holds a bar at every whole spacing, one at least. A polygon's sides are numbered from its last corner back.
+    /// and 1, a polygon's 1, 2, 3, 3 and 2 bars). A side runs between the middles of its two corners' bars, which stand
+    /// inside both sides' covers and the tie, and holds a bar at every whole spacing, one at least. The sides of a polygon drawn clockwise are numbered
+    /// from its last corner back, those of one drawn the other way as they are drawn (N03 and N05 of SDN, 2026-12-31: 4, 2, 3, 2 and 0, 3, 5, 0, 0).
     /// </summary>
     public static int[] OwnCounts(Shape shape, Func<string, double> diameter)
     {
@@ -188,17 +192,24 @@ public sealed partial class SdShapes
         return [.. Enumerable.Range(0, n).Select(k =>
         {
             if (shape.Bars[k].Length == 0) return 0;
-            var half = diameter(shape.Bars[k]) / 2;
-            (double X, double Y, double Dx, double Dy) Line(int side)
+            // A side's line through the middle of the bar at a corner; a rectangle's corners are numbered one before its sides.
+            (double X, double Y, double Dx, double Dy) Line(int side, int corner)
             {
                 side = (side + n) % n;
+                corner = (corner + (shape.Kind == Kind.Rectangle ? 1 : 0)) % n;
+                var half = shape.Corners.Length == n && shape.Corners[corner].Length > 0 ? diameter(shape.Corners[corner]) / 2 : 0;
                 var (a, b) = (p[side], p[(side + 1) % n]);
                 double dx = b.X - a.X, dy = b.Y - a.Y, length = Math.Sqrt(dx * dx + dy * dy), at = shape.Covers[side] + tie + half;
                 return (a.X - dy / length * at, a.Y + dx / length * at, dx / length, dy / length);
             }
-            var own = Line(k);
-            double At((double X, double Y, double Dx, double Dy) o) => ((o.X - own.X) * o.Dy - (o.Y - own.Y) * o.Dx) / (own.Dx * o.Dy - own.Dy * o.Dx);
-            return Math.Max(1, (int)Math.Floor((At(Line(k + 1)) - At(Line(k - 1))) / shape.Spacings[k] + 1e-9));
+            var (sx, sy, dx, dy) = Line(k, 0);
+            double At(int side, int corner)
+            {
+                var (own, o) = (Line(k, corner), Line(side, corner));
+                var along = ((o.X - own.X) * o.Dy - (o.Y - own.Y) * o.Dx) / (own.Dx * o.Dy - own.Dy * o.Dx);
+                return (own.X + own.Dx * along - sx) * dx + (own.Y + own.Dy * along - sy) * dy;
+            }
+            return Math.Max(1, (int)Math.Floor((At(k + 1, k + 1) - At(k - 1, k)) / shape.Spacings[k] + 1e-9));
         })];
     }
 
@@ -285,6 +296,12 @@ public sealed partial class SdShapes
         var o = about.Select(p => (X: p.X * c - p.Y * s + x, Y: p.X * s + p.Y * c + y)).ToArray();
         return new(kind, material, size, x, y, o, Around(o)) { Turn = turn };
     }
+
+    /// <summary>A shape known by its outline alone.</summary>
+    public static Shape Outlined(string material, (double X, double Y)[] outline) => new(Kind.Polygon, material, [], 0, 0, outline, Around(outline));
+
+    /// <summary>A shape of these sizes about its own middle; null for sizes that make none.</summary>
+    internal static Shape? Plain(Kind kind, params double[] size) => size.All(v => v > 0) && Outline(kind, size, 0) is { } o ? Drawn(kind, "", size, 0, 0, o) : null;
 
     /// <summary>A steel channel or tube about its own middle, for a frame section of that shape; null for sizes that make none.</summary>
     internal static Shape? SteelProfile(bool tube, double d, double b, double tf, double tw) =>
@@ -558,8 +575,8 @@ public sealed partial class SdShapes
             case Kind.Angle: return Mesh([0, z[3], z[1]], [0, z[2], z[0]]);
             case Kind.Tee or Kind.SteelTee: return Mesh([0, (z[1] - z[3]) / 2, (z[1] + z[3]) / 2, z[1]], [0, z[0] - z[2], z[0]]);
             // ETABS leaves the left column of its mesh out of the 600 x 500 x 150 x 200 L, and of none of the six other sizes seen (S09, R02,
-            // L01 to L06): its constant of that one is a fifth less. No rule found, so only that size (and it made larger or smaller) has it.
-            case Kind.Ell when Math.Abs(z[1] / z[0] - 5 / 6.0) + Math.Abs(z[2] / z[0] - 0.25) + Math.Abs(z[3] / z[0] - 1 / 3.0) < 1e-9:
+            // L01 to L06): its constant of that one is a fifth less. So too for 2 of the 8 sizes of SDN (2026-12-31). No rule found, so only those sizes (and them made larger or smaller) have it.
+            case Kind.Ell when EllsCut.Any(l => l.Zip(z).All(p => Math.Abs(p.First / l[0] - p.Second / z[0]) < 1e-9)):
                 var first = z[3] / 10;
                 return EdbEdits.MeshTorsion([first, z[3], z[1]], [0, z[0] - z[2], z[0]], [(first, 0), (first, z[0]), (z[1], z[0]), (z[1], z[0] - z[2]), (z[3], z[0] - z[2]), (z[3], 0)], z[0] * z[3] + z[2] * (z[1] - z[3]));
             case Kind.Ell: return Mesh([0, z[3], z[1]], [0, z[0] - z[2], z[0]]);
