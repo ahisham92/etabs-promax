@@ -322,6 +322,27 @@ static class SdbDesignTests
             try { CsiProMax.Assistant.Etabs.EditableTables.Put(link, "Preferences - Steel Design - AISC-LRFD99", "", [], "test"); throw new Exception("it was sent"); }
             catch (CsiProMax.Assistant.Etabs.EtabsException ex) { That(ex.Message.Contains("Set the design code first") && api.DatabaseTables.Asked.Count == 1, ex.Message); }
         });
+        // SAP2000 26.3 opens a file of these two steel codes as "False" and gives no result tables from it, so the Run's copy opens under another one (CODE3's Run and COD4, 2026-12-31).
+        yield return ("sdb design codes: a model of steel code AASHTO LRFD 2007 or 2020 goes to the Run under a code SAP2000 opens, and its own is set with its settings after that", () =>
+        {
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            int given = run.IndexOf("SapDesignAtRun.UnderACodeItOpens(meshed)", StringComparison.Ordinal), opened = run.IndexOf("window = meshed is not null ? ScratchProgram.Start(", StringComparison.Ordinal);
+            That(given > 0 && given < opened, "before SAP2000 opens it");
+            // CPM_SAP_CODE3: the Engine's file CODE3.sdb (pc-captures/one-check/results/CODERUNS, SAP2000 26.3's model K1 with this code).
+            if (Environment.GetEnvironmentVariable("CPM_SAP_CODE3") is not { Length: > 0 } own) return;
+            var copy = Path.Combine(Path.GetTempPath(), "cpm-code3.sdb");
+            try
+            {
+                File.Copy(own, copy, true);
+                Dictionary<string, List<Dictionary<string, string>>> Of(string path) => CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(path)).Text);
+                That(Of(copy)["PROGRAM CONTROL"][0]["SteelCode"] == "AASHTO LRFD 2020", "the file's own");
+                CsiProMax.Assistant.Sap2000.SapDesignAtRun.UnderACodeItOpens(copy);
+                That(Of(copy)["PROGRAM CONTROL"][0]["SteelCode"] == "AISC 360-16", "the copy's");
+                var put = CsiProMax.Assistant.Sap2000.SapDesignAtRun.ToPut(Of(own), new HashSet<string> { "Steel" });
+                That(put.Exists(i => i is { Field: "PatLLF", Value: "0.74" }) && put.Exists(i => i is { Field: "SRatioLimit", Value: "0.89" }) && put.Exists(i => i is { Field: "XLMajor", Object: "DSS1", Value: "0.86" }), "its settings go in after the code");
+            }
+            finally { File.Delete(copy); }
+        });
         // A row of them sent through the table damaged the model open in SAP2000 26.3 ("System memory preserve error for OptimizationD!", PC check 2026-12-30).
         yield return ("sdb design targets: never sent to SAP2000, by the Run, the chat's tables or the .s2k, and named", () =>
         {
@@ -705,7 +726,8 @@ static class SdbDesignTests
                     Call("define_table_rows", new { table = "Auto Combination Option Data 01 - General", name = "Concrete", rows = new[] { new { DesignType = "Concrete", AutoGen = "No" } } });
                     engine.Save();
                     That(engine.LastSave.StartsWith("Saved", StringComparison.Ordinal) && !File.Exists(Path.ChangeExtension(file, ".s2k")), "the save: " + engine.LastSave);
-                    That(engine.LastSave.Contains("not proven", StringComparison.OrdinalIgnoreCase), "what no save of SAP2000's shows is named: " + engine.LastSave);
+                    // SAP2000 26.3 opened and kept every one of these (the hinges' mixed damping last, NPQ12 T7 and T8, 2026-12-31): none is named as not proven.
+                    That(!engine.LastSave.Contains("not proven", StringComparison.OrdinalIgnoreCase), "nothing is left to name: " + engine.LastSave);
                     var now = Rows(file);
                     That(now[table.ToUpperInvariant()].First(r => r["Frame"] == beam)["RLLF"] == "0.77", "the overwrite of " + beam);
                     var o = now["ANALYSIS OPTIONS"][0];
