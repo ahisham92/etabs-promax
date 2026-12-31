@@ -91,8 +91,8 @@ public sealed partial class SdbEdits
     /// <summary>The two codes a linear static case keeps for its pattern's design type (Dead 1 1, Super Dead 2 3 (sap-writer
     /// x023), Live 3 2, Other 8 5 in the files).</summary>
     static readonly Dictionary<long, (long Type, long Second)> CaseCodes = new() { [1] = (1, 1), [2] = (2, 3), [3] = (3, 2), [5] = (5, 2), [6] = (6, 2), [8] = (8, 5), [34] = (34, 5),
-        // Not proven by a save (NewTypes): a live kind acts as Live does, the others as Other does.
-        [4] = (4, 2), [7] = (7, 2), [11] = (11, 2), [10] = (10, 5), [12] = (12, 5) };
+        // Snow, Roof Live and Temperature act as Live does: SAP2000 26.3 put Temperature's 2 where the Engine had Other's 5 (NPQ7 F03, 2026-12-31).
+        [4] = (4, 2), [7] = (7, 2), [11] = (11, 2), [10] = (10, 2), [12] = (12, 5) };
     /// <summary>Reduce Live 4, Snow 7, Temperature 10, Roof Live 11 and Notional 12: the API's eLoadPatternType numbers, which every
     /// type a save did show keeps too (1 to 3, 5, 6, 8, 14, 34). No SAP2000 save of ours has a pattern of these (Model-B run, 2026-12-23).</summary>
     static readonly long[] NewTypes = [4, 7, 10, 11, 12];
@@ -302,7 +302,7 @@ public sealed partial class SdbEdits
         ["AREA SECTION PROPERTIES"] = ["DrillDOF"],
         ["AUTO COMBINATION OPTION DATA 01 - GENERAL"] = ["AutoGen"],
         ["AUTO WAVE 3 - WAVE CHARACTERISTICS - GENERAL"] = ["KinFactor", "SWaterDepth", "WaveHeight", "WavePeriod"],
-        ["CASE - MODAL 1 - GENERAL"] = ["AutoShift"],
+        ["CASE - MODAL 1 - GENERAL"] = ["AutoShift", "MaxNumModes"],
         ["CONNECTIVITY - TENDON"] = ["JointI", "JointJ"],
         ["FRAME DESIGN PROCEDURES"] = ["DesignProc"],
         ["FRAME LOAD TRANSFER OPTIONS"] = ["Transfer"],
@@ -317,6 +317,7 @@ public sealed partial class SdbEdits
         ["LOAD CASE DEFINITIONS"] = ["BaseCase"],
         ["LOAD PATTERN DEFINITIONS"] = ["DesignType"],
         ["MATERIAL PROPERTIES 01 - GENERAL"] = ["Color"],
+        ["MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA"] = ["LinIsoHard", "LinKinHard", "NLIsoSaHard"], // NPQ7 F06 to F08, 2026-12-31
         ["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"] = ["UnitMass"],
         ["MATERIAL PROPERTIES 03A - STEEL DATA"] = ["FinalSlope", "SHard", "SMax", "SRup", "SSHysType"],
         ["MATERIAL PROPERTIES 03B - CONCRETE DATA"] = ["DAngle", "FAngle", "Fc", "FinalSlope", "LtWtConc", "SCap", "SFc", "SSCurveOpt", "eFc"],
@@ -328,7 +329,7 @@ public sealed partial class SdbEdits
             "LinesFrmDL", "LinesTendon", "Points", "Releases", "Restraints", "ShadowLines", "SolidEdge", "SolidF1", "SolidF2", "SolidF3", "SolidF4",
             "SolidF5", "SolidF6", "SpringLinks"],
         ["OPTIONS - COLORS - OUTPUT"] = ["Contour1", "Contour10", "Contour11", "Contour12", "Contour13", "Contour14", "Contour15", "Contour2",
-            "Contour3", "Contour4", "Contour5", "Contour6", "Contour7", "Contour8", "Contour9", "DFillNeg", "DFillPos", "DFillRPos", "Ratio1",
+            "Contour3", "Contour4", "Contour5", "Contour6", "Contour7", "Contour8", "Contour9", "DFillNeg", "DFillPos", "DFillRNeg", "DFillRPos", "Ratio1",
             "Ratio2", "Ratio3", "Ratio4", "Ratio5", "RatioNotC", "RatioVal1", "RatioVal2", "RatioVal3", "RatioVal4", "Transpare"],
         ["PREFERENCES - ALUMINUM DESIGN - AA 2015"] = ["Bridge", "UseLatFact"],
         ["PREFERENCES - COLD FORMED DESIGN - AISI-16"] = ["UseLatFact"],
@@ -4324,6 +4325,12 @@ public sealed partial class SdbEdits
             }
         double[] d1 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]], d2 = [q[3 % n][0] - q[1][0], q[3 % n][1] - q[1][1], q[3 % n][2] - q[1][2]];
         double[] nv = [d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]];
+        // A bow tie's diagonals are parallel and gave no plane, so its crossed edges were not seen (2026-12-31): its first edge does.
+        if (nv[0] * nv[0] + nv[1] * nv[1] + nv[2] * nv[2] <= 1e-18 * (d1[0] * d1[0] + d1[1] * d1[1] + d1[2] * d1[2]) * (d2[0] * d2[0] + d2[1] * d2[1] + d2[2] * d2[2]))
+        {
+            double[] e = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]];
+            nv = [d1[1] * e[2] - d1[2] * e[1], d1[2] * e[0] - d1[0] * e[2], d1[0] * e[1] - d1[1] * e[0]];
+        }
         // Six turns are enough for a nearly flat area; a corner far off its plane (LM2's area 1086, 2026-12-23) needs more.
         for (var it = 0; it < 500; it++)
         {

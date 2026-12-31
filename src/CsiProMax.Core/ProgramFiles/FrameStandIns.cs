@@ -26,6 +26,24 @@ public static class FrameStandIns
     /// of the file, so only a file without one still gets the drawn parts.</summary>
     internal static bool GoesIn(StructuralModel m, string shape) => Is(shape) && (EdbEdits.OwnShape(shape) == 0 || drawnComposites.TryGetValue(m, out _));
 
+    /// <summary>The same of one section: one ETABS made keeps its own record while nothing of it, or of the sections it is made of, changes (NPZ9, 2026-12-31). // ETABS itself</summary>
+    internal static bool GoesIn(StructuralModel m, FrameSection f) => GoesIn(m, f.Shape) && !(asMade.TryGetValue(m, out var made) && made.GetValueOrDefault(f.Name) is { } was && was == Whole(m, f));
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StructuralModel, Dictionary<string, string>> asMade = [];
+
+    /// <summary>All that a section's record says: its line, its form's values and the lines of the sections it is made of.</summary>
+    static string Whole(StructuralModel m, FrameSection f)
+    {
+        var row = PropertyDefs.FrameExtras(f).Where(v => v.Value.Length > 0 && v.Key is not ("Color" or "Notes")).OrderBy(v => v.Key, StringComparer.Ordinal).ToList();
+        return string.Join("|", row.Select(v => v.Key + "=" + (TryNumber(v.Value, out var n) ? n.ToString("G10", System.Globalization.CultureInfo.InvariantCulture) : v.Value))
+            .Prepend(f.Shape + " " + f.Material).Concat(row.Where(v => Parts.Contains(v.Key)).Select(v => m.FrameSections.Find(x => x.Name == v.Value) is { } part ? EdbSave.SectionLine(part) : "")));
+    }
+
+    internal static void ReadAsMade(StructuralModel m, List<FrameSection> sections) => asMade.AddOrUpdate(m, sections.ToDictionary(f => f.Name, f => Whole(m, f)));
+
+    /// <summary>Tells a model about to be saved which sections the file has as ETABS made them.</summary>
+    internal static void AsMadeIn(StructuralModel file, StructuralModel target) { if (asMade.TryGetValue(file, out var made)) asMade.AddOrUpdate(target, made); else asMade.Remove(target); }
+
     public static void Composites(StructuralModel m, bool ownRecords) { if (ownRecords) drawnComposites.Remove(m); else drawnComposites.AddOrUpdate(m, m); }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StructuralModel, object> drawnComposites = [];
@@ -42,7 +60,7 @@ public static class FrameStandIns
     /// <summary>The shapes' values as they are kept, a row for each section.</summary>
     internal static IEnumerable<(string Table, string Name, Dictionary<string, string> Values)> Kept(StructuralModel m, bool fromText = false)
     {
-        foreach (var f in m.FrameSections.Where(f => fromText ? Is(f.Shape) : GoesIn(m, f.Shape)))
+        foreach (var f in m.FrameSections.Where(f => fromText ? Is(f.Shape) : GoesIn(m, f)))
         {
             var values = PropertyDefs.FrameExtras(f).Where(v => v.Value.Length > 0).ToDictionary(v => v.Key, v => v.Value);
             if (f.Material.Length > 0) values[Material] = f.Material;
@@ -153,7 +171,7 @@ public static class FrameStandIns
     /// <summary>What a save says of a step that writes one, so nobody takes the stand-in for the shape.</summary>
     internal static string Said(StructuralModel target, string edit)
     {
-        foreach (var f in target.FrameSections.Where(f => GoesIn(target, f.Shape)))
+        foreach (var f in target.FrameSections.Where(f => GoesIn(target, f)))
             if (edit.Contains($"section {f.Name} ", StringComparison.Ordinal) || edit.Contains($"section {f.Name}:", StringComparison.Ordinal))
                 return $"{edit} (a {f.Shape}: the file gets a section of the same parts or properties, and {(FrameTableShapes.Table(f.Shape) is null ? "ETABS has no table for the shape itself" : "the Engine's Run puts the shape itself in")}; not proven)"; // ETABS itself
         return edit;

@@ -100,6 +100,7 @@ public sealed partial class EdbEdits
             return record;
         })];
         s[FsPolygonCount].Number = drawn.Length;
+        SetEmbedded(section, encased ? place : 0);
 
         // A new column's eight bars; inside the steel's thickness in a filled section.
         NewColumnBars(section, template, round, lengthM, (cover, _) =>
@@ -123,7 +124,8 @@ public sealed partial class EdbEdits
     /// <summary>The number the file gives a concrete box, pipe or cross or a steel plate, and the composite columns'; 0 for another.</summary>
     public static int OwnShape(string shape) => shape switch
     {
-        "Concrete Box" => ConcreteBoxShape, "Concrete Pipe" => ConcretePipeShape, "Concrete Cross" => ConcreteCrossShape, "Steel Plate" => SteelPlateShape, _ => CompositeShape(shape),
+        "Concrete Box" => ConcreteBoxShape, "Concrete Pipe" => ConcretePipeShape, "Concrete Cross" => ConcreteCrossShape, "Steel Plate" => SteelPlateShape,
+        "Steel Castellated" => CastellatedShape, "Steel Cellular" => CellularShape, "Precast I" => PrecastIShape, _ => CompositeShape(shape),
     };
 
     /// <summary>
@@ -203,6 +205,117 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    // A section record with none of the copied one's own: no bars, no source, the reinforcement data a new section has.
+    Value Blank(string name, int shape, long material, double lengthM)
+    {
+        var template = CompositeTemplate(Model) ?? throw NoTemplate("a concrete section with its outline and bars");
+        var section = Fresh(template);
+        NoSource(section);
+        var s = section.Items!;
+        SetText(s[0], name);
+        SetMirrors(section, false, false);
+        (s[FsMaterial].Number, s[FsShape].Number, s[FsSdIndex].Number, s[62].Number, s[FsFill].Number, s[FsEncasement].Number) = (material, shape, 0, 1, 0, 0);
+        for (var k = 14; k <= 52; k++) if (s[k].Kind == Kind.Double) SetDouble(s[k], 0);
+        SetDouble(s[68], 0);
+        NewColumnBars(section, template, false, lengthM, (_, _) => []);
+        SetDouble(section.Field("TimeDependent")!.Items![1], 1);
+        section.Field("Color")!.Number = NewColour;
+        return section;
+    }
+
+    static void DrawPieces(Value section, Value outline, (double X, double Y)[][] pieces, long material)
+    {
+        section.Field("Polygons")!.Items = [.. pieces.Select((p, k) =>
+        {
+            var record = OutlineRecord(outline, p, material);
+            (record.Items![OutlineOf].Number, record.Items[9].Number, record.Items[10].Number) = (0, 0, pieces.Length - k);
+            return record;
+        })];
+        section.Items![FsPolygonCount].Number = pieces.Length;
+    }
+
+    /// <summary>
+    /// Adds a castellated or a cellular section as ETABS 23.2 made its own in NPZ9 (CA1 to CA3, CE1 to CE3, 2026-12-31): two tees with the hole between them, the lower one first. Everything is worked out at
+    /// the hole but the area and the weight, which are the mean of the two I sections it is cut from. The section moduli, inertias and As3 are ETABS's to ten figures, the torsion constant is within 0.3%; As2 is not
+    /// over the area at the hole. ETABS's table gave its own the model's first concrete; here it is the upper I section's material.
+    /// </summary>
+    public void AddCutSection(string name, string shape, string top, string bottom, double spacing, double hole, double width, double lengthM)
+    {
+        var round = shape == "Steel Cellular";
+        if (round) width = hole;
+        var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
+        if (sections.Any(x => x.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        (int Place, List<Value> Items) Root(string of)
+        {
+            var at = sections.FindIndex(x => x.Field("Name")?.Text == of);
+            if (at < 0) throw new InvalidDataException($"The model has no frame section {of}.");
+            if (sections[at].Items![FsShape].Number != 1) throw Refused($"{shape} {name} of {of}, which is not a steel I section");
+            return (at + 1, sections[at].Items!);
+        }
+        var (up, low) = (Root(top), Root(bottom));
+        double U(int k) => up.Items[k].Double; double L(int k) => low.Items[k].Double;
+        var rise = round ? Math.Sqrt(Math.Max(0, hole * hole - Sq(spacing - hole))) / 2 : hole / 2;
+        double d = (U(FsT3) + L(FsT3)) / 2 + rise, b = U(FsT2), tf = U(14), tw = U(15), bb = L(FsWidth), tfb = L(18), twb = L(15), y1 = round ? (L(FsT3) + rise - hole) / 2 : (d - hole) / 2, y2 = y1 + hole, wide = Math.Max(b, bb), c = wide / 2;
+        if (!(hole > 0 && spacing > 0 && (round || width > 0) && y1 > tfb && d - y2 > tf)) throw Refused($"{shape} {name}, whose holes leave no web at the flanges");
+        // The halves of the two I sections as ETABS draws those, with their fillets (CA3 of W14X90): what lies under the lower one's middle and over the upper one's.
+        (double X, double Y)[] Half(List<Value> root, bool over)
+        {
+            if (SteelOutlines(root, lengthM) is not [{ } whole]) throw Refused($"{shape} {name} of {root[0].Text}, whose outline is not known");
+            double tall = root[FsT3].Double, own = Math.Max(root[FsT2].Double, root[FsWidth].Double) / 2;
+            var turn = Array.FindIndex(whole, p => over != p.Y > tall / 2);
+            return [.. whole.Skip(turn).Concat(whole.Take(turn)).SkipWhile(p => over != p.Y > tall / 2).TakeWhile(p => over == p.Y > tall / 2).Select(p => (p.X - own + c, over ? p.Y - tall + d : p.Y))];
+        }
+        (double X, double Y)[] under = Half(low.Items, false), above = Half(up.Items, true);
+        var first = Array.FindIndex(above, p => p.Y > d - 1e-9 * d);
+        (double X, double Y)[][] pieces = [[(c - twb / 2, y1), (c + twb / 2, y1), .. under], [.. above[first..], (c + tw / 2, y2), (c - tw / 2, y2), .. above[..first]]];
+        var v = SdShapes.Work([.. pieces.Select((p, k) => SdShapes.Outlined(k.ToString(System.Globalization.CultureInfo.InvariantCulture), p))], _ => 1);
+        double area = (U(33) + L(33)) / 2, i1 = tf * b * b * b / 12, i2 = tfb * bb * bb * bb / 12, apart = d - (tf + tfb) / 2, half = v.Area / 2, part = AreaBelow(pieces[0], d);
+        double lo = 0, hi = d;
+        for (var k = 0; k < 60; k++) if (pieces.Sum(p => AreaBelow(p, (lo + hi) / 2)) < half) lo = (lo + hi) / 2; else hi = (lo + hi) / 2;
+        var plastic = Math.Abs(part - half) < 1e-9 * half ? d / 2 : (lo + hi) / 2;
+        var section = Blank(name, OwnShape(shape), up.Items[FsMaterial].Number, lengthM);
+        var s = section.Items!;
+        SetDoubles(s, (FsT3, d), (FsT2, b), (14, tf), (15, (tw + twb) / 2), (16, twb), (FsWidth, bb), (18, tfb), (19, 0.02 / lengthM), (20, U(20)), (24, hole), (25, spacing), (26, width),
+            (28, v.Y - d / 2), (30, plastic - d / 2), (32, d - tf / 2 - apart * i2 / (i1 + i2) - d / 2), (33, area), (34, (U(34) + L(34)) / 2), (35, SdTorsion.Of([.. pieces.Select(p => (p, 1.0))])), (36, v.I33), (37, v.I22),
+            (39, Math.Min(v.Area, OutlineShearArea(pieces, false, v.I33))), (40, OutlineShearArea(pieces, true, v.I22)), (41, v.I33 / (d - v.Y)), (42, v.I33 / v.Y), (43, v.I22 / c), (44, v.I22 / c), (45, v.Z33), (46, v.Z22),
+            (47, Math.Sqrt(v.I33 / v.Area)), (48, Math.Sqrt(v.I22 / v.Area)), (50, Math.Max(v.I33, v.I22)), (51, Math.Min(v.I33, v.I22)), (52, v.I33 >= v.I22 ? 90 : 0), (68, apart * apart * i1 * i2 / (i1 + i2)));
+        (section.Field("Roots")!.Items![0].Number, section.Field("Roots")!.Items![1].Number) = (up.Place, low.Place);
+        DrawPieces(section, CompositeTemplate(Model)!.Field("Polygons")!.Items![0], pieces, up.Items[FsMaterial].Number);
+        sections.Add(section);
+        Changed();
+    }
+
+    /// <summary>
+    /// Adds a precast I as ETABS 23.2 made its own in NPZ9 (PI1 to PI3, 2026-12-31): <paramref name="sizes"/> B1 to B4 and D1 to D6. Its values are ETABS's to ten figures, the torsion constant within 1.1%.
+    /// </summary>
+    public void AddPrecastI(string name, string material, double[] sizes, double lengthM)
+    {
+        var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
+        if (sections.Any(x => x.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        if (sizes is not [var b1, var b2, var b3, var b4, var d, var d2, var d3, var d4, var d5, var d6] || !(b1 > 0 && b2 > 0 && b3 > 0 && d2 > 0 && d6 > 0 && sizes.All(x => x >= 0) && d > d2 + d3 + d4 + d5 + d6)) throw Refused($"Precast I {name}, whose sizes do not make a section");
+        double wide = Math.Max(b1, b2), c = wide / 2;
+        // Half its width from the top down; a slope of no size gives no corner of its own.
+        var side = new List<(double W, double Y)>();
+        foreach (var at in new[] { (b1, d), (b1, d - d2), (b3 + 2 * b4, d - d2 - d3), (b3, d - d2 - d3 - d4), (b3, d6 + d5), (b2, d6), (b2, 0) }) if (side.Count == 0 || side[^1] != at) side.Add(at);
+        (double X, double Y)[] outline = [(c - b1 / 2, d), .. side.Select(p => (c + p.W / 2, p.Y)), .. Enumerable.Reverse(side).SkipLast(1).Select(p => (c - p.W / 2, p.Y))];
+        var alone = SdShapes.Outlined("", outline);
+        var v = SdShapes.Work([alone], _ => 1);
+        var plastic = PlasticAxis(y => AreaBelow(outline, y), v.Area, d, v.Y);
+        var place = MaterialOf(material).Number;
+        var section = Blank(name, PrecastIShape, place, lengthM);
+        var s = section.Items!;
+        SetDoubles(s, (FsT3, d), (FsT2, b1), (14, 0.15 / lengthM), (15, 0.2 / lengthM), (16, 0.2 / lengthM), (FsWidth, b2), (18, 0.15 / lengthM), (19, 0.02 / lengthM), (28, v.Y - d / 2), (30, plastic - d / 2), (33, v.Area), (34, v.Area),
+            (35, SdShapes.Torsion([alone], _ => 1)), (36, v.I33), (37, v.I22), (39, OutlineShearArea(outline, false, v.I33)), (40, OutlineShearArea(outline, true, v.I22)), (41, v.I33 / (d - v.Y)), (42, v.I33 / v.Y), (43, v.I22 / c), (44, v.I22 / c),
+            (45, v.Z33), (46, v.Z22), (47, Math.Sqrt(v.I33 / v.Area)), (48, Math.Sqrt(v.I22 / v.Area)), (50, Math.Max(v.I33, v.I22)), (51, Math.Min(v.I33, v.I22)), (52, v.I33 >= v.I22 ? 90 : 0));
+        var spans = section.Field("JoistSpans")!;
+        spans.Items = [.. sizes.Select(x => new Value { Kind = Kind.Double, Bytes = BitConverter.GetBytes(x) })];
+        s[s.IndexOf(spans) - 1].Number = sizes.Length;
+        s[93].Number = 0;
+        DrawPieces(section, CompositeTemplate(Model)!.Field("Polygons")!.Items![0], [outline], place);
+        sections.Add(section);
+        Changed();
+    }
+
     // The reinforcement a new column has, and its bars where the shape has them, given the cover to a bar's middle and the tie's thickness.
     static void NewColumnBars(Value section, Value template, bool round, double lengthM, Func<double, double, (double X, double Y)[]> places)
     {
@@ -265,10 +378,45 @@ public sealed partial class EdbEdits
     static (double X, double Y)[] Circle(double middle, double radius, int sides, double from) =>
         [.. Enumerable.Range(0, sides).Select(k => (from - 360.0 * k / sides) * Math.PI / 180).Select(a => (middle + radius * Math.Cos(a), middle + radius * Math.Sin(a)))];
 
-    /// <summary>The places of other sections a section names: the steel inside an encased one, from its outlines.</summary>
-    static IEnumerable<Value> EmbeddedPlaces(Value section) => section.Field("Shape")?.Number is EncasedRectangleShape or EncasedCircleShape
-        ? (section.Field("Polygons")?.Items ?? []).Where(p => p.Items is { Count: > OutlineOf } && p.Items[OutlineOf].Number > 0).Select(p => p.Items![OutlineOf]) : [];
+    // The steel section inside an encased one once more, after the two Mirror ticks: the name ETABS's form and its .e2k show (CMP's own export of the Engine's
+    // sections, 2026-12-31, had EMBEDDEDSECTION " " without it).
+    const int FsMirrorsAndEmbedded = 83;
 
-    /// <summary>The fill's and the encasement's material of a section, by their places in the list.</summary>
-    static IEnumerable<Value> InnerMaterials(Value section) => section.Field("Shape")?.Number is >= FilledTubeShape and <= EncasedCircleShape && section.Items is { Count: > FsEncasement } s ? new[] { s[FsFill], s[FsEncasement] }.Where(v => v.Number > 0) : [];
+    static int EmbeddedNumber(Value section) => section.Items is { Count: > FsMirrorsAndEmbedded } s && s[FsMirrorsAndEmbedded].Bytes is { Length: 6 } b ? BitConverter.ToInt32(b, 2) : 0;
+
+    static void SetEmbedded(Value section, int place)
+    {
+        var at = section.Items![FsMirrorsAndEmbedded];
+        if (at.Bytes is not { Length: 6 } was) throw new InvalidDataException($"The record of section {section.Field("Name")?.Text} has no place for the steel section inside it.");
+        at.Bytes = [was[0], was[1], .. BitConverter.GetBytes(place)];
+    }
+
+    /// <summary>The places of other sections a section names: the steel inside an encased one, from its outlines; the I section of a cover plated one, and the two a castellated or cellular one is cut from (NPZ9, 2026-12-31).</summary>
+    static IEnumerable<Value> EmbeddedPlaces(Value section) => section.Field("Shape")?.Number switch
+    {
+        EncasedRectangleShape or EncasedCircleShape => (section.Field("Polygons")?.Items ?? []).Where(p => p.Items is { Count: > OutlineOf } && p.Items[OutlineOf].Number > 0).Select(p => p.Items![OutlineOf]),
+        CoverPlatedShape => (section.Field("BuiltUpItems")?.Items ?? []).Select(p => p.Field("Section")!).Where(v => v.Number > 0),
+        CastellatedShape or CellularShape => (section.Field("Roots")?.Items ?? []).Where(v => v.Number > 0),
+        _ => [],
+    };
+
+    /// <summary>The fill's, the encasement's and the cover plates' material of a section, by their places in the list.</summary>
+    static IEnumerable<Value> InnerMaterials(Value section) => section.Field("Shape")?.Number switch
+    {
+        >= FilledTubeShape and <= EncasedCircleShape when section.Items is { Count: > FsEncasement } s => new[] { s[FsFill], s[FsEncasement] }.Where(v => v.Number > 0),
+        CoverPlatedShape => (section.Field("BuiltUpItems")?.Items ?? []).Select(p => p.Field("Material")!).Where(v => v.Number > 0),
+        _ => [],
+    };
+
+    /// <summary>The shapes ETABS 23.2 made in NPZ9 (2026-12-31) that are read as their own; one made here still goes in as a stand-in (FrameStandIns.cs).</summary>
+    public const int JoistShape = 15, ColdFormedCShape = 17, ColdFormedZShape = 19, ColdFormedHatShape = 22, CoverPlatedShape = 23, PrecastIShape = 24, RestrainedBraceShape = 31, CastellatedShape = 60, CellularShape = 61;
+
+    /// <summary>A section made from the record of another keeps none of its plates, root sections, joist or precast sizes.</summary>
+    static void NoParts(Value section)
+    {
+        foreach (var list in new[] { "BuiltUpItems", "JoistSpans" })
+            if (section.Field(list) is { Items: not null } parts) { parts.Items = null; section.Items![section.Items.IndexOf(parts) - 1].Number = 0; }
+        foreach (var root in section.Field("Roots")?.Items ?? []) root.Number = 0;
+        if (EmbeddedNumber(section) != 0) SetEmbedded(section, 0);
+    }
 }

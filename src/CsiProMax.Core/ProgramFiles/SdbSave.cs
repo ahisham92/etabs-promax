@@ -521,6 +521,7 @@ public static partial class SdbSave
         var edits = new List<string>();
         using var filletUnits = new FilletUnits(SapPushover.Metre(S(now.GetValueOrDefault("PROGRAM CONTROL")?.FirstOrDefault() ?? [], "CurrUnits")));
         RodSizes(now);
+        CrossedAreas(was, now, edits);
         // SAP2000's file has the preferences of the one code each design uses. Those set for a code the engineer then changed again stopped the save (2026-12-31).
         var inUse = SapKept.CodesOf(now).ToDictionary(c => c.Kind, c => SapDesign.TableCode(c.Kind, c.Code), StringComparer.OrdinalIgnoreCase);
         foreach (var t in now.Keys.Where(t => t.StartsWith("PREFERENCES - ", StringComparison.OrdinalIgnoreCase) && !was.ContainsKey(t)).ToList())
@@ -672,6 +673,35 @@ public static partial class SdbSave
         return new Result(true, edits, [], kept.Count > 0 ? Open(ProgramFile.Read(bytes), title, kept) : back) { NotProven = writer.Unproven, Kept = kept };
     }
 
+    /// <summary>An area whose edges cross is taken off, as SAP2000 does: one drawn so is not in its model at all (PC script G1, SAP2000 26.3, 2026-12-31), one moved so was gone after its own save (AR1).
+    /// Its joints stay, and the save says which area it was.</summary>
+    public static void CrossedAreas(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, List<string> edits)
+    {
+        static HashSet<string> Crossed(Dictionary<string, List<Dictionary<string, string>>> t)
+        {
+            var at = new Dictionary<string, double[]>(StringComparer.Ordinal);
+            foreach (var r in t.GetValueOrDefault("JOINT COORDINATES") ?? [])
+                if (S(r, "GlobalX").Length > 0) at[S(r, "Joint")] = [D(r, "GlobalX"), D(r, "GlobalY"), D(r, "GlobalZ")];
+                else if (S2k.SapJointSystem.IsGlobal(r)) at[S(r, "Joint")] = [D(r, "XorR"), D(r, "Y"), D(r, "Z")];
+            var found = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var area in (t.GetValueOrDefault("CONNECTIVITY - AREA") ?? []).GroupBy(r => S(r, "Area")))
+            {
+                var joints = area.SelectMany(r => new[] { "Joint1", "Joint2", "Joint3", "Joint4" }.Select(k => S(r, k))).Where(j => j.Length > 0).ToList();
+                if (joints.Count >= 4 && joints.TrueForAll(at.ContainsKey) && SdbEdits.EdgesCross([.. joints.Select(j => at[j])])) found.Add(area.Key);
+            }
+            return found;
+        }
+        var gone = Crossed(now);
+        if (gone.Count > 0) gone.ExceptWith(Crossed(was));
+        if (gone.Count == 0) return;
+        foreach (var table in now.Keys.ToList())
+        {
+            var groups = table.StartsWith("GROUPS 2", StringComparison.OrdinalIgnoreCase);
+            if (now[table].RemoveAll(r => gone.Contains(groups ? S(r, "ObjectType") == "Area" ? S(r, "ObjectLabel") : "" : S(r, "Area").Length > 0 ? S(r, "Area") : S(r, "AreaName"))) > 0 && now[table].Count == 0) now.Remove(table);
+        }
+        foreach (var area in gone.Order(StringComparer.Ordinal)) edits.Add($"area {area} is taken off, because its edges cross: SAP2000 keeps no such area. To keep it, put its corners in order round its edge and save again");
+    }
+
     /// <summary>A Highway Curve in plan is given by its length; SAP2000 works out its radius, the length over the angle the line turns there (learn-curve-highway, 2026-12-31).</summary>
     static void HighwayRadii(Dictionary<string, List<Dictionary<string, string>>> tables)
     {
@@ -779,11 +809,6 @@ public static partial class SdbSave
             if (axes[S(r, "SectionCut")].FirstOrDefault() is { } old)
                 foreach (var (option, vector) in new[] { ("AxOption1", "AxVec"), ("PlOption1", "PlVec") })
                     if (S(r, option) != "User Vector" && Same(r, old, option) && new[] { "X", "Y", "Z" }.Any(x => !Same(r, old, vector + x))) r[option] = "User Vector";
-
-        // The rebar diagram's negative fill is the positive one's number: typed alone, it is given to the positive one, and the file has it for both.
-        var colours = Was("OPTIONS - COLORS - OUTPUT", "DeviceType");
-        foreach (var r in Now("OPTIONS - COLORS - OUTPUT"))
-            if (colours[S(r, "DeviceType")].FirstOrDefault() is { } old && S(r, "DFillRNeg") != S(old, "DFillRNeg") && S(r, "DFillRPos") == S(old, "DFillRPos")) (r["DFillRPos"], r["DFillRNeg"]) = (S(r, "DFillRNeg"), S(old, "DFillRNeg"));
 
         // The distance along the frame typed on a load placed by relative distances: the relative distance that gives it.
         foreach (var table in new[] { "FRAME LOADS - DISTRIBUTED", "FRAME LOADS - POINT" })
@@ -899,6 +924,9 @@ public static partial class SdbSave
                 var parts = d[(inFile.Length + table.Length + 2)..].Split("   ");
                 var kept = parts.Where(p => keys.Any(k => p.StartsWith(k + "=", StringComparison.OrdinalIgnoreCase))).ToList();
                 string Rest(string line) => string.Join("   ", line[(line.IndexOf(": ", StringComparison.Ordinal) + 2 + table.Length + 2)..].Split("   ").Where(p => !keys.Any(k => p.StartsWith(k + "=", StringComparison.OrdinalIgnoreCase))));
+                // The Engine's row has the choice's number and still the one of the choice it had, which the file does not list.
+                if (kept.Count > 0 && differ.Find(x => x.StartsWith(inEngine + table + ": ", StringComparison.OrdinalIgnoreCase) && Rest(x).Equals(Rest(d), StringComparison.OrdinalIgnoreCase)
+                    && kept.All(p => x.Split("   ").Contains(p, StringComparer.OrdinalIgnoreCase))) is { } both) { differ = differ.Where(x => x != d && x != both).ToList(); break; }
                 // The Engine's row has no number for the choice, or still the one of the choice it had.
                 if (kept.Count == 0 || differ.Find(x => x.StartsWith(inEngine + table + ": ", StringComparison.OrdinalIgnoreCase) && Rest(x).Equals(Rest(d), StringComparison.OrdinalIgnoreCase)
                     && !kept.Any(p => x.Contains("   " + p[..(p.IndexOf('=') + 1)], StringComparison.OrdinalIgnoreCase))) is not { } engine) continue;
@@ -1354,8 +1382,8 @@ public static partial class SdbSave
         if (engine.TryGetValue("FRAME INSERTION POINT ASSIGNMENTS", out var points))
             engine["FRAME INSERTION POINT ASSIGNMENTS"] = points.Select(r =>
             {
-                var c = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Frame"] = S(r, "Frame"), ["CardinalPt"] = S(r, "CardinalPt") };
-                if (c["CardinalPt"].Length == 0) c.Remove("CardinalPt"); // a frame the file says no point of
+                var c = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Frame"] = S(r, "Frame") };
+                if (S(r, "CardinalPt") is { Length: > 0 } cardinal) c["CardinalPt"] = cardinal;
                 string[] offsets = ["JtOffsetXI", "JtOffsetYI", "JtOffsetZI", "JtOffsetXJ", "JtOffsetYJ", "JtOffsetZJ"];
                 var moved = offsets.Any(k => Value(S(r, k)) is not ("" or "0"));
                 if (moved)
@@ -1852,13 +1880,6 @@ public static partial class SdbSave
         foreach (var (table, rows) in o.Where(kv => kv.Key.StartsWith("PREFERENCES - ", StringComparison.OrdinalIgnoreCase)))
             if (rows is [var pref] && (was.GetValueOrDefault(table) ?? []) is [var had] && S(had, "Provision") != S(pref, "Provision") && (back.GetValueOrDefault(table) ?? []) is [var saved])
                 foreach (var (k, v) in saved) if (k.StartsWith("Omega", StringComparison.Ordinal) || k.StartsWith("Phi", StringComparison.Ordinal)) pref.TryAdd(k, v);
-        // The rebar diagram's negative fill is the positive one's number (SdbModel, sap-vars v222): a new positive colour changes both.
-        const string outputColours = "OPTIONS - COLORS - OUTPUT";
-        foreach (var r in o.GetValueOrDefault(outputColours) ?? [])
-        {
-            static Dictionary<string, string>? Device(Dictionary<string, List<Dictionary<string, string>>> t, string device) => (t.GetValueOrDefault(outputColours) ?? []).Find(x => S(x, "DeviceType") == device);
-            if (Device(was, S(r, "DeviceType")) is { } b && S(b, "DFillRPos") != S(r, "DFillRPos") && S(b, "DFillRNeg") == S(r, "DFillRNeg") && Device(back, S(r, "DeviceType")) is { } f && S(f, "DFillRPos") == S(r, "DFillRPos")) r["DFillRNeg"] = S(f, "DFillRNeg");
-        }
         // A new steel I's torsion constant is SAP2000's own, worked out from its plates (SdbEdits.SapITorsion, as written):
         // the Engine's model keeps the textbook value (define_frame_shape was, every-option test 2026-12-15).
         if (o.TryGetValue(generalTable, out var newSections))
@@ -2229,6 +2250,10 @@ public static partial class SdbSave
             // A cover SAP2000 no longer lists goes with its layer of bars, and stays unused in the record; the option goes in before the covers.
             if (table.Equals("AREA SECTION PROPERTY DESIGN PARAMETERS", StringComparison.OrdinalIgnoreCase))
                 to = to.Where(k => k.Value.Length > 0 || !k.Key.StartsWith("Cover", StringComparison.OrdinalIgnoreCase)).OrderBy(k => k.Key.StartsWith("Cover", StringComparison.OrdinalIgnoreCase)).ToDictionary(k => k.Key, k => k.Value, StringComparer.OrdinalIgnoreCase);
+            // Another choice typed: its word first, as its number has a place only then, and the number of the choice it had stays unused in the record
+            // (the output stations form gave a spacing where a number was, and the save refused it, 2026-12-31).
+            if (KeptNumbers.TryGetValue(table, out var numbers) && to.Keys.Any(k => !numbers.Contains(k, StringComparer.OrdinalIgnoreCase)))
+                to = to.Where(k => k.Value.Length > 0 || !numbers.Contains(k.Key, StringComparer.OrdinalIgnoreCase)).OrderBy(k => numbers.Contains(k.Key, StringComparer.OrdinalIgnoreCase)).ToDictionary(k => k.Key, k => k.Value, StringComparer.OrdinalIgnoreCase);
             // A note typed with another change goes in by its own step (NotesTyped), as the file may have no place for one in this row.
             if (WithNotes.Any(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase))) to.Remove("Notes");
             if (to.Count == 0) return;
@@ -3541,7 +3566,7 @@ public static partial class SdbSave
                     if (offset) e.SetShearCentreOffset(key, false);
                     if (shape == "Channel") e.SetShearCentreOffset(key, S(r, "IncludeSCAn") != "No");
                     if (!changed) FillNew(e, now, name, "SectionName", t => t.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase), k => k.EndsWith("Mod", StringComparison.Ordinal));
-                    if (unproven is not null) e.SectionNotProven($"frame section {name} ({shape}): {unproven}");
+                    if (unproven is not null) e.SectionNotProven($"frame section {name} ({shape}): {unproven}{RunWorksOut}");
                     if (offset && shape.Contains("Hat", StringComparison.OrdinalIgnoreCase)) e.SectionNotProven($"frame section {name} ({shape}): Include Shear Center Offset in Analysis unticked, kept where a channel keeps it");
                 });
                 InPlace();
@@ -3549,7 +3574,7 @@ public static partial class SdbSave
             }
             if (like is null || shape is not ("Rectangular" or "Circle" or "Trapezoidal")) { No($"frame section {name} ({shape}{(like is null ? ": the file has no section of that shape to copy" : "")})"); continue; }
             var from = S(like, "SectionName"); var colour = S(r, "Color");
-            if (shape == "Trapezoidal") { var (d, b, bb) = (D(r, "t3"), D(r, "t2"), D(r, "t2b")); DoSection($"add trapezoid section {name} {N(d)} x {N(b)} / {N(bb)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddTrapezoidSection(key, from, d, b, bb, colour.Length > 0 ? Color(colour) : null, material), $"trapezoid {name}: {SapTrapezoidUnproven(d, b, bb)}"); }
+            if (shape == "Trapezoidal") { var (d, b, bb) = (D(r, "t3"), D(r, "t2"), D(r, "t2b")); DoSection($"add trapezoid section {name} {N(d)} x {N(b)} / {N(bb)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddTrapezoidSection(key, from, d, b, bb, colour.Length > 0 ? Color(colour) : null, material), $"trapezoid {name}: {SapTrapezoidUnproven(d, b, bb)}{RunWorksOut}"); }
             else if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(key, from, d, b, Color(colour), material)); }
             else { var d = D(r, "t3"); DoSection($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddCircleSection(key, from, d, Color(colour), material)); }
             InPlace();
