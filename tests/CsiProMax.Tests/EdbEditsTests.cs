@@ -977,6 +977,10 @@ static partial class EdbEditsTests
             back = Open(back.Write());
             var cut = back.Section(7).Field("SectionCuts")!.Items!.Single();
             Check(cut.Items![1].Text == "CPM-SC" && string.Join("", cut.Items.Skip(2).Take(5).Select(x => x.Number)) == "11011" && cut.Items[11].Number == 1 && EdbSectionCuts.Read(cut, ["All"]) is not null, "I08's flags");
+            // After a run ETABS keeps the default place it worked out and the building's axes in it: such a cut was left out of the model (RS1N, 2026-12-31).
+            foreach (var (i, v) in new[] { (12, 6000d), (13, 2500), (14, 3500) }) cut.Items[i].Bytes = BitConverter.GetBytes(v);
+            foreach (var i in new[] { 0, 4, 8 }) cut.Items[21].Items![i].Bytes = BitConverter.GetBytes(1d);
+            Check(EdbSectionCuts.Read(cut, ["All"]) is { At: null, TurnZ: 0 }, "the cut of a run model, at its default place");
             Refused(() => new EdbEdits(back).AddSectionCut("CPM-SC2", "G1"), "group G1", "another group refused");
         });
 
