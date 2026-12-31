@@ -79,7 +79,7 @@ public static class ModelOps
 
     /// <summary>A copy of a beam (dx, dy) on in plan and dz up in ETABS: it is on the lowest story of its tower at or above both its
     /// joints, each joint as far below that level as it stands, both within the one story.</summary>
-    private static Obj CopyBeamUp(StructuralModel m, Obj o, double dx, double dy, double dz, bool move)
+    private static Obj CopyBeamUp(StructuralModel m, Obj o, double dx, double dy, double dz, IReadOnlyList<Obj>? moved)
     {
         var l = m.Line(o.Label)!;
         var from = m.Elevation(m.StoryIndex(o.Story)) + dz;
@@ -91,18 +91,43 @@ public static class ModelOps
             throw new ArgumentException($"{o} moved up by {dz} would run from Z = {Math.Min(zi, zj)} to {top}, over more than one story or under the base: move it in the program.");
         var (level, story) = (m.Elevation(levels[to]), m.Stories[levels[to]].Name);
         PlanPoint To(PlanPoint p) { var below = level - (from - p.Below); return m.PointAt(p.X + dx, p.Y + dy, Math.Abs(below) <= t ? 0 : below); }
-        // Where a moved beam comes onto one that is there, ETABS keeps one, with the moved one's loads (B6 of refused-3: no load on the one there, the
-        // same section). What it does when the two differ no save shows, so that stays refused.
-        var (i, j, own) = (To(m.Point(l.PointI)!).Name, To(m.Point(l.PointJ)!).Name, m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story));
-        static string Words(LineAssign a) => a.Section + "|" + string.Join("|", a.Extra.Select(x => string.Join(" ", x)).Order(StringComparer.Ordinal)) + "|" + JsonSerializer.Serialize(a.Seconds);
-        if (move && m.Lines.Find(x => x.Kind == LineKind.Beam && x.StoriesBelowI == 0 && x.PointI == i && x.PointJ == j && x.Label != o.Label) is { } there && m.LineOn(there.Label, story) is not null
-            && Words(m.LineAssigns.First(a => a.Label == there.Label && a.Story == story)) == Words(own) && !m.LineLoads.Exists(x => x.Object == there.Label && x.Story == story)
-            && PropertyDefs.HingesOf(m, there.Label, story).Count == 0 && PropertyDefs.HingesOf(m, o.Label, o.Story).Count == 0 && !(m.Curves ?? []).Any(c => c.Kind == "line" && (c.Label == there.Label || c.Label == o.Label)))
-        {
-            foreach (var x in m.LineLoads.Where(x => x.Object == o.Label && x.Story == o.Story).ToList()) { var c = Clone(x); c.Object = there.Label; c.Story = story; m.LineLoads.Add(c); }
-            return new Obj(true, there.Label, story);
-        }
+        if (moved is not null && Meets(m, o, To(m.Point(l.PointI)!).Name, To(m.Point(l.PointJ)!).Name, story, moved) is { } stays) return stays;
         return CopyMapped(m, o, story, false, (p, _) => To(p));
+    }
+
+    /// <summary>A beam moved onto another becomes one with it in ETABS, under the label of the one there; the other goes with all it had
+    /// (M1 to M8 of refused-3, 2026-12-31). A beam that brings its own two points along: the one made later stays whole, with its
+    /// section, loads and assignments. One whose points other members keep: the one there stays. With one point of each kind no save
+    /// shows it. Gives the one there when it stays. One that is moved in the same step is no such beam.</summary>
+    private static Obj? Meets(StructuralModel m, Obj o, string i, string j, string story, IReadOnlyList<Obj> moved)
+    {
+        if (m.Lines.Find(x => x.Kind == LineKind.Beam && x.StoriesBelowI == 0 && x.PointI == i && x.PointJ == j && m.LineOn(x.Label, story) is not null) is not { } there) return null;
+        if (moved.Any(k => k.Line && k.Label == there.Label && k.Story == story)) return null;
+        // Onto a beam of another story ETABS 23.2 leaves both as they were and says nothing (M9): said here.
+        if (story != o.Story) throw new ArgumentException($"There is already a frame {there.Label}@{story} where {o} would be moved to: nothing is moved.");
+        int Made(string label, string at) => m.LineAssigns.FindIndex(a => a.Label == label && a.Story == at);
+        var it = new Obj(true, there.Label, story);
+        var (own, on) = (m.Line(o.Label)!, m.StoryIndex(o.Story));
+        bool Kept(string point) => m.LineAssigns.Any(a => (a.Label, a.Story) != (o.Label, o.Story) && m.Line(a.Label) is { } x && m.StoryIndex(a.Story) is var k && (x.PointJ == point && k == on || x.PointI == point && k - x.StoriesBelowI == on))
+            || m.AreaAssigns.Any(a => m.Area(a.Label) is { } x && m.StoryIndex(a.Story) is var k && x.PointNames.Select((n, c) => n == point && k - x.StoriesBelow[c] == on).Any(y => y));
+        var (keptI, keptJ) = (Kept(own.PointI), Kept(own.PointJ));
+        if (keptI != keptJ) throw new ArgumentException($"{o} would land on {it}, and only one of its ends is shared with other members: which of the two beams stays is not known. Take one of them off first.");
+        if (keptI || Made(there.Label, story) > Made(o.Label, o.Story)) return it;
+        var place = m.Lines.IndexOf(there);
+        Remove(m, it);
+        if (m.Line(there.Label) is null) m.Lines.Insert(place, there);
+        return null;
+    }
+
+    /// <summary>A copy of an object moved within its level or from level to level, in the place of a beam it lands on in ETABS.</summary>
+    private static Obj CopyMoved(StructuralModel m, Obj o, double dx, double dy, string? toStory, IReadOnlyList<Obj> moved)
+    {
+        if (m.Target == ProgramOptions.Etabs && o.Line && m.Line(o.Label) is { Kind: LineKind.Beam, StoriesBelowI: 0 } l && m.StoryIndex(toStory ?? o.Story) >= 0)
+        {
+            PlanPoint? To(string n) { var p = m.Point(n)!; return m.Points.Find(q => Math.Abs(q.X - p.X - dx) <= ModelEdit.Tolerance && Math.Abs(q.Y - p.Y - dy) <= ModelEdit.Tolerance && Math.Abs(q.Below - p.Below) <= ModelEdit.Tolerance); }
+            if (To(l.PointI) is { } i && To(l.PointJ) is { } j && (i.Name != l.PointI || j.Name != l.PointJ || (toStory ?? o.Story) != o.Story) && Meets(m, o, i.Name, j.Name, toStory ?? o.Story, moved) is { } stays) return stays;
+        }
+        return Copy(m, o, dx, dy, toStory);
     }
 
     /// <summary>Takes the object moved away off, and in ETABS the plan points below a story it leaves with nothing on them (B1, B2 and
@@ -336,7 +361,7 @@ public static class ModelOps
     public static List<Obj> Move(StructuralModel m, IReadOnlyList<Obj> objects, double dx, double dy)
     {
         if (Math.Abs(dx) < ModelEdit.Tolerance && Math.Abs(dy) < ModelEdit.Tolerance) throw new ArgumentException("Give dx or dy to move by.");
-        var made = objects.Select(o => Copy(m, o, dx, dy)).ToList();
+        var made = objects.Select(o => CopyMoved(m, o, dx, dy, null, objects)).ToList();
         foreach (var o in objects) RemoveMoved(m, o);
         return made;
     }
@@ -606,7 +631,7 @@ public static class ModelOps
             return m.Stories[i].Name;
         }
         var targets = AnyHeight(m) ? [] : objects.Select(o => OffLevel(m, o, dz) ? "" : To(o)).ToList();
-        var made = objects.Select((o, k) => AnyHeight(m) ? CopyUp(m, o, dx, dy, dz) : targets[k].Length == 0 ? CopyBeamUp(m, o, dx, dy, dz, true) : Copy(m, o, dx, dy, targets[k])).ToList();
+        var made = objects.Select((o, k) => AnyHeight(m) ? CopyUp(m, o, dx, dy, dz) : targets[k].Length == 0 ? CopyBeamUp(m, o, dx, dy, dz, objects) : CopyMoved(m, o, dx, dy, targets[k], objects)).ToList();
         foreach (var o in objects) RemoveMoved(m, o);
         return made;
     }
@@ -833,7 +858,7 @@ public static class ModelOps
             foreach (var o in objects)
             {
                 if (AnyHeight(m)) { made.Add(CopyUp(m, o, dx * n, dy * n, dz * n)); continue; }
-                if (OffLevel(m, o, dz * n)) { made.Add(CopyBeamUp(m, o, dx * n, dy * n, dz * n, false)); continue; }
+                if (OffLevel(m, o, dz * n)) { made.Add(CopyBeamUp(m, o, dx * n, dy * n, dz * n, null)); continue; }
                 var z = m.Elevation(m.StoryIndex(o.Story)) + dz * n;
                 var i = m.Levels(o.Story).FirstOrDefault(k => Math.Abs(m.Elevation(k) - z) <= ModelEdit.Tolerance * 10, -1);
                 if (i < 0) throw new ArgumentException($"{o} copied up by {dz * n} would stand at Z = {z}, where the model has no story: add a story there first.");

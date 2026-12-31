@@ -48,6 +48,13 @@ static class BelowStoryTests
             (m, o) = New(); Equal("Story1 0 0 2 > 6 0 2", At(m, ModelOps.ReplicateStories(m, [o], ["Story1"])), "replicated to a story");
             (m, o) = New(); Equal("Story2 0 0 5 > 3 0 5; Story2 3 0 5 > 6 0 5", At(m, ModelOps.Divide(m, o, 2)), "divided");
             (m, o) = New(); Equal("Story2 0 0 5 > 6 1 5", At(m, [ModelOps.Reshape(m, o, 6, 0, 6, 1)]), "reshaped");
+            // One that lands on another takes its place and label, and what the other had goes; two moved together don't meet.
+            (m, o) = New(); var top = m.LineAssigns.First(a => a.Story == "Story2" && m.Line(a.Label) is { Kind: LineKind.Beam } l && m.Point(l.PointI) is { X: 0, Y: 0 } && m.Point(l.PointJ) is { X: 6, Y: 0 });
+            top.Extra.Add(["PROPMODI33", "0.5"]); m.LineLoads.Add(new LineLoad { Object = top.Label, Story = "Story2", Tokens = ["TYPE", "\"UNIFF\"", "DIR", "\"GRAV\"", "LC", "\"Dead\"", "FVAL", "3"] });
+            var beams = m.LineAssigns.Count; var at = ModelOps.Move(m, [o], 0, 0, 1);
+            Check(at[0].Label == top.Label && m.LineAssigns.Count == beams - 1 && !m.LineLoads.Exists(x => x.Object == top.Label) && PropertyDefs.Value(m.LineAssigns.First(a => a.Label == top.Label && a.Story == "Story2").Extra, "PROPMODI33") is null, "the one there stayed");
+            (m, o) = New(); var under = m.LineAssigns.First(a => a.Story == "Story1" && m.Line(a.Label)!.Kind == LineKind.Beam); beams = m.LineAssigns.Count;
+            Check(Refused(() => ModelOps.Move(m, [new(true, under.Label, "Story1")], 0, 0, 3)).Contains("already a frame") && m.LineAssigns.Count == beams, "moved onto a beam of another story");
             // A beam on its story may stop between two levels; a point too deep for the story it is copied to is refused.
             (m, o) = New(); var on = Beam(m, "Story2", 0, 1, 6, 1, 0, "B78");
             Equal("Story2 0 1 5.5 > 6 1 5.5", At(m, ModelOps.Move(m, [on], 0, 0, -0.5)), "a beam of the level moved down");
@@ -64,11 +71,17 @@ static class BelowStoryTests
             ("B1", m => ModelOps.Move(m, [Low(m)], 0, 1000, 0)), ("B2", m => ModelOps.Move(m, [Low(m)], 0, 0, -500)), ("B3", m => ModelOps.ReplicateLinear(m, [Low(m)], 0, 1500, 2)),
             ("B4", m => ModelOps.ReplicateStories(m, [Low(m)], ["Story1"])), ("B5", m => ModelOps.Divide(m, Low(m), 2)), ("B6", m => ModelOps.Move(m, [Low(m)], 0, 0, 1000)),
             ("B7", m => ModelOps.Reshape(m, Low(m), 6000, 0, 6000, 1000)),
+            // A beam that lands on another: one of the two stays whole, with its section, loads, modifiers and releases (see ModelOps.Meets).
+            ("M1", m => ModelOps.Move(m, [Low(m)], 0, 0, 1000)), ("M2", m => ModelOps.Move(m, [Low(m)], 0, 0, 1000)), ("M3", m => ModelOps.Move(m, [Low(m)], 0, 0, 1000)), ("M4", m => ModelOps.Move(m, [new ModelOps.Obj(true, "B1", "Story2")], 0, 5000, 0)),
+            ("M5", m => ModelOps.Move(m, [new ModelOps.Obj(true, "B3", "Story2")], 0, -5000, 0)), ("M6", m => ModelOps.Move(m, [Low(m)], 0, 2500, 1000)),
+            ("M7", m => ModelOps.Move(m, [new ModelOps.Obj(true, "B6", "Story2")], 0, -2500, 0)), ("M8", m => ModelOps.Move(m, [new ModelOps.Obj(true, "B6", "Story2")], 0, -2500, 0)),
         })
             yield return ($"below the story: {to} of the .EDB as ETABS did it (CPM_BELOW)", () =>
             {
-                var mine = !File.Exists(Path.Combine(folder, "B0.EDB"));
-                var from = Path.Combine(folder, mine ? "T0.EDB" : "B0.EDB");
+                var start = to[0] == 'M' ? (to == "M5" ? "M4" : to == "M7" ? "M6" : to) + "-0.EDB" : "B0.EDB";
+                if (to[0] == 'M' && !File.Exists(Path.Combine(folder, start))) return;
+                var mine = !File.Exists(Path.Combine(folder, start));
+                var from = Path.Combine(folder, mine ? "T0.EDB" : start);
                 var output = Path.Combine(folder, "ours-" + to + ".EDB");
                 var shapes = File.ReadAllBytes(Path.Combine(folder, "T0.EDB"));
                 if (mine)
@@ -80,7 +93,8 @@ static class BelowStoryTests
                 var m = EdbSave.Open(from);
                 how(m);
                 var theirs = File.Exists(Path.Combine(folder, to + ".EDB")) ? Edb(to) : null;
-                var said = theirs is null ? [] : Differ(m, theirs);
+                // A plan point on the level that a moved beam left stays in the Engine's list with nothing on it; the file has it no more.
+                var said = theirs is null ? [] : Differ(m, theirs).Where(d => !d.StartsWith("only in the file: POINT ")).ToList();
                 var r = EdbSave.Save(from, m, output, shapes);
                 Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused.Take(10)));
                 var left = Differ(EdbSave.Open(output), theirs ?? m);
