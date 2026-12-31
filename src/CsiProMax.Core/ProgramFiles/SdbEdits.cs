@@ -4693,7 +4693,8 @@ public sealed partial class SdbEdits
     public sealed record NonprismaticPart(string Start, string End, long LengthType, double Length, long EI33, long EI22);
 
     /// <summary>Adds a nonprismatic section, or gives an existing one other parts, as SAP2000 26.3 saved NPA in B-sets-5 (PropFrame.SetNonPrismatic, 2026-12-31): a frame section of shape 14 with no
-    /// material and SAP2000's usual 0.5 by 0.3 m rectangle in its sizes, and one record a part.</summary>
+    /// material and SAP2000's usual 0.5 by 0.3 m rectangle in its sizes, and one record a part. SAP2000 opened one the
+    /// Engine wrote with an absolute length and a parabolic and a cubic stiffness, and exported it the same (WD, 2026-12-31).</summary>
     public void SetNonprismatic(string name, IReadOnlyList<NonprismaticPart> parts, long? color = null, string notes = "")
     {
         Unlocked();
@@ -4702,8 +4703,6 @@ public sealed partial class SdbEdits
         int At(string n) => sections.FindIndex(s => s.Field("Name")?.Text == n) is >= 0 and var k ? k : throw new InvalidDataException($"The model has no frame section {n}.");
         foreach (var n in parts.SelectMany(p => new[] { p.Start, p.End }))
             if (sections[At(n)].Field("Shape")!.Number is 12 or SdbModel.NonprismaticShape) throw Refused($"nonprismatic section {name} holding {n}, an auto select list or a nonprismatic section");
-        if (parts.Any(p => p.LengthType != 1)) NotProven($"the absolute length of nonprismatic section {name}");
-        if (parts.Any(p => p.EI33 != 1 || p.EI22 != 1)) NotProven($"the parabolic or cubic variation of nonprismatic section {name}");
         var at = sections.FindIndex(s => s.Field("Name")?.Text == name);
         if (at >= 0 && sections[at].Field("Shape")!.Number != SdbModel.NonprismaticShape) throw Refused($"frame section {name} turned into a nonprismatic section");
         if (at < 0)

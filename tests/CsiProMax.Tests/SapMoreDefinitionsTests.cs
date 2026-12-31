@@ -252,6 +252,8 @@ static class SapMoreDefinitionsTests
                                     rows++;
                                     foreach (var (k, v) in r.Where(x => fields.Length == 0 ? x.Key != "GUID" : fields.Contains(x.Key)))
                                     {
+                                        // SAP2000 exports ShowValues as Yes always, and keeps the No in its file (WD). A material with no effect considered says its usual values only where another has one.
+                                        if (k == "ShowValues" || i < has.Count && At(has[i], k).Length == 0 && (k, v) is ("TimeE" or "TimeCreep" or "TimeShrink" or "TimeRelax", "No") or ("EFact" or "CreepFact" or "ShrinkFact" or "RelaxFact", "1") or ("CreepType" or "RelaxType", "Full Integration") or ("TimeType", "CEB-FIP 90")) continue;
                                         values++;
                                         var mineIs = i < has.Count ? At(has[i], k) : "no row";
                                         if (!(mineIs == v || double.TryParse(mineIs, System.Globalization.CultureInfo.InvariantCulture, out var a) && double.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out var b) && Math.Abs(a - b) <= 1e-8 * Math.Max(1, Math.Abs(b)))) wrong.Add($"{name} {group.Key} {k}: {mineIs}, SAP2000 {v}");
