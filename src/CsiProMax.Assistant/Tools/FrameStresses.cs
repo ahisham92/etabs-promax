@@ -423,6 +423,22 @@ internal static class FrameStresses
         return all;
     }
 
+    /// <summary>
+    /// The stations of each element as they were first given: the same place written a hair apart is one place. Rounded to five
+    /// digits instead, 0.085715 m went one way in a combination and the other in SAP2000's row, and a Run found "not made" (2026-12-31).
+    /// </summary>
+    private sealed class Spots
+    {
+        private readonly Dictionary<string, List<double>> _at = new(StringComparer.Ordinal);
+        public double Of(string element, double station)
+        {
+            if (!_at.TryGetValue(element, out var all)) _at[element] = all = [];
+            foreach (var s in all) if (Math.Abs(s - station) < 5e-6) return s;
+            all.Add(station);
+            return station;
+        }
+    }
+
     /// <summary>What the stresses are called where the combinations are built: not one of the program's own calls.</summary>
     private const string StressCall = "FrameStress";
 
@@ -431,6 +447,7 @@ internal static class FrameStresses
     {
         var shear = new Dictionary<string, Point>(StringComparer.Ordinal);
         var points = new Dictionary<string, int>(StringComparer.Ordinal);
+        var (along, within) = (new Spots(), new Spots());
         string Id(Stressed r) => r.Element + "\u0001" + r.Point.Name;
         var built = Combos.Build(StressCall, combo, defs, c =>
         {
@@ -443,9 +460,9 @@ internal static class FrameStresses
             read.Texts.Add(("Point", rows.Select(r => r.Point.Name).ToArray()));
             read.Texts.Add(("LoadCase", Enumerable.Repeat(c, rows.Count).ToArray()));
             read.Texts.Add(("StepType", rows.Select(r => r.Step).ToArray()));
-            // the stations as they are rounded to be found, so that a load case read from the program meets those made here
-            read.Numbers.Add(("ObjSta", rows.Select(r => Math.Round(r.Station, 5)).ToArray()));
-            read.Numbers.Add(("ElmSta", rows.Select(r => Math.Round(r.ElementStation, 5)).ToArray()));
+            // so that a load case read from the program meets those made here
+            read.Numbers.Add(("ObjSta", rows.Select(r => along.Of(r.Element, r.Station)).ToArray()));
+            read.Numbers.Add(("ElmSta", rows.Select(r => within.Of(r.Element, r.ElementStation)).ToArray()));
             for (var k = 0; k < 3; k++) { var f = k; read.Numbers.Add((Stress[f], rows.Select(r => r.Values[f]).ToArray())); }
             return read;
         });
@@ -497,8 +514,9 @@ internal static class FrameStresses
             for (var i = 0; i < count; i++) { var k = key(i); of[k + "\u0001" + (nth[k] = nth.GetValueOrDefault(k) + 1)] = i; }
             return of;
         }
-        static string Where(string element, double station, string point, string step, double number) =>
-            element + "\u0001" + (station + 3.3e-6).ToString("F5", Inv) + "\u0001" + point + "\u0001" + (step is "Max" or "Min" or "Mode" ? step : "") + "\u0001" + (step == "Mode" ? number.ToString("G", Inv) : "");
+        var spots = new Spots();
+        string Where(string element, double station, string point, string step, double number) =>
+            element + "\u0001" + spots.Of(element, station).ToString("R", Inv) + "\u0001" + point + "\u0001" + (step is "Max" or "Min" or "Mode" ? step : "") + "\u0001" + (step == "Mode" ? number.ToString("G", Inv) : "");
         var a = Places(theirs.Rows.Count, i => theirs.Rows[i] is var r ? Where(r[at["FrameElem"]], Number(r[at["ElemStation"]]), r[at["Point"]], step < 0 ? "" : r[step], number < 0 ? 0 : Number(r[number])) : "");
         var b = Places(mine.Count, i => Where(mine[i].Element, mine[i].ElementStation, mine[i].Point.Name, mine[i].Step, mine[i].StepNumber));
         var largest = new Dictionary<string, double>(StringComparer.Ordinal);

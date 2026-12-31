@@ -22,7 +22,7 @@ static class FrameStressesTests
         internal readonly List<string> Asked = [];
         internal Func<string, string, string, string> Changed = (_, _, v) => v;
         internal readonly Dictionary<string, double[][]> Forces = [];
-        internal static readonly (string Frame, double Station)[] Places = [("B1", 0), ("B1", 2.5), ("B2", 0), ("B2", 1), ("B2", 1), ("B2", 3), ("B3", 0), ("B3", 4), ("C1", 0), ("C1", 3), ("T1", 0), ("T1", 7)];
+        internal static readonly (string Frame, double Station)[] Places = [("B1", 0), ("B1", 2.5), ("B2", 0), ("B2", 1), ("B2", 1), ("B2", 2.35714285714), ("B2", 3), ("B3", 0), ("B3", 4), ("C1", 0), ("C1", 3), ("T1", 0), ("T1", 7)];
         public override CsiProgram Program => CsiProgram.Sap2000;
         public override IReadOnlyList<FrameRow> Frames() => [.. new[] { ("B1", "B"), ("B2", "B"), ("B3", "B"), ("C1", "C") }.Select(f => new FrameRow(f.Item1, f.Item2, "", "beam", 0, 0, 0, 1, 0, 0))];
         public override IReadOnlyList<TableName> Tables() => [new(Pack.Stresses, Pack.Stresses, false, 0)];
@@ -221,7 +221,8 @@ static class FrameStressesTests
         public override CsiProgram Program => CsiProgram.Sap2000;
         public override IReadOnlyList<FrameRow> Frames() => frames;
         public override IReadOnlyList<TableName> Tables() => [new(Pack.Stresses, Pack.Stresses, false, 0)];
-        public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos) => new(Fields, rows[cases!.Single()]);
+        public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos) =>
+            combos is { Count: > 0 } ? new(rows[combos[0]][0].Length > 29 ? [.. Fields, "StepNum", "Kind", "StepType"] : Fields, rows[combos[0]]) : new(Fields, rows[cases!.Single()]);
     }
 
     /// <summary>Two load cases as SAP2000 gave them (1.bin, 2.bin), and a third that is a sum of them, to check on.</summary>
@@ -257,16 +258,26 @@ static class FrameStressesTests
                 var r = (string[])x.Clone(); r[2] = "SUM";
                 for (var k = 7; k < 10; k++) r[k] = x[k].Length == 0 ? "" : (0.3 * N(x[k]) + 0.2 * N(y[k])).ToString("R", Inv);
                 double s = N(r[7]), t = N(r[8]) * N(r[8]) + N(r[9]) * N(r[9]), q = Math.Sqrt(s * s / 4 + t);
-                if (r[8].Length > 0 && r[5] != "0" | r[6] != "0" | N(x[10]) != 0 | N(y[10]) != 0) (r[10], r[11], r[12]) = ((s / 2 + q).ToString("R", Inv), (s / 2 - q).ToString("R", Inv), Math.Sqrt(s * s + 3 * t).ToString("R", Inv));
+                if (r[8].Length > 0 && r[5] != "0" | r[6] != "0" | N(x[12]) != 0 | N(y[12]) != 0) (r[10], r[11], r[12]) = ((s / 2 + q).ToString("R", Inv), (s / 2 - q).ToString("R", Inv), Math.Sqrt(s * s + 3 * t).ToString("R", Inv));
                 for (var k = 13; k < 25; k++) if (r[k].Length > 0) r[k] = "No"; // which point is the largest is not made here
                 return r;
             }).ToList();
+            // the same sum as a combination, and an envelope of the two (the rows' own step columns are set aside)
+            var defs = new Dictionary<string, Combos.Def>
+            {
+                ["LIN"] = new("LIN", Combos.Kind("Linear Add"), [(names[0], false, 0.3), (names[1], false, 0.2)]),
+                ["ENV"] = new("ENV", Combos.Kind("Envelope"), [(names[0], false, 1), (names[1], false, 1)]),
+            };
+            rows["LIN"] = rows["SUM"].Select(r => { var x = (string[])r.Clone(); x[2] = "LIN"; return x; }).ToList();
+            var other = new Dictionary<string[], string[]>();
+            foreach (var (r, s) in rows[names[0]].Zip(rows[names[1]])) other[[.. r.Take(2), "ENV", .. r.Skip(3).Take(24), "", ""]] = s;
+            rows["ENV"] = Two([.. other.Keys], (r, k) => (Math.Max(N(r[7 + k]), N(other[r][7 + k])), Math.Min(N(r[7 + k]), N(other[r][7 + k]))));
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var content = Content();
             content["tables"]!["Base Reactions"]!["rows"] = new JsonArray(names.Select(n => (JsonNode)new JsonArray(n, n == "MODAL" ? "LinModal" : "LinStatic")).ToArray());
-            var said = string.Join(" / ", FrameStresses.Make(new RealSap(new OfflineEtabs(), rows, frames), content, folder, new HashSet<string> { "FrameForce" }));
+            var said = string.Join(" / ", FrameStresses.Make(new RealSap(new OfflineEtabs(), rows, frames), content, folder, new HashSet<string> { "FrameForce" }, null, defs));
             Console.WriteLine($"      {said} ({watch.Elapsed.TotalSeconds:0.0} s)");
-            Check(said.Contains("is SAP2000's own", StringComparison.Ordinal), said);
+            Check(said.Split("is SAP2000's own").Length == 4, said);
             foreach (var c in names)
             {
                 watch.Restart();
