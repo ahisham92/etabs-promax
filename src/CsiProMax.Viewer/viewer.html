@@ -9163,7 +9163,7 @@ async function etgWallOverwrites(pier, d) {
   const code = kind === "Composite" ? "AISC 360-22 Composite" : kind === "Masonry" ? "ACI 530-11 Masonry" : table.replace(/^.*? - /, ""), rowsOf = l => dd.tables[table].rows.filter(r => r[key] === l), row = ([l, s]) => rowsOf(l).find(r => r.Story === s) || {}, had = labels.map(row);
   const bars = (dd.rebar_sizes || []).map(b => String(b.name)), mats = ((hm.defs || {}).materials || []).map(m => m.name);
   const kept = pier ? await hmPost({tool: "program_forms", args: {design: "pier_sections"}}).catch(() => null) : null, secN = Object.keys((kept && kept.ok && kept.result.kept) || {}), yn = [etgPD, "No", "Yes"];
-  const W = {DoDesign: pier ? "Design this Pier?" : "Design this Spandrel", LLRF: "LL Reduction Factor", Seismic: "Design is Seismic?", EndBar: "End/Corner Bar Name", EdgeBar: "Edge Bar Name", EdgeBarSpc: "Edge Bar Spacing", Material: "Material", DesignCheck: "Check/Design Reinforcing", CheckCompBlock: "Check Compression Block Depth for BZ?", SDGrade: "Seismic Design Grade", SeisDesignGrade: "Seismic Design Grade",
+  const W = {DoDesign: pier ? "Design this Pier?" : "Design this Spandrel", LLRF: "LL Reduction Factor", Seismic: "Design is Seismic?", EndBar: "End/Corner Bar Name", EdgeBar: "Edge Bar Name", EdgeBarSpc: "Edge Bar Spacing", Material: "Material", DesignCheck: "Check/Design Reinforcing", CheckCompBlock: "Check Compression Block Depth for BZ?",
     Length: "Length", ThkLeft: "Thick Left", ThkRight: "Thick Right", ProtectedZone: "On Protected Zone", NonPlanar: "Design as Non-Planar Wall", PNAIter: "PNA Iterations", PNAStep: "PMM Step", ConcModifier2: "Concrete Bending Stiffness Modifier", ConcModifier1: "Concrete Axial Stiffness Modifier", NeglectConcTensStiff: "Neglect Concrete Tension Stiffness"};
   if (pier && /Eurocode 2|IS 456/.test(table)) W.SDGrade = W.SeisDesignGrade = "Wall Ductility Type"; // the pier forms of these two (pictures of 2026-12-31)
   const grades = wallGrades(table), twoGrades = dd.tables[table].fields.some(([k]) => k === "SeisDesignGrade");
@@ -9173,16 +9173,19 @@ async function etgWallOverwrites(pier, d) {
   // 2026-12-31): its own sizes, material and grade, not "Program Determined". What no picture shows stays "Program Determined".
   const aci = /ACI 318-(19|25)/.test(table) && kind === "Concrete", aciGrades = {"Super I": "Special Structural Wall", "Grade I": "Special Ductile Coupled Wall", "Grade II": "Special Structural Wall Precast", "Grade III": "Intermediate Structural Wall Precast", "Grade IV": "Ordinary Wall"};
   const prefs = aci ? await hmPost({tool: "program_forms", args: {design: "shear_wall"}}).catch(() => null) : null, said = String(((prefs && prefs.ok && prefs.result.kept) || {}).Ductility || "Special Structural Wall");
-  if (aci) C.SDGrade = [etgPD, ...Object.keys(aciGrades)];
+  if (aci) C.SDGrade = [etgPD, ...Object.keys(aciGrades)]; // "Wall Ductility Type" is its name in most codes, by the program's own list of fields (L6c-200, L11p, 2026-12-31)
   const ownOf = o => {
     const at = o.type === "f" ? secs.frame_sections.find(s => s.name === o.section) || {} : secs.shell_sections.find(s => s.name === o.section) || {}, v = {LLRF: "1", Material: at.material};
     if (aci) v.SDGrade = Object.keys(aciGrades).find(k => aciGrades[k] === said || k === said);
     const parts = picked.filter(x => x[K] === o[K] && x.story === o.story);
     if (pier) { v.PierSecType = "Uniform Reinforcing Section"; const mm = {mm: 1, cm: 10, m: 1000}[hmU().l];
-      // L6-pier and L6b-pier-400 (2026-12-31): bars of 10 in a wall of 250 mm and of 12 in one of 400, both at 250 with a cover of 31.3 (1.25 in at 25 mm). Another thickness's bar is not pictured.
-      if (mm && aci) { v.EdgeBarSpc = 250 / mm; v.ClearCover = 31.3 / mm; const bar = {250: "10", 400: "12"}[Math.round((at.thickness || 0) * mm)]; if (bar && bars.includes(bar)) v.EndBar = v.EdgeBar = bar; }
-      // A US model's (L11p-overwrites, 2026-12-31): 12 in with a cover of 1.5 in.
-      const inch = {in: 1, ft: 12}[hmU().l]; if (inch && aci) { v.EdgeBarSpc = 12 / inch; v.ClearCover = 1.5 / inch; } return v; }
+      // Spacing and cover: 250 mm and 31.3 mm (1.25 in at 25 mm), 12 in and 1.5 in in a US model. The bar is the one whose two rows give 0.0025 of
+      // the wall: 8 at 200 mm, 10 at 250, 12 at 400, #3 at 8 in (L6-pier, L6b, L6c, L11p, 2026-12-31). Where the nearest bar is over that steel and the
+      // one below is not, no picture says which ETABS takes: the item stays "Program Determined".
+      const inch = {in: 1, ft: 12}[hmU().l];
+      if (aci && (mm || inch)) { v.EdgeBarSpc = mm ? 250 / mm : 12 / inch; v.ClearCover = mm ? 31.3 / mm : 1.5 / inch;
+        const want = 0.0025 * (at.thickness || 0) * v.EdgeBarSpc / 2, own = (dd.rebar_sizes || []).map(b => [String(b.name), +b.area]).filter(b => b[1] > 0).sort((a, b) => a[1] - b[1]);
+        const under = own.filter(b => b[1] <= want * 1.01).pop(), near = own.slice().sort((a, b) => Math.abs(a[1] - want) - Math.abs(b[1] - want))[0]; if (want > 0 && under && under === near) v.EndBar = v.EdgeBar = near[0]; } return v; }
     if (parts.length !== 1) return v;
     const g = o.type === "f" ? {L: len(sub(o.b, o.a)), t: (at.dims || {}).B, d: (at.dims || {}).D} : o.pts.length === 4 ? (() => { const z = o.pts.map(p => p[2]), lo = o.pts.filter(p => p[2] - Math.min(...z) < 1e-6 * (1 + Math.abs(p[2]))); return {L: lo.length === 2 ? len(sub(lo[1], lo[0])) : NaN, t: at.thickness, d: Math.max(...z) - Math.min(...z)}; })() : {};
     if (g.L > 0 && g.t > 0 && g.d > 0) { v.Length = g.L; for (const e of ["Left", "Right"]) Object.assign(v, {["Thk" + e]: g.t, ["Depth" + e]: g.d, ["CovBot" + e]: g.d / 10, ["CovTop" + e]: g.d / 10, ["SlabWidth" + e]: 0, ["SlabDepth" + e]: 0}); }
@@ -18914,7 +18917,7 @@ function etaDisplayMenu(has) {
     ["Story Response Plots...", "dlg:storyPlot", "", !P || !storyTables().length], ["Combined Story Response Plots...", "dlg:storyPlot", "", !has(/combinedstory/)], 0,
     ["Response Spectrum Curves...", "xy:spectrum", "", !has(/responsespectrumcurve|spectrumcurve/)], ["Plot Functions...", "xy:history", "F12", !hist],
     ["Quick Hysteresis", [["Links...", "vals:link", "", !has(/hysteresis/)], ["Hinges...", "vals:hinge", "", !has(/hysteresis/)]]], 0,
-    ["Static Pushover Curve...", "xy:pushover", "", !has(/pushover|capacitycurve/)], ["Hinge Results...", "vals:hinge", "", !has(/hinge/)], ["Floor Vibration Results", [["Vibration Response...", "vals:", "", !has(/floorvibration|walkingvibration/)]]], 0,
+    ["Static Pushover Curve...", "xy:pushover", "", !has(/pushover|capacitycurve/)], ["Hinge Results...", "vals:hinge", "", !has(/hinge/)], ["Floor Vibration Results...", [["Vibration Response...", "vals:", "", !has(/floorvibration|walkingvibration/)]]], 0,
     ["Save Named Display...", "edl:save"], ["Show Named Display...", "edl:show", "", !etaNamed().length], 0, ["Show Tables...", "tables", "Ctrl+T"]];
 }
 // SAFE 20.1's Display menu: ETABS's (the same platform) without what SAFE has not (performance checks, energy, story
