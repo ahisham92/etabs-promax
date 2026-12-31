@@ -360,8 +360,7 @@ public static class F2kReader
 
         // Tendon sections, then the tendons with their profile, jacking and losses.
         // A new model starts with a Tendon1 of its own: the file's list takes its place, or a Tendon1 renamed in the Engine came back beside it.
-        if (T("TENDON SECTION PROPERTIES").Any())
-            foreach (var t in SlabDefs.OwnTendonSections(m)) SlabDefs.DeleteTendonSection(m, t.Name);
+        if (T("TENDON SECTION PROPERTIES").Count > 0) SlabDefs.ClearTendonSections(m);
         foreach (var r in T("TENDON SECTION PROPERTIES"))
             try { SlabDefs.SetTendonSection(m, S(r, "Name"), S(r, "Material"), D(r, "StrandArea"), S(r, "Notes")); }
             catch (ArgumentException ex) { notes.Add($"Tendon section {S(r, "Name")}: {ex.Message}"); }
