@@ -32,6 +32,9 @@ static class SapPasteAssignsTests
                 ["[\"Constraints\"", "[\"Restraints\"", "[\"Local Axes\"", "[\"Springs\"", "[\"Added Mass\"", "[\"Panel Zones\"", "[\"Patterns\"", "[\"Merge Numbers\"", "[\"Joint Force\"", "[\"Ground Displ\"", "[\"Veh Resp Comp\""],
                 ["[\"Sections\"", "[\"Stiffness Modifiers\"", "[\"Local Axes\"", "[\"Springs\"", "[\"Added Mass\"", "[\"Automatic Meshing\"", "[\"Edge Constraints\"", "[\"Material Temps\"", "[\"Gravity\"", "[\"Uniform\"", "[\"Uniform to Frame\"",
                     "[\"Surface Pressure\"", "[\"Pore Pressure\"", "[\"Temperature\"", "[\"Strain\"", "[\"Rotate\"", "[\"Wind Press Coeff\"", "[\"Veh Resp Comp\""],
+                // The solid's and the link's (pictures wall-stack-paste/2-* and 3-*, 2026-12-31).
+                ["[\"Properties\"", "[\"Local Axes\"", "[\"Springs\"", "[\"Automatic\"", "[\"Edge Constraints\"", "[\"Material Temps\"", "[\"Gravity\"", "[\"Surface Pressure\"", "[\"Pore Pressure\"", "[\"Temperature\"", "[\"Veh Resp Comp\""],
+                ["[\"Properties\"", "[\"Local Axes\"", "[\"Gravity\"", "[\"Deformation\"", "[\"Target Force\"", "[\"Veh Resp Comp\""],
             ];
             var last = -1;
             foreach (var part in want.SelectMany(x => x))
@@ -44,9 +47,9 @@ static class SapPasteAssignsTests
             foreach (var part in new[] { "Assigns Paste Options (Copied From ${cfg.title} ${etsLabel(c.from)})", "<legend>${cfg.title} Assigns</legend>", "<legend>${cfg.title} Loads</legend>", "<legend>Selected Load Patterns</legend>", "Select Load", "Select All",
                 "<legend>Groups</legend>", "Group Assigns", "Select Groups...", "Check/Uncheck All", "b.disabled = !d.querySelector(\"[data-p]:checked\")" })
                 Check(form.Contains(part, StringComparison.Ordinal), "Paste Options lacks " + part);
-            Check(html.Contains("pasteJ: () => hmSapPasteOther(\"j\"), pasteA: () => hmSapPasteOther(\"a\"), pasteF: () => hmSapPasteFrame()", StringComparison.Ordinal), "the submenu does not open the Paste Options forms");
+            Check(html.Contains("pasteJ: () => hmSapPasteOther(\"j\"), pasteA: () => hmSapPasteOther(\"a\"), pasteS: () => hmSapPasteOther(\"s\"), pasteL: () => hmSapPasteOther(\"l\"), pasteF: () => hmSapPasteFrame()", StringComparison.Ordinal), "the submenu does not open the Paste Options forms");
             var menu = Fn(html, "function hmSapAssignMenu()");
-            foreach (var part in new[] { "[...it(\"Copy Assigns\", \"copy\"), !sel.size && !selJ.size]", "[...it(\"Joint...\", \"pasteJ\"), !sapCopied(\"j\")]", "[...it(\"Frame/Cable/Tendon...\", \"pasteF\"), !sapCopied(\"f\")]", "[...it(\"Area...\", \"pasteA\"), !sapCopied(\"a\")]", "[...it(\"Solid...\", \"pasteS\"), true]", "[...it(\"Link...\", \"pasteL\"), true]" })
+            foreach (var part in new[] { "[...it(\"Copy Assigns\", \"copy\"), !sel.size && !selJ.size]", "[...it(\"Joint...\", \"pasteJ\"), !sapCopied(\"j\")]", "[...it(\"Frame/Cable/Tendon...\", \"pasteF\"), !sapCopied(\"f\")]", "[...it(\"Area...\", \"pasteA\"), !sapCopied(\"a\")]", "[...it(\"Solid...\", \"pasteS\"), !sapCopied(\"s\")]", "[...it(\"Link...\", \"pasteL\"), !sapCopied(\"l\")]" })
                 Check(menu.Contains(part, StringComparison.Ordinal), "the Assign menu lacks " + part);
         });
 

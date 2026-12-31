@@ -191,6 +191,12 @@ static class EtabsFileImportTests
             Check(tables.Any(t => t.Name == "Frame Loads Assignments - Distributed"), $"no distributed loads; line objects {string.Join(",", Physical.Frames(m).Take(4).Select(f => f.Label + f.Story))}; {string.Join("|", m.LineLoads.Select(l => string.Join(" ", l.Tokens)))}; {string.Join("|", left)}");
             var loads = tables.Single(t => t.Name == "Frame Loads Assignments - Distributed");
             Check(loads.Rows.Count == 2, $"{loads.Rows.Count} rows of distributed loads, not 2");
+            // ETABS refuses a tower without a colour, and with it the stories and grids (CK12, 2026-12-31); lengths go as numbers.
+            foreach (var name in new[] { "Tower and Base Story Definitions", "Story Definitions", "Grid Definitions - General" })
+                Check(tables.Single(t => t.Name == name) is var own && own.Field("Color") is >= 0 and var colour && own.Rows.All(r => r[colour].Length > 0), name + " has no colour");
+            var access = FileMenuTools.ToAccess(tables, "etabs");
+            foreach (var (name, field) in new[] { ("Story Definitions", "Height"), ("Tower and Base Story Definitions", "BSElev"), ("Point Bays", "X") })
+                Check(access.Single(t => t.Name == name).Columns.Single(c => c.Name == field).Type == JetType.Double, $"{name} {field} is not a number");
             var notes = new List<string>();
             var back = EtabsOwnTables.Read(tables, m.Units, notes);
             string Loads(StructuralModel x) => string.Join("\n", x.LineLoads.Select(l => string.Join(" ", l.Tokens)).Order());

@@ -16094,7 +16094,7 @@ function hmSapAssignMenu() {
     [...it("Update All Generated Hinge Properties", "updateHinges"), true], 0,
     it("Clear Display of Assigns", "clearDisplay"), 0,
     [...it("Copy Assigns", "copy"), !sel.size && !selJ.size], ["Paste Assigns", [[...it("Joint...", "pasteJ"), !sapCopied("j")], [...it("Frame/Cable/Tendon...", "pasteF"), !sapCopied("f")], [...it("Area...", "pasteA"), !sapCopied("a")],
-      [...it("Solid...", "pasteS"), true], [...it("Link...", "pasteL"), true]], "", !hm.copiedAssigns]];
+      [...it("Solid...", "pasteS"), !sapCopied("s")], [...it("Link...", "pasteL"), !sapCopied("l")]], "", !hm.copiedAssigns]];
 }
 // Its last items, from Joint Patterns to Paste Assigns.
 const hmSapAssignTail = () => { const all = hmSapAssignMenu(); return all.slice(all.findIndex(x => x && x[1] === "m:sapa:jPatterns")); };
@@ -17623,8 +17623,13 @@ function hmSapClearAssignDisplay() {
 }
 // Assign > Copy Assigns: the assignments of the one selected frame, area or joint; Paste Assigns puts them on the selection.
 async function hmSapCopyAssigns() {
-  const fr = hmSelected("f"), ar = hmSelected("a"), jt = [...selJ].filter(n => pointIdx.has(n)), all = [...fr.map(n => ["f", n]), ...ar.map(n => ["a", n]), ...jt.map(n => ["j", n])];
-  if (all.length !== 1) return hmSay("Select one frame, area or joint to copy its assignments from.", true);
+  const fr = hmSelected("f"), ar = hmSelected("a"), jt = [...selJ].filter(n => pointIdx.has(n)), all = [...fr.map(n => ["f", n]), ...ar.map(n => ["a", n]), ...jt.map(n => ["j", n]), ...sapOtherSelected("solid").map(n => ["s", n]), ...sapOtherSelected("link").map(n => ["l", n])];
+  if (all.length !== 1) return hmSay("Select one frame, area, solid, link or joint to copy its assignments from.", true);
+  if ("sl".includes(all[0][0])) {
+    const [k, n] = all[0], word = k === "s" ? "solid" : "link", r = await hmRun("sap_object_data", {kind: word, objects: [n]}, true), o = (((r || {}).result || {}).objects || [])[0];
+    if (!o) return hmSay("Its assignments could not be read.", true);
+    hm.copiedAssigns = {kind: k, from: n, o}; return hmSay(`Copied the assignments of ${word} ${n}. Assign > Paste Assigns puts them on the selected ${word}s.`);
+  }
   const [kind, name] = all[0], pd = (await hmRun("property_definitions", {objects: [name], kind: {f: "frame", a: "area", j: "joint"}[kind]}, true)).result || {}, o = (pd.objects || [])[0];
   if (!o) return hmSay("Its assignments could not be read.", true);
   hm.copiedAssigns = {kind, from: name, o}; hmSay(`Copied the assignments of ${name}. Assign > Paste Assigns puts them on the selected ${kind === "f" ? "frames" : kind === "a" ? "areas" : "joints"}.`);
@@ -17719,15 +17724,22 @@ const sapPasteOther = {
       ["Automatic Meshing", [/^Area Auto Mesh/]], ["Edge Constraints", [/^Area Edge Constraint/]], ["Material Temps", [/^Area Material Temperatures/]]],
     loads: [["Gravity", [/^Area Loads - Gravity/]], ["Uniform", ["load:UNIFF", /^Area Loads - Uniform( \(|$)/]], ["Uniform to Frame", [/^Area Loads - Uniform To Frame/]], ["Surface Pressure", [/^Area Loads - Surface Pressure/]], ["Pore Pressure", [/^Area Loads - Pore Pressure/]],
       ["Temperature", ["load:TEMP", /^Area Loads - Temperature/]], ["Strain", [/^Area Loads - Strain/]], ["Rotate", [/^Area Loads - Rotate/]], ["Wind Press Coeff", [/^Area Loads - Wind Pressure Coefficients/]], ["Veh Resp Comp", [/Vehicle Response Comp/i]]]}};
+// Solid Assigns Paste Options and Link Assigns Paste Options, "(Copied From Solid 1)" / "(Copied From Link 1)" (pictures
+// wall-stack-paste/2-* and 3-*, 2026-12-31): the same form; the link's Link Assigns have no Check/Uncheck All of their own.
+Object.assign(sapPasteOther, {
+  s: {title: "Solid", own: "solid", assigns: [["Properties", [/^Solid Property Assignments/]], ["Local Axes", [/^Solid Local Axes/]], ["Springs", [/^Solid Spring/]], ["Automatic", [/^Solid Auto Mesh/]], ["Edge Constraints", [/^Solid Edge Constraint/]], ["Material Temps", [/^Solid Material Temperatures/]]],
+    loads: [["Gravity", [/^Solid Loads - Gravity/]], ["Surface Pressure", [/^Solid Loads - Surface Pressure/]], ["Pore Pressure", [/^Solid Loads - Pore Pressure/]], ["Temperature", [/^Solid Loads - Temperature/]], ["Veh Resp Comp", [/Vehicle Response Comp/i]]]},
+  l: {title: "Link", own: "link", assigns: [["Properties", [/^Link Property Assignments/]], ["Local Axes", [/^Link Local Axes/]]],
+    loads: [["Gravity", [/^Link Loads - Gravity/]], ["Deformation", [/^Link Loads - Deformation/]], ["Target Force", [/^Link Loads - Target Force/]], ["Veh Resp Comp", [/Vehicle Response Comp/i]]]}});
 async function hmSapPasteOther(kind) {
   const c = sapCopied(kind) ? hm.copiedAssigns : null, cfg = sapPasteOther[kind];
   if (!c) return hmSay(`Copy the assignments of one ${cfg.title.toLowerCase()} first (Assign > Copy Assigns).`, true);
-  const defs = await hmDefs(), pats = (defs.load_patterns || []).map(p => p.name || p), groups = (((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(n => n !== "ALL");
+  const defs = await hmDefs(), pats = (defs.load_patterns || []).map(p => p.name || p), groups = (cfg.own ? [] : ((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(n => n !== "ALL");
   let picked = [...pats], gpick = [];
   const col = (items, g) => items.map(([l], i) => `<label style="display:block;margin:3px 0"><input type="checkbox" data-p="${g}.${i}"> ${esc(l)}</label>`).join("");
   const d = dialog(`${cfg.title} Assigns Paste Options (Copied From ${cfg.title} ${etsLabel(c.from)})`, `<div style="display:grid;grid-template-columns:auto auto auto;gap:10px;align-items:stretch">
-    <fieldset style="margin:0"><legend>${cfg.title} Assigns</legend>${col(cfg.assigns, "a")}<div style="text-align:center;margin-top:8px"><button data-all="a">Check/Uncheck All</button></div></fieldset>
-    <fieldset style="margin:0"><legend>${cfg.title} Loads</legend>${col(cfg.loads, "l")}${kind === "a" ? `<div style="text-align:center;margin-top:8px"><button data-all="l">Check/Uncheck All</button></div>` : ""}</fieldset>
+    <fieldset style="margin:0"><legend>${cfg.title} Assigns</legend>${col(cfg.assigns, "a")}${kind === "l" ? "" : `<div style="text-align:center;margin-top:8px"><button data-all="a">Check/Uncheck All</button></div>`}</fieldset>
+    <fieldset style="margin:0"><legend>${cfg.title} Loads</legend>${col(cfg.loads, "l")}${kind !== "j" ? `<div style="text-align:center;margin-top:8px"><button data-all="l">Check/Uncheck All</button></div>` : ""}</fieldset>
     <div style="display:flex;flex-direction:column;gap:8px"><fieldset style="margin:0;flex:1"><legend>Selected Load Patterns</legend><button id="pLoad" style="width:100%">Select Load</button><div id="pLN" style="margin:4px 0 40px"></div><button id="pLAll" style="width:100%">Select All</button></fieldset>
       <fieldset style="margin:0"><legend>Groups</legend><label><input type="checkbox" id="pG"> Group Assigns</label><button id="pGs" style="width:100%;margin-top:4px" disabled>Select Groups...</button><div id="pGN" class="kv"></div></fieldset></div></div>
     <div style="text-align:right;margin-top:8px"><button id="pAll">Check/Uncheck All</button></div>`,
@@ -17744,12 +17756,14 @@ async function hmSapPasteOther(kind) {
   q(d, "#pLoad").onclick = () => pickList("Select Load Patterns", pats, picked, v => picked = v);
   q(d, "#pLAll").onclick = () => { picked = [...pats]; count(); };
   q(d, "#pGs").onclick = () => pickList("Select Groups", groups, gpick, v => gpick = v);
+  // Groups of solids and links are not kept by the Engine yet, so the box is grey, as SAP2000 has it for an object in no group.
+  q(d, "#pG").disabled = !!cfg.own;
   count();
   return d;
 }
 async function sapDoPasteOther(kind, c, d, picked, gpick) {
-  const cfg = sapPasteOther[kind], to = kind === "j" ? [...selJ].filter(n => pointIdx.has(n)) : hmSelected("a"), o = c.o;
-  if (!to.length) return hmSay(`Select the ${kind === "j" ? "joints" : "areas"} to paste on first.`, true);
+  const cfg = sapPasteOther[kind], to = kind === "j" ? [...selJ].filter(n => pointIdx.has(n)) : cfg.own ? sapOtherSelected(cfg.own) : hmSelected("a"), o = c.o;
+  if (!to.length) return hmSay(`Select the ${kind === "j" ? "joints" : cfg.own ? cfg.own + "s" : "areas"} to paste on first.`, true);
   const keys = [...d.querySelectorAll("[data-p]:checked")].flatMap(x => { const [g, i] = x.dataset.p.split("."); return (g === "a" ? cfg.assigns : cfg.loads)[+i][1]; });
   const has = k => keys.includes(k), allPats = picked.length === ((await hmDefs()).load_patterns || []).length;
   const types = keys.filter(k => typeof k === "string" && k.startsWith("load:")).map(k => k.slice(5));
@@ -17760,11 +17774,11 @@ async function sapDoPasteOther(kind, c, d, picked, gpick) {
   if (types.length && !allPats) return hmSay("Joint Force, Ground Displ, Uniform and Temperature loads are pasted in every load pattern: Select All under Selected Load Patterns, or untick them.", true);
   let j = {ok: true};
   if (kind === "a" && has("section") && o.section) { j = await hmRun("set_section", {areas: to, section: o.section}, true); if (!j.ok) return hmSay(j.error, true); }
-  const args = {objects: to, tables};
+  const args = {objects: to, tables, ...(cfg.own ? {kind: cfg.own} : {})};
   if (has("restraint")) args.restraint = String(o.restraint || "").split(/[\s,]+/).filter(Boolean);
   if (has("spring")) args.spring = o.spring || "";
   if (has("modifiers")) args.modifiers = o.modifiers || {};
-  if (Object.keys(args).length > 2 || Object.keys(tables).length) { j = await hmRun(kind === "j" ? "assign_joint_data" : "assign_shell_data", args, true); if (!j.ok) return sapDone(j); }
+  if (Object.keys(args).length > 2 || Object.keys(tables).length) { j = await hmRun(kind === "j" ? "assign_joint_data" : cfg.own ? "assign_sap_object_data" : "assign_shell_data", args, true); if (!j.ok) return sapDone(j); }
   if (kind === "j" && has("constraint")) {
     const xd = (await hmRun("extra_definitions", {}, true)).result || {constraints: []}, from = etsLabel(c.from);
     const cs = (xd.constraints || []).filter(x => (x.joints || []).some(n => etsLabel(n) === from)).map(x => x.name);
@@ -17775,7 +17789,7 @@ async function sapDoPasteOther(kind, c, d, picked, gpick) {
   sapDone(j);
 }
 Object.assign(hmSapAssignForms, {jPatterns: () => hmSapAssignJointPatterns(), group: () => hmSapAssignGroups(), clearDisplay: () => hmSapClearAssignDisplay(), copy: () => hmSapCopyAssigns(), paste: () => hmSapPasteAssigns(),
-  pasteJ: () => hmSapPasteOther("j"), pasteA: () => hmSapPasteOther("a"), pasteF: () => hmSapPasteFrame()});
+  pasteJ: () => hmSapPasteOther("j"), pasteA: () => hmSapPasteOther("a"), pasteS: () => hmSapPasteOther("s"), pasteL: () => hmSapPasteOther("l"), pasteF: () => hmSapPasteFrame()});
 
 // ---- ETABS 23.2's own Assign menu and forms (Ahmed 2026-11-27: every form identical to ETABS, every option there and
 // working). The menu is item for item ETABS's (pictures field/reference-forms/etabs/Assign/00 *.jpg and each submenu's

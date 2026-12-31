@@ -33,6 +33,9 @@ public static partial class EtabsOwnTables
 
     static string N(double v) => E2kText.Number(v);
 
+    static readonly (string Key, string Value)[] Defaults = [("Color", "Gray8Dark"), ("BSColor", "Gray8Dark"), ("FromFile", "No"), ("RigidZone", "No"), ("NotSizeType", "Auto"), ("NotAutoFact", "1"),
+        ("MaxInclVertCol", "1"), ("MaxInclHorzBmFlr", "20")];
+
     /// <summary>The model's tables. What has no row of ETABS's own yet is named in <paramref name="left"/>.</summary>
     public static List<ModelTable> Of(StructuralModel m, List<string>? left = null)
     {
@@ -145,6 +148,18 @@ public static partial class EtabsOwnTables
 
         Left(m, t, left);
         var known = fields.Value;
+        // What ETABS asks for and the model does not say: a tower without a colour is refused, and its stories and grids with it
+        // (CK12-ours-log.txt, 2026-12-31); the others it warns of. The values are those of its own export of a new model (CK11-own.accdb).
+        var zoned = m.FrameSections.Where(s => s.Get("AUTORIGIDZONEAREA") == "Yes").Select(s => "F" + s.Name).Concat(m.ShellSections.Where(s => s.Get("AUTORIGIDZONEAREA") == "Yes").Select(s => "S" + s.Name)).ToHashSet(StringComparer.Ordinal);
+        foreach (var (table, rows) in t.Where(x => x.Key.StartsWith("Frame Section Property Definitions", StringComparison.Ordinal) || x.Key.StartsWith("Wall Property Definitions", StringComparison.Ordinal)))
+            if (known.TryGetValue(table, out var its) && its.Any(f => f.Key == "RigidZone"))
+                foreach (var r in rows) if (zoned.Contains(table[..1].Replace('W', 'S') + r.GetValueOrDefault("Name"))) r["RigidZone"] = "Yes";
+        foreach (var (table, rows) in t)
+            if (known.TryGetValue(table, out var its))
+                foreach (var (key, value) in Defaults)
+                    if (its.Any(f => f.Key == key) && (key != "Color" || table is "Tower and Base Story Definitions" or "Story Definitions" or "Grid Definitions - General"))
+                        foreach (var r in rows) if (r.GetValueOrDefault(key) is not { Length: > 0 } && (key != "NotAutoFact" || r["NotSizeType"] == "Auto") && !(key == "FromFile" && table.EndsWith("Auto Select List", StringComparison.Ordinal)))
+                            r[key] = key != "Color" ? value : table == "Grid Definitions - General" ? "Gray6" : table == "Story Definitions" && rows.IndexOf(r) is < 3 and var top ? new[] { "Red", "Magenta", "Yellow" }[top] : value;
         foreach (var gone in t.Keys.Where(k => !known.ContainsKey(k))) left?.Add(gone);
         int Order(string name) => Array.IndexOf(First, name) is var f and >= 0 ? f - 1000 : Array.IndexOf(Last, name) is var l and >= 0 ? 1000 + l : name.EndsWith("Object Connectivity", StringComparison.Ordinal) ? 2000 : name.Contains("Assign", StringComparison.Ordinal) ? 3000 : 0;
         return t.Where(x => known.ContainsKey(x.Key)).OrderBy(x => Order(x.Key)).ThenBy(x => x.Key, StringComparer.Ordinal).Select(x =>
