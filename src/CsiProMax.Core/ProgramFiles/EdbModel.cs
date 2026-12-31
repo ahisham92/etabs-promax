@@ -558,6 +558,8 @@ public static partial class EdbModel
                     if (library.Length > 0 && library != file) words.AddRange(["FILE", Q(library)]);
                     file = library;
                 }
+                // A composite column's sizes are in its form's row (PutSafeShapes).
+                else if (CompositeName(f) is { } composite) words.AddRange(["SHAPE", Q(composite)]);
                 else if (SdLines(f) is not null || SdEmpty(f)) words.AddRange(["SHAPE", Q("SD Section")]);
                 else
                 {
@@ -877,7 +879,7 @@ public static partial class EdbModel
                 {
                     var side = back ? 3 - k : k;
                     // A polygon's side with no bars: no size and the number 0 (SDP of F15, 2026-12-31).
-                    if (!back && bars[side].Items is { Count: > 1 } empty && empty[1].Number == -1 && by[side].Number == 0)
+                    if (!back && bars[side].Items is { Count: > 1 } empty && empty[1].Number == -1 && by[side].Number != 1 && counts[side].Number == 0)
                     {
                         o.Add(["SHAPE", n, "EDGE", (k + 1).ToString(CultureInfo.InvariantCulture), "EDGEBARNUMBER", "0", .. covers is null ? (string[])[] : ["EDGEBARCOVER", N(covers[side].Double)]]);
                         continue;

@@ -199,10 +199,9 @@ static class EtabsProof1231Tests
                 var to = Path.Combine(Path.GetTempPath(), "cpm-step-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
                 try
                 {
-                    // A drawn section with nothing drawn in it (SDL and SDLC of F15) is nothing to save. A filled pipe and an encased rectangle
-                    // (U07) read right but are made by a stand-in of the same properties (FrameStandIns), so they stand in no file of ours.
-                    var (target, had) = (EdbSave.Open(file), EdbSave.Open(before).FrameSections.Select(f => f.Name).ToHashSet());
-                    var blank = target.FrameSections.Where(f => f.Shape is "Shape28" or "Shape29" && !had.Contains(f.Name) || f.Shape == "SD Section" && SectionDesigner.Lines(target, f.Name).Count == 0).Select(f => f.Name).ToHashSet();
+                    // A drawn section with nothing drawn in it (SDL and SDLC of F15) is nothing to save.
+                    var target = EdbSave.Open(file);
+                    var blank = target.FrameSections.Where(f => f.Shape == "SD Section" && SectionDesigner.Lines(target, f.Name).Count == 0).Select(f => f.Name).ToHashSet();
                     target.FrameSections.RemoveAll(f => blank.Contains(f.Name));
                     var saved = EdbSave.Save(before, target, to);
                     Check(saved.Written && saved.Refused.Count == 0, "refused: " + string.Join("; ", saved.Refused));

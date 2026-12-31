@@ -78,6 +78,8 @@ public static partial class EdbSave
     {
         var made = new List<string>();
         var (sections, texts) = (now.FrameSections.ToList(), now.Passthrough.Select(p => (Block: p, Lines: p.Lines.ToList())).ToList());
+        // Asked before any section goes back to its old one: the steel inside an encased column counts too.
+        var composites = sections.Where(f => was.FrameSections.Find(w => w.Name == f.Name) is { } old && CompositeChanged(was, now, f, old)).ToHashSet();
         foreach (var f in sections)
         {
             if (was.FrameSections.Find(w => w.Name == f.Name) is not { } old) continue;
@@ -85,6 +87,7 @@ public static partial class EdbSave
             if (!kind && SafeOrRectangle(f, old, safe)) continue;
             // What a tee's or L's line does not say: its web at the tip, Ignore Flange and the Mirror ticks.
             kind |= !safe && f.Shape == old.Shape && SafeShape(f.Shape, safe) && SafeShapeLeft(was, now, f).Count > 0;
+            kind |= composites.Contains(f);
             // A drawn section with other shapes in it: drawn anew in the old one's place (2026-12-30).
             kind |= !safe && f.Shape == "SD Section" && old.Shape == f.Shape && SdDrawnShapes(now, f, out _) is not null && !SectionDesigner.Lines(was, f.Name).Select(l => string.Join(" ", l)).SequenceEqual(SectionDesigner.Lines(now, f.Name).Select(l => string.Join(" ", l)));
             if (!kind && SectionLine(f) == SectionLine(old) || !kind && f.Shape == old.Shape && SectionLine(f).Replace(f.Material, old.Material, StringComparison.Ordinal) == SectionLine(old)) continue;
@@ -125,7 +128,7 @@ public static partial class EdbSave
             for (var i = 0; i < edits.Count; i++) edits[i] = Said(edits[i]);
             // A tee or L is ETABS's own record (TEEL's TL2 and TL4, 2026-12-23); what is not seen in one is said by its own step.
             var shape = target.FrameSections.Find(f => f.Name == name)?.Shape;
-            var what = $"frame section {name}: made {shape}{(shape is "Concrete Tee" or "Concrete L" ? "" : NotProvenMark)}";
+            var what = $"frame section {name}: made {shape}{(shape is "Concrete Tee" or "Concrete L" || shape is not null && EdbEdits.OwnShape(shape) > 0 ? "" : NotProvenMark)}";
             plan.Insert(last + 1, (what, e => e.PutSectionInPlace(name)));
             edits.Add(what);
         }
