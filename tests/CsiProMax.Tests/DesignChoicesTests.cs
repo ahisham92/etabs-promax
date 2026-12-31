@@ -117,6 +117,22 @@ static class DesignChoicesTests
             }
         });
 
+        yield return ("design choices: a SAP2000 model is offered the codes of SAP2000 26.3's own lists, no more and no fewer; the model's own stays", () =>
+        {
+            // The number of codes in each list of its preference forms (pictures of 2026-12-31).
+            foreach (var (kind, count, code) in new[] { ("steel", 29, "Chinese 2018"), ("concrete", 24, "AASHTO Concrete 07"), ("aluminum", 3, "AA-ASD 2000"), ("cold_formed", 4, ""), ("shell", 2, "") })
+            {
+                var m = new StructuralModel { Target = ProgramOptions.Sap2000 };
+                Check(ProgramForms.CodesFor(m, kind) is var codes && codes.Count == count && !codes.Contains(code), $"{kind}: {codes.Count} codes: {string.Join(", ", codes)}");
+                if (code.Length == 0) continue;
+                var refused = false;
+                try { ProgramForms.NeedsCode(m, kind, code); } catch (ArgumentException) { refused = true; }
+                Check(refused, kind + " takes " + code);
+                ProgramForms.SetCode(m, kind, code);
+                Check(ProgramForms.CodesFor(m, kind).Contains(code), "the model's own code is not in its list");
+            }
+        });
+
         yield return ("design choices: one combination in several lists of a design is one line of the text, as ETABS writes it, and reads back", () =>
         {
             var m = Small();

@@ -345,7 +345,7 @@ shell design are SAP2000's own records, their notes among them: it opened the En
 | A Sumitomo damper's damping fluctuation coefficient other than 1 | SC3d and SC4b (SAP2000's table import drops the coefficient) | One damper with a coefficient of 1.2, saved |
 | A tube's shear areas with a corner radius: up to 3.5% off, and up to half where a corner ends on one of the 100 slices. An angle's plastic modulus about 2 with a fillet: up to 4.3% off. A channel's torsion constant with a fillet and a web thicker than its flanges: up to 1.8% under | 161 tubes, 180 angles and 341 channels made by SAP2000 26.3 (2026-12-31), whose other values are the same; the Engine's Run has SAP2000 work it out itself before the analysis, so results are on SAP2000's own value | The rule SAP2000 has for these |
 | A frame's concrete design overwrites (ACI 318-19), changed or set back to the program | w006 to w008 for the values set; the program's own as a new frame of Model-B has them (N01 to N04) | Each overwrite set, then cleared, saved |
-| SAP2000's design codes: 72 of the 96 in its tables are written. The other 24 are older editions SAP2000 26.3 itself does not take, and are refused by name. Six that SAP2000 opens under another code (Chinese 2010 and AASHTO Concrete 07 concrete; AASHTO LRFD 2007 and 2020, Chinese 2010 and 2018 steel, 2026-12-31) are set again at the Engine's Run, with their preferences and overwrites | SAP2000's own SetCode took 58 of the names in its tables and 14 under another name, all saved (CSA A23.3-19 for CSA-A233-19), which the file then has (2026-12-24). A code change writes the name alone, as ETABS does (PR00 to PR07). The first four open the same way from files that are SAP2000's own there, byte for byte (DOPN) | One file whose code the Engine changed, opened in SAP2000, for each kind; one Run of each of the six |
+| SAP2000's design codes: the form offers the 62 of SAP2000 26.3's own Design Code lists (pictures of 2026-12-31) and refuses the others by name. A model that has one of the six SAP2000 opens under another code (Chinese 2010 and AASHTO Concrete 07 concrete; AASHTO LRFD 2007 and 2020, Chinese 2010 and 2018 steel) keeps it, and the Engine's Run sets it again and looks at it once more after the preferences | SAP2000 26.3 took the three Chinese ones again, kept their preferences and designed by them (COD, 2026-12-31); it goes back to ACI 318-08 when it takes the preferences of AASHTO Concrete 07 | A Run of a model that has an AASHTO code |
 | SAP2000's design preferences: 1,532 of 1,570 have a place in the file. Proven for the 72 codes SAP2000 takes: every one the save's note does not name. Those it names are at the place a sister edition, ETABS 23.2 or the order of the record gives | SAP2000's own saves with every item given a value of its own through its tables (DS00 to DS94 and DSA1 to DSC2, `Seeds/design-places-sap2000.txt`; its `near` lines are the unproven ones): 4,819 values read as SAP2000 says them, none different. AASHTO Concrete 07 and the steel AASHTO LRFD 2007 and 2020 lose what is typed in their tables, so only their starting values are checked | Each `near` line's item changed in SAP2000, saved |
 | A SAP2000 frame's design overwrites: 2,605 of 2,682 have a place in the file. Proven for the same codes: every one the save's note does not name. Those it names are at a sister edition's or ETABS 23.2's place | The same saves: the Engine writes every steel and aluminum record and three codes' cold formed ones the same as SAP2000, byte for byte; the concrete ones but for the torsion cover, which SAP2000 works out from the section, and Eurocode 3's cold formed but for two such numbers. The frame types between the shown ones are ETABS 23.2's for the same code | Each `near` line's item changed in SAP2000, saved |
 
@@ -694,25 +694,27 @@ byte for byte (`EdbFunctionCodesTests`). What they do not show:
 
 | What | Written from | What would prove it |
 | --- | --- | --- |
-| Italian NTC: the words EH, EV and DV of the .e2k and its site OPTION USER; the limit states SLO and SLC, the use classes I, III and IV; the 3274's elastic vertical; SNiP's Tc of soil IA | DH, LAT/LONG and ISLAND, SLD and SLV, class II and the elastic horizontal of U5, and the lists' order | One such function saved by ETABS |
+| Italian NTC: the words EH, EV and DV of the .e2k and its site OPTION USER; the limit states SLO and SLC, the use classes I, III and IV; the 3274's elastic vertical | DH, LAT/LONG and ISLAND, SLD and SLV, class II and the elastic horizontal of U5, and the lists' order | One such function saved by ETABS |
 
-ETABS's saves U1 to U7 (2026-12-31) and its form's TSC-2018 (F09) hold 62 more: sites by latitude and longitude, zip code and island, Norway, Portugal, the
-three parts of Malaysia, KDS's zone User, SNiP's soils IA and IB. The Engine reads each with ETABS's values, writes it the same and words it in the .e2k as ETABS
-does. For a new site by place Ss and S1 (ag, F0 and Tc*) must come with it: ETABS takes them from maps of its own, which the Engine has not. Choices ETABS does not have
-are out of its forms: the Italian 3274's SLD, Mexico CFE-2008's I 0.9 and 0.7, Peru 2014's A1 and A2, Venezuela's 0.65 and 0.85, TSC-2018's ZF.
+ETABS's saves of 2026-12-31 (NPZ11, U1 to U7, 62 functions, and its form's TSC-2018, F09) added a site by latitude and longitude, zip code or island, a site class F with its
+coefficients, Eurocode 8 for every ground of Norway and Portugal, for A, B and D of Malaysia's three territories and for Other, the Italian 3274's elastic levels, the zone User of
+KDS 41 17 00 and SNiP's soils IA and IB. The Engine reads each with ETABS's values, writes it the same and words it in the .e2k as ETABS does. A file with a zip code or an island did
+not open in the Engine before. ETABS looks Ss and S1 (ag, F0 and Tc*) of a place up in data of its own, which the Engine has not: the form asks for them. ETABS's own .e2k export stops
+at a Malaysian function, so the Engine's has its points there. Choices ETABS does not have are out of its forms: the 3274's SLD, Mexico CFE-2008's I 0.9 and 0.7, Peru 2014's A1 and
+A2, Venezuela's 0.65 and 0.85, TSC-2018's ZF. ETABS's own table names the zone of a KDS function one line too far down (I as II, II as User): its file is right.
 
-These stay User Defined points of the same curve, and the save says so: a site class F without its own coefficients; ASCE 7-22's vertical spectrum (ETABS's table makes it
-horizontal); Eurocode 8 for other countries than CEN Default, Norway, Portugal, Singapore, Malaysia and Other, for the grounds of Malaysia no save has (C, E), and a country's
-vertical spectrum.
+These stay User Defined points of the same curve, and the save says so, because no save shows how ETABS keeps them: a site class F without its own coefficients; ASCE 7-22's vertical
+spectrum, which ETABS's own table does not know; Malaysia's grounds C and E; SNiP's soil IA, whose curve no save shows.
 
 ETABS also opened the 48 functions the Engine wrote at places no save had shown (EF2.EDB, 2026-12-24): it read every choice as it was written.
 ETABS opened 395 functions the Engine wrote (EF1.EDB, 2026-12-23) with the values given and the Engine's curve, but for these, which stay
 User Defined points now because ETABS's own curve is another: Peru E.030's irregular structure (ETABS takes a quarter off R again at each
 opening: 7 became 5.25, and its save held 3.94), NBCC 2015 (its save puts Sa(5.0) where F(5.0) is, so 5 s is wrong when the file is opened
-again), SNiP's vertical spectrum (it does not follow ag), a country's own Eurocode 8 values (it has its own) and SP 14 at seismicity 9 with soil
+again), SNiP's vertical spectrum (it does not follow ag) and SP 14 at seismicity 9 with soil
 III or IV (it gives nought, and the form gives no spectrum). The first two are ETABS's own saves of functions made by its own tables too.
 
-ETABS leaves 18 of these tables out of its own .e2k (NBCC, the Italian codes, KBC, KDS, Mexico, NEHRP 97, NZS 1170). One of those made in the
+ETABS left 18 of these tables out of the .e2k it wrote of FN2 (NBCC, the Italian codes, KBC, KDS, Mexico, NEHRP 97, NZS 1170); NPZ11's have its words for the Italian 3274, KDS and
+Mexico CFE-2008, which the Engine now writes too. One of those made in the
 Engine goes into an exported .e2k as User Defined points. One read from an .EDB has no points there, and an .e2k does not carry it, as with ETABS's own export.
 
 ## The right-click Information forms (2026-12-26)

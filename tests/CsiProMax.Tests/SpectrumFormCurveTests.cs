@@ -76,8 +76,7 @@ static class SpectrumFormCurveTests
             string[] kept =
             [
                 "ASCE7-10: SiteClass F", "ASCE7-16: SiteClass F", "ASCE7-22: Direction Vertical",
-                .. new[] { "Bulgaria", "Denmark", "Finland", "Greece", "Ireland", "Italy", "Romania", "Singapore", "Slovenia", "Sweden", "United Kingdom" }.Select(c => "Eurocode8-2004: Country " + c),
-                
+                "Eurocode8-2004: Country Other", // S, Tb, Tc and Td are the user's: empty in this test, the last ones shown in the form
                 "NBCC2005: SiteClass F", "NBCC2010: SiteClass F", "NBCC2015: as it opens", .. new[] { "A", "B", "D", "E", "F" }.Select(x => "NBCC2015: SiteClass " + x), "Peru Norma E030: Config Irregular", "SNIP KR 20-02:2018: Direction Vertical",
             ];
             Check(!points.Except(kept).Any(), "kept as points: " + string.Join("; ", points.Except(kept)));

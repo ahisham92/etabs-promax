@@ -156,6 +156,7 @@ public static class EtabsFunctionRecords
         BitConverter.GetBytes(shape.Type).CopyTo(run, 0);
         BitConverter.GetBytes(shape.Code).CopyTo(run, 4);
         if (shape.Type == 1) BitConverter.GetBytes(4).CopyTo(run, 28); // every spectrum of FN1 to FN4 has it, the file's first ones too once the program wrote functions
+        var was = record is null ? [] : shape.Places.Where(p => p.Kind == 't').ToDictionary(p => p.At, p => SapFunctionRecords.TextAt(record, p.At)?.Text ?? "");
         foreach (var p in shape.Places)
         {
             if (p.Column == "GroundType" && Singapore(shape, row)) continue; // WorkedOut writes it
@@ -197,7 +198,17 @@ public static class EtabsFunctionRecords
             else if (p.Kind == 'i') BitConverter.GetBytes((int)n).CopyTo(run, p.At);
         }
         WorkedOut(shape, row, run, unproven);
-        if (record is not null) SapFunctionRecords.SetRun(record, run);
+        if (record is not null)
+        {
+            // The place ETABS found for a zip code stays while the zip code does (NPZ11, 2026-12-31: 34.0624, -118.242 for 90012). A text the function has no more is emptied.
+            foreach (var p in shape.Places.Where(p => p.Kind == 't'))
+            {
+                var said = shape.LeftOut.Any(x => x.Column == p.Column && x.Words.Contains(row.GetValueOrDefault(x.Other, ""))) ? "" : row.GetValueOrDefault(p.Column) ?? "";
+                if (p.Column == "ZipCode" && said.Length > 0 && was[p.At] == said) Array.Copy(SapFunctionRecords.Run(record), p.At - 16, run, p.At - 16, 16);
+                if (said.Length == 0 && SapFunctionRecords.TextAt(record, p.At) is { Text.Length: > 0 } old) EdbEdits.SetText(old, "");
+            }
+            SapFunctionRecords.SetRun(record, run);
+        }
         return unproven;
     }
 
@@ -227,41 +238,40 @@ public static class EtabsFunctionRecords
     /// ETABS's own table took them (FN3).</summary>
     static bool NothingSaid(Shape shape, string column, string value) => column is "R" or "D" or "I" && shape.Code == 46 && Num(value) == 0;
 
-    /// <summary>S, Tb, Tc and Td ETABS has for a country of its own and ground (type 1, F119, F120 and F122 of FN1, G109 and G111 of EF2, U3 and U4 of 2026-12-31), or null for one no save showed.
-    /// Portugal's S falls from 1.35 to 1 as ag goes from 1 to 4 m/s2 (its annex, NA.3.2.2.2; ETABS's curve at 0.4 g has 1.009, G108 of EF1).</summary>
+    /// <summary>S, Tb, Tc and Td ETABS has for a country of its own and ground, as its own tables gave them back whatever was sent (F119, F120 and F122 of FN1, G109 and G111 of
+    /// EF2; every ground of Norway and Portugal, and A, B and D of Malaysia's three territories: NPZ11 of 2026-12-31), or null for one no save showed. A vertical one of Norway or
+    /// Portugal has ground B's. Portugal's S falls from the ground's own to 1 as ag goes from 1 to 4 m/s2 (its annex, NA.3.2.2.2; ETABS's curve at 0.4 g has 1.009, G108 of EF1).</summary>
     static double[]? OfCountry(Dictionary<string, string> row)
     {
-        if (row.GetValueOrDefault("Country") == "Malaysia" && row.GetValueOrDefault("Direction") != "Vertical") return (row.GetValueOrDefault("MSpecType"), row.GetValueOrDefault("GroundType")) switch
+        string W(string c) => row.GetValueOrDefault(c) ?? "";
+        var (country, vertical) = (W("Country"), W("Direction") == "Vertical");
+        if (vertical && country is not ("Norway" or "Portugal")) return null;
+        var ground = vertical ? "B" : country == "Singapore" && W("SGroundType").Length > 0 ? W("SGroundType") : W("GroundType");
+        double Falls(double most) => Num(W("Ag")) is { } ag ? most - (most - 1) / 3 * (Math.Clamp(ag * 9.80665, 1, 4) - 1) : 1;
+        return (country, W("MSpecType"), ground) switch
         {
-            ("Peninsular", "A") => [1, 0.05, 0.2, 2.2],
-            ("Peninsular", "B") => [1.4, 0.05, 0.3, 2.2],
-            ("Peninsular", "D") => [1.35, 0.3, 0.8, 2.2],
-            ("Sabah", "A") => [1, 0.1, 0.4, 2],
-            ("Sabah", "B") => [1.4, 0.15, 0.4, 2],
-            ("Sabah", "D") => [1.35, 0.2, 0.8, 2],
-            ("Sarawak", "A") => [1, 0.05, 0.5, 1.2],
-            ("Sarawak", "B") => [1.2, 0.15, 0.5, 1.2],
-            ("Sarawak", "D") => [1.35, 0.2, 0.5, 1.2],
-            _ => null,
-        };
-        double Portuguese(double most) => Num(row.GetValueOrDefault("Ag")) is { } ag ? most - (most - 1) / 3 * (Math.Clamp(ag * 9.80665, 1, 4) - 1) : 1;
-        if (row.GetValueOrDefault("SpecType") != "1" || row.GetValueOrDefault("Direction") == "Vertical") return null;
-        var ground = row.GetValueOrDefault("SGroundType") is { Length: > 0 } own ? own : row.GetValueOrDefault("GroundType");
-        return (row.GetValueOrDefault("Country"), ground) switch
-        {
-            ("Norway", "A") => [1, 0.1, 0.2, 1.7],
-            ("Norway", "B") => [1.3, 0.1, 0.25, 1.5],
-            ("Norway", "C") => [1.4, 0.1, 0.3, 1.5],
-            ("Norway", "D") => [1.55, 0.15, 0.4, 1.6],
-            ("Norway", "E") => [1.65, 0.1, 0.3, 1.4],
-            ("Portugal", "A") => [1, 0.1, 0.6, 2],
-            ("Portugal", "B") => [Portuguese(1.35), 0.1, 0.6, 2],
-            ("Portugal", "C") => [Portuguese(1.6), 0.1, 0.6, 2],
-            ("Portugal", "D") => [Portuguese(2), 0.1, 0.8, 2],
-            ("Portugal", "E") => [Portuguese(1.8), 0.1, 0.6, 2],
-            ("Singapore", "C") => [1.6, 0.4, 1.1, 10.4],
-            ("Singapore", "D") => [2.5, 0.9, 1.6, 4.6],
-            ("Singapore", "S1") => [3.2, 1.6, 2.4, 2.4],
+            ("Norway", _, "A") => [1, 0.1, 0.2, 1.7],
+            ("Norway", _, "B") => [1.3, 0.1, 0.25, 1.5],
+            ("Norway", _, "C") => [1.4, 0.1, 0.3, 1.5],
+            ("Norway", _, "D") => [1.55, 0.15, 0.4, 1.6],
+            ("Norway", _, "E") => [1.65, 0.1, 0.3, 1.4],
+            ("Portugal", _, "A") => [1, 0.1, 0.6, 2],
+            ("Portugal", _, "B") => [Falls(1.35), 0.1, 0.6, 2],
+            ("Portugal", _, "C") => [Falls(1.6), 0.1, 0.6, 2],
+            ("Portugal", _, "D") => [Falls(2), 0.1, 0.8, 2],
+            ("Portugal", _, "E") => [Falls(1.8), 0.1, 0.6, 2],
+            ("Singapore", _, "C") => [1.6, 0.4, 1.1, 10.4],
+            ("Singapore", _, "D") => [2.5, 0.9, 1.6, 4.6],
+            ("Singapore", _, "S1") => [3.2, 1.6, 2.4, 2.4],
+            ("Malaysia", "Peninsular", "A") => [1, 0.05, 0.2, 2.2],
+            ("Malaysia", "Peninsular", "B") => [1.4, 0.05, 0.3, 2.2],
+            ("Malaysia", "Peninsular", "D") => [1.35, 0.3, 0.8, 2.2],
+            ("Malaysia", "Sabah", "A") => [1, 0.1, 0.4, 2],
+            ("Malaysia", "Sabah", "B") => [1.4, 0.15, 0.4, 2],
+            ("Malaysia", "Sabah", "D") => [1.35, 0.2, 0.8, 2],
+            ("Malaysia", "Sarawak", "A") => [1, 0.05, 0.5, 1.2],
+            ("Malaysia", "Sarawak", "B") => [1.2, 0.15, 0.5, 1.2],
+            ("Malaysia", "Sarawak", "D") => [1.35, 0.2, 0.5, 1.2],
             _ => null,
         };
     }
@@ -274,16 +284,20 @@ public static class EtabsFunctionRecords
         if (shape.Type != 1) return null;
         switch (shape.Code)
         {
-            case 15 when W("Country") is "Other": return null; // its values are the user's
             case 15 when W("Country") is not "CEN Default":
+                if (W("Direction") == "Vertical" && W("Country") is not ("Norway" or "Portugal")) return $"The program has no vertical spectrum for {W("Country")}"; // NPZ11: sent Vertical, Horizontal came back
+                if (W("Country") == "Other") return null; // the user's own
+                if (W("SpecType") == "2") return $"The program has spectrum type 1 only for {W("Country")}";
                 var own = OfCountry(row);
-                return own is not null && new[] { "S", "Tb", "Tc", "Td" }.Zip(own).All(x => Num(W(x.First)) is { } y && Math.Abs(y - x.Second) < 0.0006) ? null
+                if (W("Direction") == "Vertical" && Num(W("AvgOverAg")) is not 0.9) return $"The program has 0.9 as the acceleration ratio of {W("Country")} and does not take another";
+                return own is not null && new[] { "S", "Tb", "Tc", "Td" }.Zip(own).All(x => x.First == "S" && W("Direction") == "Vertical" || Num(W(x.First)) is { } y && Math.Abs(y - x.Second) < 0.0006) ? null
                     : $"The program has values of its own for S, Tb, Tc and Td in {W("Country")} and does not take the ones given";
             case 26 when Num(W("DampParam")) is not > 0: return "The program gives no spectrum for a damping of 0"; // F035 to F043
             case 31 when W("Config") == "Irregular": return "The program takes a quarter off the R of an irregular structure again each time it opens the file"; // G349: 5.25 saved back as 3.9375
             case 40: return "The program puts Sa(5.0) in the place of F(5.0) when it saves, and its curve is wrong from 5 s on when the file is opened again"; // F302 to F308, G327: 0.0012 g for 0.065
             case 41 when W("Seismicity") == "9" && W("SoilCat") is "III" or "IV": return "The program gives no spectrum for soil III or IV at seismicity 9"; // G391, G392: all nought
             case 46 when new[] { "R", "D", "I" }.Any(k => Num(W(k)) is not > 0): return "The program works out no spectrum of TSC-2018 without R, D and I"; // G412, G413
+            case 51 when W("SoilType") == "IA": return "The program's spectrum of soil IA is not known here"; // its table and file have IA (NPZ11 U6), no curve of it was seen
             case 51 when W("Direction") == "Vertical": return "The program's vertical spectrum of this code does not follow ag"; // G365, G368: 0.81 and 0.72 whatever ag is
             default: return null;
         }
@@ -305,6 +319,11 @@ public static class EtabsFunctionRecords
         if (shape.Code == 26 && !Has("DampParam")) yield return ("DampParam", "0.05"); // with 0 ETABS's curve is nought (F035 to F043)
         if (shape.Code is 48 or 54 && !Has("TL")) yield return ("TL", "5"); // the form's; ETABS's own table has no TL and leaves 8 s there
         if (shape.Code is 20 or 47 && !Has("Xi") && (row.GetValueOrDefault("SpecType") ?? "").StartsWith("Elastic", StringComparison.Ordinal)) yield return ("Xi", "5"); // left empty it was 0, and ETABS's curve 1.41 times the code's (G155)
+        if (shape.Code == 15 && row.GetValueOrDefault("Country") == "Other")
+        {
+            if (!Has("S") || !Has("Tb") || !Has("Tc") || !Has("Td")) throw new InvalidDataException("The function of Other has no S, Tb, Tc and Td.");
+            yield break;
+        }
         if (shape.Code is 15 or 42 && row.GetValueOrDefault("Direction") != "Vertical" && !(Has("S") && Has("Tb") && Has("Tc") && Has("Td")))
         {
             if (shape.Code == 15 && row.GetValueOrDefault("Country") != "CEN Default")
@@ -319,6 +338,8 @@ public static class EtabsFunctionRecords
         // The vertical spectrum's own values: EN 1998-1 table 3.4, and TCVN 9386's the same (F376).
         if (shape.Code is 15 or 42 && row.GetValueOrDefault("Direction") == "Vertical" && (shape.Code == 42 || row.GetValueOrDefault("Country") == "CEN Default"))
             foreach (var (c, v) in new[] { ("AvgOverAg", row.GetValueOrDefault("SpecType") == "2" ? "0.45" : "0.9"), ("Tb", "0.05"), ("Tc", "0.15"), ("Td", "1") }) if (!Has(c)) yield return (c, v);
+        if (shape.Code == 15 && row.GetValueOrDefault("Direction") == "Vertical" && row.GetValueOrDefault("Country") is "Norway" or "Portugal" && OfCountry(row) is { } up)
+            foreach (var (c, v) in new[] { ("AvgOverAg", 0.9), ("Tb", up[1]), ("Tc", up[2]), ("Td", up[3]) }) if (!Has(c)) yield return (c, N(v));
         if (shape.Code == 41 && !Has("Kpsi")) yield return ("Kpsi", "0"); // a vertical one (F362)
     }
 
@@ -350,6 +371,9 @@ public static class EtabsFunctionRecords
                 BitConverter.GetBytes(n).CopyTo(run, 484);
                 break;
             }
+            case 15 when W("Direction") == "Vertical" && OfCountry(row) is { } b: // ETABS keeps ground B and its S under a vertical one
+                BitConverter.GetBytes(2).CopyTo(run, 484); Put(run, 488, b[0]);
+                break;
             case 43: Put(run, 234, W("Zone") switch { "II" => 0.10, "III" => 0.16, "IV" => 0.24, _ => 0.36 }); break; // IS 1893-2016 table 3
             case 20 or 47: // Tb, Tc and Td (NTC 3.2.3.2.1 and 3.2.3.2.2)
             {
@@ -369,7 +393,6 @@ public static class EtabsFunctionRecords
                     if (W("AgvOverg").Length == 0) Put(run, 1334, 0.8);
                     if (W("k").Length == 0) Put(run, 1342, 0.45);
                     Put(run, 1350, soil switch { "IA" or "IB" => 0.48, "III" => 0.96, _ => 0.72 });
-                    if (soil == "IA") unproven.Add($"Tc of soil IA of {shape.Table}");
                 }
                 break;
             case 34 or 45 or 48 or 54 or 46 when OwnSite(shape, row):
@@ -455,8 +478,9 @@ public static class EtabsFunctionRecords
         return words;
     }
 
-    /// <summary>The functions as an .e2k takes them: no .e2k of ETABS has shown the words of eleven of its codes (NBCC, KBC 2009, Mexico CFE-93 and others),
-    /// so one of those made in the Engine goes there as User Defined points of its curve. One read from a file has no points and keeps its line.</summary>
+    /// <summary>The functions as an .e2k takes them: ETABS 23.2 leaves 18 of its codes (NBCC, the Italian NTC, KBC, KDS, Mexico and others) out of its own
+    /// .e2k, so one of those made in the Engine goes there as User Defined points of its curve. So does a Eurocode 8 one of Malaysia or Other, at which ETABS's own export stops and leaves out all that
+    /// follows (NPZ11 U4, 2026-12-31). One read from a file has no points and keeps its line.</summary>
     public static List<string> ForText(StructuralModel model, IReadOnlyList<string> lines)
     {
         var said = new List<string>();
@@ -464,7 +488,7 @@ public static class EtabsFunctionRecords
         {
             said.Add(line.Replace("SPECTYPE \"NTC2018\"", "SPECTYPE \"NTC2008\"", StringComparison.Ordinal));
             var t = E2kText.Tokenize(line);
-            if (t.Count < 4 || t[0] != "FUNCTION" || E2kText.Value(t, "SPECTYPE") is not { } type || !type.StartsWith("Code", StringComparison.Ordinal)) continue;
+            if (t.Count < 4 || t[0] != "FUNCTION" || E2kText.Value(t, "SPECTYPE") is not { } type || !type.StartsWith("Code", StringComparison.Ordinal) && E2kText.Value(t, "COUNTRY") is not ("Malaysia" or "Other")) continue;
             var name = E2kText.Unquote(t[1]);
             if (EtabsFunctions.Find(model, name) is not { } table || EtabsFunctions.Points(model, table, name) is not { Count: > 1 } points) continue;
             var start = $"  FUNCTION {t[1]}  ";
