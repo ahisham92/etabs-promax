@@ -7043,7 +7043,6 @@ const viewerMenus = () => {
       ...(window.cpmLive ? [0, ["Run Analysis...", "eng:run", "F5"], ["Run Analysis and Design...", "eng:runDesign"], 0, ["Show Results from a Review Pack (.cpmx)...", "eng:import"], ["Unlock Model (clear its results)", "eng:clear", "", !engine.res]] : [])],
     Tools: [["Tables...", "tables", "Ctrl+T"], ["Model Explorer", "explorer"], ["Side Panel", "side"], ...(window.cpmChat ? [["Chat", "chat"]] : []), 0, ["Results Coverage...", "dlg:coverage", "", !P], ["Summary of Design Results...", "dlg:designSummary", "", !P], ...(appMenu.length ? [0, ...appItems(["CSI ProMax", "Chat", "View"])] : [])],
     Display: (() => {
-      if (P) etnStash("Display", rwCommands());
       const has = re => Object.values(P ? P.tables : {}).some(t => t.rows && t.rows.length && re.test(norm(t.name))), plots = P ? Object.values(P.tables).some(t => t.rows && t.rows.length > 1) : false;
       if (program === "etabs") return etaDisplayMenu(has);
       if (program === "safe" && window.cpmLive) return safeDisplayMenu(has);
@@ -12090,7 +12089,10 @@ const hmU = () => { const u = hmUnits(); return {f: hmForce[(u.force || "kN").to
 
 // ---- menus ----
 function modelerMenus(m) {
-  etnStash.items = {}; etnStash("View", [["Named Views...", "m:etv:named"], ["Line Thickness...", "m:look:lines"], ["Details on Hover...", "m:look:hover"], ["Rendered View (Ray Tracing)...", "m:look:rays"], ["Start Page", "m:look:start"], ["Automatic Backup...", "m:look:backup"]]); // each build hands Engine Commands its items afresh, for the model's program only
+  // The results windows of no program's own menu come with the fresh start: put in before it, they were never shown (2026-12-31).
+  etnStash.items = {Display: P ? rwCommands() : []}; etnStash("View", [["Named Views...", "m:etv:named"], ["Line Thickness...", "m:look:lines"], ["Details on Hover...", "m:look:hover"], ["Rendered View (Ray Tracing)...", "m:look:rays"], ["Start Page", "m:look:start"], ["Automatic Backup...", "m:look:backup"],
+    // SAFE's Options menu has no item for the toolbars and the keys; ETABS's and SAP2000's have.
+    ...(program === "safe" ? [["Customize Toolbars and Keyboard...", "eto:customize"], ["Reset Default Toolbars", "eto:resetToolbars"]] : [])]); // each build hands Engine Commands its items afresh, for the model's program only
   etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"], ["Material Usage...", "m:cleanup:usage"], ["Checklist for " + progLabel(program) + "...", "m:cleanup:checklist"], ...(program === "safe" ? [] : [["Response Spectra of a Time History...", "m:histSpectra"]]), ["Site Design Criteria...", "m:site:criteria"], ["Architectural Plan Placement...", "m:arch:place", "", !archHere().length],
     // ETABS has both in its own menus (File > Import, Options); SAP2000 and SAFE have no such item pictured (Ahmed 2026-12-31: for all three).
     ...(program === "etabs" ? [] : [["Architectural Plan Background (.dxf/.dwg)...", "m:arch:import"], ["Architectural Plan Options...", "m:arch:options", "", !archHere().length], ["Convert Beams to Slab Areas", "m:ete:beamsToSlab", "", !hmSelected("f").length]])]);
@@ -16141,7 +16143,7 @@ async function tvForm(name) {
 // Detailing: the schedules; Options: the Engine's view options; Tools: the Engine's tools). This small plain list opens
 // them; nothing of it is in the menu bar. Ctrl+Shift+E stays ETABS's File > Close. ----
 // Kept on the function itself, so a menu built before this line of the page has run still has somewhere to put them.
-function etnStash(menu, items) { (etnStash.items = etnStash.items || {})[menu] = items || []; return []; }
+function etnStash(menu, items) { const all = etnStash.items = etnStash.items || {}; all[menu] = menu === "Display" ? (all.Display || []).concat(items || []) : items || []; return []; } // Display has more than one giver
 // SAP2000's menus hand theirs over too (Draw, 2026-12-17): SAP2000 has no Engine Extras menu either.
 // SAFE has the list too, for the commands no CSI program has (the group Model, Ahmed 2026-12-30).
 const ecOn = () => etnOn() || program === "sap2000" || program === "safe";
@@ -22697,8 +22699,15 @@ const etaPasteItems = {
     ["Loads", [["Force", ["load:joint_force", "Joint Loads Assignments - Force"]], ["Ground Displacement", ["load:joint_displacement"]], ["Temperature", ["load:joint_temperature"]]]]]},
   l: {label: "Links", groups: [["Assigns", [["Properties", ["section"]], ["Local Axes", ["angle"]]]]]},
 };
+// SAFE has no pier, hinge, diaphragm and so on (safeAssignOff): ticked with the rest, they refused the paste halfway (2026-12-31).
+const safePasteOff = {f: ["Tension and Compression Limits", "Hinges", "Pier Labels", "Spandrel Labels", "Moment Frame Beam Types", "Column Splice Overwrites", "Material Overwrites", "Open Structure Wind", "Design Overwrites"],
+  a: ["Diaphragms", "Pier Labels", "Spandrel Labels", "Material Overwrites", "Wind Pressure Coefficients"], j: ["Diaphragms", "Panel Zones", "Temperature"], l: []};
+function etaPasteSpec(kind) {
+  const spec = etaPasteItems[kind], off = program === "safe" ? safePasteOff[kind] : []; if (!off.length) return spec;
+  return {...spec, groups: spec.groups.filter(([g]) => !off.includes(g)).map(([g, items]) => [g, items.filter(([l]) => !off.includes(l))])};
+}
 function etaPaste(kind) {
-  const c = etaCopied(kind) ? hm.copiedAssigns.etabs[kind] : null, spec = etaPasteItems[kind];
+  const c = etaCopied(kind) ? hm.copiedAssigns.etabs[kind] : null, spec = etaPasteSpec(kind);
   if (!c) return hmSay("Copy the assignments of an object of this kind first (Assign > Copy Assigns).", true);
   const all = spec.groups.flatMap(g => g[1]).length;
   const tree = spec.groups.map(([g, items], gi) => `<div style="margin-left:18px"><label><input type="checkbox" data-g="${gi}" checked> <span data-gc="${gi}">${esc(g)}&nbsp; (${items.length} of ${items.length} items selected)</span></label>

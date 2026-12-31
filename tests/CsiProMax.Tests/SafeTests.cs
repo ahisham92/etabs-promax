@@ -235,6 +235,16 @@ static class SafeTests
             Check(html.Contains("if (lack) { shellLacks.push(lack); continue; }") && html.Contains("hmSay(shellLacks[0], true)") && html.Contains("if (l) soilLacks.push(l);") && html.Contains("if (lack) hmSay(lack, true)"), "a shell or soil table without its columns leaves a grey button and no word");
         });
 
+        // Found on the walk through the list for 0.5.0 (2026-12-31): each worked when called, and no menu led to it.
+        yield return ("menus: the results windows and SAFE's Customize stand in Engine Commands, and SAFE's Paste Assigns offers only what SAFE has", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(html.Contains("etnStash.items = {Display: P ? rwCommands() : []};") && !html.Contains("if (P) etnStash(\"Display\", rwCommands());"), "the results windows are put in before the menus start afresh, so they are lost");
+            Check(html.Contains("menu === \"Display\" ? (all.Display || []).concat(items || [])"), "a second giver of Display items takes the first one's out");
+            Check(html.Contains("...(program === \"safe\" ? [[\"Customize Toolbars and Keyboard...\", \"eto:customize\"]"), "SAFE has no way to Customize");
+            Check(html.Contains("spec = etaPasteSpec(kind);") && html.Contains("const safePasteOff = {f: [\"Tension and Compression Limits\", \"Hinges\""), "SAFE's Paste Frame Assigns offers hinges, which refuse the paste");
+        });
+
         yield return ("SAFE: soil pressure, deflection and strip forces", () =>
         {
             var e = Safe();
