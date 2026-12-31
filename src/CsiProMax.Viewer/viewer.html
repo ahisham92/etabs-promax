@@ -14837,7 +14837,7 @@ function eteEditMenu() {
     ["Merge Joints...", "m:ete:merge"], ["Align Joints/Frames/Edges...", "m:ete:align", "Shift+Ctrl+M"], ["Move Joints/Frames/Shells...", "m:ete:move", "Ctrl+M"], 0,
     ["Edit Frames", [["Divide Frames...", "m:ete:divide"], ["Join Frames", "m:ete:join", "", !fr.length], ["Convert Beams to Slab Areas", "m:ete:beamsToSlab", "", true], 0, ["Reverse Frame Connectivity", "m:ete:reverse", "", !fr.length], 0, ["Modify/Show Frame Type...", "m:ete:frameType", "", !fr.length]]], 0,
     ["Edit Shells", [["Divide Shells...", "m:ete:divShells"], ["Merge Shells", "m:ete:mergeShells", "", !ar.length], ["Expand/Shrink Shells...", "m:ete:expand"], 0, ["Split Shell Edges", "m:ete:splitEdges", "", !ar.length], ["Remove Joints from Shells", "m:ete:removeJoints", "", !(ar.length && selJ.size)], 0, ["Chamfer Slab Corners...", "m:ete:chamfer"], 0,
-      ["Explode User Mesh to Shells", "m:ete:explode", "", !ar.length], ["Merge Shells to Create User Mesh", "m:ete:userMesh", "", !ar.length], ["Remove User Mesh From Shell Object", "m:ete:removeMesh", "", !ar.length], ["Convert Current Mesh to User Mesh", "m:ete:convertMesh", "", true], 0,
+      ["Explode User Mesh to Shells", "m:ete:explode", "", !ar.length], ["Merge Shells to Create User Mesh", "m:ete:userMesh", "", !ar.length], ["Remove User Mesh From Shell Object", "m:ete:removeMesh", "", !ar.length], ["Convert Current Mesh to User Mesh", "m:ete:convertMesh", "", !ar.length || !meshOf.size], 0,
       ["Reverse Wall Local 3 Axis", "m:ete:reverseWall", "", !walls.length], ["Divide Walls for Openings", "m:ete:wallOpenings", "", !walls.length], 0, ["Modify/Show Slab Edge Type...", "m:ete:edgeType", "", !ar.length], ["Modify/Show Wall Curve Type...", "m:ete:wallCurve", "", !walls.length]]], 0,
     // ETABS 23.2 Ultimate (edit-links-reverse.jpg, Ahmed's PC 2026-12-14): Edit Links holds Reverse Link Connectivity
     // only (Divide Links left it: edit_links refuses a divide on an ETABS model, Ehab 2026-12-07), then the Add/Edit
@@ -15339,6 +15339,7 @@ async function eteShellEdit(a) {
   // Merge Shells to Create User Mesh, Explode User Mesh to Shells, Remove User Mesh From Shell Object: the floor's
   // user mesh as ETABS keeps it (SHELLUSERMESH in the .e2k), through the user_mesh tool.
   if (a === "userMesh") return edxUserMesh("merge");
+  if (a === "convertMesh") return edxConvertMesh();
   if (a === "explode" || a === "removeMesh") return edxUserMesh(a === "explode" ? "explode" : "remove");
   if (a === "reverseWall") { const walls = [...sel].map(objOf).filter(o => o && o.kind === "wall").map(o => o.name); if (!walls.length) return hmSay("Select the walls first.", true); const j = await hmRun("reverse_objects", {kind: "area", objects: walls}); if (j.ok) hmSay(`Local 3 axis reversed on ${walls.length} wall${walls.length === 1 ? "" : "s"}. Edit > Undo steps back.`); return; }
   // Draw Wall Openings and Divide Walls for Openings (2026-12-04; before, the first opened the floor openings list and
@@ -46845,6 +46846,13 @@ function edxDivideLinks() {
     [["OK", d => { const n = parseInt(q(d, "#dlN").value); if (!(n >= 2 && n <= 100)) { formError(d, "Divide into 2 links or more."); return false; } edxLinks("divide", n); }], ["Cancel"]], {width: 300});
 }
 // ---- Edit > Edit Shells: the user mesh of the selected floors ----
+// Convert Current Mesh to User Mesh: the last run's own elements of each selected floor (Ahmed 2026-12-31).
+async function edxConvertMesh() {
+  const at = n => pointXyz.get(n) || meshPts.get(n), fl = eteFloors().filter(o => meshOf.has(o.name));
+  if (!fl.length) return hmSay(meshOf.size ? "The selected floors have no analysis mesh in the last run." : "There is no analysis mesh: run the analysis first.", true);
+  const j = await hmRun("user_mesh", {action: "convert", objects: fl.map(o => o.name), meshes: fl.map(o => meshOf.get(o.name).map(e => [...new Set(e)].map(n => at(n).slice(0, 3))))});
+  if (j.ok) hmSay(`The analysis mesh of ${fl.length} floor${fl.length === 1 ? "" : "s"} (${(j.result || {}).elements} elements) is ${fl.length === 1 ? "its" : "their"} user mesh now. Edit > Undo steps back.`);
+}
 async function edxUserMesh(action) {
   const fl = eteFloors().map(o => o.name);
   if (!fl.length || (action === "merge" && fl.length < 2)) return hmSay(action === "merge" ? "Select two floors or more on one story that share edges." : "Select the floors first.", true);

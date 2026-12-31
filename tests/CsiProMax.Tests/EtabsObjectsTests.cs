@@ -274,7 +274,14 @@ $ AREA CURVE DATA
             var link = new OfflineEtabs(Templates.ConcreteFrame("Mesh", [6, 6], [6], 1, 3));
             var m = link.Model;
             var slab = m.ShellSections.First(s => m.AreaAssigns.Any(a => a.Section == s.Name && m.Area(a.Label)!.Kind == AreaKind.Floor)).Name;
-            var before = m.Areas.Count;
+            // Convert Current Mesh to User Mesh: a floor of 6 by 5 in four elements, then the same mesh after the floor is another.
+            var r0 = Run(link, "user_mesh", new { action = "import", section = slab, faces = new[] { new[] { new[] { 40.0, 0, 0 }, new[] { 46.0, 0, 0 }, new[] { 46.0, 5, 0 }, new[] { 40.0, 5, 0 } } } })["floor"]!.ToString();
+            double[][][] Mesh(double x) => (from i in new[] { 0, 1 } from k in new[] { 0, 1 } let a = x + 3 * i let b = 2.5 * k select new[] { new[] { a, b, 0 }, new[] { a + 3, b, 0 }, new[] { a + 3, b + 2.5, 0 }, new[] { a, b + 2.5, 0 } }).ToArray();
+            Check((int)Run(link, "user_mesh", new { action = "convert", objects = new[] { r0 }, meshes = new[] { Mesh(40) } })["elements"]! == 4, "four elements");
+            var own = UserMeshes.Of(link.Model, r0.Split('@')[0], r0.Split('@')[1])!;
+            Check(own.Points.Count == 9 && own.Quads.Count == 4, $"nine joints and four quads ({own.Points.Count}, {own.Quads.Count})");
+            try { Run(link, "user_mesh", new { action = "convert", objects = new[] { r0 }, meshes = new[] { Mesh(41) } }); Check(false, "a mesh of another shape was taken"); } catch (Exception e) when (e.Message.Contains("older shape")) { }
+            m.UserMeshes!.Clear(); var before = m.Areas.Count;
             var r = Run(link, "user_mesh", new { action = "import", section = slab, faces = new[] { new[] { new[] { 20.0, 0, 0 }, new[] { 26.0, 0, 0 }, new[] { 26.0, 5, 0 }, new[] { 20.0, 5, 0 } } } });
             var name = r["floor"]!.GetValue<string>().Split('@');
             var assign = m.AreaAssigns.Single(a => a.Label == name[0] && a.Story == name[1]);
