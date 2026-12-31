@@ -3755,7 +3755,7 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    const int TimeHistoryType = 2, FPairs = 77;
+    const int TimeHistoryType = 2, FPairs = 161;
 
     const int SpectrumType = 1, FSpectrumCode = 4, UserSpectrum = 1;
 

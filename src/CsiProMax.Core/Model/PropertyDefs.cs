@@ -272,7 +272,8 @@ public static class PropertyDefs
         if (was is not null && was != name && m.FrameSections.Exists(x => x.Name == name)) throw new ArgumentException($"A frame section is already named '{name}'.");
         foreach (var k in dims.Keys) if (!def.Dims.Contains(k)) throw new ArgumentException($"{def.Name} has no dimension '{k}'. It takes {string.Join(", ", def.Dims)} ({def.About}).");
         var needed = def.Dims.Where(k => k is not ("BBOTTOM" or "TFBOTTOM")).ToList();
-        foreach (var k in needed) if (!dims.TryGetValue(k, out var v) || !(v > 0)) throw new ArgumentException($"{def.Name} needs {k} above 0 ({def.About}).");
+        // Two angles or channels may stand back to back with nothing between them, as 2L3X3X1/2 of ETABS's own library does.
+        foreach (var k in needed) if (!dims.TryGetValue(k, out var v) || !(v > 0 || v == 0 && k == "DIS")) throw new ArgumentException($"{def.Name} needs {k} above 0 ({def.About}).");
         double D(string k) => dims.TryGetValue(k, out var v) ? v : 0;
         if (needed.Contains("TF") && 2 * D("TF") >= D("D") && def.Name is not ("Steel Angle" or "Steel Double Angle" or "Steel Tee" or "Concrete Tee" or "Concrete L"))
             throw new ArgumentException("The flanges are thicker than the depth.");

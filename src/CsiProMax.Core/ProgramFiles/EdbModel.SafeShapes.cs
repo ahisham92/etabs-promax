@@ -115,7 +115,7 @@ public static partial class EdbModel
         /// <summary>ETABS's other shapes, by the numbers its own have in NPZ9 (2026-12-31); null for another. Until then they read as "Shape23" with a depth and a width, which ETABS's import does not know. // ETABS itself</summary>
         string? MadeName(Value f) => SafeFile ? null : f.Field("Shape")!.Number switch
         {
-            EdbEdits.JoistShape => "Standard Joist Section", EdbEdits.CoverPlatedShape => "BU I Cover Plate", EdbEdits.CastellatedShape => "Steel Castellated", EdbEdits.CellularShape => "Steel Cellular",
+            EdbEdits.JoistShape => "Standard Joist Section", EdbEdits.CoverPlatedShape => "BU I Cover Plate", EdbEdits.CastellatedShape => "Steel Castellated", EdbEdits.CellularShape => "Steel Cellular", EdbEdits.CustomJoistShape => "Custom Steel Joist",
             EdbEdits.ColdFormedCShape => "Cold Formed C", EdbEdits.ColdFormedZShape => "Cold Formed Z", EdbEdits.ColdFormedHatShape => "Cold Formed Hat",
             EdbEdits.PrecastIShape when f.Field("JoistSpans")?.Items is { Count: 10 } => "Precast I", EdbEdits.RestrainedBraceShape => "Buckling Restrained Brace", _ => null,
         };
@@ -154,6 +154,10 @@ public static partial class EdbModel
                 case EdbEdits.CastellatedShape or EdbEdits.CellularShape:
                     (row["TopRootISection"], row["BottomRootISection"], row["HoleSpacing"]) = (Of(f.Field("Roots")!.Items![0]), Of(f.Field("Roots")!.Items![1]), N(D(f, 25)));
                     if (f.Field("Shape")!.Number == EdbEdits.CellularShape) row["HoleDiameter"] = N(D(f, 24)); else (row["HoleWidth"], row["HoleHeight"]) = (N(D(f, 26)), N(D(f, 24)));
+                    break;
+                case EdbEdits.CustomJoistShape:
+                    (row["TopChord"], row["BottomChord"], row["WebMembers"], row["Depth"]) = (Of(f.Field("Roots")!.Items![0]), Of(f.Field("Roots")!.Items![1]), Of(f.Items![85]), N(D(f, 12)));
+                    if (f.Field("JoistSpans")?.Items is [{ } panel, { } truss, ..]) (row["PanelWidth"], row["TrussType"]) = (N(panel.Double), truss.Double == 2 ? "Pratt" : "Warren");
                     break;
                 case EdbEdits.JoistShape:
                     (row["DesignType"], row["Depth"], row["AnalysisI33"]) = ("Standard", N(D(f, 12)), N(D(f, 36)));

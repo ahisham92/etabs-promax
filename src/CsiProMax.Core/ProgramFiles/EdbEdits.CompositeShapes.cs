@@ -126,7 +126,7 @@ public sealed partial class EdbEdits
     {
         "Concrete Box" => ConcreteBoxShape, "Concrete Pipe" => ConcretePipeShape, "Concrete Cross" => ConcreteCrossShape, "Steel Plate" => SteelPlateShape,
         "Steel Castellated" => CastellatedShape, "Steel Cellular" => CellularShape, "Precast I" => PrecastIShape,
-        "Cold Formed C" => ColdFormedCShape, "Cold Formed Z" => ColdFormedZShape, "Cold Formed Hat" => ColdFormedHatShape, "BU I Cover Plate" => CoverPlatedShape, _ => CompositeShape(shape),
+        "Cold Formed C" => ColdFormedCShape, "Cold Formed Z" => ColdFormedZShape, "Cold Formed Hat" => ColdFormedHatShape, "BU I Cover Plate" => CoverPlatedShape, "Custom Steel Joist" => CustomJoistShape, _ => CompositeShape(shape),
     };
 
     /// <summary>
@@ -292,6 +292,128 @@ public sealed partial class EdbEdits
             item.Field("Material")!.Number = MaterialOf(plate.Material).Number;
             return item;
         }
+    }
+
+    const int FsJoistWeb = 85, TeeShape = 3, DoubleAngleShape = 5, DoubleChannelShape = 11, RodShape = 51;
+
+    // The outlines as they are worked out: each clockwise, without the corners that stand on a straight side, as each angle has one.
+    static (double X, double Y)[][] Clockwise((double X, double Y)[][] pieces)
+    {
+        static bool Turns((double X, double Y) u, (double X, double Y) x, (double X, double Y) w) =>
+            Math.Abs((x.X - u.X) * (w.Y - x.Y) - (x.Y - u.Y) * (w.X - x.X)) > 1e-9 * Math.Pow(Math.Abs(w.X - u.X) + Math.Abs(w.Y - u.Y), 2);
+        return [.. pieces.Select(p => p.Where((x, k) => Turns(p[(k + p.Length - 1) % p.Length], x, p[(k + 1) % p.Length])).ToArray())
+            .Select(p => p.Select((x, k) => (p[(k + 1) % p.Length].X - x.X) * (p[(k + 1) % p.Length].Y + x.Y)).Sum() > 0 ? p : [p[0], .. Enumerable.Reverse(p[1..])])];
+    }
+
+    /// <summary>
+    /// Adds a steel tee, double angle, double channel or rod of the engineer's own sizes as ETABS 23.2 made its own (S-TEE, S-2ANG, S-2CH and S-ROD of SHAPES, 2026-12-31).
+    /// <paramref name="b"/> is the width over all, <paramref name="gap"/> what stands between two angles or channels.
+    /// </summary>
+    public void AddSteelShape(string name, string shape, string material, double d, double b, double tf, double tw, double gap, double lengthM)
+    {
+        var number = shape switch { "Steel Tee" => TeeShape, "Steel Double Angle" => DoubleAngleShape, "Steel Double Channel" => DoubleChannelShape, "Steel Rod" => RodShape, _ => throw Refused($"a new {shape} section") };
+        var (rod, channels) = (number == RodShape, number == DoubleChannelShape);
+        if (rod) b = d;
+        var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
+        if (sections.Any(x => x.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        double leg = number == TeeShape ? b : (b - gap) / 2, c = b / 2;
+        if (!(d > 0) || !rod && !(b > 0 && tf > 0 && tw > 0 && gap >= 0 && (channels ? 2 * tf : tf) < d && tw < leg)) throw Refused($"{shape} {name}, whose sizes do not make a section");
+        // The right one of two, and the other its mirror image; ETABS begins an angle at the foot of its back and a channel at the top of it.
+        double x0 = c + gap / 2;
+        (double X, double Y)[] half = number switch
+        {
+            RodShape => [],
+            TeeShape => [(0, d), (b, d), (b, d - tf), (c + tw / 2, d - tf), (c + tw / 2, 0), (c - tw / 2, 0), (c - tw / 2, d - tf), (0, d - tf)],
+            DoubleAngleShape => [(x0, 0), (x0 + tw, 0), (x0 + tw, d - tf), (b, d - tf), (b, d), (x0, d), (x0, d - tf)],
+            _ => [(x0, d), (b, d), (b, d - tf), (x0 + tw, d - tf), (x0 + tw, tf), (b, tf), (b, 0), (x0, 0)],
+        };
+        (double X, double Y)[][] pieces = rod ? [[.. Enumerable.Range(0, 24).Select(k => (c - c * Math.Cos(k * Math.PI / 12), c + c * Math.Sin(k * Math.PI / 12)))]] : number == TeeShape ? [half] : [half, [.. half.Select(p => (b - p.X, p.Y))]];
+        var outlines = Clockwise(pieces);
+        var v = SdShapes.Work([.. outlines.Select((p, k) => SdShapes.Outlined(k.ToString(System.Globalization.CultureInfo.InvariantCulture), p))], _ => 1);
+        double area = v.Area, i33 = v.I33, i22 = v.I22, z33 = v.Z33, z22 = v.Z22, as2, as3, j, plastic = d / 2, shear = 0, warping = 0;
+        if (rod)
+        {
+            (area, i33, z33) = (Math.PI / 4 * d * d, Math.PI / 64 * Math.Pow(d, 4), d * d * d / 6);
+            (i22, z22, as2, as3, j) = (i33, z33, 0.9 * area, 0.9 * area, 0.974742 * 2 * i33); // ETABS works a round bar's torsion out on its 24 sides
+        }
+        else
+        {
+            (as2, as3, j) = (Math.Min(v.Area, OutlineShearArea(outlines, false, v.I33)), OutlineShearArea(outlines, true, v.I22), SdTorsion.Of([.. outlines.Select(p => (p, 1.0))]));
+            if (!channels) plastic = PlasticAxis(y => outlines.Sum(p => AreaBelow(p, y)), v.Area, d, v.Y);
+            static double Cube(double x) => x * x * x;
+            if (number == TeeShape)
+            {
+                double flange = tf * Cube(b) / 12, stem = (d - tf) * Cube(tw) / 12;
+                shear = d / 2 - tf / 2 - d / 2 * stem / (flange + stem);
+                warping = Cube(b * tf) / 144 + Cube((d - tf / 2) * tw) / 36;
+            }
+            else if (number == DoubleAngleShape)
+            {
+                shear = d / 2 - tf / 2 - d / 2 * (d * Cube(tw) / 12) / i22;
+                warping = Cube(tw) * (Cube(leg - tw / 2) + Cube(d - tf / 2)) / 18;
+            }
+            else
+            {
+                // Each channel's own, moved by how far its shear centre stands from the middle as ETABS counts it: less the web's place, not over it.
+                double w = leg - tw / 2, h = d - tf, all = 6 * w * tf + h * tw, off = 3 * w * w * tf / all - (gap + tw) / 2;
+                warping = 2 * (tf * Cube(w) * h * h / 12 * (3 * w * tf + 2 * h * tw) / all + off * off * i33 / 2);
+            }
+        }
+        var place = MaterialOf(material).Number;
+        var section = Blank(name, number, place, lengthM);
+        var s = section.Items!;
+        SetDoubles(s, (FsT3, d), (FsT2, b), (14, rod ? 0.15 / lengthM : tf), (15, rod ? 0.2 / lengthM : tw), (16, rod || channels ? 0.2 / lengthM : tw), (FsWidth, 0), (18, rod || channels ? 0.15 / lengthM : tf), (19, number is TeeShape or RodShape ? 0.02 / lengthM : gap),
+            (28, rod ? 0 : v.Y - d / 2), (30, plastic - d / 2), (32, shear), (33, area), (34, v.Area), (35, j), (36, i33), (37, i22), (39, as2), (40, as3), (41, i33 / (rod ? c : d - v.Y)), (42, i33 / (rod ? c : v.Y)), (43, i22 / c), (44, i22 / c), (45, z33), (46, z22),
+            (47, Math.Sqrt(i33 / area)), (48, Math.Sqrt(i22 / area)), (50, Math.Max(v.I33, v.I22)), (51, Math.Min(v.I33, v.I22)), (52, v.I33 >= v.I22 ? 90 : 0), (68, warping));
+        DrawPieces(section, CompositeTemplate(Model)!.Field("Polygons")!.Items![0], pieces, place);
+        if (rod) section.Field("Polygons")!.Items![0].Items![9].Number = 1;
+        sections.Add(section);
+        Changed();
+    }
+
+    /// <summary>
+    /// Adds a custom steel joist as ETABS 23.2 made its own in F22 (CJ1 and CJ2, 2026-12-31): two chords of a double angle or a double channel at its depth over all and a rod between them, each by its place. The values are
+    /// those of all of them drawn together, but for the area and the weight, which are the mean of the two chords' own. ETABS's form gives it no material; it is the top chord's.
+    /// </summary>
+    public void AddCustomJoist(string name, string top, string bottom, string web, double depth, double panel, bool pratt, double lengthM)
+    {
+        var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
+        if (sections.Any(x => x.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        (int Place, List<Value> Items, (double X, double Y)[][] Drawn) Part(string of, int pieces, params int[] shapes)
+        {
+            var at = sections.FindIndex(x => x.Field("Name")?.Text == of);
+            if (at < 0) throw new InvalidDataException($"The model has no frame section {of}.");
+            (double X, double Y)[][] drawn = [.. (sections[at].Field("Polygons")?.Items ?? []).Select(p => (p.Field("Points")?.Items ?? []).Select(c => (c.Field("X")!.Double, c.Field("Y")!.Double)).ToArray())];
+            if (!shapes.Contains((int)sections[at].Field("Shape")!.Number) || drawn.Length != pieces) throw Refused($"custom steel joist {name} of {of}, which is not a {(pieces == 1 ? "steel rod" : "double angle or double channel")}");
+            return (at + 1, sections[at].Items!, drawn);
+        }
+        var (t, l, r) = (Part(top, 2, DoubleAngleShape, DoubleChannelShape), Part(bottom, 2, DoubleAngleShape, DoubleChannelShape), Part(web, 1, RodShape));
+        double high = t.Items[FsT3].Double, low = l.Items[FsT3].Double, wide = Math.Max(t.Items[FsT2].Double, l.Items[FsT2].Double), c = wide / 2, rod = r.Items[FsT3].Double;
+        if (!(depth > high + low) || !(panel > 0)) throw Refused($"custom steel joist {name}, whose depth is not over its two chords' or which has no panel length");
+        (double X, double Y)[][] pieces =
+        [
+            .. Enumerable.Reverse(t.Drawn).Select(p => p.Select(x => (x.X - t.Items[FsT2].Double / 2 + c, x.Y + depth - high)).ToArray()),
+            .. Enumerable.Reverse(l.Drawn).Select(p => p.Select(x => (x.X - l.Items[FsT2].Double / 2 + c, low - x.Y)).ToArray()),
+            [.. r.Drawn[0].Select(x => (x.X - rod / 2 + c, x.Y - rod / 2 + depth / 2))],
+        ];
+        var outlines = Clockwise(pieces);
+        var v = SdShapes.Work([.. outlines.Select((p, k) => SdShapes.Outlined(k.ToString(System.Globalization.CultureInfo.InvariantCulture), p))], _ => 1);
+        var plastic = PlasticAxis(y => outlines.Sum(p => AreaBelow(p, y)), v.Area, depth, v.Y);
+        var place = t.Items[FsMaterial].Number;
+        var section = Blank(name, CustomJoistShape, place, lengthM);
+        var s = section.Items!;
+        SetDoubles(s, (FsT3, depth), (FsT2, t.Items[FsT2].Double), (14, t.Items[14].Double), (15, rod), (16, rod), (FsWidth, l.Items[FsT2].Double), (18, l.Items[14].Double), (19, 0.02 / lengthM), (28, v.Y - depth / 2), (30, plastic - depth / 2),
+            (33, (t.Items[33].Double + l.Items[33].Double) / 2), (34, (t.Items[34].Double + l.Items[34].Double) / 2), (35, SdTorsion.Of([.. outlines.Select(p => (p, 1.0))])), (36, v.I33), (37, v.I22),
+            (39, Math.Min(v.Area, OutlineShearArea(outlines, false, v.I33))), (40, OutlineShearArea(outlines, true, v.I22)), (41, v.I33 / (depth - v.Y)), (42, v.I33 / v.Y), (43, v.I22 / c), (44, v.I22 / c), (45, v.Z33), (46, v.Z22),
+            (47, Math.Sqrt(v.I33 / v.Area)), (48, Math.Sqrt(v.I22 / v.Area)), (50, Math.Max(v.I33, v.I22)), (51, Math.Min(v.I33, v.I22)), (52, v.I33 >= v.I22 ? 90 : 0), (68, 0));
+        (section.Field("Roots")!.Items![0].Number, section.Field("Roots")!.Items![1].Number, s[FsJoistWeb].Number) = (t.Place, l.Place, r.Place);
+        var spans = section.Field("JoistSpans")!;
+        spans.Items = [.. new[] { panel, pratt ? 2 : 1 }.Select(x => new Value { Kind = Kind.Double, Bytes = BitConverter.GetBytes(x) })];
+        (s[s.IndexOf(spans) - 1].Number, s[62].Number) = (2, 0);
+        DrawPieces(section, CompositeTemplate(Model)!.Field("Polygons")!.Items![0], pieces, place);
+        for (var k = 0; k < pieces.Length; k++) (section.Field("Polygons")!.Items![k].Items![10].Number, section.Field("Polygons")!.Items![k].Items![9].Number) = (k + 1, k == 4 ? 1 : 0);
+        sections.Add(section);
+        Changed();
     }
 
     static void DrawPieces(Value section, Value outline, (double X, double Y)[][] pieces, long material)
@@ -468,6 +590,7 @@ public sealed partial class EdbEdits
         EncasedRectangleShape or EncasedCircleShape => (section.Field("Polygons")?.Items ?? []).Where(p => p.Items is { Count: > OutlineOf } && p.Items[OutlineOf].Number > 0).Select(p => p.Items![OutlineOf]),
         CoverPlatedShape => (section.Field("BuiltUpItems")?.Items ?? []).Select(p => p.Field("Section")!).Where(v => v.Number > 0),
         CastellatedShape or CellularShape => (section.Field("Roots")?.Items ?? []).Where(v => v.Number > 0),
+        CustomJoistShape when section.Items is { Count: > FsJoistWeb } s => (section.Field("Roots")?.Items ?? []).Append(s[FsJoistWeb]).Where(v => v.Number > 0),
         _ => [],
     };
 
@@ -480,7 +603,7 @@ public sealed partial class EdbEdits
     };
 
     /// <summary>The shapes ETABS 23.2 made in NPZ9 (2026-12-31) that are read as their own; one made here still goes in as a stand-in (FrameStandIns.cs).</summary>
-    public const int JoistShape = 15, ColdFormedCShape = 17, ColdFormedZShape = 19, ColdFormedHatShape = 22, CoverPlatedShape = 23, PrecastIShape = 24, RestrainedBraceShape = 31, CastellatedShape = 60, CellularShape = 61;
+    public const int JoistShape = 15, ColdFormedCShape = 17, ColdFormedZShape = 19, ColdFormedHatShape = 22, CoverPlatedShape = 23, CustomJoistShape = 63, PrecastIShape = 24, RestrainedBraceShape = 31, CastellatedShape = 60, CellularShape = 61;
 
     /// <summary>A section made from the record of another keeps none of its plates, root sections, joist or precast sizes.</summary>
     static void NoParts(Value section)

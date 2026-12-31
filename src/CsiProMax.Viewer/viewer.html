@@ -22669,6 +22669,8 @@ async function hmFrameSection(s, after, copy, newShape) {
   const matsOf = k => mats.filter(m => program === "safe" ? !/rebar|tendon/i.test(m.type) : k === "concrete" ? /concrete/i.test(m.type) : k === "cold" ? /coldformed|steel/i.test(m.type) : k === "steel" ? /steel|aluminum|coldformed/i.test(m.type) && !/rebar|tendon/i.test(m.type) : k === "any" ? true : !/concrete|rebar|tendon/i.test(m.type)).map(m => m.name);
   const conc = () => mats.filter(m => /concrete/i.test(m.type)).map(m => m.name);
   const iSecs = () => (pd.frame_sections || []).filter(x => x.shape === "Steel I/Wide Flange" && x.name !== (cur && cur.name)).map(x => x.name);
+  // A custom steel joist's chords are double angles or double channels and its web a steel rod: ETABS's lists hold no other (F22, 2026-12-31).
+  const ofShape = (...shapes) => (pd.frame_sections || []).filter(x => shapes.includes(x.shape)).map(x => x.name), chords = () => ofShape("Steel Double Angle", "Steel Double Channel"), rods = () => ofShape("Steel Rod");
   const secs = () => (pd.frame_sections || []).filter(x => x.name !== (cur && cur.name)).map(x => x.name);
   // The boxes in ETABS's display units, as pictured (Frame/00-31, kip-ft model): section sizes in in, areas in², I in⁴,
   // span and BRB lengths in ft, weight lb/ft, stiffness kip/in, force kip, moment kip-ft; the values kept in the model's.
@@ -22729,9 +22731,9 @@ async function hmFrameSection(s, after, copy, newShape) {
       <fieldset id="jEnv"><legend>ASD Joist Capacity Data (Envelope)</legend><div class="ex">${[["MomentCap", "Moment Capacity", "FL", 14.3333 * 12], ["ShearCap", "Shear Capacity", "F", 2], ["MinSpanLen", "Minimum Span Length", "Ls", 120], ["MaxSpanLen", "Maximum Span Length", "Ls", 240]].map(dimRow).join("")}</div></fieldset>
       <fieldset id="jUni"><legend>ASD Joist Capacity Data (Uniform Load)</legend><div class="ex">${[["SpanLength", "Span Length", "Lm", 240], ["TLCapacity", "Total Load Capacity", "FpL", 0], ["LLDeflCap", "LL Deflection Capacity", "FpL", 0], ["MomInertia", "Moment of Inertia", "L4m", 0]].map(dimRow).join("")}</div></fieldset>`; }
     else if (sp.special === "customJoist") own = `<fieldset><legend>Top Chord Bottom Chord and Web Member Sections</legend><div style="display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center">
-      <span>Top Chord</span>${sel("jTop", secs(), extras.TopChord)}<button class="dots" data-mb2="jTop">...</button><label><input type="radio" name="jTr" value="Warren" ${extras.TrussType !== "Pratt" ? "checked" : ""}> Warren Truss</label>
-      <span>Bottom Chord</span>${sel("jBot", secs(), extras.BottomChord)}<button class="dots" data-mb2="jBot">...</button><label><input type="radio" name="jTr" value="Pratt" ${extras.TrussType === "Pratt" ? "checked" : ""}> Pratt Truss</label>
-      <span>Web Members</span>${sel("jWeb", secs(), extras.WebMembers)}<span></span><span></span></div></fieldset>
+      <span>Top Chord</span>${sel("jTop", chords(), extras.TopChord)}<button class="dots" data-mb2="jTop">...</button><label><input type="radio" name="jTr" value="Warren" ${extras.TrussType !== "Pratt" ? "checked" : ""}> Warren Truss</label>
+      <span>Bottom Chord</span>${sel("jBot", chords(), extras.BottomChord)}<button class="dots" data-mb2="jBot">...</button><label><input type="radio" name="jTr" value="Pratt" ${extras.TrussType === "Pratt" ? "checked" : ""}> Pratt Truss</label>
+      <span>Web Members</span>${sel("jWeb", rods(), extras.WebMembers)}<span></span><span></span></div></fieldset>
       <fieldset><legend>Geometry</legend><div class="ex" style="grid-template-columns:auto 90px auto;justify-content:start">${[["Depth", "Depth", "L", 10], ["PanelWidth", "Panel Width", "L", 120]].map(dimRow).join("")}</div></fieldset>`;
     else if (sp.special === "brb") own = `<fieldset><legend>BRB Weight</legend><div class="ex">${dimRow(["Weight", "Total BRB Weight", "F", 0.9468])}</div></fieldset>
       <fieldset><legend>BRB Section Dimensions</legend><div class="ex">${[["t3", "Overall Depth (for drawing only)", "L", 6], ["t2", "Overall Width (for drawing only)", "L", 6], ["AreaYC", "Area of Yielding Core", "L2", 1], ["StiffES", "Stiffness of Elastic Segment", "K", 2329.7245], ["LengthYC", "Length of Yielding Core", "Ls", 168], ["LengthES", "Length of Elastic Segment", "Ls", 56.7456]].map(dimRow).join("")}</div>
@@ -35329,7 +35331,7 @@ const ET_RS = {
   "Korean KDS 41 17 00:2019": null, "Korean KDS 41 17 00:2024": null,
   "Mexico CFE-2008": etRs("Mexico CFE-2008", "Response Spectrum Function - Mexico CFE-2008", "A", "Mexico CFE-2008", [
     {k: "Z", s: "Zone", label: "Seismic Zone, Z"}, {k: "Class", s: "Classification", label: "Structural Calssification"}, {k: "S", s: "SoilType", label: "Soil Type, S"},
-    {k: "Q", s: "BehaviorFactor", label: "Seismic Behavior Factor, Q"}, {k: "I", s: "CorrectionFactor", label: "Correction Factor by Irregularityr, I"}], {legend: "Define Function"}),
+    {k: "Q", s: "BehaviorFactor", label: "Seismic Behavior Factor, Q"}, {k: "I", s: "CorrectionFactor", label: "Correction Factor by Irregularityr, I", choices: ["1", "0.8"]}], {legend: "Define Function"}),
   "Mexico CFE-93": etRs("Mexico CFE-93", "Response Spectrum Function - Mexico CFE-93", "A", "Mexico CFE-93", [
     {k: "Z", s: "Zone", label: "Seismic Zone, Z"}, {k: "Class", s: "Classification", label: "Structural Calssification"}, {k: "S", s: "SoilType", label: "Soil Type, S"},
     {k: "Q", s: "BehaviorFactor", label: "Seismic Behavior Factor, Q"}, {k: "I", s: "CorrectionFactor", label: "Correction Factor by Irregularityr, I"}], {legend: "Define Function"}),

@@ -98,7 +98,7 @@ static class EtabsProof1231Tests
             {
                 var to = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
                 foreach (var line in text.Split('\n'))
-                    if (CsiProMax.E2k.E2kText.Tokenize(line.Trim()) is { Count: > 2 } t && t[0] is "FRAMESECTION" or "CONCRETESECTION" or "LINKPROP" or "WALLPROP" or "MATERIAL" or "GROUP" or "LOADCASE" or "STEELPREFERENCE" or "CONCRETEPREFERENCE"
+                    if (CsiProMax.E2k.E2kText.Tokenize(line.Trim()) is { Count: > 2 } t && t[0] is "FRAMESECTION" or "CONCRETESECTION" or "LINKPROP" or "WALLPROP" or "MATERIAL" or "GROUP" or "HINGE" or "FUNCTION" or "LOADCASE" or "STEELPREFERENCE" or "CONCRETEPREFERENCE"
                         or "COMPOSITEPREFERENCE" or "WALLPREFERENCE" or "STEELDATA" or "CONCRETEDATA" or "COMPOSITEDATA" or "SPANDRELDATA" or "PIERDATA")
                     {
                         var i = 1;

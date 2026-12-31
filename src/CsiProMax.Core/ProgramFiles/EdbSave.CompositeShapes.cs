@@ -6,14 +6,15 @@ namespace CsiProMax.ProgramFiles;
 /// <summary>ETABS's composite column sections (filled tube and pipe, encased rectangle and circle) as their own shapes in the file: EdbEdits.CompositeShapes.cs, 2026-12-31. // ETABS itself</summary>
 public static partial class EdbSave
 {
-    static readonly string[] CompositeSizes = ["t3", "t2", "tf", "tw", "CornerRad", "HoleSpacing", "HoleWidth", "HoleHeight", "HoleDiameter", "B1", "B2", "B3", "B4", "D1", "D2", "D3", "D4", "D5", "D6", "Radius", "LipDepth", "AngleOfLip"],
-        CompositeNames = ["FillMat", "EmbedISect", "EncaseMat", "TopRootISection", "BottomRootISection"], CompositeRoots = ["ISection", "EmbedISect", "TopRootISection", "BottomRootISection"];
+    static readonly string[] CompositeSizes = ["t3", "t2", "tf", "tw", "CornerRad", "HoleSpacing", "HoleWidth", "HoleHeight", "HoleDiameter", "B1", "B2", "B3", "B4", "D1", "D2", "D3", "D4", "D5", "D6", "Radius", "LipDepth", "AngleOfLip", "Depth", "PanelWidth"],
+        CompositeNames = ["FillMat", "EmbedISect", "EncaseMat", "TopRootISection", "BottomRootISection", "TopChord", "BottomChord", "WebMembers"],
+        CompositeRoots = ["ISection", "EmbedISect", "TopRootISection", "BottomRootISection", "TopChord", "BottomChord", "WebMembers"];
 
     /// <summary>A castellated or cellular section has no material in its form: it is what the file has it in, or the upper I section's. // ETABS itself</summary>
     static void CutSectionMaterials(StructuralModel file, StructuralModel target)
     {
-        foreach (var f in target.FrameSections.Where(f => f.Shape is "Steel Castellated" or "Steel Cellular" or "BU I Cover Plate" && f.Material.Length == 0))
-            if ((file.FrameSections.Find(x => x.Name == f.Name && x.Shape == f.Shape)?.Material ?? target.FrameSections.Find(x => x.Name == PropertyDefs.FrameExtras(f).GetValueOrDefault(f.Shape == "BU I Cover Plate" ? "ISection" : "TopRootISection"))?.Material) is { Length: > 0 } of)
+        foreach (var f in target.FrameSections.Where(f => f.Shape is "Steel Castellated" or "Steel Cellular" or "BU I Cover Plate" or "Custom Steel Joist" && f.Material.Length == 0))
+            if ((file.FrameSections.Find(x => x.Name == f.Name && x.Shape == f.Shape)?.Material ?? target.FrameSections.Find(x => x.Name == PropertyDefs.FrameExtras(f).GetValueOrDefault(f.Shape switch { "BU I Cover Plate" => "ISection", "Custom Steel Joist" => "TopChord", _ => "TopRootISection" }))?.Material) is { Length: > 0 } of)
                 f.Lines.Find(l => l.Contains("SHAPE"))?.InsertRange(0, ["MATERIAL", E2kText.Quote(of)]);
     }
 
@@ -23,6 +24,8 @@ public static partial class EdbSave
     static EdbEdits.Plate? PlateOf(IReadOnlyDictionary<string, string> row, string at, string material) =>
         (row.GetValueOrDefault(at == "TP" ? "IsTopPlate" : "IsBotPlate") ?? "").Equals("No", StringComparison.OrdinalIgnoreCase) || !(Typed(row, at + "Width") > 0) || !(Typed(row, at + "Thickness") > 0) ? null
             : new(Typed(row, at + "Width")!.Value, Typed(row, at + "Thickness")!.Value, row.GetValueOrDefault(at + "Material") is { Length: > 0 } of ? of : material);
+
+    static bool Pratt(IReadOnlyDictionary<string, string> row) => row.GetValueOrDefault("TrussType") == "Pratt";
 
     // The fields of its form whose values are not the file's.
     static List<string> CompositeLeft(StructuralModel file, FrameSection f)
@@ -37,7 +40,7 @@ public static partial class EdbSave
         }
         var fields = FrameTableShapes.All[f.Shape].Fields;
         return [.. CompositeSizes.Where(fields.Contains).Where(k => Math.Abs((Typed(a, k) ?? 0) - (Typed(b, k) ?? 0)) > 1e-9 * Math.Abs(Typed(b, k) ?? 0)),
-            .. fields.Contains("MirrorAbt2") && (a.GetValueOrDefault("MirrorAbt2") == "Yes") != (b.GetValueOrDefault("MirrorAbt2") == "Yes") ? new[] { "MirrorAbt2" } : [], .. CompositeNames.Where(fields.Contains).Where(k => (a.GetValueOrDefault(k) ?? "") != (k == "EncaseMat" && string.IsNullOrEmpty(b.GetValueOrDefault(k)) ? f.Material : b.GetValueOrDefault(k) ?? ""))];
+            .. fields.Contains("TrussType") && Pratt(a) != Pratt(b) ? new[] { "TrussType" } : [], .. fields.Contains("MirrorAbt2") && (a.GetValueOrDefault("MirrorAbt2") == "Yes") != (b.GetValueOrDefault("MirrorAbt2") == "Yes") ? new[] { "MirrorAbt2" } : [], .. CompositeNames.Where(fields.Contains).Where(k => (a.GetValueOrDefault(k) ?? "") != (k == "EncaseMat" && string.IsNullOrEmpty(b.GetValueOrDefault(k)) ? f.Material : b.GetValueOrDefault(k) ?? ""))];
     }
 
     /// <summary>True when a composite column has to be made anew: another size or part, another material, or the steel section in it changed, whose size its values and outline take.</summary>
@@ -67,6 +70,17 @@ public static partial class EdbSave
             Do($"add cover plated I {own} of {inside}{(topPlate is null ? "" : $", top plate {N(topPlate.Width)} x {N(topPlate.Thick)}")}{(bottomPlate is null ? "" : $", bottom plate {N(bottomPlate.Width)} x {N(bottomPlate.Thick)}")}", e =>
             {
                 e.AddCoverPlated(own, inside, topPlate, bottomPlate, metre);
+                e.SetFrameSectionModifiers(own, had);
+            });
+            return;
+        }
+        if (f.Shape == "Custom Steel Joist")
+        {
+            var (own, had, metre) = (f.Name, FrameModifiers(f.Lines), ModelUnits.LengthM(was.Units.Length) ?? 1);
+            var (top, bottom, web, pratt) = (row.GetValueOrDefault("TopChord") ?? "", row.GetValueOrDefault("BottomChord") ?? "", row.GetValueOrDefault("WebMembers") ?? "", Pratt(row));
+            Do($"add custom steel joist {own} {N(V("Depth"))} deep, {top}, {bottom} and {web}", e =>
+            {
+                e.AddCustomJoist(own, top, bottom, web, V("Depth"), V("PanelWidth"), pratt, metre);
                 e.SetFrameSectionModifiers(own, had);
             });
             return;
@@ -116,7 +130,7 @@ public static partial class EdbSave
         {
             if (EdbEdits.OwnShape(table) == 0) { copy[table] = rows; continue; }
             if (table != s.Shape || rows is not [var row]) continue;
-            var left = row.Where(v => v.Value.Length > 0 && !CompositeSizes.Contains(v.Key) && !CompositeNames.Contains(v.Key) && !(v.Key == "DesignType" && v.Value == "Composite Column") && !(v.Key == "FromFile" && v.Value == "No") && v.Key is not ("SketchType" or "MirrorAbt2" or "ISection" or "IsTopPlate" or "IsBotPlate") && !(table == "BU I Cover Plate" && v.Key.Length > 2 && v.Key[..2] is "TP" or "BP")).ToDictionary(v => v.Key, v => v.Value);
+            var left = row.Where(v => v.Value.Length > 0 && !CompositeSizes.Contains(v.Key) && !CompositeNames.Contains(v.Key) && !(v.Key == "DesignType" && v.Value == "Composite Column") && !(v.Key == "FromFile" && v.Value == "No") && v.Key is not ("SketchType" or "MirrorAbt2" or "TrussType" or "ISection" or "IsTopPlate" or "IsBotPlate") && !(table == "BU I Cover Plate" && v.Key.Length > 2 && v.Key[..2] is "TP" or "BP")).ToDictionary(v => v.Key, v => v.Value);
             if (left.Count > 0) copy[table] = [left];
         }
         return copy.Count > 0 ? copy : null;

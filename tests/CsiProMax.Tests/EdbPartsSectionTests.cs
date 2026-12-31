@@ -126,7 +126,54 @@ static class EdbPartsSectionTests
             File.Delete(path); File.Delete(output);
         });
 
-        yield return ("edb steel outlines: a castellated, a cellular and a precast section the Engine adds are ETABS's own shapes with ETABS's own values (NPZ9)", () =>
+        yield return ("edb steel outlines: a tee, a double angle, a double channel and a rod the Engine adds are ETABS's own shapes with ETABS's own values, and are resized (SHAPES)", () =>
+        {
+            var path = Path.Combine(Path.GetTempPath(), "cpm-pairs.EDB");
+            File.WriteAllBytes(path, start);
+            var output = Path.Combine(Path.GetTempPath(), "cpm-pairs-out.EDB");
+            // ETABS 23.2's own four of 2026-12-31, by their places in the record.
+            int[] at = [12, 13, 14, 15, 16, 17, 18, 19, 28, 30, 32, 33, 34, 35, 36, 37, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 50, 51, 68];
+            var own = new (string Name, string Shape, object Dims, double[] Values)[]
+            {
+                ("CPM-TEE", "Steel Tee", new { D = 370, B = 240, TF = 18, TW = 13 }, [370, 240, 18, 13, 13, 0, 18, 20, 80.8381294964, 157.153846154, 175.426820605, 8896, 8896, 717523.90017, 123418732.24, 20800445.3333, 4274.45737866, 4192.55789712, 1184874.38487, 464262.716841, 173337.044444, 173337.044444, 842995.692308, 274072, 117.785858957, 48.3547263083, 123418732.24, 20800445.3333, 3430977571.03]),
+                ("CPM-2ANG", "Steel Double Angle", new { D = 160, B = 250, TF = 14.5, TW = 9.5, DIS = 22 }, [160, 250, 14.5, 9.5, 9.5, 0, 14.5, 22, 36.3180751174, 66.6875297643, 72.7032649862, 6070.5, 6070.5, 300163.224154, 14570535.7117, 19573902.125, 2731.84682747, 4713.84184619, 333559.836268, 125264.587615, 156591.217, 156591.217, 224764.359375, 268348.875, 48.9920405089, 56.7840643905, 19573902.125, 14570535.7117, 231872740.197]),
+                ("CPM-2CH", "Steel Double Channel", new { D = 410, B = 270, TF = 16.5, TW = 7.5, DIS = 24 }, [410, 270, 16.5, 7.5, 200, 0, 150, 24, 0, 0, 0, 13773, 13773, 789358.581886, 381414814.75, 55519535.25, 6052.21019884, 10790.5044139, 1860560.07195, 1860560.07195, 411255.816667, 411255.816667, 2130200.25, 685739.25, 166.411948262, 63.4904839223, 381414814.75, 55519535.25, 966584494415]),
+                ("CPM-ROD", "Steel Rod", new { D = 44 }, [44, 44, 150, 200, 200, 0, 150, 20, 0, 0, 0, 1520.53084434, 1503.22101396, 358674.468958, 183984.232165, 183984.232165, 1368.4777599, 1368.4777599, 8362.91964386, 8362.91964386, 8362.91964386, 8362.91964386, 14197.3333333, 14197.3333333, 11, 11, 179823.828459, 179823.828459, 0]),
+            };
+            void Define(StructuralModel m, string name, string shape, object dims)
+            {
+                var a = CsiProMax.Assistant.Tools.HandModel.Handle(new CsiProMax.Assistant.Etabs.OfflineEtabs(m), System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new { tool = "define_frame_shape", args = new { name, shape, material = m.Materials.First(x => x.Type == "Steel").Name, dims } })).RootElement);
+                Check(a["ok"]!.GetValue<bool>(), a["error"]?.ToString() ?? "refused");
+            }
+            void Same(string file, string suffix)
+            {
+                var after = ProgramModel.Open(ProgramFile.Read(file)).Section(2).Field("FrameSections")!.Items!;
+                // The torsion constant is within 1%, the shear areas of two pieces within 0.02%, a double channel's warping constant within 0.05% and the shear centre of a double angle within 0.0002 mm.
+                var off = own.SelectMany(o => at.Select((f, i) => (o.Name, f, Ours: after.First(x => x.Field("Name")!.Text == o.Name + suffix).Items![f].Double, Own: o.Values[i])))
+                    .Where(x => Math.Abs(x.Ours - x.Own) > x.f switch { 35 => 0.01, 39 or 40 => 2e-4, 68 => 1e-3, _ => 1e-6 } * Math.Max(1, Math.Abs(x.Own))).Select(x => $"{x.Name} /{x.f}: {x.Ours:G10}, ETABS's {x.Own:G10}").ToList();
+                Check(off.Count == 0, "not ETABS's:\n" + string.Join("\n", off));
+            }
+            var m = EdbSave.Open(path);
+            foreach (var o in own) Define(m, o.Name, o.Shape, o.Dims);
+            var r = EdbSave.Save(path, m, output);
+            Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+            Same(output, "");
+            // Another size of each, then ETABS's own again.
+            m = EdbSave.Open(output);
+            Define(m, "CPM-TEE", "Steel Tee", new { D = 300, B = 200, TF = 15, TW = 10 }); Define(m, "CPM-2ANG", "Steel Double Angle", new { D = 100, B = 210, TF = 10, TW = 10, DIS = 10 });
+            Define(m, "CPM-2CH", "Steel Double Channel", new { D = 300, B = 200, TF = 12, TW = 8, DIS = 0 }); Define(m, "CPM-ROD", "Steel Rod", new { D = 20 });
+            r = EdbSave.Save(output, m, path);
+            Check(r.Written, "resized, not written: " + string.Join(" | ", r.Refused));
+            m = EdbSave.Open(path);
+            Check(m.FrameSections.Find(f => f.Name == "CPM-2CH")!.Number("D") == 300 && m.FrameSections.Find(f => f.Name == "CPM-ROD")!.Number("D") == 20, "resized, read back");
+            foreach (var o in own) Define(m, o.Name, o.Shape, o.Dims);
+            r = EdbSave.Save(path, m, output);
+            Check(r.Written, "sized back, not written: " + string.Join(" | ", r.Refused));
+            Same(output, "");
+            File.Delete(path); File.Delete(output);
+        });
+
+        yield return ("edb steel outlines: a castellated, a cellular, a precast and a joist section the Engine adds are ETABS's own shapes with ETABS's own values (NPZ9)", () =>
         {
             var path = Path.Combine(Path.GetTempPath(), "cpm-cut.EDB");
             File.WriteAllBytes(path, start);
@@ -145,6 +192,10 @@ static class EdbPartsSectionTests
             Ok(new { name = "CPM-CE2", shape = "Steel Cellular", extras = new { TopRootISection = "CPM-RI", BottomRootISection = "CPM-RI2", HoleSpacing = "600", HoleDiameter = "350" } });
             Ok(new { name = "CPM-CV1", shape = "BU I Cover Plate", extras = new { ISection = "CPM-RI", IsTopPlate = "Yes", TPMaterial = Of("Steel"), TPWidth = "220", TPThickness = "18", IsBotPlate = "No" } });
             Ok(new { name = "CPM-CV2", shape = "BU I Cover Plate", extras = new { ISection = "CPM-RI", IsTopPlate = "Yes", TPMaterial = Of("Steel"), TPWidth = "180", TPThickness = "20", IsBotPlate = "Yes", BPMaterial = Of("Steel"), BPWidth = "250", BPThickness = "16" } });
+            Ok(new { name = "CPM-2LA", shape = "Steel Double Angle", material = Of("Steel"), dims = new { D = 76.2, B = 152.4, TF = 12.7, TW = 12.7, DIS = 0 } });
+            Ok(new { name = "CPM-2LB", shape = "Steel Double Angle", material = Of("Steel"), dims = new { D = 76.2, B = 152.4, TF = 6.35, TW = 6.35, DIS = 0 } });
+            Ok(new { name = "CPM-ROD", shape = "Steel Rod", material = Of("Steel"), dims = new { D = 25 } });
+            Ok(new { name = "CPM-CJ2", shape = "Custom Steel Joist", extras = new { TopChord = "CPM-2LA", BottomChord = "CPM-2LB", WebMembers = "CPM-ROD", TrussType = "Pratt", Depth = "900", PanelWidth = "500" } });
             Ok(new { name = "CPM-ER", shape = "Concrete Encasement Rectangle", material = Of("Steel"), extras = new { t3 = "900", t2 = "450", EmbedISect = "CPM-RI2", EncaseMat = Of("Concrete") } });
             Ok(new { name = "CPM-PI1", shape = "Precast I", material = Of("Concrete"), extras = new { B1 = "300", B2 = "400", B3 = "150", B4 = "0", D1 = "900", D2 = "150", D3 = "75", D4 = "0", D5 = "100", D6 = "150", SketchType = "I Girder" } });
             var r = EdbSave.Save(path, m, output);
@@ -176,8 +227,19 @@ static class EdbPartsSectionTests
                 var off = at.Select((f, i) => (f, Ours: s.Items![f].Double, Own: own[i])).Where(x => Math.Abs(x.Ours - x.Own) > x.f switch { 35 => 0.003, 32 => 0.4, 68 => 0.2, _ => 1e-6 } * Math.Max(1, Math.Abs(x.Own))).Select(x => $"/{x.f}: {x.Ours:G10}, ETABS's {x.Own:G10}").ToList();
                 Check(off.Count == 0, name + "\n" + string.Join("\n", off));
             }
+            // ETABS's own custom steel joist CJ2 (F22): depth, chord widths, centre, plastic axis, torsion constant (within 2%), inertias, shear areas, moduli.
+            {
+                var s = after.First(x => x.Field("Name")!.Text == "CPM-CJ2");
+                var off = new (int At, double Own)[] { (12, 900), (13, 152.4), (14, 12.7), (15, 25), (17, 152.4), (18, 6.35), (28, 121.89842593697472), (30, 397.57913478403896), (33, (3548.38 + 1854.835) / 2), (35, 527933.8978345053), (36, 901084965.5311193),
+                    (37, 5736503.586290836), (39, 5888.500709567232), (40, 3453.5374992559355), (41, 2746359.776250355), (42, 1575603.1572474064), (43, 75282.19929515533), (45, 1841759.3032673302), (46, 126230.92287798076), (47, 391.1834800490025), (52, 90) }
+                    .Where(x => Math.Abs(s.Items![x.At].Double / x.Own - 1) > x.At switch { 35 => 0.02, 40 => 1e-4, _ => 1e-6 }).Select(x => $"/{x.At}: {s.Items![x.At].Double:G10}, ETABS's {x.Own:G10}").ToList();
+                Check(off.Count == 0 && s.Field("Shape")!.Number == 63 && s.Field("Polygons")!.Items!.Count == 5, "CPM-CJ2\n" + string.Join("\n", off));
+                int Place(string of) => after.FindIndex(x => x.Field("Name")!.Text == of) + 1;
+                Check(s.Field("Roots")!.Items![0].Number == Place("CPM-2LA") && s.Field("Roots")!.Items![1].Number == Place("CPM-2LB") && s.Items![85].Number == Place("CPM-ROD"), "CPM-CJ2's chords and web");
+            }
             var back = EdbSave.Open(output);
             Check(PropertyDefs.FrameExtras(back.FrameSections.Find(f => f.Name == "CPM-CE2")!)["HoleDiameter"] == "350", "read back");
+            Check(PropertyDefs.FrameExtras(back.FrameSections.Find(f => f.Name == "CPM-CJ2")!) is var joist && joist["TrussType"] == "Pratt" && joist["WebMembers"] == "CPM-ROD" && joist["PanelWidth"] == "500", "the joist read back");
             // The steel inside an encased column is named a second time, by the place ETABS's own form and .e2k go by; it follows a section deleted before it.
             static int Inside(List<Value> list) => BitConverter.ToInt32(list.First(x => x.Field("Name")!.Text == "CPM-ER").Items![83].Bytes, 2);
             Check(Inside(after) == after.FindIndex(x => x.Field("Name")!.Text == "CPM-RI2") + 1, $"the steel inside is number {Inside(after)}");
