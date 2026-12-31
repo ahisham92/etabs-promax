@@ -190,7 +190,7 @@ public static partial class EdbSave
         SlabDefs.TendonsFollowStories(target, SlabDefs.StoryLevels(before)); // a model whose stories were moved by an older Engine
         OutputStationsToText(target);
         OpenWindToText(target);
-        MomentBeamToText(target); // EdbSave.MomentBeam.cs
+        foreach (var a in target.LineAssigns.Where(a => a.Tables?.ContainsKey(MomentBeam.Table) == true)) MomentBeam.PutWords(a);
         AreaLocalAxesToText(target);
         AssignRowsToText(target); // EdbSave.AssignWords.cs
         var refused = new List<string>();
@@ -2523,10 +2523,8 @@ public static partial class EdbSave
             // A line spring (Assign > Frame > Line Springs), as ETABS 23.2 keeps it (FINALSAVES FS20, EdbEdits.FSpring.cs).
             var (lsWas, lsNow) = (Text(old.Extra, "SPRINGPROP"), Text(a.Extra, "SPRINGPROP"));
             if (lsWas != lsNow) Late($"{label}: line spring {lsNow ?? "none"}", e => e.SetLineSpring(unique, lsNow));
-            // A beam's connection type, as ETABS 20.0 keeps it (EdbSave.MomentBeam.cs).
-            MomentBeamStep(label, unique, old.Extra, a.Extra, Do, No);
             FrameWordSteps(label, unique, old.Extra, a.Extra, Do);
-            string[] handled = [.. FrameWordsWritten, .. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC", "SPRINGPROP", "SPECMOMENTBEAM", "RBSTYPE"];
+            string[] handled = [.. FrameWordsWritten, .. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC", "SPRINGPROP", .. MomentBeam.Words];
             if (!SameRest(old.Extra, a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");
         }
 

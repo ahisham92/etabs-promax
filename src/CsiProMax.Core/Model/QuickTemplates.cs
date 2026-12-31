@@ -64,7 +64,7 @@ public sealed class QuickTemplate
     /// <summary>none, perimeter or intersecting.</summary>
     public string MomentFrame { get; set; } = "intersecting";
     /// <summary>Special Moment Beams > Specify Type...: the row of Frame Assignments - Moment Frame Beam Connection Type that
-    /// every beam of the moment frames gets (Type, ConnLoc, RBSOption, x1 to x3), or null (checklist 4.17, 2026-12-31).</summary>
+    /// every beam of the moment frames gets (Type, ConnLoc, SidePlOpt, RBSOption, x1 to x3 or a to c), or null (checklist 4.17, 2026-12-31).</summary>
     public Dictionary<string, string>? MomentBeams { get; set; }
 
     // Staggered Truss
@@ -486,7 +486,6 @@ public static class QuickTemplates
 
     // ---- steel deck ----
 
-    const string MomentBeamTable = "Frame Assignments - Moment Frame Beam Connection Type";
 
     private static void SteelDeck(StructuralModel m, QuickTemplate t, double[] xs, double[] ys, List<string> stories, string? dia)
     {
@@ -556,7 +555,7 @@ public static class QuickTemplates
 
         void Moment(LineAssign b, bool moment)
         {
-            if (moment && t.MomentBeams is { Count: > 0 } row) AssignTables.Set(b, new Dictionary<string, List<Dictionary<string, string>>> { [MomentBeamTable] = [new(row)] });
+            if (moment && t.MomentBeams is { Count: > 0 } row) AssignTables.Set(b, new Dictionary<string, List<Dictionary<string, string>>> { [MomentBeam.Table] = [new(row)] });
         }
         void Gravity(LineAssign b) { if (b.Section == gravBm && gravBm != latBm) PropertyDefs.SetReleases(b, ["M2", "M3"], ["M2", "M3"]); }
     }

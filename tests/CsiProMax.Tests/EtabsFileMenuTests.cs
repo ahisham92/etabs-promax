@@ -155,16 +155,18 @@ static class EtabsFileMenuTests
             Check(Math.Abs(mine[0].Spans[0].ZL * 0.3048 - first[0].Spans[0].ZL) < 1e-6 && Math.Abs(mine[0].Spans[0].ZC * 0.3048 - first[0].Spans[0].ZC) < 1e-6 && Math.Abs(mine[0].Jack!.Stress * 4.4482216152605 / (0.3048 * 0.3048) / 1489269 - 1) < 1e-6, "the depths or the jacking stress are not in the model's units");
         });
 
-        yield return ("etabs templates: Special Moment Beams give the moment frames' beams the type picked, and are refused with none", () =>
+        yield return ("etabs templates: Special Moment Beams give the moment frames' beams the type picked, and the standard connection with none", () =>
         {
             object Grids(string first, int n) => Enumerable.Range(0, n).Select(i => new { label = first == "A" ? ((char)('A' + i)).ToString() : (i + 1).ToString(), at = i * 8.0 }).ToArray();
             JsonNode New(OfflineEtabs link, object quick) => Modeler(link, "new_model", new { title = "D", template = "steel_deck", x_grids = Grids("A", 3), y_grids = Grids("1", 3), story_data = new[] { new { name = "Story1", height = 3.0 } }, quick });
             var link = new OfflineEtabs();
             New(link, new { moment_frame = "perimeter", special_moment_beams = true, moment_beam_type = new { Type = "Reduced Beam Section", ConnLoc = "I-End Only", RBSOption = "Program Default" } });
-            const string T = CsiProMax.ProgramFiles.EdbSave.MomentBeamTable;
+            const string T = MomentBeam.Table;
             var with = link.Model.LineAssigns.Where(a => AssignTables.Row(a, T).Count > 0).ToList();
             Check(with.Count == 8 && with.All(a => a.Section == "A-LatBm" && AssignTables.Row(a, T)["RBSOption"] == "Program Default"), $"{with.Count} beams have the type, not the 8 of the perimeter's moment frames");
-            foreach (var (quick, said) in new (object, string)[] { (new { special_moment_beams = true }, "Specify Type"), (new { special_moment_beams = true, moment_frame = "none", moment_beam_type = new { Type = "SidePlate" } }, "None") })
+            var plain = new OfflineEtabs(); New(plain, new { moment_frame = "perimeter", special_moment_beams = true });
+            Check(plain.Model.LineAssigns.Count > 0 && plain.Model.LineAssigns.All(a => MomentBeam.Of(a) is null), "a type nobody picked");
+            foreach (var (quick, said) in new (object, string)[] { (new { special_moment_beams = true, moment_frame = "none", moment_beam_type = new { Type = "SidePlate" } }, "None") })
             {
                 var no = ""; try { New(new OfflineEtabs(), quick); } catch (Exception e) { no = e.Message; }
                 Check(no.Contains(said, StringComparison.Ordinal), "not refused: " + said);
