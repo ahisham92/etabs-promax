@@ -104,9 +104,11 @@ public sealed partial class EdbEdits
             ? joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1)
                 ?? OtherBases.Select(b => joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == b && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1)).FirstOrDefault(j => j is not null)
                 ?? (joints.Any(j => Is(j, "Joint", 8)) ? null : ShapesList(ObjectsSection, JointList).LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == ShapesStory(story, Stories().Count) && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1))
+                ?? JointOfColumnAlone(joints, true)
                 ?? throw NoTemplate("a restrained joint at the base level")
             : OnStoryOrNear(joints, story, (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null)
                 ?? (joints.Any(j => Is(j, "Joint", 8)) ? null : OnStoryOrNear(ShapesList(ObjectsSection, JointList), ShapesStory(story, Stories().Count), (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null))
+                ?? JointOfColumnAlone(joints, false) // every joint of the file carries a load (a SAFE 20.3 slab, 2026-12-31): one is copied without it
                 ?? throw NoTemplate($"a joint with no restraint or load at z = {N(z)}");
         int point;
         if (existing is not null) point = points.IndexOf(existing) + 1;
@@ -291,6 +293,7 @@ public sealed partial class EdbEdits
     /// <returns>The frame's name.</returns>
     public string AddColumn(double x, double y, double zBottom, double zTop, string section, string? name = null)
     {
+        StartList(ObjectsSection, FrameList); StartList(BaysSection, ColumnBayList);
         if (IsSafe20) return Safe20AddColumn(x, y, zBottom, zTop, section, name);
         var joints = List(ObjectsSection, JointList, "joints");
         var frames = List(ObjectsSection, FrameList, "frames");
@@ -356,7 +359,7 @@ public sealed partial class EdbEdits
             madeAlone.Add(framed);
             return framed;
         }
-        var jointTemplates = new[] { bottom, top }.Select(story => AloneOrFramed(story)
+        var jointTemplates = new[] { bottom, top }.Select(story => AloneOrFramed(story) ?? JointOfColumnAlone(joints, story == baseLevel)
             ?? throw NoTemplate($"a joint of a column alone on story level {story}")).ToList();
         bool Plain(Value f, bool strict) => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FModifier].Class is null && (!strict || f.Items[FOffset].Class is null)
             && (!strict || f.Items[FRebarRatio].Class is null) && (!strict || f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null)
@@ -365,11 +368,11 @@ public sealed partial class EdbEdits
         // every column has a temperature load); a new column has none of them (R02), so one is copied without them.
         var template = frames.LastOrDefault(f => Plain(f, true)) ?? frames.LastOrDefault(f => Plain(f, false))
             ?? ShapesList(ObjectsSection, FrameList).LastOrDefault(f => Plain(f, true)) ?? ShapesList(ObjectsSection, FrameList).LastOrDefault(f => Plain(f, false))
-            ?? throw NoTemplate("a column with nothing assigned");
+            ?? FirstColumn(frames, 17) ?? throw NoTemplate("a column with nothing assigned");
         var columnBays = List(BaysSection, ColumnBayList, "column bays");
         bool ColumnBay(Value b) => Is(b, "LineBay", 1) && b.Items![4].Number == b.Items[5].Number && b.Items[6].Number == 1;
         var bayTemplate = columnBays.LastOrDefault(ColumnBay) ?? ShapesList(BaysSection, ColumnBayList).LastOrDefault(ColumnBay)
-            ?? throw NoTemplate("a column bay");
+            ?? FirstColumnBay() ?? throw NoTemplate("a column bay");
 
         int point;
         if (existing is not null) point = points.IndexOf(existing) + 1;
@@ -527,7 +530,9 @@ public sealed partial class EdbEdits
     {
         if (NewPointName is not { Length: > 0 } wanted) return FirstFreeNumber(points, 1);
         NewPointName = null;
-        FreeOfCentre(points, wanted);
+        // A joint the user drew alone stands on such a point too: that one keeps its name.
+        var lone = points.FindIndex(p => p.Items is { Count: > 1 } i && i[1].Text == wanted) + 1;
+        if (lone == 0 || !List(ObjectsSection, JointList, "joints").Any(j => Is(j, "Joint", 8) && j.Items![JNumber].Number == lone && j.Items[JUserJoint].Number != 0 && BitConverter.ToInt32(j.Items[28].Bytes, 0) == 0)) FreeOfCentre(points, wanted);
         if (points.Any(p => p.Items?[1].Text == wanted)) throw Refused($"plan point name {wanted}, which another plan point has");
         return wanted;
     }
@@ -4560,10 +4565,10 @@ public sealed partial class EdbEdits
             && f.Items[FJoints].Items is { Count: 2 } && f.Items[Safe20FramePointLoads].Items is null && f.Items[Safe20FrameLoads].Items is null && f.Items[FModifier - 8].Class is null)
             ?? ShapesList(ObjectsSection, FrameList).LastOrDefault(f => Is(f, "Frame", Safe20Frame) && f.Items![FKind].Number == ColumnKind && f.Items[FCurve].Class == "CurveData"
                 && f.Items[FJoints].Items is { Count: 2 } && f.Items[Safe20FramePointLoads].Items is null && f.Items[Safe20FrameLoads].Items is null && f.Items[FModifier - 8].Class is null)
-            ?? throw NoTemplate("a column with nothing assigned");
+            ?? FirstColumn(frames, Safe20Frame) ?? throw NoTemplate("a column with nothing assigned");
         var columnBays = List(BaysSection, ColumnBayList, "column bays");
         var bayTemplate = columnBays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![4].Number == b.Items[5].Number)
-            ?? ShapesList(BaysSection, ColumnBayList).LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![4].Number == b.Items[5].Number) ?? throw NoTemplate("a column bay");
+            ?? ShapesList(BaysSection, ColumnBayList).LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![4].Number == b.Items[5].Number) ?? FirstColumnBay() ?? throw NoTemplate("a column bay");
         var point = existing is not null ? points.IndexOf(existing) + 1 : AppendPoint(points, x, y, PointName(points));
         points[point - 1].Field("Selected")!.Number = 1;
         var bay = Fresh(bayTemplate);
@@ -4584,9 +4589,12 @@ public sealed partial class EdbEdits
         var ends = new List<int>();
         var tj = template.Items![FJoints].Items!;
         // The copied column's joints are those of the file it is in: a new model's first column is copied from the start file.
+        // The first column of a file that has none: two of the file's own free joints made a column's (EdbEdits.FirstOfKind.cs).
         var theirs = frames.Contains(template) ? joints : ShapesList(ObjectsSection, JointList);
         var baseLevel = stories.Count;
-        foreach (var (story, z, like) in new[] { (bottom, zBottom, theirs[(int)tj[0].Number - 1]), (top, zTop, theirs[(int)tj[1].Number - 1]) })
+        var likes = theirs.Count > 0 && (frames.Contains(template) || shapes is not null) ? new[] { theirs[(int)tj[0].Number - 1], theirs[(int)tj[1].Number - 1] }
+            : [.. new[] { bottom, top }.Select(level => JointOfColumnAlone(joints, level == baseLevel) ?? throw NoTemplate("a joint with something connected"))];
+        foreach (var (story, z, like) in new[] { (bottom, zBottom, likes[0]), (top, zTop, likes[1]) })
         {
             if (existing is not null && joints.FirstOrDefault(j => j.Items![JNumber].Number == point && j.Items[JStory].Number == story) is { } held)
             {
@@ -4599,7 +4607,7 @@ public sealed partial class EdbEdits
             var f = joint.Items!;
             // A new joint's punching record holds no design yet: the base joint's, which has none, with its field 197 of
             // item 46 at 0, as SAFE 20.1 saved them (safe20-edits3/01).
-            if (story != bottom) { f[JPunch] = theirs[(int)tj[0].Number - 1].Items![JPunch].Clone(); NewGuids(f[JPunch]); NoSafePunching(joint); }
+            if (story != bottom) { f[JPunch] = likes[0].Items![JPunch].Clone(); NewGuids(f[JPunch]); NoSafePunching(joint); }
             if (f[JPunch].Items is { Count: 51 } fresh && fresh[46].Items is { Count: > 197 } p46 && p46[197].Kind is Kind.Byte or Kind.Int32) p46[197].Number = 0;
             SetText(f[JName], FirstFreeNumber(joints, JName));
             f[JNumber].Number = point;
