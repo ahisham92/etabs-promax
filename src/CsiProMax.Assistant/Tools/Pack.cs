@@ -569,6 +569,9 @@ public static class Pack
     /// <summary>The pack with its .cpmx made (after <c>Build(..., zip: false)</c>); as it is when it has one.</summary>
     public static Built Zipped(Built built) => built.Zip.Length > 0 ? built : built with { Zip = ZipOf(built.Content) };
 
+    /// <summary>The result tables an Engine run makes itself instead of reading them here: named as left out until it has. Null for none.</summary>
+    internal static Func<string, bool>? Made { get; set; }
+
     /// <summary>
     /// Every other result, design and design-input table that has data (<see cref="PackTables"/>), within the pack's
     /// total of rows, and the steps of time history and nonlinear cases. What did not fit is named in the manifest, so
@@ -608,6 +611,8 @@ public static class Pack
             var kind = PackTables.Kind(t) ?? "result";
             if (budget[kind] <= 0) { left.Add((JsonNode)t.Name); continue; }
             if (kind == "result" && PastBudget()) { cutForTime.Enqueue(t.Name); continue; }
+            // one a large model's run makes itself once the other tables are in (DiaphragmTable, 2026-12-31)
+            if (kind == "result" && Made?.Invoke(t.Name) == true) { cutForTime.Enqueue(t.Name); continue; }
             // a run with a time limit reads the modes' slow table after its checks, where it may take longer (ResultsCheck.DirectionMost)
             if (Interlocked.Read(ref _resultsUntil) > 0 && ModalTurn(t, tables) == 2) { cutForTime.Enqueue(t.Name); continue; }
             TableData data;

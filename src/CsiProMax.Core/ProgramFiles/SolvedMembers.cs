@@ -114,6 +114,42 @@ public sealed class SolvedMembers
         return filled;
     }
 
+    /// <summary>
+    /// A load on a joint of the analysis model: its place among the joints, its 0-based pattern, its direction (0 to 5 for forces along and
+    /// moments about X, Y and Z) and its value; an axis of -1 is a load of a kind not met yet. The loads the program shares out over the
+    /// mesh itself (a seismic load by the joints' masses) are read here too, since the program solves with them.
+    /// </summary>
+    public sealed record JointLoad(int Joint, int Pattern, int Axis, double Value);
+
+    /// <summary>The loads on the joints, as the program solved for them (ETABS 23.2's and SAP2000 26.3's files, 2026-12-31).</summary>
+    public List<JointLoad> JointLoads { get; } = [];
+
+    private const int TagJointHeld = 0x1B5A, LoadJoint = 6001;
+
+    /// <summary>
+    /// Each joint has a second record: its place, its six fixities, then its lists of what is on it, the first one its loads. A joint
+    /// whose record is laid out another way counts as loaded in a way not met, in every pattern (a pattern of -1).
+    /// </summary>
+    private void ReadJointLoads(byte[] b, List<(int At, int Size)> records)
+    {
+        foreach (var (at, size) in records)
+        {
+            var end = at + size;
+            var (_, q) = Str(b, at + 16);
+            var joint = q + 17 <= end && I32(b, q + 9) == 1 ? I32(b, q + 13) - 1 : -1;
+            var lists = b.AsSpan(q, end - q).IndexOf(new byte[] { 0xD6, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0 });
+            List<(int Tag, int At, int Size)> loads = [];
+            var p = q + lists;
+            if (joint < 0 || joint >= JointNames.Count || lists < 0 || !Nested(b, ref p, end, loads)) { JointLoads.Add(new(joint, -1, -1, 0)); continue; }
+            foreach (var (tag, t, n) in loads)
+            {
+                int pattern = n >= 12 ? I32(b, t + 8) - 1 : -1, dir = n >= 16 ? I32(b, t + 12) : 0;
+                var met = tag == LoadJoint && n == 32 && I32(b, t) == 1 && I32(b, t + 4) == 1 && pattern >= 0 && pattern < Patterns.Count && dir is >= 21 and <= 26 && Zero(b, t + 16, 8);
+                JointLoads.Add(met ? new(joint, pattern, dir - 21, F64(b, t + 24)) : new(joint, pattern < Patterns.Count ? pattern : -1, -1, 0));
+            }
+        }
+    }
+
     private const int TagJoint = 0x2AF9, TagFrame = 0x1B59, TagShell = 0x1B60, TagPattern = 0x1F41, TagSection = 0x2329, TagShellSection = 0x232B, TagMaterial = 0x232D;
     private const int LoadSelfWeight = 6003, LoadTemperature = 6004, LoadPoint = 6006, LoadDistributed = 6007, LoadArea = 6011;
 
@@ -225,6 +261,7 @@ public sealed class SolvedMembers
 
         ReadJoints(b, lists);
         foreach (var (at, _) in Of(TagPattern)) Patterns.Add(Str(b, at + 16).Text.Trim());
+        ReadJointLoads(b, Of(TagJointHeld));
         foreach (var (at, size) in Of(TagMaterial)) Materials.Add(ReadMaterial(b, at, size));
         foreach (var (at, size) in Of(TagSection)) Sections.Add(ReadSection(b, at, size));
         foreach (var (at, size) in Of(TagShellSection)) ShellSections.Add(ReadShellSection(b, at, size));

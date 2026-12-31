@@ -1,0 +1,262 @@
+== Diaphragm Forces
+Story	Label	UniqueName	X-Coor	Y-Coor	Z-Coor	OutputCase	CaseType	StepType	StepNumber	FXA	FYA	FXR	FYR	FXDia	FYDia
+Story2	3	11	6	0	6	Dead	LinStatic			0	0	-21.9217	19.8057	-21.9217	19.8057
+Story2	3	11	6	0	6	Live	LinStatic			0	0	-9.7442	8.7953	-9.7442	8.7953
+Story2	3	11	6	0	6	Modal	LinModEigen	Mode	1	0	0	-0.0441	1.1204	-0.0441	1.1204
+Story2	3	11	6	0	6	Modal	LinModEigen	Mode	2	0	0	1.4499	-0.0497	1.4499	-0.0497
+Story2	3	11	6	0	6	Modal	LinModEigen	Mode	3	0	0	1.1985	1.0357	1.1985	1.0357
+Story2	3	11	6	0	6	Modal	LinModEigen	Mode	4	0	0	0.1193	-5.5491	0.1193	-5.5491
+Story2	3	11	6	0	6	Modal	LinModEigen	Mode	5	0	0	7.5606	-0.1269	7.5606	-0.1269
+Story2	3	11	6	0	6	Modal	LinModEigen	Mode	6	0	0	6.7097	4.9307	6.7097	4.9307
+Story2	3	11	6	0	6	Modal	LinModEigen	Mode	7	0	0	2.3916	4.3808	2.3916	4.3808
+Story2	3	11	6	0	6	Modal	LinModEigen	Mode	8	0	0	-5.9942	-1.6602	-5.9942	-1.6602
+Story2	3	11	6	0	6	Modal	LinModEigen	Mode	9	0	0	-4.5717	-3.3436	-4.5717	-3.3436
+Story2	3	11	6	0	6	Modal	LinModEigen	Mode	10	0	0	-5.3895	3.8017	-5.3895	3.8017
+Story2	3	11	6	0	6	Modal	LinModEigen	Mode	11	0	0	-2.4276	-3.7147	-2.4276	-3.7147
+Story2	3	11	6	0	6	Modal	LinModEigen	Mode	12	0	0	-4.8796	-1.8533	-4.8796	-1.8533
+Story2	3	11	6	0	6	PX	LinStatic			0	0	-9.9904	0.34	-9.9904	0.34
+Story2	3	11	6	0	6	P-DELTA	NonStatic	Max		0	0	-24.3577	22.0045	-24.3577	22.0045
+Story2	3	11	6	0	6	P-DELTA	NonStatic	Min		0	0	-24.3577	22.0045	-24.3577	22.0045
+Story2	3	11	6	0	6	LIN	Combination			0	0	-51.8872	38.1792	-51.8872	38.1792
+Story2	3	11	6	0	6	ENV	Combination	Max		0	0	-21.9217	0.34	-21.9217	0.34
+Story2	3	11	6	0	6	ENV	Combination	Min		0	0	-9.9904	19.8057	-9.9904	19.8057
+Story2	4	12	6	6	6	Dead	LinStatic			0	0	-21.9217	-19.8057	-21.9217	-19.8057
+Story2	4	12	6	6	6	Live	LinStatic			0	0	-9.7442	-8.7953	-9.7442	-8.7953
+Story2	4	12	6	6	6	Modal	LinModEigen	Mode	1	0	0	0.0441	1.1204	0.0441	1.1204
+Story2	4	12	6	6	6	Modal	LinModEigen	Mode	2	0	0	1.4499	0.0497	1.4499	0.0497
+Story2	4	12	6	6	6	Modal	LinModEigen	Mode	3	0	0	-1.1985	1.0357	-1.1985	1.0357
+Story2	4	12	6	6	6	Modal	LinModEigen	Mode	4	0	0	-0.1193	-5.5491	-0.1193	-5.5491
+Story2	4	12	6	6	6	Modal	LinModEigen	Mode	5	0	0	7.5606	0.1269	7.5606	0.1269
+Story2	4	12	6	6	6	Modal	LinModEigen	Mode	6	0	0	-6.7097	4.9307	-6.7097	4.9307
+Story2	4	12	6	6	6	Modal	LinModEigen	Mode	7	0	0	2.3916	-4.3808	2.3916	-4.3808
+Story2	4	12	6	6	6	Modal	LinModEigen	Mode	8	0	0	5.9942	-1.6602	5.9942	-1.6602
+Story2	4	12	6	6	6	Modal	LinModEigen	Mode	9	0	0	-4.5717	3.3436	-4.5717	3.3436
+Story2	4	12	6	6	6	Modal	LinModEigen	Mode	10	0	0	5.3895	3.8017	5.3895	3.8017
+Story2	4	12	6	6	6	Modal	LinModEigen	Mode	11	0	0	-2.4276	3.7147	-2.4276	3.7147
+Story2	4	12	6	6	6	Modal	LinModEigen	Mode	12	0	0	4.8796	-1.8533	4.8796	-1.8533
+Story2	4	12	6	6	6	PX	LinStatic			0	0	-9.9904	-0.34	-9.9904	-0.34
+Story2	4	12	6	6	6	P-DELTA	NonStatic	Max		0	0	-24.3577	-22.0045	-24.3577	-22.0045
+Story2	4	12	6	6	6	P-DELTA	NonStatic	Min		0	0	-24.3577	-22.0045	-24.3577	-22.0045
+Story2	4	12	6	6	6	LIN	Combination			0	0	-51.8872	-38.1792	-51.8872	-38.1792
+Story2	4	12	6	6	6	ENV	Combination	Max		0	0	-21.9217	-19.8057	-21.9217	-19.8057
+Story2	4	12	6	6	6	ENV	Combination	Min		0	0	-9.9904	-0.34	-9.9904	-0.34
+Story2	1	9	0	0	6	Dead	LinStatic			0	0	21.9217	19.8057	21.9217	19.8057
+Story2	1	9	0	0	6	Live	LinStatic			0	0	9.7442	8.7953	9.7442	8.7953
+Story2	1	9	0	0	6	Modal	LinModEigen	Mode	1	0	0	0.0441	1.1204	0.0441	1.1204
+Story2	1	9	0	0	6	Modal	LinModEigen	Mode	2	0	0	1.4499	0.0497	1.4499	0.0497
+Story2	1	9	0	0	6	Modal	LinModEigen	Mode	3	0	0	1.1985	-1.0357	1.1985	-1.0357
+Story2	1	9	0	0	6	Modal	LinModEigen	Mode	4	0	0	-0.1193	-5.5491	-0.1193	-5.5491
+Story2	1	9	0	0	6	Modal	LinModEigen	Mode	5	0	0	7.5606	0.1269	7.5606	0.1269
+Story2	1	9	0	0	6	Modal	LinModEigen	Mode	6	0	0	6.7097	-4.9307	6.7097	-4.9307
+Story2	1	9	0	0	6	Modal	LinModEigen	Mode	7	0	0	2.3916	-4.3808	2.3916	-4.3808
+Story2	1	9	0	0	6	Modal	LinModEigen	Mode	8	0	0	5.9942	-1.6602	5.9942	-1.6602
+Story2	1	9	0	0	6	Modal	LinModEigen	Mode	9	0	0	4.5717	-3.3436	4.5717	-3.3436
+Story2	1	9	0	0	6	Modal	LinModEigen	Mode	10	0	0	-5.3895	-3.8017	-5.3895	-3.8017
+Story2	1	9	0	0	6	Modal	LinModEigen	Mode	11	0	0	-2.4276	3.7147	-2.4276	3.7147
+Story2	1	9	0	0	6	Modal	LinModEigen	Mode	12	0	0	4.8796	-1.8533	4.8796	-1.8533
+Story2	1	9	0	0	6	PX	LinStatic			20	0	-10.0096	-0.3352	9.9904	-0.3352
+Story2	1	9	0	0	6	P-DELTA	NonStatic	Max		0	0	24.3577	22.0045	24.3577	22.0045
+Story2	1	9	0	0	6	P-DELTA	NonStatic	Min		0	0	24.3577	22.0045	24.3577	22.0045
+Story2	1	9	0	0	6	LIN	Combination			20	0	31.8872	37.5041	51.8872	37.5041
+Story2	1	9	0	0	6	ENV	Combination	Max		0	0	-10.0096	-0.3352	9.9904	-0.3352
+Story2	1	9	0	0	6	ENV	Combination	Min		20	0	21.9217	19.8057	21.9217	19.8057
+Story2	2	10	0	6	6	Dead	LinStatic			0	0	21.9217	-19.8057	21.9217	-19.8057
+Story2	2	10	0	6	6	Live	LinStatic			0	0	9.7442	-8.7953	9.7442	-8.7953
+Story2	2	10	0	6	6	Modal	LinModEigen	Mode	1	0	0	-0.0441	1.1204	-0.0441	1.1204
+Story2	2	10	0	6	6	Modal	LinModEigen	Mode	2	0	0	1.4499	-0.0497	1.4499	-0.0497
+Story2	2	10	0	6	6	Modal	LinModEigen	Mode	3	0	0	-1.1985	-1.0357	-1.1985	-1.0357
+Story2	2	10	0	6	6	Modal	LinModEigen	Mode	4	0	0	0.1193	-5.5491	0.1193	-5.5491
+Story2	2	10	0	6	6	Modal	LinModEigen	Mode	5	0	0	7.5606	-0.1269	7.5606	-0.1269
+Story2	2	10	0	6	6	Modal	LinModEigen	Mode	6	0	0	-6.7097	-4.9307	-6.7097	-4.9307
+Story2	2	10	0	6	6	Modal	LinModEigen	Mode	7	0	0	2.3916	4.3808	2.3916	4.3808
+Story2	2	10	0	6	6	Modal	LinModEigen	Mode	8	0	0	-5.9942	-1.6602	-5.9942	-1.6602
+Story2	2	10	0	6	6	Modal	LinModEigen	Mode	9	0	0	4.5717	3.3436	4.5717	3.3436
+Story2	2	10	0	6	6	Modal	LinModEigen	Mode	10	0	0	5.3895	-3.8017	5.3895	-3.8017
+Story2	2	10	0	6	6	Modal	LinModEigen	Mode	11	0	0	-2.4276	-3.7147	-2.4276	-3.7147
+Story2	2	10	0	6	6	Modal	LinModEigen	Mode	12	0	0	-4.8796	-1.8533	-4.8796	-1.8533
+Story2	2	10	0	6	6	PX	LinStatic			20	0	-10.0096	0.3352	9.9904	0.3352
+Story2	2	10	0	6	6	P-DELTA	NonStatic	Max		0	0	24.3577	-22.0045	24.3577	-22.0045
+Story2	2	10	0	6	6	P-DELTA	NonStatic	Min		0	0	24.3577	-22.0045	24.3577	-22.0045
+Story2	2	10	0	6	6	LIN	Combination			20	0	31.8872	-37.5041	51.8872	-37.5041
+Story2	2	10	0	6	6	ENV	Combination	Max		0	0	-10.0096	-19.8057	9.9904	-19.8057
+Story2	2	10	0	6	6	ENV	Combination	Min		20	0	21.9217	0.3352	21.9217	0.3352
+Story1	3	6	6	0	3	Dead	LinStatic			21.9217	-19.8057	-7.5356	7.1639	14.3861	-12.6418
+Story1	3	6	6	0	3	Live	LinStatic			9.7442	-8.7953	-3.3495	3.1812	6.3947	-5.6141
+Story1	3	6	6	0	3	Modal	LinModEigen	Mode	1	0.0441	-1.1204	-0.0276	1.7466	0.0165	0.6262
+Story1	3	6	6	0	3	Modal	LinModEigen	Mode	2	-1.4499	0.0497	2.2168	-0.0289	0.7669	0.0208
+Story1	3	6	6	0	3	Modal	LinModEigen	Mode	3	-1.1985	-1.0357	2.0884	1.5236	0.8899	0.4879
+Story1	3	6	6	0	3	Modal	LinModEigen	Mode	4	-0.1193	5.5491	-0.0434	5.3397	-0.1627	10.8888
+Story1	3	6	6	0	3	Modal	LinModEigen	Mode	5	-7.5606	0.1269	-8.1167	0.0449	-15.6773	0.1718
+Story1	3	6	6	0	3	Modal	LinModEigen	Mode	6	-6.7097	-4.9307	-7.027	-4.6767	-13.7367	-9.6073
+Story1	3	6	6	0	3	Modal	LinModEigen	Mode	7	-2.3916	-4.3808	-3.4444	-6.4659	-5.836	-10.8466
+Story1	3	6	6	0	3	Modal	LinModEigen	Mode	8	5.9942	1.6602	9.5356	2.2946	15.5298	3.9548
+Story1	3	6	6	0	3	Modal	LinModEigen	Mode	9	4.5717	3.3436	7.5251	5.1326	12.0969	8.4762
+Story1	3	6	6	0	3	Modal	LinModEigen	Mode	10	5.3895	-3.8017	7.512	-5.0077	12.9015	-8.8095
+Story1	3	6	6	0	3	Modal	LinModEigen	Mode	11	2.4276	3.7147	1.1267	1.9626	3.5544	5.6773
+Story1	3	6	6	0	3	Modal	LinModEigen	Mode	12	4.8796	1.8533	3.2361	0.7183	8.1157	2.5716
+Story1	3	6	6	0	3	PX	LinStatic			9.9904	-0.34	-14.9662	0.1979	-4.9758	-0.142
+Story1	3	6	6	0	3	P-DELTA	NonStatic	Max		24.3577	-22.0045	-8.373	7.9592	15.9848	-14.0453
+Story1	3	6	6	0	3	P-DELTA	NonStatic	Min		24.3577	-22.0045	-8.373	7.9592	15.9848	-14.0453
+Story1	3	6	6	0	3	LIN	Combination			51.8872	-38.1792	-29.3681	13.8845	22.5191	-24.2947
+Story1	3	6	6	0	3	ENV	Combination	Max		9.9904	-19.8057	-14.9662	0.1979	-4.9758	-12.6418
+Story1	3	6	6	0	3	ENV	Combination	Min		21.9217	-0.34	-7.5356	7.1639	14.3861	-0.142
+Story1	4	8	6	6	3	Dead	LinStatic			21.9217	19.8057	-7.5356	-7.1639	14.3861	12.6418
+Story1	4	8	6	6	3	Live	LinStatic			9.7442	8.7953	-3.3495	-3.1812	6.3947	5.6141
+Story1	4	8	6	6	3	Modal	LinModEigen	Mode	1	-0.0441	-1.1204	0.0276	1.7466	-0.0165	0.6262
+Story1	4	8	6	6	3	Modal	LinModEigen	Mode	2	-1.4499	-0.0497	2.2168	0.0289	0.7669	-0.0208
+Story1	4	8	6	6	3	Modal	LinModEigen	Mode	3	1.1985	-1.0357	-2.0884	1.5236	-0.8899	0.4879
+Story1	4	8	6	6	3	Modal	LinModEigen	Mode	4	0.1193	5.5491	0.0434	5.3397	0.1627	10.8888
+Story1	4	8	6	6	3	Modal	LinModEigen	Mode	5	-7.5606	-0.1269	-8.1167	-0.0449	-15.6773	-0.1718
+Story1	4	8	6	6	3	Modal	LinModEigen	Mode	6	6.7097	-4.9307	7.027	-4.6767	13.7367	-9.6073
+Story1	4	8	6	6	3	Modal	LinModEigen	Mode	7	-2.3916	4.3808	-3.4444	6.4659	-5.836	10.8466
+Story1	4	8	6	6	3	Modal	LinModEigen	Mode	8	-5.9942	1.6602	-9.5356	2.2946	-15.5298	3.9548
+Story1	4	8	6	6	3	Modal	LinModEigen	Mode	9	4.5717	-3.3436	7.5251	-5.1326	12.0969	-8.4762
+Story1	4	8	6	6	3	Modal	LinModEigen	Mode	10	-5.3895	-3.8017	-7.512	-5.0077	-12.9015	-8.8095
+Story1	4	8	6	6	3	Modal	LinModEigen	Mode	11	2.4276	-3.7147	1.1267	-1.9626	3.5544	-5.6773
+Story1	4	8	6	6	3	Modal	LinModEigen	Mode	12	-4.8796	1.8533	-3.2361	0.7183	-8.1157	2.5716
+Story1	4	8	6	6	3	PX	LinStatic			9.9904	0.34	-14.9662	-0.1979	-4.9758	0.142
+Story1	4	8	6	6	3	P-DELTA	NonStatic	Max		24.3577	22.0045	-8.373	-7.9592	15.9848	14.0453
+Story1	4	8	6	6	3	P-DELTA	NonStatic	Min		24.3577	22.0045	-8.373	-7.9592	15.9848	14.0453
+Story1	4	8	6	6	3	LIN	Combination			51.8872	38.1792	-29.3681	-13.8845	22.5191	24.2947
+Story1	4	8	6	6	3	ENV	Combination	Max		9.9904	0.34	-14.9662	-7.1639	-4.9758	0.142
+Story1	4	8	6	6	3	ENV	Combination	Min		21.9217	19.8057	-7.5356	-0.1979	14.3861	12.6418
+Story1	1	2	0	0	3	Dead	LinStatic			-21.9217	-19.8057	7.5356	7.1639	-14.3861	-12.6418
+Story1	1	2	0	0	3	Live	LinStatic			-9.7442	-8.7953	3.3495	3.1812	-6.3947	-5.6141
+Story1	1	2	0	0	3	Modal	LinModEigen	Mode	1	-0.0441	-1.1204	0.0276	1.7466	-0.0165	0.6262
+Story1	1	2	0	0	3	Modal	LinModEigen	Mode	2	-1.4499	-0.0497	2.2168	0.0289	0.7669	-0.0208
+Story1	1	2	0	0	3	Modal	LinModEigen	Mode	3	-1.1985	1.0357	2.0884	-1.5236	0.8899	-0.4879
+Story1	1	2	0	0	3	Modal	LinModEigen	Mode	4	0.1193	5.5491	0.0434	5.3397	0.1627	10.8888
+Story1	1	2	0	0	3	Modal	LinModEigen	Mode	5	-7.5606	-0.1269	-8.1167	-0.0449	-15.6773	-0.1718
+Story1	1	2	0	0	3	Modal	LinModEigen	Mode	6	-6.7097	4.9307	-7.027	4.6767	-13.7367	9.6073
+Story1	1	2	0	0	3	Modal	LinModEigen	Mode	7	-2.3916	4.3808	-3.4444	6.4659	-5.836	10.8466
+Story1	1	2	0	0	3	Modal	LinModEigen	Mode	8	-5.9942	1.6602	-9.5356	2.2946	-15.5298	3.9548
+Story1	1	2	0	0	3	Modal	LinModEigen	Mode	9	-4.5717	3.3436	-7.5251	5.1326	-12.0969	8.4762
+Story1	1	2	0	0	3	Modal	LinModEigen	Mode	10	5.3895	3.8017	7.512	5.0077	12.9015	8.8095
+Story1	1	2	0	0	3	Modal	LinModEigen	Mode	11	2.4276	-3.7147	1.1267	-1.9626	3.5544	-5.6773
+Story1	1	2	0	0	3	Modal	LinModEigen	Mode	12	-4.8796	1.8533	-3.2361	0.7183	-8.1157	2.5716
+Story1	1	2	0	0	3	PX	LinStatic			20.0096	0.3352	-15.0338	-0.1853	4.9758	0.1498
+Story1	1	2	0	0	3	P-DELTA	NonStatic	Max		-24.3577	-22.0045	8.373	7.9592	-15.9848	-14.0453
+Story1	1	2	0	0	3	P-DELTA	NonStatic	Min		-24.3577	-22.0045	8.373	7.9592	-15.9848	-14.0453
+Story1	1	2	0	0	3	LIN	Combination			-21.8872	-37.5041	-0.6319	13.5013	-22.5191	-24.0028
+Story1	1	2	0	0	3	ENV	Combination	Max		-21.9217	-19.8057	-15.0338	-0.1853	-14.3861	-12.6418
+Story1	1	2	0	0	3	ENV	Combination	Min		20.0096	0.3352	7.5356	7.1639	4.9758	0.1498
+Story1	2	4	0	6	3	Dead	LinStatic			-21.9217	19.8057	7.5356	-7.1639	-14.3861	12.6418
+Story1	2	4	0	6	3	Live	LinStatic			-9.7442	8.7953	3.3495	-3.1812	-6.3947	5.6141
+Story1	2	4	0	6	3	Modal	LinModEigen	Mode	1	0.0441	-1.1204	-0.0276	1.7466	0.0165	0.6262
+Story1	2	4	0	6	3	Modal	LinModEigen	Mode	2	-1.4499	0.0497	2.2168	-0.0289	0.7669	0.0208
+Story1	2	4	0	6	3	Modal	LinModEigen	Mode	3	1.1985	1.0357	-2.0884	-1.5236	-0.8899	-0.4879
+Story1	2	4	0	6	3	Modal	LinModEigen	Mode	4	-0.1193	5.5491	-0.0434	5.3397	-0.1627	10.8888
+Story1	2	4	0	6	3	Modal	LinModEigen	Mode	5	-7.5606	0.1269	-8.1167	0.0449	-15.6773	0.1718
+Story1	2	4	0	6	3	Modal	LinModEigen	Mode	6	6.7097	4.9307	7.027	4.6767	13.7367	9.6073
+Story1	2	4	0	6	3	Modal	LinModEigen	Mode	7	-2.3916	-4.3808	-3.4444	-6.4659	-5.836	-10.8466
+Story1	2	4	0	6	3	Modal	LinModEigen	Mode	8	5.9942	1.6602	9.5356	2.2946	15.5298	3.9548
+Story1	2	4	0	6	3	Modal	LinModEigen	Mode	9	-4.5717	-3.3436	-7.5251	-5.1326	-12.0969	-8.4762
+Story1	2	4	0	6	3	Modal	LinModEigen	Mode	10	-5.3895	3.8017	-7.512	5.0077	-12.9015	8.8095
+Story1	2	4	0	6	3	Modal	LinModEigen	Mode	11	2.4276	3.7147	1.1267	1.9626	3.5544	5.6773
+Story1	2	4	0	6	3	Modal	LinModEigen	Mode	12	4.8796	1.8533	3.2361	0.7183	8.1157	2.5717
+Story1	2	4	0	6	3	PX	LinStatic			20.0096	-0.3352	-15.0338	0.1853	4.9758	-0.1498
+Story1	2	4	0	6	3	P-DELTA	NonStatic	Max		-24.3577	22.0045	8.373	-7.9592	-15.9848	14.0453
+Story1	2	4	0	6	3	P-DELTA	NonStatic	Min		-24.3577	22.0045	8.373	-7.9592	-15.9848	14.0453
+Story1	2	4	0	6	3	LIN	Combination			-21.8872	37.5041	-0.6319	-13.5013	-22.5191	24.0028
+Story1	2	4	0	6	3	ENV	Combination	Max		-21.9217	-0.3352	-15.0338	-7.1639	-14.3861	-0.1498
+Story1	2	4	0	6	3	ENV	Combination	Min		20.0096	19.8057	7.5356	0.1853	4.9758	12.6418
+== Area Assignments - Summary
+Story	Label	UniqueName	SectProp	PropType
+Story2	F1	2	SLAB	Slab
+Story1	F1	1	SLAB	Slab
+== Frame Assignments - Summary
+Story	Label	UniqueName	Type	Length	AnalysisSect	DesignSect	MaxStaSpcg	MinNumSta
+Story2	B1	13	Beam	6	BM	N/A	0.5	
+Story2	B2	14	Beam	6	BM	N/A	0.5	
+Story2	B3	15	Beam	6	BM	N/A	0.5	
+Story2	B4	16	Beam	6	BM	N/A	0.5	
+Story2	C1	9	Column	3	COL	N/A		3
+Story2	C2	10	Column	3	COL	N/A		3
+Story2	C3	11	Column	3	COL	N/A		3
+Story2	C4	12	Column	3	COL	N/A		3
+Story1	B1	5	Beam	6	BM	N/A	0.5	
+Story1	B2	6	Beam	6	BM	N/A	0.5	
+Story1	B3	7	Beam	6	BM	N/A	0.5	
+Story1	B4	8	Beam	6	BM	N/A	0.5	
+Story1	C1	1	Column	3	COL	N/A		3
+Story1	C2	2	Column	3	COL	N/A		3
+Story1	C3	3	Column	3	COL	N/A		3
+Story1	C4	4	Column	3	COL	N/A		3
+== Objects and Elements - Joints
+Story	ElmName	ObjType	ObjLabel	ObjName	GlobalX	GlobalY	GlobalZ
+Story2	9	Joint	1	9	0	0	6
+Story2	10	Joint	2	10	0	6	6
+Story2	11	Joint	3	11	6	0	6
+Story2	12	Joint	4	12	6	6	6
+Story2	~13	Shell	F1	2	6	1.2	6
+Story2	~14	Shell	F1	2	4.8	1.2	6
+Story2	~15	Shell	F1	2	4.8	0	6
+Story2	~16	Shell	F1	2	6	2.4	6
+Story2	~17	Shell	F1	2	4.8	2.4	6
+Story2	~18	Shell	F1	2	6	3.6	6
+Story2	~19	Shell	F1	2	4.8	3.6	6
+Story2	~20	Shell	F1	2	6	4.8	6
+Story2	~21	Shell	F1	2	4.8	4.8	6
+Story2	~22	Shell	F1	2	4.8	6	6
+Story2	~23	Shell	F1	2	3.6	1.2	6
+Story2	~24	Shell	F1	2	3.6	0	6
+Story2	~25	Shell	F1	2	3.6	2.4	6
+Story2	~26	Shell	F1	2	3.6	3.6	6
+Story2	~27	Shell	F1	2	3.6	4.8	6
+Story2	~28	Shell	F1	2	3.6	6	6
+Story2	~29	Shell	F1	2	2.4	1.2	6
+Story2	~30	Shell	F1	2	2.4	0	6
+Story2	~31	Shell	F1	2	2.4	2.4	6
+Story2	~32	Shell	F1	2	2.4	3.6	6
+Story2	~33	Shell	F1	2	2.4	4.8	6
+Story2	~34	Shell	F1	2	2.4	6	6
+Story2	~35	Shell	F1	2	1.2	1.2	6
+Story2	~36	Shell	F1	2	1.2	0	6
+Story2	~37	Shell	F1	2	1.2	2.4	6
+Story2	~38	Shell	F1	2	1.2	3.6	6
+Story2	~39	Shell	F1	2	1.2	4.8	6
+Story2	~40	Shell	F1	2	1.2	6	6
+Story2	~41	Shell	F1	2	0	1.2	6
+Story2	~42	Shell	F1	2	0	2.4	6
+Story2	~43	Shell	F1	2	0	3.6	6
+Story2	~44	Shell	F1	2	0	4.8	6
+Story1	2	Joint	1	2	0	0	3
+Story1	4	Joint	2	4	0	6	3
+Story1	6	Joint	3	6	6	0	3
+Story1	8	Joint	4	8	6	6	3
+Story1	~45	Shell	F1	1	6	1.2	3
+Story1	~46	Shell	F1	1	4.8	1.2	3
+Story1	~47	Shell	F1	1	4.8	0	3
+Story1	~48	Shell	F1	1	6	2.4	3
+Story1	~49	Shell	F1	1	4.8	2.4	3
+Story1	~50	Shell	F1	1	6	3.6	3
+Story1	~51	Shell	F1	1	4.8	3.6	3
+Story1	~52	Shell	F1	1	6	4.8	3
+Story1	~53	Shell	F1	1	4.8	4.8	3
+Story1	~54	Shell	F1	1	4.8	6	3
+Story1	~55	Shell	F1	1	3.6	1.2	3
+Story1	~56	Shell	F1	1	3.6	0	3
+Story1	~57	Shell	F1	1	3.6	2.4	3
+Story1	~58	Shell	F1	1	3.6	3.6	3
+Story1	~59	Shell	F1	1	3.6	4.8	3
+Story1	~60	Shell	F1	1	3.6	6	3
+Story1	~61	Shell	F1	1	2.4	1.2	3
+Story1	~62	Shell	F1	1	2.4	0	3
+Story1	~63	Shell	F1	1	2.4	2.4	3
+Story1	~64	Shell	F1	1	2.4	3.6	3
+Story1	~65	Shell	F1	1	2.4	4.8	3
+Story1	~66	Shell	F1	1	2.4	6	3
+Story1	~67	Shell	F1	1	1.2	1.2	3
+Story1	~68	Shell	F1	1	1.2	0	3
+Story1	~69	Shell	F1	1	1.2	2.4	3
+Story1	~70	Shell	F1	1	1.2	3.6	3
+Story1	~71	Shell	F1	1	1.2	4.8	3
+Story1	~72	Shell	F1	1	1.2	6	3
+Story1	~73	Shell	F1	1	0	1.2	3
+Story1	~74	Shell	F1	1	0	2.4	3
+Story1	~75	Shell	F1	1	0	3.6	3
+Story1	~76	Shell	F1	1	0	4.8	3
+Base	1	Joint	1	1	0	0	0
+Base	3	Joint	2	3	0	6	0
+Base	5	Joint	3	5	6	0	0
+Base	7	Joint	4	7	6	6	0
