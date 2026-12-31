@@ -337,10 +337,10 @@ static class ExtrasTests
             var ec = Fn("function etnCommands()");
             Check(ec.Contains("dialog(\"Engine Commands\"", StringComparison.Ordinal) && html.Contains("e.key.toLowerCase() !== \"e\" || (e.getModifierState && e.getModifierState(\"AltGraph\"))", StringComparison.Ordinal), "no Engine Commands list on Ctrl+Alt+E");
         });
-        yield return ("extras: Section Designer's Moment-Curvature Curve opens ETABS 23.2's Moment Curvature Plot (SD 124-127) and shows no Engine values", () =>
+        yield return ("extras: Section Designer's Moment-Curvature Curve opens ETABS 23.2's Moment Curvature Plot (SD 124-127), is grey for steel alone, and names what it was not compared for", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            foreach (var part in new[] { "dialog(\"Moment Curvature Plot\"", "Axial Force, P&nbsp; (Tension Positive)", "<button id=\"mcT\">Show Table...</button>", "dialog(\"Moment Curvature Data\"", "() => sdMomentCurvatureForm(sd, u), \"\", () => !hasArea()" })
+            foreach (var part in new[] { "dialog(\"Moment Curvature Plot\"", "Axial Force, P&nbsp; (Tension Positive)", "<button id=\"mcT\">Show Table...</button>", "dialog(\"Moment Curvature Data\"", "() => sdMomentCurvatureForm(sd, u, base, bars), \"\", () => !hasConcrete()", "function sdMomentCurvature(", "so this curve is not shown." })
                 Check(html.Contains(part), "Moment-Curvature lacks " + part);
             Check(!html.Contains("notYet(\"Moment-Curvature Curve\")"), "Moment-Curvature is still a not-yet item");
         });
