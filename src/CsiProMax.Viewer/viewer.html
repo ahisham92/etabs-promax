@@ -8539,7 +8539,7 @@ const hmU = () => { const u = (hm.defs && hm.defs.units) || {}; return {f: hmFor
 function modelerMenus(m) {
   etnStash.items = {}; // each build hands Engine Commands its items afresh, for the model's program only
   etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"]]);
-  etnStash("View", [["Line Thickness...", "m:look:lines"], ["Details on Hover...", "m:look:hover"]]);
+  etnStash("View", [["Line Thickness...", "m:look:lines"], ["Details on Hover...", "m:look:hover"], ["Rendered View (Ray Tracing)...", "m:look:rays"]]);
   const s = hm.state || {}, any = sel.size > 0, fr = [...sel].some(id => (objOf(id) || {}).type === "f"), ar = [...sel].some(id => (objOf(id) || {}).type === "a");
   m.File = [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], 0, ["Save", "m:save", "Ctrl+S"], ["Save As...", "m:saveAs"], 0,
     ["Model for " + progLabel(program) + " (change)...", "m:program"], 0,
@@ -14066,6 +14066,276 @@ function lookLines() {
   d.querySelectorAll("[data-w]").forEach(b => { b.oninput = () => { q(d, `[data-s="${b.dataset.w}"]`).style.borderTopWidth = Math.max(1, Math.min(20, +b.value || 1)) + "px"; }; b.oninput(); });
   return d;
 }
+// ---- Show Rendered View (Ray Tracing): the active view's model as solids of their sections and thickness, lit, shaded and
+// mirrored (Ahmed 2026-12-31, for ETABS, SAP2000 and SAFE models). From Cobalt, by Joey (cubicrootofi): the way a ray is
+// followed and lit, its shader, its numbers and the packing of the scene (Ui/RayTracer.cs, Web/View3D/raytrace.js); the
+// scene itself comes from this page's own model. The graphics card draws a band of rows at a time, since Windows resets a
+// card that is busy for about 2 seconds; the processor draws the same picture in as many workers as asked for. ----
+const RAY = {
+  // The materials: ground, steel, concrete, others, floors, walls; the share each mirrors and lets through.
+  color: [1, 1, 1, 0.60, 0.64, 0.86, 0.76, 0.76, 0.76, 0.74, 0.71, 0.62, 0.88, 0.88, 0.88, 0.87, 0.80, 0.74], reflect: [0.30, 0.20, 0.05, 0.05, 0.05, 0.05], transmit: [0, 0, 0, 0, 0.20, 0.20],
+  sky: 0.80, ambient: 0.30, gain: 1.4, shine: 40, spark: 0.5, depth: 4, minWeight: 0.05, check: 0.05, checkShade: 0.82, texW: 4096, lights: 8,
+};
+const RAY_VS = `#version 300 es
+in vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }`;
+const RAY_FS = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D uTri, uNode, uHole; uniform int uNodes; uniform vec3 uA0, uAx, uAy, uB0, uBx, uBy; uniform vec2 uSamples[16]; uniform int uNSamples; uniform float uBlock;
+uniform vec3 uMatColor[6]; uniform float uMatReflect[6], uMatTransmit[6]; uniform vec3 uMid; uniform float uSky, uAmbient, uGain, uShine, uSpark, uEps, uGroundZ, uSize, uCheck, uCheckShade, uMinWeight;
+uniform int uMaxDepth, uLights; uniform vec3 uLightAt[8], uLightColor[8]; uniform bool uDiffuse, uShadow, uSpec, uReflect, uRefract, uTexture;
+out vec4 outColor;
+const float FAR = 1e30; const int STACK = 64; const int RAYS = 16;
+vec4 F(sampler2D t, int i) { int w = textureSize(t, 0).x; return texelFetch(t, ivec2(i % w, i / w), 0); }
+bool hitsBox(vec3 mn, vec3 mx, vec3 o, vec3 inv, float tMax) { vec3 t0 = (mn - o) * inv, t1 = (mx - o) * inv, lo = min(t0, t1), hi = max(t0, t1); return max(max(lo.x, lo.y), max(lo.z, 0.)) <= min(min(hi.x, hi.y), min(hi.z, tMax)); }
+float hitTri(int i, vec3 o, vec3 d) {
+  vec3 a = F(uTri, 4 * i).xyz, e1 = F(uTri, 4 * i + 1).xyz, e2 = F(uTri, 4 * i + 2).xyz, p = cross(d, e2); float det = dot(e1, p); if (abs(det) < 1e-12) return -1.;
+  float f = 1. / det; vec3 s = o - a; float u = f * dot(s, p); if (u < 0. || u > 1.) return -1.; vec3 q = cross(s, e1); float v = f * dot(d, q); if (v < 0. || u + v > 1.) return -1.; return f * dot(e2, q);
+}
+vec2 corner(int at, int i) { vec4 t = F(uHole, at + i / 2); return i % 2 == 0 ? t.xy : t.zw; }
+bool inOpening(int h, vec3 p) {
+  vec4 h0 = F(uHole, h), h1 = F(uHole, h + 1), h2 = F(uHole, h + 2); vec3 dd = p - h0.xyz; float x = dot(dd, h1.xyz), y = dot(dd, h2.xyz); int at = h + 3;
+  for (int r = 0; r < int(h0.w); r++) { int n = int(F(uHole, at).x); at++; bool inside = false;
+    for (int i = 0, j = n - 1; i < n; j = i++) { vec2 a = corner(at, i), b = corner(at, j); if ((a.y > y) != (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside = !inside; }
+    if (inside) return true; at += (n + 1) / 2; }
+  return false;
+}
+int nearest(vec3 o, vec3 d, inout float tMax, bool any) {
+  if (uNodes == 0) return -1;
+  vec3 dd = vec3(abs(d.x) < 1e-20 ? 1e-20 : d.x, abs(d.y) < 1e-20 ? 1e-20 : d.y, abs(d.z) < 1e-20 ? 1e-20 : d.z), inv = 1. / dd;
+  int stack[STACK]; int sp = 0, best = -1; stack[sp++] = 0;
+  while (sp > 0) {
+    int k = stack[--sp]; vec4 n0 = F(uNode, 2 * k), n1 = F(uNode, 2 * k + 1); if (!hitsBox(n0.xyz, n1.xyz, o, inv, tMax)) continue;
+    int left = int(n0.w);
+    if (left < 0) { int start = -1 - left, count = int(n1.w);
+      for (int q = start; q < start + count; q++) { float t = hitTri(q, o, d); if (t <= uEps || t >= tMax) continue; int h = int(F(uTri, 4 * q + 1).w); if (h >= 0 && inOpening(h, o + d * t)) continue; best = q; tMax = t; if (any) return best; }
+      continue; }
+    if (sp + 2 > STACK) break; stack[sp++] = int(n1.w); stack[sp++] = left;
+  }
+  return best;
+}
+// Each ray's mirrored and see-through rays wait on a small stack with their share of the pixel.
+vec3 trace(vec3 o0, vec3 d0) {
+  vec3 ro[RAYS], rd[RAYS]; float share[RAYS], weight[RAYS]; int depth[RAYS]; ro[0] = o0; rd[0] = d0; share[0] = 1.; weight[0] = 1.; depth[0] = 0; int nr = 1; vec3 sum = vec3(0.);
+  while (nr > 0) {
+    nr--; vec3 o = ro[nr], d = rd[nr]; float sh = share[nr], wt = weight[nr]; int dep = depth[nr]; float t = FAR; int tri = nearest(o, d, t, false);
+    float tg = d.z < 0. && o.z > uGroundZ ? (uGroundZ - o.z) / d.z : FAR; if (tri < 0 && tg >= FAR) { sum += sh * uSky; continue; }
+    bool ground = tg < t; vec3 p = o + d * (ground ? tg : t), n = ground ? vec3(0., 0., 1.) : F(uTri, 4 * tri + 3).xyz; if (dot(n, d) > 0.) n = -n;
+    int m = ground ? 0 : int(F(uTri, 4 * tri).w); vec3 col = uMatColor[m];
+    if (!ground) { float own = F(uTri, 4 * tri + 2).w; if (own >= 0.) { int c24 = int(own); col = vec3(float(c24 >> 16), float((c24 >> 8) & 255), float(c24 & 255)) / 255.; } }
+    if (ground && uTexture) { vec3 q = p + uMid; float st = uSize * uCheck; if (((int(floor(q.x / st)) + int(floor(q.y / st))) & 1) == 1) col *= uCheckShade; }
+    vec3 c = col * uAmbient, off = p + n * uEps;
+    for (int l = 0; l < uLights; l++) {
+      vec3 toL = uLightAt[l] - p; float dist = length(toL); if (dist < 1e-6) continue; toL /= dist; float ndl = dot(n, toL); if (ndl <= 0.) continue;
+      if (uShadow) { float tl = dist; if (nearest(off, toL, tl, true) >= 0) continue; }
+      c += col * uLightColor[l] * (uGain * (uDiffuse ? ndl : 1.)); if (uSpec) c += uLightColor[l] * (pow(max(0., dot(reflect(-toL, n), -d)), uShine) * uSpark);
+    }
+    float mr = uMatReflect[m], mt = uMatTransmit[m], R = uReflect && dep < uMaxDepth && wt * mr >= uMinWeight ? mr : 0., T = uRefract && dep < uMaxDepth && wt * mt >= uMinWeight ? mt : 0.;
+    sum += sh * (1. - R) * (1. - T) * clamp(c, 0., 1.);
+    if (R > 0. && nr < RAYS) { ro[nr] = off; rd[nr] = reflect(d, n); share[nr] = sh * R * (1. - T); weight[nr] = wt * mr; depth[nr] = dep + 1; nr++; }
+    if (T > 0. && nr < RAYS) { ro[nr] = p - n * uEps; rd[nr] = d; share[nr] = sh * T; weight[nr] = wt * mt; depth[nr] = dep + 1; nr++; }
+  }
+  return sum;
+}
+void main() {
+  vec2 base = floor(floor(gl_FragCoord.xy) / uBlock) * uBlock; vec3 sum = vec3(0.);
+  for (int k = 0; k < uNSamples; k++) { vec2 at = base + uSamples[k]; vec3 a = uA0 + uAx * at.x + uAy * at.y, b = uB0 + uBx * at.x + uBy * at.y; sum += trace(a, normalize(b - a)); }
+  outColor = vec4((floor(clamp(sum / float(uNSamples), 0., 1.) * 255.) + .25) / 255., 1.);
+}`;
+// Runs in a worker: sorts the triangles into boxes in boxes (halved at the middle, down to four triangles), and follows
+// the rays on the processor. It is sent to the worker as its own text, so it uses nothing of the page.
+function rayWorker() {
+  let S = null;
+  function build(P, M, H, C) { // corners (9 a triangle, from the scene's middle), material, opening, own colour
+    const n = M.length, cen = new Float32Array(n * 3), order = new Int32Array(n), node = [];
+    for (let i = 0; i < n; i++) { order[i] = i; for (let k = 0; k < 3; k++) cen[3 * i + k] = (P[9 * i + k] + P[9 * i + 3 + k] + P[9 * i + 6 + k]) / 3; }
+    const nth = (from, to, mid, ax) => { let lo = from, hi = to - 1; while (lo < hi) { const pv = cen[3 * order[(lo + hi) >> 1] + ax]; let i = lo, j = hi; while (i <= j) { while (cen[3 * order[i] + ax] < pv) i++; while (cen[3 * order[j] + ax] > pv) j--; if (i <= j) { const t = order[i]; order[i] = order[j]; order[j] = t; i++; j--; } } if (mid <= j) hi = j; else if (mid >= i) lo = i; else break; } };
+    const split = (from, to) => {
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+      for (let q = from; q < to; q++) { const b = 9 * order[q]; for (let v = 0; v < 9; v += 3) { const x = P[b + v], y = P[b + v + 1], z = P[b + v + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; } }
+      const me = node.length / 8; node.push(x0, y0, z0, 0, x1, y1, z1, 0);
+      if (to - from <= 4) { node[8 * me + 3] = -1 - from; node[8 * me + 7] = to - from; return me; }
+      const sx = x1 - x0, sy = y1 - y0, sz = z1 - z0, mid = (from + to) >> 1; nth(from, to, mid, sx >= sy && sx >= sz ? 0 : sy >= sz ? 1 : 2);
+      const l = split(from, mid), r = split(mid, to); node[8 * me + 3] = l; node[8 * me + 7] = r; return me;
+    };
+    if (n) split(0, n);
+    const T = new Float32Array(n * 16);
+    for (let q = 0; q < n; q++) {
+      const i = order[q], b = 9 * i, o = 16 * q, e = [0, 1, 2].map(k => P[b + 3 + k] - P[b + k]), f = [0, 1, 2].map(k => P[b + 6 + k] - P[b + k]), c = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]], l = Math.hypot(...c);
+      T.set([P[b], P[b + 1], P[b + 2], M[i], ...e, H[i], ...f, C[i], ...(l > 0 ? c.map(v => v / l) : [0, 0, 1]), 0], o);
+    }
+    return {tri: T, node: new Float32Array(node), nodes: node.length / 8};
+  }
+  const stack = new Int32Array(128), hit = {i: -1, t: 0};
+  function inside(h, x, y, z) {
+    const D = S.hole, a = 4 * h, dx = x - D[a], dy = y - D[a + 1], dz = z - D[a + 2], u = dx * D[a + 4] + dy * D[a + 5] + dz * D[a + 6], v = dx * D[a + 8] + dy * D[a + 9] + dz * D[a + 10]; let at = a + 12;
+    for (let r = 0; r < D[a + 3]; r++) { const n = D[at]; at += 4; let on = false; for (let i = 0, j = n - 1; i < n; j = i++) { const xi = D[at + 2 * i], yi = D[at + 2 * i + 1], xj = D[at + 2 * j], yj = D[at + 2 * j + 1]; if ((yi > v) !== (yj > v) && u < (xj - xi) * (v - yi) / (yj - yi) + xi) on = !on; } if (on) return true; at += 4 * ((n + 1) >> 1); }
+    return false;
+  }
+  function nearest(ox, oy, oz, dx, dy, dz, tMax, any) {
+    hit.i = -1; hit.t = tMax; if (!S.nodes) return -1;
+    const N = S.node, T = S.tri, ix = 1 / (Math.abs(dx) < 1e-20 ? 1e-20 : dx), iy = 1 / (Math.abs(dy) < 1e-20 ? 1e-20 : dy), iz = 1 / (Math.abs(dz) < 1e-20 ? 1e-20 : dz); let sp = 0; stack[sp++] = 0;
+    while (sp > 0) {
+      const k = 8 * stack[--sp]; let a = (N[k] - ox) * ix, b = (N[k + 4] - ox) * ix, lo = 0, hi = tMax, t; if (a > b) { t = a; a = b; b = t; } if (a > lo) lo = a; if (b < hi) hi = b;
+      a = (N[k + 1] - oy) * iy; b = (N[k + 5] - oy) * iy; if (a > b) { t = a; a = b; b = t; } if (a > lo) lo = a; if (b < hi) hi = b; a = (N[k + 2] - oz) * iz; b = (N[k + 6] - oz) * iz; if (a > b) { t = a; a = b; b = t; } if (a > lo) lo = a; if (b < hi) hi = b; if (lo > hi) continue;
+      const left = N[k + 3]; if (left >= 0) { stack[sp++] = N[k + 7]; stack[sp++] = left; continue; }
+      for (let q = -1 - left, e = q + N[k + 7]; q < e; q++) {
+        const o = 16 * q, ax = T[o + 4], ay = T[o + 5], az = T[o + 6], bx = T[o + 8], by = T[o + 9], bz = T[o + 10], px = dy * bz - dz * by, py = dz * bx - dx * bz, pz = dx * by - dy * bx, det = ax * px + ay * py + az * pz; if (Math.abs(det) < 1e-12) continue;
+        const f = 1 / det, sx = ox - T[o], sy = oy - T[o + 1], sz = oz - T[o + 2], u = f * (sx * px + sy * py + sz * pz); if (u < 0 || u > 1) continue;
+        const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax, v = f * (dx * qx + dy * qy + dz * qz); if (v < 0 || u + v > 1) continue;
+        const d = f * (bx * qx + by * qy + bz * qz); if (d <= S.eps || d >= tMax) continue; if (T[o + 7] >= 0 && inside(T[o + 7], ox + dx * d, oy + dy * d, oz + dz * d)) continue;
+        hit.i = q; hit.t = tMax = d; if (any) return q;
+      }
+    }
+    return hit.i;
+  }
+  const cl = v => v < 0 ? 0 : v > 1 ? 1 : v;
+  function trace(ox, oy, oz, dx, dy, dz, dep, wt) {
+    const R = S.k, tri = nearest(ox, oy, oz, dx, dy, dz, 1e30, false), t0 = hit.t, tg = dz < 0 && oz > S.groundZ ? (S.groundZ - oz) / dz : 1e30; if (tri < 0 && tg >= 1e30) return [R.sky, R.sky, R.sky];
+    const ground = tg < t0, t = ground ? tg : t0, px = ox + dx * t, py = oy + dy * t, pz = oz + dz * t, o = 16 * tri; let nx = 0, ny = 0, nz = 1; if (!ground) { nx = S.tri[o + 12]; ny = S.tri[o + 13]; nz = S.tri[o + 14]; } if (nx * dx + ny * dy + nz * dz > 0) { nx = -nx; ny = -ny; nz = -nz; }
+    const m = ground ? 0 : S.tri[o + 3], own = ground ? -1 : S.tri[o + 11]; let r = R.color[3 * m], g = R.color[3 * m + 1], b = R.color[3 * m + 2]; if (own >= 0) { r = (own >> 16) / 255; g = (own >> 8 & 255) / 255; b = (own & 255) / 255; }
+    if (ground && S.texture) { const st = S.size * R.check; if ((Math.floor((px + S.mid[0]) / st) + Math.floor((py + S.mid[1]) / st)) & 1) { r *= R.checkShade; g *= R.checkShade; b *= R.checkShade; } }
+    let cr = r * R.ambient, cg = g * R.ambient, cb = b * R.ambient; const e = S.eps, fx = px + nx * e, fy = py + ny * e, fz = pz + nz * e;
+    for (const l of S.lights) {
+      let lx = l.at[0] - px, ly = l.at[1] - py, lz = l.at[2] - pz; const dist = Math.hypot(lx, ly, lz); if (dist < 1e-6) continue; lx /= dist; ly /= dist; lz /= dist; const ndl = nx * lx + ny * ly + nz * lz; if (ndl <= 0) continue; if (S.shadow && nearest(fx, fy, fz, lx, ly, lz, dist, true) >= 0) continue;
+      const k = R.gain * (S.diffuse ? ndl : 1); let s = 0; if (S.spec) { const q = -((2 * ndl * nx - lx) * dx + (2 * ndl * ny - ly) * dy + (2 * ndl * nz - lz) * dz); s = q > 0 ? Math.pow(q, R.shine) * R.spark : 0; } cr += l.color[0] * (r * k + s); cg += l.color[1] * (g * k + s); cb += l.color[2] * (b * k + s);
+    }
+    cr = cl(cr); cg = cl(cg); cb = cl(cb); const mr = R.reflect[m], mt = R.transmit[m];
+    if (dep < R.depth && S.reflection && wt * mr >= R.minWeight) { const k = 2 * (dx * nx + dy * ny + dz * nz), q = trace(fx, fy, fz, dx - k * nx, dy - k * ny, dz - k * nz, dep + 1, wt * mr); cr += (q[0] - cr) * mr; cg += (q[1] - cg) * mr; cb += (q[2] - cb) * mr; }
+    if (dep < R.depth && S.refraction && wt * mt >= R.minWeight) { const q = trace(px - nx * e, py - ny * e, pz - nz * e, dx, dy, dz, dep + 1, wt * mt); cr += (q[0] - cr) * mt; cg += (q[1] - cg) * mt; cb += (q[2] - cb) * mt; }
+    return [cr, cg, cb];
+  }
+  function band(y0, rows) {
+    const W = S.w, c = S.cam, B = S.block, px = new Uint8ClampedArray(W * rows * 4), ns = S.samples.length;
+    for (let y = y0; y < y0 + rows; y++) for (let x = 0; x < W; x++) {
+      const at = 4 * ((y - y0) * W + x); if (B > 1 && (x % B || (y % B && y > y0))) { const from = x % B ? at - 4 : at - 4 * W; px[at] = px[from]; px[at + 1] = px[from + 1]; px[at + 2] = px[from + 2]; px[at + 3] = 255; continue; }
+      let r = 0, g = 0, b = 0; const bx = Math.floor(x / B) * B, by = Math.floor(y / B) * B;
+      for (const [sx, sy] of S.samples) { const u = bx + sx, v = by + sy, a = [0, 1, 2].map(k => c[k] + c[3 + k] * u + c[6 + k] * v), d = [0, 1, 2].map(k => c[9 + k] + c[12 + k] * u + c[15 + k] * v - a[k]), l = Math.hypot(d[0], d[1], d[2]), q = trace(a[0], a[1], a[2], d[0] / l, d[1] / l, d[2] / l, 0, 1); r += q[0]; g += q[1]; b += q[2]; }
+      px[at] = Math.floor(r / ns * 255); px[at + 1] = Math.floor(g / ns * 255); px[at + 2] = Math.floor(b / ns * 255); px[at + 3] = 255;
+    }
+    return px;
+  }
+  onmessage = e => { const m = e.data; try { if (m.build) { const r = build(...m.build); postMessage(r, [r.tri.buffer, r.node.buffer]); } else if (m.scene) { S = m.scene; postMessage({ready: true}); } else { const px = band(m.y0, m.rows); postMessage({y0: m.y0, rows: m.rows, px}, [px.buffer]); } } catch (x) { postMessage({error: String(x && x.message || x)}); } };
+}
+const rayStart = () => { const u = URL.createObjectURL(new Blob(["(" + rayWorker.toString() + ")()"], {type: "text/javascript"})), w = new Worker(u); setTimeout(() => URL.revokeObjectURL(u), 10000); return w; };
+const rayAsk = (w, m, move) => new Promise((ok, no) => { w.onmessage = e => e.data.error ? no(new Error(e.data.error)) : ok(e.data); w.onerror = e => no(new Error(e.message || "the worker stopped")); w.postMessage(m, move || []); });
+// The solids of what the view shows: frames of their sections (the extruded view's outlines and places), floors and walls of
+// their thickness with the openings in their plane left out.
+function rayScene(p, asView) {
+  const P0 = [], M = [], H = [], C = [], hole = [], T = theme(), vis = p.vis || [];
+  const tri = (a, b, c, m, h, col) => { P0.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); M.push(m); H.push(h); C.push(col); };
+  const colour = id => asView ? (baseColour[id * 3] << 16) + (baseColour[id * 3 + 1] << 8) + baseColour[id * 3 + 2] : -1;
+  const thin = size * 0.0015;
+  for (const f of frames.flatMap(edxPieces)) {
+    if (!vis[f.id]) continue;
+    const mat = (sectionMat.get(f.section) || "") + " " + f.section, sh = shapeOf(f.section), m = /steel|^s\d|a992|a36|a500|fy/i.test(mat) || sh && /^(i|c|t|l)$/.test(sh.kind) ? 1 : /conc|^c\d|fc|\d000psi/i.test(mat) || sh ? 2 : 3;
+    const pts = sh ? sh.pts : [[thin, thin], [thin, -thin], [-thin, -thin], [-thin, thin]], ax = memberAxes(f), drop = sh && f.kind === "beam" ? sh.d / 2 : 0, col = colour(f.id);
+    const at = (q, o) => add(q, add(mul(ax.e2, o[0] - drop), mul(ax.e3, o[1]))), A = pts.map(o => at(f.a, o)), B = pts.map(o => at(f.b, o));
+    for (let i = 0; i < pts.length; i++) { const j = (i + 1) % pts.length; tri(A[i], A[j], B[j], m, -1, col); tri(A[i], B[j], B[i], m, -1, col); }
+    for (const t of sh ? sh.tris : [[0, 1, 2], [0, 2, 3]]) { tri(A[t[0]], A[t[1]], A[t[2]], m, -1, col); tri(B[t[0]], B[t[1]], B[t[2]], m, -1, col); }
+  }
+  const cuts = areas.filter(a => a.kind === "opening").map(a => ({pts: a.draw || a.pts, lo: [0, 1, 2].map(k => Math.min(...a.pts.map(q => q[k]))), hi: [0, 1, 2].map(k => Math.max(...a.pts.map(q => q[k])))}));
+  for (const a of areas) {
+    if (!vis[a.id] || a.kind === "opening" || a.pts.length < 3) continue;
+    const pts = a.wstrip ? a.wstrip.bot.concat(a.wstrip.top.slice().reverse()) : a.draw || a.pts; let n = newell(pts); if (!n.every(isFinite) || Math.hypot(...n) < 0.5) continue; if (n[2] < 0) n = mul(n, -1);
+    const t = +slabT[a.section] || 0, flat = n[2] > 0.7, m = flat ? 4 : 5, col = colour(a.id), top = flat ? 0 : t / 2, bot = flat ? -t : -t / 2, solid = a.other === "solid"; let h = -1;
+    const lo = [0, 1, 2].map(k => Math.min(...pts.map(q => q[k])) - tol() * 10), hi = [0, 1, 2].map(k => Math.max(...pts.map(q => q[k])) + tol() * 10), o = pts[0];
+    const mine = cuts.filter(c => c.lo.every((v, k) => v <= hi[k] && c.hi[k] >= lo[k]) && c.pts.every(q => Math.abs(dot(sub(q, o), n)) < tol() * 20));
+    const u = unitv(sub(pts[1], o)), w = cross(n, u), rings = mine.map(c => c.pts.map(q => [dot(sub(q, o), u), dot(sub(q, o), w)]));
+    if (rings.length) { h = hole.length / 4; hole.push(o[0], o[1], o[2], rings.length, ...u, 0, ...w, 0); for (const r of rings) { hole.push(r.length, 0, 0, 0, ...r.flat()); if (r.length % 2) hole.push(0, 0); } }
+    const tris = areaTris(pts), side = (ring, inv) => { for (let i = 0; i < ring.length; i++) { const q0 = ring[i], q1 = ring[(i + 1) % ring.length], a0 = add(q0, mul(n, bot)), a1 = add(q1, mul(n, bot)), b1 = add(q1, mul(n, top)), b0 = add(q0, mul(n, top)); tri(a0, a1, b1, m, inv, col); tri(a0, b1, b0, m, inv, col); } };
+    for (const z of t > 0 && !solid ? [top, bot] : [0]) for (const k of tris) tri(add(pts[k[0]], mul(n, z)), add(pts[k[1]], mul(n, z)), add(pts[k[2]], mul(n, z)), solid ? 2 : m, h, col);
+    if (t > 0 && !solid) { side(pts, -1); for (const c of mine) side(c.pts, -1); }
+  }
+  let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; for (let i = 0; i < P0.length; i++) { const k = i % 3; if (P0[i] < lo[k]) lo[k] = P0[i]; if (P0[i] > hi[k]) hi[k] = P0[i]; }
+  if (!P0.length) lo = hi = [0, 0, 0];
+  const mid = mul(add(lo, hi), 0.5), pos = new Float32Array(P0.length); for (let i = 0; i < P0.length; i++) pos[i] = P0[i] - mid[i % 3];
+  // An opening's corner is moved to the middle too; its rings are in its own plane.
+  for (const at of new Set(H)) if (at >= 0) for (let k = 0; k < 3; k++) hole[4 * at + k] -= mid[k];
+  const diag = Math.hypot(...sub(hi, lo)) || 1, joints = frames.flatMap(f => vis[f.id] ? [f.a[2], f.b[2]] : []).reduce((m, z) => Math.min(m, z), Infinity);
+  return {arrays: [pos, new Float32Array(M), new Float32Array(H), new Float32Array(C)], hole: new Float32Array(hole), mid, size: diag, eps: diag * 1e-5, groundZ: Math.min(lo[2], joints) - mid[2], count: M.length};
+}
+// The rays of the view for a picture w by h: a point of each before the scene and one past it, both moving evenly with the pixel.
+function rayCamera(p, s, w, h) {
+  const M = matrices(p, w, h), far = s.size * 2, plane = (x, y, by) => { const q = M.back(x, y), t = dot(sub(add(s.mid, mul(M.d, by)), q), M.d); return sub(add(q, mul(M.d, t)), s.mid); };
+  const three = f => { const a = f(0, 0), x = f(w, 0), y = f(0, h); return [...a, ...mul(sub(x, a), 1 / w), ...mul(sub(y, a), 1 / h)]; };
+  return M.persp ? [...sub(M.eye, s.mid), 0, 0, 0, 0, 0, 0, ...three((x, y) => sub(M.back(x, y), s.mid))] : [...three((x, y) => plane(x, y, -far)), ...three((x, y) => plane(x, y, far))];
+}
+const rayAA = {"Very High": 4, High: 3, Medium: 2, Low: 0, None: 1, Quick: -1};
+const raySamples = k => k === 0 ? [[0.25, 0.25], [0.75, 0.75]] : k < 0 ? [[1, 1]] : Array.from({length: k * k}, (_, i) => [(i % k + 0.5) / k, (Math.floor(i / k) + 0.5) / k]);
+// The graphics card's side: the scene in textures, then the bands asked for.
+function rayCard(S) {
+  const c = document.createElement("canvas"); c.width = S.w; c.height = S.h;
+  const g = c.getContext("webgl2", {antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true, powerPreference: "high-performance"}); if (!g) throw new Error("the graphics card gives no WebGL 2");
+  const most = g.getParameter(g.MAX_TEXTURE_SIZE), tw = Math.min(RAY.texW, most); for (const f of [S.tri, S.node]) if (Math.ceil(f.length / 4 / tw) > most) throw new Error("the model is too large for the graphics card");
+  const sh = (t, src) => { const s = g.createShader(t); g.shaderSource(s, src); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(s) || "the shader was refused"); return s; };
+  const pr = g.createProgram(); g.attachShader(pr, sh(g.VERTEX_SHADER, RAY_VS)); g.attachShader(pr, sh(g.FRAGMENT_SHADER, RAY_FS)); g.linkProgram(pr); if (!g.getProgramParameter(pr, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(pr) || "the shader was refused"); g.useProgram(pr);
+  g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); const at = g.getAttribLocation(pr, "p"); g.enableVertexAttribArray(at); g.vertexAttribPointer(at, 2, g.FLOAT, false, 0, 0);
+  const U = n => g.getUniformLocation(pr, n), k = S.k;
+  [["uTri", S.tri], ["uNode", S.node], ["uHole", S.hole]].forEach(([n, f], i) => { const tx = Math.max(1, Math.ceil(f.length / 4)), w = Math.min(tx, tw), h = Math.ceil(tx / w), d = new Float32Array(w * h * 4); d.set(f); g.activeTexture(g.TEXTURE0 + i); g.bindTexture(g.TEXTURE_2D, g.createTexture()); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA32F, w, h, 0, g.RGBA, g.FLOAT, d); g.uniform1i(U(n), i); });
+  g.uniform1i(U("uNodes"), S.nodes); ["uA0", "uAx", "uAy", "uB0", "uBx", "uBy"].forEach((n, i) => g.uniform3fv(U(n), S.cam.slice(3 * i, 3 * i + 3)));
+  const sm = new Float32Array(32); sm.set(S.samples.flat()); g.uniform2fv(U("uSamples"), sm); g.uniform1i(U("uNSamples"), S.samples.length); g.uniform1f(U("uBlock"), S.block);
+  g.uniform3fv(U("uMatColor"), k.color); g.uniform1fv(U("uMatReflect"), k.reflect); g.uniform1fv(U("uMatTransmit"), k.transmit); g.uniform3fv(U("uMid"), S.mid); g.uniform1i(U("uMaxDepth"), k.depth); g.uniform1i(U("uLights"), S.lights.length);
+  for (const [n, v] of [["uSky", k.sky], ["uAmbient", k.ambient], ["uGain", k.gain], ["uShine", k.shine], ["uSpark", k.spark], ["uEps", S.eps], ["uGroundZ", S.groundZ], ["uSize", S.size], ["uCheck", k.check], ["uCheckShade", k.checkShade], ["uMinWeight", k.minWeight]]) g.uniform1f(U(n), v);
+  if (S.lights.length) { g.uniform3fv(U("uLightAt"), S.lights.flatMap(l => l.at)); g.uniform3fv(U("uLightColor"), S.lights.flatMap(l => l.color)); }
+  for (const [n, v] of [["uDiffuse", S.diffuse], ["uShadow", S.shadow], ["uSpec", S.spec], ["uReflect", S.reflection], ["uRefract", S.refraction], ["uTexture", S.texture]]) g.uniform1i(U(n), v ? 1 : 0);
+  g.viewport(0, 0, S.w, S.h);
+  return {band: (y0, rows) => { if (g.isContextLost()) throw new Error("the graphics card was reset"); g.enable(g.SCISSOR_TEST); g.scissor(0, y0, S.w, rows); g.drawArrays(g.TRIANGLES, 0, 3); const px = new Uint8Array(S.w * rows * 4); g.readPixels(0, y0, S.w, rows, g.RGBA, g.UNSIGNED_BYTE, px); return new Uint8ClampedArray(px.buffer); }, end: () => { const x = g.getExtension("WEBGL_lose_context"); if (x) x.loseContext(); }};
+}
+// The window. Its choices are kept on this PC.
+const rayDefault = {diffuse: true, shadow: true, spec: true, reflection: true, refraction: true, texture: false, aa: "High", on: "card", colours: "material", lights: [{plan: 40, elev: 50, bright: 0.5}, {plan: 160, elev: 35, bright: 0.3}]};
+async function rayWindow() {
+  const p = panes[active]; if (!p || !p.M || p.mode === "plot") return hmSay("Make a model view active first.", true);
+  const O = {...rayDefault, ...(etoLocal.rays || {})}, cores = navigator.hardwareConcurrency || 4; O.lights = O.lights.map(l => ({...l})); if (!(O.cores >= 1)) O.cores = Math.max(1, Math.min(4, cores - 1));
+  const r = p.hold.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, W = Math.max(64, Math.round(r.width * dpr)), Ht = Math.max(64, Math.round(r.height * dpr)), show = Math.min(1, (window.innerWidth - 330) / r.width, (window.innerHeight - 150) / r.height);
+  const ck = (k, t) => `<label class="kv" style="display:block"><input type="checkbox" data-r="${k}" ${O[k] ? "checked" : ""}> ${t}</label>`;
+  let run = 0, scene = null, sceneFor = "", workers = [], drawn = false;
+  const d = dialog("Rendered View (Ray Tracing)", `<div style="display:flex;gap:10px"><div><canvas id="ryC" width="${W}" height="${Ht}" style="width:${Math.round(r.width * show)}px;height:${Math.round(r.height * show)}px;border:1px solid #808080;background:#ccc;display:block"></canvas>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><progress id="ryP" max="1" value="0" style="flex:1"></progress><span id="ryT" style="min-width:210px"></span></div></div>
+    <div style="width:210px"><fieldset><legend>Settings</legend>${ck("diffuse", "Diffuse")}${ck("shadow", "Shadow")}${ck("spec", "Highlights")}${ck("reflection", "Reflection")}${ck("refraction", "Light through floors and walls")}${ck("texture", "Checkered ground")}</fieldset>
+      <fieldset><legend>Picture</legend><div class="gu" style="grid-template-columns:auto 1fr;gap:5px 6px;align-items:center"><span>Antialiasing</span><select id="ryA">${opts(Object.keys(rayAA), O.aa)}</select><span>Colors</span><select id="ryK"><option value="material">Materials</option><option value="view" ${O.colours === "view" ? "selected" : ""}>As in the view</option></select>
+        <span>Run on</span><select id="ryO"><option value="card">Graphics card</option><option value="cpu" ${O.on === "cpu" ? "selected" : ""}>Processor</option></select><span>Cores</span><select id="ryN">${opts(Array.from({length: cores}, (_, i) => String(i + 1)), String(Math.min(cores, O.cores)))}</select></div></fieldset>
+      <fieldset><legend>Lights</legend><div id="ryL"></div><button id="ryAdd">Add Light</button></fieldset></div></div>`,
+    [["Render", () => { draw1(); return false; }], ["Stop", () => { stop("Stopped."); return false; }], ["Copy", () => { copy(); return false; }], ["Save Picture...", () => { q(d, "#ryC").toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "Rendered View.png"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }); return false; }], ["Close"]], {width: Math.round(r.width * show) + 270});
+  const cv = q(d, "#ryC"), g = cv.getContext("2d"), say = t => { q(d, "#ryT").textContent = t; }, end = () => { workers.forEach(w => w.terminate()); workers = []; };
+  const stop = t => { run++; end(); if (t) say(t); };
+  d.addEventListener("close", () => stop());
+  const lights = () => {
+    q(d, "#ryL").innerHTML = `<div style="display:grid;grid-template-columns:1fr 1fr 1fr 22px;gap:3px;align-items:center;font-size:11px"><span>Plan (°)</span><span>Height (°)</span><span>Brightness</span><span></span>${O.lights.map((l, i) => ["plan", "elev", "bright"].map(k => `<input data-l="${i}:${k}" value="${esc(l[k])}" style="width:100%;box-sizing:border-box">`).join("") + `<button data-x="${i}" title="Remove" style="min-width:0;padding:0">×</button>`).join("")}</div>`;
+    q(d, "#ryAdd").disabled = O.lights.length >= RAY.lights;
+    d.querySelectorAll("[data-l]").forEach(b => { b.onchange = () => { const [i, k] = b.dataset.l.split(":"); if (isFinite(+b.value) && b.value !== "") O.lights[i][k] = +b.value; else b.value = O.lights[i][k]; }; });
+    d.querySelectorAll("[data-x]").forEach(b => { b.onclick = e => { e.preventDefault(); O.lights.splice(+b.dataset.x, 1); lights(); }; });
+  };
+  q(d, "#ryAdd").onclick = e => { e.preventDefault(); O.lights.push({plan: 0, elev: 45, bright: 0.4}); lights(); }; lights();
+  const cpu = () => { q(d, "#ryN").disabled = q(d, "#ryO").value !== "cpu"; }; q(d, "#ryO").onchange = cpu; cpu();
+  const copy = async () => { try { const b = await new Promise(z => cv.toBlob(z)); await navigator.clipboard.write([new ClipboardItem({"image/png": b})]); say("The picture was copied."); } catch (e) { say("The picture could not be copied: " + e.message); } };
+  async function draw1() {
+    stop(); const me = ++run, t0 = performance.now(), live = () => me === run && d.isConnected;
+    d.querySelectorAll("[data-r]").forEach(b => { O[b.dataset.r] = b.checked; }); O.aa = q(d, "#ryA").value; O.colours = q(d, "#ryK").value; O.on = q(d, "#ryO").value; O.cores = +q(d, "#ryN").value; etoLocal.rays = O; etoSave();
+    try {
+      say("Preparing the model..."); q(d, "#ryP").value = 0; await new Promise(z => setTimeout(z, 20));
+      if (!scene || sceneFor !== O.colours) { const s = rayScene(p, O.colours === "view"); if (!s.count) return say("The view shows no objects."); const w = rayStart(); workers.push(w); const b = await rayAsk(w, {build: s.arrays}); w.terminate(); if (!live()) return; delete s.arrays; scene = {...s, ...b}; sceneFor = O.colours; }
+      const k = rayAA[O.aa], M = matrices(p, W, Ht), S = {...scene, k: RAY, w: W, h: Ht, cam: rayCamera(p, scene, W, Ht), samples: raySamples(k), block: k < 0 ? 2 : 1, diffuse: O.diffuse, shadow: O.shadow, spec: O.spec, reflection: O.reflection, refraction: O.refraction, texture: O.texture};
+      // A light's place: turned from the eye's side in plan, at its height, three times the model's size away.
+      const eye = Math.atan2(-M.d[1], -M.d[0]); S.lights = O.lights.slice(0, RAY.lights).map(l => { const a = eye + l.plan * Math.PI / 180, e = Math.max(1, Math.min(90, l.elev)) * Math.PI / 180, far = scene.size * 3; return {at: [far * Math.cos(e) * Math.cos(a), far * Math.cos(e) * Math.sin(a), far * Math.sin(e)], color: [l.bright, l.bright, l.bright]}; });
+      let done = 0; const put = (y0, rows, px) => { g.putImageData(new ImageData(px, W, rows), 0, y0); done += rows; q(d, "#ryP").value = done / Ht; say(Math.round(done / Ht * 100) + " %"); };
+      let on = O.on;
+      if (on === "card") {
+        let card = null;
+        try { card = rayCard(S); let y = 0, rows = 8; while (y < Ht && live()) { const n = Math.min(rows, Ht - y), t = performance.now(); put(y, n, card.band(y, n)); y += n; const ms = performance.now() - t; rows = Math.max(2, Math.min(256, Math.round(rows * Math.max(0.5, Math.min(2, 120 / Math.max(ms, 1)))))); if (rows % 2) rows++; await new Promise(z => setTimeout(z)); } }
+        catch (e) { console.warn("ray tracing on the graphics card:", e.message); on = "cpu"; done = 0; O.fell = e.message; }
+        finally { if (card) card.end(); }
+      }
+      if (on === "cpu" && live()) {
+        let y = 0; const one = async () => { const w = rayStart(); workers.push(w); await rayAsk(w, {scene: S}); while (live() && y < Ht) { const y0 = y, n = Math.min(8, Ht - y0); y += n; const b = await rayAsk(w, {y0, rows: n}); if (live()) put(b.y0, b.rows, b.px); } };
+        await Promise.all(Array.from({length: Math.max(1, Math.min(cores, O.cores))}, one));
+      }
+      if (!live()) return; end(); drawn = true;
+      say(`Done in ${((performance.now() - t0) / 1000).toFixed(1)} s on the ${on === "card" ? "graphics card" : "processor"}.` + (O.on === "card" && on === "cpu" ? " (The graphics card could not: " + O.fell + ")" : ""));
+    } catch (e) { if (live()) { end(); say("Not drawn: " + e.message); } }
+  }
+  draw1();
+  return d;
+}
 // Customize: the Toolbars tab (which toolbars show) and the Keyboard tab (a key for any menu command), as ETABS 23.2.
 const etoBarNames = ["Draw", "Select", "Snap", "Assign Joint", "Assign Frame", "Assign Shell", "Edit", "View", "Define", "Standard", "Design"];
 const etoBarDefault = {Draw: true, Select: true, Snap: true, Standard: true, Design: true};
@@ -14432,7 +14702,7 @@ function etvViewMenu() {
     ["Show Selected Objects Only", "m:etv:only", "Shift+Ctrl+J", !anySel], ["Invert Visibility of Objects", "m:etv:invert", "", !anyHidden], ["Make Selected Objects Invisible", "m:etv:hide", "", !sel.size],
     ["Restore Visibility of Previous Selection", "m:etv:restore", "", !etv.lastHidden.length], ["Show All Objects", "showAll", "Shift+Ctrl+A", !anyHidden], 0,
     ["Refresh Window", "m:etv:refreshW", "Shift+Ctrl+W"], ["Refresh View", "m:etv:refreshV", "Shift+Ctrl+V"], 0,
-    ["Show Rendered View (Ray Tracing)", "m:etv:render", "", true], ["DirectX View Settings", "m:etv:dx"]];
+    ["Show Rendered View (Ray Tracing)", "m:look:rays"], ["DirectX View Settings", "m:etv:dx"]];
 }
 // ---- SAFE 20.1's View menu (Ehab's pictures 2026-12-15, field/reference-forms/safe/View): the menu itself is not
 // pictured, its forms are. SAFE runs on ETABS's platform, so it is ETABS's View menu with SAFE's form names: Set View
@@ -15796,6 +16066,7 @@ async function modelAct(a) {
   if (a.startsWith("etg:")) { await hmDefs(); return etgAct(a.slice(4)); }
   if (a === "look:lines") return lookLines();
   if (a === "look:hover") return hoverForm();
+  if (a === "look:rays") return rayWindow();
   if (a.startsWith("cleanup:")) return ({compare: cuCompare, unused: cuUnused, rename: cuRename})[a.slice(8)]();
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));

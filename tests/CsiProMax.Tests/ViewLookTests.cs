@@ -1,4 +1,5 @@
 using CsiProMax.Model;
+using System.Text.RegularExpressions;
 
 /// <summary>
 /// The view settings that were kept but changed nothing on the screen (Ahmed 2026-12-31: "colour and line thickness
@@ -36,6 +37,15 @@ static class ViewLookTests
             Check(page.Contains("[\"Details on Hover...\", \"m:look:hover\"]"), "what the tip shows cannot be chosen");
             Check(page.Split("if ((vFlag & 16) != 0) c = vec3(1.0, 0.45, 0.0);").Length == 4, "the blink is not drawn on faces, lines and edges");
             Check(page.Contains("function zoomTo(p, ids) {\n  blinkObjs(ids);") || page.Contains("function zoomTo(p, ids) {\r\n  blinkObjs(ids);"), "Zoom to an object does not make it blink");
+        });
+
+        yield return ("view look: Show Rendered View draws the view ray traced, and credits where it came from", () =>
+        {
+            Check(page.Contains("[\"Show Rendered View (Ray Tracing)\", \"m:look:rays\"]"), "ETABS's Show Rendered View is greyed again");
+            Check(page.Contains("\"Rendered View (Ray Tracing)...\", \"m:look:rays\""), "SAP2000 and SAFE models have no way to it");
+            Check(page.Contains("From Cobalt, by Joey (cubicrootofi)"), "the author is not named");
+            Check(page.Contains("function rayWorker()") && page.Contains("function rayCard(S)"), "it runs on only one of the graphics card and the processor");
+            Check(!Regex.IsMatch(page, "WebGL(1|Renderer)|THREE\\."), "a drawing library came along with it");
         });
 
         yield return ("view look: a screen colour changed keeps the printers' colours", () =>
