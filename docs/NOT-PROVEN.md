@@ -723,7 +723,6 @@ ETABS's and SAP2000's Information forms are built from pictures of each (ETABS U
 | SAP2000's Information: an item with a value given lists the columns of SAP2000's own table under it; the pictures show "None" there | The tables | A picture of a frame, an area and a joint with springs, masses, releases and a mesh |
 | SAP2000's Information while the model is not locked: a double click on a row opens its Assign form, and OK stays grey | The pictures are of a locked model | A picture on an unlocked one |
 | SAP2000's Information of a link, a cable and a solid, laid out as pictured on 2026-12-31: a one joint link, the loads of each, what Assign Load... opens (the Engine lists the Assign menu's load forms) | SAP2000 26.3's pictures show each with no loads. The GUID is empty where the file read has none for the object; a coordinate is changed with Edit > Move, not in the form; a cable's and a link's label is not changed here | A picture of each with a load, and of Assign Load... open |
-| A joint made special, or no longer, in the .EDB | Field 15 of the joint's record, as ETABS writes it for a joint drawn on its own | A save with it changed |
 
 ## Forms pressed one by one (2026-12-30)
 

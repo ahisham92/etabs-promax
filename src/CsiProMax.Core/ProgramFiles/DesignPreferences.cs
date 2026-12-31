@@ -371,6 +371,8 @@ public sealed partial class EdbEdits
                 var at = Array.FindIndex(p.Choices!, c => c.StartsWith(word + "=", StringComparison.OrdinalIgnoreCase));
                 if (at < 0) throw Refused($"{name} {word}");
                 v.Number = at + p.First;
+                // A wall's ductility stands a second time at 85, as ETABS writes it (its saves WD, 2026-12-31).
+                if (p is { Word: "DUCTILITY", At: 27 or 37 or 38 } && kind == "shear_wall" && record.Items!.ElementAtOrDefault(85) is { Kind: Kind.Int32 or Kind.Byte } again) again.Number = v.Number;
                 break;
             case EdbModel.Pref.BarPlace:
                 if (Num() != Math.Floor(Num()) || Num() < 1 || Num() > EdbModel.PreferenceNames(Model, EdbModel.Pref.Bar).Count) throw Refused($"{name} {word}, which the model does not have");
@@ -446,6 +448,10 @@ public static partial class EdbSave
     static void PutWords(StructuralModel m, string kind, Dictionary<string, string> words)
     {
         var inFile = words.GetValueOrDefault("CODE") ?? "";
+        // The studs' position stands once in the file and twice here: for every choice beside the text, and as a word of AISC 360-16's own line for the weak
+        // and the strong one. The line's word follows the form's, or a position picked in the Engine made the save refuse the file (2026-12-31).
+        if (kind == "composite" && inFile == "AISC 360-16" && words.GetValueOrDefault("StudPos") is { Length: > 0 } studs)
+            if (studs.ToUpperInvariant() is "WEAK" or "STRONG") words["STUDPOSITION"] = studs.ToUpperInvariant(); else words.Remove("STUDPOSITION");
         var beside = words.Where(w => w.Key != "CODE" && !EdbModel.OnLine(kind, inFile, w.Key, words)).ToList();
         var rows = (m.Kept ??= new(StringComparer.OrdinalIgnoreCase)).TryGetValue(EdbModel.PreferencesKept, out var have) ? have : m.Kept[EdbModel.PreferencesKept] = [];
         rows.RemoveAll(r => r.GetValueOrDefault("Kind") == kind);
@@ -500,6 +506,7 @@ public static partial class EdbSave
                 var (from, to) = (a.GetValueOrDefault(word), b.GetValueOrDefault(word));
                 if (word == "CODE" || from == to || from is not null && to is not null && SameValue(from, to)) continue;
                 if (to is null && EdbModel.Preferences[kind].Any(p => p is { At: EdbModel.NoPlace } && p.Word.Equals(word, StringComparison.OrdinalIgnoreCase) && p.Of(code))) continue; // taken off, and the file never had it
+                if (to is null && word == "STUDPOSITION" && b.ContainsKey("StudPos")) continue; // the studs back in the middle of the ribs: the line has no word for it, and StudPos writes it
                 if (to is null && (otherCode || !EdbModel.OnLine(kind, code, word, b))) continue;
                 if (to is not null && EdbModel.Preferences[kind].FirstOrDefault(p => p.Word.Equals(word, StringComparison.OrdinalIgnoreCase) && p.Of(code)) is { } p)
                     Do($"{PreferenceName(kind)} design preference {word} {to}", e => e.SetDesignPreference(kind, code, p, to));
