@@ -171,13 +171,29 @@ public static partial class EdbModel
         return Preferences[kind].Where(p => p.Of(code)).Select(p => (p.Word, Value: PreferenceText(names, section8, record, p))).Where(x => x.Value is not null).Select(x => (x.Word, x.Value!)).ToList();
     }
 
-    /// <summary>A design's preference lines, six items a line.</summary>
+    /// <summary>The order ETABS's own text has a design's words in, by the line's first word. Its import takes them one after the other, and COUNTRY,
+    /// COMBOSFROM or FRAMETYPE puts the others at its own defaults: a Eurocode 4 model whose COUNTRY stood last lost twelve values (2026-12-31).</summary>
+    static readonly IReadOnlyDictionary<string, string[]> WordOrder = WordOrders();
+
+    static Dictionary<string, string[]> WordOrders()
+    {
+        using var stream = typeof(EdbModel).Assembly.GetManifestResourceStream("design-preference-order-etabs.txt") ?? throw new InvalidOperationException("The list design-preference-order-etabs.txt is missing.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd().Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split('|')).ToDictionary(f => f[0], f => f[1].Split(' '));
+    }
+
+    static int PlaceOfWord(string keyword, string word) => Array.IndexOf(WordOrder.GetValueOrDefault(keyword) ?? [], word) is var i and >= 0 ? i : int.MaxValue;
+
+    /// <summary>The words of a preference line in the order ETABS's own text has them; one it has no place for comes last.</summary>
+    public static string[] InEtabsOrder(string keyword, IEnumerable<string> words) => [.. words.OrderBy(w => PlaceOfWord(keyword, w))];
+
+    /// <summary>A design's preference lines, six items a line, in ETABS's own order; a word it has no place for comes last.</summary>
     internal static List<string[]> PreferenceLines(string keyword, string code, IEnumerable<KeyValuePair<string, string>> words)
     {
         // Two words ETABS's own text has without quotes (KBC, KDS and CSA A23.3-24 concrete, IS 800; DS03 to DS21, 2026-12-31).
         bool Bare(string word) => keyword == "CONCRETEPREFERENCE" && word == "FRAMETYPE" && code is "KBC 2009" or "KBC 2016" or "KDS 14 20 00:2022" or "CSA A23.3-24" || keyword == "STEELPREFERENCE" && word == "ZONE" && code == "IS 800:2007";
         var lines = keyword == ProgramForms.ShellWord ? [] : new List<string[]> { new[] { keyword, "CODE", Q(code) } };
-        lines.AddRange(words.Where(w => w.Key != "CODE").Chunk(6).Select(c => c.SelectMany(w => new[] { w.Key, E2kText.TryNumber(w.Value, out _) && w.Key is not "BARSIZE" || Bare(w.Key) ? w.Value : Q(w.Value) }).Prepend(keyword).ToArray()));
+        lines.AddRange(words.Where(w => w.Key != "CODE").OrderBy(w => PlaceOfWord(keyword, w.Key)).Chunk(6).Select(c => c.SelectMany(w => new[] { w.Key, E2kText.TryNumber(w.Value, out _) && w.Key is not "BARSIZE" || Bare(w.Key) ? w.Value : Q(w.Value) }).Prepend(keyword).ToArray()));
         return lines;
     }
 
@@ -355,6 +371,8 @@ public sealed partial class EdbEdits
                 var at = Array.FindIndex(p.Choices!, c => c.StartsWith(word + "=", StringComparison.OrdinalIgnoreCase));
                 if (at < 0) throw Refused($"{name} {word}");
                 v.Number = at + p.First;
+                // A wall's ductility stands a second time at 85, as ETABS writes it (its saves WD, 2026-12-31).
+                if (p is { Word: "DUCTILITY", At: 27 or 37 or 38 } && kind == "shear_wall" && record.Items!.ElementAtOrDefault(85) is { Kind: Kind.Int32 or Kind.Byte } again) again.Number = v.Number;
                 break;
             case EdbModel.Pref.BarPlace:
                 if (Num() != Math.Floor(Num()) || Num() < 1 || Num() > EdbModel.PreferenceNames(Model, EdbModel.Pref.Bar).Count) throw Refused($"{name} {word}, which the model does not have");
@@ -430,6 +448,10 @@ public static partial class EdbSave
     static void PutWords(StructuralModel m, string kind, Dictionary<string, string> words)
     {
         var inFile = words.GetValueOrDefault("CODE") ?? "";
+        // The studs' position stands once in the file and twice here: for every choice beside the text, and as a word of AISC 360-16's own line for the weak
+        // and the strong one. The line's word follows the form's, or a position picked in the Engine made the save refuse the file (2026-12-31).
+        if (kind == "composite" && inFile == "AISC 360-16" && words.GetValueOrDefault("StudPos") is { Length: > 0 } studs)
+            if (studs.ToUpperInvariant() is "WEAK" or "STRONG") words["STUDPOSITION"] = studs.ToUpperInvariant(); else words.Remove("STUDPOSITION");
         var beside = words.Where(w => w.Key != "CODE" && !EdbModel.OnLine(kind, inFile, w.Key, words)).ToList();
         var rows = (m.Kept ??= new(StringComparer.OrdinalIgnoreCase)).TryGetValue(EdbModel.PreferencesKept, out var have) ? have : m.Kept[EdbModel.PreferencesKept] = [];
         rows.RemoveAll(r => r.GetValueOrDefault("Kind") == kind);
@@ -484,6 +506,7 @@ public static partial class EdbSave
                 var (from, to) = (a.GetValueOrDefault(word), b.GetValueOrDefault(word));
                 if (word == "CODE" || from == to || from is not null && to is not null && SameValue(from, to)) continue;
                 if (to is null && EdbModel.Preferences[kind].Any(p => p is { At: EdbModel.NoPlace } && p.Word.Equals(word, StringComparison.OrdinalIgnoreCase) && p.Of(code))) continue; // taken off, and the file never had it
+                if (to is null && word == "STUDPOSITION" && b.ContainsKey("StudPos")) continue; // the studs back in the middle of the ribs: the line has no word for it, and StudPos writes it
                 if (to is null && (otherCode || !EdbModel.OnLine(kind, code, word, b))) continue;
                 if (to is not null && EdbModel.Preferences[kind].FirstOrDefault(p => p.Word.Equals(word, StringComparison.OrdinalIgnoreCase) && p.Of(code)) is { } p)
                     Do($"{PreferenceName(kind)} design preference {word} {to}", e => e.SetDesignPreference(kind, code, p, to));

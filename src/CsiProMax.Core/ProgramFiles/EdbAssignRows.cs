@@ -15,11 +15,11 @@ public static partial class EdbModel
 {
     public const string FrameMassTable = "Frame Assignments - Additional Mass", AreaMassTable = "Area Assignments - Additional Mass",
         JointMassTable = "Joint Assignments - Additional Mass", OutputStationsTable = "Frame Assignments - Output Stations",
-        AutoEdgeTable = "Area Assignments - Auto Edge Constraints", AreaMaterialTable = "Area Assignments - Material Overwrites";
+        AutoEdgeTable = "Area Assignments - Auto Edge Constraints", AreaMaterialTable = "Area Assignments - Material Overwrites", AreaRibTable = SafeKept.RibTable;
 
     /// <summary>The tables the file's records hold and the Engine writes: the rows are compared by what they mean.</summary>
     public static readonly string[] RecordTables = [FrameMassTable, AreaMassTable, JointMassTable, AssignTables.PartialFixity, AssignTables.Insertion, AreaMaterialTable, AutoEdgeTable, FrameMeshTable, FloorMeshTable,
-        FrameLimitsTable, FrameMaterialTable, FrameCrackingTable, AreaCrackingTable, AreaThicknessTable, AreaInsertionTable, OpenWindTable, AssignTables.EndOffsets];
+        FrameLimitsTable, FrameMaterialTable, FrameCrackingTable, AreaCrackingTable, AreaThicknessTable, AreaInsertionTable, AreaRibTable, OpenWindTable, AssignTables.EndOffsets];
 
     /// <summary>A frame's open structure wind: whether the wind loads it, its ice thickness and a net force coefficient of the user's
     /// (138 of series 3). Its LINELOAD line says the last two.</summary>
@@ -40,7 +40,7 @@ public static partial class EdbModel
     public static bool IsRigidMesh(Assign a) => MeaningOf(a, FloorMeshTable).GetValueOrDefault("MeshOption") == RigidMesh;
 
     /// <summary>The area tables of <see cref="RecordTables"/>.</summary>
-    public static readonly string[] AreaRecordTables = [AreaMassTable, AreaMaterialTable, AutoEdgeTable, FloorMeshTable, AreaCrackingTable, AreaThicknessTable, AreaInsertionTable];
+    public static readonly string[] AreaRecordTables = [AreaMassTable, AreaMaterialTable, AutoEdgeTable, FloorMeshTable, AreaCrackingTable, AreaThicknessTable, AreaInsertionTable, AreaRibTable];
 
     /// <summary>The assignment rows the file's records hold, put on the model's objects (after the text is read).</summary>
     public static void PutAssignRows(ProgramFile file, StructuralModel model)
@@ -129,6 +129,8 @@ public static partial class EdbModel
             foreach (var s in shells4)
             {
                 var area = areas.GetValueOrDefault((AreaName(s), Story(s.Field("Story")!.Number)));
+                // Where a ribbed or waffle slab's ribs start (R1 to R5, 2026-12-31); 0 and 0 is what every floor has.
+                if (s.Field("RibX") is { } ribX && s.Field("RibY") is { } ribY && (ribX.Double != 0 || ribY.Double != 0)) Put(area, AreaRibTable, new() { ["X"] = N(ribX.Double), ["Y"] = N(ribY.Double) });
                 if (EdbEdits.CrackingOf(s)) Put(area, AreaCrackingTable, new() { ["Consider"] = "Yes" });
                 void Rows(string table, IEnumerable<Dictionary<string, string>> rows)
                 {

@@ -44,6 +44,26 @@ static class DesignOverwriteTextTests
             Check(Words(E2kWriter.Write(m).Split('\n'))["CONCRETEDATA B1 Story1 LLRF"] == "0.5", "the Engine's own text changed");
         });
 
+        yield return ("e2k export: the word that puts a code's other values at ETABS's defaults comes before them, as in ETABS's own text (2026-12-31)", () =>
+        {
+            var words = EdbModel.InEtabsOrder("COMPOSITEPREFERENCE", ["MIN%COMPOSITE", "REACTIONFACTOR", "COUNTRY", "OURS", "COMBOSFROM"]);
+            Check(string.Join(" ", words) == "COUNTRY COMBOSFROM REACTIONFACTOR MIN%COMPOSITE OURS", string.Join(" ", words));
+            Check(string.Join(" ", EdbModel.InEtabsOrder("STEELPREFERENCE", ["LLDEFLECTIONLIMIT", "FRAMETYPE"])) == "FRAMETYPE LLDEFLECTIONLIMIT", "the frame type of a steel code");
+            Check(EdbModel.InEtabsOrder("NOTHING", ["B", "A"]) is ["B", "A"], "words of no known line stay as they are");
+        });
+
+        yield return ("e2k export: a Eurocode 3 column's two buckling curves are said in ETABS's own words (DS07 and DS17, 2026-12-31)", () =>
+        {
+            foreach (var code in new[] { "EN 1993-1-1-2005", "EN 1993-1-1-2022" })
+            {
+                var m = Small();
+                m.LineAssigns[0].Tables = new() { ["Steel Frame Design Overwrites - " + code] = [new() { ["UniqueName"] = "1", ["BCurveYY"] = "a0", ["BCurveZZ"] = "b" }] };
+                var left = new List<string>();
+                var words = Words(E2kWriter.Write(m, null, left).Split('\n'));
+                Check(left.Count == 0 && words["STEELDATA B1 Story1 COLUMNCURVEMAJOR"] == "A0" && words["STEELDATA B1 Story1 COLUMNCURVEMINOR"] == "B", string.Join(" | ", left) + string.Join(" | ", words));
+            }
+        });
+
         yield return ("e2k export: an overwrite ETABS's text has no known word for is named with its frame", () =>
         {
             var m = Small();
@@ -58,15 +78,18 @@ static class DesignOverwriteTextTests
         {
             const string beams = "Composite Beam Design Overwrites - AISC 360-16";
             var m = Small();
+            foreach (var shown in new[] { false, true })
+            {
             m.LineAssigns[0].Tables = new() { [beams] = [new() { ["DeckLeftWidthCond"] = "User Defined", ["DeckWidthLeft"] = "900" }] };
             var link = System.Reflection.DispatchProxy.Create<ICsiLink, FrameStandInTests.StuckOn>();
             var stuck = (FrameStandInTests.StuckOn)(object)link;
             stuck.Table = "none"; stuck.Names = [new TableName(beams, beams, false)];
-            var api = new OverwriteTable();
+            var api = new OverwriteTable { DisplayAlone = shown };
             stuck.Api = api;
             var report = EtabsDesignAtRun.PutInto(link, m);
             Check(report.Count == 1 && !report[0].Contains("did not take"), string.Join(" | ", report));
             Check(string.Join(" ", api.Rows.Select(r => string.Join(",", r))) == "6,0,Program Determined,0 7,0.8,User Defined,900", string.Join(" ", api.Rows.Select(r => string.Join(",", r))));
+            }
         });
 
         yield return ("engine run: the design values an .EDB has no place for go into the program as rows of its own tables, each checked as it is read back", () =>
@@ -248,10 +271,18 @@ public sealed class OverwriteTable
     public int GetAllFieldsInTable(string key, ref int version, ref int n, ref string[] keys, ref string[] names, ref string[] about, ref string[] units, ref bool[] importable)
     { keys = names = about = Fields; units = [.. Fields.Select(_ => "")]; importable = [.. Fields.Select(_ => true)]; n = Fields.Length; return 0; }
     public int GetTableForEditingArray(string key, string group, ref int version, ref string[] fields, ref int records, ref string[] data)
+    {
+        // A table opened with no rows is given again as it was opened, until its editing is cancelled.
+        opened ??= group == "All" && !DisplayAlone ? Rows : [];
+        fields = Fields; records = opened.Count; data = [.. opened.SelectMany(r => r)]; return 0;
+    }
+    public bool DisplayAlone;
+    List<string[]>? opened;
+    public int GetTableForDisplayArray(string key, ref string[] ask, string group, ref int version, ref string[] fields, ref int records, ref string[] data)
     { fields = Fields; records = group == "All" ? Rows.Count : 0; data = group == "All" ? [.. Rows.SelectMany(r => r)] : []; return 0; }
     public int SetTableForEditingArray(string key, ref int version, ref string[] fields, int records, ref string[] data)
     { staged = fields.SequenceEqual(Fields) ? [.. data.Chunk(Fields.Length)] : []; return 0; }
     public int ApplyEditedTables(bool fill, ref int fatal, ref int errors, ref int warnings, ref int info, ref string log)
-    { if (staged.Count == 0) { errors = 17; log = "Record: 1"; return 0; } Rows = staged; return 0; }
-    public int CancelTableEditing() { staged = []; return 0; }
+    { if (staged.Count == 0) { errors = 17; log = "Record: 1"; return 0; } Rows = staged; opened = null; return 0; }
+    public int CancelTableEditing() { staged = []; opened = null; return 0; }
 }

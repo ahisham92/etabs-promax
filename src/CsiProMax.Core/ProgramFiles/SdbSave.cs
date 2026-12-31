@@ -511,7 +511,10 @@ public static partial class SdbSave
     public static Result Save(string source, Dictionary<string, List<Dictionary<string, string>>> now, string output)
     {
         var file = ProgramFile.Read(source);
-        return Save(file, Path.GetFileNameWithoutExtension(source), CsiTableText.Parse(SdbModel.S2k(file).Text), now, output);
+        var was = CsiTableText.Parse(SdbModel.S2k(file).Text);
+        // An area of more than four corners stands on several rows in SAP2000's text: one row here, on both sides.
+        foreach (var t in new[] { was, now }) if (t.TryGetValue("CONNECTIVITY - AREA", out var areas)) t["CONNECTIVITY - AREA"] = S2kReader.WholeAreas(areas);
+        return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output);
     }
 
     static Result Save(ProgramFile file, string title, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string output,
@@ -1949,6 +1952,18 @@ public static partial class SdbSave
             rows.RemoveAll(r => KeyOf(r) is { } k && k is "Frame" or "Area" && !known.Contains(k + "=" + r[k]) && !saved.Contains(k + "=" + r[k])
                 && r.Where(kv => kv.Key != k).All(kv => Value(kv.Value) is "0" || kv.Value.StartsWith("Program", StringComparison.OrdinalIgnoreCase)));
         }
+        // A system a reference line stands in has a line at 0 without a name on each axis it had none on, as SAP2000 gives it (CK3-ref-none, 2026-12-31).
+        foreach (var system in (o.GetValueOrDefault("GENERAL REFERENCE LINE 01 - GENERAL") ?? []).Select(r => S(r, "CoordSys")).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            List<Dictionary<string, string>> Of(Dictionary<string, List<Dictionary<string, string>>> t) => (t.GetValueOrDefault("GRID LINES") ?? []).Where(r => S(r, "CoordSys").Equals(system, StringComparison.OrdinalIgnoreCase)).ToList();
+            var (mine, filled) = (Of(o), Of(back));
+            var unnamed = filled.Where(r => S(r, "GridID").Length == 0 && Value(S(r, "XRYZCoord") + S(r, "TAngle")) == "0" && !mine.Exists(m => S(m, "AxisDir") == S(r, "AxisDir"))).ToList();
+            if (unnamed.Count == 0) continue;
+            if (!o.TryGetValue("GRID LINES", out var lines)) o["GRID LINES"] = lines = [];
+            lines.AddRange(unnamed.Select(r => new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase)));
+            // The bubble size and whether all lines are shown stand on the system's first line.
+            foreach (var r in mine) foreach (var k in new[] { "BubbleSize", "AllVisible" }) if (S(r, k).Length > 0 && !filled.Exists(f => S(f, k).Length > 0 && S(f, "AxisDir") == S(r, "AxisDir"))) r.Remove(k);
+        }
         // A new response spectrum case's entry in the first design limit state (SdbEdits.AddResponseSpectrumCase: 0 and 2,
         // as P16a and P17a CPM-RSM hold it) shows in SAP2000's export as a row of that limit state (P17a: Steel Strength
         // CPM-RSM). The Engine keeps no limit states, so the file's rows of a case it added are its own (define_load_case
@@ -2609,6 +2624,7 @@ public static partial class SdbSave
             owned.Add(("SolidProp", name));
             DoSection($"{(old is null ? "add" : "set")} solid property {name} of {material}", e => e.SetSolidProperty(name, material, c, angles, modes));
         }
+        var goneSoils = SoilProfiles(was, now, Handled, name => owned.Add(("SoilProName", name)), (what, e) => DoSection(what, e), No);
         var wasSolids = ByKey(was, "CONNECTIVITY - SOLID", "Solid");
         var nowSolids = ByKey(now, "CONNECTIVITY - SOLID", "Solid");
         var wasSolidAssigns = ByKey(was, "SOLID PROPERTY ASSIGNMENTS", "Solid");
@@ -4141,7 +4157,6 @@ public static partial class SdbSave
             if (Yes(r, "TempDepend") && temps.Count == 0) { No($"material {name}, temperature dependent with no temperatures"); continue; }
             DoMaterial(temps.Count == 0 ? $"material {name}: not temperature dependent" : $"material {name} at {string.Join(", ", temps.Select(t => N(t.Temperature)))} degrees", e => e.SetMaterialTemperatures(name, temps));
         }
-        foreach (var name in wasMaterials.Keys.Where(n => !ByKey(now, "MATERIAL PROPERTIES 01 - GENERAL", "Material").ContainsKey(n))) { owned.Add(("Material", name)); Delete($"delete material {name}", e => e.DeleteMaterial(name)); }
 
         // Load cases: a new modal case, other loads in a linear static case, a deleted case.
         var wasCases = ByKey(was, "LOAD CASE DEFINITIONS", "Case");
@@ -4174,6 +4189,9 @@ public static partial class SdbSave
         // History, response spectrum and buckling cases, new or changed (SdbSave.CaseSettings.cs).
         CaseRows(was, now, Handled, name => owned.Add(("Case", name)), Do, No);
         foreach (var name in wasCases.Keys.Where(n => !nowCases.ContainsKey(n))) { owned.Add(("Case", name)); owned.Add(("LCName", name)); Delete($"delete load case {name}", e => e.DeleteLoadCase(name)); }
+        // A soil profile goes after the cases that stand on it, and a material after the profiles of it.
+        foreach (var name in goneSoils) Delete($"delete soil profile {name}", e => e.DeleteSoilProfile(name));
+        foreach (var name in wasMaterials.Keys.Where(n => !ByKey(now, "MATERIAL PROPERTIES 01 - GENERAL", "Material").ContainsKey(n))) { owned.Add(("Material", name)); Delete($"delete material {name}", e => e.DeleteMaterial(name)); }
         foreach (var name in deletedPatterns) Delete($"delete load pattern {name}", e => e.DeleteLoadPattern(name));
         // A new linear static case with its own loads (not the case a new pattern brings): SdbEdits.AddStaticCase.
         var newPatterns = addedPatterns.ToHashSet(StringComparer.Ordinal);

@@ -205,6 +205,10 @@ static class DefineTablesTests
             double V(string table, string field) => double.Parse(si[table][^1][field], System.Globalization.CultureInfo.InvariantCulture);
             Check(Math.Abs(V(DefineTables.SoilProfiles, "Elevation of Top of Layer") + 1.524) < 1e-6 && Math.Abs(V(DefineTables.SoilProfiles, "Cohesion") - 20) < 1e-3 && Math.Abs(V(DefineTables.SoilProfiles, "Unit Weight") - 19.6357) < 1e-3
                 && Math.Abs(V(DefineTables.SoilProfiles, "Shear Wave Velocity") - 300) < 1e-4 && Math.Abs(V(DefineTables.ColumnFootings, "User Embedment") - 1.2192) < 1e-6, "in kN and m: " + string.Join(", ", si[DefineTables.SoilProfiles][^1].Select(kv => kv.Key + " " + kv.Value)));
+            // ETABS writes the notes last on the profile's first line and on the footing's (T2 and T4 of 2026-12-31).
+            soil[0]["Notes"] = "two layers"; foot["Notes"] = "second";
+            var noted = E2kWriter.Write(m); var again = E2kReader.Read(noted).DefinitionTables!;
+            Check(noted.Contains(" NOTES \"two layers\"") && again[DefineTables.SoilProfiles][0]["Notes"] == "two layers" && !again[DefineTables.SoilProfiles][1].ContainsKey("Notes") && again[DefineTables.ColumnFootings].Single()["Notes"] == "second", "the notes go out and come back");
             // One with a word not known here stays as it was read, and one made in the forms joins it.
             var odd = E2kReader.Read(text.Replace("SHEARVELOCITY  11811.023 \r\n", "SHEARVELOCITY  11811.023 NEWWORD 1 \r\n").Replace("SHEARVELOCITY  11811.023 \n", "SHEARVELOCITY  11811.023 NEWWORD 1 \n"));
             Check(odd.DefinitionTables?.ContainsKey(DefineTables.SoilProfiles) != true && E2kWriter.Write(odd).Contains("NEWWORD"), "an unknown word is kept");

@@ -1179,6 +1179,8 @@ public sealed partial class SdbEdits
             known.Add(($"Areas[{i}].8", overwrite, -1));
         }
 
+        foreach (var (path, field) in SoilMaterials()) Field(path, field);
+
         long Of((string Path, Value Field, int At) r) => r.At < 0 ? r.Field.Number : BitConverter.ToInt32(r.Field.Bytes, r.At);
         if (known.FirstOrDefault(r => Of(r) == place) is { Path: not null } used) throw Refused($"deleting material {name}, which {used.Path} refers to");
 
@@ -2120,6 +2122,12 @@ public sealed partial class SdbEdits
         if (cases.FirstOrDefault(o => o != c && o.Items is { Count: > 6 } oi && oi[6] is { Kind: Kind.Raw, Bytes.Length: >= 12 } six
                 && new[] { 0, 4, 8 }.Any(at => BinaryPrimitives.ReadInt32LittleEndian(six.Bytes.AsSpan(at)) == place)) is { } user)
             throw Refused($"deleting case {name}, which case {user.Field("Name")?.Text} starts from or takes as its modal or base case");
+        foreach (var other in cases)
+            if (other.Field("SSIFrequencyResponse")?.Field("ModalCase") is { Number: > 0 } modes)
+            {
+                if (modes.Number == place && other != c) throw Refused($"deleting case {name}, whose modes the soil-structure interaction of case {other.Field("Name")?.Text} takes");
+                if (modes.Number > place) modes.Number--;
+            }
         // The case's entry in each design limit state that lists every case goes too (sap-cmd4 F01: the pile model's
         // two limit states; Model-B's lists are empty, F02). A list of another length is not one a save has shown.
         var states = new List<(Value State, Value Count, List<Value> List)>();

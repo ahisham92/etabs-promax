@@ -287,6 +287,7 @@ public static class SdbModel
             CoordinateSystems();
             ReferenceLines();
             Materials();
+            SoilProfiles();
             RebarSizes();
             Links();
             FdLinks();
@@ -2736,6 +2737,7 @@ public static class SdbModel
                 // A steady state or PSD case solved by modes shows its modal case in place of a start (W7).
                 else if (type is not (11 or 12) || BitConverter.ToInt32(At(c, 6).Bytes, 4) == 0) Add(row, "InitialCond", initial == 0 ? "Zero" : Name(cases, initial, $"Load case {name}'s initial case"), from + ".6 bytes 0-3 -> LoadCases");
                 if (type is 5 or 6 || type is 7 or 8 or 11 or 12 && BitConverter.ToInt32(At(c, 6).Bytes, 4) != 0) Add(row, "ModalCase", Name(cases, BitConverter.ToInt32(At(c, 6).Bytes, 4), $"Load case {name}'s modal case"), from + ".6 bytes 4-7 -> LoadCases (S06)");
+                if (SdbEdits.IsFrequencyHistory(c) && c.Field("SSIControl")?.Field("SoilProfile") is { } profile) Add(row, "IncludeSSI", profile.Number > 0 && c.Items![24] is { Bytes.Length: 41 } own && own.Bytes[SdbEdits.IncludesSoil] != 0 ? "Yes" : "No", from + ".SSIControl.SoilProfile, .24 byte 24");
                 if (type == 14) Add(row, "BaseCase", Name(cases, BitConverter.ToInt32(At(c, 6).Bytes, 8), $"Load case {name}'s base case"), from + ".6 bytes 8-11 -> LoadCases");
                 // Design type and action, and whether each is the program's or the user's, and whether the case is run:
                 // whole numbers in the hysteretic damping block (sap-vars v060, v061, v062; the types are the load
@@ -2889,7 +2891,7 @@ public static class SdbModel
         void FrequencyHistory(Value c, string from, string name)
         {
             const string table = SdbEdits.FrequencyHistory;
-            if (SdbEdits.FrequencyHistoryOf(c) is not { } x) { Word($"Load case {name}, a history in the frequency domain with settings", 0); return; }
+            if (SdbEdits.FrequencyHistoryOf(c, model) is not { } x) { Word($"Load case {name}, a history in the frequency domain with settings", 0); return; }
             void Put(string part, params (string Key, string Value, string From)[] fields)
             {
                 var row = Row(table + part);
@@ -2898,10 +2900,80 @@ public static class SdbModel
             }
             static string I(int n) => n.ToString(CultureInfo.InvariantCulture);
             Put("1 - GENERAL", ("HistoryType", x.Periodic ? "Periodic" : "Transient", ".NonlinearDisp bytes 104-107"), ("OutSteps", I(x.Steps), ".SolutionControl.0 bytes 44-47"),
-                ("StepSize", N(x.StepSize), ".SolutionControl.0 bytes 48-55"), ("DampingType", "Constant", ".HystereticDamping bytes 0-3 (1)"));
-            Put("3 - CONSTANT DAMPING", ("MassCoeff", N(x.Mass), ".HystereticDamping bytes 4-11"), ("StiffCoeff", N(x.Stiffness), ".HystereticDamping bytes 12-19"));
-            Put("5 - INTEGRATION PARAMETERS", ("SubSteps", I(x.SubSteps), ".24 bytes 25-28"), ("PadFact", N(x.PadFactor), ".24 bytes 29-36"), ("TimeStepAdj", "None", ".24 bytes 37-40 (0)"));
+                ("StepSize", N(x.StepSize), ".SolutionControl.0 bytes 48-55"), ("DampingType", x.Damping.ByFrequency.Count > 0 ? "Interpolated" : "Constant", ".HystereticDamping bytes 0-3 (1, 2)"));
+            if (x.Damping.ByFrequency.Count > 0) DampingByFrequency(table + "4 - INTERPOLATED DAMPING", x.Damping, from, name);
+            else Put("3 - CONSTANT DAMPING", ("MassCoeff", N(x.Damping.Mass), ".HystereticDamping bytes 4-11"), ("StiffCoeff", N(x.Damping.Stiffness), ".HystereticDamping bytes 12-19"));
+            Put("5 - INTEGRATION PARAMETERS", ("SubSteps", I(x.SubSteps), ".24 bytes 25-28"), ("PadFact", N(x.PadFactor), ".24 bytes 29-36"), ("TimeStepAdj", SdbEdits.TimeStepAdjustments[x.Adjust], ".24 bytes 37-40"));
             HistoryLoads(table, c, from, name);
+            if (x.Soil is not { } s) return;
+            static string YesNo(bool on) => on ? "Yes" : "No";
+            Put("6 - SSI CONTROL PARAMETERS", [("SoilProfile", s.Profile, ".SSIControl.SoilProfile -> SoilProfiles"), ("TopSoilElev", N(s.TopElevation), ".SSIControl.TopElevation"), ("X", N(s.X), ".SSIControl.X"), ("Y", N(s.Y), ".SSIControl.Y"),
+                ("ZLayer", s.Layer, ".SSIControl.ZLayer -> the profile's Layers"), ("RadiusType", s.Radius is null ? "Auto" : "User", ".SSIControl.AutoRadius"), .. s.Radius is { } own ? new[] { ("UserRadius", N(own), ".SSIControl.UserRadius") } : [],
+                ("NumLayersHS", I(s.HalfSpaceLayers), ".SSIControl.HalfSpaceLayers")]);
+            // The waves of the case's own type alone (CK3-soil), and at each frequency the shares of those it includes.
+            var rsp = s.WaveType == 1;
+            Put("7 - SSI WAVE FIELD PARAMETERS", [("WaveType", rsp ? SdbEdits.WavesRSP : SdbEdits.WavesSHL, ".WaveField.WaveType"), ("AngleProp", N(s.PropagationAngle), ".WaveField.PropagationAngle"), .. rsp
+                ? new[] { ("IncludeR", YesNo(s.R), ".WaveField.IncludeR"), ("IncludeSV", YesNo(s.SV), ".WaveField.IncludeSV"), ("IncludeP", YesNo(s.P), ".WaveField.IncludeP"), ("IncAngleSV", N(s.AngleSV), ".WaveField.AngleSV"), ("IncAngleP", N(s.AngleP), ".WaveField.AngleP") }
+                : [("IncludeSH", YesNo(s.SH), ".WaveField.IncludeSH"), ("IncludeL", YesNo(s.L), ".WaveField.IncludeL"), ("IncAngleSH", N(s.AngleSH), ".WaveField.AngleSH")]]);
+            foreach (var q in s.Ratios)
+                Put("8 - SSI WAVE COMPOSITION RATIOS", [("Frequency", N(q.Frequency), ".WaveField.CompositionRatios"), .. new[] { (rsp && s.R, "RWaveRatio", q.R), (rsp && s.SV, "SVWaveRatio", q.SV), (rsp && s.P, "PWaveRatio", q.P), (!rsp && s.SH, "SHWaveRatio", q.SH), (!rsp && s.L, "LWaveRatio", q.L) }
+                    .Where(w => w.Item1).Select(w => (w.Item2, N(w.Item3), ".WaveField.CompositionRatios"))]);
+            var a = s.Response;
+            const string at = ".SSIFrequencyResponse";
+            var fields = new List<(string, string, string)>();
+            // SAP2000's own row of a case that works out every frequency has the case's name alone (CK3-soil).
+            if (a.Interpolate) fields.Add(("IsFreqReInt", "Yes", at));
+            if (a.Interpolate || !a.Limit || a.Max != 500) { fields.Add(("IsMaxFreq", YesNo(a.Limit), at)); if (a.Limit) fields.Add(("MaxFreq", N(a.Max), at)); }
+            if (a.Interpolate)
+            {
+                if (a.ModalCase is { } modal) fields.Add(("ModalCase", modal, at + ".ModalCase -> LoadCases"));
+                fields.Add(("IsUnifInc", YesNo(a.Even), at));
+                if (a.Even) fields.AddRange([("FirstFreq", N(a.First), at), ("LastFreq", N(a.Last), at), ("NumFreqInc", I(a.Steps), at)]);
+                fields.AddRange([("IsModalFreq", YesNo(a.AtModes), at), ("IsDeviation", YesNo(a.ByDeviation), at), ("IsSpecFreq", YesNo(a.AtSpecified), at)]);
+            }
+            for (var k = 0; k < Math.Max(1, Math.Max(a.Deviations.Count, a.Specified.Count)); k++)
+                Put("9 - SSI RESPONSE INTERPOLATION", [.. k == 0 ? fields : [], .. k < a.Deviations.Count ? new[] { ("Deviation", N(a.Deviations[k]), at + ".Deviation") } : [], .. k < a.Specified.Count ? new[] { ("SpecFreq", N(a.Specified[k]), at + ".Frequency") } : []]);
+        }
+
+        /// <summary>Hysteretic damping by frequency; SAP2000 names the units in the first row only (CK3-damping, 2026-12-31).</summary>
+        void DampingByFrequency(string table, SdbEdits.HystereticDamping damping, string from, string name)
+        {
+            for (var k = 0; k < damping.ByFrequency.Count; k++)
+            {
+                var (at, row) = (damping.ByFrequency[k], Row(table));
+                Add(row, "Case", name, from + ".Name");
+                if (k == 0) Add(row, "FreqUnits", damping.Rpm ? "RPM" : "Hz", from + ".HystereticDamping bytes 20-23 (1, 2)");
+                Add(row, "Frequency", N(at.Frequency), from + $".HystereticDamping.DampFrequencies[{k}]");
+                Add(row, "MassCoeff", N(at.Mass), from + $".HystereticDamping.DampMass[{k}]");
+                Add(row, "StiffCoeff", N(at.Stiffness), from + $".HystereticDamping.DampStiffness[{k}]");
+            }
+        }
+
+        /// <summary>Define > Soil Profiles, a row for each layer (CK3-profiles, 2026-12-31).</summary>
+        void SoilProfiles()
+        {
+            var materials = List(model, "Materials");
+            var profiles = model.Field("SoilProfiles")?.Items ?? [];
+            for (var i = 0; i < profiles.Count; i++)
+            {
+                var (p, from) = (profiles[i], $"SoilProfiles[{i}]");
+                var name = p.Field("Name")!.Text;
+                var layers = p.Field("Layers")?.Items ?? [];
+                for (var k = 0; k < layers.Count; k++)
+                {
+                    var (l, lf, r) = (layers[k], $"{from}.Layers[{k}]", Row("SOIL PROFILE DEFINITIONS"));
+                    Add(r, "SoilProName", name, from + ".Name");
+                    Add(r, "LayerName", l.Field("Name")!.Text, lf + ".Name");
+                    Add(r, "Material", Name(materials, l.Field("Material")!.Number, $"Soil profile {name}'s material"), lf + ".Material -> Materials");
+                    Add(r, "Thickness", N(l.Field("Thickness")!.Double), lf + ".Thickness");
+                    Add(r, "Color", ColorOrNumber(l.Field("Color")!.Number), lf + ".Color");
+                    if (k > 0) continue;
+                    var half = p.Field("IsHalfSpace")!.Number != 0;
+                    Add(r, "IsHalfSpace", half ? "Yes" : "No", from + ".IsHalfSpace");
+                    if (half) Add(r, "HSMaterial", Name(materials, p.Field("HalfSpaceMaterial")!.Number, $"Soil profile {name}'s half space"), from + ".HalfSpaceMaterial -> Materials");
+                    if (p.Field("Notes")!.Text is { Length: > 0 } notes) Add(r, "Notes", notes, from + ".Notes");
+                }
+            }
         }
 
         /// <summary>The loads of a history, in the table of its kind.</summary>
@@ -2944,7 +3016,12 @@ public static class SdbModel
             Add(g, "FirstFreq", N(BitConverter.ToDouble(steps, 0)), from + ".24 bytes 0-7");
             Add(g, "LastFreq", N(BitConverter.ToDouble(steps, 8)), from + ".24 bytes 8-15");
             Add(g, "NumFreqInc", BitConverter.ToInt32(steps, 16).ToString(CultureInfo.InvariantCulture), from + ".24 bytes 16-19");
-            if (c.Field("HystereticDamping")?.Items is [{ Kind: Kind.Raw, Bytes.Length: >= 20 } hd] && BitConverter.ToInt32(hd.Bytes, 0) == 1)
+            if (SdbEdits.HystereticOf(c) is { ByFrequency.Count: > 0 } byFrequency)
+            {
+                Add(g, "DampingType", "Interpolated", from + ".HystereticDamping bytes 0-3 (2)");
+                DampingByFrequency($"CASE - {kind} 7 - INTERPOLATED DAMPING", byFrequency, from, name);
+            }
+            else if (c.Field("HystereticDamping")?.Items is [{ Kind: Kind.Raw, Bytes.Length: >= 20 } hd] && BitConverter.ToInt32(hd.Bytes, 0) == 1)
             {
                 Add(g, "DampingType", "Constant", from + ".HystereticDamping bytes 0-3 (1)");
                 var d = Row($"CASE - {kind} 6 - CONSTANT DAMPING");

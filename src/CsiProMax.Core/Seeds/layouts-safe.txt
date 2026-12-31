@@ -57,7 +57,7 @@ S_FrameAutoMesh.19.16@1: b b b b b i d i d d b   # SAFE 20.1 writes it as ETABS 
 # SAFE 20.1's detailing model (format 12): 351 bytes after the program's name and version, the components, then two
 # JSON texts (the components and the floor models) and eight bytes.
 AutoDeskModel.19.16@12: b*52 s:Program s:ProgramVersion b*346 L(o:Layer) L(o:Point) L(o:Line) L(o:Area) L(o:Text) &Components s:ComponentsJson s:FloorModelsJson b*8   # 346 bytes, then an imported drawing's layers, points, lines, areas and texts (five empty lists, the 351 bytes before, when there is none) (the real SAFE 20.1 model on Ehab's PC, 20140721_KT_Level B1M Zone A4, 2026-12-14)
-PointSpringProperty@4: s:Name s:Guid s:Notes i:Color b b Z(N(o):Links) Y(L(d):Stiffness i i d d i d d d d i)   # SAFE 20.1: either links (as ETABS's L(o)) or one spring inline, as format 5 without its last int (CPM-PILE)
+PointSpringProperty@4: s:Name s:Guid s:Notes i:Color b b Z(N(o):Links) Y(L(d):Stiffness i i:Option i:Soil i:Footing d:Period i d d d d i)   # SAFE 20.1: either links (as ETABS's L(o)) or one spring inline, as format 5 without its last int (CPM-PILE)
 # A SAFE 20.1 design combination keeps a text after its notes ("DConS1"), where ETABS writes an empty one (0, the same byte).
 Combo@8: s:Name s:Guid s:Notes s:DesignName i:Type i:NLoads L(o) b*8 i*9 i i i i b b i i b b b b b b i b b b i b b b b b b i i b b b b i i i i i:Index b
 FrameHingeAssign<Frame.19.16@1: s:Guid i b o:Overwrite   # SAFE 20.1: the byte read as this record's last is the frame's own, after its load lists (a point load on a beam, safe20-edits3/11, Ehab 2026-12-06)
@@ -75,7 +75,7 @@ ShellProperty@8: s:Name s:Guid s:Notes i:Type i b i i d:MembraneThickness d:Bend
 AreaSpringProperty@6: s:Name s:Guid s:Notes i:Color b i b d:U1 d:U2 d:U3 i i i d d d i i d d d d   # soil supports: the notes, as the line springs above
 # SAFE 22.7's springs, the same: ETABS's lines read the notes as one byte (0 in all of Ahmed's SAFE 22.7 models).
 AreaSpringProperty@7: s:Name s:Guid s:Notes i:Color b i b d:U1 d:U2 d:U3 i i i d d d d d d
-PointSpringProperty@5: s:Name s:Guid s:Notes i:Color b b Z(N(o):Links) Y(L(d):Stiffness i i d d i d d d d i) i
+PointSpringProperty@5: s:Name s:Guid s:Notes i:Color b b Z(N(o):Links) Y(L(d):Stiffness i i:Option i:Soil i:Footing d:Period i d d d d i) i
 # A slab rebar region (Draw > Slab Rebar), SAFE 20.1's own slab-rebar.FDB (Ehab, issue 784, 2026-12-17): the last list of
 # section 4. A byte, its name, three numbers, the start and end X, Y and Z (in, 288 to 575.956, 138 to 143.026, the slab top 144
 # twice), four numbers (4 bars), five numbers (12, 12, 24, 24 and the vertical offset -2), two bytes, two Yes/No lists, GUID, a number.

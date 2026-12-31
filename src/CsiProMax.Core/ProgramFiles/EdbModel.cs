@@ -1110,6 +1110,7 @@ public static partial class EdbModel
                     // .$et, 2026-12-04): 21 numbers, the upper half of the 6 x 6 matrix column by column, so UX UY UZ
                     // RX RY RZ are numbers 0, 2, 5, 9, 14 and 20. The program saves them through its units, so 100
                     // comes back as 100.00000000000003; 15 digits is what it writes.
+                    if (EdbSoil.SpringWords(s2, p) is { } soil) { Line(["POINTSPRING", name, .. soil]); continue; }
                     var k = p.Items!.FirstOrDefault(v => v.Kind == Kind.Otherwise)?.Items?[0].Items ?? [];
                     var words = new List<string> { "POINTSPRING", name, "NONLINEARSPECOPTION", Q("QUICK") };
                     string[] dofs = ["UX", "UY", "UZ", "RX", "RY", "RZ"];

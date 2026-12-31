@@ -2,7 +2,7 @@ namespace CsiProMax.Model;
 
 /// <summary>
 /// A plane to draw on in the Modeler's 3-D view (Define > Work Planes): three points of it, not on one line, as
-/// [x, y, z] in the model's units. The Modeler's own: kept in its file, not written to the programs' text files.
+/// [x, y, z] in the model's units. ETABS's Draw > Working Planes: kept in the Modeler's file and in ETABS's .EDB; no program's text file has a word for one.
 /// </summary>
 public sealed class WorkPlane
 {
