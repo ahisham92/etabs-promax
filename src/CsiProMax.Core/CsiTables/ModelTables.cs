@@ -755,7 +755,7 @@ public static class ModelTables
                 foreach (var x in list)
                 {
                     var line = m.Line(x.Label) ?? throw new ArgumentException($"{r.Name}, row {x.Row}: there is no frame '{x.Label}' in {Frames}.");
-                    if (x.Section.Length > 0 && !m.FrameSections.Exists(s => s.Name == x.Section)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no frame section '{x.Section}'.");
+                    if (x.Section.Length > 0 && !x.Section.Equals("None", StringComparison.OrdinalIgnoreCase) && !m.FrameSections.Exists(s => s.Name == x.Section)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no frame section '{x.Section}'.");
                     if (m.StoryIndex(x.Story) < line.StoriesBelowI) throw new ArgumentException($"{r.Name}, row {x.Row}: {x.Label} hangs {line.StoriesBelowI} story below {x.Story}, under the base.");
                     var a = m.LineAssigns.Find(y => y.Label == x.Label && y.Story == x.Story) ?? new LineAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.LineAssignDefaults(line.Kind, m.Units)] };
                     a.Section = x.Section.Length > 0 ? x.Section : null;

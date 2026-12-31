@@ -22,8 +22,7 @@ public static class BeamSlabs
             if (!o.Line || m.Line(o.Label) is not { Kind: LineKind.Beam } line) { left.Add($"{o} is not a beam"); continue; }
             var assign = m.LineAssigns.Find(a => a.Label == o.Label && a.Story == o.Story)!;
             var section = m.FrameSections.Find(s => s.Name == assign.Section);
-            if (section is null || !section.Shape.Equals("Concrete Rectangular", StringComparison.OrdinalIgnoreCase) ||
-                section.Number("D") is not > 0 || section.Number("B") is not > 0) { left.Add($"{o} has no rectangular concrete section"); continue; }
+            if (section is null || !Converts(m, section.Name)) { left.Add($"{o} has no rectangular concrete section"); continue; }
             if (assign.Seconds is { Count: > 0 }) { left.Add($"{o} is two frames on one line"); continue; }
             if (m.Curves?.Exists(c => c.Kind == "line" && c.Label == o.Label && c.Story == o.Story) == true) { left.Add($"{o} is curved"); continue; }
             var (i, j) = (m.Point(line.PointI)!, m.Point(line.PointJ)!);
@@ -41,6 +40,10 @@ public static class BeamSlabs
         }
         return (made, left);
     }
+
+    /// <summary>Whether beams of this section are converted: a rectangular concrete one with its depth and width.</summary>
+    public static bool Converts(StructuralModel m, string section) => m.FrameSections.Find(s => s.Name == section) is { } x &&
+        x.Shape.Equals("Concrete Rectangular", StringComparison.OrdinalIgnoreCase) && x.Number("D") is > 0 && x.Number("B") is > 0;
 
     static double Clean(double v) => Math.Round(v, 9) + 0.0;
 
