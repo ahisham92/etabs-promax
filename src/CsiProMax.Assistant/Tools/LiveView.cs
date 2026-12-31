@@ -29,6 +29,11 @@ public sealed class LiveView
 
     private readonly List<State> _states = [];
     private ICsiLink? _of;
+    private static int _warm;
+
+    public LiveView() { }
+    /// <summary>For the warm-up's own small model: it has the state a page would open with.</summary>
+    internal LiveView(OfflineEtabs link) => StateOf(link).Ready(null);
 
     /// <summary>The whole model, for the page as it opens and for a window at a state that is not known.</summary>
     public static JsonObject Whole(ICsiLink link) => link is OfflineEtabs
@@ -39,9 +44,15 @@ public sealed class LiveView
     public string Page(OfflineEtabs link, bool chat)
     {
         var at = StateOf(link);
-        var page = Pack.LiveViewerHtml(Whole(at.Link), at.Link.Revision, chat);
-        // Its rows are made ready for the first edit.
-        _ = Task.Run(() => at.Ready(null));
+        var page = Pack.LiveViewerHtml(at.Whole(), at.Link.Revision, chat);
+        // Its rows are made ready for the first edit, and once in a session what an edit runs through is too.
+        _ = Task.Run(() =>
+        {
+            at.Ready(null);
+            if (Interlocked.Exchange(ref _warm, 1) != 0) return;
+            try { HandModel.WarmUp(at.Link.Model.Target); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine("The warm-up stopped: " + ex.Message); } // the first edit is only slower then
+        });
         return page;
     }
 
@@ -61,7 +72,7 @@ public sealed class LiveView
             was = _states.Find(s => s.Link.Revision == rev);
         }
         if (now.Link.Revision == rev) return late < 0 || late == rev ? [] : now.LateTables();
-        if (was is null || late < 0) return Encoding.UTF8.GetBytes(new JsonObject { ["rev"] = now.Link.Revision, ["pack"] = Whole(now.Link) }.ToJsonString());
+        if (was is null || late < 0) return Encoding.UTF8.GetBytes(new JsonObject { ["rev"] = now.Link.Revision, ["pack"] = now.Whole() }.ToJsonString());
         was.Ready(null); now.Ready(was);
         return now.Since(was);
     }
@@ -86,7 +97,7 @@ public sealed class LiveView
     {
         public OfflineEtabs Link => link;
         private readonly object _gate = new(), _lateGate = new();
-        private bool _ready;
+        private bool _ready, _asRead;
         private byte[]? _late;
         private List<PointRow> _points = [];
         private List<FrameRow> _frames = [];
@@ -100,6 +111,28 @@ public sealed class LiveView
 
         /// <summary>An object's assignments as they are sent, with the item they were made from: the same item says the same again.</summary>
         private readonly record struct Assign(string Name, string Json, object From);
+
+        /// <summary>The whole model of this state, its joints in the order this state counts them in.</summary>
+        public JsonObject Whole()
+        {
+            List<PointRow>? points = null;
+            lock (_gate) { if (_ready) points = _points; else _asRead = true; }
+            var whole = LiveView.Whole(link);
+            if (points is not null) whole["model"]!["points"] = new JsonArray(points.Select(p => (JsonNode)new JsonArray(p.Name, R(p.X), R(p.Y), R(p.Z))).ToArray());
+            return whole;
+        }
+
+        // The joints come in the order of the objects that stand on them, so one object deleted moved thousands of them down the list and
+        // all of those were sent. They keep the places they had; the new ones come last.
+        private static List<PointRow> InPlace(List<PointRow> had, IReadOnlyList<PointRow> has)
+        {
+            var left = new Dictionary<string, PointRow>(has.Count);
+            foreach (var p in has) left[p.Name] = p;
+            var to = new List<PointRow>(has.Count);
+            foreach (var p in had) if (left.Remove(p.Name, out var now)) to.Add(now == p ? p : now);
+            if (left.Count > 0) foreach (var p in has) if (left.ContainsKey(p.Name)) to.Add(p);
+            return to;
+        }
 
         public void Ready(State? like)
         {
@@ -138,7 +171,11 @@ public sealed class LiveView
                 List<R>? Lines<R>(IReadOnlyList<R> rows, Func<OfflineEtabs, IReadOnlyList<R>> read) => lines ? Patched(o!.LineAssigns, m.LineAssigns, rows, (x, some) => x.LineAssigns = some, read) : null;
                 List<R>? Slabs<R>(IReadOnlyList<R> rows, Func<OfflineEtabs, IReadOnlyList<R>> read) => slabs ? Patched(o!.AreaAssigns, m.AreaAssigns, rows, (x, some) => x.AreaAssigns = some, read) : null;
                 TableData Rows0(int i, List<string[]>? rows) => rows is null ? link.ReadTable(RowTables[i], null, null) : like!._read[i] with { Rows = rows };
+                // An object came or went: the joints are worked out beside the rest.
+                IReadOnlyList<PointRow>? joints = null;
+                var other = like is not null && (o!.LineAssigns.Count != m.LineAssigns.Count || o.AreaAssigns.Count != m.AreaAssigns.Count);
                 Parallel.Invoke(
+                    () => joints = other ? link.Points() : null,
                     () => _frames = frames ? like!._frames : Lines(like?._frames ?? [], x => x.Frames()) ?? [.. link.Frames()],
                     () => _areas = areas ? like!._areas : Slabs(like?._areas ?? [], x => x.Areas()) ?? [.. link.Areas()],
                     () => _beside = new Drawing.AssignRows(m),
@@ -162,7 +199,7 @@ public sealed class LiveView
                     && (frames || _frames.Count == like!._frames.Count && !_frames.Where((f, i) => like._frames[i] is var g && !(f.X1 == g.X1 && f.Y1 == g.Y1 && f.Z1 == g.Z1 && f.X2 == g.X2 && f.Y2 == g.Y2 && f.Z2 == g.Z2)).Any())
                     && (areas || _areas.Count == like!._areas.Count && !_areas.Where((x, i) => !x.Corners.SequenceEqual(like._areas[i].Corners)).Any());
                 Parallel.Invoke(
-                    () => _points = stay ? like!._points : [.. link.Points()],
+                    () => _points = stay ? like!._points : like is null || _asRead ? [.. joints ?? link.Points()] : InPlace(like._points, joints ?? link.Points()),
                     () => _f = Rows(m.LineAssigns, like?._f, like, "LINE", x => (x.Label, x.Story), _beside.Of),
                     () => _a = Rows(m.AreaAssigns, like?._a, like, "AREA", x => (x.Label, x.Story), _beside.Of),
                     () => _j = Rows(m.PointAssigns, like?._j, like, "POINT", x => (x.Point, x.Story), _beside.Of));

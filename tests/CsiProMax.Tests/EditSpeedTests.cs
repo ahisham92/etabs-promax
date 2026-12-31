@@ -117,6 +117,12 @@ static class EditSpeedTests
                     Check(rev == e.Revision && view.Answer(e, $"rev={rev}&late={late}").Length == 0, "the window is not at the model's revision");
                     var whole = LiveView.Whole(e);
                     foreach (var o in new[] { page, whole }) foreach (var k in new[] { "created", "timing", "read_rows" }) o["manifest"]!.AsObject().Remove(k);
+                    // The joints keep their places in the window, the new ones last: the same joints, and a window opened now has that order too.
+                    List<string> Joints(JsonNode of) => of["model"]!["points"]!.AsArray().Select(p => p!.ToJsonString()).ToList();
+                    var joints = Joints(page);
+                    Check(joints.Order(StringComparer.Ordinal).SequenceEqual(Joints(whole).Order(StringComparer.Ordinal)), $"after {done} the window has other joints than the model");
+                    Check(joints.SequenceEqual(Joints(JsonNode.Parse(view.Answer(e, "rev=-5&late=-5"))!["pack"]!)), $"after {done} a window opened now has its joints in another order");
+                    whole["model"]!["points"] = page["model"]!["points"]!.DeepClone();
                     var where = Differs(page, whole, "");
                     Check(where is null, $"after {done} the window differs from the model at {where}");
                 }
@@ -144,7 +150,7 @@ static class EditSpeedTests
             Invoke(e, "define_load_pattern", new { name = "MORE", type = "Live" });
             Check(!Now().Kept, "a new load pattern keeps the results");
         });
-        yield return ("live view: one section on a tower is sent as a few rows", () =>
+        yield return ("live view: one section, or one deleted frame, on a tower is sent as a few rows", () =>
         {
             var e = new OfflineEtabs(Tower());
             var view = new LiveView();
@@ -153,6 +159,11 @@ static class EditSpeedTests
             Invoke(e, "set_section", new { frames = new[] { e.Frames()[5].Name }, section = e.FrameSections()[^1] });
             var answer = System.Text.Encoding.UTF8.GetString(view.Answer(e, $"rev={rev}&late={rev}"));
             Check(answer.Length < 1500, $"{answer.Length} characters for one frame: {answer[..Math.Min(1500, answer.Length)]}");
+            // One deleted column sent every joint of the tower that came after its own (472,000 characters, 2026-12-31).
+            rev = e.Revision;
+            Invoke(e, "delete_objects", new { frames = new[] { e.Frames()[5].Name } });
+            answer = System.Text.Encoding.UTF8.GetString(view.Answer(e, $"rev={rev}&late={rev}"));
+            Check(answer.Length < 1500, $"{answer.Length} characters for one deleted frame: {answer[..Math.Min(1500, answer.Length)]}");
         });
         yield return ("undo steps: a step holds only what changed, also for items deleted all over the list", () =>
         {
