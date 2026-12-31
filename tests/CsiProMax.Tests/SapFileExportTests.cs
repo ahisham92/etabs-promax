@@ -103,8 +103,8 @@ static class SapFileExportTests
             Check(why == SassiHouse.AutoMesh, $"five corners: {why}");
             var made = SassiHouse.Write(S2kReader.Read(text.Replace("NumJoints=5", "NumJoints=4").Replace("   Joint5=3", "")).Model);
             var lines = made.Text.Split("\r\n");
-            // Joint 1 is the last node (10), joint 8 node 3: round the bottom face, then round the top one, and material 1.
-            Check(made.Solids == 1 && lines.Contains("    1   10    9    7    8    6    5    3    4    2    1    1    0"), made.Text);
+            // The lowest level first and its last joint first (12-0 House.txt, 2026-12-31): joint 1 is node 6, joint 8 node 7. Round the bottom face, then round the top one, and material 1.
+            Check(made.Solids == 1 && lines.Contains("    1    6    5    3    4   10    9    7    8    2    1    1    0"), made.Text);
             Check(made.Shells == 1 && lines.Contains("    3    1    2   -1") && made.Beams == 2, $"{made.Shells} shells, {made.Beams} beams");
             Check(made.Notes[0].StartsWith("NOT IN THE FILE: 1 cable.", StringComparison.Ordinal), made.Notes[0]);
         });
