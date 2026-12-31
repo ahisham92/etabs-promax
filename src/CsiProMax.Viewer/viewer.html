@@ -179,7 +179,7 @@ html.live #menubar .brand{display:none}
 #icons .grow,#strip .grow{flex:1}
 .ib.ddb{width:33px;justify-content:flex-start;padding-left:3px}
 .ib.ddb::after{content:"";position:absolute;right:4px;top:11px;border:3.5px solid transparent;border-top:4px solid var(--capink);border-bottom:0}
-.ib:disabled svg{opacity:.45}
+.ib:disabled{filter:grayscale(1)}.ib:disabled svg{opacity:.45}
 #strip{background:var(--cap);width:28px}
 .pane.max{position:absolute;inset:0;z-index:3}
 /* A maximised view window hides the others (render does not draw them either), splitters included. */
@@ -281,7 +281,8 @@ footer #fbFilter{display:flex;align-items:center;gap:4px;border:0;border-left:1p
 .dlg.etnMax #etnLog{height:calc(100vh - 160px)!important}
 .dlg .db{padding:10px 12px;overflow:auto}
 .dlg .df{display:flex;justify-content:center;gap:8px;padding:8px 12px 12px}
-.dlg .df button{min-width:80px;height:23px;background:var(--fbtn);border-color:var(--fbtnline);border-radius:0;color:var(--ink)}
+/* OK and Cancel: 67 x 21 at 100% on the pictures of the three programs (69 x 23 with the edge Windows keeps round a button). */
+.dlg .df button{min-width:67px;height:21px;padding:0 6px;background:var(--fbtn);border-color:var(--fbtnline);border-radius:0;color:var(--ink)}
 .dlg .df button:hover:not(:disabled){background:var(--hot);border-color:var(--hotline)}
 .dlg .df button.primary{border-color:var(--fdef);box-shadow:inset 0 0 0 1px var(--fdef)}
 .dlg fieldset{border:1px solid var(--fgroup);border-radius:2px;margin:0 0 9px;padding:6px 10px 8px}
@@ -292,7 +293,7 @@ footer #fbFilter{display:flex;align-items:center;gap:4px;border:0;border-left:1p
 .dlg .fs2{display:grid;grid-template-columns:1fr 230px;gap:0 10px}.dlg .fs1{width:440px;margin:0 auto}.dlg .fsr{display:flex;flex-direction:column;gap:6px}
 .dlg .fspic{height:200px;border:1px solid #9aa;background:linear-gradient(#fff,#d9e3ee);display:flex;align-items:center;justify-content:center}
 .dlg .ex.fsx{grid-template-columns:150px 1fr 30px}.dlg .ex.shg{grid-template-columns:190px 1fr 30px}.dlg table.ly select{appearance:none;border:0;background:transparent;width:100%}.dlg table.ly input{border:0;width:100%;box-sizing:border-box}.dlg .ex.shp{grid-template-columns:280px 1fr 30px}.dlg .ex.qlg{grid-template-columns:200px 1fr 30px}.dlg .dots{min-width:26px;padding:0 4px}
-.dlg .tile{width:76px;height:76px;padding:4px;display:flex;align-items:center;justify-content:center;background:#fff}
+.dlg .tile{width:76px;height:76px;padding:4px;display:flex;align-items:center;justify-content:center;background:#fff;color:#1a1a1a}
 .dlg table.grid{border-collapse:collapse;width:100%;background:#fff}.dlg table.grid th,.dlg table.grid td{border:1px solid #bbb;padding:1px 4px;font-weight:400;text-align:left}.dlg table.grid th{background:#eef1f5}
 .dlg table.grid td input,.dlg table.grid td select{width:100%;box-sizing:border-box;border:0}.dlg table.grid tr.on td{background:#dbe8f8}
 .dlg table.etlgrid td.sel{background:#0078d7;color:#fff}.dlg table.etlgrid td{height:20px}
@@ -608,6 +609,11 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:1px d
 .dlg .db table:is(.list,.grid) tr:is(.on,[style*="--sel"]) td option{color:var(--ink)}
 :root[data-program=sap2000] .dlg .db table.list.hmgrid th{background:var(--form);border-color:transparent}
 :root[data-program=sap2000] .dlg .db table.list.hmgrid tbody td{border-top:0;border-bottom:0}
+/* Forms in a dark window (2026-12-31, every form of the three programs opened and its words measured): a white or grey box
+   of the program's keeps dark words, and the blue captions and tabs take the dark window's own. */
+:root{--fblue:#1f3fbf}:root[data-theme=dark]{--fblue:#8fb4ff}@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--fblue:#8fb4ff}}
+.dlg :where([style*="background:#fff"],[style*="background: rgb(255, 255, 255)"],[style*="background:#f0f0f0"],[style*="background:#d9d9d9"],[style*="background:#ccc"],.lbx,.p3l,.etcG td:first-child,.idbT,.etgG,.pvG,.sapG,.sbL){color:#1a1a1a}
+.dlg .itabs button,.dlg .etfRF .itabs button{color:var(--ink)}.dlg .db .etfRF legend{color:#00008b}.dlg :where([style*="background:#fff"]) table:is(.list,.grid){color:var(--ink)}.dlg table.list tr.on td[style*="background:#ccc"]{color:#1a1a1a}
 /* The tabs of a form. */
 .dlg .itabs{border-bottom-color:var(--fgroup)}
 .dlg .itabs button{border-radius:0;border-color:var(--fgroup);border-bottom:0;background:var(--form);border-right-width:0}.dlg .itabs button:last-child{border-right-width:1px}
@@ -6296,6 +6302,19 @@ const sapFormWidth = {
   "Display Load Assigns - Area Objects": 987
 };
 const formLook = title => program === "sap2000" ? (/^(assign (?!(display|output) colors)|modify solid faces|move selected objects|divide selected frames|set [23]d view|select (by |supported joints)|display (options|load assigns|miscellaneous assigns))/i.test(title) ? " wpf" : "") : toolForm.test(title) ? " tool" : "";
+// The plots and pictures drawn in a form, as sharp as its words at 125 % and 150 % (checklist 3.16, 2026-12-31): the canvas gets
+// the screen's own pixels, while the form's code goes on in the sizes written on it. One rule for every form, now and later;
+// the print preview's rulers (pgRH, pgRV) see to it themselves.
+const canvasInk = HTMLCanvasElement.prototype.getContext, canvasSize = Object.fromEntries(["width", "height"].map(k => [k, Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, k)]));
+function sharpCanvas(c) {
+  const g = canvasInk.call(c, "2d"), size = {width: c.width, height: c.height}, css = c.offsetWidth ? c.clientWidth : parseFloat(c.style.width) || size.width; let k = 1; c.sharp = true;
+  if (Math.abs(css - size.width) < 1) { c.style.width ||= size.width + "px"; c.style.height ||= size.height + "px"; } // else a rule of the page sizes it
+  const base = CanvasRenderingContext2D.prototype.setTransform, fit = () => { k = Math.max(1, (window.devicePixelRatio || 1) * css / (size.width || 1)); for (const n of ["width", "height"]) canvasSize[n].set.call(c, Math.round(size[n] * k)); base.call(g, k, 0, 0, k, 0, 0); };
+  for (const n of ["width", "height"]) Object.defineProperty(c, n, {get: () => size[n], set: v => { size[n] = Math.max(0, Math.round(+v || 0)); fit(); }, configurable: true});
+  g.setTransform = (a = 1, b = 0, x = 0, y = 1, e = 0, f = 0) => base.call(g, a * k, b * k, x * k, y * k, e * k, f * k); g.resetTransform = () => g.setTransform();
+  fit(); return g;
+}
+HTMLCanvasElement.prototype.getContext = function (kind, ...more) { return kind === "2d" && !this.sharp && this.closest(".dlg") && !this.matches(".pgRH,.pgRV") ? sharpCanvas(this) : canvasInk.call(this, kind, ...more); };
 function dialog(title, body, buttons, opts) {
   // A window of its own: title bar to drag, a body, and buttons. Modal unless it floats.
   opts = opts || {};
@@ -6899,7 +6918,7 @@ function etrStoryResponse() {
     const k = b.dataset.tb, c = q(d, "#srC");
     if (k === "grid") { const pg = q(d, ".etrPG"); pg.hidden = !pg.hidden; }
     else if (k === "save" || k === "image") { const a = document.createElement("a"); a.href = c.toDataURL("image/png"); a.download = (S.type || "Story Response") + ".png"; a.click(); }
-    else if (k === "print") { const w0 = window.open(""); if (w0) { w0.document.write(`<img src="${c.toDataURL("image/png")}">`); w0.print(); } }
+    else if (k === "print") { const w0 = window.open(""); if (w0) { w0.document.write(`<img width="${c.width}" src="${c.toDataURL("image/png")}">`); w0.print(); } }
     else if (k === "table") { const data = etrStoryData(S); if (!data) return; dialog(data.title, `<div class="scroll" style="max-height:60vh"><table class="list"><tr><th>Story</th><th>Elevation</th>${data.series.map(s => `<th>${esc(s.name)}</th>`).join("")}</tr>${[...new Set(data.series.flatMap(s => s.pts.map(p0 => p0.z)))].sort((a, b) => b - a).map(z => `<tr><td>${esc((data.series.flatMap(s => s.pts).find(p0 => p0.z === z) || {}).s || "")}</td><td class="r">${fmt(z)}</td>${data.series.map(s => { const p0 = s.pts.find(x => x.z === z); return `<td class="r">${p0 ? fmt(p0.v) : ""}</td>`; }).join("")}</tr>`).join("")}</table></div>`, [["Close"]], {width: 460, float: true}); }
     else if (k === "chart") { S.legend = S.legend === "None" ? "Floating" : "None"; grid(); plot(); }
   });
@@ -8396,7 +8415,8 @@ function selFilter() {
   const total = () => cats.reduce((n, c) => n + c.items.length, 0);
   const d = dialog("Filter", `<p class="kv" style="margin:0 0 6px">Keep the checked kinds in the selection.</p><div class="scroll" style="max-height:52vh"><table class="list" id="fT">${[...groups].map(([g, list]) => `<tr><td colspan="2"><label style="font-weight:600"><input type="checkbox" data-g="${esc(g)}" checked>${esc(g)}</label></td><td class="r">${list.reduce((n, c) => n + c.items.length, 0)}</td></tr>` + list.map(c => `<tr><td style="width:18px"></td><td><label><input type="checkbox" data-c="${esc(c.k)}" data-in="${esc(g)}" checked>${esc(c.label)}</label></td><td class="r">${c.items.length}</td></tr>`).join("")).join("")}</table></div>
     <div style="display:flex;gap:6px;margin-top:6px;align-items:center"><button id="fAll">Check All</button><button id="fNone">Check None</button><span class="kv" id="fN" style="margin-left:auto"></span></div>`,
-    [["OK", d => { const keep = new Set([...d.querySelectorAll("[data-c]:checked")].map(x => x.dataset.c)); for (const c of cats) if (!keep.has(c.k)) for (const it of c.items) it.j ? selJ.delete(it.j) : sel.delete(it.id); selChanged(); }], ["Cancel"]], {width: 420});
+    [["OK", d => { const keep = new Set([...d.querySelectorAll("[data-c]:checked")].map(x => x.dataset.c)), was = {f: [...sel], j: [...selJ]}, all = total(); if (cats.every(c => keep.has(c.k))) return; prevSel = was; // Get Previous Selection brings them back, as in Cobalt
+      const left = cats.filter(c => keep.has(c.k)).reduce((n, c) => n + c.items.length, 0); setTimeout(() => { $("hint").textContent = `${left} of ${all} objects kept. Get Previous Selection brings the others back.`; }); for (const c of cats) if (!keep.has(c.k)) for (const it of c.items) it.j ? selJ.delete(it.j) : sel.delete(it.id); selChanged(); }], ["Cancel"]], {width: 420});
   const count = () => { const on = new Set([...d.querySelectorAll("[data-c]:checked")].map(x => x.dataset.c)); q(d, "#fN").textContent = "Total selected items: " + cats.filter(c => on.has(c.k)).reduce((n, c) => n + c.items.length, 0) + " of " + total(); };
   d.querySelectorAll("[data-g]").forEach(x => x.onchange = () => { d.querySelectorAll(`[data-in="${CSS.escape(x.dataset.g)}"]`).forEach(c => c.checked = x.checked); count(); });
   d.querySelectorAll("[data-c]").forEach(x => x.onchange = () => { const g = d.querySelector(`[data-g="${CSS.escape(x.dataset.in)}"]`), all = [...d.querySelectorAll(`[data-in="${CSS.escape(x.dataset.in)}"]`)]; g.checked = all.every(c => c.checked); g.indeterminate = !g.checked && all.some(c => c.checked); count(); });
@@ -13075,12 +13095,12 @@ async function etcPrefs() {
   const cur = {...was}, start = {...was}, picked = new Set();
   let tab = "Beam-Beam", type = "Partial Depth", code = was["|Design Code"] || "AISC 360-22", at = 0;
   const val = (g, r) => { const k = g + "|" + etcItem(r.label); return k in cur ? cur[k] : etcDef(r); };
-  const d = dialog("Steel Connection Design Preferences for " + code, `<style>.etcBt button{min-width:82px}.etcG td{height:26px;border:1px solid #c8c8c8;padding:0 4px}.etcG td:first-child{width:60px;background:#f3f3f3}.etcG td:last-child{width:74px;text-align:center}.etcG .b{color:#1d2fd6}.etcG .k{color:#000}.etcG .r{color:#e00000}.etcG .gy{color:#9a9a9a}.etcG tr.on td:nth-child(2){background:#0078d7;color:#fff}.etcG input,.etcG select{width:100%;border:0;background:transparent;text-align:center;color:inherit;font:inherit}</style>
+  const d = dialog("Steel Connection Design Preferences for " + code, `<style>.etcBt button{min-width:82px}.etcG td{height:26px;border:1px solid #c8c8c8;padding:0 4px}.etcG td:first-child{width:60px;background:#f3f3f3}.etcG td:last-child{width:74px;text-align:center}.etcG .b{color:var(--fblue)}.etcG .k{color:#000}.etcG .r{color:#e00000}.etcG .gy{color:#9a9a9a}.etcG tr.on td:nth-child(2){background:#0078d7;color:#fff}.etcG input,.etcG select{width:100%;border:0;background:transparent;text-align:center;color:inherit;font:inherit}</style>
     <div style="display:grid;grid-template-columns:390px 400px;gap:10px">
       <div><fieldset style="margin:0"><div class="itabs" id="etcT">${Object.keys(etcTabs).map(t => `<button data-t="${esc(t)}" class="${t === tab ? "on" : ""}">${esc(t)}</button>`).join("")}</div>
         <div style="display:flex;gap:8px;margin:6px 0" id="etcTyRow"><select id="etcTy" style="flex:1"></select><button id="etcSch">Plate Depth Sched...</button></div>
         <div style="height:300px;overflow-y:scroll;border:1px solid #444"><table class="etcG" style="width:100%;border-collapse:collapse"><thead><tr><th></th><th>Item</th><th>Value</th></tr></thead><tbody id="etcB"></tbody></table></div></fieldset>
-        <fieldset><legend>Explanation of Color Coding for Values</legend><div style="display:grid;grid-template-columns:80px 1fr;gap:4px"><span style="color:#1d2fd6">Blue:</span><span>All selected objects are program determined</span><span>Black:</span><span>Some selected objects are user defined</span><span style="color:#e00000">Red:</span><span>Value that has changed during the current session</span></div></fieldset></div>
+        <fieldset><legend>Explanation of Color Coding for Values</legend><div style="display:grid;grid-template-columns:80px 1fr;gap:4px"><span style="color:var(--fblue)">Blue:</span><span>All selected objects are program determined</span><span>Black:</span><span>Some selected objects are user defined</span><span style="color:#e00000">Red:</span><span>Value that has changed during the current session</span></div></fieldset></div>
       <div><fieldset style="margin:0"><legend>Description</legend><textarea id="etcD" readonly rows="5" style="width:100%;box-sizing:border-box;resize:none"></textarea></fieldset>
         <fieldset><legend id="etcPL"></legend><div id="etcP" style="height:330px;border:1px solid #888"></div></fieldset></div></div>
     <div style="display:grid;grid-template-columns:1fr 1fr auto auto;gap:8px;margin-top:6px" class="etcBt">
@@ -14263,7 +14283,7 @@ const sapFoundPic = {
 function sapFoundTypeForm(then) {
   const tile = t => `<button type="button" data-t="${t}" style="width:84px;border:0;background:none;display:inline-flex;flex-direction:column;align-items:center;gap:3px;margin:2px 8px;padding:2px">
     <svg width="56" height="44" viewBox="0 0 56 44"><defs><linearGradient id="sfg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8ecf0"/><stop offset="1" stop-color="#3c4a58"/></linearGradient></defs><rect x="10" y="10" width="36" height="30" fill="url(#sfg)"/>${sapFoundPic[t]}</svg><span style="font-size:11px">${t}</span></button>`;
-  const head = t => `<div style="color:#1f3fbf;display:flex;align-items:center;gap:6px;margin:6px 0 4px">${t}<span style="flex:1;border-top:1px solid #ccc"></span></div>`;
+  const head = t => `<div style="color:var(--fblue);display:flex;align-items:center;gap:6px;margin:6px 0 4px">${t}<span style="flex:1;border-top:1px solid #ccc"></span></div>`;
   const d = dialog("Advanced Foundation Properties", `<div style="border:1px solid #888;background:#fff;padding:4px 8px;height:280px">
     ${head("Shallow Footings")}<div>${tile("Isolated Footing")}${tile("Combined Footing")}</div>${head("Deep Footings")}<div>${tile("Pile Group")}${tile("Pile Pier")}${tile("Pile Shaft")}</div></div>`,
     [["OK", d => {
@@ -19047,7 +19067,7 @@ async function hmSapAssignJointPatterns() {
   const line = (l, id, unit) => `<div style="display:grid;grid-template-columns:1fr 110px 40px;gap:6px;align-items:center;margin:4px 0"><span>${l}</span><input id="${id}" value="0"><span>${unit}</span></div>`;
   const paint = () => {
     const z = q(d, "[name=jpT]:checked").value === "z", box = q(d, "#jpBox");
-    box.innerHTML = z ? `<legend>Z Coordinate at Zero Pressure and Weight per Unit Volume</legend><table class="sapGrid" style="width:100%;border-collapse:collapse"><tr style="background:#b4d8e7;color:#1f3fbf"><th>Z Coordinate<br>${u.l}</th><th>Unit Weight<br>${u.f}/${u.l}³</th><th>Restriction</th></tr>
+    box.innerHTML = z ? `<legend>Z Coordinate at Zero Pressure and Weight per Unit Volume</legend><table class="sapGrid" style="width:100%;border-collapse:collapse"><tr style="background:#b4d8e7;color:var(--fblue)"><th>Z Coordinate<br>${u.l}</th><th>Unit Weight<br>${u.f}/${u.l}³</th><th>Restriction</th></tr>
         <tr><td><input id="jpZ" style="width:100%"></td><td><input id="jpW" style="width:100%"></td><td><select id="jpZR" style="width:100%">${opts(restr.map(x => x[1]), "Use All Values")}</select></td></tr></table>
         <div style="display:grid;grid-template-columns:1fr 110px 50px;gap:6px;align-items:center;margin-top:12px"><span>Added Uniform Value per Unit Area</span><input id="jpAdd" value="0"><span>${u.f}/${u.l}²</span></div>`
       : `<legend>Pattern Value = Ax + By + Cz + D</legend>${line("Constant A", "jpA", "1/" + u.l)}${line("Constant B", "jpB", "1/" + u.l)}${line("Constant C", "jpC", "1/" + u.l)}${line("Constant D", "jpD", "")}`;
@@ -19375,7 +19395,7 @@ const etInM = (v, D, u) => D.l === "in" ? v / D.k : inTo(v, u);
 // 300, 12, 12, 16 and 300: pictured 2026-12-31).
 const etStartM = (inch, mm, D, u) => /^(in|ft)$/.test(D.l) ? etInM(inch, D, u) : inTo(mm / 25.4, u);
 function etaUnits() { const u = hmU(); return {f: u.f, l: u.l, mass: `${u.f}-s²/${u.l}`, mmi: `${u.f}-${u.l}-s²`, fl: `${u.f}-${u.l}`, temp: (hm.defs && hm.defs.units && hm.defs.units.temperature) || (u.f === "kip" || u.f === "lb" ? "F" : "C")}; }
-const etaCss = `<style>.etaF fieldset{margin:0 0 8px}.etaF legend{color:#1f3fbf}.etaF label{display:block;margin:4px 0}.etaF .g3{display:grid;grid-template-columns:1fr 120px 70px;gap:5px 8px;align-items:center}.etaF .g3 input{width:120px}.etaF .mid{display:block;margin:8px auto 0}.etaF fieldset.dis legend{color:#999}.etaF div[style*="grid"]>input,.etaF div[style*="grid"]>select{min-width:0}</style>`;
+const etaCss = `<style>.etaF fieldset{margin:0 0 8px}.etaF legend{color:var(--fblue)}.etaF label{display:block;margin:4px 0}.etaF .g3{display:grid;grid-template-columns:1fr 120px 70px;gap:5px 8px;align-items:center}.etaF .g3 input{width:120px}.etaF .mid{display:block;margin:8px auto 0}.etaF fieldset.dis legend{color:#999}.etaF div[style*="grid"]>input,.etaF div[style*="grid"]>select{min-width:0}</style>`;
 // ETABS greys OK and Apply (and the form's other buttons it names) while nothing the form assigns to is selected; Close
 // stays (Assign/Shell/Shell Thickness Overwrites (nothing selected).jpg, Shell Insertion Point 1, Shell Edge Releases; Ahmed 2026-12-15).
 const etaGreyOkApply = (d, off) => [0, 2].forEach(i => { const b = q(d, `.df [data-b="${i}"]`); if (b) b.disabled = off; });
@@ -20380,19 +20400,19 @@ async function etaWallHingeLayout(r, mats) {
       <fieldset class="wlP"><legend>Geometry</legend>${g([`Start X (${s.unit})`, `Start Y (${s.unit})`, `End X (${s.unit})`, `End Y (${s.unit})`, `Length (${s.unit})`, `Thickness (${s.unit})`, `Start Zone Size (${s.unit})`, `End Zone Size (${s.unit})`],
         [[cell("wlX1", +s.out(p1[0]).toPrecision(8), 1), cell("wlY1", +s.out(p1[1]).toPrecision(8), 1), cell("wlX2", +s.out(p2[0]).toPrecision(8), 1), cell("wlY2", +s.out(p2[1]).toPrecision(8), 1), cell("wlL", +s.out(L).toPrecision(8), 1), cell("wlTh", +s.out(th).toPrecision(6), 1), cell("wlZS", S(r.StartZoneSize) || +z0.toPrecision(6)), cell("wlZE", S(r.EndZoneSize) || +z0.toPrecision(6))]])}</fieldset>
       <fieldset><legend>Reinforcement</legend>
-        <div class="wlP" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><b style="color:#1f3fbf;font-weight:normal">Flexural Detail - Each Face</b>${gd(["Station", "Bar Size", `Bar Spacing (${s.unit})`, "Number of Bars"], [
+        <div class="wlP" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><b style="color:var(--fblue);font-weight:normal">Flexural Detail - Each Face</b>${gd(["Station", "Bar Size", `Bar Spacing (${s.unit})`, "Number of Bars"], [
             [st("Start"), `<select id="wlFbS">${bar(r.FlexBarSizeS, "#8")}</select>`, cell("wlFsS", "", 1), cell("wlFnS", r.FlexNumBarsS || "11")],
             [st("Center"), `<select id="wlFbC">${bar(r.FlexBarSizeC, "#5")}</select>`, cell("wlFsC", S(r.FlexBarSpacingC) || "12"), cell("wlFnC", "", 1)],
             [st("End"), `<select id="wlFbE">${bar(r.FlexBarSizeE, "#8")}</select>`, cell("wlFsE", "", 1), cell("wlFnE", r.FlexNumBarsE || "11")]], ["y", "", "c"])}
-          <b style="color:#1f3fbf;font-weight:normal">Shear/Confinement Detail</b>${gd(["Station", "Bar Size", `Bar Spacing (${s.unit})`, "Confined"], [
+          <b style="color:var(--fblue);font-weight:normal">Shear/Confinement Detail</b>${gd(["Station", "Bar Size", `Bar Spacing (${s.unit})`, "Confined"], [
             [st("Start"), `<select id="wlSbS">${bar(r.ShearBarSizeS, "#5")}</select>`, cell("wlSsS", S(r.ShearBarSpacingS) || "6"), yn("wlScS", r.ShearRebarConfinedS || "Yes")],
             [st("Center"), `<select id="wlSbC">${bar(r.ShearBarSizeC, "#5")}</select>`, cell("wlSsC", S(r.ShearBarSpacingC) || "12"), yn("wlScC", r.ShearRebarConfinedC || "No")],
             [st("End"), `<select id="wlSbE">${bar(r.ShearBarSizeE, "#5")}</select>`, cell("wlSsE", S(r.ShearBarSpacingE) || "6"), yn("wlScE", r.ShearRebarConfinedE || "Yes")]], ["y", "", "c"])}</div>
-          <div><b style="color:#1f3fbf;font-weight:normal">Flexural Detail (Additional Individual Bars)</b>${gd(["Material", `Distance (${s.unit})`, `Area (${s.unit}2)`], [[`<select>${opts(["", ...mats], "")}</select>`, "<input>", "<input>"]], [], [1])}</div></div>
-        <div class="wlS" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><b style="color:#1f3fbf;font-weight:normal">Flexural Detail</b>${gd(["Location", "Bar Size", "Number of Bars", `Cover to Centroid (${s.unit})`], [
+          <div><b style="color:var(--fblue);font-weight:normal">Flexural Detail (Additional Individual Bars)</b>${gd(["Material", `Distance (${s.unit})`, `Area (${s.unit}2)`], [[`<select>${opts(["", ...mats], "")}</select>`, "<input>", "<input>"]], [], [1])}</div></div>
+        <div class="wlS" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><b style="color:var(--fblue);font-weight:normal">Flexural Detail</b>${gd(["Location", "Bar Size", "Number of Bars", `Cover to Centroid (${s.unit})`], [
             [st("Top"), `<select id="wlTb">${bar(r.FlexBarSizeT, "#8")}</select>`, cell("wlTn", r.FlexNumBarsT || "12"), cell("wlTc", S(r.CoverToCenterT) || "3.625")],
             [st("Bottom"), `<select id="wlBb">${bar(r.FlexBarSizeB, "#8")}</select>`, cell("wlBn", r.FlexNumBarsB || "12"), cell("wlBc", S(r.CoverToCenterB) || "3.625")]], ["y", "c"])}</div>
-          <div><b style="color:#1f3fbf;font-weight:normal">Shear Detail</b>${gd(["Bar Size", `Bar Spacing (${s.unit})`], [[`<select id="wlSpb">${bar(r.ShearBarSizeSpand, "#5")}</select>`, cell("wlSps", S(r.ShearBarSpacingSpand) || "6")]], ["y"])}</div></div></fieldset></div>`,
+          <div><b style="color:var(--fblue);font-weight:normal">Shear Detail</b>${gd(["Bar Size", `Bar Spacing (${s.unit})`], [[`<select id="wlSpb">${bar(r.ShearBarSizeSpand, "#5")}</select>`, cell("wlSps", S(r.ShearBarSpacingSpand) || "6")]], ["y"])}</div></div></fieldset></div>`,
       [["OK", d => {
         const v = id => q(d, "#" + id).value.trim(), num = id => +v(id), bad = [];
         const pier = q(d, "[name=wlT]:checked").value === "Pier";
@@ -24176,7 +24196,7 @@ async function hmFrameShapeType(after, imp) {
   const tiles = [["Concrete", ["Concrete Rectangular", "Concrete Circle", "Concrete Tee", "Precast I"]], ["Steel", ["Steel I/Wide Flange", "Steel Channel", "Steel Tube", "Steel Pipe"]],
     ["Special", ["SD Section", "Nonprismatic", "Auto Select", "General"]], ["Steel Composite", ["Filled Steel Tube", "Filled Steel Pipe", "Concrete Encasement Rectangle", "Concrete Encasement Circle"]]];
   const off = s => imp && ["Precast I", "SD Section", "Nonprismatic"].includes(s);
-  const group = ([title, list]) => `<div><div style="font-weight:700;color:#1d1d8f;margin:4px 0 6px">${title}</div><div style="display:grid;grid-template-columns:repeat(4,76px);gap:12px">${list.map(s => `<button data-s="${esc(s)}" title="${esc(s)}" class="tile"${off(s) ? " disabled style=\"opacity:.45;filter:grayscale(1)\"" : ""}>${shapeIcon(s)}</button>`).join("")}</div></div>`;
+  const group = ([title, list]) => `<div><div style="font-weight:700;color:var(--group);margin:4px 0 6px">${title}</div><div style="display:grid;grid-template-columns:repeat(4,76px);gap:12px">${list.map(s => `<button data-s="${esc(s)}" title="${esc(s)}" class="tile"${off(s) ? " disabled style=\"opacity:.45;filter:grayscale(1)\"" : ""}>${shapeIcon(s)}</button>`).join("")}</div></div>`;
   const next = sh => imp ? hmFrameImportData(after, sh) : hmFrameSection(null, after, false, sh);
   const d = dialog("Frame Property Shape Type", `<fieldset><legend>Shape Type</legend><div style="display:flex;justify-content:center;gap:80px;align-items:center;padding:4px"><span>Section Shape</span><select id="stS" style="width:190px">${opts(fsShapes.map(s => s[0]), imp ? "Composite Shear Wall" : "Concrete Rectangular")}</select></div></fieldset>
     <fieldset><legend>Frequently Used Shape Types</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px 40px;padding:2px 8px 8px">${tiles.map(group).join("")}</div></fieldset>`,
@@ -24187,7 +24207,7 @@ async function hmFrameShapeType(after, imp) {
 
 function safeFrameShapeType(after, imp) {
   const tiles = [["Concrete", ["Concrete Rectangular", "Concrete Tee"]], ["Steel", ["Steel I/Wide Flange", "Steel Channel"]], ["Special", ["Auto Select", "General"]]];
-  const group = ([title, list]) => `<div><div style="font-weight:700;color:#1d1d8f;margin:4px 0 6px">${title}</div><div style="display:grid;grid-template-columns:repeat(2,76px);gap:12px">${list.map(s => `<button data-s="${esc(s)}" title="${esc(s)}" class="tile">${shapeIcon(s)}</button>`).join("")}</div></div>`;
+  const group = ([title, list]) => `<div><div style="font-weight:700;color:var(--group);margin:4px 0 6px">${title}</div><div style="display:grid;grid-template-columns:repeat(2,76px);gap:12px">${list.map(s => `<button data-s="${esc(s)}" title="${esc(s)}" class="tile">${shapeIcon(s)}</button>`).join("")}</div></div>`;
   const next = sh => imp ? hmFrameImportData(after, sh) : hmFrameSection(null, after, false, sh);
   const d = dialog("Frame Property Shape Type", `<fieldset><legend>Shape Type</legend><div style="display:flex;justify-content:center;gap:80px;align-items:center;padding:4px"><span>Section Shape</span><select id="stS" style="width:190px">${opts(safeShapes, "Concrete Rectangular")}</select></div></fieldset>
     <fieldset><legend>Frequently Used Shape Types</legend><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px 40px;padding:2px 8px 8px">${tiles.map(group).join("")}</div></fieldset>`,
@@ -31522,7 +31542,7 @@ async function sapExposureWidths(p, table, row, angle, after) {
   const mode = row.ExpWidth && !/^from diaph/i.test(row.ExpWidth) ? "u" : "c";
   const val = (r, k) => { const own = kept.find(x => x.Diaphragm === r.name); if (own && (loads || mode === "u") && own[k] != null && own[k] !== "") return own[k]; return {X: r.x, Y: r.y, TribWidth: r.width, TribDepth: r.depth, TribHeight: r.height}[k] ?? (loads ? 0 : null); };
   const blank = Math.max(0, 16 - dia.length);
-  const d = dialog("Wind Exposure Width Data", `<style>.swG{border-collapse:collapse;width:100%;font-size:12px}.swG th,.swG td{border:1px solid #888;height:17px;padding:0 4px;text-align:center;font-weight:400}.swG td{color:#00008b}.swG td:nth-child(-n+2),.swG .ro td{background:#f0f0f0}.swG input{border:0;width:100%;box-sizing:border-box;text-align:center;color:inherit;background:none;padding:0;font:inherit}</style>
+  const d = dialog("Wind Exposure Width Data", `<style>.swG{border-collapse:collapse;width:100%;font-size:12px}.swG th,.swG td{border:1px solid #888;height:17px;padding:0 4px;text-align:center;font-weight:400}.swG td{color:var(--group)}.swG td:nth-child(-n+2),.swG .ro td{background:#f0f0f0}.swG input{border:0;width:100%;box-sizing:border-box;text-align:center;color:inherit;background:none;padding:0;font:inherit}</style>
     <div style="position:relative;margin:-4px 0 6px"><button type="button" id="ewE" style="border:0;background:none;padding:2px 8px">Edit</button><div id="ewM" hidden style="position:absolute;z-index:5;background:#fff;border:1px solid #888;box-shadow:2px 2px 4px #0004">
       ${[["Cut", "X"], ["Copy", "C"], ["Paste", "V"]].map(([l, k]) => `<button type="button" data-ed="${l}" ${l === "Copy" ? "" : "disabled"} style="display:flex;justify-content:space-between;gap:20px;border:0;background:none;width:130px;padding:3px 10px 3px 26px"><span>${l}</span><span>Ctrl+${k}</span></button>`).join("")}</div></div>
     <fieldset style="margin:0"><legend>Exposure Width</legend><div style="background:#a0a0a0;border:1px solid #444;height:320px;overflow:auto"><table class="swG" style="background:#fff"><thead><tr><th>Diaphragm</th><th>Diaphragm Z</th>${cols.map(c => `<th>${c[1]}</th>`).join("")}</tr></thead>
@@ -43795,7 +43815,7 @@ const etiDxfUnits = ["in", "ft", "mm", "cm", "m"];
 const etiPlanStory = () => (panes[active] && panes[active].mode === "plan" && panes[active].story) || (panes.find(p => p.mode === "plan") || {}).story || topStory();
 function etiArchPlan(path) {
   etiStyle();
-  const names = stories.map(x => x.name).reverse(), lg = t => `<legend style="color:#1f3fbf">${t}</legend>`, U = esc(hmU().l);
+  const names = stories.map(x => x.name).reverse(), lg = t => `<legend style="color:var(--fblue)">${t}</legend>`, U = esc(hmU().l);
   const row = (l, id, v, u) => `<span>${l}</span><input id="${id}" value="${v}" style="width:120px"><span>${u}</span>`;
   const d = dialog("Architectural Plan Import", `<div class="eti" style="display:grid;grid-template-columns:1fr 168px;gap:8px">
       <fieldset disabled>${lg("CAD Entities Import")}<label><input type="radio" name="apE" checked> Overwrite existing CAD entities</label><label><input type="radio" name="apE"> Add to existing CAD entities</label></fieldset>
@@ -44024,7 +44044,7 @@ function etiIfc() {
 function etiIges() {
   const d = dialog("IGES Import", `<div class="eti">
     <fieldset style="padding-top:14px"><div class="row"><span style="flex:1;padding-left:6px">IGES File Name</span><button id="igB" style="min-width:62px">Browse...</button></div><input id="igP" readonly disabled style="width:100%;margin-top:4px"></fieldset>
-    <fieldset><legend>IGES Entities List</legend><p style="margin:2px 0">All entities present in file</p><div class="lbx" id="igA" style="height:76px;color:var(--mute);padding:1px 3px">Select file for IGES import</div>
+    <fieldset><legend>IGES Entities List</legend><p style="margin:2px 0">All entities present in file</p><div class="lbx" id="igA" style="height:76px;color:#5c6770;padding:1px 3px">Select file for IGES import</div>
       <p style="margin:22px 0 2px">Entities to import</p><div class="lbx" id="igE" style="height:106px"></div></fieldset></div>`,
     [["Import", () => etiNot("IGES .igs File", "IGES files")], ["Cancel"]], {width: 354});
   const go = d.querySelector(".df button"); go.disabled = true;
@@ -44328,7 +44348,7 @@ function etfWebHtml(solids, name) {
 // ==== etf block: Export > CIS/2 STEP and Steel Detailing Neutral File (pictures A0-AE) ====
 // Also File > Export > .DXF/.DWG File (ETABS Drawing Generator, pictures 80-99) and IFC File (Create IFC File, pictures
 // AF-AI), as pictured on Ahmed's PC in ETABS 23.2 (field/reference-forms/etabs/File, 2026-12-14). etx* = ETABS export.
-const etxCss = `<style>.etxF{font-feature-settings:"calt" 0}.etxF fieldset{margin:0 0 8px;border:1px solid #d6d6d6}.etxF legend{color:#1f3fbf}.etxF .row{display:flex;align-items:center;gap:8px;margin:5px 0}
+const etxCss = `<style>.etxF{font-feature-settings:"calt" 0}.etxF fieldset{margin:0 0 8px;border:1px solid #d6d6d6}.etxF legend{color:var(--fblue)}.etxF .row{display:flex;align-items:center;gap:8px;margin:5px 0}
 .etxF label{display:flex;align-items:center;gap:6px;margin:5px 0}.etxF .grey{opacity:.5}.etxF button{min-height:23px;white-space:nowrap}.etxF .lst{border:1px solid #8a8a8a;background:var(--field,#fff);overflow:auto}
 .etxF .lst label{margin:1px 4px}.etxF .k{display:grid;grid-template-columns:150px 150px 30px;gap:6px 8px;align-items:center}.etxF .bt{display:flex;justify-content:center;gap:40px;margin-top:8px}
 .etxF .bt button{min-width:80px}.etxF td{padding:0 4px}.etxF .ro{background:#eee;color:#444}</style>`;
@@ -44791,7 +44811,7 @@ async function etfCis2() {
         <fieldset><legend>Export Applied Loads for these Load Patterns</legend><div style="display:flex;justify-content:center;margin:8px 0"><button id="xcPats" style="width:318px">Select Load Patterns...</button></div></fieldset>
         <fieldset class="grey"><legend>Export Results for these Load Cases and Combinations</legend><div style="display:flex;justify-content:center;margin:8px 0"><button disabled style="width:318px">Select Load Cases and Combinations...</button></div></fieldset>
         <label class="${selOn ? "" : "grey"}"><input type="checkbox" id="xcSel" ${selOn ? "" : "disabled"}>Export Selected Objects Only</label>
-        <div class="row" style="justify-content:flex-end;gap:30px;margin-right:42px"><span style="color:#1f3fbf">File Units</span><select id="xcU" style="width:120px">${opts(etxCisUnits, etxCis.units)}</select></div></div>
+        <div class="row" style="justify-content:flex-end;gap:30px;margin-right:42px"><span style="color:var(--fblue)">File Units</span><select id="xcU" style="width:120px">${opts(etxCisUnits, etxCis.units)}</select></div></div>
       ${etxButtons("OK", "Cancel")}</div>`, [], {width: 880});
   q(d, "#xcBrowse").onclick = async () => { const p = await etfSaveAs("Save CIS/2 STEP File As", [["CIS/2 STEP Files (*.stp)", "stp"]], etfModelName()); if (p) q(d, "#xcPath").value = p; };
   q(d, "#xcStd").onclick = () => etxCisStandards();
@@ -46129,7 +46149,7 @@ function etfPrintGraphics() {
   const ib = "width:26px;height:26px;padding:0;font-size:16px;line-height:24px";
   const d = dialog("Print Graphics", `<div class="etfPG" style="width:860px">
       <div style="display:flex;align-items:center;gap:4px;padding:4px 6px;border:1px solid var(--line2)">
-        <button id="pgPrint" title="Print..." style="${ib}">&#128438;</button><button id="pgSetup" title="Printer Setup..." style="${ib}">&#128424;</button><button id="pgPage" title="Page Setup..." style="${ib}">&#128459;</button><button id="pgImg" title="Add Image" style="${ib}">&#128444;</button><button id="pgA" style="${ib};color:#1f5fbf;font:italic 700 17px 'Times New Roman',serif">A</button>
+        <button id="pgPrint" title="Print..." style="${ib}">&#128438;</button><button id="pgSetup" title="Printer Setup..." style="${ib}">&#128424;</button><button id="pgPage" title="Page Setup..." style="${ib}">&#128459;</button><button id="pgImg" title="Add Image" style="${ib}">&#128444;</button><button id="pgA" style="${ib};color:var(--fblue);font:italic 700 17px 'Times New Roman',serif">A</button>
         ${program === "safe" ? "" : `<button id="pgPrev" style="margin-left:4px;font-weight:700;min-width:96px">Preview...</button><button id="pgDxf" style="${ib};font-size:9px;font-weight:700">DXF</button>`}
         <span style="margin-left:auto"></span><label><input type="checkbox" id="pgScl"${program === "safe" ? " hidden" : ""}> <b>Drawing Scale</b></label><select id="pgSc" disabled style="width:76px">${scales.map(s => `<option>${esc(s)}</option>`).join("")}</select>
         <b style="margin-left:10px">Zoom</b><select id="pgZ" style="width:90px">${zooms.map(z => `<option${z === "100%" ? " selected" : ""}>${z}</option>`).join("")}</select></div>
@@ -48190,8 +48210,8 @@ function edxAct(a) {
 // Draw > Draw Developed Elevation Definition: ETABS's Developed Elevation Name form, then the points in plan.
 function edxDevelName() {
   const have = edx.devs.map(d => d.name); let n = 1; while (have.includes("Elev" + n)) n++;
-  const d = dialog("Developed Elevation Name", `<fieldset><legend style="color:#1f3fbf">New Developed Elevation Name</legend><input id="dvN" value="Elev${n}" style="width:100%"></fieldset>
-    <fieldset><legend style="color:#1f3fbf">Existing Developed Elevation Names</legend><select id="dvL" size="8" style="width:100%;height:140px">${opts(have, "")}</select></fieldset>`,
+  const d = dialog("Developed Elevation Name", `<fieldset><legend style="color:var(--fblue)">New Developed Elevation Name</legend><input id="dvN" value="Elev${n}" style="width:100%"></fieldset>
+    <fieldset><legend style="color:var(--fblue)">Existing Developed Elevation Names</legend><select id="dvL" size="8" style="width:100%;height:140px">${opts(have, "")}</select></fieldset>`,
     [["OK", d => { const v = q(d, "#dvN").value.trim(); if (!v) { formError(d, "Give the developed elevation a name."); return false; } edx.devName = v; act("d:devel"); }], ["Cancel"]], {width: 300});
   q(d, "#dvL").onchange = e => q(d, "#dvN").value = e.target.value;
   return d;
@@ -48355,7 +48375,7 @@ async function edxCurveForm(o, kind) {
   load();
   const title = slab ? "Slab Shell Object Edge Type Options" : wall ? "Wall Shell Object Curve Type Options" : "Frame Object Type Options";
   const ro = (t, v) => `<span>${t}</span><span><input value="${esc(num(v))}" readonly style="width:90px"> ${U}</span>`;
-  const d = dialog(title, `<style>.ctF legend{color:#1f3fbf}.ctT{border-collapse:collapse;background:#fff;color:#000}.ctT td,.ctT th{border:1px solid #888;padding:1px 6px;text-align:center}.ctT input{width:80px;text-align:center;border:0}.ctT tr.on td{background:#cfe3ff}</style>
+  const d = dialog(title, `<style>.ctF legend{color:var(--fblue)}.ctT{border-collapse:collapse;background:#fff;color:#000}.ctT td,.ctT th{border:1px solid #888;padding:1px 6px;text-align:center}.ctT input{width:80px;text-align:center;border:0}.ctT tr.on td{background:#cfe3ff}</style>
     <div class="ctF" style="display:grid;grid-template-columns:330px 1fr;gap:10px"><div><fieldset><legend>${slab || wall ? "Shell" : "Frame"} Object Information</legend><div class="g2"><span>Story; Label</span><select>${opts([(o.story || "") + "; " + label], (o.story || "") + "; " + label)}</select>
       ${slab ? `<span>Edge</span><select id="ctE">${opts(o.pts.map((_, i) => String(i + 1)), "1")}</select>` : ""}<span>${slab ? "Edge Type" : wall ? "Line Type" : "Frame Type"}</span><select id="ctT">${opts(types, st.type)}</select></div></fieldset>
       <fieldset><legend>Start Joint Object${wall ? "&nbsp; (Bottom of Wall)" : ""}</legend><div class="g2" id="ctS"></div></fieldset><fieldset><legend>End Joint Object${wall ? "&nbsp; (Bottom of Wall)" : ""}</legend><div class="g2" id="ctJ"></div></fieldset></div>

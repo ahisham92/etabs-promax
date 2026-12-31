@@ -193,5 +193,30 @@ static class EngineLookTests
             foreach (var bar in Regex.Matches(Regex.Match(page, @"const etoBarNames = \[(.*?)\];").Groups[1].Value, "\"(.*?)\"").Select(m => m.Groups[1].Value))
                 Check(Regex.IsMatch(page, $@"shown\.{bar}\b|const etoMenuBars = \{{.*""?{bar}""?: \["), "ticking " + bar + " shows nothing");
         });
+
+        // Checklist 3.16 (2026-12-31): the words of a form are drawn by the browser at any scale; its plots and pictures are canvases.
+        yield return ("engine look: every plot and picture drawn in a form has the screen's own pixels at 125 % and 150 %", () =>
+        {
+            int a = page.IndexOf("const canvasInk = ", StringComparison.Ordinal), b = page.IndexOf("function dialog(title, body, buttons, opts) {", StringComparison.Ordinal);
+            Check(a > 0 && b > a, "the rule is not where this test reads it");
+            var js = """
+                class HTMLCanvasElement { constructor(w, h, form, shown) { this.w = w; this.h = h; this.form = form; this.shown = shown; this.style = {}; this.offsetWidth = shown || 0; this.clientWidth = shown || 0; this.g = new CanvasRenderingContext2D(); }
+                  get width() { return this.w; } set width(v) { this.w = v; this.g.t = [1, 0, 0, 1, 0, 0]; } get height() { return this.h; } set height(v) { this.h = v; } getContext() { return this.g; } closest() { return this.form; } matches() { return false; } }
+                class CanvasRenderingContext2D { constructor() { this.t = [1, 0, 0, 1, 0, 0]; } setTransform(...t) { this.t = t; } }
+                const window = {devicePixelRatio: 1};
+                """ + page[a..b] + """
+                const bad = [], real = c => canvasSize.width.get.call(c), is = (x, y, what) => { if (x !== y) bad.push(what + ": " + x + ", not " + y); };
+                for (const d of [1, 1.25, 1.5, 2]) {
+                  window.devicePixelRatio = d;
+                  const c = new HTMLCanvasElement(180, 150, true), g = c.getContext("2d"); is(real(c), Math.round(180 * d), "pixels at " + d); is(c.width, 180, "what the form reads at " + d); is(g.t[0], d, "the scale at " + d); is(c.style.width, "180px", "its size on the form");
+                  c.width = 200; is(real(c), 200 * d, "a new size at " + d); is(g.t[0], d, "the scale after a new size"); g.setTransform(2, 0, 0, 2, 10, 0); is(g.t[0], 2 * d, "a form's own scale"); is(g.t[4], 10 * d, "a form's own shift"); g.resetTransform(); is(g.t[0], d, "back to the plain scale");
+                  const wide = new HTMLCanvasElement(230, 230, true, 374); wide.getContext("2d"); is(real(wide), Math.round(374 * d), "one drawn wider than written"); is(wide.style.width, undefined, "a size the page gives");
+                  const view = new HTMLCanvasElement(500, 400, null); view.getContext("2d"); is(real(view), 500, "a model view, which sees to it itself");
+                }
+                console.log(bad.join("; ") || "ok");
+                """;
+            if (SpectrumFormCurveTests.Node(js, "") is { } output) Check(output == "ok", output);
+            Check(!Regex.IsMatch(page, @"url\([""']?data:image/(png|jpe?g|gif)"), "a picture of the page is made of pixels, so it blurs at 125 %");
+        });
     }
 }
