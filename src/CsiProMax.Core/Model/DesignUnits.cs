@@ -23,7 +23,7 @@ public static partial class DesignUnits
     static DesignUnits()
     {
         Add(Dim.Len, """
-            ABSL22 ABSL22C AggSize BeamSpacing Bg Bj BotCov CamAbsMax CamInt CamberAbs ClearCover CovBotLeft CovBotRight CovTopLeft CovTopRight CoverBot
+            ABSL22 ABSL22C AggSize BEffLeft BEffRight BeamSpacing Bg Bj BotCov CamAbsMax CamInt CamberAbs ClearCover CovBotLeft CovBotRight CovTopLeft CovTopRight CoverBot
             CoverBot1 CoverBot2 CoverTop CoverTop1 CoverTop2 CrackWidthLimit DB1LBot DB1LTop DB1RBot DB1RTop DB2LBot DB2LTop DB2RBot DB2RTop DLAbs
             DeckWidthLeft DeckWidthRight DepthLeft DepthRight Diameter Dir1BotCov Dir1TopCov Dir2BotCov Dir2TopCov EdgeBarSpc EffDepth EndDepth EndThick
             FixedCamber FloorLength FloorWidth Height HoleDiaBot HoleDiaTop HoleDiaWeb HoleLengthWeb HoleSpacing LLAbs LLLimitAbs LenBot LenTop
