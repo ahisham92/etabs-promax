@@ -76,6 +76,39 @@ public static class MenuCommand
         return Again(() => Limited(pick, TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(20), Busy), Busy, TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(5));
     }
 
+    /// <summary>
+    /// Waits for the work a picked command started: until the program has used hardly any processor time for a few seconds, for an
+    /// hour at the most. ETABS answered one call while it still designed a large model's shear walls; the next one did not come
+    /// back in 3 minutes, and the Run stopped with the walls designed and no results (large timed run, 2026-12-31). A box that
+    /// waits for an answer uses none, so it is not waited for here.
+    /// </summary>
+    public static void UntilDone(int processId)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(processId);
+            Idle(() => { p.Refresh(); return p.HasExited ? null : p.TotalProcessorTime; }, TimeSpan.FromSeconds(1), 4, TimeSpan.FromHours(1));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+    }
+
+    /// <summary>True once the work has used under a tenth of one processor for so many looks in a row; false when the time was over. Null of used: the program ended.</summary>
+    internal static bool Idle(Func<TimeSpan?> used, TimeSpan look, int looks, TimeSpan most)
+    {
+        var since = Stopwatch.StartNew(); var quiet = 0;
+        var (before, at) = (used(), since.Elapsed);
+        while (before is not null && quiet < looks)
+        {
+            if (since.Elapsed > most) return false;
+            Thread.Sleep(look);
+            var (now, seen) = (used(), since.Elapsed);
+            if (now is null) return true;
+            quiet = (now.Value - before.Value).TotalMilliseconds < (seen - at).TotalMilliseconds / 10 ? quiet + 1 : 0;
+            (before, at) = (now, seen);
+        }
+        return true;
+    }
+
     /// <summary>What Windows says when a program was too busy to answer about its menu ("Operation timed out").</summary>
     internal const string TooBusy = "0x80131505";
 

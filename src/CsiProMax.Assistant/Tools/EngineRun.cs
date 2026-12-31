@@ -1892,7 +1892,7 @@ public static class EngineRun
     private static void Fail(string why)
     {
         // A licence message is the engineer's to answer: said plainly, never pressed.
-        var licence = why.Contains("licen", StringComparison.OrdinalIgnoreCase) || why.Contains("did not start within", StringComparison.OrdinalIgnoreCase);
+        var licence = RunLog.OfLicence(why);
         lock (Gate) { _error = why + (licence ? " If a licence message is showing in the program's window, answer it there, close that window and run again." : ""); Lines.Add(_error); }
         _mon?.Stop(why, cancelled: _cancel);
     }

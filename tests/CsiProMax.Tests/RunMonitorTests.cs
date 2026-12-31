@@ -1090,6 +1090,20 @@ static class RunMonitorTests
             Check(!r.Whole && r.Gaps == 1 && r.Lines[1].Contains("does not answer its tables any more"), "not whole: " + string.Join(" / ", r.Lines));
         });
 
+        yield return ("run: a design started from the menu is waited for until the program is quiet, and a slow call is not called a licence message (2026-12-31)", () =>
+        {
+            // Busy for five looks, quiet for one, busy again, then quiet: done only after three quiet looks in a row.
+            var steps = new Queue<int>([50, 50, 50, 50, 50, 0, 50, 0, 0, 0, 50]); var total = 0; var looks = 0;
+            Check(CsiProMax.Assistant.Etabs.MenuCommand.Idle(() => { looks++; if (looks > 1) total += steps.Dequeue(); return TimeSpan.FromMilliseconds(total); }, TimeSpan.FromMilliseconds(20), 3, TimeSpan.FromMinutes(1)), "it became quiet");
+            Check(steps.Count == 1, "looks left: " + steps.Count);
+            Check(CsiProMax.Assistant.Etabs.MenuCommand.Idle(() => null, TimeSpan.FromMilliseconds(1), 3, TimeSpan.FromMinutes(1)), "a program that ended is not waited for");
+            const string slow = "ETABS did not come back from \"read JointDispl for Modal\" within 3 minutes. A message may be waiting in ETABS's window (such as \"Analysis Complete\" or a licence notice): answer or close it there, then try again.";
+            Check(RunLog.Plain(slow)?["kind"]?.GetValue<string>() == "hung", "a slow call");
+            Check(RunLog.Plain(slow + " Open there now: CSI Licensing.")?["kind"]?.GetValue<string>() == "licence", "with a licence window seen");
+            var api = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Etabs/ComEtabs.cs"));
+            Check(api.Contains("(such as \\\"Analysis Complete\\\" or a licence notice)"), "the words left out are the link's own");
+        });
+
         yield return ("run: a copy with its finished analysis is opened a second time before it is given up (2026-12-31)", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-analysed").FullName;
