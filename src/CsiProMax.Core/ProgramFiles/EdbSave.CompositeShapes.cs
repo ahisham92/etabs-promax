@@ -6,7 +6,7 @@ namespace CsiProMax.ProgramFiles;
 /// <summary>ETABS's composite column sections (filled tube and pipe, encased rectangle and circle) as their own shapes in the file: EdbEdits.CompositeShapes.cs, 2026-12-31. // ETABS itself</summary>
 public static partial class EdbSave
 {
-    static readonly string[] CompositeSizes = ["t3", "t2", "tf", "tw", "CornerRad", "HoleSpacing", "HoleWidth", "HoleHeight", "HoleDiameter", "B1", "B2", "B3", "B4", "D1", "D2", "D3", "D4", "D5", "D6"],
+    static readonly string[] CompositeSizes = ["t3", "t2", "tf", "tw", "CornerRad", "HoleSpacing", "HoleWidth", "HoleHeight", "HoleDiameter", "B1", "B2", "B3", "B4", "D1", "D2", "D3", "D4", "D5", "D6", "Radius", "LipDepth", "AngleOfLip"],
         CompositeNames = ["FillMat", "EmbedISect", "EncaseMat", "TopRootISection", "BottomRootISection"], CompositeRoots = ["EmbedISect", "TopRootISection", "BottomRootISection"];
 
     /// <summary>A castellated or cellular section has no material in its form: it is what the file has it in, or the upper I section's. // ETABS itself</summary>
@@ -26,7 +26,7 @@ public static partial class EdbSave
         var (a, b) = (PropertyDefs.FrameExtras(there), PropertyDefs.FrameExtras(f));
         var fields = FrameTableShapes.All[f.Shape].Fields;
         return [.. CompositeSizes.Where(fields.Contains).Where(k => Math.Abs((Typed(a, k) ?? 0) - (Typed(b, k) ?? 0)) > 1e-9 * Math.Abs(Typed(b, k) ?? 0)),
-            .. CompositeNames.Where(fields.Contains).Where(k => (a.GetValueOrDefault(k) ?? "") != (k == "EncaseMat" && string.IsNullOrEmpty(b.GetValueOrDefault(k)) ? f.Material : b.GetValueOrDefault(k) ?? ""))];
+            .. fields.Contains("MirrorAbt2") && (a.GetValueOrDefault("MirrorAbt2") == "Yes") != (b.GetValueOrDefault("MirrorAbt2") == "Yes") ? new[] { "MirrorAbt2" } : [], .. CompositeNames.Where(fields.Contains).Where(k => (a.GetValueOrDefault(k) ?? "") != (k == "EncaseMat" && string.IsNullOrEmpty(b.GetValueOrDefault(k)) ? f.Material : b.GetValueOrDefault(k) ?? ""))];
     }
 
     /// <summary>True when a composite column has to be made anew: another size or part, another material, or the steel section in it changed, whose size its values and outline take.</summary>
@@ -46,6 +46,16 @@ public static partial class EdbSave
             {
                 if (kind == "Precast I") e.AddPrecastI(own, of, [.. new[] { "B1", "B2", "B3", "B4", "D1", "D2", "D3", "D4", "D5", "D6" }.Select(V)], metre);
                 else e.AddCutSection(own, kind, top, bottom.Length == 0 ? top : bottom, V("HoleSpacing"), kind == "Steel Cellular" ? V("HoleDiameter") : V("HoleHeight"), V("HoleWidth"), metre);
+                e.SetFrameSectionModifiers(own, had);
+            });
+            return;
+        }
+        if (f.Shape.StartsWith("Cold Formed", StringComparison.Ordinal))
+        {
+            var (own, kind, of, had, metre, mirrored) = (f.Name, f.Shape, f.Material, FrameModifiers(f.Lines), ModelUnits.LengthM(was.Units.Length) ?? 1, row.GetValueOrDefault("MirrorAbt2") == "Yes");
+            Do($"add {kind.ToLowerInvariant()} {own} {N(V("t3"))} x {N(V("t2"))} x {N(V("tw"))}", e =>
+            {
+                e.AddColdFormed(own, kind, of, V("t3"), V("t2"), V("tw"), V("Radius"), V("LipDepth"), V("AngleOfLip") > 0 ? V("AngleOfLip") : 90, mirrored, metre);
                 e.SetFrameSectionModifiers(own, had);
             });
             return;
@@ -85,7 +95,7 @@ public static partial class EdbSave
         {
             if (EdbEdits.OwnShape(table) == 0) { copy[table] = rows; continue; }
             if (table != s.Shape || rows is not [var row]) continue;
-            var left = row.Where(v => v.Value.Length > 0 && !CompositeSizes.Contains(v.Key) && !CompositeNames.Contains(v.Key) && !(v.Key == "DesignType" && v.Value == "Composite Column") && !(v.Key == "FromFile" && v.Value == "No") && v.Key != "SketchType").ToDictionary(v => v.Key, v => v.Value);
+            var left = row.Where(v => v.Value.Length > 0 && !CompositeSizes.Contains(v.Key) && !CompositeNames.Contains(v.Key) && !(v.Key == "DesignType" && v.Value == "Composite Column") && !(v.Key == "FromFile" && v.Value == "No") && v.Key is not ("SketchType" or "MirrorAbt2")).ToDictionary(v => v.Key, v => v.Value);
             if (left.Count > 0) copy[table] = [left];
         }
         return copy.Count > 0 ? copy : null;

@@ -125,7 +125,8 @@ public sealed partial class EdbEdits
     public static int OwnShape(string shape) => shape switch
     {
         "Concrete Box" => ConcreteBoxShape, "Concrete Pipe" => ConcretePipeShape, "Concrete Cross" => ConcreteCrossShape, "Steel Plate" => SteelPlateShape,
-        "Steel Castellated" => CastellatedShape, "Steel Cellular" => CellularShape, "Precast I" => PrecastIShape, _ => CompositeShape(shape),
+        "Steel Castellated" => CastellatedShape, "Steel Cellular" => CellularShape, "Precast I" => PrecastIShape,
+        "Cold Formed C" => ColdFormedCShape, "Cold Formed Z" => ColdFormedZShape, "Cold Formed Hat" => ColdFormedHatShape, _ => CompositeShape(shape),
     };
 
     /// <summary>
