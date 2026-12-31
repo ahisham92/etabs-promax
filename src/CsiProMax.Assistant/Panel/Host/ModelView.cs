@@ -28,7 +28,7 @@ internal static class ModelView
     /// so the two never change the model at once.
     /// </summary>
     internal static Task<(byte[] Body, string ContentType)?> PostAsync(string path, byte[] body) =>
-        path == "chat" ? ChatAsync(body) : path == "edit" ? EditAsync(body) : path == "check" ? CheckAsync(body) : path == "run" ? RunAsync(body) : path == "app" ? AppAsync(body) : path == "pick" ? PickAsync(body) : path == "capture" ? CaptureAsync(body) : path == "site" ? SiteLookup.AnswerAsync(body) : path == "start-page" ? StartAsync(body) : path == "page-error" ? Task.FromResult<(byte[] Body, string ContentType)?>(PageError(body)) : Task.FromResult<(byte[] Body, string ContentType)?>(null);
+        path == "chat" ? ChatAsync(body) : path == "edit" ? EditAsync(body) : path == "check" ? CheckAsync(body) : path == "run" ? RunAsync(body) : path == "app" ? AppAsync(body) : path == "pick" ? PickAsync(body) : path == "capture" ? CaptureAsync(body) : path == "site" ? SiteLookup.AnswerAsync(body) : path == "start-page" ? StartAsync(body) : path == "backup" ? BackupAsync(body) : path == "manuals" ? Task.Run<(byte[] Body, string ContentType)?>(() => (Encoding.UTF8.GetBytes(Manuals.Post(body).ToJsonString()), "application/json")) : path == "page-error" ? Task.FromResult<(byte[] Body, string ContentType)?>(PageError(body)) : Task.FromResult<(byte[] Body, string ContentType)?>(null);
 
     /// <summary>
     /// CSI ProMax Engine's Analyze > Run (EngineRun): the Run form's {"analyse","kinds","selected"} (or {"design":bool}) starts it, on the window's thread for the model;
@@ -234,6 +234,16 @@ internal static class ModelView
         string? webview = null;
         try { webview = Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString(); } catch (Exception ex) when (ex is not OutOfMemoryException) { }
         return (Encoding.UTF8.GetBytes(StartPage.Post(body, link, Update.Updater.CurrentText, webview).ToJsonString()), "application/json");
+    }
+
+    /// <summary>The Automatic Backup form (AutoSave.Post), on the window's thread, where the model and the timer are.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static async Task<(byte[] Body, string ContentType)?> BackupAsync(byte[] body)
+    {
+        JsonObject ask;
+        try { ask = JsonNode.Parse(body) as JsonObject ?? []; } catch (System.Text.Json.JsonException) { ask = []; }
+        var answer = await (await App.Dispatcher.InvokeAsync(_ => AutoSave.Post(ask)).ConfigureAwait(false)).ConfigureAwait(false);
+        return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
     }
 
     private static Task<(byte[] Body, string ContentType)?> AppAsync(byte[] body)

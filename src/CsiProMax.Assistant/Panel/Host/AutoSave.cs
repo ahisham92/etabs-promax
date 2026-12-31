@@ -7,18 +7,17 @@ using CsiProMax.UI;
 namespace CsiProMax.Host;
 
 /// <summary>
-/// The Modeler's autosave: every minute while the model has changes that are not saved, a copy of it goes to a recovery
+/// The Modeler's autosave: every minute (or as set, <see cref="AutoSavePrefs"/>) while the model has changes that are not saved, a copy of it goes to a recovery
 /// file (Recovery\modeler.cpm, the model's own file named beside it in modeler.txt). Saving the model removes the copy.
 /// A copy still there when the Modeler starts (it crashed, or was closed with changes not saved) is offered back. The
 /// model's own file is never written by the autosave. There is one Modeler at a time, so one recovery file.
-/// The autosave runs on the window's thread, so a window that froze or is closing on an error cannot do it: then
+/// The model is taken on the window's thread and the file is written by another, so a slow disk does not hold the window up
+/// (Ahmed 2026-12-31). The autosave needs the window's thread, so a window that froze or is closing on an error cannot do it: then
 /// <see cref="Rescue"/> keeps a second copy from another thread (AnswerWatch, Ahmed 2026-12-31). A copy that is refused at
 /// the start is not deleted: the last five stay in Recovery\Earlier copies.
 /// </summary>
 internal static class AutoSave
 {
-    internal static readonly TimeSpan Every = TimeSpan.FromMinutes(1);
-
     private static string Folder => CrashNotes.Folder;
     private static string CopyFile => Path.Combine(Folder, "modeler" + ModelFile.Extension);
     private static string SourceFile => Path.Combine(Folder, "modeler.txt");
@@ -32,13 +31,17 @@ internal static class AutoSave
     private static AnswerWatch? _watch;
     private static readonly object RescueGate = new();
     private static int _copied = -1; // the model's revision in the copy
+    private static int _turn; // goes up when nothing is unsaved any more: a copy taken before that is not wanted
+    private static volatile bool _writing;
+    private static OfflineEtabs? _model;
 
     /// <summary>Starts the autosave on the window's thread (where the tools change the model).</summary>
     internal static void Start(OfflineEtabs model)
     {
-        _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = Every };
-        _timer.Tick += (_, _) => Save(model);
-        _timer.Start();
+        _model = model;
+        _timer = new DispatcherTimer(DispatcherPriority.Background);
+        _timer.Tick += (_, _) => _ = SaveSoon(model);
+        Apply(AutoSavePrefs.Load());
         var ui = Dispatcher.CurrentDispatcher;
         _watch = new AnswerWatch(done => ui.BeginInvoke(DispatcherPriority.Normal, done),
             frozen: () => { CrashNotes.Frozen(""); CrashNotes.Frozen(Rescue(model) ?? ""); },
@@ -48,6 +51,43 @@ internal static class AutoSave
                 CsiProMax.Assistant.Program.NoteFrom("freeze watch", new TimeoutException($"The Engine's window did not answer for {time.TotalSeconds:0} s{(CrashNotes.Doing.Length > 0 ? ", " + CrashNotes.Doing : "")}."));
             },
             beat: CrashNotes.Beat);
+    }
+
+    /// <summary>Uses these settings from now on. Turned off, the last copy stays until the model is saved; a freeze or an error still makes one.</summary>
+    internal static void Apply(AutoSavePrefs prefs)
+    {
+        if (_timer is not { } timer) return;
+        timer.Stop();
+        timer.Interval = TimeSpan.FromMinutes(prefs.IntervalMinutes);
+        if (prefs.Enabled) timer.Start();
+    }
+
+    /// <summary>The Automatic Backup form: {} says how it stands, {"on","minutes"} sets it, {"now":true} makes a copy, {"folder":true} opens the folder. On the window's thread.</summary>
+    internal static async Task<System.Text.Json.Nodes.JsonObject> Post(System.Text.Json.Nodes.JsonObject ask, Action<string>? open = null)
+    {
+        var prefs = AutoSavePrefs.Load();
+        string? error = null;
+        if (ask["minutes"] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<int>(out var minutes))
+        {
+            if (minutes is < AutoSavePrefs.LeastMinutes or > AutoSavePrefs.MostMinutes) error = $"The interval must be from {AutoSavePrefs.LeastMinutes} to {AutoSavePrefs.MostMinutes} minutes.";
+            else
+            {
+                prefs = new() { Enabled = ask["on"] is System.Text.Json.Nodes.JsonValue on && on.TryGetValue<bool>(out var yes) && yes, IntervalMinutes = minutes };
+                try { prefs.Save(); if (_model is not null) Apply(prefs); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { error = "The setting could not be kept: " + ex.Message; }
+            }
+        }
+        if (ask["now"] is not null && _model is { } model) await SaveSoon(model);
+        if (ask["folder"] is not null)
+        {
+            try { Directory.CreateDirectory(Folder); (open ?? (f => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{f}\"") { UseShellExecute = true })?.Dispose()))(Folder); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException) { error = "The folder could not be opened: " + ex.Message; }
+        }
+        var last = new[] { CopyFile, RescueFile }.Where(File.Exists).Select(File.GetLastWriteTime).DefaultIfEmpty().Max();
+        return new()
+        {
+            ["ok"] = error is null, ["error"] = error, ["on"] = prefs.Enabled, ["minutes"] = prefs.IntervalMinutes, ["least"] = AutoSavePrefs.LeastMinutes, ["most"] = AutoSavePrefs.MostMinutes,
+            ["folder"] = Folder, ["unsaved"] = _model?.Unsaved ?? false, ["last"] = last == default ? null : last.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),
+        };
     }
 
     /// <summary>
@@ -97,21 +137,44 @@ internal static class AutoSave
     {
         if (!model.Unsaved) { Clear(); return; }
         if (model.Revision == _copied || App.Dispatcher.IsRunning) return; // a tool half way through: the next tick
-        try
-        {
-            Directory.CreateDirectory(Folder);
-            var temp = CopyFile + ".tmp";
-            ModelFile.Save(model.ForSave, temp);
-            File.Move(temp, CopyFile, overwrite: true); // never a half-written copy
-            File.WriteAllText(SourceFile, model.Path);
-            _copied = model.Revision;
-            DropRescue(); // this copy is newer and whole
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { CsiProMax.Assistant.Program.NoteFrom("autosave", ex); }
+        Write(ModelFile.ToJson(model.ForSave), model.Path, model.Revision, _turn);
+    }
+
+    /// <summary>The same with the file written by another thread; the window waits only while the model is taken.</summary>
+    internal static async Task SaveSoon(OfflineEtabs model)
+    {
+        if (!model.Unsaved) { Clear(); return; }
+        if (_writing || model.Revision == _copied || App.Dispatcher.IsRunning) return;
+        var (json, path, revision, turn) = (ModelFile.ToJson(model.ForSave), model.Path, model.Revision, _turn);
+        _writing = true;
+        try { await Task.Run(() => Write(json, path, revision, turn)); } finally { _writing = false; }
+    }
+
+    private static void Write(string json, string path, int revision, int turn)
+    {
+        lock (RescueGate)
+            try
+            {
+                if (turn != _turn) return; // the model was saved meanwhile
+                Directory.CreateDirectory(Folder);
+                var temp = CopyFile + ".tmp";
+                File.WriteAllText(temp, json);
+                File.Move(temp, CopyFile, overwrite: true); // never a half-written copy
+                File.WriteAllText(SourceFile, path);
+                _copied = revision;
+                DropRescue(); // this copy is newer and whole
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { CsiProMax.Assistant.Program.NoteFrom("autosave", ex); }
     }
 
     private static void Clear()
     {
+        lock (RescueGate) ClearNow();
+    }
+
+    private static void ClearNow()
+    {
+        _turn++;
         _copied = -1;
         try { File.Delete(CopyFile); File.Delete(SourceFile); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }

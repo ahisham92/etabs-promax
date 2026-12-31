@@ -481,6 +481,9 @@ footer select{font-size:11.5px}footer [hidden]{display:none!important}footer>sel
 @media (max-width:1000px){#explorer{display:none}#right{width:250px}#strip{display:none}}
 @media (max-width:700px){main{flex-direction:column}#right{width:auto;max-width:none;border-left:0;border-top:1px solid var(--line);height:36%}#tlist{display:none}}
 .idbT{border-collapse:collapse;background:#fff;font-size:12px}.idbT th,.idbT td{border:1px solid #c8c8c8;padding:1px 5px;white-space:nowrap}.idbT thead th{background:#f0f0f0;font-weight:normal;position:sticky;top:0}.idbT th[data-rh]{background:#f0f0f0;text-align:right;min-width:34px;cursor:default}.idbT th.on{background:#cfe3ff}.idbBar{display:flex;align-items:center;gap:2px;margin:4px 0}.idbBar button{min-width:26px;padding:1px 3px}
+/* Help > Documentation: the installed program's manuals by folder. */
+.mnG summary { cursor: default; padding: 3px 6px; font-weight: 600; } .mnR { padding: 2px 6px 2px 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+.mnR:hover { background: #e5f3ff; color: #000; } .mnR.on { background: #0078d7; color: #fff; }
 /* ---- The programs' own look (Ahmed 2026-12-23: "forms shape, cursor and colours are way far") ----
    Every value here is measured on pictures of ETABS 23.2, SAP2000 26.3 and SAFE 20.1. One block, last in the list, so that
    it gives every form the same boxes, buttons, ticks and frames; a form's own rules above still place its fields. */
@@ -6422,7 +6425,7 @@ const viewerMenus = () => {
       : [["No design results in this pack", "", "", true], ["Summary of Design Results...", "dlg:designSummary"]])],
     Detailing: detailingItems(),
     Options: [["Windows", [1, 2, 3, 4].map(n => [["One", "Two", "Three", "Four"][n - 1] + (n === 1 ? " Window" : " Windows"), "lay:" + n])], 0, ...(window.cpmLive ? [["Program: " + progLabel(program) + " (ETABS, SAP2000 or SAFE)...", "m:program"], 0] : []), ["Theme", [["Light", "theme:light"], ["Dark", "theme:dark"]]], ["Black Background", "bg"], 0, ["Grid Lines", "o:grid"], ["Background Grid", "o:horizon"], ["Extruded Sections", "o:extrude"], ["Floors and Walls", "o:fill"], ["See-through Floors and Walls", "o:see"], ["Object Edges", "o:edges"], ["Supports", "o:supports"], ["Joints", "o:joints"], ["Labels", "o:names"], ["Global Axes", "o:axes"]],
-    Help: [["Mouse and Keys", "dlg:keys"], ["About", "about"], ...(appMenu.length ? [0, ...appHelp()] : [])],
+    Help: [...(window.cpmLive ? [["Documentation...", "m:look:manuals"], 0] : []), ["Mouse and Keys", "dlg:keys"], ["About", "about"], ...(appMenu.length ? [0, ...appHelp()] : [])],
   };
 };
 function ticked(a) {
@@ -10443,7 +10446,7 @@ const hmU = () => { const u = (hm.defs && hm.defs.units) || {}; return {f: hmFor
 
 // ---- menus ----
 function modelerMenus(m) {
-  etnStash.items = {}; etnStash("View", [["Named Views...", "m:etv:named"], ["Line Thickness...", "m:look:lines"], ["Details on Hover...", "m:look:hover"], ["Rendered View (Ray Tracing)...", "m:look:rays"], ["Start Page", "m:look:start"]]); // each build hands Engine Commands its items afresh, for the model's program only
+  etnStash.items = {}; etnStash("View", [["Named Views...", "m:etv:named"], ["Line Thickness...", "m:look:lines"], ["Details on Hover...", "m:look:hover"], ["Rendered View (Ray Tracing)...", "m:look:rays"], ["Start Page", "m:look:start"], ["Automatic Backup...", "m:look:backup"]]); // each build hands Engine Commands its items afresh, for the model's program only
   etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"], ...(program === "safe" ? [] : [["Response Spectra of a Time History...", "m:histSpectra"]]), ["Site Design Criteria...", "m:site:criteria"], ["Architectural Plan Placement...", "m:arch:place", "", !archHere().length],
     // ETABS has both in its own menus (File > Import, Options); SAP2000 and SAFE have no such item pictured (Ahmed 2026-12-31: for all three).
     ...(program === "etabs" ? [] : [["Architectural Plan Background (.dxf/.dwg)...", "m:arch:import"], ["Architectural Plan Options...", "m:arch:options", "", !archHere().length], ["Convert Beams to Slab Areas", "m:ete:beamsToSlab", "", !hmSelected("f").length]])]);
@@ -16209,6 +16212,44 @@ function lookLines() {
   d.querySelectorAll("[data-w]").forEach(b => { b.oninput = () => { q(d, `[data-s="${b.dataset.w}"]`).style.borderTopWidth = Math.max(1, Math.min(20, +b.value || 1)) + "px"; }; b.oninput(); });
   return d;
 }
+// ---- Automatic Backup and Help > Documentation (Ahmed 2026-12-31, for ETABS, SAP2000 and SAFE models). Both from Cobalt, by Joey
+// (cubicrootofi): AutoSavePrefs.cs and Manuals.cs. The backup is a copy in a folder of its own; the program's "Auto Save
+// Model" form is another thing, which saves the model's own file. ----
+async function lookPost(path, ask) { try { return await (await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify(ask), cache: "no-store"})).json(); } catch (e) { return {ok: false, error: "CSI ProMax does not answer."}; } }
+async function backupForm() {
+  const s = await lookPost("backup", {}); if (!s.folder) return hmSay(s.error || "The backup settings could not be read.", true);
+  const says = s => s.last ? `The last copy is from ${s.last}.` : s.unsaved ? "No copy yet." : "Nothing is unsaved, so there is no copy.";
+  const d = dialog("Automatic Backup", `<fieldset><legend>Backup of the Model</legend><label class="kv" style="display:block"><input type="checkbox" id="bkOn" ${s.on ? "checked" : ""}> Keep a Copy While There Are Unsaved Changes</label>
+      <div class="row" style="margin:6px 0 6px 22px"><span>Interval in Minutes</span><input id="bkN" value="${s.minutes}" style="width:60px"></div><div class="note" id="bkSays">${esc(says(s))}</div></fieldset>
+      <fieldset><legend>Folder</legend><div class="note" style="overflow-wrap:anywhere">${esc(s.folder)}</div><div class="row" style="margin-top:6px"><button id="bkNow">Back Up Now</button><button id="bkDir">Open Folder</button></div></fieldset>
+      <div class="note">After a crash the next start offers the copy. The model's own file is not touched.</div>`,
+    [["OK", x => { const n = +q(x, "#bkN").value; if (!Number.isInteger(n) || n < s.least || n > s.most) { formError(x, `The interval must be a whole number from ${s.least} to ${s.most} minutes.`); return false; }
+      lookPost("backup", {on: q(x, "#bkOn").checked, minutes: n}).then(r => hmSay(r.ok ? (r.on ? `A copy is kept every ${r.minutes === 1 ? "minute" : r.minutes + " minutes"} while there are unsaved changes.` : "The automatic backup is off.") : r.error, !r.ok)); }], ["Cancel"]], {width: 380});
+  const sync = () => { q(d, "#bkN").disabled = !q(d, "#bkOn").checked; }; q(d, "#bkOn").onchange = sync; sync();
+  q(d, "#bkNow").onclick = async () => { const r = await lookPost("backup", {now: true}); if (d.isConnected) q(d, "#bkSays").textContent = r.folder ? says(r) : r.error; };
+  q(d, "#bkDir").onclick = async () => { const r = await lookPost("backup", {folder: true}); if (!r.ok) hmSay(r.error, true); };
+  return d;
+}
+async function manualsForm() {
+  const s = await lookPost("manuals", {program}); const V = (s && s.versions) || [];
+  if (!V.length) return hmSay(`No manuals of ${progLabel(program)} were found on this PC. They come with the program.`, true);
+  const d = dialog("Documentation", `<div class="row" style="margin-bottom:6px"><select id="mnV" ${V.length > 1 ? "" : "disabled"}>${V.map((v, i) => `<option value="${i}">${esc(v.label)}</option>`).join("")}</select><input id="mnF" placeholder="Find a manual" style="flex:1"></div>
+      <div id="mnL" tabindex="0" style="height:360px;overflow:auto;border:1px solid var(--line);background:var(--field, #fff)"></div><div class="note" id="mnA" style="min-height:2.6em;margin-top:6px"></div>`,
+    [["Open", () => { open(); return false; }], ["Close"]], {width: 520});
+  const L = q(d, "#mnL"), open = async () => { const on = L.querySelector(".on"); if (!on) return; const r = await lookPost("manuals", {program, open: on.dataset.p}); if (!r.ok) formError(d, r.error || "It could not be opened."); };
+  const pick = r => { L.querySelectorAll(".on").forEach(x => x.classList.remove("on")); if (!r) { q(d, "#mnA").textContent = "No manual has these words."; return; } r.classList.add("on"); r.scrollIntoView({block: "nearest"}); q(d, "#mnA").textContent = r.title; };
+  const paint = () => {
+    const words = q(d, "#mnF").value.toLowerCase().split(/\s+/).filter(Boolean), by = new Map();
+    for (const m of V[+q(d, "#mnV").value].manuals) if (words.every(w => (m.folder + " " + m.name + " " + m.about).toLowerCase().includes(w))) by.set(m.folder, [...(by.get(m.folder) || []), m]);
+    L.innerHTML = [...by].map(([f, l]) => `<details class="mnG" ${words.length || by.size < 3 || f === "Manuals" || f === "Help" ? "open" : ""}><summary>${esc(f)} (${l.length})</summary>${l.map(m => `<div class="mnR" data-p="${esc(m.path)}" title="${esc(m.about || m.path)}">${esc(m.name)}</div>`).join("")}</details>`).join("");
+    pick(L.querySelector("details[open] .mnR"));
+  };
+  L.onclick = e => { const r = e.target.closest(".mnR"); if (r) pick(r); };
+  L.ondblclick = e => { if (e.target.closest(".mnR")) open(); };
+  L.onkeydown = e => { const R = [...L.querySelectorAll("details[open] .mnR")], i = R.findIndex(r => r.classList.contains("on")); if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); const r = R[i + (e.key === "ArrowDown" ? 1 : -1)]; if (r) pick(r); } };
+  q(d, "#mnV").onchange = q(d, "#mnF").oninput = paint; paint();
+  return d;
+}
 // ---- Show Rendered View (Ray Tracing): the active view's model as solids of their sections and thickness, lit, shaded and
 // mirrored (Ahmed 2026-12-31, for ETABS, SAP2000 and SAFE models). From Cobalt, by Joey (cubicrootofi): the way a ray is
 // followed and lit, its shader, its numbers and the packing of the scene (Ui/RayTracer.cs, Web/View3D/raytrace.js); the
@@ -18426,6 +18467,8 @@ async function modelAct(a) {
   if (a === "site:criteria") return siteCriteria();
   if (a === "histSpectra") return hsForm();
   if (a.startsWith("etl:")) return etlAct(a.slice(4));
+  if (a === "look:backup") return backupForm();
+  if (a === "look:manuals") return manualsForm();
   if (a.startsWith("cleanup:")) return ({compare: cuCompare, unused: cuUnused, rename: cuRename})[a.slice(8)]();
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
@@ -43754,6 +43797,17 @@ async function sapKeysXml() {
   };
   return d;
 }
+// ETABS and SAFE keep Auto Save Model with their Miscellaneous Options: the form's interval was kept and nothing saved by it
+// (found 2026-12-31). Looked at once a minute; a form that is open or a model with no file yet waits for the next minute.
+let etoAutoAt = Date.now();
+if (window.cpmLive) setInterval(() => {
+  if (program === "sap2000" || !hm.state || !hm.state.file) { etoAutoAt = Date.now(); return; }
+  if (!eto.misc) return etoMiscLoad();
+  const n = +(eto.misc.AutoSaveInt || etoMiscDefault.AutoSaveInt);
+  if (!etoYes(eto.misc.AutoSave, "No") || !(n > 0)) { etoAutoAt = Date.now(); return; }
+  if (Date.now() - etoAutoAt < n * 60000 - 5000 || document.querySelector(".veil")) return;
+  etoAutoAt = Date.now(); act("m:save");
+}, 60000);
 let sapAutoTimer = 0;
 function sapAutoStart() { clearInterval(sapAutoTimer); const s = etoLocal.sapAuto; if (program === "sap2000" && s && s.on && s.min > 0) sapAutoTimer = setInterval(() => { if (hm.state && hm.state.file && !document.querySelector(".dlg")) act("m:save"); }, s.min * 60000); }
 // Customize Keyboard Shortcuts (Options/Customize-Keyboard.png): the menus as categories, their commands, New Key, Current
