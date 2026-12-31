@@ -1242,6 +1242,7 @@ Test("results: a large Engine run reads its result tables for at most 6 minutes,
 });
 foreach (var (name, body) in CdtSdkTests.All()) Test(name, body);
 foreach (var (name, body) in EngineLookTests.All()) Test(name, body);
+foreach (var (name, body) in DevelopedAndReshapeTests.All()) Test(name, body);
 foreach (var (name, body) in NoLockTests.All()) Test(name, body);
 foreach (var (name, body) in HandModelTests.All()) Test(name, body);
 foreach (var (name, body) in AlongWithTests.All()) Test(name, body);

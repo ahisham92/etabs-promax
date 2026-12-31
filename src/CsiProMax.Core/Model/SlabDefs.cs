@@ -807,6 +807,69 @@ public static class SlabDefs
         return Strips(m).First(s => s.Name == name);
     }
 
+    /// <summary>Draw > Reshape Object on a strip: its point at one place goes to another; its widths, layer and design stay.</summary>
+    public static void MoveStripPoint(StructuralModel m, string name, double[] from, double[] to)
+    {
+        var s = Strips(m).Find(x => x.Name == name) ?? throw new ArgumentException($"There is no strip '{name}'.");
+        var old = OldPoints(m, s.Plan, from, to, $"The strip {name}");
+        var at = m.PointAt(to[0], to[1]).Name;
+        if (Find(m, StripGeometry) is { } g) g.Lines = g.Lines.Select(l =>
+        {
+            var t = Tokenize(l);
+            if (t.Count < 2 || t[0] != "STRIP" || Unquote(t[1]) != name) return l;
+            for (var i = 2; i + 1 < t.Count; i++) if (t[i] == "POINT" && old.Contains(Unquote(t[i + 1]))) t[i + 1] = Quote(at);
+            return Line(t);
+        }).ToList();
+        foreach (var x in m.Extras?.Strips.Where(x => x.Name == name) ?? [])
+            x.Points = x.Points.Select(p => Same(p, from) ? new[] { to[0], to[1] } : p).ToList();
+    }
+
+    private static bool Same(double[] p, double[] q) => Math.Abs(p[0] - q[0]) <= ModelEdit.Tolerance * 10 && Math.Abs(p[1] - q[1]) <= ModelEdit.Tolerance * 10;
+
+    /// <summary>The names of the plan points at a place of an object's plan, checked: the object has a point there, and none next
+    /// to it is already at the new place.</summary>
+    private static HashSet<string> OldPoints(StructuralModel m, List<double[]> plan, double[] from, double[] to, string what)
+    {
+        if (!plan.Exists(p => Same(p, from))) throw new ArgumentException($"{what} has no point at ({N(from[0])}, {N(from[1])}).");
+        for (var i = 0; i < plan.Count; i++)
+            if (Same(plan[i], from) && (i > 0 && Same(plan[i - 1], to) || i + 1 < plan.Count && Same(plan[i + 1], to))) throw new ArgumentException($"{what} would have two points in a row at one place.");
+        return m.Points.Where(p => Same([p.X, p.Y], from)).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>Draw > Reshape Object on a tendon of straight parts: its point at one place goes to another. The profile keeps its
+    /// heights; its spans grow or shrink with the tendon's length.</summary>
+    public static void MoveTendonPoint(StructuralModel m, string name, double[] from, double[] to)
+    {
+        var all = Tendons(m).Where(t => t.Name == name).ToList();
+        if (all.Count == 0) throw new ArgumentException($"There is no tendon '{name}'.");
+        if (all.Count > 1) throw new ArgumentException($"There are {all.Count} tendons named {name}, on {string.Join(", ", all.Select(t => t.Story))}: draw it again on the story you want changed.");
+        var was = all[0];
+        if (Rows(m, TendonLayout, "TENDONHL").Any(h => Is(h, name, was.Story) && Value(h, "CURVETYPE") is { } c && !c.Equals("Straight", StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException($"The tendon {name} has curved parts in plan: draw it again.");
+        var old = OldPoints(m, was.Plan, from, to, $"The tendon {name}");
+        var at = m.PointAt(to[0], to[1]).Name;
+        void Each(string heading, string word, Action<List<string>> change)
+        {
+            if (Find(m, heading) is { } s) s.Lines = s.Lines.Select(l =>
+            {
+                var t = Tokenize(l);
+                if (t.Count < 3 || t[0] != word || !Is(t, name, was.Story)) return l;
+                change(t);
+                return Line(t);
+            }).ToList();
+        }
+        Each(TendonConnect, "TENDON", t => { var n = t.IndexOf("NUMPTS"); for (var i = n + 2; n > 0 && i < t.Count && i < n + 2 + was.Points.Count; i++) if (old.Contains(Unquote(t[i]))) t[i] = Quote(at); });
+        Each(TendonLayout, "TENDONHL", t =>
+        {
+            var (x, y) = (t.IndexOf("GLOBALX"), t.IndexOf("GLOBALY"));
+            if (x < 0 || y < 0 || !Same([D(t, "GLOBALX"), D(t, "GLOBALY")], from)) return;
+            (t[x + 1], t[y + 1]) = (N(to[0]), N(to[1]));
+        });
+        var length = Tendons(m).First(t => t.Name == name).Length;
+        if (was.Length > 0 && length > 0)
+            Each(TendonProfile, "TENDONVP", t => { var i = t.IndexOf("L"); if (i > 0 && i + 1 < t.Count) t[i + 1] = N(D(t, "L") * length / was.Length); });
+    }
+
     private static void DeleteStripRows(StructuralModel m, string name)
     {
         RemoveRows(m, StripGeometry, t => t[0] == "STRIP" && Unquote(t[1]) == name);
