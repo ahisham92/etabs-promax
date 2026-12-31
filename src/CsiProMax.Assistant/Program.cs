@@ -312,7 +312,9 @@ public static class Program
             };
             // A window that crashed, froze and was closed, or was ended from outside left its note: a report in plain words.
             var ended = CsiProMax.Host.CrashNotes.TakeLeft();
-            if (!demo) CsiProMax.Host.CrashNotes.Open(program.Name, CsiProMax.Update.Updater.CurrentText, modeler,
+            // "demo" is true for the Engine too (it needs no CSI program), so it is asked by its own word here: the first PC
+            // run of the crash test showed the Engine left no note (2026-12-31).
+            if (!args.Contains("--demo")) CsiProMax.Host.CrashNotes.Open(program.Name, CsiProMax.Update.Updater.CurrentText, modeler,
                 link is OfflineEtabs mine ? () => (mine.Path.Length > 0 ? mine.Path : mine.Model.Title + " (never saved)", mine.Unsaved) : null);
             CsiProMax.Host.MainWindow.Crashed = ended.FirstOrDefault(x => x.Engine);
             CsiProMax.App.Start(link, etabsPid, demo);

@@ -90,10 +90,9 @@ $runs = @(
         Check (Has-Change $d) '[error] the unsaved change is copied before it closes'
         Check-Next 'error' $d 'closed by itself' } }
     @{ Kind = 'window'; Do = { param($p, $d)
-        Check (Wait-For 60 { $p.HasExited }) '[window] the window closes on the error'
-        Check ((Said $d) -like '*has to close*') '[window] it says that it has to close, and why'
-        Check (Has-Change $d) '[window] the unsaved change is copied before it closes'
-        Check-Next 'window' $d 'closed by itself' } }
+        Check (Wait-For 60 { $p.HasExited }) '[window] the window closes only when it is told to'
+        Check ((Said $d) -like '*goes on after the error*') '[window] an error in a button or a timer does not close the window'
+        Check (Has-Change $d) '[window] the unsaved change is copied when it closes' } }
     @{ Kind = 'native'; Do = { param($p, $d)
         Check (Wait-For 60 { $p.HasExited }) '[native] the process ends at once'
         Check (Has-Change $d) '[native] the autosaved copy is there'

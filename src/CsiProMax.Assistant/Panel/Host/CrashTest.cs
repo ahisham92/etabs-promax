@@ -16,7 +16,7 @@ namespace CsiProMax.Host;
 ///   page      the view's drawing process ends; the view is loaded again
 ///   hang      the window never answers again (the script ends it)
 ///   error     an error on another thread closes the window
-///   window    an error on the window's own thread closes it
+///   window    an error on the window's own thread (a button, a timer): it is noted and the window goes on
 ///   native    the process ends at once, as a crash in a driver does
 ///   offer     the start after a crash: says what it would show the user, opens the copy, and closes
 /// </summary>
@@ -92,6 +92,7 @@ internal static class CrashTest
                 break;
             case "window":
                 window.Dispatcher.BeginInvoke(new Action(() => throw new InvalidOperationException("Crash test: an error on the window's thread.")));
+                After(4, () => { Say("goes on after the error"); window.Close(); });
                 break;
             case "native":
                 AutoSave.Save(model); // nothing of ours runs in such a crash: the copy is the last autosaved one

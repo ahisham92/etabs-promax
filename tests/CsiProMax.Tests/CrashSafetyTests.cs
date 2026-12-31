@@ -122,5 +122,11 @@ static class CrashSafetyTests
             Check(CrashNotes.TakeLeft((_, _) => false)[0] is { Outside: true } o && o.Says.Contains("ended from outside"), "a window that answered again is still called frozen");
             Check(CrashNotes.Reports().Count >= 1, "the reports are not kept");
         }));
+        yield return ("Crash safety: the Engine leaves its note too, though it counts as a start with no CSI program", () =>
+        {
+            // On a PC the first run of the crash test found none (2026-12-31): "demo" is true for the Engine as well.
+            var start = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Program.cs"));
+            Check(start.Contains("if (!args.Contains(\"--demo\")) CsiProMax.Host.CrashNotes.Open("), "the Engine's window leaves no note when it crashes");
+        });
     }
 }
