@@ -7,7 +7,7 @@ namespace CsiProMax.ProgramFiles;
 /// <summary>
 /// The time dependence, soil and relaxation values of a material, and where the .SDB holds each (Ahmed's rule: the Engine works directly in the .SDB with nothing missing).
 /// SAP2000 26.3 was given every one with a value of its own on 2026-12-31 (saves MD, learn-*.sdb) and its files show the places. The few it did not take then
-/// (<see cref="Place.Proven"/> false: CEB-FIP 2010, a lightweight density, the notional size, two of GL2000's) are known by their default, their unit or ETABS's record of the same
+/// (<see cref="Place.Proven"/> false: CEB-FIP 2010, a lightweight density, two of GL2000's) are known by their default, their unit or ETABS's record of the same
 /// class (EdbEdits.MaterialPlaces); each is written as "not proven" (docs/NOT-PROVEN.md). A word whose number no save shows stays in SapKept.
 /// </summary>
 static class SapPlaces
@@ -52,7 +52,8 @@ static class SapPlaces
             foreach (var (field, at, start) in values) Add(Table(code), field, 2, start, Of(record, at));
         }
         Code("CEB-FIP 90", "CEBFIP90", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("BetaSC", 2, 5), ("CementCoeff", 3, 0.25));
-        // The only length of a concrete's record beside the user curves' Ho: 0.1 m, converted to 3.937 in where the file is in inches. SAP2000's table does not take one.
+        // The only length of a concrete's record beside the user curves' Ho: 0.1 m, converted to 3.937 in where the file is in inches. SAP2000's table does not take one, and its
+        // export showed the 0.3 the Engine wrote here (WD, 2026-12-31).
         Add(Table("CEB-FIP 90"), "NotionSize", 2, null, In("Concrete", 17), 0.1, 10, 100, 0.1 / 0.0254, 0.1 / 0.3048);
         Code("CEB-FIP 2010", "CEBFIP2010", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("LtwtDensity", 4, 2200));
         Code("ACI 209R-92", "ACI209", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("A", 2, 2.3), ("Beta", 3, 0.92), ("FineAgg", 6, 50), ("AirContent", 7, 6), ("CementCont", 8, 700));
@@ -73,7 +74,7 @@ static class SapPlaces
         Word(Table("GL2000"), "CementType", 2, 2, Of("GL2000", 2), (2, "Type II"));
         Code("NZS 3101-2006", "NZS3101", ("RelHumid", 0, 50), ("CreepCoeff", 1, 4.2), ("AggTypeFact", 2, 1), ("DryShrink", 3, 0.0008), ("DeltaF", 4, 10));
         Word(Table("NZS 3101-2006"), "CementType", 2, 3, Of("NZS3101", 5), (3, "42.5N"));
-        foreach (var p in all.Where(p => p.Table == Table("CEB-FIP 2010") || p.Field is "LtwtDensity" or "NotionSize" or "StrDevParam" or "Correction").ToList()) Alter(p, x => x with { Proven = false });
+        foreach (var p in all.Where(p => p.Table == Table("CEB-FIP 2010") || p.Field is "LtwtDensity" or "StrDevParam" or "Correction").ToList()) Alter(p, x => x with { Proven = false });
 
         // A concrete's three effects, each with its factor, and the way creep is worked out.
         Word(Concrete, "TimeType", 2, 1, m => m.Field("Concrete")?.Field("TimeDepType"), Codes);

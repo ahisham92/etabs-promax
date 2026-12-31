@@ -108,8 +108,8 @@ public static class SdbModel
 
     /// <summary>The words SAP2000 writes for a colour, for the colours an export has shown (Windows colour numbers:
     /// red in the low byte). A colour not here is left out, with a note.</summary>
-    /// <summary>A nonprismatic frame section's shape number, and SAP2000's words for its parts. Variable and Linear are the ones a save shows; the others are the numbers of SAP2000's own API help
-    /// (PropFrame.SetNonPrismatic: 1 Variable, 2 Absolute; 1 Linear, 2 Parabolic, 3 Cubic).</summary>
+    /// <summary>A nonprismatic frame section's shape number, and SAP2000's words for its parts. SAP2000 exported each of these numbers with its word (WD, 2026-12-31),
+    /// as its API help has them (PropFrame.SetNonPrismatic).</summary>
     internal const long NonprismaticShape = 14;
     internal static readonly (long, string)[] NonprismaticLengths = [(1, "Variable"), (2, "Absolute")], NonprismaticVariations = [(1, "Linear"), (2, "Parabolic"), (3, "Cubic")];
 

@@ -497,9 +497,12 @@ The eight shapes (C, Z, L, Hat, Box, Pipe, I and T) are written with SAP2000's o
 ### Definitions SAP2000 has and no save used until 2026-12-31
 
 SAP2000 26.3 saved nearly all of them on Ahmed's PC on 2026-12-31 (files MD, UG and MD2), and the Engine reads every one of those files as SAP2000
-exports it. They are now in the .SDB itself, at SAP2000's own places, and are proven: time dependence of a concrete by code, its three effects, factors and creep
-terms; a tendon's relaxation; soil materials; reference line curves in plan and in elevation; fireproofing; a frame's nonprismatic parameters and a
-nonprismatic section of variable length with linear stiffness; the Virtual Work, Database Tables, Plot Function and Response Spectrum named sets; and
+exports it. They are now in the .SDB itself, at SAP2000's own places. SAP2000 26.3 opened four files the Engine wrote with them into two
+real models and saved each again (2026-12-31, `one-check/results/WD`, project files): every table the Engine reads is the same after SAP2000's save, and where SAP2000's
+export lists a value it is the one the Engine wrote. Two of them were not in those files, so SAP2000 has not opened one the Engine wrote: Modify Undeformed Geometry and
+the plot function sets. They are: time dependence of a concrete by code, its three effects, factors and creep
+terms; a tendon's relaxation; soil materials; reference line curves in plan and in elevation; fireproofing; a frame's nonprismatic parameters (kept in the file; the export did not list them for a frame of a plain section) and
+nonprismatic sections; the Virtual Work, Database Tables, Plot Function and Response Spectrum named sets; and
 Analyze > Modify Undeformed Geometry, with a target or a mode. A mode's shape is scaled by the largest displacement of any joint in the direction chosen,
 the Resultant one too (0.123 asked, 0.03898773 the largest: every joint moved 3.1548 times its own).
 
@@ -507,11 +510,10 @@ the Resultant one too (0.123 asked, 0.03898773 the largest: every joint moved 3.
 
 | What | What would show it |
 | --- | --- |
-| The values of CEB-FIP 2010, a lightweight density, CEB-FIP 90's notional size, GL2000's last two values | One concrete of each with those values changed, saved by SAP2000. Its tables did not take them |
-| A part of a nonprismatic section with an absolute length, or with a parabolic or cubic stiffness | `more-definitions-2/MD3.cs` (project files), which has one |
-| A Solid line of a plot function set, and a plot function along its horizontal axis | The same MD3 |
-| A Highway Curve in plan is drawn as an arc at the corner; how many points a Circular Curve in elevation is drawn with; a Highway Curve in elevation given a radius | SAP2000 opening the Engine's file and saving it again |
-| A joint's target position set by hand before the geometry is changed; a stage or step number of the target's case | One joint with a target set in the form |
+| The values of CEB-FIP 2010, a lightweight density, GL2000's last two values | One concrete of each with those values changed, saved by SAP2000. Its tables did not take them |
+| A Solid line of a plot function set, and a plot function along its horizontal axis | `more-definitions-2/MD3.cs` (project files) |
+| A Highway Curve in plan is drawn as an arc at the corner; how many points a Circular Curve in elevation is drawn with; a Highway Curve in elevation given a radius | The line drawn in SAP2000, beside the Engine's: SAP2000 kept the Engine's points as they were when it saved the file again |
+| A joint's target position set by hand before the geometry is changed; a stage or step number of the target's case | One joint with a target set in the form: SAP2000 kept the Engine's in the file, but its export does not show it |
 
 **Still beside the file** (`<name>.sdb.not-proven.json`): the number SAP2000 gives to the word is not known, and a wrong number once closed SAP2000. The
 Engine's Run puts these in through SAP2000's own tables before the analysis and reads them back. Opening the .SDB in SAP2000 by hand does not show them. A
