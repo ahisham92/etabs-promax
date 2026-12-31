@@ -6422,7 +6422,7 @@ function sapInfoForm(spec) {
   const num = (v, dim) => { const k = G.k(units), f = G.fk(units); return sapInfoNum(+v / Math.pow(f, dim[0]) / Math.pow(k, dim[1])); };
   const d = dialog(spec.title, `${sapInfoCss}<div class="sapI"><div class="itabs">${spec.tabs.map((t, i) => `<button type="button" data-t="${i}" class="${i ? "" : "on"}">${esc(t[0])}</button>`).join("")}</div><div class="bd">
     <fieldset><legend>Identification</legend><div class="idr"><span>Label</span><input readonly value="${esc(spec.label)}"><span></span>${spec.proc ? `<span>Design Procedure</span><select disabled><option>${esc(spec.proc)}</option></select>` : ""}</div><div class="gd">GUID:&nbsp; ${esc(spec.guid || "")}</div></fieldset>
-    <div class="mn"><div class="gr"><div class="gw"></div></div><div class="rt">${G.html("siU")}<button type="button" class="up">Update Display</button><button type="button" class="md">Modify Display</button><button type="button" class="s" data-b="0" disabled>OK</button><button type="button" class="s" data-b="1">Cancel</button></div></div></div></div>`, [["OK"], ["Cancel"]], {width: 502});
+    <div class="mn"><div class="gr"><div class="gw"></div></div><div class="rt">${G.html("siU")}<button type="button" class="up">Update Display</button><button type="button" class="md">Modify Display</button><button type="button" class="s" data-b="0" disabled>OK</button><button type="button" class="s" data-b="1">Cancel</button></div></div></div></div>`, [["OK"], ["Cancel"]], {float: true, info: true, width: 502});
   d.querySelector(".df").remove(); d.classList.add("sapinfo");
   const box = d.querySelector(".gw"), rows = () => spec.tabs[page][1];
   const val = ([, , v, o = {}]) => o.dim && v !== "" ? num(v, o.dim) + (o.at !== undefined ? " at " + num(o.at, [0, 1]) : "") + (o.unit ? " " + o.unit : "") : String(v ?? "");
@@ -8854,7 +8854,7 @@ async function etgOverwrites(kind, d, table, names, code) {
 async function etgWallOverwrites(pier, d) {
   const dd = (await hmRun("definition_data", {}, true)).result; if (!dd) return;
   const key = pier ? "Pier" : "Spandrel", K = pier ? "pier" : "spandrel", picked = [...sel].map(objOf).filter(o => o && o[K]);
-  if (!picked.length) return hmSay(`Select the walls of a ${K} first: give them a ${K} label with Assign > Shell > ${key} Label...`, true);
+  if (!picked.length) return etgSay(`Select the walls of a ${K} first: give them a ${K} label with Assign > Shell > ${key} Label...`);
   const labels = [...new Map(picked.map(o => { const story = o.story || String(o.name).split("@")[1] || ""; return [o[K] + "@" + story, [o[K], story]]; })).values()];
   const secs = (await hmRun("property_definitions", {objects: [picked[0].name]}, true)).result || {}, sec = (secs.shell_sections || []).find(s => s.name === picked[0].section) || {}, mat = ((hm.defs || {}).materials || []).find(m => m.name === sec.material) || {};
   const tables = Object.keys(dd.tables).filter(t => t.startsWith(`Shear Wall ${key} Design Overwrites`)), compT = tables.find(t => /Composite/.test(t)), kind = pier && compT && /composite/i.test(sec.type || sec.kind || "") ? "Composite" : /masonry/i.test(mat.type || "") ? "Masonry" : "Concrete";
@@ -8911,9 +8911,11 @@ async function etgSlabOverwrites(names, table) {
   get = etgSlabWire(d, covers); return d;
 }
 // A strip is drawn over the slab and not picked in the view, so with more than one the form asks which first.
+// What a design form needs first, said in a box as the program says it.
+const etgSay = text => dialog(progLabel(program), `<p style="max-width:380px">${esc(text)}</p>`, [["OK"]], {width: 420});
 async function etgStripOverwrites(name) {
   await hmDefs(); const list = ((await hmRun("extra_definitions", {}, true)).result || {}).strips || [];
-  if (!list.length) return hmSay("The model has no design strip. Draw one first (Draw > Draw Design Strips).", true);
+  if (!list.length) return etgSay("The model has no design strip. Draw one first (Draw > Draw Design Strips).");
   if (!name && list.length > 1) return dialog("Select Design Strips", `<div style="display:grid;grid-template-columns:1fr;gap:4px">${safePickList("stN", list.map(s => s.name))}</div>`, [["OK", x => { const ns = safePicked(x, "stN"); if (!ns.length) { formError(x, "Pick a strip first."); return false; } etgStripOverwrites(ns); }], ["Cancel"]], {width: 260});
   const names = [].concat(name || list[0].name), s = list.find(x => x.name === names[0]); if (!s) return;
   const D = etDU("secLen"), own = s.cover_top != null || s.cover_bottom != null, covers = [["slT", "Top Cover", own ? String(D.show(s.cover_top ?? 0)) : ""], ["slB", "Bottom Cover", own ? String(D.show(s.cover_bottom ?? 0)) : ""]], f = etgSlabForm(etgRebarMats(), {mat: s.rebar_material, own, llrf: s.llrf}, covers), none = s.design_type === "No Design";
@@ -44625,7 +44627,7 @@ function overInfo(spec) {
       if (!Object.keys(c).length) return true;
       if (c.name === "") { formError(d, "Give the object a unique name."); return false; }
       return spec.apply(c).then(err => { if (!err) return true; formError(d, err); return false; });
-    }, false], ["Cancel"]], {width: 640});
+    }, false], ["Cancel"]], {float: true, info: true, width: 640});
   d.querySelector(".df").remove(); d.classList.add("overinfo");
   const was = new Map([...d.querySelectorAll("[data-k]")].map(x => [x, x.value]));
   d.querySelector(".all").onclick = () => was.forEach((v, x) => { x.value = v; });
