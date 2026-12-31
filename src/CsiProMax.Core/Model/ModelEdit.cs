@@ -245,6 +245,23 @@ public static class ModelEdit
         return m.AssignArea(AreaKind.Wall, points, storiesBelow, "W", story, section, null);
     }
 
+    /// <summary>A floor on corner points as named, all on the story's own level (each may sit below it by the point's own
+    /// <see cref="PlanPoint.Below"/>).</summary>
+    public static AreaAssign AddFloorOn(this StructuralModel m, List<string> points, string story, string section)
+    {
+        m.RequireStory(story, 0);
+        return m.AssignArea(AreaKind.Floor, points, points.Select(_ => 0).ToList(), "F", story, section, null);
+    }
+
+    /// <summary>The plan point here that sits this far below its story, or a new one.</summary>
+    public static PlanPoint PointAt(this StructuralModel m, double x, double y, double below)
+    {
+        if (Math.Abs(below) <= Tolerance) return m.PointAt(x, y);
+        var point = m.Points.Find(p => Math.Abs(p.Below - below) <= Tolerance && Math.Abs(p.X - x) <= Tolerance && Math.Abs(p.Y - y) <= Tolerance);
+        if (point is null) m.Points.Add(point = new PlanPoint { Name = NextName(m.Points.Select(p => p.Name), ""), X = x, Y = y, Below = below });
+        return point;
+    }
+
     /// <summary>
     /// Options > Tolerances' two inclinations in degrees (ETABS's MaxInclVertCol and MaxInclHorzBmFlr; blank is its
     /// default, 1 and 20). A frame within the first of vertical is a column, one within the second of horizontal a

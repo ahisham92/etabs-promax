@@ -8592,9 +8592,9 @@ const hmU = () => { const u = (hm.defs && hm.defs.units) || {}; return {f: hmFor
 // ---- menus ----
 function modelerMenus(m) {
   etnStash.items = {}; // each build hands Engine Commands its items afresh, for the model's program only
-  etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"],
+  etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"], ["Site Design Criteria...", "m:site:criteria"], ["Architectural Plan Placement...", "m:arch:place", "", !archHere().length],
     // ETABS has both in its own menus (File > Import, Options); SAP2000 and SAFE have no such item pictured (Ahmed 2026-12-31: for all three).
-    ...(program === "etabs" ? [] : [["Architectural Plan Background (.dxf/.dwg)...", "m:arch:import"], ["Architectural Plan Options...", "m:arch:options", "", !archHere().length]])]);
+    ...(program === "etabs" ? [] : [["Architectural Plan Background (.dxf/.dwg)...", "m:arch:import"], ["Architectural Plan Options...", "m:arch:options", "", !archHere().length], ["Convert Beams to Slab Areas", "m:ete:beamsToSlab", "", !hmSelected("f").length]])]);
   const s = hm.state || {}, any = sel.size > 0, fr = [...sel].some(id => (objOf(id) || {}).type === "f"), ar = [...sel].some(id => (objOf(id) || {}).type === "a");
   m.File = [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], 0, ["Save", "m:save", "Ctrl+S"], ["Save As...", "m:saveAs"], 0,
     ["Model for " + progLabel(program) + " (change)...", "m:program"], 0,
@@ -11390,7 +11390,7 @@ function hmStoryGrid() {
   q(d, "#sgGA").onclick = () => etGridSystemQuick(systems(), (j, name) => after(j, name));
   q(d, "#sgGD").onclick = async () => { const n = q(d, "#sgL").value; if (!n || n === systems()[0]) return; after(await hmRun("define_grid_system", {name: n, delete: true}), systems()[0]); };
   q(d, "#sgGC").onclick = () => etGridSystemCopy(systems(), (j, name) => after(j, name));
-  q(d, "#sgDA").onclick = async () => { const f = await etiOpen("Import DXF/DWG File", [["DXF Files (*.DXF)", "*.DXF"]]); if (f) etDxfGrids(f.path, q(d, "#sgL").value); };
+  q(d, "#sgDA").onclick = async () => { const f = await etiOpen("Import DXF/DWG File", [["DXF Files (*.DXF)", "*.DXF"], ["DWG Files (*.DWG)", "*.DWG"]]); if (f) etDxfGrids(f.path, q(d, "#sgL").value); };
   q(d, "#sgDN").onclick = () => act("m:etf:i:dxfGrids");
   paintG(gs);
   paint();
@@ -14822,6 +14822,15 @@ function eteJoints() {
   return [...out];
 }
 // Paste... is greyed while nothing has been cut or copied, as ETABS (Edit/edit-links-reverse.jpg).
+// Convert Beams to Slab Areas (ETABS 23.2's saves B0 to B3, 2026-12-31): a floor as wide as each beam, the beam left with
+// no section. ETABS has it in Edit > Edit Frames; in SAP2000 and SAFE it is one of the Engine's own commands.
+async function eteBeamsToSlab() {
+  const objects = hmSelected("f"); if (!objects.length) return hmSay("Select the beams to convert first.", true);
+  const j = await hmRun("beams_to_slabs", {objects}); if (!j.ok) return;
+  sel.clear(); selChanged();
+  const n = j.result.floors.length, left = j.result.left;
+  hmSay(n + (n === 1 ? " beam is" : " beams are") + " now slab areas." + (left.length ? " Left as they were: " + left.slice(0, 3).join("; ") + (left.length > 3 ? " and " + (left.length - 3) + " more" : "") + "." : ""), !!left.length);
+}
 function eteEditMenu() {
   const s = hm.state || {}, links = edxSelLinks().length, objs = eteObjects().length, any = objs || selJ.size, fr = hmSelected("f"), ar = hmSelected("a");
   const beams = fr.filter(n => { const o = [...sel].map(objOf).find(x => x && x.name === n); return o && o.kind === "beam"; });
@@ -14833,7 +14842,7 @@ function eteEditMenu() {
     ["Interactive Database...", "m:ete:idb", "Ctrl+E"], 0,
     ["Replicate...", "m:ete:replicate", "Ctrl+R"], ["Extrude", [["Extrude Joints to Frames...", "m:ete:extJ"], ["Extrude Frames to Shells...", "m:ete:extF"]]], 0,
     ["Merge Joints...", "m:ete:merge"], ["Align Joints/Frames/Edges...", "m:ete:align", "Shift+Ctrl+M"], ["Move Joints/Frames/Shells...", "m:ete:move", "Ctrl+M"], 0,
-    ["Edit Frames", [["Divide Frames...", "m:ete:divide"], ["Join Frames", "m:ete:join", "", !fr.length], ["Convert Beams to Slab Areas", "m:ete:beamsToSlab", "", true], 0, ["Reverse Frame Connectivity", "m:ete:reverse", "", !fr.length], 0, ["Modify/Show Frame Type...", "m:ete:frameType", "", !fr.length]]], 0,
+    ["Edit Frames", [["Divide Frames...", "m:ete:divide"], ["Join Frames", "m:ete:join", "", !fr.length], ["Convert Beams to Slab Areas", "m:ete:beamsToSlab", "", !beams.length], 0, ["Reverse Frame Connectivity", "m:ete:reverse", "", !fr.length], 0, ["Modify/Show Frame Type...", "m:ete:frameType", "", !fr.length]]], 0,
     ["Edit Shells", [["Divide Shells...", "m:ete:divShells"], ["Merge Shells", "m:ete:mergeShells", "", !ar.length], ["Expand/Shrink Shells...", "m:ete:expand"], 0, ["Split Shell Edges", "m:ete:splitEdges", "", !ar.length], ["Remove Joints from Shells", "m:ete:removeJoints", "", !(ar.length && selJ.size)], 0, ["Chamfer Slab Corners...", "m:ete:chamfer"], 0,
       ["Explode User Mesh to Shells", "m:ete:explode", "", !ar.length], ["Merge Shells to Create User Mesh", "m:ete:userMesh", "", !ar.length], ["Remove User Mesh From Shell Object", "m:ete:removeMesh", "", !ar.length], ["Convert Current Mesh to User Mesh", "m:ete:convertMesh", "", true], 0,
       ["Reverse Wall Local 3 Axis", "m:ete:reverseWall", "", !walls.length], ["Divide Walls for Openings", "m:ete:wallOpenings", "", !walls.length], 0, ["Modify/Show Slab Edge Type...", "m:ete:edgeType", "", !ar.length], ["Modify/Show Wall Curve Type...", "m:ete:wallCurve", "", !walls.length]]], 0,
@@ -15779,7 +15788,7 @@ function eteMore(a) {
     case "edgeType": return eteEdgeType(false);
     case "wallCurve": return eteWallCurve();
     case "relabel": return eteRelabel();
-    case "beamsToSlab": return hmSay("Convert Beams to Slab Areas works on beams that close an outline; the program greys it otherwise.");
+    case "beamsToSlab": return eteBeamsToSlab();
     case "convertMesh": return hmSay("The selected floors have no current mesh to convert.");
     case "divLinks": case "revLinks": return edxAct(a);
     default: return eteShellEdit(a);
@@ -15805,10 +15814,12 @@ async function modelAct(a) {
   if (a.startsWith("ete:")) return eteAct(a.slice(4));
   if (a.startsWith("eto:")) { await hmDefs(); return etoForm(a.slice(4)); }
   // Not awaited: the menu returns while the file chooser waits for its answer.
-  if (a === "umesh") { etiOpen("Import DXF File", [["DXF Files (*.DXF)", "*.DXF"]]).then(f => { if (f) etUserMesh(f.path); }); return; }
+  if (a === "umesh") { etiOpen("Import DXF File", [["DXF Files (*.DXF)", "*.DXF"], ["DWG Files (*.DWG)", "*.DWG"]]).then(f => { if (f) etUserMesh(f.path); }); return; }
   if (a.startsWith("etg:")) { await hmDefs(); return etgAct(a.slice(4)); }
   if (a === "arch:import") { archPick(); return; }
-  if (a === "arch:options") return archOptions();
+  if (a === "arch:options") return archLayers();
+  if (a === "arch:place") return archOptions();
+  if (a === "site:criteria") return siteCriteria();
   if (a.startsWith("cleanup:")) return ({compare: cuCompare, unused: cuUnused, rename: cuRename})[a.slice(8)]();
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
@@ -33508,7 +33519,7 @@ async function hmSapCode(code, f, after) {
   const read = () => { const v = {}; d.querySelectorAll("[data-k]").forEach(x => { if (x.type === "radio") { if (x.checked) v[x.dataset.k] = x.value; } else v[x.dataset.k] = x.type === "checkbox" ? (x.checked ? "Yes" : "No") : x.value; });
     for (const i of S.items) if (i.k && !(i.k in v)) v[i.k] = String(v0[i.k] ?? ""); v.FuncDamp = q(d, "#sfD").value; return v; };
   let last = {};
-  const values = () => { const v = read(), out = {}; for (const i of S.items) if (i.k) { const box = d.querySelector(`[data-k="${CSS.escape(i.k)}"]:not([type=radio])`), off = box && box.disabled; const x = off && i.k in last ? last[i.k] : v[i.k]; out[i.k] = sapKeep(!i.choices && !i.radio && /^-?\d+\.$/.test(String(x).trim()) ? +x : x); } return out; };
+  const values = () => { const v = read(), out = {}; for (const i of S.items) if (i.k) { const box = d.querySelector(`[data-k="${CSS.escape(i.k)}"]:not([type=radio])`), off = box ? box.disabled : i.hidden && i.out; const x = off && i.k in last ? +(+last[i.k]).toPrecision(10) || last[i.k] : v[i.k]; out[i.k] = sapKeep(!i.choices && !i.radio && /^-?\d+\.$/.test(String(x).trim()) ? +x : x); } return out; };
   const run = () => {
     const v = read();
     // Which boxes SAP2000 greys in this state; a calculated box is filled by the form.
@@ -35554,7 +35565,7 @@ const ET_RS = {
     etCalcHead, {k: "SDS", label: "SDS = (2/3) * Fa * Ss", indent: true}, {k: "SD1", label: "SD1 = (2/3) * Fv * S1", indent: true}], {okLeft: true}),
   "ASCE7-22": etRs("ASCE7-22", "Response Spectrum ASCE 7-22 Function Definition", "W", "ASCE 7-22", [
     {k: "Direction", label: "Spectrum Direction", choices: [["Horizontal", "Horizonal"]]}, {k: "Type", s: "SpecType", label: "Spectrum Type"},
-    {k: "SDS", s: "Sds", label: "Short-Period Design Spectral Accel, Sds"}, {k: "SD1", s: "Sd1", label: "1 sec Design Spectral Accel, Sd1"}, {k: "TL", label: "Long-Period Transition Period", def: "8"},
+    {k: "SDS", s: "Ssd", label: "Short-Period Design Spectral Accel, Sds"}, {k: "SD1", s: "Sd1", label: "1 sec Design Spectral Accel, Sd1"}, {k: "TL", label: "Long-Period Transition Period", def: "8"},
     {k: "SiteClass", label: "Site Class"}, {k: "SMS", s: "Sms", hidden: true}, {k: "SM1", s: "Sm1", hidden: true}], {okLeft: true,
     // A MCE_R function keeps SMS and SM1 and no SDS and SD1: the two boxes start from them.
     load: x => ({...x, SDS: x.SDS || (x.SMS ? String(RS.n(x.SMS) / 1.5) : undefined), SD1: x.SD1 || (x.SM1 ? String(RS.n(x.SM1) / 1.5) : undefined)})}),
@@ -35964,7 +35975,7 @@ async function hmEtabsCode(code, f, after) {
   };
   // The table's fields: what the form shows (a greyed calculated box as worked out), the form-only boxes apart.
   const values = () => { const v = read(), out = {}, form = {};
-    for (const i of items) if (i.k) { const box = d.querySelector(`[data-k="${CSS.escape(i.k)}"]`), off = box && box.disabled, x = off && i.k in last ? (typeof last[i.k] === "number" ? String(+last[i.k].toPrecision(10)) : last[i.k]) : v[i.k];
+    for (const i of items) if (i.k) { const box = d.querySelector(`[data-k="${CSS.escape(i.k)}"]`), off = box ? box.disabled : i.hidden && i.out, x = off && i.k in last ? (typeof last[i.k] === "number" ? String(+last[i.k].toPrecision(10)) : last[i.k]) : v[i.k];
       if (i.nf) form[i.k] = String(x ?? ""); else out[i.k] = i.when && !i.when(v) ? "" : String(x ?? ""); }
     return {out, form}; };
   const ok = () => { const {out, form} = values(); return etSave(d, "spectrum", f, {from: "points", points: pts, etabs_table: S.table, etabs_values: out, etabs_form: Object.keys(form).length ? form : undefined}, after); };
@@ -42286,7 +42297,7 @@ async function etiOpen(title, types, o) {
 const etiNot = (item, what) => hmSay(`File > Import > ${item}: the Engine cannot read ${what} yet, so nothing was imported.`, true);
 async function etfImport(kind) {
   etiStyle();
-  const dxf = [["DXF Files (*.DXF)", "*.DXF"]];
+  const dxf = [["DXF Files (*.DXF)", "*.DXF"], ["DWG Files (*.DWG)", "*.DWG"]]; // a .dwg comes as the same drawing's .dxf text (read_text_file)
   switch (kind) {
     case "e2k": return etiE2k();
     case "f2k": return etiF2k();
@@ -42294,7 +42305,7 @@ async function etfImport(kind) {
     case "fdb": return etiSafe();
     case "p3d": return etiPerform3D();
     case "exr": if (await etiOpen("Import EXR File", [["EXR Files (*.exr)", "*.exr"]])) etiNot("Revit .exr File", "Revit .exr files"); return;
-    case "dxfPlan": { const f = await etiOpen("Import DXF/DWG File", [...dxf, ["DWG Files (*.DWG)", "*.DWG"]]); if (f) etiArchPlan(f.path); return; }
+    case "dxfPlan": { const f = await etiOpen("Import DXF/DWG File", dxf); if (f) etiArchPlan(f.path); return; }
     case "dxfGrids": { const f = await etiOpen("Import DXF File", dxf); if (f) etDxfGrids(f.path); return; }
     case "dxfFloor": case "dxf3d": { const f = await etiOpen("Import DXF File", dxf); if (f) etDxfModel(f.path, kind); return; }
     case "cis2": if (await etiOpen("Open CIS/2 STEP File", [["CIS/2 STEP Files (*.STP)", "*.STP"]])) etiNot("CIS/2 STEP File", "CIS/2 STEP files"); return;
@@ -42433,7 +42444,10 @@ function archMiddles(g, min, max, off) {
   }
   return out;
 }
-const archRgb = (o, T) => o.color ? [1, 3, 5].map(i => parseInt(o.color.slice(i, i + 2), 16) / 255) : T.dark ? [0.55, 0.6, 0.64] : [0.5, 0.53, 0.56];
+// A layer's colour: the plan's own when one is chosen for all of it, the one given to the layer in Architectural Plan Options, or the
+// drawing's (as ETABS 23.2 draws it, pc-captures A1-after); a layer in the drawing's black/white is drawn grey, to read on either ground.
+const archHex = (o, T, l) => o.color || (l && (o.colors || {})[l.name]) || (l && l.color) || (T.dark ? "#8c99a3" : "#80878f");
+const archRgb = (o, T, l) => { const c = archHex(o, T, l); return [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255); };
 // The plans a window shows: in plan the ones on its story (or every story, where the plan is for all), in 3-D each at its own height.
 function archIn(p) {
   if (p.mode !== "plan" && p.mode !== "3d") return [];
@@ -42445,10 +42459,10 @@ function archDraw(p, M) {
   for (const {o, z} of archIn(p)) {
     const geo = archGeo(o); if (!geo || !geo.lay.length) continue;
     // One buffer at height 0: the height comes in by the matrix, so a plan shown on every story has one.
-    const sig = [T.dark, o.color].join();
+    const sig = [T.dark, o.color, JSON.stringify(o.colors || 0)].join(), L = (arch.files.get(o.path).g || {}).layers || [];
     if (geo.bufSig !== sig || !geo.buf) {
-      const n = geo.lay.length, v = new Float32Array(n * 14), c = archRgb(o, T), mid = T.dark ? [0.95, 0.55, 0.2] : [0.85, 0.35, 0.05]; geo.o = n ? [geo.xy[0], geo.xy[1]] : [0, 0];
-      for (let i = 0; i < n; i++) for (let e = 0; e < 2; e++) { const w = i * 14 + e * 7, col = geo.lay[i] < 0 ? mid : c; v[w] = geo.xy[i * 4 + e * 2] - geo.o[0]; v[w + 1] = geo.xy[i * 4 + e * 2 + 1] - geo.o[1]; v[w + 2] = 0; v[w + 3] = col[0]; v[w + 4] = col[1]; v[w + 5] = col[2]; v[w + 6] = 1; }
+      const n = geo.lay.length, v = new Float32Array(n * 14), cs = L.map(l => archRgb(o, T, l)), mid = T.dark ? [0.95, 0.55, 0.2] : [0.85, 0.35, 0.05]; geo.o = n ? [geo.xy[0], geo.xy[1]] : [0, 0];
+      for (let i = 0; i < n; i++) for (let e = 0; e < 2; e++) { const w = i * 14 + e * 7, col = geo.lay[i] < 0 ? mid : cs[geo.lay[i]]; v[w] = geo.xy[i * 4 + e * 2] - geo.o[0]; v[w + 1] = geo.xy[i * 4 + e * 2 + 1] - geo.o[1]; v[w + 2] = 0; v[w + 3] = col[0]; v[w + 4] = col[1]; v[w + 5] = col[2]; v[w + 6] = 1; }
       if (geo.buf) { gl.deleteBuffer(geo.buf.b); gl.deleteVertexArray(geo.buf.vao); }
       geo.buf = makeBuf(prog.flat, v, FLAT_L); geo.bufSig = sig;
     }
@@ -42460,8 +42474,9 @@ function archDraw(p, M) {
 function archDraw2D(p, g, M) {
   const T = theme();
   for (const {o, z} of archIn(p)) { const geo = archGeo(o); if (!geo) continue;
-    g.strokeStyle = o.color || (T.dark ? "#8c99a3" : "#80878f"); g.lineWidth = 1; g.setLineDash([]); g.beginPath();
-    for (let i = 0; i < geo.lay.length; i++) { const a = M.to([geo.xy[i * 4], geo.xy[i * 4 + 1], z]), b = M.to([geo.xy[i * 4 + 2], geo.xy[i * 4 + 3], z]); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); }
+    const L = (arch.files.get(o.path).g || {}).layers || []; let was = null;
+    g.lineWidth = 1; g.setLineDash([]); g.beginPath();
+    for (let i = 0; i < geo.lay.length; i++) { if (geo.lay[i] !== was) { if (was !== null) { g.stroke(); g.beginPath(); } was = geo.lay[i]; g.strokeStyle = archHex(o, T, L[was]); } const a = M.to([geo.xy[i * 4], geo.xy[i * 4 + 1], z]), b = M.to([geo.xy[i * 4 + 2], geo.xy[i * 4 + 3], z]); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); }
     g.stroke(); }
 }
 // The plan's text, once it is large enough to read.
@@ -42470,8 +42485,9 @@ function archTexts(p, g, M, w, h) {
   for (const {o, z} of archIn(p)) {
     if (o.text === false) continue; const geo = archGeo(o), f = arch.files.get(o.path); if (!geo || !f || !f.g) continue;
     const a0 = M.to([0, 0, z]), a1 = M.to([1, 0, z]), px = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]); let shown = 0;
-    g.fillStyle = o.color || (T.dark ? "#8c99a3" : "#80878f"); g.textAlign = "left"; g.textBaseline = "alphabetic";
+    g.textAlign = "left"; g.textBaseline = "alphabetic";
     for (const t of f.g.texts) { if (geo.off.has(f.g.layers[t[0]].name)) continue; const s = t[3] * geo.s * px; if (s < 5 || s > 400) continue; const c = M.to([geo.X(t[1], t[2]), geo.Y(t[1], t[2]), z]); if (c[0] < -200 || c[1] < -50 || c[0] > w + 50 || c[1] > h + 50) continue;
+      g.fillStyle = archHex(o, T, f.g.layers[t[0]]);
       g.save(); g.translate(c[0], c[1]); g.rotate(-(t[4] + geo.turn)); g.font = s.toFixed(1) + "px Segoe UI, sans-serif"; g.fillText(t[5], 0, 0); g.restore(); if (++shown > 1500) break; }
   }
 }
@@ -42486,14 +42502,32 @@ function archNear(p, q0, r) {
       if (d <= r) out.push({a: [ax, ay], b: [bx, by], name: geo.lay[i] < 0 ? "center line" : "layer " + f.g.layers[geo.lay[i]].name, d}); } }
   return out.sort((a, b) => a.d - b.d).slice(0, 40);
 }
-// Architectural Plan Options: which plans show, where they stand, their layers and colour. ETABS's own form of that name is not
-// pictured yet (it is greyed there without a plan), so this one is the Engine's; the menu's words and place are ETABS's.
+// Options > Architectural Plan Options as ETABS 23.2 opens it (Ahmed's PC 2026-12-31, pc-captures/towers-plan-beams A2-options): the layers
+// of the plans with Visibility and Color, Select All, Deselect All and Delete All.
+function archLayers() {
+  const list = archHere(); if (!list.length) return hmSay("There is no architectural plan behind this model.", true);
+  const rows = new Map();
+  for (const o of list) for (const l of ((arch.files.get(o.path) || {}).g || {layers: []}).layers) { const had = rows.get(l.name); rows.set(l.name, {on: (had && had.on) || !(o.off || []).includes(l.name), color: (had && had.color) || (o.colors || {})[l.name] || l.color || "#000000"}); }
+  const names = [...rows.keys()].sort((a, b) => a.localeCompare(b, "en", {numeric: true}));
+  const d = dialog("Architectural Plan Options", `<fieldset style="margin:0"><legend>Layers</legend><div style="display:grid;grid-template-columns:1fr 100px;gap:14px"><div class="scroll" style="height:230px;border:1px solid var(--line,#999)">
+      <table class="list" style="width:100%"><thead><tr><th>Name</th><th style="width:27%">Visibility</th><th style="width:27%">Color</th></tr></thead><tbody>${names.map((n, i) => `<tr><td>${esc(n)}</td><td style="text-align:center"><input type="checkbox" data-v="${i}" ${rows.get(n).on ? "checked" : ""}></td><td style="padding:0"><input type="color" data-c="${i}" value="${rows.get(n).color}" style="width:100%;height:20px;padding:0;border:0;display:block"></td></tr>`).join("")}</tbody></table></div>
+      <div style="display:flex;flex-direction:column;gap:8px"><button type="button" id="alA">Select All</button><button type="button" id="alN">Deselect All</button><label style="margin-top:auto;white-space:nowrap"><input type="checkbox" id="alD"> Delete All</label></div></div></fieldset>`,
+    [["OK", () => {
+      if (q(d, "#alD").checked) { archSet([]); menus(); return; }
+      archSet(archHere().map(o => { const off = new Set(o.off || []), colors = {...(o.colors || {})}, own = new Set((((arch.files.get(o.path) || {}).g || {}).layers || []).map(l => l.name));
+        names.forEach((n, i) => { if (!own.has(n)) return; if (q(d, `[data-v="${i}"]`).checked) off.delete(n); else off.add(n); const c = q(d, `[data-c="${i}"]`).value; if (c !== rows.get(n).color) colors[n] = c; });
+        return {...o, off: [...off], colors, color: Object.keys(colors).length > Object.keys(o.colors || {}).length ? "" : o.color}; })); menus();
+    }, true], ["Cancel"]], {width: 470});
+  for (const [id, on] of [["#alA", true], ["#alN", false]]) q(d, id).onclick = () => d.querySelectorAll("[data-v]").forEach(b => { b.checked = on; });
+}
+// Where each plan stands, which windows show it, its text: the program's form has none of these once a plan is in, so they are
+// one of the Engine's own commands (Architectural Plan Placement); in SAP2000 and SAFE the layers' form is there beside it.
 function archOptions() {
   const list = archHere().map(o => ({...o, off: [...(o.off || [])]})); if (!list.length) return hmSay("There is no architectural plan behind this model.", true);
   const names = stories.map(x => x.name).reverse(), U = esc(hmU().l), k = perM(), len = m => +((m || 0) * k).toPrecision(8);
   let at = 0;
   const name = o => o.path.split(/[\\/]/).pop() + " (" + (o.story !== undefined ? o.story : "Z = " + len(o.z) + " " + hmU().l) + ")";
-  const d = dialog("Architectural Plan Options", `<div style="display:grid;grid-template-columns:250px 1fr;gap:10px"><div>
+  const d = dialog("Architectural Plan Placement", `<div style="display:grid;grid-template-columns:250px 1fr;gap:10px"><div>
       <fieldset style="margin-top:0"><legend>Plans</legend><select id="aoP" size="4" style="width:100%"></select><div style="margin-top:6px;display:flex;gap:6px"><button type="button" id="aoAdd">Add...</button><button type="button" id="aoDel">Remove</button></div></fieldset>
       <fieldset><legend>Show</legend><label style="display:block"><input type="checkbox" id="aoOn"> This plan</label><label style="display:block"><input type="checkbox" id="aoAll"> In the plan views of all stories</label><label style="display:block"><input type="checkbox" id="aoD3"> In 3-D views</label><label style="display:block"><input type="checkbox" id="aoT"> Text</label>
         <label style="display:block;margin-top:4px"><input type="checkbox" id="aoCo"> Color <input type="color" id="aoC" style="width:50px;height:20px;padding:0"></label></fieldset>
@@ -42529,6 +42563,183 @@ function archOptions() {
   q(d, "#aoDel").onclick = () => { list.splice(at, 1); at = Math.max(0, Math.min(at, list.length - 1)); paint(); };
   for (const [id, on] of [["aoA", true], ["aoN", false]]) q(d, "#" + id).onclick = () => { const o = list[at]; if (!o) return; o.off = on ? [] : [...d.querySelectorAll("[data-l]")].map(b => b.dataset.l); layers(); };
   paint(); return d;
+}
+// ---- Site Design Criteria (Engine Commands > Model; Ahmed 2026-12-31: "site maps with seismic values", in all three programs) ----
+// Where the building stands (an address searched for, a click on the map, or its coordinates), and the ASCE 7-16 or 7-22 seismic
+// values the USGS gives for it, each with where it came from and the engineer's own value and note in its place; then written
+// into the model's seismic patterns and response spectrum functions of that edition, each through its own form's record. No CSI
+// program has the item, so it is in Engine Commands. The map and the form's order are after Joey's (cubicrootofi) Site Design
+// Criteria of Cobalt, used with the author's approval as told by Ahmed on 2026-12-31. What is asked of whom: SiteLookup.cs.
+const siteNames = {"ASCE 7-16": ["Ss", "S1", "Fa", "Fv", "SMS", "SM1", "SDS", "SD1", "TL", "PGAM"], "ASCE 7-22": ["Ss", "S1", "SMS", "SM1", "SDS", "SD1", "TL", "PGAM"]};
+const siteWords = {Ss: "MCER spectral acceleration, 0.2 s (g)", S1: "MCER spectral acceleration, 1 s (g)", Fa: "Short-period site coefficient", Fv: "Long-period site coefficient", SMS: "Site-adjusted MCER, short period (g)", SM1: "Site-adjusted MCER, 1 s (g)",
+  SDS: "Design spectral acceleration, short period (g)", SD1: "Design spectral acceleration, 1 s (g)", TL: "Long-period transition period (s)", PGAM: "Site-adjusted MCEG peak ground acceleration (g)"};
+const siteClasses = {"ASCE 7-16": ["A", "B", "C", "D", "E"], "ASCE 7-22": ["Default", "A", "B", "BC", "C", "CD", "D", "DE", "E"]};
+// The record is kept on this computer by the model's file, as the program's files have no place for a site.
+const siteAll = () => { try { return JSON.parse(localStorage.getItem("cpm-sites") || "{}"); } catch (e) { return {}; } };
+const siteNew = () => ({code: "ASCE 7-22", risk: "II", siteClass: "Default", lat: null, lon: null, address: "", mine: {}, notes: {}, got: null, spectrum: "MPRS ASCE 7-22"});
+function siteKeep(s) { const k = archModel(); siteNow = {key: k, s}; if (!k) return; const all = siteAll(); delete all[k]; all[k] = s; const keys = Object.keys(all); while (keys.length > 60) delete all[keys.shift()]; try { localStorage.setItem("cpm-sites", JSON.stringify(all)); } catch (e) {} }
+let siteNow = null;
+const siteAsk = async body => { const r = await fetch("site", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify(body)}); if (!r.ok) throw new Error("This window cannot ask the internet: update CSI ProMax."); return r; };
+// The value the model takes: the engineer's own, else the USGS's.
+const siteValue = (s, n) => s.mine[n] != null ? s.mine[n] : s.got && s.got.values[n] != null ? s.got.values[n] : null;
+const siteSame = (a, b) => Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b));
+
+// The seismic patterns and spectrum functions of the record's edition, with what the record changes in each. The other
+// edition's are only counted: each keeps its own values.
+async function siteTargets(s) {
+  const defs = await hmDefs(), r = (await hmPost({tool: "definition_data", args: {}}).catch(() => null)) || {}, tables = (r.ok && r.result && r.result.tables) || {}, out = [], other = [], et = program !== "sap2000", key = et ? "Name" : "LoadPat";
+  const v = n => siteValue(s, n), e16 = s.code === "ASCE 7-16";
+  // [field, new value] pairs against what is there; a value the record has none of is left.
+  const diff = (t, have, want) => { for (const [f, x, words] of want) { if (x == null) { t.notes.push(`${words || f} is left: the record has none.`); continue; }
+    const h = have[f], same = typeof x === "number" ? h != null && h !== "" && siteSame(parseFloat(h), x) : String(h || "").toLowerCase() === String(x).toLowerCase(); if (!same) t.changes.push([f, h ?? "", typeof x === "number" ? String(x) : x]); } };
+  const pattern = have => { const m1 = !e16 && /1$/.test(String(have.MethodType || "Method 2"));
+    return m1 ? [["Sds", v("SDS"), "SDS"], ["S1", v("S1")]] : e16 ? [["Ss", v("Ss")], ["S1", v("S1")], ["TL", v("TL")], ["SiteClass", s.siteClass]] : [["Sds", v("SDS"), "SDS"], ["Sd1", v("SD1"), "SD1"], ["S1", v("S1")], ["TL", v("TL")], ["SiteClass", et ? s.siteClass : s.siteClass === "Default" ? "DEFAULT" : s.siteClass]]; };
+  for (const [name, t] of Object.entries(tables)) {
+    const m = /Auto Seismic - ASCE 7-(16|22)$/.exec(name); if (!m) continue;
+    for (const n of new Set((t.rows || []).map(x => x[key]).filter(Boolean))) {
+      if ("ASCE 7-" + m[1] !== s.code) { other.push("load pattern " + n); continue; }
+      const rows = t.rows.filter(x => x[key] === n), one = {id: "p:" + n, kind: "Load pattern", name: n, changes: [], notes: [], table: name, rows}; diff(one, rows[0], pattern(rows[0]));
+      if (e16) one.notes.push(v("Fv") == null ? "No Fv for this site (ASCE 7-16 11.4.8 asks for a site-specific study): the program still takes one from Table 11.4-2." : "Fa and Fv are worked out by the program from the code's tables."); else if (/1$/.test(String(rows[0].MethodType || ""))) one.notes.push("Method 1: its spectrum function is left as it is.");
+      out.push(one);
+    }
+  }
+  for (const p of defs.load_patterns || []) {
+    const l = p.lateral; if (!l || !/^seismic$/i.test(l.kind) || !/^ASCE 7-(16|22)$/.test(l.code) || out.some(o => o.id === "p:" + p.name)) continue;
+    if (l.code !== s.code) { other.push("load pattern " + p.name); continue; }
+    const one = {id: "p:" + p.name, kind: "Load pattern", name: p.name, changes: [], notes: [], lateral: l};
+    diff(one, l.values || {}, e16 ? [["Ss", v("Ss")], ["S1", v("S1")], ["TL", v("TL")], ["SiteClass", s.siteClass]] : [["SDS", v("SDS")], ["SD1", v("SD1")], ["S1", v("S1")], ["TL", v("TL")], ["SiteClass", s.siteClass === "Default" && program === "sap2000" ? "DEFAULT" : s.siteClass]]);
+    out.push(one);
+  }
+  const a = await hmAnalysis();
+  for (const f of a.functions || []) {
+    if (f.kind !== "spectrum") continue;
+    const table = String((et ? f.etabs_table : f.sap_table) || ""), m = /ASCE ?7-(16|22)$/.exec(table); if (!m) continue;
+    if ("ASCE 7-" + m[1] !== s.code) { other.push("spectrum function " + f.name); continue; }
+    const have = (et ? f.etabs_values : f.sap_values) || {}, one = {id: "f:" + f.name, kind: "Spectrum function", name: f.name, changes: [], notes: [], f}, mce = /^MCE/i.test(have.Type || have.SpecType || "");
+    if (e16) diff(one, have, [["Ss", v("Ss")], ["S1", v("S1")], ["TL", v("TL")], ["SiteClass", s.siteClass]]);
+    else { const [kd, k1] = et ? ["SDS", "SD1"] : ["Ssd", "Sd1"], h = {...have}; if (mce && h[kd] == null && have.SMS) { h[kd] = String(have.SMS / 1.5); h[k1] = String(have.SM1 / 1.5); }
+      const d = n => mce ? (v("SM" + n) == null ? v("SD" + n) : v("SM" + n) / 1.5) : v("SD" + n); // a MCER function's boxes are 2/3 of it
+      diff(one, h, [[kd, d("S"), "SDS"], [k1, d("1"), "SD1"], ["TL", v("TL")], ["SiteClass", s.siteClass]]); }
+    out.push(one);
+  }
+  if (!e16 && s.got && s.got.code === s.code && s.got.spectrum && program !== "safe") {
+    const f = (a.functions || []).find(f => f.name.toLowerCase() === s.spectrum.toLowerCase()), pts = s.got.spectrum, one = {id: "d", kind: "Design spectrum (user function)", name: s.spectrum, changes: [], notes: [], design: pts};
+    if (f && (f.kind !== "spectrum" || !/User( Defined)?$/.test(String((et ? f.etabs_table : f.sap_table) || "User")))) { one.blocked = true; one.notes.push("A function of this name is there already and is not a user spectrum: give another name."); }
+    else if (!f) one.changes.push(["new function", "", pts.length + " points, 5 % damping"]);
+    else if (f.points.length !== pts.length || f.points.some((p, i) => !siteSame(p[0], pts[i][0]) || !siteSame(p[1], pts[i][1]))) one.changes.push(["points", f.points.length + " points", pts.length + " points from the USGS"]);
+    out.push(one);
+  }
+  return {list: out, other};
+}
+// One target written, each by the record its own form writes. The answer: "" or why not.
+async function siteWrite(s, t) {
+  const put = Object.fromEntries(t.changes.map(([f, , x]) => [f, x]));
+  if (t.table) {
+    const key = program !== "sap2000" ? "Name" : "LoadPat";
+    const rows = t.rows.map(r => { const o = {...r}; delete o[key]; return o; });
+    Object.assign(rows[0], put); for (const o of rows.slice(1)) for (const f of Object.keys(put)) if (f in o) o[f] = put[f];
+    // Fa, Fv and what comes of them are the program's to work out: SAP2000's row leaves them out, ETABS's holds them as its form does.
+    if (s.code === "ASCE 7-16") { const c = SAP_RS["ASCE 7-16"].calc(rows[0]).set; for (const o of rows) for (const f of ["Fa", "Fv", "SDS", "SD1"]) if (f in o) { if (program === "sap2000") delete o[f]; else o[f] = String(+c[f].toPrecision(10)); } }
+    const j = await hmRun("define_table_rows", {table: t.table, name: t.name, rows}, true); return j.ok ? "" : j.error;
+  }
+  if (t.lateral) { const j = await hmRun("set_lateral_load", {name: t.name, kind: "seismic", code: t.lateral.code, values: {...(t.lateral.values || {}), ...put}}, true); return j.ok ? "" : j.error; }
+  if (t.design) {
+    const et = program !== "sap2000", args = {name: t.name, kind: "spectrum", from: "points", points: t.design, damping: 0.05, ...(et ? {etabs_table: "Functions - Response Spectrum - User Defined", etabs_values: {}} : {sap_table: sapFnTable("spectrum", "User"), sap_values: {}})};
+    const j = await hmRun("define_function", args, true); return j.ok ? "" : j.error;
+  }
+  // A code's function goes through its own form, which works out the points and every field its record has.
+  const et = program !== "sap2000", f = {...t.f, [et ? "etabs_values" : "sap_values"]: {...((et ? t.f.etabs_values : t.f.sap_values) || {}), ...put}}, before = new Set(document.querySelectorAll(".dlg"));
+  let done; const saved = new Promise(ok => { done = ok; });
+  await (et ? hmEtabsCode(s.code.replace("ASCE ", "ASCE"), f, () => done("")) : hmSapCode(s.code, f, () => done("")));
+  const form = [...document.querySelectorAll(".dlg")].find(x => !before.has(x)); if (!form) return "its form did not open";
+  const said = () => { const e = form.querySelector(".ferr:not([hidden])"); return e && e.textContent.trim(); };
+  [...form.querySelectorAll("button")].find(b => b.textContent.trim() === "OK").click();
+  const why = await Promise.race([saved, new Promise(ok => setTimeout(() => ok(said() || "its form did not take the values"), 15000))]);
+  if (why && form.isConnected) form.close(); return why;
+}
+
+async function siteCriteria() {
+  const kept = siteNow && siteNow.key === archModel() ? siteNow.s : siteAll()[archModel()] || (siteNow && !siteNow.key && archModel() ? siteNow.s : null), s = JSON.parse(JSON.stringify(kept || siteNew()));
+  const d = dialog("Site Design Criteria", `<div style="display:grid;grid-template-columns:400px 1fr;gap:10px"><div>
+      <fieldset style="margin-top:0"><legend>Site</legend><div style="display:flex;gap:6px"><input id="scQ" placeholder="Address or place" style="flex:1"><button type="button" id="scF">Find</button></div>
+        <select id="scR" size="3" style="width:100%;margin-top:4px;display:none"></select>
+        <div id="scM" style="position:relative;height:270px;margin-top:6px;overflow:hidden;background:#dfe3e8;cursor:crosshair;touch-action:none;border:1px solid var(--line,#bbb)"><div id="scT"></div>
+          <div id="scPin" style="display:none;position:absolute;width:16px;height:16px;margin:-22px 0 0 -10px;border-radius:50% 50% 50% 0;background:#d6372b;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);transform:rotate(-45deg);pointer-events:none"></div>
+          <div style="position:absolute;left:6px;top:6px;display:flex;flex-direction:column"><button type="button" id="scIn" title="Zoom in" style="min-width:26px;width:26px;padding:0">+</button><button type="button" id="scOut" title="Zoom out" style="min-width:26px;width:26px;padding:0">&minus;</button></div>
+          <div style="position:absolute;right:0;bottom:0;padding:1px 5px;background:rgba(255,255,255,.85);color:#222;font-size:11px">&copy; OpenStreetMap contributors</div></div>
+        <div style="display:flex;gap:8px;margin-top:6px;align-items:center"><span>Latitude</span><input id="scLa" style="width:95px"><span>Longitude</span><input id="scLo" style="width:95px"><button type="button" id="scGo">Show</button></div></fieldset>
+      <div class="note" style="margin:6px 2px">The words you search for go to OpenStreetMap when you press Find, the map squares you look at come from it, and the coordinates, code, risk category and site class go to the USGS when you press Get Values. Nothing of the model is sent.</div></div>
+    <div><fieldset style="margin-top:0"><legend>Seismic Values</legend><div style="display:grid;grid-template-columns:auto 95px auto 60px auto 80px auto;gap:8px;align-items:center;white-space:nowrap"><span>Code</span><select id="scC">${opts(Object.keys(siteNames).reverse(), s.code)}</select><span>Risk Category</span><select id="scK">${opts(["I", "II", "III", "IV"], s.risk)}</select><span>Site Class</span><select id="scS"></select><button type="button" id="scV">Get Values</button></div>
+        <table class="list hmgrid" style="width:100%;margin-top:6px"><thead><tr><th>Value</th><th>USGS</th><th>Your value</th><th>Where yours comes from</th></tr></thead><tbody id="scL"></tbody></table><div id="scN" class="note" style="margin-top:4px;max-height:84px;overflow:auto"></div></fieldset>
+      <fieldset><legend>In the Model</legend><div id="scDs" style="display:flex;gap:6px;align-items:center;margin-bottom:4px"><span>Multi-period spectrum goes to function</span><input id="scD" value="${esc(s.spectrum)}" style="width:160px"></div><div id="scA" style="max-height:170px;overflow:auto"></div></fieldset></div></div>`,
+    [["Apply to Model", x => { apply(); return false; }], ["Save", () => { siteKeep(s); hmSay("The site's record is kept with this model on this computer."); }], ["Cancel"]], {width: 1010});
+  const at = id => q(d, id), stale = () => s.got && (s.got.code !== s.code || s.got.at !== [s.lat, s.lon, s.risk, s.siteClass].join());
+  // -- the map: OpenStreetMap's squares, asked for one by one as they come into view, by this window's own server --
+  let z = s.lat == null ? 2 : 15, cx = 0.5, cy = 0.5, shown = new Map(); const map = at("#scM"), W = () => map.clientWidth, H = () => map.clientHeight, size = () => 256 * 2 ** z;
+  const wx = lon => (lon + 180) / 360, wy = lat => { const r = Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2; };
+  const centre = () => { if (s.lat != null) { cx = wx(s.lon); cy = wy(s.lat); } };
+  let later = 0;
+  const paintMap = () => {
+    const half = H() / 2 / size(); cy = half >= 0.5 ? 0.5 : Math.max(half, Math.min(1 - half, cy)); cx = ((cx % 1) + 1) % 1;
+    const left = cx * size() - W() / 2, top = cy * size() - H() / 2, n = 2 ** z, want = new Set();
+    for (let r = Math.max(0, Math.floor(top / 256)); r <= Math.min(n - 1, Math.floor((top + H()) / 256)); r++) for (let c = Math.floor(left / 256); c <= Math.floor((left + W()) / 256); c++) {
+      const k = [z, c, r].join("/"); want.add(k); let i = shown.get(k);
+      if (!i) { i = document.createElement("img"); i.alt = ""; i.draggable = false; i.style.cssText = "position:absolute;width:256px;height:256px;pointer-events:none;visibility:hidden"; at("#scT").appendChild(i); shown.set(k, i); i.ask = [z, ((c % n) + n) % n, r]; }
+      i.style.left = c * 256 - left + "px"; i.style.top = r * 256 - top + "px";
+    }
+    for (const [k, i] of shown) if (!want.has(k)) { if (i.src) URL.revokeObjectURL(i.src); i.remove(); shown.delete(k); }
+    // Only the squares the view comes to rest on are asked for, not each one passed on the way.
+    clearTimeout(later); later = setTimeout(() => { for (const i of shown.values()) if (i.ask) { const t = i.ask; i.ask = null; siteAsk({tile: t}).then(r => r.blob()).then(b => { if (b.size && i.isConnected) { i.src = URL.createObjectURL(b); i.style.visibility = ""; } }).catch(() => {}); } }, 200);
+    const pin = at("#scPin"); pin.style.display = s.lat == null ? "none" : ""; if (s.lat != null) { let a = wx(s.lon) - cx; a -= Math.round(a); pin.style.left = W() / 2 + a * size() + "px"; pin.style.top = H() / 2 + (wy(s.lat) - cy) * size() + "px"; }
+  };
+  const zoomAt = (to, x, y) => { to = Math.max(1, Math.min(19, to)); const a = cx + (x - W() / 2) / size(), b = cy + (y - H() / 2) / size(); z = to; cx = a - (x - W() / 2) / size(); cy = b - (y - H() / 2) / size(); paintMap(); };
+  let press = null;
+  map.addEventListener("pointerdown", e => { if (e.button || e.target.closest("button")) return; press = {x: e.clientX, y: e.clientY, drag: false}; map.setPointerCapture(e.pointerId); });
+  map.addEventListener("pointermove", e => { if (!press) return; const dx = e.clientX - press.x, dy = e.clientY - press.y; if (!press.drag && Math.hypot(dx, dy) < 4) return; press.drag = true; cx -= dx / size(); cy -= dy / size(); press.x = e.clientX; press.y = e.clientY; paintMap(); });
+  map.addEventListener("pointerup", e => { if (!press) return; const drag = press.drag; press = null; if (drag) return; const b = map.getBoundingClientRect(), x = cx + (e.clientX - b.left - W() / 2) / size(), y = cy + (e.clientY - b.top - H() / 2) / size(); if (y < 0 || y > 1) return;
+    place(+(Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI).toFixed(5), +((((x % 1) + 1) % 1) * 360 - 180).toFixed(5), "", true); });
+  map.addEventListener("wheel", e => { e.preventDefault(); const b = map.getBoundingClientRect(); zoomAt(z + (e.deltaY < 0 ? 1 : -1), e.clientX - b.left, e.clientY - b.top); }, {passive: false});
+  at("#scIn").onclick = () => zoomAt(z + 1, W() / 2, H() / 2); at("#scOut").onclick = () => zoomAt(z - 1, W() / 2, H() / 2);
+  const place = (lat, lon, address, stay) => { s.lat = lat; s.lon = lon; s.address = address; at("#scLa").value = lat; at("#scLo").value = lon; if (!stay) { centre(); z = Math.max(z, 15); } formError(d, ""); paintMap(); values(); };
+  const coords = () => { const la = parseFloat(at("#scLa").value), lo = parseFloat(at("#scLo").value); if (!(Math.abs(la) <= 90 && Math.abs(lo) <= 180)) { formError(d, "Give the latitude (-90 to 90) and the longitude (-180 to 180) in degrees, or find the site on the map."); return false; } if (la !== s.lat || lo !== s.lon) { s.lat = la; s.lon = lo; s.address = ""; } return true; };
+  at("#scGo").onclick = () => { if (coords()) place(s.lat, s.lon, s.address); };
+  const find = async () => { const words = at("#scQ").value.trim(); if (!words) return; formError(d, ""); at("#scF").disabled = true;
+    try { const j = await (await siteAsk({find: words})).json(); if (!j.ok) throw new Error(j.error); const L = at("#scR"); L.style.display = ""; L.innerHTML = j.places.length ? j.places.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join("") : `<option disabled>No place was found by these words.</option>`;
+      const go = () => { const p = j.places[L.selectedIndex]; if (p) { z = 16; place(p.latitude, p.longitude, p.name); } }; L.onchange = go; if (j.places.length) { L.selectedIndex = 0; go(); } }
+    catch (e) { formError(d, e.message); } at("#scF").disabled = false; };
+  at("#scF").onclick = find; at("#scQ").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); find(); } };
+  // -- the values --
+  const values = () => {
+    at("#scL").innerHTML = siteNames[s.code].map(n => { const g = s.got && s.got.code === s.code ? s.got.values[n] : undefined; return `<tr title="${esc(siteWords[n])}"><td>${n}</td><td class="r">${g === undefined ? "" : g === null ? "none" : g}</td><td><input data-v="${n}" value="${s.mine[n] ?? ""}" style="width:80px"></td><td><input data-w="${n}" value="${esc(s.notes[n] || "")}" style="width:100%"></td></tr>`; }).join("");
+    d.querySelectorAll("[data-v]").forEach(i => i.onchange = () => { const x = i.value.trim(); if (x === "") delete s.mine[i.dataset.v]; else if (isFinite(+x) && +x >= 0) s.mine[i.dataset.v] = +x; else { formError(d, i.dataset.v + " is a number, 0 or more."); i.value = s.mine[i.dataset.v] ?? ""; return; } formError(d, ""); model(); });
+    d.querySelectorAll("[data-w]").forEach(i => i.onchange = () => { s.notes[i.dataset.w] = i.value.trim(); });
+    const g = s.got; at("#scN").innerHTML = !g || g.code !== s.code ? "Press Get Values to ask the USGS." : (stale() ? "<b>These values are of another place, risk category or site class: press Get Values again.</b><br>" : "")
+      + `${esc(g.service)}${g.data_version ? ", data " + esc(g.data_version) : ""}, ${esc(String(g.date || "").slice(0, 10))}.${g.sdc ? " Seismic design category " + esc(g.sdc) + "." : ""}${g.asked ? `<br><span title="${esc(g.asked)}">Asked for ${esc(g.at.split(",").slice(0, 2).join(", "))}, risk category ${esc(g.at.split(",")[2])}, site class ${esc(g.at.split(",")[3])}.</span>` : ""}${g.notes.map(n => "<br>" + esc(n)).join("")}`;
+    at("#scDs").style.display = s.code === "ASCE 7-22" && program !== "safe" ? "flex" : "none";
+    model();
+  };
+  const classes = () => { if (!siteClasses[s.code].includes(s.siteClass)) s.siteClass = s.code === "ASCE 7-16" ? "D" : "Default"; at("#scS").innerHTML = opts(siteClasses[s.code], s.siteClass); };
+  at("#scC").onchange = () => { s.code = at("#scC").value; classes(); values(); }; at("#scK").onchange = () => { s.risk = at("#scK").value; values(); }; at("#scS").onchange = () => { s.siteClass = at("#scS").value; values(); };
+  at("#scD").onchange = () => { s.spectrum = at("#scD").value.trim() || "MPRS ASCE 7-22"; model(); };
+  at("#scV").onclick = async () => { if (!coords()) return; formError(d, ""); const b = at("#scV"), ask = {code: s.code, latitude: s.lat, longitude: s.lon, risk: s.risk, site_class: s.siteClass}; b.disabled = true; b.textContent = "Asking...";
+    try { const j = await (await siteAsk({values: ask})).json(); if (!j.ok) throw new Error(j.error); j.at = [ask.latitude, ask.longitude, ask.risk, ask.site_class].join(); s.got = j; values(); } catch (e) { formError(d, e.message); } b.disabled = false; b.textContent = "Get Values"; };
+  // -- what in the model takes them --
+  let targets = [], turn = 0; const off = new Set();
+  const model = async () => {
+    const mine = ++turn, r = await siteTargets(s); if (mine !== turn || !d.isConnected) return; targets = r.list;
+    at("#scA").innerHTML = (targets.length ? `<table class="list hmgrid" style="width:100%"><tbody>${targets.map((t, i) => `<tr><td><input type="checkbox" data-t="${i}" ${t.changes.length && !t.blocked ? off.has(t.id) ? "" : "checked" : "disabled"}></td><td>${esc(t.kind)}<br><b>${esc(t.name)}</b></td><td>${t.blocked ? "" : t.changes.length ? t.changes.map(([f, a, b]) => `${esc(f)}: ${esc(a === "" ? "none" : a)} to <b>${esc(b)}</b>`).join("<br>") : "Agrees with the site"}${t.notes.map(n => `<br><span class="note">${esc(n)}</span>`).join("")}</td></tr>`).join("")}</tbody></table>`
+      : `<span class="note">${program === "safe" ? "SAFE has no seismic patterns by code and no spectrum functions here: the values are for your record." : `This model has no ${esc(s.code)} seismic pattern or response spectrum function yet. Define one, then come back.`}</span>`)
+      + (r.other.length ? `<div class="note" style="margin-top:4px">Left alone, as they are of the other edition: ${esc(r.other.join(", "))}.</div>` : "");
+    d.querySelectorAll("[data-t]").forEach(b => b.onchange = () => { const id = targets[+b.dataset.t].id; if (b.checked) off.delete(id); else off.add(id); });
+  };
+  const apply = async () => {
+    if (stale()) return formError(d, "The values are of another place, risk category or site class: press Get Values first.");
+    const go = targets.filter((t, i) => { const b = q(d, `[data-t="${i}"]`); return b && b.checked && !b.disabled; }); if (!go.length) return formError(d, "There is nothing to change in the model.");
+    formError(d, ""); const bad = []; let n = 0;
+    for (const t of go) { const why = await siteWrite(s, t); if (why) bad.push(t.name + ": " + why); else n++; }
+    siteKeep(s); await model(); if (bad.length) formError(d, bad.join(" ")); hmSay(`The site's values went into ${n} of ${go.length}. Edit > Undo steps back one at a time.`, !!bad.length);
+  };
+  at("#scLa").value = s.lat ?? ""; at("#scLo").value = s.lon ?? ""; at("#scQ").value = s.address || ""; centre(); classes(); values(); paintMap(); return d;
 }
 // ETABS .e2k Text File: ETABS asks to save a changed model (picture 47), then its Open ETABS Text File chooser with
 // Input files (*.e2k;*.$et) and All Files (*.*) (48, 49). The file becomes the model, as File > Open makes it.
