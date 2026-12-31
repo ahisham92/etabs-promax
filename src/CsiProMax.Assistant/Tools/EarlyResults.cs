@@ -50,8 +50,9 @@ internal sealed class EarlyResults : IDisposable
     /// Waits for the analysis to be complete (<paramref name="complete"/>: its .LOG says so) and its files to be whole,
     /// makes the results ready and gives <paramref name="ready"/> the pack the Engine shows and what was found. Any
     /// trouble only means the results come when the program answers, as they did before; it is said in <paramref name="say"/>.
+    /// <paramref name="designing"/>: a design comes after the analysis (<see cref="Automatic"/>).
     /// </summary>
-    public EarlyResults(Func<bool> complete, DateTime startedUtc, OfflineEtabs model, CsiProgram program, string runFolder, string copyName, string stamp, string modelStamp, JsonArray? comments, Action<JsonObject> ready, Action<string> say)
+    public EarlyResults(Func<bool> complete, DateTime startedUtc, OfflineEtabs model, CsiProgram program, string runFolder, string copyName, string stamp, string modelStamp, JsonArray? comments, Action<JsonObject> ready, Action<string> say, bool designing = false)
     {
         _at = Folder(runFolder, copyName);
         _thread = new Thread(() =>
@@ -72,7 +73,7 @@ internal sealed class EarlyResults : IDisposable
                         {
                             if (Make(edb, Folder(runFolder, copyName), program, model.Model, stamp, out why) is { } made)
                             {
-                                var pack = Pack(model, program, made, comments, modelStamp, Path.Combine(Folder(runFolder, copyName), Path.GetFileName(edb)));
+                                var pack = Pack(model, program, made, comments, modelStamp, Path.Combine(Folder(runFolder, copyName), Path.GetFileName(edb)), designing);
                                 if (!_stop.IsCancellationRequested) { ready(pack); said = true; }
                                 return;
                             }
@@ -173,16 +174,19 @@ internal sealed class EarlyResults : IDisposable
     }
 
     /// <summary>The model with the tables of these results named in it, as a large model's first pack has them.</summary>
-    internal static JsonObject Pack(OfflineEtabs model, CsiProgram program, IReadOnlyList<string> calls, JsonArray? comments, string modelStamp, string? files = null)
+    internal static JsonObject Pack(OfflineEtabs model, CsiProgram program, IReadOnlyList<string> calls, JsonArray? comments, string modelStamp, string? files = null, bool designing = false)
     {
+        var left = designing ? Automatic(model.Model) : [];
         var pack = Tools.Pack.Build(model, [], [], [], null, (JsonArray?)comments?.DeepClone(), by: "CSI ProMax Engine", withTables: false, modelStamp: modelStamp, quick: true, zip: false).Content;
         var manifest = (JsonObject)pack["manifest"]!;
         manifest["program"] = program.Name;
         manifest["analysis_run"] = true;
+        if (left.Count > 0 && pack["model"]?["combinations"] is JsonArray listed)
+            foreach (var gone in listed.Where(c => c is not null && left.Contains(c.ToString())).ToList()) listed.Remove(gone);
         manifest["deferred"] = new JsonArray(Names[program.Key].Where(n => NumericResults.CallFor(n) is { } c && calls.Contains(c)).Select(n => (JsonNode)n).ToArray());
         // The building's own first tables; without them the joint and member results are still shown.
         if (files is not null)
-            try { foreach (var (name, data) in Tables(model, program, files)) pack["tables"]![name] = new JsonObject
+            try { foreach (var (name, data) in Tables(model, program, files, left)) pack["tables"]![name] = new JsonObject
             {
                 ["name"] = name, ["said"] = $"not proven yet (made from {program.Name}'s result files; its own table comes next)",
                 ["fields"] = new JsonArray(data.Fields.Select(f => (JsonNode)f).ToArray()), ["rows"] = new JsonArray(data.Rows.Select(r => (JsonNode)new JsonArray(r.Select(v => (JsonNode)v).ToArray())).ToArray()),
@@ -191,8 +195,20 @@ internal sealed class EarlyResults : IDisposable
         return pack;
     }
 
+    /// <summary>The combinations a design makes anew: the program's own design combinations, and those that hold one. Until the design has set them the file's
+    /// may be another's under the same name (SAP2000's DSTL3 and DSTL4 of RM2, 2026-12-31: for 20 s the base reactions of the old ones stood there, beside DCON1
+    /// and DCON2 that SAP2000 no longer had), so the first results leave them out and the Run's own bring them.</summary>
+    internal static HashSet<string> Automatic(StructuralModel m)
+    {
+        var own = m.Combos.Where(c => c.Auto).Select(c => c.Name)
+            .Concat((m.DefinitionTables?.GetValueOrDefault("Combination Definitions") ?? []).Where(r => r.GetValueOrDefault("AutoDesign") is "Yes").Select(r => r.GetValueOrDefault("ComboName") ?? "")).ToHashSet(StringComparer.Ordinal);
+        var defs = Combos.Of(m.Combos);
+        while (own.Count > 0 && defs.Values.FirstOrDefault(d => !own.Contains(d.Name) && d.Parts.Any(p => p.IsCombo && own.Contains(p.Name))) is { } holder) own.Add(holder.Name);
+        return own;
+    }
+
     /// <summary>The base reactions, modes and story drifts from the files (<see cref="EarlyTables"/>), with the model's stories and labels; the combinations of the base reactions built from its load cases.</summary>
-    private static List<(string Name, TableData Data)> Tables(OfflineEtabs model, CsiProgram program, string files)
+    private static List<(string Name, TableData Data)> Tables(OfflineEtabs model, CsiProgram program, string files, HashSet<string> left)
     {
         var info = model.Info();
         using var y = YJointResults.Open(files, out _);
@@ -204,7 +220,7 @@ internal sealed class EarlyResults : IDisposable
         var plan = new Dictionary<(long, long), string>();
         static (long, long) At(double x, double y) => ((long)Math.Round(x * 1000), (long)Math.Round(y * 1000));
         foreach (var p in model.Model.Points) plan.TryAdd(At(p.X, p.Y), p.Name);
-        var defs = Combos.Of(model.Model.Combos);
+        var defs = Combos.Of(model.Model.Combos.Where(c => !left.Contains(c.Name)));
         var made = EarlyTables.Make(files, program, model.LoadCases(), times.Force, times.Length, levels, (x, z) => plan.GetValueOrDefault(At(x, z)), defs,
             model.Model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Ritz", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal), EarlyTables.Uprights(model));
         return made.Select(t => t.Name == "Base Reactions" && defs.Count > 0 ? (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name)) : t).ToList();

@@ -314,9 +314,8 @@ origin has SAP2000's joints, areas and section. What those files do not show:
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| Export > AutoCAD .dxf File: a shell of more than five corners (cut into triangles) and a five-corner one that turns inwards. The file is R12; SAP2000's is R14 with a longer header | SF1.DXF, the help's list of entities | One .dxf of a model with these |
 | Pipes and Plates' Straight pipe placed by Locate, in a new model or an existing one | SF1-pipe, the pipe added at the origin: the same joints, areas and section, and no grid lines of its own | The pipe added with a place and a turn |
-| Advanced Report Writer: how sections, texts, pictures, a cover page and a contents list stand in the .rtf, the .txt and .html reports, the list's words for items other than tables, the column widths of other tables, and the lengths and middles SAP2000 adds to tables other than frames and joints (left out). Its table formats and named reports are the Engine's own files, as SAP2000's .fmt is binary; Access .mdb files are refused by name | SF1d.rtf's own styles, the pictures of the forms | One .rtf with each kind of item, and the same report as .txt and .html |
+| Advanced Report Writer: SAP2000's logo and licence line are not put in; whether a table's numbers are written in full (SAP2000's option Unformatted, which it remembers). Its table formats and named reports are the Engine's own files, as SAP2000's .fmt is binary; Access .mdb files | C12's report of sections, texts, a picture, a cover page and a contents list, in all three kinds (2026-12-31): the same but for what is named here | One .fmt and one .mdb of SAP2000's own (asked for in CK3) |
 
 ## SAP2000 26.3's own file (.SDB): loads, cases and objects
 
@@ -501,7 +500,7 @@ the Resultant one too (0.123 asked, 0.03898773 the largest: every joint moved 3.
 | What | What would show it |
 | --- | --- |
 | GL2000's last two values | One concrete with those values changed, saved by SAP2000. Its tables did not take them |
-| A Highway Curve in plan is drawn as an arc at the corner; how many points a Circular Curve in elevation is drawn with; a Highway Curve in elevation given a radius | The line drawn in SAP2000, beside the Engine's: SAP2000 kept the Engine's points as they were when it saved the file again |
+| A Highway Curve in plan is drawn as an arc at the corner, where SAP2000's own points are wrong (it saved numbers that are none, 2026-12-31); a circular arc has fewer points than SAP2000 draws, on the same arc; a Highway Curve in elevation given a radius | The twelve saves of one line of each kind: eight the same point for point | None: SAP2000 kept the Engine's points as they were when it saved the file again |
 
 **Still beside the file** (`<name>.sdb.not-proven.json`): the number SAP2000 gives to the word is not known, and a wrong number once closed SAP2000. The
 Engine's Run puts these in through SAP2000's own tables before the analysis and reads them back. Opening the .SDB in SAP2000 by hand does not show them. A
@@ -738,7 +737,7 @@ value no save holds:
 | SAFE: grid systems, reference points, uniform load sets, dimension lines, the order of load cases | ETABS's records | One of each |
 | The automatic combinations of a shell design request, greyed (its notes are proven: SAP2000 26.3 opened the Engine's file and kept them, 2026-12-31) | SAP2000 26.3's pictures of 2026-12-31 show the form it opens from, laid out as pictured | A SAP2000 save with one load case moved |
 | SAP2000's Pushover Parameter Sets: the small forms of Modify/Show... and Modify/Show SSI... (the sets of all five kinds are in the .SDB and their words are SAP2000's own, U02 and V01 of 2026-12-31) | The small forms show the table's field names | A picture of the small forms |
-| SAP2000's Virtual Work Diagram > Show Named Set..., and the Foundation Assembly Operations form of a model with an assembly: Modify/Show... opens the rows of SAP2000's two tables, Unlink and Delete take the assembly's definition off and leave its objects, Update is left to SAP2000 | The pictures of 2026-12-31 show both forms with nothing in them | A picture of each with one item |
+| SAP2000's Virtual Work Diagram: the numbers. The forms are SAP2000's own (C11, 2026-12-31), and a foundation assembly is read, drawn, renamed, updated, unlinked and deleted as SAP2000's own saves have it (part 3) | Each member's forces and joint movements as the program gives them; Relative is of the largest member | A picture of the diagram with Show Values on, relative and absolute (asked for in CK3) |
 | SAP2000's analysis options: the hinges' damping other than Tangent Stiffness and its mixed fraction (memory-mapped files No, the process of its own and the number of parallel cores are proven, F04 and Q07 of 2026-12-31) | The same record in ETABS 23.2's file, whose other fields stand in the same order; the rest is proven by SAP2000's own saves (sap-vars v001 to v013) | A save with each set |
 
 Not in the program's own file:

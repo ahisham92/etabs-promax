@@ -153,8 +153,8 @@ public static class SapDxf
     static string N(double v) => (Math.Abs(v) < 1e-12 ? 0 : v).ToString("0.################", CultureInfo.InvariantCulture);
 
     /// <summary>A shell's 3D faces as SAP2000 draws them: one of five corners as two four-sided faces from the middle of its
-    /// last side (SF1.DXF), one of more as bands (T10-0.DXF, 2026-12-31), when it turns one way only. Of an outline that
-    /// turns inwards no drawing of SAP2000's has been read.</summary>
+    /// last side (SF1.DXF), one of more, or one that turns inwards, as bands (T10-0.DXF and C1.dxf,
+    /// 2026-12-31).</summary>
     static List<double[][]> Faces(List<double[]> p)
     {
         if (p.Count < 5) return Split(p);
@@ -164,8 +164,8 @@ public static class SapDxf
             return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
         }
         var turns = Enumerable.Range(0, p.Count).Select(i => Cross(p[i], p[(i + 1) % p.Count], p[(i + 2) % p.Count])).ToList();
-        if (turns.Exists(t => turns.Exists(o => t[0] * o[0] + t[1] * o[1] + t[2] * o[2] < 0))) return Split(p);
-        if (p.Count > 5) return Bands(p, [turns.Sum(t => t[0]), turns.Sum(t => t[1]), turns.Sum(t => t[2])]);
+        // Five corners that turn one way have a cut of their own; more, or an outline that turns inwards, are cut in bands.
+        if (p.Count > 5 || turns.Exists(t => turns.Exists(o => t[0] * o[0] + t[1] * o[1] + t[2] * o[2] < 0))) return Bands(p, [turns.Sum(t => t[0]), turns.Sum(t => t[1]), turns.Sum(t => t[2])]);
         double[] middle = [(p[4][0] + p[0][0]) / 2, (p[4][1] + p[0][1]) / 2, (p[4][2] + p[0][2]) / 2];
         return [[middle, p[4], p[3], p[2]], [p[0], middle, p[2], p[1]]];
     }
@@ -185,24 +185,25 @@ public static class SapDxf
         var near = (level.Max() - level.Min()) * 1e-6;
         var levels = new List<double>();
         foreach (var l in level.OrderByDescending(x => x)) if (levels.Count == 0 || levels[^1] - l > near) levels.Add(l);
-        // The outline's two ends at a level: its corners there, and where its sides cross it.
-        (double[] Left, double[] Right) At(double l)
+        // Between two levels the outline is a row of its sides, from left to right, and each two of them hold a face: one for an outline that turns
+        // one way, more beside each other where it turns inwards (C1.dxf, 2026-12-31).
+        var faces = new List<double[][]>();
+        for (var k = 1; k < levels.Count; k++)
         {
-            var on = new List<double[]>();
-            for (var i = 0; i < p.Count; i++)
+            var (top, foot) = (levels[k - 1], levels[k]);
+            double[] On(int i, double l)
             {
                 var j = (i + 1) % p.Count;
-                if (Math.Abs(level[i] - l) <= near) on.Add(p[i]);
-                else if (Math.Abs(level[j] - l) > near && level[i] < l != level[j] < l)
-                {
-                    var t = (l - level[i]) / (level[j] - level[i]);
-                    on.Add([p[i][0] + t * (p[j][0] - p[i][0]), p[i][1] + t * (p[j][1] - p[i][1]), p[i][2] + t * (p[j][2] - p[i][2])]);
-                }
+                if (Math.Abs(level[i] - l) <= near) return p[i];
+                if (Math.Abs(level[j] - l) <= near) return p[j];
+                var t = (l - level[i]) / (level[j] - level[i]);
+                return [p[i][0] + t * (p[j][0] - p[i][0]), p[i][1] + t * (p[j][1] - p[i][1]), p[i][2] + t * (p[j][2] - p[i][2])];
             }
-            return (on.MinBy(x => Dot(x, right))!, on.MaxBy(x => Dot(x, right))!);
+            var middle = (top + foot) / 2;
+            var sides = Enumerable.Range(0, p.Count).Where(i => level[i] < middle != level[(i + 1) % p.Count] < middle).OrderBy(i => Dot(On(i, middle), right)).ToList();
+            for (var i = 0; i + 1 < sides.Count; i += 2) faces.Add([On(sides[i], foot), On(sides[i], top), On(sides[i + 1], top), On(sides[i + 1], foot)]);
         }
-        var ends = levels.Select(At).ToList();
-        return [.. Enumerable.Range(1, ends.Count - 1).Select(i => new[] { ends[i].Left, ends[i - 1].Left, ends[i - 1].Right, ends[i].Right })];
+        return faces;
     }
 
     /// <summary>A shell's outline as 3D faces: three or four corners as they are, more cut into triangles by its ears, so an
