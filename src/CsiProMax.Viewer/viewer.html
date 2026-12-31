@@ -5349,7 +5349,7 @@ function jointsInNow(p) {
 function objsAt(p, x, y) { return inDevel(p, () => objsAtNow(p, x, y)); }
 function objsAtNow(p, x, y) {
   const to = p.M.to, tolPx = Math.max(5, +snapOpt.selTol || 3), out = []; visOf(p); // as far as a click picks (pickAt's 5 px), or the tolerance if larger
-  for (const j of jointsIn(p)) { const s = to(j.at), d = Math.hypot(s[0] - x, s[1] - y); if (s[3] && d <= tolPx) out.push({j: j.name, d, text: "Joint " + j.name}); }
+  for (const j of jointsIn(p)) { const s = to(j.at), d = Math.hypot(s[0] - x, s[1] - y); if (s[3] && d <= tolPx) out.push({j: j.name, d, text: "Joint " + jointSaid(j.name)}); }
   for (const o of frames.concat(areas)) {
     if (!p.vis || !p.vis[o.id]) continue;
     const pts = (o.type === "f" ? [o.a, o.b] : o.pts).map(to), n = o.type === "f" ? 1 : pts.length; let d = Infinity;
@@ -5581,7 +5581,7 @@ function scheduleHover(p, x, y, cx, cy) {
     if (!P || p.mode === "plot") return;
     const at = hovOn("joint") && p.M ? pickAt(p, x, y, 5) : {id: idAt(p, x, y, 4)}, id = at.id;
     if (id !== hover) { hover = id; draw(); }
-    $("hint").textContent = id ? describe(objOf(id)) : at.j ? "Joint " + at.j : hintText();
+    $("hint").textContent = id ? describe(objOf(id)) : at.j ? "Joint " + jointSaid(at.j) : hintText();
     const text = id ? tipText(objOf(id)) : at.j ? jointTip(at.j) : "";
     if (text) showTip(cx, cy, text, p.el.ownerDocument);
   }, 110);
@@ -5592,7 +5592,14 @@ function hideTip() { qsa("#tip").forEach(t => t.style.display = "none"); }
 // An element of this page's by id in another window's page (a view window's own), made there the first time.
 function docEl(doc, id) { return doc.getElementById(id) || doc.body.appendChild(Object.assign(doc.createElement("div"), {id})); }
 const kindWord = o => o ? ({column: "Column", beam: "Beam", brace: "Brace", floor: "Floor", wall: "Wall"}[o.kind] || (o.type === "f" ? "Frame" : "Shell")) : "";
-function describe(o) { return o ? `${kindWord(o)} ${o.name} · ${o.section || "no section"}${o.story ? " · " + o.story : ""}` : ""; }
+// SAP2000 has no stories and no unique names: an object is said by its label alone, a joint by the name SAP2000 gave it.
+function describe(o) { const sap = program === "sap2000"; return o ? `${kindWord(o)} ${sap ? shortName(o.name) : o.name} · ${o.section || "no section"}${o.story && !sap ? " · " + o.story : ""}` : ""; }
+let filedJoints = null;
+function jointSaid(name) {
+  if (program !== "sap2000") return name;
+  if (!filedJoints || filedJoints.of !== shownWords.joints) filedJoints = {of: shownWords.joints, by: new Map((shownWords.joints || []).map(j => [key(j[1], j[2], j[3]), j[0]]))};
+  const at = pointXyz.get(name); return at && filedJoints.by.get(key(...at)) || shortName(name);
+}
 // What the pointer shows of an object: its size and what is assigned to it, each only when there is something to say.
 // Details on Hover (Engine Commands > View) turns any of them off; the choice is kept on this PC.
 const hovItems = [["joint", "Joints under the pointer"], ["uid", "Unique Name"], ["size", "Length, area and thickness"], ["mat", "Material"], ["ang", "Local axis angle"], ["asg", "Assignments: releases, modifiers, offsets, hinges, springs, mesh..."], ["label", "Pier, spandrel and diaphragm"], ["grp", "Groups"], ["res", "Results shown in the view"]];
@@ -5602,11 +5609,11 @@ const hovWords = {MINNUMSTA: "at least", MAXSTASPC: "every", CARDINALPOINT: "", 
 const hovUsual = {MINNUMSTA: /^3$/, AUTOMESH: /^yes$/i, MESHATINTERSECTIONS: /^yes$/i, OBJMESHTYPE: /^default$/i, CARDINALPOINT: /^(middle|top|10|8|bottom ?center|top ?center)$/i, TRANSFORMSTIFFNESSFOROFFSETS: /./, MASS: /^0$/};
 function hovText(it, o, s) {
   if (!(it[2] instanceof RegExp)) return asgText(it, o, s);
-  return Object.entries(s.x || {}).filter(([w, v]) => it[2].test(w) && !(hovUsual[w] && hovUsual[w].test(String(v)))).map(([w, v]) => ((hovWords[w] ?? w.toLowerCase()) + " " + (/^[A-Z ]+$/.test(v) ? v.toLowerCase() : v)).trim()).join(", ");
+  return Object.entries(s.x || {}).filter(([w, v]) => it[2].test(w) && !(hovUsual[w] && hovUsual[w].test(String(v)))).map(([w, v]) => ((hovWords[w] ?? w.toLowerCase()) + " " + (/^[A-Z ]+$/.test(v) ? v.toLowerCase() : /^-?\d+\.\d{4,}$/.test(v) ? num(+v) : v)).trim()).join(", ");
 }
 const clip = t => t.length > 70 ? t.slice(0, 67) + "..." : t;
 function jointTip(name) {
-  const at = pointXyz.get(name) || pointXyz.get(shortName(name)), sup = supportOf.get(name), lines = ["Joint " + name];
+  const at = pointXyz.get(name) || pointXyz.get(shortName(name)), sup = supportOf.get(name), lines = ["Joint " + jointSaid(name)];
   if (at) lines.push(`X ${num(L(at[0]))}  Y ${num(L(at[1]))}  Z ${num(L(at[2]))}` + (lu() ? " " + lu() : ""));
   const st = at && stories.find(s => Math.abs(s.elevation - at[2]) <= tol() * 10), s = assign.j[name] || (st && assign.j[name + "@" + st.name]) || {};
   if (sup) lines.push("Support: " + (sup.kind || "restraint"));
@@ -5621,7 +5628,7 @@ function hoverForm() {
 }
 function tipText(o) {
   const lines = [describe(o)], s = (o.type === "f" ? assign.f : assign.a)[o.name] || {}, uid = s.uid ? String(s.uid) : uidOf(o.name), unit1 = lu() ? " " + lu() : "";
-  if (hovOn("uid") && uid && uid !== shortName(o.name)) lines[0] += "  (Unique Name " + uid + ")";
+  if (program !== "sap2000" && hovOn("uid") && uid && uid !== shortName(o.name)) lines[0] += "  (Unique Name " + uid + ")";
   if (hovOn("size")) {
     if (o.type === "f") lines.push("Length " + num(L(len(sub(o.b, o.a)))) + unit1);
     else { const t = +slabT[o.section]; lines.push("Area " + num(shellGeometry(o.pts).area) + (lu() ? " " + lu() + "²" : "") + (t > 0 ? ", thickness " + num(L(t)) + unit1 : "")); }
@@ -11818,7 +11825,15 @@ async function hmPost(body) {
 // off braces in plan and off everything drawn in an elevation or 3-D (found 2026-12-23).
 function newNames(r) { r = r || {}; return [r.names, r.frames, r.braces, r.areas, r.joints].find(Array.isArray) || []; }
 // One change: the answer, and the view and the forms' lists brought up to date. Errors go to the status bar.
+// Tools that with nothing given only answer what the model holds. They are questions, not changes: until 2026-12-31 a menu that
+// asked one while the engineer made an edit had that edit refused with "The last change is still being made", and each made the
+// forms' lists be read again.
+const onlyAsks = new Set(["definition_data", "extra_definitions", "structure_definitions", "property_definitions", "sap_object_data", "sap_foundation_properties", "design_menu"]);
 async function hmRun(tool, args, quiet) {
+  if (onlyAsks.has(tool) && !Object.keys(args || {}).length) {
+    try { const j = await hmPost({tool, args: {}}); if ("rev" in j) hm.state = j; return j; }
+    catch (e) { return {ok: false, error: "The Modeler could not be reached: " + e.message}; }
+  }
   const steps = (tool === "undo" || tool === "redo") && args && args.steps > 1 ? args.steps : true;
   if (etnLocked(tool, args)) return {ok: false, error: "The model is locked (Analyze > Unlock Model)."};
   if (hm.busy) return {ok: false, error: "The last change is still being made."};
