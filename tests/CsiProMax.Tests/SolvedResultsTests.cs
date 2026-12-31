@@ -354,6 +354,20 @@ static partial class SolvedResultsTests
                         for (var i = 0; i < own.Count; i++) Check(Math.Abs(v[first[i]] - own[i]) <= 1e-6 * big, $"{call} of mode 1, row {i + 1}: {field} {v[first[i]]} for {own[i]}");
                     }
                 }
+                // a call that stays with the program has every mode in the end, not its first one only (an ETABS 21.2 example, 2026-12-31)
+                if (name == "s5")
+                {
+                    results = Path.Combine(folder, "read");
+                    fake.FirstMode = true;
+                    w = new NumericResults.Writer(results, "S", cases, _ => { }) { YModel = Path.Combine(folder, "s5.sdb") };
+                    w.Fast(link, calls.Where(c => c != "FrameForce")); w.Prove(link, true); w.Prove(link, false); w.Probe(link, calls); w.Finish(link, []);
+                    int Rows() => NumericResults.Load(results, "FrameForce", Array.IndexOf(cases, modal)).Rows;
+                    var before = Rows();
+                    var told = w.ProveModes(link);
+                    var every = fake.Rows("FrameForce", [modal]).Rows.Count;
+                    Check(before < every && Rows() == every && told.Any(l => l == $"FrameForce for {modal} is read from {link.Program.Name}, every mode.") && !fake.AllModes, $"{before} rows, then {Rows()} of {every}: " + string.Join("; ", told));
+                    (fake.FirstMode, results) = (false, Path.Combine(folder, "results"));
+                }
                 // a large model's are set against the program for a few elements, asked one at a time (large timed run, 2026-12-24)
                 var from = SolvedResults.SampleFrom;
                 try
@@ -1191,6 +1205,11 @@ namespace ETABSv1
         public int SetCaseSelectedForOutput(string name, bool selected) { _selected.Add(name); return 0; }
         public int SetComboSelectedForOutput(string name, bool selected) { _selected.Add(name); return 0; }
         public int SetOptionMultiStepStatic(int value) => 0;
+        /// <summary>Gives the first mode only until every one is asked for, as the programs do.</summary>
+        public bool FirstMode;
+        public bool AllModes { get; private set; }
+        public int GetOptionModeShape(ref int first, ref int last, ref bool all) { (first, last, all) = (1, 1, AllModes); return 0; }
+        public int SetOptionModeShape(int first, int last, bool all) { AllModes = all; return 0; }
 
         /// <summary>The rows of some load cases (changed as asked), with their fields' names.</summary>
         public (string[] Fields, List<string[]> Rows) Rows(string call, IReadOnlyList<string> cases, string element = "All")
@@ -1215,6 +1234,7 @@ namespace ETABSv1
                 Of.Asked.Add((method.Name, [.. Of._selected], (string)args![0]!));
                 if (Of.Silent is { } silent && Of._selected.Contains(silent)) throw new System.Runtime.InteropServices.COMException("it did not come back from the call");
                 var (fields, rows) = Of.Rows(method.Name, Of._selected, (string)args[0]!);
+                if (Of.FirstMode && !Of.AllModes) rows = rows.Where(r => r[Array.IndexOf(fields, "StepType")] != "Mode" || Number(r[Array.IndexOf(fields, "StepNum")]) == 1).ToList();
                 var ps = method.GetParameters();
                 args[2] = rows.Count;
                 for (var i = 3; i < ps.Length; i++)

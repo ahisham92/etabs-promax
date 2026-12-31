@@ -919,12 +919,26 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         return said;
     }
 
+    private const string NoReinforcement = "Reinforcement is not found";
+
+    /// <summary>
+    /// Whether every row of a concrete shell design says that the joint was not designed because its section has no rebar. That
+    /// comes from the section, not from the load: a large SAP2000 model said it in all 216,504 rows of the 8 combinations read,
+    /// each without any reinforcement, and took 3 minutes for 9 of its 225 (2026-12-31).
+    /// </summary>
+    internal static bool NothingDesigned(TableData page)
+    {
+        var at = page.Fields.ToList().FindIndex(f => Tools.ResultTools.Norm(f) == "errmsg");
+        return at >= 0 && page.Rows.Count > 0 && page.Rows.All(r => at < r.Length && r[at].StartsWith(NoReinforcement, StringComparison.OrdinalIgnoreCase));
+    }
+
     private TableData ReadParts(string key, List<(string Name, bool IsCase)> parts, TableData? first = null, int atOnce = 1)
     {
         var all = new TablePieces();
         if (first is not null) all.Add(first);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var read = first is null ? 0 : 1;
+        var empty = first is { Rows.Count: > 0 } && NothingDesigned(first) ? 1 : 0;
         while (read < parts.Count)
         {
             var isCase = parts[read].IsCase;
@@ -947,6 +961,12 @@ public sealed class ComEtabs : ICsiLink, IDisposable
             }
             all.Add(page);
             read += some.Count;
+            if (page.Rows.Count > 0 && NothingDesigned(page) && ++empty > 1 && read < parts.Count)
+            {
+                _cuts.Enqueue($"'{key}': {Program.Name} designed no shell joint, because it found no reinforcement (\"{NoReinforcement}\"), so there is no design result in it for any load case or combination. " +
+                              $"It was asked for {read} of {parts.Count}, which all say so. Give the shells' sections their rebar in the model, then run again.");
+                break;
+            }
         }
         LastRead = $"{Program.Name}'s '{key}' in {read} of {parts.Count} pieces (load cases and combinations), {all.Rows:N0} rows";
         return all.Whole();
