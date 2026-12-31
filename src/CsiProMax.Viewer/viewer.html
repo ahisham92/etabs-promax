@@ -3248,6 +3248,7 @@ function drawScene(p, M, R, dpr, mode) {
   // The background grid first: everything stands on it. Options > Background Grid, or Horizon in Set Display Options.
   // The mesh on the ground is in the program's 3-D view only; SAP2000 has none.
   if (p.aux && opt.horizon && p.mode === "3d" && program !== "sap2000") { gl.depthMask(false); thick(p.aux.ground, 1, 1, T.ground, 1, 0); gl.depthMask(true); }
+  if (opt.arch) archDraw(p, M);
   const savedK = curDefK;
   // The shape before loading, faint behind the deformed one.
   if (curDefK && res.ghost) { curDefK = 0; thick(bufs.lines, 1, 1, T.ghost, 1, 0); curDefK = savedK; }
@@ -3323,7 +3324,7 @@ function drawPane(p, n, vr, dpr, T, now) {
     if (p.auxSig !== auxSig) { p.auxInfo = auxLines(p); p.auxSig = auxSig; }
     if (!p.vis || p.visSig !== visSig(p)) { p.vis = new Uint8Array(objCount() + 1); for (const o of frames.concat(areas)) p.vis[o.id] = shown(o, p) ? 1 : 0; p.visSig = visSig(p); }
     if (colourDirty) buildColours();
-    g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); drawWire2D(p, g, M, T);
+    g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); if (opt.arch) archDraw2D(p, g, M); drawWire2D(p, g, M, T);
     if (res.mode === "forces" || res.mode === "loads" && loadMap) { const d = diagram(p, M); p.diag = d ? {labels: d.labels, raw: d} : null; if (d) drawDiag2D(g, M, d); } else p.diag = null;
   }
   for (const [k, c] of legend) legendSeen.set(k, c);
@@ -3395,6 +3396,7 @@ function overlay(p, g, M, T, w, h) {
     const ys = p.auxInfo.lev.map(s => to(s.at)[1]), gap = ys.length > 1 ? Math.min(...ys.slice(1).map((y, i) => Math.abs(y - ys[i]))) : 99, every = gap < 13 ? Math.ceil(13 / Math.max(gap, 1)) : 1;
     if (opt.levels) p.auxInfo.lev.forEach((s, i) => { if (i % every && i !== p.auxInfo.lev.length - 1) return; const q = to(s.at); if (gap < 28) { g.fillText(s.name, q[0] - 6, q[1]); return; } g.fillText(s.name, q[0] - 6, q[1] - 7); g.fillStyle = T.dark ? "#8f9aa1" : "#6b7880"; g.fillText(num(s.z) + (unit ? " " + unit : ""), q[0] - 6, q[1] + 7); g.fillStyle = T.text; });
   }
+  if (opt.arch && p.mode === "plan") archTexts(p, g, M, w, h);
   if (opt.grid && opt.dims && p.auxInfo && p.mode === "plan") drawDims(g, to, T, p.auxInfo.bub);
   if (p.mode === "plan" && !opt.extrude) drawPlanColumns(p, g, to, T);
   if (opt.joints) drawJoints(p, g, to, T);
@@ -8543,6 +8545,7 @@ async function hmRun(tool, args, quiet) {
   try { j = await hmPost(tool === "undo" || tool === "redo" ? {[tool]: true} : {tool, args: args || {}}); }
   catch (e) { j = {ok: false, error: "The Modeler could not be reached: " + e.message}; }
   finally { hm.busy = false; document.body.classList.remove("hmbusy"); }
+  if (j.ok && (tool === "new_model" || tool === "open_model_file")) archForget();
   if ("rev" in j) hm.state = j;
   // What was changed along with it (a load case taken out of its combinations): said after the form's own "Done".
   if (j.ok && j.result && Array.isArray(j.result.also_changed)) { const also = j.result.also_changed.join(" "); setTimeout(() => hmSay("Done. Also changed: " + also), 0); }
@@ -8589,7 +8592,9 @@ const hmU = () => { const u = (hm.defs && hm.defs.units) || {}; return {f: hmFor
 // ---- menus ----
 function modelerMenus(m) {
   etnStash.items = {}; // each build hands Engine Commands its items afresh, for the model's program only
-  etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"]]);
+  etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"],
+    // ETABS has both in its own menus (File > Import, Options); SAP2000 and SAFE have no such item pictured (Ahmed 2026-12-31: for all three).
+    ...(program === "etabs" ? [] : [["Architectural Plan Background (.dxf/.dwg)...", "m:arch:import"], ["Architectural Plan Options...", "m:arch:options", "", !archHere().length]])]);
   const s = hm.state || {}, any = sel.size > 0, fr = [...sel].some(id => (objOf(id) || {}).type === "f"), ar = [...sel].some(id => (objOf(id) || {}).type === "a");
   m.File = [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], 0, ["Save", "m:save", "Ctrl+S"], ["Save As...", "m:saveAs"], 0,
     ["Model for " + progLabel(program) + " (change)...", "m:program"], 0,
@@ -13754,7 +13759,7 @@ function etoOptionsMenu(engine) {
   return [["Display Units...", "u:form", "Ctrl+U"],
     ["Database", [["Set Current Format File Source...", "m:eto:formatSource"], ["Edit Format File...", "m:eto:formatEdit"], 0, ["Write Table and Field Keys To XML File...", "m:eto:keysXml"], ["Set Table and Field Names...", "m:eto:names"], 0, ["Hide GUIDs for Table Displays...", "eto:guids"], 0, ["Documentation to Word...", "m:eto:word"]]], 0,
     ["Tolerances...", "m:eto:tolerances"], 0, ["Arrange Windows...", "eto:arrange"], 0,
-    ["Graphics Preferences...", "m:eto:graphics"], ["Architectural Plan Options...", "m:eto:archPlan", "", true],
+    ["Graphics Preferences...", "m:eto:graphics"], ["Architectural Plan Options...", "m:arch:options", "", !archHere().length],
     ["Graphics Colors", [["Display...", "m:eto:colorsDisplay"], ["Output...", "m:eto:colorsOutput"]]],
     ["Graphics Mode", [["Standard Graphics", "eto:std"], ["DirectX", "eto:dx", "", true], 0, ["Video Card(s) Information...", "m:eto:video"]]], 0,
     ["Allow Multiple Towers", "eto:towers"], 0, ["Show Start Page at Startup", ...t("StartPage")], 0,
@@ -15809,6 +15814,8 @@ async function modelAct(a) {
   // Not awaited: the menu returns while the file chooser waits for its answer.
   if (a === "umesh") { etiOpen("Import DXF File", [["DXF Files (*.DXF)", "*.DXF"]]).then(f => { if (f) etUserMesh(f.path); }); return; }
   if (a.startsWith("etg:")) { await hmDefs(); return etgAct(a.slice(4)); }
+  if (a === "arch:import") { archPick(); return; }
+  if (a === "arch:options") return archOptions();
   if (a.startsWith("cleanup:")) return ({compare: cuCompare, unused: cuUnused, rename: cuRename})[a.slice(8)]();
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
@@ -42308,26 +42315,227 @@ async function etfImport(kind) {
 // ---- File > Import > .DXF/.DWG File of Architectural Plan ----
 // The form ETABS 23.2 Ultimate opens after the file chooser, as pictured on Ahmed's PC (File/Architectural Plan
 // Import*.jpg, 2026-12-14/15): every box, list and default as the pictures show them (CAD Drawing Units in, ft, mm, cm,
-// m with mm picked). The Engine does not import architectural plans yet, so OK says so by name and changes nothing.
+// m with mm picked). OK draws the plan under the model's views (archPlans, below); CAD Entities Import is live once the
+// story has a plan, as the picture greys it without one.
 // (.DXF File of Floor Plan and of 3D Model open etDxfModel's forms.)
 const etiDxfUnits = ["in", "ft", "mm", "cm", "m"];
 // The story of the plan view open now (the Architectural Plan form opens its story list at it, Story2 as pictured).
 const etiPlanStory = () => (panes[active] && panes[active].mode === "plan" && panes[active].story) || (panes.find(p => p.mode === "plan") || {}).story || topStory();
 function etiArchPlan(path) {
   etiStyle();
-  const names = stories.map(x => x.name).reverse(), lg = t => `<legend style="color:#1f3fbf">${t}</legend>`, U = esc(hmU().l);
-  const row = (l, id, v, u) => `<span>${l}</span><input id="${id}" value="${v}" style="width:120px"><span>${u}</span>`;
+  const names = stories.map(x => x.name).reverse(), lg = t => `<legend style="color:#1f3fbf">${t}</legend>`, U = esc(hmU().l), byZ = !names.length || program === "sap2000", k = perM();
+  const row = (l, id, v, u) => `<span>${l}</span><input id="${id}" value="${v}" style="width:120px"><span>${u}</span>`, len = m => +(m * k).toPrecision(6);
   const d = dialog("Architectural Plan Import", `<div class="eti" style="display:grid;grid-template-columns:1fr 168px;gap:8px">
-      <fieldset disabled>${lg("CAD Entities Import")}<label><input type="radio" name="apE" checked> Overwrite existing CAD entities</label><label><input type="radio" name="apE"> Add to existing CAD entities</label></fieldset>
-      <fieldset>${lg("CAD Drawing Units")}<select id="apU" style="width:100%;margin-bottom:6px">${opts(etiDxfUnits, "mm")}</select><select id="apS" style="width:100%">${opts(names, etiPlanStory())}</select></fieldset>
+      <fieldset id="apF0">${lg("CAD Entities Import")}<label><input type="radio" name="apE" value="over" checked> Overwrite existing CAD entities</label><label><input type="radio" name="apE" value="add"> Add to existing CAD entities</label></fieldset>
+      <fieldset>${lg("CAD Drawing Units")}<select id="apU" style="width:100%;margin-bottom:6px">${opts(etiDxfUnits, "mm")}</select>${byZ ? `<label style="white-space:nowrap">Z <input id="apZ" value="0" style="width:90px"> ${U}</label>` : `<select id="apS" style="width:100%">${opts(names, etiPlanStory())}</select>`}</fieldset>
       <fieldset style="grid-column:1/3">${lg("Drawing Origin and Scale")}<div style="display:grid;grid-template-columns:1fr 120px 40px;gap:6px 6px;align-items:center;padding-left:18px">${row("Global&nbsp; X Ordinate", "apX", 0, U)}${row("Global&nbsp; Y Ordinate", "apY", 0, U)}${row("Rotation", "apR", 0, "deg")}${row("Scale Factor", "apF", 1, "")}</div></fieldset>
-      <fieldset style="grid-column:1/3">${lg("Center Line Creation for Beams/Walls")}<label style="padding-left:18px"><input type="checkbox" id="apC" checked> Add Center Lines</label><div style="display:grid;grid-template-columns:1fr 120px 40px;gap:6px 6px;align-items:center;padding-left:18px">${row("Max. Distance Between Parallel Lines", "apMx", 1, U)}${row("Min. Distance Between Parallel Lines", "apMn", 0.01, U)}</div></fieldset></div>`,
+      <fieldset style="grid-column:1/3">${lg("Center Line Creation for Beams/Walls")}<label style="padding-left:18px"><input type="checkbox" id="apC" checked> Add Center Lines</label><div style="display:grid;grid-template-columns:1fr 120px 40px;gap:6px 6px;align-items:center;padding-left:18px">${row("Max. Distance Between Parallel Lines", "apMx", len(1), U)}${row("Min. Distance Between Parallel Lines", "apMn", len(0.01), U)}</div></fieldset></div>`,
     [["OK", x => {
-      for (const id of ["apX", "apY", "apR", "apF", "apMx", "apMn"]) if (!isFinite(parseFloat(q(x, "#" + id).value))) { formError(x, "Each box is a number."); return false; }
-      etiNot(".DXF/.DWG File of Architectural Plan", "architectural plans from .DXF/.DWG files (" + path.split(/[\\/]/).pop() + ")");
+      const n = id => parseFloat(q(x, "#" + id).value);
+      for (const id of ["apX", "apY", "apR", "apF", ...(byZ ? ["apZ"] : []), ...(q(x, "#apC").checked ? ["apMx", "apMn"] : [])]) if (!isFinite(n(id))) { formError(x, "Each box is a number."); return false; }
+      if (!(n("apF") > 0)) { formError(x, "The scale factor is above 0."); return false; }
+      const c = q(x, "#apC").checked; if (c && !(n("apMn") >= 0 && n("apMx") > n("apMn"))) { formError(x, "The maximum distance is above the minimum, and the minimum 0 or more."); return false; }
+      const at = byZ ? {z: n("apZ") / k} : {story: q(x, "#apS").value}, plan = {path, units: q(x, "#apU").value, ...at, x: n("apX") / k, y: n("apY") / k, rot: n("apR"), scale: n("apF"), center: c ? [n("apMn") / k, n("apMx") / k] : null, off: null, color: "", text: true, on: true, all: false, d3: true};
+      const over = q(x, "[name=apE]:checked").value === "over";
+      formError(x, "Reading the drawing...");
+      archRead(path).then(g => {
+        plan.off = g.layers.filter(l => l.off).map(l => l.name);
+        const same = o => byZ ? o.z === plan.z : o.story === plan.story;
+        archSet([...archHere().filter(o => !(over && same(o))), plan]);
+        snapOpt.arch = true; try { localStorage.setItem(snapKey(), JSON.stringify(snapOpt)); } catch (e) {}
+        x.close(); menus();
+        // Shown at once where it was put: the active plan view goes to that story.
+        const p = panes[active]; if (p && p.mode === "plan" && plan.story && p.story !== plan.story) { p.story = plan.story; p.sig = ""; p.vis = null; syncTools(); }
+        draw();
+        hmSay(`${g.file} is behind ${byZ ? "the views at Z = " + (+n("apZ")) + " " + hmU().l : plan.story}: ${g.layers.length} layer(s), ${g.paths.length} line(s)${g.left_out ? ` (${g.left_out} more were left out, the drawing is too large)` : ""}. Drawing snaps to it (Snap Options, Arch. Layer).`);
+      }).catch(e => formError(x, e.message));
+      return false;
     }], ["Cancel"]], {width: 540});
+  const live = () => { const at = byZ ? null : q(d, "#apS").value, has = archHere().some(o => byZ || o.story === at); q(d, "#apF0").disabled = !has; };
+  if (!byZ) q(d, "#apS").onchange = live; live();
   q(d, "#apC").onchange = () => { q(d, "#apMx").disabled = q(d, "#apMn").disabled = !q(d, "#apC").checked; };
   return d;
+}
+async function archPick() { const f = await etiOpen("Import DXF/DWG File", [["DXF Files (*.DXF)", "*.DXF"], ["DWG Files (*.DWG)", "*.DWG"]]); if (f) etiArchPlan(f.path); }
+// ---- Architectural plans behind the model (Ahmed 2026-12-31: from a DXF or DWG, in ETABS, SAP2000 and SAFE models) ----
+// The drawing is read by read_plan_drawing, drawn on its story (or at its Z in SAP2000) under the members, and snapped to with
+// Snap Options' Arch. Layer. It is a picture to model on: what is kept is the file's path, where it stands and its layers, on
+// this computer, by the model file. Nothing of it goes into the model's file: no save of ETABS's own with a plan in it has
+// been read yet (asked of the PC thread, pc-captures/towers-plan-beams), and SAP2000 and SAFE have no such item.
+const arch = {key: null, list: [], files: new Map(), bufs: new Map()};
+const archModel = () => String((hm.state && hm.state.file) || "").toLowerCase();
+const archAll = () => { try { return JSON.parse(localStorage.getItem("cpm-arch-plans") || "{}"); } catch (e) { return {}; } };
+function archHere() {
+  const key = archModel();
+  if (arch.key !== key) {
+    // A model saved for the first time, or under a new name, takes its plans along; another model has its own.
+    const kept = archAll()[key], carried = arch.key === null ? null : arch.list;
+    arch.key = key; arch.list = kept || carried || []; arch.bufs.clear();
+    if (!kept && carried && carried.length) archKeep();
+  }
+  return arch.list;
+}
+// Another model is opened: the plans of the one before stay with that one's file.
+function archForget() { arch.key = null; arch.list = []; archDrop(); }
+function archKeep() {
+  if (!arch.key) return; // a model with no file yet: kept in the window until it is saved
+  const all = archAll(); delete all[arch.key]; if (arch.list.length) all[arch.key] = arch.list;
+  const keys = Object.keys(all); while (keys.length > 60) delete all[keys.shift()];
+  try { localStorage.setItem("cpm-arch-plans", JSON.stringify(all)); } catch (e) {}
+}
+function archSet(list) { archHere(); arch.list = list; archDrop(); archKeep(); draw(); }
+function archDrop() { if (gl) for (const b of arch.bufs.values()) if (b.buf) { gl.deleteBuffer(b.buf.b); gl.deleteVertexArray(b.buf.vao); } arch.bufs.clear(); }
+// The drawing's lines, read once. A file that is gone is said once, not at every draw.
+async function archRead(path) {
+  const had = arch.files.get(path); if (had && had.g) return had.g;
+  const j = await hmPost({tool: "read_plan_drawing", args: {path}}).catch(e => ({ok: false, error: String(e && e.message || e)}));
+  if (!j || !j.ok) { arch.files.set(path, {error: (j && j.error) || "no answer"}); throw new Error((j && j.error) || "The drawing could not be read."); }
+  arch.files.set(path, {g: j.result}); return j.result;
+}
+const archZ = o => o.story !== undefined ? elevationOf(o.story) : o.z * perM();
+const archCenter = "Center Lines";
+// A plan's segments in the model's length: xy (4 numbers each) and the layer of each; worked out again when it is moved or its
+// layers change.
+function archGeo(o) {
+  const k = perM(), sig = JSON.stringify([o, k]), at = arch.bufs.get(o); if (at && at.sig === sig) return at;
+  const f = arch.files.get(o.path);
+  if (!f) { arch.files.set(o.path, {wait: true}); archRead(o.path).then(() => draw(), e => hmSay(`The architectural plan ${o.path.split(/[\\/]/).pop()} is not shown: ${e.message}`, true)); return null; }
+  if (!f.g) return null;
+  if (at && at.buf && gl) { gl.deleteBuffer(at.buf.b); gl.deleteVertexArray(at.buf.vao); }
+  const g = f.g, off = new Set(o.off || []), s = o.scale * k / (uLen[o.units] || 1) * (uLen.m || 1), c = Math.cos(o.rot * Math.PI / 180) * s, n = Math.sin(o.rot * Math.PI / 180) * s, ox = o.x * k, oy = o.y * k;
+  const X = (x, y) => ox + c * x - n * y, Y = (x, y) => oy + n * x + c * y;
+  let count = 0; for (const p of g.paths) if (!off.has(g.layers[p[0]].name)) count += (p.length - 3) / 2;
+  const mids = o.center && !off.has(archCenter) ? archMiddles(g, o.center[0] / s * k, o.center[1] / s * k, off) : [];
+  const xy = new Float64Array((count + mids.length) * 4), lay = new Int32Array(count + mids.length); let i = 0;
+  for (const p of g.paths) { if (off.has(g.layers[p[0]].name)) continue; for (let m = 1; m + 3 < p.length; m += 2) { lay[i] = p[0]; const w = i++ * 4; xy[w] = X(p[m], p[m + 1]); xy[w + 1] = Y(p[m], p[m + 1]); xy[w + 2] = X(p[m + 2], p[m + 3]); xy[w + 3] = Y(p[m + 2], p[m + 3]); } }
+  for (const m of mids) { lay[i] = -1; const w = i++ * 4; xy[w] = X(m[0], m[1]); xy[w + 1] = Y(m[0], m[1]); xy[w + 2] = X(m[2], m[3]); xy[w + 3] = Y(m[2], m[3]); }
+  const geo = {sig, xy, lay, X, Y, s, turn: o.rot * Math.PI / 180, buf: null, bufSig: "", off};
+  arch.bufs.set(o, geo); return geo;
+}
+// Add Center Lines: between two parallel lines that lie the given distance apart, a line halfway over the length they share, for
+// walls and beams drawn as two lines. A pair with a third line between them (a wall's finishes) gives none across it.
+function archMiddles(g, min, max, off) {
+  const segs = [];
+  for (const p of g.paths) { if (off.has(g.layers[p[0]].name)) continue; if (p.length !== 5 && p.length > 25) continue; // long runs are curves drawn out
+    for (let m = 1; m + 3 < p.length; m += 2) { const dx = p[m + 2] - p[m], dy = p[m + 3] - p[m + 1], l = Math.hypot(dx, dy); if (l > max * 0.5 && l > min) { let t = Math.atan2(dy, dx); if (t < -1e-9) t += Math.PI; if (t > Math.PI - 1e-6) t -= Math.PI; segs.push({t, a: [p[m], p[m + 1]], b: [p[m + 2], p[m + 3]]}); } } }
+  if (segs.length > 60000) return [];
+  segs.sort((a, b) => a.t - b.t);
+  const out = [];
+  for (let i = 0; i < segs.length;) {
+    // One direction at a time (to a twentieth of a degree), each line by its distance from the origin.
+    let j = i; while (j < segs.length && segs[j].t - segs[i].t < 0.0009) j++;
+    const ux = Math.cos(segs[i].t), uy = Math.sin(segs[i].t), row = segs.slice(i, j).map(s => { const a = s.a[0] * ux + s.a[1] * uy, b = s.b[0] * ux + s.b[1] * uy; return {d: (-s.a[0] * uy + s.a[1] * ux - s.b[0] * uy + s.b[1] * ux) / 2, lo: Math.min(a, b), hi: Math.max(a, b)}; }).sort((a, b) => a.d - b.d);
+    for (let m = 0; m < row.length; m++) {
+      const gaps = [];
+      for (let n = m + 1; n < row.length && row[n].d - row[m].d <= max; n++) {
+        const w = row[n].d - row[m].d; if (w < Math.max(min, 1e-9)) continue;
+        const lo = Math.max(row[m].lo, row[n].lo), hi = Math.min(row[m].hi, row[n].hi); if (hi - lo <= w) continue;
+        if (gaps.some(([a, b]) => lo < b - 1e-9 && hi > a + 1e-9)) continue; // a nearer line faces it there already
+        gaps.push([lo, hi]); const d = (row[m].d + row[n].d) / 2;
+        out.push([lo * ux - d * uy, lo * uy + d * ux, hi * ux - d * uy, hi * uy + d * ux]);
+        if (out.length > 40000) return out;
+      }
+    }
+    i = j;
+  }
+  return out;
+}
+const archRgb = (o, T) => o.color ? [1, 3, 5].map(i => parseInt(o.color.slice(i, i + 2), 16) / 255) : T.dark ? [0.55, 0.6, 0.64] : [0.5, 0.53, 0.56];
+// The plans a window shows: in plan the ones on its story (or every story, where the plan is for all), in 3-D each at its own height.
+function archIn(p) {
+  if (p.mode !== "plan" && p.mode !== "3d") return [];
+  const z = p.mode === "plan" ? elevationOf(p.story) : null; if (p.mode === "plan" && z === null) return [];
+  return archHere().filter(o => o.on !== false && (p.mode === "3d" ? o.d3 !== false : o.all || (archZ(o) !== null && Math.abs(archZ(o) - z) <= tol() * 10))).map(o => ({o, z: p.mode === "plan" ? z : archZ(o)})).filter(x => x.z !== null);
+}
+function archDraw(p, M) {
+  const T = theme();
+  for (const {o, z} of archIn(p)) {
+    const geo = archGeo(o); if (!geo || !geo.lay.length) continue;
+    // One buffer at height 0: the height comes in by the matrix, so a plan shown on every story has one.
+    const sig = [T.dark, o.color].join();
+    if (geo.bufSig !== sig || !geo.buf) {
+      const n = geo.lay.length, v = new Float32Array(n * 14), c = archRgb(o, T), mid = T.dark ? [0.95, 0.55, 0.2] : [0.85, 0.35, 0.05]; geo.o = n ? [geo.xy[0], geo.xy[1]] : [0, 0];
+      for (let i = 0; i < n; i++) for (let e = 0; e < 2; e++) { const w = i * 14 + e * 7, col = geo.lay[i] < 0 ? mid : c; v[w] = geo.xy[i * 4 + e * 2] - geo.o[0]; v[w + 1] = geo.xy[i * 4 + e * 2 + 1] - geo.o[1]; v[w + 2] = 0; v[w + 3] = col[0]; v[w + 4] = col[1]; v[w + 5] = col[2]; v[w + 6] = 1; }
+      if (geo.buf) { gl.deleteBuffer(geo.buf.b); gl.deleteVertexArray(geo.buf.vao); }
+      geo.buf = makeBuf(prog.flat, v, FLAT_L); geo.bufSig = sig;
+    }
+    const pr = prog.flat, m = Array.from(M.vp), [tx, ty] = geo.o; for (let r = 0; r < 4; r++) m[12 + r] += m[r] * tx + m[4 + r] * ty + m[8 + r] * z;
+    gl.useProgram(pr.p); gl.uniformMatrix4fv(pr.u.uVP, false, new Float32Array(m)); gl.uniform1f(pr.u.uBias, 0); gl.depthMask(false);
+    gl.bindVertexArray(geo.buf.vao); gl.drawArrays(gl.LINES, 0, geo.buf.count); gl.depthMask(true);
+  }
+}
+function archDraw2D(p, g, M) {
+  const T = theme();
+  for (const {o, z} of archIn(p)) { const geo = archGeo(o); if (!geo) continue;
+    g.strokeStyle = o.color || (T.dark ? "#8c99a3" : "#80878f"); g.lineWidth = 1; g.setLineDash([]); g.beginPath();
+    for (let i = 0; i < geo.lay.length; i++) { const a = M.to([geo.xy[i * 4], geo.xy[i * 4 + 1], z]), b = M.to([geo.xy[i * 4 + 2], geo.xy[i * 4 + 3], z]); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); }
+    g.stroke(); }
+}
+// The plan's text, once it is large enough to read.
+function archTexts(p, g, M, w, h) {
+  const T = theme();
+  for (const {o, z} of archIn(p)) {
+    if (o.text === false) continue; const geo = archGeo(o), f = arch.files.get(o.path); if (!geo || !f || !f.g) continue;
+    const a0 = M.to([0, 0, z]), a1 = M.to([1, 0, z]), px = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]); let shown = 0;
+    g.fillStyle = o.color || (T.dark ? "#8c99a3" : "#80878f"); g.textAlign = "left"; g.textBaseline = "alphabetic";
+    for (const t of f.g.texts) { if (geo.off.has(f.g.layers[t[0]].name)) continue; const s = t[3] * geo.s * px; if (s < 5 || s > 400) continue; const c = M.to([geo.X(t[1], t[2]), geo.Y(t[1], t[2]), z]); if (c[0] < -200 || c[1] < -50 || c[0] > w + 50 || c[1] > h + 50) continue;
+      g.save(); g.translate(c[0], c[1]); g.rotate(-(t[4] + geo.turn)); g.font = s.toFixed(1) + "px Segoe UI, sans-serif"; g.fillText(t[5], 0, 0); g.restore(); if (++shown > 1500) break; }
+  }
+}
+// The plan lines under the pointer, for the snaps: within r (the model's length) of q, the nearest 40.
+function archNear(p, q0, r) {
+  const out = [];
+  if (p.mode !== "plan") return out;
+  for (const {o} of archIn(p)) { const geo = archGeo(o), f = arch.files.get(o.path); if (!geo) continue; const v = geo.xy, [x, y] = q0;
+    for (let i = 0; i < geo.lay.length; i++) { const w = i * 4, ax = v[w], ay = v[w + 1], bx = v[w + 2], by = v[w + 3];
+      if ((ax < x - r && bx < x - r) || (ax > x + r && bx > x + r) || (ay < y - r && by < y - r) || (ay > y + r && by > y + r)) continue;
+      const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l)) : 0, d = Math.hypot(ax + dx * t - x, ay + dy * t - y);
+      if (d <= r) out.push({a: [ax, ay], b: [bx, by], name: geo.lay[i] < 0 ? "center line" : "layer " + f.g.layers[geo.lay[i]].name, d}); } }
+  return out.sort((a, b) => a.d - b.d).slice(0, 40);
+}
+// Architectural Plan Options: which plans show, where they stand, their layers and colour. ETABS's own form of that name is not
+// pictured yet (it is greyed there without a plan), so this one is the Engine's; the menu's words and place are ETABS's.
+function archOptions() {
+  const list = archHere().map(o => ({...o, off: [...(o.off || [])]})); if (!list.length) return hmSay("There is no architectural plan behind this model.", true);
+  const names = stories.map(x => x.name).reverse(), U = esc(hmU().l), k = perM(), len = m => +((m || 0) * k).toPrecision(8);
+  let at = 0;
+  const name = o => o.path.split(/[\\/]/).pop() + " (" + (o.story !== undefined ? o.story : "Z = " + len(o.z) + " " + hmU().l) + ")";
+  const d = dialog("Architectural Plan Options", `<div style="display:grid;grid-template-columns:250px 1fr;gap:10px"><div>
+      <fieldset style="margin-top:0"><legend>Plans</legend><select id="aoP" size="4" style="width:100%"></select><div style="margin-top:6px;display:flex;gap:6px"><button type="button" id="aoAdd">Add...</button><button type="button" id="aoDel">Remove</button></div></fieldset>
+      <fieldset><legend>Show</legend><label style="display:block"><input type="checkbox" id="aoOn"> This plan</label><label style="display:block"><input type="checkbox" id="aoAll"> In the plan views of all stories</label><label style="display:block"><input type="checkbox" id="aoD3"> In 3-D views</label><label style="display:block"><input type="checkbox" id="aoT"> Text</label>
+        <label style="display:block;margin-top:4px"><input type="checkbox" id="aoCo"> Color <input type="color" id="aoC" style="width:50px;height:20px;padding:0"></label></fieldset>
+      <fieldset><legend>Drawing Origin and Scale</legend><div style="display:grid;grid-template-columns:1fr 90px 26px;gap:5px;align-items:center"><span id="aoSl">Story</span><span id="aoSb" style="grid-column:2/4"></span><span>Units</span><select id="aoU" style="grid-column:2/4">${opts(etiDxfUnits)}</select>
+        ${[["X", "x", U], ["Y", "y", U], ["Rotation", "rot", "deg"], ["Scale Factor", "scale", ""]].map(([t, f, u]) => `<span>${t}</span><input data-n="${f}"><span>${u}</span>`).join("")}</div></fieldset></div>
+      <fieldset style="margin-top:0"><legend>Layers</legend><div id="aoL" style="height:360px;overflow:auto;border:1px solid var(--line,#bbb);padding:4px"></div><div style="display:flex;gap:6px;margin-top:6px"><button type="button" id="aoA">Show All</button><button type="button" id="aoN">Hide All</button></div></fieldset></div>`,
+    [["OK", () => { if (!take()) return false; archSet(list); menus(); }], ["Apply", () => { if (take()) { archSet(list.map(o => ({...o, off: [...o.off]}))); menus(); } return false; }], ["Cancel"]], {width: 660});
+  const take = () => {
+    const o = list[at]; if (!o) return true;
+    const v = Object.fromEntries([...d.querySelectorAll("[data-n]")].map(i => [i.dataset.n, parseFloat(i.value)]));
+    if (Object.values(v).some(x => !isFinite(x)) || !(v.scale > 0)) { formError(d, "Each box is a number, and the scale factor above 0."); return false; }
+    formError(d, "");
+    // A box not typed in keeps its own number, not the one it was rounded to for the form.
+    for (const f of ["x", "y"]) if (v[f] !== len(o[f])) o[f] = v[f] / k;
+    o.rot = v.rot; o.scale = v.scale; o.units = q(d, "#aoU").value;
+    if (o.story !== undefined) o.story = q(d, "#aoS").value; else { const z = parseFloat(q(d, "#aoS").value); if (!isFinite(z)) { formError(d, "Z is a number."); return false; } if (z !== len(o.z)) o.z = z / k; }
+    o.on = q(d, "#aoOn").checked; o.all = q(d, "#aoAll").checked; o.d3 = q(d, "#aoD3").checked; o.text = q(d, "#aoT").checked; o.color = q(d, "#aoCo").checked ? q(d, "#aoC").value : "";
+    return true;
+  };
+  const layers = () => { const o = list[at], f = o && arch.files.get(o.path), g = f && f.g;
+    q(d, "#aoL").innerHTML = !o ? "" : !g ? `<span class="note">${esc(f && f.error ? f.error : "Reading the drawing...")}</span>` : [...g.layers.map(l => [l.name, l.count]), ...(o.center ? [[archCenter, ""]] : [])].map(([n, c]) => `<label style="display:flex;gap:4px"><input type="checkbox" data-l="${esc(n)}" ${o.off.includes(n) ? "" : "checked"}><span style="flex:1">${esc(n)}</span><span class="kv">${c}</span></label>`).join("");
+    d.querySelectorAll("[data-l]").forEach(b => b.onchange = () => { o.off = o.off.filter(n => n !== b.dataset.l); if (!b.checked) o.off.push(b.dataset.l); }); };
+  const paint = () => {
+    q(d, "#aoP").innerHTML = list.map((o, i) => `<option value="${i}" ${i === at ? "selected" : ""}>${esc(name(o))}</option>`).join("");
+    const o = list[at]; d.querySelectorAll("fieldset:nth-of-type(n+2) input,fieldset:nth-of-type(n+2) select").forEach(x => x.disabled = !o); if (!o) { layers(); return; }
+    q(d, "#aoSl").textContent = o.story !== undefined ? "Story" : "Z"; q(d, "#aoSb").innerHTML = o.story !== undefined ? `<select id="aoS" style="width:100%">${opts(names, o.story)}</select>` : `<input id="aoS" value="${len(o.z)}" style="width:80px"> ${U}`;
+    q(d, "#aoU").value = o.units; for (const i of d.querySelectorAll("[data-n]")) i.value = i.dataset.n === "x" || i.dataset.n === "y" ? len(o[i.dataset.n]) : o[i.dataset.n];
+    q(d, "#aoOn").checked = o.on !== false; q(d, "#aoAll").checked = !!o.all; q(d, "#aoD3").checked = o.d3 !== false; q(d, "#aoT").checked = o.text !== false; q(d, "#aoCo").checked = !!o.color; q(d, "#aoC").value = o.color || "#808890";
+    layers(); const f = arch.files.get(o.path); if (!f || !f.g) archRead(o.path).then(layers, layers);
+  };
+  q(d, "#aoP").onchange = () => { const to = +q(d, "#aoP").value; if (take()) at = to; paint(); };
+  q(d, "#aoAdd").onclick = () => { d.close(); archPick(); };
+  q(d, "#aoDel").onclick = () => { list.splice(at, 1); at = Math.max(0, Math.min(at, list.length - 1)); paint(); };
+  for (const [id, on] of [["aoA", true], ["aoN", false]]) q(d, "#" + id).onclick = () => { const o = list[at]; if (!o) return; o.off = on ? [] : [...d.querySelectorAll("[data-l]")].map(b => b.dataset.l); layers(); };
+  paint(); return d;
 }
 // ETABS .e2k Text File: ETABS asks to save a changed model (picture 47), then its Open ETABS Text File chooser with
 // Input files (*.e2k;*.$et) and All Files (*.*) (48, 49). The file becomes the model, as File > Open makes it.
@@ -44999,7 +45207,13 @@ function snapAt(p, x, y) {
   const segs = snapOpt.ends || snapOpt.inter || snapOpt.perp || snapOpt.lines || snapOpt.edges || snapOpt.ext ? snapSegs(p, z) : [];
   const segPx = sg => segDist(x, y, M.to([sg.a[0], sg.a[1], z]), M.to([sg.b[0], sg.b[1], z]));
   const kinds = sg => sg.edge ? snapOpt.edges : snapOpt.lines;
-  // Line ends and midpoints.
+  // The architectural plan's own ends, midpoints and crossings, before the frames' (Snap Options' Arch. Layer).
+  const arch = snapOpt.arch && opt.arch ? archNear(p, raw, Math.max(tolPx, lineTol) / Math.max(1e-9, px([raw[0] + 1, raw[1]]))) : [];
+  if (arch.length) {
+    const ends = arch.flatMap(sg => [{q: sg.a, what: "end on " + sg.name}, {q: sg.b, what: "end on " + sg.name}, {q: [(sg.a[0] + sg.b[0]) / 2, (sg.a[1] + sg.b[1]) / 2], what: "midpoint on " + sg.name}]);
+    for (let i = 0; i < arch.length; i++) for (let j = i + 1; j < arch.length; j++) { const c = segCross(arch[i], arch[j]); if (c) ends.push({q: c, what: "intersection on " + arch[i].name}); }
+    hit = nearest(ends, tolPx); if (hit) return exact(hit);
+  }
   // Line ends and midpoints: of frames and shell edges, and of the grid lines' spans between crossings (ETABS's mid-span).
   if (snapOpt.ends) {
     const xs = grids.X.map(g => g.at).sort((a, b) => a - b), ys = grids.Y.map(g => g.at).sort((a, b) => a - b), mids = [];
@@ -45027,6 +45241,7 @@ function snapAt(p, x, y) {
     for (const g of (grids.G || []).filter(g => g.vis)) { const sg = {a: [g.a[0], g.a[1], z], b: [g.b[0], g.b[1], z]}, dd = segPx(sg); if (dd < bd) { const f = segFoot(sg, raw); if (f.t >= 0 && f.t <= 1) { bd = dd; onLine = {q: f.q, what: "Grid Line " + g.label + st}; } } }
     if (onLine) return round(onLine);
   }
+  if (arch.length) { const best = arch.map(sg => ({f: segFoot(sg, raw), sg})).filter(c => c.f.t >= 0 && c.f.t <= 1).map(c => ({q: c.f.q, what: "on " + c.sg.name})), on = nearest(best, lineTol); if (on) return exact(on); }
   // Extensions of frames and shell edges beyond their ends.
   if (snapOpt.ext) for (const sg of segs) { const f = segFoot(sg, raw); if ((f.t < 0 || f.t > 1) && px(f.q) <= lineTol) return round({q: f.q, what: "extension of " + sg.name + st}); }
   // The fine grid.
@@ -45048,7 +45263,7 @@ function snapAt(p, x, y) {
 // The form as ETABS 23.2 has it (picture Draw/Snap Options): Snap to in four columns with Select All, Deselect All and
 // Arch. Layer; Snap Increments (inches, mm, degrees, each a list); Settings in the length the picture shows (in);
 // Drawing Scale's list and button greyed until it is ticked; OK, Close, Apply. User Mesh Joints, Parallels, Intelligent
-// Snaps, Arch. Layer and Drawing Scale are kept with the others; the Engine's pointer does not snap by them yet.
+// Snaps and Drawing Scale are kept with the others; the Engine's pointer does not snap by them yet.
 function snapOptionsForm() {
   const o = snapOpt, DL = etDU("secLen"), lenOf = m => +DL.show(+m * perM()).toPrecision(6);
   const cb = (k, l) => `<label><input type="checkbox" data-s="${k}" ${o[k] ? "checked" : ""}> ${l}</label>`;

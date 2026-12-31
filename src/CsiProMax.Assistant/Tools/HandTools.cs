@@ -66,6 +66,7 @@ public static class HandTools
             """{"type":"object","properties":{}}""",
             Ask.Never, (_, e) => Definitions(Offline(e).Model)),
         .. CleanUpTools.All, // compare two models, unused definitions, renaming many at once (Engine Commands)
+        .. ArchPlan.All, // an architectural plan (.dxf/.dwg) for the background of the views
     ];
 
     private static string Text(JsonElement a, string key) => a.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
