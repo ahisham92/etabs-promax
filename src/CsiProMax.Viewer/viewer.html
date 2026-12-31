@@ -40624,9 +40624,9 @@ const sapSet = (k, v) => { etoLocal[k] = v; etoSave(); };
 async function sapOptAct(a) {
   const file = (title, legend, picks, key, word, w) => { const at = etoLocal[key] || {how: picks.def}; let f = at.name || "";
     const d = dialog(title, `<fieldset><legend>${legend}</legend>${picks.list.map(([v, t]) => sapEdOpt("soF", v, t, at.how === v)).join("")}<div style="display:flex;gap:6px;margin-left:20px"><input id="soP" readonly value="${esc(f)}" style="flex:1"><button type="button" id="soB">Browse..</button></div></fieldset>`,
-      [["OK", d => { const how = q(d, "[name=soF]:checked").value; if (how === "user" && !f) { formError(d, "Browse for the file first."); return false; } sapSet(key, {how, name: how === "user" ? f : ""}); hmSay(`${word}: ${how === "user" ? f : how === "def" ? "default file" : "program default"}.`); }], ["Cancel"]], {width: w});
+      [["OK", d => { const how = q(d, "[name=soF]:checked").value; if (how === "user" && !f) { formError(d, "Browse for the file first."); return false; } sapSet(key, {how, name: how === "user" ? f : ""}); if (key === "sapFmt" && sapWriterNow) sapWriterNow.formats = undefined; hmSay(`${word}: ${how === "user" ? f : how === "def" ? "default file" : "program default"}.`); }], ["Cancel"]], {width: w});
     const sync = () => { const u = q(d, "[name=soF]:checked").value === "user"; q(d, "#soP").disabled = q(d, "#soB").disabled = !u; }; d.querySelectorAll("[name=soF]").forEach(x => x.onchange = sync); sync();
-    q(d, "#soB").onclick = () => { const i = document.createElement("input"); i.type = "file"; i.onchange = () => { if (i.files[0]) q(d, "#soP").value = f = i.files[0].name; }; i.click(); }; return d; };
+    q(d, "#soB").onclick = async () => { if (key === "sapFmt") { const p = await etiOpen("Database Table Formats File", sapFmtTypes, {name: "SapDefaultFormatFile"}); if (p) { try { await sapFmtRead(p.path); q(d, "#soP").value = f = p.path; formError(d, ""); } catch (e) { formError(d, e.message); } } return; } const i = document.createElement("input"); i.type = "file"; i.onchange = () => { if (i.files[0]) q(d, "#soP").value = f = i.files[0].name; }; i.click(); }; return d; };
   switch (a) {
     case "fmt": return file("Set Database Table Formats File", "Format File", {def: "program", list: [["program", "Program Default"], ["def", "Default File (Reads SapDefaultFormatFile.fmt in the program user settings folder, if fmt file exists, otherwise prompts for different option)"], ["user", "User Specified File"]]}, "sapFmt", "Table formats", 880);
     case "names": return file("Set Table Name Source", "Source", {def: "def", list: [["program", "Program Default"], ["def", "Default File (Reads CSiDefaultTableNameFile.xml in folder where the program executable resides, if xml file exists, otherwise uses Program Default)"], ["user", "User Specified&nbsp; XML file"]]}, "sapNames", "Table names", 880);
@@ -40660,7 +40660,7 @@ async function sapOptAct(a) {
   }
   if (/^up[XYZ]$/.test(a)) { const p = panes[active]; if (!p) return; if (p.mode !== "3d") setMode(p, "3d"); p.cam = {...p.cam, upAx: a[2]}; p.sig = ""; p.vis = null; p.cam = fitCam(p, p.cam); syncTools(); draw(); return hmSay(`3D View Up Direction: ${a[2]}.`); }
   // Options > Database (p2-*.png, 2026-12-22). Edit Format File opens Windows' Open box, "Database Table Formats File" (*.fmt).
-  if (a === "editfmt") { const i = document.createElement("input"); i.type = "file"; i.accept = ".fmt"; i.onchange = () => i.files[0] && hmSay(`${i.files[0].name}: SAP2000's editor of a table formats file is not pictured yet, so the Engine does not change it.`, true); i.click(); return hmSay("Database Table Formats File: pick a .fmt file."); }
+  if (a === "editfmt") { hmSay("Database Table Formats File: pick a .fmt file."); sapFmtEdit(); return; }
   if (a === "keysxml") return sapKeysXml();
   if (a === "word") {
     const base = ((hm.state && hm.state.file) || "Untitled").replace(/\.[^.\\/]*$/, "");
@@ -41131,26 +41131,53 @@ let sapWriterNow = null;
 const sapWriterNamed = {
   read() { try { return JSON.parse(localStorage.getItem("cpm.sap.reports.2") || "{}") || {}; } catch (e) { return {}; } },
   write(all) { try { localStorage.setItem("cpm.sap.reports.2", JSON.stringify(all)); return true; } catch (e) { return false; } }};
-// What a table shows: the fields left on, the rows its filter keeps, in the order of its sort.
+// The rows a table format's filter keeps, from its words as SAP2000's .fmt has them: CaseType <> 'LinModal' And CaseType <>
+// 'Combination'. Gives a test of a row, or throws what is wrong with the words. A field the table does not have is empty.
+function sapFmtWhere(words, fields) {
+  const k = words.match(/\[[^\]]+\]|'(?:[^']|'')*'|<>|<=|>=|[=<>()]|[^\s=<>()']+/g) || []; let i = 0;
+  const is = w => (k[i] || "").toLowerCase() === w, num = v => v.trim() !== "" && isFinite(+v) ? +v : null;
+  const or = () => { let a = and(); while (is("or")) { i++; const l = a, r = and(); a = x => l(x) || r(x); } return a; };
+  const and = () => { let a = one(); while (is("and")) { i++; const l = a, r = one(); a = x => l(x) && r(x); } return a; };
+  const one = () => {
+    if (is("not")) { i++; const a = one(); return x => !a(x); }
+    if (is("(")) { i++; const a = or(); if (!is(")")) throw new Error("a bracket is not closed"); i++; return a; }
+    const name = (k[i++] || "").replace(/^\[|\]$/g, ""), op = (k[i++] || "").toLowerCase(), raw = k[i++];
+    if (!name || raw === undefined || !["=", "<>", "<", ">", "<=", ">=", "like"].includes(op)) throw new Error("it is not a list of Field = 'value' with And or Or between");
+    const c = fields.findIndex(f => f.toLowerCase() === name.toLowerCase()), v = /^'/.test(raw) ? raw.slice(1, -1).replace(/''/g, "'") : raw, n = num(v);
+    const like = op === "like" && new RegExp("^" + v.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/[%*]/g, ".*").replace(/[_?]/g, ".") + "$", "i");
+    return r => { const x = c < 0 || r[c] == null ? "" : String(r[c]); if (like) return like.test(x); const a = num(x), d = a !== null && n !== null ? a - n : x.localeCompare(v, "en", {sensitivity: "base"}); return op === "=" ? d === 0 : op === "<>" ? d !== 0 : op === "<" ? d < 0 : op === ">" ? d > 0 : op === "<=" ? d <= 0 : d >= 0; };
+  };
+  if (!k.length) return () => true; const all = or(); if (i < k.length) throw new Error(`"${k[i]}" stands where And or Or is expected`); return all;
+}
+// The page's own one-line filter in those words, for SAP2000's file.
+const sapFmtWords = f => { const q_ = v => `'${String(v).replace(/'/g, "''")}'`; return [f.where, f.filter && (f.filter.op === "contains" ? `${f.filter.field} Like ${q_("%" + f.filter.value + "%")}` : `${f.filter.field} ${f.filter.op} ${/[<>]/.test(f.filter.op) ? f.filter.value : q_(f.filter.value)}`)].filter(Boolean).map((w, _, l) => l.length > 1 ? `(${w})` : w).join(" And "); };
+// What a table shows: the fields left on, the rows its filter keeps, in the order of its sort; the rest of a .fmt's format
+// (headings, widths, decimals, alignment, where a wide table splits) goes along by the column.
 function sapWriterRows(t, f) {
   f = f || {}; const at = n => t.fields.indexOf(n); let rows = t.rows;
+  if (f.where) { let keep_; try { keep_ = sapFmtWhere(f.where, t.fields); } catch (e) { throw new Error(`The filter of ${t.name} could not be read: ${e.message}.`); } rows = rows.filter(keep_); }
   if (f.filter && at(f.filter.field) >= 0) {
     const c = at(f.filter.field), v = f.filter.value, n = parseFloat(v), op = f.filter.op;
     rows = rows.filter(r => { const x = r[c] == null ? "" : String(r[c]), a = parseFloat(x); return op === "=" ? x.toLowerCase() === v.toLowerCase() || (isFinite(a) && isFinite(n) && a === n) : op === "contains" ? x.toLowerCase().includes(v.toLowerCase()) : op === ">" ? a > n : a < n; });
   }
   if (f.sort && at(f.sort.field) >= 0) { const c = at(f.sort.field), up = f.sort.down ? -1 : 1; rows = rows.slice().sort((x, y) => up * String(x[c] ?? "").localeCompare(String(y[c] ?? ""), "en", {numeric: true})); }
   const keep = t.fields.map((n, i) => i).filter(i => !(f.hide || []).includes(t.fields[i]));
-  return {name: t.name, fields: keep.map(i => t.fields[i]), units: keep.map(i => t.units[i] || ""), rows: rows.map(r => keep.map(i => r[i]))};
+  const of = (o, i) => (o || {})[t.fields[i]], has = (l, i) => (l || []).includes(t.fields[i]);
+  return {name: t.name, fields: keep.map(i => t.fields[i]), units: keep.map(i => t.units[i] || ""), rows: rows.map(r => keep.map(i => r[i])),
+    heads: keep.map(i => of(f.heads, i) || t.fields[i]), cols: keep.map(i => ({w: of(f.widths, i), align: of(f.align, i), dec: of(f.decimals, i), dig: of(f.digits, i), key: has(f.keys, i), end: has(f.parts, i)}))};
 }
-const sapWriterSaid = f => f && f.filter ? `Filter: ${f.filter.field} ${f.filter.op} ${f.filter.value}` : "";
+const sapWriterSaid = f => f && (f.filter || f.where) ? `Filter: ${f.where && !f.filter ? f.where : f.where ? sapFmtWords(f) : `${f.filter.field} ${f.filter.op} ${f.filter.value}`}` : "";
 // A value with a unit is a real number, to the right and with its point ("3.", "1.5"); the rest stands in the middle (SF1d.rtf).
-const sapWriterCell = (v, unit) => { const t = v == null ? "" : String(v); if (!unit || !isNum(t)) return t; const n = +t, a = Math.abs(n); return a && (a < 1e-3 || a >= 1e8) ? n.toExponential(3).replace(/e([+-])(\d)$/, "E$10$2").replace("e", "E") : (s => s.includes(".") ? s.replace(/0+$/, "") : s + ".")(n.toFixed(5)); };
+// A column with a format has its own decimals, and an exponent where they leave fewer digits than the format asks for (5 and 3 without one).
+const sapWriterCell = (v, unit, c) => { const t = v == null ? "" : String(v), own = c && c.dec != null; if (!(unit || own) || !isNum(t)) return t; const n = +t, a = Math.abs(n), dec = own ? c.dec : 5, dig = own ? c.dig : 3; if (own && !dig && a < 1e8) return n.toFixed(dec); return a && (a < 10 ** (dig - 1 - dec) || a >= 1e8) ? n.toExponential(3).replace(/e([+-])(\d)$/, "E$10$2").replace("e", "E") : (s => s.includes(".") ? s.replace(/0+$/, "") : s + ".")(n.toFixed(dec)); };
+// Where a column stands, by its format: 0 left, 1 right, 2 centre; otherwise a value with a unit to the right, the rest in the middle.
+const sapWriterSide = (t, i) => ["left", "right", "center"][((t.cols || [])[i] || {}).align] || (t.units[i] ? "right" : "center");
 // The columns of a table on the page, in twips: 0.8 in each, wider for the ones SF1d.rtf shows wider and where a value needs
 // it. Those that do not fit go to a further part, which starts with the first column again.
 function sapWriterParts(t, wide) {
-  const at = {Frame: 1728, CoordSys: 1728, SectionType: 1728, AutoSelect: 1728, AnalSect: 1728, DesignSect: 1728, GUID: 2016}, w = t.fields.map((f, i) => at[f] || (t.units[i] ? 1152 : Math.max(1152, Math.min(2880, 200 + 95 * t.rows.reduce((m, r) => Math.max(m, String(r[i] ?? "").length), 0)))));
-  const parts = [[0]]; let sum = w[0];
-  for (let i = 1; i < t.fields.length; i++) { const now = parts[parts.length - 1]; if (sum + w[i] > wide && now.length > 1) { parts.push([0, i]); sum = w[0] + w[i]; } else { now.push(i); sum += w[i]; } }
+  const at = {Frame: 1728, CoordSys: 1728, SectionType: 1728, AutoSelect: 1728, AnalSect: 1728, DesignSect: 1728, GUID: 2016}, C = t.cols || [], w = t.fields.map((f, i) => (C[i] || {}).w || at[f] || (t.units[i] ? 1152 : Math.max(1152, Math.min(2880, 200 + 95 * t.rows.reduce((m, r) => Math.max(m, String(r[i] ?? "").length), 0)))));
+  const parts = [[0]]; let sum = w[0], fresh = 1;
+  for (let i = 1; i < t.fields.length; i++) { const now = parts[parts.length - 1]; if ((sum + w[i] > wide || (C[i - 1] || {}).end) && now.length > fresh) { const keys = now.filter(j => j === 0 || ((C[j] || {}).key && w[j] < wide / 4)); fresh = keys.length; parts.push([...keys, i]); sum = keys.reduce((a, j) => a + w[j], w[i]); } else { now.push(i); sum += w[i]; } }
   return parts.map(list => { let x = 0; return list.map(i => ({i, x: x += w[i]})); });
 }
 // The report's text. parts: the items, a table with its rows read; S: the setup; cover: the cover page's rows; file: the model's file.
@@ -41172,7 +41199,7 @@ function sapWriterDoc(parts, type, S, cover, title, file) {
       + parts.map((p, i) => p.k === "section" ? `${pg(p.before)}${br(p.above)}<h${p.level} id="i${i}" style="text-align:${p.align}">${esc(heads[i])}</h${p.level}>${br(p.below)}${pg(p.after)}` : p.k === "text" ? (p.head ? `<h4>${esc(p.head)}</h4>` : "") + (p.text ? `<p>${esc(p.text)}</p>` : "")
         : p.k === "break" ? pg(true) : p.k === "blank" ? br(p.n)
         : p.k === "picture" ? (c => `${pg(p.before)}${br(p.blankA)}<div style="text-align:${p.align}">${p.above ? c : ""}<img src="${p.data}" alt="${esc(p.name)}" width="${Math.round(size(p, wide)[0] / 15)}">${p.above ? "" : c}</div>${br(p.blankB)}${pg(p.after)}`)(heads[i] ? `<p class="cap" style="text-align:${p.capAlign}">${esc(heads[i])}</p>` : "")
-        : pieces(p, i).map(({cols, title, id}) => { const n = c => p.t.units[c.i] ? ` class="n"` : ""; return `<h5 id="i${id}">${esc(title)}</h5>${S.filter && sapWriterSaid(p.f) ? `<p>${esc(sapWriterSaid(p.f))}</p>` : ""}<table><tr>${cols.map(c => `<th${n(c)}>${esc(p.t.fields[c.i])}</th>`).join("")}</tr>${p.t.units.some(Boolean) ? `<tr>${cols.map(c => `<th${n(c)}>${esc(p.t.units[c.i])}</th>`).join("")}</tr>` : ""}${p.t.rows.map(r => `<tr>${cols.map(c => `<td${n(c)}>${esc(sapWriterCell(r[c.i], p.t.units[c.i]))}</td>`).join("")}</tr>`).join("")}</table>`; }).join("\n")).join("\n");
+        : pieces(p, i).map(({cols, title, id}) => { const n = c => { const a = sapWriterSide(p.t, c.i); return a === "center" ? "" : a === "right" ? ` class="n"` : ` style="text-align:left"`; }; return `<h5 id="i${id}">${esc(title)}</h5>${S.filter && sapWriterSaid(p.f) ? `<p>${esc(sapWriterSaid(p.f))}</p>` : ""}<table><tr>${cols.map(c => `<th${n(c)}>${esc((p.t.heads || p.t.fields)[c.i])}</th>`).join("")}</tr>${p.t.units.some(Boolean) ? `<tr>${cols.map(c => `<th${n(c)}>${esc(p.t.units[c.i])}</th>`).join("")}</tr>` : ""}${p.t.rows.map(r => `<tr>${cols.map(c => `<td${n(c)}>${esc(sapWriterCell(r[c.i], p.t.units[c.i], (p.t.cols || [])[c.i]))}</td>`).join("")}</tr>`).join("")}</table>`; }).join("\n")).join("\n");
   }
   if (type === "rtf") {
     // Written as SAP2000 26.3 writes it (SF1d.rtf, 2026-12-23): its nine styles, its page header and footer, and its tables.
@@ -41190,13 +41217,13 @@ function sapWriterDoc(parts, type, S, cover, title, file) {
     const line = (k, t, a) => `${st[k]}${a && a !== "left" ? al[a] : ""}\n${t}\n\\par\n${a && a !== "left" ? "\\ql\n" : ""}`;
     const pic = p => { const b = atob(p.data.split(",")[1]), [w, h] = size(p, wide); let x = ""; for (let i = 0; i < b.length; i++) x += b.charCodeAt(i).toString(16).padStart(2, "0"); return `{\\pict{\\*\\picprop{\\sp{\\sn wzDescription}{\\sv Image}}{\\sp{\\sn posv}{\\sv 1}}\n}\\pngblip\\picw${p.w}\\pich${p.h}\\picwgoal${w}\\pichgoal${h}\n${x}}`; };
     const table = (p, i) => {
-      const t = p.t, list = sapWriterParts(t, wide), q_ = c => t.units[c] ? "\\qr" : "\\qc", said = S.filter && sapWriterSaid(p.f);
+      const t = p.t, list = sapWriterParts(t, wide), q_ = c => ({left: "\\ql", right: "\\qr", center: "\\qc"})[sapWriterSide(t, c)], said = S.filter && sapWriterSaid(p.f);
       return list.map((cols, n) => {
         const name = R(heads[i]) + (list.length > 1 ? `, Part ${n + 1} of ${list.length}` : ""), edge = b => cols.map(c => `${b}\\cellx${c.x}\n`).join(""), head = "\\keepn\\trowd\\trkeep\\trgaph100\\trleft0\\trhdr\\sb20\\sa20\n";
         return `${st.title}\n${start(tableMark(i, n, list.length))}\\keepn\n${name}\n\\keepn\\par\n${end(tableMark(i, n, list.length))}${said ? `${st.text}\n${R(said)}\n\\par\n` : ""}${st.text}\n${st.field}\n\\intbl\\keep${head}\\clbrdrb\\brdrs\\brdrw9\\cellx${cols[cols.length - 1].x}\n${name}\\qc\\cell\n\\row\n`
-          + `${st.field}\n${head}${edge("\\clcbpat16\\clbrdrt\\brdrs\\brdrw9")}${cols.map(c => `${R(t.fields[c.i])}${q_(c.i)}\\cell\n`).join("")}\\row\n`
+          + `${st.field}\n${head}${edge("\\clcbpat16\\clbrdrt\\brdrs\\brdrw9")}${cols.map(c => `${R((t.heads || t.fields)[c.i])}${q_(c.i)}\\cell\n`).join("")}\\row\n`
           + `${st.data}\n${head}${edge("\\clcbpat16\\clbrdrb\\brdrs\\brdrw9")}${cols.map(c => `${R(t.units[c.i])}${q_(c.i)}\\cell\n`).join("")}\\keepn0\\row\n${st.data}\n`
-          + t.rows.map((r, k) => `\\trowd\\trkeep\\trgaph100\\trleft0\\sb20\\sa${k === t.rows.length - 1 ? 60 : 20}\n${edge("")}${cols.map(c => `${R(sapWriterCell(r[c.i], t.units[c.i]))}${q_(c.i)}\\cell\n`).join("")}\\row\n`).join("")
+          + t.rows.map((r, k) => `\\trowd\\trkeep\\trgaph100\\trleft0\\sb20\\sa${k === t.rows.length - 1 ? 60 : 20}\n${edge("")}${cols.map(c => `${R(sapWriterCell(r[c.i], t.units[c.i], (t.cols || [])[c.i]))}${q_(c.i)}\\cell\n`).join("")}\\row\n`).join("")
           + `\\intbl0\\keep0\\trkeep0\\ql\\sa0\\sb0\n${st.text}\n`;
       }).join("\\par\n\\par\n");
     };
@@ -41232,11 +41259,51 @@ function sapWriterDoc(parts, type, S, cover, title, file) {
     if (p.k === "break") return "\f"; if (p.k === "blank") return "\n".repeat(p.n); if (p.k === "picture") return `[Picture: ${p.name}${heads[i] ? ", " + heads[i] : ""}]\n`;
     return pieces(p, i).map(({cols, title}) => {
       const row = r => cols.map((c, n) => { const w = Math.round((c.x - (n ? cols[n - 1].x : 0)) / 96), v = String(r[c.i] ?? ""); return v.length < w ? v.padStart(w) : " " + v; }).join("");
-      return title + "\n" + (S.filter && sapWriterSaid(p.f) ? sapWriterSaid(p.f) + "\n" : "") + "\n" + [p.t.fields, p.t.units, ...p.t.rows.map(r => r.map((v, c) => sapWriterCell(v, p.t.units[c])))].map(row).join("\n") + "\n\n"; }).join("\n");
+      return title + "\n" + (S.filter && sapWriterSaid(p.f) ? sapWriterSaid(p.f) + "\n" : "") + "\n" + [p.t.heads || p.t.fields, p.t.units, ...p.t.rows.map(r => r.map((v, c) => sapWriterCell(v, p.t.units[c], (p.t.cols || [])[c])))].map(row).join("\n") + "\n\n"; }).join("\n");
   }).join("\n");
 }
+// A table's format: which fields, their headings, widths and decimals, where the table splits, the filter and the sort. The same form
+// for a table of the report and for one of a .fmt file (Edit Format File). dec: the file knows the decimals.
+function sapFormatForm(name, fields, f0, then) {
+  const fl = f0.filter || {}, so = f0.sort || {}, names = ["None", ...fields], at = (k, n) => (f0[k] || {})[n], inch = w => w ? String(+(w / 1440).toFixed(3)) : "", num = (k, n, v, w, off) => `<input data-${k}="${esc(n)}" value="${esc(v ?? "")}" style="width:${w}px"${off ? " disabled" : ""}>`;
+  return dialog("Modify/Show Database Table Format", `<b>${esc(name)}</b><fieldset><legend>Fields Shown</legend><div style="height:230px;overflow:auto"><table class="t"><tr><th>Field</th><th>Heading</th><th>Width (in)</th><th>Decimals</th><th>Alignment</th><th>Split After</th></tr>${fields.map(n => `<tr><td style="text-align:left"><label><input type="checkbox" data-fd="${esc(n)}"${(f0.hide || []).includes(n) ? "" : " checked"}> ${esc(n)}</label></td><td>${num("fh", n, at("heads", n) || n, 110)}</td><td>${num("fw", n, inch(at("widths", n)), 50)}</td><td>${num("fp", n, at("decimals", n), 36)}</td><td><select data-fa="${esc(n)}">${opts(["Default", "Left", "Right", "Center"], ["Left", "Right", "Center"][at("align", n)] || "Default")}</select></td><td><input type="checkbox" data-fe="${esc(n)}"${(f0.parts || []).includes(n) ? " checked" : ""}></td></tr>`).join("")}</table></div></fieldset>
+        <fieldset><legend>Filter</legend><select id="rfF">${opts(names, fl.field || "None")}</select> <select id="rfO">${opts(["=", "contains", ">", "<"], fl.op || "=")}</select> <input id="rfV" value="${esc(fl.value || "")}" style="width:130px"><div style="display:flex;gap:6px;align-items:center;margin-top:6px"><span>Filter String</span><input id="rfW" value="${esc(f0.where || "")}" style="flex:1" placeholder="CaseType &lt;&gt; 'LinModal' And CaseType &lt;&gt; 'Combination'"></div></fieldset><fieldset><legend>Sort</legend><select id="rfS">${opts(names, so.field || "None")}</select> <label><input type="checkbox" id="rfD"${so.down ? " checked" : ""}> Descending</label></fieldset>`,
+    [["OK", f => { const each = k => [...f.querySelectorAll(`[data-${k}]`)], hide = each("fd").filter(x => !x.checked).map(x => x.dataset.fd), a = q(f, "#rfF").value, s = q(f, "#rfS").value, where = q(f, "#rfW").value.trim(); if (hide.length === fields.length) return formError(f, "Leave a field on at least."), false;
+      if (a !== "None" && /[<>]/.test(q(f, "#rfO").value) && !isFinite(parseFloat(q(f, "#rfV").value))) return formError(f, "Give a number for > and <."), false;
+      try { sapFmtWhere(where, fields); } catch (e) { return formError(f, `The filter string could not be read: ${e.message}.`), false; }
+      const heads = {}, widths = {}, decimals = {}, align = {}, digits = {...(f0.digits || {})};
+      each("fh").forEach(x => { const v = x.value.trim(); if (v && v !== x.dataset.fh) heads[x.dataset.fh] = v; });
+      for (const x of each("fw")) { const n = x.dataset.fw, v = x.value.trim(); if (!v) continue; if (!(+v >= 0.1 && +v <= 20)) return formError(f, `Give the width of ${n} in inches, from 0.1 to 20.`), false; widths[n] = v === inch(at("widths", n)) ? at("widths", n) : Math.round(+v * 1440); }
+      for (const x of each("fp")) { const n = x.dataset.fp, v = x.value.trim(); if (!v) continue; if (!/^\d+$/.test(v) || +v > 15) return formError(f, `Give the decimals of ${n} as a whole number, 0 to 15.`), false; decimals[n] = +v; if (digits[n] == null) digits[n] = 3; }
+      each("fa").forEach(x => { const i = ["Left", "Right", "Center"].indexOf(x.value), was = at("align", x.dataset.fa); if (i >= 0) align[x.dataset.fa] = i; else if (was != null && was > 2) align[x.dataset.fa] = was; else if (was != null) align[x.dataset.fa] = 3; });
+      const parts = each("fe").filter(x => x.checked).map(x => x.dataset.fe), some = o => Object.keys(o).length > 0;
+      then({...(f0.fields ? {fields: f0.fields} : {}), ...(f0.keys ? {keys: f0.keys} : {}), ...(f0.sorted ? {sorted: true} : {}), ...(hide.length ? {hide} : {}), ...(some(heads) ? {heads} : {}), ...(some(widths) ? {widths} : {}), ...(some(decimals) ? {decimals, digits} : {}), ...(some(align) ? {align} : {}), ...(parts.length || f0.parts ? {parts} : {}), ...(where ? {where} : {}),
+        ...(a !== "None" ? {filter: {field: a, op: q(f, "#rfO").value, value: q(f, "#rfV").value}} : {}), ...(s !== "None" ? {sort: {field: s, down: q(f, "#rfD").checked}} : {})}); }], ["Cancel"]], {width: 640});
+}
+// SAP2000's table formats file: read whole, or saved with the tables given on top of the file they came from.
+const sapFmtTypes = [["Database Table Formats File (*.fmt)", "*.fmt"]];
+async function sapFmtRead(path) { const j = await hmRun("read_table_formats", path ? {path} : {}, true); if (!j.ok) throw new Error(j.error); return j.result; }
+async function sapFmtSave(base, tables, name, say) {
+  const path = await etfSaveAs("Database Table Formats File", [["Database Table Formats File (*.fmt)", "fmt"]], name); if (!path) return null;
+  const j = await hmRun("save_table_formats", {path, ...(base ? {base} : {}), tables: tables.map(t => ({...t, format: {...t.format, where: sapFmtWords(t.format)}}))}, true);
+  if (!j.ok) { say(j.error); return null; } const left = j.result.not_kept || [];
+  if (left.length) say(`Saved, but SAP2000's file does not have: ${left.join("; ")}.`); else { say(""); hmSay("Saved " + j.result.saved); } return j.result;
+}
+// Options > Database > Edit Format File: the file's tables, each with its format; Save As writes another .fmt or the same one.
+async function sapFmtEdit() {
+  const p = await etiOpen("Database Table Formats File", sapFmtTypes, {name: "SapDefaultFormatFile"}); if (!p) return;
+  let F_; try { F_ = await sapFmtRead(p.path); } catch (e) { return hmSay(e.message, true); } const names = Object.keys(F_.tables), done = {};
+  const d = dialog("Edit Database Table Formats File", `<div style="word-break:break-all">${esc(F_.path)}</div><fieldset><legend>Tables (${names.length})</legend><input id="feF" placeholder="Find" style="width:100%;box-sizing:border-box"><select id="feL" size="16" style="width:100%;margin-top:4px"></select></fieldset><div style="display:flex;gap:8px"><button type="button" id="feM">Modify/Show Format...</button><button type="button" id="feS" disabled>Save As...</button></div>`, [["Done"]], {width: 520});
+  const list = () => { const w = q(d, "#feF").value.trim().toLowerCase(), was = q(d, "#feL").value; q(d, "#feL").innerHTML = names.filter(n => n.toLowerCase().includes(w)).map(n => `<option value="${esc(n)}"${n === was ? " selected" : ""}>${esc(n)}${done[n] ? " *" : ""}</option>`).join(""); q(d, "#feS").disabled = !Object.keys(done).length; }; list(); q(d, "#feF").oninput = list;
+  const change = () => { const n = q(d, "#feL").value; if (!n) return formError(d, "Select a table in the list first."); formError(d, ""); sapFormatForm(n, F_.tables[n].fields, F_.tables[n], f => { F_.tables[n] = done[n] = f; list(); }); };
+  q(d, "#feM").onclick = change; q(d, "#feL").ondblclick = change;
+  q(d, "#feS").onclick = async () => { const r = await sapFmtSave(F_.path, Object.entries(done).map(([name, format]) => ({name, format, fields: F_.tables[name].fields.map(n => ({name: n}))})), F_.name.replace(/\.fmt$/i, ""), t => formError(d, t)); if (r) { Object.keys(done).forEach(k => delete done[k]); F_.path = r.saved; list(); } };
+  return d;
+}
 function sapReportWriter() {
-  const W = sapWriterNow = sapWriterNow || {file: null, tables: [], items: [], setup: sapWriterSetup(), type: "rtf", open: {rtf: true, txt: true, html: true}, printer: false, formats: null};
+  const W = sapWriterNow = sapWriterNow || {file: null, tables: [], items: [], setup: sapWriterSetup(), type: "rtf", open: {rtf: true, txt: true, html: true}, printer: false, formats: undefined};
+  // Options > Database > Set Database Table Formats File says which formats a table starts with.
+  if (W.formats === undefined) { W.formats = null; const at = etoLocal.sapFmt || {how: "program"}; if (at.how !== "program") sapFmtRead(at.how === "user" ? at.name : "").then(x => { W.formats = {...x, def: at.how === "def"}; paint(picked()); }, e => formError(d, e.message)); }
   const F = (t, b, more) => `<fieldset style="margin:0;min-width:0;${more || ""}"><legend style="white-space:nowrap">${t}</legend>${b}</fieldset>`, B = (id, t, more) => `<button type="button" id="${id}"${more || ""}>${t}</button>`, col = b => `<div style="display:flex;flex-direction:column;gap:5px">${b}</div>`;
   const opens = {rtf: "Open report in Microsoft Word", txt: "Open report in default text editor", html: "Open report in Internet Explorer"};
   const d = dialog("Create Custom Report", `<div style="display:grid;grid-template-columns:1fr 285px;gap:8px">
@@ -41274,7 +41341,7 @@ function sapReportWriter() {
   q(d, "#rwXls").onclick = () => find("Select Microsoft Excel Workbook", [["Excel Workbook (*.xlsx)", "*.xlsx"]]);
   q(d, "#rwTxt").onclick = () => find("Select Text File", [["SAP2000 Text Files (*.s2k;*.$2k;*.txt)", "*.s2k;*.$2k;*.txt"]]);
   q(d, "#rwNew").onclick = async () => { const names = await source(null); if (names) etrChooseTables(null, {names, done: (s, pats) => { W.file = null; W.pats = pats; W.tables = names.filter(n => s.includes(n)); paint(); }}); };
-  q(d, "#rwAdd").onclick = () => { const names = [...q(d, "#rwL").selectedOptions].map(o => o.value); if (!names.length) return formError(d, "Select a table in the list first."); formError(d, ""); add(names.map(name => ({k: "table", file: W.file, name, f: W.formats ? {...(W.formats.tables[name] || {})} : {}}))); };
+  q(d, "#rwAdd").onclick = () => { const names = [...q(d, "#rwL").selectedOptions].map(o => o.value); if (!names.length) return formError(d, "Select a table in the list first."); formError(d, ""); add(names.map(name => ({k: "table", file: W.file, name, f: W.formats ? {...formatOf(W.formats, name)} : {}}))); };
   // The item forms, as pictured: each gives its item to then().
   const check = (id, on, t, off) => `<label style="display:block;margin-top:4px"><input type="checkbox" id="${id}"${on ? " checked" : ""}${off ? " disabled" : ""}> ${t}</label>`, rad = (n, list, on) => list.map(([v, t]) => `<label style="display:block"><input type="radio" name="${n}" value="${v}"${on === v ? " checked" : ""}> ${t}</label>`).join(""), sides = [["left", "Left"], ["right", "Right"], ["center", "Center"]], of = (f, n) => q(f, `[name=${n}]:checked`).value;
   const lines = (a, b, p, w) => `<div style="margin-top:4px"><input id="${a}" value="${p[0] || 0}" style="width:36px"> Before ${w}</div><div style="margin-top:4px"><input id="${b}" value="${p[1] || 0}" style="width:36px"> After ${w}</div>`, two = b => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">${b}</div>`;
@@ -41304,29 +41371,25 @@ function sapReportWriter() {
     return f;
   };
   const read = async (p, part) => { const j = await hmRun("model_tables", {rows: [p.name], ...(p.file ? {file: p.file} : {own: true, ...(W.pats ? {load_patterns: W.pats} : {})}), ...(part || {})}, true); if (!j.ok) throw new Error(j.error); const t = (j.result.tables || [])[0]; if (!t) throw new Error(`${p.file ? p.file.split(/[\\/]/).pop() : "The model"} has no table ${p.name}.`); return {name: t.name, fields: t.fields, units: t.units || [], rows: t.rows}; };
-  const format = async (p, then) => {
-    let t; try { t = await read(p); } catch (e) { return formError(d, e.message); }
-    const f0 = p.f || {}, fl = f0.filter || {}, so = f0.sort || {}, names = ["None", ...t.fields];
-    return dialog("Modify/Show Database Table Format", `<b>${esc(t.name)}</b><fieldset><legend>Fields Shown</legend><div style="height:170px;overflow:auto;columns:2">${t.fields.map(n => `<label style="display:block"><input type="checkbox" data-fd="${esc(n)}"${(f0.hide || []).includes(n) ? "" : " checked"}> ${esc(n)}</label>`).join("")}</div></fieldset>
-        <fieldset><legend>Filter</legend><select id="rfF">${opts(names, fl.field || "None")}</select> <select id="rfO">${opts(["=", "contains", ">", "<"], fl.op || "=")}</select> <input id="rfV" value="${esc(fl.value || "")}" style="width:130px"></fieldset><fieldset><legend>Sort</legend><select id="rfS">${opts(names, so.field || "None")}</select> <label><input type="checkbox" id="rfD"${so.down ? " checked" : ""}> Descending</label></fieldset>`,
-      [["OK", f => { const hide = [...f.querySelectorAll("[data-fd]")].filter(x => !x.checked).map(x => x.dataset.fd), a = q(f, "#rfF").value, s = q(f, "#rfS").value; if (hide.length === t.fields.length) return formError(f, "Leave a field on at least."), false;
-        if (a !== "None" && /[<>]/.test(q(f, "#rfO").value) && !isFinite(parseFloat(q(f, "#rfV").value))) return formError(f, "Give a number for > and <."), false;
-        then({...p, f: {...(hide.length ? {hide} : {}), ...(a !== "None" ? {filter: {field: a, op: q(f, "#rfO").value, value: q(f, "#rfV").value}} : {}), ...(s !== "None" ? {sort: {field: s, down: q(f, "#rfD").checked}} : {})}}); }], ["Cancel"]], {width: 500});
-  };
+  const format = async (p, then) => { let t; try { t = await read(p); } catch (e) { return formError(d, e.message); } sapFormatForm(t.name, t.fields, p.f || {}, f => then({...p, f})); };
   const modify = () => { const i = picked()[0], p = W.items[i]; if (!p) return; const then = v => { W.items[i] = v; paint([i]); }; return p.k === "table" ? format(p, then) : p.k === "section" ? section(p, then) : p.k === "text" ? text(p, then) : p.k === "picture" ? picture(p, then) : p.k === "blank" ? blank(p, then) : null; };
   q(d, "#rwSee").onclick = async () => { const p = W.items[picked()[0]] || {}, name = p.k === "table" ? p.name : (q(d, "#rwL").selectedOptions[0] || {}).value; if (!name) return formError(d, "Select a table in one of the lists first."); let t; try { t = await read({name, file: p.k === "table" ? p.file : W.file}); } catch (e) { return formError(d, e.message); } formError(d, "");
-    const v = sapWriterRows(t, p.k === "table" ? p.f : null), cap = 2000; dialog(v.name, `<div style="max-height:420px;overflow:auto"><table class="t"><tr>${v.fields.map((n, i) => `<th>${esc(n)}${v.units[i] ? "<br>" + esc(v.units[i]) : ""}</th>`).join("")}</tr>${v.rows.slice(0, cap).map(r => `<tr>${r.map(x => `<td>${esc(x ?? "")}</td>`).join("")}</tr>`).join("")}</table></div>${v.rows.length > cap ? `<div>The first ${cap} of ${v.rows.length} rows.</div>` : ""}`, [["Done"]], {width: 760}); };
+    let v; try { v = sapWriterRows(t, p.k === "table" ? p.f : null); } catch (e) { return formError(d, e.message); } const cap = 2000; dialog(v.name, `<div style="max-height:420px;overflow:auto"><table class="t"><tr>${v.heads.map((n, i) => `<th>${esc(n)}${v.units[i] ? "<br>" + esc(v.units[i]) : ""}</th>`).join("")}</tr>${v.rows.slice(0, cap).map(r => `<tr>${r.map((x, i) => `<td>${esc((v.cols[i] || {}).dec != null ? sapWriterCell(x, v.units[i], v.cols[i]) : x ?? "")}</td>`).join("")}</tr>`).join("")}</table></div>${v.rows.length > cap ? `<div>The first ${cap} of ${v.rows.length} rows.</div>` : ""}`, [["Done"]], {width: 760}); };
   q(d, "#rwSec").onclick = () => section({text: "Section " + (W.items.filter(p => p.k === "section").length + 1)}, v => add([v])); q(d, "#rwText").onclick = () => text({head: "", text: ""}, v => add([v]));
   q(d, "#rwPic").onclick = () => picture({}, v => add([v])); q(d, "#rwBr").onclick = () => add([{k: "break"}]); q(d, "#rwBl").onclick = () => blank({n: 1}, v => add([v]));
   q(d, "#rwMod").onclick = modify; q(d, "#rwS").ondblclick = modify; q(d, "#rwRem").onclick = () => { const s = picked(); W.items = W.items.filter((_, i) => !s.includes(i)); paint(); };
   const move = by => { const s = picked(), set = new Set(s); if (!s.length || (by < 0 ? s[0] === 0 : s[s.length - 1] === W.items.length - 1)) return; for (const i of by < 0 ? s : s.slice().reverse()) [W.items[i], W.items[i + by]] = [W.items[i + by], W.items[i]]; paint([...set].map(i => i + by)); };
   q(d, "#rwUp").onclick = () => move(-1); q(d, "#rwDn").onclick = () => move(1);
-  // The formats of the tables (fields, filter, sort): the Engine's own file, as SAP2000's .fmt is a binary one of its own.
-  const tables = () => W.items.filter(p => p.k === "table"), readFormats = then => { const i = document.createElement("input"); i.type = "file"; i.accept = ".txt"; i.onchange = async () => { const f = i.files[0]; if (!f) return; try { const j = JSON.parse(await f.text()); if (!j.tables || j.kind !== "cpm table formats") throw 0; then({name: f.name, tables: j.tables}); } catch (e) { formError(d, `${f.name} is not a table formats file the Engine saved (Save Formats). SAP2000's own .fmt is a binary file the Engine does not read.`); } }; i.click(); };
-  const apply = f => { formError(d, ""); tables().forEach(p => { p.f = {...(f.tables[p.name] || {})}; }); paint(picked()); }, plain = () => { tables().forEach(p => { p.f = {}; }); paint(picked()); };
+  // The formats of the tables: SAP2000's own .fmt, or the file the Engine saved before it could write one (.txt).
+  const tables = () => W.items.filter(p => p.k === "table"), formatOf = (f, n) => f.tables[n] || (k => k && f.tables[k])(Object.keys(f.tables).find(k => k.toLowerCase() === n.toLowerCase())) || {};
+  const readFormats = async (then, say) => { say = say || (t => formError(d, t)); const p = await etiOpen("Database Table Formats File", [...sapFmtTypes, ["The Engine's table formats (*.txt)", "*.txt"]], {name: "SapDefaultFormatFile"}); if (!p) return;
+    try { if (/\.txt$/i.test(p.path)) { const r = await hmRun("read_text_file", {path: p.path}, true); if (!r.ok) throw new Error(r.error); let j; try { j = JSON.parse(r.result.text); } catch (e) { j = {}; } if (j.kind !== "cpm table formats" || !j.tables) throw new Error(`${p.path} is not a table formats file the Engine saved.`); then({name: p.path.split(/[\\/]/).pop(), tables: j.tables}); } else then(await sapFmtRead(p.path)); say(""); } catch (e) { say(e.message); } };
+  const apply = f => { formError(d, ""); tables().forEach(p => { p.f = {...formatOf(f, p.name)}; }); W.base = f.path || ""; paint(picked()); }, plain = () => { tables().forEach(p => { p.f = {}; }); paint(picked()); };
   q(d, "#rwFa").onclick = () => readFormats(apply); q(d, "#rwFd").onclick = plain;
-  q(d, "#rwFs").onclick = async () => { if (!tables().length) return formError(d, "The report has no table yet."); const path = await etfSaveAs("Database Table Formats File", [["Table Formats (*.txt)", "txt"]], etfModelName() + " formats"); if (!path) return; const j = await hmRun("write_export_file", {path, text: JSON.stringify({kind: "cpm table formats", tables: Object.fromEntries(tables().map(p => [p.name, p.f || {}]))}, null, 1)}, true); if (j.ok) hmSay("Saved " + j.result.saved); else formError(d, j.error); };
-  q(d, "#rwCf").onclick = () => { tables().forEach(p => { if (p.f) delete p.f.filter; }); paint(picked()); }; q(d, "#rwCs").onclick = () => { tables().forEach(p => { if (p.f) delete p.f.sort; }); paint(picked()); };
+  q(d, "#rwFs").onclick = async () => { const list = new Map(tables().map(p => [p.name, p])); if (!list.size) return formError(d, "The report has no table yet."); const out = [];
+    try { for (const p of list.values()) { const t = await read(p); out.push({name: p.name, format: p.f || {}, fields: t.fields.map((n, i) => { const v = t.rows.map(r => r[i]).filter(x => x != null && x !== ""); return {name: n, unit: t.units[i] || "", number: !!t.units[i] || (v.length > 0 && v.every(x => isNum(String(x))) && !/^(Frame|Joint|Area|Solid|Link|Cable|Tendon|Case|LoadPat|Group)/.test(n))}; })}); } } catch (e) { return formError(d, e.message); }
+    await sapFmtSave(W.base || (W.formats && W.formats.path) || "", out, etfModelName() + " formats", t => formError(d, t)); };
+  q(d, "#rwCf").onclick = () => { tables().forEach(p => { if (p.f) { delete p.f.filter; delete p.f.where; } }); paint(picked()); }; q(d, "#rwCs").onclick = () => { tables().forEach(p => { if (p.f) delete p.f.sort; }); paint(picked()); };
   // Report Setup and its Page Setup, Font Setup and Cover Page Layout. The paper is the printer's in SAP2000 and the page
   // cannot ask Windows for its printers, so the Printer box offers the paper sizes; None is SAP2000's own default.
   const papers = {None: [215.9, 279.4], A4: [210, 297], A3: [297, 420], Letter: [215.9, 279.4], Legal: [215.9, 355.6], Tabloid: [279.4, 431.8]};
@@ -41350,11 +41413,11 @@ function sapReportWriter() {
     const f = dialog("Report Item - Cover Page", F("Cover Page", F("Include Cover Page", `<label style="margin-right:60px"><input type="radio" name="cpO" value="1"${S.cover ? " checked" : ""}> Print Cover Page</label><label><input type="radio" name="cpO" value="0"${S.cover ? "" : " checked"}> Do Not Print Cover</label>`) + F("Cover Page Options", N.map(([k, t]) => check("cp_" + k, S.coverOn[k], t, !S.cover)).join(""), "margin-top:8px")), [["OK", f => { S.cover = of(f, "cpO") === "1"; S.coverOn = Object.fromEntries(N.map(([k]) => [k, q(f, "#cp_" + k).checked])); }], ["Cancel"]], {width: 540});
     f.querySelectorAll("[name=cpO]").forEach(x => x.onchange = () => N.forEach(([k]) => { q(f, "#cp_" + k).disabled = of(f, "cpO") !== "1"; })); };
   q(d, "#rwSet").onclick = () => { const S = JSON.parse(JSON.stringify(W.setup)); let formats = W.formats;
-    const f = dialog("Report Setup", `${F("Current Database Table Formats File for Tables Added to the Report", rad("suF", [["0", "Program Default"], ["2", "Default File (Reads SapDefaultFormatFile.fmt in the program user settings folder, if fmt file exists, otherwise prompts for different option)"], ["1", "User Specified File"]], formats ? "1" : "0") + `<div style="display:flex;gap:4px;margin:4px 0 0 26px"><input id="suN" readonly disabled style="flex:1" value="${esc(formats ? formats.name : "")}"><button type="button" id="suS">Browse..</button></div>`)}
+    const f = dialog("Report Setup", `${F("Current Database Table Formats File for Tables Added to the Report", rad("suF", [["0", "Program Default"], ["2", "Default File (Reads SapDefaultFormatFile.fmt in the program user settings folder, if fmt file exists, otherwise prompts for different option)"], ["1", "User Specified File"]], formats ? formats.def ? "2" : "1" : "0") + `<div style="display:flex;gap:4px;margin:4px 0 0 26px"><input id="suN" readonly disabled style="flex:1" value="${esc(formats && !formats.def ? formats.name : "")}"><button type="button" id="suS">Browse..</button></div>`)}
         <div style="display:grid;grid-template-columns:190px 1fr 190px;gap:8px;margin-top:8px">${F("Report Setup", col(B("suP", "Page Setup...") + B("suT", "Font Setup...") + B("suC", "Cover Page Layout...")))}${F("Report Options", check("suO1", S.files, "Include Database File Names with Table Titles") + check("suO2", S.filter, "Include Filter Criteria String Beneath Table Titles") + check("suO3", S.contents, "Include Hyperlinked Contents List"))}${F("Apply Formats to All Tables", col(B("suA", "Apply from File...") + B("suD", "Apply Program Default")))}</div>`,
-      [["OK", f => { const v = of(f, "suF"); Object.assign(S, {files: q(f, "#suO1").checked, filter: q(f, "#suO2").checked, contents: q(f, "#suO3").checked}); if (v === "2") return formError(f, "SapDefaultFormatFile.fmt is SAP2000's own binary file, which the Engine does not read: choose another option."), false; if (v === "1" && !formats) return formError(f, "Browse for the table formats file."), false; W.formats = v === "1" ? formats : null; W.setup = S; paint(picked()); }], ["Cancel"]], {width: 890});
+      [["OK", async f => { const v = of(f, "suF"); if (v === "2" && !(formats && formats.def)) { try { formats = {...await sapFmtRead(), def: true}; } catch (e) { return formError(f, e.message + " Choose another option."), false; } } Object.assign(S, {files: q(f, "#suO1").checked, filter: q(f, "#suO2").checked, contents: q(f, "#suO3").checked}); if (v === "1" && (!formats || formats.def)) return formError(f, "Browse for the table formats file."), false; W.formats = v === "0" ? null : formats; W.setup = S; paint(picked()); }], ["Cancel"]], {width: 890});
     const sync = () => { q(f, "#suS").disabled = of(f, "suF") !== "1"; }; f.querySelectorAll("[name=suF]").forEach(x => x.onchange = sync); sync();
-    q(f, "#suS").onclick = () => readFormats(x => { formats = x; q(f, "#suN").value = x.name; }); q(f, "#suP").onclick = () => pageSetup(S); q(f, "#suT").onclick = () => fontSetup(S); q(f, "#suC").onclick = () => coverSetup(S); q(f, "#suA").onclick = () => readFormats(apply); q(f, "#suD").onclick = plain; };
+    q(f, "#suS").onclick = () => readFormats(x => { formats = x; q(f, "#suN").value = x.name; }, t => formError(f, t)); q(f, "#suP").onclick = () => pageSetup(S); q(f, "#suT").onclick = () => fontSetup(S); q(f, "#suC").onclick = () => coverSetup(S); q(f, "#suA").onclick = () => readFormats(apply, t => formError(f, t)); q(f, "#suD").onclick = plain; };
   // Named reports: the form's settings, kept on this PC.
   const keepNamed = () => JSON.parse(JSON.stringify({file: W.file, pats: W.pats || null, tables: W.tables, items: W.items, setup: W.setup, type: W.type, open: W.open, printer: W.printer, formats: W.formats}));
   q(d, "#rwSave").onclick = () => { const all = sapWriterNamed.read(), f = dialog("Named Report", `<fieldset><legend>Report</legend><input id="nrN" style="width:100%;box-sizing:border-box"><select id="nrL" size="8" style="width:100%;margin-top:4px"></select></fieldset><div style="display:flex;flex-direction:column;gap:6px"><button type="button" id="nrA">Add New Report</button><button type="button" id="nrC">Change Report Name</button><button type="button" id="nrD">Delete Named Report</button></div>`, [["OK", () => able()]], {width: 340});
