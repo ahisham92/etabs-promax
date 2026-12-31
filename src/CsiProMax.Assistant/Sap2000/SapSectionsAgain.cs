@@ -11,13 +11,14 @@ namespace CsiProMax.Assistant.Sap2000;
 /// open there, before the analysis (Ahmed 2026-12-31: every value the same as SAP2000's for 0.5.0).
 /// SAP2000 keeps the values a file holds: opened, saved and opened again it did not work them out (SECVAL V10, SAP2000 26.3, 2026-12-31). It works
 /// them out when a section is given to it. So each section is read from SAP2000 and given back with its own sizes, material, colour and notes, and its
-/// property modifiers, which that sets to 1, are put back after it; its bars stay as they are (SECVAL2, nine sections, 2026-12-31: two values made
-/// wrong by us came back as SAP2000's own, sizes, modifiers and bars the same, and the saved file kept them). Which shapes: a steel shape with a fillet or corner radius (its shear areas jump by up to half
+/// property modifiers, which that sets to 1, and its column or beam bars, which that takes off a section opened from a file (SECRUN, a whole Run of
+/// 2026-12-31), are put back after it (SECVAL2, nine sections, 2026-12-31: two values made wrong by us came back as SAP2000's own, sizes, modifiers
+/// and bars the same, and the saved file kept them). A section with a notional size of the user's is left alone: no call gives it back. Which shapes: a steel shape with a fillet or corner radius (its shear areas jump by up to half
 /// where a corner falls on one of the 100 slices), a cold formed Z with sloped lips and a concrete trapezoid.
 /// </summary>
 public static class SapSectionsAgain
 {
-    const string General = "FRAME SECTION PROPERTIES 01 - GENERAL";
+    const string General = "FRAME SECTION PROPERTIES 01 - GENERAL", TimeDependent = "FRAME SECTION PROPERTIES 13 - TIME DEPENDENT";
 
     /// <summary>The API's name of a shape whose values are worked out again; null for one whose values are SAP2000's own already.</summary>
     internal static string? Kind(IReadOnlyDictionary<string, string> row)
@@ -32,11 +33,15 @@ public static class SapSectionsAgain
     }
 
     /// <summary>The sections of the model it is done for: name and the API's name of the shape.</summary>
-    internal static List<(string Name, string Kind)> Of(Dictionary<string, List<Dictionary<string, string>>> tables) =>
+    internal static List<(string Name, string Kind)> Of(Dictionary<string, List<Dictionary<string, string>>> tables)
+    {
+        var users = (tables.GetValueOrDefault(TimeDependent) ?? []).Where(r => r.GetValueOrDefault("TypeSize") == "User").Select(r => r.GetValueOrDefault("SectionName") ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return
         [.. from row in tables.GetValueOrDefault(General) ?? []
             let kind = Kind(row)
-            where kind is not null && row.GetValueOrDefault("SectionName") is { Length: > 0 }
+            where kind is not null && row.GetValueOrDefault("SectionName") is { Length: > 0 } name && !users.Contains(name)
             select (row["SectionName"], kind)];
+    }
 
     static readonly string[] Values = ["Area", "As2", "As3", "Torsion", "I22", "I33", "S22", "S33", "Z22", "Z33", "R22", "R33"];
 
@@ -50,7 +55,7 @@ public static class SapSectionsAgain
         {
             try
             {
-                // The link turns any other exception into its own, so modifiers that did not go back are told apart inside the call.
+                // The link turns any other exception into its own, so modifiers or bars that did not go back are told apart inside the call.
                 var how = (string?)link.Raw($"have the section {name} worked out", m => { try { return Again((object)m, name, kind) ? "moved" : "same"; } catch (InvalidOperationException) { return "bare"; } });
                 if (how == "moved") moved.Add(name); else if (how == "bare") bare.Add(name);
             }
@@ -61,12 +66,12 @@ public static class SapSectionsAgain
         if (sections.Count > left.Count) said.Add($"{program} worked out the values of {sections.Count - left.Count} section{(sections.Count - left.Count == 1 ? "" : "s")} with fillets, sloped lips or a trapezoid itself before the analysis"
             + (moved.Count == 0 ? "; they were the same." : $", so the results are on its own values ({moved.Count} had a small difference: {Names(moved)})."));
         if (left.Count > 0) said.Add($"{program} did not work out {left.Count} section{(left.Count == 1 ? "" : "s")} again, so {(left.Count == 1 ? "it keeps" : "they keep")} the Engine's values, close to its own: {Names(left)}.");
-        if (bare.Count > 0) said.Add($"{program} did not take the property modifiers of {Names(bare)} back, so they are 1 in this run: set them again and run again.");
+        if (bare.Count > 0) said.Add($"{program} did not take the property modifiers or the bars of {Names(bare)} back, so this run is without them: set them again and run again.");
         return said;
     }
 
     /// <summary>Gives one section back to SAP2000 as it is there; true when a value of it changed. A refusal throws, and the section is then as it was;
-    /// an <see cref="InvalidOperationException"/> says that its modifiers did not go back.</summary>
+    /// an <see cref="InvalidOperationException"/> says that its modifiers or bars did not go back.</summary>
     internal static bool Again(object model, string name, string kind)
     {
         Dictionary<string, object?> Named() => new(StringComparer.OrdinalIgnoreCase) { ["Name"] = name };
@@ -95,9 +100,16 @@ public static class SapSectionsAgain
         if (sizes.FirstOrDefault(v => v.Key.Equals("FileName", StringComparison.OrdinalIgnoreCase)).Value?.ToString() is { Length: > 0 }) return false;
         // A section given again starts from modifiers of 1, so they are read first; what cannot be read is not risked.
         if (Read("PropFrame.GetModifiers") is not { } modifiers) throw new EtabsException("its property modifiers could not be read");
+        // The bars: a column's (1) or a beam's (2). A shape or material that has none gives none.
+        var bars = Read("PropFrame.GetTypeRebar") is { Count: > 0 } type ? ApiCall.Number(type.First().Value) switch { 1 => "RebarColumn", 2 => "RebarBeam", _ => null } : null;
+        var reinforced = bars is null ? null : Read("PropFrame.Get" + bars) ?? throw new EtabsException("its bars could not be read");
         var before = Read("PropFrame.GetSectProps");
         Give("PropFrame.Set" + kind, sizes, "take the section again");
-        try { Give("PropFrame.SetModifiers", modifiers, "put its property modifiers back"); }
+        try
+        {
+            if (reinforced is not null) Give("PropFrame.Set" + bars, reinforced, "put its bars back");
+            Give("PropFrame.SetModifiers", modifiers, "put its property modifiers back");
+        }
         catch (EtabsException ex) when (!ex.NoAnswer) { throw new InvalidOperationException(ex.Message, ex); }
         var after = Read("PropFrame.GetSectProps");
         double Of(JsonObject? from, string key) => ApiCall.Number(from?.FirstOrDefault(v => v.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).Value);
