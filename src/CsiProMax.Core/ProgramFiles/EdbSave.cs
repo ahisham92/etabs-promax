@@ -645,6 +645,7 @@ public static partial class EdbSave
             }
         }
         writer.Whole();
+        if (!writer.IsSafeFile && edits.Count > 0) TowerEdits.ViewsInRange(writer.Model);
         if (refused.Count > 0) return new Result(false, edits, refused);
         // A steel section an Engine from 0.4.113 to 0.4.119 saved closes ETABS at Define > Frame Sections (EdbEdits.SteelOutlines.cs).
         var mended = writer.MendOutlines(ModelUnits.LengthM(before.Units.Length) ?? 1);
