@@ -167,6 +167,29 @@ static class EtabsProof1231Tests
                 }
                 Check(off.Count == 0, string.Join(" | ", off));
             });
+        // F16: eleven steel connection preferences typed in ETABS 23.2's form (2026-12-31), against F08, the file before it.
+        if (Environment.GetEnvironmentVariable("CPM_STORY_KEEP") is { Length: > 0 } forms && File.Exists(Path.Combine(forms, "F16.EDB")))
+            yield return ("etabs proof 1231: steel connection preferences typed in ETABS's form, read and written at the same places (F16)", () =>
+            {
+                (string Group, string Item, double Mm)[] typed =
+                [
+                    ("Beam-Beam|Partial Depth", "Bolt Spacing, S", 85), ("Beam-Beam|Partial Depth", "Weld Thickness, [1/16]D", 120), ("Beam-Beam|Partial Depth", "Plate Thickness, T", 12),
+                    ("Beam-Column|Beam Column Shear Major Axis", "Bolt Column Gap, g", 90), ("Beam-Column|Beam Column Shear Major Axis", "Bolt Spacing, S", 80),
+                    ("Beam-Column|Beam Column Shear Major Axis", "Weld Thickness, [1/16]D", 130), ("Beam-Column|Beam Column Shear Major Axis", "Plate Thickness, T", 15),
+                    ("Column-Footing", "Plate Thickness, T", 30), ("Column-Footing", "Offset, a", 60), ("Column-Footing", "Bolts Clearance, c", 45), ("Column-Footing", "Weld Thickness, [1/16]D", 175),
+                ];
+                var (model, theirs) = (ProgramModel.Open(ProgramFile.Read(Path.Combine(forms, "F08.EDB"))), ProgramModel.Open(ProgramFile.Read(Path.Combine(forms, "F16.EDB"))));
+                var e = new EdbEdits(model);
+                foreach (var (group, item, mm) in typed)
+                {
+                    var value = CsiProMax.E2k.E2kText.Number(Math.Round(mm / (item.StartsWith("Weld") ? 25 : 25.4), 9));
+                    Check(!EdbEdits.ConnectionHolds(model, group, item, value, 0.001) && EdbEdits.ConnectionHolds(theirs, group, item, value, 0.001), $"{group} {item} is not {mm} in ETABS's file only"); // ETABS itself
+                    e.SetConnectionPreference(group, item, value, 0.001);
+                }
+                static string Block(ProgramModel m) => string.Join("\n", m.Section(10).Field("AutoDB")!.Field("Model")!.Items!.Select((v, i) => Guid.TryParse(v.Text, out _) || v.Text?.Contains("DateCreated") == true ? "" : $"{i} {v.Kind} {v.Text} {v.Number} {v.Double:R}"));
+                var off = Block(model).Split('\n').Except(Block(theirs).Split('\n')).ToList();
+                Check(off.Count == 0, "the preferences differ: " + string.Join(" | ", off.Take(10)));
+            });
         // A folder of files ETABS 23.2 saved one after another, each after one more edit of its own (the NPZ scripts of 2026-12-31).
         var steps = Environment.GetEnvironmentVariable("CPM_ETABS_STEPS") ?? "";
         foreach (var file in Directory.Exists(steps) ? Directory.GetFiles(steps, "*.EDB").Order(StringComparer.Ordinal).Skip(1).ToArray() : [])
@@ -176,7 +199,12 @@ static class EtabsProof1231Tests
                 var to = Path.Combine(Path.GetTempPath(), "cpm-step-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
                 try
                 {
-                    var saved = EdbSave.Save(before, EdbSave.Open(file), to);
+                    // A drawn section with nothing drawn in it (SDL and SDLC of F15) is nothing to save. A filled pipe and an encased rectangle
+                    // (U07) read right but are made by a stand-in of the same properties (FrameStandIns), so they stand in no file of ours.
+                    var (target, had) = (EdbSave.Open(file), EdbSave.Open(before).FrameSections.Select(f => f.Name).ToHashSet());
+                    var blank = target.FrameSections.Where(f => f.Shape is "Shape28" or "Shape29" && !had.Contains(f.Name) || f.Shape == "SD Section" && SectionDesigner.Lines(target, f.Name).Count == 0).Select(f => f.Name).ToHashSet();
+                    target.FrameSections.RemoveAll(f => blank.Contains(f.Name));
+                    var saved = EdbSave.Save(before, target, to);
                     Check(saved.Written && saved.Refused.Count == 0, "refused: " + string.Join("; ", saved.Refused));
                     static HashSet<string> Text(string f) => [.. CsiProMax.E2k.E2kWriter.Write(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(f)!.Model, null, [])
                         .Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '$')
@@ -184,6 +212,7 @@ static class EtabsProof1231Tests
                         .Select(l => System.Text.RegularExpressions.Regex.Replace(l, l.StartsWith("MATERIAL ") ? " +NOTES +\"[^\"]*\"" : l.StartsWith("FRAMESECTION ") && l.Contains("Steel I/Wide Flange") ? " +R +[-0-9.E+]+$" : l.StartsWith("STEELDATA ") ? " +kw +[-0-9.E+]+" : "$^", ""))
                         .Select(l => string.Join(" ", CsiProMax.E2k.E2kText.Tokenize(l).Select(w => CsiProMax.E2k.E2kText.TryNumber(w, out var v) ? v.ToString("G9", System.Globalization.CultureInfo.InvariantCulture) : w)))];
                     var (ours, theirs) = (Text(to), Text(file));
+                    theirs.RemoveWhere(l => (l.StartsWith("FRAMESECTION ") || l.StartsWith("CONCRETESECTION ")) && blank.Contains(CsiProMax.E2k.E2kText.Unquote(CsiProMax.E2k.E2kText.Tokenize(l)[1])));
                     // A pattern made through ETABS's API without its load case (U16c, U24): the Engine gives a new pattern its case, as
                     // ETABS's own Define > Load Patterns form does.
                     var noCase = theirs.Where(l => l.StartsWith("LOADPATTERN ")).Select(l => CsiProMax.E2k.E2kText.Tokenize(l)[1]).Where(p => !theirs.Any(l => l.StartsWith($"LOADCASE {p} "))).ToList();

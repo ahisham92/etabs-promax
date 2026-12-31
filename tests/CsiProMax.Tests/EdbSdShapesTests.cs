@@ -67,6 +67,34 @@ static class EdbSdShapesTests
             }) Check(Math.Abs(ours / theirs - 1) < close, $"{what}: {ours} for ETABS's {theirs}");
         });
 
+        yield return ("edb section designer: a polygon with bars along one side only, as ETABS 23.2 has it (F15)", () =>
+        {
+            var lines = Lines("""
+                SHAPE 1 MATERIAL "4000Psi" REBARMATERIAL "A615Gr60" SHAPETYPE "POLYGON" NUMCORNERPTS 4
+                SHAPE 1 POLYCORNER 1 X -300 Y -200
+                SHAPE 1 POLYCORNER 2 X 300 Y -200
+                SHAPE 1 POLYCORNER 3 X 200 Y 250
+                SHAPE 1 POLYCORNER 4 X -300 Y 200
+                SHAPE 1 EDGE 1 EDGEBARSIZE "20" EDGEBARSPACING 120 EDGEBARCOVER 40
+                SHAPE 1 EDGE 2 EDGEBARNUMBER 0 EDGEBARCOVER 0
+                SHAPE 1 EDGE 3 EDGEBARNUMBER 0 EDGEBARCOVER 0
+                SHAPE 1 EDGE 4 EDGEBARNUMBER 0 EDGEBARCOVER 0
+                SHAPE 1 CORNER 1 CORNERBARAREA 0
+                SHAPE 1 CORNER 2 CORNERBARAREA 0
+                SHAPE 1 CORNER 3 CORNERBARAREA 0
+                SHAPE 1 CORNER 4 CORNERBARAREA 0
+                SHAPE 1 TIEBARAREA 0
+                """.Trim());
+            var shapes = SdShapes.Read(lines, out var why) ?? throw new InvalidOperationException(why);
+            Check(string.Join(",", shapes[0].Bars) == "20,,," && shapes[0].Corners.All(c => c.Length == 0) && string.Join(",", shapes[0].Spacings) == "120,0,0,0", string.Join(",", shapes[0].Bars) + " " + string.Join(",", shapes[0].Spacings));
+            var v = SdShapes.Work(shapes, _ => 1);
+            foreach (var (what, ours, theirs) in new[] { ("area", v.Area, 235000), ("As2", v.As2, 189183.80466), ("As3", v.As3, 193183.67304), ("I22", v.I22, 6011761229.31), ("I33", v.I33, 3553915484.63) })
+                Check(Math.Abs(ours / theirs - 1) < 1e-6, $"{what}: {ours} for ETABS's {theirs}"); // ETABS itself
+            // With no bars on any side it is named, not written.
+            lines[5] = lines[6].Select((w, k) => k == 3 ? "1" : w).ToList();
+            Check(SdShapes.Read(lines, out _) is null, "a polygon with a bar material and no bars was taken");
+        });
+
         yield return ("edb section designer: torsion of touching rectangles and of a square as a polygon", () =>
         {
             string Square(string at, string x) => $"SHAPE {at} MATERIAL \"C\" SHAPETYPE \"CONCRETE RECTANGULAR\" D 300 B 300 XC {x} YC 0";

@@ -3396,6 +3396,8 @@ public static partial class EdbSave
                 e.NewPointName = was.Point(point) is null ? point : null;
                 var made = newJoints[(point, story)] = e.AddJoint(p.X, p.Y, now.Elevation(k), dz: p.Below);
                 e.NewPointName = null;
+                // A strip's own joint is not a joint drawn alone (F14 of ETABS 23.2, 2026-12-31), unless the model says it is.
+                if (!now.PointAssigns.Exists(x => x.Point == point && x.Story == story && x.Extra.Exists(w => w.Contains("USERJOINT")))) e.SetSpecialJoint(made, false);
                 return made;
             }
             if (points.Exists(p => !names.Joints.ContainsKey((p, story)) && now.Point(p) is null)) continue;

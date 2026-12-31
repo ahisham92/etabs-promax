@@ -192,6 +192,17 @@ public static class StoryKeep
         bool Words(List<string> t)
         {
             var changed = false;
+            // A strip, support line, slab panel or gauge names its story once and its points after it: they are the points the kept
+            // structure now stands on (F13 of ETABS 23.2, 2026-12-31: strip RST1 on "1" and "2" at Story1 is on "22" and "23" at Story2).
+            if (gone is not null && t.Count > 3 && t[0] is "STRIP" or "SUPPORTLINE" or "SLABPANEL" or "LINEGAUGEOBJECT" or "AREAGAUGEOBJECT" && (t[0] == "STRIP" ? t.IndexOf("STORY") + 1 : 2) is var on and > 1 && E2k.E2kText.Unquote(t[on]) == gone)
+            {
+                for (var k = on + 1; k < t.Count; k++)
+                {
+                    if (E2k.E2kText.IsQuoted(t[k]) && (t[0] == "STRIP" ? t[k - 1] == "POINT" : !t[0].EndsWith("GAUGEOBJECT", StringComparison.Ordinal) || k % 2 == 1) && Point(E2k.E2kText.Unquote(t[k]), gone) is var (p, _)) t[k] = E2k.E2kText.Quote(p);
+                }
+                t[on] = E2k.E2kText.Quote(above);
+                return true;
+            }
             for (var k = 1; k < t.Count; k++)
             {
                 if (!E2k.E2kText.IsQuoted(t[k])) continue;

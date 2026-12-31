@@ -41485,20 +41485,12 @@ async function etDxfModel(path, kind) {
       args.columns = marks("dmC", "INSERT").map(m => [...xy(P(m.x, m.y, m.z)), m.turn]);
       args.openings = closed(ticked("dmO")).map(p => p.map(xy));
       args.strips = [];
-      // A strip is a line or an open polyline of its layer; the line of the widths' layer that crosses it gives its left and right.
-      for (const [layer, on, wide] of [["A", "dmSA", "dmWA"], ["B", "dmSB", "dmWB"]]) {
+      // A strip is a line or an open polyline of its layer. ETABS 23.2 gives each 1500 mm each side whatever is on the widths' layer: no
+      // line there, one along the strip or one across it (F11 and F14, 2026-12-31). Its widths can be changed in the strip after that.
+      const w = {left: 1500 * (uLen[lu] || 1) / uLen.mm, right: 1500 * (uLen[lu] || 1) / uLen.mm};
+      for (const [layer, on] of [["A", "dmSA"], ["B", "dmSB"]]) {
         const paths = dx.lines.filter(e => !e.poly && ticked(on).includes(e.layer)).map(e => [[e.x1, e.y1], [e.x2, e.y2]]).concat(dx.polys.filter(p => !p.closed && ticked(on).includes(p.layer)).map(p => p.pts));
         for (const path of paths) {
-          let w = null;
-          for (let n = 1; n < path.length && !w; n++) for (const e of dx.lines.filter(e => ticked(wide).includes(e.layer))) {
-            const [a, b] = [path[n - 1], path[n]], ux = b[0] - a[0], uy = b[1] - a[1], len = Math.hypot(ux, uy); if (!len) continue;
-            const off = (px, py) => (ux * (py - a[1]) - uy * (px - a[0])) / len, o1 = off(e.x1, e.y1), o2 = off(e.x2, e.y2), cut = o1 / (o1 - o2);
-            const s = ((e.x1 + cut * (e.x2 - e.x1) - a[0]) * ux + (e.y1 + cut * (e.y2 - e.y1) - a[1]) * uy) / len;
-            if (o1 * o2 <= 0 && o1 !== o2 && s >= -1e-6 * len && s <= len * (1 + 1e-6)) { w = {left: Math.max(o1, o2) * k, right: -Math.min(o1, o2) * k}; break; }
-          }
-          // With a widths' layer ticked and no line of it across the strip, ETABS 23.2 gives 1500 mm each side (F11, 2026-12-31).
-          if (!w && ticked(wide).length) w = {left: 1500 * (uLen[lu] || 1) / uLen.mm, right: 1500 * (uLen[lu] || 1) / uLen.mm};
-          if (!w) return formError(x, `Layer ${layer} Strips: tick in Layer ${layer} Strip Widths the layer with a line across each strip.`), false;
           args.strips.push({layer, points: path.map(p => xy(P(p[0], p[1], 0))), ...w});
         } }
       more = args.joints.length + args.columns.length + args.openings.length + args.strips.length;

@@ -558,7 +558,7 @@ public static partial class EdbModel
                     if (library.Length > 0 && library != file) words.AddRange(["FILE", Q(library)]);
                     file = library;
                 }
-                else if (SdLines(f) is not null) words.AddRange(["SHAPE", Q("SD Section")]);
+                else if (SdLines(f) is not null || SdEmpty(f)) words.AddRange(["SHAPE", Q("SD Section")]);
                 else
                 {
                     words.AddRange(["SHAPE", Q(Tee(f) ? "Concrete Tee" : ShapeName(f, MaterialType(I(f, 6))))]);
@@ -876,6 +876,12 @@ public static partial class EdbModel
                 for (var k = 0; k < m; k++)
                 {
                     var side = back ? 3 - k : k;
+                    // A polygon's side with no bars: no size and the number 0 (SDP of F15, 2026-12-31).
+                    if (!back && bars[side].Items is { Count: > 1 } empty && empty[1].Number == -1 && by[side].Number == 0)
+                    {
+                        o.Add(["SHAPE", n, "EDGE", (k + 1).ToString(CultureInfo.InvariantCulture), "EDGEBARNUMBER", "0", .. covers is null ? (string[])[] : ["EDGEBARCOVER", N(covers[side].Double)]]);
+                        continue;
+                    }
                     if (Size(bars[side]) is not { } size) return null;
                     List<string> line = ["SHAPE", n, "EDGE", (k + 1).ToString(CultureInfo.InvariantCulture), "EDGEBARSIZE", Q(size)];
                     line.AddRange(by[side].Number == 1 ? ["EDGEBARSPACING", N(spacings[side].Double)] : ["EDGEBARNUMBER", counts[side].Number.ToString(CultureInfo.InvariantCulture)]);
@@ -884,12 +890,18 @@ public static partial class EdbModel
                 }
                 for (var k = 0; k < corners?.Count; k++)
                 {
+                    if (!back && corners[k].Items is { Count: > 1 } empty && empty[1].Number == 0) { o.Add(["SHAPE", n, "CORNER", (k + 1).ToString(CultureInfo.InvariantCulture), "CORNERBARAREA", "0"]); continue; }
                     if (Size(corners[back ? (4 - k) % 4 : k]) is not { } size) return null;
                     o.Add(["SHAPE", n, "CORNER", (k + 1).ToString(CultureInfo.InvariantCulture), "CORNERBARSIZE", Q(size)]);
                 }
                 return o;
             }
         }
+
+        // A section designer section with nothing drawn in it yet (SDL of F15, 2026-12-31): no record of shapes, or an empty one.
+        bool SdEmpty(Value f) => f.Field("Shape")!.Number == 13 && f.Items is { Count: > 57 } && !SafeFile && (I(f, 57) == 0
+            || I(f, 57) is >= 1 and var at && at <= List(s2, 4).Count && List(s2, 4)[(int)at - 1] is { Class: "S_SDSection" } sd
+            && sd.Field("Name")?.Text == f.Field("Name")!.Text && sd.Field("Shapes") is { } shapes && (shapes.Items?.Count ?? 0) == 0);
 
         /// <summary>
         /// The SDSECTION lines of a frame section of shape 13 (section designer) whose place in the section designer list
