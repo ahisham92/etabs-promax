@@ -98,23 +98,38 @@ static class EdbWallHingeTests
             }
             finally { File.Delete(output); }
         });
-        yield return ("edb wall hinges: a copy of a hinge made the user's is saved with its fibers, and the wall keeps its own", () =>
+        // Each change of a user's fiber hinge against ETABS's own save of it (WH4, WH5, WH7, WH8 from WH3, 2026-12-31).
+        foreach (var (what, theirs, change) in new (string, string, Action<StructuralModel>)[]
         {
-            var file = Path.Combine(Path.GetDirectoryName(File1)!, "WH3.EDB");
-            var m = EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(file)));
-            string N(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))["Hinge Definitions - Fiber PM3"] = [.. m.GeneratedHinges![0].Fibers.Select((f, i) => new Dictionary<string, string>
-                { ["Name"] = "W1H1 copy", ["FiberNum"] = $"{i + 1}", ["Area"] = N(f.Area), ["Coord2"] = N(f.Coord2), ["Material"] = f.Material, ["SSCurve"] = "SSC1" })];
-            var output = Path.Combine(Path.GetTempPath(), "cpm-wall-hinge-" + Guid.NewGuid().ToString("N") + ".EDB");
-            try
+            ("fibers", "WH4", m => GeneratedHinges.SetFibers(m, "W1H1", [.. m.GeneratedHinges![0].Fibers.Select((f, i) => i == 0 ? f with { Area = 49999.99999999999, Coord2 = -1406.3 } : f)])),
+            ("a copy", "WH5", m => GeneratedHinges.Copy(m, "W1H1", "FH1")), ("another name", "WH7", m => GeneratedHinges.Rename(m, "W1H1", "MYH")), ("a copy of ETABS's own", "WH8", m => GeneratedHinges.Copy(m, "W2H1", "FH1")),
+        })
+            yield return ($"edb wall hinges: {what} is saved as ETABS saves it, and again changes nothing", () =>
             {
-                var r = EdbSave.Save(file, m, output);
-                Check(r.Written && r.Refused.Count == 0, string.Join("; ", r.Refused));
-                List<string> Hinges(string f, string at) => [.. ProgramFileDiff.Dump(ProgramModel.Open(f), 6, null).Where(l => l.StartsWith(at))];
-                foreach (var at in new[] { "/11/0/", "/11/1/" }) Check(Hinges(output, at).SequenceEqual(Hinges(file, at)), "the walls' own hinges changed");
-                Check(GeneratedHinges.Current(EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(output)))).Count == 2, "the copy is taken for a wall's");
-            }
-            finally { File.Delete(output); }
-        });
+                string Theirs(string name) => Path.Combine(Path.GetDirectoryName(File1)!, name);
+                var m = EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(Theirs("WH3.EDB"))));
+                change(m);
+                var (one, two) = (Path.Combine(Path.GetTempPath(), $"cpm-{theirs}-{Guid.NewGuid():N}.EDB"), Path.Combine(Path.GetTempPath(), $"cpm-{theirs}-{Guid.NewGuid():N}.EDB"));
+                try
+                {
+                    var r = EdbSave.Save(Theirs("WH3.EDB"), ModelFile.FromJson(ModelFile.ToJson(m)), one);
+                    Check(r.Written && r.Refused.Count == 0, string.Join("; ", r.Refused));
+                    List<string> Hinges(string f) { var p = ProgramModel.Open(f); return [.. ProgramFileDiff.Dump(p, 4, null).Where(l => l.Contains("/Hinge/")), .. ProgramFileDiff.Dump(p, 6, null).Where(l => l.StartsWith("/11/") && !l.Contains("Guid"))]; }
+                    var (ours, etabs) = (Hinges(one), Hinges(Theirs(theirs + ".EDB")));
+                    Check(ours.SequenceEqual(etabs), $"{ours.Count} and {etabs.Count}; ours {ours.Except(etabs).FirstOrDefault()} | theirs {etabs.Except(ours).FirstOrDefault()}");
+                    Check(!EdbSave.Save(one, m, two).Edits.Any(e => e.Contains("hinge")), "the saved change is made again");
+                    // SSC1 is the name the fibers' form gives the material's own curve, and blank says the same (K02).
+                    string Line(string l) => string.Join(' ', l.Replace("SSC1", " ").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(t => double.TryParse(t, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : t));
+                    List<string> Text(IEnumerable<string> lines) => lines.Select(Line).Where(l => l.StartsWith("HINGE \"")).ToList();
+                    var back = EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(one)));
+                    var said = Text(File.ReadAllLines(Theirs(theirs + ".e2k")));
+                    foreach (var x in new[] { m, back })
+                    {
+                        var t = Text(CsiProMax.E2k.E2kWriter.Write(x, null, []).Split('\n').Select(l => l.TrimEnd('\r')));
+                        Check(t.SequenceEqual(said), $"the .e2k: {t.Count} and {said.Count}; {t.Except(said).FirstOrDefault()} not {said.Except(t).FirstOrDefault()}");
+                    }
+                }
+                finally { File.Delete(one); File.Delete(two); }
+            });
     }
 }

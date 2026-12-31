@@ -158,6 +158,52 @@ public sealed partial class EdbEdits
     /// the hinge the user's (WH.EDB beside WH3.EDB, WALLHINGE of 2026-12-31).</summary>
     internal static bool GeneratedHinge(Value property) => MadeForObject(property) && property.Items![18].Bytes is { Length: 8 } own && BitConverter.ToInt32(own) != 0;
 
+    /// <summary>True for a P-M3 fiber hinge with fibers of its own, ETABS's or the user's.</summary>
+    internal static bool OwnFibers(Value property) => property.Format == 3 && property.Items is { Count: > 19 } f && f[HingeKindA].Number == 12
+        && property.Field("FiberHinge") is { Items.Count: > 0 } own && own.Items[0].Number == 0 && own.Field("Fibers")?.Items is { Count: > 0 };
+
+    /// <summary>True for an area with a hinge that names the user's property at this place in the list, from 1 (WH3).</summary>
+    internal static bool UsesHinge(Value shell, int place) => HasWallHinges(shell) && shell.Field("Hinge")!.Field("Hinges")!.Items!.Any(h => h.Items is { Count: > 0 } i && i[0].Bytes is { Length: 8 } b && BitConverter.ToInt32(b) == place);
+
+    Value UserFiberHinge(string name, string what) => ItemsAt(LoadsSection, HingePropertyList).FirstOrDefault(h => h.Field("Name")?.Text == name) is { } h && OwnFibers(h) ? h
+        : throw Refused($"{what} {name}, which is not a fiber hinge with fibers of its own");
+
+    /// <summary>Add Copy of Property on a fiber hinge: the whole record again at the end of the list under its new name, the user's (WH5; WH8 of one ETABS made).</summary>
+    public void CopyFiberHinge(string from, string name)
+    {
+        var list = Model.Section(LoadsSection).Items![HingePropertyList].Items!;
+        if (list.Exists(h => h.Field("Name")?.Text == name)) throw Refused($"a second hinge property named {name}");
+        var copy = Fresh(UserFiberHinge(from, "copying"));
+        SetText(copy.Field("Name")!, name);
+        copy.Items![18].Bytes = [0, 0, 0, 0, .. copy.Items[18].Bytes![4..]];
+        list.Add(copy);
+        Changed();
+    }
+
+    /// <summary>Another name for a user's fiber hinge: the name alone changes, its wall has it by its place (WH7).</summary>
+    public void RenameFiberHinge(string name, string to)
+    {
+        if (ItemsAt(LoadsSection, HingePropertyList).Any(h => h.Field("Name")?.Text == to)) throw Refused($"a second hinge property named {to}");
+        SetText(UserFiberHinge(name, "renaming").Field("Name")!, to);
+        Changed();
+    }
+
+    /// <summary>Areas, places and materials of a user's fibers, each where it differs and nothing else (WH4). Fibers added or taken out are
+    /// refused until a save of ETABS's shows them.</summary>
+    public void SetHingeFibers(string name, IReadOnlyList<(string Material, double Area, double Coord2)> to)
+    {
+        var fibers = UserFiberHinge(name, "changing").Field("FiberHinge")!.Field("Fibers")!.Items!;
+        if (fibers.Count != to.Count) throw Refused($"{to.Count} fibers in hinge {name}, which has {fibers.Count} in the file; no save shows fibers added to it or taken out");
+        for (var i = 0; i < to.Count; i++)
+        {
+            var (area, at, material) = (fibers[i].Field("Area")!, fibers[i].Field("Coord2")!, fibers[i].Field("Material")!);
+            if (area.Double != to[i].Area) SetDouble(area, to[i].Area);
+            if (at.Double != to[i].Coord2) SetDouble(at, to[i].Coord2);
+            if (MaterialNameAt(Model, material.Number) != to[i].Material) material.Number = MaterialOf(to[i].Material).Number;
+        }
+        Changed();
+    }
+
     /// <summary>True for a hinge property ETABS made for an object, also one that is the user's since.</summary>
     internal static bool MadeForObject(Value property) => property.Format == 3 && property.Items is { Count: > 19 } f && f[19].Number > 0;
 

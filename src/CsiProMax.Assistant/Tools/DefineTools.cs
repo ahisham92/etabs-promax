@@ -174,8 +174,23 @@ public static class DefineTools
         if (table == GeneratedHinge.Table)
         {
             var hinge = a.Need("name").Trim();
-            return Core(() => link.Edit(m => GeneratedHinges.Convert(m, hinge) ? (JsonNode)new JsonObject { ["table"] = table, ["name"] = hinge, ["user"] = true }
-                : throw new ToolInputException($"The model has no hinge {hinge} the program made for a wall as it is now.")));
+            var asked = a.TryGetProperty("rows", out var what) && what.ValueKind == JsonValueKind.Array ? what.EnumerateArray().ToList() : [];
+            string Of(JsonElement x, string key) => x.TryGetProperty(key, out var v) ? v.ToString().Trim() : "";
+            double Num(JsonElement x, string key) => E2kText.TryNumber(Of(x, key), out var v) ? v : throw new ToolInputException($"A fiber's {key} is a number.");
+            var (act, to) = asked.Count == 0 ? ("Convert", "") : (Of(asked[0], "Do"), Of(asked[0], "To"));
+            return Core(() => link.Edit(m =>
+            {
+                try
+                {
+                    if (act == "Convert") { if (!GeneratedHinges.Convert(m, hinge)) throw new ToolInputException($"The model has no hinge {hinge} the program made for a wall as it is now."); }
+                    else if (act == "Copy") GeneratedHinges.Copy(m, hinge, to);
+                    else if (act == "Rename") GeneratedHinges.Rename(m, hinge, to);
+                    else if (act == "Fibers") GeneratedHinges.SetFibers(m, hinge, [.. asked.Skip(1).Select(x => new GeneratedFiber(Num(x, "Area"), Num(x, "Coord2"), Of(x, "Material"), long.TryParse(Of(x, "Color"), out var c) ? c : 0))]);
+                    else throw new ToolInputException($"'{act}' is not Convert, Copy, Rename or Fibers.");
+                }
+                catch (ArgumentException x) { throw new ToolInputException(x.Message); }
+                return (JsonNode)new JsonObject { ["table"] = table, ["name"] = to.Length > 0 ? to : hinge, ["user"] = true };
+            }));
         }
         // What SAFE's forms set that no save of SAFE shows a place for (Ahmed 2026-12-23): kept by the Engine, said at each save.
         if (SafeKept.Full(table) is { } kept)

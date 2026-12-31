@@ -91,26 +91,58 @@ public static partial class EdbSave
         return FiberHingeNames(target).Where(n => !had.Contains(n) || HingeChanged(before, target, FiberHingeTables.Keys, n)).Distinct().Where(n => FiberHingeFromRows(target, n, out _) is not null).ToHashSet(StringComparer.Ordinal);
     }
 
-    /// <summary>The hinges ETABS made for walls that the file still has as its own, of those the Engine's model has as the user's.</summary>
+    /// <summary>The P-M3 fiber hinges the file has, for the plan of what the Engine changed of them (GeneratedHinges).</summary>
     static void TakeMadeHinges(StructuralModel before, StructuralModel target, ProgramModel own)
     {
-        if (target.GeneratedHinges?.Exists(h => h.User) != true) return;
-        var made = (own.Section(6).Items?.ElementAtOrDefault(11)?.Items ?? []).Where(EdbEdits.GeneratedHinge).Select(h => h.Field("Name")!.Text).ToHashSet();
-        before.GeneratedHinges = [.. target.GeneratedHinges.Where(h => h.User && made.Contains(h.Name)).Select(h => h with { User = false })];
+        if (target.GeneratedHinges?.Exists(h => h.User) == true) before.GeneratedHinges = FiberHingesOf(own);
     }
 
-    /// <summary>Convert Auto To User Prop (GeneratedHinges.Convert): each hinge that is the user's now and ETABS's own in the file.</summary>
-    static IEnumerable<string> MadeUsers(StructuralModel was, StructuralModel now) =>
-        (was.GeneratedHinges ?? []).Where(h => !h.User && now.GeneratedHinges?.Exists(x => x.User && x.Name == h.Name) == true).Select(h => h.Name);
+    static List<GeneratedHinge> FiberHingesOf(ProgramModel file) => [.. (file.Section(6).Items?.ElementAtOrDefault(11)?.Items ?? []).Where(EdbEdits.OwnFibers)
+        .Select(h => new GeneratedHinge(h.Field("Name")!.Text!, "", "", "", "", 0, 0, [.. h.Field("FiberHinge")!.Field("Fibers")!.Items!.Select(f =>
+            new GeneratedFiber(f.Field("Area")!.Double, f.Field("Coord2")!.Double, EdbEdits.MaterialNameAt(file, f.Field("Material")!.Number) ?? "?", 0))]) { User = !EdbEdits.GeneratedHinge(h) })];
 
+    static bool SameFibers(GeneratedHinge a, GeneratedHinge b) => a.Fibers.Count == b.Fibers.Count && a.Fibers.Zip(b.Fibers).All(x => x.First.Material == x.Second.Material
+        && Math.Abs(x.First.Area - x.Second.Area) <= 1e-9 * Math.Abs(x.Second.Area) && Math.Abs(x.First.Coord2 - x.Second.Coord2) <= 1e-9 * Math.Max(1, Math.Abs(x.Second.Coord2)));
+
+    /// <summary>What the Engine did to the user's fiber hinges, in ETABS's own way for each: Convert Auto To User Prop, a copy, another name,
+    /// other fibers. A hinge is found in the file by its name, else by the last of its earlier ones the file has. Copies come first, while the
+    /// hinge they are of has its name and fibers.</summary>
     static void UserHingePlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
     {
-        foreach (var name in MadeUsers(was, now)) Do($"make hinge {name} the user's", e => e.ConvertHingeToUser(name));
+        if (was.GeneratedHinges is not { } old || now.GeneratedHinges is not { } all) return;
+        var users = all.Where(h => h.User).ToList();
+        var later = new List<Action>();
+        foreach (var h in users)
+        {
+            var file = old.Find(x => x.Name == h.Name);
+            if (file is null && h.CopyOf?.LastOrDefault(n => old.Exists(x => x.Name == n)) is { } from)
+            {
+                Do($"copy hinge {from} as {h.Name}", e => e.CopyFiberHinge(from, h.Name));
+                file = old.Find(x => x.Name == from)!;
+            }
+            else
+            {
+                if (file is null && h.Names?.LastOrDefault(n => old.Exists(x => x.Name == n)) is { } earlier)
+                {
+                    file = old.Find(x => x.Name == earlier)!;
+                    if (!file.User) later.Add(() => Do($"make hinge {earlier} the user's", e => e.ConvertHingeToUser(earlier)));
+                    later.Add(() => Do($"rename hinge {earlier} to {h.Name}", e => e.RenameFiberHinge(earlier, h.Name)));
+                }
+                else if (file is { User: false }) later.Add(() => Do($"make hinge {h.Name} the user's", e => e.ConvertHingeToUser(h.Name)));
+            }
+            if (file is not null && !SameFibers(h, file)) later.Add(() => Do($"change the fibers of hinge {h.Name}", e => e.SetHingeFibers(h.Name, [.. h.Fibers.Select(f => (f.Material, f.Area, f.Coord2))])));
+        }
+        foreach (var step in later) step();
     }
 
-    static IEnumerable<string> UserHingeDifferences(StructuralModel before, StructuralModel target, Lazy<ProgramModel> opened) =>
-        MadeUsers(before, target).Where(n => !(opened.Value.Section(6).Items![11].Items!.Find(h => h.Field("Name")?.Text == n) is { } h && !EdbEdits.GeneratedHinge(h)))
-            .Select(n => $"hinge {n} is not the user's in the file");
+    static IEnumerable<string> UserHingeDifferences(StructuralModel before, StructuralModel target, Lazy<ProgramModel> opened)
+    {
+        if (before.GeneratedHinges is null || target.GeneratedHinges is not { } all) yield break;
+        var file = FiberHingesOf(opened.Value);
+        foreach (var h in all.Where(h => h.User))
+            if (file.Find(x => x.Name == h.Name) is not { User: true } its) yield return $"hinge {h.Name} is not the user's in the file";
+            else if (!SameFibers(h, its)) yield return $"the fibers of hinge {h.Name} are not in the file";
+    }
 
     static void FiberHingePlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
     {

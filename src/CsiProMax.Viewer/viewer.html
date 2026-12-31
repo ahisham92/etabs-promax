@@ -25604,7 +25604,7 @@ async function hmEtHinges() {
   const defs = await hmDefs().catch(() => ({materials: [], frame_sections: []}));
   // Every hinge the model has: its name, type, behaviour and rows, from the 24 tables (and the generated ones).
   const all = [];
-  const own = new Set();   // hinges ETABS made that are made the user's here (Convert Auto To User Prop), written on OK
+  const ops = [], G = "Generated Hinges - Fiber PM3";   // what is done here to the file's own fiber hinges, step by step, written on OK (WH3 to WH8, 2026-12-31)
   for (const t of etHgTypes) for (const force of [false, true]) {
     if (force && etHgNoForce(t)) continue;
     for (const gen of [false, true]) {
@@ -25612,24 +25612,26 @@ async function hmEtHinges() {
       for (const n of [...new Set(rows.map(r => r.Name))]) all.push({name: n, type: t, force, gen, from: gen ? (rows.find(r => r.Name === n) || {}).AssignHinge || "" : "", wall: (((dd.tables || {})[T] || {}).walls || {})[n], rows: rows.filter(r => r.Name === n), h: etHgFromRows(t, force, rows.filter(r => r.Name === n))});
     }
   }
+  for (const e of all) if (e.gen && e.wall && e.wall.user) Object.assign(e, {gen: false, made: true});
+  const fibersOf = (n, h) => ops.push([n, [{Do: "Fibers"}, ...h.fibers.map(f => ({Area: String(+f.area), Coord2: String(+f.c2), Material: f.mat}))]]);
   const out = new Map(), gone = new Set();   // name -> hinge to write; names to delete (written on OK)
-  let showGen = false, details = false, pick = all.filter(x => !x.gen)[0]?.name || "";
+  let did = false, showGen = false, details = false, pick = all.filter(x => !x.gen)[0]?.name || "";
   const d = dialog("Define Frame/Wall Hinge Properties", `${etHgCss}<div class="etH" style="display:flex;gap:12px">
     <fieldset style="flex:1;margin:0"><legend id="hgT">Defined Hinge Props</legend><div class="hpbox" style="height:270px;background:#fff;border:2px solid #333"><table class="hp" id="hgL" style="width:100%;background:#fff"></table></div><div id="hgW" class="kv" style="margin-top:6px;display:none"></div></fieldset>
     <div id="hgR" style="width:170px;display:flex;flex-direction:column"><fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="hgA">Add New Property...</button><button id="hgC">Add Copy of Property...</button><button id="hgM">Modify/Show Property...</button><button id="hgX">Delete Property</button></div></fieldset>
       <label style="margin-top:10px"><input type="checkbox" id="hgDet"> Show Hinge Details</label><label><input type="checkbox" id="hgGen"> Show Generated Props</label><button id="hgV" style="margin-top:14px;display:none">Convert Auto To User Prop</button><div style="flex:1"></div></div></div>`,
     [["OK", async x => {
-      for (const n of own) { const j = await hmRun("define_table_rows", {table: "Generated Hinges - Fiber PM3", name: n, rows: []}, true); if (!j.ok) { formError(x, n + ": " + j.error); return false; } }
+      while (ops.length) { const [n, rows] = ops[0], j = await hmRun("define_table_rows", {table: G, name: n, rows}, true); if (!j.ok) { formError(x, n + ": " + j.error); return false; } ops.shift(); did = true; }
       for (const n of gone) for (const e of all.filter(e => e.name === n && !e.gen)) { const j = await hmRun("define_table_rows", {table: etHgTable(e.type, e.force), name: n, rows: []}, true); if (!j.ok) { formError(x, j.error); return false; } }
       for (const [n, h] of out) {
         for (const e of all.filter(e => e.name === n && !e.gen && etHgTable(e.type, e.force) !== etHgTable(h.type, h.force))) { const j = await hmRun("define_table_rows", {table: etHgTable(e.type, e.force), name: n, rows: []}, true); if (!j.ok) { formError(x, j.error); return false; } }
         const j = await hmRun("define_table_rows", {table: etHgTable(h.type, h.force), name: n, rows: etHgRows(h)}, true); if (!j.ok) { formError(x, n + ": " + j.error); return false; }
       }
-      if (out.size || gone.size || own.size) hmSay("Done: hinge properties. Edit > Undo steps back.");
+      if (out.size || gone.size || did) hmSay("Done: hinge properties. Edit > Undo steps back.");
       d.close();
     }, true], ["Cancel"]], {width: 470});
   dfInto(d, "#hgR");
-  const live = () => { const m = new Map(); for (const e of all) if (!gone.has(e.name) || e.gen) m.set(e.name + (e.gen ? "\u0001" : ""), e.gen && (own.has(e.name) || e.wall && e.wall.user) ? {...e, gen: false, from: "N.A.", made: true} : e); for (const [n, h] of out) m.set(n, {name: n, type: h.type, force: h.force, gen: false, from: "", h}); return [...m.values()]; };
+  const live = () => { const m = new Map(); for (const e of all) if (!gone.has(e.name) || e.gen) m.set(e.name + (e.gen ? "\u0001" : ""), e); for (const [n, h] of out) m.set(n, {name: n, type: h.type, force: h.force, gen: false, from: "", h}); return [...m.values()]; };
   const paint = () => {
     const list = live().filter(e => showGen || !e.gen).sort((a, b) => byNumber(a.name, b.name));
     if (!list.some(e => e.name === pick)) pick = list[0]?.name || "";
@@ -25638,7 +25640,7 @@ async function hmEtHinges() {
     d.querySelectorAll("#hgL tr[data-n]").forEach(tr => { tr.onclick = () => { pick = tr.dataset.n; paint(); }; tr.ondblclick = () => { pick = tr.dataset.n; edit(pick); }; });
     const has = !!pick, it = has && list.find(e => e.name === pick), gen = it && it.gen, v = q(d, "#hgV");
     v.style.display = showGen ? "" : "none"; v.disabled = !(gen && it.wall);
-    q(d, "#hgC").disabled = !has; q(d, "#hgM").disabled = !has; q(d, "#hgX").disabled = !has || gen || !!it.made;
+    q(d, "#hgC").disabled = !has; q(d, "#hgM").disabled = !has; q(d, "#hgX").disabled = !has || gen;
   };
   const find = n => out.get(n) || (live().find(e => e.name === n) || {}).h;
   const taken = () => new Set(live().map(e => e.name));
@@ -25649,12 +25651,17 @@ async function hmEtHinges() {
     [["OK", x => { const u = q(x, "[name=hdU]:checked").value; setTimeout(() => one(null, null, u)); }], ["Cancel"]], {width: 230}); };
   q(d, "#hgC").onclick = () => pick && one(pick, true);
   q(d, "#hgM").onclick = () => pick && edit(pick);
-  q(d, "#hgX").onclick = () => { if (!pick) return; out.delete(pick); gone.add(pick); paint(); };
-  // Convert Auto To User Prop: no question asked, the hinge is the user's in the list at once (WH3-2, 2026-12-31). The wall uses it, so
-  // it is not deleted here, and its fibers are looked at in the form that shows them.
-  q(d, "#hgV").onclick = () => { own.add(pick); paint(); };
+  q(d, "#hgX").onclick = () => { if (!pick) return; const e = live().find(e => e.name === pick && e.made);
+    // In ETABS's words (WH6). One that no wall uses is deleted here only if it was copied here: no save shows the other yet.
+    if (e && e.wall.label) return formError(d, `This hinge property can not be deleted! It is assigned to 1 hinges, including one on the area object named ${e.wall.label}!`);
+    if (e && !e.fresh) return formError(d, `${e.name} is in the model file already: delete it in the program itself for now.`);
+    if (e) { all.splice(all.indexOf(e), 1); for (let i = ops.length; i--;) if (ops[i][0] === e.name || ops[i][1][0].To === e.name) ops.splice(i, 1); return paint(); }
+    out.delete(pick); gone.add(pick); paint(); };
+  // Convert Auto To User Prop: no question asked, the hinge is the user's in the list at once (WH3-2, 2026-12-31). Its fibers and
+  // name are changed as any user's hinge's from then on (WH4, WH7).
+  q(d, "#hgV").onclick = () => { const e = all.find(e => e.name === pick && e.gen && e.wall); if (!e) return; Object.assign(e, {gen: false, made: true}); ops.push([pick, []]); paint(); };
   // A wall's fibers are the program's own: shown as it made them, or said to be missing (Ahmed's PC, WALLHINGE of 2026-12-31).
-  const waits = dd.generated_waiting || [], edit = n => { const g = live().find(e => e.name === n && (e.gen || e.made) && e.wall); return g && !out.has(n) ? etHgGenerated(g) : one(n, false); };
+  const waits = dd.generated_waiting || [], edit = n => { const g = live().find(e => e.name === n && e.gen && e.wall); return g && !out.has(n) ? etHgGenerated(g) : one(n, false); };
   paint();
   // Hinge Property Data: the name, Force Controlled (Brittle) or Deformation Controlled (Ductile), and the type.
   function one(n, copy, use) {
@@ -25663,13 +25670,21 @@ async function hmEtHinges() {
     const cache = {};                       // each type's state while the type is changed here
     const key = (t, f) => (f ? "F|" : "D|") + t;
     if (was) cache[key(was.type, was.force)] = was;
-    const h0 = dialog("Hinge Property Data", `${etHgCss}<div class="etH"><fieldset><legend>Hinge Property Name</legend><input type="text" id="hpN" value="${esc(!n ? "FH" + k : copy ? n + " copy" : n)}"></fieldset>
+    const h0 = dialog("Hinge Property Data", `${etHgCss}<div class="etH"><fieldset><legend>Hinge Property Name</legend><input type="text" id="hpN" value="${esc(!n || copy ? "FH" + k : n)}"></fieldset>
       <fieldset style="margin:0"><legend>Hinge Type</legend><label id="hpFL"><input type="radio" name="hpB" value="F" ${was && was.force ? "checked" : ""}> Force Controlled&nbsp; (Brittle)</label><label><input type="radio" name="hpB" value="D" ${was && was.force ? "" : "checked"}> Deformation Controlled&nbsp; (Ductile)</label>
       <select id="hpT" style="width:100%;margin:4px 0 8px"></select><button id="hpMS" style="width:100%">Modify/Show Hinge Property...</button></fieldset></div>`,
       [["OK", x => {
         const nm = q(x, "#hpN").value.trim(); if (!nm) { formError(x, "Give it a name."); return false; }
         if ((!n || copy || nm !== n) && taken().has(nm)) { formError(x, "There is a hinge property named " + nm + " already."); return false; }
-        const h = cur(); if (n && !copy && nm !== n) { out.delete(n); gone.add(n); }
+        const h = cur(), of = n && live().find(e => e.name === n && (e.made || e.gen) && e.wall), fiber = h.type === "Fiber P-M3" && !h.force;
+        if (of && !copy && !fiber) { formError(x, "The type of this hinge is changed in the program itself: the model file has it as Fiber P-M3."); return false; }
+        if (of && fiber) {
+          let e = of; if (copy) all.push(e = {...of, name: nm, gen: false, made: true, fresh: true, wall: {user: true, label: ""}});
+          if (nm !== n) ops.push([n, [{Do: copy ? "Copy" : "Rename", To: nm}]]);
+          if (JSON.stringify(of.h.fibers) !== JSON.stringify(h.fibers)) fibersOf(nm, h);
+          Object.assign(e, {name: nm, h}); pick = nm; paint(); return;
+        }
+        if (n && !copy && nm !== n) { out.delete(n); gone.add(n); }
         gone.delete(nm); out.set(nm, h); pick = nm; paint();
       }], ["Cancel"]], {width: 250});
     const fr = () => q(h0, "[name=hpB]:checked").value === "F";
@@ -26364,12 +26379,13 @@ function etHgFibers(name, h, defs) {
   const d = dialog(`Define Fibers for Hinge ${name}  (${h.type})`, `${etHgCss}<div class="etH"><div style="display:grid;grid-template-columns:1fr 160px;gap:10px"><fieldset><legend>Control</legend>
       ${pm3 ? `<label><input type="checkbox" id="fiO" checked> Overlay User Defined Wall on Plot</label><div class="g" style="grid-template-columns:270px 100px 30px;margin-left:30px"><span>Length</span><input type="text" id="fiWL" value="${DL.l === "in" ? 120 : DL.l === "ft" ? 10 : DL.l === "mm" ? 3000 : DL.l === "cm" ? 300 : 3}"><span>${esc(DL.label)}</span><span>Thickness</span><input type="text" id="fiWT" value="${DL.l === "in" ? 12 : DL.l === "ft" ? 1 : DL.l === "mm" ? 300 : DL.l === "cm" ? 30 : 0.3}"><span>${esc(DL.label)}</span></div>`
         : `<label><input type="checkbox" id="fiO" checked> Overlay Frame Section on Plot</label><div class="g" style="grid-template-columns:180px 190px;margin-left:30px"><span>Section</span><select id="fiS">${opts(secs, secs[0])}</select></div>`}
-      <label style="margin-top:40px"><input type="checkbox" id="fiG"> Make All Fibers Gray</label></fieldset><canvas id="fiP" width="155" height="155" style="border:1px solid #999"></canvas></div>
+      <label style="margin-top:40px"><input type="checkbox" id="fiG" checked> Make All Fibers Gray</label></fieldset><canvas id="fiP" width="155" height="155" style="border:1px solid #999"></canvas></div>
     <fieldset><legend>Fiber Definition Data</legend><div class="hpbox" style="height:260px"><table class="hp" id="fiT" style="width:100%"></table></div>
       <div class="rw" style="margin-top:8px">${pm3 ? "" : `<button id="fiS3">Sort by Coord3</button>`}<button id="fiS2">Sort by Coord2</button><span style="flex:1"></span><button id="fiAdd">Add Fiber</button><button id="fiDel">Delete Selected Fibers</button></div></fieldset>
     <button class="btn" id="fiPr" style="width:180px">Show Properties...</button></div>`,
     [["OK", () => { read(); h.fibers = fib; }], ["Cancel"]], {width: 700});
-  const read = () => d.querySelectorAll("#fiT tr[data-i]").forEach(tr => { const f = fib[+tr.dataset.i]; f.area = DA.back(+q(tr, "[data-f=area]").value || 0); f.c2 = DL.back(+q(tr, "[data-f=c2]").value || 0); if (!pm3) f.c3 = DL.back(+q(tr, "[data-f=c3]").value || 0); const m = q(tr, "[data-f=mat]").value.split("  ///  "); f.mat = m[0]; f.ssc = m[1] || "SSC1"; });
+  const read = () => d.querySelectorAll("#fiT tr[data-i]").forEach(tr => { const f = fib[+tr.dataset.i], num = (k, at, D) => { const b = q(tr, `[data-f=${k}]`); if (b.value !== b.defaultValue) { f[at] = D.back(+b.value || 0); b.defaultValue = b.value; } }; // a cell left as shown keeps all its digits (WH4)
+    num("area", "area", DA); num("c2", "c2", DL); if (!pm3) num("c3", "c3", DL); const m = q(tr, "[data-f=mat]").value.split("  ///  "); f.mat = m[0]; f.ssc = m[1] || "SSC1"; });
   const plot = () => {
     const cv = q(d, "#fiP"), g = cv.getContext("2d"), Wd = cv.width, H = cv.height; g.fillStyle = "#fff"; g.fillRect(0, 0, Wd, H);
     for (let i = 0; i <= 16; i++) { g.strokeStyle = i % 4 ? "#e4e4e4" : "#999"; g.beginPath(); g.moveTo(i * Wd / 16, 0); g.lineTo(i * Wd / 16, H); g.stroke(); g.beginPath(); g.moveTo(0, i * H / 16); g.lineTo(Wd, i * H / 16); g.stroke(); }
