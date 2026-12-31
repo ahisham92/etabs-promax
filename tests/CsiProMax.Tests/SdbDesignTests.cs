@@ -343,6 +343,15 @@ static class SdbDesignTests
             }
             finally { File.Delete(copy); }
         });
+        yield return ("sdb design codes: what the Run puts in goes on after bracing that is all there, and AASHTO LRFD preferences are not sent but named", () =>
+        {
+            var api = new BracedAashto();
+            var link = new SafeMemory(new CsiProMax.Assistant.Etabs.MemoryEtabs(), new object(), CsiProMax.Assistant.Etabs.CsiProgram.Sap2000) { Api = api, Listed = [.. BracedAashto.Tables.Keys.Select(k => new CsiProMax.Assistant.Etabs.TableName(k, k, false))] };
+            var said = new List<string>();
+            CsiProMax.Assistant.Sap2000.SapDesignAtRun.Put(link, [new("FRAME DESIGN BRACING - POINT", "#Frame", "DSS1", "Frame", "DSS1"), new("FRAME DESIGN BRACING - POINT", "#Frame", "DSS1", "RelDist", "0.4"),
+                new("PREFERENCES - STEEL DESIGN - AASHTO-LRFD-2020", "", "", "PatLLF", "0.74"), new("PREFERENCES - STEEL DESIGN - AASHTO-LRFD-2020", "", "", "PhiC", "0.95")], said);
+            That(said.Count == 2 && said[0].Contains("did not keep") && said[0].Contains("PatLLF 0.74") && !said[0].Contains("PhiC") && said[1].StartsWith("2 "), string.Join(" / ", said));
+        });
         // A row of them sent through the table damaged the model open in SAP2000 26.3 ("System memory preserve error for OptimizationD!", PC check 2026-12-30).
         yield return ("sdb design targets: never sent to SAP2000, by the Run, the chat's tables or the .s2k, and named", () =>
         {
@@ -828,6 +837,22 @@ static class SdbDesignTests
         });
     }
 }
+
+    /// <summary>A SAP2000 with steel code AASHTO LRFD 2020 and one bracing; it has no call that applies a table, so sending one fails.</summary>
+    public sealed class BracedAashto
+    {
+        public static readonly Dictionary<string, (string[] Fields, string[] Data)> Tables = new()
+        {
+            ["Frame Design Bracing - Point"] = (["Frame", "RelDist"], ["DSS1", "0.4"]), ["Preferences - Steel Design - AASHTO-LRFD-2020"] = (["PatLLF", "PhiC"], ["0.75", "0.95"]),
+        };
+        public TablesOf DatabaseTables { get; } = new();
+        public sealed class TablesOf
+        {
+            public int GetAvailableTables(ref int n, ref string[] keys, ref string[] names, ref int[] import) { keys = names = [.. Tables.Keys]; (n, import) = (keys.Length, new int[keys.Length]); return 0; }
+            public int CancelTableEditing() => 0;
+            public int GetTableForEditingArray(string key, string group, ref int version, ref string[] fields, ref int records, ref string[] data) { (fields, data) = Tables[key]; records = 1; return 0; }
+        }
+    }
 
     /// <summary>A SAP2000 with one design table, which remembers what it was asked for.</summary>
     public sealed class OneDesignTable
