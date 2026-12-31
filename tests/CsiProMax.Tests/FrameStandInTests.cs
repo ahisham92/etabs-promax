@@ -256,15 +256,21 @@ static class FrameStandInTests
             const string plain = "Frame Section Property Definitions - Concrete Rectangular";
             stuck.Names = [new TableName(plain, plain, false)];
             ShapeTables Tables() { var t = new ShapeTables([new(plain, "Section", "C1", "", new() { ["Material"] = "C30", ["t3"] = "500" })]); t.Rows[plain] = [new() { ["Name"] = "C1", ["Material"] = "C30", ["t3"] = "500" }]; return t; }
-            stuck.Api = Tables();
-            Check(EtabsDesignAtRun.PutInto(link, engine.Model).Count == 0 && ((ShapeTables)stuck.Api!).Applies == 0, "a model without such a section is left alone");
+            var api = Tables(); stuck.Api = api;
+            Check(EtabsDesignAtRun.PutInto(link, engine.Model).Count == 0 && api.Applies == 0, "a model without such a section is left alone");
             Ok(engine, "define_frame_shape", new { name = "FP", shape = "Filled Steel Pipe", material = Steel, extras = new { t3 = "300", tw = "10", FillMat = Concrete } });
             Check(EdbSave.WorkedOutClose(engine.Model) is ["FP"], "the section is one of them");
+            // A plain size too, only where the rules do not give ETABS's own values.
+            var plainly = E2kReader.Read(Blank);
+            plainly.Units = new CsiProMax.Model.Units { Force = "N", Length = "MM", Temperature = "C" };
+            FrameSection Sized(string name, string shape, string sizes) { var f = new FrameSection { Name = name }; f.Lines.Add([.. E2kText.Tokenize($"MATERIAL \"{Steel}\" SHAPE \"{shape}\" {sizes}")]); return f; }
+            plainly.FrameSections.AddRange([Sized("I1", "Steel I/Wide Flange", "D 400 B 200 TF 15 TW 10"), Sized("I2", "Steel I/Wide Flange", "D 300 B 200 TF 10 TW 199"), Sized("T1", "Concrete Trapezoid", "D 600 B 400 BB 300"), Sized("T2", "Concrete Trapezoid", "D 500 B 300 BB 301")]);
+            Check(EdbSave.WorkedOutClose(plainly) is ["I2", "T2"], string.Join(", ", EdbSave.WorkedOutClose(plainly)));
             var said = new List<string>();
             var report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
-            Check(((ShapeTables)stuck.Api!).Applies == 1 && ((ShapeTables)stuck.Api!).Rows[plain] is [{ } row] && row["t3"] == "500" && said.Count == 1, "one plain row, as it was");
+            Check(api.Applies == 1 && api.Rows[plain] is [{ } row] && row["t3"] == "500" && said.Count == 1, "one plain row, as it was");
             Check(report.Count == 1 && report[0].Contains("section FP itself") && report[0].Contains("FP by 2%"), string.Join(" | ", report));
-            stuck.Api = Tables(); ((ShapeTables)stuck.Api!).Refuses = plain;
+            stuck.Api = api = Tables(); api.Refuses = plain;
             report = EtabsDesignAtRun.PutInto(link, engine.Model);
             Check(report.Count == 1 && report[0].Contains("did not work") && report[0].Contains("FP"), string.Join(" | ", report));
         });
@@ -301,7 +307,7 @@ static class FrameStandInTests
             engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines.RemoveAt(engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines.Count - 1);
 
             // One apply for all is refused by one table: each goes in on its own, and that one is named.
-            stuck.Api = api = new ShapeTables(rows) { Refuses = FrameTableShapes.Table("Buckling Restrained Brace")! };
+            stuck.Api = api = new ShapeTables(rows) { Refuses = FrameTableShapes.Table("BU I Cover Plate")! };
             said.Clear();
             report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
             Check(api.Rows.Count == rows.Count - 1 && report.Count == 2 && report[1].Contains("section S-BRB t3 200") && !report[1].Contains("S-SJ") && report[1].Contains("not this one"), string.Join(" | ", report));

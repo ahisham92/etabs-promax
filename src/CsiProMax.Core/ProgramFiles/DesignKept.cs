@@ -45,7 +45,8 @@ public static partial class DesignKept
             foreach (var (table, rows) in a.Tables ?? [])
                 if (EdbBracing.Has(table) && !fromText) continue; // in the frame's own records since 2026-12-31
                 else if (AssignTables.IsDesignRows(table)) foreach (var each in rows) yield return new(table, a.Label + "@" + a.Story, each.Where(f => Said(f.Value)).ToDictionary());
-                else if (rows is [var row, ..] && row.Where(f => f.Key is not ("Type" or "UniqueName" or "Story" or "Label") && Said(f.Value) && EdbModel.HasNoPlace(table, f.Key)).ToDictionary() is { Count: > 0 } values)
+                else if (rows is [var row, ..] && row.Where(f => f.Key is not ("Type" or "UniqueName" or "Story" or "Label") && Said(f.Value)
+                    && (EdbModel.HasNoPlace(table, f.Key) || fromText && f.Key.StartsWith("BEff", StringComparison.Ordinal))).ToDictionary() is { Count: > 0 } values) // b-eff is in the .EDB, and ETABS's text has no word for it (WF, 2026-12-31)
                     yield return new(table, a.Label + "@" + a.Story, values);
         foreach (var a in m.AreaAssigns)
             foreach (var (table, rows) in a.Tables ?? [])

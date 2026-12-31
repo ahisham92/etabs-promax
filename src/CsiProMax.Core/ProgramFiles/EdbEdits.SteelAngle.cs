@@ -30,11 +30,11 @@ public sealed partial class EdbEdits
 {
     /// <summary>Why a steel angle of these sizes is not proven, or null: smaller or thinner than anything ETABS was seen to
     /// follow the rules on, or an inner corner on a slice line that ETABS was not seen to make (AngleOnLine). Two thicknesses follow the same rules:
-    /// all 308 of SWEEP5 to SWEEP9 and SWEEP17 within these limits are ETABS's own to 1e-9 (2026-12-23).</summary>
+    /// all 308 of SWEEP5 to SWEEP9 and SWEEP17 within these limits are ETABS's own to 1e-9 (2026-12-23), and 13 more of 10 to 28 mm or thin or thick to 1e-6 (T3, 2026-12-31).</summary>
     public static string? AngleUnknown(double d, double b, double tf, double tw, double lengthM) =>
         !ByRule(lengthM) ? NotMadeInEtabs(lengthM, "L", d, b, tf, tw)
         : AngleInMm(d, b, tf, tw) is not null ? null
-        : Math.Min(d, b) * lengthM < 0.0299 ? $"{SteelSizeRefusal} an angle under 30 mm"
+        : Math.Min(d, b) * lengthM < 0.00999 ? $"{SteelSizeRefusal} an angle under 10 mm"
         : Math.Min(tf, tw) < 0.0099 * Math.Max(d, b) ? $"{SteelSizeRefusal} an angle thinner than 1/100 of its leg"
         : Math.Abs(1 - tf / d - tw / b) < 0.025 ? $"{SteelSizeRefusal} an angle whose inner corner is in line with its ends"
         : AngleOnLine(d, tf) ? $"{SteelSizeRefusal} a corner on one of its slice lines ({N(d)} x {N(b)} x {N(tf)})"
