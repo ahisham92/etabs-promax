@@ -156,8 +156,16 @@ internal static class ResultsCheck
         if (content["manifest"] is not JsonObject manifest || content["tables"] is not JsonObject tables || manifest["notes"] is not JsonArray said) return [];
         var done = new List<string>();
         var ran = new HashSet<string>(StringComparer.Ordinal);
-        if (tables["Base Reactions"] is JsonObject bases && (bases["fields"] as JsonArray ?? []).Select(f => f?.ToString()).ToList().IndexOf("OutputCase") is var case0 && case0 >= 0)
-            foreach (var r in bases["rows"] as JsonArray ?? []) ran.Add(r?[case0]?.ToString() ?? "");
+        var loaded = new HashSet<string>(StringComparer.Ordinal);
+        var names = (tables["Base Reactions"]?["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList();
+        if (tables["Base Reactions"] is JsonObject bases && names.IndexOf("OutputCase") is var case0 && case0 >= 0)
+            foreach (var r in (bases["rows"] as JsonArray ?? []).OfType<JsonArray>())
+            {
+                var c = r[case0]?.ToString() ?? "";
+                ran.Add(c);
+                // The case's own columns are words and step numbers; a force other than 0 follows them.
+                if (Enumerable.Range(0, r.Count).Any(i => i < names.Count && names[i] is "FX" or "FY" or "FZ" or "MX" or "MY" or "MZ" or "GlobalFX" or "GlobalFY" or "GlobalFZ" && double.TryParse(r[i]?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && Math.Abs(v) > 1e-9)) loaded.Add(c);
+            }
         foreach (var name in tables.Select(t => t.Key).Where(Combos.IsSumTable).ToList())
         {
             var cut = said.Where(n => n?.ToString() is { } s && s.StartsWith($"'{name}' was read for ", StringComparison.Ordinal)).ToList();
@@ -169,7 +177,8 @@ internal static class ResultsCheck
             if (oc < 0 || ct < 0) continue;
             var rows = (table["rows"] as JsonArray ?? []).Select(r => (r as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray()).Where(r => r[ct] != "Combination").ToList();
             var have = rows.Select(r => r[oc]).ToHashSet(StringComparer.Ordinal);
-            var left = e.LoadCases().Where(c => !have.Contains(c)).ToList();
+            // Those with a reaction first: the others most often have no row at all.
+            var left = e.LoadCases().Where(c => !have.Contains(c)).OrderBy(c => loaded.Contains(c) ? 0 : 1).ToList();
             if (left.Count == 0) continue;
             say?.Invoke($"Reading {name} for the {left.Count} load cases there was no time for");
             var notes = new List<string>();
@@ -206,8 +215,8 @@ internal static class ResultsCheck
         return done;
     }
 
-    /// <summary>How long the load cases left out of one table may take: the large model's 110 of "Diaphragm Forces" took 6.4 minutes (2026-12-31).</summary>
-    internal static TimeSpan LeftMost { get; set; } = TimeSpan.FromMinutes(8);
+    /// <summary>How long the load cases left out of one table may take: the large model's 110 of "Diaphragm Forces" took 6.4 minutes, and 80 of them 8.7 with other work on the PC (2026-12-31).</summary>
+    internal static TimeSpan LeftMost { get; set; } = TimeSpan.FromMinutes(12);
 
     /// <summary>The load cases left out asked for in one call: at up to 3.5 s each, well within the 3 minutes a call is waited for.</summary>
     private const int LeftAtOnce = 20;

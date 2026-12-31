@@ -1203,6 +1203,8 @@ namespace ETABSv1
         int SetCaseSelectedForOutput(string name, bool selected);
         int SetComboSelectedForOutput(string name, bool selected);
         int SetOptionMultiStepStatic(int value);
+        int GetOptionModeShape(ref int first, ref int last, ref bool all) => 0;
+        int SetOptionModeShape(int first, int last, bool all) => 0;
     }
     public interface cNumResults
     {
