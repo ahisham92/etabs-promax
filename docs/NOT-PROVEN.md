@@ -526,13 +526,9 @@ the Resultant one too (0.123 asked, 0.03898773 the largest: every joint moved 3.
 | --- | --- |
 | A Highway Curve in plan is drawn as an arc at the corner, where SAP2000's own points are wrong (it saved numbers that are none, 2026-12-31); a circular arc has fewer points than SAP2000 draws, on the same arc; a Highway Curve in elevation given a radius | The twelve saves of one line of each kind: eight the same point for point | None: SAP2000 kept the Engine's points as they were when it saved the file again |
 
-**Still beside the file** (`<name>.sdb.not-proven.json`): the number SAP2000 gives to the word is not known, and a wrong number once closed SAP2000. The
-Engine's Run puts these in through SAP2000's own tables before the analysis and reads them back. Opening the .SDB in SAP2000 by hand does not show them. A
-material with one of them keeps all its other values in the file:
-
-| What | The save that shows it |
-| --- | --- |
-| The Pushover named set | SAP2000 refused the row for a nonlinear static case not run yet: one after a pushover analysis |
+**Still beside the file** (`<name>.sdb.not-proven.json`): only a value whose word no save showed. The Engine's Run puts these in through SAP2000's own
+tables before the analysis and reads them back. The last definition kept there, the Pushover named set, is in the .SDB since SAP2000 saved one of each kind for a case pushed to a
+displacement, and opened and kept the Engine's own (NPQ15 and NPQ16, 2026-12-31).
 
 The form of **Analyze > Modify Undeformed Geometry** is laid out as SAP2000 26.3's (pictures of 2026-12-31), with its directions and its selected joints only.
 No save has the change made for some joints or for two of the three directions: the joints left out keep their own place in the file, and the directions are
