@@ -6681,6 +6681,7 @@ function setRes(mode) {
 function zoomAll(k) { const p = panes[active]; if (!p || !p.M) return; go(p, {...p.cam, hh: p.cam.hh * k}); }
 function hideObjs(ids) { ids.forEach(id => hidden.objs.add(id)); hiddenVersion++; sel.clear(); selChanged(); }
 function act(name) {
+  dlgFollow.by = name;
   const p = panes[active];
   hideMenus();
   activeView(); // menus act on the active window's display options
@@ -7032,9 +7033,62 @@ function dialog(title, body, buttons, opts) {
   dt.addEventListener("pointerdown", e => { if (e.target.closest(".x")) return; const sx = e.clientX - d.offsetLeft, sy = e.clientY - d.offsetTop; dt.setPointerCapture(e.pointerId); dt.onpointermove = m => { d.style.left = Math.max(0, m.clientX - sx) + "px"; d.style.top = Math.max(0, m.clientY - sy) + "px"; }; dt.onpointerup = () => dt.onpointermove = null; });
   d.querySelectorAll(".itabs button").forEach(b => b.onclick = () => { d.querySelectorAll(".itabs button").forEach(x => x.classList.toggle("on", x === b)); d.querySelectorAll(".ipage").forEach(x => x.classList.toggle("on", x.dataset.page === b.dataset.page)); });
   const first = d.querySelector("select:not(:disabled), input:not([readonly]):not(:disabled):not([type=hidden])"); if (first && !opts.float) first.focus();
-  d.close = close;
+  d.close = close; d.veil = veil;
+  if (explore.quiet) { d.style.visibility = "hidden"; if (veil) veil.style.visibility = "hidden"; }
+  if (opts.float && !opts.info) dlgFollow.add(d, title);
   return d;
 }
+// ---- Windows that stay open beside the view follow the model (Ahmed 2026-12-31, 3.12 of the list from Cobalt, by Joey (cubicrootofi), for ETABS,
+// SAP2000 and SAFE models): after an edit, a rename, an undo or a change by the chat, a list window is made again by the
+// command that opened it, in its place, with what was picked and typed in it; one that has nothing to show any more
+// closes. The table and Object Information windows follow by themselves; the check for instabilities says it is out of date. ----
+const dlgFollow = {
+  by: "", wait: 0, busy: false, open: new Map(), kinds: /^(Select (?!Load)|Summary of Design Results$|Display Shear Wall Design Results$|Slab Design$|Concrete Shell Design Results$|Crack Width$|Story Response|.*(?:Coverage|Schedule)$)/,
+  add(d, title) { if (this.busy) { this.made = d; d.style.visibility = "hidden"; } if (this.by && this.kinds.test(title)) this.open.set(d, this.by); },
+  // What the user picked and typed, by each box's own mark in the form.
+  fields(d) {
+    const out = [], quote = v => JSON.stringify(String(v));
+    d.querySelectorAll("input, select, textarea").forEach(b => {
+      const data = [...b.attributes].find(a => a.name.startsWith("data-") && a.name !== "data-boxwas" && a.name !== "data-boxnum");
+      const at = b.id ? "#" + CSS.escape(b.id) : b.type === "radio" && b.name ? `input[name=${quote(b.name)}][value=${quote(b.value)}]` : data ? `[${data.name}=${quote(data.value)}]` : b.name ? `[name=${quote(b.name)}]` : ""; if (!at) return;
+      const names = b.tagName === "SELECT" ? [...b.options].map(o => o.value) : null;
+      out.push(b.multiple ? {at, names, many: [...b.selectedOptions].map(o => o.value)} : /^(checkbox|radio)$/.test(b.type) ? {at, on: b.checked} : {at, names, value: b.value});
+    });
+    return out;
+  },
+  put(d, list) {
+    for (const f of list) {
+      const b = d.querySelector(f.at); if (!b) continue; const say = () => ["input", "change"].forEach(e => b.dispatchEvent(new Event(e, {bubbles: true})));
+      // One name gone from a list and one new in it is a rename: what was picked stays picked under its new name.
+      if (f.names) { const now = [...b.options].map(o => o.value), gone = f.names.filter(n => !now.includes(n)), come = now.filter(n => !f.names.includes(n)); if (gone.length === 1 && come.length === 1) { if (f.many) f.many = f.many.map(n => n === gone[0] ? come[0] : n); else if (f.value === gone[0]) f.value = come[0]; } }
+      if (f.many) { [...b.options].forEach(o => { o.selected = f.many.includes(o.value); }); continue; }
+      if ("on" in f) { if (b.checked !== f.on && (b.type !== "radio" || f.on)) { b.checked = f.on; say(); } continue; }
+      if (b.value === f.value || b.tagName === "SELECT" && ![...b.options].some(o => o.value === f.value)) continue;
+      b.value = f.value; say();
+    }
+  },
+  changed() {
+    clearTimeout(this.wait); if (inst.dlg && inst.dlg.isConnected) { const h = q(inst.dlg, "#instHead"); if (h) h.textContent = "The model has changed since this check. Press Check again."; }
+    for (const d of this.open.keys()) if (!d.isConnected) this.open.delete(d);
+    if (this.open.size) this.wait = setTimeout(() => this.renew(), 250);
+  },
+  async renew() {
+    // Not under a form that is being filled in, nor while the mouse is at work: at the next quiet moment.
+    if (this.busy || document.querySelector(".veil")) { this.wait = setTimeout(() => this.renew(), 600); return; }
+    this.busy = true; const by = this.by; hm.defs = null; // the names are asked for again, also after an undo or a change by the chat
+    try {
+      for (const [d, name] of [...this.open]) {
+        if (!d.isConnected) { this.open.delete(d); continue; }
+        const was = this.fields(d), focus = d.contains(document.activeElement) && document.activeElement.id, tops = [...d.querySelectorAll(".db, .scroll, select[multiple]")].map(x => x.scrollTop);
+        this.made = null; try { await act(name); for (let i = 0; i < 20 && !this.made; i++) await new Promise(r => setTimeout(r, 50)); } catch (e) { }
+        const n = this.made; this.open.delete(d); if (!d.isConnected) { if (n && n !== d) n.close(); continue; }
+        if (n) { this.put(n, was); n.style.left = d.style.left; n.style.top = d.style.top; if (d.style.height) n.style.height = d.style.height; n.style.width = d.style.width; [...n.querySelectorAll(".db, .scroll, select[multiple]")].forEach((x, i) => { x.scrollTop = tops[i] || 0; }); n.style.visibility = ""; if (focus) { const b = n.querySelector("#" + CSS.escape(focus)); if (b) b.focus(); } }
+        d.close();
+      }
+    } finally { this.busy = false; this.by = by; document.querySelectorAll(".dlg").forEach(d => { if (d.style.visibility === "hidden") d.style.visibility = ""; }); }
+  },
+};
+if (window.cpmOnModel) window.cpmOnModel(() => dlgFollow.changed());
 // Closes a list form before it is shown again with its new rows. A form whose OK is still at work is open over it, so the
 // top one is not the list: closing that one left the old list under the new one after every OK (2026-12-30).
 function closeList() {
@@ -9669,15 +9723,26 @@ async function sapJointInfo(name) {
 window.cpmOnModel(() => {
   const d = document.querySelector(".dlg.info"), o = d && d.shows;
   if (!o || d.pressing || d.touched) return;
-  const now = (o.type === "f" ? frames : areas).find(x => x.name === o.name && x.other === o.other);
+  // What is drawn over a floor, an opening and a joint each have a form of their own; a renamed object is the one that stands in the same place.
+  const same = o.at && (x => x.other === o.other && x.type === o.type && infoAt(x) === o.at);
+  if (o.again) return o.again(o).then(w => { if (!w && d.isConnected) d.close(); });
+  const list = o.type === "f" ? frames : areas, now = list.find(x => x.name === o.name && x.other === o.other) || same && list.find(same);
   if (!now) return d.close ? d.close() : d.remove();
   if (document.activeElement && d.contains(document.activeElement)) document.activeElement.blur();
   const page = (d.querySelector(".itabs button.on") || {dataset: {}}).dataset.page; // and at the tab it was at
   infoWindow(now.id).then(() => { const b = page && document.querySelector(`.dlg.info .itabs button[data-page="${page}"]`); if (b) b.click(); });
 });
+const infoAt = o => (o.type === "f" ? [o.a, o.b] : o.pts || []).map(p => key(...p)).join(" ");
+// Has a form of its own follow the model as the Information window of a member does.
+function infoFollows(w, again) { if (w && w.classList && w.classList.contains("info")) { w.shows = {again}; w.addEventListener("input", () => { w.touched = true; }); } return w; }
+async function jointInfo(name) {
+  const at = pointXyz.get(name), w = await jointInfoOpen(name);
+  infoFollows(document.querySelector(".dlg.info"), async () => { const n = pointXyz.has(name) ? name : at && pointAt.get(key(...at)); if (n === undefined || n === null) return null; await jointInfo(String(n)); return true; });
+  return w;
+}
 async function infoWindow(id, given) {
   const d = await infoOpen(id, given), w = document.querySelector(".dlg.info"), o = given || objOf(id);
-  if (w && o) { w.shows = {type: o.type, name: o.name, other: o.other}; w.addEventListener("input", () => { w.touched = true; }); }
+  if (w && o) { w.shows = {type: o.type, name: o.name, other: o.other, at: infoAt(o), again: given ? async x => openingInfo(x.name) : null}; w.addEventListener("input", () => { w.touched = true; }); }
   return d;
 }
 async function infoOpen(id, given) {
@@ -9791,7 +9856,7 @@ async function infoOpen(id, given) {
   const ad = w.querySelector(".iAdd"); if (ad) ad.onclick = () => { const t = w.querySelector(".iText").value.trim(); if (!t) return; addComment(t, o); w.close(); infoWindow(id); };
   return w;
 }
-async function jointInfo(name) {
+async function jointInfoOpen(name) {
   // Joint Information, in the same window as a member's (Ahmed 2026-11-26: "right click to follow same format").
   const xyz = pointXyz.get(name); if (!xyz) return;
   if (window.cpmLive && program === "sap2000") { const own = await sapJointInfo(name); if (own) return own; }
@@ -10283,11 +10348,98 @@ function wireDesignCard(el) {
 // 26.3's forms 2026-11-27): Project, Coordinate Systems, Properties, Foundations, Other Definitions, Structural Objects,
 // Groups, Loads, Named Output Items. What its nodes open to isn't pictured, so they hold the Define menu's own forms.
 let xTab = "model";
+// ---- the Model Explorer's right-click menus on every definition (Ahmed 2026-12-31, 3.14 of the list from Cobalt, by Joey (cubicrootofi), for ETABS,
+// SAP2000 and SAFE models). Each command goes through the program's own Define form, so its checks, greyed buttons and names hold
+// here as well; the menu's words are the Engine's own. A folder whose names the view does not hold asks its Define form for them
+// when it is opened. ----
+const explore = {
+  quiet: false, names: new Map(), line: Promise.resolve(), wait: 0,
+  lists: "#hmList, #etdL, #efL, #sfL, #zL, #jpL, #lpN, #rbLN", rows: "#kL tr, #gG tbody tr, #hgL tr, table.hp tr, .hmgrid tbody tr",
+  kinds: {"m:materials": "material", "m:frameSections": "frame_section", "m:shellSections": "shell_section", "m:wallSections": "shell_section", "m:decks": "shell_section", "m:ex:tendonsections": "tendon_section", "m:dt:Cable Section Definitions": "cable_section",
+    "m:dt:Solid Property Definitions": "solid_property", "m:patterns": "load_pattern", "m:cases": "load_case", "m:combos": "combination", "m:st:group": "group", "m:st:pier": "pier", "m:st:spandrel": "spandrel", "m:st:diaphragm": "diaphragm",
+    "m:spr:point": "point_spring", "m:spr:line": "line_spring", "m:spr:area": "area_spring", "m:fnRS": "function", "m:fnTH": "function"},
+  verbs: {add: /^(Add|New)(?! Copy| Default| Common| Standard)/, copy: /^Add Copy/, mod: /^(Modify\/Show|Change |Modify (?!Lateral|Multiple))/, del: /^Delete(?! Multiple)/},
+  // The other folders of ETABS's and SAFE's tree: what their Define menu lists, under its own names.
+  folders(part) {
+    const out = [], own = /^m:(materials|frameSections|shellSections|wallSections|decks|patterns|cases|combos|st:group|grids|storyGrid|stories|pdelta|etdSeq|rebarSizes)$/;
+    const walk = (list, path) => list.forEach(i => { if (!i) return; if (Array.isArray(i[1])) return walk(i[1], path + i[0] + " "); if (typeof i[1] === "string" && i[1].startsWith("m:") && !own.test(i[1])) out.push([path, i[0].replace(/\.*$/, ""), i[1]]); });
+    walk(menus().Define || [], "");
+    const of = p => /^(Section Prop|Spring|Strain|Diaph|Pier|Spandrel|Named Assign)/.test(p) ? "props" : /^(Section Cuts|Generalized|Table Named|Performance)/.test(p) ? "named" : "loads";
+    return out.filter(([p, t]) => of(p + t) === part).map(([p, t, a]) => [/^(Functions|Named Assign|Floor Vib)/.test(p) && !/Function/.test(t) ? t + (/^Functions/.test(p) ? " Functions" : "") : t, a]);
+  },
+  html(cmd) { const list = this.names.get(cmd); return !list ? `<div class="leaf kv">...</div>` : list.length ? list.map(n => `<div class="leaf" data-dn="${esc(n)}">${esc(n)}</div>`).join("") : `<div class="leaf kv">none</div>`; },
+  // Opens a Define form unseen, and answers it.
+  async form(cmd) {
+    const had = new Set(document.querySelectorAll(".dlg")), by = dlgFollow.by, at = document.activeElement; this.quiet = true;
+    try { const done = Promise.resolve(act(cmd)).catch(() => {}); let d; for (let i = 0; i < 120 && !d; i++) { d = [...document.querySelectorAll(".dlg")].find(x => !had.has(x)); if (!d) await new Promise(r => setTimeout(r, 40)); } await Promise.race([done, new Promise(r => setTimeout(r, 300))]); if (d && at && at.focus && !d.contains(at)) at.focus(); return d; }
+    finally { this.quiet = false; dlgFollow.by = by; }
+  },
+  show(d) { d.style.visibility = ""; if (d.veil) d.veil.style.visibility = ""; },
+  // The names in a Define form's list, each with the way to pick it.
+  items(d) {
+    const l = d.querySelector(this.lists), say = (b, ...e) => e.forEach(x => b.dispatchEvent(new Event(x, {bubbles: true})));
+    if (l) return [...l.options].map((o, i) => ({name: o.textContent.trim(), pick() { [...l.options].forEach((x, k) => { x.selected = k === i; }); say(l, "input", "change"); }})).filter(x => x.name);
+    return [...d.querySelectorAll(this.rows)].map(tr => { const td = tr.querySelector("td"), b = td && td.querySelector("input:not([type=checkbox])"); return td && {name: (b ? b.value : td.textContent).trim(), pick() { (b || td).dispatchEvent(new MouseEvent("mousedown", {bubbles: true})); if (b) b.focus(); (b || td).click(); }}; }).filter(x => x && x.name);
+  },
+  button(d, verb) { return [...d.querySelectorAll("button")].find(b => this.verbs[verb].test(b.textContent.trim())); },
+  // One form at a time, and none while the engineer has a form open.
+  turn(work) { return this.line = this.line.then(work, work); },
+  ask(cmd) {
+    return this.turn(async () => {
+      if (this.names.has(cmd)) return; while ([...document.querySelectorAll(".veil")].some(v => v.style.visibility !== "hidden")) await new Promise(r => setTimeout(r, 400));
+      const d = await this.form(cmd); this.names.set(cmd, d ? this.items(d).map(x => x.name).filter(n => n !== "NULL") : []); if (d) d.close();
+    });
+  },
+  async fill(el) { const cmd = el.dataset.dc, box = el.querySelector(".exl"); if (!this.names.has(cmd)) await this.ask(cmd); if (box.isConnected) box.innerHTML = this.html(cmd); },
+  run(cmds, name, verb) {
+    return this.turn(async () => {
+      for (const cmd of cmds.split("||")) {
+        const d = await this.form(cmd); if (!d) continue;
+        const it = name && this.items(d).find(x => x.name === name); if (name && !it) { d.close(); continue; }
+        if (it) it.pick(); if (verb === "open") return this.show(d);
+        await new Promise(r => setTimeout(r, 30)); const b = this.button(d, verb);
+        if (!b || b.disabled) { d.close(); return hmSay(`${b ? b.textContent.trim().replace(/\.*$/, "") : "This"}: ${progLabel(program)} does not offer it for ${name || "this list"}${verb === "del" ? ", because it is in use or is the last one" : ""}.`, true); }
+        if (verb !== "del") { this.show(d); b.click(); return; }
+        // Deleted in the form, then the form's own OK keeps it; what the form says against it is shown.
+        b.click(); await new Promise(r => setTimeout(r, 500)); if (!d.isConnected) { const left = [...document.querySelectorAll(".dlg")].pop(); if (left && left.style.visibility !== "hidden" && left.querySelector(this.lists)) left.close(); return; }
+        const err = d.querySelector(".ferr"); if (err && err.textContent.trim()) return this.show(d);
+        const ok = d.querySelector('[data-b="0"]'); this.show(d); if (ok) ok.click(); return;
+      }
+      hmSay(`${name || "The list"} was not found. It may have been renamed or deleted.`, true);
+    });
+  },
+  rename(kind, name) {
+    const d = dialog("Rename", `<div class="g2"><span>Name</span><input id="exN" value="${esc(name)}"></div>`, [["OK", async f => {
+      const to = q(f, "#exN").value.trim(); if (to === name) return true; if (!to) { formError(f, "Give the name."); return false; }
+      const j = await hmRun("rename_definitions", {kind, new_names: {[name]: to}}, true); if (!j.ok) { formError(f, j.error); return false; }
+    }], ["Cancel"]], {width: 340}); q(d, "#exN").select();
+  },
+  wire(root) {
+    root.querySelectorAll("details[data-lazy]").forEach(d => { d.addEventListener("toggle", () => { if (d.open) this.fill(d); }); if (d.open) this.fill(d); });
+    if (root.explores) return; root.explores = true;
+    const at = e => { const leaf = e.target.closest(".leaf"), box = e.target.closest("details[data-dc]"); return {leaf, box: box && (leaf || e.target.closest("summary") === box.querySelector("summary")) ? box : null, one: leaf && leaf.dataset.do}; };
+    root.addEventListener("dblclick", e => { const {leaf, box} = at(e); if (box && leaf && leaf.dataset.dn && !leaf.dataset.act && !leaf.dataset.sec && !e.target.closest("input")) this.run(box.dataset.dc, leaf.dataset.dn, "mod"); });
+    root.addEventListener("contextmenu", e => {
+      const {leaf, box, one} = at(e), cmd = one || box && box.dataset.dc; if (!cmd || !cmd.startsWith("m:")) return; e.preventDefault();
+      const name = leaf && leaf.dataset.dn, several = cmd.split("||"), kind = this.kinds[several[0]], can = kind && !(program === "sap2000" && kind === "function");
+      const add = several.length > 1 ? ["Add New", [["Slab...", 0], ["Wall...", 1], ["Deck...", 2]].map(([t, i]) => [t, () => this.run(several[i], "", "add"), true])] : ["Add New...", () => this.run(cmd, "", "add"), true];
+      const lists = several.length > 1 ? ["Open the List", [["Slab...", 0], ["Wall...", 1], ["Deck...", 2]].map(([t, i]) => [t, () => this.run(several[i], "", "open"), true])] : ["Open the List...", () => this.run(cmd, "", "open"), true];
+      const items = name ? [["Modify/Show...", () => this.run(cmd, name, "mod"), true], ["Add Copy...", () => this.run(cmd, name, "copy"), true], ...(can ? [["Rename...", () => this.rename(kind, name), true]] : []), ["Delete", () => this.run(cmd, name, "del"), true], null, add, lists]
+        : one && !/^m:(fn|sapNs|sapPo|ex:|sapExcite|st:|dt:(?!Named Sets))/.test(one) ? [["Open...", () => act(one), true]] : [add, lists];
+      const m = popMenu(e.target, items); m.style.left = e.clientX + "px"; m.style.top = Math.min(e.clientY, innerHeight - m.offsetHeight - 8) + "px";
+    });
+  },
+};
+// Another list may be shorter or longer now: the open folders ask again, once the changes stop. Drawing and moving change no definition.
+if (window.cpmOnModel) window.cpmOnModel(w => { if (w.kind === "change" && w.shape) return; clearTimeout(explore.wait); explore.wait = setTimeout(() => { explore.names.clear(); qsa("#tree details[data-lazy][open]").forEach(d => explore.fill(d)); }, 500); });
 function buildTree() {
   const open = new Set(qsa("#tree details[open]").map(d => d.dataset.k)), first = !qsa("#tree details").length;
   // As the programs' Model Explorer: no counts beside the names, and only the root open at first.
-  const node = (k, title, n, body, wide) => `<details data-k="${k}" ${first ? (wide && (k === "model" || k === "tabs") ? "open" : "") : open.has(k) ? "open" : ""}><summary>${esc(title)}</summary>${body}</details>`;
+  const node = (k, title, n, body, wide, mark) => `<details data-k="${k}" ${mark || ""} ${first ? (wide && (k === "model" || k === "tabs") ? "open" : "") : open.has(k) ? "open" : ""}><summary>${esc(title)}</summary>${body}</details>`;
   const plain = list => list.length ? list.map(x => `<div class="leaf">${esc(x)}</div>`).join("") : `<div class="leaf kv">none</div>`;
+  // A folder of definitions, with the right-click menus of explore: names known already, or (null) asked of its Define form when it is opened.
+  const live = !!window.cpmLive, held = (k, title, names, cmd) => node(k, title, null, names ? (names.length ? names.map(x => `<div class="leaf" data-dn="${esc(x)}">${esc(x)}</div>`).join("") : `<div class="leaf kv">none</div>`) : `<div class="exl">${explore.html(cmd)}</div>`, false, live ? `data-dc="${esc(cmd)}"${names ? "" : " data-lazy"}` : "");
+  const rest = part => live && !sap ? explore.folders(part).map(([t, a]) => held("x:" + a, t, null, a)).join("") : "";
   const T = theme(), m = P.model, man = P.manifest || {}, counted = (list, of) => { const n = new Map(); for (const o of list) n.set(o[of], (n.get(o[of]) || 0) + 1); return n; },
     byKind = {f: counted(frames, "kind"), a: counted(areas, "kind")}, bySection = {f: counted(frames, "section"), a: counted(areas, "section")}, ofKind = (list, k) => (list === frames ? byKind.f : byKind.a).get(k) || 0; // counted once: each section went through every member
   // The Model Explorer names objects as the program does: SAP2000 has frames and areas (no stories), SAFE has slabs.
@@ -10295,7 +10447,7 @@ function buildTree() {
     : program === "safe" ? [["floor", "Slabs", areas], ["beam", "Beams", frames], ["column", "Columns", frames], ["wall", "Walls", areas], ["brace", "Braces", frames], ["ramp", "Ramps", areas], ["opening", "Openings", areas]]
     : [["column", "Columns", frames], ["beam", "Beams", frames], ["brace", "Braces", frames], ["floor", "Floors", areas], ["wall", "Walls", areas], ["ramp", "Ramps", areas], ["opening", "Openings", areas]];
   const kindLeaves = kinds.map(([k, title, list]) => { const n = ofKind(list, k) + (k === "opening" ? openings.length : 0); return n ? `<label class="leaf"><input type="checkbox" data-hide="kind" data-v="${k}" ${hidden.kind.has(k) ? "" : "checked"}><i style="background:${k === "floor" || k === "ramp" ? T.floor : k === "wall" ? T.wall : k === "opening" ? "transparent;border:1px solid " + T.floor : T[k]}"></i>${title}<span class="n">${n}</span></label>` : ""; }).join("");
-  const secLeaves = (type, names, list) => names.map(s => { const n = (bySection[type].get(s) || 0), z = type === "f" ? sizes[s] : slabT[s]; return `<div class="leaf go" data-sec="${type}" data-v="${esc(s)}" title="Click to light up its members"><input type="checkbox" data-hide="section" data-v="${esc(type + ":" + s)}" ${hidden.section.has(type + ":" + s) ? "" : "checked"}>${esc(s)}<span class="n">${z ? (type === "f" ? num(z[1]) + (z[2] ? "x" + num(z[2]) : "") : num(z)) + " · " : ""}${n}</span></div>`; }).join("") || `<div class="leaf kv">none</div>`;
+  const secLeaves = (type, names, list) => names.map(s => { const n = (bySection[type].get(s) || 0), z = type === "f" ? sizes[s] : slabT[s]; return `<div class="leaf go" data-dn="${esc(s)}" data-sec="${type}" data-v="${esc(s)}" title="Click to light up its members"><input type="checkbox" data-hide="section" data-v="${esc(type + ":" + s)}" ${hidden.section.has(type + ":" + s) ? "" : "checked"}>${esc(s)}<span class="n">${z ? (type === "f" ? num(z[1]) + (z[2] ? "x" + num(z[2]) : "") : num(z)) + " · " : ""}${n}</span></div>`; }).join("") || `<div class="leaf kv">none</div>`;
   const fs = m.frame_sections || [...new Set(frames.map(f => f.section))], as = m.area_sections || [...new Set(areas.map(a => a.section))];
   const lines = dir => grids[dir].map(g => `<div class="leaf go" data-line="${esc(g.dir + g.label)}">${esc(g.label)}<span class="n">${dir} = ${num(g.at)}</span></div>`).join("");
   const tableRows = name => { const t = P.tables[name]; return t && t.rows ? t.rows : []; }, firstCol = name => [...new Set(tableRows(name).map(r => String(r[0])))];
@@ -10305,17 +10457,17 @@ function buildTree() {
   const forms = list => list.map(([t, a]) => `<div class="leaf go" data-act="${a}">${t}</div>`).join("");
   // SAP2000's tree, name for name as pictured on 2026-12-23 (View/Model Explorer Model tab a and b). A name with + opens
   // to what the model holds of it; a click on one opens its Define form.
-  const defs = (k, title, names, a) => node(k, title, null, (names.length ? names : ["none"]).map(x => `<div class="leaf ${names.length ? "" : "kv "}go" data-act="${esc(a)}">${esc(x)}</div>`).join(""));
-  const one = (title, a) => `<div class="leaf go" data-act="${esc(a)}">${esc(title)}</div>`;
+  const defs = (k, title, names, a) => !names.length ? held(k, title, null, a) : node(k, title, null, (names.length ? names : ["none"]).map(x => `<div class="leaf ${names.length ? "" : "kv "}go" data-act="${esc(a)}" data-dn="${esc(x)}">${esc(x)}</div>`).join(""), false, `data-dc="${esc(a)}"`);
+  const one = (title, a) => `<div class="leaf go" data-do="${esc(a)}" data-act="${esc(a)}">${esc(title)}</div>`;
   const defNames = re => { const t = Object.keys(P.tables).find(n => re.test(n)); return t ? firstCol(t) : []; };
   const kindRows = ks => kinds.filter(x => ks.includes(x[0])).map(([k, title, list]) => { const n = ofKind(list, k); return n ? `<label class="leaf"><input type="checkbox" data-hide="kind" data-v="${k}" ${hidden.kind.has(k) ? "" : "checked"}>${title}<span class="n">${n}</span></label>` : ""; }).join("") || `<div class="leaf kv">none</div>`;
   const other = (k, title) => { const n = (((hm.defs || {}).sap_objects || {})[k] || []).length; return `<div class="leaf">${title}${n ? `<span class="n">${n}</span>` : ""}</div>`; };
   const sapModel = () => node("model", "Model", null,
     node("project", "Project", null, one("Project Information", "m:etf:info") + node("dprefs", "Design Preferences", null, [["Steel Frame Design", "steel"], ["Concrete Frame Design", "concrete"], ["Aluminum Frame Design", "aluminum"], ["Cold-Formed Steel Frame Design", "cold_formed"], ["Concrete Shell Design", "shell"]].map(([t, k]) => one(t, "m:pref:" + k)).join(""))) +
     node("layout", "Coordinate Systems", null, ["GLOBAL", ...defNames(/^Coordinate Systems$/i).filter(n => n && n.toUpperCase() !== "GLOBAL")].map(n => one(n, "m:grids")).join("")) +
-    node("props", "Properties", null, defs("mat", "Materials", m.materials || [], "m:materials") + node("fsec", "Frame Sections", fs.length, secLeaves("f", fs, frames)) +
+    node("props", "Properties", null, defs("mat", "Materials", m.materials || [], "m:materials") + node("fsec", "Frame Sections", fs.length, secLeaves("f", fs, frames), false, 'data-dc="m:frameSections"') +
       defs("tsec", "Tendon Sections", defNames(/^Tendon Section Definitions/i), "m:ex:tendonsections") + defs("csec", "Cable Sections", defNames(/^Cable Section Definitions/i), "m:dt:Cable Section Definitions") +
-      node("asec", "Area Sections", as.length, secLeaves("a", as, areas)) + defs("solp", "Solid Properties", defNames(/^Solid Property Definitions/i), "m:dt:Solid Property Definitions") +
+      node("asec", "Area Sections", as.length, secLeaves("a", as, areas), false, 'data-dc="m:shellSections"') + defs("solp", "Solid Properties", defNames(/^Solid Property Definitions/i), "m:dt:Solid Property Definitions") +
       defs("bars", "Reinforcement Bar Sizes", defNames(/^Rebar Sizes/i), "m:rebarSizes") + defs("linkp", "Link/Support Properties", defNames(/^Link Property Definitions 01/i), "m:links") +
       defs("freq", "Frequency-Dependent Link Properties", defNames(/^Frequency Dep.*Link/i), "m:sapFreqLinks") + defs("hinge", "Hinge Properties", defNames(/^Hinges Def 01/i), "m:sapHinges")) +
     node("found", "Foundations", null, defs("foundP", "Foundation Properties", defNames(/^Foundation Propert/i), "m:sapFoundProps") + defs("foundA", "Foundation Assemblies", defNames(/^Foundation Assemblies 1/i), "m:sapFoundAsm")) +
@@ -10324,7 +10476,7 @@ function buildTree() {
       node("nps", "Named Property Sets", null, one("Frame Modifiers", "m:sapNs:fmod") + one("Area Modifiers", "m:sapNs:amod") + one("Frame Releases", "m:sapNs:frel"))) +
     node("objects", "Structural Objects", null, node("oj", "Joints", null, `<div class="leaf go" data-act="selJoints">All joints<span class="n">${joints}</span></div>`) + node("of", "Frames", null, kindRows(["column", "beam", "brace"])) + other("cable", "Cables") + other("tendon", "Tendons") +
       node("oa", "Areas", null, kindRows(["floor", "wall", "ramp"])) + other("solid", "Solids") + other("link", "Links")) +
-    node("groups", "Groups", null, ["ALL", ...groups.filter(g => g.toUpperCase() !== "ALL")].map(g => one(g, "m:st:group")).join("")) +
+    defs("groups", "Groups", ["ALL", ...groups.filter(g => g.toUpperCase() !== "ALL")], "m:st:group") +
     node("loads", "Loads", null, node("fn", "Functions", null, one("Response Spectrum", "m:fnRS") + one("Time History", "m:fnTH") + one("Power Spectral Density", "m:fnPSD") + one("Steady State", "m:fnSS")) +
       defs("pat", "Load Patterns", (m.load_patterns || []).map(p => p.name), "m:patterns") + defs("msrc", "Mass Sources", defNames(/^Mass Source/i), "m:mass") + defs("cases", "Load Cases", m.load_cases || [], "m:cases") + defs("combos", "Load Combos", m.combinations || [], "m:combos") +
       node("mov", "Moving Loads", null, one("Paths", "m:ex:lanes") + one("Vehicles", "m:ex:vehicles") + one("Vehicle Classes", "m:ex:classes")) + one("Floor Vibration Excitation Sets", "m:sapExcite")) +
@@ -10337,18 +10489,18 @@ function buildTree() {
       node("stories", sap ? "X-Y Planes" : "Stories", stories.length, stories.slice().reverse().map(s => `<div class="leaf go" data-story="${esc(s.name)}">${esc(s.name)}<span class="n">${num(s.elevation)}</span></div>`).join(""), true) +
       node("grids", gridsGuessed ? "Column lines" : sap ? "Grid Systems" : "Grids", grids.X.length + grids.Y.length + (grids.G || []).length, lines("X") + lines("Y") + (grids.G || []).map(g => `<div class="leaf">${esc(g.label)}</div>`).join("")), true) +
     node("props", "Properties", null,
-      node("mat", "Materials", (m.materials || []).length, plain(m.materials || [])) +
-      node("fsec", "Frame Sections", fs.length, secLeaves("f", fs, frames)) +
-      node("asec", program === "sap2000" ? "Area Sections" : program === "safe" ? "Slab Properties" : "Slab and Wall Sections", as.length, secLeaves("a", as, areas))) +
+      held("mat", "Materials", m.materials || [], "m:materials") +
+      node("fsec", "Frame Sections", fs.length, secLeaves("f", fs, frames), false, live ? 'data-dc="m:frameSections"' : "") +
+      node("asec", program === "sap2000" ? "Area Sections" : program === "safe" ? "Slab Properties" : "Slab and Wall Sections", as.length, secLeaves("a", as, areas), false, live ? 'data-dc="m:shellSections||m:wallSections||m:decks"' : "") + rest("props")) +
     (sap ? node("found", "Foundations", null, forms([["Foundation Properties", "m:sapFoundProps"]])) +
       node("other", "Other Definitions", null, forms([["Joint Constraints", "m:ex:constraints"], ["Mass Source", "m:mass"]])) : "") +
     node("objects", "Structural Objects", frames.length + areas.length + joints, (kindLeaves || `<div class="leaf kv">nothing drawn yet</div>`) + `<div class="leaf go" data-act="selJoints">Joints<span class="n">${joints}</span></div><div class="leaf go" data-act="selSupports">Supports<span class="n">${supports.length}</span></div>`, true) +
-    node("groups", "Groups", groups.length, plain(groups)) +
+    held("groups", "Groups", live ? null : groups, "m:st:group") +
     node("loads", "Loads", null,
-      node("pat", "Load Patterns", (m.load_patterns || []).length, plain((m.load_patterns || []).map(p => p.name + " (" + p.type + ")"))) +
-      node("cases", "Load Cases", (m.load_cases || []).length, plain(m.load_cases || [])) +
-      node("combos", "Load Combinations", (m.combinations || []).length, plain(m.combinations || []))) +
-    node("named", "Named Output Items", cuts.length, cuts.length ? cuts.map(c => `<div class="leaf go" data-table="Section Cut Definitions">Section Cut ${esc(c)}</div>`).join("") : `<div class="leaf kv">none</div>`) +
+      (live ? held("pat", "Load Patterns", (m.load_patterns || []).map(p => p.name), "m:patterns") : node("pat", "Load Patterns", (m.load_patterns || []).length, plain((m.load_patterns || []).map(p => p.name + " (" + p.type + ")")))) +
+      held("cases", "Load Cases", m.load_cases || [], "m:cases") +
+      held("combos", "Load Combinations", m.combinations || [], "m:combos") + rest("loads")) +
+    node("named", "Named Output Items", cuts.length, (cuts.length ? cuts.map(c => `<div class="leaf go" data-table="Section Cut Definitions">Section Cut ${esc(c)}</div>`).join("") : live && !sap ? "" : `<div class="leaf kv">none</div>`) + rest("named")) +
     (sap ? "" : node("plots", "Named Plots", null, forms([["Story Response Plots", "dlg:storyPlot"], ["Plot Functions", "xy:history"]]))), true);
   // Display: what the Display menu shows, one click each. Tables: by ETABS's three kinds. Reports: ETABS's Reports
   // tree (File > Create Report, its block below), the Engine's own summaries under Engine Extras; the summaries alone in
@@ -10379,6 +10531,7 @@ function buildTree() {
   $("tree").querySelectorAll("[data-act]").forEach(el => el.onclick = () => { const a = el.dataset.act; if (a.startsWith("table:")) { showTables(true); pickTable(a.slice(6)); } else act(a); });
   $("tree").querySelectorAll("[data-hide]").forEach(el => { el.onclick = e => e.stopPropagation(); el.onchange = () => { const set = hidden[el.dataset.hide]; el.checked ? set.delete(el.dataset.v) : set.add(el.dataset.v); hiddenVersion++; draw(); }; });
   $("tree").querySelectorAll("[data-sec]").forEach(el => el.onclick = () => { const same = lit && lit.type === el.dataset.sec && lit.name === el.dataset.v; lit = same ? null : {type: el.dataset.sec, name: el.dataset.v}; markTree(); panes.forEach(p => p.sig = ""); draw(); });
+  if (window.cpmLive) explore.wire($("tree"));
   if (etnOn()) etfRWire($("tree")); // ETABS's Reports tree (File > Create Report) and its right-click menus
   markTree();
 }
@@ -51068,7 +51221,7 @@ function overPts(k) {
 // A floor opening is no member of the list of slabs and walls: its form is asked for by its own name and story (picture Opening-1).
 const openingAt = o => { const st = stories.find(s => Math.abs(s.elevation - o.pts[0][2]) <= tol() * 10); return o.name + (st ? "@" + st.name : ""); };
 const openingInfo = name => { const o = openings.find(x => openingAt(x) === name); return o && infoWindow(0, {type: "a", kind: "opening", name, pts: o.pts, section: "", edgeTypes: {}}); };
-const overlayInfo = o => { if (o.what === "opening") return openingInfo(o.name); const k = {slabrebar: "slab_rebar", slabpanels: "slab_panel", supportlines: "support_line"}[o.what] || o.what; return program === "etabs" && /^(slab_rebar|slab_panel|support_line|line_gauge|quad_gauge)$/.test(k) ? overObjectInfo(k, o.name) : hmExtras(o.what, {name: o.name}); };
+const overlayInfo = o => { if (o.what === "opening") return openingInfo(o.name); const k = {slabrebar: "slab_rebar", slabpanels: "slab_panel", supportlines: "support_line"}[o.what] || o.what; return program === "etabs" && /^(slab_rebar|slab_panel|support_line|line_gauge|quad_gauge)$/.test(k) ? overObjectShow(k, o.name) : hmExtras(o.what, {name: o.name}); };
 // The Information form of what is drawn over a slab or a wall: strain gauges, slab panels, support lines and slab rebar, as
 // ETABS Ultimate 23.2 draws them (field/reference-forms/etabs/Information, 2026-12-30): Object ID, a bordered table on each
 // tab, Reset All at the right and OK over Cancel under it. The Detailing tab is empty in the program too.
@@ -51093,6 +51246,7 @@ function overInfo(spec) {
   d.querySelector(".all").onclick = () => was.forEach((v, x) => { x.value = v; });
   return d;
 }
+const overObjectShow = async (kind, name) => infoFollows(await overObjectInfo(kind, name), () => overObjectShow(kind, name));
 async function overObjectInfo(kind, name) {
   const xd = (await hmRun("extra_definitions", {}, true)).result; if (!xd) return;
   const rebar = kind === "slab_rebar", o = (rebar ? xd.slab_rebar : xd.panel_objects || []).find(v => v.name === name && (rebar || v.kind === kind)); if (!o) return;
