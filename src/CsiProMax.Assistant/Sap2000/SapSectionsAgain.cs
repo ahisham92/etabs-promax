@@ -11,7 +11,7 @@ namespace CsiProMax.Assistant.Sap2000;
 /// open there, before the analysis (Ahmed 2026-12-31: every value the same as SAP2000's for 0.5.0).
 /// SAP2000 keeps the values a file holds: opened, saved and opened again it did not work them out (SECVAL V10, SAP2000 26.3, 2026-12-31). It works
 /// them out when a section is given to it. So each section is read from SAP2000 and given back with its own sizes, material, colour and notes, and its
-/// property modifiers, which that sets to 1, and its column or beam bars, which that takes off a section opened from a file (SECRUN, a whole Run of
+/// property modifiers, which that sets to 1, and then its column or beam bars, which setting the modifiers takes off (SECRUN, a whole Run of
 /// 2026-12-31), are put back after it (SECVAL2, nine sections, 2026-12-31: two values made wrong by us came back as SAP2000's own, sizes, modifiers
 /// and bars the same, and the saved file kept them). A section with a notional size of the user's is left alone: no call gives it back. Which shapes: a steel shape with a fillet or corner radius (its shear areas jump by up to half
 /// where a corner falls on one of the 100 slices), a cold formed Z with sloped lips and a concrete trapezoid.
@@ -107,8 +107,9 @@ public static class SapSectionsAgain
         Give("PropFrame.Set" + kind, sizes, "take the section again");
         try
         {
-            if (reinforced is not null) Give("PropFrame.Set" + bars, reinforced, "put its bars back");
             Give("PropFrame.SetModifiers", modifiers, "put its property modifiers back");
+            // The bars last: SAP2000 takes them off when the modifiers are set (SECRUN, 2026-12-31).
+            if (reinforced is not null) Give("PropFrame.Set" + bars, reinforced, "put its bars back");
         }
         catch (EtabsException ex) when (!ex.NoAnswer) { throw new InvalidOperationException(ex.Message, ex); }
         var after = Read("PropFrame.GetSectProps");
