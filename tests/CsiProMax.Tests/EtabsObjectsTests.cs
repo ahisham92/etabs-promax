@@ -279,6 +279,9 @@ $ AREA CURVE DATA
             double[][][] Mesh(double x) => (from i in new[] { 0, 1 } from k in new[] { 0, 1 } let a = x + 3 * i let b = 2.5 * k select new[] { new[] { a, b, 0 }, new[] { a + 3, b, 0 }, new[] { a + 3, b + 2.5, 0 }, new[] { a, b + 2.5, 0 } }).ToArray();
             Check((int)Run(link, "user_mesh", new { action = "convert", objects = new[] { r0 }, meshes = new[] { Mesh(40) } })["elements"]! == 4, "four elements");
             var own = UserMeshes.Of(link.Model, r0.Split('@')[0], r0.Split('@')[1])!;
+            Check(!link.Model.AreaAssigns.Single(a => a.Label + "@" + a.Story == r0).Extra.Any(l => l.Contains("OBJMESHTYPE")), "the floor's own mesh option goes, as ETABS's M1 (2026-12-31)");
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(page.Split("case \"convertMesh\"").Length == 1 && page.Contains("if (a === \"convertMesh\") return edxConvertMesh();"), "the menu item starts it");
             Check(own.Points.Count == 9 && own.Quads.Count == 4, $"nine joints and four quads ({own.Points.Count}, {own.Quads.Count})");
             try { Run(link, "user_mesh", new { action = "convert", objects = new[] { r0 }, meshes = new[] { Mesh(41) } }); Check(false, "a mesh of another shape was taken"); } catch (Exception e) when (e.Message.Contains("older shape")) { }
             m.UserMeshes!.Clear(); var before = m.Areas.Count;

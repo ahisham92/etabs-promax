@@ -14888,6 +14888,8 @@ function safeEditMenu() {
   // Add/Edit Tendons, empty and grey in ETABS's picture, holds the Engine's tendon list as the four after it hold theirs (Ahmed
   // 2026-12-30: SAFE is where the tendons are, and nothing in the menus opened one again once it was drawn).
   const t = out.findIndex(x => x && x[0] === "Add/Edit Tendons"); if (t >= 0) out[t] = ["Add/Edit Tendons", [["Tendons...", "m:ex:tendons"]]];
+  // User meshes are kept in ETABS's file only (user_mesh), so SAFE's menu greys their items (2026-12-31).
+  const es = out.find(x => x && x[0] === "Edit Shells"); if (es) es[1] = es[1].map(x => x && ["m:ete:explode", "m:ete:userMesh", "m:ete:removeMesh", "m:ete:convertMesh"].includes(x[1]) ? [x[0], x[1], "", true] : x);
   return out.filter((x, i) => x || (i > 0 && out[i - 1] && i < out.length - 1));
 }
 function etePick(d, n, done) {
@@ -15813,7 +15815,6 @@ function eteMore(a) {
     case "wallCurve": return eteWallCurve();
     case "relabel": return eteRelabel();
     case "beamsToSlab": return hmSay("Convert Beams to Slab Areas works on beams that close an outline; the program greys it otherwise.");
-    case "convertMesh": return hmSay("The selected floors have no current mesh to convert.");
     case "divLinks": case "revLinks": return edxAct(a);
     default: return eteShellEdit(a);
   }

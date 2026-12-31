@@ -134,6 +134,9 @@ public static class UserMeshes
             throw new ArgumentException($"The analysis mesh of {label}@{story} is of an older shape of the floor: run the analysis again.");
         m.UserMeshes?.RemoveAll(u => u.Label == label && u.Story == story);
         (m.UserMeshes ??= []).Add(new UserMesh { Label = label, Story = story, Points = pts, Quads = quads });
+        // The floor's own mesh option goes, as ETABS's file has it after the command (M0 and M1, ETABS 23.2, 2026-12-31).
+        foreach (var l in m.AreaAssigns.Where(a => a.Label == label && a.Story == story).SelectMany(a => a.Extra))
+            if (l.IndexOf("OBJMESHTYPE") is var word and >= 0 && word + 1 < l.Count) l.RemoveRange(word, 2);
         return quads.Count;
     }
 
