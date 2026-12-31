@@ -166,25 +166,37 @@ internal static class ResultsCheck
             if (left.Count == 0) continue;
             say?.Invoke($"Reading {name} for the {left.Count} load cases there was no time for");
             var notes = new List<string>();
-            JsonObject got;
-            var most = ComEtabs.PagedTableBudget;
-            ComEtabs.PagedTableBudget = LeftMost;
-            try { got = Pack.ReadLater(e, [name], left, [], notes, tables); }
-            catch (EtabsException ex) { said.Add((JsonNode)$"'{name}' could not be read for the load cases left out ({ex.Message})."); continue; }
-            finally { ComEtabs.PagedTableBudget = most; }
-            if (got[name] is not JsonObject more || !(more["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").SequenceEqual(fields)) continue;
+            // Some at a time: in one call ETABS did not come back in 3 minutes from "Diaphragm Forces" for 91 load cases, and every check
+            // after it was lost. The columns are put together by name: the load cases with steps have two more than the others (2026-12-31).
+            var all = new TablePieces();
+            all.Add(new TableData(fields, rows));
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var read = 0;
+            for (; read < left.Count && watch.Elapsed < LeftMost; read += LeftAtOnce)
+            {
+                JsonObject got;
+                try { got = Pack.ReadLater(e, [name], left.Skip(read).Take(LeftAtOnce).ToList(), [], notes, tables); }
+                catch (EtabsException ex) { notes.Add($"'{name}' could not be read for more load cases ({ex.Message})."); break; }
+                if (got[name] is not JsonObject more) break; // why not is in the notes
+                if (more["rows"] is JsonArray { Count: > 0 } some) all.Add(new TableData((more["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList(), some.Select(r => (r as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray()).ToList()));
+            }
+            if (read == 0) { foreach (var n in notes) said.Add((JsonNode)n); continue; }
             foreach (var n in cut) said.Remove(n);
             notes.AddRange(ComEtabs.TakeCuts());
-            rows.AddRange((more["rows"] as JsonArray ?? []).Select(r => (r as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray()));
-            tables[name] = WithCombos(e, name, Pack.TableJson(name, new TableData(fields, rows), int.MaxValue, notes, null), defs, manifest, notes);
+            if (left.Skip(read).ToList() is { Count: > 0 } not)
+                notes.Add($"'{name}' was read for {have.Count + left.Count - not.Count} of {have.Count + left.Count} load cases; left out: {string.Join(", ", not.Take(12))}{(not.Count > 12 ? $" and {not.Count - 12} more" : "")}. Open it in {e.Program.Name} for those.");
+            tables[name] = WithCombos(e, name, Pack.TableJson(name, all.Whole(), int.MaxValue, notes, null), defs, manifest, notes);
             foreach (var n in notes) said.Add((JsonNode)n);
             done.Add(name);
         }
         return done;
     }
 
-    /// <summary>How long the load cases left out of one table may take: the large model's 91 need about 5 minutes at the rate its first 21 were read (2026-12-31).</summary>
+    /// <summary>How long the load cases left out of one table may take: the large model's 110 of "Diaphragm Forces" took 6.4 minutes (2026-12-31).</summary>
     internal static TimeSpan LeftMost { get; set; } = TimeSpan.FromMinutes(8);
+
+    /// <summary>The load cases left out asked for in one call: at up to 3.5 s each, well within the 3 minutes a call is waited for.</summary>
+    private const int LeftAtOnce = 20;
 
     /// <summary>
     /// The design tables the program has rows in that the results do not hold. ETABS listed the large model's pier design summary as

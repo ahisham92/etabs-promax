@@ -773,9 +773,8 @@ programs with nothing lost; no program has opened one of these files yet. One de
 | --- | --- | --- |
 | ETABS: every section, material, pattern, case, combination, group and pier renamed in one save | One renamed (RN1, RN5): the name alone, everything else names it by place | One save of the large model with all of them renamed, opened and run |
 | ETABS: a tendon section, a section from a library file and an area spring renamed | The other definitions' records | One of each renamed, opened |
-| SAP2000: many names of any kind renamed in one save | A frame section and a group renamed (NP5): the name alone | One save with all of them renamed, opened and run |
 | SAFE 20.1 and 22.7: many names in one save | One renamed, as above | One save, opened and run |
-| Over a hundred unused sections and materials deleted in one save, in each program | One deleted at a time (E1, RN3, RN9, D4): later places come down one | One save of each program, opened and run |
+| SAFE: over a hundred unused sections and materials deleted in one save | ETABS and SAP2000 did this on 2026-12-31: opened and run, the results the program's own. In SAP2000 the frames' design sections had kept their old places and the frames were analysed wrong, corrected the same day | One save, opened and run |
 
 ## ETABS's design forms beside the pictures of 2026-12-31
 

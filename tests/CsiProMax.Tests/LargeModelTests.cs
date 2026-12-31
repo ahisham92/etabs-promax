@@ -306,10 +306,8 @@ static class LargeModelTests
             Equal("Design Forces - Spandrels", string.Join(", ", content["manifest"]!["left_out_for_time"]!.AsArray().Select(n => n!.ToString())), "the one without rows is not shown empty");
             content["manifest"]!.AsObject().Remove("left_out_for_time");
             Equal("Diaphragm Forces", string.Join(", ", ResultsCheck.ReadLeftCases(link, content, defs)), "only the one ended part way");
-            Equal("DEAD=10; LIVE=5; ULT=20", Rows(content, "Diaphragm Forces"), "whole now");
+            Equal("DEAD=10; LIVE=5; ULT=20", string.Join("; ", content["tables"]!["Diaphragm Forces"]!["rows"]!.AsArray().Select(r => r![1] + "=" + r[4])), "whole now, the columns put together by name");
             Equal("LIVE", link.Asked[^1].Split('|')[1], "only the load case left out is asked for");
-            // A table whose one load case takes seconds is not asked for 91 of them in one call; one with combinations is read as before.
-            Check(ComEtabs.TooSlowAtOnce(TimeSpan.FromSeconds(3), 91, true) && !ComEtabs.TooSlowAtOnce(TimeSpan.FromSeconds(0.5), 111, true) && !ComEtabs.TooSlowAtOnce(TimeSpan.FromSeconds(3), 600, false), "read in parts by its time");
             Check(!content["manifest"]!["notes"]!.AsArray().Any(n => n!.ToString().Contains("was read for", StringComparison.Ordinal)), "no longer named as cut");
             Equal("Shear Wall Pier Design Summary - ACI 318-19", string.Join(", ", ResultsCheck.ReadLateDesigns(link, content, link.Tables())), "the design table listed late");
             Equal("Steel Frame Design", string.Join(", ", content["manifest"]!["design"]!["not_run"]!.AsArray().Select(n => n!.ToString())), "the walls are no longer named as not designed");
@@ -406,6 +404,8 @@ static class LargeModelTests
             Asked.Add($"{key}|{string.Join("+", (cases ?? []).Concat(combos ?? []))}");
             if (key.StartsWith("Design Forces", StringComparison.Ordinal)) return new(["Pier", "Combo", "P"], key.EndsWith("Piers", StringComparison.Ordinal) ? (combos ?? []).Select(c => new[] { "P1", c, "20" }).ToArray() : []);
             if (key.Contains("Design", StringComparison.Ordinal)) return new(["Pier", "DCRatio"], [["P1", "0.5"]]);
+            // A load case with steps has a column more than the others, as ETABS gives it.
+            if (key == "Diaphragm Forces" && cases is ["LIVE"]) return new(["Pier", "OutputCase", "CaseType", "StepType", "P"], [["P1", "LIVE", "LinStatic", "", "5"]]);
             return new(["Pier", "OutputCase", "CaseType", "P"], (cases ?? []).Select(c => new[] { "P1", c, "LinStatic", c == "DEAD" ? "10" : "5" }).ToArray());
         }
     }
