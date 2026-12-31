@@ -17,5 +17,15 @@ static class OpeningUnitsTests
             var back = ModelUnits.Convert(mm, m.Units);
             if (CsiProMax.E2k.E2kWriter.Write(back) != CsiProMax.E2k.E2kWriter.Write(m)) throw new Exception("m -> mm -> m not the same");
         });
+
+        yield return ("units: a response spectrum's factor is an acceleration, so it changes with the length (RS1P of 2026-12-31, whose 4000 mm/s2 were shown as 4000 m/s2)", () =>
+        {
+            var m = CsiProMax.E2k.E2kReader.Read("$ CONTROLS\n  UNITS  \"N\"  \"MM\"  \"C\"\n$ LOAD CASES\n  LOADCASE \"SPX\"  TYPE \"Response Spectrum\"  MODALCASE \"Modal\"\n  LOADCASE \"SPX\"  ACCEL \"U1\"  FUNC \"RSF\"  SF 4000\n  LOADCASE \"LIN\"  TYPE \"Linear Static\"\n  LOADCASE \"LIN\"  LOADPAT \"Dead\"  SF 4000\n");
+            double Factor(StructuralModel of, string name) => AnalysisDefs.ReadCase(of.LoadCases.First(c => c.Name == name)).Loads[0].Factor;
+            var shown = ModelUnits.Convert(m, new Units { Force = "kN", Length = "m", Temperature = "C" });
+            if (Math.Abs(Factor(shown, "SPX") - 4) > 1e-9 || Factor(shown, "LIN") != 4000) throw new Exception($"{Factor(shown, "SPX")} and {Factor(shown, "LIN")}");
+            var back = ModelUnits.Convert(shown, m.Units);
+            if (Math.Abs(Factor(back, "SPX") - 4000) > 1e-6) throw new Exception("back: " + Factor(back, "SPX"));
+        });
     }
 }
