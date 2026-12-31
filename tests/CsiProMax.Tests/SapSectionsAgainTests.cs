@@ -55,7 +55,7 @@ static class SapSectionsAgainTests
             var model = new Model();
             Check(SapSectionsAgain.Again(model, "TR", "Trapezoidal"), "the value changed and is not said");
             var log = string.Join("; ", model.PropFrame.Log);
-            Check(log == "trapezoid TR C30 0.5 0.3 0.45 7 a note; bars C30 0.047 True; modifiers 0.9 0.8", log);
+            Check(log == "trapezoid TR C30 0.5 0.3 0.45 7 a note; modifiers 0.9 0.8; bars C30 0.047 True", log);
             Check(!SapSectionsAgain.Again(model, "TR", "Trapezoidal"), "nothing changed the second time");
             model.PropFrame.Refuse = true;
             var left = "";
@@ -102,16 +102,16 @@ static class SapSectionsAgainTests
         public bool Refuse, NoModifiers;
         double _torsion = 1;
         bool _bars = true;
-        // As SAP2000 26.3 does with a section opened from a file: given again, it has no bars.
+        // As SAP2000 26.3 does: given modifiers, a concrete section has no bars any more.
         public int GetTypeRebar(string Name, ref int MyType) { MyType = _bars && Name == "TR" ? 1 : 0; return 0; }
         public int GetRebarColumn(string Name, ref string MatPropLong, ref double Cover, ref bool ToBeDesigned) { (MatPropLong, Cover, ToBeDesigned) = ("C30", 0.047, true); return 0; }
         public int SetRebarColumn(string Name, string MatPropLong, double Cover, bool ToBeDesigned) { _bars = true; Log.Add(FormattableString.Invariant($"bars {MatPropLong} {Cover} {ToBeDesigned}")); return 0; }
         public int GetTrapezoidal(string Name, ref string FileName, ref string MatProp, ref double T3, ref double T2, ref double T2b, ref int Color, ref string Notes, ref string GUID) { (FileName, MatProp, T3, T2, T2b, Color, Notes, GUID) = ("", "C30", 0.5, 0.3, 0.45, 7, "a note", ""); return 0; }
-        public int SetTrapezoidal(string Name, string MatProp, double T3, double T2, double Bottom, int Color = -1, string Notes = "", string GUID = "") { if (Refuse) return 1; _torsion = 2; _bars = false; Log.Add(FormattableString.Invariant($"trapezoid {Name} {MatProp} {T3} {T2} {Bottom} {Color} {Notes}")); return 0; }
+        public int SetTrapezoidal(string Name, string MatProp, double T3, double T2, double Bottom, int Color = -1, string Notes = "", string GUID = "") { if (Refuse) return 1; _torsion = 2; Log.Add(FormattableString.Invariant($"trapezoid {Name} {MatProp} {T3} {T2} {Bottom} {Color} {Notes}")); return 0; }
         public int GetTee_1(string Name, ref string FileName, ref string MatProp, ref double T3) { (FileName, MatProp, T3) = ("", "S", 0.3); return 0; }
         public int SetTee_1(string Name, string MatProp, double T3, double T2) { Log.Add("tee"); return 0; }
         public int GetModifiers(string Name, ref double[] Value) { Value = [0.9, 0.8]; return 0; }
-        public int SetModifiers(string Name, ref double[] Value) { if (NoModifiers) return 1; Log.Add("modifiers " + string.Join(" ", Value.Select(v => FormattableString.Invariant($"{v}")))); return 0; }
+        public int SetModifiers(string Name, ref double[] Value) { if (NoModifiers) return 1; _bars = false; Log.Add("modifiers " + string.Join(" ", Value.Select(v => FormattableString.Invariant($"{v}")))); return 0; }
         public int GetSectProps(string Name, ref double Area, ref double Torsion) { (Area, Torsion) = (1, _torsion); return 0; }
     }
 }

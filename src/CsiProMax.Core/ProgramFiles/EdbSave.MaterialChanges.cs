@@ -130,6 +130,8 @@ public static partial class EdbSave
                 No($"material {mn} made {type} while {(old.IsConcrete ? "concrete" : "steel")} section{(on.Count == 1 ? "" : "s")} {string.Join(", ", on.Take(3))}{(on.Count > 3 ? $" and {on.Count - 3} more" : "")} use it: give them another material first, as the program turns them into other shapes; this");
                 continue;
             }
+            // A concrete has a time dependent code to ETABS, CEB-FIP 90 until another is picked, so a material made concrete gets it too (R10, 2026-12-31).
+            if (retyped && concrete && !safe && m.Get("TIMEDEPCONCCODE") is null) m.Lines.Add(["TIMEDEPCONCCODE", E2kText.Quote("CEBFIP90")]);
             if (retyped) Do($"material {mn}: made {type}{NotProvenMark}", e => e.SetMaterialType(mn, type));
             double? New(string word) => m.Number(word) is { } v && (retyped || !SameNumber(v, old.Number(word))) ? v : null;
             var (wt, ev, uv, av, fc) = (New("WEIGHTPERVOLUME"), New("E"), New("U"), New("A"), concrete ? New("FC") : null);
