@@ -7092,8 +7092,8 @@ function dialog(title, body, buttons, opts) {
   let busy = false;
   const press = i => { const [, f, stays] = buttons[i]; if (busy) return; d.pressing = true; let r; try { r = f ? f(d) : true; } finally { d.pressing = false; }
     if (r && typeof r.then === "function") { busy = d.pressing = true; r.then(v => { if (v !== false && !stays) close(); }).finally(() => { busy = d.pressing = false; }); } else if (r !== false && !stays) close(); };
-  // Enter and Escape go to the form in front: a question over a form does not also press the form's OK.
-  const key = e => { if ([...document.querySelectorAll(".dlg:not(.float)")].pop() !== d) return; if (e.key === "Escape") { e.stopPropagation(); close(); } if (e.key === "Enter" && !opts.float && e.target.tagName !== "TEXTAREA" && buttons && buttons[0]) { e.preventDefault(); press(0); } };
+  // Enter and Esc are for the form on top alone: in a form opened from another they pressed OK or Cancel of both (found 2026-12-31).
+  const key = e => { if ([...document.querySelectorAll(".dlg:not(.float)")].filter(x => x.style.visibility !== "hidden" && x.style.display !== "none").pop() !== d) return; if (e.key === "Escape") { e.stopPropagation(); close(); } if (e.key === "Enter" && !opts.float && e.target.tagName !== "TEXTAREA" && buttons && buttons[0]) { e.preventDefault(); press(0); } };
   if (!opts.float) document.addEventListener("keydown", key);
   d.querySelector(".dt .x").onclick = close;
   d.querySelectorAll(".df [data-b]").forEach(b => b.onclick = () => press(+b.dataset.b)); // the form's own buttons only: some fields carry data-b too
@@ -18582,6 +18582,7 @@ document.addEventListener("keydown", e => {
 // ---- ETABS View menu, read from the 23.2 pictures (field/reference-forms/etabs/View) ----
 var etv = {limits: null, zPlanes: {}, lastHidden: [], measure: null, cutSide: "Left"};
 const etvKey = k => "cpm-etabs-" + k + ":" + ((P && P.manifest && (P.manifest.model || P.manifest.name)) || "model");
+const etvGridName = () => ((hm.defs || {}).grid_systems || [])[0] || "G1", etvElevName = g => `${etvGridName()} @ ${g.dir}=${num(L(g.at))} ${lu()}`; // the name ETABS 23.2 gives, "G1 @ X=1 m"
 function etvUserElev() { try { return JSON.parse(localStorage.getItem(etvKey("elevations")) || "[]"); } catch { return etvUserElev.mem || []; } }
 function etvUserElevSave(list) { etvUserElev.mem = list; try { localStorage.setItem(etvKey("elevations"), JSON.stringify(list)); } catch {} }
 function etvDx() { try { return JSON.parse(localStorage.getItem("cpm-etabs-directx") || "null"); } catch { return null; } }
@@ -18842,8 +18843,14 @@ function etvElevView() {
   q(d, "#seL").ondblclick = () => { apply(d); d.close(); };
   const addUser = g => { const l = etvUserElev(); let n = g.label, i = 1; while (l.some(x => x.label === n) || allLines().some(x => x.label === n)) n = g.label + "-" + i++; l.push({...g, label: n}); etvUserElevSave(l); q(d, "#seU").checked = true; fill(""); const k = shown.findIndex(x => x.user && x.label === n); if (k >= 0) { q(d, "#seL").value = String(k); sync(); } };
   q(d, "#seAdd").onclick = () => etvAddAtOrdinate(addUser);
-  q(d, "#seBeam").onclick = () => { const f = beam(); if (!f) return; const alongX = Math.abs(f.a[1] - f.b[1]) <= tol() * 10; addUser(alongX ? {dir: "Y", at: f.a[1], label: "Y = " + num(L(f.a[1]))} : {dir: "X", at: f.a[0], label: "X = " + num(L(f.a[0]))}); };
-  q(d, "#seRen").onclick = () => { const g = pick(); if (!g || !g.user) return; const r = dialog("Change Name", `<div class="row" style="margin:0"><span style="width:60px">Name</span><input id="cnN" value="${esc(g.label)}" style="flex:1"></div>`, [["OK", r => { const n = q(r, "#cnN").value.trim(); const l = etvUserElev(); if (!n) { formError(r, "Enter a name."); return false; } if (n !== g.label && (l.some(x => x.label === n) || allLines().some(x => x.label === n))) { formError(r, "That name is already used."); return false; } const it = l.find(x => x.label === g.label); if (it) it.label = n; etvUserElevSave(l); fill(""); }], ["Cancel"]], {width: 280}); };
+  q(d, "#seBeam").onclick = () => { const f = beam(); if (!f) return; const alongX = Math.abs(f.a[1] - f.b[1]) <= tol() * 10; addUser(alongX ? {dir: "Y", at: f.a[1], label: etvElevName({dir: "Y", at: f.a[1]})} : {dir: "X", at: f.a[0], label: etvElevName({dir: "X", at: f.a[0]})}); };
+  // Set Elevation Name (pictured FORMS336 a, ETABS 23.2, 2026-12-31): the program's own name, G1 @ X=1 m, until its box is unticked.
+  q(d, "#seRen").onclick = () => {
+    const g = pick(); if (!g || !g.user) return; const own = etvElevName(g), used = n => n !== g.label && (etvUserElev().some(x => x.label === n) || allLines().some(x => x.label === n));
+    const r = dialog("Set Elevation Name", `<fieldset><legend>Elevation Name</legend><div class="row" style="margin:0"><span style="width:60px">Name</span><input id="cnN" value="${esc(g.label)}" style="flex:1"></div><label style="display:block;margin-top:8px"><input type="checkbox" id="cnD" ${g.label === own ? "checked" : ""}> Use Program Default Name</label></fieldset>`,
+      [["OK", r => { const n = q(r, "#cnN").value.trim(), l = etvUserElev(); if (!n) { formError(r, "Enter a name."); return false; } if (used(n)) { formError(r, "That name is already used."); return false; } const it = l.find(x => x.label === g.label); if (it) it.label = n; etvUserElevSave(l); fill(""); const k = shown.findIndex(x => x.user && x.label === n); if (k >= 0) { q(d, "#seL").value = String(k); sync(); } }], ["Cancel"]], {width: 340});
+    const box = q(r, "#cnN"), tick = q(r, "#cnD"), grey = () => { box.readOnly = tick.checked; box.classList.toggle("grey", tick.checked); if (tick.checked) box.value = own; else { box.focus(); box.select(); } }; tick.onchange = grey; if (tick.checked) grey();
+  };
   q(d, "#seDel").onclick = () => { const g = pick(); if (!g || !g.user) return; etvUserElevSave(etvUserElev().filter(x => x.label !== g.label)); fill(""); };
   fill();
   function apply(d) {
@@ -18863,11 +18870,11 @@ function etvElevView() {
 }
 function etvAddAtOrdinate(done) {
   const at1 = selJ.size === 1 ? pointXyz.get(String([...selJ][0])) : null, one = at1 ? {at: at1} : null;
-  const d = dialog("Add Elevation View At Ordinate", `<fieldset><legend>Add Options</legend><div class="row"><span style="width:110px">Grid System</span><select id="aoG" style="flex:1"><option>G1</option></select></div>
+  const d = dialog("Add Elevation View At Ordinate", `<fieldset><legend>Add Options</legend><div class="row"><span style="width:110px">Grid System</span><select id="aoG" style="flex:1"><option>${esc(etvGridName())}</option></select></div>
     <div class="row"><label style="width:120px"><input type="radio" name="aoD" value="X" checked> X Ordinate</label><input id="aoX" value="0" style="width:110px"><span>${esc(lu())}</span></div>
     <div class="row"><label style="width:120px"><input type="radio" name="aoD" value="Y"> Y Ordinate</label><input id="aoY" value="" disabled style="width:110px"></div>
     <label style="display:block"><input type="checkbox" id="aoJ" ${one ? "" : "disabled"}> Set Ordinate to Selected Joint Coordinate</label></fieldset>`,
-    [["OK", d => { const dir = q(d, "[name=aoD]:checked").value, v = fnum(d, dir === "X" ? "#aoX" : "#aoY"); if (!isFinite(v)) { formError(d, "Enter the ordinate."); return false; } done({dir, at: etvM(v), label: dir + " = " + num(v)}); }], ["Cancel"]], {width: 360});
+    [["OK", d => { const dir = q(d, "[name=aoD]:checked").value, v = fnum(d, dir === "X" ? "#aoX" : "#aoY"); if (!isFinite(v)) { formError(d, "Enter the ordinate."); return false; } done({dir, at: etvM(v), label: etvElevName({dir, at: etvM(v)})}); }], ["Cancel"]], {width: 360});
   const sw = () => { const x = q(d, "[name=aoD]:checked").value === "X"; q(d, "#aoX").disabled = !x; q(d, "#aoY").disabled = x; if (x && q(d, "#aoX").value === "") q(d, "#aoX").value = "0"; if (!x && q(d, "#aoY").value === "") q(d, "#aoY").value = "0"; if (q(d, "#aoJ").checked) jt(); };
   const jt = () => { if (!one || !q(d, "#aoJ").checked) return; q(d, "#aoX").value = num(L(one.at[0])); q(d, "#aoY").value = num(L(one.at[1])); };
   d.querySelectorAll("[name=aoD]").forEach(r => r.onchange = sw); q(d, "#aoJ").onchange = jt;
