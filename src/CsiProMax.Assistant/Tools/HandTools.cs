@@ -562,8 +562,7 @@ public static class HandTools
     /// Why a work plane is refused on this model, or null. A model opened from SAP2000's own .SDB is saved back into it,
     /// and that file keeps no work plane: the plane stayed in the Engine and was lost at the save, which the save said as
     /// "already holds the model" (0.4.113 report bug 4, Ehab 2026-12-07). ETABS has them (Draw > Working Planes, pictured
-    /// in 23.2), so there they are taken and kept beside the .EDB, which no save shows a place for them in (PanelsKept,
-    /// every-button sweep 2026-12-30; refused from 2026-12-15 until then).
+    /// in 23.2), so there they are taken and go into the .EDB as ETABS's own (EdbWorkPlanes, 2026-12-31).
     /// </summary>
     public static string? WorkPlaneRefusal(StructuralModel m)
     {

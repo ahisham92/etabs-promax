@@ -224,6 +224,7 @@ static class EtabsProof1231Tests
                         var m = EdbSave.Open(f);
                         static string Row(Dictionary<string, string> r) => string.Join("|", r.Where(kv => kv.Value.Length > 0).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + (CsiProMax.E2k.E2kText.TryNumber(kv.Value, out var v) ? v.ToString("G9", System.Globalization.CultureInfo.InvariantCulture) : kv.Value)));
                         return [.. m.AreaAssigns.Where(x => x.Tables?.ContainsKey(SafeKept.RibTable) == true).Select(x => $"rib {x.Label}@{x.Story} {Row(x.Tables![SafeKept.RibTable][0])}"),
+                            .. (m.WorkPlanes ?? []).Select(w => $"plane {w.Name} {string.Join(" / ", w.Points.Select(p => string.Join(",", p.Select(CsiProMax.E2k.E2kText.Number))))}"),
                             .. new[] { DefineTables.SoilProfiles, DefineTables.ColumnFootings, StructureExtras.SpringTable("point") }.SelectMany(t => (m.DefinitionTables?.GetValueOrDefault(t) ?? []).Select(r => t + " " + Row(r)))];
                     }
                     var (rowsOurs, rowsTheirs) = (Rows(to), Rows(file));

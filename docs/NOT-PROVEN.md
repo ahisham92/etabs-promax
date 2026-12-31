@@ -55,7 +55,7 @@ Still not written into the program's own file: slab rib locations of SAFE (they 
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-31, NPZ12, ETABS 23.2's own saves step by step, each written by the Engine onto the one before and read the same): soil profiles, isolated column
-footings and the point springs made of them (new, changed, a new one in the middle of the list, deleted), and slab rib locations (new, changed, taken off), all in the .EDB. ETABS also opened a file of the Engine's with ribs, profiles and footings and saved it with all of them.
+footings and the point springs made of them (new, changed, a new one in the middle of the list, deleted), slab rib locations (new, changed, taken off), and working planes (new, changed, deleted), all in the .EDB. ETABS also opened a file of the Engine's with ribs, profiles and footings and saved it with all of them.
 
 Proven since (2026-12-31, ETABS 23.2 on Ahmed's PC, 109 files the Engine wrote, opened and saved by ETABS):
 - A story added on top and in between, a composite wall whose two plates differ, frame releases changed and taken off, floor cracking taken off,
@@ -749,7 +749,6 @@ Not in the program's own file:
 
 | What | Where it goes |
 | --- | --- |
-| Draw > Working Planes (ETABS) | Beside the .EDB (`.EDB.panels.json`), said at the save |
 | ETABS section shapes the Engine makes by a stand-in: castellated and cellular beams, cover plated sections, joists, braces with restrained buckling, cold formed and precast shapes, composite walls (12 in all). The filled tube and pipe, the encased rectangle and circle, the concrete box, pipe and cross and the steel plate are ETABS's own shapes in the .EDB since 2026-12-31: each field of ETABS's own record of 20 of them (SHAPES, U07, NPZ8) is the Engine's, but the torsion constant (within 0.4%, pipes 2.6%), the shear areas (within 1.8%, pipes 3.7%) and a concrete box's notional size, which are ETABS's own mesh's. ETABS has not opened a file with one of the Engine's making. A filled tube's rounded corners are its own for walls of one thickness | In the .EDB as a Section Designer section of the same parts or a General section of the same properties, so the analysis is right. The form's own sizes are lines of File > Comments and Log; the Engine shows the shape again from them, and its Run puts the shape itself in through ETABS's own table. Tried in ETABS 23.2 on 2026-12-30: 16 of the 17 shapes with a table went in (the .$et shows them), all with one apply in 27 s. The joist was refused for its property modifiers, which its table does not have; it goes in without them now, not tried yet. ETABS has no table for a custom steel joist and a composite shear wall: those stay as they are in the file. A composite wall's EA and EI factors and a restrained brace's weight are not in the stand-in |
 
 ## SAFE's forms beside its pictures (2026-12-30)
