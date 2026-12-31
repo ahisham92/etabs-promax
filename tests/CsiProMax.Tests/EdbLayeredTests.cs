@@ -18,7 +18,10 @@ static class EdbLayeredTests
             EdbEdits.Layer("L1", "4000Psi", 0, 200, "Shell", "2", 0, "Coupled", "Nonlinear", "Nonlinear", "Nonlinear", out var behaviour);
             Check(behaviour?.Contains("behaviour") == true, "coupled: " + behaviour);
             EdbEdits.Layer("L1", "4000Psi", 0, 200, "Shell", "2", 0, "Directional", "Linear", "Nonlinear", "Nonlinear", out var linear);
-            Check(linear?.Contains("S11/S22/S12") == true, "linear: " + linear);
+            Check(linear is null, "linear: " + linear);
+            // ETABS's text leaves a linear layer's three words out (Z22 of NPZ, 2026-12-31).
+            var plain = EdbEdits.LayerFromWords(["LAYERMATERIAL", "\"C40\"", "LAYERNAME", "\"L1\"", "LAYERTHICK", "100"], out var said);
+            Check(said is null && plain is { S11: 1, S22: 1, S12: 1, ModelType: 1 } && !EdbEdits.LayerWords(plain).Contains("LAYERMATS11"), "a linear layer: " + said);
             EdbEdits.LayerFromWords(["LAYERMATERIAL", "\"4000Psi\"", "LAYERNAME", "\"L1\"", "LAYERTHICK", "200", "LAYERMODELINGTYPE", "\"Shell-Thick\"", "LAYERMATS11", "\"Nonlinear\"", "LAYERMATS22", "\"Nonlinear\"", "LAYERMATS12", "\"Nonlinear\""], out var model);
             Check(model?.Contains("modelling type") == true, "a thick layer: " + model);
         });

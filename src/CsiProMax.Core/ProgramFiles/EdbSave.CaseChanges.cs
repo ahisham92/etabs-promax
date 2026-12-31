@@ -13,8 +13,8 @@ public static partial class EdbSave
 {
     static readonly string[] ChangedCaseTypes = ["Linear Static", "Nonlinear Static", "Nonlinear Static Staged Construction", "Modal - Eigen", "Modal - Ritz", "Hyperstatic"];
 
-    /// <summary>The types ETABS's own file has beyond those (Ahmed 2026-12-23, every change to a case the model has); its staged cases are not among them.</summary>
-    static readonly string[] EtabsCaseTypes = [.. ChangedCaseTypes.Where(t => t != StagedCases.Type), "Buckling", "Response Spectrum", .. EdbEdits.HistoryTypes.Keys];
+    /// <summary>The types ETABS's own file has beyond those (Ahmed 2026-12-23, every change to a case the model has); its staged cases since Z37 to Z40 of NPZ (2026-12-31), the same records as SAFE's.</summary>
+    static readonly string[] EtabsCaseTypes = [.. ChangedCaseTypes, "Buckling", "Response Spectrum", .. EdbEdits.HistoryTypes.Keys];
 
     static readonly string[] DynamicWords = ["LOADPAT", "ACCEL", "FUNC", "ANGLE", "ARRIVALTIME", "MODALCASE", "MODALCOMBO", "MODECOMBO", "DIRCOMBO", "DAMPING", "CONSTDAMP", "MODALDAMPTYPE", "ECCRATIO", "ECCENRATIOTYPICAL",
         "NUMSTEPS", "STEPSIZE", "NUMBEROUTPUTSTEPS", "OUTPUTSTEPSIZE", "NUMBUCKLINGMODES"];
@@ -43,9 +43,9 @@ public static partial class EdbSave
         var d = AnalysisDefs.ReadCase(c);
         if (d.Type == "Modal - Ritz")
         {
-            if (d.Loads.Count == 0 || d.Loads.Any(l => l.Factor != 1)) { No($"Modal - Ritz case {c.Name} {(d.Loads.Count == 0 ? "with no loads" : "with a scale factor on a load, which SAFE's form has not,")}"); return null; }
+            if (d.Loads.Any(l => l.Factor != 1)) { No($"Modal - Ritz case {c.Name} with a scale factor on a load, which SAFE's form has not,"); return null; }
             var (ritz, max, min) = (RitzLoads(d), d.MaxModes, d.MinModes);
-            return ($"modal Ritz case {c.Name} on {string.Join(", ", ritz.Select(l => l.Name))} ({max} to {min} modes)", e => e.AddModalRitzCase(name, ritz, max, min));
+            return ($"modal Ritz case {c.Name} on {(ritz.Count == 0 ? "no loads" : string.Join(", ", ritz.Select(l => l.Name)))} ({max} to {min} modes)", e => e.AddModalRitzCase(name, ritz, max, min));
         }
         string? Of(IEnumerable<List<string>> lines, string key) => lines.Select(l => E2kText.Value(l, key)).FirstOrDefault(v => v is not null) is { } v ? E2kText.Unquote(v) : null;
         double Num(IEnumerable<List<string>> lines, string key, double own) => E2kText.TryNumber(Of(lines, key), out var v) ? v : own;

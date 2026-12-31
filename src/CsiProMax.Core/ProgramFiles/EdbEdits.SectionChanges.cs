@@ -45,7 +45,8 @@ public sealed partial class EdbEdits
     {
         var t = NotionalOf(Model, name, frame) ?? throw NoTemplate($"the notional size of {name}");
         t[0].Number = value is null ? 0 : 1;
-        if (value is { } v) SetDouble(t[1], v);
+        // The user's own size is the fourth value; the second stays the program's automatic one (Z40 of NPZ, ETABS 23.2, 2026-12-31).
+        if (value is { } v) SetDouble(t[3].Kind == Kind.Double ? t[3] : t[1], v);
         Changed();
     }
 }

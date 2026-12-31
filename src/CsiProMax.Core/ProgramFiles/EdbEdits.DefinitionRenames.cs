@@ -35,7 +35,9 @@ public sealed partial class EdbEdits
         // A case's DesignName stays as it was (Modal renamed by ETABS, RN1 of 2026-12-23).
         if (kind == "load case") own.RemoveWhere(v => v.Name == "DesignName");
         // The size a section took from a library stays that library's own (W14X500 of 00-base, AISC14), whatever the section is called.
-        var library = kind == "frame section" ? own.Where(v => v.Name == "FileSection").ToHashSet<Value>(ReferenceEqualityComparer.Instance) : [];
+        var library = kind == "frame section" ? own.Where(v => v.Name is "FileSection" or "ImportName").ToHashSet<Value>(ReferenceEqualityComparer.Instance) : [];
+        // Another section taken from the library at the same size (ZW9 of NPZ, 2026-12-31) says it in three places of its own.
+        if (kind == "frame section") foreach (var other in list) if (other.Items is { Count: > 5 } o) library.UnionWith([o[1], o[2], o[5]]);
         own.ExceptWith(library);
         // A material's grade is a word of its own, and may be the old name (CPM-MW1 on 00-base, 2026-12-23).
         var kept = !grade && kind == "material" && record.Field("Grade") is { Text: not null } g && own.Remove(g) ? g : null;
