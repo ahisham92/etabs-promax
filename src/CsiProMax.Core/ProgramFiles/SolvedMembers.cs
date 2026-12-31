@@ -136,6 +136,17 @@ public sealed class SolvedMembers
         return m;
     }
 
+    /// <summary>Only the joints, their names and X, Y, Z one after the other, for what needs no element (the elements take most of the time).</summary>
+    public static (List<string> Names, double[] Xyz) OpenJoints(string path)
+    {
+        var b = File.ReadAllBytes(path);
+        var m = new SolvedMembers();
+        try { m.ReadJoints(b, Lists(b)); }
+        catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException)
+        { throw new InvalidDataException("The analysis model file is not laid out as expected: " + ex.Message, ex); }
+        return (m.JointNames, m.Xyz);
+    }
+
     private static int I32(byte[] b, int p) => BitConverter.ToInt32(b, p);
     private static double F64(byte[] b, int p) => BitConverter.ToDouble(b, p);
 
@@ -153,7 +164,26 @@ public sealed class SolvedMembers
 
         Unmet.AddRange(lists.Keys.Where(t => !Met.Contains(t)).Order());
 
-        var joints = Of(TagJoint);
+        ReadJoints(b, lists);
+        foreach (var (at, _) in Of(TagPattern)) Patterns.Add(Str(b, at + 16).Text.Trim());
+        foreach (var (at, size) in Of(TagMaterial)) Materials.Add(ReadMaterial(b, at, size));
+        foreach (var (at, size) in Of(TagSection)) Sections.Add(ReadSection(b, at, size));
+        foreach (var (at, size) in Of(TagShellSection)) ShellSections.Add(ReadShellSection(b, at, size));
+
+        var frames = Of(TagFrame);
+        Framed = new bool[JointNames.Count];
+        for (var k = 0; k < frames.Count; k++)
+        {
+            if (ReadFrame(b, frames[k].At, frames[k].Size) is { } f) { Frames.Add((k, f)); Framed[f.I] = true; Framed[f.J] = true; continue; }
+            var (_, q) = Str(b, frames[k].At + 16); // a tie: its two joints, as ReadFrame has them
+            if (I32(b, q + 9) == 2) foreach (var j in (ReadOnlySpan<int>)[I32(b, q + 13) - 1, I32(b, q + 17) - 1]) if (j >= 0 && j < Framed.Length) Framed[j] = true;
+        }
+        foreach (var (at, size) in Of(TagShell)) Shells.Add(ReadShell(b, at, size));
+    }
+
+    private void ReadJoints(byte[] b, Dictionary<int, List<(int At, int Size)>> lists)
+    {
+        var joints = lists.GetValueOrDefault(TagJoint) ?? [];
         if (joints.Count == 0) throw new InvalidDataException("No joints were found in the analysis model file.");
         Xyz = new double[3 * joints.Count];
         for (var k = 0; k < joints.Count; k++)
@@ -162,20 +192,6 @@ public sealed class SolvedMembers
             JointNames.Add(name);
             for (var a = 0; a < 3; a++) Xyz[3 * k + a] = F64(b, q + 5 + 8 * a);
         }
-        foreach (var (at, _) in Of(TagPattern)) Patterns.Add(Str(b, at + 16).Text.Trim());
-        foreach (var (at, size) in Of(TagMaterial)) Materials.Add(ReadMaterial(b, at, size));
-        foreach (var (at, size) in Of(TagSection)) Sections.Add(ReadSection(b, at, size));
-        foreach (var (at, size) in Of(TagShellSection)) ShellSections.Add(ReadShellSection(b, at, size));
-
-        var frames = Of(TagFrame);
-        Framed = new bool[joints.Count];
-        for (var k = 0; k < frames.Count; k++)
-        {
-            if (ReadFrame(b, frames[k].At, frames[k].Size) is { } f) { Frames.Add((k, f)); Framed[f.I] = true; Framed[f.J] = true; continue; }
-            var (_, q) = Str(b, frames[k].At + 16); // a tie: its two joints, as ReadFrame has them
-            if (I32(b, q + 9) == 2) foreach (var j in (ReadOnlySpan<int>)[I32(b, q + 13) - 1, I32(b, q + 17) - 1]) if (j >= 0 && j < Framed.Length) Framed[j] = true;
-        }
-        foreach (var (at, size) in Of(TagShell)) Shells.Add(ReadShell(b, at, size));
     }
 
     /// <summary>The outer lists of the file by the tag of their records.</summary>

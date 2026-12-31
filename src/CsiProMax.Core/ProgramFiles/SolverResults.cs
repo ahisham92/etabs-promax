@@ -40,6 +40,9 @@ public sealed class SolverResults
     /// <summary>The results-database version this reader was learnt from.</summary>
     public const int KnownVersion = 84;
 
+    /// <summary>SAP2000 26.3's, whose index is laid out the same (the runs of 2026-12-30 and 12-31, checked against its own results).</summary>
+    public const int Sap2000Version = 82;
+
     /// <summary>One load case as the index lists it.</summary>
     public sealed record Case(string Name, int Number, int Kind, IReadOnlyDictionary<string, IReadOnlyList<(long Start, long End)>> Steps)
     {
@@ -64,7 +67,7 @@ public sealed class SolverResults
 
     /// <summary>True when <paramref name="model"/> (the .EDB, or any file of the run) has the engine's index beside it.</summary>
     public static bool Takes(string model) =>
-        File.Exists(PathOf(model, ".Y$$")) && File.Exists(PathOf(model, ".Y")) && File.Exists(PathOf(model, ".msh"));
+        File.Exists(PathOf(model, ".Y$$")) && File.Exists(PathOf(model, ".Y")) && (File.Exists(PathOf(model, ".msh")) || File.Exists(PathOf(model, ".Y_")));
 
     // The program may still hold its run's files open (the Engine reads them before it closes the program): read
     // beside it, never locking them.
@@ -92,7 +95,8 @@ public sealed class SolverResults
             Version = version,
             Families = families,
             Cases = ReadCases(Shared(PathOf(model, ".Y"))),
-            Joints = ReadJoints(Shared(PathOf(model, ".msh"))),
+            // the .Y_ and the .msh name the same joints in the same order; SAP2000 packs its .msh another way
+            Joints = File.Exists(PathOf(model, ".Y_")) ? SolvedMembers.OpenJoints(PathOf(model, ".Y_")).Names : ReadJoints(Shared(PathOf(model, ".msh"))),
             ForceUnit = force,
             LengthUnit = length,
             _folder = Path.GetDirectoryName(Path.GetFullPath(model)) ?? "",
@@ -106,7 +110,7 @@ public sealed class SolverResults
         var v = Regex.Match(text, @"results-database version:\s*(\d+)");
         if (!v.Success) throw new InvalidDataException("The results index (.Y$$) has no database version.");
         version = int.Parse(v.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-        if (version != KnownVersion) throw new InvalidDataException($"Results-database version {version} is not one CSI ProMax has learnt (it reads {KnownVersion}).");
+        if (version is not (KnownVersion or Sap2000Version)) throw new InvalidDataException($"Results-database version {version} is not one CSI ProMax has learnt (it reads {KnownVersion} and {Sap2000Version}).");
         var families = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (Match m in Regex.Matches(text, @"^\s*(Resp|State)\s+(\S+)\s+(\.Y\S+)", RegexOptions.Multiline))
             families[m.Groups[1].Value == "Resp" ? m.Groups[2].Value : "State " + m.Groups[2].Value] = m.Groups[3].Value;
@@ -213,27 +217,38 @@ public sealed class SolverResults
         if (!Families.TryGetValue("Displ", out var file) || !c.Steps.TryGetValue(file, out var steps))
             throw new InvalidDataException($"Load case {caseName} has no modes.");
         var y = Shared(Path.Combine(_folder, _name + ".Y"));
-        for (var p = c.IndexStart; p + 8 <= Math.Min(c.IndexEnd, y.Length); p++)
-        {
-            if (BitConverter.ToInt32(y, p) != 1001) continue;
-            var sought = BitConverter.ToInt32(y, p + 4);
-            if (sought < steps.Count || p + 48 + 20 * steps.Count > y.Length) continue;
-            var modes = new List<Mode>();
-            for (var k = 0; k < steps.Count; k++)
+        if (EigenvaluesAt(y, c.IndexStart, steps.Count, c.IndexEnd) is { } found)
+            return found.Select((ev, k) =>
             {
-                var at = p + 48 + 20 * k;
-                var ev = BitConverter.ToDouble(y, at);
-                if (BitConverter.ToDouble(y, at + 8) != 1.0 || !(ev > 0) || double.IsInfinity(ev)) { modes.Clear(); break; }
                 // The program's own order of steps, found by trying them on five runs: every period, frequency,
                 // circular frequency and eigenvalue of 38 modes came out with the same digits as its Modal Periods.
                 var period = 2 * Math.PI / Math.Sqrt(ev);
                 var frequency = 1 / period;
                 var circular = 2 * Math.PI * frequency;
-                modes.Add(new Mode(k + 1, circular * circular, period, frequency, circular));
-            }
-            if (modes.Count == steps.Count) return modes;
-        }
+                return new Mode(k + 1, circular * circular, period, frequency, circular);
+            }).ToList();
         throw new InvalidDataException($"The modes of {caseName} are not in the run's index as learnt.");
+    }
+
+    /// <summary>The stored eigenvalues of the modal case whose record starts at <paramref name="from"/> (see <see cref="Modes"/>), or null when they are not there as learnt.</summary>
+    public static double[]? EigenvaluesAt(byte[] y, int from, int count, int to = int.MaxValue)
+    {
+        for (var p = from; p + 8 <= Math.Min(to, y.Length); p++)
+        {
+            if (BitConverter.ToInt32(y, p) != 1001) continue;
+            var sought = BitConverter.ToInt32(y, p + 4);
+            if (sought < count || p + 44 + 20 * count > y.Length) continue; // the last mode of the last case ends the file
+            var ev = new double[count];
+            var good = true;
+            for (var k = 0; k < count && good; k++)
+            {
+                var at = p + 48 + 20 * k;
+                ev[k] = BitConverter.ToDouble(y, at);
+                good = BitConverter.ToDouble(y, at + 8) == 1.0 && ev[k] > 0 && !double.IsInfinity(ev[k]);
+            }
+            if (good) return ev;
+        }
+        return null;
     }
 
     /// <summary>One joint result: the joint's name, the case, the step (1 for a single-step case) and its six values.</summary>

@@ -710,7 +710,7 @@ public static class EngineRun
                     DateTime? analysedAt = File.Exists(analysedFile) ? File.GetLastWriteTimeUtc(analysedFile) : null;
                     numeric = new NumericResults.Writer(NumericResults.Folder(folder, copyName), AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what), analysedAt, Path.Combine(folder, "results read trace.txt"));
                     // The joint results from the program's own result files when they are the program's (Ahmed 2026-12-06,
-                    // Structa's reader): checked against one load case read through the API first (YJointResults).
+                    // our own reader, RunResults): checked against one load case read through the API first (YJointResults).
                     // SAP2000 26.3 writes the same files (a small model of our own, every result the same, 2026-12-23).
                     // SAFE is made on the same engine and has not been proven: every load case of it is checked (SolvedResults).
                     if (YFromFiles()) numeric.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program));

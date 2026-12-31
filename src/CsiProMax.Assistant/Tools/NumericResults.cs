@@ -663,7 +663,7 @@ internal static class NumericResults
             try { order = YJointResults.Order(y, main.Points().Select(p => p.Name).ToList()); }
             catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { YNote = "Joint results read through the program: its point list could not be read (" + ex.Message + ")."; return done; }
             // the load case checked against the program: the first plain one (a single value), read through the API
-            var check = Enumerable.Range(0, cases.Count).FirstOrDefault(i => y.Case(cases[i]) is { Kind: EtabsY.CaseKind.LinearStatic, Steps: 1, HasResults: true }, -1);
+            var check = Enumerable.Range(0, cases.Count).FirstOrDefault(i => y.Case(cases[i]) is { Kind: CsiProMax.ProgramFiles.RunCaseKind.LinearStatic, Steps: 1, HasResults: true }, -1);
             if (check < 0) { YNote = "Joint results read through the program: no plain load case to check the .Y files against."; return done; }
             foreach (var call in joint)
             {

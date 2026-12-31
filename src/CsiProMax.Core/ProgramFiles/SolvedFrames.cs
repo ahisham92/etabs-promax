@@ -4,7 +4,7 @@ namespace CsiProMax.ProgramFiles;
 /// Frame forces from the joint displacements ETABS solved for (Ahmed 2026-12-23): each element's stiffness times its
 /// end displacements, less what its own loads give with its ends held, then along its stations. The element is the
 /// one ETABS uses, as Structa's author worked it out (structa engine/src/analysis.rs, used with his permission, see
-/// src/EtabsY.Reader/NOTICE.md): bending with shear deformation, and, for a load case that starts from a P-delta case,
+/// docs/CREDITS.md): bending with shear deformation, and, for a load case that starts from a P-delta case,
 /// that case's axial force in the stiffness and in the moments along the element.
 ///
 /// Set against ETABS 23.2 on Ahmed's model, 28,000 to 57,000 rows a load case, dead, ceiling, steel, wind (12 steps),

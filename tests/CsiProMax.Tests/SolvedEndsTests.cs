@@ -217,7 +217,7 @@ static class SolvedEndsTests
                 foreach (var (_, f) in m.Frames)
                     Check(ends.GetValueOrDefault(f.Name) is { } e ? f.Springs is { } had && had.Zip(e).All(x => x.First.Equals(x.Second) || Math.Abs(x.First - x.Second) < 1) : f.Springs is null, $"the releases of frame {f.Name}: {string.Join(", ", f.Springs ?? [])}");
                 Check(m.Frames.All(f => f.Frame.Why is null), "every frame is read: " + string.Join("; ", m.Frames.Where(f => f.Frame.Why is not null).Select(f => f.Frame.Name + " " + f.Frame.Why)));
-                using var y = EtabsY.EtabsResults.Open(Path.Combine(folder, "ends.Y"));
+                using var y = RunResults.Open(Path.Combine(folder, "ends.Y"));
                 var bad = new List<string>();
                 foreach (var pattern in new[] { "Dead", "Live", "Point", "Moment", "Trapezoid", "Side", "Temp" })
                 {

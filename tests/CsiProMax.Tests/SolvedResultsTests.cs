@@ -238,8 +238,8 @@ static partial class SolvedResultsTests
     static void Quiet(string folder, string loadCase, bool reactions = false)
     {
         List<(string File, long From, long Length)> blocks;
-        using (var y = EtabsY.EtabsResults.Open(Path.Combine(folder, "m5.EDB")))
-            blocks = y.Case(loadCase).Segments.Where(s => !reactions || s.Key == y.Manifest.React).SelectMany(s => s.Value.Select(x => (y.BasePath + "." + s.Key.TrimStart('.'), x.Start, x.Length))).Where(x => File.Exists(x.Item1)).ToList();
+        using (var y = CsiProMax.ProgramFiles.RunResults.Open(Path.Combine(folder, "m5.EDB")))
+            blocks = y.Case(loadCase).Results.Where(s => !reactions || s.Key == "React").SelectMany(s => s.Value.Select(x => (y.BasePath + y.Families[s.Key], x.Start, x.End - x.Start))).Where(x => File.Exists(x.Item1)).ToList();
         Check(blocks.Count > 0, "the load case has results in the files");
         foreach (var (file, from, length) in blocks)
         {
@@ -866,10 +866,11 @@ static partial class SolvedResultsTests
             {
                 // samples/safe231-result-index.zip: the index of a run on a tester's PC (2026-11-27), 882 joints and no equations
                 ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/safe231-result-index.zip"), folder);
-                var d = EtabsY.YDirectory.Load(Path.Combine(folder, "large.Y"), EtabsY.YManifest.Load(Path.Combine(folder, "large.Y$$")));
-                Check(d.Version == 83 && d.Notes.Count == 0, $"version {d.Version}; {string.Join("; ", d.Notes)}");
-                Check(d.Cases.Select(c => c.Name).SequenceEqual(["DEAD", "LIVE", "~LLRF"]), "its load cases");
-                Check(d.Cases.All(c => c.ParsedExactly && c.Kind == EtabsY.CaseKind.LinearStatic && c.Steps == 1 && c.Results["Displ"].Single().Length == 882 * 6 * 8), "six doubles a joint in each");
+                var (version, families) = CsiProMax.ProgramFiles.RunResults.ReadList(File.ReadAllText(Path.Combine(folder, "large.Y$$")));
+                var read = CsiProMax.ProgramFiles.RunResults.ReadIndex(File.ReadAllBytes(Path.Combine(folder, "large.Y")), families);
+                Check(version == 83, $"version {version}");
+                Check(read.Select(c => c.Name).SequenceEqual(["DEAD", "LIVE", "~LLRF"]), "its load cases");
+                Check(read.All(c => c.Kind == CsiProMax.ProgramFiles.RunCaseKind.LinearStatic && c.Steps == 1 && c.Results["Displ"].Single() is var (from, to) && to - from == 882 * 6 * 8), "six doubles a joint in each");
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
@@ -896,7 +897,7 @@ static partial class SolvedResultsTests
         yield return ("a triangle takes three quarters of the membrane force of the P-delta case it starts from", () => With((folder, _, _) =>
         {
             var m = CsiProMax.ProgramFiles.SolvedMembers.Open(Path.Combine(folder, "m5.Y_"));
-            using var y = EtabsY.EtabsResults.Open(Path.Combine(folder, "m5.EDB"));
+            using var y = CsiProMax.ProgramFiles.RunResults.Open(Path.Combine(folder, "m5.EDB"));
             var u = y.GetDisplacements(y.Case("PX"))!;
             var start = y.GetDisplacements(y.Case("Dead"))!.Select(d => d.Select(v => 1e4 * v).ToArray()).ToArray(); // made large: a floor carries little
             var none = new double[m.Patterns.Count];
@@ -958,7 +959,7 @@ static partial class SolvedResultsTests
         yield return ("a shell whose own axes lie a little out of its plane, as a warped one's do, gives the same forces as with them in it (SAP2000 26.3's sloping slabs, 2026-12-24)", () => With((folder, _, _) =>
         {
             var m = CsiProMax.ProgramFiles.SolvedMembers.Open(Path.Combine(folder, "s5-thick.Y_"));
-            using var y = EtabsY.EtabsResults.Open(Path.Combine(folder, "s5-thick.EDB"));
+            using var y = CsiProMax.ProgramFiles.RunResults.Open(Path.Combine(folder, "s5-thick.EDB"));
             var u = y.GetDisplacements(y.Case("PX"))!;
             double[] Of() { var o = new double[32]; Check(new CsiProMax.ProgramFiles.SolvedShells(m, false).Work(0, u, new double[m.Patterns.Count], o), "the element"); return o; }
             var flat = Of();

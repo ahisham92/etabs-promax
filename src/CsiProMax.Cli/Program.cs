@@ -60,7 +60,6 @@ const string Help = """
       cpm y-results <model.EDB> [--case name] [--modes n]
                                  ETABS's analysis results read from the .Y files next to the model, with no ETABS
                                  running: cases, base reactions, periods and mass ratios, and the time it took.
-                                 (Reader from Structa, used with its author's permission: src/EtabsY.Reader/NOTICE.md.)
       cpm y-compare <model.EDB> <results folder>
                                  Every joint displacement and reaction the .Y files hold against the ones a run read
                                  through the program's API (the results folder beside the run copy), value by value;
@@ -341,28 +340,28 @@ try
         {
             // ETABS's own results from its .Y files (Ahmed 2026-12-06): fast, exact, and no licence used.
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            using var r = EtabsY.EtabsResults.Open(Positional(1, "the analysed model (.EDB)"));
+            using var r = CsiProMax.ProgramFiles.RunResults.Open(Positional(1, "the analysed model (.EDB)"));
+            var opened = sw.Elapsed;
             var only = Option("--case");
             int modes = (int)Number(Option("--modes") ?? "12", "--modes");
             var inv = System.Globalization.CultureInfo.InvariantCulture;
             string N(double v) => v.ToString("0.###E+0", inv);
-            Console.WriteLine($"{r.ModelName}: {r.Joints.Count} joints, {r.Frames.Count} frames, {r.ShellCount} shells, {r.Cases.Count} cases; units {r.Units}");
+            Console.WriteLine($"{Path.GetFileName(r.BasePath)}: {r.Joints.Count} joints, {r.Members.Frames.Count} frames, {r.Members.Shells.Count} shells, {r.Cases.Count} cases; units {r.Units.Force}, {r.Units.Length}");
             foreach (var c in r.Cases.Where(c => only == null || string.Equals(c.Name, only, StringComparison.OrdinalIgnoreCase)))
             {
                 if (!c.HasResults) { Console.WriteLine($"{c.Name,-30} {c.KindText,-16} not run"); continue; }
                 var b = r.GetBaseReaction(c);
                 var frames = r.HasFrameForces(c) ? "frame end forces saved" : "no frame forces in the files";
                 Console.WriteLine($"{c.Name,-30} {c.KindText,-16} {c.Steps,4} step(s)  base FX {(b == null ? "-" : N(b[0]))}  FY {(b == null ? "-" : N(b[1]))}  FZ {(b == null ? "-" : N(b[2]))}  {frames}");
-                if (c.Kind == EtabsY.CaseKind.Modal)
+                if (c.Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal)
                 {
-                    var m = r.GetModal(c);
+                    if (r.GetModal(c) is not { } m) { Console.WriteLine("    its periods are not where they were expected in the files"); continue; }
                     foreach (var row in m.Modes.Take(modes))
-                        Console.WriteLine($"    mode {row.Mode,3}  T {row.Period.ToString("0.0000", inv)} s  UX {row.Ratio[0].ToString("0.0000", inv)}  UY {row.Ratio[1].ToString("0.0000", inv)}  RZ {row.Ratio[5].ToString("0.0000", inv)}");
-                    Console.WriteLine($"    mass ratios {(m.FromEtabs ? "are ETABS's own" : "computed from the shapes")}");
+                        Console.WriteLine($"    mode {row.Mode,3}  T {row.Period.ToString("0.0000", inv)} s" + (m.FromProgram ? $"  UX {row.Ratio[0].ToString("0.0000", inv)}  UY {row.Ratio[1].ToString("0.0000", inv)}  RZ {row.Ratio[5].ToString("0.0000", inv)}" : ""));
+                    Console.WriteLine($"    mass ratios {(m.FromProgram ? "are the program's own" : "are not in the files")}");
                 }
             }
-            foreach (var note in r.Notes) Console.WriteLine("note: " + note);
-            Console.WriteLine($"Opened in {r.OpenTime.TotalSeconds.ToString("0.00", inv)} s, everything above in {sw.Elapsed.TotalSeconds.ToString("0.00", inv)} s.");
+            Console.WriteLine($"Opened in {opened.TotalSeconds.ToString("0.00", inv)} s, everything above in {sw.Elapsed.TotalSeconds.ToString("0.00", inv)} s.");
             return 0;
         }
         case "y-compare":
@@ -370,7 +369,7 @@ try
             // The proof for Ahmed 2026-12-06: the .Y reader's joint results against the ones the run read through the
             // program's own API (the results folder beside the run copy), value by value, every load case.
             var inv = System.Globalization.CultureInfo.InvariantCulture;
-            using var r = EtabsY.EtabsResults.Open(Positional(1, "the analysed model (.EDB)"));
+            using var r = CsiProMax.ProgramFiles.RunResults.Open(Positional(1, "the analysed model (.EDB)"));
             var folder = Positional(2, "the results folder the run wrote beside the model");
             var indexFile = new[] { "index.json", "reading.json" }.Select(n => Path.Combine(folder, n)).FirstOrDefault(File.Exists);
             // A folder without its index: the run's load cases are the program's, in its order, its own "~" cases aside.
