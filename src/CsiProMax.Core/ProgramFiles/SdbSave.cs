@@ -88,8 +88,9 @@ public static partial class SdbSave
         var foundations = target.DefinitionTables?.GetValueOrDefault(SapFoundations.PropertyTable);
         if (foundations is not null) codes.AddRange(FoundationSteps(SapFoundations.Properties(opened), foundations,
             was.GetValueOrDefault("MATERIAL PROPERTIES 01 - GENERAL") is { Count: > 1 } mats ? mats[1].GetValueOrDefault("Material") : null));
+        codes.AddRange(AssemblySteps(SapFoundationAssemblies.Of(opened), SapFoundationAssemblies.Of(target)));
         return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes, shapes, foundations,
-            target.LoadPatterns.Where(p => p.Auto is not null).Select(p => p.Name).ToHashSet(StringComparer.Ordinal), relabels);
+            target.LoadPatterns.Where(p => p.Auto is not null).Select(p => p.Name).ToHashSet(StringComparer.Ordinal), relabels, SapFoundationAssemblies.Of(target));
     }
 
     /// <summary>The joints, frames, areas and solids given new names (Edit > Change Labels), as the first steps of the save, and the file's
@@ -136,6 +137,36 @@ public static partial class SdbSave
         }
         return steps;
     }
+
+    /// <summary>Define > Foundation Assemblies: the footings drawn, compared with the file's records as the properties are. One with the same
+    /// objects and another name was renamed; one gone was unlinked, or went with its objects; a new one was drawn.</summary>
+    internal static List<(string What, Action<SdbEdits>? Step, string? Refusal)> AssemblySteps(List<Dictionary<string, string>> file, List<Dictionary<string, string>> engine)
+    {
+        var steps = new List<(string, Action<SdbEdits>?, string?)>();
+        var left = engine.ToList();
+        foreach (var had in file)
+        {
+            var name = had["Name"];
+            if (left.Find(r => r["Name"] == name && SameAssembly(had, r)) is { } same) { left.Remove(same); continue; }
+            if (left.Find(r => !file.Exists(f => f["Name"] == r["Name"]) && SameAssembly(had, r)) is { } renamed)
+            {
+                left.Remove(renamed);
+                var to = renamed["Name"];
+                steps.Add(($"rename foundation assembly {name} to {to}", e => e.RenameFoundation(name, to), null));
+            }
+            else steps.Add(($"foundation assembly {name} unlinked", e => e.UnlinkFoundation(name), null));
+        }
+        foreach (var r in left)
+        {
+            var row = new Dictionary<string, string>(r, StringComparer.Ordinal);
+            steps.Add(($"add foundation assembly {row["Name"]} ({row["Property"]})", e => e.AddFoundationAssembly(row), null));
+        }
+        return steps;
+    }
+
+    /// <summary>The same property, angle and shells: joints and frames may have been given other names, or one of them deleted.</summary>
+    static bool SameAssembly(Dictionary<string, string> a, Dictionary<string, string> b) =>
+        a.GetValueOrDefault("Property") == b.GetValueOrDefault("Property") && Value(a.GetValueOrDefault("Rotation") ?? "0") == Value(b.GetValueOrDefault("Rotation") ?? "0") && a.GetValueOrDefault("Areas") == b.GetValueOrDefault("Areas") && a.GetValueOrDefault("Links") == b.GetValueOrDefault("Links");
 
     /// <summary>A case whose monitored joint is deleted watches none: the delete itself takes it out of the case (13-new, 2026-12-31), so it is no edit of its own.</summary>
     static void NoGoneMonitors(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
@@ -484,7 +515,7 @@ public static partial class SdbSave
     }
 
     static Result Save(ProgramFile file, string title, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string output,
-        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null, byte[]? shapes = null, List<Dictionary<string, string>>? foundations = null, IReadOnlySet<string>? coded = null, List<(string What, Action<SdbEdits> Step)>? relabels = null)
+        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null, byte[]? shapes = null, List<Dictionary<string, string>>? foundations = null, IReadOnlySet<string>? coded = null, List<(string What, Action<SdbEdits> Step)>? relabels = null, List<Dictionary<string, string>>? assemblies = null)
     {
         var refused = new List<string>();
         var edits = new List<string>();
@@ -622,6 +653,12 @@ public static partial class SdbSave
                 if (got.Find(g => g.GetValueOrDefault("Name") == r.GetValueOrDefault("Name")) is not { } g || !SdbEdits.SameFoundation(g, r)) differ.Add($"foundation property {r.GetValueOrDefault("Name")} is not the Engine's");
             foreach (var g in got)
                 if (!foundations.Exists(r => r.GetValueOrDefault("Name") == g.GetValueOrDefault("Name"))) differ.Add($"foundation property {g.GetValueOrDefault("Name")} is still in the file");
+        }
+        if (assemblies is not null)
+        {
+            var got = SapFoundationAssemblies.Of(back);
+            foreach (var r in assemblies) if (!got.Exists(g => g["Name"] == r["Name"] && g["Property"] == r["Property"])) differ.Add($"foundation assembly {r["Name"]} is not the Engine's");
+            foreach (var g in got) if (!assemblies.Exists(r => r["Name"] == g["Name"])) differ.Add($"foundation assembly {g["Name"]} is still in the file");
         }
         differ.AddRange(SapPlaces.Lost(placed, placedBack));
         differ.AddRange(SapRecords.Lost(records, recordsBack));
@@ -1318,6 +1355,7 @@ public static partial class SdbSave
             engine["FRAME INSERTION POINT ASSIGNMENTS"] = points.Select(r =>
             {
                 var c = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Frame"] = S(r, "Frame"), ["CardinalPt"] = S(r, "CardinalPt") };
+                if (c["CardinalPt"].Length == 0) c.Remove("CardinalPt"); // a frame the file says no point of
                 string[] offsets = ["JtOffsetXI", "JtOffsetYI", "JtOffsetZI", "JtOffsetXJ", "JtOffsetYJ", "JtOffsetZJ"];
                 var moved = offsets.Any(k => Value(S(r, k)) is not ("" or "0"));
                 if (moved)
@@ -4882,6 +4920,9 @@ public static partial class SdbSave
         {
             var (gone, added) = Diff(T(was, t), T(now, t));
             foreach (var r in gone.Concat(added)) if (Owned(r)) Handled(t, r);
+            // A new frame meshed another way than SAP2000's new ones, or a new section with a notional size of its own, is given it once it is in the
+            // file: a footing drawn has four such frames of a new section, and could not be saved (2026-12-31).
+            if (t.ToUpperInvariant() is "FRAME AUTO MESH ASSIGNMENTS" or "FRAME SECTION PROPERTIES 13 - TIME DEPENDENT" && added.Where(Owned).ToList() is { Count: > 0 } own) plan.Add(($"what is new in {t.ToLowerInvariant()}", e => e.GiveRows(t, own)));
         }
         // Steel, concrete, aluminum and cold formed design overwrites changed: a row left to the program altogether says nothing, so each frame's is set by its own step.
         foreach (var overwrites in was.Keys.Union(now.Keys, StringComparer.OrdinalIgnoreCase).Where(k => k.StartsWith("OVERWRITES - ", StringComparison.OrdinalIgnoreCase)).ToList())

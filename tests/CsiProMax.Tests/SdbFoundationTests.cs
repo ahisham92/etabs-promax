@@ -115,5 +115,48 @@ static class SdbFoundationTests
                 failures.Add("refusals: " + string.Join(" | ", refused.Refused));
             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
         });
+
+        yield return ("SDB foundation assemblies: footings the Engine draws are SAP2000's own records of part 3 02 to 04; renamed, turned, unlinked and deleted ones are saved so (CPM_SAP_FOUNDATIONS)", () =>
+        {
+            var dir = Environment.GetEnvironmentVariable("CPM_SAP_FOUNDATIONS");
+            if (string.IsNullOrEmpty(dir) || !File.Exists(Path.Combine(dir, "04_strip_A1_B1_B3.sdb"))) return;
+            string Sap(string name) => Path.Combine(dir, name + ".sdb");
+            static string Said(string sdb) => string.Join("\n", SdbEditsTests.Flatten(ProgramModel.Open(ProgramFile.Read(sdb)).Section(1)).Where(l => l.StartsWith("FoundationAssemblies", StringComparison.Ordinal)));
+            static List<int> Links(string sdb) => ProgramModel.Open(ProgramFile.Read(sdb)).Section(1).Field("Links")!.Items!.Select(l => l.Items![^1].Bytes is { Length: 53 } b ? BitConverter.ToInt32(b, 45) * 100 + BitConverter.ToInt32(b, 49) : -1).ToList();
+            var temp = Directory.CreateTempSubdirectory("cpm-fa");
+            string Out(string name) => Path.Combine(temp.FullName, name + ".sdb");
+            static System.Text.Json.Nodes.JsonNode Run(CsiProMax.Assistant.Etabs.OfflineEtabs link, string tool, object input) =>
+                CsiProMax.Assistant.Tools.PropertyTools.All.First(t => t.Name == tool).Run(System.Text.Json.JsonSerializer.SerializeToElement(input), link);
+            string Save(string from, StructuralModel m, string to) { var r = SdbSave.Save(from, m, Out(to)); Check(r.Written, to + " refused: " + string.Join(" | ", r.Refused.Take(5))); return Out(to); }
+            try
+            {
+                // Each footing drawn on SAP2000's own file before it, at the joint SAP2000's was drawn at.
+                foreach (var (from, to, kind) in new[] { ("01_properties", "02_isolated_iso3x2_B2", "isolated"), ("02_isolated_iso3x2_B2", "03_isolated_default_A3", "isolated"), ("03_isolated_default_A3", "04_strip_A1_B1_B3", "strip") })
+                {
+                    var theirs = SdbSave.Open(Sap(to));
+                    var last = SapFoundationAssemblies.Of(theirs)[^1];
+                    var link = new CsiProMax.Assistant.Etabs.OfflineEtabs(SdbSave.Open(Sap(from)));
+                    Run(link, "draw_sap_foundation", new { kind, property = last["Property"], points = SapFoundationAssemblies.At(theirs, last["Name"]).ToArray() });
+                    var mine = Save(Sap(from), link.Model, to);
+                    var (want, have) = (Said(Sap(to)), Said(mine));
+                    Check(want == have, $"{to}: SAP2000's\n{want}\nthe Engine's\n{have}");
+                    Check(Links(Sap(to)).SequenceEqual(Links(mine)), $"{to}: the links' ends {string.Join(",", Links(mine))}, SAP2000's {string.Join(",", Links(Sap(to)))}");
+                }
+                // The form's buttons, on SAP2000's file with three.
+                StructuralModel Do(string to, object assembly) { var link = new CsiProMax.Assistant.Etabs.OfflineEtabs(SdbSave.Open(Sap("04_strip_A1_B1_B3"))); Run(link, "sap_foundation_properties", new { assembly }); return SdbSave.Open(Save(Sap("04_strip_A1_B1_B3"), link.Model, to)); }
+                static string Names(StructuralModel m) => string.Join(" ", SapFoundationAssemblies.Of(m).Select(r => r["Name"]));
+                var whole = SdbSave.Open(Sap("04_strip_A1_B1_B3"));
+                Check(Names(Do("renamed", new { name = "FNASM2", action = "rename", to = "F-A3" })) == "FNASM1 F-A3 FNASM3", "renamed");
+                var m0 = Do("unlinked", new { name = "FNASM1", action = "unlink" });
+                Check(Names(m0) == "FNASM2 FNASM3" && m0.Areas.Count == whole.Areas.Count, "unlinked: " + Names(m0));
+                Check(string.Join(",", Links(Out("unlinked"))) == "0,0,0,0,0,201,202,202", "unlinked: " + string.Join(",", Links(Out("unlinked"))));
+                m0 = Do("deleted", new { name = "FNASM1", action = "delete" });
+                Check(Names(m0) == "FNASM2 FNASM3" && m0.Areas.Count == whole.Areas.Count - 16 && string.Join(",", Links(Out("deleted"))) == "0,0,0,0,201,202,202", $"deleted: {Names(m0)}, {m0.Areas.Count} areas of {whole.Areas.Count}, {string.Join(",", Links(Out("deleted")))}");
+                Check(SapFoundationAssemblies.Of(m0)[0]["Areas"] == SapFoundationAssemblies.Of(whole)[1]["Areas"], "the others keep their shells");
+                m0 = Do("turned", new { name = "FNASM2", action = "update", rotation = 30 });
+                Check(Names(m0).Split(' ').Order().SequenceEqual(["FNASM1", "FNASM2", "FNASM3"]) && m0.Areas.Count == whole.Areas.Count && SapFoundationAssemblies.Of(m0).Find(r => r["Name"] == "FNASM2")!["Rotation"] == "30", "turned: " + Names(m0));
+            }
+            finally { temp.Delete(true); }
+        });
     }
 }
