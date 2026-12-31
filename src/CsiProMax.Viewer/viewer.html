@@ -8894,6 +8894,9 @@ function etgOverComposite(table, def, make, rows, owns) {
   add(0, "PlWidth", "Plate Width", {start: "0", off: g => g("~plate") !== "Cover Plate"}); add(0, "PlThick", "Plate Thickness", {start: "0", off: g => g("~plate") !== "Cover Plate"}); const tee = add(0, "BottomTeeSection", "Bottom Tee", {start: "", off: g => g("~plate") !== "Bottom Tee"}); if (tee) tee.sections = true;
   add(0, "PlateFy", "Plate Fy", {off: g => g("~plate") !== "Cover Plate"});
   add(0, "LLRFCond", "Live Load Reduction Determination", {}); add(0, "LLRF", "Live Load Reduction Factor", {start: "1", off: g => user(g("LLRFCond"))});
+  // A share of the whole in the table and the file, a percentage in the form (IS 11384's row as ETABS shows it at 37, and OV03's 0.29453; 2026-12-31).
+  const pct = {show: v => v * 100, back: v => v / 100, label: "%"};
+  add(0, "LongTermLLRatio", "Percentage of Long-term Live Load, %", {start: (def.starts || {}).LongTermLLRatio, D: pct, noUnit: true, d: "Percentage of the live load that is considered long-term."});
   for (const [tab, c, phi, isAbs, abs, rel, t] of [[1, "C", "phiBC", "IsL22CAbs", "ABSL22C", "RELL22C", "Construction"], [2, "", "phiB", "IsL22Abs", "ABSL22", "RELL22", "Strength"]]) {
     const m = "Bracing" + c, when = {0: "for construction", 1: "for service condition"}[tab - 1];
     add(tab, phi, "Cb Factor", {start: "0", d: `Unitless factor used in determining allowable bending capacity, Cb, for ${tab === 1 ? "construction" : "service"} load combinations. Specifying 0 in the overwrites means that this value is program calculated.`});
@@ -8916,7 +8919,7 @@ function etgOverComposite(table, def, make, rows, owns) {
   }
   const bt = add(4, "BeamType", "Beam Type", {start: S("Composite"), words: v => v === "Composite" ? "Composite as required" : v, d: "Type of beam design. \"NonComposite w studs\" is short for not composite with minimum shear studs. \"NonComposite w/o studs\" is short for not composite without shear studs. \"Force Composite\" is short for always design with composite action."});
   if (bt) bt.choices = bt.choices.filter(c => c !== etgPD);
-  add(4, "MinPCCPercent", "Minimum PCC, %", {start: S("25")}); add(4, "MaxPCCPercent", "Maximum PCC, %", {start: S("100")});
+  add(4, "MinPCCPercent", "Minimum PCC, %", {start: S("0.25"), D: pct, noUnit: true}); add(4, "MaxPCCPercent", "Maximum PCC, %", {start: S("1"), D: pct, noUnit: true});
   add(4, "UserStudPattern", "User Pattern?", {start: "No", choices: ["Yes", "No"], d: "Toggle to indicate if a user-defined shear connector pattern is defined."}); add(4, "UnifSpacing", "Uniform Spacing", {start: "0", off: g => g("UserStudPattern") !== "Yes", d: "Uniform average spacing of shear studs along the beam. The actual spacing depends on the number of shear studs per row, which depends on the row spacing. The row spacing is controlled by the deck if it has ribs and they are perpendicular to the beam, or by the minimum longitudinal shear stud spacing set in the Preferences."});
   add(4, "NumAddSections", "No. Additional Sections", {start: "0", rowsOf: "Composite Beam Additional Sections With Studs", off: g => g("UserStudPattern") !== "Yes", d: "Number of sections in which additional uniformly spaced shear studs are specified. Clicking in this box opens the Additional Sections dialog box where you specify the section length and the number of uniformly spaced connectors in the section."});
   add(4, "SingleSegment", "Single Segment?", {start: S("No"), choices: ["No", "Yes"], off: g => g("UserStudPattern") === "Yes"}); add(4, "MaxStudsPerRow", "Max. Studs Per Row", {start: S("3")}); add(4, "StudCapacity", "Qn", {start: "0"});
