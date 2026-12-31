@@ -3432,7 +3432,7 @@ function overlay(p, g, M, T, w, h) {
     for (const [i, j] of [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]) if (c[i][3] && c[j][3]) { g.beginPath(); g.moveTo(c[i][0], c[i][1]); g.lineTo(c[j][0], c[j][1]); g.stroke(); } g.setLineDash([]); }
   if (opt.supports && !gl) drawSupports(p, g, to, T);
   if (opt.pt !== false) drawPT(p, g, to, T);
-  edxDraw(p, g, to, T);
+  edxDraw(p, g, to, T); etvMeasureDraw(p, g, to, T, w);
   drawMarks(p, g, to, T);
   drawSelJoints(p, g, to, T);
   drawInst(p, g, to, T);
@@ -4204,6 +4204,7 @@ function wire(p) {
   cv.addEventListener("pointermove", e => {
     const [x, y] = local(e);
     showCoords(p, x, y);
+    if (!drag && etv.measure && etv.measure.pts.length && tool.startsWith("measure:")) { const at = etvPoint(p, x, y); etv.measureAt = at && {p, at}; draw(); }
     if (!drag) { if (/^[sd]i?poly$/.test(tool)) { if (p.spoly && p.spoly.length) { p.spolyNext = [x, y]; draw(); } } else if (tool.startsWith("wp:")) wpPickMove(p, x, y); else if (tool.startsWith("d:")) drawMove(p, x, y); else { snapHoverMove(p, x, y); scheduleHover(p, x, y, e.clientX, e.clientY); } return; }
     const dx = x - drag.x, dy = y - drag.y;
     if (Math.abs(x - drag.x0) + Math.abs(y - drag.y0) > (drag.button === 2 ? 6 : 3)) drag.moved = true;
@@ -8617,7 +8618,7 @@ const hmU = () => { const u = (hm.defs && hm.defs.units) || {}; return {f: hmFor
 
 // ---- menus ----
 function modelerMenus(m) {
-  etnStash.items = {}; // each build hands Engine Commands its items afresh, for the model's program only
+  etnStash.items = {}; etnStash("View", [["Named Views...", "m:etv:named"]]); // each build hands Engine Commands its items afresh, for the model's program only
   etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"]]);
   const s = hm.state || {}, any = sel.size > 0, fr = [...sel].some(id => (objOf(id) || {}).type === "f"), ar = [...sel].some(id => (objOf(id) || {}).type === "a");
   m.File = [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], 0, ["Save", "m:save", "Ctrl+S"], ["Save As...", "m:saveAs"], 0,
@@ -12378,7 +12379,7 @@ function etnCommands() {
   if (!window.cpmLive || !ecOn()) return;
   menus(); // the menu builders hand etnStash the items as they stand now (greyed, ticked)
   const rows = [], walk = (list, path) => { for (const it of list || []) { if (!it) continue; if (Array.isArray(it[1])) walk(it[1], path + it[0] + " > "); else if (it[1]) rows.push({label: path + it[0], act: it[1], off: !!it[3]}); } };
-  for (const k of ["Model", "File", "Define", "Draw", "Analyze", "Design", "Detailing", "Options", "Tools"]) { const before = rows.length; walk(forProgram({x: (etnStash.items || {})[k] || []}).x, ""); rows.splice(before, 0, ...(rows.length > before ? [{group: k}] : [])); }
+  for (const k of ["Model", "View", "File", "Define", "Draw", "Analyze", "Design", "Detailing", "Options", "Tools"]) { const before = rows.length; walk(forProgram({x: (etnStash.items || {})[k] || []}).x, ""); rows.splice(before, 0, ...(rows.length > before ? [{group: k}] : [])); }
   const html = rows.map((r, i) => r.group ? `</optgroup><optgroup label="${esc(r.group)}">` : `<option value="${i}"${r.off ? " disabled" : ""}>${esc(r.label)}${ticked(r.act) ? " (on)" : ""}</option>`).join("").replace(/^<\/optgroup>/, "") + "</optgroup>";
   const run = d => { const r = rows[+q(d, "#ecL").value]; if (!r || r.off) return false; d.close(); act(r.act); return false; };
   const d = dialog("Engine Commands", `<select id="ecL" size="18" style="width:100%;min-width:360px">${html}</select>`, [["Run", run], ["Close"]], {width: 420});
@@ -14619,6 +14620,7 @@ function etvAct(a) {
   if (a === "plan") return etvPlanView();
   if (a === "elev") return etvElevView();
   if (a === "limits") return etvLimits();
+  if (a === "named") return nvForm();
   if (a === "axes") return etvAxes();
   if (a === "dx") return etvDxForm();
   if (a === "hide") return etvHide([...sel]);
@@ -14729,6 +14731,36 @@ function etvAddAtOrdinate(done) {
   const jt = () => { if (!one || !q(d, "#aoJ").checked) return; q(d, "#aoX").value = num(L(one.at[0])); q(d, "#aoY").value = num(L(one.at[1])); };
   d.querySelectorAll("[name=aoD]").forEach(r => r.onchange = sw); q(d, "#aoJ").onchange = jt;
 }
+// Named views (Ahmed 2026-12-31, from the feature list): the active window as it stands (3-D, plan or elevation, its zoom, limits, colours
+// and what is hidden) kept under a name with the model, in this browser. In Engine Commands, as no CSI program has the form; ETABS's own
+// Named Displays keep results too and stay as they are.
+const nvKey = () => "cpm-named-views:" + ((hm.state && hm.state.file) || (P && P.manifest && (P.manifest.model || P.manifest.name)) || "model");
+function nvList() { try { return JSON.parse(localStorage.getItem(nvKey()) || "[]"); } catch { return nvList.mem || []; } }
+function nvSave(list) { nvList.mem = list; try { localStorage.setItem(nvKey(), JSON.stringify(list)); } catch {} }
+function nvTake(name) {
+  const p = panes[active]; if (!p) return null;
+  return JSON.parse(JSON.stringify({name, mode: p.mode, story: p.story, line: p.line, cam: p.cam, cut: p.cut || null, limits: p.limits || null, building: etv.limits || null, colour: $("colour").value, opt, kinds: [...hidden.kind], sections: [...hidden.section],
+    objs: [...hidden.objs].map(id => objOf(id)).filter(Boolean).map(o => o.type + ":" + o.name)}));
+}
+function nvShow(v) {
+  const p = panes[active]; if (!p || !v) return;
+  p.mode = v.mode; p.story = stories.some(s => s.name === v.story) || v.story in etv.zPlanes ? v.story : topStory(); p.line = v.line || p.line; p.cut = v.cut || null; p.limits = v.limits || null; p.anim = null; p.cam = {...v.cam}; p.vis = null; p.diagSig = null;
+  etv.limits = v.building || null; $("colour").value = v.colour || "kind"; for (const k of Object.keys(v.opt || {})) if (k in opt) opt[k] = v.opt[k];
+  const named = new Set(v.objs || []); hidden.kind = new Set(v.kinds || []); hidden.section = new Set(v.sections || []); hidden.objs = new Set(named.size ? frames.concat(areas).filter(o => named.has(o.type + ":" + o.name)).map(o => o.id) : []);
+  hiddenVersion++; geometryDirty = colourDirty = true; panes.forEach(w => { w.sig = ""; w.vis = null; }); syncTools(); draw(); hmSay("View " + v.name + " shown.");
+}
+function nvForm() {
+  let list = nvList();
+  const d = dialog("Named Views", `<div style="display:flex;gap:12px"><fieldset style="flex:1;margin:0"><legend>Views</legend><input id="nvN" style="width:100%;box-sizing:border-box"><select id="nvL" size="9" style="width:100%;margin-top:6px"></select></fieldset>
+    <fieldset style="margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:8px;width:170px"><button type="button" id="nvS">Show View</button><button type="button" id="nvA">Add Current View</button><button type="button" id="nvU">Replace with Current View</button><button type="button" id="nvC">Change Name</button><button type="button" id="nvD">Delete View</button></div></fieldset></div>`, [["Close"]], {width: 420});
+  const at = () => list.findIndex(x => x.name === q(d, "#nvL").value), paint = v => { q(d, "#nvL").innerHTML = opts(list.map(x => x.name), v || (list[0] || {}).name); q(d, "#nvN").value = q(d, "#nvL").value; ["S", "U", "C", "D"].forEach(k => q(d, "#nv" + k).disabled = !list.length); formError(d, ""); };
+  const keep = v => { nvSave(list); paint(v); }, name = other => { const n = q(d, "#nvN").value.trim(); if (!n) return formError(d, "Type the view's name in the box."), null; if (list.some((x, i) => x.name === n && i !== other)) return formError(d, "There is already a view named " + n + "."), null; return n; };
+  q(d, "#nvL").onchange = () => { q(d, "#nvN").value = q(d, "#nvL").value; }; q(d, "#nvL").ondblclick = q(d, "#nvS").onclick = () => nvShow(list[at()]);
+  q(d, "#nvA").onclick = () => { let n = q(d, "#nvN").value.trim(); if (!n || list.some(x => x.name === n)) { let i = list.length + 1; while (list.some(x => x.name === "View" + i)) i++; n = "View" + i; } list.push(nvTake(n)); keep(n); };
+  q(d, "#nvU").onclick = () => { const i = at(); if (i >= 0) { list[i] = nvTake(list[i].name); keep(list[i].name); } }; q(d, "#nvC").onclick = () => { const i = at(), n = i >= 0 && name(i); if (n) { list[i].name = n; keep(n); } };
+  q(d, "#nvD").onclick = () => { const i = at(); if (i >= 0) { list.splice(i, 1); keep(); } };
+  paint(); return d;
+}
 function etvLimits() {
   // Set Building View Limits: a plan box and a story range that every window draws inside, unless Ignore Limits is on.
   if (!P) return;
@@ -14752,12 +14784,24 @@ function etvLimits() {
   if (!safe) dfInto(d, "#blOk");
   d.querySelectorAll("[data-all]").forEach(b => b.onclick = () => { const k = b.dataset.all; if (k === "x") { q(d, "#blX0").value = num(L(lo[0])); q(d, "#blX1").value = num(L(hi[0])); } else if (k === "y") { q(d, "#blY0").value = num(L(lo[1])); q(d, "#blY1").value = num(L(hi[1])); } else { q(d, "#blT").value = names[0] || ""; q(d, "#blB").value = names[names.length - 1] || ""; } paint(); });
   d.querySelectorAll("#blX0,#blX1,#blY0,#blY1").forEach(i => i.oninput = paint);
+  const blC = q(d, "#blC"), blIds = ["#blX0", "#blX1", "#blY0", "#blY1"], blV = () => blIds.map(s => etvM(+q(d, s).value || 0));
+  const blAt = () => { const s = 89 / (Math.max(hi[0] - lo[0], hi[1] - lo[1]) || 1), mx = (lo[0] + hi[0]) / 2, my = (lo[1] + hi[1]) / 2; return {X: x => 88 + (x - mx) * s, Y: y => 88 - (y - my) * s, U: x => (x - 88) / s + mx, V: y => (88 - y) / s + my}; };
+  const blHandles = () => { const v = blV(), {X, Y} = blAt(), x = (X(v[0]) + X(v[1])) / 2, y = (Y(v[2]) + Y(v[3])) / 2; return [[X(v[0]), y], [X(v[1]), y], [x, Y(v[2])], [x, Y(v[3])]]; };
+  let blDrag = -1; const blPt = e => { const r = blC.getBoundingClientRect(); return [(e.clientX - r.left) * 160 / r.width, (e.clientY - r.top) * 160 / r.height]; };
+  const blNear = e => { const [x, y] = blPt(e); let at = -1, best = 8; blHandles().forEach((h, i) => { const l = Math.hypot(h[0] - x, h[1] - y); if (l < best) { best = l; at = i; } }); return at; };
+  blC.onpointerdown = e => { blDrag = blNear(e); if (blDrag >= 0) { blC.setPointerCapture(e.pointerId); e.preventDefault(); } };
+  blC.onpointerup = blC.onpointercancel = () => { blDrag = -1; };
+  blC.onpointermove = e => {
+    if (blDrag < 0) { const n = blNear(e); blC.style.cursor = n < 0 ? "" : n < 2 ? "ew-resize" : "ns-resize"; return; }
+    const [x, y] = blPt(e), {U, V} = blAt(), v = blV(), k = blDrag < 2 ? 0 : 1, all = [lo[k], hi[k]], t = Math.min(all[1], Math.max(all[0], k ? V(y) : U(x))), o = v[blDrag ^ 1];
+    q(d, blIds[blDrag]).value = num(L(+(blDrag & 1 ? Math.max(t, o) : Math.min(t, o)).toPrecision(6))); paint();
+  };
   function paint() {
-    // The plan with its columns as dots and the limits box, as the picture shows.
-    const c = q(d, "#blC"), g = c.getContext("2d"), w = hi[0] - lo[0] || 1, h = hi[1] - lo[1] || 1, s = 130 / Math.max(w, h), ox = 80 - w * s / 2, oy = 80 + h * s / 2, X = x => ox + (x - lo[0]) * s, Y = y => oy - (y - lo[1]) * s;
-    g.clearRect(0, 0, 160, 160); g.fillStyle = "#0000ff";
-    for (const f of frames) if (Math.abs(f.a[0] - f.b[0]) < 1e-6 && Math.abs(f.a[1] - f.b[1]) < 1e-6) g.fillRect(X(f.a[0]) - 2.5, Y(f.a[1]) - 2.5, 5, 5);
-    const v = ["#blX0", "#blX1", "#blY0", "#blY1"].map(s => etvM(+q(d, s).value || 0)); g.strokeStyle = "#555"; g.strokeRect(X(v[0]), Y(v[3]), (v[1] - v[0]) * s, (v[3] - v[2]) * s);
+    // The plan as the pictures show it (ETABS 23.2, SAFE): the floors grey, and a blue square at the middle of each side of the
+    // limits; a square dragged moves its side.
+    const g = blC.getContext("2d"), {X, Y} = blAt(); g.clearRect(0, 0, 160, 160); g.fillStyle = "rgba(192,192,200,.6)"; g.strokeStyle = "#60607a"; g.lineWidth = 1;
+    for (const a of areas) if (a.kind === "floor" || a.kind === "ramp") { g.beginPath(); a.pts.forEach((t, n) => n ? g.lineTo(X(t[0]), Y(t[1])) : g.moveTo(X(t[0]), Y(t[1]))); g.closePath(); g.fill(); g.stroke(); }
+    g.fillStyle = "#0000ff"; for (const [x, y] of blHandles()) g.fillRect(x - 3, y - 3, 6, 6);
   }
   paint();
 }
@@ -14804,15 +14848,30 @@ function etvPoint(p, x, y) {
 function etvMeasureClick(p, x, y, dbl) {
   if (tool === "measure:pick" && etv.measure && etv.measure.kind === "pick") { const pk = etv.measure, at = etvPoint(p, x, y); if (!at) return; pk.pts.push(at); if (pk.pts.length >= pk.n) { etv.measure = null; pk.done(pk.pts); } else hmSay("Click the second point on the model."); return; }
   const kind = tool.slice(8), m = etv.measure && etv.measure.kind === kind ? etv.measure : (etv.measure = {kind, pts: []}), q0 = etvPoint(p, x, y); if (!q0) return;
-  if (!dbl) m.pts.push(q0); const U = lu() ? " " + lu() : "", f = v => num(L(v));
-  if (kind === "line" && m.pts.length === 2) { const [a, b] = m.pts, dv = sub(b, a); hmSay(`Measure Line: length ${f(len(dv))}${U}  (dX ${f(dv[0])}, dY ${f(dv[1])}, dZ ${f(dv[2])})`); etv.measure = null; return; }
-  if (kind === "angle" && m.pts.length === 3) { const [a, o, b] = m.pts, u = sub(a, o), w = sub(b, o), c = dot(u, w) / ((len(u) * len(w)) || 1); hmSay(`Measure Angle: ${num(Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI)} degrees`); etv.measure = null; return; }
+  const said = (text, pts) => { hmSay(text); etv.measured = {kind, pts, text: text.replace(/^Measure (Line|Angle|Area): /, "")}; etv.measure = null; draw(); };
+  etv.measured = null; if (!dbl) m.pts.push(q0); draw(); const U = lu() ? " " + lu() : "", f = v => num(L(v));
+  if (kind === "line" && m.pts.length === 2) { const [a, b] = m.pts, dv = sub(b, a); said(`Measure Line: length ${f(len(dv))}${U}  (dX ${f(dv[0])}, dY ${f(dv[1])}, dZ ${f(dv[2])})`, m.pts); return; }
+  if (kind === "angle" && m.pts.length === 3) { const [a, o, b] = m.pts, u = sub(a, o), w = sub(b, o), c = dot(u, w) / ((len(u) * len(w)) || 1); said(`Measure Angle: ${num(Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI)} degrees`, m.pts); return; }
   if (kind === "area" && m.pts.length >= 3 && (dbl || len(sub(m.pts[m.pts.length - 1], m.pts[0])) <= tol() * 10)) {
     const pts = dbl ? m.pts : m.pts.slice(0, -1); let n = [0, 0, 0], per = 0;
     for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; n = add(n, cross(a, b)); per += len(sub(b, a)); }
-    hmSay(`Measure Area: area ${num(len(n) / 2 * L(1) * L(1))}${lu() ? " " + lu() + "²" : ""}, perimeter ${f(per)}${U}`); etv.measure = null; return;
+    said(`Measure Area: area ${num(len(n) / 2 * L(1) * L(1))}${lu() ? " " + lu() + "²" : ""}, perimeter ${f(per)}${U}`, pts); return;
   }
   hmSay({line: "Measure Line: click the second point.", angle: m.pts.length === 1 ? "Measure Angle: click the corner of the angle." : "Measure Angle: click the third point.", area: "Measure Area: click the next corner; click the first corner again or double-click to finish."}[kind]);
+}
+function etvMeasureDraw(p, g, to, T, wide) {
+  // What is being measured, drawn on the view: the points clicked, the line to the pointer, and the answer beside it when it is known.
+  const m = tool.startsWith("measure:") && (etv.measure || etv.measured); if (!m || !m.pts.length) return;
+  const live = m === etv.measure && etv.measureAt && etv.measureAt.p === p ? [etv.measureAt.at] : [], pts = m.pts.concat(live).map(to); if (pts.some(t => !t[3])) return;
+  g.save(); g.strokeStyle = g.fillStyle = T.dark ? "#ffd83c" : "#c000c0"; g.lineWidth = 1.5; g.setLineDash(m === etv.measure ? [5, 3] : []);
+  g.beginPath(); pts.forEach((t, i) => i ? g.lineTo(t[0], t[1]) : g.moveTo(t[0], t[1])); if (m.kind === "area" && pts.length > 2) g.closePath(); g.stroke(); g.setLineDash([]);
+  if (m.kind === "area" && m === etv.measured) { g.globalAlpha = .15; g.fill(); g.globalAlpha = 1; }
+  for (const t of pts) { g.beginPath(); g.arc(t[0], t[1], 3, 0, 7); g.fill(); }
+  if (m.text) {
+    let at = m.kind === "angle" ? pts[1] : [0, 1].map(k => pts.reduce((n, t) => n + t[k], 0) / pts.length); g.font = "12px Segoe UI, sans-serif"; g.textAlign = "left"; g.textBaseline = "middle";
+    const w = g.measureText(m.text).width; at = [Math.max(0, Math.min(at[0], wide - w - 20)), Math.max(24, at[1])]; g.fillStyle = T.dark ? "#000" : "#fff"; g.globalAlpha = .85; g.fillRect(at[0] + 8, at[1] - 22, w + 8, 18); g.globalAlpha = 1; g.fillStyle = T.text; g.fillText(m.text, at[0] + 12, at[1] - 13);
+  }
+  g.restore();
 }
 function etvWalk(p, dx, dy) {
   // Walk: drag up or down to walk forward or back by the DirectX step size, left or right to turn.
