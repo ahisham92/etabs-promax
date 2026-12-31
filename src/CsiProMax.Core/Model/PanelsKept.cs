@@ -26,6 +26,49 @@ public static class PanelsKept
     public static IEnumerable<string> Lines(StructuralModel m) => Of(m).Select(x =>
         $"$ {Mark}{x.Kind.Key} {E2kText.Quote(x.Item.Name)} {E2kText.Quote(x.Item.Story)} " + string.Join(" ", x.Item.Points.SelectMany(p => new[] { E2kText.Number(p[0]), E2kText.Number(p[1]) })));
 
+    /// <summary>ETABS's own sections of them (ULT4, 2026-12-30): name, story and plan points.</summary>
+    static readonly (string Kind, string Heading, string Word)[] Sections = [("slab_panel", "SLAB PANEL CONNECTIVITIES", "SLABPANEL"), ("support_line", "SUPPORT LINE CONNECTIVITIES", "SUPPORTLINE")];
+
+    /// <summary>
+    /// The same objects in ETABS's own words, for an exported .e2k: it reads a slab panel from them (U8-text, 2026-12-31). It drops a support
+    /// line, even one of its own text, so those are named too.
+    /// </summary>
+    public static void AddWords(StructuralModel m, List<RawSection> sections, List<string> leftOut)
+    {
+        if (m.Target is not ("etabs" or "")) return;
+        var after = sections.Exists(s => s.Heading == "STRIP GEOMETRY") ? "STRIP GEOMETRY" : E2kSections.Areas;
+        foreach (var (key, heading, word) in Sections)
+        {
+            var lines = new List<string>();
+            foreach (var o in PanelObjects.All(m, PanelObjects.Of(key)))
+            {
+                var points = o.Points.Select(p => PanelObjectsText.PointOf(m, p, make: false)?.Point.Name).ToList();
+                if (points.TrueForAll(p => p is not null)) lines.Add($"  {word} {E2kText.Quote(o.Name)}  {E2kText.Quote(o.Story)}  {string.Join("  ", points.Select(p => E2kText.Quote(p!)))}  ");
+                if (key == "support_line" || points.Contains(null)) leftOut.Add($"{PanelObjects.Of(key).Word} {o.Name} on {o.Story}{(key == "support_line" ? ", which ETABS does not read from a text file" : "")}");
+            }
+            if (lines.Count == 0) continue;
+            if (sections.FindIndex(s => s.Heading == heading) is >= 0 and var at) { sections[at] = new RawSection { Heading = heading, After = sections[at].After, Lines = [.. sections[at].Lines, .. lines] }; continue; }
+            for (var i = 0; i < sections.Count; i++) // copies, the model's own sections stay as they are
+                if (sections[i].After == after) sections[i] = new RawSection { Heading = sections[i].Heading, After = heading, Lines = sections[i].Lines };
+            sections.Add(new RawSection { Heading = heading, After = after, Lines = lines });
+            after = heading;
+        }
+    }
+
+    /// <summary>Takes the ETABS lines of an object a comment line of the Engine's gave too out of a text just read, so that it is there once.</summary>
+    internal static void DropWords(StructuralModel m)
+    {
+        foreach (var (key, heading, word) in Sections)
+            if (m.Passthrough.Find(s => s.Heading == heading) is { } raw)
+            {
+                var have = PanelObjects.All(m, PanelObjects.Of(key)).Select(o => (o.Name, o.Story)).ToHashSet();
+                raw.Lines.RemoveAll(l => E2kText.Tokenize(l) is { Count: > 2 } t && t[0] == word && have.Contains((E2kText.Unquote(t[1]), E2kText.Unquote(t[2]))));
+                if (raw.Lines.Count > 0) continue;
+                foreach (var next in m.Passthrough.Where(s => s.After == heading)) next.After = raw.After;
+                m.Passthrough.Remove(raw);
+            }
+    }
+
     /// <summary>Puts one such line (without its $) into the model, whose stories are read already; false when it is not one.</summary>
     public static bool TakeLine(StructuralModel m, string line)
     {
