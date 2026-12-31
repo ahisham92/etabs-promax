@@ -90,7 +90,7 @@ public static partial class EdbModel
 
     static readonly DesignOverwrite[] SlabOverwrites =
     [
-        new("RebarMat", SlabCoverPair, OverwriteType.Material, false), new("CoverType", SlabCoverPair, OverwriteType.CoverType), new("Dir1TopCov", 112), new("Dir1BotCov", 113), new("Dir2TopCov", 114), new("Dir2BotCov", 115),
+        new("RebarMat", SlabCoverPair, OverwriteType.Material), new("CoverType", SlabCoverPair, OverwriteType.CoverType), new("Dir1TopCov", 112), new("Dir1BotCov", 113), new("Dir2TopCov", 114), new("Dir2BotCov", 115),
         new("LLRF", 116), new("DoDesign", 118, OverwriteType.YesNo), new("IgnorePT", 119, OverwriteType.YesNo),
     ];
 
@@ -689,7 +689,6 @@ public sealed partial class EdbEdits
         if (IsSafe20) NotProven($"area {area}'s slab design overwrites"); else NotProvenIn227($"area {area}'s slab design overwrites");
         var pair = BitConverter.DoubleToInt64Bits(f[EdbModel.SlabCoverPair + by].Double);
         var material = (long)values.GetValueOrDefault("RebarMat");
-        if (material != (pair & 0xFFFFFFFF) && material > 0) NoSaveShows($"area {area}'s rebar material for design");
         SetDouble(f[EdbModel.SlabCoverPair + by], BitConverter.Int64BitsToDouble(((long)values.GetValueOrDefault("CoverType") << 32) | material));
         foreach (var (key, at) in new[] { ("Dir1TopCov", 112), ("Dir1BotCov", 113), ("Dir2TopCov", 114), ("Dir2BotCov", 115) })
             if (values.TryGetValue(key, out var cover)) SetDouble(f[at + by], cover);

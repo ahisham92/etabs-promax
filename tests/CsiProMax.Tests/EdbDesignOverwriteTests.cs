@@ -297,8 +297,8 @@ static class EdbDesignOverwriteTests
         {
             ("PREFS/PR11", "concrete", "Chinese 2010", "Concrete Beam Overwrites - ", 10), ("PREFS/PR11", "concrete", "Chinese 2010", "Concrete Column Overwrites - ", 9),
             ("PREFS2/OW00", "steel", "Chinese 2018", "Steel Frame Design Overwrites - ", 20), // SP 16, EN 1993, Italian NTC and IS 800 have none left (2026-12-31)
-            ("PREFS2/OW01", "composite", "AISC 360-22", "Composite Beam Design Overwrites - ", 2), ("PREFS2/OW01", "composite", "Chinese 2018", "Composite Beam Design Overwrites - ", 3), ("PREFS2/OW41", "composite_column", "Eurocode 4-2004", "Composite Column Design Overwrites - ", 2),
-            ("PREFSOV/OV00", "shear_wall", "Chinese 2010", "Shear Wall Pier Design Overwrites - ", 7), ("PREFSOV/OV00", "shear_wall", "ACI 318-19", "Shear Wall Pier Design Overwrites - AISC 360-22 Composite", 7), ("PREFS2/OW04", "shear_wall", "Chinese 2010", "Shear Wall Spandrel Design Overwrites - ", 3),
+            ("PREFS2/OW01", "composite", "AISC 360-22", "Composite Beam Design Overwrites - ", 2), ("PREFS2/OW01", "composite", "Chinese 2018", "Composite Beam Design Overwrites - ", 3),
+            ("PREFSOV/OV00", "shear_wall", "Chinese 2010", "Shear Wall Pier Design Overwrites - ", 7), ("PREFS2/OW04", "shear_wall", "Chinese 2010", "Shear Wall Spandrel Design Overwrites - ", 3),
         })
         {
             var source = Path.Combine(Path.GetDirectoryName(saves)!, name.Replace('/', Path.DirectorySeparatorChar), name[(name.IndexOf('/') + 1)..] + ".EDB");
@@ -424,7 +424,7 @@ static class EdbDesignOverwriteTests
             var material = model.Materials.First(x => x.Name != RowOf(slab, ProgramForms.SlabOverwrites).GetValueOrDefault("RebarMat")).Name;
             RowOf(slab, ProgramForms.SlabOverwrites)["RebarMat"] = material;
             r = EdbSave.Save(source, model, output);
-            Check(r.Refused.Count == 0 && (r.Unproven ?? []).Any(x => x.Contains("rebar material", StringComparison.Ordinal)), string.Join("; ", r.Refused.Concat(r.Edits)) + " / " + string.Join("; ", (r.Unproven ?? [])));
+            Check(r.Refused.Count == 0 && !(r.Unproven ?? []).Any(x => x.Contains("rebar material", StringComparison.Ordinal)), string.Join("; ", r.Refused.Concat(r.Edits)) + " / " + string.Join("; ", (r.Unproven ?? [])));
             Check(RowOf(EdbSave.Open(output).AreaAssigns.Single(x => x.Label == slab.Label && x.Story == slab.Story), ProgramForms.SlabOverwrites)["RebarMat"] == material, "read back");
             File.Delete(output);
         });

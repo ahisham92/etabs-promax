@@ -246,6 +246,52 @@ static class EdbPreferenceTests
                 finally { File.Delete(work); File.Delete(DesignKept.FileFor(work)); }
             });
 
+        // Items no save had shown, each set through ETABS's own tables and saved by ETABS 23.2 (E6, 2026-12-31): read as ETABS's table gave them back,
+        // then taken off and given again in the Engine, which must leave ETABS's own file.
+        if (Environment.GetEnvironmentVariable("CPM_ETABS_E6") is { Length: > 0 } e6 && Directory.Exists(e6))
+            foreach (var (file, table, name, given) in new[]
+            {
+                ("E6-EC4-a", "Composite Column Design Overwrites", "C1", "Rolled=No;ConsRebar=Yes;BCurveYY=b;BCurveZZ=d"), ("E6-EC4-b", "Composite Column Design Overwrites", "C1", "Rolled=Yes;ConsRebar=No;BCurveYY=a0;BCurveZZ=c"),
+                ("E6-IS-c", "Composite Column Design Overwrites", "C1", "Rolled=No;ConsRebar=Yes;BCurveYY=c;BCurveZZ=a"),
+                ("E6-CW-a", "Shear Wall Pier Design Overwrites - AISC 360-22 Composite", "P1", "ProtectedZone=Yes;NonPlanar=No;PNAIter=150;PNAStep=20;ConcModifier1=0.52;ConcModifier2=0.41;NeglectConcTensStiff=No"),
+                ("E6-CW-b", "Shear Wall Pier Design Overwrites - AISC 360-22 Composite", "P1", "ProtectedZone=No;NonPlanar=Yes;NeglectConcTensStiff=No"),
+                ("E6-CW-c", "Shear Wall Pier Design Overwrites - AISC 360-22 Composite", "P1", "ProtectedZone=No;NonPlanar=No;NeglectConcTensStiff=Yes"),
+                ("E6-A19-p", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=Ordinary Wall"), ("E6-A19-q", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=Special Ductile Coupled Wall"),
+                ("E6-A25-p", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=Special Structural Wall Precast"), ("E6-EC2-p", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=DC Medium"),
+                ("E6-A19-s", "Shear Wall Spandrel Design Overwrites", "", "SDGrade=Ordinary Wall"), ("E6-SLAB", "Concrete Slab Design Overwrites", "", "RebarMat=CPM-BAR2"),
+            })
+                yield return ($"edb save: what ETABS's own tables set in {file} is read, and written as ETABS saved it", () =>
+                {
+                    var etabs = Path.Combine(e6, file + ".EDB");
+                    string Temp(string what) => Path.Combine(Path.GetTempPath(), $"cpm-e6-{what}-{Guid.NewGuid():N}.EDB");
+                    var (off, again) = (Temp("off"), Temp("again"));
+                    var items = given.Split(';').Select(x => x.Split('=')).ToDictionary(x => x[0], x => x[1]);
+                    List<Dictionary<string, string>> Rows(StructuralModel m)
+                    {
+                        var all = (m.DefinitionTables ?? []).Where(t => t.Key.StartsWith(table, StringComparison.Ordinal)).SelectMany(t => t.Value);
+                        var assigned = m.LineAssigns.Select(a => (a.Label, a.Tables)).Concat(m.AreaAssigns.Select(a => (a.Label, a.Tables)))
+                            .SelectMany(a => (a.Tables ?? []).Where(t => t.Key.StartsWith(table, StringComparison.Ordinal)).SelectMany(t => t.Value));
+                        return [.. all.Concat(assigned)];
+                    }
+                    List<Dictionary<string, string>> With(StructuralModel m) => [.. Rows(m).Where(r => items.All(i => r.GetValueOrDefault(i.Key) == i.Value))];
+                    try
+                    {
+                        var model = EdbSave.Open(etabs);
+                        var rows = With(model);
+                        Check(rows.Count > 0, "read: " + string.Join(" | ", Rows(model).Take(4).Select(r => string.Join(" ", r.Select(x => x.Key + "=" + x.Value)))));
+                        foreach (var row in rows) foreach (var key in items.Keys) row.Remove(key);
+                        var r = EdbSave.Save(etabs, model, off);
+                        Check(r.Written && r.Refused.Count == 0, "taken off: " + string.Join(" | ", r.Refused.Concat(r.Edits)));
+                        var (own, bare) = (EdbSave.Open(etabs), EdbSave.Open(off));
+                        Check(With(bare).Count == 0, "still there");
+                        r = EdbSave.Save(off, own, again);
+                        Check(r.Written && r.Refused.Count == 0 && !(r.Unproven ?? []).Any(u => items.Keys.Any(u.Contains)), "given again: " + string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
+                        var other = ProgramFileDiff.Of(ProgramModel.Open(etabs), ProgramModel.Open(again), new HashSet<int> { 9, 10, 11 }).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}").ToList();
+                        Check(other.Count == 0, $"{other.Count} different: " + string.Join(" | ", other.Take(6)));
+                    }
+                    finally { File.Delete(off); File.Delete(again); }
+                });
+
         // ETABS's form lists Special Structural Wall and its sisters for ACI 318-19, not the Chinese grades its table's description names (2026-12-31).
         var graded = Path.Combine(saves, "..", "PREFS2", "OW03", "OW03.EDB");
         if (File.Exists(graded))
@@ -270,7 +316,7 @@ static class EdbPreferenceTests
 
         var piers = Path.Combine(saves, "..", "PREFSOV", "OV00", "OV00.EDB");
         if (File.Exists(piers))
-            yield return ("edb save: a Chinese pier's end column and middle zone go into the .EDB, not proven, and also from the file an earlier version kept beside it", () =>
+            yield return ("edb save: a Chinese pier's end column and middle zone have no place in the .EDB and are kept in its Comments and Log", () =>
             {
                 const string table = "Shear Wall Pier Design Overwrites - Chinese 2010";
                 var model = EdbSave.Open(piers);
@@ -280,14 +326,10 @@ static class EdbPreferenceTests
                 var output = Path.Combine(Path.GetTempPath(), "cpm-pier-endcolumn.EDB");
                 var r = EdbSave.Save(piers, model, output);
                 Check(r.Written && r.Refused.Count == 0 && r.Unproven!.Any(u => u.Contains("EndDepth")), string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
-                bool Has(string key, string value) => EdbSave.Open(output).DefinitionTables![table].Any(x => x["Pier"] == row["Pier"] && x["Story"] == row["Story"] && x.GetValueOrDefault(key) == value);
-                Check(Has("EndDepth", "300") && Has("EndThick", "250") && Has("MidZoneRebarRatio", "0.012") && Has("LLRF", "0.8"), "read back: " + string.Join(" ", EdbSave.Open(output).DefinitionTables![table][0].Select(x => x.Key + "=" + x.Value)));
-                File.WriteAllText(DesignKept.FileFor(output), $$$"""[{"Table":"{{{table}}}","Name":"{{{row["Pier"]}}}@{{{row["Story"]}}}","Values":{"EndDepth":"320"}}]""");
-                var kept = EdbSave.Open(output);
-                Check(DesignKept.Read(kept, output).Contains("EndDepth 320"), "read from the file beside it");
-                r = EdbSave.Save(output, kept, output);
-                Check(r.Written && Has("EndDepth", "320"), string.Join(" | ", r.Edits.Concat(r.Refused)));
-                File.Delete(output); File.Delete(DesignKept.FileFor(output));
+                StructuralModel Opened() { var m = EdbSave.Open(output); DesignKept.Read(m, output); return m; }
+                bool Has(string key, string value) => Opened().DefinitionTables![table].Any(x => x["Pier"] == row["Pier"] && x["Story"] == row["Story"] && x.GetValueOrDefault(key) == value);
+                Check(Has("EndDepth", "300") && Has("EndThick", "250") && Has("MidZoneRebarRatio", "0.012") && Has("LLRF", "0.8"), "read back: " + string.Join(" ", Opened().DefinitionTables![table][0].Select(x => x.Key + "=" + x.Value)));
+                File.Delete(output);
             });
     }
 

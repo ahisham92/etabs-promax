@@ -29,22 +29,21 @@ public static partial class EdbModel
         new("PierSecBot", PierSectionPair, OverwriteType.PierSection), new("PierSecTop", PierSectionPair, OverwriteType.PierSection), new("Material", 66, OverwriteType.Material),
         new("DesignCheck", PierDesignCheck, OverwriteType.Choice) { List = ["Design", "Check"] }, new("CheckCompBlock", 86, OverwriteType.YesNo), new("PTMax", 67), new("PCMax", 68),
         // No save has a user's value of these (2026-12-24). The distributed bars' strength is at 74, 420 MPa or 60 ksi in every pier. The
-        // Chinese code's three yes or no items follow the grade, and its factors are the three numbers ETABS leaves at 1, 0 and 0. The
-        // composite wall's are known by the values their descriptions give: 200 turns, 30 degrees, 0.45 and 0.35.
+        // Chinese code's three yes or no items follow the grade, and its factors are the three numbers ETABS leaves at 1, 0 and 0.
         new("dBarFy", 74, Proven: false), new("FrameSupportedWall", 20, OverwriteType.YesNo, false), new("BotStrWall", 21, OverwriteType.YesNo, false), new("ShortLimbWall", 22, OverwriteType.YesNo, false),
         new("DualSystemMMF", 82, Proven: false), new("MMF", 83, Proven: false) { Own = 0 }, new("SMF", 84, Proven: false) { Own = 0 },
-        new("ProtectedZone", 90, OverwriteType.YesNo, false), new("NonPlanar", 91, OverwriteType.YesNo, false), new("PNAIter", 93, OverwriteType.Whole, false) { Own = 200 }, new("PNAStep", 94, OverwriteType.Whole, false) { Own = 30 },
-        // The Chinese code's end column depth and thickness and middle zone ratio: every other number of the pier tables has its place, and
-        // what is left of the record is three numbers side by side at its end, 0 in every save, as the table shows them.
-        new("EndDepth", 98, Proven: false), new("EndThick", 99, Proven: false), new("MidZoneRebarRatio", 100, Proven: false),
-        new("NeglectConcTensStiff", 95, OverwriteType.YesNo, false), new("ConcModifier2", 96, Proven: false) { Own = 0.35 }, new("ConcModifier1", 97, Proven: false) { Own = 0.45 },
+        // A composite wall's seven, each with a user's value of its own in three saves of ETABS 23.2 (E6-CW-a, b and c, 2026-12-31). Until
+        // then the protected zone, the non-planar design and the concrete's stiffness stood at places that were only worked out, and wrong.
+        // The Chinese code's end column and middle zone have no place here: no save shows one, and ETABS's form does not list that code.
+        new("ProtectedZone", -1, OverwriteType.YesNo) { Field = "ProtectedZone" }, new("NonPlanar", 95, OverwriteType.YesNo), new("PNAIter", 93, OverwriteType.Whole) { Own = 200 }, new("PNAStep", 94, OverwriteType.Whole) { Own = 30 },
+        new("ConcModifier2", 96) { Own = 0.35 }, new("ConcModifier1", 97) { Own = 0.45 }, new("NeglectConcTensStiff", -1, OverwriteType.YesNo) { Field = "NeglectConcTensStiff" },
     ];
 
     /// <summary>What the program has for a wall's number left to it: 0 but for the items whose place always holds a number.</summary>
     internal static double WallOwn(DesignOverwrite x) => x.Key is "DualSystemMMF" or "DualSystemSMF" or "PNAIter" or "PNAStep" or "ConcModifier1" or "ConcModifier2" ? x.Own : -0.0;
 
     /// <summary>The yes or no items whose No is the program's own too, once a pier's table was applied.</summary>
-    internal static bool NoIsOwn(string key) => key is "CheckCompBlock" or "NonPlanar";
+    internal static bool NoIsOwn(string key) => key is "CheckCompBlock";
 
     internal const int PierSectionPair = 26, PierDesignCheck = 27;
 

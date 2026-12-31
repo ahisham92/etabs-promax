@@ -106,13 +106,13 @@ public sealed partial class EdbEdits
             {
                 v.Number = value switch { "Yes" => -2, "No" => -1, _ => throw Refused($"the {what} design overwrite {key} {value}") };
                 if (!item.Proven) NoSaveShows($"the {what} design overwrite {key}");
-                else if (value == "No" && key != "CheckCompBlock") NotProvenInEtabs($"{what} {label} at {story}: {key} No");
+                else if (value == "No" && key is not ("CheckCompBlock" or "ProtectedZone" or "NonPlanar" or "NeglectConcTensStiff")) NotProvenInEtabs($"{what} {label} at {story}: {key} No");
             }
             else if (item.Type == OverwriteType.Whole)
             {
                 if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) || n < 1 || key == "PNAStep" && n is < 5 or > 90 && key == "PNAStep") throw Refused($"the {what} design overwrite {key} {value}");
                 v.Number = -n;
-                NoSaveShows($"the {what} design overwrite {key}");
+                if (!item.Proven) NoSaveShows($"the {what} design overwrite {key}");
             }
             else
             {

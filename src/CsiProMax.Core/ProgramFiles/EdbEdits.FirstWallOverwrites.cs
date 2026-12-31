@@ -66,10 +66,10 @@ public sealed partial class EdbEdits
             return new Value { Kind = Kind.Record, Name = "SpandrelOverwrite", Class = "SpandrelOverwrite", Format = 4, Items = f };
         }
         // WallOverwrite@10 after its colour, one letter a field: d, i, an empty list (l) or the four in one place (g).
-        foreach (var kind in "dddddiiddiddiiiiidiidiiii" + "llllllllllllll" + "g" + "llllllll" + "dddddddddddd" + "iddiiddididdiiiidddiidddii" + "l" + "iiiddddd")
+        foreach (var kind in "dddddiiddiddiiiiidiidiiii" + "llllllllllllll" + "g" + "llllllll" + "dddddddddddd" + "iddiiddididdiiiidddiidddii" + "l" + "iiiddiidd")
             f.Add(kind switch
             {
-                'd' => D(0, f.Count switch { 71 => "EdgeSpacing", 72 => "ClearCover", _ => null }),
+                'd' => D(0, f.Count switch { 71 => "EdgeSpacing", 72 => "ClearCover", 98 => "ProtectedZone", 99 => "NeglectConcTensStiff", _ => null }),
                 'i' => I(0),
                 'l' => new Value { Kind = Kind.List },
                 _ => new Value { Kind = Kind.Group, Items = [.. Enumerable.Range(0, 4).Select(_ => new Value { Kind = Kind.List })] },
