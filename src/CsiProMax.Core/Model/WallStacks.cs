@@ -364,7 +364,7 @@ public static class WallStacks
         }
         foreach (var p in supports)
         {
-            var assign = m.PointAssigns.Find(a => a.Point == p && a.Story == m.Base.Name);
+            var assign = m.PointOn(p, m.Base.Name);
             if (assign is null) m.PointAssigns.Add(assign = new PointAssign { Point = p, Story = m.Base.Name });
             assign.Restraint ??= "UX UY UZ";
         }

@@ -578,7 +578,7 @@ public static class ModelerFieldSteps
             ctx.Tool("move_objects", $$"""{"objects":[{{name}}],"dx":0,"dy":{{-far}}}""", a =>
             {
                 var moved = a["moved"]![0]!.GetValue<string>().Split('@')[0];
-                FieldContext.Expect(!m.LineAssigns.Exists(x => x.Label == beam.Label && x.Story == top), "the beam is still where it was");
+                FieldContext.Expect(m.LineOn(beam.Label, top) is null, "the beam is still where it was");
                 FieldContext.Expect(m.LineLoads.Count(l => l.Object == moved && l.Story == top) == loads, "its loads did not go with it");
                 name = Q(moved + "@" + top);
             }, "tool move_objects, Edit > Move, with the section and loads");
@@ -798,7 +798,7 @@ public static class ModelerFieldSteps
         // Assign > Shell Loads > Uniform Load Sets: None takes a slab's load set off (a slab that has one, when the model
         // has one: on a real model the first slab may have none, and None would change nothing).
         var slab = modeler.Model.AreaLoads.FirstOrDefault(l => l.Tokens.Contains("\"UNIFLOADSET\"")) is { } withSet
-            ? modeler.Model.AreaAssigns.FirstOrDefault(x => x.Label == withSet.Object && x.Story == withSet.Story) ?? modeler.Model.AreaAssigns.FirstOrDefault()
+            ? modeler.Model.AreaOn(withSet.Object, withSet.Story) ?? modeler.Model.AreaAssigns.FirstOrDefault()
             : modeler.Model.AreaAssigns.FirstOrDefault();
         if (slab is not null)
         {
@@ -1165,7 +1165,7 @@ public static class ModelerFieldSteps
             ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"tables":{"Frame Assignments - Additional Mass":[{"AddedMass":"0.05"}],"Frame Assignments - Output Stations":[{"StationOpt":"Min Stations","MinStations":"7"}]}}""",
                 // The beam as the model holds it now: a save into the program's own file takes the file's assignments in place of
                 // the ones the step began with (every-command test on 00-base, 2026-12-14).
-                _ => FieldContext.Expect(CsiProMax.Model.AssignTables.Row(modeler.Model.LineAssigns.Find(x => x.Label == beam.Label && x.Story == beam.Story) ?? beam, "Frame Assignments - Additional Mass").GetValueOrDefault("AddedMass") == "0.05", "the beam's added mass is not kept"),
+                _ => FieldContext.Expect(CsiProMax.Model.AssignTables.Row(modeler.Model.LineOn(beam.Label, beam.Story) ?? beam, "Frame Assignments - Additional Mass").GetValueOrDefault("AddedMass") == "0.05", "the beam's added mass is not kept"),
                 "tool assign_frame_data, added mass and output stations by the program's assignment tables");
             ctx.Refused("assign_frame_data", """{"objects":[""" + obj + """],"tables":{"Frame Assignments - Additional Mass":[{"Mass":"1"}]}}""", "no field", "tool assign_frame_data says no to a field the table does not have");
         }

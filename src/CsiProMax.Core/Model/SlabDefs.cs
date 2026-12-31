@@ -1123,7 +1123,7 @@ public static class SlabDefs
         static bool At(PlanPoint? p, double[] xy) => p is not null && Math.Abs(p.X - xy[0]) < 1e-6 && Math.Abs(p.Y - xy[1]) < 1e-6;
         bool Same(PlanPoint? p, PlanPoint? q) => (At(p, i) && At(q, j)) || (At(p, j) && At(q, i));
         foreach (var l in m.Lines)
-            if (l.Label != name && l.StoriesBelowI == 0 && Same(m.Point(l.PointI), m.Point(l.PointJ)) && m.LineAssigns.Exists(x => x.Label == l.Label && x.Story == story))
+            if (l.Label != name && l.StoriesBelowI == 0 && Same(m.Point(l.PointI), m.Point(l.PointJ)) && m.LineOn(l.Label, story) is not null)
                 return l.Label;
         foreach (var n in NullLines(m))
             if (n.Name != name && n.Story == story && ((Near(n.I, i) && Near(n.J, j)) || (Near(n.I, j) && Near(n.J, i))))

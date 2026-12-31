@@ -34,7 +34,7 @@ public static partial class EdbSave
         foreach (var a in planned.PointAssigns)
         {
             var rows = RowsOf(a, PanelZoneTable);
-            var was = RowsOf(before.PointAssigns.FirstOrDefault(b => b.Point == a.Point && b.Story == a.Story), PanelZoneTable);
+            var was = RowsOf(before.PointOn(a.Point, a.Story), PanelZoneTable);
             if (Rows(rows) == Rows(was)) continue;
             var label = $"joint {a.Point} at {a.Story}: panel zone";
             if (rows is not [var row] || was.Count > 0) { refused.Add($"{label} {Rows(rows)} (only a new one is written)"); continue; }
@@ -115,7 +115,7 @@ public static partial class EdbSave
     /// ETABS's words, not a difference.</summary>
     static List<string> PanelEdgeDifferences(StructuralModel before, StructuralModel planned, EdbModel.ObjectNames names, byte[] written, List<string> differ)
     {
-        var zones = planned.PointAssigns.Where(a => RowsOf(a, PanelZoneTable).Count == 1 && RowsOf(before.PointAssigns.FirstOrDefault(b => b.Point == a.Point && b.Story == a.Story), PanelZoneTable).Count == 0).ToList();
+        var zones = planned.PointAssigns.Where(a => RowsOf(a, PanelZoneTable).Count == 1 && RowsOf(before.PointOn(a.Point, a.Story), PanelZoneTable).Count == 0).ToList();
         // No release before and none wanted: there is none to look for, and a large file is not opened once more.
         if (zones.Count == 0 && !before.AreaAssigns.Concat(planned.AreaAssigns).Any(a => RowsOf(a, AssignTables.EdgeReleases).Count + RowsOf(a, AssignTables.SapEdgeReleases).Count > 0)) return differ;
         var file = ProgramModel.Open(ProgramFile.Read(written));

@@ -149,7 +149,7 @@ public static class EditTools
                 {
                     var point = m.PointAt(p[0], p[1]);
                     // A joint of its own on the story: an assignment line, as ETABS writes a joint drawn by itself.
-                    if (!m.PointAssigns.Exists(x => x.Point == point.Name && x.Story == s)) m.PointAssigns.Add(new PointAssign { Point = point.Name, Story = s });
+                    if (m.PointOn(point.Name, s) is null) m.PointAssigns.Add(new PointAssign { Point = point.Name, Story = s });
                     made.Add(point.Name + "@" + s);
                 }
             return (JsonNode)new JsonObject { ["joints"] = new JsonArray(made.Select(x => (JsonNode)x).ToArray()) };

@@ -757,7 +757,7 @@ public static class ModelTables
                     var line = m.Line(x.Label) ?? throw new ArgumentException($"{r.Name}, row {x.Row}: there is no frame '{x.Label}' in {Frames}.");
                     if (x.Section.Length > 0 && !m.FrameSections.Exists(s => s.Name == x.Section)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no frame section '{x.Section}'.");
                     if (m.StoryIndex(x.Story) < line.StoriesBelowI) throw new ArgumentException($"{r.Name}, row {x.Row}: {x.Label} hangs {line.StoriesBelowI} story below {x.Story}, under the base.");
-                    var a = m.LineAssigns.Find(y => y.Label == x.Label && y.Story == x.Story) ?? new LineAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.LineAssignDefaults(line.Kind, m.Units)] };
+                    var a = m.LineOn(x.Label, x.Story) ?? new LineAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.LineAssignDefaults(line.Kind, m.Units)] };
                     a.Section = x.Section.Length > 0 ? x.Section : null;
                     assigns.Add(a);
                 }
@@ -780,7 +780,7 @@ public static class ModelTables
                     // recount on Ahmed's run copy, 2026-12-21: row 1436 refused the whole import).
                     if (x.Section.Length > 0 && x.Section != "None" && !m.ShellSections.Exists(s => s.Name == x.Section)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no slab or wall section '{x.Section}'.");
                     if (m.StoryIndex(x.Story) < area.StoriesBelow.DefaultIfEmpty(0).Max()) throw new ArgumentException($"{r.Name}, row {x.Row}: {x.Label} reaches below the base from {x.Story}.");
-                    var a = m.AreaAssigns.Find(y => y.Label == x.Label && y.Story == x.Story) ?? new AreaAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.AreaAssignDefaults(area.Kind)] };
+                    var a = m.AreaOn(x.Label, x.Story) ?? new AreaAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.AreaAssignDefaults(area.Kind)] };
                     a.Section = x.Section.Length > 0 ? x.Section : null;
                     if (r.Has("Diaphragm"))
                     {
@@ -803,7 +803,7 @@ public static class ModelTables
                 foreach (var x in list)
                 {
                     if (m.Point(x.Label) is null) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no point '{x.Label}'.");
-                    var a = m.PointAssigns.Find(y => y.Point == x.Label && y.Story == x.Story);
+                    var a = m.PointOn(x.Label, x.Story);
                     if (a is null) m.PointAssigns.Add(a = new PointAssign { Point = x.Label, Story = x.Story });
                     a.Restraint = x.Dofs.Count > 0 ? string.Join(" ", x.Dofs) : null;
                 }
@@ -819,12 +819,12 @@ public static class ModelTables
                 foreach (var x in list)
                 {
                     if (!m.LoadPatterns.Exists(p => p.Name == x.Pattern)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no load pattern '{x.Pattern}'.");
-                    var exists = frame ? m.LineAssigns.Exists(a => a.Label == x.Label && a.Story == x.Story) : m.AreaAssigns.Exists(a => a.Label == x.Label && a.Story == x.Story);
+                    var exists = frame ? m.LineOn(x.Label, x.Story) is not null : m.AreaOn(x.Label, x.Story) is not null;
                     if (!dirs.Contains(x.Dir.ToUpperInvariant())) throw new ArgumentException($"{r.Name}, row {x.Row}: Dir is one of {string.Join(", ", dirs)}.");
                     // A load on an object removed in the same workbook goes with it, as in SAP2000.
                     if (!exists) notes.Add($"{r.Name}, row {x.Row}: there is no {(frame ? "frame" : "area")} {x.Label} on {x.Story}, so this load was left out.");
                 }
-                list.RemoveAll(x => frame ? !m.LineAssigns.Exists(a => a.Label == x.Label && a.Story == x.Story) : !m.AreaAssigns.Exists(a => a.Label == x.Label && a.Story == x.Story));
+                list.RemoveAll(x => frame ? m.LineOn(x.Label, x.Story) is null : m.AreaOn(x.Label, x.Story) is null);
                 List<string> Tokens((int Row, string Story, string Label, string Pattern, string Dir, double Value) x) =>
                     ["TYPE", "\"UNIFF\"", "DIR", E2kText.Quote(x.Dir.ToUpperInvariant()), "LC", E2kText.Quote(x.Pattern), "FVAL", E2kText.Number(x.Value)];
                 // A row the workbook gives back as it was written keeps the load's own tokens (a value read from a model

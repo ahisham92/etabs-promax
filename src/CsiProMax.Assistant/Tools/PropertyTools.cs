@@ -433,7 +433,7 @@ public static class PropertyTools
     {
         var link = Offline(e);
         var m0 = link.Model;
-        var objects = Objects(a, (l, s) => m0.LineAssigns.Exists(x => x.Label == l && x.Story == s), "frame");
+        var objects = Objects(a, (l, s) => m0.LineOn(l, s) is not null, "frame");
         List<string>? ri = Has(a, "release_i") ? a.Texts("release_i").Select(x => x.ToUpperInvariant()).ToList() : null;
         List<string>? rj = Has(a, "release_j") ? a.Texts("release_j").Select(x => x.ToUpperInvariant()).ToList() : null;
         double? angle = Has(a, "angle") ? a.Number("angle") : null;
@@ -558,7 +558,7 @@ public static class PropertyTools
     {
         var link = Offline(e);
         var m0 = link.Model;
-        var objects = Objects(a, (l, s) => m0.AreaAssigns.Exists(x => x.Label == l && x.Story == s), "slab or wall");
+        var objects = Objects(a, (l, s) => m0.AreaOn(l, s) is not null, "slab or wall");
         var mods = Values(a, "modifiers", true);
         var spring = Spring(a, m0, "area");
         var tables = AssignRows(a);
@@ -598,7 +598,7 @@ public static class PropertyTools
             if (names.FirstOrDefault(n => !have.Contains(n)) is { } missing) throw new ToolInputException($"There is no {kind} '{missing}'.");
             return Core(() => link.Edit(m => { SapOtherObjects.Reverse(m, kind, names); return (JsonNode)new JsonObject { ["reversed"] = names.Count }; }));
         }
-        var objects = Objects(a, (l, s) => m0.AreaAssigns.Exists(x => x.Label == l && x.Story == s), "area");
+        var objects = Objects(a, (l, s) => m0.AreaOn(l, s) is not null, "area");
         // ETABS 23.2 has no floor reverse: Edit > Edit Shells has Reverse Wall Local 3 Axis only, greyed for a floor (F1 of
         // tonight's saves, Ahmed's PC 2026-12-14), and a floor's local 3 axis is always up. So a floor of a model for it is
         // refused here, by name, instead of reaching a save that cannot write it (every-option run 2026-12-15).
@@ -1188,7 +1188,7 @@ public static class PropertyTools
         {
             foreach (var (point, story) in objects)
             {
-                var x = m.PointAssigns.Find(y => y.Point == point && y.Story == story);
+                var x = m.PointOn(point, story);
                 if (x is null) m.PointAssigns.Add(x = new PointAssign { Point = point, Story = story });
                 if (restraint is not null) x.Restraint = restraint.Count == 0 ? null : string.Join(" ", Dofs.Where(restraint.Contains));
                 if (spring is not null) PropertyDefs.Put(x.Extra, "SPRINGPROP", spring.Length == 0 ? null : E2k.E2kText.Quote(spring));
@@ -1375,7 +1375,7 @@ public static class PropertyTools
                 var at = x.LastIndexOf('@'); if (at <= 0) continue;
                 var (label, story) = (x[..at], x[(at + 1)..]);
                 // SAP2000 numbers frames, areas and joints each on their own: without the kind, area 4 was answered with frame 4 (2026-12-31).
-                if (kind is "" or "frame" && m.LineAssigns.Find(y => y.Label == label && y.Story == story) is { } l)
+                if (kind is "" or "frame" && m.LineOn(label, story) is { } l)
                 {
                     var (i, j) = PropertyDefs.ReleasesOf(l);
                     list.Add(With(new JsonObject
@@ -1394,7 +1394,7 @@ public static class PropertyTools
                         ["tables"] = TablesOf(l),
                     }, EdbObjectIds.Kind.Frame, label, story, l));
                 }
-                else if (kind is "" or "area" && m.AreaAssigns.Find(y => y.Label == label && y.Story == story) is { } ar)
+                else if (kind is "" or "area" && m.AreaOn(label, story) is { } ar)
                     list.Add(With(new JsonObject
                     {
                         ["object"] = x, ["kind"] = "shell", ["section"] = ar.Section, ["modifiers"] = Numbers_(PropertyDefs.Modifiers(ar.Extra, PropertyDefs.ShellModifiers)), ["spring"] = PropertyDefs.Value(ar.Extra, "SPRINGPROP") ?? "",
@@ -1403,7 +1403,7 @@ public static class PropertyTools
                         ["pier"] = PropertyDefs.Value(ar.Extra, "PIER")?.Trim('"') ?? "", ["spandrel"] = PropertyDefs.Value(ar.Extra, "SPANDREL")?.Trim('"') ?? "", ["groups"] = GroupsOf(m, "AREA", label, story),
                         ["tables"] = TablesOf(ar),
                     }, EdbObjectIds.Kind.Shell, label, story, ar));
-                else if (kind is "" or "joint" && m.PointAssigns.Find(y => y.Point == label && y.Story == story) is { } p)
+                else if (kind is "" or "joint" && m.PointOn(label, story) is { } p)
                     list.Add(With(new JsonObject { ["object"] = x, ["kind"] = "joint", ["restraint"] = p.Restraint ?? "", ["spring"] = PropertyDefs.Value(p.Extra, "SPRINGPROP") ?? "", ["diaphragm"] = p.Diaphragm ?? "", ["groups"] = GroupsOf(m, "POINT", label, story), ["tables"] = TablesOf(p) }, EdbObjectIds.Kind.Joint, label, story, p));
                 else if (kind is "" or "joint" && m.Point(label) is not null)
                     list.Add(With(new JsonObject { ["object"] = x, ["kind"] = "joint", ["restraint"] = "", ["spring"] = "", ["diaphragm"] = "", ["groups"] = GroupsOf(m, "POINT", label, story), ["tables"] = new JsonObject() }, EdbObjectIds.Kind.Joint, label, story, null));

@@ -97,7 +97,7 @@ public static class StoryKeep
             bool Same(LineObject x) => x.Kind == l.Kind && x.PointI == i.Point && x.PointJ == j.Point && x.StoriesBelowI == i.Below;
             if (lines.Values.FirstOrDefault(Same) is not { } to)
             {
-                var label = like?.Lines.Find(x => Same(x) && !Taken(x.Label) && like.LineAssigns.Exists(y => y.Label == x.Label && y.Story == story))?.Label ?? Label(l.Label, Taken);
+                var label = like?.Lines.Find(x => Same(x) && !Taken(x.Label) && like.LineOn(x.Label, story) is not null)?.Label ?? Label(l.Label, Taken);
                 m.Lines.Add(lines[label] = to = new LineObject { Label = label, Kind = l.Kind, PointI = i.Point, PointJ = j.Point, StoriesBelowI = i.Below, Extra = l.Extra.ToList() });
             }
             kept.Lines[(a.Label, a.Story)] = (to.Label, story);
@@ -115,7 +115,7 @@ public static class StoryKeep
                 if (s != g && Same(x)) continue;
                 if (areas.Values.FirstOrDefault(Same) is not { } to)
                 {
-                    var label = like?.Areas.Find(o => Same(o) && !Taken(o.Label) && like.AreaAssigns.Exists(y => y.Label == o.Label && y.Story == story))?.Label ?? Label(x.Label, Taken);
+                    var label = like?.Areas.Find(o => Same(o) && !Taken(o.Label) && like.AreaOn(o.Label, story) is not null)?.Label ?? Label(x.Label, Taken);
                     m.Areas.Add(areas[label] = to = new AreaObject { Label = label, Kind = x.Kind, PointNames = points, StoriesBelow = below, Extra = x.Extra.ToList() });
                 }
                 kept.Areas[(a.Label, a.Story)] = (to.Label, story);

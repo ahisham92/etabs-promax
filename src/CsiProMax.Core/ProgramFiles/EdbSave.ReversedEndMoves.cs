@@ -18,7 +18,7 @@ public static partial class EdbSave
             if (was.Line(n.Label) is not { Kind: LineKind.Beam, StoriesBelowI: 0 } w || w.PointI == n.PointI || w.PointJ == n.PointJ) continue;
             if ((w.PointI == n.PointJ) == (w.PointJ == n.PointI)) continue;
             var stories = names.Frames.Keys.Where(k => k.Label == n.Label).Select(k => k.Story).ToList();
-            if (stories.Count == 0 || !stories.All(st => now.LineAssigns.Any(x => x.Label == n.Label && x.Story == st))) continue;
+            if (stories.Count == 0 || !stories.All(st => now.LineOn(n.Label, st) is not null)) continue;
             // The I end stayed (now the J end): J went to the Engine's I; else the J end stayed and I went to the Engine's J.
             yield return w.PointI == n.PointJ ? (n.Label, 1, n.PointI, stories) : (n.Label, 0, n.PointJ, stories);
         }

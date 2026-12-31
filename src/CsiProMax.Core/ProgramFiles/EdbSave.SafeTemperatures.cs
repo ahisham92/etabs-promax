@@ -42,9 +42,9 @@ public static partial class EdbSave
 
     /// <summary>The depth of the floor a load is on, or null when its section has none.</summary>
     internal static double? FloorDepth(StructuralModel m, ObjectLoad l) =>
-        m.AreaAssigns.Find(a => a.Label == l.Object && a.Story == l.Story) is { } on && m.ShellSections.Find(s => s.Name == on.Section) is { } s ? s.Number("OVERALLDEPTH") ?? s.Thickness : null;
+        m.AreaOn(l.Object, l.Story) is { } on && m.ShellSections.Find(s => s.Name == on.Section) is { } s ? s.Number("OVERALLDEPTH") ?? s.Thickness : null;
 
     /// <summary>The depth of the frame a load is on, or null when its section has none.</summary>
     internal static double? FrameDepth(StructuralModel m, ObjectLoad l) =>
-        m.LineAssigns.Find(a => a.Label == l.Object && a.Story == l.Story) is { } on ? m.FrameSections.Find(s => s.Name == on.Section)?.Number("D") : null;
+        m.LineOn(l.Object, l.Story) is { } on ? m.FrameSections.Find(s => s.Name == on.Section)?.Number("D") : null;
 }

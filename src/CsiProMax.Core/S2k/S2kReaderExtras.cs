@@ -188,7 +188,7 @@ public static partial class S2kReader
                 byValues[key] = name;
             }
             var at = jointAt(j).Split('@');
-            var pa = m.PointAssigns.Find(p => p.Point == at[0] && p.Story == at[1]);
+            var pa = m.PointOn(at[0], at[1]);
             if (pa is null) m.PointAssigns.Add(pa = new PointAssign { Point = at[0], Story = at[1] });
             PropertyDefs.Put(pa.Extra, "SPRINGPROP", Quote(name));
         }
