@@ -37459,11 +37459,122 @@ async function sapCaseRowsOut(name, tables) {
 }
 
 // The integration parameters of a history in the frequency domain: its sub-steps and padding factor, by the names of
-// SAP2000's own table (C1j, 2026-12-23). The form is not checked against a picture (docs/NOT-PROVEN.md); a time step
-// adjustment other than None is in no save, so it is shown as it is.
+// SAP2000's own table (C1j, 2026-12-23), and its time step adjustment: None, Increase or Decrease, the only words SAP2000
+// takes (CK3-adjust, 2026-12-31). The form is not checked against a picture (docs/NOT-PROVEN.md).
 function sapFrequencyIntegration(row, save) {
-  const d = dialog("Frequency Domain Integration Parameters", sapCaseFs("Integration Parameters", `<div style="display:grid;grid-template-columns:1fr 90px;gap:6px 12px;align-items:center"><span>Number of Substeps per Output Step</span><input id="fiS" value="${esc(row.SubSteps)}"><span>Padding Factor</span><input id="fiP" value="${esc(row.PadFact)}"><span>Time Step Adjustment</span><input class="grey" readonly value="${esc(row.TimeStepAdj || "None")}"></div>`),
-    [["OK", d => sapCaseOk(d, () => { const n = +q(d, "#fiS").value, p = +q(d, "#fiP").value; if (!Number.isInteger(n) || n < 1) throw new Error("The number of substeps is a whole number, 1 or more."); if (!(p >= 1)) throw new Error("The padding factor is 1 or more."); save({...row, SubSteps: String(n), PadFact: String(p)}); })], ["Cancel"]], {width: 380});
+  const d = dialog("Frequency Domain Integration Parameters", sapCaseFs("Integration Parameters", `<div style="display:grid;grid-template-columns:1fr 90px;gap:6px 12px;align-items:center"><span>Number of Substeps per Output Step</span><input id="fiS" value="${esc(row.SubSteps)}"><span>Padding Factor</span><input id="fiP" value="${esc(row.PadFact)}"><span>Time Step Adjustment</span><select id="fiA">${opts(["None", "Increase", "Decrease"], row.TimeStepAdj || "None")}</select></div>`),
+    [["OK", d => sapCaseOk(d, () => { const n = +q(d, "#fiS").value, p = +q(d, "#fiP").value; if (!Number.isInteger(n) || n < 1) throw new Error("The number of substeps is a whole number, 1 or more."); if (!(p >= 1)) throw new Error("The padding factor is 1 or more."); save({...row, SubSteps: String(n), PadFact: String(p), TimeStepAdj: q(d, "#fiA").value}); })], ["Cancel"]], {width: 380});
+  return d;
+}
+// Soil-Structure Interaction of a history in the frequency domain, by SAP2000's own tables 6 to 9 (CK3-soil, 2026-12-31): the soil profile
+// and its control point, the wave field with the share of each wave by frequency, and at which frequencies the response is worked out before
+// it is interpolated. The form is not checked against a picture (docs/NOT-PROVEN.md).
+const sapSsiWaves = {"R, SV and P": [["R", "R", ""], ["SV", "SV", "IncAngleSV"], ["P", "P", "IncAngleP"]], "SH and L": [["SH", "SH", "IncAngleSH"], ["L", "L", ""]]};
+function sapSoilInteraction(on, st0, a, save) {
+  const st = {ctl: {TopSoilElev: "0", X: "0", Y: "0", RadiusType: "Auto", NumLayersHS: "5", ...st0.ctl}, wave: {WaveType: "R, SV and P", AngleProp: "0", ...st0.wave}, ratios: st0.ratios.map(r => ({...r})), resp: st0.resp.map(r => ({...r}))};
+  const g = {IsMaxFreq: "Yes", MaxFreq: "500", FirstFreq: "0", LastFreq: "500", NumFreqInc: "10", ...st.resp[0]}, devs = st.resp.filter(r => r.Deviation).map(r => [r.Deviation]), specs = st.resp.filter(r => r.SpecFreq).map(r => [r.SpecFreq]);
+  let soils = [], list = [];
+  const grid2 = body => `<div style="display:grid;grid-template-columns:1fr 130px;gap:5px 12px;align-items:center">${body}</div>`, num = (l, id, v, off) => `<span>${l}</span><input id="${id}" value="${esc(sapCaseNum(v))}" ${off ? 'disabled class="grey"' : ""}>`;
+  const names = () => [...new Set(soils.map(r => r.SoilProName))], yes = (r, k) => String(r[k] || "Yes") !== "No";
+  const d = dialog("Soil-Structure Interaction", `<label style="display:block;margin-bottom:8px"><input id="ssOn" type="checkbox" ${on ? "checked" : ""}> Include Soil-Structure Interaction</label>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><div id="ssC"></div><div id="ssW"></div></div><div><div id="ssX2"></div><div id="ssR"></div></div></div>`,
+    [["OK", d => sapCaseOk(d, () => { const include = q(d, "#ssOn").checked; if (include) { read(); if (!st.ctl.SoilProfile) throw new Error("Define a soil profile first (Soil Profiles...)."); }
+      if (include && !sapSsiWaves[st.wave.WaveType].some(([w]) => yes(st.wave, "Include" + w))) throw new Error("Include at least one wave.");
+      save(include, include ? {ctl: st.ctl, wave: st.wave, ratios: ratioRows(), resp: respRows()} : st0); })], ["Cancel"]], {width: 860});
+  const keep = (o, k, id) => { const x = q(d, id); if (x && !x.disabled && x.value !== sapCaseNum(o[k])) o[k] = sapCaseRead(d, id); };
+  const read = () => {
+    if (!q(d, "#ssP")) return;
+    st.ctl.SoilProfile = q(d, "#ssP").value; st.ctl.ZLayer = q(d, "#ssZ").value; [["TopSoilElev", "#ssT"], ["X", "#ssX"], ["Y", "#ssY"], ["NumLayersHS", "#ssN"]].forEach(([k, i]) => keep(st.ctl, k, i));
+    if (!Number.isInteger(+st.ctl.NumLayersHS) || +st.ctl.NumLayersHS < 1) throw new Error("The number of half space layers is a whole number, 1 or more.");
+    st.ctl.RadiusType = q(d, "[name=ssU]:checked").value; if (st.ctl.RadiusType === "User") { keep(st.ctl, "UserRadius", "#ssUr"); if (!(+st.ctl.UserRadius > 0)) throw new Error("The radius is above 0."); } else delete st.ctl.UserRadius;
+    keep(st.wave, "AngleProp", "#ssA"); sapSsiWaves[st.wave.WaveType].forEach(([w, , k]) => { st.wave["Include" + w] = q(d, "#ssI" + w).checked ? "Yes" : "No"; if (k) keep(st.wave, k, "#ssK" + w); });
+    [["IsFreqReInt", "#ssF"], ["IsMaxFreq", "#ssM"], ["IsUnifInc", "#ssE"], ["IsModalFreq", "#ssG"], ["IsDeviation", "#ssD"], ["IsSpecFreq", "#ssS"]].forEach(([k, i]) => g[k] = q(d, i).checked ? "Yes" : "No");
+    [["MaxFreq", "#ssMx"], ["FirstFreq", "#ssF1"], ["LastFreq", "#ssF2"], ["NumFreqInc", "#ssFn"]].forEach(([k, i]) => keep(g, k, i)); g.ModalCase = q(d, "#ssMc").value;
+    if (g.IsFreqReInt === "Yes") {
+      if (g.IsUnifInc === "Yes" && !(+g.LastFreq > +g.FirstFreq)) throw new Error("The last frequency must be above the first.");
+      if (!Number.isInteger(+g.NumFreqInc) || +g.NumFreqInc < 1) throw new Error("The number of increments is a whole number, 1 or more.");
+      if ((g.IsModalFreq === "Yes" || g.IsDeviation === "Yes") && !g.ModalCase) throw new Error("Choose the modal load case whose frequencies are used.");
+      if (!["IsUnifInc", "IsModalFreq", "IsDeviation", "IsSpecFreq"].some(k => g[k] === "Yes")) throw new Error("Choose at which frequencies the response is worked out.");
+    }
+  };
+  const waves = () => sapSsiWaves[st.wave.WaveType].filter(([w]) => yes(st.wave, "Include" + w));
+  // The share of each wave in the motion, a row for each frequency; with one row it holds for all of them.
+  const ratioRows = () => { const w = waves(), rows = list.length ? list : [["0", ...w.map(() => String(1 / w.length))]]; return rows.map(r => Object.assign({Frequency: r[0]}, ...w.map(([n], i) => ({[n + "WaveRatio"]: r[i + 1]})))); };
+  const respRows = () => {
+    if (g.IsFreqReInt !== "Yes") return st0.resp.length ? st0.resp : [];
+    const first = {IsFreqReInt: "Yes", IsMaxFreq: g.IsMaxFreq, MaxFreq: g.MaxFreq, ...(g.ModalCase ? {ModalCase: g.ModalCase} : {}), IsUnifInc: g.IsUnifInc, FirstFreq: g.FirstFreq, LastFreq: g.LastFreq, NumFreqInc: g.NumFreqInc, IsModalFreq: g.IsModalFreq, IsDeviation: g.IsDeviation, IsSpecFreq: g.IsSpecFreq};
+    return Array.from({length: Math.max(1, devs.length, specs.length)}, (_, i) => ({...(i ? {} : first), ...(devs[i] ? {Deviation: devs[i][0]} : {}), ...(specs[i] ? {SpecFreq: specs[i][0]} : {})}));
+  };
+  const shares = fresh => { const w = waves(); list = fresh ? [] : st.ratios.map(r => [r.Frequency || "0", ...w.map(([n]) => r[n + "WaveRatio"] || "0")]); if (!list.length && w.length) list = [["0", ...w.map(() => String(1 / w.length))]]; };
+  const paint = () => {
+    const all = names(), user = st.ctl.RadiusType === "User"; if (!all.includes(st.ctl.SoilProfile)) st.ctl.SoilProfile = all[0] || "";
+    const layers = soils.filter(r => r.SoilProName === st.ctl.SoilProfile && r.LayerName).map(r => r.LayerName); if (!layers.includes(st.ctl.ZLayer)) st.ctl.ZLayer = layers[0] || "";
+    const tick = (id, k, l) => `<label><input id="${id}" type="checkbox" ${g[k] === "Yes" ? "checked" : ""}> ${l}</label>`, cases = a.load_cases.filter(x => x.type.startsWith("Modal")).map(x => x.name);
+    q(d, "#ssC").innerHTML = sapCaseFs("Soil Profile and Control Point", grid2(`<span>Soil Profile</span><select id="ssP">${opts(all, st.ctl.SoilProfile)}</select><span></span><button id="ssPd">Soil Profiles...</button>${num("Elevation of Top of Soil", "ssT", st.ctl.TopSoilElev)}${num("Control Point X", "ssX", st.ctl.X)}${num("Control Point Y", "ssY", st.ctl.Y)}
+      <span>Control Point at Top of Layer</span><select id="ssZ">${opts(layers, st.ctl.ZLayer)}</select><span>Radius of Central Zone</span><span><label><input type="radio" name="ssU" value="Auto" ${user ? "" : "checked"}> Auto</label> <label><input type="radio" name="ssU" value="User" ${user ? "checked" : ""}> User</label></span>${num("User Radius", "ssUr", user ? st.ctl.UserRadius || "1" : "", !user)}<span>Number of Half Space Layers</span><input id="ssN" value="${esc(st.ctl.NumLayersHS)}">`));
+    q(d, "#ssW").innerHTML = sapCaseFs("Wave Field", grid2(`<span>Wave Type</span><select id="ssY2">${opts(Object.keys(sapSsiWaves), st.wave.WaveType)}</select>${num("Angle of Propagation (deg)", "ssA", st.wave.AngleProp)}`)
+      + `<div style="display:grid;grid-template-columns:1fr 1fr 90px;gap:5px 10px;align-items:center;margin-top:6px">${sapSsiWaves[st.wave.WaveType].map(([w, l, k]) => `<label><input id="ssI${w}" data-w type="checkbox" ${yes(st.wave, "Include" + w) ? "checked" : ""}> ${l} Wave</label>${k ? `<span>Incident Angle (deg)</span><input id="ssK${w}" value="${esc(sapCaseNum(st.wave[k] || "0"))}">` : "<span></span><span></span>"}`).join("")}</div>`);
+    q(d, "#ssX2").innerHTML = sapCaseFs("Wave Composition Ratios", `<div id="ssL"></div>`);
+    q(d, "#ssR").innerHTML = sapCaseFs("Interpolation of the Frequency Response", `${tick("ssF", "IsFreqReInt", "Interpolate the Response Between Frequencies")}<div style="margin-top:5px">${grid2(`${tick("ssM", "IsMaxFreq", "Largest Frequency (Hz)")}<input id="ssMx" value="${esc(sapCaseNum(g.MaxFreq))}"><span>Modal Load Case</span><select id="ssMc">${opts([["", "None"], ...cases], g.ModalCase || "")}</select>
+      <span style="grid-column:1 / span 2">${tick("ssE", "IsUnifInc", "At Even Increments")}</span>${num("First Frequency (Hz)", "ssF1", g.FirstFreq)}${num("Last Frequency (Hz)", "ssF2", g.LastFreq)}<span>Number of Increments</span><input id="ssFn" value="${esc(g.NumFreqInc)}">`)}
+      ${tick("ssG", "IsModalFreq", "At Modal Frequencies")}<br>${tick("ssD", "IsDeviation", "At Deviations from Modal Frequencies")}<br>${tick("ssS", "IsSpecFreq", "At Specified Frequencies")}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px"><div id="ssDl"></div><div id="ssSl"></div></div>`);
+    const w = waves(); if (w.length) sapCaseList(q(d, "#ssL"), ["Frequency", ...w.map(x => x[1] + " Ratio")], list, ["0", ...w.map(() => String(1 / w.length))]);
+    sapCaseList(q(d, "#ssDl"), ["Deviation"], devs, ["0"]); sapCaseList(q(d, "#ssSl"), ["Frequency (Hz)"], specs, ["1"]);
+    const again = f => () => sapCaseOk(d, () => { read(); f(); formError(d, ""); paint(); });
+    q(d, "#ssP").onchange = again(() => { st.ctl.ZLayer = ""; }); d.querySelectorAll("[name=ssU]").forEach(r => r.onchange = () => { st.ctl.RadiusType = r.value; const x = q(d, "#ssUr"); x.disabled = r.value !== "User"; x.className = x.disabled ? "grey" : ""; x.value = x.disabled ? "" : st.ctl.UserRadius || "1"; });
+    q(d, "#ssY2").onchange = again(() => { st.wave = {WaveType: q(d, "#ssY2").value, AngleProp: st.wave.AngleProp}; shares(true); }); d.querySelectorAll("[data-w]").forEach(x => x.onchange = again(() => shares(true)));
+    q(d, "#ssPd").onclick = () => sapSoilProfiles(load);
+  };
+  const load = async () => { soils = sapRowsAll(await sapRows(), "Soil Profile Definitions"); if (d.isConnected) paint(); };
+  shares(false); load();
+  return d;
+}
+// SAP2000's soil profiles (its table Soil Profile Definitions, CK3-profiles, 2026-12-31): layers of the model's materials from the top down, on
+// a half space or not. SAP2000 26.3's Define menu shows no item for them; the soil-structure interaction form opens this one.
+async function sapSoilProfiles(after) {
+  const T = "Soil Profile Definitions", all = sapRowsAll(await sapRows(), T), names = [...new Set(all.map(r => r.SoilProName))];
+  const again = () => { d.close(); sapSoilProfiles(after); if (after) after(); };
+  const d = listForm("Soil Profiles", "Soil Profile", names, [
+    ["Add New Soil Profile...", () => sapSoilProfile(all, names, null, false, again)], ["Add Copy of Soil Profile...", n => n && sapSoilProfile(all, names, n, true, again)], ["Modify/Show Soil Profile...", n => n && sapSoilProfile(all, names, n, false, again)],
+    ["Delete Soil Profile", async n => {
+      if (!n) return; const used = sapRowsAll(await sapRows(), "Case - Frequency History 6 - SSI Control Parameters").find(r => r.SoilProfile === n);
+      if (used) return hmSay(`Soil profile ${n} is used by load case ${used.Case}.`, true);
+      const j = await sapPut(T, n, []); if (j.ok) again(); else hmSay(j.error, true); }],
+  ], n => sapSoilProfile(all, names, n, false, again));
+  return d;
+}
+async function sapSoilProfile(all, names, n, copy, after) {
+  const T = "Soil Profile Definitions", SSI = "Case - Frequency History 6 - SSI Control Parameters", mats = ((await hmDefs()).materials || []).map(m => m.name), mine = all.filter(r => r.SoilProName === n), first = mine[0] || {}, old = n && !copy ? n : null;
+  let k = 1; while (names.includes("SOIL" + k)) k++;
+  let layers = mine.filter(r => r.LayerName || r.Material).map(r => ({...r})), notes = first.Notes || ""; if (!layers.length) layers = [{LayerName: "Layer1", Material: mats[0] || "", Thickness: "1", Color: "Blue"}];
+  const d = dialog("Soil Profile Data", `<div style="display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;margin-bottom:8px"><span>Soil Profile Name</span><input id="spN" value="${esc(!n ? "SOIL" + k : copy ? n + "-1" : n)}"><span>Notes</span><button id="spT">Modify/Show Notes...</button></div>
+    ${sapCaseFs("Soil Layers, From the Top Down", `<table class="list hmgrid" style="width:100%"><thead><tr><th>Layer Name</th><th>Material</th><th>Thickness (${esc(hmU().l)})</th><th>Color</th><th></th></tr></thead><tbody id="spB"></tbody></table><div style="text-align:right;margin-top:6px"><button id="spA">Add Layer</button></div>`)}
+    ${sapCaseFs("Half Space", `<label><input id="spH" type="checkbox" ${first.IsHalfSpace === "Yes" ? "checked" : ""}> Half Space Below the Last Layer</label> <select id="spM" style="margin-left:12px">${opts(mats, first.HSMaterial || mats[0])}</select>`)}`,
+    [["OK", async d => {
+      read(); const name = q(d, "#spN").value.trim(), half = q(d, "#spH").checked;
+      if (!name) return formError(d, "Give the soil profile a name."), false;
+      if (name !== old && names.includes(name)) return formError(d, `There is already a soil profile named ${name}.`), false;
+      if (!layers.length || layers.some(l => !l.LayerName || !(+l.Thickness > 0))) return formError(d, "Each layer needs a name and a thickness above 0."), false;
+      if (new Set(layers.map(l => l.LayerName)).size !== layers.length) return formError(d, "Each layer needs a name of its own."), false;
+      const rows = layers.map((l, i) => ({LayerName: l.LayerName, Material: l.Material, Thickness: String(+l.Thickness), Color: l.Color || "Blue", ...(i ? {} : {IsHalfSpace: half ? "Yes" : "No", ...(half ? {HSMaterial: q(d, "#spM").value} : {}), ...(notes ? {Notes: notes} : {})})}));
+      const users = sapRowsAll(await sapRows(), SSI).filter(r => old && r.SoilProfile === old), lost = users.find(r => r.ZLayer && !layers.some(l => l.LayerName === r.ZLayer));
+      if (lost) return formError(d, `Load case ${lost.Case} has its control point at layer ${lost.ZLayer}: keep that layer, or change the load case first.`), false;
+      let j = await sapPut(T, name, rows);
+      // A profile given another name: the load cases on it follow.
+      if (j.ok && old && old !== name) { for (const r of users) { const x = {...r, SoilProfile: name}; delete x.Case; j = await sapPut(SSI, r.Case, [x]); if (!j.ok) break; } if (j.ok) j = await sapPut(T, old, []); }
+      if (!j.ok) return formError(d, j.error), false;
+      after(); return true;
+    }, true], ["Cancel"]], {width: 560});
+  const read = () => q(d, "#spB").querySelectorAll("tr").forEach((tr, i) => { const [nm, mt, th] = tr.querySelectorAll("input,select"); layers[i].LayerName = nm.value.trim(); layers[i].Material = mt.value; layers[i].Thickness = th.value; });
+  const paint = () => {
+    q(d, "#spB").innerHTML = layers.map((l, i) => `<tr><td><input value="${esc(l.LayerName || "")}" style="width:110px"></td><td><select>${opts(mats, l.Material)}</select></td><td><input type="number" step="any" value="${esc(l.Thickness || "")}" style="width:90px"></td><td data-c="${i}" style="background:${matColorCss(l.Color || "Blue")};width:40px;cursor:pointer" title="${esc(l.Color || "Blue")}"></td><td><button data-x="${i}" ${layers.length > 1 ? "" : "disabled"}>Delete</button></td></tr>`).join("");
+    d.querySelectorAll("[data-c]").forEach(c => c.onclick = () => { read(); hmColor(layers[+c.dataset.c].Color || "Blue", v => { layers[+c.dataset.c].Color = v; paint(); }); });
+    d.querySelectorAll("[data-x]").forEach(b => b.onclick = () => { read(); layers.splice(+b.dataset.x, 1); paint(); });
+  };
+  q(d, "#spA").onclick = () => { read(); let i = layers.length + 1; while (layers.some(l => l.LayerName === "Layer" + i)) i++; const last = layers[layers.length - 1]; layers.push({LayerName: "Layer" + i, Material: last.Material, Thickness: last.Thickness, Color: last.Color}); paint(); };
+  const half = () => { const x = q(d, "#spM"); x.disabled = !q(d, "#spH").checked; x.className = x.disabled ? "grey" : ""; }; q(d, "#spH").onchange = half; half();
+  q(d, "#spT").onclick = () => etNotes("Soil Profile Notes", () => notes, v => notes = v);
+  paint();
   return d;
 }
 async function hmSapCase(c, a, xd, after, copy) {
@@ -37496,6 +37607,8 @@ async function hmSapCase(c, a, xd, after, copy) {
   const FH = "Case - Frequency History ", isFh = !!c && c.sapType === "LinFreqHist", fhG = row(FH + "1 - General");
   // A linear history solved in the frequency domain (LinFreqHist): SAP2000 26.3's save C1j has its rows, 2026-12-23.
   let fhI = {SubSteps: "1", PadFact: "2", TimeStepAdj: "None", ...row(FH + "5 - Integration Parameters")};
+  // Its soil-structure interaction, tables 6 to 9 (CK3-soil, 2026-12-31).
+  let ssiOn = isFh && defRow.IncludeSSI === "Yes", ssi = {ctl: row(FH + "6 - SSI Control Parameters"), wave: row(FH + "7 - SSI Wave Field Parameters"), ratios: rows(FH + "8 - SSI Wave Composition Ratios"), resp: rows(FH + "9 - SSI Response Interpolation")};
   const freqT = c && c.sapType === "LinPower" ? "Case - Power Spectral Density" : "Case - Steady State", fg = row(freqT + " 1 - General"), fa = row(freqT + " 3 - Added Frequencies General");
   let hyst = {MassCoeff: "0", StiffCoeff: "0.05", ...row(isFh ? FH + "3 - Constant Damping" : freqT + " 6 - Constant Damping")}, af = {modal: defRow.ModalCase || "", freq: fa.AddMFreq === "Yes", dev: fa.AddMDev === "Yes", spec: fa.AddSpFreq === "Yes", devs: rows(freqT + " 4 - Added Frequency Deviations").map(r => [r.Deviation]), specs: rows(freqT + " 5 - Added Specified Frequencies").map(r => [r.Frequency])};
   let hystI = rows(isFh ? FH + "4 - Interpolated Damping" : freqT + " 7 - Interpolated Damping");
@@ -37635,13 +37748,14 @@ async function hmSapCase(c, a, xd, after, copy) {
         });
       } else if (own === "LinFreqHist") {
         if (!loads.length) throw new Error("Add at least one load.");
-        if (hystI.length) throw new Error("Interpolated Hysteretic Damping: no SAP2000 save shows where a history in the frequency domain keeps it. Use Constant.");
         const pick = q(d, "[name=cHt]:checked"), old = row("Load Case Definitions");
         if (!old.DesTypeOpt) Object.assign(def, {DesTypeOpt: "Prog Det", DesignType: desAuto()[0], DesActOpt: "Prog Det", DesignAct: desAuto()[1]});
-        one(FH + "1 - General", {HistoryType: pick && pick.value === "P" ? "Periodic" : "Transient", OutSteps: String(Math.max(1, Math.round(num("#cS")))), StepSize: String(num("#cSz")), DampingType: "Constant"});
+        one(FH + "1 - General", {HistoryType: pick && pick.value === "P" ? "Periodic" : "Transient", OutSteps: String(Math.max(1, Math.round(num("#cS")))), StepSize: String(num("#cSz")), DampingType: hystI.length ? "Interpolated" : "Constant"});
         out[FH + "2 - Load Assignments"] = loads.map(l => ({...accelRow(l), Function: l.function || "", TimeFactor: String(l.time ?? 1), ArrivalTime: String(+l.arrival || 0)}));
-        one(FH + "3 - Constant Damping", {MassCoeff: String(hyst.MassCoeff), StiffCoeff: String(hyst.StiffCoeff)});
+        if (hystI.length) out[FH + "4 - Interpolated Damping"] = hystI; else one(FH + "3 - Constant Damping", {MassCoeff: String(hyst.MassCoeff), StiffCoeff: String(hyst.StiffCoeff)});
         one(FH + "5 - Integration Parameters", fhI);
+        def.IncludeSSI = ssiOn ? "Yes" : "No"; if (defRow.ModalCase) def.ModalCase = defRow.ModalCase;
+        if (ssiOn) { one(FH + "6 - SSI Control Parameters", ssi.ctl); one(FH + "7 - SSI Wave Field Parameters", ssi.wave); if (ssi.ratios.length) out[FH + "8 - SSI Wave Composition Ratios"] = ssi.ratios; if (ssi.resp.length) out[FH + "9 - SSI Response Interpolation"] = ssi.resp; }
       } else {
         const t = own === "LinPower" ? "Case - Power Spectral Density" : "Case - Steady State";
         if (af.freq || af.dev || af.spec) { def.ModalCase = af.modal; one(t + " 3 - Added Frequencies General", {AddMFreq: af.freq ? "Yes" : "No", AddMDev: af.dev ? "Yes" : "No", AddSpFreq: af.spec ? "Yes" : "No"}); } else if (af.modal && defRow.ModalCase) def.ModalCase = af.modal;
@@ -37835,14 +37949,14 @@ async function hmSapCase(c, a, xd, after, copy) {
       : nlStat ? shown("Load Application", app, "cLap") + shown("Results Saved", saved, "cRs") + shown("Nonlinear Parameters", nlText("static", nlSt), "cNp")
       : nlMs ? shown("Results Saved", saved, "cRs") + shown("Nonlinear Parameters", nlText("static", nlSt), "cNp")
       : freq ? shown("Hysteretic Damping", hystI.length ? "Interpolated" : "Constant", "cHd")
-      : fh ? shown("Hysteretic Damping", hystI.length ? "Interpolated" : "Constant", "cHd") + shown("Time Integration", +fhI.SubSteps === 1 && +fhI.PadFact === 2 ? "Default" : "User Defined", "cFhI")
+      : fh ? shown("Hysteretic Damping", hystI.length ? "Interpolated" : "Constant", "cHd") + shown("Time Integration", +fhI.SubSteps === 1 && +fhI.PadFact === 2 && /^(|none)$/i.test(fhI.TimeStepAdj || "") ? "Default" : "User Defined", "cFhI") + shown("Soil-Structure Interaction", ssiOn ? ssi.ctl.SoilProfile || "Yes" : "None", "cSsi")
       : his ? shown("Damping", visc.SpecifyType && (visc.SpecifyType !== "Direct" || +visc.MassCoeff || +visc.StiffCoeff) ? (dirMd ? "Proportional and Modal" : "Proportional Damping") : dirMd ? "Modal Damping" : "None", "cDmpN") + shown("Time Integration", {Newmark: "Newmark"}[integ.IntMethod] || "Hilber-Hughes-Taylor", "cTi") + (nlHist ? shown("Nonlinear Parameters", nlText("direct", nlDir), "cNp") : "") : "";
     const on = (id, f) => { if (q(d, id)) q(d, id).onclick = f; };
     on("#cDmp", () => sapModalDamping({...md, damp: damping}, x => { md = x; damping = x.damp; paint(); }));
     on("#cNp", () => modalH ? sapNonlinearPar("fna", nlFna, x => { nlFna = x; paint(); }) : his ? sapNonlinearPar("direct", nlDir, x => { nlDir = x; paint(); }) : sapNonlinearPar("static", nlSt, x => { nlSt = {...x, TimeDepMat: staged && q(d, "#cTd").checked ? "Yes" : x.TimeDepMat}; if (!staged) delete nlSt.TimeDepMat; paint(); }));
     on("#cRs", () => staged ? sapStageResults({...nlSt}, x => { nlSt = x; paint(); }) : sapStaticResults(nlSt, x => { nlSt = x; paint(); }));
     on("#cLap", () => sapLoadApplication(nlApp, nlMore, [...new Map(sapRowsAll(tables, "Generalized Displacement Definitions").map(r => [r.Name, r.Type || ""]))], sapTopJoint(), (x, more) => { nlApp = x; nlMore = more; paint(); })); on("#cHd", () => sapHysteretic(hyst, hystI, (x, list) => { hyst = x; hystI = list; paint(); }));
-    on("#cFhI", () => sapFrequencyIntegration(fhI, x => { fhI = x; paint(); }));
+    on("#cFhI", () => sapFrequencyIntegration(fhI, x => { fhI = x; paint(); })); on("#cSsi", () => sapSoilInteraction(ssiOn, ssi, a, (x, more) => { ssiOn = x; ssi = more; paint(); }));
     on("#cDmpN", () => sapDirectDamping(visc, dirMd, modals, (x, more) => { visc = x; dirMd = more; paint(); })); on("#cTi", () => sapTimeIntegration(integ, x => { integ = x; paint(); }));
     q(d, "#cAFt").innerHTML = `Modal Case:  ${esc(af.modal || "None")}<br>Add Modal Frequencies?  ${af.freq ? "Yes" : "No"}<br>Num Modal Freq Deviations:  ${af.dev ? af.devs.length : 0}<br>Num Specified Frequencies:  ${af.spec ? af.specs.length : 0}`;
     // The two choices take loads of different kinds, so the list starts again with the other kind.

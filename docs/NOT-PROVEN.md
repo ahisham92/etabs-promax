@@ -180,7 +180,7 @@ solids and links (CK3-collapse, 2026-12-31), byte for byte.
 
 Forms built without a picture of the program's own: SAP2000's Consider Collapse, and the
 tendon Quick Start's Parabolic 2 to 4 and circular shapes; ETABS's At Angle(s) grid lines (length and label).
-SAP2000's Integration Parameters of a time history in the frequency domain too (its values are as
+SAP2000's Integration Parameters, Soil-Structure Interaction and Soil Profiles of a time history in the frequency domain too (the values are as
 SAP2000 saved them, FD1, 2026-12-23).
 
 A material made temperature dependent, or given other temperatures, is written as SAP2000's saves of one are (DB-TD-ST, -CO, -RB,
@@ -347,8 +347,15 @@ type, as in SAP2000's form. Still seen in no save: a target whose Active is No.
 | A SAP2000 frame's design overwrites: 2,605 of 2,682 have a place in the file. Proven for the same codes: every one the save's note does not name. Those it names are at a sister edition's or ETABS 23.2's place | The same saves: the Engine writes every steel and aluminum record and three codes' cold formed ones the same as SAP2000, byte for byte; the concrete ones but for the torsion cover, which SAP2000 works out from the section, and Eurocode 3's cold formed but for two such numbers. The frame types between the shown ones are ETABS 23.2's for the same code | Each `near` line's item changed in SAP2000, saved |
 
 SAP2000 26.3 takes only a linear static case as a hyperstatic case's base: its own SetBaseCase refused the nonlinear static NL1
-(C1m), so the Engine refuses it too, with that reason. Interpolated damping, soil interaction and a time step adjustment in a
-history in the frequency domain are refused by name: no save shows where the file keeps them.
+(C1m), so the Engine refuses it too, with that reason.
+
+A history in the frequency domain (2026-12-31): interpolated damping, the time step adjustment (None, Increase and Decrease, the only
+words SAP2000 26.3 takes), soil profiles and soil-structure interaction are SAP2000's own: taken out of its files (CK3-damping, -adjust,
+-profiles, -soil) and put back by the Engine, the records are the same. SAP2000's table import keeps one wave composition ratio at
+frequency 0, with equal shares, whatever is typed; the Engine writes the ratios typed for each frequency into the file. What is left: the
+order of the four choices of the response interpolation (even steps, modal frequencies, deviations, specified ones), which stand off in
+every save; one case with each on, saved, closes it. The forms (Soil-Structure Interaction, Soil Profiles) are made without a picture, by
+the fields of SAP2000's tables.
 
 Proven on 2026-12-23 by SAP2000 26.3 opening 49 files the Engine wrote and saving them again (NP4, one kind a file). 37 came back with
 the same records. In ten SAP2000 only filled in or put in order what is its own: an axis of a new system that has no grid line gets one
