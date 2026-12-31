@@ -90,6 +90,19 @@ static class EdbDefinitionChangeTests
             Rows(e, "T FRICTION", "FRICTION ISOLATOR", "Isolator - Friction", three, Row("T FRICTION", "U1", 5000, 20, ("TransK", "6000"), ("TransC", "5")),
                 Row("T FRICTION", "U2", 1000, 10, ("TransK", "1100"), ("Slow", "0.04"), ("Fast", "0.06"), ("Rate", "0.01"), ("Radius", "2000")), Row("T FRICTION", "U3", 900, 0, ("TransK", "950"), ("Slow", "0.05"), ("Fast", "0.07"), ("Rate", "0.02"), ("Radius", "2500")));
         });
+        // The other hysteresis types with values of their own in each direction (Ahmed 2026-12-31): the save reads each back from the record.
+        (string, string)[] Pivot(double at) => [("HysType", "Pivot"), ("PivotAlpha1", N(10 + at)), ("PivotAlpha2", N(11 + at)), ("PivotBeta1", N(0.7 + at)), ("PivotBeta2", N(0.6 + at)), ("PivotEta", N(at))];
+        (string, string)[] Own(string word, string sym, string yes, double at, params string[] keys) => [("HysType", word), (sym, yes), .. keys.Where(k => yes == "No" || !k.Contains("Comp")).Select((k, i) => (k, N(at + i / 16.0)))];
+        static string N(double v) => CsiProMax.E2k.E2kText.Number(v);
+        string[] brb = ["BRBTensHF", "BRBTensMPD", "BRBTensAPD", "BRBTensPro", "BRBCompHF", "BRBCompMPD", "BRBCompAPD", "BRBCompPro"];
+        string[] deg = ["DegTensf0", "DegTensf1", "DegTensf2", "DegTensx1", "DegTensx2", "DegTensADWF", "DegCompf0", "DegCompf1", "DegCompf2", "DegCompx1", "DegCompx2", "DegCompADWF", "DegStiff", "DegLargeSml"];
+        b.Save(e =>
+        {
+            Rows(e, "T ISO", "MULTILINEAR PLASTIC", "Multilinear - Plastic", two, [.. Points("T ISO", "U1", 5000, 20, ("HysType", "Isotropic")), .. Points("T ISO", "U2", 1000, 10, ("HysType", "Concrete"), ("ConcreteFact", "0.31"))]);
+            Rows(e, "T PIV", "MULTILINEAR PLASTIC", "Multilinear - Plastic", two, [.. Points("T PIV", "U1", 5000, 20, Pivot(0.125)), .. Points("T PIV", "U2", 1000, 10, Pivot(0.25))]);
+            Rows(e, "T BRB", "MULTILINEAR PLASTIC", "Multilinear - Plastic", two, [.. Points("T BRB", "U1", 5000, 20, Own("BRB Hardening", "BRBSym", "Yes", 1.5, brb)), .. Points("T BRB", "U2", 1000, 10, Own("BRB Hardening", "BRBSym", "No", 2.5, brb))]);
+            Rows(e, "T DEG", "MULTILINEAR PLASTIC", "Multilinear - Plastic", two, [.. Points("T DEG", "U1", 5000, 20, Own("Degrading", "DegSym", "Yes", 0.5, deg)), .. Points("T DEG", "U2", 1000, 10, Own("Degrading", "DegSym", "No", 0.75, deg))]);
+        });
         static string Say(Value v) => v.Items is { } items ? "[" + string.Join(" ", items.Select(Say)) + "]" : v.Kind == RecordLayouts.Kind.Double ? CsiProMax.E2k.E2kText.Number(v.Double) : v.Kind == RecordLayouts.Kind.Text ? v.Text : v.Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
         foreach (var name in new[] { "DAMPER", "WEN", "MLE", "MLP", "FRICTION" })
         {

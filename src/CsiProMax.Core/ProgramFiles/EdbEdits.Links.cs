@@ -63,7 +63,7 @@ public sealed partial class EdbEdits
                     throw Refused(Shape("friction isolator"));
                 break;
             case 8 or 9:
-                if (dirs.All(d => d.Points.Count == 0) || dirs.Any(d => d.Dof > 2 || d.K is not null || d.Points.Count == 1 || d.Values.Count != (type == 9 && d.Points.Count > 0 ? 1 : 0) || d.Values.Any(v => v is not (1 or 2))))
+                if (dirs.All(d => d.Points.Count == 0) || dirs.Any(d => d.Dof > 2 || d.K is not null || d.Points.Count == 1 || (type == 9 && d.Points.Count > 0 ? d.Values.Count == 0 || d.Values[0] is not (>= 0 and <= 6) || d.Values.Count != 1 + HysteresisCounts[(int)d.Values[0]] : d.Values.Count > 0)))
                     throw Refused(Shape(type == 8 ? "multilinear elastic" : "multilinear plastic"));
                 break;
         }
@@ -98,7 +98,11 @@ public sealed partial class EdbEdits
             {
                 if (d.Points.Count == 0) continue;
                 f[18].Items![d.Dof].Number = 1;
-                if (type == 9) f[19].Items![d.Dof].Number = (long)d.Values[0]; // 1 kinematic, 2 Takeda
+                if (type == 9)
+                {
+                    f[19].Items![d.Dof].Number = (long)d.Values[0];
+                    foreach (var (place, v) in HysteresisPlaces(f, d.Dof, (int)d.Values[0]).Zip(d.Values.Skip(1))) if (place.Kind == Kind.Double) SetDouble(place, v); else place.Number = (long)v;
+                }
                 continue;
             }
             if (d.K is not { } k) continue;
@@ -132,6 +136,25 @@ public sealed partial class EdbEdits
         list.Add(copy);
         Changed();
     }
+
+    /// <summary>How many values each hysteresis type has: isotropic, kinematic, Takeda, pivot, concrete, BRB hardening, degrading.</summary>
+    static readonly int[] HysteresisCounts = [0, 0, 0, 5, 1, 9, 15];
+
+    /// <summary>Where a multilinear plastic link keeps a direction's hysteresis values: five lists of a pivot's, then the BRB ones with whether they
+    /// are symmetric, concrete's factor, and the degrading ones with whether those are symmetric and two weights: a value a direction in each, in
+    /// the order ETABS keeps a material's own (MaterialPropertyHysteresisParameters).</summary>
+    static List<Value> HysteresisPlaces(List<Value> f, int dof, int type) => type switch
+    {
+        3 => [.. Enumerable.Range(20, 5).Select(k => f[k].Items![dof])],
+        4 => [f[26].Items![dof]],
+        5 => [f[25].Items![dof].Items![1], .. f[25].Items![dof].Items![0].Items!],
+        6 => [f[27].Items![dof].Items![1], .. f[27].Items![dof].Items![0].Items!, f[27].Items![dof].Items![2], f[27].Items![dof].Items![3]],
+        _ => [],
+    };
+
+    /// <summary>A multilinear plastic link's hysteresis type in a direction and its values, or null for a type it does not know.</summary>
+    internal static List<double>? HysteresisOf(List<Value> link, int dof) =>
+        link[19].Items![dof].Number is >= 0 and <= 6 and var type ? [type, .. HysteresisPlaces(link, dof, (int)type).Select(v => v.Kind == Kind.Double ? v.Double : v.Number)] : null;
 
     /// <summary>The place of a friction isolator's U1 damping coefficient among the type's values (GP4, 2026-12-23).</summary>
     internal const int FrictionDamping = 17;
