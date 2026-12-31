@@ -375,7 +375,7 @@ public static class ModelOps
         if (PropertyDefs.HingesOf(m, o.Label, o.Story).Count > 0) throw new ArgumentException($"{o} has hinges at places along it: take them off first.");
         var top = m.StoryIndex(o.Story);
         var (i, j) = (m.Point(line.PointI)!, m.Point(line.PointJ)!);
-        double zb = m.Elevation(top - n), zt = m.Elevation(top);
+        double zb = m.Elevation(top - n) - i.Below, zt = m.Elevation(top) - j.Below; // each end where it stands, also one set below its level
         PlanPoint At(int level)
         {
             if (level == top - n) return i;
@@ -423,7 +423,7 @@ public static class ModelOps
         var levels = area.StoriesBelow.Select(b => top - b).ToList();
         int lo = levels.Min(), hi = levels.Max();
         if (hi - lo < 2) throw new ArgumentException($"{o} spans one story: no story level lies between its corners.");
-        var corners = area.PointNames.Select((n, k) => { var p = m.Point(n)!; return (p.X, p.Y, Z: m.Elevation(levels[k])); }).ToList();
+        var corners = area.PointNames.Select((n, k) => { var p = m.Point(n)!; return (p.X, p.Y, Z: m.Elevation(levels[k]) - p.Below); }).ToList();
         var assign = m.AreaAssigns.First(a => a.Label == o.Label && a.Story == o.Story);
         var loads = m.AreaLoads.Where(l => l.Object == o.Label && l.Story == o.Story).ToList();
         // The outline's part on one side of a level (Sutherland-Hodgman), a new corner where an edge crosses it.
@@ -443,14 +443,17 @@ public static class ModelOps
         for (var k = lo; k < hi; k++)
         {
             var (z0, z1) = (m.Elevation(k), m.Elevation(k + 1));
-            var part = Side(Side(corners, z0, true), z1, false);
+            // A corner set below or above the outline's last level stays with the part next to it.
+            var part = corners;
+            if (k > lo) part = Side(part, z0, true);
+            if (k < hi - 1) part = Side(part, z1, false);
             if (part.Count < 3) continue;
             // Each part starts at the first corner of its bottom edge, as a wall's outline does (i j j i, 1 1 0 0).
-            bool Low(int i) => Math.Abs(part[(i + part.Count) % part.Count].Z - z1) > 1e-6;
+            bool Low(int i) { var z = part[(i + part.Count) % part.Count].Z; return z1 - z > z - z0; }
             var first = Enumerable.Range(0, part.Count).FirstOrDefault(i => Low(i) && !Low(i - 1));
             part = [.. part.Skip(first), .. part.Take(first)];
-            var names = part.Select(c => m.PointAt(c.X, c.Y).Name).ToList();
-            var below = part.Select(c => Math.Abs(c.Z - z1) <= 1e-6 ? 0 : 1).ToList();
+            var below = part.Select((_, i) => Low(i) ? 1 : 0).ToList();
+            var names = part.Select((c, i) => m.PointAt(c.X, c.Y, (Low(i) ? z0 : z1) - c.Z).Name).ToList();
             var story = m.Stories[k + 1].Name;
             var obj = m.Areas.Find(a => a.Kind == area.Kind && a.PointNames.SequenceEqual(names) && a.StoriesBelow.SequenceEqual(below));
             if (obj is null)
@@ -875,13 +878,29 @@ public static class ModelOps
             double area = 0; for (var i = 0; i < ol.Count; i++) { var (p, q) = (ol[i], ol[(i + 1) % ol.Count]); area += p.X * q.Y - q.X * p.Y; }
             if (Math.Abs(area) / 2 <= ModelEdit.Tolerance * ModelEdit.Tolerance) throw new ArgumentException("A new floor would have no area.");
         }
+        // The new floors lie where the old ones do: one below its level (a SAP2000 area between two levels, an ETABS floor with
+        // corners set below) was made again at the level itself (2026-12-31).
+        var old = objects.SelectMany(o => m.Area(o.Label)!.PointNames).Select(n => m.Point(n)!).ToList();
+        var (o0, o1) = (old[0], old.MaxBy(p => Math.Pow(p.X - old[0].X, 2) + Math.Pow(p.Y - old[0].Y, 2))!);
+        double Turn(PlanPoint p) => (o1.X - o0.X) * (p.Y - o0.Y) - (o1.Y - o0.Y) * (p.X - o0.X);
+        var o2 = old.MaxBy(p => Math.Abs(Turn(p)))!;
+        double Below(double x, double y)
+        {
+            var det = Turn(o2);
+            if (Math.Abs(det) <= ModelEdit.Tolerance * ModelEdit.Tolerance) return o0.Below;
+            var u = ((x - o0.X) * (o2.Y - o0.Y) - (y - o0.Y) * (o2.X - o0.X)) / det;
+            var v = ((o1.X - o0.X) * (y - o0.Y) - (o1.Y - o0.Y) * (x - o0.X)) / det;
+            return o0.Below + u * (o1.Below - o0.Below) + v * (o2.Below - o0.Below);
+        }
+        if (old.Find(p => Math.Abs(Below(p.X, p.Y) - p.Below) > ModelEdit.Tolerance * 10) is not null)
+            throw new ArgumentException("The floors' corners do not lie in one plane, so the height of the new corners is not known: work on one floor of one plane at a time.");
         var first = m.Area(objects[0].Label)!;
         var assign = m.AreaAssigns.First(a => a.Label == objects[0].Label && a.Story == story);
         var loads = m.AreaLoads.Where(l => l.Object == objects[0].Label && l.Story == story).ToList();
         var made = new List<Obj>();
         foreach (var ol in outlines)
         {
-            var names = ol.Select(p => m.PointAt(p.X, p.Y).Name).ToList();
+            var names = ol.Select(p => m.PointAt(p.X, p.Y, Below(p.X, p.Y)).Name).ToList();
             var na = new AreaObject { Label = ModelEdit.NextName(m.Areas.Select(a => a.Label), Prefix(first.Label, "F")), Kind = first.Kind, PointNames = names, StoriesBelow = names.Select(_ => 0).ToList(), Extra = [.. first.Extra] };
             m.Areas.Add(na);
             var g = Clone(assign); g.Label = na.Label; m.AreaAssigns.Add(g);
