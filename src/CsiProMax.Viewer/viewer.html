@@ -6293,7 +6293,7 @@ function infoLinkRows(o, lists) {
 const infoLinkStory = o => { const top = Math.max(o.a[2], o.b[2]), at = stories.slice().sort((a, b) => (a.z ?? a.elevation) - (b.z ?? b.elevation)).find(s => (s.z ?? s.elevation) >= top - tol() * 10); return at ? at.name : ""; };
 async function applyInfoLink(o, c) {
   const angle = "angle" in c ? /^\s*(default)?\s*$/i.test(c.angle) ? 0 : +c.angle : undefined; if (angle !== undefined && !isFinite(angle)) return "The angle needs a number.";
-  const j = await hmRun("assign_links", {links: [o.name], ...("section" in c ? {property: c.section} : {}), ...(angle !== undefined ? {angle} : {})}, true); return j.ok ? null : j.error || "That did not work.";
+  const j = await hmRun("assign_links", {links: [o.name], ...("unique" in c ? {unique_name: c.unique} : {}), ...("section" in c ? {property: c.section} : {}), ...(angle !== undefined ? {angle} : {})}, true); return j.ok ? null : j.error || "That did not work.";
 }
 // The frame form's Design and Design Overwrites tabs (pictures Beam Design, Beam Design Overwrites, Brace- and Column-Design): the
 // procedure its section goes to, and the overwrites form's own grid with the words of the picked item beside it, saved on OK.
@@ -6698,7 +6698,7 @@ async function infoWindow(id, given) {
   }
   const deck = !!d && o.type === "a" && (d.shell_sections.find(s => s.name === o.section) || {}).kind === "deck";
   const w = infoDialog({title: infoTitle(o, deck, now && now.opening), width: sap ? extra.length > 1 ? 520 : 400 : over ? 938 : 500, desc: link ? infoDescLink : o.type === "f" && !sap ? infoDescFrame : null, save: over && over.save,
-    id: sap ? [["Label", label], ["GUID", guid]] : [["Story", link ? infoLinkStory(o) : story], ["Label", link ? "N.A." : label], link ? ["Unique Name", live ? now.unique_name : o.name, ""] : ["Unique Name", live ? now.unique_name : o.name, "unique"], ["GUID", linkGuid || (live && now.guid) || guid]],
+    id: sap ? [["Label", label], ["GUID", guid]] : [["Story", link ? infoLinkStory(o) : story], ["Label", link ? "N.A." : label], link ? ["Unique Name", live ? now.unique_name : o.name, window.cpmLive ? "unique" : ""] : ["Unique Name", live ? now.unique_name : o.name, "unique"], ["GUID", linkGuid || (live && now.guid) || guid]],
     tabs: [[sap ? "Location" : "Geometry", geo], ["Assignments", asg], ...(link ? [] : [["Loads", etabsLoads(loadGrid(loads))]]), ...(over ? over.tabs : [])], extra,
     form: (key, then) => infoForm(key, then, () => { if (o.id) sel.add(o.id); }, () => { const i = frames.findIndex(x => x.name === o.name), k = areas.findIndex(x => x.name === o.name); return given && k < 0 ? infoWindow(0, given) : infoWindow(o.type === "f" ? i + 1 : k + frames.length + 1); }),
     apply: link && window.cpmLive ? c => applyInfoLink(o, c) : live ? c => applyInfo(o.name, o.type, c, L) : null});

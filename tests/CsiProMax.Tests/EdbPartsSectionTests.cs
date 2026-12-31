@@ -77,6 +77,55 @@ static class EdbPartsSectionTests
             File.Delete(path); File.Delete(output);
         });
 
+        yield return ("edb steel outlines: a cold formed C, Z and Hat the Engine adds, with a lip and without, are ETABS's own shapes with ETABS's own values (NPZ9)", () =>
+        {
+            var path = Path.Combine(Path.GetTempPath(), "cpm-cold.EDB");
+            File.WriteAllBytes(path, start);
+            var output = Path.Combine(Path.GetTempPath(), "cpm-cold-out.EDB");
+            var m = EdbSave.Open(path);
+            var link = new CsiProMax.Assistant.Etabs.OfflineEtabs(m);
+            var steel = m.Materials.First(x => x.Type == "Steel").Name;
+            // ETABS's own of NPZ9: t3, t2, tw, Radius, LipDepth and the lip's angle (under 0: mirrored), then the record's values at these places.
+            int[] places = [17, 27, 29, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 68];
+            var own = new (string Name, string Shape, double[] Sizes, double[] Values)[]
+            {
+                ("CPM-CC1", "Cold Formed C", [200, 70, 2, 4, 15, 0], [0, 16.3546675914, 33.6905593218, 62.7998624122, 706.831853072, 721.269942495, 942.442470762, 4264366.28358, 417484.281952, 0, 376, 232, 42643.6628358, 42643.6628358, 22390.8200081, 8129.43207566, 51289.3090437, 13547.174396, 77.672841673, 24.3031187142, 113.503001752, 4264366.28358, 417484.281952, -0, 3344602830.42]),
+                ("CPM-CC2", "Cold Formed C", [300, 90, 3, 6, 25, 0], [0, 21.5293717433, 42.3748328792, 80.6423384644, 1515.37166941, 1547.85737061, 4546.11500823, 19842745.2335, 1502555.55323, 0, 846, 432, 132284.968223, 132284.968223, 64018.5484937, 22584.8450671, 161585.168022, 35770.8526689, 114.430368466, 31.4887693027, 169.466167349, 19842745.2335, 1502555.55323, -0, 27936211940.5]),
+                ("CPM-CC3", "Cold Formed C", [150, 50, 1.5, 3, 0, 0], [0, 14.2921397768, 24.1012211917, 40.6389358108, 365.671458676, 367.482171327, 274.253594007, 1197123.94395, 83202.9301226, 0, 211.5, 136.5, 15961.652586, 15961.652586, 7770.26673753, 2117.5464252, 19015.4480014, 3772.1215574, 57.2168607979, 15.0842519716, 83.0234569174, 1197123.94395, 83202.9301226, -0, 329848574.438]),
+                ("CPM-CC4", "Cold Formed C", [200, 70, 2, 4, 15, -1], [0, -16.3546675914, -33.1659152552, -62.7998624122, 706.831853072, 721.269942495, 942.442470762, 4264366.28358, 417484.281952, 0, 376, 232, 42643.6628358, 42643.6628358, 8129.43207566, 22390.8200081, 51289.3090437, 13292.0527245, 77.672841673, 24.3031187142, 113.503001752, 4264366.28358, 417484.281952, -0, 3344602830.42]),
+                ("CPM-CZ1", "Cold Formed Z", [200, 70, 2, 4, 15, 90], [138, 0, 2.84217094304e-14, 0, 706.831853072, 713.269942495, 942.442470762, 4264354.66114, 637553.844836, -1207517.11695, 376, 232, 42643.5466114, 42643.5466114, 9239.91079472, 9239.91079472, 50617.3090437, 12885.9421693, 77.6727358251, 30.033114947, 0, 4629604.89685, 272303.609126, 16.8295360472, 4619007987.51]),
+                ("CPM-CZ2", "Cold Formed Z", [300, 90, 3, 6, 25, 50], [209.139380484, 0, 4.26325641456e-14, 0, 1541.59451579, 1549.83349513, 4624.78354738, 20505553.8161, 2668117.82801, -5337635.17103, 846, 460.81938646, 136703.692107, 136703.692107, 25515.2121215, 25515.2121215, 162632.839273, 37579.3559324, 115.332225728, 41.6023079137, 0, 21980770.5859, 1192901.05815, 15.449745917, 46427001614.4]),
+                ("CPM-CZ3", "Cold Formed Z", [150, 50, 1.5, 3, 0, 90], [98.5, 0, -0.00170542617325, 0, 365.671458676, 362.479199881, 274.253594007, 1197123.94395, 119462.539062, -270325.476562, 211.5, 136.5, 15961.652586, 15961.652586, 2425.63531091, 2425.63531091, 18644.1396463, 3478.92481093, 57.2168607979, 18.0746683999, 0, 1261131.85106, 55454.6319473, 13.3212101706, 461609197.645]),
+                ("CPM-CZ4", "Cold Formed Z", [200, 70, 2, 4, 15, -50], [157.283628291, 0, 5.68434188608e-14, 0, 718.486451464, 722.172703944, 957.981935286, 4391793.83002, 735384.705472, -1319266.03649, 376, 244.808616204, 43917.9383002, 43917.9383002, 9351.06486879, 9351.06486879, 51568.3774119, 13795.3504513, 78.1828829223, 31.9924872152, 0, 4818094.71164, 309083.823852, 17.9074546556, 5125481816.05]),
+                ("CPM-CH1", "Cold Formed Hat", [200, 70, 2, 4, 15, 0], [0, 16.3546675914, 33.1660328232, 61.8258060524, 706.831853072, 721.269942495, 942.442470762, 4422378.16662, 417484.281952, 0, 394, 232, 39136.0899701, 39136.0899701, 22390.8200081, 8129.43207566, 52315.724307, 13292.0527232, 79.0987977101, 24.3031187142, 121.890562221, 4422378.16662, 417484.281952, -0, 2751209787.24]),
+                ("CPM-CH2", "Cold Formed Hat", [120, 150, 3, 6, 30, 0], [0, 9.68966933795, 13.4981325996, 142.944881252, 1365.37166941, 1397.85737061, 4096.11500823, 4203559.74524, 4064510.97845, 0, 369, 792, 48316.7786809, 48316.7786809, 62233.8141187, 47992.9961969, 74484.6561809, 69227.3652473, 55.4859681919, 54.5605458841, 149.76047581, 4203559.74524, 4064510.97845, -0, 8319129085.26]),
+                ("CPM-CH3", "Cold Formed Hat", [100, 100, 1.5, 3, 20, 0], [0, 9.02119445189, 14.2499789267, 95.8655488514, 491.342917353, 499.464342653, 368.507188015, 1014831.1372, 673384.447077, 0, 159.75, 273, 14815.0530978, 14815.0530978, 16432.5054884, 11409.1972101, 21606.1188757, 16711.7249365, 45.4469290027, 37.0202366511, 103.11958829, 1014831.1372, 673384.447077, -0, 959141791.059]),
+            };
+            foreach (var (name, shape, z, _) in own)
+            {
+                var extras = new Dictionary<string, string> { ["t3"] = $"{z[0]}", ["t2"] = $"{z[1]}", ["tw"] = CsiProMax.E2k.E2kText.Number(z[2]), ["Radius"] = $"{z[3]}", ["LipDepth"] = $"{z[4]}", ["MirrorAbt2"] = z[5] < 0 ? "Yes" : "No" };
+                if (shape.EndsWith('Z')) extras["AngleOfLip"] = $"{Math.Abs(z[5])}";
+                var a = CsiProMax.Assistant.Tools.HandModel.Handle(link, System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new { tool = "define_frame_shape", args = new { name, shape, material = steel, extras } })).RootElement);
+                Check(a["ok"]!.GetValue<bool>(), a["error"]?.ToString() ?? "refused");
+            }
+            var r = EdbSave.Save(path, m, output);
+            Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+            var after = ProgramModel.Open(ProgramFile.Read(output)).Section(2).Field("FrameSections")!.Items!;
+            var off = new List<string>();
+            foreach (var (name, _, _, values) in own)
+            {
+                var s = after.First(x => x.Field("Name")!.Text == name).Items!;
+                for (var i = 0; i < places.Length; i++)
+                    // Left as they are: ETABS stops its search for the plastic axis about 2 early in CC1 and CC3 (not in CC1's mirror image, CC4), draws a piece of a lip in the Z without one and
+                    // leaves two points out of CZ4's outline, and has another warping constant for a lip that is not upright.
+                    if (Math.Abs(s[places[i]].Double - values[i]) > Math.Max(1, Math.Abs(values[i])) * ((name[4..], places[i]) switch { ("CC1" or "CC3", 29 or 46) => 0.03, ("CZ3", 29 or 34 or 45 or 46) => 0.07, ("CZ4", 34 or 45 or 46) => 2e-4, ("CZ2" or "CZ4", 68) => 0.09, _ => 1e-6 })) off.Add($"{name} /{places[i]}: {s[places[i]].Double:G10}, ETABS's {values[i]:G10}");
+            }
+            Check(off.Count == 0, "not ETABS's:\n" + string.Join("\n", off));
+            var back = EdbSave.Open(output);
+            Check(PropertyDefs.FrameExtras(back.FrameSections.Find(f => f.Name == "CPM-CZ4")!) is var x4 && x4["AngleOfLip"] == "50" && x4["MirrorAbt2"] == "Yes", "read back");
+            File.Delete(path); File.Delete(output);
+        });
+
         yield return ("edb steel outlines: a castellated, a cellular and a precast section the Engine adds are ETABS's own shapes with ETABS's own values (NPZ9)", () =>
         {
             var path = Path.Combine(Path.GetTempPath(), "cpm-cut.EDB");
@@ -94,6 +143,8 @@ static class EdbPartsSectionTests
             Ok(new { name = "CPM-RI2", shape = "Steel I/Wide Flange", material = Of("Steel"), dims = new { D = 400, B = 300, TF = 25, TW = 14 } });
             Ok(new { name = "CPM-CA2", shape = "Steel Castellated", extras = new { TopRootISection = "CPM-RI", BottomRootISection = "CPM-RI2", HoleSpacing = "600", HoleWidth = "200", HoleHeight = "300" } });
             Ok(new { name = "CPM-CE2", shape = "Steel Cellular", extras = new { TopRootISection = "CPM-RI", BottomRootISection = "CPM-RI2", HoleSpacing = "600", HoleDiameter = "350" } });
+            Ok(new { name = "CPM-CV1", shape = "BU I Cover Plate", extras = new { ISection = "CPM-RI", IsTopPlate = "Yes", TPMaterial = Of("Steel"), TPWidth = "220", TPThickness = "18", IsBotPlate = "No" } });
+            Ok(new { name = "CPM-CV2", shape = "BU I Cover Plate", extras = new { ISection = "CPM-RI", IsTopPlate = "Yes", TPMaterial = Of("Steel"), TPWidth = "180", TPThickness = "20", IsBotPlate = "Yes", BPMaterial = Of("Steel"), BPWidth = "250", BPThickness = "16" } });
             Ok(new { name = "CPM-ER", shape = "Concrete Encasement Rectangle", material = Of("Steel"), extras = new { t3 = "900", t2 = "450", EmbedISect = "CPM-RI2", EncaseMat = Of("Concrete") } });
             Ok(new { name = "CPM-PI1", shape = "Precast I", material = Of("Concrete"), extras = new { B1 = "300", B2 = "400", B3 = "150", B4 = "0", D1 = "900", D2 = "150", D3 = "75", D4 = "0", D5 = "100", D6 = "150", SketchType = "I Girder" } });
             var r = EdbSave.Save(path, m, output);
@@ -112,12 +163,25 @@ static class EdbPartsSectionTests
                 for (var i = 0; i < own.Length; i++)
                     Check(Math.Abs(At(i) / own[i] - 1) < (i == 3 ? 0.012 : 1e-6), $"{name}, value {i}: {At(i)}, ETABS's {own[i]}");
             }
+            // Cover plated ones: ETABS's own over the ratio of the two moduli its table counts the steel by. The torsion constant is within 0.3%, the warping constant within 20% and the shear centre (32) near, by the two flanges with their plates.
+            int[] at = [12, 13, 17, 28, 30, 32, 35, 36, 37, 39, 40, 41, 42, 43, 44, 45, 46, 68];
+            foreach (var (name, own) in new (string, double[])[]
+            {
+                ("CPM-CV1", [518, 220, 200, 59.19414894, 188.9865586, 117.8456429, 2882248.129, 656170526.4, 37344333.33, 5201.641717, 9851.626553, 3284040.597, 2062170.309, 339493.9394, 339493.9394, 2729960.002, 549500, 1.947918646e+12]),
+                ("CPM-CV2", [536, 200, 250, -7.139186296, -21.99802209, -87.05032954, 4805703.864, 969693464.8, 51925666.67, 5373.050066, 13218.8464, 3524374.255, 3717282.987, 415405.3333, 415405.3333, 4060360, 743700, 3.865625824e+12]),
+            })
+            {
+                var s = after.First(x => x.Field("Name")!.Text == name);
+                Check(s.Field("Shape")!.Number == 23 && s.Field("BuiltUpItems")!.Items!.Count == (name == "CPM-CV1" ? 2 : 3), $"{name}'s parts");
+                var off = at.Select((f, i) => (f, Ours: s.Items![f].Double, Own: own[i])).Where(x => Math.Abs(x.Ours - x.Own) > x.f switch { 35 => 0.003, 32 => 0.4, 68 => 0.2, _ => 1e-6 } * Math.Max(1, Math.Abs(x.Own))).Select(x => $"/{x.f}: {x.Ours:G10}, ETABS's {x.Own:G10}").ToList();
+                Check(off.Count == 0, name + "\n" + string.Join("\n", off));
+            }
             var back = EdbSave.Open(output);
             Check(PropertyDefs.FrameExtras(back.FrameSections.Find(f => f.Name == "CPM-CE2")!)["HoleDiameter"] == "350", "read back");
             // The steel inside an encased column is named a second time, by the place ETABS's own form and .e2k go by; it follows a section deleted before it.
             static int Inside(List<Value> list) => BitConverter.ToInt32(list.First(x => x.Field("Name")!.Text == "CPM-ER").Items![83].Bytes, 2);
             Check(Inside(after) == after.FindIndex(x => x.Field("Name")!.Text == "CPM-RI2") + 1, $"the steel inside is number {Inside(after)}");
-            back.FrameSections.RemoveAll(f => f.Name is "CPM-RI" or "CPM-CA2" or "CPM-CE2");
+            back.FrameSections.RemoveAll(f => f.Name is "CPM-RI" or "CPM-CA2" or "CPM-CE2" or "CPM-CV1" or "CPM-CV2");
             var fewer = Path.Combine(Path.GetTempPath(), "cpm-cut-fewer.EDB");
             r = EdbSave.Save(output, back, fewer);
             Check(r.Written, "deleted, not written: " + string.Join(" | ", r.Refused));

@@ -63,29 +63,34 @@ public static partial class SdbSave
         {
             case "Cold Formed C" or "Cold Formed Hat" or "Cold Formed Z":
             {
+                // Without a lip (a C or a Z; ETABS's CC3 and CZ3 of NPZ9, 2026-12-31) the flange has one corner and ends flat.
+                var plain = lip == 0 && shape != "Cold Formed Hat";
+                if (plain) (b, c) = (open, 0);
                 if (a <= 0 || b <= 0 || c < 0) return null;
                 f["20"] = lip;
-                double area = t * (a + 2 * b + 2 * u + 2 * (c + u)), j = t * t * t / 3 * (area / t);
-                double am = A - t, bm = B - t, cm = lip - t / 2;                                                              // the middle line with sharp corners
+                double area = t * (a + 2 * b + 2 * u + (plain ? 0 : 2 * (c + u))), j = t * t * t / 3 * (area / t);
+                double am = A - t, bm = plain ? B - t / 2 : B - t, cm = plain ? 0 : lip - t / 2;                                                              // the middle line with sharp corners
                 double web = 0.0417 * Cube(a) + b * Sq(a / 2 + r) + u * Sq(a / 2 + q1 * r) + q2 * r3;
                 if (shape == "Cold Formed Z")
                 {
                     var angle = S(row, "LipAngle").Length > 0 ? Num(row, "LipAngle") : 90;
                     if (angle is <= 0 or > 180) return null;
                     f["21"] = angle;
-                    double g = angle * Math.PI / 180, s = Math.Sin(g), o = angle == 90 ? 0 : Math.Cos(g), v = g * r, tan = angle == 90 ? 1 : Math.Tan(g / 2);
+                    double g = angle * Math.PI / 180, s = Math.Sin(g), o = angle == 90 ? 0 : Math.Cos(g), v = plain ? 0 : g * r, tan = plain ? 0 : angle == 90 ? 1 : Math.Tan(g / 2);
                     // A lip less than upright takes less of the flange and of itself at their corner.
-                    b = B - r - t / 2 - (r + t / 2) * tan; c = lip - (r + t / 2) * tan;
+                    if (!plain) { b = B - r - t / 2 - (r + t / 2) * tan; c = lip - (r + t / 2) * tan; }
                     if (b <= 0 || c < 0) return null;
                     web = 0.0417 * Cube(a) + b * Sq(a / 2 + r) + u * Sq(a / 2 + q1 * r) + q2 * r3;
                     area = t * (a + 2 * b + 2 * u + 2 * (c + v)); j = t * t * t / 3 * (area / t);
                     // The lip's corner and flat part exactly, from the point where the flange's flat part ends.
+                    // A flange without a lip has none of these.
+                    var corner = plain ? 0 : r;
                     double yArc = a / 2 + s / g * r, xArc = b + r + (1 - o) / g * r, yLip = a / 2 + r * o - c / 2 * s, xLip = b + r + r * s + c / 2 * o;
-                    double i33 = 2 * t * (web + ((g + s * o) / 2 - s * s / g) * r3 + v * yArc * yArc + Cube(c) * s * s / 12 + c * yLip * yLip);
-                    double i22 = 2 * t * (b * Sq(b / 2 + r) + Cube(b) / 12 + q4 * r3 + ((g - s * o) / 2 - Sq(1 - o) / g) * r3 + v * xArc * xArc + Cube(c) * o * o / 12 + c * xLip * xLip);
+                    double i33 = 2 * t * (web + ((g + s * o) / 2 - s * s / g) * Cube(corner) + v * yArc * yArc + Cube(c) * s * s / 12 + c * yLip * yLip);
+                    double i22 = 2 * t * (b * Sq(b / 2 + r) + Cube(b) / 12 + q4 * r3 + ((g - s * o) / 2 - Sq(1 - o) / g) * Cube(corner) + v * xArc * xArc + Cube(c) * o * o / 12 + c * xLip * xLip);
                     // SAP2000 has 0.28 for the web corner's a r2, 0.285 worked out (DA's eight Z sections).
                     double i23 = -2 * t * (b * (a / 2 + r) * (b / 2 + r) + 0.28 * a * r * r + 0.5 * r3
-                        + (b + r) * a / 2 * v + (b + r) * r * r * s + a / 2 * r * r * (1 - o) + r3 * s * s / 2 + c * xLip * yLip - Cube(c) * s * o / 12);
+                        + (b + r) * a / 2 * v + (b + r) * corner * corner * s + a / 2 * corner * corner * (1 - o) + Cube(corner) * s * s / 2 + c * xLip * yLip - Cube(c) * s * o / 12);
                     double edge = B - t / 2 + Math.Max(0, lip * o);
                     Set(area, j, i33, i22, a * t, 2 * b * t, A / 2, A / 2, edge, edge);
                     f["47"] = i23;
@@ -97,10 +102,10 @@ public static partial class SdbSave
                 }
                 {
                     var hat = shape == "Cold Formed Hat";
-                    double lipCorner = hat ? (2 - q1) * r : q1 * r, lipArm = hat ? (a + c + 4 * r) / 2 : (a - c) / 2;
-                    double i33 = 2 * t * (web + 0.0833 * Cube(c) + c * lipArm * lipArm + u * Sq(a / 2 + lipCorner) + q2 * r3);
-                    double x = 2 * t / area * (b * (b / 2 + r) + u * q3 * r + u * (b + q5 * r) + c * (b + 2 * r));
-                    double i22 = 2 * t * (b * Sq(b / 2 + r) + Cube(b) / 12 + q4 * r3 + c * Sq(b + 2 * r) + u * Sq(b + q5 * r) + q2 * r3) - area * x * x;
+                    double lipCorner = hat ? (2 - q1) * r : q1 * r, lipArm = hat ? (a + c + 4 * r) / 2 : (a - c) / 2, corner = plain ? 0 : r, bend = plain ? 0 : u;
+                    double i33 = 2 * t * (web + 0.0833 * Cube(c) + c * lipArm * lipArm + bend * Sq(a / 2 + lipCorner) + q2 * Cube(corner));
+                    double x = 2 * t / area * (b * (b / 2 + r) + u * q3 * r + bend * (b + q5 * r) + c * (b + 2 * r));
+                    double i22 = 2 * t * (b * Sq(b / 2 + r) + Cube(b) / 12 + q4 * r3 + c * Sq(b + 2 * r) + bend * Sq(b + q5 * r) + q2 * Cube(corner)) - area * x * x;
                     var far = hat ? A / 2 + lip - t : A / 2;
                     Set(area, j, i33, i22, (hat ? a + c : a) * t, 2 * b * t, far, far, x + t / 2, B - x - t / 2);
                     (double X, double Y)[] line = [(bm, am / 2 + (hat ? cm : -cm)), (bm, am / 2), (0, am / 2), (0, -am / 2), (bm, -am / 2), (bm, -am / 2 - (hat ? cm : -cm))];
