@@ -86,6 +86,23 @@ static class DiaphragmTableTests
             content = Cut();
             lines = DiaphragmTable.Make(link, content, results, Combos.Of([]));
             Check(lines.Count == 2 && lines.All(l => l.Contains("joint 99")) && content["manifest"]!["left_out_for_time"]!.AsArray().Count == 2 && content["tables"]!.AsObject().Count == 0, string.Join(" / ", lines));
+
+            // a floor that slopes: ETABS's rows are asked for outright, before any comparison (a ramp's foot was not its own, 2026-12-31)
+            var solved = SolvedResults.Of(results)!;
+            var m = (CsiProMax.ProgramFiles.SolvedMembers)typeof(SolvedResults).GetField("_m", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(solved)!;
+            Check(DiaphragmTable.Floors(new Given(plain, tables, []), Cut(), solved) is { Sloping: null } level && level.Joints.Count > 0, "a level floor and upright walls are no slope");
+            var corner = m.Shells.First(e => e.Joints.Length > 2 && e.Joints.All(j => Math.Abs(m.Xyz[3 * j + 2] - m.Xyz[3 * e.Joints[0] + 2]) < 1e-9)).Joints[0];
+            var z = m.Xyz[3 * corner + 2];
+            foreach (var up in new[] { 0.02, 1.0 }) // of the element's size, about: a slight slope and a steep one
+            {
+                m.Xyz[3 * corner + 2] = z + up * Math.Abs(z);
+                link = new Given(plain, tables, []);
+                content = Cut();
+                lines = DiaphragmTable.Make(link, content, results, Combos.Of([]));
+                Check(lines.Count == 1 && lines[0].Contains("is read from ETABS") && lines[0].Contains("slopes") && !link.Asked.Any(a => a.StartsWith(DiaphragmTable.Name))
+                    && content["manifest"]!["left_out_for_time"]!.AsArray().Count == 2 && content["tables"]!.AsObject().Count == 0, string.Join(" / ", lines) + " asked " + string.Join(" / ", link.Asked));
+            }
+            m.Xyz[3 * corner + 2] = z;
         }));
 
         yield return ("Diaphragm Forces: a value is written as ETABS writes it, in kN and in N", () =>
@@ -136,6 +153,7 @@ static class DiaphragmTableTests
                 var link = new Given(new MemoryEtabs(), tables, []);
                 var floors = DiaphragmTable.Floors(link, Cut(), s);
                 Console.WriteLine($"  {floors.Joints.Count} joints on floors, {floors.FrameNames.Count} columns and braces, {floors.WallNames.Count} wall elements");
+                Check(floors.Sloping == "RAMP", $"a run leaves this model's table to ETABS for its ramp, not for {floors.Sloping}");
                 var off = 0;
                 // The tie ETABS puts at the foot of an unmeshed ramp is 0.489 of the one on a wall, its head's is the wall's own; why is not known.
                 // A run finds such an element when it sets a load case against ETABS, and reads it from there.
