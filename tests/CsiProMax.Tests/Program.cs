@@ -688,8 +688,12 @@ Test("design: exported Excel and text table files fill what the program's tables
         Equal("spandrel", DesignResults.FamilyOf(text[0].Name)?.Key, "the text table's kind"); Equal("S1", text[0].Data.Rows[0][1], "the text table's rows");
         Check(DesignResults.ExportsBeside(Path.Combine(folder, "Tower.EDB")).Count() == 2, "both files beside the model, named after it, are found");
         Check(!DesignResults.ExportsBeside(Path.Combine(folder, "Other.EDB")).Any(), "files named after another model are not");
-        try { DesignResults.ReadExport(Path.Combine(folder, "Tower.mdb")); Check(false, "an Access file should be refused"); }
-        catch (InvalidDataException ex) { Check(ex.Message.Contains("Excel"), "an Access file says to use Excel"); }
+        var mdb = Path.Combine(folder, "Tower.mdb");
+        File.WriteAllBytes(mdb, CsiProMax.CsiTables.JetFile.Write([new("Shear Wall Pier Design Summary - ACI 318-19", [new("Pier", CsiProMax.CsiTables.JetType.Text), new("DCRatio", CsiProMax.CsiTables.JetType.Double)], [["P1", 0.912]])]));
+        var access = DesignResults.ReadExport(mdb);
+        Check(access.Count == 1 && DesignResults.FamilyOf(access[0].Name)?.Key == "pier" && string.Join(",", access[0].Data.Rows[0]) == "P1,0.912", "an Access file's table");
+        Check(DesignResults.ExportsBeside(Path.Combine(folder, "Tower.EDB")).Count() == 3, "the Access file beside the model is found");
+        File.Delete(mdb);
 
         // The pack takes the file's pier design, as the program's tables have none.
         var e = new MemoryEtabs();
@@ -1566,6 +1570,7 @@ foreach (var (name, body) in SdbKindCaptureTests.All()) Test(name, body);
 foreach (var (name, body) in SdbCurveTests.All()) Test(name, body);
 foreach (var (name, body) in SapFileExportTests.All()) Test(name, body);
 foreach (var (name, body) in SapFilesWindowsTests.All()) Test(name, body);
+foreach (var (name, body) in JetFileTests.All()) Test(name, body);
 
 var failed = 0;
 // ---- SAP2000 ----

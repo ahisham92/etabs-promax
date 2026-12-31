@@ -21,7 +21,7 @@ public static class FileImportTools
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("import_tables_file",
-            "Imports database tables from a file, as the program's File > Import > Database Tables in Excel (.xlsx), Text File (.txt, .$et) or XML File (.xml) does with its Import Tabular Database form. 'mode' new: a new model is made from the tables alone (the model open is replaced). Interactive Database editing uses 'mode' edit: each table in the file replaces the same table in the model, so rows left out are deleted; tables not in the file stay as they are. 'mode' add (Add to Existing Model): the file's rows are added to the model's by 'options', the Tabular Database Import Options form: same_in_table overwrite|ignore; objects_same_name and other_same_name replace|ignore|rename; joints_same_location and objects_same_location allow|replace|ignore|merge; rotation_z (deg), dx, dy, dz (the model's length unit); abort_warnings (0 never aborts). Text files carry no units: their values are in the model's units. Give 'path', or 'data' (the file as base64) with 'file_name'. Nothing changes if a table can't be read.",
+            "Imports database tables from a file, as the program's File > Import > Database Tables in Excel (.xlsx), Text File (.txt, .$et), XML File (.xml) or Access (.mdb, .accdb) does with its Import Tabular Database form. 'mode' new: a new model is made from the tables alone (the model open is replaced). Interactive Database editing uses 'mode' edit: each table in the file replaces the same table in the model, so rows left out are deleted; tables not in the file stay as they are. 'mode' add (Add to Existing Model): the file's rows are added to the model's by 'options', the Tabular Database Import Options form: same_in_table overwrite|ignore; objects_same_name and other_same_name replace|ignore|rename; joints_same_location and objects_same_location allow|replace|ignore|merge; rotation_z (deg), dx, dy, dz (the model's length unit); abort_warnings (0 never aborts). Text files carry no units: their values are in the model's units. Give 'path', or 'data' (the file as base64) with 'file_name'. Nothing changes if a table can't be read.",
             """{"type":"object","required":["mode"],"properties":{"path":{"type":"string"},"data":{"type":"string"},"file_name":{"type":"string"},"mode":{"type":"string","enum":["new","add","edit"]},"options":{"type":"object","properties":{"same_in_table":{"type":"string","enum":["overwrite","ignore"]},"objects_same_name":{"type":"string","enum":["replace","ignore","rename"]},"other_same_name":{"type":"string","enum":["replace","ignore","rename"]},"joints_same_location":{"type":"string","enum":["allow","replace","ignore","merge"]},"objects_same_location":{"type":"string","enum":["allow","replace","ignore","merge"]},"links_same_location":{"type":"string","enum":["allow","replace","ignore"]},"rotation_z":{"type":"number"},"dx":{"type":"number"},"dy":{"type":"number"},"dz":{"type":"number"},"abort_errors":{"type":"integer"},"abort_warnings":{"type":"integer"}}}}}""",
             Ask.Always, Import, a => a.Text("mode") == "new"
                 ? $"Make a new model from the tables in {Name(a)} (replaces the model open)"
@@ -54,19 +54,37 @@ public static class FileImportTools
         return o;
     }
 
-    /// <summary>The tables in a file, by its extension: an Excel workbook, XML, or CSI's table text.</summary>
+    /// <summary>The tables in a file, by its extension: an Excel workbook, an Access database, XML, or CSI's table text.</summary>
     public static List<ModelTable> Read(string path, string? name = null)
     {
         var ext = Path.GetExtension(name ?? path).ToLowerInvariant();
         try
         {
             if (ext is ".xlsx") return TableTools.Read(path);
+            if (ext is ".mdb" or ".accdb") 
+            {
+                try { return FileMenuTools.FromAccess(JetFile.Read(File.ReadAllBytes(path))); }
+                catch (InvalidDataException ex) { throw new ToolInputException($"{Path.GetFileName(name ?? path)}: {ex.Message}"); }
+            }
             var text = File.ReadAllText(path, Encoding.UTF8);
             return ext == ".xml" || text.TrimStart().StartsWith('<') ? TableImport.ReadXml(text) : TableImport.ReadText(text);
         }
         catch (System.Xml.XmlException ex) { throw new ToolInputException($"{Path.GetFileName(name ?? path)} is not XML the import reads: {ex.Message}"); }
         catch (InvalidDataException ex) { throw new ToolInputException(ex.Message); }
         catch (IOException ex) { throw new ToolInputException($"{Path.GetFileName(name ?? path)} could not be read: {ex.Message} If it is open in another program, save it there and try again."); }
+    }
+
+    /// <summary>Whether tables are a SAP2000 model by SAP2000's own names, not the Engine's.</summary>
+    private static bool SapOwn(List<ModelTable> tables) => tables.Any(t => t.Name.Equals("Joint Coordinates", StringComparison.OrdinalIgnoreCase) || t.Name.StartsWith("Connectivity - ", StringComparison.OrdinalIgnoreCase) || t.Name.StartsWith("Material Properties 0", StringComparison.OrdinalIgnoreCase) || t.Name.StartsWith("Frame Section Properties 0", StringComparison.OrdinalIgnoreCase))
+        && !tables.Any(t => t.Name is ModelTables.Points or ModelTables.Frames or ModelTables.Areas);
+
+    /// <summary>The tables as SAP2000's text file has them; without its Program Control they are in the units of the model open.</summary>
+    private static string SapText(List<ModelTable> tables, StructuralModel open)
+    {
+        var u = open.Units;
+        if (!tables.Any(t => t.Name.Equals("Program Control", StringComparison.OrdinalIgnoreCase)))
+            tables = [new ModelTable("Program Control", ["ProgramName", "CurrUnits"], ["", ""], [["SAP2000", $"{u.Force}, {u.Length}, {u.Temperature}"]]), .. tables];
+        return FileMenuTools.Text("tables", tables.Select(t => t with { Name = t.Name.ToUpperInvariant() }));
     }
 
     private static JsonNode Import(JsonElement a, ICsiLink e)
@@ -96,6 +114,34 @@ public static class FileImportTools
             var o = mode == "add" ? OptionsOf(a) : new TableImport.Options();
             var notes = new List<string>();
             StructuralModel copy;
+            // Tables of SAP2000's own names are read as its text file is, whole for a new model, or added to the one open.
+            StructuralModel? sap = null;
+            if (offline.Model.Target == "sap2000" && mode != "edit" && SapOwn(tables))
+            {
+                CsiProMax.S2k.S2kReader.Result read;
+                try { read = CsiProMax.S2k.S2kReader.Read(SapText(tables, offline.Model), Path.GetFileNameWithoutExtension(a.Text("file_name").Length > 0 ? a.Text("file_name") : path)); }
+                catch (Exception ex) when (ex is InvalidDataException or CsiProMax.E2k.E2kFormatException or ArgumentException) { throw new ToolInputException(ex.Message + " Nothing was changed."); }
+                sap = read.Model;
+                notes.AddRange(read.Notes);
+                if (!ModelUnits.Same(sap.Units, offline.Model.Units)) sap = ModelUnits.Convert(sap, offline.Model.Units);
+                var into = OptionsOf(a);
+                if (mode == "add")
+                {
+                    try { sap = SapTableMerge.Add(offline.Model, sap, into, notes); }
+                    catch (Exception ex) when (ex is InvalidDataException or CsiProMax.E2k.E2kFormatException or ArgumentException) { throw new ToolInputException(ex.Message + " Nothing was changed."); }
+                    if (into.AbortWarnings > 0 && notes.Distinct().Count() > into.AbortWarnings) throw new ToolInputException($"The import gave {notes.Distinct().Count()} warnings, more than the {into.AbortWarnings} the Import Options allow, so nothing was changed.");
+                }
+                {
+                    offline.Restore(sap, mode == "new" ? "" : offline.Path);
+                    return new JsonObject
+                    {
+                        ["mode"] = mode == "new" ? "New Model" : "Add to Existing Model",
+                        ["read"] = new JsonArray(tables.Select(x => (JsonNode)x.Name).ToArray()),
+                        ["notes"] = new JsonArray(notes.Distinct().Take(60).Select(x => (JsonNode)x).ToArray()),
+                        ["checks"] = new JsonArray(CsiProMax.Checks.ModelChecks.Run(sap).Take(20).Select(f => (JsonNode)$"{f.Severity}: {f.Message}").ToArray()),
+                    };
+                }
+            }
             if (mode == "new")
             {
                 // A new model in the units of the model open: a text file carries none, and its numbers are in those.
