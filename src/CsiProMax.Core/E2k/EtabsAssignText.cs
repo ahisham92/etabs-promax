@@ -12,21 +12,6 @@ namespace CsiProMax.E2k;
 /// </summary>
 public static class EtabsAssignText
 {
-    /// <summary>The words with those the .EDB has beside them that the Engine's model does not follow (StructuralModel.WordsForText):
-    /// for an exported .e2k only, so a save's comparison never sees them.</summary>
-    internal static List<List<string>> OfFile(StructuralModel m, string label, string story, List<List<string>> extra, List<string>? leftOut)
-    {
-        if (leftOut is null || m.WordsForText?.Where(w => w.Label == label && w.Story == story).ToList() is not { Count: > 0 } words) return extra;
-        extra = extra.Select(l => l.ToList()).ToList();
-        foreach (var (_, _, word, value) in words)
-        {
-            if (word == "RIGIDZONE" && extra.Exists(l => l.Contains("RIGIDZONE") || l.Contains("LENGTHOFFI"))) continue; // the Engine's own since
-            if (extra.Find(l => l.IndexOf(word) is >= 0 and var at && at + 1 < l.Count) is { } has) has[has.IndexOf(word) + 1] = value;
-            else extra.Add([word, value]);
-        }
-        return extra;
-    }
-
     static readonly string[] Ends = ["PI", "PJ", "V2I", "V2J", "V3I", "V3J", "TI", "TJ", "M2I", "M2J", "M3I", "M3J"];
     static readonly string[] Offsets = ["XI", "YI", "ZI", "XJ", "YJ", "ZJ"];
     static readonly (string Release, string Spring, string Word)[] Edges =

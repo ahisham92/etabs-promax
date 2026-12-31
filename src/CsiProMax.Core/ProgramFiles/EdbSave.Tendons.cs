@@ -85,7 +85,8 @@ public static partial class EdbSave
                 if (transfer is not null && final is not null) tendon = t with { Jack = new SlabDefs.TendonJack(transfer, final, 0, "J") };
                 else unlikeW07 = " (loads nothing until the model has a transfer and a final prestress pattern and the tendon is given its jacking)";
                 if (stressUnit != 1) unlikeW07 += $" (the program's own jacking and losses, turned into {now.Units.Force}, {now.Units.Length})";
-                if (unlikeW07.Length > 0) unlikeW07 += NotProvenMark;
+                // The stresses in N and mm are ETABS's own (V2, 2026-12-31). ETABS made the two patterns and their cases itself there: the Engine leaves that to the engineer.
+                if (transfer is null || final is null) unlikeW07 += NotProvenMark;
             }
             Do($"{label}: {t.Section} x {t.Strands}{unlikeW07}", e => e.SetTendon(tendon.Name, tendon.Story, TendonJoints(e), tendon.Datum, tendon.Spans, tendon.Section, tendon.Strands, tendon.Bonded, noJack ? null : tendon.Jack, tendon.Loss, tendon.Jack, stressUnit));
 

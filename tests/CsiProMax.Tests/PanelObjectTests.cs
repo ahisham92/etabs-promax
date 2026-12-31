@@ -515,7 +515,7 @@ static class PanelObjectTests
                 finally { File.Delete(output); }
             });
         if (Environment.GetEnvironmentVariable("CPM_EDB_PERF") is not { Length: > 0 } folder || !File.Exists(Path.Combine(folder, "E6.EDB"))) yield break;
-        yield return ("panel objects: slab rebar drawn on ETABS's own E6.EDB is saved, said as not proven, and reads back", () =>
+        yield return ("panel objects: slab rebar drawn on ETABS's own E6.EDB is saved and reads back", () =>
         {
             var source = Path.Combine(folder, "E6.EDB");
             var model = EdbSave.Open(source);
@@ -527,7 +527,7 @@ static class PanelObjectTests
             {
                 var r = EdbSave.Save(source, model, output);
                 Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join("; ", r.Refused));
-                Check(r.Edits.Any(e => e.Contains("slab rebar SR1") && e.EndsWith(EdbSave.NotProvenMark, StringComparison.Ordinal)), "not said as not proven: " + string.Join("; ", r.Edits));
+                Check(r.Edits.Any(e => e.Contains("slab rebar SR1") && !e.EndsWith(EdbSave.NotProvenMark, StringComparison.Ordinal)), "said as not proven: " + string.Join("; ", r.Edits));
                 var back = EdbSave.Open(output);
                 Check(SlabDefs.SlabRebars(back) is [{ Name: "SR1", Layer: "B", WidthLeft: 0.5, WidthRight: 0.6, VerticalOffset: 0.05, MaxSpacing: 0.3 }], "reads back " + string.Join("; ", SlabDefs.SlabRebars(back)));
                 SlabDefs.DeleteSlabRebar(back, "SR1");

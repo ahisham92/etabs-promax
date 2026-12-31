@@ -33,9 +33,9 @@ public static partial class EdbModel
         writer.PutDisplayColours(model);
         writer.PutSafeShapes(model);
         writer.PutRigidZones(model);
-        model.HingesNotRead = writer.HingeNames();
-        model.JointsNotRead = writer.JointsNotRead.Count > 0 ? writer.JointsNotRead : null;
-        model.WordsForText = writer.TextOnly.Count > 0 ? writer.TextOnly : null;
+        model.HingesOfFile = writer.HingesOfFile(model.Units);
+        model.LoneJointsForText = writer.LoneJoints.Count > 0 ? writer.LoneJoints : null;
+        writer.PutDefinitionWords(model);
         if (loneJoints) writer.PutLoneJoints(model);
         return model;
     }
@@ -644,19 +644,25 @@ public static partial class EdbModel
             {
                 var c = f.Field("Concrete");
                 if (c?.Items is null || f.Field("Shape")!.Number is not (8 or 9) && !SafeTee(f) && !SafeEll(f)) continue;
-                var name = Q(f.Field("Name")!.Text);
-                var words = new List<string> { "CONCRETESECTION", name, "LONGBARMATERIAL", Q(Material(I(c, 1))), "CONFINEBARMATERIAL", Q(Material(I(c, 2))) };
-                if (I(c, 3) == 1)
-                {
-                    var circle = f.Field("Shape")!.Number == 9;
-                    words.AddRange(["TYPE", Q("Column"), "PATTERN", Q(circle || I(c, 10) == 2 && f.Field("Shape")!.Number == 8 ? $"C-{I(c, 13)}" : $"R-{I(c, 15)}-{I(c, 14)}"), "TRANSREINF", Q(I(c, 11) == 2 ? "SPIRAL" : "TIES"),
-                        "DESIGNCHECK", Q(I(c, 16) == 1 ? "DESIGN" : "CHECK"), "COVER", N(D(c, 12)), "LONGBARAREA", N(D(c, 20)), "CONFINEBARAREA", N(D(c, 22)), "CONFINEBARSPACING", N(D(c, 23))]);
-                    if (!circle) words.AddRange(["NUMCONFINEBARS3", I(c, 24).ToString(CultureInfo.InvariantCulture), "NUMCONFINEBARS2", I(c, 25).ToString(CultureInfo.InvariantCulture)]);
-                }
-                else
-                    words.AddRange(["TYPE", Q("Beam"), "COVERTOP", N(D(c, 4)), "COVERBOTTOM", N(D(c, 5)), "ATI", N(D(c, 6)), "ABI", N(D(c, 7)), "ATJ", N(D(c, 8)), "ABJ", N(D(c, 9))]);
-                Line([.. words]);
+                Line([.. BarWords(f, c)]);
             }
+        }
+
+        /// <summary>A concrete section's CONCRETESECTION words.</summary>
+        List<string> BarWords(Value f, Value c)
+        {
+            var name = Q(f.Field("Name")!.Text);
+            var words = new List<string> { "CONCRETESECTION", name, "LONGBARMATERIAL", Q(Material(I(c, 1))), "CONFINEBARMATERIAL", Q(Material(I(c, 2))) };
+            if (I(c, 3) == 1)
+            {
+                var circle = f.Field("Shape")!.Number == 9;
+                words.AddRange(["TYPE", Q("Column"), "PATTERN", Q(circle || I(c, 10) == 2 && f.Field("Shape")!.Number == 8 ? $"C-{I(c, 13)}" : $"R-{I(c, 15)}-{I(c, 14)}"), "TRANSREINF", Q(I(c, 11) == 2 ? "SPIRAL" : "TIES"),
+                    "DESIGNCHECK", Q(I(c, 16) == 1 ? "DESIGN" : "CHECK"), "COVER", N(D(c, 12)), "LONGBARAREA", N(D(c, 20)), "CONFINEBARAREA", N(D(c, 22)), "CONFINEBARSPACING", N(D(c, 23))]);
+                if (!circle) words.AddRange(["NUMCONFINEBARS3", I(c, 24).ToString(CultureInfo.InvariantCulture), "NUMCONFINEBARS2", I(c, 25).ToString(CultureInfo.InvariantCulture)]);
+            }
+            else
+                words.AddRange(["TYPE", Q("Beam"), "COVERTOP", N(D(c, 4)), "COVERBOTTOM", N(D(c, 5)), "ATI", N(D(c, 6)), "ABI", N(D(c, 7)), "ATJ", N(D(c, 8)), "ABJ", N(D(c, 9))]);
+            return words;
         }
 
         /// <summary>Define General Pier Sections: each one's name and base material (Model-A's CORE1 and OW03's PSEC1, whose .e2k ETABS wrote beside it).

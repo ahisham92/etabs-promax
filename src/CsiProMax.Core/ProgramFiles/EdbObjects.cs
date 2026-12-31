@@ -308,19 +308,24 @@ public static partial class EdbModel
                 // (edits3 140: joint 1 at Story2 to D2, which ETABS 23.2 exports as POINTASSIGN "1" "Story2" DIAPH "D2";
                 // 0.4.113 run bug 16, Ehab 2026-12-07).
                 var jointDiaphragm = j.Items[28].Kind == Kind.Double ? BitConverter.ToInt32(j.Items[28].Bytes, 0) : 0;
+                // A joint of the user's that stands on its own is on such a point too, and is in ETABS's text all the same (AS1a's 69, 151 to 219: no
+                // object on them and no diaphragm's own): an exported .e2k has it, the Engine's model does not (2026-12-31).
+                if (!SafeFile && OwnPoint(j.Field("Number")!.Number) && I(j, 15) != 0 && jointDiaphragm <= 0 && j.Field("NumConnected")!.Number == 0)
+                {
+                    var (own, level) = Where(j);
+                    var at = pointNames[(int)j.Field("Number")!.Number - 1];
+                    var dz = at.Field("DZ")!.Double;
+                    LoneJoints.Add((own, $"  POINT  {Q(own)}  {N(at.Field("X")!.Double)}  {N(at.Field("Y")!.Double)}{(dz != 0 ? "  " + N(dz) : "")}",
+                        $"  POINTASSIGN  {Q(own)}  {Q(level)}{(fixedDofs.Count > 0 ? $"  RESTRAINT  {Q(string.Join(" ", fixedDofs))}" : "")}{(spring > 0 ? $"  SPRINGPROP  {Q(Name(SpringNames("PointSprings"), spring))}" : "")}{(inMesh ? "  INCLUDEINANALYSISMESH  \"Yes\"" : "")}  USERJOINT  \"Yes\""));
+                    continue;
+                }
                 if (!inMesh && fixedDofs.Count == 0 && spring <= 0 && jointDiaphragm <= 0 && !(I(j, 15) != 0 && OnTendon(j))) continue;
                 // A joint on one of the program's own points (byte 11, which POINT COORDINATES leaves out) has no line either:
                 // the run copy's diaphragm joints 41, 396, 399... (DIAPH "D-RF-01" USERJOINT) are not in ETABS 23.2's own
                 // text of the same file (R00-resave-unchanged: 4501 POINTASSIGN lines, the Engine had 16 more). Read in,
                 // they named points the model has not got, and every save after a step that touched them was refused
                 // (0.4.115 every-command test: set_lateral_load, check_model, save_model_as, import_tables_excel).
-                if (OwnPoint(j.Field("Number")!.Number))
-                {
-                    // A user's joint with a support, a spring or a place in the mesh is in ETABS's text all the same (AS1a's 69 joints, 151 to 219): what sets
-                    // the two apart in the file is not known, so an exported .e2k names it (2026-12-31).
-                    if (!SafeFile && I(j, 15) != 0 && (inMesh || fixedDofs.Count > 0 || spring > 0)) { var (own, level) = Where(j); JointsNotRead.Add($"{own} at {level}"); }
-                    continue;
-                }
+                if (OwnPoint(j.Field("Number")!.Number)) continue;
                 var (p, s) = Where(j);
                 var words = new List<string> { "POINTASSIGN", Q(p), Q(s) };
                 if (fixedDofs.Count > 0) words.AddRange(["RESTRAINT", Q(string.Join(" ", fixedDofs))]);
@@ -425,11 +430,7 @@ public static partial class EdbModel
             }
         }
 
-        internal readonly List<string> JointsNotRead = [];
-
-        /// <summary>Words ETABS's text has of an object that the Engine's model does not follow, as a save does not write a change of them: a wall
-        /// that adds no restraints (field 51) and a rigid zone factor beside automatic end lengths. For an exported .e2k only (2026-12-31).</summary>
-        internal readonly List<(string Label, string Story, string Word, string Value)> TextOnly = [];
+        internal readonly List<(string Point, string Place, string Assign)> LoneJoints = [];
 
         void LineAssigns()
         {
@@ -479,7 +480,7 @@ public static partial class EdbModel
                         if (Ratio(2) != 0) words.AddRange(["RIGIDZONE", N(Ratio(2))]);
                     }
                     else if (!SafeFile && f.Format >= 17 && BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 17, 8)])) is var zone && zone is > 0 and <= 1)
-                        TextOnly.Add((LineName(f), Story(f.Field("Story")!.Number), "RIGIDZONE", N(zone))); // automatic lengths with a factor (AS1c's B29: RIGIDZONE 0.6 alone)
+                        words.AddRange(["RIGIDZONE", N(zone)]); // automatic lengths with a factor (AS1c's B29: RIGIDZONE 0.6 alone)
                     // The labels list of six eight-byte slots (field 64): the releases in the first three (EdbEdits.SetFrameReleases;
                     // P, V2, V3 and T were left out until 2026-12-23), the pier and spandrel labels in the sixth.
                     // Frame@14 to 16 keep the six slots eight places earlier, at 56 (safe20-edits4/07; ETABS 20.2's own Default file, whose
@@ -632,8 +633,7 @@ public static partial class EdbModel
                         if (I(s, 44) != 0) words.AddRange(["MAXMESHSIZE", N(D(s, 45))]);
                         break;
                 }
-                if (!none) words.AddRange(["ADDRESTRAINT", Q(wall || s.Format < 28 || I(s, 52) != 0 ? "Yes" : "No")]);
-                if (!none && wall && !SafeFile && s.Format >= 28 && I(s, 51) == 0) TextOnly.Add((AreaName(s), Story(s.Field("Story")!.Number), "ADDRESTRAINT", Q("No")));
+                if (!none) words.AddRange(["ADDRESTRAINT", Q(s.Format < 28 || I(s, wall && !SafeFile ? 51 : 52) != 0 || wall && SafeFile ? "Yes" : "No")]);
                 // A wall's user rebar ratio for creep: ShellRebarRatio field 6 is 1, the ratio the first of field 31
                 // (REBARRATIOUSER 0.004 after ADDRESTRAINT in ETABS 23.2's .e2k, wall 240 of the big test, 2026-12-05).
                 if (s.Field("RebarRatio") is { Class: "ShellRebarRatio" } wallRatio && I(wallRatio, 6) == 1 && List(wallRatio, 31) is { Count: > 0 } wr)

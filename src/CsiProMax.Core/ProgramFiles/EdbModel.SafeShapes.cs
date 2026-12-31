@@ -40,9 +40,39 @@ public static partial class EdbModel
         }
 
         /// <summary>What the text of these sections has no words for, in the rows the Engine's forms keep it in: a General section's values, a tee's web at its tip and Ignore Flange.</summary>
-        /// <summary>The names of the file's hinge properties, null with none.</summary>
-        internal List<string>? HingeNames() =>
-            (SafeFile ? [] : s6.Items?.ElementAtOrDefault(11)?.Items ?? []).Where(h => h.Class == "HingeProperty").Select(h => h.Field("Name")?.Text ?? "").Where(n => n.Length > 0).ToList() is { Count: > 0 } names ? names : null;
+        /// <summary>The file's user hinge properties as ETABS's text has them, and the frames with hinges the text leaves out; null with neither.</summary>
+        internal FileHinges? HingesOfFile(Units units)
+        {
+            if (SafeFile) return null;
+            var properties = (s6.Items?.ElementAtOrDefault(11)?.Items ?? []).Where(h => h.Class == "HingeProperty" && h.Field("Name")?.Text is { Length: > 0 })
+                .Select(h => (h.Field("Name")!.Text!, h.Format == 3 ? EdbHingeText.Lines(n => Material(n) is { Length: > 0 } m ? m : null, h) : null)).ToList();
+            var left = frames.Where(f => f.Items is { Count: > EdbEdits.FHinge } i && i[EdbEdits.FHinge].Field("Hinges")?.Items is { Count: > 0 } && EdbEdits.AutoHinges(i[EdbEdits.FHinge]) is null)
+                .Select(f => $"{LineName(f)} at {Story(f.Field("Story")!.Number)}").ToList();
+            return properties.Count + left.Count == 0 ? null : new(properties, left, units.Force, units.Length);
+        }
+
+        /// <summary>What ETABS's text says of the file's definitions and the Engine's model does not: for an exported .e2k only (FileWordsText, 2026-12-31).</summary>
+        internal void PutDefinitionWords(StructuralModel m)
+        {
+            if (SafeFile) return;
+            var words = new List<(string Kind, string Name, string Word, string Value)>();
+            void Notes(string kind, Value v, Value? notes) { if (Text(notes) is { Length: > 0 } n) words.Add((kind, v.Field("Name")!.Text!, "NOTES", Q(n))); }
+            foreach (var v in Records(s2, 0)) Notes("MATERIAL", v, v.Field("Notes"));
+            foreach (var v in Records(s2, 8)) Notes("SHELLPROP", v, v.Field("Notes"));
+            // A linear direct integration history names a modal case in ETABS's text (E-LDH of AS1a and GP9a, 2026-12-31).
+            foreach (var c in Records(s6, 3).Where(c => c.Field("Type")!.Number == 11 && I(c, 9) > 0)) words.Add(("LOADCASE", c.Field("Name")!.Text!, "MODALCASE", Q(Name(cases, I(c, 9)))));
+            var bars = new List<(string Name, string Line)>();
+            foreach (var f in Records(s2, 2))
+            {
+                // Field 4 is the notes and field 20 the fillet in ETABS 23.2's own save (CPM-W of D0396-s), which this format is.
+                if (f.Format < 18) continue;
+                Notes("FRAMESECTION", f, f.Items![4]);
+                if (f.Field("Shape")!.Number == 1 && Text(f.Field("FileSection")) is null && D(f, 20) > 0) words.Add(("FRAMESECTION", f.Field("Name")!.Text!, "R", N(D(f, 20))));
+                if (f.Field("Shape")!.Number == 62 && f.Field("Concrete") is { Items: not null } c) bars.Add((f.Field("Name")!.Text!, "  " + string.Join("  ", BarWords(f, c))));
+            }
+            m.WordsOfDefinitions = words.Count > 0 ? words : null;
+            m.BarsForText = bars.Count > 0 ? bars : null;
+        }
 
         internal void PutSafeShapes(StructuralModel m)
         {
