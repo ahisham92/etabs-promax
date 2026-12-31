@@ -17,7 +17,7 @@ public sealed partial class EdbEdits
         // Format 8 keeps the design kinds from the second number on, one place before (EdbModel.Combinations).
         f[(combo.Format == 8 ? 15 : 16) + kind.Place].Number = number;
         // The mark beside it: ETABS takes a combination with a number and no mark as not picked (TW1, 2026-12-31).
-        f[(combo.Format == 8 ? 6 : 7) + kind.Place].Number = number > 0 ? 1 : 0;
+        if (combo.Format != 8 || kind.Place < 8) f[7 + kind.Place].Number = number > 0 ? 1 : 0;
         Changed();
     }
 

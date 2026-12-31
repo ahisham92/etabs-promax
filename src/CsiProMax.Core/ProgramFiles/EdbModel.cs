@@ -1988,8 +1988,9 @@ public static partial class EdbModel
                 for (var k = c.Format == 8 ? 1 : 0; k < 9; k++)
                 {
                     var kind = I(c, first + k);
-                    // The mark nine places before says it is picked: with a number and no mark ETABS shows no design use (TW1, 2026-12-31).
-                    if (kind == 0 || I(c, first + k - 9) == 0) continue;
+                    // The mark at its place among the bytes before says it is picked: with a number and no mark ETABS shows no design use
+                    // (TW1, 2026-12-31). ETABS 20.1's record has eight, none for the slab's.
+                    if (kind == 0 || 7 + k < first && I(c, 7 + k) == 0) continue;
                     // One line with every use, as ETABS's own .e2k has them.
                     var uses = DesignChoices.Uses.Where(u => (kind & u.Number) != 0).Select(u => u.Use).ToList();
                     Line(["COMBO", name, "DESIGN", Q(designs[k].Length > 0 ? designs[k] : "Design" + k), .. (uses.Count > 0 ? uses : ["Type" + kind]).SelectMany(u => new[] { "COMBOTYPE", Q(u) })]);
