@@ -2014,6 +2014,12 @@ public sealed partial class SdbEdits
         // their own lists here, so an area's section place is never taken for a frame section's.
         var others = root.Items!.Where(v => v.Name is not ("Frames" or "Areas")).ToList();
         if (others.Any(v => References(v, place, "Section", "AutoSection", "AnalSect", "DesignSect"))) throw Refused($"deleting section {name}, which something refers to");
+        // A nonprismatic section's parts go with it, and one another section's part starts or ends with stays.
+        if (root.Field("NonprismaticSegments") is { Items: { Count: > 0 } parts } held)
+        {
+            if (parts.Exists(p => p.Field("Section")!.Number != place && (p.Field("StartSect")!.Number == place || p.Field("EndSect")!.Number == place))) throw Refused($"deleting section {name}, which a nonprismatic section uses");
+            Fill(held, parts.FindAll(p => p.Field("Section")!.Number != place));
+        }
         // An auto select list keeps the section it starts from in the last half of its field 56, and a frame its list in the first of
         // its field 9 (Z6a, Z6b): places too, in fields read as numbers.
         static int Half(Value v, int at) => v.Bytes.Length == 8 ? BinaryPrimitives.ReadInt32LittleEndian(v.Bytes.AsSpan(at)) : 0;
@@ -2034,7 +2040,7 @@ public sealed partial class SdbEdits
         foreach (var f in frames) if (f.Items?[FSection] is { } at && at.Number > place) at.Number--;
         foreach (var (v, at) in halves)
             if (Half(v, at) is var of && of > place) { v.Bytes = (byte[])v.Bytes.Clone(); BinaryPrimitives.WriteInt32LittleEndian(v.Bytes.AsSpan(at), of - 1); }
-        foreach (var v in others) Lower(v, place, "Section", "AutoSection", "AnalSect", "DesignSect");
+        foreach (var v in others) Lower(v, place, "Section", "AutoSection", "AnalSect", "DesignSect", "StartSect", "EndSect");
     }
 
     /// <summary>Deletes an area section no area uses, as PropArea.Delete does (sap-cmd3 E02 pile and E04 Model-B, Ahmed
@@ -2656,6 +2662,60 @@ public sealed partial class SdbEdits
 
     /// <summary>The words of the automatic combinations' designs, by their number from 1.</summary>
     internal static readonly string[] DesignWords = ["Steel", "Concrete", "Aluminum", "Cold Formed"];
+
+    /// <summary>Whether SAP2000 makes a design's combinations itself (the tick of Select Design Combos), in a file that has no such options for the design yet.</summary>
+    public void SetAutomaticCombinations(string design, bool on)
+    {
+        Unlocked();
+        var number = Array.FindIndex(DesignWords, w => w.Equals(design, StringComparison.OrdinalIgnoreCase)) + 1;
+        DesignOptions(number);
+        root.Field("ComboOptions")!.Items!.First(o => o.Items![0].Number == number).Items![1].Number = on ? 1 : 0;
+    }
+
+    /// <summary>
+    /// Analyze > Set Analysis Options, Design and Response Recovery Options and Analysis Model for Nonlinear Hinges: the run record, by byte.
+    /// A field no save of SAP2000's shows changed alone (sap-vars v001 to v013) is named not proven: the parallel cores, the process of its
+    /// own, no memory-mapped files, initial stiffness or mixed hinge damping. Their places and numbers are those of the same record in
+    /// ETABS's file, whose other fields stand in the same order (2026-12-31). // ETABS itself
+    /// </summary>
+    public void SetAnalysisOptions(IReadOnlyDictionary<string, string> to)
+    {
+        Unlocked();
+        var run = root.Field("RunOptions");
+        if (run is not { Format: 7, Items.Count: > 8 } || run.Items[8] is not { Kind: Kind.Raw, Bytes.Length: 63 } raw) throw NoTemplate("the analysis options' record");
+        var b = (byte[])raw.Bytes.Clone();
+        void Int(int at, int v) => BitConverter.GetBytes(v).CopyTo(b, at);
+        foreach (var (key, value) in to)
+        {
+            int Choice(params (string Word, int Number)[] list) => list.FirstOrDefault(c => c.Word.Equals(value, StringComparison.OrdinalIgnoreCase)) is { Word: not null } c ? c.Number
+                : throw Refused($"the analysis option {key} {value}; it is one of {string.Join(", ", list.Select(c => c.Word))}");
+            int Whole(int most) => E2k.E2kText.TryNumber(value, out var v) && v == Math.Floor(v) && v >= 0 && v <= most ? (int)v : throw Refused($"the analysis option {key} {value}");
+            var free = value.Trim().Length == 0;
+            switch (key)
+            {
+                case "Solver": b[3] = (byte)(free ? 1 : Choice(("Standard", 0), ("Advanced", 1), ("Multithreaded", 2))); break;
+                case "SolverProc": b[17] = (byte)(free ? 0 : Choice(("Auto", 0), ("GUI Process", 1), ("Separate Process", 2))); break;
+                case "NumParallel": Int(21, free ? 1 : Whole(256)); break;
+                case "HingeOpt": b[25] = (byte)(free ? 0 : Choice(("In Elements", 0), ("As Links", 1))); break;
+                case "HingeLnkOpt": Int(26, free ? 2 : Choice(("Initial Stiffness", 1), ("Tangent Stiffness", 2), ("Mixed", 3))); break;
+                case "LinkF0": BitConverter.GetBytes(free ? 0 : E2k.E2kText.TryNumber(value, out var f) && f is >= 0 and <= 1 ? f : throw Refused($"the analysis option {key} {value}")).CopyTo(b, 30); break;
+                case "NumAThreads": Int(38, free ? 0 : Whole(256)); break;
+                case "MaxFileSize": Int(42, free ? 0 : Whole(int.MaxValue)); break;
+                case "NumDThreads": Int(46, free ? 0 : Whole(256)); break;
+                case "NumRThreads": Int(50, free ? 0 : Whole(256)); break;
+                case "UseMMFiles": Int(54, free ? 0 : Choice(("Program Determined", 0), ("Yes", 1), ("No", -1))); break;
+                case "AllowDiff": b[58] = (byte)(free ? 0 : Choice(("No", 0), ("Yes", 1))); break;
+                case "StiffCase":
+                    var place = free || value.Equals("None", StringComparison.OrdinalIgnoreCase) ? 0 : List("LoadCases").FindIndex(c => c.Field("Name")?.Text == value) + 1;
+                    if (place == 0 && !free && !value.Equals("None", StringComparison.OrdinalIgnoreCase)) throw Refused($"the stiffness case {value}, which is not a load case of the model");
+                    run.Items[2].Number = run.Items[2].Number & 0xFFFF | (long)place << 16; // sap-vars v006
+                    break;
+                default: throw Refused($"the analysis option {key} {value}");
+            }
+            if (key is "NumParallel" or "LinkF0" || key == "SolverProc" && b[17] == 2 || key == "UseMMFiles" && b[54] == 255 || key == "HingeLnkOpt" && b[26] != 2) NotProven($"analysis option {key} {value}");
+        }
+        raw.Bytes = b;
+    }
 
     /// <summary>A design's automatic combination options, made when the file has none for it.</summary>
     void DesignOptions(int design)
@@ -4681,6 +4741,62 @@ public sealed partial class SdbEdits
         }
         lists.Rows = lists.Items.Count;
         Recount("AutoSelectLists");
+    }
+
+    /// <summary>A part of a nonprismatic section: the sections at its two ends, its length type (1 Variable, 2 Absolute), its length and how EI33 and EI22 vary (1 Linear, 2 Parabolic, 3 Cubic).</summary>
+    public sealed record NonprismaticPart(string Start, string End, long LengthType, double Length, long EI33, long EI22);
+
+    /// <summary>Adds a nonprismatic section, or gives an existing one other parts, as SAP2000 26.3 saved NPA in B-sets-5 (PropFrame.SetNonPrismatic, 2026-12-31): a frame section of shape 14 with no
+    /// material and SAP2000's usual 0.5 by 0.3 m rectangle in its sizes, and one record a part.</summary>
+    public void SetNonprismatic(string name, IReadOnlyList<NonprismaticPart> parts, long? color = null, string notes = "")
+    {
+        Unlocked();
+        var sections = List("FrameSections");
+        var held = root.Field("NonprismaticSegments") ?? throw NoTemplate("a nonprismatic section's parts");
+        int At(string n) => sections.FindIndex(s => s.Field("Name")?.Text == n) is >= 0 and var k ? k : throw new InvalidDataException($"The model has no frame section {n}.");
+        foreach (var n in parts.SelectMany(p => new[] { p.Start, p.End }))
+            if (sections[At(n)].Field("Shape")!.Number is 12 or SdbModel.NonprismaticShape) throw Refused($"nonprismatic section {name} holding {n}, an auto select list or a nonprismatic section");
+        if (parts.Any(p => p.LengthType != 1)) NotProven($"the absolute length of nonprismatic section {name}");
+        if (parts.Any(p => p.EI33 != 1 || p.EI22 != 1)) NotProven($"the parabolic or cubic variation of nonprismatic section {name}");
+        var at = sections.FindIndex(s => s.Field("Name")?.Text == name);
+        if (at >= 0 && sections[at].Field("Shape")!.Number != SdbModel.NonprismaticShape) throw Refused($"frame section {name} turned into a nonprismatic section");
+        if (at < 0)
+        {
+            var section = Clone(sections.Find(s => Is(s, "SECTIONARRAY", 7) && s.Field("Shape")!.Number == 8) ?? throw NoTemplate("a rectangular section to start a nonprismatic one from"));
+            var i = section.Items!;
+            // SAP2000's rectangle, in the model's own unit of length.
+            var m = TwoFeet / 0.6096;
+            foreach (var (field, power, value) in new[] { ("T3", 1, 0.5), ("T2", 1, 0.3), ("Area", 2, 0.15), ("J", 4, 0.0028173708), ("I33", 4, 0.003125), ("I22", 4, 0.001125), ("As2", 2, 0.125), ("As3", 2, 0.125), ("Z33", 3, 0.01875), ("Z22", 3, 0.01125),
+                ("R33", 1, 0.14433756729740643), ("R22", 1, 0.086602540378443865), ("S33Top", 3, 0.0125), ("S33Bot", 3, 0.0125), ("S22Left", 3, 0.0075), ("S22Right", 3, 0.0075) }) SetDouble(section.Field(field)!, value * Math.Pow(m, power));
+            foreach (var field in new[] { "Notes", "LibraryFile", "FileSection" }) SetText(section.Field(field)!, "");
+            SetText(section.Field("Name")!, name);
+            SetText(i[1], "");
+            section.Field("Material")!.Number = 0;
+            section.Field("Shape")!.Number = SdbModel.NonprismaticShape;
+            if (section.Field("Concrete") is { } c && i.IndexOf(c) is var ci) i[ci] = new Value { Kind = c.Kind, Name = c.Name };
+            if (section.Field("Bridge")?.Field("HasParts") is { } has) has.Number = 0;
+            if (section.Field("TimeDependent")?.Items is { Count: > 1 } td && td[1].Kind == Kind.Double) SetDouble(td[1], 0.25);
+            foreach (var k in new[] { 77, 78, 79 }) if (i.Count > k && i[k].Items is null && i[k].Kind is Kind.Byte or Kind.Int32) i[k].Number = 0;
+            foreach (var x in section.Field("Modifiers")?.Items ?? []) if (x.Kind == Kind.Double) SetDouble(x, 1);
+            section.Field("Color")!.Number = color ?? 16711935;
+            at = sections.Count;
+            sections.Add(section);
+            Recount("FrameSections");
+        }
+        SetText(sections[at].Field("Notes")!, notes);
+        if (color is { } own) sections[at].Field("Color")!.Number = own;
+        var list = (held.Items ?? []).FindAll(p => p.Field("Section")!.Number != at + 1);
+        foreach (var p in parts)
+        {
+            var v = Blank("VSARRAY", 1);
+            v.Field("Section")!.Number = at + 1;
+            v.Field("StartSect")!.Number = At(p.Start) + 1;
+            v.Field("EndSect")!.Number = At(p.End) + 1;
+            SetDouble(v.Field("Length")!, p.Length);
+            (v.Field("LengthType")!.Number, v.Field("EI33")!.Number, v.Field("EI22")!.Number) = (p.LengthType, p.EI33, p.EI22);
+            list.Add(v);
+        }
+        Fill(held, list);
     }
 
     /// <summary>Deletes a frame as SAP2000 did in the series (frame 43): the frame, its hinge assignment, and its place in

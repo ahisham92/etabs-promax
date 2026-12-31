@@ -477,12 +477,21 @@ public static partial class SdbSave
         var refused = new List<string>();
         var edits = new List<string>();
         RodSizes(now);
+        // SAP2000's file has the preferences of the one code each design uses. Those set for a code the engineer then changed again stopped the save (2026-12-31).
+        var inUse = SapKept.CodesOf(now).ToDictionary(c => c.Kind, c => SapDesign.TableCode(c.Kind, c.Code), StringComparer.OrdinalIgnoreCase);
+        foreach (var t in now.Keys.Where(t => t.StartsWith("PREFERENCES - ", StringComparison.OrdinalIgnoreCase) && !was.ContainsKey(t)).ToList())
+            if (SapDesign.Of(t) is var (kind, code) && inUse.TryGetValue(kind, out var used) && !used.Equals(code, StringComparison.OrdinalIgnoreCase))
+            {
+                now.Remove(t);
+                edits.Add($"the {kind.ToLowerInvariant()} design preferences typed for {code} are left out: the model's code is {used}, and the file has that one's only");
+            }
         // A joint given in a system of its own keeps it (C2b); the plan works on its place in GLOBAL.
         static Dictionary<string, Dictionary<string, string>> Joints(Dictionary<string, List<Dictionary<string, string>>> t) => (t.GetValueOrDefault("JOINT COORDINATES") ?? []).GroupBy(r => S(r, "Joint")).ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
         var filed = Joints(was);
         static string InOwn(Dictionary<string, string> r) => $"{S(r, "CoordSys")}|{S(r, "CoordType")}|{S(r, "XorR")}|{S(r, "Y")}|{S(r, "T")}|{S(r, "Z")}";
         var ownSystems = Joints(now).Where(kv => !S2k.SapJointSystem.IsGlobal(kv.Value) && !(filed.TryGetValue(kv.Key, out var o) && InOwn(o) == InOwn(kv.Value))).Select(kv => (Joint: kv.Key, Row: kv.Value)).ToList();
         YieldStresses(now);
+        HighwayRadii(now);
         ShearModuli(was, now);
         PlaneAreaDesign(was, now);
         // A rotation's scale factor stands under RotAccSF, a translation's under TransAccSF: a load whose direction alone was changed keeps its factor.
@@ -496,7 +505,11 @@ public static partial class SdbSave
         // Design settings with no known place in the file are kept beside it, not refused (Ahmed 2026-12-24).
         // Those whose place is known by its default go into the file, as not proven (SapPlaces, 2026-12-30).
         var (kept, placed) = SapPlaces.Split(SapKept.TakeOut(now), now);
-        var (_, placedBefore) = SapPlaces.Split(SapKept.TakeOut(was), was);
+        var (keptBefore, placedBefore) = SapPlaces.Split(SapKept.TakeOut(was), was);
+        // Records of their own: fireproofing, virtual work sets, the undeformed geometry (SapRecords, 2026-12-31).
+        SapRecords.Content records, recordsBefore;
+        (kept, records) = SapRecords.Split(kept, now);
+        (_, recordsBefore) = SapRecords.Split(keptBefore, was);
         var designs = DesignCodes(file, was, now, refused);
         var planned = AsExported(was, now);
         // A load case given another type is planned as a new one of that type, the file's own set aside; the new one takes its place, so
@@ -508,6 +521,8 @@ public static partial class SdbSave
             was = was.ToDictionary(t => t.Key, t => t.Key.Equals("LOAD CASE DEFINITIONS", StringComparison.OrdinalIgnoreCase) || t.Key.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase) ? t.Value.Where(r => !names.Contains(S(r, "Case"))).ToList() : t.Value, was.Comparer);
         }
         var plan = Plan(was, planned, refused, edits, out var addedPatterns);
+        // SAP2000's analysis options say which way the geometry is changed; it follows what Modify Undeformed Geometry did (UG1 to UG3).
+        foreach (var r in now.GetValueOrDefault("ANALYSIS OPTIONS") ?? []) if (r.ContainsKey("GeomMod")) r["GeomMod"] = records.Shape.Kind switch { 1 => "Target Displacement", 2 => "Scaled Mode Shape", _ => "None" };
         foreach (var step in NotesTyped(was, planned)) { plan.Add(step); edits.Add(step.Item1); }
         plan.InsertRange(0, retyped.Select(x => ($"load case {x.Name}: {x.Was} -> {x.To}", (Action<SdbEdits>)(e => e.SetCaseAside(x.Name)))));
         edits.InsertRange(0, retyped.Select(x => $"load case {x.Name}: {x.Was} -> {x.To}"));
@@ -538,6 +553,8 @@ public static partial class SdbSave
             if (step is null) refused.Add(refusal!);
             else { plan.Add((what, step)); edits.Add(what); }
         foreach (var step in SapPlaces.Steps(file, placedBefore, placed)) { plan.Add(step); edits.Add(step.What); }
+        var (recordSteps, recordsAfter) = SapRecords.Steps(recordsBefore, records);
+        foreach (var step in recordSteps) { plan.Add(step); edits.Add(step.What); }
         if (relabels is { Count: > 0 }) { plan.InsertRange(0, relabels); edits.InsertRange(0, relabels.Select(x => x.What)); }
         if (plan.Count > 0 && SafeVersions.NotWritten(file) is { } notWritten) return new Result(false, edits, [notWritten]);
         if (refused.Count > 0) return new Result(false, edits, refused);
@@ -554,7 +571,8 @@ public static partial class SdbSave
         }
         catch (Exception e) when (e is InvalidDataException or NotSupportedException) { return new Result(false, edits, [e.Message]); }
         var follow = writer.Followers();
-        foreach (var (what, step) in plan.Append(("what follows the moved joints", _ => follow())).Append(("design overwrites of new frames", e => e.CompleteFrameOverwrites())))
+        writer.SoilsAsOther();
+        foreach (var (what, step) in plan.Append(("what follows the moved joints", _ => follow())).Append(("design overwrites of new frames", e => e.CompleteFrameOverwrites())).Append(("soil materials", e => e.MakeSoils(placed.Where(p => p.IsSoil).Select(p => p.Name).ToHashSet(StringComparer.Ordinal)))).Concat(recordsAfter))
         {
             try { step(writer); writer.PutCasesInPlace(); }
             catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException or NotSupportedException or KeyNotFoundException)
@@ -571,7 +589,8 @@ public static partial class SdbSave
         // Its tables are worked out once and copied, as each step may change the rows it is given (about a fifth of a save
         // on Model-B went into working them out twice more, 2026-12-23).
         var read = Tables(back);
-        SapKept.TakeOut(read);
+        var (keptBack, placedBack) = SapPlaces.Split(SapKept.TakeOut(read), read);
+        var recordsBack = SapRecords.Split(keptBack, read).Content;
         if ((now.GetValueOrDefault(FrameGeneral) ?? []).Exists(r => r.ContainsKey(DrawnColumn))) DrawnRows(back, read, null);
         var differ = Differences(Plain(WithoutAuto(Copy(read), coded)), NewAsSaved(was, Plain(WithoutAuto(Copy(read), coded)), AsExported(WithoutAuto(read, coded), now, readBack: true)), addedPatterns);
         // From SAP2000's own tables (no Engine model), the read-back is checked on SAP2000's tables too.
@@ -588,6 +607,8 @@ public static partial class SdbSave
             foreach (var g in got)
                 if (!foundations.Exists(r => r.GetValueOrDefault("Name") == g.GetValueOrDefault("Name"))) differ.Add($"foundation property {g.GetValueOrDefault("Name")} is still in the file");
         }
+        differ.AddRange(SapPlaces.Lost(placed, placedBack));
+        differ.AddRange(SapRecords.Lost(records, recordsBack));
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).Take(12).ToList());
         var temp = output + ".writing";
         File.WriteAllBytes(temp, bytes);
@@ -596,6 +617,18 @@ public static partial class SdbSave
         if (edits.Any(e => e.StartsWith("results cleared", StringComparison.Ordinal)))
             try { SdbEdits.DeleteResultFiles(output); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return new Result(true, edits, [], kept.Count > 0 ? Open(ProgramFile.Read(bytes), title, kept) : back) { NotProven = writer.Unproven, Kept = kept };
+    }
+
+    /// <summary>A Highway Curve in plan is given by its length; SAP2000 works out its radius, the length over the angle the line turns there (learn-curve-highway, 2026-12-31).</summary>
+    static void HighwayRadii(Dictionary<string, List<Dictionary<string, string>>> tables)
+    {
+        foreach (var r in tables.GetValueOrDefault("GENERAL REFERENCE LINE 03 - ELEVATION POINTS") ?? [])
+            if (S(r, "CurveType").Equals("Highway Curve", StringComparison.OrdinalIgnoreCase) && S(r, "Radius").Length == 0) r["Radius"] = "0";
+        foreach (var line in (tables.GetValueOrDefault("GENERAL REFERENCE LINE 02 - PLAN POINTS") ?? []).GroupBy(r => S(r, "GRLName")).Select(g => g.ToList()))
+            for (var k = 1; k < line.Count - 1; k++)
+                if (S(line[k], "CurveType").Equals("Highway Curve", StringComparison.OrdinalIgnoreCase)
+                    && SdbEdits.Turn(D(line[k - 1], "X"), D(line[k - 1], "Y"), D(line[k], "X"), D(line[k], "Y"), D(line[k + 1], "X"), D(line[k + 1], "Y")) is > 1e-9 and var turn)
+                    line[k]["Radius"] = E2k.E2kText.Number(D(line[k], "CurveLength") / turn);
     }
 
     /// <summary>The coupled Von Mises table shows a material's expected yield again (a tendon's own): it follows the strength the Engine set, each temperature's its own (DB-TD-ST).</summary>
@@ -1507,6 +1540,14 @@ public static partial class SdbSave
         foreach (var r in engine.GetValueOrDefault("BRIDGE RESPONSE") ?? [])
             foreach (var key in SdbEdits.MovingResultCorrespondence.Select(p => p.Field).Append("Correspond"))
                 if (S(r, key).Equals("No", StringComparison.OrdinalIgnoreCase)) r.Remove(key);
+        // The analysis options SAP2000 says only where they are in use (SdbModel.AnalysisOptions), at what it starts them with where none is typed.
+        foreach (var r in engine.GetValueOrDefault("ANALYSIS OPTIONS") ?? [])
+        {
+            void Used(bool use, string key, string first) { if (!use) r.Remove(key); else if (S(r, key).Length == 0) r[key] = first; }
+            Used(S(r, "Solver") == "Multithreaded" && S(r, "SolverProc") == "Separate Process", "NumParallel", "1");
+            Used(S(r, "HingeOpt") == "As Links", "HingeLnkOpt", "Tangent Stiffness");
+            Used(S(r, "HingeLnkOpt") == "Mixed", "LinkF0", "0");
+        }
         var o = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, rows) in engine)
         {
@@ -1759,11 +1800,11 @@ public static partial class SdbSave
         foreach (var (table, rows) in o.Where(kv => kv.Key.StartsWith("OVERWRITES -", StringComparison.OrdinalIgnoreCase)))
         {
             var saved = (back.GetValueOrDefault(table) ?? []).Select(r => KeyOf(r) is { } k ? k + "=" + r[k] : "").ToHashSet(StringComparer.Ordinal);
-            // An overwrite the user leaves out of the row is the program's own, as SAP2000's row says (0 or "Program Determined").
+            // An overwrite the user leaves out of the row is the program's own, as SAP2000's row says (0, No or "Program Determined").
             var filed = (back.GetValueOrDefault(table) ?? []).Where(r => r.ContainsKey("Frame")).DistinctBy(r => r["Frame"]).ToDictionary(r => r["Frame"], StringComparer.Ordinal);
             foreach (var r in rows)
                 if (r.TryGetValue("Frame", out var fr) && filed.GetValueOrDefault(fr) is { } own)
-                    foreach (var (k, v) in own) if (Value(v) is "0" || v.StartsWith("Program", StringComparison.OrdinalIgnoreCase)) r.TryAdd(k, v);
+                    foreach (var (k, v) in own) if (Value(v) is "0" or "NO" || v.StartsWith("Program", StringComparison.OrdinalIgnoreCase)) r.TryAdd(k, v);
             rows.RemoveAll(r => KeyOf(r) is { } k && k is "Frame" or "Area" && !known.Contains(k + "=" + r[k]) && !saved.Contains(k + "=" + r[k])
                 && r.Where(kv => kv.Key != k).All(kv => Value(kv.Value) is "0" || kv.Value.StartsWith("Program", StringComparison.OrdinalIgnoreCase)));
         }
@@ -1993,6 +2034,7 @@ public static partial class SdbSave
     // Story4 (divide_frames levels on Model-B, cloud .SDB option run 2026-12-17).
     static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["FRAME LOADS - STRAIN"] = ["Strain", "Curvature"], ["CONSTRAINT DEFINITIONS - DIAPHRAGM"] = ["SemiRigid"], ["FRAME LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["FRAME LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR"] = ["TransK", "TransYield", "Ratio"], ["LINK PROPERTY DEFINITIONS 04 - DAMPER"] = ["TransK", "TransC", "CExp"], ["LINK LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["LINK LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection", DrawnColumn], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["NumBarsCirc", "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond", .. SdbEdits.MovingResultCorrespondence.Select(p => p.Field)], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["FLOOR VIBRATION EXCITATION SETS"] = ["Function"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
+        ["ANALYSIS OPTIONS"] = ["NumParallel", "HingeLnkOpt", "LinkF0"], // in the row only where they are in use (2026-12-31)
         ["PROJECT INFORMATION"] = ["Data"], // no item of the file has a text yet (AR1, PI1)
         ["JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL"] = ["AdvanceAxes"],
         ["FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE"] = ["IsHgeLenRel", "HgeLenRel", "HgeLenAbs", "IntgrType", "SpaceType", "MaxSpace", "NumHgeSpace", "HngAtEnds"], // P19e beside P20e
@@ -3292,7 +3334,7 @@ public static partial class SdbSave
             // A section drawn anew in Section Designer.
             if (shape == "SD Section" && S(r, DrawnColumn).Length > 0) return S(r, DrawnColumn) != S(o, DrawnColumn) || S(r, "Material") != S(o, "Material");
             if (shape == S(o, "Shape")) return shape is "I/Wide Flange" or "Channel" or "Tee" or "Angle" or "Box/Tube" && Num(r, "FilletRadius") > 0 && Num(o, "FilletRadius") != Num(r, "FilletRadius");
-            if (shape is "Joist" or "Auto Select" or "Built Up I" || S(o, "Shape") is "Auto Select" or "Joist" or "Built Up I") return false;
+            if (shape is "Joist" or "Auto Select" or "Nonprismatic" or "Built Up I" || S(o, "Shape") is "Auto Select" or "Nonprismatic" or "Joist" or "Built Up I") return false;
             return !(ShapeCode(shape) is 1 or 6 or 7 && ShapedFields(ShapeCode(shape)!.Value, r) is not null && wasFrameSections.Values.Any(x => S(x, "Shape") == shape && S(x, "FromFile") != "Yes"));
         }
         foreach (var (name, r) in nowFrameSections.Where(kv => !wasFrameSections.ContainsKey(kv.Key) || Reshaped(kv.Key, kv.Value)))
@@ -3327,7 +3369,7 @@ public static partial class SdbSave
                 continue;
             }
             // An auto select list is added below, once every section it lists is there.
-            if (shape == "Auto Select") continue;
+            if (shape is "Auto Select" or "Nonprismatic") continue;
             // A Cover Plated I: its I and plates are its rows of table 07 (SdbEdits.AddCoverPlatedSection, Z3 2026-12-23).
             if (shape == "Built Up I")
             {
@@ -3403,6 +3445,27 @@ public static partial class SdbSave
             Handled("FRAME SECTION PROPERTIES 01 - GENERAL", r); if (old is not null) Handled("FRAME SECTION PROPERTIES 01 - GENERAL", old);
             if (S(r, "AutoType") is not ("" or "Steel")) { No($"auto select list {name} of type {S(r, "AutoType")}"); continue; }
             DoSection($"{(old is null ? "add" : "change")} auto select list {name}: {string.Join(", ", list)}{(start.Length > 0 ? ", starting from " + start : "")}", e => e.SetAutoSelect(name, list, start.Length > 0 ? start : null, colour.Length > 0 ? Color(colour) : null));
+        }
+        // Nonprismatic sections, new or changed: their parts, colour and notes (B-sets-5 NPA, 2026-12-31).
+        const string PartTable = "FRAME SECTION PROPERTIES 05 - NONPRISMATIC";
+        foreach (var (name, r) in nowFrameSections.Where(kv => S(kv.Value, "Shape") == "Nonprismatic"))
+        {
+            List<Dictionary<string, string>> Parts(Dictionary<string, List<Dictionary<string, string>>> t) => T(t, PartTable).Where(x => S(x, "SectionName") == name).ToList();
+            var old = wasFrameSections.GetValueOrDefault(name);
+            var (parts, before) = (Parts(now), Parts(was));
+            if (old is not null && (S(old, "Shape") != "Nonprismatic" || parts.Select(Row).SequenceEqual(before.Select(Row)))) continue;
+            foreach (var x in parts.Concat(before)) Handled(PartTable, x);
+            Handled("FRAME SECTION PROPERTIES 01 - GENERAL", r); if (old is not null) Handled("FRAME SECTION PROPERTIES 01 - GENERAL", old);
+            var made = new List<SdbEdits.NonprismaticPart>();
+            foreach (var p in parts)
+            {
+                static long Code((long Number, string Word)[] words, string word) => word.Length == 0 ? words[0].Number : Array.Find(words, w => w.Word.Equals(word, StringComparison.OrdinalIgnoreCase)).Number;
+                var kind = Code(SdbModel.NonprismaticLengths, S(p, "LengthType"));
+                made.Add(new(S(p, "StartSect"), S(p, "EndSect"), kind, S(p, kind == 2 ? "AbsLength" : "VarLength").Length > 0 ? D(p, kind == 2 ? "AbsLength" : "VarLength") : 0, Code(SdbModel.NonprismaticVariations, S(p, "EI33Var")), Code(SdbModel.NonprismaticVariations, S(p, "EI22Var"))));
+            }
+            if (made.Count == 0 || made.Exists(p => p.LengthType == 0 || p.EI33 == 0 || p.EI22 == 0 || !(p.Length > 0))) { No($"nonprismatic section {name}, whose parts are not complete"); continue; }
+            var (colour, notes) = (S(r, "Color"), S(r, "Notes"));
+            DoSection($"{(old is null ? "add" : "change")} nonprismatic section {name} of {made.Count} part{(made.Count == 1 ? "" : "s")}", e => e.SetNonprismatic(name, made, colour.Length > 0 ? Color(colour) : null, notes));
         }
         // A Cover Plated I changed (another I, plate or yield stress): written as a new one put in its own place.
         foreach (var (name, r) in nowFrameSections.Where(kv => S(kv.Value, "Shape") == "Built Up I" && wasFrameSections.TryGetValue(kv.Key, out var o) && S(o, "FromFile") != "Yes"))
@@ -4335,17 +4398,26 @@ public static partial class SdbSave
             // Any other line, and a change to one (DD2, DD3 of 2026-12-23): a line in another system, elevation points that are not at
             // the plan points, a Circular Curve at a plan point and a Highway Curve at an elevation one, the only curve words
             // SAP2000 26.3's tables took of the 22 tried.
-            static bool Curved(Dictionary<string, string> r, string word) => S(r, "CurveType").Equals(word, StringComparison.OrdinalIgnoreCase) && D(r, "Radius") > 0;
+            // MD of 2026-12-31 showed the rest: Highway, Parabolic, Bezier and BSpline Curves in plan.
+            static SdbEdits.ReferenceCurve? CurveOf(Dictionary<string, string> r)
+            {
+                if (Straight(r)) return SdbEdits.ReferenceCurve.None;
+                var kind = Array.Find(SdbEdits.ReferenceCurves, c => c.Word.Equals(S(r, "CurveType"), StringComparison.OrdinalIgnoreCase)).Kind;
+                // A curve's row has only the values of its own kind.
+                double Has(string k) => S(r, k).Length > 0 ? D(r, k) : 0;
+                return kind == 0 || kind == 1 && !(Has("Radius") > 0) || kind == 2 && !(Has("CurveLength") > 0) ? null
+                    : new(kind, Has("CurveLength"), Has("Radius"), Has("AngleSym"), Has("SlopeRate"), (int)Has("NumContPts"), (int)Has("NumDiscPts"), (int)Has("CurveOrder"));
+            }
             var simple = !(nowLines[name].Count != 1 || S(g, "CoordSys") is not ("" or "GLOBAL" or "Global")
                 || S(g, "Visible") is not ("" or "Yes" or "YES") || planPoints.Count < 2 || along.Skip(1).Zip(along).Any(p => p.First <= p.Second) || !planPoints.All(Straight) || elevation.Count != planPoints.Count || !elevation.All(Straight)
                 || elevation.Select((r, k) => Math.Abs(D(r, "S") - along[k]) > 1e-6 * Math.Max(1, along[^1])).Any(b => b));
             if (changed || !simple)
             {
                 if (nowLines[name].Count != 1 || S(g, "Color").Length > 0 && lineColour.Value is null || !(D(g, "DiscAngle") > 0) || !(D(g, "DiscLength") > 0) || planPoints.Count < 2 || elevation.Count < 2
-                    || planPoints.Find(r => !Straight(r) && !Curved(r, "Circular Curve")) is not null || elevation.Find(r => !Straight(r) && !(Curved(r, "Highway Curve") && D(r, "CurveLength") > 0)) is not null)
-                { No($"general reference line {name} ({LineRows(now, name)}): SAP2000 26.3's tables take a Circular Curve with a radius at a plan point and a Highway Curve with a radius and a length at an elevation point, and no other curve"); continue; }
-                var (sys, pts, els) = (S(g, "CoordSys"), planPoints.Select(r => new SdbEdits.ReferencePlanPoint(D(r, "X"), D(r, "Y"), Straight(r) ? 0 : D(r, "Radius"))).ToList(),
-                    elevation.Select(r => new SdbEdits.ReferenceElevationPoint(D(r, "S"), D(r, "Z"), Straight(r) ? 0 : D(r, "CurveLength"), Straight(r) ? 0 : D(r, "Radius"))).ToList());
+                    || planPoints.Exists(r => CurveOf(r) is null) || elevation.Exists(r => CurveOf(r) is null))
+                { No($"general reference line {name} ({LineRows(now, name)}): a Circular Curve has a radius and a Highway Curve a length"); continue; }
+                var (sys, pts, els) = (S(g, "CoordSys"), planPoints.Select(r => new SdbEdits.ReferencePlanPoint(D(r, "X"), D(r, "Y"), CurveOf(r))).ToList(),
+                    elevation.Select(r => new SdbEdits.ReferenceElevationPoint(D(r, "S"), D(r, "Z"), CurveOf(r))).ToList());
                 var (dl, da, shown) = (D(g, "DiscLength"), D(g, "DiscAngle"), S(g, "Visible") is "" or "Yes" or "YES");
                 long? colour = lineColour.Value is null ? null : lineColour.Key;
                 Do($"{(changed ? "change" : "add")} general reference line {name} through {pts.Count} plan points and {els.Count} elevation points", e => e.SetReferenceLine(name, sys, pts, els, dl, da, colour, shown));
@@ -4721,6 +4793,21 @@ public static partial class SdbSave
                 if (set.Count == 0) continue;
                 Do($"frame {frame}'s {kind.ToLowerInvariant()} design overwrites: {string.Join(", ", set.Select(kv => $"{kv.Key} {kv.Value}"))}", e => e.SetFrameOverwrites(kind, frame, set));
             }
+        }
+        // The analysis options are one record, and some SAP2000 shows only where they are in use, so a new one is in no row of the file's (2026-12-31:
+        // the parallel cores and the hinges' damping were left out without a word).
+        if (T(was, "ANALYSIS OPTIONS") is [var ranWith] && T(now, "ANALYSIS OPTIONS") is [var wanted]
+            && ranWith.Keys.Union(wanted.Keys, StringComparer.OrdinalIgnoreCase).Where(k => k != "GUID" && Value(S(ranWith, k)) != Value(S(wanted, k))).ToDictionary(k => k, k => S(wanted, k)) is { Count: > 0 } runOptions)
+        {
+            Handled("ANALYSIS OPTIONS", ranWith); Handled("ANALYSIS OPTIONS", wanted);
+            Do($"analysis options: {string.Join(", ", runOptions.Select(k => $"{k.Key} {(k.Value.Length > 0 ? k.Value : "Program Default")}"))}", e => e.SetAnalysisOptions(runOptions));
+        }
+        // Whether SAP2000 makes the combinations itself, for a design the file has no such options of.
+        const string automatic = "AUTO COMBINATION OPTION DATA 01 - GENERAL";
+        foreach (var r in T(now, automatic).Where(r => !T(was, automatic).Exists(o => Value(S(o, "DesignType")) == Value(S(r, "DesignType")))))
+        {
+            Handled(automatic, r);
+            Do($"automatic {S(r, "DesignType")} design combinations: {S(r, "AutoGen")}", e => e.SetAutomaticCombinations(S(r, "DesignType"), !S(r, "AutoGen").Equals("No", StringComparison.OrdinalIgnoreCase)));
         }
         // A row left over in the file with one of the same name in the Engine: its fields changed in place.
         foreach (var t in was.Keys.Intersect(now.Keys, StringComparer.OrdinalIgnoreCase).Where(t => !Covered.Contains(t)).ToList())

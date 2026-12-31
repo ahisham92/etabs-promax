@@ -8,9 +8,9 @@ namespace CsiProMax.Model;
 /// cold formed section with holes, the concrete shell overwrites of ACI 350-20. SapDesign says which. The save does not refuse them: they are kept in a file of the Engine's beside the .SDB
 /// (<see cref="FileFor"/>), shown in the Engine as the rest, and the Engine's Run puts them into SAP2000 through its own tables
 /// once it has the model open. docs/NOT-PROVEN.md lists them.
-/// Since 2026-12-30 also definitions and assignments none of SAP2000's 1,339 files at hand uses, so nothing shows where the .SDB holds them: time dependent
-/// materials, tendon relaxation, a soil material's own data, named sets, pushover parameters, fireproofing, nonprismatic parameters, target positions and
-/// the reference line curves no save has. Those go in before the analysis.
+/// Since 2026-12-30 also definitions and assignments none of SAP2000's files at hand uses, so nothing shows where the .SDB holds them: some named sets, pushover
+/// parameters, nonprismatic parameters and a few words of a choice. Those go in before the analysis. TakeOut gives every such value; what SAP2000's saves of 2026-12-31 show
+/// a place for (time dependent materials, soils, fireproofing, the undeformed geometry) goes from there into the file (SapPlaces, SapRecords).
 /// </summary>
 public static class SapKept
 {
@@ -21,7 +21,7 @@ public static class SapKept
         [System.Text.Json.Serialization.JsonIgnore] public bool WholeRow => Key.StartsWith('#');
     }
 
-    const string General = "MATERIAL PROPERTIES 01 - GENERAL", Soil = "MATERIAL PROPERTIES 03H - SOIL DATA", Other = "MATERIAL PROPERTIES 03G - OTHER DATA",
+    const string General = "MATERIAL PROPERTIES 01 - GENERAL", Other = "MATERIAL PROPERTIES 03G - OTHER DATA",
         Plan = "GENERAL REFERENCE LINE 02 - PLAN POINTS", Elevations = "GENERAL REFERENCE LINE 03 - ELEVATION POINTS";
 
     /// <summary>Tables kept whole: no save or export of SAP2000 shows one with a row.</summary>
@@ -38,8 +38,11 @@ public static class SapKept
         ("JOINT COORDINATES", "Joint", TargetFields),
     ];
 
+    /// <summary>What the Run still puts into SAP2000 through its own tables: what is not in the .SDB, and what is in it at a place that is not proven.</summary>
+    public static List<Item> ForTheRun(Dictionary<string, List<Dictionary<string, string>>> tables) => SapRecords.Split(SapPlaces.ToSend(TakeOut(tables), tables), tables).Left;
+
     /// <summary>SAP2000's own field list says of these that they "should not be modified in the database tables", so the Run does not put them in.</summary>
-    static string[] TargetFields => ["TargetGX", "TargetGY", "TargetGZ", "TargetCase", "TargetStage", "TargetSF", "OriginalGX", "OriginalGY", "OriginalGZ", "SModeCase", "SModeNumber", "SModeDispl"];
+    static string[] TargetFields => ["TargetGX", "TargetGY", "TargetGZ", "TargetCase", "TargetStage", "TargetSF", "OriginalGX", "OriginalGY", "OriginalGZ", "SModeCase", "SModeNumber", "SModeDispl", "ModCSys", "ModDirX", "ModDirY", "ModDirZ"];
 
     public static bool IsTarget(Item i) => i.Key == "Joint" && TargetFields.Contains(i.Field);
 
@@ -52,8 +55,9 @@ public static class SapKept
     /// <summary>Why such a table is not sent, for an error or a report.</summary>
     public const string DesignTargetsWhy = "a row sent through this table damages the model open in SAP2000 26.3";
 
-    /// <summary>The curves of a general reference line SAP2000's field list has beside the ones a save showed (DD2, DD3: a Circular Curve in plan, a Highway Curve in elevation).</summary>
-    static bool CurveKept(string table, string word) => word is "Parabolic Curve" or "Bezier Curve" or "BSpline Curve" or "Bezier Child" or "BSpline Child" || word == (table == Plan ? "Highway Curve" : "Circular Curve");
+    /// <summary>The curves of a general reference line SAP2000's field list has and no save showed: the two Child words. Every other one is saved with the same number and
+    /// fields in plan (MD) and in elevation (MD2), 2026-12-31.</summary>
+    static bool CurveKept(string word) => word is "Bezier Child" or "BSpline Child";
 
     static void TakeOutRest(Dictionary<string, List<Dictionary<string, string>>> tables, List<Item> kept)
     {
@@ -65,17 +69,15 @@ public static class SapKept
             foreach (var r in rows)
                 if (r.Count > 0) { n++; foreach (var (k, v) in r) if (v.Length > 0 && k != "GUID") kept.Add(new(table, "#" + r.Keys.First(), n.ToString(System.Globalization.CultureInfo.InvariantCulture), k, v)); }
         }
-        // A soil material stands in the file as the Other type, whose data (hysteresis, friction and dilatational angles) is a soil's too.
+        // A soil stands in the save's plan as a material of type Other, with SAP2000's own values of one; its own go into its soil record (SapPlaces).
         foreach (var r in Rows(General).Where(r => At(r, "Type").Equals("Soil", StringComparison.OrdinalIgnoreCase)))
         {
             var name = At(r, "Material");
             kept.Add(new(General, "Material", name, "Type", "Soil"));
             r["Type"] = "Other";
-            if (Rows(Other).Exists(o => At(o, "Material") == name)) continue;
-            var soil = Rows(Soil).Find(s => At(s, "Material") == name) ?? [];
             if (!tables.Keys.Any(k => k.Equals(Other, StringComparison.OrdinalIgnoreCase))) tables[Other] = [];
-            Rows(Other).Add(new(StringComparer.OrdinalIgnoreCase) { ["Material"] = name, ["SSHysType"] = Or("SSHysType", "Elastic"), ["FAngle"] = Or("FAngle", "0"), ["DAngle"] = Or("DAngle", "0") });
-            string Or(string k, string none) => At(soil, k) is { Length: > 0 } v ? v : none;
+            Rows(Other).RemoveAll(o => At(o, "Material") == name);
+            Rows(Other).Add(new(StringComparer.OrdinalIgnoreCase) { ["Material"] = name, ["SSHysType"] = "Takeda", ["FAngle"] = "0", ["DAngle"] = "0" });
         }
         foreach (var (table, key, fields) in KeptFields)
             foreach (var r in Rows(table))
@@ -87,7 +89,7 @@ public static class SapKept
                 tables[table].RemoveAll(r => At(r, field) is { Length: > 0 } o && !Rows(objects).Exists(x => At(x, name).Equals(o, StringComparison.OrdinalIgnoreCase)));
         foreach (var table in tables.Keys.Where(KeptWhole).ToList()) { Whole(table.ToUpperInvariant(), tables[table]); tables.Remove(table); }
         // A line with such a curve stands in the file as a straight one through its points, level from its first to its last elevation.
-        var curved = new[] { Plan, Elevations }.SelectMany(t => Rows(t).Where(r => CurveKept(t, At(r, "CurveType"))).Select(r => At(r, "GRLName"))).Distinct(StringComparer.Ordinal).ToList();
+        var curved = new[] { Plan, Elevations }.SelectMany(t => Rows(t).Where(r => CurveKept(At(r, "CurveType"))).Select(r => At(r, "GRLName"))).Distinct(StringComparer.Ordinal).ToList();
         foreach (var t in new[] { Plan, Elevations }) Whole(t, Rows(t).Where(r => curved.Contains(At(r, "GRLName"))));
         foreach (var line in curved)
         {
@@ -201,6 +203,6 @@ public static class SapKept
         return (rest.Count == 0 ? ""
             : $". Not in SAP2000's own file: {Names(rest)}. No save of SAP2000 shows where it keeps {(rest.Count == 1 ? "this" : "these")}: the Engine keeps {(rest.Count == 1 ? "it" : "them")} beside the file, and its Run puts {(rest.Count == 1 ? "it" : "them")} into SAP2000 through its own tables (not proven). Opening the file in SAP2000 by hand does not show {(rest.Count == 1 ? "it" : "them")}")
             + (design.Count == 0 ? "" : $". Kept beside the file only: {Names(design)}. Neither the save nor the Engine's Run puts steel design targets into SAP2000, as {DesignTargetsWhy}: type them in SAP2000's own form")
-            + (joints == 0 ? "" : $". The target or original position{(joints == 1 ? "" : "s")} of {joints} joint{(joints == 1 ? "" : "s")} (Analyze > Modify Undeformed Geometry) {(joints == 1 ? "is" : "are")} kept beside the file, as no save shows where SAP2000 keeps {(joints == 1 ? "it" : "them")}; the joints themselves are in it where they stand");
+            + (joints == 0 ? "" : $". The original position{(joints == 1 ? "" : "s")} of {joints} joint{(joints == 1 ? "" : "s")} with a target of {(joints == 1 ? "its" : "their")} own (Analyze > Modify Undeformed Geometry) {(joints == 1 ? "is" : "are")} kept beside the file, as SAP2000 keeps only the target");
     }
 }
