@@ -28,7 +28,7 @@ internal static class ModelView
     /// so the two never change the model at once.
     /// </summary>
     internal static Task<(byte[] Body, string ContentType)?> PostAsync(string path, byte[] body) =>
-        path == "chat" ? ChatAsync(body) : path == "edit" ? EditAsync(body) : path == "check" ? CheckAsync(body) : path == "run" ? RunAsync(body) : path == "app" ? AppAsync(body) : path == "pick" ? PickAsync(body) : path == "capture" ? CaptureAsync(body) : path == "start-page" ? StartAsync(body) : path == "page-error" ? Task.FromResult<(byte[] Body, string ContentType)?>(PageError(body)) : Task.FromResult<(byte[] Body, string ContentType)?>(null);
+        path == "chat" ? ChatAsync(body) : path == "edit" ? EditAsync(body) : path == "check" ? CheckAsync(body) : path == "run" ? RunAsync(body) : path == "app" ? AppAsync(body) : path == "pick" ? PickAsync(body) : path == "capture" ? CaptureAsync(body) : path == "site" ? SiteLookup.AnswerAsync(body) : path == "start-page" ? StartAsync(body) : path == "page-error" ? Task.FromResult<(byte[] Body, string ContentType)?>(PageError(body)) : Task.FromResult<(byte[] Body, string ContentType)?>(null);
 
     /// <summary>
     /// CSI ProMax Engine's Analyze > Run (EngineRun): the Run form's {"analyse","kinds","selected"} (or {"design":bool}) starts it, on the window's thread for the model;

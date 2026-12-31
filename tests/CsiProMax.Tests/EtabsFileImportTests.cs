@@ -84,7 +84,7 @@ static class EtabsFileImportTests
                          "<legend>Existing Structures Available Under Specified Source/Folder</legend>", "List of Recent Structures", "<th>STRUCTURE Folder</th>", ">Structure Name</th>", "List of Structures in the Folder.", "<th>Name</th>", ">Data</th>",
                          ">Sort by Name</label>", "value=\"date\" checked>Sort by Date</label>",
                          // 60-65.
-                         "etiOpen(\"Import EXR File\", [[\"EXR Files (*.exr)\", \"*.exr\"]])", "etiOpen(\"Import DXF/DWG File\", [...dxf, [\"DWG Files (*.DWG)\", \"*.DWG\"]])", "const dxf = [[\"DXF Files (*.DXF)\", \"*.DXF\"]]", "etiOpen(\"Import DXF File\", dxf)",
+                         "etiOpen(\"Import EXR File\", [[\"EXR Files (*.exr)\", \"*.exr\"]])", "etiOpen(\"Import DXF/DWG File\", dxf)", "const dxf = [[\"DXF Files (*.DXF)\", \"*.DXF\"], [\"DWG Files (*.DWG)\", \"*.DWG\"]]", "etiOpen(\"Import DXF File\", dxf)",
                          "etiOpen(\"Open CIS/2 STEP File\", [[\"CIS/2 STEP Files (*.STP)\", \"*.STP\"]])", "etiOpen(\"Open Steel Detailing Neutral File\", [[\"Steel Detailing Neutral File (*.sdn)\", \"*.sdn\"]])",
                          // 66-67.
                          "dialog(\"Import IFC File\"", "<legend>IFC File</legend>", "<legend>XML Property File</legend>", "value=\"AISC14.xml\"", "Structural Analysis Entities", "Architectural Coordination Entities",

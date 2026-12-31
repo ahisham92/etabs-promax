@@ -28,7 +28,7 @@ static class ArchPlanTests
     static CadDocument Drawing()
     {
         var doc = new CadDocument();
-        var walls = new Layer("A-WALL"); var doors = new Layer("A-DOOR"); var round = new Layer("A-ROUND");
+        var walls = new Layer("A-WALL") { Color = new ACadSharp.Color(1) }; var doors = new Layer("A-DOOR"); var round = new Layer("A-ROUND");
         doc.Layers.Add(walls); doc.Layers.Add(doors); doc.Layers.Add(round);
         doc.Entities.Add(new Line { StartPoint = new XYZ(0, 0, 0), EndPoint = new XYZ(6000, 0, 0), Layer = walls });
         doc.Entities.Add(new Circle { Center = new XYZ(1000, 2000, 0), Radius = 300, Layer = round });
@@ -88,6 +88,7 @@ static class ArchPlanTests
                     else { using var w = new ACadSharp.IO.DwgWriter(file, Drawing()); w.Write(); }
                     var plan = Tool(file);
                     Check(On(plan, "A-WALL").Count == 1 && On(plan, "A-DOOR").Count == 1 && On(plan, "A-ROUND").Count == 1, ending + ": " + plan["layers"]!.ToJsonString());
+                    Check(plan["layers"]!.AsArray().Any(l => l!["name"]!.GetValue<string>() == "A-WALL" && l["color"]?.GetValue<string>() == "#ff0000") && plan["layers"]!.AsArray().Any(l => l!["name"]!.GetValue<string>() == "A-DOOR" && l["color"] is null), ending + ": the layers' colours");
                     Check(On(plan, "A-WALL")[0].SequenceEqual([0d, 0, 6000, 0]), ending + ": the wall moved");
                 }
                 var bad = Path.Combine(folder, "bad.dwg"); File.WriteAllText(bad, "not a drawing");
@@ -96,11 +97,23 @@ static class ArchPlanTests
             }
             finally { Directory.Delete(folder, true); }
         });
+        yield return ("a .dwg is given to the .dxf imports as the text of the same drawing", () =>
+        {
+            var file = Path.Combine(Path.GetTempPath(), "cpm-dwg-" + Guid.NewGuid().ToString("N") + ".dwg");
+            try
+            {
+                using (var w = new ACadSharp.IO.DwgWriter(file, Drawing())) w.Write();
+                var asked = JsonDocument.Parse(JsonSerializer.Serialize(new { path = file })).RootElement;
+                var text = FileMenuTools.All.Single(t => t.Name == "read_text_file").Run(asked, null!)["text"]!.GetValue<string>().Replace("\r", "");
+                Check(text.Contains("SECTION") && text.Contains("\nLINE\n") && text.Contains("A-WALL") && text.Contains("6000"), text[..Math.Min(400, text.Length)]);
+            }
+            finally { File.Delete(file); }
+        });
         yield return ("architectural plan: the views draw it, Snap Options' Arch. Layer snaps to it, and SAP2000 and SAFE have it in Engine Commands", () =>
         {
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             foreach (var text in new[] { "if (opt.arch) archDraw(p, M);", "if (opt.arch) archDraw2D(p, g, M);", "snapOpt.arch && opt.arch ? archNear(", "[\"Architectural Plan Options...\", \"m:arch:options\", \"\", !archHere().length]",
-                         "[\"Architectural Plan Background (.dxf/.dwg)...\", \"m:arch:import\"]", "if (a === \"arch:options\") return archOptions();", "tool === \"open_model_file\")) archForget();" })
+                         "[\"Architectural Plan Background (.dxf/.dwg)...\", \"m:arch:import\"]", "if (a === \"arch:options\") return archLayers();", "<th style=\"width:27%\">Visibility</th>", ">Deselect All</button>", " Delete All</label>", "tool === \"open_model_file\")) archForget();" })
                 Check(page.Contains(text, StringComparison.Ordinal), "the page lacks " + text);
         });
     }

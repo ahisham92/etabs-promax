@@ -540,6 +540,15 @@ public sealed partial class EdbEdits
     public void SetFrameSection(string frame, string section)
     {
         var record = FindFrame(frame);
+        // No section (Convert Beams to Slab Areas, ETABS 23.2's own saves B0 to B3 of 2026-12-31): the section 0 and the
+        // design procedure 7 (none), nothing else of the frame changed.
+        if (section.Equals("None", StringComparison.OrdinalIgnoreCase) && IsEtabsFile && Model.Section(PropertiesSection).Field("FrameSections")?.Items?.Exists(s => s.Field("Name")?.Text == section) != true)
+        {
+            record.Items![FSection].Number = 0;
+            record.Items[FDesignProcedure].Number = NoDesign;
+            SetDouble(record.Items[FAutoList], 0);
+            return;
+        }
         GiveSection(record.Items!, SectionIndex(section));
     }
 

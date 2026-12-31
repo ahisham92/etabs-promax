@@ -98,12 +98,19 @@ public static class ArchPlan
             // The drawing's own unit where it says one ($INSUNITS), for the form's list to open at.
             ["units"] = doc.Header.InsUnits switch { ACadSharp.Types.Units.UnitsType.Inches => "in", ACadSharp.Types.Units.UnitsType.Feet => "ft", ACadSharp.Types.Units.UnitsType.Millimeters => "mm", ACadSharp.Types.Units.UnitsType.Centimeters => "cm", ACadSharp.Types.Units.UnitsType.Meters => "m", _ => null },
             ["extents"] = new JsonArray(R(minX), R(minY), R(maxX), R(maxY)),
-            ["layers"] = new JsonArray(o.Layers.Select((l, i) => (JsonNode)new JsonObject { ["name"] = l, ["count"] = counts.GetValueOrDefault(i), ["off"] = hidden.Contains(l) }).ToArray()),
+            ["layers"] = new JsonArray(o.Layers.Select((l, i) => (JsonNode)new JsonObject { ["name"] = l, ["count"] = counts.GetValueOrDefault(i), ["off"] = hidden.Contains(l), ["color"] = Colour(doc, l) }).ToArray()),
             ["paths"] = new JsonArray(o.Paths.Select(p => (JsonNode)new JsonArray([JsonValue.Create(p.Layer), .. p.Points.Select(v => (JsonNode)JsonValue.Create(R(v)))])).ToArray()),
             ["texts"] = new JsonArray(o.Texts.Select(t => (JsonNode)new JsonArray(t.Layer, R(t.X), R(t.Y), R(t.Height), Math.Round(t.Turn, 6), t.Text)).ToArray()),
             ["left_out"] = o.Skipped,
             ["not_drawn"] = o.Unread,
         };
+    }
+
+    /// <summary>The layer's colour as #rrggbb; null for the drawing's black/white (7), which each program draws to suit its ground.</summary>
+    static string? Colour(CadDocument doc, string layer)
+    {
+        if (!doc.Layers.TryGetValue(layer, out var l) || l.Color.Index == 7 || l.Color.IsByLayer || l.Color.IsByBlock) return null;
+        return $"#{l.Color.R:x2}{l.Color.G:x2}{l.Color.B:x2}";
     }
 
     static void Draw(Entity e, Move m, string? blockLayer, int depth, Out o)

@@ -66,7 +66,7 @@ public static class FileMenuTools
             """{"type":"object","required":["text"],"properties":{"text":{"type":"string"}}}""",
             Ask.Changes, SetLog, a => "Change the model's comments and log"),
         new("read_text_file",
-            "Reads a text file of the model (File > Show Input/Output Text Files: its .$et, .e2k, .LOG, .OUT, .txt and the like) at 'path' and gives its text. A file that is not text, or larger than 8 MB, is refused.",
+            "Reads a text file of the model (File > Show Input/Output Text Files: its .$et, .e2k, .LOG, .OUT, .txt and the like) at 'path' and gives its text. A drawing (.dwg) is given as the .dxf text of the same drawing. A file that is not text, or larger than 8 MB, is refused.",
             """{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}""",
             Ask.Never, ReadTextFile),
         new("write_report_file",
@@ -289,6 +289,7 @@ public static class FileMenuTools
     {
         var path = FilePath(a, "");
         if (!File.Exists(path)) throw new ToolInputException($"There is no file at {path}.");
+        if (path.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase)) return DwgAsDxf(path);
         var size = new FileInfo(path).Length;
         if (size > TextFileLimit) throw new ToolInputException($"{Path.GetFileName(path)} is {size / 1048576.0:0.#} MB; only text files up to 8 MB are shown.");
         byte[] bytes;
@@ -296,6 +297,23 @@ public static class FileMenuTools
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new EtabsException($"{path} could not be read: {ex.Message}"); }
         if (bytes.Take(8192).Contains((byte)0)) throw new ToolInputException($"{Path.GetFileName(path)} is not a text file.");
         return new JsonObject { ["path"] = path, ["text"] = Encoding.UTF8.GetString(bytes), ["bytes"] = bytes.Length };
+    }
+
+    /// <summary>A .dwg as the text of the same drawing in DXF, so that every import of a .dxf (grids, floor plan, 3D model, user
+    /// mesh) takes a .dwg too, in ETABS, SAP2000 and SAFE models (Ahmed 2026-12-31: Joey's Cobalt takes both). Read by ACadSharp, AutoCAD is not needed.</summary>
+    private static JsonNode DwgAsDxf(string path)
+    {
+        try
+        {
+            using var made = new MemoryStream();
+            using (var writer = new ACadSharp.IO.DxfWriter(made, CsiProMax.Tools.ReadCadDrawingTool.Open(path), false)) writer.Write();
+            var bytes = made.ToArray();
+            return new JsonObject { ["path"] = path, ["text"] = Encoding.UTF8.GetString(bytes), ["bytes"] = bytes.Length };
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            throw new ToolInputException($"{Path.GetFileName(path)} could not be read ({ex.Message}). Save it in AutoCAD as DXF, or as a 2018 or 2013 DWG, and import that.");
+        }
     }
 
     private static string FilePath(JsonElement a, string ext)
