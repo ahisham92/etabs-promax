@@ -25,11 +25,12 @@ public static partial class SdbSave
     }
 
     /// <summary>The chords SAP2000 draws one fillet with: one per 10 mm of arc, in a model in metres or millimetres (Q04-millimetres of 2026-12-31: an I, a channel and a tube, as in
-    /// metres). In inches a fillet of 0.8 in has 3 (Q04-inches), where 10 mm would give 4, so it is taken as one per half an inch; no larger one was saved.</summary>
+    /// metres) or centimetres. In inches and feet one per 0.04 ft, 12.19 mm: an I of every fillet from 5 to 45 mm by half a millimetre in each unit gives 3, 4, 5 and 6 where this
+    /// does (NPQ14 K1 to K4, 2026-12-31).</summary>
     public static int SapFilletChords(double r)
     {
         var unit = filletUnitsInMetre > 0 ? filletUnitsInMetre : 1;
-        var step = Math.Abs(unit * 0.0254 - 1) < 1e-9 || Math.Abs(unit * 0.3048 - 1) < 1e-9 ? 0.0127 : 0.01;
+        var step = Math.Abs(unit * 0.0254 - 1) < 1e-9 || Math.Abs(unit * 0.3048 - 1) < 1e-9 ? 0.04 * 0.3048 : 0.01;
         return Math.Clamp((int)Math.Ceiling(Math.PI * r / unit / 2 / step - 1e-9), 3, 6);
     }
 
