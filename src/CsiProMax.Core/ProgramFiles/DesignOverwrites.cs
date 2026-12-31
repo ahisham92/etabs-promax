@@ -637,6 +637,7 @@ public sealed partial class EdbEdits
         if (!column && Model.Section(DesignSection).Field("Composite") is { } composite)
         {
             (composite.Field("HasOverwrites")!.Number, composite.Field("HasEnvelopes")!.Number) = (1, 0);
+            if (composite.Field("Results") is { } results) results.Number = 0;
             composite.Field("Envelopes")!.Items = null;
         }
         SetDouble(record.Items[12], BitConverter.Int64BitsToDouble((BitConverter.DoubleToInt64Bits(record.Items[12].Double) & ~0xFFFFFFFFL) | (uint)list.Count));

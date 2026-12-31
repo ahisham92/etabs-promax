@@ -42,8 +42,8 @@ public static class StructureTools
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"was":{"type":"string"},"color":{"type":"string"},"delete":{"type":"boolean"},"uses":{"type":"object","additionalProperties":{"type":"boolean"},"description":"What the group is used for, by the program's field names: Steel, Concrete, Composite (design groups); SAP2000 also Selection, SectionCut, Aluminum, ColdFormed, Stage, Bridge, AutoSeismic, AutoWind, MassWeight, ConcShell (Concrete Shell Design Group, held by the Engine)."}}}""",
             Ask.Changes, DefineGroup, a => $"{(a.Flag("delete") ? "Delete" : "Define")} the group {a.Text("name")}"),
         new("assign_group_data",
-            "Puts frames, slabs and walls (label@story) and joints (point@story, with joints) in a group, or takes them out with remove (Assign > Assign Objects to Group). The group is made when it is not there.",
-            """{"type":"object","required":["group","objects"],"properties":{"group":{"type":"string"},"objects":{"type":"array","items":{"type":"string"}},"joints":{"type":"boolean"},"remove":{"type":"boolean"},"replace":{"type":"boolean","description":"Replace Group: the group's other objects leave it first."}}}""",
+            "Puts frames, slabs and walls (label@story) and joints (point@story, with joints) in a group, or takes them out with remove (Assign > Assign Objects to Group). In a SAP2000 model kind says cable, tendon, solid or link, and objects are their names. The group is made when it is not there.",
+            """{"type":"object","required":["group","objects"],"properties":{"group":{"type":"string"},"objects":{"type":"array","items":{"type":"string"}},"joints":{"type":"boolean"},"kind":{"type":"string","enum":["cable","tendon","solid","link"]},"remove":{"type":"boolean"},"replace":{"type":"boolean","description":"Replace Group: the group's other objects leave it first."}}}""",
             Ask.Changes, AssignGroup, a => $"{(a.Flag("remove") ? "Take objects out of" : "Put objects in")} the group {a.Text("group")}"),
         new("define_section_cut",
             "Adds or deletes a section cut (Define > Section Cuts) from a group: the forces across the group's objects are reported after the analysis.",
@@ -149,7 +149,7 @@ public static class StructureTools
             foreach (var (l, s) in objects)
                 if (joints)
                 {
-                    var p = m.PointAssigns.Find(x => x.Point == l && x.Story == s);
+                    var p = m.PointOn(l, s);
                     if (p is null) m.PointAssigns.Add(p = new PointAssign { Point = l, Story = s });
                     p.Diaphragm = d.Length == 0 ? null : d;
                 }
@@ -250,7 +250,7 @@ public static class StructureTools
         if (pier is { Length: > 0 }) Name(pier);
         if (spandrel is { Length: > 0 }) Name(spandrel);
         foreach (var (l, s) in objects)
-            if (!m0.AreaAssigns.Exists(x => x.Label == l && x.Story == s) && !m0.LineAssigns.Exists(x => x.Label == l && x.Story == s))
+            if (m0.AreaOn(l, s) is null && m0.LineOn(l, s) is null)
                 throw new ToolInputException($"There is no wall or frame {l}@{s}.");
         return Core(link, m =>
         {
@@ -258,7 +258,7 @@ public static class StructureTools
             if (spandrel is { Length: > 0 }) AddLabel(m, "spandrel", spandrel);
             foreach (var (l, s) in objects)
             {
-                var extra = m.AreaAssigns.Find(x => x.Label == l && x.Story == s)?.Extra ?? m.LineAssigns.First(x => x.Label == l && x.Story == s).Extra;
+                var extra = m.AreaOn(l, s)?.Extra ?? m.LineAssigns.First(x => x.Label == l && x.Story == s).Extra;
                 if (pier is not null) PropertyDefs.Put(extra, "PIER", pier.Length == 0 ? null : Quote(pier));
                 if (spandrel is not null) PropertyDefs.Put(extra, "SPANDREL", spandrel.Length == 0 ? null : Quote(spandrel));
             }
@@ -342,11 +342,15 @@ public static class StructureTools
         var m0 = link.Model;
         var group = a.Need("group"); Name(group);
         var joints = a.Flag("joints");
-        var objects = Objects(a).Select(o =>
+        // SAP2000's cables, tendons, solids and links, by their own names (2026-12-31).
+        var kind = a.Text("kind", "");
+        var have = kind.Length == 0 ? null : m0.Target == ProgramOptions.Sap2000 && SapOtherObjects.Kinds.Contains(kind) ? SapOtherObjects.List(m0).Where(o => o.Kind == kind).Select(o => o.Name).ToHashSet(StringComparer.Ordinal)
+            : throw new ToolInputException("kind is one of cable, tendon, solid and link, in a SAP2000 model."); // SAP2000 itself
+        var objects = have is not null ? a.Texts("objects").Select(n => have.Contains(n) ? (kind.ToUpperInvariant(), n, "") : throw new ToolInputException($"There is no {kind} {n}.")).ToList() : Objects(a).Select(o =>
         {
             if (joints) return m0.Point(o.Label) is not null && m0.StoryIndex(o.Story) >= 0 ? ("POINT", o.Label, o.Story) : throw new ToolInputException($"There is no joint {o.Label}@{o.Story}.");
-            if (m0.LineAssigns.Exists(x => x.Label == o.Label && x.Story == o.Story)) return ("LINE", o.Label, o.Story);
-            if (m0.AreaAssigns.Exists(x => x.Label == o.Label && x.Story == o.Story)) return ("AREA", o.Label, o.Story);
+            if (m0.LineOn(o.Label, o.Story) is not null) return ("LINE", o.Label, o.Story);
+            if (m0.AreaOn(o.Label, o.Story) is not null) return ("AREA", o.Label, o.Story);
             throw new ToolInputException($"There is no frame, slab or wall {o.Label}@{o.Story}.");
         }).ToList();
         var remove = a.Flag("remove");
@@ -359,7 +363,7 @@ public static class StructureTools
             foreach (var (type, label, story) in objects)
             {
                 raw.Lines.RemoveAll(l => Tokenize(l) is { Count: >= 5 } t && t[0] == "GROUP" && Unquote(t[1]) == group && t[2] == type && Unquote(t[3]) == label && Unquote(t[4]) == story);
-                if (!remove) raw.Lines.Add("  " + Line(["GROUP", Quote(group), type, Quote(label), Quote(story)]));
+                if (!remove) raw.Lines.Add(GroupDefs.MemberLine(group, type, label, story));
             }
             return (JsonNode)new JsonObject { ["group"] = group, [remove ? "removed" : "added"] = objects.Count, ["members"] = Groups(m).First(g => g.Name == group).Members.Count };
         });

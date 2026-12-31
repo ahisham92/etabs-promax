@@ -63,6 +63,9 @@ public sealed class QuickTemplate
     public int? SecondaryNumber { get; set; }
     /// <summary>none, perimeter or intersecting.</summary>
     public string MomentFrame { get; set; } = "intersecting";
+    /// <summary>Special Moment Beams > Specify Type...: the row of Frame Assignments - Moment Frame Beam Connection Type that
+    /// every beam of the moment frames gets (Type, ConnLoc, SidePlOpt, RBSOption, x1 to x3 or a to c), or null (checklist 4.17, 2026-12-31).</summary>
+    public Dictionary<string, string>? MomentBeams { get; set; }
 
     // Staggered Truss
     public double VierendeelWidth { get; set; } = 2;
@@ -197,7 +200,8 @@ public static class QuickTemplates
         if (dia is not null && t.Diaphragm.StartsWith("semi", StringComparison.OrdinalIgnoreCase))
             foreach (var d in m.Diaphragms.Where(d => d.Name == dia)) d.Type = "SEMIRIGID";
         Supports(m, t, xs, ys, kind, m.Stories[0].Name);
-        if (t.Tendons is { } pt) Tendons(m, t, pt, xs, ys, t.FloorStory ?? stories[^1]);
+        // Every floor the template makes: SAFE's has one, on its datum; ETABS's one a story.
+        if (t.Tendons is { } pt) foreach (var s in t.FloorStory is { } only ? [only] : stories) Tendons(m, t, pt, xs, ys, s);
         return m;
     }
 
@@ -233,6 +237,20 @@ public static class QuickTemplates
         if (dia is not null && t.Diaphragm.StartsWith("semi", StringComparison.OrdinalIgnoreCase))
             foreach (var d in m.Diaphragms.Where(d => d.Name == dia)) d.Type = "SEMIRIGID";
         Supports(m, t, xs, ys, kind, m.Stories[low - 1].Name);
+        if (t.Tendons is { } pt)
+        {
+            // The form's values come in kN and m; the model's own slab gives the depth.
+            double f = 1 / (ModelUnits.ForceKn(m.Units.Force) ?? 1), l = 1 / (ModelUnits.LengthM(m.Units.Length) ?? 1), stress = f / (l * l);
+            QuickTendonLayer Own(QuickTendonLayer x) => new(x.Layout, x.Spacing * l, x.BandWidth * l);
+            pt = new(Own(pt.A), Own(pt.B), pt.Profile, pt.MinPrecompression * stress, pt.MaxPrecompression * stress, pt.BalanceRatio,
+                pt.StrandArea * l * l, pt.JackStress * stress, pt.StressingLoss * stress, pt.LongTermLoss * stress, pt.CgsTop * l, pt.CgsBottom * l);
+            if (xs.Length < 2 || ys.Length < 2) throw new ArgumentException("Tendons need two grid lines each way at least.");
+            foreach (var s in list)
+            {
+                t.SlabThickness = SlabDefs.SlabThicknessAt(m, s, [[xs[0] * 0.6 + xs[1] * 0.4, ys[0] * 0.6 + ys[1] * 0.4]]) ?? throw new ArgumentException("The slab section has no thickness to lay tendons in.");
+                Tendons(m, t, pt, xs, ys, s);
+            }
+        }
     }
 
     /// <summary>The section for this key: the one picked (Add to Model), else the template's own, made unless the model has it.</summary>
@@ -390,13 +408,13 @@ public static class QuickTemplates
             Put(t.DeadPattern, "Dead", l.DeadP, l.DeadMx, l.DeadMy);
             Put(t.LivePattern, "Live", l.LiveP, l.LiveMx, l.LiveMy);
             if (sizes.Count == 0) continue;
-            var joint = m.PointAssigns.Find(a => a.Point == point && a.Story == story);
+            var joint = m.PointOn(point, story);
             if (joint is null) m.PointAssigns.Add(joint = new PointAssign { Point = point, Story = story });
             AssignTables.Set(joint, new Dictionary<string, List<Dictionary<string, string>>> { [AssignTables.JointForceSize] = sizes });
         }
     }
 
-    // ---- SAFE's Add P/T ----
+    // ---- Add P/T (SAFE's and ETABS's Flat Slab form) ----
 
     private static void Tendons(StructuralModel m, QuickTemplate t, QuickTendons pt, double[] xs, double[] ys, string story)
     {
@@ -409,14 +427,18 @@ public static class QuickTemplates
         if (pt.CgsTop <= 0 || low <= pt.CgsTop) throw new ArgumentException("The slab is too thin for the tendons' distances from its top and bottom.");
         var steel = m.Materials.FirstOrDefault(x => x.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase))?.Name;
         // A new model's own tendon material in ETABS and SAFE: A416 Grade 270, 28500, 245.1 and 270 ksi (their own files).
-        steel ??= PropertyDefs.SetMaterial(m, "A416Gr270", null, "Tendon", "Grade 270", new Dictionary<string, double> { ["WEIGHTPERVOLUME"] = 76.97286, ["E"] = 196500614, ["A"] = 1.17e-5, ["FY"] = 1689905, ["FU"] = 1861584 }).Name;
+        double fu = 1 / (ModelUnits.ForceKn(m.Units.Force) ?? 1), lu = 1 / (ModelUnits.LengthM(m.Units.Length) ?? 1), su = fu / (lu * lu);
+        steel ??= PropertyDefs.SetMaterial(m, "A416Gr270", null, "Tendon", "Grade 270", new Dictionary<string, double> { ["WEIGHTPERVOLUME"] = 76.97286 * su / lu, ["E"] = 196500614 * su,
+            ["A"] = m.Units.Temperature.StartsWith("F", StringComparison.OrdinalIgnoreCase) ? 1.17e-5 / 1.8 : 1.17e-5, ["FY"] = 1689905 * su, ["FU"] = 1861584 * su }).Name;
         // A new SAFE model has SAFE's own Tendon1 (0.153 in²) already: it stays as it is, so nothing of it changes in the .FDB.
         if (!SlabDefs.TendonSectionList(m).Exists(x => x.Name == "Tendon1" && Math.Abs(x.StrandArea / pt.StrandArea - 1) < 0.001))
             SlabDefs.SetTendonSection(m, "Tendon1", steel, pt.StrandArea);
         Pattern(m, "PT-TRANSFER", "Prestress-Transfer"); Pattern(m, "PT-FINAL", "Prestress-Final");
         SlabDefs.SetHyperstatic(m, "PT-FINAL-HP", "PT-FINAL");
-        var jack = new SlabDefs.TendonJack("PT-TRANSFER", "PT-FINAL", pt.JackStress, "I");
+        var jack = new SlabDefs.TendonJack("PT-TRANSFER", "PT-FINAL", pt.JackStress, "J"); // End, as Q1's tendons
         var loss = new SlabDefs.TendonLoss("Fixed", pt.StressingLoss, pt.LongTermLoss);
+        // One name a tendon in the whole model, and none another tendon has (Add to Model from Template).
+        var taken = SlabDefs.Tendons(m).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var weight = m.ConcreteUnitWeight() * h; var parabola = pt.Profile.Equals("Parabola", StringComparison.OrdinalIgnoreCase); var n = 0;
         double x0 = xs[0] - t.LeftEdge, x1 = xs[^1] + t.RightEdge, y0 = ys[0] - t.BottomEdge, y1 = ys[^1] + t.TopEdge;
         Layer(pt.A, "A", xs, x0, x1, ys, y0, y1, true); Layer(pt.B, "B", ys, y0, y1, xs, x0, x1, false);
@@ -430,7 +452,8 @@ public static class QuickTemplates
             for (var i = 0; i + 1 < stops.Count; i++)
             {
                 double left = i == 0 ? h / 2 : pt.CgsTop, right = i + 2 == stops.Count ? h / 2 : pt.CgsTop, l = stops[i + 1] - stops[i], drape = low - (left + right) / 2;
-                spans.Add(new(l, left, low, right, parabola ? 0 : 0.1, parabola ? 0 : 0.1, 0.5));
+                // A Reverse Parabola turns a tenth of the span in; a Parabola has no such points, as ETABS saved one (A and B 0, W08).
+                spans.Add(new(l, left, low, right, parabola ? 0 : 0.1, parabola ? 0 : 0.1, 0.5, parabola ? "Parabola" : "Reverse Parabola"));
                 if (drape > 0) force = Math.Max(force, pt.BalanceRatio * weight * l * l / (8 * drape)); // per width: P = w L² / 8a
             }
             force = Math.Clamp(force, pt.MinPrecompression * h, pt.MaxPrecompression * h);
@@ -438,7 +461,8 @@ public static class QuickTemplates
             void Draw(double at, double width)
             {
                 double[] p = x ? [a0, at] : [at, a0], q = x ? [a1, at] : [at, a1];
-                SlabDefs.SetTendon(m, "T" + ++n, story, [p, q], spans, "Tendon1", Math.Max(1, (int)Math.Ceiling(force * width / each - 1e-9)), false, jack, loss, letter);
+                while (!taken.Add("T" + ++n)) { }
+                SlabDefs.SetTendon(m, "T" + n, story, [p, q], spans, "Tendon1", Math.Max(1, (int)Math.Ceiling(force * width / each - 1e-9)), false, jack, loss, letter);
             }
             if (layer.Layout.Equals("Banded", StringComparison.OrdinalIgnoreCase))
             {
@@ -446,8 +470,12 @@ public static class QuickTemplates
                 for (var i = 0; i < lines.Length; i++)
                 {
                     double lo = i == 0 ? c0 : (lines[i - 1] + lines[i]) / 2, hi = i + 1 == lines.Length ? c1 : (lines[i] + lines[i + 1]) / 2;
-                    // Two tendons in the band, each at the middle of its half, sharing the strip's force.
-                    foreach (var side in new[] { -1, 1 }) Draw(Math.Clamp(lines[i] + side * layer.BandWidth / 4, c0 + h / 2, c1 - h / 2), (hi - lo) / 2);
+                    // Five tendons a fifth of the band apart, sharing the strip's force: ETABS 23.2's Quick Tendon Layout put them so
+                    // (Q1, 2026-12-31: a band of 1524 mm, tendons at 0, 304.8 and 609.6 mm each side of the strip's line).
+                    var at = Enumerable.Range(-2, 5).Select(k => lines[i] + k * layer.BandWidth / 5).ToList();
+                    // At a slab's edge the band moves in, so that every tendon is in the slab.
+                    var shift = Math.Max(0, c0 + h / 2 - at[0]) - Math.Max(0, at[^1] - (c1 - h / 2));
+                    foreach (var one in at) Draw(one + shift, (hi - lo) / 5);
                 }
             }
             else if (layer.Layout.Equals("Distributed", StringComparison.OrdinalIgnoreCase))
@@ -462,6 +490,7 @@ public static class QuickTemplates
     }
 
     // ---- steel deck ----
+
 
     private static void SteelDeck(StructuralModel m, QuickTemplate t, double[] xs, double[] ys, List<string> stories, string? dia)
     {
@@ -489,9 +518,17 @@ public static class QuickTemplates
                 m.AddColumn(x, y, story, momentAll || momentPerimeter && (EdgeX(x) || EdgeY(y)) ? latCol : gravCol);
             if (t.FloorStory is { } floor && floor != story) continue; // SAFE: columns only, below and above the floor
             foreach (var y in ys) for (var i = 0; i + 1 < xs.Length; i++)
-                Gravity(m.AddBeam(xs[i], y, xs[i + 1], y, story, momentAll || momentPerimeter && EdgeY(y) ? latBm : gravBm));
+            {
+                var moment = momentAll || momentPerimeter && EdgeY(y);
+                var b = m.AddBeam(xs[i], y, xs[i + 1], y, story, moment ? latBm : gravBm);
+                Gravity(b); Moment(b, moment);
+            }
             foreach (var x in xs) for (var j = 0; j + 1 < ys.Length; j++)
-                Gravity(m.AddBeam(x, ys[j], x, ys[j + 1], story, momentAll || momentPerimeter && EdgeX(x) ? latBm : gravBm));
+            {
+                var moment = momentAll || momentPerimeter && EdgeX(x);
+                var b = m.AddBeam(x, ys[j], x, ys[j + 1], story, moment ? latBm : gravBm);
+                Gravity(b); Moment(b, moment);
+            }
             if (t.SecondaryBeams)
             {
                 var alongX = t.SecondaryDirection.Equals("X", StringComparison.OrdinalIgnoreCase);
@@ -521,6 +558,10 @@ public static class QuickTemplates
                 }
         }
 
+        void Moment(LineAssign b, bool moment)
+        {
+            if (moment && t.MomentBeams is { Count: > 0 } row) AssignTables.Set(b, new Dictionary<string, List<Dictionary<string, string>>> { [MomentBeam.Table] = [new(row)] });
+        }
         void Gravity(LineAssign b) { if (b.Section == gravBm && gravBm != latBm) PropertyDefs.SetReleases(b, ["M2", "M3"], ["M2", "M3"]); }
     }
 

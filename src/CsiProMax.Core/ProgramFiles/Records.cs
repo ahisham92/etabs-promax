@@ -26,6 +26,7 @@ public sealed class Value
         public List<Value>? Items, After;
         public string? Class;
         public int Format, Rows, Columns, Depth, Pad;
+        public int? FileFormat;
         public long Number;
         public Packed? Packed;
     }
@@ -73,6 +74,10 @@ public sealed class Value
     /// <summary>A record: its class and format number. Null when the program wrote "no record" (a 0 byte).</summary>
     public string? Class { get => Rare?.Class; init { if (value is not null) Own().Class = value; } }
     public int Format { get => Rare?.Format ?? 0; init { if (value != 0) Own().Format = value; } }
+
+    /// <summary>The number the file itself gives the record, when it is newer than any known and was read as <see cref="Format"/>.</summary>
+    public int? FileFormat { get => Rare?.FileFormat; init { if (value is not null) Own().FileFormat = value; } }
+
     /// <summary>The fields of a record or group, the items of a list or table, the fields of a Z(...); null when the
     /// list, table or record is not there (the program wrote 0).</summary>
     public List<Value>? Items
@@ -129,7 +134,7 @@ public sealed class Value
     /// <summary>A deep copy: a new record built from one the program wrote (EdbEdits) never shares a value with it.</summary>
     public Value Clone() => new()
     {
-        Kind = Kind, Name = Name, Number = Number, Bytes = (byte[])Bytes.Clone(), Class = Class, Format = Format,
+        Kind = Kind, Name = Name, Number = Number, Bytes = (byte[])Bytes.Clone(), Class = Class, Format = Format, FileFormat = FileFormat,
         Items = Kept is null ? Items?.Select(v => v.Clone()).ToList() : null,
         Kept = Kept, // after Items, whose setting unpacks
         Rows = Rows, Columns = Columns, Depth = Depth,
@@ -201,7 +206,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
         // Z(...) just before it held 0, so it must see that Z here too. Read into a fresh list on its own, a top-level
         // Y(...) never read its fields and a section that ReadSection reads whole was refused (Ehab 2026-12-14, PR 761,
         // who wrapped Section.19.14@8's Z(...) Y(...) in a group to get past it).
-        Value? previous = null;
+        Value? previous = null, begun = null; // begun: an F(...) list's first item, for the E(...) with the others (the second tower, 2026-12-31)
         using var written = new MemoryStream();
         bool Same(int from, int to, IEnumerable<Value> values)
         {
@@ -214,12 +219,14 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             if (f.Kind is not (Kind.List or Kind.ListNoFlag) || (f.Kind == Kind.List && Flag(at, end, "list") == 0))
             {
                 var values = new List<Value>();
-                if (previous is not null) values.Add(previous);
+                if (f.Kind == Kind.RestOfList && begun is not null) values.Add(begun);
+                else if (previous is not null) values.Add(previous);
                 var known = values.Count;
                 var from = at;
                 at = Read(f, at, values, end);
                 same &= Same(from, at, values.Skip(known));
                 if (values.Count > known) previous = values[^1];
+                if (previous?.Kind == Kind.FirstOfList) begun = previous;
                 continue;
             }
             previous = new Value { Kind = f.Kind, Name = f.Name };
@@ -358,12 +365,14 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 if (guid == NothingObject) { output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid }); return after + length; }
                 Need(after, length + 4, end);
                 var format = Int(after + length);
+                int? own = null;
+                if (layouts.Newest(GuidLayout(guid), format, version) is { } known) (own, format) = (format, known);
                 var layout = layouts.Of(GuidLayout(guid), format, version) ?? throw UnknownRecord.At(GuidLayout(guid), format, start);
                 Reached = Math.Max(Reached, start);
                 var fields = new List<Value>(layout.Count());
                 at = after + length + 4;
                 foreach (var inner in layout) at = Read(inner, at, fields, end);
-                output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid, Format = format, Items = fields });
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid, Format = format, FileFormat = own, Items = fields });
                 return at;
             }
             case Kind.FirstOfList:
@@ -443,6 +452,8 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 Need(after, length + 4, end);
                 var cls = Encoding.UTF8.GetString(data, after, length);
                 var format = Int(after + length);
+                int? own = null;
+                if (layouts.Newest(cls, format, version) is { } known) (own, format) = (format, known);
                 // A line Class<Owner@n wins inside a record of class Owner: ETABS 23.2 writes two different records
                 // under one name and format (S_PTStressCheckData@2 is a strip on its own and 29 bytes inside a
                 // S_PTStressCheck; Model-C and Model-A saved by 23.2, 2026-12-04).
@@ -458,8 +469,8 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 // The byte that says a design's results follow is the last of the concrete preferences; the steel ones keep it
                 // before their own "has overwrites" byte (SAP2000 24 to 26 models with one and not the other, 2026-12-30).
                 if (owners.Count == 0 && cls.EndsWith("Preferences", StringComparison.Ordinal)) designed = data[at - (cls == "S_SteelPreferences" ? 2 : 1)] == 1;
-                output.Add(before is null ? new Value { Kind = f.Kind, Name = f.Name, Class = cls, Format = format, Items = fields }
-                    : new Value { Kind = f.Kind, Name = f.Name, Class = cls, Format = format, Kept = new(before, start, at) });
+                output.Add(before is null ? new Value { Kind = f.Kind, Name = f.Name, Class = cls, Format = format, FileFormat = own, Items = fields }
+                    : new Value { Kind = f.Kind, Name = f.Name, Class = cls, Format = format, FileFormat = own, Kept = new(before, start, at) });
                 return at;
             }
             case Kind.List or Kind.ListNoFlag or Kind.Table:
@@ -493,8 +504,11 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 // when that number is not 0: a beam's web openings, whose list is there only when it has some (OW01,
                 // ETABS 23.2, 2026-12-23). After a list, read only when the byte just before that list is 1: the design envelopes
                 // of composite beams, which follow all of their overwrites (OW01, and design-small of 2026-12-24 with 12 beams and none).
+                // The byte named Results two before that one says the same when the Run designed them and no overwrite is the user's
+                // (DE8-16, CW1-10 and CW2-17 of 2026-12-31: 13, 12 and 12 beams; such a file could not be opened).
                 if (output.Count == 0 || !(output[^1] is { Kind: Kind.Present, Items: null } or { Kind: Kind.Int32, Number: not 0 })
-                    && !(output is [.., { Kind: Kind.Byte, Number: 1 }, { Kind: Kind.List }]))
+                    && !(output is [.., { Kind: Kind.Byte, Number: 1 }, { Kind: Kind.List }])
+                    && !(output is [.., { Kind: Kind.Byte, Name: "Results", Number: 1 }, { Kind: Kind.Byte }, { Kind: Kind.Byte }, { Kind: Kind.List }]))
                 {
                     output.Add(new Value { Kind = f.Kind, Name = f.Name });
                     return at;
@@ -664,19 +678,21 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 var guid = Encoding.UTF8.GetBytes(value.Class!);
                 WriteLength(guid.Length, output); output.Write(guid);
                 if (value.Class == NothingObject) return;
-                BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Format); output.Write(buffer[..4]);
+                BinaryPrimitives.WriteInt32LittleEndian(buffer, value.FileFormat ?? value.Format); output.Write(buffer[..4]);
                 foreach (var v in value.Items!) Write(v, output);
                 return;
             }
             case Kind.FirstOfList:
                 if (value.Items is null) { output.WriteByte(0); return; }
-                if (value.Items.Count != (value.Columns > 0 ? 1 : 0)) throw new InvalidDataException($"A list of {value.Columns} written with its first item only holds {value.Items.Count}.");
+                // A list made here with its one item and no count (a new model's one tower) is a list of one.
+                var all = value.Columns == 0 ? value.Items.Count : value.Columns;
+                if (value.Items.Count != (all > 0 ? 1 : 0)) throw new InvalidDataException($"A list of {all} written with its first item only holds {value.Items.Count}.");
                 output.WriteByte(1);
-                BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Columns); output.Write(buffer[..4]);
+                BinaryPrimitives.WriteInt32LittleEndian(buffer, all); output.Write(buffer[..4]);
                 foreach (var v in value.Items) Write(v, output);
                 return;
             case Kind.RestOfList:
-                foreach (var v in value.Items!) Write(v, output);
+                foreach (var v in value.Items ?? []) Write(v, output);
                 return;
             case Kind.Tail:
                 if (value.Items is not null) foreach (var v in value.Items) Write(v, output);
@@ -694,7 +710,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 if (value.Kept is { } kept) { kept.Reader.WriteAsRead(kept.Start, kept.End, output); return; }
                 var name = Encoding.UTF8.GetBytes(value.Class);
                 WriteLength(name.Length, output); output.Write(name);
-                BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Format); output.Write(buffer[..4]);
+                BinaryPrimitives.WriteInt32LittleEndian(buffer, value.FileFormat ?? value.Format); output.Write(buffer[..4]);
                 foreach (var v in value.Items!) Write(v, output);
                 return;
             case Kind.List or Kind.ListNoFlag or Kind.Table:

@@ -17,7 +17,7 @@ public static partial class S2kReader
     {
         MassSourceOf(m, use("MASS SOURCE"));
         RebarSizes(m, use("REBAR SIZES"), notes);
-        Groups(m, use("GROUPS 1 - DEFINITIONS"), use("GROUPS 2 - ASSIGNMENTS"), joints, jointAt, frameAt, areaAt, stories);
+        Groups(m, use("GROUPS 1 - DEFINITIONS"), use("GROUPS 2 - ASSIGNMENTS"), joints, jointAt, frameAt, areaAt, stories, table => t.GetValueOrDefault(table) ?? []);
         Cuts(m, use("SECTION CUTS 1 - GENERAL"), use("SECTION CUTS 2 - ADVANCED LOCAL AXES"), use("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS"));
         Constraints(m, use, t, joints, jointAt, notes);
         Springs(m, use("JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED"), joints, jointAt, notes);
@@ -96,7 +96,7 @@ public static partial class S2kReader
         : ProgramFiles.EdbModel.ColourNames.Values.FirstOrDefault(x => x.Equals(c, StringComparison.OrdinalIgnoreCase)) ?? (c.Equals("Gray", StringComparison.OrdinalIgnoreCase) ? "Gray" : c);
 
     private static void Groups(StructuralModel m, List<Dictionary<string, string>> defs, List<Dictionary<string, string>> members, Dictionary<string, Xyz> joints,
-        Func<string, string> jointAt, Dictionary<string, (string Label, string Story)> frameAt, Dictionary<string, (string Label, string Story)> areaAt, List<string> stories)
+        Func<string, string> jointAt, Dictionary<string, (string Label, string Story)> frameAt, Dictionary<string, (string Label, string Story)> areaAt, List<string> stories, Func<string, List<Dictionary<string, string>>> table)
     {
         // "ALL" is SAP2000's own; a group named for a story is the one CSI ProMax writes for it when it has members and all
         // of them are on that story. An empty one, or one reaching other stories, is the engineer's own (edit carry,
@@ -111,6 +111,7 @@ public static partial class S2kReader
         var own = new HashSet<string>(stories.Where(s => members.Where(r => S(r, "GroupName").Equals(s, StringComparison.OrdinalIgnoreCase)).ToList() is { Count: > 0 } held
             && held.All(r => string.Equals(On(r), s, StringComparison.OrdinalIgnoreCase))), StringComparer.OrdinalIgnoreCase);
         bool Skip(string g) => g.Length == 0 || g.Equals("ALL", StringComparison.OrdinalIgnoreCase) || own.Contains(g);
+        var others = GroupDefs.Others.ToDictionary(o => o.Word, o => table(SapOtherObjects.Connectivity(o.Type.ToLowerInvariant())).Select(r => S(r, o.Type)).ToHashSet(StringComparer.Ordinal));
         var lines = new List<string>();
         var names = defs.Select(r => S(r, "GroupName")).Concat(members.Select(r => S(r, "GroupName"))).Where(g => !Skip(g)).Distinct(StringComparer.Ordinal).ToList();
         foreach (var g in names)
@@ -135,6 +136,11 @@ public static partial class S2kReader
                 "JOINT" when joints.ContainsKey(label) => jointAt(label).Split('@') is var j ? ("POINT", j[0], j[1]) : null,
                 "FRAME" when frameAt.TryGetValue(label, out var f) => ("LINE", f.Label, f.Story),
                 "AREA" when areaAt.TryGetValue(label, out var a) => ("AREA", a.Label, a.Story),
+                // SAP2000 calls a cable and a tendon "Frame" here, as the three share their names (CK13-all, SAP2000 26.3, 2026-12-31).
+                "FRAME" when others["CABLE"].Contains(label) => ("CABLE", label, ""),
+                "FRAME" when others["TENDON"].Contains(label) => ("TENDON", label, ""),
+                // A solid or link by its own name, on no story.
+                "CABLE" or "TENDON" or "SOLID" or "LINK" when others[type].Contains(label) => (type, label, ""),
                 _ => null,
             };
             if (member is var (k, l, s)) lines.Add("  " + Line(["GROUP", Quote(g), k, Quote(l), Quote(s)]));
@@ -188,7 +194,7 @@ public static partial class S2kReader
                 byValues[key] = name;
             }
             var at = jointAt(j).Split('@');
-            var pa = m.PointAssigns.Find(p => p.Point == at[0] && p.Story == at[1]);
+            var pa = m.PointOn(at[0], at[1]);
             if (pa is null) m.PointAssigns.Add(pa = new PointAssign { Point = at[0], Story = at[1] });
             PropertyDefs.Put(pa.Extra, "SPRINGPROP", Quote(name));
         }

@@ -57,7 +57,9 @@ public static class SdbModel
     public static StructuralModel Read(ProgramFile file, string title = "Model", IReadOnlyList<SapKept.Item>? beside = null)
     {
         var section = Section(file);
-        var model = S2kReader.Read(new Writer(section, file.Program, file.Version) { Beside = beside ?? [] }.Write().Text, title).Model;
+        var writer = new Writer(section, file.Program, file.Version) { Beside = beside ?? [] };
+        var model = S2kReader.Read(writer.Write().Text, title).Model;
+        model.ColoursOfFile = Colours(writer);
         // Define > Foundation Properties: SAP2000's text file has no rows of them, so the Engine's own table is filled from
         // the records (SdbEdits.Foundations, sap2000-objects part 3, 2026-12-04), and a save writes back what changed.
         // Drawn sections (Section Designer): their shapes in the Engine's own lines, so they are shown and edited there (SDS, 2026-12-24).
@@ -72,6 +74,21 @@ public static class SdbModel
         if (SdbEdits.FoundationAssemblies(section) is { Count: > 0 } drawn3)
             (model.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundationAssemblies.Table] = drawn3;
         return model;
+    }
+
+    /// <summary>The colours of the file's definitions and devices, for View by Colors of (2026-12-31).</summary>
+    static ViewColours.OfFile Colours(Writer w)
+    {
+        var all = new ViewColours.OfFile();
+        void Put(string kind, string table, string named)
+        {
+            foreach (var row in w.RowsOf(table))
+                if (row.Find(c => c.Key == named).Value is { Length: > 0 } name && row.Find(c => c.Key == "Color").Value is { Length: > 0 } colour) all.Names[(kind, name)] = colour;
+        }
+        Put(ViewColours.Materials, "MATERIAL PROPERTIES 01 - GENERAL", "Material"); Put(ViewColours.Frames, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
+        Put(ViewColours.Shells, "AREA SECTION PROPERTIES", "Section"); Put(ViewColours.Groups, "GROUPS 1 - DEFINITIONS", "GroupName");
+        all.Devices.AddRange(w.RowsOf("OPTIONS - COLORS - DISPLAY").Select(r => r.ToDictionary(c => c.Key, c => c.Value)));
+        return all;
     }
 
     /// <summary>The file's model as SAP2000's table text.</summary>
@@ -218,6 +235,9 @@ public static class SdbModel
             Fill();
             return tables.ToDictionary(t => t.Key.ToUpperInvariant(), t => t.Value.Rows, StringComparer.OrdinalIgnoreCase);
         }
+
+        /// <summary>One table's rows, after <see cref="Write"/>.</summary>
+        public List<List<(string Key, string Value, string From)>> RowsOf(string table) => tables.TryGetValue(table, out var t) ? t.Rows : [];
 
         /// <summary>Values the Engine keeps beside the file, put into their rows.</summary>
         public IReadOnlyList<SapKept.Item> Beside { get; init; } = [];
@@ -3711,6 +3731,7 @@ public static class SdbModel
                 var type = f.Field("Type")!.Number;
                 // A code's spectrum or a generated history has the code's number after its type (Q1t to Q1x, Q2, 2026-12-23).
                 var code = f.Items![3].Number;
+                if (type == 2 && code == 8 && Matched(f, name, from, functions)) continue;
                 var shape = SapFunctionRecords.Of(type, code);
                 if (shape is null && code != 1) notes.Add($"Function {name} is of a code or kind not learnt yet (type {type}, number {code}); read as a user function.");
                 (string Table, string X, string Y)? kind = type switch
@@ -3745,6 +3766,35 @@ public static class SdbModel
                     foreach (var (column, value) in SapFunctionRecords.Read(f, shape)) Add(row, column, value, from + " (Q2)");
                 }
             }
+        }
+
+        /// <summary>A time history matched to a response spectrum (SAP2000 26.3's own saves L418-M1 and M2, 2026-12-31): the record keeps
+        /// the matched history itself, its time step and what was chosen on the form. SAP2000's text file leaves such a function out, so
+        /// the names are those of the table list; until then a file with one did not open.</summary>
+        bool Matched(Value f, string name, string from, List<Value> functions)
+        {
+            if (f.Items!.Find(v => v?.Class == "THSCALING") is not { } kept || kept.Field("History")?.Items is not { Count: > 0 } history || kept.Field("Step")?.Double is not > 0) return false;
+            var step = kept.Field("Step")!.Double;
+            string Of(string field) => kept.Field(field)!.Number is var at && at >= 1 && at <= functions.Count ? functions[(int)at - 1].Field("Name")!.Text : "Program Default";
+            string? Units(string field) => Word("Acceleration units of a matched time history", kept.Field(field)!.Number, (3, "g Units"));
+            for (var k = 0; k < history.Count; k++)
+            {
+                var row = Row("FUNCTION - TIME HISTORY - MATCHED TO RESPONSE SPECTRUM");
+                Add(row, "Name", name, from + ".Name");
+                Add(row, "Time", N(Math.Round(k * step, 9)), from + ".Step");
+                Add(row, "Value", N(history[k].Double), from + ".History");
+                if (k > 0) continue;
+                Add(row, "TargetRS", Of("Target"), from + ".Target -> Functions");
+                Add(row, "RSAccUnits", Units("TargetUnits"), from + ".TargetUnits");
+                Add(row, "RefAccTH", Of("Reference"), from + ".Reference -> Functions");
+                Add(row, "RefTHAccUnits", Units("ReferenceUnits"), from + ".ReferenceUnits");
+                Add(row, "SpecMatchMethod", Word("Spectral matching", kept.Field("Method")!.Number, (1, "Frequency Domain"), (2, "Time Domain")), from + ".Method");
+                Add(row, "FreqRangeOption", Word("Frequency range", kept.Field("Range")!.Number, (1, "Program Determined"), (2, "User Defined")), from + ".Range");
+                if (kept.Field("Range")!.Number == 2) { Add(row, "FreqF1", N(kept.Field("F1")!.Double), from + ".F1"); Add(row, "FreqF2", N(kept.Field("F2")!.Double), from + ".F2"); }
+                Add(row, "nRecur", N(kept.Field("Recursions")!.Number), from + ".Recursions");
+                Add(row, "RecurFact", N(kept.Field("Factor")!.Double), from + ".Factor");
+            }
+            return true;
         }
 
         /// <summary>Diaphragm constraints about global Z and the joints in them (sap-writer x055: ConstraintDef.SetDiaphragm(D1, Z,
@@ -3913,21 +3963,23 @@ public static class SdbModel
                 Add(row, "MassWeight", Yes(At(g, 12).Number), from + ".12");
                 Add(row, "Color", ColorOrNumber(g.Field("Color")!.Number), from + ".Color");
                 // Ten (count, list) pairs from field 18 on, one per kind of object: the second holds joints, the
-                // third frames, the fourth areas (by their 1-based place in their lists: sap-writer x004, area 1 in G2).
-                // The others are not learnt yet.
+                // third frames, cables and tendons, the fourth areas (by their 1-based place in their lists: sap-writer x004, area 1 in G2),
+                // the fifth solids and the sixth links. The others are not learnt yet.
                 for (var slot = 0; slot < 10; slot++)
                 {
                     var pair = At(g, 18 + slot);
-                    var members = Items(At(pair, 1));
+                    // The list can be longer than its count: SAP2000's import of a text file leaves empty places, 0, after the objects (CK13, 2026-12-31).
+                    var members = Items(At(pair, 1)).Where(v => v.Number > 0).ToList();
                     if (members.Count == 0) continue;
-                    var (type, list) = slot switch { 1 => ("Joint", points), 2 => ("Frame", frames), 3 => ("Area", areas), _ => ((string?)null, (List<Value>?)null) };
+                    var (type, list) = slot switch { 1 => ("Joint", points), 2 => ("Frame", frames), 3 => ("Area", areas), 4 => ("Solid", List(model, "Solids")), 5 => ("Link", List(model, "Links")), _ => ((string?)null, (List<Value>?)null) };
                     if (type is null) { notes.Add($"Group {name} holds objects of kind {slot}, which is not learnt yet; they are left out."); continue; }
                     for (var k = 0; k < members.Count; k++)
                     {
                         var r = Row("GROUPS 2 - ASSIGNMENTS");
                         Add(r, "GroupName", name, from + ".Name");
+                        // SAP2000 keeps cables and tendons among the frames, and calls them frames in this table (CK13-all).
                         Add(r, "ObjectType", type, $"{from}.{18 + slot}");
-                        Add(r, "ObjectLabel", Object(list!, members[k].Number, $"Group {name}'s {type.ToLowerInvariant()}"), $"{from}.{18 + slot}.1[{k}] -> {(slot switch { 1 => "Points", 2 => "Frames", _ => "Areas" })}");
+                        Add(r, "ObjectLabel", Object(list!, members[k].Number, $"Group {name}'s {type.ToLowerInvariant()}"), $"{from}.{18 + slot}.1[{k}] -> {(slot switch { 1 => "Points", 2 => "Frames", 3 => "Areas", 4 => "Solids", _ => "Links" })}");
                     }
                 }
             }

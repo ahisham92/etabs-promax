@@ -50,8 +50,8 @@ public static class FileMenuTools
             """{"type":"object","required":["path","text"],"properties":{"path":{"type":"string"},"text":{"type":"string"},"open":{"type":"boolean"}}}""",
             Ask.Always, WriteExport, a => $"Write {Path.GetFileName(a.Text("path"))}"),
         new("write_picture_file",
-            "Writes a picture the Engine's page took (File > Capture Picture: the screen, the Engine's window or its current view) at 'path', from 'base64' (the file's bytes, already in the file's format: .bmp, .dib, .jpg, .jpeg, .jpe, .jfif, .gif, .tif, .tiff, .png, .emf, .pdf; a .dxf comes as 'text'). Only those file types.",
-            """{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"base64":{"type":"string"},"text":{"type":"string"}}}""",
+            "Writes a picture the Engine's page took (File > Capture Picture: the screen, the Engine's window or its current view) at 'path', from 'base64' (the file's bytes, already in the file's format: .bmp, .dib, .jpg, .jpeg, .jpe, .jfif, .gif, .tif, .tiff, .png, .emf, .pdf; a .dxf comes as 'text'), or the video of File > Create Video (.avi; 'append' true adds the bytes to the end of the file, as a video is sent in parts). Only those file types.",
+            """{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"base64":{"type":"string"},"text":{"type":"string"},"append":{"type":"boolean"}}}""",
             Ask.Always, WritePicture, a => $"Write {Path.GetFileName(a.Text("path"))}"),
         new("project_information",
             "Reads the model's File > Project Information (every field by the program's table field key: ClientName, ProjectName, ProjectNum, CompanyName, CompanyLogo, Engineer, Checker, Supervisor, ModelGUID, ModelName, ModelDesc, RevisionNum, IssueNum; each with the label the form shows) and its File > Comments and Log text.",
@@ -66,7 +66,7 @@ public static class FileMenuTools
             """{"type":"object","required":["text"],"properties":{"text":{"type":"string"}}}""",
             Ask.Changes, SetLog, a => "Change the model's comments and log"),
         new("read_text_file",
-            "Reads a text file of the model (File > Show Input/Output Text Files: its .$et, .e2k, .LOG, .OUT, .txt and the like) at 'path' and gives its text. A file that is not text, or larger than 8 MB, is refused.",
+            "Reads a text file of the model (File > Show Input/Output Text Files: its .$et, .e2k, .LOG, .OUT, .txt and the like) at 'path' and gives its text. A drawing (.dwg) is given as the .dxf text of the same drawing. A file that is not text, or larger than 8 MB, is refused.",
             """{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}""",
             Ask.Never, ReadTextFile),
         new("write_report_file",
@@ -189,7 +189,7 @@ public static class FileMenuTools
     }
 
     /// <summary>The files write_picture_file may write: File > Capture Picture's types, nothing else.</summary>
-    public static readonly string[] PictureExtensions = [".bmp", ".dib", ".jpg", ".jpeg", ".jpe", ".jfif", ".gif", ".tif", ".tiff", ".png", ".emf", ".pdf", ".dxf"];
+    public static readonly string[] PictureExtensions = [".bmp", ".dib", ".jpg", ".jpeg", ".jpe", ".jfif", ".gif", ".tif", ".tiff", ".png", ".emf", ".pdf", ".dxf", ".avi"];
 
     private static JsonNode WritePicture(JsonElement a, ICsiLink e)
     {
@@ -208,7 +208,12 @@ public static class FileMenuTools
         }
         else bytes = Encoding.ASCII.GetBytes(a.Need("text"));
         if (bytes.Length == 0) throw new ToolInputException("The picture is empty.");
-        Write(path, p => File.WriteAllBytes(p, bytes));
+        if (ext == ".avi" && a.TryGetProperty("append", out var append) && append.ValueKind == JsonValueKind.True)
+        {
+            using var more = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
+            more.Write(bytes);
+        }
+        else Write(path, p => File.WriteAllBytes(p, bytes));
         return new JsonObject { ["saved"] = path, ["bytes"] = bytes.Length };
     }
 
@@ -284,6 +289,7 @@ public static class FileMenuTools
     {
         var path = FilePath(a, "");
         if (!File.Exists(path)) throw new ToolInputException($"There is no file at {path}.");
+        if (path.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase)) return DwgAsDxf(path);
         var size = new FileInfo(path).Length;
         if (size > TextFileLimit) throw new ToolInputException($"{Path.GetFileName(path)} is {size / 1048576.0:0.#} MB; only text files up to 8 MB are shown.");
         byte[] bytes;
@@ -291,6 +297,23 @@ public static class FileMenuTools
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new EtabsException($"{path} could not be read: {ex.Message}"); }
         if (bytes.Take(8192).Contains((byte)0)) throw new ToolInputException($"{Path.GetFileName(path)} is not a text file.");
         return new JsonObject { ["path"] = path, ["text"] = Encoding.UTF8.GetString(bytes), ["bytes"] = bytes.Length };
+    }
+
+    /// <summary>A .dwg as the text of the same drawing in DXF, so that every import of a .dxf (grids, floor plan, 3D model, user
+    /// mesh) takes a .dwg too, in ETABS, SAP2000 and SAFE models (Ahmed 2026-12-31: Joey's Cobalt takes both). Read by ACadSharp, AutoCAD is not needed.</summary>
+    private static JsonNode DwgAsDxf(string path)
+    {
+        try
+        {
+            using var made = new MemoryStream();
+            using (var writer = new ACadSharp.IO.DxfWriter(made, CsiProMax.Tools.ReadCadDrawingTool.Open(path), false)) writer.Write();
+            var bytes = made.ToArray();
+            return new JsonObject { ["path"] = path, ["text"] = Encoding.UTF8.GetString(bytes), ["bytes"] = bytes.Length };
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            throw new ToolInputException($"{Path.GetFileName(path)} could not be read ({ex.Message}). Save it in AutoCAD as DXF, or as a 2018 or 2013 DWG, and import that.");
+        }
     }
 
     private static string FilePath(JsonElement a, string ext)
@@ -351,6 +374,30 @@ public static class FileMenuTools
         return tables;
     }
 
+    /// <summary>ETABS's own tables for an Access file, which its File > Import takes as a new model (it refused the Engine's simpler ones at
+    /// Program Control: CK11, 2026-12-31). A form that ticks every table of the Engine's gives them all; some ticked give those, with the program and units.</summary>
+    private static List<ModelTable> EtabsOwn(StructuralModel m, JsonElement a, List<string> left)
+    {
+        var picked = a.Texts("tables").Where(x => x.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var all = EtabsOwnTables.Of(m, left);
+        if (picked.Count == 0 || ModelTables.Export(m).Where(t => t.Rows.Count > 0).All(t => picked.Contains(t.Name))) return all;
+        // The Engine has one table where ETABS has one a kind: a beam's, a column's and a brace's bays and objects. // ETABS itself
+        string Ours(string name) => name switch
+        {
+            "Point Bays" => ModelTables.Points,
+            "Beam Bays" or "Column Bays" or "Brace Bays" or "Beam Object Connectivity" or "Column Object Connectivity" or "Brace Object Connectivity" => ModelTables.Frames,
+            "Floor Bays" or "Wall Bays" or "Null Area Bays" or "Floor Object Connectivity" or "Wall Object Connectivity" or "Null Area Object Connectivity" => ModelTables.Areas,
+            "Wall Property Definitions - Specified" => ModelTables.Walls,
+            "Frame Loads Assignments - Distributed" => ModelTables.FrameLoads,
+            "Area Load Assignments - Uniform" => ModelTables.AreaLoads,
+            "Joint Loads Assignments - Force" => ModelTables.JointLoads,
+            _ => name,
+        };
+        var some = all.Where(t => t.Name == "Program Control" || picked.Contains(t.Name) || picked.Contains(Ours(t.Name))).ToList();
+        if (some.Count < 2) throw new ToolInputException("No table was picked.");
+        return some;
+    }
+
     private static JsonNode ExportTables(JsonElement a, ICsiLink e)
     {
         var o = Offline(e);
@@ -371,7 +418,8 @@ public static class FileMenuTools
         var access = a.Text("format").Equals("access", StringComparison.OrdinalIgnoreCase);
         var accdb = access && a.Text("path").Trim().Trim('"').EndsWith(".accdb", StringComparison.OrdinalIgnoreCase);
         var path = FilePath(a, xml ? ".xml" : s2k ? ".s2k" : accdb ? ".accdb" : access ? ".mdb" : ".txt");
-        var tables = Only(Tables(o.ForSave, a), a);
+        var left = new List<string>();
+        var tables = Only(access && o.Model.Target == "etabs" ? EtabsOwn(o.ForSave, a, left) : Tables(o.ForSave, a), a);
         if (access)
         {
             byte[] made;
@@ -381,6 +429,7 @@ public static class FileMenuTools
         }
         else Write(path, p => File.WriteAllText(p, xml ? Xml(o.Model.Title, tables) : Text(Path.GetFileName(path), s2k ? tables.Select(x => x with { Name = x.Name.ToUpperInvariant() }) : tables), new UTF8Encoding(false)));
         var answer = new JsonObject { ["saved"] = path, ["tables"] = new JsonArray(tables.Select(x => (JsonNode)new JsonObject { ["name"] = x.Name, ["rows"] = x.Rows.Count }).ToArray()) };
+        if (left.Count > 0) answer["notes"] = new JsonArray(left.Select(x => (JsonNode)$"Not in the file: {x}.").ToArray());
         if (Open(path, a) is { } opened) answer["opened"] = opened;
         return answer;
     }

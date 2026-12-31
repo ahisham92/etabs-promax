@@ -283,7 +283,7 @@ public static partial class S2kReader
         // Assign > Area: stiffness modifiers, added mass, the typical local axis angle and the material overwrite
         // (Area Section Assignments' MatProp), onto each area, so its forms show what the file has.
         var areaAssignsByName = new Dictionary<string, AreaAssign>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (an, aw) in areaAt) if (m.AreaAssigns.Find(x => x.Label == aw.Label && x.Story == aw.Story) is { } aa) areaAssignsByName[an] = aa;
+        foreach (var (an, aw) in areaAt) if (m.AreaOn(aw.Label, aw.Story) is { } aa) areaAssignsByName[an] = aa;
         void AreaRow(AreaAssign a, string table, Dictionary<string, string> row) => AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { [table] = [row] });
         foreach (var r in t.GetValueOrDefault("AREA SECTION ASSIGNMENTS") ?? [])
             if (areaAssignsByName.TryGetValue(S(r, "Area"), out var aa) && S(r, "MatProp") is { Length: > 0 } mp && !mp.Equals("Default", StringComparison.OrdinalIgnoreCase))
@@ -368,7 +368,7 @@ public static partial class S2kReader
             {
                 var mine = fields.Where(f => S(r, f).Length > 0).ToDictionary(f => f, f => S(r, f), StringComparer.Ordinal);
                 if (mine.Count == 0 || mine.GetValueOrDefault("NPSectType") == "Default") continue; // Default is what no row says
-                Assign? a = kind == "frame" ? frameAt.TryGetValue(S(r, "Frame"), out var fa) ? m.LineAssigns.Find(x => x.Label == fa.Label && x.Story == fa.Story) : null
+                Assign? a = kind == "frame" ? frameAt.TryGetValue(S(r, "Frame"), out var fa) ? m.LineOn(fa.Label, fa.Story) : null
                     : joints.ContainsKey(S(r, "Joint")) ? PointOf(S(r, "Joint")) : null;
                 if (a is null) { notes.Add($"{folded}: {S(r, SapObjectTables.KeyField(kind))} is not one object here; left out."); continue; }
                 (a.Tables ??= new(StringComparer.OrdinalIgnoreCase))[folded] = [mine];
@@ -383,8 +383,8 @@ public static partial class S2kReader
             {
                 var who = S(r, key);
                 if (who.Length == 0) return null;
-                if (kind == "frame") return frameAt.TryGetValue(who, out var fa) ? m.LineAssigns.Find(x => x.Label == fa.Label && x.Story == fa.Story) : null;
-                if (kind == "area") return areaAt.TryGetValue(who, out var aa) ? m.AreaAssigns.Find(x => x.Label == aa.Label && x.Story == aa.Story) : null;
+                if (kind == "frame") return frameAt.TryGetValue(who, out var fa) ? m.LineOn(fa.Label, fa.Story) : null;
+                if (kind == "area") return areaAt.TryGetValue(who, out var aa) ? m.AreaOn(aa.Label, aa.Story) : null;
                 return joints.ContainsKey(who) ? PointOf(who) : null;
             }
             var rows = T(t, name);
@@ -1059,7 +1059,7 @@ public static partial class S2kReader
             (a.Tables.TryGetValue(full, out var list) ? list : a.Tables[full] = []).Add(r.Where(kv => !kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase) && fields.Contains(kv.Key, StringComparer.OrdinalIgnoreCase))
                 .ToDictionary(kv => fields.First(f => f.Equals(kv.Key, StringComparison.OrdinalIgnoreCase)), kv => kv.Value, StringComparer.Ordinal));
         }
-        LineAssign? FrameOf((string Label, string Story) f) => m.LineAssigns.Find(x => x.Label == f.Label && x.Story == f.Story);
+        LineAssign? FrameOf((string Label, string Story) f) => m.LineOn(f.Label, f.Story);
         static string Dir(string sap) => sap.ToUpperInvariant() switch
         {
             "GRAVITY" => "GRAV", "X" => "X", "Y" => "Y", "Z" => "Z", "1" => "1", "2" => "2", "3" => "3",
@@ -1101,7 +1101,7 @@ public static partial class S2kReader
                 m.LineLoads.Add(new LineLoad { Object = f.Label, Story = f.Story, Tokens = AnalysisDefs.LoadTokens("frame_strain", S(r, "LoadPat"), new Dictionary<string, double> { ["strain"] = D(r, "Strain", D(r, "Value")) }, component[6..]) });
             }
 
-        AreaAssign? AreaOf((string Label, string Story) x) => m.AreaAssigns.Find(y => y.Label == x.Label && y.Story == x.Story);
+        AreaAssign? AreaOf((string Label, string Story) x) => m.AreaOn(x.Label, x.Story);
         foreach (var r in use("AREA LOADS - UNIFORM"))
         {
             if (!areaAt.TryGetValue(S(r, "Area"), out var a)) continue;

@@ -356,8 +356,9 @@ internal static class NumericResults
             if (Solved is null) return;
             foreach (var c in Solved.Calls)
             {
-                if (first && IsShell(c) && c != "AreaForceShell") continue;
+                if (first && IsShell(c) && c != "AreaForceShell" && !Solved.EachCase && Solved.Sample(c).Count == 0) continue;
                 var had = Solved.Checks(c).All(k => Solved.MemberModes(c, cases[k.Case])); // proven by an earlier run of this same analysis, or by the first part of this one
+                if (first) Quick(main, c);
                 Check(main, c, only: null);
                 // the flat elements take a call each, so they wait until the story results are shown; the view says so meanwhile
                 if (!first && (!had || !Solved.HasRest(c))) Rest(main, c);
@@ -366,6 +367,80 @@ internal static class NumericResults
             }
             foreach (var c in _calls.Where(c => Solved.Calls.Contains(c) == false && !InFolder(folder, c, 0)).ToList()) _calls.Remove(c);
             WriteIndex(complete: false);
+        }
+
+        /// <summary>The shell calls set against the program for a few elements so far, each with its plain load case (<see cref="ProveWhole"/>).</summary>
+        private readonly List<(string Call, string Kind, int Case)> _few = [];
+
+        /// <summary>
+        /// A large model's shells set against the program for a few elements spread over it, for a load case of each kind: ETABS
+        /// takes a minute and a half to give every element of three load cases, for each of the four calls (large-10 of 2026-12-31),
+        /// and the story, modal and design results waited for it. Every element is set against it at the end (<see cref="ProveWhole"/>).
+        /// What is not settled here goes the longer way.
+        /// </summary>
+        private void Quick(ICsiLink main, string call)
+        {
+            if (!IsShell(call) || Solved!.EachCase || Solved.Sample(call) is not { Count: > 0 } sample) return;
+            var checks = Solved.Checks(call).Where(k => !Solved.MemberModes(call, cases[k.Case])).ToList();
+            if (checks.Count == 0 || checks.Any(k => InFolder(folder, call, k.Case))) return;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var parts = checks.ToDictionary(k => k.Case, _ => new List<Read>());
+            var names = checks.Select(k => cases[k.Case]).ToList();
+            var asked = new List<string>();
+            foreach (var e in sample)
+            {
+                if (watch.Elapsed > FewTime) break;
+                try
+                {
+                    var split = Split(Call(main, call, names, [], e, 1), names);
+                    foreach (var k in checks) parts[k.Case].Add(split[cases[k.Case]]);
+                    asked.Add(e);
+                }
+                catch (Exception ex) when (ex is EtabsException or InvalidOperationException or TargetInvocationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or System.Runtime.InteropServices.COMException)
+                { TraceLine($"{call}: {e} was not given ({(ex as TargetInvocationException)?.InnerException?.Message ?? ex.Message})"); break; }
+            }
+            if (asked.Count < Math.Min(LeastFew, sample.Count)) return;
+            foreach (var k in checks)
+            {
+                var differs = Solved.Prove(call, k.Kind, cases[k.Case], Joined(parts[k.Case]), asked);
+                TraceLine($"{call} ({k.Kind}, {cases[k.Case]}) worked out against {main.Program.Name} for {asked.Count} elements: {differs ?? "the same"} ({watch.ElapsedMilliseconds} ms)");
+                SolvedNotes.Add(differs is null ? $"{call} ({k.Kind} load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[k.Case]} for {asked.Count} elements spread over the model."
+                    : $"{call} ({k.Kind} load cases) is read from {main.Program.Name}: what was worked out for {cases[k.Case]} is not the same ({differs}).");
+                if (differs is null && k.Kind == SolvedResults.Plain) _few.Add((call, k.Kind, k.Case));
+            }
+        }
+
+        /// <summary>
+        /// Every element of the shell forces and joint forces set against the program for one load case, after all else is read
+        /// (<see cref="Quick"/> took a few of them): it holds nothing back. The stresses and strains are made from the same
+        /// forces, so the few say enough of them. What was found, in words.
+        /// </summary>
+        public List<string> ProveWhole(ICsiLink main)
+        {
+            var said = new List<string>();
+            foreach (var (call, kind, at) in _few.Where(k => k.Call is "AreaForceShell" or "AreaJointForceShell").ToList())
+            {
+                if (!Solved!.Has(call, cases[at])) continue;
+                if (!Read(main, call, [at], out var why, out _) || !InFolder(folder, call, at)) { said.Add($"{call} for {cases[at]} is not checked for every element: {main.Program.Name} did not give it ({why ?? _diskFull ?? "no answer"})."); break; }
+                var before = Solved.Rest(call).Count;
+                var differs = Solved.Prove(call, kind, cases[at], Load(folder, call, at));
+                TraceLine($"{call} ({kind}, {cases[at]}) worked out against {main.Program.Name}, every element: {differs ?? "the same"}");
+                said.Add(differs is null ? $"{call} worked out from the displacements is {main.Program.Name}'s own, checked on every element for {cases[at]}." : $"{call} is not {main.Program.Name}'s and is not shown for its {kind} load cases: what was worked out for {cases[at]} differs ({differs}).");
+                if (differs is null && Solved.Rest(call).Count > before) Rest(main, call);
+            }
+            if (said.Count > 0) { Solved!.Save(); WriteIndex(complete: true); }
+            return said;
+        }
+
+        /// <summary>Reads of one element each, one after the other.</summary>
+        private static Read Joined(List<Read> all)
+        {
+            var rows = new Read { Rows = all.Sum(r => r.Rows) };
+            if (all.Count == 0) return rows;
+            T[] One<T>(IEnumerable<(T[] Values, int Rows)> of) => of.SelectMany(p => p.Values.Take(p.Rows)).ToArray();
+            for (var i = 0; i < all[0].Texts.Count; i++) rows.Texts.Add((all[0].Texts[i].Name, One(all.Select(r => (r.Texts[i].Values, r.Rows)))));
+            for (var i = 0; i < all[0].Numbers.Count; i++) rows.Numbers.Add((all[0].Numbers[i].Name, One(all.Select(r => (r.Numbers[i].Values, r.Rows)))));
+            return rows;
         }
 
         /// <summary>
@@ -473,12 +548,7 @@ internal static class NumericResults
                 { why = (ex as TargetInvocationException)?.InnerException?.Message ?? ex.Message; break; }
             }
             TraceLine($"{call} for {loadCase}: {asked.Count} of {elements.Count} elements, {watch.ElapsedMilliseconds} ms{(why is null ? "" : "; " + why)}");
-            var rows = new Read { Rows = all.Sum(r => r.Rows) };
-            if (all.Count == 0) return (rows, asked);
-            T[] One<T>(IEnumerable<(T[] Values, int Rows)> of) => of.SelectMany(p => p.Values.Take(p.Rows)).ToArray();
-            for (var i = 0; i < all[0].Texts.Count; i++) rows.Texts.Add((all[0].Texts[i].Name, One(all.Select(r => (r.Texts[i].Values, r.Rows)))));
-            for (var i = 0; i < all[0].Numbers.Count; i++) rows.Numbers.Add((all[0].Numbers[i].Name, One(all.Select(r => (r.Numbers[i].Values, r.Rows)))));
-            return (rows, asked);
+            return (Joined(all), asked);
         }
 
         private void Check(ICsiLink main, string call, string? only)
@@ -663,7 +733,7 @@ internal static class NumericResults
             try { order = YJointResults.Order(y, main.Points().Select(p => p.Name).ToList()); }
             catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { YNote = "Joint results read through the program: its point list could not be read (" + ex.Message + ")."; return done; }
             // the load case checked against the program: the first plain one (a single value), read through the API
-            var check = Enumerable.Range(0, cases.Count).FirstOrDefault(i => y.Case(cases[i]) is { Kind: EtabsY.CaseKind.LinearStatic, Steps: 1, HasResults: true }, -1);
+            var check = Enumerable.Range(0, cases.Count).FirstOrDefault(i => y.Case(cases[i]) is { Kind: CsiProMax.ProgramFiles.RunCaseKind.LinearStatic, Steps: 1, HasResults: true }, -1);
             if (check < 0) { YNote = "Joint results read through the program: no plain load case to check the .Y files against."; return done; }
             foreach (var call in joint)
             {

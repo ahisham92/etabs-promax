@@ -127,6 +127,7 @@ public static class SapFunctionRecords
         Kind.Byte => [(byte)v.Number],
         Kind.Text => etabs ? [0] : [], // a zip code or an island, which has a length of its own
         Kind.Record => [], // an empty one
+        Kind.List when !etabs => [], // SAP2000: the points a matched time history keeps, after every place a function's values stand at
         _ => throw new InvalidDataException($"A function's field is a {v.Kind}, which no save showed."),
     };
 

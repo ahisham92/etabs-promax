@@ -104,6 +104,8 @@ public static class EngineRun
     private static string _packPage = "";
     /// <summary>The stamp of the model the pack is the results of: a save (which counts as a change of revision) leaves them.</summary>
     private static string? _packStamp;
+    /// <summary>The model as it ran, and the one the results that are shown are of (the undo steps' kept copy, which stays as it was).</summary>
+    private static StructuralModel? _startInput, _packInput;
 
     private static readonly BlockingCollection<Action> Queue = new();
     private static readonly Thread Worker = MakeWorker();
@@ -171,7 +173,7 @@ public static class EngineRun
             AnalysisModel? check = null;
             try { check = FromStructural.Read(model.Model, program.Key); } catch (Exception ex) when (ex is not OutOfMemoryException) { _mon.Skip("check", "the model could not be read for the check: " + ex.Message); }
             _program = program.Name; _model = model; _startRevision = model.Revision;
-            _startStamp = startStamp;
+            _startStamp = startStamp; _startInput = model.History.AsItStands();
             _phase = $"Starting {program.Name} in the background";
             if (file.Length > 0) Lines.Add($"The model was written for {program.Name}: {file}");
             if (chosen is not null)
@@ -710,7 +712,7 @@ public static class EngineRun
                     DateTime? analysedAt = File.Exists(analysedFile) ? File.GetLastWriteTimeUtc(analysedFile) : null;
                     numeric = new NumericResults.Writer(NumericResults.Folder(folder, copyName), AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what), analysedAt, Path.Combine(folder, "results read trace.txt"));
                     // The joint results from the program's own result files when they are the program's (Ahmed 2026-12-06,
-                    // Structa's reader): checked against one load case read through the API first (YJointResults).
+                    // our own reader, RunResults): checked against one load case read through the API first (YJointResults).
                     // SAP2000 26.3 writes the same files (a small model of our own, every result the same, 2026-12-23).
                     // SAFE is made on the same engine and has not been proven: every load case of it is checked (SolvedResults).
                     if (YFromFiles()) numeric.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program));
@@ -793,6 +795,8 @@ public static class EngineRun
             // 2026-12-01, "it is 94 and still same thing").
             var budgetWas = Pack.ResultsBudget;
             if (need > 0 && !CheckLoss) Pack.ResultsBudget = Pack.LargeMostTime;
+            var ownTables = need > 0 && !CheckLoss && numeric is not null && copyName is not null && DiaphragmTable.Can(window.Link, SolvedResults.Of(NumericResults.Folder(folder, copyName)));
+            if (ownTables) Pack.Made = DiaphragmTable.Is;
             try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: numeric is null ? helpers : null, modelStamp: _startStamp, later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null, envelopes: true, objectCasesOnly: need > 0 && !CheckLoss, buildCombos: need > 0 && !CheckLoss ? ranCombos : null, ran: need > 0 && !CheckLoss && _model!.Revision == _startRevision ? _model.Model : null); }
             // The large timed run of 2026-12-23: ETABS stopped answering near the end, and an hour's results were thrown away.
             catch (Exception ex) when (back is not null && !_cancel && ex is (EtabsException or InvalidOperationException))
@@ -800,7 +804,7 @@ public static class EngineRun
                 built = back!.Zip.Length > 0 ? back : back with { Zip = Pack.ZipOf(back.Content) };
                 lock (Gate) { Lines.Add($"The other result tables could not all be read, so the model keeps the results shown so far: {ex.Message}"); _short.Add("Only the first results were read: " + ex.Message); }
             }
-            finally { oneRead?.Dispose(); Pack.Reading = null; Pack.ResultsBudget = budgetWas; if (traceWas is null) Pack.TraceFile = null; }
+            finally { oneRead?.Dispose(); Pack.Reading = null; Pack.Made = null; Pack.ResultsBudget = budgetWas; if (traceWas is null) Pack.TraceFile = null; }
             try { if (numeric is not null) { var said = new List<string>(); numericCalls = numeric.Finish(window.Link, said); lock (Gate) Lines.AddRange(said); } }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EtabsException or InvalidOperationException) { lock (Gate) Lines.Add($"The results folder could not be finished: {ex.Message}"); }
             finally { if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
@@ -834,6 +838,15 @@ public static class EngineRun
                     built = built with { Tables = [.. built.Tables, .. late] };
                     lock (Gate) Lines.Add($"Read once more, because {program.Name} listed them only after the first results: {string.Join(", ", late)}.");
                 }
+                // Diaphragm Forces from the element forces, when a load case of each kind is the program's own (Ahmed 2026-12-31).
+                if (ownTables)
+                    try
+                    {
+                        var said = DiaphragmTable.Make(window.Link, built.Content, NumericResults.Folder(folder, copyName!), ranCombos, Say);
+                        lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.StartsWith("Not read: ", StringComparison.Ordinal))); }
+                        if (built.Content["tables"]?[DiaphragmTable.Name] is not null) built = built with { Tables = [.. built.Tables, DiaphragmTable.Name] };
+                    }
+                    catch (Exception ex) when (!_cancel && ex is not OutOfMemoryException) { lock (Gate) Lines.Add($"{DiaphragmTable.Name} could not be made from the element forces, so it is read from {program.Name}: " + ex.Message); }
                 CutTables(slow: false);
                 if (need > 0 && !CheckLoss && ResultsCheck.ReadLeftCases(window.Link, built.Content, ranCombos, Say) is { Count: > 0 } more)
                     lock (Gate) Lines.Add($"Read on for the load cases there was no time for at first: {string.Join(", ", more)}.");
@@ -856,6 +869,10 @@ public static class EngineRun
                 if (numeric is not null && !_cancel)
                     try { var said = numeric.ProveModes(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" not proven", StringComparison.Ordinal))); } }
                     catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The modes of the frames and shells could not be checked: " + ex.Message); }
+                // Every element of a large model's shells, of which a few were checked so far: last, as nothing waits for it (2026-12-31).
+                if (numeric is not null && !_cancel)
+                    try { var said = numeric.ProveWhole(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" is not ", StringComparison.Ordinal))); } }
+                    catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The shells could not be checked for every element: " + ex.Message); }
                 // The frame stresses of every load case from the frame forces, when a load case of the program's own is the same (2026-12-31).
                 if (numeric is not null && copyName is not null && !_cancel)
                 {
@@ -906,7 +923,7 @@ public static class EngineRun
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
             lock (Gate)
             {
-                _pack = built.Content; _packFile = packFile; _packPage = packFile.Length > 0 ? pageFile : ""; _packModel = _model; _packRevision = _startRevision; _packStamp = _startStamp;
+                _pack = built.Content; _packFile = packFile; _packPage = packFile.Length > 0 ? pageFile : ""; _packModel = _model; _packRevision = _startRevision; _packStamp = _startStamp; _packInput = _startInput;
                 Lines.Add($"{built.Tables.Count} tables read ({built.Frames} frames, {built.Areas} areas)" + (packFile.Length > 0 ? $"; review pack: {packFile}" + (comments.Count > 0 ? $" ({comments.Count} comments kept)" : "") : ""));
             }
             // The results stay with the model's file only once the file holds the model that ran (EngineRun.Saved).
@@ -1321,7 +1338,7 @@ public static class EngineRun
     /// runs), minimised, reads them, and is closed again <see cref="LaterIdle"/> after the last read, freeing its
     /// licence. Only for the model whose results are shown now (the run's pack is of it as it is). Waits for the read.
     /// </summary>
-    public static JsonObject Later(OfflineEtabs model, IReadOnlyList<string> names, IReadOnlyList<string> cases)
+    public static JsonObject Later(OfflineEtabs model, IReadOnlyList<string> names, IReadOnlyList<string> cases, bool keptOnly = false)
     {
         static JsonObject No(string why) => new() { ["ok"] = false, ["error"] = why };
         if (names.Count == 0) return No("No table was asked for.");
@@ -1333,6 +1350,8 @@ public static class EngineRun
         {
             live = _running && ReferenceEquals(_model, model) && _startRevision == model.Revision;
             if (_running && !live) return No($"A run in {_program} is going: these results come once it is done.");
+            // Read ahead of being shown (Ahmed 2026-12-31): never while the run itself is reading.
+            if (live && keptOnly) return new() { ["ok"] = false, ["ahead"] = false, ["error"] = "The run is still reading: nothing is read ahead now." };
             if (!live && (!ReferenceEquals(_packModel, model) || _packRevision != model.Revision || _packFile.Length == 0))
                 return No("The model has no results now: run it (Analyze > Run) to read these tables.");
         }
@@ -1371,6 +1390,8 @@ public static class EngineRun
             return null;
         }
         if (live) return No("These results are still being read by the run: they are shown once it has them.");
+        // Read ahead: only what is kept beside the run copy, so no program and no licence is taken for it.
+        if (keptOnly) return new() { ["ok"] = false, ["ahead"] = false, ["error"] = "These results are not kept beside the run copy: they are read when they are shown." };
         if (!File.Exists(copy) || AnalysedStampOf(folder, copyName) is null)
             return No($"The analysed copy of the model ({Path.GetFileName(copy)}) is no longer in {folder}: run the model again to read these tables.");
         var done = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1843,12 +1864,21 @@ public static class EngineRun
     public static JsonObject Changed(OfflineEtabs model)
     {
         string? was;
+        StructuralModel? ran;
         lock (Gate)
         {
             // Kept: the run's results are of this model as it is (the page keeps them on it); otherwise it has none to keep.
             if (_running || !ReferenceEquals(_packModel, model) || _packRevision == model.Revision || _packFile.Length == 0)
                 return new JsonObject { ["removed"] = "", ["kept"] = !_running && ReferenceEquals(_packModel, model) && _packRevision == model.Revision && _packFile.Length > 0 };
             was = _packStamp;
+            ran = _packInput;
+        }
+        // A change of what the analysis does not read leaves its results; the design's go when its own settings changed.
+        var at = model.Revision;
+        if (ran is not null && AnalysisInput.Same(ran, model.History.AsItStands(), out var design))
+        {
+            lock (Gate) if (ReferenceEquals(_packModel, model)) _packRevision = at;
+            return new JsonObject { ["removed"] = "", ["kept"] = true, ["design_changed"] = !design };
         }
         // Saved (File > Save counts as a new revision) or shown in other units, the model is still the one that ran: its results stay.
         string? now = null;
@@ -1870,7 +1900,7 @@ public static class EngineRun
         {
             if (_running) return new JsonObject { ["ok"] = false, ["error"] = $"A run in {_program} is still going ({_phase})." };
             (pack, page) = _packFile.Length > 0 && ReferenceEquals(_packModel, model) ? (_packFile, _packPage) : PackFiles(model);
-            _packFile = ""; _packPage = ""; _packModel = null; _packRevision = -1; _packStamp = null;
+            _packFile = ""; _packPage = ""; _packModel = null; _packRevision = -1; _packStamp = null; _packInput = null;
             if (ReferenceEquals(_analysedModel, model)) { _analysedModel = null; _analysedRevision = -1; }
         }
         // The kept copy's analysis is not read again either: the next run analyses the model afresh, as after Unlock in the program.
@@ -1910,7 +1940,7 @@ public static class EngineRun
         lock (Gate)
         {
             if (_running) return none;
-            _packFile = pack; _packPage = File.Exists(page) ? page : ""; _packModel = model; _packRevision = model.Revision; _packStamp = made;
+            _packFile = pack; _packPage = File.Exists(page) ? page : ""; _packModel = model; _packRevision = model.Revision; _packStamp = made; _packInput = model.History.AsItStands();
         }
         return new JsonObject { ["ok"] = true, ["pack"] = Pack.ForWindow(content), ["pack_file"] = pack };
     }

@@ -44,7 +44,7 @@ public sealed partial class EdbEdits
         {
             var j = joints[end - 1].Items!;
             // SAFE 20.1 keeps a point the user drew, with nothing connected (its own save 16: joint 37, restrained, stayed).
-            if (IsSafe20 && j[JUserJoint].Number == 1) { keptAlone.Add(joints[end - 1]); continue; }
+            if (IsSafe20 && j[JUserJoint].Number == 1 || SupportsKept.Contains(j[JName].Text)) { keptAlone.Add(joints[end - 1]); continue; }
             // A restrained end goes with its restraint, as a free one does (R39, 2026-12-06: column C350 deleted, its base
             // joint 442 with restraint 111111 gone too).
             orphans.Add(end);
@@ -87,10 +87,12 @@ public sealed partial class EdbEdits
     void DeleteAreaAnywhere(string name)
     {
         var joints = List(ObjectsSection, JointList, "joints");
-        var frames = List(ObjectsSection, FrameList, "frames");
         var shells = List(ObjectsSection, ShellList, "areas");
         var shell = Find(shells, SName, name, "area", "Shell", ShellFormat);
         var number = shells.IndexOf(shell) + 1;
+        // The hinges ETABS made for walls name their wall by its place among the areas.
+        if (WallsWithHinges(number).FirstOrDefault() is { } hinged) throw Refused($"deleting area {name} while wall {hinged} has hinges: no save shows what ETABS does with the hinges it made");
+        var frames = List(ObjectsSection, FrameList, "frames");
         var a = shell.Items!;
         foreach (var o in shells) if (!Is(o, "Shell", ShellFormat)) throw Refused($"area {o.Items![SName].Text} of format {o.Format}");
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
@@ -104,7 +106,7 @@ public sealed partial class EdbEdits
         foreach (var c in corners.Where(c => !used.Contains(c)))
         {
             var j = joints[c - 1].Items!;
-            if (IsSafe20 && j[JUserJoint].Number == 1) { keptAlone.Add(joints[c - 1]); continue; }
+            if (IsSafe20 && j[JUserJoint].Number == 1 || SupportsKept.Contains(j[JName].Text)) { keptAlone.Add(joints[c - 1]); continue; }
             // SAFE 20.1 deletes a wall's pinned base corners with it (its own save of the wall deleted, safe20-edits3/12, Ehab
             // 2026-12-06: the four joints and two plan points gone).
             // A restrained corner goes with its restraint, as a free one does: ETABS's delete takes an object's lone joints

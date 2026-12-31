@@ -27,6 +27,24 @@ static class EdbDesignedFileTests
                 Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte");
             }
         });
+        // A special truss of 2026-12-31 (OLD201, an ETABS 20.1 model run in 23.2): beams over their limits keep a number in each of the last three lists.
+        yield return ("edb records: a steel design result reads with its last three lists empty or not, and is written back the same", () =>
+        {
+            foreach (var held in new[] { 0, 1, 3 })
+            {
+                var s = new MemoryStream(); var w = new BinaryWriter(s);
+                void Text(string t) { w.Write((byte)t.Length); w.Write(System.Text.Encoding.ASCII.GetBytes(t)); }
+                Text("1968860a-d4ea-4bb7-acf5-09c24e1ef465"); w.Write(7); w.Write(1); w.Write(1);
+                Text(Guid.Empty.ToString()); w.Write(25); Text(Guid.Empty.ToString());
+                w.Write((byte)1); w.Write(2.125); foreach (var i in new[] { 255, 4, 1 }) w.Write(i); w.Write(2.125); w.Write(13); w.Write(8);
+                Text("(13.8.2-2)"); w.Write(new byte[85]); Text("~NothingString~"); w.Write(new byte[365]);
+                for (var k = 0; k < 3; k++) { w.Write((byte)1); w.Write(held); for (var i = 0; i < held; i++) w.Write(i + 1); }
+                var record = RecordLayouts.Shipped("ETABS").ReadRecord(s.ToArray(), 2305);
+                Check(record.Field("Ratio")!.Double == 2.125 && record.Items![^1].Items!.Count == held, $"{held} held");
+                var back = new MemoryStream(); RecordReader.Write(record, back);
+                Check(back.ToArray().AsSpan().SequenceEqual(s.ToArray()), "written back byte for byte");
+            }
+        });
         // The empty ETABS file is not in the public repository: the generic save on this PC, else the project's small model.
         const string small = "/mnt/project-files/pc-captures/big-test/models/etabs-small-00-base.EDB";
         if ((BlankFiles.For("etabs") ?? (File.Exists(small) ? File.ReadAllBytes(small) : null)) is { } start) yield return ("edb records: several composite beams' overwrites, their design envelopes only when the file says so, and a joist's capacities", () =>
@@ -38,12 +56,17 @@ static class EdbDesignedFileTests
                 var line = File.ReadLines(Path.Combine(SourceText.Root(), "src/CsiProMax.Core/Seeds/records-etabs.txt")).First(l => l.StartsWith("CompositeOverwrite@26 frame ", StringComparison.Ordinal));
                 return layouts.ReadRecord(Convert.FromHexString(line.Split(' ')[^1].Trim()), 2305);
             }
-            foreach (var envelopes in new[] { false, true })
+            // the third way: the Run's own design, where the byte two before says it (DE8-16 of 2026-12-31, a joist and 13 beams)
+            foreach (var (envelopes, results) in new[] { (false, false), (true, false), (true, true) })
             {
                 var model = ProgramModel.Open(file);
                 var composite = model.Section(8).Field("Composite")!;
                 composite.Field("Overwrites")!.Items = [Seed(), Seed(), Seed()];
-                (composite.Field("HasOverwrites")!.Number, composite.Field("HasEnvelopes")!.Number) = (1, envelopes ? 1 : 0);
+                (composite.Field("HasOverwrites")!.Number, composite.Field("HasEnvelopes")!.Number) = (1, envelopes && !results ? 1 : 0);
+                composite.Field("Results")!.Number = results ? 1 : 0;
+                var joists = model.Section(8).Field("SteelJoist")!;
+                joists.Field("Results")!.Number = results ? 1 : 0;
+                if (results) joists.Items!.Add(new Value { Kind = RecordLayouts.Kind.List, Items = [] });
                 if (envelopes) composite.Field("Envelopes")!.Items = [new Value { Kind = RecordLayouts.Kind.List, Items = [] }];
                 var joist = model.Section(2).All("FrameSection").First();
                 joist.Field("JoistSpans")!.Items = [.. new double[] { 0.19, 3048, 6096 }.Select(Number)];
@@ -55,6 +78,24 @@ static class EdbDesignedFileTests
                 Check(envelopes == back.Field("Envelopes")!.Items is not null, "the envelopes are read only when the byte before the overwrites says so");
                 Check(again.Section(2).All("FrameSection").First().Field("JoistSpans")!.Items is { Count: 3 } spans && spans[1].Double == 3048, "the joist's spans");
             }
+        });
+
+        // DIA of 2026-12-31: a wall with Assign > Shell Loads > Wind Pressure Coefficient could not be opened.
+        if (File.Exists(small)) yield return ("edb records: an area's wind pressure coefficient is read, shown as ETABS's line and kept through a save", () =>
+        {
+            var records = ProgramModel.Open(small);
+            var area = records.Section(4).All("Shell").First();
+            // ETABS 23.2's own record: Cp 0.8, windward, with what the wind gives each of the four corners.
+            const string own = "01155368656C6C57696E6450726573737572654C6F616401000000010000000000000000070000009A9999999999E93F010000000001040000001613818D78D8473F1613818D78D8473F10587E6730154A3F10587E6730154A3F2438396262356236382D353830662D343963392D393531352D656261343165306165663730";
+            var load = RecordLayouts.Shipped("ETABS").ReadRecord(Convert.FromHexString(own), 2305);
+            (load.Field("Shell")!.Number, load.Field("LoadPattern")!.Number) = (1, 1);
+            area.Field("WindPressures")!.Items = [load];
+            var pattern = records.Section(6).All("LoadPattern").First().Items![0].Text;
+            var again = ProgramFile.Read(records.Write());
+            var line = EdbModel.E2k(again).Split('\n').Single(l => l.Contains("WINDPRESS", StringComparison.Ordinal));
+            Check(line.Contains("TYPE  \"WINDPRESS\"  WINDWARD  \"YES\"  LC  \"" + pattern + "\"  CP  0.8", StringComparison.Ordinal), line);
+            var kept = ProgramModel.Open(again).Section(4).All("Shell").First().Field("WindPressures")!.Items!.Single();
+            Check(kept.Field("Cp")!.Double == 0.8 && kept.Field("Windward")!.Number == 1, "kept through a save");
         });
 
         var saved = Environment.GetEnvironmentVariable("CPM_BIG_TEST") is { Length: > 0 } folder

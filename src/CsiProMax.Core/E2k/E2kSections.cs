@@ -5,7 +5,10 @@ internal static class E2kSections
 {
     public const string Program = "PROGRAM INFORMATION";
     public const string Controls = "CONTROLS";
+    public const string Towers = "TOWERS";
     public const string Stories = "STORIES - IN SEQUENCE FROM TOP";
+    /// <summary>The same section in a model that allows several towers.</summary>
+    public const string TowerStories = "STORIES - IN SEQUENCE FROM TOP - FOR EACH TOWER";
     public const string Grids = "GRIDS";
     public const string Diaphragms = "DIAPHRAGM NAMES";
     public const string Materials = "MATERIAL PROPERTIES";
@@ -35,7 +38,7 @@ internal static class E2kSections
 
     public static readonly string[] Order =
     [
-        Program, Controls, Stories, Grids, Diaphragms, Materials, FrameSections, SlabProperties, DeckProperties,
+        Program, Controls, Towers, Stories, Grids, Diaphragms, Materials, FrameSections, SlabProperties, DeckProperties,
         WallProperties, Points, Lines, Areas, LinkConnectivities, PointAssigns, LineAssigns, LineCurves, AreaAssigns, AreaCurves,
         LinkAssigns, LoadPatterns, PointLoads, FrameLoads, ShellLoads, LoadCases, Combos, DimensionLines, DevelopedElevations,
     ];
@@ -45,7 +48,7 @@ internal static class E2kSections
     {
         "LINE OBJECT LOADS" => FrameLoads,
         "AREA OBJECT LOADS" => ShellLoads,
-        "STORIES" => Stories,
+        "STORIES" or TowerStories => Stories,
         "STATIC LOADS" => LoadPatterns,
         _ => heading,
     };

@@ -114,6 +114,42 @@ public sealed class SolvedMembers
         return filled;
     }
 
+    /// <summary>
+    /// A load on a joint of the analysis model: its place among the joints, its 0-based pattern, its direction (0 to 5 for forces along and
+    /// moments about X, Y and Z) and its value; an axis of -1 is a load of a kind not met yet. The loads the program shares out over the
+    /// mesh itself (a seismic load by the joints' masses) are read here too, since the program solves with them.
+    /// </summary>
+    public sealed record JointLoad(int Joint, int Pattern, int Axis, double Value);
+
+    /// <summary>The loads on the joints, as the program solved for them (ETABS 23.2's and SAP2000 26.3's files, 2026-12-31).</summary>
+    public List<JointLoad> JointLoads { get; } = [];
+
+    private const int TagJointHeld = 0x1B5A, LoadJoint = 6001;
+
+    /// <summary>
+    /// Each joint has a second record: its place, its six fixities, then its lists of what is on it, the first one its loads. A joint
+    /// whose record is laid out another way counts as loaded in a way not met, in every pattern (a pattern of -1).
+    /// </summary>
+    private void ReadJointLoads(byte[] b, List<(int At, int Size)> records)
+    {
+        foreach (var (at, size) in records)
+        {
+            var end = at + size;
+            var (_, q) = Str(b, at + 16);
+            var joint = q + 17 <= end && I32(b, q + 9) == 1 ? I32(b, q + 13) - 1 : -1;
+            var lists = b.AsSpan(q, end - q).IndexOf(new byte[] { 0xD6, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0 });
+            List<(int Tag, int At, int Size)> loads = [];
+            var p = q + lists;
+            if (joint < 0 || joint >= JointNames.Count || lists < 0 || !Nested(b, ref p, end, loads)) { JointLoads.Add(new(joint, -1, -1, 0)); continue; }
+            foreach (var (tag, t, n) in loads)
+            {
+                int pattern = n >= 12 ? I32(b, t + 8) - 1 : -1, dir = n >= 16 ? I32(b, t + 12) : 0;
+                var met = tag == LoadJoint && n == 32 && I32(b, t) == 1 && I32(b, t + 4) == 1 && pattern >= 0 && pattern < Patterns.Count && dir is >= 21 and <= 26 && Zero(b, t + 16, 8);
+                JointLoads.Add(met ? new(joint, pattern, dir - 21, F64(b, t + 24)) : new(joint, pattern < Patterns.Count ? pattern : -1, -1, 0));
+            }
+        }
+    }
+
     private const int TagJoint = 0x2AF9, TagFrame = 0x1B59, TagShell = 0x1B60, TagPattern = 0x1F41, TagSection = 0x2329, TagShellSection = 0x232B, TagMaterial = 0x232D;
     private const int LoadSelfWeight = 6003, LoadTemperature = 6004, LoadPoint = 6006, LoadDistributed = 6007, LoadArea = 6011;
 
@@ -136,6 +172,76 @@ public sealed class SolvedMembers
         return m;
     }
 
+    /// <summary>Only the joints, their names and X, Y, Z one after the other, for what needs no element (the elements take most of the time).</summary>
+    public static (List<string> Names, double[] Xyz) OpenJoints(string path)
+    {
+        var b = File.ReadAllBytes(path);
+        var m = new SolvedMembers();
+        try { m.ReadJoints(b, Lists(b)); }
+        catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException)
+        { throw new InvalidDataException("The analysis model file is not laid out as expected: " + ex.Message, ex); }
+        return (m.JointNames, m.Xyz);
+    }
+
+    private const int TagLink = 0x1B5B, TagHinge = 9022;
+
+    /// <summary>
+    /// A link of the analysis model: one drawn, or one the program makes for a spring, a panel zone or a hinge ("~10"). Its local
+    /// axes 1, 2 and 3, one after the other, and its two joints. One made for an area spring is laid out another way that has not been
+    /// read yet: it keeps its place in the order, with no axes and joints of -1.
+    /// </summary>
+    public sealed record Link(string Name, double[] Axes, int I, int J)
+    {
+        /// <summary>The place, from 1, of the hinge this link stands for in <see cref="OpenHinges"/>; 0 when it is none.</summary>
+        public int Hinge { get; init; }
+    }
+
+    /// <summary>
+    /// The names of the hinges the program made on the frames ("C2H1", its table's GenHinge), in the order the links name them by;
+    /// empty when there are none or they could not be read. Learnt from the run RS1P of ETABS 23.2 (2026-12-31).
+    /// </summary>
+    public static List<string> OpenHinges(string path)
+    {
+        var b = File.ReadAllBytes(path);
+        try { return [.. (Lists(b).GetValueOrDefault(TagHinge) ?? []).Select(r => Str(b, r.At + 20).Text)]; }
+        catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException) { return []; }
+    }
+
+    /// <summary>
+    /// The links in the analysis model's order, which is the order of their forces in the result files; null when the file does
+    /// not have them as found in ETABS 23.2's (the run RS1 of 2026-12-31: 218 links, nine of them drawn). Empty when it has none.
+    /// </summary>
+    public static List<Link>? OpenLinks(string path)
+    {
+        var b = File.ReadAllBytes(path);
+        var links = new List<Link>();
+        try
+        {
+            foreach (var (at, size) in Lists(b).GetValueOrDefault(TagLink) ?? [])
+            {
+                var (name, q) = Str(b, at + 16);
+                var count = I32(b, q + 81);
+                double[] axes = [.. Enumerable.Range(0, 9).Select(k => F64(b, q + 9 + 8 * k))];
+                // two joints, and three directions at right angles, each of length 1
+                var met = count == 2 && I32(b, q + 85) == 2 && q + 97 <= at + size;
+                for (var k = 0; k < 3 && met; k++)
+                    for (var l = k; l < 3 && met; l++)
+                        met = Math.Abs(Enumerable.Range(0, 3).Sum(x => axes[3 * k + x] * axes[3 * l + x]) - (k == l ? 1 : 0)) < 1e-6;
+                int i = met ? I32(b, q + 89) - 1 : -1, j = met ? I32(b, q + 93) - 1 : -1;
+                // after them a count of hinges, 1 for the link of a hinge, and then which one
+                var hinge = met && q + 195 <= at + size && b.AsSpan(q + 158, 13).SequenceEqual(HingeStart) && I32(b, q + 171) == 1 && I32(b, q + 175) == 22002 ? I32(b, q + 191) : 0;
+                if (met && i >= 0 && j >= 0) links.Add(new(name, axes, i, j) { Hinge = hinge });
+                else if (name.StartsWith('~')) links.Add(new(name, [], -1, -1));
+                else return null; // a drawn link is not passed over
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException) { return null; }
+        return links;
+    }
+
+    /// <summary>What a link's record has before its count of hinges: int32 2007, 1, 2 and a byte 1.</summary>
+    private static readonly byte[] HingeStart = [0xD7, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1];
+
     private static int I32(byte[] b, int p) => BitConverter.ToInt32(b, p);
     private static double F64(byte[] b, int p) => BitConverter.ToDouble(b, p);
 
@@ -153,7 +259,27 @@ public sealed class SolvedMembers
 
         Unmet.AddRange(lists.Keys.Where(t => !Met.Contains(t)).Order());
 
-        var joints = Of(TagJoint);
+        ReadJoints(b, lists);
+        foreach (var (at, _) in Of(TagPattern)) Patterns.Add(Str(b, at + 16).Text.Trim());
+        ReadJointLoads(b, Of(TagJointHeld));
+        foreach (var (at, size) in Of(TagMaterial)) Materials.Add(ReadMaterial(b, at, size));
+        foreach (var (at, size) in Of(TagSection)) Sections.Add(ReadSection(b, at, size));
+        foreach (var (at, size) in Of(TagShellSection)) ShellSections.Add(ReadShellSection(b, at, size));
+
+        var frames = Of(TagFrame);
+        Framed = new bool[JointNames.Count];
+        for (var k = 0; k < frames.Count; k++)
+        {
+            if (ReadFrame(b, frames[k].At, frames[k].Size) is { } f) { Frames.Add((k, f)); Framed[f.I] = true; Framed[f.J] = true; continue; }
+            var (_, q) = Str(b, frames[k].At + 16); // a tie: its two joints, as ReadFrame has them
+            if (I32(b, q + 9) == 2) foreach (var j in (ReadOnlySpan<int>)[I32(b, q + 13) - 1, I32(b, q + 17) - 1]) if (j >= 0 && j < Framed.Length) Framed[j] = true;
+        }
+        foreach (var (at, size) in Of(TagShell)) Shells.Add(ReadShell(b, at, size));
+    }
+
+    private void ReadJoints(byte[] b, Dictionary<int, List<(int At, int Size)>> lists)
+    {
+        var joints = lists.GetValueOrDefault(TagJoint) ?? [];
         if (joints.Count == 0) throw new InvalidDataException("No joints were found in the analysis model file.");
         Xyz = new double[3 * joints.Count];
         for (var k = 0; k < joints.Count; k++)
@@ -162,20 +288,6 @@ public sealed class SolvedMembers
             JointNames.Add(name);
             for (var a = 0; a < 3; a++) Xyz[3 * k + a] = F64(b, q + 5 + 8 * a);
         }
-        foreach (var (at, _) in Of(TagPattern)) Patterns.Add(Str(b, at + 16).Text.Trim());
-        foreach (var (at, size) in Of(TagMaterial)) Materials.Add(ReadMaterial(b, at, size));
-        foreach (var (at, size) in Of(TagSection)) Sections.Add(ReadSection(b, at, size));
-        foreach (var (at, size) in Of(TagShellSection)) ShellSections.Add(ReadShellSection(b, at, size));
-
-        var frames = Of(TagFrame);
-        Framed = new bool[joints.Count];
-        for (var k = 0; k < frames.Count; k++)
-        {
-            if (ReadFrame(b, frames[k].At, frames[k].Size) is { } f) { Frames.Add((k, f)); Framed[f.I] = true; Framed[f.J] = true; continue; }
-            var (_, q) = Str(b, frames[k].At + 16); // a tie: its two joints, as ReadFrame has them
-            if (I32(b, q + 9) == 2) foreach (var j in (ReadOnlySpan<int>)[I32(b, q + 13) - 1, I32(b, q + 17) - 1]) if (j >= 0 && j < Framed.Length) Framed[j] = true;
-        }
-        foreach (var (at, size) in Of(TagShell)) Shells.Add(ReadShell(b, at, size));
     }
 
     /// <summary>The outer lists of the file by the tag of their records.</summary>
@@ -380,7 +492,8 @@ public sealed class SolvedMembers
             if (I32(b, t + 4) != 1 || pattern < 0 || pattern >= Patterns.Count) return No("it has a load of a kind not read yet");
             switch (tag)
             {
-                case LoadSelfWeight when kind == 1 && dir == 23 && n == 28: list.Add(new(LoadKind.SelfWeight, pattern, true, 2, [F64(b, t + 20)], [])); break;
+                // along Z, or along X or Y where a pattern carries part of the weight sideways (a notional load; DIA, ETABS 23.2, 2026-12-31)
+                case LoadSelfWeight when kind == 1 && dir is >= 21 and <= 23 && n == 28: list.Add(new(LoadKind.SelfWeight, pattern, true, dir - 21, [F64(b, t + 20)], [])); break;
                 case LoadTemperature when kind == 4 && dir == 0 && n == 28: list.Add(new(LoadKind.Temperature, pattern, false, 0, [F64(b, t + 20)], [])); break;
                 // 11-13 forces along the local axes, 21-23 along X, Y and Z, 14 a moment about axis 1
                 case LoadDistributed when kind == 1 && dir is (>= 11 and <= 14) or (>= 21 and <= 23):
@@ -441,8 +554,8 @@ public sealed class SolvedMembers
             if (n != 28 || pattern < 0 || pattern >= Patterns.Count) return NoWith("it has a load of a kind not read yet");
             var value = F64(b, t + 20);
             // A load on the shell's face goes to its joints, so it is in the displacements already: only the element's
-            // joint forces need it, and one in another direction than Z is marked so they are left to the program.
-            if (tag is LoadSelfWeight or LoadArea) list.Add(new(kind != 1 || dir != 23 ? LoadKind.Unknown : tag == LoadSelfWeight ? LoadKind.SelfWeight : LoadKind.Force, pattern, true, 2, [value], []));
+            // joint forces need it, and one along the shell's own axes is marked so they are left to the program.
+            if (tag is LoadSelfWeight or LoadArea) list.Add(kind != 1 || dir is not (>= 21 and <= 23) ? new(LoadKind.Unknown, pattern, true, 2, [value], []) : new(tag == LoadSelfWeight ? LoadKind.SelfWeight : LoadKind.Force, pattern, true, dir - 21, [value], []));
             else if (tag == LoadTemperature && kind == 4 && dir == 0) list.Add(new(LoadKind.Temperature, pattern, false, 0, [value], []));
             else return NoWith("it has a load of a kind not read yet");
         }

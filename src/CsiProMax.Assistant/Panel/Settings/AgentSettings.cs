@@ -67,7 +67,7 @@ public sealed class AgentSettings
     public bool KeepProgramOpenChosen { get; set; }
 
     /// <summary>
-    /// The Engine's Run takes the joint displacements and reactions from the program's own result files (.Y, Structa's
+    /// The Engine's Run takes the joint displacements and reactions from the program's own result files (.Y, its own
     /// reader) once one load case read through the program is found to be the same, row by row (Ahmed 2026-12-06). On by
     /// default; off reads them all through the program as before.
     /// </summary>

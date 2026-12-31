@@ -27,10 +27,10 @@ public static class ModelChecks
     private static void Stories(StructuralModel m, List<Finding> f)
     {
         if (m.Stories.Count < 2) f.Add(new(Severity.Error, "stories", "The model has no stories above the base level."));
-        foreach (var s in m.Stories.Skip(1).Where(s => s.Height <= 0))
+        foreach (var s in m.AboveBase.Where(s => s.Height <= 0))
             f.Add(new(Severity.Error, "stories", $"Story '{s.Name}' has no height.", Story: s.Name));
         var framed = m.LineAssigns.Select(a => a.Story).Concat(m.AreaAssigns.Select(a => a.Story)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var s in m.Stories.Skip(1).Where(s => !framed.Contains(s.Name)))
+        foreach (var s in m.AboveBase.Where(s => !framed.Contains(s.Name)))
             f.Add(new(Severity.Warning, "stories", $"Story '{s.Name}' has no members.", Story: s.Name));
     }
 
@@ -85,7 +85,7 @@ public static class ModelChecks
             if (!lines.Contains(a.Label)) f.Add(new(Severity.Error, "references", $"An assignment names line '{a.Label}', which does not exist.", a.Label, a.Story));
             if (!Story(a.Story)) f.Add(new(Severity.Error, "references", $"Line '{a.Label}' is assigned to story '{a.Story}', which does not exist.", a.Label, a.Story));
             if (a.Section is null) f.Add(new(Severity.Error, "sections", $"Line '{a.Label}' has no section on '{a.Story}'.", a.Label, a.Story));
-            else if (!frameSections.Contains(a.Section) && a.Section != "None")
+            else if (!frameSections.Contains(a.Section) && !a.Section.Equals("None", StringComparison.OrdinalIgnoreCase))
                 f.Add(new(Severity.Error, "sections", $"Line '{a.Label}' on '{a.Story}' uses section '{a.Section}', which is not defined.", a.Label, a.Story));
         }
         // An opening (Draw Floor/Wall Openings) is an AREA-type object ETABS keeps apart from floors and walls, with no section.
@@ -96,7 +96,7 @@ public static class ModelChecks
             if (!areas.Contains(a.Label)) f.Add(new(Severity.Error, "references", $"An assignment names area '{a.Label}', which does not exist.", a.Label, a.Story));
             if (!Story(a.Story)) f.Add(new(Severity.Error, "references", $"Area '{a.Label}' is assigned to story '{a.Story}', which does not exist.", a.Label, a.Story));
             if (a.Section is null) f.Add(new(Severity.Error, "sections", $"Area '{a.Label}' has no section on '{a.Story}'.", a.Label, a.Story));
-            else if (!shellSections.Contains(a.Section) && a.Section != "None")
+            else if (!shellSections.Contains(a.Section) && !a.Section.Equals("None", StringComparison.OrdinalIgnoreCase))
                 f.Add(new(Severity.Error, "sections", $"Area '{a.Label}' on '{a.Story}' uses section '{a.Section}', which is not defined.", a.Label, a.Story));
         }
         foreach (var a in m.PointAssigns)
@@ -164,11 +164,11 @@ public static class ModelChecks
         }
         // The foot of a column or wall on the base level with no support under it.
         if (m.Stories.Count == 0) return;
-        var baseZ = m.Elevation(0);
-        foreach (var x in Physical.Frames(m).Where(x => x.Kind == LineKind.Column && Math.Abs(x.I.Z - baseZ) < 1e-6 && !restrained.Contains(Key(x.I))))
+        double BaseZ(string story) => m.Elevation(Math.Max(0, m.BaseOf(m.StoryIndex(story))));
+        foreach (var x in Physical.Frames(m).Where(x => x.Kind == LineKind.Column && Math.Abs(x.I.Z - BaseZ(x.Story)) < 1e-6 && !restrained.Contains(Key(x.I))))
             f.Add(new(Severity.Warning, "supports", $"Column '{x.Label}' on '{x.Story}' stands on the base level with no support under it.", x.Label, x.Story));
         foreach (var a in Physical.Areas(m).Where(a => a.Kind == AreaKind.Wall))
-            if (a.Corners.Any(c => Math.Abs(c.Z - baseZ) < 1e-6 && !restrained.Contains(Key(c))))
+            if (a.Corners.Any(c => Math.Abs(c.Z - BaseZ(a.Story)) < 1e-6 && !restrained.Contains(Key(c))))
                 f.Add(new(Severity.Warning, "supports", $"Wall '{a.Label}' on '{a.Story}' stands on the base level with an unsupported corner.", a.Label, a.Story));
     }
 

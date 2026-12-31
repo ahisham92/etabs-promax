@@ -274,7 +274,19 @@ $ AREA CURVE DATA
             var link = new OfflineEtabs(Templates.ConcreteFrame("Mesh", [6, 6], [6], 1, 3));
             var m = link.Model;
             var slab = m.ShellSections.First(s => m.AreaAssigns.Any(a => a.Section == s.Name && m.Area(a.Label)!.Kind == AreaKind.Floor)).Name;
-            var before = m.Areas.Count;
+            // Convert Current Mesh to User Mesh: a floor of 6 by 5 in four elements, then the same mesh after the floor is another.
+            var r0 = Run(link, "user_mesh", new { action = "import", section = slab, faces = new[] { new[] { new[] { 40.0, 0, 0 }, new[] { 46.0, 0, 0 }, new[] { 46.0, 5, 0 }, new[] { 40.0, 5, 0 } } } })["floor"]!.ToString();
+            double[][][] Mesh(double x) => (from i in new[] { 0, 1 } from k in new[] { 0, 1 } let a = x + 3 * i let b = 2.5 * k select new[] { new[] { a, b, 0 }, new[] { a + 3, b, 0 }, new[] { a + 3, b + 2.5, 0 }, new[] { a, b + 2.5, 0 } }).ToArray();
+            // an older line of the menu answered "no current mesh" before the command was reached (found on RS1P.EDB, 2026-12-31)
+            Check(!File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Contains("have no current mesh to convert"), "Convert Current Mesh to User Mesh stops at its old answer");
+            Check((int)Run(link, "user_mesh", new { action = "convert", objects = new[] { r0 }, meshes = new[] { Mesh(40) } })["elements"]! == 4, "four elements");
+            var own = UserMeshes.Of(link.Model, r0.Split('@')[0], r0.Split('@')[1])!;
+            Check(!link.Model.AreaAssigns.Single(a => a.Label + "@" + a.Story == r0).Extra.Any(l => l.Contains("OBJMESHTYPE")), "the floor's own mesh option goes, as ETABS's M1 (2026-12-31)");
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(page.Split("case \"convertMesh\"").Length == 1 && page.Contains("if (a === \"convertMesh\") return edxConvertMesh();"), "the menu item starts it");
+            Check(own.Points.Count == 9 && own.Quads.Count == 4, $"nine joints and four quads ({own.Points.Count}, {own.Quads.Count})");
+            try { Run(link, "user_mesh", new { action = "convert", objects = new[] { r0 }, meshes = new[] { Mesh(41) } }); Check(false, "a mesh of another shape was taken"); } catch (Exception e) when (e.Message.Contains("older shape")) { }
+            m.UserMeshes!.Clear(); var before = m.Areas.Count;
             var r = Run(link, "user_mesh", new { action = "import", section = slab, faces = new[] { new[] { new[] { 20.0, 0, 0 }, new[] { 26.0, 0, 0 }, new[] { 26.0, 5, 0 }, new[] { 20.0, 5, 0 } } } });
             var name = r["floor"]!.GetValue<string>().Split('@');
             var assign = m.AreaAssigns.Single(a => a.Label == name[0] && a.Story == name[1]);
@@ -315,6 +327,44 @@ $ AREA CURVE DATA
             Check(m.Area(made[0])!.Kind == AreaKind.Floor && a.Section == slab && string.IsNullOrEmpty(a.Diaphragm) && made[1] == m.Base.Name, "a floor of the slab at the base on no diaphragm");
             var corners = m.Area(made[0])!.PointNames;
             Check(corners.All(p => m.PointAssigns.Any(x => x.Point == p && x.Story == m.Base.Name && x.Restraint == "UX UY UZ")), "the new base joints restrained UX UY UZ, as 3D1's points 10 and 11");
+        });
+
+        // SAP2000's and SAFE's File > Import of a drawing said it was ETABS's own on OK (found 2026-12-31).
+        yield return ("etabs objects: a drawing's lines and areas come into a SAP2000 and a SAFE model too, SAP2000's as plain objects without ETABS's supports", () =>
+        {
+            foreach (var target in new[] { "sap2000", "safe" })
+            {
+                var link = new OfflineEtabs(Templates.ConcreteFrame("Dxf", [6, 6], [6], 1, 3)); var m = link.Model; m.Target = target;
+                var beam = m.FrameSections[0].Name; var slab = m.ShellSections.First(s => m.AreaAssigns.Any(a => a.Section == s.Name && m.Area(a.Label)!.Kind == AreaKind.Floor)).Name;
+                var (lines, areas, z, supports) = (m.LineAssigns.Count, m.AreaAssigns.Count, m.Elevation(1), m.PointAssigns.Count(x => x.Restraint is { Length: > 0 }));
+                Run(link, "add_dxf_model", new { kind = target == "safe" ? "plan" : "3d", frames = new[] { new[] { 20.0, 0, z, 26.0, 0, z }, new[] { 20.0, 0, 0, 20.0, 0, z } }, areas = new[] { new[] { new[] { 20.0, 0, z }, new[] { 26.0, 0, z }, new[] { 26.0, 5, z }, new[] { 20.0, 5, z } } }, beam, column = beam, brace = beam, floor = slab });
+                Check(m.LineAssigns.Count == lines + 2 && m.AreaAssigns.Count == areas + 1, $"{target}: two frames and an area");
+                Check(m.PointAssigns.Count(x => x.Restraint is { Length: > 0 }) == supports, $"{target}: no support made");
+            }
+        });
+
+        // SAP2000 has no stories: a file with two Z grid lines refused every frame drawn, imported, moved, copied or trimmed between them
+        // (one SAP2000 file with each of the new tools used once, 2026-12-31).
+        yield return ("etabs objects: a SAP2000 model's frames and areas go in, move, copy, reshape and trim at any height; ETABS's stay on the stories", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Any", [6, 6], [6], 1, 3)); var m = link.Model; m.Target = "sap2000";
+            var beam = m.FrameSections[0].Name; var slab = m.ShellSections.First(s => m.AreaAssigns.Any(a => a.Section == s.Name && m.Area(a.Label)!.Kind == AreaKind.Floor)).Name;
+            double[] Ends(string name) { var f = Physical.Frames(m).Single(x => x.Label + "@" + x.Story == name); return [f.I.X, f.I.Y, f.I.Z, f.J.X, f.J.Y, f.J.Z]; }
+            void At(string name, string what, params double[] want) { var got = Ends(name); Check(got.Zip(want).All(p => Math.Abs(p.First - p.Second) < 1e-6), $"{what}: {string.Join(" ", got)}"); }
+            var r = Run(link, "add_dxf_model", new { kind = "3d", frames = new[] { new[] { 20.0, 0, 1.2, 26.0, 0, 1.2 }, new[] { 20.0, 0, 0, 20.0, 0, 1.2 }, new[] { 23.0, -1, 1.2, 23.0, 2, 1.2 } },
+                areas = new[] { new[] { new[] { 20.0, 0, 1.2 }, new[] { 26.0, 0, 1.2 }, new[] { 26.0, 5, 1.2 } } }, beam, column = beam, brace = beam, floor = slab })["objects"]!.AsArray().Select(x => x!.GetValue<string>()).ToList();
+            At(r[0], "a beam between two levels", 20, 0, 1.2, 26, 0, 1.2); At(r[1], "a column up to it", 20, 0, 0, 20, 0, 1.2);
+            Check(m.Line(r[1].Split('@')[0])!.Kind == LineKind.Column && m.Line(r[0].Split('@')[0])!.Kind == LineKind.Beam && r.Count == 4, "a column, a beam and an area");
+            Run(link, "align_joints", new { mode = "trim", objects = new[] { r[2], r[0] }, ends = new[] { new[] { 23.0, 2, 1.2 } } });
+            At(r[2], "trimmed at the beam", 23, -1, 1.2, 23, 0, 1.2);
+            var up = Run(link, "replicate_objects", new { objects = new[] { r[1] }, mode = "linear", number = 1, dx = 1.0, dy = 0.0, dz = 4.0 })["made"]![0]!.GetValue<string>();
+            At(up, "a copy above the top level", 21, 0, 4, 21, 0, 5.2);
+            var moved = Run(link, "move_objects", new { objects = new[] { r[0] }, dx = 0.0, dy = 1.0, dz = 0.5 })["moved"]![0]!.GetValue<string>();
+            At(moved, "moved up by half a metre", 20, 1, 1.7, 26, 1, 1.7);
+            var e = new OfflineEtabs(Templates.ConcreteFrame("Story", [6, 6], [6], 1, 3)); var said = "";
+            try { Run(e, "add_frames_by_points", new { frames = new[] { new[] { 20.0, 0, 1.2, 26.0, 0, 1.2 } }, section = beam }); } catch (Exception x) { said = x.Message; }
+            Check(said.Contains("is not a story level"), "ETABS's frames stand on its stories: " + said);
+            Check(SapFunctions.KindOf("Function - Time History - Matched to Response Spectrum") == "history", "a matched time history is a time history");
         });
 
         yield return ("etabs objects: a wall stack is walls on each story in a Wallstack group; cladding is null walls round the floors", () =>
@@ -419,7 +469,21 @@ $ AREA CURVE DATA
             var shapes = (JsonArray)((JsonObject)EtabsObjectTools.All.Single(x => x.Name == "wall_stack_shapes").Invoke(JsonDocument.Parse("{}").RootElement, link))["shapes"]!;
             Check(shapes.Count == 18 && shapes[16]!["fields"]!.AsArray().Count == 12, "18 shapes, C-Shaped Wall Zones with 12 fields");
             var schema = JsonNode.Parse(EtabsObjectTools.All.Single(x => x.Name == "add_wall_stack").Schema)!["properties"]!["shape"]!["enum"]!.AsArray().Select(x => x!.GetValue<string>());
-            Check(schema.SequenceEqual(WallStacks.Shapes.Select(x => x.Key)), "add_wall_stack offers every shape by its key");
+            Check(schema.SequenceEqual(WallStacks.Shapes.Select(x => x.Key).Append(WallStacks.General.Key)), "add_wall_stack offers every shape by its key");
+            // General Wall Section: the walls drawn in the Custom Wall Section editor (pictures wall-stack-paste/1-*, 2026-12-31).
+            var stories = m.Stories.Count - 1;
+            var drawn = (JsonObject)EtabsObjectTools.All.Single(x => x.Name == "add_wall_stack").Invoke(JsonDocument.Parse("""{"shape":"general","at":[40000,40000],"walls":[[-0.5,0,0.5,0,300],[0.5,0,0.5,2,250]]}""").RootElement, link);
+            Check(drawn["walls"]!.AsArray().Count == 2 * stories && drawn["sections"]!.AsArray().Count == 2, "two drawn walls on each story, a section for each thickness: " + drawn.ToJsonString());
+            var g = link.Model.Area(drawn["walls"]![0]!.GetValue<string>().Split('@')[0])!;
+            Check(Math.Abs(link.Model.Point(g.PointNames[0])!.X - 39500) < 1e-6 && Math.Abs(link.Model.Point(g.PointNames[1])!.X - 40500) < 1e-6, "the first wall runs from -0.5 m to 0.5 m of the point clicked");
+            foreach (var none in new[] { """{"shape":"general","at":[0,0]}""", """{"shape":"general","at":[0,0],"walls":[[0,0,0,0,300]]}""", """{"shape":"L","at":[0,0],"walls":[[0,0,1,0,300]]}""" })
+            {
+                var refused = false;
+                try { EtabsObjectTools.All.Single(x => x.Name == "add_wall_stack").Invoke(JsonDocument.Parse(none).RootElement, link); } catch (ToolInputException) { refused = true; }
+                Check(refused, "refused: " + none);
+            }
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            foreach (var part in new[] { "dialog(\"Custom Wall Section\"", "Mirror About 2", "b.dataset.ws === \"general\"", "walls: w.legs" }) Check(page.Contains(part, StringComparison.Ordinal), "the page's editor: " + part);
         });
 
         yield return ("etabs objects: a curved wall is written as ETABS 23.2 writes it, bottom edge 1 and top edge 3 reversed; multilinear, spline and Bezier beams read and written", () =>

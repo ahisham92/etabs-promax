@@ -812,13 +812,13 @@ public static class EtabsTableRows
         // ---- preferences, grids and project information ----
         foreach (var c in Raw(m, "CONTROLS"))
             if (c is ["PREFERENCE", "MERGETOL", var t] && E2kText.TryNumber(t, out var mergeTol)) add("Preferences - Tolerance", new() { ["MergeTol"] = N(mergeTol) });
-        // Grid systems: one tower, "T1", as both models have; the story range is the program's own unless the line gives one.
+        // Grid systems: each with its tower, "T1" while several are not allowed; the story range is the program's own unless the line gives one.
         foreach (var (name, extra) in new[] { (m.GridSystem, m.GridSystemExtra) }.Concat(m.MoreGridSystems.Select(g => (g.Name, g.Extra))))
         {
             var d = Pairs(extra, 0);
             if (!d.Keys.All(k => k is "TYPE" or "BUBBLESIZE" or "TOPSTORY" or "BOTTOMSTORY") || !string.Equals(d.GetValueOrDefault("TYPE"), "CARTESIAN", StringComparison.OrdinalIgnoreCase)) continue;
             var user = d.ContainsKey("TOPSTORY") && d.ContainsKey("BOTTOMSTORY");
-            add("Grid Definitions - General", new() { ["Tower"] = "T1", ["Name"] = name, ["Type"] = "Cartesian", ["Ux"] = "0", ["Uy"] = "0", ["Rz"] = "0", ["StoryRange"] = user ? "User" : "Default",
+            add("Grid Definitions - General", new() { ["Tower"] = Towers.OfSystem(m, name) ?? "T1", ["Name"] = Towers.Plain(m, Towers.OfSystem(m, name), name), ["Type"] = "Cartesian", ["Ux"] = "0", ["Uy"] = "0", ["Rz"] = "0", ["StoryRange"] = user ? "User" : "Default",
                 ["TopStory"] = user ? d["TOPSTORY"] : "", ["BotStory"] = user ? d["BOTTOMSTORY"] : "", ["BubbleSize"] = Val(d, "BUBBLESIZE") });
         }
         // Grid lines of a Cartesian system: GRID "G1" LABEL "A" DIR "X" COORD 0 VISIBLE "Yes" BUBBLELOC "End" (tables-a, 2026-12-04).

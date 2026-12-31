@@ -308,8 +308,8 @@ public static class PropertyTools
             Ask.Changes, AssignJoints, a => "Assign joint data"),
         new("property_definitions",
             "What the property forms show: material types and each material's values, every section shape with its dimensions, the frame and shell sections with their modifiers, slab and modeling types, the spring properties with where they are used; with objects (label@story), what is assigned to each. kind (frame, area or joint) says which of them is meant where the program numbers each kind on its own (SAP2000's frame 4, area 4 and joint 4).",
-            """{"type":"object","properties":{"objects":{"type":"array","items":{"type":"string"}},"kind":{"type":"string","enum":["frame","area","joint"]}}}""",
-            Ask.Never, (a, e) => Definitions(Offline(e).Model, a.Texts("objects"), a.Text("kind"))),
+            """{"type":"object","properties":{"objects":{"type":"array","items":{"type":"string"}},"kind":{"type":"string","enum":["frame","area","joint"]},"brief":{"type":"boolean","description":"every object of the model with only its unique name, pier, spandrel, spring, restraint, groups and panel zone"}}}""",
+            Ask.Never, (a, e) => Has(a, "brief") ? Brief(Offline(e).Model) : Definitions(Offline(e).Model, a.Texts("objects"), a.Text("kind"))),
         new("section_properties",
             "The section properties of a frame shape and its dimensions in the model's units (Frame Section Property Data > Show Section Properties): area, torsional constant, moments and product of inertia, shear areas, section and plastic moduli, radii of gyration.",
             """{"type":"object","required":["shape","dims"],"properties":{"shape":{"type":"string"},"dims":""" + Numbers + "}}",
@@ -433,7 +433,7 @@ public static class PropertyTools
     {
         var link = Offline(e);
         var m0 = link.Model;
-        var objects = Objects(a, (l, s) => m0.LineAssigns.Exists(x => x.Label == l && x.Story == s), "frame");
+        var objects = Objects(a, (l, s) => m0.LineOn(l, s) is not null, "frame");
         List<string>? ri = Has(a, "release_i") ? a.Texts("release_i").Select(x => x.ToUpperInvariant()).ToList() : null;
         List<string>? rj = Has(a, "release_j") ? a.Texts("release_j").Select(x => x.ToUpperInvariant()).ToList() : null;
         double? angle = Has(a, "angle") ? a.Number("angle") : null;
@@ -558,7 +558,7 @@ public static class PropertyTools
     {
         var link = Offline(e);
         var m0 = link.Model;
-        var objects = Objects(a, (l, s) => m0.AreaAssigns.Exists(x => x.Label == l && x.Story == s), "slab or wall");
+        var objects = Objects(a, (l, s) => m0.AreaOn(l, s) is not null, "slab or wall");
         var mods = Values(a, "modifiers", true);
         var spring = Spring(a, m0, "area");
         var tables = AssignRows(a);
@@ -598,7 +598,7 @@ public static class PropertyTools
             if (names.FirstOrDefault(n => !have.Contains(n)) is { } missing) throw new ToolInputException($"There is no {kind} '{missing}'.");
             return Core(() => link.Edit(m => { SapOtherObjects.Reverse(m, kind, names); return (JsonNode)new JsonObject { ["reversed"] = names.Count }; }));
         }
-        var objects = Objects(a, (l, s) => m0.AreaAssigns.Exists(x => x.Label == l && x.Story == s), "area");
+        var objects = Objects(a, (l, s) => m0.AreaOn(l, s) is not null, "area");
         // ETABS 23.2 has no floor reverse: Edit > Edit Shells has Reverse Wall Local 3 Axis only, greyed for a floor (F1 of
         // tonight's saves, Ahmed's PC 2026-12-14), and a floor's local 3 axis is always up. So a floor of a model for it is
         // refused here, by name, instead of reaching a save that cannot write it (every-option run 2026-12-15).
@@ -670,7 +670,7 @@ public static class PropertyTools
         if (a.ValueKind == JsonValueKind.Object && a.TryGetProperty("objects", out _) && a.Text("kind", "") is { Length: > 0 } kind)
             o["objects"] = new JsonArray(a.Texts("objects").Select(n => (JsonNode)new JsonObject
             {
-                ["object"] = n, ["kind"] = kind,
+                ["object"] = n, ["kind"] = kind, ["groups"] = GroupsOf(m, kind.ToUpperInvariant(), n, ""),
                 ["tables"] = new JsonObject(SapOtherObjects.RowsOf(m, kind, n).Select(t => KeyValuePair.Create(t.Key, (JsonNode?)new JsonArray(t.Value.Select(r => (JsonNode)new JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value)))).ToArray())))),
             }).ToArray());
         return o;
@@ -1091,7 +1091,7 @@ public static class PropertyTools
         if (!link.Model.ShellSections.Exists(x => x.Name == section)) throw new ToolInputException($"There is no area section '{section}'.");
         return Core(() => link.Edit(m =>
         {
-            var diaphragm = m.Diaphragms.FirstOrDefault()?.Name ?? "D1";
+            var diaphragm = m.NewFloorDiaphragm();
             var made = new JsonArray();
             for (var i = 0; i + 1 < lines.Count; i++)
             {
@@ -1188,7 +1188,7 @@ public static class PropertyTools
         {
             foreach (var (point, story) in objects)
             {
-                var x = m.PointAssigns.Find(y => y.Point == point && y.Story == story);
+                var x = m.PointOn(point, story);
                 if (x is null) m.PointAssigns.Add(x = new PointAssign { Point = point, Story = story });
                 if (restraint is not null) x.Restraint = restraint.Count == 0 ? null : string.Join(" ", Dofs.Where(restraint.Contains));
                 if (spring is not null) PropertyDefs.Put(x.Extra, "SPRINGPROP", spring.Length == 0 ? null : E2k.E2kText.Quote(spring));
@@ -1253,6 +1253,40 @@ public static class PropertyTools
     /// <summary>The groups an object is in, for its information window (Assignments > Groups).</summary>
     private static JsonArray GroupsOf(StructuralModel m, string type, string label, string story) =>
         new(GroupDefs.Groups(m).Where(g => g.Members.Contains((type, label, story))).Select(g => (JsonNode)g.Name).ToArray());
+
+    /// <summary>What the Select forms ask of every object of the model. The full answer for each object of a tower took over 5 s, so
+    /// Select > Labels > Frame Unique Names opened after that (the window timing run, 2026-12-31).</summary>
+    private static JsonNode Brief(StructuralModel m)
+    {
+        var ids = m.Target == ProgramOptions.Sap2000 ? [] : ObjectIds(m);
+        var groups = new Dictionary<(string, string, string), JsonArray>();
+        foreach (var g in GroupDefs.Groups(m)) foreach (var k in g.Members) { if (!groups.TryGetValue(k, out var l)) groups[k] = l = []; l.Add((JsonNode)g.Name); }
+        var list = new JsonArray();
+        void Add(EdbObjectIds.Kind kind, string type, string word, string label, string story, Assign? a)
+        {
+            var o = new JsonObject { ["object"] = label + "@" + story, ["kind"] = word };
+            void Say(string key, string? v) { if (!string.IsNullOrEmpty(v)) o[key] = v; }
+            Say("unique_name", ids.GetValueOrDefault(new(kind, label, story))?.Name);
+            if (a is not null)
+            {
+                Say("spring", PropertyDefs.Value(a.Extra, "SPRINGPROP"));
+                Say("pier", PropertyDefs.Value(a.Extra, "PIER")?.Trim('"')); Say("spandrel", PropertyDefs.Value(a.Extra, "SPANDREL")?.Trim('"'));
+                Say("restraint", (a as PointAssign)?.Restraint);
+                if (kind == EdbObjectIds.Kind.Joint && AssignTables.Shown(a) is { Count: > 0 } t && t.Where(x => x.Key.Contains("Panel Zone", StringComparison.OrdinalIgnoreCase)).ToDictionary(x => x.Key, x => x.Value) is { Count: > 0 } zones)
+                    o["tables"] = JsonSerializer.SerializeToNode(zones);
+            }
+            if (groups.TryGetValue((type, label, story), out var gl)) o["groups"] = gl.DeepClone();
+            list.Add(o);
+        }
+        foreach (var l in m.LineAssigns) Add(EdbObjectIds.Kind.Frame, "LINE", "frame", l.Label, l.Story, l);
+        foreach (var x in m.AreaAssigns) Add(EdbObjectIds.Kind.Shell, "AREA", "shell", x.Label, x.Story, x);
+        var said = new HashSet<(string, string)>();
+        foreach (var x in m.PointAssigns) if (said.Add((x.Point, x.Story))) Add(EdbObjectIds.Kind.Joint, "POINT", "joint", x.Point, x.Story, x);
+        // The joints with nothing assigned have a name of their own too, and may be in a group.
+        foreach (var k in ids.Keys.Where(k => k.Kind == EdbObjectIds.Kind.Joint).Select(k => (k.Label, k.Story)).Concat(groups.Keys.Where(k => k.Item1 == "POINT").Select(k => (k.Item2, k.Item3))))
+            if (said.Add(k)) Add(EdbObjectIds.Kind.Joint, "POINT", "joint", k.Item1, k.Item2, null);
+        return new JsonObject { ["objects"] = list };
+    }
 
     private static JsonNode Definitions(StructuralModel m, List<string> objects, string kind = "")
     {
@@ -1375,7 +1409,7 @@ public static class PropertyTools
                 var at = x.LastIndexOf('@'); if (at <= 0) continue;
                 var (label, story) = (x[..at], x[(at + 1)..]);
                 // SAP2000 numbers frames, areas and joints each on their own: without the kind, area 4 was answered with frame 4 (2026-12-31).
-                if (kind is "" or "frame" && m.LineAssigns.Find(y => y.Label == label && y.Story == story) is { } l)
+                if (kind is "" or "frame" && m.LineOn(label, story) is { } l)
                 {
                     var (i, j) = PropertyDefs.ReleasesOf(l);
                     list.Add(With(new JsonObject
@@ -1394,7 +1428,7 @@ public static class PropertyTools
                         ["tables"] = TablesOf(l),
                     }, EdbObjectIds.Kind.Frame, label, story, l));
                 }
-                else if (kind is "" or "area" && m.AreaAssigns.Find(y => y.Label == label && y.Story == story) is { } ar)
+                else if (kind is "" or "area" && m.AreaOn(label, story) is { } ar)
                     list.Add(With(new JsonObject
                     {
                         ["object"] = x, ["kind"] = "shell", ["section"] = ar.Section, ["modifiers"] = Numbers_(PropertyDefs.Modifiers(ar.Extra, PropertyDefs.ShellModifiers)), ["spring"] = PropertyDefs.Value(ar.Extra, "SPRINGPROP") ?? "",
@@ -1403,7 +1437,7 @@ public static class PropertyTools
                         ["pier"] = PropertyDefs.Value(ar.Extra, "PIER")?.Trim('"') ?? "", ["spandrel"] = PropertyDefs.Value(ar.Extra, "SPANDREL")?.Trim('"') ?? "", ["groups"] = GroupsOf(m, "AREA", label, story),
                         ["tables"] = TablesOf(ar),
                     }, EdbObjectIds.Kind.Shell, label, story, ar));
-                else if (kind is "" or "joint" && m.PointAssigns.Find(y => y.Point == label && y.Story == story) is { } p)
+                else if (kind is "" or "joint" && m.PointOn(label, story) is { } p)
                     list.Add(With(new JsonObject { ["object"] = x, ["kind"] = "joint", ["restraint"] = p.Restraint ?? "", ["spring"] = PropertyDefs.Value(p.Extra, "SPRINGPROP") ?? "", ["diaphragm"] = p.Diaphragm ?? "", ["groups"] = GroupsOf(m, "POINT", label, story), ["tables"] = TablesOf(p) }, EdbObjectIds.Kind.Joint, label, story, p));
                 else if (kind is "" or "joint" && m.Point(label) is not null)
                     list.Add(With(new JsonObject { ["object"] = x, ["kind"] = "joint", ["restraint"] = "", ["spring"] = "", ["diaphragm"] = "", ["groups"] = GroupsOf(m, "POINT", label, story), ["tables"] = new JsonObject() }, EdbObjectIds.Kind.Joint, label, story, null));

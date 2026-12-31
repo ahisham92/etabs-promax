@@ -238,11 +238,10 @@ public sealed partial class EdbEdits
         static Value B(long n) => new() { Kind = Kind.Byte, Number = n };
         var guid = new Value { Kind = Kind.Text, Name = "Guid" };
         SetText(guid, Guid.NewGuid().ToString("D"));
-        Value Units() => L(D(unit), D(unit), D(unit));
         var acceptance = new Value
         {
             Kind = Kind.Record, Name = "Acceptance", Class = "S_WallPierAcceptance", Format = 1,
-            Items = [I(0), B(1), L(Units(), Units()), new Value { Kind = Kind.Present }, D(0.5), D(2), D(unit), D(unit),
+            Items = [.. WallAcceptance.None(unit),
                 new Value { Kind = Kind.Group, Items = [] }, new Value { Kind = Kind.Group, Items = [I(0)] }],
         };
         return new Value

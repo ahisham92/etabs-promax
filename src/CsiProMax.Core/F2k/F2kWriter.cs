@@ -234,7 +234,7 @@ public static class F2kWriter
             if (known && restraintAt.TryGetValue(fk!, out var fr)) supports.Add((far, fr));
             else if (!(known && m.Target == "safe" && safeNames.ContainsKey(fk!))) supports.Add((far, "UX UY UZ RX RY RZ"));
         }
-        if (below.Count + above.Count + wallRows.Count + supports.Count == 0 && options.Subgrade is null && !slabs.Any(sl => m.AreaAssigns.Find(x => x.Label == sl.Label && x.Story == sl.Story) is { } aa && PropertyDefs.Value(aa.Extra, "SPRINGPROP") is not null))
+        if (below.Count + above.Count + wallRows.Count + supports.Count == 0 && options.Subgrade is null && !slabs.Any(sl => m.AreaOn(sl.Label, sl.Story) is { } aa && PropertyDefs.Value(aa.Extra, "SPRINGPROP") is not null))
             notes.Add("Nothing holds the slab up: no columns, walls, supports or soil. Add supports or give a subgrade modulus before analysing in SAFE.");
 
         // ---- design strips: along the grid lines, and the ones drawn by hand (Define > Design Strips), which replace
@@ -268,7 +268,7 @@ public static class F2kWriter
         var pointLoads = new List<(string Point, string Pattern, double[] Values, string? XDim, string? YDim)>();
         // The size each force acts on for punching (Load Size (square) of the footing templates), which the .f2k left out
         // before 2026-12-23: the X and Y Dimension fields of ETABS 23.2's table of the same name (not proven for SAFE).
-        (string?, string?) Size(ObjectLoad l) => m.PointAssigns.Find(a => a.Point == l.Object && a.Story == l.Story)?.Tables?.GetValueOrDefault(AssignTables.JointForceSize)
+        (string?, string?) Size(ObjectLoad l) => m.PointOn(l.Object, l.Story)?.Tables?.GetValueOrDefault(AssignTables.JointForceSize)
             ?.Find(r => r.GetValueOrDefault("LoadPattern") == l.Pattern) is { } r ? (r.GetValueOrDefault("XDim"), r.GetValueOrDefault("YDim")) : (null, null);
         foreach (var l in m.PointLoads.Where(l => string.Equals(l.Story, story, StringComparison.OrdinalIgnoreCase)))
         {
@@ -533,7 +533,7 @@ public static class F2kWriter
             foreach (var row in areaRows)
             {
                 var s = row.Source;
-                var assign = m.AreaAssigns.Find(x => x.Label == s.Label && x.Story == s.Story);
+                var assign = m.AreaOn(s.Label, s.Story);
                 if (assign is null || PropertyDefs.Value(assign.Extra, "SPRINGPROP") is not { } sp) continue;
                 sp = E2kText.Unquote(sp);
                 var def = springDefs.Find(d => d.Name == sp);
@@ -640,6 +640,8 @@ public static class F2kWriter
         foreach (var g in combos.SelectMany(c => c.Items.Select(i => (c.Name, Case: i.Case!))).Where(i => !caseNames.Contains(i.Case) && !comboNames.Contains(i.Case)).Distinct().GroupBy(i => i.Case, StringComparer.Ordinal))
             notes.Add(g.Count() == 1 ? $"The combination {g.First().Name} names {g.Key}, a load case the SAFE file does not have; SAFE will leave it out or refuse the combination."
                 : $"The combinations {string.Join(", ", g.Select(i => i.Name))} name {g.Key}, a load case the SAFE file does not have; SAFE will leave it out or refuse the combinations.");
+        // SAFE's table has no field for a combination's notes in any file seen (tables-safe.txt).
+        if (m.Combos.Where(c => c.Notes is { Length: > 0 }).Select(c => c.Name).ToList() is { Count: > 0 } noted) notes.Add($"The notes of {(noted.Count == 1 ? "the combination" : "the combinations")} {string.Join(", ", noted)} are not in the SAFE text file: its table has no place for them.");
         if (combos.Count > 0)
         {
             tables.Add(CsiTableText.Table("LOAD COMBINATION DEFINITIONS", combos.SelectMany(c => c.Items.Select((i, n) => (IReadOnlyList<(string, string)>)(n == 0
@@ -736,7 +738,7 @@ public static class F2kWriter
                 .Concat(openings.Select(o => (IReadOnlyList<(string, string)>)Row(("UniqueName", o.Label), ("Section Property", "Opening"), ("Property Type", "Opening"))))));
         if (soilOf.Count > 0)
             tables.Add(CsiTableText.Table("AREA ASSIGNMENTS - AREA SPRINGS", areaRows.Where(a => soilOf.ContainsKey(a.Label)).Select(a => (IReadOnlyList<(string, string)>)Row(("UniqueName", a.Label), ("Spring Property", soilOf[a.Label])))));
-        var sprung = lineRows.Select(l => (l.Label, Spring: m.LineAssigns.Find(x => x.Label == l.Source.Label && x.Story == l.Source.Story) is { } la ? PropertyDefs.Value(la.Extra, "SPRINGPROP") : null)).Where(l => l.Spring is not null).ToList();
+        var sprung = lineRows.Select(l => (l.Label, Spring: m.LineOn(l.Source.Label, l.Source.Story) is { } la ? PropertyDefs.Value(la.Extra, "SPRINGPROP") : null)).Where(l => l.Spring is not null).ToList();
         if (sprung.Count > 0)
             tables.Add(CsiTableText.Table("FRAME ASSIGNMENTS - LINE SPRINGS", sprung.Select(l => (IReadOnlyList<(string, string)>)Row(("UniqueName", l.Label), ("Spring Property", E2kText.Unquote(l.Spring!))))));
         // Property modifiers of each slab, beam and column (Assign > Shell/Frame > Property Modifiers), in SAFE's tables

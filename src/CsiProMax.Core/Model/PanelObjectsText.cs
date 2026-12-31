@@ -24,7 +24,7 @@ public static class PanelObjectsText
     /// one at its level, or the first above it with the point that much below.</summary>
     public static (PlanPoint Point, int Story)? PointOf(StructuralModel m, double[] at, bool make = true)
     {
-        var level = Enumerable.Range(0, m.Stories.Count).Select(i => (Index: i, Z: m.Elevation(i))).Where(s => s.Z >= at[2] - ModelEdit.Tolerance).OrderBy(s => s.Z).FirstOrDefault((-1, 0));
+        var level = m.Levels().Select(i => (Index: i, Z: m.Elevation(i))).Where(s => s.Z >= at[2] - ModelEdit.Tolerance).OrderBy(s => s.Z).FirstOrDefault((-1, 0));
         if (level.Item1 < 0) return null;
         var below = level.Item2 - at[2] is var d && d > ModelEdit.Tolerance ? d : 0;
         var point = m.Points.Find(p => Math.Abs(p.Below - below) <= ModelEdit.Tolerance && Math.Abs(p.X - at[0]) <= ModelEdit.Tolerance && Math.Abs(p.Y - at[1]) <= ModelEdit.Tolerance);
@@ -47,7 +47,7 @@ public static class PanelObjectsText
         string Property(string word, Dictionary<string, string> r, bool quad)
         {
             string Get(string key) => r.GetValueOrDefault(key, "");
-            var line = $"  {word}  {E2kText.Quote(Get("Name"))}{(quad ? $"  TYPE  {E2kText.Quote(Get("Type"))}" : "")}  DIRECTION  {E2kText.Quote(Get("Direction"))}  ENABLEACCEPTANCE  {(IsYes(Get("Enable")) ? "\"Yes\"" : "\"No\"")}";
+            var line = $"  {word}  {E2kText.Quote(Get("Name"))}{(quad ? $"  TYPE  {E2kText.Quote(Get("Type"))}" : "")}{(quad && Get("Direction").Length == 0 ? "" : $"  DIRECTION  {E2kText.Quote(Get("Direction"))}")}  ENABLEACCEPTANCE  {(IsYes(Get("Enable")) ? "\"Yes\"" : "\"No\"")}";
             if (IsYes(Get("Enable"))) foreach (var (key, w) in Values) if (E2kText.TryNumber(Get(key), out var v)) line += $"  {w}  {E2kText.Number(v)}";
             if (Get("Notes").Length > 0) line += $"  NOTES {E2kText.Quote(Get("Notes"))}";
             return line;

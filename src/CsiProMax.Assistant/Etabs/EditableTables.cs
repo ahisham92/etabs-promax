@@ -116,7 +116,9 @@ public static class EditableTables
         {
             int fatal = 0, errors = 0, warnings = 0, info = 0; string log = "";
             var units = PresentUnits(m);
+            var newer = Etabs24Tables.Before(e.Program, (object)m);
             int applied = Convert.ToInt32(m.DatabaseTables.ApplyEditedTables(true, ref fatal, ref errors, ref warnings, ref info, ref log));
+            newer?.After((object)m, ref fatal, ref log);
             KeepUnits(m, units);
             return applied == 0 && fatal == 0 && errors == 0 ? null : $"{e.Program.Name} answered {applied} ({fatal} fatal, {errors} errors). Its import log: {LogCut(log ?? "")}";
         }
@@ -416,12 +418,14 @@ public static class EditableTables
             try
             {
                 if (!stageOnly) try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing staged */ } // a table left staged by an earlier call would be applied instead (SAP2000, 2026-11-26)
+                var newer = stageOnly ? null : Etabs24Tables.Before(e.Program, (object)m, [(key, fields, kept)]);
                 if (Convert.ToInt32(m.DatabaseTables.SetTableForEditingArray(key, ref tableVersion, ref f2, kept.Count, ref all)) != 0)
                     throw new EtabsException($"{program} did not take the rows for '{key}', so it cannot {what}.");
                 if (stageOnly) return "";
                 int fatal = 0, errors = 0, warnings = 0, info = 0; string log = "";
                 var units = PresentUnits(m);
                 int applied = Convert.ToInt32(m.DatabaseTables.ApplyEditedTables(true, ref fatal, ref errors, ref warnings, ref info, ref log));
+                newer?.After((object)m, ref fatal, ref log);
                 KeepUnits(m, units);
                 log ??= "";
                 if (applied != 0 || fatal > 0 || (errors > 0 && !OnlyFieldsIgnored(log, errors)))

@@ -12,7 +12,7 @@ namespace CsiProMax.ProgramFiles;
 public sealed partial class EdbEdits
 {
     const int FAutoList = FSection + 1;
-    internal const int FDesignProcedure = 11;
+    internal const int FDesignProcedure = 11, NoDesign = 7;
 
     /// <summary>The place, from 1, of the auto select list a frame is given; 0 for a plain section.</summary>
     internal static int AutoListOf(Value frame) => frame.Items is { Count: > FAutoList } f ? (int)BitConverter.DoubleToInt64Bits(f[FAutoList].Double) : 0;
@@ -109,8 +109,10 @@ public sealed partial class EdbEdits
         // Its material's type says which: its place (field 6) is 1 for a steel only where the steel is first in the list, as in FP1.
         var design = frame[FDesignProcedure];
         var type = MaterialTypeAt((int)given.Items![FrameSectionMaterial].Number);
-        if (type == SteelType && design.Number == 2) design.Number = 1;
-        else if (type == ConcreteType && design.Number is (1 or 3)) design.Number = 2;
+        // SAFE designs no column: every column in its own saves, 20.1 and 22.7, holds No Design (2026-12-31).
+        if (IsSafeFile && frame[FKind].Number == ColumnKind) design.Number = NoDesign;
+        else if (type == SteelType && design.Number is (2 or NoDesign)) design.Number = 1;
+        else if (type == ConcreteType && design.Number is (1 or 3 or NoDesign)) design.Number = 2;
         SetDouble(frame[FAutoList], start is null ? 0 : BitConverter.Int64BitsToDouble(section));
     }
 }

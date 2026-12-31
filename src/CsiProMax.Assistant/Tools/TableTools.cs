@@ -24,7 +24,7 @@ public static class TableTools
     [
         new("model_tables",
             "The model's interactive database tables that export to Excel and import back (stories, grids, materials, sections, load patterns, combinations, points, frames, areas, assignments, supports and loads), each with its row count; 'others' lists the program's own tables the model keeps rows of. 'rows' names tables to give whole (fields, units and rows), as Edit > Interactive Database shows them for editing. 'keys' true gives instead SAP2000's own tables with their version and every field's key and name (its Options > Database forms). With 'rows', 'load_patterns' keeps only those load patterns' rows, and 'objects' or 'selection' (names by object type) only those objects' rows, as Print Tables' Selection Only. 'file' reads the tables of an exported file instead of the model's (.xlsx, .xml, .s2k, .txt). 'own' true gives a SAP2000 model's tables by SAP2000's own names and fields.",
-            """{"type":"object","properties":{"rows":{"type":"array","items":{"type":"string"}},"keys":{"type":"boolean"},"file":{"type":"string"},"own":{"type":"boolean"},"load_patterns":{"type":"array","items":{"type":"string"}},"objects":{"type":"array","items":{"type":"string"}},"selection":{"type":"object","additionalProperties":{"type":"array","items":{"type":"string"}}}}}""",
+            """{"type":"object","properties":{"rows":{"type":"array","items":{"type":"string"}},"keys":{"type":"boolean"},"file":{"type":"string"},"own":{"type":"boolean"},"edit":{"type":"boolean","description":"With own: the tables as Interactive Database edits them, without the columns the program works out."},"load_patterns":{"type":"array","items":{"type":"string"}},"objects":{"type":"array","items":{"type":"string"}},"selection":{"type":"object","additionalProperties":{"type":"array","items":{"type":"string"}}}}}""",
             Ask.Never, (a, e) => List(Offline(e).Model, a)),
         new("export_tables_excel",
             "Exports the model's tables to an Excel workbook (.xlsx) the way SAP2000 does: one sheet per table with the TABLE title, field names, units and data rows. 'tables' picks some by name (default all). 'format' sap2000 writes SAP2000's own tables of the model (joints, frames, areas, as in the .s2k) instead, for SAP2000's File > Import > Excel. Default folder: the model's own folder. " + FileMenuTools.RowOptions,
@@ -47,7 +47,7 @@ public static class TableTools
             filed = FileImportTools.Read(file);
             if (filed.Count == 0) throw new ToolInputException($"{Path.GetFileName(file)} has no tables.");
         }
-        else if (a.ValueKind == JsonValueKind.Object && a.Flag("own", false) && m.Target == "sap2000") filed = OwnTables(m);
+        else if (a.ValueKind == JsonValueKind.Object && a.Flag("own", false) && m.Target == "sap2000") filed = a.Flag("edit", false) ? EditTables(m) : OwnTables(m);
         if (filed is not null)
         {
             if (!a.TryGetProperty("rows", out _))
@@ -87,6 +87,13 @@ public static class TableTools
 
     /// <summary>SAP2000's own tables of the model by the names its forms show ("Connectivity - Frame"), with the lengths,
     /// middles and global places SAP2000 adds to its frames and joints from their coordinates (SF1d.rtf, 2026-12-23).</summary>
+    /// <summary>SAP2000's own tables as they are edited: under its names, without the columns it works out itself (a joint's global place, a frame's length).</summary>
+    internal static List<ModelTable> EditTables(StructuralModel m)
+    {
+        var names = SapTableKeys.All.ToDictionary(t => t.Name, t => t.Name, StringComparer.OrdinalIgnoreCase);
+        return SapTables(m).Where(t => t.Rows.Count > 0).Select(t => t with { Name = names.GetValueOrDefault(t.Name, t.Name) }).ToList();
+    }
+
     internal static List<ModelTable> OwnTables(StructuralModel m)
     {
         var names = SapTableKeys.All.ToDictionary(t => t.Name, t => t.Name, StringComparer.OrdinalIgnoreCase);
@@ -245,7 +252,7 @@ public static class TableTools
         if (unknown.Count > 0) throw new ToolInputException($"There is no table named {string.Join(", ", unknown.Select(u => "'" + u + "'"))}. Tables: {string.Join(", ", ModelTables.Names)}, and the program's own tables the model has rows of (a material's other data, assignments and definitions).");
         // SAP2000's File > Export writes SAP2000's own tables, which its Import reads; the Engine's have ETABS's names (found 2026-12-31).
         var sapOwn = !sap && a.Flag("own", false) && m.Target == "sap2000";
-        var tables = sapOwn ? OwnTables(m) : sap ? SapTables(m) : ModelTables.Export(m, picked);
+        var tables = sapOwn ? a.Flag("edit", false) ? EditTables(m) : OwnTables(m) : sap ? SapTables(m) : ModelTables.Export(m, picked);
         if ((sap || sapOwn) && picked.Count > 0) tables = tables.Where(x => picked.Contains(x.Name, StringComparer.OrdinalIgnoreCase)).ToList();
         if (tables.Count == 0) throw new ToolInputException("No table was picked.");
         if (!sap) tables = FileMenuTools.Only(tables, a);

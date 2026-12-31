@@ -100,8 +100,9 @@ public static class SapFunctions
 
     /// <summary>spectrum, history, psd or steady.</summary>
     public static string KindOf(string table) =>
-        table.Contains("Response Spectrum", StringComparison.OrdinalIgnoreCase) ? "spectrum"
-        : table.Contains("Time History", StringComparison.OrdinalIgnoreCase) ? "history"
+        // "Function - Time History - Matched to Response Spectrum" is a time history (refused as a spectrum until 2026-12-31).
+        table.Contains("Time History", StringComparison.OrdinalIgnoreCase) ? "history"
+        : table.Contains("Response Spectrum", StringComparison.OrdinalIgnoreCase) ? "spectrum"
         : table.Contains("Power Spectral", StringComparison.OrdinalIgnoreCase) ? "psd" : "steady";
 
     /// <summary>The table's two point fields (x, y).</summary>

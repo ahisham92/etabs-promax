@@ -17,10 +17,10 @@ public static class AnalysisResults
     /// <summary>The load case format these rules were learnt on. Others are refused until a file shows them.</summary>
     const int CaseFormat = 13;
     const string LiveLoadReduction = "~LLRF", PDelta = "~P-Delta";
-    const int RunState = 10005, RunStateCleared = 10002;
+    const int RunState = 10005, RunStateCleared = 10002, RunStateOther = 10004; // the pushover of RS1P.EDB had 10004, and 10002 once ETABS unlocked it (2026-12-31)
     /// <summary>Places learnt from 168c (analysed) and 168d (unlocked) of the edit series, ETABS 23.2, 2026-12-04.</summary>
     const int OpeningBayList = 8, PatternChildren = 19, AssignmentPatterns = 4, CaseRun1 = 59, CaseRun2 = 60,
-        ComboLoadRun1 = 3, ComboLoadRun2 = 4, ComboRun1 = 7, ComboRun2 = 49, AutoSeismicCs = 16,
+        ComboLoadRun1 = 3, ComboLoadRun2 = 4, ComboRun1 = 7, ComboRun2 = 49, AutoSeismicCs = 16, WalkingCase = 23,
         StoryResultsFirst = 8, StoryResultsLast = 20, FrameKindColumn = 1, FrameMeshedFlags = 127, FrameCrackedRecord = 14,
         ShellMeshed = 96, WallSectionFlags = 3, WallSectionRun1 = 27, WallSectionRun2 = 28, WallGroupRun = 7;
     const string FrameMeshPieceClass = "2463542F-1FE4-4951-8C01-C19FC9D5E2B5";
@@ -48,13 +48,14 @@ public static class AnalysisResults
                 throw new InvalidDataException("A load case has no result fields in its layout; the file was not changed.");
             if (has.Number == 0) continue;
             has.Number = 0;
-            if (state.Number == RunState) state.Number = RunStateCleared;
+            if (state.Number is RunState or RunStateOther) state.Number = RunStateCleared;
             order.Number = 0;
         }
         done.Add($"{cases.Count} load cases marked not run");
         // What the analysis generates from the definitions is dropped, as ETABS 23.2 did on unlocking 168c (Ahmed
         // 2026-12-04: "we just need the definition and etabs will handle the generation"). The program builds them again
         // on the next run, so the writer never works them out.
+        done.AddRange(Enumerable.Range(1, model.SectionCount).SelectMany(s => DropWalking(model.Section(s))).ToList()); // first: they stand after ~LLRF
         done.AddRange(DropGenerated(model));
         foreach (var section in Enumerable.Range(1, model.SectionCount).Select(model.Section))
             foreach (var list in Lists(section))
@@ -140,6 +141,35 @@ public static class AnalysisResults
                 foreach (var r in s.All(cls))
                     if (r.Format == 1 && !openings.Contains(r) && r.Field("Selected") is { Number: not 0 } flag) { flag.Number = 0; changed++; }
         return changed;
+    }
+
+    /// <summary>Removes the load patterns and load cases ETABS makes of a floor's walking vibration for its run (~WV-NAME-1 and on,
+    /// ~WV-NAME, ~WV-Ritz-NAME), and the vibration's number of that case. Learnt from RS1P.EDB, analysed, and the same file
+    /// unlocked in ETABS 23.2 (Ahmed's PC, 2026-12-31). They stand last in their lists; anywhere else the file is refused below.</summary>
+    public static IReadOnlyList<string> DropWalking(Value section)
+    {
+        var done = new List<string>();
+        var walks = section.All("WalkingVibration").Where(w => w.Format == 3 && w.Items!.Count > WalkingCase).ToList();
+        foreach (var w in walks.Where(w => w.Items![WalkingCase].Number != 0)) w.Items![WalkingCase].Number = 0;
+        var names = walks.Select(w => w.Field("Name")?.Text).ToHashSet();
+        if (names.Count == 0) return done;
+        bool Made(Value v)
+        {
+            if (v.Field("Name")?.Text is not { } name || !name.StartsWith("~WV-", StringComparison.Ordinal)) return false;
+            name = name[4..];
+            if (v.Class == "LoadCase") return names.Contains(name) || name.StartsWith("Ritz-", StringComparison.Ordinal) && names.Contains(name[5..]);
+            return v.Class == "LoadPattern" && name.LastIndexOf('-') is > 0 and var dash && int.TryParse(name[(dash + 1)..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _) && names.Contains(name[..dash]);
+        }
+        foreach (var list in Lists(section).Where(l => l.Items!.Count > 0 && l.Items[0].Class is ("LoadPattern" or "LoadCase")))
+        {
+            var keep = list.Items!.Count;
+            while (keep > 0 && Made(list.Items[keep - 1])) keep--;
+            if (keep == list.Items.Count) continue;
+            done.Add($"{list.Items.Count - keep} {list.Items[keep].Class}s of walking vibrations removed");
+            list.Items.RemoveRange(keep, list.Items.Count - keep);
+            Resize(list);
+        }
+        return done;
     }
 
     /// <summary>Removes the load patterns an auto seismic pattern generates for each lateral set (EQX(1/6) .. EQX(6/6))

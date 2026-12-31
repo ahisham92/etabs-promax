@@ -14,35 +14,56 @@ public static class HandModel
 {
     /// <summary>The tools the window may call: the Modeler's model tools. No code, no files outside the model.</summary>
     public static IReadOnlyDictionary<string, Tool> Tools { get; } =
-        EtabsTools.All.Concat(ModelerTools.All).Concat(ProgramTools.Modeler).Concat(HandTools.All).Concat(TableTools.All).Concat(LateralTools.All).Concat(CaseTools.All).Concat(ModelTextTools.All).Concat(PropertyTools.All).Concat(StructureTools.All).Concat(ExtraTools.All).Concat(EditTools.All).Concat(DefineTools.All).Concat(EtabsDefineTools.All).Concat(EtabsDesignTools.All).Concat(DetailingTools.All).Concat(EtabsObjectTools.All)
+        EtabsTools.All.Concat(ModelerTools.All).Concat(ProgramTools.Modeler).Concat(HandTools.All).Concat(TowerTools.All).Concat(TableTools.All).Concat(LateralTools.All).Concat(CaseTools.All).Concat(ModelTextTools.All).Concat(PropertyTools.All).Concat(StructureTools.All).Concat(ExtraTools.All).Concat(EditTools.All).Concat(DefineTools.All).Concat(EtabsDefineTools.All).Concat(EtabsDesignTools.All).Concat(DetailingTools.All).Concat(EtabsObjectTools.All)
             .Where(t => t.Name is not ("run_analysis" or "run_design"))
             .GroupBy(t => t.Name).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
-    private const int Depth = 100;
-
-    private sealed record Step(string Model, string Path, string What);
-
-    private static readonly LinkedList<Step> Undos = new(), Redos = new();
     private static OfflineEtabs? _of;
-    private static int _after = -1;
 
-    /// <summary>Forgets the undo history (tests, and a different model behind the window).</summary>
-    public static void Reset() { Undos.Clear(); Redos.Clear(); _of = null; _after = -1; }
+    /// <summary>Forgets the undo history of the model behind the window (tests).</summary>
+    public static void Reset() { _of?.History.Clear(); _of = null; }
 
-    private static void Follow(OfflineEtabs link)
-    {
-        if (!ReferenceEquals(_of, link)) { Reset(); _of = link; }
-    }
-
-    /// <summary>The window's request, as JSON: {"tool":name,"args":{...}}, or {"undo":true}, or {"redo":true}, or
+    /// <summary>The window's request, as JSON: {"tool":name,"args":{...}}, or {"undo":true}, or {"redo":true} (or how many steps: {"undo":3}), or
     /// {"start_program":"etabs"|"sap2000"|"safe"}.</summary>
     public static JsonObject Handle(ICsiLink link, JsonElement request)
     {
         if (link is not OfflineEtabs model)
             return Answer(false, "Modelling by hand is in the Modeler (no CSI program behind it). In ETABS, use ETABS's own commands.", null); // ETABS itself
-        Follow(model);
-        if (request.TryGetProperty("undo", out var u) && u.ValueKind == JsonValueKind.True) return Back(model, Undos, Redos, "Undo");
-        if (request.TryGetProperty("redo", out var r) && r.ValueKind == JsonValueKind.True) return Back(model, Redos, Undos, "Redo");
+        _of = model;
+        return Do(model, request);
+    }
+
+    /// <summary>
+    /// The usual changes made on a small model of its own that nobody sees, once the page is open: the first edit of a session then
+    /// takes no longer than the next ones (0.7 s against 0.3 s on a tower, Ahmed 2026-12-31). The engineer's model is not touched.
+    /// </summary>
+    internal static void WarmUp(string program)
+    {
+        var small = new OfflineEtabs(Templates.ConcreteFrame("Warm-up", [6, 6], [6, 6], 2, 3)); small.Model.Target = program;
+        var view = new LiveView(small);
+        var sections = small.FrameSections();
+        int at = small.Revision;
+        void Step(object request)
+        {
+            Do(small, JsonSerializer.SerializeToElement(request)).ToJsonString();
+            view.Answer(small, $"rev={at}&late={at}"); at = small.Revision;
+        }
+        for (var i = 0; i < 40; i++)
+        {
+            var name = small.Frames()[0].Name;
+            Step(new { tool = "set_section", args = new { frames = new[] { name }, section = sections[i % sections.Count] } });
+            Step(new { undo = true }); Step(new { redo = true });
+            Step(new { tool = "delete_objects", args = new { frames = new[] { name } } });
+            Step(new { undo = true });
+        }
+    }
+
+    private static JsonObject Do(OfflineEtabs model, JsonElement request)
+    {
+        // The lists of the Undo and Redo buttons, after a change that did not come from this page (the chat).
+        if (request.TryGetProperty("steps", out _)) return Answer(true, null, model);
+        if (Steps(request, "undo") is > 0 and var u) return Go(model, true, u);
+        if (Steps(request, "redo") is > 0 and var r) return Go(model, false, r);
         // The program the Engine works in, chosen when it starts with no file: the new, empty model is made for it. It is
         // no change to undo or to save, as choosing the program at the start of a CSI program is not.
         if (request.TryGetProperty("start_program", out var sp) && sp.ValueKind == JsonValueKind.String)
@@ -65,48 +86,34 @@ public static class HandModel
         var name = request.TryGetProperty("tool", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : "";
         if (!Tools.TryGetValue(name, out var tool)) return Answer(false, $"There is no Modeler command named '{name}'.", model);
         var args = request.TryGetProperty("args", out var a) && a.ValueKind == JsonValueKind.Object ? a.Clone() : JsonDocument.Parse("{}").RootElement.Clone();
-        var changes = tool.Ask != Ask.Never;
-        var before = changes ? new Step(ModelFile.ToJson(model.Model), model.Path, Describe(tool, args)) : null;
-        var revision = model.Revision;
         JsonNode result;
         try { result = tool.Invoke(args, model); }
         catch (Exception ex) when (ex is ToolInputException or EtabsException or InvalidOperationException or FormatException or KeyNotFoundException or ArgumentException or IndexOutOfRangeException)
         {
             return Answer(false, ex.Message, model);
         }
-        if (before is not null && model.Revision != revision && name is not ("select_objects" or "save_model" or "save_model_as"))
-        {
-            Undos.AddLast(before);
-            while (Undos.Count > Depth) Undos.RemoveFirst();
-            Redos.Clear();
-            _after = model.Revision;
-        }
         var answer = Answer(true, null, model);
         answer["result"] = result;
         return answer;
     }
 
-    private static string Describe(Tool tool, JsonElement args)
+    internal static string Describe(Tool tool, JsonElement args)
     {
         try { return tool.Summary?.Invoke(args) ?? tool.Name.Replace('_', ' '); }
         catch (Exception) { return tool.Name.Replace('_', ' '); }
     }
 
-    private static JsonObject Back(OfflineEtabs model, LinkedList<Step> from, LinkedList<Step> to, string verb)
+    private static int Steps(JsonElement request, string key) => !request.TryGetProperty(key, out var v) ? 0
+        : v.ValueKind == JsonValueKind.True ? 1 : v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : 0;
+
+    /// <summary>One step, or as many as the drop-down list of the Undo or Redo button was pointed down to.</summary>
+    private static JsonObject Go(OfflineEtabs model, bool back, int steps)
     {
-        if (from.Last is not { } last) return Answer(false, $"Nothing to {verb.ToLowerInvariant()}.", model);
-        // The chat changed the model since the last hand edit: stepping back would throw its work away too.
-        if (model.Revision != _after)
-        {
-            Undos.Clear(); Redos.Clear();
-            return Answer(false, $"The model was changed in the chat after your last edit, so {verb.ToLowerInvariant()} would undo that too. Ask the chat to change it back, or edit it by hand.", model);
-        }
-        from.RemoveLast();
-        to.AddLast(new Step(ModelFile.ToJson(model.Model), model.Path, last.Value.What));
-        model.Restore(ModelFile.FromJson(last.Value.Model), last.Value.Path);
-        _after = model.Revision;
+        var verb = back ? "Undo" : "Redo";
+        var did = model.GoSteps(back, steps);
+        if (did.Count == 0) return Answer(false, $"Nothing to {verb.ToLowerInvariant()}.", model);
         var answer = Answer(true, null, model);
-        answer["did"] = verb + ": " + last.Value.What;
+        answer["did"] = verb + ": " + (did.Count == 1 ? did[0] : $"{did.Count} steps, the last {did[^1]}");
         return answer;
     }
 
@@ -117,8 +124,12 @@ public static class HandModel
         if (model is not null)
         {
             o["rev"] = model.Revision;
-            o["undo"] = Undos.Last?.Value.What;
-            o["redo"] = Redos.Last?.Value.What;
+            var (undos, redos) = (model.History.Undos, model.History.Redos);
+            o["undo"] = undos.FirstOrDefault();
+            o["redo"] = redos.FirstOrDefault();
+            // The buttons' lists, the next step first.
+            o["undo_list"] = new JsonArray(undos.Select(x => (JsonNode)x).ToArray());
+            o["redo_list"] = new JsonArray(redos.Select(x => (JsonNode)x).ToArray());
             o["saved"] = !model.Unsaved;
             // The file Save writes: the program's own file (.EDB, .SDB, .FDB) the model was opened from or saved as, so
             // Save goes into it rather than asking Save As for a text file (Ahmed 2026-12-07).

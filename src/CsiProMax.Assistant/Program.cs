@@ -101,6 +101,8 @@ public static class Program
     internal static ProcessStartInfo Start(string dotnet, string folder, string[] args, int? afterPid)
     {
         var info = new ProcessStartInfo(dotnet) { UseShellExecute = false, WorkingDirectory = folder };
+        // A window started on a newer .NET than its own (Launcher, for ETABS 24's API) hands over on the same one. // ETABS itself
+        if (Environment.Version.Major > 8) { info.ArgumentList.Add("--roll-forward"); info.ArgumentList.Add("LatestMajor"); }
         info.ArgumentList.Add(Path.Combine(folder, "CsiProMax.dll"));
         for (var i = 0; i < args.Length; i++)
         {
@@ -259,6 +261,12 @@ public static class Program
                 try { using var old = Process.GetProcessById(before); old.WaitForExit(20000); }
                 catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { /* already gone */ }
 
+            // The crash test (tools/check-crashes.ps1): a folder of its own, beside whatever is open.
+            if (!CsiProMax.Host.CrashTest.Read(args, Environment.GetEnvironmentVariable("CPM_CRASH_TEST_FOLDER")))
+            {
+                Console.WriteLine("--crash-test needs one of " + string.Join(", ", CsiProMax.Host.CrashTest.Kinds) + " and a folder in CPM_CRASH_TEST_FOLDER.");
+                return 2;
+            }
             CarryOver();
             // The review packs kept up to date after every run and design, with no window (AutoPack, PackWatcher).
             if (args.Contains("--packs")) return CsiProMax.Assistant.Packs.PackWatcher.Run(args);
@@ -267,7 +275,8 @@ public static class Program
             // The Viewer on its own (its shortcut, or a pack opened with CSI ProMax): one window, no CSI program, no chat.
             if (args.Contains("--viewer")) return RunViewer(args);
             // One window per ETABS: started again from ETABS's menu, the open window comes forward.
-            var name = "CsiProMax." + (modeler ? "modeler" : demo ? "demo" : etabsPid?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "any");
+            var name = "CsiProMax." + (modeler ? "modeler" : demo ? "demo" : etabsPid?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "any") +
+                (CsiProMax.Host.CrashTest.On ? ".crash-test-" + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) : "");
             using var one = new Mutex(true, name, out var first);
             using var show = new EventWaitHandle(false, EventResetMode.AutoReset, name + ".show");
             using var shown = new EventWaitHandle(false, EventResetMode.AutoReset, name + ".shown");
@@ -291,13 +300,25 @@ public static class Program
                 return 2;
             }
             using var com = new ComEtabs(etabsPid, program);
-            ICsiLink link = modeler ? OpenModeler(args) : demo ? new MemoryEtabs() : CsiProMax.Assistant.Tools.ProgramTools.Live(com);
+            ICsiLink link = CsiProMax.Host.CrashTest.On ? CsiProMax.Host.CrashTest.Model() : modeler ? OpenModeler(args) : demo ? new MemoryEtabs() : CsiProMax.Assistant.Tools.ProgramTools.Live(com);
             var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnMainWindowClose };
             app.DispatcherUnhandledException += (_, e) => Note("window", e.Exception);
             // The 3D view and the Viewer open in CSI ProMax windows of their own, not in the browser.
             CsiProMax.Host.WebWindow.Install();
             CsiProMax.Host.WebWindow.UpdateClick = () => { CsiProMax.App.CheckForUpdatesInteractive(); CsiProMax.App.SwitchWhenIdle(); };
-            AppDomain.CurrentDomain.UnhandledException += (_, e) => Note("unhandled", e.ExceptionObject as Exception);
+            AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            {
+                Note("unhandled", e.ExceptionObject as Exception);
+                // The window is closing on it: its unsaved changes are copied first, and why is written down for the next start.
+                try { CsiProMax.Host.CrashNotes.Fatal(e.ExceptionObject as Exception, CsiProMax.Host.AutoSave.Rescue(link as OfflineEtabs) ?? ""); } catch (Exception) { }
+            };
+            // A window that crashed, froze and was closed, or was ended from outside left its note: a report in plain words.
+            var ended = CsiProMax.Host.CrashNotes.TakeLeft();
+            // "demo" is true for the Engine too (it needs no CSI program), so it is asked by its own word here: the first PC
+            // run of the crash test showed the Engine left no note (2026-12-31).
+            if (!args.Contains("--demo")) CsiProMax.Host.CrashNotes.Open(program.Name, CsiProMax.Update.Updater.CurrentText, modeler,
+                link is OfflineEtabs mine ? () => (mine.Path.Length > 0 ? mine.Path : mine.Model.Title + " (never saved)", mine.Unsaved) : null);
+            CsiProMax.Host.MainWindow.Crashed = ended.FirstOrDefault(x => x.Engine);
             CsiProMax.App.Start(link, etabsPid, demo);
             var window = new CsiProMax.Host.MainWindow();
             // Started from a shortcut, Windows hands the window the shortcut's "minimised" (meant for dotnet's console):
@@ -307,6 +328,7 @@ public static class Program
                 if (window.WindowState == System.Windows.WindowState.Minimized) window.WindowState = CsiProMax.App.Modeler ? System.Windows.WindowState.Maximized : System.Windows.WindowState.Normal;
                 window.Activate();
             };
+            if (CsiProMax.Host.CrashTest.On) window.ContentRendered += (_, _) => CsiProMax.Host.CrashTest.Start(window, link as OfflineEtabs);
             app.MainWindow = window;
 
             CsiProMax.App.SwitchTo = folder =>
@@ -372,6 +394,7 @@ public static class Program
                 });
 
             app.Run(window);
+            CsiProMax.Host.CrashNotes.Close(); // it closed as it should
             life.Cancel();
             // The window is closed: this process ends within seconds, whatever is still winding down, so it never
             // stays behind with no window and keeps the next start of the Modeler (or this program's window) from opening.
@@ -385,6 +408,17 @@ public static class Program
         {
             // Started without a console, so a failed start would show nothing: say it, and keep it for a bug report.
             Note("start", ex);
+            // An error that reached here from the open window (a button, a timer): it closes, with a copy of the unsaved changes.
+            if (CsiProMax.Host.CrashNotes.IsOpen)
+            {
+                var copy = "";
+                try { copy = CsiProMax.Host.AutoSave.Rescue(CsiProMax.App.Etabs?.Link as OfflineEtabs) ?? ""; CsiProMax.Host.CrashNotes.Fatal(ex, copy); } catch (Exception) { }
+                if (CsiProMax.Host.CrashTest.On) CsiProMax.Host.CrashTest.Say("has to close: " + CsiProMax.Host.CrashNotes.Plain(ex));
+                else if (OperatingSystem.IsWindows())
+                    MessageBoxW(IntPtr.Zero, $"CSI ProMax has to close. The reason: {CsiProMax.Host.CrashNotes.Plain(ex)}.\n\n" +
+                        (copy.Length > 0 ? "A copy of your unsaved changes was kept. Open CSI ProMax again and it offers the copy." : "Open CSI ProMax again to go on.") + "\n\nThe model's own file was not touched.", "CSI ProMax", 0x30);
+                return 1;
+            }
             if (OperatingSystem.IsWindows())
                 MessageBoxW(IntPtr.Zero, "CSI ProMax could not start.\n\n" + ex.Message + "\n\nThe details are in " + NoteFile, "CSI ProMax", 0x30);
             return 1;

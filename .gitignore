@@ -13,3 +13,4 @@ external/
 # Models a test run saves in the working folder: they can be a real project's, so never committed (Ahmed 2026-12-24)
 /CSI ProMax/
 /cpm-coverage-*
+__pycache__/

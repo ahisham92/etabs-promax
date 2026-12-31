@@ -16,8 +16,13 @@ public sealed class StructuralModel
     public Units Units { get; set; } = new();
     /// <summary>The other lines of the file's CONTROLS section (preferences), as read.</summary>
     public List<string> Controls { get; set; } = [];
-    /// <summary>Bottom first: the base level (height 0, its elevation set), then each story going up.</summary>
+    /// <summary>Bottom first: the base level (height 0, its elevation set), then each story going up. With several towers
+    /// (<see cref="Towers"/>) it is the program's list turned over: the last tower's base and stories, then the one before it.</summary>
     public List<Story> Stories { get; set; } = [];
+    /// <summary>ETABS's towers, in its own order; null while the model does not allow several (Options > Allow Multiple Towers).
+    /// With two or more, every story and grid system goes by its full name, "T1-Story2", as ETABS writes it everywhere but in
+    /// the lines that make them (<see cref="Model.Towers"/>).</summary>
+    public List<TowerDef>? Towers { get; set; }
     public string GridSystem { get; set; } = "G1";
     public List<string> GridSystemExtra { get; set; } = ["TYPE", "\"CARTESIAN\"", "BUBBLESIZE", "1.25"];
     public List<GridLine> Grids { get; set; } = [];
@@ -38,6 +43,9 @@ public sealed class StructuralModel
     public List<LinkObject>? Links { get; set; }
     /// <summary>Curved beams and floor edges ($ LINE CURVE DATA, $ AREA CURVE DATA); null when every one is straight.</summary>
     public List<CurveData>? Curves { get; set; }
+    /// <summary>The tendons' support points as the program's own text gave them ($ TENDON SUPPORT POINTS), each with what it is (a column, a wall, the user's own);
+    /// null when there were none. A tendon still as it was read gets them back (SlabDefs.ForEtabs).</summary>
+    public List<string>? TendonSupportPoints { get; set; }
     /// <summary>Shells meshed by the user (AREAUSERMESH lines under each area's assignment); null when there are none.</summary>
     public List<UserMesh>? UserMeshes { get; set; }
     /// <summary>Reference points and planes (REFERENCEPOINT, REFERENCEPLANE in $ GRIDS); null when there are none.</summary>
@@ -81,11 +89,15 @@ public sealed class StructuralModel
     /// <summary>The user hinge properties of the .EDB this model was just read from, as lines of ETABS's text, for an exported .e2k
     /// (2026-12-31); the Engine has no form rows of them, and the .EDB keeps them. Not kept in the Modeler's file.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public FileHinges? HingesOfFile { get; set; }
+    /// <summary>The hinges ETABS made for walls, with their fibers, as the .EDB this model was read from has them (<see cref="GeneratedHinges"/>). Shown, never written.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public List<GeneratedHinge>? GeneratedHinges { get; set; }
     /// <summary>Joints of the .EDB that stand on their own, on points of the program's own: the Engine does not show them, the .EDB keeps them,
     /// and an exported .e2k has these POINT and POINTASSIGN lines of them (2026-12-31).</summary>
     [System.Text.Json.Serialization.JsonIgnore] public List<(string Point, string Place, string Assign)>? LoneJointsForText { get; set; }
     /// <summary>Words of the .EDB's definitions that only an exported .e2k takes (EdbModel.DefinitionWords): notes and a steel I's fillet. The Engine's own model does not follow them, so a save never compares them.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public List<(string Kind, string Name, string Word, string Value)>? WordsOfDefinitions { get; set; }
+    /// <summary>The colours of the file's definitions and of its three devices (EdbModel.ViewColours), for View by Colors of. Never compared by a save.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public ViewColours.OfFile? ColoursOfFile { get; set; }
     /// <summary>Automatic loads of the .EDB in words no text of ETABS's has shown: named when a .e2k is exported.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public List<string>? AutoLoadsLeftOut { get; set; }
     /// <summary>What ETABS's text says of the .EDB's links, sections, materials and load cases besides the Engine's own lines (EdbModel.TextLines), for an exported .e2k only, 2026-12-31.</summary>
@@ -111,21 +123,67 @@ public sealed class StructuralModel
     /// <summary>Lines this version doesn't understand inside sections it does, by section heading, as read.</summary>
     public Dictionary<string, List<string>> UnparsedLines { get; set; } = [];
 
-    [JsonIgnore] public Story Base => Stories[0];
+    [JsonIgnore] public Story Base => Stories[BaseOf(Stories.Count - 1)];
 
     public int StoryIndex(string name) => Stories.FindIndex(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The elevation of the top of a story (the base level's own elevation for index 0).</summary>
     public double Elevation(int storyIndex)
     {
-        var z = Stories[0].Elevation;
-        for (var i = 1; i <= storyIndex; i++) z += Stories[i].Height;
+        var first = BaseOf(storyIndex);
+        var z = Stories[first].Elevation;
+        for (var i = first + 1; i <= storyIndex; i++) z += Stories[i].Height;
         return z;
     }
 
-    public PlanPoint? Point(string name) => Points.Find(p => p.Name == name);
-    public LineObject? Line(string label) => Lines.Find(l => l.Label == label);
-    public AreaObject? Area(string label) => Areas.Find(a => a.Label == label);
+    /// <summary>Is this level the bottom one of its tower (the model's base when there are no towers)?</summary>
+    public bool IsBase(int storyIndex) => storyIndex == 0 || Towers is not null && storyIndex > 0 && Stories[storyIndex].Tower != Stories[storyIndex - 1].Tower;
+
+    /// <summary>The place in <see cref="Stories"/> of the bottom level of the tower a story is in.</summary>
+    public int BaseOf(int storyIndex)
+    {
+        while (storyIndex > 0 && !IsBase(storyIndex)) storyIndex--;
+        return Math.Max(0, storyIndex);
+    }
+
+    /// <summary>The stories above a base: every level that has a height, in every tower.</summary>
+    [JsonIgnore] public IEnumerable<Story> AboveBase => Stories.Where((_, i) => !IsBase(i));
+
+    /// <summary>The tower what is drawn by its place alone goes into (Tower in Properties of Object); null is Auto. Of this session, not of the model.</summary>
+    [JsonIgnore] public string? DrawTower { get; set; }
+
+    /// <summary>The levels a height is looked up in, lowest first: the model's, or with several towers those of the tower of
+    /// <paramref name="story"/>, else of the one drawn in, else of each tower in turn, the first tower first.</summary>
+    public IEnumerable<int> Levels(string? story = null)
+    {
+        if (Towers is not { Count: > 1 } towers) return Enumerable.Range(0, Stories.Count);
+        var own = story is not null && StoryIndex(story) is >= 0 and var i ? Stories[i].Tower : DrawTower;
+        return (own is not null ? [own] : towers.Select(t => t.Name)).SelectMany(t => Enumerable.Range(0, Stories.Count).Where(k => Stories[k].Tower == t));
+    }
+
+    /// <summary>The level at each height, all in one tower (<see cref="Levels"/>), or null when no tower has them all.</summary>
+    public int[]? LevelsAt(IReadOnlyList<double> heights, double tolerance, string? story = null) =>
+        Levels(story).GroupBy(i => Stories[i].Tower).Select(own => heights.Select(z => own.FirstOrDefault(i => Math.Abs(Elevation(i) - z) <= tolerance, -1)).ToArray()).FirstOrDefault(at => at.All(i => i >= 0));
+
+    /// <summary>A second hold of the same lists and items: for the kept copy of ModelHistory, whose lists and items are replaced and
+    /// never changed, so what is made from this one stays as it was while the model moves on.</summary>
+    public StructuralModel AsItStands() => (StructuralModel)MemberwiseClone();
+
+    private readonly NameIndex<PlanPoint> _points = new(p => p.Name);
+    private readonly NameIndex<LineObject> _lines = new(l => l.Label);
+    private readonly NameIndex<AreaObject> _areas = new(a => a.Label);
+    private readonly NameIndex<PointAssign> _pointsAt = new(a => a.Point, a => a.Story);
+    private readonly NameIndex<LineAssign> _linesAt = new(a => a.Label, a => a.Story);
+    private readonly NameIndex<AreaAssign> _areasAt = new(a => a.Label, a => a.Story);
+
+    public PlanPoint? Point(string name) => _points.Find(Points, name);
+    public LineObject? Line(string label) => _lines.Find(Lines, label);
+    public AreaObject? Area(string label) => _areas.Find(Areas, label);
+
+    /// <summary>What the joint, frame or area is on one story (its assignment), or null when it is not there.</summary>
+    public PointAssign? PointOn(string point, string story) => _pointsAt.Find(PointAssigns, point, story);
+    public LineAssign? LineOn(string label, string story) => _linesAt.Find(LineAssigns, label, story);
+    public AreaAssign? AreaOn(string label, string story) => _areasAt.Find(AreaAssigns, label, story);
 }
 
 public sealed class Units
@@ -142,6 +200,20 @@ public sealed class Story
     public double Height { get; set; }
     /// <summary>Only the base level carries an elevation; the others follow from the heights.</summary>
     public double Elevation { get; set; }
+    /// <summary>The tower the story is in; null when the model does not allow several.</summary>
+    public string? Tower { get; set; }
+    public List<string> Extra { get; set; } = [];
+}
+
+/// <summary>A tower of an ETABS model: a list of stories and grid systems of its own.</summary>
+public sealed class TowerDef
+{
+    public string Name { get; set; } = "";
+    /// <summary>Its colour (r,g,b) and notes, which ETABS keeps in its own file and tables only: its text has the name alone.</summary>
+    public string? Color { get; set; }
+    public string? Notes { get; set; }
+    /// <summary>The name the tower had in the file the model was opened from: a tower renamed since is not one deleted and another added.</summary>
+    public string? InFile { get; set; }
     public List<string> Extra { get; set; } = [];
 }
 

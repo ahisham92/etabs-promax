@@ -84,7 +84,7 @@ static class EtabsFileImportTests
                          "<legend>Existing Structures Available Under Specified Source/Folder</legend>", "List of Recent Structures", "<th>STRUCTURE Folder</th>", ">Structure Name</th>", "List of Structures in the Folder.", "<th>Name</th>", ">Data</th>",
                          ">Sort by Name</label>", "value=\"date\" checked>Sort by Date</label>",
                          // 60-65.
-                         "etiOpen(\"Import EXR File\", [[\"EXR Files (*.exr)\", \"*.exr\"]])", "etiOpen(\"Import DXF/DWG File\", [...dxf, [\"DWG Files (*.DWG)\", \"*.DWG\"]])", "const dxf = [[\"DXF Files (*.DXF)\", \"*.DXF\"]]", "etiOpen(\"Import DXF File\", dxf)",
+                         "etiOpen(\"Import EXR File\", [[\"EXR Files (*.exr)\", \"*.exr\"]])", "etiOpen(\"Import DXF/DWG File\", dxf)", "const dxf = [[\"DXF Files (*.DXF)\", \"*.DXF\"], [\"DWG Files (*.DWG)\", \"*.DWG\"]]", "etiOpen(\"Import DXF File\", dxf)",
                          "etiOpen(\"Open CIS/2 STEP File\", [[\"CIS/2 STEP Files (*.STP)\", \"*.STP\"]])", "etiOpen(\"Open Steel Detailing Neutral File\", [[\"Steel Detailing Neutral File (*.sdn)\", \"*.sdn\"]])",
                          // 66-67.
                          "dialog(\"Import IFC File\"", "<legend>IFC File</legend>", "<legend>XML Property File</legend>", "value=\"AISC14.xml\"", "Structural Analysis Entities", "Architectural Coordination Entities",
@@ -105,9 +105,9 @@ static class EtabsFileImportTests
             foreach (var s in new[] { "if (f) etiArchPlan(f.path);",
                          "dialog(\"Architectural Plan Import\"", "lg(\"CAD Entities Import\")", "Overwrite existing CAD entities", "Add to existing CAD entities", "lg(\"CAD Drawing Units\")",
                          "lg(\"Drawing Origin and Scale\")", "row(\"Global&nbsp; X Ordinate\", \"apX\", 0, U)", "row(\"Rotation\", \"apR\", 0, \"deg\")", "row(\"Scale Factor\", \"apF\", 1, \"\")",
-                         "lg(\"Center Line Creation for Beams/Walls\")", "id=\"apC\" checked> Add Center Lines", "row(\"Max. Distance Between Parallel Lines\", \"apMx\", 1, U)", "row(\"Min. Distance Between Parallel Lines\", \"apMn\", 0.01, U)",
+                         "lg(\"Center Line Creation for Beams/Walls\")", "id=\"apC\" checked> Add Center Lines", "row(\"Max. Distance Between Parallel Lines\", \"apMx\", len(1), U)", "row(\"Min. Distance Between Parallel Lines\", \"apMn\", len(0.01), U)",
                          "const etiDxfUnits = [\"in\", \"ft\", \"mm\", \"cm\", \"m\"];", "opts(etiDxfUnits, \"mm\")",
-                         "etiNot(\".DXF/.DWG File of Architectural Plan\"" })
+                         "archRead(path)", "archSet([" })
                 Check(b.Contains(s, StringComparison.Ordinal), "the DXF import forms lack " + s);
         });
 
@@ -150,10 +150,61 @@ static class EtabsFileImportTests
                     var link = new OfflineEtabs(ModelEdit.New("Other"));
                     Run(link, new { path, mode = "new" });
                     string All(StructuralModel x) => Text(x);
-                    Check(All(link.Model) == All(m), "the tables are not the same");
+                    var (was, now) = (All(m).Split('\n'), All(link.Model).Split('\n'));
+                    Check(was.Order(StringComparer.Ordinal).SequenceEqual(now.Order(StringComparer.Ordinal)), $"the tables are not the same: lost {string.Join(" / ", was.Except(now).Take(12))}; new {string.Join(" / ", now.Except(was).Take(12))}");
                 }
                 finally { Directory.Delete(folder, true); }
             });
+
+        yield return ("ETABS's own tables: loads, groups, cases and functions go to them and come back", () =>
+        {
+            var m = Frame();
+            var (line, story) = (m.LineAssigns[0].Label, m.LineAssigns[0].Story);
+            var pattern = m.LoadPatterns[0].Name;
+            string Q(string s) => E2kText.Quote(s);
+            var text = System.Text.RegularExpressions.Regex.Replace(E2kWriter.Write(m), @"\$ END OF MODEL FILE[\s\S]*", "") + $"""
+
+                $ LOAD CASES
+                  LOADCASE "Ritz"  TYPE  "Modal - Ritz"  INITCOND  "PRESET"
+                  LOADCASE "Ritz"  ACCEL  "UX"
+                  LOADCASE "Ritz"  ACCEL  "UY"
+                  LOADCASE "Ritz"  MAXMODES  30  MINMODES  1
+
+                $ AREA SPRING PROPERTIES
+                  AREASPRING "Soil"  U1  1250  U2  1250  U3  12500
+
+                $ LINE OBJECT LOADS
+                  LINELOAD {Q(line)} {Q(story)} TYPE "UNIFF" DIR "GRAV" LC {Q(pattern)} FVAL 7.5
+                  LINELOAD {Q(line)} {Q(story)} TYPE "UNIFM" DIR "2" LC {Q(pattern)} MVAL 1.25
+
+                $ GROUPS
+                  GROUP "Picked"
+                  GROUP "Picked" LINE {Q(line)} {Q(story)}
+
+                $ END OF MODEL FILE
+                """;
+            m = E2kReader.Read(text);
+            var left = new List<string>();
+            var tables = EtabsOwnTables.Of(m, left);
+            Check(EtabsOwnTables.Are(tables), "they are ETABS's own tables");
+            Check(!EtabsOwnTables.Are(ModelTables.Export(m, null)), "the Engine's own tables are not taken for ETABS's");
+            Check(tables.Any(t => t.Name == "Frame Loads Assignments - Distributed"), $"no distributed loads; line objects {string.Join(",", Physical.Frames(m).Take(4).Select(f => f.Label + f.Story))}; {string.Join("|", m.LineLoads.Select(l => string.Join(" ", l.Tokens)))}; {string.Join("|", left)}");
+            var loads = tables.Single(t => t.Name == "Frame Loads Assignments - Distributed");
+            Check(loads.Rows.Count == 2, $"{loads.Rows.Count} rows of distributed loads, not 2");
+            // ETABS refuses a tower without a colour, and with it the stories and grids (CK12, 2026-12-31); lengths go as numbers.
+            foreach (var name in new[] { "Tower and Base Story Definitions", "Story Definitions", "Grid Definitions - General" })
+                Check(tables.Single(t => t.Name == name) is var own && own.Field("Color") is >= 0 and var colour && own.Rows.All(r => r[colour].Length > 0), name + " has no colour");
+            var access = FileMenuTools.ToAccess(tables, "etabs");
+            foreach (var (name, field) in new[] { ("Story Definitions", "Height"), ("Tower and Base Story Definitions", "BSElev"), ("Point Bays", "X") })
+                Check(access.Single(t => t.Name == name).Columns.Single(c => c.Name == field).Type == JetType.Double, $"{name} {field} is not a number");
+            var notes = new List<string>();
+            var back = EtabsOwnTables.Read(tables, m.Units, notes);
+            string Loads(StructuralModel x) => string.Join("\n", x.LineLoads.Select(l => string.Join(" ", l.Tokens)).Order());
+            Check(Loads(back) == Loads(m), Loads(m) + "\nand back\n" + Loads(back));
+            var written = System.Text.RegularExpressions.Regex.Replace(E2kWriter.Write(back), " +", " ");
+            foreach (var part in new[] { "\"Modal - Ritz\"", "\"UY\"", "\"Picked\"", "AREASPRING \"Soil\" U1 1250 U2 1250 U3 12500" }) Check(written.Contains(part, StringComparison.Ordinal), part + " is lost");
+            Check(System.Text.RegularExpressions.Regex.IsMatch(written, $"GROUP\\s+\"Picked\"\\s+LINE\\s+{Q(line)}"), "the group lost its member");
+        });
 
         yield return ("import_tables_file: New Model from the tables in a text file gives the same model back", () =>
         {

@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 
 /// <summary>
@@ -485,6 +486,102 @@ static class ProgramFileTests
             var written = new MemoryStream();
             RecordReader.Write(section, written);
             Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte");
+        });
+
+        yield return ("springs given to joints themselves are no definitions: two without a name do not stop the save (RS1P.EDB, 2026-12-31)", () =>
+        {
+            static Value Spring(string name, int format) => new() { Kind = RecordLayouts.Kind.Record, Class = "PointSpringProperty", Format = format, Items = [new() { Kind = RecordLayouts.Kind.Text, Name = "Name", Bytes = Encoding.UTF8.GetBytes(name) }] };
+            var named = EdbSafeValues.PointSprings([Spring("~NothingString~", 5), Spring("PSP", 5), Spring("~NothingString~", 5), Spring("Footing", 1)]).Select(s => s.Items![0].Text).ToList();
+            Check(named.SequenceEqual(["PSP"]), "only the named spring is a definition: " + string.Join(", ", named));
+        });
+
+        yield return ("results cleared: the load patterns and cases ETABS makes of a walking vibration go, as its own unlock took them (RS1P.EDB, 2026-12-31)", () =>
+        {
+            static Value Named(string cls, string name) => new() { Kind = RecordLayouts.Kind.Record, Class = cls, Format = 3, Items = [new() { Kind = RecordLayouts.Kind.Text, Name = "Name", Bytes = Encoding.UTF8.GetBytes(name) }] };
+            static Value List(string cls, params string[] names) => new() { Kind = RecordLayouts.Kind.List, Items = [.. names.Select(n => Named(cls, n))] };
+            var walk = Named("WalkingVibration", "WALK"); for (var i = 1; i < 24; i++) walk.Items!.Add(new() { Kind = RecordLayouts.Kind.Int32, Number = 15 });
+            var (patterns, cases) = (List("LoadPattern", "Dead", "~WV-OTHER-1", "~LLRF", "~WV-WALK-1", "~WV-WALK-14"), List("LoadCase", "Dead", "WALK", "~LLRF", "~WV-WALK", "~WV-Ritz-WALK"));
+            var said = AnalysisResults.DropWalking(new Value { Kind = RecordLayouts.Kind.Record, Items = [patterns, cases, new() { Kind = RecordLayouts.Kind.List, Items = [walk] }] });
+            string Names(Value l) => string.Join(",", l.Items!.Select(v => v.Items![0].Text));
+            Check(Names(patterns) == "Dead,~WV-OTHER-1,~LLRF" && Names(cases) == "Dead,WALK,~LLRF", "left: " + Names(patterns) + " and " + Names(cases));
+            Check(walk.Items![23].Number == 0 && walk.Items[20].Number == 15 && said.Count == 2, "the vibration's case number goes, the rest of it stays");
+        });
+
+        yield return ("a new joint takes its name from the point a run left at a diaphragm's centre, never from one of the model (RS1P.EDB, 2026-12-31)", () =>
+        {
+            static Value Point(string name, int own) => new() { Kind = RecordLayouts.Kind.Record, Class = "PointName", Format = 1, Items = [.. Enumerable.Range(0, 12).Select(i =>
+                i == 1 ? new Value { Kind = RecordLayouts.Kind.Text, Name = "Name", Bytes = Encoding.UTF8.GetBytes(name) } : new Value { Kind = RecordLayouts.Kind.Byte, Number = i == 11 ? own : 0 })] };
+            var points = new List<Value> { Point("1", 0), Point("2", 1), Point("3", 1) };
+            string Names() => string.Join(",", points.Select(p => p.Items![1].Text));
+            EdbEdits.FreeOfCentre(points, "1"); EdbEdits.FreeOfCentre(points, "9");
+            Check(Names() == "1,2,3", "the model's own point and a free name change nothing: " + Names());
+            EdbEdits.FreeOfCentre(points, "2");
+            Check(Names() == "1,4,3", "the centre's point goes to the next free number: " + Names());
+            // Convert Beams to Slab Areas leaves the beam with ETABS's word for no section.
+            var m = CsiProMax.Model.Templates.ConcreteFrame("x", [6], [5], 1, 3.0); m.LineAssigns.First().Section = "NONE";
+            Check(!CsiProMax.Checks.ModelChecks.Run(m).Any(f => f.Message.Contains("'NONE'")), "a beam without a section is not called an error");
+        });
+
+        yield return ("a new joint does not take the forces of the joint it is copied from (a wall drawn from the base, RS1P.EDB, 2026-12-31)", () =>
+        {
+            var joint = new Value { Kind = RecordLayouts.Kind.Record, Class = "Joint", Format = 8, Items = [.. Enumerable.Range(0, 48).Select(i => i is >= 35 and <= 38
+                ? new Value { Kind = RecordLayouts.Kind.List, Items = [new() { Kind = RecordLayouts.Kind.Int32, Number = 1 }] } : new Value { Kind = RecordLayouts.Kind.Int32, Number = i })] };
+            EdbEdits.NoAssignmentsOfCopiedJoint(joint);
+            Check(joint.Items![35].Items is not null && Enumerable.Range(36, 3).All(i => joint.Items[i].Items is null), "its restraint stays; forces, displacements and temperatures go");
+        });
+
+        yield return ("Divide Frames cuts a beam below its level on the beam itself, level or sloping (a SAP2000 frame at mid height, 2026-12-31)", () =>
+        {
+            var m = CsiProMax.Model.Templates.ConcreteFrame("x", [6], [5], 1, 3.0);
+            var beam = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == CsiProMax.Model.LineKind.Beam); var line = m.Line(beam.Label)!;
+            var (i, j) = (m.Point(line.PointI)!, m.Point(line.PointJ)!);
+            line.PointI = m.PointAt(i.X, i.Y, 1.2).Name; line.PointJ = m.PointAt(j.X, j.Y, 0.6).Name;
+            var parts = CsiProMax.Model.ModelOps.Divide(m, new(true, beam.Label, beam.Story), 3).Select(o => m.Line(o.Label)!).ToList();
+            var below = parts.Select(l => m.Point(l.PointI)!.Below).Append(m.Point(parts[^1].PointJ)!.Below).Select(b => Math.Round(b, 6)).ToList();
+            Check(below.SequenceEqual([1.2, 1.0, 0.8, 0.6]), "the joints along the beam lie " + string.Join(", ", below) + " below the level");
+        });
+
+        yield return ("Divide at story levels keeps a brace and a wall on their own lines when an end stands below its level (2026-12-31)", () =>
+        {
+            CsiProMax.Model.StructuralModel Model() => CsiProMax.Model.Templates.ConcreteFrame("x", [6], [5], 2, 3.0);
+            // A brace from (0, 0) at the base to (6, 0), 1.5 under the second level: z = 0 to 4.5, so it crosses z = 3 at x = 4.
+            var m = Model(); var top = m.Stories[^1].Name; var low = m.Stories[^2].Name;
+            var like = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == CsiProMax.Model.LineKind.Beam);
+            m.Lines.Add(new CsiProMax.Model.LineObject { Label = "D90", Kind = CsiProMax.Model.LineKind.Brace, PointI = m.PointAt(0, 0).Name, PointJ = m.PointAt(6, 0, 1.5).Name, StoriesBelowI = 2 });
+            m.LineAssigns.Add(new CsiProMax.Model.LineAssign { Label = "D90", Story = top, Section = like.Section });
+            var parts = CsiProMax.Model.ModelOps.DivideAtLevels(m, new(true, "D90", top)).Select(o => (o.Story, L: m.Line(o.Label)!)).ToList();
+            var mid = m.Point(parts.Single(p => p.Story == low).L.PointJ)!;
+            Check(parts.Count == 2 && Math.Abs(mid.X - 4) < 1e-6 && mid.Below == 0, $"the brace is cut at x = {mid.X}, {mid.Below} below the level");
+            Check(Math.Abs(m.Point(parts.Single(p => p.Story == top).L.PointJ)!.Below - 1.5) < 1e-6, "the brace's top end left its height");
+            // A wall over both stories whose top edge stands 1 below the level at one end.
+            m = Model(); top = m.Stories[^1].Name; low = m.Stories[^2].Name;
+            var (a0, a1, b1) = (m.PointAt(0, 0).Name, m.PointAt(6, 0).Name, m.PointAt(6, 0, 1.0).Name);
+            m.Areas.Add(new CsiProMax.Model.AreaObject { Label = "W90", Kind = CsiProMax.Model.AreaKind.Wall, PointNames = [a0, a1, b1, a0], StoriesBelow = [2, 2, 0, 0] });
+            m.AreaAssigns.Add(new CsiProMax.Model.AreaAssign { Label = "W90", Story = top });
+            var walls = CsiProMax.Model.ModelOps.DivideAreaAtLevels(m, new(false, "W90", top)).ToDictionary(o => o.Story, o => m.Area(o.Label)!);
+            List<string> Corners(string story) => [.. walls[story].PointNames.Select((n, k) => (P: m.Point(n)!, Z: m.Elevation(m.StoryIndex(story) - walls[story].StoriesBelow[k]) - m.Point(n)!.Below)).Select(c => $"{c.P.X:0.##} {c.Z:0.##}").Order(StringComparer.Ordinal)];
+            Check(string.Join(", ", Corners(low)) == "0 0, 0 3, 6 0, 6 3", "the lower wall: " + string.Join(", ", Corners(low)));
+            Check(string.Join(", ", Corners(top)) == "0 3, 0 6, 6 3, 6 5", "the upper wall: " + string.Join(", ", Corners(top)));
+        });
+
+        yield return ("a link's end moved in plan keeps its height below the level (2026-12-31)", () =>
+        {
+            var m = CsiProMax.Model.Templates.ConcreteFrame("x", [6], [5], 2, 3.0); var story = m.Stories[^1].Name;
+            (m.Links ??= []).Add(new CsiProMax.Model.LinkObject { Label = "K90", PointI = m.PointAt(0, 0, 0.8).Name, PointJ = m.PointAt(2, 0, 0.8).Name, StoryI = story, StoryJ = story });
+            CsiProMax.Model.ObjectReshape.Move(m, "link", "K90", [2, 0], [3, 1]);
+            var j = m.Point(m.Links.Find(k => k.Label == "K90")!.PointJ)!;
+            Check(j.X == 3 && j.Y == 1 && Math.Abs(j.Below - 0.8) < 1e-6, $"the end went to ({j.X}, {j.Y}), {j.Below} below the level");
+        });
+
+        yield return ("a floor below its level is divided where it lies, level or sloping (2026-12-31)", () =>
+        {
+            var m = CsiProMax.Model.Templates.ConcreteFrame("x", [6], [5], 1, 3.0);
+            var floor = m.AreaAssigns.First(a => m.Area(a.Label)!.Kind == CsiProMax.Model.AreaKind.Floor); var area = m.Area(floor.Label)!;
+            // 1 below the level along x = 0 and 0.4 along x = 6.
+            area.PointNames = area.PointNames.Select(n => m.Point(n)!).Select(p => m.PointAt(p.X, p.Y, 1.0 - p.X / 10).Name).ToList();
+            var made = CsiProMax.Model.ModelOps.ReplaceFloors(m, [new(false, floor.Label, floor.Story)], [[(0, 0), (3, 0), (3, 5), (0, 5)], [(3, 0), (6, 0), (6, 5), (3, 5)]]);
+            foreach (var p in made.SelectMany(o => m.Area(o.Label)!.PointNames).Select(n => m.Point(n)!))
+                Check(Math.Abs(p.Below - (1.0 - p.X / 10)) < 1e-6, $"the corner at ({p.X}, {p.Y}) lies {p.Below} below the level");
         });
 
         yield return ("an ETABS 20.0 line (Class.19.14@n) is used for ETABS 20.0 files only (gap E14, Ehab 2026-12-13)", () =>

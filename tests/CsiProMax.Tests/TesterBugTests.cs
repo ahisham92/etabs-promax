@@ -1579,7 +1579,7 @@ static class TesterBugTests
             }
             Check(!CsiProMax.Assistant.Tools.PackTables.IsLoadTable("Load Pattern Definitions") && !CsiProMax.Assistant.Tools.PackTables.IsLoadTable("Joint Displacements"), "a table that is not a load assignment is seen as one");
             Check(CsiProMax.Assistant.Tools.PackTables.InputMostRows > 0, "the inputs have no total of their own");
-            Check(CsiProMax.Assistant.Tools.PackTables.Kind(new CsiProMax.Assistant.Etabs.TableName("Objects and Elements - Frames", "Objects and Elements - Frames", false, 1)) is null, "the frame mesh is taken, which the Viewer does not use");
+            Check(CsiProMax.Assistant.Tools.PackTables.Kind(new CsiProMax.Assistant.Etabs.TableName("Objects and Elements - Frames", "Objects and Elements - Frames", false, 1)) == "result" && CsiProMax.Assistant.Tools.PackTables.Kind(new CsiProMax.Assistant.Etabs.TableName("Objects and Elements - Links", "Objects and Elements - Links", false, 1)) is null, "the frame mesh is not taken (the beam diagram's deflection needs it), or the links' is, which the Viewer does not use");
             foreach (var table in new[] { "Section Cut Forces - Analysis", "Element Forces - Links", "Element Deformations - Links" })
                 Check(CsiProMax.Assistant.Tools.PackTables.Kind(new CsiProMax.Assistant.Etabs.TableName(table, table, false, 0)) == "result", $"'{table}' is not taken by the pack as a result");
             // The scratch model's extras are one honest line on a stand-in, and every name they use is fixed.

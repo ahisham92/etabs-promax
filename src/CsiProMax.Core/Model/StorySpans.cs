@@ -67,7 +67,7 @@ public static class StorySpans
                 for (var c = 0; c < ar.PointNames.Count && c < ar.StoriesBelow.Count; c++) if (ar.StoriesBelow[c] == si - gi) kept.Add(ar.PointNames[c]);
         foreach (var p in m.PointAssigns.Where(x => x.Story == gone && kept.Contains(x.Point)).ToList())
         {
-            if (m.PointAssigns.Exists(x => x.Point == p.Point && x.Story == below)) m.PointAssigns.Remove(p);
+            if (m.PointOn(p.Point, below) is not null) m.PointAssigns.Remove(p);
             else p.Story = below;
         }
         foreach (var lines in m.Passthrough.Where(r => r.Heading == GroupDefs.Heading).Select(r => r.Lines))
@@ -80,6 +80,30 @@ public static class StorySpans
                 if (moved is not null && !lines.Any(l => E2k.E2kText.Tokenize(l.Trim()).SequenceEqual(E2k.E2kText.Tokenize(moved.Trim())))) lines[n] = moved;
                 else if (moved is not null) lines.RemoveAt(n);
             }
+    }
+
+    /// <summary>Takes these stories' objects away with everything on them, as ETABS does when a story or a tower is deleted with what
+    /// is on it. Returns the objects and the supports that went.</summary>
+    public static (int Objects, int Supports) DropStories(StructuralModel m, IReadOnlySet<string> gone)
+    {
+        var supports = gone.Count == 0 ? 0 : DropJoints(m, gone);
+        for (var i = 0; i < m.Stories.Count; i++)
+        {
+            if (!gone.Contains(m.Stories[i].Name)) continue;
+            var under = i;
+            while (under >= 0 && gone.Contains(m.Stories[under].Name) && !m.IsBase(under)) under--;
+            if (under >= 0 && !gone.Contains(m.Stories[under].Name)) KeepJoints(m, m.Stories[i].Name, m.Stories[under].Name, gone);
+        }
+        var standing = PointsOn(m, gone);
+        var removed = m.LineAssigns.RemoveAll(x => gone.Contains(x.Story)) + m.AreaAssigns.RemoveAll(x => gone.Contains(x.Story));
+        m.PointAssigns.RemoveAll(x => gone.Contains(x.Story));
+        m.LineLoads.RemoveAll(x => gone.Contains(x.Story)); m.AreaLoads.RemoveAll(x => gone.Contains(x.Story)); m.PointLoads.RemoveAll(x => gone.Contains(x.Story));
+        m.Lines.RemoveAll(l => !m.LineAssigns.Exists(x => x.Label == l.Label));
+        SlabDefs.DropNullLines(m);
+        m.Areas.RemoveAll(l => !m.AreaAssigns.Exists(x => x.Label == l.Label));
+        DropOpenings(m);
+        DropPoints(m, standing);
+        return (removed, supports);
     }
 
     /// <summary>The plan points the objects on these stories stand on (its lines' ends, its areas' corners, its points).</summary>

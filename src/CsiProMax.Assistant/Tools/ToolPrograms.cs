@@ -57,6 +57,7 @@ public static class ToolPrograms
         ["set_detailing_rules"] = new([Etabs, Safe], "Detailing menu"),
         // ETABS's own drawing objects (its .e2k has them; EtabsObjectTools refuses them on the others' models).
         ["set_reference_geometry"] = new([Etabs, Safe], "reference points or planes"),
+        ["edit_towers"] = new([Etabs], "several towers in one model", new Dictionary<string, string> { [Sap] = "it has no towers", [Safe] = "it has no towers" }),
         ["define_grid_system"] = new([Etabs, Safe], "grid systems with an origin, rotation and story range", new Dictionary<string, string> { [Sap] = "its grids belong to a coordinate system (define_grids)" }),
         // A general reference line is SAP2000's (Draw > Draw/Edit General Reference Line): ETABS 23.2's tables have no
         // General Reference Line table (run copy dump), so an ETABS model takes none (0.4.113 run bug 4, Ehab 2026-12-07).
@@ -84,9 +85,9 @@ public static class ToolPrograms
         ["auto_draw_cladding"] = new([Etabs], "Auto Draw Cladding"),
         ["user_mesh"] = new([Etabs], "shell user meshes"),
         // File > Import > .DXF File of Floor Plan / 3D Model as ETABS 23.2 Ultimate imports them (FP1, 3D1, 2026-12-14):
-        // beams, columns, braces, floors and walls on its stories, so SAP2000 and SAFE are not offered it.
-        ["add_dxf_model"] = new([Etabs], "File > Import > .DXF File of Floor Plan or 3D Model"),
-        // Joint constraints and moving loads are SAP2000's own (Define > Joint Constraints, Moving Loads); ETABS and SAFE
+        // beams, columns, braces, floors and walls on its stories. SAFE's File menu has the floor plan and SAP2000's an AutoCAD .dxf
+        // file, and their forms' OK was refused here (found 2026-12-31), so add_dxf_model is in all three and not in this list.
+                // Joint constraints and moving loads are SAP2000's own (Define > Joint Constraints, Moving Loads); ETABS and SAFE
         // have none of them (edit-carry test).
         ["define_constraint"] = new([Sap], "joint constraints"),
         ["assign_joint_constraint"] = new([Sap], "joint constraints"),
@@ -141,6 +142,7 @@ public static class ToolPrograms
         ["set_slab_line_release"] = new([Etabs, Safe], "slab line releases"),
         ["draw_opening"] = new([Etabs, Safe], "slab openings", new Dictionary<string, string> { [Sap] = "draw the slab as the areas round the opening, as in SAP2000 itself" }),
         ["draw_slab_rebar"] = new([Etabs, Safe], "slab rebar"),
+        ["lay_out_slab"] = new([Etabs, Safe], "design strips, slab panels, support lines and tendons laid out along lines"),
         ["draw_panel_object"] = new([Etabs, Safe], "strain gauges, slab panels and support lines"),
         // The sections of ETABS's .e2k the Engine's Define forms keep (auto construction sequence, walking vibrations,
         // named sets and modifiers): a SAP2000 model's .SDB has no place for them (0.4.115 every-command test, silent drop).
@@ -269,6 +271,7 @@ public static class ToolPrograms
         new("define_mass_source", "vertical", null, [Etabs, Safe]),
         new("define_mass_source", "move", null, [Etabs, Safe]),
         new("define_stories", "base_name", null, [Etabs, Safe]),
+        new("define_stories", "tower", null, [Etabs]),
         new("define_stories", "stories[].master", null, [Etabs]),
         new("define_stories", "stories[].similar_to", null, [Etabs]),
         // SAFE's story is its grid system's datum (its own .f2k has no Story Definitions table), so it has no splice story or

@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
+using CsiProMax.Model;
 
 namespace CsiProMax.Assistant.Tools;
 
@@ -257,12 +258,16 @@ public static class Pack
 
     public sealed record Built(byte[] Zip, JsonObject Content, int Frames, int Areas, IReadOnlyList<string> Tables, IReadOnlyList<string> Notes);
 
+    /// <summary>The model's objects and the number of its tables, read by who sends their rows itself (LiveView): the pack is then made without them.</summary>
+    public sealed record ViewRows(IReadOnlyList<PointRow> Points, IReadOnlyList<FrameRow> Frames, IReadOnlyList<AreaRow> Areas, IReadOnlyList<TableName> Known, int Tables);
+
     /// <param name="extraTables">More tables to take, by name or key (for example "Element Forces - Beams").</param>
+    /// <param name="given">What the caller sends itself.</param>
     public static Built Build(ICsiLink e, IReadOnlyList<string> extraTables, IReadOnlyList<string> cases, IReadOnlyList<string> combos,
         JsonObject? checks, JsonArray? comments, int mostRows = DefaultMostRows, string by = "", bool withTables = true,
         IReadOnlyList<string>? designFiles = null, bool instabilities = false, JsonObject? auto = null, string? fileAs = null, bool zip = true, Packs.PackHelpers? helpers = null, string? modelStamp = null, bool quick = false, Func<TableName, bool>? later = null,
         bool envelopes = false, IReadOnlyList<string>? objectCombos = null, bool objectCasesOnly = false, Func<TableName, bool>? leaveOut = null,
-        IReadOnlyDictionary<string, Combos.Def>? buildCombos = null, bool onlyLater = false, Model.StructuralModel? ran = null)
+        IReadOnlyDictionary<string, Combos.Def>? buildCombos = null, bool onlyLater = false, Model.StructuralModel? ran = null, ViewRows? given = null)
     {
         // Every table is listed once and read once while the pack is written (with the checks before it, when the caller
         // started the session): the program is not asked again for what it gave already.
@@ -298,29 +303,32 @@ public static class Pack
         // the story, modal and design tables only; the full pack follows (EngineRun).
         if (quick) manifest["partial"] = true;
         // Read once for all the packs of a run (PackSession.Keep): the results step does not change the model.
-        var points = PackSession.Keep(e, "points", e.Points);
-        var frames = PackSession.Keep(e, "frames", e.Frames);
-        var areas = PackSession.Keep(e, "areas", e.Areas);
+        var points = given?.Points ?? PackSession.Keep(e, "points", e.Points);
+        var frames = given?.Frames ?? PackSession.Keep(e, "frames", e.Frames);
+        var areas = given?.Areas ?? PackSession.Keep(e, "areas", e.Areas);
+        // A SAP2000 joint has its own name after its place, where the file's is not the Engine's number.
+        var ownJoint = given is null && e is OfflineEtabs offline ? SapOtherObjects.OwnJointNames(offline.Model) : (_, _, _) => "";
         var model = new JsonObject
         {
             ["stories"] = new JsonArray(Levels(e, points).Select(s => (JsonNode)new JsonObject { ["name"] = s.Name, ["elevation"] = R(s.Elevation), ["height"] = R(s.Height) }).ToArray()),
-            ["frames"] = new JsonArray(frames.Select(f => (JsonNode)new JsonArray(f.Name, f.Kind, f.Section, f.Story, R(f.X1), R(f.Y1), R(f.Z1), R(f.X2), R(f.Y2), R(f.Z2))).ToArray()),
-            ["areas"] = new JsonArray(areas.Select(a => (JsonNode)new JsonObject
+            ["frames"] = given is not null ? null : new JsonArray(frames.Select(f => (JsonNode)new JsonArray(f.Name, f.Kind, f.Section, f.Story, R(f.X1), R(f.Y1), R(f.Z1), R(f.X2), R(f.Y2), R(f.Z2))).ToArray()),
+            ["areas"] = given is not null ? null : new JsonArray(areas.Select(a => (JsonNode)new JsonObject
             {
                 ["n"] = a.Name, ["k"] = a.Kind, ["s"] = a.Section,
                 ["c"] = new JsonArray(a.Corners.SelectMany(c => new[] { (JsonNode)R(c.X), R(c.Y), R(c.Z) }).ToArray()),
             }).ToArray()),
-            ["points"] = new JsonArray(points.Select(p => (JsonNode)new JsonArray(p.Name, R(p.X), R(p.Y), R(p.Z))).ToArray()),
+            ["points"] = given is not null ? null : new JsonArray(points.Select(p => ownJoint(p.X, p.Y, p.Z) is { Length: > 0 } own && own != p.Name ? new JsonArray(p.Name, R(p.X), R(p.Y), R(p.Z), own) : (JsonNode)new JsonArray(p.Name, R(p.X), R(p.Y), R(p.Z))).ToArray()),
             ["frame_sections"] = Texts(e.FrameSections()), ["area_sections"] = Texts(e.AreaSections()), ["materials"] = Texts(e.Materials()),
             ["load_patterns"] = new JsonArray(e.LoadPatterns().Select(p => (JsonNode)new JsonObject { ["name"] = p.Name, ["type"] = p.Type, ["self_weight"] = p.SelfWeight }).ToArray()),
             ["load_cases"] = Texts(e.LoadCases()), ["combinations"] = Texts(e.Combos()),
         };
 
+        if (given is not null) foreach (var part in new[] { "frames", "areas", "points" }) model.Remove(part);
         timing.Step("model");
-        foreach (var (name, drawn) in PackSession.Keep(e, "drawing", () => { var o = new JsonObject(); Drawing.AddTo(o, e, points); return o; })) model[name] = drawn?.DeepClone();
+        foreach (var (name, drawn) in PackSession.Keep(e, "drawing", () => { var o = new JsonObject(); Drawing.AddTo(o, e, points, assign: given is null); return o; })) model[name] = drawn?.DeepClone();
         timing.Step("drawing");
 
-        var known = withTables ? e.Tables() : [];
+        var known = given?.Known ?? (withTables ? e.Tables() : []);
         // The first thing a large model's run shows: the model with the tables read when they are opened, and no other.
         if (onlyLater && later is not null) known = known.Where(later).ToList();
         // Tables a caller leaves out (leaveOut), named in the notes.
@@ -397,10 +405,12 @@ public static class Pack
         Interlocked.Exchange(ref _resultsUntil, 0);
         // Tables read a load case at a time that took longer than one table may (ComEtabs.PagedTableBudget): named.
         notes.AddRange(Etabs.ComEtabs.TakeCuts());
-        if (withTables && tables.Count <= 1 && !info.Locked) notes.Add("The analysis has not been run, so the pack holds the model without results.");
+        if (withTables && tables.Count + (given?.Tables ?? 0) <= 1 && !info.Locked) notes.Add("The analysis has not been run, so the pack holds the model without results.");
         if (withTables) manifest["design"] = AddDesign(e, info, known, tables, designFiles ?? [], Math.Max(mostRows, DesignMostRows), notes,
             savedConnections: info.Locked && by != "CSI ProMax Engine"); // a run reads them itself, from the copy it saves after its own design: before that the copy can hold an older design's
         timing.Step("design");
+        // The pushovers' steps as the program's own curve window takes them (its tables do not have them).
+        if (withTables && !quick && info.Locked && PushoverPack.Make(e, info, known, tables) is { } pushovers) manifest["pushover_steps"] = pushovers;
         if (withTables && (areas.Any(a => a.Kind == "wall") || tables.Select(t => t.Key).Any(n => DesignResults.FamilyOf(n) is { On: "pier" or "spandrel" })))
             model["wall_labels"] = DesignResults.WallLabels(e, known, notes);
         else if (e is OfflineEtabs) model["wall_labels"] = DesignResults.WallLabels(e, [], notes);
@@ -559,6 +569,9 @@ public static class Pack
     /// <summary>The pack with its .cpmx made (after <c>Build(..., zip: false)</c>); as it is when it has one.</summary>
     public static Built Zipped(Built built) => built.Zip.Length > 0 ? built : built with { Zip = ZipOf(built.Content) };
 
+    /// <summary>The result tables an Engine run makes itself instead of reading them here: named as left out until it has. Null for none.</summary>
+    internal static Func<string, bool>? Made { get; set; }
+
     /// <summary>
     /// Every other result, design and design-input table that has data (<see cref="PackTables"/>), within the pack's
     /// total of rows, and the steps of time history and nonlinear cases. What did not fit is named in the manifest, so
@@ -598,6 +611,8 @@ public static class Pack
             var kind = PackTables.Kind(t) ?? "result";
             if (budget[kind] <= 0) { left.Add((JsonNode)t.Name); continue; }
             if (kind == "result" && PastBudget()) { cutForTime.Enqueue(t.Name); continue; }
+            // one a large model's run makes itself once the other tables are in (DiaphragmTable, 2026-12-31)
+            if (kind == "result" && Made?.Invoke(t.Name) == true) { cutForTime.Enqueue(t.Name); continue; }
             // a run with a time limit reads the modes' slow table after its checks, where it may take longer (ResultsCheck.DirectionMost)
             if (Interlocked.Read(ref _resultsUntil) > 0 && ModalTurn(t, tables) == 2) { cutForTime.Enqueue(t.Name); continue; }
             TableData data;
@@ -1218,9 +1233,8 @@ public static class Pack
     public static string LiveViewerHtml(JsonObject content, int revision, bool chat = false)
     {
         var html = ViewerHtml(content);
-        // cpmPull asks at once (after a hand edit); otherwise every second and a half.
-        var live = "<script>window.cpmLive=true;" + (chat ? "window.cpmChat=true;" : "") + "(function(){let rev=" + revision.ToString(CultureInfo.InvariantCulture) + ";window.cpmPull=async()=>{try{const r=await fetch('model?rev='+rev,{cache:'no-store'});" +
-                   "if(r.status!==200)return;const j=await r.json();rev=j.rev;cpmLoad(j.pack,true);}catch(e){}};setInterval(window.cpmPull,1500);})();</script>";
+        // cpmPull asks at once (after a hand edit); otherwise every second and a half (viewer.html, liveStart).
+        var live = "<script>window.cpmLive=true;" + (chat ? "window.cpmChat=true;" : "") + "liveStart(" + revision.ToString(CultureInfo.InvariantCulture) + ");</script>";
         return html.Replace("</body>", live + "</body>", StringComparison.Ordinal);
     }
 

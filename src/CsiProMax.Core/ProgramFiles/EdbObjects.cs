@@ -69,6 +69,7 @@ public static partial class EdbModel
         new("SHELL OBJECT LOADS", "AREALOAD", "TEMP", "ShellTemperatureLoad", "LoadPattern, T", "LC pattern, T"),
         new("SHELL OBJECT LOADS", "AREALOAD", "UNIFF", "ShellUniformLoad", "LoadPattern, Dir, Load", "Dir 6 GRAV"),
         new("SHELL OBJECT LOADS", "AREALOAD", "NONUNIF", "ShellNonUniformLoad", "LoadPattern, A, B, C, D, Dir, Restriction", "Restriction 0 All, 1 Zero Negative"),
+        new("SHELL OBJECT LOADS", "AREALOAD", "WINDPRESS", "ShellWindPressureLoad", "Windward, LoadPattern, Cp", "Windward 1 YES, 2 NO"),
         new("DEVELOPED ELEVATIONS", "ELEVATION", "name PTCOORDS", "DevelopedElevation", "Name, fields 6 and 7", "x and y lists, written as singles"),
         new("PROJECT INFORMATION", "PROJECTINFO", "CLIENTNAME PROJECTNAME COMPANYNAME ENGINEER MODELNAME MODELDESCRIPTION", "ProjectInformation", "1, 2, Title1, 6, Title2, 10", "the same fields as TITLE1 and TITLE2"),
         new("LOG", "STARTCOMMENTS", "the lines", "section 11", "its first text", "one line each"),
@@ -127,7 +128,12 @@ public static partial class EdbModel
         public ObjectNames Names()
         {
             var j = new Dictionary<(string, string), string>();
-            foreach (var x in joints) j.TryAdd(Where(x), x.Field("Name")!.Text);
+            // Not the joints on ETABS's own points (OwnPoint): the model has not got them, and a new floor whose corners the Engine named 19 and 20
+            // was put on two diaphragms' centres of those names; the read back refused the save (RS1P.EDB, 2026-12-31).
+            // A joint the user drew alone stands on such a point too and is the model's (AS1a's 214 and 216, with loads on them).
+            foreach (var x in joints.Where(x => SafeFile || !OwnPoint(x.Field("Number")!.Number) || x.Items![28] is not { Kind: Kind.Double } on || BitConverter.ToInt32(on.Bytes, 0) == 0)) j.TryAdd(Where(x), x.Field("Name")!.Text);
+            var centres = new Dictionary<(string, string), string>();
+            if (!SafeFile) foreach (var x in joints.Where(x => OwnPoint(x.Field("Number")!.Number))) centres.TryAdd(Where(x), x.Field("Name")!.Text);
             var f = new Dictionary<(string, string), string>();
             var seconds = new Dictionary<(string, string), List<string>>();
             foreach (var x in frames)
@@ -141,7 +147,7 @@ public static partial class EdbModel
             foreach (var x in shells4) a.TryAdd((AreaName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
             // The combinations ETABS's .e2k leaves out: its default design ones (request 13, K06).
             var auto = Records(s6, 5).Where(c => c.Items is { Count: > 53 } ci && ci[ComboAuto(c)].Number == 1).Select(c => c.Field("Name")!.Text).ToHashSet(StringComparer.Ordinal);
-            return new ObjectNames(j, f, a) { AutoCombos = auto, Seconds = seconds, ColumnBars = EdbSave.ColumnBarNames(s2) };
+            return new ObjectNames(j, f, a) { AutoCombos = auto, Centres = centres, Seconds = seconds, ColumnBars = EdbSave.ColumnBarNames(s2) };
         }
 
         /// <summary>Each joint, frame and shell record by the .e2k's own names, with no text written first.</summary>
@@ -183,7 +189,7 @@ public static partial class EdbModel
                 if (f.Items is not { Count: > 130 } items || items[at].Items is not { Count: 2 } shear || items[at + 1].Items is not { Count: 2 } moment) continue;
                 if (shear.All(v => v.Number == 0) && moment.All(v => v.Number == 0)) continue;
                 var (label, story) = (LineName(f), Story(f.Field("Story")!.Number));
-                if (model.LineAssigns.Find(a => a.Label == label && a.Story == story) is not { } assign) continue;
+                if (model.LineOn(label, story) is not { } assign) continue;
                 var row = SlabDefs.LineReleaseRow(new SlabDefs.LineRelease(label, story, shear[0].Number != 0, moment[0].Number != 0, shear[1].Number != 0, moment[1].Number != 0), "");
                 row.Remove("UniqueName");
                 AssignTables.Set(assign, new Dictionary<string, List<Dictionary<string, string>>> { [SlabDefs.LineReleaseTable] = [row] });
@@ -445,6 +451,9 @@ public static partial class EdbModel
             {
                 var words = new List<string> { "LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)) };
                 var section = f.Field("Section")!.Number;
+                // A beam whose section was taken away by Convert Beams to Slab Areas (B1's .e2k, 2026-12-31): SECTION "NONE", and its place,
+                // releases, offsets and the rest as it had them, or a beam at the top centre could not be saved so.
+                var bare = section == 0 && f.Field("Kind2")!.Number != 4 && f.Items![EdbEdits.FDesignProcedure].Number == EdbEdits.NoDesign;
                 if (section == 0 && f.Field("Kind2")!.Number == 4)
                 {
                     // A null line: SECTION "NONE" with its stations and mesh, as R26's .$et writes it.
@@ -454,10 +463,10 @@ public static partial class EdbModel
                     if (Child(f, "S_FrameAutoMesh") is { } nullMesh && I(nullMesh, 0) != 0) words.AddRange(["AUTOMESH", Q("YES"), "MESHATINTERSECTIONS", Q("YES")]);
                     if (EdbEdits.InFloorMesh(f) is { } nullIn) words.AddRange([AssignTables.FloorMeshWord, Q(nullIn ? "Yes" : "No")]);
                 }
-                if (section > 0)
+                if (section > 0 || bare)
                 {
                     // A frame given an auto select list keeps the list beside the size it is analysed with: the .e2k names the list.
-                    words.AddRange(["SECTION", Q(Name(frameSections, EdbEdits.AutoListOf(f) is var list and > 0 ? list : section))]);
+                    words.AddRange(["SECTION", Q(bare ? "NONE" : Name(frameSections, EdbEdits.AutoListOf(f) is var list and > 0 ? list : section))]);
                     // Overwrite Frame Design Procedure: turned in sign when the user gave it (PREFS2: -1 beside DESIGN "STEEL", -3 beside "COMPOSITE").
                     if (!SafeFile && f.Items![EdbEdits.FDesignProcedure].Number is < 0 and var given && Array.Find(DesignChoices.Procedures, p => p.Number == -given) is { Word: { } procedure }) words.AddRange([DesignChoices.ProcedureWord, Q(procedure)]);
                     if (Child(f, "FrameModifier") is { } modifier)
@@ -531,14 +540,13 @@ public static partial class EdbModel
                 // Local (AS1a), are the Insertion Point row.
                 if (Child(f, "FrameOffset") is { } offset && offset.Items![8].Number != 1 && EdbEdits.FrameOffsetsOf(f) is null) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
             }
-            // A beam's connection type (ETABS 20.0's FrameMomentBeam@5), on lines of its own after every frame's, as ETABS
-            // 20.0's own .e2k of Ehab's U1a has it. Only U1a's record has words; any other says "unknown", so it never reads
-            // as another type (EdbEdits.MomentBeam.cs).
+            // A beam's connection type, on lines of its own after every frame's, as ETABS's own .e2k has it (EdbEdits.MomentBeam.cs).
             foreach (var f in frames)
-                if (f.Items!.FirstOrDefault(v => v?.Name == "MomentBeam") is { Class: "FrameMomentBeam" } beam)
+                if (EdbEdits.MomentBeamOf(f) is { } type)
                 {
-                    if (EdbEdits.IsRbsIEndProgramDefault(beam)) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "SPECMOMENTBEAM", Q("RBS"), "RBSTYPE", Q("PROGCALC"));
-                    else Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "SPECMOMENTBEAM", Q("unknown"));
+                    var words = new LineAssign { Tables = new() { [MomentBeam.Table] = [type.Row()] } };
+                    MomentBeam.PutWords(words);
+                    Line(["LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), .. words.Extra.SelectMany(l => l)]);
                 }
         }
 
@@ -724,6 +732,8 @@ public static partial class EdbModel
                         Line("AREALOAD", area, story, "TYPE", Q("NONUNIF"), "DIR", Q(dir), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)),
                             "A", N(l.Field("A")!.Double), "B", N(l.Field("B")!.Double), "C", N(l.Field("C")!.Double), "D", N(l.Field("D")!.Double),
                             "RESTRICTION", Q(Restriction(l.Field("Restriction")!.Number)));
+                foreach (var l in Children(s, "ShellWindPressureLoad"))
+                    Line("AREALOAD", area, story, "TYPE", Q("WINDPRESS"), "WINDWARD", Q(l.Field("Windward")!.Number == 1 ? "YES" : "NO"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "CP", N(l.Field("Cp")!.Double));
             }
         }
 

@@ -201,7 +201,7 @@ static class HandModelTests
                 "the .e2k keeps them across their stories");
         });
 
-        yield return ("hand model: undo and redo step through every hand change, and stop at the chat's", () =>
+        yield return ("hand model: undo and redo step through every change, the chat's too", () =>
         {
             var m = Grid();
             Ok(m, "add_columns", """{"points":[[0,0]],"stories":["L1"],"section":"ConcCol"}""");
@@ -213,11 +213,14 @@ static class HandModelTests
             Undo(m); Equal(0, m.Model.LineAssigns.Count, "none after two undos");
             Undo(m, redo: true); Undo(m, redo: true); Equal(2, m.Model.LineAssigns.Count, "both back after two redos");
             Check(m.Unsaved, "an undo or redo counts as a change to save");
-            // Undo after the chat changed the model would throw the chat's work away: refused.
-            m.AddFrame(0, 0, 3, 6, 0, 3, "ConcBm");
-            var refused = Undo(m);
-            Check(!refused["ok"]!.GetValue<bool>() && refused["error"]!.GetValue<string>().Contains("chat"), "undo after the chat's change is refused and says why");
-            Equal(3, m.Model.LineAssigns.Count, "nothing was undone");
+            // A change by the chat is a step like any other (Ahmed 2026-12-31): undone first, and the steps before it are still there.
+            HandModel.Tools["add_beams"].Invoke(JsonDocument.Parse("""{"lines":[[0,0,6,0]],"stories":["L1"],"section":"ConcBm"}""").RootElement, m);
+            m.AddFrame(0, 0, 3, 0, 6, 3, "ConcBm");
+            Equal(4, m.Model.LineAssigns.Count, "the chat drew two beams");
+            Undo(m); Equal(3, m.Model.LineAssigns.Count, "the last change is undone, though no tool of the window made it");
+            Check(Undo(m)["did"]!.GetValue<string>().Contains("beam"), "the chat's step has its name"); Equal(2, m.Model.LineAssigns.Count, "the chat's beam is undone");
+            Check(Undo(m)["ok"]!.GetValue<bool>(), "and the hand's step before it"); Equal(1, m.Model.LineAssigns.Count, "one column again");
+            Undo(m, redo: true); Undo(m, redo: true); Undo(m, redo: true); Equal(4, m.Model.LineAssigns.Count, "all come back");
             // A new hand change starts the history again; reading never adds a step.
             Ok(m, "add_columns", """{"points":[[12,0]],"stories":["L1"],"section":"ConcCol"}""");
             var steps = Ok(m, "model_definitions", "{}")["undo"]!.GetValue<string>();

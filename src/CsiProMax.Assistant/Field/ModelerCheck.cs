@@ -845,6 +845,80 @@ public static class ModelerCheck
           const off = Object.keys(want).filter(k => JSON.stringify(got[k]) !== JSON.stringify(want[k]));
           return off.length ? {fail: off.map(k => `${k}: ${got[k].join(" | ")}`).join("; ")} : {ok: `Analyze ${an.length} items, Draw ${dr.length} items, in the program's order and words`};
         });
+        // Several towers (Ahmed 2026-12-31): the menus show them only while the option is on, the forms list each tower's own, and giving
+        // them up brings the model back as it was.
+        await step("Several towers: menus, forms and which are shown", async () => {
+          if (program !== "etabs") return {ok: "another program"};
+          const last = () => { const l = document.querySelectorAll(".dlg"); return l[l.length - 1]; }, press = (d, t) => [...d.querySelectorAll(".df button")].find(b => b.textContent.trim() === t).click();
+          const items = () => (JSON.stringify([programMenus().Edit, programMenus().Assign, programMenus().View, programMenus().Select]).match(/"[^"]*Towers?[^"]*"/g) || []).filter(x => !/m:/.test(x)).join();
+          await hmDefs(); if (etTowers()) return {fail: "the model has towers already"};
+          const was = stories.map(s => s.name).join(), count = frames.length + areas.length, before = items();
+          if (before) return {fail: "shown with the option off: " + before};
+          await act("eto:towers"); for (let i = 0; i < 40 && !etTowers(); i++) await wait(100);
+          if (!etTowers() || !/Edit Towers.*Assign Objects to Tower.*Set Tower Visibility.*Towers\.\.\./.test(items())) return {fail: "with the option on: " + items()};
+          const list = etTowerForm(); list.querySelector("#twA").click(); await wait(50); press(last(), "OK");
+          for (let i = 0; i < 60 && !last().querySelector("#sgTN"); i++) await wait(100);
+          const data = last(), said = data.querySelector("#sgTN") ? data.querySelector("#sgTN").value + ": " + [...data.querySelector("#sgSL").options].map(o => o.textContent).join() : "no form";
+          if (data.querySelector("#sgTN")) press(data, "OK"); for (let i = 0; i < 40 && last() !== list; i++) await wait(100);
+          const open = last() === list, both = [...list.querySelectorAll("#twL option")].map(o => o.textContent).join(); closeDialogs();
+          const pane = panes.find(p => p.mode === "3d") || panes[0]; pane.noTowers = new Set(["T1"]); const seen = frames.concat(areas).filter(o => shown(o, pane)).length; pane.noTowers = null;
+          const j = await hmRun("edit_towers", {action: "disallow", tower: "T1", combine: false}, true), now = stories.map(s => s.name).join();
+          return said === "T2: Story4,Story3,Story2,Story1,Base" && open && both === "T1,T2" && !seen && j.ok && now === was && frames.length + areas.length === count && !items() ? {ok: "T1 and T2, and back"} : {fail: JSON.stringify({said, open, both, seen, error: j.error, was, now})};
+        });
+        // A form opened while the definitions are being read again keeps the model's units (2026-12-31: Move and Replicate said m in an inch model).
+        await step("Units of a form opened right after a change", async () => {
+          const defs = hm.defs, units = P.manifest.units;
+          try {
+            hm.defs = null; P.manifest.units = {force: "LB", length: "IN", temperature: "F"};
+            const u = hmU(); act("m:ete:move"); await wait(100);
+            const forms = document.querySelectorAll(".dlg"), text = forms.length ? forms[forms.length - 1].textContent : ""; closeDialogs();
+            return u.l === "in" && u.f === "lb" && / in/.test(text) && !/ m\b/.test(text) ? {ok: "lb and in"} : {fail: `${u.f}, ${u.l}: ${text.slice(0, 120)}`};
+          } finally { hm.defs = defs; P.manifest.units = units; }
+        });
+        // The template forms' Add P/T and Special Moment Beams (checklist 4.17, 2026-12-31): both open their form and hand the build what is picked.
+        await step("Flat Slab's P/T Data and Steel Deck's Specify Type", async () => {
+          if (program !== "etabs") return {ok: "another program: it has no such forms"};
+          const last = () => { const l = document.querySelectorAll(".dlg"); return l[l.length - 1]; }, press = (d, t) => [...d.querySelectorAll("button")].find(b => b.textContent.trim() === t).click();
+          const open = kind => { nmTemplateForm(null, {init: {units: "us"}, kind, u: nmU.us, grids: {x: [], y: []}, stories: []}); return last(); };
+          let f = open("flat_slab"); const pt = f.querySelector("#tPT");
+          if (!pt || !pt.disabled) { closeDialogs(); return {fail: "P/T Data ... is not greyed before Add P/T"}; }
+          f.querySelector('[data-k="add_pt"]').click(); pt.click(); await wait(50);
+          let d = last(); if (d === f || !/Tendon Parameters/.test(d.textContent)) { closeDialogs(); return {fail: "P/T Data ... opened nothing"}; }
+          d.querySelector('[data-k="pt_b_spacing"]').value = "5"; press(d, "OK"); await wait(50); if (last() !== f) { closeDialogs(); return {fail: "P/T Data stays open after OK"}; }
+          const slab = {add_pt: true}; nmEtabsQuick(f, slab, "us", 0.0254); closeDialogs();
+          if (Math.abs(slab.pt_b_spacing - 1.524) > 1e-9) return {fail: "the spacing of 5 ft became " + slab.pt_b_spacing + " m"};
+          f = open("steel_deck"); f.querySelector('[data-k="special_moment_beams"]').click();
+          const none = nmEtabsQuick(f, {special_moment_beams: true}, "us", 0.0254);
+          f.querySelector("#tSpec").click(); await wait(100); d = last();
+          if (d === f || !d.querySelector("[name=cT]")) { closeDialogs(); return {fail: "Specify Type... opened nothing"}; }
+          d.querySelector("[name=cT][value=rbs]").click(); d.querySelector("[name=cR][value=abs]").click(); press(d, "OK"); await wait(50); if (last() !== f) { closeDialogs(); return {fail: "Specify Type stays open after OK"}; }
+          const deck = {special_moment_beams: true}, no = nmEtabsQuick(f, deck, "us", 0.0254), row = deck.moment_beam_type || {}; closeDialogs();
+          return !none && !no && row.Type === "Reduced Beam Section" && row.a === "0.127" ? {ok: "tendons and beam type reach the build"} : {fail: JSON.stringify({none, no, row})};
+        });
+        // Section Designer's Moment-Curvature Curve against 23.2's own table (Ahmed 2026-12-31, "Yes, once it equals
+        // the program"): a 500 mm square of 4000Psi with eight 25 mm bars
+        // (P -1000 kN at angle 0, P 0 at 30), the same with three bars (30, 120: which way the angle turns), a circle of 600.
+        await step("Moment-Curvature Curve equals the program's own table", async () => {
+          const kept = sdMatTable, u = {f: "kN", l: "mm"}; sdMatTable = [
+            {name: "4000Psi", type: "Concrete", values: {E: 24.855578, FC: 0.027579031, STRAINATFC: 0.00221914, STRAINATULTIMATE: 0.005, FINALSLOPE: -0.1}, texts: {SSTYPE: "Mander"}},
+            {name: "A615Gr60", type: "Rebar", values: {E: 199.94798, FY: 0.4136855, FU: 0.6205282, STRAINATHARDENING: 0.01, STRAINATULTIMATE: 0.09, FINALSLOPE: -0.1}, texts: {SSTYPE: "Simple"}}];
+          try {
+            const lines = ['SHAPE 1 MATERIAL "4000Psi" SHAPETYPE "CONCRETE RECTANGULAR" D 500 B 500 XC 0 YC 0', 'SHAPE 2 MATERIAL "A615Gr60" SHAPETYPE "RECT REBAR" D 400 B 400 XC 0 YC 0',
+              ...[1, 2, 3, 4].map(i => `SHAPE 2 EDGE ${i} EDGEBARSIZE "25" EDGEBARNUMBER 1`), ...[1, 2, 3, 4].map(i => `SHAPE 2 CORNER ${i} CORNERBARSIZE "25"`)];
+            const one = (n, x, y) => `SHAPE ${n} MATERIAL "A615Gr60" SHAPETYPE "REBAR" BARSIZE "25" XC ${x} YC ${y}`, sd = sdParse(lines), three = sdParse([lines[0], one(2, -187.5, 187.5), one(3, 187.5, 187.5), one(4, -187.5, -187.5)]),
+              round = sdParse(['SHAPE 1 MATERIAL "4000Psi" REBARMATERIAL "A615Gr60" SHAPETYPE "CONCRETE CIRCLE" D 600 XC 0 YC 0', 'SHAPE 1 EDGE 1 EDGEBARSIZE "25" EDGEBARCOVER 52 NBARS 8 STARTANGLE 0']), bars = [{name: "25", diameter: 25, area: 490.9}], off = []; let n = 0;
+            for (const [what, P, A, own] of [[sd, -1000, 0, [0, 362.149, 474.89, 512.698, 512.253, 328.012, 282.473, 273.807, 256.281, 245.412, 245.196, 250.328, 259.592, 76.074, 79.819, 77.816, 75.518, 72.972, 107.405]],
+              [sd, 0, 30, [0, 216.659, 327.357, 351.995, 365.923, 359.154, 343.51, 322.017, 310.225, 305.923, 306.513, 307.461, 309.805, 313.908, 319.314, 324.83, 301.785, 236.49, 240.218, 222.75]],
+              [three, 0, 30, [0, 102.525, 101.825, 113.322, 114.764, 117.407, 120.62, 122.439, 121.339, 118.55, 116.242, 112.438, 108.847, 105.131, 101.899, 99.559, 97.897, 96.256, 94.865, 95.976]], [three, 0, 120, [0, 150.47, 141.908, 155.848, 160.352, 166.527, 171.294, 175.472, 176.063, 175.77, 172.772, 169.58, 166.645, 163.416, 161.106, 51.145, 51.788, 51.942, 52.782, 53.027]],
+              [round, 0, 0, [0, 240.701, 338.495, 368.351, 380.959, 389.827, 380.06, 369.764, 369.216, 348.093, 323.868, 307.856, 307.15, 311.389, 316.946, 322.316, 327.718, 333.741, 302.167, 231.381]]]) {
+              const r = sdMomentCurvature(what, "4000Psi", bars, u, P, A); if (r.why || r.pts.length !== own.length) return {fail: r.why || r.pts.length + " points in place of " + own.length};
+              n += own.length; own.forEach((m, i) => { if (Math.abs(r.pts[i].m / 1000 - m) > (what === three ? 1.7 : 0.6)) off.push(`P ${P}, angle ${A}, point ${i + 1}: ${(r.pts[i].m / 1000).toFixed(2)} in place of ${m}`); });
+            }
+            const d = sdMomentCurvatureForm(sd, u, "4000Psi", bars), line = !!d.querySelector("#mcLine"); d.querySelector("#mcT").click(); await wait(50);
+            const t = [...document.querySelectorAll(".dlg")].pop(), rows = t.querySelectorAll("#mcG tr").length; closeDialogs();
+            return off.length ? {fail: off.join("; ")} : !line || rows !== 21 ? {fail: `line ${line}, ${rows} table rows`} : {ok: n + " points as the program's own, plot and table filled"};
+          } finally { sdMatTable = kept; }
+        });
         // The Design and Tools menus item by item in the program's words and order (field/reference-forms/etabs/Design, /Tools),
         // and a preference set in the form reaching the program's table and its .e2k line.
         await step("Design and Tools menus, as the program has them (23.2 pictures)", async () => {
@@ -1046,7 +1120,7 @@ public static class ModelerCheck
             // Items the program itself greys in this state (SAP2000 26.3 pictures: Assign > Frame > Path... with no path defined, Update All Generated Hinge Properties with no generated hinges, Paste Assigns before Copy Assigns; Draw Isolated and Strip Foundation until a foundation property of that type is defined, part 1 02a; the 23.2 Assign menu greys its Paste Assigns items the same way; 23.2 greys Define > Performance Checks... on a model without load combinations and Edit > Paste... while nothing is copied).
             // The program (23.2) greys Draw > Draw Section Cut... until results are shown (pictures of 2026-12-22).
             if (offNow(it.act) && it.act === "d:cut" && program === "etabs" && !engine.res) return {ok: "greyed out until results are shown, as the program greys it"};
-            if (offNow(it.act) && ["m:sapa:fPath", "m:sapa:updateHinges", "m:sapa:paste", "m:sapa:pasteJ", "m:sapa:pasteF", "m:sapa:pasteA", "m:sapa:pasteS", "m:sapa:pasteL", "m:etn:geometry", "m:etn:messages", "m:etn:log", "m:eto:archPlan", "m:etc:start", "m:etc:interactive", "m:etc:info", "m:etc:verify", "m:etc:resetOw", "m:etc:delete", "m:eta:pasteJ", "m:eta:pasteF", "m:eta:pasteA", "m:eta:pasteL", "m:etf:p3dTxt", "m:etf:p3dStr", "m:ete:beamsToSlab", "m:ete:convertMesh", "m:ete:divLinks", "m:ete:revLinks", "m:etn:slabPanels", "m:etn:supportLines", "m:etn:lineGauge", "m:etn:quadGauge", "m:ete:removeJoints", "m:ete:reverseWall", "m:ete:wallOpenings", "m:ete:wallCurve", "m:etdPerf", "m:ete:paste", "d:sfoundI", "d:sfoundS", "m:etg:pierSections:shear_wall", "m:etg:pierOver:shear_wall", "m:etg:spandrelOver:shear_wall", "m:etg:combos:shear_wall", "m:etg:resetOver:shear_wall", "m:sapE:cable", "m:sapE:tendon", "m:sapE:edgePoint"].includes(it.act)) return {ok: "greyed out, as the program greys it"};
+            if (offNow(it.act) && ["m:sapa:fPath", "m:sapa:updateHinges", "m:sapa:paste", "m:sapa:pasteJ", "m:sapa:pasteF", "m:sapa:pasteA", "m:sapa:pasteS", "m:sapa:pasteL", "m:etn:geometry", "m:etn:messages", "m:etn:log", "m:arch:options", "m:arch:place", "m:etc:start", "m:etc:interactive", "m:etc:info", "m:etc:verify", "m:etc:resetOw", "m:etc:delete", "m:eta:pasteJ", "m:eta:pasteF", "m:eta:pasteA", "m:eta:pasteL", "m:etf:p3dTxt", "m:etf:p3dStr", "m:ete:beamsToSlab", "m:ete:convertMesh", "m:ete:divLinks", "m:ete:revLinks", "m:etn:slabPanels", "m:etn:supportLines", "m:etn:lineGauge", "m:etn:quadGauge", "m:ete:removeJoints", "m:ete:reverseWall", "m:ete:wallOpenings", "m:ete:wallCurve", "m:etdPerf", "m:ete:paste", "d:sfoundI", "d:sfoundS", "m:etg:pierSections:shear_wall", "m:etg:pierOver:shear_wall", "m:etg:spandrelOver:shear_wall", "m:etg:combos:shear_wall", "m:etg:resetOver:shear_wall", "m:sapE:cable", "m:sapE:tendon", "m:sapE:edgePoint"].includes(it.act)) return {ok: "greyed out, as the program greys it"};
             // The program (23.2) greys a design's result items until that design has run, and Start Design/Check until the model is analysed (Design/01-07 pictures).
             if (offNow(it.act) && (/^m:etg:(interactive|info|crack|beam|null|change|reset|verify|passed|delete|copy|paste):/.test(it.act) || /^m:etc:(interactive|info|passed|delete)/.test(it.act) || (it.act === "eng:design" && program === "etabs" && !engine.res))) return {ok: "greyed out until the design has run, as the program greys it"};
             // SAFE's slab design overwrites (only checked under SAFE: the 23.2 Design menu pictured for the other program has no slab design) wait for the SAFE forms thread: the Engine keeps no SAFE assignment table rows yet.
@@ -1058,8 +1132,18 @@ public static class ModelerCheck
             if (offNow(it.act) && ["m:safeStrips", "m:safeReset:strips"].includes(it.act)) return {ok: "greyed out until the model has a design strip"};
             // The program (23.2) greys the composite beam, composite column and steel joist items while the model has no such member (the Design submenus pictured 2026-12-30 and 31); the check's has none.
             if (offNow(it.act) && program === "etabs" && /:(composite|composite_column|joist)$/.test(it.act)) return {ok: "greyed out until the model has a member of that design, as the program greys it"};
+            // The program (23.2) greys the tendon, slab rebar, slab panel and strip items until such an object is selected (Edit/Edit Tendons submenu, 2026-12-30); the check's model has none.
+            if (offNow(it.act) && /^m:(etl:|eta:(t(Props|Loads|Losses)|g(Line|Axes|Quad))$)/.test(it.act)) return {ok: "greyed out until a tendon, strip, slab rebar, support line or gauge is selected, as the program greys it"};
             // SAP2000 greys three of its Named Sets until there are results (Define/named-sets-menu, 2026-12-31).
             if (offNow(it.act) && program === "sap2000" && /dt:Named Sets - (Pushover|Response Spectrum|Plot Function)/.test(it.act)) return {ok: "greyed out until there are results, as the program greys it"};
+            // Create Video waits for joint displacements to film: greyed without results, and with some its form opens (2026-12-31).
+            if (it.act === "m:etf:video" && offNow(it.act)) {
+              const bad = await engineIn(); if (bad) return {fail: bad};
+              if (offNow(it.act)) return {fail: "greyed out, although results are on the model"};
+              const before = dialogsOpen(); await act(it.act); await wait(500);
+              const opened = dialogsOpen() > before; closeDialogs(); engineClear(); await wait(400);
+              return opened ? {ok: "greyed out until there are displacements; then its form opened and closed"} : {fail: "its form did not open: " + document.getElementById("hint").textContent};
+            }
             if (offNow(it.act) && it.act !== "eng:clear") return {fail: "greyed out, although the check selected a beam and a floor for it first"};
             if (OTHER_WAY[it.act]) return await OTHER_WAY[it.act](it);
             const before = dialogsOpen();
@@ -1101,21 +1185,20 @@ public static class ModelerCheck
         Directory.CreateDirectory(files);
         var link = new OfflineEtabs(Scratch());
         var gate = new object();
+        var view = new LiveView();
         var endpoint = new McpEndpoint("CSI ProMax Modeler check", "1", () => "", _ => [], (_, _, _, _) => throw new InvalidOperationException("no tools here"));
         using var server = new McpHttpServer(endpoint);
         server.ViewHandler = (path, query) =>
         {
             lock (gate)
             {
-                var content = Pack.Build(link, ModelerTables, [], [], null, null).Content;
                 switch (path)
                 {
                     case "":
-                        var html = Pack.LiveViewerHtml(content, link.Revision, chat).Replace("</body>", "<script>" + PageScript(chat, files) + "</script></body>", StringComparison.Ordinal);
+                        var html = view.Page(link, chat).Replace("</body>", "<script>" + PageScript(chat, files) + "</script></body>", StringComparison.Ordinal);
                         return (Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8");
                     case "model":
-                        if (query == "rev=" + link.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture)) return ([], "application/json");
-                        return (Encoding.UTF8.GetBytes(new JsonObject { ["rev"] = link.Revision, ["pack"] = content }.ToJsonString()), "application/json");
+                        return (view.Answer(link, query), "application/json");
                     case "check-file":
                         // Only a file the check itself wrote in its own folder: the page reads back its workbook.
                         var asked = Uri.UnescapeDataString(query.StartsWith("name=", StringComparison.Ordinal) ? query[5..] : "");

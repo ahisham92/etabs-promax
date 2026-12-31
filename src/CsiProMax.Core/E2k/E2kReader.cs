@@ -72,8 +72,10 @@ public static class E2kReader
         model.Stories = storiesTopFirst;
         if (model.Stories.Count > 0 && model.Stories[0].Height != 0)
             model.Stories.Insert(0, new Story { Name = "Base" });
+        Towers.Read(model);
         PanelObjectsText.Take(model); // strain gauges
         SoilText.Take(model); // soil profiles and column footings
+        ProgramFiles.WallAcceptance.Take(model); // pier and spandrel force acceptance criteria
         foreach (var line in panels) PanelsKept.TakeLine(model, line);
         if (panels.Count > 0) PanelsKept.DropWords(model);
         if (model.UnparsedLines.TryGetValue(S.Controls, out var controls)) for (var i = 0; i < controls.Count; i++) controls[i] = EtabsAssignText.Reduction(controls[i], true);
@@ -101,6 +103,9 @@ public static class E2kReader
                 return true;
             case "TITLE2":   // the name of the model; TITLE1 (the company) is kept as read
                 model.Title = Name(0);
+                return true;
+            case "TOWER":
+                (model.Towers ??= []).Add(new TowerDef { Name = Name(0), Extra = rest.Skip(1).ToList() });
                 return true;
             case "STORY":
             {

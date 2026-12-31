@@ -39,7 +39,10 @@ movement ... make sure they're covered, and make sure temperature and these thin
 | Joint displacement contours | Joint Displacement Contours | Joint Displacements |
 | Story Response Plots: max story displacement, drifts, story shears, overturning moments, axial, torsion, stiffness, accelerations, max/avg drifts | Display > Story Response Plots (same display types, X and Y lines, top and bottom of each story) | Story Max Over Avg Displacements, Story Drifts, Story Forces, Story Stiffness, Story Accelerations, Diaphragm Center Of Mass Displacements, Story Max Over Avg Drifts |
 | Plot Functions (time history traces), energy | Display > Plot Functions | the "(Step by Step)" tables |
-| Static Pushover Curve | Display > Static Pushover Curve | pushover curve tables |
+| Static Pushover Curve: V vs Displ, NTC 2008, FEMA 440 EL, EC 8 2004, ASCE 41-13 NSP with the target point; hinges by state in its table | Display > Static Pushover Curve | base reactions and joint displacements step by step, assembled joint masses, hinge states; in SAP2000 its own pushover result tables where it lists them |
+| Combined Story Response, Response Spectrum Curves of joints, Cumulative Energy Components, Hinge Results, Vibration Response | Display, the same names | their tables, joint accelerations and displacements of the history cases |
+| Usage ratios of a performance check, soil pressure, diaphragm forces | Display > Display Performance Check Usage Ratio Diagram; Force/Stress Diagrams | their tables |
+| Strip deflections, cracks on the model, results from a saved table file (Excel, text, XML) | Engine Commands (Ctrl+Alt+E) > Display | joint displacements; the cracked section and crack width tables; the file the program saved |
 | Response Spectrum Curves; function graphs | Display > Response Spectrum Curves | spectrum tables, Functions tables |
 | Modal periods, frequencies, participating mass ratios, load participation | Display > Modal Results Plot, Display > Tables | Modal tables |
 | Base reactions, story forces, centers of mass and rigidity, mass summary, torsional irregularity, material lists | Display > Tables, and Story Response Plots where they are by story | their tables |

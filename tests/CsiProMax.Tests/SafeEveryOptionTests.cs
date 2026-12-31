@@ -148,6 +148,7 @@ static class SafeEveryOptionTests
         ("draw_opening", "draw_opening", """draw_opening|{"name":"CPM-OP1","story":"{STORY}","points":[[{IX0},{IY0}],[{IX1},{IY0}],[{IX1},{IY1}],[{IX0},{IY1}]]}"""),
         ("draw_opening delete", "draw_opening", """draw_opening|{"name":"CPM-OP2","story":"{STORY}","points":[[{IX0},{IY0}],[{IX1},{IY0}],[{IX1},{IY1}],[{IX0},{IY1}]]};;SAVE;;draw_opening|{"name":"CPM-OP2","delete":true}"""),
         ("define_strip", "define_strip", """define_strip|{"name":"CPM-STR1","story":"{STORY}","layer":"A","points":[[{IX0},{IY0}],[{IX1},{IY0}]],"width_left":{U},"width_right":{U}}"""),
+        ("lay_out_slab strip widths", "lay_out_slab", """define_strip|{"name":"CPM-STR3","story":"{STORY}","layer":"A","points":[[{IX0},{IY0}],[{IX1},{IY0}]],"width_left":{U},"width_right":{U}};;SAVE;;lay_out_slab|{"what":"strip_widths","strips":["CPM-STR3"],"widths":[{U},{U},{U2},{U2}]}"""),
         ("define_strip delete", "define_strip", """define_strip|{"name":"CPM-STR2","story":"{STORY}","layer":"B","points":[[{IX0},{IY0}],[{IX0},{IY1}]],"width_left":{U},"width_right":{U}};;SAVE;;define_strip|{"name":"CPM-STR2","delete":true}"""),
         ("draw_slab_rebar", "draw_slab_rebar", """draw_slab_rebar|{"name":"CPM-RB1","story":"{STORY}","from":[{IX0},{IY0}],"to":[{IX1},{IY0}],"width_left":{U},"width_right":{U},"layer":"A","bar_size":"{BAR}","material":"{REBARMAT}","total_bars":6}"""),
         ("draw_panel_object slab panel", "draw_panel_object", """draw_panel_object|{"kind":"slab_panel","name":"CPM-SP1","story":"{STORY}","points":[[{IX0},{IY0}],[{IX1},{IY0}],[{IX1},{IY1}]]}"""),
@@ -209,6 +210,8 @@ static class SafeEveryOptionTests
         ("move_objects in plan", "move_objects", """add_beams|{"lines":[[{X0},{Y4},{X2},{Y4}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>M;;SAVE;;move_objects|{"objects":["{M}"],"dx":{U},"dy":{U}}"""),
         ("replicate_objects linear", "replicate_objects", """replicate_objects|{"objects":["{BEAM}"],"mode":"linear","dx":0,"dy":{U},"number":1}"""),
         ("divide_frames", "divide_frames", """add_beams|{"lines":[[{X0},{Y7},{X4},{Y7}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>D;;SAVE;;divide_frames|{"objects":["{D}"],"parts":2}"""),
+        ("add_dxf_model", "add_dxf_model", """add_dxf_model|{"kind":"plan","story":"{STORY}","frames":[[{X5},{Y5},{STORYZ},{X7},{Y5},{STORYZ}]],"areas":[[[{X5},{Y5},{STORYZ}],[{X7},{Y5},{STORYZ}],[{X7},{Y7},{STORYZ}],[{X5},{Y7},{STORYZ}]]],"beam":"{BEAMSEC}","column":"{BEAMSEC}","brace":"{BEAMSEC}","floor":"{SLABSEC}"}"""),
+        ("beams_to_slabs", "beams_to_slabs", """add_section|{"name":"CPM-BS","kind":"beam","depth":{DEPTH},"width":{WIDTH},"material":"{MAT}"};;add_beams|{"lines":[[{X5},{Y5},{X7},{Y5}]],"stories":["{STORY}"],"section":"CPM-BS"}=>J;;SAVE;;beams_to_slabs|{"objects":["{J}"]}"""),
         ("join_frames", "join_frames", """add_beams|{"lines":[[{X5},{Y5},{X7},{Y5}],[{X7},{Y5},{X9},{Y5}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>J;;SAVE;;join_frames|{"objects":["{J}","{J2}"]}"""),
         ("merge_joints", "merge_joints", """add_joints|{"points":[[{X10},{Y0}],[{X10E},{Y0}]],"stories":["{STORY}"]}=>P;;SAVE;;merge_joints|{"joints":["{P:point}","{P2:point}"],"tolerance":{TOL}}"""),
         ("align_joints x", "align_joints", """add_joints|{"points":[[{X11},{Y1}]],"stories":["{STORY}"]}=>P;;SAVE;;align_joints|{"mode":"x","joints":[[{X11},{Y1},"{STORY}"]],"value":{X12}}"""),
@@ -366,6 +369,7 @@ static class SafeEveryOptionTests
         LineKind? KindOf(string label) => m.Lines.Find(o => o.Label == label)?.Kind;
         var story = m.Stories.Count > 1 ? m.Stories[^1].Name : m.Stories[0].Name;
         map["STORY"] = story;
+        map["STORYZ"] = N(m.Elevation(m.Stories.Count - 1));
         map["BASESTORY"] = m.Stories[0].Name;
         var beams = m.LineAssigns.Where(a => KindOf(a.Label) == LineKind.Beam && a.Section is { Length: > 0 }).ToList();
         if (beams.Count > 0) { map["BEAM"] = beams[0].Label + "@" + beams[0].Story; map["BEAMLABEL"] = beams[0].Label; map["BEAMSEC"] = beams[0].Section!; }

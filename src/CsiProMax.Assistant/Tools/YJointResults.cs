@@ -4,7 +4,7 @@ namespace CsiProMax.Assistant.Tools;
 
 /// <summary>
 /// A run's joint displacements and reactions taken from the result files the program wrote next to the run copy (.Y),
-/// with Structa's reader (src/EtabsY.Reader, used with its author's permission), instead of the program's API: all 111
+/// with <see cref="CsiProMax.ProgramFiles.RunResults"/>, instead of the program's API: all 111
 /// load cases of Ahmed's model in about 4 s, where the API took 55 s for the displacements alone (Ahmed 2026-12-06:
 /// "running on the csi program will get the csi program results which needs to be fast").
 ///
@@ -28,18 +28,16 @@ internal static class YJointResults
     internal const double Same = 1e-6;
 
     /// <summary>Opens the .Y files of the analysed model, or null with why.</summary>
-    internal static EtabsY.EtabsResults? Open(string edb, out string? why)
+    internal static CsiProMax.ProgramFiles.RunResults? Open(string edb, out string? why)
     {
         why = null;
-        // the reader takes off ETABS's own endings only: SAP2000 and SAFE write the same files beside their .sdb and .fdb
-        if (Path.GetExtension(edb).ToLowerInvariant() is ".sdb" or ".fdb") edb = edb[..^4];
-        try { return EtabsY.EtabsResults.Open(edb); }
+        try { return CsiProMax.ProgramFiles.RunResults.Open(edb); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or InvalidOperationException or IndexOutOfRangeException or FormatException)
         { why = ex.Message; return null; }
     }
 
     /// <summary>The joints in the order the API gives them: the point objects as the program lists them, then the mesh joints by number.</summary>
-    internal static List<(string Obj, int Joint)> Order(EtabsY.EtabsResults y, IReadOnlyList<string> points)
+    internal static List<(string Obj, int Joint)> Order(CsiProMax.ProgramFiles.RunResults y, IReadOnlyList<string> points)
     {
         var byName = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var j in y.Joints) byName.TryAdd(j.Name, j.Index);
@@ -53,22 +51,42 @@ internal static class YJointResults
         return order;
     }
 
+    /// <summary>
+    /// A joint on an area spring or a link to the ground has a joint the program makes under it ("M11" has "M11~Link"), and
+    /// the files keep the reaction there. SAP2000 lists it at the joint itself and 0 at the made one (its runs RS2N and RS2U,
+    /// 2026-12-31). ETABS's made joints have no such name, and its rows are as the files have them (run RS1N).
+    /// </summary>
+    internal static double[][]? AtTheirJoints(CsiProMax.ProgramFiles.RunResults y, double[][]? reactions)
+    {
+        const string made = "~Link";
+        if (reactions is null || !y.Joints.Any(j => j.Name.EndsWith(made, StringComparison.Ordinal))) return reactions;
+        var at = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var j in y.Joints) at.TryAdd(j.Name, j.Index);
+        foreach (var (name, ground) in at)
+        {
+            if (!name.EndsWith(made, StringComparison.Ordinal) || !at.TryGetValue(name[..^made.Length], out var joint)) continue;
+            for (var k = 0; k < 6; k++) reactions[joint][k] += reactions[ground][k];
+            reactions[ground] = new double[6];
+        }
+        return reactions;
+    }
+
     /// <summary>One load case's rows for one call, as the API lays them out; null when the .Y files do not hold the case that way.</summary>
-    internal static NumericResults.Read? Rows(EtabsY.EtabsResults y, List<(string Obj, int Joint)> order, string call, string loadCase)
+    internal static NumericResults.Read? Rows(CsiProMax.ProgramFiles.RunResults y, List<(string Obj, int Joint)> order, string call, string loadCase)
     {
         var (kind, names) = Calls[call];
         var c = y.Case(loadCase);
         if (c is null || !c.HasResults) return null;
-        double[][]? Get(int step) => kind == "Displ" ? y.GetDisplacements(c, step) : y.GetReactions(c, step);
+        double[][]? Get(int step) => kind == "Displ" ? y.GetDisplacements(c, step) : AtTheirJoints(y, y.GetReactions(c, step));
         // (step type, step number, values) blocks, joint by joint
         var blocks = new List<(string Type, double Num, double[][] V)>();
         switch (c.Kind)
         {
-            case EtabsY.CaseKind.LinearStatic when c.Steps == 1:
+            case CsiProMax.ProgramFiles.RunCaseKind.LinearStatic when c.Steps == 1:
                 if (Get(0) is not { } one) return null;
                 blocks.Add(("Single Value", 0, one));
                 break;
-            case EtabsY.CaseKind.LinearMultiStep:
+            case CsiProMax.ProgramFiles.RunCaseKind.LinearMultiStep:
                 var all = Enumerable.Range(0, c.Steps).Select(Get).ToList();
                 if (all.Any(a => a is null)) return null;
                 var n = all[0]!.Length;
@@ -76,7 +94,7 @@ internal static class YJointResults
                 blocks.Add(("Max", 0, Env(true)));
                 blocks.Add(("Min", 0, Env(false)));
                 break;
-            case EtabsY.CaseKind.Modal:
+            case CsiProMax.ProgramFiles.RunCaseKind.Modal:
                 for (var k = 0; k < c.Steps; k++)
                 {
                     if (Get(k) is not { } mode) return null;
