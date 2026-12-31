@@ -3300,29 +3300,78 @@ function drawStoryPlot(p, g, T, w, h) {
   g.fillStyle = T.text; g.textAlign = "center"; g.fillText(spec.title + (spec.case ? " · " + spec.case : ""), (L + w - R) / 2, h - 14);
 }
 function drawXYPlot(p, g, T, w, h) {
-  const spec = plotSpec, series = xySeries(spec) || [];
+  const spec = plotSpec, look = spec.look || {}, ax = spec.axes || {}, series = plotLooked(spec, xySeries(spec) || []);
   g.fillStyle = T.text; g.font = "12px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
   const all = series.flatMap(s => s.pts);
   if (!all.length) { g.fillText("Nothing to plot for this choice: " + spec.table, w / 2, h / 2); return; }
   const L = 78, R = 24, Tm = 40, B = 48, colours = [T.column, T.negEdge, T.beam, T.brace, "#9b59b6", "#16a085", "#e67e22", "#7f8c8d"];
   let x0 = Math.min(...all.map(q => q[0])), x1 = Math.max(...all.map(q => q[0])), y0 = Math.min(0, ...all.map(q => q[1])), y1 = Math.max(0, ...all.map(q => q[1]));
+  if (ax.x) [x0, x1] = ax.x; if (ax.y) [y0, y1] = ax.y;
   const xt = niceTicks(x0, x1, 6), yt = niceTicks(y0, y1, 5); x0 = Math.min(x0, xt[0]); x1 = Math.max(x1, xt[xt.length - 1]); y0 = Math.min(y0, yt[0]); y1 = Math.max(y1, yt[yt.length - 1]);
+  if (ax.x) [x0, x1] = ax.x; if (ax.y) [y0, y1] = ax.y; // a range typed in is kept as it is
   if (!(x1 > x0)) x1 = x0 + 1; if (!(y1 > y0)) y1 = y0 + 1;
   const X = v => L + (w - L - R) * (v - x0) / (x1 - x0), Y = v => h - B - (h - B - Tm) * (v - y0) / (y1 - y0);
   g.lineWidth = 1; g.font = "10.5px Segoe UI, sans-serif";
-  for (const v of xt) { g.strokeStyle = css(T.level); g.beginPath(); g.moveTo(X(v), Tm); g.lineTo(X(v), h - B); g.stroke(); g.fillStyle = T.text; g.textAlign = "center"; g.fillText(fmt(v), X(v), h - B + 12); }
-  for (const v of yt) { g.strokeStyle = css(T.level); g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - R, Y(v)); g.stroke(); g.fillStyle = T.text; g.textAlign = "right"; g.fillText(fmt(v), L - 6, Y(v)); }
+  const grid = ax.grid !== false;
+  for (const v of xt) { if (v < x0 || v > x1) continue; g.strokeStyle = css(T.level); g.beginPath(); g.moveTo(X(v), grid ? Tm : h - B); g.lineTo(X(v), h - B + (grid ? 0 : 4)); g.stroke(); g.fillStyle = T.text; g.textAlign = "center"; g.fillText(fmt(v), X(v), h - B + 12); }
+  for (const v of yt) { if (v < y0 || v > y1) continue; g.strokeStyle = css(T.level); g.beginPath(); g.moveTo(L - (grid ? 0 : 4), Y(v)); g.lineTo(grid ? w - R : L, Y(v)); g.stroke(); g.fillStyle = T.text; g.textAlign = "right"; g.fillText(fmt(v), L - 6, Y(v)); }
   g.strokeStyle = T.text; g.beginPath(); g.moveTo(L, Tm); g.lineTo(L, h - B); g.lineTo(w - R, h - B); g.stroke();
   if (y0 < 0 && y1 > 0) { g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(w - R, Y(0)); g.stroke(); }
   series.forEach((s, n) => {
-    g.strokeStyle = g.fillStyle = colours[n % colours.length]; g.lineWidth = 1.6; g.beginPath();
-    s.pts.forEach((q, i) => i ? g.lineTo(X(q[0]), Y(q[1])) : g.moveTo(X(q[0]), Y(q[1]))); g.stroke();
-    if (s.pts.length <= 60) for (const q of s.pts) { g.beginPath(); g.arc(X(q[0]), Y(q[1]), 2.4, 0, 7); g.fill(); }
+    const k = look[s.name] || {}; g.strokeStyle = g.fillStyle = k.color || colours[n % colours.length]; g.lineWidth = 1.6; g.setLineDash(plotDash[k.line] || []);
+    g.save(); g.beginPath(); g.rect(L, Tm, w - R - L, h - B - Tm); g.clip(); g.beginPath();
+    s.pts.forEach((q, i) => i ? g.lineTo(X(q[0]), Y(q[1])) : g.moveTo(X(q[0]), Y(q[1]))); if (k.line !== "None") g.stroke(); g.setLineDash([]);
+    if (ax.marks ?? s.pts.length <= 60) for (const q of s.pts) { g.beginPath(); g.arc(X(q[0]), Y(q[1]), 2.4, 0, 7); g.fill(); }
+    g.restore();
     const top = s.pts.reduce((b, q) => Math.abs(q[1]) > Math.abs(b[1]) ? q : b, s.pts[0] || [0, 0]);
-    g.textAlign = "left"; g.fillText(s.name + (top ? "   max " + fmt(top[1]) + " at " + fmt(top[0]) : ""), L + 10 + (n % 3) * 210, Tm - 26 + Math.floor(n / 3) * 13);
+    g.textAlign = "left"; g.fillText(s.name + (+(k.scale ?? 1) !== 1 ? " x " + fmt(k.scale) : "") + (top ? "   max " + fmt(top[1]) + " at " + fmt(top[0]) : ""), L + 10 + (n % 3) * 210, Tm - 26 + Math.floor(n / 3) * 13);
   });
   g.fillStyle = T.text; g.textAlign = "center";
   g.fillText(spec.title + (spec.filter ? " · " + spec.filterCol + " " + spec.filter : "") + (spec.case ? " · " + spec.case : "") + "   (horizontal: " + (spec.x || "row") + ")", (L + w - R) / 2, h - 14);
+}
+// Set Vertical Plot Functions and the plot's own display settings (3.36, Ahmed 2026-12-31: everything Yousef has): which columns are drawn
+// up the page, each with a scale factor, line and colour, and the ranges, grid and points of the plot. The values stay the program's
+// table's own; a scale factor is told beside the line's name. The forms' layout has no picture yet (docs/NOT-PROVEN.md).
+const plotDash = {Dashed: [7, 4], Dotted: [2, 3], "Dash Dot": [7, 3, 2, 3]};
+function plotLooked(spec, series) {
+  const look = spec.look || {};
+  return series.map(s => { const k = +((look[s.name] || {}).scale ?? 1); return k === 1 ? s : {...s, pts: s.pts.map(q => [q[0], q[1] * k])}; });
+}
+const plotXY = () => plotSpec && plotSpec.kind === "xy" && P && P.tables[plotSpec.table] ? plotSpec : null;
+function openVerticalFunctions() {
+  const spec = plotXY(); if (!spec) return;
+  const t = P.tables[spec.table], look = spec.look || {}, names = numericCols(t, new Set(), true).map(n => n.name).filter(n => n !== spec.x), auto = ["#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9b59b6", "#16a085", "#e67e22", "#7f8c8d"];
+  dialog("Set Vertical Plot Functions", `<p style="margin:0 0 6px">Table: <b>${esc(spec.table)}</b></p><div class="scroll" style="max-height:340px"><table class="list" style="width:100%"><tr><th>Show</th><th>Function</th><th>Scale Factor</th><th>Line</th><th>Color</th></tr>${names.map((n, i) => { const k = look[n] || {}; return `<tr data-n="${esc(n)}"><td><input type="checkbox" class="o" ${spec.ys.includes(n) ? "checked" : ""}></td><td>${esc(n)}</td><td><input class="s" type="number" step="any" value="${esc(k.scale ?? 1)}" style="width:80px"></td><td><select class="l">${opts(["Solid", ...Object.keys(plotDash), "None"], k.line || "Solid")}</select></td><td><input class="c" type="color" value="${esc(k.color || auto[Math.max(0, spec.ys.includes(n) ? spec.ys.indexOf(n) : i) % auto.length])}"></td></tr>`; }).join("")}</table></div>`,
+    [["OK", d => applyVerticalFunctions(d)], ["Apply", d => { applyVerticalFunctions(d); return false; }, true], ["Cancel"]], {width: 520});
+}
+function applyVerticalFunctions(d) {
+  const spec = plotXY(), look = {}, ys = []; if (!spec) return;
+  for (const tr of d.querySelectorAll("[data-n]")) {
+    const n = tr.dataset.n, k = tr.querySelector(".s").value.trim(); if (!tr.querySelector(".o").checked) continue;
+    if (k === "" || !isFinite(+k) || +k === 0) { formError(d, n + " needs a scale factor other than 0."); return false; }
+    ys.push(n); look[n] = {scale: +k, line: tr.querySelector(".l").value, color: tr.querySelector(".c").value};
+  }
+  if (!ys.length) { formError(d, "Tick one function at least."); return false; }
+  formError(d, ""); showPlot({...spec, ys, look});
+}
+function openPlotDisplay() {
+  const spec = plotXY(); if (!spec) return;
+  const a = spec.axes || {}, few = (xySeries(spec) || []).every(s => s.pts.length <= 60), axis = (k, word) => `<fieldset><legend>${word}</legend><label><input type="checkbox" id="pd${k}A" ${a[k] ? "" : "checked"}> Automatic range</label><div class="g2"><span>Minimum</span><input id="pd${k}0" type="number" step="any" value="${a[k] ? a[k][0] : ""}"><span>Maximum</span><input id="pd${k}1" type="number" step="any" value="${a[k] ? a[k][1] : ""}"></div></fieldset>`;
+  const d = dialog("Quick Plot Function Display Settings", `<div class="g2"><span>Title</span><input id="pdT" value="${esc(spec.title)}"></div>${axis("x", "Horizontal Axis")}${axis("y", "Vertical Axis")}
+    <label><input type="checkbox" id="pdG" ${a.grid === false ? "" : "checked"}> Show Grid Lines</label><label style="margin-left:16px"><input type="checkbox" id="pdM" ${a.marks ?? few ? "checked" : ""}> Show Points</label>`,
+    [["OK", d => applyPlotDisplay(d)], ["Apply", d => { applyPlotDisplay(d); return false; }, true], ["Cancel"]], {width: 380});
+  const grey = () => ["x", "y"].forEach(k => ["0", "1"].forEach(e => { q(d, "#pd" + k + e).disabled = q(d, `#pd${k}A`).checked; }));
+  d.querySelectorAll("#pdxA, #pdyA").forEach(b => b.onchange = grey); grey();
+}
+function applyPlotDisplay(d) {
+  const spec = plotXY(), axes = {grid: q(d, "#pdG").checked, marks: q(d, "#pdM").checked}; if (!spec) return;
+  for (const [k, word] of [["x", "horizontal"], ["y", "vertical"]]) {
+    if (q(d, `#pd${k}A`).checked) continue;
+    const a = parseFloat(q(d, `#pd${k}0`).value), b = parseFloat(q(d, `#pd${k}1`).value);
+    if (!(b > a)) { formError(d, `The ${word} axis needs a maximum above its minimum.`); return false; }
+    axes[k] = [a, b];
+  }
+  formError(d, ""); showPlot({...spec, title: q(d, "#pdT").value.trim() || spec.title, axes});
 }
 function drawPlot(p, g, T, w, h) { if (plotSpec && plotSpec.kind === "xy") drawXYPlot(p, g, T, w, h); else drawStoryPlot(p, g, T, w, h); }
 function defaultStorySpec() {
@@ -4857,7 +4906,43 @@ function drawPT(p, g, to, T) {
     // SAFE's Vertical Profile Control Points and Values: each span's ends and low point, with its height.
     if (opt.tVpPts || opt.tVpVals) for (const q of w.points || []) { const [x, y, , ok] = to(q); if (!ok) continue; if (opt.tVpPts) { g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); } if (opt.tVpVals) g.fillText(num(L(q[2])), x + 4, y - 4); }
   }
+  drawTendonLoads(p, g, to);
   g.lineWidth = 1;
+}
+// Show Tendon Loads (3.36, 2026-12-31): the jacking stress of each tendon the load pattern holds, an arrow at each end that is jacked, and its
+// losses along it, as they are typed in. Show Undeformed Shape takes them off. The stress left after the losses is the program's to work out.
+let tenShow = null;
+function drawTendonLoads(p, g, to) {
+  if (!tenShow || hidden.kind.has("tendon")) return;
+  g.strokeStyle = g.fillStyle = "#c2410c"; g.lineWidth = 2; g.setLineDash([]); g.font = "11px Segoe UI, sans-serif"; g.textAlign = "left"; g.textBaseline = "middle";
+  for (const t of tendons) {
+    const v = tenShow.of.get(t.name); if (!v || t.pts.length < 2 || (p.mode === "plan" ? t.story !== p.story : p.mode === "elev" && p.line && !t.pts.every(q => onLine(q, p.line)))) continue;
+    const s = t.pts.map(to); if (s.some(q => !q[3])) continue;
+    const pull = (a, b, tag) => { // an arrow out of the tendon's end
+      const dx = a[0] - b[0], dy = a[1] - b[1], l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l, x = a[0] + ux * 30, y = a[1] + uy * 30;
+      g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(x, y); g.moveTo(x - ux * 8 - uy * 4, y - uy * 8 + ux * 4); g.lineTo(x, y); g.lineTo(x - ux * 8 + uy * 4, y - uy * 8 - ux * 4); g.stroke();
+      if (tenShow.values) g.fillText(tag, x + 4, y - 8);
+    };
+    if (tenShow.what === "jack") { const far = (i, step) => { let k = i + step; while (k > 0 && k < s.length - 1 && Math.hypot(s[k][0] - s[i][0], s[k][1] - s[i][1]) < 2) k += step; return s[k]; }; if (v.end !== "J") pull(s[0], far(0, 1), v.jack); if (v.end !== "I") pull(s[s.length - 1], far(s.length - 1, -1), v.jack); }
+    else { g.beginPath(); s.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.stroke(); if (tenShow.values) { const m = s[Math.floor(s.length / 2)]; g.fillText(v.loss, m[0] + 4, m[1] - 8); } }
+  }
+}
+async function openTendonLoads() {
+  const xd = (await hmRun("extra_definitions", {}, true)).result; if (!xd) return;
+  const pats = [...new Set([...(xd.prestress_transfer_patterns || []), ...(xd.prestress_final_patterns || []), ...xd.tendons.filter(t => t.jacking).flatMap(t => [t.jacking.transfer_pattern, t.jacking.final_pattern])])].filter(Boolean), S = etDU("stress"), now = tenShow || {what: "jack", values: true};
+  const show = d => {
+    const pat = q(d, "#tdP").value, what = q(d, "[name=tdW]:checked").value, of = new Map();
+    for (const t of xd.tendons) {
+      const j = t.jacking, l = t.losses; if (!j || (j.transfer_pattern !== pat && j.final_pattern !== pat) || (what === "loss" && !l)) continue;
+      const n = x => infoNum(S.show(x || 0)) + " " + S.label, pc = x => infoNum(x || 0) + "%";
+      of.set(t.name, {end: {I: "I", J: "J"}[String(j.end || "").charAt(0).toUpperCase()] || "B", jack: n(j.stress), loss: !l ? "" : l.method === "Detailed" ? `Friction ${infoNum(l.curvature)}, shortening ${n(l.elastic_shortening)}, creep ${n(l.creep)}, shrinkage ${n(l.shrinkage)}, relaxation ${n(l.relaxation)}` : `Stressing ${l.method === "Percent" ? pc(l.stressing) : n(l.stressing)}, long term ${l.method === "Percent" ? pc(l.long_term) : n(l.long_term)}`});
+    }
+    if (!of.size) { formError(d, `No tendon has ${what === "jack" ? "a jacking stress" : "losses"} in ${pat || "a prestress load pattern"}.`); return false; }
+    formError(d, ""); tenShow = {pat, what, values: q(d, "#tdV").checked, of}; hmSay(`${of.size} tendon${of.size === 1 ? "" : "s"} with ${what === "jack" ? "jacking stress" : "losses"} in ${pat}. Undeformed Shape takes them off.`); draw(); return true;
+  };
+  dialog("Show Tendon Loads", `<div class="g2"><span>Load Pattern</span><select id="tdP">${opts(pats.length ? pats : [""], now.pat || pats[0] || "")}</select></div>
+    <fieldset><legend>Load Type</legend><label><input type="radio" name="tdW" value="jack" ${now.what === "jack" ? "checked" : ""}> Jacking Stress</label><label style="margin-left:16px"><input type="radio" name="tdW" value="loss" ${now.what === "loss" ? "checked" : ""}> Losses</label></fieldset>
+    <label><input type="checkbox" id="tdV" ${now.values ? "checked" : ""}> Show Loading Values</label>`, [["OK", d => show(d)], ["Close"], ["Apply", d => { show(d); return false; }, true]], {width: 340});
 }
 function drawSupports(p, g, to, T) {
   g.strokeStyle = T.support; g.fillStyle = T.support; g.lineWidth = 1.4; g.setLineDash([]);
@@ -5432,61 +5517,82 @@ function rightClick(p, x, y, shift, cx, cy) {
   if (id && !sel.has(id)) { sel.clear(); selJ.clear(); sel.add(id); selChanged(); }
   contextMenu(p, cx ?? x, cy ?? y, id, over);
 }
-// A right click while results are drawn: a frame's diagrams (force diagrams shown) and a joint's displacements (deformed shape shown), as the
-// programs do (3.36, 2026-12-31). Every number is a row of the program's own table: Scroll for Values goes from station to station and
-// nothing is worked out between them. Their layout has no picture yet, and the program's equivalent loads and deflections are in no table
-// (docs/NOT-PROVEN.md).
+// A right click while results are drawn: a frame's diagrams (force diagrams shown) and a joint's displacements (deformed shape shown), laid out
+// as ETABS 23.2 shows them (pictures FORMS336, 2026-12-31; SAP2000's have none yet, docs/NOT-PROVEN.md). Every number is a row of the program's
+// own table: Scroll for Values goes from station to station and nothing is worked out between them. The program's equivalent loads and
+// deflections are in no table, so their boxes say so.
 function stepRows(test, name, key, read) {
-  // An envelope's rows are Max and Min; any other case has one row a station. [the rows shown, the Min rows or null]
+  // An envelope's rows are Max and Min; any other case has one row a station, two where the mesh cuts the frame. [the rows shown, the Min rows or null]
   const max = [], min = [];
   for (const t of tablesLike(test)) {
     const u = col(t.fields, "UniqueName", "Unique Name", "Frame", "Joint", "Label"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber"); if (u < 0 || c < 0) continue;
     const nm = /joint/i.test(t.name) ? jointNamer(t, u) : r => String(r[u]);
-    for (const r of t.rows) if (String(r[c]) === key.split(" · Mode ")[0] && nm(r) === name && caseKey(t, r, c, st, sn) === key) (st >= 0 && /min/i.test(r[st]) ? min : max).push(read(t, r));
+    for (const r of t.rows) if (String(r[c]) === key.split(" · Mode ")[0] && nm(r) === name && caseKey(t, r, c, st, sn) === key) (st >= 0 && /min/i.test(r[st]) ? min : max).push(Object.assign(read(t, r), {step: sn >= 0 ? String(r[sn] ?? "") : "", own: r[u]}));
   }
   return [max, min.length ? min : null];
 }
+// A history's rows, one list for each of its steps.
+const bySteps = rows => { const m = new Map(); for (const r of rows) m.has(r.step) ? m.get(r.step).push(r) : m.set(r.step, [r]); return [...m]; };
 function frameDiagramForm(o) {
-  const cases = [...forces.keys()].filter(c => forces.get(c).has(o.name)), U = infoUnits(), sap = program === "sap2000", at = o.name.lastIndexOf("@"), label = at > 0 ? o.name.slice(0, at) : o.name, story = at > 0 ? o.name.slice(at + 1) : o.story || "";
+  const cases = [...forces.keys()].filter(c => forces.get(c).has(o.name)), U = infoUnits(), sap = program === "sap2000", at = o.name.lastIndexOf("@"), label = at > 0 ? o.name.slice(0, at) : o.name, story = at > 0 ? o.name.slice(at + 1) : o.story || "", f4 = v => isFinite(v) ? (+v).toFixed(4) : "";
   const word = {beam: "Beam", column: "Column", brace: "Brace"}[o.kind] || "Frame", sets = [["Major (V2 and M3)", ["V2", "M3"]], ["Minor (V3 and M2)", ["V3", "M2"]], ["Axial (P and T)", ["P", "T"]]];
-  let comp = ["V3", "M2"].includes(res.comp) ? 1 : ["P", "T"].includes(res.comp) ? 2 : 0, at_ = 0, rows = [], low = null;
-  const unit = k => /^[MT]/.test(k) ? `${U.f}-${U.l}` : U.f, names = {P: "Axial Force P", V2: "Shear V2", V3: "Shear V3", T: "Torsion T", M2: "Moment M2", M3: "Moment M3"};
-  const d = dialog(sap ? `Diagrams for Frame Object ${label}  (${o.section || "None"})` : `Diagram for ${word} ${label}${story ? " at Story " + story : ""}  (${o.section || "None"})`, `<div style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px">
-      <fieldset><legend>Load Case/Load Combination</legend><select id="fdC" style="width:100%">${opts(cases, res.case)}</select><div id="fdS" class="kv" style="margin-top:6px"></div></fieldset>
-      <fieldset><legend>Component</legend><select id="fdK" style="width:100%">${opts(sets.map((x, i) => [i, x[0]]), comp)}</select></fieldset>
-      <fieldset><legend>Display Location</legend><label style="display:block"><input type="radio" name="fdL" value="max" checked> Show Max</label><label style="display:block"><input type="radio" name="fdL" value="scroll"> Scroll for Values</label></fieldset></div>
-    <div id="fdG"></div><div class="g2" style="align-items:center"><span>Station</span><input type="range" id="fdR" min="0" step="1" value="0" disabled></div>`,
-    [["Object Information...", () => { d.close(); infoWindow(o.id); }], ["Done"]], {width: 620});
+  const base = c => c.split(" · ")[0], combos = new Set((P.model.combinations || []).map(c => typeof c === "string" ? c : c.name || c[0])), kindOf = c => c.includes(" · ") ? "modal" : combos.has(base(c)) ? "combo" : "case", of = k => [...new Set(cases.filter(c => kindOf(c) === k).map(base))];
+  let comp = ["V3", "M2"].includes(res.comp) ? 1 : ["P", "T"].includes(res.comp) ? 2 : 0, at_ = 0, rows = [], low = null, kind = kindOf(cases.includes(res.case) ? res.case : cases[0]);
+  const unit = k => /^[MT]/.test(k) ? `${U.f}-${U.l}` : U.f, names = {P: "Axial Force P", V2: "Shear V2", V3: "Shear V3", T: "Torsion T", M2: "Moment M2", M3: "Moment M3"}, J = i => i >= 0 && points[i] ? String(points[i][0]).split("@")[0] : "";
+  const none = (title, in_, more) => `<fieldset><legend>${title}</legend><div class="fdB"><div class="fdP">${in_}<i>In none of ${progLabel(program)}'s tables</i></div><div></div></div>${more || ""}</fieldset>`;
+  const d = dialog(sap ? `Diagrams for Frame Object ${label} (${o.section || "None"})` : `Diagram for ${word} ${label}${story ? " at Story " + story : ""} (${o.section || "None"})`, `<style>.fdT{display:grid;gap:8px}.fdT input.grey{width:100%;min-width:0;box-sizing:border-box}.fdB{display:grid;grid-template-columns:minmax(0,1fr) 116px;gap:8px;user-select:text}.fdB svg,.fdP{width:100%;height:54px;background:#fff;border:1px solid #ddd;border-top-color:#777;border-left-color:#777;box-sizing:border-box;color:#222}.fdP{display:flex;justify-content:space-between;align-items:flex-start;padding:4px 10px;position:relative}.fdP i{position:absolute;left:0;right:0;top:18px;text-align:center;color:#888}</style>
+    <div class="fdT" style="grid-template-columns:minmax(0,1fr) 172px"><fieldset><legend>Load Case/Load Combination</legend><div style="display:flex;gap:28px;margin-bottom:6px">${[["case", "Load Case"], ["combo", "Load Combination"], ["modal", "Modal Case"]].map(([k, w]) => `<label><input type="radio" name="fdN" value="${k}" ${kind === k ? "checked" : ""} ${of(k).length ? "" : "disabled"}> ${w}</label>`).join("")}</div>
+        <div style="display:grid;grid-template-columns:2fr 1.2fr 1fr;gap:4px"><select id="fdC"></select><select id="fdM" disabled></select><select id="fdP" disabled></select></div></fieldset>
+      <fieldset><legend>End Offset Location</legend><div style="display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:4px 6px;align-items:center"><button type="button" data-e="0">I-End</button><input id="fdI" class="grey" readonly><span>${esc(U.l)}</span><button type="button" data-e="1">J-End</button><input id="fdJ" class="grey" readonly><span>${esc(U.l)}</span><span>Length</span><input class="grey" readonly value="${f4(o.a && o.b ? Math.hypot(...[0, 1, 2].map(i => o.a[i] - o.b[i])) : NaN)}"><span>${esc(U.l)}</span></div></fieldset></div>
+    <div class="fdT" style="grid-template-columns:172px minmax(0,1fr)"><fieldset><legend>Component</legend><select id="fdK" style="width:100%">${opts(sets.map((x, i) => [i, x[0]]), comp)}</select></fieldset>
+      <fieldset><legend>Display Location</legend><div style="display:flex;gap:16px;align-items:center;height:24px"><label><input type="radio" name="fdL" value="max" checked> Show Max</label><label><input type="radio" name="fdL" value="scroll"> Scroll for Values</label><span id="fdV" hidden><input id="fdR" style="width:84px"> ${esc(U.l)}</span></div></fieldset></div>
+    ${none("Equivalent Loads", "")}<div id="fdG"></div>${none("Deflection (Down +)", `<span>I End Jt: ${esc(J(o.ia))}</span><span>J End Jt: ${esc(J(o.ib))}</span>`, `<div style="display:flex;justify-content:space-between;margin-top:4px">${["Absolute", "Relative to Frame Minimum", "Relative to Beam Ends", "Relative to Story Minimum"].map((w, i) => `<label><input type="radio" name="fdD" disabled ${i === 2 ? "checked" : ""}> ${w}</label>`).join("")}</div>`)}`,
+    [["Done"]], {width: 590});
+  const key = () => kind === "modal" ? q(d, "#fdM").value : q(d, "#fdC").value;
+  const fill = want => { const l = of(kind), b = want && l.includes(base(want)) ? base(want) : l[0]; q(d, "#fdC").innerHTML = opts(l, b); modes(want); };
+  const modes = want => { const m = kind === "modal" ? cases.filter(c => c.includes(" · ") && base(c) === q(d, "#fdC").value) : []; q(d, "#fdM").disabled = !m.length; q(d, "#fdM").innerHTML = opts(m.map(c => [c, c.split(" · ")[1]]), want && m.includes(want) ? want : m[0]); load(); };
   const load = () => {
-    const c = q(d, "#fdC").value, num0 = x => parseFloat(x) || 0, F = ["P", "V2", "V3", "T", "M2", "M3"], got = stepRows(n => /(element|frame|beam|column|brace)forces/.test(n), o.name, c, (t, r) => { const w = {s: num0(r[col(t.fields, "Station", "Loc", "ElemStation")])}; F.forEach(k => { const i = col(t.fields, k); w[k] = i >= 0 ? num0(r[i]) : 0; }); return w; });
-    const by = (a, b) => a.s - b.s; rows = got[0].length ? got[0].sort(by) : forces.get(c).get(o.name); low = got[1] && got[1].sort(by);
-    // A history has a row a station for each step: one step is drawn at a time.
-    const seen = new Map(), steps = []; if (!low) for (const w of rows) { const k = seen.get(w.s) || 0; seen.set(w.s, k + 1); (steps[k] = steps[k] || []).push(w); }
-    if (steps.length > 1) { const all = steps; rows = all[0]; q(d, "#fdS").innerHTML = `Step <select id="fdP">${opts(all.map((_, i) => [i, i + 1]), 0)}</select>`; q(d, "#fdP").onchange = e => { rows = all[+e.target.value]; show(); }; } else q(d, "#fdS").textContent = low ? "Envelope: Max and Min" : ""; q(d, "#fdR").max = rows.length - 1; at_ = Math.min(at_, rows.length - 1); show();
+    const c = key(), num0 = x => parseFloat(x) || 0, F = ["P", "V2", "V3", "T", "M2", "M3"], got = stepRows(n => /(element|frame|beam|column|brace)forces/.test(n), o.name, c, (t, r) => { const w = {s: num0(r[col(t.fields, "Station", "Loc", "ElemStation")])}; F.forEach(k => { const i = col(t.fields, k); w[k] = i >= 0 ? num0(r[i]) : 0; }); return w; });
+    const by = (a, b) => a.s - b.s, all = got[1] ? [] : bySteps(got[0]), P_ = q(d, "#fdP"); low = got[1] && got[1].sort(by); rows = got[0].length ? (all.length > 1 ? all[0][1] : got[0]).sort(by) : forces.get(c).get(o.name);
+    // A history has a row a station for each step: one step is drawn at a time. An envelope has both its lines drawn.
+    P_.disabled = all.length < 2; P_.innerHTML = low ? "<option>Max and Min</option>" : all.length > 1 ? opts(all.map((x, i) => [i, "Step " + x[0]]), 0) : ""; P_.onchange = () => { rows = all[+P_.value][1].sort(by); show(); };
+    show();
   };
   const show = () => {
-    const scroll = q(d, "[name=fdL]:checked").value === "scroll", L = Math.max(...rows.map(r => r.s)) || 1, W = 560, H = 104, X = v => 14 + v / L * (W - 28); q(d, "#fdR").disabled = !scroll;
+    const scroll = q(d, "[name=fdL]:checked").value === "scroll", s0 = rows[0].s, s1 = rows[rows.length - 1].s, L = Math.max(s1, o.a && o.b ? Math.hypot(...[0, 1, 2].map(i => o.a[i] - o.b[i])) : 0) || 1, W = 440, H = 54, X = v => 46 + v / L * (W - 92); at_ = Math.max(0, Math.min(at_, rows.length - 1));
+    q(d, "#fdI").value = f4(s0); q(d, "#fdJ").value = f4(s1); q(d, "#fdV").hidden = !scroll; q(d, "#fdR").value = f4(rows[at_].s);
     q(d, "#fdG").innerHTML = sets[comp][1].map(k => {
-      const all = rows.concat(low || []), top = Math.max(1e-12, ...all.map(r => Math.abs(r[k]))), sgn = /^M/.test(k) ? 1 : -1, Y = v => H / 2 + sgn * v / top * (H / 2 - 8), path = l => `M${X(l[0].s)},${H / 2} ` + l.map(r => `L${X(r.s).toFixed(1)},${Y(r[k]).toFixed(1)}`).join(" ") + ` L${X(l[l.length - 1].s)},${H / 2}`;
-      const big = l => l.reduce((a, b) => Math.abs(b[k]) > Math.abs(a[k]) ? b : a), say = scroll ? rows[at_] : big(rows), sayL = low && (scroll ? low[at_] : big(low)), pt = r => r ? `<circle cx="${X(r.s)}" cy="${Y(r[k])}" r="3" fill="#c00"/>` : "";
-      return `<fieldset style="margin-top:8px"><legend>${names[k]}</legend><div style="display:grid;grid-template-columns:1fr auto;gap:8px"><svg viewBox="0 0 ${W} ${H}" style="width:100%;height:${H}px;background:var(--field,#fff);border:1px solid var(--line,#ccc)" data-fd="${k}"><path d="${path(rows)}" fill="rgba(208,40,40,.25)" stroke="#c02020"/>${low ? `<path d="${path(low)}" fill="rgba(40,80,208,.2)" stroke="#2040c0"/>` : ""}<line x1="14" x2="${W - 14}" y1="${H / 2}" y2="${H / 2}" stroke="currentColor" stroke-width="1.5"/>${scroll ? `<line x1="${X(rows[at_].s)}" x2="${X(rows[at_].s)}" y1="2" y2="${H - 2}" stroke="#888" stroke-dasharray="3 3"/>` : ""}${pt(say)}${pt(sayL)}</svg>
-        <div style="width:150px;user-select:text"><b>${fmt(say[k])} ${esc(unit(k))}</b><br>at ${num(say.s)} ${esc(U.l)}${sayL ? `<br><br>Min <b>${fmt(sayL[k])}</b><br>at ${num(sayL.s)} ${esc(U.l)}` : ""}</div></div></fieldset>`; }).join("");
-    d.querySelectorAll("[data-fd]").forEach(g => g.onclick = e => { const b = g.getBoundingClientRect(), v = ((e.clientX - b.left) / b.width * W - 14) / (W - 28) * L; at_ = rows.reduce((m, r, i) => Math.abs(r.s - v) < Math.abs(rows[m].s - v) ? i : m, 0); q(d, "[name=fdL][value=scroll]").checked = true; q(d, "#fdR").value = at_; show(); });
+      // Positive forces up and positive moments down, on the tension side; yellow where positive and red where negative, as ETABS draws them.
+      const all = rows.concat(low || []), top = Math.max(1e-12, ...all.map(r => Math.abs(r[k]))), sgn = /^M/.test(k) ? 1 : -1, Y = v => H / 2 + sgn * v / top * (H / 2 - 5), big = l => l.reduce((a, b) => Math.abs(b[k]) > Math.abs(a[k]) ? b : a), say = scroll ? rows[at_] : big(rows), sayL = low && (scroll ? low.reduce((a, b) => Math.abs(b.s - say.s) < Math.abs(a.s - say.s) ? b : a) : big(low));
+      const piece = (a, b) => { const p = (x0, v0, x1, v1) => `<path d="M${X(x0).toFixed(1)},${H / 2}L${X(x0).toFixed(1)},${Y(v0).toFixed(1)}L${X(x1).toFixed(1)},${Y(v1).toFixed(1)}L${X(x1).toFixed(1)},${H / 2}Z" fill="${v0 + v1 < 0 ? "#ff3030" : "#ffff30"}" stroke="#333" stroke-width=".7"/>`, va = a[k], vb = b[k]; if (b.s - a.s <= 0) return ""; if (va * vb < 0) { const x = a.s + (b.s - a.s) * va / (va - vb); return p(a.s, va, x, 0) + p(x, 0, b.s, vb); } return p(a.s, va, b.s, vb); };
+      const line = l => l.slice(1).map((r, i) => piece(l[i], r)).join(""), mark = r => r ? `<line x1="${X(r.s)}" x2="${X(r.s)}" y1="1" y2="${H - 1}" stroke="#0a0"/>` : "", text = (r, w) => `<div>${w}${f4(r[k])} ${esc(unit(k))}</div>${scroll ? "" : `<div>at ${f4(r.s)} ${esc(U.l)}</div>`}`;
+      return `<fieldset><legend>${names[k]}</legend><div class="fdB"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" data-fd="${k}">${line(rows)}${low ? line(low) : ""}<line x1="36" x2="${W - 36}" y1="${H / 2}" y2="${H / 2}" stroke="#0a0"/>${mark(say)}${mark(sayL)}</svg><div>${text(say, sayL ? "Max " : "")}${sayL ? text(sayL, "Min ") : ""}</div></div></fieldset>`; }).join("");
+    d.querySelectorAll("[data-fd]").forEach(g => g.onclick = e => { const b = g.getBoundingClientRect(); goTo(((e.clientX - b.left) / b.width * W - 46) / (W - 92) * L); });
   };
-  q(d, "#fdC").onchange = load; q(d, "#fdK").onchange = e => { comp = +e.target.value; show(); }; q(d, "#fdR").oninput = e => { at_ = +e.target.value; show(); }; d.querySelectorAll("[name=fdL]").forEach(x => x.onchange = show);
-  load(); return d;
+  const goTo = v => { at_ = rows.reduce((m, r, i) => Math.abs(r.s - v) < Math.abs(rows[m].s - v) ? i : m, 0); q(d, "[name=fdL][value=scroll]").checked = true; show(); };
+  d.querySelectorAll("[name=fdN]").forEach(x => x.onchange = () => { kind = x.value; fill(); }); q(d, "#fdC").onchange = () => modes(); q(d, "#fdM").onchange = load; q(d, "#fdK").onchange = e => { comp = +e.target.value; show(); };
+  d.querySelectorAll("[name=fdL]").forEach(x => x.onchange = show); d.querySelectorAll("[data-e]").forEach(b => b.onclick = () => goTo(rows[b.dataset.e === "1" ? rows.length - 1 : 0].s));
+  q(d, "#fdR").onchange = e => { const v = parseFloat(e.target.value); if (isFinite(v)) goTo(v); else show(); };
+  q(d, "#fdR").onkeydown = e => { const k = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1}[e.key]; if (k) { e.preventDefault(); at_ += k; show(); } };
+  fill(cases.includes(res.case) ? res.case : cases[0]); return d;
 }
+// Point Displacements: the load case the shape is drawn for, its translations, rotations and drifts (ETABS's own Joint Drifts table).
 function jointDisplForm(name) {
-  const cases = [...disp.keys()].filter(c => disp.get(c).has(String(name))), U = infoUnits(), sap = program === "sap2000", at = name.lastIndexOf("@"), xyz = pointXyz.get(name) || [0, 0, 0], st = stories.slice().reverse().find(s => Math.abs(s.elevation - xyz[2]) <= tol() * 10);
-  const d = dialog(sap ? "Joint Displacements" : "Point Displacements", `<fieldset><legend>Joint</legend><div class="g2">${sap ? "" : `<span>Story</span><input class="grey" readonly value="${esc(at > 0 ? name.slice(at + 1) : st ? st.name : "")}">`}<span>${sap ? "Joint Object" : "Label"}</span><input class="grey" readonly value="${esc(at > 0 ? name.slice(0, at) : name)}"><span>Load Case/Combo</span><select id="jdC">${opts(cases, res.case)}</select></div></fieldset><div id="jdT"></div>`,
-    [["Object Information...", () => { d.close(); jointInfo(name); }], ["Done"]], {width: 420});
+  const c = res.case, sap = program === "sap2000", at = name.lastIndexOf("@"), xyz = pointXyz.get(name) || [0, 0, 0], st = stories.slice().reverse().find(s => Math.abs(s.elevation - xyz[2]) <= tol() * 10), D0 = etDU("displ"), D = {m: {label: "mm", show: v => D0.show(v) * 1000}, ft: {label: "in", show: v => D0.show(v) * 12}}[D0.label] || D0; // mm in a model in m, as pictured
+  const ax = [["Ux", "UX", "U1"], ["Uy", "UY", "U2"], ["Uz", "UZ", "U3"], ["Rx", "RX", "R1"], ["Ry", "RY", "R2"], ["Rz", "RZ", "R3"]], read = keys => (t, r) => keys.map(k => { const i = col(t.fields, ...k); return i >= 0 ? parseFloat(r[i]) : NaN; });
+  const [max, min] = stepRows(n => n === "jointdisplacements", String(name), c, read(ax)), dr = sap ? [[], null] : stepRows(n => n === "jointdrifts", String(name), c, read([["DriftX", "Drift X"], ["DriftY", "Drift Y"]]));
+  // One line for each of an envelope's Max and Min; the steps of a history one at a time.
+  const all = max.length ? min ? [["Max", max[0]], ["Min", min[0]]] : bySteps(max).map(([k, r]) => ["Step " + k, r[0]]) : [["", disp.get(c).get(String(name)).concat([NaN, NaN, NaN])]];
+  const own = (max[0] || {}).own, label = at > 0 ? name.slice(0, at) : name, v = (x, n) => isFinite(x) ? (+x).toFixed(n) : "", cell = t => `<td style="text-align:right;padding:2px 6px">${t}</td>`, steps = all.length > 1;
+  const d = dialog(sap ? "Joint Displacements" : "Point Displacements", `<fieldset><legend>Object ID</legend><div style="display:grid;grid-template-columns:${sap ? "minmax(0,1fr)" : "minmax(0,2fr) minmax(0,.7fr) minmax(0,1.3fr)"};text-align:center;margin:4px 12px 14px">${sap ? `<span>Joint Object</span>` : `<span>Tower and Story</span><span>Label</span><span>Unique Name</span>`}
+      ${(sap ? [label] : [at > 0 ? name.slice(at + 1) : st ? st.name : "", label, own ?? name]).map(x => `<input class="grey" readonly style="width:100%;min-width:0;box-sizing:border-box" value="${esc(x)}">`).join("")}</div></fieldset>
+    <fieldset><legend>Point Displacement and Drift</legend>${steps ? `<select id="jdS" style="margin:2px 6px">${opts(all.map((x, i) => [i, x[0]]), 0)}</select>` : ""}<table id="jdT" style="width:100%;margin:6px 0 14px;user-select:text"></table></fieldset>`, [], {width: 410});
   const show = () => {
-    const c = q(d, "#jdC").value, ax = [["Ux", "UX", "U1"], ["Uy", "UY", "U2"], ["Uz", "UZ", "U3"], ["Rx", "RX", "R1"], ["Ry", "RY", "R2"], ["Rz", "RZ", "R3"]], [max, min] = stepRows(n => n === "jointdisplacements", String(name), c, (t, r) => ax.map(k => { const i = col(t.fields, ...k); return i >= 0 ? parseFloat(r[i]) : NaN; }));
-    // More than one row with no Min among them: the steps of a history. The largest is shown on the shape, so each is listed here.
-    const rows = max.length ? max : [disp.get(c).get(String(name)).concat([NaN, NaN, NaN])], v = x => isFinite(x) ? fmt(x) : "";
-    q(d, "#jdT").innerHTML = `<fieldset><legend>Displacements</legend><div style="max-height:220px;overflow:auto"><table class="list" style="width:100%"><tr><th></th><th>Translation, ${esc(U.l)}</th><th>Rotation, rad</th></tr>${[...rows.map(r => ["", r]), ...(min || []).map(r => ["Min ", r])].map(([w, r], i) => [0, 1, 2].map(k => `<tr><td>${min && !w ? "Max " : w}${rows.length > 1 && !min ? "Step " + (i + 1) + " " : ""}${sap ? k + 1 : "XYZ"[k]}</td><td class="r">${v(r[k])}</td><td class="r">${v(r[k + 3])}</td></tr>`).join("")).join("")}</table></div></fieldset>`;
+    const i = steps ? +q(d, "#jdS").value : 0, r = all[i][1], w = min ? (dr[i] || [])[0] : dr[0].length > 1 ? dr[0].find(x => x.step === r.step) : dr[0][0];
+    q(d, "#jdT").innerHTML = `<tr><td></td>${(sap ? ["1", "2", "3"] : ["X", "Y", "Z"]).map(x => `<td style="text-align:center">${x}</td>`).join("")}</tr><tr><td>Translation, ${esc(D.label)}</td>${[0, 1, 2].map(k => cell(v(D.show(r[k]), 3))).join("")}</tr><tr><td>Rotation, rad</td>${[3, 4, 5].map(k => cell(v(r[k], 6))).join("")}</tr>${sap ? "" : `<tr><td>Drift</td>${cell(w ? v(w[0], 6) : "")}${cell(w ? v(w[1], 6) : "")}<td></td></tr>`}`;
   };
-  q(d, "#jdC").onchange = show; show(); return d;
+  if (steps) q(d, "#jdS").onchange = show;
+  show(); return d;
 }
 function selChanged() { selVersion++; showPick(); if (!$("dock").hidden) { if ($("tsel").checked) drawTable(); else markRows(); } draw(); }
 
@@ -6749,6 +6855,7 @@ $("scale").addEventListener("input", () => { res.scale = +$("scale").value; res.
 // zoomed to the model.
 document.querySelectorAll("[data-lay]").forEach(b => b.onclick = () => { layouts[1] = ["3d"]; layouts[2] = ["plan", "3d"]; layouts[3] = ["plan", "3d", "elev"]; layout = +b.dataset.lay; active = 0; delete viewFr[layout]; buildPanes(null); syncTools(); draw(); try { localStorage.setItem("cpm-layout", layout); localStorage.setItem("cpm-view-fr", JSON.stringify(viewFr)); savedLayout = layout; } catch (e) {} });
 function setRes(mode) {
+  tenShow = null;
   if (mode === "ratios") { res.mode = "model"; $("colour").value = "ratio"; }
   else { res.mode = mode; if ($("colour").value === "ratio" && mode !== "model") $("colour").value = "kind"; }
   if (mode !== "deformed") res.anim = false;
@@ -11927,7 +12034,7 @@ const hmU = () => { const u = hmUnits(); return {f: hmForce[(u.force || "kN").to
 // ---- menus ----
 function modelerMenus(m) {
   etnStash.items = {}; etnStash("View", [["Named Views...", "m:etv:named"], ["Line Thickness...", "m:look:lines"], ["Details on Hover...", "m:look:hover"], ["Rendered View (Ray Tracing)...", "m:look:rays"], ["Start Page", "m:look:start"], ["Automatic Backup...", "m:look:backup"]]); // each build hands Engine Commands its items afresh, for the model's program only
-  etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"], ["Checklist for " + progLabel(program) + "...", "m:cleanup:checklist"], ...(program === "safe" ? [] : [["Response Spectra of a Time History...", "m:histSpectra"]]), ["Site Design Criteria...", "m:site:criteria"], ["Architectural Plan Placement...", "m:arch:place", "", !archHere().length],
+  etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"], ["Material Usage...", "m:cleanup:usage"], ["Checklist for " + progLabel(program) + "...", "m:cleanup:checklist"], ...(program === "safe" ? [] : [["Response Spectra of a Time History...", "m:histSpectra"]]), ["Site Design Criteria...", "m:site:criteria"], ["Architectural Plan Placement...", "m:arch:place", "", !archHere().length],
     // ETABS has both in its own menus (File > Import, Options); SAP2000 and SAFE have no such item pictured (Ahmed 2026-12-31: for all three).
     ...(program === "etabs" ? [] : [["Architectural Plan Background (.dxf/.dwg)...", "m:arch:import"], ["Architectural Plan Options...", "m:arch:options", "", !archHere().length], ["Convert Beams to Slab Areas", "m:ete:beamsToSlab", "", !hmSelected("f").length]])]);
   const s = hm.state || {}, any = sel.size > 0, fr = [...sel].some(id => (objOf(id) || {}).type === "f"), ar = [...sel].some(id => (objOf(id) || {}).type === "a");
@@ -16081,6 +16188,19 @@ function cuShow(names) {
   sel.clear(); selJ.clear(); ids.forEach(i => sel.add(i)); jn.forEach(n => selJ.add(n)); selChanged();
   if (ids.length) zoomTo(panes[active], ids);
 }
+// Material Usage (3.36, 2026-12-31): everything in the model that names the material, and how many objects have each section of it.
+async function cuUsage() {
+  const defs = await hmDefs(), mats = ((defs || {}).materials || []).map(m => m.name || m); if (!mats.length) return;
+  const count = new Map([...((defs.frame_sections || []).map(s => ["frame_section|" + s.name, s.used])), ...((defs.shell_sections || []).map(s => ["shell_section|" + s.name, s.used]))]);
+  const d = dialog("Material Usage", `<div class="g2"><span>Material</span><select id="muM">${opts(mats, mats[0])}</select></div><div class="scroll" style="height:300px;margin-top:8px;border:1px solid var(--line,#bbb)"><table class="list" style="width:100%"><thead><tr><th>Used by</th><th>Name</th><th>Objects</th></tr></thead><tbody id="muB"></tbody></table></div><p class="kv" id="muC"></p>`, [["OK"]], {width: 480});
+  const fill = async () => {
+    const name = q(d, "#muM").value, j = await hmRun("definition_usage", {kind: "material", name}, true); if (!d.isConnected || q(d, "#muM").value !== name) return; if (!j.ok) return formError(d, j.error);
+    const list = j.result.used;
+    q(d, "#muB").innerHTML = list.map(x => `<tr><td>${esc(x.kind ? cuOne(x.kind) : x.place)}</td><td>${esc(x.name || "")}</td><td>${x.kind ? count.get(x.kind + "|" + x.name) ?? "" : x.count}</td></tr>`).join("");
+    q(d, "#muC").textContent = list.length ? `${name} is used in ${list.length} ${list.length === 1 ? "place" : "places"}.` : `Nothing in the model uses ${name}.`;
+  };
+  q(d, "#muM").onchange = fill; fill();
+}
 async function cuUnused() {
   hmSay("Looking for what nothing uses...");
   const j = await hmRun("unused_definitions", {}); if (!j.ok) return;
@@ -20146,9 +20266,12 @@ async function modelAct(a) {
   if (a === "site:criteria") return siteCriteria();
   if (a === "histSpectra") return hsForm();
   if (a.startsWith("etl:")) return etlAct(a.slice(4));
+  if (a === "plotVertical") return openVerticalFunctions();
+  if (a === "plotDisplay") return openPlotDisplay();
+  if (a === "tendonShow") return openTendonLoads();
   if (a === "look:backup") return backupForm();
   if (a === "look:manuals") return manualsForm();
-  if (a.startsWith("cleanup:")) return ({compare: cuCompare, unused: cuUnused, rename: cuRename, checklist: cuChecklist})[a.slice(8)]();
+  if (a.startsWith("cleanup:")) return ({compare: cuCompare, unused: cuUnused, rename: cuRename, checklist: cuChecklist, usage: cuUsage})[a.slice(8)]();
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
   if (a.startsWith("etf:")) return etfAct(a.slice(4));
@@ -23335,9 +23458,12 @@ Object.assign(etaAssignForms, {aWallHinge: etaWallHinge, aWallHingeRebar: etaWal
 
 // ---- ETABS 23.2's Display menu (pictures Display/00-03): its items in its order, greyed as ETABS greys them until
 // the results they show are there. ----
+// What has no known place in a Display menu yet is in Engine Commands.
+const plotStash = () => [["Set Vertical Plot Functions...", "m:plotVertical", "", !plotXY()], ["Quick Plot Function Display Settings...", "m:plotDisplay", "", !plotXY()]];
 function etaDisplayMenu(has) {
+  etnStash("Display", plotStash());
   const hist = has(/timehistory|historycase|plotfunction/);
-  return [["Undeformed Shape", "r:model", "F4"], ["Load Assigns", [["Joint...", "edl:joint"], ["Frame...", "edl:frame"], ["Shell...", "edl:shell"]]], 0,
+  return [["Undeformed Shape", "r:model", "F4"], ["Load Assigns", [["Joint...", "edl:joint"], ["Frame...", "edl:frame"], ["Shell...", "edl:shell"], ["Tendon...", "m:tendonShow", "", !tendons.length]]], 0,
     ["Deformed Shape...", "dlg:deformed", "F6", !disp.size],
     ["Force/Stress Diagrams", [["Support/Spring Reactions...", "dlg:reactions", "F7", !reacts.size], ["Soil Pressure...", "rw:soil", "", !rwHas("soil")], 0,
       ["Frame/Pier/Spandrel/Link Forces...", "dlg:forces", "F8", !forces.size], 0, ["Shell Stresses/Forces...", "dlg:shells", "F9", !shellRes.size && !shellLacks.length], ["Strip Forces...", "dlg:strips", "", !etrStripTable()], 0, ["Diaphragm Forces...", "rw:dia", "", !rwHas("dia")]]],
@@ -23365,6 +23491,7 @@ function safeDisplayMenu(has) {
 // are greyed until the run's results are there. Show Misc Object Assigns, Show Misc Element Assigns, Show Element Load
 // Assigns and Show Floor Vibration Results are from the pictures of 2026-12-22 (sapMiscForm, sapElLoadForm, sapWalking). ----
 function sapDisplayMenu(has) {
+  etnStash("Display", plotStash());
     // Each kind of object is grey while the model has none, with loads on it or not (picture show-object-load-assigns, 2026-12-31); Link has no dots in the first list, as pictured.
   const of = k => !frames.concat(areas).some(o => o.other === k), misc = k => [["Joint...", `sdl:${k}-joint`], ["Frame...", `sdl:${k}-frame`, "", !frames.length], ["Cable...", `sdl:${k}-cable`, "", of("cable")], ["Tendon...", `sdl:${k}-tendon`, "", of("tendon")], ["Area...", `sdl:${k}-area`, "", !areas.length], ["Solid...", `sdl:${k}-solid`, "", of("solid")], [k === "o" ? "Link" : "Link...", `sdl:${k}-link`, "", of("link")]];
   return [["Show Undeformed Shape", "r:model", "F4"], ["Show Misc Object Assigns", misc("o")], ["Show Misc Element Assigns", misc("e")],
