@@ -1179,6 +1179,15 @@ public static class PropertyTools
         return EdbObjectIds.Of(m, known);
     }
 
+    /// <summary>The GUIDs of the model file's links, gauges, slab panels and the like, by the class of the record and the name.</summary>
+    internal static IReadOnlyDictionary<string, string> OtherGuids(StructuralModel m)
+    {
+        var path = m.OpenedFrom?.Path ?? "";
+        if (System.IO.Path.GetExtension(path).ToLowerInvariant() is not (".edb" or ".fdb") || !File.Exists(path)) return new Dictionary<string, string>();
+        try { return EdbObjectIds.OthersOfFile(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException) { return new Dictionary<string, string>(); }
+    }
+
     /// <summary>The unique name asked for, checked: one object only, and no other of its kind has it.</summary>
     private static string? UniqueName(JsonElement a, StructuralModel m, List<(string, string)> objects, EdbObjectIds.Kind kind)
     {

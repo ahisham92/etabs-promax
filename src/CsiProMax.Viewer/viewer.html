@@ -6210,9 +6210,9 @@ function infoPolar(v) {
 }
 const infoRo = {ro: true}, infoPick = (key, options) => ({key, type: "select", options}), infoYesNo = key => infoPick(key, ["No", "Yes"]);
 function infoJointRows(o, now, ends, labels) {
-  const D = infoLen(), names = ends.map((q, i) => { const j = (now && now.joints) || {}, n = labels[i]; return j[n] || (n in j ? "" : Object.keys(j).length ? "" : n); });
+  const D = infoLen(), link = o.other === "link", names = ends.map((q, i) => { if (link) return labels[i].replace(/@.*$/, ""); const j = (now && now.joints) || {}, n = labels[i]; return j[n] || (n in j ? "" : Object.keys(j).length ? "" : n); });
   const at = q => q.map(v => infoLenText(D.show(v))).join("; ") + (D.label ? " " + D.label : "");
-  return pr("Joints", names.join("; "), names.map((n, i) => pr((o.type === "f" ? "End " + (i ? "J" : "I") : "Joint " + (i + 1)) + ": " + n, at(ends[i]), null, null, infoRo)), null, {open: true});
+  return pr("Joints", names.join("; "), names.map((n, i) => pr((o.type === "f" ? "End " + (i ? "J" : "I") : "Joint " + (i + 1)) + ": " + (link ? "Joint " : "") + n, at(ends[i]), null, null, infoRo)), null, {open: true});
 }
 const infoLenText = v => num(+v);
 function infoGeometry(o, now, ends, labels) {
@@ -6477,7 +6477,8 @@ async function infoWindow(id) {
     if (live) asg = o.type === "f" ? infoFrameRows(o, L, now) : infoShellRows(o, L, now);
   }
   const link = o.other === "link" && program === "etabs";
-  if (link) asg = infoLinkRows(o, await infoLinkLists());
+  let linkGuid = "";
+  if (link) { const [lists, xd] = await Promise.all([infoLinkLists(), window.cpmLive ? hmRun("extra_definitions", {}, true) : null]); asg = infoLinkRows(o, lists); linkGuid = ((xd && xd.result || {}).object_guids || {})["Link|" + o.name] || ""; }
   if (sap && live) asg = infoSaid(asg, now);
   if (!live && !link) foldTables(asg, asgIn);
   const over = live && program === "etabs" && o.type === "f" ? infoOverwrites(o, L, now) : null;
@@ -6501,7 +6502,7 @@ async function infoWindow(id) {
   }
   const deck = !!d && o.type === "a" && (d.shell_sections.find(s => s.name === o.section) || {}).kind === "deck";
   const w = infoDialog({title: infoTitle(o, deck, now && now.opening), width: sap ? extra.length > 1 ? 520 : 400 : over ? 938 : 500, desc: link ? infoDescLink : o.type === "f" && !sap ? infoDescFrame : null, save: over && over.save,
-    id: sap ? [["Label", label], ["GUID", guid]] : [["Story", link ? infoLinkStory(o) : story], ["Label", link ? "N.A." : label], ["Unique Name", live ? now.unique_name : o.name, link ? "" : "unique"], ["GUID", (live && now.guid) || guid]],
+    id: sap ? [["Label", label], ["GUID", guid]] : [["Story", link ? infoLinkStory(o) : story], ["Label", link ? "N.A." : label], ["Unique Name", live ? now.unique_name : o.name, link ? "" : "unique"], ["GUID", linkGuid || (live && now.guid) || guid]],
     tabs: [[sap ? "Location" : "Geometry", geo], ["Assignments", asg], ...(link ? [] : [["Loads", etabsLoads(loadGrid(loads))]]), ...(over ? over.tabs : [])], extra,
     form: (key, then) => infoForm(key, then, () => { sel.add(o.id); }, () => { const i = frames.findIndex(x => x.name === o.name), k = areas.findIndex(x => x.name === o.name); return infoWindow(o.type === "f" ? i + 1 : k + frames.length + 1); }),
     apply: link && window.cpmLive ? c => applyInfoLink(o, c) : live ? c => applyInfo(o.name, o.type, c, L) : null});
@@ -44487,18 +44488,68 @@ function overlayAt(p, x, y) {
   }
   return best;
 }
-const overlayInfo = o => /_gauge$/.test(o.what) ? gaugeInfo(o.what, o.name) : hmExtras(o.what, {name: o.name});
-// A strain gauge's information: its story and joints, and its property and a line gauge's local axis angle to change
-// (ETABS 23.2's Line and Quad Gauge Object Connectivity, Assignments - Properties and - Local Axes). The form has no picture.
-async function gaugeInfo(kind, name) {
-  const k = Object.keys(panelKinds).find(z => panelKinds[z].kind === kind), x = panelKinds[k], xd = (await hmRun("extra_definitions", {}, true)).result; if (!xd) return;
-  const o = (xd.panel_objects || []).find(v => v.kind === kind && v.name === name); if (!o) return;
-  const names = await panelProps(k), line = k === "lgauge", u = hmU();
-  return dialog(`${x.type} Object Information`, `<div class="g2"><span>Name</span><input class="grey" readonly value="${esc(name)}"><span>Story</span><input class="grey" readonly value="${esc(o.story)}"><span>Property</span><select id="giP">${opts(["None"].concat(names), o.property || "None")}</select>${line ? `<span>Local Axis, deg</span><input id="giA" type="number" step="any" value="${o.angle}">` : ""}</div>
-    <fieldset><legend>Joints, ${esc(u.l)}</legend><table class="list"><tr><th></th><th>X</th><th>Y</th><th>Z</th></tr>${o.points.map((c, i) => `<tr><td>${i + 1}</td>${c.map(v => `<td>${num(v)}</td>`).join("")}</tr>`).join("")}</table></fieldset>`,
-    [["OK", d => { const p = q(d, "#giP").value, a = line ? fnum(d, "#giA") : 0; if (!isFinite(a)) return formError(d, "The local axis angle is a number.");
-      return submit(d, "draw_panel_object", {kind, name, story: o.story, points: o.points, ...(p === "None" ? {} : {property: p}), ...(a ? {angle: a} : {})}); }, true],
-     ["Delete", d => submit(d, "draw_panel_object", {kind, name, delete: true})], ["Cancel"]], {width: 360});
+const overlayInfo = o => { const k = {slabrebar: "slab_rebar", slabpanels: "slab_panel", supportlines: "support_line"}[o.what] || o.what; return program === "etabs" && /^(slab_rebar|slab_panel|support_line|line_gauge|quad_gauge)$/.test(k) ? overObjectInfo(k, o.name) : hmExtras(o.what, {name: o.name}); };
+// The Information form of what is drawn over a slab or a wall: strain gauges, slab panels, support lines and slab rebar, as
+// ETABS Ultimate 23.2 draws them (field/reference-forms/etabs/Information, 2026-12-30): Object ID, a bordered table on each
+// tab, Reset All at the right and OK over Cancel under it. The Detailing tab is empty in the program too.
+const overInfoCss = `<style>.dlg.overinfo .db{padding:14px 14px 18px 8px}.ovI{display:grid;grid-template-columns:438px 1fr;gap:16px;border:1px solid var(--line,#dcdcdc);padding:8px 14px 14px}
+.ovI fieldset{margin:0 0 14px;border:1px solid var(--line,#dcdcdc)}.ovI .o3{display:grid;grid-template-columns:128px 98px 128px;gap:6px 18px;padding:14px 0 4px 8px}.ovI .o3 span{text-align:center}.ovI .o3 input{width:100%;height:20px;border-radius:0}
+.ovI .o3 input[readonly]{background:var(--form);border-color:transparent;color:var(--mute)}.ovI .gd{padding:6px 0 8px 22px;user-select:text}.ovI .bx{border:1px solid var(--line,#dcdcdc);padding:12px;height:438px;box-sizing:border-box;overflow:auto}
+.ovI table{border-collapse:collapse;width:100%;border:1px solid #808080;background:var(--form)}.ovI td{border:1px solid #808080;height:21px;padding:0 5px}.ovI td.h{font-weight:bold}.ovI td.i{padding-left:16px}.ovI td.w{background:var(--field,#fff);padding:0}.ovI td.w input,.ovI td.w select{width:100%;height:20px;border:0;border-radius:0;padding:0 4px;background:transparent}
+.ovI .rt{display:flex;flex-direction:column;align-items:center;gap:12px;padding-top:150px;box-sizing:border-box;height:100%}.ovI .rt button{width:74px}.ovI .rt .all{width:112px;margin-bottom:auto}</style>`;
+// spec: {title, story, name, guid, tabs: [[title, rows]], apply(changes, name) -> error or null}; a row: [words, value, {key, options}, "h" | "i"].
+function overInfo(spec) {
+  const cell = ([w, v, ed, c]) => `<tr><td class="${c || ""}" style="width:66%">${esc(w)}</td>${ed && window.cpmLive ? `<td class="w">${ed.options ? `<select data-k="${esc(ed.key)}">${opts(ed.options, String(v))}</select>` : `<input data-k="${esc(ed.key)}" value="${esc(v)}">`}</td>` : `<td>${esc(v)}</td>`}</tr>`;
+  const d = dialog(spec.title, `${overInfoCss}<div class="ovI"><div><fieldset><legend>Object ID</legend><div class="o3"><span>Story</span><span>Label</span><span>Unique Name</span><input readonly value="${esc(spec.story)}"><input readonly value="${esc(spec.name)}"><input data-k="name" value="${esc(spec.name)}"></div><div class="gd">GUID : ${esc(spec.guid)}</div></fieldset>
+    <div class="bx"><div class="itabs">${spec.tabs.map((t, i) => `<button type="button" data-page="t${i}" class="${i ? "" : "on"}">${esc(t[0])}</button>`).join("")}</div>${spec.tabs.map((t, i) => `<div class="ipage${i ? "" : " on"}" data-page="t${i}">${t[1].length ? `<table>${t[1].map(cell).join("")}</table>` : '<div style="border-top:2px solid #a0a0a0"></div>'}</div>`).join("")}</div></div>
+    <div class="rt"><button type="button" class="all">Reset All</button><button type="button" data-b="0" class="primary">OK</button><button type="button" data-b="1">Cancel</button></div></div>`, [["OK", d => {
+      const c = {}; d.querySelectorAll("[data-k]").forEach(x => { if (x.value !== was.get(x)) c[x.dataset.k] = x.value.trim(); });
+      if (!Object.keys(c).length) return true;
+      if (c.name === "") { formError(d, "Give the object a unique name."); return false; }
+      return spec.apply(c).then(err => { if (!err) return true; formError(d, err); return false; });
+    }, false], ["Cancel"]], {width: 640});
+  d.querySelector(".df").remove(); d.classList.add("overinfo");
+  const was = new Map([...d.querySelectorAll("[data-k]")].map(x => [x, x.value]));
+  d.querySelector(".all").onclick = () => was.forEach((v, x) => { x.value = v; });
+  return d;
+}
+async function overObjectInfo(kind, name) {
+  const xd = (await hmRun("extra_definitions", {}, true)).result; if (!xd) return;
+  const rebar = kind === "slab_rebar", o = (rebar ? xd.slab_rebar : xd.panel_objects || []).find(v => v.name === name && (rebar || v.kind === kind)); if (!o) return;
+  const cls = {line_gauge: "LineStrinGauge", quad_gauge: "QuadStrainGauge", slab_panel: "Slab Panel", support_line: "Support Line"}[kind], guids = xd.object_guids || {};
+  const guid = cls ? guids[cls + "|" + name] || "" : guids[Object.keys(guids).find(k => /rebar/i.test(k) && k.endsWith("|" + name))] || "";
+  const D = etDU("absLen"), num3 = v => infoNum(D.show(v)), at = p => p.map(num3).join(", "), z = o.points ? 0 : elevationOf(o.story) ?? 0;
+  const run = async (tool, args) => { const j = await hmRun(tool, args, true); return j.ok ? null : j.error || "That did not work."; };
+  // Another name is a new object in the old one's place, as nothing else refers to these by name.
+  const redraw = async (tool, args, c) => { const err = await run(tool, args); return err || !("name" in c) ? err : run(tool, {...(rebar ? {} : {kind}), name, delete: true}); };
+  if (rebar) {
+    const S = etDU("secLen"), total = o.total_bars > 0, width = o.width_left + o.width_right, count = total ? o.total_bars : Math.ceil(width / o.max_spacing - 1e-9);
+    const pt = t => { const v = t.split(",").map(x => D.back(parseFloat(x))); return v.length > 1 && v.slice(0, 2).every(isFinite) ? v.slice(0, 2) : null; };
+    return overInfo({title: "Slab Rebar Object Information", story: o.story, name, guid, tabs: [["Assignments", [["Slab Rebar Layer", o.layer, {key: "layer", options: ["A", "B", "Other"]}, "h"], ["Rebar Size", o.bar_size, {key: "bar_size", options: xd.bar_sizes || []}, "h"], ["Rebar Material Property", o.material, {key: "material", options: xd.rebar_materials || []}, "h"],
+        ["Option for Number of Bars", total ? "Total Number of Bars" : "Maximum Bar Spacing", {key: "how", options: ["Total Number of Bars", "Maximum Bar Spacing"]}, "h"], total ? ["Total Number of Bars", o.total_bars, {key: "total_bars"}, "i"] : [`Maximum Bar Spacing  (${S.label})`, infoNum(S.show(o.max_spacing)), {key: "max_spacing"}, "i"],
+        [`Calculated Bar Spacing  (${S.label})`, infoNum(S.show(width / count)), null, "h"], ["Group", "All", null, "h"]]],
+      ["Geometry", [[`Point Global X, Y, Z Coords  (${D.label})`, "", null, "h"], ["Point 1", at([...o.from, z]), {key: "from"}, "i"], ["Point 2", at([...o.to, z]), {key: "to"}, "i"], [`Vertical Offset from Datum  (${S.label})`, infoNum(S.show(o.vertical_offset)), {key: "vertical_offset"}, "h"], [`Width Left  (${D.label})`, num3(o.width_left), {key: "width_left"}, "h"], [`Width Right  (${D.label})`, num3(o.width_right), {key: "width_right"}, "h"]]], ["Detailing", []]],
+      apply: async c => {
+        const a = {name: c.name || name, story: o.story, from: o.from, to: o.to, width_left: o.width_left, width_right: o.width_right, vertical_offset: o.vertical_offset, layer: c.layer || o.layer, bar_size: c.bar_size || o.bar_size, material: c.material || o.material, total_bars: o.total_bars, max_spacing: o.max_spacing};
+        for (const k of ["from", "to"]) if (k in c && !(a[k] = pt(c[k]))) return "Give the point as X, Y, Z.";
+        for (const k of ["width_left", "width_right"]) if (k in c) a[k] = D.back(parseFloat(c[k]));
+        for (const k of ["vertical_offset", "max_spacing"]) if (k in c) a[k] = S.back(parseFloat(c[k]));
+        if ("total_bars" in c) a.total_bars = Math.round(parseFloat(c.total_bars));
+        // The other way of counting starts from what the band has now: its spacing, or its number of bars.
+        if ("how" in c) { if (total) { a.total_bars = 0; a.max_spacing = width / count; } else { a.max_spacing = 0; a.total_bars = count; } }
+        return Object.values(a).some(v => typeof v === "number" && !isFinite(v)) ? "Every value is a number." : redraw("draw_slab_rebar", a, c);
+      }});
+  }
+  const k = Object.keys(panelKinds).find(x => panelKinds[x].kind === kind), line = kind === "line_gauge", gauge = line || kind === "quad_gauge";
+  // A point's words are its joint's unique name.
+  const ids = o.points.map(p => { const n = jointName(p); return n && !/@/.test(n) ? n + "@" + o.story : n; }), asked = ids.filter(Boolean), said = asked.length ? await hmPost({tool: "property_definitions", args: {objects: [...new Set(asked)]}}).catch(() => null) : null;
+  const uniq = new Map(((said && said.ok && said.result.objects) || []).map(x => [x.name || x.object, x.unique_name]));
+  const geo = [[line || kind === "support_line" ? "Number Plan Layout Points" : "Number Points", o.points.length, null, "h"], [`Point Global X, Y, Z Coords  (${D.label})`, "", null, "h"], ...o.points.map((p, i) => [`Point ${i + 1}:  ${uniq.get(ids[i]) || ""}`, at(p), null, "i"])];
+  const asg = gauge ? [[line ? "Line Gauge Property" : "Area Gauge Property", o.property || "None", {key: "property", options: ["None"].concat(await panelProps(k))}], ...(line ? [["Angle From Default", infoNum(o.angle || 0), {key: "angle"}]] : [])] : null;
+  if (kind === "support_line") geo.push(["Support Line Layer", guids[`Support Line|${name}|layer`] || "", null, "h"]);
+  return overInfo({title: `${panelKinds[k].type} Object Information`, story: o.story, name, guid, tabs: [...(asg ? [["Assignments", asg]] : []), [kind === "support_line" ? "Geometry and Other Information" : "Geometry", geo], ["Detailing", []]],
+    apply: async c => { const p = "property" in c ? c.property : o.property || "None", a = "angle" in c ? parseFloat(c.angle) : o.angle || 0; if (!isFinite(a)) return "The angle is a number.";
+      return redraw("draw_panel_object", {kind, name: c.name || name, story: o.story, points: gauge ? o.points : o.points.map(q => q.slice(0, 2)), ...(p === "None" ? {} : {property: p}), ...(a ? {angle: a} : {})}, c); }});
 }
 async function gaugeProps(k, after) {
   const x = panelKinds[k], names = await panelProps(k), again = async () => { await gaugeProps(k, after); }, done = () => after && after();

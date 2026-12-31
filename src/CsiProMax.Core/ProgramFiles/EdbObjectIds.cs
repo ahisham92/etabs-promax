@@ -26,22 +26,46 @@ public static class EdbObjectIds
     /// <summary>Every object of the file. Two frames on one line of one story: the first, as the Engine's own is.</summary>
     public static Dictionary<Key, Id> Read(ProgramFile file) => Read(ProgramModel.Open(file));
 
-    sealed record Held(string Path, DateTime Written, Dictionary<Key, Id> Ids);
+    sealed record Held(string Path, DateTime Written, Dictionary<Key, Id> Ids, Dictionary<string, string> Others);
     static Held? held;
 
     /// <summary>Those of a file on disk, read once for each save of it. A large model (the run copy) takes 5 s to read, too long for a
     /// right click, so opening a model keeps them (<see cref="Keep"/>).</summary>
     public static IReadOnlyDictionary<Key, Id> OfFile(string path)
     {
+        return HeldOf(path).Ids;
+    }
+
+    /// <summary>The GUIDs of the file's other objects (links, strain gauges, slab panels, support lines, slab rebar, tendons, strips),
+    /// by the class of their record and their name ("Link|K1"), for their own Information forms (pictures of 2026-12-30).</summary>
+    public static IReadOnlyDictionary<string, string> OthersOfFile(string path) => HeldOf(path).Others;
+
+    static Held HeldOf(string path)
+    {
         var written = File.GetLastWriteTimeUtc(path);
-        if (held is { } h && h.Path == Path.GetFullPath(path) && h.Written == written) return h.Ids;
-        var ids = Read(ProgramFile.Read(path));
-        held = new(Path.GetFullPath(path), written, ids);
-        return ids;
+        if (held is { } h && h.Path == Path.GetFullPath(path) && h.Written == written) return h;
+        var model = ProgramModel.Open(ProgramFile.Read(path));
+        return held = new(Path.GetFullPath(path), written, Read(model), Others(model));
     }
 
     /// <summary>Keeps those of a file just opened, from its records.</summary>
-    public static void Keep(string path, ProgramModel records) => held = new(Path.GetFullPath(path), File.GetLastWriteTimeUtc(path), Read(records));
+    public static void Keep(string path, ProgramModel records) => held = new(Path.GetFullPath(path), File.GetLastWriteTimeUtc(path), Read(records), Others(records));
+
+    static Dictionary<string, string> Others(ProgramModel model)
+    {
+        var said = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (model.Section(4).Items is not { } lists) return said;
+        for (var i = 3; i < lists.Count; i++) // the first three lists are the joints, frames and shells
+            if (lists[i].Kind == RecordLayouts.Kind.List && lists[i].Items is { } records)
+                foreach (var r in records)
+                    if (r.Class is { Length: > 0 } kind && r.Field("Guid")?.Text is { Length: > 0 } guid && r.Field("Name")?.Text is { Length: > 0 } name)
+                    {
+                        said.TryAdd(kind + "|" + name, guid);
+                        // Layer A is all the saves show (ULT3 and ULT5: both last numbers 1); another value is left unsaid (docs/NOT-PROVEN.md).
+                        if (kind == "Support Line" && r.Field("On4")?.Number == 1 && r.Field("On5")?.Number == 1) said.TryAdd(kind + "|" + name + "|layer", "Layer A");
+                    }
+        return said;
+    }
 
     static Dictionary<Key, Id> Read(ProgramModel model)
     {
