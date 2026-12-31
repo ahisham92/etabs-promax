@@ -142,7 +142,7 @@ public sealed partial class EdbEdits
         if (DesignSectionNumbers().Any(d => d.Number == -at)) throw Refused($"deleting frame section {name}, which is a frame's own design section (its design overwrites)");
         foreach (var f in list)
             if (f.Field("AutoSelectList")?.Items?.Any(m => m.Number == at) == true) throw Refused($"deleting frame section {name}, which auto select list {f.Field("Name")?.Text} takes");
-            else if (EmbeddedPlaces(f).Any(v => v.Number == at)) throw Refused($"deleting frame section {name}, which composite column section {f.Field("Name")?.Text} is round");
+            else if (EmbeddedPlaces(f).Any(v => v.Number == at) || EmbeddedNumber(f) == at) throw Refused($"deleting frame section {name}, which section {f.Field("Name")?.Text} is made of");
         // Before the end of the list: every frame on a later section moves down one (E2 of 2026-12-05, ETABS 23.2 deleting
         // S1 of S1, S2: beam 10 on S2 went from 131 to 130, nothing else changed). An auto select list taking a later
         // section would move too; that is not read yet.
@@ -161,6 +161,7 @@ public sealed partial class EdbEdits
                     if (m.Number > at) m.Number--;
                 if (AutoSelectStart(f) is { } start && start.Number > at) start.Number--;
                 foreach (var v in EmbeddedPlaces(f)) if (v.Number > at) v.Number--;
+                if (EmbeddedNumber(f) is var inside && inside > at) SetEmbedded(f, inside - 1);
             }
             foreach (var f in List(ObjectsSection, FrameList, "frames"))
                 if (f.Items is { Count: > FSection } fi)

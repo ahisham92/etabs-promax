@@ -112,8 +112,81 @@ public static partial class EdbModel
             return row;
         }
 
+        /// <summary>ETABS's other shapes, by the numbers its own have in NPZ9 (2026-12-31); null for another. Until then they read as "Shape23" with a depth and a width, which ETABS's import does not know. // ETABS itself</summary>
+        string? MadeName(Value f) => SafeFile ? null : f.Field("Shape")!.Number switch
+        {
+            EdbEdits.JoistShape => "Standard Joist Section", EdbEdits.CoverPlatedShape => "BU I Cover Plate", EdbEdits.CastellatedShape => "Steel Castellated", EdbEdits.CellularShape => "Steel Cellular",
+            EdbEdits.ColdFormedCShape => "Cold Formed C", EdbEdits.ColdFormedZShape => "Cold Formed Z", EdbEdits.ColdFormedHatShape => "Cold Formed Hat",
+            EdbEdits.PrecastIShape when f.Field("JoistSpans")?.Items is { Count: 10 } => "Precast I", EdbEdits.RestrainedBraceShape => "Buckling Restrained Brace", _ => null,
+        };
+
+        static readonly string[] PrecastSizes = ["B1", "B2", "B3", "B4", "D1", "D2", "D3", "D4", "D5", "D6"];
+
+        /// <summary>What ETABS's .e2k says of one on its own line.</summary>
+        IEnumerable<string> MadeWords(Value f) => f.Field("Shape")!.Number switch
+        {
+            EdbEdits.JoistShape => ["JOISTSHAPE", Q("USER")],
+            EdbEdits.ColdFormedCShape or EdbEdits.ColdFormedHatShape => ["D", N(D(f, 12)), "B", N(D(f, 13)), "T", N(D(f, 15)), "RAD", N(D(f, 21)), "LIP", N(D(f, 22))],
+            EdbEdits.ColdFormedZShape => ["D", N(D(f, 12)), "B", N(D(f, 13)), "T", N(D(f, 15)), "RAD", N(D(f, 21)), "LIP", N(D(f, 22)), "ANG", N(D(f, 23))],
+            EdbEdits.PrecastIShape => PrecastSizes.SelectMany((k, i) => new[] { k, N(f.Field("JoistSpans")!.Items![i].Double) }),
+            EdbEdits.RestrainedBraceShape => ["D", N(D(f, 12)), "B", N(D(f, 13))],
+            _ => [],
+        };
+
+        /// <summary>The values of its form.</summary>
+        Dictionary<string, string> MadeRow(Value f)
+        {
+            var row = new Dictionary<string, string>();
+            string Of(Value? place) => Name(frameSections, place?.Number ?? 0);
+            switch (f.Field("Shape")!.Number)
+            {
+                case EdbEdits.CoverPlatedShape:
+                    var parts = f.Field("BuiltUpItems")?.Items ?? [];
+                    row["ISection"] = Of(parts.FirstOrDefault(p => p.Field("Kind")!.Number == 1)?.Field("Section"));
+                    foreach (var (kind, at) in new[] { (2, "TP"), (3, "BP") })
+                    {
+                        var plate = parts.FirstOrDefault(p => p.Field("Kind")!.Number == kind);
+                        row[at == "TP" ? "IsTopPlate" : "IsBotPlate"] = plate is null ? "No" : "Yes";
+                        if (plate is null) continue;
+                        (row[at + "Material"], row[at + "Width"], row[at + "Thickness"]) = (Material(plate.Field("Material")!.Number), N(plate.Field("Width")!.Double), N(plate.Field("Thickness")!.Double));
+                    }
+                    break;
+                case EdbEdits.CastellatedShape or EdbEdits.CellularShape:
+                    (row["TopRootISection"], row["BottomRootISection"], row["HoleSpacing"]) = (Of(f.Field("Roots")!.Items![0]), Of(f.Field("Roots")!.Items![1]), N(D(f, 25)));
+                    if (f.Field("Shape")!.Number == EdbEdits.CellularShape) row["HoleDiameter"] = N(D(f, 24)); else (row["HoleWidth"], row["HoleHeight"]) = (N(D(f, 26)), N(D(f, 24)));
+                    break;
+                case EdbEdits.JoistShape:
+                    (row["DesignType"], row["Depth"], row["AnalysisI33"]) = ("Standard", N(D(f, 12)), N(D(f, 36)));
+                    if (f.Field("JoistSpans")?.Items is [{ } weight, ..]) row["UnitWeight"] = N(weight.Double);
+                    break;
+                case EdbEdits.PrecastIShape:
+                    for (var i = 0; i < PrecastSizes.Length; i++) row[PrecastSizes[i]] = N(f.Field("JoistSpans")!.Items![i].Double);
+                    break;
+                case EdbEdits.RestrainedBraceShape:
+                    (row["t3"], row["t2"]) = (N(D(f, 12)), N(D(f, 13)));
+                    // The brace's own values, beside its hysteresis: weight, yielding core area, elastic stiffness, the two lengths.
+                    if (f.Items![100].Items is { Count: > 7 } brace && brace[7].Items is { Count: > 17 } core)
+                        foreach (var (key, at) in new[] { ("Weight", 13), ("AreaYC", 14), ("StiffES", 15), ("LengthYC", 16), ("LengthES", 17) }) row[key] = N(core[at].Double);
+                    break;
+                default:
+                    (row["t3"], row["t2"], row["tw"], row["Radius"], row["LipDepth"]) = (N(D(f, 12)), N(D(f, 13)), N(D(f, 15)), N(D(f, 21)), N(D(f, 22)));
+                    if (f.Field("Shape")!.Number == EdbEdits.ColdFormedZShape) row["AngleOfLip"] = N(D(f, 23));
+                    if (EdbEdits.MirrorsOf(f).Two) row["MirrorAbt2"] = "Yes";
+                    break;
+            }
+            return row;
+        }
+
         internal void PutSafeShapes(StructuralModel m)
         {
+            var asMade = new List<FrameSection>();
+            foreach (var f in Records(s2, 2))
+                if (MadeName(f) is { } made && m.FrameSections.Find(x => x.Name == f.Field("Name")!.Text) is { } section && section.Shape == made)
+                {
+                    (section.Tables ??= new(StringComparer.OrdinalIgnoreCase))[made] = [MadeRow(f)];
+                    asMade.Add(section);
+                }
+            FrameStandIns.ReadAsMade(m, asMade);
             foreach (var f in Records(s2, 2))
                 if (CompositeName(f) is { } composite && m.FrameSections.Find(x => x.Name == f.Field("Name")!.Text) is { } column && column.Shape == composite)
                     (column.Tables ??= new(StringComparer.OrdinalIgnoreCase))[composite] = [CompositeRow(f)];

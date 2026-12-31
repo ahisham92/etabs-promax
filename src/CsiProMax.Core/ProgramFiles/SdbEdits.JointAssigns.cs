@@ -242,12 +242,11 @@ public sealed partial class SdbEdits
         }
     }
 
-    /// <summary>After a joint pattern went: the values of later ones name it one place down. One with values of its own is refused.</summary>
+    /// <summary>After a joint pattern went: the values of later ones name it one place down (SAP2000 26.3 kept it so, NPQ7 G02, 2026-12-31). One with values of its own is refused.</summary>
     void PatternValuesAfter(string pattern, int place)
     {
         var values = root.Field("JointPatternValues")?.Items ?? [];
         if (values.Exists(v => v.Field("Pattern")?.Number == place)) throw Refused($"deleting joint pattern {pattern}, which joints have values of");
-        if (values.Exists(v => v.Field("Pattern")?.Number > place)) NotProven($"joint pattern {pattern} deleted before one that joints have values of");
         foreach (var v in values) if (v.Field("Pattern") is { } by && by.Number > place) by.Number--;
     }
 }

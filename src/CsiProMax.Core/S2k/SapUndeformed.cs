@@ -10,7 +10,7 @@ namespace CsiProMax.S2k;
 /// (docs.csiamerica.com, Modify Undeformed Geometry) gives what it does: Target Displacement moves every joint by the scale factor times what is left between
 /// its target and where the load case takes it, xn = xc + sf (xo - (xc + dx)), and is used again after each run until the loaded shape meets the target; Scaled
 /// Mode Shape puts the original geometry in the shape of a mode with a largest displacement; Reinstate Original Undeformed Geometry takes both back. The
-/// displacements are the program's own results. The target is the original position, or the one set on a joint (Joint Target Position). What SAP2000 keeps of it
+/// displacements are the program's own results. The target is the original position, or the one a SAP2000 file has on a joint: SAP2000 has no form to type it. What SAP2000 keeps of it
 /// stands in its Joint Coordinates fields, as its own saves UG1 to UG3 have it (2026-12-31): each joint's target place, or its original one for a mode, and on the first joint
 /// what was asked (TargetCase, TargetSF, SModeCase, SModeNumber, SModeDispl, ModCSys, ModDirX ...). A mode along X, Y or Z moves the joints in that direction only.
 /// </summary>

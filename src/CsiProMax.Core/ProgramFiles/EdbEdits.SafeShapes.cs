@@ -34,7 +34,7 @@ public sealed partial class EdbEdits
     /// <summary>The Mirror ticks of a section, about its axis 2 and its axis 3.</summary>
     internal static (bool Two, bool Three) MirrorsOf(Value section)
     {
-        bool On((int At, int Byte) place) => section.Items is { } s && s.Count > place.At && s[place.At].Bytes is { Length: 8 } b && b[place.Byte] == 1;
+        bool On((int At, int Byte) place) => section.Items is { } s && s.Count > place.At && s[place.At].Bytes is var b && b.Length > place.Byte && b[place.Byte] == 1;
         return MirrorPlaces(section) is var (two, three) ? (On(two), On(three)) : (false, false);
     }
 

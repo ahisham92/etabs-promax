@@ -1784,7 +1784,6 @@ public static class EngineRun
             if (sap is { Written: false, Refused.Count: 0, Kept.Count: > 0 }) 
             {
                 File.Copy(source, copy, true);
-                // The targets that never go in are said once the settings are put in (SapDesignAtRun).
                 var go = sap.Kept.Where(k => !SapKept.IsDesignTarget(k.Table)).ToList();
                 return (copy, go.Count == 0 ? [] : [$"{Path.GetFileName(source)} holds the rest of the model; {SapKept.Names(go)} go{(go.Count == 1 ? "es" : "")} into {program.Name} through its own tables."]);
             }

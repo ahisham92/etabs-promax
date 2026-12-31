@@ -72,7 +72,7 @@ static class SdbShapeValuesTests
             static string? I(string sizes) => SdbSave.ShapeUnproven("I/Wide Flange", Row(sizes));
             void Says(string? said, string? words) { if (words is null ? said is not null : said?.Contains(words) != true) throw new Exception($"said '{said}', not '{words}'"); }
             Says(I("t3=0.3; t2=0.15; tf=0.0107; tw=0.0071; FilletRadius=0.015"), null);
-            Says(I("t3=0.4; t2=0.2; tf=0.016; tw=0.01; FilletRadius=0.012"), "about 1%");
+            Says(I("t3=0.4; t2=0.2; tf=0.016; tw=0.01; FilletRadius=0.012"), "about 1.7%");
             Says(I("t3=0.4; t2=0.25; tf=0.02; tw=0.01; t2b=0.15; tfb=0.014; FilletRadius=0.018"), "two sizes");
             Says(SdbSave.SapTrapezoidUnproven(0.6, 0.3, 0.4), "its shear areas, within about 0.01%");
             if (SdbSave.SapTrapezoidUnproven(0.6, 0.3, 0.4).Contains("torsion")) throw new Exception("the torsion constant SAP2000 gives is said to be not proven");

@@ -6,7 +6,16 @@ namespace CsiProMax.ProgramFiles;
 /// <summary>ETABS's composite column sections (filled tube and pipe, encased rectangle and circle) as their own shapes in the file: EdbEdits.CompositeShapes.cs, 2026-12-31. // ETABS itself</summary>
 public static partial class EdbSave
 {
-    static readonly string[] CompositeSizes = ["t3", "t2", "tf", "tw", "CornerRad"], CompositeNames = ["FillMat", "EmbedISect", "EncaseMat"];
+    static readonly string[] CompositeSizes = ["t3", "t2", "tf", "tw", "CornerRad", "HoleSpacing", "HoleWidth", "HoleHeight", "HoleDiameter", "B1", "B2", "B3", "B4", "D1", "D2", "D3", "D4", "D5", "D6"],
+        CompositeNames = ["FillMat", "EmbedISect", "EncaseMat", "TopRootISection", "BottomRootISection"], CompositeRoots = ["EmbedISect", "TopRootISection", "BottomRootISection"];
+
+    /// <summary>A castellated or cellular section has no material in its form: it is what the file has it in, or the upper I section's. // ETABS itself</summary>
+    static void CutSectionMaterials(StructuralModel file, StructuralModel target)
+    {
+        foreach (var f in target.FrameSections.Where(f => f.Shape is "Steel Castellated" or "Steel Cellular" && f.Material.Length == 0))
+            if ((file.FrameSections.Find(x => x.Name == f.Name && x.Shape == f.Shape)?.Material ?? target.FrameSections.Find(x => x.Name == PropertyDefs.FrameExtras(f).GetValueOrDefault("TopRootISection"))?.Material) is { Length: > 0 } of)
+                f.Lines.Find(l => l.Contains("SHAPE"))?.InsertRange(0, ["MATERIAL", E2kText.Quote(of)]);
+    }
 
     static bool Composite(StructuralModel m, FrameSection f) => m.Target == ProgramOptions.Etabs && EdbEdits.OwnShape(f.Shape) > 0;
 
@@ -23,12 +32,24 @@ public static partial class EdbSave
     /// <summary>True when a composite column has to be made anew: another size or part, another material, or the steel section in it changed, whose size its values and outline take.</summary>
     static bool CompositeChanged(StructuralModel was, StructuralModel now, FrameSection f, FrameSection old) =>
         Composite(now, f) && f.Shape == old.Shape && (f.Material != old.Material || CompositeLeft(was, f).Count > 0
-            || PropertyDefs.FrameExtras(f).GetValueOrDefault("EmbedISect") is { } inside && was.FrameSections.Find(x => x.Name == inside) is { } before && now.FrameSections.Find(x => x.Name == inside) is { } after && SectionLine(before) != SectionLine(after));
+            || CompositeRoots.Any(root => PropertyDefs.FrameExtras(f).GetValueOrDefault(root) is { } inside && was.FrameSections.Find(x => x.Name == inside) is { } before && now.FrameSections.Find(x => x.Name == inside) is { } after && SectionLine(before) != SectionLine(after)));
 
     static void CompositePlan(StructuralModel was, FrameSection f, Action<string, Action<EdbEdits>> Do, Action<string> no)
     {
         var row = PropertyDefs.FrameExtras(f);
         double V(string key) => Typed(row, key) ?? 0;
+        if (f.Shape is "Steel Castellated" or "Steel Cellular" or "Precast I")
+        {
+            var (own, kind, of, had, metre) = (f.Name, f.Shape, f.Material, FrameModifiers(f.Lines), ModelUnits.LengthM(was.Units.Length) ?? 1);
+            var (top, bottom) = (row.GetValueOrDefault("TopRootISection") ?? "", row.GetValueOrDefault("BottomRootISection") ?? "");
+            Do(kind == "Precast I" ? $"add precast I {own} {N(V("B1"))} and {N(V("B2"))} x {N(V("D1"))}" : $"add {kind.ToLowerInvariant()} {own} of {top}{(bottom == top || bottom.Length == 0 ? "" : " and " + bottom)}", e =>
+            {
+                if (kind == "Precast I") e.AddPrecastI(own, of, [.. new[] { "B1", "B2", "B3", "B4", "D1", "D2", "D3", "D4", "D5", "D6" }.Select(V)], metre);
+                else e.AddCutSection(own, kind, top, bottom.Length == 0 ? top : bottom, V("HoleSpacing"), kind == "Steel Cellular" ? V("HoleDiameter") : V("HoleHeight"), V("HoleWidth"), metre);
+                e.SetFrameSectionModifiers(own, had);
+            });
+            return;
+        }
         if (EdbEdits.CompositeShape(f.Shape) == 0)
         {
             var (plain, of, had, metre) = (f.Name, f.Material, FrameModifiers(f.Lines), ModelUnits.LengthM(was.Units.Length) ?? 1);
@@ -64,7 +85,7 @@ public static partial class EdbSave
         {
             if (EdbEdits.OwnShape(table) == 0) { copy[table] = rows; continue; }
             if (table != s.Shape || rows is not [var row]) continue;
-            var left = row.Where(v => v.Value.Length > 0 && !CompositeSizes.Contains(v.Key) && !CompositeNames.Contains(v.Key) && !(v.Key == "DesignType" && v.Value == "Composite Column") && !(v.Key == "FromFile" && v.Value == "No")).ToDictionary(v => v.Key, v => v.Value);
+            var left = row.Where(v => v.Value.Length > 0 && !CompositeSizes.Contains(v.Key) && !CompositeNames.Contains(v.Key) && !(v.Key == "DesignType" && v.Value == "Composite Column") && !(v.Key == "FromFile" && v.Value == "No") && v.Key != "SketchType").ToDictionary(v => v.Key, v => v.Value);
             if (left.Count > 0) copy[table] = [left];
         }
         return copy.Count > 0 ? copy : null;
