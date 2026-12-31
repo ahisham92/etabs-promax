@@ -515,16 +515,18 @@ public sealed partial class EdbEdits
     /// edits3 199 set 0.8) and its rebar material (field 14, its place in the material list from 1). A layer B strip's
     /// two covers (fields 19 and 20) sit one bar below layer A's: every one of the 114 layer B strips of Model-C as ETABS
     /// 23.2 saved it (0.064 m) is its layer A twin's (0.048 m) plus the preferences' bar (16 mm). Covers the user gives are
-    /// field 15 at 1 with fields 19 and 20 as given (OW04, OW11 and OW18, 2026-12-23: 45.07 and 46.44); 0 is From Preferences.</summary>
+    /// field 15 at 1 with fields 19 and 20 as given (OW04, OW11 and OW18, 2026-12-23: 45.07 and 46.44); 0 is From Preferences.
+    /// A strip on neither layer (Other) is field 2 at 0 with the covers it had (U29 of ETABS 23.2, 2026-12-31).</summary>
     public void SetStripOverwrites(string name, bool layerB, double llrf, string rebarMaterial) => SetStripOverwrites(name, layerB, llrf, rebarMaterial, "Column", true);
 
-    public void SetStripOverwrites(string name, bool layerB, double llrf, string rebarMaterial, string designType, bool design, bool ignorePT = false, (double Top, double Bottom)? covers = null)
+    public void SetStripOverwrites(string name, bool layerB, double llrf, string rebarMaterial, string designType, bool design, bool ignorePT = false, (double Top, double Bottom)? covers = null, bool otherLayer = false)
     {
         var strips = List(ObjectsSection, StripList, "strips");
         var strip = strips.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The file has no strip {name}.");
         var f = strip.Items!;
         if (IsSafe20 && f.Count <= 42)
         {
+            if (otherLayer) throw Refused($"strip {name} on neither layer A nor B, which no SAFE 20.1 save showed");
             // The user's own covers in the fields of the same record in ETABS (OW11): 15 the cover type, 19 and 20 the covers, which
             // hold the preferences' in every strip of RC-PN (Ahmed 2026-12-30; no SAFE save shows a strip with its own).
             if (f[15].Number is not (0 or 1)) throw Refused($"strip {name}, whose cover type no save showed");
@@ -547,11 +549,11 @@ public sealed partial class EdbEdits
             return;
         }
         if (covers is not null) NotProvenIn227($"strip {name}'s user specified covers");
-        if (f.Count <= 37 || f[2].Number is not (1 or 2)) throw Refused($"strip {name}, whose layer field no save showed");
+        if (f.Count <= 37 || f[2].Number is not (0 or 1 or 2)) throw Refused($"strip {name}, whose layer field no save showed");
         var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
         var at = materials.FindIndex(m => m.Field("Name")?.Text == rebarMaterial);
         if (at < 0) throw new InvalidDataException($"The file has no material {rebarMaterial}.");
-        var layer = layerB ? 2 : 1;
+        var layer = otherLayer ? 0 : layerB ? 2 : 1;
         if (f[15].Number is not (0 or 1)) throw Refused($"strip {name}, whose cover type no save showed");
         var had = f[15].Number == 1;
         if (covers is null && had)
@@ -568,14 +570,23 @@ public sealed partial class EdbEdits
             f[15].Number = 1;
             f[2].Number = layer;
         }
+        else if (otherLayer) f[2].Number = 0;
         else if (f[2].Number != layer)
         {
+            if (f[2].Number == 0)
+            {
+                // From neither layer: the preferences' covers, which are layer A's; the step below puts layer B's a bar lower.
+                var (top, bottom) = StripCovers();
+                SetDouble(f[19], top); SetDouble(f[20], bottom);
+                f[2].Number = 1;
+                NotProvenInEtabs($"strip {name} moved from layer Other to {(layerB ? "B" : "A")}");
+            }
             var pref = Model.Section(8).Field("ConcreteSlab")?.Items ?? throw NoTemplate("the concrete slab design preferences");
             var rebars = Model.Section(PropertiesSection).Field("Rebars")?.Items ?? throw NoTemplate("the rebar sizes");
             if (pref.Count <= 114 || pref[114].Number is var bar && (bar < 1 || bar > rebars.Count)) throw NoTemplate("the slab preferences' bar size");
             var diameter = (rebars[(int)pref[114].Number - 1].Field("Diameter") ?? throw NoTemplate("a rebar diameter")).Double;
             var step = layerB ? diameter : -diameter;
-            foreach (var k in new[] { 19, 20 }) SetDouble(f[k], f[k].Double + step);
+            if (f[2].Number != layer) foreach (var k in new[] { 19, 20 }) SetDouble(f[k], f[k].Double + step);
             f[2].Number = layer;
         }
         SetDouble(f[37], llrf);

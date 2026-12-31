@@ -157,9 +157,11 @@ public static partial class EdbModel
         if (Writer.WindCodes.FirstOrDefault(c => c.Value == code) is { Value: not null } plain) number = plain.Key;
         else if (Writer.WindSpecs.FirstOrDefault(c => c.Value.Code == code) is { Value.Code: not null } other) (number, spec) = (other.Key, other.Value.Words);
         else throw new NotSupportedException($"the wind code {code} is not one ETABS 23.2's own files have shown");
-        if (Need("EXPOSUREFROM") != "DIAPHRAGMS") throw new NotSupportedException("wind exposure from area objects");
+        var frames = Need("EXPOSUREFROM") == "FRAMES" && number == 18;
+        if (!frames && Need("EXPOSUREFROM") != "DIAPHRAGMS") throw new NotSupportedException("wind exposure from area objects");
         Set(a, 1, number);
-        Set(a, 19, 1);
+        Set(a, 19, frames ? 3 : 1);
+        if (frames && words.ContainsKey("SGRATIO")) SetD(a, 47, Num("SGRATIO"));
         if (words.ContainsKey("WINDWARDCP")) { SetD(a, 20, Num("WINDWARDCP")); SetD(a, 21, Num("LEEWARDCP")); Set(a, 36, 1); }
         else if (words.ContainsKey("USERCP")) Set(a, 36, 0);
         Set(a, 11, storyPlace(Need("TOPSTORY")));

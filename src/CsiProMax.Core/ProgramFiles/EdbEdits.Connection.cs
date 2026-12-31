@@ -19,6 +19,8 @@ namespace CsiProMax.ProgramFiles;
 /// - CP1 (ETABS 23.2, 2026-12-23): our own changed file open in the form, all 18 rows of Partial Depth pictured at the values
 ///   read here, then Length a 62.5 -> 65 and Plate Thickness 9.4 -> 12 saved at these places. The two coping depths are both
 ///   50 there, so which is which stays not proven, as do the other blocks' own rows.
+/// - F16 (ETABS 23.2, 2026-12-31): 11 rows typed in the form, three of Partial Depth, four of Beam-Column Shear Major Axis (gap, spacing,
+///   weld, plate) and four of Column-Footing (plate, offset a, clearance c, weld), each at the place read here. Proven.
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -52,7 +54,9 @@ public sealed partial class EdbEdits
 
     /// <summary>True for the rows whose place ETABS's own saves show (U2, W30, CP1) or that it read and kept (NP02).</summary>
     public static bool ConnectionProven(string group, string item) => group.Length == 0 || group == "Combinations" || group == "Schedule" && item is "Horizontal" or "Default Mode"
-        || group == "Beam-Beam|Partial Depth" && !item.StartsWith("Coping Depth", StringComparison.Ordinal) || ConnectionLists.ContainsKey(item);
+        || group == "Beam-Beam|Partial Depth" && !item.StartsWith("Coping Depth", StringComparison.Ordinal) || ConnectionLists.ContainsKey(item)
+        || item is "Weld Thickness, [1/16]D" or "Plate Thickness, T" && group is "Beam-Column|Beam Column Shear Major Axis" or "Column-Footing"
+        || group == "Beam-Column|Beam Column Shear Major Axis" && item is "Bolt Spacing, S" or "Bolt Column Gap, g" || group == "Column-Footing" && item is "Offset, a" or "Bolts Clearance, c";
 
     static (int At, ConnectionAs As)? ConnectionPlace(string group, string item)
     {
@@ -161,7 +165,8 @@ public sealed partial class EdbEdits
     static (string Text, double Number) ConnectionValue(string group, string item, string value, double lengthM)
     {
         E2kText.TryNumber(value, out var number);
-        double Length() => Math.Round(number * 0.0254 / lengthM, 9); // 80 mm typed as 3.1496... in comes back as 80
+        // 80 mm typed as 3.1496... in comes back as 80, and 90 mm kept as 3.543307087 in as 90 too (F16).
+        double Length() => Math.Round(number * 0.0254 / lengthM, lengthM < 0.002 ? 6 : 9);
         if (group.Length == 0) return (value.Replace(' ', '_').Replace('-', '_'), 0);
         if (group == "Schedule") return item == "Default Mode" ? (ConnectionModes[value], 0) : ("", Length());
         return ConnectionPlace(group, item)!.Value.As switch

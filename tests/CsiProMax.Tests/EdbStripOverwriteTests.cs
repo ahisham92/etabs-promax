@@ -53,5 +53,20 @@ static class EdbStripOverwriteTests
             if (!System.Text.RegularExpressions.Regex.IsMatch(text, "SLABSTRIPDESIGNOVERWRITES\\s+\"CSA1\".*LAYER\\s+\"B\""))
                 throw new Exception("no layer B overwrite line read back");
         });
+
+        yield return ("edb edits: a strip on neither layer (Other) keeps its covers and reads back so (U29 of ETABS 23.2)", () =>
+        {
+            var model = ProgramModel.Open(Path.Combine(edits3, "121-strip-CSA1.EDB"));
+            var before = model.Section(4).Items![5].Items!.Single(s => s.Field("Name")?.Text == "CSA1").Items!;
+            var (top, bottom) = (before[19].Double, before[20].Double);
+            new EdbEdits(model).SetStripOverwrites("CSA1", false, 1, "A615Gr60", "Column", true, otherLayer: true);
+            var output = Path.Combine(Path.GetTempPath(), "cpm-stripow-o-" + Guid.NewGuid().ToString("N") + ".EDB");
+            model.Write(output);
+            var f = ProgramModel.Open(output).Section(4).Items![5].Items!.Single(s => s.Field("Name")?.Text == "CSA1").Items!;
+            var text = EdbModel.E2k(ProgramFile.Read(output));
+            File.Delete(output);
+            if (f[2].Number != 0 || f[19].Double != top || f[20].Double != bottom) throw new Exception($"layer {f[2].Number}, covers {f[19].Double} {f[20].Double} (were {top} {bottom})");
+            if (!System.Text.RegularExpressions.Regex.IsMatch(text, "SLABSTRIPDESIGNOVERWRITES\\s+\"CSA1\".*LAYER\\s+\"OTHER\"")) throw new Exception("no overwrite line of layer Other read back");
+        });
     }
 }

@@ -146,7 +146,7 @@ public sealed partial class EdbEdits
         t[7].Number = guides.Count;
         t[9].Number--;
         IEnumerable<Value> numbers = joints.Select(j => j.Items![JStory]).Concat(frames.Select(f => f.Items![FStory])).Concat(shells.Select(sh => sh.Items![SStory]));
-        var others = TendonStories().Concat(GaugeStories()).Concat(StripStories())
+        var others = TendonStories().Concat(GaugeStories()).Concat(StripStories()).Concat(WalkingStories())
             .Concat(Model.Section(DesignSection).All("WallOverwrite").Select(w => w.Field("StoryNumber")).OfType<Value>())
             .Concat(Model.Section(LoadsSection).All("AutoSeismicLoad").SelectMany(a => new[] { a.Items![20], a.Items[22] }))
             .Concat(Model.Section(LoadsSection).All("AutoWindLoad").SelectMany(a => new[] { a.Items![11], a.Items[13] }))

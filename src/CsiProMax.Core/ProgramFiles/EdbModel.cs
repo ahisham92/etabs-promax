@@ -33,6 +33,7 @@ public static partial class EdbModel
         writer.PutDisplayColours(model);
         writer.PutSafeShapes(model);
         writer.PutRigidZones(model);
+        model.AutoLoadsLeftOut = writer.UnsaidAutoLoads.Count > 0 ? writer.UnsaidAutoLoads : null;
         model.HingesOfFile = writer.HingesOfFile(model.Units);
         model.LoneJointsForText = writer.LoneJoints.Count > 0 ? writer.LoneJoints : null;
         writer.PutDefinitionWords(model);
@@ -557,7 +558,7 @@ public static partial class EdbModel
                     if (library.Length > 0 && library != file) words.AddRange(["FILE", Q(library)]);
                     file = library;
                 }
-                else if (SdLines(f) is not null) words.AddRange(["SHAPE", Q("SD Section")]);
+                else if (SdLines(f) is not null || SdEmpty(f)) words.AddRange(["SHAPE", Q("SD Section")]);
                 else
                 {
                     words.AddRange(["SHAPE", Q(Tee(f) ? "Concrete Tee" : ShapeName(f, MaterialType(I(f, 6))))]);
@@ -875,6 +876,12 @@ public static partial class EdbModel
                 for (var k = 0; k < m; k++)
                 {
                     var side = back ? 3 - k : k;
+                    // A polygon's side with no bars: no size and the number 0 (SDP of F15, 2026-12-31).
+                    if (!back && bars[side].Items is { Count: > 1 } empty && empty[1].Number == -1 && by[side].Number == 0)
+                    {
+                        o.Add(["SHAPE", n, "EDGE", (k + 1).ToString(CultureInfo.InvariantCulture), "EDGEBARNUMBER", "0", .. covers is null ? (string[])[] : ["EDGEBARCOVER", N(covers[side].Double)]]);
+                        continue;
+                    }
                     if (Size(bars[side]) is not { } size) return null;
                     List<string> line = ["SHAPE", n, "EDGE", (k + 1).ToString(CultureInfo.InvariantCulture), "EDGEBARSIZE", Q(size)];
                     line.AddRange(by[side].Number == 1 ? ["EDGEBARSPACING", N(spacings[side].Double)] : ["EDGEBARNUMBER", counts[side].Number.ToString(CultureInfo.InvariantCulture)]);
@@ -883,12 +890,18 @@ public static partial class EdbModel
                 }
                 for (var k = 0; k < corners?.Count; k++)
                 {
+                    if (!back && corners[k].Items is { Count: > 1 } empty && empty[1].Number == 0) { o.Add(["SHAPE", n, "CORNER", (k + 1).ToString(CultureInfo.InvariantCulture), "CORNERBARAREA", "0"]); continue; }
                     if (Size(corners[back ? (4 - k) % 4 : k]) is not { } size) return null;
                     o.Add(["SHAPE", n, "CORNER", (k + 1).ToString(CultureInfo.InvariantCulture), "CORNERBARSIZE", Q(size)]);
                 }
                 return o;
             }
         }
+
+        // A section designer section with nothing drawn in it yet (SDL of F15, 2026-12-31): no record of shapes, or an empty one.
+        bool SdEmpty(Value f) => f.Field("Shape")!.Number == 13 && f.Items is { Count: > 57 } && !SafeFile && (I(f, 57) == 0
+            || I(f, 57) is >= 1 and var at && at <= List(s2, 4).Count && List(s2, 4)[(int)at - 1] is { Class: "S_SDSection" } sd
+            && sd.Field("Name")?.Text == f.Field("Name")!.Text && sd.Field("Shapes") is { } shapes && (shapes.Items?.Count ?? 0) == 0);
 
         /// <summary>
         /// The SDSECTION lines of a frame section of shape 13 (section designer) whose place in the section designer list
@@ -1443,9 +1456,19 @@ public static partial class EdbModel
             // A record is a pattern's own when the pattern names it (AutoSeismic / AutoWind): an unlocked model can keep the
             // records of parts that are gone, still naming the places of patterns added since (run copy, 2026-12-05).
             bool Own(long pattern, string field, int place) => Written(pattern) && all[(int)pattern - 1].Field(field)?.Number == place;
-            foreach (var (a, k) in Records(s6, 6).Select((a, k) => (a, k)).Where(x => Own(I(x.a, 4), "AutoSeismic", x.k + 1))) Seismic(a);
-            foreach (var (a, k) in Records(s6, 7).Select((a, k) => (a, k)).Where(x => Own(I(x.a, 4), "AutoWind", x.k + 1))) Wind(a);
+            foreach (var (a, k) in Records(s6, 6).Select((a, k) => (a, k)).Where(x => Own(I(x.a, 4), "AutoSeismic", x.k + 1))) Said(a, "seismic", Seismic);
+            foreach (var (a, k) in Records(s6, 7).Select((a, k) => (a, k)).Where(x => Own(I(x.a, 4), "AutoWind", x.k + 1))) Said(a, "wind", Wind);
+            // One whose words no save has shown keeps its pattern without a load: the exported text says so.
+            void Said(Value a, string kind, Action<Value> say)
+            {
+                var length = text.Length;
+                say(a);
+                if (text.Length == length) UnsaidAutoLoads.Add($"the automatic {kind} load of pattern {Name(patterns, I(a, 4))}");
+            }
         }
+
+        /// <summary>Automatic loads of the file that its text leaves out (StructuralModel.AutoLoadsLeftOut).</summary>
+        internal readonly List<string> UnsaidAutoLoads = [];
 
         // ---- automatic seismic and wind loads ----
         // Only the definitions are read (Ahmed 2026-12-04: "we just need the definition and etabs will handle the
@@ -1638,7 +1661,6 @@ public static partial class EdbModel
             if (a.Items!.FirstOrDefault(v => v.Class == "UserLateralLoadSet") is not { Items: { } outer }) return;
             var key = wind ? "WIND" : "SEISMIC";
             var flag = outer[^1].Number;
-            // Seismic Load at CM "No" (the rows then name a point) was not saved: no line rather than a wrong one.
             if (!wind && flag != 1) return;
             Line(wind ? [key, name, Q("User Loads"), "REVERSIBLE", Q(flag != 0 ? "Yes" : "No")] : [key, name, Q("User Loads")]);
             foreach (var set in outer[1].Items ?? [])
@@ -1652,7 +1674,7 @@ public static partial class EdbModel
                     var words = new List<string> { key, name, wind ? Q("USERLOAD") : "USERLOAD", "SET", wind ? Q(setNumber) : setNumber,
                         Q(Name(stories, Whole(2))), Q(Whole(3) >= 1 && Whole(3) <= diaphragms.Count ? diaphragms[(int)Whole(3) - 1] : "") };
                     foreach (var (word, k) in new[] { ("FX", 4), ("FY", 5), ("MZ", 6) }) if (Dbl(k) != 0) words.AddRange([word, N(Dbl(k))]);
-                    words.AddRange(wind ? ["XLOC", N(Dbl(7)), "YLOC", N(Dbl(8))] : ["ECC", N(f[9].Double)]);
+                    words.AddRange(wind ? ["XLOC", N(Dbl(7)), "YLOC", N(Dbl(8))] : f[10].Number == 0 ? ["XLOC", N(Dbl(7)), "YLOC", N(Dbl(8))] : ["ECC", N(f[9].Double)]); // Load at CM? No (U24b, 2026-12-31)
                     Line([.. words]);
                 }
             }
@@ -1724,10 +1746,10 @@ public static partial class EdbModel
                 return;
             }
             if (!WindCodes.TryGetValue(I(a, 1), out var code)) return;
-            // Field 19: 1 exposure from the diaphragms, 2 from the area objects (b11's WAREA).
-            var areas = I(a, 19) == 2;
-            if (I(a, 19) is not (1 or 2) || areas && (I(a, 1) != 18 || I(a, 14) != 0)) return;
-            var words = new List<string> { "WIND", name, Q(code), "EXPOSUREFROM", Q(areas ? "AREAS" : "DIAPHRAGMS") };
+            // Field 19: 1 exposure from the diaphragms, 2 from the area objects (b11's WAREA), 3 from the frames, an open structure (T17, 2026-12-31).
+            var (areas, frames) = (I(a, 19) != 1, I(a, 19) == 3);
+            if (I(a, 19) is < 1 or > 3 || areas && (I(a, 1) != 18 || I(a, 14) != 0)) return;
+            var words = new List<string> { "WIND", name, Q(code), "EXPOSUREFROM", Q(frames ? "FRAMES" : areas ? "AREAS" : "DIAPHRAGMS") };
             var cps = new[] { "WINDWARDCP", N(D(a, 20)), "LEEWARDCP", N(D(a, 21)) };
             var asce = I(a, 1) != 16;
             // ASCE: field 36 1 is the user's Cp (b11's WA710), else USERCP "No"; Eurocode 1 always writes its Cp.
@@ -1740,6 +1762,7 @@ public static partial class EdbModel
                 words.AddRange(["SPEED", N(D(a, 40)), "EXPOSURE", Q("BCD"[(int)I(a, 41) - 1].ToString())]);
                 if (I(a, 1) == 27) words.AddRange(["KE", N(D(a, 42))]);
                 words.AddRange(["KZT", N(D(a, 44)), "GUSTFACTOR", N(D(a, 46)), "KD", N(D(a, 45))]);
+                if (frames) words.AddRange(["SGRATIO", N(D(a, 47))]);
                 if (!areas) words.AddRange(["CASE", I(a, 48) == 5 ? "ALL" : N(I(a, 48)), "E1", N(D(a, 49)), "E2", N(D(a, 50))]);
             }
             else
