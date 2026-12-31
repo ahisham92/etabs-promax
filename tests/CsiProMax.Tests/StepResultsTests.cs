@@ -1,0 +1,95 @@
+/// <summary>
+/// Results by step in the viewer (Ahmed 2026-12-31: what the Cobalt results window shows, for all three programs): the step buttons,
+/// the forces of a drawn section cut, Plot Functions and Quick Hysteresis. The page's own functions run in node; without node they pass.
+/// </summary>
+static class StepResultsTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    static string Cut(string html, string from, string to)
+    {
+        int a = html.IndexOf(from, StringComparison.Ordinal), b = a < 0 ? -1 : html.IndexOf(to, a, StringComparison.Ordinal);
+        Check(a >= 0 && b > a, "the viewer has no longer \"" + from + "\" before \"" + to + "\"");
+        return html[a..b];
+    }
+
+    static void Same(string js, string expected)
+    {
+        expected = expected.Replace("\r", "");
+        var got = SpectrumFormCurveTests.Node(js);
+        got = got?.Replace("\r", "");
+        if (got != null) Check(got == expected, "expected\n" + expected + "\ngot\n" + got);
+    }
+
+    static string Line(string html, string start) => Cut(html, start, "\n") + "\n";
+    static string CasePart(string html) => Line(html, "const envOf =") + Line(html, "const casePart =");
+    static string Columns(string html) => Line(html, "const isNum = v =>") + Line(html, "function col(fields, ...names)") + Line(html, "const caseCol = f =>") + Line(html, "const stepCol = f =>") + Line(html, "const stepNumCol = f =>") + Cut(html, "function numericCols(", "\n}\n") + "\n}\n";
+
+    public static IEnumerable<(string, Action)> All(string root)
+    {
+        var html = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+
+        yield return ("step buttons: cases go to cases, combinations to combinations, modes to modes, and round at the ends", () => Same("""
+            const $ = () => ({}), syncTools = () => {}, panes = [], res = {case: ""}, syncResults = () => {}, draw = () => {};
+            const resCases = () => ["Dead", "Live", "Modal · Mode 1", "Modal · Mode 2", "Modal · Mode 12", "ADD", "ENV"], etrSplit = () => ({case: ["Dead", "Live"], combo: ["ADD", "ENV"], mode: ["Modal"]});
+            """ + "\n" + CasePart(html) + Cut(html, "const stepList = () =>", "$(\"envB\").addEventListener") + """
+            const go = (c, way) => { res.case = c; stepCase(way); return res.case; };
+            console.log([go("Dead", 1), go("Live", 1), go("ENV", 1), go("Modal · Mode 2", 1), go("Modal · Mode 1", -1), go("Dead", -1)].join("|"));
+            """, "Live|Dead|ADD|Modal · Mode 12|Modal · Mode 12|Live"));
+
+        // The Engine's names are label@story, a run's rows hold the program's own: known by place, also where the units differ (2026-12-31).
+        yield return ("results of a run: its joints, frames and areas are found on the Engine's model by their place", () => Same("""
+            const chunk = a => { const o = []; for (let i = 0; i < a.length; i += 3) o.push(a.slice(i, i + 3)); return o; };
+            const P = {engine: true, manifest: {units: {length: "mm"}}}, points = [["1@Base", 0, 0, 0], ["1@S1", 0, 0, 3000], ["2@S1", 4000, 0, 3000], ["3@S1", 4000, 4000, 3000]];
+            const frames = [{name: "C1@S1", a: [0, 0, 0], b: [0, 0, 3000]}, {name: "B1@S1", a: [0, 0, 3000], b: [4000, 0, 3000]}, {name: "B2@S1", a: [0, 0, 3000], b: [4000, 0, 3000]}];
+            const areas = [{name: "F1@S1", pts: [[0, 0, 3000], [4000, 0, 3000], [4000, 4000, 3000]]}];
+            const engine = {res: {manifest: {units: {length: "m"}}, model: {points: [["J0", 0, 0, 0], ["J1", 0, 0, 3], ["J2", 4, 0, 3], ["J9", 9, 9, 9]],
+              frames: [["B2", "beam", "", "", 0, 0, 3, 4, 0, 3], ["C1", "column", "", "", 0, 0, 3, 0, 0, 0], ["B1", "beam", "", "", 0, 0, 3, 4, 0, 3]], areas: [{n: "77", c: [4, 0, 3, 4, 4, 3, 0, 0, 3]}]}}};
+            """ + "\n" + Cut(html, "let runNames =", "// A joint row's name on this model") + """
+            readRunNames(); const f = n => runName("f", n);
+            console.log([runName("p", "J0"), runName("p", "J2"), runName("p", "J9"), f("C1"), f("B1"), f("B2"), runName("a", "77")].join());
+            """, "1@Base,2@S1,J9,C1@S1,B1@S1,B2@S1,F1@S1"));
+
+        // ETABS's own form (its picture of 2026-12-24): only the element cut all the way through counts, left is left of start to end.
+        yield return ("section cut: the elements cut through, each side with its own joints, moments about the place given, 1 and 2 turned", () => Same(
+            "const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], sub = (a, b) => a.map((x, i) => x - b[i]), mul = (a, k) => a.map(x => x * k), len = a => Math.hypot(...a), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];\n" +
+            Cut(html, "function etsCutFrame(", "// The objects the quadrilateral") + Cut(html, "function etsCutSums(", "\nasync function etsCutForces") + "\n" + """
+            const el = (x, f) => ({at: [[x, 0, 3], [x + 1, 0, 3], [x + 1, 1, 3], [x, 1, 3]], f});
+            const f = z => [[0, 0, -z, 0, 0, 0], [0, 0, -z, 0, 0, 0], [0, 0, z, 0, 0, 0], [0, 0, z, 0, 0, 0]];
+            const els = [el(0, f(5)), el(1, f(7))], n = a => a.map(v => +v.toFixed(6) + 0).join(","), all = () => true;
+            const one = etsCutSums(els, [-0.2, 0.5, 3], [1.5, 0.5, 3], .1, all, [0.5, 0.5, 3], 0);
+            const both = etsCutSums(els, [-0.2, 0.5, 3], [2.5, 0.5, 3], .1, all, [1, 0.5, 3], 90), back = etsCutSums(els, [2.5, 0.5, 3], [-0.2, 0.5, 3], .1, all, [1, 0.5, 3], 0);
+            // A column on an elevation seen towards +Y, cut at mid height from left to right: its top joint is on the left, that is above.
+            const wall = etsCutSums([{at: [[2, 5, 0], [2, 5, 3]], f: [[-4, 0, 100, 0, -12, 0], [4, 0, -100, 0, 0, 0]]}], [1, 5, 1.5], [3, 5, 1.5], .1, all, [2, 5, 1.5], 0, [0, -1, 0]);
+            console.log([one.count, n(one.Left), n(one.Right), both.count, n(both.Left), n(back.Left), etsCutSums(els, [-1, 1, 3], [3, 1, 3], .1, all, [0, 0, 3], 0).along, etsCutSums(els, [-1, .5, 0], [3, .5, 0], .1, all, [0, 0, 0], 0).count, wall.count, n(wall.Left), n(wall.Right)].join("\n"));
+            """, "1\n0,0,10,5,0,0\n0,0,-10,5,0,0\n2\n0,0,24,-2,-12,0\n0,0,-24,12,2,0\ntrue\n0\n1\n4,0,-100,0,6,0\n-4,0,100,0,-6,0"));
+
+        yield return ("envelopes: Min and Absolute Max are the program's own rows, by station, and Absolute Max keeps the sign", () => Same("""
+            const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+            """ + "\n" + Columns(html) + Cut(html, "const envWords = [", "// Makes the shown part") + """
+            const t = {name: "Element Forces - Beams", fields: "UniqueName|OutputCase|CaseType|StepType|StepNumber|Station|P|M3".split("|"), rows: ["1|ENV|C|Max||0|5|10", "1|ENV|C|Max||3|1|4", "1|ENV|C|Min||0|-2|-30", "1|ENV|C|Min||3|-1|2", "1|Dead|L|||0|7|7"].map(r => r.split("|"))};
+            const P = {tables: {}}, show = k => envRows(t, k).rows.map(r => r.join("|")).join(";");
+            console.log([[...envCases(t)].join(), show("ENV · Min"), show("ENV · Absolute Max"), envOf("ENV · Absolute Max").base, envOf("Modal · Mode 2").part].join("\n"));
+            """, "ENV\n1|ENV · Min|C|||0|-2|-30;1|ENV · Min|C|||3|-1|2\n1|ENV · Absolute Max|C|||0|5|-30;1|ENV · Absolute Max|C|||3|1|4\nENV\nMax"));
+
+        yield return ("plot functions: every table with steps gives functions, and a link's force stands against its deformation of the same step", () => Same("""
+            const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), laterLike = () => [], etrUnits = () => ({f: "kN", l: "m"});
+            """ + "\n" + Columns(html) + Cut(html, "const fnIsStep = v =>", "let fnState = null;") + """
+            const T = (name, fields, ...rows) => ({name, fields: fields.split("|"), rows: rows.map(r => r.split("|"))});
+            const t = [
+              T("Element Forces - Links", "Story|UniqueName|LinkElm|OutputCase|CaseType|StepType|StepNumber|Location|P|V2", "S1|K1|K1|FNA|H|Step By Step|0|I-End|0|1", "S1|K1|K1|FNA|H|Step By Step|0|J-End|0|2", "S1|K1|K1|FNA|H|Step By Step|0.1|I-End|5|3", "S1|K1|K1|FNA|H|Step By Step|0.2|I-End|-4|4", "S1|K1|K1|FNA|H|Max||I-End|5|9"),
+              T("Element Deformations - Links", "Story|UniqueName|LinkElm|OutputCase|CaseType|StepType|StepNumber|U1|U2", "S1|K1|K1|FNA|H|Step By Step|0|0|0", "S1|K1|K1|FNA|H|Step By Step|0.1|0.002|0"),
+              T("Story Drifts", "Story|OutputCase|CaseType|StepType|StepNumber|Direction|Drift|Label|X", "S2|PUSH|N|Step By Step|1|X|0.001|4|0", "S2|PUSH|N|Step By Step|2|X|0.002|9|6"),
+              T("Base Reactions", "OutputCase|CaseType|StepType|StepNumber|FX", "SPX|R|Max||7", "MOD|M|Mode|1|3")];
+            const P = {tables: Object.fromEntries(t.map(x => [x.name, x]))}, L = fnLinkTables();
+            const f = fnValues({table: L.f.name, id: "S1 · K1 · I-End", comp: "P"}, "FNA"), u = fnValues({table: L.u.name, id: "S1 · K1", comp: "U1"}, "FNA");
+            console.log([fnTables().join(";"), JSON.stringify(f), JSON.stringify(fnPairs(u, f)), JSON.stringify(fnValues({table: "Story Drifts", id: "S2 · X", comp: "Drift"}, "PUSH")), fnSteps(P.tables["Story Drifts"]).comps.map(c => c.name).join(), fnUnit("Element Forces - Links", "M2"), fnUnit("Element Deformations - Links", "U1")].join("\n"));
+            """, "Element Deformations - Links;Element Forces - Links;Story Drifts\n[[0,0],[0.1,5],[0.2,-4]]\n[[0,0,0],[0.002,5,0.1]]\n[[1,0.001],[2,0.002]]\nDrift\nkN-m\nm"));
+
+        yield return ("plot functions: the Display menus open them when the results hold steps", () =>
+        {
+            foreach (var words in new[] { "[\"Plot Functions...\", \"xy:history\", \"F12\", !fnTables().length", "[\"Links...\", \"fn:links\", \"\", !fnLinkTables()]", "[\"Show Plot Functions...\", \"xy:history\", \"F12\", !fnTables().length", "name === \"xy:history\" && fnTables().length", "return fnWindow(name.slice(3))" })
+                Check(html.Contains(words), "the viewer has no longer " + words);
+        });
+    }
+}

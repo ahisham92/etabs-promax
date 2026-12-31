@@ -32,7 +32,7 @@ public static class JetFile
 
     // ---------------------------------------------------------------- reading
 
-    sealed record Column(string Name, JetType Type, int Number, int VarAt, int FixedAt, int Length, bool Fixed);
+    sealed record Column(string Name, JetType Type, int Number, int VarAt, int FixedAt, int Length, bool Fixed, bool Packed = false);
     sealed record Index(List<int> Columns, int MapRow, int MapPage, int Root);
     sealed record Definition(int PageNumber, byte[] Bytes, List<Column> Columns, List<Index> Indexes, int MostColumns, int VarColumns, int RealIndexes);
 
@@ -94,7 +94,7 @@ public static class JetFile
             foreach (var p in places)
             {
                 var length = I16(b, at);
-                columns.Add(new(Encoding.Unicode.GetString(b, at + 2, length), (JetType)b[p], I16(b, p + 5), I16(b, p + 7), I16(b, p + 21), I16(b, p + 23), (b[p + 15] & 1) != 0));
+                columns.Add(new(Encoding.Unicode.GetString(b, at + 2, length), (JetType)b[p], I16(b, p + 5), I16(b, p + 7), I16(b, p + 21), I16(b, p + 23), (b[p + 15] & 1) != 0, (b[p + 16] & 1) != 0));
                 at += 2 + length;
             }
             var indexes = new List<Index>();
@@ -400,7 +400,7 @@ public static class JetFile
         d.AddRange(new byte[10 * memos.Count]);
         d.AddRange([0xFF, 0xFF]);
         var b = d.ToArray();
-        (b[0], b[1], b[28], b[40]) = (2, 1, 1, (byte)'N');
+        (b[0], b[1], b[24], b[40]) = (2, 1, 1, (byte)'N');
         P32(b, 8, b.Length); P32(b, 12, 1625); P32(b, 16, t.Rows.Count);
         P16(b, 41, columns.Count); P16(b, 43, variable); P16(b, 45, columns.Count);
         for (var i = 0; i < columns.Count; i++)
@@ -516,7 +516,9 @@ public static class JetFile
         var from = book.Pages.Count;
         var (pages, places) = Pack(rows.Select(r => Row(d.MostColumns, d.VarColumns, fixedSize, d.Columns.Select(c => (c, r.GetValueOrDefault(c.Name) switch
         {
-            null => null, int i => BitConverter.GetBytes(i), short i => BitConverter.GetBytes(i), string s => Words(s), var bytes => (byte[]?)bytes,
+            null => null, int i => BitConverter.GetBytes(i), short i => BitConverter.GetBytes(i), // The lists' own names are not packed: Access takes one packed there for other letters, and finds no table by its name (SAP2000's
+            // Error 91 on every file of ours, 2026-12-31).
+            string s => c.Packed ? Words(s) : Encoding.Unicode.GetBytes(s), var bytes => (byte[]?)bytes,
         })))), d.PageNumber, from);
         book.Pages.AddRange(pages);
         Mark(book, I32(d.Bytes, 55), from, book.Pages.Count);

@@ -72,6 +72,7 @@ public static class FrameTableShapes
                 or "Lw" or "tsc" or "tpw" or "tpf" or "dtie" or "TieSpacing" or "TPWidth" or "TPThickness" or "BPWidth" or "BPThickness" or "HoleSpacing" or "HoleWidth" or "HoleHeight" or "HoleDiameter" or "MinSpanLen" or "MaxSpanLen" or "SpanLength"
                 or "LengthYC" or "LengthES" or "PanelWidth" or "WallThick" or "PlateThick" or "R33" or "R22" or "CGOffset3" or "CGOffset2" or "PNAOffset3" or "PNAOffset2" or "SCOffset3" or "SCOffset2":
                 return ModelUnits.Dim.Len;
+            case "FyTopFlange" or "FyWeb" or "FyBotFlange": return ModelUnits.Dim.Stress;
             case "AreaYC": return ModelUnits.Dim.Area;
             // A brace's own force-deformation values (NPZ15, 2026-12-31): the stiffnesses, the forces, and the displacements with the acceptance ones.
             case "InitStiff" or "FinalStiff": return ModelUnits.Dim.PerLen;
@@ -224,7 +225,7 @@ public static class FrameTableShapes
         if (FrameShapeText.Line(s, m) is { } own)
         {
             // In ETABS's own words since 2026-12-31. A line read and not changed goes back whole, with any other word it has.
-            yield return s.Lines.Find(l => FrameShapeText.SaysMore(l, own, s.Shape)) ?? own;
+            yield return s.Lines.Find(l => FrameShapeText.SaysMore(l, own, s.Shape)) ?? [.. own, .. FrameShapeText.NotionalWords(s)];
             foreach (var l in s.Lines.Where(l => !l.Contains("SHAPE"))) yield return l;
             yield break;
         }
