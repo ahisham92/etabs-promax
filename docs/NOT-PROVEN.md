@@ -326,13 +326,10 @@ do not show is written from the nearest of them, and the save names it:
 | What | Built from | What a save would show |
 | --- | --- | --- |
 | An area whose edges cross (a joint moved past a neighbour) | Areas with four corners in order; SAP2000 26.3 takes a crossed one off by itself when it saves, and the save says so | One opened in SAP2000 before it is saved again |
-| A foundation property deleted while foundations are drawn; an object of a drawn foundation deleted | FD01 to FD04: a drawn foundation's record names its property, joints, areas and links by place | The same model before and after each delete |
-| A hinge of a shear direction on a frame of another length than NQ's; a compression hinge on a short column that yields before it buckles; the yield curvature M/(EI) of a moment curvature hinge; hinges on steel shapes other than I, channel, tee, angle, double angle, box, pipe and plate; a circular interaction surface of the user's own | NQ1 to NQ4 (2026-12-23), every kind and its values the same byte for byte on the shapes they have | One of each |
-| "No load drop" on a frame with a parametric concrete hinge, or taken off one with an interacting hinge of angles between 0 and 90 | NL1b to NL7: every other hinge kind, on and off, byte for byte | A concrete frame with a parametric concrete hinge, with and without the overwrite |
-| SAP2000's own HSn-44 vehicles, and any vehicle of its own at a scale other than 1 | Hn-44, HL-93K, HL-93M, HL-93S and P5 to P13 are the same as SAP2000's (below); these are written the same way | Each added by its table, saved |
+| A foundation property deleted while foundations are drawn; a drawn foundation whose every object is deleted (the Engine takes it out) | FD01 to FD04, and NPQ8 F1 for one object deleted, which keeps its entry with no place | The same model before and after each delete |
+| A moment curvature hinge with a length relative to the frame, or other than 0.1; hinges on steel shapes other than I, channel, tee, angle, double angle, box, pipe and plate; a circular interaction surface of the user's own | NQ1 to NQ4 (2026-12-23), every kind and its values the same byte for byte on the shapes they have | One of each |
 | A field of something the model has changed alone, where no save shows that one field changed (the save names each one). SAP2000 opened and kept 182 of them, in 35 tables, on 2026-12-24 (NP5): those are proven | The place SAP2000's own files read it from; only that value changes when the file is read back | The field changed in its form, OK, save |
-| An automatic ASCE 41-17 concrete column hinge's shear demand or reinforcement spacing typed; a Caltrans P-M hinge's number of curves | The place beside the ones HA1 and HA2 show | One hinge with each |
-| A Sumitomo damper's product model other than User Defined, and its damping fluctuation coefficient other than 1 | SC3d and SC4b: the damper with User Defined and 1 (SAP2000's table import drops the coefficient); the models in the order the table's help lists them | One damper with a product model picked in its form, and one with a coefficient of 1.2, saved |
+| A Sumitomo damper's damping fluctuation coefficient other than 1 | SC3d and SC4b (SAP2000's table import drops the coefficient) | One damper with a coefficient of 1.2, saved |
 | A tube's shear areas with a corner radius: along 2 up to 1.1% off, along 3 up to 3.5%. An angle's plastic modulus about 2 with a fillet, up to 2.3% off. A channel's shear area along 2 where the fillet ends on one of the 100 slices: up to 24% less than SAP2000's sizes on either side of it, a jump of SAP2000's own | Seven tubes, seven angles and five channels saved by SAP2000 26.3 (Q02, R02 and Q04 of 2026-12-31), whose areas, inertias, torsion constants and other moduli are the same | The rule SAP2000 has for these |
 | A frame's concrete design overwrites (ACI 318-19), changed or set back to the program | w006 to w008 for the values set; the program's own as a new frame of Model-B has them (N01 to N04) | Each overwrite set, then cleared, saved |
 | SAP2000's design codes: 72 of the 96 in its tables are written. The other 24 are older editions SAP2000 26.3 itself does not take, and are refused by name. Six that SAP2000 opens under another code (Chinese 2010 and AASHTO Concrete 07 concrete; AASHTO LRFD 2007 and 2020, Chinese 2010 and 2018 steel, 2026-12-31) are set again at the Engine's Run, with their preferences and overwrites | SAP2000's own SetCode took 58 of the names in its tables and 14 under another name, all saved (CSA A23.3-19 for CSA-A233-19), which the file then has (2026-12-24). A code change writes the name alone, as ETABS does (PR00 to PR07). The first four open the same way from files that are SAP2000's own there, byte for byte (DOPN) | One file whose code the Engine changed, opened in SAP2000, for each kind; one Run of each of the six |
@@ -402,6 +399,14 @@ same file. The two were then laid side by side, record by record. These left the
 | A design code changed: steel, concrete and cold formed, by a known record and by the name alone | F10 to F13: every setting of the new code the same as the Engine reads it |
 | ACI 318-19 design overwrites changed and cleared | F15 and F16 |
 | A constraint deleted while auto wind and seismic loads name it beside others | Q11: the winds, the user loads and the joints the same. SAP2000 leaves the deleted diaphragm's eccentricity in the list and shows it under the next one, which then has two; in the Engine it goes with its diaphragm |
+| A shear hinge on frames of other lengths; a compression hinge on a short column | NPQ8 H1 and H2: SAP2000's own hinges on frames of 1 to 8 m, yield forces and displacements the same |
+| A moment curvature hinge with yield displacement | NPQ8 H3b: SAP2000 makes the frame's own hinge one of rotation, the curvature times the hinge length. The Engine's was ten times off: corrected |
+| "No load drop" with a parametric concrete hinge and with an interacting hinge of an angle of 40; an angle added to a hinge property that frames have | NPQ8 D1 and D2: the same records. The last was refused: corrected |
+| Automatic hinges of ASCE 41-17's typed demand, spacing and ratio, and of Caltrans's number of curves | NPQ8 A1 and A2: the same values. A second automatic hinge with typed values was refused: corrected |
+| Four of Sumitomo's damper models (SR4008, SR4015, SR4020, SR4025) | NPQ8 S1: the same record |
+| HSn-44, HSn-44L, Hn-44L and AML vehicles, and Hn-44, HSn-44, HL-93K and P13 at other scales | NPQ8 V1: the same loads. The lane loads of the first ones and AML were lost on reading: corrected |
+| An object of a drawn foundation deleted | NPQ8 F1: SAP2000 keeps its entry with place 0, where the Engine took the entry out: corrected |
+| An area's loads in its own axes, in another coordinate system and projected; a second uniform load in one pattern; joint, frame gravity, point and line loads and ground displacements in another system | NPQ8 L1: the same records. The first area load of a model without one was refused: corrected |
 
 What SAP2000 26.3 itself does not keep or offer, so that no save can show it. The Engine keeps or says these as before:
 
@@ -446,7 +451,7 @@ X grid line's bubble at the start, a joint made special, and the automatic combi
 
 | Asked for | What the save does | Proof wanted |
 | --- | --- | --- |
-| Another kind of hardening, or station spacing by the other rule, with no number given | The choice, with the number the file has for it | The choice and the number in SAP2000's export |
+| Station spacing by the other rule, with no number given | The choice, with the number the file has for it | The choice and the number in SAP2000's export |
 | The rebar diagram's negative fill colour | The positive one, which the file has for both | None: SAP2000 has one colour |
 | A lane's discretization by span typed | Its choice "Yes" too; SAP2000 turned the span choice off again when it opened the file (NP7), as it does with a lane of its own | None: SAP2000 decides |
 | TCVN 9386 vertical: AvgOverAg, Tb, Tc and LBFact | Written as typed; SAP2000 put its own back when it opened the file (NP6) | None: SAP2000 works them out |
@@ -482,7 +487,7 @@ The eight shapes (C, Z, L, Hat, Box, Pipe, I and T) are written with SAP2000's o
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| Snow, Temperature, Roof Live and Notional load patterns | A Live or Other pattern of the file, with the API's number for the type (7, 10, 11, 12), which every type a save did show keeps | One pattern of each with its load case: the case's design type and action |
+| Notional load patterns | A Live or Other pattern of the file, with the API's number for the type (12), as the Snow, Temperature and Roof Live ones SAP2000 kept have theirs | One with its load case: the case's design type and action |
 
 ### Definitions SAP2000 has and no save used until 2026-12-31
 

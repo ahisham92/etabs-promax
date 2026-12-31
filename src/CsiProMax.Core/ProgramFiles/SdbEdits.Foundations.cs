@@ -207,8 +207,7 @@ public sealed partial class SdbEdits
 
     /// <summary>After an object goes from its place (1 joint, 2 frame, 3 area, 7 link): a foundation drawn lists the objects it
     /// made by kind and place, and the joints it was drawn at (sap2000-objects part 3 02-04), so the places after it move
-    /// down. An object of the foundation itself leaves its list, and a foundation with none left goes. No save shows
-    /// either of those two yet.</summary>
+    /// down. An object of the foundation itself keeps its entry with place 0, and a foundation with none left goes.</summary>
     void FoundationsAfter(int kind, long place)
     {
         if (root.Field("FoundationAssemblies") is not { Items: { Count: > 0 } drawn } field) return;
@@ -222,9 +221,7 @@ public sealed partial class SdbEdits
                 if (places.Items![i].Number > place) places.Items[i].Number--;
                 else if (places.Items[i].Number == place)
                 {
-                    kinds.Items.RemoveAt(i);
-                    places.Items.RemoveAt(i);
-                    NotProven($"an object of the drawn foundation {a.Field("Name")!.Text} deleted");
+                    places.Items[i].Number = 0; // SAP2000 leaves its entry, with no place (NPQ8 F1-found-3, 2026-12-31)
                 }
             }
             if (kind == JointObject && joints.Items is { } at)
@@ -237,7 +234,7 @@ public sealed partial class SdbEdits
             a.Field("NumObjects")!.Number = kinds.Items?.Count ?? 0;
             Count(kinds);
             Count(places);
-            if (kinds.Items is { Count: > 0 }) continue;
+            if (places.Items?.Exists(p => p.Number > 0) == true) continue;
             drawn.RemoveAt(k);
             // The link a foundation made ends with a 2 and the foundation's place (04_strip: links 5 to 8 with 1, 2, 3, 3).
             foreach (var l in root.Field("Links")?.Items ?? [])

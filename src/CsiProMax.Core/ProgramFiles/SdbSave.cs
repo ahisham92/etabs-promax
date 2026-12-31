@@ -1287,7 +1287,7 @@ public static partial class SdbSave
         foreach (var (t, keep) in new[] { ("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE", new[] { "Frame", "HgeDistrTyp" }),
             ("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", new[] { "Frame", "HgeDistrTyp", "AssignProp", "SaveFibResp", "DistType", "RelDist", "DistFromEnd", "LenOWType" }) })
             if (engine.TryGetValue(t, out var hr))
-                engine[t] = hr.Select(HingePlaceAsExported).Select(r => S(r, "HgeDistrTyp") != "User Defined" ? r : r.Where(kv => keep.Contains(kv.Key, StringComparer.OrdinalIgnoreCase)
+                engine[t] = hr.Select(r => t == SdbHingeSpread.Table ? r : HingePlaceAsExported(r)).Select(r => S(r, "HgeDistrTyp") != "User Defined" ? r : r.Where(kv => keep.Contains(kv.Key, StringComparer.OrdinalIgnoreCase)
                     || !(kv.Value is "" or "0" or "No" || kv.Key is "GenHinge" or "ActualRDist" or "ActualDist")).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
         // A frame of no hinges with SAP2000's default distribution has no row (P19e: only another length is exported).
         if (engine.TryGetValue(SdbHingeSpread.Table, out var spread))
@@ -1601,7 +1601,10 @@ public static partial class SdbSave
             if (fields is not null && table.ToUpperInvariant() is "FRAME LOCAL AXES ASSIGNMENTS 2 - ADVANCED" or "AREA LOCAL AXES ASSIGNMENTS 2 - ADVANCED" or "LINK LOCAL AXES ASSIGNMENTS 2 - ADVANCED") fields = null;
             // Force limits, the loads of cables and tendons and a frame's hinges are already as SAP2000 exports them, with the fields their choices use:
             // a file with no tension limit on any tendon has no Tension column (TQ2D).
-            if (fields is not null && (OwnColumns(table) || table.Equals("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", StringComparison.OrdinalIgnoreCase))) fields = null;
+            // An automatic hinge too: one with a typed ratio on a model whose other hinge has none was refused, its ratio dropped here (NPQ8 A1, 2026-12-31).
+            if (fields is not null && (OwnColumns(table) || table.Equals("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", StringComparison.OrdinalIgnoreCase)
+                || SdbAutoHinge.Tables.Contains(table, StringComparer.OrdinalIgnoreCase))) fields = null;
+            if (fields is not null && table.Equals(SdbHingeSpread.Table, StringComparison.OrdinalIgnoreCase)) fields.UnionWith(rows.Where(r => S(r, "HgeDistrTyp") != "User Defined").SelectMany(r => r.Keys));
             // A cable's added weight, projected load and geometry switches are not in an export whose cables have none: kept
             // when set, so a cable given one is refused by name rather than written without it (every-option test 2026-12-15).
             var used = table.Equals("CABLE SHAPE DATA", StringComparison.OrdinalIgnoreCase) ? new[] { "AddedWt", "ProjLoad", "UseDefGeom", "UseFrames" } : [];
@@ -3839,7 +3842,7 @@ public static partial class SdbSave
                 var old = wasVehicles.Contains(vn);
                 if (!old) newVehicles.Add(vn);
                 if (!SdbEdits.KeptAsStandard(type, scale)) { No($"vehicle {vn}: {type} at scale {N(scale)} (not one of SAP2000's vehicles the Engine knows the loads of)"); continue; }
-                Do($"{(old ? "change" : "add")} vehicle {vn} ({type})", e => { if (old) e.MakeStandardVehicle(vn); else e.AddStandardVehicle(vn, type, scale); });
+                Do($"{(old ? "change" : "add")} vehicle {vn} ({type})", e => { if (type != "HL-93K") e.SetOwnVehicle(vn, type, scale); else if (old) e.MakeStandardVehicle(vn); else e.AddStandardVehicle(vn, type, scale); });
             }
             // General vehicles by their loads (S02 of 2026-12-22, P2).
             {

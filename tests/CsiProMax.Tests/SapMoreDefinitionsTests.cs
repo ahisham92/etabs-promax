@@ -297,6 +297,31 @@ static class SapMoreDefinitionsTests
                     Check(wrong.Count == 0, $"{wrong.Count} different: " + string.Join("; ", wrong.Take(6)));
                 });
 
+        // SAP2000's own change, made by the Engine: a list of "before.sdb after.sdb", each pair saved by SAP2000 26.3 around one change (NPQ8, 2026-12-31).
+        // The Engine reads the second file, saves it into the first, and SAP2000's text of both must be the same.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_NPQ") is { Length: > 0 } pairs && File.Exists(pairs))
+            foreach (var pair in File.ReadAllLines(pairs).Select(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Where(p => p.Length == 2))
+                yield return ($"sap2000's own change, made by the Engine: {Path.GetFileName(pair[1])}", () =>
+                {
+                    var folder = Path.GetDirectoryName(Path.GetFullPath(pairs))!;
+                    var (before, after, output) = (Path.Combine(folder, pair[0]), Path.Combine(folder, pair[1]), Path.Combine(Path.GetTempPath(), "cpm-npq-" + Guid.NewGuid().ToString("N")[..8] + ".sdb"));
+                    try
+                    {
+                        var saved = SdbSave.Save(before, S2kReader.Read(S2kWriter.Write(SdbSave.Open(after)).Text, "m").Model, output, null);
+                        Check(saved.Written, "not written: " + string.Join("; ", saved.Refused));
+                        var (mine, theirs) = (Of(SdbModel.S2k(ProgramFile.Read(output)).Text), Of(SdbModel.S2k(ProgramFile.Read(after)).Text));
+                        var wrong = theirs.Keys.Union(mine.Keys).Where(t => !t.StartsWith("PROGRAM CONTROL", StringComparison.OrdinalIgnoreCase))
+                            // A standard vehicle with a scale is written as a general one of the same loads, on purpose.
+                            .Where(t => !(Path.GetFileName(after).StartsWith("V1-", StringComparison.Ordinal) && t.StartsWith("VEHICLES ", StringComparison.OrdinalIgnoreCase)))
+                            .Where(t => !Lines(mine, t).SequenceEqual(Lines(theirs, t))).ToList();
+                        Check(wrong.Count == 0, "different: " + string.Join("; ", wrong.Take(6).Select(t => t + ": " + string.Join(" / ", Lines(theirs, t).Except(Lines(mine, t)).Take(2).Concat(["ours:"]).Concat(Lines(mine, t).Except(Lines(theirs, t)).Take(2))))));
+                    }
+                    finally { File.Delete(output); }
+                    static List<string> Lines(IReadOnlyDictionary<string, Rows> all, string table) =>
+                        [.. (all.GetValueOrDefault(table) ?? []).Select(r => string.Join(" ", r.Where(x => x.Key != "GUID").OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + Round(x.Value)))).Order(StringComparer.Ordinal)];
+                    static string Round(string v) => double.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d.ToString("G9", System.Globalization.CultureInfo.InvariantCulture) : v;
+                });
+
         // The files for the PC check: every definition in one copy of a model, the named sets in another (CPM_SAP_PC=<out folder>).
         if (Environment.GetEnvironmentVariable("CPM_SAP_PC") is { Length: > 0 } outTo)
             foreach (var sdb in (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
