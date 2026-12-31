@@ -66,6 +66,7 @@ public static partial class EdbSave
                 plan.Insert(0, (what, e => e.DeletePanel(key, o.Name)));
                 edits.Add(what);
             }
+            var first = plan.Count;
             foreach (var o in now)
             {
                 var had = was.Find(w => w.Name == o.Name);
@@ -74,6 +75,7 @@ public static partial class EdbSave
                 plan.Add((what, e => e.SetPanel(target, key, o)));
                 edits.Add(what);
             }
+            if (EdbEdits.PanelNamedTwice(records, key) && (plan.Count > first || was.Exists(o => !now.Exists(n => n.Name == o.Name)))) plan.Insert(0, ($"{kind.Word}s of one name named apart", e => e.NamePanelsApart(key)));
         }
     }
 

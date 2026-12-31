@@ -111,7 +111,10 @@ public static class DesignResults
 
     public static bool IsDesignTable(string table) => FamilyOf(table) is not null;
 
-    /// <summary>Above this many frames and areas together a model is said to be large: the design check in ETABS was made on 76.</summary>
+    /// <summary>
+    /// Above this many frames and areas together a model is said to be large: most designs were checked in ETABS on 76. Concrete frame design
+    /// was checked on a large one too (1,721 frames, 1,073 areas, 2026-12-31): its 11 tables, 2,651,005 values, all the same.
+    /// </summary>
     internal const int LargeForDesign = 1000;
 
     /// <summary>
@@ -133,15 +136,14 @@ public static class DesignResults
             return not;
         }
         if (program.Key != "etabs") return not;
-        var any = false;
         foreach (var name in shown)
         {
             if (FamilyOf(name) is not { } f) continue;
-            any = true;
             // ETABS 23.2's own rows of 2026-12-30 were the same for concrete shells, encased columns, masonry and composite walls: only steel connections are left.
             if (f == Connection && !not.Contains(f.Name)) not.Add(f.Name);
         }
-        if (any && objects > LargeForDesign) not.Add("every design of a model this large");
+        if (objects > LargeForDesign)
+            not.AddRange(shown.Select(FamilyOf).OfType<Family>().Where(f => f != Concrete && f != Connection).Select(f => f.Name + " of a model this large").Distinct());
         return not;
     }
 

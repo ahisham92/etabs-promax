@@ -89,12 +89,50 @@ try {
     $t = Text $moved
     Check ($t.Contains('PlugInPath=' + (Join-Path $folder 'CsiProMaxPlugin.dll')) -and -not $t.Contains('Old place')) 'an entry naming another copy names this install now'
 
+    # ETABS 23 and SAP2000 26 keep a second list in a .settings file. On Ahmed's PC (2026-12-31) it held CSI ProMax with
+    # m_Hide true, and the Tools menu left it out although the .ini named it. The text is as ETABS 23.2 wrote it.
+    function Entry([string]$name, [string]$path, [string]$hide) {
+        "  &lt;string&gt;" + [char]0xFEFF + "&amp;lt;?xml version=`"1.0`" encoding=`"utf-8`"?&amp;gt;&amp;lt;PlugIn&amp;gt;&amp;lt;ClassID&amp;gt;S_PlugIn&amp;lt;/ClassID&amp;gt;&amp;lt;ClassVersion&amp;gt;1&amp;lt;/ClassVersion&amp;gt;&amp;lt;m_name&amp;gt;$name&amp;lt;/m_name&amp;gt;&amp;lt;m_Path&amp;gt;$path&amp;lt;/m_Path&amp;gt;&amp;lt;m_Text&amp;gt;CSI ProMax&amp;lt;/m_Text&amp;gt;&amp;lt;m_found&amp;gt;false&amp;lt;/m_found&amp;gt;&amp;lt;m_Info /&amp;gt;&amp;lt;m_Hide&amp;gt;$hide&amp;lt;/m_Hide&amp;gt;&amp;lt;/PlugIn&amp;gt;&lt;/string&gt;`r`n"
+    }
+    $xmlHead = "<?xml version=`"1.0`" encoding=`"utf-8`"?>`r`n<Settings>`r`n  <Plugin1Name>`r`n  </Plugin1Name>`r`n  <PlugIn>&lt;?xml version=`"1.0`" encoding=`"utf-16`"?&gt;`r`n&lt;ArrayOfString xmlns:xsi=`"http://www.w3.org/2001/XMLSchema-instance`" xmlns:xsd=`"http://www.w3.org/2001/XMLSchema`""
+    $xmlTail = "</PlugIn>`r`n  <trackAnalytics>True</trackAnalytics>`r`n</Settings>"
+    $mark = New-Object Text.UTF8Encoding($true)
+    $inUse = Join-Path $folder 'CsiProMaxPlugin.dll'
+    $xml = Join-Path (Split-Path -Parent $etabs) 'ETABSv23.settings'
+    $hidden = $xmlHead + "&gt;`r`n" + (Entry 'CsiProMaxPlugin' $inUse 'true') + '&lt;/ArrayOfString&gt;' + $xmlTail
+    [IO.File]::WriteAllText($xml, $hidden, $mark)
+    & $keeper @common
+    Check ([IO.File]::ReadAllText($xml) -ceq ($xmlHead + ' /&gt;' + $xmlTail)) 'an entry of ours marked hidden is taken out of the .settings file, and the rest of it is kept'
+    Check ([IO.File]::ReadAllBytes($xml)[0] -eq 0xEF) 'the .settings file keeps its encoding mark'
+    Check ([IO.File]::ReadAllText($xml + '.before-csi-promax') -ceq $hidden) 'a copy of the .settings file is kept first'
+    Check ((Text $etabs) -match 'PlugInName=CsiProMaxPlugin') 'and the .ini names CSI ProMax, for the program to take in again'
+    Check ((Get-Content -Raw -LiteralPath (Join-Path $state 'keep-plugins.log')) -match 'ETABS 23: the program had marked CSI ProMax as hidden') 'the log says so'
+    $theirs = Entry 'Else' 'C:\Else\Else.dll' 'true'
+    $shownText = $xmlHead + "&gt;`r`n" + $theirs + (Entry 'CsiProMaxPlugin' $inUse 'false') + '&lt;/ArrayOfString&gt;' + $xmlTail
+    [IO.File]::WriteAllText($xml, $shownText, $mark)
+    & $keeper @common
+    Check ([IO.File]::ReadAllText($xml) -ceq $shownText) "an entry of ours that is not hidden stays, and so does another vendor's hidden one"
+    $source = Get-Content -Raw -LiteralPath $keeperFile
+    Check ($source -match "if \(Test-Open \`$item.Plugin.Program \`$item.Number\) \{ return 'open' \}") 'the .settings file of an open program is left until it is closed'
+
     # UTF-16 settings keep their encoding.
     $utf16 = Join-Path (New-Item -ItemType Directory -Force -Path (Join-Path $settings 'SAFE 23')).FullName 'SAFE.ini'
     [IO.File]::WriteAllBytes($utf16, [byte[]](0xFF, 0xFE) + [Text.Encoding]::Unicode.GetBytes($emptied))
     & $keeper @common
     $bytes = [IO.File]::ReadAllBytes($utf16)
     Check ($bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE -and ([Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2) -match 'PlugInName=CsiProMaxSafePlugin')) 'a UTF-16 settings file keeps its encoding'
+
+    # A program closed and opened again within the minute (Ahmed's ETABS, 2026-12-31): the wait ends as one closes.
+    $watching = [scriptblock]::Create(([regex]::Match($source, '(?s)function Get-Running \{.*?\r?\n(?=function Invoke-Watch)').Value) + "`nWait-Look 30")
+    & {
+        $plugins = @([pscustomobject]@{ Program = 'ETABS' })
+        $script:asked = 0
+        function Get-Process { $script:asked++; if ($script:asked -le 2) { [pscustomobject]@{ Id = 11 }; [pscustomobject]@{ Id = 12 } } else { [pscustomobject]@{ Id = 12 } } }
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        & $watching
+        Check ($script:asked -eq 3 -and $clock.Elapsed.TotalSeconds -lt 20) 'the next look comes as soon as a program has closed, not a minute later'
+    }
+    Check ($source.Contains('Wait-Look ([Math]::Max(5, $Every))')) 'the watcher waits that way'
 
     # The no-window launcher (Ahmed 2026-12-01: a PowerShell window flashed once an hour on every PC). The task and the
     # Startup shortcut run wscript.exe on keep-plugins.vbs, which starts PowerShell with window style 0; paths with
@@ -135,6 +173,7 @@ try {
 
     # Uninstall: CSI ProMax taken out of every list that holds only it; other vendors' lists left alone; files kept.
     & $uninstall -Folder $folder -SettingsRoot $settings -StateRoot $state -KeeperFile $keeperFile -NoProcessCheck -NoShortcuts *> $null
+    Check ([IO.File]::ReadAllText($xml) -ceq ($xmlHead + "&gt;`r`n" + $theirs + '&lt;/ArrayOfString&gt;' + $xmlTail)) "uninstall takes CSI ProMax out of the .settings file too, and leaves another vendor's entry"
     foreach ($file in $etabs, $safe, $sap, $moved, $utf16) {
         if ($file -eq $utf16) { $b = [IO.File]::ReadAllBytes($file); $t = [Text.Encoding]::Unicode.GetString($b, 2, $b.Length - 2) } else { $t = Text $file }
         Check ($t -match 'NumberPlugIns=0' -and $t -notmatch 'CsiProMax') "uninstall takes CSI ProMax out: $(Split-Path -Leaf (Split-Path -Parent $file))"

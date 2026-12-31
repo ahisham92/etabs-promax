@@ -34,6 +34,8 @@ public static class ToolsMenu
         Added,
         /// <summary>It named a file that is no longer there, or was listed more than once, and names this install now, once.</summary>
         Moved,
+        /// <summary>The program had it marked as hidden in its own .settings file: that entry is taken out, and the list names CSI ProMax afresh.</summary>
+        Shown,
         /// <summary>It is listed.</summary>
         Already,
         /// <summary>It is missing and could be added (asked for without changing anything).</summary>
@@ -56,13 +58,14 @@ public static class ToolsMenu
     public sealed record Entry(string Label, CsiProgram Program, int Number, string Ini, State State, string Path)
     {
         /// <summary>True when Tools > CSI ProMax is there the next time the program opens.</summary>
-        public bool Listed => State is State.Added or State.Moved or State.Already or State.Running;
+        public bool Listed => State is State.Added or State.Moved or State.Shown or State.Already or State.Running;
 
         /// <summary>One line for the engineer.</summary>
         public string Says => State switch
         {
             State.Added => $"{Label}: CSI ProMax was missing from the Tools menu and is added now. Open {Label} again to see it.",
             State.Moved => $"{Label}: the Tools menu named a CSI ProMax file that is gone or a copy outside the installed folder, or named CSI ProMax twice, and names this install now, once.",
+            State.Shown => $"{Label}: {Label} had marked CSI ProMax as hidden in its own settings, so the Tools menu left it out. That mark is taken away now. Open {Label} again to see it.",
             State.Already => $"{Label}: CSI ProMax is in the Tools menu.",
             State.Missing => $"{Label}: CSI ProMax is not in the Tools menu, and can be added.",
             State.Running => $"{Label}: CSI ProMax is in the Tools menu: this window was opened from it. {Label} writes its plug-in list to its settings file when it closes, so the file does not list it yet; if it is still missing after {Label} closes, CSI ProMax adds it then.",
@@ -178,7 +181,11 @@ public static class ToolsMenu
                 var label = $"{plugIn.Program.Name} {number}";
                 var path = installFolder is null ? plugIn.Dll : System.IO.Path.Combine(installFolder, plugIn.Dll);
                 State state;
-                try { state = Register(ini, plugIn.Name, installFolder is null ? null : path, () => isOpen(plugIn.Program, number), change, mine); }
+                try
+                {
+                    state = Register(ini, plugIn.Name, installFolder is null ? null : path, () => isOpen(plugIn.Program, number), change, mine);
+                    if (state is State.Already or State.Added or State.Moved && Show(folder, plugIn, () => isOpen(plugIn.Program, number), change) is { } shown) state = shown;
+                }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or System.Security.SecurityException) { state = State.Unknown; }
                 // Missing from the file of the very program this window was started from: the program has it.
                 if (state is State.Open or State.Missing or State.Others or State.Unknown && string.Equals(label, OpenedFrom, StringComparison.OrdinalIgnoreCase)) state = State.Running;
@@ -280,6 +287,51 @@ public static class ToolsMenu
             .Concat([lines[start], indent + "NumberPlugIns=1", indent + "PlugInName=" + name, indent + "PlugInMenuText=" + MenuText, indent + "PlugInPath=" + path])
             .Concat(kept).Concat(lines.Skip(end));
         return (state, string.Join(newline, all));
+    }
+
+    /// <summary>
+    /// The program's second plug-in list. ETABS 23 and SAP2000 26 keep one in &lt;Program&gt;v&lt;number&gt;.settings as well, take
+    /// what the .ini names into it, and write the .ini back with NumberPlugIns=0. On Ahmed's PC (2026-12-31 02:50) both
+    /// held CSI ProMax with m_Hide true: the .ini named it again before ETABS 23 was started, and the Tools menu still
+    /// left it out, and Add/Show Plugins > Add did nothing. So an entry of ours that is marked hidden is taken out, which
+    /// leaves the two files as they are after a first install; an entry that is not hidden, and every other plug-in's,
+    /// stays as it is. Null: nothing was hidden.
+    /// </summary>
+    private static State? Show(string folder, PlugIn plugIn, Func<bool> open, bool change)
+    {
+        State? state = null;
+        foreach (var file in Directory.GetFiles(folder, plugIn.Program.Name + "*.settings"))
+        {
+            // Every byte is kept as it is: the names looked for are plain ASCII.
+            if (WithoutHidden(Encoding.Latin1.GetString(File.ReadAllBytes(file)), plugIn.Dll) is not { } edited) continue;
+            if (!change) return State.Missing;
+            if (open()) return State.Open;
+            var backup = file + ".before-csi-promax";
+            if (!File.Exists(backup)) File.Copy(file, backup);
+            File.WriteAllBytes(file, Encoding.Latin1.GetBytes(edited));
+            state = State.Shown;
+        }
+        return state;
+    }
+
+    /// <summary>The PlugIn element of a .settings file: a list of strings, each a plug-in written as XML, so escaped twice.</summary>
+    internal static readonly Regex SettingsList = new(@"<PlugIn>.*?</PlugIn>", RegexOptions.Singleline | RegexOptions.CultureInvariant);
+
+    /// <summary>The .settings text without the entries of <paramref name="dll"/> that are marked hidden; null when there is none.</summary>
+    internal static string? WithoutHidden(string text, string dll)
+    {
+        var list = SettingsList.Match(text);
+        if (!list.Success) return null;
+        var kept = Regex.Replace(list.Value, @"\r?\n?[ \t]*&lt;string&gt;(.*?)&lt;/string&gt;", m =>
+        {
+            var path = Regex.Match(m.Groups[1].Value, @"&amp;lt;m_Path&amp;gt;(.*?)&amp;lt;/m_Path&amp;gt;", RegexOptions.Singleline);
+            var hidden = Regex.IsMatch(m.Groups[1].Value, @"&amp;lt;m_Hide&amp;gt;\s*true\s*&amp;lt;/m_Hide&amp;gt;", RegexOptions.IgnoreCase);
+            return hidden && path.Success && FileName(path.Groups[1].Value.Trim()).Equals(dll, StringComparison.OrdinalIgnoreCase) ? "" : m.Value;
+        }, RegexOptions.Singleline);
+        if (kept == list.Value) return null;
+        // A list with nothing left in it, as the program itself writes one.
+        kept = Regex.Replace(kept, @"(&lt;ArrayOfString[^&]*)&gt;\s*&lt;/ArrayOfString&gt;", "$1 /&gt;");
+        return text[..list.Index] + kept + text[(list.Index + list.Length)..];
     }
 
     private static string FileName(string path) => path.Replace('\\', '/').Split('/').Last();

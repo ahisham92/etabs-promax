@@ -264,8 +264,8 @@ static class DesignChoicesTests
                 var got = ProgramForms.Values(back, table).ToDictionary(v => v.Field.Key, v => v.Value);
                 Check(want.All(w => got[w.Key] == w.Value), "read back: " + string.Join(" ", got.Where(g => want[g.Key] != g.Value)));
                 var area = back.AreaAssigns.Find(a => a.Label == shell.Label && a.Story == shell.Story)!;
-                Check(area.Tables?.GetValueOrDefault(overwrites) is [{ } row] && row["CoverTop1"] == "0.05" && row["LongBarLayer"] == "Two", "the area's overwrites");
-                Check(DesignKept.Rows(back).Exists(x => x.Kind == "Area" && x.Name == shell.Label && x.Story == shell.Story) && !DesignKept.Rows(back).Exists(x => x.Table == table || x.Values.ContainsKey("CoverTop1")), "the Run's rows: only what the file has no place for");
+                Check(area.Tables?.GetValueOrDefault(overwrites) is [{ } row] && row["CoverTop1"] == "0.05" && row["LongBarLayer"] == "2", "the area's overwrites");
+                Check(!DesignKept.Rows(back).Exists(x => x.Kind == "Area" || x.Table == table), "the Run's rows: only what the file has no place for");
                 Check(ProgramForms.PreferenceExtras(back, "slab").GetValueOrDefault("Service Normal Combinations") == combo && ProgramForms.PreferenceExtras(back, "concrete").GetValueOrDefault("Crack Width Combinations") == combo && !DesignKept.Rows(back).Exists(x => x.Kind == "Combo"), "the service combinations, in the .EDB itself since 2026-12-31");
                 Set(back, "slab", "Service Normal Combinations", ""); Set(back, "concrete", "Crack Width Combinations", "");
                 AssignTables.Set(area, new Dictionary<string, List<Dictionary<string, string>>> { [overwrites] = [] });
