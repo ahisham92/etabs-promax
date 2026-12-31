@@ -220,7 +220,7 @@ html.live #menubar .brand{display:none}
 #grid{flex:1;overflow:auto;position:relative;font-variant-numeric:tabular-nums}
 #grid table{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:11.5px;width:max-content;min-width:100%}
 #grid th,#grid td{border-right:1px solid var(--line2);border-bottom:1px solid var(--line2);padding:0 6px;height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
-#grid td.r{text-align:right}
+#grid td.r{text-align:right}#grid tbody tr td.found{background:#ffd54a;color:#000}
 #grid thead th{position:sticky;top:0;background:var(--title);font-weight:600;cursor:default;z-index:1;border-bottom:1px solid var(--line)}
 #grid thead tr.f th{top:21px;padding:1px 2px;cursor:default;background:var(--chrome)}
 #grid thead tr.f input{width:100%;height:18px;font-size:11px;padding:0 3px;border-radius:0}
@@ -482,6 +482,7 @@ footer select{font-size:11.5px}footer [hidden]{display:none!important}footer>sel
 @media (max-width:1000px){#explorer{display:none}#right{width:250px}#strip{display:none}}
 @media (max-width:700px){main{flex-direction:column}#right{width:auto;max-width:none;border-left:0;border-top:1px solid var(--line);height:36%}#tlist{display:none}}
 .idbT{border-collapse:collapse;background:#fff;font-size:12px}.idbT th,.idbT td{border:1px solid #c8c8c8;padding:1px 5px;white-space:nowrap}.idbT thead th{background:#f0f0f0;font-weight:normal;position:sticky;top:0}.idbT th[data-rh]{background:#f0f0f0;text-align:right;min-width:34px;cursor:default}.idbT th.on{background:#cfe3ff}.idbBar{display:flex;align-items:center;gap:2px;margin:4px 0}.idbBar button{min-width:26px;padding:1px 3px}
+#boxTip { position: fixed; z-index: 9999; padding: 2px 7px; font-size: 12px; background: #ffffe1; color: #000; border: 1px solid #767676; pointer-events: none; } #boxTip.bad { color: #b00020; }
 /* Help > Documentation: the installed program's manuals by folder. */
 .mnG summary { cursor: default; padding: 3px 6px; font-weight: 600; } .mnR { padding: 2px 6px 2px 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
 .mnR:hover { background: #e5f3ff; color: #000; } .mnR.on { background: #0078d7; color: #fff; }
@@ -1518,7 +1519,7 @@ button,select,label,summary,input[type=checkbox],input[type=radio]{cursor:defaul
         <div id="tlist"><input id="tfind" placeholder="Find a table"><div id="tnames"></div></div>
         <div class="split" id="splitTables" title="Drag to widen or narrow"></div>
         <div id="tmain">
-          <div id="tbar"><b id="tname"></b><label>Load case <select id="tcase"></select></label><label><input type="checkbox" id="tsel">Selected objects only</label><button id="tpick" title="Select the objects of the shown rows in the model">Select in model</button><button id="tcopy" title="Copy the shown rows (tab separated, for Excel)">Copy</button><button id="tcsv" title="Save the shown rows as a CSV file Excel opens">Export to Excel (CSV)</button><span class="kv" id="count"></span></div>
+          <div id="tbar"><button id="tback" title="Back to the table before" disabled>&#9664;</button><b id="tname"></b><label>Load case <select id="tcase"></select></label><label><input type="checkbox" id="tsel">Selected objects only</label><input id="tgo" placeholder="Find in table" title="Enter goes to the next cell with these words, Shift+Enter to the one before. The boxes under the headings filter: words, >0.9, =B12" style="width:130px"><button id="tpick" title="Select the objects of the shown rows in the model">Select in model</button><button id="tcopy" title="Copy the shown rows (tab separated, for Excel)">Copy</button><button id="tcsv" title="Save the shown rows as a CSV file Excel opens">Export to Excel (CSV)</button><span id="tpages" hidden><button id="tpgP" title="The rows before">&#9664;</button><span id="tpgN"></span><button id="tpgX" title="The rows after">&#9654;</button></span><span class="kv" id="count"></span></div>
           <div id="grid"></div>
         </div>
       </div>
@@ -10381,7 +10382,9 @@ $("tfind").addEventListener("input", listTables);
 const nameCol = t => col(t.fields, "UniqueName", "Unique Name", "Label", "Frame", "Joint", "Point", "Name");
 function pickTable(name) {
   if (!tables[name]) return;
-  tCur = name; tSort = -1; tDown = false; rowSel.clear();
+  if (tCur && tCur !== name && tables[tCur] && !tGoingBack) { tTrail.push({name: tCur, filt: tFilt.slice(), sort: tSort, down: tDown}); if (tTrail.length > 30) tTrail.shift(); }
+  $("tback").disabled = !tTrail.length;
+  tCur = name; tSort = -1; tDown = false; tPage = 0; tFound = null; rowSel.clear();
   const t = tables[name];
   tFilt = t.fields.map(() => "");
   const c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo", "Case");
@@ -10402,13 +10405,14 @@ function pickTable(name) {
   $("grid").innerHTML = `<table><colgroup><col style="width:48px">${tWide.map(w => `<col style="width:${w}px">`).join("")}</colgroup><thead><tr><th class="rn">#</th>${t.fields.map((f, i) => `<th data-i="${i}" title="Sort by ${esc(f)}">${esc(f)}</th>`).join("")}</tr><tr class="f"><th class="rn"></th>${t.fields.map((f, i) => `<th><input data-f="${i}" placeholder="${numeric[i] ? "&gt;0, &lt;5" : "filter"}"></th>`).join("")}</tr></thead><tbody></tbody></table>`;
   $("grid").querySelectorAll("thead th[data-i]").forEach(th => th.onclick = () => { const i = +th.dataset.i; tDown = tSort === i ? !tDown : false; tSort = i; drawTable(); });
   $("grid").querySelectorAll("[data-f]").forEach(inp => inp.oninput = () => { tFilt[+inp.dataset.f] = inp.value.trim(); drawTable(); });
-  $("grid").scrollTop = 0;
+  $("grid").scrollTop = 0; tHideCols();
   listTables(); drawTable();
 }
 function cellTest(s) {
   // ">0.9", "<= -10", "=B12", "!=0" compare; anything else is "contains".
   const m = s.match(/^(>=|<=|!=|>|<|=)\s*(.*)$/);
-  if (m) { const v = parseFloat(m[2]), op = m[1]; if (isNaN(v)) return x => op === "=" ? String(x).toLowerCase() === m[2].toLowerCase() : op === "!=" ? String(x).toLowerCase() !== m[2].toLowerCase() : true; return x => { const a = parseFloat(x); if (isNaN(a)) return false; return op === ">" ? a > v : op === "<" ? a < v : op === ">=" ? a >= v : op === "<=" ? a <= v : op === "=" ? a === v : a !== v; }; }
+  if (m) { const v = m[2].trim() === "" ? NaN : Number(m[2]), op = m[1]; // "=12A" is a name, not 12
+    if (isNaN(v)) return x => op === "=" ? String(x).toLowerCase() === m[2].toLowerCase() : op === "!=" ? String(x).toLowerCase() !== m[2].toLowerCase() : true; return x => { const a = parseFloat(x); if (isNaN(a)) return false; return op === ">" ? a > v : op === "<" ? a < v : op === ">=" ? a >= v : op === "<=" ? a <= v : op === "=" ? a === v : a !== v; }; }
   const low = s.toLowerCase(); return x => String(x).toLowerCase().includes(low);
 }
 function drawTable() {
@@ -10419,10 +10423,12 @@ function drawTable() {
   const oneMode = t.later && later.modes.has(cv), mst = oneMode ? col(t.fields, "StepType", "Step Type") : -1, msn = oneMode ? col(t.fields, "StepNum", "Step Num", "StepNumber", "Step Number") : -1;
   const tests = tFilt.map((s, i) => s ? [i, cellTest(s)] : null).filter(Boolean);
   const names = $("tsel").checked && nc >= 0 ? new Set([...sel].map(objOf).filter(Boolean).map(o => o.name).concat([...sel].map(objOf).filter(Boolean).flatMap(o => (o.type === "f" ? [o.ia, o.ib] : o.idx).filter(i => i >= 0).map(i => String(points[i][0]))))) : null;
-  tRows = [];
+  tRows = []; tFound = null;
   for (let i = 0; i < t.rows.length; i++) { const r = t.rows[i]; if (cv && c >= 0 && (oneMode ? caseKey(t, r, c, mst, msn) : String(r[c])) !== cv) continue; if (names && !names.has(String(r[nc]))) continue; if (tests.length && !tests.every(([k, f]) => f(r[k]))) continue; tRows.push(i); }
   if (tSort >= 0) { const k = tSort, nm = t.numeric && t.numeric[k]; tRows.sort((a, b) => { const x = t.rows[a][k], y = t.rows[b][k]; const d = nm ? (parseFloat(x) || 0) - (parseFloat(y) || 0) : String(x).localeCompare(String(y), undefined, {numeric: true}); return tDown ? -d : d; }); }
   $("count").textContent = tRows.length.toLocaleString() + " of " + t.rows.length.toLocaleString() + " rows" + (t.left_out ? " · " + t.left_out.toLocaleString() + " more were not packed" : "") + (t.said ? " · " + t.said : "");
+  tPage = Math.min(tPage, Math.max(0, Math.ceil(tRows.length / TPAGE) - 1));
+  $("tpages").hidden = tRows.length <= TPAGE; if (tRows.length > TPAGE) $("tpgN").textContent = ` ${(tPage * TPAGE + 1).toLocaleString()} to ${Math.min(tRows.length, (tPage + 1) * TPAGE).toLocaleString()} `;
   $("grid").querySelectorAll("thead th[data-i]").forEach(th => { const i = +th.dataset.i; th.textContent = t.fields[i] + (i === tSort ? (tDown ? " ▼" : " ▲") : ""); });
   paintRows();
 }
@@ -10430,11 +10436,11 @@ const ROW = 20;
 function paintRows() {
   // Only the rows in sight are made, so a table of sixty thousand rows scrolls as fast as one of sixty.
   const t = tables[tCur], grid = $("grid"), body = grid.querySelector("tbody"); if (!t || !body) return;
-  const head = grid.querySelector("thead").offsetHeight || 42, top = Math.max(0, grid.scrollTop - head), first = Math.max(0, Math.floor(top / ROW) - 8), last = Math.min(tRows.length, first + Math.ceil(grid.clientHeight / ROW) + 18);
+  const head = grid.querySelector("thead").offsetHeight || 42, top = Math.max(0, grid.scrollTop - head), first = Math.max(0, Math.floor(top / ROW) - 8), from = tPage * TPAGE, len = Math.min(TPAGE, tRows.length - from), last = Math.min(len, first + Math.ceil(grid.clientHeight / ROW) + 18), dec = tFormat(false).dec || {};
   const n = t.fields.length, nc = nameCol(t), selNames = nc >= 0 ? new Set([...sel].map(objOf).filter(Boolean).map(o => o.name)) : null;
   let h = first ? `<tr style="height:${first * ROW}px"><td colspan="${n + 1}" style="border:0;padding:0"></td></tr>` : "";
-  for (let k = first; k < last; k++) { const i = tRows[k], r = t.rows[i]; h += `<tr data-r="${i}" class="${rowSel.has(i) || (selNames && selNames.has(String(r[nc]))) ? "on" : ""}"><td class="rn">${k + 1}</td>${r.map((v, j) => `<td class="${t.numeric && t.numeric[j] ? "r" : ""}">${esc(v)}</td>`).join("")}</tr>`; }
-  if (last < tRows.length) h += `<tr style="height:${(tRows.length - last) * ROW}px"><td colspan="${n + 1}" style="border:0;padding:0"></td></tr>`;
+  for (let k = first; k < last; k++) { const i = tRows[from + k], r = t.rows[i]; h += `<tr data-r="${i}" class="${rowSel.has(i) || (selNames && selNames.has(String(r[nc]))) ? "on" : ""}"><td class="rn">${from + k + 1}</td>${r.map((v, j) => `<td data-j="${j}" class="${t.numeric && t.numeric[j] ? "r" : ""}${tFound && tFound[0] === i && tFound[1] === j ? " found" : ""}">${esc(dec[t.fields[j]] !== undefined && v !== "" && v !== null && Number.isFinite(Number(v)) ? Number(v).toFixed(dec[t.fields[j]]) : v)}</td>`).join("")}</tr>`; }
+  if (last < len) h += `<tr style="height:${(len - last) * ROW}px"><td colspan="${n + 1}" style="border:0;padding:0"></td></tr>`;
   body.innerHTML = h;
   body.querySelectorAll("tr[data-r]").forEach(tr => tr.onclick = e => {
     const i = +tr.dataset.r; if (!(e.ctrlKey || e.metaKey)) rowSel.clear(); rowSel.has(i) && (e.ctrlKey || e.metaKey) ? rowSel.delete(i) : rowSel.add(i);
@@ -10442,6 +10448,54 @@ function paintRows() {
     paintRows();
   });
 }
+// ---- The Tables panel's find, links between tables, pages and column formats (Ahmed 2026-12-31, for ETABS, SAP2000 and SAFE models;
+// what they do is from Cobalt, by Joey (cubicrootofi), 3.17 of the list). A browser draws no more than about 1.6 million rows in one
+// height, so a longer table comes in pages. A format changes what is shown, never what is copied or exported. ----
+const TPAGE = 1000000, tTrail = []; let tPage = 0, tFound = null, tGoingBack = false;
+const tFormat = keep => { const all = etoLocal.tables || {}; if (!keep) return all[tCur] || {}; etoLocal.tables = all; return all[tCur] = all[tCur] || {}; };
+function tHideCols() {
+  let e = document.getElementById("tHidden"); if (!e) { e = document.createElement("style"); e.id = "tHidden"; document.head.appendChild(e); }
+  const t = tables[tCur], hide = tFormat(false).hide || []; if (!t) return;
+  e.textContent = t.fields.map((f, i) => hide.includes(f) ? `#grid col:nth-child(${i + 2}),#grid tr:not([style])>*:nth-child(${i + 2}){display:none}` : "").join("");
+}
+function tShowRow(k) { const at = Math.floor(k / TPAGE); if (at !== tPage) { tPage = at; drawTable(); } const g = $("grid"), y = (k - tPage * TPAGE) * ROW, h = g.clientHeight - (g.querySelector("thead").offsetHeight || 42); if (y < g.scrollTop || y > g.scrollTop + h - ROW) g.scrollTop = Math.max(0, y - h / 2); }
+function tFind(back) {
+  const t = tables[tCur], want = $("tgo").value.trim().toLowerCase(); if (!t || !want || !tRows.length) return;
+  const hide = tFormat(false).hide || [], cols = t.fields.map((f, i) => i).filter(i => !hide.includes(t.fields[i])), n = tRows.length, step = back ? -1 : 1;
+  let k = tFound ? tRows.indexOf(tFound[0]) : back ? n : -1, c = tFound ? cols.indexOf(tFound[1]) : back ? 0 : cols.length - 1;
+  if (k < 0 && tFound) k = 0;
+  for (let i = 0; i <= n; i++) {
+    for (c += step; c >= 0 && c < cols.length; c += step) if (k >= 0 && k < n && String(t.rows[tRows[k]][cols[c]] ?? "").toLowerCase().includes(want)) {
+      const f = [tRows[k], cols[c]]; tShowRow(k); tFound = f; paintRows(); const el = $("grid").querySelector("td.found"); if (el) el.scrollIntoView({block: "nearest", inline: "nearest"}); return; }
+    k += step; if (k >= n) k = 0; if (k < 0) k = n - 1; c = back ? cols.length : -1;
+  }
+  tFound = null; paintRows(); hmSay(`"${$("tgo").value.trim()}" is not in the rows shown.`, true);
+}
+$("tgo").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); tFind(e.shiftKey); } }; $("tgo").oninput = () => { tFound = null; };
+$("tpgP").onclick = () => { if (tPage) { tPage--; $("grid").scrollTop = 0; drawTable(); } }; $("tpgX").onclick = () => { if ((tPage + 1) * TPAGE < tRows.length) { tPage++; $("grid").scrollTop = 0; drawTable(); } };
+function tFilter(i, text) { tFilt[i] = text; const b = $("grid").querySelector(`[data-f="${i}"]`); if (b) b.value = text; }
+$("tback").onclick = () => { let was; while ((was = tTrail.pop()) && !tables[was.name]); if (!was) { $("tback").disabled = true; return; } tGoingBack = true; try { pickTable(was.name); } finally { tGoingBack = false; } was.filt.forEach((f, i) => { if (f) tFilter(i, f); }); tSort = was.sort; tDown = was.down; drawTable(); };
+// The other tables that have a row of this name: definitions first, then the object's other tables.
+function tLinks(value) {
+  const v = String(value ?? "").trim(); if (!v) return []; const out = [];
+  for (const [n, t] of Object.entries(tables)) { if (n === tCur || !t.fields.length || t.rows.length > 300000) continue; const k = nameCol(t); if (k >= 0 && t.rows.some(r => String(r[k]) === v)) out.push({n, k, def: t.group === "Model definition" ? 0 : 1}); }
+  return out.sort((a, b) => a.def - b.def || a.n.localeCompare(b.n));
+}
+function tColumnMenu(i) {
+  const t = tables[tCur], f = t.fields[i], fm = tFormat(false), hide = fm.hide || [], dec = (fm.dec || {})[f];
+  const put = g => { g(tFormat(true)); etoSave(); tHideCols(); paintRows(); }, sort = down => () => { tSort = i; tDown = down; drawTable(); };
+  return [["Sort Ascending", sort(false)], ["Sort Descending", sort(true)], ["Clear Sort", () => { tSort = -1; drawTable(); }, tSort >= 0], ["Clear All Filters", () => { tFilt.forEach((x, k) => tFilter(k, "")); drawTable(); }, tFilt.some(Boolean)], 0,
+    ["Decimal Places", [["As Read", () => put(m => { if (m.dec) delete m.dec[f]; }), true, () => dec === undefined], ...[0, 1, 2, 3, 4, 6].map(n => [String(n), () => put(m => { (m.dec = m.dec || {})[f] = n; }), true, () => dec === n])], !!(t.numeric && t.numeric[i])],
+    ["Hide Column", () => put(m => { m.hide = [...hide, f]; }), hide.length < t.fields.length - 1], ["Show All Columns", () => put(m => { delete m.hide; }), hide.length > 0]];
+}
+$("grid").oncontextmenu = e => {
+  const t = tables[tCur], td = e.target.closest("tbody td[data-j]"), th = e.target.closest("thead th[data-i]"); if (!t || !td && !th) return; e.preventDefault(); e.stopPropagation();
+  const at = {getBoundingClientRect: () => ({left: e.clientX, bottom: e.clientY})}; if (th) return popMenu(at, tColumnMenu(+th.dataset.i));
+  const j = +td.dataset.j, r = t.rows[+td.parentElement.dataset.r], v = String(r[j] ?? ""), nc = nameCol(t), o = nc >= 0 && findObj(String(r[nc])), only = s => () => { tFilter(j, s + v); drawTable(); }, L = tLinks(v);
+  const go = l => () => { pickTable(l.n); tFilter(l.k, "=" + v); drawTable(); };
+  popMenu(at, [...(L.length ? [["Show in Table", L.slice(0, 20).map(l => [l.n, go(l)])]] : [["Show in Table", null, false]]), ["Show Object in the View", () => { sel.clear(); sel.add(o.id); selChanged(); zoomTo(panes[active], [o.id]); }, !!o], 0,
+    ["Only Rows with This Value", only("="), v !== ""], ["All Rows but This Value", only("!="), v !== ""], ["Copy Value", () => copyText(v), v !== ""], 0, ["Column", tColumnMenu(j)]]);
+};
 function markRows() { paintRows(); }
 $("grid").addEventListener("scroll", () => requestAnimationFrame(paintRows));
 function findObj(name) { return frames.find(f => f.name === name) || areas.find(a => a.name === name) || null; }
@@ -12143,6 +12197,100 @@ document.addEventListener("keydown", e => {
   const b = e.target; if (e.key !== "Enter" || !e.shiftKey || !b || b.tagName !== "INPUT" || !/^(text|number|)$/.test(b.type) || b.readOnly || b.disabled || !b.closest(".dlg") || !b.closest(".etgG") || b.id === "ccF" || (b.value.trim() !== "" && !Number.isFinite(Number(b.value)))) return;
   e.preventDefault(); e.stopPropagation(); csiCalculator(b);
 }, true);
+// ---- Number boxes take a formula and units (Ahmed 2026-12-31, 3.17 of the list from Cobalt, by Joey (cubicrootofi); built here from what it
+// does). In a number's box "3*2.4", "12 ft 6 in", "250 mm" or "5 kN/m^2" becomes the number in the unit the form shows beside the
+// box, before the form reads it; the result shows under the box while typing. A box for a name, a list or a date is left
+// alone. A unit is taken only when the form says the box's own: one it does not say is refused, never guessed. ----
+const boxUnits = (() => {
+  const L = {mm: 1e-3, cm: 1e-2, m: 1, km: 1e3, in: 0.0254, inch: 0.0254, ft: 0.3048, "'": 0.3048, '"': 0.0254}, F = {n: 1, kn: 1e3, mn: 1e6, kgf: 9.80665, tonf: 9806.65, tf: 9806.65, lb: 4.4482216152605, lbf: 4.4482216152605, kip: 4448.2216152605, kips: 4448.2216152605};
+  const out = {}; for (const k in L) out[k] = {v: L[k], l: 1, f: 0}; for (const k in F) out[k] = {v: F[k], l: 0, f: 1};
+  const made = (names, f, l, p) => names.split(" ").forEach(k => { out[k] = {v: out[f].v / out[l].v ** p, l: -p, f: 1}; });
+  made("pa", "n", "m", 2); made("kpa", "kn", "m", 2); made("mpa", "mn", "m", 2); out.gpa = {v: 1e9, l: -2, f: 1}; made("psi", "lb", "in", 2); made("ksi", "kip", "in", 2); made("psf", "lb", "ft", 2); made("ksf", "kip", "ft", 2); made("pcf", "lb", "ft", 3); made("kcf", "kip", "ft", 3); made("plf", "lb", "ft", 1); made("klf", "kip", "ft", 1);
+  return out;
+})();
+// The value of a formula: {v, l, f}, v in N and m when it has units, l and f the powers of length and force; null when it is none.
+function boxFormula(text) {
+  const t = String(text).trim().replace(/^=/, "").replace(/\u00b2/g, "^2").replace(/\u00b3/g, "^3").replace(/[\u00d7\u00b7]/g, "*").replace(/\u00f7/g, "/").replace(/\u2212/g, "-").replace(/''/g, '"');
+  const T = []; let at = 0, m; const re = /\s*(?:((?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?(?![\d.]))|([a-z]+)([23](?![\d.]))?|(\*\*|['"()+\-*/^]))/giy;
+  while (re.lastIndex < t.length) { if (!(m = re.exec(t))) return null; if (m[1]) T.push({n: +m[1]}); else if (m[2]) { T.push({w: m[2].toLowerCase()}); if (m[3]) T.push({o: "^"}, {n: +m[3]}); } else T.push(m[4] === "'" || m[4] === '"' ? {w: m[4]} : {o: m[4] === "**" ? "^" : m[4]}); }
+  if (!T.length) return null;
+  const pure = x => ({v: x, l: 0, f: 0}), plain = a => !a.l && !a.f, k = csiCalcRad ? 1 : Math.PI / 180, is = o => T[at] && T[at].o === o, no = () => { throw 0; };
+  const fn = {sin: x => Math.sin(x * k), cos: x => Math.cos(x * k), tan: x => Math.tan(x * k), asin: x => Math.asin(x) / k, acos: x => Math.acos(x) / k, atan: x => Math.atan(x) / k, abs: Math.abs, exp: Math.exp, ln: Math.log, log: Math.log10};
+  const unit = () => T[at] && T[at].w && Object.hasOwn(boxUnits, T[at].w);
+  const mul = (a, b, s) => ({v: s > 0 ? a.v * b.v : a.v / b.v, l: a.l + s * b.l, f: a.f + s * b.f}), add = (a, b, s) => a.l === b.l && a.f === b.f ? {v: a.v + s * b.v, l: a.l, f: a.f} : no();
+  const atom = () => {
+    const x = T[at++]; if (!x) no();
+    if (x.n !== undefined) return pure(x.n);
+    if (x.o === "(") { const v = sum(); if (!is(")")) no(); at++; return v; }
+    if (x.w === "pi") return pure(Math.PI);
+    if (x.w && (x.w === "sqrt" || Object.hasOwn(fn, x.w))) { if (!is("(")) no(); const v = atom(); if (x.w === "sqrt") return {v: Math.sqrt(v.v), l: v.l / 2, f: v.f / 2}; if (x.w === "abs") return {...v, v: Math.abs(v.v)}; return plain(v) ? pure(fn[x.w](v.v)) : no(); }
+    if (x.w && Object.hasOwn(boxUnits, x.w)) return {...boxUnits[x.w]};
+    return no();
+  };
+  const power = () => { const a = atom(); if (!is("^")) return a; at++; const b = signed(); return plain(b) ? {v: a.v ** b.v, l: a.l * b.v, f: a.f * b.v} : no(); };
+  // A number with its unit is one value: 250 mm, and 12 ft 6 in is their sum.
+  const value = () => { let a = power(); if (unit()) a = mul(a, power(), 1); while (T[at] && T[at].n !== undefined && a.l === 1 && !a.f && T[at + 1] && T[at + 1].w && Object.hasOwn(boxUnits, T[at + 1].w)) a = add(a, mul(power(), power(), 1), 1); return a; };
+  const signed = () => { if (is("-")) { at++; const a = signed(); return {...a, v: -a.v}; } if (is("+")) { at++; return signed(); } return value(); };
+  const term = () => { let a = signed(); for (;;) { if (is("*")) { at++; a = mul(a, signed(), 1); } else if (is("/")) { at++; a = mul(a, signed(), -1); } else return a; } };
+  const sum = () => { let a = term(); for (;;) { if (is("+")) { at++; a = add(a, term(), 1); } else if (is("-")) { at++; a = add(a, term(), -1); } else return a; } };
+  try { const v = sum(); return at === T.length && Number.isFinite(v.v) ? v : null; } catch (e) { if (e !== 0) throw e; return null; }
+}
+// A unit as a form writes it: "m", "(mm)", "kN-m/m", "kN/m\u00b2". Null when the words are no unit.
+function boxUnit(words) {
+  const t = String(words || "").trim().replace(/^[([]\s*|\s*[)\]]$/g, "").replace(/-/g, "*"); if (!t || t.length > 14 || !/^(1\s*\/\s*)?[a-z][a-z\d*/^().\u00b2\u00b3\s]*$/i.test(t) || /[a-z]\s+[a-z]/i.test(t)) return null;
+  if ((t.match(/[a-z]+/gi) || []).some(w => !Object.hasOwn(boxUnits, w.toLowerCase()))) return null;
+  const u = boxFormula(t); return u && (u.l || u.f) ? u : null;
+}
+// The unit beside the box, in its label or over its column.
+function boxUnitOf(b) {
+  const inside = w => { const s = String(w || "").trim(), m = /[([]([^()[\]]{1,14})[)\]]\s*:?\s*$/.exec(s) || /,\s*([^,]{1,12})$/.exec(s); return m ? boxUnit(m[1]) : null; };
+  const after = b.nextSibling && b.nextSibling.nodeType === 3 && b.nextSibling.textContent.trim() ? b.nextSibling.textContent : b.nextElementSibling && !b.nextElementSibling.querySelector("input,select") && !/^(INPUT|SELECT)$/.test(b.nextElementSibling.tagName) ? b.nextElementSibling.textContent : "";
+  const td = b.closest("td"); return boxUnit(after) || inside(boxLabel(b)) || (td && td.nextElementSibling && !td.nextElementSibling.querySelector("input,select") ? boxUnit(td.nextElementSibling.textContent) : null) || (td ? inside(boxColumn(td)) || inside((td.parentElement.cells[0] || {}).textContent) : null);
+}
+const boxColumn = td => { const h = td.closest("table") && [...td.closest("table").querySelectorAll("tr")].find(r => r.querySelector("th")); return h && h.cells[td.cellIndex] ? h.cells[td.cellIndex].textContent : ""; };
+const boxLabel = b => { const l = b.closest("label"), p = b.previousElementSibling; return l && l.textContent.trim() ? l.textContent : p && !/^(INPUT|SELECT|BUTTON)$/.test(p.tagName) ? p.textContent : b.title || b.getAttribute("aria-label") || ""; };
+const boxNotNumber = /\b(names?|labels?|ids?|titles?|prefix|suffix|notes?|descriptions?|dates?|files?|folders?|find|filter|search|replace|stor(y|ies)|groups?|tags?|comments?|units|formula|expression|spacings?|list|modes|cases?|sections?|materials?)\b/i;
+// True when the box holds a number and nothing else is meant by it: what it held when it was entered says so.
+function boxTakes(b) {
+  if (!b || b.tagName !== "INPUT" || b.readOnly || b.disabled || !b.closest(".dlg, #pobj") || b.closest("[data-nocalc]") || /^(ccF|ccR|caE)$/.test(b.id)) return false;
+  if (b.dataset.boxnum) return true; if (b.type !== "text") return false;
+  if (/^\s*=/.test(b.value)) return true;
+  const td = b.closest("td"); return !!b.dataset.boxwas && !boxNotNumber.test(boxLabel(b) + " " + (td ? boxColumn(td) : ""));
+}
+const boxPlain = t => /^\s*$|^\s*[-+]?[\d.,]*(e[-+]?\d*)?\s*$/i.test(t);
+function boxResult(b) {
+  if (boxPlain(b.value)) return null; const v = boxFormula(b.value); if (!v) return {};
+  if (!v.l && !v.f) return {text: String(+v.v.toPrecision(12)), unit: ""};
+  const u = boxUnitOf(b); if (!u) return {error: "The form does not say this box's unit: type the number without one."};
+  if (Math.abs(u.l - v.l) > 1e-9 || Math.abs(u.f - v.f) > 1e-9) return {error: "That unit does not fit this box."};
+  return {text: String(+(v.v / u.v).toPrecision(12)), unit: ""};
+}
+function boxTip(b, r) {
+  let t = document.getElementById("boxTip"); if (!r || !(r.text || r.error)) { if (t) t.remove(); return; }
+  if (!t) { t = document.createElement("div"); t.id = "boxTip"; document.body.appendChild(t); }
+  t.textContent = r.error || "= " + r.text; t.classList.toggle("bad", !!r.error); const g = b.getBoundingClientRect(); t.style.left = g.left + "px"; t.style.top = g.bottom + 2 + "px";
+}
+// Puts the result in the box; true when the text was a formula. The form's own handlers hear of the number only.
+function boxCommit(b) {
+  if (!boxTakes(b)) return false; const r = boxResult(b);
+  if (r && r.text) { b.value = r.text; }
+  if (b.dataset.boxnum && (!r || r.text)) { delete b.dataset.boxnum; b.type = "number"; }
+  if (r && r.error) { const d = b.closest(".dlg"); if (d) formError(d, r.error); }
+  boxTip(b, null); return !!(r && r.text);
+}
+const boxHear = b => b.dispatchEvent(new Event("input", {bubbles: true}));
+document.addEventListener("focusin", e => { const b = e.target; if (b && b.tagName === "INPUT" && b.type === "text") { if (b.value.trim() !== "" && Number.isFinite(Number(b.value))) b.dataset.boxwas = "1"; else if (!b.dataset.boxwas || !b.value.trim()) delete b.dataset.boxwas; } }, true);
+// A browser's number box refuses the letters and signs of a formula: it becomes a text box from the first of them until it is left.
+document.addEventListener("keydown", e => {
+  const b = e.target; if (!b || b.tagName !== "INPUT") return;
+  if (e.key === "Enter" && !e.shiftKey) { if (boxCommit(b)) { boxHear(b); b.dispatchEvent(new Event("change", {bubbles: true})); } return; }
+  if (b.type !== "number" || e.ctrlKey && !e.altKey || e.metaKey || e.key.length !== 1 || !b.closest(".dlg, #pobj") || b.readOnly || !/[a-df-z*/^()'"=\s+-]/i.test(e.key)) return;
+  if (/[+-]/.test(e.key) && (b.value === "" || /e$/i.test(b.value))) return;
+  const all = b.value !== "" && String(getSelection()) === b.value, v = b.value; b.type = "text"; b.value = v; b.dataset.boxnum = "1"; if (all) b.select(); else b.setSelectionRange(v.length, v.length);
+}, true);
+document.addEventListener("input", e => { const b = e.target; if (!boxTakes(b)) return; const r = boxResult(b); boxTip(b, r); if (r) e.stopImmediatePropagation(); }, true);
+document.addEventListener("change", e => { const b = e.target; if (boxCommit(b)) boxHear(b); }, true);
+document.addEventListener("focusout", e => { const b = e.target; if (b && b.dataset && b.dataset.boxnum && boxCommit(b)) { boxHear(b); b.dispatchEvent(new Event("change", {bubbles: true})); } boxTip(b, null); }, true);
 const etgSay = text => dialog(progLabel(program), `<p style="max-width:380px">${esc(text)}</p>`, [["OK"]], {width: 420});
 async function etgStripOverwrites(name) {
   await hmDefs(); const list = ((await hmRun("extra_definitions", {}, true)).result || {}).strips || [];

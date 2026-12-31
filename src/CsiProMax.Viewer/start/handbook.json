@@ -10,5 +10,7 @@
   {"title": "Stories in the views", "text": "Plans follow the story you choose. Changes can be made on one story, on similar stories or on all of them, by the list in the status bar.", "programs": ["etabs", "safe"], "try": null},
   {"title": "If the window freezes or closes", "text": "Changes not saved are copied to a recovery file. The next start offers the copy, and the model's own file is not touched. How often a copy is made is set in Automatic Backup. Help > Report a bug sends what happened.", "try": "Engine Commands > View > Automatic Backup...", "tryText": "Automatic Backup"},
   {"title": "Make it yours", "text": "Options > Customize sets the toolbars and the keyboard shortcuts. Every command that CSI ProMax adds to the program's own menus is in Engine Commands, [Ctrl+Alt+E].", "try": null},
-  {"title": "The program's manuals", "text": "Help > Documentation lists the manuals that came with the program installed on this PC, by subject, and opens them.", "try": "Help > Documentation...", "tryText": "Documentation"}
+  {"title": "The program's manuals", "text": "Help > Documentation lists the manuals that came with the program installed on this PC, by subject, and opens them.", "try": "Help > Documentation...", "tryText": "Documentation"},
+  {"title": "Formulas and units in number boxes", "text": "Type 3*2.4, 12 ft 6 in or 250 mm in a number's box: it becomes the number in the unit beside the box. The result shows under the box while you type.", "try": null},
+  {"title": "Work with a table", "text": "Click a heading to sort, type under it to filter (words, >0.9, =B12). A right click on a value shows its row in another table or keeps only its rows. A right click on a heading sets the decimals or hides the column.", "try": null}
 ]

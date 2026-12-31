@@ -1499,6 +1499,7 @@ foreach (var (name, body) in BeamSlabTests.All()) Test(name, body);
 foreach (var (name, body) in SiteTests.All()) Test(name, body);
 foreach (var (name, body) in HistorySpectraTests.All()) Test(name, body);
 foreach (var (name, body) in SlabLayoutTests.All()) Test(name, body);
+foreach (var (name, body) in NumberBoxTests.All()) Test(name, body);
 foreach (var (name, body) in SafeUndoTests.All()) Test(name, body);
 foreach (var (name, body) in SafeRealFileTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20EdgeReleaseTests.All()) Test(name, body);
