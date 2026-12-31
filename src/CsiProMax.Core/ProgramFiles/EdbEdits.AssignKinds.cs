@@ -171,6 +171,23 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Whether a frame's record keeps a rigid zone factor beside automatic lengths, as ETABS's of 23 does.</summary>
+    public bool KeepsAutomaticRigidZone(string frame) => !IsSafe20 && !IsSafe227 && FindFrame(frame).Format == 17;
+
+    /// <summary>The rigid zone factor of a frame whose end lengths are automatic: the third of the three numbers after the flag
+    /// (AS1c's B29, 0.6). Nothing to do in a record that keeps none.</summary>
+    public void SetAutomaticRigidZone(string frame, double factor)
+    {
+        if (factor is < 0 or > 1) throw Refused($"a rigid zone factor of {factor}");
+        if (!KeepsAutomaticRigidZone(frame)) return;
+        var record = FindFrame(frame);
+        var at = record.Items!.IndexOf(record.Field("AutoOffset")!) + 17;
+        if (record.Items.Skip(at).Take(8).Any(v => v.Kind != Kind.Byte)) throw NoTemplate("the bytes after a frame's automatic offset flag");
+        var bytes = BitConverter.GetBytes(factor);
+        for (var k = 0; k < 8; k++) record.Items[at + k].Number = bytes[k];
+        Changed();
+    }
+
     /// <summary>Where a frame's self weight option starts: the four bytes after the rigid zone factor, just before the
     /// insertion point. 0 in every file we have, all of them Auto (the number is one Auto, Full Length, Clear Length would
     /// have in the order of the form), so another value is not proven.</summary>

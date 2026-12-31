@@ -426,10 +426,6 @@ public static partial class EdbModel
 
         internal readonly List<string> JointsNotRead = [];
 
-        /// <summary>Words ETABS's text has of an object that the Engine's model does not follow, as a save does not write a change of them: a wall
-        /// that adds no restraints (field 51) and a rigid zone factor beside automatic end lengths. For an exported .e2k only (2026-12-31).</summary>
-        internal readonly List<(string Label, string Story, string Word, string Value)> TextOnly = [];
-
         void LineAssigns()
         {
             Heading("LINE ASSIGNS");
@@ -478,7 +474,7 @@ public static partial class EdbModel
                         if (Ratio(2) != 0) words.AddRange(["RIGIDZONE", N(Ratio(2))]);
                     }
                     else if (!SafeFile && f.Format >= 17 && BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 17, 8)])) is var zone && zone is > 0 and <= 1)
-                        TextOnly.Add((LineName(f), Story(f.Field("Story")!.Number), "RIGIDZONE", N(zone))); // automatic lengths with a factor (AS1c's B29: RIGIDZONE 0.6 alone)
+                        words.AddRange(["RIGIDZONE", N(zone)]); // automatic lengths with a factor (AS1c's B29: RIGIDZONE 0.6 alone)
                     // The labels list of six eight-byte slots (field 64): the releases in the first three (EdbEdits.SetFrameReleases;
                     // P, V2, V3 and T were left out until 2026-12-23), the pier and spandrel labels in the sixth.
                     // Frame@14 to 16 keep the six slots eight places earlier, at 56 (safe20-edits4/07; ETABS 20.2's own Default file, whose
@@ -631,8 +627,7 @@ public static partial class EdbModel
                         if (I(s, 44) != 0) words.AddRange(["MAXMESHSIZE", N(D(s, 45))]);
                         break;
                 }
-                if (!none) words.AddRange(["ADDRESTRAINT", Q(wall || s.Format < 28 || I(s, 52) != 0 ? "Yes" : "No")]);
-                if (!none && wall && !SafeFile && s.Format >= 28 && I(s, 51) == 0) TextOnly.Add((AreaName(s), Story(s.Field("Story")!.Number), "ADDRESTRAINT", Q("No")));
+                if (!none) words.AddRange(["ADDRESTRAINT", Q(s.Format < 28 || I(s, wall && !SafeFile ? 51 : 52) != 0 || wall && SafeFile ? "Yes" : "No")]);
                 // A wall's user rebar ratio for creep: ShellRebarRatio field 6 is 1, the ratio the first of field 31
                 // (REBARRATIOUSER 0.004 after ADDRESTRAINT in ETABS 23.2's .e2k, wall 240 of the big test, 2026-12-05).
                 if (s.Field("RebarRatio") is { Class: "ShellRebarRatio" } wallRatio && I(wallRatio, 6) == 1 && List(wallRatio, 31) is { Count: > 0 } wr)

@@ -238,13 +238,18 @@ public static partial class EdbSave
         if (EtabsExtras(before) != EtabsExtras(target)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         refused.AddRange(ObjectTableRefusals(before, target));
         refused.AddRange(KeptExtraRefusals(before, target)); // slab rebar, SAP2000's own objects (EdbSave.KeptExtras.cs)
-        // ETABS keeps every wall with joints added where restraints are (a wall has no such switch in the file): a new
-        // wall the Engine gave "No" reads back "Yes", as each of the 481 walls of Ahmed's run copy does.
+        // ETABS keeps every new wall with joints added where restraints are: one the Engine gave "No" is written "Yes", as each of
+        // the 481 walls of Ahmed's run copy is. A wall the file has keeps the word it is given (AS1a's W3 says No), and one drawn
+        // again under its label keeps the file's. SAFE's walls have no such switch that we know.
         // Also under a label the file's own wall has until a relabel in the same save (W19 of Model-A 062530, SAFE 22.7, 2026-12-23).
         foreach (var a in target.AreaAssigns.Where(a => target.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall))
             foreach (var l in a.Extra)
                 for (var i = 0; i + 1 < l.Count; i += 2)
-                    if (l[i] == "ADDRESTRAINT") l[i + 1] = "\"Yes\"";
+                    if (l[i] == "ADDRESTRAINT" && !(!safe20 && !safe227 && SameWall(a))) l[i + 1] = FileWord(a);
+        bool SameWall(AreaAssign a) => before.AreaAssigns.Exists(x => x.Label == a.Label && x.Story == a.Story)
+            && before.Areas.Find(x => x.Label == a.Label) is { } was && target.Areas.Find(x => x.Label == a.Label) is { } now
+            && was.PointNames.SequenceEqual(now.PointNames) && was.StoriesBelow.SequenceEqual(now.StoriesBelow);
+        string FileWord(AreaAssign a) => Text(before.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story)?.Extra ?? [], "ADDRESTRAINT") is { } word && !SaysYes(word) ? "\"No\"" : "\"Yes\"";
         // Stories renamed in place: the rest of the plan sees the Engine's model under the file's story names, and the
         // renames go last (the read-back is still compared with the Engine's own model).
         var renamed = StoryRenames(before, target);
@@ -2120,7 +2125,7 @@ public static partial class EdbSave
                     // No CARDINALPT in the Engine is 10, centroid: a copied beam that had one drawn at 8 goes back (replicate after a
                     // beam drawn in the same save, every-option rerun 2026-12-15).
                     if ((int)(beamCardinal ?? 10) is var cp && e.CardinalPointOf(made) != cp) e.SetDrawnCardinalPoint(made, cp);
-                    if (beamOffsets is var (oi, oj, rz)) e.SetEndOffsets(made, oi, oj, rz);
+                    if (beamOffsets is var (oi, oj, rz)) EndOffsets(e, made, a, oi, oj, rz);
                 });
                 continue;
             }
@@ -2151,7 +2156,7 @@ public static partial class EdbSave
                     e.NewLabel = lab; var made = newFrames[(lab, story)] = e.OwnMesh(e.AddFrame(a1, a2, section)); e.NewLabel = null;
                     NewFrameSpacing(e, made, newSpacing);
                     if ((int)(newCardinal ?? 10) is var cp && e.CardinalPointOf(made) != cp) e.SetDrawnCardinalPoint(made, cp);
-                    if (newOffsets is var (oi, oj, rz)) e.SetEndOffsets(made, oi, oj, rz);
+                    if (newOffsets is var (oi, oj, rz)) EndOffsets(e, made, a, oi, oj, rz);
                 });
                 continue;
             }
@@ -2315,6 +2320,7 @@ public static partial class EdbSave
             // A wall's insertion point as the Engine has it (add_walls gives MIDDLE; the floor the wall copies has TOP).
             var wallTop = Text(a.Extra, "CARDINALPOINT") is { } wcp && wcp == "TOP";
             var wallMesh = (Text(a.Extra, "OBJMESHTYPE"), Number(a.Extra, "MESHVERT"), Number(a.Extra, "MESHHORIZ"));
+            var wallNoEdges = Text(a.Extra, "ADDRESTRAINT") is { } wallEdges && !SaysYes(wallEdges);
             planned.Add(("area", lab, astory));
             // A new wall's pier label, as an existing wall's is given below (pieces of a divided wall keep the wall's:
             // every-button test 2026-12-06), once the labels this save defines are in.
@@ -2368,7 +2374,7 @@ public static partial class EdbSave
                         EngineBaseRestraint(e, j, c.P.Name, c.Story);
                         return newJoints[(c.P.Name, c.Story)] = j;
                     }).ToList();
-                    e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); e.SetWallMeshType(wall, wallMesh);
+                    e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); e.SetWallMeshType(wall, wallMesh); if (wallNoEdges) e.SetWallEdgeRestraints(wall, false);
                 });
                 continue;
             }
@@ -2387,7 +2393,7 @@ public static partial class EdbSave
                 });
             }
             else if (area.Kind == AreaKind.Wall && area.StoriesBelow.Count == 4 && area.StoriesBelow.All(b => b is 0 or 1))
-                Do($"{label}: wall {prop}", e => { e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); e.SetWallMeshType(wall, wallMesh); });
+                Do($"{label}: wall {prop}", e => { e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); e.SetWallMeshType(wall, wallMesh); if (wallNoEdges) e.SetWallEdgeRestraints(wall, false); });
             else No($"{label} ({area.Kind})");
         }
 
@@ -2459,16 +2465,16 @@ public static partial class EdbSave
             }
             // End length offsets of the user's (assign_frame_data / assign_joint_data), where the frame had none.
             var (offIWas, offINow) = (Number(old.Extra, "LENGTHOFFI"), Number(a.Extra, "LENGTHOFFI"));
-            var (offJNow, rigidNow) = (Number(a.Extra, "LENGTHOFFJ"), Number(a.Extra, "RIGIDZONE"));
+            var (offJNow, rigidNow, rigidWas) = (Number(a.Extra, "LENGTHOFFJ"), Number(a.Extra, "RIGIDZONE"), Number(old.Extra, "RIGIDZONE"));
             if (offIWas != offINow || Number(old.Extra, "LENGTHOFFJ") != offJNow || Number(old.Extra, "RIGIDZONE") != rigidNow)
             {
                 if (offIWas is null && Number(old.Extra, "LENGTHOFFJ") is null && Number(old.Extra, "RIGIDZONE") is null)
-                    Do($"{label}: end offsets {N(offINow ?? 0)} {N(offJNow ?? 0)} {N(rigidNow ?? 0)}", e => e.SetEndOffsets(unique, offINow ?? 0, offJNow ?? 0, rigidNow ?? 0));
+                    Do($"{label}: end offsets {N(offINow ?? 0)} {N(offJNow ?? 0)} {N(rigidNow ?? 0)}", e => EndOffsets(e, unique, a, offINow ?? 0, offJNow ?? 0, rigidNow ?? 0));
                 // Offsets of the user's it has already, given other values: the same three doubles after the automatic flag
                 // (133 of series 3), so they are set over (0.4.115 every-option test: offset_j and rigid_zone after offset_i).
                 else if (offINow is not null || offJNow is not null || rigidNow is not null)
-                    Do($"{label}: end offsets {N(offINow ?? 0)} {N(offJNow ?? 0)} {N(rigidNow ?? 0)}", e => e.SetEndOffsets(unique, offINow ?? 0, offJNow ?? 0, rigidNow ?? 0));
-                else Do($"{label}: end offsets back to automatic", e => e.AutomaticEndOffsets(unique));
+                    Do($"{label}: end offsets {N(offINow ?? 0)} {N(offJNow ?? 0)} {N(rigidNow ?? 0)}", e => EndOffsets(e, unique, a, offINow ?? 0, offJNow ?? 0, rigidNow ?? 0));
+                else Do($"{label}: end offsets back to automatic", e => { e.AutomaticEndOffsets(unique); if (rigidWas is not null) e.SetAutomaticRigidZone(unique, 0); });
             }
             // Output stations (Assign > Frame > Output Stations; A05 of request 18): a least number is written.
             var (staWas, staNow) = (Text(old.Extra, "MINNUMSTA") + "|" + Text(old.Extra, "MAXSTASPC"), Text(a.Extra, "MINNUMSTA") + "|" + Text(a.Extra, "MAXSTASPC"));
@@ -2561,8 +2567,6 @@ public static partial class EdbSave
             // An area spring (soil support), as SAFE 20.1 keeps it (safe20-edits4/02, Ehab 2026-12-06).
             var (asWas, asNow) = (Text(old.Extra, "SPRINGPROP"), Text(a.Extra, "SPRINGPROP"));
             if (asWas != asNow) Late($"{label}: area spring {asNow ?? "none"}", e => e.SetAreaSpring(unique, asNow));
-            // A wall's ADDRESTRAINT is always "Yes" in an .EDB (EdbObjects reads every wall so; ETABS 23.2's own wall, big-test
-            // R14 W226), whatever the Engine's text had: no change to plan (0.4.113 small sample, Ehab 2026-12-07).
             var isWall = now.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall;
             AreaWordSteps(label, unique, isWall, old.Extra, a.Extra, Do, Late, No, EdbModel.IsRigidMesh(a));
             string[] areaHandled = isWall ? [.. AreaWordsWritten, .. AreaModifierKeys, "ANG", "SPRINGPROP"] : [.. AreaWordsWritten, .. AreaModifierKeys, "ANG", "SPRINGPROP"];
@@ -4344,6 +4348,18 @@ public static partial class EdbSave
     static (double I, double J, double Rigid)? UserOffsets(LineAssign a) =>
         Number(a.Extra, "LENGTHOFFI") is null && Number(a.Extra, "LENGTHOFFJ") is null && Number(a.Extra, "RIGIDZONE") is null ? null
             : (Number(a.Extra, "LENGTHOFFI") ?? 0, Number(a.Extra, "LENGTHOFFJ") ?? 0, Number(a.Extra, "RIGIDZONE") ?? 0);
+
+    /// <summary>A frame's end offsets as its words give them: lengths of the user's, or in ETABS a rigid zone factor alone with the
+    /// automatic lengths (AS1c's B29: RIGIDZONE 0.6).</summary>
+    static void EndOffsets(EdbEdits e, string frame, LineAssign a, double i, double j, double rigid)
+    {
+        if (Number(a.Extra, "LENGTHOFFI") is null && Number(a.Extra, "LENGTHOFFJ") is null && e.KeepsAutomaticRigidZone(frame))
+        {
+            e.AutomaticEndOffsets(frame);
+            e.SetAutomaticRigidZone(frame, rigid);
+        }
+        else e.SetEndOffsets(frame, i, j, rigid);
+    }
 
     /// <summary>A new frame's output station spacing as the Engine's assignment gives it (MAXSTASPC, in the model's length
     /// unit, which is the file's), when the frame copied had another spacing.</summary>

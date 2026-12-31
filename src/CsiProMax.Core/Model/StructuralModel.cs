@@ -84,9 +84,6 @@ public sealed class StructuralModel
     /// <summary>Joints of the .EDB on points of the program's own that carry a support or a spring: the Engine does not show them, the .EDB
     /// keeps them, and an exported .e2k names them as left out (2026-12-31).</summary>
     [System.Text.Json.Serialization.JsonIgnore] public List<string>? JointsNotRead { get; set; }
-    /// <summary>Words of the .EDB this model was just read from that only an exported .e2k takes (EdbObjects.TextOnly): the Engine's own
-    /// model does not follow them, so a save never compares them. Not kept in the Modeler's file.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public List<(string Label, string Story, string Word, string Value)>? WordsForText { get; set; }
     /// <summary>The Modeler's work planes, to draw on in its 3-D view (Define > Work Planes). Kept in the Modeler's
     /// own file only: the programs' text files have no place for them. Null until one is defined.</summary>
     public List<WorkPlane>? WorkPlanes { get; set; }

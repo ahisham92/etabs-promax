@@ -1059,6 +1059,7 @@ public sealed partial class EdbEdits
         f[SKind].Number = WallKind;
         f[SBayList].Number = opening ? NullAreaBayKind : WallBayKind;
         if (opening) shell.Field("Opening")!.Number = 1;
+        if (!safe20 && !IsSafe227 && shell.Format >= 28 && f[SWallEdgeRestraints].Kind == Kind.Byte) f[SWallEdgeRestraints].Number = 1; // as every wall drawn in ETABS
         f[SNewAreaFlag].Number = safe20 ? 0 : 7;
         SetInts(f[SJoints], corners.Select(j => (long)(joints.IndexOf(j) + 1)).ToArray());
         var edges = f[SCurves].Items ?? throw NoTemplate("the edges of a floor");
