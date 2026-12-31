@@ -1301,6 +1301,7 @@ foreach (var (name, body) in NewModelBaseTests.All()) Test(name, body);
 foreach (var (name, body) in YResultsTests.All()) Test(name, body);
 foreach (var (name, body) in SolvedResultsTests.All()) Test(name, body);
 foreach (var (name, body) in SolvedResultsTests.Early()) Test(name, body);
+foreach (var (name, body) in DiaphragmTableTests.All()) Test(name, body);
 foreach (var (name, body) in SolvedEndsTests.All()) Test(name, body);
 foreach (var (name, body) in FrameStressesTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsFileMenuTests.All()) Test(name, body);

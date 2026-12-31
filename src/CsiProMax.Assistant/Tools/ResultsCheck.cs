@@ -136,7 +136,7 @@ internal static class ResultsCheck
     }
 
     /// <summary>A sum table's rows for the load cases with every combination of the model built from them, named in the manifest as built.</summary>
-    private static JsonObject WithCombos(ICsiLink e, string name, JsonObject table, IReadOnlyDictionary<string, Combos.Def> defs, JsonObject manifest, List<string> notes, IReadOnlyCollection<string>? none = null)
+    internal static JsonObject WithCombos(ICsiLink e, string name, JsonObject table, IReadOnlyDictionary<string, Combos.Def> defs, JsonObject manifest, List<string> notes, IReadOnlyCollection<string>? none = null)
     {
         static string[] Texts(JsonNode? row) => (row as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray();
         var data = Combos.WithCombos(new TableData(Texts(table["fields"]), (table["rows"] as JsonArray ?? []).Select(Texts).ToList()), defs, e.Combos(), notes, name, none);

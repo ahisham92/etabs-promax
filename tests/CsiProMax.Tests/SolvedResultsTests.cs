@@ -20,7 +20,7 @@ static partial class SolvedResultsTests
     internal static readonly string[] Calls = ["JointDispl", "JointReact", .. Members];
 
     /// <summary>The model's own two combinations, as its .e2k has them.</summary>
-    static readonly CsiProMax.Model.LoadCombo[] Combinations =
+    internal static readonly CsiProMax.Model.LoadCombo[] Combinations =
     [
         new() { Name = "LIN", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"Dead\"", "SF", "1.2"], ["LOADCASE", "\"Live\"", "SF", "1.6"], ["LOADCASE", "\"PX\"", "SF", "1"]] },
         new() { Name = "ENV", Lines = [["TYPE", "\"Envelope\""], ["LOADCASE", "\"Dead\"", "SF", "1"], ["LOADCASE", "\"PX\"", "SF", "1"]] },
