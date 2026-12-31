@@ -119,6 +119,9 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                 said = r.Written ? r.Saved : null;
             }
             if (said is null) return model;
+            // The joints that stand on their own are in ETABS's text too, with their loads (AS1a: 69 of 219 were left out, found by ETABS's import, 2026-12-31).
+            CsiProMax.ProgramFiles.EdbModel.TakeLoneJoints(said, CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(File.Exists(copy) ? copy : from.Path), loneJoints: true));
+            said.OpenedFrom ??= Model.OpenedFrom;
             (said.Target, said.ProgramVersion) = (model.Target, model.ProgramVersion);
             // Slab panels and support lines are read back from the .EDB only where it has a list for them: the text keeps the model's own (2026-12-23).
             foreach (var line in PanelsKept.Lines(model)) PanelsKept.TakeLine(said, line[2..]);

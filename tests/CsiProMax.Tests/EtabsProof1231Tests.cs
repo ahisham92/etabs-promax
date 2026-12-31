@@ -46,6 +46,8 @@ static class EtabsProof1231Tests
             m.PointAssigns.Add(new PointAssign { Point = "10", Story = "Story1", Restraint = "UX UY", Tables = T(("Joint Assignments - Additional Mass", [("MassXY", "1.5")])) });
             m.LoadCases.Add(new LoadCase { Name = "TH", Lines = [["TYPE", "\"Linear Direct History\"", "INITCOND", "\"PRESET\""]] });
             m.HingesNotRead = ["H1"];
+            m.JointsNotRead = ["151 at Base"];
+            m.WordsForText = [("B31", "Story1", "RIGIDZONE", "0.6"), ("F10", "Story1", "ADDRESTRAINT", "\"No\"")];
             var left = new List<string>();
             var text = System.Text.RegularExpressions.Regex.Replace(CsiProMax.E2k.E2kWriter.Write(m, null, left).Replace("\r", ""), " +", " ");
             // Each line as ETABS 23.2 wrote it for the same choice (AS1a, AS1c, S00002).
@@ -56,7 +58,9 @@ static class EtabsProof1231Tests
                 "LIMITTENSION 33000 LIMITCOMPRESSION -44000 AUTOMESH", "MASS 0.00000002 OBJMESHTYPE", "AREAEDGERELEASE \"F10\" \"Story1\" 4 INPLANE\n", "AREAEDGERELEASE \"F10\" \"Story1\" 4 MOMENT 44000\n",
                 "POINTASSIGN \"10\" \"Story1\" RESTRAINT \"UX UY\" MASSUXUY 1.5", "TYPE \"Linear Direct Integration History\"" ])
                 Check(text.Contains(line), line + " is not in\n" + string.Join("\n", text.Split('\n').Where(l => l.Contains("ASSIGN") || l.Contains("EDGE") || l.Contains("LOADCASE"))));
-            Check(left.Count == 2 && left.Exists(l => l.Contains("F10") && l.Contains("Thickness 301")) && left.Exists(l => l.Contains("H1")), string.Join(" | ", left));
+            Check(left.Count == 3 && left.Exists(l => l.StartsWith("1 joint with a support") && l.Contains("151 at Base")) && left.Exists(l => l.Contains("F10") && l.Contains("Thickness 301")) && left.Exists(l => l.Contains("H1")), string.Join(" | ", left));
+            Check(text.Split('\n').Any(l => l.Contains("\"B31\"") && l.Contains("RIGIDZONE 0.6")) && text.Split('\n').Any(l => l.Contains("\"F10\"") && l.Contains("ADDRESTRAINT \"No\"")), "the .EDB's own words are not in the export");
+            Check(!CsiProMax.E2k.E2kWriter.Write(m).Contains("RIGIDZONE 0.6"), "a save's comparison sees words the Engine does not follow");
             Check(CsiProMax.E2k.E2kReader.Read(CsiProMax.E2k.E2kWriter.Write(m, null, [])).LoadCases[0].Lines[0][1] == "\"Linear Direct History\"", "the case read back in the Engine's words");
         });
         yield return ("etabs proof 1231: ETABS's own .EDB and .e2k of the same model say the same frames, floors and nonlinear cases (CPM_AS1)", () =>

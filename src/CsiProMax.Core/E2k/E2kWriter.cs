@@ -55,6 +55,7 @@ public static class E2kWriter
         if (path is not null)
             passthrough = passthrough.Select(r => r.Heading != AnalysisDefs.Functions ? r
                 : new RawSection { Heading = r.Heading, After = r.After, Lines = ProgramFiles.EtabsFunctionRecords.ForText(model, r.Lines) }).ToList();
+        if (model.JointsNotRead is { Count: > 0 } alone) leftOut?.Add($"{alone.Count} joint{(alone.Count == 1 ? "" : "s")} with a support, a spring or a mesh choice and no object on {(alone.Count == 1 ? "it" : "them")} ({string.Join(", ", alone.Take(5))}{(alone.Count > 5 ? ", ..." : "")}), with their loads");
         leftOut?.AddRange((model.HingesNotRead ?? []).Select(h => $"hinge property {h}"));
         if (leftOut is not null) passthrough = EtabsAssignText.Springs(model, DesignOverwriteText.Add(model, passthrough, leftOut));
         passthrough.InsertRange(0, PanelObjectsText.Sections(model)); // strain gauges
@@ -233,7 +234,7 @@ public static class E2kWriter
             case S.LineAssigns:
                 foreach (var a in m.LineAssigns)
                 {
-                    foreach (var line in AssignLines(["LINEASSIGN", Quote(a.Label), Quote(a.Story)], [.. Pair("SECTION", a.Section)], EtabsAssignText.Frame(a, EtabsModifiers.ToEtabs(a.Extra, EtabsModifiers.Frame), leftOut, m.OpenedFrom?.Path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) == true)))
+                    foreach (var line in AssignLines(["LINEASSIGN", Quote(a.Label), Quote(a.Story)], [.. Pair("SECTION", a.Section)], EtabsAssignText.Frame(a, EtabsModifiers.ToEtabs(EtabsAssignText.OfFile(m, a.Label, a.Story, a.Extra, leftOut), EtabsModifiers.Frame), leftOut, m.OpenedFrom?.Path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) == true)))
                         yield return line;
                     foreach (var b in a.Seconds ?? [])
                         foreach (var line in AssignLines(["LINEASSIGN", Quote(a.Label), Quote(a.Story)], [.. Pair("SECTION", b.Section)], EtabsModifiers.ToEtabs(b.Extra, EtabsModifiers.Frame)))
@@ -247,7 +248,7 @@ public static class E2kWriter
                 foreach (var a in m.AreaAssigns)
                 {
                     foreach (var line in AssignLines(["AREAASSIGN", Quote(a.Label), Quote(a.Story)],
-                                 [.. Pair("SECTION", a.Section), .. Pair("DIAPH", a.Diaphragm)], EtabsAssignText.Area(a, EtabsModifiers.ToEtabs(a.Extra, EtabsModifiers.Area), leftOut)))
+                                 [.. Pair("SECTION", a.Section), .. Pair("DIAPH", a.Diaphragm)], EtabsAssignText.Area(a, EtabsModifiers.ToEtabs(EtabsAssignText.OfFile(m, a.Label, a.Story, a.Extra, leftOut), EtabsModifiers.Area), leftOut)))
                         yield return line;
                     foreach (var u in meshes[(a.Label, a.Story)])
                         foreach (var line in MeshLines(u)) yield return line;
