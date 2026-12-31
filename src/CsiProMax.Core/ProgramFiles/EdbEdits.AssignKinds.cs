@@ -297,11 +297,12 @@ public sealed partial class EdbEdits
     /// <summary>A joint's temperatures: its third list of loads, after the forces and the ground displacements.</summary>
     internal const int JTemperatures = JDisplacements + 1;
 
-    /// <summary>A new joint is a copy of another one, whose ground displacements, temperatures and added mass are not its own.</summary>
-    static void NoAssignmentsOfCopiedJoint(Value joint)
+    /// <summary>A new joint is a copy of another one, whose forces, ground displacements, temperatures and added mass are not its own.
+    /// The forces: a wall drawn from the base took the 80 kN of the last base joint, and the save was refused (RS1P.EDB, 2026-12-31).</summary>
+    public static void NoAssignmentsOfCopiedJoint(Value joint)
     {
         if (joint.Format != 8 || joint.Items is not { } f || f.Count <= JTemperatures) return;
-        foreach (var at in new[] { JDisplacements, JTemperatures }) if (f[at].Kind is Kind.List or Kind.ListNoFlag) f[at].Items = null;
+        foreach (var at in new[] { JForces, JDisplacements, JTemperatures }) if (f[at].Kind is Kind.List or Kind.ListNoFlag) f[at].Items = null;
         if (joint.Field("Mass") is { Class: not null } mass) f[f.IndexOf(mass)] = new Value { Kind = mass.Kind, Name = mass.Name };
     }
 
