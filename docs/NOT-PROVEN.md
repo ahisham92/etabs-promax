@@ -714,11 +714,11 @@ ETABS's saves of 2026-12-31 (NPZ11, U1 to U7, 62 functions, and its form's TSC-2
 coefficients, Eurocode 8 for every ground of Norway and Portugal, for Malaysia's three territories and for Other, the Italian 3274's elastic levels, the zone User of
 KDS 41 17 00 and SNiP's soils IA and IB. The Engine reads each with ETABS's values, writes it the same and words it in the .e2k as ETABS does. A file with a zip code or an island did
 not open in the Engine before. ETABS looks Ss and S1 (ag, F0 and Tc*) of a place up in data of its own, which the Engine has not: the form asks for them. ETABS's own .e2k export stops
-at a Eurocode function of Other and at an Italian one with ag, F0 and Tc* given, so the Engine's has their points there. Choices ETABS does not have are out of its forms: the 3274's SLD, Mexico CFE-2008's I 0.9 and 0.7, Peru 2014's A1 and
+at a Eurocode function of Other or an Italian one with ag, F0 and Tc* given that its table made, not at its form's (FORMS7): the Engine fills in what the form does. Choices ETABS does not have are out of its forms: the 3274's SLD, Mexico CFE-2008's I 0.9 and 0.7, Peru 2014's A1 and
 A2, Venezuela's 0.65 and 0.85, TSC-2018's ZF. ETABS's own table names the zone of a KDS function one line too far down (I as II, II as User): its file is right.
 
 ETABS's saves NPZ14 and its forms' FORMS6 of 2026-12-31 added the rest: R, D and I of TSC-2018 and its vertical spectrum, Malaysia's grounds C and E (its form's functions export,
-its table's do not: the table leaves the soil depth out, which the Engine fills in), SNiP's soil IA and its vertical spectrum, and the .e2k's own words of KBC 2009, Mexico CFE-93 and NTC-2004,
+its table's do not: the table leaves the soil depth out, which the Engine fills in; with its tick for a deposit of more than 30 m, every ground: FORMS7 and NPZ15), SNiP's soil IA and its vertical spectrum, and the .e2k's own words of KBC 2009, Mexico CFE-93 and NTC-2004,
 NBCC 95 to 2025, NEHRP 97 and NZS 1170. The curves of these are in `tests/fixtures/etabs-spectrum-points.txt`. SNiP's vertical spectrum is as ETABS works it: 2.25 agv/q with agv 0.8 or 0.9, whatever
 ag is. ETABS has no vertical spectrum of ASCE 7-22, so the form offers none. ETABS's .e2k has no direction for TSC-2018 and reads a vertical one back as horizontal: the Engine's has its points.
 
@@ -765,7 +765,6 @@ value no save holds:
 | SAFE (proven in ETABS 2026-12-31, but for the notes and colour): a line or area spring's nonlinear options, colour and notes | A point spring's | A save with each |
 | SAFE: bar sizes of quick cracking, least compression ratio | ETABS 23.2's file with 16 and 20 | A SAFE save with other sizes |
 | SAFE: grid systems, reference points, uniform load sets, dimension lines, the order of load cases | ETABS's records | One of each |
-| The automatic combinations of a shell design request, greyed (its notes are proven: SAP2000 26.3 opened the Engine's file and kept them, 2026-12-31) | SAP2000 26.3's pictures of 2026-12-31 show the form it opens from, laid out as pictured | A SAP2000 save with one load case moved |
 | SAP2000's Virtual Work Diagram: the numbers of areas, which the Engine does not give (so Relative is of the largest frame, and SAP2000's of the largest of all), and more than one digit of the frames' (the forms, the title and the frames' numbers are SAP2000's own, 2026-12-31: FC1, FC2 and FB1 of DEAD/DEAD read 0.0009, 0.0009 and 0.0002 in its picture and are 0.00088, 0.00092 and 0.00023 here) | The work per volume: one case's forces times the strains of the other's, summed along the frame, over area times length | The same picture in newtons, with an area's number (CK-forms2) |
 
 Not in the program's own file:

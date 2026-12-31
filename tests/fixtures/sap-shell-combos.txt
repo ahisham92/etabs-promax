@@ -1,0 +1,143 @@
+# The automatic combinations SAP2000 26.3's own request form makes for concrete shell design by Eurocode 2-2004 (form-E, form-H and types-E, 2026-12-31): a line of the load cases of
+# the model or, where some were taken off, on the right of the form (name, type, design load type; in the model's order), then one a combination: number, note, cases and factors.
+RE|cases|DEAD,LinStatic,Dead; Q-W1,LinStatic,Wind; Q-E1,LinStatic,Quake
+RE|1|Dead Only; Strength|DEAD*1.35
+RE|2||DEAD*1.35 Q-W1*0.8999999999999999
+RE|3||DEAD*1.35 Q-W1*-0.8999999999999999
+RE|4||DEAD*1.35 Q-W1*1.5
+RE|5||DEAD*1.35 Q-W1*-1.5
+RE|6|Dead + Wind; Strength|DEAD*1.35 Q-W1*1.5
+RE|7|Dead - Wind; Strength|DEAD*1.35 Q-W1*-1.5
+RE|8|Dead (min) + Wind; Strength|DEAD*1 Q-W1*1.5
+RE|9|Dead (min) - Wind; Strength|DEAD*1 Q-W1*-1.5
+RE|10|Dead + Live + Static Earthquake; Strength|DEAD*1 Q-E1*1
+RE|11|Dead + Live - Static Earthquake; Strength|DEAD*1 Q-E1*-1
+RE|12|Dead (min) + Static Earthquake; Strength|DEAD*1 Q-E1*1
+RE|13|Dead (min) - Static Earthquake; Strength|DEAD*1 Q-E1*-1
+RF|cases|DEAD,LinStatic,Dead; Q-LR,LinStatic,Roof Live
+RF|1|Dead Only; Strength|DEAD*1.35
+RG|cases|DEAD,LinStatic,Dead; Live,LinStatic,Live; Q-SN,LinStatic,Snow
+RG|1|Dead Only; Strength|DEAD*1.35
+RG|2|Dead + Live + Snow (Partial); Strength|DEAD*1.35 Live*1.5
+RH|cases|Live,LinStatic,Live; Q-W1,LinStatic,Wind
+RH|1|Dead + Live; Strength|Live*1.5
+RH|2||Live*1.5 Q-W1*0.8999999999999999
+RH|3||Live*1.5 Q-W1*-0.8999999999999999
+RH|4||Live*1.0499999999999998 Q-W1*1.5
+RH|5||Live*1.0499999999999998 Q-W1*-1.5
+RH|6|Dead + Wind; Strength|Q-W1*1.5
+RH|7|Dead - Wind; Strength|Q-W1*-1.5
+RH|8|Dead (min) + Wind; Strength|Q-W1*1.5
+RH|9|Dead (min) - Wind; Strength|Q-W1*-1.5
+RI|cases|DEAD,LinStatic,Dead; Live,LinStatic,Live; Ft-x,LinStatic,Other; Ft-y,LinStatic,Other; Bollard,LinStatic,Other; Q-SD,LinStatic,Super Dead; Q-RL,LinStatic,Reducible Live; Q-LR,LinStatic,Roof Live; Q-SN,LinStatic,Snow; Q-W1,LinStatic,Wind; Q-W2,LinStatic,Wind; Q-E1,LinStatic,Quake; Q-E2,LinStatic,Quake; Q-SPEC,LinRespSpec,Quake; H-MODAL,LinModHist,Quake; H-DIRECT,LinDirHist,Quake; H-NLMOD,NonModHist,Quake; N-DEAD,NonStatic,Dead; N-LIVE,NonStatic,Live; N-WIND,NonStatic,Wind; N-QUAKE,NonStatic,Quake; M-LIVE,LinMSStat,Live
+RI|1|Dead Only; Strength|DEAD*1.35 Q-SD*1.35
+RI|2|Dead + Live + Snow (Partial); Strength|DEAD*1.35 Live*1.5 Q-SD*1.35 Q-RL*1.5
+RI|3||DEAD*1.35 Live*1.5 Q-SD*1.35 Q-RL*1.5 Q-W1*0.8999999999999999
+RI|4||DEAD*1.35 Live*1.5 Q-SD*1.35 Q-RL*1.5 Q-W1*-0.8999999999999999
+RI|5||DEAD*1.35 Live*1.5 Q-SD*1.35 Q-RL*1.5 Q-W2*0.8999999999999999
+RI|6||DEAD*1.35 Live*1.5 Q-SD*1.35 Q-RL*1.5 Q-W2*-0.8999999999999999
+RI|7||DEAD*1.35 Live*1.0499999999999998 Q-SD*1.35 Q-RL*1.0499999999999998 Q-W1*1.5
+RI|8||DEAD*1.35 Live*1.0499999999999998 Q-SD*1.35 Q-RL*1.0499999999999998 Q-W1*-1.5
+RI|9||DEAD*1.35 Live*1.0499999999999998 Q-SD*1.35 Q-RL*1.0499999999999998 Q-W2*1.5
+RI|10||DEAD*1.35 Live*1.0499999999999998 Q-SD*1.35 Q-RL*1.0499999999999998 Q-W2*-1.5
+RI|11|Dead + Wind; Strength|DEAD*1.35 Q-SD*1.35 Q-W1*1.5
+RI|12|Dead - Wind; Strength|DEAD*1.35 Q-SD*1.35 Q-W1*-1.5
+RI|13|Dead + Wind; Strength|DEAD*1.35 Q-SD*1.35 Q-W2*1.5
+RI|14|Dead - Wind; Strength|DEAD*1.35 Q-SD*1.35 Q-W2*-1.5
+RI|15|Dead (min) + Wind; Strength|DEAD*1 Q-SD*1 Q-W1*1.5
+RI|16|Dead (min) - Wind; Strength|DEAD*1 Q-SD*1 Q-W1*-1.5
+RI|17|Dead (min) + Wind; Strength|DEAD*1 Q-SD*1 Q-W2*1.5
+RI|18|Dead (min) - Wind; Strength|DEAD*1 Q-SD*1 Q-W2*-1.5
+RI|19|Dead + Live + Static Earthquake; Strength|DEAD*1 Live*0.3 Q-SD*1 Q-RL*0.3 Q-E1*1
+RI|20|Dead + Live - Static Earthquake; Strength|DEAD*1 Live*0.3 Q-SD*1 Q-RL*0.3 Q-E1*-1
+RI|21|Dead + Live + Static Earthquake; Strength|DEAD*1 Live*0.3 Q-SD*1 Q-RL*0.3 Q-E2*1
+RI|22|Dead + Live - Static Earthquake; Strength|DEAD*1 Live*0.3 Q-SD*1 Q-RL*0.3 Q-E2*-1
+RI|23|Dead (min) + Static Earthquake; Strength|DEAD*1 Q-SD*1 Q-E1*1
+RI|24|Dead (min) - Static Earthquake; Strength|DEAD*1 Q-SD*1 Q-E1*-1
+RI|25|Dead (min) + Static Earthquake; Strength|DEAD*1 Q-SD*1 Q-E2*1
+RI|26|Dead (min) - Static Earthquake; Strength|DEAD*1 Q-SD*1 Q-E2*-1
+RI|27|Dead + Live + Response Spectrum; Strength|DEAD*1 Live*0.3 Q-SD*1 Q-RL*0.3 Q-SPEC*1
+RI|28|Dead (min) + Response Spectrum; Strength|DEAD*1 Q-SD*1 Q-SPEC*1
+RT|cases|DEAD,LinStatic,Dead; Live,LinStatic,Live; Ft-x,LinStatic,Other; Ft-y,LinStatic,Other; Bollard,LinStatic,Other; T01,LinStatic,Dead; T02,LinStatic,Super Dead; T03,LinStatic,Live; T04,LinStatic,Reducible Live; T05,LinStatic,Quake; T06,LinStatic,Wind; T07,LinStatic,Snow; T08,LinStatic,Other; T09,LinStatic,Vehicle Live; T10,LinStatic,Temperature; T11,LinStatic,Roof Live; T12,LinStatic,Notional; T13,LinStatic,Pattern Live; T14,LinStatic,Wave; T15,LinStatic,Other; T16,LinStatic,Other; T17,LinStatic,Other; T18,LinStatic,Snow; T19,LinStatic,Wind; T20,LinStatic,Hor Earth Pr; T21,LinStatic,Other; T22,LinStatic,Other; T23,LinStatic,Other; T24,LinStatic,Other; T25,LinStatic,Other; T26,LinStatic,Temperature; T27,LinStatic,Settlement; T28,LinStatic,Other; T29,LinStatic,Other; T30,LinStatic,Other; T31,LinStatic,Other; T32,LinStatic,Other; T33,LinStatic,Other; T34,LinStatic,Prestress; T35,LinStatic,Hyperstatic; T36,LinStatic,Other; T37,LinStatic,Other; T38,LinStatic,Other; T39,LinStatic,Construction; T40,LinStatic,Super Dead; T41,LinStatic,Dead; T42,LinStatic,Dead; T43,LinStatic,Hydrostatic; T44,LinStatic,Other; T45,LinStatic,Other; T46,LinStatic,Other; T47,LinStatic,Snow; T48,LinStatic,Vehicle Live; T49,LinStatic,Vehicle Live; T50,LinStatic,Vehicle Live; T51,LinStatic,Vehicle Live; T52,LinStatic,Vehicle Live; T53,LinStatic,SeaState; T54,LinStatic,Vehicle Live; T55,LinStatic,Vehicle Live; T56,LinStatic,Vehicle Live; T57,LinStatic,Vehicle Live; T58,LinStatic,Train Live; T59,LinStatic,Transportation; T60,LinStatic,Hydrostatic (elevated)
+RT|1|Dead Only; Strength|DEAD*1.35 T01*1.35 T02*1.35 T40*1.35 T41*1.35 T42*1.35
+RT|2|Dead + Live + Snow (Partial); Strength|DEAD*1.35 Live*1.5 T01*1.35 T02*1.35 T03*1.5 T04*1.5 T40*1.35 T41*1.35 T42*1.35
+RT|3||DEAD*1.35 Live*1.5 T01*1.35 T02*1.35 T03*1.5 T04*1.5 T40*1.35 T41*1.35 T42*1.35 T06*0.8999999999999999
+RT|4||DEAD*1.35 Live*1.5 T01*1.35 T02*1.35 T03*1.5 T04*1.5 T40*1.35 T41*1.35 T42*1.35 T06*-0.8999999999999999
+RT|5||DEAD*1.35 Live*1.5 T01*1.35 T02*1.35 T03*1.5 T04*1.5 T40*1.35 T41*1.35 T42*1.35 T19*0.8999999999999999
+RT|6||DEAD*1.35 Live*1.5 T01*1.35 T02*1.35 T03*1.5 T04*1.5 T40*1.35 T41*1.35 T42*1.35 T19*-0.8999999999999999
+RT|7||DEAD*1.35 Live*1.0499999999999998 T01*1.35 T02*1.35 T03*1.0499999999999998 T04*1.0499999999999998 T40*1.35 T41*1.35 T42*1.35 T06*1.5
+RT|8||DEAD*1.35 Live*1.0499999999999998 T01*1.35 T02*1.35 T03*1.0499999999999998 T04*1.0499999999999998 T40*1.35 T41*1.35 T42*1.35 T06*-1.5
+RT|9||DEAD*1.35 Live*1.0499999999999998 T01*1.35 T02*1.35 T03*1.0499999999999998 T04*1.0499999999999998 T40*1.35 T41*1.35 T42*1.35 T19*1.5
+RT|10||DEAD*1.35 Live*1.0499999999999998 T01*1.35 T02*1.35 T03*1.0499999999999998 T04*1.0499999999999998 T40*1.35 T41*1.35 T42*1.35 T19*-1.5
+RT|11|Dead + Wind; Strength|DEAD*1.35 T01*1.35 T02*1.35 T40*1.35 T41*1.35 T42*1.35 T06*1.5
+RT|12|Dead - Wind; Strength|DEAD*1.35 T01*1.35 T02*1.35 T40*1.35 T41*1.35 T42*1.35 T06*-1.5
+RT|13|Dead + Wind; Strength|DEAD*1.35 T01*1.35 T02*1.35 T40*1.35 T41*1.35 T42*1.35 T19*1.5
+RT|14|Dead - Wind; Strength|DEAD*1.35 T01*1.35 T02*1.35 T40*1.35 T41*1.35 T42*1.35 T19*-1.5
+RT|15|Dead (min) + Wind; Strength|DEAD*1 T01*1 T02*1 T40*1 T41*1 T42*1 T06*1.5
+RT|16|Dead (min) - Wind; Strength|DEAD*1 T01*1 T02*1 T40*1 T41*1 T42*1 T06*-1.5
+RT|17|Dead (min) + Wind; Strength|DEAD*1 T01*1 T02*1 T40*1 T41*1 T42*1 T19*1.5
+RT|18|Dead (min) - Wind; Strength|DEAD*1 T01*1 T02*1 T40*1 T41*1 T42*1 T19*-1.5
+RT|19|Dead + Live + Static Earthquake; Strength|DEAD*1 Live*0.3 T01*1 T02*1 T03*0.3 T04*0.3 T40*1 T41*1 T42*1 T05*1
+RT|20|Dead + Live - Static Earthquake; Strength|DEAD*1 Live*0.3 T01*1 T02*1 T03*0.3 T04*0.3 T40*1 T41*1 T42*1 T05*-1
+RT|21|Dead (min) + Static Earthquake; Strength|DEAD*1 T01*1 T02*1 T40*1 T41*1 T42*1 T05*1
+RT|22|Dead (min) - Static Earthquake; Strength|DEAD*1 T01*1 T02*1 T40*1 T41*1 T42*1 T05*-1
+RA|cases|DEAD,LinStatic,Dead; Live,LinStatic,Live; Ft-x,LinStatic,Other; Ft-y,LinStatic,Other; Bollard,LinStatic,Other; Q-SD,LinStatic,Super Dead; Q-RL,LinStatic,Reducible Live; Q-LR,LinStatic,Roof Live; Q-SN,LinStatic,Snow; Q-W1,LinStatic,Wind; Q-W2,LinStatic,Wind; Q-E1,LinStatic,Quake; Q-E2,LinStatic,Quake; Q-SPEC,LinRespSpec,Quake
+RA|1|Dead Only; Strength|DEAD*1.35 Q-SD*1.35
+RA|2|Dead + Live + Snow (Partial); Strength|DEAD*1.35 Live*1.5 Q-SD*1.35 Q-RL*1.5
+RA|3||DEAD*1.35 Live*1.5 Q-SD*1.35 Q-RL*1.5 Q-W1*0.8999999999999999
+RA|4||DEAD*1.35 Live*1.5 Q-SD*1.35 Q-RL*1.5 Q-W1*-0.8999999999999999
+RA|5||DEAD*1.35 Live*1.5 Q-SD*1.35 Q-RL*1.5 Q-W2*0.8999999999999999
+RA|6||DEAD*1.35 Live*1.5 Q-SD*1.35 Q-RL*1.5 Q-W2*-0.8999999999999999
+RA|7||DEAD*1.35 Live*1.0499999999999998 Q-SD*1.35 Q-RL*1.0499999999999998 Q-W1*1.5
+RA|8||DEAD*1.35 Live*1.0499999999999998 Q-SD*1.35 Q-RL*1.0499999999999998 Q-W1*-1.5
+RA|9||DEAD*1.35 Live*1.0499999999999998 Q-SD*1.35 Q-RL*1.0499999999999998 Q-W2*1.5
+RA|10||DEAD*1.35 Live*1.0499999999999998 Q-SD*1.35 Q-RL*1.0499999999999998 Q-W2*-1.5
+RA|11|Dead + Wind; Strength|DEAD*1.35 Q-SD*1.35 Q-W1*1.5
+RA|12|Dead - Wind; Strength|DEAD*1.35 Q-SD*1.35 Q-W1*-1.5
+RA|13|Dead + Wind; Strength|DEAD*1.35 Q-SD*1.35 Q-W2*1.5
+RA|14|Dead - Wind; Strength|DEAD*1.35 Q-SD*1.35 Q-W2*-1.5
+RA|15|Dead (min) + Wind; Strength|DEAD*1 Q-SD*1 Q-W1*1.5
+RA|16|Dead (min) - Wind; Strength|DEAD*1 Q-SD*1 Q-W1*-1.5
+RA|17|Dead (min) + Wind; Strength|DEAD*1 Q-SD*1 Q-W2*1.5
+RA|18|Dead (min) - Wind; Strength|DEAD*1 Q-SD*1 Q-W2*-1.5
+RA|19|Dead + Live + Static Earthquake; Strength|DEAD*1 Live*0.3 Q-SD*1 Q-RL*0.3 Q-E1*1
+RA|20|Dead + Live - Static Earthquake; Strength|DEAD*1 Live*0.3 Q-SD*1 Q-RL*0.3 Q-E1*-1
+RA|21|Dead + Live + Static Earthquake; Strength|DEAD*1 Live*0.3 Q-SD*1 Q-RL*0.3 Q-E2*1
+RA|22|Dead + Live - Static Earthquake; Strength|DEAD*1 Live*0.3 Q-SD*1 Q-RL*0.3 Q-E2*-1
+RA|23|Dead (min) + Static Earthquake; Strength|DEAD*1 Q-SD*1 Q-E1*1
+RA|24|Dead (min) - Static Earthquake; Strength|DEAD*1 Q-SD*1 Q-E1*-1
+RA|25|Dead (min) + Static Earthquake; Strength|DEAD*1 Q-SD*1 Q-E2*1
+RA|26|Dead (min) - Static Earthquake; Strength|DEAD*1 Q-SD*1 Q-E2*-1
+RA|27|Dead + Live + Response Spectrum; Strength|DEAD*1 Live*0.3 Q-SD*1 Q-RL*0.3 Q-SPEC*1
+RA|28|Dead (min) + Response Spectrum; Strength|DEAD*1 Q-SD*1 Q-SPEC*1
+RB|cases|DEAD,LinStatic,Dead; Live,LinStatic,Live; Q-W1,LinStatic,Wind; Q-E1,LinStatic,Quake
+RB|1|Dead Only; Strength|DEAD*1.35
+RB|2|Dead + Live; Strength|DEAD*1.35 Live*1.5
+RB|3||DEAD*1.35 Live*1.5 Q-W1*0.8999999999999999
+RB|4||DEAD*1.35 Live*1.5 Q-W1*-0.8999999999999999
+RB|5||DEAD*1.35 Live*1.0499999999999998 Q-W1*1.5
+RB|6||DEAD*1.35 Live*1.0499999999999998 Q-W1*-1.5
+RB|7|Dead + Wind; Strength|DEAD*1.35 Q-W1*1.5
+RB|8|Dead - Wind; Strength|DEAD*1.35 Q-W1*-1.5
+RB|9|Dead (min) + Wind; Strength|DEAD*1 Q-W1*1.5
+RB|10|Dead (min) - Wind; Strength|DEAD*1 Q-W1*-1.5
+RB|11|Dead + Live + Static Earthquake; Strength|DEAD*1 Live*0.3 Q-E1*1
+RB|12|Dead + Live - Static Earthquake; Strength|DEAD*1 Live*0.3 Q-E1*-1
+RB|13|Dead (min) + Static Earthquake; Strength|DEAD*1 Q-E1*1
+RB|14|Dead (min) - Static Earthquake; Strength|DEAD*1 Q-E1*-1
+RC|cases|DEAD,LinStatic,Dead; Live,LinStatic,Live; Q-LR,LinStatic,Roof Live; Q-SN,LinStatic,Snow; Q-W1,LinStatic,Wind
+RC|1|Dead Only; Strength|DEAD*1.35
+RC|2|Dead + Live + Snow (Partial); Strength|DEAD*1.35 Live*1.5
+RC|3||DEAD*1.35 Live*1.5 Q-W1*0.8999999999999999
+RC|4||DEAD*1.35 Live*1.5 Q-W1*-0.8999999999999999
+RC|5||DEAD*1.35 Live*1.0499999999999998 Q-W1*1.5
+RC|6||DEAD*1.35 Live*1.0499999999999998 Q-W1*-1.5
+RC|7|Dead + Wind; Strength|DEAD*1.35 Q-W1*1.5
+RC|8|Dead - Wind; Strength|DEAD*1.35 Q-W1*-1.5
+RC|9|Dead (min) + Wind; Strength|DEAD*1 Q-W1*1.5
+RC|10|Dead (min) - Wind; Strength|DEAD*1 Q-W1*-1.5
+RD|cases|DEAD,LinStatic,Dead; Live,LinStatic,Live; Q-SD,LinStatic,Super Dead; Q-RL,LinStatic,Reducible Live; Q-SPEC,LinRespSpec,Quake
+RD|1|Dead Only; Strength|DEAD*1.35 Q-SD*1.35
+RD|2|Dead + Live; Strength|DEAD*1.35 Live*1.5 Q-SD*1.35 Q-RL*1.5
+RD|3|Dead + Live + Response Spectrum; Strength|DEAD*1 Live*0.3 Q-SD*1 Q-RL*0.3 Q-SPEC*1
+RD|4|Dead (min) + Response Spectrum; Strength|DEAD*1 Q-SD*1 Q-SPEC*1
