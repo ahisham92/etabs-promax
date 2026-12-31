@@ -389,6 +389,7 @@ internal static class NumericResults
                         TraceLine($"{c} ({kind}, {cases[at]}) worked out against {main.Program.Name} for {asked.Count} elements: {off ?? "the same"}");
                         said.Add(off is null ? $"{c} (modes load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[at]} row by row for {asked.Count} elements spread over the model."
                             : $"{c} for {cases[at]} is not {main.Program.Name}'s and is not shown: what was worked out differs ({off}).");
+                        if (off is null && OtherModes(main, c, at) is { } few) said.Add(few);
                         continue;
                     }
                     if (why is null && !InFolder(folder, c, at) && !Read(main, c, [at], out why, out _)) silent = why;
@@ -398,9 +399,37 @@ internal static class NumericResults
                     said.Add(differs is null ? $"{c} (modes load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[at]} row by row." : $"{c} for {cases[at]} is {main.Program.Name}'s, the first mode only: what was worked out is not the same ({differs}).");
                     // the worked out rows have every mode, the program's the first one: those are shown when they are the same
                     if (differs is null) WhenFree(() => File.Delete(CaseFile(folder, c, at)));
+                    if (differs is null && OtherModes(main, c, at) is { } others) said.Add(others);
                 }
             if (said.Count > 0) { Solved.Save(); WriteIndex(complete: true); }
             return said;
+        }
+
+        /// <summary>
+        /// The modes of the elements that are not worked out (a joist, a beam with coupled axes), read from the program one at a
+        /// time: until 2026-12-31 the modes were shown without them (one-check models O1 and design-engine-8). What is said of them.
+        /// </summary>
+        private string? OtherModes(ICsiLink main, string call, int at)
+        {
+            if (!Solved!.Has(call, cases[at]) || Solved.Odd(call) is not { Count: > 0 } odd || Solved.HasOdd(call, at)) return null;
+            // the program gives the first mode only, unless its output options ask for every one; they are put back
+            var had = main.Raw("ask for every mode", m =>
+            {
+                dynamic setup = m.Results.Setup;
+                int first = 1, last = 1; var all = false;
+                try { setup.GetOptionModeShape(ref first, ref last, ref all); setup.SetOptionModeShape(1, 1, true); return (object)(first, last, all); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { return null!; }
+            });
+            try
+            {
+                var (rows, asked) = Few(main, call, cases[at], [.. odd], out var why);
+                if (asked.Count == odd.Count && Solved.KeepOdd(call, at, rows)) return $"{call} for {cases[at]}: {odd.Count:N0} elements ({Solved.OddWhy(call)}) are read from {main.Program.Name}, every mode.";
+                return $"{call} for {cases[at]}: {odd.Count:N0} elements ({Solved.OddWhy(call)}) are not in it, as {main.Program.Name} did not give every mode of them ({why ?? "not in the time given"}).";
+            }
+            finally
+            {
+                if (had is (int f, int l, bool a)) main.Raw("put the modes asked for back", m => { try { m.Results.Setup.SetOptionModeShape(f, l, a); } catch (Exception ex) when (ex is not OutOfMemoryException) { } return (object)0; });
+            }
         }
 
         /// <summary>The fewest elements of <see cref="SolvedResults.Sample"/> that say anything of a whole model, and how long one call's are asked for.</summary>

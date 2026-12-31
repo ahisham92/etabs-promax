@@ -221,6 +221,44 @@ static partial class SolvedResultsTests
             Check(Worst(folder, fake, "FrameForce", "Live", out var again) <= 1e-6 && again, "worked out when it is opened again");
         }));
 
+        // One-check models O1 and design-engine-8 (2026-12-31): the modes were shown without a joist's and a coupled section's rows.
+        yield return ("elements that are not worked out: their modes are read from the program last, one element at a time, every mode", () => With((folder, fake, _) =>
+        {
+            Release(Path.Combine(folder, "s5.Y_"), "9-1");
+            fake.Changed = (call, e) => call.StartsWith("Frame") && e == "9-1" ? 1.5 : 1;
+            var link = new Picking(new WrappedApi(new MemoryEtabs(), new EtabsApi(fake.Model, typeof(ETABSv1.cSolvedSapModel))), fake);
+            string[] cases = ["DEAD", "LIVE", "PX", "TEMP", "MODAL", "P-DELTA"];
+            string[] calls = ["JointDispl", "FrameForce", "FrameJointForce"];
+            var results = Path.Combine(folder, "results");
+            var w = new NumericResults.Writer(results, "S", cases, _ => { }) { YModel = Path.Combine(folder, "s5.sdb") };
+            w.Fast(link, calls); w.Prove(link, true); w.Prove(link, false); w.Probe(link, calls); w.Finish(link, []);
+            var at = Array.IndexOf(cases, "MODAL");
+            foreach (var call in calls[1..])
+            {
+                var before = NumericResults.Load(results, call, at);
+                Check(before.Rows == fake.Rows(call, ["MODAL"]).Rows.Count - fake.Rows(call, ["MODAL"], "9-1").Rows.Count && w.Solved!.Unproven(call, "MODAL")!.Contains("1 elements are not in it"), $"{call}: left out and said: {before.Rows}");
+            }
+            var said = w.ProveModes(link);
+            Check(said.Count(l => l.Contains("1 elements") && l.EndsWith("every mode.")) == 2, string.Join("; ", said));
+            foreach (var call in calls[1..])
+            {
+                var all = NumericResults.Load(results, call, at);
+                var (fields, rows) = fake.Rows(call, ["MODAL"]);
+                Check(all.Rows == rows.Count && w.Solved!.Unproven(call, "MODAL") is null, $"{call}: {all.Rows} rows, {rows.Count} of the program's; {w.Solved!.Unproven(call, "MODAL")}");
+                foreach (var (name, v) in all.Numbers) // the element's own are 1.5 times what would be worked out
+                {
+                    var own = rows.Select(r => ETABSv1.SolvedFake.Number(r[Array.IndexOf(fields, name)])).ToList();
+                    var big = Math.Max(own.Max(Math.Abs), 1e-9);
+                    for (var i = 0; i < own.Count; i++) Check(Math.Abs(v[i] - own[i]) <= 1e-6 * big, $"{call} row {i + 1}, {name}: {v[i]} for {own[i]}");
+                }
+                // one mode picked by its name has them too
+                var second = w.Solved!.Mode(call, "MODAL", 2);
+                var step = all.Numbers.First(n => n.Name == "StepNum").Values;
+                var of = Enumerable.Range(0, all.Rows).Where(i => step[i] == 2).ToList();
+                Check(second.Rows == of.Count && second.Numbers.All(n => of.Select((r, i) => Math.Abs(n.Values[i] - all.Numbers.First(x => x.Name == n.Name).Values[r])).Max() == 0), $"{call}: mode 2 alone, {second.Rows} rows for {of.Count}");
+            }
+        }, "s5"));
+
         yield return ("drifts of a load case of several steps, and of every kind of combination with one: each step's own, the largest and the smallest (Ahmed 2026-12-30)", () => With((folder, fake, plain) =>
         {
             // The modes taken as the steps of a static load case: ETABS's own drifts of each mode say what the largest must be.

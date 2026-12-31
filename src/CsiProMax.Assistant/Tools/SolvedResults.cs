@@ -549,6 +549,16 @@ internal sealed class SolvedResults
         kept.Texts.Add(("Elm", part.Texts.First(t => t.Name == "Elm").Values.Select(e => e.Trim()).ToArray()));
         foreach (var name in Fields[call].Names)
             kept.Numbers.Add((name, part.Numbers.First(n => n.Name == name).Values.Take(part.Rows).Select(v => times == 1 || name.Contains("Angle", StringComparison.Ordinal) ? v : v / times).ToArray()));
+        // a modal case's: every mode of every element, each mode's rows together; else none is kept, as a part of them would look whole
+        if (MemberModes(call, _cases[at]))
+        {
+            if (part.Numbers.FirstOrDefault(n => n.Name == "StepNum").Values is not { } step) return false;
+            step = step.Take(part.Rows).ToArray();
+            var have = Enumerable.Range(0, part.Rows).Select(i => (kept.Texts[0].Values[i], step[i])).Distinct().Count();
+            if (have != odd.Count * _y.Case(_cases[at])!.Steps) return false;
+            kept.Numbers.Add(("StepNum", step));
+            kept = NumericResults.Pick(kept, Enumerable.Range(0, kept.Rows).OrderBy(i => step[i]).ToList());
+        }
         NumericResults.Keep(_folder, call + OddOf, at, kept);
         return true;
     }
@@ -816,7 +826,8 @@ internal sealed class SolvedResults
         // the elements that are not worked out: the program's own rows of them, or none while they are not read
         if ((withRest || mode > 0) && Odd(call) is { Count: > 0 } odd)
         {
-            if (mode == 0 && HasOdd(call, at)) Put(read, NumericResults.Load(_folder, call + OddOf, at));
+            if (HasOdd(call, at) && NumericResults.Load(_folder, call + OddOf, at) is var theirs)
+                Put(read, mode == 0 ? theirs : NumericResults.Pick(theirs, Enumerable.Range(0, theirs.Rows).Where(i => theirs.Numbers.First(n => n.Name == "StepNum").Values[i] == mode).ToList()));
             else read = Without(read, read, odd);
         }
         return read;
