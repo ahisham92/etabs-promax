@@ -34,7 +34,7 @@ public static partial class EdbModel
         writer.PutSafeShapes(model);
         writer.PutRigidZones(model);
         model.HingesOfFile = writer.HingesOfFile(model.Units);
-        model.JointsNotRead = writer.JointsNotRead.Count > 0 ? writer.JointsNotRead : null;
+        model.LoneJointsForText = writer.LoneJoints.Count > 0 ? writer.LoneJoints : null;
         writer.PutDefinitionWords(model);
         model.WordsForText = writer.TextOnly.Count > 0 ? writer.TextOnly : null;
         if (loneJoints) writer.PutLoneJoints(model);

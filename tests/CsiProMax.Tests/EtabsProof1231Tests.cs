@@ -46,7 +46,8 @@ static class EtabsProof1231Tests
             m.PointAssigns.Add(new PointAssign { Point = "10", Story = "Story1", Restraint = "UX UY", Tables = T(("Joint Assignments - Additional Mass", [("MassXY", "1.5")])) });
             m.LoadCases.Add(new LoadCase { Name = "TH", Lines = [["TYPE", "\"Linear Direct History\"", "INITCOND", "\"PRESET\""]] });
             m.HingesOfFile = new([("H1", null)], [], m.Units.Force, m.Units.Length);
-            m.JointsNotRead = ["151 at Base"];
+            m.Points.Add(new PlanPoint { Name = "10", X = 0, Y = 0 });
+            m.LoneJointsForText = [("151", "  POINT  \"151\"  7000  1000", "  POINTASSIGN  \"151\"  \"Base\"  RESTRAINT  \"UX\"  USERJOINT  \"Yes\"")];
             m.WordsForText = [("B31", "Story1", "RIGIDZONE", "0.6"), ("F10", "Story1", "ADDRESTRAINT", "\"No\"")];
             var left = new List<string>();
             var text = System.Text.RegularExpressions.Regex.Replace(CsiProMax.E2k.E2kWriter.Write(m, null, left).Replace("\r", ""), " +", " ");
@@ -58,7 +59,7 @@ static class EtabsProof1231Tests
                 "LIMITTENSION 33000 LIMITCOMPRESSION -44000 AUTOMESH", "MASS 0.00000002 OBJMESHTYPE", "AREAEDGERELEASE \"F10\" \"Story1\" 4 INPLANE\n", "AREAEDGERELEASE \"F10\" \"Story1\" 4 MOMENT 44000\n",
                 "POINTASSIGN \"10\" \"Story1\" RESTRAINT \"UX UY\" MASSUXUY 1.5", "TYPE \"Linear Direct Integration History\"" ])
                 Check(text.Contains(line), line + " is not in\n" + string.Join("\n", text.Split('\n').Where(l => l.Contains("ASSIGN") || l.Contains("EDGE") || l.Contains("LOADCASE"))));
-            Check(left.Count == 3 && left.Exists(l => l.StartsWith("1 joint with a support") && l.Contains("151 at Base")) && left.Exists(l => l.Contains("F10") && l.Contains("Thickness 301")) && left.Exists(l => l.Contains("H1")), string.Join(" | ", left));
+            Check(left.Count == 2 && text.Contains("POINT \"151\" 7000 1000") && text.Contains("\"151\" \"Base\" RESTRAINT \"UX\"") && left.Exists(l => l.Contains("F10") && l.Contains("Thickness 301")) && left.Exists(l => l.Contains("H1")), string.Join(" | ", left));
             Check(text.Split('\n').Any(l => l.Contains("\"B31\"") && l.Contains("RIGIDZONE 0.6")) && text.Split('\n').Any(l => l.Contains("\"F10\"") && l.Contains("ADDRESTRAINT \"No\"")), "the .EDB's own words are not in the export");
             Check(!CsiProMax.E2k.E2kWriter.Write(m).Contains("RIGIDZONE 0.6"), "a save's comparison sees words the Engine does not follow");
             Check(CsiProMax.E2k.E2kReader.Read(CsiProMax.E2k.E2kWriter.Write(m, null, [])).LoadCases[0].Lines[0][1] == "\"Linear Direct History\"", "the case read back in the Engine's words");
@@ -70,7 +71,7 @@ static class EtabsProof1231Tests
             var m = EdbSave.Open(Path.Combine(folder, "AS1a.EDB"));
             m.OpenedFrom ??= new() { Path = Path.Combine(folder, "AS1a.EDB") };
             var bare = E(CsiProMax.E2k.E2kWriter.Write(m, null, [])); var own = E(File.ReadAllText(Path.Combine(folder, "AS1a.e2k")));
-            static HashSet<string> E(string text) => text.Split('\n').Select(l => CsiProMax.E2k.E2kText.Tokenize(l.Trim())).Where(t => t.Count > 3 && t[0] is "LINEASSIGN" or "AREAASSIGN" or "AREAEDGERELEASE" || t.Contains("LOADCONTROL"))
+            static HashSet<string> E(string text) => text.Split('\n').Select(l => CsiProMax.E2k.E2kText.Tokenize(l.Trim())).Where(t => t.Count > 3 && t[0] is "POINT" or "POINTASSIGN" or "LINEASSIGN" or "AREAASSIGN" or "AREAEDGERELEASE" || t.Contains("LOADCONTROL"))
                 .Select(t => string.Join(" ", t.Select(w => double.TryParse(w, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d.ToString("G6", System.Globalization.CultureInfo.InvariantCulture) : w).Order(StringComparer.Ordinal))).ToHashSet();
             var differ = own.Except(bare).Concat(bare.Except(own)).ToList();
             Check(own.Count > 100 && differ.Count == 0, $"{own.Count} lines, {differ.Count} differ: " + string.Join("\n", differ.Take(8)));

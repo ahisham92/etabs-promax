@@ -4,7 +4,7 @@ namespace CsiProMax.E2k;
 
 /// <summary>
 /// Words ETABS's text has of the definitions in an .EDB that the Engine's own model does not follow: a material's, a section's and a slab's or
-/// deck's notes, the fillet of a steel I, a concrete trapezoid's bars, and the lateral targets of the design optimization (ETABS 23.2's own
+/// deck's notes, the fillet of a steel I, a concrete trapezoid's bars, joints that stand on their own, and the lateral targets of the design optimization (ETABS 23.2's own
 /// D0396-s.e2k, 2026-12-31). They go into an exported .e2k only, so that a save never compares them.
 /// </summary>
 static class FileWordsText
@@ -17,7 +17,11 @@ static class FileWordsText
         var words = (m.WordsOfDefinitions ?? []).GroupBy(w => (w.Kind, w.Name)).ToDictionary(g => g.Key, g => g.ToList());
         var bars = (m.BarsForText ?? []).ToDictionary(b => b.Name, b => b.Line, StringComparer.Ordinal);
         var targets = Targets(m, leftOut);
-        if (words.Count + bars.Count + targets.Count == 0) return text;
+        // A point drawn since under the same name is another one.
+        var drawn = m.Points.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        var lone = (m.LoneJointsForText ?? []).Where(j => !drawn.Contains(j.Point)).ToList();
+        leftOut.AddRange((m.LoneJointsForText ?? []).Where(j => drawn.Contains(j.Point)).Select(j => $"joint {j.Point} standing on its own, whose name a new point has"));
+        if (words.Count + bars.Count + targets.Count + lone.Count == 0) return text;
         var (lines, heading, trapezoids) = (new List<string>(), "", new List<string>());
         var (put, barsHaveAPlace) = (targets.Count == 0, text.Contains("\r\n$ " + Bars + "\r\n", StringComparison.Ordinal));
         foreach (var given in text.Split("\r\n"))
@@ -39,6 +43,7 @@ static class FileWordsText
             }
             lines.Add(line);
         }
+        if (lone.Count > 0) leftOut.Add($"{lone.Count} joints standing on their own");
         if (!put) leftOut.Add("the design optimization's targets");
         return string.Join("\r\n", lines);
 
@@ -46,10 +51,11 @@ static class FileWordsText
         void End()
         {
             if (heading == Frames && !barsHaveAPlace && trapezoids.Count > 0) trapezoids.InsertRange(0, ["", "$ " + Bars]);
-            var more = heading == (barsHaveAPlace ? Bars : Frames) ? trapezoids : heading == Steel && !put ? targets : null;
+            var more = heading == (barsHaveAPlace ? Bars : Frames) ? trapezoids : heading == Steel && !put ? targets : heading == E2kSections.Points ? lone.Select(j => j.Place).ToList() : heading == E2kSections.PointAssigns ? lone.Select(j => j.Assign).ToList() : null;
             if (more is not { Count: > 0 }) return;
             lines.InsertRange(lines.Count > 0 && lines[^1].Length == 0 ? lines.Count - 1 : lines.Count, more);
             if (heading == Steel) put = true;
+            if (heading == E2kSections.PointAssigns) lone = [];
         }
     }
 

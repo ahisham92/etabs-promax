@@ -56,7 +56,6 @@ public static class E2kWriter
             passthrough = passthrough.Select(r => r.Heading != AnalysisDefs.Functions ? r
                 : new RawSection { Heading = r.Heading, After = r.After, Lines = ProgramFiles.EtabsFunctionRecords.ForText(model, r.Lines) }).ToList();
         if (leftOut is not null) UserHinges(model, passthrough, leftOut);
-        if (model.JointsNotRead is { Count: > 0 } alone) leftOut?.Add($"{alone.Count} joint{(alone.Count == 1 ? "" : "s")} with a support, a spring or a mesh choice and no object on {(alone.Count == 1 ? "it" : "them")} ({string.Join(", ", alone.Take(5))}{(alone.Count > 5 ? ", ..." : "")}), with their loads");
         if (leftOut is not null) passthrough = EtabsAssignText.Springs(model, DesignOverwriteText.Add(model, passthrough, leftOut));
         passthrough.InsertRange(0, PanelObjectsText.Sections(model)); // strain gauges
         EmitPassthroughAfter(text, passthrough, "");
