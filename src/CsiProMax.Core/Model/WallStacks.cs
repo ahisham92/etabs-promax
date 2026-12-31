@@ -28,7 +28,7 @@ public static class WallStacks
 
     /// <summary>The New Wall Stack form's 18 shapes that place walls, each with the fields and defaults ETABS 23.2's form
     /// shows (pictures wall-stacks/01 to 18 in pc-captures/etabs-objects, Ahmed's PC 2026-12-04). The 19th button,
-    /// General Wall Section, opens a custom section editor and places nothing, so it is not here. Where the form cuts a
+    /// <see cref="General"/>, has no fields: its walls are drawn in the Custom Wall Section editor. Where the form cuts a
     /// name ("Straight Wall with Ope...") the name is the README's.</summary>
     public static readonly IReadOnlyList<StackShape> Shapes =
     [
@@ -65,6 +65,10 @@ public static class WallStacks
             Thk("T1", 600), Thk("T11", 300), Thk("T2", 600), Thk("T22", 300), Thk("T3", 600), Thk("T33", 300), Thk("T4", 600), Thk("T44", 300),
             Len("HO", "Opening Height, HO (m)", 1.95), Len("W1", "Opening Width, W1 (m)", 0.9)]),
     ];
+
+    /// <summary>The form's 19th button, General Wall Section: it opens the Custom Wall Section editor, where the walls are drawn
+    /// (pictures wall-stack-paste/1-*, 2026-12-31). The walls drawn go to <see cref="Add"/> as they are.</summary>
+    public static readonly StackShape General = new(19, "general", "General Wall Section", []);
 
     /// <summary>The shape by its key, its number (1 to 18) or the Name the form gives it.</summary>
     public static StackShape Shape(string shape) =>
@@ -295,7 +299,7 @@ public static class WallStacks
     /// over its 3 axis (y), before the angle (not captured).
     /// </summary>
     public static (string Group, string Pier, List<string> Sections, List<string> Walls) Add(StructuralModel m, string shape, double x, double y, double angle,
-        IReadOnlyDictionary<string, double>? fields, string? bottomStory, string? topStory, bool mirror2, bool mirror3)
+        IReadOnlyDictionary<string, double>? fields, string? bottomStory, string? topStory, bool mirror2, bool mirror3, IReadOnlyList<StackWall>? drawn = null)
     {
         if (m.Stories.Count < 2) throw new ArgumentException("The model has no story above the base.");
         int Story(string? name, int fallback)
@@ -308,7 +312,12 @@ public static class WallStacks
         }
         int bottom = Story(bottomStory, 1), top = Story(topStory, m.Stories.Count - 1);
         if (bottom > top) throw new ArgumentException("The bottom story is above the top story.");
-        var layout = Layout(shape, fields);
+        var general = shape.Trim() == "19" || shape.Trim().Equals(General.Key, StringComparison.OrdinalIgnoreCase) || shape.Trim().Equals(General.Name, StringComparison.OrdinalIgnoreCase);
+        if (general && drawn is not { Count: > 0 }) throw new ArgumentException("Draw the walls of the General Wall Section first.");
+        if (!general && drawn is { Count: > 0 }) throw new ArgumentException("Only a General Wall Section takes walls of its own.");
+        if (general && drawn!.Any(w => !(w.Thickness > 0) || !double.IsFinite(w.Thickness) || !double.IsFinite(w.Ax + w.Ay + w.Bx + w.By) || Math.Abs(w.Ax - w.Bx) + Math.Abs(w.Ay - w.By) < 1))
+            throw new ArgumentException("Each wall of a General Wall Section has two ends apart from each other and a thickness above 0.");
+        var layout = general ? drawn!.ToList() : Layout(shape, fields);
         if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(angle)) throw new ArgumentException("The point and the angle are numbers.");
 
         var mm = m.FromMetres(0.001);

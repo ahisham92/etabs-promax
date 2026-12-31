@@ -429,7 +429,21 @@ $ AREA CURVE DATA
             var shapes = (JsonArray)((JsonObject)EtabsObjectTools.All.Single(x => x.Name == "wall_stack_shapes").Invoke(JsonDocument.Parse("{}").RootElement, link))["shapes"]!;
             Check(shapes.Count == 18 && shapes[16]!["fields"]!.AsArray().Count == 12, "18 shapes, C-Shaped Wall Zones with 12 fields");
             var schema = JsonNode.Parse(EtabsObjectTools.All.Single(x => x.Name == "add_wall_stack").Schema)!["properties"]!["shape"]!["enum"]!.AsArray().Select(x => x!.GetValue<string>());
-            Check(schema.SequenceEqual(WallStacks.Shapes.Select(x => x.Key)), "add_wall_stack offers every shape by its key");
+            Check(schema.SequenceEqual(WallStacks.Shapes.Select(x => x.Key).Append(WallStacks.General.Key)), "add_wall_stack offers every shape by its key");
+            // General Wall Section: the walls drawn in the Custom Wall Section editor (pictures wall-stack-paste/1-*, 2026-12-31).
+            var stories = m.Stories.Count - 1;
+            var drawn = (JsonObject)EtabsObjectTools.All.Single(x => x.Name == "add_wall_stack").Invoke(JsonDocument.Parse("""{"shape":"general","at":[40000,40000],"walls":[[-0.5,0,0.5,0,300],[0.5,0,0.5,2,250]]}""").RootElement, link);
+            Check(drawn["walls"]!.AsArray().Count == 2 * stories && drawn["sections"]!.AsArray().Count == 2, "two drawn walls on each story, a section for each thickness: " + drawn.ToJsonString());
+            var g = link.Model.Area(drawn["walls"]![0]!.GetValue<string>().Split('@')[0])!;
+            Check(Math.Abs(link.Model.Point(g.PointNames[0])!.X - 39500) < 1e-6 && Math.Abs(link.Model.Point(g.PointNames[1])!.X - 40500) < 1e-6, "the first wall runs from -0.5 m to 0.5 m of the point clicked");
+            foreach (var none in new[] { """{"shape":"general","at":[0,0]}""", """{"shape":"general","at":[0,0],"walls":[[0,0,0,0,300]]}""", """{"shape":"L","at":[0,0],"walls":[[0,0,1,0,300]]}""" })
+            {
+                var refused = false;
+                try { EtabsObjectTools.All.Single(x => x.Name == "add_wall_stack").Invoke(JsonDocument.Parse(none).RootElement, link); } catch (ToolInputException) { refused = true; }
+                Check(refused, "refused: " + none);
+            }
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            foreach (var part in new[] { "dialog(\"Custom Wall Section\"", "Mirror About 2", "b.dataset.ws === \"general\"", "walls: w.legs" }) Check(page.Contains(part, StringComparison.Ordinal), "the page's editor: " + part);
         });
 
         yield return ("etabs objects: a curved wall is written as ETABS 23.2 writes it, bottom edge 1 and top edge 3 reversed; multilinear, spline and Bezier beams read and written", () =>
