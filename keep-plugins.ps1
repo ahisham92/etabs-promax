@@ -4,7 +4,7 @@
 # test, a script, another tool) write their settings back with "NumberPlugIns=0" when they close, and a program closed
 # by force or reset by its own update can do the same. CSI ProMax could put itself back only once it was opened, and
 # with the Tools menu entry gone a tester had no way left to open it (2026-11-26). So this small script runs on its
-# own, hidden, from the moment the Windows user signs in: once a minute it looks at each program's settings file and,
+# own, hidden, from the moment the Windows user signs in: once a minute, and as soon as a program closes, it looks at each program's settings file and,
 # when CSI ProMax is missing and that program is closed, adds it back under the install line's rule (no other plug-in
 # in the list, a copy of the settings file kept beside it first). It never starts, closes or licenses a program and
 # never touches a model. ETABS 23 and SAP2000 26 keep a second list in <Program>v<number>.settings, and one that marks
@@ -507,6 +507,23 @@ function Invoke-Updates {
     } catch { Note "The update check could not start: $($_.Exception.Message)" }
 }
 
+# The CSI programs that run now, by process id.
+function Get-Running { (@(Get-Process -Name @($plugins | ForEach-Object { $_.Program }) -ErrorAction SilentlyContinue | ForEach-Object { $_.Id } | Sort-Object)) -join ',' }
+
+# The wait between two looks, cut short when a CSI program has ended: it empties its list as it closes, and one opened
+# again 15 seconds later (Ahmed's ETABS, 2026-12-31 07:35:46 and 07:36:01) had read its list before the next look.
+# Only the process names are asked for, every 3 seconds, so an idle PC has nothing to do.
+function Wait-Look([int]$seconds) {
+    $until = (Get-Date).AddSeconds($seconds)
+    $before = Get-Running
+    while ((Get-Date) -lt $until) {
+        Start-Sleep -Seconds 3
+        $now = Get-Running
+        if (@($before -split ',' | Where-Object { $_ -and (($now -split ',') -notcontains $_) }).Count -gt 0) { return }
+        $before = $now
+    }
+}
+
 function Invoke-Watch {
     $mutex = $null
     if ($onWindows) {
@@ -522,7 +539,7 @@ function Invoke-Watch {
             try { Invoke-Packs } catch { }
             try { Invoke-Updates } catch { }
             try { Invoke-Look | Out-Null } catch { }
-            Start-Sleep -Seconds ([Math]::Max(5, $Every))
+            Wait-Look ([Math]::Max(5, $Every))
             # A newer CSI ProMax replaced this script: the new one takes over.
             if ($stamp -and (Test-Path -LiteralPath $me) -and (Get-Item -LiteralPath $me).LastWriteTimeUtc -ne $stamp) {
                 if ($mutex) { $mutex.ReleaseMutex(); $mutex.Dispose(); $mutex = $null }

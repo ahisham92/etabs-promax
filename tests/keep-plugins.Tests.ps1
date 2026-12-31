@@ -122,6 +122,18 @@ try {
     $bytes = [IO.File]::ReadAllBytes($utf16)
     Check ($bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE -and ([Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2) -match 'PlugInName=CsiProMaxSafePlugin')) 'a UTF-16 settings file keeps its encoding'
 
+    # A program closed and opened again within the minute (Ahmed's ETABS, 2026-12-31): the wait ends as one closes.
+    $watching = [scriptblock]::Create(([regex]::Match($source, '(?s)function Get-Running \{.*?\r?\n(?=function Invoke-Watch)').Value) + "`nWait-Look 30")
+    & {
+        $plugins = @([pscustomobject]@{ Program = 'ETABS' })
+        $script:asked = 0
+        function Get-Process { $script:asked++; if ($script:asked -le 2) { [pscustomobject]@{ Id = 11 }; [pscustomobject]@{ Id = 12 } } else { [pscustomobject]@{ Id = 12 } } }
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        & $watching
+        Check ($script:asked -eq 3 -and $clock.Elapsed.TotalSeconds -lt 20) 'the next look comes as soon as a program has closed, not a minute later'
+    }
+    Check ($source.Contains('Wait-Look ([Math]::Max(5, $Every))')) 'the watcher waits that way'
+
     # The no-window launcher (Ahmed 2026-12-01: a PowerShell window flashed once an hour on every PC). The task and the
     # Startup shortcut run wscript.exe on keep-plugins.vbs, which starts PowerShell with window style 0; paths with
     # spaces are quoted as VBScript and PowerShell read them.
