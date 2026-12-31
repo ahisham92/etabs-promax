@@ -8268,7 +8268,7 @@ function popMenu(at, items) {
   m.innerHTML = items.map((it, i) => !it ? "<hr>" : `<div data-i="${i}" class="${it[2] === false ? "off" : ""}">${it[3] ? (it[3]() ? "&#10003; " : "&nbsp;&nbsp; ") : ""}${esc(it[0])}${it[4] ? `<span>${esc(it[4])}</span>` : ""}${Array.isArray(it[1]) ? "<span>&#9656;</span>" : ""}</div>`).join("");
   document.body.appendChild(m);
   m.querySelectorAll("[data-i]").forEach(x => x.onclick = e => { const it = items[+x.dataset.i]; if (it[2] === false) return; if (Array.isArray(it[1])) { popMenu(x, it[1]); const s = document.querySelector(".etrPop:last-child"); if (s) { const rr = x.getBoundingClientRect(); s.style.left = rr.right + "px"; s.style.top = rr.top + "px"; } e.stopPropagation(); return; } m.remove(); it[1](); });
-  setTimeout(() => document.addEventListener("click", function off(e) { if (!e.target.closest(".etrPop")) { document.querySelectorAll(".etrPop").forEach(x => x.remove()); document.removeEventListener("click", off); } }), 0);
+  setTimeout(() => document.addEventListener("click", function off(e) { if (!e.target.isConnected && e.target.closest(".etrPop")) return document.removeEventListener("click", off); /* an item picked: its menu is gone, and the next menu must stay open */ if (!e.target.closest(".etrPop")) { document.querySelectorAll(".etrPop").forEach(x => x.remove()); document.removeEventListener("click", off); } }), 0);
   return m;
 }
 function etrSelectList(title, list, chosen, done) {
@@ -19249,6 +19249,34 @@ function eteIdb() { if (program === "etabs" && P) return eteIdbChoose(); if (typ
 // replaced by name instead). Rows a load pattern or Selection Only hides are kept and written back as they were.
 let eteIdbPicked = new Set();
 const eteIdbOpt = {overwrite: false, highlight: true, log: false};
+// What each column of a table takes, for the mark while typing and the Drop Down List (Ahmed 2026-12-31, checklist 4.14):
+// a number where the column has a unit or every value read in it is a number; one of the model's own names (stories,
+// sections, materials, load patterns, cases) where every value read is one; Yes or No where every value read is.
+// Any other column has only its own values to pick from, and no mark. known: {what: [names]}.
+function eteIdbRules(t, known) {
+  const isN = v => /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(String(v).trim());
+  return t.fields.map((f, i) => {
+    const k = String(f).replace(/[ _]/g, "").toLowerCase(), vals = [...new Set(t.base.map(r => String(r[i] ?? "").trim()).filter(Boolean))], unit = !!t.units[i];
+    const named = /^(name|label|uniquename|gridid|guid|notes?|color|comment)$/.test(k) || /name$/.test(k);
+    const what = i === 0 && /definition|summary|general/i.test(t.name) ? "" : /^(top|bottom|bot)?story$/.test(k) ? "story" : /^(load)?pat(tern)?$|^loadpat/.test(k) ? "pattern" : /^(load|base)?case$/.test(k) ? "case" : /material$|^mat(prop)?$/.test(k) ? "material" : /^(section|sectprop|sectionproperty|analsect|designsect|frameprop|slabprop|wallprop|deckprop)$/.test(k) ? "section" : "";
+    const names = what && known[what] || [], none = /^(none|n\.a\.|all|default|program determined)$/i;
+    if (names.length && vals.every(v => names.includes(v) || none.test(v))) return {what, strict: true, list: [...new Set([...names, ...vals])]};
+    if (!what && (unit && vals.every(isN) || !named && vals.length && vals.every(isN))) return {num: true, list: []};
+    if (vals.length && vals.every(v => /^(yes|no)$/i.test(v))) return {what: "yes", strict: true, list: ["Yes", "No"]};
+    return {list: named ? [] : vals.slice(0, 200)};
+  });
+}
+// What is wrong with a value in a column, in a line; "" when nothing is known to be.
+function eteIdbWrong(rule, field, v) {
+  const x = String(v ?? "").trim(); if (!x || !rule) return "";
+  if (rule.num) return /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(x) ? "" : `${field}: "${x}" is not a number.`;
+  if (!rule.strict || rule.list.some(n => n.toLowerCase() === x.toLowerCase()) || /^(none|n\.a\.|all|default|program determined)$/i.test(x)) return "";
+  return rule.what === "yes" ? `${field}: Yes or No, not "${x}".` : `${field}: the model has no ${({story: "story", pattern: "load pattern", case: "load case", material: "material", section: "section"})[rule.what]} "${x}".`;
+}
+async function eteIdbKnown() {
+  const D = await Promise.resolve(hmDefs()).catch(() => null) || {}, n = l => (l || []).map(x => String(x && x.name !== undefined ? x.name : x));
+  return {story: stories.map(x => x.name), pattern: n(D.load_patterns), case: n(D.load_cases).concat(n(D.load_patterns), n(D.combinations)), material: n(D.materials), section: n(D.frame_sections).concat(n(D.shell_sections))};
+}
 async function eteIdbChoose() {
   const j = await hmPost({tool: "model_tables", args: {}}).catch(() => null);
   if (!j || !j.ok) return hmSay("The model's tables could not be read: " + ((j && j.error) || "no answer"), true);
@@ -19271,12 +19299,17 @@ const eteIdbObjTables = /^(Point|Frame|Area|Link|Tendon|Wall|Floor|Beam|Column|B
 async function eteIdbEditor(names, opt) {
   if (!names.length) return;
   let T = await eteIdbLoad(names, opt); if (!T || !T.length) return;
+  const known = await eteIdbKnown();
+  // A name defined in a table edited here (a story added in Story Definitions) is known to the others too.
+  const rules = () => cur.rules || (cur.rules = eteIdbRules(cur, known)), more = v => T.some(t => t !== cur && /definition/i.test(t.name) && t.rows.some(r => String(r[0] ?? "").trim() === v));
+  const wrong = (i, v) => { const w = eteIdbWrong(rules()[i], cur.fields[i], v); return w && more(String(v).trim()) ? "" : w; };
+  const tell = w => { const m = q(d, "#idMsg"); if (w) { m.textContent = w; return; } let n = 0, first = ""; cur.rows.forEach((r, ri) => r.forEach((v, i) => { const x = wrong(i, v); if (x && !n++) first = "Row " + (ri + 1) + ", " + x; })); m.textContent = n ? first + (n > 1 ? ` And ${n - 1} more marked in red.` : "") : ""; };
   let cur = T[0], at = {r: 0, c: 0}, rowsSel = new Set(), lastApply = null, clip = "", max = false;
   const d = dialog("Interactive Database Editing - " + cur.name, `<div class="idb">
     <div class="etrMenu"><button data-m="file">File</button><button data-m="excel">Excel</button><button data-m="edit">Edit</button><button data-m="view">View</button><button data-m="opt">Options</button></div>
     <div class="idbBar"><span id="idTools"></span><select id="idT" style="margin-left:auto;min-width:240px">${opts(T.map(t => t.name), cur.name)}</select></div>
     <div id="idG" class="scroll" style="height:420px;background:#a0a0a0;border:1px solid #888"></div>
-    <div style="display:flex;justify-content:flex-end;gap:2px;margin-top:6px"><button id="idUndo" style="min-width:110px">Undo Last Apply</button><button id="idApply" style="min-width:110px">Apply to Model</button><button id="idDone" style="min-width:110px">Done</button></div></div>`, [], {width: 1000});
+    <div style="display:flex;justify-content:flex-end;align-items:center;gap:2px;margin-top:6px"><span id="idMsg" role="status" style="flex:1;color:var(--bad,#c00000)"></span><button id="idUndo" style="min-width:110px">Undo Last Apply</button><button id="idApply" style="min-width:110px">Apply to Model</button><button id="idDone" style="min-width:110px">Done</button></div></div>`, [], {width: 1000});
   const title = () => q(d, ".dt b").textContent = "Interactive Database Editing - " + cur.name;
   const snap = () => { cur.undo.push(cur.rows.map(r => r.slice())); cur.redo = []; };
   const changed = () => { cur.dirty = true; paint(); };
@@ -19285,11 +19318,13 @@ async function eteIdbEditor(names, opt) {
     const vis = cur.fields.map((_, i) => i).filter(i => !cur.off.has(i)), hl = eteIdbOpt.highlight;
     q(d, "#idG").innerHTML = `<table class="idbT"><thead><tr><th></th>${vis.map(i => `<th data-h="${i}" style="${cur.auto[i] ? "" : "min-width:70px"}">${esc(cur.fields[i])}${cur.units[i] ? `<br><small>${esc(cur.units[i])}</small>` : ""}</th>`).join("")}</tr></thead><tbody>${cur.rows.map((r, ri) =>
       `<tr><th data-rh="${ri}" class="${rowsSel.has(ri) ? "on" : ""}">${ri === at.r ? "&#9656; " : ""}${ri + 1}</th>${vis.map(i => { const o = cur.orig[ri], ch = hl && (!o || String(o[i] ?? "") !== String(r[i] ?? ""));
-        return `<td contenteditable="true" data-r="${ri}" data-c="${i}" style="text-align:${(cur.align[i] || "left").toLowerCase()}${ch ? ";background:#ffff9e" : ""}${ri === at.r && i === at.c ? ";outline:2px solid #0078d7" : ""}">${esc(r[i] ?? "")}</td>`; }).join("")}</tr>`).join("")}</tbody></table>`;
-    q(d, "#idApply").disabled = !T.some(t => t.dirty); q(d, "#idUndo").disabled = !lastApply;
+        const bad = wrong(i, r[i]);
+        return `<td contenteditable="true" data-r="${ri}" data-c="${i}"${bad ? ` title="${esc(bad)}"` : ""} style="text-align:${(cur.align[i] || "left").toLowerCase()}${ch ? ";background:#ffff9e" : ""}${bad ? ";background:#ffc9c9;color:#900000" : ""}${ri === at.r && i === at.c ? ";outline:2px solid #0078d7" : ""}">${esc(r[i] ?? "")}</td>`; }).join("")}</tr>`).join("")}</tbody></table>`;
+    q(d, "#idApply").disabled = !T.some(t => t.dirty); q(d, "#idUndo").disabled = !lastApply; tell();
     d.querySelectorAll("#idG td[data-r]").forEach(td => {
       td.onfocus = () => { at = {r: +td.dataset.r, c: +td.dataset.c}; td._was = td.textContent; d.querySelectorAll("#idG th[data-rh]").forEach(h => h.innerHTML = (+h.dataset.rh === at.r ? "&#9656; " : "") + (+h.dataset.rh + 1)); if (eteIdbOpt.overwrite) { const g = document.createRange(); g.selectNodeContents(td); const s0 = getSelection(); s0.removeAllRanges(); s0.addRange(g); } };
-      td.onblur = () => { if (td.textContent !== td._was) { snap(); cur.undo[cur.undo.length - 1][+td.dataset.r][+td.dataset.c] = td._was; cur.rows[+td.dataset.r][+td.dataset.c] = td.textContent; cur.dirty = true; q(d, "#idApply").disabled = false; if (eteIdbOpt.highlight) { const o = cur.orig[+td.dataset.r]; td.style.background = !o || String(o[+td.dataset.c] ?? "") !== td.textContent ? "#ffff9e" : ""; } } };
+      td.onblur = () => { if (td.textContent !== td._was) { snap(); cur.undo[cur.undo.length - 1][+td.dataset.r][+td.dataset.c] = td._was; cur.rows[+td.dataset.r][+td.dataset.c] = td.textContent; cur.dirty = true; q(d, "#idApply").disabled = false; if (eteIdbOpt.highlight) { const o = cur.orig[+td.dataset.r]; td.style.background = !o || String(o[+td.dataset.c] ?? "") !== td.textContent ? "#ffff9e" : ""; } if (wrong(+td.dataset.c, td.textContent)) td.style.background = "#ffc9c9"; tell(); } };
+      td.oninput = () => { const w = wrong(+td.dataset.c, td.textContent); td.style.background = w ? "#ffc9c9" : ""; td.style.color = w ? "#900000" : ""; td.title = w; tell(w); }; // while typing
       td.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); td.blur(); const n = cellOf(+td.dataset.r + 1, +td.dataset.c); if (n) n.focus(); } };
     });
     d.querySelectorAll("#idG th[data-rh]").forEach(h => h.onclick = e => { const i = +h.dataset.rh; if (!(e.ctrlKey || e.metaKey)) rowsSel.clear(); rowsSel.has(i) ? rowsSel.delete(i) : rowsSel.add(i); at.r = i; paint(); });
@@ -19329,6 +19364,8 @@ async function eteIdbEditor(names, opt) {
     objInfo: () => { const r = cur.rows[at.r] || [], lc = cur.fields.findIndex(f => /^(Label|UniqueName|Unique Name)$/i.test(f)), sc = cur.fields.findIndex(f => /^Story$/i.test(f)), name = lc >= 0 ? r[lc] + (sc >= 0 ? "@" + r[sc] : "") : "";
       const o = [...frames, ...areas].find(x => x && (x.name === name || x.name === r[lc])); if (!o) return hmSay("There is no object " + name + " in the model.", true); hmSay("Object " + o.name + ": " + (o.section || "") + (o.story ? ", story " + o.story : "") + "."); },
     calc: () => { const v = (cur.rows[at.r] || [])[at.c]; const g = dialog("Calculator", `<div class="g2"><span>Expression</span><input id="caE" value="${esc(v ?? "")}" style="width:220px"></div>`, [["OK", g => { const e = q(g, "#caE").value.trim(); if (!/^[-+*/().\d\s eE^]+$/.test(e)) { formError(g, "Type numbers and + - * / ^ ( ) only."); return false; } let x; try { x = Function("return (" + e.replace(/\^/g, "**") + ")")(); } catch (er) { x = NaN; } if (!isFinite(x)) { formError(g, "The expression gives no number."); return false; } snap(); cur.rows[at.r][at.c] = String(+x.toPrecision(12)); changed(); }], ["Cancel"]], {width: 320}); },
+    // The values the cell's column takes, under the cell; a pick goes into the cell, as one step of Undo.
+    drop: () => { const r = rules()[at.c], td = cellOf(at.r, at.c); if (!r || !r.list.length || !td) return; const here = at; const m = popMenu(td, r.list.map(v => [v, () => { snap(); cur.rows[here.r][here.c] = v; at = here; changed(); }])); m.style.maxHeight = "260px"; m.style.overflowY = "auto"; m.style.top = Math.max(4, Math.min(parseFloat(m.style.top), innerHeight - m.offsetHeight - 4)) + "px"; },
     overwrite: () => { eteIdbOpt.overwrite = !eteIdbOpt.overwrite; },
     highlight: () => { eteIdbOpt.highlight = !eteIdbOpt.highlight; paint(); },
     log: () => { eteIdbOpt.log = !eteIdbOpt.log; },
@@ -19347,7 +19384,7 @@ async function eteIdbEditor(names, opt) {
       ["Align", [["Left", () => cmd.align("Left")], ["Center", () => cmd.align("Center")], ["Right", () => cmd.align("Right")]]]],
     view: () => [["Maximize (Toggle)", cmd.max, true, null, "Ctrl+M"], 0, ["Goto Top Row", cmd.top, true, null, "Ctrl+T"], ["Goto Specified Row", cmd.row, true, null, "Ctrl+S"], ["Goto Bottom Row", cmd.bottom, true, null, "Ctrl+B"], 0,
       ["Hide Selected Column", cmd.hide, true, null, "Ctrl+N"], ["Show All Columns", cmd.showAll, true, null, "Ctrl+L"], 0, ["Autofit Column", cmd.autofit], 0, ["Field Description...", cmd.field, true, null, "Ctrl+D"], ["Object Information...", cmd.objInfo, isObj(), null, "Ctrl+K"], 0,
-      ["Calculator...", cmd.calc, isNumCell()], ["Drop Down List", () => {}, false, null, "Ctrl+W"]],
+      ["Calculator...", cmd.calc, isNumCell()], ["Drop Down List", cmd.drop, !!(cur.rows[at.r] && rules()[at.c] && rules()[at.c].list.length), null, "Ctrl+W"]],
     opt: () => [["Overwrite Mode", cmd.overwrite, true, () => eteIdbOpt.overwrite, "Insert"], 0, ["Highlight Table Changes", cmd.highlight, true, () => eteIdbOpt.highlight, "Ctrl+H"], ["Always Display Log After Import", cmd.log, true, () => eteIdbOpt.log, "Ctrl+G"], 0, ["Advanced Import Options...", cmd.adv, true, null, "Ctrl+O"]],
   };
   d.querySelectorAll("[data-m]").forEach(b => b.onclick = e => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); popMenu(e.target, menus[b.dataset.m]()); });
@@ -19382,7 +19419,7 @@ async function eteIdbEditor(names, opt) {
   };
   const showLog = (r, title) => { const o = {...etiEditDefaults(), ...(hm.etiEdit || {})}, lines = [...(o.showWarn ? r.notes : []), ...(o.showInfo ? ["Tables read: " + r.read.join(", "), ...r.checks] : [])];
     if (eteIdbOpt.log || (o.showWarn && r.notes.length)) dialog(title, `<textarea readonly style="width:100%;height:240px;font-family:Consolas,monospace;font-size:12px">${esc(lines.join("\n") || "The tables were imported with no messages.")}</textarea>`, [["OK"]], {width: 620}); };
-  const reload = async list => { const fresh = await eteIdbLoad(list.map(t => t.name), opt); if (!fresh) return; for (const f of fresh) { const t = T.find(x => x.name === f.name); Object.assign(t, {rows: f.rows, hidden: f.hidden, orig: f.orig, base: f.base, dirty: false, undo: [], redo: []}); } rowsSel.clear(); paint(); };
+  const reload = async list => { const fresh = await eteIdbLoad(list.map(t => t.name), opt); if (!fresh) return; for (const f of fresh) { const t = T.find(x => x.name === f.name); Object.assign(t, {rows: f.rows, hidden: f.hidden, orig: f.orig, base: f.base, dirty: false, undo: [], redo: [], rules: null}); } rowsSel.clear(); paint(); };
   const apply = async () => {
     const list = T.filter(t => t.dirty); if (!list.length) return;
     const before = list.map(t => ({name: t.name, fields: t.fields, base: t.base}));
@@ -19417,9 +19454,9 @@ async function eteIdbEditor(names, opt) {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const k = e.key.toLowerCase(), inCell = e.target.isContentEditable;
     if (inCell && "xcv".includes(k) && !rowsSel.size) return; // the cell's own cut, copy and paste of its text
-    const map = {a: "apply", q: "done", e: "send", z: "undo", y: "redo", x: "cut", c: "copy", v: "paste", j: "pasteAppend", u: "delRow", i: "insRows", p: "appRows", f: "find", r: "replace", m: "max", t: "top", s: "row", b: "bottom", n: "hide", d: "field", h: "highlight", g: "log", o: "adv"};
+    const map = {a: "apply", q: "done", e: "send", z: "undo", y: "redo", x: "cut", c: "copy", v: "paste", j: "pasteAppend", u: "delRow", i: "insRows", p: "appRows", f: "find", r: "replace", m: "max", t: "top", s: "row", b: "bottom", n: "hide", d: "field", h: "highlight", g: "log", o: "adv", w: "drop"};
     let c = k === "l" ? (cur.excel ? "retrieve" : "showAll") : k === "k" ? (isObj() ? "objInfo" : null) : map[k];
-    if (!c) return; e.preventDefault(); if (document.activeElement && document.activeElement.blur && !["copy"].includes(c)) document.activeElement.blur(); cmd[c]();
+    if (!c) return; e.preventDefault(); e.stopPropagation(); /* the form's own key, not the main window's too */ if (document.activeElement && document.activeElement.blur && !["copy"].includes(c)) document.activeElement.blur(); cmd[c]();
   });
   paint();
   return d;

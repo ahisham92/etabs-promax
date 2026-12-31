@@ -124,5 +124,24 @@ static class DevelopedAndReshapeTests
             foreach (var part in new[] { "return inDevel(p, () => drawPaneNow(", "return inDevel(p, () => pickAtNow(", "return inDevel(p, () => visOfNow(", "finally { devPut(devReal); devReal = null; }", "if (drawKind() === \"reshape\") return reshapeClick(p, x, y);" })
                 Check(page.Contains(part), "the page has " + part);
         });
+
+        yield return ("interactive database: a wrong value is marked while it is typed, by what the column took when it was read, and Drop Down List has the column's values", () =>
+        {
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            var from = page.IndexOf("function eteIdbRules(t, known)", StringComparison.Ordinal);
+            var js = "\"use strict\";" + page[from..page.IndexOf("async function eteIdbKnown()", from, StringComparison.Ordinal)] + """
+                const known = {story: ["1", "2"], section: ["C40"], material: ["C30"], pattern: ["Dead"], case: ["Dead"]};
+                const F = ["Story", "Label", "Section", "Length", "Angle", "Is Active", "Shape", "UniqueName"], U = ["", "", "", "m", "", "", "", ""];
+                const t = {name: "Frame Assignments", fields: F, units: U, base: [["1", "B1", "C40", "", "0", "Yes", "Rect", "7"], ["2", "B2", "None", "3.5", "90", "No", "Tee", "8"]]};
+                const r = eteIdbRules(t, known), w = (i, v) => eteIdbWrong(r[i], F[i], v);
+                console.log(JSON.stringify([w(0, "3"), w(0, "2"), w(2, "c40"), w(2, "C50"), w(3, "abc"), w(3, "1e-3"), w(4, "x"), w(5, "maybe"), w(5, "no"), w(6, "Other"), w(7, "A7"), w(3, ""), r[6].list, r[0].list, r[1].list]));
+                const own = eteIdbRules({name: "Story Definitions", fields: ["Story"], units: [""], base: [["1"], ["2"]]}, known);
+                console.log(own[0].strict ? "strict" : "free", eteIdbRules({name: "X", fields: ["Section"], units: [""], base: [["Auto Select 1"]]}, known)[0].strict ? "strict" : "free");
+                """;
+            var got = SpectrumFormCurveTests.Node(js);
+            if (got is null) return; // no node here
+            Check(got.Replace("\r", "") == """["Story: the model has no story \\"3\\".","","","Section: the model has no section \\"C50\\".","Length: \\"abc\\" is not a number.","","Angle: \\"x\\" is not a number.","Is Active: Yes or No, not \\"maybe\\".","","","","",["Rect","Tee"],["1","2"],[]]""".Replace("\\\\", "\\") + "\nfree free", got);
+            Check(page.Contains("[\"Drop Down List\", cmd.drop,") && page.Contains("td.oninput = () => { const w = wrong("), "the form uses them");
+        });
     }
 }
