@@ -68,7 +68,7 @@ Proven since (2026-12-31, ETABS 23.2 on Ahmed's PC, 109 files the Engine wrote, 
   shows their words: a Kinematic, Takeda or Concrete hysteresis, degrading or BRB values that differ in compression, P-M3, a proportion of the
   negative side only, and which frames have a user hinge.
 
-- 86 files ETABS 23.2 saved one after another, each after one more edit of its own (2026-12-31: scripts NPZ, NPZ2, NPZ4 and NPZ5, and 12 forms by
+- 98 files ETABS 23.2 saved one after another, each after one more edit of its own (2026-12-31: scripts NPZ, NPZ2, NPZ4 and NPZ5, and 12 forms by
   hand): the Engine reads each, saves what it read onto the file before it, and both read the same, word for word of the text. New with
   them: columns and walls over several stories, a story inserted or deleted past them, two drawn pier sections, five steel I sizes with a
   fillet (area and inertias the same, shear areas within 1.7%), an L column of 4 x 5 bars and a tapered tee, a circle's rigid zone, named
