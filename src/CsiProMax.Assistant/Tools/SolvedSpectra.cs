@@ -62,12 +62,15 @@ internal sealed partial class SolvedResults
     /// <summary>Whether a load case is a response spectrum that is worked out here.</summary>
     internal bool IsSpectrum(string loadCase) => Parts(loadCase) is not null;
 
+    /// <summary>Whether the member forces of a response spectrum's modes can be worked out.</summary>
+    internal bool HasEndForcesOfModes(string loadCase) => Parts(loadCase) is { } s && StartOf(s.Modal) is not null;
+
     /// <summary>
     /// A response spectrum as sums of its modes: each part has a factor for every mode, and a result is found from the same result of
     /// each part. The parts of one group are put together by the root of the sum of their squares (or, with <paramref name="Add"/>, by
     /// adding their sizes), and so are the groups, one to a direction (with <paramref name="AddWays"/>, their sizes are added).
     /// </summary>
-    private sealed record Shares(RunCase Modal, bool Add, bool AddWays, List<List<double[]>> Groups, List<double[]> Ways);
+    internal sealed record Shares(RunCase Modal, bool Add, bool AddWays, List<List<double[]>> Groups, List<double[]> Ways);
 
     private readonly Dictionary<string, Shares?> _shares = new(StringComparer.Ordinal);
 
@@ -76,15 +79,15 @@ internal sealed partial class SolvedResults
         lock (_lock)
         {
             if (!_spectra.TryGetValue(loadCase, out var s)) return null;
-            if (!_shares.TryGetValue(loadCase, out var had)) _shares[loadCase] = had = SharesOf(s);
+            if (!_shares.TryGetValue(loadCase, out var had)) _shares[loadCase] = had = SharesOf(_y, s);
             return had;
         }
     }
 
-    private Shares? SharesOf(Spectrum s)
+    internal static Shares? SharesOf(RunResults y, Spectrum s)
     {
-        if (_y.Case(s.Modal) is not { HasResults: true, Kind: RunCaseKind.Modal } modal || _y.GetModal(modal) is not { FromProgram: true } own) return null;
-        if (Size(_y.Units.Length, Lengths) is not { } metres) return null;
+        if (y.Case(s.Modal) is not { HasResults: true, Kind: RunCaseKind.Modal } modal || y.GetModal(modal) is not { FromProgram: true } own) return null;
+        if (Size(y.Units.Length, Lengths) is not { } metres) return null;
         var modes = own.Modes;
         if (modes.Count != modal.Steps || modes.Any(m => !(m.Eigenvalue > 0))) return null;
         var n = modes.Count;
@@ -92,7 +95,7 @@ internal sealed partial class SolvedResults
         var ways = new List<double[]>();
         foreach (var (direction, function, factor, angle) in s.Loads)
         {
-            if (_y.FunctionPoints(function) is not { Times.Length: > 0 } points) return null;
+            if (y.FunctionPoints(function) is not { Times.Length: > 0 } points) return null;
             double cos = Math.Cos(angle * Math.PI / 180), sin = Math.Sin(angle * Math.PI / 180);
             ways.Add([.. modes.Select(m =>
             {
@@ -141,26 +144,28 @@ internal sealed partial class SolvedResults
     }
 
     /// <summary>The joints' movements (or reactions) of one part: those of the modes, each with its factor.</summary>
-    private double[][] Shape(string call, RunCase modal, double[] of)
+    private double[][] Shape(string call, RunCase modal, double[] of) => Shape(m => Joints(call, modal, m), of);
+
+    internal static double[][] Shape(Func<int, double[][]> mode, double[] of)
     {
         double[][]? sum = null;
         for (var m = 0; m < of.Length; m++)
         {
             if (of[m] == 0) continue;
-            var one = Joints(call, modal, m);
+            var one = mode(m);
             var f = of[m];
             if (sum is null) { sum = one; foreach (var j in sum) for (var k = 0; k < j.Length; k++) j[k] *= f; continue; }
             var into = sum;
             Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, into.Length), r => { for (var j = r.Item1; j < r.Item2; j++) { var a = into[j]; var b = one[j]; for (var k = 0; k < a.Length; k++) a[k] += f * b[k]; } });
         }
-        return sum ?? Joints(call, modal, 0).Select(j => new double[j.Length]).ToArray();
+        return sum ?? mode(0).Select(j => new double[j.Length]).ToArray();
     }
 
     /// <summary>
     /// A response spectrum's largest values, from the same values of each of its parts: <paramref name="each"/> gives a part's from the
     /// joints' movements, a column at a time.
     /// </summary>
-    private static double[][] Together(Shares s, Func<double[], double[][]> each)
+    internal static double[][] Together(Shares s, Func<double[], double[][]> each)
     {
         double[][]? all = null;
         foreach (var group in s.Groups)
@@ -184,6 +189,16 @@ internal sealed partial class SolvedResults
         return all;
 
         static void Each(double[][] v, Func<double, double> f) => Parallel.For(0, v.Length, k => { for (var i = 0; i < v[k].Length; i++) v[k][i] = f(v[k][i]); });
+    }
+
+    /// <summary>
+    /// A response spectrum's largest values of what is summed from the forces some elements put on their joints (<see cref="EndForces"/>): a pier's,
+    /// a story's, a section cut's. <paramref name="of"/> gives the sums of one part of it, a column at a time.
+    /// </summary>
+    internal double[][] SpectrumSums(string loadCase, IReadOnlyList<int> frames, IReadOnlyList<int> shells, Func<double[]?[], double[][]> of)
+    {
+        var s = Parts(loadCase) ?? throw new IOException($"{loadCase} could not be worked out from its modes");
+        return Together(s, part => of(EndForces(s.Modal, Shape("JointDispl", s.Modal, part), new double[_m.Patterns.Count], frames, shells)));
     }
 
     /// <summary>

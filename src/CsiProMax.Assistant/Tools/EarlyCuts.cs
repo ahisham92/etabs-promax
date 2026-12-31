@@ -144,6 +144,12 @@ internal static class EarlyCuts
         foreach (var name in cases)
         {
             if (stop?.Invoke() == true) return null;
+            if (solved.IsSpectrum(name) && solved.HasEndForcesOfModes(name))
+            {
+                var sums = solved.SpectrumSums(name, frames, shells, forces => [.. Enumerable.Range(0, made.Count).Select(i => Sum(i, forces))]);
+                for (var i = 0; i < made.Count; i++) rows[i].Add([made[i].Def.Name, name, "LinRespSpec", "Max", "", .. sums[i].Select(Shown), .. made[i].Middle.Select(Shown)]);
+                continue;
+            }
             if (!solved.HasEndForces(name)) continue;
             var modes = solved.IsModes(name);
             var steps = modes ? solved.ModesOfCase(name) : Math.Max(1, solved.StepsOfCase(name));
@@ -154,14 +160,7 @@ internal static class EarlyCuts
                 var forces = solved.EndForces(name, s, frames, shells);
                 for (var i = 0; i < made.Count; i++)
                 {
-                    var v = new double[6];
-                    foreach (var (shell, element, corner, arm) in made[i].At)
-                    {
-                        if (forces[shell ? frames.Count + element : element] is not { } f) { whole2[i] = false; break; }
-                        double fx = f[6 * corner], fy = f[6 * corner + 1], fz = f[6 * corner + 2];
-                        v[0] += fx; v[1] += fy; v[2] += fz;
-                        v[3] += f[6 * corner + 3] + arm[1] * fz - arm[2] * fy; v[4] += f[6 * corner + 4] + arm[2] * fx - arm[0] * fz; v[5] += f[6 * corner + 5] + arm[0] * fy - arm[1] * fx;
-                    }
+                    var v = Sum(i, forces);
                     if (modes || steps == 1) Row(i, modes ? "Mode" : "", modes ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", v);
                     else
                     {
@@ -173,6 +172,19 @@ internal static class EarlyCuts
             for (var i = 0; i < made.Count; i++) if (most[i] is { } a) { Row(i, "Max", "", a); Row(i, "Min", "", least[i]!); }
 
             void Row(int i, string step, string number, double[] v) => rows[i].Add([made[i].Def.Name, name, type, step, number, .. v.Select(Shown), .. made[i].Middle.Select(Shown)]);
+        }
+
+        double[] Sum(int i, double[]?[] forces)
+        {
+            var v = new double[6];
+            foreach (var (shell, element, corner, arm) in made[i].At)
+            {
+                if (forces[shell ? frames.Count + element : element] is not { } f) { whole2[i] = false; break; }
+                double fx = f[6 * corner], fy = f[6 * corner + 1], fz = f[6 * corner + 2];
+                v[0] += fx; v[1] += fy; v[2] += fz;
+                v[3] += f[6 * corner + 3] + arm[1] * fz - arm[2] * fy; v[4] += f[6 * corner + 4] + arm[2] * fx - arm[0] * fz; v[5] += f[6 * corner + 5] + arm[0] * fy - arm[1] * fx;
+            }
+            return v;
         }
         var all = rows.Where((_, i) => whole2[i]).SelectMany(r => r).ToList();
         if (each is not null && all.Where(r => r[3] == StepRows.Type).ToList() is { Count: > 0 } some) { each[Name] = some; all = all.Where(r => r[3] != StepRows.Type).ToList(); }

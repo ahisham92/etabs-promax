@@ -931,11 +931,20 @@ internal sealed partial class SolvedResults
     internal double[]?[] EndForces(string loadCase, int step, IReadOnlyList<int> frames, IReadOnlyList<int> shells)
     {
         var c = _y.Case(loadCase) ?? throw new IOException($"{loadCase} is not in the program's result files");
-        var made = new double[]?[frames.Count + shells.Count];
         try
         {
             var u = Joints("JointDispl", c, step);
             var factors = c.Kind == RunCaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
+            return EndForces(c, u, factors, frames, shells);
+        }
+        finally { lock (_lock) _y.Dispose(); }
+    }
+
+    private double[]?[] EndForces(RunCase c, double[][] u, double[] factors, IReadOnlyList<int> frames, IReadOnlyList<int> shells)
+    {
+        var made = new double[]?[frames.Count + shells.Count];
+        {
+            var loadCase = c.Name;
             var (framed, start) = StartOf(c) ?? throw new IOException($"the case {loadCase} starts from is not in the result files");
             var plates = new SolvedShells(_m, _way.Ties, _way.Thick);
             double force = _force, moment = _force * _length;
@@ -948,7 +957,6 @@ internal sealed partial class SolvedResults
                 made[i] = rows;
             });
         }
-        finally { lock (_lock) _y.Dispose(); }
         return made;
     }
 

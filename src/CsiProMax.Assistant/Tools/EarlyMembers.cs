@@ -89,7 +89,16 @@ internal static class EarlyMembers
         for (var c = 0; c < cases.Count; c++)
         {
             if (stop?.Invoke() == true) return [];
-            if (!solved.HasEndForces(cases[c])) continue; // nonlinear cases and spectra come with ETABS's own table
+            if (solved.IsSpectrum(cases[c]) && solved.HasEndForcesOfModes(cases[c]))
+            {
+                // each sum of one part of the spectrum, six columns to a cut; an empty column for a cut that is not worked out
+                var sums = solved.SpectrumSums(cases[c], frameList, shellList, forces => [.. sets.SelectMany(set => set.AsParallel().AsOrdered().Select(cut => Sum(cut, forces, frameList.Count) ?? []))]);
+                var at = 0;
+                values[(c, "Max", "")] = [.. sets.Select(set => { var own = sums[at..(at + set.Count)].Select(v => v.Length == 0 ? null : v).ToArray(); at += set.Count; return own; })];
+                order.Add((c, "Max", ""));
+                continue;
+            }
+            if (!solved.HasEndForces(cases[c])) continue; // nonlinear cases come with ETABS's own table
             var modes = solved.IsModes(cases[c]);
             var count = modes ? Math.Min(ModesListed, solved.ModesOfCase(cases[c])) : Math.Max(1, solved.StepsOfCase(cases[c]));
             double[]?[][]? max = null, min = null;
@@ -126,7 +135,7 @@ internal static class EarlyMembers
                 if (!missing.Contains(string.Join("\t", cuts[i].Who)))
                     foreach (var key in order)
                         for (var k = i; k < to; k++)
-                            (key.Type == StepRows.Type ? each : rows).Add([.. cuts[k].Who, cases[key.Case], key.Type == "Mode" ? ritz.Contains(cases[key.Case]) ? "LinModRitz" : "LinModEigen" : "LinStatic", key.Type, key.Number,
+                            (key.Type == StepRows.Type ? each : rows).Add([.. cuts[k].Who, cases[key.Case], key.Type == "Mode" ? ritz.Contains(cases[key.Case]) ? "LinModRitz" : "LinModEigen" : solved.IsSpectrum(cases[key.Case]) ? "LinRespSpec" : "LinStatic", key.Type, key.Number,
                                 .. cuts[k].Location.Length > 0 ? new[] { cuts[k].Location } : [], .. values[key][set][k]!.Select(Shown), .. cuts[k].After]);
                 i = to;
             }
