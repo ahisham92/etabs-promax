@@ -300,6 +300,14 @@ static class SapMoreDefinitionsTests
                     Check(wrong.Count == 0, $"{wrong.Count} different: " + string.Join("; ", wrong.Take(6)));
                 });
 
+        yield return ("sap2000 named sets: the pushover named sets have their own list, so a model with one opens (NPQ15, 2026-12-31)", () =>
+        {
+            var layouts = RecordLayouts.Shipped("SAP2000");
+            string Names(string cls, int format) => string.Join(" ", (layouts.Of(cls, format) ?? throw new Exception("no layout " + cls)).Where(f => f.Name is { Length: > 0 }).Select(f => f.Name));
+            Check(Names("S_InDBZeroFormat", 2) == "ResponseSets PushoverSets TraceSets EnergyNamedSets NamedTableSets RunSets", "the lists of named sets: " + Names("S_InDBZeroFormat", 2));
+            Check(Names("PONAMEDSETARRAY", 1) == "Name Case Kind Param", "the pushover named set: " + Names("PONAMEDSETARRAY", 1));
+        });
+
         // SAP2000's own change, made by the Engine: a list of "before.sdb after.sdb", each pair saved by SAP2000 26.3 around one change (NPQ8, 2026-12-31).
         // The Engine reads the second file, saves it into the first, and SAP2000's text of both must be the same.
         if (Environment.GetEnvironmentVariable("CPM_SAP_NPQ") is { Length: > 0 } pairs && File.Exists(pairs))

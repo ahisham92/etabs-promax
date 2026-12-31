@@ -98,7 +98,7 @@ static class WindowSpeed
     private const string Script = """
     (async function () {
       const tell = o => fetch("speed", {method: "POST", headers: {"X-CPM-View": "1"}, body: JSON.stringify(o)}).catch(() => {}), wait = ms => new Promise(r => setTimeout(r, ms));
-      const painted = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
+      const painted = () => new Promise(r => requestAnimationFrame(() => setTimeout(() => { if (gl) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); r(); }))); // the graphics card done too
       const errors = []; window.addEventListener("error", e => errors.push(e.message)); window.addEventListener("unhandledrejection", e => errors.push(String(e.reason && e.reason.message || e.reason)));
       async function time(name, body, extra) {
         const t = performance.now(), had = errors.length;
@@ -115,10 +115,11 @@ static class WindowSpeed
       await tell({name: "Open", ms: Math.round(performance.now()), extra: `${frames.length} frames, ${points.length} joints, ${areas.length} shells`});
       await hmDefs(true); await wait(1500); // what the page asks for once, in the background, after it opens
       const p = panes[active];
-      await time("Plan", () => { p.mode = "plan"; p.story = (P.model.stories || []).length - 1; draw(); });
-      await time("Elevation", () => { act("dlg:elev"); const ok = [...document.querySelectorAll(".dlg button")].find(b => b.textContent.trim() === "OK"); must(ok, "no elevation form"); ok.click(); });
+      await time("Plan", () => { active = panes.indexOf(p); setMode(p, "plan"); setStory(stories[stories.length - 1].name); });
+      await time("Elevation", () => setLine(grids.Y[1]), () => visOf(panes[active]).reduce((n, v) => n + v, 0) + " objects in " + panes[active].mode);
       close();
-      await time("3D", () => { p.mode = "3d"; draw(); });
+      await time("3D", () => { setMode(panes[active], "3d"); });
+      setMode(panes[active], "plan"); active = Math.max(0, panes.findIndex(x => x.mode === "3d")); await painted(); await wait(300); // as the page opens: a plan and the 3-D view, which is the active one
       await time("SelectAll", () => { act("selAll"); must(sel.size >= frames.length, "not all were selected"); });
       act("selNone"); await painted();
       const f = frames[100], was = f.section, name = f.name, other = P.model.frame_sections.find(s => s !== was);

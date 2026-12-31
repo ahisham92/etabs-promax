@@ -231,6 +231,8 @@ public sealed partial class SdbEdits
             {
                 double v = 0;
                 if (!free && (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out v) || v < 0 && p.Type == 'D')) throw Refused($"frame {frame}'s {kind.ToLowerInvariant()} design overwrite {field} {text}");
+                // The number SAP2000 shows for its own is no value of the user's.
+                if (SapDesign.ShowsOwnNumber(kind, code, item.Name) && v == Math.Abs(BinaryPrimitives.ReadDoubleLittleEndian(fresh[p.Block].AsSpan(p.At)))) v = 0;
                 BinaryPrimitives.WriteDoubleLittleEndian(b, p.Type == 'U' ? v : v > 0 ? -v : Math.Abs(BinaryPrimitives.ReadDoubleLittleEndian(fresh[p.Block].AsSpan(p.At))));
             }
             else if (p.Type == 'B')

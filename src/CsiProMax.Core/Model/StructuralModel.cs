@@ -86,6 +86,8 @@ public sealed class StructuralModel
     [System.Text.Json.Serialization.JsonIgnore] public List<(string Point, string Place, string Assign)>? LoneJointsForText { get; set; }
     /// <summary>Words of the .EDB's definitions that only an exported .e2k takes (EdbModel.DefinitionWords): notes and a steel I's fillet. The Engine's own model does not follow them, so a save never compares them.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public List<(string Kind, string Name, string Word, string Value)>? WordsOfDefinitions { get; set; }
+    /// <summary>The colours of the file's definitions and of its three devices (EdbModel.ViewColours), for View by Colors of. Never compared by a save.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public ViewColours.OfFile? ColoursOfFile { get; set; }
     /// <summary>Automatic loads of the .EDB in words no text of ETABS's has shown: named when a .e2k is exported.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public List<string>? AutoLoadsLeftOut { get; set; }
     /// <summary>What ETABS's text says of the .EDB's links, sections, materials and load cases besides the Engine's own lines (EdbModel.TextLines), for an exported .e2k only, 2026-12-31.</summary>

@@ -1307,6 +1307,7 @@ public static class PropertyTools
             // The design overwrite tables only for the codes the designs have now (each code has its own).
             ["assign_tables"] = new JsonObject(AssignTables.Tables.Where(t => ProgramOptions.HasAssignTable(m.Target, t.Key) && (!ProgramForms.IsOverwrite(t.Key) || current.Contains(t.Key))).Select(t => KeyValuePair.Create(t.Key, (JsonNode?)new JsonObject
             {
+                ["starts"] = JsonSerializer.SerializeToNode(m.Target == ProgramOptions.Etabs ? EdbModel.OverwriteStarts(m, t.Key) : []),
                 ["kind"] = t.Value.Kind, ["many"] = AssignTables.ManyRows.Contains(t.Key) || AssignTables.IsDesignRows(t.Key) && !ProgramForms.IsOverwrite(t.Key),
                 ["fields"] = new JsonArray(t.Value.Fields.Select(f => (JsonNode)new JsonArray(f.Key, f.Label)).ToArray()),
                 // A design overwrite picked from a list: the list, as the program has it (2026-12-23).

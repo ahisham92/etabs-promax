@@ -316,15 +316,15 @@ composite|CAMBERABSMAX|CamAbsMax|42|Number|yes|||1|text||
 composite|CAMBERRELMAX|CamMaxRat|43|Number|yes|||1|text||
 composite|CAMBERINTERVAL|CamInt|44|Number|yes|||1|text||
 composite|CAMBERROUNDDOWN|CamRndDown|45|Flag|yes|||1|text||
-composite|%VIBLL|VibLL|52|Percent|no|BS 5950-1990;Chinese 2010||1|text||
+composite|%VIBLL|VibLL|52|Percent|yes|BS 5950-1990;Chinese 2010||1|text||
 composite|%VIBLL||52|Percent|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022||1|text||
-composite|CONSIDERFREQ|ConsidFreq|53|Flag|no|BS 5950-1990;Chinese 2010||1|text||
+composite|CONSIDERFREQ|ConsidFreq|53|Flag|yes|BS 5950-1990;Chinese 2010||1|text||
 composite|CONSIDERFREQ||53|Flag|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022||1|text||
 composite|MINFREQ|MinFreq|54|Number|yes|BS 5950-1990;Chinese 2010||1|text||
 composite|MINFREQ||54|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022||1|text||
-composite|CONSIDERDAMP|MurrayDamp|55|Flag|no|BS 5950-1990;Chinese 2010||1|text||
+composite|CONSIDERDAMP|MurrayDamp|55|Flag|yes|BS 5950-1990;Chinese 2010||1|text||
 composite|CONSIDERDAMP||55|Flag|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022||1|text||
-composite|%INHERENTDAMP|InherDamp|56|Percent|no|BS 5950-1990;Chinese 2010||1|text||
+composite|%INHERENTDAMP|InherDamp|56|Percent|yes|BS 5950-1990;Chinese 2010||1|text||
 composite|%INHERENTDAMP||56|Percent|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022||1|text||
 composite|VIBRATIONCRITERION|Criteria|58|Choice|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;Chinese 2018;CSA S16-09;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022;KDS 14 31 80 : 2022|WALKING=Walking~RHYTHMIC=Rythmic~SENSITIVEEQUIPMENT=Sensitive Equipment~NONE=None~RUNNING=Running|1|text||
 composite|VIBRATIONCRITERION||58|Choice|yes|BS 5950-1990;Chinese 2010|WALKING=Walking~RHYTHMIC=Rythmic~SENSITIVEEQUIPMENT=Sensitive Equipment~NONE=None~RUNNING=Running|1|text||
@@ -374,7 +374,7 @@ composite|GAMMAM105|GammaM1|14|Number|yes|Eurocode 4-2004;IS 11384:2022||1|text|
 composite|GAMMAV05|GammaV|15|Number|yes|Eurocode 4-2004;IS 11384:2022||1|text||
 composite|GAMMAC04|GammaC|16|Number|yes|Eurocode 4-2004;IS 11384:2022||1|text||
 composite|STUDSWELDEDTHROUGHDECK|WeldedStuds|30|Flag|yes|Eurocode 4-2004;IS 11384:2022||1|text||
-composite|RATIOLONGTERMLIVELOAD|LongTermLLRatio|95|Percent|no|Chinese 2018;IS 11384:2022||1|text||
+composite|RATIOLONGTERMLIVELOAD|LongTermLLRatio|95|Percent|yes|Chinese 2018;IS 11384:2022||1|text||
 composite|RATIOLONGTERMLIVELOAD||95|Percent|yes|AISC 360-22||1|text||
 composite|IeffRed|IeffRed|46|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;Chinese 2010;Chinese 2018;KDS 14 31 80 : 2022||1|beside||
 composite|IeffRed||46|Number|yes|BS 5950-1990;CSA S16-09;CSA S16-14;CSA S16-19;CSA S16-24;Eurocode 4-2004;IS 11384:2022||1|beside||
@@ -557,7 +557,7 @@ shear_wall|PHI-B|PhiTen|28|Number|yes|ACI 530-11 Masonry||1|text||
 shear_wall|PHI-VS|PhiShrTor|30|Number|yes|ACI 530-11 Masonry||1|text||
 shear_wall|PhiBend|PhiBend|80|Number|yes|Mexican RCDF 2004;Mexican RCDF 2017||1|beside||
 shear_wall|DuctFact|DuctFact|86|Number|yes|AS 3600-09||1|beside||
-shear_wall|DuctType|DuctType|85|Choice|no|ACI 530-11 Masonry|SPECIAL=Special Reinforced~INTERMEDIATE=Intermediate Reinforced~ORDINARY=Ordinary Reinforced|1|beside||
+shear_wall|DuctType|DuctType|32|Choice|yes|ACI 530-11 Masonry|SPECIAL=Special Reinforced~INTERMEDIATE=Intermediate Reinforced~ORDINARY=Ordinary Reinforced|1|beside||
 slab|PHITENACI|PhiTen|1|Number|yes|ACI 318-08;ACI 318-11;ACI 318-14;ACI 318-19;ACI 318-25;KDS 14 20 00:2022||1|text||
 slab|PHICOMPACI|PhiComp|2|Number|yes|ACI 318-08;ACI 318-11;ACI 318-14;ACI 318-19;ACI 318-25;KDS 14 20 00:2022||1|text||
 slab|PHISHEARACI|PhiShear|3|Number|yes|ACI 318-08;ACI 318-11;ACI 318-14;ACI 318-19;ACI 318-25;KDS 14 20 00:2022||1|text||
@@ -681,5 +681,5 @@ shell|SHEARDESIGNMETHOD|ShrDesMet|1008|Choice|yes||METHOD1=Method 1~METHOD2=Meth
 shell|COTTHETA|CotTheta|1009|Number|yes|||1|text||
 shell|ADDTENSILEFORCEDUETOSHEAR|AddTenForce|1010|YesNo|yes|||1|text||
 shell|CONSIDERSHEARDESIGN|CShrDes|1011|YesNo|yes|||1|text||
-shell|REBARMATERIAL|RebarMaterial|1|Material|no|||1|beside||
+shell|REBARMATERIAL|RebarMaterial|1|Material|yes|||1|beside||
 shell|THDESIGN|MultiMethod|2|Choice|yes||PROGRAMDETERMINED=Program Determined~ENVELOPES=Envelopes~EVERYSTEP=Step-by-Step~LASTSTEP=Last Step~ENVELOPES-ALL=Envelopes - All~EVERYSTEP-ALL=Step-by-Step - All|0|beside||

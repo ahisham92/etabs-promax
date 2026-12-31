@@ -1037,6 +1037,7 @@ Test("plug-in: the assistant is started with the dotnet ETABS runs on", () =>
     Directory.Delete(root, true);
 });
 
+foreach (var (name, body) in ViewColoursTests.All()) Test(name, body);
 foreach (var (name, body) in SafeTests.All()) Test(name, body);
 foreach (var (name, body) in RunMonitorTests.All()) Test(name, body);
 foreach (var (name, body) in CsiToolsTests.All()) Test(name, body);
@@ -1488,6 +1489,10 @@ foreach (var (name, body) in Safe20UnprovenTests.All()) Test(name, body);
 foreach (var (name, body) in SafeShapesTests.All()) Test(name, body);
 foreach (var (name, body) in SafeRenameTests.All()) Test(name, body);
 foreach (var (name, body) in CleanUpTests.All()) Test(name, body);
+// The Engine's crash safety: the watch, the copy from another thread, the reports in plain words (Ahmed 2026-12-31).
+foreach (var (name, body) in CrashSafetyTests.All()) Test(name, body);
+foreach (var (name, body) in ViewLookTests.All()) Test(name, body);
+foreach (var (name, body) in StartPageTests.All()) Test(name, body);
 foreach (var (name, body) in EditSpeedTests.All()) Test(name, body);
 foreach (var (name, body) in SafeUndoTests.All()) Test(name, body);
 foreach (var (name, body) in SafeRealFileTests.All()) Test(name, body);

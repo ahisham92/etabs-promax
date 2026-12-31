@@ -79,7 +79,7 @@ public sealed partial class SdbEdits
         {
             // The user's surface: the scale of the moment is on both places in a hinge of one axis.
             if (h.Type is 7 or 8) HingeBody.Put(s.End, h.Type == 7 ? 64 : 56, HingeBody.Dbl(s.End, h.Type == 7 ? 56 : 64));
-            if (h.Type is 7 or 10) NotProven($"{what}: its own surface, written as a P-M3 and an M2-M3 hinge's");
+            if (h.Type == 7) NotProven($"{what}: its own surface, written as a P-M3 and an M2-M3 hinge's");
             var expand = h.Type is 7 or 8 ? s.Head[18] == 1 : circular || s.Head[16] == 1;
             if (expand) s.Points = [.. s.Points.Select(p => h.Type is 7 or 8 ? BothSides(p[0], h.Type == 7) : circular || p.Length == 1 ? AllRound(Quarter(p[0][0], Math.Max(p[0][1], p[0][2]))) : AllRound(p))];
             // A circle has the first point's moment all the way round, whatever the other points say, and its last point is that moment about 3

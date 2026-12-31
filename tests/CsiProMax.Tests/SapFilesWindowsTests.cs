@@ -289,7 +289,7 @@ static class SapFilesWindowsTests
                 Check((int)r["joints"]! == 264 && (int)r["areas"]! == 240 && (string)r["coordinate_system"]! == "", $"264 joints, 240 areas, no system of its own ({r.ToJsonString()})");
                 var t = CsiTableText.Parse(S2kWriter.WriteOwn(link.Model).Text);
                 var made = t["JOINT COORDINATES"].Skip(joints).Select(x => (X: V(x, "XorR"), Y: V(x, "Y"), Z: V(x, "Z"))).ToList();
-                Check(made.Count == 264 && made.All(p => Math.Abs(Math.Sqrt((p.X / k - 10) * (p.X / k - 10) + (p.Z / k - 1) * (p.Z / k - 1)) - 0.15) < 1e-6 && p.Y / k > 5 - 1e-6 && p.Y / k < 5.6 + 1e-6), $"the pipe runs along Y from 5 to 5.6 about X 10, Z 1 ({made.Count}, {made[0]})");
+                Check(made.Count == 264 && made.All(p => Math.Abs(Math.Sqrt((p.X / k - 10) * (p.X / k - 10) + (p.Z / k - 1) * (p.Z / k - 1)) - 0.15) < 1e-6 && p.Y / k > 4.4 - 1e-6 && p.Y / k < 5 + 1e-6), $"the pipe, turned as SAP2000 turns about Z, runs along Y from 5 to 4.4 about X 10, Z 1 ({made.Count}, {made[0]})");
                 var section = link.Model.ShellSections.Count == shells + 1 ? link.Model.ShellSections[^1].Name : "";
                 Check(section == (mm ? "T10" : "T0.01") && link.Model.Materials.Exists(x => x.Name == "A992Fy50") && !link.Model.Materials.Exists(x => x.Name == "4000Psi"), $"its section and material came along ({section})");
                 Check(t["AREA SECTION ASSIGNMENTS"].Count(x => x["Section"] == section) == 240, "every area of the pipe has it");
@@ -326,7 +326,35 @@ static class SapFilesWindowsTests
             var fresh = new OfflineEtabs(ModelEdit.New("x"));
             Run(ModelerTools.All, "new_model", fresh, new { title = "p", program = "sap2000", template = "sap_pipes_plates", sap = new { type = "Straight Pipe", origin = new[] { 0.0, 0, 3, 0, 0, 0 } } });
             var pipe = CsiTableText.Parse(S2kWriter.WriteOwn(fresh.Model).Text);
-            Check(pipe["JOINT COORDINATES"].All(x => V(x, "Z") > 2.8 && V(x, "Z") < 3.2) && fresh.Model.DefinitionTables!["Coordinate Systems"].Exists(x => x["Name"] == "CSYS1"), "the new pipe stands at Z 3, its grid in CSYS1");
+            Check(pipe["JOINT COORDINATES"].All(x => V(x, "Z") > 2.8 && V(x, "Z") < 3.2) && pipe["COORDINATE SYSTEMS"].All(x => x["Name"] == "GLOBAL"), "the new pipe stands at Z 3, its grid in GLOBAL");
+            // CK4-pipe-located (SAP2000 26.3, 2026-12-31): turned 10, 20 and 30 about X, Y and Z, moved 3, 5 and 2. Its joints 1, 2 and 8 and its six grid lines.
+            Dictionary<string, List<Dictionary<string, string>>> Pipe(object sap) { var e = new OfflineEtabs(ModelEdit.New("x")); Run(ModelerTools.All, "new_model", e, new { title = "p", program = "sap2000", template = "sap_pipes_plates", sap }); return CsiTableText.Parse(S2kWriter.WriteOwn(e.Model).Text).ToDictionary(x => x.Key, x => x.Value.Select(r => new Dictionary<string, string>(r)).ToList()); }
+            var turned = Pipe(new { type = "Straight Pipe", origin = new[] { 3.0, 5, 2, 30, 20, 10 } });
+            var at = turned["JOINT COORDINATES"].Select(x => new[] { V(x, "XorR"), V(x, "Y"), V(x, "Z") }).ToList();
+            foreach (var (j, x, y, z) in new[] { (1, 3.0307311193054294, 4.952180633360425, 2.1388124867597487), (2, 3.0795589801863916, 4.923989854736847, 2.1182912781602083), (8, 3.079412928616894, 5.053497277264331, 2.1154626696980086) })
+                Check(Math.Abs(at[j - 1][0] - x) < 1e-9 && Math.Abs(at[j - 1][1] - y) < 1e-9 && Math.Abs(at[j - 1][2] - z) < 1e-9, $"joint {j} is SAP2000's ({string.Join(", ", at[j - 1])})");
+            Check(at.Count == 264 && turned["GRID LINES"].Select(x => $"{x["CoordSys"]} {x["AxisDir"]} {Math.Round(V(x, "XRYZCoord"), 6).ToString(CultureInfo.InvariantCulture)}").SequenceEqual(["GLOBAL X 2.91325", "GLOBAL X 3.575029", "GLOBAL Y 4.586447", "GLOBAL Y 5.131645", "GLOBAL Z 1.65437", "GLOBAL Z 2.140418"]), "SAP2000's grid lines");
+            // CK4-pipe-A: Locate... with scales, turns, a move and the XY mirror. CK4-pipe-B: the same numbers with the 13 and 23 mirrors in the
+            // component's own Locate in Model..., then Locate... turned 40 about Z and moved. SAP2000's joints of both, and their grid lines (A's from CK4-pipe-A2).
+            var scaled = Pipe(new { type = "Straight Pipe", origin = new[] { 3.0, 5, 2, 30, 20, 10 }, values = new { scale_x = 2, scale_y = 1.5, scale_z = 3, mirror_xy = 1 } });
+            var both = Pipe(new { type = "Straight Pipe", origin = new[] { 1.0, 2, 4, 40, 0, 0 }, values = new { own_scale_1 = 2, own_scale_2 = 1.5, own_scale_3 = 3, own_turn_1 = 10, own_turn_2 = 20, own_turn_3 = 30, own_move_1 = 3, own_move_2 = 5, own_move_3 = 2, own_mirror_13 = 1, own_mirror_23 = 1 } });
+            foreach (var (which, tables, theirs) in new[]
+            {
+                ("A", scaled, new[] { (1, new[] { 2.9078066420837123, 5.143458099918726, 1.5835625397207544 }), (2, new[] { 3.005462363845637, 5.087076542671571, 1.5425201225216743 }), (264, new[] { 3.8558352467318837, 4.5268174232456495, 1.1778256975510786 }) }),
+                ("B", both, new[] { (1, new[] { 6.490482498176951, 3.7327033581081395, 6.416437460279246 }), (2, new[] { 6.451915241595759, 3.8386660246952777, 6.457479877478326 }), (264, new[] { 6.160619440262558, 4.814458562570938, 6.822174302448921 }) }),
+            })
+            {
+                var ours = tables["JOINT COORDINATES"].Select(x => new[] { V(x, "XorR"), V(x, "Y"), V(x, "Z") }).ToList();
+                Check(ours.Count == 264 && theirs.All(t => ours[t.Item1 - 1].Zip(t.Item2).All(p => Math.Abs(p.First - p.Second) < 1e-9)), $"pipe {which}: the joints are SAP2000's");
+            }
+            Check(scaled["GRID LINES"].Select(x => Math.Round(V(x, "XRYZCoord"), 9)).SequenceEqual([2.84793335, 4.128623867, 4.203778219, 5.232406209, 1.173138368, 2.41643746]), "pipe A's grid lines are SAP2000's");
+            // CK4-pipe-G: twice as long, turned 10, 20 and 30: a grid line at 0 where the pipe passes it.
+            var across = Pipe(new { type = "Straight Pipe", origin = new[] { 0.0, 0, 0, 30, 20, 10 }, values = new { scale_x = 2 } });
+            Check(across["GRID LINES"].Select(x => Math.Round(V(x, "XRYZCoord"), 9)).SequenceEqual([-0.086749895, 0, 1.063307113, -0.695460736, 0, 0.131645164, -0.550841693, 0, 0.140417521]), "pipe G's grid lines are SAP2000's");
+            Check(both["GRID LINES"].Select(x => Math.Round(V(x, "XRYZCoord"), 9)).SequenceEqual([5.913609662, 6.724860528, 3.722102523, 5.141242916, 5.58356254, 6.826861632]), "pipe B's grid lines are SAP2000's");
+            // The component's own Locate in Model... comes first; a scale and a mirror go before its turns.
+            var twice = Pipe(new { type = "Straight Pipe", origin = new[] { 0.0, 0, 1, 90, 0, 0 }, values = new { own_move_1 = 2, own_scale_1 = 2, own_mirror_23 = 1 } });
+            Check(twice["JOINT COORDINATES"].All(x => V(x, "Y") > -2 - 1e-9 && V(x, "Y") < -0.8 + 1e-9 && Math.Abs(V(x, "Z") - 1) < 0.15 + 1e-9), "0.6 long twice over, turned back from 2, then about Z");
         });
 
         yield return ("sap2000 files and windows: Save Model Settings keeps the whole model, as SAP2000's .sdbi does, and a new model starts from its definitions", () =>

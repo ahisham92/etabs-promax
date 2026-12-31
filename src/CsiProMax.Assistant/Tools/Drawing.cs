@@ -118,8 +118,71 @@ public static class Drawing
         // What the Set Display Options form shows on each object (releases, local axes, modifiers, offsets, hinges,
         // springs, diaphragms, pier and spandrel labels), and which areas are openings or ramps.
         if (assign && Try(() => e is OfflineEtabs o3 ? Assignments(o3.Model) : null) is { Count: > 0 } all) model["assign"] = all;
+        if (Try(() => e is OfflineEtabs o6 ? DisplayWords(o6.Model) : null) is { Count: > 0 } words) model["display"] = words;
+        // Every section's material of the Engine's own model, slabs and walls too (View by Colors of > Materials).
+        if (e is OfflineEtabs o5)
+        {
+            var made = new JsonObject();
+            foreach (var x in o5.Model.ShellSections) if (x.Material.Length > 0) made[x.Name] = x.Material;
+            foreach (var x in o5.Model.FrameSections) if (x.Material.Length > 0) made[x.Name] = x.Material;
+            if (made.Count > 0) model["section_materials"] = made;
+        }
+        if (Try(() => e is OfflineEtabs o4 ? Colours(o4.Model) : null) is { Count: > 0 } colours) model["colours"] = colours;
         if (supports is { Count: > 0 })
             model["supports"] = new JsonArray(supports.Take(MostSupports).Select(s => (JsonNode)new JsonArray(R(s.X), R(s.Y), R(s.Z), Kind(s.Restraint))).ToArray());
+    }
+
+    /// <summary>What Set Display Options shows of the objects drawn over the model: {tendons: {name: {sec, strands, system, length, jack, points}}, rebar: {name: {size, material, bars, spacing, offset}},
+    /// ribs: {section: [spacing along 1, along 2]}, soil: {spring: [[[top, colour], ...], [length, width, thickness]]}, others: {kind: {name: [section, angle]}}}.</summary>
+    static JsonObject DisplayWords(CsiProMax.Model.StructuralModel m)
+    {
+        var all = new JsonObject();
+        JsonObject? tendons = null, rebar = null, others = null;
+        foreach (var t in CsiProMax.Model.SlabDefs.Tendons(m))
+        {
+            var o = new JsonObject { ["sec"] = t.Section, ["strands"] = t.Strands, ["system"] = t.Bonded ? "Bonded" : "Unbonded", ["length"] = R(t.Length) };
+            if (t.Jack is { } j) o["jack"] = new JsonArray(R(j.Stress), j.End);
+            // The profile's control points: each span's ends and its low point.
+            var points = new JsonArray(); var at = 0.0;
+            void Point(double s, double z) { var (x, y) = t.PlanAt(s); points.Add(new JsonArray(R(x), R(y), R(z))); }
+            foreach (var sp in t.Spans) { if (points.Count == 0) Point(at, sp.ZL); if (sp.C is > 0 and < 1) Point(at + sp.C * sp.Length, sp.ZC); Point(at += sp.Length, sp.ZR); }
+            o["points"] = points;
+            (tendons ??= [])[t.Name] = o;
+        }
+        foreach (var b in CsiProMax.Model.SlabDefs.SlabRebars(m))
+            (rebar ??= [])[b.Name] = new JsonObject { ["size"] = b.BarSize, ["material"] = b.Material, ["bars"] = b.TotalBars, ["spacing"] = R(b.MaxSpacing), ["offset"] = R(b.VerticalOffset) };
+        foreach (var x in CsiProMax.Model.ViewWords.SapOthers(m))
+        {
+            others ??= [];
+            if (others[x.Kind] is not JsonObject of) others[x.Kind] = of = new JsonObject();
+            of[x.Name] = new JsonArray(x.Section, R(x.Angle));
+        }
+        if (tendons is not null) all["tendons"] = tendons;
+        if (rebar is not null) all["rebar"] = rebar;
+        if (others is not null) all["others"] = others;
+        if (CsiProMax.Model.ViewWords.Soil(m) is { Count: > 0 } soil)
+            all["soil"] = new JsonObject(soil.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)new JsonArray(new JsonArray(x.Value.Layers.Select(l => (JsonNode)new JsonArray(R(l.Top), l.Colour)).ToArray()), new JsonArray(x.Value.Footing.Select(v => (JsonNode)JsonValue.Create(R(v))).ToArray())))));
+        if (CsiProMax.Model.ViewWords.Ribs(m) is { Count: > 0 } ribs) all["ribs"] = new JsonObject(ribs.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)new JsonArray(R(x.Value.Along1), R(x.Value.Along2)))));
+        return all;
+    }
+
+    static JsonObject? DisplayTexts(CsiProMax.Model.Assign a, string? loadSets = null)
+    {
+        var w = CsiProMax.Model.ViewWords.Of(a);
+        if (loadSets is not null) (w ??= [])["aLoadSet"] = loadSets;
+        return w is null ? null : new JsonObject(w.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value)));
+    }
+
+    /// <summary>The model's own colours for View by Colors of: {f, a, mat, grp, spr, story: {name: colour}, devices: [the rows of Options - Colors - Display]}.</summary>
+    static JsonObject Colours(CsiProMax.Model.StructuralModel m)
+    {
+        var all = new JsonObject();
+        foreach (var kind in CsiProMax.Model.ViewColours.Names(m).GroupBy(x => x.Key.Kind)) all[kind.Key] = new JsonObject(kind.Select(x => KeyValuePair.Create(x.Key.Name, (JsonNode?)x.Value)));
+        var (sections, frames) = CsiProMax.Model.ViewColours.DesignTypes(m);
+        if (sections.Count > 0) all["design"] = new JsonObject(sections.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value)));
+        if (frames.Count > 0) all["designed"] = new JsonObject(frames.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value)));
+        if (CsiProMax.Model.ViewColours.Devices(m) is { Count: > 0 } devices) all["devices"] = new JsonArray(devices.Select(r => (JsonNode)new JsonObject(r.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value)))).ToArray());
+        return all;
     }
 
     /// <summary>The assignments the display form can show, by the Viewer's object names (label@story), only where set:
@@ -145,15 +208,17 @@ public static class Drawing
         private readonly Dictionary<(string, string, string), List<string>> _groups = [];
         private readonly Dictionary<string, JsonArray> _hinges;
         private readonly HashSet<string> _ramps;
+        private readonly Dictionary<(string Label, string Story), string> _sets;
 
         public AssignRows(CsiProMax.Model.StructuralModel m)
         {
             foreach (var g in CsiProMax.Model.GroupDefs.Groups(m)) foreach (var k in g.Members) { if (!_groups.TryGetValue(k, out var gl)) _groups[k] = gl = []; gl.Add(g.Name); }
             _hinges = CsiProMax.Model.PropertyDefs.Hinges(m).GroupBy(h => N(h.Label, h.Story)).ToDictionary(g => g.Key, g => new JsonArray(g.Select(h => (JsonNode)JsonValue.Create(R(h.Hinge.At))).ToArray()));
             _ramps = m.Areas.GroupBy(x => x.Label).Where(g => g.First().Kind == CsiProMax.Model.AreaKind.Ramp).Select(g => g.Key).ToHashSet();
+            _sets = CsiProMax.Model.ViewWords.LoadSetsOn(m);
         }
 
-        /// <summary>Whether what an object's row says beside its own assignment line (its groups, hinges, and being a ramp) is as it was.</summary>
+        /// <summary>Whether what an object's row says beside its own assignment line (its groups, hinges, load sets, and being a ramp) is as it was.</summary>
         public bool Beside(AssignRows was, string type, string label, string story)
         {
             if (_groups.Count + was._groups.Count > 0)
@@ -161,7 +226,7 @@ public static class Drawing
                 List<string>? a = _groups.GetValueOrDefault((type, label, story)), b = was._groups.GetValueOrDefault((type, label, story));
                 if (a is null != b is null || a is not null && !a.SequenceEqual(b!)) return false;
             }
-            if (type == "AREA") return _ramps.Contains(label) == was._ramps.Contains(label);
+            if (type == "AREA") return _ramps.Contains(label) == was._ramps.Contains(label) && _sets.GetValueOrDefault((label, story)) == was._sets.GetValueOrDefault((label, story));
             if (type != "LINE" || _hinges.Count + was._hinges.Count == 0) return true;
             JsonArray? x = _hinges.GetValueOrDefault(N(label, story)), y = was._hinges.GetValueOrDefault(N(label, story));
             return x is null == y is null && (x is null || x.ToJsonString() == y!.ToJsonString());
@@ -202,7 +267,7 @@ public static class Drawing
             if (Q(CsiProMax.Model.PropertyDefs.Value(l.Extra, "SPANDREL")) is { } span) o["span"] = span;
             var pf = CsiProMax.Model.PropertyDefs.PartialFixity(l);
             if (pf.Count > 0) o["pf"] = new JsonObject(pf.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(R(kv.Value)))));
-            Put(o, "x", Words(l.Extra)); Put(o, "grp", Groups("LINE", l.Label, l.Story));
+            Put(o, "x", Words(l.Extra)); Put(o, "w", DisplayTexts(l)); Put(o, "grp", Groups("LINE", l.Label, l.Story));
             return o;
         }
 
@@ -217,7 +282,7 @@ public static class Drawing
             if (Q(CsiProMax.Model.PropertyDefs.Value(x.Extra, "SPRINGPROP")) is { } sp) o["spr"] = sp;
             if (Q(CsiProMax.Model.PropertyDefs.Value(x.Extra, "PIER")) is { } pier) o["pier"] = pier;
             if (Q(CsiProMax.Model.PropertyDefs.Value(x.Extra, "SPANDREL")) is { } span) o["span"] = span;
-            Put(o, "x", Words(x.Extra)); Put(o, "grp", Groups("AREA", x.Label, x.Story));
+            Put(o, "x", Words(x.Extra)); Put(o, "w", DisplayTexts(x, _sets.GetValueOrDefault((x.Label, x.Story)))); Put(o, "grp", Groups("AREA", x.Label, x.Story));
             return o;
         }
 
@@ -226,7 +291,7 @@ public static class Drawing
             var o = new JsonObject();
             if (Q(CsiProMax.Model.PropertyDefs.Value(p.Extra, "SPRINGPROP")) is { } sp) o["spr"] = sp;
             if (Q(p.Diaphragm) is { } dia && !dia.Equals("None", StringComparison.OrdinalIgnoreCase)) o["dia"] = dia;
-            Put(o, "x", Words(p.Extra)); Put(o, "grp", Groups("POINT", p.Point, p.Story));
+            Put(o, "x", Words(p.Extra)); Put(o, "w", DisplayTexts(p)); Put(o, "grp", Groups("POINT", p.Point, p.Story));
             return o;
         }
     }
