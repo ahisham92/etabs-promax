@@ -103,11 +103,11 @@ public sealed partial class EdbEdits
         var template = atBase
             ? joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1)
                 ?? OtherBases.Select(b => joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == b && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1)).FirstOrDefault(j => j is not null)
-                ?? (joints.Any(j => Is(j, "Joint", 8)) ? null : ShapesList(ObjectsSection, JointList).LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == ShapesStory(story, Stories().Count) && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1))
+                ?? (!Bare && joints.Any(j => Is(j, "Joint", 8)) ? null : ShapesList(ObjectsSection, JointList).LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == ShapesStory(story, Stories().Count) && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1))
                 ?? JointOfColumnAlone(joints, true)
                 ?? throw NoTemplate("a restrained joint at the base level")
             : OnStoryOrNear(joints, story, (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null)
-                ?? (joints.Any(j => Is(j, "Joint", 8)) ? null : OnStoryOrNear(ShapesList(ObjectsSection, JointList), ShapesStory(story, Stories().Count), (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null))
+                ?? (!Bare && joints.Any(j => Is(j, "Joint", 8)) ? null : OnStoryOrNear(ShapesList(ObjectsSection, JointList), ShapesStory(story, Stories().Count), (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null))
                 ?? JointOfColumnAlone(joints, false) // every joint of the file carries a load (a SAFE 20.3 slab, 2026-12-31): one is copied without it
                 ?? throw NoTemplate($"a joint with no restraint or load at z = {N(z)}");
         int point;
@@ -348,7 +348,7 @@ public sealed partial class EdbEdits
         Value? FromShapes(int story)
         {
             if (joints.Any(j => Is(j, "Joint", 8))) return null;
-            var (others, otherBase) = (ShapesList(ObjectsSection, JointList), shapes is null ? 0 : StoriesOf(shapes).Count);
+            var (others, otherBase) = (ShapesList(ObjectsSection, JointList), shapes is not null ? StoriesOf(shapes).Count : Bare ? FirstsStories : 0);
             var at = ShapesStory(story, baseLevel);
             bool AloneThere(Value j, int st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JForces].Items is null
                 && (st == otherBase ? j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1 && j.Items[JRestraint].Items![2].Items?.Count == 6 : j.Items[JRestraint].Class is null)
@@ -1098,9 +1098,10 @@ public sealed partial class EdbEdits
         var safe20 = IsSafe20;
         bool Safe20Floor(Value s) => Is(s, "Shell", Safe20Shell) && s.Items![SKind].Number == FloorKind && s.Items[SNumPoints].Number == 4;
         bool Floor(Value s) => Is(s, "Shell", 30) && s.Items![SKind].Number == FloorKind && s.Items[SNumPoints].Number == 4 && (IsSafe227 || s.Field("SlabDesign")?.Items?.ElementAtOrDefault(3)?.Items is { Count: > 8 });
+        Value? first = null; // the first wall of a file with no area to copy, from ETABS's own first floor
         var template = safe20 ? shells.LastOrDefault(Safe20Floor) ?? ShapesList(ObjectsSection, ShellList).LastOrDefault(Safe20Floor) ?? throw NoTemplate("a four-joint floor")
             : shells.LastOrDefault(Floor) ?? ShapesList(ObjectsSection, ShellList).LastOrDefault(Floor)
-            ?? throw NoTemplate("a four-joint floor");
+            ?? (first = FirstArea("slab", propertyIndex)) ?? throw NoTemplate("a four-joint floor");
         var bays = Model.Section(BaysSection).Items![safe20 ? (opening ? NullAreaBayList - 1 : WallBayList - 1) : opening ? NullAreaBayList : WallBayList];
         bays.Items ??= [];
         // A wall over a wall bay the file has (the same wall a story up or down: a wall stack) stands on that bay, as the
@@ -1199,7 +1200,7 @@ public sealed partial class EdbEdits
         // Field 57 empty, and the wall's hinge reinforcement and legs at 1 and 5 where a floor holds 3 and 3 (R14).
         if (f[57].Items is { Count: 4 }) f[57].Items = null;
         foreach (var (field, index) in new[] { ("WallReinforcement", 3), ("Legs", 2) })
-            if (shell.Field(field)?.Items is { } w && w.Count > index + 1 && w[index].Number == 3 && w[index + 1].Number == 3) { w[index].Number = 1; w[index + 1].Number = 5; }
+            if (first is null && shell.Field(field)?.Items is { } w && w.Count > index + 1 && w[index].Number == 3 && w[index + 1].Number == 3) { w[index].Number = 1; w[index + 1].Number = 5; }
         var modifiers = shell.Field("Modifiers")!;
         f[f.IndexOf(modifiers)] = new Value { Kind = modifiers.Kind, Name = modifiers.Name };
         foreach (var k in ShellLoadLists) f[ShellField(shell, k)].Items = null;
@@ -4393,14 +4394,23 @@ public sealed partial class EdbEdits
     /// <summary>The shapes file's list at that place (empty with none): where a record is copied from when the model has
     /// none of its kind, as in a new model saved into the program's own generic file once that file's objects are deleted
     /// (Ehab 2026-12-07: the first new column found no joint to copy).</summary>
-    List<Value> ShapesList(int section, int index) =>
-        shapes?.Section(section).Items is { } items && index < items.Count && items[index].Kind is Kind.List or Kind.ListNoFlag ? items[index].Items ?? [] : [];
+    List<Value> ShapesList(int section, int index) => shapes is null && Bare
+        ? firsts.TryGetValue((section, index), out var own) ? own : firsts[(section, index)] = SeedList($"list-{section}-{index}")
+        : shapes?.Section(section).Items is { } items && index < items.Count && items[index].Kind is Kind.List or Kind.ListNoFlag ? items[index].Items ?? [] : [];
+
+    /// <summary>Whether this is a file of this ETABS that had no beam or column when it was opened (a blank one, or one of joints or
+    /// areas alone): its first object is copied from ETABS's own new model, as the Engine's new model is from its start file
+    /// (refused "nothing to copy" till Ahmed's ask of 2026-12-31).</summary>
+    bool Bare => bare ??= IsEtabsFile && Model.Version >= 2305 && Model.Section(ObjectsSection).Items is { } l && l.Count > FrameList && l[FrameList].Items is not { Count: > 0 };
+    bool? bare;
+    readonly Dictionary<(int, int), List<Value>> firsts = [];
+    const int FirstsStories = 3; // two stories and the base, in ETABS's own new model
 
     /// <summary>The story of the shapes file a template for <paramref name="story"/> of the model is looked for on: the same
     /// place counted from the base (stories are numbered from the top, the base last).</summary>
     int ShapesStory(int story, int modelBase)
     {
-        var shapesBase = shapes is null ? 0 : StoriesOf(shapes).Count;
+        var shapesBase = shapes is not null ? StoriesOf(shapes).Count : Bare ? FirstsStories : 0;
         return Math.Max(1, shapesBase - (modelBase - story));
     }
 
@@ -4414,7 +4424,7 @@ public sealed partial class EdbEdits
         if (shapes is not null) items[index].Items ??= [];
         // An ETABS file with no area, or no frame, has no list of them at all: an empty one until it is written, where it stays none
         // unless something came in (a beam deleted, or a first floor drawn, in a model of beams alone: Ahmed 2026-12-31).
-        else if (!IsSafeFile && section == ObjectsSection && index is ShellList or FrameList) Model.Started(items[index]);
+        else if (!IsSafeFile && (section == ObjectsSection && index is ShellList or FrameList or JointList || section == BaysSection && Bare)) Model.Started(items[index]);
         return items[index].Items ?? throw NoTemplate(what);
     }
 
@@ -4739,7 +4749,12 @@ public sealed partial class EdbEdits
     {
         if (Model.Section(PropertiesSection).Field("Shells")?.Items?.ElementAtOrDefault(propertyIndex - 1) is not { } property) return null;
         var key = FloorType(property) switch { (1, false) => "slab", (1, true) => "plank", (2, _) => "deck", _ => null };
-        if (key is null || SavedFloor("Shell@30", key) is not { } floor) return null;
+        return key is null ? null : FirstArea(key, propertyIndex);
+    }
+
+    Value? FirstArea(string key, int propertyIndex)
+    {
+        if (SavedFloor("Shell@30", key) is not { } floor) return null;
         floor.Items![SProperty].Number = propertyIndex;
         floor.Items[SProperty2].Number = propertyIndex;
         // The reinforcement of its hinges is the file's own rebar, by its place in the materials.
