@@ -38,12 +38,17 @@ static class EdbDesignedFileTests
                 var line = File.ReadLines(Path.Combine(SourceText.Root(), "src/CsiProMax.Core/Seeds/records-etabs.txt")).First(l => l.StartsWith("CompositeOverwrite@26 frame ", StringComparison.Ordinal));
                 return layouts.ReadRecord(Convert.FromHexString(line.Split(' ')[^1].Trim()), 2305);
             }
-            foreach (var envelopes in new[] { false, true })
+            // the third way: the Run's own design, where the byte two before says it (DE8-16 of 2026-12-31, a joist and 13 beams)
+            foreach (var (envelopes, results) in new[] { (false, false), (true, false), (true, true) })
             {
                 var model = ProgramModel.Open(file);
                 var composite = model.Section(8).Field("Composite")!;
                 composite.Field("Overwrites")!.Items = [Seed(), Seed(), Seed()];
-                (composite.Field("HasOverwrites")!.Number, composite.Field("HasEnvelopes")!.Number) = (1, envelopes ? 1 : 0);
+                (composite.Field("HasOverwrites")!.Number, composite.Field("HasEnvelopes")!.Number) = (1, envelopes && !results ? 1 : 0);
+                composite.Field("Results")!.Number = results ? 1 : 0;
+                var joists = model.Section(8).Field("SteelJoist")!;
+                joists.Field("Results")!.Number = results ? 1 : 0;
+                if (results) joists.Items!.Add(new Value { Kind = RecordLayouts.Kind.List, Items = [] });
                 if (envelopes) composite.Field("Envelopes")!.Items = [new Value { Kind = RecordLayouts.Kind.List, Items = [] }];
                 var joist = model.Section(2).All("FrameSection").First();
                 joist.Field("JoistSpans")!.Items = [.. new double[] { 0.19, 3048, 6096 }.Select(Number)];
