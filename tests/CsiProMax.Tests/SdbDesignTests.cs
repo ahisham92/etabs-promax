@@ -346,6 +346,22 @@ static class SdbDesignTests
             var asd = SapDesign.Choices('P', SapDesign.Table('P', "Steel", "AISC-ASD89"));
             That(asd["CmOption"].SequenceEqual(["Program Determined", "Ignore Small Lateral Loads", "Ignore All Lateral Loads"]) && SapDesign.Choices('P', "No such table").Count == 0, "the lists of a table");
         });
+        yield return ("sdb design: SAP2000's Design and Analyze menus have its items in its order (pictures, 2026-12-31), and a changed design section keeps the frame's other overwrites", () =>
+        {
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            void Order(string function, params string[] items)
+            {
+                var at = page.IndexOf("function " + function + "(", StringComparison.Ordinal);
+                That(at > 0, function);
+                foreach (var item in items) { var next = page.IndexOf(item, at, 6000, StringComparison.Ordinal); That(next > 0, $"{function}: {item} is missing or out of its place"); at = next; }
+            }
+            Order("sapDesignMenu", "View/Revise Preferences...", "View/Revise Overwrites...", "Select Design Groups...", "Select Design Combos...", "Set Displacement Targets...", "Set Time Period Targets...", "Start Design/Check of Structure", "Display Design Info...",
+                "Make Auto Select Section Null...", "Change Design ", "Reset Design ", "Verify Analysis vs Design ", "Verify All Members Passed...", "Reset All ", "Delete ");
+            Order("sapAnalyzeMenu", "Set Analysis Options...", "Design and Response Recovery Options...", "Analysis Model for Nonlinear Hinges...", "Create Analysis Model", "Set Load Cases to Run...", "Run Analysis", "Model Alive", "Merge Analysis Results", "Modify Undeformed Geometry...",
+                "Show Analysis Messages...", "Show Last Run Details...");
+            // The tool names an object by "object"; read by "name" the frame had no overwrites, and the change wrote its row without them.
+            That(!page.Contains("(pd.objects || []).map(o => [o.name", StringComparison.Ordinal), "an object read by a name it does not have");
+        });
         if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGN") is { Length: > 0 } menus)
             yield return ("sdb design: what the Design and Analyze menus set is in the saved .sdb", () =>
             {
