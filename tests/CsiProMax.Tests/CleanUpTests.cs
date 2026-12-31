@@ -67,7 +67,7 @@ static class CleanUpTests
             var e = Small();
             var m = e.Model;
             m.Target = "safe";
-            m.Materials.Add(new Material { Name = "PT", Type = "Tendon" });
+            m.Materials.Add(new Material { Name = "PT", Lines = [["TYPE", "\"Tendon\""]] });
             CsiProMax.Model.SlabDefs.SetTendonSection(m, "Tendon1", "PT", 0.000099);
             CsiProMax.Model.SlabDefs.SetTendonSection(m, "Tendon1X", "PT", 0.000099, null, "Tendon1");
             var back = CsiProMax.F2k.F2kReader.Read(CsiProMax.F2k.F2kWriter.Write(m).Text, "t").Model;
