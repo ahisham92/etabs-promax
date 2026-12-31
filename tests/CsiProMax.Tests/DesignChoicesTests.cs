@@ -133,6 +133,30 @@ static class DesignChoicesTests
             }
         });
 
+        yield return ("design choices: SAP2000's own Design Code lists are offered whole and nothing beside them; the model's own code stays", () =>
+        {
+            string N(string c) => new string([.. c.ToLowerInvariant().Where(char.IsLetterOrDigit)]).Replace("nzs31012006", "nzs310106").Replace("en1993112005a12014", "en1993112005");
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            var lists = html[html.IndexOf("const sapCodes = {", StringComparison.Ordinal)..]; lists = lists[..lists.IndexOf("};", StringComparison.Ordinal)];
+            StructuralModel Sap() { var m = Small(); m.Target = ProgramOptions.Sap2000; return m; }
+            foreach (var kind in new[] { "steel", "concrete", "aluminum", "cold_formed", "shell" })
+            {
+                var from = lists[(lists.IndexOf(kind + ": [", StringComparison.Ordinal) + kind.Length + 3)..];
+                var shown = from[..from.IndexOf(']')].Split('"').Where((_, i) => i % 2 == 1).Select(N).Order().ToList(); // the lists as the pictures of 2026-12-31 have them
+                var offered = ProgramForms.CodesFor(Sap(), kind).Select(N).Order().ToList();
+                Check(shown.SequenceEqual(offered), $"{kind}: only shown {string.Join(", ", shown.Except(offered))}; only offered {string.Join(", ", offered.Except(shown))}");
+            }
+            foreach (var (kind, code) in new[] { ("steel", "AASHTO-LRFD-2020"), ("steel", "AISC-ASD01"), ("concrete", "Indian IRC 112-2020"), ("concrete", "ACI 318-99"), ("aluminum", "AA-ASD 2000") })
+            {
+                var (m, refused) = (Sap(), "");
+                try { ProgramForms.NeedsCode(m, kind, code); } catch (ArgumentException ex) { refused = ex.Message; }
+                Check(refused.Contains("SAP2000 26.3"), kind + " takes " + code);
+                ProgramForms.SetCode(m, kind, code);
+                Check(ProgramForms.CodesFor(m, kind).Contains(code), "the model's own code is not in its list");
+                ProgramForms.NeedsCode(m, kind, code);
+            }
+        });
+
         yield return ("design choices: one combination in several lists of a design is one line of the text, as ETABS writes it, and reads back", () =>
         {
             var m = Small();

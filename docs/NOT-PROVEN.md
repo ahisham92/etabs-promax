@@ -360,8 +360,8 @@ shell design are SAP2000's own records, their notes among them: it opened the En
 | A tube's shear areas with a corner radius: up to 3.5% off, and up to half where a corner ends on one of the 100 slices. An angle's plastic modulus about 2 with a fillet: up to 4.3% off. A channel's torsion constant with a fillet and a web thicker than its flanges: up to 1.8% under | 161 tubes, 180 angles and 341 channels made by SAP2000 26.3 (2026-12-31), whose other values are the same; the Engine's Run has SAP2000 work it out itself before the analysis, so results are on SAP2000's own value | The rule SAP2000 has for these |
 | A frame's concrete design overwrites (ACI 318-19), changed or set back to the program | w006 to w008 for the values set; the program's own as a new frame of Model-B has them (N01 to N04) | Each overwrite set, then cleared, saved |
 | SAP2000's design codes: the form offers the 62 of SAP2000 26.3's own Design Code lists (pictures of 2026-12-31) and refuses the others by name. A model that has one of the six SAP2000 opens under another code (Chinese 2010 and AASHTO Concrete 07 concrete; AASHTO LRFD 2007 and 2020, Chinese 2010 and 2018 steel) keeps it: the Engine's Run sets it again, before and after every table it puts in, and asks for no design table SAP2000 does not list | SAP2000 26.3 took each of the six again and designed by it (COD and COD2, 2026-12-31). It goes back to the code it opened with when any table is applied, and lists 10 tables only once a design table it has not got was asked for | A Run of a model with AASHTO LRFD 2007 or 2020 |
-| SAP2000's design preferences: 1,532 of 1,570 have a place in the file. Proven for the 72 codes SAP2000 takes: every one the save's note does not name. Those it names are at the place a sister edition, ETABS 23.2 or the order of the record gives | SAP2000's own saves with every item given a value of its own through its tables (DS00 to DS94 and DSA1 to DSC2, `Seeds/design-places-sap2000.txt`; its `near` lines are the unproven ones): 4,819 values read as SAP2000 says them, none different. AASHTO Concrete 07 and the steel AASHTO LRFD 2007 and 2020 lose what is typed in their tables, so only their starting values are checked | Each `near` line's item changed in SAP2000, saved |
-| A SAP2000 frame's design overwrites: 2,605 of 2,682 have a place in the file. Proven for the same codes: every one the save's note does not name. Those it names are at a sister edition's or ETABS 23.2's place | The same saves: the Engine writes every steel and aluminum record and three codes' cold formed ones the same as SAP2000, byte for byte; the concrete ones but for the torsion cover, which SAP2000 works out from the section, and Eurocode 3's cold formed but for two such numbers. The frame types between the shown ones are ETABS 23.2's for the same code | Each `near` line's item changed in SAP2000, saved |
+| SAP2000's design preferences: 1,532 of 1,570 have a place in the file. The rest are of codes SAP2000 does not take or list, and the Engine does not offer them. Of the listed codes 13 are not proven yet. Proven for the 72 codes SAP2000 takes: every one the save's note does not name. Those it names are at the place a sister edition, ETABS 23.2 or the order of the record gives | SAP2000's own saves with every item given a value of its own through its tables (DS00 to DS94 and DSA1 to DSC2, `Seeds/design-places-sap2000.txt`; its `near` lines are the unproven ones): 4,819 values read as SAP2000 says them, none different. AASHTO Concrete 07 and the steel AASHTO LRFD 2007 and 2020 lose what is typed in their tables, so only their starting values are checked | Each `near` line's item changed in SAP2000, saved |
+| A SAP2000 frame's design overwrites: 2,605 of 2,682 have a place in the file. The rest are of such codes too, or SAP2000 loses them itself (ACI 350-20's concrete shell). Of the listed codes 35 are not proven yet. Proven for the same codes: every one the save's note does not name. Those it names are at a sister edition's or ETABS 23.2's place | The same saves: the Engine writes every steel and aluminum record and three codes' cold formed ones the same as SAP2000, byte for byte; the concrete ones but for the torsion cover, which SAP2000 works out from the section, and Eurocode 3's cold formed but for two such numbers. The frame types between the shown ones are ETABS 23.2's for the same code | Each `near` line's item changed in SAP2000, saved |
 
 SAP2000 26.3 takes only a linear static case as a hyperstatic case's base: its own SetBaseCase refused the nonlinear static NL1
 (C1m), so the Engine refuses it too, with that reason.
@@ -371,9 +371,9 @@ words SAP2000 26.3 takes), soil profiles and soil-structure interaction are SAP2
 -profiles, -soil) and put back by the Engine, the records are the same. SAP2000's table import keeps one wave composition ratio at
 frequency 0, with equal shares, whatever is typed; the Engine writes the ratios typed for each frequency into the file, and SAP2000 opened
 it, listed both ratios and saved every record of it the same (CK4-ssi). SAP2000's own table of the response interpolation names the case
-and none of its values, whatever they are, so the order of its four choices (even steps, modal frequencies, deviations, specified ones)
-is seen in its form only: the form of the three cases of CK4-ssi, pictured, closes it. The forms (Soil-Structure Interaction, Soil Profiles) are made without a picture, by
-the fields of SAP2000's tables.
+and none of its values, whatever they are. SAP2000 26.3's own Load Case form shows none of the soil-structure interaction, in any of the three
+cases of CK4-ssi (pictures of 2026-12-31): only Hysteretic Damping and Integration Parameters. So the Engine's form offers what SAP2000's
+does; a case whose file already has the interaction keeps it, and shows it so that nothing is changed unseen.
 
 Proven on 2026-12-23 by SAP2000 26.3 opening 49 files the Engine wrote and saving them again (NP4, one kind a file). 37 came back with
 the same records. In ten SAP2000 only filled in or put in order what is its own: an axis of a new system that has no grid line gets one
@@ -715,20 +715,24 @@ byte for byte (`EdbFunctionCodesTests`). What they do not show:
 | --- | --- | --- |
 
 ETABS's saves of 2026-12-31 (NPZ11, U1 to U7, 62 functions, and its form's TSC-2018, F09) added a site by latitude and longitude, zip code or island, a site class F with its
-coefficients, Eurocode 8 for every ground of Norway and Portugal, for A, B and D of Malaysia's three territories and for Other, the Italian 3274's elastic levels, the zone User of
+coefficients, Eurocode 8 for every ground of Norway and Portugal, for Malaysia's three territories and for Other, the Italian 3274's elastic levels, the zone User of
 KDS 41 17 00 and SNiP's soils IA and IB. The Engine reads each with ETABS's values, writes it the same and words it in the .e2k as ETABS does. A file with a zip code or an island did
 not open in the Engine before. ETABS looks Ss and S1 (ag, F0 and Tc*) of a place up in data of its own, which the Engine has not: the form asks for them. ETABS's own .e2k export stops
-at a Malaysian function, so the Engine's has its points there. Choices ETABS does not have are out of its forms: the 3274's SLD, Mexico CFE-2008's I 0.9 and 0.7, Peru 2014's A1 and
+at a Eurocode function of Other and at an Italian one with ag, F0 and Tc* given, so the Engine's has their points there. Choices ETABS does not have are out of its forms: the 3274's SLD, Mexico CFE-2008's I 0.9 and 0.7, Peru 2014's A1 and
 A2, Venezuela's 0.65 and 0.85, TSC-2018's ZF. ETABS's own table names the zone of a KDS function one line too far down (I as II, II as User): its file is right.
 
-These stay User Defined points of the same curve, and the save says so, because no save shows how ETABS keeps them: a site class F without its own coefficients; ASCE 7-22's vertical
-spectrum, which ETABS's own table does not know; Malaysia's grounds C and E; SNiP's soil IA, whose curve no save shows.
+ETABS's saves NPZ14 and its forms' FORMS6 of 2026-12-31 added the rest: R, D and I of TSC-2018 and its vertical spectrum, Malaysia's grounds C and E (its form's functions export,
+its table's do not: the table leaves the soil depth out, which the Engine fills in), SNiP's soil IA and its vertical spectrum, and the .e2k's own words of KBC 2009, Mexico CFE-93 and NTC-2004,
+NBCC 95 to 2025, NEHRP 97 and NZS 1170. The curves of these are in `tests/fixtures/etabs-spectrum-points.txt`. SNiP's vertical spectrum is as ETABS works it: 2.25 agv/q with agv 0.8 or 0.9, whatever
+ag is. ETABS has no vertical spectrum of ASCE 7-22, so the form offers none. ETABS's .e2k has no direction for TSC-2018 and reads a vertical one back as horizontal: the Engine's has its points.
+
+A site class F without its own coefficients stays User Defined points of the same curve, and the save says so: the program has no values for it either.
 
 ETABS also opened the 48 functions the Engine wrote at places no save had shown (EF2.EDB, 2026-12-24): it read every choice as it was written.
 ETABS opened 395 functions the Engine wrote (EF1.EDB, 2026-12-23) with the values given and the Engine's curve, but for these, which stay
 User Defined points now because ETABS's own curve is another: Peru E.030's irregular structure (ETABS takes a quarter off R again at each
 opening: 7 became 5.25, and its save held 3.94), NBCC 2015 (its save puts Sa(5.0) where F(5.0) is, so 5 s is wrong when the file is opened
-again), SNiP's vertical spectrum (it does not follow ag) and SP 14 at seismicity 9 with soil
+again) and SP 14 at seismicity 9 with soil
 III or IV (it gives nought, and the form gives no spectrum). The first two are ETABS's own saves of functions made by its own tables too.
 
 ETABS left 18 of these tables out of the .e2k it wrote of FN2 (NBCC, the Italian codes, KBC, KDS, Mexico, NEHRP 97, NZS 1170); NPZ11's have its words for the Italian 3274, KDS and
@@ -737,7 +741,8 @@ Engine goes into an exported .e2k as User Defined points. One read from an .EDB 
 
 ## The right-click Information forms (2026-12-26)
 
-ETABS's and SAP2000's Information forms are built from pictures of each (ETABS Ultimate 23.2 and SAP2000 26.3, 2026-12-26 and 2026-12-30). What no picture or save shows:
+ETABS's and SAP2000's Information forms are built from pictures of each (ETABS Ultimate 23.2 and SAP2000 26.3, 2026-12-26 to 2026-12-31). SAP2000's, with values given to a frame, an area,
+a joint, a cable, a link and two solids, locked and not, have the rows, words and four decimals of its pictures of 2026-12-31. What no picture or save shows:
 
 | What | Written from | What would prove it |
 | --- | --- | --- |
@@ -751,9 +756,6 @@ ETABS's and SAP2000's Information forms are built from pictures of each (ETABS U
 | A link given another unique name (the record's name alone changes) | | ETABS opens such a file (CLICKS2 line 7 has ETABS's own) |
 | Slab Information: the rows under Property Modifiers, Joint Offsets, Thickness Overwrites, Floor Meshing Options, Edge Releases and Groups, and the words of a value other than the default | The items of the Assign forms | Pictures with each one open, and with a value given |
 | The "..." button that opens an item's own Assign form | The program's property lists elsewhere | A picture of such a row picked |
-| SAP2000's Information: an item with a value given lists the columns of SAP2000's own table under it; the pictures show "None" there | The tables | A picture of a frame, an area and a joint with springs, masses, releases and a mesh |
-| SAP2000's Information while the model is not locked: a double click on a row opens its Assign form, and OK stays grey | The pictures are of a locked model | A picture on an unlocked one |
-| SAP2000's Information of a link, a cable and a solid, laid out as pictured on 2026-12-31: a one joint link, the loads of each, what Assign Load... opens (the Engine lists the Assign menu's load forms) | SAP2000 26.3's pictures show each with no loads. The GUID is empty where the file read has none for the object; a coordinate is changed with Edit > Move, not in the form; a cable's and a link's label is not changed here | A picture of each with a load, and of Assign Load... open |
 
 ## Forms pressed one by one (2026-12-30)
 
@@ -768,8 +770,7 @@ value no save holds:
 | SAFE: bar sizes of quick cracking, least compression ratio | ETABS 23.2's file with 16 and 20 | A SAFE save with other sizes |
 | SAFE: grid systems, reference points, uniform load sets, dimension lines, the order of load cases | ETABS's records | One of each |
 | The automatic combinations of a shell design request, greyed (its notes are proven: SAP2000 26.3 opened the Engine's file and kept them, 2026-12-31) | SAP2000 26.3's pictures of 2026-12-31 show the form it opens from, laid out as pictured | A SAP2000 save with one load case moved |
-| SAP2000's Pushover Parameter Sets: the small forms of Modify/Show... and Modify/Show SSI... (the sets of all five kinds are in the .SDB and their words are SAP2000's own, U02 and V01 of 2026-12-31) | The small forms show the table's field names | A picture of the small forms |
-| SAP2000's Virtual Work Diagram: the numbers. The forms are SAP2000's own (C11, 2026-12-31), and a foundation assembly is read, drawn, renamed, updated, unlinked and deleted as SAP2000's own saves have it (part 3) | Each member's forces and joint movements as the program gives them; Relative is of the largest member | A picture of the diagram with Show Values on, relative and absolute (asked for in CK3) |
+| SAP2000's Virtual Work Diagram: the numbers of areas, which the Engine does not give (so Relative is of the largest frame, and SAP2000's of the largest of all), and more than one digit of the frames' (the forms, the title and the frames' numbers are SAP2000's own, 2026-12-31: FC1, FC2 and FB1 of DEAD/DEAD read 0.0009, 0.0009 and 0.0002 in its picture and are 0.00088, 0.00092 and 0.00023 here) | The work per volume: one case's forces times the strains of the other's, summed along the frame, over area times length | The same picture in newtons, with an area's number (CK-forms2) |
 | SAP2000's analysis options: the hinges' damping other than Tangent Stiffness and its mixed fraction (memory-mapped files No, the process of its own and the number of parallel cores are proven, F04 and Q07 of 2026-12-31) | The same record in ETABS 23.2's file, whose other fields stand in the same order; the rest is proven by SAP2000's own saves (sap-vars v001 to v013) | A save with each set |
 
 Not in the program's own file:

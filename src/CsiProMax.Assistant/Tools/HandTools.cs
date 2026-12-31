@@ -393,6 +393,8 @@ public static class HandTools
             }
             m.Grids.AddRange(others);
             // SAP2000's Define Grid System Data shows GLOBAL as the name: naming it is no rename (every-button run, Ahmed 2026-12-30).
+            // A name of blanks is no name: the text file loses it (edit carry, 2026-12-31), and the forms ask for one.
+            if (Opt(a, "system_name") is { } typed && string.IsNullOrWhiteSpace(typed)) throw new ToolInputException("A grid system needs a name.");
             if (Opt(a, "system_name") is { } sys && sys != m.GridSystem && !(m.Target == "sap2000" && sys.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)))
             {
                 // SAP2000's grids belong to a coordinate system (GLOBAL), which has no grid system name to keep.
