@@ -16,9 +16,9 @@ public interface IModelDrawing
 }
 
 /// <param name="Direction">"X": a line at x = Coordinate. "Y": a line at y = Coordinate.</param>
-public sealed record GridRow(string Label, string Direction, double Coordinate);
+public sealed record GridRow(string Label, string Direction, double Coordinate, string? Tower = null);
 public sealed record SectionSize(string Name, string Shape, double Depth, double Width, double Flange = 0, double Web = 0, string Material = "");
-public sealed record SupportRow(double X, double Y, double Z, bool[] Restraint);
+public sealed record SupportRow(double X, double Y, double Z, bool[] Restraint, string? Tower = null);
 
 /// <summary>
 /// Grid lines, section sizes and supports for the view. From the link itself when it knows them (the Modeler);
@@ -36,7 +36,7 @@ public static class Drawing
         var slabs = Try(() => own?.AreaSizes() ?? []);
         var supports = Try(() => own?.Supports() ?? SupportsAtBase(e, points));
         if (grids is { Count: > 0 })
-            model["grids"] = new JsonArray(grids.Select(g => (JsonNode)new JsonArray(g.Label, g.Direction, R(g.Coordinate))).ToArray());
+            model["grids"] = new JsonArray(grids.Select(g => (JsonNode)(g.Tower is null ? new JsonArray(g.Label, g.Direction, R(g.Coordinate)) : new JsonArray(g.Label, g.Direction, R(g.Coordinate), g.Tower))).ToArray()); // the tower last, with several: a hidden one's lines go too
         if (sizes is { Count: > 0 })
         {
             // [shape, depth, width] and, for steel shapes, flange and web thickness: the Viewer draws the true outline.
@@ -129,7 +129,7 @@ public static class Drawing
         }
         if (Try(() => e is OfflineEtabs o4 ? Colours(o4.Model) : null) is { Count: > 0 } colours) model["colours"] = colours;
         if (supports is { Count: > 0 })
-            model["supports"] = new JsonArray(supports.Take(MostSupports).Select(s => (JsonNode)new JsonArray(R(s.X), R(s.Y), R(s.Z), Kind(s.Restraint))).ToArray());
+            model["supports"] = new JsonArray(supports.Take(MostSupports).Select(s => (JsonNode)(s.Tower is null ? new JsonArray(R(s.X), R(s.Y), R(s.Z), Kind(s.Restraint)) : new JsonArray(R(s.X), R(s.Y), R(s.Z), Kind(s.Restraint), s.Tower))).ToArray());
     }
 
     /// <summary>What Set Display Options shows of the objects drawn over the model: {tendons: {name: {sec, strands, system, length, jack, points}}, rebar: {name: {size, material, bars, spacing, offset}},

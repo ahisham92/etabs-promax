@@ -392,7 +392,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     }
 
     public IReadOnlyList<CsiProMax.Assistant.Tools.GridRow> Grids() =>
-        Model.Grids.Select(g => new CsiProMax.Assistant.Tools.GridRow(g.Label, g.Direction.StartsWith("Y", StringComparison.OrdinalIgnoreCase) ? "Y" : "X", g.Coordinate)).ToList();
+        Model.Grids.Select(g => new CsiProMax.Assistant.Tools.GridRow(g.Label, g.Direction.StartsWith("Y", StringComparison.OrdinalIgnoreCase) ? "Y" : "X", g.Coordinate, Towers.Several(Model) ? Towers.OfSystem(Model, g.System ?? Model.GridSystem) : null)).ToList();
 
     public IReadOnlyList<CsiProMax.Assistant.Tools.SectionSize> FrameSizes() => Model.FrameSections
         .Where(s => s.Number("D") is > 0)
@@ -408,7 +408,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         {
             if (string.IsNullOrWhiteSpace(a.Restraint) || Model.Point(a.Point) is not { } p || Model.StoryIndex(a.Story) is not (>= 0 and var i)) continue;
             var set = a.Restraint.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            rows.Add(new CsiProMax.Assistant.Tools.SupportRow(p.X, p.Y, Model.Elevation(i) - p.Below, new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(d => set.Contains(d)).ToArray()));
+            rows.Add(new CsiProMax.Assistant.Tools.SupportRow(p.X, p.Y, Model.Elevation(i) - p.Below, new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(d => set.Contains(d)).ToArray(), Towers.Several(Model) ? Model.Stories[i].Tower : null));
         }
         return rows;
     }

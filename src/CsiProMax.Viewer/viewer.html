@@ -2060,11 +2060,14 @@ function load(pack, keep) {
   for (const o of m.sap_objects || []) if (o[0] === "solid" && (o[2] || []).length === 8)
     for (const f of [[1, 3, 5, 7], [2, 4, 6, 8], [1, 2, 5, 6], [3, 4, 7, 8], [1, 2, 3, 4], [5, 6, 7, 8]]) areas.push({id: frames.length + areas.length + 1, type: "a", name: String(o[1]), kind: "solid", section: "", pts: [0, 1, 3, 2].map(k => o[2][f[k] - 1]), other: "solid"});
   areas.forEach(a => { a.idx = a.pts.map(idxAt); a.story = storyAt(a, m.stories || []); });
+  // Two towers can have a story at one height: a shell's own name says which it is on (Ahmed 2026-12-31).
+  if (program === "etabs") { const own = new Set((m.stories || []).map(s => s.name)), at = new Map(); for (const s of m.stories || []) at.set(+s.elevation.toFixed(6), (at.get(+s.elevation.toFixed(6)) || 0) + 1);
+    if ([...at.values()].some(n => n > 1)) for (const a of areas) { const i = a.name.lastIndexOf("@"), n = a.name.slice(i + 1); if (i > 0 && own.has(n)) a.story = n; } }
   edxLoad(m);
   stories = (m.stories || []).slice().sort((a, b) => a.elevation - b.elevation);
   sizes = m.frame_sizes || {}; slabT = m.area_sizes || {};
   sectionMat = new Map(Object.entries(m.section_materials || {}));
-  supports = (m.supports || []).map(s => ({p: [s[0], s[1], s[2]], kind: s[3]}));
+  supports = (m.supports || []).map(s => ({p: [s[0], s[1], s[2]], kind: s[3], tower: s[4]}));
   // Each support is a joint: by its name where the model has the point, else by where it stands.
   for (const s of supports) { const n = pointAt.get(key(...s.p)); s.name = n === undefined ? "(" + s.p.map(v => +v.toFixed(3)).join(", ") + ")" : String(n); if (n === undefined) pointXyz.set(s.name, s.p); }
   supportOf = new Map(supports.map(s => [s.name, s]));
@@ -2077,7 +2080,7 @@ function load(pack, keep) {
   const grow = p => { for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], p[i]); hi[i] = Math.max(hi[i], p[i]); } };
   frames.forEach(f => { grow(f.a); grow(f.b); }); areas.forEach(a => a.pts.forEach(grow));
   grids = {X: [], Y: []}; gridsGuessed = false;
-  for (const g of m.grids || []) (g[1] === "Y" ? grids.Y : grids.X).push({label: String(g[0]), dir: g[1] === "Y" ? "Y" : "X", at: g[2]});
+  for (const g of m.grids || []) (g[1] === "Y" ? grids.Y : grids.X).push({label: String(g[0]), dir: g[1] === "Y" ? "Y" : "X", at: g[2], tower: g[3]});
   // Grid lines at an angle (ETABS's General Grids), each from its start to its end in the model's axes (Ahmed 2026-12-23).
   grids.G = (m.general_grids || []).map(g => ({label: String(g[0]), dir: "G", a: [g[1], g[2]], b: [g[3], g[4]], end: g[5] !== false, vis: g[6] !== false}));
   if (!grids.X.length && !grids.Y.length) guessGrids();
@@ -3740,6 +3743,7 @@ function onLine(q, line) { return Math.abs((line.dir === "X" ? q[0] : q[1]) - li
 function shown(o, p) {
   if (hidden.kind.has(o.kind) || hidden.section.has(o.type + ":" + o.section) || hidden.objs.has(o.id)) return false;
   if (o.type === "a" && !opt.fill) return false;
+  if (p.noTowers && p.noTowers.size && p.noTowers.has(etTowerOf(o.story || String(o.name).split("@").pop()))) return false;
   if (!etvInLimits(o, p) || !etvCutKeeps(p, o)) return false;
   if (p.mode === "plan") {
     if (p.story in etv.zPlanes) { const z = etv.zPlanes[p.story], t = tol() * 10; return o.type === "f" ? Math.abs(Math.max(o.a[2], o.b[2]) - z) <= t : (o.pts || []).every(q => Math.abs(q[2] - z) <= t); }
@@ -3749,7 +3753,7 @@ function shown(o, p) {
   if (p.mode === "elev") return !p.line || (o.type === "f" ? onLine(o.a, p.line) && onLine(o.b, p.line) : o.pts.every(q => onLine(q, p.line)));
   return true;
 }
-function paneSig(p) { return [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", etvSig(p), p.cut ? p.cut.dir + p.cut.at + p.cut.side : "", opt.fill, [...hidden.kind].join(), [...hidden.section].join(), hidden.objs.size, selVersion, hover, blink.on, objRows].join("|"); }
+function paneSig(p) { return [p.mode, p.story, p.noTowers ? [...p.noTowers].join() : "", p.line ? p.line.dir + p.line.label : "", etvSig(p), p.cut ? p.cut.dir + p.cut.at + p.cut.side : "", opt.fill, [...hidden.kind].join(), [...hidden.section].join(), hidden.objs.size, selVersion, hover, blink.on, objRows].join("|"); }
 let selVersion = 0;
 function uploadObjects(p) {
   // The window's colours and flags: shown (1), selected (2), under the pointer (4).
@@ -3773,7 +3777,7 @@ function visOf(p) {
     return p.vis;
   });
 }
-const visSig = p => [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", opt.fill, [...hidden.kind].join(), [...hidden.section].join(), hidden.objs.size, hiddenVersion].join("|");
+const visSig = p => [p.mode, p.story, p.noTowers ? [...p.noTowers].join() : "", p.line ? p.line.dir + p.line.label : "", opt.fill, [...hidden.kind].join(), [...hidden.section].join(), hidden.objs.size, hiddenVersion].join("|");
 let hiddenVersion = 0;
 function litHas(id) { const o = objOf(id); return o && lit.type === o.type && lit.name === o.section; }
 
@@ -3831,7 +3835,12 @@ function gridSpan() {
   const z0 = stories.length ? stories[0].elevation : lo[2], z1 = stories.length ? stories[stories.length - 1].elevation : hi[2];
   return {x0, x1, y0, y1, z0, z1, pad};
 }
+// A hidden tower's grid lines go from the view with it (Set Tower Visibility, U4 of 2026-12-31).
+function gridsIn(p) { const all = grids, on = g => !p.noTowers.has(g.tower); return p.noTowers && p.noTowers.size ? {...all, X: all.X.filter(on), Y: all.Y.filter(on)} : all; }
+// Its dimension lines too, which run between its own grid lines.
+function onHiddenGrids(p, x, y) { const on = (list, v) => list.some(g => p.noTowers.has(g.tower) && Math.abs(g.at - v) <= tol() * 10); return on(grids.X, x) && on(grids.Y, y); }
 function auxLines(p) {
+  const grids = gridsIn(p);
   // Grid lines dashed, story levels solid, in the window's own plane. Returned with where the bubbles go.
   const G = new FL(2048), L = new FL(512), S = new FL(1024), D = new FL(4096), bub = [], lev = [], s = gridSpan();
   const seg = (Fl, A, B, dash, oa, ob) => { for (const [e, sd] of [[0, -1], [0, 1], [1, 1], [0, -1], [1, 1], [1, -1]]) Fl.push(A[0], A[1], A[2], B[0], B[1], B[2], -1, -1, e, sd, 1, -1, dash, ...(oa || [0, 0]), ...(ob || [0, 0])); };
@@ -3839,6 +3848,7 @@ function auxLines(p) {
   const sym = (q, list) => { for (let i = 0; i + 1 < list.length; i += 2) seg(S, q, q, 0, list[i], list[i + 1]); };
   const zPlan = p.mode === "plan" ? elevationOf(p.story) : null;
   for (const sp of supports) {
+    if (p.noTowers && p.noTowers.has(sp.tower)) continue;
     if (p.mode === "elev" && p.line && !onLine(sp.p, p.line)) continue;
     if (p.mode === "plan" && (zPlan === null || Math.abs(sp.p[2] - zPlan) > tol() * 10)) continue;
     if (p.mode === "plan" && program === "sap2000") { sym(sp.p, [[-9, 0], [9, 0], [0, -9], [0, 9]]); continue; } // a green cross
@@ -4576,6 +4586,7 @@ function drawSupports(p, g, to, T) {
   }
 }
 function supportShown(p, s) {
+  if (p.noTowers && p.noTowers.has(s.tower)) return false;
   if (p.mode === "elev" && p.line && !onLine(s.p, p.line)) return false;
   if (p.mode === "plan") { const z = elevationOf(p.story); if (z === null || Math.abs(s.p[2] - z) > tol() * 10) return false; }
   return true;
@@ -10564,7 +10575,7 @@ function hmSay(text, bad) { const h = $("hint"); h.textContent = text; h.classLi
 async function hmDefs() {
   if (hm.defs) return hm.defs;
   const j = await hmPost({tool: "model_definitions", args: {}}).catch(() => null);
-  if (j && j.ok) { hm.defs = j.result; if ("rev" in j) hm.state = j; wpSync(); }
+  if (j && j.ok) { hm.defs = j.result; hm.towers = j.result.towers || null; if ("rev" in j) hm.state = j; wpSync(); }
   // The Analyze and Design menus' forms of the model's program (its own items): fetched with the definitions.
   const f = await hmPost({tool: "program_forms", args: {}}).catch(() => null);
   hm.forms = f && f.ok ? f.result : hm.forms || {designs: [], analysis: []};
@@ -13348,43 +13359,153 @@ async function hmSafeTable(full, name, dd) {
 // to Default; Grid Systems with their buttons; Refresh View, OK and Cancel. Quick Add Story (a story on top as high as
 // the top one, named StoryN as ETABS names it: Quick Add Story result.jpg) and Set Story Names to Default (Story1 up)
 // are kept in the form and go to the model with OK, as ETABS does; Cancel leaves the model as it was.
-function hmStoryGrid() {
-  const defs = hm.defs || {}, gs = (defs.grid_system || {}).name || "G1";
-  let rows = (defs.stories || []).map(s => ({name: s.name, height: s.height, was: s.name})), changed = false;
+// tower (a name): ETABS's Tower, Story and Grid System Data, the same form for one tower with its Tower Data box on top (pictures
+// pc-captures/towers-plan-beams T1-modify-show, T2-tower-data; Ahmed 2026-12-31). Its lists show the tower's own names without the
+// tower before them. done(name) after OK, made: the tower was added for this form, so Cancel takes it out again.
+function hmStoryGrid(tower, done, made) {
+  const defs = hm.defs || {}, T = tower && (defs.towers || []).find(t => t.name === tower), gs = T ? T.grid_systems[0] : (defs.grid_system || {}).name || "G1";
+  const pre = T && defs.towers.length > 1 ? tower + "-" : "", plain = n => pre && n.startsWith(pre) ? n.slice(pre.length) : n;
+  const mineS = () => ((hm.defs || {}).stories || []).filter(s => !T || s.tower === tower).map(s => ({name: plain(s.name), height: s.height, was: s.name}));
+  let rows = mineS(), changed = false;
   // SAFE 20.1's is "Edit Grid System Data": its Grid Systems box only (pictures Edit/Edit Grid System Data, Ehab's PC
   // 2026-12-15); its stories are not in this form.
   const safe = program === "safe";
-  const d = dialog("Edit Story and Grid System Data", `<fieldset ${safe ? "hidden" : ""}><legend>Story Data</legend><div style="display:flex;gap:30px"><select id="sgSL" size="8" style="width:130px;height:110px"></select>
+  let took = false;
+  const d = dialog(T ? "Tower, Story and Grid System Data" : "Edit Story and Grid System Data", (T ? `<fieldset><legend>Tower Data</legend><div class="g2" style="grid-template-columns:130px 1fr"><span>Tower Name</span><input id="sgTN" value="${esc(tower)}">
+      <span>Display Color</span><span style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><input id="sgTC" type="color" value="${etTowerHex(T.color)}" style="width:100%;padding:0"><button id="sgTX" type="button">Change...</button></span>
+      <span>Tower Notes</span><button id="sgTM" type="button" ${"notes" in T ? "" : "disabled"}>Modify/Show Notes...</button></div></fieldset>` : "") + `<fieldset ${safe ? "hidden" : ""}><legend>Story Data</legend><div style="display:flex;gap:30px"><select id="sgSL" size="8" style="width:130px;height:110px"></select>
       <div style="display:flex;flex-direction:column;gap:6px;width:160px;margin-top:6px"><button id="sgS">Modify/Show Story Data...</button><span style="height:36px"></span><button id="sgQA">Quick Add Story</button><button id="sgSN">Set Story Names to Default</button></div></div></fieldset>
     <fieldset><legend>Grid Systems</legend><div style="display:flex;gap:30px"><select id="sgL" size="8" style="width:130px;height:110px"></select>
       <div style="display:flex;flex-direction:column;gap:6px;width:${safe ? 200 : 160}px"><button id="sgGA">Add New Grid System...</button><button id="sgG">Modify/Show Grid System...</button><button id="sgGD">Delete Grid System</button><span style="height:8px"></span>
         <button id="sgGC">Copy Existing Grid System...</button><span style="height:8px"></span><button id="sgDA">Add from .dxf File...</button><button id="sgDN">Add New from .dxf File...</button></div></div></fieldset>
     <div style="text-align:center;margin-top:8px"><button id="sgRV" style="width:90px">Refresh View</button></div>`,
-    [["OK", d => { if (!changed) return; return submit(d, "define_stories", {stories: rows.map(r => ({name: r.name, height: r.height, was: r.was}))}); }], ["Cancel"]], {width: safe ? 520 : 340});
+    T ? [["OK", d => { towerOk(d); return false; }, true], ["Cancel"]]
+      : [["OK", d => { if (!changed) return; return submit(d, "define_stories", {stories: rows.map(r => ({name: r.name, height: r.height, was: r.was}))}); }], ["Cancel"]], {width: safe ? 520 : T ? 360 : 340});
+  let notes = T ? T.notes || "" : "";
+  async function towerOk(d) {
+    formError(d, "");
+    const name = q(d, "#sgTN").value.trim(), color = etTowerRgb(q(d, "#sgTC").value);
+    if (!name) return formError(d, "Give the tower a name.");
+    if (changed) { const j = await hmRun("define_stories", {tower, stories: rows.map(r => ({name: r.name, height: r.height, was: r.was}))}, true); if (!j.ok) return formError(d, j.error); changed = false; }
+    const set = {action: "set", tower};
+    if (name !== tower) set.new_name = name; if (q(d, "#sgTC").value !== etTowerHex(T.color)) set.color = color; if (notes !== (T.notes || "")) set.notes = notes;
+    if (Object.keys(set).length > 2) { const j = await hmRun("edit_towers", set, true); if (!j.ok) return formError(d, j.error); }
+    took = true; d.close(); if (done) done(name);
+  }
+  if (T) q(d, "#sgTX").onclick = () => q(d, "#sgTC").click();
+  if (T && "notes" in T) q(d, "#sgTM").onclick = () => dialog("Tower Notes", `<textarea id="twN" style="width:100%;height:160px">${esc(notes)}</textarea>`, [["OK", x => { notes = q(x, "#twN").value; }], ["Cancel"]], {width: 420});
+  // Cancel on a tower this form was opened to add: ETABS has not added it yet.
+  if (T && made) d.querySelectorAll(".dt .x, .df button").forEach(b => { if (b.textContent !== "OK") b.addEventListener("click", async () => { if (took) return; took = true; const j = await hmRun("edit_towers", {action: "delete", tower}, true); if (!j.ok) hmSay(j.error, true); if (done) done(""); }); });
   if (safe) d.querySelector(".dt b").textContent = "Edit Grid System Data";
-  const paint = () => { q(d, "#sgSL").innerHTML = rows.slice().reverse().map(r => `<option>${esc(r.name)}</option>`).join("") + `<option>${esc((defs.base || {}).name || "Base")}</option>`; };
+  const paint = () => { q(d, "#sgSL").innerHTML = rows.slice().reverse().map(r => `<option>${esc(r.name)}</option>`).join("") + `<option>${esc(T ? plain(T.base.name) : (defs.base || {}).name || "Base")}</option>`; };
   q(d, "#sgQA").onclick = () => {
     const used = new Set(rows.map(r => r.name)); let i = rows.length + 1; while (used.has("Story" + i)) i++;
     rows.push({name: "Story" + i, height: rows.length ? rows[rows.length - 1].height : 3}); changed = true; paint();
   };
   q(d, "#sgSN").onclick = () => { rows.forEach((r, i) => r.name = "Story" + (i + 1)); changed = true; paint(); };
   q(d, "#sgRV").onclick = () => act("m:etv:refreshV");
-  q(d, "#sgS").onclick = () => hmStories(); q(d, "#sgG").onclick = () => hmGrids(q(d, "#sgL").value);
+  q(d, "#sgS").onclick = () => T ? hmEtabsStories(tower, () => { rows = mineS(); changed = false; paint(); }) : hmStories(); q(d, "#sgG").onclick = () => hmGrids(q(d, "#sgL").value);
   // Grid Systems (ETABS 23.2's buttons as pictured): Add New Grid System (Add New Grid System Quick), Delete Grid System,
   // Copy Existing Grid System; each goes into the model (and its .EDB) at once through define_grid_system, as E4 of
   // pc-captures/tonight has ETABS's own save of them. Add from / Add New from .dxf File take the grid lines of a DXF's
   // lines as File > Import > .DXF File of Architectural Grids does.
-  const systems = () => (hm.defs && hm.defs.grid_systems) || [gs];
-  const paintG = keep => { const L = q(d, "#sgL"), v = keep || L.value || systems()[0]; L.innerHTML = opts(systems(), v); L.value = v; q(d, "#sgGD").disabled = L.value === systems()[0]; };
+  const systems = () => T ? (((hm.defs || {}).towers || []).find(t => t.name === tower) || T).grid_systems : (hm.defs && hm.defs.grid_systems) || [gs];
+  const paintG = keep => { const L = q(d, "#sgL"), v = keep || L.value || systems()[0]; L.innerHTML = opts(systems().map(n => [n, plain(n)]), v); L.value = v; q(d, "#sgGD").disabled = L.value === systems()[0]; };
   const after = async (j, keep) => { if (!j || !j.ok) return; hm.defs = null; await hmDefs(); paintG(keep); };
   q(d, "#sgL").onchange = () => paintG();
-  q(d, "#sgGA").onclick = () => etGridSystemQuick(systems(), (j, name) => after(j, name));
+  q(d, "#sgGA").onclick = () => etGridSystemQuick(systems().map(plain), (j, name) => after(j, name), pre);
   q(d, "#sgGD").onclick = async () => { const n = q(d, "#sgL").value; if (!n || n === systems()[0]) return; after(await hmRun("define_grid_system", {name: n, delete: true}), systems()[0]); };
-  q(d, "#sgGC").onclick = () => etGridSystemCopy(systems(), (j, name) => after(j, name));
+  q(d, "#sgGC").onclick = () => etGridSystemCopy(systems().map(plain), (j, name) => after(j, name), pre);
   q(d, "#sgDA").onclick = async () => { const f = await etiOpen("Import DXF/DWG File", [["DXF Files (*.DXF)", "*.DXF"], ["DWG Files (*.DWG)", "*.DWG"]]); if (f) etDxfGrids(f.path, q(d, "#sgL").value); };
   q(d, "#sgDN").onclick = () => act("m:etf:i:dxfGrids");
   paintG(gs);
   paint();
+}
+// ---- Several towers (ETABS only, Options > Allow Multiple Towers), as pictured in pc-captures/towers-plan-beams and
+// towers-2-mesh-elevations (Ahmed 2026-12-31). What each does to the model is edit_towers'. Shown only while the option is on.
+const etTowers = () => program === "etabs" && hm.towers && hm.towers.length ? hm.towers : null;
+// The tower a story is in: with several, the longest name the story's starts with.
+function etTowerOf(story) {
+  const all = etTowers(); if (!all) return ""; if (all.length === 1) return all[0].name;
+  let best = ""; for (const t of all) if (String(story || "").startsWith(t.name + "-") && t.name.length > best.length) best = t.name;
+  return best;
+}
+const etTowerHex = c => { const v = String(c || "128,128,128").split(",").map(Number); return "#" + v.map(x => (x & 255).toString(16).padStart(2, "0")).join(""); };
+const etTowerRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(",");
+const etTowerNext = () => { const used = (etTowers() || []).map(t => t.name.toUpperCase()); let i = 1; while (used.includes("T" + i)) i++; return "T" + i; };
+async function etTowersToggle() {
+  await hmDefs();
+  const all = etTowers();
+  if (!all) { const j = await hmRun("edit_towers", {action: "allow"}, true); return j.ok ? hmSay("Multiple towers allowed. Edit > Undo steps back.") : hmSay(j.error, true); }
+  if (all.length === 1) { const j = await hmRun("edit_towers", {action: "disallow"}, true); return j.ok ? hmSay("Multiple towers not allowed. Edit > Undo steps back.") : hmSay(j.error, true); }
+  return dialog("Do Not Allow Multiple Towers", `<fieldset><legend>Directions</legend><div style="max-width:290px">You have chosen not to allow multiple towers. Multiple towers currently exist in the model. Select a tower to retain and specify what to do with the other towers.</div></fieldset>
+    <fieldset><legend>Tower To Retain</legend><div class="g2"><span>Tower</span><select id="twR">${opts(all.map(t => t.name), all[0].name)}</select></div></fieldset>
+    <fieldset><legend>Options for Other Towers</legend><label style="display:block"><input type="radio" name="twO" value="combine" checked> Combine into Retained Tower</label><label style="display:block"><input type="radio" name="twO" value="delete"> Delete</label></fieldset>`,
+    [["OK", d => { hmRun("edit_towers", {action: "disallow", tower: q(d, "#twR").value, combine: q(d, "[name=twO]:checked").value === "combine"}, true).then(j => { if (!j.ok) return formError(d, j.error); d.close(); hmSay(j.result.done + ". Edit > Undo steps back."); }); return false; }, true], ["Cancel"]], {width: 350});
+}
+// Edit Towers, Stories and Grid Systems. Each button changes the model at once, one step of Edit > Undo, and Cancel says so.
+function etTowerForm() {
+  let changes = 0;
+  const d = dialog("Edit Towers, Stories and Grid Systems", `<div style="display:grid;grid-template-columns:170px 1fr;gap:12px"><fieldset><legend>Tower</legend><select id="twL" size="10" style="width:100%;height:160px"></select></fieldset>
+    <fieldset><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="twA">Add New Tower...</button><button id="twC">Add Copy of Tower...</button><button id="twM">Modify/Show Tower...</button><button id="twD">Delete Tower</button></div></fieldset></div>`,
+    [["OK"], ["Cancel", () => { if (changes) hmSay("The changes are in the model already: Edit > Undo steps back.", true); }]], {width: 460});
+  const L = q(d, "#twL");
+  const paint = keep => { const all = (etTowers() || []).map(t => t.name), v = all.includes(keep) ? keep : all[0]; L.innerHTML = opts(all, v); L.value = v; q(d, "#twD").disabled = all.length < 2; };
+  const made = name => hmStoryGrid(name, n => { if (n) changes++; paint(n); }, true);
+  q(d, "#twA").onclick = () => {
+    const h = +inTo(3 / 0.0254, hmU()).toPrecision(6), u = esc(hmU().l);
+    dialog("Quick Story Definition for New Tower", `<fieldset><legend>Story Dimensions</legend><div style="display:grid;grid-template-columns:1fr 90px 30px;gap:6px;align-items:center"><span>Number of Stories</span><input id="twN" type="number" min="1" value="4"><span></span>
+      <span>Typical Story Height</span><input id="twT" type="number" step="any" value="${h}"><span>${u}</span><span>Bottom Story Height</span><input id="twB" type="number" step="any" value="${h}"><span>${u}</span></div></fieldset>`,
+      [["OK", x => {
+        const n = +q(x, "#twN").value, t = +q(x, "#twT").value, b = +q(x, "#twB").value, name = etTowerNext();
+        if (!(n >= 1 && n === Math.round(n))) { formError(x, "The number of stories is a whole number, 1 or more."); return false; }
+        if (!(t > 0) || !(b > 0)) { formError(x, "The story heights are above 0."); return false; }
+        hmRun("edit_towers", {action: "add", tower: name, stories: n, typical_height: t, bottom_height: b}, true).then(j => { if (!j.ok) return formError(x, j.error); x.close(); paint(name); made(name); });
+        return false;
+      }, true], ["Cancel"]], {width: 330});
+  };
+  q(d, "#twC").onclick = async () => { const name = etTowerNext(), j = await hmRun("edit_towers", {action: "copy", tower: L.value, new_name: name}, true); if (!j.ok) return formError(d, j.error); paint(name); made(name); };
+  q(d, "#twM").onclick = L.ondblclick = () => hmStoryGrid(L.value, n => { changes++; paint(n); });
+  q(d, "#twD").onclick = () => {
+    const gone = L.value, others = etTowers().map(t => t.name).filter(n => n !== gone);
+    dialog(progLabel(program), `<p>OK to delete Tower ${esc(gone)} from list?</p>`, [["Yes", () => {
+      const o = dialog("Options for Objects in the Deleted Tower", `<fieldset><legend>Select an Option</legend><label style="display:block"><input type="radio" name="twX" value="delete" checked> Delete All Objects in the Tower</label>
+        <div style="display:flex;gap:10px;align-items:center"><label><input type="radio" name="twX" value="keep"> Associate Objects with this Tower</label><select id="twK" disabled style="width:110px">${opts(others, others[0])}</select></div></fieldset>`,
+        [["OK", x => { hmRun("edit_towers", {action: "delete", tower: gone, keep_in: q(x, "[name=twX]:checked").value === "keep" ? q(x, "#twK").value : undefined}, true).then(j => { if (!j.ok) return formError(x, j.error); x.close(); changes++; paint(); hmSay(j.result.done + ". Edit > Undo steps back."); }); return false; }, true], ["Cancel"]], {width: 400});
+      const k = q(o, "#twK"); k.selectedIndex = -1;
+      o.querySelectorAll("[name=twX]").forEach(r => r.onchange = () => { const on = q(o, "[name=twX]:checked").value === "keep"; k.disabled = !on; k.selectedIndex = on ? 0 : -1; });
+    }], ["No"]], {width: 330});
+  };
+  paint();
+  return d;
+}
+// Assign > Assign Objects to Tower.
+async function etTowerAssign() {
+  await hmDefs();
+  const go = async d => {
+    const objects = hmSelected("f").concat(hmSelected("a")); if (!objects.length) { formError(d, "Select frames or shells first."); return false; }
+    const j = await hmRun("edit_towers", {action: "assign", tower: q(d, "#twL").value, objects}, true); if (!j.ok) { formError(d, j.error); return false; }
+    formError(d, ""); hmSay(j.result.done + ". Edit > Undo steps back."); return true;
+  };
+  const d = dialog("Assign Objects to Tower", `<fieldset><legend>Towers</legend><select id="twL" size="12" style="width:100%;height:190px"></select></fieldset><div style="text-align:center;margin-top:6px"><button id="twF">Modify/Show Definitions...</button></div>`,
+    [["OK", d => { go(d).then(ok => ok && d.close()); return false; }, true], ["Close"], ["Apply", d => { go(d); return false; }]], {width: 260, float: true});
+  const paint = () => { const L = q(d, "#twL"), all = (etTowers() || []).map(t => t.name); L.innerHTML = opts(all, all.includes(L.value) ? L.value : all[0]); };
+  q(d, "#twF").onclick = () => { const f = etTowerForm(); f.querySelectorAll(".dt .x, .df button").forEach(b => b.addEventListener("click", () => setTimeout(paint, 0))); };
+  paint(); return d;
+}
+// View > Set Tower Visibility: which towers this window, or every window, draws.
+async function etTowerShow() {
+  await hmDefs();
+  const p = panes[active]; if (!p) return;
+  const all = etTowers().map(t => t.name); let off = new Set([...(p.noTowers || [])].filter(n => all.includes(n)));
+  const go = d => { for (const w of q(d, "#twW").checked ? panes : [p]) { w.noTowers = new Set(off); w.sig = ""; w.vis = null; w.auxSig = ""; } draw(); };
+  const box = (id, t) => `<div style="flex:1"><div>${t}</div><select id="${id}" multiple size="10" style="width:100%;height:170px"></select></div>`;
+  const d = dialog("Set Tower Visibility", `<fieldset><legend>Select Towers</legend><div style="display:flex;gap:10px;align-items:center">${box("twH", "Available Towers")}<div style="display:flex;flex-direction:column;gap:6px"><button id="twP" title="Show">&#10145;</button><button id="twQ" title="Do not show">&#11013;</button></div>${box("twV", "Visible Towers")}</div></fieldset>
+    <label style="display:block;text-align:right"><input type="checkbox" id="twW"> Apply To All Windows</label>`, [["OK", d => { go(d); }], ["Close"], ["Apply", d => { go(d); return false; }]], {width: 400, float: true});
+  const paint = () => { q(d, "#twH").innerHTML = opts(all.filter(n => off.has(n))); q(d, "#twV").innerHTML = opts(all.filter(n => !off.has(n))); };
+  const pick = id => [...q(d, id).selectedOptions].map(o => o.value);
+  q(d, "#twP").onclick = () => { pick("#twH").forEach(n => off.delete(n)); paint(); }; q(d, "#twQ").onclick = () => { pick("#twV").forEach(n => off.add(n)); paint(); };
+  paint(); return d;
 }
 // The next free name of the kind ETABS gives a new grid system (G2, G3, ...; E4: G2 new, G3 a copy of G1).
 const etGridNext = names => { let i = 1; while (names.includes("G" + i)) i++; return "G" + i; };
@@ -13408,7 +13529,7 @@ function etGridLabels(first, n) {
 // 24 ft, 30 deg for T), in the model's units.
 // UNVERIFIED (not pictured open): the other entry of each Labeling Direction list (Right to Left, Top to Bottom, Toward
 // Center, Counterclockwise).
-function etGridSystemQuick(names, done) {
+function etGridSystemQuick(names, done, pre = "") {
   const u = hmU(), sp = inTo(288, u);
   const d = dialog("Add New Grid System Quick", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div>
       <fieldset><div class="g2"><span>Grid System Name</span><input id="gqN" value="${esc(etGridNext(names))}"></div></fieldset>
@@ -13429,7 +13550,7 @@ function etGridSystemQuick(names, done) {
       const cyl = type === "Cylindrical";
       const grids = [...lines(cyl ? "R" : "X", q(d, "#gqX0").value.trim() || "A", n("#gqNX"), f("#gqSX"), /Right to Left|Toward/.test(q(d, "#gqXD").value)),
         ...lines(cyl ? "T" : "Y", q(d, "#gqY0").value.trim() || "1", n("#gqNY"), f("#gqSY"), /Top to Bottom|Counterclockwise/.test(q(d, "#gqYD").value))];
-      hmRun("define_grid_system", {name, type, origin_x: f("#gqOX") || 0, origin_y: f("#gqOY") || 0, rotation: f("#gqRZ") || 0, grids}, true).then(j => { if (!j.ok) return formError(d, j.error); d.close(); hmSay(`Added grid system ${name}. Edit > Undo steps back.`); done(j, name); });
+      hmRun("define_grid_system", {name: pre + name, type, origin_x: f("#gqOX") || 0, origin_y: f("#gqOY") || 0, rotation: f("#gqRZ") || 0, grids}, true).then(j => { if (!j.ok) return formError(d, j.error); d.close(); hmSay(`Added grid system ${name}. Edit > Undo steps back.`); done(j, pre + name); });
       return false;
     }, true], ["Cancel"]], {width: 760});
   const kind = () => {
@@ -13446,10 +13567,10 @@ function etGridSystemQuick(names, done) {
 }
 // Copy Existing Grid System (picture Edit/Stories and Grids/Copy Existing Grid System): Select a Grid System to Copy,
 // Grid System; OK adds the copy under the next free name (E4: G3 a copy of G1), with the system's settings and lines.
-function etGridSystemCopy(names, done) {
+function etGridSystemCopy(names, done, pre = "") {
   return dialog("Copy Existing Grid System", `<fieldset><legend>Select a Grid System to Copy</legend><div class="g2"><span>Grid System</span><select id="gcS">${opts(names, names[0])}</select></div></fieldset>`,
     [["OK", d => { const name = etGridNext(names);
-      hmRun("define_grid_system", {name, copy_of: q(d, "#gcS").value}, true).then(j => { if (!j.ok) return formError(d, j.error); d.close(); hmSay(`Added grid system ${name}, a copy of ${q(d, "#gcS").value}. Edit > Undo steps back.`); done(j, name); });
+      hmRun("define_grid_system", {name: pre + name, copy_of: pre + q(d, "#gcS").value}, true).then(j => { if (!j.ok) return formError(d, j.error); d.close(); hmSay(`Added grid system ${name}, a copy of ${q(d, "#gcS").value}. Edit > Undo steps back.`); done(j, pre + name); });
       return false; }, true], ["Cancel"]], {width: 340});
 }
 // ---- ETABS 23.2's Design > Steel Connection Design (its submenu, View/Revise Preferences with Plate Depth Schedule and
@@ -15982,7 +16103,7 @@ function etoTicked(a) {
   if (a === "eto:t:StartPage") return !etoLocal.startOff; // the person's own choice, as ETABS keeps it, not each model's
   if (a.startsWith("eto:t:")) return etoMisc(a.slice(6));
   if (a === "eto:std") return true;
-  if (a === "eto:towers") return !!etoLocal.towers;
+  if (a === "eto:towers") return !!etTowers();
   if (a === "eto:guids") return !!etoLocal.hideGuids;
   return false;
 }
@@ -16001,7 +16122,7 @@ async function etoAct(a) {
     // Options > Database > Hide GUIDs for Table Displays (ETABS 23.2 Ultimate, Options/database-hide-guids-ticked, 2026-12-14):
     // a tick, no form; ticked, the table displays leave out their GUID columns.
     case "guids": etoLocal.hideGuids = !etoLocal.hideGuids; etoSave(); return hmSay(etoLocal.hideGuids ? "GUIDs are hidden in table displays." : "GUIDs are shown in table displays.");
-    case "towers": etoLocal.towers = !etoLocal.towers; etoSave(); return hmSay(etoLocal.towers ? "Multiple towers allowed." : "Multiple towers not allowed.");
+    case "towers": return etTowersToggle();
     case "saveDefaults": {
       const keep = {}; for (const t of ["Preferences - Graphics", "Preferences - Tolerance", "Options - Colors - Display", "Options - Colors - Output", "Miscellaneous Options"]) keep[t] = await etoItems(t);
       etoLocal.userDefaults = {tables: keep, local: {...etoLocal, userDefaults: undefined}}; etoSave(); return hmSay("The settings were saved as your defaults.");
@@ -16926,6 +17047,11 @@ async function etsForm(what) {
         return {ids: ids(objs.filter(o => inG(info.get(o.name) || {}))), joints: etsJointsOf(info)(x => x.kind === "joint" && inG(x))};
       });
     }
+    case "towers": return etsList("Select by Towers", "Towers", (etTowers() || []).map(t => t.name), chosen => {
+      const mine = objs.filter(o => chosen.includes(etTowerOf(o.story))), at = new Set();
+      for (const o of mine) for (const x of o.type === "f" ? [o.a, o.b] : o.pts) { const n = pointAt.get(key(x[0], x[1], x[2])); if (n !== undefined) at.add(String(n)); }
+      return {ids: ids(mine), joints: [...at]};
+    });
     case "stories": return etsList("Select by Stories", "Stories", stories.slice().reverse().map(s => s.name), chosen => ({ids: ids(objs.filter(o => chosen.includes(o.story))), joints: points.filter(p => chosen.includes(etsJointStory(p[0]))).map(p => String(p[0]))}));
   }
 }
@@ -16940,7 +17066,7 @@ function etsSub(de) {
     // SAFE 20.1 (the same Select menu on SAFE's model) has no links, panel zones, piers or spandrels: those are left out there.
     ["Properties", [["Material Properties...", f("material")], 0, ["Frame Sections...", f("frame")], ["Slab Sections...", f("slab")], ["Deck Sections...", f("deck")], ["Wall Sections...", f("wall")], ...(safe ? [] : [0, ["Link/Support Properties...", f("link")]]), 0, ["Point Springs...", f("pspring")], ["Line Springs...", f("lspring")], ["Area Springs...", f("aspring")], ...(safe ? [] : [0, ["Panel Zones...", f("panel")]])]], 0,
     ["Labels", [...(safe ? [] : [["Pier Labels...", f("pier")], ["Spandrel Labels...", f("spandrel")], 0]), ["Joint Labels...", f("jlabel")], ["Frame Labels...", f("flabel")], ["Shell Labels...", f("slabel")], 0, ["Joint Unique Names...", f("jname")], ["Frame Unique Names...", f("fname")], ["Shell Unique Names...", f("sname")], ...(safe ? [] : [["Link Unique Names...", f("lname")]])]], 0,
-    ["Groups...", f("groups"), de ? "" : "Ctrl+G"], 0, ["Stories...", f("stories")], 0, ["All", de ? "selNone" : "selAll", de ? "" : "Ctrl+A"]];
+    ["Groups...", f("groups"), de ? "" : "Ctrl+G"], 0, ...(etTowers() ? [["Towers...", f("towers")]] : []), ["Stories...", f("stories")], 0, ["All", de ? "selNone" : "selAll", de ? "" : "Ctrl+A"]];
 }
 function etsSelectMenu() {
   return [["Select", etsSub(false)], ["Deselect", etsSub(true)], 0, ["Invert Selection", "selInvert", "Ctrl+K"], 0, ["Get Previous Selection", "selPrev", "Ctrl+J", !prevSel.f.length && !prevSel.j.length], 0, ["Clear Selection", "selNone", "Ctrl+Q", !sel.size && !selJ.size]];
@@ -17147,6 +17273,7 @@ function etvViewMenu() {
     ["Rubber Band Zoom", "t:zoom", "F2"], ["Restore Full View", "fitActive", "F3"], ["Previous Zoom", "zprev"], ["Zoom In One Step", "zin", "Shift+F2"], ["Zoom Out One Step", "zout", "Shift+F3"], 0,
     ["Pan", "t:pan", "F10", !(p && p.camPrev)], ["Walk", "t:walk"], 0,
     ["Measure", [["Measure Line", "t:measure:line"], ["Measure Angle", "t:measure:angle"], ["Measure Area", "t:measure:area"]]], 0,
+    ...(etTowers() ? [["Set Tower Visibility...", "m:towerShow"]] : []),
     ["Set Grid System Visibility...", "o:grid", "Ctrl+D"], ["Show Axes", "o:axes"], ["Change Axes Location...", "m:etv:axes"], 0,
     ["Show Selected Objects Only", "m:etv:only", "Shift+Ctrl+J", !anySel], ["Invert Visibility of Objects", "m:etv:invert", "", !anyHidden], ["Make Selected Objects Invisible", "m:etv:hide", "", !sel.size],
     ["Restore Visibility of Previous Selection", "m:etv:restore", "", !etv.lastHidden.length], ["Show All Objects", "showAll", "Shift+Ctrl+A", !anyHidden], 0,
@@ -17339,7 +17466,9 @@ function etvView3d() {
 function etvPlanView() {
   // Select Plan View: a story level (or reference plane) from the list, or a plan at any global Z.
   const p = panes[active], z0 = p && p.mode === "plan" ? elevationOf(p.story) : null, cur = p && p.mode === "plan" ? p.story : topStory();
-  const names = stories.slice().reverse().map(s => s.name);
+  // Several towers: T1's stories from the top down to its base, then T2's (T4-plan-view-list, 2026-12-31).
+  const order = n => (etTowers() || []).findIndex(t => t.name === etTowerOf(n));
+  const names = stories.slice().reverse().map(s => s.name).sort((a, b) => order(a) - order(b));
   const d = dialog("Select Plan View", `<fieldset><legend>Plan View Options</legend><label style="display:block"><input type="radio" name="spO" value="story" checked> Default Plan from Story Level or Reference Plane</label><label style="display:block"><input type="radio" name="spO" value="z"> At Specified Global Z Coordinate</label></fieldset>
     <fieldset id="spS"><legend>Select a Story Level or Reference Plane</legend><div class="row" style="margin:0 0 4px"><span style="width:44px">Filter</span><input id="spF" style="flex:1"><button type="button" id="spC">Clear</button></div><select id="spL" size="12" style="width:100%;height:auto"></select></fieldset>
     <fieldset id="spZ" hidden><legend>Set a Global Z Coordinate</legend><div class="row" style="margin:0"><span style="width:130px">Global Z Coordinate</span><input id="spZv" value="${num(L(z0 ?? 0))}" style="width:110px"><span>${esc(lu())}</span></div><label style="display:block;margin-top:4px"><input type="checkbox" id="spJ" ${selJ.size === 1 ? "" : "disabled"}> Set Coordinate at Selected Joint Object</label></fieldset>`,
@@ -17602,7 +17731,7 @@ function eteEditMenu() {
   return [[s.undo ? "Undo " + s.undo : "Undo", "m:undo", "Ctrl+Z", !s.undo], [s.redo ? "Redo " + s.redo : "Redo", "m:redo", "Ctrl+Y", !s.redo], 0,
     ["Cut", "m:ete:cut", "Ctrl+X", !objs && !links], ["Copy", "m:ete:copy", "Ctrl+C", !objs && !links], ["Paste...", "m:ete:paste", "Ctrl+V", !ete.clip], ["Delete", "m:delete", "Delete", !objs && !links && !selO.size], 0,
     ["Add to Model from Template", [["Add 2D Structure...", "m:ete:tpl2d"], ["Add 3D Structure...", "m:ete:tpl3d"]]], 0,
-    ["Edit Stories and Grid Systems...", "m:storyGrid"], 0, ["Add Grid Lines at Selected Joints...", "m:ete:gridAtJoints"], ["Grid Options", [["Glue Joints to Grids", "m:ete:glue"], ["Lock Onscreen Grid System Edit", "m:ete:lockGrid"]]], 0,
+    [etTowers() ? "Edit Towers, Stories and Grid Systems..." : "Edit Stories and Grid Systems...", "m:storyGrid"], 0, ["Add Grid Lines at Selected Joints...", "m:ete:gridAtJoints"], ["Grid Options", [["Glue Joints to Grids", "m:ete:glue"], ["Lock Onscreen Grid System Edit", "m:ete:lockGrid"]]], 0,
     ["Interactive Database...", "m:ete:idb", "Ctrl+E"], 0,
     ["Replicate...", "m:ete:replicate", "Ctrl+R"], ["Extrude", [["Extrude Joints to Frames...", "m:ete:extJ"], ["Extrude Frames to Shells...", "m:ete:extF"]]], 0,
     ["Merge Joints...", "m:ete:merge"], ["Align Joints/Frames/Edges...", "m:ete:align", "Shift+Ctrl+M"], ["Move Joints/Frames/Shells...", "m:ete:move", "Ctrl+M"], 0,
@@ -18659,7 +18788,9 @@ async function modelAct(a) {
     case "wallSections": return hmShellSections("wall");
     case "decks": return hmDecks();
     case "stories": return hmStories();
-    case "storyGrid": await hmDefs(); return hmStoryGrid();
+    case "storyGrid": await hmDefs(); return etTowers() ? etTowerForm() : hmStoryGrid();
+    case "towerAssign": return etTowerAssign();
+    case "towerShow": return etTowerShow();
     case "grids": return hmGrids();
     case "patterns": return hmPatterns();
     case "combos": return hmCombos();
@@ -20566,7 +20697,7 @@ function hmEtabsAssignMenu() {
     ["Joint Loads", [it("Force...", "jlForce"), it("Ground Displacement...", "jlDispl"), it("Temperature...", "jlTemp")]],
     ["Frame Loads", [it("Point...", "flPoint"), it("Distributed...", "flDistributed"), it("Temperature...", "flTemp"), 0, it("Open Structure Wind Parameters...", "flWind")]],
     ["Shell Loads", [it("Uniform Load Sets...", "alLoadSets"), it("Uniform...", "alUniform"), it("Non-uniform...", "alNonUniform"), it("Temperature...", "alTemp"), 0, it("Wind Pressure Coefficient...", "alWindCp")]], 0,
-    it("Assign Objects to Group...", "group", !any), 0,
+    ...(etTowers() ? [["Assign Objects to Tower...", "m:towerAssign"]] : []), it("Assign Objects to Group...", "group", !any), 0,
     it("Clear Display of Assigns", "clearDisplay"), 0,
     it("Copy Assigns", "copy", !any),
     ["Paste Assigns", [it("Joint...", "pasteJ", !etaCopied("j")), it("Frame...", "pasteF", !etaCopied("f")), it("Shell...", "pasteA", !etaCopied("a")), it("Link...", "pasteL", !etaCopied("l"))], "", !hm.copiedAssigns]];
@@ -31727,8 +31858,11 @@ async function hmAssignData(what) {
 // Splice Height, Story Color with the base last, "Note: Right Click on Grid for Options", Refresh View, OK, Cancel. The
 // right-click menu has Copy, Paste, Add Story (Keep Existing Story Heights / Keep Existing Story Elevations), Delete Story
 // (Delete / Keep Existing Structure at Story) and Set Story Names to Default. All of it goes to the model with OK.
-async function hmEtabsStories() {
-  const defs = await hmDefs(), u = hmU();
+// tower: the stories of that tower alone, by their own names (picture towers-plan-beams T3-story-before).
+async function hmEtabsStories(tower, done) {
+  const all = await hmDefs(), u = hmU(), T = tower && (all.towers || []).find(t => t.name === tower), pre = T && all.towers.length > 1 ? tower + "-" : "", plain = n => pre && n.startsWith(pre) ? n.slice(pre.length) : n;
+  if (!T && all.towers && all.towers.length > 1) return etTowerForm();
+  const defs = !T ? all : {...all, base: {...T.base, name: plain(T.base.name)}, stories: all.stories.filter(s => s.tower === tower).map(s => ({...s, name: plain(s.name), similar_to: plain(s.similar_to || "")}))};
   let rows = defs.stories.map(s => ({name: s.name, height: s.height, was: s.name, master: !!s.master, similar: s.similar_to || "", splice: !!s.splice, spliceH: s.splice_height || 0, color: s.color || ""})).reverse(), base = {...defs.base};
   const reps = [];   // [from story, new story] pairs to replicate after OK (Add Story > Replicate New Story > From Existing Story)
   const keep = [];   // stories deleted with Delete Story > Keep Existing Structure at Story
@@ -31736,14 +31870,15 @@ async function hmEtabsStories() {
     <div style="margin:4px 0 8px">Note:  Right Click on Grid for Options</div><div style="text-align:center"><button id="stRV" style="width:90px">Refresh View</button></div>`,
     [["OK", async d => {
       const names = new Set(defs.stories.map(s => s.name));
-      const j = await hmRun("define_stories", {base_name: base.name, base_elevation: base.elevation, keep_structure: keep.length ? keep : undefined, stories: rows.slice().reverse().map(r => ({name: r.name.trim(), height: r.height, was: r.was && names.has(r.was) ? r.was : undefined,
+      const j = await hmRun("define_stories", {tower: T ? tower : undefined, base_name: base.name, base_elevation: base.elevation, keep_structure: keep.length ? keep.map(n => pre + n) : undefined, stories: rows.slice().reverse().map(r => ({name: r.name.trim(), height: r.height, was: r.was && names.has(r.was) ? r.was : undefined,
         master: r.master, similar_to: r.master ? "None" : r.similar || "None", splice: r.splice, splice_height: r.splice ? +r.spliceH || 0 : 0, color: r.color || ""}))}, true);
       if (!j.ok) { formError(d, j.error); return false; }
-      for (const [from, to] of reps) {
+      for (const [from0, to0] of reps) {
+        const from = pre + from0, to = pre + to0;
         const objects = frames.concat(areas).filter(o => (o.story === from || String(o.name).endsWith("@" + from)) && !o.other).map(o => o.name);
         if (objects.length) { const r = await hmRun("replicate_objects", {objects, mode: "story", stories: [to]}, true); if (!r.ok) { formError(d, r.error); return false; } }
       }
-      d.close(); hmSay("Story data set. Edit > Undo steps back.");
+      d.close(); hmSay("Story data set. Edit > Undo steps back."); if (done) done();
     }, true], ["Cancel"]], {width: 900});
   let at = 0, clip = null;
   const next = () => { let i = rows.length + 1; const used = new Set(rows.map(r => r.name)); while (used.has("Story" + i)) i++; return "Story" + i; };
@@ -49003,9 +49138,12 @@ function etabsObjBox(box, kind, s) {
     qwall: [areaT, prop, offN, auto, using],
     joint: [`<span>Plan Offset X, ${L}</span>${len_("pobjOX", P.offX)}`, `<span>Plan Offset Y, ${L}</span>${len_("pobjOY", P.offY)}`, `<span>Plan Offset Z, ${L}</span>${len_("pobjOZ", P.offZ)}`],
   }[k] || [prop];
+  if (etTowers() && P.tower && !etTowers().some(t => t.name === P.tower)) P.tower = "";
+  if (etTowers() && k !== "joint") rows.unshift(`<span>Tower</span><select id="pobjTW">${opts([["", "Auto"], ...etTowers().map(t => [t.name, t.name])], P.tower || "")}</select>`); // T4-tower-list-in-draw-properties
   box.hidden = false; $("similar").value = hm.similar;
   box.innerHTML = `<div class="dt"><b>Properties of Object</b><button class="x" title="Close">&#10005;</button></div><div class="g2" style="padding:6px 8px">${rows.join("")}</div>`;
   const on = (id, f) => { const e = q(box, "#" + id); if (e) e.onchange = ev => { f(ev.target.value); ev.target.blur(); $("hint").textContent = hintText(); }; };
+  on("pobjTW", v => P.tower = v);
   on("pobjS", v => hm.sec[kind] = v); on("pobjR", v => hm.pobj.release[k] = v); on("pobjON", v => P.offN = back(v)); on("pobjAN", v => P.angle = parseFloat(v) || 0);
   on("pobjOX", v => P.offX = back(v)); on("pobjOY", v => P.offY = back(v)); on("pobjOZ", v => P.offZ = back(v)); on("pobjCP", v => P.cardinal = +v || 5);
   on("pobjLA", v => P.local = parseFloat(v) || 0); on("pobjRX", v => P.rectX = parseFloat(v) || 0); on("pobjRY", v => P.rectY = parseFloat(v) || 0);
@@ -49041,6 +49179,11 @@ async function pobjAfter(names) {
   if (wallK && P.autoIds === "Yes") {
     const pier = P.area === "Pier", used = new Set(((hm.defs || {})[pier ? "piers" : "spandrels"] || []).map(p => p.name || p)), pre = pier ? "P" : "S";
     let i = 1; for (const n of names) { while (used.has(pre + i)) i++; used.add(pre + i); say(await hmRun("assign_pier_spandrel_data", {objects: [n], [pier ? "pier" : "spandrel"]: pre + i}, true), "Auto Pier/Spandrel IDs"); }
+  }
+  // Tower: another than the one of the story drawn on. Last, since the objects' names change with their story.
+  if (P.tower && etTowers() && etTowers().length > 1 && k !== "joint") {
+    const move = frames.concat(areas).filter(o => names.includes(o.name) && etTowerOf(o.story) !== P.tower).map(o => o.name);
+    if (move.length) say(await hmRun("edit_towers", {action: "assign", tower: P.tower, objects: move}, true), "Tower");
   }
   if ((k === "floor" || k === "rect" || k === "qfloor") && P.local) hmSay("Local Axis is not put on new floors by the Engine yet; set it with Assign > Shell > Local Axes.", true);
 }
@@ -49956,6 +50099,7 @@ function edxDraw(p, g, to, T) {
     if (opt.dims) {
       g.strokeStyle = css(T.grid); g.fillStyle = T.gridText; g.lineWidth = 1; g.textAlign = "center"; g.textBaseline = "bottom";
       for (const d of edx.dims) {
+        if (p.noTowers && p.noTowers.size && onHiddenGrids(p, d[0], d[1]) && onHiddenGrids(p, d[2], d[3])) continue;
         const [x1, y1, x2, y2, a1, b1, a2, b2] = d, P = (x, y) => [x, y, zPlan];
         if (line([P(x1, y1), P(a1, b1)])) g.stroke(); if (line([P(x2, y2), P(a2, b2)])) g.stroke();
         const s = to(P(a1, b1)), e = to(P(a2, b2)); if (!s[3] || !e[3]) continue;
