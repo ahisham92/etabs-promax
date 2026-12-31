@@ -589,7 +589,9 @@ public sealed partial class SdShapes
             // Turning a tube does not change its constant: SAP2000 26.3's of one turned 0 to 180 degrees stay within 0.1% (SECVAL V09, 47 tubes of
             // 2026-12-31). The mesh through the turned corners gave 3 to 25% less, so the upright one's is taken: within 0.42% of SAP2000's on all 47.
             case Kind.Tube when s.Turn != 0 && Outline(Kind.Tube, z, 0) is { } upright: return Own(Drawn(Kind.Tube, s.Material, z, 0, 0, upright));
-            default: return SdTorsion.Of([(s.Worked, 1.0)]);
+            // So too for a double angle, two of the plates and angles whose constant hardly moves when they are turned (NPQ10 SD, 2026-12-31).
+            case Kind.DoubleAngle when s.Turn != 0 && Outline(Kind.DoubleAngle, z, 0) is { } upright: return Own(Drawn(Kind.DoubleAngle, s.Material, z, 0, 0, upright));
+            default: return SdTorsion.Slanted(s.Worked) ?? SdTorsion.Of([(s.Worked, 1.0)]);
         }
     }
 
@@ -648,7 +650,18 @@ public static class SdTorsion
                 diagonal[c.Nodes[a]] += c.G * Stiff(c.W, c.H, 1, 1);
             }
         }
-        // Conjugate gradients; the constants left free in each part cancel out of the answer.
+        var warped = Solved(load, diagonal, (p, q) =>
+        {
+            foreach (var c in cells)
+                for (var a = 0; a < 4; a++)
+                    for (var b = 0; b < 4; b++) q[c.Nodes[a]] += c.G * Stiff(c.W, c.H, sx[a] * sx[b], sy[a] * sy[b]) * p[c.Nodes[b]];
+        });
+        return polar - Dot(load, warped);
+    }
+
+    // Conjugate gradients; the constants left free in each part cancel out of the answer.
+    static double[] Solved(double[] load, double[] diagonal, Action<double[], double[]> times)
+    {
         var (u, r) = (new double[load.Length], (double[])load.Clone());
         var z = r.Select((v, i) => diagonal[i] > 0 ? v / diagonal[i] : 0).ToArray();
         var p = (double[])z.Clone();
@@ -656,15 +669,88 @@ public static class SdTorsion
         for (var step = 0; step < 4000 && rz > 1e-18 * start; step++)
         {
             var q = new double[load.Length];
-            foreach (var c in cells)
-                for (var a = 0; a < 4; a++)
-                    for (var b = 0; b < 4; b++) q[c.Nodes[a]] += c.G * Stiff(c.W, c.H, sx[a] * sx[b], sy[a] * sy[b]) * p[c.Nodes[b]];
+            times(p, q);
             var alpha = rz / Dot(p, q);
             for (var i = 0; i < u.Length; i++) { u[i] += alpha * p[i]; r[i] -= alpha * q[i]; z[i] = diagonal[i] > 0 ? r[i] / diagonal[i] : 0; }
             var next = Dot(r, z);
             for (var i = 0; i < p.Length; i++) p[i] = z[i] + next / rz * p[i];
             rz = next;
         }
+        return u;
+    }
+
+    /// <summary>The torsion constant of one outline with a slanted side, on triangles that follow its sides: a grid's steps along a slanted side gave
+    /// 0.3 to 1.7% less than SAP2000 26.3 has for a polygon, a sector and a segment turned 0, 20, 45 and 90 degrees; this is within 0.25% of all twelve
+    /// (NPQ10 SD, 2026-12-31). Null for an outline with straight sides only, or one that its middle does not see the whole of.</summary>
+    public static double? Slanted((double X, double Y)[] outline)
+    {
+        var n = outline.Length;
+        if (n < 3) return null;
+        var size = Math.Max(outline.Max(p => p.X) - outline.Min(p => p.X), outline.Max(p => p.Y) - outline.Min(p => p.Y));
+        double cx = outline.Average(p => p.X), cy = outline.Average(p => p.Y);
+        // About the middle and of size 1, so the numbers stay small; anticlockwise.
+        var points = outline.Select(p => (X: (p.X - cx) / size, Y: (p.Y - cy) / size)).ToList();
+        static double Cross((double X, double Y) a, (double X, double Y) b, (double X, double Y) c) => (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+        if (Enumerable.Range(0, n).Sum(i => Cross((0, 0), points[i], points[(i + 1) % n])) < 0) points.Reverse();
+        var sides = Enumerable.Range(0, n).Select(i => (A: points[i], B: points[(i + 1) % n])).ToList();
+        if (sides.All(s => Math.Abs(s.A.X - s.B.X) < 1e-9 || Math.Abs(s.A.Y - s.B.Y) < 1e-9)) return null;
+        if (sides.Any(s => Cross((0, 0), s.A, s.B) < 1e-9)) return null;
+        points.Add((0, 0));
+        var triangles = Enumerable.Range(0, n).Select(i => (A: i, B: (i + 1) % n, C: n)).ToList();
+        double coarse = 0;
+        // Every triangle in four, until there are 5,000 or so; the last two together give the answer of a mesh without end.
+        while (true)
+        {
+            var fine = triangles.Count * 4 > 12000;
+            if (triangles.Count * 16 > 12000)
+            {
+                var j = OnTriangles(points, triangles);
+                if (fine) return (j + (j - coarse) / 3) * Math.Pow(size, 4);
+                coarse = j;
+            }
+            var halves = new Dictionary<(int, int), int>();
+            int Half(int a, int b)
+            {
+                var key = (Math.Min(a, b), Math.Max(a, b));
+                if (halves.TryGetValue(key, out var at)) return at;
+                points.Add(((points[a].X + points[b].X) / 2, (points[a].Y + points[b].Y) / 2));
+                return halves[key] = points.Count - 1;
+            }
+            triangles = [.. triangles.SelectMany(t => { int x = Half(t.A, t.B), y = Half(t.B, t.C), z = Half(t.C, t.A); return new[] { (t.A, x, z), (x, t.B, y), (z, y, t.C), (x, y, z) }; })];
+        }
+    }
+
+    // The warping function on triangles, as Of has it on rectangles.
+    static double OnTriangles(List<(double X, double Y)> at, List<(int A, int B, int C)> triangles)
+    {
+        var parts = triangles.Select(t =>
+        {
+            var (a, b, c) = (at[t.A], at[t.B], at[t.C]);
+            double area = ((b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X)) / 2;
+            return (Nodes: new[] { t.A, t.B, t.C }, Dx: new[] { b.Y - c.Y, c.Y - a.Y, a.Y - b.Y }, Dy: new[] { c.X - b.X, a.X - c.X, b.X - a.X }, Area: area, X: (a.X + b.X + c.X) / 3, Y: (a.Y + b.Y + c.Y) / 3);
+        }).ToList();
+        double total = parts.Sum(p => p.Area), cx = parts.Sum(p => p.Area * p.X) / total, cy = parts.Sum(p => p.Area * p.Y) / total;
+        var (load, diagonal) = (new double[at.Count], new double[at.Count]);
+        double polar = 0;
+        foreach (var part in parts)
+        {
+            var corners = part.Nodes.Select(k => (X: at[k].X - cx, Y: at[k].Y - cy)).ToArray();
+            polar += part.Area / 12 * (corners.Sum(q => q.X * q.X + q.Y * q.Y) + 9 * ((part.X - cx) * (part.X - cx) + (part.Y - cy) * (part.Y - cy)));
+            for (var i = 0; i < 3; i++)
+            {
+                load[part.Nodes[i]] += ((part.Y - cy) * part.Dx[i] - (part.X - cx) * part.Dy[i]) / 2;
+                diagonal[part.Nodes[i]] += (part.Dx[i] * part.Dx[i] + part.Dy[i] * part.Dy[i]) / (4 * part.Area);
+            }
+        }
+        var u = Solved(load, diagonal, (p, q) =>
+        {
+            foreach (var part in parts)
+            {
+                double gx = 0, gy = 0;
+                for (var i = 0; i < 3; i++) { gx += part.Dx[i] * p[part.Nodes[i]]; gy += part.Dy[i] * p[part.Nodes[i]]; }
+                for (var i = 0; i < 3; i++) q[part.Nodes[i]] += (part.Dx[i] * gx + part.Dy[i] * gy) / (4 * part.Area);
+            }
+        });
         return polar - Dot(load, u);
     }
 

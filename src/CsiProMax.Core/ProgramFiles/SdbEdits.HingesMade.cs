@@ -81,8 +81,11 @@ public sealed partial class SdbEdits
             if (h.Type is 7 or 8) HingeBody.Put(s.End, h.Type == 7 ? 64 : 56, HingeBody.Dbl(s.End, h.Type == 7 ? 56 : 64));
             if (h.Type is 7 or 10) NotProven($"{what}: its own surface, written as a P-M3 and an M2-M3 hinge's");
             var expand = h.Type is 7 or 8 ? s.Head[18] == 1 : circular || s.Head[16] == 1;
-            if (expand) s.Points = [.. s.Points.Select(p => h.Type is 7 or 8 ? BothSides(p[0], h.Type == 7) : p.Length == 1 ? AllRound(Quarter(p[0][0], Math.Max(p[0][1], p[0][2]))) : AllRound(p))];
-            if (circular) NotProven($"{what}: a circular hinge's own surface");
+            if (expand) s.Points = [.. s.Points.Select(p => h.Type is 7 or 8 ? BothSides(p[0], h.Type == 7) : circular || p.Length == 1 ? AllRound(Quarter(p[0][0], Math.Max(p[0][1], p[0][2]))) : AllRound(p))];
+            // A circle has the first point's moment all the way round, whatever the other points say, and its last point is that moment about 3
+            // (NPQ8 H5, 2026-12-31). One with an axial force of its own is in no save.
+            if (circular && h.Type == 9) { HingeBody.Put(s.End, 24, 0.0); HingeBody.Put(s.End, 32, 0.0); HingeBody.Put(s.End, 40, s.Points[0][0][1]); }
+            if (circular && h.Type == 10) NotProven($"{what}: a circular hinge's own surface");
         }
         else if (source is 1 or 2)
         {
@@ -90,7 +93,7 @@ public sealed partial class SdbEdits
             SteelSurface(s, yields, source == 2, h.Type, full: true);
         }
         else throw Refused($"{what}: its surface is {SurfaceTypes[source]}, and SAP2000 itself deletes such a hinge from a steel frame (NQ4Z2's ZI-PMC)");
-        s.Head[16] = (byte)(h.Type is 7 or 8 ? 1 : 0); s.Head[18] = 0;
+        s.Head[16] = (byte)(h.Type is 7 or 8 ? 1 : 0); s.Head[17] = 0; s.Head[18] = 0;
     }
 
     /// <summary>One axis' curve (P, moment) and its mirror image.</summary>

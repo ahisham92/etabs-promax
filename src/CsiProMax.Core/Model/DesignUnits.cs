@@ -15,6 +15,7 @@ namespace CsiProMax.Model;
 /// </summary>
 public static partial class DesignUnits
 {
+    // A fastener's eccentricity (FastEcc) is a plain number: 33 typed in kN and mm stays 33 in m, beside a hole of 17 that becomes 0.017 (NPQ10B F2, 2026-12-31).
     static readonly Dictionary<string, Dim> Fields = new(StringComparer.Ordinal);
 
     static void Add(Dim dim, string fields) { foreach (var f in fields.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) Fields.Add(f, dim); }
@@ -25,7 +26,7 @@ public static partial class DesignUnits
             ABSL22 ABSL22C AggSize BeamSpacing Bg Bj BotCov CamAbsMax CamInt CamberAbs ClearCover CovBotLeft CovBotRight CovTopLeft CovTopRight CoverBot
             CoverBot1 CoverBot2 CoverTop CoverTop1 CoverTop2 CrackWidthLimit DB1LBot DB1LTop DB1RBot DB1RTop DB2LBot DB2LTop DB2RBot DB2RTop DLAbs
             DeckWidthLeft DeckWidthRight DepthLeft DepthRight Diameter Dir1BotCov Dir1TopCov Dir2BotCov Dir2TopCov EdgeBarSpc EffDepth EndDepth EndThick
-            FastEcc FixedCamber FloorLength FloorWidth Height HoleDiaBot HoleDiaTop HoleDiaWeb HoleLengthWeb HoleSpacing LLAbs LLLimitAbs LenBot LenTop
+            FixedCamber FloorLength FloorWidth Height HoleDiaBot HoleDiaTop HoleDiaWeb HoleLengthWeb HoleSpacing LLAbs LLLimitAbs LenBot LenTop
             Length LongBarSpacing MaxAggSize MaxDepth MaxLngSpc MaxWidth MinBmDepth MinBmSpan MinCamber MinDepth MinLngSpc MinTrnSpc MinWebTick MinWidth
             NetAbs NetLimitAbs PCDLLimitAbs PTCGSBotExt PTCGSBotInt PTCGSTop PlThick PlWidth Radius RebarDia RebarSpacing SDLAndLLAbs SDLLLimitAbs
             SDLandLLAbs SlabDepthLeft SlabDepthRight SlabWidthLeft SlabWidthRight SpecCamber ThkBot ThkLeft ThkRight ThkTop TopCov TorsCover TotalAbs
