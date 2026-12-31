@@ -33931,7 +33931,7 @@ SAP_RS["EuroCode8 2004"] = {
   title: "Response Spectrum EuroCode 8 - 2004 Function Definition",
   layout: "side",
   items: [
-    {k: "Country", label: "Country", choices: ["CEN Default", "Norway", "Portugal", "Singapore", "Other"], etChoices: ["CEN Default", "Bulgaria", "Denmark", "Finland", "Greece", "Ireland", "Italy", "Norway", "Portugal", "Romania", "Singapore", "Slovenia", "Sweden", "United Kingdom"], def: "CEN Default"},
+    {k: "Country", label: "Country", choices: ["CEN Default", "Norway", "Portugal", "Singapore", "Other"], etChoices: ["CEN Default", "Norway", "Singapore", "Portugal", "Malaysia", "Other"], def: "CEN Default"},
     {k: "Direction", label: "Direction", choices: ["Horizontal", "Vertical"], def: "Horizontal"},
     {k: "Ag", label: "Horizontal Ground Accel.,  ag/g", def: "0.4"},
     {k: "SpecType", label: "Spectrum Type", choices: ["1", "2"], def: "1"},
@@ -34219,7 +34219,7 @@ SAP_RS["Italian 3274"] = {
     {k: "PGA", label: "Peak Ground Acceleration", def: "0.25"},
     {k: "SoilType", label: "Soil Type", choices: ["A", "B", "C", "D", "E"], def: "C"},
     {k: "StructFact", label: "Structure Factor", def: "1."},
-    {k: "SpecLevel", label: "Spec Level/Direction/Structure", choices: ["SLU/H/Building", "SLU/V/Building", "Elastic/H/Building", "Elastic/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "Elastic/H/Bridge", "Elastic/V/Bridge"], etChoices: ["SLU/H/Building", "SLU/V/Building", "SLD/H/Building", "SLD/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "SLD/H/Bridge", "SLD/V/Bridge"], def: "SLU/H/Building"},
+    {k: "SpecLevel", label: "Spec Level/Direction/Structure", choices: ["SLU/H/Building", "SLU/V/Building", "Elastic/H/Building", "Elastic/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "Elastic/H/Bridge", "Elastic/V/Bridge"], etChoices: ["SLU/H/Building", "SLU/H/Bridge", "SLU/V/Building", "SLU/V/Bridge", "EL/H/Building", "EL/H/Bridge", "EL/V/Building", "EL/V/Bridge"], def: "SLU/H/Building"},
     // One SAP2000 drop-down writes three table fields: Direction and StructType follow it and are not drawn.
     {k: "Direction", label: "Direction", out: true, hidden: true},
     {k: "StructType", label: "Structure Type", out: true, hidden: true},
@@ -34405,7 +34405,7 @@ function KBC_ITEMS(extra) {
     {k: "S1", label: "1 Sec Spectral Accel, S1", indent: true, def: "0.22"},
     ...extra,
     {sep: true},
-    {k: "SiteClass", label: "Site Class", choices: ["SA", "SB", "SC", "SD", "SE"], etChoices: ["SA", "SB", "SC", "SD", "SE", "SF"], def: "SB"},
+    {k: "SiteClass", label: "Site Class", choices: ["SA", "SB", "SC", "SD", "SE"], def: "SB"},
     {k: "Fa", label: "Site Coefficient, Fa", indent: true, out: true, def: "1.", en: v => v.SiteClass === "SF"},
     {k: "Fv", label: "Site Coefficient, Fv", indent: true, out: true, def: "1.", en: v => v.SiteClass === "SF"},
     {sep: true},
@@ -34442,7 +34442,7 @@ SAP_RS["KDS 41 17 00:2019"] = {
     {k: "TL", label: "Long-Period Transition Period", indent: true, out: true, def: "5."},
     {k: "SWave", check: true, label: "Depth to MR >20m and S-Wave Velocity >=360m/s", indent: true, def: "Yes"},
     {sep: true},
-    {k: "SiteClass", label: "Site Class", choices: ["S1", "S2", "S3", "S4", "S5"], etChoices: ["S1", "S2", "S3", "S4", "S5", "S6"], def: "S2"},
+    {k: "SiteClass", label: "Site Class", choices: ["S1", "S2", "S3", "S4", "S5"], def: "S2"},
     {k: "Fa", label: "Site Coefficient, Fa", indent: true, out: true, def: "1.38", en: v => v.SiteClass === "S6"},
     {k: "Fv", label: "Site Coefficient, Fv", indent: true, out: true, def: "1.104", en: v => v.SiteClass === "S6"},
     {sep: true},
@@ -34493,13 +34493,13 @@ function CFE_CALC(v) {
   const sa = t => a(t) / Qp(t);
   return {set: {}, pts: RS.curve(sa, [...RS.range(0, 1, 0.1), Ta, Tb, 1.2, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 8, 10])};
 }
-function CFE_ITEMS(classLabel, irrLabel, irrChoices) {
+function CFE_ITEMS(classLabel, irrLabel) {
   return [
     {k: "Zone", label: "Seismic Zone, Z", choices: ["A", "B", "C", "D"], def: "B"},
     {k: "Classification", label: classLabel, choices: ["1", "2"], def: "2"},
     {k: "SoilType", label: "Soil Type, S", choices: ["I", "II", "III"], def: "II"},
     {k: "BehaviorFactor", label: "Seismic Behavior Factor, Q", choices: ["1", "1.5", "2", "3", "4"], def: "3"},
-    {k: "CorrectionFactor", label: irrLabel, choices: ["1", "0.8"], etChoices: irrChoices, def: "0.8"},
+    {k: "CorrectionFactor", label: irrLabel, choices: ["1", "0.8"], def: "0.8"},
   ];
 }
 const CFE_NOTES = "Spectrum of CFE MDOC 1993 (Tabla 3.1): a = a0 + (c-a0)T/Ta, c, c(Tb/T)^r; Q' = 1+(T/Ta)(Q-1) below Ta, multiplied by the irregularity factor; reproduces all visible rows. " +
@@ -34509,7 +34509,7 @@ SAP_RS["Mexico CFE-2008"] = {
   table: "Function - Response Spectrum - Mexico CFE-2008",
   title: "Mexico CFE-2008 Function Definition",
   layout: "top",
-  items: CFE_ITEMS("Structural Calssification", "Correction Factor by Irregulartyr, I", ["1", "0.9", "0.8", "0.7"]),
+  items: CFE_ITEMS("Structural Calssification", "Correction Factor by Irregulartyr, I"),
   calc: CFE_CALC,
   notes: CFE_NOTES + " Labels keep SAP2000's typos ('Calssification', 'Irregulartyr'). The SAP2000 CFE-2008 form has the same parameters and default curve as CFE-93, so the 1993 table is used. Irregularity list 1/0.9/0.8/0.7 (MDOC 2008 factors) is a guess.",
 };
@@ -34518,7 +34518,7 @@ SAP_RS["Mexico CFE-93"] = {
   table: "Function - Response Spectrum - Mexico CFE-93",
   title: "Mexico CFE-93 Function Definition",
   layout: "top",
-  items: CFE_ITEMS("Structural Classification", "Correction Factor by Irregularity, I", ["1", "0.8"]),
+  items: CFE_ITEMS("Structural Classification", "Correction Factor by Irregularity, I"),
   calc: CFE_CALC,
   notes: CFE_NOTES + " Irregularity list 1 / 0.8 (CFE-93: Q' x 0.8 for irregular structures) is a guess.",
 };
@@ -34829,7 +34829,7 @@ SAP_RS["Peru NTE E.030 2014"] = {
   layout: "side",
   items: [
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3"], etChoices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4"], def: "Zone 2"},
-    {k: "Category", label: "Occupation Category", choices: ["A", "B", "C"], etChoices: ["A1", "A2", "B", "C"], def: "B"},
+    {k: "Category", label: "Occupation Category", choices: ["A", "B", "C"], def: "B"},
     {k: "SoilType", label: "Soil Type", choices: ["S0", "S1", "S2", "S3"], def: "S1"},
     {k: "Ia", label: "Irregularity Factor, Ia", def: "1."},
     {k: "Ip", label: "Irregularity Factor, Ip", def: "1."},
@@ -34884,8 +34884,8 @@ SAP_RS["SP 14.13330.2014"] = {
   layout: "side",
   items: [
     {k: "StructDir", label: "Structure Type and Direction", choices: ["Building Horiz", "Building Vert", "Bridge Horiz", "Bridge Vert"], etChoices: ["Building Horiz", "Building Vert"], def: "Building Horiz"},
-    {k: "Seismicity", label: "Region Seismicity", choices: ["6", "7", "8", "9"], etChoices: ["7", "8", "9"], def: "7"},
-    {k: "SoilCat", label: "Soil Category", choices: ["I", "II", "III", "IV"], etChoices: ["I", "II", "III"], def: "II"},
+    {k: "Seismicity", label: "Region Seismicity", choices: ["6", "7", "8", "9"], def: "7"},
+    {k: "SoilCat", label: "Soil Category", choices: ["I", "II", "III", "IV"], def: "II"},
     {k: "K0Factor", label: "K0 Factor", def: "1."},
     {k: "K1Factor", label: "K1 Factor", def: "0.25"},
     {k: "KPsiFactor", label: "KPsi Factor", def: "1."},
@@ -34997,7 +34997,7 @@ SAP_RS["TSC-2018"] = {
     {k: "D", label: "System Overstrength, D", indent: true, def: "3."},
     {k: "I", label: "Occupancy Importance, I", indent: true, def: "1."},
     {blank: true},
-    {k: "SiteClass", label: "Site Class", choices: ["ZA", "ZB", "ZC", "ZD", "ZE"], etChoices: ["ZA", "ZB", "ZC", "ZD", "ZE", "ZF"], def: "ZB"},
+    {k: "SiteClass", label: "Site Class", choices: ["ZA", "ZB", "ZC", "ZD", "ZE"], def: "ZB"},
     {k: "Fs", label: "Site Coefficient, Fs", indent: true, out: true, en: v => v.SiteClass === "ZF"},
     {k: "F1", label: "Site Coefficient, F1", indent: true, out: true, en: v => v.SiteClass === "ZF"},
     {k: "SpecDir", label: "Design Spectrum Direction", indent: true, choices: ["Horizontal", "Vertical"], def: "Horizontal"},
@@ -35076,7 +35076,7 @@ SAP_RS["Venezuela COVENIN 1756-2:2019"] = {
   items: [
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4", "Zone 5", "Zone 6", "Zone 7"], def: "Zone 3"},
     {k: "Form", label: "Spectral form", choices: ["1", "2", "3", "4"], def: "2"},
-    {k: "Correction", label: "Correction Factor", choices: ["0.70", "0.75", "0.80", "0.90", "0.95", "1.00"], etChoices: ["0.65", "0.70", "0.75", "0.80", "0.85", "0.90", "0.95", "1.00"], def: "0.80"},
+    {k: "Correction", label: "Correction Factor", choices: ["0.70", "0.75", "0.80", "0.90", "0.95", "1.00"], def: "0.80"},
     {k: "Classification", label: "Classification by Use", choices: ["A", "B1", "B2", "C"], def: "B2"},
     {k: "R", label: "Response Modification Factor, R", def: "2."},
   ],
@@ -35248,7 +35248,8 @@ const ET_RS = {
 for (const y of ["2008", "2018"]) ET_RS["Italian NTC" + y] = etRs("Italian NTC" + y, `Response Spectrum Italian NTC ${y} Function Definition`, "I", "Italian NTC " + y, [
   {k: "Source", s: "AccOption", label: "ag, F0 and Tc* from", choices: [["By Lat/Long", "Latitude/Longitude"], ["By Island", "Island"], ["User Specified", "User Specified"]], def: "User Specified"},
   {k: "Longitude", label: "Site Longitude", unit: "deg", indent: true}, {k: "Latitude", label: "Site Latitude", unit: "deg", indent: true},
-  {k: "IslandName", s: "Island", label: "Island Name", indent: true, wide: true}, {k: "LimitState", label: "Limit State", indent: true, wide: true, en: v => v.Source !== "User Specified"},
+  {k: "IslandName", s: "Island", label: "Island Name", indent: true, wide: true, choices: ["Alicudi", "Arcipelago Toscano", "Filicudi", "Isole Egadi", "Lampedusa", "Linosa", "Lipari", "Palmarola", "Panarea", "Pantelleria",
+    "Ponza", "Salina", "Santo Stefano", "Sardegna", "Stromboli", "Tremiti", "Ustica", "Ventotene", "Vulcano", "Zannone"]}, {k: "LimitState", label: "Limit State", indent: true, wide: true, en: v => v.Source !== "User Specified"},
   {k: "UsageClass", label: "Usage Class", indent: true, wide: true, en: v => v.Source !== "User Specified"}, {k: "NominalLife", label: "Nominal Life", indent: true, en: v => v.Source !== "User Specified"},
   {k: "PGA", s: "agOverg", label: "Peak Ground Acc., ag/g", indent: true, def: "0.1972"}, {k: "F0", label: "Magnification Factor, F0", indent: true}, {k: "TcStar", s: "Tcs", label: "Reference Period, Tc*", indent: true, def: "0.3332", unit: "sec"},
   {blank: true}, {k: "SpecType", s: "SpectrumType", label: "Spectrum Type"}, {k: "SoilType", label: "Soil Type"}, {k: "Topography", label: "Topography"}, {k: "hOverH", s: "hoverH", label: "h/H Ratio", def: "1"},

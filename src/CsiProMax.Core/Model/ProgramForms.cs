@@ -217,12 +217,22 @@ public static class ProgramForms
         ["composite_column"] = ["Chinese 2010"], ["shear_wall"] = ["Chinese 2010"], ["slab"] = ["Chinese 2010", "Eurocode 2-2023"],
     };
 
+    /// <summary>Codes SAP2000 26.3 has tables for but not in its Design Code lists (pictures of its preference forms, 2026-12-31): older editions, the Chinese codes and those of
+    /// its sister CSiBridge. SAP2000 opens a file that names one under another code (DOPN, COD), so none is offered for a new choice.</summary>
+    static readonly Dictionary<string, string[]> SapCodesNotListed = new()
+    {
+        ["steel"] = ["AASHTO-LRFD-2007", "AASHTO-LRFD-2020", "AISC-ASD01", "AISC-LRFD99", "BS5950 90", "CAN-CSA-S16-01", "Chinese 2010", "Chinese 2018", "CISC 95", "EUROCODE 3-1993", "Indian IS:800-1998", "Norsok N-004", "UBC97-ASD", "UBC97-LRFD"],
+        ["concrete"] = ["AASHTO Concrete 07", "AASHTO LRFD 2012", "AASHTO LRFD 2014", "ACI 318-02", "ACI 318-05/IBC2003", "ACI 318-99", "AS 3600-01", "BS8110 89", "Chinese 2010", "CSA-A233-94", "EUROCODE 2-1992", "Eurocode 2-2023", "Hong Kong CP 2004",
+            "Indian IRC 112-2020", "Italian DM 14-2-92", "Mexican RCDF 2001", "NZS 3101-95", "UBC97"],
+        ["aluminum"] = ["AA-ASD 2000", "AA-LRFD 2000"],
+    };
+
     /// <summary>The codes a design of this model can take: SAFE's list without what its version has not got yet, so none is offered that
     /// the save must refuse (Ahmed 2026-12-24 "so that everything is closed clearly"). The model's own code always stays.</summary>
     public static List<string> CodesFor(StructuralModel m, string kind)
     {
         var codes = Codes(m.Target, kind);
-        if (m.Target is not (ProgramOptions.Sap2000 or ProgramOptions.Safe) && EtabsCodesNotListed.TryGetValue(kind, out var none)) { var has = Code(m, kind); return codes.Where(c => c == has || !none.Contains(c)).ToList(); }
+        if (m.Target != ProgramOptions.Safe && (m.Target == ProgramOptions.Sap2000 ? SapCodesNotListed : EtabsCodesNotListed).TryGetValue(kind, out var none)) { var has = Code(m, kind); return codes.Where(c => c == has || !none.Contains(c)).ToList(); }
         if (m.Target != ProgramOptions.Safe || kind != "slab") return codes;
         var (version, own) = (SafeVersionOf(m), Code(m, kind));
         return codes.Where(c => c == own || !SafeCodesSince.Any(x => x.Code == c && x.Since > version)).ToList();
@@ -243,6 +253,7 @@ public static class ProgramForms
     {
         var known = Codes(m.Target, kind).FirstOrDefault(c => c.Equals(code.Trim(), StringComparison.OrdinalIgnoreCase));
         if (known is null || CodesFor(m, kind) is var codes && codes.Contains(known)) return;
+        if (m.Target == ProgramOptions.Sap2000) throw new ArgumentException($"{Design(m.Target, kind).Name}: {known} is not in the Design Code list of SAP2000 26.3, which opens such a model under another code. The codes it has: {string.Join(", ", codes)}.");
         if (m.Target != ProgramOptions.Safe) throw new ArgumentException($"{Design(m.Target, kind).Name}: {known} is not in the Design Code list of ETABS 23.2, which changes it to its own default when it opens the model. The codes it has: {string.Join(", ", codes)}."); // ETABS itself
         throw new ArgumentException($"SAFE {E2kText.Number(SafeVersionOf(m))}, which this model is saved as, has no {known} for slabs: it came with a later version. The codes it has: {string.Join(", ", codes)}.");
     }
