@@ -655,7 +655,6 @@ slab|RelClass|RelClass|60|Choice|no|Eurocode 2-2023|Class_1=Class 1~Class_2=Clas
 slab|Gamma0|Gamma0|20|Number|no|Chinese 2010||1|beside||
 slab|NegMomMod|NegMomMod|43|Number|no|Chinese 2010||1|beside||
 slab|LLCoeff|LLCoeff|134|Number|no|Chinese 2010||1|beside||
-slab|GammaShear|GammaShear|111|Number|yes|TS 500-2000||1|beside||
 slab|GammaSteel|GammaSteel|78|Number|yes|Italian NTC 2008||1|beside||
 slab|GammaConc|GammaConc|80|Number|yes|Italian NTC 2008||1|beside||
 slab|PHISTEELCSA|PhiSteel|-1|Number|yes|CSA A23.3-19||1|text||

@@ -174,8 +174,10 @@ public static partial class EdbModel
     /// <summary>A design's preference lines, six items a line.</summary>
     internal static List<string[]> PreferenceLines(string keyword, string code, IEnumerable<KeyValuePair<string, string>> words)
     {
+        // Two words ETABS's own text has without quotes (KBC, KDS and CSA A23.3-24 concrete, IS 800; DS03 to DS21, 2026-12-31).
+        bool Bare(string word) => keyword == "CONCRETEPREFERENCE" && word == "FRAMETYPE" && code is "KBC 2009" or "KBC 2016" or "KDS 14 20 00:2022" or "CSA A23.3-24" || keyword == "STEELPREFERENCE" && word == "ZONE" && code == "IS 800:2007";
         var lines = keyword == ProgramForms.ShellWord ? [] : new List<string[]> { new[] { keyword, "CODE", Q(code) } };
-        lines.AddRange(words.Where(w => w.Key != "CODE").Chunk(6).Select(c => c.SelectMany(w => new[] { w.Key, E2kText.TryNumber(w.Value, out _) && w.Key is not "BARSIZE" ? w.Value : Q(w.Value) }).Prepend(keyword).ToArray()));
+        lines.AddRange(words.Where(w => w.Key != "CODE").Chunk(6).Select(c => c.SelectMany(w => new[] { w.Key, E2kText.TryNumber(w.Value, out _) && w.Key is not "BARSIZE" || Bare(w.Key) ? w.Value : Q(w.Value) }).Prepend(keyword).ToArray()));
         return lines;
     }
 

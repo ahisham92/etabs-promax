@@ -93,7 +93,7 @@ static class EtabsProof1231Tests
             if (!Directory.Exists(pairs)) { Console.Write("(no folder) "); return; }
             // ETABS's text says these otherwise than its own .EDB, or works them out itself.
             string[] known = ["DLDEFLECTIONLIMITABS", "SLDEFLECTIONLIMITABS", "LLDEFLECTIONLIMITABS", "TLDEFLECTIONLIMITABS", "TLMCDEFLECTIONLIMITABS", "P065", "P060.48", "Q168", "CPLATEPRESENT", "CPLATEWIDTH", "CPLATETHICK", "CPLATEFY", "NEFFBEAMS", "NEFFPROGCALC", "ADDLDEADLOAD", "ADDLLIVELOAD", "CRITICALSECT", "COUNTRY", "COUNTRY23", "DUCTILITY", "PHI-VS", "NONE", "NTCGAMMAS08", "NTCGAMMAC08", "PHICONCCSA", "PHISTEELCSA",
-                "MIN%COMPOSITE", "MAX%COMPOSITE", "DLLIMITABS", "SDLLLLIMITABS", "LLLIMITABS", "TLLIMITABS", "CAMBERLIMITABS", "FRAMETYPE", "DUCTILE", "SWAYSPECIAL", "V", "ZONE", "DESIGNCHECK", "STRANDAREA", "COVERTYPE", "DESIGN", "IGNOREPT"];
+                "MIN%COMPOSITE", "MAX%COMPOSITE", "DLLIMITABS", "SDLLLLIMITABS", "LLLIMITABS", "TLLIMITABS", "CAMBERLIMITABS", "DESIGNCHECK", "STRANDAREA", "COVERTYPE", "DESIGN", "IGNOREPT"];
             static Dictionary<string, HashSet<string>> Words(string text)
             {
                 var to = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
