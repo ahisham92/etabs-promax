@@ -172,8 +172,11 @@ internal static class ResultsCheck
             all.Add(new TableData(fields, rows));
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var read = 0;
+            // One read session for them all: else the program is asked for its list of tables again before each of the calls.
+            using var session = PackSession.Start(e);
             for (; read < left.Count && watch.Elapsed < LeftMost; read += LeftAtOnce)
             {
+                if (read > 0) say?.Invoke($"Reading {name}: {read} of the {left.Count} load cases left are in");
                 JsonObject got;
                 try { got = Pack.ReadLater(e, [name], left.Skip(read).Take(LeftAtOnce).ToList(), [], notes, tables); }
                 catch (EtabsException ex) { notes.Add($"'{name}' could not be read for more load cases ({ex.Message})."); break; }
