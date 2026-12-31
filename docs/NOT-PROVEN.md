@@ -707,7 +707,7 @@ byte for byte (`EdbFunctionCodesTests`). What they do not show:
 
 | What | Written from | What would prove it |
 | --- | --- | --- |
-| Italian NTC: the words EH, EV and DV of the .e2k and its site OPTION USER; the limit states SLO and SLC, the use classes I, III and IV; the 3274's elastic vertical | DH, LAT/LONG and ISLAND, SLD and SLV, class II and the elastic horizontal of U5, and the lists' order | One such function saved by ETABS |
+| Italian NTC: the words EV and DV of the .e2k | EH and DH, SLO to SLC and the four use classes, all ETABS's own words (NPZ14, 2026-12-31). A function whose site is User Specified has no words in ETABS: its own export stops there, so the Engine writes its points | One vertical function saved by ETABS (NPZ15, step I1) |
 
 ETABS's saves of 2026-12-31 (NPZ11, U1 to U7, 62 functions, and its form's TSC-2018, F09) added a site by latitude and longitude, zip code or island, a site class F with its
 coefficients, Eurocode 8 for every ground of Norway and Portugal, for A, B and D of Malaysia's three territories and for Other, the Italian 3274's elastic levels, the zone User of
