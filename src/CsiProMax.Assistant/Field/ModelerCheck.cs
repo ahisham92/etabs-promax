@@ -845,6 +845,16 @@ public static class ModelerCheck
           const off = Object.keys(want).filter(k => JSON.stringify(got[k]) !== JSON.stringify(want[k]));
           return off.length ? {fail: off.map(k => `${k}: ${got[k].join(" | ")}`).join("; ")} : {ok: `Analyze ${an.length} items, Draw ${dr.length} items, in the program's order and words`};
         });
+        // A form opened while the definitions are being read again keeps the model's units (2026-12-31: Move and Replicate said m in an inch model).
+        await step("Units of a form opened right after a change", async () => {
+          const defs = hm.defs, units = P.manifest.units;
+          try {
+            hm.defs = null; P.manifest.units = {force: "LB", length: "IN", temperature: "F"};
+            const u = hmU(); act("m:ete:move"); await wait(100);
+            const forms = document.querySelectorAll(".dlg"), text = forms.length ? forms[forms.length - 1].textContent : ""; closeDialogs();
+            return u.l === "in" && u.f === "lb" && / in/.test(text) && !/ m\b/.test(text) ? {ok: "lb and in"} : {fail: `${u.f}, ${u.l}: ${text.slice(0, 120)}`};
+          } finally { hm.defs = defs; P.manifest.units = units; }
+        });
         // The Design and Tools menus item by item in the program's words and order (field/reference-forms/etabs/Design, /Tools),
         // and a preference set in the form reaching the program's table and its .e2k line.
         await step("Design and Tools menus, as the program has them (23.2 pictures)", async () => {
