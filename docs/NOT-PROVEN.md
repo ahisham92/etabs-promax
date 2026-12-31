@@ -803,3 +803,21 @@ programs with nothing lost; no program has opened one of these files yet. One de
 | SAP2000: load combinations, tendon and cable sections and solid properties renamed, and many names of any kind in one save | A frame section and a group renamed (NP5): the name alone | One save with all of them renamed, opened and run |
 | SAFE 20.1 and 22.7: many names in one save | One renamed, as above | One save, opened and run |
 | Over a hundred unused sections and materials deleted in one save, in each program | One deleted at a time (E1, RN3, RN9, D4): later places come down one | One save of each program, opened and run |
+
+## ETABS's design forms beside the pictures of 2026-12-31
+
+ETABS's gauges, walls, punching, pier sections, results, preferences and detailing forms were laid beside Ahmed's pictures of ETABS 23.2. What
+follows is in no picture, save or table:
+
+| What | Written from | What would prove it |
+| --- | --- | --- |
+| Where a second drawn pier's shapes stand in the .EDB | One drawn pier (CW2) | A save with two piers drawn in the Section Designer |
+| A strain gauge's angle: its word in the text and its unit | A frame's angle | A save with a gauge turned |
+| Uniform and general reinforcing: what the forms start with in a US model | The metric pictures and ETABS's bar list | The two forms in a model in feet |
+| The side of the strip a design diagram is drawn on, and its scale | The strip pictures show the colours only | A picture of a strip's diagram with values |
+| Slab reinforcing on the finite elements and crack widths | In no table of ETABS's: the forms say so and draw nothing | A table or an API call that gives them |
+| Shell contours when joints are not averaged; design components other than As, Asw, the spacing and Crack Phi | The averaged picture and the table's fields | A picture of each |
+| Joists and composite beams told apart in the Design submenus | The section's own shape and name | A model with both, each menu open |
+| Drawing Sheet Setup: the width and height of sizes A to D, the sizes of Standard, Metric (ISO) and ANSI Architectural, the title block's places beside Right | Not known: another size asks for its width and height, another type offers Custom | A picture of the form at each size and type |
+| Concrete slab preferences of codes other than ACI 318: the rows' words, and the factors a new model starts with | ETABS's own table fields; the factors as SAFE's files hold them for the same code and edition | A picture of each code's three tabs |
+| The CSI Calculator: the key that opens it (Shift+Enter), its functions, its View and Edit menus | One picture of the form | A picture of each menu open |

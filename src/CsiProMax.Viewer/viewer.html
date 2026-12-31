@@ -1569,6 +1569,7 @@ function buildDesignView() {
   if (res.mode !== "design") return;
   const fam = design.find(f => f.key === res.dfam); if (!fam) return;
   if (res.dshow && res.dshow.startsWith("in:")) return buildDesignInput(fam, res.dshow.slice(3));
+  if (res.dshow && res.dshow.startsWith("etg:")) return etgDesignView(fam, res.dshow.slice(4));
   const shows = designShows(fam), show = shows.find(s => s.id === res.dshow) || (res.dshow && res.dshow.startsWith("field:") ? {id: res.dshow, name: res.dshow.slice(6), a: res.dshow.slice(6), ratio: (fam.fields.find(f => f.name === res.dshow.slice(6)) || {}).ratio, area: areaField(res.dshow.slice(6))} : shows[0]);
   if (!show) return;
   const rf = new Set(fam.fields.filter(f => f.ratio).map(f => f.name));
@@ -1653,6 +1654,7 @@ function designColour(v) {
   return b[Math.max(0, Math.min(b.length - 1, Math.floor(f * b.length - 1e-9)))];
 }
 function drawDesign(p, g, to, T) {
+  if (dview && dview.strips) etgDrawStrips(p, g, to, T);
   if (!dview || !dview.labels.length) return;
   g.font = "10.5px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
   const taken = [];
@@ -3366,6 +3368,7 @@ function overlay(p, g, M, T, w, h) {
     g.fillStyle = "#f0a020"; g.fill(); g.strokeStyle = "#7a4a00"; g.lineWidth = 1; g.stroke();
   }
   if ((res.mode === "contour" || res.mode === "shell") && contour) { const nb = bandSet().length, step = (contour.hi - contour.lo) / nb, dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(Math.abs(step) || 1)) + 1)); hScale(g, T, w, h, contour.title + " · " + res.case, bandSet(), k => (contour.lo + step * k).toFixed(dec)); }
+  else if (dview && (dview.strips || /^etg:(mat|sec)$/.test(dview.show.id))) { }
   else if (dview && dview.show.ratio) hScale(g, T, w, h, dview.title, ratioCols, k => ["0.00", "0.50", "0.70", "0.90", "1.00", ">1"][k]);
   else if (dview) { const nb = bandSet().length, step = (dview.hi - dview.lo) / nb; hScale(g, T, w, h, dview.title, bandSet(), k => dview.hi <= dview.lo && k ? undefined : dview.k !== 1 ? String(Math.round((dview.lo + step * k) * dview.k)) : fmt(dview.lo + step * k)); }
   else if ($("colour").value === "ratio" && ratio.size) hScale(g, T, w, h, "Design ratio (demand / capacity)", ratioCols, k => ["0.00", "0.50", "0.70", "0.90", "1.00", ">1"][k]);
@@ -3654,7 +3657,7 @@ function ddMenu(btn, items) {
 // Draw Floor/Wall, nothing with Draw Reference Planes (pictures of 2026-11-28 and 2026-12-23; the others have no picture).
 const drawModeName = () => program !== "etabs" ? "" : tool === "d:beam" ? "\u00a0 Line Draw Mode" : tool === "d:floor" ? "\u00a0 Area Draw Mode" : "";
 function paneTitle(p) {
-  const what = res.mode === "design" && dview ? "Design: " + dview.title : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? `Shell ${res.comp} (${res.case})` : res.mode === "values" && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
+  const what = res.mode === "design" && dview ? (dview.own ? "" : "Design: ") + dview.title : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.case === etgShellCase ? `${res.comp} (${res.case})` : `Shell ${res.comp} (${res.case})`) : res.mode === "values" && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
   let t;
   if (p.mode === "plan") { const z = elevationOf(p.story); t = program === "sap2000" ? "X-Y Plane @ Z=" + (z === null ? "" : num(L(z))) + (lu() ? " [" + lu() + "]" : "") : "Plan View - " + (p.story || "no stories") + (z === null ? "" : " - Z = " + num(L(z)) + (lu() ? " (" + lu() + ")" : "")); }
   else if (p.mode === "elev") t = program === "sap2000" && p.line && !gridsGuessed && (p.line.dir === "X" || p.line.dir === "Y") ? (p.line.dir === "X" ? "Y-Z Plane @ X=" : "X-Z Plane @ Y=") + num(L(p.line.at)) + (lu() ? " [" + lu() + "]" : "") : "Elevation View - " + (p.line ? p.line.label + (gridsGuessed ? " (column line)" : "") : "whole model");
@@ -6484,7 +6487,7 @@ async function sapObjectInfo(o) {
       ["Loads", sapInfoLoads(loads, now, "frame", long)], ["Design", [[0, "Design Overwrites", over.length ? "" : "None"], ...over.map(([k, v]) => [1, k.replace(/([a-z0-9])([A-Z])/g, "$1 $2"), isNum(v) ? sapInfoNum(v) : v, {thin: true}])]]]});
   }
   const g = shellGeometry(o.pts), sec = await sapAreaRow(o.section), adv = infoTable(now, "Area Local Axes Assignments 2 - Advanced"), offs = infoTable(now, "Area Overwrites - Joint Offsets"), thick = infoTable(now, "Area Overwrites - Thickness"), held = L.pd.shell_sections.find(s => s.name === o.section) || {}, kind = sec ? sec.AreaType + (sec.Type ? ` (${sapShellWords[sec.Type] || sec.Type})` : "") : held.modeling ? `Shell (${sapShellWords[held.modeling] || held.modeling})` : "";
-  return sapInfoForm({title: "Object Model - Area Information", label: plain(o.name), guid: now.guid, pick, again, showLoads: "sdl:shell", showMisc: "sdl:o-area", tabs: [
+  return sapInfoForm({title: "Object Model - Area Information", label: plain(o.name), guid: now.guid, pick, again, showLoads: "sdl:info-shell", showMisc: "sdl:o-area", tabs: [
     ["Location", [[0, "Area", g.area, {dim: [0, 2]}], [0, "Number of Points", o.pts.length], ...o.pts.flatMap((p, i) => [[0, "Point " + (i + 1), plain(jointName(p)), {bold: true}], ...at(p)])]],
     ["Assignments", [[0, "Section Property", o.section ? "" : "None", {form: "aSections"}], ...(o.section ? [[1, "Section Name", o.section, {form: "aSections", thin: true}], [1, "Section Type", kind, {form: "aSections", thin: true}]] : []), ...sapInfoMods(now, "aModifiers"), ...item("Material Overwrite", "aMaterial", ["Area Assignments - Material Overwrites"]),
       ...item("Thickness Overwrite", "aThickness", ["Area Overwrites - Thickness"]), ...item("Joint Offset Overwrite", "aThickness", ["Area Overwrites - Joint Offsets"]), [0, "Local Axes", now.angle || adv.length || infoTable(now, "Area Assignments - Local Axes").length ? "" : "Default", {form: "aAxes"}], ...(now.angle || infoTable(now, "Area Assignments - Local Axes").length ? [[1, "Angle (deg)", sapInfoNum(now.angle || infoTable(now, "Area Assignments - Local Axes")[0].Angle), {form: "aAxes", thin: true}]] : []), ...(adv.length ? [[1, "Advanced Axes", "Yes", {form: "aAxes", thin: true}]] : []),
@@ -6929,21 +6932,25 @@ async function etlFormatSave(d, data) {
   if (j.ok) d.close(); else formError(d, j.error);
 }
 // Detailing > Drawing Management > Drawing Sheet Setup (picture "Drawing Sheet Setup"): sheet, margins, view placement,
-// border and title block, text/symbol/gap sizes with Restore Defaults, and the sheet's picture. Lengths are kept in
-// inches; a metric model shows them in mm (UNVERIFIED: the picture is of a model in ft, where ETABS shows in).
+// border and title block, text/symbol/gap sizes with Restore Defaults, and the sheet's picture. Lengths are
+// kept and shown in inches, in a metric model too (picture Drawing-Sheet-Setup, 2026-12-31: a model in m, the form in in).
 const etlSheetDefaults = {SheetType: "ANSI Engineering", SheetSize: "E", SheetWidth: "40", SheetHeight: "30", MarginTop: "0.5", MarginLeft: "1", MarginRight: "0.5", MarginBottom: "0.5",
   Plans: "Scale to fit", Tables: "Autowrap", Elevations: "Autowrap", BeamElevNewLine: "Yes", Border: "Predefined", Position: "Right", TitleBlockSize: "4", UserFile: "",
   SheetNoPrefix: "S-", SheetTitlePrefix: "Drawing-", TextHeight: "0.2", SymbolSize: "0.15", LineThickness: "0.15", ViewGapDx: "0.15", ViewGapDy: "0.15"};
 const etlSheetLengths = ["SheetWidth", "SheetHeight", "MarginTop", "MarginLeft", "MarginRight", "MarginBottom", "TitleBlockSize", "TextHeight", "SymbolSize", "LineThickness", "ViewGapDx", "ViewGapDy"];
-// The choices the picture shows. UNVERIFIED: ETABS's full lists (asked of the capture thread).
-const etlSheetLists = {SheetType: ["ANSI Engineering"], SheetSize: [["E", "E", 40, 30]], Plans: ["Scale to fit"], Tables: ["Autowrap"], Elevations: ["Autowrap"], Position: ["Right"]};
+// ETABS's lists (pictures Drawing-Sheet-...-list, 2026-12-31). The sizes are those of ANSI Engineering; the other three
+// types' own sizes, the width and height of every size but E, and the places of the title block beside Right are in no
+// picture: another type offers Custom, and a size without a known width and height asks for them (docs/NOT-PROVEN.md).
+const etlSheetPlace = ["None", "Scale to fit", "Autowrap"];
+const etlSheetLists = {SheetType: ["Standard", "Metric (ISO)", "ANSI Engineering", "ANSI Architectural"], SheetSize: [["A", "A"], ["B", "B"], ["C", "C"], ["D", "D"], ["E", "E", 40, 30], ["Custom", "Custom"]], Plans: etlSheetPlace, Tables: etlSheetPlace, Elevations: etlSheetPlace, Position: ["Right"]};
+const etlSheetSizes = type => type === "ANSI Engineering" ? etlSheetLists.SheetSize : [["Custom", "Custom"]];
 async function etlSheetSetupForm() {
   const row = (await etlRows(ETL_SHEET_TABLE))[0] || {}, v = {...etlSheetDefaults};
   for (const k of Object.keys(v)) if (row[k] !== undefined && row[k] !== "") v[k] = row[k];
-  const metric = !/^(ft|in|inch|feet)$/i.test(hmU().l), un = metric ? "mm" : "in", k = metric ? 25.4 : 1;
-  const show = x => String(+(+x * k).toPrecision(10));
-  const num = (id, label) => `<span>${label}</span><input id="es${id}" value="${esc(show(v[id]))}" style="width:100%;box-sizing:border-box"><span class="un">${un}</span>`;
-  const sel = (id, label) => `<span>${label}</span><select id="es${id}" style="width:100%">${opts(etlSheetLists[id].map(x => Array.isArray(x) ? [x[0], x[1]] : x), v[id])}</select><span></span>`;
+  const un = "in", k = 1;
+  const show = (x, id) => /^(Sheet|Margin)/.test(id || "") && Number.isInteger(+x) ? (+x).toFixed(1) : String(+(+x).toPrecision(10));
+  const num = (id, label) => `<span>${label}</span><input id="es${id}" value="${esc(show(v[id], id))}" style="width:100%;box-sizing:border-box"><span class="un">${un}</span>`;
+  const sel = (id, label) => `<span>${label}</span><select id="es${id}" style="width:100%">${opts((id === "SheetSize" ? etlSheetSizes(v.SheetType) : etlSheetLists[id]).map(x => Array.isArray(x) ? [x[0], x[1]] : x), v[id])}</select><span></span>`;
   const d = dialog("Drawing Sheet Setup", `
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px">
       <fieldset><legend>Drawing Units and Size</legend><div class="g3" style="display:grid;grid-template-columns:110px 1fr auto;gap:5px 10px;align-items:center">
@@ -6984,7 +6991,8 @@ async function etlSheetSetupForm() {
     q(d, "#esPic").innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${g}</svg>`;
   };
   const sync = () => { const none = q(d, "[name=esB][value=None]").checked; q(d, "#esPosition").disabled = q(d, "#esTitleBlockSize").disabled = none; pic(); };
-  q(d, "#esSheetSize").onchange = () => { const s = etlSheetLists.SheetSize.find(x => x[0] === q(d, "#esSheetSize").value); if (s) { q(d, "#esSheetWidth").value = show(s[2]); q(d, "#esSheetHeight").value = show(s[3]); } pic(); };
+  q(d, "#esSheetSize").onchange = () => { const s = etlSheetLists.SheetSize.find(x => x[0] === q(d, "#esSheetSize").value); if (s && s[2]) { q(d, "#esSheetWidth").value = show(s[2], "SheetWidth"); q(d, "#esSheetHeight").value = show(s[3], "SheetHeight"); } else if (s && s[0] !== "Custom") { q(d, "#esSheetWidth").value = q(d, "#esSheetHeight").value = ""; hmSay(`Type the width and height of sheet ${s[0]}.`); } pic(); };
+  q(d, "#esSheetType").onchange = () => { const l = etlSheetSizes(q(d, "#esSheetType").value), now = q(d, "#esSheetSize").value; q(d, "#esSheetSize").innerHTML = opts(l.map(x => [x[0], x[1]]), l.some(x => x[0] === now) ? now : l[l.length - 1][0]); };
   q(d, "#esRestore").onclick = () => { for (const id of ["TextHeight", "SymbolSize", "LineThickness", "ViewGapDx", "ViewGapDy"]) q(d, "#es" + id).value = show(etlSheetDefaults[id]); };
   d.querySelectorAll("[name=esB]").forEach(r => r.onchange = sync);
   d.querySelectorAll("input:not([type=radio]):not([type=checkbox])").forEach(i => i.addEventListener("input", pic));
@@ -8442,31 +8450,37 @@ const etgFam = {steel: "steel", concrete: "concrete", composite: "composite", co
 const etgHas = fam => (typeof design !== "undefined" ? design : []).some(f => f.key === fam || (fam === "pier" && f.key === "spandrel"));
 function etgDesignMenu() {
   const fr = hmSelected("f").length > 0, live = !!window.cpmLive, ran = !!engine.res;
+  // A design of frames is grey but for its preferences while the model has no frame it designs (03, 04 and 05 against Composite-Beam-submenu,
+  // Composite-Column-submenu and Steel-Joist-submenu, 2026-12-31): by the section's shape and material, a steel beam as composite too once a deck is used.
+  const defs = hm.defs, secOf = new Map(((defs || {}).frame_sections || []).map(s => [s.name, s])), matOf = new Map(((defs || {}).materials || []).map(m => [m.name, m.type || ""])), decks = ((defs || {}).shell_sections || []).some(s => s.kind === "deck" && s.used);
+  const mine = new Set(); if (defs) for (const f of frames) { const s = secOf.get(f.section); if (!s) continue; const shape = String(s.shape || ""), mat = matOf.get(s.material) || "";
+    if (/joist|^\d+(K|KCS|LH|DLH|SLH|LJ|G|VG|BG)\d/i.test(shape)) mine.add("joist"); else if (/encased|filled|^Shape(27|28|29)$/i.test(shape)) mine.add("composite_column"); else if (/^concrete/i.test(mat)) mine.add("concrete"); else { mine.add("steel"); if (decks && f.kind === "beam") mine.add("composite"); } }
   const frameSub = (kind, keys, extra) => {
+    const no = !!defs && frames.length > 0 && !mine.has(kind) && !["steel", "concrete"].includes(kind);
     const fam = etgFam[kind], has = etgHas(fam), a = s => "m:etg:" + s + ":" + kind, [run, info] = keys || [];
     return [["View/Revise Preferences...", a("pref")], 0,
-      ["View/Revise Overwrites...", "m:over:" + kind, "", !fr], ...(extra.bracing ? [["Lateral Bracing...", a("bracing"), "", !fr]] : []), 0,
-      ["Select Design Groups...", a("groups")], ["Select Design Combinations...", a("combos")], 0,
-      ["Start Design/Check", "eng:design", run || "", !live || !ran], ["Interactive Design", a("interactive"), "", !has], 0,
-      ...(extra.beam ? [["Display Beam Design...", a("beam"), "", !has]] : []), ["Display Design Info...", a("info"), info || "", !has && kind !== "steel" && kind !== "concrete"], 0, // ETABS 23.2 opens it before any steel or concrete design (Design/01, 02)
-      ...(extra.noNull ? [] : [["Make Auto Select Section Null...", a("null"), "", !has]]), ["Change Design Section...", a("change"), "", !has],
+      ["View/Revise Overwrites...", "m:over:" + kind, "", !fr || no], ...(extra.bracing ? [["Lateral Bracing...", a("bracing"), "", !fr || no]] : []), 0,
+      ["Select Design Groups...", a("groups"), "", no], ["Select Design Combinations...", a("combos"), "", no], 0,
+      ["Start Design/Check", "eng:design", run || "", !live || !ran || no], ["Interactive Design", a("interactive"), "", !has], 0,
+      ...(extra.beam ? [["Display Beam Design...", a("beam"), "", !has]] : []), ["Display Design Info...", a("info"), info || "", !has && (no || kind === "joist")], 0, // ETABS 23.2 opens it before any design, joists aside (Design/01, 02, Composite-Column-submenu)
+      ...(extra.noNull ? [] : [["Make Auto Select Section Null...", a("null"), "", !has]]), ["Change Design Section...", a("change"), "", !has && (!fr || no)],
       ...(extra.copy ? [["Copy Design...", a("copy"), "", !has], ["Paste Design...", a("paste"), "", !has]] : []),
       [extra.To ? "Reset Design Section To Last Analysis" : "Reset Design Section to Last Analysis", a("reset"), "", !has], 0,
       ["Verify Analysis vs Design Section...", a("verify"), "", !has], ["Verify All Members Passed...", a("passed"), "", !has], 0,
-      ["Reset All Overwrites...", a("resetOver")], ["Delete Design Results...", a("delete"), "", !has]];
+      ["Reset All Overwrites...", a("resetOver"), "", no || (kind === "joist" && !has)], ["Delete Design Results...", a("delete"), "", !has]];
   };
   const wall = (() => {
     const has = etgHas("pier"), a = s => "m:etg:" + s + ":shear_wall";
-    // As pictured (Design 06, 08): with no walls only View/Revise Preferences is on; with walls but no pier labels the two
-    // Overwrites are on too; pier sections, combinations, design and Reset All Overwrites wait for piers.
+    // As pictured (Design 06, 08): with no walls only View/Revise Preferences is on; with piers in the model its
+    // sections, combinations, Display and Reset All Overwrites too; Assign and the two Overwrites wait for a wall picked (Shear-Wall-submenu, Assign-Pier-Sections-submenu, 2026-12-31).
     const ass = typeof assign !== "undefined" ? assign : {f: {}, a: {}}, walls = (typeof areas !== "undefined" ? areas : []).some(x => x.kind === "wall");
     const piers = walls && [...Object.values(ass.a || {}), ...Object.values(ass.f || {})].some(x => x && x.pier);
     return [["View/Revise Preferences...", a("pref")], 0, ["Define General Pier Sections...", "m:etg:pierSections:shear_wall", "", !piers],
-      ["Assign Pier Sections...", [["Uniform Reinforcing Pier Sections...", "m:etg:pierUniform:shear_wall", "", !hmSelected("a").length], ["General Reinforcing Pier Sections...", "m:etg:pierGeneral:shear_wall", "", !hmSelected("a").length]], "", !piers], 0,
-      ["View/Revise Pier Overwrites...", a("pierOver"), "", !walls], ["View/Revise Spandrel Overwrites...", a("spandrelOver"), "", !walls], 0,
+      ["Assign Pier Sections...", [["Simplified C & T Design", "m:etg:pierSimple:shear_wall", "", !hmSelected("a").length], ["Uniform Reinforcing...", "m:etg:pierUniform:shear_wall", "", !hmSelected("a").length], ["General Reinforcing...", "m:etg:pierGeneral:shear_wall", "", !hmSelected("a").length]], "", !piers || !(fr || hmSelected("a").length)], 0,
+      ["View/Revise Pier Overwrites...", a("pierOver"), "", !piers || !(fr || hmSelected("a").length)], ["View/Revise Spandrel Overwrites...", a("spandrelOver"), "", !piers || !(fr || hmSelected("a").length)], 0,
       ["Select Design Combinations...", a("combos"), "", !piers], 0,
       ["Start Design/Check", "eng:design", "Shift+F10", !live || !ran], ["Interactive Design", a("interactive"), "", !has], 0,
-      ["Display Design Info...", a("info"), "Shift+Ctrl+F10", !has], 0, ["Make Auto Select Section Null...", a("null"), "", !has], 0,
+      ["Display Design Info...", a("info"), "Shift+Ctrl+F10", !piers], 0, ["Make Auto Select Section Null...", a("null"), "", !has], 0,
       ["Verify Analysis vs Design Section...", a("verify"), "", !has], 0, ["Reset All Overwrites...", a("resetOver"), "", !piers], ["Delete Design Results...", a("delete"), "", !has]];
   })();
   // Concrete Slab Design as ETABS 23.2 Ultimate draws it (Design/menu-concrete-slab-design, 2026-12-14): Punching Check
@@ -8479,7 +8493,7 @@ function etgDesignMenu() {
     ["Select Design Combinations...", "m:etg:combos:slab"], 0,
     ["Select Stories for Design...", "m:etg:stories:slab"],
     ["Start Design", "eng:design", "", !live || !ran], 0,
-    ["Display Flexural Design ...", "m:etg:info:slab", "", !flex], ["Display Punching Check", "m:etg:info:punching", "", !etgHas("punching")], ["Display Crack Widths ...", "m:etg:crack:slab", "", !flex], 0,
+    ["Display Flexural Design ...", "m:etg:info:slab", "", !flex], ["Display Punching Check", "m:etg:info:punching", "", !etgHas("punching")], ["Display Crack Widths ...", "m:etg:crack:slab", "", !flex && !ran], 0,
     ["Reset All Flexural Design Overwrites...", [["Finite Element Based...", "m:etg:resetOver:slab"], ["Strip Based...", "m:etg:resetStrips:slab"]]],
     ["Reset All Punching Overwrites...", "m:etg:resetPunching:slab"], 0, ["Delete Design Results...", "m:etg:delete:slab", "", !slabHas]];
   // Concrete Shell Design as ETABS Ultimate 23.2 draws it (Ahmed's PC, 2026-12-30). Define Design Requests waits for a save that
@@ -8533,13 +8547,16 @@ const etgSpecs = {
       ["Transfer: Extreme Fiber Compressive Stress / f'ci", "", 0.6], ["Final: Top Fiber Tensile Stress / f'c^(1/2)", "", 6], ["Final: Bottom Fiber Tensile Stress / f'c^(1/2)", "", 6], ["Final: Extreme Fiber Compressive Stress / f'c", "", 0.6],
       ["Sustained: Extreme Fiber Compressive Stress / f'c", "", 0.45], ["Sustained: Fraction of Live Load Considered", "LLFRACTION", 0.5]].map(([l, e, d]) => [l, e ? "" : "~", e, d, null, {off: v => v.USERSTRESS !== "Yes"}]),
     ["Pattern Live Load Factor", "PatLLF", "PATTERNLLF", 0.75], ["Utilization Factor Limit", "DCLimit", "UFLIMIT", 1]]},
-  // The items and the values ETABS starts with are those of its own table (26 dumps of 2026-12); the form is not pictured.
-  "shell|Eurocode 2-2004": {items: [["Multi-Response Design", "MultiMethod", "", "Step-by-Step - All", ["Program Determined", "Envelopes", "Step-by-Step", "Last Step", "Envelopes - All", "Step-by-Step - All"]], ["Reinforcement", "RebarMaterial", "", null, "rebar"],
-    ["Country", "Country", "", "CEN Default", ["Other", "CEN Default", "United Kingdom", "Slovenia", "Bulgaria", "Norway", "Singapore", "Sweden", "Finland", "Denmark", "Portugal", "Germany", "Poland", "Ireland", "Italy", "Malaysia", "Kyrgyztan"]],
-    ["Reliability Class", "RelClass", "", "Class 2", ["Class 1", "Class 2", "Class 3"]], ["Combination Equation", "CombEqn", "", "Eq. 6.10", ["Eq. 6.10", "Max of Eq. 6.10a/6.10b"]],
-    ["Gamma (Concrete)", "GammaC", "", 1.5], ["Gamma (Steel)", "GammaS", "", 1.15], ["AlphaCC (Compression)", "AlphaCC", "", 1], ["AlphaCT (Tension)", "AlphaCT", "", 1],
-    ["Crack Condition", "CrackCond", "", "Program Determined", ["Program Determined", "Cracked"]], ["Shear Design Method", "ShrDesMet", "", "Method 1", ["Method 1", "Method 2"]], ["Cot (Theta)", "CotTheta", "", 1],
-    ["Add Tensile Force due to Shear?", "AddTenForce", "", "Yes", YN], ["Consider Shear Design?", "CShrDes", "", "Yes", YN]]},
+  // As pictured on 2026-12-31 (Shell-Preferences and its eight lists), the values ETABS starts with in blue. // ETABS itself
+  "shell|Eurocode 2-2004": {items: [["Multi-Response Case Design", "MultiMethod", "", "Envelopes", ["Envelopes", "Step-by-Step", "Last Step", "Envelopes - All", "Step-by-Step - All"], {d: `This is either  "Envelopes", "Step-by-Step", "Last Step", "Envelopes - All", or "Step-by-Step - All"  indicating how results for multivalued cases (Time history, Nonlinear static or Multi-step static) are considered in the design.\n  - Envelope - considers enveloping values for Time History and Multi-step static and last step values for Nonlinear static.\n  - Step-by-Step - considers step by step values for Time History and Multi-step static and last step values for Nonlinear static.\n  - Last Step - considers last values for Time History, Multi-step static and Nonlinear static.\n  - Envelope - All - considers enveloping values for Time History, Multi-step static and Nonlinear static.\n  - Step-by-Step - All - considers step by step values for Time History, Multi-step static and Nonlinear static.`}],
+    ["Reinforcement", "RebarMaterial", "", null, "rebar", {d: "The reinforcement material used in concrete shell elements for design."}],
+    ["Country", "Country", "", "CEN Default", ["CEN Default", "Denmark", "Finland", "Germany", "Ireland", "Norway", "Poland", "Portugal", "Singapore", "Slovenia", "Sweden", "United Kingdom"], {d: "Country specific implementation considering country National Annex. CEN Default is the general version without an annex."}],
+    ["Reliability Class", "RelClass", "", "Class 2", ["Class 1", "Class 2", "Class 3"], {d: "Reliabilty class which defines a scale factor for load combinations. This is currently only used for Denmark, Finland, and Sweden."}],
+    ["Combination Equation", "CombEqn", "", "Eq. 6.10", ["Eq. 6.10", "Max of Eq. 6.10a/6.10b"], {d: "Design code combinations to consider. These are either generated from Eq. 6.10 or from both Eqs. 6.10a and 6.10b in the EN 1990:2002."}],
+    ["GammaC (concrete)", "GammaC", "", 1.5], ["GammaS (steel)", "GammaS", "", 1.15], ["AlphaCC (compression)", "AlphaCC", "", 1], ["AlphaCT (tension)", "AlphaCT", "", 1],
+    ["Crack Condition", "CrackCond", "", "Program Determined", ["Program Determined", "Cracked"], {d: "Toggle to select the crack condition of the shell element.\n\nIf Program Determined is selected, the program will perform the calculation according to EN 1992-2:2005 Annex LL (107) to check whether the shell elements are uncracked or cracked.\n\nIf Cracked is selected, the program will assume that the shell elements are cracked without performing the calculation according to EN 1992-2:2005 Annex LL (107)."}],
+    ["Shear Design Method", "ShrDesMet", "", "Method 1", ["Method 1", "Method 2"], {d: "Toggle to select the method to design for shear and shear reinforcement.\n\nMethod 1 considers increasing longitudinal reinforcement to increase concrete shear capacity (see Eurocode 2-2004 6.2.2(1) Eq. 6.2a.) But the total longitudinal reinforcement ratio is limited at 0.02. If with the maximum allowable amount of longitudinal reinforcement ratio of 0.02, the concrete shear capacity is still insufficient to resist shear demand, shear reinforcement will be provided.\n\nMethod 2 directly calculates required shear reinforcement. This method does not consider increasing longitudinal reinforcement to increase concrete shear capacity as described above in Method 1.\n\nPlease refer to Section 3.4.3 in the design manual for more details."}],
+    ["Cot(Theta)", "CotTheta", "", 1], ["Add Tensile Force due to Shear", "AddTenForce", "", "Yes", YN], ["Consider Shear Design?", "CShrDes", "", "Yes", YN]]},
   "composite_column|AISC 360-16": {items: [etgMulti, ...etgAisc(), ...etgPhi(0.75), ...etgOmega(), ["Ignore Seismic Code?", "SeismicCode", "IGNORESEISMICCODE", "No", YN], ["Ignore Special Seismic Load?", "SpSeisLoad", "IGNORESPECIALSEISMICLOAD", "No", YN],
     ["Is Doubler Plate Plug-Welded?", "PlugWelded", "ISDOUBLERPLATEPLUGWELDED", "Yes", YN], ["HSS Welding Type", "WeldingType", "HSSWELDINGTYPE", "ERW"], ["Reduce HSS Thickness?", "RHSSSThick", "REDUCEHSSTHICKNESS", "No", YN],
     ["Pattern Live Load Factor", "PatLLF", "PATTERNLLF", 0.75], ["Demand/Capacity Ratio Limit", "DCLimit", "SRLIMIT", 0.95], ["Max Number of Auto Iterations", "MaxIter", "MAXITERATION", 1]]},
@@ -8558,12 +8575,12 @@ const etgSpecs = {
       ["Super DL+LL Limit, L /", "SDLAndLLRat", "SLLIMIT", 240], ["Live Load Limit, L /", "LLRat", "LLLIMIT", 360], ["Total–Camber Limit, L/", "NetRat", "TLLIMIT", 240], ["Ieff Reduction Factor for Comp. Defl.", "IeffRed", "CREEPFACTOR", 1]]],
     ["Vibration", [["Vibration Criterion", "Criteria", "VIBRATIONCRITERION", "Walking", null, {d: "Vibration criterion to be considered in the design."}], ["Occupancy Category", "Occupancy", "OCCUPANCYCATEGORY", "Paper Office"],
       ["Damping Ratio", "Damp1", "DAMPINGRATIO", 0.025], ["Driving Force, P0", "DrivingForce", "", 65], ["Acceleration Limit, a0/g", "WalkAccel", "WALKINGACCELERATIONLIMIT", 0.005]]],
-    ["Prices", [["Optimize for Price?", "OptPrice", "", "Yes", YN, {d: "Toggle to consider price rather than steel weight when selecting the optimum beam section from an auto select section list."}], ["Steel Price ($), Price/lb", "SteelPrice", "", 1], ["Studs Price ($)", "StudPrice", "", 2], ["Camber Price ($), Price/lb", "CamberPrice", "", null]]],
+    ["Prices", [["Optimize for Price?", "OptPrice", "", "Yes", YN, {d: "Toggle to consider price rather than steel weight when selecting the optimum beam section from an auto select section list."}], ["Steel Price ($), Price/lb", "SteelPrice", "", 1], ["Studs Price ($)", "StudPrice", "", 2], ["Camber Price ($), Price/lb", "CamberPrice", "", 0.1]]],
     ["Factors", [["ϕ-b", "phib", "PHI-B", 0.9, null, {d: "Resistance factor for bending capacity in a steel beam alone."}], ["ϕ-bcpp", "phibcpp", "PHI-BCPP", 0.9], ["ϕ-v", "phiv", "PHI-V", 0.9], ["ϕ-c", "", "PHI-C", 0.9], ["ϕ-t", "", "PHI-T", 0.9], ["Reaction Factor", "ReacFact", "", 1]]]]},
   "shear_wall|ACI 318-19": {items: [etgMulti, ["Rebar Material", "RebarMat", "REBARMATERIAL", "A615Gr60", "rebar"], ["Rebar Shear Material", "RebarShrMat", "REBARSHEARMATERIAL", "A615Gr60", "rebar"],
     ["Design System Rho", "Rho", "RHO", 1], ["Design System Sds", "Sds", "SDS", 0.5], ["Seismic Design Category", "SDC", "SDC", "D"], ["System Overstrength Factor", "Omega0", "OMEGA0", 2.5], ["Importance Factor", "ImpFactor", "I", 1],
-    ["System R", "R", "R", 5], ["System Cd", "Cd", "CD", 5.5], ["Wall Ductility Type", "Ductility", "DUCTILITY", "Special Structural Wall"], ["Pier Critical Section (CS)", "CriticalSection", "CRITICALSECT", null, "stories"],
-    ["Ignore Beneficial Pu for Spandrel Design?", "IgnorePu", "IGNOREBENEFICIALPUINSPANDRELDESIGN", null, YN], ["Phi (Tension Controlled)", "PhiTen", "PHI-TCTRL", 0.9], ["Phi (Compression Controlled)", "PhiCompTied", "PHI-CCTRL", 0.65],
+    ["System R", "R", "R", 5], ["System Cd", "Cd", "CD", 5.5], ["Wall Ductility Type", "Ductility", "DUCTILITY", "Special Structural Wall"], ["Pier Critical Section (CS)", "CriticalSection", "CRITICALSECT", "NONE", "stories"],
+    ["Ignore Beneficial Pu for Spandrel Design?", "IgnorePu", "IGNOREBENEFICIALPUINSPANDRELDESIGN", "Yes", YN], ["Phi (Tension Controlled)", "PhiTen", "PHI-TCTRL", 0.9], ["Phi (Compression Controlled)", "PhiCompTied", "PHI-CCTRL", 0.65],
     ["Phi (Shear and/or Torsion)", "PhiShrTor", "PHI-SHEAR", 0.75], ["Phi (Shear Seismic)", "PhiShrSeis", "PHI-SHEARSEIS", 0.6], ["Pmax Factor", "PMax", "PMAXFACTOR", 0.8], ["Number of Curves", "NumCurves", "NUMCURVES", 24], ["Number of Points", "NumPoints", "NUMPOINTS", 11],
     ["Edge Design PT-Max", "PTMax", "PTMAX", 0.06], ["Edge Design PC-Max", "PCMax", "PCMAX", 0.04], ["Section Design IP-Max", "IPMax", "IPMAX", 0.04], ["Section Design IP-Min", "IPMin", "IPMIN", 0.0025], ["Utilization Factor Limit", "DCLimit", "UFLIMIT", 0.95]]},
   "shear_wall|AISC 360-22 Composite": {items: [etgMulti, ["Phi (Tension)", "PhiTen", "", 0.9], ["Phi (Compression)", "PhiComp", "", 0.9], ["Phi (Bending)", "PhiBending", "", 0.9], ["Phi (Shear)", "PhiShear", "", 0.9]]},
@@ -8590,6 +8607,26 @@ etgSpecs["slab|ACI 318-19"] = {tabs: [
     ["Top Fiber Tensile Stress / f'ci^(1/2)", "~", "", 3, null, etgPtOff], ["Bottom Fiber Tensile Stress / f'ci^(1/2)", "~", "", 3, null, etgPtOff], ["Extreme Fiber Compressive Stress / f'ci", "~", "", 0.6, null, etgPtOff], etgHead("Final Stresses:"),
     ["Top Fiber Tensile Stress / f'c^(1/2)", "~", "", 6, null, etgPtOff], ["Bottom Fiber Tensile Stress / f'c^(1/2)", "~", "", 6, null, etgPtOff], ["Extreme Fiber Compressive Stress / f'c", "~", "", 0.6, null, etgPtOff], etgHead("Sustained Stresses:"),
     ["Sustained Extreme Fiber Compressive Stress / f'c", "~", "", 0.45, null, {...etgPtOff, label: "Extreme Fiber Compressive Stress / f'c"}], ["Fraction of Live Load Considered", "LLFraction", "", 0.5]]]]};
+// ETABS 23.2's Concrete Slab Design Preferences (four pictures of 2026-12-30, Design/Concrete Slab Preferences ...): three tabs,
+// grey heading rows, no row numbers, the code under the grid. Every item is a field of ETABS's own table; another code's
+// Factors tab holds that code's own fields. A metric model starts at covers of its own (15, 15, 25, 40, 25 mm, bar 18). // ETABS itself
+const etgSlabFactors = {PhiTen: ["Phi Tension Controlled", 0.9], PhiComp: ["Phi Compression Controlled", 0.65], PhiShear: ["Phi Shear", 0.75], IncreaseFlexRebar: ["Increase Flexural Rebar For Enhanced Concrete Shear Capacity?", "No", YN],
+  OverwriteShearLambdas: ["Overwrite Shear Lambdas to One for Mats and Footings?", "Yes", YN], IgnorePu: ["Ignore Beneficial Pu in Slab Design?", "Yes", YN]};
+function etgSlabTabs(code, table) {
+  const aci = /^ACI 318/.test(code), head = (l, d) => [l, "", "", null, null, {head: true, d}], has = f => !(table || []).length || table.some(x => x.field === f), rest = new Set(["PatLLF"]), us = /^(in|ft)$/.test(hmU().l);
+  const cover = [head("Non-Prestressed Reinforcement:", "Non-Prestressed Reinforcement Specifications."), ["Clear Cover Top", "CoverTop", "", 0.75, null, {u: "in", mm: 15}], ["Clear Cover Bottom", "CoverBot", "", 0.75, null, {u: "in", mm: 15}], ["Preferred Bar Size", "BarSize", "", us ? "#6" : "18", "bars"],
+    ["Inner Slab Rebar Layer", "InnerLayer", "", "Layer B", ["Layer A", "Layer B"]], head("Post Tensioning"), ["CGS of Tendon Top", "PTCGSTop", "", 1, null, {u: "in", mm: 25}], ["CGS of Tendon for Bottom of Exterior Bay", "PTCGSBotExt", "", 1.75, null, {u: "in", mm: 40}],
+    ["CGS of Tendon for Bottom of Interior Bay", "PTCGSBotInt", "", 1, null, {u: "in", mm: 25}], head("Minimum Reinforcement"), ["Slab Type for Minimum Reinforcing", "SlabType", "", "Two Way", ["One Way", "Two Way"]]];
+  const pt = [["User Defined Allowable PT Stresses?", "UserStress", "", "No", YN, {d: 'Toggle to consider whether allowable stress ratios by user should be considered in design.  This is either "No" or "Yes".'}], head("Initial Stresses (Transfer):"), ["Concrete Strength Ratio at Transfer f'ci / f'c", "InitConcRat", "", 0.8],
+    ["Top Fiber Tensile Stress / f'ci^(1/2)", "InitTopTen", "", 3], ["Bottom Fiber Tensile Stress / f'ci^(1/2)", "InitBotTen", "", 3], ["Extreme Fiber Compressive Stress / f'ci", "InitExComp", "", 0.6], ["Extreme Fiber Tensile Stress", "InitExtTen", "", null], ["Extreme Fiber Compressive Stress", "InitExtComp", "", null],
+    head("Final Stresses:"), ["Top Fiber Tensile Stress / f'c^(1/2)", "FinTopTen", "", 6], ["Bottom Fiber Tensile Stress / f'c^(1/2)", "FinBotTen", "", 6], ["Final Extreme Fiber Compressive Stress / f'c", "FinExComp", "", 0.6, null, {label: "Extreme Fiber Compressive Stress / f'c"}], ["Extreme Fiber Tensile Stress / f'c", "FinExtTen", "", null],
+    head("Sustained Stresses:"), ["Sustained Extreme Fiber Compressive Stress / f'c", "SusExComp", "", 0.45, null, {label: "Extreme Fiber Compressive Stress / f'c"}], ["Sustained Extreme Fiber Tensile Stress", "SusExtTen", "", null, null, {label: "Extreme Fiber Tensile Stress"}], ["Fraction of Live Load Considered", "LLFraction", "", 0.5]]
+    .map(x => { const y = [...x]; if (/^(Init|Fin|Sus)(Top|Bot|Ex)/.test(x[1])) y[5] = {...(x[5] || {}), ...etgPtOff}; if (!aci && y[3] !== null && y[5] && y[5].off) y[3] = null; return y; });
+  const keep = l => l.filter(x => (x[5] || {}).head || has(x[1])); [...cover, ...pt].forEach(x => x[1] && rest.add(x[1]));
+  const sf = aci ? {} : safeFactorsOf(code), own = (table || []).filter(f => !rest.has(f.field)).map(f => { const w = etgSlabFactors[f.field] || []; return [w[0] || f.name, f.field, "", sf[f.field] ?? (aci || !/^Phi/.test(f.field) ? w[1] ?? null : null), w[2] || (/\?$/.test(f.name) ? YN : f.picks || null)]; });
+  const factors = aci && !own.length ? Object.entries(etgSlabFactors).map(([f, w]) => [w[0], f, "", w[1], w[2] || null]) : own;
+  return [["Factors", [...(aci || factors.some(x => /^Phi/.test(x[1])) ? [head("Resistance Factors:", "Resistance factors as described in the next few items.")] : []), ...factors]], ["Minimum Cover for Slabs", keep(cover)], ["P/T Stress Check", keep(pt)]];
+}
 // The concrete a new slab, wall or deck starts with. SAFE 20.1's new slab and new concrete sections start with CONC (Define/
 // Slab Property Data, 1-12; Frame Section Property Data, 1-29), not with a name of its own choice: SAFE's is the first concrete
 // in the model's order, which is also the order of its Define Materials list. ETABS's stays 4000Psi where the model has it.
@@ -8612,6 +8649,7 @@ const etgCodes = {
   composite: ["AISC 360-22", "AISC 360-16", "AISC 360-10", "AISC 360-05", "BS 5950-1990", "CSA S16-24", "CSA S16-19", "CSA S16-14", "Eurocode 4-2004", "IS 11384:2022", "KDS 14 31 80 : 2022"],
   composite_column: ["AISC 360-22", "AISC 360-16", "AISC 360-10", "CSA S16-19", "CSA S16-24", "Eurocode 4-2004", "IS 11384:2022", "KDS 14 31 00 : 2022"],
   joist: ["SJI-2010", "SJI 100-2020"],
+  slab: ["ACI 318-25", "ACI 318-19", "ACI 318-14", "ACI 318-11", "ACI 318-08", "AS 3600-2018", "AS 3600-09", "BS 8110-97", "CSA A23.3-19", "CSA A23.3-14", "Eurocode 2-2004", "Hong Kong CP 2013", "IS 456:2000", "KDS 14 20 00:2022", "Italian NTC 2008", "NZS 3101:2006", "Singapore CP 65:99", "SP 63.13330.2012"],
   shear_wall: ["ACI 318-25", "ACI 318-19", "ACI 318-14", "ACI 318-11", "ACI 318-08", "AS 3600-2018", "AS 3600-09", "BS 8110-97", "CSA A23.3-24", "CSA A23.3-19", "CSA A23.3-14", "Eurocode 2-2004", "Hong Kong CP 2013", "IS 456:2000", "KBC 2016", "KBC 2009", "KDS 14 20 00:2022", "Mexican RCDF 2017", "Mexican RCDF 2004", "NZS 3101:2006", "Singapore CP 65:99", "SP 63.13330.2012", "TS 500-2000(R2018)", "TS 500-2000"],
 };
 const etgWallTabs = [["Concrete", null], ["Composite", ["AISC 360-22 Composite"]], ["Masonry", ["ACI 530-11 Masonry"]]];
@@ -8628,18 +8666,21 @@ const etgE2kWords = {"EVERYSTEP-ALL": "Step-by-Step - All", "DIRECT ANALYSIS": "
 const etgFromE2k = (v, choices) => { const u = String(v).toUpperCase(); if (etgE2kWords[u]) return etgE2kWords[u]; if (u === "YES" || u === "NO") return u === "YES" ? "Yes" : "No"; const c = (choices || []).find(x => etgNorm(x) === etgNorm(v)); return c || v; };
 const etgToE2k = (v, choices) => { const w = Object.keys(etgE2kWords).find(k => etgE2kWords[k] === v); if (w) return w; if (choices === YN) return v.toUpperCase(); if (v !== "" && Number.isFinite(Number(v))) return v; if (choices && choices.includes(v)) return v; return null; };
 const etgLenM = {in: 0.0254, ft: 0.3048, m: 1, mm: 0.001, cm: 0.01};
-const etgUnit = u => { const l = hmU().l; return l === "in" || l === "ft" ? u : l; };
+// A metric model reads its section lengths in mm and a beam's span in m (Composite-Beam-Preferences-tab3, 2026-12-31).
+const etgUnit = u => { const l = hmU().l; return l === "in" || l === "ft" ? u : program !== "etabs" ? l : u === "ft" ? "m" : l === "cm" ? "cm" : "mm"; };
 const etgNum = x => String(Math.round(Number(x) * 1e6) / 1e6);
 // A length the form shows in inches or feet is kept in the model's own length unit: a model in feet keeps 0.375 for 4.5 in (2026-12-23).
 const etgLenShown = (v, u, toModel) => { const k = u && v !== "" && Number.isFinite(Number(v)) ? (etgLenM[etgUnit(u)] || 1) / (etgLenM[hmU().l] || 1) : 1; return k === 1 ? v : toModel ? String(Number((Number(v) * k).toPrecision(12))) : etgNum(v / k); };
 function etgDefault(it) {
   const [, , , d, , more] = it; if (d === null || d === undefined) return null;
   const u = more && more.u; if (!u) return String(d);
+  if (more.mm !== undefined && !/^(in|ft)$/.test(etgUnit(u))) return etgNum(more.mm * 0.001 / (etgLenM[etgUnit(u)] || 1));
   return etgNum(d * etgLenM[u] / (etgLenM[etgUnit(u)] || 1));
 }
 const etgSame = (a, b) => a !== null && b !== null && (String(a) === String(b) || (a !== "" && b !== "" && Number.isFinite(Number(a)) && Number(a) === Number(b)));
 // The form's items for a design and code: the pictured ones, else the code table's own items.
 function etgItems(kind, code, table) {
+  if (kind === "slab" && program !== "safe") return etgSlabTabs(code, table);
   const s = etgSpecs[kind + "|" + code];
   if (s) return s.tabs ? s.tabs : [["", s.items]];
   const named = {}; Object.keys(etgSpecs).filter(k => k.startsWith(kind + "|")).forEach(k => { const sp = etgSpecs[k]; (sp.tabs ? sp.tabs.flatMap(t => t[1]) : sp.items).forEach(it => { if (it[1] && it[1] !== "~" && !named[it[1]]) named[it[1]] = it[0]; }); });
@@ -8881,6 +8922,243 @@ async function etgWallOverwrites(pier, d) {
     hmSay(`Overwrites of ${labels.length} ${K}${labels.length === 1 ? "" : "s"} set.`); return true;
   }});
 }
+// ---- Display Design Info of walls, slabs and shells, and Display Crack Widths, as pictured (Design/Shear-Wall-Display, Slab-Design-finite-element,
+// Slab-Design-strip-based, Shell-Design-Results, Crack-Width and their lists, 2026-12-31). Every value shown is one of the design tables of the run;
+// what ETABS keeps out of its tables is said, not worked out. // ETABS itself
+const etgOptIn = '<style>.etgR label{display:block;margin:5px 0}.etgR label.off,.etgR .off{color:#999}.etgR input[type=text],.etgR input:not([type]){width:100%;box-sizing:border-box}</style>';
+const etgWallOut = [["Pier Longitudinal Reinforcing", "pier", ["long", "pmm"]], ["Pier Reinforcing Ratios", "pier", ["pct"]], ["Pier D/C Ratios", "pier", ["dc"]], ["Pier Shear Reinforcing", "pier", ["shear"]], ["Pier Edge/Boundary Zones Widths", "pier", ["bs", "be"]],
+  ["Spandrel Longitudinal Reinforcing", "spandrel", ["long"]], ["Spandrel Shear Reinforcing", "spandrel", ["shear"]], ["Spandrel Diagonal Shear Reinforcing", "spandrel", ["dg"]], ["Identify P-M Failure", "pier", "fail:pm"], ["Identify Shear Failure", "pier", "fail:shear"], ["Identify All Failures", "pier", "fail:all"],
+  ["Composite Wall - Pier D/C Ratios", "pier", ["dc"], /composite/i], ["Composite Wall - Spandrel D/C Ratios", "spandrel", ["dc"], /composite/i]];
+const etgWallIn = [["Materials", "pier", "etg:mat"], ["Pier Section Information", "pier", "etg:sec"]];
+function etgWallDisplay() {
+  const S = res.etgW || {kind: "out", out: 0, inp: 0}, grey = '<input class="grey" readonly style="width:100%;box-sizing:border-box">';
+  const go = d => {
+    const kind = q(d, "[name=wdK]:checked").value, i = kind === "out" ? q(d, "#wdO").selectedIndex : q(d, "#wdI").selectedIndex, [name, key, ids, only] = (kind === "out" ? etgWallOut : etgWallIn)[i]; res.etgW = {kind, out: kind === "out" ? i : S.out, inp: kind === "in" ? i : S.inp};
+    const fam = design.find(f => f.key === key); if (!fam || only && !fam.tables.some(t => only.test(t))) return etgNone(`${name}: the results hold no ${only ? "composite wall" : key} design. Run the analysis and the design first.`);
+    let id = ids; if (Array.isArray(ids)) { const have = designShows(fam).filter(x => ids.includes(x.id)); id = (ids.map(k => have.find(x => x.id === k)).find(Boolean) || {}).id; }
+    if (!id) return etgNone(name === "Pier Longitudinal Reinforcing" && designShows(fam).some(x => x.id === "pct") ? "The design table of these piers gives their reinforcing as a percentage only: pick Pier Reinforcing Ratios." : `${name}: the design tables of the run give no such value for this model.`);
+    showDesign(key, String(id).startsWith("fail:") ? "etg:" + id : id); res.dvalues = true; if (dview) dview.name = name; panes.forEach(p => p.diagSig = null); draw();
+  };
+  const d = dialog("Display Shear Wall Design Results", `<div style="display:grid;grid-template-columns:auto 230px;gap:9px 12px;align-items:center;padding:14px 12px"><label><input type="radio" name="wdK" value="out" ${S.kind === "out" ? "checked" : ""}> Design Output</label><span id="wdOw"></span><label><input type="radio" name="wdK" value="in" ${S.kind === "in" ? "checked" : ""}> Design Input</label><span id="wdIw"></span></div>`,
+    [["OK", go], ["Close"], ["Apply", x => { go(x); return false; }]], {width: 390, float: true});
+  const paint = () => { const out = q(d, "[name=wdK]:checked").value === "out"; q(d, "#wdOw").innerHTML = out ? `<select id="wdO" style="width:100%">${opts(etgWallOut.map(x => x[0]), etgWallOut[S.out][0])}</select>` : grey; q(d, "#wdIw").innerHTML = out ? grey : `<select id="wdI" style="width:100%">${opts(etgWallIn.map(x => x[0]), etgWallIn[S.inp][0])}</select>`; };
+  d.querySelectorAll("[name=wdK]").forEach(x => x.onchange = paint); paint();
+  return d;
+}
+const etgNone = t => { hmSay(t, true); return false; };
+// The views of their own these forms show: members that fail, a pier's material and section, and a slab's strips.
+function etgDesignView(fam, what) {
+  const byObj = new Map(), labels = [], mid = it => { const pts = it.objs.flatMap(o => o.type === "f" ? [o.a, o.b] : o.pts); return [0, 1, 2].map(i => pts.reduce((m, k) => m + k[i], 0) / pts.length); };
+  if (what === "strips") return etgStripView(fam);
+  if (what.startsWith("fail:")) {
+    const fails = it => { const words = it.rows.flatMap(r => r.fields.map((f, i) => /msg|status/i.test(f) ? String(r.raw[i] ?? "") : "")).filter(x => x && !/^no message/i.test(x)).join(" "), dc = it.ratio !== undefined && it.ratio > 1, vr = it.rows.some(r => r.vals.Vratio > 1);
+      const shear = vr || /shear/i.test(words), pm = dc && !(it.ratioField && /^v/i.test(it.ratioField)) || /p-?m|flexur|interaction|o\/s/i.test(words); return what === "fail:pm" ? pm : what === "fail:shear" ? shear : pm || shear || dc; };
+    for (const f of what === "fail:all" ? design.filter(x => x.key === "pier" || x.key === "spandrel") : [fam]) for (const it of f.list) { if (!it.objs.length) continue; const bad = fails(it); for (const o of it.objs) byObj.set(o.id, bad ? 2 : 0); if (bad) labels.push({at: mid(it), text: "O/S", dy: 0, objs: it.objs, v: 2, over: true}); }
+    const name = {"fail:pm": "Identify P-M Failure", "fail:shear": "Identify Shear Failure", "fail:all": "Identify All Failures"}[what];
+    dview = {fam, show: {id: "etg:" + what, name, ratio: true}, byObj, labels, lo: 0, hi: 1, k: 1, suffix: "", own: true, title: name}; if (!labels.length) hmSay(`${name}: no wall fails in the design tables of this run.`); return;
+  }
+  const secs = new Map((((hm.defs || {}).shell_sections) || []).map(x => [x.name, x]));
+  for (const it of fam.list) { if (!it.objs.length) continue; const val = k => { for (const r of it.rows) { const i = r.fields.findIndex(f => norm(f) === k); if (i >= 0 && r.raw[i]) return String(r.raw[i]); } return ""; };
+    const text = what === "mat" ? (secs.get(it.objs[0].section) || {}).material || "" : [val("piersec") || val("designtype"), val("edgebar") && `${val("edgebar")}@${fmt(+val("barspacing") || 0)}`, val("endbar") && "End " + val("endbar")].filter(Boolean).join("  "); if (!text) continue;
+    for (const o of it.objs) byObj.set(o.id, NaN); labels.push({at: mid(it), text, dy: 0, objs: it.objs}); }
+  dview = {fam, show: {id: "etg:" + what, name: what, a: what}, byObj, labels, lo: 0, hi: 1, k: 1, suffix: "", own: true, title: what === "mat" ? "Pier Materials" : "Pier Section Information"};
+}
+// Slab Design: the strips' reinforcing at their stations, from "Concrete Slab Design - Flexure and Shear Data".
+const etgAreaU = () => { const l = hmU().l; return l === "mm" ? [1e3, "mm²/m", 1, "mm²"] : l === "m" ? [1e6, "mm²/m", 1e6, "mm²"] : l === "cm" ? [1e2, "cm²/m", 1, "cm²"] : l === "in" ? [12, "in²/ft", 1, "in²"] : [144, "in²/ft", 144, "in²"]; };
+function etgSlabDisplay() {
+  const fam = design.find(f => f.key === "slab"), S = res.etgS || {basis: "fe", type: "flex", min: false, range: [0, 0], avg: "obj", dir: "1t", above: "none", layers: {}, top: true, bot: true, fill: true, vals: true, show: "int", env: true, sf: 1, ext: true}, A = etgAreaU();
+  const layers = new Set((fam ? fam.list : []).filter(i => i.key.startsWith("strip:")).map(i => i.key.split("|")[2] || "A")), rad = (n, v, now, t, off) => `<label class="${off ? "off" : ""}"><input type="radio" name="${n}" value="${v}" ${v === now ? "checked" : ""} ${off ? "disabled" : ""}> ${t}</label>`, chk = (id, on, t, off) => `<label class="${off ? "off" : ""}"><input type="checkbox" id="${id}" ${on ? "checked" : ""} ${off ? "disabled" : ""}> ${t}</label>`;
+  const d = dialog("Slab Design", '<div class="etgR"></div>', [["OK", x => go(x)], ["Close"], ["Apply", x => { go(x); return false; }]], {width: 640, float: true}); let bars = [], groups = null;
+  const typical = () => { const on = S.above === "typ", bs = S.typ !== "area", o = on ? "" : "disabled", box = (id, v) => on ? bs ? `<select id="${id}">${opts(bars.map(b => b.name), v)}</select>` : `<input id="${id}" value="${esc(v || "")}">` : '<input class="grey" readonly>';
+    return `<fieldset><legend class="${on ? "" : "off"}">Typical Uniform Reinforcing</legend><div style="padding-left:24px">${rad("sdT", "size", bs ? "size" : "area", "Define by Bar Size and Bar Spacing", !on)}${rad("sdT", "area", bs ? "size" : "area", "Define by Bar Area and Bar Spacing", !on)}</div>
+      <div class="${on ? "" : "off"}" style="display:grid;grid-template-columns:74px 1fr 80px;gap:6px 8px;align-items:center;padding:4px 8px 4px 24px"><span></span><span style="text-align:center">${bs ? "Bar Size" : "Bar Area"}</span><span>Spacing (${esc(hmU().l)})</span><span>Top</span>${box("sdT1", S.t1)}<input id="sdT2" ${o} class="${on ? "" : "grey"}" value="${on ? S.t2 || "" : ""}"><span>Bottom</span>${box("sdB1", S.b1)}<input id="sdB2" ${o} class="${on ? "" : "grey"}" value="${on ? S.b2 || "" : ""}"></div></fieldset>`; };
+  const above = () => `<fieldset><legend>Show Rebar Above Specified Value</legend>${rad("sdA", "none", S.above, "None")}${rad("sdA", "typ", S.above, "Typical Uniform Reinforcing Specified Below")}${rad("sdA", "obj", S.above, "Reinforcing Specified in Slab Rebar Objects")}</fieldset>`;
+  const head = () => `<fieldset><legend>Choose Display Type</legend><div style="display:grid;grid-template-columns:86px 1fr;gap:6px;align-items:center"><span>Design Basis</span><select id="sdB">${opts([["fe", "Finite Element Based"], ["strip", "Strip Based"]], S.basis)}</select><span>Display Type</span><select id="sdD">${opts(S.basis === "fe" ? [["flex", "Enveloping Flexural Reinforcement"]] : [["flex", "Enveloping Flexural Reinforcement"], ["shear", "Shear Reinforcement"]], S.type)}</select></div>${chk("sdMin", S.min, "Impose Minimum Reinforcing")}</fieldset>`;
+  const fe = () => `<div>${head()}<fieldset><legend>Contour Range</legend><div style="display:grid;grid-template-columns:140px 1fr 48px;gap:6px;align-items:center"><span>Minimum</span><input id="sdLo" value="${S.range[0]}"><span>${A[1]}</span><span>Maximum</span><input id="sdHi" value="${S.range[1]}"><span>${A[1]}</span></div></fieldset>
+      <fieldset style="flex:1"><legend>Contour Averaging at Nodes</legend>${rad("sdV", "none", S.avg, "None")}${rad("sdV", "obj", S.avg, "by Objects")}<div style="display:flex;justify-content:space-between;align-items:center">${rad("sdV", "grp", S.avg, "by Selected Groups")}<button type="button" id="sdG" style="width:86px">Set Groups...</button></div></fieldset></div>
+    <div><fieldset><legend>Reinforcing Direction and Location</legend>${[["1t", "Direction 1 &nbsp;- &nbsp;Top Rebar"], ["1b", "Direction 1 &nbsp;- &nbsp;Bottom Rebar"], ["2t", "Direction 2 &nbsp;- &nbsp;Top Rebar"], ["2b", "Direction 2 &nbsp;- &nbsp;Bottom Rebar"]].map(([v, t]) => rad("sdR", v, S.dir, t)).join("")}</fieldset>${above()}${typical()}
+      <fieldset><legend>Rebar Averaging At Peaks</legend>${chk("sdPk", S.peak, "Average At Peaks")}<div style="display:grid;grid-template-columns:1fr 90px;align-items:center;padding-left:18px">${chk("sdPw", true, `Max. Averaging Width &nbsp;(m)`, !S.peak)}<input id="sdPv" ${S.peak ? "" : 'readonly class="grey"'} value="${S.peak ? S.pw || "" : ""}"></div></fieldset></div>`;
+  const strip = () => `<div>${head()}<fieldset><legend>Rebar Location Shown</legend>${chk("sdTop", S.top, "Show Top Rebar")}${chk("sdBot", S.bot, "Show Bottom Rebar")}</fieldset>
+      <fieldset><legend>Reinforcing Display Type</legend>${rad("sdN", "int", S.show, "Show Rebar Intensity (Area/Unit Width)")}${rad("sdN", "tot", S.show, "Show Total Rebar Area for Strip")}${rad("sdN", "num", S.show, "Show Number of Bars of Size:")}<div class="${S.show === "num" ? "" : "off"}" style="display:grid;grid-template-columns:1fr 110px;gap:6px;align-items:center;padding:2px 8px 2px 24px"><span></span><span style="text-align:center">Bar Size</span><span>Top</span>${S.show === "num" ? `<select id="sdN1">${opts(bars.map(b => b.name), S.n1)}</select>` : '<input class="grey" readonly>'}<span>Bottom</span>${S.show === "num" ? `<select id="sdN2">${opts(bars.map(b => b.name), S.n2)}</select>` : '<input class="grey" readonly>'}</div></fieldset>
+      <fieldset><legend>Reinforcing Diagram</legend>${chk("sdE", S.env, "Show Reinforcing Envelope Diagram")}<div style="display:grid;grid-template-columns:1fr 86px;align-items:center;padding-left:26px"><span>Scale Factor</span><input id="sdF" value="${S.sf}"></div>${chk("sdX", S.ext, "Show Reinforcing Extent")}</fieldset></div>
+    <div><fieldset><legend>Choose Strip Direction</legend>${["A", "B", "Other"].map(l => chk("sdL" + l, layers.has(l) && S.layers[l] !== false && (S.layers[l] || l === [...layers][0]), "Layer " + l, !layers.has(l))).join("")}</fieldset>
+      <fieldset><legend>Display Options</legend>${chk("sdFi", S.fill, "Fill Diagram")}${chk("sdVa", S.vals, "Show Values at Controlling Stations on Diagram")}</fieldset>${above()}${typical()}</div>`;
+  const keep = () => { const g = (id, k) => { const e = d.querySelector(id); if (e) S[k] = e.type === "checkbox" ? e.checked : e.value; }, r = (n, k) => { const e = d.querySelector(`[name=${n}]:checked`); if (e) S[k] = e.value; };
+    g("#sdMin", "min"); g("#sdTop", "top"); g("#sdBot", "bot"); g("#sdE", "env"); g("#sdX", "ext"); g("#sdFi", "fill"); g("#sdVa", "vals"); g("#sdN1", "n1"); g("#sdN2", "n2"); g("#sdPk", "peak"); g("#sdPv", "pw"); g("#sdD", "type"); g("#sdT1", "t1"); g("#sdT2", "t2"); g("#sdB1", "b1"); g("#sdB2", "b2");
+    r("sdV", "avg"); r("sdR", "dir"); r("sdA", "above"); r("sdN", "show"); r("sdT", "typ"); if (d.querySelector("#sdF")) S.sf = Number(q(d, "#sdF").value) || 1; if (d.querySelector("#sdLo")) S.range = [Number(q(d, "#sdLo").value) || 0, Number(q(d, "#sdHi").value) || 0]; for (const l of ["A", "B", "Other"]) { const e = d.querySelector("#sdL" + l); if (e && !e.disabled) S.layers[l] = e.checked; } };
+  const paint = () => { q(d, ".etgR").innerHTML = etgOptIn + `<div style="display:grid;grid-template-columns:1fr 1.05fr;gap:10px">${S.basis === "fe" ? fe() : strip()}</div>`; q(d, ".etgR").querySelectorAll(":scope>div>div").forEach(x => { x.style.cssText = "display:flex;flex-direction:column"; });
+    q(d, "#sdB").onchange = () => { keep(); S.basis = q(d, "#sdB").value; if (S.basis === "fe") S.type = "flex"; paint(); }; d.querySelectorAll("[name=sdA],[name=sdT],[name=sdN],#sdPk").forEach(x => x.onchange = () => { keep(); paint(); }); if (d.querySelector("#sdG")) q(d, "#sdG").onclick = () => etrSelectGroups(); };
+  const go = x => { keep(); S.basis = q(x, "#sdB").value; res.etgS = S;
+    if (S.basis === "fe") return etgNone("The program gives finite element based slab reinforcing in its own window only, not in its tables: open this model there to see it. Strip Based shows the strips' reinforcing here.");
+    if (!fam || !fam.list.some(i => i.key.startsWith("strip:"))) return etgNone("The results hold no strip based slab design. Draw design strips, then run the analysis and Start Design.");
+    if (S.above === "obj") return etgNone("Reinforcing in slab rebar objects is not in the design table: pick None or Typical Uniform Reinforcing.");
+    S.bars = bars; showDesign("slab", "etg:strips"); };
+  hmRun("definition_data", {}, true).then(j => { bars = (j.result || {}).rebar_sizes || []; paint(); }); paint();
+  return d;
+}
+function etgStripView(fam) {
+  const S = res.etgS || {}, A = etgAreaU(), bar = n => (S.bars || []).find(b => b.name === n) || {}, labels = [], strips = [], shear = S.type === "shear"; let hi = 0;
+  const typ = side => { if (S.above !== "typ") return 0; const [n, sp] = side === "t" ? [S.t1, S.t2] : [S.b1, S.b2], a = S.typ === "area" ? +n : +bar(n).area; return a > 0 && +sp > 0 ? a / +sp : 0; };
+  const say = (v, n) => S.show === "num" ? String(Math.ceil(v / (+bar(n).area || Infinity) - 1e-9)) : String(+(v * (S.show === "int" ? A[0] : A[2])).toFixed(A[1].startsWith("mm") ? 0 : 3));
+  for (const it of fam.list) { if (!it.key.startsWith("strip:")) continue; const layer = it.key.split("|")[2] || "A"; if (S.layers && S.layers[layer] === false) continue;
+    const rows = it.rows.filter(r => r.at), one = side => rows.map(r => { const w = r.vals.ConcWidth || 0; let v = shear ? r.vals.VArea || 0 : Math.max(r.vals[side === "t" ? "FTopArea" : "FBotArea"] || 0, S.min ? r.vals[side === "t" ? "FTopAMin" : "FBotAMin"] || 0 : 0); v = Math.max(0, v - typ(side) * w); return S.show === "int" && !shear ? (w > 0 ? v / w : 0) : v; });
+    const t = S.top || shear ? one("t") : null, b = S.bot && !shear ? one("b") : null; hi = Math.max(hi, ...(t || [0]), ...(b || [0])); if (rows.length > 1) strips.push({at: rows.map(r => r.at), t, b});
+    if (S.vals) for (const [v, n, dy] of [[t, S.n1, -1], [b, S.n2, 1]]) { if (!v) continue; let k = 0; v.forEach((x, i) => { if (x > v[k]) k = i; }); if (v[k] > 0) labels.push({at: rows[k].at, pt: true, text: shear ? fmt(v[k]) : say(v[k], n), dy, objs: [], v: v[k], side: dy, strip: strips.length - 1, i: k}); } }
+  const names = [...new Set(fam.list.filter(i => i.key.startsWith("strip:")).map(i => i.key.split("|")[2] || "A"))].filter(l => !S.layers || S.layers[l] !== false), un = S.show === "int" ? A[1] : S.show === "tot" ? A[3] : "";
+  dview = {fam, show: {id: "etg:strips", name: "strips"}, byObj: new Map(), labels, strips, S, hi: hi || 1, lo: 0, k: 1, suffix: "", own: true,
+    title: `Slab Strip Design - Layer ${names.join(", ")} - ${shear ? "Shear Reinforcement" : `${S.top && S.bot ? "Top and Bottom" : S.top ? "Top" : "Bottom"} Reinforcement ${S.show === "int" ? "Intensity" : S.show === "tot" ? "Area" : "Number of Bars"} (Enveloping Flexural)`}${un && !shear ? ` [${un}]` : ""}`};
+}
+// A strip's diagram lies in the slab, top bars on one side of the strip and bottom bars on the other.
+function etgDrawStrips(p, g, to, T) {
+  const S = dview.S || {}, ext = Math.max(...dview.strips.map(s => Math.hypot(...sub(s.at[s.at.length - 1], s.at[0])))) * 0.12 * (S.sf || 1);
+  for (const s of dview.strips) { if (!s.at.some(q0 => ptShown(p, q0))) continue; const a = s.at[0], z = s.at[s.at.length - 1], L = Math.hypot(z[0] - a[0], z[1] - a[1]) || 1, n = [-(z[1] - a[1]) / L, (z[0] - a[0]) / L, 0];
+    for (const [v, side, c] of [[s.t, 1, "#c62828"], [s.b, -1, "#1a56c4"]]) { if (!v) continue; const base = s.at.map(to), top = s.at.map((q0, i) => to(add(q0, mul(n, side * v[i] / dview.hi * ext)))); if (base.concat(top).some(q0 => !q0[3])) continue;
+      if (S.env !== false) { g.beginPath(); base.forEach((q0, i) => i ? g.lineTo(q0[0], q0[1]) : g.moveTo(q0[0], q0[1])); top.slice().reverse().forEach(q0 => g.lineTo(q0[0], q0[1])); g.closePath(); if (S.fill) { g.globalAlpha = .35; g.fillStyle = c; g.fill(); g.globalAlpha = 1; } g.lineWidth = 1; g.strokeStyle = c; g.stroke(); }
+      if (S.ext) { g.lineWidth = 2.5; g.strokeStyle = c; for (let i = 1; i < v.length; i++) if (v[i - 1] > 0 || v[i] > 0) { g.beginPath(); g.moveTo(base[i - 1][0], base[i - 1][1]); g.lineTo(base[i][0], base[i][1]); g.stroke(); } } } }
+}
+// Concrete Shell Design Results: contours on the analysis mesh from "Concrete Shell Summary", which gives the bars, the shear bars and the crack value.
+const etgShellCase = "Concrete Shell Design";
+const etgShellOf = {As: (f, n) => [`As${n}${f}`, "Longitudinal Reinforcement Intensity As Diagram - " + (f === "Bot" ? "Bottom" : "Top") + " Direction " + n, 1], AsWs: () => ["Asw/s", "Shear Reinforcement Asw/s Diagram", 0], PhiMax: () => ["PhiMax", "Crack Phi Diagram", 0]};
+function etgShellDisplay() {
+  const A = etgAreaU(), S = res.etgSh || {comp: "As", face: "Top", dir: "1", copt: "Display on Undeformed Shape", lines: false, lw: 1, fill: true, transp: "0.0", values: false, arrows: false, avg: "None", range: [0, 0]};
+  const cols = [[["N11", "N11"], ["N22", "N22"], ["N12", "N12"]], [["NDes", "NDes"], ["Nc", "Nc"], ["fc", "fc"], ["PhiMax", "Crack Phi"]], [["As", "As"], ["LayerT", "Layer Thickness"], ["VRdc", "Vo/VRdc"], ["VRdmax", "Vo/VRdmax"], ["AsWs", "Asw/s"]]];
+  const d = dialog("Concrete Shell Design Results", `<div class="etr"><fieldset><legend>Component</legend><div style="display:grid;grid-template-columns:1fr 1fr 1.15fr;gap:0 8px">${cols.map(c => `<div>${c.map(([v, t]) => `<label style="display:block;margin:5px 0"><input type="radio" name="comp" value="${v}" ${S.comp === v ? "checked" : ""}>${t}</label>`).join("")}</div>`).join("")}</div></fieldset>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><fieldset><legend>Face</legend>${[["Top", "Top"], ["Bot", "Bottom"]].map(([v, t]) => `<label style="display:block;margin:5px 0"><input type="radio" name="shF" value="${v}" ${S.face === v ? "checked" : ""}>${t}</label>`).join("")}</fieldset>
+      <fieldset><legend>Direction</legend>${[["1", "Direction 1"], ["2", "Direction 2"]].map(([v, t]) => `<label style="display:block;margin:5px 0"><input type="radio" name="shD" value="${v}" ${S.dir === v ? "checked" : ""}>${t}</label>`).join("")}<label class="off" style="display:block;margin:5px 0"><input type="radio" name="shD" value="p" disabled>Principal</label></fieldset></div>
+    <fieldset><legend>Contour Appearance</legend><div class="etrCA"><span>Contour Option</span><select id="sO">${opts(["Display on Undeformed Shape", "Display on Deformed Shape", "Display in Extruded Form"], S.copt)}</select>
+      <label><input type="checkbox" id="sL" ${S.lines ? "checked" : ""}>Show Lines</label><span data-en="lw" class="r">Line Width</span><input type="number" min="1" max="10" step="1" id="sW" data-en="lw" value="${S.lines ? S.lw : ""}">
+      <label><input type="checkbox" id="sFl" ${S.fill ? "checked" : ""}>Show Fill</label><span class="r">Transparency</span><select id="sTr">${opts(["0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1.0"], S.transp)}</select>
+      <label><input type="checkbox" id="sV" ${S.values ? "checked" : ""}>Show Values</label><span></span><span></span><label><input type="checkbox" id="sA" ${S.arrows ? "checked" : ""}>Show Arrows</label></div></fieldset>
+    <fieldset><legend>Contour Values</legend><div class="etrMM"><span>Min/Max Range</span><input type="number" step="any" id="sMin" value="${S.range[0]}"><input type="number" step="any" id="sMax" value="${S.range[1]}"><span id="shU">${A[1]}</span></div>
+      <div class="etrRow3"><span>Contour Averaging at Nodes</span><select id="sAv">${opts(["None", "By Objects", "By Selected Groups"], S.avg)}</select><button id="sG" data-en="gr">Groups...</button></div></fieldset>
+    <fieldset><legend data-en="ss">Scaling</legend><div class="etrRow3"><label data-en="ss"><input type="radio" name="ss" value="auto" data-en="ss">Automatic</label><label data-en="ss"><input type="radio" name="ss" value="user" data-en="ss">User Scale Factor</label><input type="number" id="sSF" data-en="ss"></div></fieldset></div>`,
+    [["OK", x => etgApplyShell(x)], ["Close"], ["Apply", x => { etgApplyShell(x); return false; }]], {width: 400, float: true});
+  const sync = () => { etrEnable(d, "lw", q(d, "#sL").checked); etrEnable(d, "gr", q(d, "#sAv").value === "By Selected Groups"); etrEnable(d, "ss", q(d, "#sO").value !== "Display on Undeformed Shape"); q(d, "#shU").textContent = q(d, "[name=comp]:checked").value === "As" ? A[1] : ""; };
+  d.querySelectorAll("#sL,#sAv,#sO,[name=comp]").forEach(x => x.onchange = sync); q(d, "#sG").onclick = () => etrSelectGroups(); sync();
+  return d;
+}
+function etgApplyShell(d) {
+  const S = res.etgSh = {comp: q(d, "[name=comp]:checked").value, face: q(d, "[name=shF]:checked").value, dir: q(d, "[name=shD]:checked").value, copt: q(d, "#sO").value, lines: q(d, "#sL").checked, lw: +q(d, "#sW").value || 1, fill: q(d, "#sFl").checked, transp: q(d, "#sTr").value, values: q(d, "#sV").checked, arrows: q(d, "#sA").checked, avg: q(d, "#sAv").value, range: [etrNum(d, "#sMin"), etrNum(d, "#sMax")]};
+  const fam = design.find(f => f.key === "shell"), of = etgShellOf[S.comp], pick = of && of(S.face, S.dir);
+  if (!fam) return etgNone("The results hold no concrete shell design. Define a design request, then run the analysis and Start Concrete Shell Design.");
+  if (!pick || !fam.fields.some(f => norm(f.name) === norm(pick[0]))) return etgNone("The table of the concrete shell design does not give this component: it holds As in both directions and faces, Asw/s and Crack Phi. The program shows the others in its own window.");
+  const k = pick[2] ? etgAreaU()[0] : 1, m = new Map();
+  for (const it of fam.list) for (const r of it.rows) { const j = col(r.fields, "Joint"), v = r.vals[r.fields.find(f => norm(f) === norm(pick[0]))]; if (j < 0 || v === undefined) continue; const n = String(r.raw[j]); if (!m.has(n)) m.set(n, {[pick[1]]: [0, 0]}); const e = m.get(n)[pick[1]]; e[0] += v * k; e[1]++; }
+  shellRes.set(etgShellCase, m); if (!shellFields.some(s => s.name === pick[1])) shellFields.push({name: pick[1], derived: true});
+  res.etrS = {...(res.etrS || {type: "forces", face: "Visible Face", comp: "F11", scale: "auto", sf: 1}), copt: S.copt, lines: S.lines, lw: S.lw, fill: S.fill, transp: S.transp, values: S.values, avg: S.avg, range: S.range};
+  res.mode = "shell"; syncResults(); res.case = etgShellCase; res.comp = pick[1]; res.range = etrRange(...S.range); $("case").value = res.case; geometryDirty = true; geometryStamp++; pointsDirty = true; colourDirty = true; syncResults(); syncTools(); draw();
+}
+// Display Crack Widths: its form with the starting values ETABS shows. The widths themselves are in no table of the program. // ETABS itself
+async function etgCrackWidth() {
+  const defs = await hmDefs(), u = hmU(), len = u.l, D = etDU("secLen"), stress = etDU("stress"), slab = (defs.shell_sections || []).find(s => s.used && s.kind === "slab") || {}, fc = +((defs.materials || []).find(m => m.name === slab.material) || {}).fc || 0;
+  const psi = fc && stress && stress.back ? fc : 0, S0 = {kind: "case", face: "bot", kt: "0.4", k1: "0.8", k2: "0.5", k3: "3.4", k4: "0.425"}, S = {...S0, ...(res.etgC || {})}, cases = (defs.load_cases || []).map(c => c.name || c).filter(c => c !== "Modal"), combos = (defs.combinations || []).map(c => c.name || c), mm = v => String(+D.show(etStartM(v / 25.4, v, D, u)).toFixed(4));
+  // The rupture strength ETABS starts with is 4 times the root of f'c in psi (1.74 MPa for 4000 psi). // ETABS itself
+  const fct = (() => { const toPsi = {mm: {N: 145.037738, kN: 145037.738}, m: {N: 1.45037738e-4, kN: 0.145037738}, in: {lb: 1, kip: 1000}, ft: {lb: 1 / 144, kip: 1000 / 144}}[len], k = toPsi && toPsi[u.f]; return psi && k ? stress.show(4 * Math.sqrt(psi * k) / k) : ""; })();
+  const row = (l, id, v, un) => `<span>${l}</span><input id="${id}" value="${esc(v)}"><span>${un || ""}</span>`, box = on => on ? "" : '<input class="grey" readonly style="width:100%;box-sizing:border-box">';
+  const d = dialog("Crack Width", `<div class="etgR">${etgOptIn}<fieldset><legend>Load Case/Load Combination</legend><div style="display:grid;grid-template-columns:120px 150px;gap:4px;align-items:center"><label><input type="radio" name="cwK" value="case" checked> Load Case</label><span id="cwC"></span><label><input type="radio" name="cwK" value="combo" ${combos.length ? "" : "disabled"}> Load Combination</label><span id="cwB"></span></div></fieldset>
+    <fieldset><legend>Crack Location</legend><div style="display:grid;grid-template-columns:1fr 1fr"><label><input type="radio" name="cwF" value="bot" checked> Slab Bottom Face</label><label><input type="radio" name="cwF" value="top"> Slab Top Face</label></div></fieldset>
+    <fieldset><legend>EC2 - 2004 &nbsp;Parameters</legend><div style="display:grid;grid-template-columns:1fr 90px 34px;gap:6px;align-items:center">${row("Effective Concrete Rupture Strength", "cwR", fct === "" ? "" : String(+(+fct).toFixed(2)), esc(stress ? etgOverUnit("stress").label : ""))}${row("Parameter kt", "cwT", S.kt)}${row("Parameter k1", "cw1", S.k1)}${row("Parameter k2", "cw2", S.k2)}${row("Parameter k3", "cw3", S.k3)}${row("Parameter k4", "cw4", S.k4)}
+      ${row("Direction 1 - Clear Cover", "cwc1", mm(15), esc(D.label))}${row("Direction 1 - Equivalent Bar Diameter", "cwd1", mm(18), esc(D.label))}${row("Direction 2 - Clear Cover", "cwc2", mm(15), esc(D.label))}${row("Direction 2 - Equivalent Bar Diameter", "cwd2", mm(18), esc(D.label))}</div></fieldset>
+    <fieldset><legend>Scaling</legend><label><input type="radio" name="cwS" value="auto" checked> Automatic</label><div style="display:grid;grid-template-columns:1fr 50px 90px 34px;align-items:center"><label><input type="radio" name="cwS" value="user"> User Defined</label><span id="cwSl" class="off">Scale</span><input id="cwSv" class="grey" readonly><span></span></div></fieldset>
+    <fieldset><legend>Contour Range</legend><div style="display:grid;grid-template-columns:1fr 90px 34px;gap:6px;align-items:center">${row("Minimum", "cwLo", "0", esc(D.label))}${row("Maximum", "cwHi", "0", esc(D.label))}</div></fieldset><div style="text-align:center;padding:8px 0 0"><button type="button" id="cwD" style="width:110px">Reset Defaults</button></div></div>`,
+    [["OK", go], ["Close"], ["Apply", x => { go(x); return false; }]], {width: 410, float: true});
+  function go() { return etgNone("The program works crack widths out in its own window and gives them in none of its tables, so they are not shown here: open this model there and use the same form."); }
+  const start = [...d.querySelectorAll(".etgR input:not([type=radio])")].map(x => [x, x.value]);
+  const paint = () => { const c = q(d, "[name=cwK]:checked").value === "case"; q(d, "#cwC").innerHTML = c ? `<select style="width:100%">${opts(cases)}</select>` : box(); q(d, "#cwB").innerHTML = c ? box() : `<select style="width:100%">${opts(combos)}</select>`; const s = q(d, "[name=cwS]:checked").value === "user", v = q(d, "#cwSv"); v.readOnly = !s; v.className = s ? "" : "grey"; q(d, "#cwSl").className = s ? "" : "off"; };
+  d.querySelectorAll("[name=cwK],[name=cwS]").forEach(x => x.onchange = paint); q(d, "#cwD").onclick = () => start.forEach(([x, v]) => { x.value = v; }); paint();
+  return d;
+}
+// Shear Wall Design > Define General Pier Sections and Assign Pier Sections (pictures Pier-Sections, Pier-Sections-empty, Pier-Section-Data,
+// -from-pier, Pier-Uniform-Reinforcing, Pier-General-Reinforcing, Assign-Pier-Sections-submenu, 2026-12-31). A section is its base material and
+// the lines of its drawn shape, as the file holds them.
+const etgPierKept = async () => { const j = await hmPost({tool: "program_forms", args: {design: "pier_sections"}}).catch(() => null); return (j && j.ok && j.result.kept) || {}; };
+async function etgPierSections() {
+  await hmDefs(); const kept = await etgPierKept();
+  let list = Object.entries(kept).map(([n, v]) => ({n, was: n, v}));
+  const fill = (d, n) => { const l = q(d, "#hmList"); l.innerHTML = opts(list.map(p => p.n), n); l.onchange(); };
+  const d = listForm("Pier Sections", "Sections", list.map(p => p.n), [
+    ["Add Pier Section...", () => etgPierSection(null, list, x => { list.push(x); fill(d, x.n); })],
+    ["Add Copy of Pier Section...", n => { const p = list.find(x => x.n === n); if (p) etgPierSection({...p, was: null}, list, x => { list.push(x); fill(d, x.n); }); }],
+    ["Modify/Show Pier Section...", n => { const p = list.find(x => x.n === n); if (p) etgPierSection(p, list, x => { Object.assign(p, x, {was: p.was}); fill(d, p.n); }); }],
+    ["Delete Pier Section", n => { list = list.filter(x => x.n !== n); fill(d, (list[0] || {}).n); }]], n => d.querySelector('[data-a="2"]').click());
+  // OK and Cancel stand side by side here, and Add Copy is on with an empty list.
+  dfInto(d, "#lfR", true); const l = q(d, "#hmList"), grey = l.onchange, copy = d.querySelector('[data-a="1"]'); l.onchange = () => { grey(); copy.disabled = false; }; l.onchange();
+  const ok = d.querySelector(".df button"); ok.onclick = async () => {
+    const items = {}; for (const n of Object.keys(kept)) if (!list.some(p => p.n === n)) items["kept:" + n] = "";
+    for (const p of list) if (kept[p.n] !== p.v) items["kept:" + p.n] = p.v;
+    if (Object.keys(items).length) { const r = await hmRun("set_program_form", {design: "pier_sections", items}, true); if (!r.ok) return formError(d, r.error); }
+    d.close();
+  };
+  return d;
+}
+// Pier Section Data: the name and base material, a new section or one started from the walls of a pier at a story, and its Section Designer.
+async function etgPierSection(p, list, done) {
+  const u = hmU(), dd = (await hmRun("definition_data", {}, true)).result || {}, pd = (await hmRun("property_definitions", {}, true)).result || {}, bars = dd.rebar_sizes || [], M = pd.materials || []; sdMatTable = M;
+  const names = f => M.filter(m => f.test(m.type)).map(m => m.name), conc = names(/concrete/i), rmats = names(/rebar/i), smats = names(/steel/i);
+  let [mat, ...lines] = p ? p.v.split("\n") : [conc.includes("4000Psi") ? "4000Psi" : conc[0]], i = 1; while (list.some(x => x.n === "Pier" + i)) i++;
+  const piers = new Map(); areas.forEach(a => { const o = objOf(frames.length + areas.indexOf(a) + 1) || a; if (o.pier) { const st = o.story || String(o.name).split("@")[1] || ""; if (!piers.has(st)) piers.set(st, new Map()); const m = piers.get(st); m.set(o.pier, [...(m.get(o.pier) || []), a]); } });
+  const levels = stories.map(x => x.name).filter(n => piers.has(n)); if (levels.length > 1 && (stories.find(x => x.name === levels[0]) || {}).elevation < (stories.find(x => x.name === levels[levels.length - 1]) || {}).elevation) levels.reverse();
+  const d = dialog("Pier Section Data", `<fieldset><legend>General</legend><div style="display:grid;grid-template-columns:120px 1fr;gap:6px;align-items:center;padding:2px 10px"><span>Section Name</span><input id="psN" value="${esc(p && p.was !== null ? p.n : "Pier" + i)}"><span>Base Material</span><select id="psM">${opts(conc, mat)}</select></div></fieldset>
+    <fieldset><legend>Add Pier</legend><div style="padding:2px 10px"><label style="display:block"><input type="radio" name="psA" value="" checked> Add New Pier Section</label><label style="display:block;margin-top:8px"><input type="radio" name="psA" value="1" ${levels.length ? "" : "disabled"}> Start from Existing Wall Pier</label>
+      <div style="display:grid;grid-template-columns:86px 1fr;gap:6px;align-items:center;padding:6px 0 0 34px"><span>Story</span><span id="psSw"></span><span>Pier</span><span id="psPw"></span></div></div></fieldset>
+    <fieldset><legend>Define/Edit/Show Section</legend><div style="display:grid;grid-template-columns:120px 1fr;gap:6px;align-items:center;padding:2px 10px"><span>Modify/Show</span><button type="button" id="psD">Section Designer...</button></div></fieldset>`,
+    [["OK", x => { const n = q(x, "#psN").value.trim(); if (!n) return formError(x, "Give the section a name."), false; if (list.some(y => y !== p && y.n === n)) return formError(x, `There is a pier section named ${n} already.`), false;
+      if (/["\n]/.test(n)) return formError(x, "The name has no quotation mark."), false; const own = on() ? walls() : lines; done({n, was: null, v: [q(x, "#psM").value, ...own].join("\n")}); }], ["Cancel"]], {width: 340});
+  const on = () => !!q(d, "[name=psA]:checked").value;
+  // ETABS gives the started shape its bars' material and no other (CW2, 2026-12-31). // ETABS itself
+  // The walls as they stand in plan, about their own lower left corner: one straight wall lies along X from 0, as ETABS starts one (CW2).
+  let made = null;
+  const walls = () => {
+    const key = [q(d, "#psS").value, q(d, "#psP").value, q(d, "#psM").value].join("|"); if (made && made.key === key) return made.lines;
+    const all = (piers.get(q(d, "#psS").value) || new Map()).get(q(d, "#psP").value) || [], legs = [];
+    for (const a of all) { const z = Math.min(...a.pts.map(k => k[2])), at = a.pts.filter(k => Math.abs(k[2] - z) < tol() * 10), sec = (pd.shell_sections || []).find(k => k.name === a.section) || {}; if (at.length > 1) legs.push([at[0], at[at.length - 1], +sec.thickness || inTo(12, u)]); }
+    const turn = legs.length ? Math.atan2(legs[0][1][1] - legs[0][0][1], legs[0][1][0] - legs[0][0][0]) : 0, same = legs.every(([p0, p1]) => Math.abs(Math.sin(Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) - turn)) < 1e-6), by = same ? -turn : 0;
+    const rot = k => [k[0] * Math.cos(by) - k[1] * Math.sin(by), k[0] * Math.sin(by) + k[1] * Math.cos(by)];
+    const polys = legs.map(([p0, p1, t]) => { const a = rot(p0), b = rot(p1), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, n = [-(b[1] - a[1]) / L * t / 2, (b[0] - a[0]) / L * t / 2]; return [[a[0] - n[0], a[1] - n[1]], [b[0] - n[0], b[1] - n[1]], [b[0] + n[0], b[1] + n[1]], [a[0] + n[0], a[1] + n[1]]]; });
+    const x0 = Math.min(...polys.flat().map(k => k[0])), y0 = Math.min(...polys.flat().map(k => k[1])), bar = (bars[0] || {}).name, D = etDU("secLen"), at = v => +v.toPrecision(9);
+    const shapes = polys.map(P => ({known: true, type: "POLYGON", material: rmats[0] || q(d, "#psM").value, rebarMat: "", reinf: !!bar, poly: P.map(k => [at(Math.abs(k[0] - x0) < 1e-9 ? 0 : k[0] - x0), at(Math.abs(k[1] - y0) < 1e-9 ? 0 : k[1] - y0)]),
+      edges: [0, 1, 2, 3].map(() => ({size: bar, spacing: at(etStartM(10, 250, D, u)), cover: at(etStartM(1, 25, D, u))})), corners: [bar, bar, bar, bar]}));
+    made = {key, lines: sdCompose({head: [], shapes}, "Pier")}; return made.lines;
+  };
+  const paint = () => {
+    const s0 = q(d, "#psS") ? q(d, "#psS").value : levels[0], grey = '<input class="grey" readonly style="width:100%;box-sizing:border-box">';
+    q(d, "#psSw").innerHTML = on() ? `<select id="psS" style="width:100%">${opts(levels, s0)}</select>` : grey; q(d, "#psPw").innerHTML = on() ? `<select id="psP" style="width:100%">${opts([...(piers.get(s0) || new Map()).keys()])}</select>` : grey;
+    if (on()) q(d, "#psS").onchange = paint;
+  };
+  d.querySelectorAll("[name=psA]").forEach(x => x.onchange = paint); paint();
+  q(d, "#psD").onclick = () => { const from = on(); hmSdWindow(from ? walls() : lines, q(d, "#psM").value, conc, rmats, bars, u, sd => { const now = sdCompose(sd, "Pier"); if (from) made = {...made, lines: now}; else lines = now; }, smats, true); };
+  return d;
+}
+// The piers of the walls picked, the overwrites table of their code, and one way to set the same values on each.
+async function etgPiersPicked() {
+  const dd = (await hmRun("definition_data", {}, true)).result, picked = [...sel].map(objOf).filter(o => o && o.pier); await hmDefs();
+  if (!dd || !picked.length) { if (dd) etgSay("Select the walls of a pier first: give them a pier label with Assign > Shell > Pier Label..."); return null; }
+  const labels = [...new Map(picked.map(o => { const st = o.story || String(o.name).split("@")[1] || ""; return [o.pier + "@" + st, [o.pier, st]]; })).values()], secs = (await hmRun("property_definitions", {}, true)).result || {}, sec = (secs.shell_sections || []).find(s => s.name === picked[0].section) || {};
+  const table = Object.keys(dd.tables).find(t => t.startsWith("Shear Wall Pier Design Overwrites") && !/Composite/.test(t)); if (!table) { etgSay("The model's shear wall code has no pier overwrites."); return null; }
+  const rowsOf = l => dd.tables[table].rows.filter(r => r.Pier === l), now = rowsOf(labels[0][0]).find(r => r.Story === labels[0][1]) || {}, val = k => now[k] && now[k] !== etgPD ? now[k] : null;
+  const set = async (x, values) => { for (const l of new Set(labels.map(y => y[0]))) { const rows = rowsOf(l).map(r => ({...r}));
+      for (const [, st] of labels.filter(y => y[0] === l)) { let r = rows.find(y => y.Story === st); if (!r) rows.push(r = {Pier: l, Story: st}); for (const [k, v] of Object.entries(values)) if (v === null) delete r[k]; else r[k] = v; }
+      const j = await hmRun("define_table_rows", {table, name: l, rows: rows.filter(r => Object.keys(r).some(k => k !== "Pier" && k !== "Story" && r[k]))}, true); if (!j.ok) { x ? formError(x, j.error) : etgSay(j.error); return false; } }
+    hmSay(`${labels.length} pier${labels.length === 1 ? "" : "s"} set.`); return true; };
+  return {dd, labels, sec, val, set, bars: (dd.rebar_sizes || []).map(b => String(b.name)), mats: ((hm.defs || {}).materials || []).filter(m => /concrete/i.test(m.type)).map(m => m.name)};
+}
+const etgPierCheck = v => `<fieldset><legend>Check/Design</legend><div style="padding:2px 14px"><label style="display:block"><input type="radio" name="puC" value="Check" ${v === "Design" ? "" : "checked"}> Reinforcement to be Checked</label><label style="display:block;margin-top:8px"><input type="radio" name="puC" value="Design" ${v === "Design" ? "checked" : ""}> Reinforcement to be Designed</label></div></fieldset>`;
+async function etgPierUniform() {
+  const P = await etgPiersPicked(); if (!P) return; const D = etDU("secLen"), u = hmU(), row = (l, c, un) => `<span>${l}</span>${c}<span>${un || ""}</span>`, len = (k, i, mm) => D.show(P.val(k) ?? etStartM(i, mm, D, u)), grid = 'style="display:grid;grid-template-columns:150px 1fr 30px;gap:6px;align-items:center;padding:2px 10px"';
+  return dialog("Uniform Reinforcing Assignment to Pier", `<fieldset><legend>Pier Material</legend><div ${grid}>${row("Material", `<select id="puM">${opts(P.mats, P.val("Material") || (P.mats.includes(P.sec.material) ? P.sec.material : P.mats[0]))}</select>`)}</div></fieldset>
+    <fieldset><legend>Distributed Bars</legend><div ${grid}>${row("Bar Size", `<select id="puE">${opts(P.bars, P.val("EdgeBar") || P.bars[0])}</select>`)}${row("Spacing", `<input id="puS" value="${len("EdgeBarSpc", 10, 250)}">`, esc(D.label))}${row("Clear Cover for Rebar", `<input id="puV" value="${len("ClearCover", 1, 25)}">`, esc(D.label))}</div></fieldset>
+    <fieldset><legend>End/Corner Bars</legend><div ${grid}>${row("Bar Size", `<select id="puB">${opts(P.bars, P.val("EndBar") || P.bars[0])}</select>`)}</div></fieldset>${etgPierCheck(P.val("DesignCheck"))}`,
+    [["OK", async x => { const s = Number(q(x, "#puS").value), c = Number(q(x, "#puV").value); if (!(s > 0) || !(c >= 0)) { formError(x, "The spacing is a number more than 0, and the cover 0 or more."); return false; }
+      return P.set(x, {PierSecType: "Uniform Reinforcing Section", Material: q(x, "#puM").value, EdgeBar: q(x, "#puE").value, EdgeBarSpc: String(D.back(s)), ClearCover: String(D.back(c)), EndBar: q(x, "#puB").value, DesignCheck: q(x, "[name=puC]:checked").value, PierSecBot: null, PierSecTop: null}); }], ["Cancel"]], {width: 360});
+}
+async function etgPierGeneral() {
+  const P = await etgPiersPicked(); if (!P) return; const names = ["NONE", ...Object.keys(await etgPierKept())], box = (id, l, v) => `<div><div style="margin-bottom:3px">${l}</div><select id="${id}" size="8" style="width:100%;height:130px">${names.map(n => `<option ${n === (v && names.includes(v) ? v : "NONE") ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>`;
+  return dialog("Assign General Reinforcing Pier Sections", `<fieldset><legend>Pier Sections</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:2px 8px">${box("pgB", "Section at Bottom", P.val("PierSecBot"))}${box("pgT", "Section at Top", P.val("PierSecTop"))}</div></fieldset>${etgPierCheck(P.val("DesignCheck"))}`,
+    [["OK", async x => { const b = q(x, "#pgB").value, t = q(x, "#pgT").value; if ((b === "NONE") !== (t === "NONE")) { formError(x, "Pick a section at the bottom and at the top."); return false; }
+      return P.set(x, b === "NONE" ? {PierSecType: null, PierSecBot: null, PierSecTop: null} : {PierSecType: "General Reinforcing Section", PierSecBot: b, PierSecTop: t, DesignCheck: q(x, "[name=puC]:checked").value}); }], ["Cancel"]], {width: 330});
+}
+// Simplified C & T Design opens no form.
+async function etgPierSimple() { const P = await etgPiersPicked(); if (P) await P.set(null, {PierSecType: "Simplified C and T", PierSecBot: null, PierSecTop: null}); }
 // Concrete Slab Design > View/Revise Flexural Design Overwrites (pictures Slab-FE-Overwrites and Slab-Strip-Overwrites, 2026-12-30):
 // Material, Cover, Live Load Reduction and Design Option of the slabs picked, or the same of a strip with its layer and type.
 const etgSlabForm = (mats, w, covers) => ({
@@ -8912,6 +9190,30 @@ async function etgSlabOverwrites(names, table) {
 }
 // A strip is drawn over the slab and not picked in the view, so with more than one the form asks which first.
 // What a design form needs first, said in a box as the program says it.
+// The programs' own calculator (picture CSI-Calculator, 2026-12-31): Shift+Enter in a number's box opens it with the box's value; OK
+// puts the result in the box. What its View and Edit menus hold is in no picture (docs/NOT-PROVEN.md).
+let csiCalcRad = false;
+function csiCalcValue(text) {
+  const t = String(text).trim().toLowerCase(), words = {sin: 1, cos: 1, tan: 1, asin: 1, acos: 1, atan: 1, sqrt: 1, abs: 1, exp: 1, ln: 1, log: 1, pi: 1};
+  if (!t || !/^[-+*/^().,\d\sa-z]*$/.test(t) || (t.match(/[a-z]+/g) || []).some(w => !words[w] && w !== "e") || /\de\D*$|[a-z]\s+[a-z]/.test(t.replace(/\de[-+]?\d/g, "1"))) return NaN;
+  const k = csiCalcRad ? 1 : Math.PI / 180, F = {sin: x => Math.sin(x * k), cos: x => Math.cos(x * k), tan: x => Math.tan(x * k), asin: x => Math.asin(x) / k, acos: x => Math.acos(x) / k, atan: x => Math.atan(x) / k, sqrt: Math.sqrt, abs: Math.abs, exp: Math.exp, ln: Math.log, log: Math.log10, pi: Math.PI};
+  try { const v = Function(...Object.keys(F), `"use strict"; return (${t.replace(/\^/g, "**")});`)(...Object.values(F)); return typeof v === "number" && Number.isFinite(v) ? v : NaN; } catch { return NaN; }
+}
+function csiCalculator(box) {
+  const near = box.nextElementSibling && box.nextElementSibling.classList.contains("un") ? box.nextElementSibling.textContent.trim() : "", tr = box.closest("tr"), named = tr ? /,\s*([^,]{1,8})$/.exec((tr.querySelector("td.l") || tr.cells[0] || {}).textContent || "") : null;
+  const unit = near || (named ? named[1].trim() : "");
+  const d = dialog("CSI Calculator", `<div style="display:flex;gap:18px;margin:-4px 0 8px">${["View", "Edit", "Angles", "Close"].map(x => `<span data-cm="${x}" style="cursor:default">${x}</span>`).join("")}</div>
+    <fieldset><legend id="ccL"></legend><div style="display:grid;grid-template-columns:60px 1fr;gap:16px 8px;align-items:center;padding:8px 4px"><span>Formula</span><input id="ccF" value="${esc(box.value)}" autocomplete="off"><span>Result</span><input id="ccR" readonly></div></fieldset>`,
+    [["OK", x => { const v = csiCalcValue(q(x, "#ccF").value); if (!Number.isFinite(v)) { formError(x, "The formula gives no number."); return false; } box.value = String(+v.toPrecision(12)); ["input", "change"].forEach(e => box.dispatchEvent(new Event(e, {bubbles: true}))); }], ["Cancel"]], {width: 500});
+  const show = () => { q(d, "#ccL").textContent = `Calculate Formula   (${unit ? `Textbox Units: ${unit};   ` : ""}Angles Used in Trig Functions: ${csiCalcRad ? "Radians" : "Degrees"})`; const v = csiCalcValue(q(d, "#ccF").value); q(d, "#ccR").value = Number.isFinite(v) && q(d, "#ccF").value.trim() !== box.value.trim() ? String(+v.toPrecision(12)) : ""; };
+  q(d, "#ccF").oninput = show; q(d, "#ccF").select(); show();
+  d.querySelectorAll("[data-cm]").forEach(b => b.onclick = () => { const m = b.dataset.cm; if (m === "Close") d.close(); else if (m === "Angles") { csiCalcRad = !csiCalcRad; show(); } else hmSay(`What the calculator's ${m} menu holds is not known here yet.`); });
+  return d;
+}
+document.addEventListener("keydown", e => {
+  const b = e.target; if (e.key !== "Enter" || !e.shiftKey || !b || b.tagName !== "INPUT" || !/^(text|number|)$/.test(b.type) || b.readOnly || b.disabled || !b.closest(".dlg") || b.id === "ccF" || (b.value.trim() !== "" && !Number.isFinite(Number(b.value)))) return;
+  e.preventDefault(); e.stopPropagation(); csiCalculator(b);
+}, true);
 const etgSay = text => dialog(progLabel(program), `<p style="max-width:380px">${esc(text)}</p>`, [["OK"]], {width: 420});
 async function etgStripOverwrites(name) {
   await hmDefs(); const list = ((await hmRun("extra_definitions", {}, true)).result || {}).strips || [];
@@ -8953,7 +9255,7 @@ async function etgPrefs(kind, code, tab) {
   const r = j.result, row = Object.fromEntries((r.items || []).map(x => [x.field, x.value])), e2k = r.e2k || {}, kept = r.kept || {};
   (r.items || []).forEach(x => { x.picks = (r.picks || {})[x.field]; }); // ETABS's own lists, for a code no picture shows (DesignPreferences.cs)
   const defs = hm.defs || {}, rebars = (defs.materials || []).filter(m => /rebar/i.test(m.type || "")).map(m => m.name), stories = (defs.stories || []).map(s => s.name || s).filter(Boolean);
-  const safeSlab = program === "safe" && kind === "slab", bars = safeSlab ? ((((await hmRun("definition_data", {}, true)) || {}).result || {}).rebar_sizes || []).map(b => String(b.name)) : [], tabs = etgItems(kind, code, r.items), wall = kind === "shear_wall", composite = kind === "composite" || safeSlab;
+  const safeSlab = program === "safe" && kind === "slab", slab = kind === "slab" && !safeSlab, bars = safeSlab || slab ? ((((await hmRun("definition_data", {}, true)) || {}).result || {}).rebar_sizes || []).map(b => String(b.name)) : [], tabs = etgItems(kind, code, r.items), wall = kind === "shear_wall", composite = kind === "composite" || safeSlab || slab;
   const sameCode = etgNorm(code) === etgNorm(now);
   // The items with their values now (table, else the .e2k for the design's own code, else kept, else default).
   const all = [];
@@ -8962,53 +9264,57 @@ async function etgPrefs(kind, code, tab) {
   if (safeSlab && sameCode) for (const [f, w] of [["PhiTen", "PHITENACI"], ["PhiComp", "PHICOMPACI"], ["PhiShear", "PHISHEARACI"], ["CoverTop", "COVERTOP"], ["CoverBot", "COVERBOT"], ["PTCGSTop", "PTCGSTOP"], ["PTCGSBotExt", "PTCGSBOTEXT"], ["PTCGSBotInt", "PTCGSBOTINT"]])
     if ((row[f] === undefined || row[f] === "") && e2k[w] !== undefined) { row[f] = String(e2k[w]); held.add(f); }
   tabs.forEach(([t, items], ti) => items.forEach(it => {
-    const [label, f, e, , ch] = it, choices = ch === "rebar" ? rebars : ch === "stories" ? stories : ch === "bars" ? [...new Set([String(etgDefault(it)), ...bars])] : ch;
+    const [label, f, e, , ch] = it, choices = ch === "rebar" ? rebars : ch === "stories" ? ["NONE", ...stories] : ch === "bars" ? [...new Set([String(etgDefault(it)), ...bars])] : ch;
     let v = f && f !== "~" && row[f] !== undefined && row[f] !== "" ? row[f] : e && sameCode && e2k[e] !== undefined ? etgFromE2k(e2k[e], choices) : kept[label] !== undefined ? kept[label] : null;
-    const def = etgDefault(it);
+    const def = kind === "shell" && ch === "rebar" ? rebars[0] ?? null : etgDefault(it);
     if (v !== null) v = etgLenShown(v, it[5] && it[5].u);
+    if (ch === "stories" && /^none$/i.test(v || "")) v = "NONE";
     if (v === null) v = def === null ? "" : def;
     all.push({tab: ti, it, label, f, e, choices, def, v, was: v, more: it[5] || {}});
   }));
   const key = x => kind + "|" + code + "|" + x.label;
   const vals = () => { const o = {}; all.forEach(x => { if (x.f && x.f !== "~") o[x.f] = x.v; if (x.e) o[x.e] = x.v; }); return o; };
-  const unitLabel = x => { const l = x.more.label || x.label; return x.more.u ? `${l}, ${etgUnit(x.more.u)}` : l; };
+  const unitLabel = x => { const l = x.more.label || x.label; return x.more.u ? `${l}, ${etgUnit(x.more.u)}` : /^(in|ft)$/.test(hmU().l) ? l : l.replace("Price/lb", "Price/N"); };
+  const shown = x => x.more.u === "in" && etgUnit("in") === "mm" && x.v !== "" && Number.isFinite(+x.v) ? String(Math.round(+x.v * 10 + 1e-6) / 10) : x.v; // mm to one place, as pictured; the value itself is kept
   let cur = 0, picked = new Set([0]), activeTab = wall ? Math.max(0, etgWallTabs.findIndex(t => t[1] && t[1].includes(code))) : 0;
   const wallCodes = t => etgWallTabs[t][1] || etgCodes.shear_wall;
   const css = `<style>.etgG{border-collapse:collapse;width:100%;font-size:12px;background:#fff}.etgG th{background:#f0f0f0;border:1px solid #a0a0a0;font-weight:normal;padding:3px}.etgG td{border:1px solid #a0a0a0;padding:0 4px;height:24px}
     .etgG td.n{background:#fff;width:40px;text-align:center;white-space:nowrap}.etgG td.l{background:#f0f0f0;white-space:nowrap}.etgComp .etgG td.l{color:var(--group)}.etgG td.v{text-align:center;width:34%}.etgG tr.sel td.l{background:#0a64c8;color:#fff!important}.etgG tr.off td.v{background:#d4d4d4;color:#000}.dlg .etgG tr.off td.v :is(input,select):disabled{background:none;color:#000;border:0;opacity:1}.etgComp .etgDesc{background:var(--field)}.etgBox>button{min-width:82px}.etgBox>button+button{margin-left:9px;min-width:100px}
-    .etgG td.v select,.etgG td.v input{width:100%;border:0;background:transparent;text-align:center;text-align-last:center;font:inherit;color:inherit}.etgG .b{color:#1515ff}.etgG .k{color:#000}.etgG .r{color:#e00000}
+    .etgG td.v select,.etgG td.v input{width:100%;border:0;padding:0!important;background:transparent;text-align:center;text-align-last:center;font:inherit;color:inherit}.etgG .b{color:#1515ff}.etgG .k{color:#000}.etgG .r{color:#e00000}
     .etgWrap{height:410px;overflow:auto;border:1px solid #808080;background:#a0a0a0}.etgBox{border:1px solid #c8c8c8;padding:6px 8px;margin:0}.etgBox legend{color:#1a3a9a}.etgDesc{height:360px;background:#e8e8e8;border:1px solid #c8c8c8;padding:4px;white-space:pre-wrap;font-size:12px;overflow:auto}
-    .etgKey{display:grid;grid-template-columns:50px 1fr;gap:10px 4px;font-size:12px}.etgTabs{display:flex;gap:0;margin-bottom:-1px}.etgTabs button{border:1px solid #c8c8c8;border-bottom:0;background:#f4f4f4;padding:2px 8px;font-size:12px;min-width:0}.etgTabs button.on{background:#fff;position:relative;top:1px}</style>`;
+    .etgKey{display:grid;grid-template-columns:50px 1fr;gap:10px 4px;font-size:12px}.etgTabs{display:flex;gap:0;margin-bottom:-1px}.etgTabs button{border:1px solid #c8c8c8;border-bottom:0;background:#f4f4f4;padding:2px 8px;font-size:12px;min-width:0}.etgTabs button.on{background:#fff;position:relative;top:1px}
+    .etgS{table-layout:fixed}.etgS th{text-align:left;background:#fff;padding-left:6px}.etgS th:first-child{width:54%}.etgS td.l{overflow:hidden;text-overflow:ellipsis}</style>`;
   const shownIn = t => all.filter(x => x.tab === t && (!x.more.show || x.more.show(vals())));
   const color = x => etg.changed.has(key(x)) ? "r" : x.def !== null && etgSame(x.v, x.def) ? "b" : "k";
   const grid = () => {
     const t = composite ? activeTab : 0, list = shownIn(t), two = list.length + (composite ? 0 : 1) >= 10, num = i => two ? String(i).padStart(2, "0") : String(i);
     // SAFE's grid has no number column, and grey heading rows (Resistance Factors:, Post Tensioning...).
-    if (safeSlab) return `<table class="etgG"><thead><tr><th>Item</th><th>Value</th></tr></thead><tbody>${list.map(x => { const n = all.indexOf(x), off = x.more.off && x.more.off(vals());
-      if (x.more.head) return `<tr class="off"><td class="l">${esc(x.label)}</td><td class="v"></td></tr>`;
-      return `<tr data-i="${n}" class="${off ? "off" : ""} ${picked.has(n) ? "sel" : ""}"><td class="l ${off ? "" : color(x)}">${esc(unitLabel(x))}</td><td class="v ${off ? "" : color(x)}">${x.choices && x.choices.length && !off ? `<select data-v="${n}">${opts(x.choices, x.v)}</select>` : `<input data-v="${n}" value="${esc(x.v)}" ${off ? "disabled" : ""}>`}</td></tr>`; }).join("")}</tbody></table>`;
+    if (safeSlab || slab) return `<table class="etgG${slab ? " etgS" : ""}"><thead><tr><th>Item</th><th>Value</th></tr></thead><tbody>${list.map(x => { const n = all.indexOf(x), off = x.more.off && x.more.off(vals());
+      if (x.more.head) return `<tr class="off" ${slab ? `data-i="${n}"` : ""}><td class="l">${esc(x.label)}</td><td class="v"></td></tr>`;
+      return `<tr data-i="${n}" class="${off ? "off" : ""} ${picked.has(n) ? "sel" : ""}"><td class="l ${off || slab ? "" : color(x)}" ${slab ? `title="${esc(unitLabel(x))}"` : ""}>${esc(unitLabel(x))}</td><td class="v ${off ? "" : color(x)}">${x.choices && x.choices.length && !off ? `<select data-v="${n}">${opts(x.v === "" ? ["", ...x.choices] : x.choices, x.v)}</select>` : `<input data-v="${n}" value="${esc(slab ? shown(x) : x.v)}" ${off ? "disabled" : ""}>`}</td></tr>`; }).join("")}</tbody></table>`;
     const codeRow = composite ? "" : `<tr data-i="code" class="${picked.has("code") ? "sel" : ""}"><td class="n">${cur === "code" ? "&#9654; " : ""}${num(1)}</td><td class="l">Design Code</td><td class="v b"><select id="etgCode">${opts(wall ? wallCodes(activeTab) : etgCodes[kind] || (d.codes || []).map(c => etgDisplayCode(kind, c)), code)}</select></td></tr>`;
     return `<table class="etgG"><thead><tr><th></th><th>Item</th><th>Value</th></tr></thead><tbody>${codeRow}${list.map((x, i) => { const n = all.indexOf(x), off = x.more.off && x.more.off(vals());
-      return `<tr data-i="${n}" class="${off ? "off" : ""} ${picked.has(n) ? "sel" : ""}"><td class="n">${cur === n ? "&#9654; " : ""}${num(i + (composite ? 1 : 2))}</td><td class="l">${esc(unitLabel(x))}</td><td class="v ${off ? "" : color(x)}">${x.choices && x.choices.length ? `<select data-v="${n}" ${off ? "disabled" : ""}>${opts(x.choices, x.v)}</select>` : `<input data-v="${n}" value="${esc(x.v)}" ${off ? "disabled" : ""}>`}</td></tr>`; }).join("")}</tbody></table>`;
+      return `<tr data-i="${n}" class="${off ? "off" : ""} ${picked.has(n) ? "sel" : ""}"><td class="n">${cur === n ? "&#9654; " : ""}${num(i + (composite ? 1 : 2))}</td><td class="l">${esc(unitLabel(x))}</td><td class="v ${off ? "" : color(x)}">${x.choices && x.choices.length ? `<select data-v="${n}" ${off ? "disabled" : ""}>${opts(x.v === "" ? ["", ...x.choices] : x.choices, x.v)}</select>` : `<input data-v="${n}" value="${esc(shown(x))}" ${off ? "disabled" : ""}>`}</td></tr>`; }).join("")}</tbody></table>`;
   };
-  const descOf = i => i === "code" ? etgDesc["Design Code"] : (all[i] && (all[i].more.d || etgDesc[all[i].label])) || (all[i] ? all[i].label : "");
+  const descOf = i => i === "code" ? (kind === "composite_column" && program === "etabs" ? "Design Code" : etgDesc["Design Code"]) : (all[i] && (all[i].more.d || etgDesc[all[i].label])) || (all[i] ? all[i].label : "");
   const title = () => `${safeSlab ? "Concrete Design" : d.name} Preferences for ${wall ? (activeTab ? wallCodes(activeTab)[0] : code) : code}`;
-  const codeList = safeSlab ? [...etgSafeSlabCodes, ...(d.codes || []).map(c => etgDisplayCode(kind, c)).filter(c => !etgSafeSlabCodes.includes(c))] : etgCodes.composite;
+  const codeList = safeSlab ? [...etgSafeSlabCodes, ...(d.codes || []).map(c => etgDisplayCode(kind, c)).filter(c => !etgSafeSlabCodes.includes(c))] : slab ? [...etgCodes.slab, ...(d.codes || []).map(c => etgDisplayCode(kind, c)).filter(c => !etgCodes.slab.includes(c))] : etgCodes.composite;
   const tabBar = composite ? `<div class="etgTabs">${tabs.map((t, i) => `<button type="button" data-t="${i}" class="${i === activeTab ? "on" : ""}">${esc(t[0])}</button>`).join("")}</div>`
     : wall ? `<div class="etgTabs">${etgWallTabs.map((t, i) => `<button type="button" data-w="${i}" class="${i === activeTab ? "on" : ""}">${esc(t[0])}</button>`).join("")}</div>` : "";
   const scope = composite ? "Current Tab" : "Selected Items";
-  const body = `${css}<div class="${composite && !safeSlab ? "etgComp" : ""}" style="display:grid;grid-template-columns:${safeSlab ? "470px" : composite ? "470px 34px" : "480px"} 1fr;gap:10px">
+  const body = `${css}<div class="${composite && !safeSlab ? "etgComp" : ""}" style="display:grid;grid-template-columns:${safeSlab || slab ? "470px" : composite ? "470px 34px" : "480px"} 1fr;gap:10px">
     <div><fieldset class="etgBox" style="padding:8px">${tabBar}<div class="etgWrap" id="etgWrap">${grid()}</div>
       ${composite ? `<div style="display:flex;justify-content:center;gap:40px;align-items:center;margin-top:10px"><span>Design Code</span><select id="etgCode" style="width:160px">${opts(codeList, code)}</select></div>` : ""}</fieldset>
       <div style="display:flex;gap:10px;margin-top:6px"><fieldset class="etgBox"><legend>Set To Default Values</legend><button type="button" id="etgDA">All Items</button> <button type="button" id="etgDS">${scope}</button></fieldset>
       <fieldset class="etgBox"><legend>Reset To Previous Values</legend><button type="button" id="etgRA">All Items</button> <button type="button" id="etgRS">${scope}</button></fieldset></div></div>
-    ${composite && !safeSlab ? `<div style="align-self:center"><button type="button" id="etgMore" title="Edit the selected item's value">...</button></div>` : ""}
+    ${composite && !safeSlab && !slab ? `<div style="align-self:center"><button type="button" id="etgMore" title="Edit the selected item's value">...</button></div>` : ""}
     <div><fieldset class="etgBox"><legend>Item Description</legend><div class="etgDesc" id="etgDesc">${safeSlab ? "" : esc(descOf(composite ? all.indexOf(shownIn(activeTab)[0]) : "code"))}</div></fieldset>
       <fieldset class="etgBox" style="margin-top:8px"><legend>Explanation of Color Coding for Values</legend><div class="etgKey"><b style="color:#1515ff">Blue:</b><span>Default Value</span><b>Black:</b><span>Not a Default Value</span><b style="color:#e00000">Red:</b><span>Value that has changed during the current session</span></div></fieldset>${composite && !safeSlab || safeSlab ? `<div id="etgOK"></div>` : ""}</div></div>`;
   const dlg = dialog(title(), body, [["OK", () => { etgSave(); }], ["Cancel"]], {width: composite ? 800 : 740});
   if (composite) cur = all.indexOf(shownIn(activeTab)[0]); else cur = "code"; picked = new Set(); // no item is picked as it opens (pictured Design/10, 20, 30, 60; SAFE with the description blank)
   if (!composite) cur = null;
-  if (composite && !safeSlab) { dfInto(dlg, "#etgOK", true); q(dlg, ".df").style.paddingTop = "28px"; } // OK and Cancel at the right, under the colours (picture 30)
+  // OK and Cancel stand level with the All Items buttons (Composite-Beam- and Concrete Slab Preferences pictures, 2026-12-31).
+  if (composite && !safeSlab) { dfInto(dlg, "#etgOK", true); q(dlg, "#etgOK").parentElement.style.cssText = "display:flex;flex-direction:column"; q(dlg, "#etgOK").style.cssText = "margin:auto 0 12px"; } // OK and Cancel at the right, under the colours (picture 30)
   if (safeSlab) { dfInto(dlg, "#etgOK", true); q(dlg, "#etgOK").parentElement.style.cssText = "display:flex;flex-direction:column"; q(dlg, "#etgOK").style.cssText = "margin:auto 0 10px"; dlg.classList.add("sfPref"); }
   const redraw = () => { q(dlg, "#etgWrap").innerHTML = grid(); wire(); q(dlg, ".dt b").textContent = title(); };
   function wire() {
@@ -9028,7 +9334,7 @@ async function etgPrefs(kind, code, tab) {
   q(dlg, "#etgDS").onclick = () => set(x => x.def, inScope);
   q(dlg, "#etgRA").onclick = () => set(x => x.was, () => true);
   q(dlg, "#etgRS").onclick = () => set(x => x.was, inScope);
-  dlg.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { activeTab = +b.dataset.t; const f = shownIn(activeTab)[0]; cur = f ? all.indexOf(f) : 0; picked = new Set([cur]); dlg.querySelectorAll("[data-t]").forEach(x => x.classList.toggle("on", x === b)); redraw(); q(dlg, "#etgDesc").textContent = safeSlab ? "" : descOf(cur); if (safeSlab) picked = new Set(); });
+  dlg.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { activeTab = +b.dataset.t; const f = shownIn(activeTab)[0]; cur = f ? all.indexOf(f) : 0; picked = new Set(program === "etabs" ? [] : [cur]); dlg.querySelectorAll("[data-t]").forEach(x => x.classList.toggle("on", x === b)); redraw(); q(dlg, "#etgDesc").textContent = safeSlab ? "" : descOf(cur); if (safeSlab) picked = new Set(); });
   dlg.querySelectorAll("[data-w]").forEach(b => b.onclick = () => { const t = +b.dataset.w; if (t === activeTab) return; dlg.close(); etgPrefs(kind, t ? etgWallTabs[t][1][0] : (etgWallTabs.some(w => w[1] && w[1].includes(now)) ? "ACI 318-19" : now), t); });
   const more = q(dlg, "#etgMore"); if (more) more.onclick = () => { const b = dlg.querySelector(`[data-v="${cur}"]`); if (b && !b.disabled) b.focus(); };
   function etgSave() {
@@ -9077,7 +9383,7 @@ async function safeDesignCombos() {
 // pictured ones; SAFE 20.1's Check has no Yes (Ehab, issue 784, 2026-12-22). Specify... opens the pictured Punching Shear
 // Specified Perimeter or Punching Shear User Specified Support/Load Size (2026-12-23): the .EDB keeps the size as P7 has it
 // and the user effective depth as U1 has it. A corner's radius, a null segment (F6-radius) and the check's own openings
-// (F6-opening) are kept since 2026-12-23; the openings' form is not pictured, so it has the columns of the program's table. Reinforcement starts at what ETABS's own file holds before it is set: Orthogonal, 345 MPa, 10 and 75 mm (P0).
+// (F6-opening) are kept since 2026-12-23. Reinforcement starts at what ETABS's own file holds before it is set: Orthogonal, 345 MPa, 10 and 75 mm (P0).
 // The forms show mm and MPa, or in and ksi in a US model, whatever the model's own units are.
 const etgPunchU = () => { const u = hmU(), us = /^(in|ft)$/i.test(u.l), F = {n: 1, kn: 1000, kgf: 9.80665, tonf: 9806.65, lb: 4.4482216152605, kip: 4448.2216152605}[u.f.toLowerCase()] || 1000, L = {mm: .001, cm: .01, m: 1, in: .0254, ft: .3048}[u.l] || 1;
   const len = L / (us ? .0254 : .001), str = F / (L * L) / 1e6 / (us ? 6.894757293168 : 1), n = v => +(+v).toPrecision(10);
@@ -9088,48 +9394,84 @@ function etgPunchSize(now, U, done) {
     ${r("Support/Load X Dimension", "psX", now[0], U.l)}${r("Support/Load Y Dimension", "psY", now[1], U.l)}${r("Counterclockwise Angle from Global X Axis to Support/Load X Axis", "psA", now[2], "deg")}</div></fieldset>`,
     [["OK", x => { const v = ["#psX", "#psY", "#psA"].map(k => q(x, k).value.trim() === "" ? NaN : +q(x, k).value); if (!v.every(isFinite) || v[0] <= 0 || v[1] <= 0) return formError(x, "The dimensions are numbers more than 0, the angle a number."), false; done(v); }], ["Cancel"]], {width: 440});
 }
+// The grid, the sketch on its squared paper and the notes the Specified Perimeter and Specified Openings forms share, as ETABS 23.2
+// draws them (Design/Punching-Specified-Perimeter, -null-segment, Punching-Specified-Openings, -rectangle, -circle, 2026-12-31).
+const etgPunchCss = `<style>.pvG{border-collapse:collapse;background:#fff}.pvG th{font-weight:400;padding:3px 2px;border:1px solid #888;background:#fff;white-space:normal}.pvG td{border:1px solid #888;padding:0;height:20px}.pvG td:first-child,.pvG th:first-child{width:22px;text-align:center;background:#f0f0f0;font-size:9px}.pvG td.no{background:#e6e6e6;text-align:center}.pvG input,.pvG select{width:100%;border:0;background:transparent;text-align:center;box-sizing:border-box;font:inherit;appearance:none}.pvG td.on,.pvG td.on input,.pvG td.on select{background:#0078d7;color:#fff}</style>`;
+const etgPunchPaper = `<defs><pattern id="pvQ" width="8" height="8" patternUnits="userSpaceOnUse" x="-60" y="-60"><path d="M8 0H0V8" fill="none" stroke="#555" stroke-width=".5"/></pattern></defs><rect x="-60" y="-60" width="120" height="120" fill="url(#pvQ)"/><path d="M-60 0H60M0 60V-60" stroke="#ff0000" stroke-width=".7"/>`;
+const etgPunchAxes = `<path d="M0 0H34M29 -3L35 0L29 3M0 0V-32M-3 -27L0 -33L3 -27" stroke="#0000ff" stroke-width="1.4" fill="none"/><text x="26" y="-5" font-size="10" fill="#0000ff">X</text><text x="4" y="-26" font-size="10" fill="#0000ff">Y</text>`;
+const etgPunchNotes = list => `<fieldset><legend>Notes</legend><div style="display:grid;grid-template-columns:18px 1fr;gap:9px 0;padding:2px 6px 8px">${list.map((t, i) => `<span>${i + 1}.</span><span>${t}</span>`).join("")}</div></fieldset>`;
+// The pointer's place on the sketch, in the box under it.
+const etgPunchAt = (d, svg, out, scale) => { q(d, svg).onmousemove = e => { const r = q(d, svg).getBoundingClientRect(), at = v => +(v * scale()).toPrecision(2); q(d, out).value = `${at((e.clientX - r.left) / r.width * 120 - 60)}, ${at(60 - (e.clientY - r.top) / r.height * 120)}`; }; q(d, svg).onmouseleave = () => { q(d, out).value = ""; }; };
 function etgPunchPerimeter(now, U, done) {
-  const start = now.map(p => p.slice()); let rows = now.map(p => p.slice()), pick = -1;
-  const d = dialog("Punching Shear Specified Perimeter", `<style>#pvG th{font-weight:400;padding:2px}#pvG td{border:1px solid #ccc;padding:0}#pvG input,#pvG select{width:100%;border:0;background:transparent;text-align:center;box-sizing:border-box;font:inherit}#pvG tr.on td{background:#cfe4fa}</style>
-    <div style="display:grid;grid-template-columns:400px 160px;gap:12px"><div><fieldset style="margin:0"><legend>Punching Shear Specified Perimeter</legend><div style="height:190px;overflow-y:auto;border:1px solid #888"><table id="pvG" style="width:100%;border-collapse:collapse;table-layout:fixed"><thead><tr><th>Point or Segment</th><th>Point X-Coord</th><th>Point Y-Coord</th><th>Point Radius (${U.l})</th><th>Segment Is Null</th></tr></thead><tbody></tbody></table></div></fieldset>
-      <fieldset><legend>Notes</legend><ol style="margin:0;padding-left:20px"><li>Segment 1 is from point 1 to point 2, etc.&nbsp; Last segment is from point n to point 1.</li><li>The specified perimeter must be a polygon defined using at least three points.&nbsp; The polygon edges can not cross each other.</li><li>The X and Y coordinates are measured relative to the selected point object location.</li><li>When the selected point object is at the end of a column object the X and Y coordinates are measured in the column local 2 and 3 axes directions, respectively (bottom column controls when both top and bottom column exist).&nbsp; In all other cases the offsets are measured in the global X and Y directions.</li></ol></fieldset></div>
-      <div><div style="border:1px solid #888;background:#fff;color:#000;padding:4px"><b><u>Segment Legend</u></b>${[["Regular", "#a02020"], ["Null", "#20c0c0"], ["Selected", "#c020c0"]].map(([n, c]) => `<div style="display:flex;justify-content:space-between;align-items:center">${n}<span style="width:60px;border-top:2px solid ${c}"></span></div>`).join("")}</div>
-        <svg id="pvP" viewBox="-60 -60 120 120" style="width:100%;height:160px;background:#fff;border:1px solid #888"></svg><div>X, Y (${U.l})</div><button type="button" id="pvR" style="width:100%;margin-top:30px">Reset to Default</button></div></div>`,
+  const start = now.map(p => p.slice()); let rows = now.map(p => p.slice()), pick = now.length, big = 1;
+  const d = dialog("Punching Shear Specified Perimeter", `${etgPunchCss}<div style="display:grid;grid-template-columns:380px 150px;gap:16px"><div><fieldset style="margin:0"><legend>Punching Shear Specified Perimeter</legend><div style="height:190px;overflow-y:auto;border:1px solid #888;background:#fff"><table id="pvG" class="pvG" style="width:100%;table-layout:fixed"><thead><tr><th></th><th>Point or Segment</th><th>Point<br>X-Coord</th><th>Point<br>Y-Coord</th><th>Point Radius (${U.l})</th><th>Segment Is Null</th></tr></thead><tbody></tbody></table></div></fieldset>
+      ${etgPunchNotes(["Segment 1 is from point 1 to point 2, etc.&nbsp; Last segment is from point n to point 1.", "The specified perimeter must be a polygon defined using at least three points.&nbsp; The polygon edges can not cross each other.", "The X and Y coordinates are measured relative to the selected point object location.", "When the selected point object is at the end of a column object the X and Y coordinates are measured in the column local 2 and 3 axes directions, respectively (bottom column controls when both top and bottom column exist).&nbsp; In all other cases the offsets are measured in the global X and Y directions."])}</div>
+      <div id="pvC" style="display:flex;flex-direction:column"><div style="border:1px solid #888;background:#fff;color:#000;padding:2px 4px"><b><u>Segment Legend</u></b>${[["Regular", "#800000"], ["Null", "#00e0e0"], ["Selected", "#ff00ff"]].map(([n, c]) => `<div style="display:flex;justify-content:space-between;align-items:center">${n}<span style="width:60px;border-top:2px solid ${c}"></span></div>`).join("")}</div>
+        <svg id="pvP" viewBox="-60 -60 120 120" style="width:100%;height:150px;background:#fff;border:1px solid #888;margin-top:2px"></svg><div style="display:flex;gap:6px;align-items:center;margin-top:3px"><span style="white-space:nowrap">X, Y (${U.l})</span><input id="pvA" class="grey" readonly style="flex:1;min-width:0"></div><button type="button" id="pvR" style="align-self:center;margin-top:60px;min-width:116px">Reset to Default</button></div></div>`,
     [["OK", x => {
-      if (rows.some(r => r.slice(0, 3).some(v => v === "" || !isFinite(+v)) || +r[2] < 0)) return formError(x, "Each point has an X, a Y and a radius of 0 or more."), false;
-      if (rows.length < 3) return formError(x, "The specified perimeter needs at least three points."), false;
-      const P = rows.map(r => [+r[0], +r[1]]), n = P.length, side = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
-      for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) { if (i === 0 && j === n - 1) continue; const a = P[i], b = P[i + 1], c = P[j], e = P[(j + 1) % n]; if (side(a, b, c) * side(a, b, e) < 0 && side(c, e, a) * side(c, e, b) < 0) return formError(x, `The polygon edges can not cross each other: segments ${i + 1} and ${j + 1} do.`), false; }
+      // ETABS says no more than this (Punching-Illegal-polygon-message).
+      const bad = () => { etgWarn("Illegal polygon!"); return false; };
+      if (rows.some(r => r.slice(0, 3).some(v => v === "" || !isFinite(+v)) || +r[2] < 0) || !etgPunchLegal(rows)) return bad();
       done(rows.map(r => [...r.slice(0, 3).map(Number), r[3] || "No"]));
-    }], ["Cancel"]], {width: 620});
-  // The last row is the new point's, as the pictured grid's empty one: typing in it adds the point.
+    }], ["Cancel"]], {width: 580});
+  dfInto(d, "#pvC");
+  const sketch = () => {
+    const ok = rows.filter(r => r[0] !== "" && r[1] !== "" && isFinite(+r[0]) && isFinite(+r[1])); big = Math.max(1e-9, ...ok.flatMap(r => [Math.abs(+r[0]), Math.abs(+r[1])]));
+    const at = r => [+r[0] / big * 47, -r[1] / big * 47];
+    q(d, "#pvP").innerHTML = etgPunchPaper + etgPunchAxes + (ok.length > 1 ? ok.map((r, i) => { const [a, b] = [at(r), at(ok[(i + 1) % ok.length])]; return `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke-width="1.2" stroke="${i === pick ? "#ff00ff" : r[3] === "Yes" ? "#00e0e0" : "#800000"}"/>` + (i === pick ? `<circle cx="${a[0]}" cy="${a[1]}" r="2.2" fill="#ff00ff"/>` : ""); }).join("") : "")
+      + (etgPunchLegal(rows) ? "" : `<text x="0" y="18" font-size="10" fill="#ff0000" text-anchor="middle">Illegal polygon!&#160; See note</text><text x="0" y="29" font-size="10" fill="#ff0000" text-anchor="middle">2.</text>`);
+  };
+  const mark = () => d.querySelectorAll("#pvG tbody tr").forEach(t => { const i = +t.dataset.i, on = i === pick; t.cells[0].textContent = i === rows.length ? (on ? "\u25b6*" : "*") : on ? "\u25b6" : ""; });
+  // The last row is the new point's: typing in it adds the point.
   const paint = () => {
-    q(d, "#pvG tbody").innerHTML = [...rows, null].map((r, i) => `<tr data-i="${i}" class="${i === pick ? "on" : ""}"><td style="text-align:center;background:#eee">${r ? i + 1 : "*"}</td>${[0, 1, 2].map(k => `<td><input data-k="${k}" value="${r ? r[k] : ""}"></td>`).join("")}<td>${r ? `<select data-k="3">${opts(["No", "Yes"], r[3] || "No")}</select>` : ""}</td></tr>`).join("");
-    const ok = rows.filter(r => isFinite(+r[0]) && isFinite(+r[1])), big = Math.max(1e-9, ...ok.flatMap(r => [Math.abs(+r[0]), Math.abs(+r[1])])), at = r => [+r[0] / big * 48, -r[1] / big * 48];
-    q(d, "#pvP").innerHTML = `<path d="M-58 0H58M0 58V-58" stroke="#e08080" stroke-width=".5" stroke-dasharray="3 1 1 1"/><path d="M0 0H20M0 0V-20" stroke="#2030c0" stroke-width="1.5"/>` + (ok.length > 1 ? ok.map((r, i) => { const [a, b] = [at(r), at(ok[(i + 1) % ok.length])]; return `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${i === pick ? "#c020c0" : r[3] === "Yes" ? "#20c0c0" : "#a02020"}"/>`; }).join("") : "");
+    q(d, "#pvG tbody").innerHTML = [...rows, null].map((r, i) => `<tr data-i="${i}"><td></td><td class="no">${r ? i + 1 : ""}</td>${[0, 1, 2].map(k => `<td><input data-k="${k}" value="${r ? r[k] : ""}"></td>`).join("")}<td>${r ? `<select data-k="3">${opts(["No", "Yes"], r[3] || "No")}</select>` : ""}</td></tr>`).join("");
+    mark(); sketch();
     d.querySelectorAll("#pvG [data-k]").forEach(x => { const i = +x.closest("tr").dataset.i, k = +x.dataset.k;
-      x.onfocus = () => { if (pick !== i) { pick = i; d.querySelectorAll("#pvG tbody tr").forEach(t => t.classList.toggle("on", +t.dataset.i === i)); } };
-      x.onkeydown = e => { if (e.key === "Delete" && e.ctrlKey && rows[i]) { rows.splice(i, 1); pick = -1; paint(); } };
+      x.onfocus = () => { d.querySelectorAll("#pvG td.on").forEach(t => t.classList.remove("on")); x.parentElement.classList.add("on"); if (pick !== i) { pick = i; mark(); sketch(); } };
+      x.onkeydown = e => { if (e.key === "Delete" && e.ctrlKey && rows[i]) { rows.splice(i, 1); pick = rows.length; paint(); } };
       x.onchange = () => { if (!rows[i]) { if (x.value.trim() === "") return; rows.push([0, 0, 0, "No"]); } rows[i][k] = x.value.trim(); if (k < 2 && rows[i][0] === "" && rows[i][1] === "") rows.splice(i, 1); paint(); }; });
   };
-  q(d, "#pvR").onclick = () => { rows = start.map(p => p.slice()); pick = -1; paint(); };
+  etgPunchAt(d, "#pvP", "#pvA", () => big / 47);
+  q(d, "#pvR").onclick = () => { rows = start.map(p => p.slice()); pick = rows.length; paint(); };
   paint(); return d;
 }
+// At least three points, and no two edges across each other (note 2 of the form).
+function etgPunchLegal(rows) {
+  const P = rows.map(r => [+r[0], +r[1]]), n = P.length, side = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  if (n < 3) return false;
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) { if (i === 0 && j === n - 1) continue; const a = P[i], b = P[i + 1], c = P[j], e = P[(j + 1) % n]; if (side(a, b, c) * side(a, b, e) < 0 && side(c, e, a) * side(c, e, b) < 0) return false; }
+  return true;
+}
+// The program's own warning box: its name, the yellow sign, the words and OK.
+const etgWarn = text => dialog(progLabel(program), `<div style="display:flex;gap:14px;align-items:center;padding:12px 10px"><svg width="30" height="28" viewBox="0 0 30 28"><path d="M15 1L29 26H1z" fill="#ffc83d" stroke="#c98a00"/><path d="M15 9v9M15 21v2" stroke="#222" stroke-width="2.4"/></svg><span>${esc(text)}</span></div>`, [["OK"]], {width: 250});
+// An opening here is [shape, X, Y, width, height, angle, diameter]; the form has one column for a rectangle's width and a circle's diameter.
 function etgPunchOpenings(now, U, done) {
-  const rows = now.map(r => r.slice());
-  const d = dialog("Punching Shear Specified Openings", `<style>#poG th{font-weight:400;padding:2px}#poG td{border:1px solid #ccc;padding:0}#poG input,#poG select{width:100%;border:0;background:transparent;text-align:center;box-sizing:border-box;font:inherit}</style>
-    <table id="poG" style="width:100%;border-collapse:collapse;table-layout:fixed"><thead><tr><th>Opening</th><th>Shape</th><th>X Offset (${U.l})</th><th>Y Offset (${U.l})</th><th>Width (${U.l})</th><th>Height (${U.l})</th><th>Angle (deg)</th><th>Diameter (${U.l})</th></tr></thead><tbody></tbody></table>
-    <div style="margin-top:6px"><button type="button" id="poA">Add</button> <button type="button" id="poD">Delete Last</button></div>`,
+  const w0 = U.us ? 10 : 250, rows = now.map(r => { const o = r.slice(); if (o[0] === "Circle") { o[3] = o[6]; if (!(+o[4] > 0)) o[4] = w0; } return o; }); let pick = rows.length, big = 1;
+  const d = dialog("Punching Shear Specified Openings", `${etgPunchCss}<div style="display:grid;grid-template-columns:570px 150px;gap:16px"><div><fieldset style="margin:0"><legend>Opening Data</legend><div style="height:140px;overflow-y:auto;border:1px solid #888;background:#fff"><table id="poG" class="pvG" style="width:100%;table-layout:fixed"><thead><tr><th></th><th>Opening<br>Number</th><th>Opening<br>Shape</th><th>Point<br>X-Coord&nbsp; (${U.l})</th><th>Point&nbsp; Y-Coord<br>(${U.l})</th><th>Width or<br>Diameter<br>(${U.l})</th><th>Height&nbsp; (${U.l})</th><th>Angle&nbsp; (deg)</th></tr></thead><tbody></tbody></table></div></fieldset>
+      ${etgPunchNotes(["The Height and Angle items do not apply to circular openings.", "A positive Angle rotates a rectangular opening counterclockwise about the global Z axis.", "The punching perimeter can be displayed in the sketch when a single point is selected.", "The X and Y Offsets to Opening Center are measured from the selected point object location.", "When the selected point object is at the end of a column object the X and Y offsets are measured in the column local 2 and 3 axes directions, respectively (bottom column controls when both top and bottom column exist).&nbsp; In all other cases the offsets are measured in the global X and Y directions."])}</div>
+      <div id="poC" style="display:flex;flex-direction:column"><svg id="poP" viewBox="-60 -60 120 120" style="width:100%;height:150px;background:#fff;border:1px solid #888;margin-top:8px"></svg><div style="display:flex;gap:6px;align-items:center;margin-top:3px"><span style="white-space:nowrap">X, Y (${U.l})</span><input id="poA" class="grey" readonly style="flex:1;min-width:0"></div><span style="height:70px"></span></div></div>`,
     [["OK", x => {
-      if (rows.some(r => r.slice(1).some(v => v === "" || !isFinite(+v)) || (r[0] === "Circle" ? !(+r[6] > 0) : !(+r[3] > 0) || !(+r[4] > 0)))) return formError(x, "Each opening has its offsets, and a width and height, or a diameter, more than 0."), false;
-      done(rows.map(r => [r[0], ...r.slice(1).map(Number)]));
-    }], ["Cancel"]], {width: 640});
-  const paint = () => {
-    q(d, "#poG tbody").innerHTML = rows.map((r, i) => `<tr><td style="text-align:center;background:#eee">${i + 1}</td><td><select data-i="${i}" data-k="0">${opts(["Rectangle", "Circle"], r[0])}</select></td>${[1, 2, 3, 4, 5, 6].map(k => { const off = r[0] === "Circle" ? k > 2 && k < 6 : k === 6; return `<td><input data-i="${i}" data-k="${k}" value="${off ? "" : r[k]}" ${off ? "disabled" : ""}></td>`; }).join("")}</tr>`).join("");
-    d.querySelectorAll("#poG [data-k]").forEach(x => { x.onchange = () => { rows[+x.dataset.i][+x.dataset.k] = x.value.trim(); if (x.dataset.k === "0") paint(); }; });
+      if (rows.some(r => r.slice(1, 6).some(v => v === "" || !isFinite(+v)) || !(+r[3] > 0) || r[0] !== "Circle" && !(+r[4] > 0))) return formError(x, "Each opening has its place, and a width and a height, or a diameter, more than 0."), false;
+      done(rows.map(r => r[0] === "Circle" ? [r[0], +r[1], +r[2], 0, 0, 0, +r[3]] : [r[0], ...r.slice(1, 6).map(Number), 0]));
+    }], ["Cancel"]], {width: 770});
+  dfInto(d, "#poC");
+  const corners = r => { const c = Math.cos(r[5] * Math.PI / 180), n = Math.sin(r[5] * Math.PI / 180), w = r[3] / 2, h = r[4] / 2; return [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => [+r[1] + x * c - y * n, +r[2] + x * n + y * c]); };
+  const sketch = () => {
+    const ok = rows.filter(r => r.slice(1, 6).every(v => v !== "" && isFinite(+v)));
+    big = Math.max(1e-9, ...ok.flatMap(r => r[0] === "Circle" ? [Math.abs(r[1]) + r[3] / 2, Math.abs(r[2]) + r[3] / 2] : corners(r).flat().map(Math.abs))); const k = 47 / big;
+    q(d, "#poP").innerHTML = etgPunchPaper + etgPunchAxes + ok.map(r => (r[0] === "Circle" ? `<circle cx="${r[1] * k}" cy="${-r[2] * k}" r="${r[3] / 2 * k}" fill="none" stroke="#800000" stroke-width="1.2"/>` : `<path d="M${corners(r).map(p => `${p[0] * k} ${-p[1] * k}`).join("L")}Z" fill="none" stroke="#800000" stroke-width="1.2"/>`) + `<circle cx="${r[1] * k}" cy="${-r[2] * k}" r="2" fill="#800000"/>`).join("");
   };
-  q(d, "#poA").onclick = () => { rows.push(["Rectangle", 0, 0, 0, 0, 0, 0]); paint(); };
-  q(d, "#poD").onclick = () => { rows.pop(); paint(); };
+  const mark = () => d.querySelectorAll("#poG tbody tr").forEach(t => { const i = +t.dataset.i, on = i === pick; t.cells[0].textContent = i === rows.length ? (on ? "\u25b6*" : "*") : on ? "\u25b6" : ""; });
+  const paint = () => {
+    q(d, "#poG tbody").innerHTML = [...rows, null].map((r, i) => `<tr data-i="${i}"><td></td><td class="${r ? "no" : ""}">${r ? i + 1 : ""}</td><td><select data-k="0">${r ? opts(["Rectangle", "Circle"], r[0]) : `<option value=""></option><option>Rectangle</option><option>Circle</option>`}</select></td>${[1, 2, 3, 4, 5].map(k => `<td><input data-k="${k}" value="${r ? r[k] : ""}"></td>`).join("")}</tr>`).join("");
+    mark(); sketch();
+    d.querySelectorAll("#poG [data-k]").forEach(x => { const i = +x.closest("tr").dataset.i, k = +x.dataset.k;
+      x.onfocus = () => { d.querySelectorAll("#poG td.on").forEach(t => t.classList.remove("on")); x.parentElement.classList.add("on"); if (pick !== i) { pick = i; mark(); } };
+      x.onkeydown = e => { if (e.key === "Delete" && (e.ctrlKey || k === 0) && rows[i]) { rows.splice(i, 1); pick = rows.length; paint(); } };
+      // A new line starts as ETABS's own: a rectangle of 250 x 250 mm on the point.
+      x.onchange = () => { if (x.value.trim() === "" && !rows[i]) return; if (!rows[i]) rows.push(["Rectangle", 0, 0, w0, w0, 0, 0]); rows[i][k] = x.value.trim(); paint(); }; });
+  };
+  etgPunchAt(d, "#poP", "#poA", () => big / 47);
   paint(); return d;
 }
 async function etgPunching() {
@@ -9149,19 +9491,19 @@ async function etgPunching() {
   let size = had && had.support_size ? [U.show(had.support_size[0]), U.show(had.support_size[1]), had.support_size[2]] : std.size;
   let per = had && had.perimeter ? had.perimeter.map(k => [U.show(k[0]), U.show(k[1]), U.show(k[2] || 0), k[3] ? "Yes" : "No"]) : [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(k => [k[0] * std.c, k[1] * std.c, 0, "No"]);
   let holes = (had && had.openings || []).map(h => [h.shape, U.show(h.x), U.show(h.y), U.show(h.width || 0), U.show(h.height || 0), h.angle || 0, U.show(h.diameter || 0)]);
-  const row = (label, ctl, spec) => `<span>${label}</span>${ctl}${spec ? `<button type="button" id="${spec}" disabled>Specify...</button>` : "<span></span>"}`;
+  const row = (label, ctl, spec, un) => `<span>${label}</span>${ctl}${spec ? `<button type="button" id="${spec}" disabled>Specify...</button>` : un ? `<span class="un" data-of="${un[0]}">${esc(un[1])}</span>` : "<span></span>"}`, half = 'style="justify-self:end;width:62%;box-sizing:border-box"';
   const d = dialog("Punching Shear Design Overwrites", `<fieldset><legend>Punching Shear Design Overwrite Options</legend><div style="display:grid;grid-template-columns:180px 180px 80px;gap:5px 8px;align-items:center;padding:4px 8px">
     ${row("Check Punching Shear", `<select id="ppC">${opts(["Program Determined", "No"], had ? had.check : "Program Determined")}</select>`)}
     ${row("Location Type&nbsp; (See Tooltip)", `<select id="ppL" title="Auto lets the program decide; Edge 1-4 and Corner 1-4 name the slab edge or corner by the column's local axes">${opts(["Auto", "Interior", "Edge 1", "Edge 2", "Edge 3", "Edge 4", "Corner 1", "Corner 2", "Corner 3", "Corner 4"], had ? had.location : "Auto")}</select>`)}
     ${row("Perimeter", `<select id="ppP">${opts(["Auto", "Specified Perimeter", "Specified Support/Load Size"], had && had.perimeter ? "Specified Perimeter" : had && had.support_size ? "Specified Support/Load Size" : "Auto")}</select>`, "ppPs")}
     ${row("Effective Depth", `<select id="ppE">${opts(["Auto", "Specified"], had && had.effective_depth ? "Specified" : "Auto")}</select>`)}
-    ${row("User Effective Depth Value", `<input id="ppEv" title="${U.l}" value="${had && had.effective_depth ? U.show(had.effective_depth) : ""}">`)}
+    ${row("User Effective Depth Value", `<input id="ppEv" ${half} value="${had && had.effective_depth ? U.show(had.effective_depth) : U.us ? 10 : 250}">`, null, ["#ppEv", U.l])}
     ${row("Openings", `<select id="ppO">${opts(["Auto", "Specified"], had && had.openings ? "Specified" : "Auto")}</select>`, "ppOs")}
     ${row("Reinforcement Allowed", `<select id="ppR">${opts(["No", "Rebar Ties", "Stud Rails"], reinf[r.type] || "No")}</select>`)}
     ${row("Reinforcement Pattern", `<select id="ppRp">${opts(["Orthogonal", "Radial"], set ? r.pattern : "Orthogonal")}</select>`)}
-    ${row(`Reinforcement Fy`, `<input id="ppRf" title="${U.s}" value="${set ? U.showS(r.fy) : std.fy}">`)}
-    ${row(`Reinforcement Diameter`, `<input id="ppRd" title="${U.l}" value="${set ? U.show(r.diameter) : std.dia}">`)}
-    ${row(`Reinforcement Spacing`, `<input id="ppRs" title="${U.l}" value="${set ? U.show(r.spacing) : std.sp}">`)}
+    ${row(`Reinforcement Fy`, `<input id="ppRf" ${half} value="${set ? U.showS(r.fy) : std.fy}">`, null, ["#ppRf", U.s])}
+    ${row(`Reinforcement Diameter`, `<input id="ppRd" ${half} value="${set ? U.show(r.diameter) : std.dia}">`, null, ["#ppRd", U.l])}
+    ${row(`Reinforcement Spacing`, `<input id="ppRs" ${half} value="${set ? U.show(r.spacing) : std.sp}">`, null, ["#ppRs", U.l])}
   </div></fieldset>`, [["OK", x => {
     const loc = q(x, "#ppL").value, how = q(x, "#ppP").value, depth = q(x, "#ppE").value === "Specified" ? U.keep(+q(x, "#ppEv").value) : null, t = back[q(x, "#ppR").value];
     const own = q(x, "#ppO").value === "Specified";
@@ -9174,11 +9516,15 @@ async function etgPunching() {
     if (own) args.openings = holes.map(h => h[0] === "Circle" ? {shape: h[0], x: U.keep(h[1]), y: U.keep(h[2]), diameter: U.keep(h[6])} : {shape: h[0], x: U.keep(h[1]), y: U.keep(h[2]), width: U.keep(h[3]), height: U.keep(h[4]), angle: h[5]});
     // All at the defaults is no overwrite at all: ETABS keeps no line for such a point (FS26's point 22).
     const none = args.check === "Program Determined" && loc === "Auto" && how === "Auto" && depth === null && !own && t === "None";
-    (async () => { for (const p of pts) { if (none && !(xd.punching_overwrites || []).some(c => c.point === p.point && c.story === p.story)) continue; const j = none ? await hmRun("set_punching_overwrite", {point: p.point, story: p.story, delete: true}, true) : await hmRun("set_punching_overwrite", {point: p.point, story: p.story, ...args}, true); if (!j.ok) return formError(x, j.error); } x.close(); hmSay(`Punching overwrites set at ${pts.length} joint(s).`); })();
+    const go = async () => { for (const p of pts) { if (none && !(xd.punching_overwrites || []).some(c => c.point === p.point && c.story === p.story)) continue; const j = none ? await hmRun("set_punching_overwrite", {point: p.point, story: p.story, delete: true}, true) : await hmRun("set_punching_overwrite", {point: p.point, story: p.story, ...args}, true); if (!j.ok) return formError(x, j.error); } x.close(); hmSay(`Punching overwrites set at ${pts.length} joint(s).`); };
+    // Results the change makes old are asked about first (picture Punching-results-deleted-question, 2026-12-31).
+    const fam = design.find(f => f.key === "punching"), mine = i => pts.some(p => p.point === i.label && p.story === i.story);
+    if (!fam || !fam.list.some(mine)) go();
+    else dialog(progLabel(program), `<p style="max-width:300px">Punch check results are available. Results for selected points will be deleted. Do you want to continue?</p>`, [["Yes", () => { fam.list = fam.list.filter(i => !mine(i)); draw(); go(); }], ["No"]], {width: 340});
     return false;
   }, true], ["Cancel"]], {width: 520});
   // A box not in use is grey and empty, as pictured; its value comes back when it is.
-  const last = {}; const box = (id, on) => { const e = q(d, id); if (!on && !e.disabled) { last[id] = e.value; e.value = ""; } else if (on && e.disabled) e.value = last[id] ?? e.value; e.disabled = !on; };
+  const last = {}; const box = (id, on) => { const e = q(d, id); if (!on && !e.disabled) { last[id] = e.value; e.value = ""; } else if (on && e.disabled) e.value = last[id] ?? e.value; e.disabled = !on; const un = d.querySelector(`[data-of="${id}"]`); if (un) un.style.visibility = on ? "" : "hidden"; };
   const sync = () => { const on = q(d, "#ppR").value !== "No"; ["#ppRp", "#ppRf", "#ppRd", "#ppRs"].forEach(k => box(k, on)); box("#ppEv", q(d, "#ppE").value !== "Auto"); q(d, "#ppPs").disabled = q(d, "#ppP").value === "Auto"; q(d, "#ppOs").disabled = q(d, "#ppO").value === "Auto"; };
   ["#ppR", "#ppE", "#ppP", "#ppO"].forEach(k => q(d, k).onchange = sync);
   q(d, "#ppOs").onclick = () => etgPunchOpenings(holes, U, v => { holes = v; });
@@ -9604,7 +9950,7 @@ async function etgAct(s) {
       return d;
     }
     case "stripOver": return etgStripOverwrites();
-    case "crack": { const t = famResults().filter(x => /crack/i.test(x.name) || (x.fields || []).some(f => /crack/i.test(f))); return t.length ? act("des:" + fam) : hmSay("The design results have no crack widths: they come with a cracked section check in the program's slab design.", true); }
+    case "crack": if (etnOn()) return etgCrackWidth(); { const t = famResults().filter(x => /crack/i.test(x.name) || (x.fields || []).some(f => /crack/i.test(f))); return t.length ? act("des:" + fam) : hmSay("The design results have no crack widths: they come with a cracked section check in the program's slab design.", true); }
     case "resetStrips": return box("Reset all strip based flexural design overwrites to their default values?", [["OK", async () => {
       const list = ((await hmRun("extra_definitions", {}, true)).result || {}).strips || []; let n = 0;
       for (const s of list.filter(s => s.design === false || s.ignore_pt || s.cover_top != null || s.cover_bottom != null || (s.llrf ?? 1) !== 1)) {
@@ -9636,7 +9982,7 @@ async function etgAct(s) {
       const sap = program === "sap2000" ? ((await dmRead()).designs || {})[kind] || {combinations: {Strength: []}, groups: []} : null;
       const j = sap ? null : await hmPost({tool: "program_forms", args: {design: kind}}).catch(() => null), kept = j && j.ok ? j.result.kept || {} : {};
       const tabs = what === "groups" ? [["Design Groups", ""]] : sap ? Object.keys(sap.combinations).map(t => ["Design Combinations", t]) : kind === "steel" ? [["Design Combinations", "Strength"], ["Deflection Combinations", "Deflection"]] : (program === "etabs" && {composite: [["Construction Combinations", "Construction"], ["Design Combinations", "Strength"], ["Deflection Combinations", "Deflection"]], concrete: [["Design Combinations", "Strength"], ["Crack Width Combinations", "Crack Width"]],
-        slab: [["Design Combinations", "Strength"], ["Service Initial Combinations", "Service Initial"], ["Service Normal Combinations", "Service Normal"], ["Service Sustained Combinations", "Service Sustained"]]}[kind]) || [["Design Combinations", "Strength"]];
+        slab: [["Design Combinations", "Strength"], ...(tendons.length || ["Service Initial", "Service Normal", "Service Sustained"].some(t => kept[t + " Combinations"]) ? [["Service Initial Combinations", "Service - Initial"], ["Service Normal Combinations", "Service - Normal"], ["Service Sustained Combinations", "Service - Long Term"]] : [])]}[kind]) || [["Design Combinations", "Strength"]];
       const chosen = sap ? what === "groups" ? [new Set(sap.groups || [])] : tabs.map(([, t]) => new Set(sap.combinations[t])) : tabs.map(([label]) => new Set(String(kept[label] || "").split(";").filter(Boolean)));
       const all = what === "groups" ? (sap ? groupsAll.slice(1) : groupsAll) : combos;
       const list = (id, xs) => `<select id="${id}" multiple size="13" style="width:100%">${xs.map(x => `<option>${esc(x)}</option>`).join("")}</select>`;
@@ -9644,7 +9990,7 @@ async function etgAct(s) {
         <div><div>${what === "groups" ? "List of Groups" : "List of Combinations"}</div>${list("eL" + i, all.filter(x => !chosen[i].has(x)))}</div>
         <div style="display:grid;gap:8px">${what === "groups" ? `<button type="button" data-add="${i}">Add -&gt;</button><button type="button" data-rem="${i}">&lt;- Remove</button>` : `<button type="button" data-add="${i}">&raquo;</button><button type="button" data-rem="${i}">&laquo;</button><button type="button" data-show="${i}" disabled>Show...</button>`}</div>
         <div><div>${what === "groups" ? "Design Groups" : "Design Combinations"}</div>${list("eR" + i, all.filter(x => chosen[i].has(x)))}</div></div></fieldset></div>`;
-      const dl = dialog(what === "groups" ? name.replace(/ Design$/, "") : `Design Load Combinations Selection - ${name}`, `${tabs.length > 1 ? `<div class="etdTabs itabs" style="margin:0 0 6px">${tabs.map(([, t], i) => `<button type="button" data-tab="${i}" class="${i ? "" : "on"}">${t}</button>`).join("")}</div>` : ""}${tabs.map((_, i) => page(i)).join("")}`,
+      const dl = dialog(what === "groups" ? name.replace(/ Design$/, "") : `Design Load Combinations Selection - ${name}` + (etnOn() && kind === "slab" ? " - Strip Based" : ""), `${tabs.length > 1 || etnOn() && what !== "groups" ? `<div class="etdTabs itabs" style="margin:0 0 6px">${tabs.map(([, t], i) => `<button type="button" data-tab="${i}" class="${i ? "" : "on"}">${t}</button>`).join("")}</div>` : ""}${tabs.map((_, i) => page(i)).join("")}`,
         [["OK", x => { if (program === "sap2000") { const picked = i => [...q(x, "#eR" + i).options].map(o => o.value); return submit(x, "set_design_menu", what === "groups" ? {design: kind, groups: picked(0)} : {design: kind, combinations: Object.fromEntries(tabs.map(([, t], i) => [t, picked(i)]))}); }
           const picks = tabs.map((_, i) => [...q(x, "#eR" + i).options].map(o => o.value)), items = Object.fromEntries(tabs.map(([label], i) => ["kept:" + label, picks[i].join(";")]));
           // ETABS's file keeps one use of a combination for each frame design.
@@ -9660,7 +10006,8 @@ async function etgAct(s) {
       });
       return dl;
     }
-    case "interactive": case "info": case "beam": return act("des:" + fam);
+    case "info": if (etnOn() && kind === "shear_wall") return etgWallDisplay(); if (etnOn() && kind === "slab") return etgSlabDisplay(); if (etnOn() && kind === "shell") return etgShellDisplay(); return act("des:" + fam);
+    case "interactive": case "beam": return act("des:" + fam);
     case "verify": { const t = famResults(); const rows = t.flatMap(x => (x.rows || []).map(r => Object.fromEntries((x.fields || []).map((f, i) => [f, r[i]])))); const diff = rows.filter(r => r.DesignSect && r.AnalysisSect && r.DesignSect !== r.AnalysisSect);
       return box(diff.length ? `${diff.length} members have a design section different from their analysis section.` : "All members have the same analysis and design sections."); }
     case "passed": { const t = famResults(); const rows = t.flatMap(x => (x.rows || []).map(r => Object.fromEntries((x.fields || []).map((f, i) => [f, r[i]])))); const bad = rows.filter(r => /fail|o\/s|overstress|not ok/i.test(Object.values(r).join(" ")));
@@ -9719,21 +10066,10 @@ async function etgAct(s) {
         [["OK", x => { const v = q(x, "input[name=edP]:checked").value, ok = names.filter(n => fits(n, v)); if (ok.length < names.length) box("Some Frames could not be assigned requested procedure - wrong material or section.");
           if (ok.length) hmRun("set_program_form", {design: "procedure", items: Object.fromEntries(ok.map(n => ["kept:" + n, v === "Program Determined" ? "" : v]))}).then(r => { if (r.ok) hmSay(`Design procedure of ${ok.length} frame(s): ${v === "Program Determined" ? "Default" : v}.`); }); }], ["Cancel"]], {width: 300});
     }
-    case "pierSections": {
-      // Not pictured yet: the general pier sections by name with their base material, kept by section.
-      const j = await hmPost({tool: "program_forms", args: {design: "pier_sections"}}).catch(() => null), kept = (j && j.ok && j.result.kept) || {};
-      const mats = ((hm.defs || {}).materials || []).filter(m => /concrete/i.test(m.type || "")).map(m => m.name);
-      let list = Object.entries(kept).map(([n, m]) => ({n, m}));
-      const draw = x => { q(x, "#egPl").innerHTML = opts(list.map(p => p.n), (list[0] || {}).n); };
-      const dl = dialog("Pier Sections", `<div style="display:grid;grid-template-columns:1fr auto;gap:8px"><fieldset><legend>Sections</legend><select id="egPl" size="10" style="width:100%"></select></fieldset>
-        <fieldset><legend>Click to:</legend><div style="display:grid;gap:4px"><input id="egPn" placeholder="Section name"><select id="egPm">${opts(mats, mats[0])}</select><button type="button" id="egPa">Add Pier Section...</button><button type="button" id="egPd">Delete Pier Section</button></div></fieldset></div>`,
-        [["OK", () => { const items = {}; Object.keys(kept).forEach(n => { items["kept:" + n] = ""; }); list.forEach(p => { items["kept:" + p.n] = p.m || "-"; }); hmRun("set_program_form", {design: "pier_sections", items}).then(r => { if (r.ok) hmSay(`Pier sections: ${list.length}.`); }); }], ["Cancel"]], {width: 460});
-      draw(dl);
-      q(dl, "#egPa").onclick = () => { const n = q(dl, "#egPn").value.trim(); if (!n) return formError(dl, "Give the section's name."); if (list.some(p => p.n === n)) return formError(dl, "There is a section named " + n + " already."); list.push({n, m: q(dl, "#egPm").value}); draw(dl); };
-      q(dl, "#egPd").onclick = () => { const n = q(dl, "#egPl").value; list = list.filter(p => p.n !== n); draw(dl); };
-      return dl;
-    }
-    case "pierUniform": case "pierGeneral": return etgAct("pierOver:shear_wall");
+    case "pierSections": return etgPierSections();
+    case "pierUniform": return etgPierUniform();
+    case "pierGeneral": return etgPierGeneral();
+    case "pierSimple": return etgPierSimple();
   }
   return hmSay("Not a Design item: " + s, true);
 }
@@ -10319,17 +10655,20 @@ function hmDefineMenu() {
   // dt gives {only, item}: the same item under ETABS's own label.
   const relabel = (x, label) => x && x.item ? {only: x.only, item: [label, x.item[1]]} : x;
   const pzItem = relabel(dt("Panel Zone Properties..."), "Panel Zone...");
+  // ETABS Ultimate (pictured 2026-12-31, Define/Define-menu, Section-Properties-submenu, Strain-Gauges-submenu) also has
+  // Tendon Sections... and Strain Gauges Properties.
   return [["Material Properties...", "m:materials"],
-    ["Section Properties", [["Frame Sections...", "m:frameSections"], 0, ["Slab Sections...", "m:shellSections"], ["Deck Sections...", "m:decks"], ["Wall Sections...", "m:wallSections"], 0, ["Reinforcing Bar Sizes...", "m:rebarSizes"], 0, ["Link/Support Properties...", "m:links"], 0,
+    ["Section Properties", [["Frame Sections...", "m:frameSections"], ["Tendon Sections...", "m:ex:tendonsections"], 0, ["Slab Sections...", "m:shellSections"], ["Deck Sections...", "m:decks"], ["Wall Sections...", "m:wallSections"], 0, ["Reinforcing Bar Sizes...", "m:rebarSizes"], 0, ["Link/Support Properties...", "m:links"], 0,
       ...hinges, pzItem]],
     ["Spring Properties", springs], 0, ["Diaphragms...", "m:st:diaphragm"], 0, ["Pier Labels...", "m:st:pier"], ["Spandrel Labels...", "m:st:spandrel"], 0, ["Group Definitions...", "m:st:group"], ["Section Cuts...", "m:st:cut"], 0,
+    ["Strain Gauges Properties", [["Line Gauges...", "m:gaugeProps:lgauge"], ["Quad Gauges...", "m:gaugeProps:qgauge"]]], 0,
     fns, dt("Generalized Displacements..."), 0, ["Mass Source...", "m:mass"], ["P-Delta Options...", "m:pdelta"], 0, ["Load Patterns...", "m:patterns"], dt("Shell Uniform Load Sets..."), 0, ["Load Cases...", "m:cases"], ["Load Combinations...", "m:combos"], 0,
     ["Auto Construction Sequence Case...", "m:etdSeq"], ["Walking Vibrations...", "m:etdWalk"], ["Floor Vibrations...", [["Excitation Sets...", "m:etdExSets"]]], ["Performance Checks...", "m:etdPerf", "", !hmHasPerf()], 0,
     ["Table Named Sets...", "m:etdTableSets"], ["Named Assignment Sets", [["Frame Modifiers...", "m:etdFMod"], ["Shell Modifiers...", "m:etdShMod"], ["Frame Releases...", "m:etdFRel"]]], 0,
     // Floor Openings and Slab Line Releases are ETABS's Assign > Shell forms, Frame Release Definitions its Named
     // Assignment Sets > Frame Releases. The Engine's own Define items below are in Engine Commands (Ctrl+Alt+E,
     // etnCommands), not in the menu: ETABS has no Engine Extras (Ahmed 2026-12-15).
-    ...etnStash("Define", [["Tendon Sections...", "m:ex:tendonsections"], ["Frame Section Rebar (Modify/Show Rebar)...", "m:frameRebar"], ["Hyperstatic Load Cases...", "m:ex:hyperstatic"],
+    ...etnStash("Define", [["Frame Section Rebar (Modify/Show Rebar)...", "m:frameRebar"], ["Hyperstatic Load Cases...", "m:ex:hyperstatic"],
       ["Punching Shear Overwrites...", "m:ex:punching"], 0, ["Work Planes...", "m:workPlanes"]])];
 }
 // ---- SAFE forms (Ahmed 2026-11-27: every SAFE form identical to SAFE 23's, every option working) ----
@@ -12480,10 +12819,12 @@ function etqRun(k) {
   const fam = {beam: "concrete", slab: "slab", column: "concrete", wall: "pier", sbeam: "steel", scolumn: "steel"}[k], kind = {beam: "beam", column: "column", sbeam: "beam", scolumn: "column"}[k];
   const f = design.find(x => x.key === fam), n = f ? f.list.filter(i => !kind || i.objs.some(o => o.kind === kind)).length : 0;
   const name = ({sbeam: "Steel Beam", scolumn: "Steel Column Stack"})[k] || "Concrete " + etqKinds[k];
+  // ETABS's own message where the design holds nothing of the kind (pictures Error-beam to Error-wall, 2026-12-31).
+  if (!n) { const w = k === "slab" ? "Slab" : etqKinds[k]; return etgSay(`Error in running ${w} detailing. ${w} detailing results are not available.`); }
   etq.done[k] = {at: Date.now(), n};
   etq.drawings = etq.drawings.filter(x => x.k !== k).concat([{k, name: name + " Schedule", n}]);
   etq.log.push(`${new Date().toLocaleString("en-US")}  ${name} detailing: ${n} ${k === "wall" ? "piers" : "members"} from the design results, with the ${({sbeam: "beam", scolumn: "column"})[k] || k} bar selection and curtailment rule.`);
-  hmSay(`${name} detailing done: ${n} ${k === "wall" ? "piers" : "members"}.`);
+  hmSay(`${etqKinds[k]} Detailing Done.`);
 }
 function etqClear(kinds) { kinds.forEach(k => delete etq.done[k]); etq.drawings = etq.drawings.filter(x => !kinds.includes(x.k)); etq.log.push(`${new Date().toLocaleString("en-US")}  Cleared: ${kinds.map(k => etqKinds[k]).join(", ")}.`); hmSay("Detailing cleared."); }
 function etqManager() {
@@ -14884,6 +15225,7 @@ async function modelAct(a) {
   if (a.startsWith("sapE:")) return sapEditAct(a.slice(5)).catch(e => hmSay(String(e && e.message || e), true));
   // Not awaited, as etfAct: a form waiting for its answer (a file chooser, the save box) does not hold the menu up.
   if (a.startsWith("sapf:")) { sapFileAct(a.slice(5)).catch(e => hmSay(String(e && e.message || e), true)); return; }
+  if (a.startsWith("gaugeProps:")) return gaugeProps(a.slice(11));
   if (a.startsWith("spr:")) return hmSprings(a.slice(4));
   if (a.startsWith("sapa:")) return hmSapAssign(a.slice(5));
   if (a.startsWith("sapSnap:")) return sapSnap(a.slice(8));
@@ -16937,6 +17279,9 @@ function etDU(kind) {
 const safeGreyLabels = box => box.querySelectorAll("input,select").forEach(x => { for (const y of [x.previousElementSibling, x.nextElementSibling]) if (y && y.tagName === "SPAN") y.classList.toggle("sfOff", x.disabled); });
 // A default given in inches, in the model's units: exact when the box shows in (D an etDU length), so it shows as pictured.
 const etInM = (v, D, u) => D.l === "in" ? v / D.k : inTo(v, u);
+// A new wall's sizes: round inches in an inch or foot model, ETABS's own round millimetres in a metric one (250 thick; a composite wall's
+// 300, 12, 12, 16 and 300: pictured 2026-12-31).
+const etStartM = (inch, mm, D, u) => /^(in|ft)$/.test(D.l) ? etInM(inch, D, u) : inTo(mm / 25.4, u);
 function etaUnits() { const u = hmU(); return {f: u.f, l: u.l, mass: `${u.f}-s²/${u.l}`, mmi: `${u.f}-${u.l}-s²`, fl: `${u.f}-${u.l}`, temp: (hm.defs && hm.defs.units && hm.defs.units.temperature) || (u.f === "kip" || u.f === "lb" ? "F" : "C")}; }
 const etaCss = `<style>.etaF fieldset{margin:0 0 8px}.etaF legend{color:#1f3fbf}.etaF label{display:block;margin:4px 0}.etaF .g3{display:grid;grid-template-columns:1fr 120px 70px;gap:5px 8px;align-items:center}.etaF .g3 input{width:120px}.etaF .mid{display:block;margin:8px auto 0}.etaF fieldset.dis legend{color:#999}.etaF div[style*="grid"]>input,.etaF div[style*="grid"]>select{min-width:0}</style>`;
 // ETABS greys OK and Apply (and the form's other buttons it names) while nothing the form assigns to is selected; Close
@@ -18040,6 +18385,7 @@ function sapDisplayMenu(has) {
 }
 function sapDisplay(k) {
   if (["joint", "frame", "shell"].includes(k)) return sapShowLoads(k);
+  if (k === "info-shell") return sapShowLoads("shell", true);
   if (k === "tree") return sapCaseTree();
   if (k === "walking") return sapWalking();
   if (/^[oel]-/.test(k)) {
@@ -18092,8 +18438,12 @@ function sapLoadsShow(t, pat, values) {
 // boxes (open only beside the picked type), Show ... Values; OK, Close, Apply. A type is open only where the model has
 // such loads in the pattern, as SAP2000 greys the rest; OK and Apply grey with none. Contours and values show the same
 // loads (the Engine colours the objects by the value in both).
-function sapShowLoads(kind) {
-  const list = loadTables(kind), cs = ["Current Display System", "GLOBAL", "Local"], dirs = ["Gravity", "X", "Y", "Z", "1", "2", "3"], dist = ["One Way", "Two Way"];
+// Opened from an area's Information form it is an older form of SAP2000's, Show Area Loads (picture
+// Information/Area-Modify-Display-loads, 2026-12-31): its own words, the starting values shown while grey, OK and Cancel.
+const sapAreaLoadWords = {ufc: "Uniform Load to Frame Contours", uv: "Uniform  Load  Values", ufv: "Uniform Load to Frames Values", ufr: "Uniform Load to Frames Resultants", spv: "Surface  Pressure Values", strain: "Strain Load Values", wcc: "Wind Press Coefficient Contours", wcv: "Wind Press Coefficient Values", "Coordinate System": "Coord System"};
+function sapShowLoads(kind, old) {
+  const list = loadTables(kind), cs = old ? ["GLOBAL", "Local"] : ["Current Display System", "GLOBAL", "Local"], dirs = old ? ["X", "Y", "Z", "Gravity", "1", "2", "3"] : ["Gravity", "X", "Y", "Z", "1", "2", "3"], dist = old ? ["One-Way", "Two-Way"] : ["One Way", "Two Way"];
+  const w = (k, x) => old && sapAreaLoadWords[k] || x;
   const pats = [...new Set([...((P && P.model && P.model.load_patterns) || []).map(x => typeof x === "string" ? x : x.name || x[0]).filter(Boolean), ...loadPatterns(kind)])];
   // [key, label, table name test, its boxes]
   const types = {
@@ -18113,28 +18463,29 @@ function sapShowLoads(kind) {
   const rowsOf = (t, pat) => { const c = patCol(t.fields); return t.rows.filter(r => c < 0 || String(r[c]) === pat); };
   const word = (t, r, key) => { const s = t.fields.map((f, i) => norm(f) + "=" + norm(r[i])).join("|"); return key === "spanm" ? /moment/.test(s) : key === "span" ? !/moment/.test(s) : /g22/.test(key) ? /gradient22/.test(s) : /g33/.test(key) && kind === "frame" ? /gradient33/.test(s) : true; };
   const tablesFor = (ty, pat) => list.filter(t => ty[2].test(norm(t.name)) && rowsOf(t, pat).some(r => word(t, r, ty[0])));
-  const title = "Display Load Assigns - " + {joint: "Joint", frame: "Frame", shell: "Area"}[kind] + " Objects";
-  const boxes = ty => ty[3].map(([n, o]) => `<div style="display:grid;grid-template-columns:1fr 225px;margin:2px 20px 2px 40px;align-items:center" class="sdS"><span class="kv">${n}</span><select data-b="${ty[0]}" class="bl">${opts(o, o[0])}</select></div>`).join("");
-  const colHtml = c => c.map(ty => `<label style="display:block"><input type="radio" name="sdT" value="${ty[0]}"> ${esc(ty[1])}</label>${boxes(ty)}`).join("");
-  const patBox = `<fieldset><legend>Load Pattern Name</legend><select id="sdP" class="ctr">${opts(pats.length ? pats : [""], pats.includes(res.lpat) ? res.lpat : pats[0])}</select></fieldset>`;
+  const title = old ? "Show Area Loads" : "Display Load Assigns - " + {joint: "Joint", frame: "Frame", shell: "Area"}[kind] + " Objects";
+  const boxes = ty => ty[3].map(([n, o]) => `<div style="display:grid;grid-template-columns:${old ? "96px 1fr" : "1fr 225px"};margin:2px ${old ? 4 : 20}px 2px ${old ? 26 : 40}px;align-items:center" class="sdS"><span class="kv">${w(n, n)}</span><select data-b="${ty[0]}" class="${old && !/^(spc|spv|strain)$/.test(ty[0]) ? "" : "bl"}">${opts(o, o[0])}</select></div>`).join("");
+  const colHtml = c => c.map(ty => `<label style="display:block"><input type="radio" name="sdT" value="${ty[0]}"> <span style="white-space:pre">${esc(w(ty[0], ty[1]))}</span></label>${boxes(ty)}`).join("");
+  const patBox = old ? `<fieldset style="display:grid;grid-template-columns:1fr 200px;align-items:center;padding:10px 14px 10px 50px;margin-bottom:8px"><b>Load Pattern Name</b><select id="sdP">${opts(pats.length ? pats : [""], pats.includes(res.lpat) ? res.lpat : pats[0])}</select></fieldset>` : `<fieldset><legend>Load Pattern Name</legend><select id="sdP" class="ctr">${opts(pats.length ? pats : [""], pats.includes(res.lpat) ? res.lpat : pats[0])}</select></fieldset>`;
   const body = kind === "joint"
     ? `${patBox}<fieldset><legend>Resolve Forces in this Coordinate System</legend><select id="sdR" class="ctr">${opts(["None (display as defined)", "GLOBAL"], "None (display as defined)")}</select></fieldset>
       <fieldset><legend>Load Type</legend>${colHtml(types[0])}</fieldset><label><input type="checkbox" id="sdV" ${res.dvalues !== false ? "checked" : ""}> Show Loading Values</label>`
-    : `${patBox}<fieldset><legend>Load Type</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:0 18px"><div>${colHtml(types[0])}</div><div>${colHtml(types[1])}</div></div></fieldset>
+    : `${patBox}<fieldset><legend>Load Type</legend><div style="display:grid;grid-template-columns:${old ? "1.2fr 1fr" : "1fr 1fr"};gap:0 18px"><div>${colHtml(types[0])}</div><div>${colHtml(types[1])}</div></div></fieldset>
       ${kind === "frame" ? `<label style="display:block"><input type="checkbox" id="sdJ" checked> Show Joint Loads with Span Loads</label><label style="display:block"><input type="checkbox" id="sdV" ${res.dvalues !== false ? "checked" : ""}> Show Span Loading Values</label>` : ""}`;
-  const d = dialog(title, body, sapOkCloseApply(async d => {
+  const show = async d => {
     const pat = q(d, "#sdP").value, on = q(d, "[name=sdT]:checked"); if (!on) return false;
     const ty = flat.find(x => x[0] === on.value), t = tablesFor(ty, pat)[0];
     if (!t) { hmSay("There are no such loads in " + pat + ".", true); return false; }
     sapLoadsShow(t, pat, q(d, "#sdV") ? q(d, "#sdV").checked : true);
     return true;
-  }), {width: kind === "joint" ? 340 : 640});
+  };
+  const d = dialog(title, body, old ? [["OK", d => { show(d).then(ok => ok && d.close()); return false; }, true], ["Cancel"]] : sapOkCloseApply(show), {width: kind === "joint" ? 340 : old ? 500 : 640});
   const sync = () => {
     const pat = q(d, "#sdP").value; let first = null;
     for (const ty of flat) { const r = q(d, `[name=sdT][value="${ty[0]}"]`), ok = tablesFor(ty, pat).length > 0; r.disabled = !ok; if (!ok && r.checked) r.checked = false; if (ok && !first) first = r; }
     if (!q(d, "[name=sdT]:checked") && first) first.checked = true;
     const now = (q(d, "[name=sdT]:checked") || {}).value;
-    d.querySelectorAll("select[data-b]").forEach(s => { s.disabled = s.dataset.b !== now; s.selectedIndex = s.disabled ? -1 : Math.max(0, s.selectedIndex); });
+    d.querySelectorAll("select[data-b]").forEach(s => { s.disabled = s.dataset.b !== now; s.selectedIndex = s.disabled && !(old && !/^(spc|spv|strain)$/.test(s.dataset.b)) ? -1 : Math.max(0, s.selectedIndex); if (old) s.previousElementSibling.style.opacity = s.disabled ? .5 : 1; });
     d.querySelectorAll(".df button").forEach(b => { if (/^(OK|Apply)$/.test(b.textContent.trim())) b.disabled = !now; });
   };
   q(d, "#sdP").onchange = sync; d.querySelectorAll("[name=sdT]").forEach(x => x.onchange = sync); sync();
@@ -22325,7 +22676,7 @@ const cswFields = ["Usage", "ConcMat", "SteelMat", "Lw", "tsc", "tpw", "tpf", "d
 function hmCswData(now, mats, u, done, wallForm) {
   const conc = mats.filter(m => /concrete/i.test(m.type)).map(m => m.name), steel = mats.filter(m => /steel/i.test(m.type)).map(m => m.name), wall = (now.Usage || "Wall") !== "Beam";
   // The sizes in ETABS's section length display unit (in as pictured, Wall 4a, Frame 36a), kept in the model's.
-  const DL = etDU("secLen"), inM = x => etInM(x, DL, u), lens = ["Lw", "tsc", "tpw", "tpf", "dtie", "TieSpacing"];
+  const DL = etDU("secLen"), inM = (x, mm) => mm && wallForm && program === "etabs" ? etStartM(x, mm, DL, u) : etInM(x, DL, u), lens = ["Lw", "tsc", "tpw", "tpf", "dtie", "TieSpacing"];
   const val = (k, dflt) => now[k] !== "" && now[k] != null ? now[k] : dflt, sh = (k, dflt) => esc(DL.show(val(k, dflt))), L = `<span class="un">${esc(DL.label)}</span>`, i = '<span class="info">i</span>';
   const pic = w => w ? `<svg width="420" height="190" viewBox="0 0 420 190" style="background:#fff"><path d="M40 40h310v8H40zM40 160h310v8H40zM350 30h8v148h-8z" fill="#e5a4a4" stroke="#933"/><path d="M40 48h310v112H40z" fill="#eee" stroke="#999"/>${[90, 140, 190, 240, 290].map(x => `<path d="M${x} 52v104" stroke="#333" stroke-dasharray="8 5" stroke-width="2"/>`).join("")}<path d="M180 105h50M180 105V60" stroke="#0a0" stroke-width="2"/><path d="M180 105V60" stroke="#00f" stroke-width="2"/><text x="182" y="58" fill="#00f" font-size="13">3</text><text x="232" y="110" fill="#0a0" font-size="13">2</text><text x="190" y="20" font-size="14">L</text><text x="199" y="24" font-size="9">w</text><text x="8" y="108" font-size="13">t</text><text x="15" y="112" font-size="9">sc</text><text x="248" y="34" font-size="12">s</text><g font-size="12" font-family="monospace"><text x="364" y="96">Infill</text><text x="364" y="110">concrete</text><text x="364" y="175">Flange</text><text x="364" y="188">plate</text><text x="160" y="184">Web    Tie</text><text x="160" y="196">plate  bars</text></g></svg>`
     : `<svg width="420" height="190" viewBox="0 0 420 190" style="background:#fff"><path d="M150 18h130v8H150zM150 164h130v8H150zM150 26h8v138h-8zM272 26h8v138h-8z" fill="#e5a4a4" stroke="#933"/><path d="M158 26h114v138H158z" fill="#eee" stroke="#999"/><path d="M160 70h110M160 120h110" stroke="#333" stroke-dasharray="8 5" stroke-width="2"/><path d="M212 95V20" stroke="#0a0" stroke-width="2"/><path d="M212 95h50" stroke="#00f" stroke-width="2"/><text x="215" y="18" fill="#0a0" font-size="13">2</text><text x="265" y="100" fill="#00f" font-size="13">3</text><text x="100" y="100" font-size="13">h</text><text x="108" y="104" font-size="9">CB</text><text x="290" y="186" font-size="13">b</text><text x="297" y="190" font-size="9">CB</text><g font-size="12" font-family="monospace"><text x="300" y="20">Flange</text><text x="300" y="33">plate</text><text x="300" y="50">Web</text><text x="300" y="63">plate</text><text x="300" y="112">Tie</text><text x="300" y="125">bars</text><text x="300" y="150">Infill</text><text x="300" y="163">concrete</text></g></svg>`;
@@ -22341,9 +22692,9 @@ function hmCswData(now, mats, u, done, wallForm) {
   const d = dialog("Composite Shear Wall Data", `<div id="cwP" style="display:flex;justify-content:center;border:1px solid #ccc;margin-bottom:6px">${(wallForm ? wpic : pic)(wall)}</div>
     <fieldset><legend>General Data</legend><div class="cwg">${i}<span>Usage</span><span class="rowb" style="gap:10px;white-space:nowrap;grid-column:3/5;margin-left:-14px"><label style="flex:none"><input type="radio" name="cwU" value="Wall" ${wall ? "checked" : ""}> Wall / Pier</label><label style="flex:none;margin-left:16px"><input type="radio" name="cwU" value="Beam" ${wall ? "" : "checked"}> Beam / Spandrel</label></span>
       <span></span><span>Concrete Material</span><select id="cwC">${opts(conc, val("ConcMat", conc[0]))}</select><span></span><span></span><span>Steel Material</span><select id="cwS">${opts(steel, val("SteelMat", steel[0]))}</select><span></span></div></fieldset>
-    <fieldset><legend>Property Data</legend><div class="cwg">${i}<span id="cwL1">Length, Lw</span><input data-k="Lw" type="number" step="any" value="${wallForm ? "" : sh("Lw", inM(150))}" ${wallForm ? "disabled" : ""}>${wallForm ? `<span class="un" style="color:#999">${esc(DL.label)}</span>` : L}<span></span><span id="cwL2">Overall Thickness, tsc</span><input data-k="tsc" type="number" step="any" value="${sh("tsc", inM(12))}">${L}
-      <span></span><span>Web Plate Thickness, tpw</span><input data-k="tpw" type="number" step="any" value="${sh("tpw", inM(0.5))}">${L}<span></span><span>Flange Plate Thickness, tpf</span><input data-k="tpf" type="number" step="any" value="${sh("tpf", inM(0.5))}">${L}
-      <span></span><span>Tie Bar Diameter, dtie</span><input data-k="dtie" type="number" step="any" value="${sh("dtie", inM(0.625))}">${L}<span></span><span>Tie Bar Spacing, S</span><input data-k="TieSpacing" type="number" step="any" value="${sh("TieSpacing", inM(12))}">${L}</div></fieldset>
+    <fieldset><legend>Property Data</legend><div class="cwg">${i}<span id="cwL1">Length, Lw</span><input data-k="Lw" type="number" step="any" value="${wallForm ? "" : sh("Lw", inM(150))}" ${wallForm ? "disabled" : ""}>${wallForm ? `<span class="un" style="color:#999">${esc(DL.label)}</span>` : L}<span></span><span id="cwL2">Overall Thickness, tsc</span><input data-k="tsc" type="number" step="any" value="${sh("tsc", inM(12, 300))}">${L}
+      <span></span><span>Web Plate Thickness, tpw</span><input data-k="tpw" type="number" step="any" value="${sh("tpw", inM(0.5, 12))}">${L}<span></span><span>Flange Plate Thickness, tpf</span><input data-k="tpf" type="number" step="any" value="${sh("tpf", inM(0.5, 12))}">${L}
+      <span></span><span>Tie Bar Diameter, dtie</span><input data-k="dtie" type="number" step="any" value="${sh("dtie", inM(0.625, 16))}">${L}<span></span><span>Tie Bar Spacing, S</span><input data-k="TieSpacing" type="number" step="any" value="${sh("TieSpacing", inM(12, 300))}">${L}</div></fieldset>
     <fieldset><legend>Cracked Concrete Stiffness Modifiers</legend><div class="cwg">${i}<span>${wallForm ? "In-Plane Stiffness" : "Axial Stiffness (EA)"}</span><input data-k="EAMod" type="number" step="any" value="${esc(val("EAMod", 1))}"><span></span><span></span><span>${wallForm ? "Out-of-Plane Stiffness" : "Bending Stiffness (EI)"}</span><input data-k="EIMod" type="number" step="any" value="${esc(val("EIMod", 1))}"><span></span></div></fieldset>`,
     [["Ok", x => { const o = {Usage: q(x, "input[name=cwU]:checked").value, ConcMat: q(x, "#cwC").value, SteelMat: q(x, "#cwS").value}; x.querySelectorAll("[data-k]").forEach(n => { const t = n.value.trim(); o[n.dataset.k] = lens.includes(n.dataset.k) && isFinite(parseFloat(t)) ? String(DL.back(t)) : t; }); if (wallForm) o.Lw = val("Lw", inTo(150, u)); done(o); }], ["Cancel"]], {width: 500});
   const on = () => { const w = q(d, "input[name=cwU]:checked").value === "Wall"; q(d, "#cwP").innerHTML = (wallForm ? wpic : pic)(w); q(d, "#cwL1").textContent = w ? "Length, Lw" : "Height, hcb"; q(d, "#cwL2").textContent = w ? "Overall Thickness, tsc" : "Overall Thickness, bcb"; };
@@ -22661,6 +23012,8 @@ function sdExtRebar(s, u) {
   else if (x.wall) { const c = sdN(inTo(1.5, u)), sp12 = sdN(inTo(12, u)); s.subs = [["EDGE", "1", "EDGEBARSPACING", sp12, "EDGEBARCOVER", c], ["EDGE", "3", "EDGEBARSPACING", sp12, "EDGEBARCOVER", c], ["CORNER", "4"], ["CORNER", "4"], ["CORNER", "4"], ["CORNER", "4"], []]; }
 }
 // A polygon's bars (SD 105, 113): each corner in from its two edges by their covers and half a bar, and each edge's bars between.
+// A pier section's sides take the nearest number of spaces: 330 mm at 250 has no bar between its corners, 3000 mm has 11 (Pier-Section-Designer, 2026-12-31).
+let sdPier = false;
 function sdPolyBars(s, dia) {
   const p = s.poly, n = p.length; if (n < 3 || !s.reinf) return [];
   let a2 = 0; for (let i = 0; i < n; i++) a2 += p[i][0] * p[(i + 1) % n][1] - p[(i + 1) % n][0] * p[i][1];
@@ -22668,7 +23021,7 @@ function sdPolyBars(s, dia) {
     return {x: x0 + nx * o, y: y0 + ny * o, dx: (x1 - x0) / L, dy: (y1 - y0) / L}; };
   const meet = (a, b) => { const den = a.dx * b.dy - a.dy * b.dx; if (Math.abs(den) < 1e-12) return [b.x, b.y]; const t = ((b.x - a.x) * b.dy - (b.y - a.y) * b.dx) / den; return [a.x + a.dx * t, a.y + a.dy * t]; };
   const cs = p.map((_, i) => meet(line((i - 1 + n) % n), line(i))), out = cs.map((c, i) => ({x: c[0], y: c[1], size: s.corners[i] || s.corners[0]}));
-  cs.forEach((c, i) => { const q2 = cs[(i + 1) % n], e = s.edges[i] || s.edges[0] || {}, L = Math.hypot(q2[0] - c[0], q2[1] - c[1]), k = e.spacing > 0 ? Math.max(0, Math.ceil(L / e.spacing - 1e-9) - 1) : 0;
+  cs.forEach((c, i) => { const q2 = cs[(i + 1) % n], e = s.edges[i] || s.edges[0] || {}, L = Math.hypot(q2[0] - c[0], q2[1] - c[1]), k = e.spacing > 0 ? Math.max(0, (sdPier ? Math.round(L / e.spacing) : Math.ceil(L / e.spacing - 1e-9)) - 1) : 0;
     for (let j = 1; j <= k; j++) out.push({x: c[0] + (q2[0] - c[0]) * j / (k + 1), y: c[1] + (q2[1] - c[1]) * j / (k + 1), size: e.size}); });
   return out;
 }
@@ -22788,8 +23141,10 @@ function sdDesignOf(lines) {
 }
 function sdCompose(sd, designType, designed) {
   const h = new Map(sd.head), dt = sdDesign[designType] || "OTHER";
-  const head = [["TYPE", sdQ("FRAME")], ["DESIGNTYPE", sdQ(dt)]].concat(dt === "CONCRETE" ? [["DESIGNCHECK", sdQ(designed ? "DESIGN" : "CHECK")]] : [], [["NUMSHAPES", String(sd.shapes.length)], ["ANGLE", h.get("ANGLE") || "90"]]);
-  for (const [k, v] of h) if (!["TYPE", "DESIGNTYPE", "DESIGNCHECK", "NUMSHAPES", "ANGLE"].includes(k)) head.push([k, v]);
+  // A pier section's head has its type and number of shapes alone, and no tie bar is its area, 0 (ETABS's own two, 2026-12-31).
+  const pier = designType === "Pier", tieOf = s => pier && !s.tie ? "TIEBARAREA 0" : `TIEBARSIZE ${sdQ(s.tie || "")}`;
+  const head = pier ? [["TYPE", sdQ("PIER")], ["NUMSHAPES", String(sd.shapes.length)]] : [["TYPE", sdQ("FRAME")], ["DESIGNTYPE", sdQ(dt)]].concat(dt === "CONCRETE" ? [["DESIGNCHECK", sdQ(designed ? "DESIGN" : "CHECK")]] : [], [["NUMSHAPES", String(sd.shapes.length)], ["ANGLE", h.get("ANGLE") || "90"]]);
+  if (!pier) for (const [k, v] of h) if (!["TYPE", "DESIGNTYPE", "DESIGNCHECK", "NUMSHAPES", "ANGLE"].includes(k)) head.push([k, v]);
   const out = [head.map(([k, v]) => k + " " + v).join(" ")];
   sd.shapes.forEach((s, i) => {
     const n = i + 1, P = `SHAPE ${n} `;
@@ -22810,10 +23165,10 @@ function sdCompose(sd, designType, designed) {
       out.push(P + `MATERIAL ${sdQ(s.material)} SHAPETYPE ${sdQ(s.type)} D ${sdN(s.D)} B ${sdN(s.B)} TF ${sdN(s.TF)} TW ${sdN(s.TW)}` + (s.FR ? ` FILLETRAD ${sdN(s.FR)}` : "") + (s.BB != null && s.BB !== s.B ? ` BB ${sdN(s.BB)}` : "") + (s.TFB != null && s.TFB !== s.TF ? ` TFB ${sdN(s.TFB)}` : "")
         + ` XC ${sdN(s.XC)} YC ${sdN(s.YC)}` + (s.ROT ? ` ROT ${sdN(s.ROT)}` : ""));
     } else if (s.type === "POLYGON") {
-      out.push(P + `MATERIAL ${sdQ(s.material)}` + (s.reinf ? ` REBARMATERIAL ${sdQ(s.rebarMat)}` : "") + ` SHAPETYPE ${sdQ(s.type)} NUMCORNERPTS ${s.poly.length}`);
+      out.push(P + `MATERIAL ${sdQ(s.material)}` + (s.reinf && (s.rebarMat || !pier) ? ` REBARMATERIAL ${sdQ(s.rebarMat)}` : "") + ` SHAPETYPE ${sdQ(s.type)} NUMCORNERPTS ${s.poly.length}`);
       s.poly.forEach(([x, y], k) => out.push(P + `POLYCORNER ${k + 1} X ${sdN(x)} Y ${sdN(y)}`));
       if (s.reinf) { s.poly.forEach((_, k) => { const g = s.edges[k] || s.edges[0]; out.push(P + `EDGE ${k + 1} EDGEBARSIZE ${sdQ(g.size)} EDGEBARSPACING ${sdN(g.spacing)} EDGEBARCOVER ${sdN(g.cover)}`); });
-        s.poly.forEach((_, k) => out.push(P + `CORNER ${k + 1} CORNERBARSIZE ${sdQ(s.corners[k] || s.corners[0])}`)); out.push(P + `TIEBARSIZE ${sdQ(s.tie || "")}`); }
+        s.poly.forEach((_, k) => out.push(P + `CORNER ${k + 1} CORNERBARSIZE ${sdQ(s.corners[k] || s.corners[0])}`)); out.push(P + tieOf(s)); }
     } else if (s.type === "REBAR") out.push(P + `MATERIAL ${sdQ(s.material)} SHAPETYPE ${sdQ(s.type)} BARSIZE ${sdQ(s.barSize)} XC ${sdN(s.XC)} YC ${sdN(s.YC)}`);
     else if (s.type === "LINE REBAR") out.push(P + `MATERIAL ${sdQ(s.material)} SHAPETYPE ${sdQ(s.type)} BARSIZE ${sdQ(s.barSize)} SPACING ${sdN(s.spacing)} ENDBAR ${sdQ(s.endBar ? "YES" : "NO")} X1 ${sdN(s.X1)} Y1 ${sdN(s.Y1)} X2 ${sdN(s.X2)} Y2 ${sdN(s.Y2)}`);
   });
@@ -23108,7 +23463,8 @@ function sdDrawingOptions(u, after) {
 }
 // The Section Designer window (SD 05-25): File, Edit, View, Draw, Select and Display menus as ETABS has them, its
 // toolbars, the grid with the X/Y and 2/3 axes, the shapes with their bars, the pointer's X and Y, OK and Cancel.
-function hmSdWindow(lines, base, mats, rmats, bars, u, done, smats) {
+function hmSdWindow(lines, base, mats, rmats, bars, u, done, smats, pier) {
+  sdPier = !!pier;
   let sd = sdParse(lines), sel = new Set(), prevSel = [], undo = [], redo = [], view = {s: 6, x: 0, y: 0}, prevView = [], show = {guides: true, axes: true}, mode = "select", pending = null;
   const snap = () => JSON.stringify(sd.shapes.map(s => ({...s}))), push = () => { undo.push(snap()); redo = []; };
   const menu = {
@@ -23141,6 +23497,10 @@ function hmSdWindow(lines, base, mats, rmats, bars, u, done, smats) {
   const hasArea = () => sd.shapes.some(s => s.known && sdOutline(s).length);
   const fit = () => { const bx = sd.shapes.filter(s => s.known).map(sdBox).filter(Boolean); if (!bx.length) { view = {s: 6 / inTo(1, u), x: 0, y: 0}; return; } const a = Math.min(...bx.map(b => b[0])), b = Math.max(...bx.map(b => b[1])), c = Math.min(...bx.map(b => b[2])), e = Math.max(...bx.map(b => b[3])); view = {s: Math.min(W / Math.max(b - a, 1e-6), H / Math.max(e - c, 1e-6)) * 0.45, x: (a + b) / 2, y: (c + e) / 2}; };
   let poly = [];
+  // A pier section's axes stand at its centroid, 2 along the wall and 3 across it, with the other half of each in blue.
+  const pierAxes = () => { let A = 0, cx = 0, cy = 0; sd.shapes.filter(s => s.known).flatMap(sdOutline).forEach(p => { let a = 0, x = 0, y = 0; p.forEach(([x0, y0], i) => { const [x1, y1] = p[(i + 1) % p.length], c = x0 * y1 - x1 * y0; a += c / 2; x += (x0 + x1) * c / 6; y += (y0 + y1) * c / 6; }); const k = (a < 0 ? -1 : 1) * (p.hole ? -1 : 1); A += a * k; cx += x * k; cy += y * k; });
+    const x = X(A ? cx / A : 0), y = Y(A ? cy / A : 0);
+    return `<path d="M${x} ${y}h-32M${x} ${y}v32" stroke="#00f" stroke-dasharray="2 2"/><path d="M${x} ${y}h55" stroke="#e00" stroke-dasharray="2 2"/><path d="M${x + 48} ${y - 4}l8 4-8 4z" stroke="#e00" fill="none"/><text x="${x + 62}" y="${y + 5}" fill="#e00">2</text><path d="M${x} ${y}v-55" stroke="#e00"/><path d="M${x - 4} ${y - 47}l4-8 4 8" stroke="#e00" fill="none"/><text x="${x - 4}" y="${y - 61}" fill="#e00">3</text>`; };
   const zoom = k => { prevView.push({...view}); view.s *= k; draw(); };
   const draw = () => {
     const g = sdOpt.guide * inTo(1, u), fineN = sdOpt.fine + 1; let h = "";
@@ -23166,8 +23526,8 @@ function hmSdWindow(lines, base, mats, rmats, bars, u, done, smats) {
     if (poly.length) h += `<path d="M${poly.map(([x, y]) => X(x) + " " + Y(y)).join("L")}" fill="none" stroke="#d00" stroke-dasharray="4 3"/>` + poly.map(([x, y]) => `<circle cx="${X(x)}" cy="${Y(y)}" r="3" fill="#d00"/>`).join("");
     if (show.axes) h += `<g stroke-width="1.4" font-family="Arial" font-size="13"><path d="M${X(0)} ${Y(0)}h70" stroke="#080"/><path d="M${X(0) + 62} ${Y(0) - 5}l9 5-9 5" stroke="#080" fill="none"/><text x="${X(0) + 76}" y="${Y(0) + 5}" fill="#080">X</text>
       <path d="M${X(0)} ${Y(0)}v-75" stroke="#080"/><path d="M${X(0) - 5} ${Y(0) - 67}l5-9 5 9" stroke="#080" fill="none"/><text x="${X(0) - 4}" y="${Y(0) - 82}" fill="#080">Y</text>
-      <path d="M${X(0)} ${Y(0)}h-55" stroke="#e00"/><path d="M${X(0) - 47} ${Y(0) - 4}l-8 4 8 4" stroke="#e00" fill="none"/><text x="${X(0) - 70}" y="${Y(0) + 5}" fill="#e00">3</text>
-      <path d="M${X(0)} ${Y(0)}v-50" stroke="#e00"/><path d="M${X(0) - 4} ${Y(0) - 42}l4-8 4 8" stroke="#e00" fill="none"/><text x="${X(0) - 4}" y="${Y(0) - 56}" fill="#e00" font-size="11">2</text></g>`;
+${pier ? pierAxes() : `<path d="M${X(0)} ${Y(0)}h-55" stroke="#e00"/><path d="M${X(0) - 47} ${Y(0) - 4}l-8 4 8 4" stroke="#e00" fill="none"/><text x="${X(0) - 70}" y="${Y(0) + 5}" fill="#e00">3</text>
+      <path d="M${X(0)} ${Y(0)}v-50" stroke="#e00"/><path d="M${X(0) - 4} ${Y(0) - 42}l4-8 4 8" stroke="#e00" fill="none"/><text x="${X(0) - 4}" y="${Y(0) - 56}" fill="#e00" font-size="11">2</text>`}</g>`;
     svg.innerHTML = h;
   };
   const step = (from, to) => { if (!from.length) return; to.push(snap()); sd.shapes = JSON.parse(from.pop()); sel.clear(); draw(); };
@@ -25185,12 +25545,14 @@ async function hmShellSections(kind) {
     if (program === "etabs") await hmRun("define_table_rows", {table: shLayerT(kind === "wall"), name: n, rows: []}, true);
     again();
   };
+  // ETABS greys Delete Property on a wall property the model's walls have (Define/Wall-Properties, 2026-12-31).
+  const inUse = new Set(program === "etabs" && kind === "wall" ? areas.filter(a => a.kind === "wall").map(a => a.section) : []);
   const title = sap ? "Area Sections" : kind === "wall" ? "Wall Properties" : "Slab Properties";
   const d = listForm(title, sap ? "Sections" : kind === "wall" ? "Wall Property" : "Slab Property", names, [
     [sap ? "Add New Section..." : "Add New Property...", () => hmShellSection(null, again, false, sap ? "slab" : kind)],
     [sap ? "Add Copy of Section..." : "Add Copy of Property...", n => n && hmShellSection(find(n), again, true)],
     [sap ? "Modify/Show Section..." : "Modify/Show Property...", n => n && hmShellSection(find(n), again)],
-    [sap ? "Delete Section" : "Delete Property", n => n && del(n)],
+    [sap ? "Delete Section" : "Delete Property", n => n && del(n), n => !inUse.has(n)],
   ], n => hmShellSection(find(n), again));
   // SAP2000's Area Sections asks the section type first: Shell (the Modeler's areas are shells).
   if (sap) { const f = d.querySelector(".db > div"); f.insertAdjacentHTML("beforebegin", `<fieldset style="margin:0 0 6px"><legend>Select Section Type To Add</legend><select disabled style="width:100%"><option>Shell</option></select></fieldset>`); }
@@ -25222,9 +25584,9 @@ async function hmEtabsShellSection(s, after, copy, newKind) {
   const concs = () => pd.materials.filter(m => /concrete/i.test(m.type)).map(m => m.name);
   const allMats = () => pd.materials.map(m => m.name);
   // Thickness and rib sizes in ETABS's section length display unit (8 in, 12 in in pictures Slab 2, Wall 2), kept in the model's.
-  const DL = etDU("secLen"), L = `<span class="un">${esc(DL.label)}</span>`, na = `<input class="grey" readonly value="Not Applicable">`, inM = x => etInM(x, DL, u);
+  const DL = etDU("secLen"), L = `<span class="un">${esc(DL.label)}</span>`, na = `<input class="grey" readonly value="Not Applicable" style="width:100%;box-sizing:border-box">`, inM = x => etInM(x, DL, u);
   const v = (x, d) => x != null && x !== "" ? x : d;
-  const th = DL.show(v(cur && cur.thickness, inM(wall ? 12 : 8))), rib = k => v(cur && cur[k], null);
+  const th = DL.show(v(cur && cur.thickness, wall && program === "etabs" ? etStartM(12, 250, DL, u) : inM(wall ? 12 : 8))), rib = k => v(cur && cur[k], null);
   const ribRow = (id, label, val) => `<span data-r>${label}</span><input data-r id="${id}" type="number" step="any" value="${DL.show(val)}"><span data-r class="un">${esc(DL.label)}</span>`;
   const types = (pd.slab_types || ["Slab", "Drop", "Stiff", "Ribbed", "Waffle", "Mat", "Footing"]);
   const modelLabel = {ShellThin: "Shell-Thin", ShellThick: "Shell-Thick", Membrane: "Membrane", Layered: "Layered"};
@@ -25327,8 +25689,8 @@ async function hmEtabsShellSection(s, after, copy, newKind) {
     if (g === "Composite") {
       const conc = (pd.materials || []).filter(m => /concrete/i.test(m.type)).map(m => m.name), steel = (pd.materials || []).filter(m => /steel/i.test(m.type)).map(m => m.name);
       const n = (k, dflt) => { const x = parseFloat(csw[k]); return isFinite(x) ? x : dflt; };
-      const comp = {concrete: csw.ConcMat || (conc.includes("4000Psi") ? "4000Psi" : conc[0]), steel: csw.SteelMat || (steel.includes("A992Fy50") ? "A992Fy50" : steel[0]), length: n("Lw", inTo(150, u)), total_thick: n("tsc", inTo(12, u)),
-        plate_thick: n("tpw", inTo(0.5, u)), flange_thick: n("tpf", inTo(0.5, u)), tie_diameter: n("dtie", inTo(0.625, u)), tie_spacing: n("TieSpacing", inTo(12, u)), in_plane: n("EAMod", 1), out_of_plane: n("EIMod", 1), spandrel: csw.Usage === "Beam"};
+      const comp = {concrete: csw.ConcMat || (conc.includes("4000Psi") ? "4000Psi" : conc[0]), steel: csw.SteelMat || (steel.includes("A992Fy50") ? "A992Fy50" : steel[0]), length: n("Lw", inTo(150, u)), total_thick: n("tsc", etStartM(12, 300, DL, u)),
+        plate_thick: n("tpw", etStartM(0.5, 12, DL, u)), flange_thick: n("tpf", etStartM(0.5, 12, DL, u)), tie_diameter: n("dtie", etStartM(0.625, 16, DL, u)), tie_spacing: n("TieSpacing", etStartM(12, 300, DL, u)), in_plane: n("EAMod", 1), out_of_plane: n("EIMod", 1), spandrel: csw.Usage === "Beam"};
       const e = {Color: ex.Color, Notes: ex.Notes || "", RigidZone: q(d, "#aRZ") && q(d, "#aRZ").checked ? "Yes" : ""};
       const j = await hmRun("define_shell_type", {name, was: was || undefined, kind, modeling: "Composite", material: comp.concrete, thickness: comp.total_thick, composite: comp, modifiers: mods || undefined, extras: e}, true);
       if (!j.ok) { formError(d, j.error); return false; }
@@ -44800,8 +45162,8 @@ const edxKinds = ["link", "dim", "cut", "grid", "wopen", "refpt", "refpl", "deve
 // (two or four joints, a property, a line gauge's angle), the panels by its Slab Panel Geometry (corners in plan) and
 // the support lines by points in plan, as Draw Design Strips takes them.
 const panelKinds = {
-  lgauge: {kind: "line_gauge", word: "line strain gauge", type: "Line Strain Gauge", n: 2, table: "Line Gauge Property Definitions", color: "#d9480f"},
-  qgauge: {kind: "quad_gauge", word: "quad strain gauge", type: "Quad Strain Gauge", n: 4, table: "Quad Gauge Property Definitions", color: "#d9480f"},
+  lgauge: {kind: "line_gauge", word: "line strain gauge", type: "Line Strain Gauge", form: "Line Gauge", n: 2, table: "Line Gauge Property Definitions", color: "#d9480f"},
+  qgauge: {kind: "quad_gauge", word: "quad strain gauge", type: "Quad Strain Gauge", form: "Quad Gauge", n: 4, table: "Quad Gauge Property Definitions", color: "#d9480f"},
   spanel: {kind: "slab_panel", word: "slab panel", type: "Slab Panel", least: 3, color: "#2b8a3e"},
   suppline: {kind: "support_line", word: "support line", type: "Support Line", least: 2, color: "#7048e8"},
 };
@@ -44948,25 +45310,31 @@ async function overObjectInfo(kind, name) {
     apply: async c => { const p = "property" in c ? c.property : o.property || "None", a = "angle" in c ? parseFloat(c.angle) : o.angle || 0; if (!isFinite(a)) return "The angle is a number.";
       return redraw("draw_panel_object", {kind, name: c.name || name, story: o.story, points: gauge ? o.points : o.points.map(q => q.slice(0, 2)), ...(p === "None" ? {} : {property: p}), ...(a ? {angle: a} : {})}, c); }});
 }
+// Line and Quad Gauge Properties and their Property Data (pictured in ETABS 23.2 for Ahmed, 2026-12-31): Gauge Type is read only on a
+// line gauge, a new property is LineGauge1 magenta or QuadGauge1 yellow with 0.01, 0.02 and 0.04 as its acceptance strains.
+// ETABS's word and unit for a gauge that turns (R1 to R3, Rotation) are not pictured (docs/NOT-PROVEN.md).
 async function gaugeProps(k, after) {
   const x = panelKinds[k], names = await panelProps(k), again = async () => { await gaugeProps(k, after); }, done = () => after && after();
-  return listForm(`Define ${x.type} Properties`, "Properties", names, [
-    ["Add New Property...", (n, l) => form(null, l)], ["Modify/Show Property...", (n, l) => n && form(n, l)],
+  return listForm(`${x.form} Properties`, "Gauge Properties", names, [
+    ["Add New Property...", (n, l) => form(null, l)], ["Add Copy of Property...", (n, l) => n && form(n, l, true)], ["Modify/Show Property...", (n, l) => n && form(n, l)],
     ["Delete Property", async (n, l) => { if (!n || !(await hmRun("define_table_rows", {table: x.table, name: n, rows: []})).ok) return; await done(); l.close(); again(); }],
   ], (n, l) => form(n, l));
-  function form(n, l) {
-    const r = panelS.props[k].find(v => v.Name === n) || {}, on = /^y/i.test(r.Enable || ""), qd = k === "qgauge";
-    let i = 1; while (names.includes((qd ? "QGauge" : "LGauge") + i)) i++;
-    const cell = (id, v) => `<td><input id="${id}" type="number" step="any" value="${esc(v ?? "")}" style="width:90px"></td>`;
-    const d = dialog(`${x.type} Property Data`, `<fieldset><legend>General Data</legend><div class="g2"><span>Property Name</span><input id="gpN" value="${esc(n || (qd ? "QGauge" : "LGauge") + i)}" ${n ? "disabled" : ""}>
-        ${qd ? `<span>Type</span><select id="gpT">${opts(["Shear", "Rotation"], r.Type || "Shear")}</select>` : ""}<span>Direction</span><select id="gpD">${opts(qd ? ["Pier", "Spandrel"] : ["U1", "U2", "U3", "R1", "R2", "R3"], r.Direction || (qd ? "Pier" : "U1"))}</select>
-        <span>Display Color</span><input id="gpC" type="color" value="${gaugeColor(r.Color, qd)}"><span>Property Notes</span><input id="gpM" value="${esc(r.Notes || "")}"></div></fieldset>
-      <fieldset><legend>Acceptance Criteria</legend><label><input type="checkbox" id="gpE" ${on ? "checked" : ""}> Enable Acceptance Criteria</label>
-        <table class="list hmgrid"><tr><th></th><th>Positive</th><th>Negative</th></tr>${[["Immediate Occupancy", "IO"], ["Life Safety", "LS"], ["Collapse Prevention", "CP"]].map(([w, a]) => `<tr><td>${w}</td>${cell("gp" + a + "P", r[a + "Pos"])}${cell("gp" + a + "N", r[a + "Neg"])}</tr>`).join("")}</table></fieldset>`,
+  function form(n, l, copy) {
+    const r = panelS.props[k].find(v => v.Name === n) || {}, on = n ? /^y/i.test(r.Enable || "") : true, qd = k === "qgauge", was = copy ? null : n, stem = copy ? n + "-" : qd ? "QuadGauge" : "LineGauge";
+    let i = 1; while (names.includes(stem + i)) i++;
+    let color = r.Color || (qd ? "Yellow" : "Magenta"), notes = r.Notes || "";
+    const U = etDU("secLen").label, start = {IO: 0.01, LS: 0.02, CP: 0.04}, cell = (id, v) => `<input id="${id}" type="number" step="any" value="${esc(v ?? "")}">`;
+    const d = dialog(`${x.form} Property Data`, `<fieldset><legend>General Data</legend><div class="ex shg"><span>Property Name</span><input id="gpN" value="${esc(was || stem + i)}"><span></span>
+        <span>Gauge Type</span>${qd ? `<select id="gpT">${opts(["Shear", "Rotation"], r.Type || "Shear")}</select>` : `<input id="gpT" class="grey" readonly>`}<span></span>
+        <span>Direction</span><select id="gpD">${opts(qd ? ["Pier", "Spandrel"] : ["U1", "U2", "U3", "R1", "R2", "R3"], r.Direction || (qd ? "Pier" : "U1"))}</select><span></span>
+        <span>Display Color</span><span style="display:grid;grid-template-columns:1fr 1.4fr;gap:6px"><span id="gpS" style="height:20px;border:1px solid #888;display:block"></span><button id="gpC">Change...</button></span><span></span>
+        <span>Property Notes</span><button id="gpM">Modify/Show Notes...</button><span></span></div></fieldset>
+      <fieldset><legend>Acceptance Criteria Strains</legend><label><input type="checkbox" id="gpE" ${on ? "checked" : ""}> Enable Acceptance Criteria</label>
+        <div style="display:grid;grid-template-columns:1fr 86px 86px 52px;gap:6px 14px;align-items:center;margin-top:10px"><span></span><span style="text-align:center">Positive</span><span style="text-align:center">Negative</span><span></span>${[["Immediate Occupancy, IO", "IO"], ["Life Safety, LS", "LS"], ["Collapse Prevention, CP", "CP"]].map(([w, a]) => `<span>${w}</span>${cell("gp" + a + "P", r[a + "Pos"] ?? start[a])}${cell("gp" + a + "N", r[a + "Neg"] ?? start[a])}<span class="un" data-un></span>`).join("")}</div></fieldset>`,
       [["OK", async d => {
-        const name = q(d, "#gpN").value.trim(), en = q(d, "#gpE").checked, row = {Direction: q(d, "#gpD").value, Enable: en ? "Yes" : "No", Color: q(d, "#gpC").value, Notes: q(d, "#gpM").value.trim()};
+        const name = q(d, "#gpN").value.trim(), en = q(d, "#gpE").checked, row = {Direction: q(d, "#gpD").value, Enable: en ? "Yes" : "No", Color: color, Notes: notes};
         if (!name) return formError(d, "Give the property a name.");
-        if (!n && names.includes(name)) return formError(d, `There is a property ${name} already.`);
+        if (name !== was && names.includes(name)) return formError(d, `There is a property ${name} already.`);
         if (qd) row.Type = q(d, "#gpT").value;
         if (en) for (const s of ["P", "N"]) {
           const v = ["IO", "LS", "CP"].map(a => parseFloat(q(d, "#gp" + a + s).value)); if (v.some(z => !isFinite(z))) return formError(d, "Give every acceptance value.");
@@ -44974,9 +45342,22 @@ async function gaugeProps(k, after) {
           ["IO", "LS", "CP"].forEach((a, z) => row[a + (s === "P" ? "Pos" : "Neg")] = String(v[z]));
         }
         const j = await hmRun("define_table_rows", {table: x.table, name, rows: [row]}, true); if (!j.ok) return formError(d, j.error);
+        // Another name: the gauges drawn with the old one take the new one, then the old property goes.
+        if (was && was !== name) {
+          const xd = ((await hmRun("extra_definitions", {}, true)).result || {}).panel_objects || [];
+          for (const o of xd) if (o.kind === x.kind && o.property === was) {
+            const m = await hmRun("draw_panel_object", {kind: o.kind, name: o.name, story: o.story, points: o.points, property: name, ...(o.angle ? {angle: o.angle} : {})}, true); if (!m.ok) return formError(d, m.error);
+          }
+          const g = await hmRun("define_table_rows", {table: x.table, name: was, rows: []}, true); if (!g.ok) return formError(d, g.error);
+        }
         panelS.prop[k] = name; await done(); l.close(); d.close(); again(); return true;
-      }, true], ["Cancel"]], {width: 420});
-    const paint = () => d.querySelectorAll("table input").forEach(e => e.disabled = !q(d, "#gpE").checked); q(d, "#gpE").onchange = paint; paint(); return d;
+      }, true], ["Cancel"]], {width: 430});
+    const swatch = () => q(d, "#gpS").style.background = gaugeColor(color, qd);
+    const paint = () => { const turn = qd ? q(d, "#gpT").value === "Rotation" : /^R/.test(q(d, "#gpD").value); if (!qd) q(d, "#gpT").value = turn ? "Rotation" : "Translation";
+      d.querySelectorAll("[data-un]").forEach(e => e.textContent = turn ? "" : `${U}/${U}`); d.querySelectorAll("fieldset:nth-of-type(2) input[type=number]").forEach(e => e.disabled = !q(d, "#gpE").checked); };
+    q(d, "#gpC").onclick = () => hmColor(color, c => { color = c; swatch(); });
+    q(d, "#gpM").onclick = () => dialog("Property Notes", `<div class="g2" style="margin-bottom:6px"><span>Property Name</span><input class="grey" readonly value="${esc(q(d, "#gpN").value)}"></div><textarea id="nT" rows="8" style="width:100%;box-sizing:border-box">${esc(notes)}</textarea>`, [["OK", n => { notes = q(n, "#nT").value; }], ["Cancel"]], {width: 420});
+    q(d, "#gpE").onchange = q(d, "#gpD").onchange = paint; if (qd) q(d, "#gpT").onchange = paint; paint(); swatch(); return d;
   }
 }
 const edxCurveTypes = ["Straight Line", "Circular Curve", "Multilinear Curve", "Spline Curve", "Bezier Curve"];

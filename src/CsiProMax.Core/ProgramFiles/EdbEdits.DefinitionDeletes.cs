@@ -114,6 +114,8 @@ public sealed partial class EdbEdits
         var properties = Model.Section(PropertiesSection);
         properties.Field("SDSections")!.Items!.RemoveAt(place - 1);
         foreach (var f in properties.Field("FrameSections")!.Items!) if (DrawingPlace(f) > place) f.Items![FsSdIndex].Number--;
+        // Pier sections name their drawings in the same list (CW2, 2026-12-31).
+        foreach (var p in properties.Field("PierSections")?.Items ?? []) if (PierDrawing(p, properties.Field("SDSections")!.Items) is >= 1 and var at) NamePierDrawing(p, at);
     }
 
     /// <summary>Deletes a frame section no frame uses.</summary>

@@ -406,7 +406,8 @@ public static class ProgramForms
         foreach (var (key, raw) in values)
         {
             var value = raw.Trim();
-            if (value.Contains('"') || value.Contains('\n')) throw new ArgumentException($"The value of {key} cannot hold quotes or line breaks.");
+            // A pier section's value is its material and the lines of its drawn shape (DesignChoices checks them).
+            if (kind != "pier_sections" && (value.Contains('"') || value.Contains('\n'))) throw new ArgumentException($"The value of {key} cannot hold quotes or line breaks.");
             if (key.StartsWith("kept:", StringComparison.Ordinal))
             {
                 var item = key[5..];
