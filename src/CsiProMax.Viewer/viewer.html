@@ -1791,9 +1791,21 @@ const resCases = mode => { mode = mode || res.mode; const had = resCasesRead(mod
 // ---- A large model's joint and member results, read when they are shown (Ahmed 2026-11-28: "Read them when I open
 // them"; 23:36: the results must be pulled so the licence is freed). The run's pack names them (manifest "deferred");
 // the Engine reads one for the load case shown from the analysed copy (POST run {"later":[tables],"cases":[case]}). ----
-const later = {names: new Set(), got: new Map(), asking: new Set(), unproven: new Set(), modes: new Set(), quiet: false, stop: false, timer: 0, rows: 0, largest: 0, tried: new Set()};
-function laterReset() { later.names = new Set((P && P.manifest && P.manifest.deferred) || []); later.got = new Map(); later.asking = new Set(); later.unproven = new Set(); later.modes = new Set(); clearTimeout(later.timer); later.timer = 0; later.quiet = false; later.stop = false; later.rows = later.largest = 0; later.tried = new Set(); }
+const later = {names: new Set(), got: new Map(), asking: new Set(), unproven: new Set(), modes: new Set(), quiet: false, stop: false, timer: 0, rows: 0, largest: 0, tried: new Set(), why: new Map()};
+function laterReset() { later.names = new Set((P && P.manifest && P.manifest.deferred) || []); later.got = new Map(); later.asking = new Set(); later.unproven = new Set(); later.modes = new Set(); clearTimeout(later.timer); later.timer = 0; later.quiet = false; later.stop = false; later.rows = later.largest = 0; later.tried = new Set(); later.why = new Map(); }
 // The modes a modal case has beyond the ones its rows came for are offered by name, and read when picked (2026-12-24).
+// ETABS's Options > Animation Sound and SAP2000's Options > Sound: a low, quiet tone that swells as the mode shape moves
+// and fades by itself when the animation stops (Ahmed 2026-12-31). NOT PROVEN: what the programs' own sound is like.
+let animTone = null;
+function animSound(now) {
+  if (!periodOf(res.case) || !(program === "sap2000" ? sapOpt("Sound") : etoMisc("AniSound"))) return;
+  try {
+    if (!animTone) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+      const ac = new A(), o = ac.createOscillator(), g = ac.createGain(); o.type = "sine"; o.frequency.value = 110; g.gain.value = 0; o.connect(g); g.connect(ac.destination); o.start(); animTone = {ac, g}; }
+    const g = animTone.g.gain, t = animTone.ac.currentTime;
+    g.cancelScheduledValues(t); g.setTargetAtTime(0.05 * Math.abs(Math.cos(now / 420)), t, 0.03); g.setTargetAtTime(0, t + 0.15, 0.05);
+  } catch (e) { /* no sound on this PC */ }
+}
 const laterCases = () => [...((P && P.model && P.model.load_cases) || []), ...((P && P.model && P.model.combinations) || []), ...later.modes];
 const laterLike = test => [...later.names].filter(n => test(norm(n)));
 function laterFor(mode) {
@@ -1822,6 +1834,8 @@ function laterAsk(names, c, then, quiet) {
     // Read ahead, and picked by the user before it came: it is shown as one the user asked for.
     const ahead = quiet && res.case !== c && !res.case.startsWith(c + " \u00B7 Mode ");
     if (quiet) { later.quiet = false; if (!j || !j.ok) { later.stop = !!(j && j.ahead === false); if (ahead) laterAhead(); else laterEnsure(); return; } }
+    if (!j || !j.ok) names.forEach(n => later.why.set(n + "\u0001" + c, String((j && j.error) || "the results could not be read").replace(/\.$/, ""))); else names.forEach(n => later.why.delete(n + "\u0001" + c));
+    if (!j || !j.ok) panes.forEach(p => { if (p.title && p.title.firstChild) p.title.firstChild.textContent = paneTitle(p); });
     if (!j || !j.ok) { if (typeof hmSay === "function") hmSay((j && j.error) || "The results could not be read.", true); return; }
     const got = {};
     for (const [name, t] of Object.entries(j.tables || {})) {
@@ -1860,6 +1874,9 @@ function laterAsk(names, c, then, quiet) {
   }).catch(e => { if (later.asking !== asked) return; if (quiet) { later.quiet = false; later.stop = true; } names.forEach(n => later.asking.delete(n + "\u0001" + c)); if (typeof hmSay === "function") hmSay("The results could not be read: " + e, true); });
   return true;
 }
+// Why a load case has no result to show ("... is not in the results the run read"), said in the view's title in place of
+// an empty view (Ahmed 2026-12-31, as Yousef's program tells what a run did not save).
+const laterWhy = (mode, c) => { if (!later.why.size) return ""; const n = laterFor(mode).find(n => !laterHave(n, c) && later.why.has(n + "\u0001" + c)); return n ? later.why.get(n + "\u0001" + c) : ""; };
 // Whether what a view shows for a load case still waits for the run's check against the program.
 const laterUnproven = (mode, c) => later.unproven.size > 0 && laterFor(mode).some(n => later.unproven.has(n + "\u0001" + c));
 // The joint and member results the shown view needs, for its load case, asked for when they are not read yet.
@@ -3144,7 +3161,7 @@ function frame(now) {
   if (video) return; // the video draws its own pictures, one by one
   let moving = false;
   for (const p of panes) if (p.anim) { const t = Math.min(1, (now - p.anim.t0) / p.anim.dur), e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; p.cam = lerpCam(p.anim.from, p.anim.to, e); if (t >= 1) p.anim = null; else moving = true; p.pickOk = false; }
-  if (res.anim && res.mode === "deformed") moving = true;
+  if (res.anim && res.mode === "deformed") { moving = true; animSound(now); }
   render(now);
   if (moving) draw();
 }
@@ -3771,7 +3788,7 @@ function paneTitle(p) {
   else if (p.mode === "elev") t = program === "sap2000" && p.line && !gridsGuessed && (p.line.dir === "X" || p.line.dir === "Y") ? (p.line.dir === "X" ? "Y-Z Plane @ X=" : "X-Z Plane @ Y=") + num(L(p.line.at)) + (lu() ? " [" + lu() + "]" : "") : "Elevation View - " + (p.line ? p.line.label + (gridsGuessed ? " (column line)" : "") : "whole model");
   else if (p.mode === "plot") return plotSpec && plotSpec.kind === "xy" ? "Plot Functions - " + plotSpec.title : "Story Response Plot - " + ((plotSpec || defaultStorySpec() || {}).title || "");
   else t = "3-D View";
-  return what ? t + "  ·  " + what + (laterUnproven(res.mode, res.case) ? " (not proven)" : "") : t;
+  return what ? t + "  ·  " + what + (laterUnproven(res.mode, res.case) ? " (not proven)" : "") + (laterWhy(res.mode, res.case) ? " - no results: " + laterWhy(res.mode, res.case) : "") : t;
 }
 function drawLegend() {
   const el = $("legend"), list = [...legendSeen].sort((a, b) => a[0].localeCompare(b[0], undefined, {numeric: true}));
