@@ -166,7 +166,7 @@ public static class AddTemplates2D
             line = new LineObject { Label = ModelEdit.NextName(m.Lines.Select(l => l.Label), kind == LineKind.Beam ? "B" : "D"), Kind = kind, PointI = i.Name, PointJ = j.Name };
             m.Lines.Add(line);
         }
-        var a = m.LineAssigns.Find(x => x.Label == line.Label && x.Story == story);
+        var a = m.LineOn(line.Label, story);
         if (a is null) m.LineAssigns.Add(a = new LineAssign { Label = line.Label, Story = story, Extra = [ModelEdit.LineAssignDefaults(kind, m.Units)] });
         a.Section = section;
         if (pinned) PropertyDefs.SetReleases(a, ["M2", "M3"], ["M2", "M3"]);
@@ -191,7 +191,7 @@ public static class AddTemplates2D
             area = new AreaObject { Label = ModelEdit.NextName(m.Areas.Select(a => a.Label), "W"), Kind = AreaKind.Wall, PointNames = names, StoriesBelow = below };
             m.Areas.Add(area);
         }
-        var asg = m.AreaAssigns.Find(a => a.Label == area.Label && a.Story == story);
+        var asg = m.AreaOn(area.Label, story);
         if (asg is null) m.AreaAssigns.Add(asg = new AreaAssign { Label = area.Label, Story = story, Extra = [ModelEdit.AreaAssignDefaults(AreaKind.Wall)] });
         asg.Section = section;
         return area.Label + "@" + story;

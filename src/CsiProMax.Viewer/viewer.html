@@ -173,6 +173,8 @@ body.popbody>.pane{border:0}body.popbody .pane .ptitle{-webkit-app-region:drag;a
 .dragging,.dragging *{cursor:move!important;user-select:none}
 .ddm{position:fixed;z-index:60;background:var(--menu);border:1px solid var(--line);box-shadow:var(--shadow);padding:3px 0;min-width:150px}
 .ddm div{padding:3px 24px;white-space:nowrap}.ddm div:hover{background:var(--hot)}.ddm div.off{opacity:.45;pointer-events:none}
+.ddm.steps{padding:1px;min-width:220px;max-width:420px}.ddm.steps .sl{padding:0;overflow-y:auto}.ddm.steps .sl:hover,.ddm.steps .foot:hover{background:none}.ddm.steps .sl div{padding:0 8px 0 6px;height:18px;line-height:18px;overflow:hidden;text-overflow:ellipsis;background:none}
+.ddm.steps .sl div.on{background:Highlight;color:HighlightText}.ddm.steps .foot{padding:0 8px;height:22px;line-height:22px;text-align:center;background:var(--panel,var(--menu));border-top:1px solid var(--line)}
 /* The program's toolbar: one row of 16-pixel pictures, drop-down ones with a small arrow, the design ones on the right. */
 html.live #menubar .brand{display:none}
 #icons{flex-wrap:nowrap;overflow:hidden;background:var(--cap);padding:3px 4px}
@@ -1721,7 +1723,16 @@ function engineWith(pack, keep) {
       engine.res = null; load(engine.base || P, true); buildTree();
       if (typeof hmSay === "function") hmSay("The model changed, so its results and their review pack were removed, as ETABS does when a model is unlocked. Run the analysis again to see them.");
     };
-    enginePost({changed: true}).then(j => { if (!(j && j.kept)) gone(); }).catch(gone);
+    enginePost({changed: true}).then(j => {
+      if (!(j && j.kept)) return gone();
+      // Kept through a change the analysis does not read (AnalysisInput.cs). A design made with other settings than the model has now goes.
+      if (!j.design_changed || engine.res !== res) return;
+      const out = Object.keys(res.tables || {}).filter(n => famOf(n) !== null || /design|punch/.test(norm(n)));
+      if (!out.length) return;
+      engine.res = {...res, tables: Object.fromEntries(Object.entries(res.tables).filter(([n]) => !out.includes(n)))};
+      load({...(engine.base || P)}, true);
+      if (typeof hmSay === "function") hmSay("The design settings changed: the analysis results stay, and the design's were removed. Run the design again to see them.");
+    }).catch(gone);
   }
   engine.base = pack;
   if (!engine.res) { engineAskSaved(pack); return pack; }
@@ -2020,10 +2031,12 @@ const key = (x, y, z) => Math.round(x * 1000) + "," + Math.round(y * 1000) + ","
 function col(fields, ...names) { for (const n of names) { const i = fields.findIndex(f => norm(f) === norm(n)); if (i >= 0) return i; } return -1; }
 const objCount = () => frames.length + areas.length;
 const objOf = id => id <= 0 ? null : id <= frames.length ? frames[id - 1] : areas[id - frames.length - 1] || null;
-function load(pack, keep) {
+// moved: what changed since the pack that is shown (livePatch); without it everything is read again.
+function load(pack, keep, moved) {
   if (keep) saveView();
   const before = keep && P ? panes.map(p => ({mode: p.mode, story: p.story, line: p.line && p.line.label + p.line.dir, cam: {...p.cam, target: p.cam.target.slice()}, view: p.view})) : null;
-  const selNames = keep ? [...sel].map(objOf).filter(Boolean).map(o => o.type + ":" + o.name) : [], selJNames = keep ? [...selJ] : [];
+  const still = moved && !moved.shape; // no object came, went or moved: the lists below stay as they are
+  const selNames = keep && !still ? [...sel].map(objOf).filter(Boolean).map(o => o.type + ":" + o.name) : [], selJNames = keep && !still ? [...selJ] : [];
   if (window.cpmLive) pack = engineWith(pack, keep);
   if (!window.cpmLive && pack && pack.rawPack) pack = pack.rawPack;
   if (!window.cpmLive && dispU && pack && pack.manifest && pack.manifest.units) pack = Object.assign({}, pack, {rawPack: pack, tables: convertTables(pack.tables || {}, pack.manifest.units, dispU)});
@@ -2036,6 +2049,8 @@ function load(pack, keep) {
   if (program === "safe" && !safeViewOff.done) { safeViewOff.done = true; opt.horizon = false; safeViewOff.forEach(k => hidden.kind.add(k)); }
   try { snapLoad(); } catch (e) {} // the program's own Snap Options (not yet declared while the page first loads)
   bg = bgForTheme(); // white in the light theme, as ETABS 23, SAP2000 and SAFE open; black in the dark one
+  if (still) { for (const [list, i, section] of moved.sections) (list === "f" ? frames : areas)[i].section = section; assign = Object.assign({f: {}, a: {}, j: {}}, m.assign || {}); }
+  else {
   points = m.points || [];
   pointIdx = new Map(points.map((p, i) => [String(p[0]), i]));
   pointAt = new Map(points.map(p => [key(p[1], p[2], p[3]), p[0]]));
@@ -2056,6 +2071,7 @@ function load(pack, keep) {
     for (const f of [[1, 3, 5, 7], [2, 4, 6, 8], [1, 2, 5, 6], [3, 4, 7, 8], [1, 2, 3, 4], [5, 6, 7, 8]]) areas.push({id: frames.length + areas.length + 1, type: "a", name: String(o[1]), kind: "solid", section: "", pts: [0, 1, 3, 2].map(k => o[2][f[k] - 1]), other: "solid"});
   areas.forEach(a => { a.idx = a.pts.map(idxAt); a.story = storyAt(a, m.stories || []); });
   edxLoad(m);
+  }
   stories = (m.stories || []).slice().sort((a, b) => a.elevation - b.elevation);
   sizes = m.frame_sizes || {}; slabT = m.area_sizes || {};
   sectionMat = new Map(Object.entries(m.section_materials || {}));
@@ -2068,9 +2084,9 @@ function load(pack, keep) {
   dstrips = (m.strips || []).map(s => ({name: String(s[0]), layer: s[1], wl: s[2], wr: s[3], pts: s[4] || [], el: s[5] ?? s[2], er: s[6] ?? s[3]}));
   openings = (m.openings || []).map(o => ({name: String(o[0]), pts: o[1] || []}));
   slabLines = (m.slab_lines || []).map(o => ({name: String(o[0]), pts: o[1] || [], what: String(o[2] || ""), wl: +o[3] || 0, wr: +o[4] || 0}));
-  lo = [1e30, 1e30, 1e30]; hi = [-1e30, -1e30, -1e30];
-  const grow = p => { for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], p[i]); hi[i] = Math.max(hi[i], p[i]); } };
-  frames.forEach(f => { grow(f.a); grow(f.b); }); areas.forEach(a => a.pts.forEach(grow));
+  if (!still) { lo = [1e30, 1e30, 1e30]; hi = [-1e30, -1e30, -1e30]; }
+  const grow = p => { for (let i = 0; i < 3; i++) { if (p[i] < lo[i]) lo[i] = p[i]; if (p[i] > hi[i]) hi[i] = p[i]; } };
+  if (!still) { for (const f of frames) { grow(f.a); grow(f.b); } for (const a of areas) a.pts.forEach(grow); }
   grids = {X: [], Y: []}; gridsGuessed = false;
   for (const g of m.grids || []) (g[1] === "Y" ? grids.Y : grids.X).push({label: String(g[0]), dir: g[1] === "Y" ? "Y" : "X", at: g[2]});
   // Grid lines at an angle (ETABS's General Grids), each from its start to its end in the model's axes (Ahmed 2026-12-23).
@@ -2103,13 +2119,124 @@ function load(pack, keep) {
   $("line").innerHTML = allLines().map(g => `<option value="${esc(g.dir + g.label)}">${esc(g.label)}</option>`).join("");
   laterReset(); readRatios(); readDisplacements(); readMarks(); readForces(); readReactions(); readDrifts(); readMesh(); readShells(); derivePushover(); if (plotSpec && !P.tables[plotSpec.table]) plotSpec = null; syncResults();
   $("drop").style.display = "none";
-  sel.clear(); selJ.clear(); hover = 0;
-  for (const n of selJNames) if (pointXyz.has(n)) selJ.add(n);
-  for (const k of selNames) { const o = (k[0] === "f" ? frames : areas).find(x => x.name === k.slice(2)); if (o) sel.add(o.id); }
+  if (!still) {
+    sel.clear(); selJ.clear(); hover = 0;
+    for (const n of selJNames) if (pointXyz.has(n)) selJ.add(n);
+    // Found by a list of the names: each of 67,000 selected objects looked for in turn stopped the window for minutes.
+    if (selNames.length) { const by = new Map(); for (const o of frames.concat(areas)) if (!by.has(o.type + ":" + o.name)) by.set(o.type + ":" + o.name, o.id); for (const k of selNames) if (by.has(k)) sel.add(by.get(k)); }
+  }
   if (!keep) { layout = savedLayout ?? (program === "safe" ? 2 : innerWidth < 760 ? 1 : 2); }
-  geometryDirty = true; geometryStamp++; shapeCache.clear();
+  // The 3-D shapes are made again when an object moved, or when a section changed that a window draws in its true size, or an end offset that SAP2000's Offset view draws.
+  if (!still || moved.sizes || moved.sections.length && panes.some(p => (p.view || {opt}).opt.extrude || (p.view || {opt}).opt.extrudeA) || moved.keys.has("assign") && panes.some(p => (p.view || {opt}).opt.offsetView)) { geometryDirty = true; shapeCache.clear(); }
+  geometryStamp++; colourDirty = true; selVersion++;
   if (before) refreshPanes(); else buildPanes(null);
   buildTree(); drawChecks(); fillTables(); drawComments(); showPick(); syncTools(); draw();
+  modelMoved(moved ? {kind: "change", tables: moved.tables, model: moved.keys, shape: moved.shape} : {kind: "full"});
+}
+// What follows the model (an open form, a table, a crash copy's sign) says so with cpmOnModel(f): f is called after every
+// change taken in, by an edit, an undo, the chat or another file, with {kind: "full" | "change", tables, model, shape}.
+const modelFollowers = [];
+window.cpmOnModel = f => { modelFollowers.push(f); return () => { const i = modelFollowers.indexOf(f); if (i >= 0) modelFollowers.splice(i, 1); }; };
+// A change that did not come from this page's own forms (the chat's) moved the lists of the Undo and Redo buttons on too.
+window.cpmOnModel(() => { if (window.cpmLive && typeof hm !== "undefined" && !hm.busy) hmPost({steps: true}).then(j => { if (j && "rev" in j) hm.state = j; }).catch(() => {}); });
+window.cpmModelMoved = what => modelMoved(what);
+function modelMoved(what) { for (const f of modelFollowers.slice()) try { f(what); } catch (e) { console.error(e); } }
+// ---- the live model: only what changed comes over (LiveView.cs; Ahmed 2026-12-31) ----
+// The runs of a list, [[at, how many go, [the ones that come]], ...], put into a copy of it.
+function liveRuns(list, runs) {
+  const out = []; let from = 0;
+  for (const [at, gone, put] of runs) { while (out.length < at) out.push(list[from++]); for (const x of put) out.push(x); from += gone; }
+  while (from < list.length) out.push(list[from++]);
+  return out;
+}
+// The pack shown with the answer's changes in it, and what they are. The pack itself is another one afterwards (engineWith
+// tells by that that the model moved on), and so is every part that changed.
+function livePatch(pack, d) {
+  const model = {...pack.model}, tables = {...(pack.tables || {})}, out = {...pack, model, tables};
+  const moved = {shape: false, sizes: false, sections: [], tables: new Set(), keys: new Set()};
+  if (d.manifest) out.manifest = d.manifest;
+  const same3 = (a, b, i) => { for (; i < a.length; i++) if (a[i] !== b[i]) return false; return a.length === b.length; };
+  for (const [k, runs] of Object.entries(d.model || {})) {
+    moved.keys.add(k);
+    const was = model[k] || [];
+    if (k === "points" || runs.some(([, gone, put]) => gone !== put.length)) moved.shape = true;
+    else for (const [at, , put] of runs) put.forEach((x, i) => {
+      const y = was[at + i];
+      // The same object in the same place with another section: the only change of an object that moves nothing.
+      if (k === "frames" ? x[0] === y[0] && x[1] === y[1] && x[3] === y[3] && same3(x, y, 4) : x.n === y.n && x.k === y.k && same3(x.c, y.c, 0)) { const s = k === "frames" ? x[2] : x.s; if (s !== (k === "frames" ? y[2] : y.s)) moved.sections.push([k === "frames" ? "f" : "a", at + i, s]); }
+      else moved.shape = true;
+    });
+    model[k] = liveRuns(was, runs);
+  }
+  const as = d.assign || {};
+  if (as.f || as.a || as.j) {
+    moved.keys.add("assign");
+    const all = {...(model.assign || {})}; model.assign = all;
+    // Each object's place among all of them is its uid; the names in their order are kept beside the pack.
+    let names = pack.liveNames || {f: Object.keys(all.f || {}), a: Object.keys(all.a || {})}, placed = false;
+    for (const k of ["f", "a", "j"]) {
+      const c = as[k]; if (!c) continue;
+      const to = all[k] = all[k] || {};
+      for (const n of c.gone) { if (k === "a" && (to[n] || {}).kind) moved.shape = true; delete to[n]; }
+      for (const [n, x] of Object.entries(c.set)) {
+        if (k === "a" && (to[n] || {}).kind !== x.kind) moved.shape = true;
+        if (k === "j" ? !Object.keys(x).length : false) { delete to[n]; continue; }
+        if (to[n] && to[n].uid) x.uid = to[n].uid; else if (k !== "j") placed = true;
+        to[n] = x;
+      }
+      if (c.names) { names = {...names, [k]: liveRuns(names[k], c.names)}; placed = true; }
+    }
+    out.liveNames = names;
+    if (placed) { let uid = 0; for (const k of ["f", "a"]) for (const n of names[k]) { uid++; if (all[k] && all[k][n]) all[k][n].uid = uid; } }
+  }
+  const quiet = new Set(["frame_sections", "area_sections", "materials", "load_patterns", "load_cases", "combinations", "wall_labels", "section_materials", "supports", "grids", "general_grids", "tendons", "strips", "openings", "slab_lines"]);
+  for (const [k, v] of Object.entries(d.whole || {})) {
+    moved.keys.add(k);
+    if (k === "frame_sizes" || k === "area_sizes") moved.sizes = true; else if (!quiet.has(k)) moved.shape = true;
+    if (v === null) delete model[k]; else model[k] = v;
+  }
+  if (d.manifest && (d.manifest.target !== (pack.manifest || {}).target || JSON.stringify(d.manifest.units) !== JSON.stringify((pack.manifest || {}).units))) moved.shape = true;
+  for (const [n, runs] of Object.entries(d.rows || {})) { moved.tables.add(n); if (tables[n]) tables[n] = {...tables[n], rows: liveRuns(tables[n].rows, runs)}; }
+  for (const [n, t] of Object.entries(d.tables || {})) { moved.tables.add(n); if (t === null) delete tables[n]; else tables[n] = t; }
+  return [out, moved];
+}
+// The page follows the model behind it: cpmPull asks at once (after a hand edit), otherwise every second and a half. Questions go one
+// after the other. The two tables that look at the whole model (Model Checks, Quantities) are asked for by themselves after
+// a change, and hold nothing up.
+function liveStart(first) {
+  let rev = first, late = first, line = Promise.resolve(), waiting = 0, asked = false;
+  const ask = async () => { const r = await fetch("model?rev=" + rev + "&late=" + (late === rev ? rev : asked ? rev : late), {cache: "no-store"}); return r.status === 200 ? r.json() : null; };
+  const one = async () => {
+    try {
+      const j = await ask();
+      if (!j) return;
+      if (j.late) return lateIn(j);
+      rev = j.rev;
+      if (j.pack) { late = rev; load(j.pack, true); return; }
+      const [pack, moved] = livePatch(engine.base || P, j);
+      load(pack, true, moved);
+      lateAsk();
+    } catch (e) { console.error(e); }
+  };
+  const lateIn = j => {
+    if (j.rev !== rev) return;
+    late = rev;
+    const base = engine.base || P, was = k => JSON.stringify((base.tables || {})[k] || null), changed = Object.entries(j.tables).filter(([k, t]) => JSON.stringify(t) !== was(k));
+    if (!changed.length) return;
+    for (const [k, t] of changed) for (const p of new Set([base, P])) if (t === null) delete p.tables[k]; else p.tables[k] = t;
+    fillTables(); buildTree(); modelMoved({kind: "change", tables: new Set(changed.map(([k]) => k)), model: new Set(), shape: false});
+  };
+  const lateAsk = () => {
+    if (asked) return; asked = true;
+    setTimeout(async () => {
+      try { const r = await fetch("model?rev=" + rev + "&late=" + late, {cache: "no-store"}), j = r.status === 200 ? await r.json() : null; if (j && j.late) lateIn(j); }
+      catch (e) { /* asked again at the next turn */ }
+      asked = false;
+      if (late !== rev) lateAsk();
+    }, 250);
+  };
+  window.cpmPull = () => { waiting++; return line = line.then(one).finally(() => { waiting--; }); };
+  setInterval(() => { if (!waiting) window.cpmPull(); }, 1500);
 }
 function storyAt(a, list) {
   // A floor belongs to the story at its level; a wall to the story at its top.
@@ -4350,7 +4477,7 @@ function asgText(item, o, s) {
 const otherKeys = {cable: ["cNames", "cSections", null], tendon: ["tNames", "tSections", "tAxes"], link: ["lNames", "lSections", "lAxes"], solid: ["sNames", "sSections", "sAxes"]};
 // The joints with springs, found once for a model: they are few, and every draw asks for them.
 let sprungKept = null;
-function sprungJoints() { if (!sprungKept || sprungKept.at !== assign.j || sprungKept.of !== points || sprungKept.n !== points.length) sprungKept = {at: assign.j, of: points, n: points.length, list: points.filter(pt => (assign.j[String(pt[0])] || {}).spr)}; return sprungKept.list; }
+function sprungJoints() { if (!sprungKept || sprungKept.at !== geometryStamp || sprungKept.of !== points) sprungKept = {at: geometryStamp, of: points, list: points.filter(pt => (assign.j[String(pt[0])] || {}).spr)}; return sprungKept.list; }
 function drawAssigns(p, g, to, T) {
   if (!p.vis) return;
   const on = list => list.filter(it => opt[it[0]] && typeof it[2] !== "string" || opt[it[0]] && !["axes", "slabrel"].includes(it[2]));
@@ -4594,6 +4721,41 @@ function drawPlanColumns(p, g, to, T) {
     g.fillStyle = sel.has(f.id) ? T.pick : T.column; g.fillRect(x - 5, y - 5, 10, 10);
     g.strokeStyle = "rgba(255,255,255,.85)"; g.beginPath(); g.moveTo(x - 2.5, y); g.lineTo(x + 2.5, y); g.moveTo(x, y - 2.5); g.lineTo(x, y + 2.5); g.stroke();
   }
+}
+// The Undo and Redo buttons' lists, brought over from Cobalt by Joey (cubicrootofi), Ui/MainForm.UndoList.cs, with his approval
+// (Ahmed 2026-12-31): the tip names the step the button takes back or brings back, and its arrow drops a list of the steps, newest
+// first. Pointing at a step marks it and every step above it; a click takes them all back (or brings them all back) at once.
+const stepRows = 16; // rows in sight, then it scrolls
+const stepsOf = undo => { const s = hm.state || {}; return (undo ? s.undo_list : s.redo_list) || []; };
+function stepTip(undo) {
+  const verb = undo ? "Undo" : "Redo", s = stepsOf(undo);
+  return !s.length ? `${verb} (nothing to ${verb.toLowerCase()})` : `${verb} ${s[0]} (Ctrl+${undo ? "Z" : "Y"})` + (s.length > 1 ? `\n${s.length} steps: the arrow lists them, to ${verb.toLowerCase()} several at once` : "");
+}
+function stepList(undo, btn) {
+  const doc = btn.ownerDocument, win = doc.defaultView, verb = undo ? "Undo" : "Redo", steps = stepsOf(undo), r = btn.getBoundingClientRect();
+  doc.querySelectorAll(".ddm").forEach(m => m.remove());
+  const m = doc.createElement("div"); m.className = "ddm steps"; m.style.top = r.bottom + "px"; m.style.left = r.left + "px";
+  m.innerHTML = `<div class="sl" style="max-height:${stepRows * 18}px">${steps.map((s, i) => `<div data-i="${i}">${esc(s)}</div>`).join("")}</div><div class="foot"></div>`;
+  const list = m.firstChild, foot = m.lastChild; let hover = steps.length ? 0 : -1;
+  const mark = () => { [...list.children].forEach((x, i) => x.classList.toggle("on", i <= hover)); const n = hover + 1; foot.textContent = !steps.length ? `Nothing to ${verb.toLowerCase()}` : n === 1 ? `${verb} 1 step` : `${verb} ${n} steps`; };
+  const at = e => { const x = e.target.closest("[data-i]"); return x ? +x.dataset.i : -1; };
+  const close = () => { m.remove(); win.removeEventListener("pointerdown", off, true); doc.removeEventListener("keydown", key, true); };
+  const off = e => { if (!m.contains(e.target)) close(); };
+  const run = async n => { close(); const j = await hmRun(undo ? "undo" : "redo", {steps: n}); if (j.ok) hmSay(j.did || "Done."); };
+  const key = e => {
+    if (e.key === "Escape") close();
+    else if (e.key === "Enter" && hover >= 0) run(hover + 1);
+    else if (e.key === "ArrowDown" && steps.length) { hover = Math.min(steps.length - 1, hover + 1); mark(); list.children[hover].scrollIntoView({block: "nearest"}); }
+    else if (e.key === "ArrowUp" && steps.length) { hover = Math.max(0, hover - 1); mark(); list.children[hover].scrollIntoView({block: "nearest"}); }
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  };
+  list.onmousemove = e => { const i = at(e); if (i >= 0 && i !== hover) { hover = i; mark(); } };
+  list.onmouseleave = () => { hover = steps.length ? 0 : -1; mark(); };
+  list.onclick = e => { const i = at(e); if (i >= 0) run(i + 1); };
+  mark(); doc.body.appendChild(m);
+  setTimeout(() => { win.addEventListener("pointerdown", off, true); doc.addEventListener("keydown", key, true); });
+  return m;
 }
 function ddMenu(btn, items) {
   // The small menu under a docked window's drop-down button, in the window the button is in (a panel may have its own).
@@ -6076,7 +6238,7 @@ const barPics = {};
 function buildBars() {
   const live = !!window.cpmLive, sap = program === "sap2000", safe = program === "safe";
   const bar = [
-    ...(live ? [["new", "New Model... (Ctrl+N)", "m:new"], ["open", "Open... (Ctrl+O)", "m:open"], ["save", "Save (Ctrl+S)", "m:save"], 0, ["undo", "Undo (Ctrl+Z)", "m:undo"], ["redo", "Redo (Ctrl+Y)", "m:redo"], 0,
+    ...(live ? [["new", "New Model... (Ctrl+N)", "m:new"], ["open", "Open... (Ctrl+O)", "m:open"], ["save", "Save (Ctrl+S)", "m:save"], 0, ["undo", "Undo (Ctrl+Z)", "m:undo", 0, "steps:undo"], ["redo", "Redo (Ctrl+Y)", "m:redo", 0, "steps:redo"], 0,
       ["pencil", "Draw Frame/Cable", "d:beam"], 0, ["lock", "Lock/Unlock Model (unlocking removes the results)", "eng:clear"], 0, ["run", "Run Analysis (F5)", "eng:run"], 0] : [["open", "Open a pack (Ctrl+O)", "open"], 0]),
     ["zoom", "Rubber Band Zoom", "t:zoom"], ["fit", "Restore Full View", "fit"], ["zprev", "Restore Previous Zoom", "zprev"], ["zin", "Zoom In One Step", "zin"], ["zout", "Zoom Out One Step", "zout"], 0,
     ["pan", "Pan", "t:pan"], ["ptr", "Select Object (click, or drag a window)", "t:select"], 0,
@@ -6119,6 +6281,8 @@ function buildBars() {
   const bar2 = [...(shown.Standard ? bar.slice(0, desAt) : []), "grow", ...(shown.Design ? bar.slice(desAt + 1) : [])];
   $("icons").innerHTML = html(sapBar || bar2); $("strip").innerHTML = html(sapStrip || strip2);
   for (const b of (sapBar || []).concat(bar, sapStrip || [], strip)) if (Array.isArray(b) && b[2] && !String(b[2]).startsWith("dd:")) barPics[b[2]] = b[0];
+  // The Undo and Redo buttons name their step when the mouse comes over them.
+  document.querySelectorAll('#icons [data-dd^="steps:"]').forEach(b => b.onmouseenter = () => { b.title = stepTip(b.dataset.dd === "steps:undo"); });
   // A split button as the program's: the picture does its own action, the small arrow on its right opens the list.
   document.querySelectorAll("#icons [data-act], #strip [data-act]").forEach(b => b.onclick = e => { e.stopPropagation(); const dd = b.dataset.dd; if (dd && e.offsetX > b.clientWidth - 11) return ddOpen(dd, b); act(b.dataset.act); });
   document.querySelectorAll(".tset[data-bar]:not(.set)").forEach(x => { if (x.querySelector(".tgrip")) x.remove(); }); // drawn anew above
@@ -6193,6 +6357,7 @@ function ddOpen(key, from) {
   const find = (list, re) => { for (const i of list || []) { if (!i) continue; if (Array.isArray(i[1])) { if (re.test(i[0])) return i[1]; const r = find(i[1], re); if (r) return r; } } return null; };
   const m = menus();
   let items;
+  if (key.startsWith("steps:")) return stepList(key === "steps:undo", btn);
   if (key === "loads") items = leaf(find(m.Display, /load assigns/i));
   else if (key === "deformed") items = [["Deformed Shape...", () => act("dlg:deformed"), !disp.size], ["Mode Shapes...", () => act("dlg:modes"), !modeCases().length], ["Animate", () => act("anim"), res.mode !== "deformed"]];
   else if (key.startsWith("des:")) {
@@ -7435,7 +7600,7 @@ function etrRowsOf(t, opt) {
 }
 function etrTableViewer(list, opt) {
   if (!list.length) return;
-  const all = etrAllTables(); let cur = list[0], rows = [], at = 0, wide = false;
+  let all = etrAllTables(), cur = list[0], rows = [], at = 0, wide = false;
   const prn = {landscape: false, filterAfter: false, links: false};
   const d = dialog(cur, `<div class="etrTV"><div class="etrMenu"><button data-m="file">File</button><button data-m="edit">Edit</button><button data-m="ffs">Format-Filter-Sort</button><button data-m="select" id="tvSelM">Select</button><button data-m="opts">Options</button></div>
     <div class="etrTVh"><div><span>Units:&nbsp; As Noted</span><span id="tvHid"></span><span id="tvSort"></span><div id="tvFilt"></div></div><select id="tvPick">${opts(list, cur)}</select></div>
@@ -7509,6 +7674,15 @@ function etrTableViewer(list, opt) {
   d.querySelectorAll("[data-m]").forEach(b => b.onclick = e => { if (b.disabled) return; popMenu(b, menus[b.dataset.m]()); });
   d.addEventListener("keydown", e => { if (e.ctrlKey && e.key.toLowerCase() === "m") { e.preventDefault(); menus.edit()[3][1](); } if (e.ctrlKey && e.key.toLowerCase() === "w") { e.preventDefault(); e.stopPropagation(); menus.edit()[0][1](); } });
   show();
+  // The model changed under it (an edit, Undo, the chat): the table shows what it says now, at the same record.
+  const stop = cpmOnModel(w => {
+    if (!d.isConnected) return stop();
+    all = etrAllTables(); if (w.kind === "change" && !w.shape && !w.tables.size && !w.model.size) return;
+    const top = q(d, "#tvG").scrollTop, have = list.filter(n => all[n]);
+    if (!have.length) return d.close();
+    if (have.length !== list.length) { list = have; if (!all[cur]) cur = list[0]; q(d, "#tvPick").innerHTML = opts(list, cur); }
+    show(); at = Math.max(0, Math.min(at, rows.length - 1)); q(d, "#tvG").scrollTop = top; paint();
+  });
   return d;
 }
 function etrTableFormat(t, tab, done) {
@@ -8473,7 +8647,23 @@ async function sapJointInfo(name) {
       [0, "Generalized Displs", "None"], [0, "RS Named Sets", "None"], [0, "Plot Functions", "None"], [0, "Merge Number", String(merge.MergeNumber ?? merge.MergeNum ?? Object.values(merge)[0] ?? 0), {form: "jMerge"}]]],
     ["Loads", sapInfoLoads(jointRows(name).filter(x => isLoadTable(x.t)), now, "joint", 0)]]});
 }
+// The Object Information window follows the model: opened again where it stands with what the object is now, unless the engineer
+// has begun to type in it; closed when the object is gone.
+window.cpmOnModel(() => {
+  const d = document.querySelector(".dlg.info"), o = d && d.shows;
+  if (!o || d.pressing || d.touched) return;
+  const now = (o.type === "f" ? frames : areas).find(x => x.name === o.name && x.other === o.other);
+  if (!now) return d.close ? d.close() : d.remove();
+  if (document.activeElement && d.contains(document.activeElement)) document.activeElement.blur();
+  const page = (d.querySelector(".itabs button.on") || {dataset: {}}).dataset.page; // and at the tab it was at
+  infoWindow(now.id).then(() => { const b = page && document.querySelector(`.dlg.info .itabs button[data-page="${page}"]`); if (b) b.click(); });
+});
 async function infoWindow(id, given) {
+  const d = await infoOpen(id, given), w = document.querySelector(".dlg.info"), o = given || objOf(id);
+  if (w && o) { w.shows = {type: o.type, name: o.name, other: o.other}; w.addEventListener("input", () => { w.touched = true; }); }
+  return d;
+}
+async function infoOpen(id, given) {
   const o = given || objOf(id); if (!o) return;
   // A right click on a tendon in SAP2000 opens "Tendon Data For Line Object", not an Information form (SAP2000 26.3's TQ1,
   // pictured 2026-12-23); the selection is put back after it.
@@ -9081,13 +9271,14 @@ function buildTree() {
   // As the programs' Model Explorer: no counts beside the names, and only the root open at first.
   const node = (k, title, n, body, wide) => `<details data-k="${k}" ${first ? (wide && (k === "model" || k === "tabs") ? "open" : "") : open.has(k) ? "open" : ""}><summary>${esc(title)}</summary>${body}</details>`;
   const plain = list => list.length ? list.map(x => `<div class="leaf">${esc(x)}</div>`).join("") : `<div class="leaf kv">none</div>`;
-  const T = theme(), m = P.model, man = P.manifest || {}, count = (list, f) => list.filter(f).length;
+  const T = theme(), m = P.model, man = P.manifest || {}, counted = (list, of) => { const n = new Map(); for (const o of list) n.set(o[of], (n.get(o[of]) || 0) + 1); return n; },
+    byKind = {f: counted(frames, "kind"), a: counted(areas, "kind")}, bySection = {f: counted(frames, "section"), a: counted(areas, "section")}, ofKind = (list, k) => (list === frames ? byKind.f : byKind.a).get(k) || 0; // counted once: each section went through every member
   // The Model Explorer names objects as the program does: SAP2000 has frames and areas (no stories), SAFE has slabs.
   const kinds = program === "sap2000" ? [["column", "Frames (vertical)", frames], ["beam", "Frames (horizontal)", frames], ["brace", "Frames (inclined)", frames], ["floor", "Areas (horizontal)", areas], ["wall", "Areas (vertical)", areas], ["ramp", "Areas (inclined)", areas], ["opening", "Openings", areas]]
     : program === "safe" ? [["floor", "Slabs", areas], ["beam", "Beams", frames], ["column", "Columns", frames], ["wall", "Walls", areas], ["brace", "Braces", frames], ["ramp", "Ramps", areas], ["opening", "Openings", areas]]
     : [["column", "Columns", frames], ["beam", "Beams", frames], ["brace", "Braces", frames], ["floor", "Floors", areas], ["wall", "Walls", areas], ["ramp", "Ramps", areas], ["opening", "Openings", areas]];
-  const kindLeaves = kinds.map(([k, title, list]) => { const n = count(list, o => o.kind === k) + (k === "opening" ? openings.length : 0); return n ? `<label class="leaf"><input type="checkbox" data-hide="kind" data-v="${k}" ${hidden.kind.has(k) ? "" : "checked"}><i style="background:${k === "floor" || k === "ramp" ? T.floor : k === "wall" ? T.wall : k === "opening" ? "transparent;border:1px solid " + T.floor : T[k]}"></i>${title}<span class="n">${n}</span></label>` : ""; }).join("");
-  const secLeaves = (type, names, list) => names.map(s => { const n = count(list, o => o.section === s), z = type === "f" ? sizes[s] : slabT[s]; return `<div class="leaf go" data-sec="${type}" data-v="${esc(s)}" title="Click to light up its members"><input type="checkbox" data-hide="section" data-v="${esc(type + ":" + s)}" ${hidden.section.has(type + ":" + s) ? "" : "checked"}>${esc(s)}<span class="n">${z ? (type === "f" ? num(z[1]) + (z[2] ? "x" + num(z[2]) : "") : num(z)) + " · " : ""}${n}</span></div>`; }).join("") || `<div class="leaf kv">none</div>`;
+  const kindLeaves = kinds.map(([k, title, list]) => { const n = ofKind(list, k) + (k === "opening" ? openings.length : 0); return n ? `<label class="leaf"><input type="checkbox" data-hide="kind" data-v="${k}" ${hidden.kind.has(k) ? "" : "checked"}><i style="background:${k === "floor" || k === "ramp" ? T.floor : k === "wall" ? T.wall : k === "opening" ? "transparent;border:1px solid " + T.floor : T[k]}"></i>${title}<span class="n">${n}</span></label>` : ""; }).join("");
+  const secLeaves = (type, names, list) => names.map(s => { const n = (bySection[type].get(s) || 0), z = type === "f" ? sizes[s] : slabT[s]; return `<div class="leaf go" data-sec="${type}" data-v="${esc(s)}" title="Click to light up its members"><input type="checkbox" data-hide="section" data-v="${esc(type + ":" + s)}" ${hidden.section.has(type + ":" + s) ? "" : "checked"}>${esc(s)}<span class="n">${z ? (type === "f" ? num(z[1]) + (z[2] ? "x" + num(z[2]) : "") : num(z)) + " · " : ""}${n}</span></div>`; }).join("") || `<div class="leaf kv">none</div>`;
   const fs = m.frame_sections || [...new Set(frames.map(f => f.section))], as = m.area_sections || [...new Set(areas.map(a => a.section))];
   const lines = dir => grids[dir].map(g => `<div class="leaf go" data-line="${esc(g.dir + g.label)}">${esc(g.label)}<span class="n">${dir} = ${num(g.at)}</span></div>`).join("");
   const tableRows = name => { const t = P.tables[name]; return t && t.rows ? t.rows : []; }, firstCol = name => [...new Set(tableRows(name).map(r => String(r[0])))];
@@ -9100,7 +9291,7 @@ function buildTree() {
   const defs = (k, title, names, a) => node(k, title, null, (names.length ? names : ["none"]).map(x => `<div class="leaf ${names.length ? "" : "kv "}go" data-act="${esc(a)}">${esc(x)}</div>`).join(""));
   const one = (title, a) => `<div class="leaf go" data-act="${esc(a)}">${esc(title)}</div>`;
   const defNames = re => { const t = Object.keys(P.tables).find(n => re.test(n)); return t ? firstCol(t) : []; };
-  const kindRows = ks => kinds.filter(x => ks.includes(x[0])).map(([k, title, list]) => { const n = count(list, o => o.kind === k); return n ? `<label class="leaf"><input type="checkbox" data-hide="kind" data-v="${k}" ${hidden.kind.has(k) ? "" : "checked"}>${title}<span class="n">${n}</span></label>` : ""; }).join("") || `<div class="leaf kv">none</div>`;
+  const kindRows = ks => kinds.filter(x => ks.includes(x[0])).map(([k, title, list]) => { const n = ofKind(list, k); return n ? `<label class="leaf"><input type="checkbox" data-hide="kind" data-v="${k}" ${hidden.kind.has(k) ? "" : "checked"}>${title}<span class="n">${n}</span></label>` : ""; }).join("") || `<div class="leaf kv">none</div>`;
   const other = (k, title) => { const n = (((hm.defs || {}).sap_objects || {})[k] || []).length; return `<div class="leaf">${title}${n ? `<span class="n">${n}</span>` : ""}</div>`; };
   const sapModel = () => node("model", "Model", null,
     node("project", "Project", null, one("Project Information", "m:etf:info") + node("dprefs", "Design Preferences", null, [["Steel Frame Design", "steel"], ["Concrete Frame Design", "concrete"], ["Aluminum Frame Design", "aluminum"], ["Cold-Formed Steel Frame Design", "cold_formed"], ["Concrete Shell Design", "shell"]].map(([t, k]) => one(t, "m:pref:" + k)).join(""))) +
@@ -9538,12 +9729,14 @@ function drawChecks() {
 // The pack's own tables, and tables of the model's definition made from it, as the programs list them.
 let tables = {}, tCur = "", tRows = [], tSort = -1, tDown = false, tFilt = [], rowSel = new Set(), tWide = [];
 function modelTables() {
-  const m = P.model, t = {}, add = (name, group, fields, rows) => { if (rows.length) t[name] = {name, group, fields, rows, made: true}; };
+  const m = P.model, t = {}, add = (name, group, fields, rows) => { if (rows.length) t[name] = {name, group, fields, rows, made: true}; },
+    // A long one is written out when it is looked at.
+    long = (name, group, fields, list, row) => { let rows = null; if (list.length) t[name] = {name, group, fields, get rows() { return rows = rows || list.map(row); }, made: true}; };
   add("Story Definitions", "Model definition", ["Story", "Height", "Elevation"], stories.slice().reverse().map(s => [s.name, num(s.height || 0), num(s.elevation)]));
   add("Grid Definitions - Grid Lines", "Model definition", ["Grid ID", "Direction", "Ordinate"], allLines().map(g => [g.label, g.dir, num(g.at)]));
-  add("Joint Coordinates", "Model definition", ["UniqueName", "X", "Y", "Z"], points.map(p => [String(p[0]), num(p[1]), num(p[2]), num(p[3])]));
-  add("Frame Assignments - Summary", "Model definition", ["Story", "UniqueName", "Design Type", "Section", "Length", "Joint I", "Joint J"], frames.map(f => [f.story || "", f.name, kindWord(f), f.section, num(len(sub(f.b, f.a))), f.ia >= 0 ? String(points[f.ia][0]) : "", f.ib >= 0 ? String(points[f.ib][0]) : ""]));
-  add("Area Assignments - Summary", "Model definition", ["Story", "UniqueName", "Design Type", "Section", "Thickness", "Corners"], areas.map(a => [a.story || "", a.name, kindWord(a), a.section, slabT[a.section] ? num(slabT[a.section]) : "", a.pts.length]));
+  long("Joint Coordinates", "Model definition", ["UniqueName", "X", "Y", "Z"], points, p => [String(p[0]), num(p[1]), num(p[2]), num(p[3])]);
+  long("Frame Assignments - Summary", "Model definition", ["Story", "UniqueName", "Design Type", "Section", "Length", "Joint I", "Joint J"], frames, f => [f.story || "", f.name, kindWord(f), f.section, num(len(sub(f.b, f.a))), f.ia >= 0 ? String(points[f.ia][0]) : "", f.ib >= 0 ? String(points[f.ib][0]) : ""]);
+  long("Area Assignments - Summary", "Model definition", ["Story", "UniqueName", "Design Type", "Section", "Thickness", "Corners"], areas, a => [a.story || "", a.name, kindWord(a), a.section, slabT[a.section] ? num(slabT[a.section]) : "", a.pts.length]);
   add("Frame Section Property Definitions - Summary", "Model definition", ["Name", "Shape", "Depth", "Width", "Members"], Object.keys(sizes).sort().map(s => [s, sizes[s][0] || "", num(sizes[s][1]), sizes[s][2] ? num(sizes[s][2]) : "", frames.filter(f => f.section === s).length]));
   add("Slab and Wall Property Definitions", "Model definition", ["Name", "Thickness", "Objects"], Object.keys(slabT).sort().map(s => [s, num(slabT[s]), areas.filter(a => a.section === s).length]));
   add("Joint Assignments - Restraints", "Model definition", ["X", "Y", "Z", "Restraint"], supports.map(s => [num(s.p[0]), num(s.p[1]), num(s.p[2]), s.kind]));
@@ -10336,12 +10529,13 @@ async function hmPost(body) {
 function newNames(r) { r = r || {}; return [r.names, r.frames, r.braces, r.areas, r.joints].find(Array.isArray) || []; }
 // One change: the answer, and the view and the forms' lists brought up to date. Errors go to the status bar.
 async function hmRun(tool, args, quiet) {
+  const steps = (tool === "undo" || tool === "redo") && args && args.steps > 1 ? args.steps : true;
   if (etnLocked(tool, args)) return {ok: false, error: "The model is locked (Analyze > Unlock Model)."};
   if (hm.busy) return {ok: false, error: "The last change is still being made."};
   hm.busy = true; document.body.classList.add("hmbusy");
   const lenBefore = tool === "set_display_units" ? String(modelU().length).toLowerCase() : "";
   let j;
-  try { j = await hmPost(tool === "undo" || tool === "redo" ? {[tool]: true} : {tool, args: args || {}}); }
+  try { j = await hmPost(tool === "undo" || tool === "redo" ? {[tool]: steps} : {tool, args: args || {}}); }
   catch (e) { j = {ok: false, error: "The Modeler could not be reached: " + e.message}; }
   finally { hm.busy = false; document.body.classList.remove("hmbusy"); }
   if ("rev" in j) hm.state = j;

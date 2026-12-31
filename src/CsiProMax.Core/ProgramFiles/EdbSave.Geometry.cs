@@ -69,7 +69,7 @@ public static partial class EdbSave
     /// <summary>A beam's curve the Engine no longer has, the beam still there: made straight (EdbEdits.SetFrameStraight).</summary>
     static bool StraightenableCurve(StructuralModel now, CurveData c) =>
         c.Kind == "line" && EdbEdits.CurveTypes.ContainsKey(c.Type) && now.Lines.Find(l => l.Label == c.Label) is { Kind: LineKind.Beam }
-        && now.LineAssigns.Any(x => x.Label == c.Label && x.Story == c.Story);
+        && now.LineOn(c.Label, c.Story) is not null;
 
     static void CurvePlan(StructuralModel was, StructuralModel now, Func<string, string, string?> frame, Action<string, Action<EdbEdits>> Do)
     {
@@ -92,7 +92,7 @@ public static partial class EdbSave
     /// <summary>A user mesh on a floor this save makes (merge_shells: the Engine's merge gives a new floor its label), of
     /// quads only, as G04 shows one (EdbEdits.SetUserMesh).</summary>
     static bool WritableMesh(StructuralModel was, StructuralModel now, UserMesh u) =>
-        !was.AreaAssigns.Any(a => a.Label == u.Label && a.Story == u.Story) && now.Areas.Find(a => a.Label == u.Label) is { Kind: AreaKind.Floor }
+        was.AreaOn(u.Label, u.Story) is null && now.Areas.Find(a => a.Label == u.Label) is { Kind: AreaKind.Floor }
         && u.Quads.All(q => q.Length == 4 && q.Distinct().Count() == 4) && u.Points.All(p => p.Length == 3);
 
     static void MeshPlan(StructuralModel was, StructuralModel now, Func<string, string, string?> area, Action<string, Action<EdbEdits>> Do)
@@ -105,7 +105,7 @@ public static partial class EdbSave
         }
         // Remove User Mesh From Shell Object: the floor stays, ETABS meshes it by itself again.
         foreach (var u in (was.UserMeshes ?? []).Where(u => !(now.UserMeshes ?? []).Any(o => o.Label == u.Label && o.Story == u.Story)
-                     && now.AreaAssigns.Any(a => a.Label == u.Label && a.Story == u.Story) && MeshTakenOff(was, now, u)))
+                     && now.AreaOn(u.Label, u.Story) is not null && MeshTakenOff(was, now, u)))
         {
             var (label, story) = (u.Label, u.Story);
             Do($"floor {label} at {story}: user mesh taken off",
@@ -116,7 +116,7 @@ public static partial class EdbSave
     /// <summary>A user mesh the Engine no longer has on a floor: gone with its floor (user_mesh explode), or taken off a
     /// floor that stays (user_mesh remove, EdbEdits.RemoveUserMesh).</summary>
     static bool MeshTakenOff(StructuralModel was, StructuralModel now, UserMesh u) =>
-        !now.AreaAssigns.Any(a => a.Label == u.Label && a.Story == u.Story)
+        now.AreaOn(u.Label, u.Story) is null
         || was.Areas.Find(a => a.Label == u.Label) is { Kind: AreaKind.Floor } && now.Areas.Find(a => a.Label == u.Label) is { Kind: AreaKind.Floor };
 
     public static List<string> GeometryRefusals(StructuralModel was, StructuralModel now)
@@ -140,7 +140,7 @@ public static partial class EdbSave
             said.Add($"{(a.ContainsKey(key) ? "changing the curve of" : "curving")} {what} ({c.Type} through {c.Points.Count} points) is not written into the .EDB by the Engine yet: {noCurve}");
         }
         // A curve goes with its beam, floor or wall, as the hinges of a deleted frame do.
-        bool Stands(CurveData c) => c.Kind == "line" ? now.LineAssigns.Any(x => x.Label == c.Label && x.Story == c.Story) : now.AreaAssigns.Any(x => x.Label == c.Label && x.Story == c.Story);
+        bool Stands(CurveData c) => c.Kind == "line" ? now.LineOn(c.Label, c.Story) is not null : now.AreaOn(c.Label, c.Story) is not null;
         foreach (var (key, c) in a.Where(x => !b.ContainsKey(x.Key) && Stands(x.Value) && !StraightenableCurve(now, x.Value)))
             said.Add($"straightening {(c.Kind == "line" ? $"{c.Label} at {c.Story}" : $"edge {c.Edge} of {c.Label} at {c.Story}")} is not written into the .EDB by the Engine yet: {noCurve}");
 

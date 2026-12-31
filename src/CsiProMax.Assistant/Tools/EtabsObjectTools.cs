@@ -328,7 +328,7 @@ public static class EtabsObjectTools
         var tension = a.TryGetProperty("tension", out var t) && t.ValueKind == JsonValueKind.Number ? E2k.E2kText.Number(t.GetDouble()) : null;
         return Core(() => link.Edit(m =>
         {
-            var kind = edge > 0 ? "area" : m.Area(label) is { Kind: AreaKind.Wall } && !m.LineAssigns.Exists(x => x.Label == label && x.Story == story) ? "wall" : "line";
+            var kind = edge > 0 ? "area" : m.Area(label) is { Kind: AreaKind.Wall } && m.LineOn(label, story) is null ? "wall" : "line";
             var c = EtabsObjects.SetCurve(m, kind, label, story, edge, a.Need("type"), through, tension);
             return (JsonNode)(c is null
                 ? new JsonObject { ["object"] = label + "@" + story, ["type"] = "Straight Line" }
@@ -508,7 +508,7 @@ public static class EtabsObjectTools
             foreach (var p in joints)
             {
                 var point = m.PointAt(p[0], p[1]);
-                var assign = m.PointAssigns.Find(x => x.Point == point.Name && x.Story == story);
+                var assign = m.PointOn(point.Name, story);
                 if (assign is null) m.PointAssigns.Add(assign = new PointAssign { Point = point.Name, Story = story });
                 // A joint of the plan is one the user drew, also where an object had its joint already (F11, ETABS 23.2, 2026-12-31).
                 CsiProMax.Model.PropertyDefs.Put(assign.Extra, "USERJOINT", "\"Yes\"");
@@ -562,7 +562,7 @@ public static class EtabsObjectTools
         {
             var same = l.PointI == low.Name && l.PointJ == high.Name;
             if (!same && !(below == 0 && l.PointI == high.Name && l.PointJ == low.Name)) continue;
-            if (m.LineAssigns.Find(x => x.Label == l.Label && x.Story == story) is { } assign) return (assign, l.Kind, !same);
+            if (m.LineOn(l.Label, story) is { } assign) return (assign, l.Kind, !same);
         }
         return null;
     }

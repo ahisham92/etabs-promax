@@ -176,7 +176,7 @@ public static class ModelEdit
             line = new LineObject { Label = NextName(m.Lines.Select(l => l.Label), prefix), Kind = kind, PointI = i.Name, PointJ = j.Name, StoriesBelowI = below };
             m.Lines.Add(line);
         }
-        var assign = m.LineAssigns.Find(a => a.Label == line.Label && a.Story == story);
+        var assign = m.LineOn(line.Label, story);
         if (assign is null)
         {
             m.LineAssigns.Add(assign = new LineAssign { Label = line.Label, Story = story, Extra = [LineAssignDefaults(kind, m.Units)] });
@@ -310,7 +310,7 @@ public static class ModelEdit
             area = new AreaObject { Label = NextName(m.Areas.Select(a => a.Label), prefix), Kind = kind, PointNames = names, StoriesBelow = below };
             m.Areas.Add(area);
         }
-        var assign = m.AreaAssigns.Find(a => a.Label == area.Label && a.Story == story);
+        var assign = m.AreaOn(area.Label, story);
         if (assign is null)
         {
             m.AreaAssigns.Add(assign = new AreaAssign { Label = area.Label, Story = story, Extra = [AreaAssignDefaults(kind, m.Target)] });
@@ -329,7 +329,7 @@ public static class ModelEdit
     {
         m.RequireStory(story, 0);
         var point = m.PointAt(x, y);
-        var assign = m.PointAssigns.Find(a => a.Point == point.Name && a.Story == story);
+        var assign = m.PointOn(point.Name, story);
         if (assign is null) m.PointAssigns.Add(assign = new PointAssign { Point = point.Name, Story = story });
         assign.Restraint = fixedSupport ? "UX UY UZ RX RY RZ" : "UX UY UZ";
         return assign;
