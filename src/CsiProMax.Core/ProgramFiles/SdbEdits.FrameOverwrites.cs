@@ -100,12 +100,14 @@ public sealed partial class SdbEdits
         { Format: 12, Items: [{ Kind: Kind.Raw, Bytes.Length: 830 } raw] } => (BinaryPrimitives.ReadInt32LittleEndian(raw.Bytes), [raw.Bytes], [0]),
         // The braces stand between the two blocks (SapBracing). The places were learnt from records without one, whose second block began 27 bytes before this one.
         { Format: 11, Items: [{ Kind: Kind.Int32 } frame, { Kind: Kind.Raw, Bytes.Length: 264 } first, .., { Kind: Kind.Raw, Bytes.Length: 838 } second] } => (frame.Number, [first.Bytes, [.. new byte[BeforeSecond], .. second.Bytes]], [1, 13]),
+        // An older file saved again by SAP2000 26.3 has the two lists near the end empty (2026-12-31): what is before and after them is at the same places.
+        { Format: 11, Items: [{ Kind: Kind.Int32 } frame, { Kind: Kind.Raw, Bytes.Length: 264 } first, .., { Kind: Kind.Raw, Bytes.Length: EmptyLists } second] } => (frame.Number, [first.Bytes, [.. new byte[BeforeSecond], .. second.Bytes[..BeforeLists], .. new byte[838 - EmptyLists], .. second.Bytes[BeforeLists..]]], [1, 13]),
         { Format: 8, Items: [{ Kind: Kind.Int32 } frame, { Kind: Kind.Raw, Bytes.Length: 628 } raw] } => (frame.Number, [raw.Bytes], [1]),
         { Format: 7, Items: [{ Kind: Kind.Int32 } frame, { Kind: Kind.Raw, Bytes.Length: 672 } raw] } => (frame.Number, [raw.Bytes], [1]),
         _ => null,
     };
 
-    const int BeforeSecond = 27;
+    const int BeforeSecond = 27, BeforeLists = 640, EmptyLists = 670;
 
     /// <summary>A block as the record keeps it: a steel one's first ends where the braces begin, its second starts after them.</summary>
     static byte[] BlockOf(string kind, int block, byte[] bytes) => kind != "Steel" ? bytes : block == 0 ? bytes[..264] : bytes[BeforeSecond..];
@@ -241,7 +243,10 @@ public sealed partial class SdbEdits
         {
             var b = (byte[])blocks.Blocks[group.Key].Clone();
             foreach (var (p, bytes) in group) bytes.CopyTo(b, p.At);
-            record.Items![blocks.At[group.Key]].Bytes = BlockOf(kind, group.Key, b);
+            var raw = record.Items![blocks.At[group.Key]];
+            var kept = BlockOf(kind, group.Key, b);
+            // The lists that were empty stay so.
+            raw.Bytes = steel && raw.Bytes!.Length == EmptyLists ? [.. kept[..BeforeLists], .. kept[^(EmptyLists - BeforeLists)..]] : kept;
         }
         var unseen = set.Where(s => !SapDesign.Shown(kind, 'O', code, s.Key, s.Value) && !s.Value.StartsWith("Prog", StringComparison.OrdinalIgnoreCase)).Select(s => s.Key).ToList();
         if (unseen.Count > 0) NotProven($"{kind.ToLowerInvariant()} design overwrite {string.Join(", ", unseen)}");
