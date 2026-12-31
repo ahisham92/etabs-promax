@@ -188,7 +188,7 @@ public static class EditTools
             if (!link.Model.ShellSections.Exists(s => s.Name == name)) throw new ToolInputException($"There is no slab or wall section '{name}'.");
         return Core(() => link.Edit(m =>
         {
-            var diaphragm = m.Diaphragms.FirstOrDefault()?.Name ?? "D1"; // a floor's, as Draw Floor gives it
+            var diaphragm = m.NewFloorDiaphragm(); // a floor's, as Draw Floor gives it
             var made = areas.Select(c => m.AddArea(c, section, diaphragm, wall)).Select(x => (JsonNode)(x.Label + "@" + x.Story)).ToArray();
             return (JsonNode)new JsonObject { ["areas"] = new JsonArray(made) };
         }));

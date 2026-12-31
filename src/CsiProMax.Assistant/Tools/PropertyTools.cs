@@ -1091,7 +1091,7 @@ public static class PropertyTools
         if (!link.Model.ShellSections.Exists(x => x.Name == section)) throw new ToolInputException($"There is no area section '{section}'.");
         return Core(() => link.Edit(m =>
         {
-            var diaphragm = m.Diaphragms.FirstOrDefault()?.Name ?? "D1";
+            var diaphragm = m.NewFloorDiaphragm();
             var made = new JsonArray();
             for (var i = 0; i + 1 < lines.Count; i++)
             {

@@ -299,6 +299,10 @@ public static class ModelEdit
         return m.AssignLine(kind, i, j, top - bottom, prefix, m.Stories[top].Name, section);
     }
 
+    /// <summary>The diaphragm a new floor starts with. ETABS gives it none, drawn by hand (A8 of refused-3) or by code, whatever diaphragms
+    /// the model has: one nobody asked for changes the results (Ahmed 2026-12-31). A SAFE or SAP2000 model keeps what it had.</summary>
+    public static string? NewFloorDiaphragm(this StructuralModel m) => m.Target is "" or "etabs" ? null : m.Diaphragms.FirstOrDefault()?.Name ?? "D1";
+
     /// <summary>An area on corners in one plane, each at a story level, in order round its edge (Draw Floor/Wall in the
     /// 3-D view): a floor or wall by its inclination (<see cref="Inclinations"/>), one on a single level a floor;
     /// an upright wall takes <paramref name="wallSection"/> when one is given. One object however many stories it spans.</summary>
