@@ -183,7 +183,7 @@ public static partial class EdbModel
                 if (f.Items is not { Count: > 130 } items || items[at].Items is not { Count: 2 } shear || items[at + 1].Items is not { Count: 2 } moment) continue;
                 if (shear.All(v => v.Number == 0) && moment.All(v => v.Number == 0)) continue;
                 var (label, story) = (LineName(f), Story(f.Field("Story")!.Number));
-                if (model.LineAssigns.Find(a => a.Label == label && a.Story == story) is not { } assign) continue;
+                if (model.LineOn(label, story) is not { } assign) continue;
                 var row = SlabDefs.LineReleaseRow(new SlabDefs.LineRelease(label, story, shear[0].Number != 0, moment[0].Number != 0, shear[1].Number != 0, moment[1].Number != 0), "");
                 row.Remove("UniqueName");
                 AssignTables.Set(assign, new Dictionary<string, List<Dictionary<string, string>>> { [SlabDefs.LineReleaseTable] = [row] });
@@ -445,9 +445,10 @@ public static partial class EdbModel
             {
                 var words = new List<string> { "LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)) };
                 var section = f.Field("Section")!.Number;
-                if (section == 0 && f.Field("Kind2")!.Number == 4)
+                if (section == 0 && (f.Field("Kind2")!.Number == 4 || !SafeFile && f.Items![EdbEdits.FDesignProcedure].Number == EdbEdits.NoDesign))
                 {
-                    // A null line: SECTION "NONE" with its stations and mesh, as R26's .$et writes it.
+                    // A null line: SECTION "NONE" with its stations and mesh, as R26's .$et writes it; and a beam whose section
+                    // was taken away by Convert Beams to Slab Areas, written the same (B1's .e2k, 2026-12-31).
                     words.AddRange(["SECTION", Q("NONE")]);
                     if (f.Field("StationBySpacing")!.Number != 0) words.AddRange(["MAXSTASPC", N(f.Field("MaxStaSpacing")!.Double)]);
                     else words.AddRange(["MINNUMSTA", Whole(f.Field("MinNumSta")!.Number)]);

@@ -23,7 +23,7 @@ static class SapTableFormatTests
         try { body(folder); } finally { Environment.SetEnvironmentVariable("CPM_SAP_SETTINGS", was); Directory.Delete(folder, true); }
     }
 
-    static string Node(string js)
+    internal static string Node(string js)
     {
         var file = Path.Combine(Path.GetTempPath(), "cpm-fmt-" + Guid.NewGuid().ToString("N")[..8] + ".js");
         File.WriteAllText(file, js);

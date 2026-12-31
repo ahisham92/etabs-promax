@@ -38,6 +38,7 @@ public static partial class EdbModel
         model.LoneJointsForText = writer.LoneJoints.Count > 0 ? writer.LoneJoints : null;
         writer.PutDefinitionWords(model);
         writer.PutTextChanges(model);
+        writer.PutViewColours(model);
         if (loneJoints) writer.PutLoneJoints(model);
         return model;
     }
@@ -50,7 +51,7 @@ public static partial class EdbModel
     {
         foreach (var lone in file.PointAssigns)
         {
-            if (model.PointAssigns.Exists(a => a.Point == lone.Point && a.Story == lone.Story) || file.Points.Find(p => p.Name == lone.Point) is not { } place) continue;
+            if (model.PointOn(lone.Point, lone.Story) is not null || file.Points.Find(p => p.Name == lone.Point) is not { } place) continue;
             if (!model.Points.Exists(p => p.Name == lone.Point)) model.Points.Add(place);
             model.PointAssigns.Add(lone);
         }

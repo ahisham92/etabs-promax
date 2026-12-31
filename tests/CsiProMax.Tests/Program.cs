@@ -7,6 +7,9 @@ using CsiProMax.Checks;
 using CsiProMax.E2k;
 using CsiProMax.Model;
 
+// The timing run on a large model (WindowSpeed.cs) is not one of the tests: it is asked for by name.
+if (args is ["window-speed", ..]) return WindowSpeed.Run(args[1..]);
+
 // Small self-contained checks, as in Sketch ProMax: each is a name and a body that throws when it fails.
 var tests = new List<(string Name, Action Body)>();
 void Test(string name, Action body) => tests.Add((name, body));
@@ -810,7 +813,7 @@ Test("modeler: a building is modelled with no ETABS and saved as an ETABS text f
         Equal(4, (int)Call(mcp, "new_model", """{"title":"Frame","template":"concrete_frame","x_spans":[6,6],"y_spans":[5],"stories":4,"story_height":3.2}""")["stories"]!, "the template");
 
         var page = Pack.LiveViewerHtml(Pack.Build(o, [], [], [], null, null, withTables: false).Content, o.Revision);
-        Check(page.Contains("fetch('model?rev='") && page.Contains("\"model\":\"Frame\""), "the live view page carries the model and asks for changes");
+        Check(page.Contains("fetch(\"model?rev=\"") && page.Contains("liveStart(") && page.Contains("\"model\":\"Frame\""), "the live view page carries the model and asks for changes");
         var drawn = Pack.Build(o, [], [], [], null, null, withTables: false).Content["model"]!;
         Check(drawn["grids"] is JsonArray { Count: 5 } && drawn["frame_sizes"] is JsonObject { Count: > 0 } && drawn["supports"] is JsonArray { Count: 6 }, "the view gets grid lines, section sizes and supports");
         Check(page.Contains("Model Explorer") && page.Contains("window.cpmLive=true") && page.Contains("Elevation View"), "the view is the workbench: explorer, plan, elevation and 3-D");
@@ -1034,6 +1037,7 @@ Test("plug-in: the assistant is started with the dotnet ETABS runs on", () =>
     Directory.Delete(root, true);
 });
 
+foreach (var (name, body) in ViewColoursTests.All()) Test(name, body);
 foreach (var (name, body) in SafeTests.All()) Test(name, body);
 foreach (var (name, body) in RunMonitorTests.All()) Test(name, body);
 foreach (var (name, body) in CsiToolsTests.All()) Test(name, body);
@@ -1242,6 +1246,7 @@ Test("results: a large Engine run reads its result tables for at most 6 minutes,
 });
 foreach (var (name, body) in CdtSdkTests.All()) Test(name, body);
 foreach (var (name, body) in EngineLookTests.All()) Test(name, body);
+foreach (var (name, body) in DevelopedAndReshapeTests.All()) Test(name, body);
 foreach (var (name, body) in NoLockTests.All()) Test(name, body);
 foreach (var (name, body) in HandModelTests.All()) Test(name, body);
 foreach (var (name, body) in AlongWithTests.All()) Test(name, body);
@@ -1401,6 +1406,7 @@ foreach (var (name, body) in EdbStoryDeleteTests.All()) Test(name, body);
 foreach (var (name, body) in EdbDefinitionChangeTests.All()) Test(name, body);
 foreach (var (name, body) in FunctionInputsTests.All()) Test(name, body);
 foreach (var (name, body) in SpectrumFormCurveTests.All()) Test(name, body);
+foreach (var (name, body) in ResultsWindowsTests.All()) Test(name, body);
 foreach (var (name, body) in DesignShownTests.All()) Test(name, body);
 foreach (var (name, body) in StepResultsTests.All(SourceText.Root())) Test(name, body);
 foreach (var (name, body) in EdbFunctionCodesTests.All()) Test(name, body);
@@ -1452,6 +1458,7 @@ foreach (var (name, body) in SdbSaveTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20FdbTests.All()) Test(name, body);
 foreach (var (name, body) in Safe203Tests.All()) Test(name, body);
 foreach (var (name, body) in OlderVersionTests.All()) Test(name, body);
+foreach (var (name, body) in Etabs24Tests.All()) Test(name, body);
 foreach (var (name, body) in Safe22ResultsTests.All()) Test(name, body);
 foreach (var (name, body) in Safe227Tests.All()) Test(name, body);
 foreach (var (name, body) in SafeCaseChangeTests.All()) Test(name, body);
@@ -1486,6 +1493,19 @@ foreach (var (name, body) in Safe20UnprovenTests.All()) Test(name, body);
 foreach (var (name, body) in SafeShapesTests.All()) Test(name, body);
 foreach (var (name, body) in SafeRenameTests.All()) Test(name, body);
 foreach (var (name, body) in CleanUpTests.All()) Test(name, body);
+foreach (var (name, body) in ArchPlanTests.All()) Test(name, body);
+// The Engine's crash safety: the watch, the copy from another thread, the reports in plain words (Ahmed 2026-12-31).
+foreach (var (name, body) in CrashSafetyTests.All()) Test(name, body);
+foreach (var (name, body) in EditSpeedTests.All()) Test(name, body);
+foreach (var (name, body) in ViewLookTests.All()) Test(name, body);
+foreach (var (name, body) in StartPageTests.All()) Test(name, body);
+foreach (var (name, body) in BeamSlabTests.All()) Test(name, body);
+foreach (var (name, body) in SiteTests.All()) Test(name, body);
+foreach (var (name, body) in HistorySpectraTests.All()) Test(name, body);
+foreach (var (name, body) in SlabLayoutTests.All()) Test(name, body);
+foreach (var (name, body) in NumberBoxTests.All()) Test(name, body);
+foreach (var (name, body) in WindowsFollowTests.All()) Test(name, body);
+foreach (var (name, body) in EditSpeedTests.All()) Test(name, body);
 foreach (var (name, body) in SafeUndoTests.All()) Test(name, body);
 foreach (var (name, body) in SafeRealFileTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20EdgeReleaseTests.All()) Test(name, body);

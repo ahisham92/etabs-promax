@@ -47,7 +47,7 @@ public static class PanelObjectsText
         string Property(string word, Dictionary<string, string> r, bool quad)
         {
             string Get(string key) => r.GetValueOrDefault(key, "");
-            var line = $"  {word}  {E2kText.Quote(Get("Name"))}{(quad ? $"  TYPE  {E2kText.Quote(Get("Type"))}" : "")}  DIRECTION  {E2kText.Quote(Get("Direction"))}  ENABLEACCEPTANCE  {(IsYes(Get("Enable")) ? "\"Yes\"" : "\"No\"")}";
+            var line = $"  {word}  {E2kText.Quote(Get("Name"))}{(quad ? $"  TYPE  {E2kText.Quote(Get("Type"))}" : "")}{(quad && Get("Direction").Length == 0 ? "" : $"  DIRECTION  {E2kText.Quote(Get("Direction"))}")}  ENABLEACCEPTANCE  {(IsYes(Get("Enable")) ? "\"Yes\"" : "\"No\"")}";
             if (IsYes(Get("Enable"))) foreach (var (key, w) in Values) if (E2kText.TryNumber(Get(key), out var v)) line += $"  {w}  {E2kText.Number(v)}";
             if (Get("Notes").Length > 0) line += $"  NOTES {E2kText.Quote(Get("Notes"))}";
             return line;

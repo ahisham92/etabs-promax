@@ -20,15 +20,18 @@ public static class ToolCall
         ToolPrograms.Check(tool.Name, link);
         ToolSchema.Check(tool.Schema, args);
         if (link is not OfflineEtabs o || tool.Ask == Ask.Never) return tool.Run(args, link);
-        var before = ModelFile.ToJson(o.Model);
-        var unsaved = o.Unsaved;
-        var revision = o.Revision;
-        try { return tool.Run(args, link); }
-        catch
-        {
-            if (o.Revision != revision || ModelFile.ToJson(o.Model) != before) o.Rollback(ModelFile.FromJson(before), unsaved);
-            throw;
-        }
+        // Each change is a step of the model's own list, whoever made it (Ahmed 2026-12-31): the chat's as well as a form's.
+        o.NoteStep("Other change");
+        var (unsaved, revision, opened) = (o.Unsaved, o.Revision, o.Model.OpenedFrom);
+        var written = opened?.WrittenUtc ?? default;
+        JsonNode result;
+        var within = o.Editing; // a tool that calls another one
+        o.Editing = true;
+        try { result = tool.Run(args, link); }
+        catch { o.Editing = within; o.TakeBack(unsaved, opened, written); throw; }
+        o.Editing = within;
+        o.NoteStep(o.Revision == revision || tool.Name is "select_objects" or "save_model" or "save_model_as" ? null : HandModel.Describe(tool, args));
+        return result;
     }
 }
 

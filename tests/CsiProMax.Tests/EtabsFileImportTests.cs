@@ -84,7 +84,7 @@ static class EtabsFileImportTests
                          "<legend>Existing Structures Available Under Specified Source/Folder</legend>", "List of Recent Structures", "<th>STRUCTURE Folder</th>", ">Structure Name</th>", "List of Structures in the Folder.", "<th>Name</th>", ">Data</th>",
                          ">Sort by Name</label>", "value=\"date\" checked>Sort by Date</label>",
                          // 60-65.
-                         "etiOpen(\"Import EXR File\", [[\"EXR Files (*.exr)\", \"*.exr\"]])", "etiOpen(\"Import DXF/DWG File\", [...dxf, [\"DWG Files (*.DWG)\", \"*.DWG\"]])", "const dxf = [[\"DXF Files (*.DXF)\", \"*.DXF\"]]", "etiOpen(\"Import DXF File\", dxf)",
+                         "etiOpen(\"Import EXR File\", [[\"EXR Files (*.exr)\", \"*.exr\"]])", "etiOpen(\"Import DXF/DWG File\", dxf)", "const dxf = [[\"DXF Files (*.DXF)\", \"*.DXF\"], [\"DWG Files (*.DWG)\", \"*.DWG\"]]", "etiOpen(\"Import DXF File\", dxf)",
                          "etiOpen(\"Open CIS/2 STEP File\", [[\"CIS/2 STEP Files (*.STP)\", \"*.STP\"]])", "etiOpen(\"Open Steel Detailing Neutral File\", [[\"Steel Detailing Neutral File (*.sdn)\", \"*.sdn\"]])",
                          // 66-67.
                          "dialog(\"Import IFC File\"", "<legend>IFC File</legend>", "<legend>XML Property File</legend>", "value=\"AISC14.xml\"", "Structural Analysis Entities", "Architectural Coordination Entities",
@@ -105,9 +105,9 @@ static class EtabsFileImportTests
             foreach (var s in new[] { "if (f) etiArchPlan(f.path);",
                          "dialog(\"Architectural Plan Import\"", "lg(\"CAD Entities Import\")", "Overwrite existing CAD entities", "Add to existing CAD entities", "lg(\"CAD Drawing Units\")",
                          "lg(\"Drawing Origin and Scale\")", "row(\"Global&nbsp; X Ordinate\", \"apX\", 0, U)", "row(\"Rotation\", \"apR\", 0, \"deg\")", "row(\"Scale Factor\", \"apF\", 1, \"\")",
-                         "lg(\"Center Line Creation for Beams/Walls\")", "id=\"apC\" checked> Add Center Lines", "row(\"Max. Distance Between Parallel Lines\", \"apMx\", 1, U)", "row(\"Min. Distance Between Parallel Lines\", \"apMn\", 0.01, U)",
+                         "lg(\"Center Line Creation for Beams/Walls\")", "id=\"apC\" checked> Add Center Lines", "row(\"Max. Distance Between Parallel Lines\", \"apMx\", len(1), U)", "row(\"Min. Distance Between Parallel Lines\", \"apMn\", len(0.01), U)",
                          "const etiDxfUnits = [\"in\", \"ft\", \"mm\", \"cm\", \"m\"];", "opts(etiDxfUnits, \"mm\")",
-                         "etiNot(\".DXF/.DWG File of Architectural Plan\"" })
+                         "archRead(path)", "archSet([" })
                 Check(b.Contains(s, StringComparison.Ordinal), "the DXF import forms lack " + s);
         });
 

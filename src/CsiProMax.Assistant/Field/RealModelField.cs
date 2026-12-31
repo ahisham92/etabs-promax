@@ -402,6 +402,7 @@ public static class RealModelField
                 : new FieldCheckException($"{program.Name}'s API has no file export here (no eFileTypeIO), so the model cannot be given to CSI ProMax as text"));
         var said = link.Raw("export the model as an .e2k", m => (object)Convert.ToInt32(m.File.ExportFile(target, Enum.Parse(kinds, "TextFile"))));
         FieldContext.Expect(Convert.ToInt32(said) == 0 && File.Exists(target), $"{program.Name} did not export the model as text (it answered {said})");
+        FieldContext.Expect(MeshedDelta.WholeText(File.ReadAllText(target)), $"{program.Name} stopped before the end of the text it exported");
         return target;
     }
 

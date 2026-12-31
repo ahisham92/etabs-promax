@@ -88,7 +88,7 @@ public static class UserMeshes
     public static List<string> Explode(StructuralModel m, string label, string story)
     {
         var u = Of(m, label, story) ?? throw new ArgumentException($"{label}@{story} has no user mesh.");
-        var assign = m.AreaAssigns.Find(a => a.Label == label && a.Story == story) ?? throw new ArgumentException($"There is no floor {label}@{story}.");
+        var assign = m.AreaOn(label, story) ?? throw new ArgumentException($"There is no floor {label}@{story}.");
         var area = m.Area(label)!;
         var made = new List<string>();
         foreach (var q in u.Quads)
@@ -104,6 +104,37 @@ public static class UserMeshes
         }
         ModelOps.Remove(m, new ModelOps.Obj(false, label, story));
         return made;
+    }
+
+    /// <summary>Edit > Edit Shells > Convert Current Mesh to User Mesh: the elements the last analysis divided the floor into (each of three
+    /// or four corners) become its user mesh. A mesh of an older shape of the floor is refused (from Yousef's list, Ahmed 2026-12-31).</summary>
+    public static int Convert(StructuralModel m, string label, string story, IReadOnlyList<IReadOnlyList<Xyz>> elements)
+    {
+        var floor = Physical.Areas(m).FirstOrDefault(a => a.Label == label && a.Story == story) ?? throw new ArgumentException($"There is no floor {label}@{story}.");
+        if (floor.Kind != AreaKind.Floor) throw new ArgumentException("Only a floor has a user mesh.");
+        if (elements.Count == 0) throw new ArgumentException($"{label}@{story} has no analysis mesh: run the analysis first.");
+        if (elements.Any(e => e.Count is < 3 or > 4)) throw new ArgumentException("A mesh element has three or four corners.");
+        var (tol, pts, at) = (ModelEdit.Tolerance, new List<double[]>(), new Dictionary<(long, long, long), int>());
+        // A rounded place and its neighbours, so a large mesh is quick and two joints a hair apart are one.
+        (long, long, long) Cell(double x, double y, double z) => ((long)Math.Floor(x / tol / 4), (long)Math.Floor(y / tol / 4), (long)Math.Floor(z / tol / 4));
+        int Index(Xyz c)
+        {
+            var (i, j, k) = Cell(c.X, c.Y, c.Z);
+            for (var a = -1; a <= 1; a++) for (var b = -1; b <= 1; b++) for (var d = -1; d <= 1; d++)
+                if (at.TryGetValue((i + a, j + b, k + d), out var n) && Math.Abs(pts[n][0] - c.X) <= tol && Math.Abs(pts[n][1] - c.Y) <= tol && Math.Abs(pts[n][2] - c.Z) <= tol) return n + 1;
+            at.TryAdd((i, j, k), pts.Count);
+            pts.Add([c.X, c.Y, c.Z]);
+            return pts.Count;
+        }
+        var quads = elements.Select(e => { var q = e.Select(Index).ToList(); if (q.Count == 3) q.Add(q[2]); return q.ToArray(); }).ToList();
+        // The mesh is this floor's as it stands: every corner is one of its joints, and it covers no more than the floor.
+        static double Size(IEnumerable<(double X, double Y)> p) { var l = p.ToList(); return Math.Abs(l.Select((a, i) => { var b = l[(i + 1) % l.Count]; return a.X * b.Y - b.X * a.Y; }).Sum()) / 2; }
+        var (whole, covered) = (Size(floor.Corners.Select(c => (c.X, c.Y))), elements.Sum(e => Size(e.Select(c => (c.X, c.Y)))));
+        if (floor.Corners.Any(c => { var had = pts.Count; var n = Index(c); if (pts.Count == had) return false; pts.RemoveAt(had); return n > had; }) || covered > whole * 1.001)
+            throw new ArgumentException($"The analysis mesh of {label}@{story} is of an older shape of the floor: run the analysis again.");
+        m.UserMeshes?.RemoveAll(u => u.Label == label && u.Story == story);
+        (m.UserMeshes ??= []).Add(new UserMesh { Label = label, Story = story, Points = pts, Quads = quads });
+        return quads.Count;
     }
 
     /// <summary>Takes the user mesh off a floor; ETABS meshes it by itself again.</summary>

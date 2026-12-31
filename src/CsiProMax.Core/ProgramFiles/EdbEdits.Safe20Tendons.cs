@@ -140,7 +140,7 @@ public sealed partial class EdbEdits
         {
             var span = t.Spans[k];
             var one = Fresh(spanSeed);
-            one.Items![0].Number = Array.IndexOf(EdbModel.TendonSpanTypes, span.Type) is var type and > 0 ? type : throw Refused($"tendon {t.Name} with a {span.Type} span");
+            one.Items![0].Number = Array.IndexOf(EdbModel.TendonSpanTypes, span.Type) is var type and >= 0 ? type : throw Refused($"tendon {t.Name} with a {span.Type} span");
             foreach (var (field, v) in new[] { ("L", span.Length), ("A", span.A), ("B", span.B), ("C", span.C), ("ZL", span.ZL), ("ZC", span.ZC), ("ZR", span.ZR) }) SetDouble(one.Field(field)!, v);
             SetDouble(one.Items![8], middle);
             spans.Add(one);

@@ -47,6 +47,8 @@ namespace CsiProMax.Assistant.Etabs
             var same = AppDomain.CurrentDomain.GetAssemblies().Where(a => !a.IsDynamic && string.Equals(a.GetName().Name, name, StringComparison.OrdinalIgnoreCase)).ToList();
             var here = same.FirstOrDefault(a => { try { return string.Equals(a.Location, Path.GetFullPath(apiFile), StringComparison.OrdinalIgnoreCase); } catch (NotSupportedException) { return false; } });
             if (here != null) return here;
+            if (NeedsDotNet(apiFile) is var needs && needs > Environment.Version.Major)
+                throw new EtabsException($"{Path.GetFileName(apiFile)} in {Path.GetDirectoryName(apiFile)} is made for .NET {needs}, and CSI ProMax runs on .NET {Environment.Version.Major} here. Start CSI ProMax from that program's own Tools menu: it then runs on .NET {needs} too, when the PC has its Desktop Runtime.");
             try { return Assembly.LoadFrom(apiFile); }
             catch (FileLoadException) when (same.Count > 0) { return same[0]; }
         }
@@ -168,6 +170,22 @@ namespace CsiProMax.Assistant.Etabs
                 }
             }
             catch (Exception) { return false; }
+        }
+
+        /// <summary>The .NET an API file is made for by its System.Runtime (10), or 0 when any .NET loads it (netstandard, the .NET Framework's) or it cannot be
+        /// read. ETABS 24 is on .NET 10; what its API file asks for has not been seen (2026-12-31).</summary>
+        public static int NeedsDotNet(string apiFile)
+        {
+            try
+            {
+                using (var stream = File.OpenRead(apiFile))
+                using (var pe = new System.Reflection.PortableExecutable.PEReader(stream))
+                {
+                    var md = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
+                    return md.AssemblyReferences.Select(h => md.GetAssemblyReference(h)).Where(r => md.GetString(r.Name) == "System.Runtime").Select(r => r.Version.Major).DefaultIfEmpty(0).Max();
+                }
+            }
+            catch (Exception) { return 0; }
         }
 
         private static object Wrap(object value, Type declared)

@@ -48,11 +48,11 @@ public static partial class EdbSave
         var changed = Enumerable.Range(0, 4).Where(k => w.PointNames[k] != a.PointNames[k]).ToList();
         if (changed is not [var k]) return null;
         var stories = now.AreaAssigns.Where(x => x.Label == a.Label).Select(x => x.Story).ToList();
-        if (stories is not [var story] || !was.AreaAssigns.Any(x => x.Label == a.Label && x.Story == story)) return null;
+        if (stories is not [var story] || was.AreaOn(a.Label, story) is null) return null;
         var (oldName, newName) = (w.PointNames[k], a.PointNames[k]);
         if (was.Point(newName) is not null || now.Point(newName) is not { } p) return null;
-        bool UsedElsewhere(string pn, string exceptLabel) => now.Areas.Any(o => o.Label != exceptLabel && o.PointNames.Contains(pn) && now.AreaAssigns.Any(x => x.Label == o.Label && x.Story == story))
-            || now.Lines.Any(l => (l.PointI == pn || l.PointJ == pn) && now.LineAssigns.Any(x => x.Label == l.Label && x.Story == story));
+        bool UsedElsewhere(string pn, string exceptLabel) => now.Areas.Any(o => o.Label != exceptLabel && o.PointNames.Contains(pn) && now.AreaOn(o.Label, story) is not null)
+            || now.Lines.Any(l => (l.PointI == pn || l.PointJ == pn) && now.LineOn(l.Label, story) is not null);
         if (UsedElsewhere(newName, a.Label) || !UsedElsewhere(oldName, a.Label)) return null;
         return (story, k, p.X, p.Y, newName);
     }
@@ -78,7 +78,7 @@ public static partial class EdbSave
     {
         if (a.Kind != AreaKind.Floor || a.PointNames.Count != 4 || a.StoriesBelow.Any(b => b != 0)) return null;
         if (was.Areas.Find(x => x.Label == a.Label) is not { Kind: AreaKind.Floor, PointNames.Count: 4 } w || w.StoriesBelow.Any(b => b != 0) || !Reversed(w, a)) return null;
-        if (now.AreaAssigns.Where(x => x.Label == a.Label).Select(x => x.Story).ToList() is not [var story] || !was.AreaAssigns.Any(x => x.Label == a.Label && x.Story == story)) return null;
+        if (now.AreaAssigns.Where(x => x.Label == a.Label).Select(x => x.Story).ToList() is not [var story] || was.AreaOn(a.Label, story) is null) return null;
         return (story, a.PointNames.Select(p => w.PointNames.IndexOf(p)).ToArray());
     }
 
@@ -107,8 +107,8 @@ public static partial class EdbSave
         LoneCorners(was, now, a) is [var one] && !UsedOn(was, a, was.Areas.Find(x => x.Label == a.Label)!.PointNames[one.Corner], one.Story) ? one : null;
 
     static bool UsedOn(StructuralModel m, AreaObject a, string pn, string story) =>
-        m.Areas.Any(o => o.Label != a.Label && o.PointNames.Contains(pn) && m.AreaAssigns.Any(x => x.Label == o.Label && x.Story == story))
-        || m.Lines.Any(l => (l.PointI == pn || l.PointJ == pn) && m.LineAssigns.Any(x => x.Label == l.Label && x.Story == story));
+        m.Areas.Any(o => o.Label != a.Label && o.PointNames.Contains(pn) && m.AreaOn(o.Label, story) is not null)
+        || m.Lines.Any(l => (l.PointI == pn || l.PointJ == pn) && m.LineOn(l.Label, story) is not null);
 
     /// <summary>Such corners when several moved (a floor split in two, then put back whole: SAFE 20.1 only, not proven in SAFE,
     /// Ahmed 2026-12-23). What else used an old corner is off the floor's story by now, deleted in the same save.</summary>

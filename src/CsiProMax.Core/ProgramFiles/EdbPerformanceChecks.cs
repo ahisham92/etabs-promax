@@ -17,7 +17,8 @@ public static class EdbPerformanceChecks
     public const string Heading = "PERFORMANCE CHECKS NEW", Key = "PERFORMANCECHECKNEW", SetKey = "PERFORMANCECHECKNEWDEMANDSET", LoadKey = "PERFORMANCECHECKNEWDEMANDSETLOAD";
 
     /// <summary>ETABS writes only the frame hinges' word into its .e2k (PERF1.e2k lost PC2's Links "No"); the others are the Engine's
-    /// own, in the order of the record, and are left out of a text file.</summary>
+    /// own, in the order of the record, and are left out of a text file. ETABS 24.0.0 writes the strain gauges', the wall hinges' and the piers and
+    /// spandrels' words too (its own texts in Yousef's Cobalt, 2026-12-31), so a text for 24 keeps those.</summary>
     public static readonly string[] Includes = ["INCLUDEFRAMEHINGES", "INCLUDESTRAINGAUGES", "INCLUDEWALLHINGES", "INCLUDEPIERSPANDRELFORCES", "INCLUDELINKS", "INCLUDEPANELZONES"];
 
     /// <summary>The words of a demand set's combination, from 1 in the file. The fourth is the form's fourth; no save shows it.</summary>
@@ -61,12 +62,12 @@ public static class EdbPerformanceChecks
             }).ToList();
     }
 
-    /// <summary>A kept line as ETABS writes it into a .e2k.</summary>
-    public static string ForEtabs(string line)
+    /// <summary>A kept line as ETABS of this version writes it into a .e2k.</summary>
+    public static string ForEtabs(string line, string? version = null)
     {
         var t = E2kText.Tokenize(line);
         if (t.Count == 0 || t[0] != Key) return line;
-        foreach (var w in Includes.Skip(1))
+        foreach (var w in Includes.Skip(int.TryParse((version ?? "").Split('.')[0], out var major) && major >= 24 ? 4 : 1))
             if (t.IndexOf(w) is > 0 and var at) t.RemoveRange(at, Math.Min(2, t.Count - at));
         return "  " + string.Join("  ", t);
     }

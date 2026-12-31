@@ -590,6 +590,31 @@ public static class SapOtherObjects
         return volume >= 0 ? solid : [.. solid.Skip(4), .. solid.Take(4)];
     }
 
+    /// <summary>Draw > Set Reshape Element Mode on a cable, tendon, link or solid: its joint at a place ([x, y, z], or [x, y] where only
+    /// one of its joints stands there) goes to another at the same height. A tendon's layout point there goes with it; the rest of its profile stays.</summary>
+    public static void MoveJoint(StructuralModel m, string kind, string name, double[] from, double[] to)
+    {
+        var o = List(m).FirstOrDefault(x => x.Kind == kind && x.Name == name);
+        if (o.Name is null) throw new ArgumentException($"There is no {kind} '{name}'.");
+        bool Close(double a, double b) => Math.Abs(a - b) <= ModelEdit.Tolerance * 10;
+        var hit = Enumerable.Range(0, o.Points.Count).Where(i => Close(o.Points[i][0], from[0]) && Close(o.Points[i][1], from[1]) && (from.Length < 3 || Close(o.Points[i][2], from[2]))).ToList();
+        if (hit.Count == 0) throw new ArgumentException($"The {kind} {name} has no joint at ({Num(from[0])}, {Num(from[1])}).");
+        if (hit.Select(i => o.Joints[i]).Distinct().Count() > 1) throw new ArgumentException($"The {kind} {name} has more than one joint at that place in plan: give the height too.");
+        double[] put = [to[0], to[1], o.Points[hit[0]][2]];
+        if (Enumerable.Range(0, o.Points.Count).Any(i => !hit.Contains(i) && Close(o.Points[i][0], put[0]) && Close(o.Points[i][1], put[1]) && Close(o.Points[i][2], put[2])))
+            throw new ArgumentException($"The {kind} {name} would have two of its joints at one place.");
+        var joint = FileJointAt(Joints(m), put) ?? Placeholder(put);
+        var row = Kept(m, Connectivity(kind)).First(r => r.GetValueOrDefault(Key(kind)) == name);
+        var old = o.Joints[hit[0]];
+        foreach (var k in row.Keys.Where(k => k.StartsWith("Joint", StringComparison.Ordinal) && row[k] == old).ToList()) row[k] = joint;
+        if (kind == "tendon")
+        {
+            double V(Dictionary<string, string> r, string k) => double.TryParse(r.GetValueOrDefault(k), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
+            foreach (var r in Kept(m, "Tendon Layout Data 02 - Segments").Where(r => r.GetValueOrDefault("Tendon") == name))
+                if (Close(V(r, "XGlobal"), o.Points[hit[0]][0]) && Close(V(r, "YGlobal"), o.Points[hit[0]][1]) && Close(V(r, "ZGlobal"), put[2])) (r["XGlobal"], r["YGlobal"]) = (Num(put[0]), Num(put[1]));
+        }
+    }
+
     /// <summary>Edit > Delete of cables, tendons, links and solids: the object's connectivity row and every row of its
     /// assignments and loads go.</summary>
     public static int Delete(StructuralModel m, string kind, IReadOnlyCollection<string> names)

@@ -13,8 +13,8 @@ public static partial class EdbModel
     internal const int TendonList = 6;
 
     /// <summary>Span types as the program's text file names them (S_TendonSpan field 0: W02's parabola 1, W01's reverse
-    /// parabola 2). Another value keeps its number until a file shows its name.</summary>
-    internal static readonly string[] TendonSpanTypes = ["", "Parabola", "Reverse Parabola"];
+    /// parabola 2; 0 is the one before them in ETABS's list, not proven). Another value keeps its number until a file shows its name.</summary>
+    internal static readonly string[] TendonSpanTypes = ["Linear", "Parabola", "Reverse Parabola"];
 
     /// <summary>Where the jack is (S_TendonLoad's JackFrom: W02's I end 1 "Start", W01's both ends 3 "Both"; 2 the J end,
     /// "End", the one left in the program's order I, J, both).</summary>

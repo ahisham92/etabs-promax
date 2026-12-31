@@ -116,6 +116,14 @@ public static class SafeVersions
             if (best.Not == 0) break;
         }
         file.ReadAs = best.By;
+        // Newer than any there is a file of: once more, with each record newer than known tried as the newest known.
+        if (best.Not != 0 && own > known.Max())
+        {
+            var newer = layouts.Ahead();
+            file.ReadAs = known.Max();
+            if (RecordCoverage.Check(file, newer).All(r => r.Same)) { file.Layouts = newer; return; }
+            file.ReadAs = best.By;
+        }
         if (best.Not == 0 || known.Where(k => k < own).DefaultIfEmpty(0).Max() is not (> 0 and var low) || known.Where(k => k > own).DefaultIfEmpty(0).Min() is not (> 0 and var high)) return;
         foreach (var (near, other) in high - own < own - low ? new[] { (high, low), (low, high) } : [(low, high), (high, low)])
             if (Together(file, layouts, near, other) is { } both)
