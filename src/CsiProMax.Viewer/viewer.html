@@ -46977,6 +46977,19 @@ function modelerStart() {
   hmDefs().then(() => { if (hm.state && hm.state.choose_program) hmChooseProgram(); else workspaceLoad(); }); // a file given at the start: its windows as saved
   setInterval(hmPendingOpen, 1000);
 }
+// A fault in this page's own script stopped a click without a word before (Ahmed 2026-12-31: crash reports in plain
+// words). It is said in the status bar, and kept in CSI ProMax's errors.txt with where it happened. The same fault once,
+// five at most: a fault in the drawing would repeat with every frame.
+const pageFaults = new Set();
+function pageFault(what, where) {
+  what = String(what || "").replace(/^Uncaught (\(in promise\) )?/, "").slice(0, 300);
+  if (!what || /ResizeObserver loop|^Script error\.?$|AbortError/.test(what) || pageFaults.has(what) || pageFaults.size >= 5) return;
+  pageFaults.add(what);
+  const h = $("hint"); if (h) h.textContent = "The last step did not finish because of a fault in this window (" + what + "). The model is kept. Close the form if one is open and try again; Help > Report a bug sends the details.";
+  if (window.cpmLive) fetch("page-error", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify({what, where: String(where || "")})}).catch(() => {});
+}
+addEventListener("error", e => { if (e.message) pageFault(e.message, (e.error && e.error.stack) || e.filename + ":" + e.lineno); });
+addEventListener("unhandledrejection", e => { const r = e.reason; pageFault(r && r.message || r, r && r.stack); });
 let started = false;
 function start() {
   if (started) return; started = true;
