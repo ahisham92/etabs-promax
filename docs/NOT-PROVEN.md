@@ -460,10 +460,7 @@ A thickness by joint pattern is proven too: SAP2000 26.3 opened the Engine's fil
 Some values SAP2000's forms have no box for, or only beside a choice. The Engine sets them the way SAP2000's user does and the save says what
 else changed (Ahmed 2026-12-24). SAP2000 26.3 opened the Engine's files of these on 2026-12-31 (NPQ2), saved them and exported each as given: a
 load case started from a linear static case (its nonlinear copy), a vehicle's class with a factor, a shell section's material angle (17 and -31), an
-X grid line's bubble at the start, a joint made special, and the automatic combinations of steel and of concrete turned off. Left:
-
-| Asked for | What the save does | Proof wanted |
-| --- | --- | --- |
+X grid line's bubble at the start, a joint made special, and the automatic combinations of steel and of concrete turned off. None is left.
 
 A shear modulus typed gives Poisson's ratio, the Von Mises yield stress the material's own strength, and a load's distance along the frame its
 relative distance: values proven on their own.
