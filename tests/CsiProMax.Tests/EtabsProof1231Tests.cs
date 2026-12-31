@@ -147,6 +147,26 @@ static class EtabsProof1231Tests
             }
             finally { File.Delete(One); File.Delete(Two); }
         });
+        // Q12 (ETABS 23.2, 2026-12-31): five steel I sizes, each with a fillet of its own.
+        if (Environment.GetEnvironmentVariable("CPM_ETABS_FILLETS") is { Length: > 0 } filletFile)
+            yield return ("etabs proof 1231: a steel I given the fillet ETABS gave it has ETABS's own section values (CPM_ETABS_FILLETS)", () =>
+            {
+                static List<Value> Sections(ProgramModel m) => [.. m.Section(2).Field("FrameSections")!.Items!.Where(x => x.Class == "FrameSection" && x.Items![8].Number == 1 && x.Items[20].Double > 0 && x.Field("Name")!.Text!.StartsWith("QI", StringComparison.Ordinal))]; // a library size has its table's values
+                var model = ProgramModel.Open(filletFile);
+                var theirs = Sections(ProgramModel.Open(filletFile));
+                Check(theirs.Count > 0, "no steel I with a fillet in the file");
+                var off = new List<string>();
+                foreach (var f in theirs)
+                {
+                    double V(int k) => f.Items![k].Double;
+                    var name = f.Field("Name")!.Text!;
+                    new EdbEdits(model).SetSteelFillet(name, V(12), V(13), V(14), V(15), V(20));
+                    var ours = Sections(model).Single(x => x.Field("Name")!.Text == name).Items!;
+                    foreach (var (k, limit) in new[] { (33, 1e-6), (34, 1e-6), (35, 0.013), (36, 1e-6), (37, 1e-6), (39, 0.012), (40, 0.017), (41, 1e-6), (43, 1e-6), (45, 1e-6), (46, 1e-6), (47, 1e-6), (48, 1e-6) })
+                        if (Math.Abs(ours[k].Double / V(k) - 1) > limit) off.Add($"{name} field {k}: {ours[k].Double} against ETABS's {V(k)}"); // ETABS itself
+                }
+                Check(off.Count == 0, string.Join(" | ", off));
+            });
         // A folder of files ETABS 23.2 saved one after another, each after one more edit of its own (the NPZ scripts of 2026-12-31).
         var steps = Environment.GetEnvironmentVariable("CPM_ETABS_STEPS") ?? "";
         foreach (var file in Directory.Exists(steps) ? Directory.GetFiles(steps, "*.EDB").Order(StringComparer.Ordinal).Skip(1).ToArray() : [])
@@ -160,6 +180,8 @@ static class EtabsProof1231Tests
                     Check(saved.Written && saved.Refused.Count == 0, "refused: " + string.Join("; ", saved.Refused));
                     static HashSet<string> Text(string f) => [.. CsiProMax.E2k.E2kWriter.Write(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(f)!.Model, null, [])
                         .Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '$')
+                        // Words the Engine's model does not follow and only the exported text says (FileWordsText): a material's notes, a steel I's fillet.
+                        .Select(l => System.Text.RegularExpressions.Regex.Replace(l, l.StartsWith("MATERIAL ") ? " +NOTES +\"[^\"]*\"" : l.StartsWith("FRAMESECTION ") && l.Contains("Steel I/Wide Flange") ? " +R +[-0-9.E+]+$" : "$^", ""))
                         .Select(l => string.Join(" ", CsiProMax.E2k.E2kText.Tokenize(l).Select(w => CsiProMax.E2k.E2kText.TryNumber(w, out var v) ? v.ToString("G9", System.Globalization.CultureInfo.InvariantCulture) : w)))];
                     var (ours, theirs) = (Text(to), Text(file));
                     var wrong = theirs.Except(ours).Take(6).Select(l => "ETABS: " + l).Concat(ours.Except(theirs).Where(l => l is not ("PIERNAME \"P1\"" or "SPANDRELNAME \"S1\"" or "DIAPHRAGM \"D1\" TYPE RIGID")).Take(6).Select(l => "Engine: " + l)).ToList();

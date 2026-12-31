@@ -100,6 +100,29 @@ static class EdbSecondFrameTests
                 Check(ours == theirs, string.Join("; ", ours.Split('\n').Except(theirs.Split('\n'))) + " against ETABS's " + string.Join("; ", theirs.Split('\n').Except(ours.Split('\n'))));
                 File.Delete(output);
             });
+        // F11 (2026-12-31): ETABS 23.2's own import of a floor plan with a joint, columns, beams, a floor, an opening and a strip.
+        if (Environment.GetEnvironmentVariable("CPM_DXF_PLAN") is { Length: > 0 } plans)
+            yield return ("dxf import of a floor plan is as ETABS's own (F11; CPM_DXF_PLAN = the folder with F00.EDB and F11.EDB)", () =>
+            {
+                var output = Path.Combine(Path.GetTempPath(), "cpm-dxf-f11.EDB");
+                var link = new OfflineEtabs(EdbSave.Open(Path.Combine(plans, "F00.EDB")));
+                var z = link.Model.Elevation(link.Model.Stories.FindIndex(s => s.Name == "Story2"));
+                double[][] Xy(params double[] v) => [.. v.Chunk(2)];
+                EtabsObjectTools.All.First(t => t.Name == "add_dxf_model").Invoke(JsonSerializer.SerializeToElement(new { kind = "plan", story = "Story2", beam = "A-LatBm", column = "A-LatCol", floor = "Deck1",
+                    joints = Xy(0, 0, 6000, 0, 6000, 6000, 0, 6000, 3000, 3000), columns = Xy(0, 0, 6000, 0, 6000, 6000, 0, 6000),
+                    frames = new[] { new[] { 0, 0, z, 6000, 0, z }, new[] { 0, 6000, z, 6000, 6000, z } },
+                    areas = new[] { new[] { new[] { 0, 0, z }, new[] { 6000, 0, z }, new[] { 6000, 6000, z }, new[] { 0, 6000, z } } },
+                    openings = new[] { Xy(2000, 2000, 3000, 2000, 3000, 3500, 2000, 3500) },
+                    strips = new[] { new { layer = "A", points = Xy(0, 4000, 6000, 4000), left = 1500, right = 1500 } } }), link);
+                var r = EdbSave.Save(Path.Combine(plans, "F00.EDB"), link.Model, output);
+                Check(r.Written && r.Refused.Count == 0, "not written: " + string.Join(" | ", r.Refused));
+                static List<string> Say(string file) => [.. CsiProMax.E2k.E2kWriter.Write(EdbSave.Open(file)).Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('$') && !l.StartsWith("TITLE") && !l.StartsWith("PROJECTINFO") && !l.Contains("saved as")
+                    // ETABS puts the plan's floor on the one that is there, two on one place; the Engine gives that one the plan's property.
+                    && !l.StartsWith("AREAASSIGN  \"F1\"  \"Story2\""))];
+                var (ours, theirs) = (Say(output), Say(Path.Combine(plans, "F11.EDB")));
+                Check(ours.Order().SequenceEqual(theirs.Order()), string.Join("; ", ours.Except(theirs)) + " against ETABS's " + string.Join("; ", theirs.Except(ours)));
+                File.Delete(output);
+            });
         if (File.Exists(small))
             yield return ("dxf import of a floor plan: joints, columns, openings and strips are made and saved (needs the model)", () =>
             {

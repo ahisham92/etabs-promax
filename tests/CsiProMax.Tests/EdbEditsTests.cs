@@ -1195,7 +1195,7 @@ static partial class EdbEditsTests
             var addedMesh = added[150].Items![11].Items![3].Items!;
             Check(addedMesh[33].Double == 31.75 && addedMesh[74].Number == 1 && addedMesh[95].Number == 1 && addedMesh[94].Number == 0, "the auto mesh values of a column made by coordinates");
             Refused(() => new EdbEdits(again).AddColumn(18000, 6000, 3000, 6000, "COL400"), "which is there already", "a second column at the same point");
-            Refused(() => new EdbEdits(again).AddColumn(24000, 0, 0, 6000, "COL400"), "more or less than one story", "a column over two stories");
+            Refused(() => new EdbEdits(again).AddColumn(24000, 0, 6000, 3000, "COL400"), "does not go up", "a column drawn downwards"); // one over several stories is written since F01 and F04 (2026-12-31)
         });
 
         yield return ("EDB edits (series 3): a wall panel and an opening added by coordinates", () =>

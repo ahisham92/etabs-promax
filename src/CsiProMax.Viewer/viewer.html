@@ -35271,16 +35271,15 @@ for (const k of ["NBCC2020", "NBCC2025"]) ET_RS[k].items.forEach(i => i.label = 
 ET_RS["SNiP KR 20-02:2018"] = etRs("SNIP KR 20-02:2018", "Response Spectrum Function - Kyrgyz Republic (SNiP) KR 20-02:2018", "A", null, [
   {k: "Direction", label: "Direction", choices: ["Horizontal", "Vertical"], def: "Horizontal"}, {k: "AgOverg", label: "Design Ground Acceleration, ag/g", def: "1"},
   {k: "AgvOverg", label: "Design Vertical Acceleration, agv/g", out: true, en: v => v.Direction === "Vertical"}, {k: "k", label: "Indicator of a degree, k", out: true, en: () => false},
-  {k: "SoilType", label: "Soil Type", choices: ["I", "II", "III"], def: "II"}, {k: "Tc", label: "Spectrum Period, Tc", out: true},
+  {k: "SoilType", label: "Soil Type", choices: ["IB", "II", "III"], def: "II"}, {k: "Tc", label: "Spectrum Period, Tc", out: true},
   {k: "Beta", label: "Lower Bound Factor, Beta", def: "0.2"}, {k: "q", label: "Behavior Factor, q", def: "3"}], {legend: "Define Function", greyOff: ["AgvOverg", "k"],
   calc(v) {
     const ag = RS.n(v.AgOverg), q = RS.n(v.q), beta = RS.n(v.Beta);
-    // Tc by soil type: II and III are ETABS's (F355, F359), I is a guess. The vertical spectrum turns at 0.45 s (0.35 s for
-    // soil III) and falls by the power 0.2, and agv is 0.9 ag at 1 g and 0.8 ag at 0.4 g (F357, G365 to G369, 2026-12-23); 0.9 between
-    // them is the safe side, not proven. ETABS's own height does not follow ag, so this one is kept as points.
-    const vert = v.Direction === "Vertical", [Th, k] = {I: [0.4, 0.3], II: [0.72, 0.45], III: [0.96, 0.6]}[v.SoilType] || [NaN, NaN], Tc = vert ? (v.SoilType === "III" ? 0.35 : 0.45) : Th;
+    // Tc by soil type is ETABS's (F355, F359, IB in F09 of 2026-12-31). The vertical spectrum turns at 0.45 s (0.35 s for
+    // soil III, 0.2 s for IB) and falls by the power k, 0.2 (0.6 for IB), and agv is 0.9 ag at 1 g and 0.8 ag at 0.4 g (F357, G365 to G369, 2026-12-23), 0.9 at 0.6 g too (F09). ETABS's own height does not follow ag, so this one is kept as points.
+    const vert = v.Direction === "Vertical", soil = v.SoilType === "I" ? "IB" : v.SoilType, [Th, Tv, kv] = {IB: [0.48, 0.2, 0.6], II: [0.72, 0.45, 0.2], III: [0.96, 0.35, 0.2]}[soil] || [NaN, NaN, NaN], Tc = vert ? Tv : Th, k = vert ? kv : 0.45;
     const agv = (vert && ag > 0.4 + 1e-9 ? 0.9 : 0.8) * ag, a = v.Direction === "Vertical" ? agv : ag;
-    const sa = t => Math.max(2.5 * a / q * (t > Tc ? Math.pow(Tc / t, vert ? 0.2 : 1) : 1), beta * a);
+    const sa = t => Math.max(2.5 * a / q * (t > Tc ? Math.pow(Tc / t, vert ? k : 1) : 1), beta * a);
     // ETABS lists 0, Tc, then ten equal steps from Tc to 5 s (0.428 s for soil II); 6 to 10 s by whole seconds is a guess.
     const grid = [0, Tc, ...RS.range(Tc, 5, (5 - Tc) / 10).slice(1), 6, 7, 8, 9, 10];
     return {set: {AgvOverg: agv, k, Tc}, pts: RS.curve(sa, grid)};
@@ -41496,6 +41495,8 @@ async function etDxfModel(path, kind) {
             const s = ((e.x1 + cut * (e.x2 - e.x1) - a[0]) * ux + (e.y1 + cut * (e.y2 - e.y1) - a[1]) * uy) / len;
             if (o1 * o2 <= 0 && o1 !== o2 && s >= -1e-6 * len && s <= len * (1 + 1e-6)) { w = {left: Math.max(o1, o2) * k, right: -Math.min(o1, o2) * k}; break; }
           }
+          // With a widths' layer ticked and no line of it across the strip, ETABS 23.2 gives 1500 mm each side (F11, 2026-12-31).
+          if (!w && ticked(wide).length) w = {left: 1500 * (uLen[lu] || 1) / uLen.mm, right: 1500 * (uLen[lu] || 1) / uLen.mm};
           if (!w) return formError(x, `Layer ${layer} Strips: tick in Layer ${layer} Strip Widths the layer with a line across each strip.`), false;
           args.strips.push({layer, points: path.map(p => xy(P(p[0], p[1], 0))), ...w});
         } }
@@ -41508,7 +41509,7 @@ async function etDxfModel(path, kind) {
     if (tendons.length && !frames.length && !faces.length && !more) { x.close(); etDxfTendons(tendons, args.story); return false; }
     if (!frames.length && !faces.length && !more) return formError(x, "The layers picked have no lines, closed polylines, points or blocks to import."), false;
     if (!plan && q(x, "#dmPW").value) args.wall = q(x, "#dmPW").value;
-    const unseen = [more ? "joints, columns, openings and strips" : "", upTo !== "Z" ? "Global Up Direction " + upTo : ""].filter(Boolean).join(" and ");
+    const unseen = [upTo !== "Z" ? "Global Up Direction " + upTo : ""].filter(Boolean).join(" and ");
     hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), tendons.length && etDxfTendons(tendons, args.story), hmSay(`Imported ${frames.length} lines, ${faces.length} areas${more ? ` and ${more} other items` : ""} from ${path.split(/[\\/]/).pop()}.${left > 0 ? ` ${left} items of those layers were left out: they are not lines, polylines, 3D faces, points or blocks the form reads there.` : ""}${unseen ? ` Not proven: no save of the program's own import with ${unseen} has been compared, so check them.` : ""}`)) : formError(x, r.error));
     return false; }, true], ["Cancel"]], {width: plan ? 900 : 560});
   const paint = bx => bx.querySelectorAll("label").forEach(l => { const on = l.classList.contains("on"); Object.assign(l.querySelector("span").style, {background: on ? "#0078d7" : "", color: on ? "#fff" : ""}); });

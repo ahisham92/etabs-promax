@@ -502,13 +502,24 @@ public static class EtabsObjectTools
             foreach (var p in joints)
             {
                 var point = m.PointAt(p[0], p[1]);
-                if (!m.PointAssigns.Exists(x => x.Point == point.Name && x.Story == story)) m.PointAssigns.Add(new PointAssign { Point = point.Name, Story = story });
+                var assign = m.PointAssigns.Find(x => x.Point == point.Name && x.Story == story);
+                if (assign is null) m.PointAssigns.Add(assign = new PointAssign { Point = point.Name, Story = story });
+                // A joint of the plan is one the user drew, also where an object had its joint already (F11, ETABS 23.2, 2026-12-31).
+                CsiProMax.Model.PropertyDefs.Put(assign.Extra, "USERJOINT", "\"Yes\"");
                 made.Add(point.Name + "@" + story);
             }
             foreach (var p in columns)
             {
                 var (low, high) = (new Xyz(p[0], p[1], m.Elevation(at - 1)), new Xyz(p[0], p[1], m.Elevation(at)));
-                if (OnFrame(m, low, high) is { } there) { made.Add(there.Assign.Label + "@" + there.Assign.Story); continue; }
+                // On a column that is there it is a second frame, as a line on a beam is (F11).
+                if (OnFrame(m, low, high) is { } there)
+                {
+                    var words = new List<List<string>> { ModelEdit.LineAssignDefaults(there.Kind, m.Units) };
+                    if (p.Length > 2 && p[2] % 360 != 0) CsiProMax.Model.PropertyDefs.Put(words, "ANG", CsiProMax.E2k.E2kText.Number(p[2]));
+                    (there.Assign.Seconds ??= []).Add(new SecondFrame { Section = Section("column", true), Extra = words, Turned = there.Turned });
+                    made.Add(there.Assign.Label + "@" + there.Assign.Story);
+                    continue;
+                }
                 var x = m.AddFrame(low, high, Section("column", true));
                 if (p.Length > 2 && p[2] % 360 != 0) CsiProMax.Model.PropertyDefs.Put(x.Extra, "ANG", CsiProMax.E2k.E2kText.Number(p[2]));
                 made.Add(x.Label + "@" + x.Story);

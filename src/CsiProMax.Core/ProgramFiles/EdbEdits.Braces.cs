@@ -67,6 +67,8 @@ public sealed partial class EdbEdits
         if (fromColumn) template = frames.FirstOrDefault(PlainColumn) ?? (IsSafe227 ? frames.FirstOrDefault(Column) : null);
         // A column over several levels in a SAFE file with no brace: a plain column of the file's own is copied.
         if ((IsSafe20 || IsSafe227) && vertical) template ??= frames.FirstOrDefault(PlainColumn) ?? (IsSafe227 ? frames.FirstOrDefault(Column) : null);
+        // ETABS 23.2 the same: its own column between two points on one story line, in a model with no brace (F03, 2026-12-31).
+        if (vertical) template ??= frames.LastOrDefault(PlainColumn);
         if (template is null) throw NoTemplate("a brace");
         // The first brace bay of a model with none: ETABS's D1 (B01, B02) is a column bay with its label, its J point and
         // left selected, which the lines below set.
