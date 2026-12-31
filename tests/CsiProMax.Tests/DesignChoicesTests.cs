@@ -135,6 +135,20 @@ static class DesignChoicesTests
         var saves = Path.Combine(Path.GetDirectoryName(folder)!, "tonight", "sapsaves26", "results");
         if (!Directory.Exists(saves)) yield break;
 
+        // ETABS keeps its own default combinations out of the .e2k, so the test takes that mark off a copy in memory to see how they are read.
+        foreach (var version in new[] { "20.1", "22.5" })
+            yield return ($"design choices: the combinations ETABS {version} picked for composite beams are read as picked", () =>
+            {
+                var saved = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(folder)!)!, "older-versions", "floor-load", $"etabs{version}-composite-as-saved.EDB");
+                if (!File.Exists(saved)) return;
+                var file = ProgramModel.Open(saved);
+                var combos = file.Section(6).Items!.SelectMany(x => x.Items ?? []).Where(x => x.Class == "Combo").ToList();
+                foreach (var c in combos) c.Items![c.Format == 8 ? 53 : 48].Number = 0;
+                var text = EdbModel.E2k("ETABS", version, file.Section(1), file.Section(2), file.Section(5), file.Section(6), file.Section(7), file.Section(8));
+                foreach (var use in new[] { "D", "S" })
+                    Check(System.Text.RegularExpressions.Regex.IsMatch(text, $"COMBO +\"DCmp{use}1\" +DESIGN +\"Composite\" +COMBOTYPE +\"{(use == "D" ? "Deflection" : "Strength")}\""), $"DCmp{use}1: " + string.Join(" | ", text.Split('\n').Where(l => l.Contains($"\"DCmp{use}1\"")).Take(3)));
+            });
+
         yield return ("design choices: bracing, studs, combinations in several lists and the settings ETABS saved on 2026-12-31 are written and read back", () =>
         {
             var source = Path.Combine(Path.GetDirectoryName(folder)!, "one-check", "design-more", "walls-composite.EDB");
@@ -252,7 +266,7 @@ static class DesignChoicesTests
                 var area = back.AreaAssigns.Find(a => a.Label == shell.Label && a.Story == shell.Story)!;
                 Check(area.Tables?.GetValueOrDefault(overwrites) is [{ } row] && row["CoverTop1"] == "0.05" && row["LongBarLayer"] == "Two", "the area's overwrites");
                 Check(DesignKept.Rows(back).Exists(x => x.Kind == "Area" && x.Name == shell.Label && x.Story == shell.Story) && !DesignKept.Rows(back).Exists(x => x.Table == table || x.Values.ContainsKey("CoverTop1")), "the Run's rows: only what the file has no place for");
-                Check(ProgramForms.PreferenceExtras(back, "slab").GetValueOrDefault("Service Normal Combinations") == combo && DesignKept.Rows(back).Exists(x => x.Kind == "Combo" && x.Name == combo && x.Values["ComboType"] == "Crack Width"), "the service combinations");
+                Check(ProgramForms.PreferenceExtras(back, "slab").GetValueOrDefault("Service Normal Combinations") == combo && ProgramForms.PreferenceExtras(back, "concrete").GetValueOrDefault("Crack Width Combinations") == combo && !DesignKept.Rows(back).Exists(x => x.Kind == "Combo"), "the service combinations, in the .EDB itself since 2026-12-31");
                 Set(back, "slab", "Service Normal Combinations", ""); Set(back, "concrete", "Crack Width Combinations", "");
                 AssignTables.Set(area, new Dictionary<string, List<Dictionary<string, string>>> { [overwrites] = [] });
                 ProgramForms.Set(back, table, was);
