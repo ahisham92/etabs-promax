@@ -1403,7 +1403,7 @@ public static class S2kWriter
     /// <summary>ETABS's load pattern types in SAP2000's words.</summary>
     public static string DesignType(string etabsType) => etabsType.ToLowerInvariant() switch
     {
-        "dead" => "Dead", "super dead" => "Super Dead", "live" => "Live", "reducible live" => "Reduce Live", "roof live" => "Roof Live",
+        "dead" => "Dead", "super dead" => "Super Dead", "live" => "Live", "reducible live" => "Reducible Live", "roof live" => "Roof Live",
         "seismic" or "seismic (drift)" => "Quake", "wind" => "Wind", "snow" => "Snow", "temperature" => "Temperature", "notional" => "Notional",
         "pattern live" or "pattern live - auto" => "Pattern Live", "prestress-final" or "prestress-transfer" => "Prestress", "construction" => "Construction",
         _ => "Other",

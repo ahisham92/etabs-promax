@@ -10,6 +10,8 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class SdbEdits
 {
+    /// <summary>SAP2000's word for a joint mass in the joint's own axes; its springs say Local (its export of 2026-12-31).</summary>
+    internal const string MassLocal = "Joint Local";
     internal const string MassTable = "JOINT ADDED MASS ASSIGNMENTS", MassByWeightTable = "JOINT ADDED MASS BY WEIGHT ASSIGNMENTS",
         JointAxesTable = "JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL", MergeTable = "JOINT MERGE NUMBER ASSIGNMENTS", PatternValueTable = "JOINT PATTERN ASSIGNMENTS",
         PanelZoneTable = "JOINT PANEL ZONE ASSIGNMENTS";

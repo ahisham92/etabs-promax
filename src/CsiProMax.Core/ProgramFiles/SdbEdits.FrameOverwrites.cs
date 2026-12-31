@@ -158,6 +158,19 @@ public sealed partial class SdbEdits
             if (Nested(root, kind.Overwrites) is { Items: { Count: > 0 } list } holder && OverwriteBlocks(list[^1]) is not null && list[^1].Format == OverwriteShape(kind.Kind).Format
                 && EveryFrameOfTheDesign(kind.Kind, holder, frames, FreshOverwrite(kind.Kind, root.Field(kind.Record)?.Field("Code")?.Text ?? "", (kind.Record, kind.Length))))
                 Count(holder);
+        MarkSteelOverwrites(root);
+    }
+
+    /// <summary>The last byte of the steel preferences says whether the model has steel overwrites: 1 in every save of SAP2000's with some, of any code, 0 in
+    /// those with none (DS30, DS40, DS45, DS50, Model-B). With 0 SAP2000 opens the file without a message and leaves every steel overwrite out (the
+    /// Engine's files of AISC 360-05, 360-16 and 360-22, 2026-12-31): only a model with some already kept them.</summary>
+    public static void MarkSteelOverwrites(Value root)
+    {
+        if (root.Field("SteelPreferences")?.Items?.LastOrDefault(v => v.Kind == Kind.Raw) is not { Bytes.Length: > 1000 } block) return;
+        var mark = (byte)(Nested(root, "SteelOverwrites") is { Items.Count: > 0 } ? 1 : 0);
+        if (block.Bytes[^1] == mark) return;
+        block.Bytes = (byte[])block.Bytes.Clone();
+        block.Bytes[^1] = mark;
     }
 
     /// <summary>The design a frame of this section has from its material: 1 steel, 2 concrete, 7 aluminum, 8 cold formed (DS03 and DS15, 2026-12-24); null for another.</summary>
@@ -237,6 +250,7 @@ public sealed partial class SdbEdits
             record = AddOverwrite(kind, holder, frames, place, fresh);
             EveryFrameOfTheDesign(kind, holder, frames, fresh);
             Count(holder);
+            if (steel) MarkSteelOverwrites(root);
         }
         var blocks = OverwriteBlocks(record) ?? throw NoTemplate($"a {kind.ToLowerInvariant()} design overwrite of the shape SAP2000 26.3 saved");
         foreach (var group in changes.GroupBy(c => c.At.Block))

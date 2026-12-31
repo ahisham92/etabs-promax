@@ -1660,7 +1660,7 @@ public static class SdbModel
                 if (kind is not (0 or 1)) { notes.Add($"{from}: a joint's added mass of kind {kind} is not read yet; left out."); continue; }
                 var row = Row(kind == 1 ? SdbEdits.MassByWeightTable : SdbEdits.MassTable);
                 Add(row, "Joint", Object(points, masses[i].Field("Point")!.Number, "Joint with added mass"), from + ".Point -> Points");
-                Add(row, "CoordSys", system == -1 ? "Local" : Name(List(model, "CoordSystems"), system, "A joint's added mass's coordinate system"), from + ".3 bytes 0-3 -> CoordSystems");
+                Add(row, "CoordSys", system == -1 ? SdbEdits.MassLocal : Name(List(model, "CoordSystems"), system, "A joint's added mass's coordinate system"), from + ".3 bytes 0-3 -> CoordSystems");
                 var keys = SdbEdits.MassFields(kind == 1);
                 var six = List(masses[i], "Mass");
                 for (var k = 0; k < 6 && k < six.Count; k++) Add(row, keys[k], N(six[k].Double), $"{from}.Mass[{k}]");
@@ -2564,7 +2564,7 @@ public static class SdbModel
                 var name = p.Field("Name")!.Text;
                 var row = Row("LOAD PATTERN DEFINITIONS");
                 Add(row, "LoadPat", name, from + ".Name");
-                Add(row, "DesignType", Word($"Load pattern {name} type", p.Field("DesignType")!.Number, (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress"), (59, "Transportation"), (4, "Reduce Live"), (7, "Snow"), (10, "Temperature"), (11, "Roof Live"), (12, "Notional")), from + ".DesignType"); // 4, 7, 10 to 12: the API's eLoadPatternType, as every number above is; // 5, 6: sap-vars w005, x001, x005; 14: y005; 2, 34: big test Model-B
+                Add(row, "DesignType", Word($"Load pattern {name} type", p.Field("DesignType")!.Number, (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress"), (59, "Transportation"), (4, "Reducible Live"), (7, "Snow"), (10, "Temperature"), (11, "Roof Live"), (12, "Notional")), from + ".DesignType"); // 4, 7, 10 to 12: the API's eLoadPatternType, as every number above is; // 5, 6: sap-vars w005, x001, x005; 14: y005; 2, 34: big test Model-B
                 Add(row, "SelfWtMult", N(p.Field("SelfWeightMultiplier")!.Double), from + ".SelfWeightMultiplier");
                 Add(row, "GUID", p.Field("Guid")!.Text, from + ".Guid");
                 if (p.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
@@ -2665,7 +2665,7 @@ public static class SdbModel
                 {
                     var b = hd.Bytes;
                     Add(row, "DesTypeOpt", Word($"Load case {name} design type option", BitConverter.ToInt32(b, 39), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 39-42");
-                    Add(row, "DesignType", Word($"Load case {name} design type", BitConverter.ToInt32(b, 35), (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress"), (59, "Transportation"), (9, "Vehicle Live"), (4, "Reduce Live"), (7, "Snow"), (10, "Temperature"), (11, "Roof Live"), (12, "Notional")), from + ".HystereticDamping[0] bytes 35-38"); // 9: a moving load case (P17c)
+                    Add(row, "DesignType", Word($"Load case {name} design type", BitConverter.ToInt32(b, 35), (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress"), (59, "Transportation"), (9, "Vehicle Live"), (4, "Reducible Live"), (7, "Snow"), (10, "Temperature"), (11, "Roof Live"), (12, "Notional")), from + ".HystereticDamping[0] bytes 35-38"); // 9: a moving load case (P17c)
                     // Whether the design action is the program's or the user's: the whole number at byte 47 (sap-vars w004, User with Short-Term Composite).
                     Add(row, "DesActOpt", Word($"Load case {name} design action option", BitConverter.ToInt32(b, 47), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 47-50");
                     Add(row, "DesignAct", Word($"Load case {name} design action", BitConverter.ToInt32(b, 43), (1, "Non-Composite"), (2, "Short-Term Composite"), (3, "Long-Term Composite"), (4, "Staged"), (5, "Other")), from + ".HystereticDamping[0] bytes 43-46");

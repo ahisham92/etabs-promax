@@ -307,7 +307,8 @@ S_LO@1: i:Frame d:Offset d:Width   # one per frame of a lane: the frame's 1-base
 S_BridgeMiscParameters@3: x32 L(o):FoundationProperties x7 L(o):Lanes L(o):Vehicles L(o):VehicleClasses
 S_BridgeMiscParameters@2: x32 L(o):FoundationProperties x3 L(o):Lanes L(o):Vehicles L(o):VehicleClasses
 S_BR@1: i:DisplacementGroup x35 b:FrameCorrespondence x5 i:RefinementLevel d b:Reduce b:SectionCuts x6/8 -L:HingeProperties Z(L(o):FrameHinges) x5 L(o):LateralBraces
-S_BR@2: i:DisplacementGroup x31 b:FrameCorrespondence x5 i:RefinementLevel d b:Reduce b:SectionCuts x8 L(o):HingeProperties Z(L(o):FrameHinges) x4 V2106(x1) L(o):LateralBraces   # P9 (2026-12-14): the 64th byte is the list of hinge properties (CPM-H9 and the generated 213H1); the frame hinge assignments follow a byte 1 (SAP2000 26 sample; 0 in the 24 one)
+S_BR@2: i:DisplacementGroup x31 b:FrameCorrespondence x5 i:RefinementLevel d b:Reduce b:SectionCuts x8 L(o):HingeProperties Z(L(o):FrameHinges) x5 L(o):LateralBraces   # P9 (2026-12-14): the 64th byte is the list of hinge properties (CPM-H9 and the generated 213H1); the frame hinge assignments follow a byte 1 (SAP2000 26 sample; 0 in the 24 one)
+S_BR.21.05@2: i:DisplacementGroup x31 b:FrameCorrespondence x5 i:RefinementLevel d b:Reduce b:SectionCuts x8 -L:HingeProperties L(o):FrameHinges x5 L(o):LateralBraces   # no list of hinge properties here, as format 1: what stands there is the frames' hinges (CSI's NTC 2008 example saved by SAP2000 21.1, 2026-12-31)
 S_SteelPreferences@10: s:Code x1206   # SAP2000 26; the steel overwrites follow only when the byte after it is 1 (big test Model-B, 2026-12-05: 16 frames)
 S_SteelPreferences@9: s:Code x1202
 S_SteelPreferences@7: s:Code x1166

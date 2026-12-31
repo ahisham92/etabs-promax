@@ -800,7 +800,12 @@ public static partial class SdbSave
             foreach (var r in Now(defined))
                 if (hadCases[S(r, "Case")].FirstOrDefault() is { } old && Same(r, old, "Type"))
                     foreach (var (option, word) in new[] { ("DesTypeOpt", "DesignType"), ("DesActOpt", "DesignAct") })
+                    {
+                        // A staged, steady state or power spectral density case's action follows its loads by itself, Other without and
+                        // Non-Composite with some (S08, V5): that change is the program's own, not the user's.
+                        if (option == "DesActOpt" && S(r, "Type").ToUpperInvariant() is "STAGEDCONST" or "LINSTEADY" or "LINPOWER" && S(r, word) is "Other" or "Non-Composite") continue;
                         if (S(r, option) == "Prog Det" && Same(r, old, option) && S(r, word).Length > 0 && !Same(r, old, word)) r[option] = "User";
+                    }
         }
 
         // A case started from a linear one: SAP2000 starts a case only from a nonlinear one, so its user makes a nonlinear copy of the
@@ -2211,7 +2216,7 @@ public static partial class SdbSave
             // A Quake or Wind pattern with an auto lateral code: the pattern as above, then its code's row (SeismicRows and WindRows, below).
             if (type == "Quake" && SdbSeismic.Find(S(r, "AutoLoad")) is not null || type == "Wind" && SdbWind.Find(S(r, "AutoLoad")) is not null) noAuto = true;
             if (like is null || !noAuto) { No($"load pattern {name} ({type})"); continue; }
-            long? designType = S(like, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) ? null : type switch { "Super Dead" => 2, "Live" => 3, "Quake" => 5, "Wind" => 6, "Other" => 8, "Prestress" => 34, "Reduce Live" => 4, "Snow" => 7, "Temperature" => 10, "Roof Live" => 11, "Notional" => 12, _ => -1 };
+            long? designType = S(like, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) ? null : type switch { "Super Dead" => 2, "Live" => 3, "Quake" => 5, "Wind" => 6, "Other" => 8, "Prestress" => 34, "Reducible Live" or "Reduce Live" => 4, "Snow" => 7, "Temperature" => 10, "Roof Live" => 11, "Notional" => 12, _ => -1 };
             if (designType == -1) { No($"load pattern {name} ({type})"); continue; }
             var from = S(like, "LoadPat");
             addedPatterns.Add(name);

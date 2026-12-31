@@ -82,7 +82,7 @@ internal static class ResultsCheck
     /// the pack's tables, named in its manifest ("cases_only") and notes; the names of those read.
     /// </summary>
     /// <param name="slow">Only the tables a large model's program may not come back from (<see cref="SlowTurn"/>), or only the others; null for all.</param>
-    public static List<string> ReadCutForCases(ICsiLink e, JsonObject content, Action<string>? say = null, bool? slow = null)
+    public static List<string> ReadCutForCases(ICsiLink e, JsonObject content, Action<string>? say = null, bool? slow = null, IReadOnlyDictionary<string, Combos.Def>? buildCombos = null)
     {
         var manifest = content["manifest"] as JsonObject;
         if (manifest?["left_out_for_time"] is not JsonArray { Count: > 0 } cutList) return [];
@@ -104,6 +104,9 @@ internal static class ResultsCheck
             catch (EtabsException ex) { notes.Add($"'{name}' could not be read for the load cases ({ex.Message})."); continue; }
             if (got[name] is not JsonObject table) continue;
             got.Remove(name);
+            // Its combinations are built from the load cases, as those of the tables read in time are: the large model's "Pier Forces" was
+            // read here and had no combination at all (2026-12-31).
+            if (buildCombos is { Count: > 0 } && Combos.IsSumTable(name)) table = WithCombos(e, name, table, buildCombos, manifest, notes);
             tables[name] = table;
             done.Add(name);
         }
@@ -115,6 +118,92 @@ internal static class ResultsCheck
             if (left.Count > 0) manifest["left_out_for_time"] = new JsonArray(left.Select(n => (JsonNode)n).ToArray());
             manifest["cases_only"] = new JsonArray(done.Select(n => (JsonNode)n).ToArray());
             notes.Add($"Read for the load cases only, after the time limit ended them: {string.Join(", ", done)}. Their combinations are built from the load cases (Ahmed 2026-12-02).");
+        }
+        if (notes.Count > 0)
+        {
+            if (manifest["notes"] is not JsonArray all) manifest["notes"] = all = [];
+            foreach (var n in notes) all.Add((JsonNode)n);
+        }
+        return done;
+    }
+
+    /// <summary>A sum table's rows for the load cases with every combination of the model built from them, named in the manifest as built.</summary>
+    private static JsonObject WithCombos(ICsiLink e, string name, JsonObject table, IReadOnlyDictionary<string, Combos.Def> defs, JsonObject manifest, List<string> notes)
+    {
+        static string[] Texts(JsonNode? row) => (row as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray();
+        var data = Combos.WithCombos(new TableData(Texts(table["fields"]), (table["rows"] as JsonArray ?? []).Select(Texts).ToList()), defs, e.Combos(), notes, name);
+        if (manifest["combinations_built"] is not JsonArray built) manifest["combinations_built"] = built = [];
+        if (!Names(built).Contains(name)) built.Add((JsonNode)name);
+        return Pack.TableJson(name, data, int.MaxValue, notes, null);
+    }
+
+    /// <summary>
+    /// The tables of sums the time for one table ended part way: the load cases left out are asked for once more, and the combinations
+    /// built again from them all. Of the large model's 111 load cases "Diaphragm Forces" was read for 56 in its 3 minutes, and none
+    /// of the combinations with one of the others could be built (2026-12-31). The names of those that got more.
+    /// </summary>
+    public static List<string> ReadLeftCases(ICsiLink e, JsonObject content, IReadOnlyDictionary<string, Combos.Def> defs, Action<string>? say = null)
+    {
+        if (content["manifest"] is not JsonObject manifest || content["tables"] is not JsonObject tables || manifest["notes"] is not JsonArray said) return [];
+        var done = new List<string>();
+        foreach (var name in tables.Select(t => t.Key).Where(Combos.IsSumTable).ToList())
+        {
+            var cut = said.Where(n => n?.ToString() is { } s && s.StartsWith($"'{name}' was read for ", StringComparison.Ordinal)).ToList();
+            if (cut.Count == 0 || tables[name] is not JsonObject table || table["left_out"] is not null) continue;
+            var fields = (table["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList();
+            int oc = fields.IndexOf("OutputCase"), ct = fields.IndexOf("CaseType");
+            if (oc < 0 || ct < 0) continue;
+            var rows = (table["rows"] as JsonArray ?? []).Select(r => (r as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray()).Where(r => r[ct] != "Combination").ToList();
+            var have = rows.Select(r => r[oc]).ToHashSet(StringComparer.Ordinal);
+            var left = e.LoadCases().Where(c => !have.Contains(c)).ToList();
+            if (left.Count == 0) continue;
+            say?.Invoke($"Reading {name} for the {left.Count} load cases there was no time for");
+            var notes = new List<string>();
+            JsonObject got;
+            try { got = Pack.ReadLater(e, [name], left, [], notes, tables); }
+            catch (EtabsException ex) { said.Add((JsonNode)$"'{name}' could not be read for the load cases left out ({ex.Message})."); continue; }
+            if (got[name] is not JsonObject more || !(more["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").SequenceEqual(fields)) continue;
+            foreach (var n in cut) said.Remove(n);
+            notes.AddRange(ComEtabs.TakeCuts());
+            rows.AddRange((more["rows"] as JsonArray ?? []).Select(r => (r as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray()));
+            tables[name] = WithCombos(e, name, Pack.TableJson(name, new TableData(fields, rows), int.MaxValue, notes, null), defs, manifest, notes);
+            foreach (var n in notes) said.Add((JsonNode)n);
+            done.Add(name);
+        }
+        return done;
+    }
+
+    /// <summary>
+    /// The design tables the program has rows in that the results do not hold. ETABS listed the large model's pier design summary as
+    /// empty just after its walls were designed from the menu, and gave its 704 rows later (2026-12-31): so the list is asked for
+    /// once more when all else is read. The names of those read now.
+    /// </summary>
+    public static List<string> ReadLateDesigns(ICsiLink e, JsonObject content, IReadOnlyList<TableName> known, Action<string>? say = null)
+    {
+        if (content["tables"] is not JsonObject tables) return [];
+        var late = known.Where(t => !t.Empty && DesignResults.IsDesignTable(t.Name) && !tables.ContainsKey(t.Name)).DistinctBy(t => t.Key).ToList();
+        var done = new List<string>();
+        var notes = new List<string>();
+        var manifest = content["manifest"] as JsonObject;
+        foreach (var t in late)
+        {
+            if (manifest?["read_rows"]?[t.Name] is not null) continue; // read already, and without rows
+            say?.Invoke("Reading " + t.Name);
+            try { if (Pack.ReadLater(e, [t.Name], e.LoadCases(), e.Combos(), notes, tables)[t.Name] is JsonObject { } got && got["rows"] is JsonArray { Count: > 0 }) { tables[t.Name] = got.DeepClone(); done.Add(t.Name); } }
+            catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); }
+        }
+        if (manifest is null) return done;
+        foreach (var family in done.Select(DesignResults.FamilyOf).OfType<DesignResults.Family>().DistinctBy(f => f.Key))
+        {
+            if (manifest["design"] is not JsonObject design) manifest["design"] = design = [];
+            design[family.Key] ??= new JsonObject { ["name"] = family.Name, ["from"] = new JsonArray("the program's design tables") };
+            if (design["not_run"] is JsonArray waiting)
+            {
+                foreach (var w in waiting.Where(n => n?.ToString() == family.Name).ToList()) waiting.Remove(w);
+                if (waiting.Count == 0) design.Remove("not_run");
+            }
+            // What told the engineer to run that design is no longer so.
+            if (manifest["notes"] is JsonArray told) foreach (var n in told.Where(n => n?.ToString() == Pack.HowToGet(family, e.Program)).ToList()) told.Remove(n);
         }
         if (notes.Count > 0)
         {

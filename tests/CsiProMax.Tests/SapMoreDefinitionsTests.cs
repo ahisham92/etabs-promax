@@ -115,19 +115,19 @@ static class SapMoreDefinitionsTests
             Call(e, "define_table_rows", Table("Frame Section Properties 01 - General", "NP1", new { Shape = "Nonprismatic", Color = "Green", Notes = "two parts" }));
         }, [("FRAME SECTION PROPERTIES 05 - NONPRISMATIC", "SectionName=NP1|LengthType=Variable|VarLength=1.3|EI33Var=Linear"), ("FRAME SECTION PROPERTIES 05 - NONPRISMATIC", "SectionName=NP1|LengthType=Absolute|AbsLength=0.7|EI33Var=Parabolic|EI22Var=Cubic"),
             ("FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName=NP1|Shape=Nonprismatic|Color=Green|Notes=two parts")], Kept: false);
-        // Every word SAP2000's own saves of 2026-12-31 show (MD2), all of them into the file.
+        // Words SAP2000's own saves of 2026-12-31 show (MD2, MD3), all of them into the file.
         yield return new("named sets in the file itself", e =>
         {
             Call(e, "define_table_rows", Table("Named Sets - Virtual Work", "VW2", new { ForceCase = "DEAD", DisplCase = "DEAD", ShowValues = "No" }));
-            Call(e, "define_table_rows", Table("Named Sets - Database Tables 1 - General", "DBS2", new { SortOrder = "Cases, Elem", Unformatted = "No", ModeStart = "2", ModeEnd = "7", ModalHist = "StepByStep", NLStatic = "LastStep", BaseReacX = "1.7", BaseReacZ = "3.7", Combo = "Correspondence", Steady = "Envelopes", SteadyOpt = "Phases", Multistep = "StepByStep" }));
+            Call(e, "define_table_rows", Table("Named Sets - Database Tables 1 - General", "DBS2", new { SortOrder = "Cases, Elem", Unformatted = "No", ModeStart = "2", ModeEnd = "7", ModalHist = "LastStep", NLStatic = "LastStep", BaseReacX = "1.7", BaseReacZ = "3.7", Combo = "Correspondence", Steady = "Envelopes", SteadyOpt = "Phases", Multistep = "StepByStep" }));
             Call(e, "define_table_rows", Table("Named Sets - Database Tables 2 - Selections", "DBS2", new { SelectType = "Table", Selection = "Joint Displacements" }, new { SelectType = "Table", Selection = "Joint Reactions" }, new { SelectType = "LoadPattern", Selection = "DEAD" },
                 new { SelectType = "LoadCase", Selection = "DEAD" }, new { SelectType = "VWNamedSet", Selection = "VW2" }));
-            Call(e, "define_table_rows", Table("Named Sets - Response Spectrum 1 - General", "RS2", new { Case = "DEAD", CoordSys = "GLOBAL", Dir = "UY", AbsType = "Period", OrdType = "PSA", SpcWidening = "7", OrdSF = "1.5", DefFreqPer = "Yes", StrFreqPer = "No", AbsScale = "Log", OrdScale = "Arithmetic", GridOverlay = "No" }));
+            Call(e, "define_table_rows", Table("Named Sets - Response Spectrum 1 - General", "RS2", new { Case = "DEAD", CoordSys = "GLOBAL", Dir = "UZ", AbsType = "Period", OrdType = "PSV", SpcWidening = "7", OrdSF = "1.5", DefFreqPer = "Yes", StrFreqPer = "No", AbsScale = "Log", OrdScale = "Log", GridOverlay = "No" }));
             Call(e, "define_table_rows", Table("Named Sets - Response Spectrum 2 - Joints", "RS2", new { Joint = SdbSave.Tables(e.Model)["JOINT COORDINATES"].Select(r => At(r, "Joint")).Last() }));
             Call(e, "define_table_rows", Table("Named Sets - Response Spectrum 3 - Damping", "RS2", new { Damping = "0.03" }, new { Damping = "0.07" }));
             Call(e, "define_table_rows", Table("Named Sets - Response Spectrum 4 - User Freq/Periods", "RS2", new { FreqOrPer = "Period", Period = "0.4" }));
-        }, [("NAMED SETS - DATABASE TABLES 1 - GENERAL", "DBNamedSet=DBS2|SortOrder=Cases, Elem|Unformatted=No|ModeStart=2|ModeEnd=7|NLStatic=LastStep|BaseReacZ=3.7|Combo=Correspondence|SteadyOpt=Phases"), ("NAMED SETS - DATABASE TABLES 2 - SELECTIONS", "DBNamedSet=DBS2|SelectType=VWNamedSet|Selection=VW2"),
-            ("NAMED SETS - DATABASE TABLES 2 - SELECTIONS", "DBNamedSet=DBS2|SelectType=LoadPattern|Selection=DEAD"), ("NAMED SETS - RESPONSE SPECTRUM 1 - GENERAL", "RSNamedSet=RS2|Dir=UY|OrdType=PSA|SpcWidening=7|AbsScale=Log|GridOverlay=No"), ("NAMED SETS - RESPONSE SPECTRUM 3 - DAMPING", "RSNamedSet=RS2|Damping=0.07"),
+        }, [("NAMED SETS - DATABASE TABLES 1 - GENERAL", "DBNamedSet=DBS2|SortOrder=Cases, Elem|Unformatted=No|ModeStart=2|ModeEnd=7|ModalHist=LastStep|NLStatic=LastStep|BaseReacZ=3.7|Combo=Correspondence|SteadyOpt=Phases"), ("NAMED SETS - DATABASE TABLES 2 - SELECTIONS", "DBNamedSet=DBS2|SelectType=VWNamedSet|Selection=VW2"),
+            ("NAMED SETS - DATABASE TABLES 2 - SELECTIONS", "DBNamedSet=DBS2|SelectType=LoadPattern|Selection=DEAD"), ("NAMED SETS - RESPONSE SPECTRUM 1 - GENERAL", "RSNamedSet=RS2|Dir=UZ|OrdType=PSV|SpcWidening=7|AbsScale=Log|OrdScale=Log|GridOverlay=No"), ("NAMED SETS - RESPONSE SPECTRUM 3 - DAMPING", "RSNamedSet=RS2|Damping=0.07"),
             ("NAMED SETS - RESPONSE SPECTRUM 4 - USER FREQ/PERIODS", "RSNamedSet=RS2|FreqOrPer=Period|Period=0.4")], Kept: false) { Placed = ["DBNamedSet", "RSNamedSet", "VWNamedSet"] };
         yield return new("reference line curves in elevation", e =>
         {

@@ -38,6 +38,9 @@ public sealed partial class SdbEdits
     internal static List<VehicleLoad>? StandardVehicleLoads(string type, double scale, long units)
     {
         const double kip = 0.4535924, foot = 0.3048; // P1 and P17a: 8 kip is 3.6287392 there
+        // SAP2000's own table names the H and HS trucks HSn-44 and Hn-44 with n as the scale factor: "a scale factor of 20 for a HSn-44 type
+        // vehicle means a HS20-44 vehicle" (its description of Vehicles 1's ScaleFactor).
+        if (type.ToUpperInvariant() is "HSN-44" or "HN-44") (type, scale) = (type.StartsWith("HS", StringComparison.OrdinalIgnoreCase) ? "HS20-44" : "H20-44", scale / 20);
         if (units != VehicleUnits || StandardVehicles.FirstOrDefault(x => x.Type.Equals(type, StringComparison.OrdinalIgnoreCase)) is not { } s) return null;
         return s.Loads.Select(l => new VehicleLoad(l.Type, l.Uniform * scale * kip / foot, l.Axle * scale * kip, l.Min * foot, l.Max * foot)).ToList();
     }

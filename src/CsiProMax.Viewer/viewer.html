@@ -28871,8 +28871,9 @@ const sapPatternTypesShort = ["Dead", "Live", "Roof Live", "Quake", "Wind", "Sno
 const sapPatternTypes = ["Dead", "Super Dead", "Live", "Reducible Live", "Roof Live", "Pattern Live", "Notional", "Quake", "Wind", "Snow", "Temperature", "Vehicle Live", "Wave",
   "SeaState", "Settlement", "Prestress", "Hyperstatic", "Construction", "Hydrostatic", "Hor Earth Pr", "Transportation", "Other"];
 // SAP2000's word in the table (DesignType) where it is not the word the form shows.
-const sapPatternTable = {"Reducible Live": "Reduce Live"};
-const sapPatternShown = v => Object.keys(sapPatternTable).find(k => sapPatternTable[k] === v) || v;
+// SAP2000 26.3 writes its own form's words, "Reducible Live" too (its export of 2026-12-31); a model kept before that may say Reduce Live.
+const sapPatternTable = {};
+const sapPatternShown = v => v === "Reduce Live" ? "Reducible Live" : v;
 // The model's own pattern type for each of SAP2000's (the model writes the rest as SAP2000's word kept beside it).
 const sapPatternModel = t => ({"Dead": "Dead", "Super Dead": "Super Dead", "Live": "Live", "Reducible Live": "Reducible Live", "Roof Live": "Roof Live", "Pattern Live": "Pattern Live",
   "Notional": "Notional", "Quake": "Seismic", "Wind": "Wind", "Snow": "Snow", "Temperature": "Temperature", "Prestress": "Prestress-Final", "Construction": "Construction"})[t] || "Other";
@@ -37543,7 +37544,7 @@ async function hmSapCase(c, a, xd, after, copy) {
   // What the program determines: the kind of the case's one pattern with its own action, else Other (saves v060, w004, W1 and every new case).
   const desAuto = () => {
     const kinds = [...new Set(["Static", "Multi-step Static", "Time History", "Response Spectrum"].includes(fam) ? loads.map(l => l.accel ? "Quake" : sapPatternFromModel((defs.load_patterns.find(p => p.name === l.pattern) || {}).type || "Other")) : [])], t = kinds.length === 1 ? kinds[0] : "Other";
-    return [sapPatternTable[t] || t, fam === "Staged Construction" ? "Staged" : t === "Dead" ? "Non-Composite" : t === "Super Dead" ? "Long-Term Composite" : ["Live", "Quake", "Wind"].includes(t) ? "Short-Term Composite" : "Other"];
+    return [sapPatternTable[t] || t, fam === "Staged Construction" ? "Staged" : t === "Dead" ? "Non-Composite" : t === "Super Dead" ? "Long-Term Composite" : ["Live", "Reducible Live", "Quake", "Wind"].includes(t) ? "Short-Term Composite" : "Other"];
   };
   q(d, "#cDes").onclick = () => sapCaseDesign(defRow, desAuto(), x => { ["DesTypeOpt", "DesignType", "DesActOpt", "DesignAct"].forEach(k => defRow[k] = x[k]); });
   q(d, "#cTree").onclick = () => sapStageTree(q(d, "#cN").value, stages, () => { pickS = Math.min(pickS, stages.length - 1); if (pickS < 0 && stages.length) pickS = 0; pickO = -1; stageGrids(); });
