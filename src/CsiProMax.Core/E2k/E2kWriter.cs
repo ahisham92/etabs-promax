@@ -55,6 +55,7 @@ public static class E2kWriter
         if (path is not null)
             passthrough = passthrough.Select(r => r.Heading != AnalysisDefs.Functions ? r
                 : new RawSection { Heading = r.Heading, After = r.After, Lines = ProgramFiles.EtabsFunctionRecords.ForText(model, r.Lines) }).ToList();
+        passthrough = ProgramFiles.EdbSave.WithGroupUses(model, passthrough);
         if (leftOut is not null) UserHinges(model, passthrough, leftOut);
         if (leftOut is not null) passthrough = EtabsAssignText.Springs(model, DesignOverwriteText.Add(model, passthrough, leftOut));
         passthrough.InsertRange(0, PanelObjectsText.Sections(model)); // strain gauges
