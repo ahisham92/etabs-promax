@@ -542,8 +542,8 @@ public static class CaseTools
             if (at <= 0) throw new ToolInputException($"'{o}' is not label@story.");
             var (label, story) = (o[..at], o[(at + 1)..]);
             var ok = kind.StartsWith("joint") ? m0.Point(label) is not null && m0.StoryIndex(story) >= 0
-                : kind.StartsWith("frame") ? m0.LineAssigns.Exists(x => x.Label == label && x.Story == story)
-                : m0.AreaAssigns.Exists(x => x.Label == label && x.Story == story);
+                : kind.StartsWith("frame") ? m0.LineOn(label, story) is not null
+                : m0.AreaOn(label, story) is not null;
             if (!ok) throw new ToolInputException($"There is no {kind.Split('_')[0]} {o}.");
         }
         var replace = how != "add";
@@ -618,7 +618,7 @@ public static class CaseTools
         var objects = a.Texts("objects");
         if (objects.Count == 0) throw new ToolInputException("Name the slabs and walls, as label@story.");
         var at = objects.Select(o => { var i = o.LastIndexOf('@'); return i <= 0 ? throw new ToolInputException($"'{o}' is not label@story.") : (o[..i], o[(i + 1)..]); }).ToList();
-        foreach (var (l, s) in at) if (!link.Model.AreaAssigns.Exists(x => x.Label == l && x.Story == s)) throw new ToolInputException($"There is no slab or wall {l}@{s}.");
+        foreach (var (l, s) in at) if (link.Model.AreaOn(l, s) is null) throw new ToolInputException($"There is no slab or wall {l}@{s}.");
         return link.Edit(m =>
         {
             foreach (var (l, s) in at)
@@ -643,11 +643,11 @@ public static class CaseTools
         static (string, string) Split(string o) { var at = o.LastIndexOf('@'); if (at <= 0) throw new ToolInputException($"'{o}' is not label@story."); return (o[..at], o[(at + 1)..]); }
         var (fl, fs) = Split(from);
         var m0 = link.Model;
-        string kind = m0.LineAssigns.Exists(x => x.Label == fl && x.Story == fs) ? "frame" : m0.AreaAssigns.Exists(x => x.Label == fl && x.Story == fs) ? "shell" : m0.Point(fl) is not null ? "joint" : throw new ToolInputException($"There is no object {from}.");
+        string kind = m0.LineOn(fl, fs) is not null ? "frame" : m0.AreaOn(fl, fs) is not null ? "shell" : m0.Point(fl) is not null ? "joint" : throw new ToolInputException($"There is no object {from}.");
         foreach (var o in objects)
         {
             var (l, s) = Split(o);
-            var ok = kind == "joint" ? m0.Point(l) is not null && m0.StoryIndex(s) >= 0 : kind == "frame" ? m0.LineAssigns.Exists(x => x.Label == l && x.Story == s) : m0.AreaAssigns.Exists(x => x.Label == l && x.Story == s);
+            var ok = kind == "joint" ? m0.Point(l) is not null && m0.StoryIndex(s) >= 0 : kind == "frame" ? m0.LineOn(l, s) is not null : m0.AreaOn(l, s) is not null;
             if (!ok) throw new ToolInputException($"There is no {kind} {o}: loads are pasted on objects of the same kind.");
         }
         return link.Edit(m =>

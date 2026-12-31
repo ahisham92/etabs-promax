@@ -69,6 +69,23 @@ public sealed partial class RecordLayouts
         return made;
     }
 
+    bool ahead;
+
+    /// <summary>These layouts for a file newer than any known (ETABS 24 beside 23.2, Ahmed 2026-12-31: "hinges and these stuff in 24 won't differ much than
+    /// 23"): a record whose format number is newer than the newest known is tried as that one. A program often raises the number and keeps the bytes
+    /// (Frame 15, Shell 29, FrameSection 19 of ETABS). Only for reading, and only when the whole file then fits byte for byte.</summary>
+    internal RecordLayouts Ahead()
+    {
+        var made = new RecordLayouts { ahead = true, AsOther = AsOther };
+        foreach (var (k, v) in layouts) made.layouts[k] = v;
+        foreach (var (k, v) in sections) made.sections[k] = v;
+        return made;
+    }
+
+    /// <summary>The newest known format of a class to read a newer one by; null when the format is known, or these are not <see cref="Ahead"/>.</summary>
+    internal int? Newest(string cls, int format, int version) =>
+        ahead && Of(cls, format, version) is null && !layouts.Keys.Any(k => k.Format == format && k.Class.StartsWith(cls + "<", StringComparison.Ordinal)) && layouts.Keys.Where(k => k.Class == cls && k.Format < format).Select(k => k.Format).DefaultIfEmpty(-1).Max() is >= 0 and var known ? known : null;
+
     /// <summary>The layouts a file is read by: the shipped ones of its program, or those put together for its version.</summary>
     public static RecordLayouts For(ProgramFile file) => file.Layouts ?? Shipped(file.Program);
 }

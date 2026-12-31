@@ -67,9 +67,13 @@ public static class EditTools
             "Edit > Edit Frames > Join Frames: beams on one story that run on in a straight line, end to end, with the same loads and nothing else at the joint between, become one beam with the first one's section and assignments.",
             "{\"type\":\"object\",\"required\":[\"objects\"],\"properties\":{" + Objects + "}}",
             Ask.Changes, JoinFrames, a => $"Join {a.Texts("objects").Count} frames"),
+        new("beams_to_slabs",
+            "Edit > Edit Frames > Convert Beams to Slab Areas: each rectangular concrete beam named becomes a floor as wide as the beam along its line, with a slab property as thick as the beam is deep, in its material; the beam stays with no section, its other assignments and loads kept. Answers the floors made and the beams left as they were, each with why.",
+            "{\"type\":\"object\",\"required\":[\"objects\"],\"properties\":{" + Objects + "}}",
+            Ask.Changes, BeamsToSlabs, a => $"Convert {a.Texts("objects").Count} beams to slab areas"),
         new("align_joints",
-            "Edit > Align Joints/Frames/Edges: mode 'x' or 'y' puts each joint ([x, y, story]) on the ordinate 'value', the frames, slabs and walls ending there following; mode 'trim' or 'extend' takes the beams named ('objects') to where they cross the 'boundary' beam.",
-            "{\"type\":\"object\",\"required\":[\"mode\"],\"properties\":{\"mode\":{\"type\":\"string\",\"enum\":[\"x\",\"y\",\"nearest\",\"trim\",\"extend\"]},\"joints\":{\"type\":\"array\",\"items\":{\"type\":\"array\"},\"description\":\"[x, y, story] each.\"},\"value\":{\"type\":\"number\"}," + Objects + ",\"boundary\":{\"type\":\"string\"}}}",
+            "Edit > Align Joints/Frames/Edges: mode 'x' or 'y' puts each joint ([x, y, story]) on the ordinate 'value', the frames, slabs and walls ending there following; mode 'trim' or 'extend' takes the beams named ('objects') to where they cross the 'boundary' beam. With no boundary, as the program's own form takes the selection: 'objects' are the frames and shells selected, 'ends' the joints selected ([x, y, z]), 'strips' and 'tendons' by name; an end of a frame goes only where its joint is among 'ends', a strip's or a tendon's both ends when neither is, each along its own line to the nearest frame or shell edge of 'objects'.",
+            "{\"type\":\"object\",\"required\":[\"mode\"],\"properties\":{\"mode\":{\"type\":\"string\",\"enum\":[\"x\",\"y\",\"nearest\",\"trim\",\"extend\"]},\"joints\":{\"type\":\"array\",\"items\":{\"type\":\"array\"},\"description\":\"[x, y, story] each.\"},\"value\":{\"type\":\"number\"}," + Objects + ",\"boundary\":{\"type\":\"string\"},\"ends\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}},\"strips\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"tendons\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}}}",
             Ask.Changes, AlignJoints, a => $"Align ({a.Text("mode")})"),
         new("replace_floors",
             "Edit > Edit Shells (Divide Shells, Merge Shells, Expand/Shrink, Split Shell Edges, Remove Joints from Shells, Chamfer Slab Corners, Slab Edge Type): the floors named ('objects', one story) become the floors of 'outlines' (each [[x, y], ...]), each keeping the first floor's section, assignments and loads.",
@@ -149,7 +153,7 @@ public static class EditTools
                 {
                     var point = m.PointAt(p[0], p[1]);
                     // A joint of its own on the story: an assignment line, as ETABS writes a joint drawn by itself.
-                    if (!m.PointAssigns.Exists(x => x.Point == point.Name && x.Story == s)) m.PointAssigns.Add(new PointAssign { Point = point.Name, Story = s });
+                    if (m.PointOn(point.Name, s) is null) m.PointAssigns.Add(new PointAssign { Point = point.Name, Story = s });
                     made.Add(point.Name + "@" + s);
                 }
             return (JsonNode)new JsonObject { ["joints"] = new JsonArray(made.Select(x => (JsonNode)x).ToArray()) };
@@ -368,6 +372,18 @@ public static class EditTools
         return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["reversed"] = Names(objects.Select(o => ModelOps.Reverse(m, o, pointForcesStay)).ToList()) }));
     }
 
+    private static JsonNode BeamsToSlabs(JsonElement a, ICsiLink e)
+    {
+        var link = Offline(e);
+        var objects = Find(a, link.Model);
+        return Core(() => link.Edit(m =>
+        {
+            var (made, left) = BeamSlabs.Convert(m, objects);
+            if (made.Count == 0) throw new ArgumentException("None of the selected objects is a beam this converts: " + string.Join("; ", left.Take(5)) + ".");
+            return (JsonNode)new JsonObject { ["floors"] = Names(made), ["left"] = new JsonArray(left.Select(x => (JsonNode)x).ToArray()) };
+        }));
+    }
+
     private static JsonNode JoinFrames(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
@@ -385,6 +401,21 @@ public static class EditTools
     {
         var link = Offline(e);
         var mode = a.Need("mode");
+        if (mode is "trim" or "extend" && a.Text("boundary").Length == 0)
+        {
+            var (strips, tendons, ends) = (a.Texts("strips"), a.Texts("tendons"), (a.TryGetProperty("ends", out _) ? a.Items("ends") : []).Select(p => p.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList());
+            if (ends.Any(p => p.Length != 3)) throw new ToolInputException("Each of 'ends' is [x, y, z].");
+            var picked = a.Texts("objects").Count == 0 ? [] : Find(a, link.Model);
+            if (strips.Count + tendons.Count == 0 && (ends.Count == 0 || !picked.Any(o => o.Line))) throw new ToolInputException($"Select what to {mode}: a frame with the joint at the end to {mode}, a design strip or a tendon.");
+            if (picked.Count < (strips.Count + tendons.Count > 0 ? 1 : 2)) throw new ToolInputException($"Also select the frames or shells to {(mode == "trim" ? "trim at" : "extend to")}.");
+            return Core(() => link.Edit(m =>
+            {
+                var r = TrimExtend.Run(m, picked, ends, strips, tendons, mode == "extend");
+                if (r.Frames + r.Strips + r.Tendons == 0) throw new ArgumentException(r.OffLevel.Count > 0 ? $"{string.Join(", ", r.OffLevel)}: the new end would be between two levels, and the model's joints stand on its levels."
+                    : mode == "trim" ? "Nothing selected crosses what was picked between its ends, so nothing was trimmed." : "Nothing selected lies ahead of the ends that were picked, so nothing was extended.");
+                return (JsonNode)new JsonObject { ["changed"] = r.Frames + r.Strips + r.Tendons, ["frames"] = r.Frames, ["strips"] = r.Strips, ["tendons"] = r.Tendons, ["off_level"] = new JsonArray([.. r.OffLevel.Select(x => (JsonNode)x)]) };
+            }));
+        }
         if (mode is "trim" or "extend")
         {
             var objects = Find(a, link.Model);

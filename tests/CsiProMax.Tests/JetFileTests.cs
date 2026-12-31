@@ -62,6 +62,18 @@ static class JetFileTests
             if (Environment.GetEnvironmentVariable("CPM_JET_OUT") is { Length: > 0 } to) File.WriteAllBytes(Path.Combine(to, "X1-again.mdb"), JetFile.Write(again, true));
         });
 
+        // SAP2000 stopped with Error 91 on every file of ours until 2026-12-31: Access finds a table by its name, and the names of its list are plain.
+        yield return ("Access: the names in the list of tables are plain letters, two bytes each, as Access keeps them", () =>
+        {
+            foreach (var accdb in new[] { false, true })
+            {
+                var bytes = JetFile.Write([new("Joint Coordinates", [new("Joint", JetType.Text)], [["Joint Coordinates"]])], accdb);
+                int Count(byte[] what) { var n = 0; for (var i = bytes.AsSpan().IndexOf(what); i >= 0;) { n++; var next = bytes.AsSpan(i + 1).IndexOf(what); i = next < 0 ? -1 : i + 1 + next; } return n; }
+                Check(Count(System.Text.Encoding.Unicode.GetBytes("Joint Coordinates")) == 1, "the name in the list");
+                Check(Count([0xFF, 0xFE, .. System.Text.Encoding.Latin1.GetBytes("Joint Coordinates")]) == 1, "only the table's own text is packed");
+            }
+        });
+
         yield return ("Access: a file that is no Access database is refused in words", () =>
         {
             try { JetFile.Read(new byte[20000]); } catch (InvalidDataException e) { Check(e.Message.Contains("no Microsoft Access database"), e.Message); return; }

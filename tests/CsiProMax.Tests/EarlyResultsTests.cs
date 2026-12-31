@@ -144,7 +144,7 @@ static partial class SolvedResultsTests
                 var real = y.Joints.Where(j => !j.Name.StartsWith('~')).ToList();
                 var top = real.First(j => Math.Abs(j.Z - 6000) < 1); var low = real.First(j => Math.Abs(j.Z) < 1 && Math.Abs(j.X - top.X) + Math.Abs(j.Y - top.Y) > 1000); var wall = real.Last(j => Math.Abs(j.Z - 6000) < 1);
                 Check(top.Name != wall.Name, "two joints");
-                (double, double, double) M(EtabsY.YJoint j) => (j.X / 1000, j.Y / 1000, j.Z / 1000);
+                (double, double, double) M(CsiProMax.ProgramFiles.RunJoint j) => (j.X / 1000, j.Y / 1000, j.Z / 1000);
                 (string, double)[] levels = [("Top", 6), ("Between", 4.5), ("Base", 0)];
                 var leans = EarlyTables.Make(Path.Combine(folder, "m5.EDB"), CsiProgram.Etabs, ["PX"], 0.001, 0.001, levels, uprights: [new(M(top), M(low)), new(M(wall), null)]);
                 var u = y.GetDisplacements(y.Case("PX")!, 0)!;
@@ -311,7 +311,7 @@ static partial class SolvedResultsTests
             // The modes taken as the steps of a static load case: ETABS's own drifts of each mode say what the largest must be.
             var y = Path.Combine(folder, "m5.Y");
             long at;
-            using (var r = EtabsY.EtabsResults.Open(Path.Combine(folder, "m5.EDB"))) at = r.Case("Modal").RecordOffset + 260;
+            using (var r = CsiProMax.ProgramFiles.RunResults.Open(Path.Combine(folder, "m5.EDB"))) at = r.Case("Modal").RecordOffset + 260;
             using (var f = File.OpenWrite(y)) { f.Position = at; f.Write(BitConverter.GetBytes(518)); }
             var w = Writer(folder);
             w.Fast(plain, Calls); w.Prove(plain, true); w.Prove(plain, false); w.Probe(plain, Calls); w.Finish(plain, []);

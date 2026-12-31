@@ -149,7 +149,7 @@ public static class StructureTools
             foreach (var (l, s) in objects)
                 if (joints)
                 {
-                    var p = m.PointAssigns.Find(x => x.Point == l && x.Story == s);
+                    var p = m.PointOn(l, s);
                     if (p is null) m.PointAssigns.Add(p = new PointAssign { Point = l, Story = s });
                     p.Diaphragm = d.Length == 0 ? null : d;
                 }
@@ -250,7 +250,7 @@ public static class StructureTools
         if (pier is { Length: > 0 }) Name(pier);
         if (spandrel is { Length: > 0 }) Name(spandrel);
         foreach (var (l, s) in objects)
-            if (!m0.AreaAssigns.Exists(x => x.Label == l && x.Story == s) && !m0.LineAssigns.Exists(x => x.Label == l && x.Story == s))
+            if (m0.AreaOn(l, s) is null && m0.LineOn(l, s) is null)
                 throw new ToolInputException($"There is no wall or frame {l}@{s}.");
         return Core(link, m =>
         {
@@ -258,7 +258,7 @@ public static class StructureTools
             if (spandrel is { Length: > 0 }) AddLabel(m, "spandrel", spandrel);
             foreach (var (l, s) in objects)
             {
-                var extra = m.AreaAssigns.Find(x => x.Label == l && x.Story == s)?.Extra ?? m.LineAssigns.First(x => x.Label == l && x.Story == s).Extra;
+                var extra = m.AreaOn(l, s)?.Extra ?? m.LineAssigns.First(x => x.Label == l && x.Story == s).Extra;
                 if (pier is not null) PropertyDefs.Put(extra, "PIER", pier.Length == 0 ? null : Quote(pier));
                 if (spandrel is not null) PropertyDefs.Put(extra, "SPANDREL", spandrel.Length == 0 ? null : Quote(spandrel));
             }
@@ -345,8 +345,8 @@ public static class StructureTools
         var objects = Objects(a).Select(o =>
         {
             if (joints) return m0.Point(o.Label) is not null && m0.StoryIndex(o.Story) >= 0 ? ("POINT", o.Label, o.Story) : throw new ToolInputException($"There is no joint {o.Label}@{o.Story}.");
-            if (m0.LineAssigns.Exists(x => x.Label == o.Label && x.Story == o.Story)) return ("LINE", o.Label, o.Story);
-            if (m0.AreaAssigns.Exists(x => x.Label == o.Label && x.Story == o.Story)) return ("AREA", o.Label, o.Story);
+            if (m0.LineOn(o.Label, o.Story) is not null) return ("LINE", o.Label, o.Story);
+            if (m0.AreaOn(o.Label, o.Story) is not null) return ("AREA", o.Label, o.Story);
             throw new ToolInputException($"There is no frame, slab or wall {o.Label}@{o.Story}.");
         }).ToList();
         var remove = a.Flag("remove");

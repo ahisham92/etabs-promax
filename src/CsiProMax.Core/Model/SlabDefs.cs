@@ -268,6 +268,11 @@ public static class SlabDefs
     {
         var L = sp.Length;
         if (L <= 0) return sp.ZL;
+        if (sp.Type == "Linear")
+        {
+            double la = Math.Clamp(sp.A, 0, 1) * L, lb = L - Math.Clamp(sp.B, 0, 1) * L;
+            return x <= la ? sp.ZL : x >= lb ? sp.ZR : sp.ZL + (sp.ZR - sp.ZL) * (x - la) / (lb - la);
+        }
         var xc = sp.C * L;
         if (x <= xc)
         {
@@ -331,8 +336,11 @@ public static class SlabDefs
         var sp = new List<string>();
         foreach (var t in tendons)
         {
-            if (t.Spans.Count == 0 || t.Length <= 0) continue;
             var q = Quote(t.Name); var st = Quote(t.Story);
+            // What each support is (a column, a beam, a wall, the user's own point) is the program's own finding, so the points read
+            // go back as they were while they still stand on this tendon (ETABS 24.0.0's texts in Yousef's Cobalt, 2026-12-31: all came out "None").
+            if (AsRead(t) is { } read) { sp.AddRange(read); continue; }
+            if (t.Spans.Count == 0 || t.Length <= 0) continue;
             sp.Add(Line(["TENDONSP", q, st, "NUMSUPPORTS", (t.Spans.Count + 1).ToString(CultureInfo.InvariantCulture)]));
             var at = 0.0;
             for (var k = 0; k <= t.Spans.Count; k++)
@@ -347,17 +355,43 @@ public static class SlabDefs
         }
         if (sp.Count > 0) list.Add(new RawSection { Heading = TendonSupports, After = TendonLayout, Lines = sp });
         return list;
+
+        List<string>? AsRead(Tendon t)
+        {
+            var kept = (m.TendonSupportPoints ?? []).Select(Tokenize).Where(r => r.Count > 2 && Is(r, t.Name, t.Story)).ToList();
+            var points = kept.Where(r => r.Contains("SUPPNUM")).ToList();
+            if (points.Count < 2 || t.Spans.Count > 0 && points.Count != t.Spans.Count + 1) return null;
+            // A curved segment's own length is not worked out here, so only a straight tendon's points are set against its spans one by one; any
+            // tendon's first point and the steps of its profile are. The heights may be off the datum by the tendon's own offset.
+            var straight = Rows(m, TendonLayout, "TENDONHL").Where(h => Is(h, t.Name, t.Story)).All(h => Value(h, "CURVETYPE") is not { } c || Unquote(c) == "Straight");
+            var (close, first) = (Math.Max(t.Length, 1e-9) * 0.01, 0.0);
+            var at = 0.0;
+            for (var k = 0; k < points.Count; k++)
+            {
+                if (Value(points[k], "GLOBALX") is not { } gx || Value(points[k], "GLOBALY") is not { } gy || Value(points[k], "GLOBALZ") is not { } gz
+                    || !TryNumber(gx, out var x) || !TryNumber(gy, out var y) || !TryNumber(gz, out var z)) return null;
+                if (t.Spans.Count == 0 || t.Length <= 0) continue;
+                if (k > 0) at += t.Spans[k - 1].Length;
+                var (px, py) = t.PlanAt(Math.Min(at, t.Length));
+                var off = z - (k == 0 ? t.Spans[0].ZL : t.Spans[k - 1].ZR);
+                if (k == 0) first = off;
+                if ((straight || k == 0) && (Math.Abs(px - x) > close || Math.Abs(py - y) > close) || Math.Abs(off - first) > close * 0.01) return null;
+            }
+            if (!kept.Exists(r => r.Contains("NUMSUPPORTS"))) kept.Insert(0, ["TENDONSP", Quote(t.Name), Quote(t.Story), "NUMSUPPORTS", points.Count.ToString(CultureInfo.InvariantCulture)]);
+            return kept.Select(r => Line(r)).ToList();
+        }
     }
 
     /// <summary>
     /// A file in ETABS 23's form (with support points) back to the model's form: profile heights from the datum become
-    /// heights, and the support points are dropped (they are written again from the spans).
+    /// heights, and the support points are kept aside (written back for a tendon still as it was, from the spans for another).
     /// </summary>
     public static void FromEtabs(StructuralModel m)
     {
         var sp = Find(m, TendonSupports);
         if (sp is null) return;
         m.Passthrough.Remove(sp);
+        m.TendonSupportPoints = sp.Lines.Where(l => Tokenize(l) is { Count: > 2 } t && t[0] == "TENDONSP").ToList() is { Count: > 0 } read ? read : null;
         var vp = Find(m, TendonProfile);
         if (vp is null) return;
         var datum = new Dictionary<(string, string), double>();
@@ -386,6 +420,12 @@ public static class SlabDefs
             if (m.StoryIndex(t.Story) is var i && i < 0 || !was.TryGetValue(t.Story, out var from)) continue;
             var up = m.Elevation(i) - from;
             if (Math.Abs(up) < 1e-9 || Math.Abs(t.Datum - from) > 1e-6) continue;
+            m.TendonSupportPoints = m.TendonSupportPoints?.Select(l =>
+            {
+                var w = Tokenize(l);
+                if (w.Count > 3 && Is(w, t.Name, t.Story) && w.IndexOf("GLOBALZ") is > 0 and var z && z + 1 < w.Count && TryNumber(w[z + 1], out var height)) w[z + 1] = N(height + up);
+                return Line(w);
+            }).ToList();
             var relative = Find(m, TendonSupports) is not null; // ETABS 23's form: the profile is from the datum
             foreach (var (heading, word, keys) in new[] { (TendonLayout, "TENDONHL", new[] { "GLOBALZ" }), (TendonSupports, "TENDONSP", ["GLOBALZ"]), (TendonProfile, "TENDONVP", relative ? [] : ["ZL", "ZC", "ZR"]) })
                 if (Find(m, heading) is { } section)
@@ -448,9 +488,14 @@ public static class SlabDefs
         return list;
     }
 
+    /// <summary>The span types the program's files show: 1 a parabola and 2 a reverse parabola (ETABS's W01 and W02), and Linear, which stands
+    /// before them in ETABS's own list (picture Edit/Tendon Vertical Profile list), so it is taken as 0: not proven (docs/NOT-PROVEN.md).</summary>
+    public static readonly string[] SpanTypes = ["Linear", "Parabola", "Reverse Parabola"];
+
     /// <summary>A span as the tools give it: its length (0: the rest of the tendon shared out), the depth of the tendon's
     /// centroid below the slab top at its left end, low point and right end, and A, B, C as fractions of its length.</summary>
-    public sealed record SpanInput(double Length, double DepthLeft, double DepthLow, double DepthRight, double A = 0.1, double B = 0.1, double C = 0.5);
+    /// <param name="Type">Parabola, or Reverse Parabola with its inflection points at A and B.</param>
+    public sealed record SpanInput(double Length, double DepthLeft, double DepthLow, double DepthRight, double A = 0.1, double B = 0.1, double C = 0.5, string Type = "Reverse Parabola");
 
     /// <summary>Adds or replaces a tendon on a story: through plan points (x, y) at the slab top of the story, its profile
     /// span by span, its section and strands, and its jacking and losses.</summary>
@@ -489,11 +534,16 @@ public static class SlabDefs
                 if (thick > 0 && v > thick) throw new ArgumentException($"Span {i + 1}: the depth at the {what} ({N(v)}) is below the slab, which is {N(thick)} thick.");
             }
             if (!(s.C > 0 && s.C < 1)) throw new ArgumentException($"Span {i + 1}: C (where the low point is, as a fraction of the span) is between 0 and 1.");
-            if (s.A < 0 || s.A > s.C || s.B < 0 || s.B > 1 - s.C) throw new ArgumentException($"Span {i + 1}: A is from 0 to C, and B from 0 to 1 - C.");
+            if (!s.Type.Equals("Linear", StringComparison.OrdinalIgnoreCase) && (s.A < 0 || s.A > s.C || s.B < 0 || s.B > 1 - s.C)) throw new ArgumentException($"Span {i + 1}: A is from 0 to C, and B from 0 to 1 - C.");
             if (i > 0 && Math.Abs(spans[i - 1].DepthRight - s.DepthLeft) > 1e-9) throw new ArgumentException($"Span {i + 1} starts at depth {N(s.DepthLeft)} but span {i} ends at {N(spans[i - 1].DepthRight)}: a tendon is continuous.");
             var len = s.Length > 0 ? s.Length : share;
             var label = spans.Count == 1 ? "Span 1" : $"Span {i + 1}";
-            made.Add(new TendonSpan(len, s.A, s.B, s.C, datum - s.DepthLeft, datum - s.DepthLow, datum - s.DepthRight, label));
+            // A parabola has no inflection points; the other eight types of the program's list have no save yet (docs/NOT-PROVEN.md).
+            var type = Array.Find(SpanTypes, x => x.Equals(s.Type, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"Span {i + 1}: a span is a {string.Join(" or a ", SpanTypes)}.");
+            var bare = type == "Parabola";
+            // A linear span has no low point: it stands half way, where the table's own columns are grey.
+            if (type == "Linear") { if (s.A + s.B > 1) throw new ArgumentException($"Span {i + 1}: A and B together are the span at most."); s = s with { C = 0.5, DepthLow = (s.DepthLeft + s.DepthRight) / 2 }; }
+            made.Add(new TendonSpan(len, bare ? 0 : s.A, bare ? 0 : s.B, s.C, datum - s.DepthLeft, datum - s.DepthLow, datum - s.DepthRight, label, type));
         }
         (jack, loss) = CheckedLoads(m, jack, loss);
 
@@ -605,6 +655,7 @@ public static class SlabDefs
         RemoveRows(m, TendonLayout, t => t[0] == "TENDONHL" && Is(t, name, story));
         RemoveRows(m, TendonProfile, t => t[0] == "TENDONVP" && Is(t, name, story));
         RemoveRows(m, TendonSupports, t => t[0] == "TENDONSP" && Is(t, name, story));
+        if (m.TendonSupportPoints?.RemoveAll(l => Tokenize(l) is { Count: > 2 } t && Is(t, name, story)) > 0 && m.TendonSupportPoints.Count == 0) m.TendonSupportPoints = null;
         RemoveRows(m, TendonAssigns, t => t[0] == "TENDONASSIGN" && Is(t, name, story));
         RemoveRows(m, TendonLoads, t => t[0] == "TENDONLOAD" && Is(t, name, story));
     }
@@ -1087,7 +1138,7 @@ public static class SlabDefs
         static bool At(PlanPoint? p, double[] xy) => p is not null && Math.Abs(p.X - xy[0]) < 1e-6 && Math.Abs(p.Y - xy[1]) < 1e-6;
         bool Same(PlanPoint? p, PlanPoint? q) => (At(p, i) && At(q, j)) || (At(p, j) && At(q, i));
         foreach (var l in m.Lines)
-            if (l.Label != name && l.StoriesBelowI == 0 && Same(m.Point(l.PointI), m.Point(l.PointJ)) && m.LineAssigns.Exists(x => x.Label == l.Label && x.Story == story))
+            if (l.Label != name && l.StoriesBelowI == 0 && Same(m.Point(l.PointI), m.Point(l.PointJ)) && m.LineOn(l.Label, story) is not null)
                 return l.Label;
         foreach (var n in NullLines(m))
             if (n.Name != name && n.Story == story && ((Near(n.I, i) && Near(n.J, j)) || (Near(n.I, j) && Near(n.J, i))))

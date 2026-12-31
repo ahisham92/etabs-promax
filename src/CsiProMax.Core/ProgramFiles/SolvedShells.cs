@@ -3,7 +3,7 @@ namespace CsiProMax.ProgramFiles;
 /// <summary>
 /// Slab and wall forces from the joint displacements ETABS solved for (Ahmed 2026-12-23), at each corner of each shell
 /// element in its own axes: F11, F22, F12, M11, M22, M12, V13 and V23. The element is ETABS's thin shell, as Structa's
-/// author worked it out (structa engine/src/shell.rs, used with his permission, see src/EtabsY.Reader/NOTICE.md): a
+/// author worked it out (structa engine/src/shell.rs, used with his permission, see docs/CREDITS.md): a
 /// membrane with drilling rotations and a plate without shear deformation, both with mid-side points tied to the
 /// corners; forces at the inner points carried out to the corners; shears from the slope of the moments.
 ///

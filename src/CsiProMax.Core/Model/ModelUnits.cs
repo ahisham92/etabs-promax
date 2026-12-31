@@ -248,6 +248,7 @@ public static partial class ModelUnits
                 auto.Forces = auto.Forces.Select(f => new Lateral.StoryForce(f.Story, S(f.Elevation, Dim.Len), S(f.Weight, Dim.Force), S(f.Fx, Dim.Force), S(f.Fy, Dim.Force), S(f.Mz, Dim.Moment))).ToList();
         var steel = m.Passthrough.Exists(r => r.Heading == "STEEL DESIGN OVERWRITES") ? ProgramForms.Code(m, "steel") : "";
         foreach (var r in m.Passthrough) r.Lines = r.Lines.Select(l => RawLine(l, r.Heading, K, steel)).ToList();
+        m.TendonSupportPoints = m.TendonSupportPoints?.Select(l => RawLine(l, SlabDefs.TendonSupports, K, steel)).ToList();
         foreach (var (heading, lines) in m.UnparsedLines.ToList()) m.UnparsedLines[heading] = lines.Select(l => RawLine(l, heading, K)).ToList();
         m.Controls = m.Controls.Select(l => RawLine(l, "CONTROLS", K)).ToList();
         Tables(m.DefinitionTables, K);

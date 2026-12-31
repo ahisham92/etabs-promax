@@ -39,7 +39,76 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
 
     public void Replace(StructuralModel model, string path)
     {
-        Model = model; Path = path; _selected.Clear(); Revision++; Unsaved = false; SavedUnits = null; _own = null; ChooseProgram = false; Workspace = null; StartFile = null;
+        // What this model still had to say (shown in other units, a change of the chat) comes before the step to the other one.
+        if (_history is not null && !_replaced && (_shown || _seen != Revision)) NoteStep("Other change", false);
+        Model = model; Path = path; _selected.Clear(); Revision++; Unsaved = false; SavedUnits = null; _own = null; ChooseProgram = false; Workspace = null; StartFile = null; _replaced = true;
+    }
+
+    // ---- undo and redo: small steps beside a kept copy of the model (ModelHistory; Ahmed 2026-12-31) ----
+
+    private readonly object _stepGate = new();
+    private ModelHistory? _history;
+    private StructuralModel? _at;
+    private int _seen = -1;
+    private bool _replaced, _shown;
+
+    /// <summary>
+    /// The model's steps, up to date with what the model says now. Its kept copy never changes while it is read, so a view or a
+    /// crash backup may be made from it on another thread.
+    /// </summary>
+    public ModelHistory History { get { lock (_stepGate) { if (_history is null || _seen != Revision || _replaced || _shown) NoteStep("Other change", false); return _history!; } } }
+
+    /// <summary>Makes a step of what changed since the last one, by any way. No name: it goes along with the step before it (a
+    /// save). <paramref name="all"/>: also what was changed without the model saying so.</summary>
+    public void NoteStep(string? what, bool all = true)
+    {
+        lock (_stepGate)
+        {
+            if (_history is null) _history = new ModelHistory(Model, Path);
+            else if (_replaced) _history.Replaced(Model, Path, what ?? "Open another model");
+            else if (_shown) _history.Shown(Model);
+            else if (all || _seen != Revision) _history.Take(Model, Path, what);
+            _history.Tag = SavedUnits;
+            (_at, _seen, _replaced, _shown) = (Model, Revision, false, false);
+        }
+    }
+
+    /// <summary>Undoes (back) or redoes this many steps at once, and says which.</summary>
+    public IReadOnlyList<string> GoSteps(bool back, int steps)
+    {
+        lock (_stepGate)
+        {
+            var (did, model, path) = History.Go(Model, back, steps);
+            if (did.Count == 0) return did;
+            Model = model; Path = path; SavedUnits = _history!.Tag as CsiProMax.Model.Units; _own = null; _selected.Clear();
+            Revision++; Unsaved = true;
+            (_at, _seen) = (Model, Revision);
+            return did;
+        }
+    }
+
+    /// <summary>Puts the model back as it was at the last step: a tool that failed part way (ToolCall.Invoke) leaves half an edit behind.</summary>
+    public void TakeBack(bool unsaved, OpenedFromFile? opened, DateTime written)
+    {
+        lock (_stepGate)
+        {
+            if (_history is null) return;
+            if (!ReferenceEquals(_at, Model))
+            {
+                Rollback(_history.CopyOfKept(), unsaved);
+                _history.Shown(Model);
+            }
+            else
+            {
+                // The file the Engine itself saved into meanwhile stays the one it knows (see Rollback).
+                var known = Model.OpenedFrom;
+                var saved = known is { Path.Length: > 0 } && opened is not null && string.Equals(opened.Path, known.Path, StringComparison.OrdinalIgnoreCase) && known.WrittenUtc != written;
+                if (!saved) Model.OpenedFrom = opened;
+                if (!_history.TakeBack(Model) && Revision == _seen) return;
+                Unsaved = unsaved || saved; Revision++;
+            }
+            (_at, _seen, _replaced, _shown) = (Model, Revision, false, false);
+        }
     }
 
     /// <summary>The program file a new model was started from (SAP2000's New Model: an existing file or saved settings), whose
@@ -82,7 +151,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     /// <summary>The program chosen when the Engine starts: the model is made for it, and nothing is marked unsaved.</summary>
     public void StartFor(string target)
     {
-        Model.Target = target; ChooseProgram = false; Revision++;
+        Model.Target = target; ChooseProgram = false; Revision++; _shown = true;
     }
 
     /// <summary>The model's own units while it is shown in others (the units control at the bottom right; Ahmed
@@ -151,7 +220,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var ownJson = SavedUnits is null ? ModelFile.ToJson(Model) : _own is { } k2 && k2.Revision == Revision ? k2.Json : null;
         Model = exact is not null ? ModelFile.FromJson(exact) : ModelUnits.Convert(Model, to);
         SavedUnits = ModelUnits.Same(to, own) ? null : new CsiProMax.Model.Units { Force = own.Force, Length = own.Length, Temperature = own.Temperature };
-        Revision++; Unsaved = unsaved;
+        Revision++; Unsaved = unsaved; _shown = true;
         _own = SavedUnits is not null && ownJson is not null ? (ownJson, Revision) : null;
     }
 
@@ -243,10 +312,13 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         .Select(f => new FrameRow(Name(f.Label, f.Story), f.Section ?? "", f.Story, f.Kind.ToString().ToLowerInvariant(), f.I.X, f.I.Y, f.I.Z, f.J.X, f.J.Y, f.J.Z)).ToList();
 
     // An opening is drawn as ETABS draws one (Drawing: "openings"), not as a floor with no section.
-    public IReadOnlyList<AreaRow> Areas() => Physical.Areas(Model).Where(a => !OpeningAt(a.Label, a.Story))
-        .Select(a => new AreaRow(Name(a.Label, a.Story), a.Section ?? "", a.Kind == AreaKind.Wall || a.Kind == AreaKind.Null && a.Corners.Select(c => c.Z).Distinct().Count() > 1 ? "wall" : "floor", a.Corners.Select(c => (c.X, c.Y, c.Z)).ToList())).ToList();
-
-    private bool OpeningAt(string label, string story) => Model.AreaAssigns.Any(x => x.Label == label && x.Story == story && SlabDefs.IsOpening(x));
+    public IReadOnlyList<AreaRow> Areas()
+    {
+        // The openings are gathered once: each slab looked for among all of them took 3 to 4 s of every edit on a tower of 16,000 slabs (2026-12-31).
+        var openings = Model.AreaAssigns.Where(SlabDefs.IsOpening).Select(x => (x.Label, x.Story)).ToHashSet();
+        return Physical.Areas(Model).Where(a => !openings.Contains((a.Label, a.Story)))
+            .Select(a => new AreaRow(Name(a.Label, a.Story), a.Section ?? "", a.Kind == AreaKind.Wall || a.Kind == AreaKind.Null && a.Corners.Select(c => c.Z).Distinct().Count() > 1 ? "wall" : "floor", a.Corners.Select(c => (c.X, c.Y, c.Z)).ToList())).ToList();
+    }
 
     /// <summary>The pier and spandrel labels the .e2k gives (PIER "P1", SPANDREL "S1" on an assignment line), with the
     /// object's name as <see cref="Frames"/> and <see cref="Areas"/> give it. Type is "a" for an area, "f" for a frame.</summary>
@@ -268,17 +340,21 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     public IReadOnlyList<PointRow> Points()
     {
         var seen = new Dictionary<string, PointRow>();
+        var places = new PlanPlaces(Model.Points, ModelEdit.Tolerance);
+        var levels = new StoryLevels(Model);
+        // A member's ends stand on a story level almost always: each height is looked up once.
+        var heights = new Dictionary<double, string?>();
         void Add(double x, double y, double z)
         {
-            var point = Model.Points.Find(p => Math.Abs(p.X - x) <= ModelEdit.Tolerance && Math.Abs(p.Y - y) <= ModelEdit.Tolerance);
-            var story = StoryAt(z);
-            if (point is null || story is null) return;
-            seen.TryAdd(Name(point.Name, story), new PointRow(Name(point.Name, story), x, y, z));
+            if (!heights.TryGetValue(z, out var story)) heights[z] = story = StoryAt(z);
+            if (story is null || places.At(x, y) is not { } point) return;
+            var name = Name(point.Name, story);
+            if (!seen.ContainsKey(name)) seen.Add(name, new PointRow(name, x, y, z));
         }
         foreach (var f in Physical.Frames(Model)) { Add(f.I.X, f.I.Y, f.I.Z); Add(f.J.X, f.J.Y, f.J.Z); }
         foreach (var a in Physical.Areas(Model)) foreach (var c in a.Corners) Add(c.X, c.Y, c.Z);
         foreach (var s in Model.PointAssigns)
-            if (Model.Point(s.Point) is { } p && Model.StoryIndex(s.Story) is >= 0 and var i) seen.TryAdd(Name(p.Name, s.Story), new PointRow(Name(p.Name, s.Story), p.X, p.Y, Model.Elevation(i) - p.Below));
+            if (Model.Point(s.Point) is { } p && levels.Index(s.Story) is >= 0 and var i) seen.TryAdd(Name(p.Name, s.Story), new PointRow(Name(p.Name, s.Story), p.X, p.Y, levels.Elevation(i) - p.Below));
         return seen.Values.ToList();
     }
 
@@ -295,7 +371,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     public bool[] Restraint(string point)
     {
         var (name, story) = Split(point);
-        var set = Model.PointAssigns.Find(a => a.Point == name && a.Story == story)?.Restraint ?? "";
+        var set = Model.PointOn(name, story)?.Restraint ?? "";
         return new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(d => set.Split(' ').Contains(d)).ToArray();
     }
 
@@ -376,14 +452,14 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     public void SetFrameSection(string name, string section)
     {
         var (label, story) = Split(name);
-        var assign = Model.LineAssigns.Find(a => a.Label == label && a.Story == story) ?? throw new EtabsException($"There is no frame {name}.");
+        var assign = Model.LineOn(label, story) ?? throw new EtabsException($"There is no frame {name}.");
         assign.Section = section; Changed();
     }
 
     public void SetAreaSection(string name, string section)
     {
         var (label, story) = Split(name);
-        var assign = Model.AreaAssigns.Find(a => a.Label == label && a.Story == story) ?? throw new EtabsException($"There is no area {name}.");
+        var assign = Model.AreaOn(label, story) ?? throw new EtabsException($"There is no area {name}.");
         assign.Section = section; Changed();
     }
 
@@ -418,7 +494,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var (name, story) = Split(point);
         if (Model.Point(name) is null || Model.StoryIndex(story) < 0) throw new EtabsException($"There is no point {point}.");
         var text = string.Join(" ", new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Where((_, i) => i < restraint.Length && restraint[i]));
-        var assign = Model.PointAssigns.Find(a => a.Point == name && a.Story == story);
+        var assign = Model.PointOn(name, story);
         if (assign is null && text.Length > 0) Model.PointAssigns.Add(assign = new PointAssign { Point = name, Story = story });
         if (assign is not null) assign.Restraint = text.Length > 0 ? text : null;
         Changed();
@@ -429,7 +505,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     public void SetFrameLoad(string frame, string pattern, double value, bool replace)
     {
         var (label, story) = Split(frame);
-        if (!Model.LineAssigns.Exists(a => a.Label == label && a.Story == story)) throw new EtabsException($"There is no frame {frame}.");
+        if (Model.LineOn(label, story) is null) throw new EtabsException($"There is no frame {frame}.");
         if (replace) Model.LineLoads.RemoveAll(l => l.Object == label && l.Story == story && l.Pattern == pattern);
         Model.AddLineLoad(label, story, pattern, value); Changed();
     }
@@ -437,7 +513,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     public void SetAreaLoad(string area, string pattern, double value, bool replace)
     {
         var (label, story) = Split(area);
-        if (!Model.AreaAssigns.Exists(a => a.Label == label && a.Story == story)) throw new EtabsException($"There is no area {area}.");
+        if (Model.AreaOn(label, story) is null) throw new EtabsException($"There is no area {area}.");
         if (replace) Model.AreaLoads.RemoveAll(l => l.Object == label && l.Story == story && l.Pattern == pattern);
         Model.AddAreaLoad(label, story, pattern, value); Changed();
     }
@@ -733,7 +809,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // so the next save does not read the file's wall as changed (0.4.113 small sample, Ehab 2026-12-07).
         if (!sap && saved is not null)
             foreach (var a in Model.AreaAssigns)
-                if (Model.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall && saved.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story) is { } f
+                if (Model.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall && saved.AreaOn(a.Label, a.Story) is { } f
                     && Word(f.Extra, "ADDRESTRAINT") is { } fileValue && Word(a.Extra, "ADDRESTRAINT") is { } ours && ours != fileValue)
                     foreach (var line in a.Extra) for (var i = 0; i + 1 < line.Count; i++) if (line[i] == "ADDRESTRAINT") line[i + 1] = fileValue;
         // A new null line takes the stations and mesh the program gives it (EdbSave adopts them on the model it saves,
@@ -742,8 +818,8 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // stations by spacing").
         if (!sap && saved is not null)
             foreach (var n in SlabDefs.NullLines(Model))
-                if (Model.LineAssigns.Find(x => x.Label == n.Name && x.Story == n.Story) is { Extra.Count: 0 } mine
-                    && saved.LineAssigns.Find(x => x.Label == n.Name && x.Story == n.Story) is { } theirs && theirs.Section == mine.Section)
+                if (Model.LineOn(n.Name, n.Story) is { Extra.Count: 0 } mine
+                    && saved.LineOn(n.Name, n.Story) is { } theirs && theirs.Section == mine.Section)
                     mine.Extra = theirs.Extra.Select(x => x.ToList()).ToList();
         // A floor made an opening keeps none of the floor's own assignments in the file (its mesh, diaphragm and restraint),
         // and an area drawn with no section is an area without them: the model takes what the file says of it, so the next
@@ -751,7 +827,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // the save after quick_area_around_point with section None was refused, "area F7 at Story2: other assignments").
         if (!sap && saved is not null)
             foreach (var a in Model.AreaAssigns)
-                if (saved.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story) is { } f
+                if (saved.AreaOn(a.Label, a.Story) is { } f
                     && (SlabDefs.IsOpening(a) && SlabDefs.IsOpening(f)
                         || a.Section == "None" && f.Section == "None" && saved.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Null && Model.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Floor))
                 {

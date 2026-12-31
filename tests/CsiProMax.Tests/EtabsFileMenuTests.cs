@@ -396,6 +396,28 @@ static class EtabsFileMenuTests
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
 
+        yield return ("File > Create Video: greyed until there are displacements, one AVI written in parts, and the view's picture has the model in it (Ahmed 2026-12-31)", () =>
+        {
+            var v = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(v.Split("[\"Create Video...\", \"m:etf:video\", \"\", !disp.size]").Length == 3, "Create Video is not in ETABS's and SAP2000's File menus, greyed without displacements");
+            Check(v.Contains("etfAvi(frames, all, h, o.fps)", StringComparison.Ordinal) && v.Contains("Plot beside the Model", StringComparison.Ordinal), "no plot beside the model");
+            Check(v.Contains("if (a === \"video\") return etfVideo();", StringComparison.Ordinal) && v.Contains("append: i > 0", StringComparison.Ordinal), "the form does not open, or a long film goes in one message");
+            var picture = v[v.IndexOf("function etfPaneCanvas(", StringComparison.Ordinal)..];
+            Check(picture[..picture.IndexOf("\n}", StringComparison.Ordinal)].Contains("g.drawImage(glc,", StringComparison.Ordinal), "the picture of a docked view has no model in it");
+            var folder = Folder();
+            try
+            {
+                var link = new OfflineEtabs();
+                var avi = Path.Combine(folder, "m.avi");
+                Run(link, "write_picture_file", new { path = avi, base64 = Convert.ToBase64String([1, 2, 3]) });
+                Run(link, "write_picture_file", new { path = avi, base64 = Convert.ToBase64String([4, 5]), append = true });
+                Check(File.ReadAllBytes(avi).SequenceEqual(new byte[] { 1, 2, 3, 4, 5 }), "the parts are not one after the other");
+                Run(link, "write_picture_file", new { path = avi, base64 = Convert.ToBase64String([9]), append = false });
+                Check(File.ReadAllBytes(avi).SequenceEqual(new byte[] { 9 }), "a new video does not take the old one's place");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
         yield return ("ETABS File > Project Information: the form's rows, groups, stars and buttons as pictured (30-32)", () =>
         {
             var labels = ProjectInformation.Fields.Select(f => f.Group + "|" + f.Label).ToArray();

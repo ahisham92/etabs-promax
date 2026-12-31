@@ -37,6 +37,12 @@
     <EmbeddedResource Include="../../assets/logo/csi-promax-64.png" LogicalName="CsiProMax.logo-64.png" />
     <EmbeddedResource Include="../../assets/logo/csi-promax.ico" LogicalName="CsiProMax.csi-promax.ico" />
     <EmbeddedResource Include="../CsiProMax.Viewer/viewer.html" LogicalName="CsiProMax.viewer.html" />
+    <!-- The Engine's Start Page (Panel/Host/StartPage.cs puts it together). -->
+    <EmbeddedResource Include="../CsiProMax.Viewer/start/index.html" LogicalName="CsiProMax.start.index.html" />
+    <EmbeddedResource Include="../CsiProMax.Viewer/start/start.css" LogicalName="CsiProMax.start.start.css" />
+    <EmbeddedResource Include="../CsiProMax.Viewer/start/start.js" LogicalName="CsiProMax.start.start.js" />
+    <EmbeddedResource Include="../CsiProMax.Viewer/start/whatsnew.json" LogicalName="CsiProMax.start.whatsnew.json" />
+    <EmbeddedResource Include="../CsiProMax.Viewer/start/handbook.json" LogicalName="CsiProMax.start.handbook.json" />
     <EmbeddedResource Include="Panel/Chat/chat-prompts.json" LogicalName="CsiProMax.chat-prompts.json" />
     <!-- Keeps CSI ProMax in the Tools menus when CSI ProMax is not open (MenuKeeper): the same file as the repository's. -->
     <EmbeddedResource Include="../../keep-plugins.ps1" LogicalName="CsiProMax.keep-plugins.ps1" />
@@ -55,8 +61,6 @@
     <None Include="Open the Modeler.cmd" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(Pkgbblanchon_PDFium_Win32)/runtimes/win-x64/native/pdfium.dll" Link="CsiProMax.pdfium.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <ProjectReference Include="../CsiProMax.Core/CsiProMax.Core.csproj" />
-    <!-- The run's joint results from the .Y files (Structa's reader, its author's permission: src/EtabsY.Reader/NOTICE.md). -->
-    <ProjectReference Include="../EtabsY.Reader/EtabsY.Reader.csproj" />
     <InternalsVisibleTo Include="CsiProMax.Tests" />
     <!-- How calls travel to a .NET Framework CSI program through the plug-in's pipe (Etabs/ApiPipe.cs): the plug-ins' own file. -->
     <Compile Include="../CsiProMax.Plugin/ApiWire.cs" Link="Etabs/ApiWire.cs" />
