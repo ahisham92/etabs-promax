@@ -49,6 +49,15 @@ static class WindowsFollowTests
             Check(page.Contains("window.cpmOnModel(() => dlgFollow.changed())", StringComparison.Ordinal), "the open windows are not told of a change");
         });
 
+        yield return ("open windows: Enter and Esc act on the form on top alone", () =>
+            Check(page.Contains(".pop() !== d) return; if (e.key === \"Escape\")", StringComparison.Ordinal), "a key may press the buttons of two forms at once"));
+
+        yield return ("elevation name: Set Elevation Name has the program's own name and its tick box, as pictured", () =>
+        {
+            foreach (var words in new[] { "dialog(\"Set Elevation Name\"", "<legend>Elevation Name</legend>", "Use Program Default Name", "} @ ${g.dir}=${num(L(g.at))} ${lu()}`" })
+                Check(page.Contains(words, StringComparison.Ordinal), $"'{words}' is gone");
+        });
+
         yield return ("model explorer: each command finds its own button in the programs' Define forms", () =>
         {
             Node("const explore = {" + Between(page, "  verbs: {add:", "\n") + """
