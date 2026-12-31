@@ -1602,7 +1602,7 @@ const hidden = {kind: new Set(), section: new Set(), objs: new Set()};
 let panes = [], active = 0, layout = 2, paneIds = 0;
 let forces = new Map(), reacts = new Map(), drifts = new Map();
 const res = {mode: "model", case: "", comp: "M3", scale: 50, fill: true, values: true, ghost: true, range: null, bands: 15, anim: false, dfam: "", dshow: "", dvalues: true, dnames: true, vt: "", vf: "", vcase: ""};
-const sel = new Set(), selJ = new Set(); let prevSel = {f: [], j: []}; let hover = 0; // selJ: the joints selected, by name
+const sel = new Set(), selJ = new Set(), selO = new Set(); { const c = selJ.clear.bind(selJ); selJ.clear = () => { c(); selO.clear(); }; } let prevSel = {f: [], j: []}; let hover = 0; // selJ: the joints selected, by name; selO: the tendons, strips, slab rebar, panels and support lines, "tendons|T1" (they go with the joints whenever a selection is cleared)
 let bg = "white"; // the model windows' background: set from the theme below (bgForTheme)
 // The contour colours from the least value to the largest, as the programs' own output colours are (Set Output Colors of ETABS;
 // their numbers in SAFE's and SAP2000's text; ETABS's M11 picture of 2026-12-31): magenta at the least, blue at the largest.
@@ -2091,7 +2091,8 @@ function load(pack, keep) {
   $("line").innerHTML = allLines().map(g => `<option value="${esc(g.dir + g.label)}">${esc(g.label)}</option>`).join("");
   laterReset(); readRatios(); readDisplacements(); readMarks(); readForces(); readReactions(); readDrifts(); readMesh(); readShells(); derivePushover(); if (plotSpec && !P.tables[plotSpec.table]) plotSpec = null; syncResults();
   $("drop").style.display = "none";
-  sel.clear(); selJ.clear(); hover = 0;
+  const overWas = [...selO]; sel.clear(); selJ.clear(); hover = 0;
+  if (keep) overWas.filter(k => overPts(k)).forEach(k => selO.add(k));
   for (const n of selJNames) if (pointXyz.has(n)) selJ.add(n);
   for (const k of selNames) { const o = (k[0] === "f" ? frames : areas).find(x => x.name === k.slice(2)); if (o) sel.add(o.id); }
   if (!keep) { layout = savedLayout ?? (program === "safe" ? 2 : innerWidth < 760 ? 1 : 2); }
@@ -4526,6 +4527,11 @@ function supportShown(p, s) {
 }
 function drawSelJoints(p, g, to, T) {
   // A selected joint is marked as the programs do: a box round it in the selection colour.
+  if (selO.size) {
+    g.strokeStyle = T.pick; g.lineWidth = 3; g.setLineDash([5, 3]);
+    for (const k of selO) { const o = overPts(k); if (!o || p.mode === "plan" && o.story !== p.story || p.mode === "elev" && p.line && !o.pts.every(q => onLine(q, p.line))) continue; const s = o.pts.map(to); if (s.some(v => !v[3])) continue; g.beginPath(); s.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); if (k.startsWith("slabpanels")) g.closePath(); g.stroke(); }
+    g.setLineDash([]);
+  }
   if (!selJ.size) return;
   g.strokeStyle = T.pick; g.lineWidth = 2; g.setLineDash([]);
   for (const n of selJ) { const at = pointXyz.get(n); if (!at) continue; const q = to(at); if (!q[3]) continue; g.strokeRect(q[0] - 5, q[1] - 5, 10, 10); g.beginPath(); g.moveTo(q[0] - 8, q[1]); g.lineTo(q[0] + 8, q[1]); g.moveTo(q[0], q[1] - 8); g.lineTo(q[0], q[1] + 8); g.stroke(); }
@@ -5085,11 +5091,12 @@ function wire(p) {
       }
       if (d.button === 0 && (d.act === "box" || d.act === "orbit" || d.act === "pan")) {
         if (d.list && selectionList(p, x, y)) return;
-        const {j, id} = pickAt(p, x, y, 5), js = j ? jointsOnSimilar(p, [j]) : [], ids = id ? onSimilar(p, [id]) : [];
+        const {j, id} = pickAt(p, x, y, 5), js = j ? jointsOnSimilar(p, [j]) : [], ids = id ? onSimilar(p, [id]) : [], over = j || objOf(id)?.type === "f" ? "" : overSelAt(p, x, y);
         // As ETABS: a click adds the object to the selection, or takes it off when it is selected; a click on empty
         // space leaves the selection as it is. Only Esc and Clear Selection (Select menu, left strip) clear it (the
         // user's ask, 28 Nov).
         if (j) { if (selJ.has(j)) js.forEach(n => selJ.delete(n)); else js.forEach(n => selJ.add(n)); }
+        else if (over) { if (selO.has(over)) selO.delete(over); else selO.add(over); }
         else if (id) { if (sel.has(id)) ids.forEach(i => sel.delete(i)); else ids.forEach(i => sel.add(i)); }
         else if (!lit) return; // empty space: a section lit from the Model Explorer goes out, the selection stays
         lit = null; markTree(); selChanged();
@@ -6265,7 +6272,7 @@ function act(name) {
     case "saveComments": return $("save").click();
     case "fit": panes.forEach(q => q.camPrev = {...q.cam}); return panes.forEach(q => fit(q));
     case "zprev": if (p && p.camPrev) { const was = {...p.cam}; go(p, p.camPrev); p.camPrev = was; } return;
-    case "selPrev": for (const id of prevSel.f) sel.add(id); for (const n of prevSel.j) selJ.add(n); return selChanged();
+    case "selPrev": for (const id of prevSel.f) sel.add(id); for (const n of prevSel.j) selJ.add(n); for (const k of prevSel.o || []) if (overPts(k)) selO.add(k); return selChanged();
     case "fitActive": return p && fit(p);
     case "zin": panes.forEach(q => q.camPrev = {...q.cam}); return zoomAll(look.zoom ? 1 / (1 + look.zoom) : 0.8);
     case "zout": panes.forEach(q => q.camPrev = {...q.cam}); return zoomAll(look.zoom ? 1 + look.zoom : 1.25);
@@ -6280,7 +6287,7 @@ function act(name) {
     case "tables": if (etrOn() && P) return etrChooseTables(); if (program === "sap2000" && P) return etrChooseTables(); return showTables($("dock").hidden);
     case "anim": res.anim = !res.anim && res.mode === "deformed"; syncResults(); return draw();
     case "selAll": for (const o of frames.concat(areas)) if (!p || !p.vis || p.vis[o.id]) sel.add(o.id); return selChanged();
-    case "selNone": if (sel.size || selJ.size) prevSel = {f: [...sel], j: [...selJ]}; sel.clear(); selJ.clear(); return selChanged();
+    case "selNone": if (sel.size || selJ.size || selO.size) prevSel = {f: [...sel], j: [...selJ], o: [...selO]}; sel.clear(); selJ.clear(); return selChanged();
     case "selJoints": if (p) for (const j of jointsIn(p)) selJ.add(j.name); return selChanged();
     case "selSupports": if (p) for (const s of supports) if (supportShown(p, s)) selJ.add(s.name); return selChanged();
     case "selFilter": return selFilter();
@@ -9461,7 +9468,8 @@ function showPick() {
   const joints = [...selJ].filter(n => pointXyz.has(n)); if (joints.length) counts.Joints = joints.length;
   // The Filter at the bottom right, as Revit has it: the count of what is selected, on whenever something is.
   const fb = $("fbFilter"); if (fb) { fb.disabled = !(list.length + joints.length); $("fbN").textContent = list.length + joints.length; }
-  $("sel").textContent = list.length || joints.length ? Object.entries(counts).map(([k, n]) => n + " " + (n === 1 ? k.slice(0, -1) : k)).join(", ") + " selected" : "";
+  for (const k of selO) { const w = overWords[k.split("|")[0]]; counts[w + "s"] = (counts[w + "s"] || 0) + 1; }
+  $("sel").textContent = list.length || joints.length || selO.size ? Object.entries(counts).map(([k, n]) => n + " " + (n === 1 ? k.slice(0, -1) : k)).join(", ") + " selected" : "";
   const filterBtn = `<button id="pFilter" title="Keep only some kinds of the selected objects">Filter...</button>`, wireFilter = () => { const b = $("pFilter"); if (b) b.onclick = selFilter; };
   if (!list.length && joints.length === 1) {
     const n = joints[0], at = pointXyz.get(n), sup = supportOf.get(n), lds = loadRowsOf(n).flatMap(x => x.rows.map(r => loadLine(x.t, r)));
@@ -10393,7 +10401,7 @@ const hmU = () => { const u = (hm.defs && hm.defs.units) || {}; return {f: hmFor
 // ---- menus ----
 function modelerMenus(m) {
   etnStash.items = {}; etnStash("View", [["Named Views...", "m:etv:named"], ["Line Thickness...", "m:look:lines"], ["Details on Hover...", "m:look:hover"], ["Rendered View (Ray Tracing)...", "m:look:rays"], ["Start Page", "m:look:start"]]); // each build hands Engine Commands its items afresh, for the model's program only
-  etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"], ["Site Design Criteria...", "m:site:criteria"], ["Architectural Plan Placement...", "m:arch:place", "", !archHere().length],
+  etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"], ...(program === "safe" ? [] : [["Response Spectra of a Time History...", "m:histSpectra"]]), ["Site Design Criteria...", "m:site:criteria"], ["Architectural Plan Placement...", "m:arch:place", "", !archHere().length],
     // ETABS has both in its own menus (File > Import, Options); SAP2000 and SAFE have no such item pictured (Ahmed 2026-12-31: for all three).
     ...(program === "etabs" ? [] : [["Architectural Plan Background (.dxf/.dwg)...", "m:arch:import"], ["Architectural Plan Options...", "m:arch:options", "", !archHere().length], ["Convert Beams to Slab Areas", "m:ete:beamsToSlab", "", !hmSelected("f").length]])]);
   const s = hm.state || {}, any = sel.size > 0, fr = [...sel].some(id => (objOf(id) || {}).type === "f"), ar = [...sel].some(id => (objOf(id) || {}).type === "a");
@@ -12456,7 +12464,7 @@ function safeResetOverwrites(what) {
 async function safeTendonAssign(what) {
   const xd = (await hmRun("extra_definitions", {}, true)).result || {}, list = xd.tendons || [];
   if (!list.length) return hmSay("The model has no tendon. Draw one first (Draw > Draw Tendons).", true);
-  if (what === "profile") return hmExtras("tendons");
+  if (what === "profile") return tvForm(overSel("tendons")[0] || list[0].name); // the form Edit > Add/Edit Tendons > Edit Vertical Profile opens; its list picks another tendon
   const tr = xd.prestress_transfer_patterns || [], fi = xd.prestress_final_patterns || [], S = etDU("stress"), L = etDU("secLen"), DJ = xd.default_jacking || {};
   if (what !== "props" && !(tr.length && fi.length)) return hmSay("Define a Prestress-Transfer and a Prestress-Final load pattern first (Define > Load Patterns).", true);
   const num = (label, id, unit) => `<span>${label}${unit ? ", " + esc(unit) : ""}</span><input id="${id}" type="number" step="any">`;
@@ -14149,6 +14157,197 @@ function drawByClicks(items) {
   const clickDraw = {"m:ex:tendons": "d:stendon", "m:ex:slabrebar": "d:srebar", "m:ex:strips": "d:sstrip"};
   return items.map(x => x && clickDraw[x[1]] ? [x[0], clickDraw[x[1]], ...x.slice(2)] : x);
 }
+// ---- ETABS's Edit > Add/Edit Tendons, Slab Rebar, Slab Panels, Support Lines and Design Strips (field/reference-forms/etabs/Edit, 2026-12-30;
+// Ahmed 2026-12-31): the grid line forms as pictured. The forms behind Add Tendons and Edit Strip Widths have no picture: their boxes are the
+// Engine's own. SAFE, the same platform, has the same submenus. ----
+function etlMenu(beams) {
+  etnStash("Edit", [["Tendons...", "m:ex:tendons"], ["Slab Rebar...", "m:ex:slabrebar"], ["Slab Panels...", "m:ex:slabpanels"], ["Support Lines...", "m:ex:supportlines"], ["Design Strips...", "m:ex:strips"]]);
+  const n = {t: overSel("tendons").length, s: overSel("strips").length, l: overSel("supportlines").length, r: overSel("slabrebar").length}, b = beams.length;
+  return [["Add/Edit Tendons", [["Add Tendons Using Selected Strips...", "m:etl:tStrips", "", !n.s], ["Add Tendons Using Selected Support Lines...", "m:etl:tLines", "", !n.l], ["Add Tendon to Selected Beams", "m:etl:tBeams", "", !b], 0,
+      ["Edit Plan Layout (Horizontal)...", "m:etl:tPlan", "", n.t !== 1], ["Edit Vertical Profile...", "m:etl:tProfile", "", !n.t], 0, ["Reset Supports and Spans to Default", "m:etl:tReset", "", !n.t], 0,
+      ["Copy Vertical Profile", "m:etl:tCopy", "", n.t !== 1], ["Paste Vertical Profile", "m:etl:tPaste", "", !n.t || !etlClip]], "", !(n.t || n.s || n.l || b)], 0,
+    ["Add/Edit Slab Rebar", [["Add Slab Rebar...", "m:etl:rAdd"], ["Edit Slab Rebar...", "m:etl:rEdit", "", n.r !== 1]]], 0,
+    ["Add/Edit Slab Panels", [["Add Slab Panels Using Grids...", "m:etl:pGrid"], ["Add Slab Panels Using Selected Support Lines", "m:etl:pLines", "", n.l < 4]]], 0,
+    ["Add/Edit Support Lines", [["Add Support Lines...", "m:etl:lGrid"]]], 0,
+    ["Add/Edit Design Strips", [["Add Design Strips Using Grids...", "m:etl:sGrid"], ["Add Design Strips Using Selected Support Lines...", "m:etl:sLines", "", !n.l], 0, ["Edit Strip Widths...", "m:etl:sWidths", "", !n.s]]]];
+}
+var etlClip = "";
+const etlUnit = v => ({mm: v, cm: v / 10, m: v / 1000, in: v / 25.4, ft: v / 304.8}[hmU().l] ?? v / 1000), etlN = v => +(+v).toPrecision(8);
+const etlDone = j => hmSay(`${((j.result || {}).made || []).length || (j.result || {}).changed || 0} ${(j.result || {}).made ? "made" : "changed"}. Edit > Undo steps back.`);
+async function etlAct(a) {
+  const lines = overSel("supportlines"), strips = overSel("strips"), tends = overSel("tendons");
+  if (a === "pLines") return eteApply(null, "lay_out_slab", {what: "panels", support_lines: lines}, false, etlDone);
+  if (a === "rAdd") return hmExtras("slabrebar", {name: null});
+  if (a === "rEdit") return hmExtras("slabrebar", {name: overSel("slabrebar")[0]});
+  if (a === "tPlan") return hmExtras("tendons", {name: tends[0]});
+  if (a === "tProfile") return tvForm(tends[0]);
+  if (a === "tReset") return eteApply(null, "lay_out_slab", {what: "reset_profile", tendons: tends, top: etlUnit(25), bottom: etlUnit(25)}, false, etlDone);
+  if (a === "tCopy") { etlClip = tends[0]; return hmSay(`Copied the vertical profile of tendon ${etlClip}. Select others and Paste Vertical Profile.`); }
+  if (a === "tPaste") return eteApply(null, "lay_out_slab", {what: "paste_profile", tendons: tends, from: etlClip}, false, etlDone);
+  if (a === "sWidths") return etlWidths(strips);
+  if (a[0] === "t") return etlTendons(a === "tStrips" ? {strips} : a === "tLines" ? {support_lines: lines} : {beams: hmSelected("f")});
+  return etlGrid(a);
+}
+// Add Design Strips Along Grid Lines, Add Slab Panels and Add Support Lines Along Grid Lines, as pictured; the strips from support lines ask the same less the grid.
+async function etlGrid(a) {
+  const defs = await hmDefs(), systems = ((defs && defs.grid_systems) || [((defs && defs.grid_system) || {}).name || "G1"]).map(x => x.name || x), kind = a[0], own = a === "sLines", u = hmU().l;
+  const title = {s: own ? "Add Design Strips Along Support Lines" : "Add Design Strips Along Grid Lines", p: "Add Slab Panels", l: "Add Support Lines Along Grid Lines"}[kind], p0 = panes[active], cur = p0 && p0.mode === "plan" && p0.story;
+  const row = (t, x, after) => `<div style="display:grid;grid-template-columns:110px 130px 30px;gap:6px;align-items:center;margin:6px 0"><span>${t}</span>${x}<span>${after || ""}</span></div>`;
+  const d = dialog(title, `<fieldset><legend>Tower and Story</legend>${row("Tower", '<input value="Not Applicable" disabled>')}${row("Story", `<select id="elS"${own ? " disabled" : ""}>${opts(stories.slice().reverse().map(s => s.name), own ? (overPts("supportlines|" + overSel("supportlines")[0]) || {}).story : cur || stories[stories.length - 1].name)}</select>`)}</fieldset>
+    ${kind === "s" ? `<fieldset><legend>Option for Middle Design Strips</legend><label style="margin-left:20px"><input type="checkbox" id="elM"> Create Middle Design Strips</label></fieldset>` : ""}
+    <fieldset><legend>Parameters</legend>${own ? "" : row("Grid System", `<select id="elG">${opts(systems)}</select>`)}${own || kind === "p" ? "" : row("Grid Direction", `<select id="elD">${opts(["X", "Y"])}</select>`)}${kind === "p" ? "" : row(kind === "s" ? "Strip Layer" : "Layer", `<select id="elL">${opts(["A", "B", "Other"])}</select>`)}
+    ${kind === "s" ? `<div style="margin:6px 0 2px">Strip Width</div>${row('<label style="margin-left:18px"><input type="radio" name="elW" value="f"> Fixed</label>', '<input id="elF" disabled>', esc(u))}${row('<label style="margin-left:18px"><input type="radio" name="elW" value="a" checked> Auto</label>', "")}` : ""}</fieldset>`,
+    [["OK", x => { go(x, true); return false; }], ["Close"], ["Apply", x => { go(x, false); return false; }, true]], {width: 330});
+  if (kind === "s") d.querySelectorAll("[name=elW]").forEach(r => r.onchange = () => { const on = q(d, "[name=elW]:checked").value === "f", i = q(d, "#elF"); i.disabled = !on; i.value = on ? i.value || etlN(etlUnit(3657.6)) : ""; });
+  async function go(d, close) {
+    const v = k => (q(d, k) || {}).value, args = {what: {s: "strips", p: "panels", l: "support_lines"}[kind], story: v("#elS")};
+    if (own) args.support_lines = overSel("supportlines"); else args.grid_system = v("#elG");
+    if (v("#elD")) args.direction = v("#elD"); if (v("#elL")) args.layer = v("#elL");
+    if (kind === "s") { args.middle = q(d, "#elM").checked; if (q(d, "[name=elW]:checked").value === "f") { const w = fnum(d, "#elF"); if (!(w > 0)) { formError(d, "The strip width is a number more than zero."); return; } args.width = w; } }
+    return eteApply(d, "lay_out_slab", args, close, etlDone);
+  }
+  return d;
+}
+function etlWidths(strips) {
+  const s = dstrips.find(x => x.name === strips[0]) || {}, u = esc(hmU().l), r = (t, id, v) => `<span>${t}</span><input id="${id}" value="${etlN(v || 0)}"><span>${u}</span>`;
+  const d = dialog("Edit Strip Widths", `<fieldset><legend>Strip Width</legend><label style="display:block"><input type="radio" name="ewW" value="f" checked> Fixed</label><div class="g2" style="grid-template-columns:1fr 100px 24px;margin:6px 0 6px 18px">${r("Start Width Left", "ew0", s.wl)}${r("Start Width Right", "ew1", s.wr)}${r("End Width Left", "ew2", s.el)}${r("End Width Right", "ew3", s.er)}</div>
+    <label style="display:block"><input type="radio" name="ewW" value="a"> Auto, half way to the strips beside it</label></fieldset><p class="kv">${strips.length} selected strip${strips.length === 1 ? "" : "s"}: ${esc(strips.slice(0, 8).join(", "))}</p>`,
+    [["OK", x => { go(x); return false; }], ["Cancel"]], {width: 340});
+  const go = x => { const w = [0, 1, 2, 3].map(i => fnum(x, "#ew" + i)), auto = q(x, "[name=ewW]:checked").value === "a"; if (!auto && w.some(v => !(v >= 0))) return formError(x, "Each width is a number, 0 or more.");
+    return eteApply(x, "lay_out_slab", {what: "strip_widths", strips, ...(auto ? {} : {widths: w})}, true, etlDone); };
+  return d;
+}
+async function etlTendons(from) {
+  const xd = (await hmRun("extra_definitions", {}, true)).result; if (!xd) return;
+  const beams = from.beams, u = esc(hmU().l), F = esc(hmU().f), own = xd.default_jacking || {}, tp = xd.prestress_transfer_patterns || [], fp = xd.prestress_final_patterns || [];
+  if (!(xd.tendon_sections || []).length) return hmSay("Define a tendon section first (Define > Section Properties > Tendon Sections).", true);
+  const r = (t, x, a) => `<span>${t}</span>${x}<span>${a || ""}</span>`, i = (id, v) => `<input id="${id}" value="${v}">`;
+  const d = dialog(beams ? "Add Tendon to Selected Beams" : from.strips ? "Add Tendons Using Selected Strips" : "Add Tendons Using Selected Support Lines", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div>
+      <fieldset><legend>Layout</legend>${beams ? "" : `<label style="display:block"><input type="radio" name="tlH" value="b" checked> Banded</label><label style="display:block"><input type="radio" name="tlH" value="d"> Distributed over the ${from.strips ? "strip" : "span each side"}</label>`}
+        <div class="g2" style="grid-template-columns:1fr 90px 24px;margin-top:6px">${beams ? "" : r("Tendons along Each Line", i("tlN", 4)) + r("Band Width", i("tlB", etlN(etlUnit(1200))), u)}${program === "safe" ? r("Tendon Layer", `<select id="tlL">${opts(["A", "B", "Other"])}</select>`) : ""}</div></fieldset>
+      <fieldset><legend>Vertical Profile</legend><div class="g2" style="grid-template-columns:1fr 130px 24px">${r("Profile", `<select id="tlP">${opts(["Reverse Parabola", "Parabola"])}</select>`)}${r("CGS below Slab Top", i("tlT", etlN(etlUnit(25))), u)}${r("CGS above Slab Bottom", i("tlU", etlN(etlUnit(25))), u)}</div></fieldset></div>
+    <div><fieldset><legend>Tendon</legend><div class="g2" style="grid-template-columns:1fr 130px 40px">${r("Tendon Section", `<select id="tlS">${opts(xd.tendon_sections.map(t => t.name))}</select>`)}${r("Number of Strands", i("tlK", 1))}${r("Tendon System", `<select id="tlY">${opts(["Unbonded", "Bonded"])}</select>`)}</div></fieldset>
+      <fieldset><legend>Jacking and Fixed Losses</legend><div class="g2" style="grid-template-columns:1fr 130px 40px">${r("Transfer Load Pattern", `<select id="tlX">${opts([["", "None"], ...tp.map(p => [p, p])], tp.length && fp.length ? tp[0] : "")}</select>`)}${r("Final Load Pattern", `<select id="tlZ">${opts(fp)}</select>`)}${r("Jacking Stress", i("tlJ", own.stress ?? ""), F + "/" + u + "²")}
+        ${r("Jack From", `<select id="tlE">${opts(["I", "J", "Both"], own.end || "J")}</select>`)}${r("Stressing Losses", i("tlA", own.stressing ?? 0), F + "/" + u + "²")}${r("Long Term Losses", i("tlC", own.long_term ?? 0), F + "/" + u + "²")}</div></fieldset></div></div>
+    <p class="kv">High over the columns and walls each tendon passes, low between them, at mid depth at its ends. Edit Vertical Profile changes one.</p>`, [["OK", x => { go(x); return false; }], ["Cancel"]], {width: 640});
+  const sync = () => { if (!beams) q(d, "#tlB").disabled = q(d, "[name=tlH]:checked").value !== "b"; for (const k of ["Z", "J", "E", "A", "C"]) q(d, "#tl" + k).disabled = !q(d, "#tlX").value; }; d.addEventListener("change", sync); sync();
+  const go = x => { const v = k => q(x, "#tl" + k).value, args = {what: "tendons", ...from, number: beams ? 1 : parseInt(v("N")), top: fnum(x, "#tlT"), bottom: fnum(x, "#tlU"), profile: v("P"), section: v("S"), strands: parseInt(v("K")) || 0, bonded: v("Y") === "Bonded"};
+    if (!(args.number >= 1)) return formError(x, "Give the number of tendons along each line.");
+    if (beams) args.band = 0; else if (q(x, "[name=tlH]:checked").value === "b") args.band = fnum(x, "#tlB"); if (q(x, "#tlL")) args.layer = v("L");
+    if (v("X")) { args.jacking = {transfer_pattern: v("X"), final_pattern: v("Z"), stress: fnum(x, "#tlJ"), end: v("E")}; args.losses = {method: "Fixed", stressing: fnum(x, "#tlA"), long_term: fnum(x, "#tlC")}; }
+    return eteApply(x, "lay_out_slab", args, true, etlDone); };
+  return d;
+}
+// ---- Tendon Vertical Profile, ETABS 23.2's form (picture Edit/Tendon Vertical Profile, 2026-12-30): the tendon drawn along its length in the
+// slab, its high and low points, supports and inflection points dragged there or typed in the span table. Its list has eleven span types; the
+// files show the numbers of the first three only, so the others are listed and cannot be picked (docs/NOT-PROVEN.md). ----
+const tvTypes = ["Linear", "Parabola", "Reverse Parabola", "Partial Parabola - Left", "Partial Parabola - Right", "Partial Reverse Parabola - Left", "Partial Reverse Parabola - Right", "Harped One Point", "Harped Two Points", "Partial Harp - Left", "Partial Harp - Right"];
+const tvCalc = {
+  // The depth under the slab top at x along a span, as SlabDefs.SpanZ has it.
+  depth(s, x) {
+    const L = s.length, cl = v => Math.max(0, Math.min(1, v)); if (!(L > 0)) return s.depth_left;
+    if (s.type === "Linear") { const a = cl(s.a) * L, b = L - cl(s.b) * L; return x <= a ? s.depth_left : x >= b ? s.depth_right : s.depth_left + (s.depth_right - s.depth_left) * (x - a) / (b - a); }
+    const half = (u, w, h, l, r) => { if (w <= 0) return l; const f = h - l; if (s.type === "Parabola" || r <= 1e-12) return l + f * ((w - u) / w) ** 2; if (r >= w) return h - f * (u / w) ** 2; return u >= r ? l + f * (w - u) ** 2 / (w * (w - r)) : h - f * u * u / (w * r); }, xc = s.c * L;
+    return x <= xc ? half(x, xc, s.depth_left, s.depth_low, Math.min(s.a, s.c) * L) : half(L - x, L - xc, s.depth_right, s.depth_low, Math.min(s.b, 1 - s.c) * L);
+  },
+  at(spans, s) { let from = 0; for (let i = 0; i < spans.length; i++) { if (s <= from + spans[i].length + 1e-9 || i === spans.length - 1) return tvCalc.depth(spans[i], Math.max(0, Math.min(spans[i].length, s - from))); from += spans[i].length; } return 0; },
+  // The points of the drawing that move: k = left end, low point, right end of a span, or an inflection point (a, b).
+  nodes(spans) { const out = []; let from = 0; spans.forEach((s, i) => { if (!i) out.push({i, k: "left", s: 0, d: s.depth_left}); if (s.type !== "Linear") out.push({i, k: "low", s: from + s.c * s.length, d: s.depth_low});
+    if (s.type !== "Parabola") { if (s.a > 0) out.push({i, k: "a", s: from + s.a * s.length, d: tvCalc.depth(s, s.a * s.length)}); if (s.b > 0) out.push({i, k: "b", s: from + (1 - s.b) * s.length, d: tvCalc.depth(s, (1 - s.b) * s.length)}); }
+    from += s.length; out.push({i, k: "right", s: from, d: s.depth_right}); }); return out; },
+  // One of them dragged to a place s along the tendon and a depth d, within the limits.
+  move(spans, n, s, d, lim) {
+    const v = spans.map(x => ({...x})), at = v[n.i], from = v.slice(0, n.i).reduce((t, x) => t + x.length, 0), keep = x => lim ? Math.max(lim.top, Math.min(lim.low, x)) : Math.max(0, x), r = (s - from) / at.length, mm = (x, a, b) => Math.max(a, Math.min(b, x));
+    if (n.k === "left") at.depth_left = keep(d);
+    else if (n.k === "low") { at.depth_low = keep(d); at.c = mm(r, Math.max(0.01, at.a), Math.min(0.99, 1 - at.b)); }
+    else if (n.k === "a") at.a = mm(r, 0, at.type === "Linear" ? 1 - at.b : at.c); else if (n.k === "b") at.b = mm(1 - r, 0, at.type === "Linear" ? 1 - at.a : 1 - at.c);
+    else { at.depth_right = keep(d); const next = v[n.i + 1]; if (next) { next.depth_left = at.depth_right; const both = at.length + next.length, l = mm(s - from, both * 0.02, both * 0.98); at.length = l; next.length = both - l; } }
+    return v;
+  },
+  // A support added at s divides its span there at the tendon's height; one taken away joins the two spans beside it.
+  split(spans, s) { let from = 0; for (let i = 0; i < spans.length; i++) { const x = spans[i], l = s - from; if (l > x.length * 0.02 && l < x.length * 0.98) { const d = tvCalc.depth(x, l), part = (len, a, b, o) => ({...x, length: len, depth_left: a, depth_right: b, depth_low: tvCalc.depth(x, o + len / 2), c: 0.5, a: Math.min(x.a, 0.5), b: Math.min(x.b, 0.5)});
+    return [...spans.slice(0, i), part(l, x.depth_left, d, 0), part(x.length - l, d, x.depth_right, l), ...spans.slice(i + 1)]; } from += x.length; } return spans; },
+  join(spans, i) { if (i < 0 || i >= spans.length - 1) return spans; const a = spans[i], b = spans[i + 1]; return [...spans.slice(0, i), {...a, length: a.length + b.length, depth_right: b.depth_right, depth_low: Math.max(a.depth_low, b.depth_low), c: 0.5}, ...spans.slice(i + 2)]; },
+};
+async function tvForm(name) {
+  const xd = (await hmRun("extra_definitions", {}, true)).result, t = xd && xd.tendons.find(x => x.name === name); if (!t) return;
+  const u = esc(hmU().l), slab = t.slab_thickness || 0, len = t.length, R0 = v => +(+v).toPrecision(7), copy = v => v.map(x => ({...x})), first = copy(t.spans);
+  let spans = copy(first), past = [], next = [], pick = null, zoom = 1, mid = len / 2, drag = null;
+  const row = (l, x, a) => `<span>${l}</span>${x}<span>${a || ""}</span>`, ro = (id, w) => `<input id="${id}" readonly style="width:${w || 80}px">`;
+  const tb = [["undo", "↶", "Undo"], ["redo", "↷", "Redo"], 0, ["full", "⤢", "Restore Full View"], ["in", "＋", "Zoom In"], ["out", "－", "Zoom Out"], 0, ["addS", "▲＋", "Add Support Point: then click on the tendon"], ["delS", "▲✕", "Delete the Support Point picked"], 0, ["copy", "⧉", "Copy Vertical Profile"], ["paste", "📋", "Paste Vertical Profile"]];
+  const d = dialog("Tendon Vertical Profile", `<div id="tvB" style="display:flex;gap:4px;margin-bottom:4px">${tb.map(b => b ? `<button type="button" data-t="${b[0]}" title="${b[2]}" style="min-width:26px">${b[1]}</button>` : '<span style="width:8px"></span>').join("")}<span id="tvH" class="kv" style="margin-left:10px"></span></div>
+    <div id="tvG" style="background:#fff;border:1px solid #bbb;height:190px;touch-action:none;user-select:none"></div>
+    <div style="display:flex;gap:8px;align-items:center;margin:8px 0">Story <input value="${esc(t.story)}" readonly style="width:110px">GX ${ro("tvX")}${u} &nbsp; GY ${ro("tvY")}${u} &nbsp; GZ ${ro("tvZ")}${u} &nbsp; S ${ro("tvS")}${u} &nbsp; Z from Datum ${ro("tvD")}${u}</div>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) 220px 300px;gap:10px"><fieldset style="min-width:0"><legend>Span and Other Data</legend><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">Select Tendon <select id="tvN">${opts(xd.tendons.map(x => x.name), name)}</select><span style="flex:1"></span>Datum <input value="0" readonly style="width:60px">${u}</div>
+        <div style="height:200px;overflow:auto;background:#9d9f9f;border:1px solid #555"><table class="list hmgrid" id="tvT" style="width:100%"></table></div></fieldset>
+      <div><fieldset><legend>Span Profile Parameters</legend><div id="tvK" style="background:#fff;border:1px solid #888;height:112px"></div><div id="tvW" style="text-align:center;margin-top:4px"></div></fieldset>
+        <fieldset><legend>Tendon System, Strands and Layer</legend><div class="g2" style="grid-template-columns:1fr 84px">${`<span>Tendon System</span><select id="tvU">${opts(["Bonded", "Unbonded"], t.bonded ? "Bonded" : "Unbonded")}</select><span>Tendon Layer</span><select id="tvL"${program === "safe" ? "" : " disabled"}>${opts(["A", "B", "Other"], t.layer || "Other")}</select><span>Number of Strands</span><input id="tvM" value="${t.strands}">`}</div></fieldset></div>
+      <div><fieldset><legend>Click To:</legend><div style="display:grid;gap:6px"><button type="button" id="tvP">Modify/Show Tendon Plan Layout</button><button type="button" id="tvQ">Show Generated Tendon Point Table...</button><button type="button" id="tvR">Reset Supports and Spans to Default</button></div></fieldset>
+        <fieldset><legend>Tendon Editing Options</legend><label style="display:block"><input type="checkbox" id="tvC" checked> Limit Tendon Vertical Location Within Section</label><div class="g2" style="grid-template-columns:1fr 70px 24px">${row("Max. Top Tendon CGS", '<input id="tv1" value="0">', u)}${row("Min. Bottom Tendon CGS", `<input id="tv2" value="${R0(-slab)}">`, u)}</div><label style="display:block"><input type="checkbox" id="tvO"> Hide Tendon Node Point Note</label></fieldset>
+        <fieldset><legend>Tendon Loads and Losses</legend><div style="display:flex;gap:8px"><button type="button" class="tvJ" style="flex:1">Tendon Loads</button><button type="button" class="tvJ" style="flex:1">Tendon Losses</button></div></fieldset></div></div>`,
+    [["OK", x => { ok(x); return false; }], ["Cancel"]], {width: 1240});
+  const G = q(d, "#tvG"), W = 900, H = 188, lim = () => q(d, "#tvC").checked ? {top: -fnum(d, "#tv1") || 0, low: Math.max(0, -fnum(d, "#tv2") || 0) || slab} : null;
+  const deep = () => Math.max(slab, ...spans.map(s => Math.max(s.depth_left, s.depth_low, s.depth_right))) || 1, view = () => { const w = len / zoom, a = Math.max(0, Math.min(len - w, mid - w / 2)); return [a, a + w]; };
+  const X = s => { const [a, b] = view(); return 34 + (s - a) / (b - a) * (W - 68); }, S = x => { const [a, b] = view(); return a + (x - 34) / (W - 68) * (b - a); }, Y = z => 44 + z / deep() * 120, D = y => (y - 44) / 120 * deep();
+  const plan = s => { let at = 0; for (let i = 1; i < t.points.length; i++) { const [p, r] = [t.points[i - 1], t.points[i]], l = Math.hypot(r[0] - p[0], r[1] - p[1]); if (s <= at + l + 1e-9 || i === t.points.length - 1) { const f = l ? Math.min(1, (s - at) / l) : 0; return [p[0] + f * (r[0] - p[0]), p[1] + f * (r[1] - p[1])]; } at += l; } return t.points[0]; };
+  // The grid lines the tendon crosses and the columns it passes, by place along it.
+  const marks = [], cols = []; { let at = 0; for (let i = 1; i < t.points.length; i++) { const [p, r] = [t.points[i - 1], t.points[i]], l = Math.hypot(r[0] - p[0], r[1] - p[1]);
+    for (const [k, g] of [[0, grids.X], [1, grids.Y]]) for (const x of g) { const e = r[k] - p[k]; if (Math.abs(e) < l * 1e-6) continue; const f = (x.at - p[k]) / e; if (f >= -1e-6 && f <= 1 + 1e-6) marks.push([x.label, at + f * l]); }
+    for (const f of frames) if (f.kind === "column" && f.story === t.story) { const c = f.a, h = Math.max(0, Math.min(1, ((c[0] - p[0]) * (r[0] - p[0]) + (c[1] - p[1]) * (r[1] - p[1])) / (l * l))); if (Math.hypot(p[0] + h * (r[0] - p[0]) - c[0], p[1] + h * (r[1] - p[1]) - c[1]) <= Math.max(slab * 3, len * 0.01)) cols.push(at + h * l); } at += l; } }
+  const set = v => { past.push(copy(spans)); next = []; spans = v; paint(); };
+  function draw_() {
+    const [a, b] = view(), pts = []; for (let i = 0; i <= 160; i++) { const s = a + (b - a) * i / 160; pts.push(`${X(s).toFixed(1)},${Y(tvCalc.at(spans, s)).toFixed(1)}`); }
+    const inView = s => s >= a - 1e-9 && s <= b + 1e-9, note = q(d, "#tvO").checked;
+    G.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%"><rect x="${X(Math.max(a, 0))}" y="${Y(0)}" width="${X(b) - X(a)}" height="${Y(slab) - Y(0)}" fill="#ececec" stroke="#aaa"/>
+      ${cols.filter(inView).map(s => `<rect x="${X(s) - 7}" y="${Y(slab)}" width="14" height="${H - Y(slab)}" fill="#e2e2e2" stroke="#bbb"/>`).join("")}
+      ${marks.filter(m => inView(m[1])).map(m => `<line x1="${X(m[1])}" x2="${X(m[1])}" y1="24" y2="${H}" stroke="#777" stroke-dasharray="8 3 2 3"/><circle cx="${X(m[1])}" cy="14" r="9" fill="#fff" stroke="#777"/><text x="${X(m[1])}" y="18" font-size="10" text-anchor="middle">${esc(m[0])}</text>`).join("")}
+      <line x1="6" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="#e00000"/><polyline points="${pts.join(" ")}" fill="none" stroke="#0fa3b1" stroke-width="2.5"/>
+      ${tvCalc.nodes(spans).map((n, i) => inView(n.s) ? `<circle data-n="${i}" cx="${X(n.s)}" cy="${Y(n.d)}" r="${n.k === "a" || n.k === "b" ? 4 : 5}" fill="${pick && pick.i === n.i && pick.k === n.k ? "#ffd43b" : "#fff"}" stroke="#0b6e78" style="cursor:move"/>${note || n.k === "a" || n.k === "b" ? "" : `<text x="${X(n.s)}" y="${Y(n.d) + 17}" font-size="10" text-anchor="middle">${R0(-n.d)}</text>`}` : "").join("")}</svg>`;
+  }
+  function paint() {
+    draw_(); const i0 = pick ? pick.i : 0, k = spans[i0] || spans[0];
+    const cell = (i, f, v, on) => on ? `<td><input data-i="${i}" data-f="${f}" value="${R0(v)}" style="width:100%;min-width:52px;padding:2px 3px"></td>` : '<td style="background:#d5d5d5"></td>';
+    q(d, "#tvT").innerHTML = `<tr>${["Span", "Profile", ...["L", "A", "B", "C", "D", "ZL", "ZC", "ZD", "ZR"].map(h => `${h}<br>(${u})`)].map(h => `<th>${h}</th>`).join("")}</tr>` + spans.map((s, i) => { const lin = s.type === "Linear", par = s.type === "Parabola";
+      return `<tr style="background:#fff"><td style="background:#bbb">${esc(i === spans.length - 1 ? "Right Cantilever" : i ? "Span " + (i + 1) : "Left Cantilever")}</td><td><select data-i="${i}" data-f="type" style="min-width:118px">${tvTypes.map((x, n) => `<option${x === s.type ? " selected" : ""}${n > 2 ? ' disabled title="No saved file shows this type yet"' : ""}>${esc(x)}</option>`).join("")}</select></td>${cell(i, "length", s.length, spans.length > 1)}${cell(i, "a", s.a * s.length, !par)}${cell(i, "b", s.b * s.length, !par)}${cell(i, "c", s.c * s.length, !lin)}${cell(i, "", 0, false)}${cell(i, "depth_left", -s.depth_left, true)}${cell(i, "depth_low", -s.depth_low, !lin)}${cell(i, "", 0, false)}${cell(i, "depth_right", -s.depth_right, true)}</tr>`; }).join("");
+    q(d, "#tvT").querySelectorAll("[data-f]").forEach(x => x.onchange = () => typed(+x.dataset.i, x.dataset.f, x.value));
+    const sp = {type: k.type, length: 1, depth_left: k.type === "Linear" ? 0.25 : 0.2, depth_low: 0.8, depth_right: k.type === "Linear" ? 0.65 : 0.2, a: 0.15, b: 0.15, c: 0.5}, line = []; for (let i = 0; i <= 60; i++) line.push(`${15 + i * 2.5},${15 + tvCalc.depth(sp, i / 60) * 80}`);
+    const w = (x, y, s) => `<text x="${x}" y="${y}" font-size="9">${s}</text>`;
+    q(d, "#tvK").innerHTML = `<svg viewBox="0 0 180 110" style="width:100%;height:100%"><path d="M15 6V104M165 6V104" stroke="#a52" stroke-dasharray="5 3"/><path d="M15 92H165" stroke="#333"/><polyline points="${line.join(" ")}" fill="none" stroke="#4353a4" stroke-width="2"/>${w(74, 104, "Span L")}${k.type === "Parabola" ? "" : w(22, 12, "A") + w(150, 12, "B")}${k.type === "Linear" ? "" : w(92, 90, "ZC")}${w(18, 46, "ZL")}${w(148, 60, "ZR")}</svg>`;
+    q(d, "#tvW").textContent = k.type; for (const [b, on] of [["undo", past.length], ["redo", next.length], ["delS", pick && pick.k === "right" && pick.i < spans.length - 1], ["paste", etlClip && xd.tendons.some(x => x.name === etlClip)]]) q(d, `[data-t=${b}]`).disabled = !on;
+  }
+  function typed(i, f, v) {
+    const s = copy(spans), x = s[i]; if (f === "type") { x.type = v; if (v !== "Parabola" && !x.a && !x.b) x.a = x.b = 0.1; if (v === "Linear") x.depth_low = (x.depth_left + x.depth_right) / 2; pick = {i, k: "right"}; return set(s); }
+    const n = Number(String(v).replace(",", ".")), l = lim(); formError(d, "");
+    const bad = !isFinite(n) || String(v).trim() === "" ? "Enter a number." : f.startsWith("depth") && (n > 1e-9 || l && (-n < l.top - 1e-9 || -n > l.low + 1e-9)) ? `The tendon stays within the section: from ${R0(l ? -l.top : 0)} to ${R0(-(l ? l.low : slab))}.`
+      : f === "a" && !(n >= 0 && n <= (x.type === "Linear" ? 1 - x.b : x.c) * x.length + 1e-9) ? "A ends before the low point." : f === "b" && !(n >= 0 && n <= (x.type === "Linear" ? 1 - x.a : 1 - x.c) * x.length + 1e-9) ? "B ends before the low point." : f === "c" && !(n > 0 && n < x.length) ? "C is inside the span." : f === "length" && !(n > 0) ? "A span has a length." : "";
+    if (bad) { formError(d, bad); return paint(); }
+    if (f === "length") { const o = s[i + 1] || s[i - 1], both = x.length + o.length; if (n >= both) { formError(d, "The span beside it has no length left."); return paint(); } o.length = both - n; x.length = n; }
+    else if (f.startsWith("depth")) { x[f] = -n; if (f === "depth_right" && s[i + 1]) s[i + 1].depth_left = -n; if (f === "depth_left" && i) s[i - 1].depth_right = -n; }
+    else x[f] = n / x.length;
+    set(s);
+  }
+  let adding = false; const spot = e => { const r = G.getBoundingClientRect(), k = Math.min(r.width / W, r.height / H); return [(e.clientX - r.left - (r.width - W * k) / 2) / k, (e.clientY - r.top - (r.height - H * k) / 2) / k]; };
+  G.onpointerdown = e => { const [x] = spot(e); if (adding) { adding = false; q(d, "#tvH").textContent = ""; return set(tvCalc.split(spans, S(x))); } const c = e.target.closest("[data-n]"); if (!c) { pick = null; return paint(); } pick = tvCalc.nodes(spans)[+c.dataset.n]; drag = {n: pick, was: copy(spans), moved: false}; G.setPointerCapture(e.pointerId); paint(); };
+  G.onpointermove = e => { const [x, y] = spot(e), s = Math.max(0, Math.min(len, S(x))), z = tvCalc.at(spans, s), p = plan(s); q(d, "#tvX").value = R0(p[0]).toPrecision(6); q(d, "#tvY").value = R0(p[1]).toPrecision(6); q(d, "#tvS").value = R0(s).toPrecision(5); q(d, "#tvD").value = (-z).toPrecision(4); q(d, "#tvZ").value = (t.datum - z).toPrecision(6);
+    if (drag) { drag.moved = true; spans = tvCalc.move(drag.was, drag.n, S(x), D(y), lim()); draw_(); } };
+  G.onpointerup = () => { if (drag && drag.moved) { past.push(drag.was); next = []; } drag = null; paint(); };
+  G.onwheel = e => { e.preventDefault(); const s = S(spot(e)[0]); zoom = Math.max(1, Math.min(40, zoom * (e.deltaY < 0 ? 1.25 : 0.8))); mid = zoom === 1 ? len / 2 : mid + (s - mid) * 0.2; draw_(); };
+  d.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { const a = b.dataset.t;
+    if (a === "undo" && past.length) { next.push(copy(spans)); spans = past.pop(); paint(); } else if (a === "redo" && next.length) { past.push(copy(spans)); spans = next.pop(); paint(); }
+    else if (a === "full") { zoom = 1; draw_(); } else if (a === "in" || a === "out") { zoom = Math.max(1, Math.min(40, zoom * (a === "in" ? 1.5 : 1 / 1.5))); if (pick) mid = pick.s; draw_(); }
+    else if (a === "addS") { adding = true; q(d, "#tvH").textContent = "Click where the new support is."; } else if (a === "delS" && pick) { const i = pick.i; pick = null; set(tvCalc.join(spans, i)); }
+    else if (a === "copy") { etlClip = name; hmSay(`Copied the vertical profile of tendon ${name} as it is in the model.`); paint(); }
+    else if (a === "paste") { const o = xd.tendons.find(x => x.name === etlClip); if (o) set(o.spans.map(s => ({...s, length: s.length * len / o.length}))); } });
+  q(d, "#tvN").onchange = e => { const n = e.target.value; if (JSON.stringify(spans) !== JSON.stringify(first)) { e.target.value = name; return formError(d, "OK keeps what you changed, Cancel drops it: do one of them before another tendon."); } d.close(); tvForm(n); };
+  q(d, "#tvO").onchange = draw_; q(d, "#tvP").onclick = () => { d.close(); hmExtras("tendons", {name}); }; d.querySelectorAll(".tvJ").forEach(b => b.onclick = () => { d.close(); hmExtras("tendons", {name}); });
+  q(d, "#tvQ").onclick = () => { const rows = []; let at = 0; const stops = new Set([0, len]); spans.forEach(s => { for (let i = 1; i <= 10; i++) stops.add(R0(at + s.length * i / 10)); at += s.length; });
+    [...stops].sort((a, b) => a - b).forEach((s, i) => { const p = plan(s), z = tvCalc.at(spans, s); rows.push([i + 1, R0(s), R0(p[0]), R0(p[1]), R0(t.datum - z), R0(-z)]); });
+    dialog("Generated Tendon Point Table", `<div style="max-height:360px;overflow:auto"><table class="list" style="width:100%"><tr>${["Point", "S", "GX", "GY", "GZ", "Z from Datum"].map((h, i) => `<th>${h}${i ? ` (${u})` : ""}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map(v => `<td>${v}</td>`).join("")}</tr>`).join("")}</table></div>`, [["OK"]], {width: 520}); };
+  q(d, "#tvR").onclick = async () => { const j = await hmRun("lay_out_slab", {what: "default_spans", tendons: [name], top: etlUnit(25), bottom: etlUnit(25)}, true); if (!j.ok) return formError(d, j.error); formError(d, ""); pick = null; set(j.result.spans); };
+  const ok = x => { const n = parseInt(q(x, "#tvM").value); if (!(n >= 1)) return formError(x, "A tendon has 1 strand at least.");
+    return eteApply(x, "draw_tendon", {name, story: t.story, points: t.points, spans, section: t.section, strands: n, bonded: q(x, "#tvU").value === "Bonded", ...(t.jacking ? {jacking: t.jacking} : {}), ...(t.losses ? {losses: t.losses} : {}), ...(program === "safe" ? {layer: q(x, "#tvL").value} : {})}, true); };
+  paint(); return d;
+}
 // ---- Engine Commands (Ctrl+Alt+E): the Engine's own items that ETABS's menus have not got. ETABS has no "Engine
 // Extras" menu (Ahmed 2026-12-15: every menu identical), so each ETABS menu builder hands its Engine-only items to
 // etnStash instead of showing them (File: Model for ETABS, review pack results, SAP2000 .s2k; Define: tendon sections,
@@ -14165,7 +14364,7 @@ function etnCommands() {
   if (!window.cpmLive || !ecOn()) return;
   menus(); // the menu builders hand etnStash the items as they stand now (greyed, ticked)
   const rows = [], walk = (list, path) => { for (const it of list || []) { if (!it) continue; if (Array.isArray(it[1])) walk(it[1], path + it[0] + " > "); else if (it[1]) rows.push({label: path + it[0], act: it[1], off: !!it[3]}); } };
-  for (const k of ["Model", "View", "File", "Define", "Draw", "Analyze", "Design", "Detailing", "Options", "Tools"]) { const before = rows.length; walk(forProgram({x: (etnStash.items || {})[k] || []}).x, ""); rows.splice(before, 0, ...(rows.length > before ? [{group: k}] : [])); }
+  for (const k of ["Model", "View", "File", "Edit", "Define", "Draw", "Analyze", "Design", "Detailing", "Options", "Tools"]) { const before = rows.length; walk(forProgram({x: (etnStash.items || {})[k] || []}).x, ""); rows.splice(before, 0, ...(rows.length > before ? [{group: k}] : [])); }
   const html = rows.map((r, i) => r.group ? `</optgroup><optgroup label="${esc(r.group)}">` : `<option value="${i}"${r.off ? " disabled" : ""}>${esc(r.label)}${ticked(r.act) ? " (on)" : ""}</option>`).join("").replace(/^<\/optgroup>/, "") + "</optgroup>";
   const run = d => { const r = rows[+q(d, "#ecL").value]; if (!r || r.off) return false; d.close(); act(r.act); return false; };
   const d = dialog("Engine Commands", `<select id="ecL" size="18" style="width:100%;min-width:360px">${html}</select>`, [["Run", run], ["Close"]], {width: 420});
@@ -16417,8 +16616,7 @@ const etsJointStory = n => { const q = pointXyz.get(String(n)); if (!q) return "
 const etsLabel = n => String(n).replace(/@.*$/, "");
 const etsKinds = [["Joints", "joint"], ["Columns", "column"], ["Beams", "beam"], ["Braces", "brace"], ["Null Lines", "nullframe"], ["Walls", "wall"], ["Floors", "floor"], ["Null Areas", "nullarea"], ["Openings", "opening"], ["Links", "link"], ["Null Links", "nulllink"]];
 // SAFE 20.1's Select by Object Type list, in its order (field/reference-forms/safe/Select, Ehab's PC 2026-12-15): no
-// links; its strips, tendons, support lines and slab rebar by layer, and slab panels. The Engine draws strips and tendons
-// but has no selectable object for them, slab panels, support lines or slab rebar, so those select nothing.
+// links; its strips, tendons, support lines and slab rebar by layer, and slab panels (selectable since 2026-12-31).
 const etsKindsSafe = [["Joints", "joint"], ["Columns", "column"], ["Beams", "beam"], ["Braces", "brace"], ["Null Lines", "nullframe"], ["Walls", "wall"], ["Floors", "floor"], ["Null Areas", "nullarea"], ["Openings", "opening"],
   ["Strips Layer A", "stripA"], ["Strips Layer B", "stripB"], ["Strips Layer Other", "stripO"], ["Tendons Layer A", "tendonA"], ["Tendons Layer B", "tendonB"], ["Tendons Layer Other", "tendonO"], ["Slab Panels", "panel"],
   ["Support Lines Layer A", "supportA"], ["Support Lines Layer B", "supportB"], ["Support Lines Layer Other", "supportO"], ["Slab Rebars Layer A", "rebarA"], ["Slab Rebars Layer B", "rebarB"], ["Slab Rebars Layer Other", "rebarO"]];
@@ -16436,7 +16634,7 @@ function etsList(title, legend, names, pick, o) {
   const filterBox = o.filter ? `<fieldset><legend>Filter</legend><div style="display:flex;gap:6px"><input id="esF" style="flex:1"><button id="esC">Clear Filter</button></div></fieldset>` : "";
   const d = dialog(title, `${storyBox}${filterBox}<fieldset><legend>${esc(legend)}</legend><select id="esL" multiple size="${o.rows || 16}" style="width:100%;min-width:240px">${names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select></fieldset>`,
     [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 360, float: true});
-  const go = (x, on) => { const chosen = [...q(x, "#esL").selectedOptions].map(op => op.value); if (!chosen.length) return hmSay("Pick at least one in the list.", true); const st = o.story ? q(x, "#esS").value : "All"; Promise.resolve(pick(chosen, st)).then(r => etsApply(on, r.ids, r.joints)); };
+  const go = (x, on) => { const chosen = [...q(x, "#esL").selectedOptions].map(op => op.value); if (!chosen.length) return hmSay("Pick at least one in the list.", true); const st = o.story ? q(x, "#esS").value : "All"; Promise.resolve(pick(chosen, st, on)).then(r => etsApply(on, r.ids, r.joints)); };
   if (o.filter) { const f = q(d, "#esF"), paint = () => { const t = f.value.toLowerCase(); q(d, "#esL").innerHTML = names.filter(n => n.toLowerCase().includes(t)).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join(""); }; f.oninput = paint; q(d, "#esC").onclick = () => { f.value = ""; paint(); }; }
   const l = q(d, "#esL"); if (l.options.length) l.options[0].selected = true;
   return d;
@@ -16464,8 +16662,11 @@ async function etsForm(what) {
   const defs = await hmDefs(), objs = etsObjs(), byKind = k => objs.filter(o => k === "floor" ? o.kind === "floor" || o.kind === "ramp" : o.kind === k);
   const ids = list => list.map(o => o.id);
   switch (what) {
-    case "type": { const kinds = program === "safe" ? etsKindsSafe : etsKinds; return etsList("Select by Object Type", "Object Type", kinds.map(k => k[0]), chosen => {
+    case "type": { const kinds = program === "safe" ? etsKindsSafe : etsKinds; return etsList("Select by Object Type", "Object Type", kinds.map(k => k[0]), (chosen, st, picking) => {
       const ks = chosen.map(c => kinds.find(k => k[0] === c)[1]);
+      const lay = (what, list, of) => list.forEach(o => { const l = {A: "A", B: "B"}[String(o.layer || "").toUpperCase()] || "O"; if (ks.includes(of + l)) selO[picking ? "add" : "delete"](what + "|" + o.name); });
+      lay("strips", dstrips, "strip"); lay("tendons", tendons, "tendon"); for (const [k, w, f] of [["support_line", "supportlines", "support"], ["slab_rebar", "slabrebar", "rebar"]]) lay(w, (edx.panels || []).filter(o => o.kind === k), f);
+      if (ks.includes("panel")) (edx.panels || []).filter(o => o.kind === "slab_panel").forEach(o => selO[picking ? "add" : "delete"]("slabpanels|" + o.name));
       return {ids: ids(objs.filter(o => ks.some(k => k === "floor" ? o.kind === "floor" || o.kind === "ramp" : o.kind === k))), joints: ks.includes("joint") ? points.map(p => String(p[0])) : []};
     }, {rows: program === "safe" ? kinds.length : 16}); }
     case "material": { const mats = (defs.materials || []).map(m => m.name || m); return etsList("Select by Material Property", et ? "Materials" : "Material Properties", et ? byName(mats) : mats, chosen => ({ids: ids(objs.filter(o => chosen.includes(sectionMat.get(o.section) || ((defs.frame_sections || []).concat(defs.shell_sections || []).find(s => s.name === o.section) || {}).material)))}), {filter: !et}); }
@@ -17183,7 +17384,7 @@ function eteEditMenu() {
   const beams = fr.filter(n => { const o = [...sel].map(objOf).find(x => x && x.name === n); return o && o.kind === "beam"; });
   const walls = ar.filter(n => { const o = [...sel].map(objOf).find(x => x && x.name === n); return o && o.kind === "wall"; });
   return [[s.undo ? "Undo " + s.undo : "Undo", "m:undo", "Ctrl+Z", !s.undo], [s.redo ? "Redo " + s.redo : "Redo", "m:redo", "Ctrl+Y", !s.redo], 0,
-    ["Cut", "m:ete:cut", "Ctrl+X", !objs && !links], ["Copy", "m:ete:copy", "Ctrl+C", !objs && !links], ["Paste...", "m:ete:paste", "Ctrl+V", !ete.clip], ["Delete", "m:delete", "Delete", !objs && !links], 0,
+    ["Cut", "m:ete:cut", "Ctrl+X", !objs && !links], ["Copy", "m:ete:copy", "Ctrl+C", !objs && !links], ["Paste...", "m:ete:paste", "Ctrl+V", !ete.clip], ["Delete", "m:delete", "Delete", !objs && !links && !selO.size], 0,
     ["Add to Model from Template", [["Add 2D Structure...", "m:ete:tpl2d"], ["Add 3D Structure...", "m:ete:tpl3d"]]], 0,
     ["Edit Stories and Grid Systems...", "m:storyGrid"], 0, ["Add Grid Lines at Selected Joints...", "m:ete:gridAtJoints"], ["Grid Options", [["Glue Joints to Grids", "m:ete:glue"], ["Lock Onscreen Grid System Edit", "m:ete:lockGrid"]]], 0,
     ["Interactive Database...", "m:ete:idb", "Ctrl+E"], 0,
@@ -17199,8 +17400,7 @@ function eteEditMenu() {
     // submenus are not pictured: all but tendons hold the Engine's own lists (slab panels and support lines since
     // 2026-12-23).
     ["Edit Links", [["Reverse Link Connectivity", "m:ete:revLinks", "", !links]], "", !frames.some(f => f.other === "link")], 0,
-    ["Add/Edit Tendons", [], "", true], 0, ["Add/Edit Slab Rebar", [["Slab Rebar...", "m:ex:slabrebar"]]], 0, ["Add/Edit Slab Panels", [["Slab Panels...", "m:ex:slabpanels"]]], 0,
-    ["Add/Edit Support Lines", [["Support Lines...", "m:ex:supportlines"]]], 0, ["Add/Edit Design Strips", [["Design Strips...", "m:ex:strips"]]], 0,
+    ...etlMenu(beams), 0,
     ["Auto Relabel All", "m:ete:relabel"]];
 }
 // SAFE 20.1's Edit menu: ETABS's (the same platform), with Edit Grid Systems... for Edit Stories and Grid Systems
@@ -17209,9 +17409,8 @@ function eteEditMenu() {
 // System Data, Quick Cartesian Grids and Reference Points were (field/reference-forms/safe/Edit, Ehab's PC 2026-12-15).
 function safeEditMenu() {
   const out = eteEditMenu().filter(x => !x || x[0] !== "Edit Links").map(x => x && x[1] === "m:storyGrid" ? ["Edit Grid Systems...", "m:storyGrid"] : x);
-  // Add/Edit Tendons, empty and grey in ETABS's picture, holds the Engine's tendon list as the four after it hold theirs (Ahmed
-  // 2026-12-30: SAFE is where the tendons are, and nothing in the menus opened one again once it was drawn).
-  const t = out.findIndex(x => x && x[0] === "Add/Edit Tendons"); if (t >= 0) out[t] = ["Add/Edit Tendons", [["Tendons...", "m:ex:tendons"]]];
+  // SAFE is where the tendons are, and its menu is not pictured: Add/Edit Tendons is never grey there (Ahmed 2026-12-30).
+  const t = out.find(x => x && x[0] === "Add/Edit Tendons"); if (t) t[3] = false;
   return out.filter((x, i) => x || (i > 0 && out[i - 1] && i < out.length - 1));
 }
 function etePick(d, n, done) {
@@ -17470,10 +17669,19 @@ function eteAlign() {
       const rows = eteNearest(joints, segs);
       return eteApply(d, "align_joints", {mode, joints: rows}, close);
     }
-    // Trim and Extend: the last frame selected is the boundary, as the program takes it.
-    const names = hmSelected("f"); if (names.length < 2) { formError(d, "Select the frames to " + mode + " and, last, the frame to " + mode + " them to."); return; }
-    await eteApply(d, "align_joints", {mode, objects: names.slice(0, -1), boundary: names[names.length - 1]}, close, () => { sel.clear(); selChanged(); });
+    await eteTrim(d, mode, close);
   }
+}
+// Trim and Extend, ETABS's and SAP2000's (Ahmed 2026-12-31): the frames whose end joint is selected, strips and tendons go to the nearest of the
+// other frames and shell edges selected. With no joint selected the last frame is the boundary of the others, as before.
+async function eteTrim(d, mode, close) {
+  const names = hmSelected("f"), shells = hmSelected("a"), strips = overSel("strips"), tends = overSel("tendons"), ends = [...selJ].map(n => pointXyz.get(String(n))).filter(Boolean);
+  if (!ends.length && !strips.length && !tends.length) {
+    if (names.length < 2) { formError(d, `Select what to ${mode} (a frame and the joint at the end to ${mode}${program === "sap2000" ? "" : ", a design strip or a tendon"}) and the frames or shells to ${mode} it to.`); return; }
+    return eteApply(d, "align_joints", {mode, objects: names.slice(0, -1), boundary: names[names.length - 1]}, close, () => { sel.clear(); selChanged(); });
+  }
+  return eteApply(d, "align_joints", {mode, objects: [...names, ...shells], ends: ends.map(e => e.slice(0, 3)), strips, tendons: tends}, close, j => {
+    sel.clear(); selJ.clear(); selChanged(); const off = (j.result || {}).off_level || []; if (off.length) hmSay(`Not changed, because the new end would be between two levels: ${off.join(", ")}.`, true); });
 }
 function eteExtrude(what) {
   // Extrude Joints to Frames / Frames to Shells: Linear (dx, dy, dz, Number) or Radial (about a point, Angle, Number, Total Drop).
@@ -18173,6 +18381,8 @@ async function modelAct(a) {
   if (a === "look:start") return stpShow();
   if (a === "arch:place") return archOptions();
   if (a === "site:criteria") return siteCriteria();
+  if (a === "histSpectra") return hsForm();
+  if (a.startsWith("etl:")) return etlAct(a.slice(4));
   if (a.startsWith("cleanup:")) return ({compare: cuCompare, unused: cuUnused, rename: cuRename})[a.slice(8)]();
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
@@ -18285,6 +18495,11 @@ async function hmDelete() {
   if (links_.length && !(await edxLinks("delete"))) return;
   // SAP2000's cables, tendons, solids and links are deleted by Del too (found 2026-12-23: Del said to select an object first).
   let others_ = 0; if (program === "sap2000") for (const kind of ["cable", "tendon", "solid", "link"]) { const objects = sapOtherSelected(kind); if (!objects.length) continue; const j = await hmRun("draw_sap_object", {kind, delete: true, objects}); if (!j.ok) return; others_ += objects.length; }
+  for (const k of [...selO]) {
+    const i = k.indexOf("|"), what = k.slice(0, i), name = k.slice(i + 1), kind = {slabpanels: "slab_panel", supportlines: "support_line"}[what], story = (overPts(k) || {}).story;
+    const j = kind ? await hmRun("draw_panel_object", {kind, name, delete: true}) : await hmRun({tendons: "draw_tendon", strips: "define_strip", slabrebar: "draw_slab_rebar"}[what], {name, delete: true, ...(what === "tendons" && story ? {story} : {})});
+    if (!j.ok) return; selO.delete(k); others_++;
+  }
   if (!frames_.length && !areas_.length) { if (others_) { sel.clear(); selChanged(); hmSay(`Deleted ${others_} objects. Edit > Undo brings them back.`); } return links_.length || others_ ? undefined : hmSay("Select the objects to delete first.", true); }
   const j = await hmRun("delete_objects", {frames: frames_, areas: areas_});
   if (j.ok) { sel.clear(); selChanged(); hmSay(`Deleted ${frames_.length + areas_.length + others_} objects. Edit > Undo brings them back.`); }
@@ -30853,12 +31068,12 @@ async function hmExtras(what, direct) {
       const l = (c && c.losses) || (own ? {method: "Fixed", stressing: own.stressing, long_term: own.long_term, curvature: 0.07} : null);
       const dd = dialog("Tendon Data", `<div class="g2"><span>Tendon Name</span><input id="xN" value="${esc(c ? c.name : "T" + (xd.tendons.length + 1))}" ${c ? "disabled" : ""}><span>Story (slab)</span><select id="xSt">${opts(xd.stories, c ? c.story : xd.slab_story)}</select><span>Tendon section</span><select id="xS">${opts(xd.tendon_sections.map(t => t.name), c ? c.section : "")}</select><span>Number of strands</span><input id="xK" type="number" value="${c ? c.strands : 1}"><span>Bonded</span><input id="xB" type="checkbox" ${c && c.bonded ? "checked" : ""}></div>
         <fieldset><legend>Plan, through the points (x y, one per line)</legend><textarea id="xP" rows="3" style="width:100%">${c ? c.points.map(p => p.join(" ")).join("\n") : "0 0\n8 0"}</textarea></fieldset>
-        <fieldset><legend>Vertical profile, span by span (depth of the tendon below the slab top, ${u.l}; length 0: the rest)</legend><table class="list hmgrid" id="xV"><tr><th>Length</th><th>Depth left</th><th>Depth low point</th><th>Depth right</th><th>A</th><th>B</th><th>C</th></tr>${sp.map(s => `<tr>${["length", "depth_left", "depth_low", "depth_right", "a", "b", "c"].map(k => `<td><input data-k="${k}" type="number" step="any" value="${s[k]}"></td>`).join("")}</tr>`).join("")}</table><button type="button" id="xAdd">Add span</button></fieldset>
+        <fieldset><legend>Vertical profile, span by span (depth of the tendon below the slab top, ${u.l}; length 0: the rest)</legend><table class="list hmgrid" id="xV"><tr><th>Length</th><th>Depth left</th><th>Depth low point</th><th>Depth right</th><th>A</th><th>B</th><th>C</th><th>Profile</th></tr>${sp.map(s => `<tr>${["length", "depth_left", "depth_low", "depth_right", "a", "b", "c"].map(k => `<td><input data-k="${k}" type="number" step="any" value="${s[k]}"></td>`).join("")}<td><select data-k="type">${opts(tvTypes.slice(0, 3), s.type || "Reverse Parabola")}</select></td></tr>`).join("")}</table><button type="button" id="xAdd">Add span</button></fieldset>
         <fieldset><legend>Jacking</legend><div class="g2"><span>Transfer load pattern</span><select id="xJT">${opts([["", "None (no jacking load)"]].concat(xd.prestress_transfer_patterns.map(p => [p, p])), j ? j.transfer_pattern : (xd.prestress_transfer_patterns[0] || ""))}</select><span>Final load pattern</span><select id="xJF">${opts(xd.prestress_final_patterns, j ? j.final_pattern : xd.prestress_final_patterns[0])}</select><span>Jacking stress, ${u.f}/${u.l}²</span><input id="xJS" type="number" step="any" value="${j ? j.stress : own ? own.stress : ""}"><span>Jack from</span><select id="xJE">${opts([["I", "I end"], ["J", "J end"], ["Both", "Both ends"]], j ? j.end : own ? "J" : "Both")}</select></div></fieldset>
         <fieldset><legend>Losses</legend><div class="g2"><span>Method</span><select id="xLM">${opts([["", "None"], ["Fixed", "Fixed stress"], ["Percent", "Percentage of the jacking stress"], ["Detailed", "Detailed calculation"]], l ? l.method : "")}</select><span>Stressing losses</span><input id="xLS" type="number" step="any" value="${l ? l.stressing : 0}"><span>Long-term losses</span><input id="xLT" type="number" step="any" value="${l ? l.long_term : 0}"></div>
           <div class="g2" title="Detailed calculation only"><span>Curvature coefficient</span><input id="xLC" type="number" step="any" value="${l ? l.curvature || 0 : 0.07}"><span>Wobble coefficient</span><input id="xLW" type="number" step="any" value="${l ? l.wobble || 0 : 0}"><span>Anchorage set slip</span><input id="xLA" type="number" step="any" value="${l ? l.anchor_slip || 0 : 0}"><span>Elastic shortening stress</span><input id="xLE" type="number" step="any" value="${l ? l.elastic_shortening || 0 : 0}"><span>Creep stress</span><input id="xLCr" type="number" step="any" value="${l ? l.creep || 0 : 0}"><span>Shrinkage stress</span><input id="xLSh" type="number" step="any" value="${l ? l.shrinkage || 0 : 0}"><span>Steel relaxation stress</span><input id="xLR" type="number" step="any" value="${l ? l.relaxation || 0 : 0}"></div></fieldset>`,
         [["OK", d => {
-          const spans = [...d.querySelectorAll("#xV tr")].slice(1).map(r => { const o = {}; r.querySelectorAll("[data-k]").forEach(x => o[x.dataset.k] = parseFloat(x.value) || 0); return o; });
+          const spans = [...d.querySelectorAll("#xV tr")].slice(1).map(r => { const o = {}; r.querySelectorAll("[data-k]").forEach(x => o[x.dataset.k] = x.tagName === "SELECT" ? x.value : parseFloat(x.value) || 0); return o; });
           const args = {name: q(d, "#xN").value.trim(), story: q(d, "#xSt").value, section: q(d, "#xS").value, strands: parseInt(q(d, "#xK").value) || 1, bonded: q(d, "#xB").checked, spans,
             points: q(d, "#xP").value.split("\n").map(l => l.trim().split(/[\s,;]+/).map(parseFloat)).filter(p => p.length === 2 && p.every(isFinite))};
           if (q(d, "#xJT").value) args.jacking = {transfer_pattern: q(d, "#xJT").value, final_pattern: q(d, "#xJF").value, stress: fnum(d, "#xJS"), end: q(d, "#xJE").value};
@@ -36174,6 +36389,59 @@ const sapMatch = {
     return {th: cur.map((v, i) => [rec[i][0], Math.round(v * 1e7) / 1e7]), spec: spec.map((T, i) => [T, matched[i]]), specRef: spec.map((T, i) => [T, before[i]]), f1, f2};
   },
 };
+// ---- Engine Commands > Response Spectra of a Time History (Ahmed 2026-12-31, from Yousef's program; built on the matching form's own oscillator): the spectra of any
+// history with equal time steps, for several damping ratios at once, each widened to both sides if asked. ETABS's View Response Spectrum is for a matched history alone. ----
+const hsCalc = {
+  // "0, 0.05; 0.1" as ratios from 0 to below 1, each once and in order; null for anything else.
+  dampings(text) { const v = String(text).split(/[;,\s]+/).filter(Boolean).map(Number); return v.length && v.length <= 8 && v.every(x => x >= 0 && x < 1) ? [...new Set(v)].sort((a, b) => a - b) : null; },
+  // The same record with equal steps, or null: the oscillator is exact for a record that is linear between equal steps.
+  steps(pts) { if (!pts || pts.length < 3) return null; const dt = (pts[pts.length - 1][0] - pts[0][0]) / (pts.length - 1); return dt > 0 && pts.every((p, i) => Math.abs(p[0] - pts[0][0] - i * dt) <= 1e-3 * dt + 1e-6) ? dt : null; },
+  // Widened by a share w of the frequency: at each period the largest value between the frequencies f (1 - w) and f (1 + w), the curve being straight between its points.
+  widen(pts, w) {
+    if (!(w > 0)) return pts.map(p => p.slice());
+    return pts.map(([T]) => { const a = T / (1 + w), b = w < 1 ? T / (1 - w) : Infinity; let v = Math.max(RS.interp(pts, Math.max(a, pts[0][0])), RS.interp(pts, Math.min(b, pts[pts.length - 1][0]))); for (const p of pts) if (p[0] >= a && p[0] <= b && p[1] > v) v = p[1]; return [T, v]; });
+  },
+  // PSA as it is, PSV = PSA / w, SD = PSA / w^2.
+  as(pts, kind) { return pts.map(([T, a]) => { const w = 2 * Math.PI / T; return [T, kind === "SD" ? a / (w * w) : kind === "PSV" ? a / w : a]; }); },
+  curves(pts, o) { const dt = hsCalc.steps(pts), acc = pts.map(p => p[1]), T = []; for (let i = 0; o.from + i * o.step <= o.to * (1 + 1e-9); i++) T.push(+(o.from + i * o.step).toPrecision(10));
+    return o.dampings.map(z => ({z, pts: hsCalc.as(hsCalc.widen(T.map(t => [t, sapMatch.sa(acc, dt, t, z)]), o.widen), o.kind)})); },
+};
+async function hsForm() {
+  const a = await hmAnalysis(), list = a.functions.filter(f => f.kind === "history"), colours = ["#1010e0", "#e00000", "#008000", "#c06000", "#8000a0", "#008080", "#606060", "#000"];
+  if (!list.length) return dialog("Response Spectra of a Time History", `<p style="max-width:380px">The model has no time history function. Define > Functions > Time History makes one or reads one from a file.</p>`, [["Close"]], {width: 420});
+  const d = dialog("Response Spectra of a Time History", `<div style="display:flex;gap:12px"><div style="width:270px"><fieldset style="margin:0"><legend>Time History</legend><select id="hsF" style="width:100%">${opts(list.map(f => f.name))}</select></fieldset>
+      <fieldset><legend>Spectra</legend><div class="g2" style="grid-template-columns:1fr 100px"><span>Damping Ratios</span><input id="hsZ" value="0.02, 0.05, 0.1"><span>Ordinate</span><select id="hsK">${opts([["PSA", "PSA"], ["PSV", "PSV"], ["SD", "SD"]], "PSA")}</select><span>Widening, % of Frequency</span><input id="hsW" value="0"></div></fieldset>
+      <fieldset><legend>Periods, sec</legend><div class="g2" style="grid-template-columns:1fr 100px"><span>From</span><input id="hsA" value="0.02"><span>To</span><input id="hsB" value="4"><span>Step</span><input id="hsS" value="0.02"></div></fieldset>
+      <fieldset><legend>Save as Response Spectrum Function</legend><div class="g2" style="grid-template-columns:1fr 100px"><span>Damping Ratio</span><select id="hsD"></select><span>Name</span><input id="hsN"></div><div style="text-align:center;margin-top:6px"><button type="button" id="hsSave">Save Function</button></div></fieldset></div>
+    <div style="flex:1"><div id="hsG" style="width:480px"></div><div id="hsL" style="display:flex;gap:12px;flex-wrap:wrap;margin:6px 0"></div><div style="height:180px;overflow:auto;border:1px solid var(--line,#bbb)"><table class="list" id="hsT" style="width:100%"></table></div><p class="note">In the units of the history's own values; PSV and SD use the same length.</p></div></div>`,
+    [["Copy Table", () => { if (navigator.clipboard && now) navigator.clipboard.writeText(rows().map(r => r.join("\t")).join("\n")).then(() => hmSay("Copied the spectra.")).catch(() => {}); return false; }], ["Close"]], {width: 800});
+  let now = null;
+  const rows = () => [["Period", ...now.map(c => `${q(d, "#hsK").value} ${c.z}`)], ...now[0].pts.map((p, i) => [p[0], ...now.map(c => +c.pts[i][1].toPrecision(6))])];
+  const read = () => {
+    const f = list.find(x => x.name === q(d, "#hsF").value), z = hsCalc.dampings(q(d, "#hsZ").value), n = k => fnum(d, "#hs" + k), o = {dampings: z, kind: q(d, "#hsK").value, widen: n("W") / 100, from: n("A"), to: n("B"), step: n("S")};
+    if (!hsCalc.steps(f.points)) throw `${f.name} has no equal time steps, or fewer than three points: give it equal steps first.`;
+    if (!z) throw "Give one to eight damping ratios from 0 to below 1, such as 0.02, 0.05.";
+    if (!(o.from > 0 && o.to > o.from && o.step > 0 && (o.to - o.from) / o.step <= 2000)) throw "The periods go from above 0 up to a longer one, in 2000 steps at most.";
+    if (!(o.widen >= 0 && o.widen < 1)) throw "The widening is from 0 to below 100 %.";
+    return {f, o};
+  };
+  const go = () => {
+    now = null; let r; try { r = read(); } catch (e) { formError(d, String(e)); return; }
+    formError(d, ""); now = hsCalc.curves(r.f.points, r.o);
+    sapGraph(q(d, "#hsG"), now[0].pts, null, now.slice(1).map((c, i) => ({pts: c.pts, color: colours[i + 1]})), colours[0]);
+    q(d, "#hsL").innerHTML = now.map((c, i) => `<span style="color:${colours[i]}">&#9644; damping ${c.z}</span>`).join("");
+    const t = rows(); q(d, "#hsT").innerHTML = `<tr>${t[0].map(x => `<th>${esc(x)}</th>`).join("")}</tr>` + t.slice(1).map(x => `<tr>${x.map(v => `<td>${v}</td>`).join("")}</tr>`).join("");
+    const was = q(d, "#hsD").value; q(d, "#hsD").innerHTML = opts(now.map(c => String(c.z)), was); q(d, "#hsN").placeholder = r.f.name + "-RS";
+  };
+  d.querySelectorAll("#hsF,#hsZ,#hsK,#hsW,#hsA,#hsB,#hsS").forEach(x => x.onchange = go); go();
+  q(d, "#hsSave").onclick = async () => {
+    if (!now) return; const {f, o} = read(), z = +q(d, "#hsD").value, name = q(d, "#hsN").value.trim() || f.name + "-RS", c = hsCalc.curves(f.points, {...o, dampings: [z], kind: "PSA"})[0]; // a function's ordinate is an acceleration
+    if (a.functions.some(x => x.name.toLowerCase() === name.toLowerCase())) { formError(d, `There is a function ${name} already: give another name.`); return; }
+    const j = await hmRun("define_function", {name, kind: "spectrum", from: "points", points: c.pts.map(p => [p[0], +p[1].toPrecision(9)]), damping: z}, true);
+    if (!j.ok) { formError(d, j.error); return; } a.functions.push({name, kind: "spectrum", points: c.pts}); formError(d, ""); hmSay(`Saved the response spectrum function ${name}, ${z} damping. Undo takes it back.`);
+  };
+  return d;
+}
 async function hmSapMatched(f, after, a, io) {
   // io: ETABS's form of it (its table and field names, its own new names, User and the (i) marks); none for SAP2000.
   const vals = io ? io.vals(f) : f && f.sap_values || {}, name = f ? f.name : await (io ? io.newName() : sapNewName());
@@ -43160,9 +43428,7 @@ function sapAlign() {
 }
 function sapTrim() {
   sapEdForm("Trim or Extend Selected Frames", `<fieldset><legend>Option</legend>${sapEdOpt("teO", "trim", "Trim Frames", true)}${sapEdOpt("teO", "extend", "Extend Frames")}</fieldset>`, async (d, close) => {
-    const mode = q(d, "[name=teO]:checked").value, names = hmSelected("f");
-    if (names.length < 2) { formError(d, `Select the frames to ${mode} and, last, the frame to ${mode} them to.`); return; }
-    await eteApply(d, "align_joints", {mode, objects: names.slice(0, -1), boundary: names[names.length - 1]}, close, () => { sel.clear(); selChanged(); });
+    await eteTrim(d, q(d, "[name=teO]:checked").value, close);
   }, 260);
 }
 function sapDivideAreas() {
@@ -49148,6 +49414,16 @@ function overlayAt(p, x, y) {
     }
   }
   return best;
+}
+// A click selects one, as the programs' status bar counts them ("1 Tendons selected", picture Edit/Edit Tendons submenu; Ahmed 2026-12-31).
+const overWords = {tendons: "Tendon", strips: "Design Strip", slabrebar: "Slab Rebar", slabpanels: "Slab Panel", supportlines: "Support Line"};
+const overSelAt = (p, x, y) => { const o = overlayAt(p, x, y); return o && overWords[o.what] ? o.what + "|" + o.name : ""; };
+const overSel = what => [...selO].filter(k => k.startsWith(what + "|")).map(k => k.slice(what.length + 1));
+function overPts(k) {
+  const i = k.indexOf("|"), what = k.slice(0, i), name = k.slice(i + 1), st = z => (stories.find(s => Math.abs(s.elevation - z) <= tol() * 10) || {}).name;
+  if (what === "tendons") return tendons.find(t => t.name === name);
+  if (what === "strips") { const s = dstrips.find(x => x.name === name); return s && {story: s.pts.length ? st(s.pts[0][2]) : "", pts: s.pts}; }
+  const kind = {slabrebar: "slab_rebar", slabpanels: "slab_panel", supportlines: "support_line"}[what]; return (edx.panels || []).find(o => o.kind === kind && o.name === name);
 }
 // A floor opening is no member of the list of slabs and walls: its form is asked for by its own name and story (picture Opening-1).
 const openingAt = o => { const st = stories.find(s => Math.abs(s.elevation - o.pts[0][2]) <= tol() * 10); return o.name + (st ? "@" + st.name : ""); };

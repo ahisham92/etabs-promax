@@ -833,3 +833,12 @@ Built from ETABS 23.2's, SAP2000 26.3's and SAFE's forms, menus and saved files.
 | SAP2000's Guide Structure and Frame Section Thickness in Extruded View draw nothing of their own; ETABS's Connections draw as a plate at the beam's end | Neither the file nor the manual says how they look | The pictures asked for in views-1231 |
 | Soil Profile for Areas draws nothing: an area spring of ETABS has no soil profile (its table: user specified or link properties) | The table's columns | One picture with the box ticked |
 | Shading within Element (the light falls on each element as on a slightly rounded one); Printer Line Thickness counted in dots of a 600 per inch printer | The manual: "a shading effect is added to the fill"; "minimum thickness of lines output to the printer, in pixels" | A picture with the box on; a print of ETABS beside ours |
+
+## Slabs laid out along lines, and tendon profiles (2026-12-31)
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| A tendon span of type Linear in the .EDB and .FDB (written as type 0; Parabola is 1 and Reverse Parabola 2 in the program's saves). The form's other span types are listed greyed out | The order of the form's own list | One tendon with a span of each type, saved |
+| Add Design Strips Using Grids: grid lines at unequal distances, a fixed width together with middle strips, and strips from support lines | ETABS's strips on a 6 m grid with middle strips (names, layers, 1.5 m each side) | The same on a grid of 4, 6 and 9 m, saved |
+| Slab panels and support lines added using grids: their names, corner order and whether a bay with no slab gets one | The panels and support lines ETABS saved when drawn one by one | Each made with Add Slab Panels and Add Support Lines, saved |
+| Add Tendons Using Selected Strips, Support Lines and Beams: the form's fields, the tendons' number and spacing, and the supports Reset Supports and Spans to Default finds | SAFE's Quick Tendon Layout, and the columns, walls and column strips that a tendon passes | The three forms' pictures and one save after each |
