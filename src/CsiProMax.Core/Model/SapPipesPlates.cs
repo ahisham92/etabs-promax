@@ -40,8 +40,16 @@ public static class SapPipesPlates
             return j.N;
         }
         (double Y, double Z) Ring(int k) { var a = 2 * Math.PI * (k % radial) / radial; return (r * Math.Sin(a), r * Math.Cos(a)); }
-        // Locate Origin...: the joints where it puts them; the grid lines stay the pipe's own, in a system there.
-        var place = SapTemplates.Placed(f.Origin) && f.Host is null ? SapTemplates.At(f.Origin!) : p => p;
+        // Locate in Model... (the component along its own axes 1, 2, 3), then Locate... (everything along X, Y, Z).
+        var o = f.Origin ?? new double[6];
+        if (o.Length != 6 || o.Any(v => !double.IsFinite(v))) throw new ArgumentException("The origin is [X, Y, Z, about Z, about Y, about X].");
+        var own = Located(f, [f.N("own_move_1", 0), f.N("own_move_2", 0), f.N("own_move_3", 0)], [f.N("own_turn_1", 0), f.N("own_turn_2", 0), f.N("own_turn_3", 0)], ["own_scale_1", "own_scale_2", "own_scale_3"], ["own_mirror_12", "own_mirror_13", "own_mirror_23"]);
+        var all = Located(f, [o[0], o[1], o[2]], [o[5], o[4], o[3]], ["scale_x", "scale_y", "scale_z"], ["mirror_xy", "mirror_xz", "mirror_yz"]);
+        var located = own is not null || all is not null;
+        // SAP2000 makes no grid lines for a pipe that Locate... scales and mirrors; one scaled and mirrored by its own Locate in Model...
+        // has them (CK4-pipe-A and CK4-pipe-B, 2026-12-31). The Engine keeps the lowest and the highest level, which it needs in every model.
+        var gridless = new[] { "scale_x", "scale_y", "scale_z" }.Any(k => f.N(k, 1) != 1) || new[] { "mirror_xy", "mirror_xz", "mirror_yz" }.Any(k => f.N(k, 0) != 0);
+        (double X, double Y, double Z) Place((double X, double Y, double Z) p) { if (own is not null) p = own(p); return all is not null ? all(p) : p; }
         double X(int i) => i == n ? length : i * (length / n);
         // Each area as SAP2000 orders its corners: along the pipe, then round the ring.
         var areas = new List<int[]>();
@@ -59,16 +67,17 @@ public static class SapPipesPlates
         tb.Add("PROGRAM CONTROL", "ProgramName=SAP2000   Version=26.3.0   CurrUnits=\"KN, m, C\"");
         tb.Add("ACTIVE DEGREES OF FREEDOM", "UX=Yes   UY=Yes   UZ=Yes   RX=Yes   RY=Yes   RZ=Yes");
         tb.Add("COORDINATE SYSTEMS", "Name=GLOBAL   Type=Cartesian   X=0   Y=0   Z=0   AboutZ=0   AboutY=0   AboutX=0");
-        var located = SapTemplates.Placed(f.Origin) && f.Host is null;
-        if (located) tb.Add("COORDINATE SYSTEMS", $"Name=CSYS1   Type=Cartesian   X={Num(f.Origin![0])}   Y={Num(f.Origin[1])}   Z={Num(f.Origin[2])}   AboutZ={Num(f.Origin[3])}   AboutY={Num(f.Origin[4])}   AboutX={Num(f.Origin[5])}");
+        var places = joints.Values.OrderBy(j => j.N).Select(j => { var (x, y, z) = Place((j.X, j.Y, j.Z)); return (j.N, X: x, Y: y, Z: z); }).ToList();
         if (f.Gridlines)
         {
-            var system = located ? "CSYS1" : "GLOBAL";
-            // Its grid: X at both ends, Y and Z at -r, 0 and r, without grid IDs (as the export has them).
+            // Its grid, without grid IDs: X at both ends, Y and Z at -r, 0 and r (as the export has them); once located, the first and
+            // the last joint along each axis, still in GLOBAL (CK4-pipe-located, 2026-12-31).
             var g = new List<string>();
-            foreach (var x in new[] { 0, length }) g.Add($"CoordSys={system}   AxisDir=X   XRYZCoord={Num(x)}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
-            foreach (var axis in new[] { "Y", "Z" })
-                foreach (var v in new[] { -r, 0, r }) g.Add($"CoordSys={system}   AxisDir={axis}   XRYZCoord={Num(v)}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
+            void Line(string axis, double v) => g.Add($"CoordSys=GLOBAL   AxisDir={axis}   XRYZCoord={Num(v)}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
+            foreach (var (axis, at) in new (string, List<double>)[] { ("X", [.. places.Select(p => p.X)]), ("Y", [.. places.Select(p => p.Y)]), ("Z", [.. places.Select(p => p.Z)]) })
+                if (gridless && axis != "Z") continue;
+                else if (located) { Line(axis, at.Min()); Line(axis, at.Max()); }
+                else foreach (var v in axis == "X" ? new[] { 0, length } : [-r, 0, r]) Line(axis, v);
             tb.Add("GRID LINES", [.. g]);
         }
         tb.Add("MATERIAL PROPERTIES 01 - GENERAL",
@@ -91,7 +100,7 @@ public static class SapPipesPlates
         tb.Add("GROUPS 1 - DEFINITIONS", "GroupName=ALL   Selection=Yes   SectionCut=Yes   Steel=Yes   Concrete=Yes   Aluminum=Yes   ColdFormed=Yes   Stage=Yes   Bridge=Yes   AutoSeismic=No   AutoWind=No   SelDesSteel=No   SelDesAlum=No   SelDesCold=No   MassWeight=Yes   Color=Red");
         tb.Add("MASS SOURCE", "MassSource=MSSSRC1   Elements=Yes   Masses=Yes   Loads=No   IsDefault=Yes");
         tb.Add("JOINT PATTERN DEFINITIONS", "Pattern=Default");
-        tb.Add("JOINT COORDINATES", [.. joints.Values.OrderBy(j => j.N).Select(j => { var (x, y, z) = place((j.X, j.Y, j.Z)); return (j.N, X: x, Y: y, Z: z); }).Select(j => $"Joint={j.N}   CoordSys=GLOBAL   CoordType=Cartesian   XorR={Num(j.X)}   Y={Num(j.Y)}   Z={Num(j.Z)}   SpecialJt=No   GlobalX={Num(j.X)}   GlobalY={Num(j.Y)}   GlobalZ={Num(j.Z)}")]);
+        tb.Add("JOINT COORDINATES", [.. places.Select(j => $"Joint={j.N}   CoordSys=GLOBAL   CoordType=Cartesian   XorR={Num(j.X)}   Y={Num(j.Y)}   Z={Num(j.Z)}   SpecialJt=No   GlobalX={Num(j.X)}   GlobalY={Num(j.Y)}   GlobalZ={Num(j.Z)}")]);
         tb.Add("CONNECTIVITY - AREA", [.. areas.Select((c, i) => $"Area={i + 1}   NumJoints=4   " + string.Join("   ", c.Select((j, k) => $"Joint{k + 1}={j}")))]);
         tb.Add("AREA SECTION ASSIGNMENTS", [.. areas.Select((_, i) => $"Area={i + 1}   Section={section}   MatProp=Default")]);
 
@@ -99,6 +108,29 @@ public static class SapPipesPlates
         m.Source = null;
         m.Target = "sap2000";
         return m;
+    }
+
+    /// <summary>SAP2000's Locate Component: scaled and mirrored about its axes, turned about the first axis, then the second, then the third,
+    /// which turns the other way round (-Z), then moved. CK4-pipe-located (2026-12-31: turned 10, 20 and 30, moved 3, 5 and 2) stands at
+    /// SAP2000's own 264 joints to 3E-15 m. No save shows a scale or a mirror yet. Null when nothing is asked.</summary>
+    static Func<(double X, double Y, double Z), (double X, double Y, double Z)>? Located(SapTemplates.Form f, double[] move, double[] turn, string[] scales, string[] mirrors)
+    {
+        var s = scales.Select(k => f.N(k, 1)).ToArray();
+        if (s.Any(v => !(v > 0))) throw new ArgumentException("Locate Component: each scale is above 0.");
+        // About plane 12 the third axis turns over, about 13 the second, about 23 the first.
+        for (var i = 0; i < 3; i++) if (f.N(mirrors[i], 0) != 0) s[2 - i] = -s[2 - i];
+        if (move.All(v => v == 0) && turn.All(v => v == 0) && s.All(v => v == 1)) return null;
+        var (sx, cx) = Math.SinCos(turn[0] * Math.PI / 180);
+        var (sy, cy) = Math.SinCos(turn[1] * Math.PI / 180);
+        var (sz, cz) = Math.SinCos(-turn[2] * Math.PI / 180);
+        return p =>
+        {
+            var (x, y, z) = (p.X * s[0], p.Y * s[1], p.Z * s[2]);
+            (y, z) = (y * cx - z * sx, y * sx + z * cx);
+            (x, z) = (x * cy + z * sy, -x * sy + z * cy);
+            (x, y) = (x * cz - y * sz, x * sz + y * cz);
+            return (x + move[0], y + move[1], z + move[2]);
+        };
     }
 
     private static string Num(double v) => (Math.Abs(v) < 1e-15 ? 0 : v).ToString("R", CultureInfo.InvariantCulture);
