@@ -1235,6 +1235,9 @@ public static class PropertyTools
                 ["fields"] = new JsonArray(t.Value.Fields.Select(f => (JsonNode)new JsonArray(f.Key, f.Label)).ToArray()),
                 // A design overwrite picked from a list: the list, as the program has it (2026-12-23).
                 ["choices"] = m.Target != ProgramOptions.Sap2000 && CsiProMax.ProgramFiles.EdbModel.OverwriteChoices(t.Key) is { Count: > 0 } picks ? JsonSerializer.SerializeToNode(picks) : null,
+                // The kind of number each design overwrite is, by the form's display unit of it (ETABS's overwrites grid, 2026-12-31).
+                ["units"] = !ProgramForms.IsOverwrite(t.Key) ? null : new JsonObject(t.Value.Fields.Select(f => (f.Key, Unit: DesignUnits.FieldDim(t.Key, f.Key) is not { } dim ? null
+                    : dim == ModelUnits.Dim.Len ? "secLen" : dim == ModelUnits.Dim.Area ? "secArea" : dim == ModelUnits.Dim.Force ? "force" : dim == ModelUnits.Dim.Moment ? "moment" : dim == ModelUnits.Dim.Stress ? "stress" : null)).Where(f => f.Unit is not null).Select(f => KeyValuePair.Create(f.Key, (JsonNode?)f.Unit))),
             }))),
             ["materials"] = new JsonArray(m.Materials.Select(x => (JsonNode)new JsonObject
             {
@@ -1306,7 +1309,12 @@ public static class PropertyTools
                 if (kind == EdbObjectIds.Kind.Joint) o["special"] = (own as PointAssign)?.Special ?? (id?.Special == true || own is not null && PropertyDefs.Value(own.Extra, "USERJOINT") is not null);
                 o["words"] = own is null ? new JsonObject() : WordsOf(own);
                 if (own is not null && kind != EdbObjectIds.Kind.Joint)
+                {
+                    // What the program itself worked out for the frame's design, for its overwrites form (from the .EDB last read).
+                    if (own is LineAssign line && id?.Guid is { Length: > 0 } guid && m.Target == ProgramOptions.Etabs)
+                        o["designed"] = new JsonObject(current.Where(t => t.Contains("Overwrites - ", StringComparison.Ordinal)).Select(t => KeyValuePair.Create(t, (JsonNode?)JsonSerializer.SerializeToNode(EdbModel.DesignedValues(guid, line, t)))).Where(x => ((JsonObject)x.Value!).Count > 0));
                     o["joints"] = new JsonObject(EdbObjectIds.JointsOf(m, own).Distinct().Select(j => KeyValuePair.Create(j.Point + "@" + j.Story, (JsonNode?)(ids.GetValueOrDefault(new(EdbObjectIds.Kind.Joint, j.Point, j.Story))?.Name ?? ""))));
+                }
                 return o;
             }
             foreach (var x in objects)
