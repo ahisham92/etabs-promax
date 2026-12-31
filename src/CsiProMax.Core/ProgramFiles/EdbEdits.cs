@@ -3819,7 +3819,7 @@ public sealed partial class EdbEdits
         var legs = Blank("WallLegArray", 4);
         legs.Items![0].Number = 1; legs.Items[2].Number = 3; legs.Items[3].Number = 3;
         var legMaterials = Blank("WallLegMaterialArray", 1);
-        legMaterials.Items![6].Number = 1;
+        legMaterials.Items![^1].Number = 1;
         foreach (var (field, record) in new[] { ("WallDesigner", designer), ("SDProperties", Blank("SDProperties", 1)), ("SDFiberHinge", Blank("SDFiberHinge", 1)), ("WallLegs", legs), ("WallLegMaterials", legMaterials) })
             f[f.IndexOf(section.Field(field)!)] = Named(record, field);
         list.Items.Add(section);
@@ -4324,6 +4324,8 @@ public sealed partial class EdbEdits
                 case Kind.Present or Kind.Overwritten: list.Add(new Value { Kind = f.Kind, Name = f.Name }); break;
                 // The fields after a count of 0 are not there (a beam without web openings).
                 case Kind.Otherwise when list.Count > 0 && list[^1].Kind == Kind.Int32: list.Add(new Value { Kind = f.Kind, Name = f.Name }); break;
+                // The fields that stand in for an optional value that is not there (a wall's leg materials without legs).
+                case Kind.Otherwise when list.Count > 0 && list[^1] is { Kind: Kind.Present, Items: null }: list.Add(new Value { Kind = f.Kind, Name = f.Name, Items = BlankFields(f.Items!) }); break;
                 default: throw NoTemplate($"a blank field of kind {f.Kind}");
             }
         }

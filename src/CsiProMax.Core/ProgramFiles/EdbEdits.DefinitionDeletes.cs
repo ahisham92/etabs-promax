@@ -37,6 +37,10 @@ public sealed partial class EdbEdits
             .SelectMany(s => (s.Field("Layers")?.Items ?? []).Select(l => (Name: s.Field("Name")?.Text, Place: l.Field("Material")))).Where(l => l.Place is not null).ToList();
         if (layers.Find(l => l.Place!.Number == at) is { Place: not null } layer) throw Refused($"deleting material {name}, which a layer of slab or wall property {layer.Name} is of");
         if (ConnectionMaterials(Model).Any(p => p.Text == name)) throw Refused($"deleting material {name}, which the steel connection design uses");
+        // A wall with hinges names its bars' materials by place, and so do the fibers ETABS made for it (WALLHINGE of 2026-12-31).
+        if (WallsWithHinges(1).FirstOrDefault() is { } hinged) throw Refused($"deleting material {name} while wall {hinged} has hinges: no save shows what ETABS does with their fibers");
+        var fibers = ItemsAt(LoadsSection, HingePropertyList).SelectMany(h => (h.Field("FiberHinge")?.Field("Fibers")?.Items ?? []).Select(f => (Name: h.Field("Name")?.Text, Place: f.Field("Material")!))).ToList();
+        if (fibers.Find(f => f.Place.Number == at) is { Place: not null } fiber) throw Refused($"deleting material {name}, which a fiber of hinge property {fiber.Name} is of");
         // A composite wall names its concrete and its plates' steel by place too (fields 6 and 7 of its CompositeWallData): one
         // that comes later in the list comes down one with it (every option on the run copy, Ahmed 2026-12-23).
         var walls = (Model.Section(PropertiesSection).Field("Shells")?.Items ?? [])
@@ -44,6 +48,7 @@ public sealed partial class EdbEdits
         if (walls.Find(s => s.Field("CompositeWall")!.Items![6].Number == at || s.Field("CompositeWall")!.Items![7].Number == at) is { } wall)
             throw Refused($"deleting material {name}, which composite wall {wall.Field("Name")?.Text} uses");
         var later = walls.SelectMany(s => new[] { s.Field("CompositeWall")!.Items![6], s.Field("CompositeWall")!.Items![7] }).Where(v => v.Number > at).ToList();
+        later.AddRange(fibers.Select(f => f.Place).Where(v => v.Number > at));
         // Before the end of the list: E1 of 2026-12-05 (ETABS 23.2 deleting M1 of M1, M2) took the record out and changed
         // nothing else, with nothing naming M2. RN3 of 2026-12-23 deleted RN-MA before RN-MB, the material of a section a column
         // has: the section's material and that of its outline came down one, nothing else changed. RN9 the same day did it with

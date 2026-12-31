@@ -87,10 +87,12 @@ public sealed partial class EdbEdits
     void DeleteAreaAnywhere(string name)
     {
         var joints = List(ObjectsSection, JointList, "joints");
-        var frames = List(ObjectsSection, FrameList, "frames");
         var shells = List(ObjectsSection, ShellList, "areas");
         var shell = Find(shells, SName, name, "area", "Shell", ShellFormat);
         var number = shells.IndexOf(shell) + 1;
+        // The hinges ETABS made for walls name their wall by its place among the areas.
+        if (WallsWithHinges(number).FirstOrDefault() is { } hinged) throw Refused($"deleting area {name} while wall {hinged} has hinges: no save shows what ETABS does with the hinges it made");
+        var frames = List(ObjectsSection, FrameList, "frames");
         var a = shell.Items!;
         foreach (var o in shells) if (!Is(o, "Shell", ShellFormat)) throw Refused($"area {o.Items![SName].Text} of format {o.Format}");
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");

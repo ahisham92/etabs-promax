@@ -147,6 +147,16 @@ public sealed partial class EdbEdits
         return a.Items.Count == b.Items.Count && a.Items.Zip(b.Items).All(x => SameLeaves(x.First, x.Second));
     }
 
+    /// <summary>The names of the walls with hinges from a place among the areas on, counted from 1.</summary>
+    IEnumerable<string?> WallsWithHinges(int from) => ItemsAt(ObjectsSection, ShellList).Skip(from - 1).Where(HasWallHinges).Select(s => s.Field("Name")?.Text);
+
+    /// <summary>True for an area with hinges of Assign > Shell > Wall Hinge.</summary>
+    internal static bool HasWallHinges(Value shell) => shell.Field("Hinge")?.Field("Hinges")?.Items is { Count: > 0 };
+
+    /// <summary>True for a hinge property ETABS made for an object it was assigned to (W1H1), not one the user defined: field 19
+    /// is the object's place, 0 on a user's (WALLHINGE of 2026-12-31 beside GP9a).</summary>
+    internal static bool GeneratedHinge(Value property) => property.Format == 3 && property.Items is { Count: > 19 } f && f[19].Number > 0;
+
     // Frame@17's hinge record; FrameHingeAssign.23.05@2's count of hinges; FrameSection@19's material (1-based).
     internal const int FHinge = 144, HingeCount = 2, MaterialOfSection = 6;
 
