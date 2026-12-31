@@ -217,6 +217,7 @@ public static class Drawing
             _hinges = CsiProMax.Model.PropertyDefs.Hinges(m).GroupBy(h => N(h.Label, h.Story)).ToDictionary(g => g.Key, g => new JsonArray(g.Select(h => (JsonNode)JsonValue.Create(R(h.Hinge.At))).ToArray()));
             _sets = CsiProMax.Model.ViewWords.LoadSetsOn(m);
             _ramps = m.Areas.GroupBy(x => x.Label).Where(g => g.First().Kind == CsiProMax.Model.AreaKind.Ramp).Select(g => g.Key).ToHashSet();
+            _sets = CsiProMax.Model.ViewWords.LoadSetsOn(m);
         }
 
         /// <summary>Whether what an object's row says beside its own assignment line (its groups, hinges, load sets, and being a ramp) is as it was.</summary>

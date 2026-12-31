@@ -2134,8 +2134,8 @@ function load(pack, keep, moved) {
   }
   selO.clear(); if (keep) overWas.filter(k => overPts(k)).forEach(k => selO.add(k));
   if (!keep) { layout = savedLayout ?? (program === "safe" ? 2 : innerWidth < 760 ? 1 : 2); }
-  // The 3-D shapes are made again when an object moved, or when a section changed that a window draws in its true size.
-  if (!still || moved.sizes || moved.sections.length && panes.some(p => (p.view || {opt}).opt.extrude || (p.view || {opt}).opt.extrudeA)) { geometryDirty = true; shapeCache.clear(); }
+  // The 3-D shapes are made again when an object moved, or when a section changed that a window draws in its true size, or an end offset that SAP2000's Offset view draws.
+  if (!still || moved.sizes || moved.sections.length && panes.some(p => (p.view || {opt}).opt.extrude || (p.view || {opt}).opt.extrudeA) || moved.keys.has("assign") && panes.some(p => (p.view || {opt}).opt.offsetView)) { geometryDirty = true; shapeCache.clear(); }
   geometryStamp++; colourDirty = true; selVersion++;
   if (before) refreshPanes(); else buildPanes(null);
   buildTree(); drawChecks(); fillTables(); drawComments(); showPick(); syncTools(); draw();
@@ -3661,13 +3661,42 @@ function glContextRestored() {
 }
 // One vertex buffer and its layout: [name, size] in order, all floats.
 function makeBuf(program, data, layout, old) {
-  if (old) { gl.deleteBuffer(old.b); gl.deleteVertexArray(old.vao); }
+  if (old) dropBuf(old);
   const vao = gl.createVertexArray(), b = gl.createBuffer(), stride = layout.reduce((s, l) => s + l[1], 0);
   gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
   let off = 0;
   for (const [name, n] of layout) { const loc = program.at[name]; if (loc !== undefined && loc >= 0) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, stride * 4, off * 4); } off += n; }
   gl.bindVertexArray(null);
-  return {vao, b, count: data.length / stride};
+  // Where each object's vertices stand in the buffer (its number, the first vertex and how many), for fewOf.
+  const idAt = layout.reduce((n, l) => l[0] === "aId" || n.found ? Object.assign(n, {found: true}) : {at: n.at + l[1]}, {at: 0}), own = idAt.found && data.length > stride * 30000 ? [] : null;
+  if (own) for (let v = 0, k = idAt.at, id = -1; k < data.length; v++, k += stride) if (data[k] !== id) own.push(id = data[k], v);
+  return {vao, b, count: data.length / stride, own};
+}
+function dropBuf(b) { gl.deleteBuffer(b.b); gl.deleteVertexArray(b.vao); if (b.few) for (const x of b.few.values()) gl.deleteBuffer(x.b); }
+// The vertices of the objects a window shows, when they are few of the model's: a plan or an elevation of a tower then
+// draws one story or one line, not the whole tower with the rest of it thrown away on the way (Yousef's speeds,
+// 2026-12-31). Null: draw them all.
+function fewOf(buf, p) {
+  if (!buf.own || !p.vis) return null;
+  const kept = buf.few && buf.few.get(p); if (kept && kept.vis === p.vis) return kept.b ? kept : null;
+  if (kept && kept.b) gl.deleteBuffer(kept.b);
+  if (!buf.few) buf.few = new Map(); for (const [q, x] of buf.few) if (!panes.includes(q)) { gl.deleteBuffer(x.b); buf.few.delete(q); }
+  const list = visibleOf(buf.own, buf.count, p.vis), out = {vis: p.vis, b: null, count: 0};
+  if (list) { out.b = gl.createBuffer(); out.count = list.length; gl.bindVertexArray(null); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, out.b); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, list, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null); }
+  buf.few.set(p, out); return list ? out : null;
+}
+// The vertex numbers of the shown objects, or null when they are half the buffer or more.
+function visibleOf(own, count, vis) {
+  let n = 0; for (let i = 0; i < own.length; i += 2) if (own[i] < 1 || vis[own[i]]) n += (i + 3 < own.length ? own[i + 3] : count) - own[i + 1];
+  if (n * 2 >= count) return null;
+  const list = new Uint32Array(n); let k = 0;
+  for (let i = 0; i < own.length; i += 2) if (own[i] < 1 || vis[own[i]]) for (let v = own[i + 1], e = i + 3 < own.length ? own[i + 3] : count; v < e; v++) list[k++] = v;
+  return list;
+}
+function drawBuf(kind, buf, p) {
+  gl.bindVertexArray(buf.vao); const few = fewOf(buf, p);
+  if (!few) return gl.drawArrays(kind, 0, buf.count);
+  gl.bindVertexArray(buf.vao); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, few.b); if (few.count) gl.drawElements(kind, few.count, gl.UNSIGNED_INT, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
 }
 const SOLID_L = [["aPos", 3], ["aNor", 3], ["aId", 1], ["aPi", 4], ["aPw", 4]], LINE_L = [["aA", 3], ["aB", 3], ["aPi", 2], ["aES", 3], ["aId", 1], ["aDash", 1], ["aOff", 4]], EDGE_L = [["aPos", 3], ["aPi", 1], ["aId", 1]], FLAT_L = [["aPos", 3], ["aCol", 4]];
 // A growable float list.
@@ -4258,7 +4287,7 @@ function useGeometry(used) {
   if (set.gen !== geoGen || set.sig !== sig) { inDevel(dev, buildGeometry); set.gen = geoGen; set.sig = sig; }
 }
 function dropGeometry(used) {
-  for (const [key, set] of geoSets) if (!used.has(key)) { for (const b of Object.values(set.bufs)) { gl.deleteBuffer(b.b); gl.deleteVertexArray(b.vao); } geoSets.delete(key); }
+  for (const [key, set] of geoSets) if (!used.has(key)) { for (const b of Object.values(set.bufs)) dropBuf(b); geoSets.delete(key); }
 }
 // While a picture is made for the printer the views are drawn `k` times finer, no line thinner than `min` (screen pixels):
 // Minimum Printer Line Thickness (ETABS, SAFE) or Printer Line Thickness (SAP2000), in the dots of a printer of 600 to the inch.
@@ -4292,12 +4321,18 @@ function render(now) {
   const order = panes.map((p, n) => [p, n]).filter(([p]) => p.pop ? !!p.pop.doc : !maxed || p === maxed), out = order.filter(([p]) => p.pop);
   for (const [p, n] of out) { useView(p); useGeometry(used); drawPane(p, n, vr, p.pop.win.devicePixelRatio || 1, T, now); }
   if (gl && !glLost) {
-    gl.disable(gl.SCISSOR_TEST); gl.viewport(0, 0, glc.width, glc.height);
-    gl.clearColor(...cssColour(getComputedStyle(views).backgroundColor), 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    // Where the windows stand: as long as it is the same, and none floats, a window may keep its picture (sceneSig).
+    const back = getComputedStyle(views).backgroundColor, lay = order.some(([p]) => p.fl || p.pop) || printing ? "" : [glc.width, glc.height, back, ...order.map(([p]) => { const R = paneRect(p, vr, dpr); return [numberOf(p), p.mode === "plot", R.X, R.Y, R.W, R.H].join(); })].join("|");
+    keepScenes = !!lay && !sceneWhole && lay === sceneLay; sceneLay = lay; sceneWhole = scenesKept = false;
+    if (!keepScenes) {
+      gl.disable(gl.SCISSOR_TEST); gl.viewport(0, 0, glc.width, glc.height);
+      gl.clearColor(...cssColour(back), 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    }
   }
   for (const [p, n] of order.filter(([p]) => !p.pop).sort((a, b) => !!a[0].fl - !!b[0].fl)) { useView(p); useGeometry(used); drawPane(p, n, vr, dpr, T, now); }
   activeView(); useGeometry(used);
   if (gl && !glLost) dropGeometry(used);
+  if (scenesKept) { clearTimeout(sceneTimer); sceneTimer = setTimeout(() => { sceneWhole = true; draw(); }, 600); }
   drawLegend();
 }
 function cssColour(s) { const m = s.match(/[\d.]+/g); return m ? [m[0] / 255, m[1] / 255, m[2] / 255] : [0.5, 0.5, 0.5]; }
@@ -4338,21 +4373,21 @@ function drawScene(p, M, R, dpr, mode) {
     gl.uniform1i(pr.u.uContour, contourOn && !(noContour && areas.length) ? 1 : 0);
     const eS = etrOn() && res.mode === "shell" && res.etrS; if (pr.u.uCLine) gl.uniform1f(pr.u.uCLine, eS && eS.lines ? eS.lw : 0); if (pr.u.uCFill) gl.uniform1i(pr.u.uCFill, eS && !eS.fill ? 0 : 1);
     if (contourOn) { const bands = bandSet(); gl.uniform2f(pr.u.uRange, contour.lo, contour.hi); gl.uniform1i(pr.u.uNB, bands.length); const flatB = new Float32Array(45); bands.forEach((c, i) => flatB.set(rgb(c), i * 3)); gl.uniform3fv(pr.u.uBands, flatB); }
-    gl.bindVertexArray(buf.vao); gl.drawArrays(gl.TRIANGLES, 0, buf.count);
+    drawBuf(gl.TRIANGLES, buf, p);
   };
   const thick = (buf, width, shade, colour, alpha, bias) => {
     if (!buf || !buf.count) return;
     const pr = prog.line; setCommon(pr, M, R, dpr, mode);
     gl.uniform1f(pr.u.uWidth, width * dpr); gl.uniform1f(pr.u.uMinW, colour && colour === T.ground ? 0 : screenMin() * dpr); gl.uniform1f(pr.u.uShade, shade); gl.uniform1f(pr.u.uBias, bias ?? 0.0006); gl.uniform1f(pr.u.uAlpha, alpha ?? 1);
     if (colour) gl.uniform4f(pr.u.uColor, colour[0], colour[1], colour[2], 1);
-    gl.bindVertexArray(buf.vao); gl.drawArrays(gl.TRIANGLES, 0, buf.count);
+    drawBuf(gl.TRIANGLES, buf, p);
   };
   const thin = (buf, shade, colour, alpha) => {
     if (!buf || !buf.count) return;
     const pr = prog.edge; setCommon(pr, M, R, dpr, mode);
     gl.uniform1f(pr.u.uShade, shade); gl.uniform1f(pr.u.uBias, 0.0009); gl.uniform1f(pr.u.uAlpha, alpha ?? 1);
     gl.uniform4f(pr.u.uColor, ...(colour ? [colour[0], colour[1], colour[2], 1] : [0, 0, 0, 0]));
-    gl.bindVertexArray(buf.vao); gl.drawArrays(gl.LINES, 0, buf.count);
+    drawBuf(gl.LINES, buf, p);
   };
   if (mode === 1) {
     if (extrude) { solids(bufs.solidF, 1); thick(bufs.bare, 7, 1); }
@@ -4381,7 +4416,9 @@ function drawScene(p, M, R, dpr, mode) {
   // Members as thin lines (28 Nov): a beam or brace 2.2 times this width, a column 3 times (buildGeometry).
   const fw = p.mode === "3d" ? (T.dark ? 0.8 : 0.6) : 1;
   if (!extrude) thick(bufs.lines, fw, 1); else thick(bufs.bare, fw, 1);
-  if (opt.edges) thin(bufs.edges, extrude ? T.edge : 0.75, !extrude && !T.dark ? [1, 1, 1] : undefined);
+  // White edges are drawn once: over the see-through faces below, where those are drawn.
+  const overFaces = see && !contourOn && !under && !extrude && !T.dark;
+  if (opt.edges && !overFaces) thin(bufs.edges, extrude ? T.edge : 0.75, !extrude && !T.dark ? [1, 1, 1] : undefined);
   if (see && !contourOn && !under) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
     solids(bufs.solidA, look.alpha.floor ?? (T.dark ? 0.34 : 0.55), false, look.alpha.wall);
@@ -4425,7 +4462,7 @@ function drawPaneNow(p, n, vr, dpr, T, now) {
   curDefK = devReal ? 0 : video ? video.k : deformK() * (res.anim && res.mode === "deformed" ? Math.sin(now / 420) : 1);
   const auxSig = [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", grids.X.length + grids.Y.length, (grids.G || []).map(g => g.label + g.a + g.b + g.end + g.vis).join(";"), supports.length, geometryStamp, P ? P.manifest.created : ""].join("|");
   if (gl) {
-    uploadObjects(p); // every window shares one object texture, so each fills it before it draws
+    visOf(p);
     if (p.auxSig !== auxSig) { const a = auxLines(p); p.auxInfo = a; p.aux = {grid: makeBuf(prog.line, a.grid, LINE_L, p.aux && p.aux.grid), level: makeBuf(prog.line, a.level, LINE_L, p.aux && p.aux.level), sup: makeBuf(prog.line, a.sup, LINE_L, p.aux && p.aux.sup), ground: makeBuf(prog.line, a.ground, LINE_L, p.aux && p.aux.ground)}; p.auxSig = auxSig; }
     const dSig = res.mode === "forces" || res.mode === "loads" && loadMap ? [res.mode, res.lt, res.lpat, res.case, res.comp, res.scale, res.userScale, res.fill, res.values, p.visSig, p.mode === "3d" ? "3d" : M.d.map(v => v.toFixed(3)).join(), selVersion, hover].join("|") : "";
     if (dSig !== p.diagSig) {
@@ -4434,8 +4471,13 @@ function drawPaneNow(p, n, vr, dpr, T, now) {
       p.diag = d ? {tris: makeBuf(prog.flat, d.tris, FLAT_L), outl: makeBuf(prog.flat, d.outl, FLAT_L), labels: d.labels} : null;
       p.diagSig = dSig;
     }
-    scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    drawScene(p, M, R, dpr, 0);
+    const sig = p.fl || p.pop || printing ? "" : sceneSig(p, M, R, T);
+    if (sig && sig === p.sig && keepScenes) scenesKept = true;
+    else {
+      uploadObjects(p); // every window shares one object texture, so each fills it before it draws
+      scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      drawScene(p, M, R, dpr, 0); p.sig = sig;
+    }
     // A floating window is drawn last; its picture is copied onto its own canvas, which makes the window opaque, so the
     // captions and labels of the windows under it don't show through. A window in a window of its own is copied there.
     if (p.fl || p.pop) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(glc, R.X, glc.height - R.Y - R.H, R.W, R.H, 0, 0, R.W, R.H); g.restore(); }
@@ -4449,6 +4491,19 @@ function drawPaneNow(p, n, vr, dpr, T, now) {
   for (const [k, c] of legend) legendSeen.set(k, c);
   overlay(p, g, M, T, R.w, R.h);
   p.pickOk = false;
+}
+// ---- a window whose model picture is the same as before keeps it ----
+// All that the picture under a window's labels is made of, in one text. The canvas holds what was drawn on it, so a window
+// whose text has not changed is left as it is: a change of story draws the plan only, not the 3-D view beside it
+// too. Should anything ever be missing in the text, a full draw follows as soon as the page is quiet (sceneTimer).
+let keepScenes = false, scenesKept = false, sceneTimer = 0, sceneWhole = false, sceneLay = "";
+const sceneNo = new WeakMap(); let sceneCount = 0;
+const numberOf = o => { if (!o || typeof o !== "object") return String(o); let n = sceneNo.get(o); if (!n) sceneNo.set(o, n = ++sceneCount); return n; };
+function sceneSig(p, M, R, T) {
+  const own = {}; for (const k in res) { const v = res[k]; own[k] = v && typeof v === "object" && (v.size !== undefined || Object.keys(v).length > 40) ? numberOf(v) : v; }
+  return [[...M.vp].join(), [R.X, R.Y, R.W, R.H, R.d].join(), JSON.stringify(T), JSON.stringify(viewNow()), JSON.stringify(look), JSON.stringify(own), curDefK, selVersion, sel.size, hover,
+    blink.on, blink.ids.size, lit ? lit.type + lit.name : "", etvSig(p), etvLight(M, [0, 0, 1]).join(), etvAmbient(0), bandSet().join(),
+    ...[p.vis, p.aux, p.diag, baseColour, contour, disp, ...Object.values(bufs)].map(numberOf)].join("|");
 }
 function scissor(R) { gl.enable(gl.SCISSOR_TEST); gl.scissor(R.X, R.Y, R.W, R.H); gl.viewport(R.X, R.Y, R.W, R.H); }
 let geometryStamp = 0;
@@ -4621,13 +4676,17 @@ function asgText(item, o, s) {
   }
 }
 const otherKeys = {cable: ["cNames", "cSections", null], tendon: ["tNames", "tSections", "tAxes"], link: ["lNames", "lSections", "lAxes"], solid: ["sNames", "sSections", "sAxes"]};
+// The joints with springs, found once for a model: they are few, and every draw asks for them.
+let sprungKept = null;
+function sprungJoints() { if (!sprungKept || sprungKept.at !== geometryStamp || sprungKept.of !== points) sprungKept = {at: geometryStamp, of: points, list: points.filter(pt => (assign.j[String(pt[0])] || {}).spr)}; return sprungKept.list; }
 function drawAssigns(p, g, to, T) {
   if (!p.vis) return;
   const on = list => list.filter(it => opt[it[0]] && typeof it[2] !== "string" || opt[it[0]] && !["axes", "slabrel"].includes(it[2]));
   const fOn = on(asgItems.f), aOn = on(asgItems.a), jOn = on(asgItems.j);
-  const any = fOn.length || aOn.length || jOn.length || opt.fAxes || opt.aAxes || opt.fReleases || opt.fHinges || opt.fOffsets || opt.pierNames || opt.spanNames || opt.pierAxes || opt.spanAxes || opt.jAxes || opt.dia || opt.supports || opt.otherShow || Object.values(otherKeys).flat().concat("linkUid", "linkProps", "linkAxes").some(k => k && opt[k]);
+  // What needs a walk over the members or over the floors and walls: with only the joints' supports on, a tower's are not looked through.
+  const onObjects = fOn.length || aOn.length || opt.fAxes || opt.aAxes || opt.fReleases || opt.fHinges || opt.fOffsets || opt.pierNames || opt.spanNames || opt.pierAxes || opt.spanAxes || opt.otherShow || Object.values(otherKeys).flat().concat("linkUid", "linkProps", "linkAxes").some(k => k && opt[k]), any = onObjects || jOn.length || opt.jAxes || opt.dia || opt.supports;
   if (!any) return;
-  let n = 0; for (const o of frames) if (p.vis[o.id]) n++; for (const o of areas) if (p.vis[o.id]) n++;
+  let n = 0; for (let id = 1; id < p.vis.length; id++) n += p.vis[id];
   const many = n > 4000, L = size * 0.025, taken = [];
   g.font = lookFont(10); g.textAlign = "center"; g.textBaseline = "middle"; g.setLineDash([]);
   const texts = (at, list, colour) => {
@@ -4641,7 +4700,7 @@ function drawAssigns(p, g, to, T) {
     [["#e8291c", "1"], [T.dark ? "#ffffff" : "#1f8a4c", "2"], ["#1c5fd0", "3"]].forEach(([c, t], i) => { const b = to(add(at, mul(ax[i], L))); if (!b[3]) return; g.strokeStyle = g.fillStyle = c; g.lineWidth = 1.5; arrow(g, o, b); g.fillText(t, b[0] + (b[0] - o[0]) * 0.25, b[1] + (b[1] - o[1]) * 0.25); });
   };
   const piers = new Map(), spans = new Map(), group = (map, name, pts, axis) => { if (!name) return; const e = map.get(name) || {pts: [], axis}; e.pts.push(...pts); map.set(name, e); };
-  for (const f of frames) {
+  if (onObjects) for (const f of frames) {
     if (!p.vis[f.id]) continue;
     const s = assign.f[f.name] || {}, mid = mul(add(f.a, f.b), 0.5), at = t => add(f.a, mul(sub(f.b, f.a), t));
     group(piers, s.pier, [f.a, f.b]); group(spans, s.span, [f.a, f.b]);
@@ -4671,7 +4730,7 @@ function drawAssigns(p, g, to, T) {
     if (opt.sAxes) arrows(cen, [[Math.cos(r), Math.sin(r), 0], [-Math.sin(r), Math.cos(r), 0], [0, 0, 1]]);
     texts(cen, [opt.sNames && String(o[1]), opt.sSections && own[0]].filter(Boolean));
   }
-  for (const a of areas) {
+  if (onObjects || opt.dia) for (const a of areas) {
     if (!p.vis[a.id]) continue;
     const s = assign.a[a.name] || {}, cen = mul(a.pts.reduce(add, [0, 0, 0]), 1 / a.pts.length);
     group(piers, s.pier, a.pts, a); group(spans, s.span, a.pts, a);
@@ -4687,7 +4746,7 @@ function drawAssigns(p, g, to, T) {
     const z = p.mode === "plan" ? elevationOf(p.story) : null;
     // SAP2000's Show Joints Only for Objects in View: a joint none of whose objects the view shows is left out.
     const held = program === "sap2000" && opt.jOnly ? new Set(frames.filter(f => p.vis[f.id]).flatMap(f => [key(...f.a), key(...f.b)]).concat(areas.filter(a => p.vis[a.id]).flatMap(a => a.pts.map(q => key(...q))))) : null;
-    for (const pt of points) {
+    for (const pt of jOn.length || opt.jAxes || opt.dia ? points : sprungJoints()) {
       const nm = String(pt[0]), at = [pt[1], pt[2], pt[3]], s = assign.j[nm] || {}, o = {name: nm};
       if (held && !held.has(key(...at))) continue;
       if (p.mode === "plan" && (z === null || Math.abs(at[2] - z) > tol() * 10)) continue;
