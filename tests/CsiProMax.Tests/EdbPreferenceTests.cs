@@ -246,6 +246,28 @@ static class EdbPreferenceTests
                 finally { File.Delete(work); File.Delete(DesignKept.FileFor(work)); }
             });
 
+        // ETABS's form lists Special Structural Wall and its sisters for ACI 318-19, not the Chinese grades its table's description names (2026-12-31).
+        var graded = Path.Combine(saves, "..", "PREFS2", "OW03", "OW03.EDB");
+        if (File.Exists(graded))
+            yield return ("edb save: an ACI 318-19 pier's Seismic Design Grade is one of the code's own, in the .EDB and in the text", () =>
+            {
+                var output = Path.Combine(Path.GetTempPath(), "cpm-pier-grade.EDB");
+                try
+                {
+                    var model = EdbSave.Open(graded);
+                    var row = model.DefinitionTables!.First(t => t.Key.StartsWith("Shear Wall Pier Design Overwrites", StringComparison.Ordinal)).Value[0];
+                    row["SDGrade"] = "Ordinary Wall";
+                    var r = EdbSave.Save(graded, model, output);
+                    Check(r.Written && r.Refused.Count == 0 && !(r.Unproven ?? []).Any(u => u.Contains("SDGrade")), string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
+                    var back = EdbSave.Open(output);
+                    Check(back.DefinitionTables!.First(t => t.Key.StartsWith("Shear Wall Pier Design Overwrites", StringComparison.Ordinal)).Value[0].GetValueOrDefault("SDGrade") == "Ordinary Wall", "not read back");
+                    Check(Regex.IsMatch(E2kWriter.Write(back, null, []), "PIERDATA .*DUCTILITY +\"ORDINARY\""), "not in the text");
+                    row["SDGrade"] = "Grade I";
+                    Check(EdbSave.Save(graded, model, output).Refused.Any(x => x.Contains("SDGrade Grade I")), "a Chinese grade is not refused");
+                }
+                finally { File.Delete(output); }
+            });
+
         var piers = Path.Combine(saves, "..", "PREFSOV", "OV00", "OV00.EDB");
         if (File.Exists(piers))
             yield return ("edb save: a Chinese pier's end column and middle zone go into the .EDB, not proven, and also from the file an earlier version kept beside it", () =>

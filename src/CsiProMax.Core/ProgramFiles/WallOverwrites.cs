@@ -63,9 +63,12 @@ public static partial class EdbModel
             .Select(k => new DesignOverwrite(k, -1, k is "DoDesign" or "Seismic" or "ConsiderVc" or "IgnorePu" or "EnergyDisMem" ? OverwriteType.YesNo : k is "SDGrade" or "SeisDesignGrade" ? OverwriteType.Choice : k == "Material" ? OverwriteType.Material : OverwriteType.Number, k is not ("SDGrade" or "DualSystemSMF" or "SMF" or "EnergyDisMem")) { Field = k == "SeisDesignGrade" ? "SDGrade" : k, List = k == "SDGrade" ? DuctilityGrades : [] }).ToArray();
 
     /// <summary>The seismic design grades of a wall code, in the order of ETABS's own list, whose numbers are in the ductility grade's place
-    /// (a CSA A23.3-19 pier in OW56 and a Eurocode 2 spandrel in OW37, 2026-12-24). None for a code that has no such list.</summary>
+    /// (a CSA A23.3-19 pier in OW56 and a Eurocode 2 spandrel in OW37, 2026-12-24). ACI 318-19 and 318-25 have the five of their preferences: ETABS's
+    /// text says SPECIALSTRUCTURAL, SPECIALDUCTILECOUPLE and ORDINARY for piers with 1, 2 and 5 there, and its form Special Structural Wall (2026-12-31). None for a code that has no such list.</summary>
     internal static string[] SeismicGrades(string codeOrTable) =>
         codeOrTable.Contains("Eurocode 2", StringComparison.OrdinalIgnoreCase) ? ["DC High", "DC Medium", "DC Low", "Secondary"]
+        : codeOrTable.Contains("ACI 318-19", StringComparison.OrdinalIgnoreCase) || codeOrTable.Contains("ACI 318-25", StringComparison.OrdinalIgnoreCase)
+            ? ["Special Structural Wall", "Special Ductile Coupled Wall", "Special Structural Wall Precast", "Intermediate Structural Wall Precast", "Ordinary Wall"]
         : !codeOrTable.Contains("CSA", StringComparison.OrdinalIgnoreCase) ? []
         : codeOrTable.TrimEnd().EndsWith("14", StringComparison.Ordinal) ? ["Ductile Flexural Wall", "Ductile Coupled Wall", "Ductile Partially Coupled Wall", "Moderately Ductile Wall", "Ordinary Wall"]
         : ["Ductile Shear Wall", "Ductile Coupled Wall", "Ductile Partially Coupled Wall", "Moderately Ductile Shear Wall", "Moderately Ductile Coupled Wall", "Moderately Ductile Partially Coupled Wall", "Conventional Wall"];
@@ -82,6 +85,9 @@ public static partial class EdbModel
         new[] { WallOverwriteTable(pier, code), pier ? WallOverwriteTable(true, ProgramForms.CompositeWallCode) : null }.OfType<string>().Distinct();
 
     internal static bool WallItemIn(string table, string key) => ProgramForms.WallOverwriteCatalog().TryGetValue(table, out var fields) && fields.Any(f => f.Key == key);
+
+    /// <summary>The choices of a wall item: a grade's are the code's own, where it has some.</summary>
+    internal static string[] GradesOf(string codeOrTable, DesignOverwrite item) => item.Key is "SDGrade" or "SeisDesignGrade" && SeismicGrades(codeOrTable) is { Length: > 0 } own ? own : item.List;
 
     /// <summary>The user's own overwrites of a pier or spandrel record, under the table's names.</summary>
     static Dictionary<string, string> WallOverwriteValues(bool pier, string table, Value record, List<string> bars, List<string> materials, List<string> sections)
@@ -100,7 +106,7 @@ public static partial class EdbModel
             }
             else if (item.Type is OverwriteType.Choice or OverwriteType.Bar or OverwriteType.Material)
             {
-                var list = item.Type == OverwriteType.Bar ? (IList<string>)bars : item.Type == OverwriteType.Material ? materials : item.Key == "SeisDesignGrade" ? SeismicGrades(table) : item.List;
+                var list = item.Type == OverwriteType.Bar ? (IList<string>)bars : item.Type == OverwriteType.Material ? materials : GradesOf(table, item);
                 if (v is { Kind: Kind.Int32, Number: < 0 } && -v.Number <= (item.Key == "DesignCheck" ? 1 : list.Count)) row[item.Key] = list[(int)-v.Number - 1];
             }
             else if (item.Type == OverwriteType.YesNo) { if (v is { Kind: Kind.Int32, Number: -2 or -1 } && !(NoIsOwn(item.Key) && v.Number == -1)) row[item.Key] = v.Number == -2 ? "Yes" : "No"; }

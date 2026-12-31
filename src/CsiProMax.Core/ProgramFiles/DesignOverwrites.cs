@@ -192,7 +192,7 @@ public static partial class EdbModel
         var fields = wall ? ProgramForms.WallOverwriteCatalog()[table].Select(f => f.Key) : AssignTables.Tables.TryGetValue(table, out var known) ? known.Fields.Select(f => f.Key) : [];
         return (from key in fields
                 let x = wall ? Array.Find(WallOverwritesOf(table.Contains("Pier", StringComparison.Ordinal)), y => y.Key == key) : OverwriteOf(table, key)
-                where x is { Proven: false }
+                where x is { Proven: false } && !(wall && GradesOf(table, x) != x.List)
                 select (key, x.Key, x.Type == OverwriteType.YesNo ? ["Yes", "No"] : wall ? x.List : ListOf(table, x), x.Type == OverwriteType.Whole)).ToList();
     }
 
