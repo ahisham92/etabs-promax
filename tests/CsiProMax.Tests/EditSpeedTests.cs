@@ -1,4 +1,8 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using CsiProMax.Assistant;
 using CsiProMax.Assistant.Etabs;
+using CsiProMax.Assistant.Tools;
 using CsiProMax.Model;
 
 /// <summary>The quick look-ups of a large model (Ahmed 2026-12-31: edits, undo and redo at once on a tower) give what the
@@ -56,5 +60,74 @@ static class EditSpeedTests
             for (var i = 0; i < e.Model.Stories.Count; i++) Check(levels.Elevation(i) == e.Model.Elevation(i) && levels.Index(e.Model.Stories[i].Name.ToUpperInvariant()) == i, "a story stands elsewhere");
             Check(e.Points().Count == 49 * 9 && e.Points().DistinctBy(p => p.Name).Count() == 49 * 9, $"{e.Points().Count} joints");
         });
+        foreach (var (target, file) in new[] { ("ETABS", "etabs23-forms-scratch.e2k"), ("SAP2000", "sap2000-test-frame.s2k"), ("SAFE", "safe-RC-PN-v23.f2k") })
+            yield return ($"undo steps: random edits of a {target} model go back and forward exactly", () =>
+            {
+                var e = OfflineEtabs.Load(Path.Combine(AppContext.BaseDirectory, "samples", file)) is var m ? new OfflineEtabs(m, Path.Combine(Path.GetTempPath(), file)) : null!;
+                var random = new Random(31);
+                var tools = HandModel.Tools.Values.Where(t => t.Ask != Ask.Never && ModelFuzz.Fuzzed(t)).ToList();
+                var said = new List<string> { Text(e.Model) };
+                var names = new List<string>();
+                for (var i = 0; i < 1500 && said.Count < 70; i++)
+                {
+                    var tool = tools[random.Next(tools.Count)];
+                    var before = Text(e.Model);
+                    var args = ModelFuzz.Make(tool.Schema, ModelFuzz.Names(e.Model), random).ToJsonString();
+                    try { tool.Invoke(JsonDocument.Parse(args).RootElement, e); }
+                    catch (Exception ex) when (ex is ToolInputException or EtabsException) { Check(Text(e.Model) == before, $"{tool.Name} was refused and left something behind"); }
+                    Check(Text(e.History.Kept) == Text(e.Model), $"after {tool.Name} the kept copy is not the model");
+                    if (Text(e.Model) == before) continue;
+                    said.Add(Text(e.Model)); names.Add(tool.Name);
+                }
+                Check(said.Count > 30, $"only {said.Count} edits went through");
+                Check(e.History.Undos.Count == said.Count - 1, $"{e.History.Undos.Count} steps for {said.Count - 1} edits");
+                for (var i = said.Count - 2; i >= 0; i--) { e.GoSteps(true, 1); Check(Text(e.Model) == said[i] && Text(e.History.Kept) == said[i], $"undo of {names[i]} (step {i}) is not the model before it"); }
+                for (var i = 1; i < said.Count; i++) { e.GoSteps(false, 1); Check(Text(e.Model) == said[i] && Text(e.History.Kept) == said[i], $"redo of {names[i - 1]} is not the model after it"); }
+                Check(e.GoSteps(true, 25).Count == 25 && Text(e.Model) == said[^26], "25 steps at once");
+                Check(e.GoSteps(false, 1000).Count == 25 && Text(e.Model) == said[^1], "all of them forward");
+            });
+        yield return ("undo steps: a step holds only what changed, also for items deleted all over the list", () =>
+        {
+            var e = new OfflineEtabs(Tower());
+            var first = Text(e.Model);
+            Invoke(e, "set_section", new { frames = new[] { e.Frames()[5].Name }, section = e.FrameSections()[^1] });
+            Check(e.History.Items == 2, $"a section on one frame keeps {e.History.Items} items");
+            var some = e.Frames().Where((_, i) => i % 40 == 0).Select(f => f.Name).ToArray();
+            Invoke(e, "delete_objects", new { frames = some });
+            Check(e.History.Items < some.Length * 4 + 10, $"{some.Length} deleted frames keep {e.History.Items} items");
+            Check(e.GoSteps(true, 2).Count == 2 && Text(e.Model) == first, "both undone");
+        });
+        yield return ("undo steps: a unit shown meanwhile stays, another model opened is one step, and a save keeps the list", () =>
+        {
+            HandModel.Reset();
+            var e = new OfflineEtabs(Tower(2, 2));
+            Invoke(e, "define_load_pattern", new { name = "ONE", type = "Live" });
+            var one = Text(e.Model);
+            Invoke(e, "move_objects", new { objects = new[] { e.Frames().First(f => f.Kind == "beam").Name }, dx = 0.5 });
+            Invoke(e, "set_display_units", new { force = "N", length = "mm" });
+            Check(e.History.Undos.Count == 2, "showing other units is no step");
+            e.GoSteps(true, 1);
+            Check(e.Model.Units.Length.Equals("MM", StringComparison.OrdinalIgnoreCase), "undo put the shown units back");
+            Invoke(e, "set_display_units", new { own = true });
+            // (Showing other units writes some words of the text anew, 7.85E-05 as 0.0000785: the numbers are compared.)
+            var was = ModelFile.FromJson(one);
+            Check(e.Model.Points.Zip(was.Points).All(p => p.First.X == p.Second.X && p.First.Y == p.Second.Y) && e.Model.Points.Count == was.Points.Count && e.Model.Lines.Count == was.Lines.Count, "the moved beam is not back where it was");
+            one = Text(e.Model);
+            var path = e.Path;
+            e.Replace(Tower(1, 1), "other.e2k"); e.NoteStep("Open other");
+            Invoke(e, "define_load_pattern", new { name = "TWO", type = "Live" });
+            Check(e.GoSteps(true, 2).SequenceEqual(["TWO", "Open other"]) || e.History.Undos.Count == 1, "the list goes over the opened model");
+            Check(Text(e.Model) == one && e.Path == path, $"the first model does not stand again ({e.Path}): " + string.Join("; ", Text(e.Model).Split('\n').Zip(one.Split('\n')).Where(x => x.First != x.Second).Take(3)));
+            e.GoSteps(false, 2);
+            Check(e.Path == "other.e2k" && e.Model.LoadPatterns.Exists(p => p.Name == "TWO") && !e.Model.LoadPatterns.Exists(p => p.Name == "ONE"), "and the other one after redo");
+            var folder = Directory.CreateTempSubdirectory("cpm-steps").FullName;
+            try { Invoke(e, "save_model_as", new { name = "steps", folder }); Check(e.History.Undos.Count == 3 && e.GoSteps(true, 1).Count == 1 && !e.Model.LoadPatterns.Exists(p => p.Name == "TWO") && e.Path.Contains("steps"), "a save takes the list away, or an undo after it the file"); }
+            finally { Directory.Delete(folder, true); }
+        });
     }
+
+    static void Invoke(OfflineEtabs e, string tool, object args) => HandModel.Tools[tool].Invoke(JsonSerializer.SerializeToElement(args), e);
+
+    // The file it was opened from is no part of a step.
+    static string Text(StructuralModel m) { var from = m.OpenedFrom; m.OpenedFrom = null; try { return ModelFile.ToJson(m); } finally { m.OpenedFrom = from; } }
 }

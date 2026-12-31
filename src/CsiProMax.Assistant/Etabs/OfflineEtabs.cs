@@ -39,7 +39,76 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
 
     public void Replace(StructuralModel model, string path)
     {
-        Model = model; Path = path; _selected.Clear(); Revision++; Unsaved = false; SavedUnits = null; _own = null; ChooseProgram = false; Workspace = null; StartFile = null;
+        // What this model still had to say (shown in other units, a change of the chat) comes before the step to the other one.
+        if (_history is not null && !_replaced && (_shown || _seen != Revision)) NoteStep("Other change", false);
+        Model = model; Path = path; _selected.Clear(); Revision++; Unsaved = false; SavedUnits = null; _own = null; ChooseProgram = false; Workspace = null; StartFile = null; _replaced = true;
+    }
+
+    // ---- undo and redo: small steps beside a kept copy of the model (ModelHistory; Ahmed 2026-12-31) ----
+
+    private readonly object _stepGate = new();
+    private ModelHistory? _history;
+    private StructuralModel? _at;
+    private int _seen = -1;
+    private bool _replaced, _shown;
+
+    /// <summary>
+    /// The model's steps, up to date with what the model says now. Its kept copy never changes while it is read, so a view or a
+    /// crash backup may be made from it on another thread.
+    /// </summary>
+    public ModelHistory History { get { lock (_stepGate) { if (_history is null || _seen != Revision || _replaced || _shown) NoteStep("Other change", false); return _history!; } } }
+
+    /// <summary>Makes a step of what changed since the last one, by any way. No name: it goes along with the step before it (a
+    /// save). <paramref name="all"/>: also what was changed without the model saying so.</summary>
+    public void NoteStep(string? what, bool all = true)
+    {
+        lock (_stepGate)
+        {
+            if (_history is null) _history = new ModelHistory(Model, Path);
+            else if (_replaced) _history.Replaced(Model, Path, what ?? "Open another model");
+            else if (_shown) _history.Shown(Model);
+            else if (all || _seen != Revision) _history.Take(Model, Path, what);
+            _history.Tag = SavedUnits;
+            (_at, _seen, _replaced, _shown) = (Model, Revision, false, false);
+        }
+    }
+
+    /// <summary>Undoes (back) or redoes this many steps at once, and says which.</summary>
+    public IReadOnlyList<string> GoSteps(bool back, int steps)
+    {
+        lock (_stepGate)
+        {
+            var (did, model, path) = History.Go(Model, back, steps);
+            if (did.Count == 0) return did;
+            Model = model; Path = path; SavedUnits = _history!.Tag as CsiProMax.Model.Units; _own = null; _selected.Clear();
+            Revision++; Unsaved = true;
+            (_at, _seen) = (Model, Revision);
+            return did;
+        }
+    }
+
+    /// <summary>Puts the model back as it was at the last step: a tool that failed part way (ToolCall.Invoke) leaves half an edit behind.</summary>
+    public void TakeBack(bool unsaved, OpenedFromFile? opened, DateTime written)
+    {
+        lock (_stepGate)
+        {
+            if (_history is null) return;
+            if (!ReferenceEquals(_at, Model))
+            {
+                Rollback(_history.CopyOfKept(), unsaved);
+                _history.Shown(Model);
+            }
+            else
+            {
+                // The file the Engine itself saved into meanwhile stays the one it knows (see Rollback).
+                var known = Model.OpenedFrom;
+                var saved = known is { Path.Length: > 0 } && opened is not null && string.Equals(opened.Path, known.Path, StringComparison.OrdinalIgnoreCase) && known.WrittenUtc != written;
+                if (!saved) Model.OpenedFrom = opened;
+                if (!_history.TakeBack(Model) && Revision == _seen) return;
+                Unsaved = unsaved || saved; Revision++;
+            }
+            (_at, _seen, _replaced, _shown) = (Model, Revision, false, false);
+        }
     }
 
     /// <summary>The program file a new model was started from (SAP2000's New Model: an existing file or saved settings), whose
@@ -82,7 +151,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     /// <summary>The program chosen when the Engine starts: the model is made for it, and nothing is marked unsaved.</summary>
     public void StartFor(string target)
     {
-        Model.Target = target; ChooseProgram = false; Revision++;
+        Model.Target = target; ChooseProgram = false; Revision++; _shown = true;
     }
 
     /// <summary>The model's own units while it is shown in others (the units control at the bottom right; Ahmed
@@ -151,7 +220,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var ownJson = SavedUnits is null ? ModelFile.ToJson(Model) : _own is { } k2 && k2.Revision == Revision ? k2.Json : null;
         Model = exact is not null ? ModelFile.FromJson(exact) : ModelUnits.Convert(Model, to);
         SavedUnits = ModelUnits.Same(to, own) ? null : new CsiProMax.Model.Units { Force = own.Force, Length = own.Length, Temperature = own.Temperature };
-        Revision++; Unsaved = unsaved;
+        Revision++; Unsaved = unsaved; _shown = true;
         _own = SavedUnits is not null && ownJson is not null ? (ownJson, Revision) : null;
     }
 
