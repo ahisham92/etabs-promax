@@ -394,12 +394,12 @@ static class SdbDesignTests
             That(Kind("PREFERENCES - STEEL DESIGN - AISC 360-16", "Frame").Length == 0, "preferences name no frame");
             var asd = SapDesign.Choices('P', SapDesign.Table('P', "Steel", "AISC-ASD89"));
             That(asd["CmOption"].SequenceEqual(["Program Determined", "Ignore Small Lateral Loads", "Ignore All Lateral Loads"]) && SapDesign.Choices('P', "No such table").Count == 0, "the lists of a table");
-            // What SAP2000 26.3 exported for each number the Engine wrote (2026-12-31): TS 500 starts at Zone 1, Italian NTC 2008 has no XD3; the Cm and Cb options of ASD89 have their place.
+            // What SAP2000 26.3 exported for each number the Engine wrote (2026-12-31): TS 500 starts at Zone 1, Italian NTC 2008 and Eurocode 2-2004 have no XD3; the Cm and Cb options of ASD89 have their place.
             That(SapDesign.Choices('P', SapDesign.Table('P', "Concrete", "TS 500-2000"))["Zone"].SequenceEqual(["Zone 1", "Zone 2", "Zone 3", "Zone 4"]), "TS 500's zones");
-            That(!SapDesign.Choices('O', SapDesign.Table('O', "Concrete", "Italian NTC 2008"))["ExposureClass"].Contains("XD3") && SapDesign.Choices('O', SapDesign.Table('O', "Concrete", "Eurocode 2-2023"))["ExposureClass"].Contains("XD3"), "the exposure classes of two codes");
+            That(!SapDesign.Choices('O', SapDesign.Table('O', "Concrete", "Italian NTC 2008"))["ExposureClass"].Contains("XD3") && !SapDesign.Choices('O', SapDesign.Table('O', "Concrete", "Eurocode 2-2004"))["ExposureClass"].Contains("XD3") && SapDesign.Choices('O', SapDesign.Table('O', "Concrete", "Eurocode 2-2023"))["ExposureClass"].Contains("XD3"), "the exposure classes of two codes");
             foreach (var item in new[] { "CmOption", "CmTol", "CbOption", "CbTol" }) That(!SapDesign.Inferred("Steel", 'P', "AISC-ASD89", item) && SapDesign.PlaceOf("Steel", 'P', "AISC-ASD89", item) is not null, item + " has its place in the file");
             That(!SapDesign.Inferred("Concrete", 'O', "Eurocode 2-2023", "BracedMajor") && !SapDesign.NotShown(SapDesign.Table('P', "Steel", "EN 1993-1-1:2005"), "RelClass", "Class 2"), "what came back from SAP2000 is proven");
-            That(SapDesign.PlaceOf("Steel", 'P', "EN 1993-1-1:2022", "AnalysisMethod") is null && SapDesign.PlaceOf("Concrete", 'P', "Eurocode 2-2023", "Country") is null && SapDesign.PlaceOf("Concrete", 'P', "Eurocode 2-2004", "Country") is not null, "a place SAP2000 does not read is no place");
+            That(SapDesign.PlaceOf("Steel", 'P', "EN 1993-1-1:2022", "AnalysisMethod") is null && SapDesign.PlaceOf("Concrete", 'P', "Eurocode 2-2023", "Country") is null && SapDesign.PlaceOf("Cold Formed", 'P', "Eurocode 3 1-3 2006", "PDelta") is null && SapDesign.PlaceOf("Concrete", 'P', "Eurocode 2-2004", "Country") is not null, "a place SAP2000 does not read is no place");
         });
         yield return ("sdb design: SAP2000's Design and Analyze menus have its items in its order (pictures, 2026-12-31), and a changed design section keeps the frame's other overwrites", () =>
         {
