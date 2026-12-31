@@ -173,5 +173,14 @@ static class ViewColoursTests
             foreach (Match x in Regex.Matches(Taken("const onlyAsks =", "\n"), "\"([a-z_]+)\"").Where(x => x.Groups[1].Value != "sap_foundation_properties"))
                 Check(HandModel.Tools[x.Groups[1].Value].Ask == Ask.Never, x.Groups[1].Value + " only reads");
         });
+
+        yield return ("views: SAP2000's extruded frames are flat plates until their thickness is asked for, and its grid stands at every Z with a post at every crossing", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
+            var js = "let program = 'sap2000';\n" + Taken("const beamDrop =", "function earclip(") + "const beam = {kind: 'beam'}, sh = {d: 4}; console.log(['i', 'c', 't', 'l', 'rect', 'round'].map(kind => JSON.stringify(platesOf({kind, d: 4, b: 2}))).concat(beamDrop(beam, sh), (program = 'etabs', beamDrop(beam, sh))).join(';'));";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "[[[2,-1],[2,1]],[[-2,-1],[-2,1]],[[2,0],[-2,0]]];[[[2,-1],[2,1]],[[-2,-1],[-2,1]],[[2,-1],[-2,-1]]];[[[2,-1],[2,1]],[[2,0],[-2,0]]];[[[-2,-1],[-2,1]],[[2,-1],[-2,-1]]];null;null;0;2", "the plates: " + said);
+            foreach (var part in new[] { "program === \"sap2000\" && !opt.fThick && platesOf(sh)", "opt.fThick, opt.extrudeA", "if (sap) for (const g of grids.X) for (const h of grids.Y) rise(g.at, h.at)", "(sap || program === \"etabs\") && zt - z" }) Check(html.Contains(part), "viewer.html lost " + part);
+        });
     }
 }
