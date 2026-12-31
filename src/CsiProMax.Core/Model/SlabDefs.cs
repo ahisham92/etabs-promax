@@ -1183,7 +1183,7 @@ public static class SlabDefs
 
     /// <summary>
     /// A slab rebar object (Draw > Draw Slab Rebar): a band of bars from (X1, Y1) to (X2, Y2) on a story, its widths
-    /// left and right of that line, its depth below the slab top (vertical offset) and its layer, with the bar size,
+    /// left and right of that line, its vertical offset from the slab top (negative below it) and its layer, with the bar size,
     /// rebar material and either a number of bars or a most spacing. As ETABS 23.2's table keys name the fields.
     /// </summary>
     public sealed record SlabRebar(string Name, string Story, double[] From, double[] To, double WidthLeft, double WidthRight, double VerticalOffset, string Layer,
@@ -1223,7 +1223,7 @@ public static class SlabDefs
         // SAFE keeps the offset as its form gives it, -2 in below the slab top by default (Ehab's SAFE 20.1 slab rebar saves,
         // issue 784, 2026-12-21), so a SAFE model takes a negative one as SAFE does.
         // Either sign: drawn in SAFE or in ETABS Ultimate a bar 50 below the top is -50 (ULT4, 2026-12-30), sent by ETABS's table it stays as given (RB1).
-        if (!double.IsFinite(b.VerticalOffset)) throw new ArgumentException("The vertical offset (the bars' depth below the slab top) is a number.");
+        if (!double.IsFinite(b.VerticalOffset)) throw new ArgumentException("The vertical offset (from the slab top to the middle of the bars, negative below it) is a number.");
         if (b.BarSize.Length == 0) throw new ArgumentException("Give the bar size (a rebar of Define > Reinforcing Bar Sizes).");
         if (DefineTables.RebarSizes(m) is { Count: > 0 } sizes && !sizes.Exists(x => x.Name == b.BarSize))
             throw new ArgumentException($"There is no bar size '{b.BarSize}'. The model's: {string.Join(", ", sizes.Select(x => x.Name))}.");

@@ -258,7 +258,7 @@ public static class ExtraTools
             }), a => $"{(a.Flag("delete") ? "Delete" : "Set")} the slab line release {a.Text("name")}"),
         new("draw_slab_rebar",
             "Adds, changes or deletes a slab rebar object (Draw > Draw Slab Rebar), for SAFE and ETABS: a band of bars on the slab's story from from[x, y] to to[x, y], " + // ETABS itself
-            "width_left and width_right of that line, vertical_offset (the bars' depth below the slab top), layer, bar_size, material (a rebar material), and total_bars or max_spacing. " +
+            "width_left and width_right of that line, vertical_offset (from the slab top to the middle of the bars: negative below it, as -50 mm), layer, bar_size, material (a rebar material), and total_bars or max_spacing. " +
             "It goes into the .f2k, and into SAFE or ETABS through their tables when the Modeler runs the model. " + SlabTables.RebarRefused, // ETABS itself
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"story":{"type":"string"},"from":{"type":"array","items":{"type":"number"}},"to":{"type":"array","items":{"type":"number"}},""" +
             """ "width_left":{"type":"number"},"width_right":{"type":"number"},"vertical_offset":{"type":"number"},"layer":{"type":"string"},"bar_size":{"type":"string"},"material":{"type":"string"},""" +
