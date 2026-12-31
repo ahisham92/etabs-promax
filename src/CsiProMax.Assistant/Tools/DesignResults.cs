@@ -141,8 +141,9 @@ public static class DesignResults
         foreach (var name in shown)
         {
             if (FamilyOf(name) is not { } f) continue;
-            // ETABS 23.2's own rows of 2026-12-30 were the same for concrete shells, encased columns, masonry and composite walls: only steel connections are left.
-            if (f == Connection && !not.Contains(f.Name)) not.Add(f.Name);
+            // The steel connections read from the saved model are proven by CSI's own examples (ConnectionResults, 2026-12-31), its column base plates not:
+            // the file keeps the ratio of the plate before it is rounded up. A connection table brought in from an export was never seen.
+            if (f == Connection && name != BeamConnections) { var what = name == BasePlates ? "Steel column base plates" : f.Name; if (!not.Contains(what)) not.Add(what); }
         }
         if (objects > LargeForDesign)
             not.AddRange(shown.Select(FamilyOf).OfType<Family>().Where(f => f == Shell).Select(f => f.Name + " of a model this large").Distinct());
@@ -305,17 +306,17 @@ public static class DesignResults
     // ---- steel connections: in the program's saved model only ----
 
     /// <summary>
-    /// The steel connection design's results as one table, from the model file the program saved: it gives them in no table and no API
+    /// The steel connection design's results as tables, from the model file the program saved: it gives them in no table and no API
     /// call (ConnectionResults, 2026-12-31). The beam's own name comes from a design table already read, by its story and label.
-    /// Null when the file holds none, which is so until the model is saved after that design.
+    /// Base plates are a table of their own, since their number is not proven. None when the file holds none, which is so until the model is saved after that design.
     /// </summary>
-    public static (string Name, TableData Data)? Connections(CsiProgram program, string modelFile, JsonObject tables)
+    public static List<(string Name, TableData Data)> Connections(CsiProgram program, string modelFile, JsonObject tables)
     {
-        if (program.Key != CsiProgram.Etabs.Key || !modelFile.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) || !File.Exists(modelFile)) return null;
+        if (program.Key != CsiProgram.Etabs.Key || !modelFile.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) || !File.Exists(modelFile)) return [];
         List<ProgramFiles.ConnectionResult> read;
         try { read = ProgramFiles.ConnectionResults.Read(modelFile); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
-        if (read.Count == 0) return null;
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return []; }
+        if (read.Count == 0) return [];
         var names = new Dictionary<(string, string), string>();
         foreach (var (table, node) in tables)
         {
@@ -325,10 +326,13 @@ public static class DesignResults
             if (story < 0 || label < 0 || unique < 0) continue;
             foreach (var r in rows) names.TryAdd((r![story]?.ToString() ?? "", r[label]?.ToString() ?? ""), r[unique]?.ToString() ?? "");
         }
-        return ("Steel Connection Design Summary (from the saved model)", new TableData(
+        return [.. new[] { false, true }.Where(plate => read.Any(c => c.BasePlate == plate)).Select(plate => (plate ? BasePlates : BeamConnections, new TableData(
             ["Story", "Label", "UniqueName", "Connection", "End", "Between", "Connection Type", "Design Type", "Fastener", "Bolt Size", "D/C Ratio"],
-            read.Select(c => new[] { c.Story, c.Member, names.GetValueOrDefault((c.Story, c.Member), ""), c.Name, c.End, c.Between, c.Type, c.DesignType, c.Fastener, c.BoltSize, N(c.Ratio) }).ToList()));
+            read.Where(c => c.BasePlate == plate).Select(c => new[] { c.Story, c.Member, names.GetValueOrDefault((c.Story, c.Member), ""), c.Name, c.End, c.Between, c.Type, c.DesignType, c.Fastener, c.BoltSize, N(c.Ratio) }).ToList())))];
     }
+
+    private const string BeamConnections = "Steel Connection Design Summary (from the saved model)";
+    private const string BasePlates = "Steel Connection Design Summary - Column Base Plates (from the saved model)";
 
     // ---- running the design ----
 
