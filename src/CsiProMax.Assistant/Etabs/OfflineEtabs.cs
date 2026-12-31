@@ -469,8 +469,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var top = NeedStory(high);
         if (corners.All(c => Math.Abs(c.Z - high) <= 1e-4))
         {
-            var diaphragm = m.Diaphragms.FirstOrDefault()?.Name ?? "D1";
-            return Name(m.AddSlab(corners.Select(c => (c.X, c.Y)).ToList(), top, section, diaphragm).Label, top);
+            return Name(m.AddSlab(corners.Select(c => (c.X, c.Y)).ToList(), top, section, m.NewFloorDiaphragm()).Label, top);
         }
         var upper = corners.Where(c => Math.Abs(c.Z - high) <= 1e-4).ToList();
         var index = m.StoryIndex(top);
