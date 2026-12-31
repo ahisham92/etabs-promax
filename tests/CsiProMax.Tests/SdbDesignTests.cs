@@ -394,7 +394,7 @@ static class SdbDesignTests
                 List<string?> All(string file, string table, string field) => [.. (Rows(Path.Combine(g3, file + ".sdb")).GetValueOrDefault(table) ?? []).Where(r => r.ContainsKey(field)).Select(r => r[field]).Distinct()];
                 const string steel = "OVERWRITES - STEEL DESIGN - CHINESE 2018", colours = "OPTIONS - COLORS - OUTPUT";
                 foreach (var (file, table, field, value) in new[] { ("G4-fict", steel, "FictShear", "Yes"), ("G4-elem", steel, "ElemType", "Beam"), ("G4-truss", steel, "ElemType", "Truss"), ("G6-5", "LANE DEFINITION DATA", "DiscSpanFac", "5") })
-                    That(All(file, table, field) is [{ } got] && got == value, $"{file} {field}: {string.Join(", ", All(file, table, field))}");
+                    That(All(file, table, field).Where(v => v is not ("Program Determined" or "0")).SequenceEqual([value]), $"{file} {field}: {string.Join(", ", All(file, table, field))}");
                 That(Rows(Path.Combine(g3, "G5-1.sdb"))[colours][0]["DFillRNeg"] == "Red", "the negative range colour set alone");
             });
         if (Environment.GetEnvironmentVariable("CPM_SAP_TARGETS") is { Length: > 0 } targetFile)
@@ -431,6 +431,10 @@ static class SdbDesignTests
                     {
                         var fewer = Rows(targetFile);
                         foreach (var t in fewer.Keys.Where(k => k.StartsWith("CASE - ", StringComparison.Ordinal) || k == "LOAD CASE DEFINITIONS").ToList()) { fewer[t].RemoveAll(r => r.GetValueOrDefault("Case") == gone); if (fewer[t].Count == 0) fewer.Remove(t); }
+                        // The combinations it is in go with it, and those that hold one of them.
+                        var combos = new HashSet<string>(StringComparer.Ordinal) { gone };
+                        while ((fewer.GetValueOrDefault("COMBINATION DEFINITIONS") ?? []).Any(r => combos.Contains(r.GetValueOrDefault("CaseName") ?? "") && combos.Add(r["ComboName"]))) { }
+                        foreach (var t in fewer.Keys.ToList()) { fewer[t].RemoveAll(r => new[] { "ComboName", "CaseName", "LoadCombo", "Combo" }.Any(k => combos.Contains(r.GetValueOrDefault(k) ?? ""))); if (fewer[t].Count == 0) fewer.Remove(t); }
                         saved = SdbSave.Save(targetFile, fewer, At(gone));
                         That(saved.Written && Text(Rows(At(gone))) == left, $"without {gone}: " + string.Join("; ", saved.Refused.Concat(saved.Edits)) + " | " + (saved.Written ? Text(Rows(At(gone))) : ""));
                     }

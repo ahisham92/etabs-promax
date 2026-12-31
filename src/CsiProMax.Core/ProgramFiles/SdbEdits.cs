@@ -4310,6 +4310,12 @@ public sealed partial class SdbEdits
             }
         double[] d1 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]], d2 = [q[3 % n][0] - q[1][0], q[3 % n][1] - q[1][1], q[3 % n][2] - q[1][2]];
         double[] nv = [d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]];
+        // A bow tie's diagonals are parallel and gave no plane, so its crossed edges were not seen (2026-12-31): its first edge does.
+        if (nv[0] * nv[0] + nv[1] * nv[1] + nv[2] * nv[2] <= 1e-18 * (d1[0] * d1[0] + d1[1] * d1[1] + d1[2] * d1[2]) * (d2[0] * d2[0] + d2[1] * d2[1] + d2[2] * d2[2]))
+        {
+            double[] e = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]];
+            nv = [d1[1] * e[2] - d1[2] * e[1], d1[2] * e[0] - d1[0] * e[2], d1[0] * e[1] - d1[1] * e[0]];
+        }
         // Six turns are enough for a nearly flat area; a corner far off its plane (LM2's area 1086, 2026-12-23) needs more.
         for (var it = 0; it < 500; it++)
         {
