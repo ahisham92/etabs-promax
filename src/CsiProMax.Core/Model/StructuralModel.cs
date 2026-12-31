@@ -78,15 +78,16 @@ public sealed class StructuralModel
     /// from a copy of that file, which keeps the analysis mesh the program saved in it: built from a text file, the mesh
     /// of Ahmed's real model took ETABS 12.5 minutes (2026-11-28). Null for a model not opened from a program's file.</summary>
     public OpenedFromFile? OpenedFrom { get; set; }
-    /// <summary>The user hinge properties of the .EDB this model was just read from. The Engine does not read them, and an exported .e2k
-    /// names them as left out (2026-12-31); the .EDB keeps them. Not kept in the Modeler's file.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public List<string>? HingesNotRead { get; set; }
-    /// <summary>Joints of the .EDB on points of the program's own that carry a support or a spring: the Engine does not show them, the .EDB
-    /// keeps them, and an exported .e2k names them as left out (2026-12-31).</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public List<string>? JointsNotRead { get; set; }
-    /// <summary>Words of the .EDB this model was just read from that only an exported .e2k takes (EdbObjects.TextOnly): the Engine's own
-    /// model does not follow them, so a save never compares them. Not kept in the Modeler's file.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public List<(string Label, string Story, string Word, string Value)>? WordsForText { get; set; }
+    /// <summary>The user hinge properties of the .EDB this model was just read from, as lines of ETABS's text, for an exported .e2k
+    /// (2026-12-31); the Engine has no form rows of them, and the .EDB keeps them. Not kept in the Modeler's file.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public FileHinges? HingesOfFile { get; set; }
+    /// <summary>Joints of the .EDB that stand on their own, on points of the program's own: the Engine does not show them, the .EDB keeps them,
+    /// and an exported .e2k has these POINT and POINTASSIGN lines of them (2026-12-31).</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public List<(string Point, string Place, string Assign)>? LoneJointsForText { get; set; }
+    /// <summary>Words of the .EDB's definitions that only an exported .e2k takes (EdbModel.DefinitionWords): notes and a steel I's fillet. The Engine's own model does not follow them, so a save never compares them.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public List<(string Kind, string Name, string Word, string Value)>? WordsOfDefinitions { get; set; }
+    /// <summary>And the CONCRETESECTION lines of its concrete trapezoids.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public List<(string Name, string Line)>? BarsForText { get; set; }
     /// <summary>The Modeler's work planes, to draw on in its 3-D view (Define > Work Planes). Kept in the Modeler's
     /// own file only: the programs' text files have no place for them. Null until one is defined.</summary>
     public List<WorkPlane>? WorkPlanes { get; set; }
@@ -356,6 +357,10 @@ public sealed class LoadCombo
     /// ETABS's .e2k does not write these; they go in through the "Load Combination Definitions" table (Is Auto Yes).</summary>
     public bool Auto { get; set; }
 }
+
+/// <summary>The hinges an .EDB holds: each property's lines (null when a choice of it has no known word), the frames whose own hinges
+/// the text leaves out, and the units the numbers are in.</summary>
+public sealed record FileHinges(List<(string Name, List<string>? Lines)> Properties, List<string> Frames, string Force, string Length);
 
 public sealed class RawSection
 {
