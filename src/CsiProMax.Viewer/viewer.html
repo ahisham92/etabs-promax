@@ -4678,7 +4678,7 @@ function ddMenu(btn, items) {
 // Draw Floor/Wall, nothing with Draw Reference Planes (pictures of 2026-11-28 and 2026-12-23; the others have no picture).
 const drawModeName = () => program !== "etabs" ? "" : tool === "d:beam" ? "\u00a0 Line Draw Mode" : tool === "d:floor" ? "\u00a0 Area Draw Mode" : "";
 function paneTitle(p) {
-  const what = res.mode === "design" && dview ? (dview.own ? "" : "Design: ") + dview.title : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.case === etgShellCase ? `${res.comp} (${res.case})` : program === "etabs" && res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp ? `Resultant ${res.comp} Diagram (${res.case}) [${etrUnits().f}${/^M/.test(res.comp) ? "-" + etrUnits().l : ""}/${etrUnits().l}]` : `Shell ${res.comp} (${res.case})`) : (res.mode === "values" || res.mode === "strips") && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "energy" && program === "sap2000" && sapVwShown.now ? `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})` : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
+  const what = res.mode === "design" && dview ? (dview.own ? "" : "Design: ") + dview.title : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.comp === rwSoil && program === "etabs" ? `Soil Pressures   (${res.case}) [${etrUnits().f}/${etrUnits().l}²]` : res.case === etgShellCase ? `${res.comp} (${res.case})` : program === "etabs" && res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp ? `Resultant ${res.comp} Diagram (${res.case}) [${etrUnits().f}${/^M/.test(res.comp) ? "-" + etrUnits().l : ""}/${etrUnits().l}]` : `Shell ${res.comp} (${res.case})`) : (res.mode === "values" || res.mode === "strips") && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "energy" && program === "sap2000" && sapVwShown.now ? `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})` : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
   let t;
   if (p.mode === "plan") { const z = elevationOf(p.story); t = program === "sap2000" ? "X-Y Plane @ Z=" + (z === null ? "" : num(L(z))) + (lu() ? " [" + lu() + "]" : "") : "Plan View - " + (p.story || "no stories") + (z === null ? "" : " - Z = " + num(L(z)) + (lu() ? " (" + lu() + ")" : "")); }
   else if (p.mode === "elev") t = program === "sap2000" && p.line && !gridsGuessed && (p.line.dir === "X" || p.line.dir === "Y") ? (p.line.dir === "X" ? "Y-Z Plane @ X=" : "X-Z Plane @ Y=") + num(L(p.line.at)) + (lu() ? " [" + lu() + "]" : "") : "Elevation View - " + (p.line ? p.line.label + (gridsGuessed ? " (column line)" : "") : "whole model");
@@ -7372,7 +7372,7 @@ function rwnN2(c0, o) {
   const c = c0.map(([d, v]) => [d / o.gamma, v / o.gamma]);
   const demand = (t, fy) => { const se = o.se(t), det = se * Math.pow(t / (2 * Math.PI), 2), q = se * o.m / fy; let dt = det;
     if (t < o.tc && q > 1) dt = Math.max(det, det / q * (1 + (q - 1) * o.tc / t)); if (!o.italian) dt = Math.min(dt, 3 * det); return {se, det, q, dt}; };
-  let fy, dy, dm;
+  let fy, dy, dm, past = false;
   if (o.italian) {
     // The elastic line through 0.6 Fbu*, equal areas up to the displacement where the strength has dropped by 15% at most.
     const top = Math.max(...c.map(p => p[1])), at = c.findIndex(p => p[1] === top); dm = c[c.length - 1][0];
@@ -7381,11 +7381,19 @@ function rwnN2(c0, o) {
   } else {
     // B.3: Fy* the strength at the plastic mechanism, taken at the largest shear; dy* = 2 (dm* - Em*/Fy*). B.5 allows the iteration.
     const top = Math.max(...c.map(p => p[1])); dm = c.find(p => p[1] === top)[0];
-    const set = () => { fy = rwnAt(c, dm); dy = 2 * (dm - rwnArea(c, dm) / fy); }; set();
-    if (o.iterate) for (let i = 0; i < 50; i++) { const t = demand(2 * Math.PI * Math.sqrt(o.m * dy / fy), fy).dt; if (Math.abs(t - dm) < 1e-9 * dm || t > c[c.length - 1][0]) break; dm = t; set(); }
+    // A target past the mechanism: ETABS 23.2 goes on along a flat line at the largest shear and keeps the energy up to there (RS1P at 5 g, 8.05 m on a
+    // frame pushed 0.29 m, the same to 0.01 mm; 2026-12-31).
+    const peak = dm, set = () => { past = o.iterate && dm > peak * (1 + 1e-9); const at = Math.min(dm, peak); fy = rwnAt(c, at); dy = 2 * (dm - rwnArea(c, at) / fy); }; set();
+    if (o.iterate) for (let i = 0; i < 300; i++) { const t = demand(2 * Math.PI * Math.sqrt(o.m * dy / fy), fy).dt; if (Math.abs(t - dm) < 1e-9 * dm || !(t > 0) || t > 1e4 * peak) break; dm = t; set(); }
   }
   const t = o.t || 2 * Math.PI * Math.sqrt(o.m * dy / fy), r = demand(t, fy), d = r.dt * o.gamma;
-  return {fy, dy, dm, t, ...r, d, v: d <= c0[c0.length - 1][0] ? rwnAt(c0, d) : null, star: c};
+  return {fy, dy, dm, t, past, ...r, d, v: d <= c0[c0.length - 1][0] ? rwnAt(c0, d) : null, star: c};
+}
+// The EC 8 spectrum as the program's pushover window has it: straight between points, six steps from TC to TD and six from TD to 10 s (from its picture and
+// target at 5 g, RS1P, 2026-12-31: six steps after TD give its target to 0.01 mm; those before TD are read from the drawn line).
+function rwnSteps(sa, tb, tc, td) {
+  const T = [0, tb, tc]; for (let i = 1; i <= 6; i++) T.push(tc + (td - tc) * i / 6); for (let i = 1; i <= 6; i++) T.push(td + (10 - td) * i / 6);
+  const p = T.map(x => [x, sa(x)]); return Object.assign(x => rwnAt(p, x), {knots: T});
 }
 // The spectrum of an acceleration history (straight between its points): the exact step of a one-degree system, as Nigam and
 // Jennings give it. SD, SV the largest relative displacement and velocity, SA the largest absolute acceleration.
@@ -7729,12 +7737,24 @@ function rwSoilRead() {
   cases.forEach((m, k) => { if (!shellRes.has(k)) shellRes.set(k, new Map()); const s = shellRes.get(k); m.forEach((e, n) => { if (!s.has(n)) s.set(n, {}); s.get(n)[rwSoil] = e; }); });
   if (!shellFields.some(s => s.name === rwSoil)) shellFields.push({name: rwSoil, f: f[v], i: v, t: t.name, derived: true}); return [...cases.keys()];
 }
+// ETABS 23.2's form Display Soil Pressure, item for item (pictures of 2026-12-31).
 function rwSoilForm() {
-  const cs = rwSoilRead(); if (!cs.length) return hmNone("The results have no soil pressures: they come from floors on area springs, or on soil supports, after a run."); const U = etrUnits(), on = res.mode === "shell" && res.comp === rwSoil, R = on && res.range || [0, 0];
-  return dialog("Soil Pressure", `<div class="etr"><fieldset><legend>Load Case/Load Combination</legend><select id="spC" style="width:100%">${opts(cs, cs.includes(res.case) ? res.case : cs[0])}</select></fieldset><fieldset><legend>Contour Range</legend><div class="etrMM"><span>Min/Max Range</span><input type="number" step="any" id="spA" value="${R[0]}"><input type="number" step="any" id="spB" value="${R[1]}"><span>${esc(U.f + "/" + U.l + "²")}</span></div><p class="kv">0 and 0: the range of the values themselves.</p></fieldset><label><input type="checkbox" id="spV" ${res.etrS && res.etrS.values ? "checked" : ""}>Show Values</label></div>`, etrBtns(d => {
-    rwSoilRead(); shellPartsKept = null; res.etrS = {type: "forces", face: "Visible Face", scale: "auto", sf: 1, copt: "Display on Undeformed Shape", lines: false, lw: 1, fill: true, transp: "0.0", arrows: false, ...(res.etrS || {}), comp: "F11", avg: "By Objects", values: q(d, "#spV").checked, range: [etrNum(d, "#spA"), etrNum(d, "#spB")]};
-    res.mode = "shell"; syncResults(); res.case = q(d, "#spC").value; res.comp = rwSoil; res.range = etrRange(...res.etrS.range); $("case").value = res.case; pointsDirty = true; colourDirty = true; syncResults(); syncTools(); draw();
-  }), {width: 400, float: true});
+  const cs = rwSoilRead(); if (!cs.length) return hmNone("The results have no soil pressures: they come from floors on area springs, or on soil supports, after a run."); const U = etrUnits(), S = res.soilS || {copt: "Display on Undeformed Shape", lines: false, lw: 1, fill: true, transp: "0.0", values: false, range: [0, 0], scale: "auto", sf: 1};
+  const d = dialog("Display Soil Pressure", `<div class="etr">${etrCaseBox()}
+    <fieldset><legend>Options</legend><div class="etrCA"><span>Contour Option</span><select id="sO">${opts(["Display on Undeformed Shape", "Display on Deformed Shape", "Display in Extruded Form"], S.copt)}</select>
+      <label><input type="checkbox" id="sL" ${S.lines ? "checked" : ""}>Show Lines</label><span data-en="lw" class="r">Line Width</span><input type="number" min="1" max="10" step="1" id="sW" data-en="lw" value="${S.lines ? S.lw : ""}">
+      <label><input type="checkbox" id="sFl" ${S.fill ? "checked" : ""}>Show Fill</label><span class="r">Transparency</span><select id="sTr">${opts(["0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1.0"], S.transp)}</select>
+      <label><input type="checkbox" id="sV" ${S.values ? "checked" : ""}>Show Values</label></div></fieldset>
+    <fieldset><legend>Scaling</legend><div class="etrRow3"><label data-en="ss"><input type="radio" name="ss" value="auto" data-en="ss" ${S.scale !== "user" ? "checked" : ""}>Automatic</label><label data-en="ss"><input type="radio" name="ss" value="user" data-en="ss" ${S.scale === "user" ? "checked" : ""}>User Scale Factor</label><input type="number" step="any" id="sSF" data-en="sf" value="${S.scale === "user" ? S.sf : ""}"></div></fieldset>
+    <fieldset><legend>Contour Range</legend><div class="etrMM"><span>Minimum/Maximum</span><input type="number" step="any" id="spA" value="${S.range[0]}"><input type="number" step="any" id="spB" value="${S.range[1]}"><span>${esc(U.f + "/" + U.l + "²")}</span></div></fieldset></div>`, etrBtns(x => {
+    rwSoilRead(); shellPartsKept = null; const N = res.soilS = {copt: q(x, "#sO").value, lines: q(x, "#sL").checked, lw: +q(x, "#sW").value || 1, fill: q(x, "#sFl").checked, transp: q(x, "#sTr").value, values: q(x, "#sV").checked, range: [etrNum(x, "#spA"), etrNum(x, "#spB")], scale: q(x, "[name=ss]:checked").value, sf: etrNum(x, "#sSF") || 1};
+    res.etrS = {type: "forces", face: "Visible Face", arrows: false, comp: "F11", avg: "By Objects", ...N};
+    if (N.copt === "Display in Extruded Form" && !opt.extrude) { opt.extrude = true; geometryDirty = true; geometryStamp++; }
+    res.mode = "shell"; syncResults(); res.case = q(x, "#dCase").value; res.comp = rwSoil; res.range = etrRange(...N.range); $("case").value = res.case; pointsDirty = true; colourDirty = true; syncResults(); syncTools(); draw();
+  }), {width: 460, float: true});
+  etrCaseWire(d, cs);
+  const sync = () => { etrEnable(d, "lw", q(d, "#sL").checked); const sc = q(d, "#sO").value !== "Display on Undeformed Shape"; etrEnable(d, "ss", sc); etrEnable(d, "sf", sc && q(d, "[name=ss]:checked").value === "user"); };
+  d.querySelectorAll("#sL, #sO, [name=ss]").forEach(x => x.onchange = sync); sync(); return d;
 }
 // ---- Diaphragm Forces: the program's applied, reactive and diaphragm forces at the joints of each diaphragm, as arrows. ----
 function rwDiaphragm() {
@@ -7853,7 +7873,8 @@ function rwPushShape(e, joint, dir) {
   const mass = t.rows.filter(r => parseFloat(r[m]) > 0).map(r => { const n = named(r); return {n, w: +r[m], p: place(n, r)}; }), lv = new Map(), out = new Map(); for (const x of mass) if (x.p && e.u.has(x.n)) { const k = x.p[2].toFixed(3); if (!lv.has(k)) lv.set(k, []); lv.get(k).push(x); }
   for (const s of steps) { if (s === s0) continue; const top = move(joint, s, dir); if (!top) continue; const plane = new Map(), at = (x, d) => { const u = move(x.n, s, d); if (u !== null) return u; const k = x.p && x.p[2].toFixed(3); if (!lv.has(k)) return null; if (!plane.has(k + d)) plane.set(k + d, lv.get(k).map(y => [y.p[0], y.p[1], move(y.n, s, d) || 0])); return rwnNear(plane.get(k + d), x.p[0], x.p[1]); };
     const list = mass.map(x => [x.w, at(x, 0), at(x, 1)]).filter(x => x[1] !== null), r = list.length ? rwnShape(list, top) : null; if (r) out.set(s, r); }
-  return out.size ? {steps: out, first: out.values().next().value, all: mass.reduce((a, x) => a + x.w, 0)} : null;
+  // A table cut for its size brings only some of the joints: a part of the mass would give a wrong factor.
+  const all = mass.reduce((a, x) => a + x.w, 0), first = out.size ? out.values().next().value : null; return first && first.mass > 0.99 * all ? {steps: out, first, all} : null;
 }
 function rwPushTi(dir) {
   const t = rwTable(/^modalparticipatingmassratios$/); if (!t) return ""; const p = col(t.fields, "Period"), x = col(t.fields, dir ? "UY" : "UX"); if (p < 0 || x < 0) return "";
@@ -7869,7 +7890,7 @@ function rwPushSolve(S, D, funcs) {
   if (S.type === "SD") return out;
   const shape = rwPushShape(e, S.joint, dir), n = k => { const v = parseFloat(S[k]); return isFinite(v) ? v : null; }; out.auto = shape ? {pf: shape.first.pf, alpha: shape.first.part / shape.all, w: shape.all * g} : {};
   const c = rwnCurve(out.pts), w = n("w") ?? out.auto.w; if (c.length < 3) { out.none = "The curve has too few steps to look for a target point."; return out; }
-  if (!(w > 0) || !(n("pf") > 0 || shape)) { out.none = "Give the participation factor and the weight: the results have no Assembled Joint Masses to take them from."; return out; }
+  if (!(w > 0) || !(n("pf") > 0 || shape)) { out.none = "Give the participation factor and the weight: the results do not have the masses (Assembled Joint Masses) and the movements of all joints to take them from."; return out; }
   // Each step in spectral coordinates with its own displaced shape, or with the numbers typed in.
   const of = new Map(out.pts.map(([d], i) => [d, shape && shape.steps.get(steps[i])])), pfOf = d => n("pf") ?? (of.get(d) || (shape || {}).first || {}).pf, partOf = d => n("alpha") !== null ? n("alpha") * w : (of.get(d) ? of.get(d).part : shape ? shape.first.part : w / g) * g;
   const cap = c.map(([d, v]) => d === 0 ? [0, 0] : [d / pfOf(d), v / partOf(d)]), pf1 = pfOf(c[1][0]), ti = n("ti") ?? 2 * Math.PI * Math.sqrt(cap[1][0] / (cap[1][1] * g)); out.ti = 2 * Math.PI * Math.sqrt(cap[1][0] / (cap[1][1] * g)); out.cap = cap;
@@ -7894,10 +7915,12 @@ function rwPushSolve(S, D, funcs) {
     if (!(tc > 0)) { out.none = "Give the period Tc where the constant acceleration of the spectrum ends."; return out; }
     // The one-degree system in accelerations: mass 1, its curve the capacity in spectral coordinates.
     out.cap = cap.map(([, a], i) => [c[i][0] / pf1, a]); // its movements by the first step's Gamma, as ETABS 23.2 plots them
-    const r = rwnN2(out.cap.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: T => sa(T) * g, tc, italian: S.type === "NTC", iterate: true, t: S.type === "NTC" ? out.ti : 0}), d = r.dt * pf1, found = isFinite(d) && d <= c[c.length - 1][0]; out.r = {...r, d: found ? d : null};
-    if (found) out.point = {x: r.dt, y: rwnAt([[0, 0], [r.dy, r.fy / g], [Math.max(r.dm, r.dy), r.fy / g]], r.dt), d, v: rwnAt(c, d)};
+    const r = rwnN2(out.cap.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: T => sa(T) * g, tc, italian: S.type === "NTC", iterate: true, t: S.type === "NTC" ? out.ti : 0}), gamma = r.past ? 1 : pf1, d = r.dt * gamma, found = isFinite(d) && (r.past || d <= c[c.length - 1][0]); out.r = {...r, d: found ? d : null};
+    // Past the last step there is no displaced shape: the program takes Gamma as 1 and gives no shear.
+    if (r.past && found) { out.past = true; out.said.push(["Note", "The target lies past the curve's largest shear"]); }
+    if (found) out.point = {x: r.dt, y: r.past ? r.fy / g : rwnAt([[0, 0], [r.dy, r.fy / g], [Math.max(r.dm, r.dy), r.fy / g]], r.dt), d, v: r.past ? null : rwnAt(c, d)};
     out.line = [[0, 0], [r.dy, r.fy / g], [r.dm, r.fy / g]]; out.tc = tc; out.tstar = r.t; const top = Math.max(...cap.map(p => p[1]));
-    out.res = ["Target Displacement Results", [[`Displacement, dt (${U.l})`, isFinite(d) ? rwSay(d) : ""], [`Shear at dt (${U.f})`, found ? rwSay(rwnAt(c, d)) : "past the last step"]], "Calculated Parameters", [...(S.type === "NTC" ? [["Fbu*, g", rwSay(top)]] : [["Target Displ Found", found ? "Yes" : "No"]]), ["Fy*, g", rwSay(r.fy / g)], ...(S.type === "NTC" ? [] : [[`Em* (${U.l})`, rwSay(rwnArea(out.cap, r.dm))]]), [`dy* (${U.l})`, rwSay(r.dy)], ["T* (sec)", rwSay(r.t)], ["Se(T*), g", rwSay(r.se / g)], [`det* (${U.l})`, rwSay(r.det)], ["Tc (sec)", rwSay(tc)], [`dt* (${U.l})`, rwSay(r.dt)], ["Gamma", rwSay(pf1)]]];
+    out.res = ["Target Displacement Results", [[`Displacement, dt (${U.l})`, isFinite(d) ? rwSay(d) : ""], ...(r.past ? [] : [[`Shear at dt (${U.f})`, found ? rwSay(rwnAt(c, d)) : "past the last step"]])], "Calculated Parameters", [...(S.type === "NTC" ? [["Fbu*, g", rwSay(top)]] : [["Target Displ Found", found ? "Yes" : "No"]]), ["Fy*, g", rwSay(r.fy / g)], ...(S.type === "NTC" ? [] : [[`Em* (${U.l})`, rwSay(rwnArea(out.cap, Math.min(r.dm, out.cap.find(p => p[1] === Math.max(...out.cap.map(p => p[1])))[0])))]]), [`dy* (${U.l})`, rwSay(r.dy)], ["T* (sec)", rwSay(r.t)], ["Se(T*), g", rwSay(r.se / g)], [`det* (${U.l})`, rwSay(r.det)], ["Tc (sec)", rwSay(tc)], [`dt* (${U.l})`, rwSay(r.dt)], ["Gamma", rwSay(gamma)]]];
   }
   return out;
 }
@@ -7913,7 +7936,7 @@ function rwEcSpectrum(S) {
   if (S.type === "NTC") { S = {...S, ag: S.ag2}; const r = etRsCalc("Italian NTC2008", {...Object.fromEntries(etRsItems("Italian NTC2008").filter(i => i.k).map(i => [i.k, String(i.def ?? "")])), Source: "User Specified", PGA: S.ag, F0: S.f0, TcStar: S.tcs, SpecType: "Design Horizontal", q: S.q2, SoilType: S.soil, Topography: S.topo, hOverH: S.hh}), s = r.set || {};
     return {sa: T => rwnDesign(T, f("ag"), (r.pts[0] || [0, f("ag")])[1] / (f("ag") || 1), f("f0"), f("q2") || 1, +s.Tb, +s.Tc, +s.Td, 0.2, true), tc: +s.Tc, said: [s.Tb, s.Tc, s.Td].map(x => rwSay(+x)).join("; "), pts: r.pts}; }
   const r = etRsCalc("EUROCODE8-2004", {...Object.fromEntries(etRsItems("EUROCODE8-2004").filter(i => i.k).map(i => [i.k, String(i.def ?? "")])), Country: "CEN Default", Ag: S.ag, SpecType: S.stype, GroundType: S.ground, q: S.q}), s = r.set || {};
-  return {sa: T => rwnDesign(T, f("ag"), +s.S, 2.5, f("q") || 1, +s.Tb, +s.Tc, +s.Td, 0.2, false), tc: +s.Tc, said: [s.Tb, s.Tc, s.Td].map(x => rwSay(+x)).join("; ")};
+  return {sa: rwnSteps(T => rwnDesign(T, f("ag"), +s.S, 2.5, f("q") || 1, +s.Tb, +s.Tc, +s.Td, 0.2, false), +s.Tb, +s.Tc, +s.Td), tc: +s.Tc, said: [s.Tb, s.Tc, s.Td].map(x => rwSay(+x)).join("; ")};
 }
 async function rwPush() {
   const own = rwPushSets(), D = rwPushCases(await rwPushMonitor()); if (!own.length && !D.size) return hmNone("The results have no pushover curve: run a nonlinear static load case with multiple steps saved, then Display > Static Pushover Curve.");
@@ -7938,11 +7961,11 @@ async function rwPush() {
     const r = solve(S), title = S.type === "SD" ? "Base Shear vs Monitored Displacement" : rwPushKinds.find(k => k[0] === S.type)[2], el = S.type === "EL", ps = el || S.type === "EC8" || S.type === "NTC", series = [], marks = []; if (!r.pts) return {title, series, none: "This joint has no displacements in the steps of this load case."};
     if (el && r.cap) { series.push({name: "Capacity", ink: "#00a000", pts: r.cap}); if (S.demand) { const top = Math.max(r.cap[r.cap.length - 1][0], r.point ? r.point.x * 1.3 : 0), b = r.r.d === null ? (parseFloat(S.damp) || 0.05) * 100 : r.r.beff, m = r.r.d === null ? 1 : r.r.m, line = []; for (let T = 0.02; T < 10; T *= 1.03) { const a = r.sa(T) / rwnB(b), d = a * r.g * (T / (2 * Math.PI)) ** 2; if (d > top) break; line.push([d, a * m]); } series.push({name: r.r.d === null ? "Demand" : "Demand (MADRS)", ink: "#ff0000", pts: line, dots: false}, {name: "Demand of each step", ink: "#c08000", dash: [4, 3], pts: r.r.rows.filter(x => x.sd <= top).map(x => [x.sd, x.sa]), dots: false}); } }
     else if (ps && r.cap) { series.push({name: "Capacity", ink: "#00a000", pts: r.cap}); if (S.bi && r.line) series.push({name: "Idealized EPP", ink: "#ff0000", pts: r.line, dots: false});
-      if (S.demand && r.sa && r.tstar) { const wide = r.cap[r.cap.length - 1][0], high = Math.max(...r.cap.map(p => p[1])), line = [], ray = T => { const k = 4 * Math.PI * Math.PI / (T * T * r.g), d = Math.min(wide, high / k); return [[0, 0], [d, k * d]]; }; for (let T = 0.01; T < 10; T *= 1.03) { const d = r.sa(T) * r.g * (T / (2 * Math.PI)) ** 2; if (d > wide) break; line.push([d, r.sa(T)]); } series.push({name: "Demand", ink: "#ffa500", pts: line, dots: false}, {name: "Period T*", ink: "#0000ff", pts: ray(r.tstar), dots: false}, {name: "Period Tc", ink: "#0000ff", dash: [4, 3], pts: ray(r.tc), dots: false}); } }
+      if (S.demand && r.sa && r.tstar) { const wide = Math.max(r.cap[r.cap.length - 1][0], r.past ? r.point.x * 1.06 : 0), high = Math.max(...r.cap.map(p => p[1])), line = [], ray = T => { const k = 4 * Math.PI * Math.PI / (T * T * r.g), d = Math.min(wide, high / k); return [[0, 0], [d, k * d]]; }; const Ts = r.sa.knots || Array.from({length: 233}, (_, i) => 0.01 * 1.03 ** i); for (const T of Ts) { const d = r.sa(T) * r.g * (T / (2 * Math.PI)) ** 2, a = r.sa(T), l = line[line.length - 1]; if (d > wide) { if (l && r.sa.knots) line.push([wide, l[1] + (a - l[1]) * (wide - l[0]) / (d - l[0])]); break; } line.push([d, a]); } series.push({name: "Demand", ink: "#ffa500", pts: line, dots: false}, {name: "Period T*", ink: "#0000ff", pts: ray(r.tstar), dots: false}, {name: "Period Tc", ink: "#0000ff", dash: [4, 3], pts: ray(r.tc), dots: false}); } }
     else { series.push({name: "Capacity", ink: "#00a000", pts: r.pts}); if (S.bi && r.line) series.push({name: "Bilinear", ink: "#ff0000", pts: r.line, dots: false}); }
     if (S.demand && r.point) marks.push({x: r.point.x, y: r.point.y});
     const count = (r.steps || []).map(s => rwPushCount(S, s)), hinge = count.some(Boolean), more = S.type === "EL" ? [["Teff", "teff"], ["Tsecant", "tsec"], ["Beff", "beff"], ["Sd Capacity", "d"], ["Sa Capacity", "a"], ["Sd Demand", "sd"], ["Sa Demand", "sa"], ["Alpha", "alpha"], ["Ductility", "mu"], ["M", "m"]] : S.type === "DM" || S.type === "41" ? [["C0", "c0"], ["C1", "c1"], ["C2", "c2"], ["Sa", "sa"], ["Te", "te"], ["Ki", "ki"], ["Ke", "ke"], ["Alpha", "alpha"], ["R", "r"], ["Vy", "vy"], ["Dy", "dy"], ["Target", "t"]] : [], per = new Map(r.r && r.r.rows ? r.r.rows.map(x => [el ? r.pts[1 + r.r.rows.indexOf(x)] ? rwnAt(r.cap.map((p, i) => [p[0], i]), x.d) : x.d : x.d, x]) : []), near = d => { for (const [k, x] of per) if (Math.abs(k - d) <= 1e-9 * (1 + Math.abs(d))) return x; return null; };
-    return {title: `${title} (${S.case})`, xl: ps ? `Spectral Displacement, ${U.l}` : `Monitored Displacement, ${U.l}`, yl: ps ? "Spectral Acceleration, g" : `Base Shear, ${U.f}`, series, marks, none: r.none, foot: r.none || (S.type === "SD" ? undefined : r.point ? `${el ? "Performance point" : "Target point"}: ${rwSay(r.point.d)} ${U.l}, ${rwSay(r.point.v)} ${U.f}` : "The curve does not reach the target point: push the model further."),
+    return {title: `${title} (${S.case})`, xl: ps ? `Spectral Displacement, ${U.l}` : `Monitored Displacement, ${U.l}`, yl: ps ? "Spectral Acceleration, g" : `Base Shear, ${U.f}`, series, marks, none: r.none, foot: r.none || (S.type === "SD" ? undefined : r.past ? `Target point: ${rwSay(r.point.d)} ${U.l}, past the last step of the curve. ${progLabel(program)} carries on along the flat line; push the model further for a target on its own curve.` : r.point ? `${el ? "Performance point" : "Target point"}: ${rwSay(r.point.d)} ${U.l}, ${rwSay(r.point.v)} ${U.f}` : "The curve does not reach the target point: push the model further."),
       table: {heads: ["Step", `Monitored Displ, ${U.l}`, `Base Force, ${U.f}`, ...(hinge ? heads : []), ...more.map(x => x[0])], rows: r.pts.map(([d, v], i) => { const x = el ? near(i) : near(d); return [r.steps[i], d, v, ...(hinge ? heads.map(k => count[i] ? count[i][k] : "") : []), ...more.map(k => x ? x[k[1]] : "")]; })}};
   }, "<b>Empty boxes</b><br>The value in brackets is taken, from the program's own results. Type a value to use yours.");
 }

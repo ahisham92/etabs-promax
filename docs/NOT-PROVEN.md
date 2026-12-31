@@ -828,7 +828,7 @@ points and every calculated value of ASCE 41-13 NSP, EC 8 2004 and NTC 2008 (wit
 | What | Why |
 | --- | --- |
 | The point of FEMA 440 EL from the tables alone (no result files beside the model), elastic or within three steps of the first yield | It depends on digits that ETABS's tables round away, so the window says so and shows no point. From the run's own files it is ETABS's (RS1P: within 0.03%) |
-| A target of EC 8 2004 past the end of the pushover curve | ETABS goes on along a flat line and gives 8 m on a frame pushed 0.29 m; ours says the target is not reached |
+| EC 8 2004: a target between the curve's largest shear and its last step; a period between TC and TD | One picture of a target far past the end (5 g, the same to 0.01 mm) shows the flat line from the largest shear on; the six points between TC and TD are read from its drawn line |
 | FEMA 440 DM | ETABS 23.2's plot type list does not have it, so only SAP2000's window offers it; no picture of it yet |
 | SAP2000's and SAFE's windows | SAP2000's own pushover tables are shown as they are; its test model (RS2C) is still to run |
 
