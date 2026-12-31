@@ -34,6 +34,7 @@ internal abstract class ModelPart(string name)
 {
     public string Name => name;
     public abstract ModelStep.Change? Take(StructuralModel kept, StructuralModel now);
+    public abstract bool Same(StructuralModel a, StructuralModel b);
 
     /// <summary>The file the model was opened from is not one of them: a save moves it on, and an undo after the save must not
     /// make the Engine think that the file is still the older one.</summary>
@@ -64,6 +65,8 @@ internal abstract class ModelPart(string name)
             return new ValueChange(this, was, copy);
         }
 
+        public override bool Same(StructuralModel a, StructuralModel b) { V x = _at.Get(a), y = _at.Get(b); return _beside ? ReferenceEquals(x, y) : Part<V>.Same(x, y); }
+
         private sealed class ValueChange(ValuePart<V> part, V was, V now) : ModelStep.Change
         {
             public override string Name => part.Name;
@@ -75,6 +78,8 @@ internal abstract class ModelPart(string name)
     private sealed class ListPart<E>(FieldInfo f) : ModelPart(Clean(f))
     {
         private readonly (Func<StructuralModel, List<E>?> Get, Action<StructuralModel, List<E>?> Set) _at = Access<List<E>?>(f);
+
+        public override bool Same(StructuralModel a, StructuralModel b) => Part<List<E>?>.Same(_at.Get(a), _at.Get(b));
 
         private sealed record Run(int WasAt, int NowAt, E[] Was, E[] Now);
 
@@ -94,37 +99,15 @@ internal abstract class ModelPart(string name)
             return new ListChange(this, runs);
         }
 
-        // What differs, in order. Items taken out or put in are found by looking a little ahead for where the lists agree again.
         private static List<Run> Runs(List<E> was, List<E> now)
         {
             var runs = new List<Run>();
-            var same = Part<E>.Same;
-            int i = 0, j = 0, endI = was.Count, endJ = now.Count;
-            while (i < endI && j < endJ && same(was[i], now[j])) { i++; j++; }
-            while (endI > i && endJ > j && same(was[endI - 1], now[endJ - 1])) { endI--; endJ--; }
-            long looks = 4_000_000; // then the rest is one run
-            while (i < endI || j < endJ)
+            foreach (var r in ListRuns.Of(was, now, Part<E>.Same))
             {
-                if (i < endI && j < endJ && same(was[i], now[j])) { i++; j++; continue; }
-                int stepI = -1, stepJ = -1, leftI = endI - i, leftJ = endJ - j;
-                if (leftI == 0 || leftJ == 0) (stepI, stepJ) = (leftI, leftJ);
-                else if (leftI == leftJ) (stepI, stepJ) = (1, 1);
-                else
-                {
-                    var most = Math.Abs(leftI - leftJ);
-                    for (var k = 1; k <= most && looks > 0; k++, looks--)
-                    {
-                        if (leftI > leftJ ? k < leftI && same(was[i + k], now[j]) : k < leftJ && same(was[i], now[j + k])) { (stepI, stepJ) = leftI > leftJ ? (k, 0) : (0, k); break; }
-                    }
-                    if (stepI < 0) (stepI, stepJ) = looks <= 0 ? (leftI, leftJ) : (1, 1);
-                }
-                var old = was.GetRange(i, stepI).ToArray();
-                var next = new E[stepJ];
-                for (var k = 0; k < stepJ; k++) next[k] = Part<E>.Copy(now[j + k], stepI == stepJ ? old[k] : default);
-                if (runs.Count > 0 && runs[^1] is var last && last.WasAt + last.Was.Length == i && last.NowAt + last.Now.Length == j && last.Was.Length < 64)
-                    runs[^1] = new Run(last.WasAt, last.NowAt, [.. last.Was, .. old], [.. last.Now, .. next]);
-                else runs.Add(new Run(i, j, old, next));
-                i += stepI; j += stepJ;
+                var old = was.GetRange(r.WasAt, r.Gone).ToArray();
+                var next = new E[r.Put];
+                for (var k = 0; k < r.Put; k++) next[k] = Part<E>.Copy(now[r.NowAt + k], r.Put == r.Gone ? old[k] : default);
+                runs.Add(new Run(r.WasAt, r.NowAt, old, next));
             }
             return runs;
         }
@@ -196,6 +179,8 @@ public sealed class ModelHistory
     /// <summary>The model as it was after the last step. Not to be changed.</summary>
     public StructuralModel Kept { get; private set; }
     public string Path { get; private set; } = "";
+    /// <summary>The kept model as it is now, for a view that is made while the next steps are taken. Not to be changed.</summary>
+    public StructuralModel AsItStands() => Kept.AsItStands();
     /// <summary>What the owner keeps with the model that stands (the units it is saved in): each opened model has its own.</summary>
     public object? Tag { get; set; }
     /// <summary>Goes up with every change seen.</summary>

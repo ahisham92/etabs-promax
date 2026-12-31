@@ -268,6 +268,11 @@ public static class SlabDefs
     {
         var L = sp.Length;
         if (L <= 0) return sp.ZL;
+        if (sp.Type == "Linear")
+        {
+            double la = Math.Clamp(sp.A, 0, 1) * L, lb = L - Math.Clamp(sp.B, 0, 1) * L;
+            return x <= la ? sp.ZL : x >= lb ? sp.ZR : sp.ZL + (sp.ZR - sp.ZL) * (x - la) / (lb - la);
+        }
         var xc = sp.C * L;
         if (x <= xc)
         {
@@ -483,9 +488,14 @@ public static class SlabDefs
         return list;
     }
 
+    /// <summary>The span types the program's files show: 1 a parabola and 2 a reverse parabola (ETABS's W01 and W02), and Linear, which stands
+    /// before them in ETABS's own list (picture Edit/Tendon Vertical Profile list), so it is taken as 0: not proven (docs/NOT-PROVEN.md).</summary>
+    public static readonly string[] SpanTypes = ["Linear", "Parabola", "Reverse Parabola"];
+
     /// <summary>A span as the tools give it: its length (0: the rest of the tendon shared out), the depth of the tendon's
     /// centroid below the slab top at its left end, low point and right end, and A, B, C as fractions of its length.</summary>
-    public sealed record SpanInput(double Length, double DepthLeft, double DepthLow, double DepthRight, double A = 0.1, double B = 0.1, double C = 0.5);
+    /// <param name="Type">Parabola, or Reverse Parabola with its inflection points at A and B.</param>
+    public sealed record SpanInput(double Length, double DepthLeft, double DepthLow, double DepthRight, double A = 0.1, double B = 0.1, double C = 0.5, string Type = "Reverse Parabola");
 
     /// <summary>Adds or replaces a tendon on a story: through plan points (x, y) at the slab top of the story, its profile
     /// span by span, its section and strands, and its jacking and losses.</summary>
@@ -524,11 +534,16 @@ public static class SlabDefs
                 if (thick > 0 && v > thick) throw new ArgumentException($"Span {i + 1}: the depth at the {what} ({N(v)}) is below the slab, which is {N(thick)} thick.");
             }
             if (!(s.C > 0 && s.C < 1)) throw new ArgumentException($"Span {i + 1}: C (where the low point is, as a fraction of the span) is between 0 and 1.");
-            if (s.A < 0 || s.A > s.C || s.B < 0 || s.B > 1 - s.C) throw new ArgumentException($"Span {i + 1}: A is from 0 to C, and B from 0 to 1 - C.");
+            if (!s.Type.Equals("Linear", StringComparison.OrdinalIgnoreCase) && (s.A < 0 || s.A > s.C || s.B < 0 || s.B > 1 - s.C)) throw new ArgumentException($"Span {i + 1}: A is from 0 to C, and B from 0 to 1 - C.");
             if (i > 0 && Math.Abs(spans[i - 1].DepthRight - s.DepthLeft) > 1e-9) throw new ArgumentException($"Span {i + 1} starts at depth {N(s.DepthLeft)} but span {i} ends at {N(spans[i - 1].DepthRight)}: a tendon is continuous.");
             var len = s.Length > 0 ? s.Length : share;
             var label = spans.Count == 1 ? "Span 1" : $"Span {i + 1}";
-            made.Add(new TendonSpan(len, s.A, s.B, s.C, datum - s.DepthLeft, datum - s.DepthLow, datum - s.DepthRight, label));
+            // A parabola has no inflection points; the other eight types of the program's list have no save yet (docs/NOT-PROVEN.md).
+            var type = Array.Find(SpanTypes, x => x.Equals(s.Type, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"Span {i + 1}: a span is a {string.Join(" or a ", SpanTypes)}.");
+            var bare = type == "Parabola";
+            // A linear span has no low point: it stands half way, where the table's own columns are grey.
+            if (type == "Linear") { if (s.A + s.B > 1) throw new ArgumentException($"Span {i + 1}: A and B together are the span at most."); s = s with { C = 0.5, DepthLow = (s.DepthLeft + s.DepthRight) / 2 }; }
+            made.Add(new TendonSpan(len, bare ? 0 : s.A, bare ? 0 : s.B, s.C, datum - s.DepthLeft, datum - s.DepthLow, datum - s.DepthRight, label, type));
         }
         (jack, loss) = CheckedLoads(m, jack, loss);
 
@@ -841,6 +856,69 @@ public static class SlabDefs
         var o = Section(m, StripOverwrites).Lines;
         o.Insert(oAt >= 0 && oAt <= o.Count ? oAt : o.Count, Line(ow));
         return Strips(m).First(s => s.Name == name);
+    }
+
+    /// <summary>Draw > Reshape Object on a strip: its point at one place goes to another; its widths, layer and design stay.</summary>
+    public static void MoveStripPoint(StructuralModel m, string name, double[] from, double[] to)
+    {
+        var s = Strips(m).Find(x => x.Name == name) ?? throw new ArgumentException($"There is no strip '{name}'.");
+        var old = OldPoints(m, s.Plan, from, to, $"The strip {name}");
+        var at = m.PointAt(to[0], to[1]).Name;
+        if (Find(m, StripGeometry) is { } g) g.Lines = g.Lines.Select(l =>
+        {
+            var t = Tokenize(l);
+            if (t.Count < 2 || t[0] != "STRIP" || Unquote(t[1]) != name) return l;
+            for (var i = 2; i + 1 < t.Count; i++) if (t[i] == "POINT" && old.Contains(Unquote(t[i + 1]))) t[i + 1] = Quote(at);
+            return Line(t);
+        }).ToList();
+        foreach (var x in m.Extras?.Strips.Where(x => x.Name == name) ?? [])
+            x.Points = x.Points.Select(p => Same(p, from) ? new[] { to[0], to[1] } : p).ToList();
+    }
+
+    private static bool Same(double[] p, double[] q) => Math.Abs(p[0] - q[0]) <= ModelEdit.Tolerance * 10 && Math.Abs(p[1] - q[1]) <= ModelEdit.Tolerance * 10;
+
+    /// <summary>The names of the plan points at a place of an object's plan, checked: the object has a point there, and none next
+    /// to it is already at the new place.</summary>
+    private static HashSet<string> OldPoints(StructuralModel m, List<double[]> plan, double[] from, double[] to, string what)
+    {
+        if (!plan.Exists(p => Same(p, from))) throw new ArgumentException($"{what} has no point at ({N(from[0])}, {N(from[1])}).");
+        for (var i = 0; i < plan.Count; i++)
+            if (Same(plan[i], from) && (i > 0 && Same(plan[i - 1], to) || i + 1 < plan.Count && Same(plan[i + 1], to))) throw new ArgumentException($"{what} would have two points in a row at one place.");
+        return m.Points.Where(p => Same([p.X, p.Y], from)).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>Draw > Reshape Object on a tendon of straight parts: its point at one place goes to another. The profile keeps its
+    /// heights; its spans grow or shrink with the tendon's length.</summary>
+    public static void MoveTendonPoint(StructuralModel m, string name, double[] from, double[] to)
+    {
+        var all = Tendons(m).Where(t => t.Name == name).ToList();
+        if (all.Count == 0) throw new ArgumentException($"There is no tendon '{name}'.");
+        if (all.Count > 1) throw new ArgumentException($"There are {all.Count} tendons named {name}, on {string.Join(", ", all.Select(t => t.Story))}: draw it again on the story you want changed.");
+        var was = all[0];
+        if (Rows(m, TendonLayout, "TENDONHL").Any(h => Is(h, name, was.Story) && Value(h, "CURVETYPE") is { } c && !c.Equals("Straight", StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException($"The tendon {name} has curved parts in plan: draw it again.");
+        var old = OldPoints(m, was.Plan, from, to, $"The tendon {name}");
+        var at = m.PointAt(to[0], to[1]).Name;
+        void Each(string heading, string word, Action<List<string>> change)
+        {
+            if (Find(m, heading) is { } s) s.Lines = s.Lines.Select(l =>
+            {
+                var t = Tokenize(l);
+                if (t.Count < 3 || t[0] != word || !Is(t, name, was.Story)) return l;
+                change(t);
+                return Line(t);
+            }).ToList();
+        }
+        Each(TendonConnect, "TENDON", t => { var n = t.IndexOf("NUMPTS"); for (var i = n + 2; n > 0 && i < t.Count && i < n + 2 + was.Points.Count; i++) if (old.Contains(Unquote(t[i]))) t[i] = Quote(at); });
+        Each(TendonLayout, "TENDONHL", t =>
+        {
+            var (x, y) = (t.IndexOf("GLOBALX"), t.IndexOf("GLOBALY"));
+            if (x < 0 || y < 0 || !Same([D(t, "GLOBALX"), D(t, "GLOBALY")], from)) return;
+            (t[x + 1], t[y + 1]) = (N(to[0]), N(to[1]));
+        });
+        var length = Tendons(m).First(t => t.Name == name).Length;
+        if (was.Length > 0 && length > 0)
+            Each(TendonProfile, "TENDONVP", t => { var i = t.IndexOf("L"); if (i > 0 && i + 1 < t.Count) t[i + 1] = N(D(t, "L") * length / was.Length); });
     }
 
     private static void DeleteStripRows(StructuralModel m, string name)
@@ -1204,7 +1282,7 @@ public static class SlabDefs
 
     /// <summary>
     /// A slab rebar object (Draw > Draw Slab Rebar): a band of bars from (X1, Y1) to (X2, Y2) on a story, its widths
-    /// left and right of that line, its depth below the slab top (vertical offset) and its layer, with the bar size,
+    /// left and right of that line, its vertical offset from the slab top (negative below it) and its layer, with the bar size,
     /// rebar material and either a number of bars or a most spacing. As ETABS 23.2's table keys name the fields.
     /// </summary>
     public sealed record SlabRebar(string Name, string Story, double[] From, double[] To, double WidthLeft, double WidthRight, double VerticalOffset, string Layer,
@@ -1244,7 +1322,7 @@ public static class SlabDefs
         // SAFE keeps the offset as its form gives it, -2 in below the slab top by default (Ehab's SAFE 20.1 slab rebar saves,
         // issue 784, 2026-12-21), so a SAFE model takes a negative one as SAFE does.
         // Either sign: drawn in SAFE or in ETABS Ultimate a bar 50 below the top is -50 (ULT4, 2026-12-30), sent by ETABS's table it stays as given (RB1).
-        if (!double.IsFinite(b.VerticalOffset)) throw new ArgumentException("The vertical offset (the bars' depth below the slab top) is a number.");
+        if (!double.IsFinite(b.VerticalOffset)) throw new ArgumentException("The vertical offset (from the slab top to the middle of the bars, negative below it) is a number.");
         if (b.BarSize.Length == 0) throw new ArgumentException("Give the bar size (a rebar of Define > Reinforcing Bar Sizes).");
         if (DefineTables.RebarSizes(m) is { Count: > 0 } sizes && !sizes.Exists(x => x.Name == b.BarSize))
             throw new ArgumentException($"There is no bar size '{b.BarSize}'. The model's: {string.Join(", ", sizes.Select(x => x.Name))}.");

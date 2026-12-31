@@ -128,5 +128,35 @@ static class ViewColoursTests
             if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "Elongation J 42.5 mm;;[[0,1,7],[2,1,7]];0;[[\"B1\",true,true],[\"B2\",true,false]];0.64;1.28;1", "shown from results: " + said);
             foreach (var part in new[] { "opt.tElong && tendonElong(t.name)", "look.fillShade ? {n, c: cen", "MinPLineThick: gfx.PLineThick", "printed(onPage, () => etfRShot(p, 3))", "\"beforeprint\"" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
+
+        yield return ("views: a toolbar let go near an edge docks there, elsewhere it floats, and the Properties panel's rows change what is selected", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
+            var js = "const box = (l, t, r, b) => ({getBoundingClientRect: () => ({left: l, top: t, right: r, bottom: b, width: r - l, height: b - t})}), els = {iconsMore: box(0, 0, 0, 0), strip: box(0, 60, 28, 800), barsR: box(0, 0, 0, 0), barsB: box(0, 0, 0, 0), icons: box(0, 30, 1300, 60)}, $ = id => els[id], document = {querySelector: () => box(0, 60, 1300, 800)}, store = {}, localStorage = {getItem: k => store[k] ?? null, setItem: (k, v) => store[k] = v};\n" +
+                "let program = 'etabs'; const window = {cpmLive: true}, assign = {f: {B1: {rel_i: 'M2 M3', rel_j: 'M2 M3', ang: 30, span: 'S1'}}, a: {}}, supportOf = new Map([['1@Base', {kind: 'fixed'}]]), hm = {defs: {frame_sections: [{name: 'C1'}, {name: 'C2'}], shell_sections: [{name: 'W', kind: 'wall'}, {name: 'S', kind: 'slab'}]}}, hmJoints = () => ['1@Base'];\n" +
+                Taken("const barDocks =", "function barsPlace(") + Taken("function barState(", "// The buttons just drawn") + Taken("const barRoom =", "function barDrag(") + Taken("const pickRestraints =", "function pickEdit(") +
+                "pickLists.sd = {piers: [{name: 'P1'}], spandrels: [{name: 'S1'}], diaphragms: [{name: 'D1'}]}; const out = [barSideAt(10, 400), barSideAt(1290, 400), barSideAt(600, 795), barSideAt(600, 40), barSideAt(600, 400)];\n" +
+                "barState(m => m.Draw = {at: 'right'}); program = 'safe'; out.push(JSON.stringify(barState())); program = 'etabs'; out.push(barState().Draw.at);\n" +
+                "const b1 = {type: 'f', name: 'B1', section: 'C1'}, b2 = {type: 'f', name: 'B2', section: 'C1'}, r = pickRows([b1], []), two = pickRows([b1, b2], []);\n" +
+                "out.push(r.map(x => x.label + '=' + x.now).join(','), JSON.stringify(two[0].run('C2')), two[1].now, JSON.stringify(r[1].run('Continuous')), JSON.stringify(pickRows([], ['1@Base'])[0].run('Pinned')), pickRows([{type: 'a', name: 'F1', kind: 'floor', section: 'S'}], [])[0].values.join(' '), pickRows([b1, {type: 'a', name: 'F1'}], []).length);\n" +
+                "console.log(out.join(';'));";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "left;right;bottom;top;;{};right;Section=C1,Moment Releases=Pinned,Angle, deg=30,Pier=None,Spandrel=S1;[\"set_section\",{\"frames\":[\"B1\",\"B2\"],\"section\":\"C2\"}];;[\"assign_frame_data\",{\"objects\":[\"B1\"],\"release_i\":[],\"release_j\":[]}];[\"assign_joint_data\",{\"objects\":[\"1@Base\"],\"restraint\":[\"UX\",\"UY\",\"UZ\"]}];None S;0", "toolbars and properties: " + said);
+            foreach (var part in new[] { "From Cobalt, by Joey (cubicrootofi), Ui/ToolbarFloater.cs", "id=\"barsB\"", "id=\"barsR\"" }) Check(html.Contains(part), "viewer.html lost " + part);
+        });
+
+        // Checked on the page as well (2026-12-31): 269 changes of view, options, colours and selection in each of the three
+        // programs, the picture kept or drawn in part against the whole drawing: not one pixel different.
+        yield return ("views: a plan or elevation of a large model draws only what it shows, and a window whose picture is the same keeps it", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
+            // Object 1 has vertices 0 to 5, 2 has 6 to 8, 3 has 9 to 14, and what belongs to no object (-1) 15 and 16.
+            var js = Taken("function visibleOf(", "function drawBuf(") + Taken("const sceneNo =", "function sceneSig(") +
+                "const own = [1, 0, 2, 6, 3, 9, -1, 15], a = {}, b = {}; console.log([visibleOf(own, 17, [0, 0, 1, 0]).join(' '), visibleOf(own, 17, [0, 1, 1, 0]), numberOf(a) === numberOf(a), numberOf(a) === numberOf(b), numberOf(null)].join(';'));";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "6 7 8 15 16;;true;false;null", "the vertices shown: " + said);
+            Check(html.Contains("sig === p.sig && keepScenes") && html.Contains("sceneWhole = true; draw();"), "a window's kept picture");
+            Check(html.Contains(": sprungJoints())") && html.Contains("if (onObjects) for (const f of frames)"), "a tower's joints and members are looked through only when something asks for them");
+        });
     }
 }

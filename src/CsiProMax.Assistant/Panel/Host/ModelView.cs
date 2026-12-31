@@ -28,7 +28,7 @@ internal static class ModelView
     /// so the two never change the model at once.
     /// </summary>
     internal static Task<(byte[] Body, string ContentType)?> PostAsync(string path, byte[] body) =>
-        path == "chat" ? ChatAsync(body) : path == "edit" ? EditAsync(body) : path == "check" ? CheckAsync(body) : path == "run" ? RunAsync(body) : path == "app" ? AppAsync(body) : path == "pick" ? PickAsync(body) : path == "capture" ? CaptureAsync(body) : path == "site" ? SiteLookup.AnswerAsync(body) : path == "start-page" ? StartAsync(body) : path == "page-error" ? Task.FromResult<(byte[] Body, string ContentType)?>(PageError(body)) : Task.FromResult<(byte[] Body, string ContentType)?>(null);
+        path == "chat" ? ChatAsync(body) : path == "edit" ? EditAsync(body) : path == "check" ? CheckAsync(body) : path == "run" ? RunAsync(body) : path == "app" ? AppAsync(body) : path == "pick" ? PickAsync(body) : path == "capture" ? CaptureAsync(body) : path == "site" ? SiteLookup.AnswerAsync(body) : path == "start-page" ? StartAsync(body) : path == "backup" ? BackupAsync(body) : path == "manuals" ? Task.Run<(byte[] Body, string ContentType)?>(() => (Encoding.UTF8.GetBytes(Manuals.Post(body).ToJsonString()), "application/json")) : path == "page-error" ? Task.FromResult<(byte[] Body, string ContentType)?>(PageError(body)) : Task.FromResult<(byte[] Body, string ContentType)?>(null);
 
     /// <summary>
     /// CSI ProMax Engine's Analyze > Run (EngineRun): the Run form's {"analyse","kinds","selected"} (or {"design":bool}) starts it, on the window's thread for the model;
@@ -173,12 +173,8 @@ internal static class ModelView
 
     private static int Revision(ICsiLink link) => link is OfflineEtabs offline ? offline.Revision : 0;
 
-    /// <summary>The Modeler's own tables come along (they cost nothing); a CSI program's result tables do not.</summary>
-    private static readonly string[] ModelerTables = ["Grid Definitions", "Frame Assignments - Section Properties", "Area Assignments - Section Properties", "Model Checks", "Quantities", .. OfflineEtabs.LoadTables];
-
-    private static JsonObject Content(ICsiLink link) => link is OfflineEtabs
-        ? Pack.Build(link, ModelerTables, [], [], null, null, zip: false).Content
-        : Pack.Build(link, [], [], [], null, null, withTables: false, zip: false).Content;
+    /// <summary>What the Engine's window has of the model, so that a change sends only what changed.</summary>
+    private static readonly LiveView Live = new();
 
     /// <summary>One of the window's own menu items, chosen in the Engine's Tools or Help menu: {"id":"Help/Self test"}.</summary>
     /// <summary>File > Open, Save As, Import, Export: Windows' own picker (FilePicker).</summary>
@@ -236,6 +232,16 @@ internal static class ModelView
         return (Encoding.UTF8.GetBytes(StartPage.Post(body, link, Update.Updater.CurrentText, webview).ToJsonString()), "application/json");
     }
 
+    /// <summary>The Automatic Backup form (AutoSave.Post), on the window's thread, where the model and the timer are.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static async Task<(byte[] Body, string ContentType)?> BackupAsync(byte[] body)
+    {
+        JsonObject ask;
+        try { ask = JsonNode.Parse(body) as JsonObject ?? []; } catch (System.Text.Json.JsonException) { ask = []; }
+        var answer = await (await App.Dispatcher.InvokeAsync(_ => AutoSave.Post(ask)).ConfigureAwait(false)).ConfigureAwait(false);
+        return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
+    }
+
     private static Task<(byte[] Body, string ContentType)?> AppAsync(byte[] body)
     {
         string id = "";
@@ -251,7 +257,7 @@ internal static class ModelView
         switch (path)
         {
             case "":
-                return (Encoding.UTF8.GetBytes(Pack.LiveViewerHtml(Content(link), revision, chat: AiMode.On)), "text/html; charset=utf-8");
+                return (Encoding.UTF8.GetBytes(link is OfflineEtabs own ? Live.Page(own, AiMode.On) : Pack.LiveViewerHtml(LiveView.Whole(link), revision, chat: AiMode.On)), "text/html; charset=utf-8");
             case "start-page":
                 return (Encoding.UTF8.GetBytes(StartPage.Html()), "text/html; charset=utf-8");
             case "pending-open":
@@ -261,10 +267,12 @@ internal static class ModelView
             case "app-menu":
                 return (Encoding.UTF8.GetBytes(MainWindow.AppMenu().ToJsonString()), "application/json");
             case "model":
-                if (query == "rev=" + revision.ToString(System.Globalization.CultureInfo.InvariantCulture)) return ([], "application/json");
+                // A CSI program's model has no revision: the page never asks for it again.
+                if (link is not OfflineEtabs moved) return ([], "application/json");
+                var answer = Live.Answer(moved, query);
                 // The model moved on (a hand edit, the chat, Undo): a run's pack of it is removed, as its results are gone.
-                if (link is OfflineEtabs moved) _ = Task.Run(() => EngineRun.Changed(moved));
-                return (Encoding.UTF8.GetBytes(new JsonObject { ["rev"] = revision, ["pack"] = Content(link) }.ToJsonString()), "application/json");
+                if (answer.Length > 0) _ = Task.Run(() => EngineRun.Changed(moved));
+                return (answer, "application/json");
             default:
                 return null;
         }

@@ -125,6 +125,17 @@ static class CleanUpTests
         // SAFE's new-model file is in the repository; an .EDB and an .SDB to try are given by CPM_CLEANUP_ETABS and CPM_CLEANUP_SAP2000.
         foreach (var target in new[] { "etabs", "sap2000", "safe" }.Where(t => Start(t) is not null))
             yield return ($"clean up: renames and deletes saved into a {target} file read back with nothing lost", () => Saved(target));
+        foreach (var target in new[] { "etabs", "sap2000", "safe" }.Where(t => Start(t) is not null))
+            yield return ($"clean up: the checklist lists what a {target} file does not take, with the object, and saves nothing", () => Checklist(target));
+        yield return ("clean up: the checklist finds the objects a refusal names", () =>
+        {
+            var m = Small().Model;
+            var b = m.LineAssigns[0];
+            Check(ProgramChecklist.Objects(m, $"beam {b.Label} at {b.Story}: other assignments (X 1)").SequenceEqual([$"{b.Label}@{b.Story}"]), "the beam at its story");
+            Check(ProgramChecklist.Objects(m, "frame section B-Used (Nonprismatic) is not written into the .EDB by the Engine yet").Count == 0, "a section is no object");
+            Check(ProgramChecklist.Objects(m, $"joints {m.Points[0].Name}, x").SequenceEqual(["joint:" + m.Points[0].Name]), "the joint");
+            Check(ProgramChecklist.Short("load case W1 is not written into the .EDB by the Engine yet: no save") == "load case W1" && ProgramChecklist.Short("new links 3, 4 are not written into the .SDB by the Engine yet: x") == "new links 3, 4", "the line without its ending");
+        });
         yield return ("clean up: Engine Commands has the three forms in every program", () =>
         {
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
@@ -135,6 +146,38 @@ static class CleanUpTests
     }
 
     static byte[]? Start(string target) => Environment.GetEnvironmentVariable("CPM_CLEANUP_" + target.ToUpperInvariant()) is { Length: > 0 } own ? File.ReadAllBytes(own) : CsiProMax.ProgramFiles.BlankFiles.For(target);
+
+    static void Checklist(string target)
+    {
+        var file = Path.Combine(Path.GetTempPath(), "cpm-check-" + Guid.NewGuid().ToString("N") + (target switch { "sap2000" => ".SDB", "safe" => ".FDB", _ => ".EDB" }));
+        File.WriteAllBytes(file, Start(target)!);
+        try
+        {
+            HandModel.Reset();
+            var e = new OfflineEtabs(ProgramModelOpen.ReadItself(file)!.Model, file);
+            var start = File.ReadAllBytes(file);
+            var none = Ok(e, "program_checklist", "{}");
+            Check(none["steps"]!.AsArray().Count == 0 && none["file"]!.GetValue<string>() == Path.GetFileName(file), "a model as its file has it has steps: " + none.ToJsonString());
+            // A frame with a word no writer knows.
+            var story = e.Model.Stories[^1].Name;
+            Ok(e, "define_material", """{"name":"M-New","fc":40000,"elastic_modulus":35000000}""");
+            Ok(e, "define_frame_section", """{"name":"B-New","kind":"beam","depth":0.5,"width":0.3,"material":"M-New"}""");
+            Ok(e, target == "sap2000" ? "add_frames_by_points" : "add_beams", target == "sap2000" ? """{"frames":[[0,0,0,6,0,0]],"section":"B-New"}""" : $$"""{"lines":[[0,0,6,0]],"stories":["{{story}}"],"section":"B-New"}""");
+            var b = e.Model.LineAssigns[^1];
+            b.Extra.Add(["CPMWORD", "\"1\""]);
+            if (target == "sap2000")
+            {
+                Ok(e, "define_combination", $$"""{"name":"C-Odd","type":"Linear Add","cases":[{"case":"{{e.Model.LoadPatterns[0].Name}}","factor":1}]}""");
+                foreach (var l in e.Model.Combos[^1].Lines) for (var i = 0; i < l.Count; i++) l[i] = l[i].Replace("Linear Add", "No Such Type", StringComparison.Ordinal);
+            }
+            var r = Ok(e, "program_checklist", "{}");
+            Check(r["refused"]!.GetValue<int>() > 0, "nothing refused: " + r.ToJsonString());
+            Check(File.ReadAllBytes(file).SequenceEqual(start), "the file was changed");
+            Check(target == "sap2000" || r["steps"]!.AsArray().Any(x => x!["objects"]!.AsArray().Any(o => o!.GetValue<string>() == $"{b.Label}@{b.Story}")), "the beam is not named: " + r.ToJsonString());
+            if (Environment.GetEnvironmentVariable("CPM_CLEANUP_SHOW") == "1") Console.WriteLine(r.ToJsonString());
+        }
+        finally { File.Delete(file); }
+    }
 
     static void Saved(string target)
     {
