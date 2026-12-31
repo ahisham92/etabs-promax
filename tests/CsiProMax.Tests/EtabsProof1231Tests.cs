@@ -1,4 +1,5 @@
 using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
 
 /// <summary>What ETABS 23.2 Ultimate showed on 2026-12-31 of the edits no save had shown until then (docs/NOT-PROVEN.md), and
 /// the faults found while its files were made.</summary>
@@ -25,6 +26,43 @@ static class EtabsProof1231Tests
             m.LineAssigns.Add(new LineAssign { Label = "LR2", Story = "Story1" });
             SlabDefs.DropNullLines(m);
             Check(m.UnparsedLines["LINE CONNECTIVITIES"] is [var left] && left.Contains("LR2"), string.Join(" | ", m.UnparsedLines["LINE CONNECTIVITIES"]));
+        });
+        yield return ("etabs proof 1231: the three texts of each level are counted, added and dropped at their place", () =>
+        {
+            byte[] T(string t) => [(byte)t.Length, .. System.Text.Encoding.ASCII.GetBytes(t)];
+            byte[] own = [.. T("{ \"$type\": \"A\" }"), .. T("{}"), .. T("{}"), 0, 0, 0, 0];
+            byte[] bytes = [0, 0, 0, 0, 0, .. T("~NothingString~"), .. own];
+            Check(LevelTexts.Starts(bytes, 2) is [0, 3, 21] && LevelTexts.Starts(bytes, 1) is null && LevelTexts.Starts(bytes, 3) is null, "the levels are not counted");
+            var starts = LevelTexts.Starts(bytes, 2)!;
+            var added = LevelTexts.Add(bytes, starts, 1);
+            Check(LevelTexts.Starts(added, 3) is [0, 3, 6, 24], "a level between is not added");
+            Check(LevelTexts.Starts(LevelTexts.Add(bytes, starts, 2), 3) is [0, 3, 21, 24], "a level on top is not added");
+            Check(LevelTexts.Drop(added, LevelTexts.Starts(added, 3)!, 1).SequenceEqual(bytes), "a level added and deleted does not leave the bytes as they were");
+        });
+        yield return ("etabs proof 1231: a story added or deleted takes its three level texts along, or ETABS refuses the file", () =>
+        {
+            byte[] Edited(byte[] file, Action<EdbEdits> edit) { var m = ProgramModel.Open(ProgramFile.Read(file)); edit(new EdbEdits(m)); return m.Write(); }
+            // How many bytes stand before the program's own design texts, and the tower's levels.
+            (int Before, long Levels) Notes(byte[] file)
+            {
+                var m = ProgramModel.Open(ProgramFile.Read(file));
+                var bytes = m.Section(10).All("AutoDeskModel").First().Items![^1].Bytes;
+                var brace = Array.IndexOf(bytes, (byte)'{');
+                var size = brace; while (size > 0 && bytes[size - 1] != 0) size--;
+                return (size, m.Section(1).All("Tower").Single().Items![6].Number);
+            }
+            // A real file, as no ETABS one is in the repository: CPM_COMMANDS_MODEL or the small model.
+            var file = new[] { Environment.GetEnvironmentVariable("CPM_COMMANDS_MODEL") ?? "", "/tmp/models/etabs-small-00-base.EDB" }.FirstOrDefault(File.Exists);
+            if (file is null) return;
+            var blank = File.ReadAllBytes(file);
+            var (before, levels) = Notes(blank);
+            Check(before == 3 * levels, $"the file holds {before} bytes for {levels} levels");
+            var top = Edited(blank, e => e.InsertStory("CPM-T", 3, null));
+            Check(Notes(top) == (before + 3, levels + 1), $"on top: {Notes(top)}");
+            var between = Edited(top, e => e.InsertStory("CPM-M", 3, ProgramModel.Open(ProgramFile.Read(blank)).Section(1).All("Tower").Single().Items![10].Items![0].Field("Name")!.Text));
+            Check(Notes(between) == (before + 6, levels + 2), $"between: {Notes(between)}");
+            var gone = Edited(between, e => e.DeleteStory("CPM-M"));
+            Check(Notes(gone) == (before + 3, levels + 1), $"deleted: {Notes(gone)}");
         });
     }
 }
