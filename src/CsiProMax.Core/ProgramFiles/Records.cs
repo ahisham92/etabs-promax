@@ -493,8 +493,11 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 // when that number is not 0: a beam's web openings, whose list is there only when it has some (OW01,
                 // ETABS 23.2, 2026-12-23). After a list, read only when the byte just before that list is 1: the design envelopes
                 // of composite beams, which follow all of their overwrites (OW01, and design-small of 2026-12-24 with 12 beams and none).
+                // The byte named Results two before that one says the same when the Run designed them and no overwrite is the user's
+                // (DE8-16, CW1-10 and CW2-17 of 2026-12-31: 13, 12 and 12 beams; such a file could not be opened).
                 if (output.Count == 0 || !(output[^1] is { Kind: Kind.Present, Items: null } or { Kind: Kind.Int32, Number: not 0 })
-                    && !(output is [.., { Kind: Kind.Byte, Number: 1 }, { Kind: Kind.List }]))
+                    && !(output is [.., { Kind: Kind.Byte, Number: 1 }, { Kind: Kind.List }])
+                    && !(output is [.., { Kind: Kind.Byte, Name: "Results", Number: 1 }, { Kind: Kind.Byte }, { Kind: Kind.Byte }, { Kind: Kind.List }]))
                 {
                     output.Add(new Value { Kind = f.Kind, Name = f.Name });
                     return at;
