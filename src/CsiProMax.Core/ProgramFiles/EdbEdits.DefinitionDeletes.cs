@@ -306,6 +306,7 @@ public sealed partial class EdbEdits
         // Before the end of the list: the combination goes, and a combination taking a later one moves its place down one
         // (D7b and F3 of 2026-12-05, ETABS 23.2 deleting C1: C3 = C2 x1 went from combination 2 to 1).
         LeaveTableSets(4, at, "combination " + name);
+        LeaveShellRequests(at, "combination " + name, group: false);
         RemoveLast(list, at, name, "combination", () =>
         {
             foreach (var combo in list)

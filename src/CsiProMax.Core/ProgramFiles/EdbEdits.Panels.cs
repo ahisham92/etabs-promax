@@ -14,14 +14,28 @@ namespace CsiProMax.ProgramFiles;
 /// which are empty in every file we have. ETABS and SAFE find what to read by the class's name, so a record they don't know could
 /// stop them opening the whole model. So a save with either also keeps a copy without them (OfflineEtabs, PanelsKept.CleanCopy),
 /// the Engine's own file beside the model stays (PanelsKept), and a run's copy goes without them (<see cref="TakePanelsOut"/>).
-/// A file with neither is not touched. When a real save comes: its layout goes into layouts-etabs.txt with these field names,
-/// its class, format and list go here, and reading, writing, changing and deleting it all follow.
+/// A file with neither is not touched.
+/// ETABS's own came on 2026-12-30 (23.2 Ultimate, ULT2 to ULT5): "Slab Panel" 3 and "Support Line" 4 in those same two lists, whose
+/// corners are joints, each joint naming what stands on it (70 a panel, 80 a support line). An ETABS file is read and written so, with no
+/// copy beside it (<see cref="PanelsProven"/>); the older guess is still read, and turned into ETABS's at the next save. SAFE's stay a guess.
 /// </summary>
 public sealed partial class EdbEdits
 {
-    internal sealed record PanelRecord(string Kind, string Class, int Format, int List);
+    /// <param name="Object">The number a joint names it by; 0 for a record with its corners' places in it, the guess.</param>
+    internal sealed record PanelRecord(string Kind, string Class, int Format, int List, int Object = 0);
 
-    internal static readonly IReadOnlyList<PanelRecord> PanelRecords = [new("slab_panel", "S_PanelObject", 2, 7), new("support_line", "SupportLine", 1, 8)];
+    internal static readonly IReadOnlyList<PanelRecord> PanelRecords = [new("slab_panel", "S_PanelObject", 2, 7), new("support_line", "SupportLine", 1, 8),
+        new("slab_panel", "Slab Panel", 3, 7, 70), new("support_line", "Support Line", 4, 8, 80)];
+
+    /// <summary>True for a file whose records ETABS's own saves show: any ETABS file this app writes into.</summary>
+    public static bool PanelsProven(ProgramModel file) => file.File.Program.StartsWith("ETABS", StringComparison.Ordinal);
+
+    /// <summary>The record this file's program is given for a kind.</summary>
+    static PanelRecord? PanelRecordFor(ProgramModel file, string kind) => PanelRecords.FirstOrDefault(r => r.Kind == kind && r.Object > 0 == PanelsProven(file));
+
+    /// <summary>The names of those still in the older guess in an ETABS file, which ETABS may not open.</summary>
+    internal static HashSet<string> GuessedPanels(ProgramModel file) => !PanelsProven(file) ? []
+        : [.. PanelsOf(file).Where(p => p.Record.Object == 0).Select(p => p.Record.Kind + "|" + p.Item.Field("Name")!.Text)];
 
     /// <summary>The kinds (PanelObjects.Kind.Key) this file itself has a known place for.</summary>
     public static IReadOnlySet<string> PanelPlaces(ProgramModel file) =>
@@ -33,19 +47,30 @@ public sealed partial class EdbEdits
         if (file.File.Program.StartsWith("SAFE", StringComparison.Ordinal) && !IsSafe20File(file) && !Safe227Records.Is(file.File.Program, file.Version)) return null;
         var lists = file.Section(ObjectsSection).Items ?? [];
         // A list of something else is not this one's; an ETABS or SAFE older than the twelve lists has no place for it.
-        return lists.Find(l => l.Items?.Exists(r => r.Class == record.Class) == true) ?? (lists.Count > SlabRebarList && lists[record.List].Items is not { Count: > 0 } ? lists[record.List] : null);
+        return lists.Find(l => l.Items?.Exists(r => r.Class == record.Class) == true)
+            ?? (lists.Count > SlabRebarList && lists[record.List] is var own && (own.Items is not { Count: > 0 } held || held.TrueForAll(i => PanelRecords.Any(r => r.List == record.List && r.Class == i.Class))) ? own : null);
     }
 
     static IEnumerable<(PanelRecord Record, Value Item)> PanelsOf(ProgramModel file) =>
         PanelRecords.SelectMany(r => (PanelListOf(file, r)?.Items ?? []).Where(v => v.Class == r.Class && v.Format == r.Format).Select(v => (r, v)));
 
     /// <summary>The story number each keeps, counted from the top as a slab rebar's.</summary>
-    IEnumerable<Value> PanelStories() => PanelsOf(Model).Select(p => p.Item.Field("Story")!);
+    IEnumerable<Value> PanelStories() => PanelsOf(Model).Where(p => p.Record.Object == 0).Select(p => p.Item.Field("Story")!);
+
+    /// <summary>The joints ETABS's slab panels and support lines stand on, numbered like a strip's.</summary>
+    IEnumerable<Value> PanelJoints() => PanelsOf(Model).Where(p => p.Record.Object > 0).SelectMany(p => p.Item.Field("Corners")!.Items ?? []);
 
     /// <summary>The file's slab panels and support lines: kind, name, story and corners in plan.</summary>
     public static List<(string Kind, string Name, string Story, List<double[]> Points)> Panels(ProgramModel file, StructuralModel m) =>
         PanelsOf(file).Select(p =>
         {
+            if (p.Record.Object > 0)
+            {
+                var joints = file.Section(ObjectsSection).Items![JointList].Items ?? [];
+                var corners = (p.Item.Field("Corners")!.Items ?? []).Where(c => c.Number >= 1 && c.Number <= joints.Count).Select(c => joints[(int)c.Number - 1].Items!).ToList();
+                var on = corners.Count == 0 ? 0 : m.Stories.Count - (int)corners[0][JStory].Number;
+                return (p.Record.Kind, p.Item.Field("Name")!.Text ?? "", on > 0 && on < m.Stories.Count ? m.Stories[on].Name : "", corners.Select(j => new[] { j[JX].Double, j[JY].Double }).ToList());
+            }
             var level = m.Stories.Count - (int)p.Item.Field("Story")!.Number;
             var (x, y) = (p.Item.Field("X")!.Items ?? [], p.Item.Field("Y")!.Items ?? []);
             return (p.Record.Kind, p.Item.Field("Name")!.Text ?? "", level > 0 && level < m.Stories.Count ? m.Stories[level].Name : "", x.Zip(y, (a, b) => new[] { a.Double, b.Double }).ToList());
@@ -54,7 +79,7 @@ public sealed partial class EdbEdits
     /// <summary>Draws one, or gives the one of that name its new story and corners in place.</summary>
     public void SetPanel(StructuralModel m, string kind, PanelObjects.Item item)
     {
-        var record = PanelRecords.FirstOrDefault(r => r.Kind == kind);
+        var record = PanelRecordFor(Model, kind);
         if (record is null || PanelListOf(Model, record) is not { } list) throw Refused($"{PanelObjects.Of(kind).Word} {item.Name}, which this file has no list for");
         SetPanel(m, record, list, item);
     }
@@ -64,6 +89,7 @@ public sealed partial class EdbEdits
         var level = m.StoryIndex(item.Story);
         if (level < 1) throw Refused($"{PanelObjects.Of(record.Kind).Word} {item.Name} on {item.Story}, which is not a floor of the model");
         var items = list.Items ??= [];
+        if (record.Object > 0) { SetPanelOnJoints(m, record, items, item, level); return; }
         var v = items.Find(r => r.Class == record.Class && r.Field("Name")?.Text == item.Name);
         if (v is null)
         {
@@ -82,11 +108,88 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>Takes every slab panel and support line record out of the file: for a copy the program surely opens. Nothing else changes.</summary>
+    /// <summary>ETABS's own: on the joints at its corners, one made where none is, which name it back. Its perimeter, area, centre and inertia
+    /// are in the record as ETABS works them out (ULT2: 6 by 6 m, 24 m, 36 m2, at 3, 3); the mesh in it is for the next analysis to find.</summary>
+    void SetPanelOnJoints(StructuralModel m, PanelRecord record, List<Value> items, PanelObjects.Item item, int level)
+    {
+        items.RemoveAll(r => r.Class != record.Class && r.Field("Name")?.Text == item.Name); // the older guess of the same one
+        var z = m.Elevation(level);
+        var names = item.Points.Select(p => JointAt(p[0], p[1], z) ?? AddJoint(p[0], p[1], z)).ToList();
+        var joints = List(ObjectsSection, JointList, "joints");
+        var through = names.Select(n => Find(joints, JName, n, "joint", "Joint", 8)).ToList();
+        var v = items.Find(r => r.Class == record.Class && r.Field("Name")?.Text == item.Name);
+        if (v is null)
+        {
+            v = Blank(record.Class, record.Format);
+            SetText(v.Field("Guid")!, Guid.NewGuid().ToString("D"));
+            SetText(v.Field("Name")!, item.Name);
+            foreach (var on in new[] { "On", "On2", "On3", "On4", "On5" }) if (v.Field(on) is { } f) f.Number = 1;
+            foreach (var (name, second) in new[] { ("Shown", 1), ("Shown2", 0) }) v.Field(name)!.Items = [.. Enumerable.Range(0, 10).Select(k => new Value { Kind = Kind.Byte, Number = k == 1 ? second : 1 })];
+            items.Add(v);
+        }
+        else DisconnectPanel(joints, record, v, items.IndexOf(v) + 1);
+        v.Field("NumPoints")!.Number = through.Count;
+        v.Field("Corners")!.Items = through.Select(j => new Value { Kind = Kind.Int32, Number = joints.IndexOf(j) + 1 }).ToList();
+        foreach (var name in new[] { "Areas", "Joints", "Other" }) if (v.Field("Num" + name) is { } count) { count.Number = 0; v.Field(name)!.Items = null; }
+        if (v.Field("Axes") is { } axes)
+        {
+            (axes.Rows, axes.Columns) = (3, 3);
+            axes.Items = [.. Enumerable.Range(0, 9).Select(k => Dbl(k % 4 == 0 ? 1 : 0))];
+            var (perimeter, area, x, y, inertia) = PlanShape(item.Points);
+            foreach (var (name, value) in new[] { ("Perimeter", perimeter), ("Area", area), ("X", x), ("Y", y), ("Inertia", inertia) }) SetDouble(v.Field(name)!, value);
+        }
+        foreach (var joint in through.Distinct()) Connect(joint, record.Object, items.IndexOf(v) + 1);
+        Changed();
+    }
+
+    /// <summary>A plan polygon's perimeter, area, centre and polar inertia about it.</summary>
+    internal static (double Perimeter, double Area, double X, double Y, double Inertia) PlanShape(IReadOnlyList<double[]> points)
+    {
+        double around = 0, twice = 0, sx = 0, sy = 0, polar = 0;
+        // From the first corner, so far from the origin loses no digits.
+        var (ox, oy) = (points[0][0], points[0][1]);
+        for (var i = 0; i < points.Count; i++)
+        {
+            var (p, q) = (points[i], points[(i + 1) % points.Count]);
+            double x1 = p[0] - ox, y1 = p[1] - oy, x2 = q[0] - ox, y2 = q[1] - oy, cross = x1 * y2 - x2 * y1;
+            around += Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+            twice += cross; sx += (x1 + x2) * cross; sy += (y1 + y2) * cross;
+            polar += cross * (x1 * x1 + x1 * x2 + x2 * x2 + y1 * y1 + y1 * y2 + y2 * y2);
+        }
+        if (twice == 0) return (around, 0, ox, oy, 0);
+        var (cx, cy) = (sx / (3 * twice), sy / (3 * twice));
+        return (around, Math.Abs(twice / 2), ox + cx, oy + cy, Math.Abs(polar / 12 - twice / 2 * (cx * cx + cy * cy)));
+    }
+
+    void DisconnectPanel(List<Value> joints, PanelRecord record, Value v, int number)
+    {
+        foreach (var n in (v.Field("Corners")!.Items ?? []).Select(c => (int)c.Number).Distinct().Where(n => n >= 1 && n <= joints.Count))
+        {
+            var (types, numbers) = Connections(joints[n - 1]);
+            for (var k = (types.Items?.Count ?? 0) - 1; k >= 0; k--) if (types.Items![k].Number == record.Object && numbers.Items![k].Number == number) { types.Items.RemoveAt(k); numbers.Items.RemoveAt(k); }
+            if (types.Items is { Count: 0 }) { types.Items = null; numbers.Items = null; }
+            joints[n - 1].Items![JConnected].Number = types.Items?.Count ?? 0;
+        }
+    }
+
+    /// <summary>Takes one of ETABS's own out: its joints name it no more, and those after it are one lower.</summary>
+    void RemovePanel(PanelRecord record, List<Value> items, int at)
+    {
+        var joints = List(ObjectsSection, JointList, "joints");
+        DisconnectPanel(joints, record, items[at], at + 1);
+        items.RemoveAt(at);
+        foreach (var joint in joints)
+        {
+            var (types, numbers) = Connections(joint);
+            for (var k = 0; k < (types.Items?.Count ?? 0); k++) if (types.Items![k].Number == record.Object && numbers.Items![k].Number > at + 1) numbers.Items[k].Number--;
+        }
+    }
+
+    /// <summary>Takes every slab panel and support line record of the guess out of the file: for a copy the program surely opens. Nothing else changes.</summary>
     public static bool TakePanelsOut(ProgramModel file)
     {
         var found = false;
-        foreach (var record in PanelRecords)
+        foreach (var record in PanelRecords.Where(r => r.Object == 0))
             if (PanelListOf(file, record) is { Items: { Count: > 0 } items } list && items.RemoveAll(r => r.Class == record.Class) > 0) { found = true; if (items.Count == 0) list.Items = null; }
         return found;
     }
@@ -94,9 +197,12 @@ public sealed partial class EdbEdits
     /// <summary>Deletes one by name.</summary>
     public void DeletePanel(string kind, string name)
     {
-        var list = PanelListOf(Model, PanelRecords.First(r => r.Kind == kind));
-        if (list?.Items?.RemoveAll(r => r.Field("Name")?.Text == name) is not > 0) throw Refused($"{PanelObjects.Of(kind).Word} {name}, which the file has not got");
-        if (list.Items.Count == 0) list.Items = null;
+        var record = PanelRecordFor(Model, kind)!;
+        var list = PanelListOf(Model, record);
+        var at = record.Object == 0 ? -1 : list?.Items?.FindIndex(r => r.Class == record.Class && r.Field("Name")?.Text == name) ?? -1;
+        if (at >= 0) RemovePanel(record, list!.Items!, at);
+        else if (list?.Items?.RemoveAll(r => r.Field("Name")?.Text == name) is not > 0) throw Refused($"{PanelObjects.Of(kind).Word} {name}, which the file has not got");
+        if (list!.Items!.Count == 0) list.Items = null;
         Changed();
     }
 }

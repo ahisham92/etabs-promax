@@ -26,6 +26,9 @@ public static partial class EdbSave
         return true;
     }
 
+    /// <summary>True when the file at <paramref name="path"/> is one whose slab panels and support lines are kept as its program does (ETABS).</summary>
+    public static bool PanelsProven(string path) => File.Exists(path) && ProgramFile.Read(path).Program.StartsWith("ETABS", StringComparison.Ordinal);
+
     /// <summary>The kinds the file at <paramref name="path"/> has a place for; it is only read for a model that has any.</summary>
     public static IReadOnlySet<string> PanelPlaces(StructuralModel model, string path)
     {
@@ -50,7 +53,9 @@ public static partial class EdbSave
     static void PanelPlan(StructuralModel before, StructuralModel target, ProgramFile file, List<(string What, Action<EdbEdits> Step)> plan, List<string> edits)
     {
         if (!HoldsPanels(file) && !AnyPanel(target)) return;
-        foreach (var key in EdbEdits.PanelPlaces(ProgramModel.Open(file)))
+        var records = ProgramModel.Open(file);
+        var (guessed, mark) = (EdbEdits.GuessedPanels(records), EdbEdits.PanelsProven(records) ? "" : NotProvenMark);
+        foreach (var key in EdbEdits.PanelPlaces(records))
         {
             var kind = PanelObjects.Of(key);
             var (was, now) = (PanelObjects.All(before, kind), PanelObjects.All(target, kind));
@@ -64,8 +69,8 @@ public static partial class EdbSave
             foreach (var o in now)
             {
                 var had = was.Find(w => w.Name == o.Name);
-                if (had is not null && PanelKey(key, had) == PanelKey(key, o)) continue;
-                var what = $"{kind.Word} {o.Name} {(had is null ? "drawn" : "changed")}{NotProvenMark}";
+                if (had is not null && PanelKey(key, had) == PanelKey(key, o) && !guessed.Contains(key + "|" + o.Name)) continue;
+                var what = $"{kind.Word} {o.Name} {(had is null ? "drawn" : "changed")}{mark}";
                 plan.Add((what, e => e.SetPanel(target, key, o)));
                 edits.Add(what);
             }

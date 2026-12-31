@@ -10,7 +10,7 @@ namespace CsiProMax.Model;
 /// kept (<see cref="CleanCopy"/>), and they stay in two places that can't harm it:
 /// a small file beside the program's own (<see cref="FileFor"/>), read back when the model is opened in the Engine, and
 /// lines of the .e2k that start with $, which ETABS takes as headings or comments. Every save says so by name, and
-/// docs/NOT-PROVEN.md lists them. A model with neither is written exactly as before, with no file beside it.
+/// docs/NOT-PROVEN.md lists them. Since 2026-12-30 that is SAFE only: ETABS's own saves show its records, so its file alone holds them. A model with neither is written exactly as before, with no file beside it.
 /// </summary>
 public static class PanelsKept
 {
@@ -60,16 +60,17 @@ public static class PanelsKept
     /// <summary>The copy of the program's file without them, which the program surely opens.</summary>
     public static string CleanCopy(string path) => Path.Combine(Path.GetDirectoryName(path) ?? "", $"{Path.GetFileNameWithoutExtension(path)} (no slab panels){Path.GetExtension(path)}");
 
-    static string Json(StructuralModel m) => JsonSerializer.Serialize(Of(m).Select(x => new Kept(x.Kind.Key, x.Item.Name, x.Item.Story, x.Item.Points.Select(p => new[] { p[0], p[1] }).ToArray()))
+    static string Json(StructuralModel m, bool inFile) => JsonSerializer.Serialize((inFile ? [] : Of(m)).Select(x => new Kept(x.Kind.Key, x.Item.Name, x.Item.Story, x.Item.Points.Select(p => new[] { p[0], p[1] }).ToArray()))
         .Concat((m.WorkPlanes ?? []).Select(w => new Kept(WorkPlaneKind, w.Name, "", [.. w.Points]))));
 
     /// <summary>True when the file beside the program's says something else than the model, both in the same units.</summary>
-    public static bool Changed(StructuralModel m, string path) => Json(m) != (File.Exists(FileFor(path)) ? File.ReadAllText(FileFor(path)) : "[]");
+    /// <param name="inFile">The program's own file keeps slab panels and support lines as the program does (ETABS), so only the working planes are kept beside it.</param>
+    public static bool Changed(StructuralModel m, string path, bool inFile = false) => Json(m, inFile) != (File.Exists(FileFor(path)) ? File.ReadAllText(FileFor(path)) : "[]");
 
     /// <summary>Writes the file beside the program's, or takes it away when the model has none. The points are in the units of <paramref name="m"/>, the file's own.</summary>
-    public static void Write(StructuralModel m, string path)
+    public static void Write(StructuralModel m, string path, bool inFile = false)
     {
-        var text = Json(m);
+        var text = Json(m, inFile);
         if (text != "[]") File.WriteAllText(FileFor(path), text);
         else if (File.Exists(FileFor(path))) File.Delete(FileFor(path));
     }
@@ -90,11 +91,11 @@ public static class PanelsKept
 
     /// <summary>What a save says of them; "" with none.</summary>
     /// <param name="places">The kinds the program's own file has a place for (EdbEdits.PanelPlaces), so holds as a guess.</param>
-    public static string Said(StructuralModel m, string path, IReadOnlySet<string>? places = null)
+    public static string Said(StructuralModel m, string path, IReadOnlySet<string>? places = null, bool inFile = false)
     {
         string Names(bool inFile) => string.Join("; ", Of(m).Where(x => (places?.Contains(x.Kind.Key) == true) == inFile).GroupBy(x => x.Kind.Word)
             .Select(g => $"{g.Key}{(g.Count() > 1 ? "s" : "")} {string.Join(", ", g.Take(4).Select(x => x.Item.Name))}{(g.Count() > 4 ? $" and {g.Count() - 4} more" : "")}"));
-        var (guessed, left) = (Names(true), Names(false));
+        var (guessed, left) = (inFile ? "" : Names(true), Names(false));
         var (file, beside) = (Path.GetFileName(path), Path.GetFileName(FileFor(path)));
         return (guessed.Length == 0 ? "" : $". In {file} as a guess: {guessed}. No save of the program shows how it keeps them, so it may refuse to open {file}: then open {Path.GetFileName(CleanCopy(path))}, the same model without them, saved beside it, and draw them there. The Engine keeps them in {beside} too, which must stay with the file")
             + (left.Length == 0 ? "" : $". Not in {file} itself: {left}. This file has no list for them, so the Engine keeps them beside it ({beside}, which must stay with it): draw them in the program before you rely on them there")

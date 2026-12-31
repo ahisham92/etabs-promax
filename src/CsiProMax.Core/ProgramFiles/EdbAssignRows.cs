@@ -137,7 +137,7 @@ public static partial class EdbModel
                 Rows(AreaThicknessTable, EdbEdits.ThicknessesOf(s).Select(t => new Dictionary<string, string> { ["PointNumber"] = Corner(t.Key), ["Thickness"] = N(t.Value) }));
                 var (moved, own) = EdbEdits.AreaOffsetsOf(s);
                 Rows(AreaInsertionTable, moved.Select(o => new Dictionary<string, string> { ["CoordSys"] = own ? "Local" : "Global", ["PointNumber"] = Corner(o.Key), ["Offset1"] = N(o.Value[0]), ["Offset2"] = N(o.Value[1]), ["Offset3"] = N(o.Value[2]) }));
-                if (area is not null) PutSlabOverwrites(area, s);
+                if (area is not null) { PutSlabOverwrites(area, s); PutShellOverwrites(model, area, s); }
                 if (s.Field("Mass") is { Class: "ShellMass", Items: { Count: 4 } m })
                     Put(area, AreaMassTable, new() { ["AddedMass"] = N(m[3].Double) });
                 // Edge releases (E1, AS1a), in the table of ETABS's and SAFE's own form. Without them a floor deleted and put
