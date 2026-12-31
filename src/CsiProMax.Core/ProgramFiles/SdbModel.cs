@@ -44,7 +44,6 @@ public static class SdbModel
         ["LOAD CASE DEFINITIONS"] = ["AutoType"],
         ["SECTION CUTS 1 - GENERAL"] = ["GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC", "AdvanceAxes", "DesignType", "DesignAngle", "ElemSide", "NumQuads"],
         ["TENDON SECTION DEFINITIONS"] = ["ModelOpt", "PreType", "Specify", "Diameter"],
-        ["FRAME INSERTION POINT ASSIGNMENTS"] = ["CoordSys", "JtOffsetXI", "JtOffsetYI", "JtOffsetZI", "JtOffsetXJ", "JtOffsetYJ", "JtOffsetZJ", "Mirror2", "Mirror3", "Transform"],
         ["FRAME OFFSET ALONG LENGTH ASSIGNMENTS"] = ["Type"],
         ["MATERIAL PROPERTIES 01 - GENERAL"] = ["GUID (SAP2000 24 leaves it empty)"],
         ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["AutoType", "IncludeSCAn"],
@@ -308,6 +307,7 @@ public static class SdbModel
             Areas();
             SolidObjects();
             AreaSprings();
+            FrameSprings();
             AreaAssigns();
             LinkObjects();
             ObjectModifiers();
@@ -2096,8 +2096,12 @@ public static class SdbModel
             static bool IsCable(Value f) => !IsTendon(f) && At(f, 42).Number == 2;
             string[] FixityForces = ["P", "V2", "V3", "T", "M2", "M3"];
             var fixities = (Nested(model, "FrameFixities")?.Items ?? []).Where(x => x.Field("Springs")?.Items is { Count: 12 }).ToDictionary(x => x.Field("Frame")!.Number, x => x.Field("Springs")!.Items!);
-            var anyInsertion = frames.Any(f => !IsTendon(f) && !IsCable(f) && At(f, 40).Number != 10);
-            var anyOffset = frames.Any(f => !IsTendon(f) && !IsCable(f) && (BitConverter.ToDouble(At(f, 17).Bytes, 3) != 0 || BitConverter.ToDouble(At(f, 17).Bytes, 11) != 0));
+            // The frames' joint offsets (CK-all, 2026-12-31): a record for each frame ever given an insertion point, most of them all noughts.
+            var moved = (Nested(model, "FrameOffsets")?.Items ?? []).Where(x => x.Class is not null).Select(x => (Frame: x.Field("Frame")!.Number, Of: SdbEdits.InsertionOffsets(x)))
+                .Where(x => x.Of is { } o && o.I.Concat(o.J).Any(v => v != 0)).GroupBy(x => x.Frame).ToDictionary(g => g.Key, g => g.First().Of!.Value);
+            var anyInsertion = frames.Any(f => !IsTendon(f) && !IsCable(f) && (At(f, 40).Number != 10 || At(f, SdbEdits.FTransform).Number == 0 || Mirrored(f))) || moved.Count > 0;
+            static bool Mirrored(Value f) => At(f, SdbEdits.FMirror2).Number != 0 || At(f, SdbEdits.FMirror2 + 1).Number != 0;
+            var anyOffset = frames.Any(f => !IsTendon(f) && !IsCable(f) && (At(f, 17).Bytes[2] != 0 || BitConverter.ToDouble(At(f, 17).Bytes, 3) != 0 || BitConverter.ToDouble(At(f, 17).Bytes, 11) != 0));
             for (var i = 0; i < frames.Count; i++)
             {
                 var f = frames[i];
@@ -2181,14 +2185,27 @@ public static class SdbModel
                         for (var k = 0; k < 6; k++)
                             if (springs[2 * k + bit].Double != 0) Add(r, FixityForces[k] + end, N(springs[2 * k + bit].Double), $"FrameFixities (frame {i + 1}).Springs[{k},{bit}]");
                 }
-                // Insertion point: the cardinal point is field 40 (Model-B: 8 top center, 10 centroid). The joint offsets,
-                // mirrors and transform are 0 or No on every frame there, so not tied to bytes yet.
+                // Insertion point: the cardinal point is field 40 (Model-B: 8 top center, 10 centroid), the stiffness transform
+                // field 39 and the mirrors fields 20 and 21; the joint offsets are in the frame's own record.
                 if (anyInsertion)
                 {
                     var ip = Row("FRAME INSERTION POINT ASSIGNMENTS");
                     Add(ip, "Frame", name, from + ".Name");
                     Add(ip, "CardinalPt", Word($"Frame {name} cardinal point", At(f, 40).Number, (1, "1 (bottom left)"), (2, "2 (bottom center)"), (3, "3 (bottom right)"), (4, "4 (middle left)"), (5, "5 (middle center)"), (6, "6 (middle right)"),
                         (7, "7 (top left)"), (8, "8 (top center)"), (9, "9 (top right)"), (10, "10 (centroid)"), (11, "11 (shear center)")), from + ".40 (words: sdb-buttons-2 Q02)");
+                    if (moved.TryGetValue(i + 1L, out var joints))
+                    {
+                        var held = $"FrameOffsets (frame {i + 1})";
+                        Add(ip, "CoordSys", joints.System == -1 ? "Local" : Name(List(model, "CoordSystems"), joints.System, "A frame's joint offsets' coordinate system"), held + " bytes 57-60 -> CoordSystems");
+                        foreach (var (end, values) in new[] { ("I", joints.I), ("J", joints.J) })
+                            for (var k = 0; k < 3; k++) Add(ip, "JtOffset" + "XYZ"[k] + end, N(values[k]), held + " bytes 9-56");
+                    }
+                    if (moved.ContainsKey(i + 1L) || Mirrored(f) || At(f, SdbEdits.FTransform).Number == 0)
+                    {
+                        Add(ip, "Mirror2", At(f, SdbEdits.FMirror2).Number != 0 ? "Yes" : "No", from + ".20");
+                        Add(ip, "Mirror3", At(f, SdbEdits.FMirror2 + 1).Number != 0 ? "Yes" : "No", from + ".21");
+                        Add(ip, "Transform", At(f, SdbEdits.FTransform).Number == 0 ? "No" : "Yes", from + ".39");
+                    }
                 }
                 // End offsets: relative to the length (field 18) in bytes 3-10 and 11-18 of field 17; the export gives
                 // them as lengths (Model-B: frame 34, 0.0324 of 27 = 0.875; frame 60, J 1/6 of 6.8).
@@ -2198,15 +2215,17 @@ public static class SdbModel
                 {
                     var o = Row("FRAME OFFSET ALONG LENGTH ASSIGNMENTS");
                     Add(o, "Frame", name, from + ".Name");
-                    Add(o, "LengthI", N(BitConverter.ToDouble(offsets, 3) * length), from + ".17 bytes 3-10 x .18");
-                    Add(o, "LengthJ", N(BitConverter.ToDouble(offsets, 11) * length), from + ".17 bytes 11-18 x .18");
+                    if (offsets[2] != 0) Add(o, "Type", "Automatic", from + ".17 byte 2");
+                    else Add(o, "LengthI", N(BitConverter.ToDouble(offsets, 3) * length), from + ".17 bytes 3-10 x .18");
+                    if (offsets[2] == 0) Add(o, "LengthJ", N(BitConverter.ToDouble(offsets, 11) * length), from + ".17 bytes 11-18 x .18");
                     // The rigid zone factor, where SdbEdits.SetFrameEndOffsets writes it (x049, pile P07 frame 213). Without
                     // it every save took each offset frame for a change and set its factor to 0 (Model-B, 2026-12-06).
                     Add(o, "RigidFactor", N(BitConverter.ToDouble(offsets, 19)), from + ".17 bytes 19-26");
                 }
                 // Local axis angle: bytes 0-7 of field 34, in degrees; only a frame turned has a row (Model-B: 60, 66 at 180).
                 var angle = BitConverter.ToDouble(At(f, 34).Bytes, 0);
-                if (angle != 0)
+                // A mirrored one has it too, of no angle (CK2-insertion, 2026-12-31).
+                if (angle != 0 || Mirrored(f))
                 {
                     var la = Row("FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL");
                     Add(la, "Frame", name, from + ".Name");
@@ -2450,6 +2469,40 @@ public static class SdbModel
                     default: Add(row, "NormalDir", r.Field("Outward")!.Number == 0 ? "Inward" : "Outward", from + ".Outward"); break;
                 }
                 if (type == 2) Add(row, "Axis2Angle", N(r.Field("Angle")!.Double), from + ".Angle");
+            }
+        }
+
+        /// <summary>The springs along frames (CK-all, 2026-12-31).</summary>
+        void FrameSprings()
+        {
+            var springs = model.Field("FrameSprings")?.Items ?? [];
+            for (var i = 0; i < springs.Count; i++)
+            {
+                var (r, from) = (springs[i], $"FrameSprings[{i}]");
+                var row = Row("FRAME SPRING ASSIGNMENTS");
+                string Of(string[] words, string field) => r.Field(field)!.Number is var n && n >= 1 && n <= words.Length ? words[n - 1] : $"{field} {n.ToString(CultureInfo.InvariantCulture)}";
+                Add(row, "Frame", Object(frames, r.Field("Frame")!.Number, "A frame spring's frame"), from + ".Frame -> Frames");
+                var linked = r.Field("Type")!.Number == 2;
+                Add(row, "Type", Of(["Simple", "Link Property"], "Type"), from + ".Type");
+                if (linked) Add(row, "LinkProp", Object(List(model, "LinkProperties"), r.Field("LinkProp")!.Number, "A frame spring's link property"), from + ".LinkProp -> LinkProperties");
+                else
+                {
+                    Add(row, "Stiffness", N(r.Field("Stiffness")!.Double), from + ".Stiffness");
+                    Add(row, "SimpleType", Of(SdbEdits.SpringTypes, "SimpleType"), from + ".SimpleType");
+                }
+                Add(row, "Dir1Type", Of(SdbEdits.FrameSpringDirections, "LocalOneType"), from + ".LocalOneType");
+                switch (r.Field("LocalOneType")!.Number)
+                {
+                    case 1: Add(row, "Dir", r.Field("Dir")!.Number.ToString(CultureInfo.InvariantCulture), from + ".Dir"); break;
+                    case 2: Add(row, "Axis1Angle", N(r.Field("PlaneAngle")!.Double), from + ".PlaneAngle"); break;
+                    case 3:
+                        var system = r.Field("CoordSystem")!.Number;
+                        Add(row, "CoordSys", system == -1 ? SdbEdits.SpringLocal : Object(List(model, "CoordSystems"), system, "A frame spring's coordinate system"), from + ".CoordSystem");
+                        foreach (var v in new[] { "VecX", "VecY", "VecZ" }) Add(row, v, N(r.Field(v)!.Double), $"{from}.{v}");
+                        break;
+                }
+                if (linked) Add(row, "Axis2Angle", N(r.Field("Angle")!.Double), from + ".Angle");
+                if (r.Field("AutoBridge")!.Number != 0) Add(row, "AutoBridge", "Yes", from + ".AutoBridge");
             }
         }
 
@@ -3466,11 +3519,26 @@ public static class SdbModel
                     var (l, from) = (loads[i], $"{list}[{i}]");
                     var row = Row(table);
                     Add(row, "Solid", Object(List(model, "Solids"), l.Field(solid)!.Number, "Loaded solid"), from + " -> Solids");
-                    Add(row, "LoadPat", Name(patterns, l.Field(pattern)!.Number, $"A solid's {what}'s pattern"), from + " -> LoadPatterns");
+                    Add(row, "LoadPat", Name(patterns, SdbEdits.SolidLoadPattern(l, pattern).Number, $"A solid's {what}'s pattern"), from + " -> LoadPatterns");
                     if (list == "SolidGravityLoads")
                     {
                         Add(row, "CoordSys", LoadSystem(l.Field("CoordSys")!.Number, "A solid gravity load's coordinate system"), from + ".CoordSys -> CoordSystems");
                         foreach (var k in new[] { "X", "Y", "Z" }) Add(row, "Multiplier" + k, N(l.Field(k)!.Double), $"{from}.{k}");
+                        continue;
+                    }
+                    string Joint(long at) => at > 0 ? Name(List(model, "JointPatterns"), at, $"A solid's {what}'s joint pattern") ?? "None" : "None";
+                    if (list == "SolidTemperatureLoads")
+                    {
+                        Add(row, "Temp", N(l.Items![5].Double), from + ".5");
+                        Add(row, "JtPattern", Joint(BitConverter.ToInt32(l.Items[6].Bytes, 0)), from + ".6 bytes 0-3 -> JointPatterns");
+                        continue;
+                    }
+                    if (list == "SolidStrainLoads")
+                    {
+                        var which = l.Field("Component")!.Number;
+                        Add(row, "Component", which >= 1 && which <= SdbEdits.SolidStrains.Length ? SdbEdits.SolidStrains[which - 1] : Word("Solid strain load component", which), from + ".Component");
+                        Add(row, "Strain", N(l.Field("Value")!.Double), from + ".Value");
+                        Add(row, "JtPattern", Joint(l.Field("JtPattern")!.Number), from + ".JtPattern -> JointPatterns");
                         continue;
                     }
                     if (list == "SolidPressureLoads") Add(row, "Face", l.Field("Face")!.Number.ToString(CultureInfo.InvariantCulture), from + ".Face");
@@ -3509,6 +3577,35 @@ public static class SdbModel
                 Add(row, field, N(f[5].Double), from + ".5");
                 var by = BitConverter.ToInt32(f[6].Bytes, 0);
                 Add(row, "JtPattern", by > 0 ? Name(List(model, "JointPatterns"), by, "An area temperature load's joint pattern") : "None", from + ".6 bytes 0-3 -> JointPatterns");
+            }
+            // Pore pressure, strain, rotate and wind pressure coefficients (CK2-loads, 2026-12-31).
+            string Joint(long at, string what) => at > 0 ? Name(List(model, "JointPatterns"), at, $"An area {what}'s joint pattern") ?? "None" : "None";
+            foreach (var (l, i) in (model.Field("AreaPorePressureLoads")?.Items ?? []).Select((l, i) => (l, i)))
+            {
+                var from = $"AreaPorePressureLoads[{i}]";
+                var row = Start("AREA LOADS - PORE PRESSURE", l.Field("Object")!.Number, l.Field("LoadPattern")!.Number, from);
+                Add(row, "Pressure", N(l.Field("Pressure")!.Double), from + ".Pressure");
+                Add(row, "JtPattern", Joint(l.Field("JointPattern")!.Number, "pore pressure"), from + ".JointPattern -> JointPatterns");
+            }
+            foreach (var (l, i) in (model.Field("AreaStrainLoads")?.Items ?? []).Select((l, i) => (l, i)))
+            {
+                var from = $"AreaStrainLoads[{i}]";
+                var row = Start("AREA LOADS - STRAIN", l.Field("Frame")!.Number, l.Field("Pattern")!.Number, from);
+                var which = l.Field("Component")!.Number;
+                var (word, field) = which >= 1 && which <= SdbEdits.AreaStrains.Length ? SdbEdits.AreaStrains[which - 1] : (Word("Area strain load component", which)!, "Strain");
+                Add(row, "Component", word, from + ".Component");
+                Add(row, field, N(l.Field("Value")!.Double), from + ".Value");
+                Add(row, "JtPattern", Joint(l.Field("JtPattern")!.Number, "strain load"), from + ".JtPattern -> JointPatterns");
+            }
+            foreach (var (l, i) in (model.Field("AreaRotateLoads")?.Items ?? []).Select((l, i) => (l, i)))
+                Add(Start("AREA LOADS - ROTATE", l.Field("Area")!.Number, l.Field("LoadPattern")!.Number, $"AreaRotateLoads[{i}]"), "AngularVel", N(l.Field("AngularVel")!.Double), $"AreaRotateLoads[{i}].AngularVel");
+            foreach (var (l, i) in (model.Field("AreaWindLoads")?.Items ?? []).Select((l, i) => (l, i)))
+            {
+                var from = $"AreaWindLoads[{i}]";
+                var row = Start("AREA LOADS - WIND PRESSURE COEFFICIENTS", l.Field("Area")!.Number, l.Field("LoadPattern")!.Number, from);
+                Add(row, "Windward", l.Field("Windward")!.Number == 1 ? "Yes" : "No", from + ".Windward");
+                Add(row, "Cp", N(l.Field("Cp")!.Double), from + ".Cp");
+                Add(row, "DistType", Word("Wind pressure distribution", l.Field("DistType")!.Number, (1, "To Joints")), from + ".DistType");
             }
             var shared = model.Field("AreaUniformToFrameLoads")?.Items ?? [];
             for (var i = 0; i < shared.Count; i++)
