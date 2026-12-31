@@ -401,10 +401,10 @@ static class ExtrasTests
             if (o.Length == 0) return; // no node here
             Check(o == "0.18 -8.2642 -11.9425; 0.462 -3.0050 3.9340; 1.2 3.5029 1.6268; 2.4 7.0529 0.2347; 3.6 6.5705 -0.4872; 4.8 -0.8139 -2.2073; 5.538 -1.7018 -4.7874; 5.82 -7.4687 16.1379; 0.732; -6.6053; 7.7302; 2.8 0.522; 0.406;", "not ETABS's own: " + o);
         });
-        yield return ("extras: Section Designer's Moment-Curvature Curve opens ETABS 23.2's Moment Curvature Plot (SD 124-127) and shows no Engine values", () =>
+        yield return ("extras: Section Designer's Moment-Curvature Curve opens ETABS 23.2's Moment Curvature Plot (SD 124-127), is grey for steel alone, and names what it was not compared for", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            foreach (var part in new[] { "dialog(\"Moment Curvature Plot\"", "Axial Force, P&nbsp; (Tension Positive)", "<button id=\"mcT\">Show Table...</button>", "dialog(\"Moment Curvature Data\"", "() => sdMomentCurvatureForm(sd, u), \"\", () => !hasArea()" })
+            foreach (var part in new[] { "dialog(\"Moment Curvature Plot\"", "Axial Force, P&nbsp; (Tension Positive)", "<button id=\"mcT\">Show Table...</button>", "dialog(\"Moment Curvature Data\"", "() => sdMomentCurvatureForm(sd, u, base, bars), \"\", () => !hasConcrete()", "function sdMomentCurvature(", "so this curve is not shown." })
                 Check(html.Contains(part), "Moment-Curvature lacks " + part);
             Check(!html.Contains("notYet(\"Moment-Curvature Curve\")"), "Moment-Curvature is still a not-yet item");
         });

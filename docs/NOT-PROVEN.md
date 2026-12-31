@@ -4,6 +4,16 @@ Ahmed 2026-12-23: things that wait for a save of ETABS are built from what we ha
 Each item here is written into the program's own file from its other saves, its tables and its text files. The save says
 so ("Not proven: ..."). An item leaves this list when a save of the program shows the same record.
 
+## Section Designer's Moment-Curvature Curve
+
+Ahmed 2026-12-31: the Engine works the curve out itself, "Yes, once it equals ETABS". It equals ETABS 23.2's tables on four concrete sections, ten tables
+(two squares, one with bars at three corners only, one round; angles 0, 30, 90, 120 and 180; axial force 0 and -1000 kN): most points within 0.1 kN-m, the farthest 1.6 of 176.
+
+| What | Built from | What would prove it |
+| --- | --- | --- |
+| The curve's last points, where the bars break: ETABS halves its last step or stops when it finds no balance, and the Engine does so by the one table that shows it | C1 at P 0 and P -1000 | More tables with a break at the end |
+| Not shown, and said so: a section with steel shapes in the concrete, without bars, or with a material on another curve (Park, user, confined) | None of these was compared | ETABS's table for one of each |
+
 ## ETABS 24: nothing here has run in ETABS 24 yet
 
 Ahmed 2026-12-31: "I don't have etabs 24 but supposedly he already have its code act accordingly please". Built from what Yousef saw in ETABS 24.0.0 and
