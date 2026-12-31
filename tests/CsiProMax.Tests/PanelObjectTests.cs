@@ -327,10 +327,16 @@ static class PanelObjectTests
                     var whole = RecordCoverage.Check(ProgramFile.Read(f), RecordLayouts.Shipped("ETABS")).Where(r => !r.Same).ToList();
                     Check(whole.Count == 0, $"{Path.GetFileName(f)} does not read back whole");
                     var own = CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(f)!.Model;
-                    var r = EdbSave.Save(f, own, Temp());
-                    // A concrete shell overwrite an earlier version kept in the log goes into its own place at the next save.
-                    var moved = r.Edits.Any(e => e.Contains("concrete shell design overwrites", StringComparison.Ordinal));
-                    Check(r.Refused.Count == 0 && r.Edits.All(e => moved && (e.Contains("concrete shell design overwrites", StringComparison.Ordinal) || e.StartsWith("comments and log", StringComparison.Ordinal) || e.StartsWith("results cleared", StringComparison.Ordinal))), $"{Path.GetFileName(f)} untouched: {string.Join("; ", r.Refused.Concat(r.Edits))}");
+                    // Design values an earlier version kept in the log go into their own places at the next save; the one after has nothing to do.
+                    var (once, twice) = (Temp(), Temp());
+                    try
+                    {
+                        bool Kept(StructuralModel m) => ProjectInformation.LogLines(m).Exists(l => l.StartsWith(ProjectInformation.KeptLine, StringComparison.Ordinal));
+                        var r = EdbSave.Save(f, own, once);
+                        if (r.Edits.Count > 0 && Kept(EdbSave.Open(f)) && r.Refused.Count == 0) r = EdbSave.Save(once, CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(once)!.Model, twice);
+                        Check(r.Refused.Count == 0 && r.Edits.Count == 0, $"{Path.GetFileName(f)} untouched: {string.Join("; ", r.Refused.Concat(r.Edits))}");
+                    }
+                    finally { File.Delete(once); File.Delete(twice); }
                 }
             });
             // Design settings of other codes set through ETABS's own API and named against its own tables (2026-12-31): three the Engine
@@ -366,6 +372,24 @@ static class PanelObjectTests
                         m.Combos.RemoveAll(c => c.Name == "CPM-U1");
                         var r = EdbSave.Save(source, m, output);
                         Check(r.Written && Places(output).SequenceEqual([1L]), string.Join("; ", r.Refused.Concat(r.Edits)) + " places " + string.Join(",", Places(output)));
+                    }
+                    finally { File.Delete(output); }
+                });
+            var strips = Path.Combine(ultimate, "..", "design-more", "strips.EDB");
+            if (File.Exists(strips))
+                yield return ("panel objects: a column copied in a file with design overwrites and no analysis is written, with none of its own", () =>
+                {
+                    var output = Temp();
+                    try
+                    {
+                        var link = new OfflineEtabs();
+                        link.Replace(ProgramModelOpen.ReadItself(strips)!.Model, "");
+                        var column = link.Model.LineAssigns.First(a => a.Story == "L1" && link.Model.Line(a.Label)?.Kind == LineKind.Column && a.Section == "COL400");
+                        var count = link.Model.LineAssigns.Count;
+                        Run(link, "replicate_objects", $$"""{"objects":["{{column.Label}}@L1"],"mode":"linear","dx":0,"dy":20000,"number":1}""");
+                        var r = EdbSave.Save(strips, link.Model, output);
+                        Check(r.Written, string.Join("; ", r.Refused));
+                        Check(EdbSave.Open(output).LineAssigns.Count == count + 1, "the column is not there");
                     }
                     finally { File.Delete(output); }
                 });
