@@ -2582,7 +2582,12 @@ function markAt(t, r, z) {
   if (x >= 0 && y >= 0 && !isNaN(parseFloat(r[x])) && !isNaN(parseFloat(r[y]))) return {at: [parseFloat(r[x]), parseFloat(r[y]), z], name: id >= 0 ? r[id] : ""};
   const q = id >= 0 && pointXyz.get(String(r[id])); return q ? {at: q, name: r[id]} : null;
 }
+// A results table with rows that cannot be drawn says which column it lacks, with its own columns, so that a program
+// version whose columns we have not seen (SAFE) does not just leave a grey button (2026-12-31).
+let shellLacks = [], soilLacks = [];
+const lacksText = (t, parts) => { const l = parts.filter(p => !p[1]).map(p => p[0]); return l.length ? `"${t.name}" cannot be drawn: it has no column for ${l.join(", ")}. Its columns are ${t.fields.join(", ")}. The table itself is in Show Tables.` : ""; };
 function readMarks() {
+  soilLacks = [];
   marks = {punching: [], soil: []};
   const z = slabLevel();
   for (const t of Object.values(P.tables)) {
@@ -2595,6 +2600,8 @@ function readMarks() {
       marks.punching.push(...best.values());
     } else if (n.includes("soil") && n.includes("pressure")) {
       let pc = col(t.fields, "Pressure", "SoilPressure"); if (pc < 0) pc = t.fields.findIndex(f => /pressure/.test(norm(f)));
+      // A summary of the soil pressures has no pressure of a point: only the table of the points itself is asked for one.
+      if (t.rows.length && !/summary|envelop|propert|definition|assign/.test(n)) { const f = t.fields, l = lacksText(t, [["the pressure", pc >= 0], ["the joint or its X and Y", col(f, "Point", "PointLabel", "UniqueName", "Label", "Joint", "Column") >= 0 || col(f, "GlobalX", "X") >= 0 && col(f, "GlobalY", "Y") >= 0]]); if (l) soilLacks.push(l); }
       if (pc < 0) continue;
       const best = new Map();
       // SAFE gives bearing as a negative pressure: shown positive.
@@ -2603,7 +2610,7 @@ function readMarks() {
     }
   }
   for (const k of ["punching", "soil"]) {
-    const o = $("colour").querySelector(`[value=${k}]`); o.disabled = marks[k].length === 0;
+    const o = $("colour").querySelector(`[value=${k}]`); o.disabled = marks[k].length === 0 && !(k === "soil" && soilLacks.length);
     if (o.disabled && $("colour").value === k) $("colour").value = "kind";
   }
   if (program === "safe" && marks.punching.length && $("colour").value === "kind") $("colour").value = "punching";
@@ -2863,7 +2870,7 @@ function envEnsure(mode, key) {
 function envPick(part) { const base = envOf(res.case).base; res.case = part === "Max" ? base : base + envSep + part; pointsDirty = colourDirty = true; panes.forEach(p => p.diagSig = null); syncResults(); syncTools(); draw(); }
 function syncResults() {
   if (!P) return;
-  const have = {deformed: disp.size || laterFor("deformed").length, contour: disp.size || laterFor("contour").length, forces: forces.size || laterFor("forces").length, reactions: reacts.size || laterFor("reactions").length, ratios: ratio.size, design: design.length, shell: shellRes.size || laterFor("shell").length, energy: etrEnergy && etrEnergy.by ? 1 : 0, wallforces: res.fInc ? 1 : 0, values: P.tables[res.vt] || res.rw ? 1 : 0, loads: P.tables[res.lt] ? 1 : 0, strips: res.etrSt && etrStripTable() ? 1 : 0, model: 1};
+  const have = {deformed: disp.size || laterFor("deformed").length, contour: disp.size || laterFor("contour").length, forces: forces.size || laterFor("forces").length, reactions: reacts.size || laterFor("reactions").length, ratios: ratio.size, design: design.length, shell: shellRes.size || laterFor("shell").length || shellLacks.length, energy: etrEnergy && etrEnergy.by ? 1 : 0, wallforces: res.fInc ? 1 : 0, values: P.tables[res.vt] || res.rw ? 1 : 0, loads: P.tables[res.lt] ? 1 : 0, strips: res.etrSt && etrStripTable() ? 1 : 0, model: 1};
   if (!have[res.mode] || res.mode === "ratios") res.mode = "model";
   document.querySelectorAll("[data-res]").forEach(b => { b.disabled = !have[b.dataset.res]; b.classList.toggle("on", b.dataset.res === "ratios" ? res.mode === "model" && $("colour").value === "ratio" : b.dataset.res === res.mode && !(res.mode === "model" && $("colour").value === "ratio")); });
   if (envMade.size || envOf(res.case).part !== "Max") res.case = envEnsure(res.mode, res.case);
@@ -2931,15 +2938,16 @@ const meshWanted = () => (res.mode === "shell" || opt.amesh) && meshOf.size > 0;
 function readShells(only) {
   // The force or stress at each joint of each shell, averaged over the shells that meet at the joint, as the programs
   // draw their shell contours.
-  if (!only) { shellRes = new Map(); shellFields = []; }
+  if (!only) { shellRes = new Map(); shellFields = []; shellLacks = []; }
   const aBy = new Map(areas.map(a => [a.name, a]));
   for (const t of tablesLike(isShellTable, only)) {
     const f = t.fields, c = caseCol(f), st = stepCol(f), sn = stepNumCol(f);
     const j = col(f, "Joint", "Point", "ElemJoint", "Elem Joint", "Node", "PointElm", "AreaPoint", "Area Point", "JointElem");
     const u = col(f, "UniqueName", "Unique Name", "Area", "Shell", "Slab", "Wall", "Label", "AreaElem", "Element");
     const gx = col(f, "GlobalX"), gy = col(f, "GlobalY"), gz = col(f, "GlobalZ");
-    if (c < 0 || (j < 0 && u < 0 && gx < 0) || !t.rows.length) continue;
-    const nums = numericCols(t, new Set([c, st, sn, j, u, gx, gy, gz]));
+    if (!t.rows.length) continue;
+    const nums = numericCols(t, new Set([c, st, sn, j, u, gx, gy, gz])), lack = lacksText(t, [["the load case", c >= 0], ["the joint or the shell", j >= 0 || u >= 0 || gx >= 0], ["a force or stress", nums.length > 0]]);
+    if (lack) { shellLacks.push(lack); continue; }
     const fields = nums.map(n => { const had = shellFields.find(s => s.t === t.name && s.f === n.name); if (had) return Object.assign({}, had, {i: n.i}); let name = n.name; if (shellFields.some(s => s.name === name)) name += " (" + t.name + ")"; const s = {name, f: n.name, i: n.i, t: t.name, stress: /stress/.test(norm(t.name))}; shellFields.push(s); return s; });
     if (!fields.length) continue;
     for (const r of t.rows) {
@@ -6721,7 +6729,7 @@ function stepStory(d) { const p = panes[active], n = stories.length; if (!p || p
 function stepLine(d) { const p = panes[active]; if (!p || p.mode !== "elev") return; const lines = !p.line ? elevLines() : p.line.devel ? devLines() : grids[p.line.dir], i = p.line && p.line.devel ? lines.findIndex(g => g.label === p.line.label) : lines.indexOf(p.line), j = Math.max(0, Math.min(lines.length - 1, i + d)); if (lines[j]) setLine(lines[j]); }
 $("story").onchange = () => setStory($("story").value);
 $("line").onchange = () => { const g = elevLines().find(g => g.dir + g.label === $("line").value); if (g) setLine(g); };
-$("colour").addEventListener("input", () => { if (/^(design|values|loads|strips)$/.test(res.mode)) res.mode = "model"; colourDirty = true; syncResults(); syncTools(); draw(); });
+$("colour").addEventListener("input", () => { const lack = $("colour").value === "soil" && !marks.soil.length && soilLacks[0]; if (lack) $("colour").value = "kind"; if (/^(design|values|loads|strips)$/.test(res.mode)) res.mode = "model"; colourDirty = true; syncResults(); syncTools(); draw(); if (lack) hmSay(lack, true); });
 $("case").addEventListener("input", () => { res.case = $("case").value; pointsDirty = true; draw(); });
 // The step buttons: the shown result for the case before or after. From a load case to the next load case, from a combination to the
 // next combination, and through the modes or steps of one case. After the last comes the first. (Ahmed 2026-12-31: idea from Cobalt.)
@@ -6900,7 +6908,7 @@ const viewerMenus = () => {
       if (program === "safe" && window.cpmLive) return safeDisplayMenu(has);
       if (program === "sap2000" && window.cpmLive) return sapDisplayMenu(has);
       return [["Undeformed Shape", "r:model", "F4"], [program === "sap2000" ? "Show Load Assigns" : "Load Assigns", ["joint", "frame", "shell"].map(k => [loadWord(k) + "...", "loads:" + k, "", !loadTables(k).length])], 0, ["Deformed Shape...", "dlg:deformed", "F6", !disp.size], only(["etabs", "sap2000"], ["Mode Shapes...", "dlg:modes", "", !P || !modeCases().length]), ["Animate Deformed Shape", "anim", "", res.mode !== "deformed"], 0,
-        ["Force/Stress Diagrams", [["Support/Spring Reactions...", "dlg:reactions", "", !reacts.size], ["Frame Forces and Moments...", "dlg:forces", "F8", !forces.size], ["Shell Forces/Stresses...", "dlg:shells", "", !shellRes.size],
+        ["Force/Stress Diagrams", [["Support/Spring Reactions...", "dlg:reactions", "", !reacts.size], ["Frame Forces and Moments...", "dlg:forces", "F8", !forces.size], ["Shell Forces/Stresses...", "dlg:shells", "", !shellRes.size && !shellLacks.length],
           ...(program === "sap2000" ? [] : [["Pier and Spandrel Forces...", "vals:pier", "", !has(/pierforces|spandrelforces/)]]), only(["etabs", "sap2000"], ["Link Forces and Deformations...", "vals:link", "", !has(/link/)]), ["Spring Forces and Soil Pressures...", "vals:spring", "", !has(/spring|soilpressure/)],
           only(["etabs", "sap2000"], ["Hinge Results...", "vals:hinge", "", !has(/hinge/)]), ["Section Cut Forces...", "vals:cut", "", !has(/sectioncut/)], only(["etabs", "sap2000", "safe"], ["Tendon and Cable Results...", "vals:tendon", "", !has(/tendon|cable/)])]],
         ["Joint Displacement Contours...", "dlg:contour", "", !disp.size], ["Table Values on Model...", "vals:", "", !P || !valueTables().length], ["Design Ratios", "r:ratios", "", !ratio.size], 0,
@@ -8898,7 +8906,7 @@ function etrFieldUnit(t, i) {
 }
 const dialogs = {
   modes() { openModes(); },
-  shells() { if (etrOn()) return etrShells(); openShells(); },
+  shells() { if (!shellRes.size && shellLacks.length) return hmSay(shellLacks[0], true); if (etrOn()) return etrShells(); openShells(); },
   strips() { return etrStripForces(); },
   storyPlot() { if (etrOn()) return etrStoryResponse(); openStoryPlot(); },
   energy() { if (etrOn()) return etrEnergyDialog(); dialogs.forces(); },
@@ -23332,7 +23340,7 @@ function etaDisplayMenu(has) {
   return [["Undeformed Shape", "r:model", "F4"], ["Load Assigns", [["Joint...", "edl:joint"], ["Frame...", "edl:frame"], ["Shell...", "edl:shell"]]], 0,
     ["Deformed Shape...", "dlg:deformed", "F6", !disp.size],
     ["Force/Stress Diagrams", [["Support/Spring Reactions...", "dlg:reactions", "F7", !reacts.size], ["Soil Pressure...", "rw:soil", "", !rwHas("soil")], 0,
-      ["Frame/Pier/Spandrel/Link Forces...", "dlg:forces", "F8", !forces.size], 0, ["Shell Stresses/Forces...", "dlg:shells", "F9", !shellRes.size], ["Strip Forces...", "dlg:strips", "", !etrStripTable()], 0, ["Diaphragm Forces...", "rw:dia", "", !rwHas("dia")]]],
+      ["Frame/Pier/Spandrel/Link Forces...", "dlg:forces", "F8", !forces.size], 0, ["Shell Stresses/Forces...", "dlg:shells", "F9", !shellRes.size && !shellLacks.length], ["Strip Forces...", "dlg:strips", "", !etrStripTable()], 0, ["Diaphragm Forces...", "rw:dia", "", !rwHas("dia")]]],
     ["Display Performance Check...", "vals:hinge", "", !has(/performance|acceptance/)], ["Display Performance Check Usage Ratio Diagram...", "rw:usage", "", !rwHas("perf")], 0,
     ["Energy/Virtual Work Diagram...", "edl:energy", "", !forces.size && !rwHas("vw")], ["Cumulative Energy Components...", "rw:energy", "", !rwHas("energy")], 0,
     ["Story Response Plots...", "dlg:storyPlot", "", !P || !storyTables().length], ["Combined Story Response Plots...", "rw:story", "", !P || !storyTables().length], 0,
@@ -23364,7 +23372,7 @@ function sapDisplayMenu(has) {
       ["Area...", "sdl:shell", "", !areas.some(o => !o.other)], ["Solid...", "sdl:solid", "", of("solid")], ["Link...", "sdl:link", "", of("link")], 0, ["Load Pattern...", "sdl:pattern"], ["Load Case...", "sdl:case"]]],
     ["Show Element Load Assigns", misc("l")], ["Show Paths...", "sdl:paths", "", true], 0,
     ["Show Load Case Tree...", "sdl:tree"], 0,
-    ["Show Deformed Shape...", "dlg:deformed", "F6", !disp.size], ["Show Forces/Stresses", [["Joints...", "dlg:reactions", "", !reacts.size], ["Frames/Cables/Tendons...", "dlg:forces", "", !forces.size], ["Shells...", "dlg:shells", "", !shellRes.size], ["Links...", "vals:link", "", !has(/link/)]], "", !reacts.size && !forces.size && !shellRes.size],
+    ["Show Deformed Shape...", "dlg:deformed", "F6", !disp.size], ["Show Forces/Stresses", [["Joints...", "dlg:reactions", "", !reacts.size], ["Frames/Cables/Tendons...", "dlg:forces", "", !forces.size], ["Shells...", "dlg:shells", "", !shellRes.size && !shellLacks.length], ["Links...", "vals:link", "", !has(/link/)]], "", !reacts.size && !forces.size && !shellRes.size],
     ["Show Virtual Work Diagram...", "edl:energy", "", !forces.size && !rwHas("vw")], ["Show Influence Lines...", "vals:", "", !has(/influence/)], 0,
     ["Show Response Spectrum Curves...", "rw:spectra", "", !rwHas("acc")], ["Show Plot Functions...", "xy:history", "F12", !fnTables().length && !has(/timehistory|historycase|plotfunction/)], 0,
     ["Show Static Pushover Curve...", "rw:push", "", !has(/pushoverresults|pushovercurve/)], ["Show Hinge Results...", "rw:hinges", "", !rwHas("hinge")], 0,
