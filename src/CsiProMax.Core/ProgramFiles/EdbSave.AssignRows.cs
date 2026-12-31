@@ -186,6 +186,11 @@ public static partial class EdbSave
                 }
                 else if (table == AssignTables.EndOffsets)
                     Do($"{label}: self weight option {AssignTables.SelfWeightOptions[AssignTables.SelfWeightOf(a)]}", e => e.SetSelfWeightOption(U(), AssignTables.SelfWeightOf(a)));
+                else if (table == MomentBeam.Table)
+                {
+                    if (row.Count > 0 && MomentBeam.Of(a) is null) { No($"{label}: moment frame beam connection type {string.Join(" ", row.Values)}, which is none of the program's"); continue; }
+                    Do($"{label}: moment frame beam connection type {(row.Count == 0 ? "Standard" : string.Join(" ", row.Values))}", e => e.SetMomentBeam(U(), MomentBeam.Of(a)));
+                }
                 else if (table == EdbModel.OpenWindTable)
                 {
                     var loaded = !row.ContainsKey("IsLoaded");
@@ -338,7 +343,7 @@ public static partial class EdbSave
                 }
         }
         Check(target.LineAssigns, back.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((LineAssign)a).Label, a.Story), "frame",
-            [EdbModel.FrameMassTable, AssignTables.PartialFixity, AssignTables.Insertion, EdbModel.FrameMeshTable, EdbModel.FrameLimitsTable, EdbModel.FrameMaterialTable, EdbModel.FrameCrackingTable, EdbModel.OpenWindTable, AssignTables.EndOffsets]);
+            [EdbModel.FrameMassTable, AssignTables.PartialFixity, AssignTables.Insertion, EdbModel.FrameMeshTable, EdbModel.FrameLimitsTable, EdbModel.FrameMaterialTable, EdbModel.FrameCrackingTable, EdbModel.OpenWindTable, AssignTables.EndOffsets, MomentBeam.Table]);
         Check(target.AreaAssigns, back.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((AreaAssign)a).Label, a.Story), "area", [.. EdbModel.AreaRecordTables.Where(t => !(t == EdbModel.AreaRibTable && target.Target == ProgramOptions.Safe))]);
         Check(target.PointAssigns, back.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((PointAssign)a).Point, a.Story), "joint", [EdbModel.JointMassTable]);
         var theirSizes = back.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => g.First());

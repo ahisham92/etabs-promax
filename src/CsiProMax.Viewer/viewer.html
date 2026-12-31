@@ -9712,7 +9712,7 @@ function infoFrameRows(o, L, now) {
   const st = tb("Output Stations"), spaced = st.StationOpt ? /spac/i.test(st.StationOpt) : w.MAXSTASPC !== undefined || (w.MINNUMSTA === undefined && o.kind === "beam"), sta = st.StationOpt ? st.MinStations : w.MINNUMSTA, gap = st.StationOpt ? st.MaxSpacing : w.MAXSTASPC, by = spaced ? "Max Station Spacing" : "Min Number of Stations";
   const mesh = tb("Frame Auto Mesh Options"), own = !!mesh.AutoMesh, auto = own ? infoYes(mesh.AutoMesh) : infoYes(w.AUTOMESH), atInt = auto && (own ? infoYes(mesh.AtIntersect) : infoYes(w.MESHATINTERSECTIONS)), atJt = auto && (own ? infoYes(mesh.AtIntJoints) : !/^no/i.test(w.MESHATJOINTS || "")), least = own ? infoYes(mesh.MinNumber) && mesh.NumSegments : infoYes(w.MESHMINSEGMENTS) && w.MINMESHSEGMENTS, most = own ? infoYes(mesh.MaxLength) && mesh.SegLength : w.MAXMESHSEGLENGTH;
   const tc = tb("Tension and Compression Limits"), tcs = [infoYes(tc.IncludeTens) ? `Tension ${infoNum(tc.TensLimit)} ${F}` : "", infoYes(tc.IncludeComp) ? `Compression ${infoNum(tc.CompLimit)} ${F}` : ""].filter(Boolean);
-  const conn = tb("Moment Frame Beam Connection Type").Type || (/rbs/i.test(w.SPECMOMENTBEAM || "") ? "Reduced Beam Section" : w.SPECMOMENTBEAM ? "SidePlate" : ""), inm = tb("Frame Floor Meshing Option").MeshOption || (w.FLOORMESH === undefined ? "" : infoYes(w.FLOORMESH) ? "Include" : "Exclude");
+  const conn = tb("Moment Frame Beam Connection Type").Type || (/rbs/i.test(w.SPECMOMENTBEAM || "") ? "Reduced Beam Section" : w.SPECMOMENTBEAM ? "Sideplate" : ""), inm = tb("Frame Floor Meshing Option").MeshOption || (w.FLOORMESH === undefined ? "" : infoYes(w.FLOORMESH) ? "Include" : "Exclude");
   const hinges = now.hinges || [], sp = L.pd.springs.filter(x => x.kind === "line").map(x => x.name), mats = (L.defs.materials || []).map(m => m.name), mat = tb("Material Overwrites").Material || "None";
   const labels = k => infoPick(k, ["None"].concat(((L.sd || {})[k + "s"] || []).map(x => x.name))), yes = b => b ? "Yes" : "No", user = now.offset_user ?? !!(now.offset_i || now.offset_j), eo = tb("End Length Offsets"), slab = infoTable(now, "Area Assignments - Slab Line Releases")[0] || {};
   const card = String(now.cardinal || 10), cards = cardinals.map((t, i) => [String(i + 1), t.replace(/^(\d+) (.*)$/, "$1 - $2")]), wall = o.kind === "column", U = (n, v, more) => pr(n, v, null, null, {...infoRo, ...more});
@@ -23359,7 +23359,7 @@ async function etaFrameFloorMesh() {
 async function etaBeamConnection(own) {
   const f = own ? {t: {}} : await etaFirst("f"), T = "Frame Assignments - Moment Frame Beam Connection Type", r = (own ? own.row : (f.t[T] || [])[0]) || {};
   const type = /reduced|rbs/i.test(r.Type || "") ? "rbs" : /side/i.test(r.Type || "") ? "sp" : "std", loc = /^i/i.test(r.ConnLoc || "") ? "i" : /^j/i.test(r.ConnLoc || "") ? "j" : "both";
-  const rbs = /absolute/i.test(r.RBSOption || "") ? "abs" : /user/i.test(r.RBSOption || "") ? "ratio" : "def", sideOpts = ["PLUS SMF (R=8)", "MF (R=3)", "PLUS OMF (R=3.5)", "PLUS IMF (R=4.5)", "Welded SMF (R=8)"];
+  const rbs = /absolute|dimension/i.test(r.RBSOption || "") ? "abs" : /user/i.test(r.RBSOption || "") ? "ratio" : "def", sideOpts = ["PLUS SMF (R=8)", "MF (R=3)", "PLUS OMF (R=3.5)", "PLUS IMF (R=4.5)", "Welded SMF (R=8)"];
   // Drawn as the form's own picture (Frame Moment Frame Beam Connection 1): the column cut through, the beam's cut flange,
   // a and b over it and c under it.
   const pic = `<svg width="272" height="132" viewBox="0 0 272 132"><defs><pattern id="hh" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-30)"><path d="M0 3h7" stroke="#333"/></pattern></defs><rect x=".5" y=".5" width="271" height="130" fill="#fff" stroke="#333"/>
@@ -23378,10 +23378,10 @@ async function etaBeamConnection(own) {
     <fieldset style="display:flex;align-items:center;justify-content:center"><div id="cPic"></div></fieldset></div></div>`,
     (own ? (a, b, c, rows) => [["OK", d => { const x = rows(d); if (x === false) return false; own.ok(x[0] || null); }], ["Cancel"]] : etaTableApply)("assign_frame_data", etaFrames, T, d => {
       const t = q(d, "[name=cT]:checked").value; if (t === "std") return [];
-      const l = q(d, "[name=cL]:checked").value, row = {Type: t === "rbs" ? "Reduced Beam Section" : "SidePlate", ConnLoc: l === "i" ? "I-End Only" : l === "j" ? "J-End Only" : "Both Ends", SidePlOpt: t === "sp" ? q(d, "#cS").value : "", RBSOption: "", x1: "", x2: "", x3: "", a: "", b: "", c: ""};
+      const l = q(d, "[name=cL]:checked").value, row = {Type: t === "rbs" ? "Reduced Beam Section" : "Sideplate", ConnLoc: l === "i" ? "I-End Only" : l === "j" ? "J-End Only" : "Both Ends", SidePlOpt: t === "sp" ? q(d, "#cS").value : "", RBSOption: "", x1: "", x2: "", x3: "", a: "", b: "", c: ""};
       if (t === "rbs") {
-        const o = q(d, "[name=cR]:checked").value; row.RBSOption = o === "def" ? "Program Default" : o === "ratio" ? "User Ratios" : "User Absolute";
-        if (o !== "def") for (const i of [1, 2, 3]) { const v = q(d, "#cX" + i).value.trim(); if (!(+v > 0)) { formError(d, "x1, x2 and x3 are numbers over 0."); return false; } row["x" + i] = String(o === "abs" ? DL.back(+v) : +v); }
+        const o = q(d, "[name=cR]:checked").value; row.RBSOption = o === "def" ? "Program Default" : o === "ratio" ? "User Factors" : "User Dimensions";
+        if (o !== "def") for (const i of [1, 2, 3]) { const v = q(d, "#cX" + i).value.trim(); if (!(+v > 0)) { formError(d, "x1, x2 and x3 are numbers over 0."); return false; } row[o === "abs" ? "abc"[i - 1] : "x" + i] = String(o === "abs" ? DL.back(+v) : +v); }
       }
       return [row];
     }), {width: 880});
@@ -23389,7 +23389,7 @@ async function etaBeamConnection(own) {
   // Absolute x1, x2, x3 are lengths in ETABS's section length display unit, "in" after x3, 5, 18 and 1.6 in for a new
   // one (picture Frame Moment Frame Beam Connection 6); kept in the model's units.
   const DL = own && own.D || etDU("secLen"), absNew = own && own.start || [5, 18, 1.6].map(x => String(DL.show(etInM(x, DL, hmU()))));
-  [1, 2, 3].forEach(i => q(d, "#cX" + i).value = r["x" + i] ? String(rbs === "abs" ? DL.show(r["x" + i]) : r["x" + i]) : "");
+  [1, 2, 3].forEach(i => { const v = rbs === "abs" && r["abc"[i - 1]] || r["x" + i]; q(d, "#cX" + i).value = v ? String(rbs === "abs" ? DL.show(v) : v) : ""; });
   let shownAs = rbs;
   const sync = () => {
     const t = q(d, "[name=cT]:checked").value, o = q(d, "[name=cR]:checked").value;
@@ -44026,9 +44026,9 @@ function nmEtabsQuick(f, quick, units, k) {
   if (quick.add_pt && f.safePt) Object.assign(quick, safePtQuick(f.safePt, nmU[units] || nmU.si, units === "us"));
   if (!quick.special_moment_beams) return;
   if (quick.moment_frame === "none") return "Special Moment Beams are the beams of moment frames: pick Perimeter or Intersecting.";
-  if (!f.momentBeam) return "Pick the special moment beams' type with Specify Type... first.";
+  if (!f.momentBeam) return; // a standard connection, as ETABS makes them with no type picked (capture B2, 2026-12-31)
   const row = {...f.momentBeam};
-  if (row.RBSOption === "User Absolute") for (const x of ["x1", "x2", "x3"]) row[x] = String(+(row[x] * k).toPrecision(9));
+  if (row.RBSOption === "User Dimensions") for (const x of ["a", "b", "c"]) row[x] = String(+(row[x] * k).toPrecision(9));
   quick.moment_beam_type = row;
 }
 // Turns the greyed Post Tensioning box on, and gives it back.

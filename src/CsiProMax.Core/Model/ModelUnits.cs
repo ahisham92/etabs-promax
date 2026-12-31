@@ -232,7 +232,7 @@ public static partial class ModelUnits
         foreach (var a in m.PointAssigns.Cast<Assign>().Concat(m.LineAssigns).Concat(m.AreaAssigns))
         {
             // A further frame on the same line has its own lengths (its longest station spacing, its end offsets).
-            foreach (var line in a.Extra.Concat((a as LineAssign)?.Seconds?.SelectMany(f => f.Extra) ?? [])) Tokens(line, k => k.Equals("LENGTHOFFI", StringComparison.OrdinalIgnoreCase) || k.Equals("LENGTHOFFJ", StringComparison.OrdinalIgnoreCase) || k.Equals("MAXSTASPC", StringComparison.OrdinalIgnoreCase) ? Dim.Len : Dim.None, K);
+            foreach (var line in a.Extra.Concat((a as LineAssign)?.Seconds?.SelectMany(f => f.Extra) ?? [])) Tokens(line, k => k.Equals("LENGTHOFFI", StringComparison.OrdinalIgnoreCase) || k.Equals("LENGTHOFFJ", StringComparison.OrdinalIgnoreCase) || k.Equals("MAXSTASPC", StringComparison.OrdinalIgnoreCase) || k.ToUpperInvariant() is "RBSA" or "RBSB" or "RBSC" ? Dim.Len : Dim.None, K);
             Tables(a.Tables, K);
         }
         foreach (var l in m.PointLoads) Tokens(l.Tokens, k => PointLoadDim(l.Tokens, k), K);
@@ -379,6 +379,7 @@ public static partial class ModelUnits
     internal static Dim RowDim(string table, Dictionary<string, string> row, string key) =>
         // SAP2000's tables of areas name the area in their Area field: area 9671 came back from ft as 9671.000000000025 (2026-12-30).
         key == "Area" && table[(table.IndexOf('|') + 1)..] is var t && (t.StartsWith("AREA ", StringComparison.OrdinalIgnoreCase) || t.Equals("CONNECTIVITY - AREA", StringComparison.OrdinalIgnoreCase)) && !t.Contains("PROPERT", StringComparison.OrdinalIgnoreCase) ? Dim.None
+        : table.Equals(MomentBeam.Table, StringComparison.OrdinalIgnoreCase) ? key is "a" or "b" or "c" ? Dim.Len : Dim.None
         : SafeKept.Has(table) ? SafeKept.DimOf(key) : SoilText.DimOf(table, key) ?? ProgramFiles.WallAcceptance.DimOf(table, key) ?? SapDim(table, key) ?? DesignUnits.FieldDim(table, key) ?? EtabsLoadTables.FieldDim(table, key) ?? FrameTableShapes.FieldDim(key, row) ?? FieldDim(key);
 
     /// <summary>The kind of value after a keyword of a definition, an assignment or a load, as <see cref="Convert"/> takes it.</summary>
