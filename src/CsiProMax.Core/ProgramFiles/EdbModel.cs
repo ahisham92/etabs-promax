@@ -560,6 +560,7 @@ public static partial class EdbModel
                 }
                 // A composite column's sizes are in its form's row (PutSafeShapes).
                 else if (CompositeName(f) is { } composite) words.AddRange(["SHAPE", Q(composite)]);
+                else if (MadeName(f) is { } made) words.AddRange(["SHAPE", Q(made), .. MadeWords(f)]);
                 else if (SdLines(f) is not null || SdEmpty(f)) words.AddRange(["SHAPE", Q("SD Section")]);
                 else
                 {

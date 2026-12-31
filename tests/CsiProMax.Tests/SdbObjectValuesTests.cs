@@ -90,6 +90,17 @@ static class SdbObjectValuesTests
                     Check(saved.Written, string.Join("; ", saved.Refused));
                     var again = Tables(back);
                     Check(Text(again[insertion]) == Text(now[insertion]) && Text(again[ends]) == Text(now[ends]), "put back:\n" + Text(again[insertion]) + "\n" + Text(again[ends]));
+                    // Into a file where no frame has any of them: their columns are not in its tables, and were dropped without a word.
+                    var none = now.ToDictionary(kv => kv.Key, kv => kv.Value.Select(r => new Dictionary<string, string>(r)).ToList());
+                    none.Remove(insertion);
+                    foreach (var r in none[ends]) { r.Remove("Type"); r["LengthI"] = r["LengthJ"] = r["RigidFactor"] = "0"; }
+                    saved = SdbSave.Save(set, none, to);
+                    Check(saved.Written && (Tables(to).GetValueOrDefault(insertion) ?? []).All(Plain), "all taken off: " + string.Join("; ", saved.Refused));
+                    File.Delete(back);
+                    saved = SdbSave.Save(to, now, back);
+                    Check(saved.Written, string.Join("; ", saved.Refused));
+                    again = Tables(back);
+                    Check(Text(again[insertion].Where(r => !Plain(r))) == Text(now[insertion].Where(r => !Plain(r))) && Text(again[ends].Where(r => r.ContainsKey("Type"))) == Text(now[ends].Where(r => r.ContainsKey("Type"))), "given to frames of a file without any:\n" + Text(again[insertion]));
                 });
             });
         foreach (var name in new[] { "CK2-springs", "CK2-loads", "CK2-insertion" })

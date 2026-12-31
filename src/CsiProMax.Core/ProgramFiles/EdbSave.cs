@@ -173,7 +173,9 @@ public static partial class EdbSave
         {
             // The shapes no save shows go in as sections the file can hold (FrameStandIns.cs, 2026-12-30).
             FrameStandIns.Composites(target, EdbEdits.HoldsCompositeTemplate(ProgramModel.Open(file)));
-            if (target.FrameSections.Exists(f => FrameStandIns.GoesIn(target, f.Shape)))
+            FrameStandIns.AsMadeIn(before, target);
+            CutSectionMaterials(before, target);
+            if (target.FrameSections.Exists(f => FrameStandIns.GoesIn(target, f)))
             {
                 var no = new List<string>();
                 var made = FrameStandIns.Into(target, SectionSizes(file), no);
