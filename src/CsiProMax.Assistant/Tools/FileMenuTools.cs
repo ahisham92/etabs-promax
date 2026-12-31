@@ -351,6 +351,30 @@ public static class FileMenuTools
         return tables;
     }
 
+    /// <summary>ETABS's own tables for an Access file, which its File > Import takes as a new model (it refused the Engine's simpler ones at
+    /// Program Control: CK11, 2026-12-31). A form that ticks every table of the Engine's gives them all; some ticked give those, with the program and units.</summary>
+    private static List<ModelTable> EtabsOwn(StructuralModel m, JsonElement a, List<string> left)
+    {
+        var picked = a.Texts("tables").Where(x => x.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var all = EtabsOwnTables.Of(m, left);
+        if (picked.Count == 0 || ModelTables.Export(m).Where(t => t.Rows.Count > 0).All(t => picked.Contains(t.Name))) return all;
+        // The Engine has one table where ETABS has one a kind: a beam's, a column's and a brace's bays and objects. // ETABS itself
+        string Ours(string name) => name switch
+        {
+            "Point Bays" => ModelTables.Points,
+            "Beam Bays" or "Column Bays" or "Brace Bays" or "Beam Object Connectivity" or "Column Object Connectivity" or "Brace Object Connectivity" => ModelTables.Frames,
+            "Floor Bays" or "Wall Bays" or "Null Area Bays" or "Floor Object Connectivity" or "Wall Object Connectivity" or "Null Area Object Connectivity" => ModelTables.Areas,
+            "Wall Property Definitions - Specified" => ModelTables.Walls,
+            "Frame Loads Assignments - Distributed" => ModelTables.FrameLoads,
+            "Area Load Assignments - Uniform" => ModelTables.AreaLoads,
+            "Joint Loads Assignments - Force" => ModelTables.JointLoads,
+            _ => name,
+        };
+        var some = all.Where(t => t.Name == "Program Control" || picked.Contains(t.Name) || picked.Contains(Ours(t.Name))).ToList();
+        if (some.Count < 2) throw new ToolInputException("No table was picked.");
+        return some;
+    }
+
     private static JsonNode ExportTables(JsonElement a, ICsiLink e)
     {
         var o = Offline(e);
@@ -371,7 +395,8 @@ public static class FileMenuTools
         var access = a.Text("format").Equals("access", StringComparison.OrdinalIgnoreCase);
         var accdb = access && a.Text("path").Trim().Trim('"').EndsWith(".accdb", StringComparison.OrdinalIgnoreCase);
         var path = FilePath(a, xml ? ".xml" : s2k ? ".s2k" : accdb ? ".accdb" : access ? ".mdb" : ".txt");
-        var tables = Only(Tables(o.ForSave, a), a);
+        var left = new List<string>();
+        var tables = Only(access && o.Model.Target == "etabs" ? EtabsOwn(o.ForSave, a, left) : Tables(o.ForSave, a), a);
         if (access)
         {
             byte[] made;
@@ -381,6 +406,7 @@ public static class FileMenuTools
         }
         else Write(path, p => File.WriteAllText(p, xml ? Xml(o.Model.Title, tables) : Text(Path.GetFileName(path), s2k ? tables.Select(x => x with { Name = x.Name.ToUpperInvariant() }) : tables), new UTF8Encoding(false)));
         var answer = new JsonObject { ["saved"] = path, ["tables"] = new JsonArray(tables.Select(x => (JsonNode)new JsonObject { ["name"] = x.Name, ["rows"] = x.Rows.Count }).ToArray()) };
+        if (left.Count > 0) answer["notes"] = new JsonArray(left.Select(x => (JsonNode)$"Not in the file: {x}.").ToArray());
         if (Open(path, a) is { } opened) answer["opened"] = opened;
         return answer;
     }
