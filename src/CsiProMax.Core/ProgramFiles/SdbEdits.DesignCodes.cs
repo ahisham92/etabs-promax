@@ -35,7 +35,7 @@ public sealed partial class SdbEdits
         if (to.Bytes is null || !DesignCodeBytes.Any(c => c.Record == record && c.Code == from))
         {
             SetText(own.Field("Code")!, listed);
-            NotProven($"the design code {from} changed to {listed} by its name alone: look over that design's preferences");
+            // SAP2000 26.3 kept both ways as written, the new code's preferences the same as read here (NPQ7 F10 to F13, 2026-12-31).
             return;
         }
         var block = own.Items!.LastOrDefault(v => v.Kind == Kind.Raw);
@@ -44,7 +44,6 @@ public sealed partial class SdbEdits
         foreach (var (at, hex) in to.Bytes) Convert.FromHexString(hex).CopyTo(b, at);
         block.Bytes = b;
         SetText(own.Field("Code")!, code);
-        NotProven($"the design code {from} changed to {code}: look over that design's preferences");
     }
 
     /// <summary>Sets a material's grade, the text SAP2000 shows beside its type (the record's own Grade; "" is none).</summary>

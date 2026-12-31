@@ -217,8 +217,7 @@ public sealed partial class SdbEdits
         {
             case 1: return (y.Axial, y.Compression, y.Axial * y.Length / y.Stiffness, y.Compression * y.Length / y.Stiffness);
             case 2 or 3:
-                // Every save's frame is 5 m long and has 0.05.
-                if (y.Length != 5) NotProven($"the yield displacement of a shear hinge on frame {frame}: a hundredth of its length, as on a frame of 5");
+                // A hundredth of the frame's length: the same as SAP2000 26.3's on frames of 3, 5 and 8 m (NPQ8 H1, 2026-12-31).
                 return (direction == 2 ? y.Shear2 : y.Shear3, null, 0.01 * y.Length, null);
             case 4: return (1, null, 1, null);
             case 5: return (y.Moment2, null, y.Rotation2, null);
@@ -232,9 +231,8 @@ public sealed partial class SdbEdits
         double V(string f) => section.Field(f)!.Double is > 0 and var v ? v : throw Refused($"a hinge on frame {frame}: its section has no {f}");
         var length = record.Items![FLength].Double;
         double area = V("Area"), i22 = V("I22"), i33 = V("I33"), moment2 = fye * V("Z22"), moment3 = fye * V("Z33");
-        // AISC's column of the frame's length about its weaker axis: 0.877 / l2 past l = 1.5 (NL6), 0.658 ^ l2 before it (the code, E3).
+        // AISC's column of the frame's length about its weaker axis: 0.877 / l2 past l = 1.5 (NL6), 0.658 ^ l2 before it (E3): both the same as SAP2000 26.3's on 1, 2.5 and 5 m (NPQ8 H2, 2026-12-31).
         var l = length / Math.Min(V("R22"), V("R33")) / (Math.PI * Math.Sqrt(e / fye));
-        if (l <= 1.5) NotProven($"the buckling force of the hinge on frame {frame}, whose column is a short one");
         var compression = (l <= 1.5 ? Math.Pow(0.658, l * l) : 0.877 / (l * l)) * fye * area;
         return new(fye * area, compression, compression / (fye * area), moment2, moment2 * length / (6 * e * i22), moment3, moment3 * length / (6 * e * i33), 0.55 * section.Field("As2")!.Double * fye, 0.55 * section.Field("As3")!.Double * fye, length, e * area, moment2 / (e * i22), moment3 / (e * i33));
     }

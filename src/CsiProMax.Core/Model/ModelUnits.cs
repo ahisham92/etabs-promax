@@ -378,7 +378,7 @@ public static partial class ModelUnits
     internal static Dim RowDim(string table, Dictionary<string, string> row, string key) =>
         // SAP2000's tables of areas name the area in their Area field: area 9671 came back from ft as 9671.000000000025 (2026-12-30).
         key == "Area" && table[(table.IndexOf('|') + 1)..] is var t && (t.StartsWith("AREA ", StringComparison.OrdinalIgnoreCase) || t.Equals("CONNECTIVITY - AREA", StringComparison.OrdinalIgnoreCase)) && !t.Contains("PROPERT", StringComparison.OrdinalIgnoreCase) ? Dim.None
-        : SafeKept.Has(table) ? SafeKept.DimOf(key) : SapDim(table, key) ?? DesignUnits.FieldDim(table, key) ?? EtabsLoadTables.FieldDim(table, key) ?? FrameTableShapes.FieldDim(key, row) ?? FieldDim(key);
+        : SafeKept.Has(table) ? SafeKept.DimOf(key) : SoilText.DimOf(table, key) ?? SapDim(table, key) ?? DesignUnits.FieldDim(table, key) ?? EtabsLoadTables.FieldDim(table, key) ?? FrameTableShapes.FieldDim(key, row) ?? FieldDim(key);
 
     /// <summary>The kind of value after a keyword of a definition, an assignment or a load, as <see cref="Convert"/> takes it.</summary>
     internal static Dim DefinitionDim(string key) => NotInDefinitions.Contains(key) ? Dim.None : KeywordDim(key);

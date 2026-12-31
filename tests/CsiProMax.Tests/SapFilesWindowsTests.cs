@@ -105,6 +105,38 @@ static class SapFilesWindowsTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        // File > Export writes SAP2000's own tables, which its Import reads, and the Engine's Import reads them too (2026-12-31).
+        foreach (var ext in new[] { ".mdb", ".s2k", ".xlsx" })
+            yield return ($"sap2000 files and windows: the tables exported to {ext} have SAP2000's names, and come back as a new model and onto an empty one", () =>
+            {
+                var folder = Directory.CreateTempSubdirectory("cpm-own");
+                try
+                {
+                    var (link, path) = (Link(), Path.Combine(folder.FullName, "own" + ext));
+                    if (ext == ".xlsx") Run(TableTools.All, "export_tables_excel", link, new { name = "own", folder = folder.FullName, format = "model", own = true });
+                    else Run(FileMenuTools.All, "export_tables_file", link, new { path, format = ext == ".mdb" ? "access" : "s2k", own = true });
+                    var names = FileImportTools.Read(path).Select(t => t.Name.ToUpperInvariant()).ToList();
+                    Check(names.Contains("CONNECTIVITY - FRAME") && names.Contains("JOINT COORDINATES") && !names.Contains("FRAME OBJECT CONNECTIVITY"), string.Join(", ", names));
+                    static string Said(CsiProMax.Model.StructuralModel m) => $"{m.Points.Count} joints, {m.Lines.Count} frames, {m.Areas.Count} areas, {m.Units.Force} {m.Units.Length}";
+                    foreach (var mode in new[] { "new", "add" })
+                    {
+                        var other = new OfflineEtabs(S2kReader.Read("TABLE:  \"PROGRAM CONTROL\"\n   ProgramName=SAP2000   CurrUnits=\"" + $"{link.Model.Units.Force}, {link.Model.Units.Length}, C" + "\"\n", "empty").Model);
+                        Run(FileImportTools.All, "import_tables_file", other, new { path, mode });
+                        Check(Said(other.Model) == Said(link.Model), $"{mode}: {Said(other.Model)}, not {Said(link.Model)}");
+                        static string Sections(CsiProMax.Model.StructuralModel m) => string.Join(";", CsiTableText.Parse(S2kWriter.Write(m).Text).GetValueOrDefault("FRAME SECTION ASSIGNMENTS")?.Select(r => r["Frame"] + "=" + r["AnalSect"]) ?? []);
+                        Check(Sections(other.Model) == Sections(link.Model), $"{mode}: the sections {Sections(other.Model)}, not {Sections(link.Model)}");
+                    }
+                    // Onto itself, 10 to the side: twice the objects under new names, on the same sections; and with the same place used, nothing is added.
+                    var twice = Link();
+                    Run(FileImportTools.All, "import_tables_file", twice, new { path, mode = "add", options = new { dx = 10 } });
+                    Check(twice.Model.Points.Count == 2 * link.Model.Points.Count && twice.Model.Lines.Count == 2 * link.Model.Lines.Count && twice.Model.Areas.Count == 2 * link.Model.Areas.Count, "beside itself: " + Said(twice.Model));
+                    var once = Link();
+                    Run(FileImportTools.All, "import_tables_file", once, new { path, mode = "add", options = new { joints_same_location = "merge", objects_same_location = "ignore" } });
+                    Check(Said(once.Model) == Said(link.Model), "onto itself: " + Said(once.Model));
+                }
+                finally { folder.Delete(true); }
+            });
+
         yield return ("sap2000 files and windows: the .dxf has joints as points, frames as lines, shells as 3D faces and solids as polygon meshes, each on its layer, in SAP2000's order", () =>
         {
             var made = SapDxf.Write(Link().Model);
@@ -125,6 +157,39 @@ static class SapFilesWindowsTests
             Check(Of(mesh, 70) == "16" && Of(mesh, 71) == "6" && Of(mesh, 72) == "3" && N("VERTEX") == 18 && N("SEQEND") == 1 && Of(mesh, 8) == "SOLIDS", "the solid is a 6 by 3 mesh on SOLIDS (SF1.DXF)");
             Check(string.Join(" ", e.Select(x => x[0].Value).Distinct()) == "3DFACE LINE POINT POLYLINE VERTEX SEQEND", "shells, frames, joints, solids");
             Check(N("TEXT") == 0, "a 3D drawing has no text");
+        });
+
+        // T10-0.DXF (2026-12-31): SAP2000 cuts a shell of six corners across at each corner's level, from the top down.
+        yield return ("sap2000 files and windows: the .dxf cuts a shell of six corners into SAP2000's own bands, from the top down", () =>
+        {
+            var text = $"""
+                TABLE:  "PROGRAM CONTROL"
+                   ProgramName=SAP2000   Version=26.3.0   CurrUnits="KN, m, C"
+                TABLE:  "JOINT COORDINATES"
+                {string.Join("\n", new[] { (42, 0), (44, 0), (45, 2), (44, 4), (42, 4), (41, 2) }.Select((c, i) => $"   Joint={i + 1}   CoordSys=GLOBAL   CoordType=Cartesian   XorR={c.Item1}   Y={c.Item2}   Z=0"))}
+                TABLE:  "CONNECTIVITY - AREA"
+                   Area=1   NumJoints=6   Joint1=1   Joint2=2   Joint3=3   Joint4=4
+                   Area=1   Joint1=5   Joint2=6
+                END TABLE DATA
+                """;
+            var faces = Entities(SapDxf.Write(S2kReader.Read(text, "six").Model).Text).Where(x => x[0].Value == "3DFACE").Select(f => string.Join(" ", Enumerable.Range(0, 4).Select(i => $"{V(f, 10 + i)},{V(f, 20 + i)}"))).ToList();
+            Check(faces.SequenceEqual(["41,2 42,4 44,4 45,2", "42,0 41,2 45,2 44,0"]), string.Join(" | ", faces));
+        });
+        // An outline that turns inwards: SAP2000 cuts it in the same bands, with faces beside each other where it is in two (C1.dxf, 2026-12-31).
+        yield return ("sap2000 files and windows: a shell that turns inwards is cut in SAP2000's own bands", () =>
+        {
+            foreach (var (corners, says) in new ((double, double)[], string[])[]
+            {
+                ([(50, 0), (56, 0), (56, 2), (53, 2), (53, 6), (50, 6), (47, 3)], ["47,3 50,6 53,6 53,3", "48,2 47,3 53,3 53,2", "50,0 48,2 56,2 56,0"]),
+                ([(60, 0), (66, 0), (66, 6), (63, 2), (60, 6)], ["60,2 60,6 60,6 63,2", "63,2 66,6 66,6 66,2", "60,0 60,2 66,2 66,0"]),
+            })
+            {
+                var text = "TABLE:  \"PROGRAM CONTROL\"\n   ProgramName=SAP2000   Version=26.3.0   CurrUnits=\"KN, m, C\"\nTABLE:  \"JOINT COORDINATES\"\n"
+                    + string.Join("\n", corners.Select((c, i) => $"   Joint={i + 1}   CoordSys=GLOBAL   CoordType=Cartesian   XorR={c.Item1}   Y={c.Item2}   Z=0"))
+                    + "\nTABLE:  \"CONNECTIVITY - AREA\"\n" + string.Join("\n", Enumerable.Range(0, corners.Length).Chunk(4).Select(k => "   Area=1" + string.Concat(k.Select((c, i) => $"   Joint{i + 1}={c + 1}")))) + "\nEND TABLE DATA\n";
+                var faces = Entities(SapDxf.Write(S2kReader.Read(text, "inward").Model).Text).Where(x => x[0].Value == "3DFACE").Select(f => string.Join(" ", Enumerable.Range(0, 4).Select(i => $"{V(f, 10 + i)},{V(f, 20 + i)}"))).ToList();
+                Check(faces.SequenceEqual(says), string.Join(" | ", faces));
+            }
         });
 
         yield return ("sap2000 files and windows: the .dxf keeps to the layers, the selection and the 2D view given", () =>
@@ -179,6 +244,21 @@ static class SapFilesWindowsTests
             Check(theirs == ours, "the drawing differs:\n" + ours);
             Check(SassiHouse.Write(Sdb("SF1d.sdb")).Text == File.ReadAllText(Path.Combine(saves26, "SF1d House.txt")), "the SASSI file differs");
             Check(CsiProMax.ProgramFiles.SdbSave.Differences(CsiProMax.ProgramFiles.SdbSave.Tables(Sdb("SF1.sdb")), CsiProMax.ProgramFiles.SdbSave.Tables(Sdb("CPM SF1.sdbi"))) is { Count: 0 }, "the .sdbi is not the whole model");
+        });
+
+        if (File.Exists(Path.Combine(saves26, "T10-0.DXF"))) yield return ("sap2000 files and windows: the shells of up to seven corners of T10-0 are SAP2000's own faces (CPM_SAP_SAVES26)", () =>
+        {
+            static List<string> Said(string dxf) => [.. Entities(dxf).Select(e => string.Join(" ", e.Where(c => c.Code is 0 or >= 10 and < 40).Select(c => c.Code + "=" + (c.Code == 0 ? c.Value.Trim() : ((float)double.Parse(c.Value, CultureInfo.InvariantCulture)).ToString("R", CultureInfo.InvariantCulture)))))];
+            var (theirs, ours) = (Said(File.ReadAllText(Path.Combine(saves26, "T10-0.DXF"))), Said(SapDxf.Write(CsiProMax.ProgramFiles.SdbSave.Open(Path.Combine(saves26, "T10-0.sdb"))).Text));
+            Check(theirs.SequenceEqual(ours), "SAP2000's only:\n" + string.Join("\n", theirs.Except(ours)) + "\nours only:\n" + string.Join("\n", ours.Except(theirs)));
+        });
+
+        var ck2 = Environment.GetEnvironmentVariable("CPM_SAP_CK2") ?? "";
+        if (File.Exists(Path.Combine(ck2, "C1.dxf"))) yield return ("sap2000 files and windows: the shells that turn inwards of C1 are SAP2000's own faces (CPM_SAP_CK2)", () =>
+        {
+            static List<string> Said(string dxf) => [.. Entities(dxf).Where(e => e[0].Value is "3DFACE").Select(e => string.Join(" ", e.Where(c => c.Code is >= 10 and < 40).Select(c => c.Code + "=" + ((float)double.Parse(c.Value, CultureInfo.InvariantCulture)).ToString("R", CultureInfo.InvariantCulture))))];
+            var (theirs, ours) = (Said(File.ReadAllText(Path.Combine(ck2, "C1.dxf"))), Said(SapDxf.Write(CsiProMax.ProgramFiles.SdbSave.Open(Path.Combine(ck2, "CK2-loads.sdb"))).Text));
+            Check(theirs.SequenceEqual(ours), "SAP2000's:\n" + string.Join("\n", theirs) + "\nours:\n" + string.Join("\n", ours));
         });
 
         yield return ("sap2000 files and windows: Print Tables keeps the rows of the objects and load patterns picked, a joint, a frame and an area named 1 apart", () =>

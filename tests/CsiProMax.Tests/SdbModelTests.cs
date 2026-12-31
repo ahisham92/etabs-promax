@@ -51,7 +51,7 @@ static class SdbModelTests
         BitConverter.GetBytes(material).CopyTo(overwrite, 4); // the material overwrite, in the last four bytes of field 11
         return Rec("S_LINEOBJECTS", 4, 58, null, (0, Txt(name, "Name")), (2, Txt("g-" + name, "Guid")), (6, Int(i, "JointI")), (7, Int(j, "JointJ")), (8, Int(section, "Section")),
             (11, new Value { Kind = Kind.Double, Bytes = overwrite }), (14, Byte(maxSpacing ? 1 : 0, "UseMaxSpacing")), (15, Dbl(0.5, "MaxStationSpacing")), (16, Int(9, "MinNumStations")),
-            (9, Dbl(0)), (17, Raw(stations)), (25, Byte(1)), (27, Byte(0)), (28, Raw(mesh)), (42, Int(curved ? 1 : 0)), (52, Int(noDesign ? -9 : 2)), (57, Raw(transfer)),
+            (9, Dbl(0)), (17, Raw(stations)), (25, Byte(1)), (39, Byte(1)), (27, Byte(0)), (28, Raw(mesh)), (42, Int(curved ? 1 : 0)), (52, Int(noDesign ? -9 : 2)), (57, Raw(transfer)),
             (18, Dbl(4)), (29, List("Releases", Int(0), Int(0), Int(0), Int(0), Int(0), Int(0))), (34, Raw(new byte[9])), (40, Int(10)));
     }
 

@@ -586,6 +586,9 @@ public sealed partial class SdShapes
                 var about = Strips([(s.Outline.Select(p => (p.X - s.X, p.Y - s.Y)).ToArray(), 1.0)]);
                 return about.Sum(p => p.Axx + p.Ayy);
             case Kind.Arc: return Middle(s.Outline).Area * z[1] * z[1] / 3;
+            // Turning a tube does not change its constant: SAP2000 26.3's of one turned 0 to 180 degrees stay within 0.1% (SECVAL V09, 47 tubes of
+            // 2026-12-31). The mesh through the turned corners gave 3 to 25% less, so the upright one's is taken: within 0.42% of SAP2000's on all 47.
+            case Kind.Tube when s.Turn != 0 && Outline(Kind.Tube, z, 0) is { } upright: return Own(Drawn(Kind.Tube, s.Material, z, 0, 0, upright));
             default: return SdTorsion.Of([(s.Worked, 1.0)]);
         }
     }

@@ -215,12 +215,15 @@ public sealed partial class SdbEdits
         if (links.Any(l => !Is(l, "S_NLLINKOBJECTS", 3))) throw Refused($"deleting {what} in a model whose links are of a record not seen");
         if (links.FirstOrDefault(l => l.Items![field].Number == place) is { } user) throw Refused($"deleting {what}, which link {user.Items![0].Text} has");
         // A spring on a face of an area or solid names a link property by its place too.
-        var springs = field == 3 ? new[] { "AreaSprings", "SolidSprings" }.SelectMany(k => root.Field(k)?.Items ?? []).Where(ByLink).Select(r => r.Items![SpringLink]).ToList() : [];
-        if (springs.Any(p => p.Number == place)) throw Refused($"deleting {what}, which a spring on an area or a solid has");
+        var springs = field == 3 ? new[] { "AreaSprings", "SolidSprings" }.SelectMany(k => root.Field(k)?.Items ?? []).Where(ByLink).Select(r => r.Items![SpringLink]).Concat((root.Field("FrameSprings")?.Items ?? []).Where(ByLink).Select(r => r.Field("LinkProp")!)).ToList() : [];
+        if (springs.Any(p => p.Number == place)) throw Refused($"deleting {what}, which a spring on a frame, an area or a solid has");
         if (field == 3) PanelZonesAfterLink(place, what);
         foreach (var p in springs) if (p.Number > place) p.Number--;
         foreach (var l in links) if (l.Items![field].Number > place) l.Items[field].Number--;
     }
+
+    /// <summary>Where a link's last block keeps the mark of an analysis.</summary>
+    const int LinkAnalysed = 41;
 
     /// <summary>True for a link that is, but for its name, GUID, two joints, properties, modifier, length and local axes, P19a's CPM-L1:
     /// a link between two joints with SAP2000's defaults, the one kind the .SDB writer adds (AddLink) and SdbModel reads
@@ -237,6 +240,8 @@ public sealed partial class SdbEdits
         // The link a drawn foundation made keeps a 2 and the foundation's place at the end (sap2000-objects part 3 02-04); SAP2000's
         // export shows it as any other link.
         if (copy.Items[^1] is { Kind: RecordLayouts.Kind.Raw, Bytes.Length: 53 } tail && BitConverter.ToInt32(tail.Bytes, FoundationOfLink - 4) == 2) tail.Bytes.AsSpan(FoundationOfLink - 4).Clear();
+        // A 1 the analysis leaves on a link (CK-run of CK-all, 2026-12-31): the same link, and no reason to leave it out of the tables.
+        if (copy.Items[^1] is { Kind: RecordLayouts.Kind.Raw, Bytes.Length: 53 } run && run.Bytes[LinkAnalysed] == 1) run.Bytes[LinkAnalysed] = 0;
         using var a = new MemoryStream();
         using var b = new MemoryStream();
         RecordReader.Write(copy, a);

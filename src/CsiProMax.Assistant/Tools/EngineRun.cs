@@ -541,7 +541,7 @@ public static class EngineRun
                 Say("Running the analysis");
                 var runStarted = DateTime.UtcNow;
                 _answered = false;
-                early = Early(mon, runStarted, program, folder, copyName, stamp);
+                early = Early(mon, runStarted, program, folder, copyName, stamp, kinds.Count > 0);
                 var ran = ctx.Tool("run_analysis");
                 if (copyName is not null && stamp is not null && window is ScratchProgram kept) KeepMeshStamp(folder, copyName, stamp, kept.ModelPath, runStarted);
                 if (ran is null)
@@ -1030,7 +1030,7 @@ public static class EngineRun
     /// A large model's joint and member results made ready once the program has answered its analysis, while it designs
     /// (<see cref="EarlyResults"/>); null when they come the usual way: a small model, SAFE (nothing of it is shown before it is proven).
     /// </summary>
-    private static EarlyResults? Early(RunMonitor mon, DateTime started, CsiProgram program, string folder, string? copyName, string? stamp)
+    private static EarlyResults? Early(RunMonitor mon, DateTime started, CsiProgram program, string folder, string? copyName, string? stamp, bool designing)
     {
         if (copyName is null || stamp is null || CheckLoss || !EarlyResults.Names.ContainsKey(program.Key) || !YFromFiles()) return null;
         var model = _model!;
@@ -1045,7 +1045,7 @@ public static class EngineRun
                 _first = pack;
                 Lines.Add($"The joint and member results are shown {(DateTime.UtcNow - started).TotalSeconds:0} s after the analysis started, while {program.Name} is still busy: they are worked out from its result files and say that they are not proven yet.");
             }
-        }, why => { lock (Gate) Lines.Add(why); });
+        }, why => { lock (Gate) Lines.Add(why); }, designing);
     }
 
     /// <summary>The program has answered the analysis: its result files may be read beside it (<see cref="Early"/>).</summary>
@@ -1784,7 +1784,6 @@ public static class EngineRun
             if (sap is { Written: false, Refused.Count: 0, Kept.Count: > 0 }) 
             {
                 File.Copy(source, copy, true);
-                // The targets that never go in are said once the settings are put in (SapDesignAtRun).
                 var go = sap.Kept.Where(k => !SapKept.IsDesignTarget(k.Table)).ToList();
                 return (copy, go.Count == 0 ? [] : [$"{Path.GetFileName(source)} holds the rest of the model; {SapKept.Names(go)} go{(go.Count == 1 ? "es" : "")} into {program.Name} through its own tables."]);
             }

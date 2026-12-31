@@ -123,13 +123,8 @@ public static class DesignResults
         // No designed SAFE file has been seen: each kind of design SAFE shows is still to be compared with SAFE (Ahmed 2026-12-24).
         if (program.Key == CsiProgram.Safe.Key) return [.. shown.Select(FamilyOf).OfType<Family>().Select(f => f.Name).Distinct()];
         var not = new List<string>();
-        if (program.Key == CsiProgram.Sap2000.Key)
-        {
-            // SAP2000 26.3's own rows were compared on 2026-12-24 for columns and steel, aluminum and cold formed frames; the model had no beam, joint or shell of its own to design.
-            foreach (var name in shown)
-                if (NotSeen.FirstOrDefault(x => name.Contains(x.Table, StringComparison.OrdinalIgnoreCase)).What is { } what && !not.Contains(what)) not.Add(what);
-            return not;
-        }
+        // SAP2000 26.3's own rows were compared the same way: columns, steel, aluminum and cold formed frames on 2026-12-24; beams, joints, crack widths, concrete shells with
+        // bars, plates, beam/column ratios, brace forces and deflections on 2026-12-31, by US codes and Eurocodes (models RM2 and RMEC2: 27 tables, 227,715 values, none different).
         if (program.Key != "etabs") return not;
         foreach (var name in shown)
         {
@@ -140,14 +135,6 @@ public static class DesignResults
         }
         return not;
     }
-
-    /// <summary>SAP2000's design tables no model of ours has had rows in yet (2026-12-30).</summary>
-    private static readonly (string Table, string What)[] NotSeen =
-    [
-        ("Concrete Shell Design", "Concrete Shell Design"), ("Beam Summary Data", "Concrete Frame Design of beams"), ("Joint Summary Data", "Concrete Frame Design of joints"),
-        ("Serviceability Summary", "Crack widths of concrete frames"), ("Continuity Plates", "Steel continuity plates"), ("Doubler Plates", "Steel doubler plates"),
-        ("Beam/Column Ratios", "Steel beam/column capacity ratios"), ("Brace Max Axial", "Largest axial forces of steel braces"), ("Deflection Checks", "Steel deflection checks"),
-    ];
 
     /// <summary>Tables that say which walls (and columns, beams) make each pier and spandrel, and their sections.</summary>
     public static bool IsWallTable(string table)
@@ -440,8 +427,8 @@ public static class DesignResults
     // ---- table files the engineer exported from the program ----
 
     /// <summary>
-    /// Table files beside the model that the program exported (File > Export > tables to Excel, or to a text file): the
-    /// .xlsx and .txt files in the model's folder whose name starts with the model's name. Only files that hold CSI
+    /// Table files beside the model that the program exported (File > Export > tables to Excel, Access or a text file): the
+    /// .xlsx, .txt and Access files in the model's folder whose name starts with the model's name. Only files that hold CSI
     /// tables are read; anything else there is left alone.
     /// </summary>
     public static IEnumerable<string> ExportsBeside(string modelFile)
@@ -456,7 +443,7 @@ public static class DesignResults
         try
         {
             return Directory.EnumerateFiles(folder)
-                .Where(f => (f.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+                .Where(f => (f.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".mdb", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".accdb", StringComparison.OrdinalIgnoreCase))
                             && Path.GetFileName(f).StartsWith(model, StringComparison.OrdinalIgnoreCase)
                             && new FileInfo(f).Length is > 0 and < 80_000_000)
                 .OrderByDescending(File.GetLastWriteTimeUtc).Take(6).ToList();
@@ -470,7 +457,7 @@ public static class DesignResults
     {
         if (path.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase)) return ReadXlsx(path);
         if (path.EndsWith(".mdb", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".accdb", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("An Access file cannot be read here. Export the tables to Excel (.xlsx) or to a text file instead.");
+            return FileMenuTools.FromAccess(JetFile.Read(File.ReadAllBytes(path))).Where(t => t.Rows.Count > 0).Select(t => (t.Name, new TableData(t.Fields, t.Rows.Select(r => r.ToArray()).ToList()))).ToList();
         var text = File.ReadAllText(path);
         var tables = new List<(string, TableData)>();
         foreach (var (name, rows) in CsiTableText.Parse(text))

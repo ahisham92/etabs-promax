@@ -54,6 +54,21 @@ static class DesignOverwriteTextTests
             Check(words.Count == 1 && words["CONCRETEDATA B1 Story1 LLRF"] == "0.8", string.Join(" | ", words));
         });
 
+        yield return ("engine run: a design overwrite goes into ETABS with the rest of its frame's row, which ETABS gives by the group All alone (Run on the PC, 2026-12-31)", () =>
+        {
+            const string beams = "Composite Beam Design Overwrites - AISC 360-16";
+            var m = Small();
+            m.LineAssigns[0].Tables = new() { [beams] = [new() { ["DeckLeftWidthCond"] = "User Defined", ["DeckWidthLeft"] = "900" }] };
+            var link = System.Reflection.DispatchProxy.Create<ICsiLink, FrameStandInTests.StuckOn>();
+            var stuck = (FrameStandInTests.StuckOn)(object)link;
+            stuck.Table = "none"; stuck.Names = [new TableName(beams, beams, false)];
+            var api = new OverwriteTable();
+            stuck.Api = api;
+            var report = EtabsDesignAtRun.PutInto(link, m);
+            Check(report.Count == 1 && !report[0].Contains("did not take"), string.Join(" | ", report));
+            Check(string.Join(" ", api.Rows.Select(r => string.Join(",", r))) == "6,0,Program Determined,0 7,0.8,User Defined,900", string.Join(" ", api.Rows.Select(r => string.Join(",", r))));
+        });
+
         yield return ("engine run: the design values an .EDB has no place for go into the program as rows of its own tables, each checked as it is read back", () =>
         {
             const string beams = "Composite Beam Design Overwrites - AISC 360-16", piers = "Shear Wall Pier Design Overwrites - Chinese 2010";
@@ -219,4 +234,24 @@ static class DesignOverwriteTextTests
                 Check(wrong.Count == 0, $"{wrong.Count} not as ETABS says: {string.Join(" | ", wrong.Take(8))}");
             });
     }
+}
+
+/// <summary>ETABS 23.2's table of a frame design's overwrites: no row without a group, all of them by "All", and a row that lacks a field is refused.</summary>
+public sealed class OverwriteTable
+{
+    static readonly string[] Fields = ["UniqueName", "LLRF", "DeckLeftWidthCond", "DeckWidthLeft"];
+    public List<string[]> Rows = [["6", "0", "Program Determined", "0"], ["7", "0.8", "Program Determined", "0"]];
+    List<string[]> staged = [];
+    public OverwriteTable DatabaseTables => this;
+    public OverwriteTable FrameObj => this;
+    public int GetNameFromLabel(string label, string story, ref string name) { name = "7"; return 0; }
+    public int GetAllFieldsInTable(string key, ref int version, ref int n, ref string[] keys, ref string[] names, ref string[] about, ref string[] units, ref bool[] importable)
+    { keys = names = about = Fields; units = [.. Fields.Select(_ => "")]; importable = [.. Fields.Select(_ => true)]; n = Fields.Length; return 0; }
+    public int GetTableForEditingArray(string key, string group, ref int version, ref string[] fields, ref int records, ref string[] data)
+    { fields = Fields; records = group == "All" ? Rows.Count : 0; data = group == "All" ? [.. Rows.SelectMany(r => r)] : []; return 0; }
+    public int SetTableForEditingArray(string key, ref int version, ref string[] fields, int records, ref string[] data)
+    { staged = fields.SequenceEqual(Fields) ? [.. data.Chunk(Fields.Length)] : []; return 0; }
+    public int ApplyEditedTables(bool fill, ref int fatal, ref int errors, ref int warnings, ref int info, ref string log)
+    { if (staged.Count == 0) { errors = 17; log = "Record: 1"; return 0; } Rows = staged; return 0; }
+    public int CancelTableEditing() { staged = []; return 0; }
 }

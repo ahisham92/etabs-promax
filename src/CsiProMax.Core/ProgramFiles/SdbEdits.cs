@@ -91,8 +91,8 @@ public sealed partial class SdbEdits
     /// <summary>The two codes a linear static case keeps for its pattern's design type (Dead 1 1, Super Dead 2 3 (sap-writer
     /// x023), Live 3 2, Other 8 5 in the files).</summary>
     static readonly Dictionary<long, (long Type, long Second)> CaseCodes = new() { [1] = (1, 1), [2] = (2, 3), [3] = (3, 2), [5] = (5, 2), [6] = (6, 2), [8] = (8, 5), [34] = (34, 5),
-        // Not proven by a save (NewTypes): a live kind acts as Live does, the others as Other does.
-        [4] = (4, 2), [7] = (7, 2), [11] = (11, 2), [10] = (10, 5), [12] = (12, 5) };
+        // Snow, Roof Live and Temperature act as Live does: SAP2000 26.3 put Temperature's 2 where the Engine had Other's 5 (NPQ7 F03, 2026-12-31).
+        [4] = (4, 2), [7] = (7, 2), [11] = (11, 2), [10] = (10, 2), [12] = (12, 5) };
     /// <summary>Reduce Live 4, Snow 7, Temperature 10, Roof Live 11 and Notional 12: the API's eLoadPatternType numbers, which every
     /// type a save did show keeps too (1 to 3, 5, 6, 8, 14, 34). No SAP2000 save of ours has a pattern of these (Model-B run, 2026-12-23).</summary>
     static readonly long[] NewTypes = [4, 7, 10, 11, 12];
@@ -179,6 +179,21 @@ public sealed partial class SdbEdits
             held = PutField(table, row, field, text, ownOnly, held, words).Rows;
             if (ProvenTogether(table)) continue;
             if (SapDesign.Of(table) is var (kind, code) ? !SapDesign.Shown(kind, 'P', code, field, text) && (!Proven(table, field) || SapDesign.NotShown(table, field, text)) : !Proven(table, field)) NotProven($"{table[..1]}{table[1..].ToLowerInvariant()}, {name}: {field} {text}");
+        }
+    }
+
+    /// <summary>Rows of things just added, by their first field: only the values the new record does not have already are written.</summary>
+    internal void GiveRows(string table, IReadOnlyList<Dictionary<string, string>> rows)
+    {
+        Unlocked();
+        var held = TableRows(out var words);
+        foreach (var r in rows)
+        {
+            var key = r.Keys.First();
+            var at = held.GetValueOrDefault(table)?.FindIndex(x => x.Any(c => c.Key == key && c.Value == r[key])) ?? -1;
+            if (at < 0) continue;
+            foreach (var (field, value) in r.Skip(1))
+                if (field != "GUID" && value.Length > 0 && held[table][at].FirstOrDefault(c => c.Key == field) is { Key: not null } had && !Same(had.Value, value)) held = PutField(table, at, field, value, true, held, words).Rows;
         }
     }
 
@@ -287,7 +302,7 @@ public sealed partial class SdbEdits
         ["AREA SECTION PROPERTIES"] = ["DrillDOF"],
         ["AUTO COMBINATION OPTION DATA 01 - GENERAL"] = ["AutoGen"],
         ["AUTO WAVE 3 - WAVE CHARACTERISTICS - GENERAL"] = ["KinFactor", "SWaterDepth", "WaveHeight", "WavePeriod"],
-        ["CASE - MODAL 1 - GENERAL"] = ["AutoShift"],
+        ["CASE - MODAL 1 - GENERAL"] = ["AutoShift", "MaxNumModes"],
         ["CONNECTIVITY - TENDON"] = ["JointI", "JointJ"],
         ["FRAME DESIGN PROCEDURES"] = ["DesignProc"],
         ["FRAME LOAD TRANSFER OPTIONS"] = ["Transfer"],
@@ -302,6 +317,7 @@ public sealed partial class SdbEdits
         ["LOAD CASE DEFINITIONS"] = ["BaseCase"],
         ["LOAD PATTERN DEFINITIONS"] = ["DesignType"],
         ["MATERIAL PROPERTIES 01 - GENERAL"] = ["Color"],
+        ["MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA"] = ["LinIsoHard", "LinKinHard", "NLIsoSaHard"], // NPQ7 F06 to F08, 2026-12-31
         ["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"] = ["UnitMass"],
         ["MATERIAL PROPERTIES 03A - STEEL DATA"] = ["FinalSlope", "SHard", "SMax", "SRup", "SSHysType"],
         ["MATERIAL PROPERTIES 03B - CONCRETE DATA"] = ["DAngle", "FAngle", "Fc", "FinalSlope", "LtWtConc", "SCap", "SFc", "SSCurveOpt", "eFc"],
@@ -313,7 +329,7 @@ public sealed partial class SdbEdits
             "LinesFrmDL", "LinesTendon", "Points", "Releases", "Restraints", "ShadowLines", "SolidEdge", "SolidF1", "SolidF2", "SolidF3", "SolidF4",
             "SolidF5", "SolidF6", "SpringLinks"],
         ["OPTIONS - COLORS - OUTPUT"] = ["Contour1", "Contour10", "Contour11", "Contour12", "Contour13", "Contour14", "Contour15", "Contour2",
-            "Contour3", "Contour4", "Contour5", "Contour6", "Contour7", "Contour8", "Contour9", "DFillNeg", "DFillPos", "DFillRPos", "Ratio1",
+            "Contour3", "Contour4", "Contour5", "Contour6", "Contour7", "Contour8", "Contour9", "DFillNeg", "DFillPos", "DFillRNeg", "DFillRPos", "Ratio1",
             "Ratio2", "Ratio3", "Ratio4", "Ratio5", "RatioNotC", "RatioVal1", "RatioVal2", "RatioVal3", "RatioVal4", "Transpare"],
         ["PREFERENCES - ALUMINUM DESIGN - AA 2015"] = ["Bridge", "UseLatFact"],
         ["PREFERENCES - COLD FORMED DESIGN - AISI-16"] = ["UseLatFact"],
@@ -1279,15 +1295,17 @@ public sealed partial class SdbEdits
     /// <summary>Gives a frame end length offsets in metres and a rigid zone factor, as FrameObj.SetEndLengthOffset does
     /// with no automatic offsets (x049: 0.2 and 0.2 on the 6 m frame 31, factor 0.5): the block of field 17 keeps them as
     /// parts of the length from byte 3 and the factor from byte 19.</summary>
-    public void SetFrameEndOffsets(string frame, double lengthI, double lengthJ, double rigidFactor)
+    public void SetFrameEndOffsets(string frame, double lengthI, double lengthJ, double rigidFactor, bool automatic = false)
     {
         Unlocked();
         var f = Find(List("Frames"), FName, frame, "frame", "S_LINEOBJECTS", 4);
         var block = f.Items![FOptions];
-        if (block.Kind != Kind.Raw || block.Bytes.Length != 27 || block.Bytes[2] != 0) throw Refused($"frame {frame}'s end offsets, kept in a block not seen or set automatically");
+        if (block.Kind != Kind.Raw || block.Bytes.Length != 27) throw Refused($"frame {frame}'s end offsets, kept in a block not seen");
         var length = f.Items[FLength].Double;
         if (lengthI < 0 || lengthJ < 0 || lengthI + lengthJ >= length) throw Refused($"end offsets of {N(lengthI)} and {N(lengthJ)} on a frame {N(length)} long");
         var b = (byte[])block.Bytes.Clone();
+        b[2] = automatic ? (byte)1 : (byte)0; // Automatic from Connectivity (CK2-insertion, 2026-12-31: frame 213)
+        if (automatic) lengthI = lengthJ = 0;
         BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(3), lengthI / length);
         BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(11), lengthJ / length);
         BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(19), rigidFactor);
@@ -1927,6 +1945,8 @@ public sealed partial class SdbEdits
         foreach (var x in All("JointSprings")) if (x.Items is { Count: > 3 } i) yield return Whole("a joint's springs", i[3]);
         // Along a direction of a system; an area's own directions and a user vector name none (AreaSprings, PR 1162).
         foreach (var x in All("AreaSprings")) if (x.Field("LocalOneType")?.Number == 3) yield return Whole("a spring on an area", x.Items![SpringSystem]);
+        foreach (var x in All("FrameSprings")) if (x.Field("LocalOneType")?.Number == 3) yield return Whole("a spring along a frame", x.Field("CoordSystem")!);
+        foreach (var x in All("FrameOffsets")) if (KnownInsertion(x)) yield return Inside("a frame's joint offsets", x.Items![2], InsertionSystem);
         foreach (var x in All("LoadCases"))
             foreach (var l in x.Field("Loads")?.Items ?? []) if (l.Items is { Count: > 5 } i) yield return Whole($"load case {x.Field("Name")?.Text}", i[5]);
         foreach (var (kind, list) in new[] { ("Frame", "Frames"), ("Area", "Areas"), ("Link", "Links") })
@@ -3201,15 +3221,14 @@ public sealed partial class SdbEdits
     /// 2.5 on area 1 in DEAD), 4, 5, 6 along global X, Y, Z (sap-cmd2 D07, D08; sap-cmd C10), 10 gravity (the real pile
     /// model's loads; sap-cmd2 D12) and 11 projected gravity (sap-cmd2 D11), each -2 or 1.5 on area 62 in DEAD of the pile
     /// model, 2026-12-06. Field 1 of the record is the system: -1 the area's own for 1 to 3, 1 the global one for the rest,
-    /// the system SetLoadUniform is given for those (only Global was in the saves, so another system is refused, as are
-    /// projected X, Y, Z (7 to 9), which no save showed). The record is a copy of an area load of the model, or of the
-    /// shapes file when the model has none. A second load on an area in the same pattern is refused: no save had two.
+    /// the system SetLoadUniform is given for those; projected X, Y, Z are 7 to 9, and another system and a second load of an area
+    /// in one pattern are SAP2000's own too (NPQ8 L1, 2026-12-31). The record is a copy of an area load of the model, or of the
+    /// shapes file, or a new one when neither has one.
     /// D12 (replace=False on an area with no load in that pattern) is the same record as a first load.</summary>
     public void AddAreaLoad(string area, string pattern, double value, long direction = Gravity, string system = "GLOBAL")
     {
         // Local 1 to 3, global 4 to 6, gravity (10) and projected gravity (11) were in the saves.
         if (direction is < 1 or > 11) throw Refused($"an area load in direction {direction}");
-        if (direction is 7 or 8 or 9 || !IsGlobal(system)) NotProven($"the load on area {area} in {pattern}: {LoadWay(direction, system)}");
         Unlocked();
         var areas = List("Areas");
         var patterns = List("LoadPatterns");
@@ -3217,11 +3236,10 @@ public sealed partial class SdbEdits
         var p = patterns.FindIndex(x => x.Field("Name")?.Text == pattern);
         if (p < 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
         var loads = List("AreaUniformLoads", create: true);
-        // A second load of an area in one pattern: a record of its own, as a frame's further line load is (big-test pile P15).
-        if (loads.Any(l => l.Field("Area")?.Number == areas.IndexOf(a) + 1 && l.Field("LoadPattern")?.Number == p + 1)) NotProven($"a second uniform load on area {area} in {pattern}");
+        // A second load of an area in one pattern: a record of its own, as a frame's further line load is (big-test pile P15; NPQ8 L1, 2026-12-31).
         static bool Fits(Value l) => Is(l, "TYShULoad", 1);
         var template = loads.LastOrDefault(Fits) ?? (shapes?.Section(1).Field("AreaUniformLoads")?.Items ?? []).LastOrDefault(Fits)
-            ?? throw NoTemplate("an area load (give a file that has one)");
+            ?? AreaLoad();
         var load = Fresh(template);
         load.Field("Area")!.Number = areas.IndexOf(a) + 1;
         load.Field("LoadPattern")!.Number = p + 1;
@@ -3231,6 +3249,14 @@ public sealed partial class SdbEdits
         SetDouble(load.Field("Value")!, value);
         loads.Add(load);
         Recount("AreaUniformLoads");
+    }
+
+    /// <summary>A model's first area load, as SAP2000 26.3 saved one in a model that had none (NPQ8 L1-loads-1, 2026-12-31): 1, the system, and the rest 0.</summary>
+    Value AreaLoad()
+    {
+        var load = Blank("TYShULoad", 1);
+        load.Items![0].Number = 1;
+        return load;
     }
 
     // ---------------------------------------------------------------- joint and frame assignments in lists of their own
@@ -3317,7 +3343,6 @@ public sealed partial class SdbEdits
         r.Field("Pattern")!.Number = PatternPlace1(pattern);
         SetDoubles(r.Field("Values")!, values);
         r.Items[6].Number = LoadSystem(4, system);
-        if (!IsGlobal(system)) NotProven($"the force on joint {joint} in {pattern}: in {system}");
         SetText(r.Field("Guid")!, Guid.NewGuid().ToString("D"));
         // big-test D02 (Model-B joint 76, before joints that have forces): SAP2000 adds it at the end of the list.
         Append("JointForceLoads", r, "Point", place, "a joint force", atEnd: true);
@@ -3337,7 +3362,6 @@ public sealed partial class SdbEdits
         SetDoubles(r.Field("Values")!, values);
         // The system, 1 for the global one, then 0, as a frame gravity load has them.
         r.Items[^1].Bytes = [.. BitConverter.GetBytes((int)LoadSystem(4, system)), 0, 0, 0, 0];
-        if (!IsGlobal(system)) NotProven($"the ground displacement of joint {joint} in {pattern}: in {system}");
         Append("JointGroundDisplacements", r, "Point", place, "a joint ground displacement");
     }
 
@@ -3353,7 +3377,6 @@ public sealed partial class SdbEdits
         r.Field("Pattern")!.Number = PatternPlace1(pattern);
         r.Field("CoordSys")!.Number = LoadSystem(4, system);
         // Its fields were put right by NP3 and by the other loads' order; SAP2000 opened one in another pattern and saved it the same (NP4 M04, 2026-12-23).
-        if (!IsGlobal(system)) NotProven($"the gravity load on frame {frame} in {pattern} in {system}");
         SetDouble(r.Field("X")!, x);
         SetDouble(r.Field("Y")!, y);
         SetDouble(r.Field("Z")!, z);
@@ -3493,7 +3516,6 @@ public sealed partial class SdbEdits
         if (direction is < 1 or > 11) throw Refused($"a frame point load in direction {direction}");
         // SAP2000 has no projected point load: it opened one (NP3, 2026-12-23) and named its direction "Force".
         if (direction is 7 or 8 or 9 or 11) throw new ArgumentException("A frame point load has no projected direction in SAP2000.");
-        if (!IsGlobal(system)) NotProven($"the point load on frame {frame} in {pattern}: {LoadWay(direction, system)}");
         if (relativeDistance is < 0 or > 1) throw new ArgumentException("A relative distance is from 0 to 1.");
         Unlocked();
         var r = Blank("TYFCLoad", 2);
@@ -3567,47 +3589,71 @@ public sealed partial class SdbEdits
 
     const int FCardinal = 40;
 
-    /// <summary>A frame's cardinal point, as FrameObj.SetInsertionPoint does with no mirror, the stiffness transformed and
-    /// no end offsets (x046: frame 31, point 8, top centre). Other choices were not in the saves and are refused.</summary>
-    public void SetFrameInsertionPoint(string frame, int cardinal)
+    /// <summary>A frame's cardinal point and its joint offsets, as FrameObj.SetInsertionPoint_1 does (x046: frame 31, point 8,
+    /// top centre; CK-all of 2026-12-31: a beam with six joint offsets along GLOBAL). The offsets are I and J in turn for each of the
+    /// three directions; without them the record is SAP2000's own plain one. The mirrors are two marks of the frame itself (CK2-insertion, 2026-12-31).</summary>
+    public void SetFrameInsertionPoint(string frame, int cardinal, double[]? endI = null, double[]? endJ = null, string system = "Local", bool transform = true, bool mirror2 = false, bool mirror3 = false)
     {
         if (cardinal is < 1 or > 11) throw new ArgumentException("A cardinal point is 1 to 11.");
         Unlocked();
         var frames = List("Frames");
         var fr = Find(frames, FName, frame, "frame", "S_LINEOBJECTS", 4);
+        var bytes = (byte[])InsertionNoOffsets.Clone();
+        if (endI is not null && endJ is not null && endI.Concat(endJ).Any(v => v != 0))
+        {
+            for (var k = 0; k < 3; k++) { BitConverter.TryWriteBytes(bytes.AsSpan(9 + 16 * k), endI[k]); BitConverter.TryWriteBytes(bytes.AsSpan(17 + 16 * k), endJ[k]); }
+            if (!system.Equals("Local", StringComparison.OrdinalIgnoreCase)) BitConverter.TryWriteBytes(bytes.AsSpan(InsertionSystem), (int)SystemPlace(system));
+        }
         // A frame whose cardinal point is set already has its insertion record: SAP2000 changes only field 40 and leaves the
-        // record where it is (sap-cmd C09b: pile frame 213 from 8 to 2). A frame with joint offsets or a mirror in that
-        // record is refused, as those were not in the saves.
+        // record where it is (sap-cmd C09b: pile frame 213 from 8 to 2).
         var offsets = root.Field("FrameOffsets")?.Items;
         var own = offsets?.FirstOrDefault(x => x.Field("Frame")?.Number == frames.IndexOf(fr) + 1);
-        if (fr.Items![FCardinal].Number != 10)
-        {
-            if (own is null || !PlainInsertion(own)) throw Refused($"frame {frame}'s insertion point, whose joint offsets or mirror are set");
-            fr.Items[FCardinal].Number = cardinal;
-            return;
-        }
+        if (own is not null && !KnownInsertion(own)) throw Refused($"frame {frame}'s insertion point, kept in a record not seen");
+        if (fr.Items![FCardinal].Number != 10 && own is null) throw Refused($"frame {frame}'s insertion point, which has no record of its own");
         // big-test D05 (Model-B frame 41, which has an offsets record already): SAP2000 moves the frame's record to the end
         // of the list and sets field 39 (transform stiffness for offsets, True in the call) with the cardinal point.
         if (own is not null)
         {
-            if (!PlainInsertion(own)) throw Refused($"frame {frame}'s insertion point, whose offsets are not zero");
-            offsets!.Remove(own);
-            offsets.Add(own);
-            fr.Items[39].Number = 1;
-            fr.Items[FCardinal].Number = cardinal;
-            return;
+            if (fr.Items[FCardinal].Number == 10) { offsets!.Remove(own); offsets.Add(own); }
+            bytes.CopyTo(own.Items![2].Bytes, 0);
         }
-        var r = Blank("TYFOffset", 1);
-        r.Items![0].Number = 1;
-        r.Field("Frame")!.Number = frames.IndexOf(fr) + 1;
-        SetBytes(r.Items[2], 0, InsertionNoOffsets);
-        Append("FrameOffsets", r, "Frame", frames.IndexOf(fr) + 1, "an insertion point");
+        else
+        {
+            var r = Blank("TYFOffset", 1);
+            r.Items![0].Number = 1;
+            r.Field("Frame")!.Number = frames.IndexOf(fr) + 1;
+            SetBytes(r.Items[2], 0, bytes);
+            Append("FrameOffsets", r, "Frame", frames.IndexOf(fr) + 1, "an insertion point");
+        }
+        fr.Items[FTransform].Number = transform ? 1 : 0;
+        fr.Items[FMirror2].Number = mirror2 ? 1 : 0;
+        fr.Items[FMirror2 + 1].Number = mirror3 ? 1 : 0;
         fr.Items[FCardinal].Number = cardinal;
     }
 
-    /// <summary>True for a frame's insertion record with no mirror, the stiffness transformed and no joint offsets.</summary>
-    static bool PlainInsertion(Value own) =>
-        Is(own, "TYFOffset", 1) && own.Items![2].Kind == Kind.Raw && own.Items[2].Bytes.AsSpan(0, InsertionNoOffsets.Length).SequenceEqual(InsertionNoOffsets);
+    /// <summary>Field 39 of a frame: transform the frame's stiffness for offsets from its centroid.</summary>
+    internal const int FTransform = 39;
+
+    /// <summary>Fields 20 and 21 of a frame: mirrored about its axis 2, and about its axis 3 (CK2-insertion, 2026-12-31).</summary>
+    internal const int FMirror2 = 20;
+
+    /// <summary>Where a frame's insertion record holds the coordinate system of its joint offsets: -1 the frame's own, else its place.</summary>
+    internal const int InsertionSystem = 57;
+
+    /// <summary>A frame's joint offsets as its record holds them (CK-all, 2026-12-31): end I and end J along each of the three
+    /// directions, and the system; null when the record has bytes no save explains.</summary>
+    internal static (double[] I, double[] J, int System)? InsertionOffsets(Value own)
+    {
+        if (!KnownInsertion(own)) return null;
+        var b = own.Items![2].Bytes;
+        double At(int place) => BitConverter.ToDouble(b, 9 + 8 * place);
+        return ([At(0), At(2), At(4)], [At(1), At(3), At(5)], BitConverter.ToInt32(b, InsertionSystem));
+    }
+
+    /// <summary>True for a frame's insertion record: its joint offsets, their system and noughts after them.</summary>
+    static bool KnownInsertion(Value own) =>
+        Is(own, "TYFOffset", 1) && own.Items![2].Kind == Kind.Raw && own.Items[2].Bytes is var b && b.Length >= InsertionNoOffsets.Length
+        && b.AsSpan(0, 9).SequenceEqual(InsertionNoOffsets.AsSpan(0, 9)) && b.AsSpan(InsertionSystem + 4).IndexOfAnyExcept((byte)0) < 0;
 
     /// <summary>The bytes after a diaphragm constraint's axis about global Z, as x055 saved them.</summary>
     internal static readonly byte[] DiaphragmZ = Convert.FromHexString("0000000000000000000000000000000000000100000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
@@ -3729,15 +3775,15 @@ public sealed partial class SdbEdits
         var p = list.FindIndex(x => x.Field("Name")?.Text == name);
         if (p < 0) throw new InvalidDataException($"The model has no joint pattern {name}.");
         if (p == 0) throw Refused($"deleting joint pattern {name}, SAP2000's own first one");
-        var pressures = new[] { "AreaPressureLoads", "SolidPressureLoads", "SolidPorePressureLoads" }.SelectMany(n => root.Field(n)?.Items ?? []).Select(l => l.Field("JointPattern")!).ToList();
+        var pressures = new[] { "AreaPressureLoads", "AreaPorePressureLoads", "SolidPressureLoads", "SolidPorePressureLoads" }.SelectMany(n => root.Field(n)?.Items ?? []).Select(l => l.Field("JointPattern")!).ToList();
         if (pressures.Exists(v => v.Number == p + 1)) throw Refused($"deleting joint pattern {name}, which a surface pressure uses");
         foreach (var v in pressures) if (v.Number > p + 1) v.Number--;
         // A temperature load names its joint pattern by place (C1i).
-        foreach (var l in (root.Field("FrameTemperatureLoads")?.Items ?? []).Concat(root.Field("AreaTemperatureLoads")?.Items ?? []))
+        foreach (var l in (root.Field("FrameTemperatureLoads")?.Items ?? []).Concat(root.Field("AreaTemperatureLoads")?.Items ?? []).Concat(root.Field("SolidTemperatureLoads")?.Items ?? []))
             if (Is(l, "TYTLoad", 1) && BitConverter.ToInt32(l.Items![6].Bytes, 0) is var by && by > p)
                 if (by == p + 1) throw Refused($"deleting joint pattern {name}, which a temperature load uses");
                 else BitConverter.GetBytes(by - 1).CopyTo(l.Items[6].Bytes, 0);
-        foreach (var l in root.Field("FrameStrainLoads")?.Items ?? [])
+        foreach (var l in (root.Field("FrameStrainLoads")?.Items ?? []).Concat(root.Field("SolidStrainLoads")?.Items ?? []).Concat(root.Field("AreaStrainLoads")?.Items ?? []))
             if (l.Field("JtPattern") is { } by && by.Number > p)
                 if (by.Number == p + 1) throw Refused($"deleting joint pattern {name}, which a strain load uses");
                 else by.Number--;
@@ -4281,6 +4327,12 @@ public sealed partial class SdbEdits
             }
         double[] d1 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]], d2 = [q[3 % n][0] - q[1][0], q[3 % n][1] - q[1][1], q[3 % n][2] - q[1][2]];
         double[] nv = [d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]];
+        // A bow tie's diagonals are parallel and gave no plane, so its crossed edges were not seen (2026-12-31): its first edge does.
+        if (nv[0] * nv[0] + nv[1] * nv[1] + nv[2] * nv[2] <= 1e-18 * (d1[0] * d1[0] + d1[1] * d1[1] + d1[2] * d1[2]) * (d2[0] * d2[0] + d2[1] * d2[1] + d2[2] * d2[2]))
+        {
+            double[] e = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]];
+            nv = [d1[1] * e[2] - d1[2] * e[1], d1[2] * e[0] - d1[0] * e[2], d1[0] * e[1] - d1[1] * e[0]];
+        }
         // Six turns are enough for a nearly flat area; a corner far off its plane (LM2's area 1086, 2026-12-23) needs more.
         for (var it = 0; it < 500; it++)
         {
@@ -5675,10 +5727,10 @@ public sealed partial class SdbEdits
                 Collect(item);
             }
         }
-        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads", "AreaPressureLoads", "SolidPressureLoads", "SolidPorePressureLoads" }) if (root.Field(list) is { } l) Collect(l);
-        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "AreaGravityLoads", "SolidGravityLoads", "AreaUniformToFrameLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads", "TendonForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
+        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads", "AreaPressureLoads", "SolidPressureLoads", "SolidPorePressureLoads", "AreaPorePressureLoads", "AreaRotateLoads", "AreaWindLoads" }) if (root.Field(list) is { } l) Collect(l);
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "AreaGravityLoads", "SolidGravityLoads", "AreaUniformToFrameLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "SolidStrainLoads", "AreaStrainLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads", "TendonForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f) places.Add(f);
-        foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2), ("AreaTemperatureLoads", 2) })
+        foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2), ("AreaTemperatureLoads", 2), ("SolidTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
                 if (l.Items is { } f && f.Count > at && f[at].Kind is Kind.Int32) places.Add(f[at]);
         places.AddRange(StagedPatterns());
@@ -5758,11 +5810,11 @@ public sealed partial class SdbEdits
                 Renumber(item);
             }
         }
-        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads", "AreaPressureLoads", "SolidPressureLoads", "SolidPorePressureLoads" }) if (root.Field(list) is { } l) Renumber(l);
+        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads", "AreaPressureLoads", "SolidPressureLoads", "SolidPorePressureLoads", "AreaPorePressureLoads", "AreaRotateLoads", "AreaWindLoads" }) if (root.Field(list) is { } l) Renumber(l);
         // Joint forces name their pattern in "Pattern"; temperature loads in their 3rd field.
-        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "AreaGravityLoads", "SolidGravityLoads", "AreaUniformToFrameLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads", "TendonForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "AreaGravityLoads", "SolidGravityLoads", "AreaUniformToFrameLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "SolidStrainLoads", "AreaStrainLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads", "TendonForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f && f.Number >= 2) f.Number++;
-        foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2), ("AreaTemperatureLoads", 2) })
+        foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2), ("AreaTemperatureLoads", 2), ("SolidTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
                 if (l.Items is { } f && f.Count > at && f[at].Kind is Kind.Int32 && f[at].Number >= 2) f[at].Number++;
         foreach (var p in StagedPatterns()) if (p.Number >= 2) p.Number++;
@@ -5808,7 +5860,7 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), (int)codes.Second);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CasePlace), cases.Count);
         if (lateral) NewLateralCase(loadCase);
-        if (type != 4 && NewTypes.Contains(type)) NotProven($"load pattern {name}'s type, and its load case's design type and action");
+        if (type == 12) NotProven($"load pattern {name}'s type, and its load case's design type and action");
         NewLimitStateEntries(type, cases.Count);
         cases.Add(loadCase);
         Recount("LoadCases");
@@ -5857,7 +5909,7 @@ public sealed partial class SdbEdits
     /// second (2). Live and Super Dead 2 and 2, Other 0 and 0, Quake and Wind 2 and 0 (pile model: sap-cmd C02, C03 and
     /// sap-cmd2 D01 to D03, Ahmed 2026-12-06). A Dead pattern's was not in a save.</summary>
     static readonly Dictionary<long, (long First, long Second)> LimitStateChoices = new() { [2] = (2, 2), [3] = (2, 2), [5] = (2, 0), [6] = (2, 0), [8] = (0, 0), [34] = (0, 0),
-        [4] = (2, 2), [7] = (2, 2), [11] = (2, 2), [10] = (0, 0), [12] = (0, 0) }; // NewTypes, not proven
+        [4] = (2, 2), [7] = (2, 2), [11] = (2, 2), [10] = (0, 0), [12] = (0, 0) }; // Snow, Temperature and Roof Live opened and kept (F03, 2026-12-31); 12, Notional, not proven
 
     /// <summary>Adds the new case's entry to each design limit state that lists every case (an empty list is left as it
     /// is, as on Model-B). Anything else there is refused.</summary>
@@ -5920,7 +5972,6 @@ public sealed partial class SdbEdits
         // Forces in global X (4), Y (5), Z (6, big test Model-B) and gravity (10) and a moment about local 2 were in the files. The other
         // directions have the numbers the area loads have (sap-cmd2 D07 to D12), and another system its place in the model's list.
         if (direction is < 1 or > 11) throw Refused($"a line {(moment ? "moment" : "load")} in direction {direction}");
-        if (!IsGlobal(system)) NotProven($"the line {(moment ? "moment" : "load")} on frame {frame} in {pattern}: {LoadWay(direction, system)}");
         Unlocked();
         var frames = List("Frames");
         var patterns = List("LoadPatterns");
@@ -6173,8 +6224,8 @@ public sealed partial class SdbEdits
     /// records name objects in this field.</summary>
     void DropAndShift(string field, long place, Func<Value, bool>? onDropped = null)
     {
-        // An area's and a link's gravity and temperature records are a frame's, with the area's or the link's place in the field called Frame.
-        var others = AreaLists.Where(x => x.Area == field).Select(x => x.List).Concat(LinkLoadLists.Where(x => x.Link == field).Select(x => x.List)).ToHashSet();
+        // An area's, a solid's and a link's gravity and temperature records are a frame's, with their own place in the field called Frame.
+        var others = AreaLists.Where(x => x.Area == field).Select(x => x.List).Concat(LinkLoadLists.Where(x => x.Link == field).Select(x => x.List)).Concat(SolidLoadLists.Where(x => x.Solid == field).Select(x => x.List)).ToHashSet();
         foreach (var list in ListsWithField(root, field).Where(l => l.Name is null || !others.Contains(l.Name)).ToList())
         {
             var items = list.Items!;

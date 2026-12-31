@@ -178,8 +178,9 @@ internal static class ResultsCheck
             if (oc < 0 || ct < 0) continue;
             var rows = (table["rows"] as JsonArray ?? []).Select(r => (r as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray()).Where(r => r[ct] != "Combination").ToList();
             var have = rows.Select(r => r[oc]).ToHashSet(StringComparer.Ordinal);
-            // Those with a reaction first: the others most often have no row at all.
-            var left = e.LoadCases().Where(c => !have.Contains(c)).OrderBy(c => loaded.Contains(c) ? 0 : 1).ToList();
+            // Those with a reaction first: the others most often have no row at all. Not the ones the program makes for itself ("~P-Delta",
+            // "~LLRF"), which it lists in none of its tables: the large model's were named as not read (2026-12-31).
+            var left = NumericResults.Shown(e.LoadCases(), ran).Where(c => !have.Contains(c)).OrderBy(c => loaded.Contains(c) ? 0 : 1).ToList();
             if (left.Count == 0) continue;
             say?.Invoke($"Reading {name} for the {left.Count} load cases there was no time for");
             var notes = new List<string>();
@@ -190,9 +191,12 @@ internal static class ResultsCheck
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var read = 0;
             var none = new List<string>();
+            // The time limit left out the last 8 load cases of the large model, none with a load, and the table was named as not whole (2026-12-31):
+            // when what is left fits in one call and has no load, it is asked for all the same.
+            bool Last(int at) => left.Count - at <= LeftAtOnce && !left.Skip(at).Any(loaded.Contains);
             // One read session for them all: else the program is asked for its list of tables again before each of the calls.
             using var session = PackSession.Start(e);
-            for (; read < left.Count && watch.Elapsed < LeftMost; read += LeftAtOnce)
+            for (; read < left.Count && (watch.Elapsed < LeftMost || Last(read)); read += LeftAtOnce)
             {
                 if (read > 0) say?.Invoke($"Reading {name}: {read} of the {left.Count} load cases left are in");
                 JsonObject got;
