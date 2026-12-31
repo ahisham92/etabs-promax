@@ -104,7 +104,7 @@ public static class E2kWriter
             foreach (var (name, own) in file.Properties)
                 if (own is null || !units || rows.Contains(name) || own.Any(l => Tokenize(l) is var t && t.IndexOf("SSCURVE") > 1 && model.Materials.All(m => Quote(m.Name) != t[t.IndexOf("MATERIAL") + 1]))) rows.Add(name);
                 else lines.AddRange(own);
-            leftOut.AddRange(file.Frames.Select(f => $"hinges of frame {f}"));
+            leftOut.AddRange(file.Frames.Select(f => $"hinges of {f}"));
         }
         leftOut.AddRange(rows.Order(StringComparer.Ordinal).Select(h => $"hinge property {h}"));
         if (lines.Count == 0 || passthrough.Exists(p => p.Heading == heading)) return;

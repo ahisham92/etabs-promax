@@ -1324,6 +1324,7 @@ foreach (var (name, body) in EdbAssignRowsTests.All()) Test(name, body);
 foreach (var (name, body) in EngineE2kReopenTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveHingeTests.All()) Test(name, body);
 foreach (var (name, body) in EdbHingeFieldTests.All()) Test(name, body);
+foreach (var (name, body) in EdbWallHingeTests.All()) Test(name, body);
 foreach (var (name, body) in EdbLayoutSaveTests.All()) Test(name, body);
 foreach (var (name, body) in EdbInUseDeleteTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveToolTests.All()) Test(name, body);
