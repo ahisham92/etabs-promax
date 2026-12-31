@@ -4615,6 +4615,7 @@ function setRes(mode) {
 function zoomAll(k) { const p = panes[active]; if (!p || !p.M) return; go(p, {...p.cam, hh: p.cam.hh * k}); }
 function hideObjs(ids) { ids.forEach(id => hidden.objs.add(id)); hiddenVersion++; sel.clear(); selChanged(); }
 function act(name) {
+  dlgFollow.by = name;
   const p = panes[active];
   hideMenus();
   activeView(); // menus act on the active window's display options
@@ -4946,8 +4947,60 @@ function dialog(title, body, buttons, opts) {
   d.querySelectorAll(".itabs button").forEach(b => b.onclick = () => { d.querySelectorAll(".itabs button").forEach(x => x.classList.toggle("on", x === b)); d.querySelectorAll(".ipage").forEach(x => x.classList.toggle("on", x.dataset.page === b.dataset.page)); });
   const first = d.querySelector("select:not(:disabled), input:not([readonly]):not(:disabled):not([type=hidden])"); if (first && !opts.float) first.focus();
   d.close = close;
+  if (opts.float && !opts.info) dlgFollow.add(d, title);
   return d;
 }
+// ---- Windows that stay open beside the view follow the model (Ahmed 2026-12-31, 3.12 of the list from Cobalt, by Joey (cubicrootofi), for ETABS,
+// SAP2000 and SAFE models): after an edit, a rename, an undo or a change by the chat, a list window is made again by the
+// command that opened it, in its place, with what was picked and typed in it; one that has nothing to show any more
+// closes. The table and Object Information windows follow by themselves; the check for instabilities says it is out of date. ----
+const dlgFollow = {
+  by: "", wait: 0, busy: false, open: new Map(), kinds: /^(Select (?!Load)|Summary of Design Results$|Display Shear Wall Design Results$|Slab Design$|Concrete Shell Design Results$|Crack Width$|Story Response|.*(?:Coverage|Schedule)$)/,
+  add(d, title) { if (this.busy) { this.made = d; d.style.visibility = "hidden"; } if (this.by && this.kinds.test(title)) this.open.set(d, this.by); },
+  // What the user picked and typed, by each box's own mark in the form.
+  fields(d) {
+    const out = [], quote = v => JSON.stringify(String(v));
+    d.querySelectorAll("input, select, textarea").forEach(b => {
+      const data = [...b.attributes].find(a => a.name.startsWith("data-") && a.name !== "data-boxwas" && a.name !== "data-boxnum");
+      const at = b.id ? "#" + CSS.escape(b.id) : b.type === "radio" && b.name ? `input[name=${quote(b.name)}][value=${quote(b.value)}]` : data ? `[${data.name}=${quote(data.value)}]` : b.name ? `[name=${quote(b.name)}]` : ""; if (!at) return;
+      const names = b.tagName === "SELECT" ? [...b.options].map(o => o.value) : null;
+      out.push(b.multiple ? {at, names, many: [...b.selectedOptions].map(o => o.value)} : /^(checkbox|radio)$/.test(b.type) ? {at, on: b.checked} : {at, names, value: b.value});
+    });
+    return out;
+  },
+  put(d, list) {
+    for (const f of list) {
+      const b = d.querySelector(f.at); if (!b) continue; const say = () => ["input", "change"].forEach(e => b.dispatchEvent(new Event(e, {bubbles: true})));
+      // One name gone from a list and one new in it is a rename: what was picked stays picked under its new name.
+      if (f.names) { const now = [...b.options].map(o => o.value), gone = f.names.filter(n => !now.includes(n)), come = now.filter(n => !f.names.includes(n)); if (gone.length === 1 && come.length === 1) { if (f.many) f.many = f.many.map(n => n === gone[0] ? come[0] : n); else if (f.value === gone[0]) f.value = come[0]; } }
+      if (f.many) { [...b.options].forEach(o => { o.selected = f.many.includes(o.value); }); continue; }
+      if ("on" in f) { if (b.checked !== f.on && (b.type !== "radio" || f.on)) { b.checked = f.on; say(); } continue; }
+      if (b.value === f.value || b.tagName === "SELECT" && ![...b.options].some(o => o.value === f.value)) continue;
+      b.value = f.value; say();
+    }
+  },
+  changed() {
+    clearTimeout(this.wait); if (inst.dlg && inst.dlg.isConnected) { const h = q(inst.dlg, "#instHead"); if (h) h.textContent = "The model has changed since this check. Press Check again."; }
+    for (const d of this.open.keys()) if (!d.isConnected) this.open.delete(d);
+    if (this.open.size) this.wait = setTimeout(() => this.renew(), 250);
+  },
+  async renew() {
+    // Not under a form that is being filled in, nor while the mouse is at work: at the next quiet moment.
+    if (this.busy || document.querySelector(".veil")) { this.wait = setTimeout(() => this.renew(), 600); return; }
+    this.busy = true; const by = this.by; hm.defs = null; // the names are asked for again, also after an undo or a change by the chat
+    try {
+      for (const [d, name] of [...this.open]) {
+        if (!d.isConnected) { this.open.delete(d); continue; }
+        const was = this.fields(d), focus = d.contains(document.activeElement) && document.activeElement.id, tops = [...d.querySelectorAll(".db, .scroll, select[multiple]")].map(x => x.scrollTop);
+        this.made = null; try { await act(name); for (let i = 0; i < 20 && !this.made; i++) await new Promise(r => setTimeout(r, 50)); } catch (e) { }
+        const n = this.made; this.open.delete(d); if (!d.isConnected) { if (n && n !== d) n.close(); continue; }
+        if (n) { this.put(n, was); n.style.left = d.style.left; n.style.top = d.style.top; if (d.style.height) n.style.height = d.style.height; n.style.width = d.style.width; [...n.querySelectorAll(".db, .scroll, select[multiple]")].forEach((x, i) => { x.scrollTop = tops[i] || 0; }); n.style.visibility = ""; if (focus) { const b = n.querySelector("#" + CSS.escape(focus)); if (b) b.focus(); } }
+        d.close();
+      }
+    } finally { this.busy = false; this.by = by; document.querySelectorAll(".dlg").forEach(d => { if (d.style.visibility === "hidden") d.style.visibility = ""; }); }
+  },
+};
+if (window.cpmOnModel) window.cpmOnModel(() => dlgFollow.changed());
 // Closes a list form before it is shown again with its new rows. A form whose OK is still at work is open over it, so the
 // top one is not the list: closing that one left the old list under the new one after every OK (2026-12-30).
 function closeList() {
