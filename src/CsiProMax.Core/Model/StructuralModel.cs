@@ -16,8 +16,13 @@ public sealed class StructuralModel
     public Units Units { get; set; } = new();
     /// <summary>The other lines of the file's CONTROLS section (preferences), as read.</summary>
     public List<string> Controls { get; set; } = [];
-    /// <summary>Bottom first: the base level (height 0, its elevation set), then each story going up.</summary>
+    /// <summary>Bottom first: the base level (height 0, its elevation set), then each story going up. With several towers
+    /// (<see cref="Towers"/>) it is the program's list turned over: the last tower's base and stories, then the one before it.</summary>
     public List<Story> Stories { get; set; } = [];
+    /// <summary>ETABS's towers, in its own order; null while the model does not allow several (Options > Allow Multiple Towers).
+    /// With two or more, every story and grid system goes by its full name, "T1-Story2", as ETABS writes it everywhere but in
+    /// the lines that make them (<see cref="Model.Towers"/>).</summary>
+    public List<TowerDef>? Towers { get; set; }
     public string GridSystem { get; set; } = "G1";
     public List<string> GridSystemExtra { get; set; } = ["TYPE", "\"CARTESIAN\"", "BUBBLESIZE", "1.25"];
     public List<GridLine> Grids { get; set; } = [];
@@ -118,10 +123,24 @@ public sealed class StructuralModel
     /// <summary>The elevation of the top of a story (the base level's own elevation for index 0).</summary>
     public double Elevation(int storyIndex)
     {
-        var z = Stories[0].Elevation;
-        for (var i = 1; i <= storyIndex; i++) z += Stories[i].Height;
+        var first = BaseOf(storyIndex);
+        var z = Stories[first].Elevation;
+        for (var i = first + 1; i <= storyIndex; i++) z += Stories[i].Height;
         return z;
     }
+
+    /// <summary>Is this level the bottom one of its tower (the model's base when there are no towers)?</summary>
+    public bool IsBase(int storyIndex) => storyIndex == 0 || Towers is not null && storyIndex > 0 && Stories[storyIndex].Tower != Stories[storyIndex - 1].Tower;
+
+    /// <summary>The place in <see cref="Stories"/> of the bottom level of the tower a story is in.</summary>
+    public int BaseOf(int storyIndex)
+    {
+        while (storyIndex > 0 && !IsBase(storyIndex)) storyIndex--;
+        return Math.Max(0, storyIndex);
+    }
+
+    /// <summary>The stories above a base: every level that has a height, in every tower.</summary>
+    [JsonIgnore] public IEnumerable<Story> AboveBase => Stories.Where((_, i) => !IsBase(i));
 
     public PlanPoint? Point(string name) => Points.Find(p => p.Name == name);
     public LineObject? Line(string label) => Lines.Find(l => l.Label == label);
@@ -142,6 +161,20 @@ public sealed class Story
     public double Height { get; set; }
     /// <summary>Only the base level carries an elevation; the others follow from the heights.</summary>
     public double Elevation { get; set; }
+    /// <summary>The tower the story is in; null when the model does not allow several.</summary>
+    public string? Tower { get; set; }
+    public List<string> Extra { get; set; } = [];
+}
+
+/// <summary>A tower of an ETABS model: a list of stories and grid systems of its own.</summary>
+public sealed class TowerDef
+{
+    public string Name { get; set; } = "";
+    /// <summary>Its colour (r,g,b) and notes, which ETABS keeps in its own file and tables only: its text has the name alone.</summary>
+    public string? Color { get; set; }
+    public string? Notes { get; set; }
+    /// <summary>The name the tower had in the file the model was opened from: a tower renamed since is not one deleted and another added.</summary>
+    public string? InFile { get; set; }
     public List<string> Extra { get; set; } = [];
 }
 

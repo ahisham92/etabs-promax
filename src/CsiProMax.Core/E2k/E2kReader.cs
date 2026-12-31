@@ -72,6 +72,7 @@ public static class E2kReader
         model.Stories = storiesTopFirst;
         if (model.Stories.Count > 0 && model.Stories[0].Height != 0)
             model.Stories.Insert(0, new Story { Name = "Base" });
+        Towers.Read(model);
         PanelObjectsText.Take(model); // strain gauges
         SoilText.Take(model); // soil profiles and column footings
         foreach (var line in panels) PanelsKept.TakeLine(model, line);
@@ -101,6 +102,9 @@ public static class E2kReader
                 return true;
             case "TITLE2":   // the name of the model; TITLE1 (the company) is kept as read
                 model.Title = Name(0);
+                return true;
+            case "TOWER":
+                (model.Towers ??= []).Add(new TowerDef { Name = Name(0), Extra = rest.Skip(1).ToList() });
                 return true;
             case "STORY":
             {

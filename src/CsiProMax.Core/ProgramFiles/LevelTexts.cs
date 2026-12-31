@@ -36,6 +36,14 @@ public static class LevelTexts
         return Text() && bytes.AsSpan(own, at - own).IndexOf("\"$type\""u8) >= 0 ? starts : null;
     }
 
+    /// <summary>The field of a file that starts with these texts, or null in one that keeps none.</summary>
+    internal static (Value Field, List<int> Starts)? Of(ProgramModel model, long levels, string what = "a tower added or deleted")
+    {
+        var record = Enumerable.Range(1, model.SectionCount).SelectMany(s => model.Section(s).All("AutoDeskModel")).FirstOrDefault();
+        if (record?.Items is not [.., { Bytes.Length: > 0 } last]) return null;
+        return (last, Starts(last.Bytes, levels) ?? throw new InvalidDataException($"Not changed without the program: {what} in a model whose texts for each level are not as ETABS keeps them."));
+    }
+
     /// <summary>The bytes with three empty texts for a level added at a place counted from the base, as ETABS's own saves hold.</summary>
     public static byte[] Add(byte[] bytes, List<int> starts, int place) => [.. bytes.AsSpan(0, starts[place]), 0, 0, 0, .. bytes.AsSpan(starts[place])];
 
@@ -50,8 +58,6 @@ public sealed partial class EdbEdits
     (Value Field, List<int> Starts)? LevelTextsOf(long levels, string what)
     {
         if (IsSafeFile) return null;
-        var record = Enumerable.Range(1, Model.SectionCount).SelectMany(s => Model.Section(s).All("AutoDeskModel")).FirstOrDefault();
-        if (record?.Items is not [.., { Bytes.Length: > 0 } last]) return null;
-        return (last, LevelTexts.Starts(last.Bytes, levels) ?? throw Refused($"{what} in a model whose texts for each level are not as ETABS keeps them"));
+        return LevelTexts.Of(Model, levels + HiddenLevels.All, what);
     }
 }

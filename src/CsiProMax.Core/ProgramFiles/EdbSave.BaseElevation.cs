@@ -9,10 +9,12 @@ public static partial class EdbSave
     /// the base is the same story in both; the other stories' heights are their own steps.</summary>
     static void BaseElevationPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
     {
-        if (was.Stories.Count == 0 || now.Stories.Count == 0) return;
-        var (a, b) = (was.Base, now.Base);
-        if (a.Name != b.Name || a.Elevation == b.Elevation) return;
-        var elevation = b.Elevation;
-        Do($"base {b.Name} elevation {N(elevation)}", e => e.SetBaseElevation(elevation));
+        // Each tower has a base of its own.
+        for (var i = 0; i < now.Stories.Count; i++)
+        {
+            if (!now.IsBase(i) || was.StoryIndex(now.Stories[i].Name) is not (>= 0 and var at) || !was.IsBase(at) || was.Stories[at].Elevation == now.Stories[i].Elevation) continue;
+            var elevation = now.Stories[i].Elevation;
+            Do($"base {now.Stories[i].Name} elevation {N(elevation)}", e => e.SetBaseElevation(elevation));
+        }
     }
 }

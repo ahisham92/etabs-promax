@@ -186,6 +186,7 @@ public static partial class EdbSave
             }
             DesignKept.IntoLog(target);
         }
+        if (SaveTowers(file, source, before, target, output, shapes) is { } towersFirst) return towersFirst; // EdbSave.Towers.cs
         if (SaveRenamed(file, source, before, target, output, shapes) is { } renamedFirst) return renamedFirst; // EdbSave.DefinitionRenames.cs
         SlabDefs.TendonsFollowStories(target, SlabDefs.StoryLevels(before)); // a model whose stories were moved by an older Engine
         OutputStationsToText(target);
@@ -630,7 +631,7 @@ public static partial class EdbSave
             var known = writer.Unproven.Count;
             try
             {
-                step(writer);
+                writer.Run(what, step); // on the stories of the tower it names alone (EdbEdits.Towers.cs)
                 if (safe20 && writer.Unproven.Count == known && (safe203 || Safe20Unproven(what))) writer.SayNotProven(what);
                 // A derived step is one no SAFE save shows (SafeDerived), so it is named too: a first modal case, a used pattern's loads.
                 if (safe227 && !SafeWrites(what)) writer.SayNotProven(what);
@@ -640,6 +641,7 @@ public static partial class EdbSave
                 refused.Add($"{what}: {e.Message}");
             }
         }
+        writer.Whole();
         if (refused.Count > 0) return new Result(false, edits, refused);
         // A steel section an Engine from 0.4.113 to 0.4.119 saved closes ETABS at Define > Frame Sections (EdbEdits.SteelOutlines.cs).
         var mended = writer.MendOutlines(ModelUnits.LengthM(before.Units.Length) ?? 1);
@@ -2115,7 +2117,7 @@ public static partial class EdbSave
             var si = StoryIndex(a.Story);
             var (lab, story) = (a.Label, a.Story);
             planned.Add(("frame", lab, story));
-            if (line.Kind == LineKind.Column && line.PointI == line.PointJ && line.StoriesBelowI >= 1 && (line.StoriesBelowI == 1 || !(names.Safe20 || names.Safe227)) && si >= line.StoriesBelowI && now.Point(line.PointI) is { } p)
+            if (line.Kind == LineKind.Column && line.PointI == line.PointJ && line.StoriesBelowI >= 1 && (line.StoriesBelowI == 1 || !(names.Safe20 || names.Safe227)) && si >= line.StoriesBelowI && now.Point(line.PointI) is { Below: 0 } p)
             {
                 var foot = si - line.StoriesBelowI;
                 var (zb, zt) = (now.Elevation(foot), now.Elevation(si));
@@ -2123,7 +2125,7 @@ public static partial class EdbSave
                 var below = now.Stories[foot].Name;
                 // ETABS gives a new base joint the pinned restraint (R02); a copy (Replicate radial or mirror of a column
                 // standing on the base) keeps what the Engine gave it, free or otherwise, and its local axis angle.
-                var baseRestraint = foot == 0 ? (now.PointAssigns.Find(x => x.Point == p.Name && x.Story == below)?.Restraint ?? "") : null;
+                var baseRestraint = now.IsBase(foot) ? (now.PointAssigns.Find(x => x.Point == p.Name && x.Story == below)?.Restraint ?? "") : null;
                 var angle = Number(a.Extra, "ANG") ?? 0;
                 Do($"{label}: {section}", e =>
                 {
@@ -2198,7 +2200,7 @@ public static partial class EdbSave
             // its level (DZ): its joints are added first where the file has none.
             // A column inside one story between two points (a vertical member drawn as a brace, kept as ETABS keeps it, R32)
             // goes the same way: the writer makes a vertical one a column.
-            if ((line.Kind == LineKind.Brace || line.Kind == LineKind.Column && (line.PointI != line.PointJ || line.StoriesBelowI > 1)) && line.StoriesBelowI >= 0 && si - line.StoriesBelowI >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
+            if ((line.Kind == LineKind.Brace || line.Kind == LineKind.Column && (line.PointI != line.PointJ || line.StoriesBelowI > 1 || now.Point(line.PointI) is { Below: not 0 })) && line.StoriesBelowI >= 0 && si - line.StoriesBelowI >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
             {
                 var below = now.Stories[si - line.StoriesBelowI].Name;
                 var (zb, zt) = (now.Elevation(si - line.StoriesBelowI), now.Elevation(si));

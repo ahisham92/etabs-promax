@@ -201,7 +201,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
         // Z(...) just before it held 0, so it must see that Z here too. Read into a fresh list on its own, a top-level
         // Y(...) never read its fields and a section that ReadSection reads whole was refused (Ehab 2026-12-14, PR 761,
         // who wrapped Section.19.14@8's Z(...) Y(...) in a group to get past it).
-        Value? previous = null;
+        Value? previous = null, begun = null; // begun: an F(...) list's first item, for the E(...) with the others (the second tower, 2026-12-31)
         using var written = new MemoryStream();
         bool Same(int from, int to, IEnumerable<Value> values)
         {
@@ -214,12 +214,14 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             if (f.Kind is not (Kind.List or Kind.ListNoFlag) || (f.Kind == Kind.List && Flag(at, end, "list") == 0))
             {
                 var values = new List<Value>();
-                if (previous is not null) values.Add(previous);
+                if (f.Kind == Kind.RestOfList && begun is not null) values.Add(begun);
+                else if (previous is not null) values.Add(previous);
                 var known = values.Count;
                 var from = at;
                 at = Read(f, at, values, end);
                 same &= Same(from, at, values.Skip(known));
                 if (values.Count > known) previous = values[^1];
+                if (previous?.Kind == Kind.FirstOfList) begun = previous;
                 continue;
             }
             previous = new Value { Kind = f.Kind, Name = f.Name };

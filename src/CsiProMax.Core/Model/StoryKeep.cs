@@ -158,7 +158,7 @@ public static class StoryKeep
         (string, string)? Point(string name, string story) => story == kept.Gone ? (kept.Points.GetValueOrDefault(name, name), kept.Above) : null;
         (string, string)? Line(string name, string story) => kept.Lines.TryGetValue((name, story), out var to) ? to : null;
         (string, string)? Area(string name, string story) => kept.Areas.TryGetValue((name, story), out var to) ? to : null;
-        Follow(m, kept.Gone, kept.Above, kept.Below, Point, Line, Area);
+        Follow(m, story => story == kept.Gone ? (kept.Above, kept.Below) : null, Point, Line, Area);
     }
 
     /// <summary>Everything that names a frame or an area by its label and story takes the new label: its assignments and loads, and
@@ -166,12 +166,14 @@ public static class StoryKeep
     public static void FollowLabels(StructuralModel m, IReadOnlyDictionary<string, string> frames, IReadOnlyDictionary<string, string> areas)
     {
         var stories = m.Stories.Select(s => s.Name).Concat(m.LineAssigns.Select(a => a.Story)).Concat(m.AreaAssigns.Select(a => a.Story)).ToHashSet(StringComparer.Ordinal);
-        Follow(m, null, "", "", (_, _) => null,
+        Follow(m, _ => null, (_, _) => null,
             (name, story) => stories.Contains(story) && frames.TryGetValue(name, out var to) ? (to, story) : null,
             (name, story) => stories.Contains(story) && areas.TryGetValue(name, out var to) ? (to, story) : null);
     }
 
-    static void Follow(StructuralModel m, string? gone, string above, string below, Func<string, string, (string, string)?> Point, Func<string, string, (string, string)?> Line, Func<string, string, (string, string)?> Area)
+    /// <summary>The same for any change of what an object is called (a tower renamed or its objects given to another one too):
+    /// <paramref name="Story"/> gives the story a story named alone becomes, and the one it becomes where a load starts at it.</summary>
+    internal static void Follow(StructuralModel m, Func<string, (string Above, string Below)?> Story, Func<string, string, (string, string)?> Point, Func<string, string, (string, string)?> Line, Func<string, string, (string, string)?> Area)
     {
         foreach (var a in m.LineAssigns) if (Line(a.Label, a.Story) is var (l, s)) (a.Label, a.Story) = (l, s);
         foreach (var a in m.AreaAssigns) if (Area(a.Label, a.Story) is var (l, s)) (a.Label, a.Story) = (l, s);
@@ -194,13 +196,13 @@ public static class StoryKeep
             var changed = false;
             // A strip, support line, slab panel or gauge names its story once and its points after it: they are the points the kept
             // structure now stands on (F13 of ETABS 23.2, 2026-12-31: strip RST1 on "1" and "2" at Story1 is on "22" and "23" at Story2).
-            if (gone is not null && t.Count > 3 && t[0] is "STRIP" or "SUPPORTLINE" or "SLABPANEL" or "LINEGAUGEOBJECT" or "AREAGAUGEOBJECT" && (t[0] == "STRIP" ? t.IndexOf("STORY") + 1 : 2) is var on and > 1 && E2k.E2kText.Unquote(t[on]) == gone)
+            if (t.Count > 3 && t[0] is "STRIP" or "SUPPORTLINE" or "SLABPANEL" or "LINEGAUGEOBJECT" or "AREAGAUGEOBJECT" && (t[0] == "STRIP" ? t.IndexOf("STORY") + 1 : 2) is var on and > 1 && E2k.E2kText.Unquote(t[on]) is var at && Story(at) is var (up, _))
             {
                 for (var k = on + 1; k < t.Count; k++)
                 {
-                    if (E2k.E2kText.IsQuoted(t[k]) && (t[0] == "STRIP" ? t[k - 1] == "POINT" : !t[0].EndsWith("GAUGEOBJECT", StringComparison.Ordinal) || k % 2 == 1) && Point(E2k.E2kText.Unquote(t[k]), gone) is var (p, _)) t[k] = E2k.E2kText.Quote(p);
+                    if (E2k.E2kText.IsQuoted(t[k]) && (t[0] == "STRIP" ? t[k - 1] == "POINT" : !t[0].EndsWith("GAUGEOBJECT", StringComparison.Ordinal) || k % 2 == 1) && Point(E2k.E2kText.Unquote(t[k]), at) is var (p, _)) t[k] = E2k.E2kText.Quote(p);
                 }
-                t[on] = E2k.E2kText.Quote(above);
+                t[on] = E2k.E2kText.Quote(up);
                 return true;
             }
             for (var k = 1; k < t.Count; k++)
@@ -216,7 +218,7 @@ public static class StoryKeep
                         : word.StartsWith("AREA", StringComparison.Ordinal) ? Area(name, story) : Line(name, story) ?? Area(name, story);
                     if (to is var (l, s)) { (t[k], t[k + 1], changed) = (E2k.E2kText.Quote(l), E2k.E2kText.Quote(s), true); k++; continue; }
                 }
-                if (name == gone && (t[k - 1] is "STORY" or "TOPSTORY" or "BOTTOMSTORY" || k == 2 && (t[0].EndsWith("DATA", StringComparison.Ordinal) || t[0].EndsWith("OVERWRITES", StringComparison.Ordinal) || t[0].StartsWith("TENDON", StringComparison.Ordinal)))) (t[k], changed) = (E2k.E2kText.Quote(t[k - 1] == "BOTTOMSTORY" ? below : above), true); // an auto load that starts there starts at the story below (F21 of ETABS 23.2, 2026-12-31)
+                if ((t[k - 1] is "STORY" or "TOPSTORY" or "BOTTOMSTORY" || k == 2 && (t[0].EndsWith("DATA", StringComparison.Ordinal) || t[0].EndsWith("OVERWRITES", StringComparison.Ordinal) || t[0].StartsWith("TENDON", StringComparison.Ordinal))) && Story(name) is var (above, below)) (t[k], changed) = (E2k.E2kText.Quote(t[k - 1] == "BOTTOMSTORY" ? below : above), true); // an auto load that starts there starts at the story below (F21 of ETABS 23.2, 2026-12-31)
             }
             return changed;
         }
@@ -237,7 +239,7 @@ public static class StoryKeep
                         var (joints, shells) = (table.Contains("Joint", StringComparison.Ordinal) || table.Contains("Point", StringComparison.Ordinal),
                             table.Contains("Area", StringComparison.Ordinal) || table.Contains("Slab", StringComparison.Ordinal) || table.Contains("Floor Assign", StringComparison.Ordinal));
                         if (row.TryGetValue("Label", out var label) && (joints ? Point(label, on) : shells ? Area(label, on) : Line(label, on) ?? Area(label, on)) is var (l, s)) (row["Label"], row["Story"]) = (l, s);
-                        else if (on == gone) row["Story"] = above;
+                        else if (Story(on) is var (above, _)) row["Story"] = above;
                     }
     }
 }

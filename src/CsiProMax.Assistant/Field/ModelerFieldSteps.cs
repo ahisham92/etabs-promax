@@ -93,6 +93,7 @@ public static class ModelerFieldSteps
         ctx.Offer(ModelerTools.All);
         ctx.Offer(ProgramTools.Modeler);
         ctx.Offer(HandTools.All);
+        ctx.Offer(TowerTools.All);
         ctx.Offer(TableTools.All);
         ctx.Offer(LateralTools.All);
         ctx.Offer(CaseTools.All);

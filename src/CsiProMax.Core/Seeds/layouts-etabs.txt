@@ -7,7 +7,7 @@
 # 22.6, 22.7, 23.0, 23.2). "-d" marks a value an older record does not have, so the ones after it keep today's places.
 
 # Section 1: project, units, options, diaphragms, towers, stories, grids
-Section@1: o*5 N(o):MassSources o*26 L(o) L(o) i L(o) M(i)*11 V1915(i)   # field 5: the mass sources after their count, the last 4 bytes of the analysis model info (two in the E1-E5 saves of 2026-12-14, CPM-MS3 and MsSrc1)
+Section@1: o*5 N(o):MassSources o*26 L(o) F(o) i L(o) M(i)*11 V1915(i) E(o i L(o) M(i)*11 V1915(i))   # field 5: the mass sources after their count, the last 4 bytes of the analysis model info (two in the E1-E5 saves of 2026-12-14, CPM-MS3 and MsSrc1)
 UsageInfo@1: b b s
 ProjectStartup@1: s:Guid i i i i O i O
 CSI.CSICommon.cDisplayUnitSet@3: i i s:Guid b i s:DictType N(O) b
@@ -591,7 +591,7 @@ S_StripSpanResult@2: b*96 L(o) L(o) L(o) L(o)
 # ETABS 20.0 (file format 19.14), learnt from the field tests' saves on Ehab's PC (0.4.114 rerun, 2026-12-13: 252 saves of
 # real models and the field test's own model, gap E14). A Class.19.14@n line is for ETABS 20.0 files only, where 20.0 writes
 # a record differently with the same format number. Stretches kept as read (x, r) are settings the Engine never changes.
-Section.19.14@1: o*5 -L:MassSources o*26 L(o) L(o) i L(o) M(i)*11 i   # one record fewer than format 32 lists, since the mass sources are read inside the analysis model info (Ehab 2026-12-14)
+Section.19.14@1: o*5 -L:MassSources o*26 L(o) F(o) i L(o) M(i)*11 i E(o i L(o) M(i)*11 i)   # one record fewer than format 32 lists, since the mass sources are read inside the analysis model info (Ehab 2026-12-14)
 Section.19.14@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
 Section.19.16@8: o:Steel o:SteelJoist o:Concrete o:RebarRules o:Composite o:CompositeColumn b b L(o:CompositeColumnData) L(o:WallPier) L(o:WallSpandrel) o:WallPreferences b b (Z(L(o:WallSection):PierSections L(o:WallOverwrite) L(o:WallSection):SpandrelSections L(o:SpandrelOverwrite)) Y(L(o:WallSection) L(o:WallSection))):Walls b o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories
 Section.19.14@8: o:Steel o:SteelJoist o:Concrete o:RebarRules o:Composite L(o:CompositeOverwrite) o:CompositeColumn b b L(o:CompositeColumnData) L(o:WallPier) L(o:WallSpandrel) o:WallPreferences b b (Z(L(o:WallSection):PierSections L(o:WallOverwrite) L(o:WallSection):SpandrelSections L(o:SpandrelOverwrite)) Y(L(o:WallSection) L(o:WallSection))):Walls b o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories   # 20.0 keeps the steel overwrites and the design optimisation targets at the end of the steel preferences (SteelPreferences.19.14@12), and the wall sections after the wall preferences; the composite overwrites follow the composite preferences, and the byte before the piers is the composite column data list, empty in most models (AISC 360-10 Example 003 has one). A model with designed walls writes 1 after the wall preferences, then its pier sections, pier overwrites, spandrel sections and spandrel overwrites; others write 0 and two empty lists (Model-J and RC-PN, Ehab 2026-12-14). Z and Y are bracketed together, so the section check reads them as one field
