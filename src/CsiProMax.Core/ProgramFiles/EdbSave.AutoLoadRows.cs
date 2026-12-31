@@ -105,15 +105,16 @@ public static partial class EdbSave
         var key = wind ? "WIND" : "SEISMIC";
         static string V(Dictionary<string, string> r, string k) => r.GetValueOrDefault(k)?.Trim() ?? "";
         var lines = new List<string> { E2kText.Line(wind ? [key, E2kText.Quote(pattern), E2kText.Quote("User Loads"), "REVERSIBLE", E2kText.Quote(rows.Exists(r => V(r, "Reversible").Equals("Yes", StringComparison.OrdinalIgnoreCase)) ? "Yes" : "No")] : [key, E2kText.Quote(pattern), E2kText.Quote("User Loads")]) };
+        // Load at CM? No: each row stands at its own X and Y, and no ECC is said (U24b of ETABS 23.2, 2026-12-31).
+        var atPoint = !wind && rows.Exists(r => V(r, "LoadAtCM").Equals("No", StringComparison.OrdinalIgnoreCase));
         foreach (var r in rows)
         {
             var (story, diaphragm) = (V(r, "Story"), V(r, "Diaphragm"));
             if (V(r, "SetNumber") is not ("" or "1")) { why = $"load set {V(r, "SetNumber")}; only load set 1 was saved"; return null; }
-            if (V(r, "LoadAtCM").Equals("No", StringComparison.OrdinalIgnoreCase)) { why = "loads at a point of their own (Load at CM? No), which no save of ETABS's has shown"; return null; }
             if (m.Stories.Skip(1).All(s => s.Name != story)) { why = story.Length == 0 ? "a row with no story" : $"there is no story {story}"; return null; }
             if (m.Diaphragms.All(d => d.Name != diaphragm)) { why = diaphragm.Length == 0 ? "a row with no diaphragm" : $"there is no diaphragm {diaphragm}"; return null; }
             var words = new List<string> { key, E2kText.Quote(pattern), wind ? E2kText.Quote("USERLOAD") : "USERLOAD", "SET", wind ? E2kText.Quote("1") : "1", E2kText.Quote(story), E2kText.Quote(diaphragm) };
-            foreach (var (field, word, always, own) in wind ? new[] { ("Fx", "FX", false, 0.0), ("Fy", "FY", false, 0), ("Mz", "MZ", false, 0), ("X", "XLOC", true, 0), ("Y", "YLOC", true, 0) } : [("Fx", "FX", false, 0.0), ("Fy", "FY", false, 0), ("Mz", "MZ", false, 0), ("EccRatio", "ECC", true, 0.05)])
+            foreach (var (field, word, always, own) in wind || atPoint ? new[] { ("Fx", "FX", false, 0.0), ("Fy", "FY", false, 0), ("Mz", "MZ", false, 0), ("X", "XLOC", true, 0), ("Y", "YLOC", true, 0) } : [("Fx", "FX", false, 0.0), ("Fy", "FY", false, 0), ("Mz", "MZ", false, 0), ("EccRatio", "ECC", true, 0.05)])
             {
                 var value = own;
                 if (V(r, field).Length > 0 && !E2kText.TryNumber(V(r, field), out value)) { why = $"{field} {V(r, field)} is not a number"; return null; }

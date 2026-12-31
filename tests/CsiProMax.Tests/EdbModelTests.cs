@@ -472,6 +472,11 @@ static class EdbModelTests
             text = Objects(wind: area);
             Check(Has(text, "WIND \"W\" \"ASCE 7-10\" EXPOSUREFROM \"AREAS\" TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" SPEED 97 EXPOSURE \"D\" KZT 1.03 GUSTFACTOR 0.86 KD 0.82")
                 && !text.Contains("WINDEXPOSURE"), "exposure from the areas: no Cp, case or exposure sets");
+            // An open structure, exposure from the frames (T17, 2026-12-31).
+            (area.Items![19], area.Items[47]) = (Int(3), Dbl(0.21));
+            text = Objects(wind: area);
+            Check(Has(text, "WIND \"W\" \"ASCE 7-10\" EXPOSUREFROM \"FRAMES\" TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" SPEED 97 EXPOSURE \"D\" KZT 1.03 GUSTFACTOR 0.86 KD 0.82 SGRATIO 0.21")
+                && !text.Contains("WINDEXPOSURE"), "exposure from the frames");
             var ec1 = Rec("AutoWindLoad", 11, 113, (1, Int(16)), (4, Int(3)), (11, Int(1)), (13, Int(2)), (19, Int(1)), (20, Dbl(0.7)), (21, Dbl(0.4)), (27, exposure),
                 (87, Dbl(1.2)), (88, Dbl(31)), (89, Int(3)), (90, Dbl(1.15)), (91, Dbl(0.9)), (92, Dbl(0.95)));
             Check(Has(Objects(wind: ec1), "WIND \"W\" \"EUROCODE1 2005\" EXPOSUREFROM \"DIAPHRAGMS\" WINDWARDCP 0.7 LEEWARDCP 0.4 TOPSTORY \"Story1\" BOTTOMSTORY \"Base\" " +

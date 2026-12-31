@@ -329,7 +329,7 @@ static class EdbOwnDefinitionTests
                     Check(back.Section(4).Items![2].Items!.All(a => a.Field("Pier")!.Number == 0 && a.Field("Diaphragm")!.Number == 0), "nothing has a pier or diaphragm");
                     var read = EdbModel.Read(ProgramFile.Read(bytes));
                     Check(read.Diaphragms.Single().Name == "D1", "one free D1");
-                    Check(e.Unproven.Count(u => u.Contains("ETABS always keeps one", StringComparison.Ordinal)) == 3, "each is said: " + string.Join(" | ", e.Unproven)); // ETABS itself
+                    Check(e.Unproven.Count(u => u.Contains("ETABS's forms always keep one", StringComparison.Ordinal)) == 3, "each is said: " + string.Join(" | ", e.Unproven)); // ETABS itself
                 }
                 finally { File.Delete(output); }
             });

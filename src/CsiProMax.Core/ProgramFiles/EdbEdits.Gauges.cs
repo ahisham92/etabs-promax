@@ -36,6 +36,10 @@ public sealed partial class EdbEdits
     /// <summary>The joint numbers the strain gauges stand on.</summary>
     IEnumerable<Value> GaugeJoints() => IsSafe20 ? [] : new[] { false, true }.SelectMany(q => GaugesIn(Model, q)).SelectMany(g => g.Field("Joints")?.Items ?? []).Where(v => v.Number > 0);
 
+    // A walking vibration counts its story from the top too. ETABS 23.2 leaves the number as it was when a story goes, so its vibration
+    // stands on another floor (F13: "Base"); ours goes with its floor (2026-12-31).
+    IEnumerable<Value> WalkingStories() => Model.Section(LoadsSection).All("WalkingVibration").Where(w => w.Items is { Count: > 6 }).Select(w => w.Items![6]);
+
     IEnumerable<Value> GaugeStories() => IsSafe20 ? [] : new[] { false, true }.SelectMany(q => GaugesIn(Model, q)).Select(g => g.Field("Story")!);
 
     /// <summary>Why a gauge property can't be written, or null.</summary>

@@ -22,8 +22,8 @@ static class EdbStoryDeleteTests
         yield return ("story delete: with its structure kept nothing moves, and loads, groups, openings and walls follow to the story above", KeptInEngine);
         // F01 to F03 of 2026-12-31 (ETABS 23.2 by hand): a wall and a column over two stories, Story1 and Story2 deleted with the structure kept.
         if (Environment.GetEnvironmentVariable("CPM_STORY_KEEP") is { Length: > 0 } keeps)
-            foreach (var (save, gone) in new[] { ("F02", "Story1"), ("F03", "Story2") })
-                yield return ($"edb story delete: {gone} with its structure kept, as ETABS saved it ({save}; CPM_STORY_KEEP)", () => AsEtabs(Path.Combine(keeps, "F01.EDB"), Path.Combine(keeps, save + ".EDB"), gone, keep: true));
+            foreach (var (save, gone, from) in new[] { ("F02", "Story1", "F01"), ("F03", "Story2", "F01"), ("F13", "Story1", "F13-0") })
+                yield return ($"edb story delete: {gone} with its structure kept, as ETABS saved it ({save}; CPM_STORY_KEEP)", () => AsEtabs(Path.Combine(keeps, from + ".EDB"), Path.Combine(keeps, save + ".EDB"), gone, keep: true));
         if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is not { Length: > 0 } folder) yield break;
         // ETABS 23.2's own saves of the delete (script ST1, 2026-12-23): ST1 before, ST2D Story2 deleted, ST3D Story1, the lowest, deleted, each
         // by Story Data > Delete Existing Structure at Story.
@@ -102,6 +102,8 @@ static class EdbStoryDeleteTests
             m.UnparsedLines["AREA CONNECTIVITIES"] = ["  AREA \"A1\"  AREA  3  \"1\"  \"2\"  \"3\"  0  0  0  "];
             m.AreaAssigns.Add(new AreaAssign { Label = "A1", Story = "S1" });
             m.Passthrough.Add(new RawSection { Heading = GroupDefs.Heading, Lines = ["  GROUP \"G\"  POINT \"1\"  \"S1\"", "  GROUP \"G\"  LINE \"B1\"  \"S1\"", "  GROUP \"G\"  AREA \"W1\"  \"S1\"", "  GROUP \"G\"  LINE \"B1\"  \"S2\""] });
+            m.Passthrough.Insert(0, new RawSection { Heading = "STRIP OBJECT CONNECTIVITIES", Lines = ["  STRIP \"MS1\"  STORY \"S1\"  NUMSEGS 1  POINT \"1\"  WALEFT 1  WARIGHT 1", "  STRIP \"MS1\"  STORY \"S1\"  POINT \"2\"  WBLEFT 1  WBRIGHT 1",
+                "  SUPPORTLINE \"1\"  \"S1\"  \"1\"  \"2\"", "  LINEGAUGEOBJECT \"1\"  \"S1\"  \"1\"  \"0\"  \"2\"  \"0\"", "  STRIP \"MS2\"  STORY \"S2\"  POINT \"2\"  WBLEFT 1  WBRIGHT 1"] });
             return m;
         }
         var m = Four();
@@ -116,6 +118,9 @@ static class EdbStoryDeleteTests
         Check(string.Join(" ", m.LineLoads.Select(l => l.Object + l.Story)) == "B2S2 B1S2 B1S3" && string.Join(" ", m.PointLoads.Select(l => l.Object + l.Story)) == "5S2 2S2 2S3", "loads");
         var groups = string.Join("|", m.Passthrough[^1].Lines.Select(l => string.Join(" ", l.Split(' ', StringSplitOptions.RemoveEmptyEntries))));
         Check(groups == "GROUP \"G\" POINT \"4\" \"S2\"|GROUP \"G\" LINE \"B2\" \"S2\"|GROUP \"G\" AREA \"W2\" \"S2\"|GROUP \"G\" LINE \"B1\" \"S2\"", groups);
+        // Strips, support lines and gauges stay where they are too, on the kept points (F13, ETABS 23.2, 2026-12-31).
+        var strips = string.Join("|", m.Passthrough[0].Lines.Select(l => string.Join(" ", l.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Replace("\"", "")));
+        Check(strips == "STRIP MS1 STORY S2 NUMSEGS 1 POINT 4 WALEFT 1 WARIGHT 1|STRIP MS1 STORY S2 POINT 5 WBLEFT 1 WBRIGHT 1|SUPPORTLINE 1 S2 4 5|LINEGAUGEOBJECT 1 S2 4 0 5 0|STRIP MS2 STORY S2 POINT 2 WBLEFT 1 WBRIGHT 1", strips);
         Check(m.UnparsedLines["AREA CONNECTIVITIES"].Single().Contains("\"A2\"") && m.UnparsedLines["AREA CONNECTIVITIES"].Single().Contains("\"6\""), m.UnparsedLines["AREA CONNECTIVITIES"].Single());
         // The top story's structure goes to the story below, above its level (F03, ETABS 23.2, 2026-12-31).
         m = Four();
@@ -139,16 +144,18 @@ static class EdbStoryDeleteTests
             ctx.Tool("define_stories", JsonSerializer.Serialize(new { keep_structure = keep ? new[] { gone } : [], stories = engine.Model.Stories.Skip(1).Where(s => s.Name != gone).Select(s => new { name = s.Name, was = s.Name, height = s.Height + (keep && s.Name == up ? under : 0) }) }));
             Check(ctx.Steps.All(s => s.Ok), string.Join("; ", ctx.Steps.Where(s => !s.Ok).Select(s => s.Name + ": " + s.Detail)));
             var theirs = EdbSave.Open(etabs);
-            var said = EdbSave.Differences(engine.Model, theirs).Where(d => !d.Contains("File saved as")).ToList();
+            var said = EdbSave.Differences(engine.Model, theirs).Where(d => !d.Contains("File saved as") && !d.Contains(": WALKINGVIBRATION ")).ToList(); // ETABS leaves one of the story on the base (F13); ours goes with its floor
             Check(said.Count == 0, $"the Engine's model, {said.Count} differences: " + string.Join(" | ", said.Take(40)));
             var r = EdbSave.Save(file, engine.Model, output);
             Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused.Take(20)));
-            var left = EdbSave.Differences(EdbSave.Open(output), theirs).Where(d => !d.Contains("File saved as")).ToList();
+            var left = EdbSave.Differences(EdbSave.Open(output), theirs).Where(d => !d.Contains("File saved as") && !d.Contains(": WALKINGVIBRATION ")).ToList(); // ETABS leaves one of the story on the base (F13); ours goes with its floor
             Check(left.Count == 0, $"the file, {left.Count} differences: " + string.Join(" | ", left.Take(40)));
             // Record by record too: the bays and the objects are ETABS's, but for what an analysis left in the slab and what is selected.
             if (keep)
             {
                 var diffs = ProgramFileDiff.Of(ProgramModel.Open(output), ProgramModel.Open(etabs), new HashSet<int> { 1, 2, 5, 6, 7, 8, 9, 10, 11 }).Where(d => !d.Path.Contains("/Shell@30/") && !d.Path.EndsWith("/Selected", StringComparison.Ordinal)).ToList();
+                // A gauge's story is left as it was by ETABS, as a walking vibration's is. The top story's mark on what rose to it: ETABS set it in F02 and ST3K and not in F13, so its own files hold both.
+                if (Path.GetFileName(etabs) == "F13.EDB") diffs.RemoveAll(d => d.Path.EndsWith("/LineStrinGauge@5/Story", StringComparison.Ordinal) || d.Path.EndsWith("/Joint@8/20/0", StringComparison.Ordinal) || d.Path.EndsWith("/Frame@17/127/0", StringComparison.Ordinal));
                 Check(diffs.Count == 0, $"the records, {diffs.Count} differences: " + string.Join(" | ", diffs.Take(30).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
             }
         }
@@ -190,7 +197,7 @@ static class EdbStoryDeleteTests
             Check(r.Refused.Count == 0, $"{gone.Name} refused: " + string.Join(" | ", r.Refused.Take(60)));
             var back = EdbSave.Open(output);
             Check(back.Stories.All(s => s.Name != gone.Name) && back.Stories.Count == stories.Count, "stories: " + string.Join(", ", back.Stories.Select(s => s.Name)));
-            var left = EdbSave.Differences(back, engine.Model).Where(d => !d.Contains("File saved as")).ToList();
+            var left = EdbSave.Differences(back, engine.Model).Where(d => !d.Contains("File saved as") && !d.Contains(": WALKINGVIBRATION ")).ToList(); // ETABS leaves one of the story on the base (F13); ours goes with its floor
             Check(left.Count == 0, $"{left.Count} differences: " + string.Join(" | ", left.Take(8)));
             var lost = supports.Except(back.PointAssigns.Where(p => p.Restraint is { Length: > 0 }).Select(p => $"{p.Point}@{p.Story} {p.Restraint}")).ToList();
             Check((supports.Count > 0 || which == "lowest") && lost.Count == 0, $"{lost.Count} of {supports.Count} supports lost: " + string.Join(", ", lost.Take(5)));
@@ -281,7 +288,7 @@ static class EdbStoryDeleteTests
             Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused.Take(20)));
             var back = EdbSave.Open(output);
             Feet(back, "the file");
-            var left = EdbSave.Differences(back, engine.Model).Where(d => !d.Contains("File saved as")).ToList();
+            var left = EdbSave.Differences(back, engine.Model).Where(d => !d.Contains("File saved as") && !d.Contains(": WALKINGVIBRATION ")).ToList(); // ETABS leaves one of the story on the base (F13); ours goes with its floor
             Check(left.Count == 0, $"{left.Count} differences: " + string.Join(" | ", left.Take(8)));
             Check(r.Edits.Any(x => x.StartsWith("label C", StringComparison.Ordinal) && x.EndsWith(EdbSave.NotProvenMark, StringComparison.Ordinal) == insert), "the new label is said to be proven or not, wrongly: " + string.Join(" | ", r.Edits.Take(8)));
 

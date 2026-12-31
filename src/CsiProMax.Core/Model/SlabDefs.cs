@@ -755,7 +755,7 @@ public static class SlabDefs
         Named(name, "strip");
         if (covers is var (ctop, cbottom) && !(ctop >= 0 && cbottom >= 0 && double.IsFinite(ctop) && double.IsFinite(cbottom))) throw new ArgumentException("The strip's covers are 0 or more.");
         var (el, er) = (endLeft ?? left, endRight ?? right);
-        layer = layer.Trim().ToUpperInvariant() is "A" or "B" ? layer.Trim().ToUpperInvariant() : throw new ArgumentException("The strip layer is A or B.");
+        layer = layer.Trim().ToUpperInvariant() is "A" or "B" or "OTHER" ? layer.Trim().ToUpperInvariant() : throw new ArgumentException("The strip layer is A, B or Other.");
         var si = m.StoryIndex(story);
         if (si < 0) throw new ArgumentException($"There is no story '{story}'.");
         story = m.Stories[si].Name;

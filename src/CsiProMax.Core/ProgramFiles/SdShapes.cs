@@ -123,7 +123,7 @@ public sealed partial class SdShapes
                         if (area != 0) shape = Drawn(kind, material, [], 0, 0, outline) with { X = cx, Y = cy };
                         if (Word(first, "REBARMATERIAL") is { Length: > 0 } steel)
                         {
-                            if (OwnBars([first, .. rows.Skip(1 + (int)count)], sap2000, (int)count, true, true) is not { } kept) { why = $"shape {group.Key}, a {type} with bars of these sizes"; return null; }
+                            if (OwnBars([first, .. rows.Skip(1 + (int)count)], sap2000, (int)count, true, true, none: !sap2000) is not { } kept) { why = $"shape {group.Key}, a {type} with bars of these sizes"; return null; }
                             if (shape is not null) shape = shape with { BarMaterial = steel, Bars = kept.Bars, Counts = kept.Counts, Spacings = kept.Spacings, Covers = kept.Covers, Corners = kept.Corners, Tie = kept.Tie };
                         }
                         break;
@@ -187,6 +187,7 @@ public sealed partial class SdShapes
         double tie = diameter(shape.Tie);
         return [.. Enumerable.Range(0, n).Select(k =>
         {
+            if (shape.Bars[k].Length == 0) return 0;
             var half = diameter(shape.Bars[k]) / 2;
             (double X, double Y, double Dx, double Dy) Line(int side)
             {
@@ -206,22 +207,24 @@ public sealed partial class SdShapes
 
     // The bars of a shape with corners (each side's and corner's, a tie) or a round one (a ring, two on a pipe, and a tie), by number or by
     // spacing. Null when a size is missing, or a ring's bars start at an angle, which no save showed.
-    static (string[] Bars, int[] Counts, double[] Spacings, double[] Covers, string[] Corners, string Tie, double Start)? OwnBars(List<List<string>> rows, bool angles, int sides, bool cornered, bool covers, bool cornersOptional = false)
+    static (string[] Bars, int[] Counts, double[] Spacings, double[] Covers, string[] Corners, string Tie, double Start)? OwnBars(List<List<string>> rows, bool angles, int sides, bool cornered, bool covers, bool cornersOptional = false, bool none = false)
     {
         if (cornersOptional && rows.Count == 2 + sides) cornered = false;
         else if (rows.Count != 2 + sides * (cornered ? 2 : 1)) return null;
         var angled = cornered || cornersOptional;
         List<string>? Part(string part, int at) => rows.Skip(1).FirstOrDefault(r => Number(r, part) == at);
         var edges = Enumerable.Range(1, sides).Select(i => Part("EDGE", i)).ToList();
-        var corners = Enumerable.Range(1, cornered ? sides : 0).Select(i => Part("CORNER", i) is { } r ? Word(r, "CORNERBARSIZE") : "").ToArray();
+        var corners = Enumerable.Range(1, cornered ? sides : 0).Select(i => Part("CORNER", i) is { } r ? Word(r, "CORNERBARSIZE") is { Length: > 0 } size ? size : none && Number(r, "CORNERBARAREA") == 0 ? "" : null : null).ToArray();
         var tie = Word(rows[^1], "TIEBARSIZE");
-        if (edges.Any(e => e is null || Word(e, "EDGEBARSIZE").Length == 0) || corners.Any(c => c.Length == 0) || tie.Length == 0 && Word(rows[^1], "TIEBARAREA").Length == 0) return null;
+        // A side of a polygon with no bars has the number 0 and no size, a corner with none the area 0 (SDP of F15, 2026-12-31).
+        bool Bare(List<string> e) => none && Word(e, "EDGEBARSIZE").Length == 0 && Number(e, "EDGEBARNUMBER") == 0;
+        if (edges.Any(e => e is null || Word(e, "EDGEBARSIZE").Length == 0 && !Bare(e)) || edges.All(e => Bare(e!)) || corners.Any(c => c is null) || tie.Length == 0 && Word(rows[^1], "TIEBARAREA").Length == 0) return null;
         var counts = edges.Select(e => Number(e!, angled ? "EDGEBARNUMBER" : "NBARS")).ToList();
-        var spacings = edges.Select(e => Number(e!, "EDGEBARSPACING")).ToList();
+        var spacings = edges.Select(e => Bare(e!) ? 0 : Number(e!, "EDGEBARSPACING")).ToList();
         var cover = edges.Select(e => Number(e!, "EDGEBARCOVER")).ToList();
         var byNumber = counts.All(c => c is >= 0);
-        if (!byNumber && !(angled && spacings.All(s => s is > 0)) || covers && cover.Any(c => c is null) || !angles && edges.Any(e => Number(e!, "STARTANGLE") is not (null or 0))) return null;
-        return ([.. edges.Select(e => Word(e!, "EDGEBARSIZE"))], byNumber ? [.. counts.Select(c => (int)c!.Value)] : [], byNumber ? [] : [.. spacings.Select(s => s!.Value)], covers ? [.. cover.Select(c => c!.Value)] : [], corners, tie, Number(edges[0]!, "STARTANGLE") ?? 0);
+        if (!byNumber && !(angled && spacings.Select((s, k) => s is > 0 || Bare(edges[k]!)).All(s => s)) || covers && cover.Any(c => c is null) || !angles && edges.Any(e => Number(e!, "STARTANGLE") is not (null or 0))) return null;
+        return ([.. edges.Select(e => Word(e!, "EDGEBARSIZE"))], byNumber ? [.. counts.Select(c => (int)c!.Value)] : [], byNumber ? [] : [.. spacings.Select(s => s!.Value)], covers ? [.. cover.Select(c => c!.Value)] : [], [.. corners.Select(c => c!)], tie, Number(edges[0]!, "STARTANGLE") ?? 0);
     }
 
     // A shape's outline about its own place, clockwise from the top left, as ETABS drew it (SDALL); null for one with none or of sizes that do not fit.

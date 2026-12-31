@@ -883,11 +883,16 @@ public static class EngineRun
                 try
                 {
                     Say("Saving the run copy to read the steel connection design");
+                    var copy = window.Link.Info().File;
+                    var before = File.GetLastWriteTimeUtc(copy);
                     window.Link.Save();
-                    if (Pack.AddConnectionsAfterRun(program, window.Link.Info().File, built.Content) is { Count: > 0 } names) built = built with { Tables = [.. built.Tables, .. names] };
-                    else lock (Gate) { Lines.Add($"{program.Name} ran the steel connection design but its saved model holds no connection."); _short.Add("Not read: Steel Connection Design"); }
+                    // The program answers before the file is whole: waited for, or the run said "no connection" of a file that had them all (2026-12-31).
+                    var held = ProgramFiles.ConnectionResults.ReadSaved(copy, before, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(3), () => _cancel).Count;
+                    if (_cancel) { }
+                    else if (held > 0 && Pack.AddConnectionsAfterRun(program, copy, built.Content) is { Count: > 0 } names) built = built with { Tables = [.. built.Tables, .. names] };
+                    else lock (Gate) { Lines.Add(held > 0 ? $"The saved model holds {held} steel connections, but they could not be put with the results." : $"{program.Name} ran the steel connection design but its saved model holds no connection."); _short.Add("Not read: Steel Connection Design"); }
                 }
-                catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { lock (Gate) { Lines.Add("The steel connection design could not be read: " + ex.Message); _short.Add("Not read: Steel Connection Design"); } }
+                catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) { Lines.Add("The steel connection design could not be read: " + ex.Message); _short.Add("Not read: Steel Connection Design"); } }
             if (built.Tables.Count > tablesBefore || jointTables) built = built with { Zip = Pack.ZipOf(built.Content) };
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }

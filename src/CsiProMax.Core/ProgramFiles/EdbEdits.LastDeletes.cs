@@ -29,7 +29,21 @@ public sealed partial class EdbEdits
         static IEnumerable<long> BarPlaces(Value v) => v is { Class: "S_SDRebar", Items: { Count: > 1 } bar } ? [bar[1].Number] : (v.Items ?? []).SelectMany(BarPlaces);
     }
 
-    public void DeleteTendonSection(string name) => DeleteLastOf(PropertyList("Tendons", "the tendon section list"), name, "tendon section");
+    /// <summary>One before the end of its list goes too, and every tendon of a later one names a place one lower. ETABS 23.2 took the
+    /// first of two off by itself when a plan brought its own (U29, 2026-12-31), with no tendon in the model; with one of a later
+    /// section it is said not proven.</summary>
+    public void DeleteTendonSection(string name)
+    {
+        var list = PropertyList("Tendons", "the tendon section list");
+        var at = DefinitionAt(list, d => d.Field("Name")?.Text, name, "tendon section");
+        if (IsSafe20 || IsSafe227) { RemoveLast(list, at, name, "tendon section"); return; }
+        var uses = (Model.Section(ObjectsSection).Items is { Count: > EdbModel.TendonList } s4 ? s4[EdbModel.TendonList].Items ?? [] : []).Select(t => t.Field("Section")).OfType<Value>().ToList();
+        if (uses.Exists(v => v.Number == at)) throw Refused($"deleting tendon section {name}, which a tendon uses");
+        RemoveLast(list, at, name, "tendon section", () =>
+        {
+            foreach (var v in uses.Where(v => v.Number > at)) { v.Number--; NotProvenInEtabs($"tendon section {name} deleted before others in the list that tendons use"); }
+        });
+    }
 
     public void DeleteLinkProperty(string name) => DeleteLastOf(PropertyList("Links", "the link property list"), name, "link property");
 

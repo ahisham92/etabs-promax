@@ -889,7 +889,7 @@ public static class F2kWriter
         if (own.Count > 0)
             tables.Add(CsiTableText.Table("CONCRETE SLAB DESIGN OVERWRITES - STRIP BASED", own.Select(st =>
             {
-                var row = Row(("Strip Name", st.Name), ("Strip Layer", st.Layer), ("Strip Design Type", StripType(st.DesignType)), ("Design?", st.Design ? "Yes" : "No"), ("Ignote PT?", st.IgnorePT ? "Yes" : "No"));
+                var row = Row(("Strip Name", st.Name), ("Strip Layer", st.Layer == "OTHER" ? "Other" : st.Layer), ("Strip Design Type", StripType(st.DesignType)), ("Design?", st.Design ? "Yes" : "No"), ("Ignote PT?", st.IgnorePT ? "Yes" : "No"));
                 if (st.RebarMaterial.Length > 0) row.Add(("Rebar Material", st.RebarMaterial));
                 // The covers' names are ETABS 23.2's for the same table (field/table-keys), as the rest of the table's are.
                 row.Add(("Cover Specification Type", st.Covers is null ? "From Preferences" : "User Specified"));

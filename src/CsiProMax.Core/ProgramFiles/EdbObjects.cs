@@ -674,13 +674,14 @@ public static partial class EdbModel
                 }
                 // Open structure wind of the user's: the ice thickness in the eight bytes that end on the fourth field's
                 // byte, field 4 0 for a user coefficient in field 5 (ETABS 23.2: ICETHICKNESS 0.01 CF 1.6).
-                if (f.Field("Wind") is { Class: "WindOverwrite" } wind && wind.Items is { Count: 6 } w && w[0].Number == 1 && w[1].Kind == Kind.Double && w[2].Kind == Kind.Int32 && w[3].Kind == Kind.Byte)
+                if (f.Field("Wind") is { Class: "WindOverwrite" } wind && wind.Items is { Count: 6 } w && w[0].Number is 0 or 1 && w[1].Kind == Kind.Double && w[2].Kind == Kind.Int32 && w[3].Kind == Kind.Byte)
                 {
                     var block = w[1].Bytes.Concat(BitConverter.GetBytes((int)w[2].Number)).Append((byte)w[3].Number).ToArray();
                     var ice = BitConverter.ToDouble(block, 5);
-                    if (ice != 0 || w[4].Number == 0)
+                    if (ice != 0 || w[4].Number == 0 || w[0].Number == 0)
                     {
                         var words = new List<string> { "LINELOAD", line, story, "TYPE", Q("OPENSTRUCTWIND") };
+                        if (w[0].Number == 0) words.AddRange(["ELMLOADEDBYWIND", Q("NO")]); // B2 of T18 (NPZ5, 2026-12-31)
                         if (ice != 0) words.AddRange(["ICETHICKNESS", N(ice)]);
                         if (w[4].Number == 0) words.AddRange(["CF", N(w[5].Double)]);
                         Line([.. words]);
