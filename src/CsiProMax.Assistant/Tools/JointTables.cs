@@ -165,7 +165,7 @@ internal static class JointTables
 
     /// <summary>
     /// The joint below each joint the table lists, the ways it could be meant: in the story just below or the nearest one
-    /// with that label, over the difference of the joints' levels or the stories'. The program's own rows pick one.
+    /// with that label, or the lower end of its own column or brace, over the difference of the joints' levels or the stories'. The program's own rows pick one.
     /// </summary>
     private static List<List<Place>> Below(ICsiLink link, JsonObject content, TableData theirs)
     {
@@ -180,7 +180,22 @@ internal static class JointTables
         foreach (var other in at.Keys.Select(k => k.Story).Distinct().Where(s => stories.All(x => x.Name != s)).ToList())
             stories.Add((other, link.Stories().Min(s => s.Elevation - s.Height)));
         stories = stories.OrderByDescending(s => s.Z).ToList();
+        // The way of the large building (2026-12-31, every one of its 1,186 rows): the joint with its label in the next story, else the lower
+        // end of the column or brace that comes up to it, which leans or passes a story.
+        var spots = link.Points().GroupBy(p => Spot(p.X, p.Y, p.Z)).ToDictionary(g => g.Key, g => g.First().Name);
+        static (long, long, long) Spot(double x, double y, double z) => ((long)Math.Round(x * 1000), (long)Math.Round(y * 1000), (long)Math.Round(z * 1000));
+        var ends = EarlyTables.Uprights(link).Where(u => u.Low is not null).GroupBy(u => Spot(u.Top.X, u.Top.Y, u.Top.Z)).Where(g => spots.ContainsKey(g.Key))
+            .ToDictionary(g => spots[g.Key], g => g.Select(u => u.Low!.Value).OrderBy(l => l.Z).First(), StringComparer.Ordinal);
         var ways = new List<List<Place>>();
+        var leaning = new List<Place>();
+        foreach (var (story, label, name) in Listed(theirs))
+        {
+            var i = stories.FindIndex(s => s.Name == story);
+            var lower = i >= 0 && i + 1 < stories.Count && at.TryGetValue((stories[i + 1].Name, label), out var same) ? same
+                : ends.TryGetValue(name, out var l) ? spots.GetValueOrDefault(Spot(l.X, l.Y, l.Z)) : null;
+            if (lower is not null && levels.TryGetValue(name, out var up) && levels.TryGetValue(lower, out var low) && up > low) leaning.Add(new Place(story, label, name, lower, up - low));
+        }
+        ways.Add(leaning);
         foreach (var nearest in new[] { false, true })
             foreach (var byStory in new[] { false, true })
             {

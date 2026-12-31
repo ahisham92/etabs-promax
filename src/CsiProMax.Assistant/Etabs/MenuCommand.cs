@@ -67,13 +67,31 @@ public static class MenuCommand
     /// The pick on a thread of its own, never on the caller's: the Engine's run is on a window's kind of thread (STA), where
     /// UI Automation can wait for ever (design check in ETABS, 2026-12-24: 6 minutes at the shear wall menu, both programs idle).
     /// </summary>
-    private static string? OnItsOwn(Process program, Func<Action<string>, string?> pick) =>
-        Limited(pick, TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(20), () =>
+    private static string? OnItsOwn(Process program, Func<Action<string>, string?> pick)
+    {
+        // A program busy with the command it was given does not answer its window's messages.
+        bool Busy() { program.Refresh(); return !program.HasExited && !program.Responding; }
+        return Again(() => Limited(pick, TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(20), Busy), Busy, TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>What Windows says when a program was too busy to answer about its menu ("Operation timed out").</summary>
+    internal const string TooBusy = "0x80131505";
+
+    /// <summary>
+    /// Picks again when the program was too busy to answer, up to a time: ETABS had just designed the large building's concrete
+    /// frames, its window did not answer, and the shear walls were left without a design (2026-12-30). Nothing had been pressed then.
+    /// </summary>
+    internal static string? Again(Func<string?> pick, Func<bool> busy, TimeSpan most, TimeSpan pause)
+    {
+        var since = Stopwatch.StartNew();
+        while (true)
         {
-            // A program busy with the command it was given does not answer its window's messages.
-            program.Refresh();
-            return !program.HasExited && !program.Responding;
-        });
+            while (busy() && since.Elapsed < most) Thread.Sleep(Math.Min(500, (int)pause.TotalMilliseconds));
+            if (pick() is not { } why) return null;
+            if (!why.Contains(TooBusy, StringComparison.Ordinal) || since.Elapsed >= most) return why;
+            Thread.Sleep(pause);
+        }
+    }
 
     /// <summary>
     /// Runs a pick with a limit, and says at which step it stood when it did not come back. Once the last item is pressed
@@ -96,6 +114,12 @@ public static class MenuCommand
             }
             if (busy()) free = null;
             else if ((free ??= Stopwatch.StartNew()).Elapsed > idle) return null;
+        }
+        // the last item was pressed and the program was too busy with it to say so: it runs
+        if (Volatile.Read(ref at) == Pressing && said?.Contains(TooBusy, StringComparison.Ordinal) == true)
+        {
+            for (free = null; (free?.Elapsed ?? TimeSpan.Zero) <= idle; Thread.Sleep(100)) if (busy()) free = null; else free ??= Stopwatch.StartNew();
+            return null;
         }
         return failed is null ? said : $"the menu could not be picked ({failed.GetType().Name}: {failed.Message})";
     }
@@ -157,9 +181,9 @@ public static class MenuCommand
             }
             return "the menu path ran out";
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ElementNotAvailableException or ElementNotEnabledException or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ElementNotAvailableException or ElementNotEnabledException or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException or TimeoutException)
         {
-            return $"the menu could not be picked ({ex.GetType().Name}: {ex.Message})";
+            return $"the menu could not be picked ({ex.GetType().Name}: {ex.Message}{((uint)ex.HResult == 0x80131505 && !ex.Message.Contains(TooBusy, StringComparison.Ordinal) ? $" ({TooBusy})" : "")})";
         }
     }
 

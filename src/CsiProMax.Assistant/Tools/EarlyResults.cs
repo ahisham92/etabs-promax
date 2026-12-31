@@ -191,7 +191,7 @@ internal sealed class EarlyResults : IDisposable
         return pack;
     }
 
-    /// <summary>The base reactions and modes from the files (<see cref="EarlyTables"/>), with the model's stories and labels; the combinations of the base reactions built from its load cases.</summary>
+    /// <summary>The base reactions, modes and story drifts from the files (<see cref="EarlyTables"/>), with the model's stories and labels; the combinations of the base reactions built from its load cases.</summary>
     private static List<(string Name, TableData Data)> Tables(OfflineEtabs model, CsiProgram program, string files)
     {
         var info = model.Info();
@@ -206,9 +206,8 @@ internal sealed class EarlyResults : IDisposable
         foreach (var p in model.Model.Points) plan.TryAdd(At(p.X, p.Y), p.Name);
         var defs = Combos.Of(model.Model.Combos);
         var made = EarlyTables.Make(files, program, model.LoadCases(), times.Force, times.Length, levels, (x, z) => plan.GetValueOrDefault(At(x, z)), defs,
-            model.Model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Ritz", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal));
-        // The story drifts of a large building were not ETABS's (2026-12-30): they wait for its own table.
-        return made.Where(t => !t.Name.StartsWith("Story ", StringComparison.Ordinal)).Select(t => t.Name == "Base Reactions" && defs.Count > 0 ? (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name)) : t).ToList();
+            model.Model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Ritz", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal), EarlyTables.Uprights(model));
+        return made.Select(t => t.Name == "Base Reactions" && defs.Count > 0 ? (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name)) : t).ToList();
     }
 
     /// <summary>Takes a run copy's folder away (a file still open goes with the next run's).</summary>
