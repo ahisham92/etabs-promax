@@ -36,6 +36,26 @@ public static class DesignSelections
     /// <summary>SAP2000's own row of a combination, when the model has it from its file: it says the design use.</summary>
     static Dictionary<string, string>? SapCombo(StructuralModel m, LoadCombo c) => Sap(m) ? m.DefinitionTables?.GetValueOrDefault("Combination Definitions")?.Find(r => r.GetValueOrDefault("ComboName") == c.Name) : null;
 
+    /// <summary>What SAP2000's own row of a combination says in a field, or "".</summary>
+    public static string SapSaid(StructuralModel m, LoadCombo c, string field) => SapCombo(m, c)?.GetValueOrDefault(field) ?? "";
+
+    /// <summary>A combination's notes and whether the program made it (AutoDesign), in SAP2000's own row of it. A new row takes over the design uses the lines had.</summary>
+    public static void SapSay(StructuralModel m, LoadCombo c, string? notes, bool auto)
+    {
+        if (SapCombo(m, c) is not { } row)
+        {
+            if (string.IsNullOrEmpty(notes) && !auto) return;
+            var uses = Kinds.Where(k => k.SapCombo.Length > 0).Select(k => (k.SapCombo, Type: TypeOf(m, c, k))).ToList();
+            row = new() { ["ComboName"] = c.Name };
+            foreach (var (field, type) in uses) row[field] = type.Length > 0 ? type : "None";
+            m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+            if (!m.DefinitionTables.TryGetValue("Combination Definitions", out var rows)) m.DefinitionTables["Combination Definitions"] = rows = [];
+            rows.Add(row);
+        }
+        if (notes is { Length: > 0 }) row["Notes"] = notes; else if (notes is not null) row.Remove("Notes");
+        if (auto) row["AutoDesign"] = "Yes";
+    }
+
     /// <summary>The list a combination is in for a design ("Strength", "Deflection", "Crack Width"), or "".</summary>
     public static string TypeOf(StructuralModel m, LoadCombo c, Kind k) => SapCombo(m, c) is { } row && k.SapCombo.Length > 0 ? row.GetValueOrDefault(k.SapCombo) is { Length: > 0 } list and not "None" ? list : ""
         : c.Lines.Find(l => Is(l, k)) is { } line ? E2kText.Unquote(E2kText.Value(line, "COMBOTYPE") ?? "Strength") : "";
