@@ -46,6 +46,9 @@ public static class SapPipesPlates
         var own = Located(f, [f.N("own_move_1", 0), f.N("own_move_2", 0), f.N("own_move_3", 0)], [f.N("own_turn_1", 0), f.N("own_turn_2", 0), f.N("own_turn_3", 0)], ["own_scale_1", "own_scale_2", "own_scale_3"], ["own_mirror_12", "own_mirror_13", "own_mirror_23"]);
         var all = Located(f, [o[0], o[1], o[2]], [o[5], o[4], o[3]], ["scale_x", "scale_y", "scale_z"], ["mirror_xy", "mirror_xz", "mirror_yz"]);
         var located = own is not null || all is not null;
+        // SAP2000 makes no grid lines for a pipe that Locate... scales and mirrors; one scaled and mirrored by its own Locate in Model...
+        // has them (CK4-pipe-A and CK4-pipe-B, 2026-12-31). The Engine keeps the lowest and the highest level, which it needs in every model.
+        var gridless = new[] { "scale_x", "scale_y", "scale_z" }.Any(k => f.N(k, 1) != 1) || new[] { "mirror_xy", "mirror_xz", "mirror_yz" }.Any(k => f.N(k, 0) != 0);
         (double X, double Y, double Z) Place((double X, double Y, double Z) p) { if (own is not null) p = own(p); return all is not null ? all(p) : p; }
         double X(int i) => i == n ? length : i * (length / n);
         // Each area as SAP2000 orders its corners: along the pipe, then round the ring.
@@ -72,7 +75,8 @@ public static class SapPipesPlates
             var g = new List<string>();
             void Line(string axis, double v) => g.Add($"CoordSys=GLOBAL   AxisDir={axis}   XRYZCoord={Num(v)}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
             foreach (var (axis, at) in new (string, List<double>)[] { ("X", [.. places.Select(p => p.X)]), ("Y", [.. places.Select(p => p.Y)]), ("Z", [.. places.Select(p => p.Z)]) })
-                if (located) { Line(axis, at.Min()); Line(axis, at.Max()); }
+                if (gridless && axis != "Z") continue;
+                else if (located) { Line(axis, at.Min()); Line(axis, at.Max()); }
                 else foreach (var v in axis == "X" ? new[] { 0, length } : [-r, 0, r]) Line(axis, v);
             tb.Add("GRID LINES", [.. g]);
         }
