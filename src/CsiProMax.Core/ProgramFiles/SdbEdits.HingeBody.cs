@@ -342,7 +342,7 @@ public sealed partial class SdbEdits
                     if (h.Type == 9)
                     {
                         if (s.Points.Length != 1) return null;
-                        g.AddRange([("SymMMandPMM", "Double"), ("NumPoints", s.Points[0].Length.ToString(CultureInfo.InvariantCulture)), ("ScaleM2", scale(1)), ("ScaleM3", scale(2))]);
+                        g.AddRange([("SymMMandPMM", s.Head[17] == 1 ? "Circular" : "Double"), ("NumPoints", s.Points[0].Length.ToString(CultureInfo.InvariantCulture)), ("ScaleM2", scale(1)), ("ScaleM3", scale(2))]);
                         Table(T11).Add(g);
                         Table(T12).AddRange(s.Points[0].Select((x, i) => new List<(string, string)> { ("DOFType", dof), ("PointNum", (i + 1).ToString(CultureInfo.InvariantCulture)), ("M2", N(x[1])), ("M3", N(x[2])) }));
                     }
@@ -535,6 +535,8 @@ public sealed partial class SdbEdits
             // The window gives the four surfaces one source (S10); a typed one leaves the other three "From Material" (Z1).
             if (source != before) foreach (var other in h.Surfaces.Where(x => x == s || HingeBody.Int(x.End, 72) == before)) HingeBody.Put(other.End, 72, other == s ? source : source == 0 ? 4 : source);
             if (source != 0) continue;
+            // The surface's own symmetry: double in one byte, circular in the next (NPQ8 H5, 2026-12-31).
+            if (type == 9 && Pick(r, "SymMMandPMM", ["Double", "Circular"], s.Head[17]) is var round) (s.Head[16], s.Head[17]) = ((byte)(1 - round), (byte)round);
             HingeBody.Put(s.End, 48, Value(r, "ScaleP", HingeBody.Dbl(s.End, 48))); HingeBody.Put(s.End, 56, Value(r, "ScaleM2", HingeBody.Dbl(s.End, 56))); HingeBody.Put(s.End, 64, Value(r, "ScaleM3", HingeBody.Dbl(s.End, 64)));
             if (Of(T12) is not { Count: > 0 } typed) { if (before != 0) return (null, "with an interaction surface typed in without its points"); continue; }
             if (typed.Count < 2 || type != 10 && typed.Where((x, i) => Value(x, "PointNum", i + 1) != i + 1).Any()) return (null, "with interaction points out of their order");
@@ -543,7 +545,7 @@ public sealed partial class SdbEdits
             if (type == 10 && (curves < 3 || typed.Count % curves != 0 || typed.Where((x, i) => Value(x, "CurveNum", 0) != i / (typed.Count / curves) + 1).Any())) return (null, "with interaction curves out of their order");
             var each = points.Length / curves;
             s.Points = type == 9 ? [points] : [.. Enumerable.Range(0, each).Select(i => Enumerable.Range(0, curves).Select(c => points[c * each + i]).ToArray())];
-            for (var i = 0; i < 3; i++) { HingeBody.Put(s.End, 8 * i, points[0][i]); HingeBody.Put(s.End, 24 + 8 * i, points[^1][i]); }
+            for (var i = 0; i < 3; i++) { HingeBody.Put(s.End, 8 * i, points[0][i]); HingeBody.Put(s.End, 24 + 8 * i, type == 9 && s.Head[17] == 1 ? i == 2 ? Math.Max(points[0][1], points[0][2]) : 0 : points[^1][i]); } // a circle's last point is its first about 3
         }
         foreach (var r in Of(T13))
         {
@@ -629,14 +631,43 @@ public sealed partial class SdbEdits
         Unlocked();
         var list = HingeProperties();
         var p = list.FindIndex(h => h.Field("Name")?.Text == name);
-        if (p >= 0 && HingesOnFrames().Any(b => System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(b) == p + 1)) throw Refused($"a change to hinge property {name}, which frames have; no save shows their generated hinges changed");
         var (hinge, why) = HingeOf(rows, p >= 0 ? HingeBody.Read(list[p].Items![^1].Bytes) : null, HingeMaterialPlace, MaterialName, InKn);
         if (hinge is null) throw Refused($"hinge property {name} {why}");
         // A new one stands before the hinges generated for frames, not last (Y1d).
         if (p < 0) { AddDefaultHingeM3(name); p = list.FindIndex(h => h.Field("Name")?.Text == name); }
         list[p].Items![^1].Bytes = hinge.Bytes();
+        MakeAgain(list, p, name);
         if (hinge.Type is 7 or 10 && rows.Tables.Any(t => t.Table.StartsWith(T12, StringComparison.OrdinalIgnoreCase) && t.Rows.Count > 0))
             NotProven($"hinge property {name} with a typed {HingeTypes[hinge.Type]} surface: only P-M3 and M2-M3 ones were in a save");
+    }
+
+    /// <summary>The hinges generated for frames from a property that changed, made again from it as SAP2000 26.3 did when an interacting
+    /// hinge was given a third angle (NPQ8 D2-angles-1, 2026-12-31): each keeps its name, its frame and its place on it.</summary>
+    void MakeAgain(List<Value> list, int p, string name)
+    {
+        var frames = List("Frames");
+        if (!root.Field("BR")!.Items!.Any(v => v.Field("FrameHinges") is not null)) return;
+        var assigns = HingeList();
+        var again = new List<(Value Hinge, byte[] Bytes)>();
+        for (var i = 0; i < assigns.Count; i++)
+            foreach (var on in assigns[i].Field("Hinges")?.Items ?? [])
+            {
+                var b = on.Items![0].Bytes;
+                if (System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(b) != p + 1 || System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(4)) is not (> 0 and var made)) continue;
+                var own = Item(list, made, "generated hinge");
+                var frame = Item(frames, i + 1, "frame");
+                var label = frame.Items![FName].Text;
+                var bytes = MadeForFrame(list[p].Items![^1].Bytes, name, frame, label, PlaceOf(on));
+                own.Items![^1].Bytes[^19..].CopyTo(bytes, bytes.Length - 19); // which property, generated, and the frame
+                if (MayNotDrop(assigns[i]))
+                {
+                    var whole = Clone(own);
+                    whole.Items![^1].Bytes = bytes;
+                    bytes = DropChanged(list[p], whole, true, label);
+                }
+                again.Add((own, bytes));
+            }
+        foreach (var (h, bytes) in again) h.Items![^1].Bytes = bytes;
     }
 
     /// <summary>All of a hinge's rows with the ones given in them, SAP2000's defaults in the rest; null when no save shows them.</summary>

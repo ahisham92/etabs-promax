@@ -131,8 +131,8 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>Sets a steady state or power spectral density case: solved by modes (on a modal case) or directly, its first and last
-    /// frequency and number of steps, constant hysteretic damping, and its loads (V5, W7).</summary>
-    public void SetFrequencyCase(string name, bool modes, string? modalCase, double first, double last, int steps, double mass, double stiffness, IReadOnlyList<PhasedLoad> loads)
+    /// frequency and number of steps, hysteretic damping, and its loads (V5, W7; by frequency CK3-damping, 2026-12-31).</summary>
+    public void SetFrequencyCase(string name, bool modes, string? modalCase, double first, double last, int steps, HystereticDamping hysteretic, IReadOnlyList<PhasedLoad> loads)
     {
         Unlocked();
         List<Value> cases = List("LoadCases"), functions = List("Functions"), patterns = List("LoadPatterns");
@@ -144,7 +144,6 @@ public sealed partial class SdbEdits
         if (modal == 0 && (modes || modalCase is { Length: > 0 })) throw new InvalidDataException($"The model has no modal case {modalCase} for load case {name}.");
         if (CaseBlock(c, "NonlinearDisp") is not { Bytes.Length: >= 74 } solve || c.Items![24] is not { Kind: Kind.Raw, Bytes.Length: >= 20 } range || c.Field("HystereticDamping")?.Items is not [{ Kind: Kind.Raw, Bytes.Length: >= 20 } damping])
             throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
-        if (BitConverter.ToInt32(damping.Bytes, 0) != 1) throw Refused($"load case {name}, whose damping is not constant");
         var items = new List<Value>();
         foreach (var l in loads)
         {
@@ -174,9 +173,7 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteDoubleLittleEndian(range.Bytes, first);
         BinaryPrimitives.WriteDoubleLittleEndian(range.Bytes.AsSpan(8), last);
         BinaryPrimitives.WriteInt32LittleEndian(range.Bytes.AsSpan(16), steps);
-        damping.Bytes = (byte[])damping.Bytes.Clone();
-        BinaryPrimitives.WriteDoubleLittleEndian(damping.Bytes.AsSpan(4), mass);
-        BinaryPrimitives.WriteDoubleLittleEndian(damping.Bytes.AsSpan(12), stiffness);
+        SetHysteretic(c, hysteretic);
         // The design action is the program's own choice: Other with no load, Non-Composite once V5 gave the loads (DEAD first).
         BinaryPrimitives.WriteInt32LittleEndian(damping.Bytes.AsSpan(CaseType2), items.Count == 0 ? 5 : 1);
         var list = c.Field("Loads")!;

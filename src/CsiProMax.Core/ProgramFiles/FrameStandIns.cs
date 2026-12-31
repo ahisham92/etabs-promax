@@ -27,7 +27,10 @@ public static class FrameStandIns
     internal static bool GoesIn(StructuralModel m, string shape) => Is(shape) && (EdbEdits.OwnShape(shape) == 0 || drawnComposites.TryGetValue(m, out _));
 
     /// <summary>The same of one section: one ETABS made keeps its own record while nothing of it, or of the sections it is made of, changes (NPZ9, 2026-12-31). // ETABS itself</summary>
-    internal static bool GoesIn(StructuralModel m, FrameSection f) => GoesIn(m, f.Shape) && !(asMade.TryGetValue(m, out var made) && made.GetValueOrDefault(f.Name) is { } was && was == Whole(m, f));
+    internal static bool GoesIn(StructuralModel m, FrameSection f) => (GoesIn(m, f.Shape) || Envelope(f)) && !(asMade.TryGetValue(m, out var made) && made.GetValueOrDefault(f.Name) is { } was && was == Whole(m, f));
+
+    /// <summary>A standard joist by its envelope of spans, whose rows no file of ETABS we have shows, keeps the general section.</summary>
+    static bool Envelope(FrameSection f) => f.Shape == "Standard Joist Section" && !(PropertyDefs.FrameExtras(f).GetValueOrDefault("DesignType") is null or "" or "Standard");
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StructuralModel, Dictionary<string, string>> asMade = [];
 

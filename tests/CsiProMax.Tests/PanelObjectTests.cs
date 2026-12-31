@@ -24,6 +24,8 @@ static class PanelObjectTests
         catch (ToolInputException ex) { return ex.Message; }
     }
 
+    static StructuralModel Framed() => Templates.ConcreteFrame("Kept", [6, 6], [4], 2, 3);
+
     /// <summary>A slab panel, with a quote in its name, and a support line.</summary>
     static void Panels(StructuralModel m)
     {
@@ -125,6 +127,27 @@ static class PanelObjectTests
             Check(Said(back) == Said(m), Said(back) + " / " + Said(m));
             Check(!back.Passthrough.Exists(p => p.Heading.Contains("GAUGE")), "nothing kept as text too");
             Check(E2kWriter.Write(back).Split('\n').Count(l => l.Contains("GAUGE")) == text.Split('\n').Count(l => l.Contains("GAUGE")), "written once");
+        });
+        yield return ("panel objects: a support line's layer is A, B or Other, stays when the line is moved, and is kept in the .e2k comment and beside a file", () =>
+        {
+            var m = Framed(); Panels(m); var kind = PanelObjects.Of("support_line");
+            Check(PanelObjects.All(m, kind)[0].Layer == "A" && !PanelsKept.Lines(m).Any(l => l.Contains("LAYER")), "a new one is on A");
+            PanelObjects.Set(m, kind, "SL1", "Story2", [[0, 0], [12, 0]], "", 0, "b");
+            PanelObjects.Set(m, kind, "SL1", "Story2", [[0, 0], [9, 0]], "", 0);
+            Check(PanelObjects.All(m, kind)[0].Layer == "B", "moved, on B still");
+            var line = PanelsKept.Lines(m).First(l => l.Contains("support_line"));
+            var back = Framed(); Panels(back); PanelObjects.Delete(back, kind, "SL1");
+            Check(line.EndsWith(" 0 0 9 0 LAYER B", StringComparison.Ordinal) && PanelsKept.TakeLine(back, line[2..]) && PanelObjects.All(back, kind)[0].Layer == "B", line);
+            var path = Path.Combine(Path.GetTempPath(), $"cpm-layer-{Guid.NewGuid():N}.FDB");
+            try
+            {
+                PanelsKept.Write(m, path);
+                back = Framed(); Panels(back); // as SAFE's file gives it: the line, no layer
+                PanelsKept.Read(back, path, new HashSet<string> { "slab_panel", "support_line" });
+                Check(PanelObjects.All(back, kind)[0].Layer == "B", "beside SAFE's file");
+            }
+            finally { File.Delete(PanelsKept.FileFor(path)); }
+            try { PanelObjects.Set(m, kind, "SL1", "Story2", [[0, 0], [9, 0]], "", 0, "C"); Check(false, "layer C taken"); } catch (ArgumentException) { }
         });
         yield return ("panel objects: slab panels and support lines go to the .e2k as comments, and a model with none is written as before", () =>
         {
@@ -483,6 +506,31 @@ static class PanelObjectTests
                     PanelObjects.Set(moved, kind, was.Name, was.Story, [.. was.Points.Take(2)], "", 0);
                     var s2 = EdbSave.Save(f, moved, to);
                     Check(s2.Written && s2.Refused.Count == 0 && EdbObjectIds.OthersOfFile(to)["Support Line|1 (2)|layer"] == "Layer B", "moved: " + string.Join("; ", s2.Refused));
+                });
+            if (File.Exists(Path.Combine(ultimate, "ul3", "V1-support-A-only.EDB")))
+                yield return ("panel objects: a support line drawn on layer B in the Engine is the record ETABS wrote for its own on B, and is moved to another layer and back", () =>
+                {
+                    var (start, drawn) = (Path.Combine(ultimate, "ul3", "V1-support-A-only.EDB"), Path.Combine(ultimate, "ul3", "V1-support-B.EDB"));
+                    var kind = PanelObjects.Of("support_line");
+                    var (m, own) = (EdbSave.Open(start), EdbSave.Open(drawn));
+                    var theirs = PanelObjects.All(own, kind);
+                    Check(theirs.Select(o => o.Layer).SequenceEqual(["A", "B"]), "read: " + string.Join(",", theirs.Select(o => o.Layer)));
+                    PanelObjects.Set(m, kind, theirs[1].Name, theirs[1].Story, theirs[1].Points, "", 0, "B");
+                    var output = Temp();
+                    var r = EdbSave.Save(start, m, output);
+                    Check(r.Written && r.Refused.Count == 0, string.Join("; ", r.Refused));
+                    // Everything but the GUID and the name (ETABS calls both "1").
+                    string Said(Value v) => v.Class + v.Text + (v.Items is null ? v.Number.ToString() : "[" + string.Join(" ", v.Items.Select(Said)) + "]");
+                    string All(string f) => string.Join("\n", ProgramModel.Open(f).Section(4).Items![8].Items!.Select(o => string.Join(" ", o.Items!.Skip(2).Select(Said))));
+                    Check(All(output) == All(drawn), All(output) + "\n/\n" + All(drawn));
+                    foreach (var layer in new[] { "Other", "A", "B" })
+                    {
+                        m = EdbSave.Open(output);
+                        PanelObjects.Set(m, kind, theirs[1].Name, theirs[1].Story, theirs[1].Points, "", 0, layer);
+                        r = EdbSave.Save(output, m, output);
+                        Check(r.Written && r.Refused.Count == 0 && PanelObjects.All(EdbSave.Open(output), kind)[1].Layer == layer, layer + ": " + string.Join("; ", r.Refused));
+                    }
+                    Check(All(output) == All(drawn), "back on B");
                 });
             // Design settings of other codes set through ETABS's own API and named against its own tables (2026-12-31): three the Engine
             // had at a wrong place or by a wrong name.

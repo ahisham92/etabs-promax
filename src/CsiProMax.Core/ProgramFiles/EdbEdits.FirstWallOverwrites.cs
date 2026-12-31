@@ -119,9 +119,7 @@ public sealed partial class EdbEdits
             var (bottom, top) = (Edge(edge.At[0], edge.At[1]), Edge(edge.At[2], edge.At[3]));
             if (!(bottom > 0) || !(top > 0)) throw Refused($"{what}: wall {wall.Items[SName].Text} has no thickness");
             parts.Add(new(number, edge.Points, bottom, top, 0, 0, null));
-            var level = edge.Points;
-            if (own.Count > 0 || Math.Abs(level[0].Z - level[1].Z) + Math.Abs(level[2].Z - level[3].Z) > 1e-6 * Math.Max(1, Math.Abs(level[2].Z - level[0].Z)))
-                NoSaveShows($"the design section of wall {wall.Items[SName].Text}, whose edges are not level or whose corners have thicknesses of their own");
+            if (own.Count > 0) NoSaveShows($"the design section of wall {wall.Items[SName].Text}, whose corners have thicknesses of their own");
         }
         foreach (var (frame, number) in frames)
         {
@@ -176,9 +174,13 @@ public sealed partial class EdbEdits
         var along = edges.Count > 0 ? Long(main.A, main.B) : 0;
         var (dx, dy) = along > 0 ? ((main.B.X - main.A.X) / along, (main.B.Y - main.A.Y) / along) : (parts[0].Axes!.Items![1].Double, parts[0].Axes!.Items![4].Double);
         if (dx < -1e-9 || Math.Abs(dx) <= 1e-9 && dy < 0) (dx, dy) = (-dx, -dy);
+        // A wall counts at an end where its edge is level and has a length (W2 of 2026-12-31: a sloped top or bottom, a triangle's point).
+        static bool Counts(WallPart p, bool top) => p.Axes is not null || Long(p.Points[top ? 2 : 0], p.Points[top ? 3 : 1]) > 0
+            && Math.Abs(p.Points[top ? 2 : 0].Z - p.Points[top ? 3 : 1].Z) <= 1e-6 * Math.Max(1, Math.Abs(p.Points[2].Z - p.Points[0].Z));
         (double X, double Y, double Right, double Left, double Back, double Front, double Length, double Thickness) At(bool top)
         {
-            var plan = parts.Select(p => p.Axes is null
+            if (!parts.Any(p => Counts(p, top))) return (0, 0, -1e30, 1e30, -1e30, 1e30, 1, 0); // what ETABS writes of an end with nothing in it
+            var plan = parts.Where(p => Counts(p, top)).Select(p => p.Axes is null
                 ? top ? (A: p.Points[2], B: p.Points[3], Area: Long(p.Points[2], p.Points[3]) * p.Top) : (A: p.Points[0], B: p.Points[1], Area: Long(p.Points[0], p.Points[1]) * p.Bottom)
                 : (A: p.Points[top ? 1 : 0], B: p.Points[top ? 1 : 0], p.Area)).ToList();
             var area = plan.Sum(p => p.Area);
@@ -188,9 +190,7 @@ public sealed partial class EdbEdits
             var length = (right - left) * Math.Abs(dx) + (back - front) * Math.Abs(dy) + (along > 0 ? 0 : parts[0].Depth);
             return (plan.Sum(p => p.Area * (p.A.X + p.B.X) / 2) / area, plan.Sum(p => p.Area * (p.A.Y + p.B.Y) / 2) / area, right, left, back, front, length, area / length);
         }
-        bool Point(bool top) => !(parts.Sum(p => p.Axes is null ? Long(p.Points[top ? 2 : 0], p.Points[top ? 3 : 1]) : p.Area) > 0);
-        // A wall that comes to a point has the size of its other edge at both ends.
-        var (b, t) = (At(Point(false)), At(!Point(true)));
+        var (b, t) = (At(false), At(true));
         var (cos, sin) = (Math.Abs(dx) < 1e-9 ? 0 : dx, Math.Abs(dy) < 1e-9 ? 0 : dy);
         return SectionRecord(true, story, pier, parts, L(D(parts.Min(LowOf)), D(parts.Max(HighOf))), L(D(b.X), D(t.X)), L(D(b.Y), D(t.Y)),
             [L(D(b.Right), D(t.Right)), L(D(b.Left), D(t.Left)), L(D(b.Back), D(t.Back)), L(D(b.Front), D(t.Front))], parts.Max(HighOf) - parts.Min(LowOf),
@@ -217,6 +217,9 @@ public sealed partial class EdbEdits
         var ends = plan.SelectMany(p => new[] { p.A, p.B }).OrderBy(p => p.X * dx + p.Y * dy).ToList();
         var (from, to) = (ends[0], ends[^1]);
         var length = Math.Sqrt(Math.Pow(to.X - from.X, 2) + Math.Pow(to.Y - from.Y, 2));
+        // An end where the wall comes to a point: no height, no thickness, and a depth of 1 (WS2 in W2 of 2026-12-31).
+        if (!(from.Depth > 1e-9)) from = (from.X, from.Y, 0, 1, 0);
+        if (!(to.Depth > 1e-9)) to = (to.X, to.Y, 0, 1, 0);
         var (cos, sin) = (Math.Abs(dx) < 1e-9 ? 0 : dx, Math.Abs(dy) < 1e-9 ? 0 : dy);
         return SectionRecord(false, story, spandrel, parts, L(D(from.Z), D(to.Z)), L(D(from.X), D(to.X)), L(D(from.Y), D(to.Y)), [Two(0), Two(0), Two(0), Two(0)], length,
             Math.Atan2(sin, cos) * 180 / Math.PI, [cos, 0, sin, sin, 0, -cos, 0, 1, 0], L(D(from.Depth), D(to.Depth)), L(D(from.Thickness), D(to.Thickness)), material, 0, unit);

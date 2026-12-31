@@ -1,0 +1,4 @@
+blank-access.mdb.gz and blank-access.accdb.gz are the two empty Access databases (empty.mdb, empty2007.accdb) of the Jackcess library 4.0.5,
+https://jackcess.sourceforge.io, Copyright (c) Health Market Science and the Jackcess contributors, used under the Apache License, Version 2.0
+(https://www.apache.org/licenses/LICENSE-2.0). JetFile.cs keeps Jackcess's table of the letters' order in an index, and follows its and
+mdbtools' (HACKING.md) descriptions of the format; the code is our own.

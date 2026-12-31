@@ -13,16 +13,36 @@ public static partial class EdbSave
 {
     static readonly string[] LinkDirections = ["U1", "U2", "U3", "R1", "R2", "R3"];
 
+    /// <summary>The hysteresis types of a multilinear plastic link, by the number the file keeps (Kinematic and Takeda: GP4, 2026-12-23; the
+    /// others and their values: NPE10, 2026-12-31), each with the columns its values stand in, in the order AddNonlinearLink takes them.</summary>
+    static readonly (string Word, string[] Keys)[] Hysteresis =
+    [
+        ("Isotropic", []), ("Kinematic", []), ("Takeda", []), ("Pivot", ["PivotAlpha1", "PivotAlpha2", "PivotBeta1", "PivotBeta2", "PivotEta"]), ("Concrete", ["ConcreteFact"]),
+        ("BRB Hardening", ["BRBSym", "BRBTensHF", "BRBTensMPD", "BRBTensAPD", "BRBTensPro", "BRBCompHF", "BRBCompMPD", "BRBCompAPD", "BRBCompPro"]),
+        ("Degrading", ["DegSym", "DegTensf0", "DegTensf1", "DegTensf2", "DegTensx1", "DegTensx2", "DegTensADWF", "DegCompf0", "DegCompf1", "DegCompf2", "DegCompx1", "DegCompx2", "DegCompADWF", "DegStiff", "DegLargeSml"]),
+    ];
+
+    /// <summary>The values of a direction's hysteresis type from its row: 1 for symmetric and 0 for not, compression as tension when it is
+    /// symmetric; null when one is missing.</summary>
+    static List<double>? HysteresisValues(Dictionary<string, string> r, int code)
+    {
+        string At(string k) => r.GetValueOrDefault(k) ?? "";
+        var values = new List<double>();
+        var same = true;
+        foreach (var k in Hysteresis[code].Keys)
+            if (k.EndsWith("Sym", StringComparison.Ordinal)) values.Add((same = !At(k).Equals("No", StringComparison.OrdinalIgnoreCase)) ? 1 : 0);
+            else if (E2kText.TryNumber(At(same ? k.Replace("Comp", "Tens") : k), out var v)) values.Add(v);
+            else if (k is "DegStiff" or "DegLargeSml") values.Add(0);
+            else return null;
+        return values;
+    }
+
     /// <summary>The values each type's direction rows carry, in the order AddNonlinearLink takes them.</summary>
     static readonly Dictionary<int, string[]> LinkValueKeys = new()
     {
         [2] = ["TransC", "TransCExp"], [3] = ["TransOpen"], [4] = ["TransOpen"], [5] = ["TransYield", "TransRatio", "TransExp"], [6] = ["TransYield", "TransRatio"],
-        [7] = ["Slow", "Fast", "Rate", "Radius"], [8] = [], [9] = ["HysType"],
+        [7] = ["Slow", "Fast", "Rate", "Radius"], [8] = [], [9] = ["HysType", .. Hysteresis.SelectMany(h => h.Keys)],
     };
-
-    /// <summary>The hysteresis types of a multilinear plastic link the writer knows, by the number the file keeps (GP4,
-    /// 2026-12-23). The others have values of their own, which no save shows.</summary>
-    static readonly string[] Hysteresis = ["", "Kinematic", "Takeda"];
 
     static readonly string[] DamperLengthKeys = ["FLDamper", "FLDLength", "FDLModulus", "FDLArea"];
 
@@ -168,9 +188,11 @@ public static partial class EdbSave
             if (type == 9 && points.Count > 0)
             {
                 var hysteresis = r.GetValueOrDefault("HysType") ?? "";
-                var code = hysteresis.Length == 0 ? 1 : Array.FindIndex(Hysteresis, h => h.Equals(hysteresis, StringComparison.OrdinalIgnoreCase));
-                if (code < 1) { why = $"{g.Key}: hysteresis type {hysteresis} (the proven ones are Kinematic and Takeda)"; return null; }
+                var code = hysteresis.Length == 0 ? 1 : Array.FindIndex(Hysteresis, h => h.Word.Equals(hysteresis, StringComparison.OrdinalIgnoreCase));
+                if (code < 0) { why = $"{g.Key}: hysteresis type {hysteresis}, which is none of ETABS's"; return null; } // ETABS itself
+                if (HysteresisValues(r, code) is not { } own) { why = $"{g.Key}: {hysteresis} hysteresis without all of its values"; return null; }
                 given.Add(code);
+                given.AddRange(own);
             }
             // A damper's fixed length damper (FLDamper, its length, extender modulus and area) is the link's own: ETABS's
             // defaults when it is off (I11: 2000 mm, 200000 MPa, 650 mm²), so it goes with each nonlinear direction.
@@ -325,6 +347,37 @@ public static partial class EdbSave
             .Select(l => l.Name).ToHashSet(StringComparer.Ordinal);
     }
 
+    // The .e2k's words for the values of HysteresisRow, in its order (ETABS 23.2's own export of each type, NPE10, 2026-12-31).
+    static readonly string[][] HysteresisWords =
+    [
+        [], [], [], ["ALPHA1", "ALPHA2", "BETA1", "BETA2", "ETA"], ["ENERGYDEGFACT"],
+        ["BRBSYM", "BRBHARDFACTTEN", "BRBMAXSTRAINTEN", "BRBACCUMSTRAINTEN", "BRBPROPORTIONTEN", "BRBHARDFACTCOMP", "BRBMAXSTRAINCOMP", "BRBACCUMSTRAINCOMP", "BRBPROPORTIONCOMP"],
+        ["DEGRADINGSYM", "DEGRADINGENERFACTYIELDTEN", "DEGRADINGENERFACTMODDEFTEN", "DEGRADINGENERFACTMAXDEFTEN", "DEGRADINGMODDEFLEVELTEN", "DEGRADINGMAXDEFLEVELTEN", "DEGRADINGACCDEFWTFACTTEN",
+            "DEGRADINGENERFACTYIELDCOMP", "DEGRADINGENERFACTMODDEFCOMP", "DEGRADINGENERFACTMAXDEFCOMP", "DEGRADINGMODDEFLEVELCOMP", "DEGRADINGMAXDEFLEVELCOMP", "DEGRADINGACCDEFWTFACTCOMP", "DEGRADINGSTIFFWTFACT", "DEGRADINGLARGESMALLWTFACT"],
+    ];
+
+    /// <summary>A multilinear plastic link's hysteresis in a direction as ETABS's .e2k says it; an isotropic one is left unsaid, as in a hinge.</summary>
+    internal static List<string> LinkHysteresisWords(List<Value> link, int dof)
+    {
+        if (EdbEdits.HysteresisOf(link, dof) is not { } own || own[0] == 0) return [];
+        var words = new List<string> { "HYSTYPE", E2kText.Quote(Hysteresis[(int)own[0]].Word) };
+        foreach (var (key, value) in HysteresisRow(own).Skip(1))
+            words.AddRange([HysteresisWords[(int)own[0]][Array.IndexOf(Hysteresis[(int)own[0]].Keys, key)], key.EndsWith("Sym", StringComparison.Ordinal) ? E2kText.Quote(value) : value]);
+        return words;
+    }
+
+    /// <summary>A direction's hysteresis type and values (EdbEdits.HysteresisOf) as the columns of its row: no compression ones when it is symmetric.</summary>
+    internal static List<(string Key, string Value)> HysteresisRow(IReadOnlyList<double> own)
+    {
+        var (word, keys) = Hysteresis[(int)own[0]];
+        var row = new List<(string, string)> { ("HysType", word) };
+        var same = false;
+        for (var i = 0; i < keys.Length; i++)
+            if (keys[i].EndsWith("Sym", StringComparison.Ordinal)) row.Add((keys[i], (same = own[i + 1] != 0) ? "Yes" : "No"));
+            else if (!(same && keys[i].Contains("Comp", StringComparison.Ordinal))) row.Add((keys[i], E2kText.Number(own[i + 1])));
+        return row;
+    }
+
     /// <summary>The written link record read back as its form's rows (the inverse of AddNonlinearLink), for the proof.</summary>
     static List<Dictionary<string, string>>? LinkRowsOf(ProgramModel file, string name, int type)
     {
@@ -339,7 +392,7 @@ public static partial class EdbSave
             // Fixed, shear distance and friction damping are the linear link's own (0, AddNonlinearLink takes no other).
             var r = new Dictionary<string, string> { ["Name"] = name, ["Direction"] = LinkDirections[d], ["Fixed"] = "No", ["DJ"] = "0", ["TransKE"] = N(f[9].Items![d].Double), ["TransCE"] = N(f[10].Items![d].Double) };
             if (type == 7 && d == 0 && f[18].Items![d].Number != 0) r["TransC"] = N(p[EdbEdits.FrictionDamping].Double);
-            if (type == 9 && f[18].Items![d].Number != 0) r["HysType"] = Hysteresis.ElementAtOrDefault((int)f[19].Items![d].Number) ?? "";
+            if (type == 9 && f[18].Items![d].Number != 0) foreach (var (k, v) in EdbEdits.HysteresisOf(f, d) is { } values ? HysteresisRow(values) : []) r[k] = v;
             if (f[18].Items![d].Number != 0 && type == 2)
             {
                 var on = p[12].Double == 2;

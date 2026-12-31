@@ -9,8 +9,8 @@ namespace CsiProMax.Model;
 /// model as rows, one per point, and drawn in its views. The gauges' names, points, property and angle, and the slab
 /// panels' points, are the columns of ETABS 23.2's own tables (Line/Quad Gauge Object Connectivity, Assignments -
 /// Properties and - Local Axes, Slab Panel Geometry; field/table-keys, etabs-23.2-table-keys.txt). The gauges are
-/// in the .EDB (EdbEdits.Gauges.cs) and the .e2k (PanelObjectsText); how the .EDB keeps panels and support lines is not
-/// known, so they are kept beside it (PanelsKept), a save names them and docs/NOT-PROVEN.md lists them.
+/// in the .EDB (EdbEdits.Gauges.cs) and the .e2k (PanelObjectsText), and so are the panels and support lines since ETABS Ultimate's own
+/// saves of 2026-12-30 showed their records (EdbEdits.Panels.cs). SAFE's are still a guess (PanelsKept, docs/NOT-PROVEN.md).
 /// </summary>
 public static class PanelObjects
 {
@@ -40,7 +40,11 @@ public static class PanelObjects
     ];
 
     /// <summary>One object: its corners or points in space, the gauge's property and its local axis angle.</summary>
-    public sealed record Item(string Name, string Story, IReadOnlyList<double[]> Points, string Property, double Angle);
+    /// <param name="Layer">A support line's layer: A, B or Other, as ETABS's Support Line Layer list (pictures Draw/Support line layer list, Edit/Add Support Lines layer list).</param>
+    public sealed record Item(string Name, string Story, IReadOnlyList<double[]> Points, string Property, double Angle, string Layer = "A");
+
+    /// <summary>The layers of a support line, in the order of ETABS's Add Support Lines form.</summary>
+    public static readonly string[] Layers = ["A", "B", "Other"];
 
     public static Kind Of(string key) => Kinds.FirstOrDefault(k => k.Key.Equals(key, StringComparison.OrdinalIgnoreCase))
         ?? throw new ArgumentException($"There is no object kind '{key}'. The kinds: {string.Join(", ", Kinds.Select(k => k.Key))}.");
@@ -48,11 +52,15 @@ public static class PanelObjects
     public static List<Item> All(StructuralModel m, Kind kind) =>
         (m.Kept?.GetValueOrDefault(kind.Kept) ?? []).GroupBy(r => r.GetValueOrDefault("Name", "")).Select(g => new Item(g.Key, g.First().GetValueOrDefault("Story", ""),
             g.OrderBy(r => Num(r, "PointNum")).Select(r => new[] { Num(r, "GlobalX"), Num(r, "GlobalY"), Num(r, "GlobalZ") }).ToList(),
-            g.First().GetValueOrDefault("Property", ""), Num(g.First(), "Angle"))).ToList();
+            g.First().GetValueOrDefault("Property", ""), Num(g.First(), "Angle"), g.First().GetValueOrDefault("Layer", "A"))).ToList();
 
     /// <summary>Draws one, or puts the new values on the one of that name; no name takes the kind's next free one.</summary>
-    public static Item Set(StructuralModel m, Kind kind, string name, string story, IReadOnlyList<double[]> points, string property, double angle)
+    /// <param name="layer">A support line's layer; none keeps the one it has, and a new one goes on Layer A, as in ETABS.</param>
+    public static Item Set(StructuralModel m, Kind kind, string name, string story, IReadOnlyList<double[]> points, string property, double angle, string? layer = null)
     {
+        if (string.IsNullOrEmpty(layer)) layer = null;
+        if (layer is not null && kind.Key != "support_line") throw new ArgumentException($"A {kind.Word} has no layer.");
+        if (layer is not null) layer = Array.Find(Layers, l => l.Equals(layer, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"A support line's layer is {string.Join(", ", Layers)}, not '{layer}'.");
         var level = m.StoryIndex(story);
         if (level < 0 || level == 0 && kind.Plan) throw new ArgumentException(level < 0 ? $"There is no story '{story}'." : $"A {kind.Word} is on a floor: pick its story, not the base.");
         if (points.Count < kind.Least || points.Count > kind.Most)
@@ -65,6 +73,7 @@ public static class PanelObjects
             throw new ArgumentException(kind.PropertyTable is null ? $"A {kind.Word} has no property." : $"There is no {kind.Word} property '{property}': define it first.");
         var rows = (m.Kept ??= new(StringComparer.Ordinal)).TryGetValue(kind.Kept, out var have) ? have : m.Kept[kind.Kept] = [];
         if (name.Length == 0) for (var n = 1; ; n++) if (!rows.Exists(r => r.GetValueOrDefault("Name") == kind.Prefix + n)) { name = kind.Prefix + n; break; }
+        layer ??= rows.Find(r => r.GetValueOrDefault("Name") == name)?.GetValueOrDefault("Layer") ?? "A";
         rows.RemoveAll(r => r.GetValueOrDefault("Name") == name);
         for (var i = 0; i < at.Count; i++)
         {
@@ -75,9 +84,10 @@ public static class PanelObjects
             };
             if (property.Length > 0) row["Property"] = property;
             if (angle != 0) row["Angle"] = E2kText.Number(angle);
+            if (layer != "A") row["Layer"] = layer;
             rows.Add(row);
         }
-        return new Item(name, m.Stories[level].Name, at, property, angle);
+        return new Item(name, m.Stories[level].Name, at, property, angle, layer);
     }
 
     public static void Delete(StructuralModel m, Kind kind, string name)

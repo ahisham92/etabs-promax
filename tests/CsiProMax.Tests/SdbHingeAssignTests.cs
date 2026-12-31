@@ -20,7 +20,7 @@ static class SdbHingeAssignTests
             && Environment.GetEnvironmentVariable("CPM_SAP_P01") is { Length: > 0 } p01 && File.Exists(p01))
             yield return ("sdb hinges: CPM-H10 at 0.05 on nine steel I frames is P12's hinge records and generated hinges, byte for byte (CPM_SAP_P12)", () => P12(p01, p12));
         if (Environment.GetEnvironmentVariable("CPM_SAP_P01") is { Length: > 0 } p01b && File.Exists(p01b))
-            yield return ("sdb hinges: the Engine's Assign > Frame > Hinges rows on a steel I frame are saved and read back; a concrete frame's are refused (CPM_SAP_P01)", () => Rows(p01b));
+            yield return ("sdb hinges: the Engine's Assign > Frame > Hinges rows on a steel I frame and on a concrete one are saved and read back (CPM_SAP_P01)", () => Rows(p01b));
         // Every-command rerun 2026-12-15: define_table_rows gives CPM-FH1 one table at a time; SAP2000 makes the rest at its
         // Steel defaults, and the Engine's model now holds them too, so the read-back and the next save agree.
         if (Environment.GetEnvironmentVariable("CPM_SAP_P01") is { Length: > 0 } p01c && File.Exists(p01c))
@@ -94,7 +94,11 @@ static class SdbHingeAssignTests
             // the name, and 4 for 2 at bytes 3847, 4691, 5535 and 5923: it was made through the tables, P9's CPM-H9 in the
             // form). Each generated hinge copies its property there, so those bytes are the property's, not compared.
             var head = 17 + name.Length;
-            Same($"generated hinge CPM-F{i}H1", Hinge(mine), Hinge(sap), [.. Enumerable.Range(head + 71, 8), head + 3847, head + 4691, head + 5535, head + 5923]);
+            // The section's moduli may be one step of their last binary digit apart, and with them the yield moment and rotation (since the fillet rule of 2026-12-31).
+            var (made, saved) = (Hinge(mine), Hinge(sap));
+            for (var at = head + 39; at < head + 71; at += 8)
+                if (Math.Abs(BitConverter.ToDouble(made, at) / BitConverter.ToDouble(saved, at) - 1) < 1e-15) saved.AsSpan(at, 8).CopyTo(made.AsSpan(at));
+            Same($"generated hinge CPM-F{i}H1", made, saved, [.. Enumerable.Range(head + 71, 8), head + 3847, head + 4691, head + 5535, head + 5923]);
         }
         var (a, b2) = (Assigns(mine), Assigns(sap));
         Check(a.Count == b2.Count, $"{a.Count} frame hinge records (P12 {b2.Count})");
@@ -141,8 +145,9 @@ static class SdbHingeAssignTests
             var row = back.GetValueOrDefault("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES")?.SingleOrDefault();
             Check(row is not null && row["Frame"] == "CPM-F1" && row["AssignProp"] == "CPM-HA" && row["RelDist"] == "0.25", "read back: " + (row is null ? "no row" : string.Join(", ", row)));
             var concrete = was["CONNECTIVITY - FRAME"].Select(x => x["Frame"]).First(f => f != "CPM-F1");
-            var refused = SdbSave.Save(start, With(concrete), output);
-            Check(!refused.Written && refused.Refused.Any(x => x.Contains("steel I", StringComparison.Ordinal)), "the concrete frame: " + string.Join(" | ", refused.Refused.Take(3)));
+            // A concrete frame takes one too: SAP2000 generates none for it and works the values out at the run (W14a2).
+            var other = SdbSave.Save(start, With(concrete), output);
+            Check(other.Written, "the concrete frame: " + string.Join(" | ", other.Refused.Take(3)));
         }
         finally { File.Delete(start); File.Delete(output); }
     }

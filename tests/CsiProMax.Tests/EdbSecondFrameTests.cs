@@ -123,6 +123,28 @@ static class EdbSecondFrameTests
                 Check(ours.Order().SequenceEqual(theirs.Order()), string.Join("; ", ours.Except(theirs)) + " against ETABS's " + string.Join("; ", theirs.Except(ours)));
                 File.Delete(output);
             });
+        // F20, F20X, F20M (2026-12-31): ETABS 23.2's own import of a 3D model with its up direction along Y and X, the short lines left out at
+        // 125, 25 and 1 mm; the numbers are what the form sends once it has turned the drawing (a floor of a 3D face, a wall, a three cornered
+        // floor and a five cornered one of an older polyline).
+        if (Environment.GetEnvironmentVariable("CPM_DXF_PLAN") is { Length: > 0 } solids && File.Exists(Path.Combine(solids, "F20.EDB")))
+            foreach (var (save, shortest) in new[] { ("F20", 125), ("F20X", 25), ("F20M", 1) })
+                yield return ($"dxf import of a 3D model turned to its up direction is as ETABS's own ({save}; CPM_DXF_PLAN = the folder with F20-0.EDB and {save}.EDB)", () =>
+                {
+                    var output = Path.Combine(Path.GetTempPath(), $"cpm-dxf-{save}.EDB");
+                    var link = new OfflineEtabs(EdbSave.Open(Path.Combine(solids, "F20-0.EDB")));
+                    double[][] frames = [[60000, 0, 0, 60000, 0, 3000], [65000, 0, 0, 65000, 0, 3000], [60000, 0, 3000, 65000, 0, 3000], [60000, 0, 3000, 60000, 4000, 3000], [60000, 0, 0, 65000, 0, 3000],
+                        [74000, 0, 3000, 74020, 0, 3000], [75000, 0, 3000, 75030, 0, 3000], [76000, 0, 3000, 76200, 0, 3000]];
+                    double[][][] areas = [[[60000, 0, 3000], [65000, 0, 3000], [65000, 4000, 3000], [60000, 4000, 3000]], [[68000, 0, 0], [71000, 0, 0], [71000, 0, 3000], [68000, 0, 3000]],
+                        [[68000, 2000, 3000], [71000, 2000, 3000], [69500, 4000, 3000]], [[60000, 6000, 3000], [64000, 6000, 3000], [64000, 9000, 3000], [62000, 10000, 3000], [60000, 9000, 3000]]];
+                    EtabsObjectTools.All.First(t => t.Name == "add_dxf_model").Invoke(JsonSerializer.SerializeToElement(new { kind = "3d", beam = "A-LatBm", column = "A-LatCol", brace = "A-LatCol", floor = "Deck1", wall = "Wall1",
+                        frames = frames.Where(f => Math.Sqrt(Math.Pow(f[3] - f[0], 2) + Math.Pow(f[4] - f[1], 2) + Math.Pow(f[5] - f[2], 2)) >= shortest), areas }), link);
+                    var r = EdbSave.Save(Path.Combine(solids, "F20-0.EDB"), link.Model, output);
+                    Check(r.Written && r.Refused.Count == 0, "not written: " + string.Join(" | ", r.Refused));
+                    static List<string> Say(string file) => [.. CsiProMax.E2k.E2kWriter.Write(EdbSave.Open(file)).Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('$') && !l.StartsWith("TITLE") && !l.StartsWith("PROJECTINFO") && !l.Contains("saved as"))];
+                    var (ours, theirs) = (Say(output), Say(Path.Combine(solids, save + ".EDB")));
+                    Check(ours.Order().SequenceEqual(theirs.Order()), string.Join("; ", ours.Except(theirs)) + " against ETABS's " + string.Join("; ", theirs.Except(ours)));
+                    File.Delete(output);
+                });
         if (File.Exists(small))
             yield return ("dxf import of a floor plan: joints, columns, openings and strips are made and saved (needs the model)", () =>
             {

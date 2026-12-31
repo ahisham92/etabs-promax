@@ -57,7 +57,7 @@ static class FrameStandInTests
         ("S-COVER", "BU I Cover Plate", null, new() { ["ISection"] = "S-I", ["IsTopPlate"] = "Yes", ["TPMaterial"] = Steel, ["TPWidth"] = "220", ["TPThickness"] = "12", ["IsBotPlate"] = "No" }, 2 * 200 * 15 + 370 * 10 + 220 * 12),
         ("S-CAST", "Steel Castellated", null, new() { ["TopRootISection"] = "S-I", ["BottomRootISection"] = "S-I", ["HoleSpacing"] = "400", ["HoleWidth"] = "150", ["HoleHeight"] = "250" }, 2 * 200 * 15 + 10 * (400 + 125 - 30 - 250)),
         ("S-CELL", "Steel Cellular", null, new() { ["TopRootISection"] = "S-I", ["BottomRootISection"] = "S-I", ["HoleSpacing"] = "400", ["HoleDiameter"] = "300" }, null),
-        ("S-CJ", "Custom Steel Joist", null, new() { ["TopChord"] = "S-I", ["BottomChord"] = "S-I", ["WebMembers"] = "S-I", ["TrussType"] = "Warren", ["Depth"] = "1200", ["PanelWidth"] = "600" }, 2 * (2 * 200 * 15 + 370 * 10)),
+        ("S-CJ", "Custom Steel Joist", null, new() { ["TopChord"] = "S-2L", ["BottomChord"] = "S-2L", ["WebMembers"] = "S-ROD", ["TrussType"] = "Warren", ["Depth"] = "1200", ["PanelWidth"] = "600" }, null),
         ("S-SJ", "Standard Joist Section", Steel, new() { ["DesignType"] = "Uniform Load", ["Depth"] = "500", ["AnalysisI33"] = "50000000" }, null),
         ("S-BRB", "Buckling Restrained Brace", Steel, new() { ["Weight"] = "5", ["t3"] = "200", ["t2"] = "200", ["AreaYC"] = "3000" }, 3000),
         ("S-CC", "Cold Formed C", Steel, new() { ["t3"] = "200", ["t2"] = "70", ["tw"] = "2", ["Radius"] = "4", ["LipDepth"] = "15" }, null),
@@ -69,6 +69,8 @@ static class FrameStandInTests
     static void Define(ICsiLink link)
     {
         Ok(link, "define_frame_shape", new { name = "S-I", shape = "Steel I/Wide Flange", material = Steel, dims = new { D = 400, B = 200, TF = 15, TW = 10 } });
+        Ok(link, "define_frame_shape", new { name = "S-2L", shape = "Steel Double Angle", material = Steel, dims = new { D = 80, B = 160, TF = 10, TW = 10, DIS = 0 } });
+        Ok(link, "define_frame_shape", new { name = "S-ROD", shape = "Steel Rod", material = Steel, dims = new { D = 25 } });
         foreach (var s in Shapes) Ok(link, "define_frame_shape", new { name = s.Name, shape = s.Shape, material = s.Material, extras = s.Values });
     }
 
@@ -162,32 +164,84 @@ static class FrameStandInTests
             var m = E2kReader.Read(Blank);
             m.Target = "etabs";
             var engine = new OfflineEtabs(m);
-            Define(engine);
+            Define(engine); FrameStandIns.Composites(engine.Model, ownRecords: false); // as for a file with no concrete section
             var link = DispatchProxy.Create<ICsiLink, StuckOn>();
             var stuck = (StuckOn)(object)link;
             stuck.Api = new ShapeTables(DesignKept.Rows(engine.Model)) { Refuses = "every" };
             stuck.Names = [.. DesignKept.Rows(engine.Model).Select(r => r.Table).Distinct().Select(t => new TableName(t, t, false))];
-            stuck.Table = FrameTableShapes.Table("BU I Cover Plate")!;
+            stuck.Table = FrameTableShapes.Table("Buckling Restrained Brace")!;
             var (was, said) = (EtabsDesignAtRun.TableLimit, new List<string>());
             try
             {
                 EtabsDesignAtRun.TableLimit = TimeSpan.FromSeconds(2);
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 try { EtabsDesignAtRun.PutInto(link, engine.Model, said.Add); throw new Exception("it went on past a table ETABS did not come back from"); }
-                catch (EtabsException ex) { Check(ex.NoAnswer && ex.Message.Contains("S-COVER") && ex.Message.Contains("Run again"), ex.Message); }
+                catch (EtabsException ex) { Check(ex.NoAnswer && ex.Message.Contains("S-BRB") && ex.Message.Contains("Run again"), ex.Message); }
                 Check(clock.Elapsed < TimeSpan.FromSeconds(60), $"it waited {clock.Elapsed}");
-                Check(said.Count == 1 && said[0].Contains("S-COVER"), "the Run Report's last line names the sections: " + string.Join(" | ", said));
+                Check(said.Count == 1 && said[0].Contains("S-BRB"), "the Run Report's last line names the sections: " + string.Join(" | ", said));
                 said.Clear();
                 var report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
-                Check(said.Count == 0 && report.Count == 1 && report[0].Contains("S-COVER") && report[0].Contains("did not come back"), "the next Run leaves them as they are in the file: " + string.Join(" | ", report));
+                Check(said.Count == 0 && report.Count == 1 && report[0].Contains("S-CROSS") && report[0].Contains("did not come back"), "the next Run leaves them as they are in the file: " + string.Join(" | ", report));
 
                 // One section on its own, and the link's own limit, say the same.
-                Ok(engine, "define_frame_shape", new { name = "ONE", shape = "Cold Formed Hat", material = Steel, extras = new { t3 = "200", t2 = "70", tw = "2", Radius = "4", LipDepth = "15" } });
-                stuck.Table = FrameTableShapes.Table("Cold Formed Hat")!; stuck.Says = true; said.Clear();
+                Ok(engine, "define_frame_shape", new { name = "ONE", shape = "Standard Joist Section", material = Steel, extras = new { DesignType = "Standard", Depth = "500", UnitWeight = "0.15", AnalysisI33 = "50000000" } });
+                stuck.Table = FrameTableShapes.Table("Standard Joist Section")!; stuck.Says = true; said.Clear();
                 try { EtabsDesignAtRun.PutInto(link, engine.Model, said.Add); throw new Exception("it went on"); }
                 catch (EtabsException ex) { Check(ex.NoAnswer && ex.Message.Contains("section ONE (" + stuck.Table), ex.Message); }
             }
             finally { EtabsDesignAtRun.TableLimit = was; EtabsDesignAtRun.NeverCameBack.Clear(); stuck.Free.Set(); }
+        });
+
+        yield return ("section shapes in the .e2k: ETABS's own lines of 17 shapes are read into their forms and written again word for word (SHAPES, NPZ8, NPZ9)", () =>
+        {
+            // ETABS 23.2's own lines, as it writes them, under the names of this test's materials.
+            string[] frames = [
+                """FRAMESECTION "RI" MATERIAL "A992Fy50" SHAPE "Steel I/Wide Flange" D 500 B 200 TF 16 TW 10""",
+                """FRAMESECTION "FT" MATERIAL "A992Fy50" SHAPE "Filled Steel Tube" D 500 B 300 TF 20 TW 20 R 30 FILLMATERIAL "4000Psi" """,
+                """FRAMESECTION "FT1" MATERIAL "A992Fy50" SHAPE "Filled Steel Tube" D 350 B 300 TF 12 TW 12 FILLMATERIAL "4000Psi" """,
+                """FRAMESECTION "FP" MATERIAL "A992Fy50" SHAPE "Filled Steel Pipe" D 450 T 16.1 FILLMATERIAL "4000Psi" """,
+                """FRAMESECTION "ER" MATERIAL "A992Fy50" SHAPE "Concrete Encasement Rectangle" D 900 B 450 ENCASEMENTMATERIAL "4000Psi" """,
+                """FRAMESECTION "EC" MATERIAL "A992Fy50" SHAPE "Concrete Encasement Circle" D 700 ENCASEMENTMATERIAL "4000Psi" """,
+                """FRAMESECTION "BX" MATERIAL "4000Psi" SHAPE "Concrete Box" D 820 B 620 TF 130 TW 140""",
+                """FRAMESECTION "XX" MATERIAL "4000Psi" SHAPE "Concrete Cross" D 830 B 730 TF 230 TW 240""",
+                """FRAMESECTION "PP" MATERIAL "4000Psi" SHAPE "Concrete Pipe" D 810 T 120""",
+                """FRAMESECTION "PL" MATERIAL "A992Fy50" SHAPE "Steel Plate" D 430 B 19""",
+                """FRAMESECTION "PI" MATERIAL "4000Psi" SHAPE "Precast I" B1 300 B2 400 B3 150 B4 0 D1 900 D2 150 D3 75 D4 0 D5 100 D6 150""",
+                """FRAMESECTION "CC" MATERIAL "A992Fy50" SHAPE "Cold Formed C" D 200 B 70 T 2 RAD 4 LIP 15 MIRROR2 "Yes" """,
+                """FRAMESECTION "CC3" MATERIAL "A992Fy50" SHAPE "Cold Formed C" D 150 B 50 T 1.5 RAD 3""",
+                """FRAMESECTION "CZ" MATERIAL "A992Fy50" SHAPE "Cold Formed Z" D 200 B 70 T 2 RAD 4 LIP 15 ANG 90""",
+                """FRAMESECTION "CH" MATERIAL "A992Fy50" SHAPE "Cold Formed Hat" D 200 B 70 T 2 RAD 4 LIP 15""",
+                """FRAMESECTION "BR" MATERIAL "A992Fy50" SHAPE "Buckling Restrained Brace" D 200 B 200""",
+                """FRAMESECTION "SJ" MATERIAL "A992Fy50" SHAPE "Standard Joist Section" JOISTSHAPE "USER" """,
+                """FRAMESECTION "CV" MATERIAL "4000Psi" SHAPE "BU I Cover Plate" """,
+                """FRAMESECTION "CA" MATERIAL "4000Psi" SHAPE "Steel Castellated" """,
+                """FRAMESECTION "CE" MATERIAL "4000Psi" SHAPE "Steel Cellular" """,
+                """FRAMESECTION "ER" EMBEDDEDSECTION "RI" """, """FRAMESECTION "EC" EMBEDDEDSECTION "RI" """,
+                """BUILTUPISECTION "CV" ISECTION "RI" """, """BUILTUPISECTION "CV" TOPPLATEMATERIAL "A992Fy50" TOPPLATEWIDTH 220 TOPPLATETHICK 12""",
+                """CASTELLATEDSECTION "CA" TOPROOTSECTION "RI" BOTTOMROOTSECTION "RI" HOLESPACING 600 HOLEWIDTH 200 HOLEHEIGHT 300""",
+                """CELLULARSECTION "CE" TOPROOTSECTION "RI" BOTTOMROOTSECTION "RI" HOLESPACING 600 HOLEWIDTH 350 HOLEHEIGHT 350""",
+            ];
+            string[] joists = ["""JOISTSECTION "SJ" DESIGNTYPE "Standard" DEPTH 500 UNITWT 0.15 ANALYSISI33 50000000"""];
+            string[] braces = ["""BRBSECTION "BR" BRBWEIGHT 5000 AREAYIELDINGCORE 3000 STIFFNESSELASTICSEGMENT 400000 LENGTHYIELDINGCORE 4267.2 LENGTHELASTICSEGMENT 1441.3484""", """BRBSECTION "BR" INELASTICDATATYPE "Default" """];
+            var text = Blank + "\n\n$ FRAME SECTIONS\n" + string.Join("\n", frames) + "\n\n$ USER STEEL JOIST SECTIONS\n" + string.Join("\n", joists) + "\n\n$ BUCKLING RESTRAINED BRACE SECTIONS\n" + string.Join("\n", braces) + "\n";
+            var m = E2kReader.Read(text);
+            m.Target = "etabs";
+            string Form(string section, string field) => PropertyDefs.FrameExtras(m.FrameSections.Find(f => f.Name == section)!).GetValueOrDefault(field) ?? "";
+            Check(Form("ER", "EmbedISect") == "RI" && Form("FT", "CornerRad") == "30" && Form("CV", "IsTopPlate") == "Yes" && Form("CV", "IsBotPlate") == "No" && Form("CV", "TPWidth") == "220" && Form("CE", "HoleDiameter") == "350"
+                && Form("SJ", "Depth") == "500" && Form("BR", "AreaYC") == "3000" && Form("CC", "MirrorAbt2") == "Yes" && Form("PI", "D6") == "150", "the forms have the values: " + string.Join(" | ", m.FrameSections.Select(f => f.Name + " " + string.Join(",", PropertyDefs.FrameExtras(f)))));
+            static string One(string line) => string.Join(' ', E2kText.Tokenize(line));
+            foreach (var whole in new[] { E2kWriter.Write(m), E2kWriter.Write(E2kReader.Read(E2kWriter.Write(m))) })
+            {
+                var lines = whole.Split('\n').Select(One).ToList();
+                foreach (var line in frames.Concat(joists).Concat(braces).Select(One)) Check(lines.Count(l => l == line) == 1, $"{lines.Count(l => l == line)} times: {line}");
+                Check(lines.IndexOf(One(frames[^1])) < lines.IndexOf(One(joists[0])) && lines.IndexOf(One(joists[0])) < lines.IndexOf(One(braces[0])), "the order of the blocks");
+            }
+            // One made in the Engine says the same words, and a changed one its new size.
+            Define(new OfflineEtabs(m));
+            m.FrameSections.Find(f => f.Name == "CC")!.Tables!["Cold Formed C"][0]["LipDepth"] = "20";
+            var made = E2kWriter.Write(m).Split('\n').Select(One).ToList();
+            Check(made.Contains(One("""FRAMESECTION "S-CC" MATERIAL "A992Fy50" SHAPE "Cold Formed C" D 200 B 70 T 2 RAD 4 LIP 15""")) && made.Contains(One("""CELLULARSECTION "S-CELL" TOPROOTSECTION "S-I" BOTTOMROOTSECTION "S-I" HOLESPACING 400 HOLEWIDTH 300 HOLEHEIGHT 300"""))
+                && made.Contains(One("""FRAMESECTION "CC" MATERIAL "A992Fy50" SHAPE "Cold Formed C" D 200 B 70 T 2 RAD 4 LIP 20 MIRROR2 "Yes" """)), "made in the Engine: " + string.Join(" / ", made.Where(l => l.Contains("\"S-CC\"") || l.Contains("\"S-CELL\"") || l.Contains("\"CC\""))));
         });
 
         yield return ("composite columns: the Run has ETABS work out their torsion itself, by a plain section's row sent back as it is (NPZ10)", () =>
@@ -226,7 +280,7 @@ static class FrameStandInTests
             var m = E2kReader.Read(Blank);
             m.Target = "etabs";
             var engine = new OfflineEtabs(m);
-            Define(engine);
+            Define(engine); FrameStandIns.Composites(engine.Model, ownRecords: false); // as for a file with no concrete section
             EtabsDesignAtRun.NeverCameBack.Clear();
             engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines.Add([.. PropertyDefs.FrameModifiers.SelectMany(k => new[] { k, "1" })]);
             var rows = DesignKept.Rows(engine.Model);
@@ -238,7 +292,7 @@ static class FrameStandInTests
             var api = new ShapeTables(rows); stuck.Api = api;
             var said = new List<string>();
             var report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
-            Check(api.Applies == 1 && said.Count == 1 && said[0].Contains("S-COVER") && said[0].Contains("S-CH"), $"{api.Applies} applies: " + string.Join(" | ", said.Concat(report)));
+            Check(api.Applies == 1 && said.Count == 1 && said[0].Contains("S-SJ") && said[0].Contains("S-BRB"), $"{api.Applies} applies: " + string.Join(" | ", said.Concat(report)));
             Check(api.Rows.Count == rows.Count && report.Count == 1 && !report[0].Contains("did not take"), string.Join(" | ", report));
             // The joist's word in ETABS's table, and the castellated beam's hole that the table does not read back.
             Check(api.Rows[FrameTableShapes.Table("Standard Joist Section")!][0]["DesignType"] == "Standard", "the joist's design type");
@@ -253,11 +307,11 @@ static class FrameStandInTests
             engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines.RemoveAt(engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines.Count - 1);
 
             // One apply for all is refused by one table: each goes in on its own, and that one is named.
-            stuck.Api = api = new ShapeTables(rows) { Refuses = FrameTableShapes.Table("BU I Cover Plate")! };
+            stuck.Api = api = new ShapeTables(rows) { Refuses = FrameTableShapes.Table("Buckling Restrained Brace")! };
             said.Clear();
             report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
-            Check(api.Rows.Count == rows.Count - 1 && report.Count == 2 && report[1].Contains("section S-COVER ISection S-I") && !report[1].Contains("S-CAST") && report[1].Contains("not this one"), string.Join(" | ", report));
-            Check(said.Exists(l => l.Contains("section S-COVER into ETABS (" + api.Refuses)), "its own line: " + string.Join(" | ", said));
+            Check(api.Rows.Count == rows.Count - 1 && report.Count == 2 && report[1].Contains("section S-BRB t3 200") && !report[1].Contains("S-SJ") && report[1].Contains("not this one"), string.Join(" | ", report));
+            Check(said.Exists(l => l.Contains("section S-BRB into ETABS (" + api.Refuses)), "its own line: " + string.Join(" | ", said));
 
             const string log = "Table name:  FRAME SECTION PROPERTY DEFINITIONS - BUCKLING RESTRAINED BRACE Record:  1 The UserInElast field was not found; default values will be used | Table name:  FRAME SECTION PROPERTY DEFINITIONS - BUCKLING RESTRAINED BRACE Record:  1 The FDType field was not found; default values will be used";
             Check(EditableTables.OnlyFieldsIgnored(log, 2) && !EditableTables.OnlyFieldsIgnored(log, 3) && !EditableTables.OnlyFieldsIgnored(log + " record skipped", 2), "a field left at its default is not a refusal");

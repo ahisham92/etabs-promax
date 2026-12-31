@@ -180,6 +180,17 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Gives links other unique names, as their Information form does: the record's name alone (a link's label
+    /// reads N.A.), all at once, so two links may swap theirs.</summary>
+    public void NameLinks(IReadOnlyDictionary<string, string> names)
+    {
+        var links = LinkObjects();
+        var found = names.Select(n => (Link: links.FirstOrDefault(k => k.Items?[KName].Text == n.Key) ?? throw new InvalidDataException($"The file has no link {n.Key}."), n.Value)).ToList();
+        foreach (var (link, name) in found) SetText(link.Items![KName], name);
+        if (links.GroupBy(k => k.Items![KName].Text, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice) throw Refused($"unique name {twice.Key} on two links");
+        Changed();
+    }
+
     public void SetLinkAssign(string name, string property, double angle)
     {
         var link = LinkObjects().FirstOrDefault(k => k.Items?[KName].Text == name) ?? throw new InvalidDataException($"The file has no link {name}.");

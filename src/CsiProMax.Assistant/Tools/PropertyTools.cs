@@ -292,7 +292,7 @@ public static class PropertyTools
             Ask.Changes, DrawSapFoundation, a => a.Text("kind") == "strip" ? "Draw a strip foundation" : $"Draw {a.Items("points").Count()} isolated footings"),
         new("sap_foundation_properties",
             "SAP2000's Define > Foundation Properties: lists the foundation properties; 'set' adds or changes one ({name, type, material, soil_cover, layers: [[thickness, Ks, shear factor], ...]} and, by type, Isolated Footing: lx, ly, t, mesh_size; Combined Footing: ly, l1, l2, t, mesh_size; Pile Group: t, ox, oy, mesh_size, pile_material, nx, ny, d, h, sx, sy, ax, ay (degrees), end_spring; Pile Pier: d, h, end_spring; Pile Shaft: d, hollow ('True'/'False'), wall_t, h, db, hb, end_spring; in m and kN; end_spring is six words for Ux;Uy;Uz;Rx;Ry;Rz, each Fixed, Free or a stiffness; 'was' renames), 'delete' takes one off by name. SAP2000's .s2k holds no rows of them, so the Engine keeps them with its model.",
-            """{"type":"object","properties":{"set":{"type":"object"},"was":{"type":"string"},"delete":{"type":"string"}}}""",
+            """{"type":"object","properties":{"set":{"type":"object"},"was":{"type":"string"},"delete":{"type":"string"},"assembly":{"type":"object","description":"Define > Foundation Assemblies: {name, action: rename (to), update (its objects made again from its property, with rotation in degrees), unlink (the objects stay), delete (with its objects)}"}}}""",
             Ask.Changes, SapFoundationProperties, a => a.TryGetProperty("delete", out _) ? $"Delete foundation property {a.Text("delete")}" : a.TryGetProperty("set", out _) ? "Set a foundation property" : "List the foundation properties"),
         new("extrude_along_path",
             "SAP2000's Edit > Extrude, Advanced tab (Define Extrusion Path): what points (each [x, y, z]) to frames, or lines (each [x1, y1, z1, x2, y2, z2]) to areas, along 'path' [[x, y, z], ...]: each path point after the first is where the object moves to, less the first, and each step makes one frame or area with 'section' (a frame section for points, an area section for lines). Twist, skew and scale are not taken.",
@@ -848,17 +848,50 @@ public static class PropertyTools
         return Core(() => link.Edit(m =>
         {
             var (now, said) = kind == "strip"
-                ? SapFoundations.DrawStrip(m, points, new SapFoundations.Strip(material, L("ly", "Ly", 4.5), L("l1", "L1", 2.5), L("l2", "L2", 2.5), L("thickness", "T", 1), L("mesh_size", "MeshSize", 1), ks))
-                : SapFoundations.DrawIsolated(m, points, new SapFoundations.Isolated(material, L("lx", "Lx", 4), L("ly", "Ly", 4), L("thickness", "T", 1), L("mesh_size", "MeshSize", 1), ks), a.Number("rotation", 0));
+                ? SapFoundations.DrawStrip(m, points, new SapFoundations.Strip(material, L("ly", "Ly", 4.5), L("l1", "L1", 2.5), L("l2", "L2", 2.5), L("thickness", "T", 1), L("mesh_size", "MeshSize", 1), ks), name)
+                : SapFoundations.DrawIsolated(m, points, new SapFoundations.Isolated(material, L("lx", "Lx", 4), L("ly", "Ly", 4), L("thickness", "T", 1), L("mesh_size", "MeshSize", 1), ks), a.Number("rotation", 0), name);
             SapFoundations.Take(m, now);
             return (JsonNode)new JsonObject { ["made"] = said };
         }));
     }
 
+    /// <summary>Define > Foundation Assemblies: Update makes the objects again from the property as it is now, another rotation too; Delete takes
+    /// the objects with it, Unlink leaves them.</summary>
+    private static JsonNode FoundationAssembly(StructuralModel m, JsonElement a)
+    {
+        var (name, action) = (a.Need("name"), a.Need("action"));
+        var place = SapFoundationAssemblies.Of(m).FindIndex(r => r["Name"] == name);
+        if (place < 0) throw new ToolInputException($"There is no foundation assembly '{name}'.");
+        var row = SapFoundationAssemblies.Of(m)[place];
+        switch (action)
+        {
+            case "rename": SapFoundationAssemblies.Rename(m, name, a.Need("to")); break;
+            case "unlink": SapFoundationAssemblies.Unlink(m, name); break;
+            case "delete": SapFoundations.Take(m, SapFoundationAssemblies.Delete(m, name)); break;
+            case "update":
+                var prop = SapFoundations.Properties(m).Find(r => r["Name"] == row["Property"]) ?? throw new ToolInputException($"There is no foundation property '{row["Property"]}' any more.");
+                double lm = ModelUnits.LengthM(m.Units.Length) ?? 1, fk = ModelUnits.ForceKn(m.Units.Force) ?? 1;
+                double V(string k) => double.TryParse(prop.GetValueOrDefault(k), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v / lm : 0;
+                var ks = double.Parse((prop.GetValueOrDefault("Layers") ?? "").Split(';')[0].Split(',')[1], System.Globalization.CultureInfo.InvariantCulture) / fk * lm * lm * lm;
+                var at = SapFoundationAssemblies.At(m, name);
+                var turn = a.Number("rotation", double.Parse(row["Rotation"], System.Globalization.CultureInfo.InvariantCulture));
+                var bare = SapFoundationAssemblies.Delete(m, name);
+                var (now, _) = row["Type"] == "Combined Footing"
+                    ? SapFoundations.DrawStrip(bare, at, new SapFoundations.Strip(prop["Material"], V("Ly"), V("L1"), V("L2"), V("T"), V("MeshSize"), ks), row["Property"])
+                    : SapFoundations.DrawIsolated(bare, at, new SapFoundations.Isolated(prop["Material"], V("Lx"), V("Ly"), V("T"), V("MeshSize"), ks), turn, row["Property"]);
+                SapFoundationAssemblies.TakesPlace(now, name, place);
+                SapFoundations.Take(m, now);
+                break;
+            default: throw new ToolInputException("action is rename, update, unlink or delete.");
+        }
+        return new JsonObject { ["assembly"] = name, ["done"] = action, ["assemblies"] = SapFoundationAssemblies.Of(m).Count };
+    }
+
     private static JsonNode SapFoundationProperties(JsonElement a, ICsiLink e)
     {
         var link = SapEngine(e, "Define > Foundation Properties");
-        JsonNode List(StructuralModel m) => new JsonObject { ["properties"] = new JsonArray(SapFoundations.Properties(m).Select(r => (JsonNode)new JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value))))).ToArray()) };
+        if (a.TryGetProperty("assembly", out var assembly)) return Core(() => link.Edit(m => FoundationAssembly(m, assembly)));
+        JsonNode List(StructuralModel m) => new JsonObject { ["assemblies"] = new JsonArray(SapFoundationAssemblies.Of(m).Select(r => (JsonNode)new JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value.Replace('\t', ',')))))).ToArray()), ["properties"] = new JsonArray(SapFoundations.Properties(m).Select(r => (JsonNode)new JsonObject(r.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value))))).ToArray()) };
         var del = a.Text("delete");
         if (!a.TryGetProperty("set", out var set) && del.Length == 0) return List(link.Model);
         // A model opened from a .SDB is saved straight into it (in 0.4.115 these properties were lost there with no word,

@@ -1,3 +1,4 @@
+using System.Globalization;
 using static CsiProMax.ProgramFiles.RecordLayouts;
 
 namespace CsiProMax.ProgramFiles;
@@ -326,7 +327,11 @@ public sealed partial class SdbEdits
         Put("ElevationPoints", "NumElevation", elevationPoints, (v, p) => { Four(v, 0, 0, p.Z, p.S); p.Curve?.Put(v); });
         Put("PlanDisc", "NumPlanDisc", line, (v, p) => Four(v, p.X, p.Y, 0, p.S));
         Put("ElevationDisc", "NumElevationDisc", profile, (v, p) => Four(v, 0, 0, p.Z, p.S));
-        Put("DrawingPoints", "NumDrawing", drawing, (v, p) => Four(v, p.X, p.Y, p.Z, p.S));
+        // The points it is drawn through stand in the global system, the others in the line's own (CK3-ref, a system at 3, 4, 5 turned by 20 degrees, 2026-12-31).
+        var cs = systems[place];
+        var turned = cs.Items![29].Items!;
+        double Global(int row, double x, double y, double z, string origin) => cs.Field(origin)!.Double + turned[3 * row].Double * x + turned[3 * row + 1].Double * y + turned[3 * row + 2].Double * z;
+        Put("DrawingPoints", "NumDrawing", drawing, (v, p) => Four(v, Global(0, p.X, p.Y, p.Z, "X"), Global(1, p.X, p.Y, p.Z, "Y"), Global(2, p.X, p.Y, p.Z, "Z"), p.S));
         SetDouble(l.Field("DiscLength")!, discLength);
         SetDouble(l.Field("DiscAngle")!, discAngle);
         if (color is { } c) l.Field("Color")!.Number = c;
@@ -339,18 +344,60 @@ public sealed partial class SdbEdits
 
     /// <summary>Gives a system the Engine added the plan lines SAP2000 gives it when it opens the file (NP4 C12 and C13, 2026-12-23), before a
     /// reference line goes into it: the lines SAP2000 saved in another system were all in one that had them (DD2), and SAP2000 did not open the
-    /// file of a line in a system without (NP4 C14). A Cartesian system with an X, a Y and a Z line is made whole here. Any other one is
-    /// refused, as SAP2000 fills it with lines of its own that the model does not have. SAP2000 opened the line written this way and kept it (C14 again, 2026-12-23).</summary>
+    /// file of a line in a system without (NP4 C14). SAP2000 opened the line written this way and kept it (C14 again, 2026-12-23). An axis with no line
+    /// gets one at 0 without a name, and a cylindrical system a piece of each circle between two angles beside each other and a line out to
+    /// the last circle at each angle, as SAP2000 26.3 made them (CK3-ref-none, -cyl and -cyl-none, 2026-12-31).</summary>
     void CompletePlanLines(Value cs, string line)
     {
         var general = cs.Field("GeneralGrids") ?? throw NoTemplate("a system's plan lines");
         if (general.Items is { Count: > 0 }) return;
         var system = cs.Field("Name")!.Text;
+        if (cs.Items![1].Number is not (1 or 2)) throw Refused($"general reference line {line} in {system}, which is no Cartesian and no cylindrical system");
+        var like = Model.Layouts.ReadRecord(Convert.FromHexString(GridLineSf1), Model.Version);
+        for (var axis = 0; axis < 3; axis++)
+        {
+            if (GridLines(cs, axis).Count > 0) continue;
+            var g = Clone(like);
+            SetText(g.Field("GridID")!, "");
+            SetDouble(g.Field("Coordinate")!, 0);
+            SetDouble(g.Items![14], cs.Field("BubbleSize")!.Double);
+            g.Items[17].Number = 2;
+            var holder = cs.Field(axis switch { 0 => "XGrids", 1 => "YGrids", _ => "ZGrids" })!;
+            holder.Items = [g];
+            Count(holder);
+            cs.Items[2 + axis].Number = 1;
+            cs.Items[33].Number = 1;
+        }
         var (xs, ys, zs) = (GridLines(cs, 0), GridLines(cs, 1), GridLines(cs, 2));
-        if (cs.Items![1].Number != 1 || xs.Count == 0 || ys.Count == 0 || zs.Count == 0)
-            throw Refused($"general reference line {line} in {system}, which SAP2000 has not opened yet: SAP2000 may not open the file. Give {system} an X, a Y and a Z grid line (Cartesian), or open and save the file in SAP2000 first, then add the line");
-        var like = List("CoordSystems").SelectMany(s => s.Field("GeneralGrids")?.Items ?? []).FirstOrDefault(g => g.Class is not null) ?? throw NoTemplate("a plan grid line to copy");
         var plan = new List<Value>();
+        void Plan(string name, Value own, int number, int axis, double x1, double y1, double x2, double y2)
+        {
+            var p = Clone(like);
+            SetText(p.Field("GridID")!, name);
+            foreach (var (at, v) in new[] { (3, 0.0), (4, x1), (5, y1), (6, x2), (7, y2), (8, 0), (9, 0) }) SetDouble(p.Items![at], v);
+            p.Field("Color")!.Number = own.Field("Color")!.Number;
+            SetDouble(p.Items![14], own.Items![14].Double);
+            foreach (var at in new[] { 10, 11, 13, 15, 16, 18, 19, 20, 21 }) p.Items[at].Number = own.Items![at].Number;
+            (p.Items[1].Number, p.Items[2].Number, p.Items[17].Number) = (number, axis, zs.Count);
+            plan.Add(p);
+        }
+        double Place(Value l) => l.Field("Coordinate")!.Double;
+        if (cs.Items[1].Number == 2)
+        {
+            static (double X, double Y) Round(double r, double degrees) { var (sin, cos) = Math.SinCos(degrees * Math.PI / 180); return (r * cos, r * sin); }
+            for (var i = 0; i < xs.Count; i++)
+                for (var k = 1; k < ys.Count; k++)
+                {
+                    var (from, to) = (Round(Place(xs[i]), Place(ys[k - 1])), Round(Place(xs[i]), Place(ys[k])));
+                    Plan($"R={Label(Place(xs[i]))} - {k.ToString(CultureInfo.InvariantCulture)}", xs[i], i + 1, 1, from.X, from.Y, to.X, to.Y);
+                }
+            for (var i = 0; i < ys.Count; i++)
+            {
+                var end = Round(xs.Max(Place), Place(ys[i]));
+                Plan("T=" + Label(Place(ys[i])), ys[i], i + 1, 2, 0, 0, end.X, end.Y);
+            }
+        }
+        else
         for (var k = 0; k < 2; k++)
         {
             var (own, across) = k == 0 ? (xs, ys) : (ys, xs);
@@ -359,14 +406,7 @@ public sealed partial class SdbEdits
             for (var i = 0; i < own.Count; i++)
             {
                 var c = own[i].Field("Coordinate")!.Double;
-                var p = Clone(like);
-                SetText(p.Field("GridID")!, (k == 0 ? "X=" : "Y=") + Label(c));
-                foreach (var (at, v) in k == 0 ? new[] { (3, 0.0), (4, c), (5, lo), (6, c), (7, hi), (8, 0), (9, 0) } : [(3, 0.0), (4, lo), (5, c), (6, hi), (7, c), (8, 0), (9, 0)]) SetDouble(p.Items![at], v);
-                p.Field("Color")!.Number = own[i].Field("Color")!.Number;
-                SetDouble(p.Items![14], own[i].Items![14].Double);
-                foreach (var at in new[] { 10, 11, 13, 15, 16, 18, 19, 20, 21 }) p.Items[at].Number = own[i].Items![at].Number;
-                (p.Items[1].Number, p.Items[2].Number, p.Items[17].Number) = (i + 1, k + 1, zs.Count);
-                plan.Add(p);
+                if (k == 0) Plan("X=" + Label(c), own[i], i + 1, 1, c, lo, c, hi); else Plan("Y=" + Label(c), own[i], i + 1, 2, lo, c, hi, c);
             }
         }
         general.Items = plan;

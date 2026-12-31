@@ -8,7 +8,7 @@ namespace CsiProMax.Model;
 /// .e2k writer has a line for (<see cref="PropertyDefs.Shapes"/>): each kept with every field of its own "Frame Section
 /// Property Definitions - (table)" table in the section's <see cref="Definition.Tables"/>, so the Engine's forms hold every
 /// option and nothing is lost. ETABS gets the section from that table (EditableTables, ModelerTables); until the field
-/// test brings ETABS's own .e2k line for each of them, the .e2k carries a stand-in of the same name, material and size
+/// test brings ETABS's own .e2k line for each of them (FrameShapeText has the ones seen since), the .e2k carries a stand-in of the same name, material and size
 /// that the table then puts right.
 /// </summary>
 public static class FrameTableShapes
@@ -198,6 +198,13 @@ public static class FrameTableShapes
     /// </summary>
     public static IEnumerable<List<string>> E2kLines(FrameSection s, StructuralModel m)
     {
+        if (FrameShapeText.Line(s, m) is { } own)
+        {
+            // In ETABS's own words since 2026-12-31. A line read and not changed goes back whole, with any other word it has.
+            yield return s.Lines.Find(l => FrameShapeText.SaysMore(l, own, s.Shape)) ?? own;
+            foreach (var l in s.Lines.Where(l => !l.Contains("SHAPE"))) yield return l;
+            yield break;
+        }
         if (s.Shape == "Auto Select" || AsRead(s)) { foreach (var l in s.Lines) yield return l; yield break; }
         // A Section Designer section with its shapes (SDSECTION lines) goes as ETABS writes it: MATERIAL and SHAPE "SD Section".
         if (s.Shape == "SD Section" && SectionDesigner.Has(m, s.Name))

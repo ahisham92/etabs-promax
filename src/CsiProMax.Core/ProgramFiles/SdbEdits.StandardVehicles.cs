@@ -48,7 +48,40 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>Whether the file can keep a vehicle as SAP2000's own: P1's HL-93K at scale 1.</summary>
-    internal static bool KeptAsStandard(string type, double scale) => type == "HL-93K" && Math.Abs(scale - 1) < 1e-12;
+    internal static bool KeptAsStandard(string type, double scale) => type == "HL-93K" && Math.Abs(scale - 1) < 1e-12 || OwnVehicle(type, scale) is not null;
+
+    /// <summary>AASHTO's alternate military load and the lane loads of the H and HS trucks, with their number in the record, which SAP2000 26.3 saves as its own
+    /// (V1-veh-3, 4 and 9 of 2026-12-31): two axles of 24 kip 4 ft apart (Standard Specifications 3.7.4), and 0.64 kip/ft with 18 kip for moment and 26 kip for
+    /// shear, times n / 20 (3.7.6). Null for another type, or a scale the record has no place for.</summary>
+    static (int Number, int Scale, VehicleLoad[] Loads)? OwnVehicle(string type, double scale)
+    {
+        const double kip = 0.4535924, foot = 0.3048;
+        if (type == "AML") return Math.Abs(scale - 1) < 1e-12 ? (2, 0, [new("Leading Load", 0, 24 * kip, 0, 0), new("Fixed Length", 0, 24 * kip, 4 * foot, 4 * foot)]) : null;
+        if (type is not ("HSn-44L" or "Hn-44L") || scale != Math.Round(scale) || scale is < 1 or > 1000) return null;
+        return (type == "HSn-44L" ? 4 : 6, (int)scale, [new("Trailing Load", 0.64 * scale / 20 * kip / foot, 0, 0, 0)]);
+    }
+
+    /// <summary>One of those vehicles, new or in place of one the model has.</summary>
+    public void SetOwnVehicle(string name, string type, double scale)
+    {
+        const double kip = 0.4535924;
+        if (root.Field("StartUp")?.Items?[0].Number != VehicleUnits) throw Refused($"vehicle {name} in a model whose units are not Tonf, m (the save's), since its loads are kept in the model's units");
+        if (OwnVehicle(type, scale) is not { } own) throw Refused($"vehicle {name}: {type} at scale {scale}");
+        SetConvertedVehicle(name, type, scale, own.Loads);
+        var v = root.Field("BridgeMisc")!.Field("Vehicles")!.Items!.First(x => x.Field("Name")?.Text == name);
+        SetText(v.Field("Type")!, type);
+        var head = v.Items![2].Bytes;
+        BinaryPrimitives.WriteInt32LittleEndian(head.AsSpan(1), own.Number);
+        BinaryPrimitives.WriteInt32LittleEndian(head.AsSpan(5), own.Scale);
+        if (type == "AML") return;
+        // Its two single loads are 10 ft wide, as the lane load is.
+        BinaryPrimitives.WriteDoubleLittleEndian(head.AsSpan(20), 18 * kip * scale / 20);
+        BinaryPrimitives.WriteDoubleLittleEndian(head.AsSpan(28), 26 * kip * scale / 20);
+        foreach (var at in new[] { 36, 40 }) BinaryPrimitives.WriteInt32LittleEndian(head.AsSpan(at), 5);
+        foreach (var at in new[] { 44, 52 }) BinaryPrimitives.WriteDoubleLittleEndian(head.AsSpan(at), 3.048);
+        head[60] = 1;
+        foreach (var axle in v.Field("Axles")!.Items!) { axle.Items![4].Number = 5; SetDouble(axle.Items[6], 3.048); }
+    }
 
     /// <summary>Turns a vehicle the model has into P1's HL-93K, its name, its place and the classes that hold it staying.</summary>
     public void MakeStandardVehicle(string name)

@@ -61,8 +61,8 @@ static class EdbModelTests
         cases.Items!.AddRange(moreCases);
         var combos = List(Rec("Combo", 9, 56, (0, Txt("1.4D", "Name")), (2, Txt("", "Notes")), (4, Int(0, "Type")), (13, Int(1)), (22, Int(1)),
             (6, List(Rec("ComboLoad", 2, 9, (0, Int(0, "Kind")), (1, Int(2, "Case")), (8, Dbl(1.4, "ScaleFactor")))))));
-        var functions = List(Rec("Function", 13, 162, (1, Txt("RampTH", "Name")), (3, Int(2, "FuncType")), (4, Int(1)), (9, Dbl(0.05, "DampRatio")),
-            (160, Int(2, "NPoints")), (161, List(Rec("TimeValuePair", 2, 2, (0, Dbl(0, "Time")), (1, Dbl(0, "Value"))), Rec("TimeValuePair", 2, 2, (0, Dbl(1.5, "Time")), (1, Dbl(1, "Value")))))));
+        var functions = List(Rec("Function", 13, 81, (1, Txt("RampTH", "Name")), (3, Int(2, "FuncType")), (4, Int(1)), (9, Dbl(0.05, "DampRatio")),
+            (76, Int(2, "NPoints")), (77, List(Rec("TimeValuePair", 2, 2, (0, Dbl(0, "Time")), (1, Dbl(0, "Value"))), Rec("TimeValuePair", 2, 2, (0, Dbl(1.5, "Time")), (1, Dbl(1, "Value")))))));
         var s6 = Section(12, (0, patterns), (1, sets), (3, cases), (5, combos), (9, functions));
         var s7 = List(List(Rec("Group", 6, 30, (0, Txt("All", "Name")), (1, Int(1, "IsAll"))), Rec("Group", 6, 30, (0, Txt("Cores", "Name")), (1, Int(0, "IsAll")),
             (5, Int(0, "SteelDesign")), (6, Int(1, "ConcreteDesign")), (14, Int(0, "NPoints")), (16, Int(0, "NLines")), (18, Int(0, "NAreas")))));

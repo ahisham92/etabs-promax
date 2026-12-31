@@ -87,6 +87,16 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Assign > Shell > Rib Locations: a point a rib of a ribbed or waffle slab runs through, as ETABS 23.2 saved R1 to R5
+    /// (2026-12-31); 0 and 0 is none.</summary>
+    public void SetAreaRibLocation(string area, double x, double y)
+    {
+        var shell = FindArea(area);
+        SetDouble(shell.Field("RibX") ?? throw Refused($"the rib location of area {area}, whose record is of a version no save shows it in"), x);
+        SetDouble(shell.Field("RibY")!, y);
+        Changed();
+    }
+
     /// <summary>Assign > Shell > Auto Edge Constraint (A11 of request 19: F32 off = shell field 58 from 1 to 0).</summary>
     public void SetAreaEdgeConstraint(string area, bool on)
     {

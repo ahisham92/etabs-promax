@@ -15,6 +15,8 @@ namespace CsiProMax.Model;
 public sealed class LinkObject
 {
     public string Label { get; set; } = "";
+    /// <summary>The name the file has it under, when its Information form gave it another since; null when it has not.</summary>
+    public string? NameInFile { get; set; }
     public string StoryI { get; set; } = "";
     public string PointI { get; set; } = "";
     public string StoryJ { get; set; } = "";
@@ -163,6 +165,19 @@ public static class EtabsObjects
         };
         (m.Links ??= []).Add(k);
         return k;
+    }
+
+    /// <summary>The Information form's Unique Name of a link, which is the link's own name (its Label reads N.A.).</summary>
+    public static void Rename(StructuralModel m, string label, string name)
+    {
+        name = name.Trim();
+        var k = Link(m, label) ?? throw new ArgumentException($"There is no link '{label}'.");
+        if (name.Length == 0) throw new ArgumentException("The unique name cannot be empty.");
+        if (name.Contains('"')) throw new ArgumentException("The unique name cannot hold a quote mark.");
+        if (name == label) return;
+        if (Links(m).Any(x => x != k && x.Label.Equals(name, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException($"There is a link '{name}' already.");
+        k.NameInFile ??= label;
+        k.Label = name;
     }
 
     /// <summary>Whether a link property of that name is defined (the .e2k's LINK PROPERTIES or ETABS's link tables).</summary>

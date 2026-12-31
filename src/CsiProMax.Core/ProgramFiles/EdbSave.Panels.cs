@@ -41,14 +41,15 @@ public static partial class EdbSave
     {
         if (!HoldsPanels(records.File)) return;
         foreach (var p in EdbEdits.Panels(records, model))
-            try { PanelObjects.Set(model, PanelObjects.Of(p.Kind), p.Name, p.Story, p.Points, "", 0); }
+            try { PanelObjects.Set(model, PanelObjects.Of(p.Kind), p.Name, p.Story, p.Points, "", 0, p.Layer); }
             catch (ArgumentException) { } // a record the Engine can't keep is left in the file as it is
     }
 
-    static string PanelKey(string kind, string name, string story, IEnumerable<double[]> points) =>
-        $"{PanelObjects.Of(kind).Word} {name} on {story}: {string.Join("; ", points.Select(p => $"{E2kText.Number(Math.Round(p[0], 5) + 0.0)},{E2kText.Number(Math.Round(p[1], 5) + 0.0)}"))}";
+    /// <param name="layer">A support line's layer; null where the file has no place for it (SAFE's, which is kept beside it).</param>
+    static string PanelKey(string kind, string name, string story, IEnumerable<double[]> points, string? layer) =>
+        $"{PanelObjects.Of(kind).Word} {name} on {story}: {string.Join("; ", points.Select(p => $"{E2kText.Number(Math.Round(p[0], 5) + 0.0)},{E2kText.Number(Math.Round(p[1], 5) + 0.0)}"))}{(layer is null ? "" : $", layer {layer}")}";
 
-    static string PanelKey(string kind, PanelObjects.Item o) => PanelKey(kind, o.Name, o.Story, o.Points);
+    static string PanelKey(string kind, PanelObjects.Item o, bool layers) => PanelKey(kind, o.Name, o.Story, o.Points, layers && kind == "support_line" ? o.Layer : null);
 
     static void PanelPlan(StructuralModel before, StructuralModel target, ProgramFile file, List<(string What, Action<EdbEdits> Step)> plan, List<string> edits)
     {
@@ -70,7 +71,7 @@ public static partial class EdbSave
             foreach (var o in now)
             {
                 var had = was.Find(w => w.Name == o.Name);
-                if (had is not null && PanelKey(key, had) == PanelKey(key, o) && !guessed.Contains(key + "|" + o.Name)) continue;
+                if (had is not null && PanelKey(key, had, mark == "") == PanelKey(key, o, mark == "") && !guessed.Contains(key + "|" + o.Name)) continue;
                 var what = $"{kind.Word} {o.Name} {(had is null ? "drawn" : "changed")}{mark}";
                 plan.Add((what, e => e.SetPanel(target, key, o)));
                 edits.Add(what);
@@ -86,8 +87,8 @@ public static partial class EdbSave
         if (!HoldsPanels(file) && !AnyPanel(target)) yield break;
         var records = ProgramModel.Open(file);
         var places = EdbEdits.PanelPlaces(records);
-        var back = EdbEdits.Panels(records, target).Select(p => PanelKey(p.Kind, p.Name, p.Story, p.Points)).Order(StringComparer.Ordinal).ToList();
-        var want = places.SelectMany(k => PanelObjects.All(target, PanelObjects.Of(k)).Select(o => PanelKey(k, o))).Order(StringComparer.Ordinal).ToList();
+        var back = EdbEdits.Panels(records, target).Select(p => PanelKey(p.Kind, p.Name, p.Story, p.Points, p.Layer)).Order(StringComparer.Ordinal).ToList();
+        var want = places.SelectMany(k => PanelObjects.All(target, PanelObjects.Of(k)).Select(o => PanelKey(k, o, EdbEdits.PanelsProven(records)))).Order(StringComparer.Ordinal).ToList();
         if (!back.SequenceEqual(want)) yield return $"slab panels and support lines: the file reads back {string.Join(" / ", back)}, the Engine has {string.Join(" / ", want)}";
     }
 }

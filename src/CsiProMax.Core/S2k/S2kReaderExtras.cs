@@ -238,7 +238,7 @@ public static partial class S2kReader
         foreach (var g in rows.GroupBy(r => S(r, "Frame")))
         {
             var (label, story) = frameAt[g.Key];
-            var hinges = g.Select(r => new PropertyDefs.HingeDef(D(r, "RelDist"), PropertyDefs.HingeDofs.FirstOrDefault(h => h.Replace("-", "") == S(r, "DOF").Replace("-", "").ToUpperInvariant()) ?? S(r, "DOF")))
+            var hinges = g.Select(r => new PropertyDefs.HingeDef(D(r, "RelDist"), PropertyDefs.HingeDofs.Concat(PropertyDefs.MoreSapHingeDofs).FirstOrDefault(h => h.Replace("-", "") == S(r, "DOF").Replace("-", "").ToUpperInvariant()) ?? S(r, "DOF")))
                 .GroupBy(h => (Math.Round(h.At, 6), h.Dof)).Select(x => x.First()).ToList();
             try { PropertyDefs.SetHinges(m, label, story, hinges); }
             catch (ArgumentException ex) { notes.Add($"Hinges on frame {g.Key}: {ex.Message}"); }

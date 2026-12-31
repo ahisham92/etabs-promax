@@ -48,9 +48,16 @@ public static class S2kWriter
         return result;
     }
 
-    /// <summary>The text without the Engine's own column, an auto select list's StartSection, which SAP2000's tables do not have (Z6b).</summary>
-    public static string ForProgram(string text) => text.Contains("StartSection=", StringComparison.Ordinal)
-        ? System.Text.RegularExpressions.Regex.Replace(text, "   StartSection=(\"[^\"]*\"|[^ \r\n]+)", "") : text;
+    /// <summary>The text without the Engine's own columns, an auto select list's StartSection (Z6b) and a shell design request's notes, which SAP2000's tables do not have.</summary>
+    public static string ForProgram(string text)
+    {
+        if (text.Contains("StartSection=", StringComparison.Ordinal)) text = System.Text.RegularExpressions.Regex.Replace(text, "   StartSection=(\"[^\"]*\"|[^ \r\n]+)", "");
+        const string requests = "TABLE:  \"AREA DESIGN REQUESTS\"";
+        var at = text.IndexOf(requests, StringComparison.Ordinal);
+        if (at < 0) return text;
+        var next = text.IndexOf("TABLE:  ", at + requests.Length, StringComparison.Ordinal) is > 0 and var n ? n : text.Length;
+        return text[..at] + System.Text.RegularExpressions.Regex.Replace(text[at..next], "   Notes=(\"[^\"]*\"|[^ \r\n]+)", "") + text[next..];
+    }
 
     /// <summary>The model as SAP2000's tables. A model opened from a SAP2000 file is written as that file, with only
     /// what was changed since put in (<see cref="SourceTables"/>), so nothing of the file is lost.</summary>

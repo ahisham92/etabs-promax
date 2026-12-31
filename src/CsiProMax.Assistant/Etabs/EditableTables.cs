@@ -238,6 +238,7 @@ public static class EditableTables
             int tableVersion = 0, records = 0;
             string[] fields = [], data = [];
             ShowEveryPattern(m);
+            CsiProMax.Assistant.Sap2000.SapDesignAtRun.Refuse(e.Program, m, key);
             int read = Convert.ToInt32(m.DatabaseTables.GetTableForEditingArray(key, "", ref tableVersion, ref fields, ref records, ref data));
             fields ??= []; data ??= [];
             if (records == 0 && ReadByGroupAll(e.Program, m, key, stageOnly) is (string[] allFields, string[] allData, int allVersion))

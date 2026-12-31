@@ -891,12 +891,7 @@ public sealed partial class EdbEdits
             SetDouble(shell.Field("Angle")!, 0);
             // SAFE 20.1 keeps the releases later in its record (EdgeReleases) and has no floor of three corners in any save.
             NotProvenIn227($"floor {name} of three corners");
-            if ((IsSafe20 ? EdgeReleases(shell) : f.ElementAtOrDefault(110)?.Items) is { Count: 4 } releases && releases[3].Items is { Count: 3 } r)
-            {
-                r[1] = new Value { Kind = r[1].Kind, Name = r[1].Name };
-                r[2] = new Value { Kind = r[2].Kind, Name = r[2].Name, Items = [new Value { Kind = Kind.Byte }] };
-            }
-            else throw NoTemplate("a floor's four edge releases");
+            NoFourthRelease(shell);
         }
         SetDouble(f[SArea], Math.Abs(shape.Area));
         SetDouble(f[SPerimeter], shape.Perimeter);
@@ -931,6 +926,39 @@ public sealed partial class EdbEdits
         return name;
     }
 
+    /// <summary>The empty fourth edge release of an area of three corners (R13; W0 of 2026-12-31).</summary>
+    void NoFourthRelease(Value shell)
+    {
+        if ((IsSafe20 ? EdgeReleases(shell) : shell.Items!.ElementAtOrDefault(110)?.Items) is not { Count: 4 } releases || releases[3].Items is not { Count: 3 } r) throw NoTemplate("a floor's four edge releases");
+        r[1] = new Value { Kind = r[1].Kind, Name = r[1].Name };
+        r[2] = new Value { Kind = r[2].Kind, Name = r[2].Name, Items = [new Value { Kind = Kind.Byte }] };
+    }
+
+    /// <summary>Which way axis 1 runs in plan on an upright wall of three corners, or of four that are no rectangle (a sloped top or bottom, sides out of
+    /// plumb), its corners counter-clockwise from the front, as ETABS turned seven of them (W0 of 2026-12-31). Null for a rectangle, and for an area that does
+    /// not stand upright within a story.</summary>
+    static (double X, double Y)? OddWall((long Point, long Story, double X, double Y, double Z)[] c)
+    {
+        if (c.Max(p => p.Story) - c.Min(p => p.Story) > 1) return null;
+        var far = c.MaxBy(p => Math.Pow(p.X - c[0].X, 2) + Math.Pow(p.Y - c[0].Y, 2));
+        var length = Math.Sqrt(Math.Pow(far.X - c[0].X, 2) + Math.Pow(far.Y - c[0].Y, 2));
+        if (!(length > 0)) return null;
+        double dx = (far.X - c[0].X) / length, dy = (far.Y - c[0].Y) / length;
+        if (c.Any(p => Math.Abs((p.X - c[0].X) * dy - (p.Y - c[0].Y) * dx) > 1e-6 * length)) return null;
+        var plane = c.Select(p => (X: (p.X - c[0].X) * dx + (p.Y - c[0].Y) * dy, Y: p.Z - c[0].Z)).ToArray();
+        if (plane.Length == 4)
+        {
+            // A rectangle has each edge level or plumb, to the last digits: AddWall's own rules are for it.
+            bool Straight(int k) { var (a, b) = (plane[k], plane[(k + 1) % 4]); return Math.Abs(a.X - b.X) <= 1e-6 * length || Math.Abs(a.Y - b.Y) <= 1e-9 * Math.Max(1, Math.Abs(c[k].Z)); }
+            if (Enumerable.Range(0, 4).All(Straight)) return null;
+        }
+        // Corners that turn one way all round: a wall that crosses itself or is hollow at a corner is none.
+        var turns = Enumerable.Range(0, plane.Length).Select(k => (A: plane[k], B: plane[(k + 1) % plane.Length], C: plane[(k + 2) % plane.Length]))
+            .Select(t => (t.B.X - t.A.X) * (t.C.Y - t.B.Y) - (t.B.Y - t.A.Y) * (t.C.X - t.B.X)).ToList();
+        if (turns.All(t => t > 0)) return (dx, dy);
+        return turns.All(t => t < 0) ? (-dx, -dy) : null;
+    }
+
     /// <summary>Adds a straight wall panel over four joints, two on one level and the two above them on the next level,
     /// in the order base, base, top, top, with a wall property by name, as ETABS 23.2 did for a wall added by coordinates
     /// (119 of series 3: wall 2 on grid A from (0, 0) to (0, 6) m, z = 0 to 3 m, WALL200, bay W1). Copied from a floor of
@@ -949,11 +977,11 @@ public sealed partial class EdbEdits
 
     string AddWall(IReadOnlyList<string> jointNames, string property, string? name, bool opening)
     {
-        if (jointNames.Count != 4) throw Refused($"a wall of {jointNames.Count} joints; the series added one of four");
+        if (jointNames.Count != 4 && (opening || jointNames.Count != 3)) throw Refused($"a wall of {jointNames.Count} joints; ETABS's have three or four");
         var joints = List(ObjectsSection, JointList, "joints");
         var shells = List(ObjectsSection, ShellList, "areas");
         var corners = jointNames.Select(n => Find(joints, JName, n, "joint", "Joint", 8)).ToList();
-        if (corners.Distinct().Count() != 4) throw Refused("a wall with a joint twice");
+        if (corners.Distinct().Count() != corners.Count) throw Refused("a wall with a joint twice");
         // A corner just added for this wall (a wall drawn on a new story, every-button test 2026-12-06) gets its lists
         // of connected objects as a new floor's corners do (AddArea, R24).
         foreach (var j in corners)
@@ -968,10 +996,12 @@ public sealed partial class EdbEdits
             }
         var c = corners.Select(j => (Point: j.Items![JNumber].Number, Story: j.Items[JStory].Number, X: j.Items[JX].Double, Y: j.Items[JY].Double, Z: j.Items[JZ].Double)).ToArray();
         var piece = false;
+        // An upright wall that is no rectangle: three corners, or a top, bottom or side that slopes (W0 of 2026-12-31).
+        var odd = opening ? null : OddWall(c);
         // A wall on a sloping plane (an area drawn by points up one story at 45 degrees: ETABS 23.2 has no ramp object and
         // keeps a wall, R41 2026-12-06): bottom, bottom on one level, top, top on the level above, each corner on a plan
         // point of its own, the bottom edge level and the top edge parallel to it.
-        var sloped = !opening && c.Select(x => x.Point).Distinct().Count() == 4 && c[0].Story == c[1].Story && c[2].Story == c[3].Story
+        var sloped = !opening && odd is null && c.Select(x => x.Point).Distinct().Count() == 4 && c[0].Story == c[1].Story && c[2].Story == c[3].Story
             && c[2].Story == c[0].Story - 1 && c[0].Z == c[1].Z && c[2].Z == c[3].Z && c[2].Z > c[0].Z
             && Math.Abs((c[1].X - c[0].X) * (c[2].Y - c[3].Y) - (c[1].Y - c[0].Y) * (c[2].X - c[3].X)) <= 1e-9 * Math.Max(1, Math.Abs(c[1].X - c[0].X) + Math.Abs(c[1].Y - c[0].Y))
             && (c[1].X - c[0].X) * (c[2].X - c[3].X) + (c[1].Y - c[0].Y) * (c[2].Y - c[3].Y) > 0
@@ -987,7 +1017,8 @@ public sealed partial class EdbEdits
             if (c.Select(x => x.Point).Distinct().Count() != 4 || c.Any(x => x.Story != c[0].Story) || c[0].Z != c[1].Z || c[2].Z != c[3].Z || c[2].Z <= c[0].Z || !Same(1, 2) || !Same(0, 3) || Same(0, 1))
                 throw Refused("a wall opening whose joints are not bottom, bottom, top, top on one story, each on its own plan point");
         }
-        else if (sloped) { }
+        else if (sloped || odd is not null) { }
+        else if (c.Length != 4) throw Refused("a wall of three joints that do not stand upright within a story");
         else if (c[0].Point != c[3].Point || c[1].Point != c[2].Point || c[0].Point == c[1].Point || c[0].Story != c[1].Story || c[2].Story != c[3].Story
             || c[2].Story >= c[0].Story || c[0].Z != c[1].Z || c[2].Z != c[3].Z)
         {
@@ -1004,6 +1035,7 @@ public sealed partial class EdbEdits
         }
         var length = Math.Sqrt((c[1].X - c[0].X) * (c[1].X - c[0].X) + (c[1].Y - c[0].Y) * (c[1].Y - c[0].Y));
         double cx = (c[1].X - c[0].X) / length, cy = (c[1].Y - c[0].Y) / length;
+        if (odd is { } run) (cx, cy) = run;
         var propertyIndex = ShellPropertyIndex(property);
         name ??= FirstFreeNumber(shells, SName);
         Unique(shells, SName, name, "area");
@@ -1024,12 +1056,14 @@ public sealed partial class EdbEdits
         // A piece of a wall divided for its opening stands on its piece's bay the same way, one story up or down: the
         // pieces below and above the opening of tonight's wall stack CPM-WS11..14 and CPM-WS21..24 share bays W7 and W8
         // (E1, Ahmed 2026-12-14), the same plan points and story offsets in the same order.
-        var shared = opening || sloped ? -1 : piece ? bays.Items.FindIndex(b => Is(b, "AreaBay", 1) && b.Items![5].Items is { Count: 4 } bp && b.Items[6].Items is { Count: 4 } bd
+        var topStory = c.Min(x => x.Story);
+        var shared = opening || sloped ? -1 : odd is not null ? bays.Items.FindIndex(b => Is(b, "AreaBay", 1) && b.Items![5].Items is { } op && b.Items[6].Items is { } od
+            && op.Select(v => v.Number).SequenceEqual(c.Select(x => x.Point)) && od.Select(v => v.Number).SequenceEqual(c.Select(x => x.Story - topStory))) : piece ? bays.Items.FindIndex(b => Is(b, "AreaBay", 1) && b.Items![5].Items is { Count: 4 } bp && b.Items[6].Items is { Count: 4 } bd
             && Enumerable.Range(0, 4).All(k => bp[k].Number == c[k].Point && bd[k].Number == c[k].Story - c[2].Story))
             : bays.Items.FindIndex(b => Is(b, "AreaBay", 1) && b.Items![5].Items is { Count: 4 } bp && b.Items[6].Items is { Count: 4 } bd
             && bp[0].Number == c[0].Point && bp[1].Number == c[1].Point && bp[2].Number == c[1].Point && bp[3].Number == c[0].Point
             && bd[0].Number == c[0].Story - c[2].Story && bd[1].Number == bd[0].Number && bd[2].Number == 0 && bd[3].Number == 0);
-        if (shared < 0 && !opening && !piece && bays.Items.Any(b => Is(b, "AreaBay", 1) && b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals([c[0].Point, c[1].Point])))
+        if (shared < 0 && !opening && !piece && odd is null && bays.Items.Any(b => Is(b, "AreaBay", 1) && b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals([c[0].Point, c[1].Point])))
             throw Refused("a wall drawn the other way over a wall bay that exists already");
         if (shared >= 0)
         {
@@ -1046,9 +1080,9 @@ public sealed partial class EdbEdits
             SetText(b[1], BayLabel(bays.Items, opening ? "A" : "W"));
             b[2].Number = 1;
             bay.Field("Selected")!.Number = 1;
-            bay.Field("NumPoints")!.Number = 4;
-            b[5].Items = (opening || piece || sloped ? c.Select(x => x.Point) : new[] { c[0].Point, c[1].Point, c[1].Point, c[0].Point }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
-            b[6].Items = (opening ? new long[] { 0, 0, 0, 0 } : piece ? c.Select(x => x.Story - c[2].Story).ToArray() : new long[] { c[0].Story - c[2].Story, c[1].Story - c[2].Story, 0, 0 }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+            bay.Field("NumPoints")!.Number = c.Length;
+            b[5].Items = (opening || piece || sloped || odd is not null ? c.Select(x => x.Point) : new[] { c[0].Point, c[1].Point, c[1].Point, c[0].Point }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+            b[6].Items = (opening ? new long[] { 0, 0, 0, 0 } : odd is not null ? c.Select(x => x.Story - topStory).ToArray() : piece ? c.Select(x => x.Story - c[2].Story).ToArray() : new long[] { c[0].Story - c[2].Story, c[1].Story - c[2].Story, 0, 0 }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
             bay.Field("PanelPointI")!.Number = opening ? 0 : c[0].Point;
             bay.Field("PanelPointJ")!.Number = opening ? 0 : c[1].Point;
             bays.Items.Add(bay);
@@ -1059,15 +1093,21 @@ public sealed partial class EdbEdits
         var f = shell.Items!;
         SetText(f[SName], name);
         f[SBay].Number = shared >= 0 ? shared + 1 : bays.Items.Count;
-        f[SStory].Number = c[2].Story;
+        f[SStory].Number = topStory;
         f[SKind].Number = WallKind;
         f[SBayList].Number = opening ? NullAreaBayKind : WallBayKind;
         if (opening) shell.Field("Opening")!.Number = 1;
         if (!safe20 && !IsSafe227 && shell.Format >= 28 && f[SWallEdgeRestraints].Kind == Kind.Byte) f[SWallEdgeRestraints].Number = 1; // as every wall drawn in ETABS
         f[SNewAreaFlag].Number = safe20 ? 0 : 7;
-        SetInts(f[SJoints], corners.Select(j => (long)(joints.IndexOf(j) + 1)).ToArray());
+        var three = c.Length == 3;
+        SetInts(f[SJoints], (three ? [.. corners, corners[2]] : corners).Select(j => (long)(joints.IndexOf(j) + 1)).ToArray());
         var edges = f[SCurves].Items ?? throw NoTemplate("the edges of a floor");
-        for (var e = 0; e < 4; e++) StraightCurve(edges[e], c[e].X, c[e].Y, c[e].Z, c[(e + 1) % 4].X, c[(e + 1) % 4].Y, c[(e + 1) % 4].Z);
+        for (var e = 0; e < 4; e++) { var (from, to) = (c[e % c.Length], c[(e + 1) % c.Length]); StraightCurve(edges[e], from.X, from.Y, from.Z, to.X, to.Y, to.Z); }
+        if (three)
+        {
+            f[SNumPoints].Number = 3;
+            NoFourthRelease(shell);
+        }
         // The wall in its own plane: along it from the first joint, and up (up the slope on a sloping wall: axis 2).
         double[] up = [0, 0, 1];
         if (sloped)
@@ -1080,13 +1120,13 @@ public sealed partial class EdbEdits
         }
         var plane = c.Select(p => (X: (p.X - c[0].X) * cx + (p.Y - c[0].Y) * cy, Y: (p.X - c[0].X) * up[0] + (p.Y - c[0].Y) * up[1] + (p.Z - c[0].Z) * up[2])).ToArray();
         var shape = Polygon(plane);
-        var tributary = Tributary(plane);
+        var tributary = three ? [shape.Area / 3, shape.Area / 3, shape.Area / 3, 0] : Tributary(plane);
         for (var e = 0; e < 4; e++) SetDouble(f[STributary].Items![e], tributary[e]);
         SetDouble(f[SArea], shape.Area);
         SetDouble(f[SPerimeter], shape.Perimeter);
         // A sloping wall's centre is its area's centroid in plan (R41); an upright wall's, its bottom edge's middle.
-        SetDouble(f[SCentreX], sloped ? c[0].X + shape.X * cx + shape.Y * up[0] : (c[0].X + c[1].X) / 2);
-        SetDouble(f[SCentreY], sloped ? c[0].Y + shape.X * cy + shape.Y * up[1] : (c[0].Y + c[1].Y) / 2);
+        SetDouble(f[SCentreX], sloped || odd is not null ? c[0].X + shape.X * cx + shape.Y * up[0] : (c[0].X + c[1].X) / 2);
+        SetDouble(f[SCentreY], sloped || odd is not null ? c[0].Y + shape.X * cy + shape.Y * up[1] : (c[0].Y + c[1].Y) / 2);
         SetDouble(f[SPolar], shape.Polar);
         // Local axes as a 3 x 3 table whose columns are axes 1, 2, 3: 1 along the wall, 2 up, 3 = 1 x 2.
         if (f[SAxes].Kind != Kind.Table || f[SAxes].Items?.Count != 9) throw NoTemplate("an area's local axes");
@@ -1140,7 +1180,7 @@ public sealed partial class EdbEdits
                 continue;
             }
             // A wall piece (R37): a joint off its story's level (a plan point with DZ) keeps a lone joint's flags too.
-            var offLevel = piece && PlanPoint(j).Field("DZ") is { } dzf && dzf.Double != 0;
+            var offLevel = (piece || odd is not null) && PlanPoint(j).Field("DZ") is { } dzf && dzf.Double != 0;
             if (offLevel && j.Items![20].Items is { Count: 10 } lone) for (var k = 1; k < 10; k++) lone[k].Number = k == 1 ? 1 : 0;
             // A sloping wall's corners keep a lone joint's flags too (R41).
             else if (!opening && !sloped && j.Items![20].Items is { Count: 10 } flags) for (var k = 2; k < 10; k++) flags[k].Number = 1;
@@ -2712,7 +2752,7 @@ public sealed partial class EdbEdits
         if (field.Items is null or { Count: 0 }) { AddFirstPointSpring(field, name, stiffness); return; }
         var list = field.Items;
         if (list.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second point spring named {name}");
-        var sibling = like == "first" ? list.FirstOrDefault() : list.FirstOrDefault(p => p.Field("Name")?.Text == like);
+        var sibling = like == "first" ? list.Find(p => Stiffness(p)?.Items is { Count: 21 }) ?? list.FirstOrDefault() : list.FirstOrDefault(p => p.Field("Name")?.Text == like);
         if (sibling is null || !Is(sibling, "PointSpringProperty", 5) || Stiffness(sibling)?.Items is not { Count: 21 }) throw Refused($"a point spring like {like}, which is not one kept inline");
         var copy = Fresh(sibling);
         SetText(copy.Field("Name")!, name);
@@ -2720,6 +2760,8 @@ public sealed partial class EdbEdits
         foreach (var t in terms) SetDouble(t, 0);
         int[] diagonal = [0, 2, 5, 9, 14, 20];
         for (var k = 0; k < 6; k++) SetDouble(terms[diagonal[k]], stiffness[k]);
+        // The one copied may be made of a soil profile and a footing (EdbSoil).
+        foreach (var (part, at) in new[] { ("Option", 1), ("Soil", 0), ("Footing", 0) }) copy.Items![7].Field(part)!.Number = at;
         copy.Field("Color")!.Number = -1; // what the program kept for PSP1
         list.Add(copy);
         Changed();
@@ -2730,8 +2772,8 @@ public sealed partial class EdbEdits
     /// colour 65280, and the values ETABS gave the rest.</summary>
     void AddFirstPointSpring(Value field, string name, IReadOnlyList<double> stiffness)
     {
-        static Value D(double x) => new() { Kind = Kind.Double, Bytes = BitConverter.GetBytes(x) };
-        static Value I(long n) => new() { Kind = Kind.Int32, Number = n };
+        static Value D(double x, string? name = null) => new() { Kind = Kind.Double, Name = name, Bytes = BitConverter.GetBytes(x) };
+        static Value I(long n, string? name = null) => new() { Kind = Kind.Int32, Name = name, Number = n };
         static Value B(long n) => new() { Kind = Kind.Byte, Number = n };
         var terms = Enumerable.Range(0, 21).Select(_ => D(0)).ToList();
         int[] diagonal = [0, 2, 5, 9, 14, 20];
@@ -2745,7 +2787,7 @@ public sealed partial class EdbEdits
             [
                 nameValue, guid, B(0), colour, B(0), B(1),
                 new Value { Kind = Kind.Present },
-                new Value { Kind = Kind.Otherwise, Items = [new Value { Kind = Kind.List, Name = "Stiffness", Items = terms }, I(1), I(1), D(0), D(0.1), I(0), D(1), D(1), D(1), D(1), I(0)] },
+                new Value { Kind = Kind.Otherwise, Items = [new Value { Kind = Kind.List, Name = "Stiffness", Items = terms }, I(1), I(1, "Option"), I(0, "Soil"), I(0, "Footing"), D(0.1, "Period"), I(0), D(1), D(1), D(1), D(1), I(0)] },
                 I(1),
             ],
         };
@@ -2761,8 +2803,8 @@ public sealed partial class EdbEdits
     {
         var list = field.Items ??= [];
         if (list.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second point spring named {name}");
-        static Value D(double x) => new() { Kind = Kind.Double, Bytes = BitConverter.GetBytes(x) };
-        static Value I(long n) => new() { Kind = Kind.Int32, Number = n };
+        static Value D(double x, string? name = null) => new() { Kind = Kind.Double, Name = name, Bytes = BitConverter.GetBytes(x) };
+        static Value I(long n, string? name = null) => new() { Kind = Kind.Int32, Name = name, Number = n };
         static Value B(long n) => new() { Kind = Kind.Byte, Number = n };
         var terms = Enumerable.Range(0, 21).Select(_ => D(0)).ToList();
         int[] diagonal = [0, 2, 5, 9, 14, 20];
@@ -2775,7 +2817,7 @@ public sealed partial class EdbEdits
             [
                 nameValue, guid, B(0), new Value { Kind = Kind.Int32, Name = "Color", Number = Safe20SpringColour }, B(0), B(1),
                 new Value { Kind = Kind.Present, Name = "Links" },
-                new Value { Kind = Kind.Otherwise, Items = [new Value { Kind = Kind.List, Name = "Stiffness", Items = terms }, I(0), I(1), D(0), D(0.1), I(0), D(1), D(1), D(1), D(1), I(0)] },
+                new Value { Kind = Kind.Otherwise, Items = [new Value { Kind = Kind.List, Name = "Stiffness", Items = terms }, I(0), I(1, "Option"), I(0, "Soil"), I(0, "Footing"), D(0.1, "Period"), I(0), D(1), D(1), D(1), D(1), I(0)] },
             ],
         });
         Changed();
@@ -4827,6 +4869,7 @@ public sealed partial class EdbEdits
             NoAssignmentsOfCopiedJoint(copy);
         }
         if (copy.Class == "Frame") NoOverwrites(copy); // DesignOverwrites.cs
+        if (copy.Class == "Shell") foreach (var rib in new[] { "RibX", "RibY" }) if (copy.Field(rib) is { } at) SetDouble(at, 0); // the rib location of the floor copied
         return copy;
     }
 
@@ -4865,7 +4908,7 @@ public sealed partial class EdbEdits
         v.Bytes = bytes;
     }
 
-    static void SetText(Value v, string text)
+    internal static void SetText(Value v, string text)
     {
         if (v.Kind != Kind.Text) throw new InvalidDataException($"Field {v.Name} is a {v.Kind}, not a text.");
         v.Bytes = Encoding.UTF8.GetBytes(text);
