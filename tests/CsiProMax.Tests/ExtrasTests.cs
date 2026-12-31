@@ -1053,7 +1053,7 @@ static class ExtrasTests
                 "[\"Maximize (Toggle)\", cmd.max, true, null, \"Ctrl+M\"]", "[\"Goto Specified Row\", cmd.row, true, null, \"Ctrl+S\"]", "[\"Hide Selected Column\", cmd.hide, true, null, \"Ctrl+N\"]", "[\"Autofit Column\", cmd.autofit]", "[\"Field Description...\", cmd.field, true, null, \"Ctrl+D\"]", "[\"Drop Down List\", cmd.drop,",
                 "[\"Overwrite Mode\", cmd.overwrite, true, () => eteIdbOpt.overwrite, \"Insert\"]", "[\"Highlight Table Changes\", cmd.highlight, true, () => eteIdbOpt.highlight, \"Ctrl+H\"]", "[\"Always Display Log After Import\", cmd.log, true, () => eteIdbOpt.log, \"Ctrl+G\"]", "[\"Advanced Import Options...\", cmd.adv, true, null, \"Ctrl+O\"]",
                 "q(d, \".dt b\").textContent = \"Tabular Database Import Options - Interactive Editing\";", "<button data-pg=\"del\">Items Deleted from Database</button>", "Delete from model when model is unlocked", "Do not delete from model",
-                "const j = await hmRun(\"import_tables_file\", args, true);", "hmPost({tool: \"model_tables\", args: {rows: names, ...eteIdbOwn()}})", "function eteIdb() { if (program === \"etabs\" && P) return eteIdbChoose();" })
+                "const j = await hmRun(\"import_tables_file\", args, true);", "hmPost({tool: \"model_tables\", args: {rows: names, ...eteIdbOwn()}})", "function eteIdb() { if (P) return eteIdbChoose();" })
                 Check(html.Contains(part, StringComparison.Ordinal), "Interactive Database lacks " + part);
         });
 
