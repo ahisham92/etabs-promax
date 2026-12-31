@@ -4663,7 +4663,7 @@ function drawSelJoints(p, g, to, T) {
   // A selected joint is marked as the programs do: a box round it in the selection colour.
   if (selO.size) {
     g.strokeStyle = T.pick; g.lineWidth = 3; g.setLineDash([5, 3]);
-    for (const k of selO) { const o = overPts(k); if (!o || p.mode === "plan" && o.story !== p.story || p.mode === "elev" && p.line && !o.pts.every(q => onLine(q, p.line))) continue; const s = o.pts.map(to); if (s.some(v => !v[3])) continue; g.beginPath(); s.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); if (k.startsWith("slabpanels")) g.closePath(); g.stroke(); }
+    for (const k of selO) { const o = overPts(k); if (!o || p.mode === "plan" && o.story !== p.story || p.mode === "elev" && p.line && !o.pts.every(q => onLine(q, p.line))) continue; const s = o.pts.map(to); if (s.some(v => !v[3])) continue; g.beginPath(); s.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); if (/^(slabpanels|quad_gauge)/.test(k)) g.closePath(); g.stroke(); }
     g.setLineDash([]);
   }
   if (!selJ.size) return;
@@ -5117,13 +5117,17 @@ function objsAtNow(p, x, y) {
     if (o.type === "a" && inside(pts, x, y)) d = Math.min(d, tolPx); // a click inside a floor, or on a wall seen face on
     if (d <= tolPx) out.push({id: o.id, d, text: describe(o)});
   }
+  for (const [what, name, line, closed] of overlaysIn(p)) {
+    const s = line.map(to); if (closed) s.push(s[0]); let d = Infinity; for (let i = 1; i < s.length; i++) if (s[i][3] && s[i - 1][3]) d = Math.min(d, segDist(x, y, s[i - 1], s[i]));
+    if (d <= tolPx) out.push({over: what + "|" + name, d, text: overWords[what] + " " + name});
+  }
   return out.sort((a, b) => a.d - b.d);
 }
 function selectionList(p, x, y) {
   const list = objsAt(p, x, y); if (list.length < 2) return false;
   const d = dialog("Selection List", `<select id="slL" multiple size="${Math.min(12, list.length)}" style="width:100%">${list.map((c, i) => `<option value="${i}"${i ? "" : " selected"}>${esc(c.text)}</option>`).join("")}</select>`,
     [["OK", d => {
-      for (const op of q(d, "#slL").selectedOptions) { const c = list[+op.value]; if (c.j) jointsOnSimilar(p, [c.j]).forEach(n => selJ.add(n)); else onSimilar(p, [c.id]).forEach(i => sel.add(i)); }
+      for (const op of q(d, "#slL").selectedOptions) { const c = list[+op.value]; if (c.over) selO.add(c.over); else if (c.j) jointsOnSimilar(p, [c.j]).forEach(n => selJ.add(n)); else onSimilar(p, [c.id]).forEach(i => sel.add(i)); }
       lit = null; markTree(); selChanged();
     }], ["Cancel"]], {width: 420});
   q(d, "#slL").ondblclick = () => q(d, '[data-b="0"]').click();
@@ -5158,6 +5162,10 @@ function boxSelectNow(p, r, crossing, add) {
   // Joints too, supports and springs among them: a joint is a point, so it is in either window or not.
   const to2 = p.M.to, gotJ = jointsOnSimilar(p, jointsIn(p).filter(j => { const q = to2(j.at); return q[3] && q[0] >= r.x0 && q[0] <= r.x1 && q[1] >= r.y0 && q[1] <= r.y1; }).map(j => j.name));
   if (!add) { sel.clear(); selJ.clear(); }
+  for (const [what, name, line, closed] of overlaysIn(p)) {
+    const s = line.map(to); if (s.some(q => !q[3])) continue; if (closed) s.push(s[0]);
+    if (s.every(q => q[0] >= r.x0 && q[0] <= r.x1 && q[1] >= r.y0 && q[1] <= r.y1) || (crossing && s.some((q, i) => i && segHitsRect(s[i - 1], q, r)))) selO.add(what + "|" + name);
+  }
   onSimilar(p, got).forEach(id => sel.add(id)); gotJ.forEach(n => selJ.add(n));
   selChanged();
 }
@@ -6496,7 +6504,7 @@ function act(name) {
     case "plot": if (p) setMode(p, p.mode === "plot" ? "3d" : "plot"); return;
     case "tables": if (etrOn() && P) return etrChooseTables(); if (program === "sap2000" && P) return etrChooseTables(); return showTables($("dock").hidden);
     case "anim": res.anim = !res.anim && res.mode === "deformed"; syncResults(); return draw();
-    case "selAll": for (const o of frames.concat(areas)) if (!p || !p.vis || p.vis[o.id]) sel.add(o.id); return selChanged();
+    case "selAll": for (const o of frames.concat(areas)) if (!p || !p.vis || p.vis[o.id]) sel.add(o.id); for (const o of p ? overlaysIn(p) : []) selO.add(o[0] + "|" + o[1]); return selChanged();
     case "selNone": if (sel.size || selJ.size || selO.size) prevSel = {f: [...sel], j: [...selJ], o: [...selO]}; sel.clear(); selJ.clear(); return selChanged();
     case "selJoints": if (p) for (const j of jointsIn(p)) selJ.add(j.name); return selChanged();
     case "selSupports": if (p) for (const s of supports) if (supportShown(p, s)) selJ.add(s.name); return selChanged();
@@ -6571,7 +6579,7 @@ const viewerMenus = () => {
       ["Set Display Options...", "dlg:display", "Ctrl+W"], ["Model Explorer", "explorer"], ["Side Panel", "side"], ...(window.cpmChat ? [["Chat", "chat"]] : []), 0,
       ["Windows", [["One window", "lay1"], ["Two windows", "lay2"], ["Three windows", "lay3"], ["Four windows", "lay4"], ["Reset Panel Layout", "panels:reset"]]]],
     Define: [["Material Properties...", "dlg:materials"], ["Frame Sections...", "dlg:frameSections"], ["Slab and Wall Sections...", "dlg:areaSections"], 0, only(["etabs", "safe"], ["Story Data...", "dlg:stories"]), ["Grid Data...", "dlg:grids"], 0, ["Load Patterns...", "dlg:patterns"], ["Load Cases...", "dlg:cases"], ["Load Combinations...", "dlg:combos"]],
-    Select: [["All", "selAll", "Ctrl+A"], ["Using Intersecting Line", "t:iline"], ["Get Previous Selection", "selPrev", "", !prevSel.f.length && !prevSel.j.length], only(["etabs", "safe"], ["All on This Story", "selStory", "", !plan]), ["By Section...", "dlg:bySection"], ["By Object Type...", "dlg:byType"], ["Joints", "selJoints"], ["Supports (Restraints and Springs)", "selSupports"], ["Invert", "selInvert"], 0, ["Filter Selection...", "selFilter", "", !sel.size && !selJ.size], 0, ["Clear Selection", "selNone", "Esc"]],
+    Select: [["All", "selAll", "Ctrl+A"], ["Using Intersecting Line", "t:iline"], ["Get Previous Selection", "selPrev", "", !prevSel.f.length && !prevSel.j.length && !(prevSel.o || []).length], only(["etabs", "safe"], ["All on This Story", "selStory", "", !plan]), ["By Section...", "dlg:bySection"], ["By Object Type...", "dlg:byType"], ["Joints", "selJoints"], ["Supports (Restraints and Springs)", "selSupports"], ["Invert", "selInvert"], 0, ["Filter Selection...", "selFilter", "", !sel.size && !selJ.size], 0, ["Clear Selection", "selNone", "Esc"]],
     Analyze: [["Check Model for Instabilities...", "inst", "F7"], ["Show the Last Check's Marks", "instMarks", "", !inst.answer], 0, ["What the check looks for", "instHelp"],
       ...(window.cpmLive ? [0, ["Run Analysis...", "eng:run", "F5"], ["Run Analysis and Design...", "eng:runDesign"], 0, ["Show Results from a Review Pack (.cpmx)...", "eng:import"], ["Unlock Model (clear its results)", "eng:clear", "", !engine.res]] : [])],
     Tools: [["Tables...", "tables", "Ctrl+T"], ["Model Explorer", "explorer"], ["Side Panel", "side"], ...(window.cpmChat ? [["Chat", "chat"]] : []), 0, ["Results Coverage...", "dlg:coverage", "", !P], ["Summary of Design Results...", "dlg:designSummary", "", !P], ...(appMenu.length ? [0, ...appItems(["CSI ProMax", "Chat", "View"])] : [])],
@@ -13449,13 +13457,13 @@ function safeSlabDesignMenu(design) {
     ["Reset All Punching Overwrites...", "m:etg:resetPunching:slab"], 0, ["Delete Design Results...", "m:etg:delete:slab", "", !has]);
 }
 // The list a tendon's or strip's form works on: they are drawn over the slab and not selected in the view, so the form lists them.
-const safePickList = (id, names) => `<select id="${id}" multiple size="${Math.min(10, Math.max(4, names.length))}" style="width:100%">${names.map((n, i) => `<option ${i ? "" : "selected"}>${esc(n)}</option>`).join("")}</select><button type="button" id="${id}All" style="width:100%;margin-top:6px">Select All</button>`;
+const safePickList = (id, names, on = []) => `<select id="${id}" multiple size="${Math.min(10, Math.max(4, names.length))}" style="width:100%">${names.map((n, i) => `<option ${(on.length ? on.includes(n) : !i) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select><button type="button" id="${id}All" style="width:100%;margin-top:6px">Select All</button>`;
 const safePicked = (d, id) => [...q(d, "#" + id).selectedOptions].map(o => o.value);
 // SAFE's Concrete Slab Design Overwrites - Strip Based: the fields of its table, in its order, for the strips picked.
 async function safeStripOverwrites() {
   const xd = (await hmRun("extra_definitions", {}, true)).result || {}, list = xd.strips || [], u = etDU("secLen");
   if (!list.length) return hmSay("The model has no design strip. Draw one first (Draw > Draw Design Strips).", true);
-  const d = dialog("Slab Flexural Design Overwrites - Strip Based", `<div style="display:grid;grid-template-columns:150px 1fr;gap:12px"><fieldset><legend>Design Strips</legend>${safePickList("soN", list.map(s => s.name))}</fieldset>
+  const d = dialog("Slab Flexural Design Overwrites - Strip Based", `<div style="display:grid;grid-template-columns:150px 1fr;gap:12px"><fieldset><legend>Design Strips</legend>${safePickList("soN", list.map(s => s.name), overSel("strips"))}</fieldset>
       <div><fieldset><legend>Strip Data</legend><div class="g2"><span>Strip Layer</span><select id="soL">${opts(["A", "B"], "A")}</select><span>Strip Design Type</span><select id="soT">${opts([["Column", "Column Strip"], ["Middle", "Middle Strip"], ["No Design", "No Design"]], "Column")}</select>
         <span>Design?</span><select id="soD">${opts(["Yes", "No"], "Yes")}</select><span>Ignore PT?</span><select id="soP">${opts(["No", "Yes"], "No")}</select></div></fieldset>
       <fieldset><legend>Rebar Material and Cover</legend><div class="g2"><span>Rebar Material</span><select id="soM">${opts(xd.rebar_materials || [], "")}</select><span>Cover Specification Type</span><select id="soC">${opts(["From Preferences", "User Specified"], "From Preferences")}</select>
@@ -13516,7 +13524,7 @@ async function safeTendonAssign(what) {
       <fieldset id="tlA"><legend>Losses</legend><div class="g2">${num("Stressing Losses <span class='un'></span>", "tlSt")}${num("Long Term Losses <span class='un'></span>", "tlLt")}</div></fieldset>
       <fieldset id="tlD"><legend>Detailed Calculations</legend><div class="g2">${num("Curvature Coefficient, 1/rad", "tlCu")}${num("Wobble Coefficient, 1/" + esc(L.label), "tlW")}${num("Anchorage Set Slip", "tlSl", L.label)}${long.map(([id, t]) => num(t, id, S.label)).join("")}</div></fieldset>`}[what];
   const title = {props: "Tendon Assignment - Properties", jack: "Tendon Load Assignment - Jacking Stress", loss: "Tendon Load Assignment - Loss Options"}[what];
-  const d = dialog(title, `<div style="display:grid;grid-template-columns:140px 1fr;gap:12px"><fieldset><legend>Tendons</legend>${safePickList("tdN", list.map(t => t.name))}</fieldset><div>${body()}</div></div>`,
+  const d = dialog(title, `<div style="display:grid;grid-template-columns:140px 1fr;gap:12px"><fieldset><legend>Tendons</legend>${safePickList("tdN", list.map(t => t.name), overSel("tendons"))}</fieldset><div>${body()}</div></div>`,
     [["OK", d => {
       const names = safePicked(d, "tdN"), args = {}; if (!names.length) { formError(d, "Pick the tendons first."); return false; }
       if (what === "props") { const n = fnum(d, "#tpN"); if (!(n >= 1)) { formError(d, "The number of strands is 1 or more."); return false; } Object.assign(args, {section: q(d, "#tpP").value, strands: Math.round(n), bonded: q(d, "[name=tpB]:checked").value === "Bonded", layer: q(d, "#tpL").value}); }
@@ -15211,12 +15219,13 @@ function etlMenu(beams) {
 var etlClip = "";
 const etlUnit = v => ({mm: v, cm: v / 10, m: v / 1000, in: v / 25.4, ft: v / 304.8}[hmU().l] ?? v / 1000), etlN = v => +(+v).toPrecision(8);
 const etlDone = j => hmSay(`${((j.result || {}).made || []).length || (j.result || {}).changed || 0} ${(j.result || {}).made ? "made" : "changed"}. Edit > Undo steps back.`);
+const etlOver = () => { safeDrawXd = null; }; // the form closes and its list is not opened behind it
 async function etlAct(a) {
   const lines = overSel("supportlines"), strips = overSel("strips"), tends = overSel("tendons");
   if (a === "pLines") return eteApply(null, "lay_out_slab", {what: "panels", support_lines: lines}, false, etlDone);
-  if (a === "rAdd") return hmExtras("slabrebar", {name: null});
-  if (a === "rEdit") return hmExtras("slabrebar", {name: overSel("slabrebar")[0]});
-  if (a === "tPlan") return hmExtras("tendons", {name: tends[0]});
+  if (a === "rAdd") return hmExtras("slabrebar", {after: etlOver});
+  if (a === "rEdit") return hmExtras("slabrebar", {name: overSel("slabrebar")[0], after: etlOver});
+  if (a === "tPlan") return hmExtras("tendons", {name: tends[0], after: etlOver});
   if (a === "tProfile") return tvForm(tends[0]);
   if (a === "tReset") return eteApply(null, "lay_out_slab", {what: "reset_profile", tendons: tends, top: etlUnit(25), bottom: etlUnit(25)}, false, etlDone);
   if (a === "tCopy") { etlClip = tends[0]; return hmSay(`Copied the vertical profile of tendon ${etlClip}. Select others and Paste Vertical Profile.`); }
@@ -17728,7 +17737,7 @@ const etsKindsSafe = [["Joints", "joint"], ["Columns", "column"], ["Beams", "bea
   ["Strips Layer A", "stripA"], ["Strips Layer B", "stripB"], ["Strips Layer Other", "stripO"], ["Tendons Layer A", "tendonA"], ["Tendons Layer B", "tendonB"], ["Tendons Layer Other", "tendonO"], ["Slab Panels", "panel"],
   ["Support Lines Layer A", "supportA"], ["Support Lines Layer B", "supportB"], ["Support Lines Layer Other", "supportO"], ["Slab Rebars Layer A", "rebarA"], ["Slab Rebars Layer B", "rebarB"], ["Slab Rebars Layer Other", "rebarO"]];
 function etsApply(on, objIds, jointNames) {
-  if (on && (sel.size || selJ.size)) prevSel = {f: [...sel], j: [...selJ]};
+  if (on && (sel.size || selJ.size || selO.size)) prevSel = {f: [...sel], j: [...selJ], o: [...selO]};
   for (const id of objIds || []) on ? sel.add(id) : sel.delete(id);
   for (const n of jointNames || []) on ? selJ.add(String(n)) : selJ.delete(String(n));
   selChanged();
@@ -17834,7 +17843,7 @@ function etsSub(de) {
     ["Groups...", f("groups"), de ? "" : "Ctrl+G"], 0, ["Stories...", f("stories")], 0, ["All", de ? "selNone" : "selAll", de ? "" : "Ctrl+A"]];
 }
 function etsSelectMenu() {
-  return [["Select", etsSub(false)], ["Deselect", etsSub(true)], 0, ["Invert Selection", "selInvert", "Ctrl+K"], 0, ["Get Previous Selection", "selPrev", "Ctrl+J", !prevSel.f.length && !prevSel.j.length], 0, ["Clear Selection", "selNone", "Ctrl+Q", !sel.size && !selJ.size]];
+  return [["Select", etsSub(false)], ["Deselect", etsSub(true)], 0, ["Invert Selection", "selInvert", "Ctrl+K"], 0, ["Get Previous Selection", "selPrev", "Ctrl+J", !prevSel.f.length && !prevSel.j.length && !(prevSel.o || []).length], 0, ["Clear Selection", "selNone", "Ctrl+Q", !sel.size && !selJ.size && !selO.size]];
 }
 // ---- SAP2000 26.3's Select menu, item for item, from the pictures taken on Ahmed's PC 2026-12-17
 // (field/reference-forms/sap2000/Select): Select and Deselect with the same submenu (Pointer/Window, Poly, Intersecting
@@ -17854,7 +17863,7 @@ function sapSelSub(de) {
 function sapSelectMenu() {
   const none = !sel.size && !selJ.size;
   return [["Select", sapSelSub(false)], ["Deselect", sapSelSub(true), "", none], 0, ["Select Using Tables", "m:sps:s:tables"], 0, ["Invert Selection", "selInvert", "Ctrl+K", none],
-    0, ["Get Previous Selection", "selPrev", "Ctrl+J", !prevSel.f.length && !prevSel.j.length], 0, ["Clear Selection", "selNone", "Ctrl+Q", none]];
+    0, ["Get Previous Selection", "selPrev", "Ctrl+J", !prevSel.f.length && !prevSel.j.length && !(prevSel.o || []).length], 0, ["Clear Selection", "selNone", "Ctrl+Q", none]];
 }
 // A SAP2000 list form (Select by Frame Section Properties, Select by Groups...): Filter with Clear Filter above the list,
 // then Select, Deselect and Close; the form stays open until Close.
@@ -19649,7 +19658,7 @@ async function hmDelete() {
   // SAP2000's cables, tendons, solids and links are deleted by Del too (found 2026-12-23: Del said to select an object first).
   let others_ = 0; if (program === "sap2000") for (const kind of ["cable", "tendon", "solid", "link"]) { const objects = sapOtherSelected(kind); if (!objects.length) continue; const j = await hmRun("draw_sap_object", {kind, delete: true, objects}); if (!j.ok) return; others_ += objects.length; }
   for (const k of [...selO]) {
-    const i = k.indexOf("|"), what = k.slice(0, i), name = k.slice(i + 1), kind = {slabpanels: "slab_panel", supportlines: "support_line"}[what], story = (overPts(k) || {}).story;
+    const i = k.indexOf("|"), what = k.slice(0, i), name = k.slice(i + 1), kind = {slabpanels: "slab_panel", supportlines: "support_line", line_gauge: "line_gauge", quad_gauge: "quad_gauge"}[what], story = (overPts(k) || {}).story;
     const j = kind ? await hmRun("draw_panel_object", {kind, name, delete: true}) : await hmRun({tendons: "draw_tendon", strips: "define_strip", slabrebar: "draw_slab_rebar"}[what], {name, delete: true, ...(what === "tendons" && story ? {story} : {})});
     if (!j.ok) return; selO.delete(k); others_++;
   }
@@ -21497,10 +21506,11 @@ function hmEtabsAssignMenu() {
       it("Area Springs...", "aSprings"), it("Additional Mass...", "aMass"), 0, it("Pier Label...", "aPier"), it("Spandrel Label...", "aSpandrel"), 0, it("Wall Hinge...", "aWallHinge"), it("Reinforcement for Wall Hinge...", "aWallHingeRebar"), 0,
       it("Floor Auto Mesh Options...", "aFloorMesh"), it("Wall Auto Mesh Options...", "aWallMesh"), it("Auto Edge Constraint...", "aEdgeConstraint"), 0,
       it("Material Overwrite...", "aMaterial"), it("Wall Rebar Ratio for Creep Analysis...", "aCreep"), it("Floor Cracking...", "aCracking")]],
-    ["Link", [it("Link Properties...", "lProperty"), it("Local Axes...", "lAxes")]], 0,
+    ["Link", [it("Link Properties...", "lProperty"), it("Local Axes...", "lAxes")]], ["Tendon", [it("Tendon Properties...", "tProps", !overSel("tendons").length)]], 0,
     ["Joint Loads", [it("Force...", "jlForce"), it("Ground Displacement...", "jlDispl"), it("Temperature...", "jlTemp")]],
     ["Frame Loads", [it("Point...", "flPoint"), it("Distributed...", "flDistributed"), it("Temperature...", "flTemp"), 0, it("Open Structure Wind Parameters...", "flWind")]],
-    ["Shell Loads", [it("Uniform Load Sets...", "alLoadSets"), it("Uniform...", "alUniform"), it("Non-uniform...", "alNonUniform"), it("Temperature...", "alTemp"), 0, it("Wind Pressure Coefficient...", "alWindCp")]], 0,
+    ["Shell Loads", [it("Uniform Load Sets...", "alLoadSets"), it("Uniform...", "alUniform"), it("Non-uniform...", "alNonUniform"), it("Temperature...", "alTemp"), 0, it("Wind Pressure Coefficient...", "alWindCp")]], ["Tendon Loads", [it("Tendon Loads...", "tLoads", !overSel("tendons").length), it("Tendon Losses...", "tLosses", !overSel("tendons").length)]], 0,
+    ["Gauge Properties", [it("Line Gauge Property...", "gLine", !overSel("line_gauge").length), it("Line Gauge Local Axes...", "gAxes", !overSel("line_gauge").length), 0, it("Quad Gauge Property...", "gQuad", !overSel("quad_gauge").length)]], 0,
     it("Assign Objects to Group...", "group", !any), 0,
     it("Clear Display of Assigns", "clearDisplay"), 0,
     it("Copy Assigns", "copy", !any),
@@ -21523,7 +21533,7 @@ function safeAssignMenu() {
   // SAFE's Assign > Tendon (Ehab's notes with the pictures, 2026-12-15: it needs a tendon) and Tendon Loads: not pictured, so the
   // items carry the names of SAFE's own tables (Tendon Assignments - Properties, Tendon Load Assignments - Jacking Stress
   // and - Loss Options; Ahmed 2026-12-30). They are grey while the model has no tendon.
-  const out = keep(hmEtabsAssignMenu().filter(x => !x || x[0] !== "Link")), none = !tendons.length;
+  const out = keep(hmEtabsAssignMenu().filter(x => !x || (x[0] !== "Link" && !["Tendon", "Tendon Loads", "Gauge Properties"].includes(x[0])))), none = !tendons.length;
   const after = (name, item) => { const i = out.findIndex(x => x && x[0] === name); if (i >= 0) out.splice(i + 1, 0, item); };
   after("Shell", ["Tendon", [["Properties...", "m:safeTendon:props"], ["Vertical Profile...", "m:safeTendon:profile"]], "", none]);
   after("Shell Loads", ["Tendon Loads", [["Jacking Stress...", "m:safeTendon:jack"], ["Loss Options...", "m:safeTendon:loss"]], "", none]);
@@ -21532,6 +21542,64 @@ function safeAssignMenu() {
 const etaCopied = k => !!(hm.copiedAssigns && hm.copiedAssigns.etabs && hm.copiedAssigns.etabs[k]);
 // The forms behind it; an item whose ETABS form is still being rebuilt opens the Engine's form for the same assignment.
 const etaAssignForms = {};
+// Assign > Tendon and Tendon Loads as ETABS Ultimate 23.2 has them (pictures Assign/Tendon Property, Tendon Load, Tendon Loss Options,
+// 2026-12-30): the forms work on the tendons selected, and start from the first one's values.
+async function etaTendon(what) {
+  const names = overSel("tendons"); if (!names.length) return hmSay("Select the tendons first.", true);
+  const xd = (await hmRun("extra_definitions", {}, true)).result || {}, list = (xd.tendons || []).filter(t => names.includes(t.name)), t = list[0]; if (!t) return;
+  const tr = xd.prestress_transfer_patterns || [], fi = xd.prestress_final_patterns || [], S = etDU("stress"), L = etDU("secLen"), DJ = xd.default_jacking || {}, W = etDU("absLen");
+  if (what !== "props" && !(tr.length && fi.length)) return hmSay("Define a Prestress-Transfer and a Prestress-Final load pattern first (Define > Load Patterns).", true);
+  const run = args => (async () => {
+    for (const x of list) { const a = {...args}; if (what === "loads" && !x.losses) a.losses = {method: "Fixed", stressing: DJ.stressing || 0, long_term: DJ.long_term || 0};
+      if (what === "losses" && !x.jacking) { formError(d, `${x.name} has no jacking stress: give it one first (Tendon Loads...).`); return false; }
+      const j = await hmRun("draw_tendon", {name: x.name, story: x.story, ...a}, true); if (!j.ok) { formError(d, x.name + ": " + j.error); return false; } }
+    safeDrawXd = null; hmSay(`Assigned to ${list.length} tendon${list.length === 1 ? "" : "s"}. Edit > Undo steps back.`); return true;
+  })();
+  let d;
+  if (what === "props") return d = dialog("Tendon Property Assign", `<fieldset><legend>Tendon Property</legend><div class="g2"><span>Property</span><select id="tpP">${opts((xd.tendon_sections || []).map(x => x.name), t.section)}</select><span>Number of</span><input id="tpN" value="${t.strands}"></div>
+      <label style="display:block;margin-top:8px"><input type="radio" name="tpB" value="b" ${t.bonded ? "checked" : ""}> Bonded</label><label style="display:block;margin-top:6px"><input type="radio" name="tpB" value="u" ${t.bonded ? "" : "checked"}> Unbonded</label></fieldset>`,
+    [["OK", d => { const n = fnum(d, "#tpN"); if (!(n >= 1)) { formError(d, "The number of strands is 1 or more."); return false; } return run({section: q(d, "#tpP").value, strands: Math.round(n), bonded: q(d, "[name=tpB]:checked").value === "b"}); }], ["Cancel"]], {width: 280});
+  if (what === "loads") {
+    const j = t.jacking || {transfer_pattern: tr[0], final_pattern: fi[0], stress: DJ.stress, end: "J"}, pick = (id, l, v) => `<span style="display:flex;gap:4px"><select id="${id}" style="flex:1;min-width:0">${opts(l, v)}</select><button type="button" data-lp title="Define the load patterns">...</button></span>`;
+    d = dialog("Tendon Load", `<fieldset><legend>Load Pattern Names</legend><div class="g2"><span>Transfer Name</span>${pick("tjT", tr, j.transfer_pattern)}<span>Final Name</span>${pick("tjF", fi, j.final_pattern)}</div></fieldset>
+      <fieldset><legend>Tendon Jacking Stress</legend><input id="tjS" value="${esc(infoNum(S.show(j.stress ?? 0)))}" style="width:80px"> ${esc(S.label)}</fieldset>
+      <fieldset><legend>Jack From This Location</legend>${[["I", "I-End (start) of Tendon"], ["J", "J-End (end) of Tendon"], ["Both", "Both Ends"]].map(([v, w]) => `<label style="display:block;margin:5px 0"><input type="radio" name="tjE" value="${v}" ${j.end === v ? "checked" : ""}> ${w}</label>`).join("")}</fieldset>`,
+      [["OK", d => { const n = fnum(d, "#tjS"); if (!(n > 0)) { formError(d, "The jacking stress is above 0."); return false; } return run({jacking: {transfer_pattern: q(d, "#tjT").value, final_pattern: q(d, "#tjF").value, stress: S.back(n), end: q(d, "[name=tjE]:checked").value}}); }], ["Cancel"]], {width: 310});
+    d.querySelectorAll("[data-lp]").forEach(b => b.onclick = () => { d.close(); act("m:patterns"); });
+    return d;
+  }
+  // Each method opens on its own values: the tendon's, or what ETABS starts a new one with.
+  const l = t.losses || {method: "Fixed", stressing: DJ.stressing || 0, long_term: DJ.long_term || 0}, m1 = perM(), det = l.method === "Detailed", fix = l.method === "Fixed", v = {
+    Percent: [l.method === "Percent" ? l.stressing : 10, l.method === "Percent" ? l.long_term : 5], Fixed: [S.show(fix ? l.stressing : DJ.stressing || 0), S.show(fix ? l.long_term : DJ.long_term || 0)],
+    Detailed: [det ? l.curvature : 0.15, (det ? l.wobble : 0.039 / m1) * W.back(1), L.show(det ? l.anchor_slip : 0.0064 * m1), ...[["elastic_shortening", 0], ["creep", (DJ.stressing || 0) / 5], ["shrinkage", (DJ.stressing || 0) / 5], ["relaxation", (DJ.stressing || 0) / 10]].map(([k, s]) => S.show(det ? l[k] : s))]};
+  const box = (m, i, w, unit) => `<span style="padding-left:34px">${w}</span><input data-m="${m}" data-i="${i}" style="width:74px"><span>${esc(unit)}</span>`, head = (m, w) => `<label style="grid-column:1/4"><input type="radio" name="tlM" value="${m}" ${l.method === m ? "checked" : ""}> ${w}</label>`, sub = w => `<span style="grid-column:1/4;padding-left:20px">${w}</span>`;
+  d = dialog("Tendon Loss Options", `<fieldset><legend>Loss Calculation Method</legend><div style="display:grid;grid-template-columns:1fr auto 44px;gap:7px 8px;align-items:center">${head("Percent", "Based on Force Percentage (%)")}${box("Percent", 0, "Stressing Losses", "")}${box("Percent", 1, "Long Term Losses", "")}
+      ${head("Fixed", "Based on Fixed Stress Value")}${box("Fixed", 0, "Stressing Losses", S.label)}${box("Fixed", 1, "Long Term Losses", S.label)}${head("Detailed", "Based on Detailed Calculations")}${sub("Short Term Losses")}${box("Detailed", 0, "Curvature Coefficient", "")}${box("Detailed", 1, "Wobble Coefficient", "1/" + W.label)}${box("Detailed", 2, "Anchorage Set Slip", L.label)}${box("Detailed", 3, "Elastic Shortening Stress", S.label)}
+      ${sub("Long Term Losses")}${box("Detailed", 4, "Creep Stress", S.label)}${box("Detailed", 5, "Shrinkage Stress", S.label)}${box("Detailed", 6, "Steel Relaxation Stress", S.label)}</div></fieldset>`,
+    [["OK", d => {
+      const m = q(d, "[name=tlM]:checked").value, x = [...d.querySelectorAll(`[data-m=${m}]`)].map(b => parseFloat(b.value)); if (!x.every(n => n >= 0)) { formError(d, "Every loss is a number, 0 or more."); return false; }
+      return run({losses: m === "Detailed" ? {method: m, curvature: x[0], wobble: x[1] / W.back(1), anchor_slip: L.back(x[2]), elastic_shortening: S.back(x[3]), creep: S.back(x[4]), shrinkage: S.back(x[5]), relaxation: S.back(x[6])} : {method: m, stressing: m === "Fixed" ? S.back(x[0]) : x[0], long_term: m === "Fixed" ? S.back(x[1]) : x[1]}});
+    }], ["Cancel"]], {width: 320});
+  // The two methods not picked are grey and empty, as pictured.
+  const show = () => { const m = q(d, "[name=tlM]:checked").value; d.querySelectorAll("[data-m]").forEach(b => { if (!b.disabled && b.value !== "" && b.dataset.m !== m) v[b.dataset.m][b.dataset.i] = b.value; const on = b.dataset.m === m, x = v[b.dataset.m][b.dataset.i]; b.disabled = !on; b.value = on ? typeof x === "number" ? infoNum(x) : x : ""; }); };
+  d.querySelectorAll("[name=tlM]").forEach(x => x.onchange = show); show(); return d;
+}
+// Assign > Gauge Properties: the property and the turn of the strain gauges selected. ETABS's own forms are not pictured (docs/NOT-PROVEN.md).
+async function etaGauge(k, axes) {
+  const x = panelKinds[k], xd = (await hmRun("extra_definitions", {}, true)).result || {}, names = overSel(x.kind), list = (xd.panel_objects || []).filter(o => o.kind === x.kind && names.includes(o.name)); if (!list.length) return hmSay("Select the strain gauges first.", true);
+  const props = await panelProps(k), go = async (d, close) => {
+    const angle = axes ? fnum(d, "#gaA") : null; if (axes && !isFinite(angle)) return formError(d, "The angle is a number.");
+    for (const o of list) { const p = axes ? o.property : q(d, "#gaP").value === "None" ? "" : q(d, "#gaP").value, a = axes ? angle : o.angle || 0;
+      const j = await hmRun("draw_panel_object", {kind: x.kind, name: o.name, story: o.story, points: o.points, ...(p ? {property: p} : {}), ...(a ? {angle: a} : {})}, true); if (!j.ok) return formError(d, o.name + ": " + j.error); }
+    hmSay(`Assigned to ${list.length} strain gauge${list.length === 1 ? "" : "s"}. Edit > Undo steps back.`); if (close) d.close();
+  };
+  const d = dialog(axes ? "Line Gauge Assignment - Local Axes" : `${x.form} Assignment - Property`, axes ? `<fieldset><legend>Local Axes</legend><div class="g2"><span>Angle From Default, deg</span><input id="gaA" value="${infoNum(list[0].angle || 0)}"></div></fieldset>`
+    : `<fieldset><legend>${x.form} Properties</legend><select id="gaP" size="8" style="width:100%">${opts(["None"].concat(props), list[0].property || "None")}</select><button type="button" id="gaD" style="width:100%;margin-top:6px">Modify/Show Definitions...</button></fieldset>`,
+    [["OK", d => { go(d, true); return false; }], ["Close"], ["Apply", d => { go(d, false); return false; }, true]], {width: 300});
+  if (!axes) q(d, "#gaD").onclick = () => { d.close(); gaugeProps(k, () => etaGauge(k)); };
+  return d;
+}
+Object.assign(etaAssignForms, {tProps: () => etaTendon("props"), tLoads: () => etaTendon("loads"), tLosses: () => etaTendon("losses"), gLine: () => etaGauge("lgauge"), gAxes: () => etaGauge("lgauge", true), gQuad: () => etaGauge("qgauge")});
 const etaAssignOld = {
   fSection: "asgFrame", fModifiers: "ad:fmods", fReleases: "ad:releases", fOffsets: "ad:offsets", fInsertion: "ad:insertion", fAxes: "ad:axes", fStations: "at:Frame Assignments - Output Stations",
   fTCLimits: "at:Frame Assignments - Tension and Compression Limits", fHinges: "ad:hinges", fSprings: "ad:lspring", fMass: "at:Frame Assignments - Additional Mass", fPier: "sa:pier", fSpandrel: "sa:spandrel",
@@ -32267,13 +32335,13 @@ async function hmExtras(what, direct) {
           shear_left: q(d, "#xSL").checked, moment_left: q(d, "#xML").checked, shear_right: q(d, "#xSR").checked, moment_right: q(d, "#xMR").checked}, after), true], ["Cancel"]], {width: 440})},
     slabrebar: {title: "Slab Rebar", list: xd.slab_rebar || [], tool: "draw_slab_rebar", form: (c, after) => {
       // ETABS's own form (a double click on a slab rebar, pictured 2026-12-31): its two calculated values are the widths over the spacing and over the bars.
-      const byN = !c || c.total_bars > 0, row = (l, i) => `<span>${l}</span>${i}`, num = (id, v) => `<input id="${id}" type="number" step="any" value="${v}">`, ends = c ? [...c.from, ...c.to] : [0, 0, 6, 0];
+      const byN = !c || c.total_bars > 0, row = (l, i) => `<span>${l}</span>${i}`, num = (id, v) => `<input id="${id}" type="number" step="any" value="${v}">`, ends = c ? [...c.from, ...c.to] : [0, 0, infoNum(3.048 * perM()), 0];
       const d = dialog("Slab Rebar Object Data", `<fieldset><legend>General</legend><div class="g2">${row("Name", `<input id="xN" value="${esc(c ? c.name : "SR" + ((xd.slab_rebar || []).length + 1))}" ${c ? "disabled" : ""}>`)}${row("Story", `<select id="xSt">${opts(xd.stories, c ? c.story : xd.slab_story)}</select>`)}
-          ${row("Slab Rebar Layer", `<select id="xY">${opts(["A", "B", "Other"], c ? c.layer : "A")}</select>`)}</div></fieldset>
+          ${row("Slab Rebar Layer", `<select id="xY">${opts(["A", "B", "Other"], c ? c.layer : "Other")}</select>`)}</div></fieldset>
         <fieldset><legend>Rebar Size and Material</legend><div class="g2">${row("Rebar Size", (xd.bar_sizes || []).length ? `<select id="xBS">${opts(xd.bar_sizes, c ? c.bar_size : xd.bar_sizes[0])}</select>` : `<input id="xBS" value="${esc(c ? c.bar_size : "")}">`)}${row("Rebar Material", `<select id="xMt">${opts(xd.rebar_materials || [], c ? c.material : (xd.rebar_materials || [])[0])}</select>`)}</div></fieldset>
-        <fieldset><legend>Plan Layout Data</legend><div class="g2">${["Start Global X", "Start Global Y", "End Global X", "End Global Y"].map((l, i) => row(`${l}, ${u.l}`, num("xE" + i, ends[i]))).join("")}${row(`Width Left, ${u.l}`, num("xWL", c ? c.width_left : 1))}${row(`Width Right, ${u.l}`, num("xWR", c ? c.width_right : 1))}</div></fieldset>
-        <fieldset><legend>Vertical Location</legend><div class="g2">${row(`Vertical Offset from Story to Bar Center, ${u.l}`, num("xVO", c ? c.vertical_offset : 0))}</div></fieldset>
-        <fieldset><legend>Number and Spacing of Bars</legend><div class="g2">${row(`<label><input type="radio" name="xHow" value="n" ${byN ? "checked" : ""}> Specify Total Number of Bars</label>`, num("xTB", byN && c ? c.total_bars : 5))}${row(`<label><input type="radio" name="xHow" value="s" ${byN ? "" : "checked"}> Specify Maximum Bar Spacing, ${u.l}</label>`, num("xMS", byN ? {mm: 300, cm: 30, m: 0.3, in: 12, ft: 1}[String(u.l).toLowerCase()] || 0.3 : c.max_spacing))}
+        <fieldset><legend>Plan Layout Data</legend><div class="g2">${["Start Global X", "Start Global Y", "End Global X", "End Global Y"].map((l, i) => row(`${l}, ${u.l}`, num("xE" + i, ends[i]))).join("")}${row(`Width Left, ${u.l}`, num("xWL", c ? c.width_left : infoNum(0.6 * perM())))}${row(`Width Right, ${u.l}`, num("xWR", c ? c.width_right : infoNum(0.6 * perM())))}</div></fieldset>
+        <fieldset><legend>Vertical Location</legend><div class="g2">${row(`Vertical Offset from Story to Bar Center, ${u.l}`, num("xVO", c ? c.vertical_offset : infoNum(-0.05 * perM())))}</div></fieldset>
+        <fieldset><legend>Number and Spacing of Bars</legend><div class="g2">${row(`<label><input type="radio" name="xHow" value="n" ${byN ? "checked" : ""}> Specify Total Number of Bars</label>`, num("xTB", byN && c ? c.total_bars : 4))}${row(`<label><input type="radio" name="xHow" value="s" ${byN ? "" : "checked"}> Specify Maximum Bar Spacing, ${u.l}</label>`, num("xMS", byN ? {mm: 300, cm: 30, m: 0.3, in: 12, ft: 1}[String(u.l).toLowerCase()] || 0.3 : c.max_spacing))}
           ${row("Calculated Total Number of Bars", `<input id="xCN" disabled>`)}${row(`Calculated Bar Spacing, ${u.l}`, `<input id="xCS" disabled>`)}</div></fieldset>`,
         [["OK", d => { const n = q(d, "[name=xHow]:checked").value === "n";
           return submit(d, "draw_slab_rebar", {name: q(d, "#xN").value.trim(), story: q(d, "#xSt").value, from: [fnum(d, "#xE0"), fnum(d, "#xE1")], to: [fnum(d, "#xE2"), fnum(d, "#xE3")], width_left: fnum(d, "#xWL"), width_right: fnum(d, "#xWR"),
@@ -50649,7 +50717,16 @@ function gaugeColor(c, quad) {
 // pointer: ETABS opens an object's information by a right click on it, as its help says for a tendon and a strip (Draw
 // Tendons, Draw Design Strips; 2026-12-23). The nearest line within 5 px, or null.
 function overlayAt(p, x, y) {
-  if (!P || !p.M || !window.cpmLive || program === "sap2000") return null;
+  let best = null, bd = 5;
+  for (const [what, name, pts, closed] of overlaysIn(p, true)) {
+    const s = pts.map(p.M.to); if (closed) s.push(s[0]);
+    for (let i = 1; i < s.length; i++) { const d = s[i - 1][3] && s[i][3] ? segDist(x, y, s[i - 1], s[i]) : Infinity; if (d < bd) { bd = d; best = {what, name}; } }
+  }
+  return best;
+}
+// Everything drawn over the model that a view shows: [what, name, points, closed]; the floors' openings too when asked.
+function overlaysIn(p, openings_) {
+  if (!P || !p.M || !window.cpmLive || program === "sap2000") return [];
   const z = p.mode === "plan" ? elevationOf(p.story) : null, all = [];
   const on = pts => p.mode === "plan" ? z !== null && Math.abs(pts[0][2] - z) <= tol() * 10 : p.mode === "elev" && p.line ? pts.every(q => onLine(q, p.line)) : true;
   if (!hidden.kind.has("tendon")) for (const t of tendons) if (t.pts.length > 1 && (p.mode === "plan" ? t.story === p.story : on(t.pts))) all.push(["tendons", t.name, t.pts, false]);
@@ -50658,27 +50735,18 @@ function overlayAt(p, x, y) {
     if (o.pts.length < 2 || (p.mode === "plan" && o.story !== p.story) || (o.kind === "slab_rebar" && hidden.kind.has("rebar")) || lineLayerOff(o)) continue;
     all.push([{slab_rebar: "slabrebar", slab_panel: "slabpanels", support_line: "supportlines"}[o.kind] || o.kind, o.name, o.pts, o.kind === "slab_panel" || o.kind === "quad_gauge"]);
   }
-  if (!hidden.kind.has("opening")) for (const o of openings) if (o.pts.length > 2 && on(o.pts)) all.push(["opening", openingAt(o), o.pts, true]);
-  let best = null, bd = 5;
-  for (const [what, name, pts, closed] of all) {
-    const s = pts.map(p.M.to); if (closed) s.push(s[0]);
-    for (let i = 1; i < s.length; i++) {
-      const [a, b] = [s[i - 1], s[i]]; if (!a[3] || !b[3]) continue;
-      const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l)) : 0, d = Math.hypot(a[0] + t * dx - x, a[1] + t * dy - y);
-      if (d < bd) { bd = d; best = {what, name}; }
-    }
-  }
-  return best;
+  if (openings_ && !hidden.kind.has("opening")) for (const o of openings) if (o.pts.length > 2 && on(o.pts)) all.push(["opening", openingAt(o), o.pts, true]);
+  return all;
 }
 // A click selects one, as the programs' status bar counts them ("1 Tendons selected", picture Edit/Edit Tendons submenu; Ahmed 2026-12-31).
-const overWords = {tendons: "Tendon", strips: "Design Strip", slabrebar: "Slab Rebar", slabpanels: "Slab Panel", supportlines: "Support Line"};
+const overWords = {tendons: "Tendon", strips: "Design Strip", slabrebar: "Slab Rebar", slabpanels: "Slab Panel", supportlines: "Support Line", line_gauge: "Line Strain Gauge", quad_gauge: "Quad Strain Gauge"};
 const overSelAt = (p, x, y) => { const o = overlayAt(p, x, y); return o && overWords[o.what] ? o.what + "|" + o.name : ""; };
 const overSel = what => [...selO].filter(k => k.startsWith(what + "|")).map(k => k.slice(what.length + 1));
 function overPts(k) {
   const i = k.indexOf("|"), what = k.slice(0, i), name = k.slice(i + 1), st = z => (stories.find(s => Math.abs(s.elevation - z) <= tol() * 10) || {}).name;
   if (what === "tendons") return tendons.find(t => t.name === name);
   if (what === "strips") { const s = dstrips.find(x => x.name === name); return s && {story: s.pts.length ? st(s.pts[0][2]) : "", pts: s.pts}; }
-  const kind = {slabrebar: "slab_rebar", slabpanels: "slab_panel", supportlines: "support_line"}[what]; return (edx.panels || []).find(o => o.kind === kind && o.name === name);
+  const kind = {slabrebar: "slab_rebar", slabpanels: "slab_panel", supportlines: "support_line"}[what] || what; return (edx.panels || []).find(o => o.kind === kind && o.name === name);
 }
 // A floor opening is no member of the list of slabs and walls: its form is asked for by its own name and story (picture Opening-1).
 const openingAt = o => { const st = stories.find(s => Math.abs(s.elevation - o.pts[0][2]) <= tol() * 10); return o.name + (st ? "@" + st.name : ""); };
@@ -51259,9 +51327,9 @@ async function safeDrawClick(p, q, st) {
     if (Math.hypot(a[0] - q[0], a[1] - q[1]) < 1e-9) return hmSay("Click an end point away from the start point.", true);
     const xd = await safeDrawDefs(); if (!S.rSize || !S.rMat) return hmSay("Define a rebar size and a rebar material first (Define menu).", true);
     // SAFE's Vert. Offset from Datum is negative below the slab top (-2 in, as pictured and as its file keeps it: Ehab's
-    // slab-rebar.FDB); on an ETABS model draw_slab_rebar takes the depth.
+    // slab-rebar.FDB), and ETABS's is too: the bar it drew has -50 mm (Ahmed's PC, 2026-12-30). Until 2026-12-31 an ETABS model got it above the slab.
     const args = {name: safeNextName((xd.slab_rebar || []).map(x => x.name || x), "SR"), story: st[0], from: [+a[0].toPrecision(12), +a[1].toPrecision(12)], to: [+q[0].toPrecision(12), +q[1].toPrecision(12)],
-      width_left: S.rWL, width_right: S.rWR, vertical_offset: +(program === "safe" ? S.rOff : -S.rOff).toPrecision(12), layer: S.rLayer, bar_size: S.rSize, material: S.rMat};
+      width_left: S.rWL, width_right: S.rWR, vertical_offset: +S.rOff.toPrecision(12), layer: S.rLayer, bar_size: S.rSize, material: S.rMat};
     if (S.rSpec === "Total Number Bars") args.total_bars = S.rBars; else args.max_spacing = S.rSpace;
     const j = await hmRun("draw_slab_rebar", args); if (j.ok) safeDrawXd = null; return;
   }

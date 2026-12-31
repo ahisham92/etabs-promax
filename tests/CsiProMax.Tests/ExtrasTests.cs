@@ -369,6 +369,16 @@ static class ExtrasTests
                 Check(i > last, "Edit menu: " + item + (i < 0 ? " is missing" : " is out of ETABS's order"));
                 last = i;
             }
+            // ETABS 23.2 Ultimate's Assign menu (pictures of 2026-12-30): Tendon after Link, Tendon Loads after Shell Loads, then Gauge Properties.
+            var asg = Fn("function hmEtabsAssignMenu()"); last = -1;
+            foreach (var item in new[] { "[\"Link\", [", "[\"Tendon\", [it(\"Tendon Properties...\"", "[\"Shell Loads\", [", "[\"Tendon Loads\", [it(\"Tendon Loads...\", \"tLoads\"", "it(\"Tendon Losses...\", \"tLosses\"", "[\"Gauge Properties\", [it(\"Line Gauge Property...\"", "it(\"Quad Gauge Property...\"", "it(\"Assign Objects to Group...\"" })
+            {
+                var i = asg.IndexOf(item, StringComparison.Ordinal);
+                Check(i > last, "Assign menu: " + item + (i < 0 ? " is missing" : " is out of ETABS's order"));
+                last = i;
+            }
+            // A slab rebar drawn by clicks lies below the slab top in ETABS as in SAFE: the offset goes as typed, negative.
+            Check(Fn("async function safeDrawClick(").Contains("vertical_offset: +S.rOff.toPrecision(12)", StringComparison.Ordinal), "a drawn slab rebar's offset changes its sign");
             var ec = Fn("function etnCommands()");
             Check(ec.Contains("dialog(\"Engine Commands\"", StringComparison.Ordinal) && html.Contains("e.key.toLowerCase() !== \"e\" || (e.getModifierState && e.getModifierState(\"AltGraph\"))", StringComparison.Ordinal), "no Engine Commands list on Ctrl+Alt+E");
         });
