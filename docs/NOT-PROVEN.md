@@ -553,12 +553,14 @@ values, 0 different, punching shear (40 rows) among them. And with design strips
 different, the strips' flexure and shear among them. The same day, concrete shells with a design request (Eurocode 2-2004, 454
 rows), encased composite columns, masonry walls (ACI 530-11) and composite walls (AISC 360-22): 0 different.
 
-Not proven, and said so beside the design results and in the run's notes:
+Every kind of ETABS design is proven on a large model too (2026-12-31): concrete frames on 1,721 frames and 1,073 areas (11 tables,
+2,651,005 values), and every kind, concrete shells among them, on a scratch model of 1,024 frames and 192 areas (35 tables, 873,958
+values): 0 different.
 
-| What | What is known | What would show it |
-| --- | --- | --- |
-| Steel connections: a Run of the Engine that ends with them shown | The numbers are proven (2026-12-31): ETABS gives the connection design in no table, API call or .e2k, so they are read from the model it saves. The number kept is the largest D/C ratio of CSI's own report in its AISC 360-22 examples 001 to 004 designed by ETABS 23.2 (0.680, 0.870, 0.848, 1.014) and in the four AISC 360-10 and 360-16 examples CSI saved with results; for the base plate of example 005 it is the 0.905 of ETABS 23.2's own form (CSI's older report has a larger plate and 0.860) | One Run of the Engine with steel frames and steel connections on ETABS 23.2: the test program is on the PC |
-| Concrete shell design of a large model (over 1,000 frames and areas) | Every other design is proven there, all on 2026-12-31: concrete frames on 1,721 frames and 1,073 areas (11 tables, 2,651,005 values, none different); steel, composite beams and columns, joists, piers, spandrels, slabs and punching on a scratch model of 1,024 frames and 192 areas (34 tables, 728,678 values, none different). That model had no concrete shell ETABS found to design | A large model with concrete shells designed, compared the same way |
+Steel connections (2026-12-31): ETABS gives this design in no table, API call or .e2k, so it is read from the model ETABS saves. The number
+kept is the largest D/C ratio: that of CSI's own report in its AISC 360-22 examples 001 to 004 designed by ETABS 23.2 (0.680, 0.870, 0.848,
+1.014), and the 0.905 of ETABS's own form for the base plate of example 005 (CSI's older report has a larger plate and 0.860). Four Runs of the
+Engine ended with every connection in the results: 48 on a small model, and examples 001, 004 and 005 with the ratios ETABS shows.
 
 SAFE's slab, strip, punching and beam design results are read from SAFE's own design tables in the same way, and all say "not proven":
 no designed SAFE file was seen yet. The Engine asks for the slab and punching tables even where SAFE lists them as empty, as ETABS

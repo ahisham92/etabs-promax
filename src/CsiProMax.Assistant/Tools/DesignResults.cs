@@ -112,20 +112,13 @@ public static class DesignResults
     public static bool IsDesignTable(string table) => FamilyOf(table) is not null;
 
     /// <summary>
-    /// Above this many frames and areas together a model is said to be large: most designs were checked in ETABS on 76. Concrete frame design
-    /// was checked on a large one too (1,721 frames, 1,073 areas, 2026-12-31): its 11 tables, 2,651,005 values, all the same.
-    /// So were steel, composite beams and columns, joists, piers, spandrels, slabs and punching the same day, on a scratch model of 1,024 frames
-    /// and 192 areas: 34 tables, 728,678 values, all the same. That model had no concrete shell to design.
-    /// </summary>
-    internal const int LargeForDesign = 1000;
-
-    /// <summary>
     /// The design results shown that have not yet been held value by value against a running ETABS (Ahmed 2026-12-24: what
     /// ETABS has not confirmed says "not proven"; docs/NOT-PROVEN.md). They are ETABS's own tables all the same. Proven on
     /// a small model that day: steel, concrete, composite beams, filled composite columns, joists, piers and spandrels;
-    /// punching shear, slab strips, concrete shells, encased columns, masonry and composite walls on 2026-12-30.
+    /// punching shear, slab strips, concrete shells, encased columns, masonry and composite walls on 2026-12-30. On a large model
+    /// too: every kind on 2026-12-31, the last its concrete shells (35 tables, 873,958 values, none different).
     /// </summary>
-    internal static List<string> NotProven(CsiProgram program, IEnumerable<string> shown, int objects)
+    internal static List<string> NotProven(CsiProgram program, IEnumerable<string> shown)
     {
         // No designed SAFE file has been seen: each kind of design SAFE shows is still to be compared with SAFE (Ahmed 2026-12-24).
         if (program.Key == CsiProgram.Safe.Key) return [.. shown.Select(FamilyOf).OfType<Family>().Select(f => f.Name).Distinct()];
@@ -145,8 +138,6 @@ public static class DesignResults
             // 2026-12-31). A connection table brought in from an export was never seen.
             if (f == Connection && name != BeamConnections && name != BasePlates && !not.Contains(f.Name)) not.Add(f.Name);
         }
-        if (objects > LargeForDesign)
-            not.AddRange(shown.Select(FamilyOf).OfType<Family>().Where(f => f == Shell).Select(f => f.Name + " of a model this large").Distinct());
         return not;
     }
 
@@ -307,7 +298,8 @@ public static class DesignResults
 
     /// <summary>
     /// The steel connection design's results as tables, from the model file the program saved: it gives them in no table and no API
-    /// call (ConnectionResults, 2026-12-31). The beam's own name comes from a design table already read, by its story and label.
+    /// call (ConnectionResults, 2026-12-31). The beam's or column's own name comes from any table already read, by its story and label: a composite beam
+    /// or a column with only a base plate is in no steel design table (the PC's runs of 2026-12-31 showed those without a name).
     /// Base plates are a table of their own, since they are a column's and not a beam's. None when the file holds none, which is so until the model is saved after that design.
     /// </summary>
     public static List<(string Name, TableData Data)> Connections(CsiProgram program, string modelFile, JsonObject tables)
@@ -318,9 +310,9 @@ public static class DesignResults
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return []; }
         if (read.Count == 0) return [];
         var names = new Dictionary<(string, string), string>();
-        foreach (var (table, node) in tables)
+        foreach (var (_, node) in tables)
         {
-            if (FamilyOf(table) is null || node?["fields"] is not JsonArray f || node["rows"] is not JsonArray rows) continue;
+            if (node?["fields"] is not JsonArray f || node["rows"] is not JsonArray rows) continue;
             var fields = f.Select(x => x?.ToString() ?? "").ToList();
             var (story, label, unique) = (Col(fields, "Story"), Col(fields, "Label"), Col(fields, "UniqueName", "Unique Name"));
             if (story < 0 || label < 0 || unique < 0) continue;
