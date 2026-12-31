@@ -148,14 +148,18 @@ public sealed partial class EdbEdits
         IEnumerable<Value> numbers = joints.Select(j => j.Items![JStory]).Concat(frames.Select(f => f.Items![FStory])).Concat(shells.Select(sh => sh.Items![SStory]));
         var others = TendonStories().Concat(GaugeStories()).Concat(StripStories()).Concat(WalkingStories())
             .Concat(Model.Section(DesignSection).All("WallOverwrite").Select(w => w.Field("StoryNumber")).OfType<Value>())
-            .Concat(Model.Section(LoadsSection).All("AutoSeismicLoad").SelectMany(a => new[] { a.Items![20], a.Items[22] }))
-            .Concat(Model.Section(LoadsSection).All("AutoWindLoad").SelectMany(a => new[] { a.Items![11], a.Items[13] }))
+            .Concat(Model.Section(LoadsSection).All("AutoSeismicLoad").Select(a => a.Items![20])).Concat(Model.Section(LoadsSection).All("AutoWindLoad").Select(a => a.Items![11]))
             .Concat(SelectedStories()).ToList();
-        if (others.Any(n => n.Number == number)) NotProvenInEtabs($"a load, strip, gauge or overwrite of story {name} given to the story above it");
-        // What comes to stand on the top story has the top story's flags, as a joint and a frame drawn there (F02).
-        bool Risen(long story) => story > 1 && (top ? story == 2 : number == 2 && story == 2);
-        foreach (var j in joints.Where(j => Risen(j.Items![JStory].Number))) if (j.Items![20].Items is { Count: > 0 } mark) mark[0].Number = 1;
-        foreach (var f in frames.Where(f => Risen(f.Items![FStory].Number))) if (f.Items![127].Items is { Count: > 0 } ends) ends[0].Number = 1;
+        // An auto load that starts at the story starts at the one below it, which takes its number (F21, 2026-12-31).
+        foreach (var n in Model.Section(LoadsSection).All("AutoSeismicLoad").Select(a => a.Items![22]).Concat(Model.Section(LoadsSection).All("AutoWindLoad").Select(a => a.Items![13]))) if (n.Number > number) n.Number--;
+        // Loads, strips, gauges and wall overwrites of the story are proven by F13 and F21; no save shows a tendon's.
+        if (TendonStories().Any(n => n.Number == number)) NotProvenInEtabs($"a tendon of story {name} given to the story above it");
+        // What stands on the top story then has the top story's mark, joints and frames, when a frame on it had: all of it in F02 and F21,
+        // where some had, nothing in F13, where none did.
+        static Value? Mark(Value x, int flags) => x.Items![flags].Items is { Count: > 0 } f ? f[0] : null;
+        var (upperJoints, upperFrames) = (joints.Where(j => j.Items![JStory].Number <= 2).ToList(), frames.Where(f => f.Items![FStory].Number <= 2).ToList());
+        if ((top || number == 2) && (upperFrames.Count == 0 || upperFrames.Any(f => f.Items![FStory].Number == 1 && Mark(f, 127) is { Number: 1 })))
+            foreach (var mark in upperJoints.Select(j => Mark(j, 20)).Concat(upperFrames.Select(f => Mark(f, 127))).OfType<Value>()) mark.Number = 1;
         foreach (var n in numbers.Concat(others).ToList()) if (top ? n.Number > number : n.Number >= number) n.Number--;
         // Slab rebar counts its story from the bottom, the base 0: the kept story's place is the story above's now.
         foreach (var n in SlabRebars().Select(r => r.Items![2])) if (n.Number > stories.Count - number - (top ? 1 : 0)) n.Number--;
