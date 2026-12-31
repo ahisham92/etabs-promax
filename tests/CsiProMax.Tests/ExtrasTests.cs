@@ -250,6 +250,24 @@ static class ExtrasTests
             if (SpectrumFormCurveTests.Node(js) is not { } said) return; // a PC without node; GitHub's runners have it
             Check(said.Trim() == "M0,0.65L2,0L2,0 M0,0L2,0M6,0M10,0 | M0,0L2,-0.65L2,0 M2,-0.65L6,0L6,0 M0,0L2,0L6,0M10,0 | M0,0L2,0L6,0L10,0", "the lines of a top bar, a bottom bar and a force: " + said);
         });
+        yield return ("extras: a composite beam's Vibration tab under IS 11384 has ETABS's rows and values, Walking and Sensitive Equipment, and no Walking Speed under any code (E7-IS-vibration, 2026-12-31)", () =>
+        {
+            var root = SourceText.Root(); var html = File.ReadAllText(Path.Combine(root, "src", "CsiProMax.Viewer", "viewer.html"));
+            string Fields(string code) => File.ReadLines(Path.Combine(root, "src", "CsiProMax.Core", "Seeds", "overwrites-etabs.txt")).First(l => l.StartsWith("Composite Beam Design Overwrites - " + code, StringComparison.Ordinal)).Split(" :: ")[1];
+            var i = html.IndexOf("function etgOverComposite(", StringComparison.Ordinal);
+            var js = "const etgPD = 'Program Determined', etDU = () => ({}), hmU = () => ({f: 'lb', l: 'ft'}), sapConv = v => v / 0.04788026, etgOverBase = '', etgOverDesc = {};\n" +
+                html[i..html.IndexOf("// The grid of one tab.", i, StringComparison.Ordinal)] +
+                "const make = (k, label, m) => ({k, label, v: (m || {}).start === undefined ? etgPD : m.start, choices: [], ...m}), f = {IS: " + System.Text.Json.JsonSerializer.Serialize(Fields("IS 11384")) + ", CSA: " + System.Text.Json.JsonSerializer.Serialize(Fields("CSA S16-19")) + "};\n" +
+                "const say = (code, c) => { const l = etgOverComposite('Composite Beam Design Overwrites - ' + (code === 'IS' ? 'IS 11384_2022' : 'CSA S16-19'), {fields: f[code].split('|').map(x => x.split('='))}, make, [], []), g = k => (l.find(x => x.k === k) || {}).v; g('VibCriterion'); l.find(x => x.k === 'VibCriterion').v = c;\n" +
+                "  return l.filter(x => x.tab === 6 && (!x.show || x.show(g))).map(x => x.k + '=' + (x.ownOf && x.ownOf(g) || x.v)).join(';'); };\n" +
+                "console.log([say('IS', 'Walking'), say('IS', 'Sensitive Equipment'), say('IS', 'Running').includes('OccCategory=Program Determined;DampingRatio=Program Determined'), say('CSA', 'Sensitive Equipment').includes('TypeOfWalking')].join('\\n'));";
+            if (SpectrumFormCurveTests.Node(js) is not { } said) return; // a PC without node; GitHub's runners have it
+            const string pd = "Program Determined", rest = "AddDLLoad=4;AddLLLoad=11;ColateralLoad=0;FloorLengthCond=" + pd + ";FloorLength=0;FloorWidthCond=" + pd + ";FloorWidth=0;CompSteelGirder=Yes;FreeEdgeCond=" + pd + ";FreeEdge=Yes";
+            var lines = said.Trim().Split('\n').Select(l => l.Trim()).ToArray();
+            Check(lines[0] == "VibCriterion=Walking;OccCategory=Paper Office;DampingRatio=0.025;BayFreq=0;DrivingForce=65;BjCond=" + pd + ";Bj=0;BgCond=" + pd + ";Bg=0;WalkAccelLimit=0.005;" + rest, "Walking: " + lines[0]);
+            Check(lines[1] == "VibCriterion=Sensitive Equipment;EqOrUseCAtegory=Computer System;VibVelocityLimit=8000;DampingRatio=0.03;BayFreq=0;fStep=1.25;f_L=6;f_U=8;YFactor=0.1;ModeShapeFactor=1;" + rest, "Sensitive Equipment: " + lines[1]);
+            Check(lines[2] == "true" && lines[3] == "false", "what no picture shows, and Walking Speed: " + said);
+        });
         yield return ("extras: Display Design Info as the programs (Design Output and Design Input lists by their names), the Detailing menu's schedules and the Units button (Ahmed 2026-11-26)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
