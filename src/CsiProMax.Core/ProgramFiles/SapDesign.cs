@@ -241,6 +241,10 @@ public static class SapDesign
         ("Cold Formed", ["Eurocode 3"], Join(Places(0, 'W', ("Country", 424), ("CombosEq", 428), ("RelClass", 432), ("KFactorMethod", 460)), Run(436, "GammaM0", "GammaM1", "GammaM2"))), // 1 1 1.25
     ];
 
+    /// <summary>A number SAP2000 shows as its own where the others show 0: AA 2015's and AA 2020's demand limit of a frame, which is the
+    /// preferences' limit when the frame has none of its own (PC script D9, 2026-12-31: 3 at every frame nobody touched).</summary>
+    public static bool ShowsOwnNumber(string kind, string code, string item) => kind == "Aluminum" && item.Equals("SRLimit", StringComparison.OrdinalIgnoreCase) && code.StartsWith("AA ", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Where a code keeps an item, or null when no save shows it.</summary>
     public static Place? PlaceOf(string kind, char part, string code, string item)
     {
