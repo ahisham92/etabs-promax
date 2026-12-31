@@ -132,6 +132,8 @@ public static partial class EdbModel
             // was put on two diaphragms' centres of those names; the read back refused the save (RS1P.EDB, 2026-12-31).
             // A joint the user drew alone stands on such a point too and is the model's (AS1a's 214 and 216, with loads on them).
             foreach (var x in joints.Where(x => SafeFile || !OwnPoint(x.Field("Number")!.Number) || x.Items![28] is not { Kind: Kind.Double } on || BitConverter.ToInt32(on.Bytes, 0) == 0)) j.TryAdd(Where(x), x.Field("Name")!.Text);
+            var centres = new Dictionary<(string, string), string>();
+            if (!SafeFile) foreach (var x in joints.Where(x => OwnPoint(x.Field("Number")!.Number))) centres.TryAdd(Where(x), x.Field("Name")!.Text);
             var f = new Dictionary<(string, string), string>();
             var seconds = new Dictionary<(string, string), List<string>>();
             foreach (var x in frames)
@@ -145,7 +147,7 @@ public static partial class EdbModel
             foreach (var x in shells4) a.TryAdd((AreaName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
             // The combinations ETABS's .e2k leaves out: its default design ones (request 13, K06).
             var auto = Records(s6, 5).Where(c => c.Items is { Count: > 53 } ci && ci[ComboAuto(c)].Number == 1).Select(c => c.Field("Name")!.Text).ToHashSet(StringComparer.Ordinal);
-            return new ObjectNames(j, f, a) { AutoCombos = auto, Seconds = seconds, ColumnBars = EdbSave.ColumnBarNames(s2) };
+            return new ObjectNames(j, f, a) { AutoCombos = auto, Centres = centres, Seconds = seconds, ColumnBars = EdbSave.ColumnBarNames(s2) };
         }
 
         /// <summary>Each joint, frame and shell record by the .e2k's own names, with no text written first.</summary>

@@ -103,6 +103,8 @@ public static partial class EdbModel
     {
         /// <summary>The file's default design combinations (Is Auto, field 48), which ETABS's .e2k leaves out (K06).</summary>
         public HashSet<string> AutoCombos { get; init; } = [];
+        /// <summary>The joints on ETABS's own points, at the diaphragms' centres: the model has not got them, but a load can be on one (AS1a, 2026-12-31).</summary>
+        public Dictionary<(string Point, string Story), string> Centres { get; init; } = [];
         /// <summary>The further frames on a line that has one already, in the file's order (LineAssign.Seconds).</summary>
         public Dictionary<(string Label, string Story), List<string>> Seconds { get; init; } = [];
         /// <summary>Each concrete column section's longitudinal, corner and confinement bar by name (EdbEdits.ColumnBars.cs):
