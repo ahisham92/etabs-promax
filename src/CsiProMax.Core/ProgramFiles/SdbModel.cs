@@ -44,7 +44,6 @@ public static class SdbModel
         ["LOAD CASE DEFINITIONS"] = ["AutoType"],
         ["SECTION CUTS 1 - GENERAL"] = ["GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC", "AdvanceAxes", "DesignType", "DesignAngle", "ElemSide", "NumQuads"],
         ["TENDON SECTION DEFINITIONS"] = ["ModelOpt", "PreType", "Specify", "Diameter"],
-        ["FRAME OFFSET ALONG LENGTH ASSIGNMENTS"] = ["Type"],
         ["MATERIAL PROPERTIES 01 - GENERAL"] = ["GUID (SAP2000 24 leaves it empty)"],
         ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["AutoType", "IncludeSCAn"],
     };
