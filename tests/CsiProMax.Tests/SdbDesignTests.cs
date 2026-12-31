@@ -119,6 +119,8 @@ static class SdbDesignTests
                             if (first?.GetValueOrDefault(pair[0]) is not { } shown) { unread++; missing.Add(pair[0]); }
                             else if (Same(shown, pair[1].Trim())) right++;
                             // SAP2000's own table says Yes for TS 500's seismic zone and takes no other word; the record holds 5, Zone 4, as AASHTO's does.
+                            // SAP2000's table says Program Determined for ACI 350-20's durability whatever its form and its file have (D9, 2026-12-31).
+                            else if (pair[0] == "CDurability" && pair[1].Trim() == "Program Determined") unread++;
                             else if (pair[0] == "Zone" && pair[1].Trim() == "Yes" && code.StartsWith("TS 500", StringComparison.Ordinal)) unread++;
                             else faults.Add($"{name} {kind} {code} file 0 {pair[0]}: SAP2000 {pair[1]}, read {shown}");
                     }
@@ -622,6 +624,59 @@ static class SdbDesignTests
                 ("Cold Formed", "Eurocode 3 1-3 2006", "MemberBucklingInteractionEquation", 476, 5), ("Concrete", "Eurocode 2-2023", "Country", 461, 13), ("Concrete", "ACI 350-20", "CDurability", 1087, 2) })
                 That(SapDesign.PlaceOf(kind, 'P', code, item)?.At == at && !SapDesign.Inferred(kind, 'P', code, item) && SapDesign.Words(kind, 'P', code, item).Length == words, $"{code} {item}: {SapDesign.PlaceOf(kind, 'P', code, item)}, {string.Join("~", SapDesign.Words(kind, 'P', code, item))}");
         });
+        yield return ("sdb design: AA 2015's and AA 2020's K1, B1 and B2 are where SAP2000's own saves have them, and their demand limit is shown as SAP2000 shows it", () =>
+        {
+            foreach (var code in new[] { "AA 2015", "AA 2020" })
+                foreach (var (item, at) in new[] { ("CmMajor", 216), ("CmMinor", 224), ("Za", 420), ("K1Major", 456), ("K1Minor", 464), ("B1Major", 580), ("B1Minor", 588), ("B2Major", 596), ("B2Minor", 604) })
+                    That(SapDesign.PlaceOf("Aluminum", 'O', code, item)?.At == at && !SapDesign.Inferred("Aluminum", 'O', code, item), $"{code} {item}: {SapDesign.PlaceOf("Aluminum", 'O', code, item)}");
+            That(SapDesign.ShowsOwnNumber("Aluminum", "AA 2015", "SRLimit") && !SapDesign.ShowsOwnNumber("Aluminum", "AA 2015", "LLRF") && !SapDesign.ShowsOwnNumber("Cold Formed", "AISI-16", "SRLimit"), "the demand limit");
+            foreach (var (code, item) in new[] { ("Italian NTC 2008", "AlphaLCC"), ("Italian NTC 2008", "RebarTop"), ("SP 63-13330-2012", "Reliability"), ("SP 63-13330-2012", "RibbedBar") }) That(!SapDesign.Inferred("Concrete", 'P', code, item), code + " " + item);
+        });
+        // SAP2000's own saves with each design item set through its API (PC script D9, 2026-12-31; not in the repo): log.txt has SAP2000's own table row after each step.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_D9") is { Length: > 0 } d9)
+            yield return ("sdb design D9: every setting put by SAP2000's design API reads as SAP2000's own table has it, and is written as SAP2000 writes it", () =>
+            {
+                static Dictionary<string, string> Pairs(string s) => s.Split(" | ").Select(x => x.Split('=', 2)).Where(x => x.Length == 2).ToDictionary(x => x[0].Trim(), x => x[1].Trim(), StringComparer.OrdinalIgnoreCase);
+                static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase) || double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) <= 1e-6 * Math.Max(1, Math.Abs(y));
+                // SAP2000's table has one word for ACI 350-20's durability whatever its form has, and the plain word for an item it was told to free.
+                static bool Own(string code, string item, string has) => item == "CDurability" || SapDesign.ShowsOwnWord(code, item) || item == "B2Minor" && code == "AA 2015" && has == "1";
+                string pt = "", ot = ""; var prefs = new Dictionary<string, string>(); var frames = new Dictionary<string, Dictionary<string, string>>(); var faults = new List<string>(); int right = 0, files = 0;
+                foreach (var line in File.ReadLines(Path.Combine(d9, "log.txt")).Select(l => l.TrimEnd()))
+                {
+                    string? After(string word) => line.IndexOf(word, StringComparison.Ordinal) is > 0 and var i ? line[(i + word.Length)..] : null;
+                    if (line.Contains(" PART ")) { pt = ot = ""; prefs = []; frames = []; }
+                    if (After(" fields Preferences - ") is { } f) { pt = "Preferences - " + f[..f.LastIndexOf(" (", StringComparison.Ordinal)]; prefs = []; }
+                    if (After(" fields Overwrites - ") is { } g) { ot = "Overwrites - " + g[..g.LastIndexOf(" (", StringComparison.Ordinal)]; frames = []; }
+                    if (After(" HAS Preferences ") is { } h) prefs = Pairs(h);
+                    if (After(" HAS Overwrites ") is { } w) { var row = Pairs(w); frames[row["Frame"]] = row; }
+                    if (After(" save ") is not { } save || !save.Contains("-api-", StringComparison.Ordinal)) continue;
+                    var name = save[(save.LastIndexOf('\\') + 1)..save.IndexOf(".sdb", StringComparison.Ordinal)]; var path = Path.Combine(d9, name + ".sdb");
+                    if (!File.Exists(path) || pt == "") continue;
+                    files++; var rows = Rows(path); var over = !name.Contains("-P-", StringComparison.Ordinal);
+                    void Compare(string table, string who, Dictionary<string, string> has, Dictionary<string, string>? got)
+                    {
+                        var code = table[(table.IndexOf(" Design - ", StringComparison.Ordinal) + 10)..];
+                        foreach (var (item, value) in has.Where(kv => kv.Value.Length > 0 && kv.Key is not ("Frame" or "DesignSect")))
+                            if (got?.GetValueOrDefault(item) is { } ours && Same(ours, value)) right++; else if (!Own(code, item, value)) faults.Add($"{name} {who} {item}: SAP2000 {value}, ours {got?.GetValueOrDefault(item)}");
+                    }
+                    if (!over) Compare(pt, "", prefs, rows.GetValueOrDefault(pt.ToUpperInvariant())?.FirstOrDefault());
+                    else foreach (var (frame, has) in frames) Compare(ot, frame, has, rows.GetValueOrDefault(ot.ToUpperInvariant())?.FirstOrDefault(r => r["Frame"] == frame));
+                }
+                That(files > 0 && faults.Count == 0, $"{faults.Count} different of {right + faults.Count}: " + string.Join("; ", faults.Take(8)));
+                Console.WriteLine($"      {files} saves, {right} values the same");
+                // The values SAP2000 put on one frame, put on another one by the Engine: the two records are the same but for the frame.
+                foreach (var (file, code) in new[] { ("AA15-api-DSA2-1", "AA 2015"), ("AA20-api-DSA2-1", "AA 2020") })
+                {
+                    var model = ProgramModel.Open(ProgramFile.Read(Path.Combine(d9, file + ".sdb")));
+                    var set = Rows(Path.Combine(d9, file + ".sdb"))[SapDesign.Table('O', "Aluminum", code)].First(r => r["Frame"] == "DSA2").Where(kv => kv.Key != "Frame").ToDictionary();
+                    new SdbEdits(model).SetFrameOverwrites("Aluminum", "DSA3", set);
+                    static Value? In(Value v, string name) => v.Name == name ? v : (v.Items ?? []).Where(x => x.Items is not null).Select(x => In(x, name)).FirstOrDefault(x => x is not null);
+                    var after = ProgramModel.Open(ProgramFile.Read(model.Write())).Section(1);
+                    byte[] Of(string frame) => In(after, "AluminumOverwrites")!.Items!.First(x => x.Items![0].Number == after.Field("Frames")!.Items!.FindIndex(y => y.Items![0].Text == frame) + 1).Items![1].Bytes;
+                    var differ = Enumerable.Range(0, 628).Where(k => Of("DSA2")[k] != Of("DSA3")[k]).ToList();
+                    That(differ.Count == 0, $"{file}: bytes {string.Join(",", differ)}");
+                }
+            });
         yield return ("sdb design: SAP2000's Design and Analyze menus have its items in its order (pictures, 2026-12-31), and a changed design section keeps the frame's other overwrites", () =>
         {
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
