@@ -2014,6 +2014,12 @@ public sealed partial class SdbEdits
         // their own lists here, so an area's section place is never taken for a frame section's.
         var others = root.Items!.Where(v => v.Name is not ("Frames" or "Areas")).ToList();
         if (others.Any(v => References(v, place, "Section", "AutoSection", "AnalSect", "DesignSect"))) throw Refused($"deleting section {name}, which something refers to");
+        // A nonprismatic section's parts go with it, and one another section's part starts or ends with stays.
+        if (root.Field("NonprismaticSegments") is { Items: { Count: > 0 } parts } held)
+        {
+            if (parts.Exists(p => p.Field("Section")!.Number != place && (p.Field("StartSect")!.Number == place || p.Field("EndSect")!.Number == place))) throw Refused($"deleting section {name}, which a nonprismatic section uses");
+            Fill(held, parts.FindAll(p => p.Field("Section")!.Number != place));
+        }
         // An auto select list keeps the section it starts from in the last half of its field 56, and a frame its list in the first of
         // its field 9 (Z6a, Z6b): places too, in fields read as numbers.
         static int Half(Value v, int at) => v.Bytes.Length == 8 ? BinaryPrimitives.ReadInt32LittleEndian(v.Bytes.AsSpan(at)) : 0;
@@ -2034,7 +2040,7 @@ public sealed partial class SdbEdits
         foreach (var f in frames) if (f.Items?[FSection] is { } at && at.Number > place) at.Number--;
         foreach (var (v, at) in halves)
             if (Half(v, at) is var of && of > place) { v.Bytes = (byte[])v.Bytes.Clone(); BinaryPrimitives.WriteInt32LittleEndian(v.Bytes.AsSpan(at), of - 1); }
-        foreach (var v in others) Lower(v, place, "Section", "AutoSection", "AnalSect", "DesignSect");
+        foreach (var v in others) Lower(v, place, "Section", "AutoSection", "AnalSect", "DesignSect", "StartSect", "EndSect");
     }
 
     /// <summary>Deletes an area section no area uses, as PropArea.Delete does (sap-cmd3 E02 pile and E04 Model-B, Ahmed
@@ -4735,6 +4741,62 @@ public sealed partial class SdbEdits
         }
         lists.Rows = lists.Items.Count;
         Recount("AutoSelectLists");
+    }
+
+    /// <summary>A part of a nonprismatic section: the sections at its two ends, its length type (1 Variable, 2 Absolute), its length and how EI33 and EI22 vary (1 Linear, 2 Parabolic, 3 Cubic).</summary>
+    public sealed record NonprismaticPart(string Start, string End, long LengthType, double Length, long EI33, long EI22);
+
+    /// <summary>Adds a nonprismatic section, or gives an existing one other parts, as SAP2000 26.3 saved NPA in B-sets-5 (PropFrame.SetNonPrismatic, 2026-12-31): a frame section of shape 14 with no
+    /// material and SAP2000's usual 0.5 by 0.3 m rectangle in its sizes, and one record a part.</summary>
+    public void SetNonprismatic(string name, IReadOnlyList<NonprismaticPart> parts, long? color = null, string notes = "")
+    {
+        Unlocked();
+        var sections = List("FrameSections");
+        var held = root.Field("NonprismaticSegments") ?? throw NoTemplate("a nonprismatic section's parts");
+        int At(string n) => sections.FindIndex(s => s.Field("Name")?.Text == n) is >= 0 and var k ? k : throw new InvalidDataException($"The model has no frame section {n}.");
+        foreach (var n in parts.SelectMany(p => new[] { p.Start, p.End }))
+            if (sections[At(n)].Field("Shape")!.Number is 12 or SdbModel.NonprismaticShape) throw Refused($"nonprismatic section {name} holding {n}, an auto select list or a nonprismatic section");
+        if (parts.Any(p => p.LengthType != 1)) NotProven($"the absolute length of nonprismatic section {name}");
+        if (parts.Any(p => p.EI33 != 1 || p.EI22 != 1)) NotProven($"the parabolic or cubic variation of nonprismatic section {name}");
+        var at = sections.FindIndex(s => s.Field("Name")?.Text == name);
+        if (at >= 0 && sections[at].Field("Shape")!.Number != SdbModel.NonprismaticShape) throw Refused($"frame section {name} turned into a nonprismatic section");
+        if (at < 0)
+        {
+            var section = Clone(sections.Find(s => Is(s, "SECTIONARRAY", 7) && s.Field("Shape")!.Number == 8) ?? throw NoTemplate("a rectangular section to start a nonprismatic one from"));
+            var i = section.Items!;
+            // SAP2000's rectangle, in the model's own unit of length.
+            var m = TwoFeet / 0.6096;
+            foreach (var (field, power, value) in new[] { ("T3", 1, 0.5), ("T2", 1, 0.3), ("Area", 2, 0.15), ("J", 4, 0.0028173708), ("I33", 4, 0.003125), ("I22", 4, 0.001125), ("As2", 2, 0.125), ("As3", 2, 0.125), ("Z33", 3, 0.01875), ("Z22", 3, 0.01125),
+                ("R33", 1, 0.14433756729740643), ("R22", 1, 0.086602540378443865), ("S33Top", 3, 0.0125), ("S33Bot", 3, 0.0125), ("S22Left", 3, 0.0075), ("S22Right", 3, 0.0075) }) SetDouble(section.Field(field)!, value * Math.Pow(m, power));
+            foreach (var field in new[] { "Notes", "LibraryFile", "FileSection" }) SetText(section.Field(field)!, "");
+            SetText(section.Field("Name")!, name);
+            SetText(i[1], "");
+            section.Field("Material")!.Number = 0;
+            section.Field("Shape")!.Number = SdbModel.NonprismaticShape;
+            if (section.Field("Concrete") is { } c && i.IndexOf(c) is var ci) i[ci] = new Value { Kind = c.Kind, Name = c.Name };
+            if (section.Field("Bridge")?.Field("HasParts") is { } has) has.Number = 0;
+            if (section.Field("TimeDependent")?.Items is { Count: > 1 } td && td[1].Kind == Kind.Double) SetDouble(td[1], 0.25);
+            foreach (var k in new[] { 77, 78, 79 }) if (i.Count > k && i[k].Items is null && i[k].Kind is Kind.Byte or Kind.Int32) i[k].Number = 0;
+            foreach (var x in section.Field("Modifiers")?.Items ?? []) if (x.Kind == Kind.Double) SetDouble(x, 1);
+            section.Field("Color")!.Number = color ?? 16711935;
+            at = sections.Count;
+            sections.Add(section);
+            Recount("FrameSections");
+        }
+        SetText(sections[at].Field("Notes")!, notes);
+        if (color is { } own) sections[at].Field("Color")!.Number = own;
+        var list = (held.Items ?? []).FindAll(p => p.Field("Section")!.Number != at + 1);
+        foreach (var p in parts)
+        {
+            var v = Blank("VSARRAY", 1);
+            v.Field("Section")!.Number = at + 1;
+            v.Field("StartSect")!.Number = At(p.Start) + 1;
+            v.Field("EndSect")!.Number = At(p.End) + 1;
+            SetDouble(v.Field("Length")!, p.Length);
+            (v.Field("LengthType")!.Number, v.Field("EI33")!.Number, v.Field("EI22")!.Number) = (p.LengthType, p.EI33, p.EI22);
+            list.Add(v);
+        }
+        Fill(held, list);
     }
 
     /// <summary>Deletes a frame as SAP2000 did in the series (frame 43): the frame, its hinge assignment, and its place in
