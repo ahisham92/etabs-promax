@@ -8475,6 +8475,7 @@ async function instRun() {
   inst.busy = true; const d = inst.dlg; q(d, "#instHead").textContent = "Checking the model..."; q(d, "#instAgain").disabled = true;
   let j;
   try { j = await instCheck(); } catch (e) { j = {ok: false, error: "The check could not be made: " + e.message}; }
+  stpWarnings(j);
   inst.busy = false; if (!inst.dlg) return; q(d, "#instAgain").disabled = !window.cpmLive && !!P.instabilities;
   if (!j.ok) { q(d, "#instHead").innerHTML = `<span class="instsum bad">${esc(j.error || "The check did not work.")}</span>`; return; }
   inst.answer = j; inst.cur = -1; inst.show = true;
@@ -8651,7 +8652,7 @@ const hmU = () => { const u = (hm.defs && hm.defs.units) || {}; return {f: hmFor
 function modelerMenus(m) {
   etnStash.items = {}; // each build hands Engine Commands its items afresh, for the model's program only
   etnStash("Model", [["Compare Model Files...", "m:cleanup:compare"], ["Delete Unused Sections and Materials...", "m:cleanup:unused"], ["Rename Many...", "m:cleanup:rename"]]);
-  etnStash("View", [["Line Thickness...", "m:look:lines"], ["Details on Hover...", "m:look:hover"], ["Rendered View (Ray Tracing)...", "m:look:rays"]]);
+  etnStash("View", [["Line Thickness...", "m:look:lines"], ["Details on Hover...", "m:look:hover"], ["Rendered View (Ray Tracing)...", "m:look:rays"], ["Start Page", "m:look:start"]]);
   const s = hm.state || {}, any = sel.size > 0, fr = [...sel].some(id => (objOf(id) || {}).type === "f"), ar = [...sel].some(id => (objOf(id) || {}).type === "a");
   m.File = [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], 0, ["Save", "m:save", "Ctrl+S"], ["Save As...", "m:saveAs"], 0,
     ["Model for " + progLabel(program) + " (change)...", "m:program"], 0,
@@ -13845,6 +13846,7 @@ function sapOptionsMenu(forms, engine) {
 }
 const etoGuidHidden = field => !!(typeof etoLocal !== "undefined" && etoLocal.hideGuids) && /^GUID$/i.test(String(field));
 function etoTicked(a) {
+  if (a === "eto:t:StartPage") return !etoLocal.startOff; // the person's own choice, as ETABS keeps it, not each model's
   if (a.startsWith("eto:t:")) return etoMisc(a.slice(6));
   if (a === "eto:std") return true;
   if (a === "eto:towers") return !!etoLocal.towers;
@@ -13853,9 +13855,10 @@ function etoTicked(a) {
 }
 async function etoAct(a) {
   if (a.startsWith("t:")) {
-    const k = a.slice(2), v = etoMisc(k) ? "No" : "Yes";
+    const k = a.slice(2), v = (k === "StartPage" ? !etoLocal.startOff : etoMisc(k)) ? "No" : "Yes";
     eto.misc = {...(eto.misc || {}), [k]: v};
     if (k === "Crosshairs") etoCross();
+    if (k === "StartPage") { etoLocal.startOff = v === "No"; etoSave(); }
     await etoSet("Miscellaneous Options", {[k]: v});
     return hmSay(`${k === "Crosshairs" ? "Show Crosshairs" : k}: ${v === "Yes" ? "on" : "off"}.`);
   }
@@ -14473,6 +14476,96 @@ async function rayWindow() {
   }
   draw1();
   return d;
+}
+// ---- the Start Page (Ahmed 2026-12-31): over the whole window until a model is opened or made. The page and the way it
+// works are from Cobalt, by Joey (cubicrootofi): src/CsiProMax.Viewer/start, its lists from StartPage.cs. It is a page of its own in
+// a frame, so its style and this page's never meet. stpAsk is what it calls; stpState in it is what it shows. ----
+const stp = {el: null, was: "", timer: 0};
+const stpPost = b => fetch("start-page", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify(b), cache: "no-store"}).then(r => r.ok ? r.json() : null).catch(() => null);
+const stpNow = () => `${(hm.state && hm.state.rev) || 0}|${(hm.state && hm.state.file) || ""}|${program}`;
+function stpShow() {
+  if (!window.cpmLive || stp.el) return stp.el;
+  const f = document.createElement("iframe");
+  f.id = "startp"; f.title = "Start Page"; f.src = "start-page";
+  f.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;z-index:40;background:#e9e9e9";
+  document.querySelector("main").appendChild(f);
+  stp.el = f; stp.was = stpNow(); hmSay("Use the File menu to create or open a model.");
+  // It goes when a model was opened or made, from it, from the menus or by the chat.
+  stp.timer = setInterval(() => { if (stpNow() !== stp.was) stpHide(); }, 300);
+  return f;
+}
+function stpHide() { if (!stp.el) return; clearInterval(stp.timer); stp.el.remove(); stp.el = null; draw(); }
+async function stpPush(from) {
+  const s = from || await stpPost({t: "state"}), w = stp.el && stp.el.contentWindow; if (!s || !s.recent || !w || !w.stpState) return;
+  const pic = svg => svg ? "data:image/svg+xml," + encodeURIComponent(svg.replace(/^\s*<svg /, '<svg xmlns="http://www.w3.org/2000/svg" ')) : "";
+  s.templates = program === "sap2000" ? sapTemplates.map(t => ({id: t, name: t, img: pic(sapTplIcon(t))})) : (program === "safe" ? nmSafeTemplates : nmTemplates).map(([k, l]) => ({id: k, name: l, img: pic(nmIcon(k))}));
+  Object.assign(s, {program: progLabel(program), programKey: program, importKind: {etabs: ".e2k", sap2000: ".s2k", safe: ".f2k"}[program], showAtStartup: !etoLocal.startOff});
+  w.stpState(s);
+}
+// A command by its place in the menus ("View > Set 3D View..."), or in Engine Commands; null when this program has not got it.
+function stpCommand(path) {
+  const parts = String(path || "").split(" > "), all = menus(), top = parts.shift();
+  let list = top === "Engine Commands" ? forProgram({x: (etnStash.items || {})[parts.shift()] || []}).x : all[top], it = null;
+  for (const p of parts) { it = (list || []).find(x => Array.isArray(x) && x[0] === p); if (!it) return null; list = it[1]; }
+  return it && !Array.isArray(it[1]) && !it[3] ? it[1] : null;
+}
+async function stpOpen(path) {
+  if (!(await etfSaveFirst())) return false;
+  const j = await hmOpenFile(path);
+  if (!j || !j.ok) { if (!(j && j.cancelled)) hmSay(`${path} could not be opened: ${(j && j.error) || "no answer"}`, true); stpPush(); return false; }
+  stpHide(); return true;
+}
+// A template picked: the program's own New Model forms open, with that template chosen in them.
+function stpTemplate(id) {
+  if (program === "sap2000") { const d = hmNewSap(), b = d && [...d.querySelectorAll("[data-s]")].find(x => x.dataset.s === id); if (b) b.click(); return; }
+  stp.template = id; hmNew();
+}
+window.stpAsk = (m, files) => {
+  const path = String(m.path || "");
+  switch (m.t) {
+    case "ready": return stpPush();
+    case "new": stp.template = ""; return act("m:new");
+    case "open": return act("m:open");
+    case "import": return act(program === "sap2000" ? "m:sapf:i:s2k" : program === "safe" ? "m:etf:i:f2k" : "m:etf:i:e2k");
+    case "openPath": return stpOpen(path);
+    case "continue": return stpPost({t: "state"}).then(s => s && s.cont && stpOpen(s.cont.path));
+    case "show": return stpOpen(path).then(ok => ok && instOpen());
+    case "template": return stpTemplate(m.id);
+    case "pin": case "remove": return stpPost(m).then(stpPush);
+    case "startup": etoLocal.startOff = !m.on; etoSave(); return;
+    case "try": { const a = stpCommand(m.menu); if (!a) return hmSay("That command is not in this program's menus now."); stpHide(); return typeof a === "function" ? a() : act(a); }
+    case "drop":
+      if (window.chrome && window.chrome.webview && window.chrome.webview.postMessageWithAdditionalObjects) return window.chrome.webview.postMessageWithAdditionalObjects("cpm-drop", files);
+      return hmSay("A browser does not say where a dropped file is: use Open Existing Model.", true);
+  }
+};
+// The model just opened or saved goes first in the list, with a picture of its 3-D view once that is drawn.
+function stpRemember(path) {
+  if (!window.cpmLive || !path) return;
+  setTimeout(async () => {
+    if (!hm.state || String(hm.state.file || "").toLowerCase() !== String(path).toLowerCase()) return;
+    const p = panes[active];
+    await stpPost({t: "touch", path, frames: frames.length, shells: areas.length, analysed: !!engine.res, view: p ? paneTitle(p) : ""});
+    const data = stpPicture(); if (data) await stpPost({t: "thumb", path, data});
+  }, 1500);
+}
+// 480 x 300 from the middle of a 3-D window (else the active one), as the card shows it.
+function stpPicture() {
+  try {
+    const p = panes.find(x => x.mode === "3d") || panes[active]; if (!p || !gl || !glc) return "";
+    draw(); const g = glc.getBoundingClientRect(), b = p.cv.getBoundingClientRect(), k = glc.width / g.width; if (!(b.width > 20 && b.height > 20)) return "";
+    let w = b.width, h = b.height, x = b.left - g.left, y = b.top - g.top; const a = 1.6;
+    if (w / h > a) { x += (w - h * a) / 2; w = h * a; } else { y += (h - w / a) / 2; h = w / a; }
+    const c = document.createElement("canvas"); c.width = 480; c.height = 300; const t = c.getContext("2d");
+    t.imageSmoothingQuality = "high"; t.fillStyle = "#fff"; t.fillRect(0, 0, 480, 300); t.drawImage(glc, x * k, y * k, w * k, h * k, 0, 0, 480, 300);
+    return c.toDataURL("image/jpeg", 0.85).split(",")[1];
+  } catch (e) { return ""; }
+}
+// What the check found last, for the page's note on that model.
+function stpWarnings(j) {
+  if (!window.cpmLive || !j || !j.ok || !hm.state || !hm.state.file) return;
+  const list = (j.findings || j.issues || []).map(x => String(x.title || x.message || x.what || x.text || "")).filter(Boolean);
+  stpPost({t: "warnings", path: hm.state.file, list});
 }
 // Customize: the Toolbars tab (which toolbars show) and the Keyboard tab (a key for any menu command), as ETABS 23.2.
 const etoBarNames = ["Draw", "Select", "Snap", "Assign Joint", "Assign Frame", "Assign Shell", "Edit", "View", "Define", "Standard", "Design"];
@@ -16205,6 +16298,7 @@ async function modelAct(a) {
   if (a === "look:lines") return lookLines();
   if (a === "look:hover") return hoverForm();
   if (a === "look:rays") return rayWindow();
+  if (a === "look:start") return stpShow();
   if (a.startsWith("cleanup:")) return ({compare: cuCompare, unused: cuUnused, rename: cuRename})[a.slice(8)]();
   if (a.startsWith("etc:") && typeof etcAct !== "function") return hmSay("Steel Connection Design and the design target forms come with their own update.", true);
   if (a.startsWith("ld:")) return hmObjectLoad(a.slice(3));
@@ -39197,7 +39291,7 @@ async function nmInitOk(d) {
 }
 function nmQuick(init) {
   const u = nmU[init.units] || nmU.si, df = nmDefaults(init.units).grid;
-  const st = {kind: "grid_only", labels: {x: "A", xDir: "lr", y: "1", yDir: "bt"}, grids: null, stories: null};
+  const st = {kind: stp.template || "grid_only", labels: {x: "A", xDir: "lr", y: "1", yDir: "bt"}, grids: null, stories: null};
   const num = (id, v, unit) => `<input id="${id}" type="number" step="any" value="${v}"><span class="nmu">${unit || ""}</span>`;
   const d = dialog("New Model Quick Templates", `<div class="nmtop"><fieldset><legend>Grid Dimensions (Plan)</legend>
       <label class="nmhead"><input type="radio" name="gU" value="uniform" checked>Uniform Grid Spacing${safeInfo("The grid lines are evenly spaced.")}</label>
@@ -39219,6 +39313,7 @@ function nmQuick(init) {
     if (program !== "safe") { ["#qSn", "#qH", "#qHb"].forEach(s => q(d, s).disabled = !su); q(d, "#qStory").disabled = su; }
     d.querySelectorAll(".nmtop fieldset").forEach((f, n) => n && program === "safe" ? 0 : f.querySelectorAll(".nmf").forEach((x, j) => x.querySelectorAll("span:not(.nmkeep)").forEach(s => s.classList.toggle("dis", (j === 0) !== (n === 0 ? gu : su)))));
   };
+  stp.template = "";
   d.querySelectorAll("[name=gU],[name=sU]").forEach(r => r.onchange = grey); grey();
   d.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { st.kind = b.dataset.t; d.querySelectorAll("[data-t]").forEach(x => x.classList.toggle("on", x === b)); });
   d.querySelectorAll("[data-t]").forEach(b => b.ondblclick = () => { st.kind = b.dataset.t; nmQuickOk(d, init, st); });
@@ -40282,6 +40377,7 @@ function hmChooseProgram() {
       hm.defs = null; if (window.cpmPull) await window.cpmPull(); await hmDefs();
       $("similarWrap").hidden = program === "sap2000";
       hmSay(`Working in ${progLabel(k)}.`);
+      if (!etoLocal.startOff) stpShow();
     }]], {width: 400});
   d.dataset.chooseProgram = "1";
   return d;
@@ -42311,6 +42407,7 @@ const etfRecentKey = () => "cpm.recent." + (program === "etabs" ? "etabs" : prog
 function etfRecent() { try { const a = JSON.parse(localStorage.getItem(etfRecentKey()) || "[]"); return Array.isArray(a) ? a.filter(x => typeof x === "string").slice(0, 6) : []; } catch (e) { return []; } }
 function etfRemember(path) {
   if (!path) return;
+  stpRemember(path);
   try { localStorage.setItem(etfRecentKey(), JSON.stringify([path, ...etfRecent().filter(p => p.toLowerCase() !== path.toLowerCase())].slice(0, 6))); } catch (e) { }
 }
 function etfShort(p) {
@@ -42363,7 +42460,7 @@ function etfSaveFirst() {
 async function etfClose() {
   if (!(await etfSaveFirst())) return;
   const j = await hmRun("new_model", {title: "Untitled", template: "empty", program: program === "safe" ? "safe" : "etabs"});
-  if (j.ok) { hm.etfClosedAt = hm.state && hm.state.rev; hmSay("The model was closed."); }
+  if (j.ok) { hm.etfClosedAt = hm.state && hm.state.rev; hmSay("The model was closed."); if (!etoLocal.startOff) stpShow(); }
 }
 async function etfExit() {
   if (!(await etfSaveFirst())) return;
@@ -47532,7 +47629,7 @@ function modelerStart() {
     // A number typed while a line is drawn goes into the draft helper's L, θ box.
     else if (!ctrl && !e.altKey && /^[0-9.\-]$/.test(k) && draftOn()) { e.preventDefault(); e.stopImmediatePropagation(); draftType(k); }
   }, true);
-  hmDefs().then(() => { if (hm.state && hm.state.choose_program) hmChooseProgram(); else workspaceLoad(); }); // a file given at the start: its windows as saved
+  hmDefs().then(() => { if (hm.state && hm.state.choose_program) hmChooseProgram(); else { if (hm.state && hm.state.file) stpRemember(hm.state.file); workspaceLoad(); } }); // a file given at the start: its windows as saved
   setInterval(hmPendingOpen, 1000);
 }
 // A fault in this page's own script stopped a click without a word before (Ahmed 2026-12-31: crash reports in plain

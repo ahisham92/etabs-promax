@@ -1,0 +1,8 @@
+[
+  {"date": "2026-12-31", "title": "A Start Page", "text": "The models you opened or saved lately, each with a picture of its view. Pin the ones you use most, go on with the last one, or start from a template.", "try": null},
+  {"date": "2026-12-31", "title": "Rendered view with shadows and lights", "text": "The active view drawn by following rays: shadows, up to eight lights, a mirrored ground and smooth edges, on the graphics card or on the processor. Copy the picture or save it for a report.", "try": "Engine Commands > View > Rendered View (Ray Tracing)...", "tryText": "Rendered View"},
+  {"date": "2026-12-31", "title": "Details where you point", "text": "Rest the pointer on an object and its section, material, releases, springs and loads show beside it. You choose which of them.", "try": "Engine Commands > View > Details on Hover...", "tryText": "Details on Hover"},
+  {"date": "2026-12-31", "title": "Your work kept when something goes wrong", "text": "If the window freezes or closes on an error, a copy of the changes you had not saved is kept. The next start says in plain words what happened and offers the copy.", "try": null},
+  {"date": "2026-12-31", "title": "Colors and line widths follow your settings", "text": "What you set in Graphics Colors and Graphics Preferences now shows in the views at once, and each kind of object has a line width of its own.", "try": "Engine Commands > View > Line Thickness...", "tryText": "Line Thickness"},
+  {"date": "2026-12-30", "title": "Models of every version from 20 up", "text": "Files of the ETABS and SAP2000 versions from 20 to today open as they are, and SAFE 20 files too.", "try": "File > Open...", "tryText": "Open a model"}
+]

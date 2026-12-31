@@ -247,6 +247,12 @@ internal sealed class WebPane : Border, IDisposable
             try
             {
                 using var json = System.Text.Json.JsonDocument.Parse(m.WebMessageAsJson);
+                // A model file dropped on the start page: a page gets no path, WebView2 gives it here. Opened as one double-clicked.
+                if (json.RootElement.ValueKind == System.Text.Json.JsonValueKind.String && json.RootElement.GetString() == "cpm-drop")
+                {
+                    if (m.AdditionalObjects?.OfType<CoreWebView2File>().FirstOrDefault() is { Path.Length: > 0 } dropped) ModelView.PendingOpens.Enqueue(dropped.Path);
+                    return;
+                }
                 if (json.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object && json.RootElement.TryGetProperty("theme", out var theme))
                     CsiProMax.UI.Brand.SetTheme(theme.GetString() == "dark");
             }
