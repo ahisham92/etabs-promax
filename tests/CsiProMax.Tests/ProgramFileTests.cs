@@ -541,6 +541,17 @@ static class ProgramFileTests
             Check(below.SequenceEqual([1.2, 1.0, 0.8, 0.6]), "the joints along the beam lie " + string.Join(", ", below) + " below the level");
         });
 
+        yield return ("a floor below its level is divided where it lies, level or sloping (2026-12-31)", () =>
+        {
+            var m = CsiProMax.Model.Templates.ConcreteFrame("x", [6], [5], 1, 3.0);
+            var floor = m.AreaAssigns.First(a => m.Area(a.Label)!.Kind == CsiProMax.Model.AreaKind.Floor); var area = m.Area(floor.Label)!;
+            // 1 below the level along x = 0 and 0.4 along x = 6.
+            area.PointNames = area.PointNames.Select(n => m.Point(n)!).Select(p => m.PointAt(p.X, p.Y, 1.0 - p.X / 10).Name).ToList();
+            var made = CsiProMax.Model.ModelOps.ReplaceFloors(m, [new(false, floor.Label, floor.Story)], [[(0, 0), (3, 0), (3, 5), (0, 5)], [(3, 0), (6, 0), (6, 5), (3, 5)]]);
+            foreach (var p in made.SelectMany(o => m.Area(o.Label)!.PointNames).Select(n => m.Point(n)!))
+                Check(Math.Abs(p.Below - (1.0 - p.X / 10)) < 1e-6, $"the corner at ({p.X}, {p.Y}) lies {p.Below} below the level");
+        });
+
         yield return ("an ETABS 20.0 line (Class.19.14@n) is used for ETABS 20.0 files only (gap E14, Ehab 2026-12-13)", () =>
         {
             var shipped = RecordLayouts.Shipped("ETABS"); // ETABS itself

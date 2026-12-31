@@ -44,7 +44,7 @@ public static class ObjectReshape
                 if (hi) hj = false; // an upright link: its I end, unless the height given is the J end's
                 var other = hi ? j : i;
                 if (k.StoryI == k.StoryJ && other is not null && At(other.X, other.Y, to)) throw new ArgumentException($"The link {name} would have both its ends at one joint.");
-                var at2 = m.PointAt(to[0], to[1]).Name;
+                var at2 = m.PointAt(to[0], to[1], (hi ? i : j)!.Below).Name; // at the height it had
                 if (hi) k.PointI = at2; else k.PointJ = at2;
                 return;
             }
