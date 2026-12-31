@@ -521,6 +521,14 @@ static class ProgramFileTests
             Check(!CsiProMax.Checks.ModelChecks.Run(m).Any(f => f.Message.Contains("'NONE'")), "a beam without a section is not called an error");
         });
 
+        yield return ("a new joint does not take the forces of the joint it is copied from (a wall drawn from the base, RS1P.EDB, 2026-12-31)", () =>
+        {
+            var joint = new Value { Kind = RecordLayouts.Kind.Record, Class = "Joint", Format = 8, Items = [.. Enumerable.Range(0, 48).Select(i => i is >= 35 and <= 38
+                ? new Value { Kind = RecordLayouts.Kind.List, Items = [new() { Kind = RecordLayouts.Kind.Int32, Number = 1 }] } : new Value { Kind = RecordLayouts.Kind.Int32, Number = i })] };
+            EdbEdits.NoAssignmentsOfCopiedJoint(joint);
+            Check(joint.Items![35].Items is not null && Enumerable.Range(36, 3).All(i => joint.Items[i].Items is null), "its restraint stays; forces, displacements and temperatures go");
+        });
+
         yield return ("an ETABS 20.0 line (Class.19.14@n) is used for ETABS 20.0 files only (gap E14, Ehab 2026-12-13)", () =>
         {
             var shipped = RecordLayouts.Shipped("ETABS"); // ETABS itself
