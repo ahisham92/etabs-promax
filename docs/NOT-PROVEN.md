@@ -449,7 +449,6 @@ X grid line's bubble at the start, a joint made special, and the automatic combi
 
 | Asked for | What the save does | Proof wanted |
 | --- | --- | --- |
-| Another kind of hardening, or station spacing by the other rule, with no number given | The choice, with the number the file has for it | The choice and the number in SAP2000's export |
 
 A shear modulus typed gives Poisson's ratio, the Von Mises yield stress the material's own strength, and a load's distance along the frame its
 relative distance: values proven on their own.
@@ -482,7 +481,7 @@ The eight shapes (C, Z, L, Hat, Box, Pipe, I and T) are written with SAP2000's o
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| Snow, Temperature, Roof Live and Notional load patterns | A Live or Other pattern of the file, with the API's number for the type (7, 10, 11, 12), which every type a save did show keeps | One pattern of each with its load case: the case's design type and action |
+| Notional load patterns | A Live or Other pattern of the file, with the API's number for the type (12), which every type a save did show keeps | One pattern of each with its load case: the case's design type and action |
 
 ### Definitions SAP2000 has and no save used until 2026-12-31
 
@@ -673,7 +672,6 @@ masses, story drifts and their averages) had no row apart from ETABS's. What is 
 | --- | --- | --- |
 | `Joint Design Reactions` of a model with area springs | It holds the supports on the area springs, which the joint results do not, so it is read from ETABS: in the 3 minutes it may take, 100 of the large model's 109 load cases; the Run names the others | Nothing to prove: open those in ETABS |
 | The first results shown before the program's own (`EarlyResults.cs`): once the program has answered its analysis, while it designs. Not sooner: on one Run of the large model, read from the moment the .LOG said complete, ETABS was still writing its `.Y` files, answered 1 and held no results (whether our reading was the cause is not proven) | Every table of them is the same as ETABS's on ten small models (one saved by ETABS 20.1, one by 22) and as SAP2000's on six. The Run after that one, with the early reading, had no such error | A few more Runs of large models |
-| `Diaphragm Forces` of a large model: the combinations of the load cases read last | On 2026-12-31 six linear and six envelope combinations were the same as ETABS's, every row counted (214,164 rows the largest), with 101 of 111 load cases read, after two corrections: a combination has the joints of all its load cases, and a load case without a load, which ETABS leaves out of this table, adds nothing. ETABS is slow with the table: 110 load cases took it 6.4 minutes once, 80 of them 8.7 another time. The Run reads those with a reaction first, for up to 12 minutes, and names what it left out; a table holds at most 500,000 rows of combinations | The load cases ETABS had no time for: 8 of a canopy, ~P-Delta and ~LLRF |
 | A copy with a finished analysis opened a second time when ETABS ends while opening it (2026-12-31) | ETABS ended once so, and the analysis of 35 minutes was removed with the copy | It happening again: the run window says "tried once more" |
 | SAP2000 that answers no table any more is said at the end of the Run (2026-12-31) | Three Runs in a SAP2000 window that had failed a text import: every table was listed as empty, and the Run said that everything came back | The same line shown by such a Run |
 | A shell result of a mode after the first few (8 of 30 on the large model), given when it is picked | The same rows as in the whole, on m5 and s5 | A look at one of them after a Run |
@@ -742,7 +740,7 @@ value no save holds:
 | SAP2000's Pushover Parameter Sets: the small forms of Modify/Show... and Modify/Show SSI... (the sets of all five kinds are in the .SDB and their words are SAP2000's own, U02 and V01 of 2026-12-31) | The small forms show the table's field names | A picture of the small forms |
 | SAP2000's Virtual Work Diagram > Show Named Set..., and the Foundation Assembly Operations form of a model with an assembly: Modify/Show... opens the rows of SAP2000's two tables, Unlink and Delete take the assembly's definition off and leave its objects, Update is left to SAP2000 | The pictures of 2026-12-31 show both forms with nothing in them | A picture of each with one item |
 | SAP2000's analysis options: the hinges' damping other than Tangent Stiffness and its mixed fraction (memory-mapped files No, the process of its own and the number of parallel cores are proven, F04 and Q07 of 2026-12-31) | The same record in ETABS 23.2's file, whose other fields stand in the same order; the rest is proven by SAP2000's own saves (sap-vars v001 to v013) | A save with each set |
-| SAP2000's design targets picked in the Engine (the combinations of all four designs, the bracing and the design groups are proven: Q06, U01 and F09 of 2026-12-31) | SAP2000's own tables. Targets have no known place in the .SDB: they are kept beside it | One Run with each |
+| SAP2000's design targets picked in the Engine (the combinations of all four designs, the bracing and the design groups are proven: Q06, U01 and F09 of 2026-12-31) | SAP2000's own tables. Steel design targets are written into the .SDB as SAP2000 keeps them | One Run with a target of each kind; a target whose Active is No |
 
 Not in the program's own file:
 
