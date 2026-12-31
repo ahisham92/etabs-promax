@@ -2123,7 +2123,7 @@ function load(pack, keep, moved) {
   syncUnits();
   $("story").innerHTML = stories.slice().reverse().map(s => `<option value="${esc(s.name)}">${esc(s.name)}</option>`).join("");
   $("line").innerHTML = elevLines().map(g => `<option value="${esc(g.dir + g.label)}">${esc(g.label)}</option>`).join("");
-  laterReset(); readRatios(); readDisplacements(); readMarks(); readForces(); readReactions(); readDrifts(); readMesh(); readShells(); derivePushover(); res.rw = null; if (res.comp === rwSoil) rwSoilRead(); if (plotSpec && !P.tables[plotSpec.table]) plotSpec = null; syncResults();
+  laterReset(); readRunNames(); readRatios(); readDisplacements(); readMarks(); readForces(); readReactions(); readDrifts(); readMesh(); readShells(); derivePushover(); res.rw = null; if (res.comp === rwSoil) rwSoilRead(); if (plotSpec && !P.tables[plotSpec.table]) plotSpec = null; syncResults();
   $("drop").style.display = "none";
   const overWas = [...selO];
   if (!still) {
@@ -2612,10 +2612,28 @@ function caseKey(t, r, c, stepType, stepNum) {
   if (/mode/i.test(st) && sn) return r[c] + " · Mode " + parseInt(sn, 10);
   return String(r[c]);
 }
+// The Engine names its objects label@story, a run's results the program's own names (ETABS's unique names, SAP2000's labels). Which object
+// is which is known by its place, from the model the run's pack holds: without this the results of a run stood in the tables but frames
+// had no force diagram, areas no contour of their own and SAP2000's joints no shape (found 2026-12-31 on RS1P.EDB and RS2U.sdb).
+let runNames = {p: new Map(), f: new Map(), a: new Map()};
+function readRunNames() {
+  runNames = {p: new Map(), f: new Map(), a: new Map()};
+  const m = P && P.engine && engine.res && engine.res.model; if (!m) return;
+  const L = {m: 1, mm: .001, cm: .01, ft: .3048, in: .0254}, of = x => L[String(((x || {}).units || {}).length || "").toLowerCase()] || 1, ours = of(P.manifest), theirs = (engine.res.manifest || {}).units ? of(engine.res.manifest) : ours;
+  const at = (q, k) => q.map(v => Math.round(v * k * 1000)).join(), way = (qs, k) => qs.map(q => at(q, k)).sort().join(";"), bare = n => String(n).replace(/@[^@]*$/, "");
+  const pair = (map, mine, own) => {
+    const have = new Set(mine.map(x => x[0])), by = new Map(); for (const [n, w] of mine) { if (!by.has(w)) by.set(w, []); by.get(w).push(n); }
+    for (const [n, w] of own) { if (have.has(n)) continue; const list = by.get(w); if (list && list.length) { const i = list.findIndex(x => bare(x) === n); map.set(n, list.length > 1 ? list.splice(Math.max(0, i), 1)[0] : list[0]); } }
+  };
+  pair(runNames.p, points.map(x => [String(x[0]), at(x.slice(1, 4), ours)]), (m.points || []).map(x => [String(x[0]), at(x.slice(1, 4), theirs)]));
+  pair(runNames.f, frames.filter(x => !x.other).map(x => [x.name, way([x.a, x.b], ours)]), (m.frames || []).map(x => [String(x[0]), way([x.slice(4, 7), x.slice(7, 10)], theirs)]));
+  pair(runNames.a, areas.filter(x => !x.other).map(x => [x.name, way(x.pts, ours)]), (m.areas || []).map(x => [String(x.n), way(chunk(x.c), theirs)]));
+}
+const runName = (kind, n) => runNames[kind].get(String(n)) || String(n);
 // A joint row's name on this model: the program's own (its unique name), or Label@Story where the model is the Engine's.
 function jointNamer(t, u) {
   const lb = col(t.fields, "Label"), sc = col(t.fields, "Story");
-  return r => { const n = String(r[u]); if (pointIdx.has(n) || lb < 0 || sc < 0) return n; const m = String(r[lb]) + "@" + r[sc]; return pointIdx.has(m) ? m : n; };
+  return r => { const n = runName("p", r[u]); if (pointIdx.has(n) || lb < 0 || sc < 0) return n; const m = String(r[lb]) + "@" + r[sc]; return pointIdx.has(m) ? m : n; };
 }
 function readDisplacements(only) {
   if (!only) { disp = new Map(); dispSteps = new Map(); }
@@ -2652,7 +2670,7 @@ function readForces(only) {
       if (step >= 0 && /min/i.test(r[step])) continue;
       const k = caseKey(t, r, c, step, sn);
       let m = forces.get(k); if (!m) forces.set(k, m = new Map());
-      let a = m.get(String(r[u])); if (!a) m.set(String(r[u]), a = []);
+      const n = runName("f", r[u]); let a = m.get(n); if (!a) m.set(n, a = []);
       const o = {s: parseFloat(r[st]) || 0}; for (const q in idx) o[q] = idx[q] >= 0 ? parseFloat(r[idx[q]]) || 0 : 0;
       a.push(o);
     }
@@ -2887,17 +2905,17 @@ function readMesh() {
   const jt = tablesLike(n => /^objectsandelements(joints|points)$/.test(n))[0];
   if (jt) {
     const f = jt.fields, e = col(f, "ElmName", "ElemName", "ElmJoint", "JointElem", "Element", "Elem", "Name"), x = col(f, "GlobalX", "X"), y = col(f, "GlobalY", "Y"), z = col(f, "GlobalZ", "Z");
-    if (e >= 0 && x >= 0 && y >= 0 && z >= 0) for (const r of jt.rows) { const n = String(r[e]); if (!pointXyz.has(n)) meshPts.set(n, [+r[x], +r[y], +r[z]]); }
+    if (e >= 0 && x >= 0 && y >= 0 && z >= 0) for (const r of jt.rows) { const n = runName("p", r[e]); if (!pointXyz.has(n)) meshPts.set(n, [+r[x], +r[y], +r[z]]); }
   }
   const at = n => pointXyz.has(n) ? pointXyz.get(n) : meshPts.get(n);
   for (const t of tablesLike(n => /^objectsandelements(shells|areas|slabs|walls|floors)$/.test(n))) {
     const f = t.fields, en = col(f, "ElmName", "ElemName", "ShellElm", "AreaElem"), o = col(f, "ObjName", "AreaObject", "Area Object", "ObjLabel", "Object", "UniqueName", "Area", "Shell"), js = f.map((x, i) => /^(elm|elem)?(joint|jt|pt|point|node)\s*-?\s*\d$/.test(norm(x).replace(/[^a-z0-9]/g, "")) ? i : -1).filter(i => i >= 0);
     if (o < 0 || js.length < 3) continue; const lb = col(f, "ObjLabel", "Label"), sy = col(f, "Story"), own = new Set(areas.map(x => x.name));
     for (const r of t.rows) {
-      const names = js.map(i => String(r[i] ?? "")).filter(n => n && n !== "None");
+      const names = js.map(i => runName("p", r[i] ?? "")).filter(n => n && n !== "None");
       if (names.length < 3 || !names.every(n => at(n))) continue;
       if (en >= 0) names.elm = String(r[en]);
-      let a = String(r[o]); if (!own.has(a) && lb >= 0 && sy >= 0 && own.has(r[lb] + "@" + r[sy])) a = r[lb] + "@" + r[sy]; // the Engine's own name of the object (RS1, 2026-12-31: its contours stayed on the corners)
+      let a = runName("a", r[o]); if (!own.has(a) && lb >= 0 && sy >= 0 && own.has(r[lb] + "@" + r[sy])) a = r[lb] + "@" + r[sy]; // the Engine's own name of the object (RS1, 2026-12-31: its contours stayed on the corners)
       let l = meshOf.get(a); if (!l) meshOf.set(a, l = []); l.push(names);
     }
   }
@@ -2926,9 +2944,9 @@ function readShells(only) {
       if (st >= 0 && /min/i.test(r[st])) continue;
       const k = caseKey(t, r, c, st, sn);
       let names = [];
-      if (j >= 0 && (pointXyz.has(String(r[j])) || meshPts.has(String(r[j])))) names = [String(r[j])];
+      if (j >= 0) { const n = runName("p", r[j]); if (pointXyz.has(n) || meshPts.has(n)) names = [n]; }
       else if (gx >= 0 && gy >= 0 && gz >= 0) { const n = pointAt.get(key(+r[gx], +r[gy], +r[gz])); if (n !== undefined) names = [String(n)]; }
-      if (!names.length && u >= 0 && aBy.has(String(r[u]))) names = aBy.get(String(r[u])).idx.filter(i => i >= 0).map(i => String(points[i][0]));
+      if (!names.length && u >= 0 && aBy.has(runName("a", r[u]))) names = aBy.get(runName("a", r[u])).idx.filter(i => i >= 0).map(i => String(points[i][0]));
       if (!names.length) continue;
       let m = shellRes.get(k); if (!m) shellRes.set(k, m = new Map());
       for (const pn of names) {
@@ -2973,8 +2991,8 @@ function shellParts(split) {
       const f = t.fields, v = f.findIndex(x => norm(x) === norm(field || "")), c = design ? -1 : caseCol(f), st = stepCol(f), sn = stepNumCol(f), j = col(f, "Joint", "Point", "PointElm"), o = col(f, "UniqueName", "Unique Name", "Area", "Shell"), e = col(f, "ShellElm", "Element", "AreaElem", "Elm"), g = ["GlobalX", "GlobalY", "GlobalZ"].map(x => col(f, x));
       if (v < 0 || o < 0) continue;
       for (const r of t.rows) { const x = parseFloat(r[v]); if (isNaN(x) || !design && (st >= 0 && /min/i.test(r[st]) || caseKey(t, r, c, st, sn) !== res.case)) continue;
-        let pn = j >= 0 ? String(r[j]) : ""; if (!pointXyz.has(pn) && !meshPts.has(pn) && g.every(q => q >= 0)) pn = String(pointAt.get(key(+r[g[0]], +r[g[1]], +r[g[2]])) ?? "");
-        const on = String(r[o]), en = e >= 0 ? String(r[e]) : "";
+        let pn = j >= 0 ? runName("p", r[j]) : ""; if (!pointXyz.has(pn) && !meshPts.has(pn) && g.every(q => q >= 0)) pn = String(pointAt.get(key(+r[g[0]], +r[g[1]], +r[g[2]])) ?? "");
+        const on = runName("a", r[o]), en = e >= 0 ? String(r[e]) : "";
         for (const d of new Set([dom(en, on), "o:" + on])) { const n = d + "\u0001" + pn; let w = sums[i].get(n); if (!w) sums[i].set(n, w = [0, 0]); w[0] += x * k; w[1]++; } } } });
   const vals = new Map(), avg = w => w && w[1] ? w[0] / w[1] : undefined;
   sums[0].forEach((w, n) => { const a = avg(w); if (names.length === 1) return vals.set(n, a); const b = avg(sums[1].get(n)); if (b !== undefined) vals.set(n, face[2] === "Maximum" ? Math.max(a, b) : face[2] === "Minimum" ? Math.min(a, b) : Math.abs(a) >= Math.abs(b) ? a : b); });
@@ -2997,10 +3015,10 @@ function rowPlacer(t) {
       const objs = walls[k].get(sv + "|" + r[ci]) || [];
       return {key: k + ":" + sv + "|" + r[ci], label: String(r[ci]), objs, st: loc >= 0 ? String(r[loc]) : ""};
     }
-    const name = u >= 0 ? String(r[u]) : "", l = lab >= 0 ? String(r[lab]) : "";
+    const raw = u >= 0 ? String(r[u]) : "", name = fBy.has(raw) || aBy.has(raw) ? raw : runNames[areaFirst ? "a" : "f"].get(raw) || runNames[areaFirst ? "f" : "a"].get(raw) || raw, l = lab >= 0 ? String(r[lab]) : "";
     const o = jointTable ? null : (areaFirst ? aBy.get(name) || fBy.get(name) : fBy.get(name) || aBy.get(name)) || (l && (fBy.get(l + "@" + sv) || (u < 0 ? (areaFirst ? aBy.get(l) || fBy.get(l) : fBy.get(l) || aBy.get(l)) : null)));
     if (o) return {key: o.type + ":" + o.name, label: o.name, objs: [o], st: station >= 0 ? String(r[station]) : ""};
-    if (jt >= 0 && pointXyz.has(String(r[jt]))) return {key: "p:" + r[jt], label: String(r[jt]), objs: [], at: pointXyz.get(String(r[jt]))};
+    if (jt >= 0 && pointXyz.has(runName("p", r[jt]))) { const n = runName("p", r[jt]); return {key: "p:" + n, label: n, objs: [], at: pointXyz.get(n)}; }
     // A run's joint rows on the Engine's model: the program numbers its joints, the model names them Label@Story.
     if (jointTable && lab >= 0 && sv && pointXyz.has(String(r[lab]) + "@" + sv)) { const n = String(r[lab]) + "@" + sv; return {key: "p:" + n, label: n, objs: [], at: pointXyz.get(n)}; }
     if (gx >= 0 && gy >= 0 && isNum(r[gx]) && isNum(r[gy])) { const z = gz >= 0 && isNum(r[gz]) ? +r[gz] : elevOf(sv) ?? slabLevel(); return {key: "x:" + r[gx] + "," + r[gy] + "," + z, label: "", objs: [], at: [+r[gx], +r[gy], z]}; }
@@ -7535,7 +7553,8 @@ function etrStoryResponse() {
 // rows gives functions: joints, base, stories, frames, links, piers, section cuts, hinges, energy. Nothing is worked out here but the
 // pairing of two values of one step. ETABS's own windows are not pictured yet, so the layout is the one of its Story Response window
 // (idea of the every-kind plot from Cobalt; Ahmed 2026-12-31). ----
-const fnIsStep = v => /^step/i.test(String(v ?? "")), fnSeen = new WeakMap();
+// ETABS and SAFE say "Step By Step"; SAP2000 "Time" for a history and "Step" for a nonlinear static case (RS2U, 26.3).
+const fnIsStep = v => /^(step|time)/i.test(String(v ?? "")), fnSeen = new WeakMap();
 function fnHasSteps(t) {
   if (!t || !t.rows || !t.rows.length) return false;
   const had = fnSeen.get(t); if (had && had.n === t.rows.length) return had.yes;
@@ -7544,14 +7563,14 @@ function fnHasSteps(t) {
 }
 // Tables with steps, and the ones a run left to be read when they are shown.
 const fnTables = () => [...new Set([...Object.values(P ? P.tables : {}).filter(fnHasSteps).map(t => t.name), ...laterLike(n => /^joint(displacements|reactions)$|^element(joint)?forces/.test(n))])].sort();
-const fnIds = ["story", "label", "beam", "column", "brace", "frame", "framewall", "areaobject", "wallbay", "area", "link", "uniquename", "shellelm", "element", "frameelm", "joint", "diaphragm", "pier", "spandrel", "sectioncut", "group", "hinge", "genhinge", "direction", "item", "location", "station", "elemstation"];
+const fnIds = ["story", "label", "beam", "column", "brace", "frame", "framewall", "areaobject", "wallbay", "area", "link", "uniquename", "shellelm", "areaelem", "linkelem", "frameelem", "element", "frameelm", "joint", "diaphragm", "pier", "spandrel", "sectioncut", "group", "gendispl", "assignhinge", "hinge", "genhinge", "direction", "item", "location", "station", "elemstation"];
 const fnRead = new WeakMap();
 // One table's steps: case -> object (its names, place and station together) -> its rows in the program's order. The joint of a story's
 // largest value changes from step to step, so it does not name the story's function.
 function fnSteps(t) {
   const had = fnRead.get(t); if (had && had.n === t.rows.length) return had;
   const f = t.fields, c = caseCol(f), st = stepCol(f), sn = stepNumCol(f), where = /^story|maxoveravg/.test(norm(t.name)), at = fnIds.map(k => f.findIndex(x => norm(x) === k)).filter(i => i >= 0), ids = where ? at.filter(i => !/^(label|uniquename|joint)$/.test(norm(f[i]))) : at, cases = new Map();
-  const comps = numericCols(t, new Set([c, st, sn, ...at])).filter(x => !/^([xyz]|[xyz]coor|global[xyz]|mass[xy]|mmirz|reldist|absdist|maxloc[xyz]|point)$/.test(norm(x.name)));
+  const comps = numericCols(t, new Set([c, st, sn, ...at])).filter(x => !/^([xyz]|[xyz]coor|global[xyz]|mass[xy]|mmirz|reldist|absdist|maxloc[xyz]|point|dircos.*|.*centroid.*|.*angle.*)$/.test(norm(x.name)));
   for (const r of t.rows) {
     if (!fnIsStep(r[st]) || !isNum(r[sn])) continue; const names = []; for (const i of ids) { const v = String(r[i] ?? ""); if (v && !names.includes(v)) names.push(v); }
     let m = cases.get(String(r[c])); if (!m) cases.set(String(r[c]), m = new Map()); const id = names.join(" \u00B7 "); let a = m.get(id); if (!a) m.set(id, a = []); a.push(r);
@@ -7569,8 +7588,8 @@ function fnUnit(table, comp) {
   const U = etrUnits(), t = norm(table), c = norm(comp);
   if (/hinge.*state/.test(t) && /plastic|status|state/.test(c)) return ""; if (/energy/.test(t)) return /error/.test(c) ? "" : `${U.f}-${U.l}`; if (/ratio|drift/.test(c)) return "";
   if (/pressure/.test(t)) return `${U.f}/${U.l}\u00B2`; if (/acceleration/.test(t)) return /^r/.test(c) ? "rad/sec\u00B2" : `${U.l}/sec\u00B2`; if (/velocit/.test(t)) return /^r/.test(c) ? "rad/sec" : `${U.l}/sec`;
-  if (/displacement|deformation|massdisplacements|^jointdrifts/.test(t)) return /^r/.test(c) ? "rad" : U.l; if (/shell/.test(t) && !/jointforces/.test(t)) return "";
-  return /^(p|v[xy23]?|f[xyz123].*)$/.test(c) ? U.f : /^(t|m[xyz123]?)$/.test(c) ? `${U.f}-${U.l}` : "";
+  if (/displacement|deformation|massdisplacements|^jointdrifts/.test(t)) return /^r/.test(c) ? "rad" : U.l; if (/shell/.test(t) && !/jointforces/.test(t)) return /^s/.test(c) ? `${U.f}/${U.l}\u00B2` : /^[fv]/.test(c) ? `${U.f}/${U.l}` : /^m/.test(c) ? `${U.f}-${U.l}/${U.l}` : "";
+  return /^(p|v[xy23]?|(global)?f[xyz123].*)$/.test(c) ? U.f : /^(t|(global)?m[xyz123]?)$/.test(c) ? `${U.f}-${U.l}` : "";
 }
 const fnWord = f => `${f.comp}, ${f.id || f.table}`, fnColours = ["#0000ff", "#ff0000", "#00a000", "#ff00ff", "#00a0a0", "#c08000", "#808080", "#000000"];
 const linkPairs = [["U1 (axial)", "U1", "P"], ["U2 (shear)", "U2", "V2"], ["U3 (shear)", "U3", "V3"], ["R1 (torsion)", "R1", "T"], ["R2 (bending)", "R2", "M2"], ["R3 (bending)", "R3", "M3"]];
@@ -7596,7 +7615,7 @@ function fnWindow(kind) {
   const grid = () => {
     if (hys) {
       const u = fnSteps(L.u), f = fnSteps(L.f), cs = [...f.cases.keys()].filter(c => u.cases.has(c)); if (!cs.includes(S.case)) S.case = cs[0] || "";
-      const ui = col(L.f.fields, "UniqueName", "Link"), li = col(L.f.fields, "Location"), rows = [...((f.cases.get(S.case)) || new Map()).values()].map(a => a[0]), links = [...new Set(rows.map(r => String(r[ui])))], locs = li < 0 ? [] : [...new Set(rows.map(r => String(r[li])))];
+      const ui = col(L.f.fields, "UniqueName", "Link"), li = col(L.f.fields, "Location", "Station"), rows = [...((f.cases.get(S.case)) || new Map()).values()].map(a => a[0]), links = [...new Set(rows.map(r => String(r[ui])))], locs = li < 0 ? [] : [...new Set(rows.map(r => String(r[li])))];
       if (!links.includes(S.link)) S.link = links[0] || ""; if (!locs.includes(S.loc)) S.loc = locs[0] || "";
       q(d, "#fnG").innerHTML = head("Show") + row("Load Case", sel("case", cs, S.case)) + row("Link", sel("link", links, S.link)) + row("Direction", sel("dir", linkPairs.map(p => p[0]), S.dir)) + (locs.length ? row("Force at", sel("loc", locs, S.loc)) : "");
       q(d, "#fnH").innerHTML = "<b>Hysteresis</b><br>The force of the link against its deformation in the same direction, at every step the program saved.";
@@ -36458,7 +36477,7 @@ function etsCutElements(key) {
   const like = n => /^elementjointforces/.test(n) && !/solid/.test(n), names = [...new Set([...tablesLike(like).filter(t => t.rows && t.rows.length).map(t => t.name), ...laterLike(like)])], ask = laterLike(like).filter(n => !laterHave(n, key));
   if (ask.length && window.cpmLive) return {ask};
   if (!names.length) return {why: "The results hold no element joint forces, which the forces of a cut are added up from."};
-  const els = new Map(), place = n => meshPts.get(n) || pointXyz.get(n);
+  const els = new Map(), place = n => meshPts.get(n) || pointXyz.get(n) || pointXyz.get(runName("p", n));
   for (const n of names) {
     const t = P.tables[n]; if (!t || !t.rows) continue;
     const f = t.fields, c = caseCol(f), st = stepCol(f), sn = stepNumCol(f), j = col(f, "Joint"), o = col(f, "UniqueName", "Unique Name", "Frame", "Area", "Link"), e = col(f, "FrameElm", "FrameElem", "ShellElm", "AreaElem", "LinkElm", "LinkElem", "Element"), v = ["F1", "F2", "F3", "M1", "M2", "M3"].map(k => col(f, k));
@@ -36467,7 +36486,7 @@ function etsCutElements(key) {
       if (caseKey(t, r, c, st, sn) !== key) continue;
       if (st >= 0 && r[st] && !/mode/i.test(r[st])) return {why: `${key} gives the largest and smallest values or steps, whose forces are not of one moment and cannot be added up along a cut.`};
       const at = place(String(r[j])); if (!at) continue;
-      const k = n + "\u0001" + r[o] + "\u0001" + (e >= 0 ? r[e] : ""); let x = els.get(k); if (!x) els.set(k, x = {o: String(r[o]), link: /links?$/.test(norm(n)), at: [], f: []});
+      const k = n + "\u0001" + r[o] + "\u0001" + (e >= 0 ? r[e] : ""); let x = els.get(k); if (!x) els.set(k, x = {o: runName(/shell|area/.test(norm(n)) ? "a" : "f", r[o]), link: /links?$/.test(norm(n)), at: [], f: []});
       x.at.push(at); x.f.push(v.map(i => parseFloat(r[i]) || 0));
     }
   }
