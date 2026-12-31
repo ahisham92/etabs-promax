@@ -39582,8 +39582,21 @@ function sapPipeDrawing(cat, type) {
     "Connections|Pipe with Two Pipe Branches": pipe("M90 110V210", 26) + pipe("M96 158H150", 14) + pipe("M84 166L44 190", 14) + axes(90, 160) + `<circle cx="220" cy="160" r="16" fill="#fff" stroke="#444"/>` + pipe("M236 160H284", 12) + pipe("M208 170L172 196", 12) + T(60, 122, "L2") + T(98, 226, "D1") + T(104, 200, "L1") + T(126, 184, "L3") + T(40, 168, "L4") + T(236, 194, "T")};
   return `<svg viewBox="0 0 300 320" width="100%" font-size="11">${S[cat + "|" + type] || ""}</svg>`;
 }
+// Locate Component, as pictured on 2026-12-31 (CK4-pipe, 3, 5 and 6): Locate... goes by X, Y and Z, a component's own Locate in Model... by its axes 1, 2 and 3.
+function sapLocateComponent(was, axes, then) {
+  const now = was || {scale: [1, 1, 1], turn: [0, 0, 0], move: [0, 0, 0], mirror: [0, 0, 0]}, low = axes[0] === "X" ? axes.map(a => a.toLowerCase()) : axes, planes = [[0, 1], [0, 2], [1, 2]].map(([a, b]) => axes[a] + axes[b]);
+  const box = (title, k, word) => `<fieldset style="margin:0"><legend>${title}</legend><div style="display:grid;grid-template-columns:70px 78px;gap:8px;padding:4px 10px;align-items:center">${axes.map((a, i) => `<span>${word(a, i)}</span><input data-lc="${k}${i}" value="${+now[k][i].toPrecision(12)}">`).join("")}</div></fieldset>`;
+  return dialog("Locate Component", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">${box("Scale Along Axis", "scale", (a, i) => "S" + low[i])}${box("Rotate About Axis (deg)", "turn", a => "Angle " + a)}${box("Move Along Axis (m)", "move", (a, i) => "D" + low[i])}
+    <fieldset style="margin:0"><legend>Mirror About Plane</legend><div style="padding:4px 10px">${planes.map((p, i) => `<label style="display:block;min-height:28px"><input type="checkbox" data-lc="mirror${i}" ${now.mirror[i] ? "checked" : ""}> ${p}</label>`).join("")}</div></fieldset></div>`,
+    [["OK", d => {
+      const v = k => [0, 1, 2].map(i => { const e = q(d, `[data-lc="${k}${i}"]`); return e.type === "checkbox" ? +e.checked : e.value.trim() === "" ? NaN : +e.value; }), r = {scale: v("scale"), turn: v("turn"), move: v("move"), mirror: v("mirror")};
+      if (![...r.scale, ...r.turn, ...r.move].every(isFinite)) return formError(d, "Give a number in each box."), false;
+      if (r.scale.some(x => !(x > 0))) return formError(d, "Each scale is above 0."), false;
+      then(r);
+    }], ["Cancel"]], {width: 400});
+}
 function sapPipesForm(parent, tpl, u) {
-  const parts = [], gone = []; let origin = [0, 0, 0, 0, 0, 0];
+  const parts = [], gone = []; let all = null;
   const f = dialog(tpl.title, `<div style="display:grid;grid-template-columns:420px 1fr;gap:16px"><div style="display:flex;flex-direction:column">
       <fieldset style="margin:0 0 8px"><legend>Add Component</legend><div style="display:grid;grid-template-columns:140px 1fr;gap:10px;align-items:center"><span>Component Category</span><select id="ppC">${opts(Object.keys(sapPipeParts), "Pipes")}</select><span>Component Type</span><select id="ppT"></select></div><div style="text-align:right;margin-top:8px"><button type="button" id="ppA" style="width:130px">Define and Add...</button></div></fieldset>
       <fieldset style="margin:0 0 10px"><legend>Edit Components</legend><div style="display:grid;grid-template-columns:1fr 130px;gap:14px"><select id="ppL" size="9" style="width:100%"></select><div style="display:flex;flex-direction:column;gap:12px"><button type="button" data-pp="mod">Modify...</button><button type="button" data-pp="copy">Add Copy...</button><button type="button" data-pp="del">Delete</button><button type="button" data-pp="undo">Undo Delete</button></div></div></fieldset>
@@ -39597,7 +39610,8 @@ function sapPipesForm(parent, tpl, u) {
       (async () => {
         const title = (P && P.manifest && P.manifest.model) || "Model";
         const sap = {type: "Straight Pipe", gridlines: true, values: {diameter: g("Diameter, D (m)"), length: g("Length, L (m)"), thickness: g("Pipe Thickness (m)"), radial_meshes: g("Number of Radial Meshes"), mesh_size: g("Mesh Size Along Length (m)")}};
-        if (origin.some(x => x)) sap.origin = origin;
+        if (all) { sap.origin = [...all.move, all.turn[2], all.turn[1], all.turn[0]]; ["x", "y", "z"].forEach((a, i) => { sap.values["scale_" + a] = all.scale[i]; }); ["xy", "xz", "yz"].forEach((a, i) => { sap.values["mirror_" + a] = all.mirror[i]; }); }
+        if (p.at) { [1, 2, 3].forEach((a, i) => { sap.values["own_move_" + a] = p.at.move[i]; sap.values["own_turn_" + a] = p.at.turn[i]; sap.values["own_scale_" + a] = p.at.scale[i]; }); ["12", "13", "23"].forEach((a, i) => { sap.values["own_mirror_" + a] = p.at.mirror[i]; }); }
         // Edit > Add to Model From Template: the pipe with its own section, as the other templates are added.
         if (u.add) { const a = await hmRun("add_template", {kind: tpl.k, sap}, true); if (!a.ok) return formError(f, a.error); f.close(); parent.close(); const r = a.result || {}; return hmSay(`Straight pipe added: ${r.joints} joints, ${r.areas} areas.`); }
         const j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap, start_from: u.start || undefined}, true);
@@ -39615,7 +39629,8 @@ function sapPipesForm(parent, tpl, u) {
   const types = () => { q(f, "#ppT").innerHTML = opts(Object.keys(sapPipeParts[q(f, "#ppC").value])); };
   const names = () => parts.map(p => p.v.Name);
   // Add New Component: the component's properties in groups, the picked one said below, and its drawing.
-  const component = (cat, type, now, then) => {
+  const component = (cat, type, now, then, was) => {
+    let at = was || null;
     const [base, close, dims, mesh] = sapPipeParts[cat][type], groups = {General: [["Name", sapNextName(base, names())], ...(close ? [close] : [])], ...(Array.isArray(dims) ? {Dimensions: dims} : dims), "Meshing Options": mesh};
     const id = (g, k) => g === "Branch Pipes" && k === "Pipe Thickness (m)" ? "Branch " + k : k;
     const c = dialog("Add New Component", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><fieldset style="margin:0"><legend>Component Parameters</legend><div style="height:280px;overflow:auto;border:1px solid #888;background:#fff"><table style="width:100%;border-collapse:collapse">${Object.entries(groups).map(([g, l]) => `<tr><td colspan="2" style="background:#f1f4fa"><b>&#8964; ${g}</b></td></tr>` + l.map(([k, v]) => `<tr><td data-say style="padding-left:20px;border-bottom:1px solid #eee;width:60%">${k}</td><td style="border-bottom:1px solid #eee">${/^Close/.test(k) ? `<select data-pv="${esc(id(g, k))}" style="width:100%;border:0">${opts(["No", "Yes"], now ? now[id(g, k)] : v)}</select>` : `<input data-pv="${esc(id(g, k))}" value="${esc(now ? now[id(g, k)] : v)}" style="width:100%;border:0;box-sizing:border-box">`}</td></tr>`).join("")).join("")}</table></div>
@@ -39624,22 +39639,22 @@ function sapPipesForm(parent, tpl, u) {
         const v = {}; for (const x of c.querySelectorAll("[data-pv]")) { const k = x.dataset.pv; if (k !== "Name" && !/^Close/.test(k) && !(parseFloat(x.value) > 0)) return formError(c, `${k} is a number above 0.`), false; v[k] = x.value.trim(); }
         if (!v.Name) return formError(c, "Give the component a name."), false;
         if (names().includes(v.Name) && !(now && now.Name === v.Name)) return formError(c, `There is a component ${v.Name} already.`), false;
-        then(v);
+        then(v, at);
       }], ["Cancel"]], {width: 760});
     c.querySelectorAll("[data-pv]").forEach(x => x.onfocus = () => { q(c, "#pvN").textContent = x.dataset.pv.replace(/ \((m|deg)\)$/, ""); q(c, "#pvS").textContent = x.dataset.pv === "Name" ? "Name to identify the component in the sub model." : ""; });
-    q(c, "#pvL").onclick = () => sapLocateOrigin(u.add ? u.add.system : "GLOBAL", origin, u, v => { origin = v; });
+    q(c, "#pvL").onclick = () => sapLocateComponent(at, ["1", "2", "3"], v => { at = v; });
     return c;
   };
   q(f, "#ppC").onchange = types; types();
-  q(f, "#ppA").onclick = () => { const cat = q(f, "#ppC").value, type = q(f, "#ppT").value; component(cat, type, null, v => { parts.push({cat, type, v}); paint(parts.length - 1); }); };
+  q(f, "#ppA").onclick = () => { const cat = q(f, "#ppC").value, type = q(f, "#ppT").value; component(cat, type, null, (v, at) => { parts.push({cat, type, v, at}); paint(parts.length - 1); }); };
   f.querySelectorAll("[data-pp]").forEach(b => b.onclick = () => {
     const i = Math.max(0, q(f, "#ppL").selectedIndex), p = parts[i];
     if (b.dataset.pp === "undo") { parts.push(gone.pop()); return paint(parts.length - 1); }
     if (b.dataset.pp === "del") { gone.push(...parts.splice(i, 1)); return paint(0); }
-    if (b.dataset.pp === "copy") return component(p.cat, p.type, {...p.v, Name: sapNextName(sapPipeParts[p.cat][p.type][0], names())}, v => { parts.push({cat: p.cat, type: p.type, v}); paint(parts.length - 1); });
-    component(p.cat, p.type, p.v, v => { p.v = v; paint(i); });
+    if (b.dataset.pp === "copy") return component(p.cat, p.type, {...p.v, Name: sapNextName(sapPipeParts[p.cat][p.type][0], names())}, (v, at) => { parts.push({cat: p.cat, type: p.type, v, at}); paint(parts.length - 1); }, p.at);
+    component(p.cat, p.type, p.v, (v, at) => { p.v = v; p.at = at; paint(i); }, p.at);
   });
-  q(f, "#ppLo").onclick = () => sapLocateOrigin(u.add ? u.add.system : "GLOBAL", origin, u, v => { origin = v; });
+  q(f, "#ppLo").onclick = () => sapLocateComponent(all, ["X", "Y", "Z"], v => { all = v; });
   paint(0);
   return f;
 }
