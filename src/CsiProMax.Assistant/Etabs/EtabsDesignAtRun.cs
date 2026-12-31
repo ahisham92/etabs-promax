@@ -164,7 +164,7 @@ public static class EtabsDesignAtRun
             {
                 var gone = NotTaken(row, key, has);
                 // Taken by its answer, not by its table: what it wrote about the import is the only word on why.
-                if (gone.Count > 0 && log is { Length: > 0 } said) why.Add($"{program} answered that it read '{group.Key.Table}'. Its import log: {EditableTables.LogCut(said)}");
+                if (gone.Count > 0 && log is { Length: > 0 } said) why.Add($"{program} answered that it read '{group.Key.Table}'. Its rows by the group All: {EditableTables.RowsByAll}. Its import log: {EditableTables.LogCut(said)}");
                 missed.AddRange(Said(row, gone));
                 taken.AddRange(Said(row, row.Values.Where(v => !gone.ContainsKey(v.Key))));
             }
