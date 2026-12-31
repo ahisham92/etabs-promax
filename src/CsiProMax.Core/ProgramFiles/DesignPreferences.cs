@@ -171,13 +171,29 @@ public static partial class EdbModel
         return Preferences[kind].Where(p => p.Of(code)).Select(p => (p.Word, Value: PreferenceText(names, section8, record, p))).Where(x => x.Value is not null).Select(x => (x.Word, x.Value!)).ToList();
     }
 
-    /// <summary>A design's preference lines, six items a line.</summary>
+    /// <summary>The order ETABS's own text has a design's words in, by the line's first word. Its import takes them one after the other, and COUNTRY,
+    /// COMBOSFROM or FRAMETYPE puts the others at its own defaults: a Eurocode 4 model whose COUNTRY stood last lost twelve values (2026-12-31).</summary>
+    static readonly IReadOnlyDictionary<string, string[]> WordOrder = WordOrders();
+
+    static Dictionary<string, string[]> WordOrders()
+    {
+        using var stream = typeof(EdbModel).Assembly.GetManifestResourceStream("design-preference-order-etabs.txt") ?? throw new InvalidOperationException("The list design-preference-order-etabs.txt is missing.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd().Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split('|')).ToDictionary(f => f[0], f => f[1].Split(' '));
+    }
+
+    static int PlaceOfWord(string keyword, string word) => Array.IndexOf(WordOrder.GetValueOrDefault(keyword) ?? [], word) is var i and >= 0 ? i : int.MaxValue;
+
+    /// <summary>The words of a preference line in the order ETABS's own text has them; one it has no place for comes last.</summary>
+    public static string[] InEtabsOrder(string keyword, IEnumerable<string> words) => [.. words.OrderBy(w => PlaceOfWord(keyword, w))];
+
+    /// <summary>A design's preference lines, six items a line, in ETABS's own order; a word it has no place for comes last.</summary>
     internal static List<string[]> PreferenceLines(string keyword, string code, IEnumerable<KeyValuePair<string, string>> words)
     {
         // Two words ETABS's own text has without quotes (KBC, KDS and CSA A23.3-24 concrete, IS 800; DS03 to DS21, 2026-12-31).
         bool Bare(string word) => keyword == "CONCRETEPREFERENCE" && word == "FRAMETYPE" && code is "KBC 2009" or "KBC 2016" or "KDS 14 20 00:2022" or "CSA A23.3-24" || keyword == "STEELPREFERENCE" && word == "ZONE" && code == "IS 800:2007";
         var lines = keyword == ProgramForms.ShellWord ? [] : new List<string[]> { new[] { keyword, "CODE", Q(code) } };
-        lines.AddRange(words.Where(w => w.Key != "CODE").Chunk(6).Select(c => c.SelectMany(w => new[] { w.Key, E2kText.TryNumber(w.Value, out _) && w.Key is not "BARSIZE" || Bare(w.Key) ? w.Value : Q(w.Value) }).Prepend(keyword).ToArray()));
+        lines.AddRange(words.Where(w => w.Key != "CODE").OrderBy(w => PlaceOfWord(keyword, w.Key)).Chunk(6).Select(c => c.SelectMany(w => new[] { w.Key, E2kText.TryNumber(w.Value, out _) && w.Key is not "BARSIZE" || Bare(w.Key) ? w.Value : Q(w.Value) }).Prepend(keyword).ToArray()));
         return lines;
     }
 
