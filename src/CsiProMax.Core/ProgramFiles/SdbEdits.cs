@@ -1469,9 +1469,8 @@ public sealed partial class SdbEdits
         if (block.Kind != Kind.Raw || block.Bytes.Length != 9) throw NoTemplate("a frame's local axes");
         if (block.Bytes[8] != 0) { SetLocalAxes("Frame", frame, degrees, AdvancedRow("Frame", f, PointName)); return; }
         var b = (byte[])block.Bytes.Clone();
-        // One turned already turns by the difference (Ahmed 2026-12-23: try what has no save).
+        // One turned already turns by the difference (SAP2000 the same, 17 to -31 degrees: NPQ8 L1-loads-17, 2026-12-31).
         var had = BinaryPrimitives.ReadDoubleLittleEndian(b);
-        if (had != 0) NotProven($"frame {frame} turned from {N(had)} to {N(degrees)} degrees");
         BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(0), degrees);
         block.Bytes = b;
         degrees -= had;
@@ -1502,10 +1501,11 @@ public sealed partial class SdbEdits
         if (block.Bytes[8] != 0) { SetLocalAxes("Area", area, degrees, AdvancedRow("Area", a, PointName)); return; }
         var b = (byte[])block.Bytes.Clone();
         var had = BinaryPrimitives.ReadDoubleLittleEndian(b);
-        if (had != 0) NotProven($"area {area} turned from {N(had)} to {N(degrees)} degrees");
         BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(0), degrees);
         block.Bytes = b;
         double c = Math.Cos(degrees * Math.PI / 180), s = Math.Sin(degrees * Math.PI / 180);
+        // An area turned before is turned on by the difference: its axes stand where the old angle put them (NPQ8 L1, 17 to -31 degrees, 2026-12-31).
+        double c2 = Math.Cos((degrees - had) * Math.PI / 180), s2 = Math.Sin((degrees - had) * Math.PI / 180);
         // Axes 1 and 2 turn about axis 3 (rows X, Y, Z; columns axis 1, 2, 3): axis 1 to c a1 + s a2, axis 2 to c a2 - s a1
         // with one rounding (a fused multiply-add), as SAP2000's bits show on sloping area 10 of Model-B at 30 and 45 degrees
         // (D04, D12, 2026-12-05) and on level area 1 at 45 (x051).
@@ -1523,8 +1523,8 @@ public sealed partial class SdbEdits
             for (var row = 0; row < 3; row++)
             {
                 double a1 = m[row * 3].Double, a2 = m[row * 3 + 1].Double;
-                SetDouble(m[row * 3], c * a1 + s * a2);
-                SetDouble(m[row * 3 + 1], Math.FusedMultiplyAdd(c, a2, -(s * a1)));
+                SetDouble(m[row * 3], c2 * a1 + s2 * a2);
+                SetDouble(m[row * 3 + 1], Math.FusedMultiplyAdd(c2, a2, -(s2 * a1)));
             }
         }
     }
@@ -4605,7 +4605,7 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         Find(List("Points"), JName, name, "joint", "S_POINTOBJECTS", 3).Items![16].Number = special ? -1 : 0;
-        if (!special) NotProven($"joint {name} no longer a special joint"); // made one: SAP2000 kept it (NPQ2, 2026-12-31)
+        // Made one: SAP2000 kept it (NPQ2). Made none again: its own record (NPQ8 L1-loads-19, 2026-12-31).
     }
 
     /// <summary>Gives a joint its place in the coordinate system it is defined in, as "JOINT COORDINATES" says it (C2b, 2026-12-23: J-CS1 in
