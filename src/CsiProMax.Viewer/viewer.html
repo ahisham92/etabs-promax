@@ -7161,11 +7161,11 @@ const etlSheetLengths = ["SheetWidth", "SheetHeight", "MarginTop", "MarginLeft",
 // gap Dx and Dy]; the other margins are 0.5. Every width and height is as pictured (L8-*), and all of ANSI Engineering A to D, Architectural A, Letter, Tabloid, A4 and A1. The other
 // sizes leave the rest as it is (docs/NOT-PROVEN.md). In inches; Metric (ISO) is shown in mm.
 const etlSheetPlace = ["None", "Scale to fit", "Autowrap"];
-const etlSheetA = [0.5, 2, 0.08, 0.03, 0.005, 1, 1], etlSheetB = [0.75, 2.5, 0.1, 0.05, 0.006, 1.2, 1], etlSheetD = [1, 4, 0.15, 0.08, 0.01, 2, 1.5];
-const etlSheetSizes = {"Standard": [["Letter", 11, 8.5, etlSheetA], ["Folio", 13, 8.5], ["Legal", 14, 8.5], ["Tabloid", 17, 11, etlSheetB], ["Custom"]],
-  "Metric (ISO)": [["A4", 297 / 25.4, 210 / 25.4, etlSheetA], ["A3", 420 / 25.4, 297 / 25.4], ["A2", 594 / 25.4, 420 / 25.4], ["A1", 841 / 25.4, 594 / 25.4, etlSheetD], ["A0", 1189 / 25.4, 841 / 25.4], ["Custom"]],
-  "ANSI Engineering": [["A", 11, 8.5, etlSheetA], ["B", 17, 11, etlSheetB], ["C", 22, 17, [0.75, 3, 0.11, 0.06, 0.008, 1.5, 1.2]], ["D", 34, 22, etlSheetD], ["E", 44, 34], ["Custom"]],
-  "ANSI Architectural": [["A", 12, 9, etlSheetB], ["B", 18, 12], ["C", 24, 18], ["D", 36, 24], ["E", 48, 36], ["E1", 42, 30], ["Custom"]]};
+const etlSheetA = [0.5, 2, 0.08, 0.03, 0.005, 1, 1], etlSheetB = [0.75, 2.5, 0.1, 0.05, 0.006, 1.2, 1], etlSheetC = [0.75, 3, 0.11, 0.06, 0.008, 1.5, 1.2], etlSheetD = [1, 4, 0.15, 0.08, 0.01, 2, 1.5];
+const etlSheetSizes = {"Standard": [["Letter", 11, 8.5, etlSheetA], ["Folio", 13, 8.5, etlSheetB], ["Legal", 14, 8.5, etlSheetB], ["Tabloid", 17, 11, etlSheetB], ["Custom"]],
+  "Metric (ISO)": [["A4", 297 / 25.4, 210 / 25.4, etlSheetA], ["A3", 420 / 25.4, 297 / 25.4, etlSheetB], ["A2", 594 / 25.4, 420 / 25.4, etlSheetC], ["A1", 841 / 25.4, 594 / 25.4, etlSheetD], ["A0", 1189 / 25.4, 841 / 25.4, etlSheetD], ["Custom"]],
+  "ANSI Engineering": [["A", 11, 8.5, etlSheetA], ["B", 17, 11, etlSheetB], ["C", 22, 17, etlSheetC], ["D", 34, 22, etlSheetD], ["E", 44, 34, etlSheetD], ["Custom"]],
+  "ANSI Architectural": [["A", 12, 9, etlSheetB], ["B", 18, 12, etlSheetB], ["C", 24, 18, etlSheetC], ["D", 36, 24, etlSheetD], ["E", 48, 36, etlSheetD], ["E1", 42, 30, etlSheetD], ["Custom"]]};
 const etlSheetLists = {SheetType: Object.keys(etlSheetSizes), Plans: etlSheetPlace, Tables: etlSheetPlace, Elevations: etlSheetPlace, Position: ["Right", "Right Small", "Bottom"]};
 async function etlSheetSetupForm() {
   const row = (await etlRows(ETL_SHEET_TABLE))[0] || {}, v = {...etlSheetDefaults};
@@ -9179,13 +9179,11 @@ async function etgWallOverwrites(pier, d) {
     if (aci) v.SDGrade = Object.keys(aciGrades).find(k => aciGrades[k] === said || k === said);
     const parts = picked.filter(x => x[K] === o[K] && x.story === o.story);
     if (pier) { v.PierSecType = "Uniform Reinforcing Section"; const mm = {mm: 1, cm: 10, m: 1000}[hmU().l];
-      // Spacing and cover: 250 mm and 31.3 mm (1.25 in at 25 mm), 12 in and 1.5 in in a US model. The bar is the one whose two rows give 0.0025 of
-      // the wall: 8 at 200 mm, 10 at 250, 12 at 400, #3 at 8 in (L6-pier, L6b, L6c, L11p, 2026-12-31). Where the nearest bar is over that steel and the
-      // one below is not, no picture says which ETABS takes: the item stays "Program Determined".
+      // Spacing and cover: 250 mm and 31.3 mm (1.25 in at 25 mm), 12 in and 1.5 in in a US model. The bars pictured are 10 in a wall of 250 mm, 12 in one of
+      // 400, 10 in one of 600 and #3 in one of 8 in (L6-pier, L6b, L6d, L11p, 2026-12-31): no rule fits them all, so another wall's stays "Program Determined".
       const inch = {in: 1, ft: 12}[hmU().l];
       if (aci && (mm || inch)) { v.EdgeBarSpc = mm ? 250 / mm : 12 / inch; v.ClearCover = mm ? 31.3 / mm : 1.5 / inch;
-        const want = 0.0025 * (at.thickness || 0) * v.EdgeBarSpc / 2, own = (dd.rebar_sizes || []).map(b => [String(b.name), +b.area]).filter(b => b[1] > 0).sort((a, b) => a[1] - b[1]);
-        const under = own.filter(b => b[1] <= want * 1.01).pop(), near = own.slice().sort((a, b) => Math.abs(a[1] - want) - Math.abs(b[1] - want))[0]; if (want > 0 && under && under === near) v.EndBar = v.EdgeBar = near[0]; } return v; }
+        const bar = (mm ? {250: "10", 400: "12", 600: "10"} : {8: "#3"})[Math.round((at.thickness || 0) * (mm || inch))]; if (bar && bars.includes(bar)) v.EndBar = v.EdgeBar = bar; } return v; }
     if (parts.length !== 1) return v;
     const g = o.type === "f" ? {L: len(sub(o.b, o.a)), t: (at.dims || {}).B, d: (at.dims || {}).D} : o.pts.length === 4 ? (() => { const z = o.pts.map(p => p[2]), lo = o.pts.filter(p => p[2] - Math.min(...z) < 1e-6 * (1 + Math.abs(p[2]))); return {L: lo.length === 2 ? len(sub(lo[1], lo[0])) : NaN, t: at.thickness, d: Math.max(...z) - Math.min(...z)}; })() : {};
     if (g.L > 0 && g.t > 0 && g.d > 0) { v.Length = g.L; for (const e of ["Left", "Right"]) Object.assign(v, {["Thk" + e]: g.t, ["Depth" + e]: g.d, ["CovBot" + e]: g.d / 10, ["CovTop" + e]: g.d / 10, ["SlabWidth" + e]: 0, ["SlabDepth" + e]: 0}); }
@@ -9250,7 +9248,8 @@ function etgDesignView(fam, what) {
   dview = {fam, show: {id: "etg:" + what, name: what, a: what}, byObj, labels, lo: 0, hi: 1, k: 1, suffix: "", own: true, title: what === "mat" ? "Pier Materials" : "Pier Section Information"};
 }
 // Slab Design: the strips' reinforcing at their stations, from "Concrete Slab Design - Flexure and Shear Data".
-const etgAreaU = () => { const l = hmU().l; return l === "mm" ? [1e3, "mm²/m", 1, "mm²"] : l === "m" ? [1e6, "mm²/m", 1e6, "mm²"] : l === "cm" ? [1e2, "cm²/m", 1, "cm²"] : l === "in" ? [12, "in²/ft", 1, "in²"] : [144, "in²/ft", 144, "in²"]; };
+const etgAreaU = () => { const l = (!window.cpmLive && infoUnits().l) || hmU().l; // a pack opened in the Viewer is in its own units
+  return l === "mm" ? [1e3, "mm²/m", 1, "mm²"] : l === "m" ? [1e6, "mm²/m", 1e6, "mm²"] : l === "cm" ? [1e2, "cm²/m", 1, "cm²"] : l === "in" ? [12, "in²/ft", 1, "in²"] : [144, "in²/ft", 144, "in²"]; };
 function etgSlabDisplay() {
   const fam = design.find(f => f.key === "slab"), S = res.etgS || {basis: "fe", type: "flex", min: false, range: [0, 0], avg: "obj", dir: "1t", above: "none", layers: {}, top: true, bot: true, fill: true, vals: true, show: "int", env: true, sf: 1, ext: true}, A = etgAreaU();
   const layers = new Set((fam ? fam.list : []).filter(i => i.key.startsWith("strip:")).map(i => i.key.split("|")[2] || "A")), rad = (n, v, now, t, off) => `<label class="${off ? "off" : ""}"><input type="radio" name="${n}" value="${v}" ${v === now ? "checked" : ""} ${off ? "disabled" : ""}> ${t}</label>`, chk = (id, on, t, off) => `<label class="${off ? "off" : ""}"><input type="checkbox" id="${id}" ${on ? "checked" : ""} ${off ? "disabled" : ""}> ${t}</label>`;
@@ -9287,22 +9286,40 @@ function etgSlabDisplay() {
 function etgStripView(fam) {
   const S = res.etgS || {}, A = etgAreaU(), bar = n => (S.bars || []).find(b => b.name === n) || {}, labels = [], strips = [], shear = S.type === "shear"; let hi = 0;
   const typ = side => { if (S.above !== "typ") return 0; const size = S.typ !== "area", a = size ? +bar(S[side + "1"]).area : +etDU("rebarArea").back(S[side + "a"]), sp = +etDU("secLen").back(S[side + "2"]); return a > 0 && +sp > 0 ? a / +sp : 0; };
-  const say = (v, n) => S.show === "num" ? String(Math.ceil(v / (+bar(n).area || Infinity) - 1e-9)) : String(+(v * (S.show === "int" ? A[0] : A[2])).toFixed(A[1].startsWith("mm") ? 0 : 3));
+  const say = (v, n) => S.show === "num" ? String(Math.ceil(v / (+bar(n).area || Infinity) - 1e-9)) : String(+(v * (S.show === "int" ? A[0] : A[2])).toFixed(A[1].startsWith("mm") ? 2 : 3));
   for (const it of fam.list) { if (!it.key.startsWith("strip:")) continue; const layer = it.key.split("|")[2] || "A"; if (S.layers && S.layers[layer] === false) continue;
-    const rows = it.rows.filter(r => r.at), one = side => rows.map(r => { const w = r.vals.ConcWidth || 0; let v = shear ? r.vals.VArea || 0 : Math.max(r.vals[side === "t" ? "FTopArea" : "FBotArea"] || 0, S.min ? r.vals[side === "t" ? "FTopAMin" : "FBotAMin"] || 0 : 0); v = Math.max(0, v - typ(side) * w); return S.show === "int" && !shear ? (w > 0 ? v / w : 0) : v; });
+    const rows = it.rows.filter(r => r.at), wide = i => { for (let k = 0; k < rows.length; k++) for (const x of [rows[i - k], rows[i + k]]) if (x && x.vals.ConcWidth > 0) return x.vals.ConcWidth; return 0; }, // a station at the slab's edge has bars and no width: ETABS divides by its neighbour's
+      one = side => rows.map((r, at0) => { const w = r.vals.ConcWidth || wide(at0); let v = shear ? r.vals.VArea || 0 : Math.max(r.vals[side === "t" ? "FTopArea" : "FBotArea"] || 0, S.min ? r.vals[side === "t" ? "FTopAMin" : "FBotAMin"] || 0 : 0); v = Math.max(0, v - typ(side) * w); return S.show === "int" && !shear ? (w > 0 ? v / w : 0) : v; });
     const t = S.top || shear ? one("t") : null, b = S.bot && !shear ? one("b") : null; hi = Math.max(hi, ...(t || [0]), ...(b || [0])); if (rows.length > 1) strips.push({at: rows.map(r => r.at), t, b});
-    if (S.vals) for (const [v, n, dy] of [[t, S.n1, -1], [b, S.n2, 1]]) { if (!v) continue; let k = 0; v.forEach((x, i) => { if (x > v[k]) k = i; }); if (v[k] > 0) labels.push({at: rows[k].at, pt: true, text: shear ? fmt(v[k]) : say(v[k], n), dy, objs: [], v: v[k], side: dy, strip: strips.length - 1, i: k}); } }
+    if (S.vals) for (const [v, n, dy] of [[t, S.n1, -1], [b, S.n2, 1]]) { if (v) for (const k of etgPeaks(v)) labels.push({at: rows[k].at, pt: true, text: shear ? fmt(v[k]) : say(v[k], n), dy, objs: [], v: v[k], side: dy, strip: strips.length - 1, i: k}); } }
   const names = [...new Set(fam.list.filter(i => i.key.startsWith("strip:")).map(i => i.key.split("|")[2] || "A"))].filter(l => !S.layers || S.layers[l] !== false), un = S.show === "int" ? A[1] : S.show === "tot" ? A[3] : "";
   dview = {fam, show: {id: "etg:strips", name: "strips"}, byObj: new Map(), labels, strips, S, hi: hi || 1, lo: 0, k: 1, suffix: "", own: true,
     title: `Slab Strip Design - Layer ${names.join(", ")} - ${shear ? "Shear Reinforcement" : `${S.top && S.bot ? "Top and Bottom" : S.top ? "Top" : "Bottom"} Reinforcement ${S.show === "int" ? "Intensity" : S.show === "tot" ? "Area" : "Number of Bars"} (Enveloping Flexural)`}${un && !shear ? ` [${un}]` : ""}`};
 }
-// A strip's diagram lies in the slab, top bars on one side of the strip and bottom bars on the other.
+// A strip's diagram as ETABS 23.2 draws it (L12b-1 and L12b-2, 2026-12-31). On a plan it lies in the slab: a positive force on the
+// left of the strip's direction, and of the design the top bars there and the bottom bars on the right. In the other views it stands on
+// the strip: a positive force downward (a design's own 3-D picture is not taken: top bars up, bottom bars down). Yellow and red, with a
+// dark red outline. The scale is measured on those pictures: the largest value is 0.05 of the longest strip for a force, 0.065 for a design.
 function etgDrawStrips(p, g, to, T) {
-  const S = dview.S || {}, ext = Math.max(...dview.strips.map(s => Math.hypot(...sub(s.at[s.at.length - 1], s.at[0])))) * 0.12 * (S.sf || 1);
-  for (const s of dview.strips) { if (!s.at.some(q0 => ptShown(p, q0))) continue; const a = s.at[0], z = s.at[s.at.length - 1], L = Math.hypot(z[0] - a[0], z[1] - a[1]) || 1, n = [-(z[1] - a[1]) / L, (z[0] - a[0]) / L, 0];
-    for (const [v, side, c] of s.v ? [[s.v.map(x => Math.max(0, x)), -1, T.posEdge], [s.v.map(x => Math.max(0, -x)), 1, T.negEdge]] : [[s.t, 1, "#c62828"], [s.b, -1, "#1a56c4"]]) { if (!v) continue; const base = s.at.map(to), top = s.at.map((q0, i) => to(add(q0, mul(n, side * v[i] / dview.hi * ext)))); if (base.concat(top).some(q0 => !q0[3])) continue;
-      if (S.env !== false) { g.beginPath(); base.forEach((q0, i) => i ? g.lineTo(q0[0], q0[1]) : g.moveTo(q0[0], q0[1])); top.slice().reverse().forEach(q0 => g.lineTo(q0[0], q0[1])); g.closePath(); if (S.fill) { g.globalAlpha = .35; g.fillStyle = c; g.fill(); g.globalAlpha = 1; } g.lineWidth = 1; g.strokeStyle = c; g.stroke(); }
-      if (S.ext) { g.lineWidth = 2.5; g.strokeStyle = c; for (let i = 1; i < v.length; i++) if (v[i - 1] > 0 || v[i] > 0) { g.beginPath(); g.moveTo(base[i - 1][0], base[i - 1][1]); g.lineTo(base[i][0], base[i][1]); g.stroke(); } } } }
+  const S = dview.S || {}, longest = Math.max(...dview.strips.map(s => Math.hypot(...sub(s.at[s.at.length - 1], s.at[0])))), ext = longest * (dview.strips.some(s => s.v) ? 0.05 : 0.065) * (S.sf || 1), yellow = "#ffff00", red = "#ff0000", line = "#a01414";
+  for (const s of dview.strips) { if (!s.at.some(q0 => ptShown(p, q0))) continue; const a = s.at[0], z = s.at[s.at.length - 1], L = Math.hypot(z[0] - a[0], z[1] - a[1]) || 1, left = [-(z[1] - a[1]) / L, (z[0] - a[0]) / L, 0], up = [0, 0, 1], flat = p.mode === "plan";
+    const base = s.at.map(to); if (base.some(q0 => !q0[3])) continue;
+    // Each side: its values, where it goes and its colour.
+    for (const [v, n, c] of s.v ? [[s.v.map(x => Math.max(0, x)), flat ? left : mul(up, -1), yellow], [s.v.map(x => Math.max(0, -x)), flat ? mul(left, -1) : up, red]] : [[s.t, flat ? left : up, red], [s.b, mul(flat ? left : up, -1), yellow]]) { if (!v) continue;
+      const off = (i, k) => to(add(s.at[i], mul(n, k))), top = v.map((x, i) => off(i, x / dview.hi * ext)); if (top.some(q0 => !q0[3])) continue;
+      if (S.env !== false) { g.lineWidth = 1; g.strokeStyle = line;
+        for (let i = 1; i < v.length; i++) { if (!(v[i - 1] > 0 || v[i] > 0)) continue;
+          if (S.fill) { g.beginPath(); [base[i - 1], top[i - 1], top[i], base[i]].forEach((q0, k) => k ? g.lineTo(q0[0], q0[1]) : g.moveTo(q0[0], q0[1])); g.closePath(); g.globalAlpha = .8; g.fillStyle = c; g.fill(); g.globalAlpha = 1; }
+          g.beginPath(); g.moveTo(top[i - 1][0], top[i - 1][1]); g.lineTo(top[i][0], top[i][1]); if (!s.v) g.lineTo(base[i][0], base[i][1]); g.stroke(); } }
+      // Where bars are wanted: a blue line beside the strip.
+      if (S.ext) { g.lineWidth = 1.5; g.strokeStyle = "#0000ff"; for (let i = 1; i < v.length; i++) if (v[i - 1] > 0 || v[i] > 0) { const q0 = off(i - 1, ext * .3), q1 = off(i, ext * .3); if (!q0[3] || !q1[3]) continue; g.beginPath(); g.moveTo(q0[0], q0[1]); g.lineTo(q1[0], q1[1]); g.stroke(); } } }
+    g.lineWidth = 1.5; g.strokeStyle = line; g.beginPath(); base.forEach((q0, i) => i ? g.lineTo(q0[0], q0[1]) : g.moveTo(q0[0], q0[1])); g.stroke(); }
+}
+// The controlling stations of a strip's bars: the largest value of each stretch, one stretch ending where the bars fall under a fifth of its largest.
+function etgPeaks(v) {
+  const out = []; let k = -1;
+  v.forEach((x, i) => { if (k < 0) { if (x > 0) k = i; } else if (x > v[k]) k = i; else if (x < v[k] * 0.2) { out.push(k); k = -1; } });
+  if (k >= 0) out.push(k); return out.filter(i => v[i] > Math.max(...v) * 0.05);
 }
 // Concrete Shell Design Results: contours on the analysis mesh from "Concrete Shell Summary", which gives the bars, the shear bars and the crack value.
 const etgShellCase = "Concrete Shell Design";

@@ -223,7 +223,7 @@ static class ExtrasTests
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             foreach (var part in new[] { "[\"Strip Forces...\", \"dlg:strips\", \"\", !etrStripTable()], 0, [\"Diaphragm Forces...\"", "dialog(\"Strip Forces\"", "[\"M3\", \"Moment\"], [\"P\", \"Axial Force\"], [\"V2\", \"Shear Force\"], [\"T\", \"Torsion\"]",
-                "<legend>Show Forces for These Strip Layers</legend>", "Show Values on Diagram</label>", "uniform vec3 uBands[15]", "us(\"#7\")", "us(\"#9\")", "const want = 0.0025 * (at.thickness || 0) * v.EdgeBarSpc / 2" })
+                "<legend>Show Forces for These Strip Layers</legend>", "Show Values on Diagram</label>", "uniform vec3 uBands[15]", "us(\"#7\")", "us(\"#9\")", "{250: \"10\", 400: \"12\", 600: \"10\"} : {8: \"#3\"}", "r.vals.ConcWidth || wide(at0)" })
                 Check(html.Contains(part), "viewer.html lost " + part);
             string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
             // Two elements of one floor and one of another meet at joint 2: 10 and 20 of the first, 60 of the second.
