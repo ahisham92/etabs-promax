@@ -153,7 +153,7 @@ public static class SlabDefs
     internal static void ClearTendonSections(StructuralModel m) => RemoveRows(m, TendonSections, t => t[0] == "TENDONSECTION");
 
     /// <summary>A file's tendon section with no material (a blank model's Tendon1), kept as the file has it.</summary>
-    internal static void KeepTendonSection(StructuralModel m, string name, double strandArea, string notes)
+    public static void KeepTendonSection(StructuralModel m, string name, double strandArea, string notes)
     {
         Named(name, "tendon section");
         RemoveRows(m, TendonSections, t => t[0] == "TENDONSECTION" && Unquote(t[1]) == name);
