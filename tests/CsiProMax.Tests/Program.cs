@@ -1034,6 +1034,7 @@ Test("plug-in: the assistant is started with the dotnet ETABS runs on", () =>
     Directory.Delete(root, true);
 });
 
+foreach (var (name, body) in ViewColoursTests.All()) Test(name, body);
 foreach (var (name, body) in SafeTests.All()) Test(name, body);
 foreach (var (name, body) in RunMonitorTests.All()) Test(name, body);
 foreach (var (name, body) in CsiToolsTests.All()) Test(name, body);

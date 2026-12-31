@@ -118,8 +118,29 @@ public static class Drawing
         // springs, diaphragms, pier and spandrel labels), and which areas are openings or ramps.
         var assign = Try(() => e is OfflineEtabs o3 ? Assignments(o3.Model) : null);
         if (assign is { Count: > 0 }) model["assign"] = assign;
+        // Every section's material of the Engine's own model, slabs and walls too (View by Colors of > Materials).
+        if (e is OfflineEtabs o5)
+        {
+            var made = new JsonObject();
+            foreach (var x in o5.Model.ShellSections) if (x.Material.Length > 0) made[x.Name] = x.Material;
+            foreach (var x in o5.Model.FrameSections) if (x.Material.Length > 0) made[x.Name] = x.Material;
+            if (made.Count > 0) model["section_materials"] = made;
+        }
+        if (Try(() => e is OfflineEtabs o4 ? Colours(o4.Model) : null) is { Count: > 0 } colours) model["colours"] = colours;
         if (supports is { Count: > 0 })
             model["supports"] = new JsonArray(supports.Take(MostSupports).Select(s => (JsonNode)new JsonArray(R(s.X), R(s.Y), R(s.Z), Kind(s.Restraint))).ToArray());
+    }
+
+    /// <summary>The model's own colours for View by Colors of: {f, a, mat, grp, spr, story: {name: colour}, devices: [the rows of Options - Colors - Display]}.</summary>
+    static JsonObject Colours(CsiProMax.Model.StructuralModel m)
+    {
+        var all = new JsonObject();
+        foreach (var kind in CsiProMax.Model.ViewColours.Names(m).GroupBy(x => x.Key.Kind)) all[kind.Key] = new JsonObject(kind.Select(x => KeyValuePair.Create(x.Key.Name, (JsonNode?)x.Value)));
+        var (sections, frames) = CsiProMax.Model.ViewColours.DesignTypes(m);
+        if (sections.Count > 0) all["design"] = new JsonObject(sections.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value)));
+        if (frames.Count > 0) all["designed"] = new JsonObject(frames.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value)));
+        if (CsiProMax.Model.ViewColours.Devices(m) is { Count: > 0 } devices) all["devices"] = new JsonArray(devices.Select(r => (JsonNode)new JsonObject(r.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value)))).ToArray());
+        return all;
     }
 
     /// <summary>The assignments the display form can show, by the Viewer's object names (label@story), only where set:

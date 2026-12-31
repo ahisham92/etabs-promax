@@ -804,3 +804,14 @@ follows is in no picture, save or table:
 | Design components of the concrete shells other than As, Asw, the spacing and Crack Phi | The table's fields | A picture of each |
 | Drawing Sheet Setup: whether a Metric (ISO) sheet's sizes are in inches in the file | Every size of every type is as pictured (2026-12-31); the Engine keeps inches, as for the other types | A file saved with A4 |
 | The CSI Calculator: the key that opens it, its functions, its View and Edit menus | One picture of the form. ETABS 23.2's Tools and Options menus have no entry for it (pictures of 2026-12-31). In Drawing Sheet Setup, Shift+Enter pressed OK and opened nothing (ETABS 23.2, 2026-12-31), so the Engine opens it only in a number cell of the design grids | A picture of each menu open, and the key |
+
+## Views, snaps and named views (2026-12-31)
+
+Built from ETABS 23.2's, SAP2000 26.3's and SAFE's forms, menus and saved files. No picture shows these at work:
+
+| What | Written from | What would prove it |
+| --- | --- | --- |
+| Snap Options > Parallels, Intelligent Snaps, User Mesh Joints and Drawing Scale: what each does beside the pointer | The names on the form. Parallels follow a frame, edge or grid line from the last point; Intelligent Snaps line up with joints and grid points; Drawing Scale zooms the plans to the scale | Pictures of drawing with each on |
+| N taking the next snap; the lines of Show Crosshairs | Asked for by Ahmed; the crosshairs from the option's name | A picture with Show Crosshairs on |
+| The small plan of Set Building View Limits when the limits are not the whole model | One picture with the whole model | A picture with the limits halved |
+| Frame Design Type for a composite beam or joist nobody chose a procedure for: drawn as Steel | The material of its section | A coloured view of a composite floor |

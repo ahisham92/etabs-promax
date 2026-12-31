@@ -38,6 +38,7 @@ public static partial class EdbModel
         model.LoneJointsForText = writer.LoneJoints.Count > 0 ? writer.LoneJoints : null;
         writer.PutDefinitionWords(model);
         writer.PutTextChanges(model);
+        writer.PutViewColours(model);
         if (loneJoints) writer.PutLoneJoints(model);
         return model;
     }
