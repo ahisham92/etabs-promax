@@ -57,6 +57,9 @@ internal static class ResultsCheck
             var have = (held["rows"] as JsonArray)?.Count ?? 0;
             if (given[t.Name]?.GetValue<int>() is int rows && have < rows) gaps.Add($"'{t.Name}': {have:N0} of {rows:N0} rows kept");
         }
+        // An analysed model has result tables with rows, its base reactions at the least. SAP2000 had stopped answering its tables
+        // after a text import that failed: it listed them all as empty, and three Runs said that every result came back (2026-12-31).
+        if (counted == 0) gaps.Add(NoAnswer(e.Program.Name));
         foreach (var f in numericFailed) gaps.Add("Not read by numbers, read as a table instead: " + f);
         foreach (var m in numericMissing) gaps.Add("Not read: " + m);
         var lines = new List<string>
@@ -67,6 +70,10 @@ internal static class ResultsCheck
         lines.AddRange(gaps.Count == 0 ? ["Every result the program holds came back."] : gaps);
         return new Result(gaps.Count == 0, gaps.Count, lines);
     }
+
+    /// <summary>What is said when the program gives no result table of a model it analysed.</summary>
+    internal static string NoAnswer(string program) =>
+        $"{program} gave no result table at all, though it analysed the model: it does not answer its tables any more. Close {program}, start it again and run the model again.";
 
     /// <summary>
     /// The result tables the results time limit ended (manifest "left_out_for_time"), read again for the load cases only,

@@ -88,7 +88,7 @@ public sealed partial class SdbEdits
     /// the frame's section, and the blocks of a frame with nothing of the user's.</summary>
     static (int Procedure, string Class, int Format, int[] Raws, int Section, byte[][] Fresh) OverwriteShape(string kind) => kind switch
     {
-        "Steel" => (1, "S_SteelData", 11, [1, 3], 56, NewSteelOverwrite),
+        "Steel" => (1, "S_SteelData", 11, [1, 13], 56, NewSteelOverwrite),
         "Concrete" => (2, "S_ConcreteData", 12, [0], 4, [NewConcreteOverwrite]),
         "Aluminum" => (7, "S_AluminumData", 8, [1], 8, [NewAluminumOverwrite]),
         _ => (8, "S_ColdFormedData", 7, [1], 8, [NewColdFormedOverwrite]),
@@ -98,11 +98,17 @@ public sealed partial class SdbEdits
     internal static (long Frame, byte[][] Blocks, int[] At)? OverwriteBlocks(Value o) => o switch
     {
         { Format: 12, Items: [{ Kind: Kind.Raw, Bytes.Length: 830 } raw] } => (BinaryPrimitives.ReadInt32LittleEndian(raw.Bytes), [raw.Bytes], [0]),
-        { Format: 11, Items: [{ Kind: Kind.Int32 } frame, { Kind: Kind.Raw, Bytes.Length: 297 } first, _, { Kind: Kind.Raw, Bytes.Length: 865 } second] } => (frame.Number, [first.Bytes, second.Bytes], [1, 3]),
+        // The braces stand between the two blocks (SapBracing). The places were learnt from records without one, whose second block began 27 bytes before this one.
+        { Format: 11, Items: [{ Kind: Kind.Int32 } frame, { Kind: Kind.Raw, Bytes.Length: 264 } first, .., { Kind: Kind.Raw, Bytes.Length: 838 } second] } => (frame.Number, [first.Bytes, [.. new byte[BeforeSecond], .. second.Bytes]], [1, 13]),
         { Format: 8, Items: [{ Kind: Kind.Int32 } frame, { Kind: Kind.Raw, Bytes.Length: 628 } raw] } => (frame.Number, [raw.Bytes], [1]),
         { Format: 7, Items: [{ Kind: Kind.Int32 } frame, { Kind: Kind.Raw, Bytes.Length: 672 } raw] } => (frame.Number, [raw.Bytes], [1]),
         _ => null,
     };
+
+    const int BeforeSecond = 27;
+
+    /// <summary>A block as the record keeps it: a steel one's first ends where the braces begin, its second starts after them.</summary>
+    static byte[] BlockOf(string kind, int block, byte[] bytes) => kind != "Steel" ? bytes : block == 0 ? bytes[..264] : bytes[BeforeSecond..];
 
     /// <summary>A model with steel (or concrete, aluminum, cold formed) design overwrites has a record for every frame of that design (every
     /// real file of ours: 165 of 165 concrete and 16 of 16 steel frames of Model-B, 2,837 of 2,837 of the pile model, each of DR's). With one
@@ -130,11 +136,11 @@ public sealed partial class SdbEdits
         var one = kind == "Concrete" && holder.Items!.Count > 0 ? Clone(holder.Items[^1]) : Blank(shape.Class, shape.Format);
         var (r, of) = (one.Items!, frames[at - 1].Items!);
         if (kind != "Concrete") r[0].Number = at;
-        if (kind == "Steel") SetText(r[2], "");
+        if (kind == "Steel") SapBracing.Set(one, []);
         var made = fresh.Select(x => (byte[])x.Clone()).ToArray();
         if (kind == "Concrete") BinaryPrimitives.WriteInt32LittleEndian(made[0], at);
         BinaryPrimitives.WriteInt32LittleEndian(made[0].AsSpan(shape.Section), (int)of[FSection].Number);
-        for (var k = 0; k < made.Length; k++) r[shape.Raws[k]].Bytes = made[k];
+        for (var k = 0; k < made.Length; k++) r[shape.Raws[k]].Bytes = BlockOf(kind, k, made[k]);
         holder.Items!.Add(one);
         (of[FOverwrite].Number, of[FMesh].Number) = (shape.Procedure, holder.Items.Count);
         return one;
@@ -184,7 +190,8 @@ public sealed partial class SdbEdits
         {
             var item = items.FirstOrDefault(i => i.Name.Equals(field, StringComparison.OrdinalIgnoreCase));
             if (item is null || SapDesign.PlaceOf(kind, 'O', code, item.Name) is not { } p) throw Refused($"frame {frame}'s {kind.ToLowerInvariant()} design overwrite {field} {text} under {code} (no save shows where SAP2000 keeps it)");
-            var free = text.Length == 0 || text.StartsWith("Prog", StringComparison.OrdinalIgnoreCase);
+            var free = text.Length == 0 || text.StartsWith("Prog", StringComparison.OrdinalIgnoreCase)
+                || SapDesign.OwnWord(kind, item.Name, 1) is { } own1 && text.Equals(own1, StringComparison.OrdinalIgnoreCase) && !SapDesign.Words(kind, 'O', code, item.Name).Contains(own1);
             var b = new byte[p.Type is 'D' or 'U' ? 8 : 4];
             if (p.Type is 'D' or 'U')
             {
@@ -234,9 +241,23 @@ public sealed partial class SdbEdits
         {
             var b = (byte[])blocks.Blocks[group.Key].Clone();
             foreach (var (p, bytes) in group) bytes.CopyTo(b, p.At);
-            record.Items![blocks.At[group.Key]].Bytes = b;
+            record.Items![blocks.At[group.Key]].Bytes = BlockOf(kind, group.Key, b);
         }
         var unseen = set.Where(s => !SapDesign.Shown(kind, 'O', code, s.Key, s.Value) && !s.Value.StartsWith("Prog", StringComparison.OrdinalIgnoreCase)).Select(s => s.Key).ToList();
         if (unseen.Count > 0) NotProven($"{kind.ToLowerInvariant()} design overwrite {string.Join(", ", unseen)}");
+    }
+    /// <summary>Gives a steel frame these braces in place of those it has; a frame with no design overwrites gets its record first.</summary>
+    internal void SetBracing(string frame, IReadOnlyList<SapBracing.Brace> braces)
+    {
+        SetFrameOverwrites("Steel", frame, new Dictionary<string, string>());
+        var place = List("Frames").FindIndex(x => x.Items![0].Text == frame) + 1;
+        SapBracing.Set(Nested(root, "SteelOverwrites")!.Items!.First(o => OverwriteBlocks(o) is { } x && x.Frame == place), braces);
+        // SAP2000 keeps the same braces a second time, in one list for the model (K1, 2026-12-30).
+        var list = root.Field("BR")?.Field("LateralBraces") ?? throw NoTemplate("the model's list of lateral braces");
+        list.Items ??= [];
+        var at = list.Items.FindIndex(b => b.Field("Frame")!.Number == place);
+        if (at >= 0) list.Items.RemoveAt(at);
+        if (braces.Count > 0) list.Items.Insert(at >= 0 ? at : list.Items.Count, SapBracing.OfModel(Blank("TYFLateralBrace", 1), place, braces));
+        if (list.Items.Count > 0) Count(list); else (list.Items, list.Rows, list.Columns) = (null, 0, 0);
     }
 }

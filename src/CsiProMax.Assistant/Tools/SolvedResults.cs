@@ -94,7 +94,7 @@ internal sealed class SolvedResults
         for (var k = 0; k < m.Frames.Count; k++)
         {
             _frameAt.TryAdd(m.Frames[k].Frame.Name, k);
-            foreach (var l in m.Frames[k].Frame.Loads) if (l.Kind == SolvedMembers.LoadKind.Temperature) _heatFramePatterns.Add(l.Pattern); else if (l.Kind == SolvedMembers.LoadKind.Point) _pointPatterns.Add(l.Pattern);
+            foreach (var l in m.Frames[k].Frame.Loads) if (l.Kind == SolvedMembers.LoadKind.Temperature) _heatFramePatterns.Add(l.Pattern); else if (l.Kind is SolvedMembers.LoadKind.Point or SolvedMembers.LoadKind.PointMoment) _pointPatterns.Add(l.Pattern);
         }
         foreach (var s in m.Shells) foreach (var l in s.Loads) if (l.Kind == SolvedMembers.LoadKind.Temperature) _heatShellPatterns.Add(l.Pattern); else if (l.Kind == SolvedMembers.LoadKind.Unknown) _pressedPatterns.Add(l.Pattern);
         _flat = m.Shells.Select(s => (s.Name, Sine: Corner(m, s.Joints))).Where(s => s.Sine < Flat).OrderBy(s => s.Sine).Select(s => s.Name).ToList();
@@ -334,8 +334,8 @@ internal sealed class SolvedResults
 
     /// <summary>
     /// The class a load case is checked by, for a call: its kind, and with <see cref="EachCase"/> its own name too; null
-    /// when the call does not come this way for it. A frame's point loads make a class of their own: how the analysis
-    /// file writes them is taken from its other loads, so a load case without one says nothing of them.
+    /// when the call does not come this way for it. A frame's point loads make a class of their own: a load case
+    /// without one says nothing of them.
     /// </summary>
     internal string? ClassOf(string call, string loadCase) => KindOf(call, loadCase) is not { } kind ? null : kind == ModesOf ? kind : EachCase ? $"{kind}: {loadCase}" : HasPoints(call, loadCase) ? kind + PointsOf : kind;
 
@@ -549,6 +549,16 @@ internal sealed class SolvedResults
         kept.Texts.Add(("Elm", part.Texts.First(t => t.Name == "Elm").Values.Select(e => e.Trim()).ToArray()));
         foreach (var name in Fields[call].Names)
             kept.Numbers.Add((name, part.Numbers.First(n => n.Name == name).Values.Take(part.Rows).Select(v => times == 1 || name.Contains("Angle", StringComparison.Ordinal) ? v : v / times).ToArray()));
+        // a modal case's: every mode of every element, each mode's rows together; else none is kept, as a part of them would look whole
+        if (MemberModes(call, _cases[at]))
+        {
+            if (part.Numbers.FirstOrDefault(n => n.Name == "StepNum").Values is not { } step) return false;
+            step = step.Take(part.Rows).ToArray();
+            var have = Enumerable.Range(0, part.Rows).Select(i => (kept.Texts[0].Values[i], step[i])).Distinct().Count();
+            if (have != odd.Count * _y.Case(_cases[at])!.Steps) return false;
+            kept.Numbers.Add(("StepNum", step));
+            kept = NumericResults.Pick(kept, Enumerable.Range(0, kept.Rows).OrderBy(i => step[i]).ToList());
+        }
         NumericResults.Keep(_folder, call + OddOf, at, kept);
         return true;
     }
@@ -672,11 +682,11 @@ internal sealed class SolvedResults
                 var rows = _m.Shells.Sum(s => s.Joints.Length);
                 l.Obj = new string[rows]; l.Elm = new string[rows]; l.Point = new string[rows];
                 var r = 0;
+                var objects = ObjectsOf(_m.Shells.Select(s => s.Name).ToList(), always: false);
                 for (var k = 0; k < _m.Shells.Count; k++)
                 {
                     var s = _m.Shells[k];
-                    var dash = s.Name.LastIndexOf('-');
-                    var obj = dash > 0 ? s.Name[..dash] : s.Name;
+                    var obj = objects[k];
                     l.Parts.Add((k, r, s.Joints.Length));
                     foreach (var j in s.Joints) { l.Obj[r] = obj; l.Elm[r] = s.Name; l.Point[r++] = _m.JointNames[j]; }
                 }
@@ -710,6 +720,19 @@ internal sealed class SolvedResults
     }
 
     /// <summary>
+    /// The object each element is of. The program names the pieces of a meshed one "7-1", "7-2"; one that is not cut has the
+    /// object's own name, which can have a dash in it ("RM-2L00", SAP2000 26.3, 2026-12-30). SAP2000 names a frame's element
+    /// "7-1" even when it is the only one (<paramref name="always"/>).
+    /// </summary>
+    internal static string[] ObjectsOf(IReadOnlyList<string> elements, bool always)
+    {
+        static int Cut(string n) => n.LastIndexOf('-') is > 0 and var at && at + 1 < n.Length && n.AsSpan(at + 1).IndexOfAnyExceptInRange('0', '9') < 0 ? at : -1;
+        var pieces = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var n in elements) if (Cut(n) is > 0 and var at) pieces[n[..at]] = pieces.GetValueOrDefault(n[..at]) + 1;
+        return elements.Select(n => Cut(n) is > 0 and var at && (always || pieces[n[..at]] > 1) ? n[..at] : n).ToArray();
+    }
+
+    /// <summary>
     /// The joints' or frames' rows from the model's own records, as the program lays them out when nothing special is
     /// asked of it: the model's joints, then the mesh's; each frame element at its output segments, evenly between its
     /// end offsets (ETABS 23.2's own rows of m5 and SAP2000 26.3's of s5, every station: SolvedResultsTests). The stations
@@ -731,11 +754,11 @@ internal sealed class SolvedResults
         List<string> obj = [], elm = [], point = [];
         List<double> objSta = [], elmSta = [];
         var along = new Dictionary<string, double>(StringComparer.Ordinal);
+        var objects = ObjectsOf(_m.Frames.Select(f => f.Frame.Name).ToList(), always: _sap);
         for (var k = 0; k < _m.Frames.Count; k++)
         {
             var f = _m.Frames[k].Frame;
-            var dash = f.Name.LastIndexOf('-');
-            var o = dash > 0 ? f.Name[..dash] : f.Name;
+            var o = objects[k];
             double Side(int a) => _m.Xyz[3 * f.J + a] - _m.Xyz[3 * f.I + a];
             var length = Math.Sqrt(Side(0) * Side(0) + Side(1) * Side(1) + Side(2) * Side(2));
             var before = along.GetValueOrDefault(o);
@@ -803,7 +826,8 @@ internal sealed class SolvedResults
         // the elements that are not worked out: the program's own rows of them, or none while they are not read
         if ((withRest || mode > 0) && Odd(call) is { Count: > 0 } odd)
         {
-            if (mode == 0 && HasOdd(call, at)) Put(read, NumericResults.Load(_folder, call + OddOf, at));
+            if (HasOdd(call, at) && NumericResults.Load(_folder, call + OddOf, at) is var theirs)
+                Put(read, mode == 0 ? theirs : NumericResults.Pick(theirs, Enumerable.Range(0, theirs.Rows).Where(i => theirs.Numbers.First(n => n.Name == "StepNum").Values[i] == mode).ToList()));
             else read = Without(read, read, odd);
         }
         return read;
@@ -930,6 +954,7 @@ internal sealed class SolvedResults
         var v = Enumerable.Range(0, fields).Select(_ => new double[rows]).ToArray();
         var scale = Enumerable.Range(0, worked).Select(k => Scale(call, k)).ToArray();
         var odd = Odd(call);
+        if (l.Parts.Count == 0) return v; // a model with no floors or walls (or no frames) has no rows of that call (the PC check, 2026-12-30)
         var u = Joints(call, c, step);
         if (IsJoint(call))
         {

@@ -506,6 +506,9 @@ public static partial class SdbSave
         // Those whose place is known by its default go into the file, as not proven (SapPlaces, 2026-12-30).
         var (kept, placed) = SapPlaces.Split(SapKept.TakeOut(now), now);
         var (keptBefore, placedBefore) = SapPlaces.Split(SapKept.TakeOut(was), was);
+        // A steel frame's lateral braces are in its overwrites (SapBracing, 2026-12-30).
+        (kept, var braces) = SapBracing.Split(kept, now);
+        (keptBefore, var bracesBefore) = SapBracing.Split(keptBefore, was);
         // Records of their own: fireproofing, virtual work sets, the undeformed geometry (SapRecords, 2026-12-31).
         SapRecords.Content records, recordsBefore;
         (kept, records) = SapRecords.Split(kept, now);
@@ -552,7 +555,7 @@ public static partial class SdbSave
         foreach (var (what, step, refusal) in codes ?? [])
             if (step is null) refused.Add(refusal!);
             else { plan.Add((what, step)); edits.Add(what); }
-        foreach (var step in SapPlaces.Steps(file, placedBefore, placed)) { plan.Add(step); edits.Add(step.What); }
+        foreach (var step in SapPlaces.Steps(file, placedBefore, placed).Concat(SapBracing.Steps(bracesBefore, braces, frame => (now.GetValueOrDefault("CONNECTIVITY - FRAME") ?? []).Exists(r => S(r, "Frame") == frame)))) { plan.Add(step); edits.Add(step.What); }
         var (recordSteps, recordsAfter) = SapRecords.Steps(recordsBefore, records);
         foreach (var step in recordSteps) { plan.Add(step); edits.Add(step.What); }
         if (relabels is { Count: > 0 }) { plan.InsertRange(0, relabels); edits.InsertRange(0, relabels.Select(x => x.What)); }

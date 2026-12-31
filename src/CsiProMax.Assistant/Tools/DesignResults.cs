@@ -378,7 +378,12 @@ public static class DesignResults
     internal static Func<ICsiLink, int?> ProcessOf = e => e is ComEtabs c ? c.ProcessId : null;
 
     /// <summary>Picks the design's menu (MenuCommand); given so a test stands in for the program's window.</summary>
-    internal static Func<int, IReadOnlyList<string>, string?> PickMenu = (pid, path) => MenuCommand.Pick(pid, path);
+    internal static Func<int, IReadOnlyList<string>, string?> PickMenu = (pid, path) =>
+    {
+        var why = MenuCommand.Pick(pid, path);
+        if (why is null) MenuCommand.UntilDone(pid);
+        return why;
+    };
 
     /// <summary>
     /// Starts a design from the program's menu ("Design > Shear Wall Design > Start Design/Check") and waits for it: the

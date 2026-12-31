@@ -274,8 +274,8 @@ static class SdbDesignTests
             // What goes into the file at a sister code's or ETABS's place is laid beside what SAP2000 reads there; the program's own is no question.
             Dictionary<string, List<Dictionary<string, string>>> inferred = new(StringComparer.OrdinalIgnoreCase)
             {
-                ["PROGRAM CONTROL"] = [new() { ["ConcCode"] = "Eurocode 2-2004" }],
-                ["OVERWRITES - CONCRETE DESIGN - EUROCODE 2-2004"] = [new() { ["Frame"] = "7", ["BracedMajor"] = "Yes", ["BracedMinor"] = "Program Determined", ["XLMajor"] = "0.9" }],
+                ["PROGRAM CONTROL"] = [new() { ["ConcCode"] = "Eurocode 2-2023" }],
+                ["OVERWRITES - CONCRETE DESIGN - EUROCODE 2-2023"] = [new() { ["Frame"] = "7", ["BracedMajor"] = "Yes", ["BracedMinor"] = "Program Determined", ["XLMajor"] = "0.9" }],
             };
             That(SapKept.TakeOut(inferred).Count == 0 && CsiProMax.Assistant.Sap2000.SapDesignAtRun.InferredItems(inferred, new HashSet<string>()).Single() is { Object: "7", Field: "BracedMajor", Value: "Yes" }, "the inferred ones are checked at the Run");
             That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "CSA A23.3-19", "CSA-A233-19") && !CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "ACI 318-99", "Chinese 2010"), "a code by either name");
@@ -316,6 +316,52 @@ static class SdbDesignTests
             }
             finally { File.Delete(file); }
         });
+        // A model with a point brace and a braced length, as SAP2000 26.3 saved it (K1, 2026-12-30): each record of one is shorter, and the file did not open.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_BRACED") is { Length: > 0 } bracedFile)
+            yield return ("sdb design: a steel frame's lateral bracing is read from the .sdb and written into it, as SAP2000 saved it (real file)", () =>
+            {
+                var bytes = File.ReadAllBytes(bracedFile);
+                var file = ProgramFile.Read(bytes);
+                That(ProgramModel.Open(file).Write().Length > 0, "the file opens for a change");
+                var rows = Rows(bracedFile);
+                static string Text(Dictionary<string, List<Dictionary<string, string>>> t, string table) => string.Join("; ", (t.GetValueOrDefault(table) ?? []).Select(r => string.Join(" ", r.Where(k => k.Key != "GUID").Select(k => k.Value))));
+                That(Text(rows, "FRAME DESIGN BRACING - POINT") == "DSS1 Top RelDist 0.4" && Text(rows, "FRAME DESIGN BRACING - UNIFORM") == "DSS2 Bottom RelDist 0.2 0.7", "read: " + Text(rows, "FRAME DESIGN BRACING - POINT") + " / " + Text(rows, "FRAME DESIGN BRACING - UNIFORM"));
+                var folder = Directory.CreateTempSubdirectory("cpm-brace").FullName;
+                try
+                {
+                    string At(string n) => Path.Combine(folder, n + ".sdb");
+                    // Taken away, and given again: the two records are SAP2000's own, byte for byte.
+                    var none = Rows(bracedFile); none.Remove("FRAME DESIGN BRACING - POINT"); none.Remove("FRAME DESIGN BRACING - UNIFORM");
+                    var saved = SdbSave.Save(bracedFile, none, At("a"));
+                    That(saved.Refused.Count == 0 && saved.Edits.Count(e => e.Contains("lateral bracing: left to the program", StringComparison.Ordinal)) == 2, "taken away: " + string.Join("; ", saved.Refused.Concat(saved.Edits)));
+                    That(!Rows(At("a")).ContainsKey("FRAME DESIGN BRACING - POINT"), "none left");
+                    var again = Rows(At("a"));
+                    again["FRAME DESIGN BRACING - POINT"] = [new() { ["Frame"] = "DSS1", ["Type"] = "Top", ["DistType"] = "RelDist", ["RelDist"] = "0.4" }, new() { ["Frame"] = "DSC1", ["Type"] = "Top", ["DistType"] = "RelDist", ["RelDist"] = "0.5" }];
+                    again["FRAME DESIGN BRACING - UNIFORM"] = [new() { ["Frame"] = "DSS2", ["Type"] = "Bottom", ["DistType"] = "Relative", ["RelDistA"] = "0.2", ["RelDistB"] = "0.7" }];
+                    saved = SdbSave.Save(At("a"), again, At("b"));
+                    That(saved.Refused.Count == 0 && saved.Kept.Count > 0 && saved.Kept.All(k => k.Object == "2" || !k.Table.Contains("BRACING", StringComparison.Ordinal)), "given again, a concrete frame's beside the file: " + string.Join("; ", saved.Refused) + " " + SapKept.Names(saved.Kept));
+                    static List<Value> Steel(string f) => [.. ProgramModel.ReadOnly(ProgramFile.Read(File.ReadAllBytes(f))).Section(1).All("S_SteelData")];
+                    var (own, ours) = (Steel(bracedFile), Steel(At("b")));
+                    That(own.Count == ours.Count && own.Zip(ours).All(p => p.First.Items!.Zip(p.Second.Items!).All(x => x.First.Number == x.Second.Number && (x.First.Bytes ?? []).SequenceEqual(x.Second.Bytes ?? [])
+                        && (x.First.Items?.Count ?? 0) == (x.Second.Items?.Count ?? 0) && (x.First.Items ?? []).Zip(x.Second.Items ?? []).All(y => (y.First.Bytes ?? []).SequenceEqual(y.Second.Bytes ?? [])))), "the same records as SAP2000's: " + string.Join("; ", own.Zip(ours).Select((p, i) => (i, p.First.Items!.Zip(p.Second.Items!).Select((x, k) => (k, x)).Where(x => x.x.First.Number != x.x.Second.Number || !(x.x.First.Bytes ?? []).SequenceEqual(x.x.Second.Bytes ?? [])).Select(x => x.k).ToList())).Where(x => x.Item2.Count > 0).Take(3).Select(x => $"{x.i}: {string.Join(",", x.Item2)}")));
+                    static string Whole(Value? v) => v is null ? "none" : $"{v.Kind} {v.Number} {Convert.ToHexString(v.Bytes ?? [])} [{string.Join(",", (v.Items ?? []).Select(Whole))}]";
+                    static Value? Braces(string f) => ProgramModel.ReadOnly(ProgramFile.Read(File.ReadAllBytes(f))).Section(1).Field("BR")?.Field("LateralBraces");
+                    That(Whole(Braces(At("b"))) == Whole(Braces(bracedFile)) && Braces(At("a")) is { Items: null }, "the model's own list is SAP2000's: " + Whole(Braces(At("b"))) + " / " + Whole(Braces(bracedFile)));
+                    // A frame before them deleted: the braces stay on their frames.
+                    var fewer = Rows(bracedFile);
+                    foreach (var rows2 in fewer.Values) rows2.RemoveAll(r => r.GetValueOrDefault("Frame") == fewer["CONNECTIVITY - FRAME"][0]["Frame"] && !ReferenceEquals(rows2, fewer["CONNECTIVITY - FRAME"]));
+                    fewer["CONNECTIVITY - FRAME"].RemoveAt(0);
+                    saved = SdbSave.Save(bracedFile, fewer, At("d"));
+                    That(saved.Refused.Count == 0 && Braces(At("d"))!.Items!.Select(x => x.Field("Frame")!.Number).SequenceEqual(Braces(bracedFile)!.Items!.Select(x => x.Field("Frame")!.Number - 1)) && Text(Rows(At("d")), "FRAME DESIGN BRACING - POINT") == "DSS1 Top RelDist 0.4", "after a delete: " + string.Join("; ", saved.Refused));
+                    var b = Rows(At("b"));
+                    That(Text(b, "FRAME DESIGN BRACING - UNIFORM") == "DSS2 Bottom RelDist 0.2 0.7", "read back");
+                    // By a distance and on both flanges: a part of the 3 m length, and one brace on each.
+                    b["FRAME DESIGN BRACING - POINT"] = [new() { ["Frame"] = "DSS1", ["Type"] = "All", ["DistType"] = "AbsDist", ["AbsDist"] = "1.5" }];
+                    saved = SdbSave.Save(At("b"), b, At("c"));
+                    That(saved.Refused.Count == 0 && Text(Rows(At("c")), "FRAME DESIGN BRACING - POINT") == "DSS1 Top RelDist 0.5; DSS1 Bottom RelDist 0.5", "both flanges: " + string.Join("; ", saved.Refused) + Text(Rows(At("c")), "FRAME DESIGN BRACING - POINT"));
+                }
+                finally { Directory.Delete(folder, true); }
+            });
         // The one PC check, 2026-12-30 (RMEC, SAP2000 26.3): the Run sent C1C2C3Option for every frame though nobody had set it.
         yield return ("sdb design: a choice SAP2000 names otherwise is not sent as the user's, a word is tried once, and bracing has SAP2000's words", () =>
         {
@@ -325,6 +371,7 @@ static class SdbDesignTests
             SapKept.Item At(int frame, string field, string value) => new("OVERWRITES", "Frame", frame.ToString(CultureInfo.InvariantCulture), field, value);
             var words = CsiProMax.Assistant.Sap2000.SapDesignAtRun.Words([.. Enumerable.Range(1, 60).SelectMany(f => new[] { At(f, "C1C2C3Option", f < 31 ? "Method 1" : "Method 2"), At(f, "Za", "0.1") })]);
             That(words.Count == 2 && words[0] is { Object: "1", Value: "Method 1" } && words[1] is { Object: "31", Value: "Method 2" }, "each word once: " + string.Join("; ", words));
+            That(SapDesign.OwnWord("Aluminum", "C1C2C3Option", 1) == "Method 1 - EC9" && SapDesign.OwnWord("Cold Formed", "C1C2C3Option", 1) is null && SapDesign.PlaceOf("Concrete", 'O', "Eurocode 2-2004", "BracedMinor") is { At: 826 } && SapDesign.InFile("Cold Formed", 'O', "AISI-16", "WithHole"), "the places and words of the PC check");
             Dictionary<string, List<Dictionary<string, string>>> braced = new(StringComparer.OrdinalIgnoreCase)
             {
                 ["CONNECTIVITY - FRAME"] = [new() { ["Frame"] = "7" }], ["FRAME DESIGN BRACING - POINT"] = [new() { ["Frame"] = "7", ["Type"] = "Top", ["DistType"] = "Relative", ["RelDist"] = "0.25" }],

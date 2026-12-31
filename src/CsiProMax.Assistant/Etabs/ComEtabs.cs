@@ -560,10 +560,48 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         var list = On("list the tables", m =>
         {
             var given = WithStories((IReadOnlyList<TableName>)ListTables(m.DatabaseTables, Program.Name), Program);
+            if (NoResultsListed(given) && Locked(m))
+            {
+                ShowAll(m);
+                _shown = null;
+                given = WithStories((IReadOnlyList<TableName>)ListTables(m.DatabaseTables, Program.Name), Program);
+                if (NoResultsListed(given)) given = given.Select(t => t.Empty && t.Import == 0 && !DesignOnly(t.Name) ? t with { Empty = false } : t).ToList();
+            }
             return Program.Key == CsiProgram.Sap2000.Key ? WithDesigns(given, (IReadOnlyCollection<string>)DesignsDone(m)) : given;
         });
         if (_session is { } s) s.Tables = list;
         return list;
+    }
+
+    /// <summary>
+    /// Whether the two tables every analysed model has rows in are listed, both as empty. SAP2000 26.3 lists its result
+    /// tables so when the load cases selected for its tables are those of the model that was open before (model RM run a
+    /// second time in the same window, 2026-12-30): every load case and combination is selected then, and the list asked
+    /// for again. If they are still empty the word is not taken, and each result table says itself whether it has rows.
+    /// </summary>
+    internal static bool NoResultsListed(IReadOnlyList<TableName> list)
+    {
+        var two = list.Where(t => t.Name is "Base Reactions" or "Joint Displacements").ToList();
+        return two.Count > 0 && two.TrueForAll(t => t.Empty);
+    }
+
+    private static bool Locked(dynamic m)
+    {
+        try { return Convert.ToBoolean(m.GetModelIsLocked()); }
+        catch (Exception ex) when (ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or MissingMethodException or COMException or InvalidCastException) { return false; }
+    }
+
+    /// <summary>Selects every load case and combination for the program's tables (best effort).</summary>
+    private static void ShowAll(dynamic m)
+    {
+        try
+        {
+            int n = 0; string[] cases = None, combos = None;
+            if (Convert.ToInt32(m.LoadCases.GetNameList(ref n, ref cases)) == 0 && cases is { Length: > 0 }) m.DatabaseTables.SetLoadCasesSelectedForDisplay(ref cases);
+            n = 0;
+            if (Convert.ToInt32(m.RespCombo.GetNameList(ref n, ref combos)) == 0 && combos is { Length: > 0 }) m.DatabaseTables.SetLoadCombinationsSelectedForDisplay(ref combos);
+        }
+        catch (Exception ex) when (ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or MissingMethodException or COMException or InvalidCastException or ArgumentException) { }
     }
 
     /// <summary>
@@ -704,8 +742,6 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         static bool Is(TableName t, string name) => name.Equals(t.Name, StringComparison.OrdinalIgnoreCase) || name.Equals(t.Key, StringComparison.OrdinalIgnoreCase);
         if (list.Exists(t => t.Empty && Is(t, "Load Case Definitions")) && list.Exists(t => t.Empty && Is(t, "Load Pattern Definitions")))
             list = list.Select(t => t.Empty && !DesignOnly(t.Name) ? t with { Empty = false } : t).ToList();
-        static bool DesignOnly(string name) => name.StartsWith("Preferences", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Overwrites", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("Design", StringComparison.OrdinalIgnoreCase);
         // ETABS 23's GetAllTables left out every "Story ..." table (Story Definitions, Story Drifts) that it reads and
         // GetAvailableTables lists (0.4.59 and 0.4.60 full tests): the tables with data are added from there.
         if (all == 0)
@@ -722,6 +758,9 @@ public sealed class ComEtabs : ICsiLink, IDisposable
             catch (Exception ex) when (ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or MissingMethodException or COMException or InvalidCastException) { /* GetAllTables' list stands */ }
         return list;
     }
+
+    private static bool DesignOnly(string name) => name.StartsWith("Preferences", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Overwrites", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Design", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>ETABS's story table, by its key.</summary>
     internal const string StoryTable = "Story Definitions";

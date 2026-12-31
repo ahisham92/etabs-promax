@@ -50,6 +50,66 @@ public static class Combos
         return defs;
     }
 
+    /// <summary>
+    /// The combinations of the model that ran. SAP2000 makes its design combinations again when a design starts, under new
+    /// names (model RM, 2026-12-30: DCON1 and DCON2 became DCON3 and DCON4), so when it has one the model's file did not,
+    /// they are all read from the program: an old name may stand for another combination now. After a design
+    /// (<paramref name="designed"/>) they are read whatever their names: K1's DSTL1 kept its name and got other factors.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, Def> AsRan(ICsiLink link, IReadOnlyDictionary<string, Def> defs, IReadOnlyList<string> combos, bool designed = false)
+    {
+        if (!designed && combos.All(defs.ContainsKey)) return defs;
+        var read = new Dictionary<string, Def>(StringComparer.Ordinal);
+        foreach (var name in combos)
+        {
+            var type = CsiTools.Try(link, "read a combination's type", "RespCombo.GetTypeOAPI", CsiTools.D(("Name", name))) is { } t ? ApiCall.Value(t, "ComboType")?.ToString() : null;
+            var kind = type switch { "0" => "linear", "1" => "envelope", "2" => "absolute", "3" => "srss", "4" => "range", _ => null };
+            if (kind is null || CsiTools.Try(link, "read a combination's cases", "RespCombo.GetCaseList", CsiTools.D(("Name", name))) is not { } list
+                || ApiCall.Value(list, "SF") is not System.Text.Json.Nodes.JsonArray factors) continue;
+            var names = CsiTools.Names(list, "CName");
+            var kinds = ApiCall.Value(list, "CNameType") as System.Text.Json.Nodes.JsonArray;
+            if (names.Count == 0 || factors.Count < names.Count) continue;
+            // CNameType 1 is a combination, 0 a load case
+            read[name] = new Def(name, kind, names.Select((n, i) => (n, kinds is not null && i < kinds.Count && kinds[i]?.ToString() is "1" or "Combo" or "LoadCombo", double.Parse(factors[i]!.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture))).ToList());
+        }
+        if (read.Count == 0) return defs;
+        // one the program would not tell of stays as the file has it
+        foreach (var name in combos) if (!read.ContainsKey(name) && defs.TryGetValue(name, out var own)) read[name] = own;
+        return read;
+    }
+
+    private static string KeptFile(string folder, string copyName) => System.IO.Path.Combine(folder, copyName + " combinations.json");
+
+    /// <summary>Keeps the combinations of the model that ran beside its copy, for the results built when they are shown (<see cref="Kept"/>).</summary>
+    internal static void Keep(string folder, string copyName, string stamp, IReadOnlyDictionary<string, Def> defs)
+    {
+        try
+        {
+            System.IO.File.WriteAllText(KeptFile(folder, copyName), new System.Text.Json.Nodes.JsonObject
+            {
+                ["stamp"] = stamp,
+                ["combinations"] = new System.Text.Json.Nodes.JsonArray(defs.Values.Select(d => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                {
+                    ["name"] = d.Name, ["type"] = d.Type,
+                    ["parts"] = new System.Text.Json.Nodes.JsonArray(d.Parts.Select(p => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonArray(p.Name, p.IsCombo, p.Factor)).ToArray()),
+                }).ToArray()),
+            }.ToJsonString());
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>The combinations <see cref="Keep"/> kept for the run with this stamp; null when there are none of it.</summary>
+    internal static Dictionary<string, Def>? Kept(string folder, string copyName, string stamp)
+    {
+        try
+        {
+            if (!System.IO.File.Exists(KeptFile(folder, copyName)) || System.Text.Json.Nodes.JsonNode.Parse(System.IO.File.ReadAllText(KeptFile(folder, copyName))) is not { } o || o["stamp"]?.ToString() != stamp) return null;
+            return o["combinations"]!.AsArray().Select(d => new Def(d!["name"]!.ToString(), d["type"]!.ToString(),
+                d["parts"]!.AsArray().Select(p => (p![0]!.ToString(), p[1]!.GetValue<bool>(), p[2]!.GetValue<double>())).ToList())).ToDictionary(d => d.Name, StringComparer.Ordinal);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or NullReferenceException or ArgumentException or FormatException) { return null; }
+    }
+
     /// <summary>The kind of a combination by its TYPE: linear, envelope, absolute, srss or range.</summary>
     internal static string Kind(string type) => ResultTools.Norm(type) switch
     {
@@ -290,12 +350,25 @@ public static class Combos
             var other = program.Numbers.FirstOrDefault(n => n.Name == name).Values;
             if (other is null) continue;
             double diff = 0, scale = 0;
+            // The direction of the largest value says nothing where the largest and smallest are the same but for rounding (a
+            // composite wall's slab, 2026-12-30: 88.8 degrees apart, every force the same): there it is not held against the Engine. Nor
+            // where these forces are nothing but rounding beside the rest (a slab's in its own plane, 1E-12 kN/m, 2026-12-31).
+            double[]? ends = null, others = null;
+            var least = 0.0;
+            if (name.Contains("Angle", StringComparison.Ordinal))
+            {
+                ends = program.Numbers.FirstOrDefault(n => n.Name == name.Replace("Angle", "Max", StringComparison.Ordinal)).Values;
+                others = program.Numbers.FirstOrDefault(n => n.Name == name.Replace("Angle", "Min", StringComparison.Ordinal)).Values;
+                if (ends is not null) least = 1e-6 * common.Select(k => Math.Max(Math.Abs(ends[b[k]]), others is null ? 0 : Math.Abs(others[b[k]]))).DefaultIfEmpty(0).Max();
+                least = Math.Max(least, 1e-9 * program.Numbers.Where(n => !IsKeyNumber(n.Name) && !n.Name.Contains("Angle", StringComparison.Ordinal)).SelectMany(n => n.Values).Select(Math.Abs).DefaultIfEmpty(0).Max());
+            }
             foreach (var k in common)
             {
                 var x = values[a[k]];
                 var y = other[b[k]];
                 // An angle of a principal direction is the same direction 180 degrees on.
                 var d = name.Contains("Angle", StringComparison.Ordinal) ? Math.Min(Math.Abs(x - y), Math.Abs(Math.Abs(x - y) - 180)) : Math.Abs(x - y);
+                if (ends is not null && Math.Abs(ends[b[k]] - (others?[b[k]] ?? 0)) * Math.Sin(Math.Min(d, 90) * Math.PI / 180) <= least) d = 0;
                 diff = Math.Max(diff, d);
                 scale = Math.Max(scale, Math.Abs(y));
             }
@@ -481,7 +554,7 @@ public static class Combos
                 TableData theirs;
                 try { theirs = Pack.ReadTableFor(link, t, [], [def.Name]); }
                 catch (EtabsException ex) { lines.Add($"Combinations in '{t.Name}' ({kind}): {link.Program.Name} did not give {def.Name} ({ex.Message})."); continue; }
-                var (diff, scale, field, rows) = CompareRows(fields, mine.Where(r => fields.IndexOf("OutputCase") is var oc && oc >= 0 && r[oc] == def.Name).ToList(), theirs);
+                var (diff, scale, field, rows) = CompareRows(fields, mine.Where(r => fields.IndexOf("OutputCase") is var oc && oc >= 0 && r[oc] == def.Name).ToList(), theirs, Weight(def.Name, defs));
                 lines.Add(rows == 0 ? $"Combinations in '{t.Name}' ({kind}): {def.Name} had no rows in common with {link.Program.Name}'s."
                     : Same(diff, scale) ? $"Combinations in '{t.Name}' ({kind}): {def.Name} built in the Engine is the same as {link.Program.Name}'s ({rows} rows)."
                     : $"Combinations in '{t.Name}' ({kind}): {def.Name} built in the Engine differs from {link.Program.Name}'s: {field} by {diff.ToString("G4", CultureInfo.InvariantCulture)} of {scale.ToString("G4", CultureInfo.InvariantCulture)}.");
@@ -489,8 +562,16 @@ public static class Combos
         return lines;
     }
 
-    /// <summary>The largest difference of the value fields between rows built and the program's, matched by their other fields.</summary>
-    internal static (double Diff, double Scale, string Field, int Rows) CompareRows(IReadOnlyList<string> fields, List<string[]> mine, TableData theirs)
+    /// <summary>The factors of a combination's load cases without their signs, added up: how many times a written value's own rounding comes into it.</summary>
+    private static double Weight(string combo, IReadOnlyDictionary<string, Def> defs, int deep = 0) => deep > 20 || !defs.TryGetValue(combo, out var d) ? 1
+        : d.Parts.Sum(p => Math.Abs(p.Factor) * (p.IsCombo ? Weight(p.Name, defs, deep + 1) : 1));
+
+    /// <summary>
+    /// The largest difference of the value fields between rows built and the program's, matched by their other fields. A table is written
+    /// to a few decimals (two for a model in kip and inch, 2026-12-31: 1.4 times two of them was 0.016 off of 5,645): what that alone
+    /// can make, <paramref name="weight"/> times half the last decimal and the sum's own half, is no difference.
+    /// </summary>
+    internal static (double Diff, double Scale, string Field, int Rows) CompareRows(IReadOnlyList<string> fields, List<string[]> mine, TableData theirs, double weight = 0)
     {
         static bool Num(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
         var tf = theirs.Fields;
@@ -500,6 +581,8 @@ public static class Combos
         var map = new Dictionary<string, string[]>(StringComparer.Ordinal);
         foreach (var r in mine) map.TryAdd(Key(fields, r), r);
         double diff = 0, scale = 0; var worst = ""; var n = 0;
+        static int Decimals(string v) => v.Contains('E', StringComparison.OrdinalIgnoreCase) || v.IndexOf('.') is var p && p < 0 ? 0 : v.Length - p - 1;
+        var written = values.ToDictionary(v => v, v => tf.ToList().IndexOf(v) is var i && theirs.Rows.Where(r => i < r.Length).Select(r => Decimals(r[i])).DefaultIfEmpty(0).Max() is var d && d > 0 ? 0.5 * Math.Pow(10, -d) * (1 + weight) * 1.001 : 0, StringComparer.Ordinal);
         foreach (var r in theirs.Rows)
         {
             if (!map.TryGetValue(Key(tf, r), out var m)) continue;
@@ -510,7 +593,7 @@ public static class Combos
                 if (i < 0 || j < 0 || i >= r.Length || j >= m.Length) continue;
                 if (!double.TryParse(r[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var y) || !double.TryParse(m[j], NumberStyles.Float, CultureInfo.InvariantCulture, out var x)) continue;
                 scale = Math.Max(scale, Math.Abs(y));
-                if (Math.Abs(x - y) > diff) { diff = Math.Abs(x - y); worst = v; }
+                if (Math.Abs(x - y) > diff && !(weight > 0 && Math.Abs(x - y) <= written[v])) { diff = Math.Abs(x - y); worst = v; }
             }
         }
         return (diff, scale, worst, n);

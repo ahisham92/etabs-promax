@@ -1083,6 +1083,43 @@ static class RunMonitorTests
             Check(run.Contains("ResultsMissing(missing, program.Name) is { } few) trouble.Add(few);") && run.Contains("Lines.Clear(); _short.Clear();"), "the report has them, and each run starts anew");
         });
 
+        yield return ("results check: a program that lists no result table of a model it analysed does not answer any more, and is said so (SAP2000, 2026-12-31)", () =>
+        {
+            var link = new Listing(new MemoryEtabs(), [new TableName("Base Reactions", "Base Reactions", true, 0), new TableName("Joint Displacements", "Joint Displacements", true, 0)]);
+            var r = ResultsCheck.Run(link, new JsonObject { ["tables"] = new JsonObject(), ["manifest"] = new JsonObject() }, [], [], new HashSet<string>());
+            Check(!r.Whole && r.Gaps == 1 && r.Lines[1].Contains("does not answer its tables any more"), "not whole: " + string.Join(" / ", r.Lines));
+        });
+
+        yield return ("run: a design started from the menu is waited for until the program is quiet, and a slow call is not called a licence message (2026-12-31)", () =>
+        {
+            // Busy for five looks, quiet for one, busy again, then quiet: done only after three quiet looks in a row.
+            var steps = new Queue<int>([50, 50, 50, 50, 50, 0, 50, 0, 0, 0, 50]); var total = 0; var looks = 0;
+            Check(CsiProMax.Assistant.Etabs.MenuCommand.Idle(() => { looks++; if (looks > 1) total += steps.Dequeue(); return TimeSpan.FromMilliseconds(total); }, TimeSpan.FromMilliseconds(20), 3, TimeSpan.FromMinutes(1)), "it became quiet");
+            Check(steps.Count == 1, "looks left: " + steps.Count);
+            Check(CsiProMax.Assistant.Etabs.MenuCommand.Idle(() => null, TimeSpan.FromMilliseconds(1), 3, TimeSpan.FromMinutes(1)), "a program that ended is not waited for");
+            const string slow = "ETABS did not come back from \"read JointDispl for Modal\" within 3 minutes. A message may be waiting in ETABS's window (such as \"Analysis Complete\" or a licence notice): answer or close it there, then try again.";
+            Check(RunLog.Plain(slow)?["kind"]?.GetValue<string>() == "hung", "a slow call");
+            Check(RunLog.Plain(slow + " Open there now: CSI Licensing.")?["kind"]?.GetValue<string>() == "licence", "with a licence window seen");
+            var api = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Etabs/ComEtabs.cs"));
+            Check(api.Contains("(such as \\\"Analysis Complete\\\" or a licence notice)"), "the words left out are the link's own");
+        });
+
+        yield return ("run: a copy with its finished analysis is opened a second time before it is given up (2026-12-31)", () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("cpm-analysed").FullName;
+            try
+            {
+                var copy = Path.Combine(folder, "a (CSI ProMax run).EDB");
+                File.WriteAllText(copy, "");
+                Check(!EngineRun.Analysed(copy), "no result files, no analysis");
+                File.WriteAllText(Path.ChangeExtension(copy, ".Y"), "");
+                Check(EngineRun.Analysed(copy), "the program's result file beside it");
+            }
+            finally { Directory.Delete(folder, true); }
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            Check(run.IndexOf("&& Analysed(meshed))", StringComparison.Ordinal) is > 0 and var again && again < run.IndexOf("so the model goes in from its text file and the mesh is built again", StringComparison.Ordinal), "tried again before the copy is cleared");
+        });
+
         yield return ("results check: every table the program lists with data is in the results, or named (Ahmed 2026-12-02: 'without missing anything')", () =>
         {
             var link = new Listing(new MemoryEtabs(), [new TableName("Story Forces", "Story Forces", false, 0), new TableName("Diaphragm Forces", "Diaphragm Forces", false, 0),
