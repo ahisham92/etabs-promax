@@ -1552,9 +1552,9 @@ let unitsText = "", lo = [0, 0, 0], hi = [1, 1, 1], size = 1, unit = "", program
 // The items of ETABS 23.2's Object Assignments and Other Assignments tabs (and SAP2000's Object Options), each with what
 // it shows: a word for a value the pack carries, or the assignment keywords it is about (shown as KEY=value).
 const asgItems = {
-  j: [["jNames", "Labels", "label"], ["jUid", "Unique Names", "uid"], ["jSprings", "Point Springs", "spr"], ["jPZ", "Panel Zones", /PANELZONE|^PZ/], ["jMass", "Additional Mass", /MASS/], ["jFloorMesh", "Floor Mesh Option", /FLOORMESH|MESHFLOOR/]],
+  j: [["jNames", "Labels", "label"], ["jUid", "Unique Names", "uid"], ["jSprings", "Point Springs", "spr"], ["jPZ", "Panel Zones", /PANELZONE|^PZ/], ["jMass", "Additional Mass", /MASS/], ["jFloorMesh", "Floor Mesh Option", /FLOORMESH|MESHFLOOR|INCLUDEINANALYSISMESH/]],
   a: [["aNames", "Labels", "label"], ["aUid", "Unique Names", "uid"], ["aSections", "Sections", "section"], ["aMods", "Stiffness Modifiers", "mod"], ["aAxes", "Local Axes", "axes"], ["aSprings", "Area Springs", "spr"],
-    ["aMass", "Additional Mass", /MASS/], ["aMesh", "Mesh Options", /MESH/], ["aEdge", "Auto Edge Constraints", /EDGECONSTRAINT|AUTOEDGE/], ["aLoadSet", "Uniform Load Sets", /LOADSET/], ["aMat", "Material Overwrite", /^MAT/],
+    ["aMass", "Additional Mass", /MASS/], ["aMesh", "Mesh Options", /MESH|ADDRESTRAINT/], ["aEdge", "Auto Edge Constraints", /EDGECONSTRAINT|AUTOEDGE/], ["aLoadSet", "Uniform Load Sets", /LOADSET/], ["aMat", "Material Overwrite", /^MAT/],
     ["aHinge", "Wall Hinges", /HINGE/], ["aThick", "Thickness Overwrites", /THICK/], ["aIns", "Insertion Point", /CARDINAL|OFFSET|TRANSFORMSTIFF/], ["aRel", "Edge Releases", /RELEASE/], ["aRebar", "Rebar Ratio Overwrite", /REBAR/]],
   f: [["names", "Labels", "label"], ["fUid", "Unique Names", "uid"], ["fSections", "Sections", "section"], ["fMods", "Property Modifiers", "mod"], ["fReleases", "End Releases", "rel"], ["fSlabRel", "Slab Line Releases", "slabrel"],
     ["fPF", "Partial Fixity", "pf"], ["fOffsets", "End Length Offsets", "off"], ["fIns", "Insertion Point", /CARDINAL|OFFSET[XYZ]|SNAP|TRANSFORMSTIFF/], ["fAxes", "Local Axes", "axes"], ["fSta", "Output Stations", /STA/],
@@ -1579,6 +1579,7 @@ const opt = {grid: true, extrude: false, fill: true, supports: true, names: fals
 for (const it of Object.values(typeof asgItems === "undefined" ? {} : asgItems).flat()) if (!(it[0] in opt)) opt[it[0]] = false;
 // Each object's assignments from the pack (releases, local axes, modifiers, offsets, hinges, springs, diaphragms, piers, spandrels).
 let assign = {f: {}, a: {}, j: {}};
+let shownWords = {}; // what Set Display Options writes of tendons, slab rebar, ribs and SAP2000's other objects (ViewWords.cs)
 let ownColours = {}; // the model's own colours: {f, a, mat, grp, spr, story: {name: colour}, devices: [...], design, designed} (ViewColours.cs)
 // SAP2000's View by Colors of > Selected Groups: the groups picked with Select Groups... (all when none is picked).
 const selGroups = new Set();
@@ -2017,7 +2018,7 @@ function load(pack, keep) {
   // their label, with their link property as the section (Select by Link/Support Property finds them).
   if (program === "etabs") for (const k of m.links || []) frames.push({id: frames.length + 1, type: "f", name: String(k[0]), kind: "link", section: String(k[1] || ""), story: "", a: k[2], b: k[3], angle: +k[4] || 0, other: "link"});
   frames.forEach(f => { f.ia = idxAt(f.a); f.ib = idxAt(f.b); });
-  assign = Object.assign({f: {}, a: {}, j: {}}, m.assign || {}); ownColours = m.colours || {};
+  assign = Object.assign({f: {}, a: {}, j: {}}, m.assign || {}); ownColours = m.colours || {}; shownWords = m.display || {};
   // An area assigned as an opening, or a ramp, keeps its own kind: the form turns each on and off (ETABS's Object Present in View).
   areas = (m.areas || []).map((a, i) => ({id: frames.length + i + 1, type: "a", name: String(a.n), kind: (assign.a[String(a.n)] || {}).kind || a.k, section: a.s, pts: chunk(a.c)}));
   // SAP2000's solids: their six faces (SAP2000's face order, corners 1 3 7 5 and so on), each picking the solid.
@@ -3514,7 +3515,9 @@ function buildGeometry() {
   const seg = (A, B, ia, ib, id, w, dash, L) => { for (const [e, s] of [[0, -1], [0, 1], [1, 1], [0, -1], [1, 1], [1, -1]]) (L || lines).push(A[0], A[1], A[2], B[0], B[1], B[2], ia, ib, e, s, w, id, dash || 0, 0, 0, 0, 0); };
   const edge = (p, pi, q, qi, id) => edges.push(p[0], p[1], p[2], pi, id, q[0], q[1], q[2], qi, id);
   // A curved beam (Line Drawing Type, Modify/Show Frame Type) is drawn piece by piece along its curve.
-  for (const f0 of frames.flatMap(edxPieces)) {
+  // SAP2000's View Type Offset: a frame drawn between its end length offsets.
+  const offsetOf = f => { const o = opt.offsetView && (assign.f[f.name] || {}).off; if (!o) return f; const l = len(sub(f.b, f.a)), [i, j] = [Math.max(0, o[0]), Math.max(0, o[1])]; return !(i + j > 0) || i + j >= l ? f : Object.assign(Object.create(f), {a: add(f.a, mul(sub(f.b, f.a), i / l)), b: add(f.b, mul(sub(f.a, f.b), j / l))}); };
+  for (const f0 of frames.flatMap(edxPieces).map(offsetOf)) {
     const mid = mul(add(f0.a, f0.b), 0.5), f = opt.shrink ? Object.assign(Object.create(f0), {a: shrinkTo(f0.a, mid), b: shrinkTo(f0.b, mid)}) : f0;
     seg(f.a, f.b, f.ia, f.ib, f.id, f.kind === "column" ? 3 : 2.2);
     if (!extrude) continue;
@@ -3934,7 +3937,7 @@ function viewToAll() { saveView(); const v = viewNow(); for (const p of panes) p
 const geoSets = new Map(); let geoGen = 0;
 function useGeometry(used) {
   if (!gl || glLost) return;
-  const key = [opt.extrude, opt.extrudeA, opt.sections, opt.shrink, meshWanted(), !!shellSplit()].join();
+  const key = [opt.extrude, opt.extrudeA, opt.sections, opt.shrink, opt.offsetView, meshWanted(), !!shellSplit()].join();
   let set = geoSets.get(key);
   if (!set) geoSets.set(key, set = {bufs: {}, gen: -1});
   bufs = set.bufs; if (used) used.add(key);
@@ -4276,7 +4279,7 @@ function uidOf(name) {
 }
 function asgText(item, o, s) {
   const [k, , what] = item, x = s.x || {};
-  if (what instanceof RegExp) return Object.entries(x).filter(([w]) => what.test(w)).map(([w, v]) => w + "=" + v).join(" ");
+  if (what instanceof RegExp) return [Object.entries(x).filter(([w]) => what.test(w)).map(([w, v]) => w + "=" + v).join(" "), s.w && s.w[k]].filter(Boolean).join(" ");
   switch (what) {
     case "label": return shortName(o.name);
     case "uid": return s.uid ? String(s.uid) : uidOf(o.name);
@@ -4291,11 +4294,12 @@ function asgText(item, o, s) {
     default: return "";
   }
 }
+const otherKeys = {cable: ["cNames", "cSections", null], tendon: ["tNames", "tSections", "tAxes"], link: ["lNames", "lSections", "lAxes"], solid: ["sNames", "sSections", "sAxes"]};
 function drawAssigns(p, g, to, T) {
   if (!p.vis) return;
   const on = list => list.filter(it => opt[it[0]] && typeof it[2] !== "string" || opt[it[0]] && !["axes", "slabrel"].includes(it[2]));
   const fOn = on(asgItems.f), aOn = on(asgItems.a), jOn = on(asgItems.j);
-  const any = fOn.length || aOn.length || jOn.length || opt.fAxes || opt.aAxes || opt.fReleases || opt.fHinges || opt.fOffsets || opt.pierNames || opt.spanNames || opt.pierAxes || opt.spanAxes || opt.jAxes || opt.dia || opt.supports || opt.otherShow;
+  const any = fOn.length || aOn.length || jOn.length || opt.fAxes || opt.aAxes || opt.fReleases || opt.fHinges || opt.fOffsets || opt.pierNames || opt.spanNames || opt.pierAxes || opt.spanAxes || opt.jAxes || opt.dia || opt.supports || opt.otherShow || Object.values(otherKeys).flat().concat("linkUid", "linkProps", "linkAxes").some(k => k && opt[k]);
   if (!any) return;
   let n = 0; for (const o of frames) if (p.vis[o.id]) n++; for (const o of areas) if (p.vis[o.id]) n++;
   const many = n > 4000, L = size * 0.025, taken = [];
@@ -4315,7 +4319,13 @@ function drawAssigns(p, g, to, T) {
     if (!p.vis[f.id]) continue;
     const s = assign.f[f.name] || {}, mid = mul(add(f.a, f.b), 0.5), at = t => add(f.a, mul(sub(f.b, f.a), t));
     group(piers, s.pier, [f.a, f.b]); group(spans, s.span, [f.a, f.b]);
-    // SAP2000's cables, tendons and links show only what their own form asks for (sapMiscOther).
+    // The boxes of SAP2000's cables, tendons and links, and of ETABS's links: their label, section or property, and local axes.
+    if (f.other && otherKeys[f.other]) {
+      const [n, sec, axes] = program === "sap2000" ? otherKeys[f.other] : ["linkUid", "linkProps", "linkAxes"], own = ((shownWords.others || {})[f.other] || {})[f.name] || [f.section, f.angle || 0];
+      if (axes && opt[axes]) arrows(mid, axesOf(f, own[1]));
+      texts(mid, [opt[n] && shortName(f.name), opt[sec] && own[0]].filter(Boolean));
+    }
+    // SAP2000's cables, tendons and links show what their own form asks for too (sapMiscOther).
     if (program === "sap2000" && f.other) { if (opt.otherShow && sapOtherText && sapOtherText.kind === f.other) { if (sapOtherText.axes) arrows(mid, axesOf(f, s.ang)); else if (sapOtherText.words.get(f.name)) texts(mid, [sapOtherText.words.get(f.name)]); } continue; }
     if (opt.fAxes) arrows(mid, axesOf(f, s.ang));
     if (opt.fReleases && (s.rel_i || s.rel_j)) {
@@ -4330,6 +4340,11 @@ function drawAssigns(p, g, to, T) {
     texts(mid, fOn.map(it => asgText(it, f, s)).filter(Boolean));
   }
   if (program === "sap2000" && opt.otherShow && sapOtherText && sapOtherText.kind === "solid") for (const o of P.model.sap_objects || []) if (o[0] === "solid" && sapOtherText.words.get(String(o[1]))) texts(mul(o[2].reduce(add, [0, 0, 0]), 1 / o[2].length), [sapOtherText.words.get(String(o[1]))]);
+  if (program === "sap2000" && !hidden.kind.has("solid") && otherKeys.solid.some(k => opt[k])) for (const o of P.model.sap_objects || []) if (o[0] === "solid" && o[2].length) {
+    const own = ((shownWords.others || {}).solid || {})[String(o[1])] || ["", 0], cen = mul(o[2].reduce(add, [0, 0, 0]), 1 / o[2].length), r = own[1] * Math.PI / 180;
+    if (opt.sAxes) arrows(cen, [[Math.cos(r), Math.sin(r), 0], [-Math.sin(r), Math.cos(r), 0], [0, 0, 1]]);
+    texts(cen, [opt.sNames && String(o[1]), opt.sSections && own[0]].filter(Boolean));
+  }
   for (const a of areas) {
     if (!p.vis[a.id]) continue;
     const s = assign.a[a.name] || {}, cen = mul(a.pts.reduce(add, [0, 0, 0]), 1 / a.pts.length);
@@ -4344,8 +4359,11 @@ function drawAssigns(p, g, to, T) {
   }
   if (jOn.length || opt.jAxes || opt.dia || opt.supports) {
     const z = p.mode === "plan" ? elevationOf(p.story) : null;
+    // SAP2000's Show Joints Only for Objects in View: a joint none of whose objects the view shows is left out.
+    const held = program === "sap2000" && opt.jOnly ? new Set(frames.filter(f => p.vis[f.id]).flatMap(f => [key(...f.a), key(...f.b)]).concat(areas.filter(a => p.vis[a.id]).flatMap(a => a.pts.map(q => key(...q))))) : null;
     for (const pt of points) {
       const nm = String(pt[0]), at = [pt[1], pt[2], pt[3]], s = assign.j[nm] || {}, o = {name: nm};
+      if (held && !held.has(key(...at))) continue;
       if (p.mode === "plan" && (z === null || Math.abs(at[2] - z) > tol() * 10)) continue;
       if (p.mode === "elev" && p.line && !onLine(at, p.line)) continue;
       if ((opt.supports || opt.jSprings) && s.spr) { const q = to(at); if (q[3]) { g.strokeStyle = T.support; g.lineWidth = 1.2; g.beginPath(); g.moveTo(q[0], q[1]); for (let i = 1; i <= 6; i++) g.lineTo(q[0] + (i % 2 ? 4 : -4), q[1] + i * 2.5); g.lineTo(q[0], q[1] + 17); g.stroke(); } }
@@ -4397,8 +4415,8 @@ function drawPT(p, g, to, T) {
     const run = [0]; for (let i = 1; i < s.pts.length; i++) run.push(run[i - 1] + Math.hypot(s.pts[i][0] - s.pts[i - 1][0], s.pts[i][1] - s.pts[i - 1][1]));
     const wide = (i, a, b) => a + (b - a) * (run[run.length - 1] ? run[i] / run[run.length - 1] : 0);
     g.strokeStyle = c; g.setLineDash([6, 4]); line(s.pts); g.setLineDash([]);
-    g.globalAlpha = 0.85; line(s.pts.map((q, i) => off(q, i, wide(i, s.wl, s.el))).concat(s.pts.map((q, i) => off(q, i, -wide(i, s.wr, s.er))).reverse()), true); g.globalAlpha = 1;
-    if (opt.names || opt.dsNames) { const [x, y, , ok] = to(s.pts[0]); if (ok) { g.fillStyle = c; g.fillText(s.name, x + 3, y - 3); } }
+    if (program !== "safe" || opt.dsWidth) g.globalAlpha = 0.85, line(s.pts.map((q, i) => off(q, i, wide(i, s.wl, s.el))).concat(s.pts.map((q, i) => off(q, i, -wide(i, s.wr, s.er))).reverse()), true); g.globalAlpha = 1;
+    if (opt.names || opt.dsNames || opt.dsUid) { const [x, y, , ok] = to(s.pts[0]); if (ok) { g.fillStyle = c; g.fillText(s.name, x + 3, y - 3); } }
   }
   // Openings: their outline crossed corner to corner, as ETABS draws an opening in a floor.
   g.strokeStyle = "#6b7280"; g.lineWidth = 1;
@@ -4420,6 +4438,14 @@ function drawPT(p, g, to, T) {
       const o = (q, w) => [q[0] + nx * w, q[1] + ny * w, q[2]];
       g.lineWidth = 1; g.globalAlpha = 0.7; line([o(a, s.wl), o(b, s.wl), o(b, -s.wr), o(a, -s.wr)], true); g.globalAlpha = 1;
     }
+    if (rebar && (opt.srProps || opt.srEach || opt.srSpacing)) {
+      // SAFE's slab rebar boxes: the bars' size and material, each bar across the band, their spacing and offset.
+      const r = (shownWords.rebar || {})[s.name] || {}, [a, b] = s.pts, dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, wide = s.wl + s.wr, at = v => [[a[0] - dy / l * v, a[1] + dx / l * v, a[2]], [b[0] - dy / l * v, b[1] + dx / l * v, b[2]]];
+      const n = r.bars > 0 ? r.bars : r.spacing > 0 && wide > 0 ? Math.floor(wide / r.spacing + 1e-9) + 1 : 0;
+      if (opt.srEach && n > 1 && n < 2000) { g.lineWidth = 1; for (let i = 0; i < n; i++) line(at(-s.wr + wide * i / (n - 1))); }
+      const said = [opt.srProps && [r.size, r.material].filter(Boolean).join(" "), opt.srSpacing && [r.bars > 0 ? r.bars + " bars" : r.spacing > 0 ? "@ " + num(L(r.spacing)) : "", r.offset !== undefined && "offset " + num(L(r.offset))].filter(Boolean).join(", ")].filter(Boolean);
+      const [x, y, , ok] = to(mul(add(a, b), 0.5)); if (ok) { g.fillStyle = g.strokeStyle; said.forEach((v, i) => g.fillText(v, x + 3, y - 3 - i * 11)); }
+    }
     if (rebar ? opt.names || opt.srNames : opt.fSlabRel) { const [x, y, , ok] = to(s.pts[0]); if (ok) { g.fillStyle = g.strokeStyle; g.fillText(rebar ? s.name : s.name + " " + s.what, x + 3, y - 3); } }
   }
   // Tendons: their true profile in 3D and elevation; in plan, the tendons of the story's slab.
@@ -4428,7 +4454,12 @@ function drawPT(p, g, to, T) {
     if (t.pts.length < 2 || hidden.kind.has("tendon")) continue;
     if (p.mode === "plan" ? t.story !== p.story : !near(t.pts, 0)) continue;
     line(t.pts);
-    if (opt.tNames) { const [x, y, , ok] = to(t.pts[0]); if (ok) { g.fillStyle = "#0fa3b1"; g.fillText(t.name, x + 3, y - 3); } }
+    const w = (shownWords.tendons || {})[t.name] || {}, U = lu() ? " " + lu() : "", said = [opt.tNames && t.name, opt.tSections && w.sec, opt.tStrands && w.strands !== undefined && w.strands + " strands", opt.tSystem && w.system,
+      opt.tLen && w.length !== undefined && "L = " + num(L(w.length)) + U, opt.tJack && w.jack && "Jacking stress " + num(w.jack[0]) + ", " + w.jack[1]].filter(Boolean);
+    g.fillStyle = "#0fa3b1";
+    if (said.length) { const [x, y, , ok] = to(t.pts[0]); if (ok) said.forEach((v, i) => g.fillText(v, x + 3, y - 3 - (said.length - 1 - i) * 11)); }
+    // SAFE's Vertical Profile Control Points and Values: each span's ends and low point, with its height.
+    if (opt.tVpPts || opt.tVpVals) for (const q of w.points || []) { const [x, y, , ok] = to(q); if (!ok) continue; if (opt.tVpPts) { g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); } if (opt.tVpVals) g.fillText(num(L(q[2])), x + 4, y - 4); }
   }
   g.lineWidth = 1;
 }
@@ -7414,7 +7445,7 @@ const dialogs = {
     const nv = (ks, l, dis) => `<label${dis ? ' class="dis"' : ""}><input type="checkbox" data-nv="${ks}" ${ks.split(",").every(k => hidden.kind.has(k)) ? "checked" : ""}${dis ? " disabled" : ""}>${l}</label>`;
     const box = (legend, items, style) => `<fieldset${style ? ` style="${style}"` : ""}><legend>${legend}</legend><div class="g1">${items.join("")}</div></fieldset>`;
     const items = list => list.map(([k, l]) => cb(k, l));
-    const has = {cable: false, solid: false, link: false, tendon: tendons.length > 0, jspr: Object.values(assign.j).some(x => x.spr)};
+    const sapHas = k => ((P.model || {}).sap_objects || []).some(o => o[0] === k), has = {cable: sapHas("cable"), solid: sapHas("solid"), link: sapHas("link"), tendon: tendons.length > 0 || sapHas("tendon"), jspr: Object.values(assign.j).some(x => x.spr)};
     let body, title, width, buttons;
     if (program === "sap2000") {
       title = "Display Options"; width = 520;
@@ -7424,11 +7455,11 @@ const dialogs = {
         <div class="ipage on" data-page="o"><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 8px;align-items:start">
           <div>${box("Joints", [cb("jNames", "Labels"), cb("supports", "Restraints"), cb("jSprings", "Springs", !has.jspr), cb("jAxes", "Local Axes"), inv("joints", "Invisible"), nv("joint", "Not in View")])}
             ${box("Frames", [cb("names", "Labels"), cb("fSections", "Sections"), cb("fReleases", "Releases"), cb("fAxes", "Local Axes"), nv("column,beam,brace", "Not in View")])}</div>
-          <div>${box("Cables", [cb("cNames", "Labels", 1), cb("cSections", "Sections", 1), nv("cable", "Not in View", 1)])}
+          <div>${box("Cables", [cb("cNames", "Labels", !has.cable), cb("cSections", "Sections", !has.cable), nv("cable", "Not in View", !has.cable)])}
             ${box("Tendons", [cb("tNames", "Labels", !has.tendon), cb("tSections", "Sections", !has.tendon), cb("tAxes", "Local Axes", !has.tendon), nv("tendon", "Not in View", !has.tendon)])}
             ${box("Areas", [cb("aNames", "Labels"), cb("aSections", "Sections"), cb("aAxes", "Local Axes"), nv("floor,wall,ramp,opening", "Not in View"), cb("umesh", "User Mesh")])}</div>
-          <div>${box("Solids", [cb("sNames", "Labels", 1), cb("sSections", "Sections", 1), cb("sAxes", "Local Axes", 1), nv("solid", "Not in View", 1), cb("sMesh", "User Mesh", 1)])}
-            ${box("Links", [cb("lNames", "Labels", 1), cb("lSections", "Sections", 1), cb("lAxes", "Local Axes", 1), nv("link", "Not in View", 1)])}</div>
+          <div>${box("Solids", [cb("sNames", "Labels", !has.solid), cb("sSections", "Sections", !has.solid), cb("sAxes", "Local Axes", !has.solid), nv("solid", "Not in View", !has.solid), cb("sMesh", "User Mesh", 1)])}
+            ${box("Links", [cb("lNames", "Labels", !has.link), cb("lSections", "Sections", !has.link), cb("lAxes", "Local Axes", !has.link), nv("link", "Not in View", !has.link)])}</div>
         </div></div>
         <div class="ipage" data-page="g"><div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px;align-items:start">
           <div><fieldset><legend>View by Colors of</legend><div class="g1">${radio("kind", "Objects")}${radio("section", "Sections")}${radio("material", "Materials")}${radio("printer", "Color Printer")}${radio("bw", "White Background, Black Objects")}${radio("group", "Selected Groups")}
@@ -7599,7 +7630,7 @@ function applyDisplay(d) {
   const seen = {};
   d.querySelectorAll("[data-o]").forEach(x => { if (x.disabled) return; const k = x.dataset.o, v = x.dataset.inv ? !x.checked : x.checked; if (k in seen && v === opt[k]) return; seen[k] = v; });
   const vt = q(d, "[name=vt]:checked"); if (vt) { seen.extrude = vt.value === "extrude"; seen.extrudeA = seen.extrude; seen.offsetView = vt.value === "offset"; }
-  const geo = ["extrude", "extrudeA", "shrink", "amesh"];
+  const geo = ["extrude", "extrudeA", "shrink", "amesh", "offsetView"];
   for (const [k, v] of Object.entries(seen)) if (opt[k] !== v) { opt[k] = v; if (geo.includes(k)) { geometryDirty = true; geometryStamp++; } if (k === "fill") hiddenVersion++; }
   d.querySelectorAll("[data-k]").forEach(x => x.dataset.k.split(",").forEach(k => x.checked ? hidden.kind.delete(k) : hidden.kind.add(k)));
   d.querySelectorAll("[data-nv]:not([disabled])").forEach(x => x.dataset.nv.split(",").forEach(k => x.checked ? hidden.kind.add(k) : hidden.kind.delete(k)));
@@ -7609,7 +7640,6 @@ function applyDisplay(d) {
   if (opt.allWin) viewToAll(); else saveView();
   const vbc = q(d, "[name=vbc]:checked"), c = vbc ? vbc.value : q(d, "#dCol").value;
   if (c !== $("colour").value) { $("colour").value = c; if (/^(design|values|loads|strips)$/.test(res.mode)) res.mode = "model"; syncResults(); }
-  if (c === "bw" && bg !== "white") act("bg");
   colourDirty = true; buildTree(); syncTools(); draw();
 }
 
@@ -16248,16 +16278,16 @@ const nvKey = () => "cpm-named-views:" + ((hm.state && hm.state.file) || (P && P
 function nvList() { try { return JSON.parse(localStorage.getItem(nvKey()) || "[]"); } catch { return nvList.mem || []; } }
 function nvSave(list) { nvList.mem = list; try { localStorage.setItem(nvKey(), JSON.stringify(list)); } catch {} }
 function nvTake(name) {
-  const p = panes[active]; if (!p) return null;
+  const p = panes[active]; if (!p) return null; activeView();
   return JSON.parse(JSON.stringify({name, mode: p.mode, story: p.story, line: p.line, cam: p.cam, cut: p.cut || null, limits: p.limits || null, building: etv.limits || null, colour: $("colour").value, opt, kinds: [...hidden.kind], sections: [...hidden.section],
     objs: [...hidden.objs].map(id => objOf(id)).filter(Boolean).map(o => o.type + ":" + o.name)}));
 }
 function nvShow(v) {
-  const p = panes[active]; if (!p || !v) return;
+  const p = panes[active]; if (!p || !v) return; activeView();
   p.mode = v.mode; p.story = stories.some(s => s.name === v.story) || v.story in etv.zPlanes ? v.story : topStory(); p.line = v.line || p.line; p.cut = v.cut || null; p.limits = v.limits || null; p.anim = null; p.cam = {...v.cam}; p.vis = null; p.diagSig = null;
   etv.limits = v.building || null; $("colour").value = v.colour || "kind"; for (const k of Object.keys(v.opt || {})) if (k in opt) opt[k] = v.opt[k];
   const named = new Set(v.objs || []); hidden.kind = new Set(v.kinds || []); hidden.section = new Set(v.sections || []); hidden.objs = new Set(named.size ? frames.concat(areas).filter(o => named.has(o.type + ":" + o.name)).map(o => o.id) : []);
-  hiddenVersion++; geometryDirty = colourDirty = true; panes.forEach(w => { w.sig = ""; w.vis = null; }); syncTools(); draw(); hmSay("View " + v.name + " shown.");
+  saveView(); hiddenVersion++; geometryDirty = colourDirty = true; panes.forEach(w => { w.sig = ""; w.vis = null; }); syncTools(); draw(); hmSay("View " + v.name + " shown.");
 }
 function nvForm() {
   let list = nvList();
@@ -48313,6 +48343,40 @@ function edxWallStrips(a, tri, edge, L) {
 // Set View Options > Layers to Show: a support line on a layer that is not shown.
 const lineLayerOff = o => o.kind === "support_line" && hidden.kind.has(o.layer === "B" ? "layerB" : o.layer === "Other" ? "layerO" : "layerA");
 // Strain gauges, slab panels, support lines and slab rebar over the model: a plan view shows its own story's.
+// Slab Internal Ribs: the ribs of a ribbed or waffle slab at their spacing, along its local axes, with one through its
+// middle, inside its outline.
+function ribLines(a, spacing, ang) {
+  const [e1, e2] = shellAxes(a, ang), c = mul(a.pts.reduce(add, [0, 0, 0]), 1 / a.pts.length), out = [];
+  [[spacing[0], e1, e2], [spacing[1], e2, e1]].forEach(([s, along, across]) => {
+    if (!(s > 0)) return; const us = a.pts.map(q => [dot(sub(q, c), along), dot(sub(q, c), across)]), lo = Math.min(...us.map(u => u[1])), hi = Math.max(...us.map(u => u[1]));
+    if ((hi - lo) / s > 500) return;
+    for (let k = Math.ceil(lo / s - 1e-9); k * s <= hi + 1e-9; k++) {
+      const v = k * s, cut = []; us.forEach((u, i) => { const w = us[(i + 1) % us.length]; if ((u[1] <= v) !== (w[1] <= v)) cut.push(u[0] + (w[0] - u[0]) * (v - u[1]) / (w[1] - u[1])); });
+      cut.sort((x, y) => x - y); for (let i = 0; i + 1 < cut.length; i += 2) out.push([cut[i], cut[i + 1]].map(t => add(c, add(mul(along, t), mul(across, v)))));
+    }
+  });
+  return out;
+}
+function ribDraw(p, g, to, T) {
+  if (!opt.ribs || !shownWords.ribs || !p.vis) return;
+  g.save(); g.setLineDash([4, 3]); g.lineWidth = 1; g.strokeStyle = T.dark ? "#c9d2d8" : "#55606a"; g.beginPath();
+  for (const a of areas) { const r = p.vis[a.id] && shownWords.ribs[a.section]; if (r) for (const l of ribLines(a, r, (assign.a[a.name] || {}).ang)) { const [s, e] = l.map(to); if (s[3] && e[3]) { g.moveTo(s[0], s[1]); g.lineTo(e[0], e[1]); } } }
+  g.stroke(); g.restore();
+}
+// Isolated Column Footings and Soil Profile for Joints: under each joint whose point spring is made of a soil profile and a footing, the
+// footing at its size and the layers in their own colours, down from the joint (a layer ends where the next begins; the last is drawn as thick as the one above).
+function soilDraw(p, g, to, T) {
+  if (!shownWords.soil || !opt.footings && !opt.soilJ) return;
+  const zPlan = p.mode === "plan" ? elevationOf(p.story) : null, face = (pts, fill) => { const s = pts.map(to); if (s.some(v => !v[3])) return; g.beginPath(); s.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); g.closePath(); if (fill) { g.globalAlpha = .55; g.fillStyle = fill; g.fill(); g.globalAlpha = 1; } g.stroke(); };
+  g.save(); g.setLineDash([]); g.lineWidth = 1; g.strokeStyle = T.support;
+  const box = (x, y, l, w, z0, z1, fill) => { const c = z => [[x - l / 2, y - w / 2, z], [x + l / 2, y - w / 2, z], [x + l / 2, y + w / 2, z], [x - l / 2, y + w / 2, z]], a = c(z0), b = c(z1); if (p.mode === "plan") return face(a, fill); face(b, fill); for (let i = 0; i < 4; i++) face([a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i]], fill); face(a, fill); };
+  for (const pt of points) {
+    const s = shownWords.soil[(assign.j[String(pt[0])] || {}).spr], [, x, y, z] = pt; if (!s || zPlan !== null && Math.abs(z - zPlan) > tol() * 10 || p.mode === "elev" && p.line && !onLine([x, y, z], p.line)) continue;
+    const [l, w, t] = s[1]; if (opt.footings && l > 0 && w > 0) box(x, y, l, w, z, z - t, null);
+    if (opt.soilJ && p.mode !== "plan") s[0].forEach(([top, colour], i) => { const next = s[0][i + 1], thick = next ? top - next[0] : i ? s[0][i - 1][0] - top : size * 0.03, up = Math.min(z, top), b = l > 0 ? l * 1.3 : size * 0.02; if (top - thick < up) box(x, y, b, b, up, top - thick, sapColorHex(colour)); });
+  }
+  g.restore();
+}
 function panelDraw(p, g, to, T) {
   if (!edx.panels || !edx.panels.length || p.mode === "elev") return;
   g.save(); g.font = "10.5px Segoe UI, sans-serif"; g.textAlign = "left"; g.textBaseline = "bottom";
@@ -48323,7 +48387,8 @@ function panelDraw(p, g, to, T) {
     g.strokeStyle = g.fillStyle = x.color; g.lineWidth = rebar ? 2 : 1.5; g.setLineDash(o.kind === "support_line" ? [8, 3] : o.kind === "slab_panel" ? [5, 4] : []);
     g.beginPath(); s.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); if (closed) g.closePath(); g.stroke();
     if (closed) { g.globalAlpha = 0.08; g.fill(); g.globalAlpha = 1; }
-    g.fillText(o.name, (s[0][0] + s[1][0]) / 2 + 4, (s[0][1] + s[1][1]) / 2 - 3);
+    // SAFE's Set View Options has a box for the labels of each; ETABS's form has none and writes them.
+    if (program !== "safe" || (o.kind === "support_line" ? opt.slNames || opt.slUid : o.kind === "slab_panel" ? opt.spNames || opt.spUid : opt.srNames)) g.fillText(o.name, (s[0][0] + s[1][0]) / 2 + 4, (s[0][1] + s[1][1]) / 2 - 3);
   }
   g.restore();
 }
@@ -48331,7 +48396,7 @@ function panelDraw(p, g, to, T) {
 // in elevation and outlines in 3-D, the user's dimension lines with their length (Set View Options > Dimension Lines),
 // developed elevation lines in plan, and the shells' user mesh (Set View Options > Shell User Mesh).
 function edxDraw(p, g, to, T) {
-  panelDraw(p, g, to, T);
+  panelDraw(p, g, to, T); ribDraw(p, g, to, T); soilDraw(p, g, to, T);
   if (program !== "etabs") return;
   const zPlan = p.mode === "plan" ? elevationOf(p.story) : null, line = pts => { const s = pts.map(to); if (s.some(v => !v[3])) return false; g.beginPath(); s.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); return true; };
   g.save(); g.setLineDash([]); g.font = "10.5px Segoe UI, sans-serif";

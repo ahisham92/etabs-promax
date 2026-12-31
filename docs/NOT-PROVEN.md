@@ -829,3 +829,5 @@ Built from ETABS 23.2's, SAP2000 26.3's and SAFE's forms, menus and saved files.
 | N taking the next snap; the lines of Show Crosshairs | Asked for by Ahmed; the crosshairs from the option's name | A picture with Show Crosshairs on |
 | The small plan of Set Building View Limits when the limits are not the whole model | One picture with the whole model | A picture with the limits halved |
 | Frame Design Type for a composite beam or joist nobody chose a procedure for: drawn as Steel | The material of its section | A coloured view of a composite floor |
+| Set Display Options: how each program words what it writes beside an object; the ribs' start, the footings' and soil layers' look | The values are the model's own; the words are the program's table headings | A picture of each box ticked |
+| The boxes that still draw nothing: ETABS's Connections, Architectural Plan Layers and Soil Profile for Areas; SAFE's tendon Elongation and strip Stations; SAP2000's Guide Structure and Frame Section Thickness in Extruded View | Nothing in the model or the files read says what they draw | A picture of each on a model that has it |
