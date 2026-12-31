@@ -244,6 +244,7 @@ public static class SapDesignAtRun
                 int version = 0, records = 0; string[] fields = [], data = [];
                 m.DatabaseTables.GetTableForEditingArray(key, "", ref version, ref fields, ref records, ref data);
                 fields ??= []; data ??= [];
+                if (data.Length == 0 && Etabs.EditableTables.ReadByGroupAll(link.Program, m, key) is (string[] allFields, string[] allData, int _)) (fields, data) = (allFields, allData);
                 return Enumerable.Range(0, fields.Length == 0 ? 0 : data.Length / fields.Length)
                     .Select(r => { var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); for (var c = 0; c < fields.Length; c++) row[fields[c]] = data[r * fields.Length + c] ?? ""; return row; }).ToList();
             })!;

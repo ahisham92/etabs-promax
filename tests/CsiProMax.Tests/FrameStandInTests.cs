@@ -281,7 +281,7 @@ static class FrameStandInTests
             var stuck = (StuckOn)(object)link;
             stuck.Names = [.. rows.Select(r => r.Table).Distinct().Select(t => new TableName(t, t, false))];
             stuck.Table = "none";
-            var api = stuck.Api = new ShapeTables(rows);
+            var api = new ShapeTables(rows); stuck.Api = api;
             var said = new List<string>();
             var report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
             Check(api.Applies == 1 && said.Count == 1 && said[0].Contains("S-COVER") && said[0].Contains("S-CH"), $"{api.Applies} applies: " + string.Join(" | ", said.Concat(report)));
@@ -292,14 +292,14 @@ static class FrameStandInTests
 
             // Modifiers of the user's that the joist's table cannot take are named; the joist still goes in.
             engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines[^1] = ["AMOD", "0.5", "JMOD", "1"];
-            api = stuck.Api = new ShapeTables(rows);
+            stuck.Api = api = new ShapeTables(rows);
             report = EtabsDesignAtRun.PutInto(link, engine.Model);
             Check(api.Applies == 1 && api.Rows.Count == rows.Count && report.Count == 2 && report[1].Contains("not take 1 design setting,") && report[1].Contains("section S-SJ AMod 0.5"), string.Join(" | ", report));
 
             engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines.RemoveAt(engine.Model.FrameSections.Find(f => f.Name == "S-SJ")!.Lines.Count - 1);
 
             // One apply for all is refused by one table: each goes in on its own, and that one is named.
-            api = stuck.Api = new ShapeTables(rows) { Refuses = FrameTableShapes.Table("BU I Cover Plate")! };
+            stuck.Api = api = new ShapeTables(rows) { Refuses = FrameTableShapes.Table("BU I Cover Plate")! };
             said.Clear();
             report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
             Check(api.Rows.Count == rows.Count - 1 && report.Count == 2 && report[1].Contains("section S-COVER ISection S-I") && !report[1].Contains("S-CAST") && report[1].Contains("not this one"), string.Join(" | ", report));
@@ -379,7 +379,7 @@ static class FrameStandInTests
     {
         public string Table = "";
         public bool Says;
-        public ShapeTables? Api;
+        public object? Api;
         public IReadOnlyList<TableName> Names = [];
         public readonly ManualResetEventSlim Free = new();
 

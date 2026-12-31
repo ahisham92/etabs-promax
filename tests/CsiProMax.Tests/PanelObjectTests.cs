@@ -224,6 +224,29 @@ static class PanelObjectTests
             }
             Check(SlabTables.PutPanels(new SafeMemory(new MemoryEtabs(), new object(), CsiProgram.Etabs), new StructuralModel()) is { Done.Count: 0, Refused.Count: 0 }, "a model with none sends nothing");
         });
+        // F13-0.EDB, ETABS 23.2's save of 2026-12-31, holds a line gauge drawn with no property.
+        if (Environment.GetEnvironmentVariable("CPM_STORY_KEEP") is { Length: > 0 } forms && File.Exists(Path.Combine(forms, "F13-0.EDB")))
+            yield return ("panel objects: a line gauge with no property drawn in the Engine gives ETABS's own record", () =>
+            {
+                var (own, none, again) = (Path.Combine(forms, "F13-0.EDB"), Temp(), Temp());
+                try
+                {
+                    var m = EdbSave.Open(own);
+                    var kind = PanelObjects.Of("line_gauge");
+                    var g = PanelObjects.All(m, kind).Single();
+                    Check(g.Property == "", g.Property);
+                    PanelObjects.Delete(m, kind, g.Name);
+                    Check(EdbSave.Save(own, m, none) is { Written: true, Refused.Count: 0 }, "taken off");
+                    var back = EdbSave.Open(none);
+                    Check(PanelObjects.All(back, kind).Count == 0, "still there");
+                    PanelObjects.Set(back, kind, g.Name, g.Story, g.Points, "", g.Angle);
+                    var r = EdbSave.Save(none, back, again);
+                    Check(r.Written && !r.Edits.Any(e => e.EndsWith(EdbSave.NotProvenMark, StringComparison.Ordinal)), string.Join("; ", r.Refused.Concat(r.Edits)));
+                    var (a, b) = (Records(again), Records(own));
+                    Check(a == b, a + "\n / \n" + b);
+                }
+                finally { File.Delete(none); File.Delete(again); }
+            });
         if (Environment.GetEnvironmentVariable("CPM_ETABS_GAUGES") is { Length: > 0 } gauges && File.Exists(Path.Combine(gauges, "GA1.EDB")))
         {
             string At(string name) => Path.Combine(gauges, name);
