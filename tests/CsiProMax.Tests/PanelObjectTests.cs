@@ -442,6 +442,33 @@ static class PanelObjectTests
                     void Overwrites(StructuralModel m, StructuralModel theirs) { foreach (var a in theirs.AreaAssigns) AssignTables.Set(m.AreaAssigns.First(b => b.Label == a.Label && b.Story == a.Story), new Dictionary<string, List<Dictionary<string, string>>> { [table] = a.Tables?.GetValueOrDefault(table) ?? [] }); }
                     Same("S2-multi-last-step", "S3-shell-overwrites", Overwrites, Shells);
                     Same("S3-shell-overwrites", "S2-multi-last-step", Overwrites, f => Shells(f).Replace("CShrDes2/2", ""));
+                    // The design section and number of layers, and the last two multi-response choices, by ETABS Ultimate's own forms (2026-12-31).
+                    if (File.Exists(File_("../ul3/UL3-section-layers")))
+                    {
+                        Check(EdbSave.Open(File_("../ul3/UL3-section-layers")).AreaAssigns.First(a => a.Label == "F1" && a.Story == "L1").Tables![table][0] is var f1 && string.Join(" ", f1.Select(v => v.Key + " " + v.Value)) == "CoverTop1 41 CoverTop2 42 CoverBot1 43 CoverBot2 44 CShrDes No DesignSect Slab1 LongBarLayer 1", "F1: " + string.Join(" ", f1.Select(v => v.Key + " " + v.Value)));
+                        foreach (var file in new[] { "UL3-layers", "UL3-section-layers" })
+                        {
+                            Same("S3-shell-overwrites", "../ul3/" + file, Overwrites, Shells);
+                            Same("../ul3/" + file, "S3-shell-overwrites", Overwrites, Shells);
+                        }
+                        foreach (var (file, method) in new[] { ("UL3-envelopes-all", "Envelopes - All"), ("UL3-every-all", "Step-by-Step - All") })
+                            Same("S3-shell-overwrites", "../ul3/" + file, (m, _) => ProgramForms.Set(m, "Concrete Shell Preferences - Eurocode 2-2004", new Dictionary<string, string> { ["MultiMethod"] = method }), f => Section8(f, "S_ConcreteShellPreferences"));
+                        var left = new List<string>();
+                        var text = E2kWriter.Write(EdbSave.Open(File_("../ul3/UL3-section-layers")), leftOut: left).Split('\n').Where(l => l.Contains("CONCRETESHELLDATA")).Select(l => string.Join(" ", E2kText.Tokenize(l))).ToList();
+                        var ours = File.ReadLines(Path.ChangeExtension(File_("../ul3/UL3-section-layers"), ".e2k")).Where(l => l.Contains("CONCRETESHELLDATA")).Select(l => string.Join(" ", E2kText.Tokenize(l))).ToList();
+                        // ETABS's text names the frame of the area's number (C1 for floor F1, C3 at L2 for wall W1 at L1), so the names are left out.
+                        static string Words(string line) => string.Join(" ", line.Split(' ').Skip(3));
+                        Check(text.Count == 5 && text.Select(Words).Order().SequenceEqual(ours.Select(Words).Order()) && !left.Exists(l => l.Contains("Shell", StringComparison.Ordinal)), string.Join("\n", text.Concat(ours).Concat(left)));
+                        // A property before the design section deleted: it is still the same one; the design section itself is not deleted.
+                        var file8 = ProgramModel.Open(File_("../ul3/UL3-section-layers"));
+                        var refused = "";
+                        try { new EdbEdits(file8).DeleteShellProperty("Slab1"); } catch (Exception ex) when (ex is not NullReferenceException) { refused = ex.Message; }
+                        Check(refused.Contains("design section", StringComparison.Ordinal), "a design section deleted: " + refused);
+                        new EdbEdits(file8).DeleteShellProperty("Plank1");
+                        // Every area's own design section is its property, by its place, before and after.
+                        var places = file8.Section(4).Items![2].Items!.Where(s => s.Items![^1].Items?[^1].Field("Area")?.Number > 0).ToList();
+                        Check(places.Count == 8 && places[0].Items![^1].Items![^1].Field("DesignSect")!.Number == -1 && places.Skip(1).All(s => s.Items![^1].Items![^1].Field("DesignSect")!.Number == s.Items[27].Number), "the design sections after a delete: " + string.Join(" ", places.Select(s => s.Items![^1].Items![^1].Field("DesignSect")!.Number + "/" + s.Items[27].Number)));
+                    }
                     foreach (var (file, method) in new[] { ("S1-multi-step-by-step", "Step-by-Step"), ("S2-multi-last-step", "Last Step"), ("S0", "Envelopes") })
                         Same(file == "S0" ? "S1-multi-step-by-step" : "S0", file, (m, _) => ProgramForms.Set(m, "Concrete Shell Preferences - Eurocode 2-2004", new Dictionary<string, string> { ["MultiMethod"] = method }), f => Section8(f, "S_ConcreteShellPreferences"));
                     Check(Kept(EdbSave.Open(File_("S5-two-requests")), "shell", DesignChoices.RequestsItem).Split(" || ") is [var one, var two] && one.StartsWith("DR1 | Added 12/30/2026 11:36:48 PM | All | ", StringComparison.Ordinal) && two.StartsWith("DR2 | note | All | ", StringComparison.Ordinal), "the requests");
