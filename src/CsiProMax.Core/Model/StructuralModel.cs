@@ -81,6 +81,8 @@ public sealed class StructuralModel
     /// <summary>The user hinge properties of the .EDB this model was just read from, as lines of ETABS's text, for an exported .e2k
     /// (2026-12-31); the Engine has no form rows of them, and the .EDB keeps them. Not kept in the Modeler's file.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public FileHinges? HingesOfFile { get; set; }
+    /// <summary>The hinges ETABS made for walls, with their fibers, as the .EDB this model was read from has them (<see cref="GeneratedHinges"/>). Shown, never written.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public List<GeneratedHinge>? GeneratedHinges { get; set; }
     /// <summary>Joints of the .EDB that stand on their own, on points of the program's own: the Engine does not show them, the .EDB keeps them,
     /// and an exported .e2k has these POINT and POINTASSIGN lines of them (2026-12-31).</summary>
     [System.Text.Json.Serialization.JsonIgnore] public List<(string Point, string Place, string Assign)>? LoneJointsForText { get; set; }

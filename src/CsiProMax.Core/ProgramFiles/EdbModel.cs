@@ -35,6 +35,7 @@ public static partial class EdbModel
         writer.PutRigidZones(model);
         model.AutoLoadsLeftOut = writer.UnsaidAutoLoads.Count > 0 ? writer.UnsaidAutoLoads : null;
         model.HingesOfFile = writer.HingesOfFile(model.Units);
+        model.GeneratedHinges = writer.GeneratedHinges(model);
         model.LoneJointsForText = writer.LoneJoints.Count > 0 ? writer.LoneJoints : null;
         writer.PutDefinitionWords(model);
         writer.PutTextChanges(model);
