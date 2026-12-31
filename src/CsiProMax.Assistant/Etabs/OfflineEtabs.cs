@@ -56,7 +56,21 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     /// The model's steps, up to date with what the model says now. Its kept copy never changes while it is read, so a view or a
     /// crash backup may be made from it on another thread.
     /// </summary>
-    public ModelHistory History { get { lock (_stepGate) { if (_history is null || _seen != Revision || _replaced || _shown) NoteStep("Other change", false); return _history!; } } }
+    public ModelHistory History { get { lock (_stepGate) { if (_history is null || !Editing && (_seen != Revision || _replaced || _shown)) NoteStep("Other change", false); return _history!; } } }
+
+    /// <summary>A tool is at work on the model (ToolCall): what it has done so far is no step yet, and no view shows half of it.</summary>
+    internal bool Editing { get; set; }
+
+    /// <summary>The model as it was after the last step, for a view made on another thread. It stays as it is while the model moves on
+    /// (its lists are never changed, only replaced) and is not to be changed. Its Revision is that of the step.</summary>
+    internal OfflineEtabs ForView()
+    {
+        lock (_stepGate)
+        {
+            var model = History.AsItStands();
+            return new OfflineEtabs(model, _history!.Path) { Revision = _seen, Unsaved = Unsaved, SavedUnits = _history.Tag as CsiProMax.Model.Units };
+        }
+    }
 
     /// <summary>Makes a step of what changed since the last one, by any way. No name: it goes along with the step before it (a
     /// save). <paramref name="all"/>: also what was changed without the model saying so.</summary>

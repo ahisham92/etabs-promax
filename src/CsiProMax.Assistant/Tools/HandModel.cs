@@ -30,6 +30,8 @@ public static class HandModel
         if (link is not OfflineEtabs model)
             return Answer(false, "Modelling by hand is in the Modeler (no CSI program behind it). In ETABS, use ETABS's own commands.", null); // ETABS itself
         _of = model;
+        // The lists of the Undo and Redo buttons, after a change that did not come from this page (the chat).
+        if (request.TryGetProperty("steps", out _)) return Answer(true, null, model);
         if (Steps(request, "undo") is > 0 and var u) return Go(model, true, u);
         if (Steps(request, "redo") is > 0 and var r) return Go(model, false, r);
         // The program the Engine works in, chosen when it starts with no file: the new, empty model is made for it. It is
