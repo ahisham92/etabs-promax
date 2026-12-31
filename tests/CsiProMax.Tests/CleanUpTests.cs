@@ -82,6 +82,8 @@ static class CleanUpTests
             var e = Small();
             var unused = Names(Call(e, "unused_definitions", "{}"), "unused");
             Check(unused.Contains("B-Free") && unused.Contains("M-Free") && !unused.Contains("B-Used") && !unused.Contains("M-Used"), "unused: " + string.Join(", ", unused));
+            var use = Call(e, "definition_usage", """{"kind":"material","name":"M-Free"}""")["used"]!.AsArray();
+            Check(use.Count == 1 && use[0]!["kind"]!.GetValue<string>() == "frame_section" && use[0]!["name"]!.GetValue<string>() == "B-Free", "Material Usage: " + use.ToJsonString());
             // The material goes only with the section that is made of it.
             var no = Error(e, "delete_unused_definitions", """{"items":[{"kind":"material","name":"M-Free"}]}""");
             Check(no.Contains("M-Free") && e.Model.Materials.Exists(x => x.Name == "M-Free"), "a material its section still uses: " + no);

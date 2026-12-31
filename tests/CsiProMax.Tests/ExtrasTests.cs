@@ -1180,5 +1180,13 @@ static class ExtrasTests
                 "return hmRun(\"add_wall_openings\", {openings: [{wall: fullName(wall), from: +from.toPrecision(12), sill: +sill.toPrecision(12), width: v.W, height: v.H}]});" })
                 Check(html.Contains(part, StringComparison.Ordinal), "Draw Wall Openings lacks " + part);
         });
+
+        yield return ("extras: the vertical plot functions, plot display settings, tendon loads (Display > Load Assigns > Tendon, as pictured) and material usage are there", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Set Vertical Plot Functions...\", \"m:plotVertical\"", "[\"Quick Plot Function Display Settings...\", \"m:plotDisplay\"", "[\"Tendon...\", \"m:tendonShow\", \"\", !tendons.length]", "[\"Material Usage...\", \"m:cleanup:usage\"]",
+                "plotLooked(spec, xySeries(spec) || [])", "drawTendonLoads(p, g, to);", "hmRun(\"definition_usage\", {kind: \"material\", name}, true)" })
+                Check(html.Contains(part, StringComparison.Ordinal), "the forms of 3.36 lack " + part);
+        });
     }
 }

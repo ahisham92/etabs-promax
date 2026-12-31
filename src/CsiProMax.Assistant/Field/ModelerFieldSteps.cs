@@ -480,6 +480,7 @@ public static class ModelerFieldSteps
             var names = a["unused"]!.AsArray().Select(x => x!["name"]!.GetValue<string>()).ToList();
             FieldContext.Expect(names.Contains("CPM-US-R") && names.Contains("CPM-UM2") && !names.Contains("CPM-C400"), "the list is not right: " + string.Join(", ", names));
         }, "tool unused_definitions");
+        ctx.Tool("definition_usage", """{"kind":"material","name":"CPM-UM2"}""", a => FieldContext.Expect(a["used"]!.AsArray().Any(x => x!["name"]?.GetValue<string>() == "CPM-US-R"), "the section made of it is not named: " + a.ToJsonString()), "tool definition_usage");
         ctx.Refused("delete_unused_definitions", """{"items":[{"kind":"frame_section","name":"CPM-C400"}]}""", "CPM-C400", "tool delete_unused_definitions keeps a section in use");
         ctx.Tool("delete_unused_definitions", """{"items":[{"kind":"shell_section","name":"CPM-US-R"},{"kind":"material","name":"CPM-UM2"}]}""", a =>
             FieldContext.Expect(!modeler.AreaSections().Contains("CPM-US-R") && !modeler.Materials().Contains("CPM-UM2") && modeler.Materials().Contains("CPM-C45"), "not deleted, or too much: " + a.ToJsonString()), "tool delete_unused_definitions, only the ones named");

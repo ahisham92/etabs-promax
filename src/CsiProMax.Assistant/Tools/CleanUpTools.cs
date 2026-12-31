@@ -36,6 +36,10 @@ public static class CleanUpTools
             "Lists the materials, frame sections, slab/wall/deck sections and tendon sections that nothing in the model uses: no object, auto select list, nonprismatic or section designer part, bar, tendon, overwrite or design preference. used_by names the other unused ones a definition is part of: it goes only together with them. Changes nothing.",
             """{"type":"object","properties":{}}""",
             Ask.Never, Unused),
+        new("definition_usage",
+            "Says what uses one material or section (Material Usage): used lists each section made of it (kind, name) and every other place of the model that names it (place: the table or part of the model, count). Empty when nothing uses it. Changes nothing.",
+            """{"type":"object","required":["kind","name"],"properties":{"kind":{"type":"string","enum":["material","frame_section","shell_section","tendon_section"]},"name":{"type":"string"}}}""",
+            Ask.Never, Usage),
         new("delete_unused_definitions",
             "Deletes the unused sections and materials of unused_definitions, in one step (one Undo). Give 'items' to delete only some; left out, all of the list. One that is in use stops the whole step and is named. Show the user the list first.",
             """{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","required":["kind","name"],"properties":{"kind":{"type":"string","enum":["material","frame_section","shell_section","tendon_section"]},"name":{"type":"string"}}}}}}""",
@@ -169,6 +173,20 @@ public static class CleanUpTools
         if (x.About.Length > 0) o["about"] = x.About;
         if (x.HeldBy.Count > 0) o["used_by"] = new JsonArray([.. x.HeldBy.Select(h => (JsonNode)new JsonObject { ["kind"] = NameKinds.WordOf(h.Kind), ["name"] = h.Name })]);
         return o;
+    }
+
+    static JsonNode Usage(JsonElement a, ICsiLink e)
+    {
+        var m = Offline(e).Model;
+        var name = a.Need("name");
+        if (!NameKinds.Words.TryGetValue(a.Need("kind"), out var k) || (k.Kind & UnusedDefinitions.Kinds) == 0) throw new ToolInputException("kind is material, frame_section, shell_section or tendon_section.");
+        if (!NameKinds.Names(m, k.Kind).Contains(name)) throw new ToolInputException($"There is no {k.One} '{name}'.");
+        return new JsonObject
+        {
+            ["kind"] = a.Need("kind"), ["name"] = name,
+            ["used"] = new JsonArray([.. UnusedDefinitions.Users(m, k.Kind, name).Select(u => (JsonNode)(u.Kind == NameKind.None
+                ? new JsonObject { ["place"] = u.Place, ["count"] = u.Count } : new JsonObject { ["kind"] = NameKinds.WordOf(u.Kind), ["name"] = u.Name }))]),
+        };
     }
 
     static JsonNode Unused(JsonElement a, ICsiLink e)
