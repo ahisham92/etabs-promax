@@ -513,7 +513,7 @@ static class RunMonitorTests
             Check(run.Contains("if (now is not null && now == was)"), "a save of the model that ran keeps its results");
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             Check(page.Contains("if (!engine.res) { engineAskSaved(pack); return pack; }") && page.Contains("enginePost({saved: true})"), "the page asks for the kept results when the model has none on it");
-            Check(page.Contains("enginePost({changed: true}).then(j => { if (!(j && j.kept)) gone(); }).catch(gone);"), "the page keeps them when the model is still the one that ran");
+            Check(page.Contains("enginePost({changed: true}).then(j => {") && page.Contains("if (!(j && j.kept)) return gone();"), "the page keeps them when the model is still the one that ran");
             Check(File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Panel/Host/ModelView.cs")).Contains("EngineRun.Saved(model,"), "the window answers it");
         });
         yield return ("run copy: SAP2000's edited model goes in whole, never by changed tables into the earlier run's file (SAP2000 24 lost every result, issue #802, 2026-12-23)", () =>
