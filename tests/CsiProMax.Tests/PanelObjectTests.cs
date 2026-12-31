@@ -353,6 +353,40 @@ static class PanelObjectTests
             Check(read.SequenceEqual([new("B11-CI", "L2", "Beam-Beam", "Shear", "Bolted", "Vertical Plate (Partial Depth)", "M32", 0.527811), new("B8-CJ", "L2", "Beam-Column", "Moment", "Bolted", "Beam Column Moment Minor Axis", "M32", 1.25)]), string.Join("; ", read));
             Check(read[1] is { Member: "B8", End: "J" }, "the beam and its end");
         });
+        yield return ("steel connections: a model saved just now is waited for while the program still writes it, and the file of before is not taken", () =>
+        {
+            // ETABS 23.2 answers the save before its file can be read (four runs on the PC, 2026-12-31): the run read no connection of files that held them all.
+            byte[] Model(params string[] names)
+            {
+                var part = new List<byte> { 0, 0, 1 };
+                void T(string t) { part.Add((byte)t.Length); part.AddRange(System.Text.Encoding.ASCII.GetBytes(t)); }
+                void I(params int[] n) { foreach (var v in n) part.AddRange(BitConverter.GetBytes(v)); }
+                foreach (var name in names)
+                {
+                    T("CSI.SteelConnectionDesigner.cBeamBeamGeneralConnection"); I(1, 1, 4); T(name); T("L2"); T("Shear"); T("Bolted"); part.AddRange([1, 1]); T("AutoDepth");
+                    part.AddRange(BitConverter.GetBytes(250d)); part.AddRange(BitConverter.GetBytes(750d)); I(1); part.AddRange(BitConverter.GetBytes(0.5)); part.AddRange(BitConverter.GetBytes(0d));
+                    T("CSI.SteelConnectionDesigner.cPreferences"); I(4, 3, 4); T("Template"); T("Block"); I(1); T("M32");
+                }
+                return part.ToArray();
+            }
+            List<ConnectionResult> Own(string p) { using var f = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); var b = new byte[f.Length]; f.ReadExactly(b); return b.Length < 3 ? throw new InvalidDataException("half a file") : ConnectionResults.ReadSection(b); }
+            var path = Temp();
+            File.WriteAllBytes(path, Model("B1-CI"));
+            var before = File.GetLastWriteTimeUtc(path);
+            var writes = Task.Run(() =>
+            {
+                Thread.Sleep(400);
+                using (var f = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None)) { Thread.Sleep(500); f.Write(Model("B2-CI", "B3-CJ")); }
+            });
+            var read = ConnectionResults.ReadSaved(path, before, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(20), read: Own);
+            writes.Wait();
+            Check(read.Select(r => r.Name).SequenceEqual(["B2-CI", "B3-CJ"]), string.Join(", ", read.Select(r => r.Name)));
+            File.WriteAllBytes(path, Model());
+            Check(ConnectionResults.ReadSaved(path, before, TimeSpan.FromMilliseconds(300), TimeSpan.FromSeconds(20), read: Own).Count == 0, "a finished file with none has none");
+            var said = "";
+            try { ConnectionResults.ReadSaved(path, File.GetLastWriteTimeUtc(path), TimeSpan.Zero, TimeSpan.FromMilliseconds(300), read: Own); } catch (IOException ex) { said = ex.Message; }
+            Check(said.Contains("was not written again", StringComparison.Ordinal), "a save that never came is said: " + said);
+        });
         // The saves of ETABS Ultimate 23.2 of 2026-12-30 (one-check/results: ULT with a slab panel, a support line, slab rebar and strips, DSL with
         // the design settings), not in the public repo. CPM_ETABS_ULT is that results folder.
         if (Environment.GetEnvironmentVariable("CPM_ETABS_ULT") is { Length: > 0 } ultimate && Directory.Exists(Path.Combine(ultimate, "ULT")))
