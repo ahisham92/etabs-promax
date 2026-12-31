@@ -328,7 +328,7 @@ origin has SAP2000's joints, areas and section. What those files do not show:
 | --- | --- | --- |
 | Pipes and Plates' Straight pipe placed by Locate, in a new model or an existing one | SF1-pipe, the pipe added at the origin: the same joints, areas and section, and no grid lines of its own | The pipe added with a place and a turn |
 | Advanced Report Writer: SAP2000's logo and licence line are not put in; whether a table's numbers are written in full (SAP2000's option Unformatted, which it remembers). SAP2000's own .fmt is read and written (its default file's 261 tables go back byte for byte), but a sort is carried, not read or written, and that a report in SAP2000 follows the .fmt's decimals and alignment as ours does is not seen; named reports are the Engine's own files | C12's report of sections, texts, a picture, a cover page and a contents list, in all three kinds (2026-12-31): the same but for what is named here | One .fmt with a sort |
-| Access files (.mdb, .accdb) of the tables, in SAP2000's and ETABS's Import and Export, Automatic Tabular Output and the Advanced Report Writer: written and read by the Engine itself (JetFile.cs), a field of numbers as doubles and every other as text | The format, checked with two other readers of Access files (Jackcess, mdbtools) on 403 tables with 70,404 rows, 2026-12-31 | SAP2000 opening one of ours, and one of its own: which fields it makes text (asked for in CK3) |
+| Access files (.mdb, .accdb) of the tables, in SAP2000's and ETABS's Import and Export, Automatic Tabular Output and the Advanced Report Writer: written and read by the Engine itself (JetFile.cs), each field a double, a whole number or text as SAP2000's own export has it (access-fields-sap2000.txt; ETABS's by the same rule) | The format, checked with two other readers of Access files (Jackcess, mdbtools) on 403 tables with 70,404 rows, 2026-12-31. SAP2000's own export of the same day: all 119 tables are read, and every one of the 997 fields is written as the same kind | SAP2000 opening one of ours: it stopped with Error 91 on the first one, which had numbers as text (corrected, asked for again in CK5). ETABS's own Access export |
 
 ## SAP2000 26.3's own file (.SDB): loads, cases and objects
 
@@ -362,9 +362,10 @@ SAP2000 26.3 takes only a linear static case as a hyperstatic case's base: its o
 A history in the frequency domain (2026-12-31): interpolated damping, the time step adjustment (None, Increase and Decrease, the only
 words SAP2000 26.3 takes), soil profiles and soil-structure interaction are SAP2000's own: taken out of its files (CK3-damping, -adjust,
 -profiles, -soil) and put back by the Engine, the records are the same. SAP2000's table import keeps one wave composition ratio at
-frequency 0, with equal shares, whatever is typed; the Engine writes the ratios typed for each frequency into the file. What is left: the
-order of the four choices of the response interpolation (even steps, modal frequencies, deviations, specified ones), which stand off in
-every save; one case with each on, saved, closes it. The forms (Soil-Structure Interaction, Soil Profiles) are made without a picture, by
+frequency 0, with equal shares, whatever is typed; the Engine writes the ratios typed for each frequency into the file, and SAP2000 opened
+it, listed both ratios and saved every record of it the same (CK4-ssi). SAP2000's own table of the response interpolation names the case
+and none of its values, whatever they are, so the order of its four choices (even steps, modal frequencies, deviations, specified ones)
+is seen in its form only: the form of the three cases of CK4-ssi, pictured, closes it. The forms (Soil-Structure Interaction, Soil Profiles) are made without a picture, by
 the fields of SAP2000's tables.
 
 Proven on 2026-12-23 by SAP2000 26.3 opening 49 files the Engine wrote and saving them again (NP4, one kind a file). 37 came back with
@@ -381,7 +382,8 @@ A reference line in another system (C14) was the one file SAP2000 did not open. 
 the new system had no plan lines. Both are now written as SAP2000's own (DD2), and SAP2000 opened the new file, with A07 and A01 written
 again, and kept every record. A system with no X, Y or Z line, or a cylindrical one, is made as SAP2000 26.3 makes it (CK3-ref-none, -cyl,
 -cyl-none, 2026-12-31, the same records): an axis without lines gets one at 0 without a name, and the line's drawing points stand in the
-global system. A cylindrical system of three angles or more is not in a save; the save says so.
+global system. SAP2000 opened and saved the Engine's own files of all three, and of a cylindrical system of three angles (CK4, 2026-12-31):
+every row of every table is the same, 0 different.
 
 ## SAP2000: proven on 2026-12-31
 
