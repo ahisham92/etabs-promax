@@ -206,17 +206,20 @@ public sealed partial class EdbEdits
         {
             if (record[i] is null)
             {
-                // The number after the material is 1 on every fiber of WH9's hinge, the new one too, and 2 on those of the second wall's.
-                if (held[0].Items![1].Number != 1) throw Refused($"a fiber added to hinge {name}: no save shows the number a new fiber takes there");
+                // The number after the material is its stress-strain curve: 1, or 2 in the ends of a wall with bars given there. A new
+                // fiber takes 1 beside fibers of either (WH9, WH14).
                 var added = held[0].Clone();
-                added.Items![5].Number = 0;
+                added.Items![1].Number = 1;
+                added.Items[5].Number = 0;
                 added.Field("Stresses")!.Items = null;
                 record[i] = added;
             }
             var (area, at, material) = (record[i]!.Field("Area")!, record[i]!.Field("Coord2")!, record[i]!.Field("Material")!);
             if (area.Double != to[i].Area) SetDouble(area, to[i].Area);
             if (at.Double != to[i].Coord2) SetDouble(at, to[i].Coord2);
-            if (MaterialNameAt(Model, material.Number) != to[i].Material) material.Number = MaterialOf(to[i].Material).Number;
+            if (MaterialNameAt(Model, material.Number) == to[i].Material) continue;
+            if (record[i]!.Items![1].Number != 1) throw Refused($"another material on a fiber of hinge {name} that has its material's second curve: no save shows the curve it takes");
+            material.Number = MaterialOf(to[i].Material).Number;
         }
         own.Field("Fibers")!.Items = [.. record.Select(f => f!)];
         own.Field("NFibers")!.Number = to.Count;

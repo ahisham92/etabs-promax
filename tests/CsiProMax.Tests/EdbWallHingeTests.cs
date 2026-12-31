@@ -105,12 +105,13 @@ static class EdbWallHingeTests
             ("a copy", "WH5", m => GeneratedHinges.Copy(m, "W1H1", "FH1")), ("another name", "WH7", m => GeneratedHinges.Rename(m, "W1H1", "MYH")), ("a copy of ETABS's own", "WH8", m => GeneratedHinges.Copy(m, "W2H1", "FH1")),
             ("a fiber more", "WH9", m => GeneratedHinges.SetFibers(m, "W1H1", [.. m.GeneratedHinges![0].Fibers.Select((f, i) => i == 15 ? f with { Area = 229.99999999999994 } : f), new(29999.999999999993, 1000, "4000Psi", 0)])),
             ("a fiber less", "WH10", m => GeneratedHinges.SetFibers(m, "W1H1", [.. m.GeneratedHinges![0].Fibers.Skip(1).Select((f, i) => i == 2 ? f with { Area = 93519.99999999999 } : f)])),
+            ("a fiber more on the second wall", "WH14", m => { GeneratedHinges.Convert(m, "W2H1"); GeneratedHinges.SetFibers(m, "W2H1", [.. m.GeneratedHinges!.Find(h => h.Name == "W2H1")!.Fibers.Select((f, i) => i is 0 or 16 ? f with { Coord2 = i == 0 ? -1406.3 : 1406.3 } : f), new(29999.999999999993, 1000, "4000Psi", 0)]); }),
             ("a delete", "WH11", m => GeneratedHinges.Delete(m, "FH1")),
         })
             yield return ($"edb wall hinges: {what} is saved as ETABS saves it, and again changes nothing", () =>
             {
                 string Theirs(string name) => Path.Combine(Path.GetDirectoryName(File1)!, name);
-                var from = Theirs(theirs == "WH11" ? "WH5.EDB" : "WH3.EDB");
+                var from = Theirs(theirs == "WH11" ? "WH5.EDB" : theirs == "WH14" ? "WH.EDB" : "WH3.EDB");
                 var m = EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(from)));
                 change(m);
                 var (one, two) = (Path.Combine(Path.GetTempPath(), $"cpm-{theirs}-{Guid.NewGuid():N}.EDB"), Path.Combine(Path.GetTempPath(), $"cpm-{theirs}-{Guid.NewGuid():N}.EDB"));
