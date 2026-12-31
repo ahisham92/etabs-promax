@@ -312,6 +312,10 @@ static class SolvedEndsTests
             // CW2 of 2026-12-31: every in-plane force of the slab is rounding, 1E-12 beside moments of 5
             static NumericResults.Read Flat(double angle) => new() { Rows = 1, Texts = { ("Elm", ["1"]) }, Numbers = { ("FMax", [3e-12]), ("FMin", [-1e-12]), ("FAngle", [angle]), ("M11", [5.0]) } };
             Check(Combos.Compare(Flat(1), Flat(89)).First(x => x.Field == "FAngle").Diff == 0, "forces of nothing but rounding have no direction");
+            // the twist of beams that are not twisted, beside their bending in N-mm; and a real difference of the bending
+            NumericResults.Read Beams(double t, double m) => new() { Rows = 2, Texts = [("Obj", ["1", "2"])], Numbers = [("T", [t, 0]), ("M3", [m, 3.2e8])] };
+            Check(Combos.Compare(Beams(0.0003611, 5), Beams(0.00036108, 5)).All(x => x.Diff == 0), "a twist that is rounding");
+            Check(Combos.Compare(Beams(4, 5), Beams(3, 5)).First(x => x.Field == "T").Diff == 1 && Combos.Compare(Beams(0, 5), Beams(0, 5000)).First(x => x.Field == "M3").Diff == 4995, "and one that is not");
             Check(Off(5, 1) > 80, "a force has");
         });
 
