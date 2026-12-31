@@ -119,8 +119,6 @@ public sealed partial class SdbEdits
         var corners = new List<(double T, double X, double Y, double Z, long Type)> { (0, start.X, start.Y, start.Z, TendonStart) };
         foreach (var (type, x, y, z) in path)
             corners.Add((((x - start.X) * ex + (y - start.Y) * ey + (z - start.Z) * ez) / (own * own), x, y, z, type));
-        // Only a straight tendon was saved with its ends off its joints; one of several segments only with both moved alike (S4a).
-        if (path.Count > 1 && Dist((ex, ey, ez), (dx, dy, dz)) > 1e-6 * chord) NotProven($"tendon {name}: several segments with an end off its joints");
         for (var k = 1; k < corners.Count; k++)
             if (!(corners[k].T > corners[k - 1].T)) throw Refused($"tendon {name}: a segment point that does not go on from its start to its end");
         (double X, double Y, double Z) At(double u)

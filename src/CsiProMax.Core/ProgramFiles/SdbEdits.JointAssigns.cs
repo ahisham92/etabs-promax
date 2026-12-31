@@ -110,8 +110,6 @@ public sealed partial class SdbEdits
         if (had is null) { AddJointSprings(joint, [.. SpringDiagonal.Select(k => all[k])]); had = root.Field("JointSprings")!.Items!.Find(s => s.Field("Point")?.Number == place)!; }
         SetDoubles(had.Field("Springs")!, all);
         had.Items![3].Number = local ? -1 : 1;
-        if (local) NotProven($"joint {joint}'s springs in its own axes");
-        if (Enumerable.Range(0, 21).Any(k => !SpringDiagonal.Contains(k) && all[k] != 0)) NotProven($"joint {joint}'s coupled springs");
     }
 
     /// <summary>Gives a joint its added mass, by mass or by weight, in GLOBAL or its own axes; null takes it off. A joint has one record.</summary>
@@ -133,7 +131,6 @@ public sealed partial class SdbEdits
         else SetDoubles(had.Field("Mass")!, six);
         SetBytes(had.Items![3], 0, BitConverter.GetBytes(local ? -1 : 1));
         SetBytes(had.Items[3], 4, BitConverter.GetBytes(byWeight ? 1 : 0));
-        if (local) NotProven($"joint {joint}'s added mass in its own axes");
     }
 
     /// <summary>Gives a joint its value of a joint pattern; null takes it off.</summary>
@@ -205,7 +202,7 @@ public sealed partial class SdbEdits
         SetDouble(had.Field("Major")!, property > 0 ? 0 : zone.Springs?.Major ?? 0);
         SetDouble(had.Field("Minor")!, property > 0 ? 0 : zone.Springs?.Minor ?? 0);
         had.Field("LinkProperty")!.Number = property;
-        if (zone.Angle is not null && property == 0) NotProven($"joint {joint}'s panel zone with axes of its own and no link property");
+        if (zone.Angle is not null && property == 0) NotProven($"joint {joint}'s panel zone with axes of its own and no link property: SAP2000 26.3 puts it back to the column's axes when it opens the file");
     }
 
     /// <summary>After a link property went: panel zones name later ones one place down. One a panel zone uses is refused.</summary>

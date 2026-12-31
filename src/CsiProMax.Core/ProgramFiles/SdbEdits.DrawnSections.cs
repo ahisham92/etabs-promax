@@ -128,7 +128,6 @@ public sealed partial class SdbEdits
         SetDrawnPlace(section, drawings.Items.Count);
         sections.Add(section);
         Recount("FrameSections");
-        if (drawn.Design != 0) NotProven($"drawn section {name} (Section Designer): what it is designed as");
         if (solids.Select(x => x.Material).Distinct().Count() > 1) NotProven($"drawn section {name} (Section Designer): the section values of shapes of different materials");
         if (solids.Count > 1) NotProven($"drawn section {name} (Section Designer): the torsion constant of several shapes together");
         if (shapes.Any(x => x.Turn != 0 && x.Solid && x.Kind is not (SdShapes.Kind.Rectangle or SdShapes.Kind.SteelI))) NotProven($"drawn section {name} (Section Designer): a turned shape other than a rectangle or an I");

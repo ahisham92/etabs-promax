@@ -372,6 +372,8 @@ static class SdbDesignTests
             var words = CsiProMax.Assistant.Sap2000.SapDesignAtRun.Words([.. Enumerable.Range(1, 60).SelectMany(f => new[] { At(f, "C1C2C3Option", f < 31 ? "Method 1" : "Method 2"), At(f, "Za", "0.1") })]);
             That(words.Count == 2 && words[0] is { Object: "1", Value: "Method 1" } && words[1] is { Object: "31", Value: "Method 2" }, "each word once: " + string.Join("; ", words));
             That(SapDesign.OwnWord("Aluminum", "C1C2C3Option", 1) == "Method 1 - EC9" && SapDesign.OwnWord("Cold Formed", "C1C2C3Option", 1) is null && SapDesign.PlaceOf("Concrete", 'O', "Eurocode 2-2004", "BracedMinor") is { At: 826 } && SapDesign.InFile("Cold Formed", 'O', "AISI-16", "WithHole"), "the places and words of the PC check");
+            That(SapDesign.ShowsOwnWord("SP 16-13330-2017", "TopLoaded") && !SapDesign.ShowsOwnWord("Chinese 2018", "TopLoaded") && SapDesign.Words("Steel", 'O', "EN 1993-1-1:2005", "C1C2C3Option")[2] == "Method 3 - User Defined"
+                && SapDesign.Words("Steel", 'O', "Italian NTC 2008", "C1C2C3Option")[2] == "Method 3", "SAP2000's words of 2026-12-31");
             Dictionary<string, List<Dictionary<string, string>>> braced = new(StringComparer.OrdinalIgnoreCase)
             {
                 ["CONNECTIVITY - FRAME"] = [new() { ["Frame"] = "7" }], ["FRAME DESIGN BRACING - POINT"] = [new() { ["Frame"] = "7", ["Type"] = "Top", ["DistType"] = "Relative", ["RelDist"] = "0.25" }],

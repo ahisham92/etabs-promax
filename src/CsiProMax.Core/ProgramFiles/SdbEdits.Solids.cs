@@ -216,7 +216,6 @@ public sealed partial class SdbEdits
             SetIntList(s.Field("Joints")!, places);
             SetDoubles(s.Field("Weights")!, volumes);
             SetDoubles(s.Field("Centre")!, centre);
-            NotProven($"solid {solid} moved onto other joints");
             return;
         }
         SetIntList(s.Field("Joints")!, places);

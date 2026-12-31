@@ -473,7 +473,7 @@ public static class SdbModel
                         var n = BitConverter.ToInt32(blocks[p.Block], p.At);
                         // SAP2000's own table leaves torsion out until a user has set it (Model-B's export).
                         if (n >= 0 && item.Name == "CTorsion") continue;
-                        if (n > 0 && SapDesign.ShowsOwn.Contains(item.Name) && SapDesign.Words(kind.Kind, 'O', code, item.Name) is var own && n <= own.Length && own[n - 1].Length > 0) Add(row, item.Name, SapDesign.OwnWord(kind.Kind, item.Name, n) ?? own[n - 1], From(p) + " (minus the number when set)");
+                        if (n > 0 && SapDesign.ShowsOwnWord(code, item.Name) && SapDesign.Words(kind.Kind, 'O', code, item.Name) is var own && n <= own.Length && own[n - 1].Length > 0) Add(row, item.Name, SapDesign.OwnWord(kind.Kind, item.Name, n) ?? own[n - 1], From(p) + " (minus the number when set)");
                         else if (n < 0 && p.Type == 'B') Add(row, item.Name, Name(rebars, -(long)n, $"{kind.Kind} overwrite {i + 1}'s bar"), From(p) + " (minus the bar's place when set)");
                         else if (n >= 0) Add(row, item.Name, "Program Determined", From(p) + " (minus the number when set)");
                         else if (p.Type == 'S') Add(row, item.Name, Name(sections, -(long)n, $"{kind.Kind} overwrite {i + 1}'s design section"), From(p) + " (minus the section's place when set)");
