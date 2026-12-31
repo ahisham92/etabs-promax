@@ -629,14 +629,43 @@ public sealed partial class SdbEdits
         Unlocked();
         var list = HingeProperties();
         var p = list.FindIndex(h => h.Field("Name")?.Text == name);
-        if (p >= 0 && HingesOnFrames().Any(b => System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(b) == p + 1)) throw Refused($"a change to hinge property {name}, which frames have; no save shows their generated hinges changed");
         var (hinge, why) = HingeOf(rows, p >= 0 ? HingeBody.Read(list[p].Items![^1].Bytes) : null, HingeMaterialPlace, MaterialName, InKn);
         if (hinge is null) throw Refused($"hinge property {name} {why}");
         // A new one stands before the hinges generated for frames, not last (Y1d).
         if (p < 0) { AddDefaultHingeM3(name); p = list.FindIndex(h => h.Field("Name")?.Text == name); }
         list[p].Items![^1].Bytes = hinge.Bytes();
+        MakeAgain(list, p, name);
         if (hinge.Type is 7 or 10 && rows.Tables.Any(t => t.Table.StartsWith(T12, StringComparison.OrdinalIgnoreCase) && t.Rows.Count > 0))
             NotProven($"hinge property {name} with a typed {HingeTypes[hinge.Type]} surface: only P-M3 and M2-M3 ones were in a save");
+    }
+
+    /// <summary>The hinges generated for frames from a property that changed, made again from it as SAP2000 26.3 did when an interacting
+    /// hinge was given a third angle (NPQ8 D2-angles-1, 2026-12-31): each keeps its name, its frame and its place on it.</summary>
+    void MakeAgain(List<Value> list, int p, string name)
+    {
+        var frames = List("Frames");
+        if (!root.Field("BR")!.Items!.Any(v => v.Field("FrameHinges") is not null)) return;
+        var assigns = HingeList();
+        var again = new List<(Value Hinge, byte[] Bytes)>();
+        for (var i = 0; i < assigns.Count; i++)
+            foreach (var on in assigns[i].Field("Hinges")?.Items ?? [])
+            {
+                var b = on.Items![0].Bytes;
+                if (System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(b) != p + 1 || System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(4)) is not (> 0 and var made)) continue;
+                var own = Item(list, made, "generated hinge");
+                var frame = Item(frames, i + 1, "frame");
+                var label = frame.Items![FName].Text;
+                var bytes = MadeForFrame(list[p].Items![^1].Bytes, name, frame, label, PlaceOf(on));
+                own.Items![^1].Bytes[^19..].CopyTo(bytes, bytes.Length - 19); // which property, generated, and the frame
+                if (MayNotDrop(assigns[i]))
+                {
+                    var whole = Clone(own);
+                    whole.Items![^1].Bytes = bytes;
+                    bytes = DropChanged(list[p], whole, true, label);
+                }
+                again.Add((own, bytes));
+            }
+        foreach (var (h, bytes) in again) h.Items![^1].Bytes = bytes;
     }
 
     /// <summary>All of a hinge's rows with the ones given in them, SAP2000's defaults in the rest; null when no save shows them.</summary>

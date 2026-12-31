@@ -127,7 +127,9 @@ public static class ExtrasDefs
     public static readonly string[] Axes = ["X", "Y", "Z", "Auto"];
     public static readonly string[] GlobalDofs = ["UX", "UY", "UZ", "RX", "RY", "RZ"];
     public static readonly string[] LocalDofs = ["U1", "U2", "U3", "R1", "R2", "R3"];
-    public static readonly string[] StandardVehicles = ["HL-93K", "HL-93M", "HL-93S", "HS20-44", "HS15-44", "H20-44", "H15-44", "P5", "P7", "P9", "P11", "P13"];
+    /// <summary>The last five are SAP2000's own names (its table Vehicles 1): n is the scale factor, 20 for an HS20-44, and L is the lane load. A file with one lost its
+    /// vehicle and the classes that name it here (NPQ8 V1, 2026-12-31).</summary>
+    public static readonly string[] StandardVehicles = ["HL-93K", "HL-93M", "HL-93S", "HS20-44", "HS15-44", "H20-44", "H15-44", "P5", "P7", "P9", "P11", "P13", "HSn-44", "Hn-44", "HSn-44L", "Hn-44L", "AML"];
 
     /// <summary>Those of them SAP2000 gives a dynamic allowance (its field list, 2026-12-30: also HL-93LB, HL-93F, P9-F and P15, which are not in the list above).</summary>
     public static readonly string[] DynamicVehicles = ["HL-93K", "HL-93M", "HL-93S"];
