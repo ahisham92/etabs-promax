@@ -314,7 +314,7 @@ public sealed partial class SdbEdits
             "LinesFrmDL", "LinesTendon", "Points", "Releases", "Restraints", "ShadowLines", "SolidEdge", "SolidF1", "SolidF2", "SolidF3", "SolidF4",
             "SolidF5", "SolidF6", "SpringLinks"],
         ["OPTIONS - COLORS - OUTPUT"] = ["Contour1", "Contour10", "Contour11", "Contour12", "Contour13", "Contour14", "Contour15", "Contour2",
-            "Contour3", "Contour4", "Contour5", "Contour6", "Contour7", "Contour8", "Contour9", "DFillNeg", "DFillPos", "DFillRPos", "Ratio1",
+            "Contour3", "Contour4", "Contour5", "Contour6", "Contour7", "Contour8", "Contour9", "DFillNeg", "DFillPos", "DFillRNeg", "DFillRPos", "Ratio1",
             "Ratio2", "Ratio3", "Ratio4", "Ratio5", "RatioNotC", "RatioVal1", "RatioVal2", "RatioVal3", "RatioVal4", "Transpare"],
         ["PREFERENCES - ALUMINUM DESIGN - AA 2015"] = ["Bridge", "UseLatFact"],
         ["PREFERENCES - COLD FORMED DESIGN - AISI-16"] = ["UseLatFact"],

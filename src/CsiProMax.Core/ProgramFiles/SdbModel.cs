@@ -512,7 +512,11 @@ public static class SdbModel
             var both = items.Any(i => i.Name == "Provision") && SapDesign.PlaceOf(kind, 'P', code, "Provision") is { } at ? BitConverter.ToInt32(b, at.At) : 0;
             foreach (var item in items)
             {
-                if (SapDesign.PlaceOf(kind, 'P', code, item.Name) is not { } p) continue;
+                if (SapDesign.PlaceOf(kind, 'P', code, item.Name) is not { } p)
+                {
+                    if (SapDesign.OnlyWord(kind, 'P', code, item.Name) is { } only) Add(row, item.Name, only, "SAP2000's one choice");
+                    continue;
+                }
                 if (both == 1 && item.Name.StartsWith("Omega", StringComparison.Ordinal) && item.Name != "Omega0" || both == 2 && item.Name.StartsWith("Phi", StringComparison.Ordinal)) continue;
                 if (p.Type == 'D') { if (SapDesign.Sane(BitConverter.ToDouble(b, p.At))) Number(row, own.Record, b, item.Name, p.At); }
                 else if (p.Type == 'I') Number(row, own.Record, b, item.Name, p.At, whole: true);
@@ -767,9 +771,10 @@ public static class SdbModel
                 var b = raw.Bytes;
                 Add(row, "DFillPos", ColorOrNumber(BitConverter.ToInt32(b, 104)), $"{displayRecords[d]}.0 bytes 104-107");
                 Add(row, "DFillNeg", ColorOrNumber(BitConverter.ToInt32(b, 108)), $"{displayRecords[d]}.0 bytes 108-111");
-                // The export gives the same place for both (sap-vars v222: 1010 and 1010 written, 1011 kept in bytes 116-119).
+                // SAP2000 has the two range colours in two places (a new model: 9498256 and 9109504), and takes them so from its table (sap-vars v222: 1010 and 1011). Its export alone gives the
+                // positive one for both, so an .sdb is read as it is and not as its export says (2026-12-31).
                 Add(row, "DFillRPos", ColorOrNumber(BitConverter.ToInt32(b, 112)), $"{displayRecords[d]}.0 bytes 112-115");
-                Add(row, "DFillRNeg", ColorOrNumber(BitConverter.ToInt32(b, 112)), $"{displayRecords[d]}.0 bytes 112-115 (or DFillRPos: SAP2000 keeps DFillRNeg as DFillRPos, sap-vars v222, w002)");
+                Add(row, "DFillRNeg", ColorOrNumber(BitConverter.ToInt32(b, 116)), $"{displayRecords[d]}.0 bytes 116-119");
             }
         }
 

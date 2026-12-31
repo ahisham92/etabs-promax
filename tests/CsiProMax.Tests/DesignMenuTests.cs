@@ -131,7 +131,7 @@ static class DesignMenuTests
             });
         });
 
-        yield return ("design menu: SAP2000's picks are saved into the .SDB, targets beside it (real file)", () =>
+        yield return ("design menu: SAP2000's picks are saved into the .SDB, bracing and targets too (real file)", () =>
         {
             if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGN") is not { Length: > 0 } file) return;
             On(file, (link, again) =>

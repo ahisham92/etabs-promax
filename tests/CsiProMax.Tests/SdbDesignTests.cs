@@ -320,11 +320,10 @@ static class SdbDesignTests
                 ["FRAME DESIGN BRACING - POINT"] = [new() { ["Frame"] = "7", ["Type"] = "Top", ["DistType"] = "Relative", ["RelDist"] = "0.5" }],
             };
             var made = Made();
-            var said = CsiProMax.Assistant.Sap2000.SapDesignAtRun.DesignTargetsSaid(made);
             var put = CsiProMax.Assistant.Sap2000.SapDesignAtRun.ToPut(made, new HashSet<string>());
             That(put.Count > 0 && put.TrueForAll(i => i.Table.StartsWith("FRAME DESIGN BRACING", StringComparison.OrdinalIgnoreCase)), "sent: " + string.Join(", ", put.Select(i => i.Table).Distinct()));
-            That(said is not null && said.Contains("DEAD") && said.Contains("MODAL"), "named in the Run Report");
-            That(SapKept.Said(SapKept.TakeOut(Made())) is var saved && saved.Contains("type them in SAP2000's own form") && saved.Contains("bracing"), "the save: " + saved);
+            // Both go into the .sdb since 2026-12-31, so nothing of them is left to keep or to send.
+            That(SapKept.ForTheRun(Made()).TrueForAll(k => !SapKept.IsDesignTarget(k.Table)), "for the Run");
             var link = new SafeMemory(new CsiProMax.Assistant.Etabs.MemoryEtabs(), new object(), CsiProMax.Assistant.Etabs.CsiProgram.Sap2000);
             foreach (var table in new[] { DesignSelections.SapDisplacementTargets, DesignSelections.SapPeriodTargets })
             {
@@ -345,6 +344,99 @@ static class SdbDesignTests
             finally { File.Delete(file); }
         });
         // A model with a point brace and a braced length, as SAP2000 26.3 saved it (K1, 2026-12-30): each record of one is shorter, and the file did not open.
+        // SAP2000 26.3's own save after a target in each of its two forms (2026-12-31): case PX, the fourth, joint 6, 0.0173; then mode 1 of MODAL, the second, 0.73 s.
+        yield return ("sdb design targets: SAP2000's record is read and written as it saved it", () =>
+        {
+            foreach (var (hex, kind, at, point, mode) in new[] { ("010000000400000006000000" + "6519E25817B7913F" + new string('0', 32) + "00000000" + new string('0', 32) + "01", 1, 4, 6, 0),
+                ("020000000200000000000000" + new string('0', 48) + "01000000" + "5C8FC2F5285CE73F" + new string('0', 16) + "01", 2, 2, 0, 1) })
+            {
+                var bytes = Convert.FromHexString("010E" + Convert.ToHexString("S_Optimization"u8) + "01000000" + hex);
+                var t = RecordLayouts.Shipped("SAP2000").ReadRecord(bytes);
+                That(t.Field("Kind")!.Number == kind && t.Field("Case")!.Number == at && t.Field("Point")!.Number == point && t.Field("Mode")!.Number == mode && t.Field("Active")!.Number == 1, "fields of " + kind);
+                That(kind == 1 ? t.Field("Displacement")!.Double is > 0.01729 and < 0.0174 : t.Field("Period")!.Double == 0.73, "value of " + kind);
+            }
+        });
+        // SAP2000's Chinese 2010 concrete has one word for the column design procedure (its exports of 2026-12-31): shown as SAP2000 shows it, with nothing to keep or to send.
+        yield return ("sdb design: a choice of one word is shown and neither kept nor sent", () =>
+        {
+            const string table = "PREFERENCES - CONCRETE DESIGN - CHINESE 2010";
+            That(SapDesign.OnlyWord("Concrete", 'P', "Chinese 2010", "ColDesign") == "Appendix E" && SapDesign.Choices('P', table)["ColDesign"] is ["Appendix E"], "the form's list");
+            That(SapDesign.OnlyWord("Concrete", 'P', "Chinese 2010", "SeisGrade") is null, "a choice of more words");
+            var t = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase) { ["PROGRAM CONTROL"] = [new() { ["ConcCode"] = "Chinese 2010" }], [table] = [new() { ["ImpFactor"] = "1", ["ColDesign"] = "Appendix E" }] };
+            That(SapKept.TakeOut(t).Count == 0 && t[table][0].Count == 1, "nothing kept");
+        });
+        // What SAP2000 26.3 does itself (PC script G3, 2026-12-31): it keeps no area whose edges cross, turns a lane's span choice off as it opens a file but takes it in the open model,
+        // and puts its own values in TCVN 9386's vertical spectrum.
+        yield return ("sdb save: an area whose edges cross goes off, a lane's span goes in at the Run, and TCVN 9386's vertical values are SAP2000's own", () =>
+        {
+            static Dictionary<string, string> J(string n, string x, string y) => new() { ["Joint"] = n, ["CoordSys"] = "GLOBAL", ["CoordType"] = "Cartesian", ["XorR"] = x, ["Y"] = y, ["Z"] = "5" };
+            static Dictionary<string, string> A(string n, params string[] j) => new() { ["Area"] = n, ["NumJoints"] = "4", ["Joint1"] = j[0], ["Joint2"] = j[1], ["Joint3"] = j[2], ["Joint4"] = j[3] };
+            Dictionary<string, List<Dictionary<string, string>>> Made(params Dictionary<string, string>[] areas) => new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["JOINT COORDINATES"] = [J("1", "0", "0"), J("2", "2", "0"), J("3", "2", "2"), J("4", "0", "2")], ["CONNECTIVITY - AREA"] = [.. areas],
+                ["AREA LOADS - UNIFORM"] = [new() { ["Area"] = "BOW", ["UnifLoad"] = "1" }], ["GROUPS 2 - ASSIGNMENTS"] = [new() { ["GroupName"] = "G", ["ObjectType"] = "Area", ["ObjectLabel"] = "BOW" }, new() { ["GroupName"] = "G", ["ObjectType"] = "Frame", ["ObjectLabel"] = "BOW" }],
+            };
+            var now = Made(A("OK", "1", "2", "3", "4"), A("BOW", "1", "2", "4", "3"));
+            var edits = new List<string>();
+            SdbSave.CrossedAreas(Made(A("OK", "1", "2", "3", "4")), now, edits);
+            That(now["CONNECTIVITY - AREA"].Count == 1 && !now.ContainsKey("AREA LOADS - UNIFORM") && now["GROUPS 2 - ASSIGNMENTS"].Count == 1 && now["JOINT COORDINATES"].Count == 4 && edits is [var said] && said.Contains("area BOW is taken off"), "the crossed area: " + string.Join("; ", edits));
+            var lanes = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase) { ["LANE DEFINITION DATA"] = [new() { ["Lane"] = "L1", ["DiscSpan"] = "Yes", ["DiscSpanFac"] = "5" }, new() { ["Lane"] = "L2", ["DiscSpan"] = "No" }] };
+            That(string.Join(";", CsiProMax.Assistant.Sap2000.SapDesignAtRun.ToPut(lanes, new HashSet<string>()).Select(i => $"{i.Object} {i.Field} {i.Value}")) == "L1 DiscSpan Yes;L1 DiscSpanFac 5", "the lane's span");
+            var m = new StructuralModel { Target = "sap2000" };
+            const string tcvn = "Function - Response Spectrum - TCVN 9386-2012";
+            foreach (var way in new[] { "Vertical", "Horizontal" }) SapFunctions.Set(m, tcvn, way, new Dictionary<string, string> { ["Direction"] = way, ["Ag"] = "0.37", ["Tb"] = "0.07", ["Tc"] = "0.19", ["Td"] = "1.3", ["LBFact"] = "0.27", ["BehaveFact"] = "1.7" }, [(0, 0.2), (1, 0.1)]);
+            string Of(string name) => m.DefinitionTables![tcvn].First(r => r["Name"] == name) is var r ? string.Join(" ", new[] { "AvgOverAg", "Tb", "Tc", "Td", "LBFact", "BehaveFact" }.Select(k => r.GetValueOrDefault(k))) : "";
+            That(Of("Vertical") == "0.9 0.05 0.15 1 0.2 1.7" && Of("Horizontal") == " 0.07 0.19 1.3 0.27 1.7", Of("Vertical") + " / " + Of("Horizontal"));
+        });
+        if (Environment.GetEnvironmentVariable("CPM_SAP_G3") is { Length: > 0 } g3)
+            yield return ("sdb design: what SAP2000's own tables set is read from its saves (PC script G3, real files)", () =>
+            {
+                List<string?> All(string file, string table, string field) => [.. (Rows(Path.Combine(g3, file + ".sdb")).GetValueOrDefault(table) ?? []).Where(r => r.ContainsKey(field)).Select(r => r[field]).Distinct()];
+                const string steel = "OVERWRITES - STEEL DESIGN - CHINESE 2018", colours = "OPTIONS - COLORS - OUTPUT";
+                foreach (var (file, table, field, value) in new[] { ("G4-fict", steel, "FictShear", "Yes"), ("G4-elem", steel, "ElemType", "Beam"), ("G4-truss", steel, "ElemType", "Truss"), ("G6-5", "LANE DEFINITION DATA", "DiscSpanFac", "5") })
+                    That(All(file, table, field) is [{ } got] && got == value, $"{file} {field}: {string.Join(", ", All(file, table, field))}");
+                That(Rows(Path.Combine(g3, "G5-1.sdb"))[colours][0]["DFillRNeg"] == "Red", "the negative range colour set alone");
+            });
+        if (Environment.GetEnvironmentVariable("CPM_SAP_TARGETS") is { Length: > 0 } targetFile)
+            yield return ("sdb design targets: taken away and given again they are SAP2000's own records, and they follow their case and joint (real file)", () =>
+            {
+                const string D = "STEEL FRAME DESIGN LATERAL DISPLACEMENT TARGETS", P = "STEEL FRAME DESIGN TIME PERIOD TARGETS";
+                static string Text(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("; ", new[] { D, P }.SelectMany(n => t.GetValueOrDefault(n) ?? []).Select(r => string.Join(" ", r.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => k.Key + "=" + k.Value))));
+                static string Whole(Value v) => $"{v.Kind} {v.Number} {Convert.ToHexString(v.Bytes ?? [])} [{string.Join(",", (v.Items ?? []).Select(Whole))}]";
+                static string Records(string f) => ProgramModel.ReadOnly(ProgramFile.Read(File.ReadAllBytes(f))).Section(1) is var m ? Whole(m.Field("DisplacementTargets")!) + Whole(m.Field("PeriodTargets")!) : "";
+                var rows = Rows(targetFile);
+                const string want = "Active=Yes MaxDispl=0.0173 PointObj=6 StaticCase=PX; Active=Yes ModalCase=MODAL ModeNum=1 Period=0.73";
+                That(Text(rows) == want, "read: " + Text(rows));
+                var folder = Directory.CreateTempSubdirectory("cpm-target").FullName;
+                try
+                {
+                    string At(string n) => Path.Combine(folder, n + ".sdb");
+                    var none = Rows(targetFile); none.Remove(D); none.Remove(P);
+                    var saved = SdbSave.Save(targetFile, none, At("a"));
+                    That(saved.Written && saved.Edits.Contains("no steel design target") && saved.Kept.Count == 0, "taken away: " + string.Join("; ", saved.Refused.Concat(saved.Edits)));
+                    That(Text(Rows(At("a"))) == "", "none left");
+                    var again = Rows(At("a")); again[D] = rows[D]; again[P] = rows[P];
+                    saved = SdbSave.Save(At("a"), again, At("b"));
+                    That(saved.Written && Text(Rows(At("b"))) == want && !File.Exists(SapKept.FileFor(At("b"))), "given again: " + string.Join("; ", saved.Refused.Concat(saved.Edits)));
+                    That(Records(At("b")) == Records(targetFile), "not SAP2000's own records: " + Records(At("b")));
+                    // The rebar diagram's two range colours: two places, though SAP2000's own export gives the first for both.
+                    const string C = "OPTIONS - COLORS - OUTPUT";
+                    var paint = Rows(targetFile);
+                    That(paint[C][0]["DFillRPos"] == "9498256" && paint[C][0]["DFillRNeg"] == "9109504", $"SAP2000's own range colours: {paint[C][0]["DFillRPos"]}, {paint[C][0]["DFillRNeg"]}");
+                    paint[C][0]["DFillRNeg"] = "4210752";
+                    saved = SdbSave.Save(targetFile, paint, At("c"));
+                    That(saved.Written && Rows(At("c"))[C][0] is var painted && painted["DFillRPos"] == "9498256" && painted["DFillRNeg"] == "4210752", "the negative colour alone: " + string.Join("; ", saved.Refused.Concat(saved.Edits)));
+                    // A case of their own before theirs goes, and one of theirs goes: each stays on its own case or goes with it.
+                    foreach (var (gone, left) in new[] { ("LIVE", want), ("PX", "Active=Yes ModalCase=MODAL ModeNum=1 Period=0.73") })
+                    {
+                        var fewer = Rows(targetFile);
+                        foreach (var t in fewer.Keys.Where(k => k.StartsWith("CASE - ", StringComparison.Ordinal) || k == "LOAD CASE DEFINITIONS").ToList()) { fewer[t].RemoveAll(r => r.GetValueOrDefault("Case") == gone); if (fewer[t].Count == 0) fewer.Remove(t); }
+                        saved = SdbSave.Save(targetFile, fewer, At(gone));
+                        That(saved.Written && Text(Rows(At(gone))) == left, $"without {gone}: " + string.Join("; ", saved.Refused.Concat(saved.Edits)) + " | " + (saved.Written ? Text(Rows(At(gone))) : ""));
+                    }
+                }
+                finally { Directory.Delete(folder, true); }
+            });
         if (Environment.GetEnvironmentVariable("CPM_SAP_BRACED") is { Length: > 0 } bracedFile)
             yield return ("sdb design: a steel frame's lateral bracing is read from the .sdb and written into it, as SAP2000 saved it (real file)", () =>
             {
@@ -367,14 +459,14 @@ static class SdbDesignTests
                     again["FRAME DESIGN BRACING - POINT"] = [new() { ["Frame"] = "DSS1", ["Type"] = "Top", ["DistType"] = "RelDist", ["RelDist"] = "0.4" }, new() { ["Frame"] = "DSC1", ["Type"] = "Top", ["DistType"] = "RelDist", ["RelDist"] = "0.5" }];
                     again["FRAME DESIGN BRACING - UNIFORM"] = [new() { ["Frame"] = "DSS2", ["Type"] = "Bottom", ["DistType"] = "Relative", ["RelDistA"] = "0.2", ["RelDistB"] = "0.7" }];
                     saved = SdbSave.Save(At("a"), again, At("b"));
-                    That(saved.Refused.Count == 0 && saved.Kept.Count > 0 && saved.Kept.All(k => k.Object == "2" || !k.Table.Contains("BRACING", StringComparison.Ordinal)), "given again, a concrete frame's beside the file: " + string.Join("; ", saved.Refused) + " " + SapKept.Names(saved.Kept));
+                    That(saved.Refused.Count == 0 && saved.Kept.All(k => !k.Table.Contains("BRACING", StringComparison.Ordinal)), "given again, a concrete frame's too: " + string.Join("; ", saved.Refused) + " " + SapKept.Names(saved.Kept));
                     static List<Value> Steel(string f) => [.. ProgramModel.ReadOnly(ProgramFile.Read(File.ReadAllBytes(f))).Section(1).All("S_SteelData")];
                     var (own, ours) = (Steel(bracedFile), Steel(At("b")));
                     That(own.Count == ours.Count && own.Zip(ours).All(p => p.First.Items!.Zip(p.Second.Items!).All(x => x.First.Number == x.Second.Number && (x.First.Bytes ?? []).SequenceEqual(x.Second.Bytes ?? [])
                         && (x.First.Items?.Count ?? 0) == (x.Second.Items?.Count ?? 0) && (x.First.Items ?? []).Zip(x.Second.Items ?? []).All(y => (y.First.Bytes ?? []).SequenceEqual(y.Second.Bytes ?? [])))), "the same records as SAP2000's: " + string.Join("; ", own.Zip(ours).Select((p, i) => (i, p.First.Items!.Zip(p.Second.Items!).Select((x, k) => (k, x)).Where(x => x.x.First.Number != x.x.Second.Number || !(x.x.First.Bytes ?? []).SequenceEqual(x.x.Second.Bytes ?? [])).Select(x => x.k).ToList())).Where(x => x.Item2.Count > 0).Take(3).Select(x => $"{x.i}: {string.Join(",", x.Item2)}")));
                     static string Whole(Value? v) => v is null ? "none" : $"{v.Kind} {v.Number} {Convert.ToHexString(v.Bytes ?? [])} [{string.Join(",", (v.Items ?? []).Select(Whole))}]";
                     static Value? Braces(string f) => ProgramModel.ReadOnly(ProgramFile.Read(File.ReadAllBytes(f))).Section(1).Field("BR")?.Field("LateralBraces");
-                    That(Whole(Braces(At("b"))) == Whole(Braces(bracedFile)) && Braces(At("a")) is { Items: null }, "the model's own list is SAP2000's: " + Whole(Braces(At("b"))) + " / " + Whole(Braces(bracedFile)));
+                    That(Braces(At("b"))!.Items!.Where(x => x.Field("Frame")!.Number != 71).Select(Whole).SequenceEqual(Braces(bracedFile)!.Items!.Select(Whole)) && Braces(At("a")) is { Items: null }, "the model's own list is SAP2000's: " + Whole(Braces(At("b"))) + " / " + Whole(Braces(bracedFile)));
                     // A frame before them deleted: the braces stay on their frames.
                     var fewer = Rows(bracedFile);
                     foreach (var rows2 in fewer.Values) rows2.RemoveAll(r => r.GetValueOrDefault("Frame") == fewer["CONNECTIVITY - FRAME"][0]["Frame"] && !ReferenceEquals(rows2, fewer["CONNECTIVITY - FRAME"]));

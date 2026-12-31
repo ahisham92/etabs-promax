@@ -155,6 +155,14 @@ public static class SapFunctions
         return any;
     }
 
+    /// <summary>TCVN 9386's vertical spectrum has values nobody can type: SAP2000 greys them in its form, and puts its own back when others come in through its table (PC script G7, SAP2000 26.3,
+    /// 2026-12-31: 0.63, 0.07, 0.19, 1.3 and 0.27 became these; TCVN 9386:2012 3.2.2.3 and 3.2.2.5). Null for any other function.</summary>
+    static Dictionary<string, string>? Fixed(string table, IReadOnlyDictionary<string, string> values)
+    {
+        if (!table.EndsWith("TCVN 9386-2012", StringComparison.Ordinal) || values.GetValueOrDefault("Direction") != "Vertical") return null;
+        return new Dictionary<string, string>(values, StringComparer.Ordinal) { ["AvgOverAg"] = "0.9", ["Tb"] = "0.05", ["Tc"] = "0.15", ["Td"] = "1", ["LBFact"] = "0.2" };
+    }
+
     /// <summary>Sets a function's rows in a table (taking it out of the others): the parameters go on the first row with
     /// the first point, each other point on a row of its own, as SAP2000 exports them. A field the table does not have
     /// is refused.</summary>
@@ -165,6 +173,7 @@ public static class SapFunctions
         var (x, y) = PointFields(full);
         foreach (var k in parameters.Keys)
             if (!fields.Contains(k, StringComparer.Ordinal) || k == "Name" || k == x || k == y) throw new ArgumentException($"The table \"{full}\" has no field \"{k}\" to set (its fields: {string.Join(", ", fields)}).");
+        if (Fixed(full, parameters) is { } own) parameters = own;
         var alone = points.Count == 0 && ProgramFiles.SapFunctionRecords.Of(full) is { HasPoints: false }; // SAP2000 works out this one's curve
         if (points.Count == 0 && !alone) throw new ArgumentException($"The function {name} has no points.");
         Remove(m, name);
