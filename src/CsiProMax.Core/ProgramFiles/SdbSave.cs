@@ -862,6 +862,9 @@ public static partial class SdbSave
                 var parts = d[(inFile.Length + table.Length + 2)..].Split("   ");
                 var kept = parts.Where(p => keys.Any(k => p.StartsWith(k + "=", StringComparison.OrdinalIgnoreCase))).ToList();
                 string Rest(string line) => string.Join("   ", line[(line.IndexOf(": ", StringComparison.Ordinal) + 2 + table.Length + 2)..].Split("   ").Where(p => !keys.Any(k => p.StartsWith(k + "=", StringComparison.OrdinalIgnoreCase))));
+                // The Engine's row has the choice's number and still the one of the choice it had, which the file does not list.
+                if (kept.Count > 0 && differ.Find(x => x.StartsWith(inEngine + table + ": ", StringComparison.OrdinalIgnoreCase) && Rest(x).Equals(Rest(d), StringComparison.OrdinalIgnoreCase)
+                    && kept.All(p => x.Split("   ").Contains(p, StringComparer.OrdinalIgnoreCase))) is { } both) { differ = differ.Where(x => x != d && x != both).ToList(); break; }
                 // The Engine's row has no number for the choice, or still the one of the choice it had.
                 if (kept.Count == 0 || differ.Find(x => x.StartsWith(inEngine + table + ": ", StringComparison.OrdinalIgnoreCase) && Rest(x).Equals(Rest(d), StringComparison.OrdinalIgnoreCase)
                     && !kept.Any(p => x.Contains("   " + p[..(p.IndexOf('=') + 1)], StringComparison.OrdinalIgnoreCase))) is not { } engine) continue;
@@ -2136,6 +2139,10 @@ public static partial class SdbSave
             // A cover SAP2000 no longer lists goes with its layer of bars, and stays unused in the record; the option goes in before the covers.
             if (table.Equals("AREA SECTION PROPERTY DESIGN PARAMETERS", StringComparison.OrdinalIgnoreCase))
                 to = to.Where(k => k.Value.Length > 0 || !k.Key.StartsWith("Cover", StringComparison.OrdinalIgnoreCase)).OrderBy(k => k.Key.StartsWith("Cover", StringComparison.OrdinalIgnoreCase)).ToDictionary(k => k.Key, k => k.Value, StringComparer.OrdinalIgnoreCase);
+            // Another choice typed: its word first, as its number has a place only then, and the number of the choice it had stays unused in the record
+            // (the output stations form gave a spacing where a number was, and the save refused it, 2026-12-31).
+            if (KeptNumbers.TryGetValue(table, out var numbers) && to.Keys.Any(k => !numbers.Contains(k, StringComparer.OrdinalIgnoreCase)))
+                to = to.Where(k => k.Value.Length > 0 || !numbers.Contains(k.Key, StringComparer.OrdinalIgnoreCase)).OrderBy(k => numbers.Contains(k.Key, StringComparer.OrdinalIgnoreCase)).ToDictionary(k => k.Key, k => k.Value, StringComparer.OrdinalIgnoreCase);
             // A note typed with another change goes in by its own step (NotesTyped), as the file may have no place for one in this row.
             if (WithNotes.Any(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase))) to.Remove("Notes");
             if (to.Count == 0) return;

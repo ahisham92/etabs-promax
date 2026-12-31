@@ -91,8 +91,8 @@ public sealed partial class SdbEdits
     /// <summary>The two codes a linear static case keeps for its pattern's design type (Dead 1 1, Super Dead 2 3 (sap-writer
     /// x023), Live 3 2, Other 8 5 in the files).</summary>
     static readonly Dictionary<long, (long Type, long Second)> CaseCodes = new() { [1] = (1, 1), [2] = (2, 3), [3] = (3, 2), [5] = (5, 2), [6] = (6, 2), [8] = (8, 5), [34] = (34, 5),
-        // Not proven by a save (NewTypes): a live kind acts as Live does, the others as Other does.
-        [4] = (4, 2), [7] = (7, 2), [11] = (11, 2), [10] = (10, 5), [12] = (12, 5) };
+        // Snow, Roof Live and Temperature act as Live does: SAP2000 26.3 put Temperature's 2 where the Engine had Other's 5 (NPQ7 F03, 2026-12-31).
+        [4] = (4, 2), [7] = (7, 2), [11] = (11, 2), [10] = (10, 2), [12] = (12, 5) };
     /// <summary>Reduce Live 4, Snow 7, Temperature 10, Roof Live 11 and Notional 12: the API's eLoadPatternType numbers, which every
     /// type a save did show keeps too (1 to 3, 5, 6, 8, 14, 34). No SAP2000 save of ours has a pattern of these (Model-B run, 2026-12-23).</summary>
     static readonly long[] NewTypes = [4, 7, 10, 11, 12];
@@ -287,7 +287,7 @@ public sealed partial class SdbEdits
         ["AREA SECTION PROPERTIES"] = ["DrillDOF"],
         ["AUTO COMBINATION OPTION DATA 01 - GENERAL"] = ["AutoGen"],
         ["AUTO WAVE 3 - WAVE CHARACTERISTICS - GENERAL"] = ["KinFactor", "SWaterDepth", "WaveHeight", "WavePeriod"],
-        ["CASE - MODAL 1 - GENERAL"] = ["AutoShift"],
+        ["CASE - MODAL 1 - GENERAL"] = ["AutoShift", "MaxNumModes"],
         ["CONNECTIVITY - TENDON"] = ["JointI", "JointJ"],
         ["FRAME DESIGN PROCEDURES"] = ["DesignProc"],
         ["FRAME LOAD TRANSFER OPTIONS"] = ["Transfer"],
@@ -302,6 +302,7 @@ public sealed partial class SdbEdits
         ["LOAD CASE DEFINITIONS"] = ["BaseCase"],
         ["LOAD PATTERN DEFINITIONS"] = ["DesignType"],
         ["MATERIAL PROPERTIES 01 - GENERAL"] = ["Color"],
+        ["MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA"] = ["LinIsoHard", "LinKinHard", "NLIsoSaHard"], // NPQ7 F06 to F08, 2026-12-31
         ["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"] = ["UnitMass"],
         ["MATERIAL PROPERTIES 03A - STEEL DATA"] = ["FinalSlope", "SHard", "SMax", "SRup", "SSHysType"],
         ["MATERIAL PROPERTIES 03B - CONCRETE DATA"] = ["DAngle", "FAngle", "Fc", "FinalSlope", "LtWtConc", "SCap", "SFc", "SSCurveOpt", "eFc"],
