@@ -13,8 +13,25 @@ public static partial class SdbSave
 {
     static double Num(Dictionary<string, string> r, string key) => double.TryParse(S(r, key), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
 
-    /// <summary>The chords SAP2000 draws one fillet with.</summary>
-    public static int SapFilletChords(double r) => Math.Clamp((int)Math.Ceiling(Math.PI * r / 2 / 0.01 - 1e-9), 3, 6);
+    /// <summary>How many of the model's length units are in a metre, while a file is saved (<see cref="FilletUnits"/>); 0 stands for 1, the metre.</summary>
+    [ThreadStatic] static double filletUnitsInMetre;
+
+    /// <summary>The model's length unit for the fillets of the sections worked out until it is disposed.</summary>
+    public readonly struct FilletUnits : IDisposable
+    {
+        readonly double before;
+        public FilletUnits(double unitsInMetre) { before = filletUnitsInMetre; filletUnitsInMetre = unitsInMetre; }
+        public void Dispose() => filletUnitsInMetre = before;
+    }
+
+    /// <summary>The chords SAP2000 draws one fillet with: one per 10 mm of arc, in a model in metres or millimetres (Q04-millimetres of 2026-12-31: an I, a channel and a tube, as in
+    /// metres). In inches a fillet of 0.8 in has 3 (Q04-inches), where 10 mm would give 4, so it is taken as one per half an inch; no larger one was saved.</summary>
+    public static int SapFilletChords(double r)
+    {
+        var unit = filletUnitsInMetre > 0 ? filletUnitsInMetre : 1;
+        var step = Math.Abs(unit * 0.0254 - 1) < 1e-9 || Math.Abs(unit * 0.3048 - 1) < 1e-9 ? 0.0127 : 0.01;
+        return Math.Clamp((int)Math.Ceiling(Math.PI * r / unit / 2 / step - 1e-9), 3, 6);
+    }
 
     /// <summary>A steel I with fillets as SAP2000 26.3 makes it, with its shear areas; null when the fillets do not fit. Flanges
     /// of two sizes are worked out the same way (DA-FU, the one such section saved).</summary>
@@ -85,9 +102,9 @@ public static partial class SdbSave
             f["Area"] = area; f["I33"] = i33; f["I22"] = xx; f["S33Top"] = i33 / (d - yc); f["S33Bot"] = i33 / yc; f["S22Left"] = f["S22Right"] = xx / mid;
             f["Z33"] = z33; f["Z22"] = z22; f["R33"] = Math.Sqrt(i33 / area); f["R22"] = Math.Sqrt(xx / area);
             // The centre of gravity from the depth's middle, the shear centre (between the flanges' middles, by their I22) from the
-            // centre of gravity (both DA-FU's), and the centre's depth from the top (a plain I's, DA-UI0).
+            // centre of gravity (both DA-FU's).
             double it = tf * b * b * b, ib = tfb * bb * bb * bb;
-            f["23"] = yc - d / 2; f["25"] = tfb / 2 + (d - (tf + tfb) / 2) * it / (it + ib) - yc; f["40"] = d - yc;
+            f["23"] = yc - d / 2; f["25"] = tfb / 2 + (d - (tf + tfb) / 2) * it / (it + ib) - yc; f["40"] = 0; f["54"] = 90; // as fifteen of them were saved (R02 of 2026-12-31)
             f["J"] = (b * tf * tf * tf + bb * tfb * tfb * tfb + (d - (tf + tfb) / 2) * tw * tw * tw) / 3;
         }
         f["As2"] = EdbEdits.OutlineShearArea(outline, false, f["I33"]); f["As3"] = EdbEdits.OutlineShearArea(outline, true, f["I22"]);
@@ -97,10 +114,12 @@ public static partial class SdbSave
     /// <summary>What of a steel shape's values no save shows, in plain words for SdbEdits.NotProven; null when SAP2000 saved such a one.</summary>
     public static string? ShapeUnproven(string shape, Dictionary<string, string> r) => shape switch
     {
-        "I/Wide Flange" when Num(r, "FilletRadius") > 0 && (Num(r, "t2b") > 0 && Num(r, "t2b") != Num(r, "t2") || Num(r, "tfb") > 0 && Num(r, "tfb") != Num(r, "tf")) => "its shear areas with a fillet radius and flanges of two sizes, 0.3% off SAP2000's on the one it saved",
+        "I/Wide Flange" when Num(r, "FilletRadius") > 0 && (Num(r, "t2b") > 0 && Num(r, "t2b") != Num(r, "t2") || Num(r, "tfb") > 0 && Num(r, "tfb") != Num(r, "tf")) => "its shear area along the 2 axis with a fillet radius and flanges of two sizes, within about 1.2% of SAP2000's",
         "I/Wide Flange" when Num(r, "FilletRadius") > 0 && FilletOnSlice(Num(r, "t3"), Num(r, "tf"), Num(r, "FilletRadius")) => "its shear area along the 2 axis, within about 1% of SAP2000's",
-        "Box/Tube" when Num(r, "FilletRadius") > 0 => "its shear areas with a corner radius, within about 1% of SAP2000's" + (Num(r, "FilletRadius") == 0.014 ? "" : ", and the number of chords its corners are drawn with"),
-        "Angle" when Num(r, "FilletRadius") > 0 && Num(r, "tf") > Num(r, "tw") => "its torsion constant with a fillet radius and the horizontal leg the thicker",
+        // R02 and Q02 of 2026-12-31: fifteen I's with flanges of two sizes, six tubes, four channels and seven angles saved by SAP2000 26.3. Every other value of theirs is the same.
+        "Box/Tube" when Num(r, "FilletRadius") > 0 => "its shear areas with a corner radius, within about 3.5% of SAP2000's",
+        "Channel" when Num(r, "FilletRadius") > 0 && FilletOnSlice(Num(r, "t3"), Num(r, "tf"), Num(r, "FilletRadius")) => "its shear area along the 2 axis, where SAP2000's own value jumps because the fillet ends on one of its 100 slices: up to 24% less than between them",
+        "Angle" when Num(r, "FilletRadius") > 0 => "its plastic modulus about the 2 axis with a fillet radius, within about 2.3% of SAP2000's",
         _ => null,
     };
 

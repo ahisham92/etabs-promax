@@ -11,13 +11,21 @@ namespace CsiProMax.ProgramFiles;
 static class SapSets
 {
     /// <summary>A kind of set: the name of its records' list, the field that names a set and its tables, the first one with a single row.</summary>
-    public sealed record Kind(string List, string Class, string Key, string What, params string[] Tables);
+    public sealed record Kind(string List, string Class, string Key, string What, params string[] Tables)
+    {
+        public int Format { get; init; } = 1;
+    }
 
     public static readonly Kind Prints = new("NamedTableSets", "DBTABLENAMEDSETARRAY", "DBNamedSet", "database table named set", "NAMED SETS - DATABASE TABLES 1 - GENERAL", "NAMED SETS - DATABASE TABLES 2 - SELECTIONS");
     public static readonly Kind Traces = new("TraceSets", "THTRACENAMEDSETARRAY", "PFNamedSet", "plot function named set", "NAMED SETS - PLOT FUNCTION TRACES 1 - GENERAL", "NAMED SETS - PLOT FUNCTION TRACES 2 - VERTICAL FUNCTIONS");
     public static readonly Kind Spectra = new("ResponseSets", "RSNAMEDSETARRAY", "RSNamedSet", "response spectrum named set", "NAMED SETS - RESPONSE SPECTRUM 1 - GENERAL", "NAMED SETS - RESPONSE SPECTRUM 2 - JOINTS",
         "NAMED SETS - RESPONSE SPECTRUM 3 - DAMPING", "NAMED SETS - RESPONSE SPECTRUM 4 - USER FREQ/PERIODS");
-    public static readonly Kind[] Kinds = [Prints, Traces, Spectra];
+    /// <summary>Which load cases a Run runs (Analyze > Set Load Cases to Run > Save Named Set), one row a case; the first also has the analysis window's two options (form save of 2026-12-31).</summary>
+    public static readonly Kind Runs = new("RunSets", "RUNANALYSISNAMEDSETARRAY", "RANamedSet", "run analysis named set", "NAMED SETS - RUN ANALYSIS");
+    public static readonly Kind[] Kinds = [Prints, Traces, Spectra, Runs, .. SapPushover.Kinds];
+
+    /// <summary>The list a kind's records are in: the pushover ones stand in the hinge block.</summary>
+    public static Value? ListOf(Value root, Kind kind) => root.Field(SapPushover.Is(kind) ? "BR" : "InDBZeroFormat")?.Field(kind.List);
 
     /// <summary>A set: its rows, each with the number of its table in the kind's list.</summary>
     public sealed record Set(Kind Kind, string Name, List<(int Table, Dictionary<string, string> Row)> Rows)
@@ -76,13 +84,19 @@ static class SapSets
         {
             var rows = kept.Where(k => k.WholeRow && Array.Exists(kind.Tables, t => t.Equals(k.Table, StringComparison.OrdinalIgnoreCase))).GroupBy(k => (Table: Array.FindIndex(kind.Tables, t => t.Equals(k.Table, StringComparison.OrdinalIgnoreCase)), k.Object))
                 .Select(g => (g.Key.Table, Items: g.ToList(), Row: g.ToDictionary(k => k.Field, k => k.Value, StringComparer.OrdinalIgnoreCase))).ToList();
+            if (SapPushover.Is(kind)) rows.RemoveAll(r => !SapPushover.Mine(kind, r.Table, r.Row));
             if (rows.Count == 0) continue;
             foreach (var g in rows.GroupBy(r => At(r.Row, kind.Key), StringComparer.Ordinal))
             {
                 var set = new Set(kind, g.Key, [.. g.Select(r => (r.Table, Full(kind, r.Table, r.Row)))]);
-                if (g.Key.Length == 0 || g.Count(r => r.Table == 0) != 1 || !Fits(set, names)) continue;
+                if (g.Key.Length == 0 || kind != Runs && g.Count(r => r.Table == 0) != 1 || !Fits(set, names)) continue;
+                // SAP2000 says the window's options on the first case's row alone.
+                if (kind == Runs)
+                    for (var i = 0; i < set.Rows.Count; i++)
+                        if (i == 0) (set.Rows[i].Row["MonitorOpt"], set.Rows[i].Row["ShowMsgOpt"]) = ("Always Show", "Only if Errors");
+                        else { set.Rows[i].Row.Remove("MonitorOpt"); set.Rows[i].Row.Remove("ShowMsgOpt"); }
                 foreach (var r in g) gone.UnionWith(r.Items);
-                sets.Add(set);
+                sets.Add(SapPushover.Is(kind) ? SapPushover.Full(set, SapPushover.Metre(names("PROGRAM CONTROL", "CurrUnits").FirstOrDefault() ?? "")) : set);
             }
         }
         return sets;
@@ -92,6 +106,7 @@ static class SapSets
     static Dictionary<string, string> Full(Kind kind, int table, Dictionary<string, string> given)
     {
         var r = new Dictionary<string, string>(given, StringComparer.OrdinalIgnoreCase);
+        if (SapPushover.Is(kind) || kind == Runs) return r;
         void Usual(string field, string value) { if (At(r, field).Length == 0) r[field] = value; }
         if (table == 0)
         {
@@ -115,8 +130,12 @@ static class SapSets
     static bool Fits(Set set, Func<string, string, HashSet<string>> names)
     {
         var g = set.General;
+        if (SapPushover.Is(set.Kind)) return SapPushover.Fits(set, field => names("FUNCTION - RESPONSE SPECTRUM*", field));
         bool Known(IEnumerable<Choice> choices, Dictionary<string, string> r) => choices.All(c => c.Number(At(r, c.Field)) is not null);
         bool Case(Dictionary<string, string> r, string field) => names("LOAD CASE DEFINITIONS", "Case").Contains(At(r, field));
+        // Only the two options of the save are known: always shown, and the messages only if there are errors.
+        if (set.Kind == Runs)
+            return set.Rows.All(r => Case(r.Row, "LoadCase") && At(r.Row, "Action").ToUpperInvariant() is "RUN" or "DO NOT RUN" && At(r.Row, "MonitorOpt") is "" or "Always Show" && At(r.Row, "ShowMsgOpt") is "" or "Only if Errors");
         bool Function(string name) => names("FUNCTION - PLOT FUNCTIONS", "PlotFunc").Contains(name);
         if (set.Kind == Prints)
             return Known([.. PrintChoices, Sort], g) && int.TryParse(At(g, "ModeStart"), out _) && (At(g, "ModeEnd").Equals("All", StringComparison.OrdinalIgnoreCase) || int.TryParse(At(g, "ModeEnd"), out _))
@@ -144,12 +163,26 @@ static class SapSets
     /// <summary>A set's record as rows, or null when it holds a number no save showed.</summary>
     public static Set? Read(Value root, Kind kind, Value v)
     {
+        if (SapPushover.Is(kind)) return SapPushover.Read(kind, v, at => root.Field("Functions")?.Items is { } all && at >= 1 && at <= all.Count ? all[(int)at - 1].Field("Name")?.Text : null);
         string? Name(string list, long at) => Holder(root, list) is var l && at >= 1 && at <= l.Count ? l[(int)at - 1].Field("Name")?.Text : null;
         var name = v.Field("Name")!.Text;
         var set = new Set(kind, name, []);
         var ok = true;
         Dictionary<string, string> Add(int table) { var r = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [kind.Key] = name }; set.Rows.Add((table, r)); return r; }
         void Put(Dictionary<string, string> r, string field, string? value) { if (value is null) ok = false; else r[field] = value; }
+        if (kind == Runs)
+        {
+            var (cases, actions) = (v.Field("Cases")?.Items ?? [], v.Field("Actions")?.Items ?? []);
+            if (cases.Count == 0 || cases.Count != actions.Count || v.Items![^1].Bytes.Any(x => x != 0)) return null;
+            for (var i = 0; i < cases.Count; i++)
+            {
+                var r = Add(0);
+                Put(r, "LoadCase", Name("LoadCases", cases[i].Number));
+                Put(r, "Action", actions[i].Number switch { 1 => "Run", 0 => "Do Not Run", _ => null });
+                if (i == 0) (r["MonitorOpt"], r["ShowMsgOpt"]) = ("Always Show", "Only if Errors");
+            }
+            return ok ? set : null;
+        }
         var g = Add(0);
         if (kind == Prints)
         {
@@ -220,6 +253,14 @@ static class SapSets
         static void Real8(Value at, double d) => at.Bytes = BitConverter.GetBytes(d);
         v.Items![0].Number = 1;
         SdbEdits.SetText(v.Field("Name")!, set.Name);
+        if (set.Kind == Runs)
+        {
+            v.Field("NumCases")!.Number = set.Rows.Count;
+            Fill(v.Field("Cases")!, set.Rows.Select(r => Int(place("LoadCases", At(r.Row, "LoadCase")))));
+            Fill(v.Field("Actions")!, set.Rows.Select(r => Int(At(r.Row, "Action").Equals("Run", StringComparison.OrdinalIgnoreCase) ? 1 : 0)));
+            v.Items[^1].Bytes = new byte[8];
+            return;
+        }
         if (set.Kind == Prints)
         {
             var tables = set.Of(1).Where(r => At(r, "SelectType") == "Table").Select(r => At(r, "Selection")).ToList();
@@ -292,14 +333,16 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         var block = root.Field("InDBZeroFormat");
-        var holder = block?.Field(kind.List) ?? throw NoTemplate("the named sets");
+        var holder = SapSets.ListOf(root, kind) ?? throw NoTemplate("the named sets");
         var had = holder.Items ?? [];
-        long Place(string list, string name) => list == "CaseType" ? List("LoadCases")[(int)Place("LoadCases", name) - 1].Field("Type")!.Number : PlaceOf(list == "EnergyNamedSets" ? block.Field(list)!.Items ?? [] : List(list), name, "item");
+        long Place(string list, string name) => list == "CaseType" ? List("LoadCases")[(int)Place("LoadCases", name) - 1].Field("Type")!.Number : PlaceOf(list == "EnergyNamedSets" ? block!.Field(list)!.Items ?? [] : List(list), name, "item");
         var records = had.Where(v => SapSets.Read(root, kind, v) is null && !sets.Exists(s => s.Name == v.Field("Name")!.Text)).ToList();
         foreach (var set in sets)
         {
-            var v = had.Find(x => x.Field("Name")!.Text == set.Name) ?? Blank(kind.Class, 1);
-            SapSets.Write(set, v, Place, c => Blank(c, 1));
+            var own = had.Find(x => x.Field("Name")!.Text == set.Name);
+            var v = own ?? Blank(kind.Class, kind.Format);
+            if (SapPushover.Is(kind)) SapPushover.Write(set, v, own is null, TwoFeet / 0.6096, name => PlaceOf(List("Functions"), name, "function"), c => Blank(c, 1));
+            else SapSets.Write(set, v, Place, c => Blank(c, 1));
             records.Add(v);
         }
         Fill(holder, records);

@@ -130,8 +130,7 @@ public sealed partial class SdbEdits
             {
                 (kind, by, factor) = (1, JointPatternPlace(S(field + "Pat")), D(field + "PatSF"));
                 if (by == 0) throw new ArgumentException($"area {area}: {field}Over Pattern needs a joint pattern.");
-                // Joint offsets by a pattern came back from SAP2000 as written (2026-12-31); a thickness by one has not been opened there.
-                if (field == "Thick") NotProven($"area {area}'s thickness by joint pattern {S(field + "Pat")}");
+                // Joint offsets and a thickness by a pattern came back from SAP2000 as written (2026-12-31).
             }
             else if (word is not ("" or "None")) throw Refused($"area {area}: {field}Over {word}");
             SetInt(block, at, kind);

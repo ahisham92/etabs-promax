@@ -59,8 +59,11 @@ public static class ModelerCheck
         window.fetch = (url, o) => { if (url === "capture") { asked = JSON.parse(o.body).what; return Promise.resolve(new Response(JSON.stringify({ok: true, png: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="}), {headers: {"Content-Type": "application/json"}})); } return real(url, o); };
         try {
           // The picture is decoded before the save box opens: wait for the box (up to 5 s), not a fixed time.
-          const before = document.querySelectorAll(".dlg").length;
-          act(item); for (let i = 0; i < 50 && document.querySelectorAll(".dlg").length <= before; i++) await wait(100);
+          // The browser's clock runs ahead in a test while a picture is decoded in real time, so each turn decodes one too
+          // (the 5 s were over before the picture was ready on a busy machine, 2026-12-31).
+          const before = document.querySelectorAll(".dlg").length, probe = new Image();
+          probe.src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+          act(item); for (let i = 0; i < 50 && document.querySelectorAll(".dlg").length <= before; i++) { await wait(100); await probe.decode().catch(() => {}); }
           const d = [...document.querySelectorAll(".dlg")].pop(), title = d ? d.querySelector(".dt b").textContent : "";
           closeDialogs(); await wait(150);
           if (asked !== what) return {fail: "the Engine's window was not asked for the picture (" + asked + ")"};

@@ -39,7 +39,7 @@ static class SapRecords
         var gone = new HashSet<SapKept.Item>();
         // The names of one type alone: SapSets asks for the cases of a type, "Case@LinSteady".
         HashSet<string> Typed(string table, string key, string type) => (tables.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? []).Where(r => At(r, "Type") == type).Select(r => At(r, key)).ToHashSet(StringComparer.Ordinal);
-        HashSet<string> Names(string table, string field) => (tables.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? []).Select(r => At(r, field)).ToHashSet(StringComparer.Ordinal);
+        HashSet<string> Names(string table, string field) => table.EndsWith('*') ? tables.Where(t => t.Key.StartsWith(table[..^1], StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value).Select(r => At(r, field)).ToHashSet(StringComparer.Ordinal) : (tables.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? []).Select(r => At(r, field)).ToHashSet(StringComparer.Ordinal);
         List<Dictionary<string, string>> Rows(string table, Func<Dictionary<string, string>, bool> fits)
         {
             var rows = new List<Dictionary<string, string>>();
@@ -162,7 +162,7 @@ static class SapRecords
                 Add(Work, ("VWNamedSet", w.Field("Name")!.Text), ("ForceCase", Name("LoadCases", BitConverter.ToInt32(b, SdbEdits.ForceCaseAt))), ("DisplCase", Name("LoadCases", BitConverter.ToInt32(b, SdbEdits.DisplCaseAt))),
                     ("ShowValues", b[60] != 0 ? "Yes" : "No"), ("ValueType", BitConverter.ToInt32(b, 0) == 0 ? "Relative" : null));
         foreach (var kind in SapSets.Kinds)
-            foreach (var v in root.Field("InDBZeroFormat")?.Field(kind.List)?.Items ?? [])
+            foreach (var v in SapSets.ListOf(root, kind)?.Items ?? [])
                 if (!had.Contains((kind.Tables[0], v.Field("Name")!.Text)) && SapSets.Read(root, kind, v) is { } set)
                     foreach (var (table, r) in set.Rows) Add(kind.Tables[table], [.. r.Select(x => (x.Key, (string?)x.Value))]);
         return items;

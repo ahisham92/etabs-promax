@@ -27,10 +27,22 @@ public static class SapBracing
     public static (List<Brace>? Braces, string? Why) Of(Value record)
     {
         if (!Is(record) || record.Items![Given].Number != 2) return ([], null);
-        var r = record.Items!;
-        if (r[PointByte].Number != 0 || r[UniformByte].Number != 0) return (null, "by a distance no save has shown");
+        if (record.Items[PointByte].Number != 0 || record.Items[UniformByte].Number != 0) return (null, "by a distance no save has shown");
+        return Read(record.Items, Points, Lengths);
+    }
+
+    /// <summary>The frame's place and its braces from the model's own list, where SAP2000 keeps those of every frame; a frame of another design than steel has them
+    /// there only (a concrete one, U01 of 2026-12-31).</summary>
+    internal static (int Frame, List<Brace>? Braces, string? Why) OfList(Value record)
+    {
+        var (braces, why) = Read(record.Items!, 3, 7);
+        return ((int)record.Items![1].Number, braces, why);
+    }
+
+    static (List<Brace>? Braces, string? Why) Read(List<Value> r, int points, int lengths)
+    {
         var braces = new List<Brace>();
-        foreach (var (n, at, along) in new[] { (r[Points].Number, Points + 1, false), (r[Lengths].Number, Lengths + 1, true) })
+        foreach (var (n, at, along) in new[] { (r[points].Number, points + 1, false), (r[lengths].Number, lengths + 1, true) })
         {
             if (n == 0) continue;
             List<Value> flanges = r[at].Items ?? [], from = r[at + 1].Items ?? [], to = along ? r[at + 2].Items ?? [] : [];
@@ -86,7 +98,6 @@ public static class SapBracing
         var gone = new HashSet<SapKept.Item>();
         foreach (var frame in rows.GroupBy(r => r.Frame))
         {
-            if (!Steel(tables, frame.Key)) continue;
             var length = new Lazy<double?>(() => LengthOf(tables, frame.Key));
             var each = frame.Select(r => One(r.Items, length)).ToList();
             if (each.Contains(null)) continue;
@@ -114,13 +125,6 @@ public static class SapBracing
 
     static Dictionary<string, string>? Row(Dictionary<string, List<Dictionary<string, string>>> tables, string table, string field, string? value) =>
         value is null ? null : tables.GetValueOrDefault(table)?.Find(r => r.GetValueOrDefault(field) == value);
-
-    static bool Steel(Dictionary<string, List<Dictionary<string, string>>> tables, string frame) =>
-        (Row(tables, "FRAME DESIGN PROCEDURES", "Frame", frame)?.GetValueOrDefault("DesignProc") ?? "") is var procedure
-        && (procedure.Length == 0 || procedure.StartsWith("Steel", StringComparison.OrdinalIgnoreCase) || procedure.StartsWith("From", StringComparison.OrdinalIgnoreCase))
-        && Row(tables, "FRAME SECTION ASSIGNMENTS", "Frame", frame)?.GetValueOrDefault("AnalSect") is var section
-        && Row(tables, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName", section)?.GetValueOrDefault("Material") is var material
-        && Row(tables, "MATERIAL PROPERTIES 01 - GENERAL", "Material", material)?.GetValueOrDefault("Type") == "Steel";
 
     static double? LengthOf(Dictionary<string, List<Dictionary<string, string>>> tables, string frame)
     {
