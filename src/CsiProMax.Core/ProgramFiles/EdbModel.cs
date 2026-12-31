@@ -33,6 +33,7 @@ public static partial class EdbModel
         writer.PutDisplayColours(model);
         writer.PutSafeShapes(model);
         writer.PutRigidZones(model);
+        model.HingesNotRead = writer.HingeNames();
         if (loneJoints) writer.PutLoneJoints(model);
         return model;
     }
@@ -985,8 +986,9 @@ public static partial class EdbModel
                     {
                         words.AddRange(["MATERIAL", Q(Material(I(s, 3))), "MODELINGTYPE", Q(Word(ModelingTypes, I(s, 6)))]);
                         // Field 5 is one-way load distribution (00-base: only the membrane slab Plank1 has 1, and only it has
-                        // the word). What a membrane slab with 0 writes is not seen yet, so nothing is written then.
-                        if (kind == 1 && I(s, 5) == 1) words.AddRange(["ONEWAYLOADDIST", Q("Yes")]);
+                        // the word). What a membrane slab with 0 writes is not seen yet, so nothing is written then. A slab made a shell keeps the
+                        // 1 and ETABS says nothing of it (P00003, 2026-12-31).
+                        if (kind == 1 && I(s, 5) == 1 && I(s, 6) == 3) words.AddRange(["ONEWAYLOADDIST", Q("Yes")]);
                         if (RibWords(s, kind, deck) is { } ribWords) words.AddRange(ribWords);
                         else if (kind == 1) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19))), "SLABTHICKNESS", N(s.Field("SlabThickness")!.Double)]);
                         else words.AddRange(["WALLTHICKNESS", N(wallThickness)]);
@@ -1844,10 +1846,12 @@ public static partial class EdbModel
                         if (Records(c, 20).FirstOrDefault(v => v.Class == "ControlDisplacement") is { } monitor && monitor.Field("Point")!.Number is var at && at > 0 && at <= joints.Count)
                         {
                             var (mp, ms) = Where(joints[(int)at - 1]);
-                            // Displacement control (GP10d, 50 mm): 1 in the first half of field 16, and in the solution control the magnitude across
-                            // fields 36 and 37, with which displacement after it (2 the monitored one, 1 the conjugate by ETABS's own API).
-                            var (byDisplacement, magnitude, monitored) = (Half(c.Items![16], 0) == 1, 0.0, true);
-                            if (byDisplacement && c.Items.FirstOrDefault(v => v.Class == "SolutionControl") is { Items.Count: > 37 } sc)
+                            // Displacement control (GP10d, 50 mm): 2 in field 24 of the solution control, 1 for the full load, and the magnitude across
+                            // fields 36 and 37, with which displacement after it (2 the monitored one, 1 the conjugate by ETABS's own API). Field 16 of
+                            // the case, read until 2026-12-31, is 1 in every case: a case of the full load was shown and exported as displacement
+                            // control of magnitude 0 (ETABS's own .e2k of S00001 says "Full").
+                            var (byDisplacement, magnitude, monitored) = (false, 0.0, true);
+                            if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is { Items.Count: > 37 } sc && (byDisplacement = I(sc, 24) == 2))
                                 (magnitude, monitored) = (BitConverter.ToDouble(Bytes(sc.Items![36], sc.Items[37]), 4), Half(sc.Items[37], 4) != 1);
                             static int Half(Value v, int from) => v.Bytes is { Length: 8 } b ? BitConverter.ToInt32(b, from) : 0;
                             Line("LOADCASE", name, "LOADCONTROL", Q(byDisplacement ? "Displacement" : "Full"), "DISPLTYPE", Q(monitored ? "Monitored" : "Conjugate"), "MONITOREDDISPL", Q("Joint"), "DISPLMAG", N(magnitude),

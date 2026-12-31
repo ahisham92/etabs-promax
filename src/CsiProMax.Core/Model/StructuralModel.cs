@@ -78,6 +78,9 @@ public sealed class StructuralModel
     /// from a copy of that file, which keeps the analysis mesh the program saved in it: built from a text file, the mesh
     /// of Ahmed's real model took ETABS 12.5 minutes (2026-11-28). Null for a model not opened from a program's file.</summary>
     public OpenedFromFile? OpenedFrom { get; set; }
+    /// <summary>The user hinge properties of the .EDB this model was just read from. The Engine does not read them, and an exported .e2k
+    /// names them as left out (2026-12-31); the .EDB keeps them. Not kept in the Modeler's file.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public List<string>? HingesNotRead { get; set; }
     /// <summary>The Modeler's work planes, to draw on in its 3-D view (Define > Work Planes). Kept in the Modeler's
     /// own file only: the programs' text files have no place for them. Null until one is defined.</summary>
     public List<WorkPlane>? WorkPlanes { get; set; }

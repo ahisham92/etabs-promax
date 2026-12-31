@@ -73,6 +73,7 @@ public static class E2kReader
             model.Stories.Insert(0, new Story { Name = "Base" });
         PanelObjectsText.Take(model); // strain gauges
         foreach (var line in panels) PanelsKept.TakeLine(model, line);
+        if (model.UnparsedLines.TryGetValue(S.Controls, out var controls)) for (var i = 0; i < controls.Count; i++) controls[i] = EtabsAssignText.Reduction(controls[i], true);
         return model;
     }
 
@@ -393,7 +394,7 @@ public static class E2kReader
             {
                 var item = model.LoadCases.Count > 0 && model.LoadCases[^1].Name == Name(0) ? model.LoadCases[^1] : model.LoadCases.Find(c => c.Name == Name(0));
                 if (item is null) model.LoadCases.Add(item = new LoadCase { Name = Name(0) });
-                item.Lines.Add(rest.Skip(1).ToList());
+                item.Lines.Add(EtabsAssignText.CaseFromText(rest.Skip(1).ToList()));
                 return true;
             }
             case "COMBO":
