@@ -317,6 +317,20 @@ $ AREA CURVE DATA
             Check(corners.All(p => m.PointAssigns.Any(x => x.Point == p && x.Story == m.Base.Name && x.Restraint == "UX UY UZ")), "the new base joints restrained UX UY UZ, as 3D1's points 10 and 11");
         });
 
+        // SAP2000's and SAFE's File > Import of a drawing said it was ETABS's own on OK (found 2026-12-31).
+        yield return ("etabs objects: a drawing's lines and areas come into a SAP2000 and a SAFE model too, SAP2000's as plain objects without ETABS's supports", () =>
+        {
+            foreach (var target in new[] { "sap2000", "safe" })
+            {
+                var link = new OfflineEtabs(Templates.ConcreteFrame("Dxf", [6, 6], [6], 1, 3)); var m = link.Model; m.Target = target;
+                var beam = m.FrameSections[0].Name; var slab = m.ShellSections.First(s => m.AreaAssigns.Any(a => a.Section == s.Name && m.Area(a.Label)!.Kind == AreaKind.Floor)).Name;
+                var (lines, areas, z, supports) = (m.LineAssigns.Count, m.AreaAssigns.Count, m.Elevation(1), m.PointAssigns.Count(x => x.Restraint is { Length: > 0 }));
+                Run(link, "add_dxf_model", new { kind = target == "safe" ? "plan" : "3d", frames = new[] { new[] { 20.0, 0, z, 26.0, 0, z }, new[] { 20.0, 0, 0, 20.0, 0, z } }, areas = new[] { new[] { new[] { 20.0, 0, z }, new[] { 26.0, 0, z }, new[] { 26.0, 5, z }, new[] { 20.0, 5, z } } }, beam, column = beam, brace = beam, floor = slab });
+                Check(m.LineAssigns.Count == lines + 2 && m.AreaAssigns.Count == areas + 1, $"{target}: two frames and an area");
+                Check(m.PointAssigns.Count(x => x.Restraint is { Length: > 0 }) == supports, $"{target}: no support made");
+            }
+        });
+
         yield return ("etabs objects: a wall stack is walls on each story in a Wallstack group; cladding is null walls round the floors", () =>
         {
             var link = new OfflineEtabs(Templates.ConcreteFrame("Stack", [6, 6], [6], 2, 3));

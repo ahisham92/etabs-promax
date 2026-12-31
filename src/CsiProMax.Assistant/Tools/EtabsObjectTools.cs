@@ -26,6 +26,8 @@ public static class EtabsObjectTools
         // SAFE's Draw menu has Dimension Lines, Reference Points and Reference Planes too (Ehab's pictures of SAFE 20.1), and its
         // file keeps them as ETABS's does. The menu offered them and the tool said no (every-button run, Ahmed 2026-12-30).
         if (o.Model.Target == ProgramOptions.Safe && tool is "add_dimension_lines" or "delete_dimension_lines" or "set_reference_geometry") return o;
+        // File > Import of a drawing: SAFE's floor plan and SAP2000's AutoCAD .dxf file (2026-12-31).
+        if (tool is "add_dxf_model") return o;
         // These are one program's own objects (its .e2k has them); SAP2000's and SAFE's models have their own tools.
         if (o.Model.Target is "sap2000" or "safe")
             throw new ToolInputException($"These objects are {StructuralModel.TargetName("etabs")}'s own; this model is a {StructuralModel.TargetName(o.Model.Target)} model: use its own Draw and Assign items.");
@@ -424,8 +426,12 @@ public static class EtabsObjectTools
 
     private static JsonNode ImportDxfModel(JsonElement a, ICsiLink e)
     {
-        var link = Offline(e);
+        var link = Offline(e, "add_dxf_model");
         var threeD = a.Need("kind") == "3d";
+        // What the ETABS saves show (insertion point 8, a second frame on a frame, supports at the base) is ETABS's and SAFE's own.
+        // On a SAP2000 model a line is a plain frame and a closed line a plain area, one that is there stays as it is: no save of
+        // SAP2000's own import has been seen (docs/NOT-PROVEN.md).
+        var sap = link.Model.Target == ProgramOptions.Sap2000;
         static Xyz P(double[] v, int at) => new(v[at], v[at + 1], v[at + 2]);
         var frames = a.Items("frames").Select(f => f.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList();
         if (frames.Any(f => f.Length != 6)) throw new ToolInputException("Each frame is [x1, y1, z1, x2, y2, z2].");
@@ -453,9 +459,10 @@ public static class EtabsObjectTools
                 var level = Math.Abs(i.Z - j.Z) <= 1e-6 * Math.Max(1, Math.Abs(i.Z));
                 var (fromVertical, _) = m.Inclinations();
                 var column = !level && Math.Atan2(plan, Math.Abs(j.Z - i.Z)) * 180 / Math.PI <= fromVertical + 1e-9;
-                if (threeD) atBase.AddRange(new[] { i, j }.Where(OnBase));
+                if (threeD && !sap) atBase.AddRange(new[] { i, j }.Where(OnBase));
                 if (OnFrame(m, i, j) is { } under)
                 {
+                    if (sap) continue;
                     // W32 (ETABS 23.2, 2026-12-23): a 3D model's line on a frame that is there makes no second one. The frame keeps its
                     // section, and a beam goes to insertion point 8.
                     if (threeD)
@@ -473,19 +480,19 @@ public static class EtabsObjectTools
                 }
                 var x = m.AddFrame(i, j, Section(level ? "beam" : column ? "column" : "brace", true));
                 // FP1, 3D1: a beam from the DXF is at insertion point 8 (top center), and so is a brace (F20, 2026-12-31).
-                if (!column) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPT", "8");
+                if (!column && !sap) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPT", "8");
                 made.Add(x.Label + "@" + x.Story);
             }
             foreach (var c in areas)
             {
-                if (threeD) atBase.AddRange(c.Where(OnBase)); // a wall's foot too (F20, 2026-12-31)
+                if (threeD && !sap) atBase.AddRange(c.Where(OnBase)); // a wall's foot too (F20, 2026-12-31)
                 var x = m.AddArea(c, Section("floor", false), null, a.Text("wall") is { Length: > 0 } ? Section("wall", false) : null);
-                if (m.Area(x.Label)?.Kind == AreaKind.Floor && CsiProMax.Model.PropertyDefs.Value(x.Extra, "CARDINALPOINT") is not null) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPOINT", "\"TOP\"");
+                if (!sap && m.Area(x.Label)?.Kind == AreaKind.Floor && CsiProMax.Model.PropertyDefs.Value(x.Extra, "CARDINALPOINT") is not null) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPOINT", "\"TOP\"");
                 made.Add(x.Label + "@" + x.Story);
             }
             PlanItems(m, made);
             // 3D1: the new joints at the base were restrained UX UY UZ, as the others there.
-            if (threeD && m.Stories.Count > 0)
+            if (threeD && !sap && m.Stories.Count > 0)
                 foreach (var p in m.Points.Where(p => !had.Contains(p.Name)).ToList())
                     if (m.LineAssigns.Concat<Assign>(m.AreaAssigns).Any(x => x.Story == m.Stories[0].Name) && UsedAtBase(m, p.Name)) m.AddSupport(p.X, p.Y, m.Stories[0].Name, false);
             // W32: so was a joint there before, at the foot of a line of the DXF, that had been fixed.
