@@ -40,6 +40,5 @@ public sealed partial class SdbEdits
             Count(list);
         }
         // Given frequencies: SAP2000 opened such a case and saved the same record (NP4 A10, 2026-12-23).
-        if (more.Modes || more.Deviations) NotProven($"load case {name} with the modes' frequencies or fractions of them added to its even ones");
     }
 }

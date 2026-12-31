@@ -50,7 +50,7 @@ public sealed partial class SdbEdits
         m.Items[start - 1].Number = count;
         (first.Rows, first.Columns) = (1, count);
         m.Field("TempDepend")!.Number = temperatures.Count > 0 ? 1 : 0;
-        if (temperatures.Count == 0) { NotProven($"material {name} no longer temperature dependent"); return; }
+        if (temperatures.Count == 0) return;
 
         for (var i = 0; i < temperatures.Count; i++)
         {

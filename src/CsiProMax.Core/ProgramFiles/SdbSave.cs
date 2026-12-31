@@ -1910,7 +1910,7 @@ public static partial class SdbSave
     /// "Program Determined" (a rolled section, C3): the records every frame of a design gets with the first overwrite (2026-12-24).</summary>
     static bool Untouched(string table, Dictionary<string, string> r) =>
         table.StartsWith("OVERWRITES - ", StringComparison.OrdinalIgnoreCase) && SapDesign.Of(table) is var (kind, code)
-            && Plain(table, r.Where(kv => !SapDesign.ShowsOwn.Contains(kv.Key) && SapDesign.PlaceOf(kind, 'O', code, kv.Key)?.Type != 'U').ToDictionary(StringComparer.OrdinalIgnoreCase));
+            && Plain(table, r.Where(kv => !SapDesign.ShowsOwnWord(code, kv.Key) && SapDesign.PlaceOf(kind, 'O', code, kv.Key)?.Type != 'U').ToDictionary(StringComparer.OrdinalIgnoreCase));
 
     /// <summary>A combination's options (type, design use) as on every one of its rows: SAP2000's export gives them on
     /// some rows only, and a combination the Engine rewrites (one naming a deleted combination) gives them on its first
@@ -2806,10 +2806,9 @@ public static partial class SdbSave
                     foreach (var r in new[] { ra, rb }) if (r is not null) Handled(table, r);
                     if (ra is not null && rb is not null && Row(ra) == Row(rb) || rb is null && owned.Contains((kind, name))) continue;
                     double Mod(string k) => rb is not null && S(rb, k).Length > 0 ? D(rb, k) : 1;
-                    void Said(SdbEdits e) { if (kind == "Cable") e.SectionNotProven($"cable {name}: {(isMass ? "added mass" : "modifiers")}, kept where a frame keeps them"); }
-                    if (isMass) Do($"{kind.ToLowerInvariant()} {name}: added mass {(rb is null ? "none" : S(rb, "MassPerLen"))}", e => { e.SetFrameMass(name, rb is null ? null : D(rb, "MassPerLen")); Said(e); });
+                    if (isMass) Do($"{kind.ToLowerInvariant()} {name}: added mass {(rb is null ? "none" : S(rb, "MassPerLen"))}", e => { e.SetFrameMass(name, rb is null ? null : D(rb, "MassPerLen")); });
                     else if (rb is null) No($"cable {name}: modifiers taken off");
-                    else Do($"cable {name}: modifiers {N(Mod("AMod"))} {N(Mod("MassMod"))} {N(Mod("WeightMod"))}", e => { e.SetCableModifiers(name, Mod("AMod"), Mod("MassMod"), Mod("WeightMod")); Said(e); });
+                    else Do($"cable {name}: modifiers {N(Mod("AMod"))} {N(Mod("MassMod"))} {N(Mod("WeightMod"))}", e => { e.SetCableModifiers(name, Mod("AMod"), Mod("MassMod"), Mod("WeightMod")); });
                 }
             }
         }
@@ -3367,7 +3366,8 @@ public static partial class SdbSave
                 DoSection($"put it in the place of {name}", e =>
                 {
                     e.ReplaceFrameSection(name, key, mods);
-                    e.SectionNotProven($"frame section {name} changed to {shape}{(S(wasFrameSections[name], "Shape") == shape ? $" with a fillet radius of {S(r, "FilletRadius")}" : "")}");
+                    // SAP2000 26.3 opened and kept one of each of these made of another shape, and an I given a fillet (2026-12-31).
+                    if (shape is not ("Angle" or "Box/Tube" or "General" or "Pipe" or "Tee" or "I/Wide Flange" or "Circle" or "Channel")) e.SectionNotProven($"frame section {name} changed to {shape}{(S(wasFrameSections[name], "Shape") == shape ? $" with a fillet radius of {S(r, "FilletRadius")}" : "")}");
                 });
             }
             // A steel joist: its own rows 10 and 11 hold what it is (SdbEdits.AddJoistSection, P1 JST1 2026-12-14).
@@ -3429,7 +3429,7 @@ public static partial class SdbSave
                     if (shape == "Channel") e.SetShearCentreOffset(key, S(r, "IncludeSCAn") != "No");
                     if (!changed) FillNew(e, now, name, "SectionName", t => t.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase), k => k.EndsWith("Mod", StringComparison.Ordinal));
                     if (unproven is not null) e.SectionNotProven($"frame section {name} ({shape}): {unproven}");
-                    if (offset) e.SectionNotProven($"frame section {name} ({shape}): Include Shear Center Offset in Analysis unticked, kept where a channel keeps it");
+                    if (offset && shape.Contains("Hat", StringComparison.OrdinalIgnoreCase)) e.SectionNotProven($"frame section {name} ({shape}): Include Shear Center Offset in Analysis unticked, kept where a channel keeps it");
                 });
                 InPlace();
                 continue;
@@ -3592,7 +3592,8 @@ public static partial class SdbSave
                 else e.AddShellSection(temp, name, type, D(r, "Thickness"), Or("BendThick", D(r, "Thickness")), colour, S(r, "Material"), S(r, "DrillDOF") is { Length: > 0 } dof ? dof == "Yes" : null);
                 e.ReplaceAreaSection(name, temp, S(r, "Notes"), plane ? null : Or("MatAngle", 0));
                 AreaMods(e, name, r);
-                if (plane || type == "Shell-Layered" || S(o, "Type") == "Shell-Layered" || S(o, "AreaType") is "Plane" or "Asolid") e.SectionNotProven($"area section {name} changed to {(S(r, "AreaType") == "Asolid" ? "Asolid" : type)}");
+                // SAP2000 26.3 kept a shell made Asolid, Plane-Stress and Plane-Strain (2026-12-31).
+                if (type == "Shell-Layered" || S(o, "Type") == "Shell-Layered" || S(o, "AreaType") is "Plane" or "Asolid") e.SectionNotProven($"area section {name} changed to {(S(r, "AreaType") == "Asolid" ? "Asolid" : type)}");
             });
         }
         foreach (var name in wasShells.Keys.Where(n => !ByKey(now, "AREA SECTION PROPERTIES", "Section").ContainsKey(n))) { owned.Add(("Section", name)); Delete($"delete area section {name}", e => e.DeleteShellSection(name)); }
@@ -3717,7 +3718,7 @@ public static partial class SdbSave
                 {
                     Handled("CABLE SECTION ASSIGNMENTS", sectWas);
                     Handled("CABLE SECTION ASSIGNMENTS", sectNow);
-                    if (S(sectWas, "MatProp") != S(sectNow, "MatProp")) Do($"cable {name}: material overwrite {S(sectNow, "MatProp")}", e => { e.SetCableMaterial(name, S(sectNow, "MatProp")); e.SectionNotProven($"cable {name}: the material overwrite, kept where a frame keeps it"); });
+                    if (S(sectWas, "MatProp") != S(sectNow, "MatProp")) Do($"cable {name}: material overwrite {S(sectNow, "MatProp")}", e => { e.SetCableMaterial(name, S(sectNow, "MatProp")); });
                     if (S(sectWas, "CableSect") != S(sectNow, "CableSect")) Do($"cable {name}: section {S(sectNow, "CableSect")}", e => e.SetCableSection(name, S(sectNow, "CableSect")));
                 }
                 // A new shape on a cable already there, as CableObj.SetCableData writes it (CableShapeChanged).

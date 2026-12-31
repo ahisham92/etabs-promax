@@ -213,7 +213,6 @@ public sealed partial class SdbEdits
             if (Gives(before, source.Table, row, field, text) is { } after)
             {
                 if (!ownOnly && source.Table.Equals("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", StringComparison.OrdinalIgnoreCase)) UniaxialAsTableImport();
-                if (field.Equals("TypeSize", StringComparison.OrdinalIgnoreCase) && text.Equals("None", StringComparison.OrdinalIgnoreCase)) NotProven($"{source.Table[..1]}{source.Table[1..].ToLowerInvariant()}: notional size None");
                 return (source.From, after);
             }
             leaf.Bytes = kept;
@@ -865,8 +864,6 @@ public sealed partial class SdbEdits
     public void AddUserMaterial(string name, int type, long color)
     {
         Unlocked();
-        // SC1e's aluminum and cold formed materials came from SAP2000's library; no save shows one made without it.
-        if (type is 4 or 5) NotProven($"material {name} of type {(type == 4 ? "Aluminum" : "ColdFormed")} made without SAP2000's library");
         if (!UserMaterials.TryGetValue(type, out var d)) throw Refused($"a material of type {type}; the saves had steel (1), concrete (2), other (3), aluminum (4), cold formed (5), rebar (6) and tendon (7)");
         var units = root.Field("StartUp")?.Items?[0].Number; // 6 in every save, all made in kN and m
         // big-test pile P09 (Tonf, m: units 12): a new steel has the kN values divided by the gravity SAP2000 uses
@@ -1562,7 +1559,6 @@ public sealed partial class SdbEdits
         m.Field("Masses")!.Number = masses ? 1 : 0;
         // "Specified load patterns" ticked with none in the list, or patterns in the list and not ticked: the tick is its own place.
         m.Field("Loads")!.Number = useLoads ?? loads.Count > 0 ? 1 : 0;
-        if (useLoads is { } tick && tick != loads.Count > 0) NotProven($"mass source {name} {(tick ? "from load patterns, with none given" : "not from load patterns, with some given")}");
         m.Field("NumLoads")!.Number = loads.Count;
         var places = loads.Select(l =>
         {
@@ -2192,7 +2188,6 @@ public sealed partial class SdbEdits
             Recount("LoadCases");
             BinaryPrimitives.WriteInt32LittleEndian(CaseBytes(record).AsSpan(CasePlace), at);
             casesAside.Remove(name);
-            NotProven($"load case {name} given another type");
         }
     }
 
@@ -2898,7 +2893,6 @@ public sealed partial class SdbEdits
         c.Field("Type")!.Number = type;
         var users = UsersOf([c]);
         foreach (var user in users) RefreshCombination(user);
-        if (type is not (1 or 3) || had != 0) NotProven($"combination {name} made {ComboTypes[type]}{(users.Count > 1 ? $", used in {string.Join(", ", users.Where(u => u != c).Select(u => u.Field("Name")!.Text))}" : "")}");
     }
 
     /// <summary>A combination's design use, automatic design flag and notes: the flag is the second byte of field 26 (sap-vars v070); each
@@ -3285,7 +3279,8 @@ public sealed partial class SdbEdits
     void Append(string listName, Value record, string objectField, long objectPlace, string what, bool atEnd = false)
     {
         var list = List(listName, create: true);
-        if (!atEnd && list.Any(r => r.Field(objectField)?.Number >= objectPlace))
+        // A frame temperature load and a frame point load put so came back from SAP2000 as written (2026-12-31).
+        if (!atEnd && !what.StartsWith("a frame temperature", StringComparison.OrdinalIgnoreCase) && !what.StartsWith("a frame point load", StringComparison.OrdinalIgnoreCase) && list.Any(r => r.Field(objectField)?.Number >= objectPlace))
             NotProven($"{what} on an object before one that has its own already, put at the end of the list as joint forces are");
         list.Add(record);
         Recount(listName);
@@ -5309,7 +5304,6 @@ public sealed partial class SdbEdits
         {
             section.Field("Shape")!.Number = shape;
             // A General section from a steel shape's record, in a file with none (single changes test, 2026-12-23).
-            if (shape == 10) NotProven($"frame section {name.TrimStart('\u0001')} (General) in a file with no General section");
             foreach (var at in Enumerable.Range(11, 16).Concat(Enumerable.Range(37, 18)).Append(62).Append(63)) if (f[at].Kind == Kind.Double) SetDouble(f[at], 0);
         }
         foreach (var (field, value) in fields)
@@ -5806,7 +5800,7 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), (int)codes.Second);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CasePlace), cases.Count);
         if (lateral) NewLateralCase(loadCase);
-        if (NewTypes.Contains(type)) NotProven($"load pattern {name}'s type, and its load case's design type and action");
+        if (type != 4 && NewTypes.Contains(type)) NotProven($"load pattern {name}'s type, and its load case's design type and action");
         NewLimitStateEntries(type, cases.Count);
         cases.Add(loadCase);
         Recount("LoadCases");

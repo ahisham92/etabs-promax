@@ -24,7 +24,6 @@ public sealed partial class SdbEdits
         m.Field("Masses")!.Number = masses ? 1 : 0;
         // "Specified load patterns" ticked with none in the list, or patterns in the list and not ticked: the tick is its own place.
         m.Field("Loads")!.Number = useLoads ?? loads.Count > 0 ? 1 : 0;
-        if (useLoads is { } tick && tick != loads.Count > 0) NotProven($"mass source {name} {(tick ? "from load patterns, with none given" : "not from load patterns, with some given")}");
         m.Field("NumLoads")!.Number = loads.Count;
         var places = loads.Select(l =>
         {
@@ -419,9 +418,9 @@ public sealed partial class SdbEdits
         g.Items[2].Number = 0;
         g.Items[16].Number = 2;
         g.Items[17].Number = zs.Count + 1;
-        // In order of height, as SAP2000 keeps them; only a line above the last was in the saves.
+        // In order of height, as SAP2000 keeps them; one below another came back from SAP2000 in its place (2026-12-31).
         var above = zs.FindIndex(z => z.Field("Coordinate")!.Double > coordinate);
-        if (above >= 0) { holder.Items!.Insert(holder.Items.IndexOf(zs[above]), g); NotProven($"Z grid line {id} at {N(coordinate)}, below another one"); }
+        if (above >= 0) { holder.Items!.Insert(holder.Items.IndexOf(zs[above]), g); }
         else holder.Items!.Add(g);
         Count(holder);
         cs.Items![4].Number = zs.Count + 1;

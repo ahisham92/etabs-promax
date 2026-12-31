@@ -73,7 +73,7 @@ static class SapPlaces
         Code("GL2000", "GL2000", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("StrDevParam", 3, 0.4), ("Correction", 4, 0.75));
         Word(Table("GL2000"), "CementType", 2, 2, Of("GL2000", 2), (2, "Type II"));
         Code("NZS 3101-2006", "NZS3101", ("RelHumid", 0, 50), ("CreepCoeff", 1, 4.2), ("AggTypeFact", 2, 1), ("DryShrink", 3, 0.0008), ("DeltaF", 4, 10));
-        Word(Table("NZS 3101-2006"), "CementType", 2, 3, Of("NZS3101", 5), (3, "42.5N"));
+        Word(Table("NZS 3101-2006"), "CementType", 2, 3, Of("NZS3101", 5), (2, "32.5R"), (3, "42.5N"), (4, "42.5R"), (5, "52.5N"), (6, "52.5R")); // 2, 4, 5, 6: SAP2000 26.3's own export of each number, 2026-12-31
         foreach (var p in all.Where(p => p.Table == Table("CEB-FIP 2010") || p.Field is "LtwtDensity" or "StrDevParam" or "Correction").ToList()) Alter(p, x => x with { Proven = false });
 
         // A concrete's three effects, each with its factor, and the way creep is worked out.
@@ -84,7 +84,7 @@ static class SapPlaces
             Alter(Add(Concrete, factor, 2, 1, In("Concrete", factorAt)), p => p with { With = flag });
         }
         Relaxation(Concrete, 2, "Concrete", "TimeCreep", "Creep");
-        Word(Tendon, "TimeType", 7, 0, m => m.Field("Tendon")?.Field("TimeType"), (0, "CEB-FIP 90"));
+        Word(Tendon, "TimeType", 7, 0, m => m.Field("Tendon")?.Field("TimeType"), (0, "CEB-FIP 90"), (1, "ACI 209R-92"));
         Word(Tendon, "TimeRelax", 7, 0, m => m.Field("Tendon")?.Field("TimeRelax"), YesNo);
         Alter(Add(Tendon, "RelaxFact", 7, 1, In("Tendon", 12)), p => p with { With = "TimeRelax" });
         Relaxation(Tendon, 7, "Tendon", "TimeRelax", "Relax");

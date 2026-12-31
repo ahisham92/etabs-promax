@@ -30,7 +30,7 @@ public sealed partial class SdbEdits
     void ForceControlledOn(HingeBody h, string what, Value record, string frame)
     {
         var t = h.AfterGroups;
-        if (HingeBody.Int(t, 4) == 2) { NotProven($"{what}: a force controlled hinge with a user specified force, put on the frame with that force as it is"); return; }
+        if (HingeBody.Int(t, 4) == 2) return; // a user specified force goes on the frame as it is (SAP2000 kept it, 2026-12-31)
         var yields = SteelOf(record, frame);
         var (force, negative, _, _) = YieldIn(h.Type, yields, frame);
         HingeBody.Put(t, 4, 2);

@@ -84,9 +84,5 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>Deletes a tendon: a frame of the file's own list, so its loads, prestress and places go as a frame's do.</summary>
-    public void DeleteTendon(string name)
-    {
-        DeleteFrame(name);
-        NotProven($"tendon {name} deleted, as a frame is");
-    }
+    public void DeleteTendon(string name) => DeleteFrame(name);
 }

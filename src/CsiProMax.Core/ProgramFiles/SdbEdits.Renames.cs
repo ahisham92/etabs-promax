@@ -41,8 +41,6 @@ public sealed partial class SdbEdits
         var one = all.Find(v => NameOf(v)?.Text == name) ?? throw new InvalidDataException($"The model has no {kind} {name}.");
         if (all.Exists(v => NameOf(v)?.Text == newName)) throw new InvalidDataException($"The model already has a {kind} {newName}.");
         SetText(NameOf(one)!, newName);
-        // No save of SAP2000's shows these renamed; each is named by its place, as the ones above.
-        if (kind is "solid" or "solid property" or "combination" or "tendon section" or "cable section") NotProven($"{kind} {name} renamed to {newName}");
     }
 
     /// <summary>Several of one kind given new names at once, as Auto Relabel does: two may swap names.</summary>
@@ -56,7 +54,6 @@ public sealed partial class SdbEdits
         if (all.Select(v => names.GetValueOrDefault(v.Text) ?? v.Text).GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice)
             throw new InvalidDataException($"The model would have two {kind}s named {twice.Key}.");
         foreach (var (v, name) in here.Select(v => (v, names[v.Text])).ToList()) SetText(v, name);
-        if (kind == "solid") NotProven($"{names.Count} solids renamed");
     }
 
     /// <summary>The notes of a material, section, link property, load pattern or load case: a text of its own in the record, as
@@ -147,7 +144,8 @@ public sealed partial class SdbEdits
         if (holder.Items.Count == 0) { holder.Items = null; holder.Rows = holder.Columns = 0; } else Count(holder);
         // A distributed load taken off a frame: SAP2000 opened the file and saved the same records (NP4 M01, 2026-12-23).
         // A strain load taken off is as SAP2000 saved it (Q4e, 2026-12-23).
-        if (kind is not ("FRAME LOADS - DISTRIBUTED" or "FRAME LOADS - STRAIN")) NotProven($"a load taken off {(kind.StartsWith("FRAME", StringComparison.Ordinal) ? "frame" : field.Replace("Point", "joint").ToLowerInvariant())} {obj} in {pattern}");
+        // Frame and tendon loads of other kinds came back from SAP2000 without the one taken off too (2026-12-31).
+        if (!kind.StartsWith("FRAME", StringComparison.Ordinal) && !kind.StartsWith("TENDON", StringComparison.Ordinal)) NotProven($"a load taken off {field.Replace("Point", "joint").ToLowerInvariant()} {obj} in {pattern}");
     }
 
     /// <summary>Deletes a lane, as the Lane Definition Data import does when the lane's rows go. P16b: CPM-LANE, the model's

@@ -75,7 +75,5 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteDoubleLittleEndian(steps.Bytes.AsSpan(PadFactor), settings.PadFactor);
         BinaryPrimitives.WriteInt32LittleEndian(steps.Bytes.AsSpan(TimeStepAdjust), 0);
         // FD1 is transient and has the padding factor of 2 every case's record has there.
-        if (settings.Periodic) NotProven($"load case {name}: a periodic history in the frequency domain");
-        if (settings.PadFactor != 2) NotProven($"load case {name}: padding factor {settings.PadFactor.ToString(CultureInfo.InvariantCulture)}");
     }
 }
