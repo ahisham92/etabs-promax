@@ -288,7 +288,9 @@ public sealed partial class SdbEdits
         f[49].Bytes = tail;
         if (frames)
         {
-            SetDouble(data[3], wt * l0 / 2); SetDouble(data[4], wt * l0 / 2); SetDouble(data[5], 0); SetDouble(data[6], 0); SetDouble(data[7], 0);
+            var pull = Stretched(chord, l0, ea); // as for a sloping one, below
+            var end = Math.Sqrt(pull * pull + wt * l0 / 2 * (wt * l0 / 2));
+            SetDouble(data[3], end); SetDouble(data[4], end); SetDouble(data[5], pull); SetDouble(data[6], 0); SetDouble(data[7], 0);
             // The value its type is given by stays the one typed: the straight frames' zero there lost it (form check 2026-12-23).
             if (code is >= 3 and <= 7) SetDouble(data[code], value);
             ChordAlone(c, chord);
@@ -398,6 +400,9 @@ public sealed partial class SdbEdits
     /// catenary between the two ends, which comes within 1e-7 of its tensions and sag. The largest sag is measured straight
     /// down from the chord; the low point's from the lower end, 0 when the lower end is the low point (X9a). Y4a and Y4c to Y4g
     /// (2026-12-23) are the rest: a projected load, the types by low point and by tension, both switches, and a vertical cable.</summary>
+    /// <summary>The tension a straight piece shorter than the chord it is put in takes; a longer one has none.</summary>
+    static double Stretched(double chord, double l0, double ea) => l0 < chord * (1 - 1e-12) ? ea * (chord / l0 - 1) : 0;
+
     void SlopingShape(Value c, int code, double value, double chord, double rise, double w, double ea, int segments, double added, double projected, bool curve, bool deformed, bool frames)
     {
         var span = Math.Sqrt(Math.Max(0, chord * chord - rise * rise));
@@ -422,7 +427,13 @@ public sealed partial class SdbEdits
         // Hung from its upper end alone, a vertical cable has no tension at its lower one (Y4g).
         var (h, v, sag, low) = vertical ? (0.0, rise > 0 ? 0.0 : -wt * l0, 0.0, 0.0) : Catenary.Sloping(span, rise, wt, ea, l0);
         // By straight frame objects (Y4f): no horizontal tension, half the weight at each end and the weight of half the rise more at the upper one.
-        if (frames) (h, v, sag, low) = (0, -wt * (l0 - rise) / 2, 0, 0);
+        // One shorter than its chord is stretched straight as well (SAP2000 26.3's save of 2026-12-31): E A (chord / L0 - 1) along the chord.
+        if (frames && !vertical)
+        {
+            var pull = Stretched(chord, l0, ea);
+            (h, v, sag, low) = (pull * span / chord, pull * rise / chord - wt * l0 * (1 - rise / chord) / 2, 0, 0);
+        }
+        else if (frames) (h, v, sag, low) = (0, -wt * (l0 - rise) / 2, 0, 0);
         var data = c.Field("Cable")!.Items!;
         data[0].Number = segments;
         data[2].Number = code;
@@ -631,7 +642,7 @@ public sealed partial class SdbEdits
         var chord = Math.Sqrt(dx * dx + dy * dy + dz * dz);
         var sections = SectionPlace(0).Items?.FirstOrDefault(x => x.Name == "CableSections")?.Items ?? [];
         var (w, ea) = CableWeight(Item(sections, (int)f[FSection].Number, "cable section"));
-        if (frames && Math.Abs(value - chord) > 1e-9 * chord) NotProven($"cable {name} modelled by straight frame objects and longer or shorter than its chord");
+        if (frames && (value > chord * (1 + 1e-9) || code != 8)) NotProven($"cable {name} modelled by straight frame objects and longer than its chord");
         Shape(c, code, value, chord, w, ea, segments, added, projected, curve: true, rise: dz, deformed: deformed, frames: frames);
     }
 

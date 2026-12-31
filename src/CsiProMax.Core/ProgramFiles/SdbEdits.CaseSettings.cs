@@ -264,7 +264,6 @@ public sealed partial class SdbEdits
             SetDouble(e.Items![6], l.Accel ? l.Angle : 0);
             // The coordinate system by place (C1k RS-SYS and RS-TWO); shown for a spectrum's accelerations only.
             e.Items[5].Number = l.Accel ? LoadSystem(4, l.System) : 1;
-            if (history && l.Accel && (place > 3 || !IsGlobal(l.System))) NotProven($"load case {name}: {l.Name} of a history{(IsGlobal(l.System) ? "" : " in " + l.System)}");
             var twelve = new byte[12];
             BinaryPrimitives.WriteInt32LittleEndian(twelve, function);
             var last = new byte[49];

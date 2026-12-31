@@ -40,7 +40,7 @@ static class SafeDesignFormsTests
             ProgramForms.SetCode(own, "slab", "ACI 318-25");
             Check(ProgramForms.CodesFor(own, "slab").Contains("ACI 318-25"), "the model's own code is not in its list");
             var etabs = new StructuralModel { Target = ProgramOptions.Etabs };
-            Check(ProgramForms.CodesFor(etabs, "slab").SequenceEqual(ProgramForms.Codes(etabs.Target, "slab")), "ETABS's slab codes are cut"); // ETABS itself
+            Check(ProgramForms.Codes(etabs.Target, "slab").Except(ProgramForms.CodesFor(etabs, "slab")).SequenceEqual(["Chinese 2010", "Eurocode 2-2023"], StringComparer.Ordinal), "ETABS 23.2's own list lacks these two only"); // ETABS itself
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             // File > New Model offers the same codes, whatever sign the name is written with there.
             static string Word(string c) => new(c.Where(char.IsAsciiLetterOrDigit).ToArray());

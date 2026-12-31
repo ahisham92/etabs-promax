@@ -137,6 +137,7 @@ public sealed partial class EdbEdits
         var f = frame.Items!;
         foreach (var name in new[] { "Mass", "Fixity", "CrackedSection" })
             if (frame.Field(name) is { Class: not null } field) f[f.IndexOf(field)] = new Value { Kind = field.Kind, Name = name };
+        if (SelfWeightOf(frame) > 0) f[SelfWeightAt(frame)].Number = 0; // nor its self weight option (2026-12-31: a beam drawn after one at Full Length read back Full Length)
         f[MirrorAt(frame)].Number = 0;
         f[MirrorAt(frame) + 1].Number = 0;
         (f[FloorMeshAt(frame)].Number, f[FloorMeshAt(frame) + 1].Number) = (0, 1); // no floor meshing option given

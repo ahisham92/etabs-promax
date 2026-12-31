@@ -5,18 +5,19 @@ namespace CsiProMax.ProgramFiles;
 
 public sealed partial class EdbEdits
 {
-    /// <summary>Select Design Combinations: a combination's use in one design, "" for none (DesignChoices.Uses; Ahmed 2026-12-30). The nine numbers'
+    /// <summary>Select Design Combinations: a combination's uses in one design, none to take it out (DesignChoices.Uses; Ahmed 2026-12-30). The nine numbers'
     /// places are ETABS 23.2's own: 1 beside DESIGN "Steel", 3 beside "Composite Column", 5 "Connection" and so on in its .e2k of the same model.</summary>
-    public void SetCombinationDesign(string name, string design, string use)
+    public void SetCombinationDesign(string name, string design, params string[] uses)
     {
         var kind = Array.Find(DesignChoices.Combinations, c => c.Word == design);
-        var number = use.Length == 0 ? 0 : Array.IndexOf(DesignChoices.Uses, use);
-        if (kind.Word is null || number < 0) throw Refused($"combination {name} picked for {design} design as {use}");
+        var number = uses.Where(u => u.Length > 0).Sum(u => DesignChoices.Uses.FirstOrDefault(x => x.Use == u).Number is > 0 and var n ? n : throw Refused($"combination {name} picked for {design} design as {u}"));
+        if (kind.Word is null) throw Refused($"combination {name} picked for {design} design");
         if (List(LoadsSection, ComboList, "combinations").FirstOrDefault(c => c.Items![0].Text == name) is not { Items.Count: > 24 } combo) throw NoTemplate($"the combination {name}");
         var f = combo.Items!;
         // Format 8 keeps the design kinds from the second number on, one place before (EdbModel.Combinations).
         f[(combo.Format == 8 ? 15 : 16) + kind.Place].Number = number;
-        if (design == "Steel Joist" || number == 4) NotProvenInEtabs($"combination {name} picked for {design} design, {use}: ETABS's own default combinations keep it here, a user's one is not seen"); // ETABS itself
+        // The mark beside it: ETABS takes a combination with a number and no mark as not picked (TW1, 2026-12-31).
+        f[(combo.Format == 8 ? 6 : 7) + kind.Place].Number = number > 0 ? 1 : 0;
         Changed();
     }
 
@@ -36,7 +37,6 @@ public sealed partial class EdbEdits
             var procedure = Array.Find(DesignChoices.Procedures, p => p.Word == word.ToUpperInvariant());
             if (procedure.Word is null) throw Refused($"frame {frame} designed as {word}");
             f[FDesignProcedure].Number = -procedure.Number;
-            if (!procedure.InText) NotProvenInEtabs($"frame {frame}'s design procedure {procedure.Name}");
         }
         Changed();
     }

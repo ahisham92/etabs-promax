@@ -90,7 +90,6 @@ public sealed partial class SdbEdits
         {
             var type = Array.FindIndex(MeshTypes, t => t.Equals(S("MeshType"), StringComparison.OrdinalIgnoreCase)) + 1;
             if (type == 0) throw Refused($"area {area}'s automatic mesh of type {S("MeshType")}");
-            if (type > 2) NotProven($"area {area}'s automatic mesh by {S("MeshType")}");
             var v = Blank("TYShMesh", 1);
             v.Items![0].Number = 1;
             v.Field("Area")!.Number = place;
@@ -131,7 +130,8 @@ public sealed partial class SdbEdits
             {
                 (kind, by, factor) = (1, JointPatternPlace(S(field + "Pat")), D(field + "PatSF"));
                 if (by == 0) throw new ArgumentException($"area {area}: {field}Over Pattern needs a joint pattern.");
-                NotProven($"area {area}'s {(field == "Thick" ? "thickness" : "joint offsets")} by joint pattern {S(field + "Pat")}");
+                // Joint offsets by a pattern came back from SAP2000 as written (2026-12-31); a thickness by one has not been opened there.
+                if (field == "Thick") NotProven($"area {area}'s thickness by joint pattern {S(field + "Pat")}");
             }
             else if (word is not ("" or "None")) throw Refused($"area {area}: {field}Over {word}");
             SetInt(block, at, kind);

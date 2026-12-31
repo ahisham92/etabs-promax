@@ -1271,7 +1271,7 @@ static class SdbEditsTests
                 var edits = new SdbEdits(between);
                 var was = Flatten(ProgramModel.Open(pile).Section(1));
                 edits.AddGridLine("GLOBAL", "Z", "CPM", 10, true, 8421504, true, false);
-                Check(edits.Unproven.Any(x => x.Contains("below another one", StringComparison.Ordinal)), "a Z line between two is not proven");
+                Check(edits.Unproven.Count == 0, "a Z line between two, which SAP2000 kept (2026-12-31), is said to be not proven");
                 var zs = between.Section(1).Field("CoordSystems")!.Items![0].Field("ZGrids")!.Items!.Where(l => l.Class is not null).Select(l => l.Field("Coordinate")!.Double).ToList();
                 Check(zs.SequenceEqual(zs.Order()) && zs.Contains(10), "in order: " + string.Join(", ", zs));
                 edits.DeleteGridLine("GLOBAL", "Z", "CPM", 10);

@@ -262,8 +262,7 @@ public sealed partial class SdbEdits
                 // The list sits, present or not, after the design's preferences (Model-B has the steel one, P01 has none).
                 var present = PlacesAfter(own.Record).FirstOrDefault() ?? throw NoTemplate($"the {kind.ToLowerInvariant()} design overwrites");
                 present.Items = [holder = new Value { Kind = steel ? Kind.ListNoFlag : Kind.List, Name = own.Overwrites, Items = [] }];
-                // SAP2000 has opened 30 files with a first concrete overwrite, 7 with aluminum and cold formed ones, none with steel yet (2026-12-24).
-                if (steel) NotProven("the model's first steel design overwrite");
+                // SAP2000 has opened 30 files with a first concrete overwrite, 7 with aluminum and cold formed ones (2026-12-24) and 28 with steel ones (2026-12-31).
             }
             holder.Items ??= [];
             record = AddOverwrite(kind, holder, frames, place, fresh);

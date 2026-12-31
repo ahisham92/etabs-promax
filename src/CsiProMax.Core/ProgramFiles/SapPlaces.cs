@@ -31,7 +31,8 @@ static class SapPlaces
     static readonly string[] PointFields = ["Strain", "ModRedFact", "SWaveDamp"];
     static readonly (long, string)[] Hysteresis = [(0, "Elastic"), (1, "Kinematic"), (2, "Takeda")], YesNo = [(0, "No"), (1, "Yes")], Series = [(0, "Full Integration"), (1, "Dirichlet Series")];
     /// <summary>A concrete's code by its number. Both Eurocode 2 editions have 5: SAP2000 exports the two tables of either, so the 2023 one's name stays beside the file.</summary>
-    static readonly (long Number, string Word)[] Codes = [(1, "CEB-FIP 90"), (3, "ACI 209R-92"), (4, "JTG D62-2004"), (5, "Eurocode 2-2004"), (6, "AS 3600-2009"), (7, "GL2000"), (8, "NZS 3101-2006"), (9, "AS 3600-2018")];
+    static readonly (long Number, string Word)[] Strengths = [(1, "32.5N"), (2, "32.5R"), (3, "42.5N"), (4, "42.5R"), (5, "52.5N"), (6, "52.5R")];
+    static readonly (long Number, string Word)[] Codes = [(1, "CEB-FIP 90"), (2, "CEB-FIP 2010"), (3, "ACI 209R-92"), (4, "JTG D62-2004"), (5, "Eurocode 2-2004"), (6, "AS 3600-2009"), (7, "GL2000"), (8, "NZS 3101-2006"), (9, "AS 3600-2018")];
     static readonly string[] Flags = ["TimeE", "TimeCreep", "TimeShrink", "TimeRelax"];
     /// <summary>The number SAP2000 gives a soil material's type (learn-soils); the Engine kept one as Other (3) until then.</summary>
     const long SoilType = 9, OtherType = 3;
@@ -56,8 +57,10 @@ static class SapPlaces
         // export showed the 0.3 the Engine wrote here (WD, 2026-12-31).
         Add(Table("CEB-FIP 90"), "NotionSize", 2, null, In("Concrete", 17), 0.1, 10, 100, 0.1 / 0.0254, 0.1 / 0.3048);
         Code("CEB-FIP 2010", "CEBFIP2010", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("LtwtDensity", 4, 2200));
+        // The words of the lists below: SAP2000 26.3's own export of each number the Engine wrote (Y files, 2026-12-31).
+        Word(Table("CEB-FIP 2010"), "CementType", 2, 3, Of("CEBFIP2010", 2), Strengths);
         Code("ACI 209R-92", "ACI209", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("A", 2, 2.3), ("Beta", 3, 0.92), ("FineAgg", 6, 50), ("AirContent", 7, 6), ("CementCont", 8, 700));
-        Word(Table("ACI 209R-92"), "CuringType", 2, 1, Of("ACI209", 4), (1, "Moist"));
+        Word(Table("ACI 209R-92"), "CuringType", 2, 1, Of("ACI209", 4), (1, "Moist"), (2, "Steam"));
         Add(Table("ACI 209R-92"), "Slump", 2, null, Of("ACI209", 5), 0.06858, 6.858, 68.58, 2.7, 0.225);
         Code("JTG D62-2004", "JTG", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("CementCoeff", 2, 0.25));
         foreach (var code in new[] { "Eurocode 2-2004", Eurocode2023 })
@@ -68,13 +71,13 @@ static class SapPlaces
         foreach (var (code, record) in new[] { ("AS 3600-2009", "AS3600"), ("AS 3600-2018", "AS3600b") })
         {
             Code(code, record, ("CreepCoeff", 0, 4.2), ("DryShrink", 2, 0.0008), ("CompFactA", 3, 2.3), ("CompFactB", 4, 0.92));
-            Word(Table(code), "Environment", 2, 3, Of(record, 1), (3, "Temperate Inland"));
+            Word(Table(code), "Environment", 2, 3, Of(record, 1), (1, "Arid"), (2, "Interior"), (3, "Temperate Inland"), (4, "Tropical/Near-coastal"));
         }
         Code("GL2000", "GL2000", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("StrDevParam", 3, 0.4), ("Correction", 4, 0.75));
-        Word(Table("GL2000"), "CementType", 2, 2, Of("GL2000", 2), (2, "Type II"));
+        Word(Table("GL2000"), "CementType", 2, 2, Of("GL2000", 2), (1, "Type I"), (2, "Type II"), (3, "Type III"));
         Code("NZS 3101-2006", "NZS3101", ("RelHumid", 0, 50), ("CreepCoeff", 1, 4.2), ("AggTypeFact", 2, 1), ("DryShrink", 3, 0.0008), ("DeltaF", 4, 10));
-        Word(Table("NZS 3101-2006"), "CementType", 2, 3, Of("NZS3101", 5), (3, "42.5N"));
-        foreach (var p in all.Where(p => p.Table == Table("CEB-FIP 2010") || p.Field is "LtwtDensity" or "StrDevParam" or "Correction").ToList()) Alter(p, x => x with { Proven = false });
+        Word(Table("NZS 3101-2006"), "CementType", 2, 3, Of("NZS3101", 5), Strengths);
+        foreach (var p in all.Where(p => p.Field is "LtwtDensity" or "StrDevParam" or "Correction").ToList()) Alter(p, x => x with { Proven = false });
 
         // A concrete's three effects, each with its factor, and the way creep is worked out.
         Word(Concrete, "TimeType", 2, 1, m => m.Field("Concrete")?.Field("TimeDepType"), Codes);
@@ -84,7 +87,7 @@ static class SapPlaces
             Alter(Add(Concrete, factor, 2, 1, In("Concrete", factorAt)), p => p with { With = flag });
         }
         Relaxation(Concrete, 2, "Concrete", "TimeCreep", "Creep");
-        Word(Tendon, "TimeType", 7, 0, m => m.Field("Tendon")?.Field("TimeType"), (0, "CEB-FIP 90"));
+        Word(Tendon, "TimeType", 7, 0, m => m.Field("Tendon")?.Field("TimeType"), (0, "CEB-FIP 90"), (1, "ACI 209R-92"));
         Word(Tendon, "TimeRelax", 7, 0, m => m.Field("Tendon")?.Field("TimeRelax"), YesNo);
         Alter(Add(Tendon, "RelaxFact", 7, 1, In("Tendon", 12)), p => p with { With = "TimeRelax" });
         Relaxation(Tendon, 7, "Tendon", "TimeRelax", "Relax");

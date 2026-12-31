@@ -66,7 +66,6 @@ public sealed partial class SdbEdits
         if (kind.Number == 2) (rest[ConstraintMultiLevel], rest[ConstraintSemiRigid]) = ((byte)(multiLevel ? 1 : 0), (byte)(semiRigid ? 1 : 0));
         SetConstraintRest(c, rest);
         // New ones of every kind, and a diaphragm given another axis: SAP2000 opened them and saved the same records (NP4 C03 to C09, C13; a Weld Q3d, a semi-rigid diaphragm Q4b, 2026-12-23).
-        if (had && kind.Number != 2) NotProven($"{kind.Name.ToLowerInvariant()} constraint {name} changed");
     }
 
     /// <summary>Takes a constraint about to be deleted out of the auto wind loads, auto seismic loads and response spectrum
