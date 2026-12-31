@@ -156,7 +156,7 @@ public sealed partial class SdbEdits
         sections.Add(section);
         Recount("FrameSections");
         if (solids.Select(x => x.Material).Distinct().Count() > 1) NotProven($"drawn section {name} (Section Designer): the section values of shapes of different materials");
-        if (shapes.Any(x => x.Turn != 0 && x.Solid && x.Kind is not (SdShapes.Kind.Rectangle or SdShapes.Kind.SteelI or SdShapes.Kind.Channel or SdShapes.Kind.SteelTee or SdShapes.Kind.Angle or SdShapes.Kind.Pipe or SdShapes.Kind.Circle))) NotProven($"drawn section {name} (Section Designer): the torsion constant of a turned tube, double angle or plate (SAP2000's own of a tube turned 20 degrees is 6% more)");
+        if (shapes.Any(x => x.Turn != 0 && x.Solid && x.Kind is not (SdShapes.Kind.Rectangle or SdShapes.Kind.SteelI or SdShapes.Kind.Channel or SdShapes.Kind.SteelTee or SdShapes.Kind.Angle or SdShapes.Kind.Pipe or SdShapes.Kind.Circle or SdShapes.Kind.Tube))) NotProven($"drawn section {name} (Section Designer): the torsion constant of a turned double angle or plate");
     }
 
     /// <summary>A drawn section's values by the columns of SAP2000's frame section table, worked out as it does (SdShapes.ForSap2000).</summary>

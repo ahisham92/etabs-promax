@@ -112,16 +112,27 @@ public static partial class SdbSave
     }
 
     /// <summary>What of a steel shape's values no save shows, in plain words for SdbEdits.NotProven; null when SAP2000 saved such a one.</summary>
-    public static string? ShapeUnproven(string shape, Dictionary<string, string> r) => shape switch
+    public static string? ShapeUnproven(string shape, Dictionary<string, string> r)
     {
-        "I/Wide Flange" when Num(r, "FilletRadius") > 0 && (Num(r, "t2b") > 0 && Num(r, "t2b") != Num(r, "t2") || Num(r, "tfb") > 0 && Num(r, "tfb") != Num(r, "tf")) => "its shear area along the 2 axis with a fillet radius and flanges of two sizes, within about 1.2% of SAP2000's",
-        "I/Wide Flange" when Num(r, "FilletRadius") > 0 && FilletOnSlice(Num(r, "t3"), Num(r, "tf"), Num(r, "FilletRadius")) => "its shear area along the 2 axis, within about 1% of SAP2000's",
-        // R02 and Q02 of 2026-12-31: fifteen I's with flanges of two sizes, six tubes, four channels and seven angles saved by SAP2000 26.3. Every other value of theirs is the same.
-        "Box/Tube" when Num(r, "FilletRadius") > 0 => "its shear areas with a corner radius, within about 3.5% of SAP2000's",
-        "Channel" when Num(r, "FilletRadius") > 0 && FilletOnSlice(Num(r, "t3"), Num(r, "tf"), Num(r, "FilletRadius")) => "its shear area along the 2 axis, where SAP2000's own value jumps because the fillet ends on one of its 100 slices: up to 24% less than between them",
-        "Angle" when Num(r, "FilletRadius") > 0 => "its plastic modulus about the 2 axis with a fillet radius, within about 2.3% of SAP2000's",
-        _ => null,
-    };
+        if (Num(r, "FilletRadius") <= 0) return null;
+        var slice = FilletOnSlice(Num(r, "t3"), Num(r, "tf"), Num(r, "FilletRadius"));
+        // SECVAL of 2026-12-31: 341 channels, 180 angles, 102 tees, 161 tubes and 422 I's made by SAP2000 26.3 through its API. Every value not named here is the same to 0.1%.
+        // Where a fillet ends on one of the 100 slices, SAP2000 loses or doubles a piece of the web by the last digit of its own sums, so no rule of sizes gives it.
+        return shape switch
+        {
+            "I/Wide Flange" when Num(r, "t2b") > 0 && Num(r, "t2b") != Num(r, "t2") || Num(r, "tfb") > 0 && Num(r, "tfb") != Num(r, "tf") => "its shear area along the 2 axis with a fillet radius and flanges of two sizes, within about 1.2% of SAP2000's",
+            "I/Wide Flange" when slice => "its shear area along the 2 axis, within about 1.7% of SAP2000's",
+            "Tee" when slice => "its shear area along the 2 axis, within about 3% of SAP2000's",
+            "Box/Tube" => "its shear areas with a corner radius, within about 3.5% of SAP2000's, and further off where a corner ends on one of its 100 slices",
+            "Channel" when slice => "its shear area along the 2 axis, where SAP2000's own value jumps because the fillet ends on one of its 100 slices: up to half less than between them",
+            "Channel" when Num(r, "tw") > Num(r, "tf") => "its torsion constant with a fillet radius and a web thicker than the flanges, within about 2% of SAP2000's",
+            "Angle" => "its plastic modulus about the 2 axis with a fillet radius, within about 4.5% of SAP2000's" + (slice ? ", and its shear area along the 2 axis, where SAP2000's own value jumps because the fillet ends on one of its 100 slices" : ""),
+            _ => null,
+        };
+    }
+
+    /// <summary>What is said beside a value not proven that SAP2000 works out itself in the Engine's Run (SapSectionsAgain).</summary>
+    internal const string RunWorksOut = "; the Engine's Run has SAP2000 work it out itself before the analysis";
 
     /// <summary>Whether the fillets end on one of the 100 lines the depth is cut at.</summary>
     static bool FilletOnSlice(double d, double tf, double r) => d > 0 && Math.Abs((tf + r) / d * 100 - Math.Round((tf + r) / d * 100)) < 1e-6;
