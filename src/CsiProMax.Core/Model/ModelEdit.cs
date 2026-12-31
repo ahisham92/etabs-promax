@@ -350,6 +350,32 @@ public static class ModelEdit
         return assign;
     }
 
+    /// <summary>The places, of those a new column, brace or wall is about to stand on at the base, where ETABS starts a joint and gives it a
+    /// support: nothing stands there yet and nothing is said of the joint. Only for ETABS.</summary>
+    public static List<(double X, double Y)> NewAtBase(this StructuralModel m, int top, params (double X, double Y)[] places)
+    {
+        var at = top - 1; // the level under the story it is drawn on
+        if (m.Target is not ("" or "etabs") || at < 0 || !m.IsBase(at)) return [];
+        return [.. places.Distinct().Where(p => m.Points.Find(q => q.Below == 0 && Math.Abs(q.X - p.X) <= Tolerance && Math.Abs(q.Y - p.Y) <= Tolerance) is not { } point || !StandsOn(point.Name))];
+
+        bool StandsOn(string point)
+        {
+            if (m.PointOn(point, m.Stories[at].Name) is not null) return true;
+            var lines = m.Lines.Where(l => l.PointI == point || l.PointJ == point).ToDictionary(l => l.Label);
+            var areas = m.Areas.Where(a => a.PointNames.Contains(point)).ToDictionary(a => a.Label);
+            return lines.Count > 0 && m.LineAssigns.Exists(a => lines.TryGetValue(a.Label, out var l) && m.StoryIndex(a.Story) is var s && (l.PointJ == point && s == at || l.PointI == point && s - l.StoriesBelowI == at))
+                || areas.Count > 0 && m.AreaAssigns.Exists(a => areas.TryGetValue(a.Label, out var x) && m.StoryIndex(a.Story) is var s
+                    && x.PointNames.Select((n, c) => n == point && s - x.StoriesBelow.ElementAtOrDefault(c) == at).Any(on => on));
+        }
+    }
+
+    /// <summary>The support ETABS 23.2 gives those joints: UX UY UZ, drawn by hand (F11 of refused-3: a column and a wall) or by code
+    /// (F3 and F4: a column and a brace), 2026-12-31. Without it a new column stood on nothing.</summary>
+    public static void PinAtBase(this StructuralModel m, int top, IEnumerable<(double X, double Y)> places)
+    {
+        foreach (var (x, y) in places) m.AddSupport(x, y, m.Stories[top - 1].Name, fixedSupport: false);
+    }
+
     /// <summary>A support at (x, y) on a level: fixed (all six directions) or pinned (the three translations).</summary>
     public static PointAssign AddSupport(this StructuralModel m, double x, double y, string story, bool fixedSupport = true)
     {
