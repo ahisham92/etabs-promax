@@ -300,18 +300,18 @@ public sealed partial class EdbEdits
     /// The joint numbers the design strips stand on (field 6 of each strip: places in the joint list). A strip's joints
     /// are numbered like a frame's: when a joint before them goes, theirs go down one, and a joint a strip stands on is no
     /// orphan. Before this, deleting a beam or a slab of SAFE 20.1's RC-PN (or anything that took a joint out) left the
-    /// strips on the old numbers, and strips CSA5 to CSA10 no longer read back (every-option test, Ehab 2026-12-14).
+    /// strips on the old numbers, and strips CSA5 to CSA10 no longer read back (every-option test, Ehab 2026-12-14). With them, the joints of ETABS's slab panels and support lines (2026-12-30).
     /// </summary>
     List<Value> StripJoints() =>
         Model.Section(ObjectsSection).Items is { Count: > StripList } items && items[StripList].Items is { } strips
-            ? strips.Where(s => s.Items is { Count: > 6 }).SelectMany(s => s.Items![6].Items ?? []).ToList()
-            : [];
+            ? [.. strips.Where(s => s.Items is { Count: > 6 }).SelectMany(s => s.Items![6].Items ?? []), .. PanelJoints()]
+            : [.. PanelJoints()];
 
     /// <summary>Takes joint <paramref name="number"/> out and renumbers every joint number after it, as R10 shows.</summary>
     void RemoveJoint(int number, List<Value> joints, List<Value> frames, List<Value> shells, List<Value> groups)
     {
         if (StripJoints().Any(v => v.Number == number))
-            throw Refused($"removing joint {joints[number - 1].Items![JName].Text}, which a design strip stands on");
+            throw Refused($"removing joint {joints[number - 1].Items![JName].Text}, which a design strip, slab panel or support line stands on");
         // A load case's monitored joint (field 20) keeps pointing at the same joint: later numbers go down one (R39,
         // 2026-12-06: two joints of column C350 removed, the cases' monitored joint 527 became 525).
         var monitors = List(LoadsSection, LoadCaseList, "load cases").Where(c => c.Class == "LoadCase" && c.Items!.Count > 20)

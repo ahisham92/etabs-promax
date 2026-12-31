@@ -152,10 +152,21 @@ public static class MenuCommand
                 }
                 return null;
             }
-            var menu = main.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "msMain"))
-                ?? main.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuBar));
+            // Straight after another design the process's main window is still that design's own progress window ("Cancel SteelJoist
+            // Design/Check"), with no menu in it, and the walls were left undesigned (walls-composite, 2026-12-30): the window
+            // with the menu is waited for, in every window of the program, until it takes input again.
+            var menu = MenuOf(main);
+            for (var until = DateTime.UtcNow + most * 4; menu is null && DateTime.UtcNow < until;)
+            {
+                step("waiting for the window with the main menu");
+                Thread.Sleep(500);
+                menu = MenuOf(AutomationElement.FromHandle(window));
+                foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ProcessIdProperty, processId)))
+                    if (menu is null && top.Current.IsEnabled) menu = MenuOf(top);
+            }
             if (menu is null) return "no main menu was found in the program's window";
             AutomationElement under = menu;
+            var opened = new List<AutomationElement>();
             for (var i = 0; i < path.Count; i++)
             {
                 step($"looking for \"{path[i]}\"");
@@ -166,8 +177,8 @@ public static class MenuCommand
                     try { ((InvokePattern)click).Invoke(); } catch (InvalidOperationException) { }
                     item = Find(under, path[i], processId, most);
                 }
-                if (item is null) return $"the menu has no \"{path[i]}\"" + (i > 0 ? $" under \"{path[i - 1]}\"" : "") + Shows(under, processId);
-                if (!item.Current.IsEnabled) return $"\"{string.Join(" > ", path.Take(i + 1))}\" is greyed out";
+                if (item is null) { var said = $"the menu has no \"{path[i]}\"" + (i > 0 ? $" under \"{path[i - 1]}\"" : "") + Shows(under, processId); Close(opened); return said; }
+                if (!item.Current.IsEnabled) { Close(opened); return $"\"{string.Join(" > ", path.Take(i + 1))}\" is greyed out"; }
                 if (i == path.Count - 1)
                 {
                     if (item.TryGetCurrentPattern(InvokePattern.Pattern, out var inv)) { step(Pressing); ((InvokePattern)inv).Invoke(); return null; }
@@ -176,7 +187,8 @@ public static class MenuCommand
                 step($"opening \"{path[i]}\"");
                 if (item.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var ec)) ((ExpandCollapsePattern)ec).Expand();
                 else if (item.TryGetCurrentPattern(InvokePattern.Pattern, out var open)) ((InvokePattern)open).Invoke();
-                else return $"\"{path[i]}\" does not open";
+                else { Close(opened); return $"\"{path[i]}\" does not open"; }
+                opened.Add(item);
                 under = item;
             }
             return "the menu path ran out";
@@ -185,6 +197,21 @@ public static class MenuCommand
         {
             return $"the menu could not be picked ({ex.GetType().Name}: {ex.Message}{((uint)ex.HResult == 0x80131505 && !ex.Message.Contains(TooBusy, StringComparison.Ordinal) ? $" ({TooBusy})" : "")})";
         }
+    }
+
+    private static AutomationElement? MenuOf(AutomationElement window) =>
+        window.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "msMain"))
+        ?? window.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuBar));
+
+    /// <summary>
+    /// Closes the drop-downs a pick opened and picked nothing from, the last first. Left open beside a grey Start, the first item
+    /// of Concrete Shell Design was taken later and its preferences form stood open in ETABS (walls-composite, 2026-12-30).
+    /// </summary>
+    private static void Close(List<AutomationElement> opened)
+    {
+        foreach (var item in Enumerable.Reverse(opened))
+            try { if (item.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var ec)) ((ExpandCollapsePattern)ec).Collapse(); }
+            catch (Exception ex) when (ex is InvalidOperationException or ElementNotAvailableException or ElementNotEnabledException or System.Runtime.InteropServices.COMException) { }
     }
 
     /// <summary>

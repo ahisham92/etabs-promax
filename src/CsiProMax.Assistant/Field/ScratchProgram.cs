@@ -65,11 +65,13 @@ public static class ScratchDialogs
     /// be called on a control until the window handle has been created") in the second full field test of 0.4.9
     /// (2026-11-25). A notice with no OK button to press yet is left alone and looked at again a second later.
     /// </remarks>
-    public static List<string> CloseNotices(int processId, CsiProgram? program = null)
+    /// <param name="designOnly">Only what a design asks: the program may be the engineer's own window, so every other box in it is theirs.</param>
+    public static List<string> CloseNotices(int processId, CsiProgram? program = null, bool designOnly = false)
     {
         var closed = new List<string>();
         foreach (var (window, title) in Of(processId))
         {
+            if (designOnly && !IsStoryPicker(title) && !(program is not null && IsProgramBox(title, program) && IsDialog(window) && IsReiterateQuestion(LongWords(window)))) continue;
             if (MayClose(title) && Button(window, "OK") is { } ok && IsWindowEnabled(ok) && PostMessageW(ok, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero)) closed.Add(title);
             else if (program is not null && IsProgramBox(title, program) && IsDialog(window) && Button(window, "No") is { } no && IsWindowEnabled(no)
                      && LongWords(window).ToList() is var asked && (IsReiterateQuestion(asked) || IsBridgeDataQuestion(asked) || IsOldFileWebPage(asked))
@@ -111,8 +113,9 @@ public static class ScratchDialogs
             else if (IsMaintenanceReminder(title, Words(window))) closed.AddRange(AnswerMaintenanceReminder([processId]));
             else if (IsStoryPicker(title) && Button(window, "OK") is { } go && IsWindowEnabled(go))
             {
-                // All stories first, then OK: the two presses reach the window in this order.
-                if (Button(window, "Select All") is { } all && IsWindowEnabled(all)) PostMessageW(all, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero);
+                // All stories first, then OK: the two presses reach the window in this order. The stories the engineer picked in the
+                // Engine are in the file, so there OK alone (Ahmed 2026-12-30).
+                if (!_storiesPicked && Button(window, "Select All") is { } all && IsWindowEnabled(all)) PostMessageW(all, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero);
                 if (PostMessageW(go, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero)) closed.Add(title + " (all stories, OK)");
             }
             else if (IsAnalysisMessages(title) && (Button(window, "OK") ?? Button(window, "Close")) is { } shut && IsWindowEnabled(shut))
@@ -195,6 +198,22 @@ public static class ScratchDialogs
             return (b, goOn ? $"No, the import goes on and its log is read ({times + 1} of {ImportLimitGoOn})" : "Yes, aborted after " + ImportLimitGoOn + " times");
         }
     }
+
+    private static volatile bool _storiesPicked;
+
+    /// <summary>
+    /// While the Engine's Run designs its copy: the slab design's story picker and the question to analyse again are answered, also when the
+    /// copy is in a window that was open already. That run waited two minutes on the picker until a person pressed it (PC check, 2026-12-30).
+    /// </summary>
+    /// <param name="storiesPicked">The model has its own stories for slab design: they stay as they are.</param>
+    public static IDisposable DuringDesign(int? processId, CsiProgram program, bool storiesPicked)
+    {
+        _storiesPicked = storiesPicked;
+        var watch = processId is int pid and > 0 ? new Timer(_ => { try { CloseNotices(pid, program, designOnly: true); } catch (Exception ex) when (ex is not OutOfMemoryException) { /* looked at again a second later */ } }, null, 1000, 1000) : null;
+        return new Ended(() => { watch?.Dispose(); _storiesPicked = false; });
+    }
+
+    private sealed class Ended(Action end) : IDisposable { public void Dispose() => end(); }
 
     /// <summary>True when the box seen <paramref name="answeredBefore"/> times already in a process is answered No (go on).</summary>
     public static bool GoOnAfterImportLimit(int answeredBefore) => answeredBefore < ImportLimitGoOn;

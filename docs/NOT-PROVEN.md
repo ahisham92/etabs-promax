@@ -9,6 +9,7 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | Section Designer: a steel shape turned (ROT); an L of another size than the seven of SDALL and SDBAR; a wall's or a polygon's own bars by their number; the bars of a polygon drawn counter-clockwise; bars at the ends of a line or an arc; the Other design type on a steel | SDALL and SDBAR: a turned steel I's record, area, inertias, plastic moduli and shear areas are ETABS's, its torsion constant is 2.6% under ETABS's. The torsion constant of one L in seven is a fifth less than the rule gives, and no reason was found | A steel I turned 15 and 45 degrees and its torsion constant, for the mesh ETABS uses there; the others drawn in ETABS and saved |
 | Steel Connection Design preferences: bolt sizes, gaps, spacings, weld and plate settings on every list but Beam-Beam Partial Depth, and its two coping depths | Partial Depth's own rows, seen in ETABS's form and saved (CP1); the record's own names | One changed value on Beam-Column and on Column-Footing, and dct and dcb set apart, OK, save |
 | File > Import > .DXF File: a floor plan's Joints, Columns (blocks), Openings, Layer A and B Strips and Tendon Layouts, a Global Up Direction other than Z, floors from 3D faces and older polylines, and the unit of Ignore Lines Shorter Than in a model not in mm | The Draw menu's own objects; a drawing's axis turned the short way to Z; CSI's help for the form (3D faces and polylines are floors or openings). Of a tendon a drawing has the plan only, so Tendon Data asks for the rest once, for all of them | One floor plan with an item on each layer, and one 3D model with Y up, imported in ETABS and saved |
+| Slab rebar in ETABS's .EDB on layer A or B | ETABS's own saves on layer Other, with a largest spacing (RB1) and with a number of bars (ULT4, ULT5); SAFE 20.1's own for the two layers | One of each layer drawn in ETABS Ultimate, saved |
 | Steel I, angle, pipe and concrete trapezoid sizes ETABS was not seen to make: any in inches or a new one in metres; in mm very thin or small parts, or a trapezoid almost a rectangle or very wide | The rules that give ETABS's values in mm | The same sizes made in ETABS, their section properties. Shear areas can be 0.7% off (5% on a trapezoid whose bottom is a hair wider than its top), the torsion constant 1.9% |
 | A steel I fillet radius ETABS was not seen to make | 456 sizes of SWEEP16 and SWEEP17: As2 within 1.2%, As3 within 1.7%, J within 1.3% (8% at a radius of 3 mm or less) | The same size and radius made in ETABS |
 | A beam reversed with a second frame on its line (a DXF line imported over it) | ETABS's own reversed beams (X01, X02), each frame turned the same way onto the one new line | A second frame's beam reversed in ETABS |
@@ -16,7 +17,6 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | A tendon with no jacking: in a model without a transfer and a final prestress pattern (it loads nothing), and in any model not in kN and m | W07, where ETABS gave such a tendon its own jacking and fixed losses in kN and m: the same stresses turned into the file's units, and no load pattern where there is none | One tendon drawn in a new model in N and mm with no prestress patterns, saved: its load patterns, jacking stress, losses and minimum radius |
 | A story inserted past some columns or braces of one label and not past others: those it runs past get a label of their own | ETABS parts the label the same way past a deleted story (ST2D, ST3D) and relabels the columns a new story stretches (S02) | One label over two stories on several levels, a story inserted between them |
 | A frame release changed or taken away | The records of releases given (ST1, all six directions) | One release changed in Assign > Frame > Releases and one taken away, saved |
-| Slab rebar in ETABS's .EDB on layer A or B, or with a number of bars given | ETABS's own save of one on layer Other with a largest spacing (RB1); SAFE 20.1's own for the two layers and the number of bars | One of each drawn in ETABS Ultimate, saved (ETABS Plus's table refuses layers A and B) |
 | A rebar the model has given another weight or A, a material another grade, and any new value of a tendon's | The fields a new material is given; ETABS's own saves of E, of a strength and of a steel's and a concrete's weight, U and A changed (38 of series 2, 145 to 147, RN2, RN10) | Each changed once in Define > Materials, saved |
 | A line spring deleted | ETABS's own delete of a point and an area spring (RN9): the later places come down one | A line spring deleted before one a beam has |
 | A new multilinear elastic or multilinear plastic link with no nonlinear direction, and a friction isolator with other directions than U1 and U2 | ETABS's own damper and Wen link with nothing nonlinear (LC0), and its multilinear and three-direction friction links with nonlinear ones (GP4) | Each made in ETABS with no nonlinear direction, saved |
@@ -72,11 +72,10 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | ETABS concrete overwrites of other countries' codes: Tan(Theta); crack analysis, bar sizes and ribbed bars of SP 63; exposure class, cement type, short or long term, Ks and Kc of Eurocode 2 and Italian NTC; and, but for a column under Eurocode 2-2023, Kr, KPhi, the curvature coefficients and the creep ratio | The place beside the items ETABS did take, in the order of its form (PR08 to PR28). ETABS's own tables gave these back empty | One beam and one column with each set in the form, saved |
 | ETABS overwrites written since 2026-12-24 at a place no save shows (80 fields): the Chinese concrete items (transfer, column type and location, grade and detail, energy dissipation, torsion, gravity and magnification factors); 38 steel items (the element and transfer types, the seismic, Beta, Phi and Gamma factors and grade of the Chinese codes, the buckling curves and the C1, C2, C3 method of Eurocode 3 and Italian NTC, SP 16's Ry and curves); a composite column's two buckling curves; a composite beam's plate strength, walking speed and long term live load ratio; the Chinese pier and spandrel factors and yes or no items; the composite walls' plastic axis, step, protected zone and concrete modifiers | SAP2000's steel and concrete records have the same items in the same order with the same starting values (DS00 to DSC2); a composite column's record has the same run of factors with values (OW46); the empty place between two named ones, in the order of ETABS's table; the starting value its description gives (200, 30, 0.45, 0.35). Each is written, read back and taken off (`edb save: every ... item no save shows`) | One frame and one wall with each set in the form, saved |
 | ETABS overwrites its .EDB has no place for: the crack factor kw of Eurocode 2-2023 (beam and column) and a composite beam's own slab widths left and right with their conditions. ETABS itself drops them as it saves: the numbers it was given are nowhere in its files (PR12, OV03 to OV06) | Put into ETABS through its own tables at the Engine's Run, read back, and named in the Run Report when ETABS does not take one (not tried on ETABS yet). In the .EDB as lines of File > Comments and Log, as the preferences above, and named by the save's note. A composite beam's brace and added stud section counts are not typed: ETABS counts them itself. ETABS drops them each time it saves, so no file can hold them for it; a model opened in ETABS itself, not by an Engine Run, takes them with the assistant's `put_back_design_settings` (2026-12-30) | A Run with one of each, and the same file saved again by ETABS |
-| ETABS Concrete Shell Design preferences (Eurocode 2-2004, the one code it has), written since 2026-12-30 | The record's own order beside the table and the text ETABS wrote of the same models: every value agrees in 34 saves, all at what ETABS starts with. Multi-Response Design has no place: it goes in at the Engine's Run | One save with every item changed in the form, beside its .e2k |
+| ETABS Concrete Shell Design preferences (Eurocode 2-2004, the one code it has), written since 2026-12-30 | The record's own order beside the table and the text ETABS wrote of the same models: every value agrees in 34 saves, all at what ETABS starts with. ETABS 23.2 opened a file the Engine wrote with every other item changed and its table showed each as written (2026-12-31). Multi-Response Design is proven for its first three choices (ETABS Ultimate 23.2 saved each, 2026-12-30: Envelopes 1, Step-by-Step 2, Last Step 3); the two "All" ones follow the list's order. ETABS's own table says "Step-by-Step - All" of a file with Last Step | A save with each of the two |
 | ETABS combinations picked for the design of joists, composite columns and composite beams while built; frame design procedures Concrete Frame, Steel Joist, Composite Column and No Design (their word in the .e2k, which an export leaves out and names; the number is ETABS's own in a designed model) | The place and number of ETABS's own default combinations (DJST1, DCmpC1) and of its designed frames. Steel, concrete, composite, wall and slab combinations and the Steel and Composite procedures are proven: 81 lines of its own text read the same | One of each picked in the form, saved, with its .e2k |
-| ETABS combinations for the slab design's Service Initial, Normal and Sustained checks and the concrete frames' Crack Width; Lateral Bracing (point and uniform, steel and joists), a composite beam's strength and construction bracing and its sections with studs; Concrete Shell overwrites; composite design groups | ETABS's own tables of them, all of which it can import, but no save with one. They go with the .EDB in its Comments and Log, and into ETABS through those tables at the Engine's Run, read back | One of each set in ETABS, saved, with its tables |
+| ETABS combinations for the slab design's Service Initial, Normal and Sustained checks and the concrete frames' Crack Width; Lateral Bracing (point and uniform, steel and joists), a composite beam's strength and construction bracing and its sections with studs; the design section and number of layers of the Concrete Shell overwrites (their covers and shear design are in the .EDB as ETABS keeps them, proven 2026-12-30); composite design groups | ETABS's own tables of them, all of which it can import, but no save with one. They go with the .EDB in its Comments and Log, and into ETABS through those tables at the Engine's Run, read back. ETABS Ultimate 23.2 saved one composite beam's bracing and stud section on 2026-12-30: they are in its overwrite record (top flange and relative distances seen only), and its form takes them only with "Bracing Specified" and a user stud pattern. The Engine does not show them from there yet; the file keeps them | One of each set in ETABS, saved, with its tables; bracing of the bottom and both flanges, and by distance |
 | A general pier section deleted, or given another base material | ETABS's own added sections, taken off again: the file is then as ETABS saved it | One of each done in ETABS, saved |
-| ETABS stories picked for slab design | The file holds a story and a number (1, 2 and 3 were seen) beside it, and no table or text says what the number is. The Engine leaves it as it is and sends the engineer to ETABS's form | Select Stories for Design with each option on another story, saved |
 | A Chinese pier's end column depth and thickness and its middle zone reinforcing ratio | Written at the last three numbers of ETABS's pier record, in the table's order: the only three that no other item of the pier tables has, 0 in every save | One Chinese pier with the three set in the form, saved |
 | Design overwrites in the exported ETABS text (.e2k): the words of 99 of ETABS's own saves are used (3,291 checked, the same). A word seen under one edition is also used for its sister editions with the same item | The export names every overwrite whose word ETABS's text has not shown | An ETABS import of an exported .e2k with overwrites, and its table compared |
 | The units of a composite beam's stud capacity and a steel frame's za and zs in ETABS, and of a fastener's eccentricity in SAP2000: the programs' own tables name none | Taken as a force and as lengths in the file's units. A composite beam's driving force is pounds in every file (ETABS's own is 65 in files of three unit sets) and is never converted | An ETABS file in kN, m with a stud capacity, and ETABS's design detail showing the capacity it used |
@@ -160,34 +159,30 @@ Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
 Strain gauges are in the .EDB and the .e2k as ETABS 23.2 Plus saved them (GA1 and GA3 on Ahmed's PC, 2026-12-23): every direction
 and kind, record for record. Only a gauge with no property is not proven, and the layout of the two forms.
 
-Slab panels and support lines (Ahmed 2026-12-23 and 2026-12-24: "i don't want anything to wait") are a GUESS in the .EDB and SAFE's .FDB:
+Slab panels and support lines in ETABS's .EDB are ETABS's own records since 2026-12-30 (ULT2 and ULT3, saved by ETABS Ultimate 23.2 on Ahmed's PC:
+"Slab Panel", format 3, and "Support Line", format 4). What the Engine writes for the same two is the same, item for item, and ETABS's files with them
+are written back byte for byte. No copy without them and no `.EDB.panels.json` is kept beside an .EDB for them any more, and an Engine run has them.
+An .EDB saved before with the old guess is put right at its next save. Not tried yet: an .EDB with one the Engine drew, opened in ETABS.
+
+In SAFE's .FDB they are still a GUESS (Ahmed 2026-12-23 and 2026-12-24: "i don't want anything to wait"):
 - a slab panel is SAFE 16's own record (S_PanelObject, format 2: 18 of them in three SAFE 16.02 files);
-- a support line is in no file of any version. Its record is made up after the slab panel's, name and all (SupportLine, format 1).
+- a support line is made up after the slab panel's, name and all (SupportLine, format 1).
 
-**ETABS or SAFE may refuse to open a file with either**, the support line's most of all, because they find what to read by the record's name. So:
-- every save with one names them as not proven and keeps the same file without them beside it, `<name> (no slab panels).EDB`: open that one if the program refuses the other;
+**SAFE may refuse to open a file with either**, because it finds what to read by the record's name. So:
+- every save with one names them as not proven and keeps the same file without them beside it, `<name> (no slab panels).FDB`: open that one if SAFE refuses the other;
 - an Engine run's copy never has them;
-- they stay in `<name>.EDB.panels.json` beside the file (Core `PanelsKept`), which must stay with it when it is moved;
-- the .e2k has them just before its end, as lines that start with `$ CSI ProMax`. ETABS takes a line starting with $ as a heading or a comment, so
-  it does not get the object from there; the Engine reads them back. No .e2k we have shows ETABS's own words for them.
+- they stay in `<name>.FDB.panels.json` beside the file (Core `PanelsKept`), which must stay with it when it is moved.
 
-A model with neither is written exactly as before, with no file beside it.
+The one save that settles it: a model with one slab panel and one support line from SAFE 20.1 (asked of Ehab as safe20-panels-1.FDB). SAFE may well
+use ETABS's two records above, as it does for slab rebar, but no file of SAFE's shows it.
 
-A slab panel is also offered to an open ETABS through its table Slab Panel Geometry when a file the Engine wrote is opened there
-with CSI ProMax. ETABS 23.2 Plus does not take it: the table has no fields to fill there, and setting and applying it both failed
-(GA4, 2026-12-23); the save names the panel then. Not tried in ETABS Ultimate. Support lines have no table. An Engine run sends neither.
-ETABS 23.2 opens our .e2k with these lines in it, with the same joints, frames and floor, and leaves the lines out of its own (GA5, 2026-12-23).
+In the .e2k both are lines just before its end that start with `$ CSI ProMax`. ETABS takes a line starting with $ as a heading or a comment, so it does
+not get the object from there; the Engine reads them back. ETABS Ultimate's own words are known now (SLABPANEL and SUPPORTLINE, each on joints; ULT4)
+and are not written yet. ETABS 23.2 opens our .e2k with these lines in it, and leaves the lines out of its own (GA5, 2026-12-23).
 
-What is not known (Core `EdbEdits.Panels.cs`, `EdbSave.Panels.cs`):
-- the name and format of the slab panel's record in ETABS 20 or SAFE 20 and newer. SAFE 16 also wrote S_CurveData, which is CurveData now, and
-  S_PTStressCheck, which is still that, so its name may have changed or not;
-- which list each is in. The slab panel goes into the eighth of the twelve lists of drawn objects and the support line into the ninth, both empty in
-  every file we have (the tenth and eleventh hold the strain gauges, the twelfth the slab rebar); it may be the other way round;
-- anything at all of a support line's record.
-
-The one save that settles all three: a model with one slab panel and one support line, from ETABS Ultimate, or from SAFE 20.1, which writes these lists as
-ETABS does (asked of Ehab as safe20-panels-1.FDB). An ETABS save is still needed after SAFE's to prove it in ETABS. When it comes, the
-layout goes into `layouts-etabs.txt` and the class, format and list into `EdbEdits.PanelRecords`.
+A slab panel is also offered to an open ETABS through its table Slab Panel Geometry when a file the Engine wrote is opened there with CSI ProMax.
+ETABS 23.2 Plus does not take it: the table has no fields to fill there, and setting and applying it both failed (GA4, 2026-12-23); the save names the
+panel then. Support lines have no table.
 
 Proportional damping by a period or frequency ratio of a mode is as SAP2000 saved it in both direct histories (CD1, 2026-12-23). A
 modal history's and the additional modal damping use the same record, and the save says they are not proven.
@@ -589,17 +584,15 @@ it makes in such a file as not proven, except those SAFE 22.7 was seen to make. 
 Every design value the Engine shows is read from ETABS's own design tables; none is worked out here. Held against ETABS 23.2
 value by value on 2026-12-24, on a small model (64 frames, 12 walls and floors): 25 design tables, 0 different. They are steel
 frames (AISC 360-16), concrete beams, columns and joints (ACI 318-19), composite beams and filled composite columns (AISC
-360-16), steel joists (SJI 2010), piers and spandrels (ACI 318-19).
+360-16), steel joists (SJI 2010), piers and spandrels (ACI 318-19). Again on 2026-12-30, with the slab design: 29 tables, 34,898
+values, 0 different, punching shear (40 rows) among them. And with design strips: 34 tables, 45,353 values, 0
+different, the strips' flexure and shear among them. The same day, concrete shells with a design request (Eurocode 2-2004, 454
+rows), encased composite columns, masonry walls (ACI 530-11) and composite walls (AISC 360-22): 0 different.
 
 Not proven, and said so beside the design results and in the run's notes:
 
 | What | What is known | What would show it |
 | --- | --- | --- |
-| Punching shear | ETABS gave 40 rows and listed the table as empty, so the Engine missed it; it is asked for now, not run in ETABS since | A Run of the small model with the slab design |
-| Slab strips | The small model gave no strip rows. Shown by the table's own fields, tried on made-up rows only | A Run of a model with design strips |
-| Masonry and composite walls | ETABS gave rows for the ACI 530-11 and AISC 360-22 tables of concrete walls too, and lists them as empty. The Engine shows only what ETABS lists as filled or of the code in use. A composite wall is shown by its axial, shear and P-M-M ratios and its steel area, a masonry one by its reinforcing, tried on made-up rows only | Those rows, and a Run of a model with each kind of wall |
-| Encased composite columns | The table was empty on the small model. Shown by the table's own fields, tried on made-up rows only | A Run of a model with one ETABS designs |
-| Concrete shells (Eurocode 2-2004) | Shown by the fields of ETABS's own summary table since 2026-12-30, tried on made-up rows only | A Run of the small model with Concrete Shell Design |
 | Steel connections | ETABS 23.2's own list of 1,466 tables has none for a connection design, so there is nothing to read; a table brought in from an export is shown | A version of ETABS that lists one |
 | Any design of a large model (over 1,000 frames and areas) | The same reading as the small model's | The large copy with its designs, compared the same way |
 
