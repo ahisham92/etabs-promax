@@ -369,8 +369,9 @@ Cartesian system moved and turned. A number SAP2000 only keeps (a vehicle's load
 
 A reference line in another system (C14) was the one file SAP2000 did not open. Its elevation named a second line where there was one, and
 the new system had no plan lines. Both are now written as SAP2000's own (DD2), and SAP2000 opened the new file, with A07 and A01 written
-again, and kept every record. In a system SAP2000 has not opened and that has no X, no Y or no Z line, or is cylindrical, the line is
-refused by name.
+again, and kept every record. A system with no X, Y or Z line, or a cylindrical one, is made as SAP2000 26.3 makes it (CK3-ref-none, -cyl,
+-cyl-none, 2026-12-31, the same records): an axis without lines gets one at 0 without a name, and the line's drawing points stand in the
+global system. A cylindrical system of three angles or more is not in a save; the save says so.
 
 ## SAP2000: proven on 2026-12-31
 

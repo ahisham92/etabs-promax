@@ -1949,6 +1949,18 @@ public static partial class SdbSave
             rows.RemoveAll(r => KeyOf(r) is { } k && k is "Frame" or "Area" && !known.Contains(k + "=" + r[k]) && !saved.Contains(k + "=" + r[k])
                 && r.Where(kv => kv.Key != k).All(kv => Value(kv.Value) is "0" || kv.Value.StartsWith("Program", StringComparison.OrdinalIgnoreCase)));
         }
+        // A system a reference line stands in has a line at 0 without a name on each axis it had none on, as SAP2000 gives it (CK3-ref-none, 2026-12-31).
+        foreach (var system in (o.GetValueOrDefault("GENERAL REFERENCE LINE 01 - GENERAL") ?? []).Select(r => S(r, "CoordSys")).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            List<Dictionary<string, string>> Of(Dictionary<string, List<Dictionary<string, string>>> t) => (t.GetValueOrDefault("GRID LINES") ?? []).Where(r => S(r, "CoordSys").Equals(system, StringComparison.OrdinalIgnoreCase)).ToList();
+            var (mine, filled) = (Of(o), Of(back));
+            var unnamed = filled.Where(r => S(r, "GridID").Length == 0 && Value(S(r, "XRYZCoord") + S(r, "TAngle")) == "0" && !mine.Exists(m => S(m, "AxisDir") == S(r, "AxisDir"))).ToList();
+            if (unnamed.Count == 0) continue;
+            if (!o.TryGetValue("GRID LINES", out var lines)) o["GRID LINES"] = lines = [];
+            lines.AddRange(unnamed.Select(r => new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase)));
+            // The bubble size and whether all lines are shown stand on the system's first line.
+            foreach (var r in mine) foreach (var k in new[] { "BubbleSize", "AllVisible" }) if (S(r, k).Length > 0 && !filled.Exists(f => S(f, k).Length > 0 && S(f, "AxisDir") == S(r, "AxisDir"))) r.Remove(k);
+        }
         // A new response spectrum case's entry in the first design limit state (SdbEdits.AddResponseSpectrumCase: 0 and 2,
         // as P16a and P17a CPM-RSM hold it) shows in SAP2000's export as a row of that limit state (P17a: Steel Strength
         // CPM-RSM). The Engine keeps no limit states, so the file's rows of a case it added are its own (define_load_case

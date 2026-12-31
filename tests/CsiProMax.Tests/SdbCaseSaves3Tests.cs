@@ -89,6 +89,54 @@ static class SdbCaseSaves3Tests
                         }
                 });
             });
+
+        // A general reference line in a new system: with lines on every axis or none, Cartesian and cylindrical. SAP2000 gives an axis without lines one at 0 without a name.
+        foreach (var (name, system) in new[] { ("CK3-ref-none", "CA"), ("CK3-ref-cyl", "CY"), ("CK3-ref-cyl-none", "CY") })
+            if (File.Exists(Path.Combine(folder, name + ".sdb"))) yield return ($"sap2000 case saves: {name}, the system of a general reference line and the line are SAP2000's own records (CPM_SAP_CK3)", () =>
+            {
+                var path = Path.Combine(folder, name + ".sdb");
+                InTemp((off, on) =>
+                {
+                    Dictionary<string, List<Dictionary<string, string>>> Now() => SdbSave.Tables(SdbSave.Open(path));
+                    bool Of(Dictionary<string, string> r) => r.GetValueOrDefault("CoordSys") == system || r.GetValueOrDefault("Name") == system;
+                    var saved = SdbSave.Save(path, Now().Where(t => !t.Key.StartsWith("GENERAL REFERENCE LINE", StringComparison.Ordinal))
+                        .ToDictionary(t => t.Key, t => t.Key is "COORDINATE SYSTEMS" or "GRID LINES" ? t.Value.Where(r => !Of(r)).ToList() : t.Value), off);
+                    Check(saved.Written && !Tables(off)["COORDINATE SYSTEMS"].Any(Of), "not taken out: " + string.Join("; ", saved.Refused));
+                    var want = Now();
+                    want["GRID LINES"].RemoveAll(r => Of(r) && !r.ContainsKey("GridID"));
+                    saved = SdbSave.Save(off, want, on);
+                    Check(saved.Written, string.Join("; ", saved.Refused));
+                    Check(!saved.Edits.Concat(saved.NotProven).Any(x => x.Contains("not proven")), "said to be not proven: " + string.Join("; ", saved.NotProven));
+                    foreach (var list in new[] { "CoordSystems", "GeneralReferenceLines", "DevelopedElevations" }) Same(path, on, list, system);
+                });
+            });
+    }
+
+    static void Same(string path, string on, string list, string system)
+    {
+        var (theirs, ours) = (ProgramModel.Open(path).Section(1).Field(list)?.Items ?? [], ProgramModel.Open(on).Section(1).Field(list)?.Items ?? []);
+        Check(theirs.Count == ours.Count, $"{list}: {ours.Count}, SAP2000 has {theirs.Count}");
+        // A new line's elevation goes after the file's (SAP2000 puts it first when it opens the file, NP4 C10): found by its name here, and its place left out.
+        foreach (var v in theirs)
+        {
+            var name = v.Field("Name")?.Text;
+            if (list == "DevelopedElevations" && name != "L-" + system) continue;
+            var mine = ours.Single(x => x.Field("Name")?.Text == name);
+            if (list == "GeneralReferenceLines") mine.Items![3].Number = v.Items![3].Number;
+            Differ($"{list} {name}", v, mine);
+        }
+        static void Differ(string at, Value a, Value b)
+        {
+            if (Hex(a) == Hex(b)) return;
+            if (a.Items is { Count: > 0 } && a.Items.Count == b.Items?.Count) { for (var i = 0; i < a.Items.Count; i++) Differ($"{at}.{i} {a.Items[i].Name}", a.Items[i], b.Items[i]); return; }
+            // How large a bubble is drawn (the engineer's own size, a system with no lines has the first system's), and a number beside it that SAP2000's import leaves at 0 and its form at 2.
+            if (at.StartsWith("CoordSystems ", StringComparison.Ordinal) && (at.EndsWith(".14 BubbleSize", StringComparison.Ordinal) || at.EndsWith(".14 ", StringComparison.Ordinal) || at.EndsWith(".17 ", StringComparison.Ordinal) && !at.Contains("GeneralGrids"))) return;
+            // Which labels of a line's points are drawn: this import has the second one on, the ones of DD2 had none.
+            if (at.Contains(" Shown", StringComparison.Ordinal)) return;
+            // A sine or a cosine in its last digits.
+            if (a.Kind.ToString() == "Double" && Math.Abs(a.Double - b.Double) <= 1e-14 * Math.Max(1, Math.Abs(a.Double))) return;
+            throw new Exception($"{at}:\n  SAP2000 {Hex(a)}\n  ours    {Hex(b)}");
+        }
     }
 
     static string Hex(Value v) { using var ms = new MemoryStream(); RecordReader.Write(v, ms); return Convert.ToHexString(ms.ToArray()); }
