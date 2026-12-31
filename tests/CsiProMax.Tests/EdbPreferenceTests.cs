@@ -257,7 +257,7 @@ static class EdbPreferenceTests
                 ("E6-CW-b", "Shear Wall Pier Design Overwrites - AISC 360-22 Composite", "P1", "ProtectedZone=No;NonPlanar=Yes;NeglectConcTensStiff=No"),
                 ("E6-CW-c", "Shear Wall Pier Design Overwrites - AISC 360-22 Composite", "P1", "ProtectedZone=No;NonPlanar=No;NeglectConcTensStiff=Yes"),
                 ("E6-A19-p", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=Ordinary Wall"), ("E6-A19-q", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=Special Ductile Coupled Wall"),
-                ("E6-A25-p", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=Special Structural Wall Precast"), ("E6-EC2-p", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=DC Medium"), ("E6-IS-q", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=Ordinary Wall"),
+                ("E6-A25-p", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=Special Structural Wall Precast"), ("E6-EC2-p", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=DC Medium"), ("E6-IS-q", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=Ordinary Wall"), ("E7-IS-p", "Shear Wall Pier Design Overwrites", "P1", "SDGrade=Special Wall"),
                 ("E6-A19-s", "Shear Wall Spandrel Design Overwrites", "", "SDGrade=Ordinary Wall"), ("E6-SLAB", "Concrete Slab Design Overwrites", "", "RebarMat=CPM-BAR2"),
             })
                 yield return ($"edb save: what ETABS's own tables set in {file} is read, and written as ETABS saved it", () =>
@@ -288,6 +288,33 @@ static class EdbPreferenceTests
                         Check(r.Written && r.Refused.Count == 0 && !(r.Unproven ?? []).Any(u => items.Keys.Any(u.Contains)), "given again: " + string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
                         var other = ProgramFileDiff.Of(ProgramModel.Open(etabs), ProgramModel.Open(again), new HashSet<int> { 9, 10, 11 }).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}").ToList();
                         Check(other.Count == 0, $"{other.Count} different: " + string.Join(" | ", other.Take(6)));
+                    }
+                    finally { File.Delete(off); File.Delete(again); }
+                });
+
+        // Preferences ETABS's tables did not take, imported from its own text with those words changed and saved by it (E7, 2026-12-31).
+        if (Environment.GetEnvironmentVariable("CPM_ETABS_E6") is { Length: > 0 } e7 && Directory.Exists(e7))
+            foreach (var (file, given) in new[] { ("E7-BS-text", "VibLL=17;ConsidFreq=Yes;MinFreq=7;MurrayDamp=Yes;InherDamp=3"), ("E7-IS-text", "LongTermLLRatio=23") })
+                yield return ($"edb save: the composite preferences ETABS imported in {file} are read, and written as ETABS saved them", () =>
+                {
+                    var etabs = Path.Combine(e7, file + ".EDB");
+                    string Temp(string what) => Path.Combine(Path.GetTempPath(), $"cpm-e7-{what}-{Guid.NewGuid():N}.EDB");
+                    var (off, again) = (Temp("off"), Temp("again"));
+                    var items = given.Split(';').Select(x => x.Split('=')).ToDictionary(x => x[0], x => x[1]);
+                    var own = EdbSave.Open(etabs);
+                    var table = "Composite Beam Design Preferences - " + ProgramForms.Code(own, "composite");
+                    string Said(StructuralModel m) => string.Join(";", items.Keys.Select(k => k + "=" + ProgramForms.Values(m, table).FirstOrDefault(v => v.Field.Key == k).Value));
+                    try
+                    {
+                        Check(Said(own) == given, "read: " + Said(own));
+                        var other = EdbSave.Open(etabs);
+                        ProgramForms.Set(other, table, items.ToDictionary(x => x.Key, x => x.Value == "Yes" ? "No" : "9"));
+                        var r = EdbSave.Save(etabs, other, off);
+                        Check(r.Written && r.Refused.Count == 0 && Said(EdbSave.Open(off)) != given, "changed: " + string.Join(" | ", r.Refused.Concat(r.Edits)));
+                        r = EdbSave.Save(off, own, again);
+                        Check(r.Written && r.Refused.Count == 0 && (r.Unproven ?? []).Count == 0, "given again: " + string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
+                        var left = ProgramFileDiff.Of(ProgramModel.Open(etabs), ProgramModel.Open(again), new HashSet<int> { 9, 10, 11 }).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}").ToList();
+                        Check(left.Count == 0, $"{left.Count} different: " + string.Join(" | ", left.Take(6)));
                     }
                     finally { File.Delete(off); File.Delete(again); }
                 });
