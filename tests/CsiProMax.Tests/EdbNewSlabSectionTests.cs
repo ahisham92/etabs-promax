@@ -10,17 +10,20 @@ static class EdbNewSlabSectionTests
         // The first floor of a file that has none, with no start file to take shapes from: ETABS's own saves A1 to A5 of refused-3 on
         // its T0 (a slab, a deck, a plank, three and five corners; CPM_REFUSED names the folder), Ahmed 2026-12-31.
         if (Environment.GetEnvironmentVariable("CPM_REFUSED") is { Length: > 0 } first && File.Exists(Path.Combine(first, "A1.EDB")))
-            foreach (var n in new[] { "A1", "A2", "A3", "A4", "A5" })
-                yield return ($"edb save: the first floor of a model with none is written as ETABS wrote {n} (CPM_REFUSED)", () =>
+            // ...and the first wall and link there (F1, F5), and the first beam, column and brace of a file with
+            // nothing in it (F2 to F4 on F0).
+            foreach (var (n, on) in new[] { ("A1", "T0"), ("A2", "T0"), ("A3", "T0"), ("A4", "T0"), ("A5", "T0"), ("F1", "T0"), ("F5", "T0"), ("F2", "F0"), ("F3", "F0"), ("F4", "F0") })
+                yield return ($"edb save: the first floor, wall, link, beam, column or brace of a file with none is written as ETABS wrote {n} (CPM_REFUSED)", () =>
                 {
                     var made = Path.Combine(Path.GetTempPath(), $"cpm-first-{Guid.NewGuid():N}.EDB");
                     try
                     {
                         var theirs = EdbSave.Open(Path.Combine(first, n + ".EDB"));
-                        var r = EdbSave.Save(Path.Combine(first, "T0.EDB"), EdbSave.Open(Path.Combine(first, n + ".EDB")), made, null);
+                        var r = EdbSave.Save(Path.Combine(first, on + ".EDB"), EdbSave.Open(Path.Combine(first, n + ".EDB")), made, null);
                         if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join(" | ", r.Refused));
                         var left = EdbSave.Differences(EdbSave.Open(made), theirs).Where(d => !d.Contains("File saved as")).ToList();
                         if (left.Count > 0) throw new Exception(string.Join(" | ", left.Take(5)));
+                        if (n[0] != 'A') return;
                         static string Of(string file, Func<Value, string> say) => say(ProgramModel.Open(file).Section(4).Items![2].Items![^1]);
                         static string Design(Value s) => $"{s.Field("SlabDesign")!.Class ?? "none"} {s.Items![17].Number} {s.Items[27].Number} {s.Items[29].Number}";
                         if (Of(made, Design) != Of(Path.Combine(first, n + ".EDB"), Design)) throw new Exception("the floor's record: " + Of(made, Design));
