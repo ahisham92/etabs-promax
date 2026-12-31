@@ -307,19 +307,24 @@ public static partial class EdbModel
                 // (edits3 140: joint 1 at Story2 to D2, which ETABS 23.2 exports as POINTASSIGN "1" "Story2" DIAPH "D2";
                 // 0.4.113 run bug 16, Ehab 2026-12-07).
                 var jointDiaphragm = j.Items[28].Kind == Kind.Double ? BitConverter.ToInt32(j.Items[28].Bytes, 0) : 0;
+                // A joint of the user's that stands on its own is on such a point too, and is in ETABS's text all the same (AS1a's 69, 151 to 219: no
+                // object on them and no diaphragm's own): an exported .e2k has it, the Engine's model does not (2026-12-31).
+                if (!SafeFile && OwnPoint(j.Field("Number")!.Number) && I(j, 15) != 0 && jointDiaphragm <= 0 && j.Field("NumConnected")!.Number == 0)
+                {
+                    var (own, level) = Where(j);
+                    var at = pointNames[(int)j.Field("Number")!.Number - 1];
+                    var dz = at.Field("DZ")!.Double;
+                    LoneJoints.Add((own, $"  POINT  {Q(own)}  {N(at.Field("X")!.Double)}  {N(at.Field("Y")!.Double)}{(dz != 0 ? "  " + N(dz) : "")}",
+                        $"  POINTASSIGN  {Q(own)}  {Q(level)}{(fixedDofs.Count > 0 ? $"  RESTRAINT  {Q(string.Join(" ", fixedDofs))}" : "")}{(spring > 0 ? $"  SPRINGPROP  {Q(Name(SpringNames("PointSprings"), spring))}" : "")}{(inMesh ? "  INCLUDEINANALYSISMESH  \"Yes\"" : "")}  USERJOINT  \"Yes\""));
+                    continue;
+                }
                 if (!inMesh && fixedDofs.Count == 0 && spring <= 0 && jointDiaphragm <= 0 && !(I(j, 15) != 0 && OnTendon(j))) continue;
                 // A joint on one of the program's own points (byte 11, which POINT COORDINATES leaves out) has no line either:
                 // the run copy's diaphragm joints 41, 396, 399... (DIAPH "D-RF-01" USERJOINT) are not in ETABS 23.2's own
                 // text of the same file (R00-resave-unchanged: 4501 POINTASSIGN lines, the Engine had 16 more). Read in,
                 // they named points the model has not got, and every save after a step that touched them was refused
                 // (0.4.115 every-command test: set_lateral_load, check_model, save_model_as, import_tables_excel).
-                if (OwnPoint(j.Field("Number")!.Number))
-                {
-                    // A user's joint with a support, a spring or a place in the mesh is in ETABS's text all the same (AS1a's 69 joints, 151 to 219): what sets
-                    // the two apart in the file is not known, so an exported .e2k names it (2026-12-31).
-                    if (!SafeFile && I(j, 15) != 0 && (inMesh || fixedDofs.Count > 0 || spring > 0)) { var (own, level) = Where(j); JointsNotRead.Add($"{own} at {level}"); }
-                    continue;
-                }
+                if (OwnPoint(j.Field("Number")!.Number)) continue;
                 var (p, s) = Where(j);
                 var words = new List<string> { "POINTASSIGN", Q(p), Q(s) };
                 if (fixedDofs.Count > 0) words.AddRange(["RESTRAINT", Q(string.Join(" ", fixedDofs))]);
@@ -424,7 +429,7 @@ public static partial class EdbModel
             }
         }
 
-        internal readonly List<string> JointsNotRead = [];
+        internal readonly List<(string Point, string Place, string Assign)> LoneJoints = [];
 
         void LineAssigns()
         {
