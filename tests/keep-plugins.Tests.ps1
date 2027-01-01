@@ -125,12 +125,20 @@ try {
     [IO.File]::WriteAllText($xml, $shownText, $mark)
     & $keeper @common
     Check ([IO.File]::ReadAllText($xml) -ceq ($xmlHead + "&gt;`r`n" + $theirs + '&lt;/ArrayOfString&gt;' + $xmlTail)) "an entry of ours that is not hidden is taken out too, and another vendor's stays as it is"
-    # SAP2000 26 wrote ours with no path (2027-01-01): told by its name.
+    # SAP2000 26.3 takes only the name from our line in its .ini, not the file, and cannot open CSI ProMax then
+    # (2027-01-01): from 26 on it is named, with its file, in .settings and not in the .ini.
     $sapXml = Join-Path (Split-Path -Parent $sap) 'SAP2000v26.settings'
     $noPath = (Entry 'CsiProMaxSapPlugin' 'x' 'false').Replace('&amp;lt;m_Path&amp;gt;x&amp;lt;/m_Path&amp;gt;', '&amp;lt;m_Path /&amp;gt;')
-    [IO.File]::WriteAllText($sapXml, ($xmlHead + "&gt;`r`n" + $noPath.Replace('CsiProMaxSapPlugin', 'Else') + $noPath + '&lt;/ArrayOfString&gt;' + $xmlTail), $mark)
+    $elseNoPath = $noPath.Replace('CsiProMaxSapPlugin', 'Else')
+    $right = (Entry 'CsiProMaxSapPlugin' (Join-Path $folder 'CsiProMaxSapPlugin.dll') 'false').Replace('m_found&amp;gt;false', 'm_found&amp;gt;true')
+    $want = $xmlHead + "&gt;`r`n" + $elseNoPath + $right + '&lt;/ArrayOfString&gt;' + $xmlTail
+    foreach ($start in @(@('with no path', ($elseNoPath + $noPath)), @('missing', $elseNoPath), @('twice', ($elseNoPath + $right + $right)))) {
+        [IO.File]::WriteAllText($sapXml, ($xmlHead + "&gt;`r`n" + $start[1] + '&lt;/ArrayOfString&gt;' + $xmlTail), $mark)
+        & $keeper @common
+        Check (([IO.File]::ReadAllText($sapXml) -ceq $want) -and ((Text $sap) -ceq $emptied)) "SAP2000 26, ours $($start[0]) in the list: named once with its file there, out of the .ini, and another plug-in with no path stays"
+    }
     & $keeper @common
-    Check ([IO.File]::ReadAllText($sapXml) -ceq ($xmlHead + "&gt;`r`n" + $noPath.Replace('CsiProMaxSapPlugin', 'Else') + '&lt;/ArrayOfString&gt;' + $xmlTail)) 'an entry of ours with no path is taken out, and another plug-in with no path stays'
+    Check (([IO.File]::ReadAllText($sapXml) -ceq $want) -and ((Text $sap) -ceq $emptied)) 'SAP2000 26: a second look changes neither file'
     $source = Get-Content -Raw -LiteralPath $keeperFile
     Check ($source -match 'elseif \(Test-Busy \$item \$file.FullName\) \{ return') 'the .settings file waits only while the open program may be writing it'
 
