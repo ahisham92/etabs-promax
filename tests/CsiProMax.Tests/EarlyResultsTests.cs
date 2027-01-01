@@ -466,10 +466,15 @@ static partial class SolvedResultsTests
             Check(same.StartsWith("Pier Forces: 2 of 2 values") && same.Contains("1 rows only in ETABS's table, 0 only"), same);
             var other = made.Against(Own("5.02", "5"), CsiProgram.Etabs).Single();
             Check(other.StartsWith("Pier Forces: 1 of 2 values") && other.Contains("first other value: S1 P1 Dead LinStatic Top P: 5, ETABS 5.02"), other);
+            // a table without the case's type (periods, drifts) is held against the program's too: it stopped the Run of a small model (the PC's check, 2027-01-01)
+            var modes = new MadeTables(); modes.Keep(Pack([]));
+            modes.Add([("Modal Periods And Frequencies", new(["Case", "Mode", "Period"], [["Modal", "1", "0.5"]]))], "made");
+            var periods = modes.Against(new() { ["Modal Periods And Frequencies"] = new JsonObject { ["fields"] = new JsonArray("Case", "Mode", "Period"), ["rows"] = new JsonArray(new JsonArray("Modal", "1", "0.5")) } }, CsiProgram.Etabs).Single();
+            Check(periods.StartsWith("Modal Periods And Frequencies: 1 of 1 values"), periods);
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             Check(page.Contains("tables: {...st.more_tables, ...engine.res.tables}"), "the page keeps the program's own beside them");
             // the run copy is another program's: nothing is made
-            var none = new MadeTables(); none.Cuts("x.SDB", new OfflineEtabs(OwnModel(["Dead"])), CsiProgram.Sap2000, false, (_, _) => throw new InvalidOperationException(), _ => throw new InvalidOperationException()); none.Stop();
+            var none = new MadeTables(); none.Cuts("x.SDB", new OfflineEtabs(OwnModel(["Dead"])), CsiProgram.Safe, false, (_, _) => throw new InvalidOperationException(), _ => throw new InvalidOperationException()); none.Stop();
         });
 
         yield return ("results right after the program: the design's tables are read before any other, the summaries and envelopes first, and stay on the model (Ahmed 2027-01-01)", () =>
