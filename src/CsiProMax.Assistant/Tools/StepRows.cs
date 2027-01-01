@@ -70,7 +70,10 @@ internal static class StepRows
             var who = string.Join(", ", names.Select(n => m[n.Ours]).Where(x => x.Length > 0));
             if (!by.TryGetValue(key, out var r)) return $"it does not list {who}";
             seen++;
-            var rough = f.Contains("StripObject") ? EarlyStrips.Rough * values.Max(v => Math.Abs(Value(m[v.Ours]) ?? 0)) : 0;
+            // forces and moments are sums of far larger ones: the same allowance as where a table is first held against the program's (MadeTables.Against; the
+            // large building's Run 12: a pier's M2 -20.7262 and made -20.7259, a story's MY 0.4572 and made 0.457, 2027-01-01)
+            var most = values.Max(v => Math.Abs(Value(m[v.Ours]) ?? 0));
+            var rough = f.Contains("StripObject") ? EarlyStrips.Rough * most : g.Contains("P") || g.Contains("FX") ? 0.0051 + 1e-9 * most : 0;
             for (var k = 0; k < values.Length; k++)
             {
                 var (a, b, name) = values[k];

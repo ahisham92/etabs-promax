@@ -465,6 +465,22 @@ static partial class SolvedResultsTests
             Check(lines.Count == 2 && lines.All(l => l.Contains("is the same as") && l.Contains("JointDispl") && l.Contains("FrameForce") && l.Contains("AreaForceShell") && !l.Contains("no rows")), string.Join(" / ", lines));
         }));
 
+        yield return ("a joint of the mesh that is held itself has its row in Joint Design Reactions, named by its label as ETABS writes it (large building, 2027-01-01)", () =>
+        {
+            var read = new NumericResults.Read { Rows = 2 };
+            read.Texts.Add(("Obj", ["5", ""]));
+            read.Texts.Add(("Elm", ["5", "~12"]));
+            read.Texts.Add(("StepType", ["", ""]));
+            foreach (var (n, k) in new[] { "F1", "F2", "F3", "M1", "M2", "M3" }.Select((n, k) => (n, k))) read.Numbers.Add((n, [k, 10 + k]));
+            var rows = JointTables.Rows("Joint Design Reactions", read, "D", [new("Base", "1", "5", "", 0), new("Base", "~12", "", "", 0)]);
+            Check(rows.Count == 2 && rows[1].Key[1] == "~12" && rows[1].Values[2] == 12, "the mesh's joint has no row");
+            var theirs = new TableData(["Story", "Label", "UniqueName", "OutputCase", "StepType", "StepNumber", "FX", "FY", "FZ", "MX", "MY", "MZ"],
+                [["Base", "1", "5", "D", "", "", "0", "1", "2", "3", "4", "5"], ["Base", "~12", "", "D", "", "", "10", "11", "12", "13", "14", "15"]]);
+            Check(JointTables.Differs("Joint Design Reactions", theirs, rows) is null, JointTables.Differs("Joint Design Reactions", theirs, rows) ?? "");
+            theirs.Rows[1][8] = "99";
+            Check(JointTables.Differs("Joint Design Reactions", theirs, rows) is { } off && off.Contains("~12") && off.Contains("99"), "a wrong value of the mesh's joint was not seen");
+        });
+
         yield return ("Joint Drifts and Joint Design Reactions made from the joint results are ETABS's own rows, every mode too, after one load case was checked (large model, 2026-12-24)", () => With((folder, fake, plain) =>
         {
             var w = Writer(folder);

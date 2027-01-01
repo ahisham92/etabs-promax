@@ -318,6 +318,14 @@ internal static class JointTables
         var step = read.Numbers.FirstOrDefault(n => n.Name == "StepNum").Values;
         var at = new Dictionary<string, List<int>>(StringComparer.Ordinal);
         for (var i = 0; i < read.Rows; i++) if (obj[i].Length > 0) { if (!at.TryGetValue(obj[i], out var l)) at[obj[i]] = l = []; l.Add(i); }
+        // a joint of the mesh that is held itself (a wall's foot between its corners) has no object, and the table names it by its element: 1,039 of the
+        // large building's 1,508 (2027-01-01). One on an area spring is there already, with what the soil gives.
+        if (!IsDrift(name) && read.Texts.FirstOrDefault(t => t.Name == "Elm").Values is { } elm)
+        {
+            var mesh = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+            for (var i = 0; i < read.Rows; i++) if (obj[i].Length == 0 && elm[i].Length > 0 && !at.ContainsKey(elm[i])) { if (!mesh.TryGetValue(elm[i], out var l)) mesh[elm[i]] = l = []; l.Add(i); }
+            foreach (var (n, l) in mesh) at[n] = l;
+        }
         double[] N(string n) => read.Numbers.First(x => x.Name == n).Values;
         var columns = (IsDrift(name) ? new[] { "U1", "U2" } : ["F1", "F2", "F3", "M1", "M2", "M3"]).Select(N).ToArray();
         var rows = new List<(string[], double[])>();
@@ -348,12 +356,15 @@ internal static class JointTables
         var at = fields.Select(f => Field(theirs.Fields, f)).ToArray();
         int joint = Field(theirs.Fields, "UniqueName"), step = Field(theirs.Fields, "StepNumber"), kind = Field(theirs.Fields, "StepType");
         if (joint < 0 || at.Any(a => a < 0)) return "its fields are not the ones known";
-        var rows = mine.ToDictionary(m => m.Key[2] + "\u0001" + m.Key[4] + "\u0001" + m.Key[5], m => m.Values);
+        // a joint of the mesh has a label and no name of its own (the large building, 2027-01-01)
+        var label = Field(theirs.Fields, "Label");
+        static string Who(string name, string label) => name.Length > 0 ? name : label;
+        var rows = mine.ToDictionary(m => Who(m.Key[2], m.Key[1]) + "\u0001" + m.Key[4] + "\u0001" + m.Key[5], m => m.Values);
         foreach (var r in theirs.Rows)
         {
-            if (!rows.TryGetValue(r[joint] + "\u0001" + (kind < 0 ? "" : r[kind]) + "\u0001" + (step < 0 ? "" : r[step]), out var v)) return $"joint {r[joint]} was not made";
+            if (!rows.TryGetValue(Who(r[joint], label < 0 ? "" : r[label]) + "\u0001" + (kind < 0 ? "" : r[kind]) + "\u0001" + (step < 0 ? "" : r[step]), out var v)) return $"joint {Who(r[joint], label < 0 ? "" : r[label])} was not made";
             for (var k = 0; k < at.Length; k++)
-                if (!AsWritten(v[k], r[at[k]])) return $"joint {r[joint]}: {fields[k]} {r[at[k]]}, made {v[k].ToString("G6", CultureInfo.InvariantCulture)}";
+                if (!AsWritten(v[k], r[at[k]])) return $"joint {Who(r[joint], label < 0 ? "" : r[label])}: {fields[k]} {r[at[k]]}, made {v[k].ToString("G6", CultureInfo.InvariantCulture)}";
         }
         return null;
     }

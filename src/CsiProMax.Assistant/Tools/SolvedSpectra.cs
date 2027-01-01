@@ -115,22 +115,50 @@ internal sealed partial class SolvedResults
     private static (List<(double[] Way, double[] Of)>? Ground, List<(string Pattern, double[] Of)>? Loads) GroundOf(RunResults y, Timed t, double[][] given)
     {
         if (given.Length == 0 || t.Loads.Any(l => l.Way is null)) return default;
-        // SAP2000 keeps a ground that moves along neither X nor Y as two, one along each (LMB of RS8, 26.3, 2027-01-01)
-        var loads = given.Length == t.Loads.Count ? t.Loads : [.. t.Loads.SelectMany(l => l.Way is [not 0, not 0, _] w ? new[] { l with { Way = [1, 0, 0], Factor = l.Factor * w[0] }, l with { Way = [0, 1, 0], Factor = l.Factor * w[1] } } : [l])];
-        if (given.Length != loads.Count) return default;
-        double? scale = null;
-        for (var k = 0; k < given.Length && given.Length > 1; k++)
+        var lines = new List<(double[] Way, string Pattern, double[] Of)>();
+        foreach (var l in t.Loads)
         {
-            if (y.FunctionPoints(loads[k].Function) is not { Times.Length: > 1 } f) return default;
-            var own = Enumerable.Range(0, t.Steps).Select(s => loads[k].Factor * At(f.Times, f.Values, s * t.Size - loads[k].Arrival)).ToArray();
-            double most = own.Max(Math.Abs), had = given[k].Max(Math.Abs);
-            if (most == 0 || had == 0) { if (most != had) return default; continue; }
-            var by = had / most;
-            if (own.Zip(given[k], (a, b) => Math.Abs(a * by - b)).Max() > 1e-4 * had && own.Zip(given[k], (a, b) => Math.Abs(a * -by - b)).Max() > 1e-4 * had) return default;
-            // a load pattern's amount has no length in it, so only the ground's are of one scale
-            if (loads[k].Way is { Length: > 0 }) { if (scale is { } was && Math.Abs(was - by) > 1e-4 * was) return default; scale = by; }
+            if (y.FunctionPoints(l.Function) is { Times.Length: > 1 } f) lines.Add((l.Way!, l.Pattern, [.. Enumerable.Range(0, t.Steps).Select(s => l.Factor * At(f.Times, f.Values, s * t.Size - l.Arrival))]));
+            else if (given.Length == 1 && t.Loads.Count == 1 && l.Way is not [not 0, not 0, _]) return Split([(l.Way!, l.Pattern, given[0])], [0]); // one load is the one line there is
+            else return default;
         }
-        return ([.. given.Select((g, k) => (loads[k].Way!, g)).Where(g => g.Item1.Length > 0)], [.. given.Select((g, k) => (loads[k], g)).Where(g => g.Item1.Way!.Length == 0).Select(g => (g.Item1.Pattern, g.g))]);
+        if (given.Length == lines.Count && Fits(lines, [.. Enumerable.Range(0, lines.Count)])) return Split(lines, [.. Enumerable.Range(0, lines.Count)]);
+        // SAP2000 adds up what moves the ground along each of X, Y and Z, and then has the load patterns in an order of its own, each once (LMB of RS8 and HG3 and HGL
+        // of RS10, 26.3, 2027-01-01)
+        var added = new List<(double[] Way, string Pattern, double[] Of)>();
+        for (var a = 0; a < 3; a++)
+            if (lines.Where(l => l.Way.Length > 0 && Math.Abs(l.Way[a]) > 1e-12).ToList() is { Count: > 0 } along)
+                added.Add(([a == 0 ? 1 : 0, a == 1 ? 1 : 0, a == 2 ? 1 : 0], "", [.. Enumerable.Range(0, t.Steps).Select(s => along.Sum(l => l.Way[a] * l.Of[s]))]));
+        var ground = added.Count;
+        foreach (var g in lines.Where(l => l.Way.Length == 0).GroupBy(l => l.Pattern)) added.Add(([], g.Key, [.. Enumerable.Range(0, t.Steps).Select(s => g.Sum(l => l.Of[s]))]));
+        if (given.Length != added.Count) return default;
+        var order = Enumerable.Range(0, ground).ToList(); var free = Enumerable.Range(ground, added.Count - ground).ToList();
+        foreach (var l in added.Skip(ground))
+        {
+            var k = free.FindIndex(n => l.Of.Zip(given[n], (a, b) => Math.Abs(a - b)).Max() <= 1e-4 * l.Of.Max(Math.Abs));
+            if (k < 0) return default;
+            order.Add(free[k]); free.RemoveAt(k);
+        }
+        return Fits(added, order) ? Split(added, order) : default;
+
+        (List<(double[], double[])>?, List<(string, double[])>?) Split(List<(double[] Way, string Pattern, double[] Of)> loads, List<int> at) =>
+            ([.. loads.Select((l, k) => (l.Way, given[at[k]])).Where(g => g.Way.Length > 0)], [.. loads.Select((l, k) => (l.Way, l.Pattern, given[at[k]])).Where(g => g.Way.Length == 0).Select(g => (g.Pattern, g.Item3))]);
+
+        bool Fits(List<(double[] Way, string Pattern, double[] Of)> loads, List<int> at)
+        {
+            double? scale = null;
+            for (var k = 0; k < loads.Count && loads.Count > 1; k++)
+            {
+                double[] own = loads[k].Of, there = given[at[k]];
+                double most = own.Max(Math.Abs), had = there.Max(Math.Abs);
+                if (most == 0 || had == 0) { if (most != had) return false; continue; }
+                var by = had / most;
+                if (own.Zip(there, (a, b) => Math.Abs(a * by - b)).Max() > 1e-4 * had && own.Zip(there, (a, b) => Math.Abs(a * -by - b)).Max() > 1e-4 * had) return false;
+                // a load pattern's amount has no length in it, so only the ground's are of one scale
+                if (loads[k].Way.Length > 0) { if (scale is { } was && Math.Abs(was - by) > 1e-4 * was) return false; scale = by; }
+            }
+            return true;
+        }
 
         static double At(double[] times, double[] values, double at)
         {

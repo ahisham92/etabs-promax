@@ -29,7 +29,7 @@ internal static class EarlyMembers
     private const int NotKnown = int.MaxValue;
 
     /// <summary>A place where members are cut: whose joint forces are added up, about where, and how the six sums become the table's values.
-    /// What comes through a tie has its way there, 6 x 6 (<see cref="Ties.Carried"/>).</summary>
+    /// What comes through a tie has its way there, 6 x 6 (<see cref="Ties.Arriving"/>).</summary>
     private sealed record Cut(string[] Who, string Location, string[] After, List<(int Element, int Corner, double X, double Y, double Z, double[]? Way)> At, Func<double[], double[]> As);
 
     /// <summary>A vertical area of the model with its labels, in the units shown.</summary>
@@ -302,7 +302,7 @@ internal static class EarlyMembers
                 var (a, b) = Ends(edge);
                 double x = (a.X + b.X) / 2, y = (a.Y + b.Y) / 2;
                 // the wall's own corners only: what a panel's joint on the wall's side puts into the wall's end is in the pier's force, not here (RS3, ES1)
-                cuts.Add(new([w.Story, w.Label, names[w.Elements[0]].Trim()], "", [Shown(x), Shown(y), Shown(z)], Joints(w.Elements, z, x, y).Where(p => p.Item6 is null && p.Item1 != NotKnown).ToList(), v => v));
+                cuts.Add(new([w.Story, w.Label, names[w.Elements[0]].Trim()], "", [Shown(x), Shown(y), Shown(z)], Joints(w.Elements, z, x, y).Where(p => p.Item6 is null && p.Item1 < 0).ToList(), v => v));
             }
             return [.. cuts.OrderBy(c => c.Who[2].Length).ThenBy(c => c.Who[2], StringComparer.Ordinal)];
         }
@@ -376,17 +376,11 @@ internal static class EarlyMembers
                     at.Add((S(k), c, X(j) - x, Y(j) - y, Z(j) - z, null));
                     foreach (var other in ties.Beside(k, c))
                         if (!cut(other) && held.Add((Math.Min(j, other), Math.Max(j, other))))
-                            foreach (var (on, share) in ties.Held(other, j))
+                            foreach (var on in ties.Held(other, j))
                             {
-                                if (ties.Reaching(on) is not { } chain) { at.Add((NotKnown, 0, 0, 0, 0, null)); continue; }
-                                var last = Ties.Carried([X(j) - X(other), Y(j) - Y(other), Z(j) - Z(other)], share);
-                                foreach (var (q, way) in chain)
-                                {
-                                    var whole = way is null ? last : Ties.Times(last, way);
-                                    foreach (var (frame, element, corner) in ties.Meeting[q]) at.Add((frame ? F(element) : S(element), corner, X(j) - x, Y(j) - y, Z(j) - z, whole));
-                                    // what moves the joint's own mass in a mode does not go through the tie
-                                    if (solved.Massed?[q] != false) at.Add((F(solved.Members.Frames.Count + q), 0, X(j) - x, Y(j) - y, Z(j) - z, whole));
-                                }
+                                // what it puts on this end, and all of it where it is fixed to this end
+                                if (ties.Arriving(on, other, j) is not { } parts) { at.Add((NotKnown, 0, 0, 0, 0, null)); continue; }
+                                foreach (var (frame, element, corner, way) in parts) at.Add((frame ? F(element) : S(element), corner, X(j) - x, Y(j) - y, Z(j) - z, way));
                             }
                 }
             return at;
