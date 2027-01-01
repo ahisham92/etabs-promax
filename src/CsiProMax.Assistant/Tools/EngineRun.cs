@@ -452,7 +452,11 @@ public static class EngineRun
             tail.File = RunLog.FileOf(mon.ModelFile); mon.LogFile = tail.File;
             // Minimised on the taskbar, not hidden through the API: Ahmed's own visible ETABS starts the analysis of his
             // real model in about 3 minutes, the hidden copy took over 20 (0.4.77 and 0.4.79, 2026-11-28).
-            if (window is ScratchProgram sp) Say(sp.Minimise() ? $"{program.Name} is running minimised on the taskbar" : $"{program.Name} is running (it could not be minimised)");
+            // ETABS and SAFE stand behind the other windows instead, up until the Run is over: minimised they can't draw their views when the analysis ends
+            // and stop there (2027-01-01).
+            using var behind = window is ScratchProgram up && ScratchProgram.DrawsAfterAnalysis(program) ? up.KeepBehind() : null;
+            if (behind is not null) Say($"{program.Name} is running behind your other windows; please don't close it");
+            else if (window is ScratchProgram sp) Say(sp.Minimise() ? $"{program.Name} is running minimised on the taskbar" : $"{program.Name} is running (it could not be minimised)");
             // Minimised, Windows 11 would slow it to about half speed (efficiency mode); it and its solver are told not to.
             if (window is ScratchProgram fast) FullSpeedLines(fast.ProcessId);
             mon.End("start", "done", $"{program.Name} opened {Path.GetFileName(mon.ModelFile)}");

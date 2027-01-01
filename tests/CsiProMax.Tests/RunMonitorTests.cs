@@ -869,6 +869,11 @@ static class RunMonitorTests
                 var t = NumericResults.Tables(folder, "S", ["Joint Displacements"], ["DEAD", "LIVE"], notes, served)!;
                 Check(served.SequenceEqual(["DEAD"]) && notes.Any(n => n.Contains("LIVE") && n.Contains("still being read")), "LIVE is still being read: " + string.Join(" / ", notes));
                 Check(t["Joint Displacements"]!["rows"]!.AsArray().Count == 1, "what is in is shown");
+                // a combination that holds LIVE, one combination deep, waits for it too; one of DEAD alone is shown (the large SAP2000 model C4, 2027-01-01)
+                var sums = new Dictionary<string, Combos.Def> { ["SVC"] = new("SVC", "linear", [("DEAD", false, 1), ("LIVE", false, 1)]), ["ULT"] = new("ULT", "linear", [("SVC", true, 1.4)]), ["D14"] = new("D14", "linear", [("DEAD", false, 1.4)]) };
+                notes.Clear(); served.Clear();
+                NumericResults.Tables(folder, "S", ["Joint Displacements"], ["ULT", "D14"], notes, served, combos: sums);
+                Check(served.SequenceEqual(["D14"]) && notes.Any(n => n.Contains("ULT waits for its load case LIVE") && n.Contains("still being read")), "the combination waits: " + string.Join(" / ", notes));
                 // The table with the joints of the analysis mesh is the same rows (m5's, every value the same as ETABS's own table, 2026-12-24).
                 const string mesh = "Joint Displacements (Including Internal Mesh Joints)";
                 var both = NumericResults.Tables(folder, "S", ["Joint Displacements", mesh], ["DEAD"], [], [])!;
@@ -920,6 +925,14 @@ static class RunMonitorTests
                 Check(string.Join(", ", seen) == "up, open, down", "the window while a file is opened: " + string.Join(", ", seen));
             }
             finally { (CsiTools.WindowUp, CsiTools.InFile) = (was, inFile); }
+        });
+        yield return ("the Run keeps ETABS's and SAFE's window up behind the others and minimises SAP2000's: ETABS 23.2 stopped at a display error when its analysis ended minimised (2027-01-01)", () =>
+        {
+            Check(ScratchProgram.DrawsAfterAnalysis(CsiProgram.Etabs) && ScratchProgram.DrawsAfterAnalysis(CsiProgram.Safe) && !ScratchProgram.DrawsAfterAnalysis(CsiProgram.Sap2000), "the wrong program is minimised");
+            Check(ScratchDialogs.KeepBehind(0) is null, "a window is kept up for no program");
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            int up = run.IndexOf("using var behind = window is ScratchProgram up", StringComparison.Ordinal), down = run.IndexOf("Say(sp.Minimise()", StringComparison.Ordinal);
+            Check(up > 0 && down > up && run[up..down].Contains("else if (window is ScratchProgram sp)", StringComparison.Ordinal), "the Run minimises the program before it asks whether it may");
         });
         yield return ("numeric results: the program's own hidden load cases are not read, and a program that stops answering near the end leaves the results already shown (the large timed run of 2026-12-23)", () =>
         {
