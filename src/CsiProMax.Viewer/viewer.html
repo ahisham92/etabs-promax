@@ -25036,7 +25036,7 @@ async function etaShellSection(kind) {
   // ETABS highlights the first item of the list (Deck1 in Shell Deck Section.jpg, None in the Slab and Wall pictures) unless the
   // selected shell has a section of this kind; etaListForm falls back to the first item.
   return etaListForm(`Shell Assignment - ${title} Section`, title + "s", list, f.o.section && f.o.section !== "None" ? f.o.section : "", () => modelAct(kind === "slab" ? "shellSections" : kind === "deck" ? "decks" : "wallSections"),
-    async v => { const n = etaShells(); if (!etaNeed(n, "shells")) return false; if (v === "None") { hmSay("ETABS keeps a section on each shell: pick a section, or delete the shell.", true); return false; } return etaDone(await hmRun("set_section", {areas: n, section: v})); });
+    async v => { const n = etaShells(); if (!etaNeed(n, "shells")) return false; return etaDone(await hmRun("set_section", {areas: n, section: v})); });
 }
 // Shell Assignment - Openings: Opening Types, Not an Opening or Opening.
 async function etaShellOpenings() {
@@ -52374,12 +52374,12 @@ function elevGrid(p) {
   const levels = [...new Set(stories.map(s => s.elevation))].sort((a, b) => a - b);
   return {ax, along, levels, at: (u, z) => { const q = [l.at, l.at, z]; q[ax] = u; return q; }};
 }
-// Property None of ETABS's floors: a level area with no section (F6, 2026-12-31), in with the names as in Shell Assignment - Slab Section.
-const withNone = (kind, list) => program === "etabs" && kind === "slab" ? ["None", ...list].sort((a, b) => a.localeCompare(b, undefined, {sensitivity: "base", numeric: true})) : list;
+// Property None of ETABS's floors and walls: an area with no section (F6, 2026-12-31; N2, 2027-01-01), in with the names as in Shell Assignment - Slab Section.
+const withNone = (kind, list) => program === "etabs" && (kind === "slab" || kind === "wall") ? ["None", ...list].sort((a, b) => a.localeCompare(b, undefined, {sensitivity: "base", numeric: true})) : list;
 async function drawSection(kind) {
   if (kind === "joint" || kind === "reshape") return {list: [], now: ""};
   const defs = await hmDefs(), list = kind === "slab" || kind === "wall" ? defs.shell_sections.filter(s => s.kind === kind || (kind === "slab" && s.kind === "deck") || (program === "sap2000" && s.kind !== "deck")).map(s => s.name) : defs.frame_sections.map(s => s.name);
-  if (!hm.sec[kind] || !list.includes(hm.sec[kind]) && !(kind === "slab" && program === "etabs" && hm.sec[kind] === "None")) {
+  if (!hm.sec[kind] || !list.includes(hm.sec[kind]) && !((kind === "slab" || kind === "wall") && program === "etabs" && hm.sec[kind] === "None")) {
     // A concrete section made for this kind first (ETABS's own ConcCol and ConcBm in a new model), then any.
     const pref = kind === "column" || kind === "beam" || kind === "brace" ? defs.frame_sections.find(s => s.kind === kind && s.editable) || defs.frame_sections.find(s => s.kind === kind) || defs.frame_sections.find(s => s.kind === "column") : null;
     hm.sec[kind] = (pref && pref.name) || list[0] || "";

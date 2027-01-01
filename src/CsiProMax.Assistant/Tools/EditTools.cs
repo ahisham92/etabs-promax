@@ -186,10 +186,8 @@ public static class EditTools
         if (areas.Count == 0) throw new ToolInputException("Give areas.");
         var section = a.Need("section");
         var wall = a.Text("wall_section") is { Length: > 0 } w ? w : null;
-        // Only a level area is drawn with Property None so far: no save of the program's own shows an upright one drawn by hand.
-        var level = areas.TrueForAll(c => c.TrueForAll(p => Math.Abs(p.Z - c[0].Z) <= 1e-4));
         foreach (var name in new[] { section, wall }.OfType<string>())
-            if (!(name == "None" && level && EtabsTools.NoSection(a, link)) && !link.Model.ShellSections.Exists(s => s.Name == name)) throw new ToolInputException($"There is no slab or wall section '{name}'.");
+            if (!(name == "None" && link.Model.Target is "" or "etabs") && !link.Model.ShellSections.Exists(s => s.Name == name)) throw new ToolInputException($"There is no slab or wall section '{name}'.");
         return Core(() => link.Edit(m =>
         {
             var diaphragm = m.NewFloorDiaphragm(); // a floor's, as Draw Floor gives it
