@@ -103,7 +103,7 @@ internal sealed partial class SolvedResults
     /// </summary>
     private ShellWork ShellsOf(Nonlinear n, double[][] now, double[] on)
     {
-        var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
+        var shells = new SolvedShells(_m, _way.Ties, _way.Thick) { Nonlinear = true };
         if (!n.Geometric) return (at, u, factors, rows) => shells.Joints(at, u, null, factors, rows);
         if (n.From is not { } before) return (at, u, factors, rows) => shells.Joints(at, u, now, factors, rows, on);
         var none = new double[_m.Patterns.Count];
@@ -137,19 +137,29 @@ internal sealed partial class SolvedResults
         if (only == 0 && rows is not (1 or 3) || only > c.Steps) return null;
         if (only == 0 && rows == 3) only = c.Steps;
         // where a case with P-delta goes on from one without it, its start is as that one ended: without the pull (RS14's NQ)
-        var late = n.Geometric && _y.Case(c.After) is { } first && !_bends.Contains(_cases.FirstOrDefault(x => _y.Case(x) == first) ?? "");
+        var late = n.Geometric && Late(c);
         try { return [.. Enumerable.Range(only > 0 ? only - 1 : 0, only > 0 ? 1 : c.Steps).Select(s => new NonlinearState(Joints("JointDispl", c, s), n.Factors[s], n.Geometric && !(late && s == 0)))]; }
         finally { lock (_lock) _y.Dispose(); }
     }
 
+    /// <summary>Whether a nonlinear case goes on from one without P-delta.</summary>
+    private bool Late(RunCase c) => _y.Case(c.After) is { } first && !_bends.Contains(_cases.FirstOrDefault(x => _y.Case(x) == first) ?? "");
+
     /// <summary>
-    /// Whether a linear case or modes start from a nonlinear case with P-delta. The joint forces of solids and planes then hold what that case's stresses pull sideways
-    /// with, which has not been held against the program's own yet: they are left to it, the stresses and strains are not.
+    /// How the joints stand, and how much of each load pattern there is, at the end of the nonlinear case with P-delta that a linear case or modes start from (also
+    /// those of a time history or a spectrum); null for another. What that case's stresses pull sideways with is in the joint forces of solids and planes.
     /// </summary>
-    internal bool LeansFrom(string loadCase)
+    internal (double[][] Moved, double[] Factors)? LeansFrom(string loadCase)
     {
         var c = HistoryOf(loadCase)?.Modal ?? Parts(loadCase)?.Modal ?? _y.Case(loadCase);
-        return c is { Code: not (502 or 509), From.Length: > 0 } && StartOf(c)?.Start is not null;
+        return c is { Code: not (502 or 509), From.Length: > 0 } && StartOf(c) is { Start: { } u } start ? (u, start.On ?? new double[_m.Patterns.Count]) : null;
+    }
+
+    /// <summary>Whether a linear case or modes start from a nonlinear case without P-delta: whether stresses pull sideways then has not been seen, so those joint forces of solids and planes are left to the program.</summary>
+    internal bool StartsUpright(string loadCase)
+    {
+        var c = HistoryOf(loadCase)?.Modal ?? Parts(loadCase)?.Modal ?? _y.Case(loadCase);
+        return c is { Code: not (502 or 509), From.Length: > 0 } && !_bends.Contains(_cases.FirstOrDefault(x => _y.Case(x) is { } y && y == _y.Case(c.From)) ?? "");
     }
 
     /// <summary>How many steps of a load case can be shown one by one for a call: of a load case of several, a time history, a nonlinear case. 0 for another.</summary>
@@ -158,8 +168,8 @@ internal sealed partial class SolvedResults
         if (!Shows(call)) return 0;
         if (StepsOfCase(loadCase) is > 0 and var n) return Has(call, loadCase) ? n : 0;
         if (_y.Case(loadCase) is not { HasResults: true, Code: 502 or 509 } c) return 0;
-        // the program's own numbers, kept at every step; but with P-delta a support under an area spring gives a sideways part too, which they do not have (RS2U, 0.04 of 170 kN)
-        if (IsJoint(call)) return IsReaction(call) && _bends.Contains(loadCase) && (_grounds ??= Grounds()).Count > 0 ? 0 : c.Steps;
+        // the program's own numbers, kept at every step; but with P-delta a support under an area spring gives a sideways part too, which was found for SAP2000 (Joints) and has not been held against another program's own
+        if (IsJoint(call)) return IsReaction(call) && !_sap && _bends.Contains(loadCase) && (_grounds ??= Grounds()).Count > 0 ? 0 : c.Steps;
         // an element that is not worked out in a linear case is not in these either, and its steps are not read from the program
         lock (_lock) if (!_calls.ContainsKey(call)) return 0;
         if (NonlinearOf(loadCase) is not { } n1) return 0;
@@ -180,7 +190,7 @@ internal sealed partial class SolvedResults
     private bool HasEverySteps(string call, string loadCase)
     {
         if (_y.Case(loadCase) is not { } c || RowsOfNonlinear(c) is not (1 or 3)) return false;
-        if (IsJoint(call)) return IsReaction(call) is false || !_bends.Contains(loadCase) || (_grounds ??= Grounds()).Count == 0;
+        if (IsJoint(call)) return !IsReaction(call) || _sap || !_bends.Contains(loadCase) || (_grounds ??= Grounds()).Count == 0;
         if (NonlinearOf(loadCase) is not { } n || !MostAre(n)) return false;
         if (call != "FrameForce" || n.Differ.Count == 0) return true;
         // those that the kept ends don't give every station of are found in the last step, whose loads are all there

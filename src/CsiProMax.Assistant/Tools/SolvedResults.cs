@@ -618,7 +618,7 @@ internal sealed partial class SolvedResults
         lock (_lock) if (_calls.TryGetValue(call, out var had) && had.Values.Any(v => v is Waiting or Proven)) return null; // proven by an earlier run of this same analysis
         if (!IsJoint(call) && Odd(call) is var odd && (odd.Count > MostOdd * (IsShell(call) ? _m.Shells.Count : _m.Frames.Count) || IsShell(call) && _m.Shells.Any(s => s.Why is not null && s.Joints.Length == 0)))
         {
-            var why = IsShell(call) ? _m.Shells.Where(s => s.Why is not null).GroupBy(s => s.Why!).OrderByDescending(g => g.Count()).FirstOrDefault() is { } a ? $"{a.Count():N0} shell elements: {a.Key}" : null
+            var why = IsShell(call) ? _m.Shells.Select(s => WhyOf(call, s)).OfType<string>().GroupBy(w => w).OrderByDescending(g => g.Count()).FirstOrDefault() is { } a ? $"{a.Count():N0} shell elements: {a.Key}" : null
                 : _m.Frames.Where(f => f.Frame.Why is not null).GroupBy(f => f.Frame.Why!).OrderByDescending(g => g.Count()).FirstOrDefault() is { } b ? $"{b.Count():N0} frame elements: {b.Key}" : null;
             if (why is not null) return why;
         }
@@ -637,7 +637,7 @@ internal sealed partial class SolvedResults
     /// <summary>The share of a call's elements that may be read from the program while the others are worked out; more, and the whole call is.</summary>
     internal const double MostOdd = 0.5;
     private const string OddOf = " of the other elements";
-    private readonly Dictionary<bool, HashSet<string>> _odd = [];
+    private readonly Dictionary<string, HashSet<string>> _odd = [];
 
     /// <summary>
     /// The elements of a frame or shell call that are not worked out here (end releases, springs, layered shells): only
@@ -649,15 +649,23 @@ internal sealed partial class SolvedResults
         if (IsJoint(call)) return new HashSet<string>();
         lock (_lock)
         {
-            if (!_odd.TryGetValue(IsShell(call), out var odd))
-                _odd[IsShell(call)] = odd = (IsShell(call) ? _m.Shells.Where(s => s.Why is not null).Select(s => s.Name) : _m.Frames.Where(f => f.Frame.Why is not null).Select(f => f.Frame.Name)).ToHashSet(StringComparer.Ordinal);
+            var kind = IsShell(call) ? call : "";
+            if (!_odd.TryGetValue(kind, out var odd))
+                _odd[kind] = odd = (IsShell(call) ? _m.Shells.Where(s => WhyOf(call, s) is not null).Select(s => s.Name) : _m.Frames.Where(f => f.Frame.Why is not null).Select(f => f.Frame.Name)).ToHashSet(StringComparer.Ordinal);
             return odd;
         }
     }
 
+    /// <summary>
+    /// Why a shell is not worked out for a call. A layered one's forces are always SAP2000's own (RS17, 26.3, 2027-01-01); its stresses at the two faces where its outer layers are of
+    /// one material, as there; its strains have not been held against the program's yet.
+    /// </summary>
+    private string? WhyOf(string call, SolvedMembers.Shell s) => s.Why ?? (_m.ShellSections[s.Section].Layered is not { } ends ? null
+        : call == "AreaStrainShell" ? "it is layered, whose strains are not worked out yet" : call == "AreaStressShell" && !ends ? "it is layered, with outer layers of two materials, bars, or layers that only stretch or bend" : null);
+
     /// <summary>What most of those elements have that is not worked out here, in words.</summary>
     internal string OddWhy(string call) =>
-        (IsShell(call) ? _m.Shells.Select(s => s.Why) : _m.Frames.Select(f => f.Frame.Why)).OfType<string>().GroupBy(w => w).OrderByDescending(g => g.Count()).First().Key;
+        (IsShell(call) ? _m.Shells.Select(s => WhyOf(call, s)) : _m.Frames.Select(f => f.Frame.Why)).OfType<string>().GroupBy(w => w).OrderByDescending(g => g.Count()).First().Key;
 
     /// <summary>The objects those elements are parts of, which are selected in the program.</summary>
     internal IReadOnlyList<string> OddObjects(string call)
@@ -781,19 +789,17 @@ internal sealed partial class SolvedResults
         {
             if (_starts.TryGetValue(from, out var had)) return had;
             if (from.Length == 0) return _starts[from] = (new SolvedFrames(_m), null, null, null);
-            // how the start's axial forces turn a frame that is away from its joints has not been found: 27 values of RS17's LP are a little off (2027-01-01)
             if (_y.Case(from) is not { Kind: RunCaseKind.NonlinearStatic, HasResults: true } start || !_y.HasFrameForces(start)) return null;
-            if (_m.Frames.Any(f => f.Frame is { Away: not null, Why: null })) return null; // one that is left to the program anyway leaves the others as they are
             var ends = _y.GetFrameEndForces(start, start.Steps - 1);
             var u = _y.GetDisplacements(start, start.Steps - 1);
             if (ends is null || u is null) return null;
             var on = _y.StepFactors(start)?[start.Steps - 1]; // its loads: what they put inside a frame or a shell is no pull of its ends
             var axial = SolvedFrames.Pulls(_m, ends, on);
-            if (start.After.Length == 0) return _starts[from] = (new SolvedFrames(_m, axial), u, u, on);
+            if (start.After.Length == 0) return _starts[from] = (new SolvedFrames(_m, axial) { Leant = true }, u, u, on);
             // one that goes on from another: only with P-delta of its own, and where its own steps are what the program kept
             if (NonlinearOf(c.From) is not { Geometric: true } goes || !MostAre(goes)) return null;
-            if (goes.From is not { } before) return _starts[from] = (new SolvedFrames(_m, axial), u, u, on);
-            return _starts[from] = (new SolvedFrames(_m, [.. axial.Select((a, k) => a - before.Axial[k])]), u, Since(u, before.Moved), on);
+            if (goes.From is not { } before) return _starts[from] = (new SolvedFrames(_m, axial) { Leant = true }, u, u, on);
+            return _starts[from] = (new SolvedFrames(_m, [.. axial.Select((a, k) => a - before.Axial[k])]) { Leant = true }, u, Since(u, before.Moved), on);
         }
     }
 
@@ -1267,6 +1273,20 @@ internal sealed partial class SolvedResults
         double[]? read = null; double[][]? all = null;
         lock (_lock) { if (IsReaction(call)) all = _y.GetReactions(c, step); else read = _y.JointValues("Displ", c, step); }
         all ??= read is null ? throw new IOException($"{c.Name} is not whole in the program's result files") : RunResults.EachJoint(read);
+        // with P-delta a spring under an area leans with its joint: where that is held sideways, half of what stands on it times the joint's turn is held there, which the
+        // files do not have (RS2U's pushover, all 20 values, SAP2000 26.3, 2027-01-01); a joint that is not held moves for it, and its displacements have it (RS17's NP),
+        // nor at the start of one that goes on from a case without P-delta
+        if (IsReaction(call) && _sap && _bends.Contains(c.Name) && !(step == 0 && Late(c)) && (_grounds ??= Grounds()).Count > 0)
+        {
+            double[]? moved; lock (_lock) moved = _y.JointValues("Displ", c, step);
+            if (moved is not null)
+                foreach (var (joint, ground) in _grounds)
+                {
+                    double on = all[ground][2] / 2;
+                    if (moved[6 * joint] == 0) all[joint][0] += on * moved[6 * joint + 4];
+                    if (moved[6 * joint + 1] == 0) all[joint][1] -= on * moved[6 * joint + 3];
+                }
+        }
         if (IsReaction(call)) foreach (var (joint, ground) in _grounds ??= Grounds()) for (var k = 0; k < 6; k++) { all[joint][k] += _sap && k > 2 ? -all[ground][k] : all[ground][k]; if (_sap) all[ground][k] = 0; } // SAP2000 lists the made one too, with nothing at it (RS2U, 2026-12-31)
         return all;
     }
@@ -1323,7 +1343,7 @@ internal sealed partial class SolvedResults
         var (frames, corners) = kept is not null ? StateOf(kept, step) : WorkOf(c);
         (double[] I, double[] J)[] ends = [];
         if (kept is { Differ.Count: > 0 } && call is "FrameForce" or "FrameJointForce") lock (_lock) ends = _y.GetFrameEndForces(c, step) ?? [];
-        var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
+        var shells = new SolvedShells(_m, _way.Ties, _way.Thick) { Nonlinear = kept is not null };
         string? failed = null;
         Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, l.Parts.Count), range =>
         {
@@ -1346,6 +1366,7 @@ internal sealed partial class SolvedResults
                     case "FrameJointForce" when ends.Length > 0 && kept!.Differ.Contains(at): ok = count == 2 && OfEnds(kept, ends[_m.Frames[at].Index], at, default, into, true); break;
                     case "FrameJointForce": ok = count == 2 && frames(at, u, factors, default, default, into); break;
                     case "AreaJointForceShell": ok = corners(at, u, factors, into); break;
+                    case "AreaStressShell" when _m.ShellSections[_m.Shells[at].Section].Layered is not null: ok = shells.Faces(at, u, factors, into); break;
                     default:
                         ok = shells.Work(at, u, factors, into);
                         if (ok && call == "AreaStrainShell") ThickStrain(at, into, count);

@@ -30,7 +30,9 @@ public sealed class SolvedSolids(SolvedMembers members)
     {
         var x = Places(s);
         Span<double> slope = stackalloc double[24];
-        for (var c = 0; c < 8; c++) if (!(Slopes(x, Corner[c][0], Corner[c][1], Corner[c][2], slope, default) > 0)) return true;
+        // where corners are one joint there is no volume at the corner itself: looked at where the stresses are
+        var at = s.Joints.Distinct().Count() == 8 ? 1 : 1 / Math.Sqrt(3);
+        for (var c = 0; c < 8; c++) if (!(Slopes(x, at * Corner[c][0], at * Corner[c][1], at * Corner[c][2], slope, default) > 0)) return true;
         return false;
     }
 
@@ -169,20 +171,42 @@ public sealed class SolvedSolids(SolvedMembers members)
             if (solid.Axes is { } own) { Turned(own, row[..6], 0.5); Turned(own, row.Slice(6, 6), 1); }
             force.Slice(3 * c, 3).CopyTo(row[12..]);
         }
+        Gather(solid.Joints, values, true);
         return true;
+    }
+
+    /// <summary>
+    /// Where corners of a wedge, a pyramid or a solid of four faces are one joint, the program gives the joint's whole force to the first of them and nothing to the
+    /// others, and the same strain and stress, their mean, to all of them: RS17's wedge, SAP2000 26.3, every value to the last digit (Ahmed 2027-01-01).
+    /// </summary>
+    private static void Gather(int[] joints, Span<double> values, bool stresses)
+    {
+        for (var c = 0; c < 8; c++)
+        {
+            if (joints.AsSpan(0, c).Contains(joints[c])) continue;
+            var many = joints.Count(j => j == joints[c]);
+            if (many == 1) continue;
+            for (var k = stresses ? 0 : 12; k < PerJoint; k++)
+            {
+                var sum = 0.0;
+                for (var o = c; o < 8; o++) if (joints[o] == joints[c]) sum += values[o * PerJoint + k];
+                for (var o = c; o < 8; o++) if (joints[o] == joints[c]) values[o * PerJoint + k] = k < 12 ? sum / many : o == c ? sum : 0;
+            }
+        }
     }
 
     /// <summary>
     /// Adds to a solid's joint forces what its stresses pull it sideways with under P-delta: the stress times the slope of all that it moved, less what warmth
     /// alone makes it grow. Unlike a frame's and a shell's it is whole also where P-delta begins after a case without it: RS14, SAP2000 26.3, 2027-01-01, every force to the
-    /// last digit its API gives.
+    /// last digit its API gives. In a linear case or modes that start from a P-delta case it is the stress at that case's end, which the joints had moved
+    /// <paramref name="from"/> to under <paramref name="held"/> of the load patterns, times the whole slope of what they move now, warmth's too: RS17, 26.3, 2027-01-01.
     /// </summary>
-    public bool Pull(int at, double[][] u, double[] factors, Span<double> values)
+    public bool Pull(int at, double[][] u, double[] factors, Span<double> values, double[][]? from = null, double[]? held = null)
     {
         var solid = members.Solids[at];
         Span<double> own = stackalloc double[Values], points = stackalloc double[48], slope = stackalloc double[24], g = stackalloc double[9];
-        if (!Work(at, u, factors, own, points)) return false;
-        var warm = Warm(solid, factors);
+        if (!Work(at, from ?? u, held ?? factors, own, points)) return false;
+        var warm = from is null ? Warm(solid, factors) : 0;
         var x = Places(solid);
         var place = 1 / Math.Sqrt(3);
         for (var n = 0; n < 8; n++)
@@ -194,6 +218,7 @@ public sealed class SolvedSolids(SolvedMembers members)
             var s = points.Slice(6 * n, 6);
             Lean(slope, [s[0], s[3], s[4], s[3], s[1], s[5], s[4], s[5], s[2]], g, here, values, 3, PerJoint, 12);
         }
+        Gather(solid.Joints, values, false);
         return true;
     }
 

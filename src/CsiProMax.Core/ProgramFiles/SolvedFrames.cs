@@ -90,12 +90,13 @@ public sealed class SolvedFrames
     /// An element between its two flexible ends: its forces come from twelve movements in pairs, along and about axis 1
     /// (I, J), then deflection and slope of each end in the 1-2 plane and in the 1-3 plane.
     /// </summary>
-    private readonly record struct Flex(double Axial, double Twist, double Ei33, double Ei22, double Phi2, double Phi3, double L2, double L3, double N)
+    private readonly record struct Flex(double Axial, double Twist, double Ei33, double Ei22, double Phi2, double Phi3, double L2, double L3, double N, SolvedVaried? Varied)
     {
         public void Forces(ReadOnlySpan<double> d, Span<double> f)
         {
             f[1] = Axial * (d[1] - d[0]); f[0] = -f[1];
             f[3] = Twist * (d[3] - d[2]); f[2] = -f[3];
+            if (Varied is not null) { Varied.Forces(N, d.Slice(4, 8), f.Slice(4, 8)); return; }
             Bend(Ei33, Phi2, L2, N, d.Slice(4, 4), f.Slice(4, 4));
             Bend(Ei22, Phi3, L3, N, d.Slice(8, 4), f.Slice(8, 4));
         }
@@ -144,6 +145,19 @@ public sealed class SolvedFrames
         for (var i = 0; i < n; i++) d[Place[free[i]]] = a[13 * i + 12] / a[13 * i + i];
     }
 
+    /// <summary>A section with a member's own property modifiers.</summary>
+    private static SolvedMembers.Section Changed(SolvedMembers.Section s, double[] by) => s with
+    {
+        A = s.A * by[0], As2 = by[1] > 0 ? s.As2 * by[1] : double.PositiveInfinity, As3 = by[2] > 0 ? s.As3 * by[2] : double.PositiveInfinity, J = s.J * by[3],
+        I22 = s.I22 * by[4], I33 = s.I33 * by[5], I23 = s.I23 * Math.Sqrt(by[4] * by[5]), WeightPerLength = s.WeightPerLength * by[7],
+    };
+
+    /// <summary>
+    /// Whether the movements are those of a linear case or modes that start from a case with P-delta. A frame away from its joints then also turns their moments as its
+    /// arms turn with them, which a case with P-delta of its own does not show (RS17's LP and MP beside its NP, SAP2000 26.3, 2027-01-01).
+    /// </summary>
+    public bool Leant { get; init; }
+
     /// <summary>
     /// One element's P, V2, V3, T, M2 and M3 at its stations (distances from joint I as the program lists them, up to
     /// the end of its clear length), and the forces and moments it puts on its two joints, in global axes. False when the element is not one to work out.
@@ -158,7 +172,7 @@ public sealed class SolvedFrames
         var s = _m.Sections[el.Section];
         // SAP2000 writes the modifiers of an aluminum or cold formed member on the member (model RM, 2026-12-30)
         // a shear area that is modified to nothing is one that does not shear at all (RS16, SAP2000 26.3, 2027-01-01)
-        if (el.Modifiers is { } f8) s = s with { A = s.A * f8[0], As2 = f8[1] > 0 ? s.As2 * f8[1] : double.PositiveInfinity, As3 = f8[2] > 0 ? s.As3 * f8[2] : double.PositiveInfinity, J = s.J * f8[3], I22 = s.I22 * f8[4], I33 = s.I33 * f8[5], WeightPerLength = s.WeightPerLength * f8[7] };
+        if (el.Modifiers is { } own) s = Changed(s, own);
         var mat = _m.Materials[s.Material];
         Span<double> r = stackalloc double[9];
         var l = Axes(_m, el, r);
@@ -178,7 +192,9 @@ public sealed class SolvedFrames
         double l2 = l - stiff[0] - stiff[1], l3 = l - stiff[2] - stiff[3];
         if (!(l2 > 0 && l3 > 0)) return false;
         double phi2 = 12 * mat.E * s.I33 / (mat.G * s.As2 * l2 * l2), phi3 = 12 * mat.E * s.I22 / (mat.G * s.As3 * l3 * l3);
-        var flex = new Flex(mat.E * s.A / l, mat.G * s.J / l, mat.E * s.I33, mat.E * s.I22, phi2, phi3, l2, l3, n);
+        // one that is not alike all along, or whose two bendings go together, has its own stiffness and shapes
+        var varied = el.Varies is null && s.I23 == 0 ? null : Varied(at, el, s, mat, l, stiff, l2, l3);
+        var flex = new Flex(varied?.Axial ?? mat.E * s.A / l, varied?.Twist ?? mat.G * s.J / l, mat.E * s.I33, mat.E * s.I22, phi2, phi3, l2, l3, n, varied);
 
         Span<double> e = stackalloc double[12]; // end displacements in local axes
         double[] ui = u[el.I], uj = u[el.J];
@@ -204,11 +220,11 @@ public sealed class SolvedFrames
             switch (load.Kind)
             {
                 case SolvedMembers.LoadKind.Temperature:
-                    var held = mat.E * s.A * mat.Alpha * load.Values[0] * z;
+                    var held = (varied is null ? mat.E * s.A : varied.Axial * l) * mat.Alpha * load.Values[0] * z;
                     p0 += held; p1 -= held;
                     break;
                 case SolvedMembers.LoadKind.Strain:
-                    var drawn = mat.E * s.A * load.Values[0] * z;
+                    var drawn = (varied is null ? mat.E * s.A : varied.Axial * l) * load.Values[0] * z;
                     p0 += drawn; p1 -= drawn;
                     break;
                 case SolvedMembers.LoadKind.SelfWeight:
@@ -221,6 +237,7 @@ public sealed class SolvedFrames
                         a = oi; b = 1 - oj;
                     }
                     var q = load.Values[0] * s.WeightPerLength * z;
+                    if (el.Varies is { } grows) { var by = el.Modifiers?[7] ?? 1; (pieces ??= []).Add(new(0, 1, grows.I.WeightPerLength * by, grows.J.WeightPerLength * by, r[load.Axis] * load.Values[0] * z, r[3 + load.Axis] * load.Values[0] * z, r[6 + load.Axis] * load.Values[0] * z, 0)); break; }
                     (pieces ??= []).Add(new(a, b, 1, 1, r[load.Axis] * q, r[3 + load.Axis] * q, r[6 + load.Axis] * q, 0));
                     break;
                 default:
@@ -251,12 +268,20 @@ public sealed class SolvedFrames
         if (pieces is not null)
             foreach (var c in pieces)
             {
-                for (var g = 0; g < (c.A == c.B ? 1 : 4); g++)
+                var parts = el.Varies is null || c.A == c.B ? 1 : 8;
+                for (var g = 0; g < (c.A == c.B ? 1 : 4 * parts); g++)
                 {
-                    var (x, q) = Spot(c, c.A, c.B, l, g);
+                    var (x, q) = Spot(c, c.A + (c.B - c.A) * (g / 4) / parts, c.A + (c.B - c.A) * (g / 4 + 1) / parts, l, g % 4);
+                    if (el.Varies is not null)
+                    {
+                        double far = varied!.Share(x, false), turned = varied.Share(x, true);
+                        p0 -= c.F1 * q * (1 - far); p1 -= c.F1 * q * far; t0 -= c.M1 * q * (1 - turned); t1 -= c.M1 * q * turned;
+                        continue;
+                    }
                     p0 -= c.F1 * q * (1 - x); p1 -= c.F1 * q * x;
                     t0 -= c.M1 * q * (1 - x); t1 -= c.M1 * q * x;
                 }
+                if (varied is not null) { Along(c, varied, l, stiff, fixedEnds.Slice(4, 8), onV, onW); continue; }
                 Across(c, c.F2, l, stiff[0], stiff[1], phi2, fv, onV, h);
                 Across(c, c.F3, l, stiff[2], stiff[3], phi3, fw, onW, h);
                 // a slope in the 1-3 plane is a turn about axis 2 the other way
@@ -264,7 +289,24 @@ public sealed class SolvedFrames
                 Turn(c, -c.M2, l, stiff[2], stiff[3], phi3, fw, onW);
             }
         fixedEnds[0] = p0; fixedEnds[1] = p1; fixedEnds[2] = t0; fixedEnds[3] = t1;
-        if (el.Springs is { } springs) Release(flex, springs, fixedEnds, d);
+        // a rigid end turns with its joint, also where the element is let go at it
+        Span<double> ends = [0, d[5], 0, d[7], 0, d[9], 0, d[11]];
+        if (el.Springs is { } springs)
+        {
+            if (n != 0)
+            {
+                // with P-delta only the joints' movements let the ends go with the pull on; what the loads let them go by is reckoned without it
+                // (the beam of RS17 with a hinge at its rigid end, SAP2000 26.3, 2027-01-01)
+                var still = flex with { N = 0 };
+                Span<double> by = stackalloc double[12];
+                by.Clear();
+                Release(still, springs, fixedEnds, by);
+                still.Forces(by, f);
+                for (var k = 0; k < 12; k++) { fixedEnds[k] += f[k]; f[k] = 0; }
+                Release(flex, springs, f, d);
+            }
+            else Release(flex, springs, fixedEnds, d);
+        }
         flex.Forces(d, f);
         for (var k = 0; k < 12; k++) fixedEnds[k] += f[k]; // fv and fw are parts of it
         p0 = fixedEnds[0]; p1 = fixedEnds[1]; t0 = fixedEnds[2]; t1 = fixedEnds[3];
@@ -275,13 +317,22 @@ public sealed class SolvedFrames
         // a piece cut at a hinge is listed to its very end, though the files have an end length there (RS1P of 2026-12-31)
         var listed = stations.Length > 0 ? stations[^1] >= l * (1 - 1e-6) ? stations[^1] : stations[^1] + el.OffsetJ : 0;
         var stretch = listed > 0 ? l / listed : 1;
+        Span<double> all = stackalloc double[varied is null ? 0 : 32];
         for (var k = 0; k < stations.Length; k++)
         {
             var x = stations[k] * stretch;
             // the bending is reckoned from where each plane's flexible part begins; no station lies before it
             double x2 = x - stiff[0], x3 = x - stiff[2];
             double p = -p0, v2 = -fv[0], v3 = -fw[0], t = -t0, m2 = -fw[1] + fw[0] * x3, m3 = -fv[1] + fv[0] * x2;
-            if (n != 0)
+            if (n != 0 && varied is not null)
+            {
+                varied.Shapes(x2 / l2, all);
+                for (var i = 0; i < 8; i++) m3 += n * all[i] * d[4 + i];
+                if (x3 / l3 != x2 / l2) varied.Shapes(x3 / l3, all);
+                for (var i = 0; i < 8; i++) m2 += n * all[16 + i] * d[4 + i];
+                m3 -= n * v[0]; m2 -= n * w[0];
+            }
+            else if (n != 0)
             {
                 // one with hinges takes its bent shape without what the shear deforms (RS2U's pushover, SAP2000 26.3, every station, 2027-01-01)
                 Shapes(x3 / l3, l3, el.Hinged ? 0 : phi3, h);
@@ -295,8 +346,9 @@ public sealed class SolvedFrames
                     if (c.A == c.B)
                     {
                         // a point load counts from its own station on; where that is listed twice, only at the second
+                        // (one at the element's very end counts from the next element on: RS18's meshed frame, SAP2000 26.3, 2027-01-01)
                         var on = c.A * l;
-                        if (on > x + 1e-9 * l || Math.Abs(on - x) <= 1e-9 * l && k + 1 < stations.Length && Math.Abs(stations[k + 1] - stations[k]) <= 1e-9 * l) continue;
+                        if (on > x + 1e-9 * l || varied is not null && c.A > 1 - 1e-9 && k + 1 == stations.Length || Math.Abs(on - x) <= 1e-9 * l && k + 1 < stations.Length && Math.Abs(stations[k + 1] - stations[k]) <= 1e-9 * l) continue;
                         p -= c.F1 * c.V0; t -= c.M1 * c.V0;
                         if (on >= stiff[0]) { v2 -= c.F2 * c.V0; m3 += c.F2 * c.V0 * (x - on) - c.M3 * c.V0; }
                         if (on >= stiff[2]) { v3 -= c.F3 * c.V0; m2 += c.F3 * c.V0 * (x - on) + c.M2 * c.V0; }
@@ -315,13 +367,21 @@ public sealed class SolvedFrames
 
         if (joints.Length < 12) return true;
         // from the flexible ends to the joints: the shear's moment over the rigid part, the axial force's, and the loads on it
-        ToJoints(fv, v, onV, stiff[0], stiff[1], n);
-        ToJoints(fw, w, onW, stiff[2], stiff[3], n);
+        ToJoints(fv, ends[..4], onV, stiff[0], stiff[1], n);
+        ToJoints(fw, ends[4..], onW, stiff[2], stiff[3], n);
         ReadOnlySpan<double> local = [p0, fv[0], fw[0], t0, -fw[1], fv[1], p1, fv[2], fw[2], t1, -fw[3], fv[3]];
         for (var part = 0; part < 4; part++)
             for (var a = 0; a < 3; a++)
                 joints[3 * part + a] = r[a] * local[3 * part] + r[3 + a] * local[3 * part + 1] + r[6 + a] * local[3 * part + 2];
         if (el.Away is { } from) { SolvedMembers.OnJoint(joints[..6], from.AsSpan(0, 3)); SolvedMembers.OnJoint(joints.Slice(6, 6), from.AsSpan(3, 3)); }
+        if (Leant && n != 0 && el.Away is { } arm)
+            for (var k = 0; k < 2; k++)
+            {
+                // the arm from the joint turns with it, and the pull acts at its end: as much of it as lies along the element, and the turn across it
+                ReadOnlySpan<double> turn = (k == 0 ? u[el.I] : u[el.J]).AsSpan(3, 3), axis = r[..3];
+                double along = n * Dot(axis, arm.AsSpan(3 * k, 3)) * (k == 0 ? 1 : -1), about = Dot(axis, turn);
+                for (var a = 0; a < 3; a++) joints[6 * k + 3 + a] += along * (turn[a] - about * axis[a]);
+            }
         return true;
     }
 
@@ -339,20 +399,29 @@ public sealed class SolvedFrames
         foreach (var (index, el) in m.Frames)
         {
             if (el.Why is not null || index >= made.Length || el.Loads.Length == 0) continue;
+            // one whose area changes along it stretches more where it is thin: a force counts there for more (RS17, 2027-01-01)
+            double at0 = el.Varies?.I.A ?? 1, at1 = el.Varies?.J.A ?? 1;
+            double Share(double x) => at0 == at1 ? x : Math.Log(1 + (at1 / at0 - 1) * x) / Math.Log(at1 / at0);
             var l = Axes(m, el, r);
+            void Spread(in Piece c, double size, ref double pull)
+            {
+                var parts = at0 == at1 ? 1 : 8;
+                for (var g = 0; g < 4 * parts; g++) { var (x, q) = Spot(c, c.A + (c.B - c.A) * (g / 4) / parts, c.A + (c.B - c.A) * (g / 4 + 1) / parts, l, g % 4); pull -= size * q * (0.5 - Share(x)); }
+            }
             foreach (var load in el.Loads)
             {
                 var z = factors[load.Pattern];
                 if (z == 0) continue;
                 var along = (load.Global ? r[load.Axis] : load.Axis == 0 ? 1 : 0) * z;
-                if (load.Kind == SolvedMembers.LoadKind.Point) for (var k = 0; k < load.At.Length; k++) made[index] -= along * load.Values[k] * (0.5 - load.At[k]);
+                if (load.Kind == SolvedMembers.LoadKind.Point) for (var k = 0; k < load.At.Length; k++) made[index] -= along * load.Values[k] * (0.5 - Share(load.At[k]));
                 else if (load.Kind == SolvedMembers.LoadKind.Force)
                     for (var k = 0; k + 1 < load.At.Length; k++)
                     {
                         if (!(load.At[k + 1] > load.At[k])) continue;
                         var c = new Piece(load.At[k], load.At[k + 1], load.Values[k], load.Values[k + 1], 1, 0, 0, 0);
-                        for (var g = 0; g < 4; g++) { var (x, q) = Spot(c, c.A, c.B, l, g); made[index] -= along * q * (0.5 - x); }
+                        Spread(c, along, ref made[index]);
                     }
+                else if (load.Kind == SolvedMembers.LoadKind.SelfWeight && el.Varies is { } grows) Spread(new Piece(0, 1, grows.I.WeightPerLength, grows.J.WeightPerLength, 1, 0, 0, 0), r[load.Axis] * z * load.Values[0] * (el.Modifiers?[7] ?? 1), ref made[index]);
                 else if (load.Kind == SolvedMembers.LoadKind.SelfWeight && el.Beam && el.OffsetI != el.OffsetJ)
                 {
                     // over its clear length only
@@ -363,6 +432,48 @@ public sealed class SolvedFrames
             }
         }
         return made;
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, SolvedVaried> _varied = [];
+
+    /// <summary>The stiffness and shapes of an element that is not alike all along, made once.</summary>
+    private SolvedVaried Varied(int at, SolvedMembers.Frame el, SolvedMembers.Section s, SolvedMembers.Material mat, double l, ReadOnlySpan<double> stiff, double l2, double l3) =>
+        _varied.TryGetValue(at, out var made) ? made : _varied[at] = new(el.Varies is not { } v ? new(s, s, 1, 1) : el.Modifiers is { } own ? v with { I = Changed(v.I, own), J = Changed(v.J, own) } : v, mat.E, mat.G, l, stiff[0], l2, stiff[2], l3);
+
+    /// <summary>As <see cref="Across"/> and <see cref="Turn"/>, for an element whose shapes are its own: a load in one plane pushes its ends in both.</summary>
+    private static void Along(in Piece c, SolvedVaried el, double l, ReadOnlySpan<double> stiff, Span<double> held, Span<double> onV, Span<double> onW)
+    {
+        Span<double> h = stackalloc double[32];
+        for (var plane = 0; plane < 2; plane++)
+        {
+            // a slope in the 1-3 plane is a turn about axis 2 the other way
+            double size = plane == 0 ? c.F2 : c.F3, turn = c.A == c.B ? plane == 0 ? c.M3 : -c.M2 : 0;
+            if (size == 0 && turn == 0) continue;
+            double stiffI = stiff[2 * plane], stiffJ = stiff[2 * plane + 1], a = stiffI / l, b = 1 - stiffJ / l, flexible = l - stiffI - stiffJ;
+            var on = plane == 0 ? onV : onW;
+            for (var part = 0; part < 3; part++)
+            {
+                double from = part switch { 0 => c.A, 1 => Math.Max(c.A, a), _ => Math.Max(c.A, b) }, to = part switch { 0 => Math.Min(c.B, a), 1 => Math.Min(c.B, b), _ => c.B };
+                if (c.A == c.B ? part != (c.A < a ? 0 : c.A > b ? 2 : 1) : !(to > from)) continue;
+                // the shapes of an element that changes along it are not of a power of the length: more points, in parts
+                var cuts = c.A == c.B ? 1 : 8;
+                for (var cut = 0; cut < cuts; cut++)
+                    for (var g = 0; g < (c.A == c.B ? 1 : 4); g++)
+                    {
+                        var (x, q) = Spot(c, from + (to - from) * cut / cuts, from + (to - from) * (cut + 1) / cuts, l, g);
+                        var m = turn * q;
+                        q *= size;
+                        if (part == 0) { on[0] -= q; on[1] -= q * x * l + m; }
+                        else if (part == 2) { on[2] -= q; on[3] += q * (1 - x) * l - m; }
+                        else
+                        {
+                            var t = (x * l - stiffI) / flexible;
+                            if (q != 0) { el.Shapes(t, h); for (var k = 0; k < 8; k++) held[k] -= h[16 * plane + k] * q; }
+                            if (m != 0) { el.Shapes(t, h, turns: true); for (var k = 0; k < 8; k++) held[k] -= h[16 * plane + 8 + k] * m; }
+                        }
+                    }
+            }
+        }
     }
 
     /// <summary>One of a load's four Gauss points between two fractions of the length, and what it carries there; a point load's own place.</summary>

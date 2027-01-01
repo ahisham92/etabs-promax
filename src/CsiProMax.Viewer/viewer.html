@@ -39120,9 +39120,10 @@ async function hmEtabsAuto(p, kind, code, after) {
     hmRun("define_table_rows", {table, name: p.name, rows: etabsRowsOf(v, subs).map(only)}, true).then(j => { if (!j.ok) return formError(d, j.error); d.close(); hmSay(`Done: ${p.name} takes ${code}. Edit > Undo steps back.`); if (after) after(); });
     return false;
   }, true], ["Cancel"]], {width: spec.width || (spec.cols.length > 1 ? 840 : 460)});
-  b.bind(d); b.sync(d);
+  b.bind(d); b.sync(d); d.querySelectorAll("[data-act='usgs-help']").forEach(x => { x.title = sitePrivacy; });
   d.querySelectorAll("[data-act]").forEach(x => x.onclick = () => {
     if (x.dataset.act === "ecc") hmEtabsEcc(ecc, ctx, list => { ecc = list; });
+    else if (x.dataset.act === "usgs-help") siteFill(d, code, v, (k, t) => { v[k] = t; q(d, `[data-k="${k}"]`).value = t; }).then(ok => { if (ok) b.sync(d); });
     else if (x.dataset.act === "exposure") hmEtabsExposure(exp, ctx, list => { exp = list; });
   });
   return d;
@@ -40691,7 +40692,7 @@ async function hmSapCode(code, f, after) {
     if (i.check) return `<label style="grid-column:1/3;${pad}"><input type="checkbox" data-k="${esc(i.k)}" ${/^(yes|true|1)$/i.test(String(v0[i.k])) ? "checked" : ""}> ${esc(i.label)}</label>`;
     // SAP2000's "?" beside the site's latitude, longitude and zip code (the hazard look-up).
     if (i.help === undefined && /latitude|longitude|zip/i.test(i.label || "") && S.items.some(x => x.radio) && !S.noHelp) i.help = true;
-    const help = i.help ? ` <button type="button" class="sfHelp" data-h="${esc(i.k)}" title="${esc(i.help === true ? "Value from SAP2000's hazard data for this site" : i.help)}" style="padding:0 5px">?</button>` : "";
+    const help = i.help ? ` <button type="button" class="sfHelp" data-h="${esc(i.k)}" title="${esc(i.help === true ? siteMaps[code] ? "Get Ss and S1 of this place from the USGS" : "Value from SAP2000's hazard data for this site" : i.help)}" style="padding:0 5px">?</button>` : "";
     const ctl = i.choices ? `<select data-k="${esc(i.k)}" style="width:110px">${String(v0[i.k]) === "" && !i.choices.some(c => (Array.isArray(c) ? c[0] : c) === "") ? `<option value="" selected></option>` : ""}${opts(i.choices, String(v0[i.k]))}</select>` : `<input data-k="${esc(i.k)}" value="${esc(v0[i.k])}" style="width:110px">`;
     return `<span data-l="${esc(i.k)}" style="white-space:pre;${pad}">${esc(i.label)}${help}</span>${ctl}`;
   };
@@ -40702,7 +40703,7 @@ async function hmSapCode(code, f, after) {
     if (i.sameRow && n > 0 && S.items[n - 1].check) return item(i).replace(/^<span[^>]*>.*?<\/span>/, "");
     return item(i);
   }).join("");
-  const params = `<fieldset style="margin:0;flex:1;display:flex;flex-direction:column"><legend>Parameters</legend><div class="g2" style="grid-template-columns:1fr auto">${rowsHtml}</div>
+  const params = `<fieldset style="margin:0;flex:1;display:flex;flex-direction:column"><legend>Parameters</legend><div class="g2" style="grid-template-columns:1fr auto">${rowsHtml}</div>${siteMaps[code] ? `<div class="note siteNote" style="max-width:330px;margin-top:6px">${sitePrivacy}</div><div class="note siteSaid" style="max-width:330px"></div>` : ""}
       ${S.convertUnderList ? "" : `<div style="text-align:center;margin-top:auto;padding-top:8px"><button id="sfConv">Convert to User Defined</button></div>`}</fieldset>`;
   // NZS 1170.5 has Convert to User Defined under its Define Function list.
   const listFs = `<fieldset style="margin:0"><legend>Define Function</legend>${sapListBox(K, false, S.listRows)}${S.convertUnderList ? `<div style="text-align:center;margin-top:8px"><button id="sfConv">Convert to User Defined</button></div>` : ""}</fieldset>`;
@@ -40717,6 +40718,7 @@ async function hmSapCode(code, f, after) {
   const values = () => { const v = read(), out = {}; for (const i of S.items) if (i.k) { const box = d.querySelector(`[data-k="${CSS.escape(i.k)}"]:not([type=radio])`), off = box ? box.disabled : i.hidden && i.out; const x = off && i.k in last ? +(+last[i.k]).toPrecision(10) || last[i.k] : v[i.k]; out[i.k] = sapKeep(!i.choices && !i.radio && /^-?\d+\.$/.test(String(x).trim()) ? +x : x); } return out; };
   const run = () => {
     const v = read();
+    const place = d.querySelector(".siteNote"); if (place) { const on = /lat|zip/i.test(v.AccOption); place.hidden = !on; d.querySelectorAll(".sfHelp").forEach(b => b.disabled = !(/zip/i.test(b.dataset.h) ? /zip/i : /lat/i).test(v.AccOption)); }
     // Which boxes SAP2000 greys in this state; a calculated box is filled by the form.
     for (const i of S.items) if (i.k) d.querySelectorAll(`[data-k="${CSS.escape(i.k)}"]`).forEach(x => { x.disabled = i.en ? !i.en(v) : !!i.out; });
     let r; try { r = S.calc(v); } catch (e) { r = null; }
@@ -40732,7 +40734,8 @@ async function hmSapCode(code, f, after) {
   d.querySelectorAll("[data-k]").forEach(x => { x.onchange = run; x.oninput = run; });
   q(d, "#sfD").onchange = run;
   q(d, "#sfShow").onclick = run;
-  d.querySelectorAll(".sfHelp").forEach(b => b.onclick = () => hmSay(b.title));
+  const box = (k, x) => { q(d, `[data-k="${k}"]`).value = x; };
+  d.querySelectorAll(".sfHelp").forEach(b => b.onclick = async () => { if (!siteMaps[code]) return hmSay(b.title); if (await siteFill(d, code, read(), box)) run(); });
   q(d, "#sfConv").onclick = () => { if (pts.length < 2) return; const nm = q(d, "#sfN").value.trim(), damp = q(d, "#sfD").value; d.close();
     hmSapUser("spectrum", {name: nm, damping: +damp, points: pts, was: f && f.name}, after); };
   run();
@@ -42804,9 +42807,9 @@ const ET_RS = {
     {k: "Ss", label: "0.2 Sec Spectral Accel, Ss", en: () => true}, {k: "S1", label: "1 Sec Spectral Accel, S1", en: () => true}, {k: "TL", label: "Long-Period Transition Period", def: "8"}, {blank: true},
     {k: "SiteClass", label: "Site Class"}, {k: "Fa", label: "Site Coefficient, Fa", indent: true}, {k: "Fv", label: "Site Coefficient, Fv", indent: true}, {blank: true},
     etCalcHead, {k: "SDS", label: "SDS = (2/3) * Fa * Ss", indent: true}, {k: "SD1", label: "SD1 = (2/3) * Fv * S1", indent: true}], {
-    // ETABS looks Ss and S1 of a place up in data of its own, which the Engine has not: a new place empties the two boxes, so no other site's values stay with it.
+    // Ss and S1 of a place come from the USGS by the "?" (siteFill): a new place empties the two boxes, so no other site's values stay with it.
     place: (d, v, was) => { if (was && v.SsAndS1From !== "User Specified" && ["SsAndS1From", "Latitude", "Longitude", "ZipCode"].some(k => v[k] !== was[k])) for (const k of ["Ss", "S1"]) { v[k] = ""; q(d, `[data-k="${k}"]`).value = ""; } },
-    noCurve: v => v.SsAndS1From !== "User Specified" && "ETABS looks up Ss and S1 of a place in its own data, which is not here: type them as its form shows them."}),
+    noCurve: v => v.SsAndS1From !== "User Specified" && "Press ? beside the place to get its Ss and S1 from the USGS, or type them."}),
   "ASCE7-16": etRs("ASCE7-16", "Response Spectrum ASCE 7-16 Function Definition", "W", "ASCE 7-16", [
     {k: "Ss", label: "0.2 Sec Spectral Accel, Ss"}, {k: "S1", label: "1 Sec Spectral Accel, S1"}, {k: "TL", label: "Long-Period Transition Period", def: "8"}, {blank: true},
     {k: "SiteClass", label: "Site Class"}, {k: "Fa", label: "Site Coefficient, Fa", indent: true}, {k: "Fv", label: "Site Coefficient, Fv", indent: true}, {blank: true},
@@ -43173,7 +43176,7 @@ async function hmEtabsCode(code, f, after) {
     if (i.heading) return `<span style="grid-column:1/4">${esc(i.heading)}</span>`;
     const pad = i.indent ? "padding-left:14px" : "";
     if (i.check) return `<label data-l="${esc(i.k)}" style="grid-column:1/${i.sameNext ? 2 : 4};${pad}"><input type="checkbox" data-k="${esc(i.k)}" ${/^(yes|true|1)$/i.test(String(v0[i.k])) ? "checked" : ""}> ${esc(i.label)}</label>`;
-    const help = i.help ? `<button type="button" class="efHelp" title="ETABS looks this up in the USGS hazard data for the site" style="padding:0 5px" disabled>?</button>` : "";
+    const help = i.help ? `<button type="button" class="efHelp" data-h="${esc(i.k)}" title="${siteMaps[code] ? "Get Ss and S1 of this place from the USGS" : "ETABS looks this up in the USGS hazard data for the site"}" style="padding:0 5px" disabled>?</button>` : "";
     const w = i.wide ? "width:150px" : "width:105px";
     const ctl = i.choices ? `<select data-k="${esc(i.k)}" style="${w}">${opts(i.choices, String(v0[i.k]))}</select>` : `<input data-k="${esc(i.k)}" value="${esc(v0[i.k])}" style="${w}">`;
     const lab = i.sameRow ? "" : `<span data-l="${esc(i.k)}" style="white-space:pre;${pad}">${esc(i.label || "")}</span>`;
@@ -43184,7 +43187,7 @@ async function hmEtabsCode(code, f, after) {
   const rowsHtml = shown.map((i, n) => { const next = shown[n + 1]; if (i.check && next && next.sameRow) return item({...i, sameNext: true}); return item(i); }).join("");
   const conv = `<div style="text-align:center;margin-top:auto;padding-top:10px"><button id="efConv">Convert to User Defined</button></div>`;
   const params = `<fieldset style="margin:0;display:flex;flex-direction:column;${S.layout === "W" || S.layout === "I" ? "width:330px" : "flex:1"}"><legend>Parameters</legend>
-    <div class="g2" style="grid-template-columns:1fr auto 26px;gap:5px 6px">${rowsHtml}</div>${conv}${S.okLeft ? etOkCancel() : ""}</fieldset>`;
+    <div class="g2" style="grid-template-columns:1fr auto 26px;gap:5px 6px">${rowsHtml}</div>${siteMaps[code] ? `<div class="note siteNote" style="margin-top:6px">${sitePrivacy}</div><div class="note siteSaid"></div>` : ""}${conv}${S.okLeft ? etOkCancel() : ""}</fieldset>`;
   const nameRow = S.nameInline ? `<fieldset style="margin:0;flex:1"><div style="display:flex;align-items:center;gap:8px;padding-top:6px"><span>Function Name</span><input id="efN" value="${esc(name)}" style="flex:1"></div></fieldset>`
     : `<fieldset style="margin:0;flex:1"><div style="display:flex;align-items:center;gap:10px;padding-top:6px"><span style="flex:1;padding-left:18px">Function Name</span><input id="efN" value="${esc(name)}" style="width:${S.layout === "W" ? 230 : 110}px"></div></fieldset>`;
   const dampFs = `<fieldset style="margin:0;${S.layout === "W" ? "width:330px" : "width:175px"}"><legend style="white-space:nowrap">Function Damping Ratio</legend>${S.layout === "W" ? `<div style="display:flex;align-items:center;justify-content:space-between;padding:0 10px"><span>Damping Ratio</span><input id="efD" value="${esc(damp)}" style="width:100px"></div>`
@@ -43209,6 +43212,7 @@ async function hmEtabsCode(code, f, after) {
   const run = () => {
     const v = read();
     if (S.place) S.place(d, v, before); before = {...v};
+    const site = d.querySelector(".siteNote"); if (site) { site.hidden = !/lat|zip/i.test(v.SsAndS1From); d.querySelectorAll(".efHelp").forEach(b => b.disabled = !(/zip/i.test(b.dataset.h) ? /zip/i : /lat/i).test(v.SsAndS1From)); }
     for (const i of items) if (i.when) q(d, `[data-w="${i.k}"]`).style.display = i.when(v) ? "contents" : "none";
     // Which boxes ETABS greys in this state; a calculated box is filled by the form.
     for (const i of items) if (i.k) d.querySelectorAll(`[data-k="${CSS.escape(i.k)}"]`).forEach(x => { x.disabled = i.en ? !i.en(v) : !!i.out; });
@@ -43228,6 +43232,7 @@ async function hmEtabsCode(code, f, after) {
     return {out, form}; };
   const ok = () => { const {out, form} = values(); return etSave(d, "spectrum", f, {from: "points", points: pts, etabs_table: S.table, etabs_values: out, etabs_form: Object.keys(form).length ? form : undefined}, after); };
   q(d, "#efOK").onclick = ok; q(d, "#efCan").onclick = () => d.close();
+  d.querySelectorAll(".efHelp").forEach(b => b.onclick = async () => { if (await siteFill(d, code, read(), (k, x) => { q(d, `[data-k="${k}"]`).value = x; })) run(); });
   d.querySelectorAll("[data-k]").forEach(x => { x.onchange = run; x.oninput = run; });
   d.querySelectorAll("[name=efPO]").forEach(x => x.onchange = () => etGraph(q(d, "#efG"), pts, q(d, "#efXY"), plot()));
   q(d, "#efConv").onclick = () => { if (pts.length < 2) return; const nm = q(d, "#efN").value.trim(), dr = +q(d, "#efD").value; d.close();
@@ -49913,6 +49918,22 @@ const siteNew = () => ({code: "ASCE 7-22", risk: "II", siteClass: "Default", lat
 function siteKeep(s) { const k = archModel(); siteNow = {key: k, s}; if (!k) return; const all = siteAll(); delete all[k]; all[k] = s; const keys = Object.keys(all); while (keys.length > 60) delete all[keys.shift()]; try { localStorage.setItem("cpm-sites", JSON.stringify(all)); } catch (e) {} }
 let siteNow = null;
 const siteAsk = async body => { const r = await fetch("site", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify(body)}); if (!r.ok) throw new Error("This window cannot ask the internet: update CSI ProMax."); return r; };
+// The "?" beside the latitude, longitude or zip code of a seismic form whose Ss and S1 go by the place (Ahmed 2027-01-01): the USGS is asked for the maps that form's
+// own code is drawn on, and its Ss and S1 (AASHTO's PGA too) fill the boxes. Nothing is asked before the button is pressed. A code the USGS has no such answer for has none.
+const siteMaps = {"IBC 2006": "ASCE 7-05", "IBC 2009": "ASCE 7-05", "ASCE 7-05": "ASCE 7-05", "IBC 2012": "ASCE 7-10", "ASCE7-10": "ASCE 7-10", "ASCE 7-10": "ASCE 7-10", "AASHTO 2007": "AASHTO 2009", "AASHTO 2012": "AASHTO 2009", "NCHRP20-07": "AASHTO 2009"};
+const sitePrivacy = "The ? asks the USGS for Ss and S1 at this place. Only the coordinates go to it; a zip code goes to OpenStreetMap first, for its coordinates. Nothing of the model is sent.";
+// v = the form's values, put(key, value) writes one of its boxes. What was found is said in the form.
+async function siteFill(d, code, v, put) {
+  const map = siteMaps[code], said = d.querySelector(".siteSaid"), tell = t => said ? said.textContent = t : hmSay(t), own = [...d.querySelectorAll(".efHelp, .sfHelp, [data-act='usgs-help']")].filter(b => !b.disabled); if (!map) return false; formError(d, "");
+  try {
+    own.forEach(b => b.disabled = true); let lat = parseFloat(v.Latitude), lon = parseFloat(v.Longitude), at = "";
+    if (/zip/i.test(v.AccOption ?? v.SsAndS1From)) { const zip = String(v.ZipCode || "").trim(); if (!/^\d{5}$/.test(zip)) throw new Error("Type the zip code's five digits first."); tell("Looking for the zip code...");
+      const j = await (await siteAsk({find: zip + ", United States"})).json(); if (!j.ok) throw new Error(j.error); const p = (j.places || []).find(x => x.name.includes(zip)); if (!p) throw new Error(`OpenStreetMap knows no place by the zip code ${zip}: go by latitude and longitude.`); lat = p.latitude; lon = p.longitude; at = p.name + ", "; }
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new Error("Type the latitude and the longitude first (west of Greenwich is negative)."); tell("Asking the USGS...");
+    const j = await (await siteAsk({values: {code: map, latitude: lat, longitude: lon, risk: "II", site_class: "D"}})).json(); if (!j.ok) throw new Error(j.error); const g = j.values, keys = ["Ss", "S1", ...(map.startsWith("AASHTO") && "PGA" in v ? ["PGA"] : [])]; if (keys.some(k => !(g[k] > 0))) throw new Error("The USGS gives no Ss and S1 for this place: type them.");
+    for (const k of keys) put(k, String(g[k])); tell(`${keys.map(k => `${k} ${g[k]}`).join(", ")}: ${at}${lat}, ${lon}, USGS, ${map} maps${j.kept ? ", its earlier answer kept on this PC" : ""}.`); return true;
+  } catch (e) { tell(""); formError(d, e.message); return false; } finally { own.forEach(b => b.disabled = false); }
+}
 // The value the model takes: the engineer's own, else the USGS's.
 const siteValue = (s, n) => s.mine[n] != null ? s.mine[n] : s.got && s.got.values[n] != null ? s.got.values[n] : null;
 const siteSame = (a, b) => Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b));

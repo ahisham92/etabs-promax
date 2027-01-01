@@ -88,7 +88,22 @@ static class SolvedStepsTests
                 Check(wrong.Count == 0, $"{wrong.Count} differ: " + string.Join("; ", wrong.Take(5)));
                 Check(compared.Count == 14 && compared.Values.All(c => c >= 100), "compared: " + string.Join(", ", compared.Select(c => $"{c.Key} {c.Value}")));
                 Check(solved.KindOf("AreaJointForceShell", "LMH") is not null && solved.KindOf("JointReact", "LMH") is not null, "a history's joint forces of shells are made, their own masses' with them (RS8)");
-                Check(solved.StepsShown("JointReact", "PUSHX") == 0, "springs under P-delta push sideways too, which the files do not say: SAP2000's");
+                // springs under P-delta push sideways too, by the lean of what they hold: the last step's own numbers of SAP2000 26.3 (RS13, 2027-01-01; it was left to SAP2000 before)
+                var ends = solved.StepsShown("JointReact", "PUSHX");
+                Check(ends > 0, "a pushover's reactions with springs under P-delta are worked out");
+                var last = solved.Step("JointReact", "PUSHX", ends); var joints = last.Texts.First(t => t.Name == "Elm").Values;
+                foreach (var (joint, listed) in new[]
+                {
+                    ("J00", new[] { -3086.9227414603947, 0, -2921.181574931863, 0, -1281.700107819227, 0 }),
+                    ("M11", [0.03351199680525738, 0.03351199680525738, 170.21700831917497, 0, 0, 0]),
+                    ("M12", [0.04046345476317494, 0.027513184083852997, 134.66598144162472, 0, 0, 0]),
+                    ("M22", [0.042143561063271086, 0.04214356106327104, 110.14257532123342, 0, 0, 0]),
+                })
+                    for (var k = 0; k < 6; k++)
+                    {
+                        var ours = last.Numbers.First(n => n.Name == (k < 3 ? "F" : "M") + (k % 3 + 1)).Values[Array.IndexOf(joints, joint)];
+                        Check(Math.Abs(ours - listed[k]) < 1e-6 * Math.Max(1e-3, Math.Abs(listed[k])), $"{joint} {(k < 3 ? "F" : "M")}{k % 3 + 1} at the last step: {ours}, SAP2000 {listed[k]}");
+                    }
             }));
 
         yield return ("results from the run's files: the soil under the mesh's joints gives ETABS's own design reactions (RS1N, 2026-12-31)", () =>
