@@ -28,6 +28,18 @@ internal static class EarlyCuts
         public double[][][]? Quads { get; init; }
         /// <summary>A drawn area's forces are of the joints on its negative side.</summary>
         public bool Negative { get; init; }
+        /// <summary>The kinds of objects that count, for a cut drawn on a view with some of them not ticked: Columns, Beams, Braces, Floors, Walls.</summary>
+        public IReadOnlySet<string>? Kinds { get; init; }
+    }
+
+    /// <summary>
+    /// One side of a cut drawn on a view (Draw > Draw Section Cut) as a cut by a drawn area: from <paramref name="a"/> to <paramref name="b"/>, as high each way as
+    /// <paramref name="up"/>, the left side being that of its third axis; forces about <paramref name="at"/>, turned by <paramref name="degrees"/>.
+    /// </summary>
+    internal static Def Line(double[] a, double[] b, double[] up, double[] at, double degrees, bool left, IReadOnlySet<string>? kinds)
+    {
+        double[] By(double[] p, double s) => [p[0] + s * up[0], p[1] + s * up[1], p[2] + s * up[2]];
+        return new(left ? "Left" : "Right", kinds is null ? "All" : " drawn", (at[0], at[1], at[2])) { Turn = [degrees, 0, 0], Quads = [[By(b, -1), By(a, -1), By(a, 1), By(b, 1)]], Negative = !left, Kinds = kinds };
     }
 
     /// <summary>The cuts that can be made, and how many of the model's cannot.</summary>
@@ -76,15 +88,16 @@ internal static class EarlyCuts
 
     /// <summary>The table, of each load case whose member forces the files give (<see cref="SolvedResults.HasEndForces"/>); null when no cut can be made.</summary>
     /// <param name="each">Given the rows of each step of the load cases of several (<see cref="StepRows"/>), of an ETABS model.</param>
-    internal static TableData? Make(SolvedResults solved, OfflineEtabs model, CsiProgram program, IReadOnlyList<string> cases, IReadOnlySet<string> ritz, Func<bool>? stop = null, Dictionary<string, List<string[]>>? each = null, bool design = false)
+    /// <param name="drawn">Only this cut, drawn on a view and not kept in the model: its group is All, or the kinds of objects ticked on the form (<see cref="Line"/>).</param>
+    internal static TableData? Make(SolvedResults solved, OfflineEtabs model, CsiProgram program, IReadOnlyList<string> cases, IReadOnlySet<string> ritz, Func<bool>? stop = null, Dictionary<string, List<string[]>>? each = null, bool design = false, Def? drawn = null)
     {
         var m = model.Model;
-        var defs = Defs(m, design).Cuts;
+        var defs = drawn is null ? Defs(m, design).Cuts : [drawn];
         if (defs.Count == 0) return null;
         var (unit, xyz) = (solved.LengthScale, solved.Members.Xyz);
         var near = Math.Max(1e-3 * Math.Max(1, unit < 0.1 ? 1 : unit), 2e-6 * Enumerable.Range(0, xyz.Length / 3).Max(i => Math.Abs(xyz[3 * i + 2] * unit)));
         double[] P(int joint) => [xyz[3 * joint] * unit, xyz[3 * joint + 1] * unit, xyz[3 * joint + 2] * unit];
-        var groups = GroupDefs.Groups(m).GroupBy(g => g.Name).ToDictionary(g => g.Key, g => g.First().Members, StringComparer.Ordinal);
+        var groups = drawn is null ? GroupDefs.Groups(m).GroupBy(g => g.Name).ToDictionary(g => g.Key, g => g.First().Members, StringComparer.Ordinal) : [];
         var levels = new StoryLevels(m);
         var points = m.Points.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
         var lines = Physical.Frames(m).GroupBy(f => (f.Label, f.Story)).ToDictionary(g => g.Key, g => g.First());
@@ -123,6 +136,7 @@ internal static class EarlyCuts
         foreach (var d in defs)
         {
             var everything = d.Group.Equals("All", StringComparison.OrdinalIgnoreCase);
+            if (d.Kinds is { } kinds) groups[d.Group] = [.. lines.Values.Where(f => kinds.Contains(f.Kind + "s")).Select(f => ("LINE", f.Label, f.Story)), .. areas.Values.Where(a => kinds.Contains(a.Kind == AreaKind.Wall ? "Walls" : "Floors")).Select(a => ("AREA", a.Label, a.Story))];
             if (!groups.TryGetValue(d.Group, out var members)) { if (d.Quads is null || !everything) continue; members = []; }
             if (d.Quads is not null) { if (Drawn(d, everything ? null : members) is { } cut) made.Add(cut); continue; }
             var joints = new List<int>(); var known = true;
@@ -386,6 +400,30 @@ internal static class EarlyCuts
         var all = rows.Where((_, i) => whole2[i]).SelectMany(r => r).ToList();
         if (each is not null && all.Where(r => r[3] == StepRows.Type).ToList() is { Count: > 0 } some) { each[Name] = some; all = all.Where(r => r[3] != StepRows.Type).ToList(); }
         return all.Count == 0 ? null : new(["SectionCut", "OutputCase", "CaseType", "StepType", etabs ? "StepNumber" : "StepNum", .. design ? new[] { "P", "V2", "V3", "T", "M2", "M3" } : ["F1", "F2", "F3", "M1", "M2", "M3"], .. etabs ? new[] { "X", "Y", "Z" } : ["GlobalX", "GlobalY", "GlobalZ"]], all);
+    }
+
+    /// <summary>The results a run's own files hold, in the units the model is shown in.</summary>
+    internal static SolvedResults? Open(string file, OfflineEtabs model, out string? why)
+    {
+        var units = model.Info();
+        var loads = model.Model.LoadCases.Where(c => c.Name.Length > 0).DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf, StringComparer.Ordinal);
+        var solved = SolvedResults.Early(file, Path.GetDirectoryName(file)!, SolvedResults.CasesOf(model.Model), loads, units.Force, units.Length, out why);
+        solved?.Give(model.Model);
+        return solved;
+    }
+
+    /// <summary>Both sides of a cut drawn on a view for a response spectrum: {ok, Left: [6], Right: [6]}; {ok, other: true} for a load case of another kind.</summary>
+    internal static System.Text.Json.Nodes.JsonObject Spectrum(SolvedResults solved, OfflineEtabs model, CsiProgram program, string name, double[] a, double[] b, double[] up, double[] at, double degrees, IReadOnlySet<string>? kinds)
+    {
+        if (!solved.IsSpectrum(name)) return new() { ["ok"] = true, ["other"] = true };
+        var answer = new System.Text.Json.Nodes.JsonObject { ["ok"] = true };
+        foreach (var left in new[] { true, false })
+        {
+            var made = solved.HasEndForcesOfModes(name) ? Make(solved, model, program, [name], new HashSet<string>(), drawn: Line(a, b, up, at, degrees, left, kinds)) : null;
+            if (made?.Rows is not [var row]) return new() { ["ok"] = false, ["error"] = $"The forces of {name} at this line can't be told from the run's files: the line cuts nothing, a link, or runs along the edge of an element. Move it a little, or define the cut (Define > Section Cuts) and run." };
+            answer[left ? "Left" : "Right"] = new System.Text.Json.Nodes.JsonArray([.. row[5..11].Select(v => (System.Text.Json.Nodes.JsonNode)double.Parse(v, CultureInfo.InvariantCulture))]);
+        }
+        return answer;
     }
 
     /// <summary>

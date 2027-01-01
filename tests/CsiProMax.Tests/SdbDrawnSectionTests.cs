@@ -37,6 +37,38 @@ static class SdbDrawnSectionTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("SAP2000's interaction surfaces: read from a model saved after its concrete design, equal to SAP2000's own window, and kept in the results file", () =>
+        {
+            using var packed = new System.IO.Compression.GZipStream(File.OpenRead(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/sap2000-interaction.bin.gz")), System.IO.Compression.CompressionMode.Decompress);
+            using var all = new MemoryStream();
+            packed.CopyTo(all);
+            var data = all.ToArray();
+            var found = SapInteraction.ReadData(data);
+            var one = found.Single();
+            if (one.Section != "COL" || one.Areas.Length != 8 || one.Sets.Count != 3) throw new InvalidOperationException($"{one.Section}: {one.Areas.Length} areas, {one.Sets.Count} sets");
+            // The first curve at a column's 2875.544 mm2, as SAP2000 26.3's window lists it (c11-column-interaction, 2027-01-01): P in N, M3 in N-mm.
+            var window = new[] { (-2543355.2, 0.0), (-2543355.2, 76369579), (-2289444.7, 118006399), (-1900521.3, 150276007), (-1464302.0, 172442286), (-919358.6, 183894597), (-705790.7, 195523523), (-318591.4, 197083574), (124153.0, 143490208), (813049.1, 50336284), (1086955.6, 0) };
+            var k = one.Areas.ToList().FindLastIndex(a => a <= 2875.544e-6);
+            var part = (2875.544e-6 - one.Areas[k]) / (one.Areas[k + 1] - one.Areas[k]);
+            for (var p = 0; p < 11; p++)
+            {
+                double At(double[] list) => list[p * 24 * 8 + k] * (1 - part) + list[p * 24 * 8 + k + 1] * part;
+                if (Math.Abs(-At(one.Sets[0].P) * 1000 - window[p].Item1) > 0.06 || Math.Abs(At(one.Sets[0].M3) * 1e6 - window[p].Item2) > 1) throw new InvalidOperationException($"point {p + 1}: {-At(one.Sets[0].P) * 1000}, {At(one.Sets[0].M3) * 1e6}");
+            }
+            // The same numbers in a file in kip and inch.
+            var other = data.ToArray();
+            other[data.AsSpan().IndexOf("S_ProjectStartUp"u8) + 16 + 4] = 3;
+            var kip = SapInteraction.ReadData(other).Single();
+            if (Math.Abs(kip.Sets[0].P[0] / one.Sets[0].P[0] - 4.4482216152605) > 1e-9 || Math.Abs(kip.Areas[0] / one.Areas[0] - 0.0254 * 0.0254) > 1e-9) throw new InvalidOperationException("the file's units are not followed");
+            if (SapInteraction.ReadData(data.AsSpan(0, data.Length / 2)).Count != 0) throw new InvalidOperationException("a record cut short was taken");
+            var content = new System.Text.Json.Nodes.JsonObject { ["manifest"] = new System.Text.Json.Nodes.JsonObject(), ["model"] = new System.Text.Json.Nodes.JsonObject(), ["tables"] = new System.Text.Json.Nodes.JsonObject() };
+            CsiProMax.Assistant.Tools.Pack.AddSurfaces(found, content);
+            using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(CsiProMax.Assistant.Tools.Pack.ZipOf(content)));
+            using var kept = new StreamReader(zip.GetEntry("surfaces.json")!.Open());
+            var back = System.Text.Json.Nodes.JsonNode.Parse(kept.ReadToEnd())!["COL"]!;
+            if (back["sets"]!.AsArray().Count != 3 || back["sets"]![0]!["P"]!.AsArray().Count != 11 * 24 * 8) throw new InvalidOperationException("the results file does not hold them whole");
+        });
+
         // And the turned shapes, two solids, a steel shape in concrete and the design types of NPQ5 (U04 to U07, 2026-12-31): CPM_SAP_DRAWN=that folder.
         var saves = Environment.GetEnvironmentVariable("CPM_SAP_SDS") is { Length: > 0 } folder ? new[] { "SDS1", "SDS2", "SDS3" }.Select(s => Path.Combine(folder, s, s + ".sdb")) : [];
         if (Environment.GetEnvironmentVariable("CPM_SAP_DRAWN") is { Length: > 0 } drawn) saves = saves.Concat(new[] { "U04-mix", "U04-two", "U04-type3", "U06-drawn", "U07-mix", "U07-channel", "U07-tee", "U07-angle", "U07-tube" }.Select(s => Path.Combine(drawn, s + ".sdb")));

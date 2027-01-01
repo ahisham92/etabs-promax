@@ -133,6 +133,23 @@ static class SapRunTests
                 var (made, same, odd) = CutsAgainst(Path.Combine(root, "tables"), model, CsiProgram.Etabs, solved);
                 Console.WriteLine($"      {string.Join(" ", made)}: {same:N0} values, {odd.Count} differ; left to the program: {EarlyCuts.Defs(model.Model).Left}");
                 Check(odd.Count == 0 && made.Count == 10, $"{odd.Count} differ: {string.Join(", ", odd.GroupBy(o => o.Split((char)124)[0]).Select(g => $"{g.Key} {g.Count()}"))}{Few(odd)}");
+                // Draw > Draw Section Cut in a response spectrum (refused until 0.5.2): the same lines drawn on a view give ETABS's own forces of these cuts, either side. ETABS lists the place to four decimals, so moments about it may be that far out.
+                var (f, rows) = Table(Path.Combine(root, "tables"), EarlyCuts.Name);
+                int at = Array.IndexOf(f, "F1"), drawn = 0;
+                foreach (var d in EarlyCuts.Defs(model.Model).Cuts.Where(d => d is { Quads: [var q], Group: "All" or "ALL", Turn: [_, 0, 0] } && Math.Abs(q[0][0] + q[2][0] - q[1][0] - q[3][0]) < 1e-6))
+                {
+                    var q = d.Quads![0]; double[] Mid(int i, int j, double s) => [.. Enumerable.Range(0, 3).Select(k => (q[i][k] + s * q[j][k]) / 2)];
+                    foreach (var r in rows.Where(r => r[0] == d.Name && solved.IsSpectrum(r[1])))
+                    {
+                        var said = EarlyCuts.Spectrum(solved, model, CsiProgram.Etabs, r[1], Mid(1, 2, 1), Mid(0, 3, 1), Mid(3, 0, -1), [Num(r[at + 6]), Num(r[at + 7]), Num(r[at + 8])], d.Turn[0], null);
+                        var ours = said[d.Negative ? "Right" : "Left"]!.AsArray().Select(v => v!.GetValue<double>()).ToArray(); var most = ours.Max();
+                        Check(Enumerable.Range(0, 6).All(k => Math.Abs(ours[k] - Num(r[at + k])) <= 1.01e-4 + 2e-6 * most + (k > 2 ? 1e-4 * ours[..3].Max() : 0)), $"{d.Name} drawn, {r[1]}: {string.Join(" ", ours)}; ETABS {string.Join(" ", r[at..(at + 6)])}");
+                        drawn++;
+                    }
+                }
+                Console.WriteLine($"      drawn on a view, in a spectrum: {drawn} sides");
+                Check(drawn > 0, "no cut of a spectrum was drawn");
+                Check(EarlyCuts.Spectrum(solved, model, CsiProgram.Etabs, model.Model.LoadCases.First(c => !solved.IsSpectrum(c.Name)).Name, [0, 0, 0], [1, 0, 0], [0, 0, 1], [0, 0, 0], 0, null)["other"] is not null, "another kind of case is told apart");
             }
             finally { try { Directory.Delete(here, true); } catch (IOException) { } }
         });
@@ -656,11 +673,46 @@ static class SapRunTests
                 var few = name == EarlySolids.Strains ? data.Rows.Where(r => r[3] is "DEAD" or "LIV" or "NE" or "LP") : data.Rows;
                 Same("RS24", tables, name, new([.. data.Fields.Take(13)], [.. few.Select(r => r[..13])])); // (a principal direction is the same pointed either way)
             }
-            if (EarlyPlanes.Make(solved, ["DEAD", "EX", "SP1"], none) is not { } planes) throw new Exception("no planes");
+            if (EarlyPlanes.Make(solved, ["DEAD", "LIV", "EX", "SP1"], none) is not { } planes) throw new Exception("no planes");
             Same("RS24", tables, "Element Stresses - Area Planes", new([.. planes.Fields.Take(11)], [.. planes.Rows.Select(r => r[..11])]));
-            Check(EarlyPlanes.Make(solved, ["LIV"], none) is null, "a warmed plane of a turned material that cannot move out of its plane is worked out, which SAP2000 has otherwise");
             foreach (var (name, data) in EarlyEnergy.Make(solved, model.Model, SolvedResults.CasesOf(model.Model), Combos.Of(model.Model.Combos))) Same("RS24", tables, name, data);
         }, "solved-sap-alone"));
+        yield return ("sap2000's own run: warmth and strain by an uneven joint pattern on solids and plane areas, also with P-delta, and warmed planes of turned materials, are SAP2000's own (RS25, 26.3, 2027-01-01)", () => Each10((folder, model, solved) =>
+        {
+            Rarer("RS25", folder, solved, [], []);
+            var tables = Path.Combine(folder, "../tables"); var none = new Dictionary<string, Combos.Def>();
+            string[] cases = ["SDL", "TJ", "ES1", "ES2", "ES3", "ES4", "ES5", "ES6", "TT", "LH3", "NG", "NT", "NJ", "N3", "N4", "NP", "LP", "LJ"];
+            // the wedge W1 warmed in a P-delta case is the program's own to say, and so are the solids' tables of such a case
+            Check(!EarlySolids.Make(solved, ["NT"], none).Exists(t => t.Data.Rows.Count > 0), "a warmed wedge in a P-delta case is left to SAP2000");
+            var wedge = solved.Members.Solids.FindIndex(x => x.Name == "W1");
+            solved.Members.Solids[wedge] = solved.Members.Solids[wedge] with { Loads = [] };
+            foreach (var (name, data) in EarlySolids.Make(solved, cases, none))
+            {
+                // (every solid but the wedge, whose warmth was taken off above)
+                var twice = data.Rows.GroupBy(r => string.Join("|", r.Take(7))).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+                bool Once(string[] r) => r[0] != "W1" && !twice.Contains(string.Join("|", r.Take(7)));
+                Same("RS25", tables, name, new([.. data.Fields.Take(13)], [.. data.Rows.Where(Once).Select(r => r[..Math.Min(13, r.Length)])]), Once);
+            }
+            if (EarlyPlanes.Make(solved, cases, none) is not { } planes) throw new Exception("no planes");
+            Same("RS25", tables, "Element Stresses - Area Planes", new([.. planes.Fields.Take(11)], [.. planes.Rows.Select(r => r[..11])]));
+            // SAP2000 lists the forces of a case with steps as its largest and smallest here
+            var (f, own) = Table(tables, "Element Joint Forces - Areas"); int same = 0; var odd = new List<string>();
+            foreach (var g in own.GroupBy(r => r[Array.IndexOf(f, "OutputCase")]).Where(g => cases.Contains(g.Key)))
+            {
+                if (solved.PlaneForces(g.Key) is not { } mine) { odd.Add(g.Key + " is not worked out"); continue; }
+                string[] elm = mine.Texts.First(t => t.Name == "Elm").Values, point = mine.Texts.First(t => t.Name == "PointElm").Values; var rows = Enumerable.Range(0, mine.Rows).ToLookup(i => elm[i].Trim() + "|" + point[i].Trim());
+                var most = g.Max(r => Math.Max(Math.Abs(Num(r[Array.IndexOf(f, "F1")])), Math.Abs(Num(r[Array.IndexOf(f, "F3")]))));
+                foreach (var r in g)
+                    foreach (var way in new[] { "F1", "F3" })
+                    {
+                        var at = rows[r[Array.IndexOf(f, "AreaElem")] + "|" + r[Array.IndexOf(f, "Joint")]].Select(i => mine.Numbers.First(t => t.Name == way).Values[i]);
+                        var (ours, theirs) = (r[Array.IndexOf(f, "StepType")] == "Min" ? at.Min() : at.Max(), Num(r[Array.IndexOf(f, way)]));
+                        if (Math.Abs(ours - theirs) > 1e-7 * most + 1e-9) odd.Add($"{g.Key} {r[0]} {r[Array.IndexOf(f, "Joint")]} {way}: {ours}, SAP2000 gave {theirs}"); else same++;
+                    }
+            }
+            Console.WriteLine($"      RS25 joint forces of planes: {same:N0} same, {odd.Count} differ");
+            Check(odd.Count == 0 && same > 0, $"planes' joint forces: {odd.Count} differ\n" + string.Join("\n", odd.Take(12)));
+        }, "solved-sap-pattern"));
         yield return ("etabs's own run: spectrum cases with another damping than their function's, in two directions and with none, are ETABS's own (RX8, 23.2, 2027-01-01)", () =>
         {
             var here = Path.Combine(Path.GetTempPath(), "cpm-rx8-" + Guid.NewGuid().ToString("N")[..8]);
@@ -888,6 +940,7 @@ static class SapRunTests
             for (var c = first; c < (name == EarlyCuts.Design ? first + 6 : at.Length); c++) { double a = Num(r[at[c]]), b = Num(o[c]); if (a == b || Math.Abs(a - b) <= near + 1e-6 * Math.Abs(a) + (r[at[c]].Length < 12 ? StepRows.LastDigit(r[at[c]]) : 0)) same++; else odd.Add($"{key} {data.Fields[c]}: {o[c]}, SAP2000 gave {r[at[c]]}"); }
         }
         Console.WriteLine($"      {run} {name}: {same:N0} values, {odd.Count} differ");
+        if (Environment.GetEnvironmentVariable("CPM_ALL") is { Length: > 0 } file) File.AppendAllLines(file, odd.Select(o => name + "|" + o));
         Check(odd.Count == 0 && same > 0, $"{name}: {odd.Count} differ{Few(odd)}");
     }
 

@@ -670,7 +670,7 @@ public static class EngineRun
                 helpers = Packs.PackHelpers.Open(program, window.ModelPath, need);
                 lock (Gate) Lines.Add($"The model is large: {helpers.Asked} more hidden {program.Name} window{(helpers.Asked == 1 ? "" : "s")} on copies of it will read results beside this one.");
             }
-            var connections = false;
+            var (connections, surfaces) = (false, false);
             if (kinds.Count > 0)
             {
                 mon.Begin("design", string.Join(", ", kinds.Select(k => Kinds[program.Key].First(x => x.Kind == k).Name)));
@@ -703,6 +703,7 @@ public static class EngineRun
                 {
                     // A kind that did not run is said, here and in the Run Report: an empty design table alone does not tell why.
                     connections = designed["ran"] is JsonArray did && did.Any(k => k?.ToString() == "connection");
+                    surfaces = program.Key == CsiProgram.Sap2000.Key && designed["ran"] is JsonArray kindsRan && kindsRan.Any(k => k?.ToString() == "concrete");
                     var (nothing, undone) = DesignResults.Outcome(designed, k => Kinds[program.Key].FirstOrDefault(x => x.Kind == k).Name ?? k);
                     lock (Gate)
                     {
@@ -1008,12 +1009,23 @@ public static class EngineRun
                     else lock (Gate) { Lines.Add(held > 0 ? $"The saved model holds {held} steel connections, but they could not be put with the results." : $"{program.Name} ran the steel connection design and its saved model holds no connection, so there is none to show."); if (held > 0) _short.Add("Not read: Steel Connection Design"); }
                 }
                 catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) { Lines.Add("The steel connection design could not be read: " + ex.Message); _short.Add("Not read: Steel Connection Design"); } }
+            // SAP2000's interaction surfaces of its concrete columns are in the model it saves and nowhere else, as the connections are.
+            if (surfaces && !_cancel)
+                try
+                {
+                    Say("Saving the run copy to read the columns' interaction surfaces");
+                    var copy = window.Link.Info().File;
+                    var before = File.GetLastWriteTimeUtc(copy);
+                    window.Link.Save();
+                    Pack.AddSurfaces(ProgramFiles.SapInteraction.ReadSaved(copy, before, TimeSpan.FromMinutes(3), () => _cancel), built.Content);
+                }
+                catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) Lines.Add("The columns' interaction surfaces could not be read: " + ex.Message); }
             // Every element of a large model's shells, of which a few were checked so far: after all else is read, saved and made, as
             // ETABS did not come back from it for over 10 minutes once, and the tables asked of it next were lost (2027-01-01).
             if (numeric is not null && !_cancel)
                 try { var said = numeric.ProveWhole(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" is not ", StringComparison.Ordinal))); } }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The shells could not be checked for every element: " + ex.Message); }
-            if (built.Tables.Count > tablesBefore || jointTables) built = built with { Zip = Pack.ZipOf(built.Content) };
+            if (built.Tables.Count > tablesBefore || jointTables || built.Content["surfaces"] is not null) built = built with { Zip = Pack.ZipOf(built.Content) };
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
             lock (Gate)
@@ -1568,6 +1580,45 @@ public static class EngineRun
         });
         return done.Task.GetAwaiter().GetResult();
     }
+
+    private static (string Stamp, SolvedResults Solved)? _cut;
+
+    /// <summary>
+    /// The forces of a response spectrum at a cut drawn on a view, each side: {"cut": {case, a, b, up, at, angle, kinds}} of the page's Section Cut Forces form.
+    /// Its members' largest values do not add up along a line, so each mode is added up at the cut first and the modes then put together as the load case does,
+    /// from the run's own files, as for a cut defined in the model (<see cref="EarlyCuts"/>; ETABS's own numbers in RS9B). Refused until 0.5.2 (gaps.md, line 86).
+    /// </summary>
+    internal static JsonObject DrawnCut(OfflineEtabs model, System.Text.Json.JsonElement asked)
+    {
+        static JsonObject No(string why) => new() { ["ok"] = false, ["error"] = why };
+        double[] Three(string key) => asked.TryGetProperty(key, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Array && v.GetArrayLength() == 3 ? [.. v.EnumerateArray().Select(x => x.GetDouble())] : throw new ArgumentException($"{key} is a place of three numbers.");
+        lock (Gate)
+        {
+            if (_running) return No("A run is going: this comes once it is done.");
+            if (!ReferenceEquals(_packModel, model) || _packRevision != model.Revision || _packFile.Length == 0) return No("The model has no results now: run it (Analyze > Run).");
+        }
+        var program = ProgramOf(model);
+        var (folder, copyName) = (RunFolder(model), ScratchProgram.RunCopyName(RunName(model)));
+        if (AnalysedStampOf(folder, copyName) is not { } stamp) return No("The analysed copy of the model is no longer beside its results: run the model again.");
+        try
+        {
+            var name = asked.GetProperty("case").GetString() ?? "";
+            SolvedResults solved;
+            lock (CutGate)
+            {
+                if (_cut is not { } had || had.Stamp != copyName + stamp)
+                {
+                    if (EarlyCuts.Open(Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)), model, out var why) is not { } open) return No($"The run's own files could not be read for this cut: {why}.");
+                    _cut = had = (copyName + stamp, open);
+                }
+                solved = had.Solved;
+                return EarlyCuts.Spectrum(solved, model, program, name, Three("a"), Three("b"), Three("up"), Three("at"), asked.GetProperty("angle").GetDouble(),
+                    asked.TryGetProperty("kinds", out var k) && k.ValueKind == System.Text.Json.JsonValueKind.Array ? k.EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet(StringComparer.Ordinal) : null);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or InvalidOperationException or KeyNotFoundException or AggregateException) { return No(ex.Message); }
+    }
+    private static readonly object CutGate = new();
 
     private static JsonObject LaterWork(CsiProgram program, OfflineEtabs model, string folder, string copyName, string copy, IReadOnlyList<string> names, IReadOnlyList<string> cases)
     {
