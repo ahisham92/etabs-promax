@@ -493,12 +493,11 @@ footer select{font-size:11.5px}footer [hidden]{display:none!important}footer>sel
    it gives every form the same boxes, buttons, ticks and frames; a form's own rules above still place its fields. */
 :root{--chrome2:#fdfdfd;--menu:#fafafa;--bars:#f0f0f0;--ftitle:#f3f3f3;--formline:#a6a6a6;--fbtn:#fdfdfd;--fbtnline:#d0d0d0;--fgroup:#dcdcdc;--fdef:#0067c0;--w-low:#bababa;--w-acc:#0067c0;--w-box:#ececec;--w-boxlow:#838383;--w-sunk:#a0a0a0;--w-lit:#fff;--w-list:#828790;--w-dis:#8d8d8d;--w-mark:#fff;--w-menuline:#8c8c8c;--w-pics:#e8eeec;--w-on:#c5e1f7;--w-online:#3a96dd;--w-gap:#d8d8d8;--w-tab:linear-gradient(#abc3db,#b5d1e7 35%,#9cb7d2 70%,#bcd1e4);
 --w-chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M.8.8L5 5 9.2.8' fill='none' stroke='%23505050' stroke-width='1.1'/%3E%3C/svg%3E")}
-:root[data-program=sap2000]{--cap:#f0f0f0;--captab:#f0f0f0;--w-gap:#f0f0f0}
 /* The shared look of menus, buttons and tabs in the three programs is Cobalt's (WinLook.cs, by Joey, with the author's approval;
    Ahmed 2026-12-31: "all front end use Yousef"): what the pointer is on, what is on, the column of icons, the active tab. */
 :root{--menu:#fcfcfc;--w-pics:#f0f2f5;--w-menuline:#a0a0a0;--hot:#cce8ff;--hotline:#99d1ff;--press:#b0d0f0;--pressline:#99d1ff;--w-on:#c4def8;--w-online:#99d1ff;--line2:#d0d0d0;--w-tab:linear-gradient(#9bb6d3,#b8d0e9 50%,#9bb6d3)}
 @media (prefers-color-scheme: dark){:root:not([data-theme=light]){--chrome2:#2f353a;--menu:#2a2f34;--bars:#24292d;--ftitle:#1f2327;--formline:#4a535a;--fbtn:#2f353a;--fbtnline:#4a535a;--fgroup:#3c444a;--fdef:#4f9be8;--w-low:#59636a;--w-acc:#4f9be8;--w-box:#3c444a;--w-boxlow:#8a949a;--w-sunk:#4a535a;--w-lit:#323a40;--w-list:#4a535a;--w-dis:#7d878d;--w-mark:#15191c;--w-menuline:#4a535a;--w-pics:#323a40;--w-on:#29496a;--w-online:#4f86bd;--w-gap:#1b1f22;--w-tab:linear-gradient(#35506d,#2b4560);
---w-chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M.8.8L5 5 9.2.8' fill='none' stroke='%23c0c8cd' stroke-width='1.1'/%3E%3C/svg%3E")}:root:not([data-theme=light])[data-program=sap2000]{--cap:#24292d;--captab:#24292d;--w-gap:#24292d}}
+--w-chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M.8.8L5 5 9.2.8' fill='none' stroke='%23c0c8cd' stroke-width='1.1'/%3E%3C/svg%3E")}}
 /* A form: Windows's own frame, a picture and the title, the thin line around everything in it. */
 .dlg{font:11px/1.3 "Microsoft Sans Serif","Liberation Sans",Arial,sans-serif;border-radius:8px;box-shadow:0 14px 34px rgba(0,0,0,.28),0 2px 8px rgba(0,0,0,.16)}
 .dlg .dt{border-radius:7px 7px 0 0;border-bottom:0;font:12px "Segoe UI",Tahoma,sans-serif}
@@ -728,8 +727,6 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:1px d
 #tree details details::before{content:"";position:absolute;left:-7px;top:-4px;bottom:0;border-left:1px dotted #a5acb3}#tree details details:last-child::before{bottom:auto;height:12px}
 #tree details details::after{content:"";position:absolute;left:-7px;top:7px;width:8px;border-top:1px dotted #a5acb3}
 #tree .leaf.cur{font-weight:400}
-/* SAP2000's window tabs: blue on the active window, rounded, plain letters. */
-:root[data-program=sap2000] .pane .ptitle>span,:root[data-program=sap2000] #explorer>.dock>span{border-radius:4px 4px 0 0}
 /* Properties of Object while drawing. ETABS: a property sheet under a tab, white with a grey strip down its left side.
    SAP2000 (picture of 2026-12-23): a ruled grid, names on grey, values centred on white. The arrow of a list shows
    only on the row the pointer is on. */
@@ -753,7 +750,27 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:1px d
 :root[data-program=sap2000] #pobj .g2>*,:root[data-program=sap2000] #pobj .g2 span[style*=contents]>*{border-bottom:1px solid #8c8c8c;height:19px;line-height:18px}
 :root[data-program=sap2000] #pobj .g2 span:not([style*=contents]){padding:0 4px;background:var(--form);border-right:1px solid #8c8c8c}
 :root[data-program=sap2000] #pobj .g2 :is(select,input,b){text-align:center;text-align-last:center}
-:root[data-program=sap2000] .pane.act .ptitle>span{background:var(--w-tab);font-weight:400;box-shadow:none;border-color:#8f969c}
+/* The window as Cobalt draws it, the same in the three programs (Ahmed 2027-01-01: "what the user sees won't differentiate
+   between Joey and us"). Sizes and colours are Cobalt's own, WinLook.cs and DockLook.cs by Joey (cubicrootofi), with his approval:
+   a title strip 24 px high, a square tab 14 px in and 4 px down, the active window's white and bold over a blue line in a pale
+   halo, list and close boxes 16 x 15 that light up grey; the menu bar shaded; a toolbar's grip a band of metal with dots, its
+   greyed pictures at 35 %, and the darker grey where no toolbar stands. */
+:root{--tedge:#ababab;--tbase:#818181;--tline:#787878;--tblue:#3399ff;--thalo:#ddeeff;--thot:#ececec;--tpress:#fff;--mtop:#fbfbfb;--mlow:#f1f1f1;--mopen:#e8e8e8;--gdark:#d9d9d9;--glight:#fafafa;--gdot:#d0d0d0;--gshine:#fff;--tback:#cbcbcb}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]){--tedge:#4a535a;--tbase:#59636a;--tline:#59636a;--tblue:#4f9be8;--thalo:#29496a;--thot:#3c444a;--tpress:#15191c;--mtop:#2f353a;--mlow:#262b30;--mopen:#3c444a;--gdark:#1b1f22;--glight:#323a40;--gdot:#59636a;--gshine:#15191c;--tback:#1b1f22}}
+#menubar{background:linear-gradient(var(--mtop),var(--mlow))}.menu.open{background:var(--mopen)}
+.pane .ptitle,.pane.act .ptitle,#explorer>.dock,#chatp>.dock,#pobj.docked .dt{height:24px;padding:0 6px 0 14px;border-top:1px solid var(--tedge);border-bottom:1px solid var(--tbase);font-size:12px;box-sizing:border-box;background:var(--cap)}
+.pane .ptitle>span,#explorer>.dock>span,#chatp>.dock>button[data-tab],#pobj.docked .dt b{border:1px solid var(--tline);border-bottom:0;border-radius:0;background:var(--cap);height:20px;line-height:17px;padding:0 23px;font-size:12px;font-weight:400;box-sizing:border-box;margin-bottom:-1px}
+.pane.act .ptitle>span:not(.etfRvOff){font-weight:700;line-height:15px;box-shadow:none;background:linear-gradient(var(--tblue),var(--tblue)) 50% calc(100% - 2px)/calc(100% - 16px) 2px no-repeat,linear-gradient(var(--thalo),var(--thalo)) 50% calc(100% - 1px)/calc(100% - 16px) 4px no-repeat,var(--captabon)}
+:is(.ptitle,.dock,#pobj.docked .dt) :is(.dd,.x){width:16px;height:15px;line-height:13px;box-sizing:border-box;border:1px solid transparent;border-radius:0;align-self:center;padding:0}
+:is(.ptitle,.dock,#pobj.docked .dt) :is(.dd,.x):hover{background:var(--thot);border-color:var(--tline);color:var(--capink)}:is(.ptitle,.dock,#pobj.docked .dt) :is(.dd,.x):active{background:var(--tpress);border-color:var(--capink)}
+.ib:disabled svg{opacity:.35}
+/* A panel with several pages, and panels that share a place: the page shown has the strip's grey, those behind a darker one. */
+#tabs{height:24px;box-sizing:border-box;padding:0 6px 0 14px;gap:2px;align-items:flex-end;background:var(--cap);border-top:1px solid var(--tedge);border-bottom:1px solid var(--tbase)}
+#tabs button.x{flex:none}#tabs button[data-tab]{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:17px;padding:0 9px;border:1px solid var(--tline);border-bottom:0;background:var(--tback);margin-bottom:0;height:19px;color:var(--capink);box-shadow:none}#tabs button[data-tab].on{background:var(--cap);font-weight:400;box-shadow:none;height:20px;margin-bottom:-1px}
+.dtabs button{border-radius:0;border-color:var(--tline);background:var(--tback)}.dtabs button.on{background:var(--cap);font-weight:400}.pane .ptitle>span.etfRvOff{background:var(--tback)}
+#iconsMore,#barsR,#barsB{background:var(--w-gap)}#iconsMore .tset,:is(#barsR,#barsB)>.tset{background:var(--bars)}
+.tgrip{width:6px;height:28px;margin:-2px 2px -2px 0;border:0;background:repeating-linear-gradient(transparent 0 2px,var(--gdot) 2px 4px) 1px 0/2px 100% no-repeat,repeating-linear-gradient(transparent 0 2px,var(--gshine) 2px 4px) 3px 0/1px 100% no-repeat,linear-gradient(var(--gdark),var(--glight))}
+:is(#strip,#barsR) .tgrip{width:28px;height:6px;margin:0 -2px 2px;border:0;background:repeating-linear-gradient(90deg,transparent 0 2px,var(--gdot) 2px 4px) 0 1px/100% 2px no-repeat,repeating-linear-gradient(90deg,transparent 0 2px,var(--gshine) 2px 4px) 0 3px/100% 1px no-repeat,linear-gradient(90deg,var(--gdark),var(--glight))}
 /* The pointers. Windows's arrow over everything, never a hand; in Draw mode its Alternate Select arrow, which stands
    upright (ETABS User's Guide, "Select mode" and "Draw mode"). A page cannot name that one, so it is drawn here. */
 button,select,label,summary,input[type=checkbox],input[type=radio]{cursor:default}
@@ -2611,7 +2628,7 @@ function designColour(v) {
 function drawDesign(p, g, to, T) {
   if (dview && dview.strips) etgDrawStrips(p, g, to, T);
   if (!dview || !dview.labels.length) return;
-  g.font = "10.5px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.font = lookFont(10.5); g.textAlign = "center"; g.textBaseline = "middle";
   const taken = [];
   for (const l of dview.labels) {
     if (l.pt ? !ptShown(p, l.at) : !p.vis || !l.objs.some(o => p.vis[o.id])) continue;
@@ -4838,7 +4855,7 @@ function hScale(g, T, w, h, title, cols, label) {
   // ETABS writes the values on the bar itself, at the edges between its colours, and what is shown on the window's tab (2026-12-31).
   if (program === "etabs" && cols.length === (bandsOwn || bandsDef).length) {
     const eb = Math.min(34, (w - 30) / n), ex = (w - eb * n) / 2, ey = h - 24; for (let i = 0; i < n; i++) { g.fillStyle = cols[i]; g.fillRect(ex + i * eb, ey, eb + 0.5, 21); }
-    g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#202020"; g.font = "11px Segoe UI, sans-serif";
+    g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#202020"; g.font = lookFont(11);
     let last = -1e9; for (let i = 1; i < n; i++) { const t = label(i); if (t === undefined) continue; const tw = g.measureText(t).width, x = ex + i * eb; if (x - tw / 2 < last + 3) continue; last = x + tw / 2; g.fillText(t, x, ey + 11); }
     return;
   }
@@ -5071,7 +5088,7 @@ function drawPT(p, g, to, T) {
 let tenShow = null;
 function drawTendonLoads(p, g, to) {
   if (!tenShow || !tenShow.values || hidden.kind.has("tendon")) return;
-  g.fillStyle = theme().text; g.font = "11px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "bottom";
+  g.fillStyle = theme().text; g.font = lookFont(11); g.textAlign = "center"; g.textBaseline = "bottom";
   for (const t of tendons) {
     const v = tenShow.of.get(t.name); if (!v || t.pts.length < 2 || (p.mode === "plan" ? t.story !== p.story : p.mode === "elev" && p.line && !t.pts.every(q => onLine(q, p.line)))) continue;
     const at = t.pts.map((q, i) => i ? Math.hypot(...[0, 1, 2].map(k => q[k] - t.pts[i - 1][k])) : 0), half = at.reduce((a, b) => a + b, 0) / 2; let i = 1, s = 0; while (i < at.length - 1 && s + at[i] < half) s += at[i++];
@@ -7762,7 +7779,7 @@ function etrDrawReactions(p, g, to, T) {
   map.forEach(r => comps.forEach(i => { const v = r[i]; if (i < 3) { fmax = Math.max(fmax, Math.abs(v)); flo = Math.min(flo, v); fhi = Math.max(fhi, v); } else { mmax = Math.max(mmax, Math.abs(v)); mlo = Math.min(mlo, v); mhi = Math.max(mhi, v); } }));
   const fr = etrRange(R.f[0], R.f[1]) || [flo, fhi], mr = etrRange(R.m[0], R.m[1]) || [mlo, mhi];
   const colourOf = (i, v) => { if (!R.contours) return i < 3 ? (i === 2 ? T.posEdge : T.negEdge) : T.brace || T.negEdge; const [a, b] = i < 3 ? fr : mr; const t = b > a ? (v - a) / (b - a) : 0.5; return bands[Math.max(0, Math.min(bands.length - 1, Math.floor(t * bands.length)))]; };
-  g.lineWidth = 1.6; g.font = "10.5px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.lineWidth = 1.6; g.font = lookFont(10.5); g.textAlign = "center"; g.textBaseline = "middle";
   map.forEach((r, name) => {
     const q0 = r.at || pointXyz.get(String(name)); if (!q0) return;
     if (p.mode === "elev" && p.line && !onLine(q0, p.line)) return;
@@ -7848,7 +7865,7 @@ function etrDrawWallForces(p, g, to, T) {
   // (both ends of a link), written where it acts.
   const inc = res.fInc; if (!inc || res.mode === "values") return;
   const comp = res.etrComp === "IV" ? "V2" : res.etrComp === "IM" ? "M3" : res.etrComp || res.comp;
-  g.font = "10.5px Segoe UI, sans-serif"; g.textBaseline = "middle"; g.textAlign = "center";
+  g.font = lookFont(10.5); g.textBaseline = "middle"; g.textAlign = "center";
   for (const [kind, on] of [["pier", inc.piers], ["spandrel", inc.spandrels], ["link", inc.links]]) {
     if (!on) continue;
     for (const t of etrWallForceTables(kind)) {
@@ -7996,7 +8013,7 @@ const etrShellDeformed = () => program === "etabs" && res.mode === "shell" && re
 function etrDrawShellValues(p, g, to, T) {
   // Show Values: the contour value of each shell at its centre, as ETABS writes them.
   if (!(program === "etabs" && res.mode === "shell" && res.etrS && res.etrS.values && contour)) return;
-  const vis = p.vis; let n = 0; g.font = "10px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = T.text;
+  const vis = p.vis; let n = 0; g.font = lookFont(10); g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = T.text;
   for (const a of areas) {
     if (vis && !vis[a.id] || n > 600) continue;
     const vs = a.idx.filter(i => i >= 0).map(i => contour.at(String(points[i][0]))).filter(v => v !== undefined); if (!vs.length) continue;
@@ -19017,7 +19034,7 @@ function lookCanvas() {
   glContextRestored();
 }
 // A label's font in the views: the font and the largest and smallest sizes of Graphics Preferences.
-const lookFont = (px, bold) => `${bold ? "bold " : ""}${+Math.max(look.small, px * look.big).toFixed(2)}px ${look.font ? `"${look.font.replace(/["\\;]/g, "")}", ` : ""}Segoe UI, sans-serif`;
+const lookFont = (px, bold) => `${bold ? "bold " : ""}${+Math.max(look.small, px * look.big).toFixed(2)}px ${look.font ? `"${look.font.replace(/["\\;]/g, "")}", ` : ""}Arial, "Liberation Sans", sans-serif`; // the programs' own graphic font until another is chosen
 // The Engine's own Line Thickness: ETABS 23.2 greys every box of Set Line Thickness for Objects and Entities, and SAP2000
 // and SAFE have no such form, so this one is in Engine Commands > View. In pixels, kept on this PC; empty is the program's look.
 const lookKinds = () => program === "sap2000" ? [["frame", "Frames"], ["cable", "Cables"], ["tendon", "Tendons"], ["link", "Links"], ["area", "Area Edges"], ["grid", "Grid Lines"], ["support", "Restraints"]]
@@ -49989,7 +50006,7 @@ const etfRCss = `<style>
 .etfRPg .pic{position:absolute;left:96px;right:96px;top:260px;height:460px;display:flex;align-items:center;justify-content:center}.etfRPg .pic img{max-width:100%;max-height:100%}
 .etfRPg .ttl{position:absolute;right:84px;bottom:136px;text-align:right}.etfRPg .ttl b{display:block;font-size:22px;margin-bottom:14px}.etfRPg .ttl span{display:block;font-size:8px;line-height:12px}
 #tree .etfRT summary,#tree .etfRT .leaf{white-space:nowrap}#tree .etfRT .on>summary,#tree .etfRT .leaf.on{background:#3399ff;color:#fff}
-.pane .ptitle>span.etfRvOff{background:var(--captab);font-weight:400;box-shadow:none}.pane .ptitle>span.etfRvTab{cursor:default;flex:none}
+.pane .ptitle>span.etfRvOff{background:var(--tback);font-weight:400;box-shadow:none}.pane .ptitle>span.etfRvTab{cursor:default;flex:none}
 @media print{.etfRPg{box-shadow:none;margin:0;transform:none!important;break-after:page;page-break-after:always}}
 </style>`;
 // The User Report form's check boxes, tab by tab and box by box as pictured (B5-B8): [label, ticked at first, the
@@ -53208,7 +53225,7 @@ function connDraw(p, g, to, T) {
 }
 function panelDraw(p, g, to, T) {
   if (!edx.panels || !edx.panels.length || p.mode === "elev") return;
-  g.save(); g.font = "10.5px Segoe UI, sans-serif"; g.textAlign = "left"; g.textBaseline = "bottom";
+  g.save(); g.font = lookFont(10.5); g.textAlign = "left"; g.textBaseline = "bottom";
   for (const o of edx.panels) {
     if (p.mode === "plan" && o.story !== p.story || lineLayerOff(o)) continue;
     const s = o.pts.map(to); if (s.length < 2 || s.some(v => !v[3])) continue;
@@ -53230,7 +53247,7 @@ function edxDraw(p, g, to, T) {
   panelDraw(p, g, to, T); ribDraw(p, g, to, T); soilDraw(p, g, to, T); connDraw(p, g, to, T);
   if (program !== "etabs") return;
   const zPlan = p.mode === "plan" ? elevationOf(p.story) : null, line = pts => { const s = pts.map(to); if (s.some(v => !v[3])) return false; g.beginPath(); s.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); return true; };
-  g.save(); g.setLineDash([]); g.font = "10.5px Segoe UI, sans-serif";
+  g.save(); g.setLineDash([]); g.font = lookFont(10.5);
   const ink = T.dark ? "#ffd83c" : "#b07800";
   if (opt.umesh) {
     g.strokeStyle = T.dark ? "#9fd3ff" : "#2a6fb0"; g.lineWidth = 0.8;
