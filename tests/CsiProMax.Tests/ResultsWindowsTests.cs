@@ -82,6 +82,7 @@ static class ResultsWindowsTests
             Check(html.Contains("hd ? hd[l] : push"), "a generated hinge's scale factors follow the units shown, as its response does");
             // The forms' own words (pictures of RS1N).
             foreach (var t in new[] { "Nonlinear Viscous Damping", "Nonlinear Hysteretic Damping", "Maximum Energy in Plot", "Fill Plot", "Hinge Identification", "Hinge Response Curve", "Backbone Curve", "Current Step Data", "Link Object Hysteresis", "Response Recovery", "Shear 2-2 vs. U2 deformation" }) Check(html.Contains(t), "ETABS's results windows lost " + t);
+            foreach (var t in new[] { "Response Spectrum Generation", "Included Frequencies", "Spectrum Widening, %", "Show Grid Overlay", "Show Hinge Property Definition...", "Hinge Location and Behavior", "Scale for Full Backbone", "Plot Function Trace Display Definition", "Choose Plot Functions", "Display Plot Function Traces", "Joint Plot Function", "Nonlinear Energy by Group Plot Functions", "Print Tables to File..." }) Check(html.Contains(t), "SAP2000's results windows lost " + t);
         });
 
         yield return ("results windows: every menu item opens a window that is there, and hinges and energy come step by step", () =>
