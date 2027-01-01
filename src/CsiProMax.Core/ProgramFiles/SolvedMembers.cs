@@ -59,7 +59,7 @@ public sealed class SolvedMembers
         public bool? Layered => Layers is not { } l ? null : l.MaxBy(x => x.At + x.Thickness / 2).Material == l.MinBy(x => x.At - x.Thickness / 2).Material && l.All(x => x is { Kind: 0, Alike: true });
     }
 
-    public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment, Strain }
+    public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment, Strain, Strained }
 
     /// <summary>
     /// A load on an element: its 0-based pattern, its direction (local when <see cref="Global"/> is false: 0, 1, 2 for
@@ -79,6 +79,8 @@ public sealed class SolvedMembers
         public double[]? Springs { get; init; }
         public double[]? Modifiers { get; init; }
         public bool Let { get; init; }
+        /// <summary>Its section is mirrored about its own axis 2.</summary>
+        public bool Mirrored { get; init; }
         /// <summary>It has hinges and nothing else that is not known (<see cref="LetHinges"/>).</summary>
         public bool Hinged { get; init; }
         /// <summary>How far its ends are from its joints, along X, Y and Z, I and then J, where the program moves its stiffness there (an insertion point with "transform frame stiffness"); null for none.</summary>
@@ -687,10 +689,9 @@ public sealed class SolvedMembers
             if ((code & 2) != 0) springs[6 + k] = 0;
         }
         // 1 where its section is mirrored about its own axis 2 (RX1's QC1, ETABS 23.2, 2027-01-01): the other way round along axis 3, which changes nothing but the
-        // sign of what couples its two axes. No file has shown that sign, so a mirrored section with coupled axes is the program's to give.
+        // sign of what couples its two axes.
         var mirrored = I32(b, r + 60) == 1;
         if (!mirrored && !Zero(b, r + 60, 4)) let = true;
-        if (mirrored && Sections[sec].I23 != 0) return No($"section {Sections[sec].Name} couples its axes and is mirrored");
         double oi = F64(b, r + 65), oj = F64(b, r + 73);
         // The rigid zone factor comes after the two offsets, as in the program's own form and its API (0 in every file seen
         // so far); anything else there is not known.
@@ -772,7 +773,7 @@ public sealed class SolvedMembers
                     if (c is < 2 or > 1000 || n != 28 + 16 * c || I32(b, t + 24 + 8 * c) != c) return No("it has a load of a kind not read yet");
                     var v = new double[c]; var x = new double[c];
                     for (var k = 0; k < c; k++) { v[k] = F64(b, t + 24 + 8 * k); x[k] = F64(b, t + 28 + 8 * c + 8 * k); }
-                    list.Add(new(dir == 14 ? LoadKind.Moment : LoadKind.Force, pattern, dir > 20, dir == 14 ? 0 : dir % 10 - 1, v, x));
+                    list.Add(new(dir % 10 > 3 ? LoadKind.Moment : LoadKind.Force, pattern, dir > 20, (dir % 10 - 1) % 3, v, x));
                     break;
                 default:
                     return No("it has a load of a kind not read yet");
@@ -785,7 +786,7 @@ public sealed class SolvedMembers
                     break;
             }
         }
-        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], hinged ? Within : let ? Released : null) { Rigid = rigid, Let = let, Hinged = hinged, Springs = springs, Modifiers = own, Away = away, Varies = varies };
+        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], hinged ? Within : let ? Released : null) { Rigid = rigid, Let = let, Hinged = hinged, Springs = springs, Modifiers = own, Away = away, Varies = varies, Mirrored = mirrored };
     }
 
     private Plane ReadPlane(byte[] b, int at, int size, List<(int At, int Size)> sections)
