@@ -39,10 +39,9 @@ internal sealed partial class SolvedResults
                 plates[k] = [.. share.Select(a => a * _m.ShellSections[_m.Shells[k].Section].MassPerArea)];
                 for (var i = 0; i < share.Length; i++) at[_m.Shells[k].Joints[i]] += plates[k][i];
             }
-            if (_y.Links is not { } links) return null;
-            var others = _m.Planes.SelectMany(p => p.Joints).Concat(_m.Solids.SelectMany(s => s.Joints)).Concat(links.SelectMany(l => new[] { l.I, l.J })).ToHashSet();
+            var others = _m.Planes.SelectMany(p => p.Joints).Concat(_m.Solids.SelectMany(s => s.Joints)).Concat((_y.Links ?? []).SelectMany(l => new[] { l.I, l.J })).ToHashSet();
             var most = at.DefaultIfEmpty(0).Max();
-            for (var j = 0; j < at.Length; j++) if (!others.Contains(j) && Math.Abs(at[j] - all[6 * j]) > 1e-6 * most) return null;
+            for (var j = 0; j < at.Length; j++) if (at[j] > 0 && !others.Contains(j) && Math.Abs(at[j] - all[6 * j]) > 1e-6 * most) return null;
             return _own = (frames, plates);
         }
     }
@@ -57,12 +56,36 @@ internal sealed partial class SolvedResults
 
     private bool HasOwnMass(string call) => _sap && call is FrameEnds or ShellCorners;
 
-    /// <summary>The same as a call's columns, for some of its rows: one set for each way the ground moves, with its amount at every step.</summary>
-    private List<(double[][] Rows, double[] Of)> GroundOn(string call, History h, Layout l, int worked)
+    /// <summary>
+    /// What a history's loads put in the elements they are on, whose joints' movements do not show it (a beam's own bending between its ends): each load pattern
+    /// with its factor of 1, and how much of it there is at every step (LMP and LMB of RS8, 2027-01-01).
+    /// </summary>
+    private List<(double[] Factors, double[] Of)> LoadsOn(History h)
     {
-        if (!HasOwnMass(call)) return [];
-        if (h.Ground is not { } ground || ground.Count > 0 && OwnMasses() is null) throw new IOException("the elements' own masses are not in the program's result files");
+        var made = new List<(double[], double[])>();
+        foreach (var (name, of) in h.Loads ?? throw new IOException("how much of its loads is on at each step is not in the program's result files"))
+        {
+            var at = _m.Patterns.IndexOf(name);
+            if (at < 0) throw new IOException($"load pattern {name} is not in the program's result files");
+            var factors = new double[_m.Patterns.Count]; factors[at] = 1;
+            made.Add((factors, of));
+        }
+        return made;
+    }
+
+    /// <summary>Whether what its loads put in the elements can be made, for a call.</summary>
+    private bool LoadsKnown(string call, History h) => h.Loads is { } loads && loads.TrueForAll(l => _m.Patterns.IndexOf(l.Pattern) is >= 0 and var at && !(call == ShellCorners && _pressedPatterns.Contains(at)));
+
+    private double[][] Still() => [.. Enumerable.Range(0, _m.JointNames.Count).Select(_ => new double[6])];
+
+    /// <summary>What is in a call's rows of a history besides its modes, for some of its rows: its loads' own, and the masses pushed each way the ground moves; each with its amount at every step.</summary>
+    private List<(double[][] Rows, double[] Of)> Besides(string call, History h, Layout l, int worked)
+    {
         var made = new List<(double[][], double[])>();
+        if (IsJoint(call)) return made;
+        foreach (var (pattern, of) in LoadsOn(h)) made.Add((Work(call, h.Modal.Name, h.Modal, 0, l, worked, worked, Still(), loads: pattern), of));
+        if (!HasOwnMass(call)) return made;
+        if (h.Ground is not { } ground || ground.Count > 0 && OwnMasses() is null) throw new IOException("the elements' own masses are not in the program's result files");
         foreach (var (way, of) in ground)
         {
             var v = Enumerable.Range(0, worked).Select(_ => new double[l.Elm.Length]).ToArray();

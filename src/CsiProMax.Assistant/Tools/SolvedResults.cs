@@ -493,6 +493,7 @@ internal sealed partial class SolvedResults
         // a nonlinear one's reactions have what its links give, which its modes do not, and its files do not keep how the ground moves
         // SAP2000's element joint forces of one also have the elements' own masses, pushed along (SolvedMasses.cs)
         if (HasOwnMass(call) && HistoryOf(loadCase) is { } own && !OwnMassKnown(own)) return null;
+        if (!IsJoint(call) && HistoryOf(loadCase) is { } loaded && !LoadsKnown(call, loaded)) return null;
         if (HistoryOf(loadCase) is { } history) return IsReaction(call) ? history.Ground is not null && Pushed(_y, history) is not null ? Historic : null : IsJoint(call) || StartOf(history.Modal) is not null ? Historic : null;
         if (_y.Case(loadCase) is not { HasResults: true } c) return null;
         if (IsJoint(call)) return c.Kind switch
@@ -938,7 +939,7 @@ internal sealed partial class SolvedResults
             // each program's own word for it in its results
             var history = HistoryOf(loadCase);
             var values = history is null ? Work(call, loadCase, c, step - 1, l, worked, names.Length, kept: IsJoint(call) ? null : NonlinearOf(loadCase)) : Work(call, loadCase, history.Modal, 0, l, worked, names.Length, AtStep(call, history, step - 1));
-            if (history is not null) foreach (var (on, of) in GroundOn(call, history, l, worked)) for (var k = 0; k < worked; k++) for (var i = 0; i < rows; i++) values[k][i] += of[step - 1] * on[k][i];
+            if (history is not null) foreach (var (on, of) in Besides(call, history, l, worked)) for (var k = 0; k < worked; k++) for (var i = 0; i < rows; i++) values[k][i] += of[step - 1] * on[k][i];
             Fill(read, call, l, rows, names, values,
                 Enumerable.Repeat(!_sap ? "Step By Step" : history is null && c.Code != 509 ? "Step" : "Time", rows).ToArray(), Enumerable.Repeat(StepName(loadCase, step - 1), rows).ToArray());
             Principal.Work(call, read);
@@ -1221,7 +1222,7 @@ internal sealed partial class SolvedResults
     }
 
     /// <summary>One step of a load case: a column for each value field (those not worked out are left at 0).</summary>
-    private double[][] Work(string call, string loadCase, RunCase c, int step, Layout l, int worked, int fields, double[][]? given = null, Nonlinear? kept = null)
+    private double[][] Work(string call, string loadCase, RunCase c, int step, Layout l, int worked, int fields, double[][]? given = null, Nonlinear? kept = null, double[]? loads = null)
     {
         var rows = l.Elm.Length;
         var v = Enumerable.Range(0, fields).Select(_ => new double[rows]).ToArray();
@@ -1235,7 +1236,7 @@ internal sealed partial class SolvedResults
             return v;
         }
         // a mode has no load on it: its forces are those of its own shape
-        var factors = kept is not null ? kept.Factors[step] : c.Kind == RunCaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
+        var factors = loads is not null ? loads : kept is not null ? kept.Factors[step] : c.Kind == RunCaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
         var (frames, corners) = kept is not null ? StateOf(kept, step) : WorkOf(c);
         (double[] I, double[] J)[] ends = [];
         if (kept is { Differ.Count: > 0 } && call is "FrameForce" or "FrameJointForce") lock (_lock) ends = _y.GetFrameEndForces(c, step) ?? [];
