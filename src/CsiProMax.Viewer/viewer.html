@@ -516,6 +516,8 @@ footer select{font-size:11.5px}footer [hidden]{display:none!important}footer>sel
 .dlg:not(.wpf)::after{content:"";position:absolute;inset:35px 5px 5px;border:1px solid var(--fgroup);pointer-events:none}
 .dlg .db{padding-top:14px}
 .dlg.jl:not(.wpf)::after{inset:var(--jlf,35px 5px 5px)}.dlg.jl fieldset{min-inline-size:0}
+.dlg.jlown .db{padding:14px 20px 8px}.dlg.jlown .df{gap:38px;padding:8px 20px 20px}.dlg.jlown .df button{min-width:69px;height:23px}.dlg.jlown fieldset{margin-bottom:6px;padding:8px 15px 12px}.dlg.jlown :not(td)>button:not(.dots):not(.tile):not(.x):not([style*=height]){min-height:23px}
+.dlg.jlown :not(td)>input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]),.dlg.jlown :not(td)>select:not([size]):not([multiple]){height:23px;box-sizing:border-box}
 .dlg .df{gap:22px;padding:10px 12px 18px}
 /* The room the programs leave: 24 pixels from one tick box to the next, 26 from one text box to the next, and more
    above and below what a group holds (measured on Insertion Point, Joint Local Axes and Define Materials).
@@ -7661,9 +7663,12 @@ function jlMatch(ours, his) {
   // A frame without a title, and a button with a drawing for its words: in their order, when his form has as many.
   for (const k of "GB") { const mine = ours.filter(u => !took.has(u) && u.k === k && !/[a-z0-9]/.test(u.t)).sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left), free = [...left].filter(o => o.k === k && !/[a-z0-9]/.test(o.n)).sort((a, b) => a.y - b.y || a.x - b.x); if (mine.length === free.length) mine.forEach((u, i) => take(u, free[i])); }
   // Lists, tables and pictures in their order; the only one left takes the only place left.
-  const dd = ours.filter(u => !took.has(u) && /^[DI]$/.test(u.k)).sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left), pl = [...left].filter(o => /^[DIPN]$/.test(o.k)).sort((a, b) => a.y - b.y || a.x - b.x);
+  const dd = ours.filter(u => !took.has(u) && /^[DI]$/.test(u.k)).sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left), all = [...left].filter(o => /^[DIPN]$/.test(o.k)).sort((a, b) => a.y - b.y || a.x - b.x), own = all.filter(o => !o.tree), pl = own.length === dd.length ? own : all;
   const near = (a, b) => Math.max(a, 1) < 3 * Math.max(b, 1) && Math.max(b, 1) < 3 * Math.max(a, 1); // a mark of colour is no list
   if (dd.length === pl.length && dd.every((u, i) => near(u.r.width, pl[i].w) && near(u.r.height, pl[i].h))) dd.forEach((u, i) => take(u, pl[i]));
+  // Groups with other words on them: in their order too, when as many are left on both sides and they are about as large.
+  const gs = ours.filter(u => !took.has(u) && u.k === "G").sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left), hg = [...left].filter(o => o.k === "G").sort((a, b) => a.y - b.y || a.x - b.x);
+  if (gs.length && gs.length === hg.length && gs.every((u, i) => near(u.r.width, hg[i].w) && near(u.r.height, hg[i].h))) gs.forEach((u, i) => take(u, hg[i]));
   const rest = ours.filter(u => !took.has(u) && /^[TDI]$/.test(u.k)), free = [...left].filter(o => /^[TDIPN]$/.test(o.k)); if (rest.length === 1 && free.length === 1) take(rest[0], free[0]);
   return took;
 }
@@ -7685,7 +7690,7 @@ function jlFit(d, form, wrap) {
   for (const u of miss) {
     const gap = v => Math.max(0, v.r.left - u.r.right, u.r.left - v.r.right) + 1.5 * Math.max(0, v.r.top - u.r.bottom, u.r.top - v.r.bottom), v = mine.slice().sort((a, b) => gap(a) - gap(b))[0], a = m.get(v);
     const o = {k: u.k, n: u.t, w: u.r.width, h: u.r.height, src: u, x: u.r.left >= v.r.right ? a.x + a.w + u.r.left - v.r.right : u.r.right <= v.r.left ? a.x - (v.r.left - u.r.left) : a.x + u.r.left - v.r.left, y: u.r.top >= v.r.bottom - 1 ? a.y + a.h + u.r.top - v.r.bottom : u.r.bottom <= v.r.top + 1 ? a.y - (v.r.top - u.r.top) : a.y + u.r.top - v.r.top};
-    m.set(u, o); wide = Math.max(wide, o.x + o.w + 12 - form.w); tall = Math.max(tall, o.y + o.h + 12 - H); if (o.x < 0 || o.y < 0) return "no room for: " + u.t;
+    if (o.x < 8) o.x = 8; if (o.y < 6) o.y = 6; m.set(u, o); wide = Math.max(wide, o.x + o.w + 12 - form.w); tall = Math.max(tall, o.y + o.h + 12 - H);
   }
   const inner = new Map(); for (const u of top) if (u.k === "G") { const us = jlUnits(u.el), hs = miss.includes(u) ? [] : kids(m.get(u).src); if (us && us.length && us.every(v => v.k !== "G")) { const mm = jlMatch(us, hs); if (us.every(v => mm.has(v))) inner.set(u, {us, mm}); } }
   // Placed: the form takes his size, each thing his place. What is kept is put back if the form can't be fitted.
@@ -7724,13 +7729,19 @@ function jlFit(d, form, wrap) {
 let jlOn = true;
 function jlForm(title) {
   const t = typeof joeyForms === "undefined" ? null : joeyForms[jlNorm(title)]; if (!t) return null;
-  return t.map(s => { const [h, ...ls] = s.split("\n"), [w, hh] = h.split("|").map(Number); return {w, h: hh, list: ls.map(l => { const a = l.split("|"); return {k: a[0], p: a[1] === "" ? "" : +a[1], x: +a[2], y: +a[3], w: +a[4] || 0, h: +a[5] || 0, n: jlNorm(a.slice(6).join("|"))}; })}; });
+  return t.map(s => { const [h, ...ls] = s.split("\n"), [w, hh] = h.split("|").map(Number); return {w, h: hh, list: ls.map(l => { const a = l.split("|"); return {k: a[0].length > 1 ? "D" : a[0], tree: a[0].length > 1, p: a[1] === "" ? "" : +a[1], x: +a[2], y: +a[3], w: +a[4] || 0, h: +a[5] || 0, n: jlNorm(a.slice(6).join("|"))}; })}; });
+}
+// A form that keeps our arrangement takes his sizes and spacing: boxes and buttons 23 high, OK and Cancel 69 wide and 38 apart,
+// groups 6 apart with his margins (the middle values of his 346 forms). Left out when the form would no longer fit the screen.
+function jlOwn(d) {
+  const b = d.querySelector(":scope > .db"); if (!b) return; const was = b.scrollHeight - b.clientHeight, cut = e => e.scrollWidth - e.clientWidth, side = cut(b);
+  d.classList.add("jlown"); if (d.getBoundingClientRect().height > innerHeight - 20 || b.scrollHeight - b.clientHeight > Math.max(was, 1) || cut(b) > Math.max(side, 1)) d.classList.remove("jlown");
 }
 // A long note is tried on one line first, then in rows.
 function jlDress(d, title) {
   if (!jlOn || program === "sap2000" && !jlSap || d.classList.contains("float") && !d.classList.contains("tool")) return;
   const forms = jlForm(title); if (!forms) return; let again = false, busy = false;
-  const run = () => { again = false; if (!d.isConnected) return; busy = true; if (d.jlDone) { d.jlDone.undo(""); d.jlDone = null; } d.jlWhy = ""; const whys = []; for (const f of forms) { if (d.jlWhy) whys.push(d.jlWhy); d.jlWhy = jlFit(d, f, false); if (d.jlWhy && !/^not/.test(d.jlWhy)) d.jlWhy = jlFit(d, f, true) && d.jlWhy; if (!d.jlWhy) break; } if (d.jlWhy) d.jlWhy = [...whys, d.jlWhy].join(" | "); setTimeout(() => { busy = false; }); };
+  const run = () => { again = false; if (!d.isConnected) return; busy = true; if (d.jlDone) { d.jlDone.undo(""); d.jlDone = null; } d.classList.remove("jlown"); d.jlWhy = ""; const whys = []; for (const f of forms) { if (d.jlWhy) whys.push(d.jlWhy); d.jlWhy = jlFit(d, f, false); if (d.jlWhy && !/^not/.test(d.jlWhy)) d.jlWhy = jlFit(d, f, true) && d.jlWhy; if (!d.jlWhy) break; } if (d.jlWhy) { d.jlWhy = [...whys, d.jlWhy].join(" | "); jlOwn(d); } setTimeout(() => { busy = false; }); };
   const later = () => { if (!again && !busy) { again = true; requestAnimationFrame(run); } };
   later(); new MutationObserver(ms => { if (ms.some(m => m.target !== d)) later(); }).observe(d, {childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "style"]});
 }
@@ -28923,17 +28934,34 @@ function matCurvePoints(type, V, val, user, psi) {
   const f = e => { const r = (e - eh) / (em - eh); return fy * (1 + r * (fu / fy - 1) * Math.exp(1 - r)); };
   return both([[fy / E, fy], ...[eh + (em - eh) / 4, em, er].map(e => [e, f(e)]), end(er, f(er), 1.2 * fu)]);
 }
-// Mander's confined curve of a round column with a spiral, as ETABS 23.2 draws it for the section picked on the plot (its C24, every
-// point, 2027-01-01): Mander, Priestley and Park, Journal of Structural Engineering 114(8), 1988. The core runs to the outside of the
-// spiral, fy is the spiral's nominal one. The curve ends where the area it adds to the unconfined curve is what the spiral can take up:
-// its volume ratio times the area under the rebar's own curve; ETABS adds it up point by point and goes straight between two points.
-// s: {D, cover, bars, barArea, tieArea, spacing}; bar: {fy, pts}. Tied columns wait for more points of ETABS's. // ETABS itself
+// Mander's confined curve of a column, as ETABS 23.2 draws it for the section picked on the plot (every point of its C24 and R24 and of
+// R24 with one thing changed, 2027-01-01): Mander, Priestley and Park, Journal of Structural Engineering 114(8), 1988. The core runs to
+// the outside of the ties, fy is the ties' nominal one. The curve ends where the area it adds to the unconfined curve is what the ties
+// can take up: their volume ratio times the area under the rebar's own curve; ETABS adds it up point by point and goes straight between
+// two points. s: {D, B, cover, tieArea, spacing} and round: {bars, barArea, spiral}, tied: {n3, n2}; bar: {fy, pts}. // ETABS itself
+// A tied core's strength is Mander's chart, read at every 0.02 of the smaller (rows) and larger pressure over f'c, as the gain in
+// hundredths of f'c; straight between. Each value is what ETABS's own peaks give; null = not read, so no curve is drawn there.
+const matChart = [[0, 4], [0, 13, 20], [0, 0, 25]];
+function matChartAt(a, b) {
+  const i = Math.floor(a / 0.02), j = Math.floor(b / 0.02), p = a / 0.02 - i, t = b / 0.02 - j, v = (m, n) => (matChart[Math.min(m, n)] || [])[n] ?? null;
+  const q = [[i, j, (1 - p) * (1 - t)], [i + 1, j, p * (1 - t)], [i, j + 1, (1 - p) * t], [i + 1, j + 1, p * t]].map(([m, n, w]) => [v(m, n), w]);
+  return q.some(x => x[0] === null) ? null : q.reduce((x, y) => x + y[0] * y[1], 0) / 100;
+}
 function matConfined(V, val, s, bar, psi) {
   const un = matCurvePoints("Concrete", V, k => k === "SSTYPE" ? "Mander" : val(k), [], psi); if (!un || !bar || !bar.pts) return null;
   const area = p => p.slice(1).reduce((a, q2, i) => a + (q2[0] - p[i][0]) * (q2[1] + p[i][1]) / 2, 0);
-  const fc = +V.FC, e0 = parseFloat(val("STRAINATFC")) || Math.min(2 * fc / V.E, 0.004), ds = s.D - 2 * s.cover, gap = s.spacing - Math.sqrt(4 * s.tieArea / Math.PI), core = Math.PI * ds * ds / 4;
-  const rho = 4 * s.tieArea / (ds * s.spacing), ke = (1 - gap / (2 * ds)) / (1 - s.bars * s.barArea / core), fl = ke * rho * bar.fy / 2; if (!(ds > 0 && rho > 0 && ke > 0 && fl > 0)) return null;
-  const top = fc * (2.254 * Math.sqrt(1 + 7.94 * fl / fc) - 2 * fl / fc - 1.254), ec = e0 * (1 + 5 * (top / fc - 1)), E = Math.max(+V.E, 1.01 * fc / e0, 1.2 * top / ec), r = E / (E - top / ec);
+  const fc = +V.FC, e0 = parseFloat(val("STRAINATFC")) || Math.min(2 * fc / V.E, 0.004), db = Math.sqrt(4 * s.tieArea / Math.PI), gap = s.spacing - db; let rho, top;
+  if (s.bars) {
+    const ds = s.D - 2 * s.cover, core = Math.PI * ds * ds / 4, k = 1 - gap / (2 * ds); rho = 4 * s.tieArea / (ds * s.spacing);
+    const fl = (s.spiral ? k : k * k) / (1 - s.bars * s.barArea / core) * rho * bar.fy / 2; if (!(ds > 0 && rho > 0 && k > 0 && fl > 0)) return null;
+    top = fc * (2.254 * Math.sqrt(1 + 7.94 * fl / fc) - 2 * fl / fc - 1.254);
+  } else {
+    const d3 = s.D - 2 * s.cover, d2 = s.B - 2 * s.cover, r3 = s.n3 * s.tieArea / (s.spacing * d3), r2 = s.n2 * s.tieArea / (s.spacing * d2), w = (d, n) => (n - 1) * ((d - n * db - db) / (n - 1)) ** 2 / 3;
+    if (!(d3 > 0 && d2 > 0 && s.n3 > 1 && s.n2 > 1)) return null;
+    const ke = (1 - (w(d3, s.n3) + w(d2, s.n2)) / (d3 * d2)) * (1 - gap / (2 * d3)) * (1 - gap / (2 * d2)), a = ke * r3 * bar.fy / fc, b = ke * r2 * bar.fy / fc; if (!(a > 0 && b > 0)) return null;
+    const gain = matChartAt(Math.min(a, b), Math.max(a, b)); if (gain === null) return "heavy"; rho = r3 + r2; top = fc * (1 + gain);
+  }
+  const ec = e0 * (1 + 5 * (top / fc - 1)), E = Math.max(+V.E, 1.01 * fc / e0, 1.2 * top / ec), r = E / (E - top / ec);
   const f = e => top * (e / ec) * r / (r - 1 + Math.pow(e / ec, r)), steel = bar.pts.filter(p => p[0] >= 0), most = rho * area(steel.slice(0, -1)) + -area(un.filter(p => p[0] <= 0));
   const p = [[0, 0]]; let sum = 0;
   for (let i = 0; i < 400; i++) {
@@ -29076,10 +29104,13 @@ function hmMaterialNonlinear(type, st, V, row, setRow, pd, name, typeLabel) {
         const sizeArea = (r, k, a) => +r[a] || (bars.find(b => b.name === r["SIZE:" + k]) || {}).area || 0; o.sections = secs.map(s => s.name);
         o.confined = n => {
           const s = secs.find(x => x.name === n), r = of(n), m = (pd.materials || []).find(x => x.name === r.CONFINEBARMATERIAL), pat = String(r.PATTERN).split("-");
-          if (isUser() || !/^Concrete Circle$/i.test(s.shape) || pat[0] !== "C" || r.TRANSREINF !== "SPIRAL") return {why: "The confined curve is drawn for round columns with a spiral and a parametric curve; other columns are not set against the program's own yet."};
+          if (isUser()) return {why: "The confined curve goes with the parametric curve."};
+          const round = pat[0] === "C"; if (round !== /^Concrete Circle$/i.test(s.shape)) return {why: "A round pattern in a rectangular column has no confined curve here: it is not set against the program's own."};
           const mv = m && m.values || {}, mt = m && m.texts || {}, kept = (pd.material_nonlinear.Rebar || {}).defaults || {}, bar = m && !/^user$/i.test(mt.SSTYPE || "") && {fy: +mv.FY, pts: matCurvePoints("Rebar", mv, k => mv[k] ?? mt[k] ?? kept[k] ?? "", [], psi)};
-          const pts = matConfined(V, formVal, {D: +s.depth, cover: +r.COVER, bars: +pat[1], barArea: sizeArea(r, "BarSizeLong", "LONGBARAREA"), tieArea: sizeArea(r, "BarSizeConf", "CONFINEBARAREA"), spacing: +r.CONFINEBARSPACING}, bar, psi);
-          return pts ? {pts} : {why: "This section's reinforcement gives no confined curve: check its spiral, cover and rebar material."};
+          const o2 = {D: +s.depth, B: +s.width, cover: +r.COVER, tieArea: sizeArea(r, "BarSizeConf", "CONFINEBARAREA"), spacing: +r.CONFINEBARSPACING};
+          const pts = matConfined(V, formVal, round ? {...o2, bars: +pat[1], barArea: sizeArea(r, "BarSizeLong", "LONGBARAREA"), spiral: r.TRANSREINF === "SPIRAL"} : {...o2, n3: +r.NUMCONFINEBARS3, n2: +r.NUMCONFINEBARS2}, bar, psi);
+          if (pts === "heavy") return {why: "These ties confine the column more than the values read from the program so far, so its confined curve is not drawn."};
+          return pts ? {pts} : {why: "This section's reinforcement gives no confined curve: check its ties, cover and rebar material."};
         };
       }
       return hmCurvePlot(o);
