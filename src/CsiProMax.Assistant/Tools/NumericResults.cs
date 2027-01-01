@@ -302,7 +302,7 @@ internal static class NumericResults
             var keep = KeepsFor(folder, stamp, cases, analysedUtc);
             if (!keep && Directory.Exists(folder)) Directory.Delete(folder, true);
             Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, ReadingFile), new JsonObject { ["stamp"] = stamp, ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()) }.ToJsonString());
+            File.WriteAllText(Path.Combine(folder, ReadingFile), new JsonObject { ["stamp"] = stamp, ["units"] = "set again", ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()) }.ToJsonString());
             _keep = keep;
             return keep;
         }
@@ -1014,7 +1014,8 @@ internal static class NumericResults
             if (File.Exists(reading))
             {
                 var j = JsonNode.Parse(File.ReadAllText(reading))!;
-                return j["stamp"]?.GetValue<string>() == stamp && (j["cases"] as JsonArray ?? []).Select(x => x!.GetValue<string>()).SequenceEqual(cases);
+                // one written before 2027-01-01 may hold numbers a thousand times too small, read after a design: read again (EditableTables.SetUnitsAgain)
+                return j["units"] is not null && j["stamp"]?.GetValue<string>() == stamp && (j["cases"] as JsonArray ?? []).Select(x => x!.GetValue<string>()).SequenceEqual(cases);
             }
             if (Index(folder) is { } index) return index.Stamp == stamp && index.Cases.SequenceEqual(cases);
             if (analysedUtc is not { } at) return false;
