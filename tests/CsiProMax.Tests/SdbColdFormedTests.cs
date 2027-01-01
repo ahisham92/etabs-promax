@@ -34,9 +34,6 @@ static class SdbColdFormedTests
         [.. File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "samples", "sap2000-cold-formed.txt")).Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split('\t'))
             .Select(p => (p[0], Pairs(p[1]), Pairs(p[2]).ToDictionary(x => int.Parse(x.Key, CultureInfo.InvariantCulture), x => V(x.Value))))];
 
-    /// <summary>How near a number is: the last digits, but the warping constant of a Z with sloped lips (said not proven).</summary>
-    static double Within(string shape, Dictionary<string, string> sizes, int place) => place == 63 && SdbSave.ColdFormedUnproven(shape, sizes) is not null ? 4e-3 : 1e-11;
-
     static void Same(string what, double sap, double made, double within)
     {
         if (Math.Abs(made - sap) > Math.Max(Math.Abs(sap) * within, 1e-15)) throw new Exception($"{what}: SAP2000 {sap:R}, made {made:R}");
@@ -53,7 +50,7 @@ static class SdbColdFormedTests
                 var name = shape + " " + string.Join(" ", sizes.Values);
                 var made = (SdbSave.ColdFormedFields(shape, sizes) ?? throw new Exception(name + ": no section")).Where(f => f.Key != "Notional")
                     .ToDictionary(f => Places.TryGetValue(f.Key, out var at) ? at : int.Parse(f.Key, CultureInfo.InvariantCulture), f => f.Value);
-                foreach (var at in record.Keys.Union(made.Keys)) Same($"{name}, field {at}", record.GetValueOrDefault(at), made.GetValueOrDefault(at), Within(shape, sizes, at));
+                foreach (var at in record.Keys.Union(made.Keys)) Same($"{name}, field {at}", record.GetValueOrDefault(at), made.GetValueOrDefault(at), 1e-11);
             }
         });
         yield return ("sdb cold formed: the eight sections of SAP2000's own forms (P6, P9, P10) come out the same", () =>
@@ -64,10 +61,8 @@ static class SdbColdFormedTests
                 for (var k = 0; k < values.Length; k++) Same($"{shape} {sizes}, {FormFields[k]}", values[k], f.GetValueOrDefault(FormFields[k]), 1e-11);
             }
         });
-        yield return ("sdb cold formed: only a Z with sloped lips is said not proven, and sizes that leave no flat part make no section", () =>
+        yield return ("sdb cold formed: sizes that leave no flat part make no section", () =>
         {
-            foreach (var (shape, sizes, _) in Saved())
-                if (SdbSave.ColdFormedUnproven(shape, sizes) is not null != (sizes.TryGetValue("LipAngle", out var angle) && angle != "90")) throw new Exception($"{shape}: {SdbSave.ColdFormedUnproven(shape, sizes)}");
             if (SdbSave.ColdFormedFields("Cold Formed C", Pairs("t3=0.2;t2=0.01;tw=0.002;Radius=0.004;LipDepth=0.02")) is not null) throw new Exception("a C narrower than its corners made a section");
             if (SdbSave.ColdFormedFields("Cold Formed Pipe", Pairs("t3=0.2")) is not null) throw new Exception("a pipe without a thickness made a section");
         });
@@ -97,7 +92,7 @@ static class SdbColdFormedTests
                 for (var k = 0; k < own.Items!.Count; k++)
                 {
                     var (a, b) = (own.Items[k], made.Items![k]);
-                    if (a.Kind == RecordLayouts.Kind.Double) Same($"{row["SectionName"]} field {k}", a.Double, b.Double, Within(row["Shape"], row, k));
+                    if (a.Kind == RecordLayouts.Kind.Double) Same($"{row["SectionName"]} field {k}", a.Double, b.Double, 1e-11);
                     else if (a.Kind is RecordLayouts.Kind.Int32 or RecordLayouts.Kind.Int16 or RecordLayouts.Kind.Byte && a.Number != b.Number && own.Field("Material") != a && own.Field("Color") != a) said.Add($"{row["Shape"]} field {k}: SAP2000 {a.Number}, made {b.Number}");
                 }
                 if (own.Field("TimeDependent")?.Items is { } ta && made.Field("TimeDependent")?.Items is { } tb)

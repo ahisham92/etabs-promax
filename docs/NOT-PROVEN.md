@@ -544,7 +544,6 @@ The eight shapes (C, Z, L, Hat, Box, Pipe, I and T) are written with SAP2000's o
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| A Cold Formed Z whose lips are not at 90 degrees: its warping constant | The middle line's own, which is SAP2000's at 90 degrees; on the sloped ones SAP2000 saved it is 0.03 to 1% off, by a rule not found; the Engine's Run has SAP2000 work it out itself before the analysis, so results are on SAP2000's own value | The rule SAP2000 has |
 
 ### Load patterns, kept in the .SDB (run on Model-B, 2026-12-23)
 

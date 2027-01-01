@@ -27,7 +27,8 @@ public static partial class SdbSave
     }
 
     /// <summary>A trapezoid's torsion constant as SAP2000 26.3 works it out (found 2027-01-01 from 425 trapezoids of its API: SECVAL V07 and
-    /// V07b, SECVAL3 X5; 424 of them equal to 8 digits or better, the other has a whole number of elements on its slope). ETABS's method
+    /// V07b, SECVAL3 X5; 424 of them equal to 8 digits or better. The other, 0.5 deep, 0.7 over 0.3, has a slope of exactly 8 elements, and SAP2000's
+    /// rounding makes 8 of one side and 9 of the other: with that it is equal too; turned over, 0.3 over 0.7, SAP2000 makes 8 of both). ETABS's method
     /// (EdbEdits.TrapezoidTorsion) with other lines: the width is cut at the four corners, each part into ceil(length / h), h = sqrt(A / 400);
     /// the depth is cut wherever one of these lines meets a sloped side, and each part again into ceil(length / h). So no element loses a
     /// corner, where ETABS cuts the depth evenly and splits the cells the side goes through. Two corners within about 0.012 h of each other

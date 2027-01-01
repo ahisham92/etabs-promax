@@ -4,8 +4,8 @@ namespace CsiProMax.ProgramFiles;
 /// each shape, lips at 50 to 90 degrees, angles without lips, two flange widths) and the eight of P6, P9 and P10. The properties
 /// are the Cold-Formed Steel Design Manual's formulas for rounded corners, with its rounded factors (0.637, 0.149, 0.363,
 /// 0.356, 0.137, 1.637), on the middle line; the shear centre, the warping constant and a box's torsion constant are of the
-/// middle line with sharp corners. Every number of the 64 records comes out to 11 digits but the one
-/// <see cref="ColdFormedUnproven"/> names.</summary>
+/// middle line with sharp corners, a sloped lip's warping constant by <see cref="SlopedLipWarping"/>. Every number of the 64
+/// records comes out to 11 digits.</summary>
 public static partial class SdbSave
 {
     /// <summary>The record's shape numbers.</summary>
@@ -24,11 +24,6 @@ public static partial class SdbSave
         "Cold Formed Z" => [("t3", "T3"), ("t2", "T2"), ("tw", "Tw"), ("Radius", "19"), ("LipDepth", "20"), ("LipAngle", "21")],
         _ => [("t3", "T3"), ("t2", "T2"), ("tw", "Tw"), ("Radius", "19"), ("LipDepth", "20")],
     };
-
-    /// <summary>What of a cold formed section is not SAP2000's own to the last digits, or null: the warping constant of a Z whose
-    /// lips are not at 90 degrees (up to 0.4% off on DA's five, by a rule not found).</summary>
-    public static string? ColdFormedUnproven(string shape, Dictionary<string, string> r) =>
-        shape == "Cold Formed Z" && S(r, "LipAngle").Length > 0 && Num(r, "LipAngle") != 90 ? "its warping constant, within about 1% of SAP2000's (lips not at 90 degrees)" : null;
 
     /// <summary>The record fields of a cold formed section from its row, or null when the sizes are not all there or do not fit
     /// (no flat part left between the corners).</summary>
@@ -97,7 +92,8 @@ public static partial class SdbSave
                     double mid = (i33 + i22) / 2, rad = Math.Sqrt(Sq((i33 - i22) / 2) + i23 * i23);
                     f["48"] = mid + rad; f["49"] = mid - rad; f["50"] = Math.Sqrt((mid + rad) / area); f["51"] = Math.Sqrt((mid - rad) / area);
                     f["54"] = Math.PI / 2 + 0.5 * Math.Atan2(-2 * i23, i33 - i22);
-                    f["Cw"] = Warping(Z(am, B - t / 2 - t / 2 * tan, lip - t / 2 * tan, g), t).Cw;
+                    double wide = B - t / 2 - t / 2 * tan, turned = lip - t / 2 * tan;
+                    f["Cw"] = Warping(Z(am, wide, turned, g), t).Cw + (plain ? 0 : SlopedLipWarping(am, wide, turned, o, t));
                     return f;
                 }
                 {
@@ -224,6 +220,16 @@ public static partial class SdbSave
     {
         double dx = lip * Math.Cos(angle), dy = lip * Math.Sin(angle);
         return [(-flange - dx, -depth / 2 + dy), (-flange, -depth / 2), (0, -depth / 2), (0, depth / 2), (flange, depth / 2), (flange + dx, depth / 2 - dy)];
+    }
+
+    /// <summary>What SAP2000 26.3's warping constant of a Z with sloped lips has over the middle line's own. In the design manual's formula the
+    /// part with the cosine squared is c^3 (2a^3 + 4a^2 b - 8ab^2 - 16b^3 + a^2 c - 4b^2 c), which is the middle line's own; SAP2000 has
+    /// c^4 (2a^3 + 4a^2 b - 8ab^2 - 16b^3) + a^2 c^5 there, so its value goes with the units of the file. Found 2027-01-01 from the 87 lipped Z
+    /// sections of SECVAL V08, equal to the last digits on all; ETABS 23.2 has the same formula, in millimetres in its file (CPM-CZ2 and CZ4). At 90 degrees it is nothing.</summary>
+    static double SlopedLipWarping(double a, double b, double c, double cosine, double t)
+    {
+        double four = 2 * a * a * a + 4 * a * a * b - 8 * a * b * b - 16 * b * b * b;
+        return t / 12 / (a + 2 * b + 2 * c) * cosine * cosine * c * c * c * (c * four + a * a * c * c - four - c * (a * a - 4 * b * b));
     }
 
     /// <summary>The centre and the inertias of a thin line of thickness t with sharp corners.</summary>
