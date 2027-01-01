@@ -1051,20 +1051,13 @@ internal sealed partial class SolvedResults
     }
 
     /// <summary>
-    /// The ties' forces at a step of a nonlinear case with P-delta: each leans by its own pull at that step, and what the lean where P-delta began made of what
-    /// had moved by then is taken off, as the shells' is (ES3, 2027-01-01).
+    /// The ties' forces at a step of a nonlinear case with P-delta: each leans by what its own pull grew by since P-delta began, as a frame does
+    /// (ES3 and ES4, 2027-01-01: every step, where P-delta begins at once and where it begins after a case without it).
     /// </summary>
     private List<double[]> Leaning(double[][] u, double[][] now, double[][]? before)
     {
-        lock (_tied)
-            return [.. _tied.AsParallel().AsOrdered().Select(t =>
-            {
-                var on = On(t.Joints, t.Pulls(now), u);
-                if (before is null) return on;
-                double[] bent = On(t.Joints, t.Pulls(before), before), straight = On(t.Joints, t.Pulls(null), before);
-                for (var r = 0; r < 18; r++) on[r] -= bent[r] - straight[r];
-                return on;
-            })];
+        var grown = before is null ? now : [.. now.Select((v, j) => v.Select((d, k) => d - before[j][k]).ToArray())];
+        lock (_tied) return [.. _tied.AsParallel().AsOrdered().Select(t => On(t.Joints, t.Pulls(grown), u))];
     }
 
     /// <summary>The joints that have a mass, by their place; null when the files do not say.</summary>
