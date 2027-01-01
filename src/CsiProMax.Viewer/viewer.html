@@ -2103,24 +2103,28 @@ function load(pack, keep, moved) {
   jointOwn = new Map(points.filter(p => p[4]).map(p => [String(p[0]), p[4]])); // SAP2000's own joint names
   }
   const idxAt = q => { const n = pointAt.get(key(q[0], q[1], q[2])); return n === undefined ? -1 : pointIdx.get(String(n)); };
-  frames = (m.frames || []).map((f, i) => ({id: i + 1, type: "f", name: String(f[0]), kind: f[1], section: f[2], story: f[3], a: [f[4], f[5], f[6]], b: [f[7], f[8], f[9]]}));
+  const rowsF = stands.f, rowsA = stands.a;
+  // The place a row had before: looked for where the last one was found, a little further on where some went or came in between.
+  const placed = (was, now) => { let off = 0; return i => { const row = now[i]; if (!same || !row) return -1; for (let k = 0; k <= 8; k++) { if (was[i + off + k] === row) { off += k; return i + off; } if (k && was[i + off - k] === row) { off -= k; return i + off; } } return -1; }; };
+  const atF = placed(had.f, rowsF), atA = placed(had.a, rowsA), fromF = rowsF.map((_, i) => atF(i)), fromA = rowsA.map((_, i) => atA(i));
+  // An object whose row is the very same one is the same object, with another number: a tower's 67,000 made again at every delete took
+  // time to make and to clear away (Ahmed 2026-12-31: under 0.3 s). Not where there are curves: those are put on the objects later (edxLoad).
+  const bent = (m.curves || []).length > 0, oldF = same && !bent && !load.bent && frames, oldA = oldF && areas; load.bent = bent;
+  const again = (o, id) => { o.id = id; return o; };
+  frames = rowsF.map((f, i) => oldF && fromF[i] >= 0 && oldF[fromF[i]] ? again(oldF[fromF[i]], i + 1) : ({id: i + 1, type: "f", name: String(f[0]), kind: f[1], section: f[2], story: f[3], a: [f[4], f[5], f[6]], b: [f[7], f[8], f[9]]}));
   // SAP2000's cables, tendons and links (kept as its tables) drawn and picked as lines, marked with what they are.
   for (const o of m.sap_objects || []) if (o[0] !== "solid" && (o[2] || []).length) frames.push({id: frames.length + 1, type: "f", name: String(o[1]), kind: o[0], section: "", story: "", a: o[2][0], b: o[2][1] || o[2][0], other: o[0], grp: o[3] || []});
   // ETABS's link objects of the Engine's model (Draw > Draw Links), drawn and picked as lines as ETABS draws them, by
   // their label, with their link property as the section (Select by Link/Support Property finds them).
   if (program === "etabs") for (const k of m.links || []) frames.push({id: frames.length + 1, type: "f", name: String(k[0]), kind: "link", section: String(k[1] || ""), story: "", a: k[2], b: k[3], angle: +k[4] || 0, other: "link"});
-  const rowsF = stands.f, rowsA = stands.a;
-  // The place a row had before: looked for where the last one was found, a little further on where some went or came in between.
-  const placed = (was, now) => { let off = 0; return i => { const row = now[i]; if (!same || !row) return -1; for (let k = 0; k <= 8; k++) { if (was[i + off + k] === row) { off += k; return i + off; } if (k && was[i + off - k] === row) { off -= k; return i + off; } } return -1; }; };
-  const wasF = placed(had.f, rowsF), wasA = placed(had.a, rowsA);
-  frames.forEach((f, i) => { const k = wasF(i), w = k >= 0 ? had.fs[k] : [idxAt(f.a), idxAt(f.b)]; f.ia = w[0]; f.ib = w[1]; if (i < rowsF.length) stands.fs.push(w); });
+  frames.forEach((f, i) => { const k = fromF[i] ?? -1, w = k >= 0 ? had.fs[k] : [idxAt(f.a), idxAt(f.b)]; f.ia = w[0]; f.ib = w[1]; if (i < rowsF.length) stands.fs.push(w); });
   assign = Object.assign({f: {}, a: {}, j: {}}, m.assign || {}); ownColours = m.colours || {}; shownWords = m.display || {};
   // An area assigned as an opening, or a ramp, keeps its own kind: the form turns each on and off (ETABS's Object Present in View).
-  areas = (m.areas || []).map((a, i) => ({id: frames.length + i + 1, type: "a", name: String(a.n), kind: (assign.a[String(a.n)] || {}).kind || a.k, section: a.s, pts: chunk(a.c)}));
+  areas = rowsA.map((a, i) => { const id = frames.length + i + 1, name = String(a.n), kind = (assign.a[name] || {}).kind || a.k, o = oldA && fromA[i] >= 0 && oldA[fromA[i]]; return o && o.kind === kind ? again(o, id) : {id, type: "a", name, kind, section: a.s, pts: chunk(a.c)}; });
   // SAP2000's solids: their six faces (SAP2000's face order, corners 1 3 7 5 and so on), each picking the solid.
   for (const o of m.sap_objects || []) if (o[0] === "solid" && (o[2] || []).length === 8)
     for (const f of [[1, 3, 5, 7], [2, 4, 6, 8], [1, 2, 5, 6], [3, 4, 7, 8], [1, 2, 3, 4], [5, 6, 7, 8]]) areas.push({id: frames.length + areas.length + 1, type: "a", name: String(o[1]), kind: "solid", section: "", pts: [0, 1, 3, 2].map(k => o[2][f[k] - 1]), other: "solid", grp: o[3] || []});
-  areas.forEach((a, i) => { const k = wasA(i), w = k >= 0 ? had.as[k] : null; a.idx = w ? w[0].slice() : a.pts.map(idxAt); a.story = w && sameStories ? w[1] : storyAt(a, m.stories || []); if (i < rowsA.length) stands.as.push(w && w[1] === a.story ? w : [a.idx.slice(), a.story]); });
+  areas.forEach((a, i) => { const k = fromA[i] ?? -1, w = k >= 0 ? had.as[k] : null; if (!w || !a.idx) a.idx = w ? w[0].slice() : a.pts.map(idxAt); a.story = w && sameStories ? w[1] : storyAt(a, m.stories || []); if (i < rowsA.length) stands.as.push(w && w[1] === a.story ? w : [a.idx.slice(), a.story]); });
   // Two towers can have a story at one height: a shell's own name says which it is on (Ahmed 2026-12-31).
   if (program === "etabs") { const own = new Set((m.stories || []).map(s => s.name)), at = new Map(); for (const s of m.stories || []) at.set(+s.elevation.toFixed(6), (at.get(+s.elevation.toFixed(6)) || 0) + 1);
     if ([...at.values()].some(n => n > 1)) for (const a of areas) { const i = a.name.lastIndexOf("@"), n = a.name.slice(i + 1); if (i > 0 && own.has(n)) a.story = n; } }
@@ -2189,9 +2193,24 @@ function load(pack, keep, moved) {
   // After a change to the model on the screen, the picture comes first and the lists beside it right after.
   const lists = () => { buildTree(); drawChecks(); fillTables(); drawComments(); };
   if (!moved) lists();
-  else { clearTimeout(load.later); load.later = setTimeout(() => { const h = $("hint"), said = h.textContent; programLook(); lists(); h.textContent = said; }, 40); } // what the status line says of the change stays
+  else afterPicture([programLook, buildTree, drawChecks, fillTables, drawComments]);
   showPick(); syncTools(); draw();
   modelMoved(moved ? {kind: "change", tables: moved.tables, model: moved.keys, shape: moved.shape} : {kind: "full"});
+}
+// The lists beside the picture, once the window has shown it. They were begun 40 ms after the change, which is before a tower's picture is
+// made: they then held it up by 0.2 s (timed on the PC, 2027-01-01). One after the other, so that the window answers in between. A change
+// that comes meanwhile begins them again.
+function afterPicture(parts) {
+  const turn = afterPicture.turn = (afterPicture.turn || 0) + 1; let begun = false;
+  const next = i => {
+    if (turn !== afterPicture.turn || i >= parts.length) return;
+    const h = $("hint"), said = h.textContent; // what the status line says of the change stays
+    try { parts[i](); } catch (e) { console.error(e); }
+    h.textContent = said; setTimeout(() => next(i + 1), 0);
+  };
+  const begin = () => { if (!begun) { begun = true; next(0); } };
+  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(begin, 40)));
+  setTimeout(begin, 1000); // a window that is not shown draws nothing
 }
 // What follows the model (an open form, a table, a crash copy's sign) says so with cpmOnModel(f): f is called after every
 // change taken in, by an edit, an undo, the chat or another file, with {kind: "full" | "change", tables, model, shape}.
@@ -3692,7 +3711,7 @@ void main(){
   o = vec4(c, (vFlag & 8) != 0 ? uAlphaW : uAlpha);
 }`;
 const LINE_VS = HEAD + `
-in vec3 aA; in vec3 aB; in vec2 aPi; in vec3 aES; in float aId; in float aDash; in vec4 aOff;
+in vec3 aA; in vec3 aB; in vec2 aPi; in vec3 aES; in float aW; in float aId; in float aDash; in vec4 aOff; // aW: the width where a line is one row (makeLines), else 0
 uniform float uDpr; uniform vec2 uView; uniform float uWidth; uniform float uMinW; uniform vec4 uColor; uniform float uShade; uniform float uBias;
 out vec3 vCol; flat out int vId; flat out int vFlag; out float vS; flat out float vDash;
 void main(){
@@ -3707,7 +3726,7 @@ void main(){
   vec2 sa = ca.xy / max(ca.w, 1e-6) * uView * 0.5, sb = cb.xy / max(cb.w, 1e-6) * uView * 0.5;
   vec2 dv = sb - sa; float L = length(dv); vec2 dir = L > 1e-4 ? dv / L : vec2(1.0, 0.0); vec2 nr = vec2(-dir.y, dir.x);
   // A width below nought is the engineer's own for the object, in pixels; the pick buffer keeps its wide lines.
-  float w = max(aES.z < 0.0 ? (uMode == 1 ? uWidth * 2.2 : -aES.z * uDpr) : uWidth * aES.z, uMinW) * 0.5;
+  float wd = aES.z + aW, w = max(wd < 0.0 ? (uMode == 1 ? uWidth * 2.2 : -wd * uDpr) : uWidth * wd, uMinW) * 0.5;
   vec4 c = aES.x < 0.5 ? ca : cb;
   vec2 off = nr * aES.y * w + dir * (aES.x < 0.5 ? -1.0 : 1.0) * w * 0.6;
   c.xy += off / (uView * 0.5) * c.w;
@@ -3813,15 +3832,44 @@ function makeBuf(program, data, layout, old) {
   if (own) for (let v = 0, k = idAt.at, id = -1; k < data.length; v++, k += stride) if (data[k] !== id) own.push(id = data[k], v);
   return {vao, b, count: data.length / stride, own};
 }
-function dropBuf(b) { gl.deleteBuffer(b.b); gl.deleteVertexArray(b.vao); if (b.few) for (const x of b.few.values()) gl.deleteBuffer(x.b); }
+function dropBuf(b) { gl.deleteBuffer(b.b); gl.deleteVertexArray(b.vao); if (b.few) for (const x of b.few.values()) dropFew(x); }
+function dropFew(x) { if (x.b) gl.deleteBuffer(x.b); if (x.vao) gl.deleteVertexArray(x.vao); }
+// The members' lines, one row each (its ends, their joints, the width and the object) instead of six corners of seventeen numbers: a tower's
+// 51,240 lines are 2 MB then, not 21, made and handed to the graphics card at every delete and undo (Ahmed 2026-12-31: under 0.3 s).
+// The card draws the same two triangles for each row; the six corners are the same for all of them (corner6).
+const LROW = 10;
+function makeLines(data, old) {
+  if (old) dropBuf(old);
+  const own = data.length > LROW * 5000 ? data.slice() : null;
+  return {...lineRows(data), count: data.length / LROW, rows: true, own};
+}
+function lineRows(data) {
+  const at = prog.line.at, vao = gl.createVertexArray(), b = gl.createBuffer();
+  if (!prog.line.corner6) { prog.line.corner6 = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, prog.line.corner6); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, -1, 0, 0, 1, 0, 1, 1, 0, 0, -1, 0, 1, 1, 0, 1, -1, 0]), gl.STATIC_DRAW); }
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, prog.line.corner6); gl.enableVertexAttribArray(at.aES); gl.vertexAttribPointer(at.aES, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  let off = 0; for (const [name, n] of [["aA", 3], ["aB", 3], ["aPi", 2], ["aW", 1], ["aId", 1]]) { gl.enableVertexAttribArray(at[name]); gl.vertexAttribPointer(at[name], n, gl.FLOAT, false, LROW * 4, off * 4); gl.vertexAttribDivisor(at[name], 1); off += n; }
+  gl.bindVertexArray(null);
+  return {vao, b};
+}
+// The rows of the shown objects, or null when they are half of them or more.
+function visibleRows(own, count, vis) {
+  let n = 0; for (let i = 0, k = LROW - 1; i < count; i++, k += LROW) if (vis[own[k]]) n++;
+  if (n * 2 >= count) return null;
+  const out = new Float32Array(n * LROW); let to = 0;
+  for (let i = 0, k = 0; i < count; i++, k += LROW) if (vis[own[k + LROW - 1]]) { for (let j = 0; j < LROW; j++) out[to + j] = own[k + j]; to += LROW; }
+  return out;
+}
 // The vertices of the objects a window shows, when they are few of the model's: a plan or an elevation of a tower then
 // draws one story or one line, not the whole tower with the rest of it thrown away on the way (Yousef's speeds,
 // 2026-12-31). Null: draw them all.
 function fewOf(buf, p) {
   if (!buf.own || !p.vis) return null;
   const kept = buf.few && buf.few.get(p); if (kept && kept.vis === p.vis) return kept.b ? kept : null;
-  if (kept && kept.b) gl.deleteBuffer(kept.b);
-  if (!buf.few) buf.few = new Map(); for (const [q, x] of buf.few) if (!panes.includes(q)) { gl.deleteBuffer(x.b); buf.few.delete(q); }
+  if (kept) dropFew(kept);
+  if (!buf.few) buf.few = new Map(); for (const [q, x] of buf.few) if (!panes.includes(q)) { dropFew(x); buf.few.delete(q); }
+  if (buf.rows) { const rows = visibleRows(buf.own, buf.count, p.vis), out = rows ? {...lineRows(rows), vis: p.vis, count: rows.length / LROW} : {vis: p.vis, b: null, count: 0}; buf.few.set(p, out); return rows ? out : null; }
   const list = visibleOf(buf.own, buf.count, p.vis), out = {vis: p.vis, b: null, count: 0};
   if (list) { out.b = gl.createBuffer(); out.count = list.length; gl.bindVertexArray(null); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, out.b); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, list, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null); }
   buf.few.set(p, out); return list ? out : null;
@@ -3835,7 +3883,12 @@ function visibleOf(own, count, vis) {
   return list;
 }
 function drawBuf(kind, buf, p) {
-  gl.bindVertexArray(buf.vao); const few = fewOf(buf, p);
+  const few = fewOf(buf, p);
+  if (buf.rows) { // what a row has none of is nought for all its corners
+    const at = prog.line.at, x = few || buf; gl.vertexAttrib1f(at.aDash, 0); gl.vertexAttrib4f(at.aOff, 0, 0, 0, 0);
+    gl.bindVertexArray(x.vao); if (x.count) gl.drawArraysInstanced(kind, 0, 6, x.count); return;
+  }
+  gl.bindVertexArray(buf.vao);
   if (!few) return gl.drawArrays(kind, 0, buf.count);
   gl.bindVertexArray(buf.vao); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, few.b); if (few.count) gl.drawElements(kind, few.count, gl.UNSIGNED_INT, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
 }
@@ -3947,7 +4000,8 @@ function buildGeometry() {
   // Written straight into the buffer: a call with its numbers one by one for each corner took most of the time on a tower's 51,240 lines.
   const segE = [0, 0, 1, 0, 1, 1], segS = [-1, 1, 1, -1, 1, -1];
   const seg = (A, B, ia, ib, id, w, dash, L) => {
-    const F = L || lines; F.need(102); const a = F.a; let n = F.n;
+    if (!L) { lines.need(LROW); const a = lines.a, n = lines.n; a[n] = A[0]; a[n + 1] = A[1]; a[n + 2] = A[2]; a[n + 3] = B[0]; a[n + 4] = B[1]; a[n + 5] = B[2]; a[n + 6] = ia; a[n + 7] = ib; a[n + 8] = w; a[n + 9] = id; lines.n = n + LROW; return; }
+    const F = L; F.need(102); const a = F.a; let n = F.n;
     for (let k = 0; k < 6; k++, n += 17) {
       a[n] = A[0]; a[n + 1] = A[1]; a[n + 2] = A[2]; a[n + 3] = B[0]; a[n + 4] = B[1]; a[n + 5] = B[2]; a[n + 6] = ia; a[n + 7] = ib; a[n + 8] = segE[k]; a[n + 9] = segS[k]; a[n + 10] = w; a[n + 11] = id; a[n + 12] = dash || 0;
       a[n + 13] = a[n + 14] = a[n + 15] = a[n + 16] = 0;
@@ -3997,8 +4051,17 @@ function buildGeometry() {
   const split = !!shellSplit(), slots = split ? shellCorners().at : null, slot0 = points.length + meshList.length;
   const fine = areas.length > 6000 ? 1 : areas.length > 2000 ? 3 : 5;
   meshDrawn = meshWanted(); if (meshDrawn) meshIndex();
+  // The slabs and walls of a delete or an undo of frames are the very same objects with other numbers: their faces and edges are kept as they
+  // are and only numbered again. Nothing else may have changed that they are made of, and no shell results be drawn on them.
+  const whole = !devReal && !extrude && !split && !meshDrawn && !areas.some(a => a.draw || a.wstrip), stay = whole && JSON.stringify([program, extrudeA, opt.shrink, fine, look, points.length]);
+  const wasA = buildGeometry.areas; buildGeometry.areas = null;
+  const kept1 = stay && wasA && wasA.stay === stay && wasA.points === points && wasA.slabT === slabT && wasA.solidA === solidA && wasA.edges === edges && !wide.n && !wasA.wide && wasA.list.length === areas.length && areas.length > 0 && wasA.list.every((a, i) => a === areas[i]);
+  if (kept1) {
+    const by = areas[0].id - wasA.first; solidA.n = wasA.nA; edges.n = wasA.nE;
+    if (by) { for (let k = 6, a = solidA.a; k < solidA.n; k += 15) a[k] += by; for (let k = 4, a = edges.a; k < edges.n; k += 5) a[k] += by; }
+  }
   const mxyz = n => devReal && devReal.pointXyz.has(n) ? devReal.pointXyz.get(n) : pointXyz.has(n) ? pointXyz.get(n) : meshPts.get(n), midx = n => pointIdx.has(n) ? pointIdx.get(n) : meshIdx.has(n) ? meshIdx.get(n) : -1;
-  for (const a0 of areas) {
+  for (const a0 of kept1 ? [] : areas) {
     // A curved wall is drawn as strips along its curve; a floor with curved edges by its outline along them (edxLoad).
     if (a0.wstrip) { edxWallStrips(a0, tri, edge, solidA); continue; }
     const a = a0.draw ? Object.assign(Object.create(a0), {pts: a0.draw, idx: a0.didx}) : a0;
@@ -4049,12 +4112,13 @@ function buildGeometry() {
     const aw = lookWidth(a);
     for (let i = 0; i < m; i++) { const j = (i + 1) % m; edge(top[i], a.idx[i] ?? -1, top[j], a.idx[j] ?? -1, a.id); if (aw) seg(top[i], top[j], a.idx[i] ?? -1, a.idx[j] ?? -1, a.id, -aw, 0, wide); }
   }
-  buildGeometry.kept = {solidF, solidA, edges, lines}; clearTimeout(buildGeometry.let); buildGeometry.let = setTimeout(() => { buildGeometry.kept = null; }, 60000);
+  if (stay && areas.length) buildGeometry.areas = {stay, points, slabT, solidA, edges, nA: solidA.n, nE: edges.n, wide: wide.n, first: areas[0].id, list: areas};
+  buildGeometry.kept = {solidF, solidA, edges, lines}; clearTimeout(buildGeometry.let); buildGeometry.let = setTimeout(() => { buildGeometry.kept = buildGeometry.areas = null; }, 60000);
   buildGeometry.was = {solidF: solidF.n, solidA: solidA.n, edges: edges.n, lines: lines.n};
   bufs.solidF = makeBuf(prog.solid, solidF.out(), SOLID_L, bufs.solidF);
   bufs.solidA = makeBuf(prog.solid, solidA.out(), SOLID_L, bufs.solidA);
   bufs.edges = makeBuf(prog.edge, edges.out(), EDGE_L, bufs.edges);
-  bufs.lines = makeBuf(prog.line, lines.out(), LINE_L, bufs.lines);
+  bufs.lines = makeLines(lines.out(), bufs.lines);
   bufs.bare = makeBuf(prog.line, bare.out(), LINE_L, bufs.bare);
   bufs.wide = makeBuf(prog.line, wide.out(), LINE_L, bufs.wide); // the edges of floors, walls and openings given a thickness
   // The object texture is sized for the model once; each window fills it with its own colours and visibility.
@@ -4065,7 +4129,7 @@ function buildGeometry() {
 let objRows = 1, baseColour = new Uint8Array(4), objData = new Uint8Array(4);
 
 // ---- colours of the objects ----
-const sortedSections = () => [...new Set(frames.map(f => "f:" + f.section).concat(areas.map(a => "a:" + a.section)))].sort();
+const sortedSections = () => { const f = new Set(), a = new Set(); for (const o of frames) f.add(o.section); for (const o of areas) a.add(o.section); return [...[...f].map(x => "f:" + x), ...[...a].map(x => "a:" + x)].sort(); };
 const ratioOwn = ["#38b6e8", "#35c24a", "#f0d824", "#f3961c", "#e8291c"], ratioAt = [0.5, 0.7, 0.9, 1];
 let ratioCols = ratioOwn, ratioVals = ratioAt; // Options > Graphics Colors > Output changes them (lookLoad)
 const ratioStep = r => r > ratioVals[3] ? 4 : r > ratioVals[2] ? 3 : r > ratioVals[1] ? 2 : r > ratioVals[0] ? 1 : 0;
@@ -4087,7 +4151,8 @@ function buildColours() {
   const own = (kind, name) => { const v = (ownColours[kind] || {})[name]; return v === undefined || v === "" ? null : sapColorHex(v); }, devScreen = (ownColours.devices || []).find(r => r.DeviceType === "Screen") || {};
   const springs = mode === "spring" ? [...new Set(Object.values(assign.f).concat(Object.values(assign.a)).map(x => x.spr).filter(Boolean))].sort() : [];
   buildDesignView();
-  const put = (id, hex) => { const c = rgb(hex); out[id * 3] = c[0] * 255; out[id * 3 + 1] = c[1] * 255; out[id * 3 + 2] = c[2] * 255; };
+  let was = "", c3 = null, said = "", saidAs = ""; // one object after the other is mostly of the same colour and the same line in the legend
+  const put = (id, hex) => { if (hex !== was) { c3 = rgb(hex); was = hex; } const c = c3; out[id * 3] = c[0] * 255; out[id * 3 + 1] = c[1] * 255; out[id * 3 + 2] = c[2] * 255; };
   const kindName = {column: "Columns", beam: "Beams", brace: "Braces", floor: "Floors", wall: "Walls", ramp: "Ramps", opening: "Openings"};
   for (const o of frames.concat(areas)) {
     let c, label;
@@ -4102,7 +4167,7 @@ function buildColours() {
     else if (mode === "ratio") { const r = ratio.get(o.id); c = ratioColour(r) || (o.type === "a" ? (o.kind === "wall" ? T.wall : T.floor) : T.dark ? "#59636a" : "#b4bcc1"); label = o.type === "a" && r === undefined ? null : ratioLabel(r); }
     else { c = o.type === "a" ? (o.kind === "wall" ? T.wall : o.kind === "opening" && T.opening || T.floor) : !o.other && T.none && /^(none)?$/i.test(o.section || "") ? T.none : T[o.kind] || T.other; label = kindName[o.kind] || o.kind; }
     const ec = etrFrameContour(o) || etrEnergyColour(o); if (ec) { c = ec; label = null; }
-    put(o.id, c); if (label) legend.set(label, c);
+    put(o.id, c); if (label && (label !== said || c !== saidAs)) { legend.set(label, c); said = label; saidAs = c; }
   }
   baseColour = out; colourDirty = false; panes.forEach(p => p.sig = "");
 }
@@ -4112,7 +4177,7 @@ const tol = () => Math.max(size * 1e-5, 1e-6);
 function elevationOf(name) { const s = stories.find(s => s.name === name); return s ? s.elevation : typeof etv !== "undefined" && name in etv.zPlanes ? etv.zPlanes[name] : null; }
 function onLine(q, line) { return Math.abs((line.dir === "X" ? q[0] : q[1]) - line.at) <= tol() * 10; }
 function shown(o, p) {
-  if (hidden.kind.has(o.kind) || hidden.section.has(o.type + ":" + o.section) || hidden.objs.has(o.id)) return false;
+  if (hidden.kind.has(o.kind) || hidden.section.size && hidden.section.has(o.type + ":" + o.section) || hidden.objs.has(o.id)) return false;
   if (o.type === "a" && !opt.fill) return false;
   if (p.noTowers && p.noTowers.size && p.noTowers.has(etTowerOf(o.story || String(o.name).split("@").pop()))) return false;
   if (!etvInLimits(o, p) || !etvCutKeeps(p, o)) return false;
@@ -4216,7 +4281,15 @@ function auxLines(p) {
   const grids = gridsIn(p);
   // Grid lines dashed, story levels solid, in the window's own plane. Returned with where the bubbles go.
   const G = new FL(2048), L = new FL(512), S = new FL(1024), D = new FL(4096), bub = [], lev = [], s = gridSpan();
-  const seg = (Fl, A, B, dash, oa, ob) => { for (const [e, sd] of [[0, -1], [0, 1], [1, 1], [0, -1], [1, 1], [1, -1]]) Fl.push(A[0], A[1], A[2], B[0], B[1], B[2], -1, -1, e, sd, 1, -1, dash, ...(oa || [0, 0]), ...(ob || [0, 0])); };
+  const segE = [0, 0, 1, 0, 1, 1], segS = [-1, 1, 1, -1, 1, -1];
+  const seg = (Fl, A, B, dash, oa, ob) => { // written straight in: a tower's supports are some thousand lines
+    Fl.need(102); const a = Fl.a; let n = Fl.n;
+    for (let k = 0; k < 6; k++, n += 17) {
+      a[n] = A[0]; a[n + 1] = A[1]; a[n + 2] = A[2]; a[n + 3] = B[0]; a[n + 4] = B[1]; a[n + 5] = B[2]; a[n + 6] = -1; a[n + 7] = -1; a[n + 8] = segE[k]; a[n + 9] = segS[k]; a[n + 10] = 1; a[n + 11] = -1; a[n + 12] = dash;
+      a[n + 13] = oa ? oa[0] : 0; a[n + 14] = oa ? oa[1] : 0; a[n + 15] = ob ? ob[0] : 0; a[n + 16] = ob ? ob[1] : 0;
+    }
+    Fl.n = n;
+  };
   // Support symbols: drawn at a fixed size on the screen, but hidden behind the model like the model itself.
   const sym = (q, list) => { for (let i = 0; i + 1 < list.length; i += 2) seg(S, q, q, 0, list[i], list[i + 1]); };
   const zPlan = p.mode === "plan" ? elevationOf(p.story) : null;
@@ -11604,7 +11677,15 @@ function buildTree() {
   if (etnOn()) etfRWire($("tree")); // ETABS's Reports tree (File > Create Report) and its right-click menus
   markTree();
 }
-const jointsCount = () => { const k = new Set(); for (const o of frames.concat(areas)) for (const q of o.type === "f" ? [o.a, o.b] : o.pts) k.add(key(q[0], q[1], q[2])); for (const s of supports) k.add(key(...s.p)); return k.size; };
+// Counted by the joints the objects were found to stand at (load); only a place that is no joint of the model is told apart by where it is.
+const jointsCount = () => {
+  const at = new Uint8Array(points.length), k = new Set(); let n = 0;
+  const one = (i, q) => { if (i >= 0 && i < at.length) { if (!at[i]) { at[i] = 1; n++; } } else k.add(key(q[0], q[1], q[2])); };
+  for (const f of frames) { one(f.ia, f.a); one(f.ib, f.b); }
+  for (const a of areas) for (let c = 0; c < a.pts.length; c++) one(a.idx[c], a.pts[c]);
+  for (const s of supports) { const p = pointAt.get(key(...s.p)); one(p === undefined ? -1 : pointIdx.get(String(p)), s.p); }
+  return n + k.size;
+};
 const theWords = () => { const man = P.manifest || {}, any = Object.values(P.tables).some(t => t.from !== "input" && t.rows && t.rows.length && /forces|displacement|reaction|drift|modal/.test(norm(t.name))); return {analysed: any ? "Analysed: results are shown" : window.cpmLive ? "Not analysed yet (Analyze > Run Analysis)" : "No results in this pack"}; };
 function markTree() {
   const p = panes[active];
@@ -23394,12 +23475,19 @@ Object.assign(hmSapAssignForms, {jPatterns: () => hmSapAssignJointPatterns(), gr
 // 00 picture); each item opens ETABS's own form ("eta:<key>", etaAssignForms), drawn from the pictures of that form. What
 // the .e2k has no keyword for is kept as rows of ETABS's own assignment tables (Core AssignTables), which go into ETABS
 // through its database tables. ----
+// Looked for once after each change of the model: the menus are made several times for the lists beside the picture, and going over a
+// tower's 51,240 frames each time held the window up for 0.1 s after an edit (Ahmed 2026-12-31: under 0.3 s).
+function anyHinge() {
+  const at = anyHinge.at; if (at && at.of === assign.f && at.stamp === geometryStamp) return at.any;
+  let any = false; for (const n in assign.f || {}) { const x = assign.f[n]; if (x.hin && x.hin.length) { any = true; break; } }
+  anyHinge.at = {of: assign.f, stamp: geometryStamp, any}; return any;
+}
 function hmEtabsAssignMenu() {
   const any = sel.size > 0 || selJ.size > 0, it = (label, key, off) => [label, "m:eta:" + key, "", !!off];
   return [
     ["Joint", [it("Restraints...", "jRestraints"), it("Springs...", "jSprings"), it("Diaphragms...", "jDiaphragms"), it("Panel Zone...", "jPanelZone"), 0, it("Additional Mass...", "jMass"), it("Joint Floor Meshing Options...", "jFloorMesh")]],
     ["Frame", [it("Section Property...", "fSection"), it("Property Modifiers...", "fModifiers"), 0, it("Releases/Partial Fixity...", "fReleases"), it("End Length Offsets...", "fOffsets"), it("Insertion Point...", "fInsertion"), 0,
-      it("Local Axes...", "fAxes"), 0, it("Output Stations...", "fStations"), 0, it("Tension/Compression Limits...", "fTCLimits"), it("Hinges...", "fHinges", !hmSelected("f").length), ...(Object.values(assign.f || {}).some(x => x.hin && x.hin.length) ? [it("Hinge Overwrites...", "fHingeOw", !hmSelected("f").length)] : []), 0, it("Line Springs...", "fSprings"), it("Additional Mass...", "fMass"), 0,
+      it("Local Axes...", "fAxes"), 0, it("Output Stations...", "fStations"), 0, it("Tension/Compression Limits...", "fTCLimits"), it("Hinges...", "fHinges", !hmSelected("f").length), ...(anyHinge() ? [it("Hinge Overwrites...", "fHingeOw", !hmSelected("f").length)] : []), 0, it("Line Springs...", "fSprings"), it("Additional Mass...", "fMass"), 0,
       it("Pier Label...", "fPier"), it("Spandrel Label...", "fSpandrel"), 0, it("Frame Auto Mesh Options...", "fAutoMesh"), it("Frame Floor Meshing Options...", "fFloorMesh"), 0,
       it("Moment Frame Beam Connection Type...", "fBeamConn"), it("Column Splice Overwrite...", "fSplice"), it("Nonprismatic Property Parameters...", "fNonprismatic"), 0,
       it("Material Overwrite...", "fMaterial"), it("Column/Brace Rebar Ratio for Creep Analysis...", "fCreep"), it("Floor Cracking...", "fCracking")]],
