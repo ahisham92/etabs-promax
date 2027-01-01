@@ -26,8 +26,8 @@ public sealed class DiaphragmForces
     public IReadOnlyList<string> WallNames { get; }
 
     /// <summary>
-    /// The first slab or wall element that is neither level nor upright (a ramp, a sloping roof, a leaning wall); null when there is none.
-    /// The forces at the foot of an unmeshed ramp were not ETABS's (2026-12-31), so a model with one has this table read from the program.
+    /// The first slab or wall element at a slope where it is not known whether ETABS takes it for a wall
+    /// (<see cref="SolvedShells.Tied"/>); null when there is none. A model with one has this table read from the program.
     /// </summary>
     public string? Sloping { get; }
 
@@ -40,11 +40,12 @@ public sealed class DiaphragmForces
     /// <param name="floor">Whether a shell element (by name) is of a floor.</param>
     /// <param name="wall">Whether it is of a wall.</param>
     /// <param name="upright">Whether a frame element (by name) is of a column or a brace; a beam is part of the floor.</param>
-    public DiaphragmForces(SolvedMembers members, Func<string, bool> floor, Func<string, bool> wall, Func<string, bool> upright)
+    /// <param name="level">Whether a joint (by name) stands at its story's own level: a slab between two of them has no rows (ETABS 23.2, 2026-12-31). All do when left out.</param>
+    public DiaphragmForces(SolvedMembers members, Func<string, bool> floor, Func<string, bool> wall, Func<string, bool> upright, Func<string, bool>? level = null)
     {
         _m = members;
         var on = new SortedSet<int>();
-        foreach (var s in members.Shells) if (floor(s.Name) && Flat(s.Joints)) foreach (var j in s.Joints) on.Add(j);
+        foreach (var s in members.Shells) if (floor(s.Name) && Flat(s.Joints)) foreach (var j in s.Joints) if (level?.Invoke(members.JointNames[j]) != false) on.Add(j);
         Joints = [.. on];
         var row = new Dictionary<int, int>(Joints.Count);
         for (var i = 0; i < Joints.Count; i++) row[Joints[i]] = i;
@@ -62,12 +63,12 @@ public sealed class DiaphragmForces
         for (var k = 0; k < members.Shells.Count; k++)
         {
             var s = members.Shells[k];
-            if (s.Joints.Length == 0 || !s.Joints.Any(row.ContainsKey) || !(wall(s.Name) || floor(s.Name) && !Flat(s.Joints))) continue;
+            if (s.Joints.Length == 0 || !s.Joints.Any(row.ContainsKey) || !(wall(s.Name) || floor(s.Name) && !Flat(s.Joints)) || s.Joints.Length > 2 && SolvedShells.Tied(Upright(s.Joints)) == false) continue;
             double low = s.Joints.Min(Z), high = s.Joints.Max(Z), size = s.Joints.Max(j => Far(s.Joints[0], j));
             for (var c = 0; c < s.Joints.Length; c++)
                 if (row.TryGetValue(s.Joints[c], out var r)) { _ends.Add(new(r, true, k, c, Level(Z(s.Joints[c]) - low, size) && !Level(high - low, size))); walls.Add(s.Name); }
         }
-        Sloping = members.Shells.FirstOrDefault(s => s.Joints.Length > 2 && (floor(s.Name) || wall(s.Name)) && !Flat(s.Joints) && !Upright(s.Joints))?.Name.Trim();
+        Sloping = members.Shells.FirstOrDefault(s => s.Joints.Length > 2 && (floor(s.Name) || wall(s.Name)) && SolvedShells.Tied(Upright(s.Joints)) is null)?.Name.Trim();
         var held = new bool[Joints.Count];
         foreach (var e in _ends) held[e.Row] = true;
         Held = held; FrameNames = [.. frames]; WallNames = [.. walls];
@@ -75,16 +76,17 @@ public sealed class DiaphragmForces
             if (l.Axis < 0 || l.Joint < 0) { if (l.Joint < 0 || row.ContainsKey(l.Joint)) _unmet.Add(l.Pattern); }
             else if (l.Axis < 2 && l.Value != 0 && row.TryGetValue(l.Joint, out var r)) _loads.Add((r, l));
 
-        // a sloping slab is no floor to ETABS: it carries from one floor to the next, as a wall does (a ramp in a small model, ETABS 23.2, 2026-12-31)
+        // a slab that slopes is no floor of its own to ETABS: a steep one carries from one floor to the next, as a wall does, and a gentle one
+        // is part of the floors it joins, as a beam is (its own ramps of 0.6 to 60 degrees, ETABS 23.2, 2026-12-31)
         bool Flat(int[] joints) => joints.Length == 0 || Level(joints.Max(Z) - joints.Min(Z), joints.Max(j => Far(joints[0], j)));
 
-        // the normal lies level, but for what a drawing's rounding leaves
-        bool Upright(int[] j)
+        // how far up its normal points: 1 for a level slab, 0 for an upright wall
+        double Upright(int[] j)
         {
             Span<double> a = stackalloc double[3], b = stackalloc double[3];
             for (var k = 0; k < 3; k++) { a[k] = members.Xyz[3 * j[2] + k] - members.Xyz[3 * j[0] + k]; b[k] = members.Xyz[3 * j[^1] + k] - members.Xyz[3 * j[1] + k]; }
             double x = a[1] * b[2] - a[2] * b[1], y = a[2] * b[0] - a[0] * b[2], z = a[0] * b[1] - a[1] * b[0];
-            return Math.Abs(z) <= 1e-3 * Math.Sqrt(x * x + y * y + z * z);
+            return Math.Abs(z) / Math.Sqrt(x * x + y * y + z * z);
         }
 
         double Far(int a, int b)

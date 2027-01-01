@@ -32,7 +32,7 @@ static class SapTemplateTests
         {
             var line = raw.TrimEnd('\r');
             if (line.StartsWith("TABLE:")) { tables[line[6..].Trim().Trim('"')] = now = []; row = ""; continue; }
-            if (now is null || line.Trim().Length == 0) continue;
+            if (now is null || line.Trim().Length == 0 || line.StartsWith("END TABLE DATA")) continue;
             row += " " + line.TrimEnd('_');
             if (line.EndsWith('_')) continue;
             now.Add(Row(row)); row = "";
@@ -468,7 +468,7 @@ static class SapTemplateTests
         {
             var line = raw.TrimEnd('\r');
             if (line.StartsWith("TABLE:")) { tables[line[6..].Trim().Trim('"')] = now = []; row = ""; continue; }
-            if (now is null || line.Trim().Length == 0) continue;
+            if (now is null || line.Trim().Length == 0 || line.StartsWith("END TABLE DATA")) continue;
             row += " " + line.TrimEnd('_');
             if (line.EndsWith('_')) continue;
             now.Add(Row(row)); row = "";

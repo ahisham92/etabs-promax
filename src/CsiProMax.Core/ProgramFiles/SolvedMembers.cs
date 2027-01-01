@@ -208,6 +208,27 @@ public sealed class SolvedMembers
     }
 
     /// <summary>
+    /// The functions of the analysis model by name: after the name a mark, how many points, their times, and as many values.
+    /// A list of its own that <see cref="Lists"/> does not look for, so each record is found by its mark (RS1P and RS2N of 2026-12-31).
+    /// </summary>
+    public static Dictionary<string, (double[] Times, double[] Values)> OpenFunctions(string path)
+    {
+        var b = File.ReadAllBytes(path);
+        var found = new Dictionary<string, (double[], double[])>(StringComparer.OrdinalIgnoreCase);
+        ReadOnlySpan<byte> mark = [0x39, 0x4a, 0, 0], after = [1, 0x51, 0x46, 0, 0, 1, 0, 0, 0];
+        for (int at = 0, next; (next = b.AsSpan(at).IndexOf(mark)) >= 0; at += next + 1)
+        {
+            int p = at + next, letters = p + 24 <= b.Length ? I32(b, p + 20) : 0, q = p + 24 + 2 * letters;
+            if (letters is < 1 or > 256 || q + 13 > b.Length || !b.AsSpan(q, 9).SequenceEqual(after)) continue;
+            var count = I32(b, q + 9);
+            if (count < 1 || count > (b.Length - q) / 16 || q + 17 + 16L * count > b.Length || I32(b, q + 13 + 8 * count) != count) continue;
+            double[] Values(int from) => [.. Enumerable.Range(0, count).Select(k => F64(b, from + 8 * k))];
+            found.TryAdd(System.Text.Encoding.Unicode.GetString(b, p + 24, 2 * letters).Trim(), (Values(q + 13), Values(q + 17 + 8 * count)));
+        }
+        return found;
+    }
+
+    /// <summary>
     /// The links in the analysis model's order, which is the order of their forces in the result files; null when the file does
     /// not have them as found in ETABS 23.2's (the run RS1 of 2026-12-31: 218 links, nine of them drawn). Empty when it has none.
     /// </summary>

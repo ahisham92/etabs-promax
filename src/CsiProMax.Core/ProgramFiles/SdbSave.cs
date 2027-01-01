@@ -42,6 +42,8 @@ public static partial class SdbSave
     {
         var t = CsiTableText.Parse(S2kWriter.Write(m).Text);
         if (t.TryGetValue("CONNECTIVITY - AREA", out var areas)) t["CONNECTIVITY - AREA"] = S2kReader.WholeAreas(areas);
+        // The width of one of two angles or channels goes by t2 and dis; the file has no place of its own for it.
+        foreach (var r in t.GetValueOrDefault("FRAME SECTION PROPERTIES 01 - GENERAL") ?? []) { r.Remove("SngAngWid"); r.Remove("SngChnWid"); }
         return t;
     }
 
@@ -54,7 +56,9 @@ public static partial class SdbSave
     {
         var file = ProgramFile.Read(source);
         var opened = Open(file, Path.GetFileNameWithoutExtension(source));
-        return Save(file, opened, Tables(opened), source, target, output, shapes);
+        var r = Save(file, opened, Tables(opened), source, target, output, shapes);
+        if (shapes is null && BlankFiles.Firsts(source, r.Refused) is { } firsts) r = Save(source, target, output, firsts) is { Refused.Count: 0 } again ? again : r;
+        return r;
     }
 
     /// <summary>The same from the file read and its tables, for many saves of one file (the single changes test).</summary>
@@ -83,6 +87,7 @@ public static partial class SdbSave
         NoGoneDiaphragms(was, now);
         NoGoneMonitors(was, now);
         var codes = CodeLoads(target, was, now);
+        codes.AddRange(Resized(was, now));
         foreach (var why in UnwrittenRebar(opened, target, now)) codes.Add((why, null, why));
         codes.AddRange(drawings);
         var foundations = target.DefinitionTables?.GetValueOrDefault(SapFoundations.PropertyTable);
@@ -189,7 +194,7 @@ public static partial class SdbSave
             now.GetValueOrDefault(t)?.RemoveAll(r => curved.Contains(S(r, "Frame")));
     }
 
-    public static long? ShapeCode(string shape) => shape switch { "I/Wide Flange" => 1, "Channel" => 2, "Tee" => 3, "Angle" => 4, "Box/Tube" => 6, "Pipe" => 7, "General" => 10, _ => ColdFormedCodes.TryGetValue(shape, out var cold) ? cold : null };
+    public static long? ShapeCode(string shape) => shape switch { "I/Wide Flange" => 1, "Channel" => 2, "Tee" => 3, "Angle" => 4, "Double Angle" => 5, "Box/Tube" => 6, "Pipe" => 7, "General" => 10, "Double Channel" => 11, _ => ColdFormedCodes.TryGetValue(shape, out var cold) ? cold : null };
 
     /// <summary>The record fields of a new I, tube, pipe or General section from its row (SdbEdits.AddShapedSection): the
     /// steel shapes' properties worked out from their sizes, a General's taken as the row gives them. Null when the sizes
@@ -213,6 +218,7 @@ public static partial class SdbSave
         {
             double fd = V("t3"), fb = V("t2"), ftf = V("tf"), ftw = V("tw"), fr = V("FilletRadius"), fbb = V("t2b") > 0 ? V("t2b") : fb, ftfb = V("tfb") > 0 ? V("tfb") : ftf;
             if (code is 2 or 3 or 4 or 6) return FilletShapeFields(code, r, fd, fb, ftf, ftw, fr); // SdbSave.FilletShapes.cs
+            if (code is 5 or 11) return null; // two angles or channels with fillets: no save of SAP2000's shows their values
             if (code != 1 || SapFilletI(fd, fb, ftf, ftw, fbb, ftfb, fr) is not { } fv) return null;
             f["T3"] = fd; f["T2"] = fb; f["Tf"] = ftf; f["Tw"] = ftw; f["T2b"] = fbb; f["Tfb"] = ftfb; f["18"] = fr;
             foreach (var (k, v) in fv) f[k] = v;
@@ -221,6 +227,7 @@ public static partial class SdbSave
         }
         double d = V("t3"), b = V("t2"), tf = V("tf"), tw = V("tw"), bb = V("t2b") > 0 ? V("t2b") : b, tfb = V("tfb") > 0 ? V("tfb") : tf;
         if (code is 2 or 3 or 4) return OpenShapeFields(code, d, b, tf, tw);
+        if (code is 5 or 11) return DoubleShapeFields(code, d, b, tf, tw, V("dis"));
         var word = code switch { 1 => "I/Wide Flange", 6 => "Box/Tube", _ => "Pipe" };
         var dims = new Dictionary<string, double> { ["D"] = d, ["B"] = b, ["TF"] = tf, ["TW"] = tw, ["BBOTTOM"] = bb, ["TFBOTTOM"] = tfb };
         if (CsiProMax.S2k.S2kWriter.PropsOf(word, dims) is not { } p) return null;
@@ -349,6 +356,48 @@ public static partial class SdbSave
             f["Notional"] = 2 * a / (2 * b + 2 * d);
         }
         return f;
+    }
+
+    /// <summary>Two steel angles (5) or two channels (11) back to back with <paramref name="gap"/> between them, <paramref name="b"/> wide over all, the
+    /// angles' flat legs on top: SAP2000 26.3's own double angle and double channel to the last digits (2026-12-31). Field 17 is the gap; 23, 25 and 40 are
+    /// an angle pair's centre of gravity from the middle of its depth, its shear centre from that and its depth from the top. Its warping constant
+    /// goes by the upright legs' thickness, as ETABS 23.2's pair of two thicknesses shows; SAP2000's pair had legs of one thickness. SAP2000 gives an angle pair no notional size.</summary>
+    static Dictionary<string, double>? DoubleShapeFields(long code, double d, double b, double tf, double tw, double gap)
+    {
+        double w = (b - gap) / 2, c = b / 2;
+        var channels = code == 11;
+        if (!(d > 0 && tf > 0 && tw > 0 && gap >= 0 && tw < w && (channels ? 2 * tf : tf) < d)) return null;
+        if (CsiProMax.S2k.S2kWriter.PropsOf(channels ? "steel double channel" : "steel double angle", new Dictionary<string, double> { ["D"] = d, ["B"] = b, ["TF"] = tf, ["TW"] = tw, ["DIS"] = gap }) is not { } p) return null;
+        static double Cube(double x) => x * x * x;
+        var flats = channels ? 2 * tf : tf;
+        var f = new Dictionary<string, double>(StringComparer.Ordinal)
+        {
+            ["T3"] = d, ["T2"] = b, ["Tf"] = tf, ["Tw"] = tw, ["17"] = gap, ["Area"] = p.A, ["I33"] = p.I33, ["I22"] = p.I22, ["As2"] = 2 * d * tw, ["As3"] = 2 * w * flats,
+            ["S33Top"] = p.S33Top, ["S33Bot"] = p.S33Bot, ["S22Left"] = p.I22 / c, ["S22Right"] = p.I22 / c, ["R33"] = Math.Sqrt(p.I33 / p.A), ["R22"] = Math.Sqrt(p.I22 / p.A),
+            ["Z33"] = channels ? PlasticModulus((0, tf, 2 * w), (tf, d - tf, 2 * tw), (d - tf, d, 2 * w)) : PlasticModulus((0, tf, 2 * w), (tf, d, 2 * tw)),
+            ["Z22"] = PlasticModulus((0, w - tw, flats), (w - tw, w, d), (w + gap, w + gap + tw, d), (w + gap + tw, b, flats)),
+        };
+        if (channels)
+        {
+            // Twice one channel's (OpenShapeFields), each about its own shear centre.
+            if (OpenShapeFields(2, d, w, tf, tw) is not { } one) return null;
+            (f["J"], f["Cw"], f["Notional"]) = (2 * one["J"], 2 * one["Cw"], one["Notional"]);
+            return f;
+        }
+        var yc = p.I33 / p.S33Bot;
+        f["J"] = 2 * AngleTorsion(d, w, tf, tw);
+        f["Cw"] = Cube(tw) * (Cube(w - tw / 2) + Cube(d - tf / 2)) / 18;
+        f["23"] = yc - d / 2; f["40"] = d - yc; f["25"] = d - yc - DoubleAngleShear(d, b, tf, tw);
+        f["Notional"] = 0;
+        return f;
+    }
+
+    /// <summary>How far a double angle's shear centre is below its top: its flat legs' middle and its upright legs', each by its stiffness across,
+    /// as SAP2000 26.3 and ETABS 23.2 work it out (the one of each to the last digits, 2026-12-31).</summary>
+    internal static double DoubleAngleShear(double d, double b, double tf, double tw)
+    {
+        double flat = tf * Math.Pow(b - tw / 2, 3) / 12, up = (d - tf / 2) * tw * tw * tw / 12;
+        return tf / 2 + (d - tf / 2) / 2 * up / (flat + up);
     }
 
     /// <summary>A frame given SAP2000's None section has no design: SAP2000 sets its design procedure to No Design (P1
@@ -1793,10 +1842,32 @@ public static partial class SdbSave
     /// (<see cref="ShapedFields"/>, SAP2000's own); the Engine's model keeps the textbook values.</summary>
     static Dictionary<string, string>? SteelWorkedOut(Dictionary<string, string> r)
     {
-        if (S(r, "Shape") is not ("Pipe" or "Box/Tube" or "Channel" or "Tee" or "Angle") || ShapeCode(S(r, "Shape")) is not { } code || ShapedFields(code, r) is not { } f) return null;
+        if (S(r, "Shape") is not ("Pipe" or "Box/Tube" or "Channel" or "Tee" or "Angle" or "Double Angle" or "Double Channel") || ShapeCode(S(r, "Shape")) is not { } code || ShapedFields(code, r) is not { } f) return null;
         var row = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
         foreach (var (k, field) in ColdFormedValues) if (row.ContainsKey(k) && f.TryGetValue(field, out var v)) row[k] = N(v);
         return row;
+    }
+
+    /// <summary>
+    /// A steel I, channel, tee, angle, pair of them, tube or pipe given other sizes has every value SAP2000 26.3 works out from the new ones (<see cref="ShapedFields"/>), as a new section
+    /// of those sizes has. Until 2026-12-31 a resized channel, tee or angle kept its old warping constant, centre of gravity and shear centre in the .sdb, with textbook shear areas
+    /// and torsion constant. The rows get the values; the record's fields that SAP2000's table has no column for (the centre's place, the principal moments, the notional size) are steps of their own.
+    /// </summary>
+    public static List<(string What, Action<SdbEdits>? Step, string? Refusal)> Resized(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        const string table = "FRAME SECTION PROPERTIES 01 - GENERAL";
+        var steps = new List<(string, Action<SdbEdits>?, string?)>();
+        var before = (was.GetValueOrDefault(table) ?? []).GroupBy(r => S(r, "SectionName"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        foreach (var r in now.GetValueOrDefault(table) ?? [])
+        {
+            var name = S(r, "SectionName");
+            if (!before.TryGetValue(name, out var had) || S(had, "Shape") != S(r, "Shape") || S(r, "FromFile").Equals("Yes", StringComparison.OrdinalIgnoreCase) || S(had, "FromFile").Equals("Yes", StringComparison.OrdinalIgnoreCase)
+                || ShapeCode(S(r, "Shape")) is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 11) || Value(S(had, "FilletRadius")) != Value(S(r, "FilletRadius"))
+                || !new[] { "t3", "t2", "tf", "tw", "t2b", "tfb", "dis" }.Any(k => Value(S(had, k)) != Value(S(r, k))) || ShapedFields(ShapeCode(S(r, "Shape"))!.Value, r) is not { } f) continue;
+            foreach (var (k, field) in ColdFormedValues) if (had.ContainsKey(k)) r[k] = N(f.GetValueOrDefault(field));
+            steps.Add(($"frame section {name}'s own values", e => e.SetShapedFields(name, f), null));
+        }
+        return steps;
     }
 
     static readonly (string Table, string Key, string List, string What)[] WithNotes =
@@ -2177,7 +2248,8 @@ public static partial class SdbSave
             // The same for a file's first steel I, tube or pipe (C2g C2-STEEL on Y1p, 2026-12-23).
             "Channel" when key is "t2" or "IncludeSCAn" => true,
             "Angle" when key is "t2" => true,
-            "I/Wide Flange" or "Channel" or "Tee" or "Angle" or "Box/Tube" or "Pipe" => key.ToLowerInvariant() is "tf" or "tw" or "t2b" or "tfb" or "filletradius",
+            "Double Angle" or "Double Channel" when key is "t2" or "dis" => true,
+            "I/Wide Flange" or "Channel" or "Tee" or "Angle" or "Double Angle" or "Double Channel" or "Box/Tube" or "Pipe" => key.ToLowerInvariant() is "tf" or "tw" or "t2b" or "tfb" or "filletradius",
             _ => false,
         };
     /// <summary>A table's fields SAP2000 exports only on a row that uses them.</summary>
@@ -2365,7 +2437,10 @@ public static partial class SdbSave
                     ?? wasPatterns.Values.FirstOrDefault(p => !p.ContainsKey("AutoLoad") && S(p, "DesignType") is "Live" or "Other")
                 : wasPatterns.Values.FirstOrDefault(p => S(p, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) && S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad"))
                 ?? wasPatterns.Values.FirstOrDefault(p => S(p, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) && !p.ContainsKey("AutoLoad"))
-                ?? wasPatterns.Values.FirstOrDefault(p => S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad") && S(p, "DesignType") is "Live" or "Other");
+                ?? wasPatterns.Values.FirstOrDefault(p => S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad") && S(p, "DesignType") is "Live" or "Other")
+                // SAP2000's own new model has DEAD alone: its LIVE differs from that DEAD in the type, the self weight and the places only
+                // (00-base of 2026-12-04, both patterns and both cases; 2027-01-01).
+                ?? wasPatterns.Values.FirstOrDefault(p => !p.ContainsKey("AutoLoad") && S(p, "DesignType") == "Dead");
             // A Quake or Wind pattern with no auto lateral load (AutoLoad=None in SAP2000's own export) is written like a
             // Live or Other one with its own type (sap-cmd C02 to C05, Ahmed 2026-12-06); an auto lateral load is not.
             var noAuto = !r.ContainsKey("AutoLoad") || type is "Quake" or "Wind" && S(r, "AutoLoad") == "None";
@@ -2865,6 +2940,20 @@ public static partial class SdbSave
             }
         }
 
+        // A new linear static case with its own loads (not the case a new pattern brings): SdbEdits.AddStaticCase. Before
+        // the combinations, which may take it in the same save (Underground Concrete's COMB1 of SELF, 2027-01-01).
+        var casesInFile = ByKey(was, "LOAD CASE DEFINITIONS", "Case").Keys.ToHashSet(StringComparer.Ordinal);
+        var newPatterns = addedPatterns.ToHashSet(StringComparer.Ordinal);
+        foreach (var (name, r) in ByKey(now, "LOAD CASE DEFINITIONS", "Case").Where(kv => !casesInFile.Contains(kv.Key) && S(kv.Value, "Type") == "LinStatic" && !newPatterns.Contains(kv.Key)))
+        {
+            var rows = T(now, "CASE - STATIC 1 - LOAD ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
+            Handled("LOAD CASE DEFINITIONS", r);
+            if (rows.Count == 0 || rows.Any(x => S(x, "LoadType") != "Load pattern")) { No($"linear static case {name} ({Row(r)})"); continue; }
+            rows.ForEach(x => Handled("CASE - STATIC 1 - LOAD ASSIGNMENTS", x));
+            owned.Add(("Case", name));
+            var loads = rows.Select(x => (S(x, "LoadName"), D(x, "LoadSF"))).ToList();
+            Do($"add linear static case {name}: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddOwnStaticCase(name, loads));
+        }
         // Combinations: new ones (linear or envelope), deleted ones.
         var wasCombos = T(was, "COMBINATION DEFINITIONS").GroupBy(r => S(r, "ComboName")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         var nowCombos = T(now, "COMBINATION DEFINITIONS").GroupBy(r => S(r, "ComboName")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
@@ -3574,14 +3663,14 @@ public static partial class SdbSave
             like ??= Like(false);
             // A channel, tee or angle is a copy of any steel I, tube or pipe record with its shape and fields set (the three P4
             // saved differ from the I CPM-IFIL in the shape, sizes, properties and these fields only).
-            if (like is null && (shape is "Channel" or "Tee" or "Angle" or "General" || ColdFormedCodes.ContainsKey(shape)))
+            if (like is null && (shape is "Channel" or "Tee" or "Angle" or "Double Angle" or "Double Channel" or "General" || ColdFormedCodes.ContainsKey(shape)))
             {
                 like = wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") is "I/Wide Flange" or "Box/Tube" or "Pipe" && S(o, "Material") == S(r, "Material") && S(o, "FromFile") != "Yes");
                 material = like is null ? S(r, "Material") : null;
                 like ??= wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") is "I/Wide Flange" or "Box/Tube" or "Pipe" && S(o, "FromFile") != "Yes");
             }
             // An I, a channel, a tee, an angle, a tube, a pipe or a cold formed shape in a file with no steel shape to copy starts from SAP2000's own I record (P19c's CPM-W10, SdbEdits.ISectionSeed).
-            if ((like is not null || shape is "I/Wide Flange" or "Channel" or "Tee" or "Angle" or "Box/Tube" or "Pipe" or "General" || ColdFormedCodes.ContainsKey(shape)) && ShapeCode(shape) is { } code)
+            if ((like is not null || shape is "I/Wide Flange" or "Channel" or "Tee" or "Angle" or "Double Angle" or "Double Channel" or "Box/Tube" or "Pipe" or "General" || ColdFormedCodes.ContainsKey(shape)) && ShapeCode(shape) is { } code)
             {
                 var fields = ShapedFields(code, r);
                 if (fields is null && ColdFormedCodes.ContainsKey(shape)) { No($"frame section {name} ({shape}: its sizes are not complete, or leave no flat part between the corners)"); continue; }
@@ -3600,11 +3689,16 @@ public static partial class SdbSave
                 InPlace();
                 continue;
             }
+            // A file with no concrete rectangle (SAP2000's own new model has FSEC1 alone): SAP2000's record of one from the shipped file (2027-01-01).
+            string? spareBars = null;
+            if (like is null && shape is "Rectangular" or "Circle" or "Trapezoidal" && SapPushover.Metre(S(T(now, "PROGRAM CONTROL").FirstOrDefault() ?? [], "CurrUnits")) == 1 && T(now, "MATERIAL PROPERTIES 01 - GENERAL").Find(x => S(x, "Type") == "Rebar") is { } bar)
+                (like, material, spareBars) = (new() { ["SectionName"] = SdbEdits.SpareRectangle }, S(r, "Material"), S(bar, "Material"));
+            void AddRectangular(SdbEdits e, Action add) { if (spareBars is null) add(); else e.WithSpareRectangle(spareBars, add); }
             if (like is null || shape is not ("Rectangular" or "Circle" or "Trapezoidal")) { No($"frame section {name} ({shape}{(like is null ? ": the file has no section of that shape to copy" : "")})"); continue; }
             var from = S(like, "SectionName"); var colour = S(r, "Color");
-            if (shape == "Trapezoidal") { var (d, b, bb) = (D(r, "t3"), D(r, "t2"), D(r, "t2b")); DoSection($"add trapezoid section {name} {N(d)} x {N(b)} / {N(bb)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddTrapezoidSection(key, from, d, b, bb, colour.Length > 0 ? Color(colour) : null, material), $"trapezoid {name}: {SapTrapezoidUnproven(d, b, bb)}{RunWorksOut}"); }
-            else if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(key, from, d, b, Color(colour), material)); }
-            else { var d = D(r, "t3"); DoSection($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddCircleSection(key, from, d, Color(colour), material)); }
+            if (shape == "Trapezoidal") { var (d, b, bb) = (D(r, "t3"), D(r, "t2"), D(r, "t2b")); DoSection($"add trapezoid section {name} {N(d)} x {N(b)} / {N(bb)} like {from}{(material is null ? "" : " in " + material)}", e => AddRectangular(e, () => e.AddTrapezoidSection(key, from, d, b, bb, colour.Length > 0 ? Color(colour) : null, material)), $"trapezoid {name}: {SapTrapezoidUnproven(d, b, bb)}{RunWorksOut}"); }
+            else if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => AddRectangular(e, () => e.AddFrameSection(key, from, d, b, Color(colour), material))); }
+            else { var d = D(r, "t3"); DoSection($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => AddRectangular(e, () => e.AddCircleSection(key, from, d, Color(colour), material))); }
             InPlace();
         }
         // Auto select lists, new or changed (their sections, their starting section, their colour; Z6a and Z6b AUTO1, 2026-12-23).
@@ -4206,18 +4300,6 @@ public static partial class SdbSave
         foreach (var name in goneSoils) Delete($"delete soil profile {name}", e => e.DeleteSoilProfile(name));
         foreach (var name in wasMaterials.Keys.Where(n => !ByKey(now, "MATERIAL PROPERTIES 01 - GENERAL", "Material").ContainsKey(n))) { owned.Add(("Material", name)); Delete($"delete material {name}", e => e.DeleteMaterial(name)); }
         foreach (var name in deletedPatterns) Delete($"delete load pattern {name}", e => e.DeleteLoadPattern(name));
-        // A new linear static case with its own loads (not the case a new pattern brings): SdbEdits.AddStaticCase.
-        var newPatterns = addedPatterns.ToHashSet(StringComparer.Ordinal);
-        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type") == "LinStatic" && !newPatterns.Contains(kv.Key)))
-        {
-            var rows = T(now, "CASE - STATIC 1 - LOAD ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
-            Handled("LOAD CASE DEFINITIONS", r);
-            if (rows.Count == 0 || rows.Any(x => S(x, "LoadType") != "Load pattern")) { No($"linear static case {name} ({Row(r)})"); continue; }
-            rows.ForEach(x => Handled("CASE - STATIC 1 - LOAD ASSIGNMENTS", x));
-            owned.Add(("Case", name));
-            var loads = rows.Select(x => (S(x, "LoadName"), D(x, "LoadSF"))).ToList();
-            Do($"add linear static case {name}: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddOwnStaticCase(name, loads));
-        }
         // A new moving load case (define_moving_case): SdbEdits.AddMovingCase, as P17c, P17e and P17f saved one assignment
         // and P23b-d more (SAP2000 26.3, 2026-12-16/17). SAP2000 gives it a MultiLane factor of 1 for each lane of the
         // model; other factors were in no save. A moving case whose assignments change: SdbEdits.SetMovingAssignments (P23c, P23d).

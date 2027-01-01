@@ -378,7 +378,10 @@ public static class F2kReader
             var spans = g.Where(r => r.ContainsKey("Span Number") && D(r, "L") > 0).Select(r =>
             {
                 var l = D(r, "L");
-                return new SlabDefs.SpanInput(l, -D(r, "ZL"), -D(r, "ZC"), -D(r, "ZR"), D(r, "A") / l, D(r, "B") / l, D(r, "C") / l);
+                var type = Array.Find(SlabDefs.SpanTypes, x => x.Equals(S(r, "Span Profile"), StringComparison.OrdinalIgnoreCase)) ?? "Reverse Parabola";
+                var has = SlabDefs.SpanColumns(type);
+                double Of(char k, double none) => has.Contains(k) || r.ContainsKey(k.ToString()) ? D(r, k.ToString()) / l : none;
+                return new SlabDefs.SpanInput(l, -D(r, "ZL"), -D(r, "ZC"), -D(r, "ZR"), Of('A', 0.1), Of('B', 0.1), Of('C', 0.5), type, Of('D', 0.7), r.ContainsKey("ZD") ? -D(r, "ZD") : null);
             }).ToList();
             try
             {

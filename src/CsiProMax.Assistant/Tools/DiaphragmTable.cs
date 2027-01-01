@@ -139,7 +139,22 @@ internal static class DiaphragmTable
         var areas = Kinds(Held(link, content, "Area Assignments - Summary"), "PropType");
         var frames = Kinds(Held(link, content, "Frame Assignments - Summary"), "Type");
         static HashSet<string> Names(Dictionary<string, string> of, Func<string, bool> kind) => of.Where(x => kind(x.Value)).Select(x => x.Key).ToHashSet(StringComparer.Ordinal);
-        return solved.Floors(Names(areas, k => k is not ("Wall" or "Opening")), Names(areas, k => k == "Wall"), Names(frames, k => k is "Column" or "Brace"));
+        var between = Between(link, Held(link, content, "Objects and Elements - Joints"));
+        return solved.Floors(Names(areas, k => k is not ("Wall" or "Opening")), Names(areas, k => k == "Wall"), Names(frames, k => k is "Column" or "Brace"), j => !between.Contains(j));
+    }
+
+    /// <summary>The joints that do not stand at the level of their story: a slab there is none of the floors the table is about.</summary>
+    private static HashSet<string> Between(ICsiLink link, TableData joints)
+    {
+        var f = joints.Fields.ToList();
+        int name = f.IndexOf("ElmName"), story = f.IndexOf("Story"), z = f.IndexOf("GlobalZ");
+        var between = new HashSet<string>(StringComparer.Ordinal);
+        var levels = link.Stories().GroupBy(s => s.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Elevation, StringComparer.Ordinal);
+        if (name < 0 || story < 0 || z < 0 || levels.Count == 0) return between;
+        var near = 2e-5 * levels.Values.Max(Math.Abs); // the table's own rounding
+        foreach (var r in joints.Rows)
+            if (levels.TryGetValue(r[story], out var level) && double.TryParse(r[z], NumberStyles.Float, CultureInfo.InvariantCulture, out var at) && Math.Abs(at - level) > near) between.Add(r[name].Trim());
+        return between;
     }
 
     /// <summary>
@@ -157,7 +172,7 @@ internal static class DiaphragmTable
         var floors = Floors(link, content, solved);
         if (floors.Joints.Count == 0) return said;
         // not left to the comparison below: the case it is made on could be one that hardly loads the ramp
-        if (floors.Sloping is { } ramp) { said.Add($"{name} is read from {program}: a slab or wall slopes (element {ramp}), and what a ramp gives at its foot is not worked out as {program} does."); return said; }
+        if (floors.Sloping is { } ramp) { said.Add($"{name} is read from {program}: a slab slopes between 17 and 30 degrees (element {ramp}), and it is not known whether {program} takes it for a wall."); return said; }
 
         var places = Held(link, content, "Objects and Elements - Joints");
         var pf = places.Fields.ToList();
