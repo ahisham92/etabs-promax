@@ -353,7 +353,7 @@ static class SapRunTests
 
         // bars at every angle, layers along a curve or idle, modifiers of a layered section and of plain shells themselves, layered triangles, frames of two materials (Ahmed 2027-01-01)
         yield return ("sap2000's own run: bars at any angle, curved and idle layers, shells' own modifiers and frames of two materials are SAP2000's own (RS19, 26.3, 2027-01-01)", () => Each10((folder, model, solved) => Rarer("RS19", folder, solved,
-            ["WLB10", "WLB44", "WLB45", "WLB46", "WLB60", "WLB120", "WLBM30", "WLB180", "WLNON", "WLN11", "WLI22", "WLI12", "WLI11", "WLSM", "WLP", "WAM", "WTM", "F2A-1", "F2B-1", "F2D-1", "FL5-1", "FL5-3", "FR5-1", "FS5-3", "FL9-1", "FLJ-2"], null), "solved-sap-angles"));
+            ["WLB10", "WLB44", "WLB45", "WLB46", "WLB60", "WLB120", "WLBM30", "WLB180", "WLNON", "WLN11", "WLI22", "WLI12", "WLI11", "WLSM", "WLP", "WAM", "WTM", "F2A-1", "F2B-1", "F2D-1", "FL5-1", "FL5-3", "FR5-1", "FS5-3", "FL9-1", "FLJ-2", "F2O-1", "F2O-2", "F2O-3"], null), "solved-sap-angles"));
         // a licence above Plus can bend those layers in a nonlinear case, which was not seen: they are left to it there
         yield return ("sap2000's own run: curved and idle layers are left to SAP2000 in the nonlinear cases of a licence above Plus (RS19's files, 2027-01-01)", () => Each10((_, _, solved) =>
             Check(solved.Odd("AreaForceShell").Select(n => n.Trim()).Order(StringComparer.Ordinal).SequenceEqual(["WLI11", "WLI12", "WLI22", "WLN11", "WLNON"]), string.Join(" ", solved.Odd("AreaForceShell"))), "solved-sap-angles",
