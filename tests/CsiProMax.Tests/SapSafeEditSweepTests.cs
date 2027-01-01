@@ -255,6 +255,7 @@ static class SapSafeEditSweepTests
     static void Together(string start, List<(string Name, Action<OfflineEtabs> Edit)> edits, string folder)
     {
         Directory.CreateDirectory(folder);
+        File.Copy(start, Path.Combine(folder, "start" + Path.GetExtension(start)), true);
         for (var n = 1; edits.Count > 0 && n < 20; n++)
         {
             var file = Path.Combine(folder, $"together-{n}{Path.GetExtension(start)}");
