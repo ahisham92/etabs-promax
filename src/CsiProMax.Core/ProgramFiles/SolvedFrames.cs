@@ -158,6 +158,9 @@ public sealed class SolvedFrames
     /// </summary>
     public bool Leant { get; init; }
 
+    /// <summary>Whether the movements are a nonlinear case's, which alone takes a target force.</summary>
+    public bool Nonlinear { get; init; }
+
     /// <summary>
     /// One element's P, V2, V3, T, M2 and M3 at its stations (distances from joint I as the program lists them, up to
     /// the end of its clear length), and the forces and moments it puts on its two joints, in global axes. False when the element is not one to work out.
@@ -233,6 +236,7 @@ public sealed class SolvedFrames
                     Strained(load, z, l, stiff, flex with { N = 0 }, fixedEnds);
                     p0 += fixedEnds[0]; p1 += fixedEnds[1]; t0 += fixedEnds[2]; t1 += fixedEnds[3]; fixedEnds[..4].Clear();
                     break;
+                case SolvedMembers.LoadKind.Target: if (Nonlinear) return false; break;
                 case SolvedMembers.LoadKind.SelfWeight:
                     // a beam weighs over its clear length only, never taken as less than 1% of its length; a column over all of it
                     double a = 0, b = 1;
