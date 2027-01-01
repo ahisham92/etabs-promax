@@ -216,8 +216,11 @@ internal sealed class EarlyResults : IDisposable
         var cases = model.Model.LoadCases.Select(c => c.Name).Where(n => n.Length > 0).ToList();
         var made = EarlyMembers.Make(solved, model, cases, levels, Ritz(model), stop, shears, steps);
         if (EarlyCuts.Make(solved, model, program, cases, Ritz(model), stop, steps) is { } cuts) made.Add((EarlyCuts.Name, cuts));
+        if (etabs && EarlyStrips.Make(solved, model, cases, Ritz(model), stop, steps, defs) is { } strips) made.Add((EarlyStrips.Name, strips));
+        List<(string Name, TableData Data)> solids = etabs ? [] : EarlySolids.Make(solved, cases, defs, stop);
         if (defs.Count > 0) made = made.AsParallel().AsOrdered().Select(t => (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name))).ToList();
         if (made.Any(t => t.Name == "Story Forces") && EarlyTables.Stiffness(model, solved.ModelFile, levels, shears) is { } stiff) made.Add(("Story Stiffness", stiff));
+        made.AddRange(solids);
         return combine ? StepRows.Beside(made, steps) : made;
     }
 

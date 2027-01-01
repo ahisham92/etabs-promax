@@ -159,6 +159,7 @@ internal static class NumericResults
         // The link hands the program's objects wrapped (EtabsApi: ETABS 23 is called through its API's interfaces, not
         // IDispatch), so the call is made on the object inside through its interface. 0.4.91 on Ahmed's model
         // (2026-11-29 18:54): looked up on the wrapper, every call was "not there" and the run fell back to tables.
+        EditableTables.SetUnitsAgain(m); // or the numbers may be a thousand times too small or too large (2027-01-01)
         object results = m.Results;
         var target = results is EtabsApi api ? api.Target : results;
         dynamic setup = m.Results.Setup;
@@ -234,7 +235,7 @@ internal static class NumericResults
     /// it reads the others; <see cref="Helpers"/> lets helper windows start on the rest while that window reads the story,
     /// modal and design tables; <see cref="Finish"/> has it join them and waits.
     /// </summary>
-    internal sealed class Writer(string folder, string stamp, IReadOnlyList<string> cases, Action<string> say, DateTime? analysedUtc = null, string? trace = null)
+    internal sealed class Writer(string folder, string stamp, IReadOnlyList<string> cases, Action<string> say, string? trace = null)
     {
         private sealed record Job(string Call, int[] Cases, int Tried);
 
@@ -266,7 +267,7 @@ internal static class NumericResults
                 if ((keep || Checked(c)) && Current(folder, c, 0)) { _calls.Add(c); kept++; continue; }
                 // Tried twice: a call that does not work at all is read as a table, one that failed once is not.
                 string? why = null;
-                for (var attempt = 0; attempt < Tries && !Read(main, c, [0], out why, out _); attempt++) { }
+                for (var attempt = 0; attempt < Tries && !Read(main, c, [0], out why, out _) && !_stopped.ContainsKey(c); attempt++) { }
                 if (why is null) _calls.Add(c);
                 else _failed[c] = $"{c} for {cases[0]}: {why}";
             }
@@ -298,10 +299,10 @@ internal static class NumericResults
         private bool Begin()
         {
             if (_keep is { } had) return had;
-            var keep = KeepsFor(folder, stamp, cases, analysedUtc);
+            var keep = KeepsFor(folder, stamp, cases);
             if (!keep && Directory.Exists(folder)) Directory.Delete(folder, true);
             Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, ReadingFile), new JsonObject { ["stamp"] = stamp, ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()) }.ToJsonString());
+            File.WriteAllText(Path.Combine(folder, ReadingFile), new JsonObject { ["stamp"] = stamp, ["units"] = "set again", ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()) }.ToJsonString());
             _keep = keep;
             return keep;
         }
@@ -846,7 +847,7 @@ internal static class NumericResults
             if (ok.Count > 0)
                 lines.Add($"Joint and member results for {cases.Count} load cases read with the numeric results calls by {by} in {_watch.Elapsed.TotalMinutes:0.0} min ({string.Join(", ", ok)}), kept in \"{Path.GetFileName(folder)}\" beside the run copy" +
                           (missing.Count == 0 ? ", every load case whole." : $"; {missing.Count} not read: {string.Join("; ", missing.Take(6))}{(missing.Count > 6 ? "; ..." : "")}."));
-            foreach (var (call, why) in _stopped) lines.Add($"{call} was stopped after {MostFailuresInARow} load cases failed in a row: {why}");
+            foreach (var (call, why) in _stopped) lines.Add(_inARow.GetValueOrDefault(call) >= MostFailuresInARow ? $"{call} was stopped after {MostFailuresInARow} load cases failed in a row: {why}" : $"{call} was not asked again: {why}");
             return ok;
         }
 
@@ -903,6 +904,31 @@ internal static class NumericResults
             return true;
         }
 
+        /// <summary>How long the read waits in all for a program that is still working on a call it was given up on (a test gives its own).</summary>
+        internal static TimeSpan Patience { get; set; } = TimeSpan.FromMinutes(15);
+        internal static TimeSpan AskAgain { get; set; } = TimeSpan.FromSeconds(5);
+        private TimeSpan _waited;
+
+        /// <summary>
+        /// A call the program did not come back from in time is often only slow: after the designs of the large building ETABS 23.2
+        /// needed more than three minutes for one call it had answered in two seconds, and every later one was refused for it, 432 reads
+        /// of them (large-11, 2027-01-01). So the read waits here until the program answers again, and leaves that one call alone after.
+        /// </summary>
+        private void WaitForAnswer(ICsiLink link, string call, string why)
+        {
+            _stopped.TryAdd(call, why);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var answers = false;
+            while (!answers && _waited + watch.Elapsed < Patience)
+            {
+                try { link.Raw("ask whether it answers", m => (object?)m.GetModelIsLocked()); answers = true; }
+                catch (EtabsException ex) when (ex.NoAnswer) { Thread.Sleep(AskAgain); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { answers = true; }
+            }
+            _waited += watch.Elapsed;
+            TraceLine($"{link.Program.Name} {(answers ? "answers again" : "still does not answer")} after {watch.Elapsed.TotalSeconds:0} s more; {call} for every element is not asked again");
+        }
+
         /// <summary>Reads load cases of one call on one window, split by load case and kept. False with why when it did not.</summary>
         private bool Read(ICsiLink link, string call, int[] at, out string? why, out bool gone)
         {
@@ -939,6 +965,7 @@ internal static class NumericResults
                 why = (ex as TargetInvocationException)?.InnerException?.Message ?? ex.Message;
                 gone = ex is InvalidOperationException;
                 TraceLine($"{call} for {string.Join(", ", names)}: failed after {watch.ElapsedMilliseconds} ms: {why}");
+                if (ex is EtabsException { NoAnswer: true }) WaitForAnswer(link, call, why);
                 return false;
             }
         }
@@ -976,9 +1003,9 @@ internal static class NumericResults
 
     /// <summary>
     /// Whether the folder's files are of this same analysis and these load cases, so a run keeps them: its reading file
-    /// says so, or (a folder written before there was one, 0.4.92) every file in it was written after the analysis.
+    /// says so, and that it was written with the program's units set again (<see cref="EditableTables.SetUnitsAgain"/>).
     /// </summary>
-    internal static bool KeepsFor(string folder, string stamp, IReadOnlyList<string> cases, DateTime? analysedUtc)
+    internal static bool KeepsFor(string folder, string stamp, IReadOnlyList<string> cases)
     {
         try
         {
@@ -987,14 +1014,38 @@ internal static class NumericResults
             if (File.Exists(reading))
             {
                 var j = JsonNode.Parse(File.ReadAllText(reading))!;
-                return j["stamp"]?.GetValue<string>() == stamp && (j["cases"] as JsonArray ?? []).Select(x => x!.GetValue<string>()).SequenceEqual(cases);
+                // one written before 2027-01-01 may hold numbers a thousand times too small or too large: read again (EditableTables.SetUnitsAgain)
+                return j["units"] is not null && j["stamp"]?.GetValue<string>() == stamp && (j["cases"] as JsonArray ?? []).Select(x => x!.GetValue<string>()).SequenceEqual(cases);
             }
-            if (Index(folder) is { } index) return index.Stamp == stamp && index.Cases.SequenceEqual(cases);
-            if (analysedUtc is not { } at) return false;
-            var files = Directory.EnumerateFiles(folder, "*.bin", SearchOption.AllDirectories).ToList();
-            return files.Count > 0 && files.All(f => File.GetLastWriteTimeUtc(f) > at);
+            return false; // 0.4.91 and 0.4.92 wrote no reading file, and their numbers may be wrong the same way
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { return false; }
+    }
+
+    private static (string Folder, DateTime At, bool Wrong)? _thousandth;
+
+    /// <summary>
+    /// Whether the folder holds numbers a thousand times too small or too large, read by an older version
+    /// (<see cref="EditableTables.SetUnitsAgain"/>). The frames' own stations tell: the furthest is the longest frame's
+    /// length, and here a thousandth or a thousand times it. Nothing is said of a folder this version read, or one without frame forces.
+    /// </summary>
+    internal static bool Thousandth(string folder, double longest)
+    {
+        try
+        {
+            var reading = Path.Combine(folder, ReadingFile);
+            if (!File.Exists(reading)) reading = Path.Combine(folder, "index.json"); // 0.4.91 and 0.4.92
+            if (longest <= 0 || !File.Exists(reading)) return false;
+            var at = File.GetLastWriteTimeUtc(reading);
+            if (_thousandth is { } had && had.Folder == folder && had.At == at) return had.Wrong;
+            if (JsonNode.Parse(File.ReadAllText(reading))?["units"] is not null) return false;
+            if (Index(folder) is not { } index || Enumerable.Range(0, index.Cases.Count).Where(i => InFolder(folder, "FrameForce", i)).Cast<int?>().FirstOrDefault() is not { } first) return false;
+            var stations = Load(folder, "FrameForce", first).Numbers.FirstOrDefault(n => n.Name == "ObjSta").Values;
+            var wrong = stations is { Length: > 0 } && stations.Max() / longest is > 0.0005 and < 0.0011 or > 500 and < 1100;
+            _thousandth = (folder, at, wrong);
+            return wrong;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or InvalidDataException) { return false; }
     }
 
     /// <summary>How long a results file another reader has open is waited for before it counts as refused.</summary>

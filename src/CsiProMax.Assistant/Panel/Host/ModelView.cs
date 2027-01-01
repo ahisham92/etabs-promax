@@ -28,7 +28,7 @@ internal static class ModelView
     /// so the two never change the model at once.
     /// </summary>
     internal static Task<(byte[] Body, string ContentType)?> PostAsync(string path, byte[] body) =>
-        path == "chat" ? ChatAsync(body) : path == "edit" ? EditAsync(body) : path == "check" ? CheckAsync(body) : path == "run" ? RunAsync(body) : path == "app" ? AppAsync(body) : path == "pick" ? PickAsync(body) : path == "capture" ? CaptureAsync(body) : path == "site" ? SiteLookup.AnswerAsync(body) : path == "start-page" ? StartAsync(body) : path == "backup" ? BackupAsync(body) : path == "manuals" ? Task.Run<(byte[] Body, string ContentType)?>(() => (Encoding.UTF8.GetBytes(Manuals.Post(body).ToJsonString()), "application/json")) : path == "page-error" ? Task.FromResult<(byte[] Body, string ContentType)?>(PageError(body)) : Task.FromResult<(byte[] Body, string ContentType)?>(null);
+        path == "chat" ? ChatAsync(body) : path == "edit" ? EditAsync(body) : path == "check" ? CheckAsync(body) : path == "run" ? RunAsync(body) : path == "app" ? AppAsync(body) : path == "pick" ? PickAsync(body) : path == "capture" ? CaptureAsync(body) : path == "site" ? SiteLookup.AnswerAsync(body) : path == "start-page" ? StartAsync(body) : path == "backup" ? BackupAsync(body) : path == "manuals" ? ManualsAsync(body) : path == "page-error" ? Task.FromResult<(byte[] Body, string ContentType)?>(PageError(body)) : Task.FromResult<(byte[] Body, string ContentType)?>(null);
 
     /// <summary>
     /// CSI ProMax Engine's Analyze > Run (EngineRun): the Run form's {"analyse","kinds","selected"} (or {"design":bool}) starts it, on the window's thread for the model;
@@ -179,6 +179,9 @@ internal static class ModelView
     /// <summary>One of the window's own menu items, chosen in the Engine's Tools or Help menu: {"id":"Help/Self test"}.</summary>
     /// <summary>File > Open, Save As, Import, Export: Windows' own picker (FilePicker).</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static async Task<(byte[] Body, string ContentType)?> ManualsAsync(byte[] body) =>
+        (Encoding.UTF8.GetBytes((await Manuals.AnswerAsync(body).ConfigureAwait(false)).ToJsonString()), "application/json");
+
     private static async Task<(byte[] Body, string ContentType)?> PickAsync(byte[] body) =>
         (Encoding.UTF8.GetBytes((await FilePicker.ShowAsync(body).ConfigureAwait(false)).ToJsonString()), "application/json");
 

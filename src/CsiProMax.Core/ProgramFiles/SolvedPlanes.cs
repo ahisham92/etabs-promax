@@ -1,0 +1,138 @@
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// A plane area's stresses and joint forces from its joints' movements (SAP2000's Plane-Stress and Plane-Strain sections; Ahmed 2026-12-31: every result
+/// of a large model in seconds, in the three programs). The element is a solid's (<see cref="SolvedSolids"/>) in its own plane: four joints with four
+/// incompatible bending modes, two points each way, the modes less what they come to over the whole element. Learnt from SAP2000 26.3's own run
+/// (RS5, 2027-01-01). Made tables are held against the program's own after the Run.
+/// </summary>
+public sealed class SolvedPlanes(SolvedMembers members)
+{
+    /// <summary>Values at each joint: the stresses S11, S22, S33 and S12 along the area's own axes, and the three joint forces along the building's.</summary>
+    public const int PerJoint = 7;
+
+    private static readonly int[][] Corner = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+
+    /// <summary>Why the model's planes are not worked out, of the first that is not; null when all are.</summary>
+    public string? Why => members.Planes.Select(p => p.Why).FirstOrDefault(w => w is not null);
+
+    /// <summary>The four shapes' slopes along the area's own axes at a place of the element; gives the area there.</summary>
+    private static double Slopes(ReadOnlySpan<double> x, double r, double s, Span<double> slope, Span<double> inverse)
+    {
+        double a = 0, b = 0, c = 0, d = 0;
+        Span<double> own = stackalloc double[8];
+        for (var k = 0; k < 4; k++)
+        {
+            own[2 * k] = Corner[k][0] * (1 + Corner[k][1] * s) / 4; own[2 * k + 1] = Corner[k][1] * (1 + Corner[k][0] * r) / 4;
+            a += own[2 * k] * x[2 * k]; b += own[2 * k] * x[2 * k + 1]; c += own[2 * k + 1] * x[2 * k]; d += own[2 * k + 1] * x[2 * k + 1];
+        }
+        var det = a * d - b * c;
+        inverse[0] = d / det; inverse[1] = -b / det; inverse[2] = -c / det; inverse[3] = a / det; // x by r, x by s, y by r, y by s
+        for (var k = 0; k < 4; k++) { slope[2 * k] = inverse[0] * own[2 * k] + inverse[1] * own[2 * k + 1]; slope[2 * k + 1] = inverse[2] * own[2 * k] + inverse[3] * own[2 * k + 1]; }
+        return det;
+    }
+
+    private static void Modes(ReadOnlySpan<double> inverse, double r, double s, ReadOnlySpan<double> mean, Span<double> slope)
+    {
+        slope[0] = -2 * r * inverse[0]; slope[1] = -2 * r * inverse[2]; slope[2] = -2 * s * inverse[1]; slope[3] = -2 * s * inverse[3];
+        if (!mean.IsEmpty) for (var k = 0; k < 4; k++) slope[k] -= mean[k];
+    }
+
+    private static void Strain(ReadOnlySpan<double> slope, ReadOnlySpan<double> u, Span<double> e)
+    {
+        for (var a = 0; a < slope.Length; a += 2) { e[0] += slope[a] * u[a]; e[1] += slope[a + 1] * u[a + 1]; e[2] += slope[a + 1] * u[a] + slope[a] * u[a + 1]; }
+    }
+
+    private static void Push(ReadOnlySpan<double> slope, ReadOnlySpan<double> s, double volume, Span<double> f)
+    {
+        for (var a = 0; a < slope.Length; a += 2) { f[a] += volume * (slope[a] * s[0] + slope[a + 1] * s[3]); f[a + 1] += volume * (slope[a + 1] * s[1] + slope[a] * s[3]); }
+    }
+
+    /// <summary>A plane's values for the joints' movements, in the file's units; false when a load on it is of a kind not worked out yet.</summary>
+    public bool Work(int at, double[][] u, double[] factors, Span<double> values)
+    {
+        var el = members.Planes[at];
+        if (el.Why is not null) return false;
+        var m = members.Materials[el.Material];
+        var n = el.Joints.Length;
+        // a triangle is a four-sided one whose last two corners are one joint
+        Span<int> joint = [el.Joints[0], el.Joints[1], el.Joints[n - 1], el.Joints[2]];
+        Span<double> x = stackalloc double[8], d = stackalloc double[8];
+        for (var c = 0; c < 4; c++)
+            for (var k = 0; k < 3; k++)
+            {
+                var far = members.Xyz[3 * joint[c] + k] - members.Xyz[3 * joint[0] + k];
+                for (var a = 0; a < 2; a++) { x[2 * c + a] += el.Axes[3 * a + k] * far; d[2 * c + a] += el.Axes[3 * a + k] * u[joint[c]][k]; }
+            }
+        double warm = 0;
+        foreach (var load in el.Loads) if (load.Kind == SolvedMembers.LoadKind.Temperature) warm += factors[load.Pattern] * load.Values[0] * m.Alpha;
+        void Stress(ReadOnlySpan<double> e, Span<double> s, double warm = 0)
+        {
+            double a = e[0] - warm, b = e[1] - warm;
+            if (el.Strain) { double two = m.E / (1 + m.Nu), all = two * m.Nu / (1 - 2 * m.Nu) * (a + b - warm); s[0] = all + two * a; s[1] = all + two * b; s[2] = all - two * warm; }
+            else { var f = m.E / (1 - m.Nu * m.Nu); s[0] = f * (a + m.Nu * b); s[1] = f * (b + m.Nu * a); s[2] = 0; }
+            s[3] = m.G * e[2];
+        }
+
+        Span<double> slope = stackalloc double[8], axes = stackalloc double[4], inner = stackalloc double[4], mean = stackalloc double[4], e = stackalloc double[3], s = stackalloc double[4], one = stackalloc double[4], push = stackalloc double[4], h = stackalloc double[20];
+        var place = 1 / Math.Sqrt(3);
+        var whole = 0.0;
+        for (var q = 0; q < 4; q++)
+        {
+            double r = Corner[q][0] * place, t = Corner[q][1] * place;
+            var here = Slopes(x, r, t, slope, axes);
+            if (!(here > 0)) return false;
+            Modes(axes, r, t, default, inner);
+            for (var k = 0; k < 4; k++) mean[k] += inner[k] * here;
+            whole += here;
+        }
+        for (var k = 0; k < 4; k++) mean[k] /= whole;
+        for (var q = 0; q < 4 && el.Bends; q++)
+        {
+            double r = Corner[q][0] * place, t = Corner[q][1] * place;
+            var here = Slopes(x, r, t, slope, axes);
+            Modes(axes, r, t, mean, inner);
+            e.Clear(); Strain(slope, d, e); Stress(e, s, warm);
+            push.Clear(); Push(inner, s, here, push);
+            for (var i = 0; i < 4; i++) h[5 * i + 4] -= push[i];
+            for (var i = 0; i < 4; i++)
+            {
+                one.Clear(); one[i] = 1; e.Clear(); Strain(inner, one, e); Stress(e, s);
+                push.Clear(); Push(inner, s, here, push);
+                for (var k = 0; k < 4; k++) h[5 * k + i] += push[k];
+            }
+        }
+        one.Clear();
+        if (el.Bends) SolvedSolids.Solve(h, one);
+
+        Span<double> flat = stackalloc double[8], part = stackalloc double[4], force = stackalloc double[12];
+        for (var q = 0; q < 4; q++)
+        {
+            double r = Corner[q][0] * place, t = Corner[q][1] * place;
+            var here = Slopes(x, r, t, slope, axes) * el.Thickness;
+            Modes(axes, r, t, mean, inner);
+            e.Clear(); Strain(slope, d, e); Strain(inner, one, e); Stress(e, s, warm);
+            Push(slope, s, here, flat);
+            for (var a = 0; a < 4; a++) part[a] += here * (1 + Corner[a][0] * r) * (1 + Corner[a][1] * t) / 4;
+        }
+        for (var c = 0; c < 4; c++) for (var k = 0; k < 3; k++) force[3 * c + k] = el.Axes[k] * flat[2 * c] + el.Axes[3 + k] * flat[2 * c + 1];
+        foreach (var load in el.Loads)
+        {
+            if (factors[load.Pattern] == 0 || load.Kind == SolvedMembers.LoadKind.Temperature) continue;
+            if (load.Kind != SolvedMembers.LoadKind.SelfWeight) return false;
+            for (var c = 0; c < 4; c++) force[3 * c + load.Axis] -= factors[load.Pattern] * load.Values[0] * m.Weight * part[c];
+        }
+        values[..(n * PerJoint)].Clear();
+        for (var c = 0; c < 4; c++)
+        {
+            var to = c < 2 ? c : c == 3 ? 2 : n - 1;
+            var row = values.Slice(to * PerJoint, PerJoint);
+            for (var k = 0; k < 3; k++) row[4 + k] += force[3 * c + k];
+            if (n == 3 && c >= 2) continue; // the two corners at one joint have no slopes there
+            Slopes(x, Corner[c][0], Corner[c][1], slope, axes);
+            Modes(axes, Corner[c][0], Corner[c][1], mean, inner);
+            e.Clear(); Strain(slope, d, e); Strain(inner, one, e); Stress(e, row[..4], warm);
+        }
+        return true;
+    }
+}

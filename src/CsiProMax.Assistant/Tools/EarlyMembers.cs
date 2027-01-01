@@ -26,10 +26,10 @@ internal static class EarlyMembers
     private const int ModesListed = 12;
 
     /// <summary>A place where members are cut: whose joint forces are added up, about where, and how the six sums become the table's values.</summary>
-    private sealed record Cut(string[] Who, string Location, string[] After, List<(int Element, int Corner, double X, double Y, double Z)> At, Func<double[], double[]> As);
+    private sealed record Cut(string[] Who, string Location, string[] After, List<(int Element, int Corner, double X, double Y, double Z, double S, double[]? Edge)> At, Func<double[], double[]> As);
 
     /// <summary>A vertical area of the model with its labels, in the units shown.</summary>
-    private sealed record Wall(string Story, string Label, string Pier, double Thick, (double X, double Y) A, (double X, double Y) B, double Low, double High, IReadOnlyList<(double X, double Y, double Z)> Corners)
+    private sealed record Wall(string Name, string Story, string Label, string Pier, double Thick, (double X, double Y) A, (double X, double Y) B, double Low, double High, IReadOnlyList<(double X, double Y, double Z)> Corners)
     {
         public double Long => Math.Sqrt((B.X - A.X) * (B.X - A.X) + (B.Y - A.Y) * (B.Y - A.Y));
         public List<int> Elements { get; } = [];
@@ -80,6 +80,7 @@ internal static class EarlyMembers
         int F(int k) { if (!frameAt.TryGetValue(k, out var at)) { frameAt[k] = at = frameList.Count; frameList.Add(k); } return at; }
         int S(int k) { if (!shellAt.TryGetValue(k, out var at)) { shellAt[k] = at = shellList.Count; shellList.Add(k); } return ~at; }
 
+        ILookup<(long, long, long), int>? plan = null; ILookup<int, (bool Frame, int Element, int Corner)>? meeting = null;
         var piers = Piers(); var spandrels = Spandrels(); var reactions = Reactions(); var stories = Stories();
         if (piers.Count + spandrels.Count + reactions.Count + stories.Count == 0) return tables;
 
@@ -154,9 +155,9 @@ internal static class EarlyMembers
         void Add(int set, string[] fields)
         {
             var cuts = sets[set];
-            // a member that is not worked out in one load case is left out in all, so a combination never lacks a part of it
-            var missing = Enumerable.Range(0, cuts.Count).Where(i => order.Any(k => values[k][set][i] is null)).Select(i => string.Join("\t", cuts[i].Who)).ToHashSet();
-            if (set == 3 && missing.Count > 0) return; // a story's sum needs all its members, and the building all its stories
+            // a member that is not worked out in one load case is left out in all, so a combination never lacks a part of it; modes are in no combination
+            var missing = Enumerable.Range(0, cuts.Count).Where(i => order.Any(k => k.Type != "Mode" && values[k][set][i] is null)).Select(i => string.Join("\t", cuts[i].Who)).ToHashSet();
+            if (set == 3 && order.Any(k => values[k][set].Any(v => v is null))) return; // a story's sum needs all its members, and the building all its stories
             List<string[]> rows = [], each = [];
             for (var i = 0; i < cuts.Count;)
             {
@@ -165,7 +166,7 @@ internal static class EarlyMembers
                 if (!missing.Contains(string.Join("\t", cuts[i].Who)))
                     foreach (var key in order)
                         for (var k = i; k < to; k++)
-                            (key.Type == StepRows.Type ? each : rows).Add([.. cuts[k].Who, cases[key.Case], solved.TypeOf(cases[key.Case], ritz), key.Type, key.Number,
+                            if (values[key][set][k] is not null) (key.Type == StepRows.Type ? each : rows).Add([.. cuts[k].Who, cases[key.Case], solved.TypeOf(cases[key.Case], ritz), key.Type, key.Number,
                                 .. cuts[k].Location.Length > 0 ? new[] { cuts[k].Location } : [], .. values[key][set][k]!.Select(Shown), .. cuts[k].After]);
                 i = to;
             }
@@ -177,13 +178,29 @@ internal static class EarlyMembers
         List<Cut> Piers()
         {
             var cuts = new List<Cut>();
-            var withFrames = model.WallLabels().Where(l => l.Type == "f" && l.Pier.Length > 0).Select(l => l.Pier).ToHashSet(StringComparer.Ordinal); // columns in a pier: not seen in ETABS yet
+            var labelled = model.WallLabels().Where(l => l.Type == "f" && l.Pier.Length > 0).ToDictionary(l => l.Name, l => l.Pier, StringComparer.Ordinal);
+            var standing = labelled.Count == 0 ? [] : model.Frames().Where(f => labelled.ContainsKey(f.Name)).ToList();
+            var upright = standing.Count == 0 ? null : Enumerable.Range(0, solved.Members.Frames.Count).ToLookup(k => (long)Math.Floor(X(solved.Members.Frames[k].Frame.I) / near / 1000));
+            // a column of a pier with its pieces, where it stands and its section's area; null for one that leans, whose piece is not in the files or that passes the story
+            (double X, double Y, double Area, List<int> Pieces, double Angle)? Column(FrameRow f, double high, double low)
+            {
+                if (Math.Abs(f.X1 - f.X2) > near || Math.Abs(f.Y1 - f.Y2) > near || Math.Abs(Math.Max(f.Z1, f.Z2) - high) > near || Math.Abs(Math.Min(f.Z1, f.Z2) - low) > near) return null;
+                var cell = (long)Math.Floor(f.X1 / near / 1000);
+                var mine = new[] { cell - 1, cell, cell + 1 }.SelectMany(c => upright![c]).Where(k => solved.Members.Frames[k].Frame is var e && new[] { e.I, e.J }.All(j => Math.Abs(X(j) - f.X1) <= near && Math.Abs(Y(j) - f.Y1) <= near && Z(j) >= low - near && Z(j) <= high + near)).ToList();
+                if (mine.Count == 0) return null;
+                var first = solved.Members.Frames[mine[0]].Frame;
+                return (f.X1, f.Y1, solved.Members.Sections[first.Section].A * unit * unit, mine, first.Angle);
+            }
             for (var i = 0; i + 1 < levels.Count; i++)
-                foreach (var pier in walls.Where(w => w.Pier.Length > 0 && w.Story == levels[i].Name && !withFrames.Contains(w.Pier)).GroupBy(w => w.Pier).OrderBy(g => g.Key, StringComparer.Ordinal))
+                foreach (var key in walls.Where(w => w.Pier.Length > 0 && w.Story == levels[i].Name).Select(w => w.Pier).Concat(standing.Where(f => f.Story == levels[i].Name).Select(f => labelled[f.Name])).Distinct().Order(StringComparer.Ordinal))
                 {
-                    var most = pier.MaxBy(w => w.Long)!;
-                    if (most.Long <= near || pier.Any(w => !w.Whole || w.Elements.Count == 0 || w.Thick <= 0)) continue;
-                    double ex = (most.B.X - most.A.X) / most.Long, ey = (most.B.Y - most.A.Y) / most.Long;
+                    var pier = walls.Where(w => w.Pier == key && w.Story == levels[i].Name).ToList();
+                    var columns = standing.Where(f => f.Story == levels[i].Name && labelled[f.Name] == key).Select(f => Column(f, levels[i].Z, levels[i + 1].Z)).ToList();
+                    // columns alone go by the building's axes when they are not turned (RS3, 2027-01-01); how ETABS takes turned ones has not been seen
+                    if (columns.Any(c => c is null || c.Value.Area <= 0) || pier.Count == 0 && columns.Any(c => c!.Value.Angle != 0)) continue;
+                    var most = pier.MaxBy(w => w.Long);
+                    if (most?.Long <= near || pier.Any(w => !w.Whole || w.Elements.Count == 0 || w.Thick <= 0)) continue;
+                    double ex = most is null ? 1 : (most.B.X - most.A.X) / most.Long, ey = most is null ? 0 : (most.B.Y - most.A.Y) / most.Long;
                     if (ex < -1e-9 || Math.Abs(ex) <= 1e-9 && ey < 0) (ex, ey) = (-ex, -ey); // ETABS's angle goes from -90 to 90
                     var axes = new[] { new[] { 0, 0, 1.0 }, [ex, ey, 0], [-ey, ex, 0] };
                     var pair = new List<Cut>();
@@ -198,15 +215,21 @@ internal static class EarlyMembers
                             var by = Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y)) * w.Thick;
                             all += by; mx += by * (a.X + b.X) / 2; my += by * (a.Y + b.Y) / 2;
                         }
+                        // a column beside the walls counts with its section's own area
+                        foreach (var c in columns) { all += c!.Value.Area; mx += c.Value.Area * c.Value.X; my += c.Value.Area * c.Value.Y; }
                         if (all <= 0) break;
-                        pair.Add(new([levels[i].Name, pier.Key], where, [], Joints(pier.SelectMany(w => w.Elements), z, mx / all, my / all), v => Along(v, axes, sign)));
+                        var (x, y) = (mx / all, my / all);
+                        var at = Joints(pier.SelectMany(w => w.Elements), z, x, y);
+                        foreach (var k in columns.SelectMany(c => c!.Value.Pieces)) foreach (var (j, corner) in new[] { (solved.Members.Frames[k].Frame.I, 0), (solved.Members.Frames[k].Frame.J, 1) })
+                            if (Math.Abs(Z(j) - z) <= near) at.Add((F(k), corner, X(j) - x, Y(j) - y, Z(j) - z, 1, null));
+                        pair.Add(new([levels[i].Name, key], where, [], at, v => Along(v, axes, sign)));
                     }
                     if (pair.Count == 2) cuts.AddRange(pair);
                 }
             return cuts;
         }
 
-        // Beams with a spandrel label, cut at their two ends. Walls with one have not been seen in ETABS yet, nor beams with a length off at an end.
+        // Beams with a spandrel label, cut at their two ends. Beams with a length off at an end have not been seen in ETABS yet.
         List<Cut> Spandrels()
         {
             var labels = model.WallLabels().Where(l => l.Spandrel.Length > 0).ToList();
@@ -215,6 +238,26 @@ internal static class EarlyMembers
             var areas = labels.Where(l => l.Type == "a").Select(l => l.Spandrel).ToHashSet(StringComparer.Ordinal);
             var frames = solved.Members.Frames;
             var cuts = new List<Cut>();
+            // a level panel of its own in a story: cut at its two upright edges, about the middle of each
+            var piecesOf = labels.Where(l => l.Type == "a").ToDictionary(l => l.Name, l => l.Spandrel, StringComparer.Ordinal);
+            foreach (var group in walls.Where(w => piecesOf.ContainsKey(w.Name)).GroupBy(w => (w.Story, Label: piecesOf[w.Name])))
+            {
+                if (group.Count() != 1 || names.ContainsValue(group.Key.Label)) continue; // several panels together have not been seen in ETABS
+                var w = group.First();
+                if (!w.Whole || w.Elements.Count == 0 || w.Corners.Count != 4) continue;
+                var (a, b) = (w.A, w.B);
+                double dx = b.X - a.X, dy = b.Y - a.Y;
+                if (dx < -1e-9 * w.Long || Math.Abs(dx) <= 1e-9 * w.Long && dy < 0) (a, b, dx, dy) = (b, a, -dx, -dy);
+                var axes = new[] { new[] { dx / w.Long, dy / w.Long, 0 }, [0, 0, 1.0], [dy / w.Long, -dx / w.Long, 0] };
+                var pair = new List<Cut>();
+                foreach (var (where, end, sign) in new[] { ("Left", a, -1), ("Right", b, 1) })
+                {
+                    var side = w.Corners.Where(c => Math.Abs(c.X - end.X) <= near && Math.Abs(c.Y - end.Y) <= near).ToList();
+                    if (side.Count != 2) break;
+                    pair.Add(new([group.Key.Story, group.Key.Label], where, [], JointsOf(w.Elements, j => Math.Abs(X(j) - end.X) <= near && Math.Abs(Y(j) - end.Y) <= near, end.X, end.Y, (side[0].Z + side[1].Z) / 2), v => Along(v, axes, sign)));
+                }
+                if (pair.Count == 2) cuts.AddRange(pair);
+            }
             foreach (var group in model.Frames().Where(f => names.ContainsKey(f.Name)).GroupBy(f => (f.Story, Label: names[f.Name])).OrderBy(g => levels.ToList().FindIndex(l => l.Name == g.Key.Story)).ThenBy(g => g.Key.Label, StringComparer.Ordinal))
             {
                 if (group.Count() != 1 || areas.Contains(group.Key.Label)) continue;
@@ -231,14 +274,14 @@ internal static class EarlyMembers
                 var pair = new List<Cut>();
                 foreach (var (where, end, sign) in new[] { ("Left", a, -1), ("Right", b, 1) })
                 {
-                    var at = new List<(int, int, double, double, double)>();
+                    var at = new List<(int, int, double, double, double, double, double[]?)>();
                     foreach (var k in mine) foreach (var (j, corner) in new[] { (frames[k].Frame.I, 0), (frames[k].Frame.J, 1) })
-                        if (Math.Abs(X(j) - end.X) <= near && Math.Abs(Y(j) - end.Y) <= near) at.Add((F(k), corner, 0, 0, 0));
+                        if (Math.Abs(X(j) - end.X) <= near && Math.Abs(Y(j) - end.Y) <= near) at.Add((F(k), corner, 0, 0, 0, 1, null));
                     if (at.Count == 1) pair.Add(new([group.Key.Story, group.Key.Label], where, [], at, v => Along(v, axes, sign)));
                 }
                 if (pair.Count == 2) cuts.AddRange(pair);
             }
-            return cuts;
+            return [.. cuts.OrderBy(c => levels.ToList().FindIndex(l => l.Name == c.Who[0])).ThenBy(c => c.Who[1], StringComparer.Ordinal)];
         }
 
         // The walls that stand at the base, about the middle of their lower edge: the forces themselves, in the building's axes.
@@ -287,18 +330,57 @@ internal static class EarlyMembers
                 {
                     var at = Joints(by[i].Shells, z, 0, 0);
                     foreach (var k in by[i].Frames) foreach (var (j, corner) in new[] { (frames[k].Frame.I, 0), (frames[k].Frame.J, 1) })
-                        if (Math.Abs(Z(j) - z) <= near) at.Add((F(k), corner, X(j), Y(j), 0));
+                        if (Math.Abs(Z(j) - z) <= near) at.Add((F(k), corner, X(j), Y(j), 0, 1, null));
                     cuts.Add(new([levels[i].Name], where, [], at, v => [sign * v[2], sign * v[0], sign * v[1], sign * v[5], sign * v[3], sign * v[4]]));
                 }
             return cuts;
         }
 
-        List<(int, int, double, double, double)> Joints(IEnumerable<int> elements, double z, double x, double y)
+        // The joints that lie on an element's edge between its two ends: the program ties them to the two, so what other elements put on them goes into the
+        // element's own ends by how near they are (as a beam between the two would carry it), and is no part of what is cut there. Every value of two walls with
+        // a panel between them, whose lower corners stand on the walls' edges (RS3, 2027-01-01).
+        IEnumerable<(int Joint, double Share)> Held(int from, int to)
         {
-            var at = new List<(int, int, double, double, double)>();
+            long Cell(double v) => (long)Math.Floor(v / (1000 * near));
+            plan ??= Enumerable.Range(0, solved.Members.Xyz.Length / 3).ToLookup(j => (Cell(X(j)), Cell(Y(j)), Cell(Z(j))));
+            double[] a = [X(from), Y(from), Z(from)], d = [X(to) - a[0], Y(to) - a[1], Z(to) - a[2]];
+            var length = Math.Sqrt(d.Sum(v => v * v));
+            (long, long) Range(int k) => (Cell(Math.Min(a[k], a[k] + d[k]) - near), Cell(Math.Max(a[k], a[k] + d[k]) + near));
+            var (x0, x1) = Range(0); var (y0, y1) = Range(1); var (z0, z1) = Range(2);
+            for (var i = x0; i <= x1; i++) for (var k = y0; k <= y1; k++) for (var n = z0; n <= z1; n++)
+                foreach (var j in plan[(i, k, n)])
+                {
+                    double px = X(j) - a[0], py = Y(j) - a[1], pz = Z(j) - a[2], t = (px * d[0] + py * d[1] + pz * d[2]) / length;
+                    if (t > near && t < length - near && px * px + py * py + pz * pz - t * t <= near * near) yield return (j, t / length);
+                }
+        }
+
+        // every element's end at each joint
+        ILookup<int, (bool Frame, int Element, int Corner)> Meeting() => meeting ??= Enumerable.Range(0, solved.Members.Frames.Count).SelectMany(k => new[] { (J: solved.Members.Frames[k].Frame.I, Of: (true, k, 0)), (J: solved.Members.Frames[k].Frame.J, Of: (true, k, 1)) })
+            .Concat(Enumerable.Range(0, shells.Count).SelectMany(k => shells[k].Joints.Select((j, c) => (J: j, Of: (false, k, c))))).ToLookup(x => x.J, x => x.Of);
+
+        // The ends at a level, or at the end of a spandrel, of some shell elements, with their arms about a place.
+        List<(int, int, double, double, double, double, double[]?)> Joints(IEnumerable<int> elements, double z, double x, double y) => JointsOf(elements, j => Math.Abs(Z(j) - z) <= near, x, y, z);
+        List<(int, int, double, double, double, double, double[]?)> JointsOf(IEnumerable<int> elements, Func<int, bool> cut, double x, double y, double z)
+        {
+            var at = new List<(int, int, double, double, double, double, double[]?)>();
+            var held = new HashSet<(int, int)>();
             foreach (var k in elements)
                 for (var c = 0; c < shells[k].Joints.Length; c++)
-                    if (shells[k].Joints[c] is var j && Math.Abs(Z(j) - z) <= near) at.Add((S(k), c, X(j) - x, Y(j) - y, Z(j) - z));
+                {
+                    var js = shells[k].Joints; var j = js[c];
+                    if (!cut(j)) continue;
+                    at.Add((S(k), c, X(j) - x, Y(j) - y, Z(j) - z, 1, null));
+                    foreach (var other in new[] { js[(c + 1) % js.Length], js[(c + js.Length - 1) % js.Length] })
+                        if (!cut(other) && held.Add((Math.Min(j, other), Math.Max(j, other))))
+                            foreach (var (on, share) in Held(other, j))
+                            {
+                                double[] edge = [X(j) - X(other), Y(j) - Y(other), Z(j) - Z(other)];
+                                foreach (var (frame, element, corner) in Meeting()[on]) at.Add((frame ? F(element) : S(element), corner, X(j) - x, Y(j) - y, Z(j) - z, share, edge));
+                                // what moves the joint's own mass in a mode does not go through the tie
+                                if (solved.Massed?[on] != false) at.Add((F(solved.Members.Frames.Count + on), 0, X(j) - x, Y(j) - y, Z(j) - z, share, edge));
+                            }
+                }
             return at;
         }
     }
@@ -307,12 +389,22 @@ internal static class EarlyMembers
     private static double[]? Sum(Cut cut, double[]?[] forces, int frames)
     {
         var v = new double[6];
-        foreach (var (element, corner, x, y, z) in cut.At)
+        foreach (var (element, corner, x, y, z, s, along) in cut.At)
         {
             if (forces[element >= 0 ? element : frames + ~element] is not { } f) return null;
-            double fx = f[6 * corner], fy = f[6 * corner + 1], fz = f[6 * corner + 2];
+            double fx = f[6 * corner], fy = f[6 * corner + 1], fz = f[6 * corner + 2], mx = f[6 * corner + 3], my = f[6 * corner + 4], mz = f[6 * corner + 5];
+            if (along is not null)
+            {
+                // on an edge, s of the way to its end: the end's share as a beam bends, and evenly along the edge and about it
+                var length = Math.Sqrt(along[0] * along[0] + along[1] * along[1] + along[2] * along[2]);
+                double ex = along[0] / length, ey = along[1] / length, ez = along[2] / length, pull = (fx * ex + fy * ey + fz * ez), twist = mx * ex + my * ey + mz * ez;
+                double move = s * s * (3 - 2 * s), turn = 6 * s * (1 - s) / length, lean = length * s * s * (s - 1), bend = s * (3 * s - 2);
+                var (gx, gy, gz) = (move * fx + (s - move) * pull * ex + turn * (my * ez - mz * ey), move * fy + (s - move) * pull * ey + turn * (mz * ex - mx * ez), move * fz + (s - move) * pull * ez + turn * (mx * ey - my * ex));
+                (mx, my, mz) = (bend * mx + (s - bend) * twist * ex + lean * (ey * fz - ez * fy), bend * my + (s - bend) * twist * ey + lean * (ez * fx - ex * fz), bend * mz + (s - bend) * twist * ez + lean * (ex * fy - ey * fx));
+                (fx, fy, fz) = (gx, gy, gz);
+            }
             v[0] += fx; v[1] += fy; v[2] += fz;
-            v[3] += f[6 * corner + 3] + y * fz - z * fy; v[4] += f[6 * corner + 4] + z * fx - x * fz; v[5] += f[6 * corner + 5] + x * fy - y * fx;
+            v[3] += mx + y * fz - z * fy; v[4] += my + z * fx - x * fz; v[5] += mz + x * fy - y * fx;
         }
         return cut.As(v);
     }
@@ -354,7 +446,7 @@ internal static class EarlyMembers
         {
             if (corners.Count < 3) continue;
             var (a, b) = Ends(corners);
-            var wall = new Wall(story, label, labels.GetValueOrDefault(name, ""), thick.GetValueOrDefault(section), a, b, corners.Min(c => c.Z), corners.Max(c => c.Z), corners);
+            var wall = new Wall(name, story, label, labels.GetValueOrDefault(name, ""), thick.GetValueOrDefault(section), a, b, corners.Min(c => c.Z), corners.Max(c => c.Z), corners);
             if (wall.Long > near) walls.Add(wall);
         }
         return walls;
