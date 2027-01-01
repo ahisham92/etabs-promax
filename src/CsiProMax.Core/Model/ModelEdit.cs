@@ -299,7 +299,12 @@ public static class ModelEdit
         var tilt = Math.Atan2(plan, Math.Abs(b.Z - a.Z)) * 180 / Math.PI; // 0 upright, 90 level
         var (kind, prefix) = brace ? (LineKind.Brace, "D") : flat || 90 - tilt <= fromHorizontal + 1e-9 ? (LineKind.Beam, "B") : tilt <= fromVertical + 1e-9 ? (LineKind.Column, "C") : (LineKind.Brace, "D");
         var i = m.PointAt(low.X, low.Y, lowDrop); var j = plan <= Tolerance && Math.Abs(lowDrop - highDrop) <= Tolerance ? i : m.PointAt(high.X, high.Y, highDrop);
-        return m.AssignLine(kind, i, j, top - bottom, prefix, m.Stories[top].Name, section);
+        if (section == "None" && m.Target is ("" or ProgramOptions.Etabs)) return NullFrames.Add(m, i, bottom, j, top);
+        var made = m.AssignLine(kind, i, j, top - bottom, prefix, m.Stories[top].Name, section);
+        // A beam between two heights has ETABS's three stations at least, as a brace has, not a largest spacing (F12 and F17 of refused-5).
+        if (kind == LineKind.Beam && !flat && m.Target is ("" or ProgramOptions.Etabs))
+            foreach (var words in made.Extra) if (words.IndexOf("MAXSTASPC") is var k and >= 0) (words[k], words[k + 1]) = ("MINNUMSTA", "3");
+        return made;
     }
 
     /// <summary>The diaphragm a new floor starts with. ETABS gives it none, drawn by hand (A8 of refused-3) or by code, whatever diaphragms
@@ -324,6 +329,13 @@ public static class ModelEdit
         // ETABS 23.2 has no ramp object: an area on a sloping plane is a wall, with the section it was drawn with (R41 on
         // Ahmed's run copy, 2026-12-06: AreaObj.AddByCoord on a 45-degree plane up one story gave wall W226, section D600).
         var kind = tilt <= fromHorizontal + 1e-9 ? AreaKind.Floor : AreaKind.Wall;
+        // A wall or ramp of ETABS's has three or four corners; it refuses more (A05 and A11 of refused-5), and keeps a sloped area of five as
+        // a floor (A20).
+        if (kind == AreaKind.Wall && corners.Count > 4 && m.Target is ("" or ProgramOptions.Etabs))
+        {
+            if (90 - tilt <= fromVertical + 1e-9) throw new ArgumentException($"An upright area of {corners.Count} corners is not one the program draws: its walls have three or four. Draw it as two.");
+            kind = AreaKind.Floor;
+        }
         var upright = 90 - tilt <= fromVertical + 1e-9;
         var top = levels.Max();
         var names = corners.Select((c, k) => m.PointAt(c.X, c.Y, places[k].Below).Name).ToList();
@@ -334,11 +346,10 @@ public static class ModelEdit
     private static AreaAssign AssignArea(this StructuralModel m, AreaKind kind, List<string> names, List<int> below, string prefix, string story, string section, string? diaphragm)
     {
         // An area drawn with Property None is ETABS's null area: AREA "A1" AREA, its own labels, MIDDLE and no mesh words
-        // (W13 of 2026-12-17 and F6 of refused-3, level; N2 of refused-4, an upright one from a story to the next).
+        // (W13 of 2026-12-17 and F6 of refused-3, level; N2 of refused-4, an upright one from a story to the next;
+        // any other shape the same way, 2027-01-01).
         if (section == "None" && m.Target is "" or "etabs")
         {
-            var upright = kind == AreaKind.Wall && below.SequenceEqual([1, 1, 0, 0]) && names[0] == names[3] && names[1] == names[2];
-            if (!upright && (kind != AreaKind.Floor || below.Any(b => b != 0))) throw new ArgumentException("An area with no section is level, or an upright rectangle from one story to the next.");
             (kind, prefix, diaphragm) = (AreaKind.Null, "A", null);
         }
         var area = m.Areas.Find(a => a.Kind == kind && a.PointNames.SequenceEqual(names) && a.StoriesBelow.SequenceEqual(below));
@@ -469,7 +480,11 @@ public static class ModelEdit
     /// SAP2000 file, 2026-12-31: a frame at a height without a level was refused, drawn or imported.)</summary>
     internal static (int Level, double Below)[] PlacesOf(this StructuralModel m, IReadOnlyList<double> heights)
     {
-        if (m.Target != ProgramOptions.Sap2000 || m.Stories.Count == 0) return [.. m.LevelsOf(heights).Select(l => (l, 0.0))];
+        // ETABS has joints between its levels too: each hangs under the lowest level above it (the release after 0.5.2, Ahmed 2027-01-01). One
+        // above the top story is that far over it, and one under the base hangs under the base's own level (F14 and F15 of refused-5). Not where
+        // towers' levels differ.
+        var between = m.Target is "" or ProgramOptions.Etabs && m.Stories.Count > 1 && m.BaseOf(m.Stories.Count - 1) == 0 && m.LevelsAt(heights, 1e-4) is null;
+        if (m.Target != ProgramOptions.Sap2000 && !between || m.Stories.Count == 0) return [.. m.LevelsOf(heights).Select(l => (l, 0.0))];
         return [.. heights.Select(z =>
         {
             var at = Enumerable.Range(0, m.Stories.Count).FirstOrDefault(i => m.Elevation(i) >= z - 1e-4, m.Stories.Count - 1);

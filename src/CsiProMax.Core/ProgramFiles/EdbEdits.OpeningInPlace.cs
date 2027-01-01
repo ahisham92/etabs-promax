@@ -45,5 +45,18 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>An area just drawn with no section made an opening, as the program's Draw and SetOpening left O01 to O06 of refused-5
+    /// (2027-01-01): of any corners, on joints the file has or not, either way round, level or upright. Both kinds share one
+    /// list of bays, so only the area's own record says it is an opening.</summary>
+    public void NullAreaToOpening(string area)
+    {
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", ShellFormat);
+        var f = shell.Items!;
+        if (f[SBayList].Number != NullAreaBayKind) throw Refused($"making area {area} an opening: it has a section");
+        f[SOpening].Number = 1;
+        if (shell.Field("InsertionTop") is { } top) top.Number = 0;
+        Changed();
+    }
+
     const int FloorBayKind = 2;
 }

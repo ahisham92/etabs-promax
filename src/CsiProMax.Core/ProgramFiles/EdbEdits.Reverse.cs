@@ -30,10 +30,22 @@ public sealed partial class EdbEdits
         TurnRound(frame, record);
         foreach (var o in more) TurnRound(o.Field("Name")?.Text ?? frame, o);
 
+        // The same beam of another story, reversed before it, has left its bay there: one label for both (B26 of REV1, 2027-01-01).
+        var there = NewLabel is { } to ? bays.FindIndex(b => Is(b, "LineBay", 1) && b.Items![1].Text == to && b.Items[4].Number == old.Items![5].Number && b.Items[5].Number == old.Items[4].Number) : -1;
+        var mine = there < 0 ? null : bays[there];
         if (!shared)
         {
             bays.RemoveAt(bay - 1);
             foreach (var o in frames) if (OnBeamBays(o) && o.Items![FBay].Number > bay) o.Items[FBay].Number--;
+        }
+        if (mine is not null)
+        {
+            NewLabel = null;
+            there = bays.IndexOf(mine) + 1;
+            f[FBay].Number = there;
+            foreach (var o in more) o.Items![FBay].Number = there;
+            Changed();
+            return;
         }
         var fresh = Fresh(old);
         SetText(fresh.Items![1], BayLabel(bays, "B"));
@@ -55,19 +67,34 @@ public sealed partial class EdbEdits
     {
         var f = record.Items!;
         if (!OnBeamBays(record)) throw Refused($"reversing frame {frame}, which is not a beam; ETABS's own saves (X01, X02) reversed level beams");
-        if (f[FAngle].Double != 0) throw Refused($"reversing beam {frame}, turned about its axis; ETABS's own saves (X01, X02) reversed beams at 0");
+        // One turned about its axis keeps its angle, its axes worked out again from the other end (B18 of REV1, 30 degrees, 2027-01-01).
+        var angle = f[FAngle].Double;
+        if (angle != 0 && !IsEtabsFile) throw Refused($"reversing beam {frame}, turned about its axis; ETABS's own saves (X01, X02) reversed beams at 0");
+        if (angle != 0) SetFrameAngle(frame, 0);
         var curve = f[FCurve].Items!;
-        if (curve[6].Items![0].Double != curve[6].Items![1].Double) throw Refused($"reversing beam {frame}, which is not level");
+        var level = curve[6].Items![0].Double == curve[6].Items![1].Double;
+        if (!level && !IsEtabsFile) throw Refused($"reversing beam {frame}, which is not level");
         if (f[FJoints].Items is not { Count: 2 } ends) throw NoTemplate("a frame's two joints");
         var axes = f[FAxes].Items;
-        if (axes is not { Count: 9 } || axes[6].Double != 0 || axes[8].Double != 0) throw Refused($"reversing beam {frame}, whose axis 1 is not level");
+        if (axes is not { Count: 9 } || level && (axes[6].Double != 0 || axes[8].Double != 0)) throw Refused($"reversing beam {frame}, whose axis 1 is not level");
 
         (ends[0].Number, ends[1].Number) = (ends[1].Number, ends[0].Number);
         // Axes 1 and 3 as they were, turned round to the last digit (X02: 0.9450865082782979 and ...78 stay apart); axis 2's
         // zeros take the signs BeamAxes gives (X01: -0 to 0).
-        var turned = new[] { 0, 2, 3, 5 }.Select(k => -axes[k].Double).ToArray();
-        BeamAxes(f[FAxes], turned[0], turned[2]);
-        for (var k = 0; k < 4; k++) SetDouble(axes[new[] { 0, 2, 3, 5 }[k]], turned[k]);
+        if (level)
+        {
+            var turned = new[] { 0, 2, 3, 5 }.Select(k => -axes[k].Double).ToArray();
+            BeamAxes(f[FAxes], turned[0], turned[2]);
+            for (var k = 0; k < 4; k++) SetDouble(axes[new[] { 0, 2, 3, 5 }[k]], turned[k]);
+        }
+        // One between two heights: axis 2 stays up its slope, axes 1 and 3 turn (as D1 of REV1, a brace).
+        else foreach (var k in new[] { 0, 2, 3, 5, 6, 8 }) SetDouble(axes[k], 0.0 - axes[k].Double);
+        if (angle != 0) SetFrameAngle(frame, angle);
+        // A curved one's points run the other way (B24 of REV1, a circular curve: its two ends change places).
+        if (curve[0].Number != 0)
+            for (var k = 4; k <= 6; k++)
+                if (curve[k].Items is { Count: > 2 } points)
+                    if (curve[0].Number == 1) (points[0], points[1]) = (points[1], points[0]); else points.Reverse();
         // Its hinges, of any kind, stay where they are along it (as the Engine's reverse keeps them): each one's relative
         // distance (field 2 of the hinge, as AddFrameHinge writes it) becomes 1 - x, and the list runs the other way so it
         // stays in order along the frame.

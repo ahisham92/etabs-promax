@@ -130,7 +130,7 @@ public sealed partial class EdbEdits
         var sloping = safe20 && a[SOpening].Number == 0 && a[SKind].Number == 2 && a[SBayList].Number == WallBayKind;
         if (sloping) NotProven($"sloping wall {name} deleted");
         if (safe20 && !sloping && a[SOpening].Number == 0 && a[SKind].Number is not (FloorKind or WallKind)) throw Refused($"deleting area {name} of kind {a[SKind].Number} in {Model.File.Program.Trim()} 20.1's own file; its floors, walls and openings are proven");
-        if (bayList == FloorBayList - (safe20 ? 1 : 0) && a[SOpening].Number == 0 && a[SKind].Number != FloorKind) throw Refused($"deleting area {name} of kind {a[SKind].Number}; floors, walls and openings are proven");
+        if (bayList == FloorBayList - (safe20 ? 1 : 0) && a[SOpening].Number == 0 && a[SKind].Number != FloorKind && !(a[SKind].Number == 2 && a[SBayList].Number == FloorBayKind)) throw Refused($"deleting area {name} of kind {a[SKind].Number}; floors, walls and openings are proven");
         var bays = Model.Section(BaysSection).Items![bayList].Items
             ?? throw Refused($"deleting area {name}, whose bay list {bayList} is empty");
         var bay = (int)a[SBay].Number;
