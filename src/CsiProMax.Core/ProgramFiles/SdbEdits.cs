@@ -4784,6 +4784,8 @@ public sealed partial class SdbEdits
             f[FMesh].Number = overwrites.Count + 1;
         }
         else if (concreteList is { Items: not null }) f[FOverwrite].Number = 1;
+        // A copied frame of no section says No Design; SAP2000 puts From Material back for one with a section (J1 of refusals-sap, 2027-01-01).
+        else if (sectionPlace > 0 && f[FOverwrite].Number == 9) f[FOverwrite].Number = frames.FirstOrDefault(x => x.Items![FSection].Number == sectionPlace && x.Items[FOverwrite].Number is 1 or 2)?.Items![FOverwrite].Number ?? 2;
         NewObject(frame, FFlags, FFlags2);
         SetDouble(f[FLength], length);
         SetDouble(f[FLength2], length);
