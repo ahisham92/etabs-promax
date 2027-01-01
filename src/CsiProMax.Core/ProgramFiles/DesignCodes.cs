@@ -95,7 +95,7 @@ public static partial class EdbSave
     {
         foreach (var d in ProgramForms.Designs(ProgramOptions.Etabs))
         {
-            if (d.Kind == "steel") continue;
+            if (d.Kind == "steel" || d.Kind == "joist" && !ProgramForms.SaysJoistCode(now)) continue;
             var (from, to) = d.E2kHeading is null ? (ProgramForms.Code(was, d.Kind), ProgramForms.Code(now, d.Kind))
                 : (ProgramForms.E2kPreferences(was, d.Kind).GetValueOrDefault("CODE") ?? "", ProgramForms.E2kPreferences(now, d.Kind).GetValueOrDefault("CODE") ?? "");
             if (from.Length == 0 || to.Length == 0 || from == to) continue;
@@ -108,7 +108,7 @@ public static partial class EdbSave
     /// <summary>The joists' code read back from the written file: it has no line the comparison of the texts would show.</summary>
     static IEnumerable<string> JoistCodeDifferences(StructuralModel target, ProgramModel written)
     {
-        if (ProgramForms.Code(target, "joist") is { Length: > 0 } want && EdbModel.DesignCodeOf(written.Section(8), "joist") is { } got && got.Text != ProgramForms.CodeInFile(ProgramOptions.Etabs, want))
+        if (ProgramForms.SaysJoistCode(target) && ProgramForms.Code(target, "joist") is { Length: > 0 } want && EdbModel.DesignCodeOf(written.Section(8), "joist") is { } got && got.Text != ProgramForms.CodeInFile(ProgramOptions.Etabs, want))
             yield return $"the steel joist design code is {got.Text} in the file, {want} in the Engine";
         foreach (var d in PreferencesBesideTextDifferences(target, written)) yield return d; // DesignPreferences.cs
     }
