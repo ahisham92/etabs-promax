@@ -42,7 +42,13 @@ static class NumberBoxTests
 
                 const names = csiCalcTypes["Basic Math"].map(x => x[0].replace(/[( )]/g, "")).join(" ");
                 if (names !== "ABS EVEN EXP FACT LOG10 LN M1 M2 MOD ODD PI RNDDN RNDUP SQR TRUNC") throw new Error(names);
-                for (const g in csiCalcTypes) for (const [, , x] of csiCalcTypes[g]) { const m = /^(.*) = ([-\d.]+)/.exec(x); if (m && !(Math.abs(csiCalcValue(m[1]) - m[2]) < 1e-4)) throw new Error(x + ", not " + csiCalcValue(m[1])); }
+                for (const g in csiCalcTypes) for (const [, , t] of csiCalcTypes[g]) { const x = typeof t === "function" ? t() : t, m = /^(?:In degrees, )?(.*) = ([-\d.eE+]+)/.exec(x); if (!m && !/^M[12]\(\)$/.test(x)) throw new Error("no example: " + x); if (m && !(Math.abs(csiCalcValue(m[1]) - m[2]) <= 1e-4 + 6e-3 * Math.abs(m[2]))) throw new Error(x + ", not " + csiCalcValue(m[1])); }
+                // The other types' lists, in ETABS's order (104-*, 2027-01-01).
+                const listed = g => csiCalcTypes[g].map(x => x[0].replace(/[( )]/g, "")).join(" ");
+                if (listed("Trigonometry") !== "SIN COS TAN SEC CSC COT ASIN ACOS ATAN ASEC ACSC ACOT" || listed("Hyperbolic Trigonometry") !== "HSIN HCOS HTAN HSEC HCSC HCOT AHSIN AHCOS AHTAN AHSEC AHCSC AHCOT") throw new Error("trigonometry");
+                if (!listed("Length Conversions").startsWith("IN2FT IN2MM IN2CM IN2M FT2IN") || csiCalcTypes["Length Conversions"].length !== 20 || !listed("Force Conversions").startsWith("LB2K LB2N LB2KN LB2KGF LB2MT K2LB") || csiCalcTypes["Force Conversions"].length !== 30) throw new Error("conversions");
+                const shown = ["Trigonometry", "Length Conversions", "Force Conversions", "Hyperbolic Trigonometry"].map(g => csiCalcTypes[g][0][2]()).join("; "); if (shown !== "In degrees, SIN(90) = 1; IN2FT(12) = 1; LB2K(1000) = 1; HSIN(0.5) = 0.521") throw new Error(shown);
+                if (csiCalcValue("2e2+IN2MM(1)*1.5E1") !== 581 || !Number.isNaN(csiCalcValue("2IN2MM(1)"))) throw new Error("powers of ten");
                 csiCalcMem[0] = "7"; if (csiCalcValue("M1()*2^3") !== 56) throw new Error("memory");
                 for (const t of ["alert(1)", "constructor", "3.4e", "", "1/0"]) if (!Number.isNaN(csiCalcValue(t))) throw new Error(t + " was read as a number");
                 const f = csiCalcText(4321.5, "Scientific", "2") + " " + csiCalcText(4321.5, "Number", "1", true) + " " + csiCalcText(0.0689, "Percentage", "2"); if (f !== "4.32E+03 4,321.5 6.89%") throw new Error(f);

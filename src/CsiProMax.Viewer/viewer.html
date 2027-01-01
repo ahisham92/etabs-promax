@@ -12217,13 +12217,13 @@ function infoMass(kind) {
 // The polar inertia in cm⁴ or in⁴, 6.104E+12 as the program writes a large number.
 function infoPolar(v) {
   const l = infoUnits().l, k = {m: 100, mm: 0.1, cm: 1, ft: 12, in: 1}[l.toLowerCase()], x = v * Math.pow(k || 1, 4);
-  return {v: Math.abs(x) >= 1e10 ? x.toExponential(3).toUpperCase().replace(/E\+(\d)$/, "E+0$1") : String(+x.toPrecision(10)), unit: (k ? /^(ft|in)$/i.test(l) ? "in" : "cm" : l) + "⁴"};
+  return {v: Math.abs(x) >= (program === "etabs" ? 1e12 : 1e10) ? x.toExponential(3).toUpperCase().replace(/E\+(\d)$/, "E+0$1") : String(+x.toPrecision(12)), unit: (k ? /^(ft|in)$/i.test(l) ? "in" : "cm" : l) + "⁴"};
 }
 const infoRo = {ro: true}, infoPick = (key, options) => ({key, type: "select", options}), infoYesNo = key => infoPick(key, ["No", "Yes"]);
 function infoJointRows(o, now, ends, labels) {
   const D = infoLen(), link = o.other === "link", names = ends.map((q, i) => { if (link) return labels[i].replace(/@.*$/, ""); const j = (now && now.joints) || {}, n = labels[i]; return j[n] || (n in j ? "" : Object.keys(j).length ? "" : n); });
   const at = q => q.map(v => infoLenText(D.show(v))).join("; ") + (D.label ? " " + D.label : "");
-  return pr("Joints", names.join("; "), names.map((n, i) => pr((o.type === "f" ? "End " + (i ? "J" : "I") : "Joint " + (i + 1)) + ": " + (link ? "Joint " : "") + n, at(ends[i]), null, null, infoRo)), null, {open: true});
+  return pr("Joints", names.join("; "), names.map((n, i) => pr((o.type === "f" ? "End " + (i ? "J" : "I") : "Joint " + (i + 1)) + ": " + (link || o.type === "f" && program === "etabs" && n ? "Joint " : "") + n, at(ends[i]), null, null, infoRo)), null, {open: true});
 }
 const infoLenText = v => num(+v);
 function infoGeometry(o, now, ends, labels) {
@@ -12250,6 +12250,9 @@ const infoTable = (now, t) => ((now.tables || {})[t] || []);
 const infoOffsets = {Mirror2: "No", Mirror3: "No", OffsetCSys: "Local", NoTransform: "Yes"};
 // A frame's insertion point row: the table's, else what the file's words say.
 const infoInsertion = now => { const w = now.words || {}, r = infoTable(now, "Frame Assignments - Insertion Point")[0]; return {...infoOffsets, ...(infoYes(w.TRANSFORMSTIFF) ? {NoTransform: "No"} : {}), ...(/global/i.test(w.OFFSETSYS || "") ? {OffsetCSys: "Global"} : {}), ...(r || {})}; };
+// A concrete column's and a wall's reinforcement for creep (103-column-assignments, 103-wall-assignments, 2027-01-01); what stands under the closed row is in no picture.
+const infoConcrete = (o, L) => { const m = ((L.pd.frame_sections || []).find(s => s.name === o.section) || {}).material; return /^concrete/i.test(((L.defs.materials || []).find(x => x.name === m) || {}).type || ""); };
+const infoCreep = (row, form) => { const own = /^user/i.test(row.RebarOpt || row.RebarOption || ""); return pr("Rebar Ratio", own ? "User Specified" : "From Design", [pr("User Specified Ratio", own ? infoNum(row.UserRatio) : "None", null, null, {form})], null, {form}); };
 function infoFrameRows(o, L, now) {
   const w = now.words || {}, T = "Frame Assignments - ", tb = t => infoTable(now, T + t)[0] || {}, etabs = program === "etabs", DS = etDU("secLen"), DM = infoMass("massLen"), F = infoUnits().f;
   const sections = L.defs.frame_sections.map(s => s.name), ends = ["P", "V2", "V3", "T", "M2", "M3"], ri = now.release_i || [], rj = now.release_j || [], fix = Object.entries(now.partial_fixity || {});
@@ -12283,6 +12286,7 @@ function infoFrameRows(o, L, now) {
     // A column's form has Pier and a beam's Spandrel; a brace's neither, unless it has the label.
     etabs && (wall || now.pier) ? pr("Pier", now.pier || "None", null, labels("pier")) : null, etabs && (o.kind === "beam" || now.spandrel) ? pr("Spandrel", now.spandrel || "None", null, labels("spandrel")) : null,
     pr("Material Overwrite", mat, null, infoPick("material", ["None"].concat(mats))),
+    etabs && o.kind === "column" && infoConcrete(o, L) ? infoCreep(tb("Rebar Ratio For Creep Analysis"), "fCreep") : null,
     pr("Auto Mesh", auto ? "Yes" + (atJt || atInt ? ": " + [atJt ? "Jt" : "", atInt ? "Int" : ""].filter(Boolean).join(", ") : "") : "No", [["Auto Mesh", auto], ["Mesh at Joints", atJt], ["Mesh at Intersections", atInt], ["Consider Min # Segments", least], ["Consider Max Seg Length", most]].map(([n, b]) => pr(n, yes(b), null, null, {form: "fAutoMesh"})), null, {form: "fAutoMesh"}),
     pr("Include in Analysis Mesh", /^not|exclude|do not/i.test(inm) ? "No" : /include/i.test(inm) ? "Yes" : "Program Determined", null, infoPick("inmesh", ["Program Determined", "Yes", "No"])),
     etabs && o.kind === "beam" ? pr("Consider for Floor Cracking", yes(infoYes(tb("Floor Cracking").Consider)), null, null, {grey: true, ro: true}) : null,
@@ -12362,6 +12366,7 @@ function infoShellRows(o, L, now, cornerNames = []) {
     hole ? null : pr("Create Auto Edge Constraints", con === undefined || infoYes(con) ? "Yes" : "No", null, infoYesNo("edgec")),
     pr("Edge Releases", edge.some(r => freed(r).length) ? "Yes" : "None", etabs && !edge.some(r => freed(r).length) ? [] : o.pts.map((_, i) => { const f = freed(edge.find(x => +x.EdgeNumber === i + 1) || {}); return pr("Edge " + (i + 1), f.length ? f.map(k => ({InShear: "In-plane Shear", DirForce: "In-plane Direct", OutShear: "Out-of-plane Shear", Bending: "Bending", Twisting: "Twisting"})[k]).join(", ") : "None", null, null, infoRo); }), null, {form: "aEdgeReleases"}),
     hole ? null : pr("Material Overwrite", one("Material Overwrites").Material || "None", null, infoPick("material", ["None"].concat(mats))),
+    wall && etabs && !hole ? infoCreep(one("Wall Rebar Ratio for Creep Analysis"), "aCreep") : null,
     infoGroups(now.groups || []),
     wall && etabs && !hole ? pr("Hinge Reinforcement", Object.keys(steel).length ? "User" : "Current design", null, null, {form: "aWallHingeRebar"}) : null,
     !wall && etabs && !hole ? pr("Consider for Floor Cracking", infoYes(one("Floor Cracking").Consider) ? "Yes" : "No", null, null, {grey: true, ro: true}) : null]);
@@ -15689,28 +15694,41 @@ async function etgSlabOverwrites(names, table) {
 // A strip is drawn over the slab and not picked in the view, so with more than one the form asks which first.
 // What a design form needs first, said in a box as the program says it.
 // The programs' own calculator (pictures P4-*, ETABS 23.2, 2027-01-01): Shift+Enter in a number's box opens it with the box's value; OK
-// puts the result in the box. Its menus, groups, lists and the Basic Math functions are as pictured; the functions of the other types, their
-// words and what the unit list does are in no picture (docs/NOT-PROVEN.md).
+// puts the result in the box. Its menus, groups, lists and functions are as pictured; the words of all but each list's first function and
+// what the unit list does are in no picture (docs/NOT-PROVEN.md).
 let csiCalcRad = false; const csiCalcMem = ["", ""], csiCalcShown = {f: false, n: false, m: false};
+function csiCalcTrig(kind, of, said) {
+  const words = {SIN: "sine", COS: "cosine", TAN: "tangent", SEC: "secant", CSC: "cosecant", COT: "cotangent"}, h = kind ? "H" : "", given = {HSIN: "0.5", SIN: "90", COS: "60", TAN: "45", SEC: "60", CSC: "30", COT: "45", AHCOS: "2", AHCSC: "2", AHCOT: "2", ASEC: "2", ACSC: "2", ACOT: "1", ATAN: "1"};
+  return ["", "A"].flatMap(a => Object.keys(words).map(w => { const n = a + h + w, x = given[n] || "0.5"; return [n + "( )", `Returns the ${a ? "inverse " : ""}${kind}${words[w]} of ${a ? "a number" : of}.`, () => `${said(n)}(${x}) = ${+csiCalcValue(`${n}(${x})`).toPrecision(3)}`]; }));
+}
+function csiCalcTurns(what, units) {
+  const given = {IN2FT: 12, LB2K: 1000};
+  return Object.keys(units).flatMap(a => Object.keys(units).filter(b => b !== a).map(b => { const n = a + "2" + b, x = given[n] || 1; return [n + "( )", `Converts a ${what} in ${units[a]} to a ${what} in ${units[b]}.`, () => `${n}(${x}) = ${+csiCalcValue(`${n}(${x})`).toPrecision(4)}`]; }));
+}
 const csiCalcTypes = {
   "Basic Math": [["ABS( )", "Returns the absolute value of a number.", "ABS(-3.4) = 3.4"], ["EVEN( )", "Rounds a number away from zero to the next even whole number.", "EVEN(3.4) = 4"], ["EXP( )", "Returns e raised to a power.", "EXP(1) = 2.71828"], ["FACT( )", "Returns the factorial of a whole number.", "FACT(4) = 24"],
     ["LOG10( )", "Returns the base 10 logarithm of a number.", "LOG10(100) = 2"], ["LN( )", "Returns the natural logarithm of a number.", "LN(2.71828) = 1"], ["M1( )", "Returns the value in Memory 1.", "M1()"], ["M2( )", "Returns the value in Memory 2.", "M2()"], ["MOD( )", "Returns the remainder of a division.", "MOD(7,3) = 1"],
     ["ODD( )", "Rounds a number away from zero to the next odd whole number.", "ODD(3.4) = 5"], ["PI()", "Returns pi.", "PI() = 3.14159"], ["RNDDN( )", "Rounds a number toward zero to a number of decimals.", "RNDDN(3.47,1) = 3.4"], ["RNDUP( )", "Rounds a number away from zero to a number of decimals.", "RNDUP(3.41,1) = 3.5"], ["SQR( )", "Returns the square root of a number.", "SQR(9) = 3"], ["TRUNC( )", "Leaves out the decimals of a number.", "TRUNC(3.9) = 3"]],
-  "Trigonometry": ["SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN"].map(n => [n + "( )", `Returns the ${n[0] === "A" ? "inverse " : ""}${{SIN: "sine", COS: "cosine", TAN: "tangent"}[n.replace(/^A/, "")]} of ${n[0] === "A" ? "a number, as an angle" : "an angle"}.`, {SIN: "SIN(30) = 0.5", COS: "COS(60) = 0.5", TAN: "TAN(45) = 1", ASIN: "ASIN(0.5) = 30", ACOS: "ACOS(0.5) = 60", ATAN: "ATAN(1) = 45"}[n] + " in degrees"]),
-  "Length Conversions": [["INTOMM( )", "Turns inches into millimetres.", "INTOMM(1) = 25.4"], ["MMTOIN( )", "Turns millimetres into inches.", "MMTOIN(25.4) = 1"], ["FTTOM( )", "Turns feet into metres.", "FTTOM(1) = 0.3048"], ["MTOFT( )", "Turns metres into feet.", "MTOFT(0.3048) = 1"]],
-  "Force Conversions": [["KIPTOKN( )", "Turns kips into kilonewtons.", "KIPTOKN(1) = 4.44822"], ["KNTOKIP( )", "Turns kilonewtons into kips.", "KNTOKIP(4.44822) = 1"], ["LBTON( )", "Turns pounds into newtons.", "LBTON(1) = 4.44822"], ["NTOLB( )", "Turns newtons into pounds.", "NTOLB(4.44822) = 1"]],
-  "Temp Conversions": [["FTOC( )", "Turns degrees Fahrenheit into Celsius.", "FTOC(212) = 100"], ["CTOF( )", "Turns degrees Celsius into Fahrenheit.", "CTOF(100) = 212"]],
-  "Angle Conversions": [["DEGTORAD( )", "Turns degrees into radians.", "DEGTORAD(180) = 3.14159"], ["RADTODEG( )", "Turns radians into degrees.", "RADTODEG(3.14159265) = 180"]],
-  "Hyperbolic Trigonometry": [["SINH( )", "Returns the hyperbolic sine of a number.", "SINH(1) = 1.1752"], ["COSH( )", "Returns the hyperbolic cosine of a number.", "COSH(0) = 1"], ["TANH( )", "Returns the hyperbolic tangent of a number.", "TANH(1) = 0.76159"]],
+  // The other types as listed on 2027-01-01 (104-*): the names and their order are ETABS's, and so are the words of each list's first function; the others' follow it.
+  "Trigonometry": csiCalcTrig("", "an angle", n => "In degrees, " + n),
+  "Length Conversions": csiCalcTurns("length", {IN: "inches", FT: "feet", MM: "millimeters", CM: "centimeters", M: "meters"}),
+  "Force Conversions": csiCalcTurns("force", {LB: "pounds", K: "kips", N: "newtons", KN: "kilonewtons", KGF: "kilograms", MT: "metric tons"}),
+  "Temp Conversions": [["F2C( )", "Converts a temperature VALUE in Fahrenheit to a temperature VALUE in Centigrade.", "F2C(32) = 0"], ["C2F( )", "Converts a temperature VALUE in Centigrade to a temperature VALUE in Fahrenheit.", "C2F(0) = 32"],
+    ["DF2DC( )", "Converts a temperature DIFFERENCE in Fahrenheit to a temperature DIFFERENCE in Centigrade.", "DF2DC(9) = 5"], ["DC2DF( )", "Converts a temperature DIFFERENCE in Centigrade to a temperature DIFFERENCE in Fahrenheit.", "DC2DF(5) = 9"]],
+  "Angle Conversions": [["D2R( )", "Converts an angle in degrees to an angle in radians.", "D2R(45) = 0.7854"], ["R2D( )", "Converts an angle in radians to an angle in degrees.", "R2D(1) = 57.2958"]],
+  "Hyperbolic Trigonometry": csiCalcTrig("hyperbolic ", "a number", n => n),
 };
 function csiCalcValue(text) {
   const t = String(text).trim().toLowerCase(), k = csiCalcRad ? 1 : Math.PI / 180, away = (x, odd) => { const a = Math.abs(x); let n = Math.ceil(a - 1e-12); if (n % 2 !== odd) n++; return x < 0 ? -n : n; }, mem = i => { const v = csiCalcMem[i].trim(); return v === "" ? 0 : Number(v); };
-  const to = (x, n, f) => { const p = 10 ** (n || 0), v = f(+(Math.abs(x) * p).toPrecision(14)) / p; return x < 0 ? -v : v; }, lb = 4.4482216152605, pi = () => Math.PI;
+  const to = (x, n, f) => { const p = 10 ** (n || 0), v = f(+(Math.abs(x) * p).toPrecision(14)) / p; return x < 0 ? -v : v; }, pi = () => Math.PI;
   const F = {sin: x => Math.sin(x * k), cos: x => Math.cos(x * k), tan: x => Math.tan(x * k), asin: x => Math.asin(x) / k, acos: x => Math.acos(x) / k, atan: x => Math.atan(x) / k, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, sqrt: Math.sqrt, sqr: Math.sqrt, abs: Math.abs, exp: Math.exp, ln: Math.log, log: Math.log10, log10: Math.log10,
     even: x => away(x, 0), odd: x => away(x, 1), fact: x => { if (!(Number.isInteger(x) && x >= 0 && x <= 170)) return NaN; let v = 1; for (let i = 2; i <= x; i++) v *= i; return v; }, m1: () => mem(0), m2: () => mem(1), mod: (a, b) => a - b * Math.floor(a / b), rnddn: (x, n) => to(x, n, Math.floor), rndup: (x, n) => to(x, n, Math.ceil), trunc: Math.trunc, pi,
-    intomm: x => x * 25.4, mmtoin: x => x / 25.4, fttom: x => x * 0.3048, mtoft: x => x / 0.3048, kiptokn: x => x * lb, kntokip: x => x / lb, lbton: x => x * lb, ntolb: x => x / lb, ftoc: x => (x - 32) / 1.8, ctof: x => x * 1.8 + 32, degtorad: x => x * Math.PI / 180, radtodeg: x => x * 180 / Math.PI};
-  const words = t.replace(/\b(log10|m1|m2)\b/g, "ln").replace(/\d\.?e[-+]?\d+/g, "1");
-  if (!t || !/^[-+*/^().,\d\sa-z]*$/.test(t) || (words.match(/[a-z]+/g) || []).some(w => !Object.hasOwn(F, w)) || /[a-z]\s+[a-z]/.test(words)) return NaN;
+    sec: x => 1 / Math.cos(x * k), csc: x => 1 / Math.sin(x * k), cot: x => 1 / Math.tan(x * k), asec: x => Math.acos(1 / x) / k, acsc: x => Math.asin(1 / x) / k, acot: x => Math.atan(1 / x) / k,
+    hsin: Math.sinh, hcos: Math.cosh, htan: Math.tanh, hsec: x => 1 / Math.cosh(x), hcsc: x => 1 / Math.sinh(x), hcot: x => 1 / Math.tanh(x), ahsin: Math.asinh, ahcos: Math.acosh, ahtan: Math.atanh, ahsec: x => Math.acosh(1 / x), ahcsc: x => Math.asinh(1 / x), ahcot: x => Math.atanh(1 / x),
+    f2c: x => (x - 32) / 1.8, c2f: x => x * 1.8 + 32, df2dc: x => x / 1.8, dc2df: x => x * 1.8, d2r: x => x * Math.PI / 180, r2d: x => x * 180 / Math.PI};
+  for (const of of [{in: 25.4, ft: 304.8, mm: 1, cm: 10, m: 1000}, {lb: 4.4482216152605, k: 4448.2216152605, n: 1, kn: 1000, kgf: 9.80665, mt: 9806.65}]) for (const a in of) for (const b in of) if (a !== b) F[a + "2" + b] = x => x * of[a] / of[b];
+  const words = t.replace(/(^|[^a-z\d])((?:\d+\.?\d*|\.\d+)e[-+]?\d+)/g, "$11");
+  if (!t || !/^[-+*/^().,\d\sa-z]*$/.test(t) || (words.match(/[a-z][a-z\d]*/g) || []).some(w => !Object.hasOwn(F, w)) || /[a-z]\s+[a-z]/.test(words) || /(^|[^a-z\d])[\d.]+[a-z]/.test(words)) return NaN;
   // "2+3" to a power is written with ^; pi alone is pi().
   const js = t.replace(/\bpi\b(?!\s*\()/g, "pi()").replace(/\^/g, "**");
   try { const v = Function(...Object.keys(F), `"use strict"; return (${js});`)(...Object.values(F)); return typeof v === "number" && Number.isFinite(v) ? v : NaN; } catch { return NaN; }
@@ -15727,7 +15745,7 @@ function csiCalculator(box) {
   if (kind && !units.includes(unit)) units.push(unit);
   const memory = n => `<button type="button" data-ms="${n}" style="min-width:0">Memory${n ? " 2" : "1"}</button><input data-mv="${n}" value="${esc(csiCalcMem[n])}"><button type="button" data-mr="${n}" style="min-width:0">Recall ${n + 1}</button>`;
   const d = dialog("CSI Calculator", `<div style="display:flex;gap:18px;margin:-4px 0 8px">${["View", "Edit", "Angles", "Close"].map(x => `<span data-cm="${x}" style="cursor:default">${x}</span>`).join("")}</div>
-    <fieldset><legend id="ccL"></legend><div style="display:grid;grid-template-columns:60px 1fr 46px 78px;gap:16px 8px;align-items:center;padding:8px 4px"><span>Formula</span><input id="ccF" value="${esc(box.value)}" autocomplete="off" ${units.length ? "" : 'style="grid-column:2/5"'}>${units.length ? `<span>${kind}</span><select id="ccU">${opts(units, unit)}</select>` : ""}<span>Result</span><input id="ccR" value="${esc(box.value)}" readonly><button type="button" id="ccC" style="grid-column:3/5">Calculate</button></div></fieldset>
+    <fieldset><legend id="ccL"></legend><div style="display:grid;grid-template-columns:60px 1fr 46px 78px;gap:16px 8px;align-items:center;padding:8px 4px"><span>Formula</span><input id="ccF" value="${esc(box.value)}" autocomplete="off" ${units.length ? "" : 'style="grid-column:2/5"'}>${units.length ? `<span>${kind}</span><select id="ccU">${opts(units, unit)}</select>` : ""}<span>Result</span><input id="ccR" readonly><button type="button" id="ccC" style="grid-column:3/5">Calculate</button></div></fieldset>
     <fieldset data-cg="f"><legend>Result Format</legend><div style="display:grid;grid-template-columns:190px 90px 1fr;gap:4px 40px;align-items:center;padding:4px"><span>Format</span><span>Decimal</span><span></span><select id="ccT">${opts(["General", "Number  (e.g., 7.43)", "Percentage  (e.g., 6.89%)", "Scientific  (e.g., 4.32E+03)"])}</select><select id="ccD">${opts(Array.from({length: 11}, (_, i) => String(i)), "2")}</select><label><input type="checkbox" id="ccS"> Show 1000's separator</label></div></fieldset>
     <fieldset data-cg="n"><legend>Insert Function in Formula</legend><div style="display:grid;grid-template-columns:60px 150px 1fr 80px;gap:12px 8px;align-items:center;padding:4px"><span>Type</span><select id="ccY">${opts(Object.keys(csiCalcTypes))}</select><div id="ccW" style="grid-row:1/3;grid-column:3;height:52px;overflow:auto;white-space:pre-line;font-size:11px"></div><button type="button" id="ccI" style="grid-row:1/3;grid-column:4;min-width:0">Insert</button><span>Function</span><select id="ccN"></select></div></fieldset>
     <fieldset data-cg="m"><legend>Memory</legend><div style="display:grid;grid-template-columns:80px 1fr 100px;gap:10px 14px;align-items:center;padding:4px">${memory(0)}${memory(1)}</div></fieldset>`,
@@ -15739,7 +15757,7 @@ function csiCalculator(box) {
   const show = () => { R.value = csiCalcText(value(), q(d, "#ccT").value, q(d, "#ccD").value, q(d, "#ccS").checked); };
   const calculate = () => { if (Number.isFinite(value())) show(); else formError(d, "The formula gives no number."); };
   const groups = () => d.querySelectorAll("[data-cg]").forEach(g => g.style.display = csiCalcShown[g.dataset.cg] ? "" : "none");
-  const words = () => { const f = csiCalcTypes[q(d, "#ccY").value].find(x => x[0] === q(d, "#ccN").value); q(d, "#ccW").textContent = f ? `${f[1]}\nExample:  ${f[2]}` : ""; };
+  const words = () => { const f = csiCalcTypes[q(d, "#ccY").value].find(x => x[0] === q(d, "#ccN").value); q(d, "#ccW").textContent = f ? `${f[1]}\nExample:  ${typeof f[2] === "function" ? f[2]() : f[2]}` : ""; };
   const list = () => { q(d, "#ccN").innerHTML = opts(csiCalcTypes[q(d, "#ccY").value].map(x => x[0])); words(); };
   const put = (i, v) => { csiCalcMem[i] = v; d.querySelector(`[data-mv="${i}"]`).value = v; }, insert = t => { const a = F.selectionStart ?? F.value.length, b = F.selectionEnd ?? a; F.setRangeText(t, a, b, "end"); const at = a + t.indexOf("(") + 1; F.focus(); if (/\( \)/.test(t)) F.setSelectionRange(at, at + 1); };
   const clear = {"Clear Formula": () => { F.value = ""; }, "Clear Result": () => { R.value = ""; }, "Clear Memory": () => { put(0, ""); put(1, ""); }}, copy = () => { R.select(); if (navigator.clipboard) navigator.clipboard.writeText(R.value).catch(() => document.execCommand("copy")); else document.execCommand("copy"); };
