@@ -20,6 +20,9 @@ namespace CsiProMax.Assistant.Tools;
 internal static class JointTables
 {
     private const string StateFile = "joint tables.json", OwnFolder = "joint tables";
+
+    /// <summary>What was made of the run before of the same analysis is made again: a combination the program is asked for whole may have changed since.</summary>
+    internal static void Forget(string folder) => File.Delete(Path.Combine(folder, StateFile));
     private const string Places = "Joint Assignments - Summary";
     private static readonly string[] Drifts = ["DispX", "DispY", "DriftX", "DriftY"], Reactions = ["FX", "FY", "FZ", "MX", "MY", "MZ"];
     private static readonly string[] Keys = ["Story", "Label", "UniqueName", "OutputCase", "StepType", "StepNumber"];
@@ -120,6 +123,7 @@ internal static class JointTables
         }
         // first those only the program has (spectra, histories), then one of several steps, then the others
         bool? steps = null;
+        var combinations = defs is null ? [] : Combos.Whole(defs); // kept beside the load cases, and asked for as what they are
         bool Many(int i) => solved.IsSteps(cases[i]) && NumericResults.Have(folder, call, i);
         foreach (var i in Enumerable.Range(0, cases.Count).Where(i => i != check && !solved.IsModes(cases[i])).OrderBy(i => solved.OneStep(cases[i]) ? 2 : Many(i) ? 1 : 0))
         {
@@ -128,7 +132,7 @@ internal static class JointTables
             if (silent is null)
                 try
                 {
-                    var rows = link.ReadTable(name, [cases[i]], []);
+                    var rows = combinations.Contains(cases[i]) ? link.ReadTable(name, [], [cases[i]]) : link.ReadTable(name, [cases[i]], []);
                     Keep(i, rows);
                     if (Many(i) && steps != false && Differs(name, rows, Made(folder, solved, name, i, cases[i], places)) is var apart)
                     {

@@ -36,9 +36,13 @@ internal sealed class EarlyResults : IDisposable
     /// <summary>How often the result files are looked at once the .LOG says the analysis is complete.</summary>
     internal static TimeSpan Every { get; set; } = TimeSpan.FromSeconds(1);
 
+    /// <summary>How soon they are looked at again after that: the program has answered by then, so they are whole unless the disk is still at it.</summary>
+    private static readonly TimeSpan Again = TimeSpan.FromMilliseconds(250);
+
     private readonly CancellationTokenSource _stop = new();
     private readonly Thread _thread;
     private readonly string _at;
+    private readonly ManualResetEventSlim _shown = new();
 
     /// <summary>The folder a run copy's early results are in, beside its results folder.</summary>
     internal static string Folder(string runFolder, string copyName) => Path.Combine(runFolder, copyName + " first results");
@@ -52,7 +56,7 @@ internal sealed class EarlyResults : IDisposable
     /// trouble only means the results come when the program answers, as they did before; it is said in <paramref name="say"/>.
     /// <paramref name="designing"/>: a design comes after the analysis (<see cref="Automatic"/>).
     /// </summary>
-    public EarlyResults(Func<bool> complete, DateTime startedUtc, OfflineEtabs model, CsiProgram program, string runFolder, string copyName, string stamp, string modelStamp, JsonArray? comments, Action<JsonObject> ready, Action<string> say, bool designing = false)
+    public EarlyResults(Func<bool> complete, DateTime startedUtc, OfflineEtabs model, CsiProgram program, string runFolder, string copyName, string stamp, string modelStamp, JsonArray? comments, Action<JsonObject> ready, Action<string> say, bool designing = false, Action<List<(string Name, TableData Data)>, TimeSpan>? more = null)
     {
         _at = Folder(runFolder, copyName);
         _thread = new Thread(() =>
@@ -73,21 +77,38 @@ internal sealed class EarlyResults : IDisposable
                         {
                             if (Make(edb, Folder(runFolder, copyName), program, model.Model, stamp, out why) is { } made)
                             {
-                                var pack = Pack(model, program, made, comments, modelStamp, Path.Combine(Folder(runFolder, copyName), Path.GetFileName(edb)), designing);
-                                if (!_stop.IsCancellationRequested) { ready(pack); said = true; }
+                                // The joint and member results at once, and the building's own tables when they are made: on the large building those
+                                // take seconds, and everything waited for them (Ahmed 2027-01-01: the user must not feel any difference after the program's analysis).
+                                var pack = Pack(model, program, made, comments, modelStamp, designing: designing);
+                                if (_stop.IsCancellationRequested) return;
+                                ready(pack); said = true;
+                                _shown.Set();
+                                var watch = System.Diagnostics.Stopwatch.StartNew();
+                                if (First(model, program, Path.Combine(Folder(runFolder, copyName), Path.GetFileName(edb)), designing) is { Count: > 0 } tables && !_stop.IsCancellationRequested) more?.Invoke(tables, watch.Elapsed);
                                 return;
                             }
                         }
                         before = now;
                     }
-                    if (_stop.Token.WaitHandle.WaitOne(Every)) break;
+                    if (_stop.Token.WaitHandle.WaitOne(before is null || Every < Again ? Every : Again)) break;
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException) { why = ex.Message; }
             catch (OutOfMemoryException) { CsiProMax.Assistant.OutOfMemory.Free(); why = "not enough memory"; }
-            finally { if (!said && why is not null) say($"The results could not be shown before {program.Name} answered ({why}), so they come after it."); }
+            finally { _shown.Set(); if (!said && why is not null) say($"The results could not be shown before {program.Name} answered ({why}), so they come after it."); }
         }) { IsBackground = true, Name = "CSI ProMax early results" };
         _thread.Start();
+    }
+
+    /// <summary>
+    /// Waits until the joint and member results are on the model, or cannot be, and no longer than <paramref name="most"/>. Without a design the Run's own
+    /// reading begins as soon as the program has answered, and until 2027-01-01 it stopped these, which are ready in a few seconds, for its own after 25 s.
+    /// </summary>
+    internal void Shown(TimeSpan most, Func<bool>? cancelled = null)
+    {
+        var since = System.Diagnostics.Stopwatch.StartNew();
+        while (!_shown.Wait(50) && since.Elapsed < most && cancelled?.Invoke() != true) { }
+        if (!_shown.IsSet) _stop.Cancel(); // what comes later than that is not put over the Run's own
     }
 
     /// <summary>No more is shown: the program has answered. Waits for what is being made.</summary>
@@ -186,10 +207,15 @@ internal sealed class EarlyResults : IDisposable
             foreach (var gone in listed.Where(c => c is not null && left.Contains(c.ToString())).ToList()) listed.Remove(gone);
         manifest["deferred"] = new JsonArray(Names[program.Key].Where(n => NumericResults.CallFor(n) is { } c && calls.Contains(c)).Select(n => (JsonNode)n).ToArray());
         // The building's own first tables; without them the joint and member results are still shown.
-        if (files is not null)
-            try { foreach (var (name, data) in Tables(model, program, files, left)) pack["tables"]![name] = MadeTables.Json(name, data, MadeTables.Said(program)); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or IndexOutOfRangeException) { }
+        if (files is not null) foreach (var (name, data) in First(model, program, files, designing)) pack["tables"]![name] = MadeTables.Json(name, data, MadeTables.Said(program));
         return pack;
+    }
+
+    /// <summary>The building's own first tables (<see cref="Tables"/>); none when they cannot be made.</summary>
+    private static List<(string Name, TableData Data)> First(OfflineEtabs model, CsiProgram program, string files, bool designing)
+    {
+        try { return Tables(model, program, files, designing ? Automatic(model.Model) : []); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or IndexOutOfRangeException or AggregateException) { return []; }
     }
 
     /// <summary>The combinations a design makes anew: the program's own design combinations, and those that hold one. Until the design has set them the file's
@@ -199,7 +225,7 @@ internal sealed class EarlyResults : IDisposable
     {
         var own = m.Combos.Where(c => c.Auto).Select(c => c.Name)
             .Concat((m.DefinitionTables?.GetValueOrDefault("Combination Definitions") ?? []).Where(r => r.GetValueOrDefault("AutoDesign") is "Yes").Select(r => r.GetValueOrDefault("ComboName") ?? "")).ToHashSet(StringComparer.Ordinal);
-        var defs = Combos.Of(m.Combos);
+        var defs = Combos.Mark(Combos.Of(m.Combos), m);
         while (own.Count > 0 && defs.Values.FirstOrDefault(d => !own.Contains(d.Name) && d.Parts.Any(p => p.IsCombo && own.Contains(p.Name))) is { } holder) own.Add(holder.Name);
         return own;
     }
@@ -208,7 +234,7 @@ internal sealed class EarlyResults : IDisposable
     internal static List<(string Name, TableData Data)> Cuts(SolvedResults solved, OfflineEtabs model, CsiProgram program, HashSet<string> left, Func<bool>? stop = null, Dictionary<string, List<string[]>>? steps = null, bool combine = true)
     {
         solved.Give(model.Model);
-        var defs = combine ? Combos.Of(model.Model.Combos.Where(c => !left.Contains(c.Name))) : [];
+        var defs = combine ? Combos.Mark(Combos.Of(model.Model.Combos.Where(c => !left.Contains(c.Name))), model.Model) : [];
         steps ??= new(StringComparer.Ordinal);
         var shears = new Dictionary<(string, int), double[]?[]>();
         var etabs = program.Key == CsiProgram.Etabs.Key; // ETABS itself
@@ -218,6 +244,7 @@ internal sealed class EarlyResults : IDisposable
         if (EarlyCuts.Make(solved, model, program, cases, Ritz(model), stop, steps) is { } cuts) made.Add((EarlyCuts.Name, cuts));
         if (etabs && EarlyStrips.Make(solved, model, cases, Ritz(model), stop, steps, defs) is { } strips) made.Add((EarlyStrips.Name, strips));
         List<(string Name, TableData Data)> solids = etabs ? [] : EarlySolids.Make(solved, cases, defs, stop);
+        if (!etabs) solids.AddRange(EarlyLinks.Make(solved, cases, defs, stop));
         if (!etabs && EarlyPlanes.Make(solved, cases, defs, stop) is { } planes) solids.Add((EarlyPlanes.Stresses, planes));
         if (!etabs && EarlyPlanes.JointForces(solved, cases, defs, stop) is { } corners) solids.Add((EarlyPlanes.Forces, corners));
         if (defs.Count > 0) made = made.AsParallel().AsOrdered().Select(t => (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name))).ToList();
@@ -247,7 +274,7 @@ internal sealed class EarlyResults : IDisposable
         var plan = new Dictionary<(long, long), string>();
         static (long, long) At(double x, double y) => ((long)Math.Round(x * 1000), (long)Math.Round(y * 1000));
         foreach (var p in model.Model.Points) plan.TryAdd(At(p.X, p.Y), p.Name);
-        var defs = combine ? Combos.Of(model.Model.Combos.Where(c => !left.Contains(c.Name))) : [];
+        var defs = combine ? Combos.Mark(Combos.Of(model.Model.Combos.Where(c => !left.Contains(c.Name))), model.Model) : [];
         steps ??= new(StringComparer.Ordinal);
         var made = EarlyTables.Make(files, program, SolvedResults.CasesOf(model.Model), times.Force, times.Length, levels, (x, z) => plan.GetValueOrDefault(At(x, z)), defs, Ritz(model), EarlyTables.Uprights(model), program.Key == CsiProgram.Etabs.Key ? EarlyTables.Diaphragms(model) : null, steps, spectra: SolvedResults.SpectraOf(model.Model), histories: SolvedResults.TimesOf(model.Model));
         return !combine ? made : StepRows.Beside(made.Select(t => t.Name == "Base Reactions" && defs.Count > 0 ? (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name)) : t), steps, program);

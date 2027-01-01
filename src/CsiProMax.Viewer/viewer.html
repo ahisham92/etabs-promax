@@ -516,6 +516,8 @@ footer select{font-size:11.5px}footer [hidden]{display:none!important}footer>sel
 .dlg:not(.wpf)::after{content:"";position:absolute;inset:35px 5px 5px;border:1px solid var(--fgroup);pointer-events:none}
 .dlg .db{padding-top:14px}
 .dlg.jl:not(.wpf)::after{inset:var(--jlf,35px 5px 5px)}.dlg.jl fieldset{min-inline-size:0}
+.dlg.jlown .db{padding:14px 20px 8px}.dlg.jlown .df{gap:38px;padding:8px 20px 20px}.dlg.jlown .df button{min-width:69px;height:23px}.dlg.jlown fieldset{margin-bottom:6px;padding:8px 15px 12px}.dlg.jlown :not(td)>button:not(.dots):not(.tile):not(.x):not([style*=height]){min-height:23px}
+.dlg.jlown :not(td)>input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]),.dlg.jlown :not(td)>select:not([size]):not([multiple]){height:23px;box-sizing:border-box}
 .dlg .df{gap:22px;padding:10px 12px 18px}
 /* The room the programs leave: 24 pixels from one tick box to the next, 26 from one text box to the next, and more
    above and below what a group holds (measured on Insertion Point, Joint Local Axes and Define Materials).
@@ -1829,7 +1831,36 @@ function pcInfoLoad() { if (!window.cpmLive) return; fetch("pc-info", {cache: "n
 function appRun(id) { return fetch("app", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify({id}), cache: "no-store"}).then(r => r.json()).catch(() => ({ok: false})); }
 function appItems(names) { return appMenu.filter(m => names.includes(m.menu)).map(m => [m.menu === "CSI ProMax" ? "CSI ProMax" : m.menu === "View" ? "Windows and Shortcuts" : m.menu, m.items.map(i => [i.label, "app:" + i.id])]); }
 function appHelp() { const h = appMenu.find(m => m.menu === "Help"); return h ? h.items.map(i => [i.label, "app:" + i.id]) : []; }
-function enginePost(b) { return fetch("run", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify(b), cache: "no-store"}).then(r => r.json()); }
+function enginePost(b) { return fetch("run", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify(b), cache: "no-store"}).then(r => /octet-stream/.test(r.headers.get("Content-Type") || "") ? r.arrayBuffer().then(withColumns) : r.json()); }
+// An answer with the columns of a table of very many rows as numbers after its text (NumericResults.Columns, Ahmed 2027-01-01).
+function withColumns(buffer) {
+  const size = Number(new DataView(buffer).getBigInt64(0, true)), j = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 8, size))), from = 8 + Math.ceil(size / 8) * 8;
+  for (const t of Object.values(j.tables || {})) if (t.columns) {
+    t.columns = t.columns.map(c => c.names ? {names: c.names, at: new Int32Array(buffer, from + c.at, t.count)} : c.one !== undefined ? c : {digits: c.digits, values: new Float64Array(buffer, from + c.at, t.count)});
+    t.rows = columnRows(t);
+  }
+  return j;
+}
+// A number as the Engine writes it in text: so many figures, none of the noughts after them, and the power of ten of a small one in two digits.
+function figures(v, digits) {
+  if (!digits || !Number.isFinite(v) || v === 0) return Object.is(v, -0) ? "-0" : String(v);
+  const [m, e] = v.toExponential(digits - 1).split("e"), p = +e, short = m.includes(".") ? m.replace(/\.?0+$/, "") : m;
+  return p < -4 || p >= digits ? short + "E" + (p < 0 ? "-" : "+") + String(Math.abs(p)).padStart(2, "0") : String(Number(m + "e" + e).toFixed(Math.max(0, digits - 1 - p))).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+}
+// The rows of such a table: a list as any other, but each row is made when it is looked at. Rows of more load cases can be added to it.
+function columnRows(t) {
+  const made = new Array(t.count), parts = [{from: 0, to: t.count, columns: t.columns, order: null}];
+  const row = i => { const p = parts.find(x => i >= x.from && i < x.to); if (!p) return undefined; const k = i - p.from, cell = c => !c ? "" : c.names ? c.names[c.at[k]] : c.one !== undefined ? c.one : figures(c.values[k], c.digits);
+    return p.order ? p.order.map(x => x < 0 ? "" : cell(p.columns[x])) : p.columns.map(cell); };
+  return new Proxy(made, {
+    get(a, n) {
+      if (n === "addColumns") return (more, order) => { const from = a.length; a.length = from + more.count; parts.push({from, to: a.length, columns: more.columns, order}); };
+      if (typeof n === "string" && a[n] === undefined && n.charCodeAt(0) >= 48 && n.charCodeAt(0) <= 57) return row(+n); // not kept: a whole table of them is what this is there to avoid
+      return a[n];
+    },
+    has: (a, n) => n in a || typeof n === "string" && /^\d+$/.test(n) && +n < a.length,
+  });
+}
 function engineSelected() {
   // The objects selected on the model, by their names (frames first, then areas), for a design of the selection only.
   return [...sel].map(i => i <= frames.length ? frames[i - 1] && frames[i - 1].name : areas[i - frames.length - 1] && areas[i - frames.length - 1].name).filter(Boolean);
@@ -2862,7 +2893,7 @@ function laterAsk(names, c, then, quiet) {
   if (quiet) { later.quiet = true; names.forEach(n => later.tried.add(n + "\u0001" + c)); }
   else if (typeof hmSay === "function") hmSay(`Reading ${names.join(", ")} for ${c} from the analysed model...`);
   const asked = later.asking;
-  enginePost(quiet ? {later: names, cases: [c], kept: true} : {later: names, cases: [c]}).then(j => {
+  enginePost(quiet ? {later: names, cases: [c], kept: true, columns: true} : {later: names, cases: [c], columns: true}).then(j => {
     // The run put newer results on the model meanwhile: these are of before, and the view asked again (or asks when shown).
     if (later.asking !== asked) return;
     names.forEach(n => later.asking.delete(n + "\u0001" + c));
@@ -2875,7 +2906,7 @@ function laterAsk(names, c, then, quiet) {
     const got = {};
     for (const [name, t] of Object.entries(j.tables || {})) {
       if (typeof t.text === "string") t.rows = t.text ? t.text.split("\n").map(l => l.split("\t")) : []; // a line a row (NumericResults.Written)
-      got[name] = {name, fields: t.fields || [], rows: t.rows || []};
+      got[name] = {name, fields: t.fields || [], rows: t.rows || [], columns: t.columns, count: t.count};
       later.rows += got[name].rows.length; later.largest = Math.max(later.largest, got[name].rows.length);
       const have = P.tables[name];
       if (!have) P.tables[name] = {name, fields: t.fields || [], rows: t.rows || []};
@@ -2883,7 +2914,9 @@ function laterAsk(names, c, then, quiet) {
         // by the fields' names: a combination has no step number, so its values stand a column before a load case's
         for (const f of t.fields || []) if (!have.fields.includes(f)) have.fields = [...have.fields, f];
         const at = have.fields.map(f => (t.fields || []).indexOf(f)), same = at.every((x, i) => x === i);
-        for (const r of t.rows || []) have.rows.push(same ? r : at.map(i => i < 0 ? "" : r[i] === undefined ? "" : r[i])); }
+        if (t.columns && have.rows.addColumns) have.rows.addColumns(t, same ? null : at);
+        else if (t.columns && !have.rows.length) have.rows = at.length === t.columns.length && same ? t.rows : columnRows({count: t.count, columns: at.map(i => i < 0 ? null : t.columns[i])});
+        else for (const r of t.rows || []) have.rows.push(same ? r : at.map(i => i < 0 ? "" : r[i] === undefined ? "" : r[i])); }
     }
     // Worked out here and not found the same as the program's own (Ahmed 2026-12-23): the view's title says so for as long as it is shown.
     const unproven = (j.notes || []).filter(n => n.includes("not proven")), waits = unproven.some(n => n.includes("not proven yet"));
@@ -3063,6 +3096,7 @@ function readShells(only) {
     if (lack) { shellLacks.push(lack); continue; }
     const fields = nums.map(n => { const had = shellFields.find(s => s.t === t.name && s.f === n.name); if (had) return Object.assign({}, had, {i: n.i}); let name = n.name; if (shellFields.some(s => s.name === name)) name += " (" + t.name + ")"; const s = {name, f: n.name, i: n.i, t: t.name, stress: /stress/.test(norm(t.name))}; shellFields.push(s); return s; });
     if (!fields.length) continue;
+    if (t.columns && readShellColumns(t, fields, {c, st, sn, j, u})) continue;
     for (const r of t.rows) {
       if (st >= 0 && /min/i.test(r[st])) continue;
       const k = caseKey(t, r, c, st, sn);
@@ -3078,6 +3112,40 @@ function readShells(only) {
       }
     }
   }
+}
+// The same from a table's columns (withColumns): every joint's name is looked up once, and each field is added up in one list of numbers. False when
+// its rows do not name joints, which are then gone through one by one.
+function readShellColumns(t, fields, at) {
+  const js = t.columns[at.j], cs = t.columns[at.c]; if (!js || !js.names || !cs || cs.one === undefined) return false;
+  const places = js.names.map(x => { const n = runName("p", x); return pointXyz.has(n) || meshPts.has(n) ? n : null; });
+  if (places.some(p => p === null)) return false;
+  const st = t.columns[at.st], sn = t.columns[at.sn], low = st && st.names ? st.names.map(x => /min/i.test(x)) : null, groups = new Map(), n = js.names.length;
+  const groupOf = i => { // the rows of one step, or of the case
+    const s = st ? st.names ? st.at[i] : 0 : 0, m = sn ? sn.values[i] : 0, id = s * 1e6 + m;
+    let g = groups.get(id); if (g) return g;
+    const r = []; r[at.c] = cs.one; if (at.st >= 0) r[at.st] = st.names ? st.names[s] : st.one; if (at.sn >= 0) r[at.sn] = String(m);
+    const k = caseKey(t, r, at.c, at.st, at.sn), same = [...groups.values()].find(x => x.k === k);
+    groups.set(id, g = same || {k, sums: fields.map(() => new Float64Array(n)), counts: fields.map(() => new Int32Array(n)), seen: new Uint8Array(n)}); return g; };
+  const values = fields.map(f => t.columns[f.i].values); if (values.some(v => !v)) return false;
+  let last = null, lastS = -1, lastM = NaN;
+  for (let i = 0; i < t.count; i++) {
+    if (low && low[st.at[i]]) continue;
+    const s = st && st.names ? st.at[i] : 0, m = sn ? sn.values[i] : 0; if (!last || s !== lastS || m !== lastM) { last = groupOf(i); lastS = s; lastM = m; }
+    const p = js.at[i]; last.seen[p] = 1;
+    for (let f = 0; f < values.length; f++) { const v = values[f][i]; if (v === v) { last.sums[f][p] += v; last.counts[f][p]++; } }
+  }
+  for (const g of new Set(groups.values())) {
+    let m = shellRes.get(g.k); if (!m) shellRes.set(g.k, m = new Map());
+    // a joint's values are looked up in the lists when they are asked for
+    function Place(i) { this.i = i; }
+    fields.forEach((f, q) => Object.defineProperty(Place.prototype, f.name, {get() { const i = this.i; return g.counts[q][i] ? [g.sums[q][i], g.counts[q][i]] : undefined; }, set(v) { Object.defineProperty(this, f.name, {value: v, writable: true, configurable: true, enumerable: true}); }}));
+    for (let p = 0; p < n; p++) if (g.seen[p]) {
+      const pn = places[p], a = m.get(pn);
+      if (!a) { m.set(pn, new Place(p)); continue; }
+      fields.forEach((f, q) => { if (!g.counts[q][p]) return; const e = a[f.name] || [0, 0]; a[f.name] = [e[0] + g.sums[q][p], e[1] + g.counts[q][p]]; });
+    }
+  }
+  return true;
 }
 // Contour Averaging at Nodes: None gives each shell element its own values at its corners, By Objects those of the
 // elements of one object, By Selected Groups those of the elements of a group picked (All: every shell at the joint, as
@@ -7661,9 +7729,12 @@ function jlMatch(ours, his) {
   // A frame without a title, and a button with a drawing for its words: in their order, when his form has as many.
   for (const k of "GB") { const mine = ours.filter(u => !took.has(u) && u.k === k && !/[a-z0-9]/.test(u.t)).sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left), free = [...left].filter(o => o.k === k && !/[a-z0-9]/.test(o.n)).sort((a, b) => a.y - b.y || a.x - b.x); if (mine.length === free.length) mine.forEach((u, i) => take(u, free[i])); }
   // Lists, tables and pictures in their order; the only one left takes the only place left.
-  const dd = ours.filter(u => !took.has(u) && /^[DI]$/.test(u.k)).sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left), pl = [...left].filter(o => /^[DIPN]$/.test(o.k)).sort((a, b) => a.y - b.y || a.x - b.x);
+  const dd = ours.filter(u => !took.has(u) && /^[DI]$/.test(u.k)).sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left), all = [...left].filter(o => /^[DIPN]$/.test(o.k)).sort((a, b) => a.y - b.y || a.x - b.x), own = all.filter(o => !o.tree), pl = own.length === dd.length ? own : all;
   const near = (a, b) => Math.max(a, 1) < 3 * Math.max(b, 1) && Math.max(b, 1) < 3 * Math.max(a, 1); // a mark of colour is no list
   if (dd.length === pl.length && dd.every((u, i) => near(u.r.width, pl[i].w) && near(u.r.height, pl[i].h))) dd.forEach((u, i) => take(u, pl[i]));
+  // Groups with other words on them: in their order too, when as many are left on both sides and they are about as large.
+  const gs = ours.filter(u => !took.has(u) && u.k === "G").sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left), hg = [...left].filter(o => o.k === "G").sort((a, b) => a.y - b.y || a.x - b.x);
+  if (gs.length && gs.length === hg.length && gs.every((u, i) => near(u.r.width, hg[i].w) && near(u.r.height, hg[i].h))) gs.forEach((u, i) => take(u, hg[i]));
   const rest = ours.filter(u => !took.has(u) && /^[TDI]$/.test(u.k)), free = [...left].filter(o => /^[TDIPN]$/.test(o.k)); if (rest.length === 1 && free.length === 1) take(rest[0], free[0]);
   return took;
 }
@@ -7685,7 +7756,7 @@ function jlFit(d, form, wrap) {
   for (const u of miss) {
     const gap = v => Math.max(0, v.r.left - u.r.right, u.r.left - v.r.right) + 1.5 * Math.max(0, v.r.top - u.r.bottom, u.r.top - v.r.bottom), v = mine.slice().sort((a, b) => gap(a) - gap(b))[0], a = m.get(v);
     const o = {k: u.k, n: u.t, w: u.r.width, h: u.r.height, src: u, x: u.r.left >= v.r.right ? a.x + a.w + u.r.left - v.r.right : u.r.right <= v.r.left ? a.x - (v.r.left - u.r.left) : a.x + u.r.left - v.r.left, y: u.r.top >= v.r.bottom - 1 ? a.y + a.h + u.r.top - v.r.bottom : u.r.bottom <= v.r.top + 1 ? a.y - (v.r.top - u.r.top) : a.y + u.r.top - v.r.top};
-    m.set(u, o); wide = Math.max(wide, o.x + o.w + 12 - form.w); tall = Math.max(tall, o.y + o.h + 12 - H); if (o.x < 0 || o.y < 0) return "no room for: " + u.t;
+    if (o.x < 8) o.x = 8; if (o.y < 6) o.y = 6; m.set(u, o); wide = Math.max(wide, o.x + o.w + 12 - form.w); tall = Math.max(tall, o.y + o.h + 12 - H);
   }
   const inner = new Map(); for (const u of top) if (u.k === "G") { const us = jlUnits(u.el), hs = miss.includes(u) ? [] : kids(m.get(u).src); if (us && us.length && us.every(v => v.k !== "G")) { const mm = jlMatch(us, hs); if (us.every(v => mm.has(v))) inner.set(u, {us, mm}); } }
   // Placed: the form takes his size, each thing his place. What is kept is put back if the form can't be fitted.
@@ -7724,13 +7795,19 @@ function jlFit(d, form, wrap) {
 let jlOn = true;
 function jlForm(title) {
   const t = typeof joeyForms === "undefined" ? null : joeyForms[jlNorm(title)]; if (!t) return null;
-  return t.map(s => { const [h, ...ls] = s.split("\n"), [w, hh] = h.split("|").map(Number); return {w, h: hh, list: ls.map(l => { const a = l.split("|"); return {k: a[0], p: a[1] === "" ? "" : +a[1], x: +a[2], y: +a[3], w: +a[4] || 0, h: +a[5] || 0, n: jlNorm(a.slice(6).join("|"))}; })}; });
+  return t.map(s => { const [h, ...ls] = s.split("\n"), [w, hh] = h.split("|").map(Number); return {w, h: hh, list: ls.map(l => { const a = l.split("|"); return {k: a[0].length > 1 ? "D" : a[0], tree: a[0].length > 1, p: a[1] === "" ? "" : +a[1], x: +a[2], y: +a[3], w: +a[4] || 0, h: +a[5] || 0, n: jlNorm(a.slice(6).join("|"))}; })}; });
+}
+// A form that keeps our arrangement takes his sizes and spacing: boxes and buttons 23 high, OK and Cancel 69 wide and 38 apart,
+// groups 6 apart with his margins (the middle values of his 346 forms). Left out when the form would no longer fit the screen.
+function jlOwn(d) {
+  const b = d.querySelector(":scope > .db"); if (!b) return; const was = b.scrollHeight - b.clientHeight, cut = e => e.scrollWidth - e.clientWidth, side = cut(b);
+  d.classList.add("jlown"); if (d.getBoundingClientRect().height > innerHeight - 20 || b.scrollHeight - b.clientHeight > Math.max(was, 1) || cut(b) > Math.max(side, 1)) d.classList.remove("jlown");
 }
 // A long note is tried on one line first, then in rows.
 function jlDress(d, title) {
   if (!jlOn || program === "sap2000" && !jlSap || d.classList.contains("float") && !d.classList.contains("tool")) return;
   const forms = jlForm(title); if (!forms) return; let again = false, busy = false;
-  const run = () => { again = false; if (!d.isConnected) return; busy = true; if (d.jlDone) { d.jlDone.undo(""); d.jlDone = null; } d.jlWhy = ""; const whys = []; for (const f of forms) { if (d.jlWhy) whys.push(d.jlWhy); d.jlWhy = jlFit(d, f, false); if (d.jlWhy && !/^not/.test(d.jlWhy)) d.jlWhy = jlFit(d, f, true) && d.jlWhy; if (!d.jlWhy) break; } if (d.jlWhy) d.jlWhy = [...whys, d.jlWhy].join(" | "); setTimeout(() => { busy = false; }); };
+  const run = () => { again = false; if (!d.isConnected) return; busy = true; if (d.jlDone) { d.jlDone.undo(""); d.jlDone = null; } d.classList.remove("jlown"); d.jlWhy = ""; const whys = []; for (const f of forms) { if (d.jlWhy) whys.push(d.jlWhy); d.jlWhy = jlFit(d, f, false); if (d.jlWhy && !/^not/.test(d.jlWhy)) d.jlWhy = jlFit(d, f, true) && d.jlWhy; if (!d.jlWhy) break; } if (d.jlWhy) { d.jlWhy = [...whys, d.jlWhy].join(" | "); jlOwn(d); } setTimeout(() => { busy = false; }); };
   const later = () => { if (!again && !busy) { again = true; requestAnimationFrame(run); } };
   later(); new MutationObserver(ms => { if (ms.some(m => m.target !== d)) later(); }).observe(d, {childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "style"]});
 }
@@ -28886,30 +28963,128 @@ const matNlLabels = {
   Steel: {STRAINATHARDENING: "Strain at Onset of Strain Hardening", STRAINATMAXSTRESS: "Strain at Maximum Stress", STRAINATRUPTURE: "Strain at Rupture", FINALSLOPE: "Final Slope (Multiplier on E)"},
   Rebar: {STRAINATHARDENING: "Strain at Onset of Strain Hardening", STRAINATULTIMATE: "Ultimate Strain Capacity", FINALSLOPE: "Final Slope (Multiplier on E)"},
   Tendon: {FINALSLOPE: "Final Slope (Multiplier on E)"}};
-// The curve a material's form describes, as (strain, stress) points, for Show Stress-Strain Plot.
-function matCurvePoints(type, V, val, user) {
+// The curve a material's form describes, as (strain, stress) points in rising strain, compression negative: the points ETABS 23.2
+// shows on its plot (4000Psi, A615Gr60 and A992Fy50 read point by point, Ahmed's PC 2027-01-01). Concrete is Mander, Priestley and
+// Park 1988 (unconfined), or the parabola; steel and rebar go by the expected strengths, Park by Park and Paulay; the two strand
+// curves follow Cobalt (by Joey, cubicrootofi, with his approval). psi: one psi in the model's units. Null when the values make no curve.
+function matCurvePoints(type, V, val, user, psi) {
   if (user.length > 1) return user;
-  const E = V.E || 1, n = k => parseFloat(val(k));
+  const E = +V.E, n = k => parseFloat(val(k)), kind = String(val("SSTYPE") || "").toUpperCase(), slope = (isFinite(n("FINALSLOPE")) ? n("FINALSLOPE") : -0.1) * E;
+  if (!(E > 0)) return null;
+  // The point past the last one: 1.2 times its strain along the final slope, its stress kept between 0 and cap.
+  const end = (e, f, cap) => { let d = 0.2 * e, s = f + slope * d; if (s < 0 || s > cap) { s = s < 0 ? 0 : cap; if (slope) d = (s - f) / slope; } return [e + d, s]; };
   if (type === "Concrete") {
-    const fc = V.FC || 0.0004 * E, e0 = n("STRAINATFC") || 0.002, eu = n("STRAINATULTIMATE") || 0.005, pts = [];
-    for (let i = 0; i <= 20; i++) { const e = e0 * i / 20, x = e / e0; pts.push([-e, -fc * (2 * x - x * x)]); }
-    pts.push([-eu, -fc * Math.max(0.2, 1 + (n("FINALSLOPE") || -0.1) * 0.5)]); return pts.reverse().concat([[0.0001, 0]]);
+    const fc = +V.FC, e0 = n("STRAINATFC") || Math.min(2 * fc / E, 0.004), eu = n("STRAINATULTIMATE") || 0.005; if (!(fc > 0 && e0 > 0 && eu > e0)) return null;
+    const mander = kind === "MANDER", e1 = Math.max(E, 1.01 * fc / e0), Em = mander ? Math.max(e1, 1.2 * fc / e0) : e1, ft = 7.5 * Math.sqrt(fc / psi) * psi, et = ft / e1;
+    const r = Em / (Em - fc / e0), f = e => { const x = e / e0; return mander ? fc * x * r / (r - 1 + Math.pow(x, r)) : fc * (2 * x - x * x); };
+    const k = isFinite(n("FINALSLOPE")) ? n("FINALSLOPE") : -0.1, first = 0.2 * fc / Em, rise = [1, 2, 3].map(i => first + (e0 - first) * i / 3);
+    const p = [[first, first * Em], ...rise.map(e => [e, f(e)])];
+    if (mander) { const m = (e0 + eu) / 2; p.push([m, f(m)], [eu, f(eu)], [1.2 * eu, Math.max(0, f(eu) + k * Em * 0.2 * eu)]); }
+    else p.push([eu, 0.8 * fc], [1.2 * eu, Math.max(0, 0.8 * fc + Math.min(slope, -0.2 * fc / (eu - e0)) * 0.2 * eu)]);
+    return [...p.reverse().map(q2 => [-q2[0], -q2[1]]), [0, 0], [et, ft], [11 * et, 0]];
   }
-  const fy = V.FY || 0.002 * E, fu = V.FU || 1.3 * fy, ey = fy / E;
-  const eh = n("STRAINATHARDENING") || 0.01, em = n("STRAINATMAXSTRESS") || n("STRAINATULTIMATE") || 0.09, er = n("STRAINATRUPTURE") || em * 1.1;
-  const half = type === "Tendon" ? [[0, 0], [0.9 * fy / E, 0.9 * fy], [0.01, fy], [0.04, fu]] : [[0, 0], [ey, fy], [eh, fy], [(eh + em) / 2, (fy + fu) / 2 + (fu - fy) * 0.25], [em, fu], [er, 0.8 * fu]];
-  return half.slice(1).map(p => [-p[0], -p[1]]).reverse().concat(half);
+  const both = p => [...p.map(q2 => [-q2[0], -q2[1]]).reverse(), [0, 0], ...p];
+  if (type === "Tendon") { // 250 ksi: f = 250 - 0.25/e; 270 ksi: f = 270 - 0.04/(e - 0.007); straight up to where E meets it
+    const ksi = 1000 * psi, k250 = /^250/.test(kind), e = E / ksi, b = k250 ? 250 : 270 + 0.007 * e, c = k250 ? 0.25 : 1.93, s = b * b - 4 * e * c; if (s < 0) return null;
+    const eb = (b + Math.sqrt(s)) / (2 * e), f = x => (k250 ? 250 - 0.25 / x : 270 - 0.04 / (x - 0.007)) * ksi; if (!(eb > 0 && eb < 0.03)) return null;
+    const p = [[eb, eb * E], ...[1, 2, 3].map(i => { const x = eb + i * i / 9 * (0.03 - eb); return [x, f(x)]; })]; return both([...p, end(0.03, f(0.03), 1.2 * f(0.03))]);
+  }
+  const fy = +V.FYE || 1.1 * V.FY, fu = +V.FUE || 1.1 * V.FU, eh = n("STRAINATHARDENING"); if (!(fy > 0 && fu >= fy && eh > fy / E)) return null;
+  if (type === "Rebar") {
+    const eu = n("STRAINATULTIMATE"), s = eu - eh, m = (fu / fy * (30 * s + 1) ** 2 - 60 * s - 1) / (15 * s * s); if (!(s > 0)) return null;
+    const f = i => { const x = s * i * i / 9; return kind === "PARK" ? fy * ((m * x + 2) / (60 * x + 2) + x * (60 - m) / (2 * (30 * s + 1) ** 2)) : fy + (fu - fy) * i / 3; };
+    return both([[fy / E, fy], ...[1, 2, 3].map(i => [eh + s * i * i / 9, f(i)]), end(eu, f(3), 1.2 * f(3))]);
+  }
+  if (type !== "Steel") return null;
+  const em = n("STRAINATMAXSTRESS"), er = n("STRAINATRUPTURE"); if (!(em > eh && er >= em)) return null;
+  const f = e => { const r = (e - eh) / (em - eh); return fy * (1 + r * (fu / fy - 1) * Math.exp(1 - r)); };
+  return both([[fy / E, fy], ...[eh + (em - eh) / 4, em, er].map(e => [e, f(e)]), end(er, f(er), 1.2 * fu)]);
 }
-function hmCurvePlot(title, pts, stress) {
-  const W = 420, H = 280, c = dialog(title, `<canvas id="ssC" width="${W}" height="${H}" style="background:#fff;border:1px solid #999;display:block"></canvas><p class="kv" style="margin:4px 0 0">Strain (horizontal) against stress, ${esc(stress)} (vertical).</p>`, [["Done"]], {width: W + 40});
-  const g = q(c, "#ssC").getContext("2d"), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-  const x0 = Math.min(0, ...xs), x1 = Math.max(0, ...xs), y0 = Math.min(0, ...ys), y1 = Math.max(0, ...ys);
-  const X = x => 30 + (x - x0) / ((x1 - x0) || 1) * (W - 50), Y = y => H - 20 - (y - y0) / ((y1 - y0) || 1) * (H - 40);
-  g.strokeStyle = "#888"; g.beginPath(); g.moveTo(X(x0), Y(0)); g.lineTo(X(x1), Y(0)); g.moveTo(X(0), Y(y0)); g.lineTo(X(0), Y(y1)); g.stroke();
-  g.strokeStyle = "#d00"; g.lineWidth = 2; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke();
-  g.fillStyle = "#333"; g.font = "11px Segoe UI, sans-serif"; g.fillText(String(+y1.toPrecision(4)), X(0) + 4, Y(y1) + 10); g.fillText(String(+y0.toPrecision(4)), X(0) + 4, Y(y0) - 2); g.fillText(String(+x1.toPrecision(3)), X(x1) - 34, Y(0) - 4); g.fillText(String(+x0.toPrecision(3)), X(x0), Y(0) - 4);
-  return c;
+// Mander's confined curve of a column, as ETABS 23.2 draws it for the section picked on the plot (every point of its C24 and R24 and of
+// R24 with one thing changed, 2027-01-01): Mander, Priestley and Park, Journal of Structural Engineering 114(8), 1988. The core runs to
+// the outside of the ties, fy is the ties' nominal one. The curve ends where the area it adds to the unconfined curve is what the ties
+// can take up: their volume ratio times the area under the rebar's own curve; ETABS adds it up point by point and goes straight between
+// two points. s: {D, B, cover, tieArea, spacing} and round: {bars, barArea, spiral}, tied: {n3, n2}; bar: {fy, pts}. // ETABS itself
+// A tied core's strength is Mander's chart, read at every 0.02 of the smaller (rows) and larger pressure over f'c, as the gain in
+// hundredths of f'c; straight between. Each value is what ETABS's own peaks give; null = not read, so no curve is drawn there.
+const matChart = [[0, 4], [0, 13, 20], [0, 0, 25]];
+function matChartAt(a, b) {
+  const i = Math.floor(a / 0.02), j = Math.floor(b / 0.02), p = a / 0.02 - i, t = b / 0.02 - j, v = (m, n) => (matChart[Math.min(m, n)] || [])[n] ?? null;
+  const q = [[i, j, (1 - p) * (1 - t)], [i + 1, j, p * (1 - t)], [i, j + 1, (1 - p) * t], [i + 1, j + 1, p * t]].map(([m, n, w]) => [v(m, n), w]);
+  return q.some(x => x[0] === null) ? null : q.reduce((x, y) => x + y[0] * y[1], 0) / 100;
 }
+function matConfined(V, val, s, bar, psi) {
+  const un = matCurvePoints("Concrete", V, k => k === "SSTYPE" ? "Mander" : val(k), [], psi); if (!un || !bar || !bar.pts) return null;
+  const area = p => p.slice(1).reduce((a, q2, i) => a + (q2[0] - p[i][0]) * (q2[1] + p[i][1]) / 2, 0);
+  const fc = +V.FC, e0 = parseFloat(val("STRAINATFC")) || Math.min(2 * fc / V.E, 0.004), db = Math.sqrt(4 * s.tieArea / Math.PI), gap = s.spacing - db; let rho, top;
+  if (s.bars) {
+    const ds = s.D - 2 * s.cover, core = Math.PI * ds * ds / 4, k = 1 - gap / (2 * ds); rho = 4 * s.tieArea / (ds * s.spacing);
+    const fl = (s.spiral ? k : k * k) / (1 - s.bars * s.barArea / core) * rho * bar.fy / 2; if (!(ds > 0 && rho > 0 && k > 0 && fl > 0)) return null;
+    top = fc * (2.254 * Math.sqrt(1 + 7.94 * fl / fc) - 2 * fl / fc - 1.254);
+  } else {
+    const d3 = s.D - 2 * s.cover, d2 = s.B - 2 * s.cover, r3 = s.n3 * s.tieArea / (s.spacing * d3), r2 = s.n2 * s.tieArea / (s.spacing * d2), w = (d, n) => (n - 1) * ((d - n * db - db) / (n - 1)) ** 2 / 3;
+    if (!(d3 > 0 && d2 > 0 && s.n3 > 1 && s.n2 > 1)) return null;
+    const ke = (1 - (w(d3, s.n3) + w(d2, s.n2)) / (d3 * d2)) * (1 - gap / (2 * d3)) * (1 - gap / (2 * d2)), a = ke * r3 * bar.fy / fc, b = ke * r2 * bar.fy / fc; if (!(a > 0 && b > 0)) return null;
+    const gain = matChartAt(Math.min(a, b), Math.max(a, b)); if (gain === null) return "heavy"; rho = r3 + r2; top = fc * (1 + gain);
+  }
+  const ec = e0 * (1 + 5 * (top / fc - 1)), E = Math.max(+V.E, 1.01 * fc / e0, 1.2 * top / ec), r = E / (E - top / ec);
+  const f = e => top * (e / ec) * r / (r - 1 + Math.pow(e / ec, r)), steel = bar.pts.filter(p => p[0] >= 0), most = rho * area(steel.slice(0, -1)) + -area(un.filter(p => p[0] <= 0));
+  const p = [[0, 0]]; let sum = 0;
+  for (let i = 0; i < 400; i++) {
+    const e = ec * (i < 3 ? [1 / 6, 1 / 3, 2 / 3][i] : i - 2), a = p[p.length - 1], q2 = [e, f(e)], more = (e - a[0]) * (a[1] + q2[1]) / 2;
+    if (sum + more >= most) { const t = (most - sum) / more; p.push([a[0] + t * (e - a[0]), a[1] + t * (q2[1] - a[1])]); break; }
+    sum += more; p.push(q2); if (i > 3 && q2[1] < 0.05 * top) break;
+  }
+  const u = p[p.length - 1], k = parseFloat(val("FINALSLOPE")), ft = 7.5 * Math.sqrt(fc / psi) * psi;
+  p.push([1.2 * u[0], Math.max(0, u[1] + (isFinite(k) ? k : -0.1) * E * 0.2 * u[0])]);
+  return [...p.slice(1).reverse().map(q2 => [-q2[0], -q2[1]]), [0, 0], [ft / E, ft], [11 * ft / E, 0]];
+}
+// The step of an axis of ten equal parts that holds both ends and stands on 0, as the plot's pictures have it.
+function matAxis(lo, hi) {
+  const size = Math.max(hi - lo, 1e-12); let e = Math.pow(10, Math.floor(Math.log10(size / 10)));
+  for (;; e *= 10) for (const k of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8]) { const s = k * e, a = Math.floor(lo / s + 1e-9); if ((a + 10) * s >= hi * (1 - 1e-9) && s * 10 >= size) return {s, lo: a * s, hi: (a + 10) * s}; }
+}
+// Material Stress-Strain Plot as ETABS 23.2 has it (pictured for concrete, rebar and steel, 2027-01-01). Concrete shows compression as
+// positive. o: {name, typeLabel, flip, curve: [points], unit, show, marks: [[colour, strain]], sections: [names], confined: name => {pts} or {why}}.
+function hmCurvePlot(o) {
+  const two = !!o.sections, d = dialog("Material Stress-Strain Plot", `<div style="display:grid;grid-template-columns:${two ? "1fr 220px" : "1fr"};gap:0 10px">
+      <fieldset><legend>Material Name and Type</legend><div style="display:grid;grid-template-columns:130px 1fr;gap:5px 8px;align-items:center"><span>Material Name</span><input class="grey" readonly value="${esc(o.name || "")}"><span>Material Type</span><input class="grey" readonly value="${esc(o.typeLabel || "")}"></div></fieldset>
+      ${two ? `<fieldset><legend>Frame Section Property</legend><select id="ssS" style="width:100%">${opts(["None", ...o.sections], "None")}</select><div>For Display Purposes Only; Used for Mander Confined Curves</div></fieldset>` : ""}</div>
+    <fieldset class="nolg"><canvas id="ssC" width="600" height="340" style="width:600px;height:340px;display:block;margin:auto"></canvas>
+      <div style="display:flex;font-size:11px;min-height:32px"><div style="flex:1"><div id="ssM"></div><div id="ssP"></div></div>${o.marks.length ? [["IO", 0], ["LS", 1], ["CP", 2]].map(([t, i]) => `<span style="margin-left:12px"><i style="display:inline-block;width:5px;height:13px;vertical-align:middle;background:${matMarks[i]}"></i> ${t}</span>`).join("") : ""}</div></fieldset>`, [["Done"]], {width: 660});
+  const cv = q(d, "#ssC"), g = cv.getContext("2d"), L = 66, T = 24, B = 290, sg = o.flip ? -1 : 1, word = two ? "Unconfined Axial" : "Axial", num = p => `(${+p[0].toFixed(6)}, ${+p[1].toFixed(2)})`;
+  let R = 430, seen = [], ax, ay; const X = x => L + (x - ax.lo) / (ax.hi - ax.lo) * (R - L), Y = y => B - (y - ay.lo) / (ay.hi - ay.lo) * (B - T);
+  const draw = () => {
+    const pick = two ? q(d, "#ssS").value : "None", more = pick === "None" ? null : o.confined(pick), put = p => p.map(a => [a[0] * sg || 0, o.show(a[1]) * sg || 0]);
+    const lines = [[word, "#000", put(o.curve)], ...(more && more.pts ? [["Confined Axial", "#f00", put(more.pts)]] : [])], all = lines.flatMap(([w, , p]) => p.map((a, i) => ({p: a, w, i})));
+    const xs = all.map(a => a.p[0]), ys = all.map(a => a.p[1]), zero = a => Math.abs(a) < 1e-15 ? 0 : a; ax = matAxis(Math.min(0, ...xs), Math.max(0, ...xs)); ay = matAxis(Math.min(0, ...ys), Math.max(0, ...ys));
+    R = two ? 440 : 460; seen = all;
+    const scale = a => { const m = Math.max(-a.lo, a.hi); return m >= 1000 ? 3 : m < 0.5 ? -3 : 0; }, kx = scale(ax), ky = scale(ay), text = (v, a, k) => { const m = Math.max(-a.lo, a.hi) / 10 ** k; return zero(v / 10 ** k).toFixed(m >= 100 ? 0 : m >= 10 ? 1 : 2); };
+    g.fillStyle = "#f0f0f0"; g.fillRect(0, 0, 600, 340); g.fillStyle = "#fff"; g.fillRect(L, T, R - L, B - T); g.fillRect(R + 16, T, 584 - R, B - T); g.lineWidth = 1; g.font = "10px Segoe UI, sans-serif";
+    for (let i = 0; i <= 10; i++) {
+      const x = ax.lo + ax.s * i, y = ay.lo + ay.s * i, a = Math.round(X(x)) + 0.5, b = Math.round(Y(y)) + 0.5; g.strokeStyle = "#d0d0d0"; g.fillStyle = "#222";
+      g.beginPath(); g.moveTo(a, T); g.lineTo(a, B); g.moveTo(L, b); g.lineTo(R, b); g.stroke(); g.textAlign = "center"; g.fillText(text(x, ax, kx), a, B + 14); g.textAlign = "right"; g.fillText(text(y, ay, ky), L - 6, b + 3);
+    }
+    g.textAlign = "left"; if (kx) g.fillText(kx > 0 ? "E+3" : "E-3", R + 14, B + 14); if (ky) g.fillText(ky > 0 ? "E+3" : "E-3", L - 28, T - 10);
+    g.strokeStyle = "#f00"; g.beginPath(); g.moveTo(X(0), T); g.lineTo(X(0), B); g.moveTo(L, Y(0)); g.lineTo(R, Y(0)); g.stroke();
+    g.fillStyle = "#222"; g.font = "bold 15px Segoe UI, sans-serif"; g.textAlign = "center"; g.fillText("Strain", (L + R) / 2, B + 38); g.save(); g.translate(16, (T + B) / 2); g.rotate(-Math.PI / 2); g.fillText(`Stress (${o.unit})`, 0, 0); g.restore();
+    g.textAlign = "left"; g.font = "bold 12px Segoe UI, sans-serif"; g.fillText("Legend", R + 23, T + 17); g.font = "11px Segoe UI, sans-serif"; const dot = (a, b) => { g.beginPath(); g.moveTo(a - 4, b); g.lineTo(a, b - 4); g.lineTo(a + 4, b); g.lineTo(a, b + 4); g.fill(); };
+    lines.forEach(([w, c, p], i) => {
+      g.strokeStyle = g.fillStyle = c; g.beginPath(); p.forEach((a, j) => j ? g.lineTo(X(a[0]), Y(a[1])) : g.moveTo(X(a[0]), Y(a[1]))); g.stroke(); p.forEach(a => dot(X(a[0]), Y(a[1])));
+      const b = T + 36 + i * 18; g.beginPath(); g.moveTo(R + 23, b); g.lineTo(R + 47, b); g.stroke(); dot(R + 35, b); g.fillStyle = "#222"; g.fillText(w, R + 53, b + 4);
+      for (const [colour, e0] of o.marks) { const e = e0 * sg, k = p.findIndex((a, j) => j && (a[0] - e) * (p[j - 1][0] - e) <= 0); if (k > 0) { const a = p[k - 1], z = p[k], y = a[1] + (z[1] - a[1]) * (e - a[0]) / (z[0] - a[0] || 1); g.fillStyle = colour; g.fillRect(X(e) - 2.5, Y(y) - 7, 5, 14); } }
+    });
+    const hi = all.reduce((a, b) => b.p[1] > a.p[1] ? b : a), lo = all.reduce((a, b) => b.p[1] < a.p[1] ? b : a), at = a => `${num(a.p)} \u00a0[${a.w}, Point ${a.i}]`;
+    q(d, "#ssM").textContent = `Max: ${at(hi)};  Min: ${at(lo)}`; q(d, "#ssP").textContent = more && more.why ? more.why : "";
+  };
+  cv.onmousemove = ev => {
+    const b = cv.getBoundingClientRect(), x = (ev.clientX - b.left) * 600 / b.width, y = (ev.clientY - b.top) * 340 / b.height; if (x < L || x > R || y < T || y > B) return;
+    const near = seen.find(a => Math.hypot(X(a.p[0]) - x, Y(a.p[1]) - y) < 6);
+    q(d, "#ssP").textContent = near ? `Snapped to ${num(near.p)} \u00a0[${near.w}, Point ${near.i}]` : num([ax.lo + (x - L) / (R - L) * (ax.hi - ax.lo), ay.lo + (B - y) / (B - T) * (ay.hi - ay.lo)]);
+  };
+  if (two) q(d, "#ssS").onchange = draw; draw(); return d;
+}
+const matMarks = ["#00f000", "#00f0f0", "#f00000"]; // IO, LS, CP
 function hmMaterialNonlinear(type, st, V, row, setRow, pd, name, typeLabel) {
   // ETABS 23.2's Nonlinear Material Data (pictured for steel, concrete and rebar on Ahmed's PC 2026-11-27): Material
   // Name and Type and Acceptance Criteria Strains (IO, LS, CP by Tension and Compression) on the left; Miscellaneous
@@ -28984,9 +29159,30 @@ function hmMaterialNonlinear(type, st, V, row, setRow, pd, name, typeLabel) {
   };
   if (!other) {
     t.querySelectorAll("input[name=nOpt]").forEach(r => r.onchange = showH);
-    const plot = () => hmCurvePlot("Material Stress-Strain Curve Plot", matCurvePoints(type, V, formVal, isUser() ? userPts() : []), `${hmU().f}/${hmU().l}²`);
+    const DS = etDU("stress"), psi = toModel(hmU(), 6.894757293168361, 1, 2), flip = type === "Concrete", ownVal = k => k === "SSTYPE" ? q(t, "#nS").value : formVal(k), said = () => hmSay(`These values make no ${q(t, "#nS").value} curve: check the strengths and that the strains rise.`, true);
+    const plot = async () => {
+      const curve = matCurvePoints(type, V, ownVal, isUser() ? userPts() : [], psi); if (!curve) return said();
+      const acc2 = acc.flatMap((a, i) => [["TENSION", 1], ["COMPRESSION", -1]].filter(([k]) => k !== "TENSION" || !(q(t, "#nIgT") || {}).checked).map(([k, s]) => [matMarks[i], s * Math.abs(parseFloat(formVal(a + k)))])).filter(m => m[1]);
+      const o = {name, typeLabel: typeLabel || type, flip, curve, unit: DS.label, show: x => +DS.show(x), marks: acc2};
+      if (type === "Concrete") {
+        // Listed as ETABS lists them: the rectangular and round concrete sections with column reinforcement.
+        const dd = (await hmRun("definition_data", {}, true)).result || {}, bars = dd.rebar_sizes || [], of = n => (dd.section_rebar || {})[n] || {}, secs = ((hm.defs || {}).frame_sections || []).filter(s => /^Concrete (Rectangular|Circle)$/i.test(s.shape || "") && of(s.name).PATTERN && of(s.name).TYPE !== "Beam");
+        const sizeArea = (r, k, a) => +r[a] || (bars.find(b => b.name === r["SIZE:" + k]) || {}).area || 0; o.sections = secs.map(s => s.name);
+        o.confined = n => {
+          const s = secs.find(x => x.name === n), r = of(n), m = (pd.materials || []).find(x => x.name === r.CONFINEBARMATERIAL), pat = String(r.PATTERN).split("-");
+          if (isUser()) return {why: "The confined curve goes with the parametric curve."};
+          const round = pat[0] === "C"; if (round !== /^Concrete Circle$/i.test(s.shape)) return {why: "A round pattern in a rectangular column has no confined curve here: it is not set against the program's own."};
+          const mv = m && m.values || {}, mt = m && m.texts || {}, kept = (pd.material_nonlinear.Rebar || {}).defaults || {}, bar = m && !/^user$/i.test(mt.SSTYPE || "") && {fy: +mv.FY, pts: matCurvePoints("Rebar", mv, k => mv[k] ?? mt[k] ?? kept[k] ?? "", [], psi)};
+          const o2 = {D: +s.depth, B: +s.width, cover: +r.COVER, tieArea: sizeArea(r, "BarSizeConf", "CONFINEBARAREA"), spacing: +r.CONFINEBARSPACING};
+          const pts = matConfined(V, formVal, round ? {...o2, bars: +pat[1], barArea: sizeArea(r, "BarSizeLong", "LONGBARAREA"), spiral: r.TRANSREINF === "SPIRAL"} : {...o2, n3: +r.NUMCONFINEBARS3, n2: +r.NUMCONFINEBARS2}, bar, psi);
+          if (pts === "heavy") return {why: "These ties confine the column more than the values read from the program so far, so its confined curve is not drawn."};
+          return pts ? {pts} : {why: "This section's reinforcement gives no confined curve: check its ties, cover and rebar material."};
+        };
+      }
+      return hmCurvePlot(o);
+    };
     if (q(t, "#nPlot")) q(t, "#nPlot").onclick = plot; q(t, "#nPlotU").onclick = plot;
-    q(t, "#nConv").onclick = () => { const pts = matCurvePoints(type, V, formVal, []); q(t, "#nCurve").value = pts.map(p => `${+p[0].toPrecision(6)}, ${+p[1].toPrecision(6)}`).join("\n"); t.querySelector("input[name=nOpt][value=U]").checked = true; showH(); };
+    q(t, "#nConv").onclick = () => { const pts = matCurvePoints(type, V, ownVal, [], psi); if (!pts) return said(); q(t, "#nCurve").value = pts.map(p => `${+p[0].toPrecision(6)}, ${+p[1].toPrecision(6)}`).join("\n"); t.querySelector("input[name=nOpt][value=U]").checked = true; showH(); };
   } else q(t, "#nPlotU").hidden = true;
   showH();
   return t;

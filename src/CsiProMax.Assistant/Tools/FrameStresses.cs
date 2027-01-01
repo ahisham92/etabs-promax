@@ -22,6 +22,9 @@ namespace CsiProMax.Assistant.Tools;
 internal static class FrameStresses
 {
     private const string StateFile = "frame stresses.json", OwnFolder = "frame stresses", Call = "FrameForce";
+
+    /// <summary>What was made of the run before of the same analysis is made again: a combination the program is asked for whole may have changed since.</summary>
+    internal static void Forget(string folder) => File.Delete(Path.Combine(folder, StateFile));
     private static readonly string[] Forces = ["P", "V2", "V3", "T", "M2", "M3"], Stress = ["S11", "S12", "S13"], Worked = ["SMax", "SMin", "SVM"];
     private static readonly string[] Needed = ["Frame", "Station", "OutputCase", "CaseType", "Point", "X2", "X3", .. Stress, .. Worked, "FrameElem", "ElemStation"];
     private static readonly string[] All = [.. Stress, .. Worked];
@@ -179,6 +182,9 @@ internal static class FrameStresses
         var sizes = single.Select(i => (Case: i, Size: Forces.Select(f => NumericResults.Load(folder, Call, i).Numbers.First(n => n.Name == f).Values.Max(Math.Abs)).ToArray())).ToList();
         var top = Enumerable.Range(0, 6).Select(k => sizes.Max(s => s.Size[k])).ToArray();
         var next = sizes.OrderByDescending(s => Enumerable.Range(0, 6).Where(k => top[k] > 0).Select(k => s.Size[k] / top[k]).DefaultIfEmpty(0).Min()).First().Case;
+        var combinations = defs is null ? [] : Combos.Whole(defs); // kept beside the load cases, and asked for as what they are
+        single.RemoveAll(i => combinations.Contains(cases[i]));
+        if (single.Count < 2) return "no two load cases to learn it from and check it on";
         TableData Ask(string loadCase, bool combo)
         {
             say?.Invoke($"Reading {name} for {loadCase}, to work out the others from the frame forces");
@@ -218,7 +224,7 @@ internal static class FrameStresses
             if (stopped || watch.Elapsed > ResultsCheck.SlowMost) { left.Add(cases[i]); continue; }
             try
             {
-                var rows = Ask(cases[i], false);
+                var rows = Ask(cases[i], combinations.Contains(cases[i]));
                 Directory.CreateDirectory(Path.Combine(folder, OwnFolder));
                 File.WriteAllLines(OwnFile(folder, i), rows.Rows.Prepend(rows.Fields.ToArray()).Select(r => string.Join('\t', r)));
                 kept.Add(i);

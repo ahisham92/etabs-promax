@@ -472,6 +472,21 @@ static partial class SolvedResultsTests
             var none = new MadeTables(); none.Cuts("x.SDB", new OfflineEtabs(OwnModel(["Dead"])), CsiProgram.Sap2000, false, (_, _) => throw new InvalidOperationException(), _ => throw new InvalidOperationException()); none.Stop();
         });
 
+        yield return ("results right after the program: the design's tables are read before any other, the summaries and envelopes first, and stay on the model (Ahmed 2027-01-01)", () =>
+        {
+            var m = new MemoryEtabs();
+            TableData One(string v) => new(["Story", "Label", "Status"], [["S1", v, "OK"]]);
+            foreach (var name in new[] { "Story Drifts", "Concrete Beam Design - Flexural Stress Check - Normal", "Concrete Beam Design Summary - ACI 318-19", "Concrete Column PMM Envelope - ACI 318-19" }) m.ResultTables[name] = One(name);
+            var read = Pack.DesignFirst(m, () => false).Select(some => string.Join(",", some.Select(t => t.Name))).ToList();
+            Check(read.SequenceEqual(["Concrete Beam Design Summary - ACI 318-19,Concrete Column PMM Envelope - ACI 318-19", "Concrete Beam Design - Flexural Stress Check - Normal"]), string.Join(" | ", read));
+            Check(!Pack.DesignFirst(m, () => true).Any(), "a cancelled run reads none");
+            var made = new MadeTables();
+            Check(made.Own([("D", One("B1"))]) is null, "nothing is put before a pack is shown");
+            var next = made.Into(new JsonObject { ["manifest"] = new JsonObject(), ["tables"] = new JsonObject() })["tables"]!;
+            Check(next["D"]!["rows"]!.AsArray().Count == 1 && next["D"]!["said"] is null, "it is in the next pack, as the program's own");
+            Check(made.Own([("D", One("B1")), ("E", One("B2"))])?.Select(t => t.Key).SequenceEqual(["E"]) == true, "and one read since is put with it, once");
+        });
+
         yield return ("results before the program answers: a design's own combinations are left out until it has set them (RM2, 2026-12-31)", () =>
         {
             var m = OwnModel(["Dead", "Live"]);
@@ -495,13 +510,17 @@ static partial class SolvedResultsTests
                 var started = DateTime.UtcNow.AddSeconds(-1);
                 var complete = false;
                 JsonObject? pack = null; string? said = null;
-                using var ready = new ManualResetEventSlim();
-                using (var early = new EarlyResults(() => Volatile.Read(ref complete), started, model, CsiProgram.Etabs, folder, copy, "S", "M", null, p => { pack = p; ready.Set(); }, w => said = w))
+                List<(string Name, TableData Data)>? tables = null;
+                using ManualResetEventSlim ready = new(), after = new();
+                using (var early = new EarlyResults(() => Volatile.Read(ref complete), started, model, CsiProgram.Etabs, folder, copy, "S", "M", null, p => { pack = p; ready.Set(); }, w => said = w, more: (t, _) => { tables = t; after.Set(); }))
                 {
                     Volatile.Write(ref complete, true);
                     Check(!ready.Wait(300), "the files of an earlier analysis are not shown");
                     foreach (var f in Directory.GetFiles(folder, "m5.*")) File.SetLastWriteTimeUtc(f, DateTime.UtcNow);
                     Check(ready.Wait(20_000), "shown once they are this analysis's: " + said);
+                    early.Shown(TimeSpan.FromSeconds(20));
+                    // the building's own tables do not keep the joint and member results waiting: they follow (Ahmed 2027-01-01)
+                    Check(pack!["tables"]!.AsObject().Count == 0 && after.Wait(20_000) && tables!.Any(t => t.Name == "Base Reactions"), "its tables come after it: " + string.Join(", ", tables?.Select(t => t.Name) ?? []));
                 }
                 Check(pack!["manifest"]!["deferred"]!.AsArray().Count == EarlyResults.Names[CsiProgram.Etabs.Key].Length, "every joint, frame and shell table is named: " + pack["manifest"]!["deferred"]!.ToJsonString());
                 Check(pack["manifest"]!["program"]!.GetValue<string>() == "ETABS" && pack["manifest"]!["model_stamp"]!.GetValue<string>() == "M", "for the program and the model that ran");

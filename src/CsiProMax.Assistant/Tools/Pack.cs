@@ -359,6 +359,8 @@ public static class Pack
         }
         if (cases.Count == 0 && combos.Count == 0) { cases = e.LoadCases(); combos = e.Combos(); }
         if (buildCombos is not null) buildCombos = Combos.AsRan(e, buildCombos, combos);
+        // those that add nonlinear load cases step by step are read with the load cases, the others built from them (Ahmed 2027-01-01)
+        var whole = buildCombos is null ? [] : Combos.Whole(buildCombos).Where(combos.Contains).ToList();
         // A large Engine run: the load assignments are the engineer's input, held by the model that ran (ran), and took ETABS
         // 10 minutes to list. Only those the program lists are taken, so none is shown that it does not have.
         if (ran is not null)
@@ -386,7 +388,7 @@ public static class Pack
             // A table of sums of the load cases (story, base forces...) of a large Engine run: read for the load cases, its
             // combinations built from them (Ahmed 2026-12-02: the program's time went into working out 497 combinations).
             var sum = buildCombos is not null && Combos.IsSumTable(t.Name) && combos.Count > 0;
-            try { data = objects ? timing.Read(e, t, [], objectCombos!) : onlyCases ? timing.Read(e, t, cases, []) : sum ? Combos.WithCombos(timing.Read(e, t, cases, []), buildCombos!, combos, notes, t.Name)
+            try { data = objects ? timing.Read(e, t, [], objectCombos!) : onlyCases ? timing.Read(e, t, cases, []) : sum ? Combos.WithCombos(timing.Read(e, t, cases, whole), buildCombos!, combos, notes, t.Name)
                 : shellDesign is not null && IsSapShellDesign(t.Name) ? timing.Read(e, t, [], shellDesign) : timing.Read(e, t, cases, combos); }
             catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
             if (data.Rows.Count == 0) continue;
@@ -532,6 +534,30 @@ public static class Pack
             .DistinctBy(t => t.Key).ToList();
     }
 
+    /// <summary>
+    /// The design's own tables, read before any other once a design is done: the summaries and the envelopes first, then the rest of them. The session keeps
+    /// what is read, so the packs after it do not ask again. On the large building of 2027-01-01 they take the program about 6 s and 6 s more, but they
+    /// were read behind the story tables and shown 144 s after the design (Ahmed, the same day: the user must not feel any difference after the design).
+    /// </summary>
+    internal static IEnumerable<List<(string Name, TableData Data)>> DesignFirst(ICsiLink e, Func<bool> stop)
+    {
+        var known = e.Tables().Where(t => !t.Empty && (DesignResults.IsDesignTable(t.Name) && !IsSapShellDesign(t.Name) || DesignResults.IsWallTable(t.Name))).DistinctBy(t => t.Key).ToList();
+        if (!known.Any(t => DesignResults.IsDesignTable(t.Name))) yield break;
+        IReadOnlyList<string> cases = e.LoadCases(), combos = e.Combos();
+        var timing = new Timing();
+        foreach (var some in known.GroupBy(t => DesignResults.IsWallTable(t.Name) || t.Name.Contains("Summary", StringComparison.OrdinalIgnoreCase) || t.Name.Contains("Envelope", StringComparison.OrdinalIgnoreCase) ? 0 : 1).OrderBy(g => g.Key))
+        {
+            var read = new List<(string, TableData)>();
+            foreach (var t in some)
+            {
+                if (stop()) yield break;
+                try { if (timing.Read(e, t, cases, combos) is { Rows.Count: > 0 } data) read.Add((t.Name, data)); }
+                catch (EtabsException) { /* asked again in its turn, and named in the notes there */ }
+            }
+            if (read.Count > 0) yield return read;
+        }
+    }
+
     /// <summary>SAP2000's second set of design tables ("Steel Details 1 - Summary Data - AISC 360-16"): all 23 came back blank for a
     /// model with every design run (SAP2000 26.3, 2026-12-24), a third of a second each, so they are read only when it says they have data.</summary>
     private static bool SapDetails(string table) =>
@@ -621,7 +647,7 @@ public static class Pack
             var (tc, tk) = For(t);
             // A table of sums of the load cases: read for them, its combinations built (as in the usual tables above).
             var built = buildCombos is not null && Combos.IsSumTable(t.Name) && tk.Count > 0 ? tk : null;
-            if (built is not null) tk = [];
+            if (built is not null) tk = Combos.Whole(buildCombos!).Where(tk.Contains).ToList();
             try { data = TooBig(e, t, known, tc, tk, tables, timing) ? ByCase(e, t, tc, tk, timing, notes, tables) : timing.Read(e, t, tc, tk); }
             catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
             if (built is not null) data = Combos.WithCombos(data, buildCombos!, built, notes, t.Name);
