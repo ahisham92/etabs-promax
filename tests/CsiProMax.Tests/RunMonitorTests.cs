@@ -419,6 +419,25 @@ static class RunMonitorTests
                 for (var i = 0; i < 3; i++)
                     Check(((System.Text.Json.Nodes.JsonArray)Pack.Build(m, [], [], [], null, comments, zip: false).Content["comments"]!).Count == comments.Count, "each pack has the comments");
         });
+        yield return ("numeric results: a call the program is too slow for is left, and the others wait until it answers again (the large Run of 2027-01-01 lost 432 reads to one)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-numeric-slow-" + Guid.NewGuid().ToString("N")[..6]);
+            var had = NumericResults.Writer.AskAgain;
+            try
+            {
+                NumericResults.Writer.AskAgain = TimeSpan.FromMilliseconds(1);
+                var link = new SlowOnce(new MemoryEtabs(), new CsiProMax.Assistant.Etabs.EtabsApi(new ETABSv1.NumFakeModel(), typeof(ETABSv1.cNumSapModel)), "JointDispl", "LIVE");
+                string[] cases = ["DEAD", "LIVE", "WX", "WY"];
+                var w = new NumericResults.Writer(folder, "S", cases, _ => { });
+                w.Probe(link, ["JointDispl", "AreaForceShell"]);
+                var said = new List<string>();
+                w.Finish(link, said);
+                Check(link.Asked == 1, "the slow call is asked once: " + link.Asked);
+                Check(Enumerable.Range(0, cases.Length).All(i => File.Exists(Path.Combine(folder, "AreaForceShell", i + ".bin"))), "the other call is read for every load case: " + string.Join(" / ", said));
+                Check(said.Any(s => s.Contains("JointDispl was not asked again")), "the report says so: " + string.Join(" / ", said));
+            }
+            finally { NumericResults.Writer.AskAgain = had; try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
         yield return ("run results: a large model's story, modal and design tables come first and are shown while its joint and member tables are read (Ahmed 2026-11-28)", () =>
         {
             Check(Pack.Quick("Story Drifts") && Pack.Quick("Modal Participating Mass Ratios") && Pack.Quick("Base Reactions"), "a row a story, mode or case: first");
@@ -1198,6 +1217,21 @@ sealed class AtEnd(Action end) : IDisposable { public void Dispose() => end(); }
 sealed class WrappedApi(ICsiLink inner, object api) : TesterBugTests.Forward(inner)
 {
     public override object? Raw(string what, Func<dynamic, object?> work) => work(api);
+}
+
+/// <summary>A program that does not come back in time from one call for one load case, and refuses the next few things asked of it.</summary>
+sealed class SlowOnce(ICsiLink inner, object api, string call, string loadCase) : TesterBugTests.Forward(inner)
+{
+    private int _busy;
+    public int Asked;
+    public override object? Raw(string what, Func<dynamic, object?> work)
+    {
+        if (_busy > 0) { _busy--; throw new EtabsException("still has not come back") { NoAnswer = true }; }
+        if (!what.Contains(call) || !what.Contains(loadCase)) return work(api);
+        Asked++;
+        _busy = 3;
+        throw new EtabsException("did not come back in time") { NoAnswer = true };
+    }
 }
 
 namespace ETABSv1

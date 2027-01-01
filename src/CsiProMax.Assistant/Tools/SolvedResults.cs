@@ -1328,6 +1328,7 @@ internal sealed partial class SolvedResults
         string? why;
         double times = 1;
         List<string> off = [];
+        var apart = "";
         if (EachCase && IsShell(call)) Choose(call, loadCase, api);
         try
         {
@@ -1369,6 +1370,7 @@ internal sealed partial class SolvedResults
                     lock (_lock) if (!_byObject.Remove(call)) _byObject.Add(call);
                 }
             }
+            if (why is null && off.Count > 0) apart = Apart(api, mine, times);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or IndexOutOfRangeException or AggregateException) { why = (ex as AggregateException)?.InnerException?.Message ?? ex.Message; }
         lock (_lock)
@@ -1378,7 +1380,7 @@ internal sealed partial class SolvedResults
                 var had = _rest.GetValueOrDefault(call, []);
                 var rest = had.Union(off).ToList();
                 // the elements that differ are read for the load cases, not for the modes: another one sends the modes back
-                if (IsJoint(call) || kind is ModesOf or Spectral or Historic && rest.Count > had.Count || rest.Count - (IsShell(call) ? _flat.Count : 0) > MostRest) why = $"{off.Count} elements differ ({string.Join(", ", off.Take(5))}{(off.Count > 5 ? ", ..." : "")})";
+                if (IsJoint(call) || kind is ModesOf or Spectral or Historic && rest.Count > had.Count || rest.Count - (IsShell(call) ? _flat.Count : 0) > MostRest) why = $"{off.Count} elements differ ({string.Join(", ", off.Take(5))}{(off.Count > 5 ? ", ..." : "")}{apart})";
                 else _rest[call] = rest;
             }
             // what a failed check, or one of nothing but zeros, leaves is not the size of the program's values
@@ -1567,6 +1569,22 @@ internal sealed partial class SolvedResults
         }
         off.AddRange(bad);
         return null;
+    }
+
+    /// <summary>
+    /// The largest value of each column beside the one worked out for it: a run that says only which elements differ does not say
+    /// whether they are in other units or wrong (large-11, 2027-01-01).
+    /// </summary>
+    internal static string Apart(NumericResults.Read api, NumericResults.Read mine, double times)
+    {
+        var said = new List<string>();
+        foreach (var (name, own) in api.Numbers)
+        {
+            if (name == "StepNum" || mine.Numbers.FirstOrDefault(n => n.Name == name).Values is not { } b || b.Length < api.Rows || own.Length < api.Rows || api.Rows == 0) continue;
+            var at = Enumerable.Range(0, api.Rows).MaxBy(i => Math.Abs(own[i]));
+            if (own[at] != 0) said.Add(FormattableString.Invariant($"{name} {own[at]:G6}, worked out {times * b[at]:G6}"));
+        }
+        return said.Count == 0 ? "" : "; largest of each: " + string.Join("; ", said.Take(8));
     }
 
     /// <summary>The program's rows of a few elements put in place of the worked out ones.</summary>
