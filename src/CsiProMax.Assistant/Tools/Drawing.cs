@@ -40,7 +40,7 @@ public static class Drawing
             model["grids"] = new JsonArray(grids.Select(g => (JsonNode)(g.Tower is null ? new JsonArray(g.Label, g.Direction, R(g.Coordinate)) : new JsonArray(g.Label, g.Direction, R(g.Coordinate), g.Tower))).ToArray()); // the tower last, with several: a hidden one's lines go too
         if (sizes is { Count: > 0 })
         {
-            // [shape, depth, width] and, for steel shapes, flange and web thickness, and what stands between two angles or channels: the Viewer draws the true outline.
+            // [shape, depth, width] and, for steel shapes, flange and web thickness, and what stands between two angles or channels, or a fillet's radius: the Viewer draws the true outline.
             model["frame_sizes"] = new JsonObject(sizes.DistinctBy(s => s.Name).Select(s => KeyValuePair.Create(s.Name, (JsonNode?)(s.Flange > 0 || s.Web > 0
                 ? s.Gap > 0 ? new JsonArray(s.Shape, R(s.Depth), R(s.Width), R(s.Flange), R(s.Web), R(s.Gap)) : new JsonArray(s.Shape, R(s.Depth), R(s.Width), R(s.Flange), R(s.Web))
                 : new JsonArray(s.Shape, R(s.Depth), R(s.Width))))));
