@@ -566,7 +566,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             SolvedMembers.OnJoint(pulls, to);
             for (var a = 3; a < 6; a++) rows[6 * k + a] += pulls[a];
         }
-        if (ties && n == 4 && Tied(Math.Abs(r[8]))) Ties(el, u, r, xy, mat.E * sec.Thickness * sec.Modifiers[1], rows);
+        if (ties && n == 4 && Tied(Math.Abs(r[8]))) Ties(el, u, r, xy, mat.E * sec.Thickness * sec.Modifiers[2], rows);
         if (el.Away is { } away) for (var k = 0; k < n; k++) SolvedMembers.OnJoint(rows.Slice(6 * k, 6), away.AsSpan(3 * k, 3));
         return true;
     }
@@ -587,6 +587,8 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
     /// the edge drawn first). The depth is half the sum of the
     /// two sides that meet it; on the side from the last corner back to the first, ETABS takes that side itself in place of the one at its far end.
     /// So a ramp drawn up from its foot has a weaker tie there than one drawn along it (its own 56 ramps and walls, each to the last digit, 2026-12-31).
+    /// Of the wall's modifiers it takes f12, the shear's (MWCMA, MWOMA and MWAMA of RX10, whose three are unlike, 2027-01-01; until then f22 was taken, which
+    /// only walls with f12 equal to f22 had been compared with).
     /// </summary>
     private void Ties(SolvedMembers.Shell el, double[][] u, ReadOnlySpan<double> r, ReadOnlySpan<double> xy, double et, Span<double> rows)
     {
