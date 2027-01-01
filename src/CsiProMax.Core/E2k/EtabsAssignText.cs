@@ -53,6 +53,11 @@ public static class EtabsAssignText
                 case "Releases and Partial Fixity":
                     Own(made, [.. Ends.Select(e => (e, Num(Take(e + "Spring")))).Where(e => e.Item2 is not null and not "0").SelectMany(e => new[] { "PARFIX" + e.e, e.Item2! })]);
                     break;
+                // Its words are on the frame already (MomentBeam.PutWords). They cannot say one end alone or a SidePlate's kind: only those
+                // are named. Capture B2 of 2027-01-01: 96 beams in the text were all said to be left out of it.
+                case "Moment Frame Beam Connection Type" when MomentBeam.Of(row) is { } beam:
+                    taken.UnionWith(row.Keys.Where(f => !(f == "ConnLoc" && beam.Ends != 3) && !(f == "SidePlOpt" && beam.Plate != 1)));
+                    break;
                 case "Floor Cracking": if (Yes(Take("Consider"))) Own(made, ["CONSIDERFLOORCRACKING", "\"Yes\""]); break;
             }
             Left(left, table, row, taken, "frame " + a.Label, a.Story);

@@ -499,8 +499,8 @@ public static class SlabDefs
         return list;
     }
 
-    /// <summary>The span types the program's files show: 1 a parabola and 2 a reverse parabola (ETABS's W01 and W02), and Linear, which stands
-    /// before them in ETABS's own list (picture Edit/Tendon Vertical Profile list), so it is taken as 0: not proven (docs/NOT-PROVEN.md).</summary>
+    /// <summary>The span types the program's files show: 1 a parabola and 2 a reverse parabola (ETABS's W01 and W02), and Linear (5 in the file,
+    /// as ETABS saved it 2026-12-31).</summary>
     public static readonly string[] SpanTypes = ["Linear", "Parabola", "Reverse Parabola"];
 
     /// <summary>A span as the tools give it: its length (0: the rest of the tendon shared out), the depth of the tendon's
