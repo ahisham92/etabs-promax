@@ -235,10 +235,10 @@ internal sealed partial class SolvedResults
     }
 
     /// <summary>What is summed from the forces some elements put on their joints, at every step of a time history: each mode's is worked out once. A column at a time, empty where a mode has none.</summary>
-    internal IEnumerable<double[][]> HistorySums(string loadCase, IReadOnlyList<int> frames, IReadOnlyList<int> shells, Func<double[]?[], double[][]> of)
+    internal IEnumerable<double[][]> HistorySums(string loadCase, IReadOnlyList<int> frames, IReadOnlyList<int> shells, Func<double[]?[], double[][]> of, bool inside = false)
     {
         var h = HistoryOf(loadCase) ?? throw new IOException($"{loadCase} could not be worked out from its modes");
-        var modes = Enumerable.Range(0, h.Of.Length).Select(m => of(EndForces(h.Modal, Joints("JointDispl", h.Modal, m), new double[_m.Patterns.Count], frames, shells))).ToArray();
+        var modes = Enumerable.Range(0, h.Of.Length).Select(m => of(EndForces(h.Modal, Joints("JointDispl", h.Modal, m), new double[_m.Patterns.Count], frames, shells, inside: inside))).ToArray();
         return Enumerable.Range(0, h.Steps).Select(s => modes[0].Select((c, k) =>
         {
             var sum = new double[modes.Any(m => m[k].Length == 0) ? 0 : c.Length];
@@ -393,10 +393,10 @@ internal sealed partial class SolvedResults
     /// A response spectrum's largest values of what is summed from the forces some elements put on their joints (<see cref="EndForces"/>): a pier's,
     /// a story's, a section cut's. <paramref name="of"/> gives the sums of one part of it, a column at a time.
     /// </summary>
-    internal double[][] SpectrumSums(string loadCase, IReadOnlyList<int> frames, IReadOnlyList<int> shells, Func<double[]?[], double[][]> of)
+    internal double[][] SpectrumSums(string loadCase, IReadOnlyList<int> frames, IReadOnlyList<int> shells, Func<double[]?[], double[][]> of, bool inside = false)
     {
         var s = Parts(loadCase) ?? throw new IOException($"{loadCase} could not be worked out from its modes");
-        return Together(s, part => of(EndForces(s.Modal, Shape("JointDispl", s.Modal, part), new double[_m.Patterns.Count], frames, shells)));
+        return Together(s, part => of(EndForces(s.Modal, Shape("JointDispl", s.Modal, part), new double[_m.Patterns.Count], frames, shells, inside: inside)));
     }
 
     /// <summary>

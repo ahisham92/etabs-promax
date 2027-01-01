@@ -16,6 +16,39 @@ public static partial class EdbModel
 {
     internal const int StripList = 5;
 
+    /// <summary>A strip's forces are taken across it a hair before and after each of its stations: the line from the right edge to the left, in the file's units.</summary>
+    /// <param name="Along">How far along the strip the line is, a hair off the station.</param>
+    public sealed record StripCut(double Station, bool After, double Along, double[] Right, double[] Left, double[] At);
+
+    /// <summary>
+    /// The lines the program takes a strip's forces at, as an ETABS 23 file keeps them for each strip from the moment it is drawn (strips.EDB, 2026-12-31: every
+    /// place of the table "Strip Forces"). Left out: a strip of more than one segment, which no table of the program's own has been held against.
+    /// </summary>
+    public static List<(string Strip, List<StripCut> Cuts)> StripCuts(string path)
+    {
+        var made = new List<(string, List<StripCut>)>();
+        var objects = ProgramModel.ReadOnly(ProgramFile.Read(path)).Section(4);
+        if (objects.Items is not { Count: > StripList }) return made;
+        foreach (var s in Records(objects, StripList))
+        {
+            if (s.Items is not { Count: > 42 } f || f[5].Items is not { Count: 1 } segments || segments[0].Items is not { Count: > 11 } g || g[11].Items is not { Count: > 1 } stations) continue;
+            var cuts = new List<StripCut>();
+            foreach (var st in stations.Select(x => x.Items))
+            {
+                if (st is not { Count: > 9 }) { cuts.Clear(); break; }
+                foreach (var after in new[] { false, true })
+                {
+                    if (st[after ? 9 : 8].Items is not { Count: > 17 } cut || cut[17].Items is not { Count: > 5 } line || line.Take(6).Any(v => v.Kind != RecordLayouts.Kind.Double)) { cuts.Clear(); break; }
+                    double At(int k) => line[k].Double;
+                    cuts.Add(new(st[0].Double, after, cut[0].Double, [At(0), At(1), At(2)], [At(3), At(4), At(5)], [st[1].Double, st[2].Double, st[3].Double]));
+                }
+                if (cuts.Count == 0) break;
+            }
+            if (cuts.Count == 2 * stations.Count) made.Add((s.Field("Name")!.Text, cuts));
+        }
+        return made;
+    }
+
     internal sealed partial class Writer
     {
         List<Value> Strips4 => s4?.Items is { Count: > StripList } ? Records(s4, StripList) : [];

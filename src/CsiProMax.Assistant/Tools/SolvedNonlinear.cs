@@ -140,12 +140,13 @@ internal sealed partial class SolvedResults
     internal int NonlinearSteps(string loadCase) => NonlinearOf(loadCase) is { } n ? n.Case.Steps : 0;
 
     /// <summary>The forces a nonlinear case's members put on their joints at a step, as <see cref="EndForces(string, int, IReadOnlyList{int}, IReadOnlyList{int})"/>: a frame that is not elastic has the ends the program kept.</summary>
-    internal double[]?[] NonlinearForces(string loadCase, int step, IReadOnlyList<int> frames, IReadOnlyList<int> shells)
+    internal double[]?[] NonlinearForces(string loadCase, int step, IReadOnlyList<int> frames, IReadOnlyList<int> shells, bool inside = false)
     {
         var n = NonlinearOf(loadCase) ?? throw new IOException($"{loadCase} could not be worked out from its steps");
         try
         {
             var u = Joints("JointDispl", n.Case, step);
+            if (inside) return ShellForces(u, n.Factors[step], shells);
             var made = EndForces(n.Case, u, n.Factors[step], frames, shells, StateOf(n, step));
             if (n.Differ.Count == 0) return made;
             (double[] I, double[] J)[] kept;

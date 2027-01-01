@@ -34,7 +34,7 @@ internal static class StepRows
         tables.SelectMany(t => steps.TryGetValue(t.Name, out var each) && each.Count > 0 ? new[] { t, (t.Name + PackTables.StepSuffix, new TableData(t.Data.Fields, each)) } : [t]).ToList();
 
     /// <summary>What names a row, whatever order a table has its fields in.</summary>
-    private static readonly string[] Naming = ["Story", "Pier", "Spandrel", "WallBay", "SectionCut", "UniqueName", "Diaphragm", "OutputCase", "StepType", "StepNumber", "Direction", "Item", "Location"];
+    private static readonly string[] Naming = ["Story", "Pier", "Spandrel", "WallBay", "SectionCut", "StripObject", "Station", "UniqueName", "Diaphragm", "OutputCase", "StepType", "StepNumber", "Direction", "Item", "Location"];
 
     /// <summary>
     /// Null when the program's rows are the ones made, of each load case that is not a combination or a mode: every value to the last digit the
@@ -46,18 +46,20 @@ internal static class StepRows
         var names = Naming.Where(n => f.Contains(n) && g.Contains(n)).Select(n => (Theirs: f.IndexOf(n), Ours: g.IndexOf(n))).ToArray();
         var values = f.Where(n => g.Contains(n) && !Naming.Contains(n) && n is not ("CaseType" or "Label")).Select(n => (Theirs: f.IndexOf(n), Ours: g.IndexOf(n), Name: n)).ToArray();
         var by = new Dictionary<string, string[]>(StringComparer.Ordinal);
-        foreach (var r in theirs.Rows) by.TryAdd(string.Join("\u0001", names.Select(n => n.Theirs < r.Length ? r[n.Theirs] : "")), r);
+        foreach (var r in theirs.Rows) by.TryAdd(string.Join("\u0001", names.Select(n => n.Theirs < r.Length ? Named(n.Ours, r[n.Theirs]) : "")), r);
         var seen = 0;
+        string Named(int at, string v) => g[at] == "Station" ? Place(v) : v;
         foreach (var m in made)
         {
-            var key = string.Join("\u0001", names.Select(n => m[n.Ours]));
+            var key = string.Join("\u0001", names.Select(n => Named(n.Ours, m[n.Ours])));
             var who = string.Join(", ", names.Select(n => m[n.Ours]).Where(x => x.Length > 0));
             if (!by.TryGetValue(key, out var r)) return $"it does not list {who}";
             seen++;
+            var rough = f.Contains("StripObject") ? EarlyStrips.Rough * values.Max(v => Math.Abs(Value(m[v.Ours]) ?? 0)) : 0;
             foreach (var (a, b, name) in values)
             {
                 var (x, y) = (a < r.Length ? r[a] : "", m[b]);
-                if (x != y && !(Value(x) is { } p && Value(y) is { } q && Math.Abs(p - q) <= LastDigit(x) + 2e-6 * Math.Abs(p))) return $"{who}: {name} {x}, made {y}";
+                if (x != y && !(Value(x) is { } p && Value(y) is { } q && Math.Abs(p - q) <= LastDigit(x) + 2e-6 * Math.Abs(p) + rough)) return $"{who}: {name} {x}, made {y}";
             }
         }
         return seen > 0 ? null : "none of its load cases can be compared";
@@ -65,6 +67,9 @@ internal static class StepRows
 
     /// <summary>A length, a turn or a drift as ETABS's tables have it: six digits after the point, and four figures of one smaller than those.</summary>
     internal static string Six(double v) => Math.Abs(v) < 1e-6 ? v.ToString("G4", CultureInfo.InvariantCulture) : Math.Round(v, 6).ToString("G7", CultureInfo.InvariantCulture);
+
+    /// <summary>A station along a strip as what names a row: the program shows it to fewer digits in some units than in others.</summary>
+    internal static string Place(string v) => Value(v) is { } x ? x.ToString("G4", CultureInfo.InvariantCulture) : v;
 
     private static double? Value(string s) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
 

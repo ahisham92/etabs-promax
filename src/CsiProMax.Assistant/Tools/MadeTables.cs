@@ -131,7 +131,7 @@ internal sealed class MadeTables
                 int oc = mine.IndexOf("CaseType");
                 if (first < 0) continue;
                 if (at.Skip(first).Any(i => i < 0)) { said.Add($"{name}: other columns ({string.Join(" ", fields)})"); continue; }
-                string Key(Func<int, string> v) => string.Join("\u0001", Enumerable.Range(0, first).Where(i => i != oc).Select(v));
+                string Key(Func<int, string> v) => string.Join("\u0001", Enumerable.Range(0, first).Where(i => i != oc).Select(i => mine[i] == "Station" ? StepRows.Place(v(i)) : v(i)));
                 var by = new Dictionary<string, string[]>(StringComparer.Ordinal);
                 foreach (var r in t.Data.Rows) by.TryAdd(Key(i => r[i]), r);
                 int values = 0, same = 0, absent = 0; string? odd = null;
@@ -142,7 +142,7 @@ internal sealed class MadeTables
                     if (!by.Remove(Key(Own), out var m)) { absent++; continue; }
                     static double N(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
                     var most = Enumerable.Range(first, mine.Count - first).Max(i => Math.Abs(N(Own(i))));
-                    var close = (Own(oc) == "Combination" ? 0.02 : 0.0051) + 1e-9 * most;
+                    var close = (Own(oc) == "Combination" ? 0.02 : 0.0051) + (name == EarlyStrips.Name ? EarlyStrips.Rough : 1e-9) * most;
                     for (var i = first; i < mine.Count; i++)
                     {
                         if (Own(i).Length == 0) continue;
@@ -150,6 +150,7 @@ internal sealed class MadeTables
                         if (!forces && (mine[i] is "Label" or "X" or "Y" or "Z" || mine[i].StartsWith("Max Loc", StringComparison.Ordinal))) continue; // which of several joints alike is named
                         if (mine[i] == "Ratio" && (m[i].Length == 0 || b > 1e6)) continue; // over nothing
                         values++;
+                        if (name == EarlyStrips.Name && mine[i] is "CutWidth" or "GlobalX" or "GlobalY" or "GlobalZ" && Math.Abs(a - b) <= 1e-5 * Math.Abs(b) + StepRows.LastDigit(Own(i))) { same++; continue; } // a place, not a force
                         // the others are shown to digits of their own, a stiffness and a ratio over values that are
                         var near = forces ? close + 2e-6 * Math.Abs(b) : mine[i] == "Ratio" ? 2e-3 * Math.Abs(b) + 1.1e-3 : 1e-5 * Math.Abs(b) + 1.1 * Digit(Own(i));
                         if (Math.Abs(a - b) <= near) same++; else odd ??= $"{string.Join(" ", m.Take(first).Where(x => x.Length > 0))} {mine[i]}: {m[i]}, {program.Name} {Own(i)}";

@@ -947,25 +947,28 @@ internal sealed partial class SolvedResults
 
     /// <summary>Whether <see cref="EndForces"/> can be asked of a load case: a linear static one whose loads are known, or modes.</summary>
     internal bool HasEndForces(string loadCase) => KindOf("FrameJointForce", loadCase) is Plain or Heat or Steps or ModesOf;
+    internal bool HasShellForces(string loadCase) => KindOf("AreaForceShell", loadCase) is Plain or Heat or Steps or ModesOf;
 
     /// <summary>
     /// The forces and moments some elements put on their joints, in the building's axes and the units shown: six for each joint, for the frames
     /// asked and then the shells, in one step of a load case (0 for the first). Null for an element that is not worked out.
     /// </summary>
-    internal double[]?[] EndForces(string loadCase, int step, IReadOnlyList<int> frames, IReadOnlyList<int> shells)
+    /// <param name="inside">The shells' own forces at their corners instead (<see cref="HasShellForces"/>): eight for each, in the element's axes.</param>
+    internal double[]?[] EndForces(string loadCase, int step, IReadOnlyList<int> frames, IReadOnlyList<int> shells, bool inside = false)
     {
         var c = _y.Case(loadCase) ?? throw new IOException($"{loadCase} is not in the program's result files");
         try
         {
             var u = Joints("JointDispl", c, step);
             var factors = c.Kind == RunCaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
-            return EndForces(c, u, factors, frames, shells);
+            return EndForces(c, u, factors, frames, shells, inside: inside);
         }
         finally { lock (_lock) _y.Dispose(); }
     }
 
-    private double[]?[] EndForces(RunCase c, double[][] u, double[] factors, IReadOnlyList<int> frames, IReadOnlyList<int> shells, (FrameWork Frames, ShellWork Shells)? state = null)
+    private double[]?[] EndForces(RunCase c, double[][] u, double[] factors, IReadOnlyList<int> frames, IReadOnlyList<int> shells, (FrameWork Frames, ShellWork Shells)? state = null, bool inside = false)
     {
+        if (inside) return ShellForces(u, factors, shells);
         var made = new double[]?[frames.Count + shells.Count];
         {
             var loadCase = c.Name;
@@ -980,6 +983,21 @@ internal sealed partial class SolvedResults
                 made[i] = rows;
             });
         }
+        return made;
+    }
+
+    private double[]?[] ShellForces(double[][] u, double[] factors, IReadOnlyList<int> shells)
+    {
+        var made = new double[]?[shells.Count];
+        var work = new SolvedShells(_m, _way.Ties, _way.Thick);
+        var scale = Enumerable.Range(0, 8).Select(k => Scale("AreaForceShell", k)).ToArray();
+        Parallel.For(0, made.Length, i =>
+        {
+            var rows = new double[8 * _m.Shells[shells[i]].Joints.Length];
+            if (!work.Work(shells[i], u, factors, rows)) return;
+            for (var k = 0; k < rows.Length; k++) rows[k] *= scale[k % 8];
+            made[i] = rows;
+        });
         return made;
     }
 
