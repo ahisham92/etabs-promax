@@ -199,7 +199,7 @@ internal sealed class EarlyResults : IDisposable
     {
         var own = m.Combos.Where(c => c.Auto).Select(c => c.Name)
             .Concat((m.DefinitionTables?.GetValueOrDefault("Combination Definitions") ?? []).Where(r => r.GetValueOrDefault("AutoDesign") is "Yes").Select(r => r.GetValueOrDefault("ComboName") ?? "")).ToHashSet(StringComparer.Ordinal);
-        var defs = Combos.Of(m.Combos);
+        var defs = Combos.Mark(Combos.Of(m.Combos), m);
         while (own.Count > 0 && defs.Values.FirstOrDefault(d => !own.Contains(d.Name) && d.Parts.Any(p => p.IsCombo && own.Contains(p.Name))) is { } holder) own.Add(holder.Name);
         return own;
     }
@@ -208,7 +208,7 @@ internal sealed class EarlyResults : IDisposable
     internal static List<(string Name, TableData Data)> Cuts(SolvedResults solved, OfflineEtabs model, CsiProgram program, HashSet<string> left, Func<bool>? stop = null, Dictionary<string, List<string[]>>? steps = null, bool combine = true)
     {
         solved.Give(model.Model);
-        var defs = combine ? Combos.Of(model.Model.Combos.Where(c => !left.Contains(c.Name))) : [];
+        var defs = combine ? Combos.Mark(Combos.Of(model.Model.Combos.Where(c => !left.Contains(c.Name))), model.Model) : [];
         steps ??= new(StringComparer.Ordinal);
         var shears = new Dictionary<(string, int), double[]?[]>();
         var etabs = program.Key == CsiProgram.Etabs.Key; // ETABS itself
@@ -248,7 +248,7 @@ internal sealed class EarlyResults : IDisposable
         var plan = new Dictionary<(long, long), string>();
         static (long, long) At(double x, double y) => ((long)Math.Round(x * 1000), (long)Math.Round(y * 1000));
         foreach (var p in model.Model.Points) plan.TryAdd(At(p.X, p.Y), p.Name);
-        var defs = combine ? Combos.Of(model.Model.Combos.Where(c => !left.Contains(c.Name))) : [];
+        var defs = combine ? Combos.Mark(Combos.Of(model.Model.Combos.Where(c => !left.Contains(c.Name))), model.Model) : [];
         steps ??= new(StringComparer.Ordinal);
         var made = EarlyTables.Make(files, program, SolvedResults.CasesOf(model.Model), times.Force, times.Length, levels, (x, z) => plan.GetValueOrDefault(At(x, z)), defs, Ritz(model), EarlyTables.Uprights(model), program.Key == CsiProgram.Etabs.Key ? EarlyTables.Diaphragms(model) : null, steps, spectra: SolvedResults.SpectraOf(model.Model), histories: SolvedResults.TimesOf(model.Model));
         return !combine ? made : StepRows.Beside(made.Select(t => t.Name == "Base Reactions" && defs.Count > 0 ? (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name)) : t), steps, program);

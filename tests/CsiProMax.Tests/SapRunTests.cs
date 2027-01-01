@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
+using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 
 /// <summary>
@@ -300,6 +301,84 @@ static class SapRunTests
                 Check(odd.Count == 0 && same > 15_000, $"{odd.Count} differ{Few(odd)}");
             }
         }, "solved-sap-nonlinear"));
+
+        yield return ("sap2000's own run: a combination that adds two nonlinear cases is never built from their largest and smallest, also when those were read from the program; its own values are taken where they were read, and it is named where not (RS14, Ahmed 2027-01-01)", () => Each10((folder, model, solved) =>
+        {
+            var defs = Combos.Mark(Combos.Of(model.Model.Combos), model.Model);
+            Check(Combos.Whole(defs).SequenceEqual(["ADDC"]) && Combos.Whole(Combos.Of(model.Model.Combos)).Count == 0, "read whole: " + string.Join(", ", Combos.Whole(defs)));
+            defs["TWICE"] = new("TWICE", "linear", [("ADDC", true, 2), ("EX", false, 1)]) { Nonlinear = defs["ADDC"].Nonlinear };
+            defs["BOTH"] = new("BOTH", "envelope", [("ADDC", true, 1), ("ENV", true, 1)]) { Nonlinear = defs["ADDC"].Nonlinear };
+            defs["DEEP"] = new("DEEP", "linear", [("TWICE", true, 1), ("NS2", false, 1)]) { Nonlinear = defs["ADDC"].Nonlinear };
+            Check(Combos.Whole(defs).SequenceEqual(["ADDC", "DEEP"]), "read whole: " + string.Join(", ", Combos.Whole(defs)));
+            var kept = Path.Combine(folder, "../kept"); Directory.CreateDirectory(kept);
+            Combos.Keep(kept, "m", "S", defs);
+            Check(Combos.Whole(Combos.Kept(kept, "m", "S")!).SequenceEqual(["ADDC", "DEEP"]), "kept with the run");
+            var file = Directory.GetFiles(kept).Single(); var old = JsonNode.Parse(File.ReadAllText(file))!.AsObject(); old.Remove("nonlinear"); File.WriteAllText(file, old.ToJsonString());
+            Check(Combos.Whole(Combos.Kept(kept, "m", "S", model.Model)!).SequenceEqual(["ADDC", "DEEP"]), "a run of an older version: its nonlinear cases are the model's");
+            var dir = Path.Combine(folder, "../rows 1"); int same = 0, wide = 0;
+            foreach (var call in new[] { "JointDispl", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaJointForceShell" })
+            {
+                if (solved.Take(call) is { } not) throw new Exception($"{call}: {not}");
+                var (f, rows) = Table(dir, call); int lc = Array.IndexOf(f, "LoadCase");
+                // as the program's API gives them, without a word of what kind of case it is
+                NumericResults.Read Given(string c)
+                {
+                    var of = rows.Where(r => r[lc] == c).ToList(); var read = new NumericResults.Read { Rows = of.Count };
+                    if (of.Count == 0) return solved.Rows(call, c); // a linear one, which is ours
+                    for (var k = 0; k < f.Length; k++) { var at = k; if (f[k] is "Obj" or "Elm" or "PointElm" or "LoadCase" or "StepType") read.Texts.Add((f[k], [.. of.Select(r => r[at])])); else read.Numbers.Add((f[k], [.. of.Select(r => Num(r[at]))])); }
+                    return read;
+                }
+                NumericResults.Read Without(string c) => c == "ADDC" ? throw new KeyNotFoundException("not read") : Given(c);
+                foreach (var c in new[] { "ADDC", "TWICE", "BOTH" })
+                    try { Combos.Build(call, c, defs, Without); throw new Exception($"{call}: {c} is built"); } catch (Combos.NotBuilt ex) { Check(ex.Message.Contains("ADDC step by step", StringComparison.Ordinal), ex.Message); }
+                NumericResults.Read own = Given("ADDC"), mine = Combos.Build(call, "ADDC", defs, Given), twice = Combos.Build(call, "TWICE", defs, Given), x = Given("EX"), env = Combos.Build(call, "ENV", defs, Without), both = Combos.Build(call, "BOTH", defs, Given);
+                var was = Combos.Build(call, "ADDC", Combos.Of(model.Model.Combos), Given); // what was shown until 0.5.1
+                // SAP2000 lists a frame's largest at every station and then its smallest: by joint, element, station and step
+                foreach (var name in mine.Numbers.Select(n => n.Name).Where(n => n is not ("StepNum" or "ObjSta" or "ElmSta") && !Principal.Fields(call, [.. mine.Numbers.Select(x => x.Name)]).Contains(n)))
+                {
+                    Dictionary<string, double> Of(NumericResults.Read r)
+                    {
+                        var nth = new Dictionary<string, int>(); var made = new Dictionary<string, double>();
+                        var t = r.Texts.Where(x => x.Name is "Elm" or "PointElm").Select(x => x.Values).ToList(); var st = r.Texts.FirstOrDefault(x => x.Name == "StepType").Values;
+                        var at = r.Numbers.Where(x => x.Name == "ElmSta").Select(x => x.Values).ToList(); var v = r.Numbers.First(n => n.Name == name).Values;
+                        for (var i = 0; i < r.Rows; i++)
+                        {
+                            var key = string.Join("|", t.Select(x => x[i].Trim()).Concat(at.Select(x => x[i].ToString("F4", CultureInfo.InvariantCulture)))) + "|" + (st?[i].Trim() is "Max" or "Min" ? st[i].Trim() : ""); var n = nth[key] = nth.GetValueOrDefault(key) + 1;
+                            made[$"{n}|{key}"] = v[i];
+                        }
+                        return made;
+                    }
+                    Dictionary<string, double> o = Of(own), a = Of(mine), t = Of(twice), e = Of(x), b = Of(both), n = Of(env), w = Of(was); var most = o.Values.Max(Math.Abs);
+                    Check(a.Count == o.Count && o.Count > 0, $"{call} {name}: {a.Count} rows, SAP2000 gave {o.Count}");
+                    foreach (var (key, given) in o)
+                    {
+                        var up = key.EndsWith("Max", StringComparison.Ordinal); var one = key[..^3];
+                        Check(a[key] == given, $"{call} ADDC {name} {key}: {a[key]}, SAP2000 gave {given}");
+                        Check(Math.Abs(t[key] - (2 * given + e[one])) <= 1e-9 * (1 + most), $"{call} TWICE {name} {key}");
+                        Check(b[key] == (up ? Math.Max(given, n[key]) : Math.Min(given, n[key])), $"{call} BOTH {name} {key}");
+                        var over = up ? w[key] - given : given - w[key];
+                        Check(over > -1e-5 * (most + 1e-6), $"{call} {name} {key}: what was shown is within SAP2000's");
+                        same++;
+                        if (over > 1e-5 * most) wide++;
+                    }
+                }
+            }
+            Console.WriteLine($"      RS14, ADDC: {same:N0} values, {wide:N0} were too wide before");
+            Check(same > 1_000 && wide > 0, $"{same} values, {wide} too wide");
+            // the tables of sums: the program's rows that came with the load cases stay as they are
+            // (the sample's tables have the nonlinear cases only, so the combinations are left with those)
+            foreach (var (name, parts) in new[] { ("ADDC", new[] { ("NS1", false, 1.2), ("NP", false, 0.5) }), ("ENV", [("NS2", false, 1), ("NP", false, 1)]), ("TWICE", [("ADDC", true, 2)]) }) defs[name] = defs[name] with { Parts = [.. parts] };
+            foreach (var table in new[] { "Element Stresses - Solids", "Element Joint Forces - Areas" })
+            {
+                var (f, all) = Table(dir, "table " + table); int oc = Array.IndexOf(f, "OutputCase"); var notes = new List<string>();
+                var cases = all.Where(r => !defs.ContainsKey(r[oc])).ToList(); var addc = all.Where(r => r[oc] == "ADDC").ToList();
+                var without = Combos.WithCombos(new(f, cases), defs, ["ENV", "ADDC"], notes, table);
+                Check(without.Rows.All(r => r[oc] != "ADDC") && without.Rows.Any(r => r[oc] == "ENV") && notes.Any(n => n.Contains("ADDC step by step", StringComparison.Ordinal)), $"{table}: {string.Join("; ", notes)}");
+                notes.Clear();
+                var with = Combos.WithCombos(new(f, [.. cases, .. addc]), defs, ["ENV", "ADDC", "TWICE"], notes, table);
+                Check(addc.Count > 0 && with.Rows.Where(r => r[oc] == "ADDC").SequenceEqual(addc) && with.Rows.Count(r => r[oc] == "TWICE") == addc.Count && !notes.Any(n => n.Contains("not built", StringComparison.Ordinal)), $"{table}: {string.Join("; ", notes)}");
+            }
+        }, "solved-sap-nonlinear"));
     }
 
     /// <summary>SAP2000's three tables of its drawn links: RS2N's run, its tables read again in RS12.</summary>
@@ -329,6 +408,17 @@ static class SapRunTests
                 Console.WriteLine($"      RS12 {name}: {same:N0} values, {odd.Count} differ");
                 Check(odd.Count == 0 && same > 1_500, $"{odd.Count} differ{Few(odd)}");
             }
+        }, "solved-sap-links"));
+
+        yield return ("sap2000's own run: no response spectrum of a model with damping in its links or materials is worked out, as the program adds that to each mode's (RS2N, Ahmed 2027-01-01)", () => Each10((folder, model, solved) =>
+        {
+            Check(SolvedResults.DampsModes(model.Model) && SolvedResults.SpectraOf(model.Model).Count == 0 && !solved.IsSpectrum("SPX") && solved.KindOf("JointDispl", "SPX") is null, "a spectrum is worked out");
+            // without the links' damping it is, and not with a material's
+            foreach (var r in new[] { model.Model.DefinitionTables, model.Model.Kept }.Where(t => t is not null).SelectMany(t => t!.Values).SelectMany(t => t)) foreach (var k in new[] { "TransCE", "RotCE" }) if (r.ContainsKey(k)) r[k] = "0";
+            foreach (var l in PropertyDefs.Links(model.Model)) PropertyDefs.SetLink(model.Model, l.Name, l.Type, l.Dofs.ToDictionary(d => d.Key, d => (d.Value.Stiff, 0.0)));
+            Check(!SolvedResults.DampsModes(model.Model) && SolvedResults.SpectraOf(model.Model).ContainsKey("SPX"), "no spectrum is worked out without it");
+            (model.Model.Materials[0].Tables ??= [])["Damping Parameters"] = [new() { ["ModalRatio"] = "0.02" }];
+            Check(SolvedResults.DampsModes(model.Model) && SolvedResults.SpectraOf(model.Model).Count == 0, "a material's own modal damping");
         }, "solved-sap-links"));
     }
 

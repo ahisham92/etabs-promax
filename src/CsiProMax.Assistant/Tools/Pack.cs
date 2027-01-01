@@ -359,6 +359,8 @@ public static class Pack
         }
         if (cases.Count == 0 && combos.Count == 0) { cases = e.LoadCases(); combos = e.Combos(); }
         if (buildCombos is not null) buildCombos = Combos.AsRan(e, buildCombos, combos);
+        // those that add nonlinear load cases step by step are read with the load cases, the others built from them (Ahmed 2027-01-01)
+        var whole = buildCombos is null ? [] : Combos.Whole(buildCombos).Where(combos.Contains).ToList();
         // A large Engine run: the load assignments are the engineer's input, held by the model that ran (ran), and took ETABS
         // 10 minutes to list. Only those the program lists are taken, so none is shown that it does not have.
         if (ran is not null)
@@ -386,7 +388,7 @@ public static class Pack
             // A table of sums of the load cases (story, base forces...) of a large Engine run: read for the load cases, its
             // combinations built from them (Ahmed 2026-12-02: the program's time went into working out 497 combinations).
             var sum = buildCombos is not null && Combos.IsSumTable(t.Name) && combos.Count > 0;
-            try { data = objects ? timing.Read(e, t, [], objectCombos!) : onlyCases ? timing.Read(e, t, cases, []) : sum ? Combos.WithCombos(timing.Read(e, t, cases, []), buildCombos!, combos, notes, t.Name)
+            try { data = objects ? timing.Read(e, t, [], objectCombos!) : onlyCases ? timing.Read(e, t, cases, []) : sum ? Combos.WithCombos(timing.Read(e, t, cases, whole), buildCombos!, combos, notes, t.Name)
                 : shellDesign is not null && IsSapShellDesign(t.Name) ? timing.Read(e, t, [], shellDesign) : timing.Read(e, t, cases, combos); }
             catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
             if (data.Rows.Count == 0) continue;
@@ -621,7 +623,7 @@ public static class Pack
             var (tc, tk) = For(t);
             // A table of sums of the load cases: read for them, its combinations built (as in the usual tables above).
             var built = buildCombos is not null && Combos.IsSumTable(t.Name) && tk.Count > 0 ? tk : null;
-            if (built is not null) tk = [];
+            if (built is not null) tk = Combos.Whole(buildCombos!).Where(tk.Contains).ToList();
             try { data = TooBig(e, t, known, tc, tk, tables, timing) ? ByCase(e, t, tc, tk, timing, notes, tables) : timing.Read(e, t, tc, tk); }
             catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
             if (built is not null) data = Combos.WithCombos(data, buildCombos!, built, notes, t.Name);

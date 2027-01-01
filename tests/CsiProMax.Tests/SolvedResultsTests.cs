@@ -251,6 +251,39 @@ static partial class SolvedResultsTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("results worked out at once: a combination the program is asked for whole is read, kept and shown beside the load cases, and read again by a next run (Ahmed 2027-01-01)", () => With((folder, fake, link) =>
+        {
+            var results = Path.Combine(folder, "results"); string[] with = [.. Cases, "LIN"]; var by = 1.0;
+            fake.ChangedCase = (_, c) => c == "LIN" ? by : 1;
+            NumericResults.Writer Run()
+            {
+                var w = new NumericResults.Writer(results, "S", with, _ => { }) { YModel = Path.Combine(folder, "m5.EDB"), Combinations = new HashSet<string> { "LIN" } };
+                w.Fast(link, Calls); w.Prove(link, first: true); w.Prove(link, first: false); w.Probe(link, Calls); w.Finish(link, []);
+                return w;
+            }
+            double Most(string c) => NumericResults.Load(results, "FrameForce", Array.IndexOf(with, c)).Numbers.First(n => n.Name == "M3").Values.Max(Math.Abs);
+            void All(string when)
+            {
+                foreach (var call in Calls.Where(c => fake.CasesOf(c).Contains("LIN"))) // the sample has not every call of its combinations
+                {
+                    Check(NumericResults.InFolder(results, call, with.Length - 1), $"{when}: {call} of LIN is not kept");
+                    Check(Worst(folder, fake, call, "LIN", out _, with) < 1e-9, $"{when}: {call} of LIN is not ETABS's");
+                    foreach (var c in Worked) Check(Worst(folder, fake, call, c, out _, with) < 1e-9, $"{when}: {call} of {c}");
+                }
+            }
+            var first = Run();
+            Check(first.Missing.Count == 0 && first.Solved!.Calls.Count == Calls.Length, string.Join("; ", first.Missing) + string.Join("; ", first.SolvedNotes));
+            All("first run");
+            var (notes, served) = (new List<string>(), new List<string>());
+            // no combination of that name can be built from what the model says here: the rows are the program's
+            var rows = NumericResults.Tables(results, "S", ["Element Forces - Frames"], ["LIN"], notes, served, new Dictionary<string, Combos.Def> { ["LIN"] = new("LIN", "linear", []) })!["Element Forces - Frames"]!["rows"]!.AsArray();
+            Check(rows.Count > 0 && served.SequenceEqual(["LIN"]) && notes.Count == 0, string.Join("; ", notes));
+            var was = Most("LIN");
+            by = 2; // its factors were changed, and the analysis is the same
+            Run();
+            Check(Math.Abs(Most("LIN") - 2 * was) < 1e-9 * was, $"{Most("LIN")} after {was}: kept from the run before");
+        }));
+
         yield return ("results worked out at once: every joint, frame and shell result of a small model is ETABS's own, and is said to be not proven until the run has checked it (Ahmed 2026-12-23)", () => With((folder, fake, link) =>
         {
             var results = Path.Combine(folder, "results");

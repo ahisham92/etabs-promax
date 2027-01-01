@@ -183,7 +183,8 @@ internal static class DiaphragmTable
         string Joint(int at) => solved.JointName(floors.Joints[at]);
         if (Enumerable.Range(0, floors.Joints.Count).FirstOrDefault(i => !place.ContainsKey(Joint(i)), -1) is >= 0 and var lost) { said.Add($"{name} is read from {program}: it does not list where joint {Joint(lost)} is."); return said; }
 
-        var cases = index.Cases;
+        var whole = Combos.Whole(defs);
+        var cases = index.Cases.Where(c => !whole.Contains(c)).ToList(); // the combinations among them come with the others below
         var made = new ConcurrentDictionary<int, List<Row>>();
         var whys = new ConcurrentDictionary<int, string>();
         for (var i = 0; i < cases.Count; i++)
