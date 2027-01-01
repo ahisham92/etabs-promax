@@ -964,9 +964,11 @@ static class RunMonitorTests
             var window = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Field/ScratchProgram.cs"));
             Check(window.Contains("DrawsAfterAnalysis(CsiProgram program) => program != CsiProgram.Sap2000;", StringComparison.Ordinal), "the wrong program is minimised");
             // The front given back (the PC's Runs 52v to 52z, 2027-01-01): only by the input of both windows' threads, and never to a window of the program itself.
-            var look = window[window.IndexOf("private void Look()", StringComparison.Ordinal)..window.IndexOf("private bool PointedAt()", StringComparison.Ordinal)];
+            var look = window[window.IndexOf("private void Look()", StringComparison.Ordinal)..window.IndexOf("private bool PointedAt(", StringComparison.Ordinal)];
             Check(look.IndexOf("AttachThreadInput(mine, other, true)", StringComparison.Ordinal) is > 0 and var both && look.IndexOf("BringWindowToTop(_before)", StringComparison.Ordinal) > both, "the front is asked back without the input of both windows");
-            Check(look.Contains("if (front != _main && of != _process) { _before = front;", StringComparison.Ordinal), "a window of the program is taken for the engineer's");
+            Check(look.Contains("if (front == _before || front != _main && !_its((int)of)) { _before = front;", StringComparison.Ordinal), "a window of the program is taken for the engineer's");
+            Check(window.Contains("_focus = ScratchDialogs.KeepFocus(", StringComparison.Ordinal) && window.Contains("scratch.LetFocus();", StringComparison.Ordinal), "the focus is not kept while the program starts (fault 13 of the test of 0.5.2)");
+            Check(look.Contains("== \"#32770\") return;", StringComparison.Ordinal), "a box that asks something at the start is put behind");
             var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
             int up = run.IndexOf("using var behind = window is ScratchProgram up", StringComparison.Ordinal), down = run.IndexOf("Say(sp.Minimise()", StringComparison.Ordinal);
             Check(up > 0 && down > up && run[up..down].Contains("else if (window is ScratchProgram sp)", StringComparison.Ordinal), "the Run minimises the program before it asks whether it may");

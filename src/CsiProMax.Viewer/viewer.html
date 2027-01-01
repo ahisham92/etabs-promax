@@ -2808,10 +2808,12 @@ function sapInteraction(sec, code, row, val) {
     const g = q(d, "#iaG").getContext("2d"), m = p => Math.hypot(p[1], p[2]), top = Math.max(...c.map(p => Math.abs(p[0]))), wide = Math.max(...c.map(m)) || 1, line = (x0, y0, x1, y1, ink, w) => { g.strokeStyle = ink; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
     g.clearRect(0, 0, 160, 160); for (let i = 0; i <= 20; i++) line(i * 8 + .5, 0, i * 8 + .5, 160, "#d0d0d0", 1), line(0, i * 8 + .5, 160, i * 8 + .5, "#d0d0d0", 1); for (let i = 0; i <= 4; i++) line(i * 40 + .5, 0, i * 40 + .5, 160, i === 1 ? "#ff0000" : "#000", 1), line(0, i * 40 + .5, 160, i * 40 + .5, i === 2 ? "#ff0000" : "#000", 1);
     g.strokeStyle = "#00ff00"; g.lineWidth = 2.5; g.beginPath(); c.forEach((p, i) => g[i ? "lineTo" : "moveTo"](40 + m(p) / wide * 104, 80 + p[0] / top * 72)); g.stroke();
-    const v = q(d, "#iaV").getContext("2d"), a = (+q(d, "#iaP").value || 0) * Math.PI / 180, e = (+q(d, "#iaL").value || 0) * Math.PI / 180, big = Math.max(...all.flat().map(m)) || 1, ps = all.flat().map(p => p[0]), lo = Math.min(...ps), hi = Math.max(...ps);
-    const to = (z, x, y) => { const X = x / big * 62, Y = y / big * 62, Z = ((lo + hi) / 2 - z) / (hi - lo || 1) * 74, near = X * Math.sin(a) + Y * Math.cos(a); return [80 + X * Math.cos(a) - Y * Math.sin(a), 92 - Z * Math.cos(e) - near * Math.sin(e)]; };
+    const v = q(d, "#iaV").getContext("2d"), a = (+q(d, "#iaP").value || 0) * Math.PI / 180, e0 = (+q(d, "#iaL").value || 0) * Math.PI / 180, e = e0 + 0.522 * Math.sin(2 * e0), big = Math.max(...all.flat().map(m)) || 1, ps = all.flat().map(p => p[0]), lo = Math.min(...ps), hi = Math.max(...ps);
+    // In perspective, fitted to SAP2000's picture at 315 and 35 (c11-column-interaction: tips, widest point and outline within 2 dots, the right edge 4). There the eye stands at 63 degrees; how it goes from side view at 0 to top view at 90 between is assumed.
+    const to = (z, x, y) => { const X = x / big * 61.75, Y = y / big * 61.75, Z = (((lo + hi) / 2 - z) / (hi - lo || 1) - 0.098) * 138.9, near = X * Math.sin(a) + Y * Math.cos(a), f = 1 / (1 + (near * Math.cos(e) - Z * Math.sin(e)) / 250); return [80 + (X * Math.cos(a) - Y * Math.sin(a)) * f, 79.5 - (Z * Math.cos(e) + near * Math.sin(e)) * f]; };
     const path = (l, ink, w) => { v.strokeStyle = ink; v.lineWidth = w; v.beginPath(); l.forEach((p, i) => v[i ? "lineTo" : "moveTo"](...to(...p))); v.stroke(); };
-    v.clearRect(0, 0, 160, 160); for (const [x, y] of [[0, 0], [big, 0], [-big, 0], [0, big], [0, -big]]) path([[lo - (hi - lo), x, y], [hi, x, y]], "#00ffff", 1);
+    // The blue lines run from the surface's foot up to the picture's top and come together there, as far as SAP2000's are seen to.
+    v.clearRect(0, 0, 160, 160); v.strokeStyle = "#00ffff"; v.lineWidth = 1; for (const [x, y] of [[0, 0], [big, 0], [-big, 0], [0, big], [0, -big]]) { const q = to(hi, x, y); v.beginPath(); v.moveTo(...q); v.lineTo(80 + (q[0] - 80) * 0.45, 0); v.stroke(); }
     all.forEach(l => path(l, "#00ff00", .7)); for (let p = 1; p < 10; p++) path([...all.map(l => l[p]), all[0][p]], "#00ff00", .7); path(c, "#ff00ff", 1.5);
   };
   d.querySelectorAll("[data-ia]").forEach(b => { b.onclick = () => { at = [0, Math.max(0, at - 1), Math.min(23, at + 1), 23][+b.dataset.ia]; draw2(); }; }); d.querySelectorAll("[name=iaS],#iaP,#iaL").forEach(x => { x.oninput = draw2; });
@@ -2842,7 +2844,7 @@ async function sapDesignSheet(it, o, r, part, c) {
   const D = await sapDefs();
   const u = (P.manifest && P.manifest.units) || {}, units = [u.force, u.length, u.temperature].filter(Boolean).join(", "), v = (...n) => c.val(r, ...n) || c.first(...n), N = (...n) => sapVal(v(...n)), cell = (s, w) => String(s).padStart(w), out = [], put = (...l) => out.push(...l), three = (a, b, e) => a.padEnd(25) + b.padEnd(20) + e;
   const over = sapDesignOver(it.fam), ow = (...n) => { const row = over && over.by.get(it.label); if (row) for (const k of n) { const i = over.fields.findIndex(f => norm(f) === k); if (i >= 0 && row[i] !== "" && +row[i] !== 0) return row[i]; } return ""; }, t = Object.values(P.tables).find(x => norm(x.name).startsWith("preferences" + (it.fam === "coldformed" ? "coldformed" : it.fam) + "design") && x.rows && x.rows.length), pref = k => { const i = t ? t.fields.findIndex(f => norm(f) === k) : -1; return i < 0 ? "" : t.rows[0][i]; };
-  const table = (title, heads, lines, lead = 0, first = "") => { put(...(title ? ["", title] : [""])); for (const k of [0, 1]) if (k || heads.some(h => h[0])) put((k && first ? "    " + first : "").padEnd(lead) + heads.map(h => cell(h[k], 12)).join("")); for (const [name, vs] of lines) put(name.padEnd(lead) + vs.map(x => cell(x, 12)).join("")); };
+  const table = (title, heads, lines, lead = 0, first = "") => { put(...(title ? ["", title] : [""])); for (const k of [0, 1]) if (k || heads.some(h => h[0])) put((first instanceof Array ? "   " + first[k] : k && first ? "    " + first : "").padEnd(lead) + heads.map(h => cell(h[k], 12)).join("")); for (const [name, vs] of lines) put(name.padEnd(lead) + vs.map(x => cell(x, 12)).join("")); };
   const sh = shapeOf(c.sec) || {}, L = len(sub(o.b, o.a)), loc = N("location", "station"), combo = v("combo", "pmmcombo", "ftopcombo", "vmajcombo", "vcombo"), kind = c.beam ? "BEAM" : "COLUMN";
   if (c.steel) {
     const short = {"Special Moment Frame": "SMF", "Intermediate Moment Frame": "IMF", "Ordinary Moment Frame": "OMF"}, pair = (l, k) => v(k) || pref(k) ? `${l}=${sapVal(v(k) || pref(k))}` : "", rowOf = (...x) => { const t = x.map(y => y.padEnd(18)).join("").trimEnd(); if (t) put(t); };
@@ -2852,7 +2854,9 @@ async function sapDesignSheet(it, o, r, part, c) {
     rowOf(pair("AlphaPr/Py", "alphapropy"), pair("AlphaPr/Pe", "alphapropel"), pair("Tau_b", "taub"), pair("EA factor", "eamodifier"), pair("EI factor", "eimodifier")); { const said = (l, k) => pref(k) ? `${l}?  ${pref(k)}` : ""; if (pref("seiscode")) put(said("Ignore Seismic Code", "seiscode").padEnd(36) + said("Ignore Special EQ Load", "seisload").padEnd(36) + said("D/P Plug Welded", "plugweld")); } put("");
     rowOf(v("sdc") || pref("sdc") ? `SDC: ${v("sdc") || pref("sdc")}` : "", pair("I", "impfactor"), pair("Rho", "systemrho"), pair("Sds", "systemsds")); rowOf(pair("R", "systemr"), pair("Omega0", "omega0"), pair("Cd", "systemcd")); rowOf(pair("PhiB", "phib"), pair("PhiC", "phic"), pair("PhiTY", "phity"), pair("PhiTF", "phitf")); rowOf(pair("PhiS", "phiv"), pair("PhiS-RI", "phivrolledi"), pair("PhiST", "phivt"));
     const pt = Object.values(P.tables).find(x => /^framesectionprop\w*01/.test(norm(x.name)) && x.fields), pr = pt && pt.rows.find(x => x[pt.fields.findIndex(f => norm(f) === "sectionname")] === c.sec), prop = (l, k) => { const i = pr ? pt.fields.findIndex(f => norm(f) === k) : -1, x = i >= 0 ? pr[i] : v(k); return x !== "" && x !== undefined ? `${l}=${sapVal(x)}` : ""; };
-    put(""); rowOf(prop("A", "area"), prop("I33", "i33"), prop("r33", "r33"), prop("S33", "s33"), prop("Av3", "as3")); rowOf(prop("J", "torsconst"), prop("I22", "i22"), prop("r22", "r22"), prop("S22", "s22"), prop("Av2", "as2")); rowOf(pair("E", "e"), pair("Fy", "fy"), pair("Ry", "ry"), prop("z33", "z33"), prop("Cw", "cw")); rowOf(pair("RLLF", "rllf"), pair("Fu", "fu"), "", prop("z22", "z22"));
+    // SAP2000's own Fu, and Ry as the expected yield over the yield, unless the engineer gave one (DM, 2027-01-01).
+    const m3 = k => D.get(/^materialproperties03[acd]/, D.get(/^framesectionproperties01/, c.sec, "material"), k), fu = v("fu") || m3("fu"), ry = v("ry") || ow("ry") || (+m3("fy") > 0 && +m3("efffy") > 0 ? +m3("efffy") / +m3("fy") : "");
+    put(""); rowOf(prop("A", "area"), prop("I33", "i33"), prop("r33", "r33"), prop("S33", "s33top") || prop("S33", "s33"), prop("Av3", "as3")); rowOf(prop("J", "torsconst"), prop("I22", "i22"), prop("r22", "r22"), prop("S22", "s22left") || prop("S22", "s22"), prop("Av2", "as2")); rowOf(pair("E", "e"), pair("Fy", "fy"), ry ? `Ry=${sapVal(ry)}` : "", prop("z33", "z33"), prop("Cw", "cw")); rowOf(pair("RLLF", "rllf"), fu ? `Fu=${sapVal(fu)}` : "", "", prop("z22", "z22"));
     if (it.fam === "steel") {
       const no = n => Array(n).fill("-"), K = k => N(...k.split("|")), rr = k => { const i = pr ? pt.fields.findIndex(f => norm(f) === k) : -1; return i >= 0 ? sapVal(pr[i]) : "-"; };
       table("SLENDERNESS CHECK", ["K", "L", "r", "KL/r", "KL/r Limit", "L/r", "L/r Limit"].map(x => ["", x]), [["     Major (3-3)", [K("k2major|xkmajor"), "-", rr("r33"), N("klrmajor"), "-", "-", "-"]], ["     Minor (2-2)", [K("k2minor|xkminor"), "-", rr("r22"), N("klrminor"), "-", "-", "-"]]], 20, "Buckling mode");
@@ -2872,7 +2876,7 @@ async function sapDesignSheet(it, o, r, part, c) {
     if (N("pmaxtens") !== "-" || N("pmaxcomp") !== "-") table("CONNECTION AXIAL FORCES FOR BRACES", [["PMax", "Tension"], ["PMax", "Compression"]], [["    Axial", [N("pmaxtens"), N("pmaxcomp")]]], 17);
   } else {
     // The sheets as pictured on 2027-01-01 (c11-*): their blocks, headings and order. SAP2000 gives few of the values in its tables; where it gives none, - stands.
-    const mat = D.get(/^framesectionproperties01/, c.sec, "material"), beam = D.row(/^framesectionproperties03/, c.sec), col2 = D.row(/^framesectionproperties02/, c.sec), ties = beam || col2 || {}, bars = sapBars(D, c.sec), frame = c.val(r, "framingtype") || ow("framingtype", "frametype") || "Sway Special", fc = (m => D.get(/^materialproperties03b/, m, "fc")), fy = m => D.get(/^materialproperties03e/, m, "fy"), four = (a, b, e, h = "") => put((a.padEnd(34) + b.padEnd(16) + e.padEnd(16) + h).trimEnd());
+    const mat = D.get(/^framesectionproperties01/, c.sec, "material"), beam = D.row(/^framesectionproperties03/, c.sec), col2 = D.row(/^framesectionproperties02/, c.sec), ties = beam || col2 || {}, bars = sapBars(D, c.sec), said = [c.val(r, "framingtype"), ow("framingtype", "frametype")].find(x => x && !/^program determined/i.test(x)), frame = said || (pref("seiscat") === "D" ? "Sway Special" : "-"), fc = (m => D.get(/^materialproperties03b/, m, "fc")), fy = m => D.get(/^materialproperties03e/, m, "fy"), four = (a, b, e, h = "") => put((a.padEnd(34) + b.padEnd(16) + e.padEnd(16) + h).trimEnd());
     const E = sapVal(D.get(/^materialproperties02/, mat, "e1")), Fc = sapVal(fc(mat)), FyL = sapVal(fy(ties.RebarMatL)), FyC = sapVal(fy(ties.RebarMatC)), lw = D.row(/^materialproperties03b/, mat), light = lw ? sapVal(/^y/i.test(lw.LtWtConc) ? lw.LtWtFact : 1) : "-", flange = sh.bf || sh.b;
     put(`${c.code} ${kind} SECTION DESIGN  Type:${c.beam ? "" : " "}${frame}  Units: ${units}  (${part})`, "");
     if (c.beam) { four(`Element     : ${it.label}`, `D=${sapVal(sh.d)}`, `B=${sapVal(sh.b)}`, `bf=${sapVal(flange)}`); four(`Section ID  : ${c.sec}`, `ds=${sapVal(sh.tf && flange !== sh.b ? sh.tf : 0)}`, `dct=${sapVal(beam ? beam.TopCover : "")}`, `dcb=${sapVal(beam ? beam.BotCover : "")}`); four(`Combo ID    : ${combo}`, `E=${E}`, `fc=${Fc}`, `Lt.Wt. Fac.=${light}`); four(`Station Loc : ${loc}`, `L=${sapVal(L)}`, `Fy=${FyL}`, `fys=${FyC}`); }
@@ -2883,13 +2887,13 @@ async function sapDesignSheet(it, o, r, part, c) {
     // The members at the column's top joint, from the model itself: the column below and the beams with their sections and the steel the design gives them there.
     const joint = () => { const top = o.a[2] > o.b[2] ? o.a : o.b, near = q => len(sub(q, top)) < 1e-4 * Math.max(1, L), below = [[`   Below`, [c.sec, N("pmmarea"), (A => A > 0 && sh.b > 0 ? sapVal(A * 100 / (sh.b * sh.d)) : "-")(+v("pmmarea")), sapVal(L), sapVal(sh.b), sapVal(sh.d), sapVal(o.angle || 0)]]], beams = frames.filter(f => f !== o && f.kind === "beam" && (near(f.a) || near(f.b))).slice(0, 8).map(f => {
       const q = shapeOf(f.section) || {}, m = D.get(/^framesectionproperties01/, f.section, "material"), b3 = D.row(/^framesectionproperties03/, f.section), its = (designOf(f).find(x => x.fam === "concrete") || {rows: []}).rows, at = near(f.a) ? Math.min : Math.max, st = its.map(x => +c.val(x, "location", "station")), x = its[st.indexOf(at(...st))], w = sub(f.b, f.a), l = Math.hypot(w[0], w[1]) || 1; return {n: f.name, sec: f.section, dims: [sapVal(fc(m)), sapVal(b3 && fy(b3.RebarMatL)), sapVal(q.b), sapVal(q.d), x ? sapVal(c.val(x, "ftoparea", "astop")) : "-", x ? sapVal(c.val(x, "fbotarea", "asbot")) : "-"], cos: sapVal(Math.abs(w[0] / l) < 1e-9 ? 0 : Math.abs(w[0] / l)), sin: sapVal(Math.abs(w[1] / l) < 1e-9 ? 0 : Math.abs(w[1] / l))}; }); return {below, beams}; };
-    const beamsAt = j => table("Dimensions of the Beams At the Joint", H("Beam|Section", "Concrete|fc", "Steel|fy", "Width|b", "TotalDepth|h", "Rebar|As(top)", "Rebar|As(bottom)"), j.beams.map(b => ["   " + b.n, [b.sec, ...b.dims]]), 9);
+    const beamsAt = j => table("Dimensions of the Beams At the Joint", H("Beam|Section", "Concrete|fc", "Steel|fy", "Width|b", "TotalDepth|h", "Rebar|As(top)", "Rebar|As(bottom)"), j.beams.map(b => ["   " + b.n, [b.sec, ...b.dims]]), 9, ["Beam", "Name"]);
     if (part === "Joint Shear Details" || part === "Beam/Column Capacity Ratio") {
       const js = part[0] === "J", a = js ? N("jsmajratio") : N("bcmajratio"), b = js ? N("jsminratio") : N("bcminratio"); if (a === "-" && b === "-" && N("cbmajratio") === "-") put(`The ${js ? "joint shear-stress" : "beam/column capacity"} ratio is not available at this station.`, "It will only be available at the top station of the column,", "and only when the following conditions are met:", "  a) the top of the column has a beam-column joint,", "  b) the frame is a special moment resisting frame,", "  c) the column above (if any) is a concrete column,", "  d) all the beams framing into the column are concrete beams,", "  e) design results are available for all connecting members, and", "  f) the load combo involves seismic load.");
       else {
         const j = joint(); if (js) table("JOINT SHEAR DESIGN", H("Joint Shear|Ratio", "Shear|VuTot", "Shear|phi*Vc"), [["   Major Shear(V2)", [a, "-", "-"]], ["   Minor Shear(V3)", [b, "-", "-"]]], 21); else table("(6/5)*(BEAM/COLUMN) CAPACITY RATIOS", H("Major|Ratio", "Minor|Ratio"), [["", [a, b]]], 21);
         table("Dimensions of the Columns Connected to the Joint", H("Column|Section", "Steel|Area", "SteelArea|Percent", ...(js ? ["Column|Length"] : []), "Width1/Dia|(33)b or D", "Width2|(22) h", "Rotation|Degree"), j.below.map(([l, x]) => [l, js ? x : x.filter((_, i) => i !== 3)]), 8);
-        beamsAt(j); if (js) table("Beam Capacities and Angles (&phi;_(capacity) = 1.0, Overstrength factor =  1.25)", H("Capacity|+veM", "Capacity|-veM", "Tension|for +veM", "Tension|for -veM", "Cos(Angle)|Ratio", "Sin(Angle)|Ratio"), j.beams.map(x => ["   " + x.n, [...no(4), x.cos, x.sin]]), 20); else table("Beam Capacities and Angles (Overstrength factor = 1.0, Phi(capacity) = 1.0)", H("Capacity|+veM", "Capacity|-veM", "Cos(Angle)|Ratio", "Sin(Angle)|Ratio"), j.beams.map(x => ["   " + x.n, [...no(2), x.cos, x.sin]]), 20);
+        beamsAt(j); if (js) table("Beam Capacities and Angles (&phi;_(capacity) = 1.0, Overstrength factor =  1.25)", H("Capacity|+veM", "Capacity|-veM", "Tension|for +veM", "Tension|for -veM", "Cos(Angle)|Ratio", "Sin(Angle)|Ratio"), j.beams.map(x => ["   " + x.n, [...no(4), x.cos, x.sin]]), 20, ["Beam", "Name"]); else table("Beam Capacities and Angles (Overstrength factor = 1.0, Phi(capacity) = 1.0)", H("Capacity|+veM", "Capacity|-veM", "Cos(Angle)|Ratio", "Sin(Angle)|Ratio"), j.beams.map(x => ["   " + x.n, [...no(2), x.cos, x.sin]]), 20, ["Beam", "Name"]);
       }
     } else if (c.beam) {
       const top = N("ftoparea", "astop"), bot = N("fbotarea", "asbot");
@@ -3009,7 +3013,7 @@ function readMarks() {
     const o = $("colour").querySelector(`[value=${k}]`); o.disabled = marks[k].length === 0 && !(k === "soil" && soilLacks.length);
     if (o.disabled && $("colour").value === k) $("colour").value = "kind";
   }
-  if (program === "safe" && marks.punching.length && $("colour").value === "kind") $("colour").value = "punching";
+  if (program === "safe" && !window.cpmLive && marks.punching.length && $("colour").value === "kind") $("colour").value = "punching";
 }
 // The steps a run put beside its tables ("Story Drifts (Step by Step)"), of its linear static load cases of several steps (a wind of 12
 // directions; Ahmed 2026-12-31): each is a case of its own in every view, "Wind · Step 3". The steps of a history or a pushover are not:
@@ -3460,7 +3464,7 @@ function shellSplit() {
   // SAP2000's Stress Averaging: None, At All Joints, Over Objects and Groups (with Set Groups...).
   if (program === "sap2000" && res.mode === "shell") return sapNormOn() ? "norm:" + sapR.avg + ":" + sapR.groups.join("|") : sapR.avg === "none" ? "none" : sapR.avg === "over" ? "sapg:" + sapR.groups.join("|") : "";
   if (res.mode !== "shell" || !etrOn() || !res.etrS) return "";
-  const avg = res.etrS.avg;
+  const avg = res.etrS.avg; if (etrByFace() && avg === "By Selected Groups" && etrShellGroups.includes("All")) return "every";
   return avg === "None" ? "none" : avg === "By Objects" ? "obj" : avg !== "By Selected Groups" ? "" : !etrShellGroups.length ? "obj" : !etrShellGroups.includes("All") ? "grp:" + etrShellGroups.join("|") : "";
 }
 // Normalize Stresses/Strains by Material Strength: each element's value over Fy or f'c of its area's material (a strain over Fy/E or f'c/E), then averaged as the form says.
@@ -3476,6 +3480,7 @@ async function sapNormRead() {
   sapR.norms = {of: P, k}; if (sapR.norm && !k.size) hmSay("The strengths of the area materials are not in these results, so the values are shown as they are."); pointsDirty = colourDirty = true; syncResults(); draw();
 }
 function shellDomain(split) {
+  if (split === "every") return () => "g:";
   if (split.startsWith("norm:")) return (e, o) => e ? "e:" + e : "o:" + o;
   if (split.startsWith("sapg:")) return (e, o) => { const g = sapR.groups.includes("ALL") ? "ALL" : ((assign.a[o] || {}).grp || []).find(x => sapR.groups.includes(x)); return g !== undefined ? "g:" + g : "o:" + o; };
   const groups = split.startsWith("grp:") ? etrShellGroups : [];
@@ -3492,6 +3497,18 @@ function shellCorners() {
   shellCornersGen = geoGen; shellCornersMesh = meshOf; return shellCornersOf = {list, at};
 }
 let shellPartsKept = null;
+// Visible Face (b6-above, b6-below, b8 of 2027-01-01): each shell has the values of the face that looks at you, its positive one (the side its axis 3 points to) or
+// the other, as the view is turned; the colours, the largest and the smallest cover both faces.
+const etrByFace = () => res.mode === "shell" && program !== "sap2000" && !!res.etrS && res.etrS.type !== "forces" && res.etrS.face === "Visible Face" && /Top$/.test(res.comp) && shellFields.some(s => s.name === res.comp.replace(/Top$/, "Bot"));
+const etrSides = new Map();
+function etrFacing(p) {
+  if (!etrByFace() || !p || !p.cam || !p.cam.target || p.mode === "plot") { delete res.facing; return; }
+  const M = matrices(p, 100, 100), seen = new Map(); let h = 0;
+  for (const a of areas) { if (a.pts.length < 3) continue; const on = dot(shellAxes(a)[2], M.persp ? sub(M.eye, a.pts[0]) : mul(M.d, -1)) > -1e-9; seen.set(a.name, on); h = Math.imul(h ^ (on ? 2 : 1), 16777619) >>> 0; }
+  res.facing = h; if (etrSides.size > 40) etrSides.clear(); etrSides.set(h, seen);
+}
+const etrPositive = name => (etrSides.get(res.facing) || new Map()).get(name) !== false;
+function otherFace(f) { const was = res.comp, kept = shellPartsKept; res.comp = was.replace(/Top$/, "Bot"); try { return f(); } finally { res.comp = was; otherFace.kept = shellPartsKept; shellPartsKept = kept; } }
 function shellParts(split) {
   const design = res.case === etgShellCase, face = /^(\S+) \((Maximum|Minimum|Absolute Maximum)\)$/.exec(res.comp), sf = shellFields.find(s => s.name === res.comp);
   const from = design && res.etgSh && res.etgSh.table ? [[res.etgSh.table, "V", 1]] : design ? tablesLike(n => /^concreteshellsummary/.test(n)).map(t => [t, res.etgSh && res.etgSh.field, (res.etgSh && res.etgSh.k) || 1]) : [];
@@ -4639,7 +4656,7 @@ function buildColours() {
     else if (mode === "story") { const st = o.story || ""; label = st || "(none)"; c = own("story", st) || palette[Math.max(0, stories.findIndex(x => x.name === st)) % palette.length]; }
     else if (mode === "ratio") { const r = ratio.get(o.id); c = ratioColour(r) || (o.type === "a" ? (o.kind === "wall" ? T.wall : T.floor) : T.dark ? "#59636a" : "#b4bcc1"); label = o.type === "a" && r === undefined ? null : ratioLabel(r); }
     else { c = o.type === "a" ? (o.kind === "wall" ? T.wall : o.kind === "opening" && T.opening || T.floor) : !o.other && T.none && /^(none)?$/i.test(o.section || "") ? T.none : T[o.kind] || T.other; label = kindName[o.kind] || o.kind; }
-    const ec = etrFrameContour(o) || etrEnergyColour(o); if (ec) { c = ec; label = null; }
+    const ec = etrEnergyColour(o); if (ec) { c = ec; label = null; }
     put(o.id, c); if (label && (label !== said || c !== saidAs)) { legend.set(label, c); said = label; saidAs = c; }
   }
   baseColour = out; colourDirty = false; panes.forEach(p => p.sig = "");
@@ -4730,10 +4747,13 @@ function contourOf() {
     const split = shellSplit(), parts = split ? shellParts(split) : null, corners = parts && parts.size ? shellCorners().list : null, dom = corners && shellDomain(split);
     const own = corners && (split[0] === "n" && split !== "none" ? sapNormal(corners, parts) : corners.map(c => parts.get(dom(c.e, c.o) + "\u0001" + c.pn)));
     if (own && own.some(v => v !== undefined)) { a0 = 1e30; b0 = -1e30; for (const v of own) if (v !== undefined) { a0 = Math.min(a0, v); b0 = Math.max(b0, v); } }
+    let back = null; if (own && etrByFace()) { back = otherFace(() => { const q = shellParts(split); return corners.map(c => q.get(dom(c.e, c.o) + "\u0001" + c.pn)); }); for (const v of back) if (v !== undefined) { a0 = Math.min(a0, v); b0 = Math.max(b0, v); } }
+    const front = own, mix = back ? own.map((v, i) => etrPositive(corners[i].o) ? v : back[i]) : own, by = etrShellBy();
     // The scale covers the values before they are averaged at the joints (ETABS: a case of +-0.611 averaged to +-0.548 has the scale of 0.611).
     const raw = own && !etrOn() ? null : shellSpread(res.case, res.comp); if (raw) [a0, b0] = raw;
-    const min = a0, max = b0; [a0, b0] = contourEnds(...(res.range || [a0, b0]), bandSet().length, !!res.range);
-    return {lo: a0, hi: b0, min, max, at: pn => vals.get(pn), own, title: res.comp};
+    if (raw && back) { const r2 = shellSpread(res.case, res.comp.replace(/Top$/, "Bot")); shellSpreadKept = null; if (r2) { a0 = Math.min(a0, r2[0]); b0 = Math.max(b0, r2[1]); } }
+    const min = a0, max = b0; [a0, b0] = contourEnds(...(res.range || [a0, b0]).map(v => v * by), bandSet().length, !!res.range).map(v => v / by);
+    return {lo: a0, hi: b0, by, min, max, at: pn => vals.get(pn), own: mix, front, back, title: res.comp};
   }
   if (res.mode !== "contour" || !disp.has(res.case)) return null;
   if (res.comp === "UN") { // SAP2000's Normal to Surface: each joint's movement along the normal of the areas that meet there (the mean normal where they differ: assumed)
@@ -4806,7 +4826,7 @@ function uploadPoints() {
   const curve = bendWanted() && disp.get(res.case) ? bentRows(disp.get(res.case), n) : null, rows = Math.max(1, Math.ceil((n + (curve ? curve.moves.length : 0) + 1) / TEXW)), data = new Float32Array(TEXW * rows * 4);
   bent.on = !!curve; bent.lines = curve ? curve.lines : null; if (curve) { bent.buf = makeLines(curve.rows, bent.buf); curve.moves.forEach((u, i) => data.set([u[0], u[1], u[2], -1e30], (n + i) * 4)); } else if (bent.buf) { dropBuf(bent.buf); bent.buf = null; }
   contour = contourOf(); if (curve && contour && contour.val) curve.moves.forEach((u, i) => { data[(n + i) * 4 + 3] = contour.val(u); });
-  const dm = (res.mode === "deformed" || res.mode === "contour" || etrShellDeformed()) && disp.get(res.case);
+  const dm = (res.mode === "deformed" || res.mode === "contour" || etrShellDeformed() || sapR.shellDef && program === "sap2000" && res.mode === "shell") && disp.get(res.case);
   for (let i = 0; i < n; i++) {
     const pn = i < points.length ? String(points[i][0]) : i < n0 ? meshList[i - points.length] : corners[i - n0].pn;
     const d = dm && dm.get(pn);
@@ -4938,7 +4958,9 @@ function diagram(p, M) {
   const low = stress ? ofS[1] : sap ? sapLowest(res.case) : !isLoad && envOf(res.case).part === "Max and Min" ? sapLowest(envOf(res.case).base) : null, maps = low ? [map, low] : [map];
   let max = 0, a0 = 1e30, b0 = -1e30; for (const m of maps) m.forEach(a => a.forEach(o => { const v = o[comp]; max = Math.max(max, Math.abs(v)); a0 = Math.min(a0, v); b0 = Math.max(b0, v); }));
   if (!(max > 0)) return null;
-  const along = stress && sapR.plot === "cont", bandEnds = sap && (along || !stress && sapR.opt === "cont") ? contourEnds(...(res.range || [a0, b0]), bandSet().length, !!res.range) : null, bandRgb = bandEnds ? bandSet().map(rgb) : null, fill = sap ? sapR.opt !== "vals" : res.fill, values = sap ? sapR.opt === "vals" && !along : res.values;
+  // ETABS's Show Contours: the diagram in the colours of the values along it, without a line round it; with Extrude the sections themselves stand in them and no diagram (displays-0102/b1, 2027-01-01).
+  const etc = etrOn() && !isLoad && res.fContour, eown = etc && etrRange(...(res.fRange || [0, 0]));
+  const along = stress && sapR.plot === "cont", bandEnds = etc ? contourEnds(...(eown || [a0, b0]), bandSet().length, !!eown) : sap && (along || !stress && sapR.opt === "cont") ? contourEnds(...(res.range || [a0, b0]), bandSet().length, !!res.range) : null, bandRgb = bandEnds ? bandSet().map(c => etc ? [...mul(rgb(c), 0.53), 0.77] : rgb(c)) : null, fill = sap ? sapR.opt !== "vals" : res.fill, values = sap ? sapR.opt === "vals" && !along : res.values;
   const lens = frames.filter(f => map.has(f.name)).map(f => len(sub(f.b, f.a))).sort((a, b) => a - b), typical = lens.length ? lens[lens.length >> 1] : size * 0.1;
   const k = res.userScale ? res.userScale : typical * 0.42 * (res.scale / 50) / max;
   const tris = new FL(8192), outl = new FL(4096), labels = [];
@@ -4966,6 +4988,7 @@ function diagram(p, M) {
       if (seen < 0.35) dir = dot(inPlane, dir) < 0 && dot(inPlane, M.up) < 0 ? mul(inPlane, -1) : inPlane;
     }
     const sign = moment ? -1 : 1, k0 = k * sign;
+    const skin = etc && res.fExtrude && opt.extrude && opt.sections && shapeOf(f.section), drop = skin ? beamDrop(f, skin) : 0;
     const base = rows.map(o => { const s = Math.max(0, Math.min(ax.len, o.s)); return add(f.a, mul(ax.a, s)); });
     const tip = rows.map((o, i) => add(base[i], mul(dir, o[comp] * k * sign)));
     for (let i = 0; i + 1 < rows.length; i++) {
@@ -4973,7 +4996,9 @@ function diagram(p, M) {
       if (bandEnds) { // Fill Diagram Contours: each colour over the part of the member whose value lies in it
         const nb = bandRgb.length, st = (bandEnds[1] - bandEnds[0]) / nb, cut = [0, 1]; if (v1 !== v0) for (let b = 1; b < nb; b++) { const t = (bandEnds[0] + st * b - v0) / (v1 - v0); if (t > 0 && t < 1) cut.push(t); }
         cut.sort((x, y) => x - y); const at = (L0, L1, t) => add(L0, mul(sub(L1, L0), t));
-        for (let q = 0; q + 1 < cut.length; q++) { const v = v0 + (v1 - v0) * (cut[q] + cut[q + 1]) / 2, c = bandRgb[Math.max(0, Math.min(nb - 1, Math.floor((v - bandEnds[0]) / st)))], A = at(base[i], base[i + 1], cut[q]), B = at(tip[i], tip[i + 1], cut[q]), C = at(tip[i], tip[i + 1], cut[q + 1]), D = at(base[i], base[i + 1], cut[q + 1]); V(tris, A, c); V(tris, B, c); V(tris, C, c); V(tris, A, c); V(tris, C, c); V(tris, D, c); }
+        for (let q = 0; q + 1 < cut.length; q++) { const v = v0 + (v1 - v0) * (cut[q] + cut[q + 1]) / 2, c = bandRgb[Math.max(0, Math.min(nb - 1, Math.floor((v - bandEnds[0]) / st)))], A = at(base[i], base[i + 1], cut[q]), D = at(base[i], base[i + 1], cut[q + 1]);
+          if (skin) { const on = (o, k) => add(o, add(mul(ax.e2, skin.pts[k][0] - drop), mul(ax.e3, skin.pts[k][1]))); skin.pts.forEach((_, k) => { const n = skin.next[k], a = on(A, k), b = on(A, n), e = on(D, n), h = on(D, k); for (const x of [a, b, e, a, e, h]) V(tris, x, c); }); continue; }
+          const B = at(tip[i], tip[i + 1], cut[q]), C = at(tip[i], tip[i + 1], cut[q + 1]); V(tris, A, c); V(tris, B, c); V(tris, C, c); V(tris, A, c); V(tris, C, c); V(tris, D, c); }
         if (sap) { const e = [0, 0, 1, 1]; V(outl, tip[i], e); V(outl, tip[i + 1], e); V(outl, base[i], e); V(outl, base[i + 1], e); } // blue round the colours (a8-fill-contours)
       } else if (v0 * v1 < 0 && fill) { // the sign changes inside the step: split where it crosses zero
         const t = v0 / (v0 - v1), bz = add(base[i], mul(sub(base[i + 1], base[i]), t));
@@ -4995,7 +5020,7 @@ function diagram(p, M) {
       V(outl, tp, e); V(outl, b, e); V(outl, b, e); V(outl, add(add(b, head), side), e); V(outl, b, e); V(outl, sub(add(b, head), side), e);
     }
     if (values && sap) { rows.forEach((o, i) => { const v = o[comp]; V(outl, base[i], v >= 0 ? pe : ne); V(outl, tip[i], v >= 0 ? pe : ne); if (Math.abs(v) > max * 1e-6) labels.push({at: tip[i], base: base[i], v, ink: ink || (v >= 0 ? "#0000ff" : "#ff0000")}); }); continue; }
-    if (values && (shownCount <= 400 || sel.has(f.id) || hover === f.id)) {
+    if (values && !skin && (shownCount <= 400 || sel.has(f.id) || hover === f.id)) {
       let m = 0; rows.forEach((o, i) => { if (Math.abs(o[comp]) > Math.abs(rows[m][comp])) m = i; });
       if (Math.abs(rows[m][comp]) > max * 0.015) labels.push({at: tip[m], base: base[m], v: rows[m][comp]});
       if (shownCount <= 60) for (const i of [0, rows.length - 1]) if (i !== m && Math.abs(rows[i][comp]) > max * 0.05) labels.push({at: tip[i], base: base[i], v: rows[i][comp], small: true});
@@ -5202,7 +5227,7 @@ function render(now) {
   // drawn alone (the other docked and floating ones are hidden).
   const maxed = panes.find(p => !p.pop && p.el.classList.contains("max"));
   const order = panes.map((p, n) => [p, n]).filter(([p]) => p.pop ? !!p.pop.doc : !maxed || p === maxed), out = order.filter(([p]) => p.pop);
-  for (const [p, n] of out) { useView(p); useGeometry(used); useShow(displays); drawPane(p, n, vr, p.pop.win.devicePixelRatio || 1, T, now); }
+  for (const [p, n] of out) { useView(p); useGeometry(used); etrFacing(p); useShow(displays); drawPane(p, n, vr, p.pop.win.devicePixelRatio || 1, T, now); }
   if (gl && !glLost) {
     // Where the windows stand: as long as it is the same, and none floats, a window may keep its picture (sceneSig).
     const back = getComputedStyle(views).backgroundColor, lay = order.some(([p]) => p.fl || p.pop) || printing ? "" : [glc.width, glc.height, back, ...order.map(([p]) => { const R = paneRect(p, vr, dpr); return [numberOf(p), p.mode === "plot", R.X, R.Y, R.W, R.H].join(); })].join("|");
@@ -5212,8 +5237,8 @@ function render(now) {
       gl.clearColor(...cssColour(back), 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     }
   }
-  for (const [p, n] of order.filter(([p]) => !p.pop).sort((a, b) => !!a[0].fl - !!b[0].fl)) { useView(p); useGeometry(used); useShow(displays); drawPane(p, n, vr, dpr, T, now); }
-  activeView(); useGeometry(used); useShow(displays);
+  for (const [p, n] of order.filter(([p]) => !p.pop).sort((a, b) => !!a[0].fl - !!b[0].fl)) { useView(p); useGeometry(used); etrFacing(p); useShow(displays); drawPane(p, n, vr, dpr, T, now); }
+  activeView(); useGeometry(used); etrFacing(panes[active]); useShow(displays);
   if (gl && !glLost) dropGeometry(used);
   dropShows(displays);
   if (scenesKept) { clearTimeout(sceneTimer); sceneTimer = setTimeout(() => { sceneWhole = true; draw(); }, 600); }
@@ -5357,7 +5382,7 @@ function drawPaneNow(p, n, vr, dpr, T, now) {
   if (gl) {
     visOf(p);
     if (p.auxSig !== auxSig) { const a = auxLines(p); p.auxInfo = a; p.aux = {grid: makeBuf(prog.line, a.grid, LINE_L, p.aux && p.aux.grid), level: makeBuf(prog.line, a.level, LINE_L, p.aux && p.aux.level), sup: makeBuf(prog.line, a.sup, LINE_L, p.aux && p.aux.sup), ground: makeBuf(prog.line, a.ground, LINE_L, p.aux && p.aux.ground)}; p.auxSig = auxSig; }
-    const dSig = res.mode === "forces" || res.mode === "loads" && loadMap ? [res.mode, res.lt, res.lpat, res.case, res.comp, res.scale, res.userScale, res.fill, res.values, sapR.opt, sapR.fEnv, sapR.what, sapR.plot, sapR.stress, sapR.point, (res.range || []).join(), p.visSig, p.mode === "3d" ? "3d" : M.d.map(v => v.toFixed(3)).join(), selVersion, hover].join("|") : "";
+    const dSig = res.mode === "forces" || res.mode === "loads" && loadMap ? [res.mode, res.lt, res.lpat, res.case, res.comp, res.scale, res.userScale, res.fill, res.values, res.fContour, res.fExtrude && opt.extrude && opt.sections, (res.fRange || []).join(), sapR.opt, sapR.fEnv, sapR.what, sapR.plot, sapR.stress, sapR.point, (res.range || []).join(), p.visSig, p.mode === "3d" ? "3d" : M.d.map(v => v.toFixed(3)).join(), selVersion, hover].join("|") : "";
     if (dSig !== p.diagSig) {
       const d = dSig ? diagram(p, M) : null;
       if (p.diag) { for (const b of [p.diag.tris, p.diag.outl]) { gl.deleteBuffer(b.b); gl.deleteVertexArray(b.vao); } }
@@ -5524,8 +5549,8 @@ function overlay(p, g, M, T, w, h) {
     g.fillStyle = "#f0a020"; g.fill(); g.strokeStyle = "#7a4a00"; g.lineWidth = 1; g.stroke();
   }
   if (hingeDots() && res.mode === "deformed") hingeDraw(p, g, to, T, w, h);
-  else if ((res.mode === "contour" || res.mode === "shell") && contour) { const nb = bandSet().length, by = contour.by || 1, step = (contour.hi - contour.lo) * by / nb, dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(Math.abs(step) || 1)) + 1)); program === "sap2000" ? sapBar(g, T, w, h, contour.lo, contour.hi) : hScale(g, T, w, h, contour.title + " · " + res.case, bandSet(), k => (contour.lo * by + step * k).toFixed(dec)); }
-  else if (res.mode === "forces" && etrOn() && res.fContour && etrFrameContour.c) { const [lo, hi] = etrFrameContour.c.rg, nb = bandSet().length; hScale(g, T, w, h, "", bandSet(), k => String(+(lo + (hi - lo) * k / nb).toPrecision(6))); }
+  else if ((res.mode === "contour" || res.mode === "shell") && contour) { const nb = bandSet().length, by = contour.by || 1, step = (contour.hi - contour.lo) * by / nb, dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(Math.abs(step) || 1)) + 1)); program === "sap2000" ? sapBar(g, T, w, h, contour.lo, contour.hi) : hScale(g, T, w, h, contour.title + " · " + res.case, bandSet(), k => (+((contour.lo * by + step).toPrecision(12)) + +step.toPrecision(12) * (k - 1)).toFixed(dec)); /* from the first number up, as ETABS: it writes -0.00 for -3.6 + 6 x 0.6 (b6, 2027-01-01) */ }
+  else if (res.mode === "forces" && etrOn() && res.fContour && p.diag && p.diag.ends) { const [lo, hi] = p.diag.ends, nb = bandSet().length, st = (hi - lo) / nb, dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(st || 1)) + 1)); hScale(g, T, w, h, "", bandSet(), k => (lo + st * k).toFixed(dec)); }
   else if (res.mode === "reactions" && etrOn() && res.etrR) hScale(g, T, w, h, "", bandSet(), etrReactLegend());
   else if (res.mode === "energy" && program === "sap2000" && etrEnergy && etrEnergy.by.size) sapBar(g, T, w, h, ...energyEnds());
   else if (res.mode === "energy" && etrOn() && etrEnergy && etrEnergy.by.size) { const [lo, hi] = energyEnds(), nb = bandSet().length; hScale(g, T, w, h, "", bandSet(), k => String(+(lo + (hi - lo) * k / nb).toPrecision(6))); }
@@ -5990,7 +6015,7 @@ function viewTitle(p) {
   return t;
 }
 function paneTitle(p) {
-  const mine = etrOn() && (/^(deformed|contour|reactions)$/.test(res.mode) || res.mode === "energy" && etrEnergy || res.mode === "forces" || res.mode === "shell" && res.case !== etgShellCase && res.comp !== rwSoil && (casePart(res.case).by === "Mode" || res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp));
+  const mine = etrOn() && (/^(deformed|contour|reactions)$/.test(res.mode) || res.mode === "energy" && etrEnergy || res.mode === "forces" || res.mode === "shell" && res.case !== etgShellCase && res.comp !== rwSoil && (casePart(res.case).by === "Mode" || res.etrS && (res.etrS.type === "forces" ? res.etrS.comp === res.comp : res.etrS.field === res.comp)));
   const what = mine ? etrTitle() : res.mode === "design" && dview ? dview.title + (dview.code ? `  (${dview.code})` : "") : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.comp === rwSoil && program === "etabs" ? `Soil Pressures   (${res.case}) [${etrUnits().f}/${etrUnits().l}²]` : res.case === etgShellCase ? `${res.comp}   (Enveloped) [${(res.etgSh || {}).unit || ""}]` : program === "etabs" && res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp ? `Resultant ${res.comp} Diagram (${res.case}) [${etrUnits().f}${/^M/.test(res.comp) ? "-" + etrUnits().l : ""}/${etrUnits().l}]` : `Shell ${res.comp} (${res.case})`) : (res.mode === "values" || res.mode === "strips") && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "energy" && program === "sap2000" && sapVwShown.now ? `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})` : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
   if (p.mode === "plot") return viewTitle(p); const t = viewTitle(p);
   const own = program === "sap2000" ? sapResTitle() : ""; if (own) return own + (laterUnproven(res.mode, res.case) ? " (not proven)" : "") + (laterWhy(res.mode, res.case) ? " - no results: " + laterWhy(res.mode, res.case) : "");
@@ -6432,6 +6457,7 @@ function rightClick(p, x, y, shift, cx, cy) {
   const over = overlayAt(p, x, y); if (over && !shift && !(id && objOf(id)?.type === "f")) return overlayInfo(over);
   if (id && !shift && res.mode === "forces" && (forces.get(res.case) || new Map()).has((objOf(id) || {}).name)) return frameDiagramForm(objOf(id));
   if (id && !shift && program === "sap2000" && res.mode === "shell" && objOf(id) && objOf(id).type === "a" && sapAreaDiagram(p, objOf(id), x, y)) return;
+  if (id && !shift && etrOn() && res.mode === "shell" && res.comp !== rwSoil && res.case !== etgShellCase && objOf(id) && objOf(id).type === "a" && etrAreaDiagram(p, objOf(id), x, y)) return;
   if (id && !shift && program === "sap2000" && res.mode === "design" && sapDesignInfo(objOf(id))) return;
   if (id && !shift) return infoWindow(id);
   if (id && !sel.has(id)) { sel.clear(); selJ.clear(); sel.add(id); selChanged(); }
@@ -9014,6 +9040,12 @@ function etrApplyDeformed(d) {
 }
 // ETABS 23.2's own words over a view with results (RS1N, RS1P, 2027-01-01): "- Displacements (Dead) [mm]", "(PUSHX) Step 1/36", "(ENV) Abs Max". A mode's
 // reactions and forces have the mode shape's title, with its period in full.
+// Stresses stand in MPa in a metric model, whatever its force and length (b6, b8, 2027-01-01), or in the units set in Display Units.
+function etrStressU() {
+  const u = hmU(), kept = (etDuKept() || {}).items, N = {n: 1, kn: 1000, kgf: 9.80665, tonf: 9806.65, ton: 9806.65}[String(u.f).toLowerCase()], mm = {mm: 1, cm: 10, m: 1000}[String(u.l).toLowerCase()];
+  if (N && mm && !kept) return {label: "MPa", k: N / (mm * mm)}; const D = etgOverUnit("stress"); return {label: D.label, k: D.k || 1};
+}
+const etrShellBy = () => etrOn() && res.etrS && res.etrS.type === "stresses" && res.etrS.field === res.comp ? etrStressU().k : 1;
 function etrTitle() {
   const c = res.case, k = casePart(c), e = envOf(c), U = etrUnits(), mode = res.mode;
   if (k.by === "Mode") return `Mode Shape (${k.base}) - Mode ${k.n}` + (x => x === "" ? "" : ` - Period ${x}`)(etrPeriod(k));
@@ -9022,6 +9054,7 @@ function etrTitle() {
   if (mode === "deformed" || mode === "contour") return `- Displacements ${said} [${displUnit().label}]`;
   if (mode === "energy") return `Relative Virtual Work/Volume (${etrEnergy.f}/${etrEnergy.u})`;
   if (mode === "reactions") return `Restraint Reactions ${said} [${U.f}, ${U.f}-${U.l}]`;
+  if (mode === "shell" && res.etrS && res.etrS.type !== "forces") return `${res.etrS.type === "strains" ? "Strain" : "Stress"} ${res.etrS.comp} Diagram  ${/Avg$/.test(res.comp) ? "" : res.etrS.face}   ${said}${res.etrS.type === "strains" ? "" : ` [${etrStressU().label}]`}`;
   if (mode === "shell") return `Resultant ${res.comp} Diagram ${said} [${U.f}${/^M/.test(res.comp) ? "-" + U.l : ""}/${U.l}]`;
   const own = res.etrComp && etrFComps.find(x => x[0] === res.etrComp), comp = own && (own[0] === res.comp || own[0] === {V2: "IV", M3: "IM"}[res.comp]) ? own : etrFComps.find(x => x[0] === res.comp) || ["", res.comp];
   return `${comp[1]} Diagram ${said} [${U.f}${/^(M|T)/.test(res.comp) ? "-" + U.l : ""}]`;
@@ -9041,6 +9074,7 @@ function etrHint() {
   if (!etrOn() || !(m === "deformed" || m === "contour" || m === "reactions" || m === "forces" || m === "shell")) return "";
   if (m === "reactions") return "Right Click on any Point for reaction values";
   if (m === "forces") return "Right Click on any Line for detailed diagram";
+  if (m === "shell" && res.saidShell === res.case + res.comp && contour && contour.own) return etrShellMost();
   if (m === "shell") return "Right Click on any Shell Element for detailed diagram";
   return res.saidMax === res.case && etrMost() || "Right Click on any Point for displacement values";
 }
@@ -9188,19 +9222,6 @@ function etrFrameShown(f) {
   const inc = res.fInc; if (!inc || !etrOn()) return true;
   return f.kind === "link" ? inc.links : inc.frames;
 }
-function etrFrameContour(o) {
-  // Frame Contours > Show Contours: each frame coloured by its largest value of the component along it.
-  if (!(res.mode === "forces" && res.fContour && etrOn() && o.type === "f")) return null;
-  const map = forces.get(res.case); if (!map) return null;
-  if (!etrFrameContour.c || etrFrameContour.c.sig !== res.case + "|" + res.comp + "|" + res.fRange) {
-    let a = 1e30, b = -1e30; const big = new Map();
-    map.forEach((rows, name) => { let m = 0; rows.forEach(r => { if (Math.abs(r[res.comp]) > Math.abs(m)) m = r[res.comp]; }); big.set(name, m); a = Math.min(a, m); b = Math.max(b, m); });
-    const own = etrRange(...(res.fRange || [0, 0])), rg = contourEnds(...(own || (b >= a ? [a, b] : [0, 0])), bandSet().length, !!own); etrFrameContour.c = {sig: res.case + "|" + res.comp + "|" + res.fRange, big, rg};
-  }
-  const {big, rg} = etrFrameContour.c, v = big.get(o.name); if (v === undefined) return null;
-  const bands = bandSet(), t = rg[1] > rg[0] ? (v - rg[0]) / (rg[1] - rg[0]) : 0.5;
-  return bands[Math.max(0, Math.min(bands.length - 1, Math.floor(t * bands.length)))];
-}
 function etrDrawWallForces(p, g, to, T) {
   // Piers, spandrels and links ticked in Include: the component at the top and bottom of each pier or spandrel
   // (both ends of a link), written where it acts.
@@ -9267,7 +9288,7 @@ function etrSelectGroups(done) {
 function etrShells() {
   if (!shellRes.size) return;
   const S = res.etrS || {type: "forces", face: "Visible Face", comp: "F11", copt: "Display on Undeformed Shape", lines: false, lw: 1, fill: true, transp: "0.0", values: false, arrows: false, avg: "By Selected Groups", range: [0, 0], scale: "auto", sf: 1};
-  const U = etrUnits(), unitOf = (type, comp) => type === "strains" ? `${U.l}/${U.l}` : type === "stresses" ? `${U.f}/${U.l}²` : /^M/.test(comp) ? `${U.f}-${U.l}/${U.l}` : `${U.f}/${U.l}`;
+  const U = etrUnits(), unitOf = (type, comp) => type === "strains" ? `${U.l}/${U.l}` : type === "stresses" ? etrStressU().label : /^M/.test(comp) ? `${U.f}-${U.l}/${U.l}` : `${U.f}/${U.l}`;
   const comps = type => { const T0 = etrShellTypes[type]; return `<div class="etrN" style="grid-template-columns:repeat(${T0.cols},1fr)">${T0.comps.map(([k, l]) => `<label><input type="radio" name="comp" value="${k}" ${S.type === type && S.comp === k ? "checked" : ""}>${l}</label>`).join("")}</div>`; };
   const d = dialog("Shell Forces/Stresses", `<div class="etr">${etrCaseBox()}
     <fieldset><legend>Component Type</legend><div class="etrRow2"><select id="sT">${opts(Object.entries(etrShellTypes).map(([k, v]) => [k, v.label]), S.type)}</select><select id="sF">${S.type === "forces" ? "" : opts(etrFaces, S.face)}</select></div></fieldset>
@@ -9299,8 +9320,8 @@ function etrApplyShells(d) {
   const type = q(d, "#sT").value, face = type === "forces" ? "" : q(d, "#sF").value, comp = q(d, "[name=comp]:checked").value;
   res.etrS = {type, face: face || "Visible Face", comp, copt: q(d, "#sO").value, lines: q(d, "#sL").checked, lw: +q(d, "#sW").value || 1, fill: q(d, "#sFl").checked, transp: q(d, "#sTr").value,
     values: q(d, "#sV").checked, arrows: q(d, "#sA").checked, avg: q(d, "#sAv").value, range: [etrNum(d, "#sMin"), etrNum(d, "#sMax")], scale: q(d, "[name=ss]:checked").value, sf: etrNum(d, "#sSF") || 1};
-  const field = etrShellField(type, comp, face); shellPartsKept = null; if (!shellArrowFields(field)) res.etrS.arrows = false;
-  res.mode = "shell"; syncResults(); res.case = q(d, "#dCase").value; res.comp = field; res.range = etrRange(...res.etrS.range);
+  const field = etrShellField(type, comp, face); res.etrS.field = field; shellPartsKept = null; if (!shellArrowFields(field)) res.etrS.arrows = false;
+  res.mode = "shell"; syncResults(); res.case = q(d, "#dCase").value; res.comp = field; res.range = etrRange(...res.etrS.range.map(v => v / etrShellBy()));
   if (!shellFields.some(s => s.name === field)) $("hint").textContent = (`This model's results have no ${etrShellTypes[type].label.toLowerCase()} ${comp}${face ? " (" + face + ")" : ""}: ETABS gives them in "${type === "forces" ? "Element Forces" : type === "stresses" ? "Element Stresses" : "Element Strains"} - Area Shells", which this run did not return.`);
   if (res.etrS.copt === "Display in Extruded Form" && !opt.extrude) { opt.extrude = true; geometryDirty = true; geometryStamp++; }
   $("case").value = res.case; pointsDirty = true; colourDirty = true; syncResults(); syncTools(); draw();
@@ -9713,7 +9734,7 @@ function sapDrawTip(p, g, to, T) {
 // The element of an area under a place of the window: its corners in 3-D with the values the contour shows, and where in the element the place lies (0 to 1 both ways).
 function sapElementAt(p, o, x, y) {
   const to = p.M.to, {list, at} = shellCorners(), mesh = meshOf.get(o.name), from = at.get(o.name), els = mesh ? mesh.map(el => [el.length, el.elm]) : [[o.idx.length, ""]]; let i = from;
-  for (const [n, elm] of els) { const own = [...Array(n).keys()].map(k => i + k); i += n; const corners = own.map(k => { const pn = list[k].pn, xyz = pointXyz.get(pn) || meshPts.get(pn), v = contour && contour.own ? contour.own[k] ?? contour.at(pn) : contour && contour.at(pn); return {at: xyz, v, pn}; }); if (corners.some(c => !c.at)) continue;
+  for (const [n, elm] of els) { const own = [...Array(n).keys()].map(k => i + k); i += n; const corners = own.map(k => { const pn = list[k].pn, xyz = pointXyz.get(pn) || meshPts.get(pn), v = contour && contour.own ? contour.own[k] ?? contour.at(pn) : contour && contour.at(pn); return {at: xyz, v, pn, i: k}; }); if (corners.some(c => !c.at)) continue;
     const s = corners.map(c => to(c.at)); if (s.some(k => !k[3]) || !inside(s, x, y)) continue; if (n === 3) return {corners, elm: elm || "", s, r: 1 / 3, t: 1 / 3};
     let r = 0.5, t = 0.5; for (let k = 0; k < 12; k++) { const w = [(1 - r) * (1 - t), r * (1 - t), r * t, (1 - r) * t], X = [0, 1].map(a => w.reduce((m, v, q) => m + v * s[q][a], 0)), A = [0, 1].map(a => (1 - t) * (s[1][a] - s[0][a]) + t * (s[2][a] - s[3][a])), B = [0, 1].map(a => (1 - r) * (s[3][a] - s[0][a]) + r * (s[2][a] - s[1][a])), D = A[0] * B[1] - A[1] * B[0]; if (Math.abs(D) < 1e-9) break; const dx = x - X[0], dy = y - X[1]; r += (dx * B[1] - dy * B[0]) / D; t += (A[0] * dy - A[1] * dx) / D; }
     return {corners, elm: elm || "", s, r: Math.max(0, Math.min(1, r)), t: Math.max(0, Math.min(1, t))}; }
@@ -9729,6 +9750,32 @@ function sapAreaDiagram(p, o, x, y) {
   const paint = (r, t) => { g.clearRect(0, 0, W, H); for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const a = i / N, b = j / N, e = 1 / N + 0.004; if (n === 3 && a + b > 1) continue; g.fillStyle = cols[Math.max(0, Math.min(nb - 1, Math.floor((val(a + 0.5 / N, b + 0.5 / N) - contour.lo) / (contour.hi - contour.lo) * nb)))]; g.beginPath(); g.moveTo(X(a, b), Y(a, b)); g.lineTo(X(a + e, b), Y(a + e, b)); g.lineTo(X(a + e, b + e), Y(a + e, b + e)); g.lineTo(X(a, b + e), Y(a, b + e)); g.fill(); } g.fillStyle = "#ff0000"; g.beginPath(); g.arc(X(r, t), Y(r, t), 3, 0, 7); g.fill(); const v = val(r, t); q(d, "#saV").textContent = `${Math.abs(v) >= 1e-3 || !v ? +v.toFixed(6) : v.toExponential(3).toUpperCase()}  ${u.replace(/^kN/, "KN")}`; };
   q(d, "#saC").onmousemove = e => { const b = q(d, "#saC").getBoundingClientRect(), px = e.clientX - b.left, py = e.clientY - b.top; let best = null, bd = 1e9; for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) { const r = i / N, t = j / N; if (n === 3 && r + t > 1) continue; const e2 = Math.hypot(X(r, t) - px, Y(r, t) - py); if (e2 < bd) { bd = e2; best = [r, t]; } } if (bd < 8) paint(...best); };
   paint(c.r, c.t); return d;
+}
+// ETABS's own window of a right click on a shell while its forces or stresses are shown, "Area Diagram": the floor or wall and its story, the element as it lies in
+// the view with its colours and a red cross where the pointer was, the value there, and for stresses by face the face shown with a button to the other (b8, 2027-01-01).
+function etrAreaDiagram(p, o, x, y) {
+  const c = contour && sapElementAt(p, o, x, y); if (!c || c.corners.some(k => k.v === undefined)) return null; res.saidShell = res.case + res.comp;
+  const W = 202, H = 130, n = c.corners.length, faces = contour.front && contour.back && etrByFace(); let plus = !faces || etrPositive(o.name);
+  const unit = (/\[([^\]]*)\]\s*$/.exec(etrTitle()) || [])[1] || "", by = contour.by || 1, nb = bandSet().length, step = (contour.hi - contour.lo) * by / nb, dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(Math.abs(step) || 1)) + 1));
+  const d = dialog("Area Diagram", `<div style="padding:6px 22px"><div style="display:grid;grid-template-columns:90px 1fr;gap:2px"><span>${o.kind === "wall" ? "Wall" : "Floor"}</span><span>${esc(o.label || shortName(o.name))}</span><span>Story Level</span><span>${esc(o.story || "")}</span></div><canvas id="eaC" width="${W * 2}" height="${H * 2}" style="width:${W}px;height:${H}px;border:1px solid #555;background:#fff;margin:6px 0 10px;display:block"></canvas><div id="eaV"></div>${faces ? `<div style="display:flex;align-items:center;gap:10px;margin-top:6px"><span id="eaF"></span><button id="eaS">Switch Face</button></div>` : ""}</div>`, [], {width: 292, float: true});
+  const g = q(d, "#eaC").getContext("2d"), cols = bandSet(), N = 48, at = (r, t, f) => n === 3 ? f(0) * (1 - r - t) + f(1) * r + f(2) * t : f(0) * (1 - r) * (1 - t) + f(1) * r * (1 - t) + f(2) * r * t + f(3) * (1 - r) * t; g.scale(2, 2);
+  const here = [c.r, c.t], paint = () => {
+    // The other face is drawn as seen from its own side: the element turned over.
+    const turned = faces && plus !== etrPositive(o.name), s = c.s.map(k => [k[0], turned ? -k[1] : k[1]]), xs = s.map(k => k[0]), ys = s.map(k => k[1]), k = Math.min((W - 36) / (Math.max(...xs) - Math.min(...xs) || 1), (H - 22) / (Math.max(...ys) - Math.min(...ys) || 1)), mx = (Math.max(...xs) + Math.min(...xs)) / 2, my = (Math.max(...ys) + Math.min(...ys)) / 2, S = s.map(v => [W / 2 + (v[0] - mx) * k, H / 2 + (v[1] - my) * k]);
+    const V = c.corners.map(k => faces ? (plus ? contour.front : contour.back)[k.i] : k.v), val = (r, t) => at(r, t, i => V[i]), X = (r, t) => at(r, t, i => S[i][0]), Y = (r, t) => at(r, t, i => S[i][1]); g.clearRect(0, 0, W, H);
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const a = i / N, b = j / N, e = 1 / N + 0.004; if (n === 3 && a + b >= 1) continue; g.fillStyle = cols[Math.max(0, Math.min(nb - 1, Math.floor((val(a + 0.5 / N, b + 0.5 / N) - contour.lo) / (contour.hi - contour.lo) * nb)))]; g.beginPath(); g.moveTo(X(a, b), Y(a, b)); g.lineTo(X(a + e, b), Y(a + e, b)); g.lineTo(X(a + e, b + e), Y(a + e, b + e)); g.lineTo(X(a, b + e), Y(a, b + e)); g.fill(); }
+    const [r, t] = here, cx = X(r, t), cy = Y(r, t); if (!turned) { g.strokeStyle = "#ff0000"; g.lineWidth = 1; g.beginPath(); g.moveTo(cx - 5, cy); g.lineTo(cx + 5, cy); g.moveTo(cx, cy - 5); g.lineTo(cx, cy + 5); g.stroke(); }
+    if (!turned) q(d, "#eaV").textContent = `value ${(val(r, t) * by).toFixed(dec)} ${unit}`; if (faces) q(d, "#eaF").textContent = (plus ? "Positive" : "Negative") + " Face Showing";
+    paint.to = (px, py) => { let best = null, bd = 64; for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) { const a = i / N, b = j / N; if (n === 3 && a + b > 1) continue; const e = (X(a, b) - px) ** 2 + (Y(a, b) - py) ** 2; if (e < bd) { bd = e; best = [a, b]; } } return best; };
+  };
+  q(d, "#eaC").onmousemove = e => { const b = q(d, "#eaC").getBoundingClientRect(), to = paint.to(e.clientX - b.left, e.clientY - b.top); if (to) { [here[0], here[1]] = to; paint(); } };
+  if (faces) q(d, "#eaS").onclick = () => { plus = !plus; paint(); }; paint(); draw(); return d;
+}
+// The largest and smallest value and the joints they stand at, said on the status line once a shell was clicked: "Max = 3.81 at [24, 4, 7]; Min = -3.79 at [24, 4, 7]".
+function etrShellMost() {
+  const {list} = shellCorners(), by = contour.by || 1, nb = bandSet().length, step = (contour.hi - contour.lo) * by / nb, dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(Math.abs(step) || 1)) + 1)); let a = null, b = null;
+  for (const set of contour.back ? [contour.front, contour.back] : [contour.own]) set.forEach((v, i) => { if (v === undefined) return; if (!a || v > a[0] * (v > 0 ? 1 + 1e-9 : 1)) a = [v, list[i].pn]; if (!b || v < b[0]) b = [v, list[i].pn]; }); if (!a) return "";
+  const said = x => { const at = pointXyz.get(x[1]) || meshPts.get(x[1]); return `${+(x[0] * by).toFixed(dec)} at [${at ? at.map(v => +(+L(v)).toFixed(4)).join(", ") : ""}]`; }; return `Max = ${said(a)}; Min = ${said(b)}`;
 }
 // Display > Show Forces/Stresses > Joints (F7).
 function sapReactForm() {

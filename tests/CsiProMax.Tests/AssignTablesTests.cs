@@ -81,7 +81,15 @@ static class AssignTablesTests
             var m = link.Model;
             m.Target = "sap2000";
             var beam = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == LineKind.Beam && a.Story == "Story1");
-            Refused(link, "assign_frame_data", new { objects = new[] { beam.Label + "@Story1" }, reverse = "global" }, "more than one story");
+            // One of a label several stories share gets a label of its own and is turned alone; until 0.5.2 it was refused (2027-01-01).
+            var apart = Frame();
+            apart.Model.Target = "sap2000";
+            var (was, rest) = (apart.Model.Line(beam.Label)!, apart.Model.LineAssigns.Count(x => x.Label == beam.Label) - 1);
+            var (wi, wj) = (was.PointI, was.PointJ);
+            Run(apart, "assign_frame_data", new { objects = new[] { beam.Label + "@Story1" }, reverse = "global" });
+            var turned = apart.Model.Lines.Where(l => l.PointI == wj && l.PointJ == wi && l.Kind == LineKind.Beam).ToList();
+            Check(rest > 0 && turned.Count == 1 && apart.Model.LineAssigns.Where(x => x.Label == turned[0].Label).Select(x => x.Story).SequenceEqual(["Story1"]), "only the beam of Story1 is turned");
+            Check(apart.Model.Line(beam.Label) is { } kept && kept.PointI == wi && kept.PointJ == wj && apart.Model.LineAssigns.Count(x => x.Label == beam.Label) == rest, "the other stories' beams stay as they were");
             m.LineAssigns.RemoveAll(a => a.Label == beam.Label && a.Story != "Story1");
             var b = beam.Label + "@Story1";
             Run(link, "assign_frame_data", new { objects = new[] { b }, offset_i = 0.2, offset_j = 0.3, rigid_zone = 0.5, tables = new Dictionary<string, object>
