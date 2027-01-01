@@ -103,11 +103,15 @@ public static class ThickPlate
     }
 
     /// <summary>Six forces at each inner point, with the free turns at rest; <paramref name="s"/> is [point, part].</summary>
-    private static bool Rest(int n, ReadOnlySpan<double> b, ReadOnlySpan<double> w, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Span<double> s, SolvedMembers.ShellSection? shown = null)
+    private static bool Rest(int n, ReadOnlySpan<double> b, ReadOnlySpan<double> w, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Span<double> s, ReadOnlySpan<double> bent, SolvedMembers.ShellSection? shown = null)
     {
         int points = PointsOf(n), free = FreeOf(n), size = points * Parts;
         Span<double> e = stackalloc double[Points * Parts], one = stackalloc double[Points * Parts], held = stackalloc double[Inner * Points * Parts], k = stackalloc double[Inner * Inner], f = stackalloc double[Inner];
         for (var a = 0; a < size; a++) { double v = 0; for (var i = 0; i < 3 * n; i++) v += b[a * All + i] * d[i]; e[a] = v; }
+        // less what it bends by if nothing holds it: the last three of six
+        if (!bent.IsEmpty)
+            for (var g = 0; g < points; g++)
+                for (var a = 0; a < 3; a++) e[g * Parts + a] -= bent[3 + a];
         Stresses(points, e, sec, mat, s);
         for (var i = 0; i < free; i++)
         {
@@ -137,10 +141,10 @@ public static class ThickPlate
     /// <param name="xy">The corners in the element's plane, whose axes are the element's own (its stiffness modifiers lie along them).</param>
     /// <param name="d">Each corner's movement across the plane and its two slopes.</param>
     /// <param name="shown">The section whose forces its strains are given as, when it is another.</param>
-    public static bool Forces(int n, ReadOnlySpan<double> xy, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Way way, Span<double> five, SolvedMembers.ShellSection? shown = null)
+    public static bool Forces(int n, ReadOnlySpan<double> xy, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Way way, Span<double> five, ReadOnlySpan<double> free = default, SolvedMembers.ShellSection? shown = null)
     {
         Span<double> b = stackalloc double[Points * Parts * All], w = stackalloc double[Points], s = stackalloc double[Points * Parts];
-        if (!Strains(n, xy, b, w) || !Rest(n, b, w, d, sec, mat, s, shown)) return false;
+        if (!Strains(n, xy, b, w) || !Rest(n, b, w, d, sec, mat, s, free, shown)) return false;
         double v1 = 0, v2 = 0;
         for (var g = 0; g < n; g++) { v1 += s[g * Parts + 3] / n; v2 += s[g * Parts + 4] / n; }
         for (var g = 0; g < n; g++)
@@ -159,10 +163,24 @@ public static class ThickPlate
     }
 
     /// <summary>The force and two moments each corner takes, against <paramref name="d"/>'s movement and slopes.</summary>
-    public static bool Joints(int n, ReadOnlySpan<double> xy, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Way way, Span<double> rows)
+    public static bool Joints(int n, ReadOnlySpan<double> xy, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Way way, Span<double> rows, ReadOnlySpan<double> free = default)
     {
         Span<double> b = stackalloc double[Points * Parts * All], w = stackalloc double[Points], s = stackalloc double[Points * Parts];
-        if (!Strains(n, xy, b, w) || !Rest(n, b, w, d, sec, mat, s)) return false;
+        if (!Strains(n, xy, b, w) || !Rest(n, b, w, d, sec, mat, s, free)) return false;
+        for (var i = 0; i < 3 * n; i++) rows[i] = Work(PointsOf(n), b, w, s, i);
+        return true;
+    }
+
+    /// <summary>What a bending given to the element, six values for each corner of which the last three are the bending, puts on its corners' movements.</summary>
+    internal static bool Loads(int n, ReadOnlySpan<double> xy, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, ReadOnlySpan<double> bent, Span<double> rows)
+    {
+        Span<double> b = stackalloc double[Points * Parts * All], w = stackalloc double[Points], e = stackalloc double[Points * Parts], s = stackalloc double[Points * Parts];
+        if (!Strains(n, xy, b, w)) return false;
+        e.Clear();
+        for (var g = 0; g < PointsOf(n); g++)
+            for (var a = 0; a < 3; a++)
+                for (var c = 0; c < n; c++) e[g * Parts + a] += bent[6 * c + 3 + a] * SolvedShells.Shape(n, c, n == 4 ? PointX[g] : ThreeX[g], n == 4 ? PointY[g] : ThreeY[g]);
+        Stresses(PointsOf(n), e, sec, mat, s);
         for (var i = 0; i < 3 * n; i++) rows[i] = Work(PointsOf(n), b, w, s, i);
         return true;
     }

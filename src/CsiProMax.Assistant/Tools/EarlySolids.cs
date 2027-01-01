@@ -79,7 +79,7 @@ internal static class EarlySolids
         })];
 
         List<(string Step, string Number, double[][] Values)>? Of(string name) => Worked(solved, name, m.Solids.Count, SolvedSolids.Values, (i, u, f, v) => work.Work(i, u, f, v),
-            k => k % SolvedSolids.PerJoint < 6 ? 1 : k % SolvedSolids.PerJoint < 12 ? stress : force, Pushed(name) ? Push : null, pull: (i, u, f, from, v) => work.Pull(i, u, f, v, from?.Moved, from?.Factors));
+            k => k % SolvedSolids.PerJoint < 6 ? 1 : k % SolvedSolids.PerJoint < 12 ? stress : force, Pushed(name) ? Push : null, pull: (i, u, f, from, v) => work.Pull(i, u, f, v, from?.Moved, from?.Factors), turn: (i, v) => Turn(m, m.Solids[i].Joints, v, SolvedSolids.PerJoint, 12));
 
         // each joint's share of a solid's own mass pushed along with the ground, as a frame's and a shell's is (RS8; of solids RS10)
         bool Pushed(string name) => solved.HistoryOf(name)?.Ground is { } ground && (ground.Count == 0 || solved.SolidMasses() is not null);
@@ -88,6 +88,14 @@ internal static class EarlySolids
             var mass = solved.SolidMasses()![i];
             for (var c = 0; c < 8; c++) for (var k = 0; k < 3; k++) v[c * SolvedSolids.PerJoint + 12 + k] = mass[c] * way[k] * force;
         }
+    }
+
+    /// <summary>Three joint forces at each corner, along the joint's own axes where it has some, as the program lists them (<see cref="SolvedMembers.Shown"/>).</summary>
+    internal static void Turn(SolvedMembers m, int[] joints, double[] v, int each, int first)
+    {
+        if (m.JointAxes.Count == 0) return;
+        for (var c = 0; c < joints.Length; c++)
+            if (m.JointAxes.ContainsKey(joints[c])) m.Shown(joints[c], [.. v.AsSpan(c * each + first, 3), 0, 0, 0]).AsSpan(0, 3).CopyTo(v.AsSpan(c * each + first));
     }
 
     /// <summary>Works out an element's values for the joints' movements and how much of each load pattern there is; false when it can't.</summary>
@@ -100,8 +108,9 @@ internal static class EarlySolids
     internal delegate bool Puller(int element, double[][] moved, double[] factors, (double[][] Moved, double[] Factors)? from, double[] values);
 
     /// <summary>A load case's values of each element, a set for each mode, or the largest and smallest; null when it is not worked out.</summary>
+    /// <param name="turn">What is done to an element's values once all its forces are in them, as turning them to the joints' own axes.</param>
     /// <param name="pull">What the stresses pull with (<see cref="Puller"/>); none for values that are not joint forces.</param>
-    internal static List<(string Step, string Number, double[][] Values)>? Worked(SolvedResults solved, string name, int count, int values, Worker work, Func<int, double> scale, Action<int, double[], double[]>? push = null, int only = 0, Puller? pull = null)
+    internal static List<(string Step, string Number, double[][] Values)>? Worked(SolvedResults solved, string name, int count, int values, Worker work, Func<int, double> scale, Action<int, double[], double[]>? push = null, int only = 0, Puller? pull = null, Action<int, double[]>? turn = null)
     {
         var from = pull is null ? null : solved.LeansFrom(name);
         double[][]? At(double[][] u, double[] factors, bool bent = false)
@@ -113,6 +122,7 @@ internal static class EarlySolids
                 var v = made[i] = new double[values];
                 if (!work(i, u, factors, v)) { well = false; return; }
                 if ((bent || from is not null) && pull?.Invoke(i, u, factors, from, v) == false) { well = false; return; }
+                turn?.Invoke(i, v);
                 for (var k = 0; k < v.Length; k++) v[k] *= scale(k);
             });
             return well ? made : null;
@@ -126,7 +136,7 @@ internal static class EarlySolids
             var own = solved.LoadsOn(history).ConvertAll(l => (Rows: At(solved.Still(), l.Factors), l.Of));
             if (own.Exists(l => l.Rows is null)) return null;
             foreach (var (way, of) in push is null ? [] : history.Ground ?? [])
-                own.Add((Enumerable.Range(0, count).Select(i => { var v = new double[values]; push!(i, way, v); return v; }).ToArray(), of));
+                own.Add((Enumerable.Range(0, count).Select(i => { var v = new double[values]; push!(i, way, v); turn?.Invoke(i, v); return v; }).ToArray(), of));
             own.RemoveAll(l => l.Rows!.All(r => r.All(x => x == 0)));
             var at = 0;
             double[][]? high = null, low = null;

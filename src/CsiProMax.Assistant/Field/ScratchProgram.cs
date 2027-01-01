@@ -611,6 +611,40 @@ public static class ScratchDialogs
     }
 
     /// <summary>
+    /// Keeps the program's main window up, behind the other windows and without the focus, until disposed: put up when it is minimised, also when it
+    /// is minimised later. ETABS 23.2 draws its views when an analysis ends and can't while minimised: once it gave no combination results, once it
+    /// stopped at "Error initializing shader" until OK was pressed (Runs at the PC, 2027-01-01). Null when there is no window. The window is only
+    /// asked, never waited for, and one that is not minimised is left where it is after the first time.
+    /// </summary>
+    public static IDisposable? KeepBehind(int processId)
+    {
+        if (processId == 0 || !OperatingSystem.IsWindows()) return null;
+        var main = MainWindow(processId);
+        return main == IntPtr.Zero ? null : new Behind(main);
+    }
+
+    private sealed class Behind : IDisposable
+    {
+        private readonly IntPtr _main;
+        private readonly System.Threading.Timer _look;
+
+        public Behind(IntPtr main)
+        {
+            _main = main;
+            Put();
+            _look = new(_ => { if (IsIconic(_main)) Put(); }, null, 1000, 1000);
+        }
+
+        private void Put()
+        {
+            if (IsIconic(_main) || !IsWindowVisible(_main)) ShowWindowAsync(_main, 4 /* SW_SHOWNOACTIVATE */);
+            SetWindowPos(_main, 1 /* HWND_BOTTOM */, 0, 0, 0, 0, 0x4213 /* SWP_ASYNCWINDOWPOS | NOOWNERZORDER | NOACTIVATE | NOMOVE | NOSIZE */);
+        }
+
+        public void Dispose() => _look.Dispose();
+    }
+
+    /// <summary>
     /// Makes the program's main window wide enough for its whole main menu, until disposed, without the focus: ETABS's window
     /// stood 582 pixels wide, its menu bar ended at Display, and the shear walls were left without a design since "Design" was
     /// not on it (large timed run, 2026-12-31). Does nothing for a window that is hidden, minimised, maximised or wide enough.
@@ -1864,6 +1898,12 @@ public sealed class ScratchProgram : IScratchWindow
     /// </summary>
     /// <summary>The run's window minimised to the taskbar, not hidden (Ahmed's real model, 0.4.79: hidden, ETABS took far longer than his own visible run to start the analysis).</summary>
     public bool Minimise() => !_closed && !_left && !_shownByUser && ScratchDialogs.Minimise(ProcessId);
+
+    /// <summary>Whether the program draws its views when an analysis ends, and so can't be minimised until the Run is over: ETABS does, SAFE is built on it, SAP2000 does not (Runs at the PC, 2027-01-01).</summary>
+    internal static bool DrawsAfterAnalysis(CsiProgram program) => program != CsiProgram.Sap2000;
+
+    /// <summary>The run's window up behind the others until disposed (<see cref="ScratchDialogs.KeepBehind"/>); null when the engineer has it or there is none.</summary>
+    public IDisposable? KeepBehind() => !_closed && !_left && !_shownByUser ? ScratchDialogs.KeepBehind(ProcessId) : null;
 
     public bool Hide()
     {

@@ -51,7 +51,7 @@ internal sealed partial class SolvedResults
         {
             var mass = PlaneMasses()![i];
             for (var c = 0; c < mass.Length; c++) for (var k = 0; k < 3; k++) v[c * Each + 4 + k] = mass[c] * way[k] * ForceScale;
-        }, only, (i, u, f, from, v) => work.Pull(i, u, f, v, from?.Moved, from?.Factors));
+        }, only, (i, u, f, from, v) => work.Pull(i, u, f, v, from?.Moved, from?.Factors), (i, v) => EarlySolids.Turn(_m, _m.Planes[i].Joints, v, Each, 4));
         if (steps is null) return null;
         var objects = ObjectsOf(_m.Planes.Select(p => p.Name).ToList(), always: false);
         List<string> obj = [], elm = [], point = [], type = []; List<double> number = [];
