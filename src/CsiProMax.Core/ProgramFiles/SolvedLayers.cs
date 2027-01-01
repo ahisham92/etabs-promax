@@ -147,11 +147,77 @@ internal static class SolvedLayers
         }
     }
 
-    /// <summary>What an element is warmed and strained by at one of its points, from what it is at its corners.</summary>
+    /// <summary>What an element is warmed and strained by at one of its points, from what it is at its corners; the points of one of three
+    /// corners are the middles of its sides, and as its strains are the same all over, where they lie shows only in the forces a nonlinear case lists (N_TC1 of RS27)</summary>
     internal static void At(int corners, ReadOnlySpan<double> each, int g, Span<double> at)
     {
         at.Clear();
-        for (var k = 0; k < corners; k++) for (var a = 0; a < Given; a++) at[a] += each[Given * k + a] * (corners == 4 ? SolvedShells.Shape(4, k, SolvedShells.QuadX[g], SolvedShells.QuadY[g]) : k == g ? 2.0 / 3 : 1.0 / 6);
+        for (var k = 0; k < corners; k++) for (var a = 0; a < Given; a++) at[a] += each[Given * k + a] * (corners == 4 ? SolvedShells.Shape(4, k, SolvedShells.QuadX[g], SolvedShells.QuadY[g]) : k == g || k == (g + 1) % 3 ? 0.5 : 0);
+    }
+
+    /// <summary>What bends an element along 11, along 22 and by a twist (of <see cref="Given"/>), the strain it makes and the first corner's turns that make it: both for a twist.</summary>
+    private static ReadOnlySpan<(int Of, int Part)> Bent => new (int, int)[] { (1, 3), (2, 4), (3, 5), (7, 3), (8, 4), (9, 5) };
+
+    /// <summary>
+    /// What an element is strained by at its corners, with what bends it taken only as far as its turns can come to it: how a nonlinear case lists the forces inside it. Three
+    /// corners turn evenly and no other way, so their mean is left (N_E4C1 to N_E5C4 of RS27, SAP2000 26.3, 2027-01-01).
+    /// </summary>
+    internal static bool Turned(int corners, ReadOnlySpan<double> xy, Span<double> each)
+    {
+        if (corners == 3)
+        {
+            foreach (var a in (ReadOnlySpan<int>)[1, 2, 3, 7, 8, 9])
+            {
+                var mean = (each[a] + each[Given + a] + each[2 * Given + a]) / 3;
+                for (var k = 0; k < 3; k++) each[Given * k + a] = mean;
+            }
+            return true;
+        }
+        Span<double> b = stackalloc double[4 * Parts * Moves], turn = stackalloc double[4 * Moves], change = stackalloc double[Moves], w = stackalloc double[4], all = stackalloc double[4 * Given];
+        if (!Strains(corners, xy, b, turn, change, w)) return false;
+        for (var g = 0; g < 4; g++) At(corners, each, g, all.Slice(Given * g, Given));
+        foreach (var (a, part) in Bent)
+        {
+            Reached(b, w, part, all, a);
+            for (var k = 0; k < 4; k++)
+            {
+                var sum = 0.0; // from the points out to the corner again
+                for (var g = 0; g < 4; g++) sum += all[Given * g + a] * (1 + 3 * SolvedShells.QuadX[g] * SolvedShells.CornerX[k]) * (1 + 3 * SolvedShells.QuadY[g] * SolvedShells.CornerY[k]);
+                each[Given * k + a] = sum / 4;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Takes a bending that is not even over the element as near as the corners' own turns can come to it, each way by itself: least squares over the element's area. What the corners
+    /// cannot turn by is lost before it is multiplied by the stiffness, so it gives nothing the other way either (E4C1 to E5C4 of RS27, SAP2000 26.3, to the last digit, 2027-01-01).
+    /// </summary>
+    private static void Reached(ReadOnlySpan<double> b, ReadOnlySpan<double> w, int part, Span<double> all, int a)
+    {
+        Span<double> ways = stackalloc double[32], near = stackalloc double[4];
+        near.Clear();
+        var largest = 0.0;
+        for (var k = 0; k < 8; k++)
+        {
+            var way = ways.Slice(4 * k, 4);
+            for (var g = 0; g < 4; g++) { way[g] = b[(8 * g + part) * Moves + 13 + k % 2 + k / 2 * 3]; largest = Math.Max(largest, Math.Abs(way[g])); }
+            // twice, so that what is left of a way the others already have is nothing
+            for (var again = 0; again < 2; again++)
+                for (var o = 0; o < k; o++)
+                {
+                    var other = ways.Slice(4 * o, 4); var both = 0.0;
+                    for (var g = 0; g < 4; g++) both += w[g] * way[g] * other[g];
+                    for (var g = 0; g < 4; g++) way[g] -= both * other[g];
+                }
+            double size = 0, much = 0, area = 0;
+            for (var g = 0; g < 4; g++) { size += w[g] * way[g] * way[g]; area += w[g]; }
+            if (!(size > 1e-20 * largest * largest * area)) { way.Clear(); continue; }
+            size = Math.Sqrt(size);
+            for (var g = 0; g < 4; g++) { way[g] /= size; much += w[g] * way[g] * all[Given * g + a]; }
+            for (var g = 0; g < 4; g++) near[g] += much * way[g];
+        }
+        for (var g = 0; g < 4; g++) all[Given * g + a] = near[g];
     }
 
     /// <summary>
@@ -167,9 +233,12 @@ internal static class SolvedLayers
         if (!Strains(corners, xy, b, turn, change, w)) return false;
         Stiffness(m, layers, d, warm);
         push.Clear();
+        Span<double> all = stackalloc double[4 * Given];
+        for (var g = 0; g < corners; g++) At(corners, each, g, all.Slice(Given * g, Given));
+        if (corners == 4) foreach (var (a, part) in Bent) Reached(b, w, part, all, a);
         for (var g = 0; g < corners; g++)
         {
-            At(corners, each, g, at);
+            at = all.Slice(Given * g, Given);
             Holds(m, layers, d, warm, at, q);
             for (var i = 0; i < 8; i++) for (var k = 0; k < Moves; k++) push[k] += w[g] * b[(8 * g + i) * Moves + k] * q[i];
         }

@@ -677,7 +677,7 @@ public sealed class SolvedMembers
             }
             if (double.IsInfinity(i.As2 + i.As3 + j.As2 + j.As3)) return No($"a part of section {s.Name} does not shear");
             // where a bending stiffness hardly changes, SAP2000's own division by that change leaves it few digits: 1 part in 1000 off in a load's reactions where its root
-            // changes by 3 in 1000 (F2C of RS19, 26.3, 2027-01-01), so the numbers are its own there
+            // changes by 3 in 1000 (F2C of RS19, 26.3, 2027-01-01), so the numbers are its own there; RS27's frames, whose root changes by 0.01% to 3%, are off the same uneven way
             static bool Hardly(double from, double to, int root) => Math.Abs(Math.Pow(to / from, 1.0 / root) - 1) is > 1e-9 and < 1e-2;
             if (Hardly(i.I33, j.I33, g.Root33) || Hardly(i.I22, j.I22, g.Root22)) return No($"the bending stiffness of section {s.Name} hardly changes along it");
             a = Math.Max(a, 0); b = Math.Min(b, 1);
