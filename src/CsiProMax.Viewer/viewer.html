@@ -2714,7 +2714,7 @@ function sapDesignPaint(fam, show, byObj, labels) {
   const words = it => it.rows.flatMap(r => r.fields.map((f, i) => /msg|status/i.test(f) ? String(r.raw[i] ?? "") : "")).filter(x => x && !/^no message/i.test(x)).join(" "), high = (it, names) => { let b; for (const r of it.rows) for (const n of names || []) { const v = r.vals[n]; if (v !== undefined && (b === undefined || v > b)) b = v; } return b; };
   const conc = fam.key === "concrete" && !show.input, one = conc || !!show.input || fam.key !== "concrete"; if (one) labels.length = 0; else for (const l of labels) if (l.v !== undefined) { l.text = sapDesignNum(l.v); l.over = false; }
   for (const it of fam.list) {
-    const at = mid(it); if (!at) continue; it.fam = fam.key; if (fam.key !== "concrete" && !show.input) { sapSteelLabels(it, show, byObj, labels, said, high); continue; } const bad = /o\/s|failure|capacity exceeded|overstress/i.test(words(it)), own = conc ? sapConcreteLabels(it, show, labels, said, bad) : it.ratio ?? (bad ? 2 : undefined);
+    const at = mid(it); if (!at) continue; it.fam = fam.key; if (fam.key !== "concrete" && !show.input) { sapSteelLabels(it, show, byObj, labels, said, high); continue; } const bad = /o\/s|failure|capacity exceeded|overstress/i.test(words(it)) || conc && !!sapErr(it), own = conc ? sapConcreteLabels(it, show, labels, said, bad) : it.ratio ?? (bad ? 2 : undefined);
     if (show.input && fam.key !== "concrete") { const e = sapErr(it), v = e && !/^section overstressed/i.test(e) ? 2 : it.ratio; if (v !== undefined) for (const o of it.objs) byObj.set(o.id, v); }
     if (show.input && fam.key === "concrete") { const v = sapConcreteLabels(it, {id: "", a: []}, [], said, bad); if (v !== undefined) for (const o of it.objs) byObj.set(o.id, v); }
     if (!show.input) { const ratioNow = show.ratio && !conc ? Math.max(high(it, show.a) ?? -Infinity, high(it, show.b) ?? -Infinity) : own; let v = isFinite(ratioNow) ? ratioNow : undefined;
@@ -3177,6 +3177,8 @@ const modesCan = () => !!P && (modeCases().length > 0 || laterFor("deformed").le
 // form shows what the results have; the others are read when they are picked.
 function resOpen(mode, open, want) {
   if (want ? modeCases().length : resRead(mode) || !laterFor(mode).length) return open();
+  // The page of a large model is without them (they are many times its size), and only the status line said so (fault 23 of the 0.5.2 test, 2027-01-01).
+  if (!window.cpmLive) return dialog("Results not in this file", `<p style="max-width:460px;margin:0">This is the review pack of a large model. It holds the model, its design and its other tables, but not ${esc(laterFor(mode).join(", "))}: these stay beside the run on the PC the model was run on. Open the model there in CSI ProMax Engine to see them.</p>`, [["OK", () => {}]], {width: 500});
   const all = ((P.model && P.model.load_cases) || []).map(c => typeof c === "string" ? c : c.name), now = casePart(res.case).base, modal = modalCases();
   const c = want || (all.includes(now) && !modal.includes(now) ? now : all.find(c => !modal.includes(c)) || all[0]), then = () => { if (want ? modeCases().length : resRead(mode)) open(); };
   if (c && !laterAsk(laterFor(mode), c, then) && window.cpmLive) { let n = 0; const wait = setInterval(() => { if (++n > 600 || resRead(mode)) { clearInterval(wait); then(); } }, 200); } // asked for already: it opens when it comes

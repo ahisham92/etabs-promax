@@ -52,6 +52,19 @@ static class DesignOverwriteTextTests
             Check(EdbModel.InEtabsOrder("NOTHING", ["B", "A"]) is ["B", "A"], "words of no known line stay as they are");
         });
 
+        yield return ("e2k export: the two words ETABS writes and doesn't read back are written as the ones it reads (OW16 and OW39, 2027-01-01)", () =>
+        {
+            var m = Small();
+            m.LineAssigns[0].Tables = new() { ["Composite Column Design Overwrites - AISC 360-16"] = [new() { ["UniqueName"] = "1", ["LLRF"] = "0.8", ["KLTB"] = "0.5", ["HSSWeld"] = "SAW" }],
+                ["Steel Frame Design Overwrites - EN 1993-1-1-2005"] = [new() { ["UniqueName"] = "1", ["FrameType"] = "DCM CBF" }] };
+            m.Passthrough.Add(new() { Heading = "STEEL DESIGN OVERWRITES", After = "", Lines = ["  STEELDATA  \"B2\"  \"Story1\"  FRAMETYPE \"DCMCBFF\""] });
+            var left = new List<string>();
+            var text = E2kWriter.Write(m, null, left);
+            var words = Words(text.Split('\n'));
+            Check(left.Count == 0 && words["COMPOSITECOLUMNDATA B1 Story1 KLTB"] == "0.5" && words["COMPOSITECOLUMNDATA B1 Story1 HSSWELDINGTYPE"] == "SAW" && words["COMPOSITECOLUMNDATA B1 Story1 LLRF"] == "0.8"
+                && words["STEELDATA B1 Story1 FRAMETYPE"] == "DCMCBF" && words["STEELDATA B2 Story1 FRAMETYPE"] == "DCMCBF" && !text.Contains("COLUMNLDATA"), string.Join(" | ", left) + string.Join(" | ", words));
+        });
+
         yield return ("e2k export: a Eurocode 3 column's two buckling curves are said in ETABS's own words (DS07 and DS17, 2026-12-31)", () =>
         {
             foreach (var code in new[] { "EN 1993-1-1-2005", "EN 1993-1-1-2022" })
