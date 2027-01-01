@@ -36,11 +36,11 @@ public static class EditTools
             """{"type":"object","required":["points","stories"],"properties":{"points":{"type":"array","items":{"type":"array","items":{"type":"number"},"description":"[x, y]"}},"stories":{"type":"array","items":{"type":"string"}}}}""",
             Ask.Changes, AddJoints, a => $"Draw {a.Items("points").Count()} joints"),
         new("add_frames_by_points",
-            "Draw Beam/Column/Brace in the 3-D view: a frame between two points in space, each [x1, y1, z1, x2, y2, z2], both ends at story levels. Its type follows its inclination, by Options > Tolerances (within 1 degree of vertical a column, within 20 degrees of horizontal a beam, else a brace, by default); each is one object however many stories it spans. With 'brace' (Quick Draw Braces) each is a brace whatever its inclination, one with both ends on one level too (bracing in a floor's plane).",
+            "Draw Beam/Column/Brace in the 3-D view: a frame between two points in space, each [x1, y1, z1, x2, y2, z2]. In an ETABS model an end may be between two levels, above the top story or under the base, and the section may be None (a line with no section); in SAFE both ends are at story levels. Its type follows its inclination, by Options > Tolerances (within 1 degree of vertical a column, within 20 degrees of horizontal a beam, else a brace, by default); each is one object however many stories it spans. With 'brace' (Quick Draw Braces) each is a brace whatever its inclination, one with both ends on one level too (bracing in a floor's plane).", // ETABS itself
             """{"type":"object","required":["frames","section"],"properties":{"frames":{"type":"array","items":{"type":"array","items":{"type":"number"}},"description":"[x1, y1, z1, x2, y2, z2]"},"section":{"type":"string"},"brace":{"type":"boolean"}}}""",
             Ask.Changes, AddFramesByPoints, a => a.TryGetProperty("brace", out var b) && b.ValueKind == JsonValueKind.True ? $"Draw {a.Items("frames").Count()} braces" : $"Draw {a.Items("frames").Count()} frames"),
         new("add_areas_by_points",
-            "Draw Floor/Wall in the 3-D view: an area on its corners in space, each [[x, y, z], ...] in order round its edge, every corner at a story level and all in one plane. Its type follows its inclination, by Options > Tolerances (within 20 degrees of level a floor, within 1 degree of upright a wall, else a ramp, by default); each is one object however many stories it spans.",
+            "Draw Floor/Wall in the 3-D view: an area on its corners in space, each [[x, y, z], ...] in order round its edge, all in one plane. In an ETABS model a corner may be between two levels, a wall or ramp has three or four corners, and the section may be None; in SAFE every corner is at a story level. Its type follows its inclination, by Options > Tolerances (within 20 degrees of level a floor, within 1 degree of upright a wall, else a ramp, by default); each is one object however many stories it spans.", // ETABS itself
             """{"type":"object","required":["areas","section"],"properties":{"areas":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"description":"[[x, y, z], ...], three corners or more"},"section":{"type":"string","description":"The section, for a floor or ramp (and a wall when no wall_section is given)."},"wall_section":{"type":"string","description":"The section an area that comes out a wall takes."}}}""",
             Ask.Changes, AddAreasByPoints, a => $"Draw {a.Items("areas").Count()} areas"),
         new("replicate_objects",
@@ -172,7 +172,9 @@ public static class EditTools
         var frames = Numbers(a, "frames", 6);
         var section = a.Need("section");
         var brace = a.TryGetProperty("brace", out var b) && b.ValueKind == JsonValueKind.True;
-        if (!NoFrameSection(link.Model, section) && !link.Model.FrameSections.Exists(s => s.Name == section)) throw new ToolInputException($"There is no frame section '{section}'.");
+        // No section at all, a null line (Draw > Draw Beam/Column/Brace, Property None).
+        if (EtabsTools.NoSection(a, e)) section = "None";
+        else if (!NoFrameSection(link.Model, section) && !link.Model.FrameSections.Exists(s => s.Name == section)) throw new ToolInputException($"There is no frame section '{section}'.");
         return Core(() => link.Edit(m =>
         {
             var made = frames.Select(f => m.AddFrame(new Xyz(f[0], f[1], f[2]), new Xyz(f[3], f[4], f[5]), section, brace)).Select(x => (JsonNode)(x.Label + "@" + x.Story)).ToArray();

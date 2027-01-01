@@ -73,27 +73,38 @@ public static partial class ModelOps
     }
 
     /// <summary>A frame's hinges, each line as it is but for its relative distance, which <paramref name="where"/> gives (null: not on this frame).</summary>
-    static List<string> HingesAt(StructuralModel m, Obj o, Func<double, double?> where)
+    static List<(double At, string Tail)> HingesAt(StructuralModel m, Obj o, Func<double, double?> where)
     {
-        var list = new List<string>();
+        var list = new List<(double, string)>();
+        var head = new List<(double, string)>();
+        double? now = null;
+        var any = false;
         foreach (var line in PropertyDefs.HingeLinesOf(m, o.Label, o.Story))
         {
             var t = E2kText.Tokenize(line);
             var at = t.FindIndex(w => w is "RELDIST" or "RDISTANCE");
-            if (at < 0 || at + 1 >= t.Count || !E2kText.TryNumber(t[at + 1], out var d)) throw new ArgumentException($"{o} has a hinge whose place along it is not a relative distance: take it off first.");
-            if (where(d) is not { } to) continue;
-            t[at + 1] = E2kText.Number(Math.Round(to, 12));
-            list.Add(string.Join("  ", t));
+            if (at >= 0 && at + 1 < t.Count && E2kText.TryNumber(t[at + 1], out var d))
+            {
+                (any, now) = (true, where(d) is { } to ? Math.Round(to, 12) : null);
+                if (now is { } put) { t[at + 1] = E2kText.Number(put); list.Add((put, string.Join("  ", t))); }
+            }
+            else if (t.Contains("LOCATIONTYPE")) throw new ArgumentException($"{o} has a hinge whose place along it is not a relative distance: take it off first.");
+            // Before the first hinge: how the frame's hinges are given. After one: more of that hinge (HYSTYPE), which goes where it goes.
+            else if (!any) head.Add((double.NegativeInfinity, string.Join("  ", t)));
+            else if (now is { } with) list.Add((with, string.Join("  ", t)));
         }
-        return list;
+        return list.Count == 0 ? [] : [.. head, .. list];
     }
 
-    static void PutHinges(StructuralModel m, Obj o, List<string> tails)
+    /// <summary>The hinges in their order along the frame, each with its own lines, under one heading line (DIV1, REV1 and JOI1 of ETABS 23.2).</summary>
+    static void PutHinges(StructuralModel m, Obj o, List<(double At, string Tail)> hinges)
     {
-        if (tails.Count == 0) return;
+        if (hinges.Count == 0) return;
         var raw = m.Passthrough.Find(r => r.Heading == PropertyDefs.HingeHeading);
         if (raw is null) m.Passthrough.Add(raw = new RawSection { Heading = PropertyDefs.HingeHeading, After = "LINE ASSIGNS" });
-        raw.Lines.AddRange(tails.Select(t => $"  HINGEASSIGN  {E2kText.Quote(o.Label)}  {E2kText.Quote(o.Story)}  {t}"));
+        var heads = hinges.Where(h => double.IsNegativeInfinity(h.At)).Select(h => h.Tail).Distinct();
+        var rest = hinges.Where(h => !double.IsNegativeInfinity(h.At)).OrderBy(h => h.At).Select(h => h.Tail);
+        raw.Lines.AddRange(heads.Concat(rest).Select(t => $"  HINGEASSIGN  {E2kText.Quote(o.Label)}  {E2kText.Quote(o.Story)}  {t}"));
     }
 
     /// <summary>A frame of ETABS's between two joints (each a plan point and its story's number), under the label of one of the same kind and
@@ -110,6 +121,69 @@ public static partial class ModelOps
                 Kind = like.Kind, PointI = i.Point, PointJ = j.Point, StoriesBelowI = j.Level - i.Level, Extra = [.. like.Extra],
             });
         return (line, story);
+    }
+
+    /// <summary>The joints of an object, each a plan point and its story's number.</summary>
+    static List<(string Point, int Level)> JointsOf(StructuralModel m, Obj o)
+    {
+        var s = m.StoryIndex(o.Story);
+        if (o.Line) return m.Line(o.Label) is { } l ? [(l.PointI, s - l.BelowI), (l.PointJ, s - l.BelowJ)] : [];
+        return m.Area(o.Label) is { } a ? [.. a.PointNames.Select((p, k) => (p, s - a.StoriesBelow[k]))] : [];
+    }
+
+    /// <summary>A copy of any object of an ETABS model (dx, dy) on in plan and dz up, under a label of its own: each joint hangs under the
+    /// lowest level above it, over the top story or under the base as far as it stands there (M01 to M06 of refused-5, ETABS 23.2,
+    /// 2027-01-01).</summary>
+    static Obj CopyAnyUp(StructuralModel m, Obj o, double dx, double dy, double dz)
+    {
+        var old = JointsOf(m, o);
+        var places = m.PlacesOf([.. old.Select(j => m.Elevation(j.Level) - m.Point(j.Point)!.Below + dz)]);
+        var now = old.Select((j, k) => (Point: m.PointAt(m.Point(j.Point)!.X + dx, m.Point(j.Point)!.Y + dy, places[k].Below).Name, places[k].Level)).ToList();
+        if (o.Line)
+        {
+            if (EtabsObjects.Curve(m, "line", o.Label, o.Story) is not null) throw new ArgumentException($"{o} is curved: a curved beam goes from one story's level to another's.");
+            var (line, story) = LineBetween(m, m.Line(o.Label)!, now[0], now[1]);
+            var assign = Clone(m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story));
+            (assign.Label, assign.Story) = (line.Label, story);
+            m.LineAssigns.Add(assign);
+            foreach (var l in m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story).ToList()) { var c = Clone(l); (c.Object, c.Story) = (line.Label, story); m.LineLoads.Add(c); }
+            PutHinges(m, new Obj(true, line.Label, story), HingesAt(m, o, d => d));
+            return new Obj(true, line.Label, story);
+        }
+        if ((m.Curves ?? []).Any(c => c.Kind == "area" && c.Label == o.Label && c.Story == o.Story) || (m.UserMeshes ?? []).Any(u => u.Label == o.Label && u.Story == o.Story))
+            throw new ArgumentException($"{o} has curved edges or a mesh of its own: it goes from one story's level to another's.");
+        var area = m.Area(o.Label)!;
+        var top = now.Max(n => n.Level);
+        var (names, below, on) = (now.Select(n => n.Point).ToList(), now.Select(n => top - n.Level).ToList(), m.Stories[top].Name);
+        var made = m.Areas.Find(a => a.Kind == area.Kind && a.Label != area.Label && a.PointNames.SequenceEqual(names) && a.StoriesBelow.SequenceEqual(below));
+        if (made is not null && m.AreaOn(made.Label, on) is not null) throw new ArgumentException($"There is already a slab or wall {made.Label}@{on} where {o} would be moved to.");
+        if (made is null)
+            m.Areas.Add(made = new AreaObject { Label = ModelEdit.NextName(m.Areas.Select(a => a.Label), Prefix(area.Label, area.Kind == AreaKind.Wall ? "W" : "F")), Kind = area.Kind, PointNames = names, StoriesBelow = below, Extra = [.. area.Extra] });
+        var aa = Clone(m.AreaAssigns.First(a => a.Label == o.Label && a.Story == o.Story));
+        (aa.Label, aa.Story) = (made.Label, on);
+        m.AreaAssigns.Add(aa);
+        foreach (var l in m.AreaLoads.Where(l => l.Object == o.Label && l.Story == o.Story).ToList()) { var c = Clone(l); (c.Object, c.Story) = (made.Label, on); m.AreaLoads.Add(c); }
+        return new Obj(false, made.Label, on);
+    }
+
+    /// <summary>A joint whose objects have all moved away goes with them, its support and loads with it (the column's foot of M01), and its
+    /// plan point goes when nothing else stands on it.</summary>
+    static void JointsGoAlong(StructuralModel m, List<(string Point, int Level)> joints, double dx, double dy, double dz)
+    {
+        var used = m.LineAssigns.Select(a => new Obj(true, a.Label, a.Story)).Concat(m.AreaAssigns.Select(a => new Obj(false, a.Label, a.Story))).SelectMany(o => JointsOf(m, o)).ToHashSet();
+        var gone = new List<string>();
+        foreach (var j in joints.Where(j => !used.Contains(j)))
+        {
+            var p = m.Point(j.Point);
+            if (p is null) continue;
+            var (level, below) = m.PlacesOf([m.Elevation(j.Level) - p.Below + dz])[0];
+            var (was, story, to) = (m.Stories[j.Level].Name, m.Stories[level].Name, m.PointAt(p.X + dx, p.Y + dy, below).Name);
+            foreach (var a in m.PointAssigns.Where(a => a.Point == j.Point && a.Story == was).ToList())
+                if (m.PointOn(to, story) is null) (a.Point, a.Story) = (to, story); else m.PointAssigns.Remove(a);
+            foreach (var l in m.PointLoads.Where(l => l.Object == j.Point && l.Story == was)) (l.Object, l.Story) = (to, story);
+            gone.Add(j.Point);
+        }
+        StorySpans.DropPoints(m, gone.Distinct());
     }
 
     /// <summary>A column or brace turned end for end (Reverse Frame Connectivity), as ETABS 23.2 leaves it in REV1: a new label whose first
@@ -208,7 +282,7 @@ public static partial class ModelOps
                     if (aLoads.Concat(bLoads).All(l => WholeLength(l) || TypeOf(l) == "UNIFM") && Words(aLoads).SequenceEqual(Words(bLoads))) loads = aLoads.Select(Clone).ToList();
                     else loads = [.. Warm(aLoads).Select(Clone), .. aLoads.Except(Warm(aLoads)).Select(l => OnPart(l, aFrom, aTo)), .. bLoads.Except(Warm(bLoads)).Select(l => OnPart(l, bFrom, bTo))];
                     foreach (var l in loads) (l.Object, l.Story) = (now.Label, now.Story);
-                    List<string> hinges = [.. HingesAt(m, a, d => aFrom + (aTo - aFrom) * d), .. HingesAt(m, b, d => bFrom + (bTo - bFrom) * d)];
+                    List<(double At, string Tail)> hinges = [.. HingesAt(m, a, d => aFrom + (aTo - aFrom) * d), .. HingesAt(m, b, d => bFrom + (bTo - bFrom) * d)];
 
                     var (ri, rj) = PropertyDefs.ReleasesOf(aOn); var (si, sj) = PropertyDefs.ReleasesOf(bOn);
                     var endB = bi == farB ? si : sj;

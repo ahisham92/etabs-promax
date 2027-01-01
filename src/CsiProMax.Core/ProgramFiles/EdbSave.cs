@@ -413,7 +413,7 @@ public static partial class EdbSave
                 else
                 {
                     // Another story's beam keeps the bay (X02): the reversed one is a line of its own under the Engine's label.
-                    reversedText = Regex.Replace(reversedText, Connect(r.From, r.PointI, r.PointJ),
+                    if (!Regex.IsMatch(reversedText, Connect(r.To, r.PointJ, r.PointI), RegexOptions.Multiline)) reversedText = Regex.Replace(reversedText, Connect(r.From, r.PointI, r.PointJ),
                         m => m.Value + "\n" + $"  LINE  \"{r.To}\"  BEAM  \"{r.PointJ}\"  \"{r.PointI}\"  0", RegexOptions.Multiline);
                     reversedText = Regex.Replace(reversedText, @"""" + Regex.Escape(r.From) + @"""(\s+)""" + Regex.Escape(r.Story) + @"""", m => $"\"{r.To}\"{m.Groups[1].Value}\"{r.Story}\"");
                     names.Frames[(r.To, r.Story)] = names.Frames[(r.From, r.Story)];
@@ -423,6 +423,7 @@ public static partial class EdbSave
                 }
             }
             before = WithTables(E2kReader.Read(reversedText), before);
+            foreach (var c in before.Curves ?? []) if (c.Kind == "line" && reverses.Any(r => r.To == c.Label && r.Story == c.Story)) EtabsObjects.Turn(c);
         }
         // Frames given a label of their own because a story deleted or inserted runs past them alone (EdbSave.LineSplits.cs).
         var lineSplits = LineSplits(before, planned, names);
@@ -3691,12 +3692,14 @@ public static partial class EdbSave
     static List<(string From, string To, string Story, string PointI, string PointJ)> Reverses(ProgramFile file, StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused)
     {
         var found = new List<(string, string, string, string, string)>();
+        var etabs = file.Program.StartsWith("ETABS", StringComparison.Ordinal); // ETABS itself
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() is not ("19.16" or "20.01" or "23.01")) return found;
         static bool Level(LineObject? l) => l is { Kind: LineKind.Beam, StoriesBelowI: 0 } && l.PointI != l.PointJ;
         foreach (var l in now.Lines.Where(Level))
         {
             var stories = now.LineAssigns.Where(a => a.Label == l.Label).Select(a => a.Story).ToList();
-            if (was.Line(l.Label) is { } w)
+            // A label the file has for beams running the same way takes the ones reversed onto it on other stories (B26 of REV1, 2027-01-01).
+            if (was.Line(l.Label) is { } w && !(etabs && Level(w) && w.PointI == l.PointI && w.PointJ == l.PointJ))
             {
                 if (!Level(w) || w.PointI != l.PointJ || w.PointJ != l.PointI) continue;
                 var wasStories = was.LineAssigns.Where(a => a.Label == l.Label).Select(a => a.Story).ToList();
@@ -3708,13 +3711,15 @@ public static partial class EdbSave
                 found.Add((l.Label, l.Label, stories[0], w.PointI, w.PointJ));
                 continue;
             }
-            if (stories.Count != 1) continue;
-            var story = stories[0];
+            if (stories.Count != 1 && !etabs) continue;
+            foreach (var story in stories.Where(st => was.LineOn(l.Label, st) is null))
+            {
             var from = was.LineAssigns.Where(b => b.Story == story && now.LineOn(b.Label, story) is null
                     && was.Line(b.Label) is { } o && Level(o) && o.PointI == l.PointJ && o.PointJ == l.PointI && names.Frames.ContainsKey((b.Label, story)))
                 .Select(b => b.Label).ToList();
             if (from.Count != 1) continue;
             found.Add((from[0], l.Label, story, l.PointJ, l.PointI));
+            }
         }
         return found;
     }
