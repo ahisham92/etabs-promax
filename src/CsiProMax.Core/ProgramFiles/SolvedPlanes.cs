@@ -105,13 +105,14 @@ public sealed class SolvedPlanes(SolvedMembers members)
         one.Clear();
         if (el.Bends) SolvedSolids.Solve(h, one);
 
-        Span<double> flat = stackalloc double[8], part = stackalloc double[4], force = stackalloc double[12];
+        Span<double> flat = stackalloc double[8], part = stackalloc double[4], force = stackalloc double[12], inside = stackalloc double[16];
         for (var q = 0; q < 4; q++)
         {
             double r = Corner[q][0] * place, t = Corner[q][1] * place;
             var here = Slopes(x, r, t, slope, axes) * el.Thickness;
             Modes(axes, r, t, mean, inner);
             e.Clear(); Strain(slope, d, e); Strain(inner, one, e); Stress(e, s, warm);
+            s.CopyTo(inside[(4 * q)..]);
             Push(slope, s, here, flat);
             for (var a = 0; a < 4; a++) part[a] += here * (1 + Corner[a][0] * r) * (1 + Corner[a][1] * t) / 4;
         }
@@ -128,10 +129,9 @@ public sealed class SolvedPlanes(SolvedMembers members)
             var to = c < 2 ? c : c == 3 ? 2 : n - 1;
             var row = values.Slice(to * PerJoint, PerJoint);
             for (var k = 0; k < 3; k++) row[4 + k] += force[3 * c + k];
-            if (n == 3 && c >= 2) continue; // the two corners at one joint have no slopes there
-            Slopes(x, Corner[c][0], Corner[c][1], slope, axes);
-            Modes(axes, Corner[c][0], Corner[c][1], mean, inner);
-            e.Clear(); Strain(slope, d, e); Strain(inner, one, e); Stress(e, row[..4], warm);
+            // carried out to the corner from the two points each way, as a solid's are; the two corners at one joint each give half
+            for (var q = 0; q < 4; q++)
+                for (var k = 0; k < 4; k++) row[k] += (n == 3 && c >= 2 ? 0.5 : 1) * (1 + Corner[c][0] * Corner[q][0] / place) * (1 + Corner[c][1] * Corner[q][1] / place) / 4 * inside[4 * q + k];
         }
         return true;
     }

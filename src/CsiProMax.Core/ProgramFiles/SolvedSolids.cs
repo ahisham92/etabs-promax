@@ -4,10 +4,10 @@ namespace CsiProMax.ProgramFiles;
 /// A solid's strains, stresses and joint forces from its joints' movements (Ahmed 2026-12-31: every result of a large model in seconds, in the three
 /// programs). The element is the brick of eight joints with nine incompatible bending modes that SAP2000's reference describes: two points each way,
 /// the modes' slopes less what they come to over the whole element (so that an even stress is carried whatever its shape), and the modes let go of
-/// (condensed), or left out where the property says so. A corner's strain is the one worked out at that corner, the modes' part with it, and its stress
-/// follows from the material, less what warmth alone makes it grow. Learnt from SAP2000 26.3's own runs: every joint force of uneven solids with their
-/// weight, a pressure, warmth and forces at the joints, with and without the modes (RS5, 2027-01-01), and every strain and stress of a block of even
-/// ones (RS4), is the program's to the last digit it shows. Made tables are held against the program's own after the Run.
+/// (condensed), or left out where the property says so. A corner's strain is carried out to it from the two points each way, the modes' part with it, less what
+/// warmth alone makes it grow, and its stress follows from the material. Learnt from SAP2000 26.3's own runs: every joint force of uneven solids with their
+/// weight, a pressure, warmth and forces at the joints, with and without the modes (RS5, 2027-01-01), and every strain and stress of even ones (RS4) and
+/// uneven ones (RS6), is the program's to the last digit it shows. Made tables are held against the program's own after the Run.
 /// </summary>
 public sealed class SolvedSolids(SolvedMembers members)
 {
@@ -136,13 +136,14 @@ public sealed class SolvedSolids(SolvedMembers members)
         if (solid.Bends) Solve(h, one);
 
         Span<double> force = stackalloc double[24];
-        Span<double> part = stackalloc double[8];
+        Span<double> part = stackalloc double[8], inside = stackalloc double[48];
         for (var n = 0; n < 8; n++)
         {
             double r = Corner[n][0] * place, v = Corner[n][1] * place, t = Corner[n][2] * place;
             var here = Slopes(x, r, v, t, slope, axes);
             Modes(axes, r, v, t, mean, inner);
             e.Clear(); Strain(slope, d, e); Strain(inner, one, e); Stress(e, s, warm);
+            e.CopyTo(inside[(6 * n)..]);
             Push(slope, s, here, force);
             for (var a = 0; a < 8; a++) part[a] += here * (1 + Corner[a][0] * r) * (1 + Corner[a][1] * v) * (1 + Corner[a][2] * t) / 8;
         }
@@ -156,11 +157,15 @@ public sealed class SolvedSolids(SolvedMembers members)
         }
         for (var c = 0; c < 8; c++)
         {
-            Slopes(x, Corner[c][0], Corner[c][1], Corner[c][2], slope, axes);
-            Modes(axes, Corner[c][0], Corner[c][1], Corner[c][2], mean, inner);
             var row = values.Slice(c * PerJoint, PerJoint);
             row.Clear();
-            Strain(slope, d, row[..6]); Strain(inner, one, row[..6]); Stress(row[..6], row.Slice(6, 6), warm);
+            for (var n = 0; n < 8; n++)
+            {
+                var share = (1 + Corner[c][0] * Corner[n][0] / place) * (1 + Corner[c][1] * Corner[n][1] / place) * (1 + Corner[c][2] * Corner[n][2] / place) / 8;
+                for (var k = 0; k < 6; k++) row[k] += share * inside[6 * n + k];
+            }
+            Stress(row[..6], row.Slice(6, 6), warm);
+            for (var k = 0; k < 3; k++) row[k] -= warm; // the program lists the strain that makes stress, without what warmth alone gives
             force.Slice(3 * c, 3).CopyTo(row[12..]);
         }
         return true;
