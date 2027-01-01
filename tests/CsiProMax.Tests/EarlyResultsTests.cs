@@ -466,6 +466,11 @@ static partial class SolvedResultsTests
             Check(same.StartsWith("Pier Forces: 2 of 2 values") && same.Contains("1 rows only in ETABS's table, 0 only"), same);
             var other = made.Against(Own("5.02", "5"), CsiProgram.Etabs).Single();
             Check(other.StartsWith("Pier Forces: 1 of 2 values") && other.Contains("first other value: S1 P1 Dead LinStatic Top P: 5, ETABS 5.02"), other);
+            // a table without the case's type (periods, drifts) is held against the program's too: it stopped the Run of a small model (the PC's check, 2027-01-01)
+            var modes = new MadeTables(); modes.Keep(Pack([]));
+            modes.Add([("Modal Periods And Frequencies", new(["Case", "Mode", "Period"], [["Modal", "1", "0.5"]]))], "made");
+            var periods = modes.Against(new() { ["Modal Periods And Frequencies"] = new JsonObject { ["fields"] = new JsonArray("Case", "Mode", "Period"), ["rows"] = new JsonArray(new JsonArray("Modal", "1", "0.5")) } }, CsiProgram.Etabs).Single();
+            Check(periods.StartsWith("Modal Periods And Frequencies: 1 of 1 values"), periods);
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             Check(page.Contains("tables: {...st.more_tables, ...engine.res.tables}"), "the page keeps the program's own beside them");
             // the run copy is another program's: nothing is made

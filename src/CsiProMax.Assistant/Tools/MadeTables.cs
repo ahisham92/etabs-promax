@@ -162,7 +162,7 @@ internal sealed class MadeTables
                 foreach (var row in rows)
                 {
                     if (row is not JsonArray r) continue;
-                    string Own(int i) => at[i] < 0 || at[i] >= r.Count ? "" : r[at[i]]?.ToString() ?? "";
+                    string Own(int i) => i < 0 || at[i] < 0 || at[i] >= r.Count ? "" : r[at[i]]?.ToString() ?? "";
                     if (!by.Remove(Key(Own), out var m)) { absent++; continue; }
                     static double N(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
                     var most = Enumerable.Range(first, mine.Count - first).Max(i => Math.Abs(N(Own(i))));
