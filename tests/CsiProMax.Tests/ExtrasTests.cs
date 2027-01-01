@@ -1203,7 +1203,7 @@ static class ExtrasTests
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             foreach (var part in new[] { "[\"Set Vertical Plot Functions...\", \"m:plotVertical\"", "[\"Quick Plot Function Display Settings...\", \"m:plotDisplay\"", "[\"Tendon...\", \"m:tendonShow\", \"\", !tendons.length]", "[\"Material Usage...\", \"m:cleanup:usage\"]",
-                "plotLooked(spec, xySeries(spec) || [])", "drawTendonLoads(p, g, to);", "Available Functions", "<th>Function Name</th><th>Function Type</th><th>Line Type</th><th>Line Width</th><th>Line Color</th><th>Scale Factor</th>", "Tendon Assigned Loads</label>", "hmRun(\"definition_usage\", {kind: \"material\", name}, true)" })
+                "plotLooked(spec, xySeries(spec) || [])", "drawTendonLoads(p, g, to);", "Available Functions", "<th>Function Name</th><th>Function Type</th><th>Line Type</th><th>Line Width</th><th>Line Color</th><th>Scale Factor</th>", "Tendon Assigned Loads</label>", "`${x.form} Assignment - Properties`", "<span>Angle From Default</span>", "hmRun(\"definition_usage\", {kind: \"material\", name}, true)" })
                 Check(html.Contains(part, StringComparison.Ordinal), "the forms of 3.36 lack " + part);
             // ETABS's tables call the mode's number StepNumber: without it a modal case's forces and reactions ran together (2027-01-01).
             Check(!html.Contains("\"StepNum\", \"Step Num\")", StringComparison.Ordinal), "a reader of results does not know ETABS's StepNumber");

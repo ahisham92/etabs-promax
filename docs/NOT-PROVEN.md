@@ -833,7 +833,6 @@ follows is in no picture, save or table:
 | SAP2000's stress items in that form: the number of each stress point is its place in SAP2000's table (Point 0 the centroid, as pictured) | The pictured items; the table's rows | The same beam's table |
 | SAP2000's Joint Displacements form on a right click on the deformed shape: the Engine gives it ETABS's layout | ETABS 23.2's form | A picture |
 | ETABS's line widths and line types beside Solid and "1 Pixel (Regular)" in Quick Plot Function Display Settings; what Tendon Calculated Loads draws after a run (the form says it is not shown yet). Material Usage is in none of ETABS 23.2's menus, so it stays in Engine Commands (Ctrl+Alt+E) | The pictured forms (FORMS336, 2027-01-01) | The two lists opened; a run model with tendons |
-| Assign > Gauge Properties: the forms of a line and a quad gauge's property and a line gauge's local axes | Their names in the menu, and the forms beside them | A picture of each |
 | Design components of the concrete shells other than As, Asw, the spacing and Crack Phi | The table's fields | A picture of each |
 | Drawing Sheet Setup: whether a Metric (ISO) sheet's sizes are in inches in the file | Every size of every type is as pictured (2026-12-31); the Engine keeps inches, as for the other types | A file saved with A4 |
 | SAP2000's File > Import > AutoCAD .dxf File: which layers' lines become what, and whether it makes supports | It opens ETABS's 3D model form; lines become plain frames, closed lines plain areas (2026-12-31) | SAP2000's form and a .SDB saved after its own import |

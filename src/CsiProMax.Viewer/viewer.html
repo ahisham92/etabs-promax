@@ -22835,7 +22835,7 @@ async function etaTendon(what) {
   const show = () => { const m = q(d, "[name=tlM]:checked").value; d.querySelectorAll("[data-m]").forEach(b => { if (!b.disabled && b.value !== "" && b.dataset.m !== m) v[b.dataset.m][b.dataset.i] = b.value; const on = b.dataset.m === m, x = v[b.dataset.m][b.dataset.i]; b.disabled = !on; b.value = on ? typeof x === "number" ? infoNum(x) : x : ""; }); };
   d.querySelectorAll("[name=tlM]").forEach(x => x.onchange = show); show(); return d;
 }
-// Assign > Gauge Properties: the property and the turn of the strain gauges selected. ETABS's own forms are not pictured (docs/NOT-PROVEN.md).
+// Assign > Gauge Properties: the property and the turn of the strain gauges selected. Laid out as ETABS 23.2's (pictures FORMS336, 2027-01-01).
 async function etaGauge(k, axes) {
   const x = panelKinds[k], xd = (await hmRun("extra_definitions", {}, true)).result || {}, names = overSel(x.kind), list = (xd.panel_objects || []).filter(o => o.kind === x.kind && names.includes(o.name)); if (!list.length) return hmSay("Select the strain gauges first.", true);
   const props = await panelProps(k), go = async (d, close) => {
@@ -22844,8 +22844,8 @@ async function etaGauge(k, axes) {
       const j = await hmRun("draw_panel_object", {kind: x.kind, name: o.name, story: o.story, points: o.points, ...(p ? {property: p} : {}), ...(a ? {angle: a} : {})}, true); if (!j.ok) return formError(d, o.name + ": " + j.error); }
     hmSay(`Assigned to ${list.length} strain gauge${list.length === 1 ? "" : "s"}. Edit > Undo steps back.`); if (close) d.close();
   };
-  const d = dialog(axes ? "Line Gauge Assignment - Local Axes" : `${x.form} Assignment - Property`, axes ? `<fieldset><legend>Local Axes</legend><div class="g2"><span>Angle From Default, deg</span><input id="gaA" value="${infoNum(list[0].angle || 0)}"></div></fieldset>`
-    : `<fieldset><legend>${x.form} Properties</legend><select id="gaP" size="8" style="width:100%">${opts(["None"].concat(props), list[0].property || "None")}</select><button type="button" id="gaD" style="width:100%;margin-top:6px">Modify/Show Definitions...</button></fieldset>`,
+  const d = dialog(axes ? "Line Gauge Assignment - Local Axes" : `${x.form} Assignment - Properties`, axes ? `<fieldset><div style="display:flex;gap:12px;align-items:center;justify-content:center;padding-top:8px"><span>Angle From Default</span><input id="gaA" style="width:86px" value="${infoNum(list[0].angle || 0)}"><span>deg</span></div></fieldset>`
+    : `<fieldset><legend>${x.form} Properties</legend><select id="gaP" size="14" style="width:100%;height:260px">${opts(["None"].concat(props).sort((a, b) => a.localeCompare(b)), list[0].property || "None")}</select></fieldset><div style="text-align:center;margin-top:10px"><button type="button" id="gaD">Modify/Show Definitions...</button></div>`,
     [["OK", d => { go(d, true); return false; }], ["Close"], ["Apply", d => { go(d, false); return false; }, true]], {width: 300});
   if (!axes) q(d, "#gaD").onclick = () => { d.close(); gaugeProps(k, () => etaGauge(k)); };
   return d;
@@ -52120,8 +52120,8 @@ const edxKinds = ["link", "dim", "cut", "grid", "wopen", "refpt", "refpl", "deve
 // (two or four joints, a property, a line gauge's angle), the panels by its Slab Panel Geometry (corners in plan) and
 // the support lines by points in plan, as Draw Design Strips takes them.
 const panelKinds = {
-  lgauge: {kind: "line_gauge", word: "line strain gauge", type: "Line Strain Gauge", form: "Line Gauge", n: 2, table: "Line Gauge Property Definitions", color: "#d9480f"},
-  qgauge: {kind: "quad_gauge", word: "quad strain gauge", type: "Quad Strain Gauge", form: "Quad Gauge", n: 4, table: "Quad Gauge Property Definitions", color: "#d9480f"},
+  lgauge: {kind: "line_gauge", word: "line strain gauge", type: "Line Strain Gauge", form: "Line Gauge", n: 2, table: "Line Gauge Property Definitions", color: "#5fe65f"},
+  qgauge: {kind: "quad_gauge", word: "quad strain gauge", type: "Quad Strain Gauge", form: "Quad Gauge", n: 4, table: "Quad Gauge Property Definitions", color: "#5fe65f"},
   spanel: {kind: "slab_panel", word: "slab panel", type: "Slab Panel", least: 3, color: "#2b8a3e"},
   suppline: {kind: "support_line", word: "support line", type: "Support Line", least: 2, color: "#7048e8"},
 };
@@ -52461,8 +52461,10 @@ function panelDraw(p, g, to, T) {
     const rebar = o.kind === "slab_rebar", x = Object.values(panelKinds).find(v => v.kind === o.kind) || {color: "#1971c2"}, closed = o.kind === "slab_panel" || o.kind === "quad_gauge";
     g.strokeStyle = g.fillStyle = x.color; g.lineWidth = rebar ? 2 : 1.5; g.setLineDash(o.kind === "support_line" ? [8, 3] : o.kind === "slab_panel" ? [5, 4] : []);
     g.beginPath(); s.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); if (closed) g.closePath(); g.stroke();
-    if (closed) { g.globalAlpha = 0.08; g.fill(); g.globalAlpha = 1; }
+    if (closed) { g.globalAlpha = o.kind === "quad_gauge" ? 0.6 : 0.08; g.fill(); g.globalAlpha = 1; }
     // SAFE's Set View Options has a box for the labels of each; ETABS's form has none and writes them.
+    // A strain gauge is green, without its name, as ETABS draws it (FORMS336, 2027-01-01).
+    if (/gauge/.test(o.kind)) continue;
     if (program !== "safe" || (o.kind === "support_line" ? opt.slNames || opt.slUid : o.kind === "slab_panel" ? opt.spNames || opt.spUid : opt.srNames)) g.fillText(o.name, (s[0][0] + s[1][0]) / 2 + 4, (s[0][1] + s[1][1]) / 2 - 3);
   }
   g.restore();
