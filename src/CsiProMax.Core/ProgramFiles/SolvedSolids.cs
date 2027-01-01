@@ -105,6 +105,7 @@ public sealed class SolvedSolids(SolvedMembers members)
         var x = Places(solid);
         Span<double> d = stackalloc double[24];
         for (var a = 0; a < 8; a++) for (var k = 0; k < 3; k++) d[3 * a + k] = u[solid.Joints[a]][k];
+        Gone(solid, x, factors, d);
 
         Span<double> slope = stackalloc double[24], inner = stackalloc double[9], axes = stackalloc double[9], mean = stackalloc double[9], e = stackalloc double[6], s = stackalloc double[6], one = stackalloc double[9], push = stackalloc double[9];
         var place = 1 / Math.Sqrt(3);
@@ -206,17 +207,22 @@ public sealed class SolvedSolids(SolvedMembers members)
     public bool Pull(int at, double[][] u, double[] factors, Span<double> values, double[][]? from = null, double[]? held = null)
     {
         var solid = members.Solids[at];
+        // one that is warmed or strained and has corners that are one joint: ours were up to 0.02% away, and the rule is not known (W1 of RS25, SAP2000 26.3, 2027-01-01); a case that starts from such a one is SAP2000's own
+        if (from is null && solid.Joints.Distinct().Count() != 8 && solid.Loads.Any(l => l.Kind is SolvedMembers.LoadKind.Temperature or SolvedMembers.LoadKind.Strain && factors[l.Pattern] != 0)) return false;
         Span<double> own = stackalloc double[Values], points = stackalloc double[48], slope = stackalloc double[24], g = stackalloc double[9];
         if (!Work(at, from ?? u, held ?? factors, own, points)) return false;
         Span<double> free = stackalloc double[6];
         var loose = Free(solid, factors, free) && from is null;
         var x = Places(solid);
+        Span<double> d = stackalloc double[24];
+        for (var a = 0; a < 8; a++) for (var k = 0; k < 3; k++) d[3 * a + k] = u[solid.Joints[a]][k];
+        if (from is null) Gone(solid, x, factors, d);
         var place = 1 / Math.Sqrt(3);
         for (var n = 0; n < 8; n++)
         {
             var here = Slopes(x, Corner[n][0] * place, Corner[n][1] * place, Corner[n][2] * place, slope, default);
             g.Clear();
-            for (var a = 0; a < 8; a++) for (var k = 0; k < 3; k++) for (var j = 0; j < 3; j++) g[3 * k + j] += slope[3 * a + j] * u[solid.Joints[a]][k];
+            for (var a = 0; a < 8; a++) for (var k = 0; k < 3; k++) for (var j = 0; j < 3; j++) g[3 * k + j] += slope[3 * a + j] * d[3 * a + k];
             if (loose)
             {
                 for (var k = 0; k < 3; k++) g[4 * k] -= free[k];
@@ -250,7 +256,7 @@ public sealed class SolvedSolids(SolvedMembers members)
         foreach (var load in solid.Loads)
         {
             var much = factors[load.Pattern];
-            if (much == 0) continue;
+            if (much == 0 || load.Values.Length > 1) continue;
             if (load.Kind == SolvedMembers.LoadKind.Temperature) { any = true; for (var k = 0; k < 6; k++) free[k] += much * load.Values[0] * (solid.Law is { } law ? law.Grows[k] : k < 3 ? members.Materials[solid.Material].Alpha : 0); }
             else if (load.Kind == SolvedMembers.LoadKind.Strain)
             {
@@ -260,6 +266,44 @@ public sealed class SolvedSolids(SolvedMembers members)
             }
         }
         return any;
+    }
+
+    /// <summary>
+    /// Takes off the corners' movements those that warmth or strains going by a joint pattern give them when nothing holds them. SAP2000 takes such a strain as even in its slope, which is
+    /// the pattern's in the element's middle, so that the corners can go by it: each goes by the strain there times its place from the middle, less half the slope times the strain between the two. All of it is then in the
+    /// corners' movements, and nothing is left between them (RSK2's BS1J to BS6J and BTJ, RSK3's planes, 26.3: every force and stress to the last digit, Ahmed 2027-01-01).
+    /// </summary>
+    private void Gone(SolvedMembers.Solid solid, ReadOnlySpan<double> x, double[] factors, Span<double> d)
+    {
+        Span<double> slope = stackalloc double[24], e = stackalloc double[6], t = stackalloc double[9];
+        foreach (var load in solid.Loads)
+        {
+            var much = factors[load.Pattern];
+            if (much == 0 || load.Values.Length == 1 || load.Kind is not (SolvedMembers.LoadKind.Temperature or SolvedMembers.LoadKind.Strain)) continue;
+            e.Clear();
+            if (load.Kind == SolvedMembers.LoadKind.Temperature) for (var k = 0; k < 6; k++) e[k] = solid.Law is { } law ? law.Grows[k] : k < 3 ? members.Materials[solid.Material].Alpha : 0;
+            else { e[load.Axis] = 1; if (solid.Axes is { } own) Turned([own[0], own[3], own[6], own[1], own[4], own[7], own[2], own[5], own[8]], e, 0.5); }
+            (t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8]) = (e[0], e[3] / 2, e[4] / 2, e[3] / 2, e[1], e[5] / 2, e[4] / 2, e[5] / 2, e[2]);
+            Slopes(x, 0, 0, 0, slope, default);
+            Goes(x, slope, load.Values, much, t, 3, d);
+        }
+    }
+
+    /// <summary>The same for an element of as many <paramref name="ways"/>: <paramref name="slope"/> is that of its shapes at its middle, <paramref name="strain"/> the strain of a whole one of the pattern.</summary>
+    internal static void Goes(ReadOnlySpan<double> x, ReadOnlySpan<double> slope, ReadOnlySpan<double> pattern, double much, ReadOnlySpan<double> strain, int ways, Span<double> d)
+    {
+        var n = x.Length / ways;
+        Span<double> middle = stackalloc double[ways], steep = stackalloc double[ways], by = stackalloc double[ways];
+        for (var a = 0; a < n; a++) for (var k = 0; k < ways; k++) { middle[k] += x[ways * a + k] / n; steep[k] += slope[ways * a + k] * pattern[a]; }
+        var mean = 0.0;
+        for (var a = 0; a < n; a++) mean += pattern[a] / n;
+        for (var a = 0; a < n; a++)
+        {
+            double both = 0, here = mean;
+            for (var k = 0; k < ways; k++) here += steep[k] * (x[ways * a + k] - middle[k]);
+            for (var k = 0; k < ways; k++) { by[k] = 0; for (var j = 0; j < ways; j++) by[k] += strain[ways * k + j] * (x[ways * a + j] - middle[j]); both += by[k] * (x[ways * a + k] - middle[k]); }
+            for (var k = 0; k < ways; k++) d[ways * a + k] -= much * (here * by[k] - steep[k] * both / 2);
+        }
     }
 
     private static void Less(ReadOnlySpan<double> free, Span<double> e) { for (var k = 0; k < 6; k++) e[k] -= free[k]; }

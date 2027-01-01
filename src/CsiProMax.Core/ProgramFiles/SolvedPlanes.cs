@@ -89,11 +89,10 @@ public sealed class SolvedPlanes(SolvedMembers members)
                 var far = members.Xyz[3 * joint[c] + k] - members.Xyz[3 * joint[0] + k];
                 for (var a = 0; a < 2; a++) { x[2 * c + a] += el.Axes[3 * a + k] * far; d[2 * c + a] += el.Axes[3 * a + k] * u[joint[c]][k]; }
             }
+        Span<double> across = stackalloc double[4];
+        var some = Gone(el, x, factors, d, across);
         var warm = Warm(el, factors);
         var given = Given(el, factors);
-        // one that cannot move out of its plane, of a material turned in it, is warmed in a way of SAP2000's own that is not known: its S33 does not go with its other stresses by
-        // the material (RS24's PC, 26.3, 2027-01-01): left to it
-        if (warm != 0 && el is { Strain: true, Law.Skewed: true }) return false;
         void Stress(ReadOnlySpan<double> e, Span<double> s, double warm = 0, (double A, double B, double G) given = default)
         {
             if (el.Law is { } law) { law.Flat([e[0] - given.A, e[1] - given.B, e[2] - given.G], warm, el.Strain, s); return; }
@@ -141,6 +140,7 @@ public sealed class SolvedPlanes(SolvedMembers members)
             var here = Slopes(x, r, t, slope, axes) * el.Thickness;
             Modes(axes, r, t, mean, inner);
             e.Clear(); Strain(slope, d, e); Strain(inner, one, e); Stress(e, s, warm, given);
+            if (some) for (var a = 0; a < 4; a++) s[2] -= across[a] * (1 + Corner[a][0] * r) * (1 + Corner[a][1] * t) / 4;
             s.CopyTo(inside[(4 * q)..]);
             if (!points.IsEmpty) s.CopyTo(points[(4 * q)..]);
             Push(slope, s, here, flat);
@@ -201,14 +201,49 @@ public sealed class SolvedPlanes(SolvedMembers members)
     {
         double a = 0, b = 0, g = 0;
         foreach (var load in el.Loads)
-            if (load.Kind == SolvedMembers.LoadKind.Strain) { var much = factors[load.Pattern] * load.Values[0]; if (load.Axis == 0) a += much; else if (load.Axis == 1) b += much; else g += much; }
+            if (load.Kind == SolvedMembers.LoadKind.Strain && load.Values.Length == 1) { var much = factors[load.Pattern] * load.Values[0]; if (load.Axis == 0) a += much; else if (load.Axis == 1) b += much; else g += much; }
         return (a, b, g);
+    }
+
+    /// <summary>
+    /// Takes off the corners' movements those that warmth or strains going by a joint pattern give them when nothing holds them, as <see cref="SolvedSolids"/> does; what such a warmth
+    /// pulls across a plane that cannot grow out of itself is in <paramref name="across"/>, for each corner. False when it has none.
+    /// </summary>
+    private bool Gone(SolvedMembers.Plane el, ReadOnlySpan<double> x, double[] factors, Span<double> d, Span<double> across)
+    {
+        var any = false;
+        Span<double> slope = stackalloc double[8], axes = stackalloc double[4], e = stackalloc double[4], at = stackalloc double[4];
+        foreach (var load in el.Loads)
+        {
+            var much = factors[load.Pattern];
+            if (much == 0 || load.Values.Length == 1 || load.Kind is not (SolvedMembers.LoadKind.Temperature or SolvedMembers.LoadKind.Strain)) continue;
+            any = true;
+            for (var c = 0; c < 4; c++) at[c] = At(load.Values, c, el.Joints.Length);
+            e.Clear();
+            if (load.Kind == SolvedMembers.LoadKind.Strain) { if (load.Axis < 2) e[3 * load.Axis] = 1; else e[1] = e[2] = 0.5; }
+            else
+            {
+                var m = members.Materials[el.Material];
+                if (el.Law is { } law) law.FlatGrowth(el.Strain, e);
+                else e[0] = e[3] = m.Alpha * (el.Strain ? 1 + m.Nu : 1);
+            }
+            Slopes(x, 0, 0, slope, axes);
+            if (el.Strain && load.Kind == SolvedMembers.LoadKind.Temperature)
+            {
+                // the warmth even in its slope, as the corners' movements have it
+                double a = 0, b = 0, p = 0, q = 0, mean = 0, by = much * (el.Law?.Across() ?? members.Materials[el.Material].E * members.Materials[el.Material].Alpha);
+                for (var c = 0; c < 4; c++) { a += x[2 * c] / 4; b += x[2 * c + 1] / 4; p += slope[2 * c] * at[c]; q += slope[2 * c + 1] * at[c]; mean += at[c] / 4; }
+                for (var c = 0; c < 4; c++) across[c] += by * (mean + p * (x[2 * c] - a) + q * (x[2 * c + 1] - b));
+            }
+            SolvedSolids.Goes(x, slope, at, much, e, 2, d);
+        }
+        return any;
     }
 
     private double Warm(SolvedMembers.Plane el, double[] factors)
     {
         double warm = 0;
-        foreach (var load in el.Loads) if (load.Kind == SolvedMembers.LoadKind.Temperature) warm += factors[load.Pattern] * load.Values[0] * (el.Law is null ? members.Materials[el.Material].Alpha : 1);
+        foreach (var load in el.Loads) if (load.Kind == SolvedMembers.LoadKind.Temperature && load.Values.Length == 1) warm += factors[load.Pattern] * load.Values[0] * (el.Law is null ? members.Materials[el.Material].Alpha : 1);
         return warm;
     }
 
@@ -226,12 +261,14 @@ public sealed class SolvedPlanes(SolvedMembers members)
         var given = from is not null ? default : Given(el, factors);
         Span<int> joint = [el.Joints[0], el.Joints[1], el.Joints[n - 1], el.Joints[2]];
         for (var c = 0; c < 4; c++) for (var k = 0; k < 3; k++) for (var a = 0; a < 2; a++) x[2 * c + a] += el.Axes[3 * a + k] * (members.Xyz[3 * joint[c] + k] - members.Xyz[3 * joint[0] + k]);
+        Span<double> gone = stackalloc double[8], across = stackalloc double[4];
+        if (from is null) Gone(el, x, factors, gone, across);
         var place = 1 / Math.Sqrt(3);
         for (var q = 0; q < 4; q++)
         {
             var here = Slopes(x, Corner[q][0] * place, Corner[q][1] * place, slope, axes) * el.Thickness;
             g.Clear();
-            for (var c = 0; c < 4; c++) for (var k = 0; k < 3; k++) for (var j = 0; j < 2; j++) g[2 * k + j] += slope[2 * c + j] * u[joint[c]][k];
+            for (var c = 0; c < 4; c++) for (var k = 0; k < 3; k++) for (var j = 0; j < 2; j++) g[2 * k + j] += slope[2 * c + j] * (u[joint[c]][k] + gone[2 * c] * el.Axes[k] + gone[2 * c + 1] * el.Axes[3 + k]);
             for (var k = 0; k < 3; k++)
                 for (var j = 0; j < 2; j++)
                     g[2 * k + j] -= warm * (el.Law is null ? el.Axes[3 * j + k] : grown[2 * j] * el.Axes[k] + grown[2 * j + 1] * el.Axes[3 + k])

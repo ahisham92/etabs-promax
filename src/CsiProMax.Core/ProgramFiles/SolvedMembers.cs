@@ -1079,8 +1079,6 @@ public sealed class SolvedMembers
         int kind = I32(b, t), dir = n >= 16 ? I32(b, t + 12) : 0;
         if (tag == LoadSelfWeight) return n == 28 && kind == 1 && dir is >= 21 and <= 23 ? new(LoadKind.SelfWeight, pattern, true, dir - 21, [F64(b, t + 20)], []) : null;
         if (n < 28 || I32(b, t + 16) is var by && ByJoints(by, joints) is not { } share) return null;
-        // warmth and strains that go by a joint pattern are left to the program: its joint forces are up to 0.7% from a field laid out between the joints (RSK2, RSK3)
-        if (by != 0 && (tag is LoadTemperature or LoadStrain)) return null;
         var solid = joints.Length == 8;
         double[] Of(int at) => by == 0 ? [F64(b, t + at)] : [.. share.Select(s => s * F64(b, t + at))];
         return tag switch

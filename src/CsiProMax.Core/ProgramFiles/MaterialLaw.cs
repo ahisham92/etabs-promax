@@ -14,10 +14,13 @@ public sealed class MaterialLaw
     /// <summary>What a degree makes it grow, as a strain.</summary>
     public double[] Grows { get; }
 
-    /// <summary>What it makes of a shear in a plane is not a shear alone: it lies at an angle there.</summary>
-    public bool Skewed => Math.Abs(_c[3]) + Math.Abs(_c[9]) + Math.Abs(Grows[3]) * _c[21] > 1e-9 * _c[21];
+    /// <summary>
+    /// What a plane that cannot grow out of itself grows in itself (11, 22, 12) for each part it would have grown out of it. SAP2000 takes it along the material's own axes and does
+    /// not turn it with them, so a turned one is warmed by a little other than the material says (RS24's PC, 26.3: its stresses to the last digit, 2027-01-01).
+    /// </summary>
+    private readonly double[] _more;
 
-    private MaterialLaw(double[] c, double[] grows) { _c = c; Grows = grows; }
+    private MaterialLaw(double[] c, double[] grows, double[] more) { _c = c; Grows = grows; _more = more; }
 
     /// <summary>The law of a material (<see cref="SolvedMembers.Material.Ways"/>) turned by the angles in degrees about axis 3, then 2, then 1; null where there is none.</summary>
     internal static MaterialLaw? Of((double[,] Strain, double[] Warmth)? ways, double about3, double about2, double about1)
@@ -33,7 +36,7 @@ public sealed class MaterialLaw
             for (var i = 0; i < 6; i++) k[6 * i + c] = one[i];
         }
         if (k.Any(x => !double.IsFinite(x)) || Enumerable.Range(0, 6).Any(i => !(k[7 * i] > 0))) return null;
-        var law = new MaterialLaw(k, [.. way.Warmth]);
+        var law = new MaterialLaw(k, [.. way.Warmth], [-way.Strain[0, 2] / way.Strain[2, 2], -way.Strain[1, 2] / way.Strain[2, 2], -way.Strain[3, 2] / way.Strain[2, 2]]);
         if (about3 == 0 && about2 == 0 && about1 == 0) return law;
         double[] own = [1, 0, 0, 0, 1, 0, 0, 0, 1];
         void Turn(int i, int j, double angle)
@@ -65,7 +68,7 @@ public sealed class MaterialLaw
             var (r, s) = Ways[j];
             for (var p = 0; p < 3; p++) for (var q = 0; q < 3; q++) grows[j] += (r == s ? 1 : 2) * axes[3 * p + r] * axes[3 * q + s] * Growth(p, q);
         }
-        return new(c, grows);
+        return new(c, grows, _more);
     }
 
     /// <summary>What a degree makes it grow, as a tensor.</summary>
@@ -86,25 +89,35 @@ public sealed class MaterialLaw
     public void Flat(ReadOnlySpan<double> e, double warm, bool held, Span<double> s)
     {
         double a = e[0] - warm * Grows[0], b = e[1] - warm * Grows[1], g = e[2] - warm * Grows[3];
+        if (held && warm != 0)
+        {
+            Span<double> ties = stackalloc double[3];
+            Ties(ties);
+            (a, b, g) = (a - warm * Grows[2] * (_more[0] - ties[0]), b - warm * Grows[2] * (_more[1] - ties[1]), g - warm * Grows[2] * (_more[2] - ties[2]));
+        }
         // (the plane's material is turned only about its third axis, so nothing of these goes into the shears out of it)
         var c = held ? -warm * Grows[2] : -(_c[12] * a + _c[13] * b + _c[15] * g) / _c[14];
         double One(int i) => _c[6 * i] * a + _c[6 * i + 1] * b + _c[6 * i + 2] * c + _c[6 * i + 3] * g;
         (s[0], s[1], s[2], s[3]) = (One(0), One(1), held ? One(2) : 0, One(3));
     }
 
+    /// <summary>The strain in the plane (11, 22, 12) that leaves no stress in it for each part of a third one that is held.</summary>
+    private void Ties(Span<double> ties) =>
+        SolvedSolids.Solve([_c[0], _c[1], _c[3], _c[2], _c[6], _c[7], _c[9], _c[8], _c[18], _c[19], _c[21], _c[20]], ties);
+
+    /// <summary>What a degree pulls across a plane that cannot grow out of itself, when nothing is stressed in it.</summary>
+    public double Across()
+    {
+        Span<double> ties = stackalloc double[3];
+        Ties(ties);
+        return Grows[2] * (_c[14] - _c[12] * ties[0] - _c[13] * ties[1] - _c[15] * ties[2]);
+    }
+
     /// <summary>What a degree makes a plane grow in itself, as a tensor: one that cannot grow out of its plane grows by that much more in it.</summary>
     public void FlatGrowth(bool held, Span<double> grown)
     {
-        double a = Grows[0], b = Grows[1], g = Grows[3];
-        if (held)
-        {
-            // the strain in the plane that leaves no stress in it while the third one is held
-            double x = _c[2] * Grows[2], y = _c[8] * Grows[2], z = _c[20] * Grows[2];
-            Span<double> m = [_c[0], _c[1], _c[3], x, _c[6], _c[7], _c[9], y, _c[18], _c[19], _c[21], z];
-            Span<double> more = stackalloc double[3];
-            SolvedSolids.Solve(m, more);
-            a += more[0]; b += more[1]; g += more[2];
-        }
+        var third = held ? Grows[2] : 0;
+        double a = Grows[0] + third * _more[0], b = Grows[1] + third * _more[1], g = Grows[3] + third * _more[2];
         (grown[0], grown[1], grown[2], grown[3]) = (a, g / 2, g / 2, b);
     }
 }
