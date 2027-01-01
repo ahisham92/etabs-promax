@@ -1003,6 +1003,8 @@ public static class S2kWriter
                 ("AMod", N(fm["AMOD"])), ("A2Mod", N(fm["A2MOD"])), ("A3Mod", N(fm["A3MOD"])), ("JMod", N(fm["JMOD"])), ("I2Mod", N(fm["I2MOD"])), ("I3Mod", N(fm["I3MOD"])), ("MMod", N(fm["MMOD"])), ("WMod", N(fm["WMOD"]))));
             // A channel's Include Shear Center Offset in Analysis (its form's tick box): ticked unless the form unticked it,
             // as SAP2000 starts a new channel (pictured Frame Sections Steel Channel; P5 CPM-C2 Yes, CPM-C4 No).
+            // SAP2000's own table gives the width of one of two beside the width over all.
+            if (name is "Double Angle" or "Double Channel") rows[^1] = [.. rows[^1], (name == "Double Angle" ? "SngAngWid" : "SngChnWid", N((b - (s.Number("DIS") ?? 0)) / 2))];
             if (name == "Channel") rows[^1] = [.. rows[^1], ("IncludeSCAn", PropertyDefs.FrameExtras(s).GetValueOrDefault("IncludeSCAn") is "No" ? "No" : "Yes")];
         }
         SapRows(m, DefineTables.SapFrameGeneral, "SectionName", rows, (n, r) => shapes[n] = r.GetValueOrDefault("Shape") ?? "General");
@@ -1337,8 +1339,10 @@ public static class S2kWriter
             "Tee" or "Concrete Tee" => [(-b / 2, d - tf, b, tf), (-tw / 2, 0, tw, d - tf)],
             "Angle" => [(0, 0, b, tf), (0, tf, tw, d - tf)],
             "Concrete L" => [(0, d - tf, b, tf), (0, 0, tw, d - tf)],
-            "Double Angle" => [(dis / 2, 0, b, tf), (dis / 2, tf, tw, d - tf), (-dis / 2 - b, 0, b, tf), (-dis / 2 - tw, tf, tw, d - tf)],
-            "Double Channel" => [(dis / 2, 0, b, tf), (dis / 2, d - tf, b, tf), (dis / 2, tf, tw, d - 2 * tf), (-dis / 2 - b, 0, b, tf), (-dis / 2 - b, d - tf, b, tf), (-dis / 2 - tw, tf, tw, d - 2 * tf)],
+            // b is the width over all, as in every program's own (2026-12-31; taken as the width of one until then), and an angle pair's flat legs are on top.
+            "Double Angle" or "Double Channel" when tw >= (b - dis) / 2 => null,
+            "Double Angle" => [(dis / 2, d - tf, (b - dis) / 2, tf), (dis / 2, 0, tw, d - tf), (-b / 2, d - tf, (b - dis) / 2, tf), (-dis / 2 - tw, 0, tw, d - tf)],
+            "Double Channel" => [(dis / 2, 0, (b - dis) / 2, tf), (dis / 2, d - tf, (b - dis) / 2, tf), (dis / 2, tf, tw, d - 2 * tf), (-b / 2, 0, (b - dis) / 2, tf), (-b / 2, d - tf, (b - dis) / 2, tf), (-dis / 2 - tw, tf, tw, d - 2 * tf)],
             _ => null,
         };
     }
