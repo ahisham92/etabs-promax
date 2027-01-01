@@ -98,5 +98,55 @@ static class EdbWallHingeTests
             }
             finally { File.Delete(output); }
         });
+        // Each change of a user's fiber hinge against ETABS's own save of it (WH4, WH5, WH7, WH8 from WH3, 2026-12-31).
+        foreach (var (what, theirs, change) in new (string, string, Action<StructuralModel>)[]
+        {
+            ("fibers", "WH4", m => GeneratedHinges.SetFibers(m, "W1H1", [.. m.GeneratedHinges![0].Fibers.Select((f, i) => i == 0 ? f with { Area = 49999.99999999999, Coord2 = -1406.3 } : f)])),
+            ("a copy", "WH5", m => GeneratedHinges.Copy(m, "W1H1", "FH1")), ("another name", "WH7", m => GeneratedHinges.Rename(m, "W1H1", "MYH")), ("a copy of ETABS's own", "WH8", m => GeneratedHinges.Copy(m, "W2H1", "FH1")),
+            ("a fiber more", "WH9", m => GeneratedHinges.SetFibers(m, "W1H1", [.. m.GeneratedHinges![0].Fibers.Select((f, i) => i == 15 ? f with { Area = 229.99999999999994 } : f), new(29999.999999999993, 1000, "4000Psi", 0)])),
+            ("a fiber less", "WH10", m => GeneratedHinges.SetFibers(m, "W1H1", [.. m.GeneratedHinges![0].Fibers.Skip(1).Select((f, i) => i == 2 ? f with { Area = 93519.99999999999 } : f)])),
+            ("a fiber more on the second wall", "WH14", m => { GeneratedHinges.Convert(m, "W2H1"); GeneratedHinges.SetFibers(m, "W2H1", [.. m.GeneratedHinges!.Find(h => h.Name == "W2H1")!.Fibers.Select((f, i) => i is 0 or 16 ? f with { Coord2 = i == 0 ? -1406.3 : 1406.3 } : f), new(29999.999999999993, 1000, "4000Psi", 0)]); }),
+            ("a delete", "WH11", m => GeneratedHinges.Delete(m, "FH1")),
+        })
+            yield return ($"edb wall hinges: {what} is saved as ETABS saves it, and again changes nothing", () =>
+            {
+                string Theirs(string name) => Path.Combine(Path.GetDirectoryName(File1)!, name);
+                var from = Theirs(theirs == "WH11" ? "WH5.EDB" : theirs == "WH14" ? "WH.EDB" : "WH3.EDB");
+                var m = EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(from)));
+                change(m);
+                var (one, two) = (Path.Combine(Path.GetTempPath(), $"cpm-{theirs}-{Guid.NewGuid():N}.EDB"), Path.Combine(Path.GetTempPath(), $"cpm-{theirs}-{Guid.NewGuid():N}.EDB"));
+                try
+                {
+                    var r = EdbSave.Save(from, ModelFile.FromJson(ModelFile.ToJson(m)), one);
+                    Check(r.Written && r.Refused.Count == 0, string.Join("; ", r.Refused));
+                    List<string> Hinges(string f) { var p = ProgramModel.Open(f); return [.. ProgramFileDiff.Dump(p, 4, null).Where(l => l.Contains("/Hinge/")), .. ProgramFileDiff.Dump(p, 6, null).Where(l => l.StartsWith("/11/") && !l.Contains("Guid"))]; }
+                    var (ours, etabs) = (Hinges(one), Hinges(Theirs(theirs + ".EDB")));
+                    Check(ours.SequenceEqual(etabs), $"{ours.Count} and {etabs.Count}; ours {ours.Except(etabs).FirstOrDefault()} | theirs {etabs.Except(ours).FirstOrDefault()}");
+                    Check(!EdbSave.Save(one, m, two).Edits.Any(e => e.Contains("hinge")), "the saved change is made again");
+                    // SSC1 is the name the fibers' form gives the material's own curve, and blank says the same (K02).
+                    string Line(string l) => string.Join(' ', l.Replace("SSC1", " ").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(t => double.TryParse(t, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : t));
+                    List<string> Text(IEnumerable<string> lines) => lines.Select(Line).Where(l => l.StartsWith("HINGE \"")).ToList();
+                    var back = EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(one)));
+                    var said = Text(File.ReadAllLines(Theirs(theirs + ".e2k")));
+                    foreach (var x in new[] { m, back })
+                    {
+                        var t = Text(CsiProMax.E2k.E2kWriter.Write(x, null, []).Split('\n').Select(l => l.TrimEnd('\r')));
+                        Check(t.SequenceEqual(said), $"the .e2k: {t.Count} and {said.Count}; {t.Except(said).FirstOrDefault()} not {said.Except(t).FirstOrDefault()}");
+                    }
+                }
+                finally { File.Delete(one); File.Delete(two); }
+            });
+        yield return ("edb wall hinges: the walls' numbers move up when a hinge before theirs is deleted", () =>
+        {
+            string Theirs(string name) => Path.Combine(Path.GetDirectoryName(File1)!, name);
+            var (ours, etabs) = (ProgramModel.Open(Theirs("WH3.EDB")), ProgramModel.Open(Theirs("WH12.EDB")));
+            List<Value> Walls(ProgramModel p) => p.Section(4).Items![2].Items!;
+            Refused(() => new EdbEdits(ours).DeleteFiberHinge("W1H1"), "which a wall or frame uses");
+            Walls(ours)[0].Field("Hinge")!.Field("Hinges")!.Items = []; // Assign > Shell > Wall Hinge took it off
+            new EdbEdits(ours).DeleteFiberHinge("W1H1");
+            List<string> Wall2(ProgramModel p) => [.. ProgramFileDiff.Dump(p, 4, null).Where(l => l.StartsWith("/2/1/") && l.Contains("/Hinge/"))];
+            List<string> List(ProgramModel p) => [.. ProgramFileDiff.Dump(p, 6, null).Where(l => l.StartsWith("/11/") && l.Contains("/Name"))];
+            Check(Wall2(ours).SequenceEqual(Wall2(etabs)) && List(ours).SequenceEqual(List(etabs)), "not as ETABS left them: " + Wall2(ours).Except(Wall2(etabs)).FirstOrDefault());
+        });
     }
 }

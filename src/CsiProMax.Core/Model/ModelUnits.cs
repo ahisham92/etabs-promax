@@ -187,6 +187,7 @@ public static partial class ModelUnits
         double K(Dim d) => Factor(d, from, to);
         double S(double v, Dim d) => d.IsNone ? v : double.Parse(Text(v * K(d)), Inv);
 
+        m.GeneratedHinges = m.GeneratedHinges?.Select(h => h with { Length = S(h.Length, Dim.Len), Thickness = S(h.Thickness, Dim.Len), Fibers = [.. h.Fibers.Select(f => f with { Area = S(f.Area, Dim.Area), Coord2 = S(f.Coord2, Dim.Len) })] }).ToList();
         foreach (var s in m.Stories)
         {
             s.Height = S(s.Height, Dim.Len); s.Elevation = S(s.Elevation, Dim.Len);

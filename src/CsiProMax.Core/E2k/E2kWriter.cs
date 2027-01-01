@@ -98,14 +98,20 @@ public static class E2kWriter
         var rows = (model.DefinitionTables ?? []).Where(t => t.Key.StartsWith("Hinge Definitions - ", StringComparison.OrdinalIgnoreCase))
             .SelectMany(t => t.Value).Select(r => r.GetValueOrDefault("Name") ?? "").Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal);
         var lines = new List<string>();
+        // The user's P-M3 fiber hinges as they are in the Engine now, the others as the file has them.
+        var own = (model.GeneratedHinges ?? []).Where(h => h.User && !h.Deleted).ToList();
+        var gone = (model.GeneratedHinges ?? []).Where(h => h.Deleted).SelectMany(h => (string[])[h.Name, .. h.Names ?? []]).ToHashSet();
         if (model.HingesOfFile is { } file)
         {
             var units = file.Force == model.Units.Force && file.Length == model.Units.Length;
-            foreach (var (name, own) in file.Properties)
-                if (own is null || !units || rows.Contains(name) || own.Any(l => Tokenize(l) is var t && t.IndexOf("SSCURVE") > 1 && model.Materials.All(m => Quote(m.Name) != t[t.IndexOf("MATERIAL") + 1]))) rows.Add(name);
-                else lines.AddRange(own);
+            foreach (var (name, words) in file.Properties)
+                if (own.Find(h => h.Name == name || h.Names?.Contains(name) == true) is { } now) { lines.AddRange(GeneratedHinges.Lines(now)); own.Remove(now); }
+                else if (gone.Contains(name)) continue;
+                else if (words is null || !units || rows.Contains(name) || words.Any(l => Tokenize(l) is var t && t.IndexOf("SSCURVE") > 1 && model.Materials.All(m => Quote(m.Name) != t[t.IndexOf("MATERIAL") + 1]))) rows.Add(name);
+                else lines.AddRange(words);
             leftOut.AddRange(file.Frames.Select(f => $"hinges of {f}"));
         }
+        lines.AddRange(own.SelectMany(GeneratedHinges.Lines));
         leftOut.AddRange(rows.Order(StringComparer.Ordinal).Select(h => $"hinge property {h}"));
         if (lines.Count == 0 || passthrough.Exists(p => p.Heading == heading)) return;
         var after = passthrough.Exists(p => p.Heading == before) ? before : S.WallProperties;

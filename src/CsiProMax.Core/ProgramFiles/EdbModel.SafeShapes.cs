@@ -52,23 +52,33 @@ public static partial class EdbModel
             return properties.Count + left.Count == 0 ? null : new(properties, left, units.Force, units.Length);
         }
 
-        /// <summary>The fiber hinges ETABS made for walls, each with its wall; null with none.</summary>
+        /// <summary>The P-M3 fiber hinges with fibers of their own: those ETABS made for walls, each with its wall, and the user's, with
+        /// the wall that uses it or none. Null with neither.</summary>
         internal List<GeneratedHinge>? GeneratedHinges(StructuralModel m)
         {
             if (SafeFile) return null;
             var made = new List<GeneratedHinge>();
-            foreach (var h in (s6.Items?.ElementAtOrDefault(11)?.Items ?? []).Where(EdbEdits.MadeForObject))
+            var place = 0;
+            foreach (var h in s6.Items?.ElementAtOrDefault(11)?.Items ?? [])
             {
+                place++;
+                if (!EdbEdits.OwnFibers(h) || h.Field("Name")?.Text is not { Length: > 0 } name) continue;
+                List<GeneratedFiber> fibers = [.. h.Field("FiberHinge")!.Field("Fibers")!.Items!.Select(f => new GeneratedFiber(f.Field("Area")!.Double, f.Field("Coord2")!.Double,
+                    Material(f.Field("Material")!.Number), Records(s2, 0).ElementAtOrDefault((int)f.Field("Material")!.Number - 1)?.Field("Color")?.Number ?? 0))];
+                if (!EdbEdits.GeneratedHinge(h))
+                {
+                    var used = shells4.FirstOrDefault(s => EdbEdits.UsesHinge(s, place));
+                    made.Add(new(name, used is null ? "" : AreaName(used), used?.Field("Name")?.Text ?? "", used is null ? "" : Story(used.Field("Story")!.Number), "", 0, 0, fibers) { User = true, LengthText = EdbHingeText.LengthOf(h) });
+                    continue;
+                }
                 // The wall by its place among the areas; a frame's generated hinge has its frame's. The Length the file keeps
                 // with the fibers is the hinge's own, up the wall (3000 for walls of 1000 to 8000, WH2.EDB), so the wall's comes from its joints.
-                if (h.Items![2].Number != 12 || h.Field("FiberHinge")?.Field("Fibers")?.Items is not { Count: > 0 } fibers) continue;
-                if (shells4.ElementAtOrDefault((int)h.Items[19].Number - 1) is not { } wall || !EdbEdits.HasWallHinges(wall)) continue;
+                if (shells4.ElementAtOrDefault((int)h.Items![19].Number - 1) is not { } wall || !EdbEdits.HasWallHinges(wall)) continue;
                 // Its name begins with its wall's label (W1H1): another wall's fibers are never shown for this one.
-                if (h.Field("Name")?.Text?.StartsWith(AreaName(wall) + "H", StringComparison.Ordinal) != true) continue;
+                if (!name.StartsWith(AreaName(wall) + "H", StringComparison.Ordinal)) continue;
                 var (area, story) = (AreaName(wall), Story(wall.Field("Story")!.Number));
                 if (m.AreaAssigns.Find(a => a.Label == area && a.Story == story)?.Section is not { } section || m.ShellSections.Find(s => s.Name == section)?.Thickness is not { } thickness || CsiProMax.Model.GeneratedHinges.Length(m, area) is not { } length) continue;
-                made.Add(new(h.Field("Name")!.Text!, area, wall.Field("Name")?.Text ?? "", story, section, length, thickness, [.. fibers.Select(f =>
-                    new GeneratedFiber(f.Field("Area")!.Double, f.Field("Coord2")!.Double, Material(f.Field("Material")!.Number), Records(s2, 0).ElementAtOrDefault((int)f.Field("Material")!.Number - 1)?.Field("Color")?.Number ?? 0))]) { User = !EdbEdits.GeneratedHinge(h) });
+                made.Add(new(name, area, wall.Field("Name")?.Text ?? "", story, section, length, thickness, fibers));
             }
             return made.Count > 0 ? made : null;
         }
