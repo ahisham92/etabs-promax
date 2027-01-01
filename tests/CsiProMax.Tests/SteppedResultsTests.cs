@@ -77,11 +77,33 @@ static class SteppedResultsTests
                     Check(NumericResults.Tables(results, "S", [table], [$"{c} \u00B7 Step {n + 1}"], notes = [], served = [])![table]!["rows"]!.AsArray().Count == 0 && served.Count == 0 && notes.Count == 1, "no step after the last");
                 }
         }));
+        yield return ("stepped load cases: the drifts and displacements of combinations, an envelope of cases of several steps too, are the program's own (2027-01-01)", () => Each((edb, tables, model, solved) =>
+        {
+            // ETABS's own rows of DIA's two combinations, ADD and ENV, from the same run as the sample
+            var own = File.ReadAllText(Path.Combine(SourceText.Root(), "tests/fixtures/steps-combinations.txt")).Replace("\r", "", StringComparison.Ordinal).Split("# ", StringSplitOptions.RemoveEmptyEntries)
+                .Select(t => t.Split('\n')).ToDictionary(t => t[0], t => t.Skip(1).Where(l => l.Length > 0).Select(l => l.Split('\t')).ToList());
+            var made = EarlyResults.Tables(model, CsiProgram.Etabs, edb, []).ToDictionary(t => t.Name, t => t.Data);
+            foreach (var name in new[] { "Story Drifts", "Story Max Over Avg Drifts", "Diaphragm Max Over Avg Drifts", "Story Max Over Avg Displacements" })
+            {
+                var lines = own[name];
+                List<string> f = [.. lines[0]], g = [.. made[name].Fields];
+                string[] keys = name.StartsWith("Diaphragm", StringComparison.Ordinal) ? ["Story", "OutputCase", "StepType", "Item"] : ["Story", "OutputCase", "StepType", "Direction"];
+                static string Key(string[] r, List<string> of, string[] keys) => string.Join("|", keys.Select(k => of.IndexOf(k) is >= 0 and var i && i < r.Length ? r[i] : ""));
+                var theirs = lines.Skip(1).Where(r => r[f.IndexOf("CaseType")] == "Combination").ToDictionary(r => Key(r, f, keys));
+                var ours = made[name].Rows.Where(r => r[g.IndexOf("CaseType")] == "Combination").ToDictionary(r => Key(r, g, keys));
+                Check(theirs.Count > 0 && theirs.Keys.ToHashSet().SetEquals(ours.Keys), $"{name}: {theirs.Count} rows of combinations, {ours.Count} made");
+                foreach (var (key, r) in theirs)
+                    foreach (var v in new[] { "Drift", "Max Drift", "Avg Drift", "Maximum", "Average" }.Where(f.Contains))
+                        Check(Math.Abs(Number(r[f.IndexOf(v)]) - Number(ours[key][g.IndexOf(v)])) <= 1.1e-6, $"{name} {key} {v}: {r[f.IndexOf(v)]}, made {ours[key][g.IndexOf(v)]}");
+            }
+        }));
         yield return ("stepped load cases: a run puts every step beside its tables when their own rows are the ones made, and leaves out a table that is another", () => Each((edb, tables, model, solved) =>
         {
             // what a run reads: the plain load cases, and the largest and smallest of those of several steps
             var read = new JsonObject();
             string[] four = ["Base Reactions", "Pier Forces", "Integrated Wall Reactions", "Story Forces"];
+            // ETABS was asked for each step here, so it has no largest and smallest drifts of a load case: a run asks for those, which are of each joint's own first
+            var drifts = EarlyResults.Tables(model, CsiProgram.Etabs, edb, [], combine: false).ToDictionary(t => t.Name, t => t.Data);
             foreach (var name in four.Concat([.. StepRows.Extra.Keys, "Story Max Over Avg Displacements", "Diaphragm Max Over Avg Drifts", "Story Drifts", "Story Max Over Avg Drifts", "Diaphragm Center Of Mass Displacements"]))
             {
                 var lines = File.ReadAllLines(Path.Combine(tables, name + ".txt")).Select(l => l.Split('\t')).ToList();
@@ -98,6 +120,11 @@ static class SteppedResultsTests
                         for (var i = from; i < r.Length; i++) r[i] = pick(g.Select(x => Number(x[i]))).ToString("G10", CultureInfo.InvariantCulture);
                         rows.Add(r);
                     }
+                if (!four.Contains(name) && drifts.TryGetValue(name, out var made))
+                {
+                    var g = made.Fields.ToList();
+                    rows.AddRange(made.Rows.Where(r => r[g.IndexOf("StepType")] is "Max" or "Min").Select(r => f.Select(x => g.IndexOf(x) is >= 0 and var k ? r[k] : "").ToArray()));
+                }
                 read[name] = new JsonObject { ["name"] = name, ["fields"] = new JsonArray(f.Select(x => (JsonNode)x).ToArray()), ["rows"] = new JsonArray(rows.Select(r => (JsonNode)new JsonArray(r.Select(x => (JsonNode)x).ToArray())).ToArray()) };
             }
             var names = read.Select(t => t.Key).ToList();
@@ -109,7 +136,13 @@ static class SteppedResultsTests
                 var t = (JsonObject)read[n + PackTables.StepSuffix]!;
                 Console.WriteLine("      " + Rows(tables, n, new([.. t["fields"]!.AsArray().Select(x => x!.ToString())], t["rows"]!.AsArray().Select(r => r!.AsArray().Select(x => x!.ToString()).ToArray()).ToList()), steps: true, solved));
             }
-            // and the viewer has each step as a case of its own
+            // and the viewer has each step as a case of its own, as in a pack of a run that asked for no largest and smallest
+            foreach (var n in drifts.Keys.Where(n => !four.Contains(n) && read[n] is JsonObject))
+            {
+                var at = read[n]!["fields"]!.AsArray().Select(x => x!.ToString()).ToList().IndexOf("StepType");
+                var all = read[n]!["rows"]!.AsArray();
+                for (var i = all.Count - 1; i >= 0; i--) if (all[i]![at]!.ToString() is "Max" or "Min") all.RemoveAt(i);
+            }
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             string Part(string from, string to) { int a = html.IndexOf(from, StringComparison.Ordinal), b = a < 0 ? -1 : html.IndexOf(to, a, StringComparison.Ordinal); Check(b > a, $"the viewer has {from}"); return html[a..b] + "\n"; }
             var json = Path.Combine(Path.GetDirectoryName(edb)!, "steps.json"); File.WriteAllText(json, read.ToJsonString());
