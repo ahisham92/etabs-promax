@@ -357,15 +357,9 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         {
             var z = factors[t.Pattern];
             if (z == 0) continue;
-<<<<<<< HEAD
-            if (t.Kind == SolvedMembers.LoadKind.Unknown) return false;
-            if (t.Kind == SolvedMembers.LoadKind.Temperature) hot += z * t.Values[0];
-            else face[t.Axis] += z * t.Values[0] * (t.Kind == SolvedMembers.LoadKind.SelfWeight ? sec.WeightPerArea * (Nonlinear && sec.Layers is not null ? 1 : el.Weight) : 1);
-=======
             if (t.Kind is SolvedMembers.LoadKind.Temperature or SolvedMembers.LoadKind.Strained) continue;
             var into = t.Kind == SolvedMembers.LoadKind.Corners ? corners : face;
-            for (var k = 0; k < n; k++) into[3 * k + t.Axis] += z * t.Values[t.Values.Length > 1 ? k : 0] * (t.Kind == SolvedMembers.LoadKind.SelfWeight ? sec.WeightPerArea * (Nonlinear ? 1 : el.Weight) : 1);
->>>>>>> origin/claude/project-thread-9gzh6s
+            for (var k = 0; k < n; k++) into[3 * k + t.Axis] += z * t.Values[t.Values.Length > 1 ? k : 0] * (t.Kind == SolvedMembers.LoadKind.SelfWeight ? sec.WeightPerArea * (Nonlinear && sec.Layers is not null ? 1 : el.Weight) : 1);
         }
 
         double ef = mat.E / (1 - mat.Nu * mat.Nu), em = ef * sec.Thickness, eb = ef * sec.BendingThickness * sec.BendingThickness * sec.BendingThickness / 12;
@@ -674,13 +668,13 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             {
                 // the strains at one outer layer's outer face, less what the warmth alone would stretch the whole section by, and the stresses they make: a layer that only
                 // stretches knows nothing of the bending, one that only bends nothing of the plane (RS18, SAP2000 26.3, 2027-01-01)
-                Span<double> free = stackalloc double[6], d3 = stackalloc double[9], hot3 = stackalloc double[3];
-                if (!SolvedLayers.Freely(members, layers, free)) return false;
+                Span<double> loose = stackalloc double[6], d3 = stackalloc double[9], hot3 = stackalloc double[3];
+                if (!SolvedLayers.Freely(members, layers, loose)) return false;
                 var l = layers[face]; var across = SolvedLayers.Plane(members.Materials[l.Material], l.Angle, d3, hot3);
                 f.Clear();
                 for (var g = 0; g < n; g++)
                 {
-                    for (var k = 0; k < 3; k++) one[k] = (l.Kind == 2 ? 0 : e[8 * g + k] - degrees * free[k]) - (l.Kind == 1 ? 0 : z * (e[8 * g + 3 + k] - degrees * free[3 + k]));
+                    for (var k = 0; k < 3; k++) one[k] = (l.Kind == 2 ? 0 : e[8 * g + k] - degrees * loose[k]) - (l.Kind == 1 ? 0 : z * (e[8 * g + 3 + k] - degrees * loose[3 + k]));
                     for (var k = 0; k < 3; k++) f[8 * g + k] = strains ? one[k] : d3[3 * k] * one[0] + d3[3 * k + 1] * one[1] + d3[3 * k + 2] * one[2];
                     for (var k = 6; k < 8; k++) f[8 * g + k] = l.Kind == 1 ? 0 : strains ? e[8 * g + k] : across * e[8 * g + k] * 5 / 6;
                 }

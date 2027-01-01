@@ -59,11 +59,7 @@ public sealed class SolvedMembers
         public bool Layered => Layers is not null;
     }
 
-<<<<<<< HEAD
-    public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment, Strain, Strained, Target, Pore }
-=======
-    public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment, Strain, Strained, Target, Corners }
->>>>>>> origin/claude/project-thread-9gzh6s
+    public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment, Strain, Strained, Target, Corners, Pore }
 
     /// <summary>
     /// A load on an element: its 0-based pattern, its direction (local when <see cref="Global"/> is false: 0, 1, 2 for
@@ -259,11 +255,7 @@ public sealed class SolvedMembers
     }
 
     private const int TagJoint = 0x2AF9, TagFrame = 0x1B59, TagShell = 0x1B60, TagPattern = 0x1F41, TagSection = 0x2329, TagShellSection = 0x232B, TagMaterial = 0x232D, TagSolid = 0x1B5F, TagSolidSection = 0x233C, TagPlane = 0x1B5E, TagPlaneSection = 0x233B, TagJointPattern = 0x1389;
-<<<<<<< HEAD
-    private const int LoadSelfWeight = 6003, LoadTemperature = 6004, LoadStrain = 6005, LoadDeformed = 6012, LoadTarget = 6013, LoadPoint = 6006, LoadDistributed = 6007, LoadPressure = 6008, LoadArea = 6011, LoadPore = 6009;
-=======
     private const int LoadSelfWeight = 6003, LoadTemperature = 6004, LoadStrain = 6005, LoadDeformed = 6012, LoadTarget = 6013, LoadPoint = 6006, LoadDistributed = 6007, LoadPressure = 6008, LoadPore = 6009, LoadArea = 6011;
->>>>>>> origin/claude/project-thread-9gzh6s
 
     private static readonly byte[] ListHeader = [0xD1, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1];
     /// <summary>What every element record has after its geometry: int32 44001 and 1.</summary>

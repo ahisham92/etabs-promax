@@ -387,22 +387,12 @@ internal sealed partial class SolvedResults
                     if (HistoryOf(loadCase) is not { Ground: { } ground } h || _y.GetHistory(c, h.Steps, "VelocHist") is not { } speed || _y.GetHistory(c, h.Steps, "AccelHist") is not { } push) return null;
                     var shapes = Enumerable.Range(0, h.Of.Length).Select(m => Shown(Joints("JointDispl", h.Modal, m))).ToArray();
                     // the ground's own way: how it is accelerated, how fast it goes and how far it is, along X, Y and Z
-<<<<<<< HEAD
                     double[][] ga = [.. Enumerable.Range(0, 3).Select(k => Enumerable.Range(0, h.Steps).Select(t => _length * ground.Sum(g => g.Way[k] * g.Of[t])).ToArray())];
                     var goes = GroundGoes(h, _steps[loadCase]);
                     double[][] Met(double[][]? g) => g is null ? [.. ga.Select(_ => new double[h.Steps])] : [.. g.Select(v => v.Select(x => x * _length).ToArray())];
                     double[][] gv = Met(goes?.Speed), gd = Met(goes?.Way);
-=======
-                    double[][] ga = [.. Enumerable.Range(0, 3).Select(k => Enumerable.Range(0, h.Steps).Select(t => _length * ground.Sum(g => g.Way[k] * g.Of[t])).ToArray())], gv = [.. ga.Select(_ => new double[h.Steps])], gd = [.. ga.Select(_ => new double[h.Steps])];
-                    for (var k = 0; k < 3; k++)
-                        for (var t = 1; t < h.Steps; t++)
-                        {
-                            gv[k][t] = gv[k][t - 1] + h.Size * (ga[k][t - 1] + ga[k][t]) / 2;
-                            gd[k][t] = gd[k][t - 1] + h.Size * gv[k][t - 1] + h.Size * h.Size * (2 * ga[k][t - 1] + ga[k][t]) / 6;
-                        }
                     // along a joint's own axes where it has them
                     double Ground(double[][] of, int j, int k, int t) => _m.JointAxes.TryGetValue(j, out var r) ? r[3 * k] * of[0][t] + r[3 * k + 1] * of[1][t] + r[3 * k + 2] * of[2][t] : of[k][t];
->>>>>>> origin/claude/project-thread-9gzh6s
                     double[][][] high = [.. Enumerable.Range(0, 5).Select(_ => Still())], low = [.. Enumerable.Range(0, 5).Select(_ => Still())];
                     Parallel.For(0, nothing.Length, j =>
                     {

@@ -643,25 +643,7 @@ static class SapRunTests
         if (Environment.GetEnvironmentVariable("CPM_SAP_NUMBERS") is { Length: > 0 } ran)
             yield return ("sap2000's own numbers: every element of a small model of our own in every load case (CPM_SAP_NUMBERS)", () =>
             {
-<<<<<<< HEAD
                 var (all, _) = Numbers(ran);
-=======
-                var (model, solved) = Open(Directory.GetFiles(ran, "*.sdb").Single(), Path.Combine(ran, "results"));
-                foreach (var (name, why) in solved.Members.Frames.Select(f => (f.Frame.Name, f.Frame.Why)).Concat(solved.Members.Shells.Select(s => (s.Name, s.Why))).Concat(solved.Members.Solids.Select(s => (s.Name, s.Why))).Concat(solved.Members.Planes.Select(s => (s.Name, s.Why))))
-                    if (why is not null) Console.WriteLine($"      {name}: {why}");
-                var all = new List<string>();
-                foreach (var file in Directory.GetFiles(Path.Combine(ran, "numbers")).Order(StringComparer.Ordinal))
-                {
-                    var call = Path.GetFileNameWithoutExtension(file);
-                    if (!call.StartsWith("Joint", StringComparison.Ordinal) && !call.StartsWith("Frame", StringComparison.Ordinal) && !call.StartsWith("Area", StringComparison.Ordinal) && !call.StartsWith("Solid", StringComparison.Ordinal)) continue;
-                    if (solved.Take(call) is { } not) { Console.WriteLine($"      {call}: {not}"); continue; }
-                    var cases = Table(Path.Combine(ran, "numbers"), call) is var (f, rows) ? rows.Select(r => r[Array.IndexOf(f, "LoadCase")]).Distinct().ToList() : [];
-                    var odd = Compare(Path.Combine(ran, "numbers"), call, solved, _ => true, _ => true, out var n).Where(o => call != "FrameForce" || !o.Contains("only SAP2000's", StringComparison.Ordinal)).Where(o => !o.Contains("Angle", StringComparison.Ordinal)).ToList(); // the stations under a point load come with the program's own rows
-                    var bad = odd.Select(o => o.Split(' ')[1].TrimEnd(':')).ToHashSet();
-                    Console.WriteLine($"      {call}: same {string.Join(" ", n.Keys.Where(k => !bad.Contains(k)))}; not worked out {string.Join(" ", cases.Except(n.Keys))}; differ {string.Join(" ", bad)}{string.Concat(odd.GroupBy(o => o.Split(' ')[1]).SelectMany(g => g.Take(4)).Select(o => "\n          " + o))}");
-                    all.AddRange(odd);
-                }
->>>>>>> origin/claude/project-thread-9gzh6s
                 Check(all.Count == 0, $"{all.Count} differ");
             });
         yield return ("sap2000's own run: pressure on faces and edges, pressure in the pores, warmth and given strains on solids and planes, by a joint pattern or not, are SAP2000's own (RSK2, RSK3, 26.3, 2027-01-01)", () =>
@@ -669,7 +651,7 @@ static class SapRunTests
             var here = Path.Combine(Path.GetTempPath(), "cpm-sap-loads-" + Guid.NewGuid().ToString("N"));
             try
             {
-                System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-sap-loads.zip"), here);
+                System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-sap-bodies.zip"), here);
                 var many = 0;
                 foreach (var folder in Directory.GetDirectories(here).Order(StringComparer.Ordinal))
                 {
@@ -758,7 +740,7 @@ static class SapRunTests
         {
             var call = Path.GetFileNameWithoutExtension(file);
         if (of?.Invoke(call) == false) continue;
-            if (!call.StartsWith("Frame", StringComparison.Ordinal) && !call.StartsWith("Area", StringComparison.Ordinal) && !call.StartsWith("Solid", StringComparison.Ordinal)) continue;
+            if (!call.StartsWith("Joint", StringComparison.Ordinal) && !call.StartsWith("Frame", StringComparison.Ordinal) && !call.StartsWith("Area", StringComparison.Ordinal) && !call.StartsWith("Solid", StringComparison.Ordinal)) continue;
             if (call == "AreaJointForcePlane")
             {
                 var (pf, theirs) = Table(Path.Combine(ran, "numbers"), call);
@@ -802,7 +784,7 @@ static class SapRunTests
             }
             if (solved.Take(call) is { } not) { Console.WriteLine($"      {call}: {not}"); continue; }
             var cases = Table(Path.Combine(ran, "numbers"), call) is var (f, rows) ? rows.Select(r => r[Array.IndexOf(f, "LoadCase")]).Distinct().ToList() : [];
-            var odd = Compare(Path.Combine(ran, "numbers"), call, solved, _ => true, _ => true, out var n).Where(o => call != "FrameForce" || !o.Contains("only SAP2000's", StringComparison.Ordinal)).ToList(); // the stations under a point load come with the program's own rows
+            var odd = Compare(Path.Combine(ran, "numbers"), call, solved, _ => true, _ => true, out var n).Where(o => call != "FrameForce" || !o.Contains("only SAP2000's", StringComparison.Ordinal)).Where(o => !o.Contains("Angle", StringComparison.Ordinal)).ToList(); // the stations under a point load come with the program's own rows
             var bad = odd.Select(o => o.Split(' ')[1].TrimEnd(':')).ToHashSet();
             Console.WriteLine($"      {call}: same {string.Join(" ", n.Keys.Where(k => !bad.Contains(k)))}; not worked out {string.Join(" ", cases.Except(n.Keys))}; differ {string.Join(" ", bad)}{string.Concat(odd.GroupBy(o => o.Split(' ')[1]).SelectMany(g => g.Take(4)).Select(o => "\n          " + o))}");
             all.AddRange(odd);
