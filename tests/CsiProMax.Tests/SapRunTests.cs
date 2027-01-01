@@ -317,13 +317,14 @@ static class SapRunTests
                 int first = Array.FindIndex(f, x => x is "P" or "F1" or "U1"), same = 0, oc = Array.IndexOf(f, "OutputCase"); var odd = new List<string>();
                 // a spectrum has what the links' dampers take from each mode, which is not worked out: it and what is made of it are left to the program
                 rows = [.. rows.Where(r => r.Length >= f.Length && r[oc] is not ("SPX" or "ENV"))];
-                // every row in SAP2000's own order, the combinations after
-                var own = rows.Where(r => r[oc] != "ADDC").Concat(rows.Where(r => r[oc] == "ADDC")).ToList(); var ours = data.Rows.ToList();
-                Check(own.Count == ours.Count, $"{name}: {ours.Count} rows, SAP2000 gave {own.Count}");
-                for (var k = 0; k < own.Count; k++)
+                // (the load cases stand in the model's order, which SAP2000's tables do not keep)
+                string Key(string[] r) => string.Join("|", r.Take(first));
+                var ours = data.Rows.ToDictionary(Key);
+                Check(rows.Count == ours.Count, $"{name}: {ours.Count} rows, SAP2000 gave {rows.Count}");
+                foreach (var r in rows)
                 {
-                    if (!own[k].Take(first).SequenceEqual(ours[k].Take(first))) { odd.Add($"row {k}: {string.Join(" ", ours[k].Take(first))}, SAP2000 has {string.Join(" ", own[k].Take(first))}"); continue; }
-                    for (var c = first; c < f.Length; c++) if (Math.Abs(Num(own[k][c]) - Num(ours[k][c])) <= 1e-9 + 2e-6 * Math.Abs(Num(own[k][c]))) same++; else odd.Add($"{string.Join(" ", own[k].Take(first))} {f[c]}: {ours[k][c]}, SAP2000 gave {own[k][c]}");
+                    if (!ours.TryGetValue(Key(r), out var o)) { odd.Add($"{Key(r)}: no row"); continue; }
+                    for (var c = first; c < f.Length; c++) if (Math.Abs(Num(r[c]) - Num(o[c])) <= 1e-9 + 2e-6 * Math.Abs(Num(r[c]))) same++; else odd.Add($"{Key(r)} {f[c]}: {o[c]}, SAP2000 gave {r[c]}");
                 }
                 Console.WriteLine($"      RS12 {name}: {same:N0} values, {odd.Count} differ");
                 Check(odd.Count == 0 && same > 1_500, $"{odd.Count} differ{Few(odd)}");
