@@ -212,7 +212,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             if (z == 0) continue;
             if (t.Kind == SolvedMembers.LoadKind.Unknown) return false;
             if (t.Kind == SolvedMembers.LoadKind.Temperature) hot += z * t.Values[0];
-            else face[t.Axis] += z * t.Values[0] * (t.Kind == SolvedMembers.LoadKind.SelfWeight ? sec.WeightPerArea * (Nonlinear ? 1 : el.Weight) : 1);
+            else face[t.Axis] += z * t.Values[0] * (t.Kind == SolvedMembers.LoadKind.SelfWeight ? sec.WeightPerArea * (Nonlinear && sec.Layers is not null ? 1 : el.Weight) : 1);
         }
         var degrees = hot;
         hot *= mat.Alpha;
