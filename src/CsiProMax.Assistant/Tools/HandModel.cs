@@ -141,6 +141,8 @@ public static class HandModel
             // The file Save writes: the program's own file (.EDB, .SDB, .FDB) the model was opened from or saved as, so
             // Save goes into it rather than asking Save As for a text file (Ahmed 2026-12-07).
             o["file"] = model.FilePath;
+            // A file our own clean-up left wrong and that was put right on opening: the page says it in a box until it is saved (2027-01-01).
+            if (model.Model.OpenedFrom?.Mended is { } mended) o["mended"] = mended;
             // The Engine started with no file asks which program to work in, once the page is up.
             if (model.ChooseProgram) o["choose_program"] = true;
         }

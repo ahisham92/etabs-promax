@@ -228,10 +228,11 @@ public static partial class S2kReader
             if (!joints.ContainsKey(ji) || !joints.ContainsKey(jj)) { notes.Add($"Frame {name} names a joint that is not in the file; left out."); continue; }
             var (a, b) = (joints[ji], joints[jj]);
             var kind = Math.Abs(a.Z - b.Z) <= 1e-4 ? LineKind.Beam : Math.Abs(a.X - b.X) <= Tol && Math.Abs(a.Y - b.Y) <= Tol ? LineKind.Column : LineKind.Brace;
-            if (kind != LineKind.Beam && a.Z > b.Z) (ji, jj) = (jj, ji);
+            // The ends stay as the file has them: a column or brace whose I end is on top was turned here, but not its releases, offsets, loads and
+            // hinges, which then stood at the wrong end (found beside SAP2000's own reversed frames, REV1 of gaps-053, 2027-01-01).
             var (wi, wj) = (Where(ji), Where(jj));
             if (kind == LineKind.Beam && wi.Level != wj.Level) kind = LineKind.Brace;
-            var story = storyNames[wj.Level];
+            var story = storyNames[Math.Max(wi.Level, wj.Level)];
             var below = kind == LineKind.Beam ? 0 : wj.Level - wi.Level;
             var label = Label(name, story, storyNames);
             var line = new LineObject { Label = label, Kind = kind, PointI = wi.Point.Name, PointJ = wj.Point.Name, StoriesBelowI = below };
