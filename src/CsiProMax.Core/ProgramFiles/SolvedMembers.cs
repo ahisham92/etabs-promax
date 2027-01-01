@@ -33,8 +33,6 @@ public sealed class SolvedMembers
         internal SolvedSheet? Sheet { get; init; }
         /// <summary>What each stress (11, 22, 33, 12, 13, 23) strains one by that is not the same all ways, six by six, and what a degree does; null for an isotropic or uniaxial one.</summary>
         internal (double[,] Strain, double[] Warmth)? Ways { get; init; }
-        /// <summary>Anisotropic: a shear ties with a stretch or another shear. ETABS 23.2 itself did not analyse a model with one (RX7, 2027-01-01), an orthotropic one it does.</summary>
-        internal bool Aslant => Ways is { } ways && Enumerable.Range(0, 6).Any(i => Enumerable.Range(3, 3).Any(j => i != j && ways.Strain[i, j] != 0));
         /// <summary>What a shell's stiffness is a share of: E over 1 less the square of Poisson's ratio, or 1 where <see cref="Sheet"/> holds the stiffness itself.</summary>
         internal double Flat => Sheet is null ? E / (1 - Nu * Nu) : 1;
         internal double Skew => Sheet?.C33 ?? (1 - Nu) / 2;
@@ -829,9 +827,9 @@ public sealed class SolvedMembers
     /// <param name="safe">Of a SAFE run, whose own numbers of these have not been seen.</param>
     public void LeaveAway(bool safe = false)
     {
-        // nor the sections and elements that only SAP2000's own numbers have shown yet; an angle's coupled axes, a frame that changes along its length and a material unlike along its axes are ETABS's
-        // own numbers too (RX7L and RX7N, 23.2, 2027-01-01)
-        bool Other(int material) => Materials[material] is var m && (m.Aslant || safe && m.Ways is not null);
+        // nor the sections and elements that only SAP2000's own numbers have shown yet; an angle's coupled axes, a frame that changes along its length and a material unlike along its axes, orthotropic or
+        // anisotropic, are ETABS's own numbers too (RX7L and RX7N, 23.2, 2027-01-01)
+        bool Other(int material) => safe && Materials[material].Ways is not null;
         for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Why: null } g && (safe && (g.Varies is not null || Sections[g.Section].I23 != 0) || Other(Sections[g.Section].Material))) Frames[k] = (Frames[k].Index, g with { Why = $"section {Sections[g.Section].Name} {(g.Varies is null ? "couples its axes" : "is not a prismatic one")}" });
         for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Why: null } t && ShellSections[t.Section] is var of && (of.Layers is not null || of.Membrane || Other(of.Material))) Shells[k] = t with { Why = $"shell section {ShellSections[t.Section].Name} is not a single plate" };
         // one warmed with nothing of f11 or of f22 alone: ETABS lists shears of it beside ours that come to nothing together (XM0SA to XM1WB of RX7L, 23.2, 2027-01-01)
