@@ -151,6 +151,14 @@ static class StepResultsTests
               R({type: "Beam Force", id: {st: "6"}, comp: "Shear 2-2", sf: "1"}), R({type: "Story Force", id: {Location: "Bottom"}, comp: "Shear X", sf: "-1"}), R({type: "Nonlinear Energy by Group", id: {}, way: "Internal", comp: "Nonlinear Hysteretic Damping", sf: "1"})].join("\n"));
             """, "Joint Velocity,Beam Force,Story Force,Nonlinear Energy by Group\n[[0,0],[0.1,8]]m/sec\n[[0.1,5]]m/sec\n[[0.1,30]]m/sec\n[[0.1,8]]kN\n[[0.1,-4]]kN\n[[0.1,2]]kN-m"));
 
+        yield return ("plot functions: ETABS's Input Load is the case's function by its scale, time factor and arrival time, every load of the same name added", () => Same("""
+            const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), laterLike = () => [], etrUnits = () => ({f: "kN", l: "m"}), P = {tables: {}};
+            """ + "\n" + Columns(html) + Cut(html, "const fnIsStep = v =>", "let fnState = null;") + Cut(html, "const etfForces = ", "const etfKept = ") + Cut(html, "let sapFnLoads = new Map();", "async function sapFnLoadsRead()") + """
+            etfLoads = etfLoadsOf({"Load Case Definitions - Time History - Linear Modal": {rows: [{Name: "TH", LoadType: "Acceleration", LoadName: "U1", Function: "R", TransAccSF: "2", TimeFactor: "1", ArrivalTime: "0", NumSteps: "3", StepSize: "0.5"}, {Name: "TH", LoadType: "Load Pattern", LoadName: "Live", Function: "R", LoadSF: "1", TimeFactor: "2", ArrivalTime: "0.5"}]}, "Load Case Definitions - Linear Static": {rows: [{Name: "Dead"}]}}, {R: [[0, 0], [1, 10]]});
+            const R = (comp, sf) => { const f = {type: "Input Load", id: {}, comp, sf}; return f.comp + JSON.stringify(etfRead(f, "TH").pts); };
+            console.log([etfKinds.filter(k => k && etfHas(k)).map(k => k[0]).join(), [...etfLoads.keys()].join(), R("Acceleration U1", "1"), R("Live", "-1"), JSON.stringify(etfRead({type: "Input Load", id: {}, comp: "Live", sf: "1"}, "Other").pts)].join("\n"));
+            """, "Input Load\nAcceleration U1,Live\nAcceleration U1[[0,0],[0.5,10],[1,20],[1.5,20]]\nLive[[0,0],[0.5,0],[1,-2.5],[1.5,-5]]\n[]"));
+
         yield return ("plot functions: the Display menus open them when the results hold steps", () =>
         {
             foreach (var words in new[] { "[\"Plot Functions...\", \"xy:history\", \"F12\", !fnTables().length", "[\"Links...\", \"fn:links\", \"\", !fnLinkTables()]", "[\"Show Plot Functions...\", \"xy:history\", \"F12\", !fnTables().length", "name === \"xy:history\" && fnTables().length", "return fnWindow(name.slice(3))" })
