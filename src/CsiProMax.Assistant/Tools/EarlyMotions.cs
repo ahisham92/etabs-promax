@@ -120,9 +120,9 @@ internal static class EarlyMotions
     /// One by a link property has the link's stiffness along its three axes, for an area of the property's DefArea: the first along the spring, the second in the upright plane through it,
     /// upward, the third square to both, turned by the spring's angle. In a nonlinear case one that only takes compression lets go where the corner goes the way the spring points, which is
     /// out of its face or into it, or along its direction as given; one that only takes tension where it goes the other way; a gap as one that only takes compression. All fitted to SAP2000
-    /// 26.3's own pressures to the last digit (RS2N, RS15 and RS20, 2027-01-01). Null for a spring of a kind not met yet.
+    /// 26.3's own pressures to the last digit (RS2N, RS15, RS20 and RS26, 2027-01-01). Null for a spring of a kind not met yet.
     /// </summary>
-    private static Held? SpringOf(Dictionary<string, string> s, StructuralModel model, double[] axes, double[] n)
+    private static Held[]? SpringsOf(Dictionary<string, string> s, StructuralModel model, double[] axes, double[] n)
     {
         static double Number(Dictionary<string, string> r, string field) => double.TryParse(r.GetValueOrDefault(field), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
         static double Dot(double[] a, double[] b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -139,7 +139,10 @@ internal static class EarlyMotions
                 d = n;
                 if (s.GetValueOrDefault("Face") is "Top" or "Bottom" && s.GetValueOrDefault("NormalDir") is "Inward" or "Outward") holds = (s["Face"] == "Top") == (s["NormalDir"] == "Outward") ? -1 : 1;
                 break;
-            case "Object Axes" when s.GetValueOrDefault("Dir") is "1" or "2" or "3": d = axes[((s["Dir"][0] - '1') * 3)..((s["Dir"][0] - '0') * 3)]; break;
+            case "Object Axes" when s.GetValueOrDefault("Dir") is "1" or "2" or "3":
+                d = axes[((s["Dir"][0] - '1') * 3)..((s["Dir"][0] - '0') * 3)];
+                holds = -1; // (along 1 or 2 it gives something square to the area only as it turns with the corner: G5 of RS26)
+                break;
             case "User Vector" when s.GetValueOrDefault("CoordSys") is "Object Local" or "GLOBAL":
                 double[] v = [Number(s, "VecX"), Number(s, "VecY"), Number(s, "VecZ")];
                 if (Dot(v, v) == 0) return null;
@@ -149,7 +152,7 @@ internal static class EarlyMotions
         }
         if (d is null) return null;
         if (s.GetValueOrDefault("Type") == "Simple")
-            return new(Times(Number(s, "Stiffness") * Dot(d, n), d), d, s.GetValueOrDefault("SimpleType") switch { "Tension and Compression" => 0, "Compression Only" => holds, "Tension Only" => -holds, _ => null }) { Turned = Times(Number(s, "Stiffness") / 2, Cross(d, n)) };
+            return [new(Times(Number(s, "Stiffness") * Dot(d, n), d), d, s.GetValueOrDefault("SimpleType") switch { "Tension and Compression" => 0, "Compression Only" => holds, "Tension Only" => -holds, _ => null }) { Turned = Times(Number(s, "Stiffness") / 2, Cross(d, n)) }];
         if (s.GetValueOrDefault("Type") != "Link Property" || s.GetValueOrDefault("LinkProp") is not { Length: > 0 } link) return null;
 
         const string tables = "Link Property Definitions ";
@@ -163,32 +166,34 @@ internal static class EarlyMotions
         int? way = of.GetValueOrDefault("LinkType") switch
         {
             "Linear" => 0,
-            "Gap" when s["Dir1Type"] == "Normal To Face" && ways.Find(r => r["DOF"] == "U1") is { } u1 && u1.GetValueOrDefault("NonLinear") == "Yes" && Number(u1, "TransK") == Number(u1, "TransKE") && Number(u1, "TransOpen") == 0 => holds,
+            "Gap" when ways.Find(r => r["DOF"] == "U1") is { } u1 && u1.GetValueOrDefault("NonLinear") == "Yes" && Number(u1, "TransK") == Number(u1, "TransKE") && Number(u1, "TransOpen") == 0 => holds,
             _ => null,
         };
         var gives = Times(k1 * Dot(n, d), d);
-        if (Math.Abs(Dot(n, d)) > 1 - 1e-12) return new(gives, d, way); // square to the area: turning with the corner takes nothing off
-        // where the spring itself is upright its second axis was not seen: it says nothing only when both are as stiff
+        if (Math.Abs(Dot(n, d)) > 1 - 1e-12) return [new(gives, d, way)]; // square to the area: turning with the corner takes nothing off
+        // where the spring itself is upright its second axis lies along X, whether it points up or down
         var upright = Math.Abs(d[2]) > 1 - 1e-9;
-        if (upright && k2 != k3) return null;
         double[] third = One(Cross(d, upright ? [1, 0, 0] : [0, 0, 1])), second = Cross(third, d);
         third = Cross(d, second);
         var (sin, cos) = Math.SinCos(Number(s, "Axis2Angle") * Math.PI / 180);
         double[] d2 = Plus(Times(cos, second), Times(sin, third)), d3 = Cross(d, d2);
-        return new(Plus(gives, Plus(Times(k2 * Dot(n, d2), d2), Times(k3 * Dot(n, d3), d3))), d, way) { Turned = Times(k1 / 2, Cross(d, n)) };
+        // a gap lets go along itself only: what it is stiff across stays (RS26)
+        return [new(gives, d, way) { Turned = Times(k1 / 2, Cross(d, n)) }, new(Plus(Times(k2 * Dot(n, d2), d2), Times(k3 * Dot(n, d3), d3)), d, 0)];
     }
 
     /// <summary>
-    /// The pressure an area's springs give back at its corners: what each of them gives of the corner's movement (<see cref="SpringOf"/>), added up; which face they are on changes nothing in a
+    /// The pressure an area's springs give back at its corners: what each of them gives of the corner's movement (<see cref="SpringsOf"/>), added up; which face they are on changes nothing in a
     /// linear case. Null when an area has springs of a kind not met yet.
     /// </summary>
     internal static TableData? Pressures(SolvedResults solved, StructuralModel model, IReadOnlyList<string> cases, Func<bool>? stop = null)
     {
         var on = new Dictionary<string, (string Type, List<Dictionary<string, string>> Springs)>(StringComparer.Ordinal);
+        var flat = solved.Members.Planes.Select(p => p.Name.Trim()).ToHashSet(StringComparer.Ordinal);
         foreach (var a in model.AreaAssigns)
         {
             if (a.Tables?.GetValueOrDefault("Area Spring Assignments") is not { Count: > 0 } springs) continue;
             var type = model.ShellSections.FirstOrDefault(s => s.Name == a.Section)?.Get("MODELINGTYPE") switch { "ShellThin" => "Shell-Thin", "ShellThick" => "Shell-Thick", _ => null };
+            if (flat.Contains(a.UniqueName ?? a.Label)) continue; // (a plane on a spring has no row in this table: PK2 of RS26, SAP2000 26.3, 2027-01-01)
             if (type is null || !on.TryAdd(a.UniqueName ?? a.Label, (type, [.. springs]))) return null;
         }
         if (on.Count == 0) return null;
@@ -210,9 +215,9 @@ internal static class EarlyMotions
         var held = new List<Held[]>();
         for (var i = 0; i < at.Count; i++)
         {
-            var own = on[objects[at[i]].Trim()].Springs.ConvertAll(s => SpringOf(s, model, m.Shells[at[i]].Axes ?? [1, 0, 0, 0, 1, 0, 0, 0, 1], third[i]));
+            var own = on[objects[at[i]].Trim()].Springs.ConvertAll(s => SpringsOf(s, model, m.Shells[at[i]].Axes ?? [1, 0, 0, 0, 1, 0, 0, 0, 1], third[i]));
             if (own.Contains(null)) return null;
-            held.Add([.. own.Select(h => h!).Where(h => h.Gives.Any(v => Math.Abs(v) > 0))]);
+            held.Add([.. own.SelectMany(h => h!).Where(h => h.Gives.Any(v => Math.Abs(v) > 0))]);
         }
         var rows = new List<string[]>();
         foreach (var name in cases)
@@ -393,6 +398,19 @@ internal sealed partial class SolvedResults
                     double[][] gv = Met(goes?.Speed), gd = Met(goes?.Way);
                     // along a joint's own axes where it has them
                     double Ground(double[][] of, int j, int k, int t) => _m.JointAxes.TryGetValue(j, out var r) ? r[3 * k] * of[0][t] + r[3 * k + 1] * of[1][t] + r[3 * k + 2] * of[2][t] : of[k][t];
+                    // a support that is moved goes as its function does between the steps on either side of each
+                    if (!MovesKnown(h)) return null;
+                    var timed = _steps[loadCase];
+                    double? Next(string pattern) // how much of it there is a step after the last
+                    {
+                        var sum = 0.0;
+                        foreach (var l in timed.Loads.Where(l => l.Way is { Length: 0 } && l.Pattern == pattern))
+                            if (_y.FunctionPoints(l.Function) is { Times.Length: > 1 } f) sum += l.Factor * ValueAt(f.Times, f.Values, (h.Steps * timed.Size - l.Arrival) / l.Slower, _sap); else return null;
+                        return sum;
+                    }
+                    var carried = Moving(h).Select(l => (Shape: Shown(l.Shape), Of: (double?[])[0, .. l.Of.Select(x => (double?)x), Next(l.Pattern)])).ToList();
+                    if (carried.Exists(l => l.Of[^1] is null)) return null;
+                    double size = timed.Size;
                     double[][][] high = [.. Enumerable.Range(0, 5).Select(_ => Still())], low = [.. Enumerable.Range(0, 5).Select(_ => Still())];
                     Parallel.For(0, nothing.Length, j =>
                     {
@@ -401,6 +419,12 @@ internal sealed partial class SolvedResults
                             {
                                 double u = 0, v = 0, a = 0;
                                 for (var m = 0; m < shapes.Length; m++) { var x = shapes[m][j][k]; u += h.Of[m][t] * x; v += speed.Of[m][t] * x; a += push.Of[m][t] * x; }
+                                foreach (var (shape, of) in carried)
+                                {
+                                    if (shape[j][k] is not (not 0 and var x)) continue;
+                                    double was = of[t]!.Value, now = of[t + 1]!.Value, next = of[t + 2]!.Value;
+                                    u += now * x; v += (next - was) / (2 * size) * x; a += (next - 2 * now + was) / (size * size) * x;
+                                }
                                 ReadOnlySpan<double> five = k < 3 ? [u + Ground(gd, j, k, t), v, v + Ground(gv, j, k, t), a, a + Ground(ga, j, k, t)] : [u, v, v, a, a];
                                 for (var q = 0; q < 5; q++) { if (t == 0 || five[q] > high[q][j][k]) high[q][j][k] = five[q]; if (t == 0 || five[q] < low[q][j][k]) low[q][j][k] = five[q]; }
                             }

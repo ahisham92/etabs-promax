@@ -45,6 +45,7 @@ public sealed partial class EdbEdits
             var areas = Model.Section(ObjectsSection).Items![ShellList].Items!;
             foreach (var (kind, number) in fresh.Items![WSecKinds].Items!.Zip(fresh.Items[WSecAreas].Items!))
                 if (kind.Number == PartIsWall) SectionPlace(areas[(int)number.Number - 1], pier).Number = sections.Count;
+            DropEmptySections(pier, holder);
             NoSaveShows($"the first design overwrites of {(pier ? "pier" : "spandrel")} {Model.Section(DesignSection).Items![pier ? PierList : SpandrelList].Items![label - 1].Field("Name")!.Text}, which ETABS has not worked out yet");
         }
         return holder.Items![1].Items!.Find(x => x.Field("StoryNumber")!.Number == story && x.Field(pier ? "PierNumber" : "SpandrelNumber")!.Number == label);
@@ -87,15 +88,35 @@ public sealed partial class EdbEdits
     /// each), or a column or beam by its two ends, the lower one first, with its width, area and depth.</summary>
     internal readonly record struct WallPart(int Number, (double X, double Y, double Z)[] Points, double Bottom, double Top, double Area, double Depth, Value? Axes);
 
-    /// <summary>The section of a pier or spandrel at a story, from the walls and frames that have its label there; null when none has.</summary>
-    Value? NewWallSection(bool pier, int story, int label)
+    /// <summary>The walls and the frames of a story that have a pier's or spandrel's label, each with its number in its list.</summary>
+    (List<(Value Object, int Number)> Walls, List<(Value Object, int Number)> Frames) PartsOf(bool pier, long story, long label)
     {
-        var what = $"the first design overwrites of {(pier ? "pier" : "spandrel")} {Model.Section(DesignSection).Items![pier ? PierList : SpandrelList].Items![label - 1].Field("Name")!.Text}";
         long LabelOf(Value area) => pier ? area.Field("Pier")?.Number ?? 0 : area.Items![WallSpandrelLabel].Number;
         long FrameLabelOf(Value f) => f.Items!.Count > LabelsAt(f) && f.Items[LabelsAt(f)].Items is { Count: 6 } slots && slots[FPierSlot].Kind == Kind.Double
             ? BitConverter.ToInt64(slots[FPierSlot].Bytes) is var both && pier ? both & 0xFFFFFFFF : both >> 32 : 0;
         var walls = ItemsAt(ObjectsSection, ShellList).Select((a, i) => (Object: a, Number: i + 1)).Where(x => x.Object.Items![SStory].Number == story && LabelOf(x.Object) == label).ToList();
         var frames = ItemsAt(ObjectsSection, FrameList).Select((f, i) => (Object: f, Number: i + 1)).Where(x => x.Object.Items![FStory].Number == story && FrameLabelOf(x.Object) == label).ToList();
+        return (walls, frames);
+    }
+
+    /// <summary>The sections of piers or spandrels no wall or frame has any more go, with their overwrites, and each wall is told the new place of its
+    /// own: ETABS has no row of them once it works the list out (pier IU PC after its one wall went to P1, W-corners and W-leans of gaps-053, 2027-01-01).</summary>
+    void DropEmptySections(bool pier, Value holder)
+    {
+        var (sections, records) = (holder.Items![0].Items!, holder.Items[1].Items!);
+        var stays = sections.Select(s => PartsOf(pier, s.Items![WSecStory].Number, s.Items[pier ? WSecPier : WSecSpandrel].Number) is var p && p.Walls.Count + p.Frames.Count > 0).ToList();
+        if (stays.All(x => x)) return;
+        foreach (var area in ItemsAt(ObjectsSection, ShellList).Where(a => a.Field("Pier") is not null))
+            if (SectionPlace(area, pier) is { Number: > 0 } n)
+                n.Number = n.Number > stays.Count || !stays[(int)n.Number - 1] ? 0 : stays.Take((int)n.Number).Count(x => x);
+        for (var k = stays.Count - 1; k >= 0; k--) if (!stays[k]) { sections.RemoveAt(k); records.RemoveAt(k); }
+    }
+
+    /// <summary>The section of a pier or spandrel at a story, from the walls and frames that have its label there; null when none has.</summary>
+    Value? NewWallSection(bool pier, int story, int label)
+    {
+        var what = $"the first design overwrites of {(pier ? "pier" : "spandrel")} {Model.Section(DesignSection).Items![pier ? PierList : SpandrelList].Items![label - 1].Field("Name")!.Text}";
+        var (walls, frames) = PartsOf(pier, story, label);
         if (walls.Count + frames.Count == 0) return null;
         var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? [];
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? [];
@@ -112,14 +133,10 @@ public sealed partial class EdbEdits
         foreach (var (wall, number) in walls)
         {
             var thickness = ThicknessOf((int)wall.Items![SProperty].Number);
-            var own = ThicknessesOf(wall);
             if (WallEdges(wall) is not { } edge) throw Refused($"{what}: area {wall.Items[SName].Text} lies flat, so it is no wall");
-            // An edge with thickness overwrites at its corners has the mean of its two.
-            double Edge(int a, int b) => (own.GetValueOrDefault(a + 1, thickness) + own.GetValueOrDefault(b + 1, thickness)) / 2;
-            var (bottom, top) = (Edge(edge.At[0], edge.At[1]), Edge(edge.At[2], edge.At[3]));
-            if (!(bottom > 0) || !(top > 0)) throw Refused($"{what}: wall {wall.Items[SName].Text} has no thickness");
-            parts.Add(new(number, edge.Points, bottom, top, 0, 0, null));
-            if (own.Count > 0) NoSaveShows($"the design section of wall {wall.Items[SName].Text}, whose corners have thicknesses of their own");
+            // The property's own thickness, also where the wall's corners have thicknesses of their own (W-corners of gaps-053: 0.2, not 0.4 and 0.3, 2027-01-01).
+            if (!(thickness > 0)) throw Refused($"{what}: wall {wall.Items[SName].Text} has no thickness");
+            parts.Add(new(number, edge.Points, thickness, thickness, 0, 0, null));
         }
         foreach (var (frame, number) in frames)
         {

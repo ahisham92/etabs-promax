@@ -146,6 +146,8 @@ public static class DesignOverwriteText
         return kept.Count == t.Count ? line : kept.Count == 3 ? null : E2kText.Line(kept);
     }
 
+    static string Mended(string line) => line.Replace("COMPOSITECOLUMNLDATA", "COMPOSITECOLUMNDATA", StringComparison.Ordinal).Replace("\"DCMCBFF\"", "\"DCMCBF\"", StringComparison.Ordinal);
+
     /// <summary>The sections of the text with the model's design overwrites in them. A line the file already had for an object stays,
     /// less the words the model's own rows give. <paramref name="left"/> gets what is not in the text, by its object.</summary>
     internal static List<RawSection> Add(StructuralModel model, List<RawSection> sections, List<string> left)
@@ -200,6 +202,10 @@ public static class DesignOverwriteText
             if (heading.EndsWith("FEM BASED", StringComparison.Ordinal) && result.Exists(s => s.Heading == SlabDefs.StripOverwrites)) after = SlabDefs.StripOverwrites;
             result.Insert(Math.Max(0, result.FindIndex(s => s.After == after)), new RawSection { Heading = heading, After = after, Lines = lines });
         }
+        // Two words ETABS writes and doesn't read back, in lines kept from its own text: with the word it does read, the values come back (OW16, OW39, 2027-01-01).
+        for (var i = 0; i < result.Count; i++)
+            if (result[i].Heading is "STEEL DESIGN OVERWRITES" or "COMPOSITE COLUMN DESIGN OVERWRITES" && result[i].Lines.Any(l => Mended(l) != l))
+                result[i] = new RawSection { Heading = result[i].Heading, After = result[i].After, Lines = [.. result[i].Lines.Select(Mended)] };
         return result;
     }
 }

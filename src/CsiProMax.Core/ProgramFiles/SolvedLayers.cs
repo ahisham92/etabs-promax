@@ -102,12 +102,13 @@ internal static class SolvedLayers
         }
     }
 
-    /// <summary>What one degree stretches and bends the section by when nothing holds it (six); false where nothing in it bends or stretches.</summary>
-    public static bool Freely(SolvedMembers m, Layer[] layers, Span<double> free)
+    /// <summary>What warmth and the strains given to it stretch and bend the section by when nothing holds it (six); false where nothing in it bends or stretches.</summary>
+    public static bool Freely(SolvedMembers m, Layer[] layers, ReadOnlySpan<double> given, Span<double> free)
     {
-        Span<double> d = stackalloc double[64], warm = stackalloc double[8], a = stackalloc double[42];
+        Span<double> d = stackalloc double[64], warm = stackalloc double[8], a = stackalloc double[42], q = stackalloc double[8];
         Stiffness(m, layers, d, warm);
-        for (var i = 0; i < 6; i++) { for (var j = 0; j < 6; j++) a[7 * i + j] = d[8 * i + j]; a[7 * i + 6] = warm[i]; }
+        Holds(m, layers, d, warm, given, q);
+        for (var i = 0; i < 6; i++) { for (var j = 0; j < 6; j++) a[7 * i + j] = d[8 * i + j]; a[7 * i + 6] = q[i]; }
         for (var i = 0; i < 6; i++)
         {
             if (!(a[8 * i] > 1e-12 * d[9 * i])) return false;
@@ -119,6 +120,74 @@ internal static class SolvedLayers
             }
         }
         for (var i = 0; i < 6; i++) free[i] = a[7 * i + 6] / a[8 * i];
+        return true;
+    }
+
+    /// <summary>How many numbers say what an element is warmed and strained by: its degrees, its degrees a length along axis 3 (as they bend it along 11, 22 and 12), and the eight strains given to it, the two shears across it last.</summary>
+    public const int Given = 12;
+
+    /// <summary>
+    /// The eight forces that hold the section against what it is warmed and strained by (<see cref="Given"/>). Each layer is warmed by what the gradient makes of its own place, and
+    /// stretches by its own material (TJ, GT, SU1, SU4 and SJ1 to SJ3 of RS26, SAP2000 26.3, 2027-01-01).
+    /// </summary>
+    private static void Holds(SolvedMembers m, Layer[] layers, ReadOnlySpan<double> d, ReadOnlySpan<double> warm, ReadOnlySpan<double> given, Span<double> q, bool listed = false)
+    {
+        for (var i = 0; i < 8; i++) { q[i] = given[0] * warm[i]; for (var j = 0; j < 8; j++) q[i] += d[8 * i + j] * given[4 + j]; }
+        if (given[1] == 0 && given[2] == 0 && given[3] == 0) return;
+        Span<double> c = stackalloc double[9], hot = stackalloc double[3];
+        foreach (var l in layers)
+        {
+            var mat = m.Materials[l.Material];
+            Plane(mat, l.Angle, c, hot);
+            // what a degree stretches it by each way
+            double a1 = mat.Alpha, a2 = mat.Alpha2, a12 = mat.AlphaS;
+            if (mat.Uniaxial) { var cos = Math.Cos(l.Angle * Math.PI / 180); a1 = a2 = mat.Alpha * (Math.Abs(cos) < 1e-9 ? 1 : cos * cos); a12 = 0; }
+            double two = l.Kind == 0 || listed && l.Kind == 2 ? l.Thickness * l.At : 0, three = l.Kind == 1 ? 0 : l.Thickness * l.At * l.At + (l.Points > 1 ? l.Thickness * l.Thickness * l.Thickness / 12 : 0);
+            for (var i = 0; i < 3; i++) { var s = c[3 * i] * a1 * given[1] + c[3 * i + 1] * a2 * given[2] + c[3 * i + 2] * a12 * given[3]; q[i] += s * two; q[3 + i] -= s * three; }
+        }
+    }
+
+    /// <summary>What an element is warmed and strained by at one of its points, from what it is at its corners.</summary>
+    internal static void At(int corners, ReadOnlySpan<double> each, int g, Span<double> at)
+    {
+        at.Clear();
+        for (var k = 0; k < corners; k++) for (var a = 0; a < Given; a++) at[a] += each[Given * k + a] * (corners == 4 ? SolvedShells.Shape(4, k, SolvedShells.QuadX[g], SolvedShells.QuadY[g]) : k == g ? 2.0 / 3 : 1.0 / 6);
+    }
+
+    /// <summary>
+    /// How far an element's corners go, if nothing holds them, for what is not even over it: as a plain shell's do (<see cref="SolvedShells"/>), its stiffness's answer to what that
+    /// puts on its corners, and what they cannot go by gives no force (RS26, SAP2000 26.3, 2027-01-01). <paramref name="each"/> is <see cref="Given"/> numbers a corner; the movements
+    /// are twelve in the plane, then twelve across it.
+    /// </summary>
+    public static bool Goes(SolvedMembers m, Layer[] layers, int corners, ReadOnlySpan<double> xy, ReadOnlySpan<double> each, Span<double> gone)
+    {
+        Span<double> b = stackalloc double[4 * Parts * Moves], turn = stackalloc double[4 * Moves], change = stackalloc double[Moves], w = stackalloc double[4], d = stackalloc double[64], warm = stackalloc double[8];
+        Span<double> one = stackalloc double[Moves], into = stackalloc double[Moves], push = stackalloc double[Moves], at = stackalloc double[Given], q = stackalloc double[8];
+        gone.Clear();
+        if (!Strains(corners, xy, b, turn, change, w)) return false;
+        Stiffness(m, layers, d, warm);
+        push.Clear();
+        for (var g = 0; g < corners; g++)
+        {
+            At(corners, each, g, at);
+            Holds(m, layers, d, warm, at, q);
+            for (var i = 0; i < 8; i++) for (var k = 0; k < Moves; k++) push[k] += w[g] * b[(8 * g + i) * Moves + k] * q[i];
+        }
+        // the first corner is held, which takes off what moves the element as a whole and strains nothing
+        int half = 3 * corners - 3, left = 2 * half, line = left + 1;
+        int Of(int k) => k < half ? 3 + k : 15 + k - half;
+        Span<double> h = stackalloc double[18 * 19], ways = stackalloc double[left]; ReadOnlySpan<double> none = stackalloc double[Given];
+        for (var i = 0; i < left; i++)
+        {
+            one.Clear(); one[Of(i)] = 1;
+            if (!Joints(m, layers, corners, xy, one[..12], one[12..], none, into[..12], into[12..])) return false;
+            for (var j = 0; j < left; j++) h[line * j + i] = into[Of(j)];
+            h[line * i + left] = push[Of(i)];
+        }
+        // what nothing holds, as the bending of layers that only stretch, goes nowhere
+        for (var i = 0; i < left; i++) if (h[line * i + i] == 0) { h[line * i + i] = 1; h[line * i + left] = 0; }
+        SolvedSolids.Solve(h[..(left * line)], ways);
+        for (var i = 0; i < left; i++) { if (!double.IsFinite(ways[i])) return false; gone[Of(i)] = ways[i]; }
         return true;
     }
 
@@ -235,20 +304,25 @@ internal static class SolvedLayers
     /// <summary>The eight forces at each of the four points, less what warmth alone would give; <paramref name="strain"/>, when asked for, the eight strains that make them.</summary>
     /// <param name="pull">As the pull of a P-delta case has them in the plane: the ties to the shears across whole, not by <see cref="Shared"/>, and less what warmth shears it by across
     /// (WLA of RS23 in the linear case after NP, SAP2000 26.3, to the last digit, 2027-01-01).</param>
-    public static bool Forces(SolvedMembers m, Layer[] layers, int corners, ReadOnlySpan<double> xy, ReadOnlySpan<double> um, ReadOnlySpan<double> ub, double hot, Span<double> f, Span<double> strain = default, bool listed = false, bool pull = false)
+    public static bool Forces(SolvedMembers m, Layer[] layers, int corners, ReadOnlySpan<double> xy, ReadOnlySpan<double> um, ReadOnlySpan<double> ub, ReadOnlySpan<double> given, Span<double> f, Span<double> strain = default, bool listed = false, bool pull = false, ReadOnlySpan<double> each = default)
     {
         Span<double> b = stackalloc double[4 * Parts * Moves], turn = stackalloc double[4 * Moves], change = stackalloc double[Moves], w = stackalloc double[4], d = stackalloc double[64], warm = stackalloc double[8], e = stackalloc double[32];
         if (!Strains(corners, xy, b, turn, change, w)) return false;
         Stiffness(m, layers, d, warm, listed);
         Strained(b, um, ub, e);
+        Span<double> q = stackalloc double[8], at = stackalloc double[Given], more = stackalloc double[8];
+        Holds(m, layers, d, warm, given, q, listed); more.Clear();
         for (var g = 0; g < 4; g++)
-            for (var i = 0; i < 8; i++) { var s = -hot * warm[i]; for (var j = 0; j < 8; j++) s += d[8 * i + j] * e[8 * g + j]; f[8 * g + i] = s; }
+        {
+            if (!each.IsEmpty && g < corners) { At(corners, each, g, at); Holds(m, layers, d, warm, at, more, listed); }
+            for (var i = 0; i < 8; i++) { var s = -q[i] - more[i]; for (var j = 0; j < 8; j++) s += d[8 * i + j] * e[8 * g + j]; f[8 * g + i] = s; }
+        }
         if (pull)
             foreach (var l in layers)
                 if (l.Kind != 1 && m.Materials[l.Material].Sheet is { Ties: { } ties } own)
                     for (var g = 0; g < 4; g++)
                         for (var i = 0; i < 3; i++)
-                            for (var j = 0; j < 2; j++) f[8 * g + i] += (l.Kind == 2 ? 0 : l.Thickness) * ties[2 * i + j] * ((1 - Shared) * e[8 * g + 6 + j] - hot * (j == 0 ? own.Slant.One : own.Slant.Two));
+                            for (var j = 0; j < 2; j++) f[8 * g + i] += (l.Kind == 2 ? 0 : l.Thickness) * ties[2 * i + j] * ((1 - Shared) * e[8 * g + 6 + j] - given[0] * (j == 0 ? own.Slant.One : own.Slant.Two));
         if (!strain.IsEmpty) e.CopyTo(strain);
         return true;
     }
@@ -271,7 +345,7 @@ internal static class SolvedLayers
     }
 
     /// <summary>The force and moment on each corner's movements: in the plane (twelve) and across it (twelve).</summary>
-    public static bool Joints(SolvedMembers m, Layer[] layers, int corners, ReadOnlySpan<double> xy, ReadOnlySpan<double> um, ReadOnlySpan<double> ub, double hot, Span<double> fm, Span<double> fb)
+    public static bool Joints(SolvedMembers m, Layer[] layers, int corners, ReadOnlySpan<double> xy, ReadOnlySpan<double> um, ReadOnlySpan<double> ub, ReadOnlySpan<double> given, Span<double> fm, Span<double> fb, ReadOnlySpan<double> each = default)
     {
         Span<double> b = stackalloc double[4 * Parts * Moves], turn = stackalloc double[4 * Moves], change = stackalloc double[Moves], w = stackalloc double[4], d = stackalloc double[64], warm = stackalloc double[8], e = stackalloc double[32], all = stackalloc double[Moves];
         if (!Strains(corners, xy, b, turn, change, w)) return false;
@@ -279,11 +353,14 @@ internal static class SolvedLayers
         Strained(b, um, ub, e);
         var hold = Turning * (d[0] + d[9] + d[18] + Idle(m, layers));
         all.Clear();
+        Span<double> q = stackalloc double[8], at = stackalloc double[Given], more = stackalloc double[8];
+        Holds(m, layers, d, warm, given, q); more.Clear();
         for (var g = 0; g < 4; g++)
         {
+            if (!each.IsEmpty && g < corners) { At(corners, each, g, at); Holds(m, layers, d, warm, at, more); }
             for (var i = 0; i < 8; i++)
             {
-                var s = -hot * warm[i];
+                var s = -q[i] - more[i];
                 for (var j = 0; j < 8; j++) s += d[8 * i + j] * e[8 * g + j];
                 for (var k = 0; k < Moves; k++) all[k] += w[g] * b[(8 * g + i) * Moves + k] * s;
             }

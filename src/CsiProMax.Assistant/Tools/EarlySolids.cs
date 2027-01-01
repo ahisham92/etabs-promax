@@ -133,7 +133,7 @@ internal static class EarlySolids
         {
             // a load of the history on the elements themselves is not in the modes: its own part, as much as there is of it at every step
             if (history.Loads is null) return null;
-            var own = solved.LoadsOn(history).ConvertAll(l => (Rows: At(solved.Still(), l.Factors), l.Of));
+            var own = solved.LoadsOn(history).ConvertAll(l => (Rows: At(solved.MovedBy(l.Factors), l.Factors), l.Of));
             if (own.Exists(l => l.Rows is null)) return null;
             foreach (var (way, of) in push is null ? [] : history.Ground ?? [])
                 own.Add((Enumerable.Range(0, count).Select(i => { var v = new double[values]; push!(i, way, v); turn?.Invoke(i, v); return v; }).ToArray(), of));
