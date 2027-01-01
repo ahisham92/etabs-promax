@@ -1236,7 +1236,7 @@ Test("results: a table read a load case at a time stops at its budget and keeps 
 Test("results: a large Engine run reads its result tables for at most 6 minutes, then names the rest (Ahmed 2026-12-01)", () =>
 {
     var pack = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "Pack.cs"));
-    Check(pack.Contains("if (kind == \"result\" && PastBudget())"), "the other result tables are read past the budget");
+    Check(pack.Contains("if (kind == \"result\" && PastBudget() || TooSlow(t.Name))"), "the other result tables are read past the budget");
     Check(pack.Contains("if (PastBudget()) { cutForTime.Enqueue(t.Name);"), "the helper windows read past the budget");
     Check(pack.Contains("manifest[\"left_out_for_time\"]"), "the tables left out for time are not named");
     var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "EngineRun.cs"));
