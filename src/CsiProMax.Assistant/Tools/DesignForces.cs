@@ -1,0 +1,347 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Model;
+
+namespace CsiProMax.Assistant.Tools;
+
+/// <summary>
+/// The forces a large ETABS model's beams, columns and braces are designed for ("Design Forces - Beams" and the like), made from the
+/// frame forces already read. ETABS works every combination out again for these tables, whatever is asked for, and did not come back
+/// in 5 minutes (Ahmed 2027-01-01: "Find a way of the slow on beam and brace"). Its own rows of designed models show what they are:
+/// for each frame that was designed and each strength combination of its design, the combination's forces at its stations, a set for
+/// each of the combination's steps, named "ULS1-1", "ULS1-2" and on (<see cref="Sets"/>).
+/// </summary>
+internal static class DesignForces
+{
+    /// <summary>The preferences' way for load cases of several steps that the rules here were found with.</summary>
+    private const string StepByStep = "Step-by-Step - All";
+    private const string StateFile = "design forces.json", Call = "FrameForce";
+    private static readonly string[] Forces = ["P", "V2", "V3", "T", "M2", "M3"];
+    private static CultureInfo Inv => CultureInfo.InvariantCulture;
+
+    /// <summary>A design whose frames are in these tables: its summary tables' first words, its word on a combination, and the start of the names of its own combinations.</summary>
+    private sealed record Design(string Word, string[] Summaries, string Auto, string? Preferences);
+    private static readonly Design[] Designs =
+    [
+        new("Concrete", ["Concrete Beam Design Summary", "Concrete Column Design Summary"], "DConS", "Concrete Frame Design Preferences"),
+        new("Steel", ["Steel Frame Design Summary"], "DStlS", "Steel Frame Design Preferences"),
+        new("Composite", ["Composite Beam Design Summary"], "DCmpS", null),
+        new("Composite Column", ["Composite Column Filled Summary", "Composite Column Encased Summary", "Composite Column Design Summary"], "DCmcS", "Composite Column Design Preferences"),
+    ];
+
+    private sealed record Member(string Story, string Label, string Name);
+
+    /// <summary>The member a table is of ("Beam" of "Design Forces - Beams").</summary>
+    private static string Kind(string table) => table[(table.LastIndexOf(' ') + 1)..].TrimEnd('s');
+
+    /// <summary>Makes the tables a Run does not ask the program for shown from the results folder. What was done, in words.</summary>
+    internal static List<string> Make(ICsiLink link, JsonObject content, string folder, IReadOnlySet<string> calls, StructuralModel model, IReadOnlyDictionary<string, Combos.Def> defs)
+    {
+        var said = new List<string>();
+        if (link.Program.Key != CsiProgram.Etabs.Key || content["manifest"] is not JsonObject manifest || manifest["left_out_for_time"] is not JsonArray cut || content["tables"] is not JsonObject tables) return said;
+        var names = cut.Select(n => n?.ToString() ?? "").Where(ResultsCheck.IsFrameDesignForces).Distinct(StringComparer.Ordinal).ToList();
+        if (names.Count == 0 || !calls.Contains(Call) || NumericResults.Index(folder) is not { } index) return said;
+        // The program's own word for each frame: a column that leans is a column in its tables, and a brace by its shape alone.
+        var kinds = RowsOf(tables["Frame Assignments - Summary"] as JsonObject, "UniqueName", "Type").GroupBy(r => r[0], StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First()[1], StringComparer.Ordinal);
+        foreach (var f in link.Frames()) kinds.TryAdd(f.Name, f.Kind);
+        var made = new JsonObject();
+        foreach (var name in names) made[ResultTools.Norm(name)] = new JsonArray();
+        foreach (var d in Designs)
+        {
+            var members = d.Summaries.SelectMany(s => tables.Where(t => t.Key.StartsWith(s, StringComparison.OrdinalIgnoreCase))).SelectMany(t => Members(t.Value as JsonObject)).DistinctBy(m => m.Name).ToList();
+            if (members.Count == 0) continue;
+            var picked = model.Combos.Where(c => DesignChoices.UsesOf(c, d.Word).Contains("Strength")).Select(c => c.Name).Where(defs.ContainsKey).ToList();
+            // ETABS lists a concrete frame's crack width combinations here too (a designed model of 2026-12-31).
+            var crack = d.Word == "Concrete" ? model.Combos.Where(c => DesignChoices.UsesOf(c, d.Word).Contains("Crack Width")).Select(c => c.Name).Where(defs.ContainsKey).Except(picked).ToList() : [];
+            picked.AddRange(crack);
+            // Without a pick of the engineer's the program makes its own when the design starts.
+            picked.AddRange(defs.Keys.Where(c => c.StartsWith(d.Auto, StringComparison.Ordinal) && c[d.Auto.Length..].All(char.IsAsciiDigit) && !model.Combos.Any(m => m.Name == c)).ToList());
+            if (picked.Count == 0) { said.Add($"Not read: the design forces of {d.Word} design, as the combinations it took are not known."); continue; }
+            var pattern = d.Preferences is null ? 0.75 : tables.Where(t => t.Key.StartsWith(d.Preferences, StringComparison.OrdinalIgnoreCase)).Select(t => First(t.Value as JsonObject, "PatLLF")).FirstOrDefault(v => v is not null) ?? 0.75;
+            var method = d.Preferences is null ? null : tables.Where(t => t.Key.StartsWith(d.Preferences, StringComparison.OrdinalIgnoreCase)).Select(t => RowsOf(t.Value as JsonObject, "MultiMethod").FirstOrDefault()?[0]).FirstOrDefault(v => v is not null);
+            foreach (var name in names)
+            {
+                var of = members.Where(m => string.Equals(kinds.GetValueOrDefault(m.Name), Kind(name), StringComparison.OrdinalIgnoreCase)).ToList();
+                if (of.Count == 0) continue;
+                ((JsonArray)made[ResultTools.Norm(name)]!).Add(new JsonObject
+                {
+                    ["pattern"] = pattern, ["method"] = method ?? StepByStep, ["crack"] = new JsonArray(crack.Select(c => (JsonNode)c).ToArray()), ["combinations"] = new JsonArray(picked.Select(c => (JsonNode)c).ToArray()),
+                    ["members"] = new JsonArray(of.Select(m => (JsonNode)new JsonArray(m.Story, m.Label, m.Name)).ToArray()),
+                });
+            }
+        }
+        var ready = names.Where(n => made[ResultTools.Norm(n)]!.AsArray().Count > 0).ToList();
+        if (ready.Count == 0) return said;
+        File.WriteAllText(Path.Combine(folder, StateFile), new JsonObject { ["stamp"] = index.Stamp, ["tables"] = made, ["loads"] = new JsonObject(model.LoadCases.Select(c => KeyValuePair.Create(c.Name, (JsonNode?)LoadsOf(model, c)))) }.ToJsonString());
+        for (var i = cut.Count - 1; i >= 0; i--) if (ready.Contains(cut[i]?.ToString() ?? "")) cut.RemoveAt(i);
+        if (cut.Count == 0) manifest.Remove("left_out_for_time");
+        if (manifest["deferred"] is not JsonArray later) manifest["deferred"] = later = [];
+        foreach (var n in ready) if (!later.Any(x => x?.ToString() == n)) later.Add((JsonNode)n);
+        said.Add($"{string.Join(", ", ready)}: made from the frame forces of the combinations each design took, without asking {link.Program.Name}, which takes many minutes for them.");
+        return said;
+    }
+
+    private static IEnumerable<string[]> RowsOf(JsonObject? table, params string[] names)
+    {
+        var fields = (table?["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList();
+        var at = names.Select(n => fields.IndexOf(n)).ToArray();
+        return at.Any(a => a < 0) ? [] : (table!["rows"] as JsonArray ?? []).OfType<JsonArray>().Select(r => at.Select(a => r[a]?.ToString() ?? "").ToArray());
+    }
+
+    private static IEnumerable<Member> Members(JsonObject? table) => RowsOf(table, "Story", "Label", "UniqueName").Select(r => new Member(r[0], r[1], r[2]));
+
+    private static double? First(JsonObject? table, string field) => RowsOf(table, field).FirstOrDefault() is { } r && double.TryParse(r[0], NumberStyles.Float, Inv, out var v) ? v : null;
+
+    private const string Live = "live", Reduced = "reduced", Other = "other", Lateral = "lateral", Unknown = "unknown";
+
+    /// <summary>
+    /// What a load case is of, for the second set of a combination with live load (<see cref="Sets"/>). The roof's live load counts as
+    /// live. A wind load leaves the second set out (a design of 2026-12-31); that an earthquake's does is taken from it. What a load of
+    /// another kind does (snow, temperature) is not known, and is said.
+    /// </summary>
+    private static string LoadsOf(StructuralModel model, LoadCase c)
+    {
+        if (EarlyResults.LoadsOf(c) is not { Count: > 0 } loads) return Other;
+        var kinds = loads.Select(l => model.LoadPatterns.FirstOrDefault(p => p.Name == l.Item1)?.Type switch
+        {
+            "Live" or "Roof Live" => Live, "Reducible Live" => Reduced, "Dead" or "Super Dead" or "Other" => Other, "Wind" or "Seismic" => Lateral, _ => Unknown,
+        }).Distinct().ToList();
+        return kinds.Count == 1 ? kinds[0] : kinds.Contains(Lateral) ? Lateral : kinds.Contains(Live) || kinds.Contains(Reduced) ? Unknown : kinds.Contains(Unknown) ? Unknown : Other;
+    }
+
+    /// <summary>The rows of the frame forces of one load case: each frame's places there, and the six forces.</summary>
+    private sealed class At(Dictionary<string, int[]> frames, double[] stations)
+    {
+        public readonly Dictionary<string, int[]> Frames = frames;
+        public readonly double[] Stations = stations;
+    }
+
+    private static string[]? Text(NumericResults.Read r, string n) => r.Texts.FirstOrDefault(x => x.Name == n).Values;
+    private static double[] Number(NumericResults.Read r, string n) => r.Numbers.FirstOrDefault(x => x.Name == n).Values ?? throw new Combos.NotBuilt("the frame forces are not in the form known");
+
+    /// <summary>The rows of one step type ("" for all), by frame, in the order they came.</summary>
+    private static At Places(NumericResults.Read r, string type)
+    {
+        var (obj, step) = (Text(r, "Obj") ?? throw new Combos.NotBuilt("the frame forces are not in the form known"), Text(r, "StepType"));
+        var of = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        for (var i = 0; i < r.Rows; i++)
+        {
+            if (type.Length > 0 && step?[i] != type) continue;
+            if (!of.TryGetValue(obj[i], out var l)) of[obj[i]] = l = [];
+            l.Add(i);
+        }
+        return new At(of.ToDictionary(x => x.Key, x => x.Value.ToArray(), StringComparer.Ordinal), Number(r, "ObjSta"));
+    }
+
+    /// <summary>One set of a member: its number in the combination, and the forces of each station.</summary>
+    private sealed record Set(int Number, double[][] Forces);
+
+    /// <summary>
+    /// The sets of a combination for one member, as ETABS 23.2 lists them (a model of 29 combinations designed in concrete and steel,
+    /// 2027-01-01: 81,130 rows, all the same):
+    /// <list type="bullet">
+    /// <item>load cases with one value only: the sum. With live load and no wind there is a second set, its live load by turns on the
+    /// spans: a beam whose two ends it bends upwards gets the preferences' part (0.75) of V2 and M3 of the live load on the member
+    /// alone, simply supported; a column or brace so bent gets none of the two;</item>
+    /// <item>one load case of several steps, added straight to others of one value: a set for each step;</item>
+    /// <item>any other with a largest and a smallest (an envelope, a spectrum, several steps twice or through another combination): eight
+    /// sets. P and T are the largest in the first four; V3 and M3 in every first two of four, V2 and M2 in every other one, and these
+    /// four change places from half of the clear length on.</item>
+    /// </list>
+    /// </summary>
+    private sealed class Sets
+    {
+        private readonly List<(NumericResults.Read Read, double Factor)> _sum = [], _live = [];
+        private readonly List<NumericResults.Read> _steps = [];
+        private readonly double _stepFactor;
+        private readonly NumericResults.Read? _built;
+        private readonly At _at, _low;
+        private readonly Dictionary<NumericResults.Read, double[][]> _forces = new(ReferenceEqualityComparer.Instance);
+        /// <summary>Whether the combination has a load case of several steps, and whether it has live load of its own.</summary>
+        public bool Stepped { get; private set; }
+        public bool HasLive => _live.Count > 0;
+        /// <summary>Whether it is not known that the program has the same number of sets.</summary>
+        public bool Unsure { get; }
+
+        public Sets(string combo, IReadOnlyDictionary<string, Combos.Def> defs, Func<string, NumericResults.Read> load, Func<string, IReadOnlyList<NumericResults.Read>> steps, Func<string, string> loads)
+        {
+            var leaves = new Dictionary<string, double>(StringComparer.Ordinal);
+            var linear = true;
+            void Down(string name, double by, int deep)
+            {
+                if (deep > 20) throw new Combos.NotBuilt($"the combination {name} holds itself");
+                if (!defs.TryGetValue(name, out var d)) { leaves[name] = leaves.GetValueOrDefault(name) + by; return; }
+                linear &= d.Type == "linear";
+                foreach (var p in d.Parts) Down(p.Name, by * p.Factor, deep + 1);
+            }
+            Down(combo, 1, 0);
+            if (leaves.Count == 0) throw new Combos.NotBuilt($"the combination {combo} has no load case");
+            if (leaves.Keys.FirstOrDefault(c => loads(c) == Reduced) is { } less) throw new Combos.NotBuilt($"{less} is a live load that is reduced in a design, by a factor for each member that is not known here");
+            var reads = leaves.Keys.ToDictionary(c => c, load, StringComparer.Ordinal);
+            var several = reads.Where(r => Text(r.Value, "StepType")?.Any(t => t is not ("" or "Single Value")) == true).Select(r => r.Key).ToList();
+            Stepped = several.Any(c => Text(reads[c], "StepType")!.Any(t => t is not ("" or "Single Value" or "Max")));
+            var direct = several.Count == 1 && linear && defs[combo].Parts.All(p => !defs.ContainsKey(p.Name));
+            var stepped = direct ? steps(several[0]) : [];
+            if (direct && Stepped && stepped.Count < 2) throw new Combos.NotBuilt($"its design has a set for each step of {several[0]}, and the run did not keep the steps one by one");
+            if (linear && several.Count == 0 || stepped.Count > 1)
+            {
+                foreach (var (c, by) in leaves) if (!several.Contains(c)) (stepped.Count == 0 && loads(c) == Live ? _live : _sum).Add((reads[c], by));
+                if (stepped.Count > 0) (_steps, _stepFactor) = ([.. stepped], leaves[several[0]]);
+                else if (_live.Count > 0 && leaves.Keys.Any(c => loads(c) == Lateral)) { _sum.AddRange(_live); _live.Clear(); }
+                Unsure = stepped.Count == 0 && leaves.Keys.Any(c => loads(c) == Unknown);
+                _at = _low = Places(reads.First(r => !several.Contains(r.Key) || reads.Count == 1).Value, several.Count == reads.Count ? "Max" : "");
+                if (several.Count == reads.Count) _at = _low = Places(_steps[0], "");
+                return;
+            }
+            _built = Combos.Build(Call, combo, defs, load);
+            (_at, _low) = (Places(_built, "Max"), Places(_built, "Min"));
+        }
+
+        private double[][] ForcesOf(NumericResults.Read r)
+        {
+            if (_forces.TryGetValue(r, out var f)) return f;
+            return _forces[r] = Forces.Select(n => Number(r, n)).ToArray();
+        }
+
+        private readonly Dictionary<NumericResults.Read, At> _places = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>Adds a load case's forces at the member's stations; false when it was kept without them.</summary>
+        private bool Add(double[][] to, string frame, double[] stations, NumericResults.Read r, double by)
+        {
+            if (!_places.TryGetValue(r, out var at)) _places[r] = at = Places(r, "");
+            if (!at.Frames.TryGetValue(frame, out var rows) || rows.Length != to.Length) return false;
+            var f = ForcesOf(r);
+            for (var i = 0; i < rows.Length; i++)
+            {
+                if (Math.Abs(at.Stations[rows[i]] - stations[i]) > 1e-6 * Math.Max(1, Math.Abs(stations[i]))) return false;
+                for (var k = 0; k < 6; k++) to[i][k] += by * f[k][rows[i]];
+            }
+            return true;
+        }
+
+        private static double[][] Zero(int n) => Enumerable.Range(0, n).Select(_ => new double[6]).ToArray();
+
+        /// <summary>The member's stations and its sets; null when they were not all kept.</summary>
+        public (double[] Stations, List<Set> Of)? For(string frame, bool beam, double pattern)
+        {
+            if (!_at.Frames.TryGetValue(frame, out var rows)) return null;
+            var s = rows.Select(i => _at.Stations[i]).ToArray();
+            var sets = new List<Set>();
+            if (_built is not null)
+            {
+                if (!_low.Frames.TryGetValue(frame, out var low) || low.Length != rows.Length) return null;
+                var f = ForcesOf(_built);
+                var half = (s[^1] - s[0]) / 2;
+                for (var n = 0; n < 8; n++)
+                {
+                    var set = Zero(rows.Length);
+                    for (var i = 0; i < rows.Length; i++)
+                    {
+                        var second = s[i] >= half - 1e-9 * Math.Max(1, Math.Abs(half));
+                        for (var k = 0; k < 6; k++)
+                        {
+                            var most = k is 0 or 3 ? n < 4 : (k is 2 or 5 ? n % 4 < 2 : n % 2 == 0) != second;
+                            set[i][k] = f[k][most ? rows[i] : low[i]];
+                        }
+                    }
+                    sets.Add(new Set(n + 1, set));
+                }
+                return (s, sets);
+            }
+            var sum = Zero(rows.Length);
+            foreach (var (r, by) in _sum) if (!Add(sum, frame, s, r, by)) return null;
+            if (_steps.Count > 0)
+            {
+                for (var n = 0; n < _steps.Count; n++) { var set = sum.Select(x => (double[])x.Clone()).ToArray(); if (!Add(set, frame, s, _steps[n], _stepFactor)) return null; sets.Add(new Set(n + 1, set)); }
+                return (s, sets);
+            }
+            if (_live.Count == 0) return (s, [new Set(1, sum)]);
+            var live = Zero(rows.Length);
+            foreach (var (r, by) in _live) if (!Add(live, frame, s, r, by)) return null;
+            sets.Add(new Set(1, sum.Zip(live, (a, b) => a.Zip(b, (x, y) => x + y).ToArray()).ToArray()));
+            var (first, last, length) = (live[0][5], live[^1][5], s[^1] - s[0]);
+            var none = 1e-9 * live.Max(x => Math.Abs(x[5]));
+            if (first <= none && last <= none && length > 0)
+                for (var i = 0; i < live.Length; i++)
+                    (live[i][1], live[i][5]) = beam ? (pattern * (live[i][1] + (last - first) / length), pattern * (live[i][5] - first - (last - first) * (s[i] - s[0]) / length)) : (0, 0);
+            sets.Add(new Set(2, sum.Zip(live, (a, b) => a.Zip(b, (x, y) => x + y).ToArray()).ToArray()));
+            return (s, sets);
+        }
+    }
+
+    private static JsonObject? State(string folder, string stamp)
+    {
+        try
+        {
+            var f = Path.Combine(folder, StateFile);
+            return File.Exists(f) && JsonNode.Parse(File.ReadAllText(f)) is JsonObject o && o["stamp"]?.GetValue<string>() == stamp ? o : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { return null; }
+    }
+
+    /// <summary>Whether this table of this analysis is shown from the results folder this way.</summary>
+    internal static bool Serves(string folder, string stamp, string name) => ResultsCheck.IsFrameDesignForces(name) && State(folder, stamp)?["tables"]?[ResultTools.Norm(name)] is JsonArray { Count: > 0 };
+
+    /// <summary>One such table for the design combinations asked, in the shape the Viewer reads; those given are added to <paramref name="served"/>.</summary>
+    internal static JsonObject Table(string folder, string stamp, List<string> all, string name, IReadOnlyList<string> cases, List<string> notes, List<string> served, bool text, IReadOnlyDictionary<string, Combos.Def>? defs = null, Func<string, IReadOnlyList<NumericResults.Read>>? steps = null)
+    {
+        var state = State(folder, stamp)!;
+        var designs = state["tables"]![ResultTools.Norm(name)]!.AsArray().Select(d => (
+            Pattern: d!["pattern"]!.GetValue<double>(), Method: d["method"]!.ToString(), Crack: d["crack"]!.AsArray().Select(c => c!.ToString()).ToHashSet(StringComparer.Ordinal), Combos: d["combinations"]!.AsArray().Select(c => c!.ToString()).ToHashSet(StringComparer.Ordinal),
+            Members: d["members"]!.AsArray().Select(m => new Member(m![0]!.ToString(), m[1]!.ToString(), m[2]!.ToString())).ToList())).ToList();
+        var loads = state["loads"]!.AsObject().ToDictionary(l => l.Key, l => l.Value!.ToString(), StringComparer.Ordinal);
+        string[] fields = ["Story", Kind(name), "UniqueName", "Combo", "Station", .. Forces];
+        var rows = new List<string[]>();
+        var solved = SolvedResults.Of(folder);
+        var kept = new Dictionary<string, NumericResults.Read>(StringComparer.Ordinal);
+        NumericResults.Read Load(string c)
+        {
+            if (kept.TryGetValue(c, out var r)) return r;
+            var i = all.IndexOf(c);
+            return i >= 0 && NumericResults.Have(folder, Call, i) ? kept[c] = NumericResults.Load(folder, Call, i) : throw new Combos.NotBuilt($"the frame forces of {c} were not read in the run");
+        }
+        IReadOnlyList<NumericResults.Read> Steps(string c) => solved?.StepsShown(Call, c) is > 1 and var n ? [.. Enumerable.Range(1, n).Select(k => solved.Step(Call, c, k))] : [];
+        static string N(double v) => (Math.Abs(v) < 5e-5 ? 0 : Math.Round(v, 4)).ToString(Inv);
+        var none = new List<string>();
+        foreach (var c in cases)
+        {
+            var of = designs.Where(d => d.Combos.Contains(c)).ToList();
+            if (of.Count == 0 || defs is null)
+            {
+                none.Add(c);
+                served.Add(c);
+                continue;
+            }
+            try
+            {
+                var sets = new Sets(c, defs, Load, steps ?? Steps, x => loads.GetValueOrDefault(x, Other));
+                if (sets.Stepped && of.FirstOrDefault(d => d.Method != StepByStep) is { Method: not null } way) throw new Combos.NotBuilt($"its design takes load cases of several steps by \"{way.Method}\", and only \"{StepByStep}\" is known here");
+                var without = new List<string>();
+                var made = new List<string[]>();
+                foreach (var d in of)
+                    foreach (var m in d.Members)
+                    {
+                        if (sets.For(m.Name, Kind(name) == "Beam", d.Pattern) is not { } got) { without.Add(m.Name); continue; }
+                        foreach (var set in got.Of)
+                            for (var i = 0; i < set.Forces.Length; i++) made.Add([m.Story, m.Label, m.Name, $"{c}-{set.Number.ToString(Inv)}", N(got.Stations[i]), .. set.Forces[i].Select(N)]);
+                    }
+                rows.AddRange(made);
+                if (without.Count > 0) notes.Add($"{name} for {c} is without frame {string.Join(", ", without.Take(8))}{(without.Count > 8 ? $" and {without.Count - 8} more" : "")}: the run did not keep the forces there in each of its load cases.");
+                if (sets.Unsure || sets.HasLive && of.Any(d => d.Crack.Contains(c))) notes.Add($"{name} for {c}: not proven (it has a load of a kind that was not in the designs this was held against).");
+                served.Add(c);
+            }
+            catch (Exception ex) when (ex is Combos.NotBuilt or IOException) { notes.Add($"{name} for {c} is not given: {ex.Message}."); }
+        }
+        if (none.Count > 0)
+        {
+            var some = designs.SelectMany(d => d.Combos).Distinct().ToList();
+            notes.Add($"{name} has no rows for {string.Join(", ", none.Take(3))}{(none.Count > 3 ? $" and {none.Count - 3} more" : "")}: no design of these members took {(none.Count > 1 ? "them" : "it")}. Choose one of the {some.Count} combinations they were designed for, such as {string.Join(", ", some.Take(3))}.");
+        }
+        return new JsonObject
+        {
+            ["name"] = name, ["fields"] = new JsonArray(fields.Select(f => (JsonNode)f).ToArray()),
+            [text ? "text" : "rows"] = text ? string.Join('\n', rows.Select(r => string.Join('\t', r))) : new JsonArray(rows.Select(r => (JsonNode)new JsonArray(r.Select(x => (JsonNode)x).ToArray())).ToArray()),
+        };
+    }
+}

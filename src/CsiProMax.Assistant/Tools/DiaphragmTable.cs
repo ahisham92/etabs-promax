@@ -172,7 +172,7 @@ internal static class DiaphragmTable
         var floors = Floors(link, content, solved);
         if (floors.Joints.Count == 0) return said;
         // not left to the comparison below: the case it is made on could be one that hardly loads the ramp
-        if (floors.Sloping is { } ramp) { said.Add($"{name} is read from {program}: a slab slopes between 17 and 30 degrees (element {ramp}), and it is not known whether {program} takes it for a wall."); return said; }
+        if (floors.Sloping is { } ramp) { said.Add($"{name} is read from {program}: a slab or wall slopes 20 degrees, give or take 0.1 (element {ramp}), and it is not known whether {program} takes it for a wall."); return said; }
 
         var places = Held(link, content, "Objects and Elements - Joints");
         var pf = places.Fields.ToList();
