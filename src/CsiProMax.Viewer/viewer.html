@@ -30850,20 +30850,20 @@ function matTimeCurve(code, item, v, fc, E, h, t0, from, to) {
     const g = t => t / (n("A") + n("Beta") * t);
     if (item === matTimeItems[0]) return on(t => g(t) * fc, 0.001);
     if (item === matTimeItems[1]) return on(t => Math.sqrt(g(t)) * E, 0.001);
-    // Seen equal: moist cured and loaded at 7 days, in 40% humidity or more. The rest is ACI 209R-92's own: the age at loading (2.5.1: 1.25 t^-0.118 moist, 1.13 t^-0.094 steam
-    // cured, over its value at 7 days and at 1 to 3, where ETABS's is 1), steam's 55 days (2.5.2), and humidities and sand outside those (2.5.4, 2.6.4). // ETABS itself
+    // ETABS 23.2's own numbers (gap 85, 2027-01-02): the age at loading is 2.5.1 as written, 1.25 t^-0.118 past 7 days moist cured and 1.13 t^-0.094 past 3 days steam cured, and 1 up to
+    // there; humidity's factor is 1 up to 40% (2.5.4, 2.6.4) and the formula only above it, so both take a small step. Not seen: an age under 7 days, humidity over 80%, other sand. // ETABS itself
     const steam = v.CuringType === "Steam";
     if (item === matTimeItems[3]) {
       // The humidity factor is 1.40 - 0.0102 RH: 1.40 - 0.010 RH came out 1% above ETABS's three numbers (2027-01-01). Another curing, humidity or sand was not seen.
       const s = n("ShrinkStart"); if (!(h > 0)) return null;
-      const fa = n("FineAgg"), u = 780e-6 * (rh > 80 ? 3 - 0.03 * rh : 1.4 - 0.0102 * Math.max(40, rh)) * 1.2 * Math.exp(-0.00472 * h / 2) * (0.89 + 0.041 * n("SlumpIn")) * (fa > 50 ? 0.9 + 0.002 * fa : 0.3 + 0.014 * fa) * (0.75 + 0.00036 * n("CementCont")) * (0.95 + 0.008 * n("AirContent"));
+      const fa = n("FineAgg"), u = 780e-6 * (rh > 80 ? 3 - 0.03 * rh : rh > 40 ? 1.4 - 0.0102 * rh : 1) * 1.2 * Math.exp(-0.00472 * h / 2) * (0.89 + 0.041 * n("SlumpIn")) * (fa > 50 ? 0.9 + 0.002 * fa : 0.3 + 0.014 * fa) * (0.75 + 0.00036 * n("CementCont")) * (0.95 + 0.008 * n("AirContent"));
       return on(t => t > s ? u * (t - s) / ((steam ? 55 : 35) + t - s) : 0);
     }
     if (item !== matTimeItems[2] || !(t0 > 0) || !(h > 0)) return null;
-    const k = 2.35 * (steam ? t0 <= 3 ? 1 : P(t0 / 3, -0.094) : P(t0 / 7, -0.118)) * (rh < 40 ? 1 : 1.27 - 0.0067 * rh) * 2 / 3 * (1 + 1.13 * Math.exp(-0.0213 * h / 2)) * (0.82 + 0.067 * n("SlumpIn")) * (0.88 + 0.0024 * n("FineAgg")) * Math.max(1, 0.46 + 0.09 * n("AirContent"));
+    const k = 2.35 * (steam ? t0 <= 3 ? 1 : 1.13 * P(t0, -0.094) : t0 <= 7 ? 1 : 1.25 * P(t0, -0.118)) * (rh <= 40 ? 1 : 1.27 - 0.0067 * rh) * 2 / 3 * (1 + 1.13 * Math.exp(-0.0213 * h / 2)) * (0.82 + 0.067 * n("SlumpIn")) * (0.88 + 0.0024 * n("FineAgg")) * Math.max(1, 0.46 + 0.09 * n("AirContent"));
     return on(t => t > t0 ? k * P(t - t0, 0.6) / (10 + P(t - t0, 0.6)) : 0);
   }
-  // The six below: ETABS's own largest values of all four curves (P6, 2027-01-01). A lightweight concrete goes by its code's own factors, not seen in ETABS: EN 1992-1-1 11.3.3
+  // The six below: ETABS's own largest values of all four curves (P6, 2027-01-01). A lightweight concrete goes by its code's own factors, seen in ETABS for creep and shrinkage in both grades (2027-01-02): EN 1992-1-1 11.3.3
   // and MC2010 5.1.9.4: creep times (density / 2200)^2, 1.3 more in the low grades; shrinkage 1.5 times in the low grades, 1.2 in the others. The other codes have none.
   const light = v.LtwtGrade ? {low: /lower|^LC ?8\b/i.test(v.LtwtGrade), d: P((n("LtwtDensity") || 2200) / 2200, 2)} : null, lc = light ? light.d * (light.low ? 1.3 : 1) : 1, ls = light ? light.low ? 1.5 : 1.2 : 1;
   const x = rh / 100, s = n("ShrinkStart") || 0, at2 = matTimeItems.indexOf(item), cem = v.CementType, exp = Math.exp, rt = Math.sqrt;
@@ -30880,8 +30880,8 @@ function matTimeCurve(code, item, v, fc, E, h, t0, from, to) {
       return on(t => t > t0 ? k * P((t - t0) / (bh + t - t0), 0.3) : 0);
     }
     const kh = h <= 100 ? 1 : h < 200 ? 1 - 0.0015 * (h - 100) : h < 300 ? 0.85 - 0.001 * (h - 200) : h < 500 ? 0.75 - 0.00025 * (h - 300) : 0.7;
-    const dry = ls * 0.85 * (220 + 110 * c[2]) * exp(-c[3] * fm / 10) * 1e-6 * 1.55 * (1 - x * x * x) * kh, own = 2.5 * Math.max(0, fc - 10) * 1e-6;
-    return on(t => t > s ? dry * (t - s) / (t - s + 0.04 * rt(h * h * h)) + own * (1 - exp(-0.2 * rt(t))) : 0);
+    const dry = 0.85 * (220 + 110 * c[2]) * exp(-c[3] * fm / 10) * 1e-6 * 1.55 * (1 - x * x * x) * kh, own = 2.5 * Math.max(0, fc - 10) * 1e-6;
+    return on(t => t > s ? ls * (dry * (t - s) / (t - s + 0.04 * rt(h * h * h)) + own * (1 - exp(-0.2 * rt(t)))) : 0); // a light concrete's factor on the whole, as ETABS has it
   }
   if (code === "CEB-FIP 2010") { // fib Model Code 2010, 5.1.9.1, 5.1.9.3 and 5.1.9.4
     const fm = fc + 8, b = grown(mc[0]), a = rt(35 / fm);
