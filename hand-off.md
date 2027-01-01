@@ -18,6 +18,49 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.5.1 (2027-01-01, values in other units corrected, and what was finished since 0.5.0, on Ahmed's ask): PR 1335, 1345, 1347, 1348, 1351 to 1355, 1357 to 1359 (joined in PR 1352 and 1356)
+
+This release corrects values that earlier versions showed or saved in the wrong units, and adds what was finished since 0.5.0. **Please read the first list and check your models.**
+
+**1. Faults of earlier versions, corrected here. Check these**
+- **Values in other units than the model's own** (ETABS, SAP2000 and SAFE models, 0.4.68 to 0.5.0). When the Engine showed a model in other units, these stayed as they were: link stiffness and damping, point, line and area springs, partial fixity, added masses, panel zones, hinge scale factors, SAP2000's cable, link and solid loads, and the acceleration factors of response spectrum and time history cases. Some code coefficients (Fa of a SAP2000 seismic load, e1 of a wind load) were converted when they should not be. A value typed, read or exported that way is wrong by the units' factor, 1000 between mm and m. A model only opened and saved is right. *Check* these values in the program, in every model where you typed them or exported them while other units were shown. Correct the wrong ones and run again.
+- **Results in the wrong units from ETABS** (the first version with it is not known). After a model was opened through CSI ProMax in an ETABS window that already held another one, ETABS could give forces, displacements and lengths 1000 times off. Its tables were right. A normal Run opens its own window and has not been seen with it. *Check* results read that way against ETABS's own tables. Results an older version saved that way are refused only where their frame stations show it.
+- **ETABS: forces of a modal case** (0.4.0 to 0.5.0). The Engine mixed the member forces and joint reactions of all modes, in the force diagrams, the diagram of a beam or column, its information window, the reactions drawing, and the virtual work and energy diagrams of a modal case. Mode shapes, displacements and Show Tables were right, and so was SAP2000. *Look at these again* if you used them.
+- **ETABS: a tendon span of type Linear** (0.4.113 to 0.5.0; before 0.5.0 only for a tendon that came from a text file) was saved into the .EDB under a number ETABS does not use for it. *Do again:* open the file here, set the span to Linear again and save.
+- **ETABS: tendons in a model in mm.** The minimum radius, and the losses of the methods not used, were written in m. A tendon changed in the Engine also lost its GUID. *Check* them in ETABS.
+- **ETABS: forces of a design strip in an envelope combination** were added up from the strip's own forces; ETABS makes them from the floor's. *Check* such envelopes against ETABS's table.
+- **SAP2000: a channel, tee or angle resized in the Engine** kept its old warping constant, centre of gravity and shear centre in the .sdb (0.5.0 and earlier). *Do again:* set the size again in this version, or look at the section in SAP2000.
+- **SAP2000: double angles and double channels** were read as General sections, and went so into an .s2k. The .sdb itself was not changed. *Do again:* export the .s2k again.
+
+**2. Known limits of 0.5.0, corrected here**
+- Section cuts of an ETABS model that was already run are there again.
+- A new ETABS column, wall or brace at the base gets ETABS's own support, and a new wall's local axis 1 runs as ETABS gives it.
+- A model with a new tendon of two or more spans saves into the .EDB (0.5.0 refused it).
+- The Start Page shows every template's picture, also in the dark theme.
+- An .e2k no longer says that a special moment beam's type was left out when it is in the file.
+
+**3. New**
+- **New ETABS and SAP2000 models save as .EDB and .SDB.** Up to 0.5.0 they were refused. A model saved with nothing drawn takes its first column, beam and slab in a later save.
+- **Results after a Run come from the program's own result files** for spectra, time histories, pushovers, and every step of wind and seismic loads of several steps; also piers, spandrels, stories, section cuts, strips, and SAP2000's solids and plane areas. They were compared with ETABS 23.2 and SAP2000 26.3 on solved test models, with no true difference.
+- **Diaphragm Forces with ramps** are worked out as ETABS does, equal in 3,551 rows of two models.
+- **Tendons and slab layouts.** All eleven span types of ETABS, the vertical profile form with its tendon layer and minimum radius, and strips, support lines, panels and quick tendons laid out as ETABS 23.2 does.
+- **Display forms** as the programs' pictures: the diagram of a beam or column, Plot Functions, tendon loads, gauges, named displays, crosshairs and Measure, and SAP2000's pushover, spectrum and hinge windows, and ETABS's energy, hinge and link hysteresis windows.
+- **Converted wall hinges** of ETABS can be changed, copied, renamed and deleted.
+- **Help > Documentation** is laid out as in ETABS and SAP2000, with their own Help on F1.
+- **ETABS's own buttons** in the toolbars that start off, and the extruded shapes of SAP2000 as it draws them.
+
+**4. Not proven yet**
+- **No file saved by this version has been opened in ETABS, SAP2000 or SAFE yet.** That includes new models, and files with changed wall hinges. Our own reader read them back, and many were compared with the programs' own saves. Keep a copy, and open the file in the program before you go on.
+- The correction for ETABS answering in the wrong units was tried on a stand-in for ETABS, not in ETABS.
+- SAP2000's Response Spectrum Curves, Plot Functions and Hinge Results are laid out from its pictures; their numbers were checked only on ETABS's results.
+- SAFE's tendons along strips, support lines and beams; opening a manual in Help > Documentation.
+- Spandrels and section cuts step by step, SAP2000's and SAFE's steps of a load of several, and a Run on a PC that shows the steps.
+- How long the fast results take on a large model.
+- **SAFE:** no SAFE has opened or run a file of this version, and SAFE's design results are not proven.
+- **ETABS 24:** nothing of it has run in ETABS 24 itself.
+
+The full list, with what would prove each, is [docs/NOT-PROVEN.md](docs/NOT-PROVEN.md). The other limits of 0.5.0 are in its own notes below.
+
 ### 0.5.0 (2027-01-01, everything on the two lists for ETABS and SAP2000, on Ahmed's ask for one publish): PR 1273 to 1344
 
 The two lists of work for ETABS 23.2 and SAP2000 26.3 are done: files, forms, runs and results, and the new tools below. The programs opened and saved several hundred files the Engine wrote, and large models were run and compared with the programs' own results. **Many faults of earlier versions are corrected, and some of them gave a wrong model or wrong values: please read the first two lists.**
