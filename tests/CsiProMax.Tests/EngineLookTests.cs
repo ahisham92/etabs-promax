@@ -193,9 +193,9 @@ static class EngineLookTests
             foreach (var bar in Regex.Matches(Regex.Match(page, @"const etoBarNames = \[(.*?)\];").Groups[1].Value, "\"(.*?)\"").Select(m => m.Groups[1].Value))
                 Check(Regex.IsMatch(page, $@"shown\.{bar}\b|const etoMenuBars = \{{.*""?{bar}""?: \["), "ticking " + bar + " shows nothing");
             // The buttons read off ETABS's own toolbars: each stands for a command that is in a menu.
-            var own = page[page.IndexOf("const etoBarButtons = {", StringComparison.Ordinal)..page.IndexOf("function etoFindItem", StringComparison.Ordinal)];
-            var acts = Regex.Matches(own, @"\[""(m:[\w:]+)""").Select(m => m.Groups[1].Value).ToList();
-            Check(acts.Count == 54 && acts.Distinct().Count() == 54, acts.Count + " buttons, not ETABS's 8, 22, 10 and 14");
+            var own = page[page.IndexOf("const etoBarButtons = {", StringComparison.Ordinal)..page.IndexOf("// The View toolbar's switches: which", StringComparison.Ordinal)];
+            var all = Regex.Matches(own, @"\[""([^""]+:[^""]+|showAll)"", ""[^""]+""\]").Select(m => m.Groups[1].Value).ToList(); var acts = all.Where(x => !x.StartsWith("vis:", StringComparison.Ordinal) && !x.StartsWith("off:", StringComparison.Ordinal)).ToList();
+            Check(all.Count == 90 && all.Distinct().Count() == 90, all.Count + " buttons, not ETABS's 8, 22, 10, 14, 21 and 15");
             foreach (var act in acts) Check(page.Replace(own, "").Contains($"\"{act}\"", StringComparison.Ordinal) || page.Replace(own, "").Contains($"\"{act[(act.LastIndexOf(':') + 1)..]}\"", StringComparison.Ordinal), act + " is in no menu");
         });
 

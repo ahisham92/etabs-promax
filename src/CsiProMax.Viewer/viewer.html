@@ -700,7 +700,7 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:1px d
 #icons,#strip{background:var(--bars)}
 #icons .grow,#strip .grow{background:var(--w-gap);align-self:stretch;margin:-3px 0}
 #icons[hidden],#strip[hidden],#iconsMore[hidden]{display:none}
-#iconsMore{background:var(--bars);padding:2px 4px}#iconsMore .set{display:flex;flex-wrap:wrap;gap:1px}#iconsMore .ib .pic{width:18px;height:18px;display:block}#iconsMore .ib .pic svg{width:18px;height:18px}
+#iconsMore{background:var(--bars);padding:2px 4px}#iconsMore .set{display:flex;flex-wrap:wrap;gap:1px}#iconsMore .ib .pic{width:18px;height:18px;display:block}#iconsMore .ib .pic svg{width:18px;height:18px}.ib.visdd{min-width:0;width:12px;padding:0;font-size:9px}
 .kbpage{display:grid;grid-template-columns:1fr 1fr 80px;gap:4px 12px}.kbpage>div{display:flex;flex-direction:column;gap:4px;min-width:0}.kbpage b{color:var(--group);font-weight:400}.kbpage select,.kbpage input{width:100%;box-sizing:border-box}.dlg .kbpage select,.kbcmds{height:170px;flex:none}
 .kbcmds{overflow:auto;border:1px solid var(--line);background:var(--field);outline:0}.kbcmds div{display:flex;align-items:center;gap:5px;padding:1px 4px;white-space:nowrap}.kbcmds div.on{background:#0078d7;color:#fff}.kbcmds .pic{width:16px;height:16px;flex:none}.kbcmds .pic svg{width:16px;height:16px}.kbdo{padding-top:17px}
 #icons .gap{width:44px}#icons .tset{flex:0 1 auto;min-width:0}
@@ -6980,6 +6980,7 @@ function syncTools() {
   for (const v of panes) { v.el.classList.toggle("panning", tool === "pan"); v.el.classList.toggle("zooming", tool === "zoom"); v.el.classList.toggle("turning", tool === "orbit"); }
   document.querySelectorAll('[data-act^="d:"]').forEach(b => b.classList.toggle("on", b.dataset.act === tool));
   for (const k of Object.keys(opt)) on(`[data-act="o:${k}"]`, opt[k]);
+  document.querySelectorAll('#iconsMore [data-act^="vis:"],.tset [data-act^="vis:"]').forEach(b => b.classList.toggle("on", visOn(b.dataset.act.slice(4))));
   on('[data-act="persp"]', p.mode === "3d" && !!p.cam.persp);
   on('[data-act="bg"]', bg === "black");
   on('[data-act="plot"]', p.mode === "plot");
@@ -7064,6 +7065,7 @@ function act(name) {
   hideMenus();
   activeView(); // menus act on the active window's display options
   if (name.startsWith("r:")) return setRes(name.slice(2));
+  if (name.startsWith("vis:")) return visToggle(name.slice(4));
   if (name.startsWith("o:")) {
     const k = name.slice(2); opt[k] = !opt[k]; if (k === "extrude") opt.extrudeA = opt.extrude;
     // The Options menu's switches apply to every window (the rest of each window's options stay its own).
@@ -18788,9 +18790,8 @@ const etoBarNames = ["Draw", "Select", "Snap", "Assign Joint", "Assign Frame", "
 const etoBarDefault = {Draw: true, Select: true, Snap: true, Standard: true, Design: true};
 function etoBarsOn() { try { return etoLocal.toolbars || etoBarDefault; } catch (e) { return {Draw: true, Select: true, Snap: true, Standard: true, Design: true}; } } // read before the options are, at the first drawing
 // The toolbars that start off stand in a row under the toolbar, in ETABS 23.2's order and with its own buttons, groups and tips
-// (read off ETABS on the PC, Ahmed 2026-12-31): each button is [command, tip], 0 a line between groups. The last three of Assign
-// Frame and all of Assign Shell showed no tip there: they are named by the same pictures in ETABS's own menus. View and Define,
-// and SAFE where a command is not in its menus, have the menu's own commands.
+// (all 90 read off ETABS on the PC, Ahmed 2026-12-31): each button is [command, tip], 0 a line between groups. In SAFE a
+// command that is not in its menus is left out.
 const etoMenuBars = {"Assign Joint": ["Assign", "Joint"], Edit: ["Edit"], "Assign Frame": ["Assign", "Frame"], "Assign Shell": ["Assign", "Shell"], View: ["View"], Define: ["Define"]};
 const etoBarButtons = {
   "Assign Joint": [["m:eta:jDiaphragms", "Assign Diaphragm..."], ["m:eta:jPanelZone", "Assign Panel Zone..."], ["m:eta:jRestraints", "Assign Restraints (Supports)..."], ["m:eta:jSprings", "Assign Point Springs..."], ["m:eta:jMass", "Assign Additional Point Mass..."], 0,
@@ -18800,10 +18801,34 @@ const etoBarButtons = {
     ["m:ete:divide", "Divide Frames..."], ["m:ete:join", "Join Frames"], ["m:ete:reverse", "Reverse Frame Connectivity"], 0, ["m:ete:divShells", "Divide Shells..."], ["m:ete:mergeShells", "Merge Shells"], ["m:ete:expand", "Expand/Shrink Shells..."],
     ["m:ete:splitEdges", "Split Shell Edges"], ["m:ete:removeJoints", "Remove Joints from Shells"], ["m:ete:chamfer", "Chamfer Slab Corners..."], ["m:ete:reverseWall", "Reverse Wall Local 3 Axis"], ["m:ete:wallOpenings", "Divide Walls for Openings"]],
   "Assign Frame": [["m:eta:fSection", "Assign Frame Section..."], ["m:eta:fReleases", "Assign Frame Releases/Partial Fixity..."], ["m:eta:fOffsets", "Assign Frame End (Length) Offsets..."], ["m:eta:fStations", "Assign Frame Output Stations..."], ["m:eta:fAxes", "Assign Frame Local Axes..."], 0,
-    ["m:eta:fSprings", "Assign Line Springs..."], ["m:eta:fMass", "Assign Additional Line Mass..."], 0, ["m:eta:flPoint"], ["m:eta:flDistributed"], ["m:eta:flTemp"]],
-  "Assign Shell": [["m:eta:aSlab"], ["m:eta:aDeck"], ["m:eta:aWall"], ["m:eta:aOpenings"], ["m:eta:aDiaphragms"], ["m:eta:aAxes"], 0, ["m:eta:aPier"], ["m:eta:aSpandrel"], 0, ["m:eta:aSprings"], ["m:eta:aMass"], 0,
-    ["m:eta:alLoadSets"], ["m:eta:alUniform"], ["m:eta:alNonUniform"], ["m:eta:alTemp"]],
+    ["m:eta:fSprings", "Assign Line Springs..."], ["m:eta:fMass", "Assign Additional Line Mass..."], 0, ["m:eta:flPoint", "Assign Frame Point Load..."], ["m:eta:flDistributed", "Assign Frame Distributed Load..."], ["m:eta:flTemp", "Assign Frame Temperature..."]],
+  "Assign Shell": [["m:eta:aSlab", "Assign Slab Section..."], ["m:eta:aDeck", "Assign Deck Section..."], ["m:eta:aWall", "Assign Wall Section..."], ["m:eta:aOpenings", "Assign Opening..."], ["m:eta:aDiaphragms", "Assign Diaphragm..."], ["m:eta:aAxes", "Assign Local Axes..."], 0, ["m:eta:aPier", "Assign Pier Label..."], ["m:eta:aSpandrel", "Assign Spandrel Label..."], 0, ["m:eta:aSprings", "Assign Area Springs..."], ["m:eta:aMass", "Assign Additional Area Mass..."], 0,
+    ["m:eta:alLoadSets", "Assign Uniform Load Sets..."], ["m:eta:alUniform", "Assign Uniform Load..."], ["m:eta:alNonUniform", "Assign Non-uniform Load..."], ["m:eta:alTemp", "Assign Temperature..."]],
+  View: [["o:grid", "Set Grid System Visibility..."], ["o:axes", "Show Axes"], 0, ["m:etv:only", "Show Selected Objects Only"], ["m:etv:invert", "Invert Visibility of Objects"], ["m:etv:hide", "Make Selected Objects Invisible"], ["m:etv:restore", "Restore Visibility of Previous Selection"], ["showAll", "Show All Objects"], 0,
+    ["vis:joint", "Toggle Joint Visibility"], ["vis:frame", "Toggle Frame Visibility"], ["vis:area", "Toggle Area Visibility"], ["vis:link", "Toggle Link Visibility"], ["vis:slabpanel", "Toggle Slab Panel Visibility"], ["vis:line_gauge", "Toggle Line Strain Gauge Visibility"], ["vis:quad_gauge", "Toggle Quad Strain Gauge Visibility"], 0,
+    ["vis:layerA", "Toggle Layer A Visibility"], ["vis:layerB", "Toggle Layer B Visibility"], ["vis:layerO", "Toggle Layer Other Visibility"], 0, ["vis:tendon", "Toggle Tendon Visibility"], ["vis:strip", "Toggle Strip Visibility"], ["vis:rebar", "Toggle Slab Rebar Visibility"], ["vis:supportline", "Toggle Support Line Visibility"]],
+  Define: [["m:materials", "Define Material Properties..."], ["m:frameSections", "Define Frame Sections..."], ["m:shellSections", "Define Slab Sections..."], ["m:decks", "Define Deck Sections..."], ["m:wallSections", "Define Wall Sections..."], ["m:rebarSizes", "Define Reinforcing Bar Sizes..."], ["m:links", "Define Link/Support Properties..."],
+    ["off:freq", "Define Frequency Dep. Link Properties..."], ["m:dt:Panel Zone Property Definitions|Panel Zone Property Definitions - User Nonlinear Data", "Define Panel Zone..."], 0, ["m:fnRS", "Define Response Spectrum Function..."], ["m:fnTH", "Define Time History Function..."], 0, ["m:mass", "Define Mass Source..."], 0,
+    ["m:patterns", "Define Load Patterns..."], ["m:cases", "Define Load Cases..."], ["m:combos", "Define Load Combinations..."]],
 };
+// The View toolbar's switches: which objects the active window draws. Frames and areas have a list of their kinds beside them
+// (the kinds of Set View Options; ETABS's own two lists were not seen open).
+const visKinds = {joint: ["joint"], frame: ["column", "beam", "brace", "nullframe"], area: ["floor", "ramp", "wall", "opening", "nullarea", "wallstack"]};
+const visLists = {frame: [["Columns", "column"], ["Beams", "beam"], ["Braces", "brace"], ["All Null Frames", "nullframe"]], area: [["Floors", "floor,ramp"], ["Walls", "wall"], ["Openings", "opening"], ["All Null Shells", "nullarea"], ["Wall Stacks", "wallstack"]]};
+const visParts = k => visKinds[k] || k.split(",");
+const visOn = k => k === "joint" ? !!opt.joints && !hidden.kind.has("joint") : visParts(k).some(x => !hidden.kind.has(x));
+function visToggle(k) {
+  const on = !visOn(k); if (k === "joint") opt.joints = on;
+  visParts(k).forEach(x => on ? hidden.kind.delete(x) : hidden.kind.add(x));
+  hiddenVersion++; saveView(); buildTree(); syncTools(); draw();
+}
+const visPics = (() => {
+  const l = (d, w = 1.4, c = "#2C3849") => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}"/>`, box = (x, y, w, h, f = "#C9DCEF") => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}" stroke="#2C3849"/>`;
+  const word = (t, x, n) => `<text x="${x}" y="17" font-family="Segoe UI, sans-serif" font-size="${n}" font-weight="600" fill="#2C3849">${t}</text>`, layer = t => box(5.5, 1.5, 13, 13) + box(1.5, 5.5, 13, 13, "#E8F0F8") + word(t, 4.4, 11);
+  return {joint: `<circle cx="7" cy="14" r="3" fill="#C8141E"/>`, frame: l("M2 7 L12 18", 2), area: box(2, 7, 14, 11), link: l("M2 8 L7 12 M10 14 L15 18 M6 15 L11 10"), slabpanel: [2, 9].map(x => [6, 13].map(y => box(x, y, 6, 6)).join("")).join(""), line_gauge: word("LG", 1, 11), quad_gauge: word("QG", 0, 11),
+    layerA: layer("A"), layerB: layer("B"), layerO: layer("O"), tendon: l("M1 11 C5 18 8 18 10 14 C12 10 15 10 19 15", 1.8), strip: `<path d="M6 6 H13 L17 18.5 H2 Z" fill="#C9DCEF" stroke="#2C3849"/>` + l("M9.5 5 V19", 1), rebar: box(1, 11, 18, 6) + l("M2 15 H18", 1.6, "#8b5a2b"), supportline: l("M3 13 H17", 1.8) + `<circle cx="3" cy="13" r="2.2" fill="#C8141E"/><circle cx="17" cy="13" r="2.2" fill="#C8141E"/>`};
+})();
+const visTick = k => /^layer/.test(k) ? "" : `<path d="M12.5 3.5 L14.5 6 L18.5 1" fill="none" stroke="#2C3849" stroke-width="1.6"/>`;
 // The menu command a button stands for, with its place in the menus, which gives its icon.
 function etoFindItem(act) { let hit = null; const walk = (list, at) => { for (const i of list || []) { if (hit) return; if (!i) continue; if (Array.isArray(i[1])) walk(i[1], at + ">" + i[0]); else if (i[1] === act) hit = [i, at]; } }, m = menus(); for (const k in m) walk(m[k], k); return hit; }
 function etoBars() {
@@ -18814,14 +18839,19 @@ function etoBars() {
   const m = menus(), line = `<span class="sep"></span>`, html = own ? Object.keys(etoMenuBars).filter(n => on[n]).map(n => {
     const [menu, sub] = etoMenuBars[n]; let list = m[menu] || []; if (sub) list = (list.find(i => i && i[0] === sub) || [0, []])[1];
     const pic = (i, path, tip) => `<button class="ib" data-act="${esc(i[1])}" title="${esc((tip || i[0]) + (kbShown(i) ? " (" + kbShown(i) + ")" : ""))}">${menuPic(i, path) || esc(i[0].slice(0, 2))}</button>`;
-    const own = (etoBarButtons[n] || []).map(x => { if (!x) return line; const at = etoFindItem(x[0]); return at ? pic(at[0], at[1], x[1] || (at[1].endsWith(" Loads") ? at[1].slice(7) + ": " : "") + at[0][0]) : ""; }).filter(Boolean).filter((x, i, all) => x !== line || (i && i < all.length - 1 && all[i - 1] !== line));
+    const own = (etoBarButtons[n] || []).map(x => { if (!x) return line; const k = x[0].slice(x[0].indexOf(":") + 1);
+      if (x[0] === "off:freq") return program === "etabs" ? `<button class="ib" disabled title="${esc(x[1])}"><i class="pic">${useIcon("x-link-frequency")}</i></button>` : "";
+      if (program !== "etabs" && /^(slabpanel|supportline|line_gauge|quad_gauge)$/.test(k)) return ""; // they switch nothing off in SAFE
+      if (x[0].startsWith("vis:")) return `<button class="ib" data-act="${x[0]}" title="${esc(x[1])}"><i class="pic"><svg class="ci" viewBox="0 0 20 20">${visPics[k]}${visTick(k)}</svg></i></button>${visLists[k] ? `<button class="ib visdd" data-vis="${k}" title="${esc(x[1])}: which kinds">&#9662;</button>` : ""}`;
+      const at = etoFindItem(x[0]); return at ? pic(at[0], at[1], x[1]) : ""; }).filter(Boolean).filter((x, i, all) => x !== line || (i && i < all.length - 1 && all[i - 1] !== line));
     const path = sub ? menu + ">" + sub : menu, out = own.some(x => x && x !== line) ? own.join("") : list.filter(i => i && !Array.isArray(i[1]) && i[1]).map(i => pic(i, path)).join("");
     return out && `<span class="set" data-bar="${esc(n)}">${out}</span>`;
   }).filter(Boolean).join(line) : "";
   const kept = [...more.querySelectorAll(".tset:not(.set)")]; document.querySelectorAll(".tset.set").forEach(x => x.remove());
   more.innerHTML = html; more.append(...kept); more.hidden = !html && !kept.length;
   more.querySelectorAll("[data-act]").forEach(b => b.onclick = e => { e.stopPropagation(); kbRun(b.dataset.act, b.title); });
-  barsPlace();
+  more.querySelectorAll("[data-vis]").forEach(b => b.onclick = e => { e.stopPropagation(); popMenu(b, visLists[b.dataset.vis].map(([l, k]) => [l, () => visToggle(k), true, () => visOn(k)])); });
+  barsPlace(); syncTools();
 }
 // ---- Keyboard shortcuts of the three programs. One key belongs to one command: giving a command a key another one has
 // asks first, and a key taken away or changed no longer does what it did. The menus show the keys as they are now. How a
@@ -52353,7 +52383,8 @@ function edxWallStrips(a, tri, edge, L) {
   edge(B[0], -1, U[0], -1, a.id); edge(B[B.length - 1], -1, U[U.length - 1], -1, a.id);
 }
 // Set View Options > Layers to Show: a support line on a layer that is not shown.
-const lineLayerOff = o => o.kind === "support_line" && hidden.kind.has(o.layer === "B" ? "layerB" : o.layer === "Other" ? "layerO" : "layerA");
+// The View toolbar's switches for slab panels, support lines and gauges count in ETABS; SAFE starts with its own two off.
+const lineLayerOff = o => program === "etabs" && hidden.kind.has({support_line: "supportline", slab_panel: "slabpanel", slab_rebar: "rebar"}[o.kind] || o.kind) || o.kind === "support_line" && hidden.kind.has(o.layer === "B" ? "layerB" : o.layer === "Other" ? "layerO" : "layerA");
 // Strain gauges, slab panels, support lines and slab rebar over the model: a plan view shows its own story's.
 // Slab Internal Ribs: the ribs of a ribbed or waffle slab at their spacing, along its local axes, with one through its
 // middle, inside its outline.
