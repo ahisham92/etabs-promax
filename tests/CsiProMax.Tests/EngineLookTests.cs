@@ -230,6 +230,22 @@ static class EngineLookTests
             Check(!Regex.IsMatch(page, @"url\([""']?data:image/(png|jpe?g|gif)"), "a picture of the page is made of pixels, so it blurs at 125 %");
         });
 
+        // Each background is a whole set of colours in ETABS 23.2's own form, read off it on the PC (Ahmed 2027-01-01).
+        yield return ("engine look: a background chosen in Set Display Colors brings ETABS's own colours and darkness", () =>
+        {
+            int a = page.IndexOf("const etoDisp = {"), b = page.IndexOf("const etoOut = {");
+            var js = """
+                const etoRgb = (r, g, b) => [r, g, b], hmColorHex = c => "#" + c.map(v => v.toString(16).padStart(2, "0")).join("");
+                """ + page[a..b] + """
+                const s = ["White background", "Black Background", "Blue Scale", "Gray Scale"].map(n => { const x = etoSetOf(n); return [x.colours.ColorColumns, x.colours.ColorBeams, x.colours.ColorWalls, x.colours.ColorBackground, x.dark].join(" "); });
+                const bad = Object.values(etoSets).flatMap(x => x[1].split("; ").flatMap(l => l.split(" ").slice(1))).filter(k => !etoDisp[k]);
+                console.log(s.join("|") + bad.join());
+                """;
+            if (SpectrumFormCurveTests.Node(js, "") is { } output)
+                Check(output == "#4050a0 #4050a0 #ff0000 #ffffff 0.3|#00ff00 #ffff00 #ff0000 #000000 0.5|#5b77a0 #5b77a0 #ccd6e0 #ffffff 0.3|#000000 #000000 #c0c0c0 #ffffff 0.5", output);
+            Check(page.Contains("column: \"#00ff00\", beam: \"#ffff00\", brace: \"#ffff00\""), "the black view does not have ETABS's colours");
+        });
+
         yield return ("engine look: the status bar has a Cancel while a run goes, which asks and ends only the run's own program", () =>
         {
             Check(page.Contains("<button id=\"sbCancel\" hidden") && page.Contains("b.hidden = !v; b.disabled = false; }};"), "the button does not come and go with the run");

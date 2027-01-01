@@ -1718,7 +1718,8 @@ function theme() {
 function themeOf() {
   // The model windows: black as analysis programs draw them, or white for printing.
   return bg === "black"
-    ? {canvas: [0, 0, 0], column: "#2f8ff7", beam: "#f0cf34", brace: "#ff8a3c", other: "#c79bff", floor: "#8d9aa4", wall: "#d4625c", grid: [0.42, 0.47, 0.52], gridText: "#c9d2d8", bubble: "#000000", ground: [0.1, 0.16, 0.25], level: [0.25, 0.29, 0.33], text: "#d5dde1", pick: "#ff4df0", support: "#35e06f", lit: "#ffffff", pos: [1, 0.84, 0.24, 0.55], neg: [1, 0.33, 0.33, 0.55], posEdge: "#ffd83c", negEdge: "#ff6a6a", ghost: [0.42, 0.46, 0.5], edge: 0.45, joint: "#d5dde1", dark: true}
+    // ETABS 23.2's own Black Background, read off it on the PC (Ahmed 2027-01-01): columns, supports, links and words green, beams and braces yellow, walls red.
+    ? {canvas: [0, 0, 0], column: "#00ff00", beam: "#ffff00", brace: "#ffff00", other: "#00ff00", link: "#00ff00", floor: "#c0c0c0", wall: "#ff0000", grid: [0.5, 0.5, 0.5], gridText: "#808080", bubble: "#000000", ground: [0.17, 0.17, 0.17], level: [0.25, 0.29, 0.33], text: "#00ff00", pick: "#ff4df0", support: "#00ff00", lit: "#ffffff", pos: [1, 0.84, 0.24, 0.55], neg: [1, 0.33, 0.33, 0.55], posEdge: "#ffd83c", negEdge: "#ff6a6a", ghost: [0.42, 0.46, 0.5], edge: 0.45, joint: "#00ff00", dark: true}
     : {canvas: [1, 1, 1], column: "#4254a0", beam: "#4254a0", brace: "#4254a0", other: "#4254a0", floor: "#737373", wall: "#c4463c", grid: [0.78, 0.78, 0.78], gridText: "#9a9a9a", bubble: "#ffffff", ground: [0.85, 0.925, 1], support: "#7a7a7a", level: [0.8, 0.83, 0.85], text: "#2f3a40", pick: "#e6007a", lit: "#e2620d", pos: [0.16, 0.43, 0.86, 0.38], neg: [0.84, 0.2, 0.2, 0.38], posEdge: "#1c5fd0", negEdge: "#c62828", ghost: [0.7, 0.74, 0.77], edge: 0.55, joint: "#2f3a40", dark: false, ...(program === "sap2000" ? {...sapInk, ...sapOwnInk} : {}), ...look.ink, ...look.out};
 }
 // SAP2000's own colours on white, read from its window: every frame blue, every area dark red, grid lines grey with
@@ -18961,6 +18962,14 @@ function etoLineThickness() {
 // the colours ETABS 23.2 shows (pictures "Set Display Colors", "Set Output Colors").
 const etoDisp = {ColorColumns: [64, 80, 160], ColorBeams: [64, 80, 160], ColorBraces: [64, 80, 160], ColorTendons: [0, 128, 128], ColorLinks: [64, 80, 160], ColorSprings: [0, 0, 0], ColorNullObjects: [128, 128, 128], ColorOpenings: [0, 0, 0], ColorStripEdge: [255, 128, 255], ColorOtherStripFill: [0, 255, 0], ColorDimLines: [160, 160, 160], ColorText: [32, 32, 32], ColorGridLines: [160, 160, 160], ColorBackground: [255, 255, 255], ColorColStripA: [255, 0, 0], ColorColStripB: [0, 0, 255], ColorUserMeshEdge: [0, 80, 80], ColorStlDesign: [0, 128, 128], ColorCompDesign: [0, 255, 255], ColorConcDesign: [255, 128, 64], ColorNoDesign: [255, 128, 64], ColorMidStripA: [255, 255, 0], ColorMidStripB: [0, 255, 255], ColorWalls: [255, 0, 0], ColorFloors: [192, 192, 192],
   "~EdgeColumns": [64, 80, 160], "~EdgeBeams": [64, 80, 160], "~EdgeBraces": [64, 80, 160], "~EdgeTendons": [0, 128, 128], "~QuadGage": [0, 255, 0], "~LineGage": [0, 255, 0], "~Rebars": [0, 0, 255], "~TopRebars": [0, 255, 0], "~BottomRebars": [0, 0, 255], "~WallsNeg": [255, 0, 0], "~WallsEdge": [0, 0, 0], "~FloorsNeg": [192, 192, 192], "~FloorsEdge": [0, 0, 0]};
+// The backgrounds Set Display Colors offers: choosing one sets every colour of the form and its Darkness, as ETABS 23.2 does.
+// Read off its form on the PC (Ahmed 2027-01-01, pc-captures/view-colours-0101), only what differs from White background.
+const etoSets = {
+  "Black Background": [0.5, "#00ff00 ColorColumns ~EdgeColumns ColorTendons ~EdgeTendons ColorLinks ColorSprings ColorText ColorStlDesign; #ffff00 ColorBeams ~EdgeBeams ColorBraces ~EdgeBraces ~WallsEdge ~FloorsEdge ColorConcDesign ColorNoDesign; #ffffff ColorOpenings; #808080 ColorDimLines ColorGridLines; #000000 ColorBackground; #00ffff ~Rebars"],
+  "Blue Scale": [0.3, "#5b77a0 ColorColumns ~EdgeColumns ColorBeams ~EdgeBeams ColorBraces ~EdgeBraces ColorLinks; #ccd6e0 ColorWalls ~WallsNeg; #00807e ColorSprings ColorStripEdge ColorOtherStripFill; #000000 ColorText; #808080 ColorGridLines"],
+  "Gray Scale": [0.5, "#000000 ColorColumns ~EdgeColumns ColorBeams ~EdgeBeams ColorBraces ~EdgeBraces ColorTendons ~EdgeTendons ColorLinks ColorStripEdge ColorOtherStripFill ColorText ColorColStripA ColorColStripB ColorMidStripA ColorMidStripB; #c0c0c0 ColorWalls ~WallsNeg ColorNullObjects ~QuadGage ~LineGage ColorDimLines ColorStlDesign; #404040 ColorSprings; #d0d0d0 ColorGridLines ColorNoDesign; #4898cb ColorUserMeshEdge; #e0e0e0 ColorCompDesign; #808080 ColorConcDesign"]};
+
+const etoSetOf = n => { const c = Object.fromEntries(Object.entries(etoDisp).map(([k, v]) => [k, hmColorHex(etoRgb(...v))])), s = etoSets[n]; if (s) s[1].split("; ").forEach(x => { const [h, ...ks] = x.split(" "); ks.forEach(k => c[k] = h); }); return {colours: c, dark: s ? s[0] : 0.3}; };
 const etoOut = {...Object.fromEntries(bandsDef.map((c, i) => ["Contour" + (i + 1), [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16))])),
   DFillPos: [255, 255, 0], DFillNeg: [255, 0, 0], DFillRange: [0, 0, 255], Ratio1: [0, 255, 255], Ratio2: [0, 224, 0], Ratio3: [255, 255, 0], Ratio4: [255, 0, 255], Ratio5: [255, 0, 0], RatioNotD: [192, 192, 192],
   HState1: [224, 224, 224], HState2: [0, 224, 0], HState3: [255, 255, 0], HState4: [0, 255, 255], HState5: [0, 0, 255], HStatus1: [224, 224, 224], HStatus2: [0, 224, 0], HStatus3: [0, 255, 255], HStatus4: [255, 0, 0],
@@ -19058,11 +19067,12 @@ async function etoColors(output) {
     loc.background = q(x, "#ecBg").value; loc.colorPrinter = q(x, "#ecCp").checked;
     etoLocal[output ? "outColors" : "dispColors"] = loc; etoSave();
     // Black or white behind the model, as the list beside Screen says.
-    if (loc.background !== store.background && /^(white|black) background$/i.test(loc.background) && bg !== loc.background.slice(0, 5).toLowerCase()) act("bg");
+    if (loc.background !== store.background && bg !== (loc.background === "Black Background" ? "black" : "white")) act("bg");
     etoSet(table, out).then(r => { lookLoad(true); if (r.ok) hmSay((output ? "Output" : "Display") + " colors set."); if (output) { hm.outColFor = null; outColorLoad(); } });
   }], ["Cancel"]], {width: output ? 1000 : 900});
   // OK and Cancel beside Reset Defaults (Set Display Colors) or under it (Set Output Colors), as pictured.
   dfInto(d, "#ecOk", true);
+  if (!output) q(d, "#ecBg").onchange = e => { const n = e.target.value; if (!etoSets[n] && n !== "White background") return; const s = etoSetOf(n); d.querySelectorAll("[data-k]").forEach(b => { b.value = s.colours[b.dataset.k]; }); q(d, '[data-t="Darkness"]').value = String(s.dark); };
   q(d, "#ecReset").onclick = () => { d.querySelectorAll("[data-k]").forEach(b => { b.value = hmColorHex(etoRgb(...defs[b.dataset.k])); }); };
   // A swatch opens the Windows "Color" box, as in ETABS (picture Options/Color picker.jpg), not the browser's own.
   d.querySelectorAll("input[type=color][data-k]").forEach(b => b.addEventListener("click", e => { e.preventDefault(); winColorBox(b.value, h => { b.value = h; }); }));
@@ -19083,10 +19093,13 @@ async function lookLoad(again) {
 function lookApply(disp, out, gfx) {
   const sap = program === "sap2000", hex = sap ? sapColorHex : hmColorHex, near = (a, b) => [1, 3, 5].every(i => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) < 4);
   const outDef = k => sap ? sapColorHex(sapOutDef[k]) : etoOut[k] ? hmColorHex(etoRgb(...etoOut[k])) : "";
+  // The Black Background's own colours are the black view's already, so the view can still be turned white by its button.
+  const black = !sap && (etoLocal.dispColors || {}).background === "Black Background" ? etoSetOf("Black Background").colours : {}, inView = /^Color(Columns|Beams|Braces|Links|Springs|Walls|Floors|Text|GridLines|DimLines|Background)$/;
   const own = (v, k, defs) => { if (!lookSet(v[k])) return null; const h = hex(v[k]); return defs.some(d => d && near(h, d)) ? null : h; };
-  const dOwn = k => own(disp, k, [etoDisp[k] && hmColorHex(etoRgb(...etoDisp[k])), lookFile[k] !== undefined && hmColorHex(lookFile[k])]), oOwn = k => own(out, k, [outDef(k)]);
+  const dOwn = k => own(disp, k, [inView.test(k) && black[k], etoDisp[k] && hmColorHex(etoRgb(...etoDisp[k])), lookFile[k] !== undefined && hmColorHex(lookFile[k])]), oOwn = k => own(out, k, [outDef(k)]);
   const ink = {}, put = (k, ...to) => { const h = dOwn(k); if (h) to.forEach(t => ink[t] = h); };
   for (const [k, ...to] of [["ColorColumns", "column"], ["ColorBeams", "beam"], ["ColorBraces", "brace", "other"], ["ColorLinks", "link"], ["ColorTendons", "tendon"], ["ColorSprings", "support"], ["ColorNullObjects", "none"], ["ColorOpenings", "opening"], ["ColorWalls", "wall"], ["ColorFloors", "floor"], ["ColorText", "text", "gridText"], ["ColorGridLines", "grid"], ["ColorBackground", "canvas", "bubble"]]) put(k, ...to);
+  if (!sap && /^(Blue|Gray) Scale$/.test((etoLocal.dispColors || {}).background)) ink.ground = [0.92, 0.92, 0.92]; // the ground is grey in these two, as pictured
   if (ink.grid) ink.grid = rgb(ink.grid); if (ink.canvas) ink.canvas = rgb(ink.canvas);
   const num0 = (v, k, d) => lookSet(v[k]) && isFinite(+v[k]) ? +v[k] : d, tr = num0(disp, "TransFloors", 0.5), wl = num0(disp, "TransWalls", 0.4);
   const alpha = {}; if (tr !== 0.5) alpha.floor = Math.max(0, Math.min(1, 1 - tr)); if (wl !== 0.4) alpha.wall = Math.max(0, Math.min(1, 1 - wl));
