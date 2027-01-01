@@ -6857,8 +6857,8 @@ function buildBars() {
     ...(live ? [at("new"), at("open"), 0, at("save"), ["print", "Print Graphics (Ctrl+P)", "print"], 0, at("undo"), at("redo"), 0, at("pencil"), 0, at("lock"), 0, at("run"), ["alive", "Model-Alive (analysed again after each change)", "m:etn:alive"], 0]
       : [at("open"), 0, ["print", "Print Graphics (Ctrl+P)", "print"], 0]),
     at("zoom"), at("fit"), at("zprev"), at("zin"), at("zout"), 0, ["hand", "Pan", "t:pan"], ["walk", "Walk", "t:walk"], 0,
-    at("t3d"), at("txy"), at("txz"), at("tyz"), ["tnv", "Set Named View (no named views in this model)", ""], at("rot"), at("persp"), 0, at("up"), at("down"), 0, at("showall"), at("dispopt"), 0, at("loads"), "gap",
-    at("undef"), ["defsap", "Show Deformed Shape (F6) (the arrow: mode shapes, animate)", "dlg:deformed", "deformed", "deformed"], ["frcsap", "Show Forces/Stresses (F8)", "dlg:forces", "forces"], ["tnd", "Show Named Display (no named displays in this model)", ""], "gap",
+    at("t3d"), at("txy"), at("txz"), at("tyz"), ["tnv", "Show Named View", etaNamed().length ? "sdl:view" : ""], at("rot"), at("persp"), 0, at("up"), at("down"), 0, at("showall"), at("dispopt"), 0, at("loads"), "gap",
+    at("undef"), ["defsap", "Show Deformed Shape (F6) (the arrow: mode shapes, animate)", "dlg:deformed", "deformed", "deformed"], ["frcsap", "Show Forces/Stresses (F8)", "dlg:forces", "forces"], ["tnd", "Show Named Display", etaNamed().length ? "edl:show" : ""], "gap",
     ...["dsteel", "dconc"].map(at), "grow"];
   const strip = [["select", "Select Object", "t:select"], ...(live ? [["reshape", "Reshape Object (click an end or corner, then its new place)", "d:reshape"]] : [["reshape", "Reshape Object (in the Modeler)", "", 0, 0, 1]]), 0,
     ...(live ? [["dframe", "Draw Beam/Column/Brace (click start and end)", "d:beam"], ["dqbeam", "Quick Draw Beams/Columns (click a grid line)", "d:qbeam"], ["dqcol", "Quick Draw Columns (click a point)", "d:column"], ["dqsec", "Quick Draw Secondary Beams (click in a bay)", "d:qsec"], ["dqbr", "Quick Draw Braces (click in a panel; in a plan, on a grid line)", "d:qbrace"], 0,
@@ -19602,14 +19602,16 @@ function etvPoint(p, x, y) {
 function etvMeasureClick(p, x, y, dbl) {
   if (tool === "measure:pick" && etv.measure && etv.measure.kind === "pick") { const pk = etv.measure, at = etvPoint(p, x, y); if (!at) return; pk.pts.push(at); if (pk.pts.length >= pk.n) { etv.measure = null; pk.done(pk.pts); } else hmSay("Click the second point on the model."); return; }
   const kind = tool.slice(8), m = etv.measure && etv.measure.kind === kind ? etv.measure : (etv.measure = {kind, pts: []}), q0 = etvPoint(p, x, y); if (!q0) return;
-  const said = (text, pts) => { hmSay(text); etv.measured = {kind, pts, text: text.replace(/^Measure (Line|Angle|Area): /, "")}; etv.measure = null; draw(); };
+  // ETABS 23.2 says the answer in its status bar in these words and leaves nothing on the view (pictured 2027-01-01).
+  const own = program === "etabs", of = n => String(+n.toFixed(4)), un = (k = "") => lu() ? ` (${lu()}${k})` : "";
+  const said = (text, pts, words) => { if (own) { hmSay(words); etv.measure = null; draw(); return; } hmSay(text); etv.measured = {kind, pts, text: text.replace(/^Measure (Line|Angle|Area): /, "")}; etv.measure = null; draw(); };
   etv.measured = null; if (!dbl) m.pts.push(q0); draw(); const U = lu() ? " " + lu() : "", f = v => num(L(v));
-  if (kind === "line" && m.pts.length === 2) { const [a, b] = m.pts, dv = sub(b, a); said(`Measure Line: length ${f(len(dv))}${U}  (dX ${f(dv[0])}, dY ${f(dv[1])}, dZ ${f(dv[2])})`, m.pts); return; }
-  if (kind === "angle" && m.pts.length === 3) { const [a, o, b] = m.pts, u = sub(a, o), w = sub(b, o), c = dot(u, w) / ((len(u) * len(w)) || 1); said(`Measure Angle: ${num(Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI)} degrees`, m.pts); return; }
+  if (kind === "line" && m.pts.length === 2) { const [a, b] = m.pts, dv = sub(b, a); said(`Measure Line: length ${f(len(dv))}${U}  (dX ${f(dv[0])}, dY ${f(dv[1])}, dZ ${f(dv[2])})`, m.pts, `Length is ${of(L(len(dv)))}${un()}`); return; }
+  if (kind === "angle" && m.pts.length === 3) { const [a, o, b] = m.pts, u = sub(a, o), w = sub(b, o), c = dot(u, w) / ((len(u) * len(w)) || 1), deg = Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI; said(`Measure Angle: ${num(deg)} degrees`, m.pts, `Angle is ${+deg.toFixed(3)}`); return; }
   if (kind === "area" && m.pts.length >= 3 && (dbl || len(sub(m.pts[m.pts.length - 1], m.pts[0])) <= tol() * 10)) {
     const pts = dbl ? m.pts : m.pts.slice(0, -1); let n = [0, 0, 0], per = 0;
     for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; n = add(n, cross(a, b)); per += len(sub(b, a)); }
-    said(`Measure Area: area ${num(len(n) / 2 * L(1) * L(1))}${lu() ? " " + lu() + "²" : ""}, perimeter ${f(per)}${U}`, pts); return;
+    said(`Measure Area: area ${num(len(n) / 2 * L(1) * L(1))}${lu() ? " " + lu() + "²" : ""}, perimeter ${f(per)}${U}`, pts, `Area is ${of(len(n) / 2 * L(1) * L(1))}${un("²")} and Perimeter is ${of(L(per))}${un()}`); return;
   }
   hmSay({line: "Measure Line: click the second point.", angle: m.pts.length === 1 ? "Measure Angle: click the corner of the angle." : "Measure Angle: click the third point.", area: "Measure Area: click the next corner; click the first corner again or double-click to finish."}[kind]);
 }
@@ -19617,10 +19619,10 @@ function etvMeasureDraw(p, g, to, T, wide) {
   // What is being measured, drawn on the view: the points clicked, the line to the pointer, and the answer beside it when it is known.
   const m = tool.startsWith("measure:") && (etv.measure || etv.measured); if (!m || !m.pts.length) return;
   const live = m === etv.measure && etv.measureAt && etv.measureAt.p === p ? [etv.measureAt.at] : [], pts = m.pts.concat(live).map(to); if (pts.some(t => !t[3])) return;
-  g.save(); g.strokeStyle = g.fillStyle = T.dark ? "#ffd83c" : "#c000c0"; g.lineWidth = 1.5; g.setLineDash(m === etv.measure ? [5, 3] : []);
+  g.save(); const own = program === "etabs"; g.strokeStyle = g.fillStyle = own ? "#808080" : T.dark ? "#ffd83c" : "#c000c0"; g.lineWidth = own ? 1 : 1.5; g.setLineDash(m === etv.measure ? [5, 3] : []);
   g.beginPath(); pts.forEach((t, i) => i ? g.lineTo(t[0], t[1]) : g.moveTo(t[0], t[1])); if (m.kind === "area" && pts.length > 2) g.closePath(); g.stroke(); g.setLineDash([]);
   if (m.kind === "area" && m === etv.measured) { g.globalAlpha = .15; g.fill(); g.globalAlpha = 1; }
-  for (const t of pts) { g.beginPath(); g.arc(t[0], t[1], 3, 0, 7); g.fill(); }
+  if (!own) for (const t of pts) { g.beginPath(); g.arc(t[0], t[1], 3, 0, 7); g.fill(); }
   if (m.text) {
     let at = m.kind === "angle" ? pts[1] : [0, 1].map(k => pts.reduce((n, t) => n + t[k], 0) / pts.length); g.font = "12px Segoe UI, sans-serif"; g.textAlign = "left"; g.textBaseline = "middle";
     const w = g.measureText(m.text).width; at = [Math.max(0, Math.min(at[0], wide - w - 20)), Math.max(24, at[1])]; g.fillStyle = T.dark ? "#000" : "#fff"; g.globalAlpha = .85; g.fillRect(at[0] + 8, at[1] - 22, w + 8, 18); g.globalAlpha = 1; g.fillStyle = T.text; g.fillText(m.text, at[0] + 12, at[1] - 13);
@@ -24029,12 +24031,13 @@ function sapDisplayMenu(has) {
     ["Show Static Pushover Curve...", "rw:push", "", !rwHasPush()], ["Show Hinge Results...", "rw:hinges", "", !rwHas("hinge")], 0,
     ["Show Floor Vibration Results...", [["Walking Vibrations...", "sdl:walking"]]], 0,
     ["Show Tables...", "tables", "Ctrl+T"], 0,
-    ["Save Named Display...", "edl:save"], ["Show Named Display...", "edl:show", "", !etaNamed().length], ["Show Named View...", "sdl:view", "", true]];
+    ["Save Named Display...", "edl:save"], ["Show Named Display...", "edl:show", "", !etaNamed().length], ["Show Named View...", "sdl:view", "", !etaNamed().length]];
 }
 function sapDisplay(k) {
   if (["joint", "frame", "shell"].includes(k)) return sapShowLoads(k);
   if (k === "info-shell") return sapShowLoads("shell", true);
   if (k === "tree") return sapCaseTree();
+  if (k === "view") return sapSelectNamed(true);
   if (k === "walking") return sapWalking();
   if (/^[oel]-/.test(k)) {
     const what = k.slice(2); if (["cable", "tendon", "link"].includes(what)) return k[0] === "o" ? sapMiscOther(what) : sapNeedsModel(() => k[0] === "e" ? sapMiscOther(what, true) : sapOtherLoads(what, true));
@@ -24142,8 +24145,8 @@ function sapShowLoads(kind, old) {
 function etaDisplay(k) {
   if (["joint", "frame", "shell"].includes(k)) return etaShowLoads(k);
   if (k === "energy") return dialogs.energy ? dialogs.energy() : etrEnergyDialog();
-  if (k === "save") return etaNamedDisplays();
-  if (k === "show") return etaShowNamed();
+  if (k === "save") return program === "sap2000" ? sapNamedDisplays() : etaNamedDisplays();
+  if (k === "show") return program === "sap2000" ? sapSelectNamed(false) : etaShowNamed();
 }
 // Show Joint/Frame/Shell Loads: the load pattern, then the load type ETABS offers for that kind, each open only where the
 // model has such loads in that pattern; Show Loading Values (and Include Joint Loads for frames).
@@ -24219,12 +24222,39 @@ function etaShowNamed() {
   const d = dialog("Select Named Display", `${etaCss}<div class="etaF"><fieldset><legend>Named Displays</legend><select id="snL" size="10" style="width:100%;height:200px">${opts(list.map(x => x.name), (list[0] || {}).name)}</select></fieldset>
     <label><input type="checkbox" id="snV"> Set View Direction and Zoom Only</label></div>`,
     [["OK", d => {
-      const x = list.find(y => y.name === q(d, "#snL").value); if (!x) return;
+      const x = list.find(y => y.name === q(d, "#snL").value); if (x) namedShow(x, q(d, "#snV").checked);
+    }], ["Cancel"]], {width: 280});
+  return d;
+}
+// A named display put in the active window: its view, and unless only that is asked for what it shows.
+function namedShow(x, viewOnly) {
       const p = panes[active];
       if (p && x.pane && x.pane.cam) { if (x.pane.mode && x.pane.mode !== p.mode) setMode(p, x.pane.mode); Object.assign(p.cam, x.pane.cam); }
-      if (!q(d, "#snV").checked) { Object.assign(res, x.res); if (x.colour) $("colour").value = x.colour; if (res.mode === "loads") buildLoadsView(); colourDirty = true; syncResults(); panes.forEach(q2 => q2.diagSig = null); syncTools(); }
+      if (!viewOnly) { Object.assign(res, x.res); if (x.colour) $("colour").value = x.colour; if (res.mode === "loads") buildLoadsView(); colourDirty = true; syncResults(); panes.forEach(q2 => q2.diagSig = null); syncTools(); }
       draw();
-    }], ["Cancel"]], {width: 280});
+}
+// SAP2000 26.3's own two forms (pictured 2027-01-01): Named Displays and Views, which offers NDSP1, and Select Named Display or View.
+function sapNamedDisplays() {
+  let list = etaNamed();
+  const d = dialog("Named Displays and Views", `<div style="display:grid;grid-template-columns:172px 1fr;gap:12px"><fieldset><legend>Named Displays</legend><input id="ndN" style="width:100%;box-sizing:border-box"><select id="ndL" size="9" style="width:100%;height:150px"></select></fieldset>
+    <div><fieldset><legend>Click to:</legend><div style="display:grid;gap:10px;padding:14px 4px 10px"><button type="button" id="ndA">Add New Named Display</button><button type="button" id="ndC">Change Named Display Name</button><button type="button" id="ndD">Delete Named Display</button></div></fieldset><div id="ndB"></div></div></div>`,
+    [["OK", () => { etaNamedSave(list); buildBars(); }], ["Cancel"]], {width: 400});
+  q(d, "#ndB").append(d.querySelector(".df"));
+  const paint = v => { q(d, "#ndL").innerHTML = opts(list.map(x => x.name), v); q(d, "#ndC").disabled = q(d, "#ndD").disabled = !list.length; q(d, "#ndN").value = v || sapNextName("NDSP", []); };
+  const taken = (n, i) => list.some((x, k) => x.name === n && k !== i) && dialog("SAP2000", `<div style="display:flex;gap:12px;align-items:center"><span style="font-size:28px;color:#e0a800">&#9888;</span><span>Duplicate named Display name!</span></div>`, [["OK"]], {width: 260});
+  const named = () => q(d, "#ndN").value.trim(), at = () => list.findIndex(x => x.name === q(d, "#ndL").value);
+  q(d, "#ndL").onchange = () => q(d, "#ndN").value = q(d, "#ndL").value;
+  q(d, "#ndA").onclick = () => { const n = named(); if (!n || taken(n, -1)) return; list.push(etaSnap(n)); paint(n); };
+  q(d, "#ndC").onclick = () => { const n = named(), i = at(); if (!n || i < 0 || taken(n, i)) return; list[i] = {...list[i], name: n}; paint(n); };
+  q(d, "#ndD").onclick = () => { const i = at(); if (i < 0) return; list.splice(i, 1); paint((list[0] || {}).name); };
+  paint((list[0] || {}).name);
+  return d;
+}
+function sapSelectNamed(viewOnly) {
+  const list = etaNamed();
+  const d = dialog(viewOnly ? "Select Named View" : "Select Named Display", `<div style="display:grid;grid-template-columns:172px 1fr;gap:14px"><fieldset><legend>Select</legend><select id="snL" size="9" style="width:100%;height:134px">${opts(list.map(x => x.name), (list[0] || {}).name)}</select></fieldset><div id="snB" class="colB"></div></div>`,
+    [["OK", d => { const x = list.find(y => y.name === q(d, "#snL").value); if (x) namedShow(x, viewOnly); }], ["Cancel"]], {width: 320});
+  const b = d.querySelector(".df"); b.style.cssText = "display:grid;gap:8px;border:0;padding:20px 8px;align-content:start;background:none"; q(d, "#snB").append(b);
   return d;
 }
 
@@ -50892,7 +50922,9 @@ function snapGuideDraw(p, g, M) {
 // Options > Show Crosshairs: two lines through the pointer, across the window it is in.
 function crossDraw(p, g, w, h) {
   if (!snapPtr || snapPtr.p !== p || !window.cpmLive || !etoMisc("Crosshairs")) return;
-  g.save(); g.setLineDash([]); g.lineWidth = 1; g.strokeStyle = bg === "black" ? "#ffffff" : "#000000"; g.beginPath(); const x = Math.round(snapPtr.x) + .5, y = Math.round(snapPtr.y) + .5; g.moveTo(0, y); g.lineTo(w, y); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); g.restore();
+  g.save(); g.setLineDash([]); g.lineWidth = 1; g.strokeStyle = "#a0a0a0"; g.beginPath();
+  // Thin grey lines through the point the pointer snaps to (ETABS 23.2, pictured 2027-01-01), through the pointer itself where it finds none.
+  const m = tool.startsWith("measure:") && etv.measure && etv.measureAt, snap = m ? m.p === p && m.at : snapHover && snapHover.p === p && snapHover.snap.q, s = snap && p.M ? p.M.to([snap[0], snap[1], snap[2] ?? elevationOf(p.story) ?? 0]) : null, x = Math.round(s && s[3] ? s[0] : snapPtr.x) + .5, y = Math.round(s && s[3] ? s[1] : snapPtr.y) + .5; g.moveTo(0, y); g.lineTo(w, y); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); g.restore();
 }
 document.addEventListener("keydown", e => {
   if (e.key.toLowerCase() !== "n" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !window.cpmLive || (e.target.closest && e.target.closest("input, textarea, select, .dlg"))) return;
@@ -52381,10 +52413,14 @@ function stripStations(name) {
   const by = rowsOfResult("stripforces", t => { const [n, x, y, z] = [["StripObject", "Strip"], ["GlobalX", "X"], ["GlobalY", "Y"], ["GlobalZ", "Z"]].map(a => col(t.fields, ...a)), m = new Map(); if (n < 0 || x < 0 || y < 0) return m; for (const r of t.rows) { const k = String(r[n]); if (!m.has(k)) m.set(k, new Map()); m.get(k).set(r[x] + "|" + r[y], [+r[x], +r[y], z >= 0 && isNum(r[z]) ? +r[z] : slabLevel()]); } return m; });
   return by && by.has(String(name)) ? [...by.get(String(name)).values()] : [];
 }
-// The ends of the beams that have a steel connection: designed, or assigned as a Moment Frame Beam Connection Type.
+// The ends of the beams that have a steel connection: designed (then with its D/C ratio, where the results name the end), or assigned as a Moment Frame Beam Connection Type.
 function connEnds() {
-  const ends = new Map(), fam = design.find(x => x.key === "connection"), put = (f, i, j) => { const e = ends.get(f.id) || [f, false, false]; ends.set(f.id, [f, e[1] || i, e[2] || j]); };
-  if (fam) for (const it of fam.items.values()) for (const id of it.objs || []) { const f = frames.find(x => x.id === id); if (f) put(f, true, true); }
+  const ends = new Map(), fam = design.find(x => x.key === "connection"), put = (f, i, j) => { const e = ends.get(f.id) || [f, false, false], more = (a, b) => typeof a === "number" && typeof b === "number" ? Math.max(a, b) : typeof a === "number" ? a : b || a; ends.set(f.id, [f, more(e[1], i), more(e[2], j)]); };
+  if (fam) for (const it of fam.items.values()) for (const id of it.objs || []) { 
+    const f = frames.find(x => x.id === id); if (!f) continue; let named = false;
+    for (const r of it.rows || []) { const e = String(r.raw[col(r.fields, "End")] ?? "").trim(), v = parseFloat(r.raw[col(r.fields, "D/C Ratio")]), at = isNaN(v) || v; if (e === "I" || e === "J") { named = true; put(f, e === "I" && at, e === "J" && at); } }
+    if (!named) put(f, true, true);
+  }
   for (const f of frames) { const w = ((assign.f[f.name] || {}).w || {}).fConn; if (w) { const i = /\bI[- ]?end/i.test(w), j = /\bJ[- ]?end/i.test(w); put(f, i || !j, j || !i); } }
   return [...ends.values()];
 }
@@ -52393,9 +52429,14 @@ function connDraw(p, g, to, T) {
   const zPlan = p.mode === "plan" ? elevationOf(p.story) : null;
   g.save(); g.fillStyle = T.link || "#7a3b9a"; g.strokeStyle = css(T.canvas); g.lineWidth = 1; g.setLineDash([]);
   for (const [f, i, j] of connEnds()) for (const [on, a, b] of [[i, f.a, f.b], [j, f.b, f.a]]) {
-    if (!on || zPlan !== null && Math.abs(a[2] - zPlan) > tol() * 10 || p.mode === "elev" && p.line && !(onLine(a, p.line) && onLine(b, p.line))) continue;
+    if (on === false || zPlan !== null && Math.abs(a[2] - zPlan) > tol() * 10 || p.mode === "elev" && p.line && !(onLine(a, p.line) && onLine(b, p.line))) continue;
     const u = to(a), v = to(b); if (!u[3] || !v[3]) continue;
     const l = Math.hypot(v[0] - u[0], v[1] - u[1]); if (l < 12) continue;
+    // A designed one is a disc in a ring, in the colour of its D/C ratio, at 0.15 of the beam from its end (ETABS 23.2, 2027-01-01: 0.26 cyan, 0.53 green, 20 red).
+    if (typeof on === "number") {
+      const c = to([0, 1, 2].map(k => a[k] + 0.15 * (b[k] - a[k]))), r = Math.min(9, l * 0.1); if (!c[3]) continue;
+      g.save(); g.strokeStyle = g.fillStyle = ratioColour(on); g.lineWidth = 1.5; g.beginPath(); g.arc(c[0], c[1], r, 0, 7); g.stroke(); g.globalAlpha = .6; g.beginPath(); g.arc(c[0], c[1], r * .67, 0, 7); g.fill(); g.restore(); continue;
+    }
     const dx = (v[0] - u[0]) / l, dy = (v[1] - u[1]) / l, at = (s, t) => [u[0] + dx * s - dy * t, u[1] + dy * s + dx * t];
     g.beginPath(); [at(4, -5), at(7, -5), at(7, 5), at(4, 5)].forEach((q, k) => k ? g.lineTo(...q) : g.moveTo(...q)); g.closePath(); g.fill(); g.stroke();
   }

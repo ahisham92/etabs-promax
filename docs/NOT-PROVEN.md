@@ -856,7 +856,8 @@ Built from ETABS 23.2's, SAP2000 26.3's and SAFE's forms, menus and saved files.
 | What | Written from | What would prove it |
 | --- | --- | --- |
 | Snap Options > Parallels, Intelligent Snaps, User Mesh Joints and Drawing Scale: what each does beside the pointer | The names on the form. Parallels follow a frame, edge or grid line from the last point; Intelligent Snaps line up with joints and grid points; Drawing Scale zooms the plans to the scale | Pictures of drawing with each on |
-| N taking the next snap; the lines of Show Crosshairs | Asked for by Ahmed; the crosshairs from the option's name | A picture with Show Crosshairs on |
+| N taking the next snap | Asked for by Ahmed | Nothing in ETABS: the key is the Engine's |
+| ETABS's Connections (Set View Options): the mark at an end that has a Moment Frame Beam Connection Type and no design (the Engine draws a small plate), and at a column's base plate (none). ETABS also shows a design still held in an unlocked file; the Engine shows it once its results are read | Designed ends are as ETABS 23.2 draws them: a ring in the colour of the connection's D/C ratio (48 connections, 2027-01-01) | A picture of each |
 | The small plan of Set Building View Limits when the limits are not the whole model | One picture with the whole model | A picture with the limits halved |
 | Frame Design Type for a composite beam or joist nobody chose a procedure for: drawn as Steel | The material of its section | A coloured view of a composite floor |
 | Set Display Options: how each program words what it writes beside an object; the ribs' start, the footings' and soil layers' look | The values are the model's own; the words are the program's table headings | A picture of each box ticked |
