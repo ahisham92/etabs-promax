@@ -264,7 +264,7 @@ footer select{height:19px;font-size:11.5px;border-radius:0;margin:0 -4px}
 footer #units{border:0;border-left:1px solid var(--line2);background:transparent;color:var(--ink);padding:0 10px;height:100%;border-radius:0;cursor:default}footer #units:hover{background:var(--hot)}
 footer #sbCancel{align-self:center;height:19px;min-width:67px;margin:0 6px;padding:0 8px;border:1px solid var(--fbtnline);border-radius:4px;background:var(--fbtn);color:var(--ink);cursor:default}footer #sbCancel:hover:not(:disabled){background:var(--hot);border-color:var(--hotline)}footer #sbCancel:disabled{color:var(--w-dis)}
 /* While results show, << and >> take the place of the story and system lists (ETABS 23.2, L12-shell-M11, 2026-12-31). */
-footer #stepWrap{gap:6px;padding:0 6px}footer #stepWrap button{height:19px;min-width:28px;padding:0 6px;font-size:11.5px;line-height:1}footer.stepping #similarWrap,footer.stepping #csys,footer.stepping #wpWrap{display:none!important}
+footer #stepWrap{gap:6px;padding:0 6px}footer #stepWrap button{height:19px;min-width:28px;padding:0 6px;font-size:11.5px;line-height:1}footer.stepping #similarWrap,footer.stepping:not(.moved) #csys,footer.stepping #wpWrap{display:none!important}
 footer #fbFilter{display:flex;align-items:center;gap:4px;border:0;border-left:1px solid var(--line2);background:transparent;color:var(--ink);padding:0 10px;height:100%;border-radius:0;cursor:default}footer #fbFilter:hover:not(:disabled){background:var(--hot)}footer #fbFilter:disabled{color:var(--mute);cursor:default}footer #fbFilter b{font-weight:600;min-width:1ch}
 #drop{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:#cfd8dc;z-index:4;background:#0b0d0f}
 #drop div{max-width:440px;line-height:1.6}
@@ -3213,7 +3213,7 @@ function syncResults() {
   if (!comps.some(c => c[0] === res.comp)) res.comp = comps.length ? (comps.find(c => c[0] === "M3") || comps[0])[0] : "";
   $("case").innerHTML = cases.map(c => `<option>${esc(c)}</option>`).join(""); $("case").value = res.case; $("case").disabled = !cases.length || res.mode === "model";
   $("comp").innerHTML = comps.map(c => `<option value="${c[0]}">${c[1]}</option>`).join(""); $("comp").value = res.comp; $("comp").disabled = !comps.length;
-  const stepping = res.mode !== "model" && cases.length > 0; $("stepWrap").hidden = !stepping; document.querySelector("footer").classList.toggle("stepping", stepping);
+  const stepping = res.mode !== "model" && cases.length > 0; $("stepWrap").hidden = !stepping; document.querySelector("footer").classList.toggle("stepping", stepping); document.querySelector("footer").classList.toggle("moved", stepping && program === "etabs" && (res.mode === "deformed" || res.mode === "contour")); // ETABS keeps the coordinate system list beside the deformed shape's buttons alone (RS1N, 2027-01-01) // ETABS itself
   const sapW = program === "sap2000"; $("animB").hidden = !(res.mode === "deformed"); $("animB").textContent = res.anim ? "Stop Animation" : "Start Animation";
   if (sapW) { $("stepB").textContent = "\u2190"; $("stepF").textContent = "\u2192"; if (res.mode === "energy") $("stepWrap").hidden = true; }
   if (stepping) $("stepB").disabled = $("stepF").disabled = (sapW ? sapSteps() : stepList()).length < 2;
@@ -3344,7 +3344,7 @@ function shellSplit() {
   if (program === "sap2000" && res.mode === "shell") return sapR.avg === "none" ? "none" : sapR.avg === "over" ? "sapg:" + sapR.groups.join("|") : "";
   if (res.mode !== "shell" || !etrOn() || !res.etrS) return "";
   const avg = res.etrS.avg;
-  return avg === "None" ? "none" : avg === "By Objects" ? "obj" : avg === "By Selected Groups" && !etrShellGroups.includes("All") ? "grp:" + etrShellGroups.join("|") : "";
+  return avg === "None" ? "none" : avg === "By Objects" ? "obj" : avg !== "By Selected Groups" ? "" : !etrShellGroups.length ? "obj" : !etrShellGroups.includes("All") ? "grp:" + etrShellGroups.join("|") : "";
 }
 function shellDomain(split) {
   if (split.startsWith("sapg:")) return (e, o) => { const g = sapR.groups.includes("ALL") ? "ALL" : ((assign.a[o] || {}).grp || []).find(x => sapR.groups.includes(x)); return g !== undefined ? "g:" + g : "o:" + o; };
@@ -4566,15 +4566,15 @@ function contourOf() {
     const own = corners && corners.map(c => parts.get(dom(c.e, c.o) + "\u0001" + c.pn));
     if (own && own.some(v => v !== undefined)) { a0 = 1e30; b0 = -1e30; for (const v of own) if (v !== undefined) { a0 = Math.min(a0, v); b0 = Math.max(b0, v); } }
     // The scale covers the values before they are averaged at the joints (ETABS: a case of +-0.611 averaged to +-0.548 has the scale of 0.611).
-    const raw = own ? null : shellSpread(res.case, res.comp); if (raw) [a0, b0] = raw;
+    const raw = own && !etrOn() ? null : shellSpread(res.case, res.comp); if (raw) [a0, b0] = raw;
     const min = a0, max = b0; [a0, b0] = contourEnds(...(res.range || [a0, b0]), bandSet().length, !!res.range);
     return {lo: a0, hi: b0, min, max, at: pn => vals.get(pn), own, title: res.comp};
   }
   if (res.mode !== "contour" || !disp.has(res.case)) return null;
   const map = disp.get(res.case), i = {UX: 0, UY: 1, UZ: 2}[res.comp], val = d => i === undefined ? Math.hypot(...d) : d[i];
   let a = 1e30, b = -1e30; map.forEach(d => { const v = val(d); a = Math.min(a, v); b = Math.max(b, v); });
-  const min = a, max = b; [a, b] = contourEnds(...(res.range || [a, b]), bandSet().length, !!res.range);
-  return {lo: a, hi: b, min, max, val, map, at: pn => { const d = map.get(pn); return d ? val(d) : undefined; }, title: compName() + (unit ? ", " + unit : "")};
+  const min = a, max = b, by = etrOn() ? displUnit().show(1) : 1; [a, b] = contourEnds(...(res.range || [a, b]).map(v => v * by), bandSet().length, !!res.range).map(v => v / by); // ETABS's scale is in the unit of its title, mm for m
+  return {lo: a, hi: b, by, min, max, val, map, at: pn => { const d = map.get(pn); return d ? val(d) : undefined; }, title: compName() + (unit ? ", " + unit : "")};
 }
 // The smallest and largest value of a component of a case over every row, before any averaging; null where its table has no such column.
 let shellSpreadKept = null;
@@ -5316,7 +5316,8 @@ function overlay(p, g, M, T, w, h) {
     g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(q[0] + 10, q[1] - 12); g.lineTo(q[0] + 22, q[1] - 12); g.lineTo(q[0] + 22, q[1] - 24); g.lineTo(q[0] + 4, q[1] - 24); g.lineTo(q[0] + 4, q[1] - 12); g.closePath();
     g.fillStyle = "#f0a020"; g.fill(); g.strokeStyle = "#7a4a00"; g.lineWidth = 1; g.stroke();
   }
-  if ((res.mode === "contour" || res.mode === "shell") && contour) { const nb = bandSet().length, step = (contour.hi - contour.lo) / nb, dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(Math.abs(step) || 1)) + 1)); program === "sap2000" ? sapBar(g, T, w, h, contour.lo, contour.hi) : hScale(g, T, w, h, contour.title + " · " + res.case, bandSet(), k => (contour.lo + step * k).toFixed(dec)); }
+  if ((res.mode === "contour" || res.mode === "shell") && contour) { const nb = bandSet().length, by = contour.by || 1, step = (contour.hi - contour.lo) * by / nb, dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(Math.abs(step) || 1)) + 1)); program === "sap2000" ? sapBar(g, T, w, h, contour.lo, contour.hi) : hScale(g, T, w, h, contour.title + " · " + res.case, bandSet(), k => (contour.lo * by + step * k).toFixed(dec)); }
+  else if (res.mode === "reactions" && etrOn() && res.etrR) hScale(g, T, w, h, "", bandSet(), etrReactLegend());
   else if (res.mode === "energy" && program === "sap2000" && etrEnergy && etrEnergy.by.size) sapBar(g, T, w, h, ...energyEnds());
   else if (res.mode === "energy" && etrOn() && etrEnergy && etrEnergy.by.size) { const [lo, hi] = energyEnds(), nb = bandSet().length; hScale(g, T, w, h, "", bandSet(), k => String(+(lo + (hi - lo) * k / nb).toPrecision(6))); }
   else if (res.mode === "forces" && program === "sap2000") { if (p.diag && p.diag.ends) sapBar(g, T, w, h, ...p.diag.ends); }
@@ -8808,7 +8809,10 @@ function etrTitle() {
 }
 function etrPeriod(k) {
   const t = Object.values(P.tables).find(t => t.rows && /^modalperiodsandfrequencies$|^modalparticipatingmassratios$/.test(norm(t.name))); if (!t) return "";
-  const m = col(t.fields, "Mode"), p = col(t.fields, "Period"), c = caseCol(t.fields), r = t.rows.find(r => +r[m] === +k.n && (c < 0 || String(r[c]) === k.base)); return r && p >= 0 ? r[p] : "";
+  const m = col(t.fields, "Mode"), p = col(t.fields, "Period"), c = caseCol(t.fields), r = t.rows.find(r => +r[m] === +k.n && (c < 0 || String(r[c]) === k.base)); if (!r || p < 0) return "";
+  // ETABS writes the period in full over a mode's view and to three places in its table: the run's own files have the whole of it (RS1N, 2027-01-01).
+  const kept = etrPeriod.kept || (etrPeriod.kept = new Map()), id = k.base + "|" + k.n; if (t.full && t.full[k.base]) t.full[k.base].forEach((v, i) => kept.set(k.base + "|" + (i + 1), v));
+  const full = kept.get(id); return full !== undefined && Math.abs(full - r[p]) < 6e-4 ? full : r[p];
 }
 // The left end of ETABS's status line: what a right click gives there; the deformed shape's form leaves its largest and smallest movement along X, Y or Z
 // with their places (Dead of RS1P: "Max = 2.392 at [20, 0, 10.5]; Min = -2.152 at [8.4, 2.5, 10.5]", the analysis mesh's joints too; found so 2027-01-01).
@@ -8827,7 +8831,9 @@ function etgStripMost() {
 }
 function etrMost() {
   const of = disp.get(res.case); if (!of) return ""; if (etrMost.of === of) return etrMost.said;
-  let a = null, b = null; of.forEach((v, n) => { const at = pointXyz.get(String(n)) || meshPts.get(String(n)); if (at) for (let k = 0; k < 3; k++) { if (!a || v[k] > a[0]) a = [v[k], at]; if (!b || v[k] < b[0]) b = [v[k], at]; } });
+  // Of joints that move alike, ETABS names the one with the lower number (joints 7 and 8 of RS1P).
+  const first = (v, m, n) => { const near = 1e-9 * Math.abs(m[0]); return v > m[0] + near || v >= m[0] - near && parseInt(n) < parseInt(m[2]); };
+  let a = null, b = null; of.forEach((v, n) => { const at = pointXyz.get(String(n)) || meshPts.get(String(n)); if (at) for (let k = 0; k < 3; k++) { if (!a || first(v[k], a, n)) a = [v[k], at, n]; if (!b || first(-v[k], [-b[0], 0, b[2]], n)) b = [v[k], at, n]; } });
   const D = displUnit(), n = (v, p) => String(+(+v).toFixed(p)), one = x => `${n(D.show(x[0]), 3)} at [${x[1].map(v => n(L(v), 4)).join(", ")}]`;
   etrMost.of = of; return etrMost.said = a ? `Max = ${one(a)}; Min = ${one(b)}` : "";
 }
@@ -8875,6 +8881,12 @@ function etrApplyReactions(d) {
   res.mode = "reactions"; syncResults(); res.case = q(d, "#dCase").value; if (res.etrR.type === "wall") res.mode = "reactions";
   syncTools(); draw();
 }
+// The scale under the reactions: ETABS keeps it there without contours too, and then each of its numbers is 0.00 (RS1P, 2027-01-01).
+function etrReactLegend() {
+  const R = res.etrR, map = (R.type === "wall" ? wallReacts : reacts).get(res.case), nb = bandSet().length; if (!R.contours || !map) return () => "0.00";
+  const i0 = R.comps.some(i => i < 3) ? 0 : 3, own = etrRange(...(i0 ? R.m : R.f)); let a = 1e30, b = -1e30; if (own) [a, b] = own; else map.forEach(r => R.comps.forEach(i => { if (i < 3 === !i0) { a = Math.min(a, r[i]); b = Math.max(b, r[i]); } }));
+  return b < a ? () => "0.00" : k => (a + (b - a) * k / nb).toFixed(2);
+}
 function etrDrawReactions(p, g, to, T) {
   // As ETABS draws them: an arrow per force (a double-headed arrow per moment) with its value, or the values
   // tabulated beside each support; with Show Contours the arrows and values take the contour colour of their value.
@@ -8886,7 +8898,7 @@ function etrDrawReactions(p, g, to, T) {
   const colourOf = (i, v) => { if (!R.contours) return T.dark ? "#ffffff" : "#000000"; const [a, b] = i < 3 ? fr : mr; const t = b > a ? (v - a) / (b - a) : 0.5; return bands[Math.max(0, Math.min(bands.length - 1, Math.floor(t * bands.length)))]; };
   g.lineWidth = 1.6; g.font = lookFont(10.5); g.textAlign = "center"; g.textBaseline = "middle";
   map.forEach((r, name) => {
-    const q0 = Array.isArray(r.at) ? r.at : pointXyz.get(String(name)); if (!q0) return; // every list has an "at" of its own in newer browsers: nothing was drawn from v0.4.127 to 0.5.1
+    const q0 = Array.isArray(r.at) ? r.at : pointXyz.get(String(name)) || meshPts.get(String(name)); if (!q0) return; // a slab on springs: the mesh's own joints too (RS1P); // every list has an "at" of its own in newer browsers: nothing was drawn from v0.4.127 to 0.5.1
     if (p.mode === "elev" && p.line && !onLine(q0, p.line)) return;
     if (p.mode === "plan") { const z = elevationOf(p.story); if (z === null || Math.abs(q0[2] - z) > tol() * 10) return; }
     if (R.plot === "table") {
@@ -8947,6 +8959,7 @@ function etrApplyForces(d) {
   res.mode = forces.size && (res.fInc.frames || res.fInc.links) ? "forces" : "wallforces"; syncResults();
   // Inplane shear and moment are the in-plane V2 and M3 of piers and spandrels (and of frames).
   res.comp = c === "IV" ? "V2" : c === "IM" ? "M3" : c; res.case = q(d, "#dCase").value;
+  if (res.mode === "forces") syncResults(); // an envelope's Max and Min are made for the case just picked
   if (forces.size) { $("case").value = res.case; $("comp").value = res.comp; }
   colourDirty = true; panes.forEach(p => p.diagSig = null); syncTools(); draw();
 }
@@ -9021,7 +9034,7 @@ function etrShellField(type, comp, face) {
   }
   return name;
 }
-let etrShellGroups = ["All"];
+let etrShellGroups = []; // none picked at first, and then each object is averaged by itself: three walls above each other have a colour each (RS1P, 2027-01-01)
 function etrSelectGroups(done) {
   // Shell Forces/Stresses > Groups...: ETABS's Select Groups list (All and every group), OK, Cancel, Clear All.
   const names = ["All", ...groupNames().filter(g => g !== "All")];
@@ -9155,6 +9168,7 @@ async function etrApplyEnergy(d) {
   const pick = (c, s) => q(d, s).tagName === "SELECT" ? q(d, s).value : q(d, c).value;
   etrEnergy = {fc: q(d, "#eFc").value, dc: q(d, "#eDc").value, f: pick("#eFc", "#eFs"), u: pick("#eDc", "#eDs"), values: q(d, "#eV").checked};
   const E = etrEnergy; E.by = window.cpmLive && await etrVwValues(E.f, E.u) || new Map(); if (etrEnergy !== E) return; if (!E.by.size) E.by = etrEnergyValues(E.f, E.u); else E.own = true;
+  if (!E.by.size) hmSay("There are no virtual work values for these two cases: they are worked out while the Engine has the model open.", true);
   let top = 0; E.by.forEach(x => { top = Math.max(top, Math.abs(x)); }); if (top) E.by.forEach((x, k) => E.by.set(k, 100 * x / top)); // the largest is 100 and the others their share of it
   if ($("colour").value === "ratio") $("colour").value = "kind";
   res.mode = "energy"; colourDirty = true; syncTools(); draw();
@@ -9184,16 +9198,6 @@ function etrEnergyValues(fc, uc) {
     if (!t.rows || !/energyvirtualwork$/.test(norm(t.name))) continue;
     const f = t.fields, u = col(f, "UniqueName"), a = col(f, "CaseForce"), b = col(f, "CaseDisp"), e = col(f, "Energy"); if (u < 0 || e < 0) continue;
     for (const r of t.rows) if ((a < 0 || String(r[a]) === casePart(fc).base) && (b < 0 || String(r[b]) === casePart(uc).base)) by.set(String(r[u]), parseFloat(r[e]) || 0);
-  }
-  if (by.size) return by;
-  // Not in the pack: the work of each frame's end forces (from the force case) through its joints' movements (from
-  // the displacement case). UNVERIFIED against ETABS's own numbers until the PC field test compares them.
-  const F = forces.get(fc), D = disp.get(uc); if (!F || !D) return by;
-  for (const fr of frames) {
-    const rows = F.get(fr.name), da = D.get(String(fr.ia !== undefined && points[fr.ia] ? points[fr.ia][0] : "")), db = D.get(String(fr.ib !== undefined && points[fr.ib] ? points[fr.ib][0] : ""));
-    if (!rows || rows.length < 2 || !da || !db) continue;
-    const ax = memberAxes(fr), endF = o => add(add(mul(ax.a, o.P), mul(ax.e2, o.V2)), mul(ax.e3, o.V3));
-    const w = -dot(endF(rows[0]), da) + dot(endF(rows[rows.length - 1]), db); by.set(fr.name, w);
   }
   return by;
 }
@@ -9227,8 +9231,11 @@ const sapKinds = {of: null, by: new Map()};
 function sapCaseKind(name) {
   if (sapKinds.of !== P.tables) { sapKinds.of = P.tables; sapKinds.by = new Map();
     for (const n of ["Joint Displacements", "Joint Reactions", "Element Forces - Frames", "Element Forces - Area Shells"]) { const t = P.tables[n]; if (!t || !t.rows) continue; const c = caseCol(t.fields), k = col(t.fields, "CaseType"); if (c >= 0 && k >= 0) for (const r of t.rows) if (!sapKinds.by.has(r[c])) sapKinds.by.set(r[c], String(r[k])); } }
-  return (P.model.combinations || []).map(String).includes(name) ? "Combination" : sapKinds.by.get(name) || "";
+  return (P.model.combinations || []).map(String).includes(name) ? "Combination" : sapKinds.by.get(name) || caseWord((P.model.case_types || {})[name]);
 }
+// The model's own word for a kind of case, as the results' tables write it: after an Engine Run those tables name no kind (2027-01-01).
+const caseWord = t => { const k = String(t || ""), non = /^nonlinear/i.test(k); return !k ? "" : /spectrum/i.test(k) ? "LinRespSpec" : /modal history/i.test(k) ? non ? "NonModHist" : "LinModHist" : /direct/i.test(k) ? non ? "NonDirHist" : "LinDirHist"
+  : /^modal/i.test(k) ? "LinModal" : /static/i.test(k) ? non ? "NonStatic" : "LinStatic" : k; };
 const sapStatic = k => !/^(linmodal|linrespspec|linmodhist|nonmodhist|lindirhist|nondirhist|linsteady|linpsd|combination)$/i.test(sapCaseKind(k));
 // The smallest rows of an envelope's members, read once for each case; null where the case has one value, or one step of it is shown.
 let sapLowKept = null;

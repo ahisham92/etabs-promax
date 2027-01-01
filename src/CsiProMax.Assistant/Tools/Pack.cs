@@ -325,6 +325,8 @@ public static class Pack
             ["load_cases"] = Texts(e.LoadCases()), ["combinations"] = Texts(e.Combos()),
         };
 
+        // The kind of each load case, for the step buttons of the Engine's results: they pass over histories and spectra, as the program's do (2027-01-01).
+        if (e is OfflineEtabs kinds) model["case_types"] = new JsonObject(kinds.Model.LoadCases.DistinctBy(c => c.Name).Select(c => KeyValuePair.Create(c.Name, (JsonNode?)AnalysisDefs.CaseType(c))));
         if (given is not null) foreach (var part in new[] { "frames", "areas", "points" }) model.Remove(part);
         timing.Step("model");
         foreach (var (name, drawn) in PackSession.Keep(e, "drawing", () => { var o = new JsonObject(); Drawing.AddTo(o, e, points, assign: given is null); return o; })) model[name] = drawn?.DeepClone();
