@@ -1281,8 +1281,8 @@ public sealed class SolvedMembers
                 var made = Materials[ShellSections[sec].Material];
                 for (var k = 3; k < (made.AlphaS == 0 ? 5 : 6); k++) list.Add(new(LoadKind.Strained, pattern, false, k, Each(-F64(b, t + 20) * (k == 3 ? made.Alpha : k == 4 ? made.Alpha2 : made.AlphaS)), []));
             }
-            // strains given to it: 51 to 53 stretched and sheared, 54 to 56 bent and twisted; 57 and 58, sheared across it, give nothing
-            else if (tag == LoadStrain && n == 28 && kind == 1 && dir is >= 51 and <= 58 && by is not null && !tied) { if (dir < 57) list.Add(new(LoadKind.Strained, pattern, false, dir - 51, Each(F64(b, t + 20)), [])); }
+            // strains given to it: 51 to 53 stretched and sheared, 54 to 56 bent and twisted; 57 and 58, sheared across it, count for a layered one alone (RSK4)
+            else if (tag == LoadStrain && n == 28 && kind == 1 && dir is >= 51 and <= 58 && by is not null && !tied) { if (dir < 57 || layered) list.Add(new(LoadKind.Strained, pattern, false, dir - 51, Each(F64(b, t + 20)), [])); }
             else list.Add(Left());
         }
         // SAP2000 divides by the 0 itself there and lists numbers of ten billions and more, a tiny number of its own in their place (RS22, 26.3, 2027-01-01)

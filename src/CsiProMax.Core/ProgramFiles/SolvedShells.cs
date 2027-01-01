@@ -115,7 +115,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
     }
 
     /// <summary>
-    /// The same of a layered one, whose layers each stretch by their own material: eight numbers (<see cref="SolvedLayers.Given"/>), even over it, and those of each corner that are not.
+    /// The same of a layered one, whose layers each stretch by their own material: twelve numbers (<see cref="SolvedLayers.Given"/>), even over it, and those of each corner that are not.
     /// </summary>
     private static bool Given(SolvedMembers.Shell el, ReadOnlySpan<double> r, double[] factors, Span<double> even, Span<double> each, out bool some)
     {
@@ -134,6 +134,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             {
                 var e = z * t.Values[k]; var o = on.Slice(SolvedLayers.Given * k, SolvedLayers.Given);
                 if (t.Kind == SolvedMembers.LoadKind.Temperature) { if (t.Axis == 3) for (var a3 = 1; a3 < 4; a3++) o[a3] += side * e; else o[0] += e; continue; }
+                if (t.Axis > 5) { o[4 + t.Axis] += (t.Axis == 6 ? cos : 1) * side * e; continue; } // (a shear across)
                 int from = t.Axis / 3 * 3, way = t.Axis % 3;
                 double a = way == 0 ? 1 : 0, b = way == 1 ? 1 : 0, c = way == 2 ? 0.5 : 0;
                 if (from == 3) e *= side;

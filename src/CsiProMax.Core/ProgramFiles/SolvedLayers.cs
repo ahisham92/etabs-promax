@@ -123,8 +123,8 @@ internal static class SolvedLayers
         return true;
     }
 
-    /// <summary>How many numbers say what an element is warmed and strained by: its degrees, its degrees a length along axis 3 (as they bend it along 11, 22 and 12), and the six strains given to it.</summary>
-    public const int Given = 10;
+    /// <summary>How many numbers say what an element is warmed and strained by: its degrees, its degrees a length along axis 3 (as they bend it along 11, 22 and 12), and the eight strains given to it, the two shears across it last.</summary>
+    public const int Given = 12;
 
     /// <summary>
     /// The eight forces that hold the section against what it is warmed and strained by (<see cref="Given"/>). Each layer is warmed by what the gradient makes of its own place, and
@@ -132,7 +132,7 @@ internal static class SolvedLayers
     /// </summary>
     private static void Holds(SolvedMembers m, Layer[] layers, ReadOnlySpan<double> d, ReadOnlySpan<double> warm, ReadOnlySpan<double> given, Span<double> q, bool listed = false)
     {
-        for (var i = 0; i < 8; i++) { q[i] = given[0] * warm[i]; for (var j = 0; j < 6; j++) q[i] += d[8 * i + j] * given[4 + j]; }
+        for (var i = 0; i < 8; i++) { q[i] = given[0] * warm[i]; for (var j = 0; j < 8; j++) q[i] += d[8 * i + j] * given[4 + j]; }
         if (given[1] == 0 && given[2] == 0 && given[3] == 0) return;
         Span<double> c = stackalloc double[9], hot = stackalloc double[3];
         foreach (var l in layers)
