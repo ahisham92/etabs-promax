@@ -4939,6 +4939,11 @@ function auxLines(p) {
 }
 
 // ---- force and moment diagrams ----
+// The story height most stories have; 0 without stories.
+function etrStoryHigh() {
+  const n = new Map(); let best = 0; for (const s of stories) { const h = +(+s.height || 0).toFixed(6); if (h > 0) { n.set(h, (n.get(h) || 0) + 1); if (!best || n.get(h) > n.get(best)) best = h; } }
+  return best;
+}
 function diagram(p, M) {
   // Filled diagrams along each member shown, from the stations the program reported, drawn on the tension side for
   // moments. In plan and elevation they are turned into the window's plane, as the programs draw them.
@@ -4951,14 +4956,15 @@ function diagram(p, M) {
   // ETABS's Show Contours: the diagram in the colours of the values along it, without a line round it; with Extrude the sections themselves stand in them and no diagram (displays-0102/b1, 2027-01-01).
   const etc = etrOn() && !isLoad && res.fContour, eown = etc && etrRange(...(res.fRange || [0, 0]));
   const along = stress && sapR.plot === "cont", bandEnds = etc ? contourEnds(...(eown || [a0, b0]), bandSet().length, !!eown) : sap && (along || !stress && sapR.opt === "cont") ? contourEnds(...(res.range || [a0, b0]), bandSet().length, !!res.range) : null, bandRgb = bandEnds ? bandSet().map(c => etc ? [...mul(rgb(c), 0.53), 0.77] : rgb(c)) : null, fill = sap ? sapR.opt !== "vals" : res.fill, values = sap ? sapR.opt === "vals" && !along : res.values;
-  const lens = frames.filter(f => map.has(f.name)).map(f => len(sub(f.b, f.a))).sort((a, b) => a - b), typical = lens.length ? lens[lens.length >> 1] : size * 0.1;
-  const k = res.userScale ? res.userScale : typical * 0.42 * (res.scale / 50) / max;
+  const own = etrOn() && !isLoad, lens = frames.filter(f => map.has(f.name)).map(f => len(sub(f.b, f.a))).sort((a, b) => a - b), typical = lens.length ? lens[lens.length >> 1] : size * 0.1;
+  // ETABS's automatic scale: the largest value of the case stands 0.6 of a story high, 2.1 m on RS1P (stories of 3.5 m) and 2.4 m on E1 (4 m), for M3 as for P and at any zoom (displays-0102, 2027-01-01).
+  const k = res.userScale ? res.userScale : (own && etrStoryHigh() * 0.6 || typical * 0.42) * (res.scale / 50) / max;
   const tris = new FL(8192), outl = new FL(4096), labels = [];
   if (along) return {tris: tris.out(), outl: outl.out(), labels, max, ends: bandEnds, along: maps};
   // SAP2000's diagrams are solid: blue above 0, red under it, with a black line around. An envelope has its largest in light green and its smallest in dark blue;
   // with Show Values the lines stand in these colours, one at every station (pictures of 2027-01-01).
   // ETABS 23.2 fills a diagram yellow where positive and red where negative, with a dark line round it (RS1N, 2027-01-01), unless the colours are chosen in Output Colors.
-  const own = etrOn() && !isLoad, out = look.out || {}, dark = rgb(T.dark ? "#ffffff" : "#000000");
+  const out = look.out || {}, dark = rgb(T.dark ? "#ffffff" : "#000000");
   let pc = sap ? [0, 0, 1, 1] : own ? out.pos || [1, 1, 0, .8] : T.pos, nc = sap ? [1, 0, 0, 1] : own ? out.neg || [1, 0, 0, .8] : T.neg, pe = sap ? dark : own ? dark : rgb(T.posEdge), ne = sap || own ? dark : rgb(T.negEdge), ink = null;
   const two = low && !stress, sapInk = which => { if (own) { if (two) pc = nc = which ? [0.18, 0.545, 0.341, .8] : [0, 0, 1, .8]; return; } if (two) { pc = nc = which ? [0, 0, 0.545, 1] : [0.565, 0.933, 0.565, 1]; ink = which ? "#00008b" : "#90ee90"; } if (values || two) { pe = pc; ne = nc; } };
   const V = (L, q, c) => L.push(q[0], q[1], q[2], c[0], c[1], c[2], c[3] ?? 1);
