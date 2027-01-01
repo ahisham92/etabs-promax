@@ -137,7 +137,7 @@ try {
         & $keeper @common
         Check (([IO.File]::ReadAllText($sapXml) -ceq $want) -and ((Text $sap) -ceq $emptied)) "SAP2000 26, ours $($start[0]) in the list: named once with its file there, out of the .ini, and another plug-in with no path stays"
     }
-    # Its own ClassVersion is kept, and with no entry to go by none is made up: another one made SAP2000 26.3 end.
+    # Its own ClassVersion is kept, and with no entry to go by one is made only for SAP2000 26.3: a wrong one makes it end.
     [IO.File]::WriteAllText($sapXml, ($xmlHead + "&gt;`r`n" + $noPath.Replace('ClassVersion&amp;gt;1', 'ClassVersion&amp;gt;2') + '&lt;/ArrayOfString&gt;' + $xmlTail), $mark)
     & $keeper @common
     Check ([IO.File]::ReadAllText($sapXml) -ceq ($xmlHead + "&gt;`r`n" + $right.Replace('ClassVersion&amp;gt;1', 'ClassVersion&amp;gt;2') + '&lt;/ArrayOfString&gt;' + $xmlTail)) 'SAP2000 26: the entry keeps the ClassVersion SAP2000 gave it'
@@ -148,6 +148,19 @@ try {
     & $keeper @common
     Check (([IO.File]::ReadAllText($sapXml) -ceq $want) -and ((Text $sap) -ceq $emptied)) 'SAP2000 26: a second look changes neither file'
     $source = Get-Content -Raw -LiteralPath $keeperFile
+    # A PC where CSI ProMax is new: SAP2000 26.3's empty list gets the whole entry, so the first click works.
+    & {
+        $tree = [Management.Automation.Language.Parser]::ParseInput($source, [ref]$null, [ref]$null)
+        foreach ($f in $tree.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -in 'Edit-SettingsList', 'Get-EntryValue', 'ConvertTo-Xml', 'Edit-SettingsAdd', 'Leaf' }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
+        $menuText = 'CSI ProMax'
+        $ours = @{ Program = 'SAP2000'; Name = 'CsiProMaxSapPlugin'; Dll = 'CsiProMaxSapPlugin.dll' }
+        $at = $xmlTail.Replace('</Settings>', "  <DefaultFunctionPath>C:\CSI\SAP2000 26\</DefaultFunctionPath>`r`n</Settings>")
+        $file = Join-Path $folder 'CsiProMaxSapPlugin.dll'
+        function Get-Release([string]$program) { if ($program -eq 'C:\CSI\SAP2000 26\SAP2000.exe') { '26.3' } }
+        Check ((Edit-SettingsAdd ($xmlHead + ' /&gt;' + $at) $ours $file) -ceq ($xmlHead + "&gt;`r`n" + $right.Replace('ClassVersion&amp;gt;1', 'ClassVersion&amp;gt;2') + '&lt;/ArrayOfString&gt;' + $at)) 'SAP2000 26.3, an empty list: the entry is the one it writes itself'
+        function Get-Release([string]$program) { '26.1' }
+        Check ($null -eq (Edit-SettingsAdd ($xmlHead + ' /&gt;' + $at) $ours $file)) 'another SAP2000 with an empty list: none is made up'
+    }
     Check ($source -match 'elseif \(Test-Busy \$item \$file.FullName\) \{ return') 'the .settings file waits only while the open program may be writing it'
 
     # ETABS 23.2 stops reading its .ini at a recent model that is gone, before the plug-ins (Ahmed's PC, 2027-01-01).

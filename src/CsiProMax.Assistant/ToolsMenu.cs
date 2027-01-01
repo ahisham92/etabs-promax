@@ -300,9 +300,9 @@ public static class ToolsMenu
     /// A program that goes by the list in its .settings file. SAP2000 26.3 takes only the name and menu text from a line of
     /// ours in its .ini, not the file: Tools > CSI ProMax was there, and picking it said "Cannot create ActiveX component";
     /// with the file given in Add/Show Plugins it opened (Ahmed's PC, 2027-01-01). So for SAP2000 26 and later our entry,
-    /// with its file, is kept in .settings and out of the .ini. It is only ever put right there, never made up: an entry with
-    /// another ClassVersion and no m_Info made SAP2000 26.3 end while starting. SAP2000 writes one itself, without the file,
-    /// when it closes after a start with our line in the .ini; the next look gives that one its file. In an older SAP2000, where its own .settings list shows
+    /// with its file, is kept in .settings and out of the .ini. An entry with ClassVersion 1 made SAP2000 26.3 end while
+    /// starting, so an empty list gets one only in SAP2000 26.3, with the 2 it writes itself. Another 26 or later writes one
+    /// itself, without the file, when it closes after a start with our line in the .ini; the next look gives that one its file. In an older SAP2000, where its own .settings list shows
     /// CSI ProMax with its file, it is left so; otherwise the .ini names it, as before. Null: this rule does not hold here.
     /// </summary>
     private static State? ByItsList(string folder, string ini, PlugIn plugIn, int number, string? path, Func<bool> open, bool change, bool prefer)
@@ -353,11 +353,19 @@ public static class ToolsMenu
     private static bool IsOurs(string entry, PlugIn plugIn) => EntryValue(entry, "m_Path") is { Length: > 0 } path
         ? FileName(path).Equals(plugIn.Dll, StringComparison.OrdinalIgnoreCase) : EntryValue(entry, "m_name").Equals(plugIn.Name, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The .settings text with one entry of ours at the end of the list, shown and naming <paramref name="path"/>, written as SAP2000 26.3 writes one. Its ClassVersion is the one this program gave our entry or another in the list; null when there is none to go by.</summary>
-    internal static string? WithOurs(string text, PlugIn plugIn, string path)
+    /// <summary>The .settings text with one entry of ours at the end of the list, shown and naming <paramref name="path"/>, written as SAP2000 26.3 writes one. Its ClassVersion is the one this program gave our entry or another in the list, and in an empty list 2 for SAP2000 26.3, which writes 2 itself; null when there is none to go by.</summary>
+    /// <param name="release">For tests: the version of a program file ("26.3"). Left out: asked of Windows.</param>
+    internal static string? WithOurs(string text, PlugIn plugIn, string path, Func<string, string>? release = null)
     {
         var entries = SettingsEntry.Matches(SettingsList.Match(text).Value).Select(m => m.Groups[1].Value).ToList();
-        if ((entries.Find(e => IsOurs(e, plugIn)) ?? entries.FirstOrDefault()) is not { } written || EntryValue(written, "ClassVersion") is not { } version || !Regex.IsMatch(version, @"^\d+$")) return null;
+        var version = (entries.Find(e => IsOurs(e, plugIn)) ?? entries.FirstOrDefault()) is { } written ? EntryValue(written, "ClassVersion") : "";
+        if (entries.Count == 0)
+        {
+            var home = Regex.Match(text, @"<DefaultFunctionPath>\s*(.*?)\s*</DefaultFunctionPath>").Groups[1].Value;
+            home = System.Net.WebUtility.HtmlDecode(Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(home)));
+            if (home.Length > 0 && (release ?? Release)(home.TrimEnd('\\') + @"\SAP2000.exe") == "26.3") version = "2";
+        }
+        if (!Regex.IsMatch(version, @"^\d+$")) return null;
         text = WithoutOurs(text, plugIn) ?? text;
         var list = SettingsList.Match(text);
         static string Xml(string s) => s.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal);
@@ -367,6 +375,12 @@ public static class ToolsMenu
         const string end = "&lt;/ArrayOfString&gt;";
         var at = held.LastIndexOf(end, StringComparison.Ordinal);
         return at < 0 ? null : text[..list.Index] + held[..at] + entry + held[at..] + text[(list.Index + list.Length)..];
+    }
+
+    private static string Release(string file)
+    {
+        try { var info = System.Diagnostics.FileVersionInfo.GetVersionInfo(file); return $"{info.FileMajorPart}.{info.FileMinorPart}"; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return ""; }
     }
 
     /// <summary>The .ini text without our entry, when its list holds nothing else (NumberPlugIns=0, as the program writes an empty one); null otherwise.</summary>
