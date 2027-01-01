@@ -726,7 +726,6 @@ step of joints, reactions, frames (fifteen with hinges), shells, base reactions 
 | Diaphragm Forces of a slab or wall that slopes between 19.9 and 20.1 degrees: ETABS takes a steeper one for a wall and a gentler one for a floor (its own 56 ramps and walls, 2026-12-31), and the slope where it changes is not known closer | ETABS is asked for the table of such a model | One small run with slopes of 19.95, 20 and 20.05 degrees |
 | SAP2000's wave loads, step by step | Can't be proven here: waves need a SAP2000 Ultimate licence, and the PC has Plus. Their results are read from SAP2000 | A PC with SAP2000 Ultimate: one small model with a wave, run there, and its files and tables sent |
 | ETABS's fast nonlinear time histories (FNA: a nonlinear modal history, links or dampers), step by step | Can't be proven here: they need a licence above Plus. The samples we have are all zero. Their results are read from ETABS | A PC with ETABS Advanced or Ultimate: one small model with a damper, run there, and its files and tables sent |
-| SAP2000's plane areas: their own rows of `Element Joint Forces - Areas` | Their stresses are worked out and proven in every kind of load case (RS6, RS10). Their joint forces are read from SAP2000, whose table names a plane's third and fourth joints the wrong way round | Nothing to prove: they are SAP2000's own rows |
 | SAFE's steps | No solved model of SAFE's with such a load case; its steps are read as before | One solved model |
 
 ## A large ETABS model's results shown right after a Run
