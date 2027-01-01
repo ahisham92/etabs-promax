@@ -1423,7 +1423,7 @@ public static class EngineRun
     /// runs), minimised, reads them, and is closed again <see cref="LaterIdle"/> after the last read, freeing its
     /// licence. Only for the model whose results are shown now (the run's pack is of it as it is). Waits for the read.
     /// </summary>
-    public static JsonObject Later(OfflineEtabs model, IReadOnlyList<string> names, IReadOnlyList<string> cases, bool keptOnly = false)
+    internal static JsonObject Later(OfflineEtabs model, IReadOnlyList<string> names, IReadOnlyList<string> cases, bool keptOnly = false, NumericResults.Columns? columns = null)
     {
         static JsonObject No(string why) => new() { ["ok"] = false, ["error"] = why };
         if (names.Count == 0) return No("No table was asked for.");
@@ -1463,7 +1463,7 @@ public static class EngineRun
             var notes = new List<string>();
             JsonObject? tables;
             var served = new List<string>();
-            try { tables = NumericResults.Tables(from, stamp, names, cases.Count > 0 ? cases : every, notes, served, defs, text: true, reading: live); }
+            try { tables = NumericResults.Tables(from, stamp, names, cases.Count > 0 ? cases : every, notes, served, defs, text: true, reading: live, columns: columns); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EndOfStreamException) { return No($"The results kept beside the run copy could not be read: {ex.Message}"); }
             // None of the load cases asked is in the folder (yet): the Viewer says why and asks again when it is shown again.
             if (tables is not null && served.Count == 0 && notes.Count > 0) return No(notes[0]);

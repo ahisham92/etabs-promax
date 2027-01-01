@@ -265,6 +265,22 @@ static partial class SolvedResultsTests
             // The Engine's page gets the same rows as text, a line a row; a combination of unproven load cases says so too.
             var text = NumericResults.Tables(results, "S", ["Element Forces - Area Shells"], ["Dead"], [], text: true)!["Element Forces - Area Shells"]!["text"]!.GetValue<string>();
             Check(text == string.Join("\n", t["Element Forces - Area Shells"]!["rows"]!.AsArray().Select(r => string.Join("\t", r!.AsArray().Select(x => x!.GetValue<string>())))), "the text is the rows");
+            // A load case of very many rows comes as its columns of numbers behind the answer's text (Ahmed 2027-01-01): the same rows again.
+            var least = NumericResults.Columns.Least;
+            try
+            {
+                NumericResults.Columns.Least = 100;
+                var columns = new NumericResults.Columns();
+                var whole = columns.With(new JsonObject { ["tables"] = NumericResults.Tables(results, "S", ["Element Forces - Area Shells"], ["Dead"], [], text: true, columns: columns) })!;
+                var size = (int)BitConverter.ToInt64(whole);
+                var from = 8 + (size + 7) / 8 * 8;
+                var sent = JsonNode.Parse(whole.AsSpan(8, size))!["tables"]!["Element Forces - Area Shells"]!;
+                string Cell(JsonNode c, int i) => c["one"] is { } one ? one.GetValue<string>() : c["names"] is JsonArray names ? names[BitConverter.ToInt32(whole, from + c["at"]!.GetValue<int>() + 4 * i)]!.GetValue<string>()
+                    : BitConverter.ToDouble(whole, from + c["at"]!.GetValue<int>() + 8 * i).ToString("G" + (c["digits"]!.GetValue<int>() is > 0 and var d ? d : ""), System.Globalization.CultureInfo.InvariantCulture);
+                Check(sent["text"] is null && text == string.Join("\n", Enumerable.Range(0, sent["count"]!.GetValue<int>()).Select(i => string.Join("\t", sent["columns"]!.AsArray().Select(c => Cell(c!, i))))), "the columns are the rows");
+                Check(new NumericResults.Columns().With(new JsonObject()) is null, "an answer without columns stays text");
+            }
+            finally { NumericResults.Columns.Least = least; }
             notes.Clear();
             var lin = NumericResults.Tables(results, "S", ["Element Forces - Area Shells"], ["LIN"], notes, null, Combos.Of(Combinations));
             Check(notes.Count == 2 && notes.Any(n => n.Contains("not proven yet")) && notes.Any(n => n.Contains(NumericResults.ComboNotProven)), "the combination says it: " + string.Join("; ", notes));

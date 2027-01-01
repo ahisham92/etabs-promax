@@ -64,8 +64,10 @@ internal static class ModelView
             var cases = root.TryGetProperty("cases", out var cs) && cs.ValueKind == System.Text.Json.JsonValueKind.Array
                 ? cs.EnumerateArray().Where(x => x.ValueKind == System.Text.Json.JsonValueKind.String).Select(x => x.GetString()!).ToList() : [];
             var model = await App.Dispatcher.InvokeAsync(app => app.Link as OfflineEtabs).ConfigureAwait(false);
+            var columns = Flag("columns") ? new NumericResults.Columns() : null;
             answer = model is null ? new JsonObject { ["ok"] = false, ["error"] = "No Engine model is open." }
-                : await Task.Run(() => EngineRun.Later(model, names, cases, Flag("kept"))).ConfigureAwait(false);
+                : await Task.Run(() => EngineRun.Later(model, names, cases, Flag("kept"), columns)).ConfigureAwait(false);
+            if (columns?.With(answer) is { } whole) return (whole, "application/octet-stream");
         }
         else if (Flag("saved"))
         {
