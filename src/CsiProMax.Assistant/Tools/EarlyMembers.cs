@@ -332,6 +332,15 @@ internal static class EarlyMembers
                 return at.Count == 1 ? at[0] : -1;
             }
             var ofWall = new Dictionary<int, int>();
+            // A wall that goes on past a level puts nothing on it, also where its mesh has joints there: ETABS counts a wall at its own ends
+            // (ES3, 2027-01-01: walls two stories high with joints halfway and others tied to them; the story had nothing of them).
+            var reach = new Dictionary<int, (double Low, double High)>();
+            foreach (var w in walls)
+            {
+                if (w.Elements.Count == 0) continue;
+                (double Low, double High) ends = (w.Elements.Min(k => shells[k].Joints.Min(Z)), w.Elements.Max(k => shells[k].Joints.Max(Z)));
+                foreach (var k in w.Elements) reach[k] = reach.TryGetValue(k, out var r) ? (Math.Min(r.Low, ends.Low), Math.Max(r.High, ends.High)) : ends;
+            }
             foreach (var w in walls) foreach (var k in w.Elements) ofWall[k] = ofWall.TryGetValue(k, out var was) && was != Story(w.Story) ? -1 : Story(w.Story);
             // A frame's pieces follow each other, and only the two ends of the whole count: the mesh can set the last joint but one of a leaning column into
             // the floor's own plane, 6 mm beside its top, and ETABS takes what the last piece puts on the top (the same building: 891 kN of one column).
@@ -354,7 +363,7 @@ internal static class EarlyMembers
             for (var i = 0; i < by.Length; i++)
                 foreach (var (where, z, sign) in new[] { ("Top", levels[i].Z, -1), ("Bottom", levels[i + 1].Z, 1) })
                 {
-                    var at = Joints(by[i].Shells, z, 0, 0);
+                    var at = Joints(by[i].Shells.Where(k => !reach.TryGetValue(k, out var r) || r.Low > z - near || r.High < z + near).ToList(), z, 0, 0);
                     foreach (var (first, last) in by[i].Frames) foreach (var (k, j, corner) in new[] { (first, frames[first].Frame.I, 0), (last, frames[last].Frame.J, 1) })
                         if (Math.Abs(Z(j) - z) <= near) at.Add((F(k), corner, X(j), Y(j), 0, null));
                     cuts.Add(new([levels[i].Name], where, [], at, v => [sign * v[2], sign * v[0], sign * v[1], sign * v[5], sign * v[3], sign * v[4]]));

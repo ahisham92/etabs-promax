@@ -406,7 +406,7 @@ public static class ModelerTools
         if (mine.Length > 0 && mine != theirs && a.Flag("convert", false)) o.Edit(m => m.Target = Target(mine));
         var result = Summary(o).AsObject();
         if (o.Model.Target != theirs) result["converted_from"] = StructuralModel.TargetName(theirs);
-        if (o.Path.Length == 0) result["note"] = "Opened as a copy: saving writes a new .e2k, the file you opened is not changed.";
+        if (o.Path.Length == 0) result["note"] = o.FilePath.Length > 0 ? $"Saving writes into {Path.GetFileName(o.FilePath)} itself." : "Opened as a copy: saving writes a new .e2k, the file you opened is not changed.";
         // What another program's file had that the Modeler has no place for yet: for the chat to say if asked, never a pop-up.
         if (opened.Notes.Count > 0) result["not_read"] = new JsonArray(opened.Notes.Take(40).Select(n => (JsonNode)n).ToArray());
         return result;

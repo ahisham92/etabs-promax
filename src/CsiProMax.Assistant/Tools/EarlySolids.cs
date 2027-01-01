@@ -94,7 +94,7 @@ internal static class EarlySolids
     internal delegate bool Worker(int element, double[][] moved, double[] factors, double[] values);
 
     /// <summary>A load case's values of each element, a set for each mode, or the largest and smallest; null when it is not worked out.</summary>
-    internal static List<(string Step, string Number, double[][] Values)>? Worked(SolvedResults solved, string name, int count, int values, Worker work, Func<int, double> scale, Action<int, double[], double[]>? push = null)
+    internal static List<(string Step, string Number, double[][] Values)>? Worked(SolvedResults solved, string name, int count, int values, Worker work, Func<int, double> scale, Action<int, double[], double[]>? push = null, int only = 0)
     {
         double[][]? At(double[][] u, double[] factors)
         {
@@ -126,11 +126,14 @@ internal static class EarlySolids
                 var v = modes;
                 if (own.Count > 0) v = [.. modes.Select((row, i) => row.Select((x, k) => x + own.Sum(l => l.Rows![i][k] * l.Of[at])).ToArray())];
                 at++;
+                if (only > 0 && at < only) continue;
+                if (only > 0) return [("", "", v)];
                 high = high is null ? v : [.. high.Zip(v, (a, b) => a.Zip(b, Math.Max).ToArray())]; low = low is null ? v : [.. low.Zip(v, (a, b) => a.Zip(b, Math.Min).ToArray())];
             }
             return high is null ? null : [("Max", "", high), ("Min", "", low!)];
         }
         if (!solved.HasShellForces(name)) return null;
+        if (only > 0) return solved.Moved(name, only - 1) is { } that && At(that.U, solved.IsModes(name) ? none : that.Factors) is { } picked ? [solved.IsModes(name) ? ("Mode", only.ToString(CultureInfo.InvariantCulture), picked) : ("", "", picked)] : null;
         if (!solved.IsModes(name) && Math.Max(1, solved.StepsOfCase(name)) is > 1 and var steps)
         {
             // a static case of several steps: the largest and the smallest of each value, as a history's (RS10, 26.3, 2027-01-01)
