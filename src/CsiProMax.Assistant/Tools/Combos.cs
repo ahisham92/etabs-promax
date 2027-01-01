@@ -27,6 +27,15 @@ public static class Combos
     {
         /// <summary>The model's nonlinear static load cases that may keep several steps (<see cref="Mark"/>); the same set for all its combinations.</summary>
         internal IReadOnlySet<string> Nonlinear { get; init; } = NoCases;
+
+        /// <summary>
+        /// Whether the program is known to make an absolute, SRSS or range combination of such cases from each one's largest and smallest, and only a linear one step by
+        /// step: SAP2000 does (RS17, 26.3, 2027-01-01). Of the others it has not been seen, and they are asked.
+        /// </summary>
+        internal bool OnlyLinear { get; init; }
+
+        /// <summary>Whether two cases of several steps in it are added step by step, or may be.</summary>
+        internal bool ByStep => Type == "linear" || Type != "envelope" && !OnlyLinear;
     }
 
     private static readonly IReadOnlySet<string> NoCases = new HashSet<string>(StringComparer.Ordinal);
@@ -40,14 +49,15 @@ public static class Combos
     /// </summary>
     internal static Dictionary<string, Def> Mark(IReadOnlyDictionary<string, Def> defs, StructuralModel model, ICsiLink? link = null)
     {
+        var sap = model.Target == ProgramOptions.Sap2000;
         // time histories are added up the same way (SAP2000 26.3, our model RS17, 2027-01-01): two in one combination gave the sum of each one's largest until 0.5.1
         var histories = model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("History", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var all = model.LoadCases.Where(c => AnalysisDefs.CaseType(c).StartsWith("Nonlinear Static", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).Concat(histories).ToHashSet(StringComparer.Ordinal);
-        var marked = defs.ToDictionary(d => d.Key, d => d.Value with { Nonlinear = all }, StringComparer.Ordinal);
+        var marked = defs.ToDictionary(d => d.Key, d => d.Value with { Nonlinear = all, OnlyLinear = sap }, StringComparer.Ordinal);
         if (link is null || all.Count < 2 || Whole(marked).Count == 0) return marked;
         var many = all.Where(c => histories.Contains(c) || !(CsiTools.Try(link, "read which steps a nonlinear case keeps", "LoadCases.StaticNonlinear.GetResultsSaved", CsiTools.D(("Name", c))) is { } saved
             && ApiCall.Value(saved, "SaveMultipleSteps")?.ToString().Equals("false", StringComparison.OrdinalIgnoreCase) == true)).ToHashSet(StringComparer.Ordinal);
-        return defs.ToDictionary(d => d.Key, d => d.Value with { Nonlinear = many }, StringComparer.Ordinal);
+        return defs.ToDictionary(d => d.Key, d => d.Value with { Nonlinear = many, OnlyLinear = sap }, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -65,7 +75,7 @@ public static class Combos
             if (stepped.TryGetValue(name, out var had)) return had;
             return stepped[name] = deep < 20 && d.Parts.Any(p => Stepped(p.Name, deep + 1));
         }
-        return defs.Values.Where(d => d.Type != "envelope" && !nonlinear.Contains(d.Name) && d.Parts.Count(p => Stepped(p.Name, 0)) > 1).Select(d => d.Name).ToList();
+        return defs.Values.Where(d => d.ByStep && !nonlinear.Contains(d.Name) && d.Parts.Count(p => Stepped(p.Name, 0)) > 1).Select(d => d.Name).ToList();
     }
 
     /// <summary>Whether a combination is one of <paramref name="whole"/> or has one of them in it.</summary>
@@ -117,7 +127,7 @@ public static class Combos
             var kinds = ApiCall.Value(list, "CNameType") as System.Text.Json.Nodes.JsonArray;
             if (names.Count == 0 || factors.Count < names.Count) continue;
             // CNameType 1 is a combination, 0 a load case
-            read[name] = new Def(name, kind, names.Select((n, i) => (n, kinds is not null && i < kinds.Count && kinds[i]?.ToString() is "1" or "Combo" or "LoadCombo", double.Parse(factors[i]!.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture))).ToList()) { Nonlinear = NonlinearOf(defs) };
+            read[name] = new Def(name, kind, names.Select((n, i) => (n, kinds is not null && i < kinds.Count && kinds[i]?.ToString() is "1" or "Combo" or "LoadCombo", double.Parse(factors[i]!.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture))).ToList()) { Nonlinear = NonlinearOf(defs), OnlyLinear = defs.Values.FirstOrDefault()?.OnlyLinear == true };
         }
         if (read.Count == 0) return defs;
         // one the program would not tell of stays as the file has it
@@ -134,7 +144,7 @@ public static class Combos
         {
             System.IO.File.WriteAllText(KeptFile(folder, copyName), new System.Text.Json.Nodes.JsonObject
             {
-                ["stamp"] = stamp,
+                ["stamp"] = stamp, ["onlyLinear"] = defs.Values.FirstOrDefault()?.OnlyLinear == true,
                 ["nonlinear"] = new System.Text.Json.Nodes.JsonArray(NonlinearOf(defs).Select(c => (System.Text.Json.Nodes.JsonNode)c).ToArray()),
                 ["combinations"] = new System.Text.Json.Nodes.JsonArray(defs.Values.Select(d => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
                 {
@@ -154,7 +164,7 @@ public static class Combos
             if (!System.IO.File.Exists(KeptFile(folder, copyName)) || System.Text.Json.Nodes.JsonNode.Parse(System.IO.File.ReadAllText(KeptFile(folder, copyName))) is not { } o || o["stamp"]?.ToString() != stamp) return null;
             var nonlinear = (o["nonlinear"] as System.Text.Json.Nodes.JsonArray)?.Select(c => c!.ToString()).ToHashSet(StringComparer.Ordinal);
             var kept = o["combinations"]!.AsArray().Select(d => new Def(d!["name"]!.ToString(), d["type"]!.ToString(),
-                d["parts"]!.AsArray().Select(p => (p![0]!.ToString(), p[1]!.GetValue<bool>(), p[2]!.GetValue<double>())).ToList()) { Nonlinear = nonlinear ?? NoCases }).ToDictionary(d => d.Name, StringComparer.Ordinal);
+                d["parts"]!.AsArray().Select(p => (p![0]!.ToString(), p[1]!.GetValue<bool>(), p[2]!.GetValue<double>())).ToList()) { Nonlinear = nonlinear ?? NoCases, OnlyLinear = o["onlyLinear"]?.GetValue<bool>() == true }).ToDictionary(d => d.Name, StringComparer.Ordinal);
             return nonlinear is null && model is not null ? Mark(kept, model) : kept;
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or NullReferenceException or ArgumentException or FormatException) { return null; }
@@ -504,7 +514,7 @@ public static class Combos
         var fields = shape.Fields.Length;
         // Two nonlinear cases are added step by step: the largest of the sums at the steps, not the sum of each one's largest (SAP2000 26.3: 1.2 NS1 + 0.5 NP + EX of RS14,
         // stresses, strains and joint forces, 2027-01-01). Their largest and smallest alone do not give that, so the program's own rows are taken, which the run reads beside the load cases' (Whole).
-        if (def.Type != "envelope" && parts.Count(p => p.Part.Stepped) > 1)
+        if (def.ByStep && parts.Count(p => p.Part.Stepped) > 1)
         {
             Part own;
             try { own = shape.Of(name); }

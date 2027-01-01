@@ -215,6 +215,7 @@ internal sealed partial class SolvedResults
             List<(double[][] Shape, double[] Of)> pushed;
             lock (_lock) pushed = Pushed(_y, h) ?? throw new IOException("the supports' masses are not in the program's result files");
             foreach (var (shape, amount) in pushed) { shapes.Add(shape); of.Add(amount); }
+            foreach (var (shape, amount) in OnSupports(h) ?? throw new IOException("what its loads put on the supports is not known")) { shapes.Add(shape); of.Add(amount); }
         }
         return ([.. shapes], [.. of]);
     }

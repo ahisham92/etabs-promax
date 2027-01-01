@@ -18,7 +18,7 @@ internal sealed partial class SolvedResults
     /// <summary>A nonlinear case's steps: the factor of each load pattern at each, whether the axial forces bend the members (P-delta), and whether every frame's ends are the kept ones.</summary>
     /// <remarks>From: the displacements and the frames' axial forces where P-delta begins. What bends a member is what its axial force grew by since, times all that it moved: a
     /// pushover with P-delta that goes on from a gravity case without it starts with no such part (every frame of RS1P and RS2U, 2027-01-01). Null where nothing was there yet.</remarks>
-    private sealed record Nonlinear(RunCase Case, double[][] Factors, bool Geometric, (double[][] Moved, double[] Axial)? From)
+    private sealed record Nonlinear(RunCase Case, double[][] Factors, bool Geometric, (double[][] Moved, double[] Axial, double[]? Factors)? From)
     {
         /// <summary>The frames whose ends are not the kept ones at some step, by their place in the model's list.</summary>
         public HashSet<int> Differ { get; init; } = [];
@@ -52,10 +52,10 @@ internal sealed partial class SolvedResults
             return n;
         }
 
-        (double[][], double[])? Before(RunCase c)
+        (double[][], double[], double[]?)? Before(RunCase c)
         {
             for (var k = 0; k < 20 && c.After.Length > 0 && _y.Case(c.After) is { HasResults: true } first; k++, c = first)
-                if (!_bends.Contains(_cases.FirstOrDefault(x => _y.Case(x) == first) ?? "")) return _y.GetDisplacements(first, first.Steps - 1) is { } u && _y.GetFrameEndForces(first, first.Steps - 1) is { } ends ? (u, Axial(ends)) : null;
+                if (!_bends.Contains(_cases.FirstOrDefault(x => _y.Case(x) == first) ?? "")) return _y.GetDisplacements(first, first.Steps - 1) is { } u && _y.GetFrameEndForces(first, first.Steps - 1) is { } ends && (_y.StepFactors(first) is { } on ? on[first.Steps - 1] : null) is var given ? (u, SolvedFrames.Pulls(_m, ends, given), given) : null;
             return null;
         }
     }
@@ -64,33 +64,35 @@ internal sealed partial class SolvedResults
     private void Apart(Nonlinear n, int step)
     {
         if (_y.GetFrameEndForces(n.Case, step) is not { } kept || _y.GetDisplacements(n.Case, step) is not { } u) { n.Differ.UnionWith(Enumerable.Range(0, _m.Frames.Count)); return; }
-        var frames = FramesOf(n, kept);
+        var frames = FramesOf(n, kept, n.Factors[step]);
+        // what they put on their joints is held against it: over a rigid end the shear in a frame with P-delta is not the one at its joint (RS17, 2027-01-01)
+        var on = new double[]?[_m.Frames.Count];
+        Span<double> r = stackalloc double[9];
+        for (var f = 0; f < on.Length; f++)
+            if (_m.Frames[f].Frame.Why is null && _m.Frames[f].Index < kept.Length) { SolvedFrames.Axes(_m, _m.Frames[f].Frame, r); on[f] = OnJoints(kept[_m.Frames[f].Index], r, _m.Frames[f].Frame.Away); }
+        double force = 0, moment = 0;
+        foreach (var o in on) if (o is not null) for (var k = 0; k < 12; k++) if (k % 6 < 3) force = Math.Max(force, Math.Abs(o[k])); else moment = Math.Max(moment, Math.Abs(o[k]));
         var most = new double[6];
-        foreach (var (i, j) in kept) for (var k = 0; k < 6; k++) most[k] = Math.Max(most[k], Math.Max(Math.Abs(i[k]), Math.Abs(j[k])));
+        foreach (var o in on) if (o is not null) for (var k = 0; k < 12; k++) most[k % 6] = Math.Max(most[k % 6], Math.Abs(o[k]));
         // a force that is nothing beside the others is what adding them up leaves
-        double force = Math.Max(most[0], Math.Max(most[1], most[2])), moment = Math.Max(most[3], Math.Max(most[4], most[5]));
         for (var k = 0; k < 6; k++) most[k] = Math.Max(Math.Max(most[k], 1e-4 * (k < 3 ? force : moment)), 1e-12);
-        double[] axes = new double[9], ends = new double[2], rows = new double[12];
+        var rows = new double[12];
         for (var f = 0; f < _m.Frames.Count; f++)
         {
             if (n.Differ.Contains(f)) continue;
-            ends[1] = SolvedFrames.Axes(_m, _m.Frames[f].Frame, axes);
-            if (_m.Frames[f].Index >= kept.Length || !frames(f, u, n.Factors[step], ends, rows, default)) { n.Differ.Add(f); continue; }
-            var (i, j) = kept[_m.Frames[f].Index];
-            for (var k = 0; k < 6; k++) if (!(Math.Max(Math.Abs(rows[k] - i[k]), Math.Abs(rows[6 + k] - j[k])) <= EndsMost * most[k])) { n.Differ.Add(f); break; }
+            if (on[f] is not { } its || !frames(f, u, n.Factors[step], default, default, rows)) { n.Differ.Add(f); continue; }
+            for (var k = 0; k < 12; k++) if (!(Math.Abs(rows[k] - its[k]) <= EndsMost * most[k % 6])) { n.Differ.Add(f); break; }
         }
     }
-
-    private static double[] Axial((double[] I, double[] J)[] ends) => [.. ends.Select(e => (e.I[0] + e.J[0]) / 2)];
 
     private delegate bool FrameWork(int at, double[][] u, double[] factors, ReadOnlySpan<double> stations, Span<double> rows, Span<double> joints);
     private delegate bool ShellWork(int at, double[][] u, double[] factors, Span<double> joints);
 
     /// <summary>The frames of a nonlinear case at a step, with what their kept axial forces grew by since P-delta began.</summary>
-    private FrameWork FramesOf(Nonlinear n, (double[] I, double[] J)[] kept)
+    private FrameWork FramesOf(Nonlinear n, (double[] I, double[] J)[] kept, double[] factors)
     {
         if (!n.Geometric) return new SolvedFrames(_m).Work;
-        var axial = Axial(kept);
+        var axial = SolvedFrames.Pulls(_m, kept, factors);
         if (n.From is { } before) for (var k = 0; k < axial.Length; k++) axial[k] -= before.Axial[k];
         return new SolvedFrames(_m, axial).Work;
     }
@@ -99,16 +101,16 @@ internal sealed partial class SolvedResults
     /// The shells' forces on their joints, bent by the step's own forces in their plane. Unlike a frame's, those are taken whole, and what the ones where P-delta began
     /// made of what had moved by then is taken off (the piers of RS1P at 37 steps, all seven of their values; neither way alone gives all of them).
     /// </summary>
-    private ShellWork ShellsOf(Nonlinear n, double[][] now)
+    private ShellWork ShellsOf(Nonlinear n, double[][] now, double[] on)
     {
         var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
         if (!n.Geometric) return (at, u, factors, rows) => shells.Joints(at, u, null, factors, rows);
-        if (n.From is not { } before) return (at, u, factors, rows) => shells.Joints(at, u, now, factors, rows);
+        if (n.From is not { } before) return (at, u, factors, rows) => shells.Joints(at, u, now, factors, rows, on);
         var none = new double[_m.Patterns.Count];
         return (at, u, factors, rows) =>
         {
             Span<double> bent = stackalloc double[24], straight = stackalloc double[24];
-            if (!shells.Joints(at, u, now, factors, rows) || !shells.Joints(at, before.Moved, before.Moved, none, bent) || !shells.Joints(at, before.Moved, null, none, straight)) return false;
+            if (!shells.Joints(at, u, now, factors, rows, on) || !shells.Joints(at, before.Moved, before.Moved, none, bent, before.Factors) || !shells.Joints(at, before.Moved, null, none, straight)) return false;
             for (var k = 0; k < Math.Min(24, rows.Length); k++) rows[k] -= bent[k] - straight[k];
             return true;
         };
@@ -116,7 +118,7 @@ internal sealed partial class SolvedResults
 
     private (FrameWork Frames, ShellWork Shells) StateOf(Nonlinear n, int step)
     {
-        lock (_lock) return (FramesOf(n, n.Geometric ? _y.GetFrameEndForces(n.Case, step)! : []), ShellsOf(n, _y.GetDisplacements(n.Case, step)!));
+        lock (_lock) return (FramesOf(n, n.Geometric ? _y.GetFrameEndForces(n.Case, step)! : [], n.Factors[step]), ShellsOf(n, _y.GetDisplacements(n.Case, step)!, n.Factors[step]));
     }
 
     /// <summary>A step of a nonlinear case for the solids and planes, and whether their stresses pull them sideways there (P-delta).</summary>

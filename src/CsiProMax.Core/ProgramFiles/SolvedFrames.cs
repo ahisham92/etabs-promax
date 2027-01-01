@@ -325,6 +325,46 @@ public sealed class SolvedFrames
         return true;
     }
 
+    /// <summary>
+    /// The axial force each frame is pulled sideways with (P-delta), from those at its ends: what it stretches by, which is their mean over its length. That is halfway between
+    /// the two ends only where its loads along it are even; a load that grows or stands nearer one end takes from it (RS17, SAP2000 26.3, 2027-01-01: 0.15 % of the pull).
+    /// </summary>
+    /// <param name="ends">The forces at the two ends, by the element's place in the program's files.</param>
+    /// <param name="factors">How much of each load pattern was on then; null when it is not known.</param>
+    public static double[] Pulls(SolvedMembers m, (double[] I, double[] J)[] ends, double[]? factors)
+    {
+        double[] made = [.. ends.Select(e => (e.I[0] + e.J[0]) / 2)];
+        if (factors is null) return made;
+        Span<double> r = stackalloc double[9];
+        foreach (var (index, el) in m.Frames)
+        {
+            if (el.Why is not null || index >= made.Length || el.Loads.Length == 0) continue;
+            var l = Axes(m, el, r);
+            foreach (var load in el.Loads)
+            {
+                var z = factors[load.Pattern];
+                if (z == 0) continue;
+                var along = (load.Global ? r[load.Axis] : load.Axis == 0 ? 1 : 0) * z;
+                if (load.Kind == SolvedMembers.LoadKind.Point) for (var k = 0; k < load.At.Length; k++) made[index] -= along * load.Values[k] * (0.5 - load.At[k]);
+                else if (load.Kind == SolvedMembers.LoadKind.Force)
+                    for (var k = 0; k + 1 < load.At.Length; k++)
+                    {
+                        if (!(load.At[k + 1] > load.At[k])) continue;
+                        var c = new Piece(load.At[k], load.At[k + 1], load.Values[k], load.Values[k + 1], 1, 0, 0, 0);
+                        for (var g = 0; g < 4; g++) { var (x, q) = Spot(c, c.A, c.B, l, g); made[index] -= along * q * (0.5 - x); }
+                    }
+                else if (load.Kind == SolvedMembers.LoadKind.SelfWeight && el.Beam && el.OffsetI != el.OffsetJ)
+                {
+                    // over its clear length only
+                    double oi = el.OffsetI / l, oj = el.OffsetJ / l;
+                    if (oi + oj > 0.99) { var k = 0.99 / (oi + oj); oi *= k; oj *= k; }
+                    made[index] -= r[load.Axis] * z * load.Values[0] * m.Sections[el.Section].WeightPerLength * l * (1 - oi - oj) * (oj - oi) / 2;
+                }
+            }
+        }
+        return made;
+    }
+
     /// <summary>One of a load's four Gauss points between two fractions of the length, and what it carries there; a point load's own place.</summary>
     private static (double X, double Q) Spot(in Piece c, double from, double to, double l, int g)
     {

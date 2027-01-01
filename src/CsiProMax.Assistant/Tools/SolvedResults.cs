@@ -92,7 +92,7 @@ internal sealed partial class SolvedResults
     private readonly bool _heatFrames, _heatShells;
     private readonly HashSet<int> _heatFramePatterns = [], _heatShellPatterns = [], _pressedPatterns = [], _pointPatterns = [];
     private readonly Dictionary<string, int> _frameAt = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (SolvedFrames Frames, double[][]? Start)> _starts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (SolvedFrames Frames, double[][]? Start, double[]? On)> _starts = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
     private string _edb = "";
     /// <summary>The model file its result files stand beside.</summary>
@@ -479,7 +479,7 @@ internal sealed partial class SolvedResults
                 }
                 var v = floors.Work(factors,
                     (e, o) => Given(false, _m.Frames[e].Frame.Name.Trim(), 2, o) || from.Frames.Work(e, u, factors, default, default, o),
-                    (e, o) => Given(true, _m.Shells[e].Name.Trim(), _m.Shells[e].Joints.Length, o) || shells.Joints(e, u, from.Start, factors, o), out var failed);
+                    (e, o) => Given(true, _m.Shells[e].Name.Trim(), _m.Shells[e].Joints.Length, o) || shells.Joints(e, u, from.Start, factors, o, from.On), out var failed);
                 if (v is null) return $"element {failed} could not be worked out";
                 for (var i = 0; i < v.Length; i++) v[i] *= _force;
                 use(step, v);
@@ -500,7 +500,7 @@ internal sealed partial class SolvedResults
         // SAP2000's element joint forces of one also have the elements' own masses, pushed along (SolvedMasses.cs)
         if (HasOwnMass(call) && HistoryOf(loadCase) is { } own && !OwnMassKnown(own)) return null;
         if (!IsJoint(call) && HistoryOf(loadCase) is { } loaded && !LoadsKnown(call, loaded)) return null;
-        if (HistoryOf(loadCase) is { } history) return IsReaction(call) ? history.Ground is not null && Pushed(_y, history) is not null ? Historic : null : IsJoint(call) || StartOf(history.Modal) is not null ? Historic : null;
+        if (HistoryOf(loadCase) is { } history) return IsReaction(call) ? history.Ground is not null && Pushed(_y, history) is not null && OnSupports(history) is not null ? Historic : null : IsJoint(call) || StartOf(history.Modal) is not null ? Historic : null;
         if (_y.Case(loadCase) is not { HasResults: true } c) return null;
         if (IsJoint(call)) return c.Kind switch
         {
@@ -771,19 +771,22 @@ internal sealed partial class SolvedResults
     }
 
     /// <summary>The frames with the axial forces of the P-delta case a load case starts from, and that case's displacements; null when it cannot be told.</summary>
-    private (SolvedFrames Frames, double[][]? Start)? StartOf(RunCase c)
+    private (SolvedFrames Frames, double[][]? Start, double[]? On)? StartOf(RunCase c)
     {
         // The case's record in the .Y index: its name, then the case it starts from, 128 characters each.
         var from = c.From;
         lock (_lock)
         {
             if (_starts.TryGetValue(from, out var had)) return had;
-            if (from.Length == 0) return _starts[from] = (new SolvedFrames(_m), null);
+            if (from.Length == 0) return _starts[from] = (new SolvedFrames(_m), null, null);
+            // how the start's axial forces turn a frame that is away from its joints has not been found: 27 values of RS17's LP are a little off (2027-01-01)
+            if (_m.Frames.Any(f => f.Frame.Away is not null)) return null;
             if (_y.Case(from) is not { Kind: RunCaseKind.NonlinearStatic, HasResults: true, After: "" } start || !_y.HasFrameForces(start)) return null;
             var ends = _y.GetFrameEndForces(start, start.Steps - 1);
             var u = _y.GetDisplacements(start, start.Steps - 1);
             if (ends is null || u is null) return null;
-            return _starts[from] = (new SolvedFrames(_m, ends.Select(e => (e.I[0] + e.J[0]) / 2).ToArray()), u);
+            var on = _y.StepFactors(start)?[start.Steps - 1];
+            return _starts[from] = (new SolvedFrames(_m, SolvedFrames.Pulls(_m, ends, on)), u, on);
         }
     }
 
@@ -1253,7 +1256,7 @@ internal sealed partial class SolvedResults
         double[]? read = null; double[][]? all = null;
         lock (_lock) { if (IsReaction(call)) all = _y.GetReactions(c, step); else read = _y.JointValues("Displ", c, step); }
         all ??= read is null ? throw new IOException($"{c.Name} is not whole in the program's result files") : RunResults.EachJoint(read);
-        if (IsReaction(call)) foreach (var (joint, ground) in _grounds ??= Grounds()) for (var k = 0; k < 6; k++) { all[joint][k] += all[ground][k]; if (_sap) all[ground][k] = 0; } // SAP2000 lists the made one too, with nothing at it (RS2U, 2026-12-31)
+        if (IsReaction(call)) foreach (var (joint, ground) in _grounds ??= Grounds()) for (var k = 0; k < 6; k++) { all[joint][k] += _sap && k > 2 ? -all[ground][k] : all[ground][k]; if (_sap) all[ground][k] = 0; } // SAP2000 lists the made one too, with nothing at it (RS2U, 2026-12-31)
         return all;
     }
 
@@ -1285,9 +1288,9 @@ internal sealed partial class SolvedResults
     /// <summary>The frames and shells of a linear case or of modes, with the axial forces of the P-delta case it starts from.</summary>
     private (FrameWork Frames, ShellWork Shells) WorkOf(RunCase c)
     {
-        var (frames, start) = StartOf(c) ?? throw new IOException($"the case {c.Name} starts from is not in the result files");
+        var (frames, start, on) = StartOf(c) ?? throw new IOException($"the case {c.Name} starts from is not in the result files");
         var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
-        return (frames.Work, (at, u, factors, rows) => shells.Joints(at, u, start, factors, rows));
+        return (frames.Work, (at, u, factors, rows) => shells.Joints(at, u, start, factors, rows, on));
     }
 
     /// <summary>One step of a load case: a column for each value field (those not worked out are left at 0).</summary>

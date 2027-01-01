@@ -185,7 +185,8 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
     /// displacements), and a tie at each corner of a wall where a frame ends. Set against ETABS 23.2 on the capture
     /// model m5 (2026-12-23), dead, live and sideways: 600 rows, within 4e-13 of the largest.
     /// </summary>
-    public bool Joints(int at, double[][] u, double[][]? start, double[] factors, Span<double> rows)
+    /// <param name="startFactors">How much of each load pattern was on in that case: what its warmth stretches is no force (RS17, SAP2000 26.3, 2027-01-01).</param>
+    public bool Joints(int at, double[][] u, double[][]? start, double[] factors, Span<double> rows, double[]? startFactors = null)
     {
         var el = members.Shells[at];
         if (el.Why is not null) return false;
@@ -211,6 +212,8 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             else face[t.Axis] += z * t.Values[0] * (t.Kind == SolvedMembers.LoadKind.SelfWeight ? sec.WeightPerArea : 1);
         }
         hot *= mat.Alpha;
+        double warm = 0;
+        if (start is not null && startFactors is not null) foreach (var t in el.Loads) if (t.Kind == SolvedMembers.LoadKind.Temperature) warm += startFactors[t.Pattern] * t.Values[0] * mat.Alpha;
 
         double ef = mat.E / (1 - mat.Nu * mat.Nu), em = ef * sec.Thickness, eb = ef * sec.BendingThickness * sec.BendingThickness * sec.BendingThickness / 12;
         Span<double> dx = stackalloc double[32], dy = stackalloc double[32], lx = stackalloc double[16], ly = stackalloc double[16], w = stackalloc double[4], bx = stackalloc double[4], by = stackalloc double[4];
@@ -323,20 +326,28 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             }
         for (var k = 0; k < n; k++) for (var a = 0; a < 3; a++) rows[6 * k + a] -= face[a] * share[k];
         // the membrane force of the case it starts from
-        var ends = start is null ? [] : Enumerable.Range(0, n).Select(k => Corner(el, u, k)).ToArray();
+        // in its plane, where a corner that lies off it is held to its place there (WOFFV of RS17, a wall with four uneven offsets, 2027-01-01)
+        var ends = new double[start is null ? 0 : n][]; Span<double> pulls = stackalloc double[6], to = stackalloc double[3], pulled = stackalloc double[12];
+        for (var k = 0; k < ends.Length; k++) { for (var a = 0; a < 3; a++) to[a] = -off[k] * r[6 + a]; ends[k] = SolvedMembers.Carried(Corner(el, u, k), to); }
         if (start is not null)
             for (var g = 0; g < n; g++)
             {
                 // ETABS takes three quarters of it in a triangle (Ahmed's large model, timed run of 2026-12-23: 13,606 triangles, exact)
-                Stiff(em, mat.Nu, sec.Modifiers, 0, es3[3 * g] - meanStart[0] / area, es3[3 * g + 1] - meanStart[1] / area, es3[3 * g + 2] - meanStart[2] / area, o3);
+                Stiff(em, mat.Nu, sec.Modifiers, 0, es3[3 * g] - meanStart[0] / area - warm, es3[3 * g + 1] - meanStart[1] / area - warm, es3[3 * g + 2] - meanStart[2] / area, o3);
                 for (var a = 0; a < 3; a++)
                 {
                     double x = 0, y = 0;
                     for (var k = 0; k < n; k++) { var d = ends[k][a]; x += lx[4 * g + k] * d; y += ly[4 * g + k] * d; }
                     double much = n == 3 ? 0.75 * w[g] : w[g], fx = much * (o3[0] * x + o3[2] * y), fy = much * (o3[2] * x + o3[1] * y);
-                    for (var k = 0; k < n; k++) rows[6 * k + a] += lx[4 * g + k] * fx + ly[4 * g + k] * fy;
+                    for (var k = 0; k < n; k++) { var f = lx[4 * g + k] * fx + ly[4 * g + k] * fy; rows[6 * k + a] += f; pulled[3 * k + a] += f; }
                 }
             }
+        for (var k = 0; k < ends.Length; k++)
+        {
+            pulls.Clear(); for (var a = 0; a < 3; a++) { pulls[a] = pulled[3 * k + a]; to[a] = -off[k] * r[6 + a]; }
+            SolvedMembers.OnJoint(pulls, to);
+            for (var a = 3; a < 6; a++) rows[6 * k + a] += pulls[a];
+        }
         if (ties && n == 4 && Tied(Math.Abs(r[8])) != false) Ties(el, u, r, xy, mat.E * sec.Thickness * sec.Modifiers[1], rows);
         if (el.Away is { } away) for (var k = 0; k < n; k++) SolvedMembers.OnJoint(rows.Slice(6 * k, 6), away.AsSpan(3 * k, 3));
         return true;
