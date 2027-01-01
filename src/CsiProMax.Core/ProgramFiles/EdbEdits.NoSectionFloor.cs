@@ -46,6 +46,7 @@ public sealed partial class EdbEdits
             if (shell.Field(field)?.Items is { } w && w.Count > index + 1 && floor.Field(field)?.Items is { } t && t.Count > index + 1)
             { w[index].Number = t[index].Number; w[index + 1].Number = t[index + 1].Number; }
         f[SBayList].Number = NullAreaBayKind;
+        f[SNewAreaFlag].Number = 7; // W13 and F6, where ETABS's own first slab has 20
         f[SProperty].Number = 0;
         f[SProperty2].Number = 0;
         var design = shell.Field("SlabDesign") ?? throw NoTemplate("a floor's slab design record");

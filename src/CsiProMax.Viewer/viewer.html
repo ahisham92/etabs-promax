@@ -52096,10 +52096,12 @@ function elevGrid(p) {
   const levels = [...new Set(stories.map(s => s.elevation))].sort((a, b) => a - b);
   return {ax, along, levels, at: (u, z) => { const q = [l.at, l.at, z]; q[ax] = u; return q; }};
 }
+// Property None of ETABS's floors: a level area with no section (F6, 2026-12-31), in with the names as in Shell Assignment - Slab Section.
+const withNone = (kind, list) => program === "etabs" && kind === "slab" ? ["None", ...list].sort((a, b) => a.localeCompare(b, undefined, {sensitivity: "base", numeric: true})) : list;
 async function drawSection(kind) {
   if (kind === "joint" || kind === "reshape") return {list: [], now: ""};
   const defs = await hmDefs(), list = kind === "slab" || kind === "wall" ? defs.shell_sections.filter(s => s.kind === kind || (kind === "slab" && s.kind === "deck") || (program === "sap2000" && s.kind !== "deck")).map(s => s.name) : defs.frame_sections.map(s => s.name);
-  if (!hm.sec[kind] || !list.includes(hm.sec[kind])) {
+  if (!hm.sec[kind] || !list.includes(hm.sec[kind]) && !(kind === "slab" && program === "etabs" && hm.sec[kind] === "None")) {
     // A concrete section made for this kind first (ETABS's own ConcCol and ConcBm in a new model), then any.
     const pref = kind === "column" || kind === "beam" || kind === "brace" ? defs.frame_sections.find(s => s.kind === kind && s.editable) || defs.frame_sections.find(s => s.kind === kind) || defs.frame_sections.find(s => s.kind === "column") : null;
     hm.sec[kind] = (pref && pref.name) || list[0] || "";
@@ -52168,7 +52170,7 @@ const pobjRel = k => hm.pobj.release[k] || (k === "qsec" || k === "qbrace" ? "Pi
 function etabsObjBox(box, kind, s) {
   const k = drawKind(), DL = etDU("secLen"), L = esc(DL.label), LM = hmU().l, P = hm.pobj, num_ = (id, v) => `<input id="${id}" type="number" step="any" value="${v}">`;
   const len_ = (id, v) => num_(id, DL.show(v)), back = v => DL.back(parseFloat(v) || 0) || 0;
-  const prop = `<span>Property</span><select id="pobjS">${s.list.length ? opts(s.list, s.now) : `<option value="">(define one first)</option>`}</select>`;
+  const props = withNone(kind, s.list), prop = `<span>Property</span><select id="pobjS">${props.length ? opts(props, s.now) : `<option value="">(define one first)</option>`}</select>`;
   const rel = `<span>Moment Releases</span><select id="pobjR">${opts(pobjReleases, pobjRel(k))}</select>`;
   const offN = `<span>Plan Offset Normal, ${L}</span>${len_("pobjON", P.offN)}`;
   const using = `<span>Draw Object Using</span><select id="pobjU">${opts(["Grids"], "Grids")}</select>`;
@@ -53422,10 +53424,10 @@ async function edxBox(box) {
   else if (k === "stack") { const [top, bottom, all] = edxStackStories(), names = all.slice().reverse();
     rows = ro("Wall Stack", edx.stack ? edx.stack.name : "") + rowA("Angle, deg", "exA", edxS.stackAng) + `<span>Top Story</span><select id="exT">${opts(names, top)}</select><span>Bottom Story</span><select id="exB">${opts(names, bottom)}</select>`; }
   else if (k === "qarea") {
-    const s = await drawSection("slab"); if (!edxS.qaProp || !s.list.includes(edxS.qaProp)) edxS.qaProp = s.now;
+    const s = await drawSection("slab"); const props = withNone("slab", s.list); if (!edxS.qaProp || !props.includes(edxS.qaProp)) edxS.qaProp = s.now;
     // ETABS 23.2's 48 in in a U.S. model (picture Quick Draw Area Around Point), 1000 mm in a metric one.
     if (!(edxS.qaX > 0)) edxS.qaX = edxS.qaY = /^(kip|lb)$/i.test(hmU().f) && {in: 48, ft: 4}[hmU().l] || +(1 * perM()).toPrecision(4);
-    rows = ro("Shape of Object", "Rectangular") + `<span>Property</span><select id="exP">${s.list.length ? opts(s.list, edxS.qaProp) : `<option value="">(define one first)</option>`}</select>` + rowA("Local Axis", "exA", edxS.qaAng)
+    rows = ro("Shape of Object", "Rectangular") + `<span>Property</span><select id="exP">${props.length ? opts(props, edxS.qaProp) : `<option value="">(define one first)</option>`}</select>` + rowA("Local Axis", "exA", edxS.qaAng)
       + row(`X Dimension, ${U}`, "exX", edxS.qaX) + row(`Y Dimension, ${U}`, "exY", edxS.qaY) + `<span>Trim at Slab Edges?</span><select id="exTr">${opts(["Yes", "No"], edxS.qaTrim ? "Yes" : "No")}</select>`;
   }
   box.hidden = false; $("similar").value = hm.similar;

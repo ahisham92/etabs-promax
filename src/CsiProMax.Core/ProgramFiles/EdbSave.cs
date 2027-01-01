@@ -2370,6 +2370,8 @@ public static partial class EdbSave
                 continue;
             }
             if (area is null || a.Section is not { Length: > 0 } prop) { No(label); continue; }
+            // A level area with no section (Property None) is drawn as a floor is (F6 of refused-3, 2026-12-31).
+            var level = area.Kind == AreaKind.Floor || area.Kind == AreaKind.Null && prop == "None" && !SlabDefs.IsOpening(a);
             var si = StoryIndex(a.Story);
             var (lab, astory) = (a.Label, a.Story);
             // A wall's insertion point as the Engine has it (add_walls gives MIDDLE; the floor the wall copies has TOP).
@@ -2384,7 +2386,7 @@ public static partial class EdbSave
             var joints = area.PointNames.Select((pt, k) => si - area.StoriesBelow.ElementAtOrDefault(k) is var at && at >= 0 ? Joint(pt, now.Stories[at].Name) : null).ToList();
             // A floor whose corners are not joints in the file yet (replace floors, a slab drawn on new points): the
             // joints are added first at the story's level, on the Engine's plan points, as a new beam's ends are.
-            if (joints.Any(j => j is null) && area.Kind == AreaKind.Floor && area.StoriesBelow.All(b => b == 0) && si >= 0
+            if (joints.Any(j => j is null) && level && area.StoriesBelow.All(b => b == 0) && si >= 0
                 && area.PointNames.All(n => now.Point(n) is not null))
             {
                 var top = Text(a.Extra, "CARDINALPOINT") is not { } cp0 || cp0 == "TOP";
@@ -2392,7 +2394,7 @@ public static partial class EdbSave
                 var corners = area.PointNames.Select(n => now.Point(n)!).ToList();
                 var floorAngle = Number(a.Extra, "ANG") ?? 0;
                 var floorDiaphragm = a.Diaphragm;
-                var floorMesh = Text(a.Extra, "OBJMESHTYPE");
+                var floorMesh = Text(a.Extra, "OBJMESHTYPE") ?? (area.Kind == AreaKind.Null ? "DEFAULT" : null); // no word for it on a null area
                 Do($"{label}: floor {prop} (with its new corner joints)", e =>
                 {
                     var list = corners.Select(p =>
@@ -2435,10 +2437,10 @@ public static partial class EdbSave
             }
             if (joints.Any(j => j is null)) { No($"{label} (a corner joint not in the file yet)"); continue; }
             var list = joints.Select(j => j!).ToList();
-            if (area.Kind == AreaKind.Floor && area.StoriesBelow.All(b => b == 0))
+            if (level && area.StoriesBelow.All(b => b == 0))
             {
                 var top = Text(a.Extra, "CARDINALPOINT") is not { } cp || cp == "TOP";
-                var (fa, fd, fm) = (Number(a.Extra, "ANG") ?? 0, a.Diaphragm, Text(a.Extra, "OBJMESHTYPE"));
+                var (fa, fd, fm) = (Number(a.Extra, "ANG") ?? 0, a.Diaphragm, Text(a.Extra, "OBJMESHTYPE") ?? (area.Kind == AreaKind.Null ? "DEFAULT" : null));
                 Do($"{label}: floor {prop}", e =>
                 {
                     e.NewLabel = lab; var made = newAreas[(lab, astory)] = e.AddArea(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(made, top);

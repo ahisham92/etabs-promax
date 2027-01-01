@@ -216,7 +216,9 @@ public static class ModelEdit
     }
 
     /// <summary>What ETABS itself writes on a new slab's or wall's assignment.</summary>
-    public static List<string> AreaAssignDefaults(AreaKind kind) => kind == AreaKind.Wall
+    public static List<string> AreaAssignDefaults(AreaKind kind) => kind == AreaKind.Null
+        ? ["CARDINALPOINT", "\"MIDDLE\"", "TRANSFORMSTIFFNESSFOROFFSETS", "\"No\""]
+        : kind == AreaKind.Wall
         ? ["OBJMESHTYPE", "\"DEFAULT\"", "ADDRESTRAINT", "\"No\"", "CARDINALPOINT", "\"MIDDLE\"", "TRANSFORMSTIFFNESSFOROFFSETS", "\"No\""]
         : ["OBJMESHTYPE", "\"DEFAULT\"", "ADDRESTRAINT", "\"No\"", "CARDINALPOINT", "\"TOP\"", "TRANSFORMSTIFFNESSFOROFFSETS", "\"No\""];
 
@@ -331,10 +333,13 @@ public static class ModelEdit
 
     private static AreaAssign AssignArea(this StructuralModel m, AreaKind kind, List<string> names, List<int> below, string prefix, string story, string section, string? diaphragm)
     {
+        // A level area drawn with Property None is ETABS's null area: AREA "A1" AREA, its own labels, MIDDLE and no mesh words
+        // (W13 of 2026-12-17; F6 of refused-3, 2026-12-31).
+        if (kind == AreaKind.Floor && section == "None" && m.Target is "" or "etabs" && below.All(b => b == 0)) (kind, prefix, diaphragm) = (AreaKind.Null, "A", null);
         var area = m.Areas.Find(a => a.Kind == kind && a.PointNames.SequenceEqual(names) && a.StoriesBelow.SequenceEqual(below));
         if (area is null)
         {
-            area = new AreaObject { Label = NextName(m.Areas.Select(a => a.Label), prefix), Kind = kind, PointNames = names, StoriesBelow = below };
+            area = new AreaObject { Label = NextName(kind == AreaKind.Null ? m.Areas.Select(a => a.Label).Concat(SlabDefs.OpeningLineLabels(m)) : m.Areas.Select(a => a.Label), prefix), Kind = kind, PointNames = names, StoriesBelow = below };
             m.Areas.Add(area);
         }
         var assign = m.AreaOn(area.Label, story);

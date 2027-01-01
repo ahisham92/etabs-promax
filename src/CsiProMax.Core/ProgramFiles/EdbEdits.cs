@@ -867,7 +867,7 @@ public sealed partial class EdbEdits
         var template = (noSection ? NoSectionFloorTemplate(shells) : null)
             ?? shells.LastOrDefault(s => Is(s, "Shell", ShellFormat) && s.Items![SKind].Number == FloorKind && s.Items[SProperty].Number == propertyIndex && s.Items[SNumPoints].Number == 4)
             ?? LikeFloor(shells, propertyIndex) ?? LikeFloor(ShapesList(ObjectsSection, ShellList), propertyIndex, shapes)
-            ?? (first = FirstFloor(propertyIndex)) ?? throw NoTemplate($"a four-joint floor of {property}");
+            ?? (first = noSection ? FirstArea("slab", 0) : FirstFloor(propertyIndex)) ?? throw NoTemplate($"a four-joint floor of {property}");
 
         var bays = noSection ? NullAreaBays() : FloorBays();
         var planPoints = corners.Select(c => c.Items![JNumber].Number).ToArray();
