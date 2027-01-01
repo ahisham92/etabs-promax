@@ -7,8 +7,7 @@ namespace CsiProMax.Assistant.Tools;
 /// <summary>
 /// SAP2000's table of its Plane-Stress and Plane-Strain areas, "Element Stresses - Area Planes", from the program's result files (<see cref="SolvedPlanes"/>;
 /// Ahmed 2026-12-31: every result of a large model in seconds). Every value of six areas of four joints, even and uneven, with and without the bending modes,
-/// is SAP2000 26.3's own (RS6, 2027-01-01). A model with one of three joints is left to the program whole: SAP2000 stops at it with "Error in recovering
-/// Plane results" and gives no values to hold it against. Their joint forces are in a table they share with the shells, which comes from the program.
+/// is SAP2000 26.3's own (RS6, 2027-01-01). One of three joints has no rows, as SAP2000 itself has no stresses of it. Their joint forces are in a table they share with the shells, which comes from the program.
 /// </summary>
 internal static class EarlyPlanes
 {
@@ -16,33 +15,45 @@ internal static class EarlyPlanes
 
     private static readonly string[] Fields = ["Area", "AreaElem", "Joint", "OutputCase", "CaseType", "StepType", "StepNum", "S11", "S22", "S33", "S12", "SMax", "SMin", "SAngle", "SVM"];
 
-    /// <summary>The table with its combinations; null for a model without planes, or with one that is not worked out.</summary>
+    /// <summary>
+    /// The table with its combinations; null for a model without planes of four joints, or with one that is not worked out. A plane of three joints has no rows:
+    /// SAP2000 26.3 has no stresses of one itself (its table stops with "Error in recovering Plane results" and its API answers 0 everywhere, RS5 and RS6,
+    /// 2027-01-01), and that error takes the other planes' with it, which are given here. <see cref="Without"/> names them.
+    /// </summary>
     internal static TableData? Make(SolvedResults solved, IReadOnlyList<string> cases, IReadOnlyDictionary<string, Combos.Def> defs, Func<bool>? stop = null)
     {
         var planes = solved.Members.Planes;
         var work = new SolvedPlanes(solved.Members);
-        if (planes.Count == 0 || work.Why is not null || planes.Any(p => p.Joints.Length != 4)) return null;
+        if (planes.Count == 0 || work.Why is not null || !planes.Any(p => p.Joints.Length == 4)) return null;
+        var four = Enumerable.Range(0, planes.Count).Where(i => planes[i].Joints.Length == 4).ToList();
         var objects = SolvedResults.ObjectsOf(planes.Select(p => p.Name).ToList(), always: false);
         double force = solved.ForceScale, stress = force / (solved.LengthScale * solved.LengthScale);
         var rows = new List<string[]>();
         foreach (var name in cases)
         {
             if (stop?.Invoke() == true) return null;
-            if (EarlySolids.Worked(solved, name, planes.Count, 4 * SolvedPlanes.PerJoint, (i, u, f, v) => work.Work(i, u, f, v), k => k % SolvedPlanes.PerJoint < 4 ? stress : force) is not { } all) continue;
+            if (EarlySolids.Worked(solved, name, four.Count, 4 * SolvedPlanes.PerJoint, (i, u, f, v) => work.Work(four[i], u, f, v), k => k % SolvedPlanes.PerJoint < 4 ? stress : force) is not { } all) continue;
             var type = solved.IsModes(name) ? "LinModal" : solved.IsSpectrum(name) ? "LinRespSpec" : solved.HistoryOf(name) is not null ? "LinModHist" : "LinStatic";
             foreach (var (step, number, values) in all)
             {
-                if (rows.Count + 4L * planes.Count > EarlySolids.Most) return null;
-                for (var i = 0; i < planes.Count; i++)
-                    for (var c = 0; c < 4; c++)
+                if (rows.Count + 4L * four.Count > EarlySolids.Most) return null;
+                for (var k0 = 0; k0 < four.Count; k0++)
+                    for (var (i, c) = (four[k0], 0); c < 4; c++)
                         rows.Add([objects[i], planes[i].Name, solved.JointName(planes[i].Joints[c]), name, type, step, number,
-                            .. Enumerable.Range(c * SolvedPlanes.PerJoint, 4).Select(k => values[i][k].ToString("G10", CultureInfo.InvariantCulture))]);
+                            .. Enumerable.Range(c * SolvedPlanes.PerJoint, 4).Select(k => values[k0][k].ToString("G10", CultureInfo.InvariantCulture))]);
             }
         }
         if (rows.Count == 0) return null;
         var data = new TableData([.. Fields.Take(11)], rows);
         if (defs.Count > 0) data = Combos.WithCombos(data, defs, [.. defs.Keys], [], Stresses);
         return new(Fields, [.. data.Rows.Select(r => (string[])[.. r, .. Principals(r)])]);
+    }
+
+    /// <summary>The planes of three joints, which the table has no rows of, in a sentence; empty without any.</summary>
+    internal static string Without(SolvedResults solved, CsiProgram program)
+    {
+        var three = solved.Members.Planes.Where(p => p.Joints.Length == 3).Select(p => p.Name).ToList();
+        return three.Count == 0 ? "" : $"{Stresses}: {program.Name} itself gives no stresses of an area of three joints, so there are none for {string.Join(", ", three.Take(5))}{(three.Count > 5 ? $" and {three.Count - 5} more" : "")}.";
     }
 
     /// <summary>

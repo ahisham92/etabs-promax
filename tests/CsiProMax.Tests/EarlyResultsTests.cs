@@ -423,13 +423,14 @@ static partial class SolvedResultsTests
                 "  SECTIONCUT \"D\"  DEFINEDBY \"Quads\"  GROUP \"G1\"  CUTFOR \"Analysis\"  ROTABOUTZ 0 ROTABOUTYY 0 ROTABOUTXXX 0",
                 "  SECTIONCUT \"E\"  DEFINEDBY \"Group\"  GROUP \"G1\"  CUTFOR \"Wall Design\"  DESIGNANGLE 0  CUTSIDE \"Top\""] });
             var (cuts, left) = EarlyCuts.Defs(m);
-            Check(left == 2 && cuts.Select(c => c.Name + c.Group + c.At).SequenceEqual(["AG1", "BG1(1, 2, 3)"]), "ETABS: " + string.Join(" ", cuts) + " " + left);
+            Check(left == 1 && cuts.Select(c => c.Name + c.Group + c.At + c.Turn[0]).SequenceEqual(["AG10", "BG1(1, 2, 3)0", "CG130"]), "ETABS: " + string.Join(" ", cuts) + " " + left);
             var s = new CsiProMax.Model.StructuralModel { DefinitionTables = new() { ["Section Cut Definitions"] = [
                 new() { ["Name"] = "SCG", ["ResultType"] = "Analysis", ["ResultLoc"] = "Default", ["LocX"] = "0", ["RotAboutZ"] = "0" },
-                new() { ["Name"] = "SCQ", ["ResultType"] = "Analysis", ["ResultLoc"] = "Default", ["DefinedBy"] = "Quadrilateral", ["Quads"] = "-1,-1,5;13,-1,5;13,1,5" }] } };
-            s.Passthrough.Add(new CsiProMax.Model.RawSection { Heading = "SECTION CUTS", Lines = ["  SECTIONCUT \"SCG\" GROUP \"CUTG\"", "  SECTIONCUT \"SCQ\" GROUP \"ALL\""] });
+                new() { ["Name"] = "SCQ", ["ResultType"] = "Analysis", ["ResultLoc"] = "Default", ["DefinedBy"] = "Quadrilateral", ["Quads"] = "-1,-1,5;13,-1,5;13,1,5" }, // one corner short: left to the program
+                new() { ["Name"] = "SQ1", ["ResultType"] = "Analysis", ["ResultLoc"] = "Default", ["DefinedBy"] = "Quadrilateral", ["Quads"] = "-1,-1,5;13,-1,5;13,1,5;-1,1,5" }] } };
+            s.Passthrough.Add(new CsiProMax.Model.RawSection { Heading = "SECTION CUTS", Lines = ["  SECTIONCUT \"SCG\" GROUP \"CUTG\"", "  SECTIONCUT \"SCQ\" GROUP \"ALL\"", "  SECTIONCUT \"SQ1\" GROUP \"ALL\""] });
             (cuts, left) = EarlyCuts.Defs(s);
-            Check(left == 1 && cuts is [{ Name: "SCG", Group: "CUTG", At: null }], "SAP2000: " + string.Join(" ", cuts) + " " + left);
+            Check(left == 1 && cuts is [{ Name: "SCG", Group: "CUTG", At: null, Quads: null }, { Name: "SQ1", Quads: [{ Length: 4 }] }], "SAP2000: " + string.Join(" ", cuts) + " " + left);
         });
 
         yield return ("results before the program answers: the tables made from the files stay on the model from one shown pack to the next until the program's own come, and are held against those (Ahmed 2026-12-31)", () =>

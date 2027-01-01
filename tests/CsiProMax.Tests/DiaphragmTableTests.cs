@@ -133,6 +133,15 @@ static class DiaphragmTableTests
             Check(Math.Abs(CsiProMax.ProgramFiles.SolvedShells.TieOver([7228.4161, 6000, 6946.2220, 4000], 0, false) / 540401.9 - 1) < 1e-6 && Math.Abs(CsiProMax.ProgramFiles.SolvedShells.TieOver([7228.4161, 6000, 6946.2220, 4000], 3, true) / 562356.1 - 1) < 1e-6, "along the slope");
         });
 
+        yield return ("Diaphragm Forces: the last piece of a column that lies flat in the floor goes with the column (the large building's joint 304, 2027-01-01)", () =>
+        {
+            // C1 rises to a joint of the mesh 6 mm beside its end; C2 starts with such a piece; C3 goes through the floor with one; B1 is level all along
+            double[] z = [0, 16.2, 16.2, 21, 16.2];
+            (int, string, int, int)[] pieces = [(4, "C1-1", 0, 1), (5, "C1-2", 1, 2), (6, "C2-1", 2, 1), (7, "C2-2", 1, 3), (8, "C3-1", 0, 1), (9, "C3-2", 1, 2), (10, "C3-3", 2, 3), (11, "B1", 1, 4)];
+            var flats = CsiProMax.ProgramFiles.DiaphragmForces.Flats(pieces, j => z[j], (i, j) => z[i] == z[j]);
+            Check(flats.Count == 2 && !flats[5] && flats[6], string.Join(", ", flats));
+        });
+
         yield return ("Diaphragm Forces: a value is written as ETABS writes it, in kN and in N", () =>
         {
             foreach (var (v, d, text) in new[] { (-21.92171, 4, "-21.9217"), (0.34, 4, "0.34"), (1e-9, 4, "0"), (-4.9994e-5, 4, "-4.999E-05"), (9875.02, 2, "9875.02"), (-0.0001021, 2, "-0.0001021"), (-0.000129, 2, "-0.000129"), (7.0, 4, "7"), (0.00012, 4, "0.0001") })
@@ -176,7 +185,9 @@ static class DiaphragmTableTests
                 int oc = tf.IndexOf("OutputCase"), ct = tf.IndexOf("CaseType"), sn = tf.IndexOf("StepNumber"), un = tf.IndexOf("UniqueName"), xa = tf.IndexOf("FXA");
                 var cases = theirs.Rows.Where(r => r[ct] != "Combination").Select(r => r[oc]).Distinct().ToList();
                 var edb = Directory.GetFiles(Path.Combine(ran, "run-files"), "*.EDB").Single();
-                var s = SolvedResults.Open(edb, ran, cases, cases.ToDictionary(c => c, c => c == "Modal" ? null : (List<(string, double)>?)[(c, 1.0)]), "kN", "m", out var why) ?? throw new Exception(why);
+                // loads.txt beside them has the patterns and factors of each load case, when a case is not the pattern of its name
+                var given = File.Exists(Path.Combine(ran, "loads.txt")) ? File.ReadLines(Path.Combine(ran, "loads.txt")).Select(l => l.Split('\t')).ToLookup(l => l[0], l => (l[1], double.Parse(l[2], System.Globalization.CultureInfo.InvariantCulture))) : null;
+                var s = SolvedResults.Open(edb, ran, cases, cases.ToDictionary(c => c, c => c == "Modal" ? null : given?[c].ToList() ?? (List<(string, double)>?)[(c, 1.0)]), "kN", "m", out var why) ?? throw new Exception(why);
                 foreach (var call in new[] { "FrameJointForce", "AreaJointForceShell" }) Console.WriteLine($"  {call}: {s.Take(call) ?? "worked out"}");
                 var link = new Given(new MemoryEtabs(), tables, []);
                 var floors = DiaphragmTable.Floors(link, Cut(), s);
@@ -188,6 +199,7 @@ static class DiaphragmTableTests
                     // step by step, as the script asked for the table; a run asks for the envelope, which the other tests check
                     var own = theirs.Rows.Where(r => r[oc] == c && r[ct] != "Combination").ToLookup(r => r[sn] == "" ? 0 : int.Parse(r[sn]) - 1);
                     int rows = 0, bad = 0; string? first = null;
+                    var near = 0.000051 + 1e-6 * own.SelectMany(g => g).Max(r => Enumerable.Range(xa, 4).Max(k => Math.Abs(double.Parse(r[k], System.Globalization.CultureInfo.InvariantCulture)))); // what a run holds them to
                     var not = s.FloorForces(floors, c, int.MaxValue, (step, v) =>
                     {
                         foreach (var r in own[step])
@@ -195,7 +207,7 @@ static class DiaphragmTableTests
                             var i = Enumerable.Range(0, floors.Joints.Count).FirstOrDefault(i => s.JointName(floors.Joints[i]) == r[un], -1);
                             rows++;
                             for (var k = 0; k < 4; k++)
-                                if (i < 0 || Math.Abs(v[4 * i + k] - double.Parse(r[xa + k], System.Globalization.CultureInfo.InvariantCulture)) > 0.000051) { bad++; first ??= $"step {step + 1} joint {r[un]} {tf[xa + k]}: {(i < 0 ? "none" : v[4 * i + k]):0.####}, ETABS {r[xa + k]}"; }
+                                if (i < 0 || Math.Abs(v[4 * i + k] - double.Parse(r[xa + k], System.Globalization.CultureInfo.InvariantCulture)) > near) { bad++; first ??= $"step {step + 1} joint {r[un]} {tf[xa + k]}: {(i < 0 ? "none" : v[4 * i + k]):0.####}, ETABS {r[xa + k]}"; }
                         }
                     });
                     if (not is not null || bad > 0 || rows != own.Sum(g => g.Count())) off++;

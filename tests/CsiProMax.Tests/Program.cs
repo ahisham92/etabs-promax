@@ -1305,6 +1305,7 @@ foreach (var (name, body) in SolvedResultsTests.Early()) Test(name, body);
 foreach (var (name, body) in DiaphragmTableTests.All()) Test(name, body);
 foreach (var (name, body) in SolvedEndsTests.All()) Test(name, body);
 foreach (var (name, body) in FrameStressesTests.All()) Test(name, body);
+foreach (var (name, body) in DesignForcesTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsFileMenuTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsFileImportTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsFileExportFormTests.All()) Test(name, body);
@@ -1566,6 +1567,7 @@ foreach (var (name, body) in SdbCircularColumnRebarTests.All()) Test(name, body)
 foreach (var (name, body) in SdbP15gDeleteTests.All()) Test(name, body);
 foreach (var (name, body) in SdbMatchedHistoryTests.All()) Test(name, body);
 foreach (var (name, body) in SteppedResultsTests.All()) Test(name, body);
+foreach (var (name, body) in SapRunTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP19aLinkTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP20aLinkChangeTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP18MovingDeleteTests.All()) Test(name, body);

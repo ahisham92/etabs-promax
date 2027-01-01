@@ -111,6 +111,15 @@ static class KeptPlugInsTests
             finally { try { Directory.Delete(root, true); } catch (IOException) { } }
         });
 
+        yield return ("tools menu: a recent model that is gone is taken out of the .ini, where ETABS 23.2 stops reading before the plug-ins (2027-01-01)", () =>
+        {
+            static string Ini(params string[] files) => "[System]\r\n PgmWidth=1552\r\n" + string.Concat(Enumerable.Range(1, 7).Select(i => $" InputFilePath{i}={(i <= files.Length ? files[i - 1] : "")}\r\n")) + "\r\n DefaultDisplayUnits=None\r\n\r\n[PlugIn]\r\n NumberPlugIns=0\r\n";
+            bool Gone(string f) => f.Contains("gone");
+            Check(ToolsMenu.WithoutGoneFiles(Ini(@"C:\A\1.EDB", @"C:\A\gone (CSI ProMax run).EDB", @"C:\A\3.EDB", @"C:\A\gone.EDB", @"C:\A\$1.EDB"), Gone) == Ini(@"C:\A\1.EDB", @"C:\A\3.EDB", @"C:\A\$1.EDB"), "the ones that are there do not move up, or something else changed");
+            Check(ToolsMenu.WithoutGoneFiles(Ini(@"C:\A\1.EDB", @"C:\A\2.EDB"), Gone) is null && ToolsMenu.WithoutGoneFiles(Ini(), Gone) is null && ToolsMenu.WithoutGoneFiles("[PlugIn]\r\n NumberPlugIns=0\r\n", Gone) is null, "a list with none gone is written again");
+            Check(ToolsMenu.WithoutGoneFiles(Ini(@"C:\gone"), Gone) == Ini(), "the only one stays");
+        });
+
         yield return ("kept plug-ins: the .settings list is put back too, and nothing else in that file changes", () =>
         {
             var root = Path.Combine(Path.GetTempPath(), "cpm-kept-" + Guid.NewGuid().ToString("N"));
