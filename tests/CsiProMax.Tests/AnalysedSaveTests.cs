@@ -29,10 +29,11 @@ static class AnalysedSaveTests
             var opened = Run(e, "open_model_file", new { path });
             Check(opened["note"]!.GetValue<string>() == "Saving writes into E051.EDB itself.", "what opening says: " + opened["note"]);
             Run(e, "define_load_pattern", new { name = pattern, type = "Other" });
-            if (column) Run(e, "add_columns", new { points = new[] { new[] { 2.345, 3.456 } }, section = e.Model.LineAssigns.First(a => e.Model.Line(a.Label)!.Kind == CsiProMax.Model.LineKind.Column).Section });
+            var m = 1 / CsiProMax.Model.ModelUnits.LengthM(e.Model.Units.Length)!.Value; // the file is in mm
+            if (column) Run(e, "add_columns", new { points = new[] { new[] { 2.5 * m, 3.5 * m } }, section = e.Model.LineAssigns.First(a => e.Model.Line(a.Label)!.Kind == CsiProMax.Model.LineKind.Column).Section });
             var said = Run(e, "save_model", new { });
             Check(said["saved"]!.GetValue<string>() == path && said["note"]!.GetValue<string>().StartsWith("Saved ", StringComparison.Ordinal), "not saved into the file: " + said.ToJsonString());
-            if (Environment.GetEnvironmentVariable("CPM_ANALYSED_OUT") is { Length: > 0 } keep) File.Copy(path, Path.Combine(keep, "Engine-" + file), true);
+            if (Environment.GetEnvironmentVariable("CPM_ANALYSED_OUT") is { Length: > 0 } keep) File.Copy(path, Path.Combine(keep, "Engine-" + Path.GetFileName(file)), true);
             return Open(path);
         }
         finally { Directory.Delete(dir, true); }
@@ -60,7 +61,9 @@ static class AnalysedSaveTests
                         || d.Path.Contains("AutoSeismicLoad@", StringComparison.Ordinal) || d.Path.Contains("AutoWindLoad@", StringComparison.Ordinal) || d.Ours.EndsWith(" items", StringComparison.Ordinal))).ToList();
                 Check(wrong.Count == 0, $"{wrong.Count} differ: " + string.Join("; ", wrong.Take(5)));
             });
-        foreach (var file in new[] { "E051.EDB", "R1-right-after-run.EDB", "U3.EDB", "U2.EDB" })
+        // wind-left: N1 has wind sets and no generated seismic pattern, so the first pattern added stands at the first set's number. The
+        // "as-0.5.1" ones are files as 0.5.1 saved them, the run's wind forces left at the joints; the next save takes those off.
+        foreach (var file in new[] { "E051.EDB", "R1-right-after-run.EDB", "U3.EDB", "U2.EDB", "wind-left/N1-right-after-run.EDB", "wind-left/N2-as-0.5.1-1-pattern.EDB", "wind-left/W2-as-0.5.1-8-patterns.EDB" }.Where(f => File.Exists(Path.Combine(Folder, f))))
             yield return ($"analysed save: a load pattern and a column over every story go into {file} itself", () =>
             {
                 var back = Saved(file, "CPNEW", column: true);
@@ -69,6 +72,7 @@ static class AnalysedSaveTests
                 var at = patterns.FindIndex(p => p.Field("Name")!.Text == "CPNEW") + 1;
                 Check(at > 0, "no CPNEW");
                 Check(All(back, "JointForceLoad").All(f => f.Items![2].Number != at), "the new pattern has joint forces of an old wind load");
+                Check(All(back, "JointForceLoad").All(f => f.Items![5].Number == 0 || patterns.ElementAtOrDefault((int)f.Items[2].Number - 1)?.Field("AutoWind")?.Number > 0), "a pattern without an automatic wind load has the run's wind forces");
                 Check(All(back, "LoadCase").Single(c => c.Field("Name")!.Text == "CPNEW").All("LoadAssignment").Single().Field("LoadName")!.Number == at, "its case loads another pattern");
             });
     }

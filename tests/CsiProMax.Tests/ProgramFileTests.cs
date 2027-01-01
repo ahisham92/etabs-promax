@@ -342,7 +342,7 @@ static class ProgramFileTests
             Check(patterns.Select(p => p.Field("Name")!.Text).SequenceEqual(["Dead", "EQ1", "WA"]) && patterns.All(p => p.Field("NUserLateral")!.Number == 0), "only the defined patterns are left: " + string.Join("; ", done));
             Check(back.Section(1).All("AutoSeismicLoad").Count() == 1 && back.Section(1).All("AutoWindLoad").Single().Field("Guid")!.Text == "a", "EQ1's and WA's own records are left");
             Check(back.Section(1).All("LoadAssignment").ElementAt(1).Items![4].Items!.All(v => v.Number == 0), "WA's case keeps its two places, at 0");
-            Check(back.Section(1).All("JointForceLoad").Single().Items![2].Number == 1, "the engineer's joint force alone is left");
+            Check(back.Section(1).All("JointForceLoad").Single().Items![2].Number == 1, "the engineer's joint force alone is left: with no generated seismic pattern, the next pattern added takes number 4, the first wind set's");
         });
         yield return ("record layouts: a GUID-named record that is not there is the text ~NothingObject~ alone, read and written back", () =>
         {
