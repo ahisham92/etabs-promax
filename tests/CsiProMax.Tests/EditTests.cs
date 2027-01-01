@@ -129,7 +129,7 @@ static class EditTests
             Refused(link, "divide_frames", new { objects = new[] { parts[0] }, parts = 30 }, "2 to 20");
             var other = FirstBeam(m, "Story2");
             var (ol, os) = Split(other);
-            m.LineLoads.Add(new LineLoad { Object = ol, Story = os, Tokens = E2kTokens("TYPE \"POINTF\" DIR \"GRAV\" LC \"Dead\" FVAL 10 RELDIST 0.5") });
+            m.LineLoads.Add(new LineLoad { Object = ol, Story = os, Tokens = E2kTokens("TYPE \"POINTF\" DIR \"GRAV\" LC \"Dead\" FVAL 10 RDIST 0.5") });
             m.Target = ProgramOptions.Safe;
             Refused(link, "divide_frames", new { objects = new[] { other }, parts = 2 }, "cannot be shared out");
             m = link.Model; m.Target = "";
