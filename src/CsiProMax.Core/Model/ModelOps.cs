@@ -427,12 +427,12 @@ public static partial class ModelOps
         var assign = m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story);
         // A curved beam is divided along its curve, each part a curve of the same kind (ETABS's Divide Frames on a curved beam).
         var curve = EtabsObjects.Curve(m, "line", o.Label, o.Story);
-        // A spline is made a multilinear curve first, as ETABS does (B17 of DIV1). The cut is at its place along the curve: ETABS's own
-        // halves met 131 mm past the middle of a 4.3 m curve and its second one started by going back, which is not copied.
-        if (curve is not null) curve = EtabsObjects.Flat(curve, m.FromMetres(0.3048));
-        if (curve is not null && curve.Type != "Circular Curve" && curve.Type != "Multilinear Curve")
+        // A spline or a Bezier curve becomes a multilinear curve, cut where ETABS cuts it.
+        var bents = curve is { Type: "Spline Curve" or "Bezier Curve", Points.Count: > 1 } ? EtabsObjects.Cut(curve, cuts, m.FromMetres(0.001)) : null;
+        if (curve is not null && bents is null && curve.Type != "Circular Curve" && curve.Type != "Multilinear Curve")
             throw new ArgumentException($"{o} is a {curve.Type.ToLowerInvariant()}: change it to a circular or multilinear curve to divide it (Modify/Show Frame Type).");
-        double[] Along(double t) => curve is null ? [i.X + (j.X - i.X) * t, i.Y + (j.Y - i.Y) * t] : EtabsObjects.At(curve, t);
+        double[] Along(double t) => bents is not null ? bents[cuts.IndexOf(t)].Points[^1] : curve is null ? [i.X + (j.X - i.X) * t, i.Y + (j.Y - i.Y) * t] : EtabsObjects.At(curve, t);
+        CurveData Bent(int k, string label) { if (bents is null) return EtabsObjects.Part(curve!, label, k == 0 ? 0 : cuts[k - 1], k == cuts.Count ? 1 : cuts[k]); bents[k].Label = label; return bents[k]; }
         // The new joints lie on the frame: one below its level (any SAP2000 frame between two levels) was cut at the level itself (2026-12-31).
         var onStory = m.StoryIndex(o.Story);
         var (levelI, levelJ) = (onStory - line.BelowI, onStory - line.BelowJ);
@@ -461,7 +461,7 @@ public static partial class ModelOps
                 m.LineAssigns.Add(piece);
                 var (from, to) = (bounds[k], bounds[k + 1]);
                 foreach (var l in loads) if (Between(l, from, to) is { } share) { (share.Object, share.Story) = (on.Label, story); m.LineLoads.Add(share); }
-                if (curve is not null) { var bent = EtabsObjects.Part(curve, on.Label, from, to); bent.Story = story; m.Curves!.Add(bent); }
+                if (curve is not null) { var bent = Bent(k, on.Label); bent.Story = story; m.Curves!.Add(bent); }
                 var it = new Obj(true, on.Label, story);
                 PutHinges(m, it, HingesAt(m, o, d => d <= to + 1e-9 && (d > from + 1e-9 || from == 0) ? Math.Min(1, (d - from) / (to - from)) : null));
                 made.Add(it);
@@ -476,7 +476,7 @@ public static partial class ModelOps
             SecondEnds(a, k == 0, k == parts - 1);
             m.LineAssigns.Add(a);
             foreach (var l in loads) { var c = Clone(l); c.Object = part.Label; m.LineLoads.Add(c); }
-            if (curve is not null) m.Curves!.Add(EtabsObjects.Part(curve, part.Label, bounds[k], bounds[k + 1]));
+            if (curve is not null) m.Curves!.Add(Bent(k, part.Label));
             made.Add(new Obj(true, part.Label, o.Story));
         }
         Remove(m, o);
