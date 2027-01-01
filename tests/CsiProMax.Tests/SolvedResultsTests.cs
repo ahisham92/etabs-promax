@@ -966,6 +966,8 @@ static partial class SolvedResultsTests
                 var fake = new ETABSv1.SolvedFake(Directory.GetFiles(Path.Combine(ran, "numbers"), "*.txt").SelectMany(Lines).Append("== CaseLoads (Case Pattern Factor)").Concat(patterns.Select(p => $"{p}\t{p}\t1")));
                 var calls = new[] { "JointDispl", "FrameJointForce", "FrameForce", "AreaJointForceShell", "AreaForceShell" }.Where(fake.Has).ToArray();
                 var cases = fake.CasesOf("JointDispl").Where(c => c == "Modal" || patterns.Contains(c)).ToArray();
+                // CPM_ETABS_CASES=H1,H2: these too, with the reactions (the histories of RX7N, whose supports have frames that change along their length, 2027-01-01).
+                if (Environment.GetEnvironmentVariable("CPM_ETABS_CASES") is { Length: > 0 } wanted) (cases, calls) = ([.. cases, .. wanted.Split(',')], [.. calls, "JointReact"]);
                 var results = Path.Combine(ran, "results");
                 if (Directory.Exists(results)) Directory.Delete(results, true);
                 var w = new NumericResults.Writer(results, "S", cases, _ => { }) { YModel = edb };
