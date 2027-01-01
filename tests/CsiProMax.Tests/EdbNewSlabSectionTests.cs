@@ -29,12 +29,52 @@ static class EdbNewSlabSectionTests
                 Is(e.Model.PointAssigns.Count == 0, target + ": a joint in use is left as it is");
             }
         });
+        // Draw Floor with Property None: ETABS's null area, AREA "A1" AREA at MIDDLE with no mesh words and no diaphragm (F6 of
+        // refused-3, 2026-12-31). None is refused in SAFE.
+        yield return ("model: a level area drawn with section None is ETABS's null area", () =>
+        {
+            static void Is(bool ok, string what) { if (!ok) throw new Exception(what); }
+            static System.Text.Json.JsonElement Args(string t) => System.Text.Json.JsonDocument.Parse(t).RootElement;
+            var tools = EtabsTools.All.Concat(EditTools.All).ToDictionary(t => t.Name);
+            foreach (var target in new[] { "etabs", "safe" })
+            {
+                var m = new CsiProMax.Model.StructuralModel { Target = target };
+                m.Stories.AddRange([new() { Name = "Base" }, new() { Name = "S1", Height = 3 }]);
+                m.ShellSections.Add(new() { Name = "S" }); m.Diaphragms.Add(new() { Name = "D1" });
+                var e = new CsiProMax.Assistant.Etabs.OfflineEtabs(m);
+                string Said(string tool, string args) { try { tools[tool].Run(Args(args), e); return ""; } catch (Exception x) { return x.Message; } }
+                var slab = Said("add_slabs", """{"section":"None","outlines":[[[0,0],[6,0],[6,5],[0,5]]],"stories":["S1"]}""");
+                if (target == "safe") { Is(slab.Contains("no slab section 'None'"), "SAFE: " + slab); continue; }
+                Is(slab == "", slab);
+                Is(Said("add_areas_by_points", """{"section":"None","areas":[[[6,0,3],[9,0,3],[9,5,3]]]}""") == "", "by points");
+                Is(Said("add_areas_by_points", """{"section":"None","areas":[[[6,0,0],[9,0,0],[9,0,3],[6,0,3]]]}""") == "", "upright");
+                Is(Said("add_areas_by_points", """{"section":"None","areas":[[[6,0,0],[9,0,0],[9,0,3]]]}""").Contains("no section"), "three corners upright are refused");
+                // Shell Assignment - Slab Section: a slab to none and back, its load with it (N3 to N5 of refused-4, 2027-01-01).
+                Is(Said("set_section", """{"section":"S","areas":["A2@S1"]}""") == "" && e.Model.AreaOn("F1", "S1") is { Section: "S" } && e.Model.AreaOn("A2", "S1") is null, "A2 is the slab F1");
+                e.Model.AreaLoads.Add(new() { Object = "F1", Story = "S1" });
+                Is(Said("set_section", """{"section":"None","areas":["F1@S1"]}""") == "" && e.Model.AreaOn("A4", "S1") is { Section: "None" } && e.Model.AreaLoads.Single().Object == "A4", "F1 is A4, and so is its load's area");
+                Is(Said("set_section", """{"section":"S","areas":["A3@S1"]}""") == "" && e.Model.Areas.Find(x => x.Label == "W1") is { Kind: CsiProMax.Model.AreaKind.Wall }, "an upright one is a wall");
+                // Of two walls under one label only the upper (M11 of refused-4).
+                e.Model.Stories.Add(new() { Name = "S2", Height = 3 });
+                e.AddArea([(6, 0, 3), (9, 0, 3), (9, 0, 6), (6, 0, 6)], "S");
+                Is(Said("set_section", """{"section":"None","areas":["W1@S2"]}""") == "" && e.Model.AreaOn("W1", "S1") is { Section: "S" } && e.Model.AreaAssigns.Single(a => a.Story == "S2") is { Section: "None", Label: [ 'A', .. ] }, "the upper wall alone");
+                Is(Said("set_section", $$"""{"section":"S","areas":["{{e.Model.AreaAssigns.Single(a => a.Story == "S2").Label}}@S2"]}""") == "" && e.Model.AreaOn("W1", "S2") is { Section: "S" }, "and back under its label");
+                var text = System.Text.RegularExpressions.Regex.Replace(CsiProMax.E2k.E2kWriter.Write(e.Model), " +", " ");
+                Is(text.Contains("AREA \"A1\" AREA 4 ") && text.Contains("AREA \"A4\" AREA 3 "), "the areas");
+                var line = text.Split('\n').Single(l => l.Contains("AREAASSIGN") && l.Contains("\"A1\"")).Trim();
+                Is(line.Contains("SECTION \"None\"") && line.Contains("CARDINALPOINT \"MIDDLE\"") && !line.Contains("OBJMESHTYPE") && !line.Contains("DIAPH"), line);
+            }
+        });
         // The first floor of a file that has none, with no start file to take shapes from: ETABS's own saves A1 to A5 of refused-3 on
         // its T0 (a slab, a deck, a plank, three and five corners; CPM_REFUSED names the folder), Ahmed 2026-12-31.
         if (Environment.GetEnvironmentVariable("CPM_REFUSED") is { Length: > 0 } first && File.Exists(Path.Combine(first, "A1.EDB")))
             // ...and the first wall and link there (F1, F5), and the first beam, column and brace of a file with
             // nothing in it (F2 to F4 on F0).
-            foreach (var (n, on) in new[] { ("A1", "T0"), ("A2", "T0"), ("A3", "T0"), ("A4", "T0"), ("A5", "T0"), ("F1", "T0"), ("F5", "T0"), ("F2", "F0"), ("F3", "F0"), ("F4", "F0") })
+            foreach (var (n, on) in new[] { ("A1", "T0"), ("A2", "T0"), ("A3", "T0"), ("A4", "T0"), ("A5", "T0"), ("F1", "T0"), ("F5", "T0"), ("F2", "F0"), ("F3", "F0"), ("F4", "F0"), ("F6", "T0"), ("../refused-4/N1", "T0"), ("../refused-4/N2", "T0"), ("../refused-4/N3", "A1"), ("../refused-4/N4", "../refused-4/N3"), ("../refused-4/N5", "F6"),
+                // A wall, a deck and a plank to none and back, a load, a pier, a diaphragm and an opening with them, and one of two stories.
+                ("../refused-4/M1", "F1"), ("../refused-4/M2", "../refused-4/M1"), ("../refused-4/M3", "../refused-4/N2"), ("../refused-4/M4", "A2"), ("../refused-4/M5", "../refused-4/M4"), ("../refused-4/M6", "F6"),
+                ("../refused-4/M7", "A3"), ("../refused-4/M8", "F6"), ("../refused-4/M9b", "../refused-4/M9a"), ("../refused-4/M9c", "../refused-4/M9b"), ("../refused-4/M10b", "../refused-4/M10a"), ("../refused-4/M10c", "../refused-4/M10b"),
+                ("../refused-4/M11b", "../refused-4/M11a"), ("../refused-4/M11a", "../refused-4/M11b"), ("../refused-4/M12b", "../refused-4/M12a"), ("../refused-4/M13", "F6"), ("../refused-4/M14", "../refused-4/N2") })
                 yield return ($"edb save: the first floor, wall, link, beam, column or brace of a file with none is written as ETABS wrote {n} (CPM_REFUSED)", () =>
                 {
                     var made = Path.Combine(Path.GetTempPath(), $"cpm-first-{Guid.NewGuid():N}.EDB");
@@ -45,7 +85,7 @@ static class EdbNewSlabSectionTests
                         if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join(" | ", r.Refused));
                         var left = EdbSave.Differences(EdbSave.Open(made), theirs).Where(d => !d.Contains("File saved as")).ToList();
                         if (left.Count > 0) throw new Exception(string.Join(" | ", left.Take(5)));
-                        if (n[0] != 'A') return;
+                        if (n[0] != 'A' && n != "F6" && !n.Contains("refused-4") || n.EndsWith("M11a")) return;
                         static string Of(string file, Func<Value, string> say) => say(ProgramModel.Open(file).Section(4).Items![2].Items![^1]);
                         static string Design(Value s) => $"{s.Field("SlabDesign")!.Class ?? "none"} {s.Items![17].Number} {s.Items[27].Number} {s.Items[29].Number}";
                         if (Of(made, Design) != Of(Path.Combine(first, n + ".EDB"), Design)) throw new Exception("the floor's record: " + Of(made, Design));

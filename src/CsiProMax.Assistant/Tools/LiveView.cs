@@ -18,6 +18,7 @@ namespace CsiProMax.Assistant.Tools;
 /// </summary>
 public sealed class LiveView
 {
+
     private static readonly string[] Late = ["Model Checks", "Quantities"];
     /// <summary>The Modeler's own tables come along with its model.</summary>
     public static readonly string[] Tables = ["Grid Definitions", FrameTable, AreaTable, .. Late, .. OfflineEtabs.LoadTables];
@@ -136,6 +137,48 @@ public sealed class LiveView
             return to;
         }
 
+        /// <summary>
+        /// The joints after some objects came, went or moved: only the joints of those are looked at again, by the objects that still
+        /// stand on them. Every joint of a tower worked out again took half of a delete's time (Ahmed 2026-12-31: under 0.3 s).
+        /// Null: the levels, the plan's points or the joints' own assignments changed too, or too much did.
+        /// </summary>
+        private List<PointRow>? JointsNear(State like)
+        {
+            StructuralModel m = link.Model, o = like.Link.Model;
+            if (!ReferenceEquals(o.Points, m.Points) || !ReferenceEquals(o.Stories, m.Stories) || !ReferenceEquals(o.PointAssigns, m.PointAssigns)) return null;
+            // An item that is not drawn: the rows are not one to one.
+            if (_frames.Count != m.LineAssigns.Count || _areas.Count != m.AreaAssigns.Count || like._frames.Count != o.LineAssigns.Count || like._areas.Count != o.AreaAssigns.Count) return null;
+            static bool SameLine(FrameRow a, FrameRow b) => ReferenceEquals(a, b) || a.X1 == b.X1 && a.Y1 == b.Y1 && a.Z1 == b.Z1 && a.X2 == b.X2 && a.Y2 == b.Y2 && a.Z2 == b.Z2;
+            List<ListRun> f = ListRuns.Of(like._frames, _frames, SameLine), a = ListRuns.Of(like._areas, _areas, (x, y) => ReferenceEquals(x, y) || x.Corners.SequenceEqual(y.Corners));
+            if (f.Sum(x => x.Gone + x.Put) + a.Sum(x => x.Gone + x.Put) > 200) return null;
+            static List<PointRow> Of(StructuralModel from, List<LineAssign> lines, List<AreaAssign> areas, List<PointAssign> own)
+            {
+                var some = from.AsItStands(); (some.LineAssigns, some.AreaAssigns, some.PointAssigns) = (lines, areas, own);
+                return [.. new OfflineEtabs(some).Points()];
+            }
+            var moved = Of(o, [.. f.SelectMany(x => o.LineAssigns.GetRange(x.WasAt, x.Gone))], [.. a.SelectMany(x => o.AreaAssigns.GetRange(x.WasAt, x.Gone))], [])
+                .Concat(Of(m, [.. f.SelectMany(x => m.LineAssigns.GetRange(x.NowAt, x.Put))], [.. a.SelectMany(x => m.AreaAssigns.GetRange(x.NowAt, x.Put))], [])).ToList();
+            var names = moved.Select(p => p.Name).ToHashSet();
+            // By their heights first, then nearer than any two points of the plan are told apart.
+            var levels = moved.Select(p => p.Z).Distinct().ToArray();
+            bool Near(double x, double y, double z)
+            {
+                foreach (var l in levels)
+                    if (Math.Abs(l - z) < 0.01) { foreach (var p in moved) if (Math.Abs(p.X - x) < 0.01 && Math.Abs(p.Y - y) < 0.01 && Math.Abs(p.Z - z) < 0.01) return true; return false; }
+                return false;
+            }
+            var lines = new List<LineAssign>(); var areas = new List<AreaAssign>();
+            for (var i = 0; i < _frames.Count; i++) if (_frames[i] is var r && (Near(r.X1, r.Y1, r.Z1) || Near(r.X2, r.Y2, r.Z2))) lines.Add(m.LineAssigns[i]);
+            for (var i = 0; i < _areas.Count; i++) foreach (var (x, y, z) in _areas[i].Corners) if (Near(x, y, z)) { areas.Add(m.AreaAssigns[i]); break; }
+            var now = Of(m, lines, areas, m.PointAssigns.FindAll(x => names.Contains(x.Point + "@" + x.Story))).Where(p => names.Contains(p.Name)).ToDictionary(p => p.Name);
+            var to = new List<PointRow>(like._points.Count + now.Count);
+            foreach (var p in like._points)
+                if (!names.Contains(p.Name)) to.Add(p);
+                else if (now.Remove(p.Name, out var n)) to.Add(n == p ? p : n);
+            foreach (var p in moved) if (now.Remove(p.Name, out var n)) to.Add(n);
+            return to;
+        }
+
         public void Ready(State? like)
         {
             lock (_gate)
@@ -173,11 +216,7 @@ public sealed class LiveView
                 List<R>? Lines<R>(IReadOnlyList<R> rows, Func<OfflineEtabs, IReadOnlyList<R>> read) => lines ? Patched(o!.LineAssigns, m.LineAssigns, rows, (x, some) => x.LineAssigns = some, read) : null;
                 List<R>? Slabs<R>(IReadOnlyList<R> rows, Func<OfflineEtabs, IReadOnlyList<R>> read) => slabs ? Patched(o!.AreaAssigns, m.AreaAssigns, rows, (x, some) => x.AreaAssigns = some, read) : null;
                 TableData Rows0(int i, List<string[]>? rows) => rows is null ? link.ReadTable(RowTables[i], null, null) : like!._read[i] with { Rows = rows };
-                // An object came or went: the joints are worked out beside the rest.
-                IReadOnlyList<PointRow>? joints = null;
-                var other = like is not null && (o!.LineAssigns.Count != m.LineAssigns.Count || o.AreaAssigns.Count != m.AreaAssigns.Count);
                 Parallel.Invoke(
-                    () => joints = other ? link.Points() : null,
                     () => _frames = frames ? like!._frames : Lines(like?._frames ?? [], x => x.Frames()) ?? [.. link.Frames()],
                     () => _areas = areas ? like!._areas : Slabs(like?._areas ?? [], x => x.Areas()) ?? [.. link.Areas()],
                     () => _beside = new Drawing.AssignRows(m),
@@ -192,6 +231,7 @@ public sealed class LiveView
                                 var n when n.StartsWith("Frame Loads", StringComparison.Ordinal) && Kept(x => x.LineLoads) => like!._read[i],
                                 var n when n.StartsWith("Joint Loads", StringComparison.Ordinal) && Kept(x => x.PointLoads) => like!._read[i],
                                 "Shell Loads - Temperature" when Kept(x => x.AreaLoads) => like!._read[i],
+                                "Shell Loads - Uniform" when Kept(x => x.AreaLoads, x => x.Passthrough) => like!._read[i],
                                 var n => link.ReadTable(n, null, null),
                             };
                     });
@@ -203,7 +243,7 @@ public sealed class LiveView
                 Parallel.Invoke(
                     () =>
                     {
-                        _points = stay ? like!._points : like is null || _asRead ? [.. joints ?? link.Points()] : InPlace(like._points, joints ?? link.Points());
+                        _points = stay ? like!._points : like is null || _asRead ? [.. link.Points()] : JointsNear(like) is { } near ? near : InPlace(like._points, link.Points());
                         var own = SapOtherObjects.OwnJointNames(m);
                         _named = _points.ConvertAll(p => (p, own(p.X, p.Y, p.Z) is { Length: > 0 } o && o != p.Name ? o : ""));
                     },

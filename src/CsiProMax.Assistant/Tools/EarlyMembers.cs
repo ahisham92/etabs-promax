@@ -25,6 +25,9 @@ internal static class EarlyMembers
 
     private const int ModesListed = 12;
 
+    /// <summary>In place of an element, in a cut whose forces can't be told from the files: no row of it is made, and the program's own table has it.</summary>
+    private const int NotKnown = int.MaxValue;
+
     /// <summary>A place where members are cut: whose joint forces are added up, about where, and how the six sums become the table's values.</summary>
     private sealed record Cut(string[] Who, string Location, string[] After, List<(int Element, int Corner, double X, double Y, double Z, double S, double[]? Edge)> At, Func<double[], double[]> As);
 
@@ -157,7 +160,7 @@ internal static class EarlyMembers
             var cuts = sets[set];
             // a member that is not worked out in one load case is left out in all, so a combination never lacks a part of it; modes are in no combination
             var missing = Enumerable.Range(0, cuts.Count).Where(i => order.Any(k => k.Type != "Mode" && values[k][set][i] is null)).Select(i => string.Join("\t", cuts[i].Who)).ToHashSet();
-            if (set == 3 && order.Any(k => values[k][set].Any(v => v is null))) return; // a story's sum needs all its members, and the building all its stories
+            if (set == 3 && order.Any(k => values[k][set].Where((v, i) => v is null && !cuts[i].At.Any(a => a.Element == NotKnown)).Any())) return; // a story's sum needs all its members, and the building all its stories
             List<string[]> rows = [], each = [];
             for (var i = 0; i < cuts.Count;)
             {
@@ -301,8 +304,9 @@ internal static class EarlyMembers
             return [.. cuts.OrderBy(c => c.Who[2].Length).ThenBy(c => c.Who[2], StringComparer.Ordinal)];
         }
 
-        // Every column, brace, wall and ramp of a story, cut at its top and its bottom. None when one of them passes a level without a joint there, or a
-        // link or a leaning beam stands between two levels: how ETABS counts those has not been seen.
+        // Every column, brace, wall and ramp of a story, cut at its top and its bottom. One that passes a level is its own story's only, as ETABS has it: it
+        // counts where it has a joint at that story's top or bottom, and in no other story (the large building, 2027-01-01: its tall columns beside a
+        // tunnel's roof and its canopies' posts that end above a floor). None when a link or a leaning beam stands between two levels: not seen.
         List<Cut> Stories()
         {
             if (levels.Select(l => l.Name).Distinct().Count() < levels.Count || Enumerable.Range(1, levels.Count - 1).Any(i => levels[i - 1].Z - levels[i].Z <= 2 * near)) return [];
@@ -310,26 +314,45 @@ internal static class EarlyMembers
             if (solved.Links is { } links && links.Any(l => !l.Name.StartsWith('~') && Math.Abs(Z(l.I) - Z(l.J)) > near)) return [];
             int Of(double low, double high) { for (var i = 0; i + 1 < levels.Count; i++) if (high <= levels[i].Z + near && low >= levels[i + 1].Z - near) return i; return -1; }
             var frames = solved.Members.Frames;
-            var by = Enumerable.Range(0, levels.Count - 1).Select(_ => (Frames: new List<int>(), Shells: new List<int>())).ToArray();
-            for (var k = 0; k < frames.Count; k++)
+            var by = Enumerable.Range(0, levels.Count - 1).Select(_ => (Frames: new List<(int First, int Last)>(), Shells: new List<int>())).ToArray();
+            int Story(string name) => Enumerable.Range(0, levels.Count - 1).FirstOrDefault(i => levels[i].Name == name, -1);
+            // the story of the object an element is a piece of: its own, told by where it lies
+            var rising = model.Frames().Where(f => Math.Abs(f.Z1 - f.Z2) > near).Select(f => (F: f, At: Story(f.Story))).ToList();
+            int OfFrame(int i, int j)
             {
-                double p = Z(frames[k].Frame.I), q = Z(frames[k].Frame.J);
+                bool On(double x1, double y1, double z1, double x2, double y2, double z2, int q)
+                {
+                    double dx = x2 - x1, dy = y2 - y1, dz = z2 - z1, px = X(q) - x1, py = Y(q) - y1, pz = Z(q) - z1, t = (px * dx + py * dy + pz * dz) / (dx * dx + dy * dy + dz * dz), lx = px - t * dx, ly = py - t * dy, lz = pz - t * dz;
+                    return t >= -1e-6 && t <= 1 + 1e-6 && lx * lx + ly * ly + lz * lz <= 4 * near * near;
+                }
+                var at = rising.Where(r => On(r.F.X1, r.F.Y1, r.F.Z1, r.F.X2, r.F.Y2, r.F.Z2, i) && On(r.F.X1, r.F.Y1, r.F.Z1, r.F.X2, r.F.Y2, r.F.Z2, j)).Select(r => r.At).Distinct().Take(2).ToList();
+                return at.Count == 1 ? at[0] : -1;
+            }
+            var ofWall = new Dictionary<int, int>();
+            foreach (var w in walls) foreach (var k in w.Elements) ofWall[k] = ofWall.TryGetValue(k, out var was) && was != Story(w.Story) ? -1 : Story(w.Story);
+            // A frame's pieces follow each other, and only the two ends of the whole count: the mesh can set the last joint but one of a leaning column into
+            // the floor's own plane, 6 mm beside its top, and ETABS takes what the last piece puts on the top (the same building: 891 kN of one column).
+            var objects = SolvedResults.ObjectsOf(frames.Select(f => f.Frame.Name).ToList(), always: false);
+            for (int k = 0, last; k < frames.Count; k = last + 1)
+            {
+                for (last = k; last + 1 < frames.Count && objects[last + 1] == objects[k] && frames[last + 1].Frame.I == frames[last].Frame.J;) last++;
+                double p = Z(frames[k].Frame.I), q = Z(frames[last].Frame.J);
                 if (Math.Abs(p - q) <= near) continue;
-                if (Of(Math.Min(p, q), Math.Max(p, q)) is >= 0 and var i) by[i].Frames.Add(k); else return [];
+                if ((OfFrame(frames[k].Frame.I, frames[last].Frame.J) is >= 0 and var own ? own : Of(Math.Min(p, q), Math.Max(p, q))) is >= 0 and var i) by[i].Frames.Add((k, last)); else return [];
             }
             // a ramp counts as a wall does (DIA, 2026-12-31: a slab from one story to the next, 1,080 values)
             for (var k = 0; k < shells.Count; k++)
             {
                 double p = shells[k].Joints.Min(Z), q = shells[k].Joints.Max(Z);
                 if (q - p <= near) continue;
-                if (Of(p, q) is >= 0 and var i) by[i].Shells.Add(k); else return [];
+                if ((ofWall.TryGetValue(k, out var own) && own >= 0 ? own : Of(p, q)) is >= 0 and var i) by[i].Shells.Add(k); else return [];
             }
             var cuts = new List<Cut>();
             for (var i = 0; i < by.Length; i++)
                 foreach (var (where, z, sign) in new[] { ("Top", levels[i].Z, -1), ("Bottom", levels[i + 1].Z, 1) })
                 {
                     var at = Joints(by[i].Shells, z, 0, 0);
-                    foreach (var k in by[i].Frames) foreach (var (j, corner) in new[] { (frames[k].Frame.I, 0), (frames[k].Frame.J, 1) })
+                    foreach (var (first, last) in by[i].Frames) foreach (var (k, j, corner) in new[] { (first, frames[first].Frame.I, 0), (last, frames[last].Frame.J, 1) })
                         if (Math.Abs(Z(j) - z) <= near) at.Add((F(k), corner, X(j), Y(j), 0, 1, null));
                     cuts.Add(new([levels[i].Name], where, [], at, v => [sign * v[2], sign * v[0], sign * v[1], sign * v[5], sign * v[3], sign * v[4]]));
                 }
@@ -355,6 +378,8 @@ internal static class EarlyMembers
                 }
         }
 
+        int[] Beside(int shell, int corner) { var js = shells[shell].Joints; return [js[(corner + 1) % js.Length], js[(corner + js.Length - 1) % js.Length]]; }
+
         // every element's end at each joint
         ILookup<int, (bool Frame, int Element, int Corner)> Meeting() => meeting ??= Enumerable.Range(0, solved.Members.Frames.Count).SelectMany(k => new[] { (J: solved.Members.Frames[k].Frame.I, Of: (true, k, 0)), (J: solved.Members.Frames[k].Frame.J, Of: (true, k, 1)) })
             .Concat(Enumerable.Range(0, shells.Count).SelectMany(k => shells[k].Joints.Select((j, c) => (J: j, Of: (false, k, c))))).ToLookup(x => x.J, x => x.Of);
@@ -371,10 +396,13 @@ internal static class EarlyMembers
                     var js = shells[k].Joints; var j = js[c];
                     if (!cut(j)) continue;
                     at.Add((S(k), c, X(j) - x, Y(j) - y, Z(j) - z, 1, null));
-                    foreach (var other in new[] { js[(c + 1) % js.Length], js[(c + js.Length - 1) % js.Length] })
+                    foreach (var other in Beside(k, c))
                         if (!cut(other) && held.Add((Math.Min(j, other), Math.Max(j, other))))
                             foreach (var (on, share) in Held(other, j))
                             {
+                                // the two hold each other (a wall that stops at a roof beside one that goes through it, each with a joint on the other's edge):
+                                // how ETABS shares between them is not known yet, so that cut stays ETABS's own (the large building, 2027-01-01)
+                                if (Meeting()[on].Where(m => !m.Frame).SelectMany(m => Beside(m.Element, m.Corner)).Distinct().Any(next => Held(on, next).Any(h => h.Joint == j))) { at.Add((NotKnown, 0, 0, 0, 0, 0, null)); continue; }
                                 double[] edge = [X(j) - X(other), Y(j) - Y(other), Z(j) - Z(other)];
                                 foreach (var (frame, element, corner) in Meeting()[on]) at.Add((frame ? F(element) : S(element), corner, X(j) - x, Y(j) - y, Z(j) - z, share, edge));
                                 // what moves the joint's own mass in a mode does not go through the tie
@@ -391,6 +419,7 @@ internal static class EarlyMembers
         var v = new double[6];
         foreach (var (element, corner, x, y, z, s, along) in cut.At)
         {
+            if (element == NotKnown) return null;
             if (forces[element >= 0 ? element : frames + ~element] is not { } f) return null;
             double fx = f[6 * corner], fy = f[6 * corner + 1], fz = f[6 * corner + 2], mx = f[6 * corner + 3], my = f[6 * corner + 4], mz = f[6 * corner + 5];
             if (along is not null)

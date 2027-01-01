@@ -426,6 +426,8 @@ public static partial class EdbSave
         }
         // Frames given a label of their own because a story deleted or inserted runs past them alone (EdbSave.LineSplits.cs).
         var lineSplits = LineSplits(before, planned, names);
+        // A wall, slab or deck given no section, or an area that had none a section, goes by a label of the other kind.
+        if (!safe20 && !safe227) lineSplits.AddRange(NoSectionTurns(before, planned, names));
         // Frames and areas relabelled in place (relabel_objects, Edit > Auto Relabel All): the same objects under other
         // labels. The bays are renamed first and the rest of the plan sees the Engine's model under the file's labels.
         var (lineLabels, areaLabels) = LabelRenames(before, planned);
@@ -2370,6 +2372,10 @@ public static partial class EdbSave
                 continue;
             }
             if (area is null || a.Section is not { Length: > 0 } prop) { No(label); continue; }
+            // A level area with no section (Property None) is drawn as a floor is (F6 of refused-3, 2026-12-31).
+            // So is an upright one, as a wall is (N2 of refused-4, 2027-01-01).
+            var upright = area.Kind == AreaKind.Wall || area.Kind == AreaKind.Null && prop == "None" && !SlabDefs.IsOpening(a) && area.StoriesBelow.SequenceEqual([1, 1, 0, 0]);
+            var level = area.Kind == AreaKind.Floor || area.Kind == AreaKind.Null && prop == "None" && !SlabDefs.IsOpening(a);
             var si = StoryIndex(a.Story);
             var (lab, astory) = (a.Label, a.Story);
             // A wall's insertion point as the Engine has it (add_walls gives MIDDLE; the floor the wall copies has TOP).
@@ -2384,7 +2390,7 @@ public static partial class EdbSave
             var joints = area.PointNames.Select((pt, k) => si - area.StoriesBelow.ElementAtOrDefault(k) is var at && at >= 0 ? Joint(pt, now.Stories[at].Name) : null).ToList();
             // A floor whose corners are not joints in the file yet (replace floors, a slab drawn on new points): the
             // joints are added first at the story's level, on the Engine's plan points, as a new beam's ends are.
-            if (joints.Any(j => j is null) && area.Kind == AreaKind.Floor && area.StoriesBelow.All(b => b == 0) && si >= 0
+            if (joints.Any(j => j is null) && level && area.StoriesBelow.All(b => b == 0) && si >= 0
                 && area.PointNames.All(n => now.Point(n) is not null))
             {
                 var top = Text(a.Extra, "CARDINALPOINT") is not { } cp0 || cp0 == "TOP";
@@ -2392,7 +2398,7 @@ public static partial class EdbSave
                 var corners = area.PointNames.Select(n => now.Point(n)!).ToList();
                 var floorAngle = Number(a.Extra, "ANG") ?? 0;
                 var floorDiaphragm = a.Diaphragm;
-                var floorMesh = Text(a.Extra, "OBJMESHTYPE");
+                var floorMesh = Text(a.Extra, "OBJMESHTYPE") ?? (area.Kind == AreaKind.Null ? "DEFAULT" : null); // no word for it on a null area
                 Do($"{label}: floor {prop} (with its new corner joints)", e =>
                 {
                     var list = corners.Select(p =>
@@ -2414,7 +2420,7 @@ public static partial class EdbSave
             // A wall whose corners are not joints in the file yet (add_walls on a new story): each joint is added at its
             // own story's level on the Engine's plan point, as a floor's are above.
             // Pieces of a wall divided for its openings (R37) have corners on plan points with DZ, and their own story offsets.
-            if (joints.Any(j => j is null) && area.Kind == AreaKind.Wall && area.StoriesBelow.Count is (3 or 4) && area.StoriesBelow.All(b => b >= 0 && b <= si) && si >= 1
+            if (joints.Any(j => j is null) && upright && area.StoriesBelow.Count is (3 or 4) && area.StoriesBelow.All(b => b >= 0 && b <= si) && si >= 1
                 && area.PointNames.All(n => now.Point(n) is not null))
             {
                 var corners = area.PointNames.Select((n, k) => (P: now.Point(n)!, Story: now.Stories[si - area.StoriesBelow[k]].Name, Z: now.Elevation(si - area.StoriesBelow[k]))).ToList();
@@ -2435,10 +2441,10 @@ public static partial class EdbSave
             }
             if (joints.Any(j => j is null)) { No($"{label} (a corner joint not in the file yet)"); continue; }
             var list = joints.Select(j => j!).ToList();
-            if (area.Kind == AreaKind.Floor && area.StoriesBelow.All(b => b == 0))
+            if (level && area.StoriesBelow.All(b => b == 0))
             {
                 var top = Text(a.Extra, "CARDINALPOINT") is not { } cp || cp == "TOP";
-                var (fa, fd, fm) = (Number(a.Extra, "ANG") ?? 0, a.Diaphragm, Text(a.Extra, "OBJMESHTYPE"));
+                var (fa, fd, fm) = (Number(a.Extra, "ANG") ?? 0, a.Diaphragm, Text(a.Extra, "OBJMESHTYPE") ?? (area.Kind == AreaKind.Null ? "DEFAULT" : null));
                 Do($"{label}: floor {prop}", e =>
                 {
                     e.NewLabel = lab; var made = newAreas[(lab, astory)] = e.AddArea(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(made, top);
@@ -2447,7 +2453,7 @@ public static partial class EdbSave
                     if (fd is { Length: > 0 } d) e.SetAreaDiaphragm(made, d);
                 });
             }
-            else if (area.Kind == AreaKind.Wall && area.StoriesBelow.Count is (3 or 4) && area.StoriesBelow.All(b => b is 0 or 1))
+            else if (upright && area.StoriesBelow.Count is (3 or 4) && area.StoriesBelow.All(b => b is 0 or 1))
                 Do($"{label}: wall {prop}", e => { e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); e.SetWallMeshType(wall, wallMesh); if (wallNoEdges) e.SetWallEdgeRestraints(wall, false); });
             else No($"{label} ({area.Kind})");
         }

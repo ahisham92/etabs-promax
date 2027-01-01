@@ -100,9 +100,13 @@ internal sealed partial class SolvedResults
     /// <summary>Shown before the program has answered (<see cref="EarlyResults"/>): the rows are laid out from the model's own records, not from the program's.</summary>
     private bool _early;
 
+    private readonly bool _hinged; // SAP2000's frames with hinges: elastic in a linear static load case, and not known in any other
+
     private SolvedResults(RunResults y, SolvedMembers m, string folder, IReadOnlyList<string> cases, Dictionary<string, List<(string, double)>?> loads, double force, double length)
     {
         _y = y; _m = m; _folder = folder; _sap = IsSap(y.BasePath + ".LOG"); _safe201 = Wrote(y.BasePath + ".LOG", "SAFE", " 20.1."); _cases = [.. cases]; _loads = loads; _force = force; _length = length;
+        if (_sap) m.LetHinges();
+        _hinged = _sap && m.Frames.Any(f => f.Frame.Hinged);
         for (var k = 0; k < m.Frames.Count; k++)
         {
             _frameAt.TryAdd(m.Frames[k].Frame.Name, k);
@@ -297,6 +301,7 @@ internal sealed partial class SolvedResults
             // -1 for an end that is fixed: JSON has no word for endless
             if (_spectra.Count > 0) o["spectra"] = SpectraJson();
             if (_steps.Count > 0) o["histories"] = TimesJson();
+            if (_stepLoads.Count > 0) o["step_loads"] = StepLoadsJson();
             if (_releases.Count > 0) o["releases"] = new JsonObject(_releases.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)new JsonArray(x.Value.Select(v => (JsonNode)(double.IsPositiveInfinity(v) ? -1 : v)).ToArray()))));
             var file = Path.Combine(_folder, FileName);
             File.WriteAllText(file + ".part", o.ToJsonString());
@@ -330,7 +335,7 @@ internal sealed partial class SolvedResults
                 if (Open(edb, folder, NumericResults.Index(folder)?.Cases ?? [.. loads.Keys], loads, "N", "m", out _) is not { } made) return null;
                 made = new SolvedResults(made._y, made._m, folder, made._cases, loads, o["force"]!.GetValue<double>(), o["length"]!.GetValue<double>()) { _edb = edb, _written = at, _early = o["early"]?.GetValue<bool>() == true };
                 made._way = (o["ties"]?.GetValue<bool>() ?? made._way.Ties, (ThickPlate.Way)(o["thick"]?.GetValue<int>() ?? 0));
-                made.Give(SpectraFrom(o["spectra"] as JsonObject), TimesFrom(o["histories"] as JsonObject));
+                made.Give(SpectraFrom(o["spectra"] as JsonObject), TimesFrom(o["histories"] as JsonObject), StepLoadsFrom(o["step_loads"] as JsonObject));
                 if (o["releases"] is JsonObject { Count: > 0 } releases)
                 {
                     made._releases = releases.ToDictionary(x => x.Key, x => ((JsonArray)x.Value!).Select(v => v!.GetValue<double>() is var s && s < 0 ? double.PositiveInfinity : s).ToArray(), StringComparer.Ordinal);
@@ -482,6 +487,7 @@ internal sealed partial class SolvedResults
 
     internal string? KindOf(string call, string loadCase)
     {
+        if (_hinged && !IsJoint(call) && !IsShell(call) && _y.Case(loadCase) is not { Kind: RunCaseKind.LinearStatic or RunCaseKind.LinearMultiStep, From: "" }) return null;
         if (Parts(loadCase) is { } spectrum) return IsJoint(call) || StartOf(spectrum.Modal) is not null ? Spectral : null;
         // a nonlinear one's reactions have what its links give, which its modes do not, and its files do not keep how the ground moves
         // SAP2000's element joint forces of one also have the elements' own masses, pushed along, which its files do not say (RS2U, 2026-12-31)
@@ -734,14 +740,15 @@ internal sealed partial class SolvedResults
     /// </summary>
     private double[]? Factors(string loadCase, RunCase c, int step)
     {
-        if (_loads.GetValueOrDefault(loadCase) is not { } loads) return null;
+        var stepped = _stepLoads.GetValueOrDefault(loadCase);
+        if ((stepped is null ? _loads.GetValueOrDefault(loadCase) : LoadsAt(stepped, step)) is not { } loads) return null;
         var f = new double[_m.Patterns.Count];
         foreach (var (pattern, factor) in loads)
         {
             // the files keep 32 characters of a name: two that start alike cannot be told apart
             int Find(string name) { var hits = Enumerable.Range(0, _m.Patterns.Count).Where(i => string.Equals(_m.Patterns[i], name.Trim(), StringComparison.OrdinalIgnoreCase)).Take(2).ToList(); return hits.Count == 1 && name.Trim().Length <= 32 ? hits[0] : -1; }
             int at;
-            if (c.Kind == RunCaseKind.LinearMultiStep)
+            if (c.Kind == RunCaseKind.LinearMultiStep && stepped is null)
             {
                 if (loads.Count != 1) return null;
                 at = Find(string.Create(CultureInfo.InvariantCulture, $"{pattern.Trim()}({step + 1}/{c.Steps})"));

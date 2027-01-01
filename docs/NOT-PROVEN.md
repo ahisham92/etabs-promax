@@ -693,26 +693,41 @@ check once"):
 | SAFE's five load tables of a larger Run (joint force, area uniform, area and frame temperature, frame distributed) | The same as SAFE 20.1's own rows on the three models, value by value. The names SAFE's API gives their columns are known for the joint force only (SAFE 23.1) | Made only when the model's units are the ones shown; the others are read from SAFE |
 | A large model | Forces of 60,000 thick shells in 0.2 s a load case, 60,000 frames in under 0.1 s, on made-up elements; how long SAFE itself takes to give them is not known | |
 
+**Assumed, to be checked later** (Ahmed 2027-01-01: "for safe assume and we will check later"). These go out as they are built. None of them was seen right
+in SAFE, and assuming them switches no check off:
+
+| Assumed | Built from | What would prove it |
+| --- | --- | --- |
+| Joints, frames and slabs of SAFE 21, 22 and 23 | SAFE 20.1's proven reading, and the index of one SAFE 23.1 run | The results check below on one of those versions. Every load case is held against SAFE's own numbers in the Run until then |
+| Strip forces, punching, slab and beam design | SAFE's own design tables, taken to have ETABS 23.2's columns | One designed SAFE model |
+| Ribbed, waffle and layered slabs, prestress | Ribbed, waffle and layered are read from SAFE, and the Run names them; a prestress case is checked as the others are | One slab of each kind, and one with tendons |
+| Uplift, cracking and long term cases | Read from SAFE, which works them out in steps | One case of each |
+
 **What would prove all of it, in one visit:** Help > Run the results check for SAFE, on any PC with SAFE 20 to 23 (`scripts/check-safe-results.ps1`), with the design results in the
 same run. What it builds, keeps and sends back, and how each part is checked here, is in [SAFE-ONE-CHECK.md](SAFE-ONE-CHECK.md).
 
 An Engine Run of a larger SAFE model also shows it: `results read trace.txt` beside the run copy says for each call and load case
 whether it was the same, and by which element it was not.
 
-## Load cases of several steps, step by step, in ETABS
+## Load cases of several steps, step by step, in ETABS and SAP2000
 
 Proven on 2026-12-31 on one building of ETABS 23.2 (a wind of 12 directions, a seismic load of 6, and its plain load cases), every value of ETABS's own tables, none different:
 joints, reactions, frames, shells (about 990,000 values), base reactions, piers, walls, story forces, story drifts, joint drifts, largest over average drifts and displacements,
 the displacements of the diaphragms' centres of mass and their drifts. The tables are named "... (Step by Step)", and the Engine offers each step as "case · Step n". A run shows a
 step's rows only where the plain rows and the largest and smallest made the same way are the program's own, and otherwise says which table has none.
 
+SAP2000's multi-step static load cases, proven on 2027-01-01 on one small model of SAP2000 26.3 (RS7: one of four steps and one of two, each load with its own start, staying on or not): every
+step of joints, reactions, frames (fifteen with hinges), shells, base reactions and a section cut by a group, and two combinations of them (16,460 values, none different).
+
 | What is not proven | Why | What would prove it |
 | --- | --- | --- |
 | Spandrels step by step | The building has none | A small building with a spandrel and a wind of several directions, its tables with every step |
 | Section cuts step by step | The building has none; the same sum gives their plain, largest and smallest rows, which are held against the program's before the steps are shown | A run with a cut by a group and a wind of several directions, its table with every step |
-| A Run on a PC that shows the steps | Only tested on the files of a run that was done | One Run with a wind of several directions |
+| The steps of one table in the large building: largest over average displacements | Its Run of 2027-01-01 showed every step of five load cases in the base reactions, story drifts and centres of mass. One of its 1,993 plain rows of this table is another (0.000046, ETABS 0.000044), so the table's steps are left out there | That load case's joint displacements (asked for, F1) |
 | The forces that tie a slab's edge to other joints, on slopes of 16 to 30 degrees | ETABS is asked for the diaphragm forces of such a slope | One small run with such a slope (the thread of the diaphragm forces has it) |
-| SAP2000's and SAFE's steps | No solved model of theirs with such a load case; their steps are read as before | One solved model of each |
+| SAP2000's multi-step static load cases: a pattern that has several steps itself (waves), a range of its steps, one that repeats | No solved model with one; their members are read from SAP2000 as before | One small run with each |
+| SAP2000's frames with hinges in modes, spectra and time histories | Proven in linear static load cases only; in the others they are read from SAP2000 as before | The tables of one such run |
+| SAFE's steps | No solved model of SAFE's with such a load case; its steps are read as before | One solved model |
 
 ## A large ETABS model's results shown right after a Run
 
@@ -730,8 +745,10 @@ masses, story drifts and their averages) had no row apart from ETABS's. What is 
 
 | What | What is known | What would prove it |
 | --- | --- | --- |
-| `Joint Design Reactions` of a model with area springs | It holds the supports on the area springs, which the joint results do not, so it is read from ETABS: in the 3 minutes it may take, 100 of the large model's 109 load cases; the Run names the others | Nothing to prove: open those in ETABS |
+| `Joint Design Reactions` of a model with area springs | Made from the joint results since 2027-01-01: what the soil gives is the reaction of the joint ETABS makes under the mesh's joint. Every value of a small raft is ETABS's own (7,752, with modes and nonlinear steps) | The large model's own table, in its next Run |
 | The first results shown before the program's own (`EarlyResults.cs`): once the program has answered its analysis, while it designs. Not sooner: on one Run of the large model, read from the moment the .LOG said complete, ETABS was still writing its `.Y` files, answered 1 and held no results (whether our reading was the cause is not proven) | Every table of them is the same as ETABS's on ten small models (one saved by ETABS 20.1, one by 22) and as SAP2000's on six. The Run after that one, with the early reading, had no such error | A few more Runs of large models |
+| `Story Forces` of a story whose wall stops at a level beside one that goes through it, each with a joint on the other's edge | How ETABS shares the forces between the two is not known, so that story, and such a pier, comes with ETABS's own table (one story of eight on the large model). The other stories are ETABS's own | Two walls side by side, one a story higher, with its tables |
+| SAP2000's plane areas of three joints | SAP2000 26.3 stops at them with "Error in recovering Plane results" and gives no stresses, so the whole table is left to it. Those of four joints, and solids, are proven (RS6, 2027-01-01) | Nothing to prove until SAP2000 gives them |
 | A copy with a finished analysis opened a second time when ETABS ends while opening it (2026-12-31) | ETABS ended once so, and the analysis of 35 minutes was removed with the copy | It happening again: the run window says "tried once more" |
 | SAP2000 that answers no table any more is said at the end of the Run (2026-12-31) | Three Runs in a SAP2000 window that had failed a text import: every table was listed as empty, and the Run said that everything came back | The same line shown by such a Run |
 | A shell result of a mode after the first few (8 of 30 on the large model), given when it is picked | The same rows as in the whole, on m5 and s5 | A look at one of them after a Run |
@@ -848,6 +865,11 @@ follows is in no picture, save or table:
 | SAP2000's stress items in that form: the number of each stress point is its place in SAP2000's table (Point 0 the centroid, as pictured) | The pictured items; the table's rows | The same beam's table |
 | SAP2000's Joint Displacements form on a right click on the deformed shape: the Engine gives it ETABS's layout | ETABS 23.2's form | A picture |
 | ETABS's line widths and line types beside Solid and "1 Pixel (Regular)" in Quick Plot Function Display Settings; what Tendon Calculated Loads draws after a run (the form says it is not shown yet). Material Usage is in none of ETABS 23.2's menus, so it stays in Engine Commands (Ctrl+Alt+E) | The pictured forms (FORMS336, 2027-01-01) | The two lists opened; a run model with tendons |
+| ETABS's Time Dependent Properties for Concrete: Show Plot draws only the curves seen equal to ETABS 23.2's (CEB-FIP 90 all four; ACI 209R-92 all four, moist cured, in 40 to 80% humidity, its creep loaded at 7 days). The other codes' curves were not pictured, so the form says so and draws nothing. | ETABS 23.2's forms and the largest value it prints under each plot (LAYOUT/F, 2027-01-01) | The largest value under each plot |
+| The same in SAFE's `.FDB`: taken as ETABS's, whose record it is (Ahmed 2027-01-01: assume SAFE and check later) | ETABS's TD1 | One SAFE save with a GL2000 concrete and one with user curves |
+| Frame Property Export to XML File: the file has the form of ETABS's own property libraries and our import reads it back; ETABS itself has not opened one. A section of a library ETABS has already is refused, as are shapes in none of the libraries | ETABS 23.2's library files and its form | Import New Properties of a file the Engine wrote |
+| Merge Shells of ETABS: floors of more than one story or section merge each among themselves, and what Hide Common Edges hides in the preview | ETABS 23.2's form and its preview of one merged area | The form with floors of two stories and two sections |
+| Recalculate Coefficients of ETABS's damping forms with "Specify as Period/Frequency Ratio" ticked: the coefficients follow the mode's own period, which the Engine leaves to the program's run | ETABS 23.2's forms | The form after a run, with the ratio ticked |
 | Design components of the concrete shells other than As, Asw, the spacing and Crack Phi | The table's fields | A picture of each |
 | Drawing Sheet Setup: whether a Metric (ISO) sheet's sizes are in inches in the file | Every size of every type is as pictured (2026-12-31); the Engine keeps inches, as for the other types | A file saved with A4 |
 | SAP2000's File > Import > AutoCAD .dxf File: which layers' lines become what, and whether it makes supports | It opens ETABS's 3D model form; lines become plain frames, closed lines plain areas (2026-12-31) | SAP2000's form and a .SDB saved after its own import |

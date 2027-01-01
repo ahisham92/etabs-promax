@@ -554,7 +554,7 @@ public static class Combos
         // combinations were asked for one by one on the large model, and 31 read in the time there was (2026-12-31).
         "integratedwallreactions",
         // SAP2000's solids, each value a sum of its own; the principal ones are worked out from those (EarlySolids).
-        "elementstressessolids", "elementstrainssolids", "elementjointforcessolids",
+        "elementstressessolids", "elementstrainssolids", "elementjointforcessolids", "elementstressesareaplanes",
     };
 
     /// <summary>
