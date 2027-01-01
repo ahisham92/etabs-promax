@@ -1,4 +1,5 @@
 using CsiProMax.Assistant.Etabs;
+using CsiProMax.CsiTables;
 using CsiProMax.E2k;
 using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
@@ -26,15 +27,28 @@ internal static class OwnLoads
 
     /// <summary>
     /// The tables that can be given from <paramref name="m"/>, by the program's table names. <paramref name="read"/> gives one
-    /// of the program's tables by name, or null when it has none. Only for ETABS and SAFE, whose tables these are, and when the
-    /// model is in the units (<paramref name="force"/>, <paramref name="length"/>) the program gives its tables in.
+    /// of the program's tables by name, or null when it has none. Only for ETABS and SAFE, whose tables these are; ETABS's when the
+    /// model is in the units (<paramref name="force"/>, <paramref name="length"/>) it gives its tables in, SAFE's turned into those.
     /// <paramref name="file"/>: the model file that ran, for SAFE, whose tables have no label to tell an object's name by.
     /// </summary>
     internal static Dictionary<string, TableData> Of(StructuralModel m, CsiProgram program, string force, string length, Func<string, TableData?> read, string? file = null)
     {
         var made = new Dictionary<string, TableData>(StringComparer.OrdinalIgnoreCase);
         var safe = program.Key == CsiProgram.Safe.Key;
-        if (program.Key != CsiProgram.Etabs.Key && !safe || !Same(m.Units.Force, force) || !Same(m.Units.Length, length)) return made;
+        var alike = Same(m.Units.Force, force) && Same(m.Units.Length, length);
+        if (program.Key != CsiProgram.Etabs.Key && !safe || !alike && !safe) return made;
+        // SAFE gives its tables in the units it shows, which need not be the model's: each value is turned into those (Ahmed 2027-01-01). A degree is another where
+        // one is metric and the other is not, so the temperatures of such a model are asked of SAFE.
+        double f = 1, l1 = 1;
+        if (!alike)
+        {
+            if (ModelTables.UnitFactor(m.Units.Force) is not { } f0 || ModelTables.UnitFactor(force) is not { } f2 || ModelTables.UnitFactor(m.Units.Length) is not { } m0 || ModelTables.UnitFactor(length) is not { } m2) return made;
+            (f, l1) = (f0 / f2, m0 / m2);
+        }
+        var degrees = alike || Inches(m.Units.Length) == Inches(length);
+        static bool Inches(string unit) => unit.Trim().ToLowerInvariant() is "in" or "inch" or "ft";
+        // as written where the units are the same, so that no digit changes
+        string To(string v, double by) => alike ? v : E2kText.TryNumber(v, out var n) ? E2kText.Number(double.Parse((n * by).ToString("G12", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture)) : v;
         var lengths = new Lazy<Dictionary<(string, string), double>>(() => Physical.Frames(m).GroupBy(f => (f.Label, f.Story)).ToDictionary(g => g.Key, g => g.First().Length));
         var named = new Lazy<Dictionary<EdbObjectIds.Key, EdbObjectIds.Id>?>(() => FileNames(m, file));
         void Make(string table, string objects, IEnumerable<ObjectLoad> loads, string[] fields, Func<ObjectLoad, Dictionary<string, string>, string[]?> row)
@@ -67,18 +81,18 @@ internal static class OwnLoads
                 var (a, b) = even ? ("0", "1") : (w["RDSTART"], w["RDEND"]);
                 var (va, vb) = even ? (w[kind + "VAL"], w[kind + "VAL"]) : (w[kind + "START"], w[kind + "END"]);
                 if (!E2kText.TryNumber(a, out var ra) || !E2kText.TryNumber(b, out var rb) || !E2kText.TryNumber(va, out _) || !E2kText.TryNumber(vb, out _)) return null;
-                if (safe) return moment ? null : [w["LC"], "Force", dir, "Relative", a, b, E2kText.Number(ra * full), E2kText.Number(rb * full), va, vb];
+                if (safe) return moment ? null : [w["LC"], "Force", dir, "Relative", a, b, To(E2kText.Number(ra * full), l1), To(E2kText.Number(rb * full), l1), To(va, f / l1), To(vb, f / l1)];
                 return [w["LC"], moment ? "Moment" : "Force", dir, "Relative", a, b, E2kText.Number(ra * full), E2kText.Number(rb * full), moment ? "" : va, moment ? "" : vb, moment ? va : "", moment ? vb : ""];
             });
         if (safe)
         {
             string[] heat = ["LoadPattern", "Top Temperature", "Bottom Temperature"];
-            Make(LineHeat, Frames, m.LineLoads.Where(l => Type(l) == "TEMP"), heat, (_, w) => TwoFaces(w));
-            Make(AreaHeat, Areas, m.AreaLoads.Where(l => Type(l) == "TEMP"), heat, (_, w) => TwoFaces(w));
+            if (degrees) Make(LineHeat, Frames, m.LineLoads.Where(l => Type(l) == "TEMP"), heat, (_, w) => TwoFaces(w));
+            if (degrees) Make(AreaHeat, Areas, m.AreaLoads.Where(l => Type(l) == "TEMP"), heat, (_, w) => TwoFaces(w));
             // every floor load that is not a temperature or of a table of its own is of this one: one of another kind sends it to the program
             Make(AreaEven, Areas, m.AreaLoads.Where(l => Type(l) is not ("TEMP" or "NONUNIF")), ["LoadPattern", "Dir", "Load"], (l, w) =>
-                Only(w, ["TYPE", "DIR", "LC", "FVAL"]) && w["TYPE"].Equals("UNIFF", StringComparison.OrdinalIgnoreCase) && Direction(w["DIR"]) is { } dir && E2kText.TryNumber(w["FVAL"], out _) ? [w["LC"], dir, w["FVAL"]] : null);
-            Make(Joint, Joints, m.PointLoads.Where(l => Type(l) is "" or "FORCE"), JointFields, (_, w) => JointRow(w));
+                Only(w, ["TYPE", "DIR", "LC", "FVAL"]) && w["TYPE"].Equals("UNIFF", StringComparison.OrdinalIgnoreCase) && Direction(w["DIR"]) is { } dir && E2kText.TryNumber(w["FVAL"], out _) ? [w["LC"], dir, To(w["FVAL"], f / l1 / l1)] : null);
+            Make(Joint, Joints, m.PointLoads.Where(l => Type(l) is "" or "FORCE"), JointFields, (_, w) => JointRow(w) is { } r ? [r[0], .. r[1..4].Select(v => To(v, f)), .. r[4..7].Select(v => To(v, f * l1)), r[7], r[8]] : null);
             return made;
         }
         Make(LineHeat, Frames, m.LineLoads.Where(l => Type(l) == "TEMP"), ["LoadPattern", "TempType", "Temp", "JointTemp"], (_, w) => Heat(w));

@@ -38,7 +38,13 @@ internal static class EarlyStrips
         if (drawn.Count == 0) return null;
         var shells = new List<int>();
         var axes = new List<double[]>();
-        var lines = Lines(solved, EdbModel.StripCuts(solved.ModelFile), drawn, shells, axes);
+        // before the program has its tables the result files stand in a folder of their own, inside the run's, which has the model
+        var file = solved.ModelFile;
+        if (!File.Exists(file) && Path.GetDirectoryName(Path.GetDirectoryName(file)) is { } run) file = Path.Combine(run, Path.GetFileName(file));
+        List<(string, List<EdbModel.StripCut>)> cuts;
+        try { cuts = EdbModel.StripCuts(file); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException) { return null; } // the program's own table has them
+        var lines = Lines(solved, cuts, drawn, shells, axes);
         if (lines.Count == 0) return null;
 
         var rows = lines.Select(_ => new List<string[]>()).ToList();

@@ -180,6 +180,14 @@ static partial class SolvedResultsTests
         var ids = CsiProMax.ProgramFiles.EdbObjectIds.OfFile(file).Where(x => x.Value.Name.Length > 0);
         TableData Names(string t) => new(["UniqueName"], ids.Where(x => x.Key.Kind == (t.StartsWith("Frame") ? CsiProMax.ProgramFiles.EdbObjectIds.Kind.Frame : t.StartsWith("Area") ? CsiProMax.ProgramFiles.EdbObjectIds.Kind.Shell : CsiProMax.ProgramFiles.EdbObjectIds.Kind.Joint)).Select(x => new[] { x.Value.Name }).ToList());
         var made = OwnLoads.Of(m, CsiProgram.Safe, m.Units.Force, m.Units.Length, Names, file);
+        // and the same in the units SAFE exported them in: its own numbers, every one (2027-01-01)
+        var shown = OwnLoads.Of(m, CsiProgram.Safe, "kN", "m", Names, file);
+        foreach (var (name, theirs) in csv.Where(x => made.ContainsKey(x.Key)))
+        {
+            List<string[]> rows = [.. theirs.Select(r => r[..^1]).OrderBy(r => r[0])], ours = [.. shown[name].Rows.OrderBy(r => r[0])];
+            Check(rows.Count == ours.Count && rows.Zip(ours).All(p => p.First.Zip(p.Second).All(v => v.First == v.Second || double.TryParse(v.First, System.Globalization.CultureInfo.InvariantCulture, out var a) && double.TryParse(v.Second, System.Globalization.CultureInfo.InvariantCulture, out var b) && Math.Abs(a - b) <= 1e-9 * Math.Abs(a))),
+                $"{name} in kN and m: {string.Join(" / ", ours.Select(r => string.Join(",", r)))}, SAFE has {string.Join(" / ", rows.Select(r => string.Join(",", r)))}");
+        }
         foreach (var (name, theirs) in csv)
         {
             // a table CSI ProMax takes from SAFE itself is named, not a fault; the five it makes must be there
@@ -935,6 +943,39 @@ static partial class SolvedResultsTests
                 }
                 finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
             });
+
+        // What is shown before SAFE's own tables are in (gaps line 32, built 2027-01-01), against SAFE 20.1's own numbers.
+        yield return ("results worked out at once: SAFE's first results, made from the files alone, are SAFE 20.1's own numbers (2027-01-01)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-solved-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples", "solved-safe-thick.zip"), folder);
+                File.WriteAllBytes(Path.Combine(folder, "thick.FDB"), new byte[16]);
+                var fake = new ETABSv1.SolvedFake(File.ReadLines(Path.Combine(folder, ProgramRows)));
+                var cases = fake.CasesOf("JointDispl").Where(fake.Loaded).ToArray();
+                var model = OwnModel(cases); var early = Path.Combine(folder, "early");
+                var calls = EarlyResults.Make(Path.Combine(folder, "thick.FDB"), early, CsiProgram.Safe, model, "S", out var why);
+                Check(cases.Length > 1 && calls is { Count: > 3 }, $"{cases.Length} cases; ready: {string.Join(", ", calls ?? [])} {why}");
+                var compared = 0;
+                foreach (var call in calls!.Where(fake.Has))
+                    for (var n = 0; n < cases.Length; n++)
+                    {
+                        var mine = NumericResults.Load(EarlyResults.Results(early), call, n); var (fields, rows) = fake.Rows(call, [cases[n]]);
+                        Check(mine.Rows == rows.Count, $"{call} {cases[n]}: {mine.Rows} rows, SAFE gave {rows.Count}");
+                        foreach (var (name, v) in mine.Numbers.Where(x => !x.Name.Contains("Angle") && Array.IndexOf(fields, x.Name) >= 0))
+                        {
+                            var k = Array.IndexOf(fields, name); var theirs = rows.Select(r => ETABSv1.SolvedFake.Number(r[k])).ToArray(); var big = Math.Max(theirs.Max(Math.Abs), 1e-3);
+                            for (var i = 0; i < v.Length; i++) Check(Math.Abs(v[i] - theirs[i]) <= 1e-5 * big, $"{call} {cases[n]} row {i + 1}: {name} {v[i]}, SAFE gave {theirs[i]}");
+                            compared += v.Length;
+                        }
+                    }
+                Check(compared > 1000, compared + " values");
+                var notes = new List<string>();
+                Check(NumericResults.Tables(EarlyResults.Results(early), "S", ["Joint Displacements"], [cases[0]], notes, text: true, reading: true)?["Joint Displacements"] is not null && notes.Any(x => x.Contains("not proven yet")), "said to be not proven yet: " + string.Join("; ", notes));
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
 
         yield return ("results worked out at once: SAFE 20.1 is checked on one load case of each kind, any other SAFE on every one", () => With((folder, fake, link) =>
         {

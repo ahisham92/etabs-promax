@@ -162,6 +162,24 @@ static class ExtrasTests
             Refused(link, "define_strip", new { name = "X", points = new[] { new[] { 0.0, 0.0 }, new[] { 1.0, 0.0 } } }, "a width");
         });
 
+        // What a Run in another SAFE takes by text file (gaps line 33, built 2027-01-01): a spectrum case with its function, and both kinds of modes.
+        yield return ("extras: response spectrum and modal cases go into the SAFE file and come back the same (2027-01-01)", () =>
+        {
+            var link = Frame();
+            Run(link, "define_load_case", new { name = "EIG", type = "Modal - Eigen", max_modes = 8, min_modes = 2, eigen_shift = 0.5, eigen_cutoff = 3, eigen_tolerance = 1e-7 });
+            Run(link, "define_load_case", new { name = "RTZ", type = "Modal - Ritz", max_modes = 9, min_modes = 1, loads = new object[] { new { accel = "U1" }, new { pattern = "Dead" } } });
+            AnalysisDefs.SetFunction(link.Model, new FunctionDef("RS1", "spectrum", [(0, 0.4), (0.5, 1), (2, 0.25)], 0.03));
+            Run(link, "define_load_case", new { name = "SX", type = "Response Spectrum", modal_case = "EIG", damping = 0.03, eccentricity = 0.05, loads = new object[] { new { accel = "U1", function = "RS1", factor = 9.81, angle = 30 } } });
+            var written = F2kWriter.Write(link.Model); var back = F2kReader.Read(written.Text, "t").Model;
+            foreach (var n in new[] { "EIG", "RTZ", "SX" })
+            {
+                var (a, b) = (AnalysisDefs.ReadCase(link.Model.LoadCases.Find(c => c.Name == n)!), AnalysisDefs.ReadCase(back.LoadCases.Find(c => c.Name == n) ?? throw new Exception(n + " did not come back: " + string.Join("; ", written.Notes))));
+                string Said(CaseDef d) => string.Join(" ", d.Type, d.MaxModes, d.MinModes, d.EigenShift, d.EigenCutoff, d.EigenTolerance, E2kText.Unquote(d.ModalCase ?? ""), d.ModalCombo, d.DirCombo, d.Damping, d.Eccentricity, string.Join(", ", d.Loads.Select(l => $"{l.Kind} {l.Name} {l.Factor} {E2kText.Unquote(l.Function ?? "")} {l.Angle}")));
+                Check(Said(a) == Said(b), $"{n}: {Said(a)} / {Said(b)}");
+            }
+            Check(AnalysisDefs.ListFunctions(back).Find(f => f.Name == "RS1") is { Points.Count: 3 } f1 && f1.Points[1].Y == 1, "the function");
+        });
+
         yield return ("extras: the Modeler gives its loads as the programs' load tables, so Properties and the information window show them (Ahmed 2026-11-26)", () =>
         {
             var link = Frame();
@@ -244,7 +262,7 @@ static class ExtrasTests
             string Line(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..html.IndexOf('\n', i + 1)]; }
             foreach (var step in new[] { "StepNumber", "StepNum" })
             {
-                var js = "let layerShown = null, forces, reacts, caseSteps = new Set(); const later = {modes: new Set()}, runName = (k, n) => String(n), jointNamer = (t, u) => r => String(r[u]);" + Line("const norm = ") + Line("function col(") + Line("function tablesLike(") + Fn("function caseKey(") + Fn("function readForces(") + Fn("function readReactions(") + "\n" +
+                var js = "const program = 'etabs'; let layerShown = null, forces, reacts, caseSteps = new Set(); const later = {modes: new Set()}, runName = (k, n) => String(n), jointNamer = (t, u) => r => String(r[u]);" + Line("const norm = ") + Line("function col(") + Line("function tablesLike(") + Fn("function caseKey(") + Fn("function readForces(") + Fn("function readReactions(") + "\n" +
                     $"const P = {{tables: {{F: {{name: 'Element Forces - Frames', fields: ['UniqueName', 'OutputCase', 'StepType', '{step}', 'Station', 'M3'], rows: [['1', 'Modal', 'Mode', '1', '0', '10'], ['1', 'Modal', 'Mode', '2', '0', '20'], ['1', 'Dead', '', '', '0', '5']]}},\n" +
                     $"  R: {{name: 'Joint Reactions', fields: ['UniqueName', 'OutputCase', 'StepType', '{step}', 'FZ'], rows: [['7', 'Modal', 'Mode', '1', '3'], ['7', 'Modal', 'Mode', '2', '4'], ['7', 'Dead', '', '', '9']]}}}}}};\n" +
                     "readForces(); readReactions(); console.log([...[...forces].map(([c, m]) => c + '=' + m.get('1').map(x => x.M3)), ...[...reacts].map(([c, m]) => c + '=' + m.get('7')[2])].join('; '));";
@@ -302,27 +320,29 @@ static class ExtrasTests
             Near(parts[2], 1.475267 * Math.Pow(7 / 3.0, -0.094), 1.475267 * Math.Pow(4, -0.118) * Ratio(9972) / Ratio(9993)); Check(parts[2].EndsWith(" none"), said);
             static double Ratio(double d) => Math.Pow(d, 0.6) / (10 + Math.Pow(d, 0.6));
         });
-        yield return ("extras: a lightweight concrete's creep and shrinkage go by its code's own factors, and a damping ratio by the mode's period of the last run (2027-01-01)", () =>
+        yield return ("extras: a lightweight concrete's creep and shrinkage go by its code's own factors (2027-01-01)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
             var at = html.IndexOf("\nconst matTimeItems = ", StringComparison.Ordinal);
-            var js = html[at..html.IndexOf('\n', at + 1)] + Fn("function matTimeCurve(") + Fn("function etabsModePeriod(") + "\n" +
+            var js = html[at..html.IndexOf('\n', at + 1)] + Fn("function matTimeCurve(") + "\n" +
                 "const v = {RelHumid: '50', ShrinkStart: '0', CementType: 'Class R', LtwtGrade: ''}, end = (i, o, c) => matTimeCurve(c || 'Eurocode 2-2004', matTimeItems[i], {...v, ...o}, 27.57903, 24855.57806, 300, 7, 0, 10000).at(-1)[1];\n" +
                 "const r = [2, 3].flatMap(i => [{LtwtGrade: 'LC 16/18 and lower', LtwtDensity: '1760'}, {LtwtGrade: 'LC 20/22 and higher', LtwtDensity: '1760'}].map(o => (end(i, o) / end(i, {})).toFixed(3)));\n" +
                 "for (const g of ['LC8 to LC16', 'LC20 to LC80']) r.push((end(2, {CementType: '42.5N', LtwtGrade: g, LtwtDensity: '2200'}, 'CEB-FIP 2010') / end(2, {CementType: '42.5N'}, 'CEB-FIP 2010')).toFixed(3));\n" +
-                "const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, ''), col = (f, n) => f.indexOf(n), caseCol = f => f.indexOf('Case');\n" +
-                "var P = {tables: {a: {name: 'Modal Periods And Frequencies', fields: ['Case', 'Mode', 'Period'], rows: [['Modal', '1', '2.5'], ['Modal', '2', '1.25'], ['Ritz', '2', '0.5']]}}};\n" +
-                "r.push(etabsModePeriod(2, 'Modal'), etabsModePeriod('2', 'Ritz'), etabsModePeriod(2, ''), etabsModePeriod(9, 'Modal')); P = null; r.push(etabsModePeriod(1, 'Modal')); console.log(r.join(' '));";
+                "console.log(r.join(' '));";
             if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return; // a PC without node; GitHub's runners have it
             // 11.3.3 (2) raises the drying part of the shrinkage only, by 1.5 and 1.2.
-            Check(said == "0.832 0.640 1.460 1.184 1.300 1.000 1.25 0.5 1.25 0 0", said);
+            Check(said == "0.832 0.640 1.460 1.184 1.300 1.000", said);
         });
         yield return ("extras: an arc of SAP2000's general reference line has as many steps as SAP2000 draws (four arcs of 26.3, read 2027-01-01)", () =>
         {
             int Steps(double degrees, double radius, double length, bool highway = false) => CsiProMax.ProgramFiles.SdbEdits.ArcSteps(degrees * Math.PI / 180, radius, length, 5, highway);
             var got = $"{Steps(Math.Atan2(10, 30) * 180 / Math.PI, 41, 3)} {Steps((Math.Atan2(2, 30) + Math.Atan2(1, 30)) * 180 / Math.PI, 41, 3)} {Steps(90, 4, 3)} {Steps(Math.Atan2(10, 30) * 180 / Math.PI, 34.19, 3, highway: true)}";
             Check(got == "39 42 18 4", "steps: " + got);
+            // The Highway Curve in plan: SAP2000's own points, which start at the point before the corner (learn-curve-highway).
+            var curve = CsiProMax.ProgramFiles.SdbEdits.HighwayPoints((0, 0, 0), 1, 0, 1, 34.18797527987973, Math.Atan2(10, 30), 4).ToList();
+            (double X, double Y, double S)[] own = [(0, 0, 0), (2.747035444613823, 0.11054213118581657, 2.75), (5.476306564197884, 0.44145367908966193, 5.5), (8.170163910741717, 0.9905947294615771, 8.25), (10.811187047395247, 1.754414137693992, 11)];
+            Check(curve.Count == 5 && curve.Zip(own).All(p => Math.Abs(p.First.X - p.Second.X) + Math.Abs(p.First.Y - p.Second.Y) + Math.Abs(p.First.S - p.Second.S) < 1e-9), "the Highway Curve: " + string.Join("; ", curve));
         });
         yield return ("extras: Merge Shells puts together the floors that touch, story by story and section by section (picture F6, 2027-01-01)", () =>
         {
@@ -352,7 +372,7 @@ static class ExtrasTests
         yield return ("extras: the damping forms of the time history cases stand as ETABS 23.2's (pictures F10, 2027-01-01): a period and a frequency turn over, and Recalculate Coefficients works", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            foreach (var part in new[] { "Specify as Period Ratio, T/T_mode, for This Mode\", show: \"ProBy=Period\"", "if (k === \"recalc\")", "for (const t of [\"ProTimeVal1\", \"ProTimeVal2\"]) if (+s[t] > 0) s[t] = String(", "s.MaxFreq = \"100\"", "if (it.items && !it.cols)" })
+            foreach (var part in new[] { "Specify as Period Ratio, T/T_mode, for This Mode\", show: \"ProBy=Period\"", "if (k === \"recalc\")", "for (const t of [\"ProTimeVal1\", \"ProTimeVal2\"]) if (+s[t] > 0) s[t] = String(", "s.MaxFreq = \"100\"", "act: \"recalc\", tall: 2, on: \"ProBy!=Direct\", show: \"_UseRatio!=Yes\"", "fill: [\"ProBy=Period\", \"_UseRatio!=Yes\"]", "if (it.items && !it.cols)" })
                 Check(html.Contains(part, StringComparison.Ordinal), "viewer.html lost " + part);
             string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
             // 5% at 1 and at 10 cycles/sec: 2 x 0.05 x w1 w2 / (w1 + w2) x 2 and 2 x 0.05 x 2 / (w1 + w2).

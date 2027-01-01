@@ -52,7 +52,7 @@ public static class CaseTools
             {"type":"object","required":["name","type"],"properties":{
               "name":{"type":"string"},"was":{"type":"string"},"type":{"type":"string"},
               "loads":{"type":"array","items":{"type":"object","properties":{"pattern":{"type":"string"},"accel":{"type":"string","enum":["U1","U2","U3"]},"factor":{"type":"number"},"function":{"type":"string"},"angle":{"type":"number"},"arrival":{"type":"number"}}}},
-              "initial_case":{"type":"string"},"max_modes":{"type":"integer"},"min_modes":{"type":"integer"},"modal_case":{"type":"string"},
+              "initial_case":{"type":"string"},"max_modes":{"type":"integer"},"min_modes":{"type":"integer"},"eigen_shift":{"type":"number","description":"Modal - Eigen: frequency shift, cyc/sec. Left out, the case keeps its own, as with the two after it."},"eigen_cutoff":{"type":"number"},"eigen_tolerance":{"type":"number"},"modal_case":{"type":"string"},
               "modal_combo":{"type":"string"},"dir_combo":{"type":"string"},"damping":{"type":"number"},"eccentricity":{"type":"number"},
               "steps":{"type":"integer"},"step_size":{"type":"number"},"geometric":{"type":"string","enum":["None","P-Delta","P-Delta and Large Displacements"]}}}
             """, Ask.Changes, DefineCase, a => $"Define the load case {a.Text("name")}"),
@@ -380,6 +380,9 @@ public static class CaseTools
             string Same(string name) => m.LoadCases.Exists(x => x.Name == name) ? name : m.LoadCases.Find(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Name ?? name;
             c = c with { Name = was is null ? Same(c.Name) : c.Name, ModalCase = Same(c.ModalCase), InitialCase = c.InitialCase is { } from ? Same(from) : null };
             var wasOff = was is not null && was != c.Name && !RunCases.Runs(m, was);
+            // What is not given stays the case's own: until 2027-01-01 a modal case defined again lost its shift, cut-off and tolerance.
+            var had = m.LoadCases.Find(x => x.Name == (was ?? c.Name)) is { } before ? AnalysisDefs.ReadCase(before) : null;
+            c = c with { EigenShift = a.Number("eigen_shift", had?.EigenShift ?? 0), EigenCutoff = a.Number("eigen_cutoff", had?.EigenCutoff ?? 0), EigenTolerance = a.Number("eigen_tolerance", had?.EigenTolerance ?? 1e-9) };
             AnalysisDefs.SetCase(m, c, was);
             if (was is not null) SafeKept.RenameCase(m, was, c.Name);
             SafeRenameFollow.Now(m, "case", was, c.Name);
@@ -802,6 +805,7 @@ public static class CaseTools
                 return (JsonNode)new JsonObject
                 {
                     ["name"] = d.Name, ["type"] = d.Type, ["initial_case"] = d.InitialCase, ["max_modes"] = d.MaxModes, ["min_modes"] = d.MinModes,
+                    ["eigen_shift"] = d.EigenShift, ["eigen_cutoff"] = d.EigenCutoff, ["eigen_tolerance"] = d.EigenTolerance,
                     ["modal_case"] = d.ModalCase, ["modal_combo"] = d.ModalCombo, ["dir_combo"] = d.DirCombo, ["damping"] = d.Damping, ["eccentricity"] = d.Eccentricity,
                     ["steps"] = d.Steps, ["step_size"] = d.StepSize, ["geometric"] = d.Geometric, ["run"] = RunCases.Runs(m, d.Name),
                     ["loads"] = new JsonArray(d.Loads.Select(l => (JsonNode)new JsonObject
