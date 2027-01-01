@@ -621,7 +621,7 @@ public static class EngineRun
                 helpers = Packs.PackHelpers.Open(program, window.ModelPath, need);
                 lock (Gate) Lines.Add($"The model is large: {helpers.Asked} more hidden {program.Name} window{(helpers.Asked == 1 ? "" : "s")} on copies of it will read results beside this one.");
             }
-            var connections = false;
+            var (connections, surfaces) = (false, false);
             if (kinds.Count > 0)
             {
                 mon.Begin("design", string.Join(", ", kinds.Select(k => Kinds[program.Key].First(x => x.Kind == k).Name)));
@@ -654,6 +654,7 @@ public static class EngineRun
                 {
                     // A kind that did not run is said, here and in the Run Report: an empty design table alone does not tell why.
                     connections = designed["ran"] is JsonArray did && did.Any(k => k?.ToString() == "connection");
+                    surfaces = program.Key == CsiProgram.Sap2000.Key && designed["ran"] is JsonArray kindsRan && kindsRan.Any(k => k?.ToString() == "concrete");
                     var (nothing, undone) = DesignResults.Outcome(designed, k => Kinds[program.Key].FirstOrDefault(x => x.Kind == k).Name ?? k);
                     lock (Gate)
                     {
@@ -959,12 +960,23 @@ public static class EngineRun
                     else lock (Gate) { Lines.Add(held > 0 ? $"The saved model holds {held} steel connections, but they could not be put with the results." : $"{program.Name} ran the steel connection design but its saved model holds no connection."); _short.Add("Not read: Steel Connection Design"); }
                 }
                 catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) { Lines.Add("The steel connection design could not be read: " + ex.Message); _short.Add("Not read: Steel Connection Design"); } }
+            // SAP2000's interaction surfaces of its concrete columns are in the model it saves and nowhere else, as the connections are.
+            if (surfaces && !_cancel)
+                try
+                {
+                    Say("Saving the run copy to read the columns' interaction surfaces");
+                    var copy = window.Link.Info().File;
+                    var before = File.GetLastWriteTimeUtc(copy);
+                    window.Link.Save();
+                    Pack.AddSurfaces(ProgramFiles.SapInteraction.ReadSaved(copy, before, TimeSpan.FromMinutes(3), () => _cancel), built.Content);
+                }
+                catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) Lines.Add("The columns' interaction surfaces could not be read: " + ex.Message); }
             // Every element of a large model's shells, of which a few were checked so far: after all else is read, saved and made, as
             // ETABS did not come back from it for over 10 minutes once, and the tables asked of it next were lost (2027-01-01).
             if (numeric is not null && !_cancel)
                 try { var said = numeric.ProveWhole(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" is not ", StringComparison.Ordinal))); } }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The shells could not be checked for every element: " + ex.Message); }
-            if (built.Tables.Count > tablesBefore || jointTables) built = built with { Zip = Pack.ZipOf(built.Content) };
+            if (built.Tables.Count > tablesBefore || jointTables || built.Content["surfaces"] is not null) built = built with { Zip = Pack.ZipOf(built.Content) };
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
             lock (Gate)
