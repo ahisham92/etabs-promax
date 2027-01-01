@@ -407,6 +407,9 @@ public static class SourceTables
             {
                 // Only what the change touched: a field the writer gives as it gave it before stays as the original has it.
                 if (old.Get(k) is { } was && Canon(was) == Canon(v)) continue;
+                // The .sdb's joint has no GlobalX, Y and Z beside its own X, Y and Z: with only the moved ones of them added, its place could
+                // not be read and no end, corner or foot moved to a new place could be saved (edit sweep, 2027-01-01).
+                if (k.StartsWith("Global", StringComparison.OrdinalIgnoreCase) && original.Name.Equals("JOINT COORDINATES", StringComparison.OrdinalIgnoreCase) && rows[i].Get("GlobalX") is null) continue;
                 var at = pairs.FindIndex(p => p.Key.Equals(k, StringComparison.OrdinalIgnoreCase));
                 if (at >= 0) { if (Canon(pairs[at].Value) != Canon(v)) pairs[at] = (pairs[at].Key, v); }
                 else pairs.Add((k, v));

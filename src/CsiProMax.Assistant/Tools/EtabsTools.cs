@@ -466,7 +466,7 @@ public static class EtabsTools
     }
 
     /// <summary>Property None of ETABS's Draw Floor: a level area with no section, its null area (F6 of refused-3, 2026-12-31).</summary>
-    internal static bool NoSection(JsonElement a, ICsiLink e) => (e is OfflineEtabs own ? own.Model.Target is "" or "etabs" : e.Program.Key == CsiProgram.Etabs.Key) && string.Equals(a.Text("section"), "None", StringComparison.OrdinalIgnoreCase);
+    internal static bool NoSection(JsonElement a, ICsiLink e) => (e is OfflineEtabs own ? own.Model.Target is "" or "etabs" or "safe" : e.Program.Key == CsiProgram.Etabs.Key) && string.Equals(a.Text("section"), "None", StringComparison.OrdinalIgnoreCase);
 
     private static (double X1, double Y1, double X2, double Y2) Line(JsonElement l)
     {

@@ -4521,6 +4521,9 @@ public sealed partial class EdbEdits
             ?? (IsSafe20 ? Safe20BeamFromColumn(frames) ?? Safe20BareBeam(frames) : null)
             ?? (IsSafe227 ? BareBeam(frames) : null)
             ?? ShapesList(ObjectsSection, FrameList).LastOrDefault(f => Plain(f) && f.Items![FSection].Number == section) ?? ShapesList(ObjectsSection, FrameList).LastOrDefault(Plain)
+            // A new SAFE model's first beam: the file has no frame yet, so the start file's own column or beam is the pattern (Ahmed 2027-01-01).
+            ?? (IsSafe20 ? Safe20BeamFromColumn(ShapesList(ObjectsSection, FrameList)) ?? Safe20BareBeam(ShapesList(ObjectsSection, FrameList)) : null)
+            ?? (IsSafe227 ? BareBeam(ShapesList(ObjectsSection, FrameList)) : null)
             ?? throw NoTemplate("a beam with no loads, modifiers or offsets");
     }
 
@@ -4551,7 +4554,7 @@ public sealed partial class EdbEdits
     Value? Safe20BeamBay()
     {
         if (!IsSafe20) return null;
-        var column = List(BaysSection, ColumnBayList, "column bays").LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == 1);
+        var column = List(BaysSection, ColumnBayList, "column bays").Concat(ShapesList(BaysSection, ColumnBayList)).LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == 1);
         if (column is null) return null;
         var bay = column.Clone();
         bay.Items![6].Number = 0;

@@ -1404,18 +1404,19 @@ public static partial class SdbSave
                     var twice = table.EndsWith("PLAN POINTS", StringComparison.Ordinal) || Row(made[^1]) == Row(made[^2]);
                     if (twice) all.Insert(last + 1, new(made[^1], StringComparer.OrdinalIgnoreCase));
                 }
-        List<Dictionary<string, string>> Gone(string table, string key)
-        {
-            var kept = (engine.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
-            return (file.GetValueOrDefault(table) ?? []).Where(r => !kept.Contains(S(r, key))).ToList();
-        }
-        if (!readBack && Gone("CONNECTIVITY - SOLID", "Solid").Concat(Gone("CONNECTIVITY - CABLE", "Cable")).Concat(Gone("CONNECTIVITY - TENDON", "Tendon")).ToList() is { Count: > 0 } goneObjects)
+        // A joint of the file that only objects now deleted or moved away stood on goes with its support, as SAP2000 takes off a joint made
+        // with its objects (pile P02); one drawn on its own (SpecialJt) stays. First for solids, cables and tendons, then for every object:
+        // a column, brace or wall standing on a support could not be deleted or moved (68 refused edits, Ahmed 2027-01-01).
+        if (!readBack)
         {
             static IEnumerable<string> JointsOf(Dictionary<string, string> r) => r.Where(kv => kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase) && kv.Value.Length > 0).Select(kv => kv.Value);
-            var held = engine.Where(t => t.Key.StartsWith("CONNECTIVITY - ", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value).SelectMany(JointsOf).ToHashSet(StringComparer.Ordinal);
-            var own = goneObjects.SelectMany(JointsOf).Where(j => !held.Contains(j)).ToHashSet(StringComparer.Ordinal);
-            own.IntersectWith((file.GetValueOrDefault(jointTable) ?? []).Where(r => S(r, "SpecialJt") is "" or "No").Select(r => S(r, "Joint")));
-            foreach (var rows in engine.Values) rows.RemoveAll(r => r.TryGetValue("Joint", out var j) && own.Contains(j));
+            static HashSet<string> Held(Dictionary<string, List<Dictionary<string, string>>> from) => from.Where(t => t.Key.StartsWith("CONNECTIVITY - ", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value).SelectMany(JointsOf).ToHashSet(StringComparer.Ordinal);
+            var own = Held(file);
+            own.ExceptWith(Held(engine));
+            if (own.Count > 0) own.IntersectWith((file.GetValueOrDefault(jointTable) ?? []).Where(r => S(r, "SpecialJt") is "" or "No").Select(r => S(r, "Joint")));
+            if (own.Count > 0)
+                foreach (var rows in engine.Values)
+                    rows.RemoveAll(r => r.TryGetValue("Joint", out var j) && own.Contains(j) || S(r, "ObjectType") == "Joint" && own.Contains(S(r, "ObjectLabel")));
         }
         // The Engine's end offsets row names its fields as the older .s2k does (Offset1, Offset2, RZ); SAP2000 26's export
         // and the .SDB reader say LengthI, LengthJ (button test, Ahmed 2026-12-05), with the rigid zone factor.

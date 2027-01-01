@@ -126,7 +126,7 @@ public static class EditTools
         var braces = Numbers(a, "braces", 4);
         var stories = Stories(a, link.Model);
         var section = a.Need("section");
-        if (!link.Model.FrameSections.Exists(s => s.Name == section)) throw new ToolInputException($"There is no frame section '{section}'.");
+        if (!NoFrameSection(link.Model, section) && !link.Model.FrameSections.Exists(s => s.Name == section)) throw new ToolInputException($"There is no frame section '{section}'.");
         return Core(() => link.Edit(m =>
         {
             var made = new List<string>();
@@ -163,13 +163,16 @@ public static class EditTools
         }));
     }
 
+    /// <summary>A frame drawn with Property None, as SAP2000 keeps one (Ahmed 2027-01-01).</summary>
+    private static bool NoFrameSection(StructuralModel m, string section) => section == "None" && m.Target == ProgramOptions.Sap2000;
+
     private static JsonNode AddFramesByPoints(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
         var frames = Numbers(a, "frames", 6);
         var section = a.Need("section");
         var brace = a.TryGetProperty("brace", out var b) && b.ValueKind == JsonValueKind.True;
-        if (!link.Model.FrameSections.Exists(s => s.Name == section)) throw new ToolInputException($"There is no frame section '{section}'.");
+        if (!NoFrameSection(link.Model, section) && !link.Model.FrameSections.Exists(s => s.Name == section)) throw new ToolInputException($"There is no frame section '{section}'.");
         return Core(() => link.Edit(m =>
         {
             var made = frames.Select(f => m.AddFrame(new Xyz(f[0], f[1], f[2]), new Xyz(f[3], f[4], f[5]), section, brace)).Select(x => (JsonNode)(x.Label + "@" + x.Story)).ToArray();
@@ -187,7 +190,7 @@ public static class EditTools
         var section = a.Need("section");
         var wall = a.Text("wall_section") is { Length: > 0 } w ? w : null;
         foreach (var name in new[] { section, wall }.OfType<string>())
-            if (!(name == "None" && link.Model.Target is "" or "etabs") && !link.Model.ShellSections.Exists(s => s.Name == name)) throw new ToolInputException($"There is no slab or wall section '{name}'.");
+            if (!(name == "None" && link.Model.Target is "" or "etabs" or "safe" or "sap2000") && !link.Model.ShellSections.Exists(s => s.Name == name)) throw new ToolInputException($"There is no slab or wall section '{name}'.");
         return Core(() => link.Edit(m =>
         {
             var diaphragm = m.NewFloorDiaphragm(); // a floor's, as Draw Floor gives it

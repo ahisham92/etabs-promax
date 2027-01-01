@@ -5928,14 +5928,14 @@ public sealed partial class SdbEdits
     {
         var sections = List("FrameSections");
         var at = sections.FindIndex(s => s.Field("Name")?.Text == section);
-        return at >= 0 ? at + 1 : throw new InvalidDataException($"The model has no frame section {section}.");
+        return at >= 0 ? at + 1 : section == "None" ? 0 /* SAP2000's None (P1: frame 1011) */ : throw new InvalidDataException($"The model has no frame section {section}.");
     }
 
     int ShellSectionPlace(string section)
     {
         var sections = List("ShellSections");
         var at = sections.FindIndex(s => s.Field("Name")?.Text == section);
-        return at >= 0 ? at + 1 : throw new InvalidDataException($"The model has no area section {section}.");
+        return at >= 0 ? at + 1 : section == "None" ? 0 : throw new InvalidDataException($"The model has no area section {section}.");
     }
 
     // ---------------------------------------------------------------- loads

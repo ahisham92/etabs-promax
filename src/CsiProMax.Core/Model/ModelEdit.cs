@@ -335,7 +335,7 @@ public static class ModelEdit
     {
         // An area drawn with Property None is ETABS's null area: AREA "A1" AREA, its own labels, MIDDLE and no mesh words
         // (W13 of 2026-12-17 and F6 of refused-3, level; N2 of refused-4, an upright one from a story to the next).
-        if (section == "None" && m.Target is "" or "etabs")
+        if (section == "None" && m.Target is "" or "etabs" or "safe")
         {
             var upright = kind == AreaKind.Wall && below.SequenceEqual([1, 1, 0, 0]) && names[0] == names[3] && names[1] == names[2];
             if (!upright && (kind != AreaKind.Floor || below.Any(b => b != 0))) throw new ArgumentException("An area with no section is level, or an upright rectangle from one story to the next.");

@@ -1480,6 +1480,7 @@ foreach (var (name, body) in Safe20GroupDeleteTests.All()) Test(name, body);
 foreach (var (name, body) in SafeCaseWriterTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20HyperstaticTests.All()) Test(name, body);
 foreach (var (name, body) in SafeSingleChangeTests.All()) Test(name, body);
+foreach (var (name, body) in SapSafeEditSweepTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs20MomentBeamTests.All()) Test(name, body);
 foreach (var (name, body) in MomentBeamTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs20UltimateSavesTests.All()) Test(name, body);
