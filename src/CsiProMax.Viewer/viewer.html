@@ -52365,10 +52365,14 @@ function stripStations(name) {
   const by = rowsOfResult("stripforces", t => { const [n, x, y, z] = [["StripObject", "Strip"], ["GlobalX", "X"], ["GlobalY", "Y"], ["GlobalZ", "Z"]].map(a => col(t.fields, ...a)), m = new Map(); if (n < 0 || x < 0 || y < 0) return m; for (const r of t.rows) { const k = String(r[n]); if (!m.has(k)) m.set(k, new Map()); m.get(k).set(r[x] + "|" + r[y], [+r[x], +r[y], z >= 0 && isNum(r[z]) ? +r[z] : slabLevel()]); } return m; });
   return by && by.has(String(name)) ? [...by.get(String(name)).values()] : [];
 }
-// The ends of the beams that have a steel connection: designed, or assigned as a Moment Frame Beam Connection Type.
+// The ends of the beams that have a steel connection: designed (then with its D/C ratio, where the results name the end), or assigned as a Moment Frame Beam Connection Type.
 function connEnds() {
-  const ends = new Map(), fam = design.find(x => x.key === "connection"), put = (f, i, j) => { const e = ends.get(f.id) || [f, false, false]; ends.set(f.id, [f, e[1] || i, e[2] || j]); };
-  if (fam) for (const it of fam.items.values()) for (const id of it.objs || []) { const f = frames.find(x => x.id === id); if (f) put(f, true, true); }
+  const ends = new Map(), fam = design.find(x => x.key === "connection"), put = (f, i, j) => { const e = ends.get(f.id) || [f, false, false], more = (a, b) => typeof a === "number" && typeof b === "number" ? Math.max(a, b) : typeof a === "number" ? a : b || a; ends.set(f.id, [f, more(e[1], i), more(e[2], j)]); };
+  if (fam) for (const it of fam.items.values()) for (const id of it.objs || []) { 
+    const f = frames.find(x => x.id === id); if (!f) continue; let named = false;
+    for (const r of it.rows || []) { const e = String(r.raw[col(r.fields, "End")] ?? "").trim(), v = parseFloat(r.raw[col(r.fields, "D/C Ratio")]), at = isNaN(v) || v; if (e === "I" || e === "J") { named = true; put(f, e === "I" && at, e === "J" && at); } }
+    if (!named) put(f, true, true);
+  }
   for (const f of frames) { const w = ((assign.f[f.name] || {}).w || {}).fConn; if (w) { const i = /\bI[- ]?end/i.test(w), j = /\bJ[- ]?end/i.test(w); put(f, i || !j, j || !i); } }
   return [...ends.values()];
 }
@@ -52377,9 +52381,14 @@ function connDraw(p, g, to, T) {
   const zPlan = p.mode === "plan" ? elevationOf(p.story) : null;
   g.save(); g.fillStyle = T.link || "#7a3b9a"; g.strokeStyle = css(T.canvas); g.lineWidth = 1; g.setLineDash([]);
   for (const [f, i, j] of connEnds()) for (const [on, a, b] of [[i, f.a, f.b], [j, f.b, f.a]]) {
-    if (!on || zPlan !== null && Math.abs(a[2] - zPlan) > tol() * 10 || p.mode === "elev" && p.line && !(onLine(a, p.line) && onLine(b, p.line))) continue;
+    if (on === false || zPlan !== null && Math.abs(a[2] - zPlan) > tol() * 10 || p.mode === "elev" && p.line && !(onLine(a, p.line) && onLine(b, p.line))) continue;
     const u = to(a), v = to(b); if (!u[3] || !v[3]) continue;
     const l = Math.hypot(v[0] - u[0], v[1] - u[1]); if (l < 12) continue;
+    // A designed one is a disc in a ring, in the colour of its D/C ratio, at 0.15 of the beam from its end (ETABS 23.2, 2027-01-01: 0.26 cyan, 0.53 green, 20 red).
+    if (typeof on === "number") {
+      const c = to([0, 1, 2].map(k => a[k] + 0.15 * (b[k] - a[k]))), r = Math.min(9, l * 0.1); if (!c[3]) continue;
+      g.save(); g.strokeStyle = g.fillStyle = ratioColour(on); g.lineWidth = 1.5; g.beginPath(); g.arc(c[0], c[1], r, 0, 7); g.stroke(); g.globalAlpha = .6; g.beginPath(); g.arc(c[0], c[1], r * .67, 0, 7); g.fill(); g.restore(); continue;
+    }
     const dx = (v[0] - u[0]) / l, dy = (v[1] - u[1]) / l, at = (s, t) => [u[0] + dx * s - dy * t, u[1] + dy * s + dx * t];
     g.beginPath(); [at(4, -5), at(7, -5), at(7, 5), at(4, 5)].forEach((q, k) => k ? g.lineTo(...q) : g.moveTo(...q)); g.closePath(); g.fill(); g.stroke();
   }
