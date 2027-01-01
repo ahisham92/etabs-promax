@@ -934,6 +934,7 @@ ETABS has neither form: its Extrude is linear or radial only. Ahmed 2027-01-01: 
 | --- | --- | --- |
 | An extrusion path with a twist, a skew or a scale other than 1 (Extrude, Advanced): scaled along 2 and 3, then skewed, then twisted, about the path's first point, axis 1 along its first step | The columns' names; SAP2000's saves of it have 0 and 1 there | REF6, part 5: EX1 to EX5 |
 | Make Best Shape (the corners paired for the least twist) and Regular Shape (Block) (the upright block that holds both areas) of Add Solids between Areas | The names; its one save has both unticked, between two equal areas | REF6, part 5: EX6 to EX11 |
+| SAP2000's pushover target with options: own C2, C3, Cm, own effective damping and period, an own ATC-40 behavior type, a spectrum function, soil-structure interaction, damping under 5% or over 10%, site classes other than C and D. The window says so beside the point | The clauses: FEMA 356 Tables 1-4 to 1-6, FEMA 440 8.2, ASCE 41-13 7.4.3.3.2 and 8.5.1; that a function is brought from its own damping to the one asked for, and that the foundation's damping takes the place of the frame's, is assumed | REF6S: thirty sets of parameters with SAP2000's own tables |
 
 ## Load tools in SAP2000 and SAFE (2026-12-31)
 
