@@ -546,11 +546,37 @@ public static class SourceTables
             }
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var unplaced = new List<(string Name, string At)>();
+        // A joint moved away while a new object ends at its old place, in one save (a joint aligned, then a template's column
+        // drawn where it stood, 2027-01-01): the file's joint goes with the objects it had, and the new object gets a joint of
+        // its own, as SAP2000 does it. Without it the old column was deleted and drawn again, and the save refused its rows.
+        var newThere = new HashSet<string>(StringComparer.Ordinal);
+        if (moved is not null)
+        {
+            var (had, onObject) = (new Dictionary<string, HashSet<string>>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal));
+            foreach (var (table, field) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
+                foreach (var r in RowsOf(written, table))
+                    if (r.Get(field) is { Length: > 0 } name)
+                        foreach (var (k, v) in r.Pairs)
+                            if (v.Length > 0 && Regex.IsMatch(k, @"^Joint([IJ]|\d+)$", RegexOptions.IgnoreCase))
+                            {
+                                onObject.Add(v);
+                                if (!moved.TryGetValue((table + "|" + name, k.ToUpperInvariant()), out var fileJoint)) continue;
+                                if (!had.TryGetValue(v, out var set)) had[v] = set = new(StringComparer.OrdinalIgnoreCase);
+                                set.Add(fileJoint);
+                            }
+            var places = RowsOf(written, "JOINT COORDINATES").Where(r => r.Get("Joint") is { Length: > 0 }).Select(r => (Name: r.Get("Joint")!, At: At(r) ?? "")).ToList();
+            var went = places.Where(w => !joints.ContainsKey(w.At) && had.TryGetValue(w.Name, out var set) && set.Count == 1)
+                .GroupBy(w => had[w.Name].First(), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() == 1).Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (went.Count > 0)
+                foreach (var w in places)
+                    if (onObject.Contains(w.Name) && !had.ContainsKey(w.Name) && joints.TryGetValue(w.At, out var old) && went.Contains(old)) newThere.Add(w.Name);
+        }
         foreach (var r in RowsOf(written, "JOINT COORDINATES"))
             if (r.Get("Joint") is { Length: > 0 } j && !map[Kind.Joint].ContainsKey(j))
             {
                 var at = At(r) ?? "name:" + j;
-                if (joints.TryGetValue(at, out var oj) && taken.Add(oj)) map[Kind.Joint][j] = oj;
+                if (newThere.Contains(j)) { map[Kind.Joint][j] = ""; unplaced.Add((j, at)); }
+                else if (joints.TryGetValue(at, out var oj) && taken.Add(oj)) map[Kind.Joint][j] = oj;
                 else if (Near(r) is { } nj && taken.Add(nj)) map[Kind.Joint][j] = nj;
                 else if (moved is null) map[Kind.Joint][j] = fresh.For(Kind.Joint, at, j);
                 else { map[Kind.Joint][j] = ""; unplaced.Add((j, at)); }
