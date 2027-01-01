@@ -14,3 +14,6 @@ Cobalt: `title|width|height`, then one line per box, `kind|line of its group|x|y
 stands (by its words, or by the words before it on the row), and lets a group with rows of its own keep them. A form that can't be
 fitted without two things standing on each other, or that holds too much his has not, stays as it was; `d.jlWhy` says why. To look at
 a form without his places, set `jlOn = false` in the browser's console.
+
+A form that can't take his layout keeps ours with his sizes and spacing (`jlOwn`, class `jlown`): boxes and buttons 23 high, OK and Cancel
+69 wide and 38 apart, groups 6 apart. These are the middle values of his 346 forms. Groups with other words on them are matched in their order.
