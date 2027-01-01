@@ -115,16 +115,25 @@ try {
     $hidden = $xmlHead + "&gt;`r`n" + (Entry 'CsiProMaxPlugin' $inUse 'true') + '&lt;/ArrayOfString&gt;' + $xmlTail
     [IO.File]::WriteAllText($xml, $hidden, $mark)
     & $keeper @common
-    Check ([IO.File]::ReadAllText($xml) -ceq ($xmlHead + ' /&gt;' + $xmlTail)) 'an entry of ours marked hidden is taken out of the .settings file, and the rest of it is kept'
+    # ETABS 23.2 goes by this list, and a line of ours in the .ini takes CSI ProMax out of the menu (2027-01-01).
+    $right = (Entry 'CsiProMaxPlugin' $inUse 'false').Replace('m_found&amp;gt;false', 'm_found&amp;gt;true')
+    $good = $xmlHead + "&gt;`r`n" + $right + '&lt;/ArrayOfString&gt;' + $xmlTail
+    Check ([IO.File]::ReadAllText($xml) -ceq $good) 'ETABS 23: an entry of ours marked hidden is shown again in the .settings file, and the rest of it is kept'
     Check ([IO.File]::ReadAllBytes($xml)[0] -eq 0xEF) 'the .settings file keeps its encoding mark'
     Check ([IO.File]::ReadAllText($xml + '.before-csi-promax') -ceq $hidden) 'a copy of the .settings file is kept first'
-    Check ((Text $etabs) -match 'PlugInName=CsiProMaxPlugin') 'and the .ini names CSI ProMax, for the program to take in again'
-    Check ((Get-Content -Raw -LiteralPath (Join-Path $state 'keep-plugins.log')) -match "ETABS 23: the program's second list, in its .settings file, named CSI ProMax as well") 'the log says so'
+    Check ((Text $etabs) -ceq $emptied) 'and the .ini no longer names CSI ProMax'
+    Check ((Get-Content -Raw -LiteralPath (Join-Path $state 'keep-plugins.log')) -match 'ETABS 23: its two plug-in lists named CSI ProMax in a way that kept it out') 'the log says so'
     $theirs = Entry 'Else' 'C:\Else\Else.dll' 'true'
-    $shownText = $xmlHead + "&gt;`r`n" + $theirs + (Entry 'CsiProMaxPlugin' $inUse 'false') + '&lt;/ArrayOfString&gt;' + $xmlTail
-    [IO.File]::WriteAllText($xml, $shownText, $mark)
+    [IO.File]::WriteAllText($xml, ($xmlHead + "&gt;`r`n" + $theirs + '&lt;/ArrayOfString&gt;' + $xmlTail), $mark)
     & $keeper @common
-    Check ([IO.File]::ReadAllText($xml) -ceq ($xmlHead + "&gt;`r`n" + $theirs + '&lt;/ArrayOfString&gt;' + $xmlTail)) "an entry of ours that is not hidden is taken out too, and another vendor's stays as it is"
+    $both = $xmlHead + "&gt;`r`n" + $theirs + $right + '&lt;/ArrayOfString&gt;' + $xmlTail
+    Check (([IO.File]::ReadAllText($xml) -ceq $both) -and ((Text $etabs) -ceq $emptied)) "missing from both: it is added to the .settings list beside another vendor's, which stays as it is"
+    & $keeper @common
+    Check (([IO.File]::ReadAllText($xml) -ceq $both) -and ((Text $etabs) -ceq $emptied)) 'a second look changes neither file'
+    $own = $xmlHead + "&gt;`r`n" + $theirs + (Entry 'CsiProMaxPlugin' $inUse 'false') + '&lt;/ArrayOfString&gt;' + $xmlTail
+    [IO.File]::WriteAllText($xml, $own, $mark)
+    & $keeper @common
+    Check (([IO.File]::ReadAllText($xml) -ceq $own) -and ((Text $etabs) -ceq $emptied)) 'the list as ETABS writes it itself is left as it is'
     # SAP2000 26 wrote ours with no path (2027-01-01): told by its name.
     $sapXml = Join-Path (Split-Path -Parent $sap) 'SAP2000v26.settings'
     $noPath = (Entry 'CsiProMaxSapPlugin' 'x' 'false').Replace('&amp;lt;m_Path&amp;gt;x&amp;lt;/m_Path&amp;gt;', '&amp;lt;m_Path /&amp;gt;')
