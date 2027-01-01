@@ -415,7 +415,7 @@ public sealed partial class EdbEdits
             foreach (var s in t.Field("Spans")?.Items ?? [])
             {
                 foreach (var field in new[] { "ZL", "ZC", "ZR" }) z.Add(s.Field(field) ?? throw NoTemplate($"tendon {t.Field("Name")?.Text}'s span heights"));
-                if (IsSafe20 || IsSafe227) z.Add(s.Items!.ElementAtOrDefault(8) ?? throw NoTemplate($"tendon {t.Field("Name")?.Text}'s span heights"));
+                z.Add(s.Items!.ElementAtOrDefault(8) ?? throw NoTemplate($"tendon {t.Field("Name")?.Text}'s span heights"));
             }
             foreach (var p in t.Field("Drawing")?.Items ?? []) z.Add(p.Field("Z") ?? throw NoTemplate($"tendon {t.Field("Name")?.Text}'s drawing points"));
             if (plan == 0 || z.Exists(v => v.Kind != Kind.Double)) throw NoTemplate($"tendon {t.Field("Name")?.Text}'s heights");

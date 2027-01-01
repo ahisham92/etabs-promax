@@ -131,6 +131,7 @@ public static partial class EdbSave
     public static Result Save(string source, StructuralModel target, string output, byte[]? shapes = null)
     {
         var r = SaveInto(source, target, output, shapes);
+        if (shapes is null && BlankFiles.Firsts(source, r.Refused) is { } firsts && SaveInto(source, target, output, firsts) is { Refused.Count: 0 } again) r = again;
         // SAFE's file is a .FDB: what is not written says the file the engineer has.
         return source.EndsWith(".fdb", StringComparison.OrdinalIgnoreCase) ? r with { Refused = [.. r.Refused.Select(x => x.Replace("the .EDB", "the .FDB", StringComparison.Ordinal))] } : r;
     }
@@ -1055,7 +1056,7 @@ public static partial class EdbSave
                     if (E2kText.TryNumber(E2kText.Value(it, own), out var ownSize) && E2kText.TryNumber(E2kText.Value(it, like), out var topSize) && ownSize == topSize)
                         line = Regex.Replace(line, $" {own} [^ ]+", "");
             line = NoSectionNormal(line, noSection);
-            line = TendonNormal(line);
+            line = TendonNormal(line, m.Units);
             line = HingeNormal(line); // ETABS's defaults of an auto hinge (EdbSave.HingeAssigns.cs)
             if (line.Length == 0) continue;
             // A slab/wall property's stiffness modifiers: 1 is the value the file holds when none is set, and the reader
@@ -1612,11 +1613,15 @@ public static partial class EdbSave
             if (!m.IsConcrete || like is null || m.Number("FC") is not { } fc) { No($"material {m.Name} ({m.Type})"); continue; }
             var (grade, weight, em, um, am) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"));
             var (chys, csst, cfc, cult, cslope) = (m.Get("HYSTYPE"), m.Get("SSTYPE"), m.Number("STRAINATFC"), m.Number("STRAINATULTIMATE"), m.Number("FINALSLOPE"));
+            // The rest of its nonlinear line where it is not the copied concrete's: C30/37's strain at f'c beside 4000Psi's (a new ETABS model, 2027-01-01).
+            var curveLike = NonlinearWords(like);
+            var curveWords = names.Safe20 ? [] : NonlinearWords(m).Where(kv => curveLike.GetValueOrDefault(kv.Key) != kv.Value).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
             Do($"add concrete {m.Name}", e =>
             {
                 e.AddConcreteMaterial(m.Name, like.Name, fc);
                 e.SetMaterialValues(m.Name, grade, weight, em, um, am);
                 e.SetSafe20ConcreteCurve(m.Name, chys, csst, cfc, cult, cslope); // SAFE 20.1 only (Ehab 2026-12-06)
+                if (curveWords.Count > 0) e.SetMaterialNonlinear(m.Name, "Concrete", curveWords);
             });
         }
         foreach (var m in Enumerable.Reverse(was.Materials).Where(m => now.Materials.All(w => w.Name != m.Name))) Delete(was.FrameSections.Exists(f => f.Material == m.Name) || was.ShellSections.Exists(x => x.Get("MATERIAL") == m.Name) || SlabDefs.TendonSectionList(was).Exists(t => t.Material == m.Name) ? InUse + 6 : 6, $"delete material {m.Name}", e => e.DeleteMaterial(m.Name));
@@ -1823,6 +1828,11 @@ public static partial class EdbSave
             Do($"frame section {f.Name}: {(resized ? $"size {N(d)} x {N(b)}, " : "")}material {f.Material}{(names.Safe20 || f.Material == old.Material ? "" : NotProvenMark)}", e => // another size alone is as ETABS's own RN6 (2026-12-23)
             {
                 if (resized) e.ResizeFrameSection(f.Name, like!, d, b);
+                // Sized from another section, it has that one's bars: its own go back (ConcBm from the column ConcCol1, a new ETABS model's ribbed slab, 2027-01-01).
+                if (resized && like != f.Name && !names.Safe20 && !names.Safe227 && DefineTables.Rebar(now, f.Name) is { } own)
+                    if (own.GetValueOrDefault("TYPE") == "Beam" && E2kText.TryNumber(own.GetValueOrDefault("COVERTOP"), out var top) && E2kText.TryNumber(own.GetValueOrDefault("COVERBOTTOM"), out var bottom))
+                        e.SetBeamRebar(f.Name, own["LONGBARMATERIAL"], own["CONFINEBARMATERIAL"], top, bottom);
+                    else e.SetConcreteRebar(f.Name, own);
                 e.SetSectionMaterial(f.Name, f.Material, frame: true);
                 e.SetFrameSectionModifiers(f.Name, mods);
             });
@@ -2874,11 +2884,6 @@ public static partial class EdbSave
         var wasBars = Lines(was).Keys.Where(l => l.StartsWith("REBARDEFINITION ", StringComparison.Ordinal)).ToHashSet();
         // SAFE keeps a bar's area in single precision (0.200000002980232 in2 for #4), whose last digits a change of units
         // does not give back: the same size to a millionth is the same size (a new SAFE model in kN, m, 2026-12-23).
-        static bool SameBar(string a, string b)
-        {
-            var (x, y) = (E2kText.Tokenize(a), E2kText.Tokenize(b));
-            return x.Count > 1 && y.Count > 1 && x[1] == y[1] && new[] { "AREA", "DIA" }.All(k => Number(x, k) is { } u && Number(y, k) is { } v && Math.Abs(u - v) <= 1e-6 * Math.Abs(v));
-        }
         foreach (var line in Lines(now).Keys.Where(l => l.StartsWith("REBARDEFINITION ", StringComparison.Ordinal) && !wasBars.Contains(l) && !wasBars.Any(w => SameBar(l, w))))
         {
             var t = E2kText.Tokenize(line);

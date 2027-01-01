@@ -206,9 +206,9 @@ static class EngineNewFileTests
             }
         }
 
-        foreach (var target in new[] { "etabs", "sap2000" })
+        // ETABS's alone: what SAP2000 starts with has no ETABS sections (NewModelFileTests has every start of both).
+        foreach (var target in new[] { "etabs" })
         {
-            if (BlankFiles.For(target) is null) continue;
             yield return ($"engine new file: a {target} model started new in the Engine saves as {BlankFiles.Extension(target).ToUpperInvariant()} from the program's own empty file, reads back the same, and Save writes into it", () =>
             {
                 var dir = Temp();

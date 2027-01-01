@@ -56,7 +56,9 @@ public static partial class SdbSave
     {
         var file = ProgramFile.Read(source);
         var opened = Open(file, Path.GetFileNameWithoutExtension(source));
-        return Save(file, opened, Tables(opened), source, target, output, shapes);
+        var r = Save(file, opened, Tables(opened), source, target, output, shapes);
+        if (shapes is null && BlankFiles.Firsts(source, r.Refused) is { } firsts) r = Save(source, target, output, firsts) is { Refused.Count: 0 } again ? again : r;
+        return r;
     }
 
     /// <summary>The same from the file read and its tables, for many saves of one file (the single changes test).</summary>
@@ -2435,7 +2437,10 @@ public static partial class SdbSave
                     ?? wasPatterns.Values.FirstOrDefault(p => !p.ContainsKey("AutoLoad") && S(p, "DesignType") is "Live" or "Other")
                 : wasPatterns.Values.FirstOrDefault(p => S(p, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) && S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad"))
                 ?? wasPatterns.Values.FirstOrDefault(p => S(p, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) && !p.ContainsKey("AutoLoad"))
-                ?? wasPatterns.Values.FirstOrDefault(p => S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad") && S(p, "DesignType") is "Live" or "Other");
+                ?? wasPatterns.Values.FirstOrDefault(p => S(p, "SelfWtMult") == self && !p.ContainsKey("AutoLoad") && S(p, "DesignType") is "Live" or "Other")
+                // SAP2000's own new model has DEAD alone: its LIVE differs from that DEAD in the type, the self weight and the places only
+                // (00-base of 2026-12-04, both patterns and both cases; 2027-01-01).
+                ?? wasPatterns.Values.FirstOrDefault(p => !p.ContainsKey("AutoLoad") && S(p, "DesignType") == "Dead");
             // A Quake or Wind pattern with no auto lateral load (AutoLoad=None in SAP2000's own export) is written like a
             // Live or Other one with its own type (sap-cmd C02 to C05, Ahmed 2026-12-06); an auto lateral load is not.
             var noAuto = !r.ContainsKey("AutoLoad") || type is "Quake" or "Wind" && S(r, "AutoLoad") == "None";
@@ -2935,6 +2940,20 @@ public static partial class SdbSave
             }
         }
 
+        // A new linear static case with its own loads (not the case a new pattern brings): SdbEdits.AddStaticCase. Before
+        // the combinations, which may take it in the same save (Underground Concrete's COMB1 of SELF, 2027-01-01).
+        var casesInFile = ByKey(was, "LOAD CASE DEFINITIONS", "Case").Keys.ToHashSet(StringComparer.Ordinal);
+        var newPatterns = addedPatterns.ToHashSet(StringComparer.Ordinal);
+        foreach (var (name, r) in ByKey(now, "LOAD CASE DEFINITIONS", "Case").Where(kv => !casesInFile.Contains(kv.Key) && S(kv.Value, "Type") == "LinStatic" && !newPatterns.Contains(kv.Key)))
+        {
+            var rows = T(now, "CASE - STATIC 1 - LOAD ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
+            Handled("LOAD CASE DEFINITIONS", r);
+            if (rows.Count == 0 || rows.Any(x => S(x, "LoadType") != "Load pattern")) { No($"linear static case {name} ({Row(r)})"); continue; }
+            rows.ForEach(x => Handled("CASE - STATIC 1 - LOAD ASSIGNMENTS", x));
+            owned.Add(("Case", name));
+            var loads = rows.Select(x => (S(x, "LoadName"), D(x, "LoadSF"))).ToList();
+            Do($"add linear static case {name}: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddOwnStaticCase(name, loads));
+        }
         // Combinations: new ones (linear or envelope), deleted ones.
         var wasCombos = T(was, "COMBINATION DEFINITIONS").GroupBy(r => S(r, "ComboName")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         var nowCombos = T(now, "COMBINATION DEFINITIONS").GroupBy(r => S(r, "ComboName")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
@@ -3670,11 +3689,16 @@ public static partial class SdbSave
                 InPlace();
                 continue;
             }
+            // A file with no concrete rectangle (SAP2000's own new model has FSEC1 alone): SAP2000's record of one from the shipped file (2027-01-01).
+            string? spareBars = null;
+            if (like is null && shape is "Rectangular" or "Circle" or "Trapezoidal" && SapPushover.Metre(S(T(now, "PROGRAM CONTROL").FirstOrDefault() ?? [], "CurrUnits")) == 1 && T(now, "MATERIAL PROPERTIES 01 - GENERAL").Find(x => S(x, "Type") == "Rebar") is { } bar)
+                (like, material, spareBars) = (new() { ["SectionName"] = SdbEdits.SpareRectangle }, S(r, "Material"), S(bar, "Material"));
+            void AddRectangular(SdbEdits e, Action add) { if (spareBars is null) add(); else e.WithSpareRectangle(spareBars, add); }
             if (like is null || shape is not ("Rectangular" or "Circle" or "Trapezoidal")) { No($"frame section {name} ({shape}{(like is null ? ": the file has no section of that shape to copy" : "")})"); continue; }
             var from = S(like, "SectionName"); var colour = S(r, "Color");
-            if (shape == "Trapezoidal") { var (d, b, bb) = (D(r, "t3"), D(r, "t2"), D(r, "t2b")); DoSection($"add trapezoid section {name} {N(d)} x {N(b)} / {N(bb)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddTrapezoidSection(key, from, d, b, bb, colour.Length > 0 ? Color(colour) : null, material), $"trapezoid {name}: {SapTrapezoidUnproven(d, b, bb)}{RunWorksOut}"); }
-            else if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(key, from, d, b, Color(colour), material)); }
-            else { var d = D(r, "t3"); DoSection($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddCircleSection(key, from, d, Color(colour), material)); }
+            if (shape == "Trapezoidal") { var (d, b, bb) = (D(r, "t3"), D(r, "t2"), D(r, "t2b")); DoSection($"add trapezoid section {name} {N(d)} x {N(b)} / {N(bb)} like {from}{(material is null ? "" : " in " + material)}", e => AddRectangular(e, () => e.AddTrapezoidSection(key, from, d, b, bb, colour.Length > 0 ? Color(colour) : null, material)), $"trapezoid {name}: {SapTrapezoidUnproven(d, b, bb)}{RunWorksOut}"); }
+            else if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => AddRectangular(e, () => e.AddFrameSection(key, from, d, b, Color(colour), material))); }
+            else { var d = D(r, "t3"); DoSection($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => AddRectangular(e, () => e.AddCircleSection(key, from, d, Color(colour), material))); }
             InPlace();
         }
         // Auto select lists, new or changed (their sections, their starting section, their colour; Z6a and Z6b AUTO1, 2026-12-23).
@@ -4276,18 +4300,6 @@ public static partial class SdbSave
         foreach (var name in goneSoils) Delete($"delete soil profile {name}", e => e.DeleteSoilProfile(name));
         foreach (var name in wasMaterials.Keys.Where(n => !ByKey(now, "MATERIAL PROPERTIES 01 - GENERAL", "Material").ContainsKey(n))) { owned.Add(("Material", name)); Delete($"delete material {name}", e => e.DeleteMaterial(name)); }
         foreach (var name in deletedPatterns) Delete($"delete load pattern {name}", e => e.DeleteLoadPattern(name));
-        // A new linear static case with its own loads (not the case a new pattern brings): SdbEdits.AddStaticCase.
-        var newPatterns = addedPatterns.ToHashSet(StringComparer.Ordinal);
-        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type") == "LinStatic" && !newPatterns.Contains(kv.Key)))
-        {
-            var rows = T(now, "CASE - STATIC 1 - LOAD ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
-            Handled("LOAD CASE DEFINITIONS", r);
-            if (rows.Count == 0 || rows.Any(x => S(x, "LoadType") != "Load pattern")) { No($"linear static case {name} ({Row(r)})"); continue; }
-            rows.ForEach(x => Handled("CASE - STATIC 1 - LOAD ASSIGNMENTS", x));
-            owned.Add(("Case", name));
-            var loads = rows.Select(x => (S(x, "LoadName"), D(x, "LoadSF"))).ToList();
-            Do($"add linear static case {name}: {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.AddOwnStaticCase(name, loads));
-        }
         // A new moving load case (define_moving_case): SdbEdits.AddMovingCase, as P17c, P17e and P17f saved one assignment
         // and P23b-d more (SAP2000 26.3, 2026-12-16/17). SAP2000 gives it a MultiLane factor of 1 for each lane of the
         // model; other factors were in no save. A moving case whose assignments change: SdbEdits.SetMovingAssignments (P23c, P23d).

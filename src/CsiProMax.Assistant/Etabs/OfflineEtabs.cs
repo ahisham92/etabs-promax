@@ -162,10 +162,21 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     /// model, an opened file or a change of program answers it.</summary>
     public bool ChooseProgram { get; set; }
 
+    /// <summary>The empty model of another program in place of the Engine's ETABS one, on the definitions of the file it saves into
+    /// (2027-01-01: the one started with holds ETABS's, which SAP2000's and SAFE's files do not take). A model with anything in it, or
+    /// with a file, is left as it is.</summary>
+    internal void StartEmpty(string target)
+    {
+        if (Unsaved || FilePath.Length > 0 || Model.Lines.Count + Model.Areas.Count + Model.Points.Count + Model.Grids.Count > 0 || Model.Stories.Count > 1) return;
+        if ((target == "safe" ? CsiProMax.ProgramFiles.BlankFiles.SafeStart(Model.Title) : target == "sap2000" ? CsiProMax.ProgramFiles.BlankFiles.NewModel(target, Model.Title) : null) is not { } start) return;
+        CsiProMax.ProgramFiles.BlankFiles.FirstGrids(start);
+        start.Target = target; Model = start;
+    }
+
     /// <summary>The program chosen when the Engine starts: the model is made for it, and nothing is marked unsaved.</summary>
     public void StartFor(string target)
     {
-        Model.Target = target; ChooseProgram = false; Revision++; _shown = true;
+        StartEmpty(target); Model.Target = target; ChooseProgram = false; Revision++; _shown = true;
     }
 
     /// <summary>The model's own units while it is shown in others (the units control at the bottom right; Ahmed
@@ -349,6 +360,14 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             .Select(a => new AreaRow(Name(a.Label, a.Story), a.Section ?? "", a.Kind == AreaKind.Wall || a.Kind == AreaKind.Null && a.Corners.Select(c => c.Z).Distinct().Count() > 1 ? "wall" : "floor", a.Corners.Select(c => (c.X, c.Y, c.Z)).ToList())).ToList();
     }
 
+    /// <summary>The walls with their label, story and section apart, without the openings (<see cref="Tools.EarlyMembers"/>).</summary>
+    internal IEnumerable<(string Name, string Label, string Story, string Section, IReadOnlyList<(double X, double Y, double Z)> Corners)> StandingAreas()
+    {
+        var openings = Model.AreaAssigns.Where(SlabDefs.IsOpening).Select(x => (x.Label, x.Story)).ToHashSet();
+        return Physical.Areas(Model).Where(a => a.Kind == AreaKind.Wall && !openings.Contains((a.Label, a.Story)))
+            .Select(a => (Name(a.Label, a.Story), a.Label, a.Story, a.Section ?? "", (IReadOnlyList<(double, double, double)>)a.Corners.Select(c => (c.X, c.Y, c.Z)).ToList()));
+    }
+
     /// <summary>The pier and spandrel labels the .e2k gives (PIER "P1", SPANDREL "S1" on an assignment line), with the
     /// object's name as <see cref="Frames"/> and <see cref="Areas"/> give it. Type is "a" for an area, "f" for a frame.</summary>
     public IReadOnlyList<(string Type, string Name, string Pier, string Spandrel)> WallLabels()
@@ -410,7 +429,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
 
     public IReadOnlyList<CsiProMax.Assistant.Tools.SectionSize> FrameSizes() => Model.FrameSections
         .Where(s => s.Number("D") is > 0)
-        .Select(s => new CsiProMax.Assistant.Tools.SectionSize(s.Name, s.Shape, s.Number("D") ?? 0, s.Number("B") ?? 0)).ToList();
+        .Select(s => new CsiProMax.Assistant.Tools.SectionSize(s.Name, s.Shape, s.Number("D") ?? 0, s.Number("B") ?? 0, s.Number("TF") ?? 0, s.Number("TW") ?? 0, Gap: s.Number("DIS") ?? 0)).ToList();
 
     public IReadOnlyList<(string Name, double Thickness)> AreaSizes() =>
         Model.ShellSections.Where(s => s.Thickness is > 0).Select(s => (s.Name, s.Thickness ?? 0)).ToList();
@@ -968,6 +987,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var work = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, "~" + System.IO.Path.GetFileNameWithoutExtension(path) + " (CSI ProMax save)" + ext);
         var was = Model.OpenedFrom;
         var title = Model.Title; var units = SavedUnits;
+        var given = false; // the first story, put in an empty model
         try
         {
             if (from is not null) File.Copy(from.Path, work, true);
@@ -979,6 +999,12 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                 // and definitions stay for the second write, which makes the Engine's.
                 var sapBlank = own == CsiProgram.Sap2000;
                 var empty = sapBlank ? CsiProMax.ProgramFiles.SdbSave.Open(work) : CsiProMax.ProgramFiles.EdbSave.Open(work);
+                // ETABS and SAFE keep no model without a story: an empty one is saved with the start file's first.
+                if (!sapBlank && Model.Stories.Count == 1 && empty.Stories.Count > 1)
+                {
+                    Model.Stories.Add(new Story { Name = empty.Stories[1].Name, Height = ModelUnits.Convert(empty, Model.Units).Stories[1].Height });
+                    given = true;
+                }
                 CsiProMax.ProgramFiles.BlankFiles.FirstWrite(empty, Model);
                 var (emptied, why) = sapBlank
                     ? (CsiProMax.ProgramFiles.SdbSave.Save(work, empty, work) is var s ? (s.Written, s.Refused) : default)
@@ -988,6 +1014,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                 if (!sapBlank && CsiProMax.ProgramFiles.EdbSave.Open(work) is var named && CsiProMax.ProgramFiles.BlankFiles.FreeStoryNames(named, Model)
                     && CsiProMax.ProgramFiles.EdbSave.Save(work, named, work) is { Written: false } not)
                     throw new EtabsException($"The empty {own.Name} file's stories could not be renamed: {string.Join("; ", not.Refused.Take(6))}.");
+                if (sapBlank) CsiProMax.ProgramFiles.BlankFiles.TakeMissing(Model, CsiProMax.ProgramFiles.SdbSave.Open(work));
                 // The program names a model by its file, and its own new model has no title of its own: the Engine's
                 // title is the file's name from now on, and none is written into the file (none of the program's saves
                 // shows its title field changed).
@@ -995,9 +1022,12 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                 {
                     var start = CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(work));
                     Model.Title = start.Title;
+                    // The same name in Project Information (ModelEdit.New puts it there); every other item typed in its form is written.
+                    if (Model.Passthrough.Find(x => x.Heading == "PROJECT INFORMATION") is { } project)
+                        project.Lines = [.. project.Lines.Where(l => E2kText.Tokenize(l) is not ["PROJECTINFO", "MODELNAME", var held] || E2kText.Unquote(held) != title)];
                     if (own == CsiProgram.Etabs) CsiProMax.ProgramFiles.BlankFiles.StoryOptions(start, Model);
                     // The new model is worked in its own units and written in the file's, as an opened file shown in others is.
-                    if (own == CsiProgram.Safe) { SavedUnits = ModelUnits.Same(start.Units, Model.Units) ? null : start.Units; _own = null; }
+                    SavedUnits = ModelUnits.Same(start.Units, Model.Units) ? null : start.Units; _own = null;
                     Revision++;
                 }
             }
@@ -1027,7 +1057,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                 info.Lines = info.Lines.Select(l => l.Replace(E2kText.Quote(System.IO.Path.GetFileNameWithoutExtension(work)), E2kText.Quote(System.IO.Path.GetFileNameWithoutExtension(path)), StringComparison.Ordinal)).ToList();
             Model.OpenedFrom = new OpenedFromFile { Path = path, WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(Model), Rest = SafeKept.RestStamp(Model) };
             Path = ""; Unsaved = keptLost.Length > 0; Revision++;
-            LastSave = (said ?? "").Replace(System.IO.Path.GetFileName(work), name, StringComparison.Ordinal) + keptLost;
+            LastSave = (said ?? "").Replace(System.IO.Path.GetFileName(work), name, StringComparison.Ordinal) + keptLost + (given ? $". It has the story {Model.Stories[1].Name}: {own.Name} keeps no model without one" : "");
             return path;
         }
         catch (Exception ex) when (ex is EtabsException or IOException or UnauthorizedAccessException)
@@ -1035,6 +1065,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             Model.OpenedFrom = was;
             if (Model.Title != title) { Model.Title = title; Revision++; }
             if (from is null) SavedUnits = units;
+            if (given) Model.Stories.RemoveAt(1);
             try { if (File.Exists(work)) File.Delete(work); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             if (ex is EtabsException) throw new EtabsException(ex.Message.Replace(System.IO.Path.GetFileName(work), name, StringComparison.Ordinal));
             throw new EtabsException($"The model could not be saved to {path}: {ex.Message}");

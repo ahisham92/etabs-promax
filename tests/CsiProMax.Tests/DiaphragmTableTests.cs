@@ -17,6 +17,8 @@ static class DiaphragmTableTests
         public readonly List<string> Asked = [];
         public Func<string, string[], string[]> Changed = (_, r) => r;
         public override IReadOnlyList<string> Combos() => combos;
+        /// <summary>The stories by the highest joint of each.</summary>
+        public override IReadOnlyList<StoryRow> Stories() => [.. LevelsOf(tables["Objects and Elements - Joints"]).Select(l => new StoryRow(l.Key, l.Value, 0))];
         public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? asked)
         {
             if (!tables.TryGetValue(key, out var t)) return base.ReadTable(key, cases, asked);
@@ -24,6 +26,12 @@ static class DiaphragmTableTests
             var at = t.Fields.ToList().IndexOf("OutputCase");
             return at < 0 ? t : new(t.Fields, t.Rows.Where(r => cases!.Concat(asked ?? []).Contains(r[at])).Select(r => Changed(r[at], [.. r])).ToList());
         }
+    }
+
+    static Dictionary<string, double> LevelsOf(TableData joints)
+    {
+        var f = joints.Fields.ToList();
+        return joints.Rows.GroupBy(r => r[f.IndexOf("Story")]).ToDictionary(g => g.Key, g => g.Max(r => double.Parse(r[f.IndexOf("GlobalZ")], System.Globalization.CultureInfo.InvariantCulture)));
     }
 
     static Dictionary<string, TableData> Sample() => File.ReadAllText(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/diaphragm-forces-m5.txt")).Replace("\r", "").Split("== ", StringSplitOptions.RemoveEmptyEntries)
@@ -87,15 +95,14 @@ static class DiaphragmTableTests
             lines = DiaphragmTable.Make(link, content, results, Combos.Of([]));
             Check(lines.Count == 2 && lines.All(l => l.Contains("joint 99")) && content["manifest"]!["left_out_for_time"]!.AsArray().Count == 2 && content["tables"]!.AsObject().Count == 0, string.Join(" / ", lines));
 
-            // a floor that slopes: ETABS's rows are asked for outright, before any comparison (a ramp's foot was not its own, 2026-12-31)
+            // a floor between 19.9 and 20.1 degrees, where it is not known whether ETABS takes it for a wall: its rows are asked for outright, before any comparison (2026-12-31)
             var solved = SolvedResults.Of(results)!;
             var m = (CsiProMax.ProgramFiles.SolvedMembers)typeof(SolvedResults).GetField("_m", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(solved)!;
             Check(DiaphragmTable.Floors(new Given(plain, tables, []), Cut(), solved) is { Sloping: null } level && level.Joints.Count > 0, "a level floor and upright walls are no slope");
             var corner = m.Shells.First(e => e.Joints.Length > 2 && e.Joints.All(j => Math.Abs(m.Xyz[3 * j + 2] - m.Xyz[3 * e.Joints[0] + 2]) < 1e-9)).Joints[0];
             var z = m.Xyz[3 * corner + 2];
-            foreach (var up in new[] { 0.02, 1.0 }) // of the element's size, about: a slight slope and a steep one
             {
-                m.Xyz[3 * corner + 2] = z + up * Math.Abs(z);
+                for (var up = 0.0; DiaphragmTable.Floors(new Given(plain, tables, []), Cut(), solved).Sloping is null && up < 3; up += 0.0004) m.Xyz[3 * corner + 2] = z + up * Math.Abs(z);
                 link = new Given(plain, tables, []);
                 content = Cut();
                 lines = DiaphragmTable.Make(link, content, results, Combos.Of([]));
@@ -104,6 +111,27 @@ static class DiaphragmTableTests
             }
             m.Xyz[3 * corner + 2] = z;
         }));
+
+        yield return ("a ramp's ties are ETABS's own at its foot and its head, and the slopes it takes for a wall (its 56 ramps and walls, 2026-12-31)", () =>
+        {
+            // a ramp 4 m wide drawn up from its foot, one 2 m wide, and one 4 m wide at its foot and 6 m at its head: ETABS's own stiffness over E t at the corners, from its joint forces
+            foreach (var (sides, own) in new (double[], double[])[] {
+                ([6946.2220, 4000, 6946.2220, 4000], [1280834, 2618400, 2618400, 1280834]), ([6946.2220, 2000, 6946.2220, 2000], [1398457, 5236800, 5236800, 1398457]),
+                ([6946.2220, 6000, 7228.4161, 4000], [1280834, 1854149, 1854149, 1382469]), ([4000, 6946.2220, 4000, 6946.2220], [2618400, 2618400, 2618400, 2618400]) })
+                for (var c = 0; c < 4; c++)
+                {
+                    // along the level side: the last or the second, and of the one drawn along its foot the first or the third
+                    var got = CsiProMax.ProgramFiles.SolvedShells.TieOver(sides, c, sides[0] == 4000 ? c is 1 or 3 : c is 0 or 2);
+                    Check(Math.Abs(got / own[c] - 1) < 1e-6, $"sides {string.Join(" ", sides)}, corner {c}: {got}, ETABS {own[c]}");
+                }
+            static bool? Wall(double rise, double run) => CsiProMax.ProgramFiles.SolvedShells.Tied(run / Math.Sqrt(rise * rise + run * run));
+            Check(Wall(3.5, 6) == true && Wall(3.5, 1.5) == true && Wall(3.5, 0) == true && Wall(3.5, 12) == false && Wall(1.5, 6) == false && Wall(0, 6) == false && Wall(3.5, 8) == true, "the slopes known");
+            // ETABS's own ramps at 19.9 and 20.1 degrees, and which sides its ties run along at 29.95 and 30.05: the slope itself, then the level sides
+            Check(CsiProMax.ProgramFiles.SolvedShells.Tied(0.9403) == false && CsiProMax.ProgramFiles.SolvedShells.Tied(0.9391) == true, "20 degrees");
+            Check(CsiProMax.ProgramFiles.SolvedShells.AlongFirst(3500 / 7010.5995) && !CsiProMax.ProgramFiles.SolvedShells.AlongFirst(3500 / 6989.4382) && !CsiProMax.ProgramFiles.SolvedShells.AlongFirst(1) && CsiProMax.ProgramFiles.SolvedShells.AlongFirst(0), "30 degrees");
+            // tapered, 20.1 to 30 degrees, drawn up from its foot: along the slope
+            Check(Math.Abs(CsiProMax.ProgramFiles.SolvedShells.TieOver([7228.4161, 6000, 6946.2220, 4000], 0, false) / 540401.9 - 1) < 1e-6 && Math.Abs(CsiProMax.ProgramFiles.SolvedShells.TieOver([7228.4161, 6000, 6946.2220, 4000], 3, true) / 562356.1 - 1) < 1e-6, "along the slope");
+        });
 
         yield return ("Diaphragm Forces: a value is written as ETABS writes it, in kN and in N", () =>
         {
@@ -153,16 +181,13 @@ static class DiaphragmTableTests
                 var link = new Given(new MemoryEtabs(), tables, []);
                 var floors = DiaphragmTable.Floors(link, Cut(), s);
                 Console.WriteLine($"  {floors.Joints.Count} joints on floors, {floors.FrameNames.Count} columns and braces, {floors.WallNames.Count} wall elements");
-                Check(floors.Sloping == "RAMP", $"a run leaves this model's table to ETABS for its ramp, not for {floors.Sloping}");
+                Check(floors.Sloping is null, $"a run leaves this model's table to ETABS for {floors.Sloping}");
                 var off = 0;
-                // The tie ETABS puts at the foot of an unmeshed ramp is 0.489 of the one on a wall, its head's is the wall's own; why is not known.
-                // A run finds such an element when it sets a load case against ETABS, and reads it from there.
-                const string low = "4";
                 foreach (var c in cases)
                 {
                     // step by step, as the script asked for the table; a run asks for the envelope, which the other tests check
                     var own = theirs.Rows.Where(r => r[oc] == c && r[ct] != "Combination").ToLookup(r => r[sn] == "" ? 0 : int.Parse(r[sn]) - 1);
-                    int rows = 0, bad = 0, ramp = 0; string? first = null;
+                    int rows = 0, bad = 0; string? first = null;
                     var not = s.FloorForces(floors, c, int.MaxValue, (step, v) =>
                     {
                         foreach (var r in own[step])
@@ -170,11 +195,11 @@ static class DiaphragmTableTests
                             var i = Enumerable.Range(0, floors.Joints.Count).FirstOrDefault(i => s.JointName(floors.Joints[i]) == r[un], -1);
                             rows++;
                             for (var k = 0; k < 4; k++)
-                                if (i < 0 || Math.Abs(v[4 * i + k] - double.Parse(r[xa + k], System.Globalization.CultureInfo.InvariantCulture)) > 0.000051) { if (r[un] == low && k < 2) { ramp++; continue; } bad++; first ??= $"step {step + 1} joint {r[un]} {tf[xa + k]}: {(i < 0 ? "none" : v[4 * i + k]):0.####}, ETABS {r[xa + k]}"; }
+                                if (i < 0 || Math.Abs(v[4 * i + k] - double.Parse(r[xa + k], System.Globalization.CultureInfo.InvariantCulture)) > 0.000051) { bad++; first ??= $"step {step + 1} joint {r[un]} {tf[xa + k]}: {(i < 0 ? "none" : v[4 * i + k]):0.####}, ETABS {r[xa + k]}"; }
                         }
                     });
                     if (not is not null || bad > 0 || rows != own.Sum(g => g.Count())) off++;
-                    Console.WriteLine($"  {c}: {rows} rows, {(not is not null ? "NOT MADE: " + not : bad == 0 ? "all the same" : $"{bad} values differ: {first}")}{(ramp > 0 ? $" ({ramp} at the ramp's foot differ)" : "")}");
+                    Console.WriteLine($"  {c}: {rows} rows, {(not is not null ? "NOT MADE: " + not : bad == 0 ? "all the same" : $"{bad} values differ: {first}")}");
                 }
                 Check(off == 0, $"{off} load cases differ");
             });
@@ -199,7 +224,12 @@ static class DiaphragmTableTests
                 int pt = Array.IndexOf(at[0], "PropType"), ty = Array.IndexOf(ft[0], "Type");
                 static string Object(HashSet<string> of, string e) => of.Contains(e) ? e : e.LastIndexOf('-') is > 0 and var d ? e[..d] : e;
                 HashSet<string> slabs = Of(at, r => r[0] != "Base" && r[pt] != "Wall"), walls = Of(at, r => r[pt] == "Wall"), ups = Of(ft, r => r[ty] is "Column" or "Brace");
-                var floors = new CsiProMax.ProgramFiles.DiaphragmForces(m, e => slabs.Contains(Object(slabs, e)), e => walls.Contains(Object(walls, e)), e => ups.Contains(Object(ups, e)));
+                var jt = Lines(Path.Combine(rule, "tables", "Objects and Elements - Joints.txt"));
+                var joints = new TableData(jt[0], [.. jt.Skip(1).Where(r => r.Length == jt[0].Length)]);
+                var levels = LevelsOf(joints);
+                int js = Array.IndexOf(jt[0], "Story"), je = Array.IndexOf(jt[0], "ElmName"), jz = Array.IndexOf(jt[0], "GlobalZ");
+                var between = joints.Rows.Where(r => Math.Abs(N(r[jz]) - levels[r[js]]) > 1e-3).Select(r => r[je]).ToHashSet();
+                var floors = new CsiProMax.ProgramFiles.DiaphragmForces(m, e => slabs.Contains(Object(slabs, e)), e => walls.Contains(Object(walls, e)), e => ups.Contains(Object(ups, e)), j => !between.Contains(j));
                 Console.WriteLine($"  patterns: {string.Join(" ", m.Patterns)}; {floors.WallNames.Count} wall elements");
                 var off = 0;
                 foreach (var g in t.Skip(1).Where(r => r.Length > xa && r[ct] != "Combination").GroupBy(r => (r[oc], r[sn])))

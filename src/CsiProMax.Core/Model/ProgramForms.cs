@@ -286,11 +286,18 @@ public static class ProgramForms
     public static string CodeOfFile(string target, string kind, string name) =>
         target is ProgramOptions.Sap2000 or ProgramOptions.Safe ? name : Codes(target, kind).FirstOrDefault(c => CodeInFile(target, c).Equals(name, StringComparison.OrdinalIgnoreCase)) ?? name;
 
+    const string NewModelJoistCode = "SJI-2010";
+
+    /// <summary>Whether the model says the joists' code itself (an .EDB's, or one picked), so that a save writes it.</summary>
+    internal static bool SaysJoistCode(StructuralModel m) => m.Kept?.GetValueOrDefault(CodesKept)?.Find(r => r.GetValueOrDefault("Kind") == "joist")?.GetValueOrDefault("Code") is { Length: > 0 };
+
     /// <summary>The code of a design: chosen in the Modeler, else what the .e2k says, else "".</summary>
     public static string Code(StructuralModel m, string kind)
     {
         if (m.Kept?.GetValueOrDefault(CodesKept)?.Find(r => r.GetValueOrDefault("Kind") == kind)?.GetValueOrDefault("Code") is { Length: > 0 } kept) return kept;
         var d = Designs(m.Target).FirstOrDefault(x => x.Kind == kind);
+        // ETABS's text has no line for the joists' code: a model that says none has the one ETABS 23.2's own new models have (00-base, 2027-01-01).
+        if (kind == "joist" && d is not null && m.Target is not (ProgramOptions.Sap2000 or ProgramOptions.Safe)) return NewModelJoistCode;
         if (d?.E2kHeading is null) return "";
         if (d.E2kKeyword == ShellWord) return EtabsShellCode;
         return (m.Passthrough.Find(x => x.Heading == d.E2kHeading)?.Lines ?? []).Select(Tokenize).Where(t => t.Count > 0 && t[0] == d.E2kKeyword)

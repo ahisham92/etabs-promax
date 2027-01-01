@@ -1002,7 +1002,8 @@ public static class F2kWriter
         List<(string, string)> Span(SlabDefs.TendonSpan s) =>
         [
             ("Span ID", s.Label.Length > 0 ? s.Label : "Span"), ("End Support Type", "None"), ("Span Profile", s.Type), ("RD", "1"), ("L", N(s.Length)),
-            ("A", N(s.A * s.Length)), ("B", N(s.B * s.Length)), ("C", N(s.C * s.Length)), ("ZL", N(s.ZL - z)), ("ZC", N(s.ZC - z)), ("ZR", N(s.ZR - z)),
+            .. new[] { ("A", s.A), ("B", s.B), ("C", s.C), ("D", s.D) }.Where(x => SlabDefs.SpanColumns(s.Type).Contains(x.Item1, StringComparison.Ordinal)).Select(x => (x.Item1, N(x.Item2 * s.Length))),
+            ("ZL", N(s.ZL - z)), .. SlabDefs.SpanColumns(s.Type).Contains('C') ? new[] { ("ZC", N(s.ZC - z)) } : [], .. SlabDefs.SpanColumns(s.Type).Contains('D') ? new[] { ("ZD", N((s.ZD ?? SlabDefs.MiddleD(s.ZC, s.ZR)) - z)) } : [], ("ZR", N(s.ZR - z)),
         ];
         var first = Row(("Name", t.Name), ("Number Points", I(pts.Count)), ("Point Name", pts[0]), ("Horizontal Segment Number", "1"), ("Horizontal Curve Type", "Straight"),
             ("Number Control Points", "2"), ("Curve Point Number", "1"), ("Global X", N(t.Plan[0][0])), ("Global Y", N(t.Plan[0][1])),

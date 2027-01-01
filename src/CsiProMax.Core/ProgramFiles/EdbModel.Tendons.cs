@@ -1,4 +1,5 @@
 using System.Globalization;
+using CsiProMax.Model;
 
 namespace CsiProMax.ProgramFiles;
 
@@ -12,10 +13,10 @@ public static partial class EdbModel
 {
     internal const int TendonList = 6;
 
-    /// <summary>Span types by their number in the file (S_TendonSpan field 0): W02's parabola 1, W01's reverse parabola 2, and Linear 5, as ETABS 23.2
-    /// saved a tendon with that type (2026-12-31). Until 0.5.0 the Engine wrote Linear as 0, a guess. An empty name keeps its number: 3 and 4 are
-    /// harped spans, whose own columns the Engine doesn't hold yet.</summary>
-    public static readonly string[] TendonSpanTypes = ["", "Parabola", "Reverse Parabola", "", "", "Linear"];
+    /// <summary>Span types by their number in the file (S_TendonSpan field 0), as ETABS 23.2 saved one tendon with each of the eleven (2026-12-31). They
+    /// do not go by the form's own list: Linear is 5. Until then the Engine wrote it as 0, a guess.</summary>
+    public static readonly string[] TendonSpanTypes = ["", "Parabola", "Reverse Parabola", "Harped One Point", "Harped Two Points", "Linear", "Partial Parabola - Left", "Partial Parabola - Right",
+        "Partial Reverse Parabola - Left", "Partial Reverse Parabola - Right", "Partial Harp - Left", "Partial Harp - Right"];
 
     /// <summary>Where the jack is (S_TendonLoad's JackFrom: W02's I end 1 "Start", W01's both ends 3 "Both"; 2 the J end,
     /// "End", the one left in the program's order I, J, both).</summary>
@@ -43,6 +44,8 @@ public static partial class EdbModel
         static string Derived(double value) => N(double.Parse(value.ToString("G12", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture));
 
         // SAFE 20.1 keeps the layer in field 11 of the detailed losses' record: 1 in tendon-new.FDB (A), 2 in tendon-layer-b.FDB (B).
+        // ETABS keeps it in the second byte of field 22, 0 Other, 1 A and 2 B (ETABS 23.2's own tendons of each, 2026-12-31).
+        static string TendonLayer(Value t) => t is { Class: "S_TendonObject", Format: 4 } ? (t.Items!.ElementAtOrDefault(22)?.Number >> 8) switch { 1 => "A", 2 => "B", _ => "OTHER" } : Safe20TendonLayer(t);
         static string Safe20TendonLayer(Value t) => t is { Class: "S_TendonObject", Format: 3 } && t.Field("Load")?.Field("Detailed")?.Items is { Count: > 11 } d ? d[11].Number switch { 1 => "A", 2 => "B", _ => "OTHER" } : "OTHER";
 
         void TendonObjects()
@@ -56,7 +59,7 @@ public static partial class EdbModel
                 // SAFE 20.1's tendon keeps no minimum radius (S_TendonObject@3, Ehab's tendon-new.FDB, issue 784): its line ends
                 // at the datum offset.
                 Line(["TENDON", Q(t.Field("Name")!.Text), Q(Story(t.Field("Story")!.Number)), "NUMPTS", points.Count.ToString(CultureInfo.InvariantCulture), .. points.Select(Q),
-                    "LAYER", Q(Safe20TendonLayer(t)), "DATUMOFFSET", "0", .. t.Field("MinRadius") is { } r ? new[] { "MINCRADIUS", N(r.Double) } : []]);
+                    "LAYER", Q(TendonLayer(t)), "DATUMOFFSET", "0", .. t.Field("MinRadius") is { } r ? new[] { "MINCRADIUS", N(r.Double) } : []]);
             }
             Heading("TENDON HORIZONTAL LAYOUT");
             foreach (var t in tendons)
@@ -77,7 +80,8 @@ public static partial class EdbModel
             foreach (var t in tendons)
             {
                 var (name, story) = (Q(t.Field("Name")!.Text), Q(Story(t.Field("Story")!.Number)));
-                var supports = Items(t, "Supports");
+                // Its Reset Supports and Spans leaves the places of the supports it took away at the end of the list (LAYOUT B1, 2026-12-31).
+                var supports = Items(t, "Supports").Take((int)(t.Field("NumSupports")?.Number ?? int.MaxValue)).ToList();
                 var spans = Items(t, "Spans");
                 var plan = Items(t, "Curves").SelectMany(c => Enumerable.Range(0, List(c, 4).Count).Select(i => (X: List(c, 4)[i].Double, Y: List(c, 5)[i].Double))).ToList();
                 Line("TENDONSP", name, story, "NUMSUPPORTS", supports.Count.ToString(CultureInfo.InvariantCulture));
@@ -85,8 +89,8 @@ public static partial class EdbModel
                 {
                     var rd = supports[k].Field("RD")!.Double;
                     var (x, y) = PlanAt(plan, rd);
-                    var z = spans.Count == 0 ? TendonDatum(t) : k < spans.Count ? spans[k].Field("ZL")!.Double : spans[^1].Field("ZR")!.Double;
-                    Line("TENDONSP", name, story, "SUPPNUM", (k + 1).ToString(CultureInfo.InvariantCulture), "SUPPORTTYPE", Q(I(supports[k], 0) switch { 0 => "None", 5 => "ColumnStripSpine", var n => "Type" + n }),
+                    var z = spans.Count == 0 ? TendonDatum(t) : k == 0 ? spans[0].Field("ZL")!.Double : spans[Math.Min(k, spans.Count) - 1].Field("ZR")!.Double;
+                    Line("TENDONSP", name, story, "SUPPNUM", (k + 1).ToString(CultureInfo.InvariantCulture), "SUPPORTTYPE", Q(I(supports[k], 0) switch { 0 => "None", 5 => "ColumnStripSpine", 9 => "User", var n => "Type" + n }),
                         "RD", N(rd), "GLOBALX", Derived(x), "GLOBALY", Derived(y), "GLOBALZ", N(z));
                 }
             }
@@ -99,12 +103,15 @@ public static partial class EdbModel
                 for (var k = 0; k < spans.Count; k++)
                 {
                     var s = spans[k];
-                    // ETABS 23.2 calls a lone span between two supports of type None "Right Cantilever" (W01, W02), and of two
+                    // A span is a cantilever where no support holds the tendon's end. ETABS 23.2 calls a lone span between two supports of type None "Right Cantilever" (W01, W02), and of two
                     // spans the first "Left Cantilever" and the last "Right Cantilever" (W08).
-                    var label = k == spans.Count - 1 ? "Right Cantilever" : k == 0 ? "Left Cantilever" : "Span " + (k + 1).ToString(CultureInfo.InvariantCulture);
-                    Line("TENDONVP", name, story, "SPANNUM", (k + 1).ToString(CultureInfo.InvariantCulture), "SPANLABEL", Q(label), "SPANTYPE", Q(Word(TendonSpanTypes, I(s, 0))),
-                        "L", N(s.Field("L")!.Double), "A", Derived(s.Field("A")!.Double), "B", Derived(s.Field("B")!.Double), "C", Derived(s.Field("C")!.Double),
-                        "ZL", Derived(s.Field("ZL")!.Double - datum), "ZC", Derived(s.Field("ZC")!.Double - datum), "ZR", Derived(s.Field("ZR")!.Double - datum));
+                    var held = Items(t, "Supports");
+                    bool Free(int at) => at >= held.Count || I(held[at], 0) == 0;
+                    var label = k == spans.Count - 1 && Free(spans.Count) ? "Right Cantilever" : k == 0 && Free(0) ? "Left Cantilever" : "Span " + (k + 1).ToString(CultureInfo.InvariantCulture);
+                    double V(string field) => s.Field(field)!.Double;
+                    var type = Word(TendonSpanTypes, I(s, 0));
+                    var span = new SlabDefs.TendonSpan(V("L"), V("A"), V("B"), V("C"), V("ZL"), V("ZC"), V("ZR"), label, type, s.Items![5].Double, s.Items[8].Double);
+                    Line(["TENDONVP", name, story, "SPANNUM", (k + 1).ToString(CultureInfo.InvariantCulture), "SPANLABEL", Q(label), "SPANTYPE", Q(type), .. SlabDefs.SpanWords(span, Derived, datum)]);
                 }
             }
         }
