@@ -4,7 +4,7 @@ namespace CsiProMax.Assistant.Tools;
 /// ETABS's ties between elements that don't share their joints (its automatic edge constraints): a joint that lies on a shell element's edge between its two
 /// ends is tied to the two, so what other elements put on it goes into the element's own ends. Each tied joint has a beam of its own for it, from the one
 /// end by the joint to the other, as thick as the shell and as wide as the shell reaches from the edge (its area over the edge's length, without its
-/// modifiers); a joint on several edges, or on an edge of several shells, has one for each. Within 10 mm and a tenth of the edge from an end the joint is
+/// modifiers); a joint on several edges, or on an edge of several shells, has one for each, and every beam of an edge counts where the edge is cut, whichever shell it is of (SQ4 of RS9B). Within 10 mm and a tenth of the edge from an end the joint is
 /// fixed to that end instead. Where the load case starts from a P-delta case the beams lean too, each drawn out or pressed as far as the P-delta case moved
 /// its joints.
 ///
@@ -81,6 +81,9 @@ internal sealed class Ties(SolvedResults solved, double near)
     /// <summary>What the beams between two ends put on the joint itself, which takes what is at it off; null when it is fixed to one of them, or it can't be told.</summary>
     internal List<Part>? Leaving(int on, int from, int to) =>
         Of(on) is not { } tie || tie.Fixed == from || tie.Fixed == to ? null : [.. tie.Beams.Where(b => b.From == from && b.To == to || b.From == to && b.To == from).Select(b => new Part(true, b.Number, 1, null))];
+
+    /// <summary>The end a joint is fixed to; -1 for none.</summary>
+    internal int FixedTo(int on) => Of(on)?.Fixed ?? -1;
 
     /// <summary>All that is at a joint: the elements there, its own mass, its own beams, those that end at it, and the joints fixed to it with all that is at them.</summary>
     private List<Part>? At(int joint, double[] way, HashSet<int> done)
