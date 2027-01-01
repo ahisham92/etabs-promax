@@ -86,9 +86,10 @@ public static partial class ModelOps
         double zi = from - m.Point(l.PointI)!.Below, zj = from - m.Point(l.PointJ)!.Below, top = Math.Max(zi, zj), t = ModelEdit.Tolerance * 10;
         var levels = m.Levels(o.Story).OrderBy(m.Elevation).ToList();
         var to = levels.FindIndex(k => m.Elevation(k) >= top - t);
+        if (to < 0 && Etabs(m)) return CopyAnyUp(m, o, dx, dy, dz);
         if (to < 0) throw new ArgumentException($"{o} moved up by {dz} would stand at Z = {top}, above the top story: add a story there first.");
         if (Math.Min(zi, zj) < (to == 0 ? m.Elevation(levels[0]) - t : m.Elevation(levels[to - 1]) + t) && Math.Abs(zi - zj) > t || Math.Min(zi, zj) < m.Elevation(levels[0]) - t)
-            throw new ArgumentException($"{o} moved up by {dz} would run from Z = {Math.Min(zi, zj)} to {top}, over more than one story or under the base: move it in the program.");
+            return Etabs(m) ? CopyAnyUp(m, o, dx, dy, dz) : throw new ArgumentException($"{o} moved up by {dz} would run from Z = {Math.Min(zi, zj)} to {top}, over more than one story or under the base: move it in the program.");
         var (level, story) = (m.Elevation(levels[to]), m.Stories[levels[to]].Name);
         PlanPoint To(PlanPoint p) { var below = level - (from - p.Below); return m.PointAt(p.X + dx, p.Y + dy, Math.Abs(below) <= t ? 0 : below); }
         if (moved is not null && Meets(m, o, To(m.Point(l.PointI)!).Name, To(m.Point(l.PointJ)!).Name, story, moved) is { } stays) return stays;
@@ -662,12 +663,16 @@ public static partial class ModelOps
         {
             var z = m.Elevation(m.StoryIndex(o.Story)) + dz;
             var i = m.Levels(o.Story).FirstOrDefault(k => Math.Abs(m.Elevation(k) - z) <= ModelEdit.Tolerance * 10, -1);
+            // ETABS moves anything by any height: each joint then hangs under the level above it (M01 to M06 of refused-5, 2027-01-01).
+            if (i < 0 && Etabs(m)) return "";
             if (i < 0) throw new ArgumentException($"{o} moved up by {dz} would stand at Z = {z}, where the model has no story: add a story there first.");
             return m.Stories[i].Name;
         }
         var targets = AnyHeight(m) ? [] : objects.Select(o => OffLevel(m, o, dz) ? "" : To(o)).ToList();
-        var made = objects.Select((o, k) => AnyHeight(m) ? CopyUp(m, o, dx, dy, dz) : targets[k].Length == 0 ? CopyBeamUp(m, o, dx, dy, dz, objects) : CopyMoved(m, o, dx, dy, targets[k], objects)).ToList();
+        var made = objects.Select((o, k) => AnyHeight(m) ? CopyUp(m, o, dx, dy, dz) : targets[k].Length == 0 ? OffLevel(m, o, dz) ? CopyBeamUp(m, o, dx, dy, dz, objects) : CopyAnyUp(m, o, dx, dy, dz) : CopyMoved(m, o, dx, dy, targets[k], objects)).ToList();
+        var joints = Etabs(m) ? objects.Where((o, k) => targets[k].Length == 0).SelectMany(o => JointsOf(m, o)).Distinct().ToList() : [];
         foreach (var o in objects) RemoveMoved(m, o);
+        if (joints.Count > 0) JointsGoAlong(m, joints, dx, dy, dz);
         return made;
     }
 
