@@ -183,7 +183,7 @@ internal static class EarlyCuts
                     if (modes || steps == 1) Row(i, modes ? "Mode" : "", modes ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", v);
                     else
                     {
-                        if (each is not null && etabs) Row(i, StepRows.Type, (s + 1).ToString(CultureInfo.InvariantCulture), v);
+                        if (each is not null) Row(i, StepRows.Type, (s + 1).ToString(CultureInfo.InvariantCulture), v);
                         most[i] = most[i] is { } a ? a.Zip(v, Math.Max).ToArray() : v; least[i] = least[i] is { } b ? b.Zip(v, Math.Min).ToArray() : v;
                     }
                 }

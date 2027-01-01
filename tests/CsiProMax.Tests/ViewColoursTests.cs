@@ -156,6 +156,14 @@ static class ViewColoursTests
             var js = Taken("function visibleOf(", "function drawBuf(") + Taken("const sceneNo =", "function sceneSig(") +
                 "const own = [1, 0, 2, 6, 3, 9, -1, 15], a = {}, b = {}; console.log([visibleOf(own, 17, [0, 0, 1, 0]).join(' '), visibleOf(own, 17, [0, 1, 1, 0]), numberOf(a) === numberOf(a), numberOf(a) === numberOf(b), numberOf(null)].join(';'));";
             if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "6 7 8 15 16;;true;false;null", "the vertices shown: " + said);
+            // The members' lines are one row each, the object's number last. Checked on the page too (2027-01-01): a plan, an elevation and the
+            // 3-D view of a tower drawn from rows and from corners, and after deletes and undos against the model read whole: not one pixel different.
+            var rows = "const LROW = 10; " + Taken("function visibleRows(", "// The vertices of the objects a window shows") + "const row = id => [id, 0, 0, 0, 0, 0, 0, 0, 0, id], all = [1, 2, 3, 4].flatMap(row); console.log([[...visibleRows(all, 4, [0, 0, 1, 0, 0])].join(' '), visibleRows(all, 4, [0, 1, 1, 0, 0])].join(';'));";
+            if (SpectrumFormCurveTests.Node(rows) is { } lines) Check(lines.Trim() == "2 0 0 0 0 0 0 0 0 2;", "the lines shown: " + lines);
+            // The lists beside the picture wait for it, one after the other; what the status line says stays, and a later change begins them again.
+            var late = "const line = {textContent: 'Ready'}, $ = () => line, did = [], requestAnimationFrame = f => setTimeout(f, 1); " + Taken("function afterPicture(", "// What follows the model (an open form") +
+                "afterPicture([() => did.push('old')]); afterPicture([() => { did.push('a'); line.textContent = 'x'; }, () => { throw new Error('no'); }, () => did.push('b')]); did.push('shown'); console.error = () => {}; setTimeout(() => { console.log(did.join(), line.textContent); process.exit(0); }, 300);";
+            if (SpectrumFormCurveTests.Node(late) is { } order) Check(order.Trim() == "shown,a,b Ready", "the lists: " + order);
             Check(html.Contains("sig === p.sig && keepScenes") && html.Contains("sceneWhole = true; draw();"), "a window's kept picture");
             Check(html.Contains(": sprungJoints())") && html.Contains("if (onObjects) for (const f of frames)"), "a tower's joints and members are looked through only when something asks for them");
         });

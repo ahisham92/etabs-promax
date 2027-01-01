@@ -39,22 +39,29 @@ public static class HandModel
     /// </summary>
     internal static void WarmUp(string program)
     {
-        var small = new OfflineEtabs(Templates.ConcreteFrame("Warm-up", [6, 6], [6, 6], 2, 3)); small.Model.Target = program;
-        var view = new LiveView(small);
-        var sections = small.FrameSections();
-        int at = small.Revision;
-        void Step(object request)
+        // A small one many times over, then one whose lists are long enough to be compared in pieces side by side, as a tower's are.
+        Run([6, 6], 2, 40);
+        Run(Enumerable.Repeat(6.0, 20).ToArray(), 8, 6);
+
+        void Run(double[] bays, int stories, int times)
         {
-            Do(small, JsonSerializer.SerializeToElement(request)).ToJsonString();
-            view.Answer(small, $"rev={at}&late={at}"); at = small.Revision;
-        }
-        for (var i = 0; i < 40; i++)
-        {
-            var name = small.Frames()[0].Name;
-            Step(new { tool = "set_section", args = new { frames = new[] { name }, section = sections[i % sections.Count] } });
-            Step(new { undo = true }); Step(new { redo = true });
-            Step(new { tool = "delete_objects", args = new { frames = new[] { name } } });
-            Step(new { undo = true });
+            var model = new OfflineEtabs(Templates.ConcreteFrame("Warm-up", bays, bays, stories, 3)); model.Model.Target = program;
+            var view = new LiveView(model);
+            var sections = model.FrameSections();
+            int at = model.Revision;
+            void Step(object request)
+            {
+                Do(model, JsonSerializer.SerializeToElement(request)).ToJsonString();
+                view.Answer(model, $"rev={at}&late={at}"); at = model.Revision;
+            }
+            var name = model.Frames()[0].Name;
+            for (var i = 0; i < times; i++)
+            {
+                Step(new { tool = "set_section", args = new { frames = new[] { name }, section = sections[i % sections.Count] } });
+                Step(new { undo = true }); Step(new { redo = true });
+                Step(new { tool = "delete_objects", args = new { frames = new[] { name } } });
+                Step(new { undo = true });
+            }
         }
     }
 

@@ -323,6 +323,7 @@ footer #fbFilter{display:flex;align-items:center;gap:4px;border:0;border-left:1p
 .dlg .ex3{display:grid;grid-template-columns:repeat(3,auto 1fr);gap:4px 6px;align-items:center}
 .dlg .g2{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;align-items:center}
 .dlg .g1{display:grid;gap:4px}
+.dlg .tuF .ex{grid-template-columns:auto 110px 46px}.dlg .mgT{border-collapse:collapse;background:#fff}.dlg .mgT td,.dlg .mgT th{border:1px solid #999;padding:2px 8px;font-weight:400;min-width:50px;text-align:left}.dlg .mgT th{background:#d3e5f5}.dlg .mgT tr{cursor:default}
 .dlg label.dis{color:var(--mute)}
 .dlg .gu{display:grid;grid-template-columns:auto 1fr auto;gap:5px 8px;align-items:center}.dlg .gu .un{min-width:52px;color:var(--mute)}.dlg input.grey,.dlg select:disabled,.dlg input:disabled{background:var(--form);color:var(--mute)}
 .dlg .g3{display:grid;grid-template-columns:1fr 1fr;gap:3px 14px}
@@ -2121,24 +2122,28 @@ function load(pack, keep, moved) {
   jointOwn = new Map(points.filter(p => p[4]).map(p => [String(p[0]), p[4]])); // SAP2000's own joint names
   }
   const idxAt = q => { const n = pointAt.get(key(q[0], q[1], q[2])); return n === undefined ? -1 : pointIdx.get(String(n)); };
-  frames = (m.frames || []).map((f, i) => ({id: i + 1, type: "f", name: String(f[0]), kind: f[1], section: f[2], story: f[3], a: [f[4], f[5], f[6]], b: [f[7], f[8], f[9]]}));
+  const rowsF = stands.f, rowsA = stands.a;
+  // The place a row had before: looked for where the last one was found, a little further on where some went or came in between.
+  const placed = (was, now) => { let off = 0; return i => { const row = now[i]; if (!same || !row) return -1; for (let k = 0; k <= 8; k++) { if (was[i + off + k] === row) { off += k; return i + off; } if (k && was[i + off - k] === row) { off -= k; return i + off; } } return -1; }; };
+  const atF = placed(had.f, rowsF), atA = placed(had.a, rowsA), fromF = rowsF.map((_, i) => atF(i)), fromA = rowsA.map((_, i) => atA(i));
+  // An object whose row is the very same one is the same object, with another number: a tower's 67,000 made again at every delete took
+  // time to make and to clear away (Ahmed 2026-12-31: under 0.3 s). Not where there are curves: those are put on the objects later (edxLoad).
+  const bent = (m.curves || []).length > 0, oldF = same && !bent && !load.bent && frames, oldA = oldF && areas; load.bent = bent;
+  const again = (o, id) => { o.id = id; return o; };
+  frames = rowsF.map((f, i) => oldF && fromF[i] >= 0 && oldF[fromF[i]] ? again(oldF[fromF[i]], i + 1) : ({id: i + 1, type: "f", name: String(f[0]), kind: f[1], section: f[2], story: f[3], a: [f[4], f[5], f[6]], b: [f[7], f[8], f[9]]}));
   // SAP2000's cables, tendons and links (kept as its tables) drawn and picked as lines, marked with what they are.
   for (const o of m.sap_objects || []) if (o[0] !== "solid" && (o[2] || []).length) frames.push({id: frames.length + 1, type: "f", name: String(o[1]), kind: o[0], section: "", story: "", a: o[2][0], b: o[2][1] || o[2][0], other: o[0], grp: o[3] || []});
   // ETABS's link objects of the Engine's model (Draw > Draw Links), drawn and picked as lines as ETABS draws them, by
   // their label, with their link property as the section (Select by Link/Support Property finds them).
   if (program === "etabs") for (const k of m.links || []) frames.push({id: frames.length + 1, type: "f", name: String(k[0]), kind: "link", section: String(k[1] || ""), story: "", a: k[2], b: k[3], angle: +k[4] || 0, other: "link"});
-  const rowsF = stands.f, rowsA = stands.a;
-  // The place a row had before: looked for where the last one was found, a little further on where some went or came in between.
-  const placed = (was, now) => { let off = 0; return i => { const row = now[i]; if (!same || !row) return -1; for (let k = 0; k <= 8; k++) { if (was[i + off + k] === row) { off += k; return i + off; } if (k && was[i + off - k] === row) { off -= k; return i + off; } } return -1; }; };
-  const wasF = placed(had.f, rowsF), wasA = placed(had.a, rowsA);
-  frames.forEach((f, i) => { const k = wasF(i), w = k >= 0 ? had.fs[k] : [idxAt(f.a), idxAt(f.b)]; f.ia = w[0]; f.ib = w[1]; if (i < rowsF.length) stands.fs.push(w); });
+  frames.forEach((f, i) => { const k = fromF[i] ?? -1, w = k >= 0 ? had.fs[k] : [idxAt(f.a), idxAt(f.b)]; f.ia = w[0]; f.ib = w[1]; if (i < rowsF.length) stands.fs.push(w); });
   assign = Object.assign({f: {}, a: {}, j: {}}, m.assign || {}); ownColours = m.colours || {}; shownWords = m.display || {};
   // An area assigned as an opening, or a ramp, keeps its own kind: the form turns each on and off (ETABS's Object Present in View).
-  areas = (m.areas || []).map((a, i) => ({id: frames.length + i + 1, type: "a", name: String(a.n), kind: (assign.a[String(a.n)] || {}).kind || a.k, section: a.s, pts: chunk(a.c)}));
+  areas = rowsA.map((a, i) => { const id = frames.length + i + 1, name = String(a.n), kind = (assign.a[name] || {}).kind || a.k, o = oldA && fromA[i] >= 0 && oldA[fromA[i]]; return o && o.kind === kind ? again(o, id) : {id, type: "a", name, kind, section: a.s, pts: chunk(a.c)}; });
   // SAP2000's solids: their six faces (SAP2000's face order, corners 1 3 7 5 and so on), each picking the solid.
   for (const o of m.sap_objects || []) if (o[0] === "solid" && (o[2] || []).length === 8)
     for (const f of [[1, 3, 5, 7], [2, 4, 6, 8], [1, 2, 5, 6], [3, 4, 7, 8], [1, 2, 3, 4], [5, 6, 7, 8]]) areas.push({id: frames.length + areas.length + 1, type: "a", name: String(o[1]), kind: "solid", section: "", pts: [0, 1, 3, 2].map(k => o[2][f[k] - 1]), other: "solid", grp: o[3] || []});
-  areas.forEach((a, i) => { const k = wasA(i), w = k >= 0 ? had.as[k] : null; a.idx = w ? w[0].slice() : a.pts.map(idxAt); a.story = w && sameStories ? w[1] : storyAt(a, m.stories || []); if (i < rowsA.length) stands.as.push(w && w[1] === a.story ? w : [a.idx.slice(), a.story]); });
+  areas.forEach((a, i) => { const k = fromA[i] ?? -1, w = k >= 0 ? had.as[k] : null; if (!w || !a.idx) a.idx = w ? w[0].slice() : a.pts.map(idxAt); a.story = w && sameStories ? w[1] : storyAt(a, m.stories || []); if (i < rowsA.length) stands.as.push(w && w[1] === a.story ? w : [a.idx.slice(), a.story]); });
   // Two towers can have a story at one height: a shell's own name says which it is on (Ahmed 2026-12-31).
   if (program === "etabs") { const own = new Set((m.stories || []).map(s => s.name)), at = new Map(); for (const s of m.stories || []) at.set(+s.elevation.toFixed(6), (at.get(+s.elevation.toFixed(6)) || 0) + 1);
     if ([...at.values()].some(n => n > 1)) for (const a of areas) { const i = a.name.lastIndexOf("@"), n = a.name.slice(i + 1); if (i > 0 && own.has(n)) a.story = n; } }
@@ -2207,9 +2212,24 @@ function load(pack, keep, moved) {
   // After a change to the model on the screen, the picture comes first and the lists beside it right after.
   const lists = () => { buildTree(); drawChecks(); fillTables(); drawComments(); };
   if (!moved) lists();
-  else { clearTimeout(load.later); load.later = setTimeout(() => { const h = $("hint"), said = h.textContent; programLook(); lists(); h.textContent = said; }, 40); } // what the status line says of the change stays
+  else afterPicture([programLook, buildTree, drawChecks, fillTables, drawComments]);
   showPick(); syncTools(); draw();
   modelMoved(moved ? {kind: "change", tables: moved.tables, model: moved.keys, shape: moved.shape} : {kind: "full"});
+}
+// The lists beside the picture, once the window has shown it. They were begun 40 ms after the change, which is before a tower's picture is
+// made: they then held it up by 0.2 s (timed on the PC, 2027-01-01). One after the other, so that the window answers in between. A change
+// that comes meanwhile begins them again.
+function afterPicture(parts) {
+  const turn = afterPicture.turn = (afterPicture.turn || 0) + 1; let begun = false;
+  const next = i => {
+    if (turn !== afterPicture.turn || i >= parts.length) return;
+    const h = $("hint"), said = h.textContent; // what the status line says of the change stays
+    try { parts[i](); } catch (e) { console.error(e); }
+    h.textContent = said; setTimeout(() => next(i + 1), 0);
+  };
+  const begin = () => { if (!begun) { begun = true; next(0); } };
+  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(begin, 40)));
+  setTimeout(begin, 1000); // a window that is not shown draws nothing
 }
 // What follows the model (an open form, a table, a crash copy's sign) says so with cpmOnModel(f): f is called after every
 // change taken in, by an edit, an undo, the chat or another file, with {kind: "full" | "change", tables, model, shape}.
@@ -2372,8 +2392,10 @@ function famOf(name) {
 }
 let design = [], dview = null;
 const isNum = v => v !== "" && v !== undefined && v !== null && !isNaN(parseFloat(v)) && isFinite(v);
+// The objects by their names, put together only when the first one is asked for: a model with no wall labels, design or curves asks for none.
+const byName = (list, only) => { let all; const m = () => all || (all = new Map((only ? list.filter(only) : list).map(o => [o.name, o]))); return {get: n => m().get(n), has: n => m().has(n)}; };
 function readWallLabels() {
-  const fBy = new Map(frames.map(f => [f.name, f])), aBy = new Map(areas.map(a => [a.name, a]));
+  const fBy = byName(frames), aBy = byName(areas);
   for (const o of frames.concat(areas)) { o.pier = ""; o.spandrel = ""; }
   for (const l of P.model.wall_labels || []) { const o = (l[0] === "f" ? fBy : aBy).get(String(l[1])); if (o) { o.pier = l[2] || ""; o.spandrel = l[3] || ""; } }
   const real = v => v && !/^none$/i.test(String(v).trim());
@@ -2388,7 +2410,7 @@ function readWallLabels() {
 function readRatios() {
   readWallLabels();
   ratio = new Map();
-  const fBy = new Map(frames.map(f => [f.name, f])), aBy = new Map(areas.map(a => [a.name, a]));
+  const fBy = byName(frames), aBy = byName(areas);
   const walls = {pier: new Map(), spandrel: new Map()};
   for (const o of frames.concat(areas)) for (const k of ["pier", "spandrel"]) if (o[k]) { const key = (o.story || "") + "|" + o[k]; if (!walls[k].has(key)) walls[k].set(key, []); walls[k].get(key).push(o); }
   const elevOf = s => { const x = stories.find(q => q.name === s); return x ? x.elevation : null; }, inTable = new Set(Object.values(designFields).flatMap(x => Object.values(x).flat()));
@@ -2692,7 +2714,7 @@ function readCaseSteps() {
   caseSteps = new Set();
   for (const t of Object.values((P && P.tables) || {})) {
     if (!stepTable(t) || !t.rows) continue; const c = caseCol(t.fields), ty = col(t.fields, "CaseType", "Case Type"), sn = stepNumCol(t.fields); if (c < 0 || ty < 0 || sn < 0) continue;
-    for (const r of t.rows) if (r[ty] === "LinStatic" && isNum(r[sn])) caseSteps.add(r[c] + " \u00B7 Step " + parseInt(r[sn], 10));
+    for (const r of t.rows) if ((r[ty] === "LinStatic" || r[ty] === "LinMSStat") && isNum(r[sn])) caseSteps.add(r[c] + " \u00B7 Step " + parseInt(r[sn], 10));
   }
 }
 // A table's rows with those of its steps, by the table's name.
@@ -3708,7 +3730,7 @@ void main(){
   o = vec4(c, (vFlag & 8) != 0 ? uAlphaW : uAlpha);
 }`;
 const LINE_VS = HEAD + `
-in vec3 aA; in vec3 aB; in vec2 aPi; in vec3 aES; in float aId; in float aDash; in vec4 aOff;
+in vec3 aA; in vec3 aB; in vec2 aPi; in vec3 aES; in float aW; in float aId; in float aDash; in vec4 aOff; // aW: the width where a line is one row (makeLines), else 0
 uniform float uDpr; uniform vec2 uView; uniform float uWidth; uniform float uMinW; uniform vec4 uColor; uniform float uShade; uniform float uBias;
 out vec3 vCol; flat out int vId; flat out int vFlag; out float vS; flat out float vDash;
 void main(){
@@ -3723,7 +3745,7 @@ void main(){
   vec2 sa = ca.xy / max(ca.w, 1e-6) * uView * 0.5, sb = cb.xy / max(cb.w, 1e-6) * uView * 0.5;
   vec2 dv = sb - sa; float L = length(dv); vec2 dir = L > 1e-4 ? dv / L : vec2(1.0, 0.0); vec2 nr = vec2(-dir.y, dir.x);
   // A width below nought is the engineer's own for the object, in pixels; the pick buffer keeps its wide lines.
-  float w = max(aES.z < 0.0 ? (uMode == 1 ? uWidth * 2.2 : -aES.z * uDpr) : uWidth * aES.z, uMinW) * 0.5;
+  float wd = aES.z + aW, w = max(wd < 0.0 ? (uMode == 1 ? uWidth * 2.2 : -wd * uDpr) : uWidth * wd, uMinW) * 0.5;
   vec4 c = aES.x < 0.5 ? ca : cb;
   vec2 off = nr * aES.y * w + dir * (aES.x < 0.5 ? -1.0 : 1.0) * w * 0.6;
   c.xy += off / (uView * 0.5) * c.w;
@@ -3829,15 +3851,44 @@ function makeBuf(program, data, layout, old) {
   if (own) for (let v = 0, k = idAt.at, id = -1; k < data.length; v++, k += stride) if (data[k] !== id) own.push(id = data[k], v);
   return {vao, b, count: data.length / stride, own};
 }
-function dropBuf(b) { gl.deleteBuffer(b.b); gl.deleteVertexArray(b.vao); if (b.few) for (const x of b.few.values()) gl.deleteBuffer(x.b); }
+function dropBuf(b) { gl.deleteBuffer(b.b); gl.deleteVertexArray(b.vao); if (b.few) for (const x of b.few.values()) dropFew(x); }
+function dropFew(x) { if (x.b) gl.deleteBuffer(x.b); if (x.vao) gl.deleteVertexArray(x.vao); }
+// The members' lines, one row each (its ends, their joints, the width and the object) instead of six corners of seventeen numbers: a tower's
+// 51,240 lines are 2 MB then, not 21, made and handed to the graphics card at every delete and undo (Ahmed 2026-12-31: under 0.3 s).
+// The card draws the same two triangles for each row; the six corners are the same for all of them (corner6).
+const LROW = 10;
+function makeLines(data, old) {
+  if (old) dropBuf(old);
+  const own = data.length > LROW * 5000 ? data.slice() : null;
+  return {...lineRows(data), count: data.length / LROW, rows: true, own};
+}
+function lineRows(data) {
+  const at = prog.line.at, vao = gl.createVertexArray(), b = gl.createBuffer();
+  if (!prog.line.corner6) { prog.line.corner6 = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, prog.line.corner6); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, -1, 0, 0, 1, 0, 1, 1, 0, 0, -1, 0, 1, 1, 0, 1, -1, 0]), gl.STATIC_DRAW); }
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, prog.line.corner6); gl.enableVertexAttribArray(at.aES); gl.vertexAttribPointer(at.aES, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  let off = 0; for (const [name, n] of [["aA", 3], ["aB", 3], ["aPi", 2], ["aW", 1], ["aId", 1]]) { gl.enableVertexAttribArray(at[name]); gl.vertexAttribPointer(at[name], n, gl.FLOAT, false, LROW * 4, off * 4); gl.vertexAttribDivisor(at[name], 1); off += n; }
+  gl.bindVertexArray(null);
+  return {vao, b};
+}
+// The rows of the shown objects, or null when they are half of them or more.
+function visibleRows(own, count, vis) {
+  let n = 0; for (let i = 0, k = LROW - 1; i < count; i++, k += LROW) if (vis[own[k]]) n++;
+  if (n * 2 >= count) return null;
+  const out = new Float32Array(n * LROW); let to = 0;
+  for (let i = 0, k = 0; i < count; i++, k += LROW) if (vis[own[k + LROW - 1]]) { for (let j = 0; j < LROW; j++) out[to + j] = own[k + j]; to += LROW; }
+  return out;
+}
 // The vertices of the objects a window shows, when they are few of the model's: a plan or an elevation of a tower then
 // draws one story or one line, not the whole tower with the rest of it thrown away on the way (Yousef's speeds,
 // 2026-12-31). Null: draw them all.
 function fewOf(buf, p) {
   if (!buf.own || !p.vis) return null;
   const kept = buf.few && buf.few.get(p); if (kept && kept.vis === p.vis) return kept.b ? kept : null;
-  if (kept && kept.b) gl.deleteBuffer(kept.b);
-  if (!buf.few) buf.few = new Map(); for (const [q, x] of buf.few) if (!panes.includes(q)) { gl.deleteBuffer(x.b); buf.few.delete(q); }
+  if (kept) dropFew(kept);
+  if (!buf.few) buf.few = new Map(); for (const [q, x] of buf.few) if (!panes.includes(q)) { dropFew(x); buf.few.delete(q); }
+  if (buf.rows) { const rows = visibleRows(buf.own, buf.count, p.vis), out = rows ? {...lineRows(rows), vis: p.vis, count: rows.length / LROW} : {vis: p.vis, b: null, count: 0}; buf.few.set(p, out); return rows ? out : null; }
   const list = visibleOf(buf.own, buf.count, p.vis), out = {vis: p.vis, b: null, count: 0};
   if (list) { out.b = gl.createBuffer(); out.count = list.length; gl.bindVertexArray(null); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, out.b); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, list, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null); }
   buf.few.set(p, out); return list ? out : null;
@@ -3851,7 +3902,12 @@ function visibleOf(own, count, vis) {
   return list;
 }
 function drawBuf(kind, buf, p) {
-  gl.bindVertexArray(buf.vao); const few = fewOf(buf, p);
+  const few = fewOf(buf, p);
+  if (buf.rows) { // what a row has none of is nought for all its corners
+    const at = prog.line.at, x = few || buf; gl.vertexAttrib1f(at.aDash, 0); gl.vertexAttrib4f(at.aOff, 0, 0, 0, 0);
+    gl.bindVertexArray(x.vao); if (x.count) gl.drawArraysInstanced(kind, 0, 6, x.count); return;
+  }
+  gl.bindVertexArray(buf.vao);
   if (!few) return gl.drawArrays(kind, 0, buf.count);
   gl.bindVertexArray(buf.vao); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, few.b); if (few.count) gl.drawElements(kind, few.count, gl.UNSIGNED_INT, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
 }
@@ -3963,7 +4019,8 @@ function buildGeometry() {
   // Written straight into the buffer: a call with its numbers one by one for each corner took most of the time on a tower's 51,240 lines.
   const segE = [0, 0, 1, 0, 1, 1], segS = [-1, 1, 1, -1, 1, -1];
   const seg = (A, B, ia, ib, id, w, dash, L) => {
-    const F = L || lines; F.need(102); const a = F.a; let n = F.n;
+    if (!L) { lines.need(LROW); const a = lines.a, n = lines.n; a[n] = A[0]; a[n + 1] = A[1]; a[n + 2] = A[2]; a[n + 3] = B[0]; a[n + 4] = B[1]; a[n + 5] = B[2]; a[n + 6] = ia; a[n + 7] = ib; a[n + 8] = w; a[n + 9] = id; lines.n = n + LROW; return; }
+    const F = L; F.need(102); const a = F.a; let n = F.n;
     for (let k = 0; k < 6; k++, n += 17) {
       a[n] = A[0]; a[n + 1] = A[1]; a[n + 2] = A[2]; a[n + 3] = B[0]; a[n + 4] = B[1]; a[n + 5] = B[2]; a[n + 6] = ia; a[n + 7] = ib; a[n + 8] = segE[k]; a[n + 9] = segS[k]; a[n + 10] = w; a[n + 11] = id; a[n + 12] = dash || 0;
       a[n + 13] = a[n + 14] = a[n + 15] = a[n + 16] = 0;
@@ -4013,8 +4070,17 @@ function buildGeometry() {
   const split = !!shellSplit(), slots = split ? shellCorners().at : null, slot0 = points.length + meshList.length;
   const fine = areas.length > 6000 ? 1 : areas.length > 2000 ? 3 : 5;
   meshDrawn = meshWanted(); if (meshDrawn) meshIndex();
+  // The slabs and walls of a delete or an undo of frames are the very same objects with other numbers: their faces and edges are kept as they
+  // are and only numbered again. Nothing else may have changed that they are made of, and no shell results be drawn on them.
+  const whole = !devReal && !extrude && !split && !meshDrawn && !areas.some(a => a.draw || a.wstrip), stay = whole && JSON.stringify([program, extrudeA, opt.shrink, fine, look, points.length]);
+  const wasA = buildGeometry.areas; buildGeometry.areas = null;
+  const kept1 = stay && wasA && wasA.stay === stay && wasA.points === points && wasA.slabT === slabT && wasA.solidA === solidA && wasA.edges === edges && !wide.n && !wasA.wide && wasA.list.length === areas.length && areas.length > 0 && wasA.list.every((a, i) => a === areas[i]);
+  if (kept1) {
+    const by = areas[0].id - wasA.first; solidA.n = wasA.nA; edges.n = wasA.nE;
+    if (by) { for (let k = 6, a = solidA.a; k < solidA.n; k += 15) a[k] += by; for (let k = 4, a = edges.a; k < edges.n; k += 5) a[k] += by; }
+  }
   const mxyz = n => devReal && devReal.pointXyz.has(n) ? devReal.pointXyz.get(n) : pointXyz.has(n) ? pointXyz.get(n) : meshPts.get(n), midx = n => pointIdx.has(n) ? pointIdx.get(n) : meshIdx.has(n) ? meshIdx.get(n) : -1;
-  for (const a0 of areas) {
+  for (const a0 of kept1 ? [] : areas) {
     // A curved wall is drawn as strips along its curve; a floor with curved edges by its outline along them (edxLoad).
     if (a0.wstrip) { edxWallStrips(a0, tri, edge, solidA); continue; }
     const a = a0.draw ? Object.assign(Object.create(a0), {pts: a0.draw, idx: a0.didx}) : a0;
@@ -4065,12 +4131,13 @@ function buildGeometry() {
     const aw = lookWidth(a);
     for (let i = 0; i < m; i++) { const j = (i + 1) % m; edge(top[i], a.idx[i] ?? -1, top[j], a.idx[j] ?? -1, a.id); if (aw) seg(top[i], top[j], a.idx[i] ?? -1, a.idx[j] ?? -1, a.id, -aw, 0, wide); }
   }
-  buildGeometry.kept = {solidF, solidA, edges, lines}; clearTimeout(buildGeometry.let); buildGeometry.let = setTimeout(() => { buildGeometry.kept = null; }, 60000);
+  if (stay && areas.length) buildGeometry.areas = {stay, points, slabT, solidA, edges, nA: solidA.n, nE: edges.n, wide: wide.n, first: areas[0].id, list: areas};
+  buildGeometry.kept = {solidF, solidA, edges, lines}; clearTimeout(buildGeometry.let); buildGeometry.let = setTimeout(() => { buildGeometry.kept = buildGeometry.areas = null; }, 60000);
   buildGeometry.was = {solidF: solidF.n, solidA: solidA.n, edges: edges.n, lines: lines.n};
   bufs.solidF = makeBuf(prog.solid, solidF.out(), SOLID_L, bufs.solidF);
   bufs.solidA = makeBuf(prog.solid, solidA.out(), SOLID_L, bufs.solidA);
   bufs.edges = makeBuf(prog.edge, edges.out(), EDGE_L, bufs.edges);
-  bufs.lines = makeBuf(prog.line, lines.out(), LINE_L, bufs.lines);
+  bufs.lines = makeLines(lines.out(), bufs.lines);
   bufs.bare = makeBuf(prog.line, bare.out(), LINE_L, bufs.bare);
   bufs.wide = makeBuf(prog.line, wide.out(), LINE_L, bufs.wide); // the edges of floors, walls and openings given a thickness
   // The object texture is sized for the model once; each window fills it with its own colours and visibility.
@@ -4081,7 +4148,7 @@ function buildGeometry() {
 let objRows = 1, baseColour = new Uint8Array(4), objData = new Uint8Array(4);
 
 // ---- colours of the objects ----
-const sortedSections = () => [...new Set(frames.map(f => "f:" + f.section).concat(areas.map(a => "a:" + a.section)))].sort();
+const sortedSections = () => { const f = new Set(), a = new Set(); for (const o of frames) f.add(o.section); for (const o of areas) a.add(o.section); return [...[...f].map(x => "f:" + x), ...[...a].map(x => "a:" + x)].sort(); };
 const ratioOwn = ["#38b6e8", "#35c24a", "#f0d824", "#f3961c", "#e8291c"], ratioAt = [0.5, 0.7, 0.9, 1];
 let ratioCols = ratioOwn, ratioVals = ratioAt; // Options > Graphics Colors > Output changes them (lookLoad)
 const ratioStep = r => r > ratioVals[3] ? 4 : r > ratioVals[2] ? 3 : r > ratioVals[1] ? 2 : r > ratioVals[0] ? 1 : 0;
@@ -4103,7 +4170,8 @@ function buildColours() {
   const own = (kind, name) => { const v = (ownColours[kind] || {})[name]; return v === undefined || v === "" ? null : sapColorHex(v); }, devScreen = (ownColours.devices || []).find(r => r.DeviceType === "Screen") || {};
   const springs = mode === "spring" ? [...new Set(Object.values(assign.f).concat(Object.values(assign.a)).map(x => x.spr).filter(Boolean))].sort() : [];
   buildDesignView();
-  const put = (id, hex) => { const c = rgb(hex); out[id * 3] = c[0] * 255; out[id * 3 + 1] = c[1] * 255; out[id * 3 + 2] = c[2] * 255; };
+  let was = "", c3 = null, said = "", saidAs = ""; // one object after the other is mostly of the same colour and the same line in the legend
+  const put = (id, hex) => { if (hex !== was) { c3 = rgb(hex); was = hex; } const c = c3; out[id * 3] = c[0] * 255; out[id * 3 + 1] = c[1] * 255; out[id * 3 + 2] = c[2] * 255; };
   const kindName = {column: "Columns", beam: "Beams", brace: "Braces", floor: "Floors", wall: "Walls", ramp: "Ramps", opening: "Openings"};
   for (const o of frames.concat(areas)) {
     let c, label;
@@ -4118,7 +4186,7 @@ function buildColours() {
     else if (mode === "ratio") { const r = ratio.get(o.id); c = ratioColour(r) || (o.type === "a" ? (o.kind === "wall" ? T.wall : T.floor) : T.dark ? "#59636a" : "#b4bcc1"); label = o.type === "a" && r === undefined ? null : ratioLabel(r); }
     else { c = o.type === "a" ? (o.kind === "wall" ? T.wall : o.kind === "opening" && T.opening || T.floor) : !o.other && T.none && /^(none)?$/i.test(o.section || "") ? T.none : T[o.kind] || T.other; label = kindName[o.kind] || o.kind; }
     const ec = etrFrameContour(o) || etrEnergyColour(o); if (ec) { c = ec; label = null; }
-    put(o.id, c); if (label) legend.set(label, c);
+    put(o.id, c); if (label && (label !== said || c !== saidAs)) { legend.set(label, c); said = label; saidAs = c; }
   }
   baseColour = out; colourDirty = false; panes.forEach(p => p.sig = "");
 }
@@ -4128,7 +4196,7 @@ const tol = () => Math.max(size * 1e-5, 1e-6);
 function elevationOf(name) { const s = stories.find(s => s.name === name); return s ? s.elevation : typeof etv !== "undefined" && name in etv.zPlanes ? etv.zPlanes[name] : null; }
 function onLine(q, line) { return Math.abs((line.dir === "X" ? q[0] : q[1]) - line.at) <= tol() * 10; }
 function shown(o, p) {
-  if (hidden.kind.has(o.kind) || hidden.section.has(o.type + ":" + o.section) || hidden.objs.has(o.id)) return false;
+  if (hidden.kind.has(o.kind) || hidden.section.size && hidden.section.has(o.type + ":" + o.section) || hidden.objs.has(o.id)) return false;
   if (o.type === "a" && !opt.fill) return false;
   if (p.noTowers && p.noTowers.size && p.noTowers.has(etTowerOf(o.story || String(o.name).split("@").pop()))) return false;
   if (!etvInLimits(o, p) || !etvCutKeeps(p, o)) return false;
@@ -4232,7 +4300,15 @@ function auxLines(p) {
   const grids = gridsIn(p);
   // Grid lines dashed, story levels solid, in the window's own plane. Returned with where the bubbles go.
   const G = new FL(2048), L = new FL(512), S = new FL(1024), D = new FL(4096), bub = [], lev = [], s = gridSpan();
-  const seg = (Fl, A, B, dash, oa, ob) => { for (const [e, sd] of [[0, -1], [0, 1], [1, 1], [0, -1], [1, 1], [1, -1]]) Fl.push(A[0], A[1], A[2], B[0], B[1], B[2], -1, -1, e, sd, 1, -1, dash, ...(oa || [0, 0]), ...(ob || [0, 0])); };
+  const segE = [0, 0, 1, 0, 1, 1], segS = [-1, 1, 1, -1, 1, -1];
+  const seg = (Fl, A, B, dash, oa, ob) => { // written straight in: a tower's supports are some thousand lines
+    Fl.need(102); const a = Fl.a; let n = Fl.n;
+    for (let k = 0; k < 6; k++, n += 17) {
+      a[n] = A[0]; a[n + 1] = A[1]; a[n + 2] = A[2]; a[n + 3] = B[0]; a[n + 4] = B[1]; a[n + 5] = B[2]; a[n + 6] = -1; a[n + 7] = -1; a[n + 8] = segE[k]; a[n + 9] = segS[k]; a[n + 10] = 1; a[n + 11] = -1; a[n + 12] = dash;
+      a[n + 13] = oa ? oa[0] : 0; a[n + 14] = oa ? oa[1] : 0; a[n + 15] = ob ? ob[0] : 0; a[n + 16] = ob ? ob[1] : 0;
+    }
+    Fl.n = n;
+  };
   // Support symbols: drawn at a fixed size on the screen, but hidden behind the model like the model itself.
   const sym = (q, list) => { for (let i = 0; i + 1 < list.length; i += 2) seg(S, q, q, 0, list[i], list[i + 1]); };
   const zPlan = p.mode === "plan" ? elevationOf(p.story) : null;
@@ -11652,7 +11728,15 @@ function buildTree() {
   if (etnOn()) etfRWire($("tree")); // ETABS's Reports tree (File > Create Report) and its right-click menus
   markTree();
 }
-const jointsCount = () => { const k = new Set(); for (const o of frames.concat(areas)) for (const q of o.type === "f" ? [o.a, o.b] : o.pts) k.add(key(q[0], q[1], q[2])); for (const s of supports) k.add(key(...s.p)); return k.size; };
+// Counted by the joints the objects were found to stand at (load); only a place that is no joint of the model is told apart by where it is.
+const jointsCount = () => {
+  const at = new Uint8Array(points.length), k = new Set(); let n = 0;
+  const one = (i, q) => { if (i >= 0 && i < at.length) { if (!at[i]) { at[i] = 1; n++; } } else k.add(key(q[0], q[1], q[2])); };
+  for (const f of frames) { one(f.ia, f.a); one(f.ib, f.b); }
+  for (const a of areas) for (let c = 0; c < a.pts.length; c++) one(a.idx[c], a.pts[c]);
+  for (const s of supports) { const p = pointAt.get(key(...s.p)); one(p === undefined ? -1 : pointIdx.get(String(p)), s.p); }
+  return n + k.size;
+};
 const theWords = () => { const man = P.manifest || {}, any = Object.values(P.tables).some(t => t.from !== "input" && t.rows && t.rows.length && /forces|displacement|reaction|drift|modal/.test(norm(t.name))); return {analysed: any ? "Analysed: results are shown" : window.cpmLive ? "Not analysed yet (Analyze > Run Analysis)" : "No results in this pack"}; };
 function markTree() {
   const p = panes[active];
@@ -20941,10 +21025,67 @@ function eteUnion(polys) {
   // Corners on a straight run are dropped.
   return loop.filter((p, i) => { const a = loop[(i + loop.length - 1) % loop.length], b = loop[(i + 1) % loop.length]; return Math.abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) > 1e-9; });
 }
-async function eteMergeShells(userMesh) {
+const eteStoryOf = o => o.name.includes("@") ? o.name.slice(o.name.lastIndexOf("@") + 1) : "";
+// The floors of one story and section put together as far as they touch edge to edge: [[floors, outline]], those of two floors or more.
+function eteMergedAreas(floors) {
+  const groups = []; for (const o of floors) { const k = eteStoryOf(o) + "|" + o.section, g = groups.find(x => x.k === k); if (g) g.list.push(o); else groups.push({k, list: [o]}); }
+  return groups.flatMap(g => {
+    const parts = g.list.map(o => [[o], o.pts.map(p => [p[0], p[1]])]);
+    for (let again = true; again;) { again = false; for (let i = 0; i < parts.length && !again; i++) for (let j = i + 1; j < parts.length && !again; j++) { const u = eteUnion([parts[i][1], parts[j][1]]); if (u) { parts[i] = [[...parts[i][0], ...parts[j][0]], u]; parts.splice(j, 1); again = true; } } }
+    return parts;
+  }).filter(p => p[0].length > 1);
+}
+async function eteMergeShells() {
   const fl = eteFloors(); if (fl.length < 2) return hmSay("Select two floors or more that touch edge to edge.", true);
-  const u = eteUnion(fl.map(o => o.pts.map(p => [p[0], p[1]]))); if (!u) return hmSay("The selected floors do not make one outline (they must touch edge to edge, with no hole).", true);
-  if (await eteReplace(null, [[fl.map(o => o.name), [u]]], false)) hmSay(`${fl.length} floors merged into one${userMesh ? " (its user mesh is the floors it was made of: Assign > Shell > Floor Auto Mesh Options keeps the meshing)" : ""}. Edit > Undo steps back.`);
+  if (program === "sap2000") {
+    const u = eteUnion(fl.map(o => o.pts.map(p => [p[0], p[1]]))); if (!u) return hmSay("The selected areas do not make one outline (they must touch edge to edge, with no hole).", true);
+    if (await eteReplace(null, [[fl.map(o => o.name), [u]]], false)) hmSay(`${fl.length} areas merged into one. Edit > Undo steps back.`);
+    return;
+  }
+  eteMergeForm(fl);
+}
+// Merge Shells as ETABS 23.2 shows it (F6, 2026-12-31): the picture, the story and section shown, whose assignments the merged
+// area keeps, what the picture shows, and the two lists. OK merges every area the lists of all stories show.
+function eteMergeForm(fl) {
+  const areas = eteMergedAreas(fl); if (!areas.length) return hmSay("The selected floors do not make one outline with another of the same story and section (they must touch edge to edge, with no hole).", true);
+  const levels = [...new Set(fl.map(eteStoryOf))], label = s => { const at = stories.find(x => x.name === s), D = etDU("absLen"); return at ? `${s} ${+(+D.show(at.elevation)).toPrecision(7)} (${D.label})` : s; }, plain = o => o.name.replace(/@[^@]*$/, "");
+  const from = new Map(areas.map(a => [a, a[0][0]])), view = {k: 1, x: 0, y: 0}; let merged = false, at = 0, pick = 0;
+  const d = dialog("Merge Shells", `<div style="display:flex;gap:4px;margin-bottom:4px"><button data-z="1.25" title="Zoom In">&#128269;+</button><button data-z="0.8" title="Zoom Out">&#128269;&minus;</button><button data-z="0" title="Restore Full View">&#9635;</button></div>
+    <canvas id="mgC" width="800" height="300" style="display:block;background:#fff;width:800px;height:300px"></canvas>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px"><fieldset><legend>Story/Elevation and Shell Section Property to Display</legend><div class="g2"><span>Story/Elevation</span><select id="mgS">${opts(levels.map(s => [s, label(s)]), levels[0])}</select><span id="mgPl">Shell Section Property</span><select id="mgP"></select></div></fieldset>
+      <fieldset><legend>Display Options</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label><input type="checkbox" id="mgJ" checked> Show Joint ID</label><label class="dis"><input type="checkbox" disabled> Hide Common Edges</label><label><input type="checkbox" id="mgN" checked> Show Shell ID</label><label><input type="checkbox" id="mgF" checked> Fill Shells</label></div></fieldset>
+      <fieldset><legend>Use Assignments from this Area for Merged Area(s)</legend><div class="g2"><span>Apply Assignments from</span><select id="mgA"></select></div></fieldset>
+      <fieldset><legend>View:</legend><div style="display:grid;grid-template-columns:1fr 1fr"><label><input type="radio" name="mgV" value="" checked> Selected Floor Areas</label><label><input type="radio" name="mgV" value="1"> Areas Created by Merging</label></div></fieldset></div>
+    <div style="display:grid;grid-template-columns:1fr 150px;gap:0 10px"><fieldset><legend>Click to:</legend><div style="display:grid;grid-template-columns:3fr 2fr;gap:0 10px"><fieldset><legend>View Selected Floor Shell Areas</legend><div style="height:120px;overflow:auto;background:#a0a0a0"><table id="mgT1" class="mgT"></table></div></fieldset><fieldset><legend>Preview Merged Area(s)</legend><div style="height:120px;overflow:auto;background:#a0a0a0"><table id="mgT2" class="mgT"></table></div></fieldset></div></fieldset><div id="mgOk"></div></div>`,
+    [["OK", () => eteReplace(d, areas.map(a => [[from.get(a), ...a[0].filter(o => o !== from.get(a))].map(o => o.name), [a[1]]]), false).then(done => { if (done) hmSay(`${areas.reduce((n, a) => n + a[0].length, 0)} floors merged into ${areas.length}. Edit > Undo steps back.`); return done; })], ["Cancel"]], {width: 850});
+  dfInto(d, "#mgOk");
+  const story = () => q(d, "#mgS").value, inSection = o => eteStoryOf(o) === story() && o.section === q(d, "#mgP").value, shown = () => fl.filter(inSection), made = () => areas.filter(a => inSection(a[0][0]));
+  const draw = () => {
+    const cv = q(d, "#mgC"), g = cv.getContext("2d"), list = shown(), all = list.flatMap(o => o.pts); g.clearRect(0, 0, cv.width, cv.height); if (!all.length) return;
+    const xs = all.map(p => p[0]), ys = all.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), k = Math.min((cv.width - 120) / (x1 - x0 || 1), (cv.height - 50) / (y1 - y0 || 1)) * view.k;
+    const X = p => cv.width / 2 + view.x + (p[0] - (x0 + x1) / 2) * k, Y = p => cv.height / 2 + view.y - (p[1] - (y0 + y1) / 2) * k;
+    const shape = (pts, line, w, fill) => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p))); g.closePath(); if (fill) { g.fillStyle = fill; g.fill(); } g.strokeStyle = line; g.lineWidth = w; g.stroke(); };
+    const mid = pts => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length], fill = q(d, "#mgF").checked;
+    g.font = "11px Segoe UI, sans-serif"; g.textAlign = "center"; list.forEach((o, i) => shape(o.pts, "#222", 1, fill ? !merged && i === at && list.length > 1 ? "#d6dde8" : "#dedede" : ""));
+    if (merged) made().forEach((a, i) => shape(a[1], i === pick ? "#1414e0" : "#7070d0", i === pick ? 2.5 : 1.5));
+    g.fillStyle = "#4040c0"; if (q(d, "#mgN").checked) (merged ? made().map((a, i) => [String(i + 1), a[1]]) : list.map(o => [plain(o), o.pts])).forEach(([n, pts]) => { const c = mid(pts); g.fillText(n, X(c), Y(c)); });
+    g.fillStyle = "#222"; const joints = new Map(); for (const p of all) joints.set(p[0].toFixed(5) + "," + p[1].toFixed(5), p); const names = new Map(); for (const [n, p] of pointXyz) if (Math.abs(p[2] - list[0].pts[0][2]) < tol() * 10) names.set(p[0].toFixed(5) + "," + p[1].toFixed(5), n);
+    for (const [key, p] of joints) { g.fillRect(X(p) - 2, Y(p) - 2, 4, 4); if (q(d, "#mgJ").checked && names.has(key)) g.fillText(String(names.get(key)).replace(/@.*$/, ""), X(p) + 5, Y(p) + 12); }
+  };
+  const row = (cells, on, i) => `<tr data-i="${i}" style="${on ? "background:#0078d7;color:#fff" : ""}"><td>${on ? "&#9656; " : ""}${i + 1}</td>${cells.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`;
+  const tables = () => {
+    const list = shown(), m = made(); at = Math.min(at, list.length - 1); pick = Math.min(pick, Math.max(0, m.length - 1));
+    q(d, "#mgT1").innerHTML = `<tr><th></th><th>Name</th><th>Property</th></tr>` + list.map((o, i) => row([plain(o), o.section || ""], i === at, i)).join(""); q(d, "#mgT2").innerHTML = `<tr><th></th><th>Type</th></tr>` + m.map((a, i) => row(["Shell"], i === pick, i)).join("");
+    q(d, "#mgT1").querySelectorAll("[data-i]").forEach(r => r.onclick = () => { at = +r.dataset.i; look(false); }); q(d, "#mgT2").querySelectorAll("[data-i]").forEach(r => r.onclick = () => { pick = +r.dataset.i; look(true); });
+    const a = m[pick]; q(d, "#mgA").disabled = !a; q(d, "#mgA").innerHTML = a ? opts(a[0].map(o => [o.name, plain(o)]), from.get(a).name) : ""; draw();
+  };
+  const look = on => { merged = on; d.querySelectorAll("[name=mgV]").forEach(r => r.checked = !!r.value === on); tables(); };
+  const sections = () => { const s = [...new Set(fl.filter(o => eteStoryOf(o) === story()).map(o => o.section))]; q(d, "#mgP").innerHTML = opts(s.map(x => [x, x || "None"]), s[0]); q(d, "#mgP").disabled = s.length < 2; q(d, "#mgPl").classList.toggle("dis", s.length < 2); at = pick = 0; tables(); };
+  q(d, "#mgS").onchange = sections; q(d, "#mgP").onchange = () => { at = pick = 0; tables(); }; ["#mgJ", "#mgN", "#mgF"].forEach(s => q(d, s).onchange = draw);
+  q(d, "#mgA").onchange = () => { const a = made()[pick]; from.set(a, a[0].find(o => o.name === q(d, "#mgA").value)); }; d.querySelectorAll("[name=mgV]").forEach(r => r.onchange = () => look(!!r.value));
+  d.querySelectorAll("[data-z]").forEach(b => b.onclick = () => { if (+b.dataset.z) view.k *= +b.dataset.z; else { view.k = 1; view.x = view.y = 0; } draw(); });
+  const cv = q(d, "#mgC"); cv.onwheel = e => { e.preventDefault(); view.k *= e.deltaY < 0 ? 1.15 : 1 / 1.15; draw(); }; cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); cv.onpointermove = m => { view.x += m.movementX; view.y += m.movementY; draw(); }; }; cv.onpointerup = () => { cv.onpointermove = null; };
+  sections(); return d;
 }
 async function eteShellEdit(a) {
   const fl = eteFloors();
@@ -20954,7 +21095,7 @@ async function eteShellEdit(a) {
     const pairs = []; for (const o of fl) { const p = o.pts.map(q0 => [q0[0], q0[1]]), out = p.filter(x => !js.some(j => Math.hypot(j[0] - x[0], j[1] - x[1]) <= t)); if (out.length !== p.length) { if (out.length < 3) return hmSay(`${o.name} would keep fewer than three corners.`, true); pairs.push([[o.name], [out]]); } }
     if (!pairs.length) return hmSay("None of the selected joints is a corner of the selected floors.", true); return eteReplace(null, pairs, false);
   }
-  if (a === "mergeShells") return eteMergeShells(false);
+  if (a === "mergeShells") return eteMergeShells();
   // Merge Shells to Create User Mesh, Explode User Mesh to Shells, Remove User Mesh From Shell Object: the floor's
   // user mesh as ETABS keeps it (SHELLUSERMESH in the .e2k), through the user_mesh tool.
   if (a === "userMesh") return edxUserMesh("merge");
@@ -23454,12 +23595,19 @@ Object.assign(hmSapAssignForms, {jPatterns: () => hmSapAssignJointPatterns(), gr
 // 00 picture); each item opens ETABS's own form ("eta:<key>", etaAssignForms), drawn from the pictures of that form. What
 // the .e2k has no keyword for is kept as rows of ETABS's own assignment tables (Core AssignTables), which go into ETABS
 // through its database tables. ----
+// Looked for once after each change of the model: the menus are made several times for the lists beside the picture, and going over a
+// tower's 51,240 frames each time held the window up for 0.1 s after an edit (Ahmed 2026-12-31: under 0.3 s).
+function anyHinge() {
+  const at = anyHinge.at; if (at && at.of === assign.f && at.stamp === geometryStamp) return at.any;
+  let any = false; for (const n in assign.f || {}) { const x = assign.f[n]; if (x.hin && x.hin.length) { any = true; break; } }
+  anyHinge.at = {of: assign.f, stamp: geometryStamp, any}; return any;
+}
 function hmEtabsAssignMenu() {
   const any = sel.size > 0 || selJ.size > 0, it = (label, key, off) => [label, "m:eta:" + key, "", !!off];
   return [
     ["Joint", [it("Restraints...", "jRestraints"), it("Springs...", "jSprings"), it("Diaphragms...", "jDiaphragms"), it("Panel Zone...", "jPanelZone"), 0, it("Additional Mass...", "jMass"), it("Joint Floor Meshing Options...", "jFloorMesh")]],
     ["Frame", [it("Section Property...", "fSection"), it("Property Modifiers...", "fModifiers"), 0, it("Releases/Partial Fixity...", "fReleases"), it("End Length Offsets...", "fOffsets"), it("Insertion Point...", "fInsertion"), 0,
-      it("Local Axes...", "fAxes"), 0, it("Output Stations...", "fStations"), 0, it("Tension/Compression Limits...", "fTCLimits"), it("Hinges...", "fHinges", !hmSelected("f").length), ...(Object.values(assign.f || {}).some(x => x.hin && x.hin.length) ? [it("Hinge Overwrites...", "fHingeOw", !hmSelected("f").length)] : []), 0, it("Line Springs...", "fSprings"), it("Additional Mass...", "fMass"), 0,
+      it("Local Axes...", "fAxes"), 0, it("Output Stations...", "fStations"), 0, it("Tension/Compression Limits...", "fTCLimits"), it("Hinges...", "fHinges", !hmSelected("f").length), ...(anyHinge() ? [it("Hinge Overwrites...", "fHingeOw", !hmSelected("f").length)] : []), 0, it("Line Springs...", "fSprings"), it("Additional Mass...", "fMass"), 0,
       it("Pier Label...", "fPier"), it("Spandrel Label...", "fSpandrel"), 0, it("Frame Auto Mesh Options...", "fAutoMesh"), it("Frame Floor Meshing Options...", "fFloorMesh"), 0,
       it("Moment Frame Beam Connection Type...", "fBeamConn"), it("Column Splice Overwrite...", "fSplice"), it("Nonprismatic Property Parameters...", "fNonprismatic"), 0,
       it("Material Overwrite...", "fMaterial"), it("Column/Brace Rebar Ratio for Creep Analysis...", "fCreep"), it("Floor Cracking...", "fCracking")]],
@@ -25035,7 +25183,7 @@ async function etaShellSection(kind) {
   // ETABS highlights the first item of the list (Deck1 in Shell Deck Section.jpg, None in the Slab and Wall pictures) unless the
   // selected shell has a section of this kind; etaListForm falls back to the first item.
   return etaListForm(`Shell Assignment - ${title} Section`, title + "s", list, f.o.section && f.o.section !== "None" ? f.o.section : "", () => modelAct(kind === "slab" ? "shellSections" : kind === "deck" ? "decks" : "wallSections"),
-    async v => { const n = etaShells(); if (!etaNeed(n, "shells")) return false; if (v === "None") { hmSay("ETABS keeps a section on each shell: pick a section, or delete the shell.", true); return false; } return etaDone(await hmRun("set_section", {areas: n, section: v})); });
+    async v => { const n = etaShells(); if (!etaNeed(n, "shells")) return false; return etaDone(await hmRun("set_section", {areas: n, section: v})); });
 }
 // Shell Assignment - Openings: Opening Types, Not an Opening or Opening.
 async function etaShellOpenings() {
@@ -27880,12 +28028,14 @@ async function hmMaterial(m, after, copy, preset) {
       [["OK", n => { setRow("General", {...row("General"), Notes: q(n, "#nT").value}); }], ["Cancel"]], {width: 420});
   };
   // Orthotropic: E1-E3, U12-U23, A1-A3 and G12-G23, the fields of the program's Basic Mechanical Properties table.
+  // Laid out as ETABS 23.2's Material Mechanical Property Data (F3, 2026-12-31): one column, E, G, A, U; a G not given yet is E / 2(1 + U).
   q(d, "#mMech").onclick = () => {
-    const r = row("Basic Mechanical Properties"), n = k => `<input data-k="${k}" type="number" step="any" value="${esc(r[k] ?? (k[0] === "E" ? V.E ?? "" : k[0] === "U" ? V.U ?? "" : k[0] === "A" ? V.A ?? "" : ""))}">`;
-    const grid = (head, ks, unit) => `<fieldset><legend>${head}</legend><div class="ex3">${ks.map(k => `<span>${k}</span>${n(k)}`).join("")}<span class="un" style="grid-column:1/-1;text-align:right">${unit}</span></div></fieldset>`;
-    dialog("Mechanical Property Data", `<fieldset><legend>Material Name and Type</legend><div class="ex"><span>Material Name</span><input class="grey w2" readonly value="${esc(name())}"><span></span><span>Material Type</span><input class="grey w2" readonly value="${esc(type())}, Orthotropic"><span></span></div></fieldset>
-      ${grid("Modulus of Elasticity", ["E1", "E2", "E3"], stress)}${grid("Poisson's Ratio", ["U12", "U13", "U23"], "")}${grid("Coefficient of Thermal Expansion", ["A1", "A2", "A3"], "1/" + tempUnit(u))}${grid("Shear Modulus", ["G12", "G13", "G23"], stress)}`,
-      [["OK", f => { const o = {...row("Basic Mechanical Properties")}; f.querySelectorAll("[data-k]").forEach(x => o[x.dataset.k] = x.value.trim()); setRow("Basic Mechanical Properties", o); const e1 = parseFloat(o.E1); if (isFinite(e1)) { V.E = e1; q(d, "#mE").value = DS.show(e1); } }], ["Cancel"]], {width: 470});
+    const r = row("Basic Mechanical Properties"), e = DS.back(q(d, "#mE").value), nu = parseFloat(q(d, "#mU").value), start = {E: e, U: isFinite(nu) ? nu : "", A: q(d, "#mA").value, G: isFinite(e) && isFinite(nu) ? e / (2 * (1 + nu)) : ""};
+    const pressed = k => /^[EG]/.test(k), box = (k, unit) => { const v = r[k] ?? start[k[0]] ?? ""; return `<span>${k}</span><input data-k="${k}" type="number" step="any" value="${esc(pressed(k) ? DS.show(v) : v)}"><span class="un">${esc(unit)}</span>`; };
+    const grid = (head, ks, unit) => `<fieldset><legend>${head}</legend><div style="display:grid;grid-template-columns:34px 110px auto;gap:5px 6px;align-items:center;justify-content:start">${ks.map(k => box(k, unit)).join("")}</div></fieldset>`;
+    dfInto(dialog("Material Mechanical Property Data", `<fieldset><legend>Material Name and Type</legend><div class="ex"><span>Material Name</span><input class="grey w2" readonly value="${esc(name())}"><span></span><span>Material Type</span><input class="grey w2" readonly value="${esc(type())}, Orthotropic"><span></span></div></fieldset>
+      <div style="display:grid;grid-template-columns:270px 1fr"><div>${grid("Modulus of Elasticity", ["E1", "E2", "E3"], DS.label)}${grid("Shear Modulus", ["G12", "G13", "G23"], DS.label)}${grid("Coefficient of Thermal Expansion", ["A1", "A2", "A3"], "1/" + tempUnit(u))}${grid("Poisson's Ratio", ["U12", "U13", "U23"], "")}</div><div id="mmOk" style="align-self:end"></div></div>`,
+      [["OK", f => { const o = {...row("Basic Mechanical Properties")}; f.querySelectorAll("[data-k]").forEach(x => o[x.dataset.k] = pressed(x.dataset.k) ? String(DS.back(x.value.trim())) : x.value.trim()); setRow("Basic Mechanical Properties", o); const e1 = parseFloat(o.E1); if (isFinite(e1)) { V.E = e1; q(d, "#mE").value = DS.show(e1); } }], ["Cancel"]], {width: 430}), "#mmOk");
   };
   q(d, "#mDes").onclick = () => hmMaterialDesign(type(), st, V, row, setRow, stress, name(), symLabel());
   q(d, "#mNl").onclick = () => hmMaterialNonlinear(type(), st, V, row, setRow, pd, name(), symLabel());
@@ -28332,13 +28482,155 @@ function hmMaterialNonlinear(type, st, V, row, setRow, pd, name, typeLabel) {
   showH();
   return t;
 }
-// The time dependence codes' parameters, by the names ETABS's Time Dependent Properties form gives them.
+// Time Dependent Properties for Concrete as ETABS 23.2 shows them (its pictures F2, 2026-12-31): each type's boxes with their words,
+// units and starting values. [field, label, start, unit after the box, or the words of its list as [table's word, shown]].
 // What SAP2000 26.3 starts JTG D62 and Eurocode 2-2023 with: the values its own .SDB (P01) holds for a concrete that does not use them.
-const matTimeStart = {"JTG D62-2004": {RelHumid: "50", ShrinkStart: "0", CementCoeff: "0.25"}, "Eurocode 2-2023": {RelHumid: "50", ShrinkStart: "0"}};
-const matTimeLabels = {NotionSize: "Notional Size", RelHumid: "Relative Humidity, %", ShrinkStart: "Shrinkage Start Age, days", CementCoeff: "Cement Type Coefficient", BetaSC: "Shrinkage Coefficient, Bsc", CementType: "Cement Type",
-  LtwtGrade: "Lightweight Concrete Grade", LtwtDensity: "Lightweight Concrete Density", A: "Constant, a", Beta: "Constant, β", CuringType: "Curing Type", Slump: "Concrete Slump", FineAgg: "Fine Aggregate, %", AirContent: "Air Content, %",
-  CementCont: "Cement Content", CompFactA: "Compressive Strength Factor, a", CompFactB: "Compressive Strength Factor, b", CreepCoeff: "Basic Creep Coefficient", Environment: "Environment", DryShrink: "Final Drying Basic Shrinkage Strain",
-  StrDevParam: "Strength Development Parameter, s", Correction: "Correction Term", DeltaF: "Maximum Strength Increase, Δf", AggTypeFact: "Aggregate Type Factor"};
+// The words of the lists are the ones ETABS's own table descriptions give.
+const matCements = ["32.5N", "32.5R", "42.5N", "42.5R", "52.5N", "52.5R"];
+// The lightweight grades of ETABS 23.2, its tables' own words (TD1, 2027-01-01); SAP2000's were not seen, so its box stays typed.
+const matTimeGrades = {"CEB-FIP 2010": ["LC8 to LC16", "LC20 to LC80"], "Eurocode 2-2004": ["LC 20/22 and higher", "LC 16/18 and lower"]};
+const matTimeForm = (() => {
+  const rh = ["RelHumid", "Relative Humidity, %", "50", "%"], start = ["ShrinkStart", "Shrinkage Start Age, days", "0"], dens = ["LtwtDensity", "Lightweight Oven-dry Density, kg/m3", "2200"], grade = ["LtwtGrade", "Lightweight Concrete Grade", ""];
+  const ec = [rh, start, ["CementType", "Cement Type", "Class R", ["Class R", "Class N", "Class S"]], grade, dens];
+  const as = [["CompFactA", "Compressive Strength Factor, a", "2.3"], ["CompFactB", "Compressive Strength Factor, Beta", "0.92"], ["CreepCoeff", "Basic Creep Coefficient", "4.2"],
+    ["Environment", "Environment", "Temperate Inland", ["Arid", "Interior", "Temperate Inland", "Tropical/Near-coastal"]], ["DryShrink", "Basic Drying Shrinkage Strain", "0.0008"]];
+  return {"CEB-FIP 90": [["CementCoeff", "Cement Type Coefficient", "0.25"], rh, ["NotionSize", "Notional Size", ""], ["BetaSC", "Shrinkage Coefficient, Bsc", "5"], start],
+    "ACI 209R-92": [rh, start, ["A", "Compressive Strength Factor, a", "2.3"], ["Beta", "Compressive Strength Factor, Beta", "0.92"], ["CuringType", "Curing Type", "Moist", [["Moist", "Moist Cure"], ["Steam", "Steam Cure"]]],
+      ["Slump", "Slump", "length", "length"], ["FineAgg", "Fine Aggregate Percentage", "50", "%"], ["AirContent", "Air Content", "6", "%"], ["CementCont", "Cement Content, lb/yd3", "700"]],
+    "AS 3600-2009": as, "AS 3600-2018": as, "CEB-FIP 2010": [rh, start, ["CementType", "Cement Type", "42.5N", matCements], grade, dens], "Eurocode 2-2004": ec, "Eurocode 2-2023": ec,
+    "JTG D62-2004": [rh, start, ["CementCoeff", "Cement Type Coefficient", "0.25"]],
+    "GL2000": [rh, start, ["CementType", "Cement Type", "Type II", ["Type I", "Type II", "Type III", "User Defined"]], ["StrDevParam", "Strength-Development Parameter, s", "0.4"], ["Correction", "Correction Term, k", "0.75"]],
+    "NZS 3101-2006": [["DeltaF", "Delta f Mean Strength, MPa (CEB-FIP 2010)", "10"], ["CementType", "Cement Type (CEB-FIP 2010)", "42.5N", matCements], rh, ["CreepCoeff", "Basic Creep Coefficient", "4.2"], ["AggTypeFact", "Aggregate Type Factor, k6", "1"], ["DryShrink", "Basic Drying Shrinkage Strain", "0.0008"]]};
+})();
+// One curve of ETABS's Material Property Time Dependence Plot: [days, value] at its own 73 times (nine in each tenfold step),
+// for the codes and items whose numbers were set against ETABS's own; anything else gives null. fc and E in MPa, h (notional size) in mm.
+// 4000Psi in ETABS 23.2 at 10,000 days, h 300 mm, loaded at 7 days: CEB-FIP 90 f'cm 45.08, E 27979.38, creep 3.06413, shrinkage
+// 0.000511; ACI 209R-92 f'cm 29.97, E 25910.49, creep 1.475267. ACI's shrinkage came out 1% high, so it is not drawn.
+// CEB-FIP MC90 2.1.6.1, 2.1.6.3, 2.1.6.4.3 and 2.1.6.4.4; ACI 209R-92 2.2.1, 2.4 and 2.5 to 2.6.
+const matTimeItems = ["Mean Strength, f'cm", "Stiffness, E", "Creep Coefficient", "Shrinkage Strain"];
+function matTimeCurve(code, item, v, fc, E, h, t0, from, to) {
+  const at = [0]; for (let k = -4; k <= 4; k++) for (let n = 1; n < 10; n++) { const t = +(n * Math.pow(10, k)).toPrecision(12); if (t > 1e-4) at.push(t); }
+  const times = [from, ...at.filter(t => t > from && t < to), to], n = k => parseFloat(v[k]), rh = n("RelHumid"), P = Math.pow;
+  const on = (f, lo) => { const pts = times.map(t => [t, f(Math.max(t, lo || 0))]); return pts.every(p => isFinite(p[1])) ? pts : null; };
+  if (!(to > from && fc > 0)) return null;
+  if (code === "CEB-FIP 90") {
+    const fcm = fc + 8, b = t => t > 0 ? Math.exp(n("CementCoeff") * (1 - Math.sqrt(28 / t))) : 0;
+    if (item === matTimeItems[0]) return on(t => b(t) * fcm);
+    if (item === matTimeItems[1]) return on(t => Math.sqrt(b(t)) * E);
+    if (!(h > 0)) return null;
+    if (item === matTimeItems[2]) {
+      const k = (1 + (1 - rh / 100) / (0.46 * Math.cbrt(h / 100))) * 5.3 / Math.sqrt(fcm / 10) / (0.1 + P(t0, 0.2)), bh = Math.min(1500, 150 * (1 + P(1.2 * rh / 100, 18)) * h / 100 + 250);
+      return on(t => t > t0 ? k * P((t - t0) / (bh + t - t0), 0.3) : 0);
+    }
+    const s = n("ShrinkStart"), e = (160 + 10 * n("BetaSC") * (9 - fcm / 10)) * 1e-6, r = rh < 99 ? 1.55 * (1 - P(rh / 100, 3)) : -0.25;
+    return on(t => t > s ? e * r * Math.sqrt((t - s) / (350 * P(h / 100, 2) + t - s)) : 0);
+  }
+  if (code === "ACI 209R-92") {
+    const g = t => t / (n("A") + n("Beta") * t);
+    if (item === matTimeItems[0]) return on(t => g(t) * fc, 0.001);
+    if (item === matTimeItems[1]) return on(t => Math.sqrt(g(t)) * E, 0.001);
+    // Only what was seen equal: moist cured and loaded at 7 days, in 40% humidity or more (the age, curing and dry air factors were not).
+    if (item !== matTimeItems[2] || v.CuringType === "Steam" || t0 !== 7 || rh < 40 || !(h > 0)) return null;
+    const k = 2.35 * (1.27 - 0.0067 * rh) * 2 / 3 * (1 + 1.13 * Math.exp(-0.0213 * h / 2)) * (0.82 + 0.067 * n("SlumpIn")) * (0.88 + 0.0024 * n("FineAgg")) * Math.max(1, 0.46 + 0.09 * n("AirContent"));
+    return on(t => t > t0 ? k * P(t - t0, 0.6) / (10 + P(t - t0, 0.6)) : 0);
+  }
+  return null;
+}
+// A curve as these forms of ETABS draw it: a white square of ten by ten divisions, the curve in blue, its points as diamonds.
+function matTimeDraw(cv, pts, xl, yl, marks) {
+  const g = cv.getContext("2d"), W = cv.width, H = cv.height, L = 62, R = 38, T = 22, B = 44;
+  g.fillStyle = marks ? "#f0f0f0" : "#d4d4d4"; g.fillRect(0, 0, W, H); if (!pts || !pts.length) return;
+  const nice = v => { const e = Math.pow(10, Math.floor(Math.log10(v))); return [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map(k => k * e).find(k => k >= v * 0.999999); };
+  const ys = pts.map(p => p[1]), most = Math.max(...ys), least = Math.min(...ys), x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0]));
+  const top = most > 0 ? nice(most) : least < 0 ? 0 : 6e-6, low = least < 0 ? -nice(-least) : most > 0 ? 0 : -6e-6, right = x0 === 0 ? nice(x1 || 1) : x1 > x0 ? x1 : x0 + 1;
+  const X = x => L + (x - x0) / (right - x0) * (W - L - R), Y = y => H - B - (y - low) / (top - low) * (H - T - B);
+  const scale = v => v >= 1e4 ? 3 : v < 0.01 ? -6 : 0, sy = scale(Math.max(top, -low)), sx = scale(right) > 0 ? 3 : 0, text = (v, all) => v.toFixed(all >= 100 ? 0 : all >= 10 ? 1 : 2);
+  g.fillStyle = "#fff"; g.fillRect(L, T, W - L - R, H - T - B); g.strokeStyle = "#d0d0d0"; g.lineWidth = 1; g.fillStyle = "#222"; g.font = "10px Segoe UI, sans-serif";
+  for (let i = 0; i <= 10; i++) {
+    const x = x0 + (right - x0) * i / 10, y = low + (top - low) * i / 10, a = Math.round(X(x)) + 0.5, b = Math.round(Y(y)) + 0.5;
+    g.beginPath(); g.moveTo(a, T); g.lineTo(a, H - B); g.moveTo(L, b); g.lineTo(W - R, b); g.stroke();
+    g.textAlign = "center"; g.fillText(text(x / Math.pow(10, sx), right / Math.pow(10, sx)), a, H - B + 13); g.textAlign = "right"; g.fillText(text(y / Math.pow(10, sy), Math.max(top, -low) / Math.pow(10, sy)), L - 4, b + 3);
+  }
+  g.textAlign = "left"; if (sx) g.fillText("E+3", W - R + 11, H - B + 13); if (sy) g.fillText(sy > 0 ? "E+3" : "E-6", L - 30, T - 8);
+  g.font = "bold 12px Segoe UI, sans-serif"; g.textAlign = "center"; g.fillText(xl, (L + W - R) / 2, H - 10); g.save(); g.translate(14, (T + H - B) / 2); g.rotate(-Math.PI / 2); g.fillText(yl, 0, 0); g.restore();
+  g.strokeStyle = g.fillStyle = "#00f"; g.lineWidth = 1.3; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke();
+  if (marks) for (const p of pts) { const a = X(p[0]), b = Y(p[1]); g.beginPath(); g.moveTo(a - 3, b); g.lineTo(a, b - 3); g.lineTo(a + 3, b); g.lineTo(a, b + 3); g.fill(); }
+}
+const matNameBox = (name, typeLabel) => `<fieldset><legend>Material Name and Type</legend><div class="ex ex2"><span>Material Name</span><input class="grey" readonly value="${esc(name || "")}"><span>Material Type</span><input class="grey" readonly value="${esc(typeLabel || "Concrete, Isotropic")}"></div></fieldset>`;
+// Material Property Time Dependence Plot: the time range, the item, and the curve with its greatest and least value.
+function matTimePlot(code, v, fc, E, name, typeLabel) {
+  const len = etDU("secLen"), S = etDU("stress"), u = hmU(), mpa = toModel(u, 1000, 1, 2), mm = (uLen[u.l] || 1) / 1000;
+  const d = dialog("Material Property Time Dependence Plot", `${matNameBox(name, typeLabel)}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px"><fieldset><legend>Time Range to Plot</legend><div style="display:grid;grid-template-columns:50px 90px auto;gap:5px 6px;align-items:center"><span>From</span><input id="tpA" value="0"><span>Days</span><span>To</span><input id="tpB" value="10000"><span>Days</span></div></fieldset>
+    <fieldset style="min-height:104px"><legend>Select Item to Display</legend><div style="display:grid;grid-template-columns:96px 80px auto;gap:5px 6px;align-items:center"><select id="tpI" style="grid-column:1/-1">${opts(matTimeItems, matTimeItems[0])}</select>
+      <span data-i="h">Notional Size</span><input id="tpH" data-i="h" value="${len.show(300 * mm)}"><span data-i="h">${esc(len.label)}</span><span data-i="t">Age at Loading</span><input id="tpT" data-i="t" value="7"><span data-i="t">Days</span></div></fieldset></div>
+    <fieldset class="nolg"><canvas id="tpC" width="500" height="290" style="width:500px;height:290px;display:block;margin:auto"></canvas><div id="tpM" style="font-size:11px;min-height:16px"></div></fieldset>`, [["Done"]], {width: 560});
+  const draw = () => {
+    const item = q(d, "#tpI").value, at = matTimeItems.indexOf(item), n = s => fnum(d, s);
+    d.querySelectorAll("[data-i=h]").forEach(x => x.hidden = at < 2); d.querySelectorAll("[data-i=t]").forEach(x => x.hidden = at !== 2);
+    const own = matTimeCurve(code, item, {...v, SlumpIn: v.Slump / (uLen[u.l] || 1) * 39.37007874}, fc / mpa, E / mpa, len.back(n("#tpH")) / mm, n("#tpT"), n("#tpA"), n("#tpB"));
+    const pts = own && own.map(p => [p[0], at < 2 ? S.show(p[1] * mpa) : p[1]]);
+    matTimeDraw(q(d, "#tpC"), pts, "Time, Days", [`f'cm (${S.label})`, `Stiffness, E (${S.label})`, "Creep Coefficient", "Shrinkage Strain"][at], true);
+    if (!pts) { q(d, "#tpM").textContent = `The Engine does not draw this curve of ${code} with these values: it was not set against the program's own. The values stay as typed.`; return; }
+    const hi = pts.reduce((a, p) => p[1] > a[1] ? p : a), lo = pts.reduce((a, p) => p[1] < a[1] ? p : a), t = x => at < 2 ? +x.toFixed(2) : +x.toFixed(6);
+    q(d, "#tpM").textContent = `Max: (${hi[0]}, ${t(hi[1])})   Min: (${lo[0]}, ${t(lo[1])})`;
+  };
+  ["#tpA", "#tpB", "#tpH", "#tpT"].forEach(s => q(d, s).onchange = draw); q(d, "#tpI").onchange = draw; draw();
+  return d;
+}
+// The User type's three curves, each in a form of its own. usr: {stiff: [[age, multiplier]], shrink: {a, b, ho, pts}, creep: {a, b, ho, ages: [[age, pts]]}}.
+function matTimeUser(st) {
+  const u = hmU(), rows = k => st.tables["Time Dependence - User " + k] || [], ho = String(fromMetres(u, 0.1)), two = (r, a, b) => r.filter(x => x[a] != null || x[b] != null).map(x => [x[a] ?? "0", x[b] ?? "0"]);
+  const head = r => { const of = k => (r.find(x => x[k] != null) || {})[k]; return {a: of("A") ?? "1", b: of("B") ?? "1", ho: of("Ho") ?? ho}; };
+  const s = rows("Stiffness"), h = rows("Shrinkage"), c = rows("Creep"), ages = [...new Set(c.map(x => x.AgeAtLoad ?? "1"))], or = (p, d) => p.length ? p : d;
+  return {stiff: or(two(s, "Age", "Multiplier"), [["28", "1"]]), shrink: {...head(h), pts: or(two(h, "Age", "ShrinkStrn"), [["0", "0"]])},
+    creep: {...head(c), ages: or(ages.map(a => [a, or(two(c.filter(x => (x.AgeAtLoad ?? "1") === a), "Days", "CreepCoeff"), [["0", "0"]])]), [["1", [["0", "0"]]]])}};
+}
+const matTimeUserRows = usr => ({"User Stiffness": usr.stiff.map(p => ({Age: p[0], Multiplier: p[1]})), "User Shrinkage": usr.shrink.pts.map(p => ({A: usr.shrink.a, B: usr.shrink.b, Ho: usr.shrink.ho, Age: p[0], ShrinkStrn: p[1]})),
+  "User Creep": usr.creep.ages.flatMap(([age, pts]) => pts.map(p => ({A: usr.creep.a, B: usr.creep.b, Ho: usr.creep.ho, AgeAtLoad: age, Days: p[0], CreepCoeff: p[1]})))});
+function matTimeUserForm(what, usr, name, E, done) {
+  const len = etDU("secLen"), S = etDU("stress"), title = "Time Dependent Properties for Concrete - User ";
+  const general = more => `<fieldset><legend>General</legend><div class="ex"><span>Material Name</span><input class="grey" readonly value="${esc(name || "")}"><span></span>${more}</div></fieldset>`;
+  const scaling = o => `<fieldset><legend>Notional Size Scaling (for notional size h)</legend><div>Scale Factor = a + b * exp(-h / ho)</div><div style="display:flex;gap:6px;align-items:center;margin-top:4px">a <input id="tuA" style="width:56px" value="${esc(o.a)}"> b <input id="tuB" style="width:56px" value="${esc(o.b)}"> ho <input id="tuH" style="width:56px" value="${len.show(o.ho)}"> ${esc(len.label)}</div></fieldset>`;
+  const scaled = (d, o) => { const a = fnum(d, "#tuA"), b = fnum(d, "#tuB"), h = len.back(fnum(d, "#tuH")); if (!(isFinite(a) && isFinite(b) && h > 0)) { formError(d, "Enter numbers for a and b, and ho above 0."); return null; } return {...o, a: String(a), b: String(b), ho: String(h)}; };
+  // The curve form: General and Curve Data on the left, the plot on the right.
+  const curve = (head, top, cols, plotTitle, yl, start, show, take) => {
+    let pts = start.map(p => p.slice()), at = 0;
+    const d = dialog(title + head, `<div class="tuF" style="display:grid;grid-template-columns:330px 1fr;gap:0 10px"><div>${top}<fieldset><legend>Curve Data</legend><div style="display:grid;grid-template-columns:1fr auto;gap:10px"><div style="height:170px;overflow:auto;background:#a0a0a0;border:1px solid #888"><table id="tuT" style="border-collapse:collapse;background:#fff;width:100%"></table></div>
+        <div style="display:flex;flex-direction:column;gap:6px"><button id="tuN">Add New</button><button id="tuD">Delete</button><span style="flex:1"></span><button id="tuS">Sort</button><button id="tuC">Check</button></div></div></fieldset></div>
+      <fieldset><legend>${esc(plotTitle)}</legend><canvas id="tuP" width="400" height="290" style="display:block"></canvas></fieldset></div>`,
+      [["OK", d => { const bad = wrong(); if (bad) { formError(d, bad); return false; } return take(d, pts.map(p => p.map(v => String(parseFloat(v))))); }], ["Cancel"]], {width: 810});
+    const wrong = () => pts.some(p => p.some(v => !isFinite(parseFloat(v)))) ? "Enter a number in every box." : pts.some((p, i) => i && parseFloat(p[0]) <= parseFloat(pts[i - 1][0])) ? `The ${cols[0].toLowerCase()} must increase from row to row: press Sort, or correct it.` : "";
+    const plot = () => { const ok = pts.map(p => p.map(parseFloat)).filter(p => p.every(isFinite)).sort((a, b) => a[0] - b[0]); matTimeDraw(q(d, "#tuP"), ok.length === 1 ? [[0, show(ok[0][1])], [Math.max(1, ok[0][0] * 1.1), show(ok[0][1])]] : ok.map(p => [p[0], show(p[1])]), "Time, days", yl); };
+    const fill = () => {
+      q(d, "#tuT").innerHTML = `<tr>${cols.map(c => `<th style="font-weight:400;border:1px solid #888;background:#e8e8e8">${esc(c)}</th>`).join("")}</tr>` + pts.map((p, i) => `<tr>${p.map((v, k) => `<td style="border:1px solid #bbb;padding:0${i === at ? ";background:#cce4f7" : ""}"><input data-r="${i}" data-c="${k}" value="${esc(v)}" style="width:100%;box-sizing:border-box;border:0;background:transparent"></td>`).join("")}</tr>`).join("");
+      q(d, "#tuT").querySelectorAll("input").forEach(x => { x.onfocus = () => { at = +x.dataset.r; q(d, "#tuT").querySelectorAll("td").forEach(c => c.style.background = c.firstChild.dataset.r === x.dataset.r ? "#cce4f7" : ""); }; x.onchange = () => { pts[+x.dataset.r][+x.dataset.c] = x.value.trim(); formError(d, ""); plot(); }; });
+      q(d, "#tuD").disabled = q(d, "#tuS").disabled = q(d, "#tuC").disabled = pts.length < 2; plot();
+    };
+    q(d, "#tuN").onclick = () => { const l = pts[pts.length - 1]; pts.push([String((parseFloat(l[0]) || 0) + 1), l[1]]); at = pts.length - 1; fill(); };
+    q(d, "#tuD").onclick = () => { pts.splice(at, 1); at = Math.min(at, pts.length - 1); fill(); };
+    q(d, "#tuS").onclick = () => { pts.sort((a, b) => parseFloat(a[0]) - parseFloat(b[0])); fill(); };
+    q(d, "#tuC").onclick = () => formError(d, wrong() || "The curve is in order.");
+    fill(); return d;
+  };
+  if (what === "stiff") return curve("Stiffness Curve", general(`<span>Modulus of Elasticity, E</span><input class="grey" readonly value="${S.show(E)}"><span class="un">${esc(S.label)}</span>`), ["Age, days", "Stiffness Multiplier"], "Plot of Stiffness, E versus Time", `Stiffness, ${S.label}`, usr.stiff, v => S.show(v * (E || 1)), (d, p) => done({...usr, stiff: p}));
+  if (what === "shrink") return curve("Shrinkage Strain", general("") + scaling(usr.shrink), ["Age, days", "Shrinkage Strain"], "Plot of Shrinkage Strain versus Time", "Shrinkage Strain", usr.shrink.pts, v => v, (d, p) => { const o = scaled(d, usr.shrink); if (!o) return false; done({...usr, shrink: {...o, pts: p}}); });
+  let ages = usr.creep.ages.map(([a, p]) => [a, p]);
+  const d = dialog(title + "Creep", `${general("")}${scaling(usr.creep)}<fieldset><legend>Age at Loading</legend><div style="display:grid;grid-template-columns:110px 1fr;gap:12px"><select id="tuL" size="6"></select><div style="display:flex;flex-direction:column;gap:6px"><button id="tuN">Add New Age...</button><button id="tuK">Add Copy of Age...</button><button id="tuM">Modify/Show Age...</button><button id="tuX">Delete Age</button></div></div></fieldset>`,
+    [["OK", d => { const o = scaled(d, usr.creep); if (!o) return false; done({...usr, creep: {...o, ages}}); }], ["Cancel"]], {width: 360});
+  const list = q(d, "#tuL"), fill = i => { list.innerHTML = ages.map(a => `<option>${esc(a[0])}</option>`).join(""); list.selectedIndex = Math.max(0, Math.min(i, ages.length - 1)); q(d, "#tuX").disabled = ages.length < 2; };
+  // One age's creep: replaces the age at i, or adds one where i is -1.
+  const open = (i, age, pts) => curve("Creep Coefficient", general(`<span>Age at Loading</span><input id="tuG" value="${esc(age)}"><span class="un">days</span>`), ["Days Since Loading", "Creep Coefficient"], "Plot of Creep Coefficient versus Time", "Creep Coefficient", pts, v => v, (f, p) => {
+    const a = fnum(f, "#tuG"); if (!(a >= 0)) { formError(f, "Enter the age at loading in days."); return false; }
+    if (ages.some((x, k) => k !== i && parseFloat(x[0]) === a)) { formError(f, `There is a curve for age ${a} already.`); return false; }
+    if (i < 0) ages.push([String(a), p]); else ages[i] = [String(a), p];
+    ages.sort((x, y) => parseFloat(x[0]) - parseFloat(y[0])); fill(ages.findIndex(x => x[0] === String(a)));
+  });
+  const next = () => String(Math.max(...ages.map(a => parseFloat(a[0]))) + 1), now = () => list.selectedIndex;
+  q(d, "#tuN").onclick = () => open(-1, next(), [["0", "0"]]); q(d, "#tuK").onclick = () => open(-1, next(), ages[now()][1]); q(d, "#tuM").onclick = list.ondblclick = () => open(now(), ages[now()][0], ages[now()][1]);
+  q(d, "#tuX").onclick = () => { const i = now(); ages.splice(i, 1); fill(i); };
+  fill(0); return d;
+}
 function hmMaterialTime(st, row, setRow, pd, name, typeLabel) {
   // ETABS 23.2's Time Dependent Properties for Concrete: Material Name and Type, Time Dependence Considered For (Item,
   // Factor), Creep Analysis Type on the left; Time Dependent Type and the type's Parameters on the right; Show Plot...
@@ -28350,55 +28642,65 @@ function hmMaterialTime(st, row, setRow, pd, name, typeLabel) {
   const t = dialog("Time Dependent Properties for Concrete", `<div class="nl2 td">
     <div><fieldset><legend>Material Name and Type</legend><div class="ex ex2"><span>Material Name</span><input class="grey" readonly value="${esc(name || "")}"><span>Material Type</span><input class="grey" readonly value="${esc(typeLabel || "Concrete, Isotropic")}"></div></fieldset>
     <fieldset><legend>Time Dependence Considered For</legend><div class="tdc"><u>Item</u><u>Factor</u>
-      <label><input id="tE" type="checkbox" ${c.TimeE === "Yes" ? "checked" : ""}> Compressive Strength and Stiffness ${program === "safe" ? `<span style="display:block;padding-left:22px">(Modulus of Elasticity)</span>` : "(Modulus of Elasticity)"}</label><input id="tEf" type="number" step="any" value="${esc(c.EFact || "1")}">
+      <label><input id="tE" type="checkbox" ${c.TimeE === "Yes" ? "checked" : ""}> Compressive Strength and Stiffness ${program !== "sap2000" ? `<span style="display:block;padding-left:22px">(Modulus of Elasticity)</span>` : "(Modulus of Elasticity)"}</label><input id="tEf" type="number" step="any" value="${esc(c.EFact || "1")}">
       <label><input id="tC" type="checkbox" ${c.TimeCreep === "Yes" ? "checked" : ""}> Creep</label><input id="tCf" type="number" step="any" value="${esc(c.CreepFact || "1")}">
       <label><input id="tS" type="checkbox" ${c.TimeShrink === "Yes" ? "checked" : ""}> Shrinkage</label><input id="tSf" type="number" step="any" value="${esc(c.ShrinkFact || "1")}"></div></fieldset>
     <fieldset><legend>Creep Analysis Type</legend><label><input type="radio" name="tCt" value="Full Integration" ${ct !== "Dirichlet Series" ? "checked" : ""}> Full Integration</label><br>
       <label><input type="radio" name="tCt" value="Dirichlet Series" ${ct === "Dirichlet Series" ? "checked" : ""}> Dirichlet Series</label>
-      <div class="ex ex2"><span style="padding-left:28px">Number of Terms</span><input id="tCn" type="number" step="1" value="${esc(c.CreepTerms || "5")}"></div></fieldset></div>
+      <div class="ex ex2"><span style="padding-left:28px">Number of Terms</span><input id="tCn" type="number" step="1" value="${esc(c.CreepTerms || (program === "sap2000" ? "5" : "10"))}"></div></fieldset></div>
     <div><fieldset><legend>Time Dependent Type</legend><div class="ex ex2"><span>Current Time Dependent Type</span><select id="tT">${opts(codes, now)}</select></div></fieldset>
-    <fieldset><legend id="tPh"></legend><div class="ex ex2" id="tP"></div></fieldset></div></div>
+    <fieldset><legend id="tPh"></legend><div class="ex" id="tP"></div></fieldset></div></div>
     <div class="cbtn"><button id="tPlot">Show Plot...</button></div>`,
     [["OK", t => {
-      const code = q(t, "#tT").value, yes = id => q(t, id).checked ? "Yes" : "", on = any();
-      setRow("Concrete Data", {...row("Concrete Data"), TimeType: on ? code : "", TimeE: yes("#tE"), EFact: q(t, "#tE").checked ? q(t, "#tEf").value : "", TimeCreep: yes("#tC"), CreepFact: q(t, "#tC").checked ? q(t, "#tCf").value : "",
+      const code = q(t, "#tT").value, own = program !== "sap2000", yes = id => q(t, id).checked ? "Yes" : own ? "No" : "", on = any();
+      setRow("Concrete Data", {...row("Concrete Data"), TimeType: on || own ? code : "", TimeE: yes("#tE"), EFact: q(t, "#tE").checked ? q(t, "#tEf").value : "", TimeCreep: yes("#tC"), CreepFact: q(t, "#tC").checked ? q(t, "#tCf").value : "",
         TimeShrink: yes("#tS"), ShrinkFact: q(t, "#tS").checked ? q(t, "#tSf").value : "", CreepType: on ? q(t, "input[name=tCt]:checked").value : "", CreepTerms: on && q(t, "input[name=tCt]:checked").value === "Dirichlet Series" ? q(t, "#tCn").value : ""});
-      st.texts.TIMEDEPCONCCODE = on && code === "CEB-FIP 90" ? "CEBFIP90" : "";
+      st.texts.TIMEDEPCONCCODE = program !== "sap2000" ? st.texts.TIMEDEPCONCCODE || "CEBFIP90" : on && code === "CEB-FIP 90" ? "CEBFIP90" : ""; // the program's word follows TimeType
       for (const k of matTimeCodesNow()) if (k !== "User") st.tables["Time Dependence - " + k] = [];
       for (const k of users) st.tables["Time Dependence - " + k] = [];
-      if (on && code !== "User") { const o = {}; t.querySelectorAll("#tP [data-k]").forEach(x => o[x.dataset.k] = x.value.trim()); setRow("Time Dependence - " + code, o); }
-      if (on && code === "User") t.querySelectorAll("#tP [data-u]").forEach(x => { const f = fieldsOf(x.dataset.u); st.tables["Time Dependence - " + x.dataset.u] = x.value.split(/\n/).map(l => l.split(/[,;]+/).map(v => v.trim())).filter(v => v.some(Boolean)).map(v => Object.fromEntries(f.map((n, i) => [n, v[i] ?? ""]).filter(p => p[1] !== ""))); });
+      if (on && code !== "User") { setRow("Time Dependence - " + code, typed()); }
+      if (on && code === "User") for (const [k, l] of Object.entries(matTimeUserRows(usr))) st.tables["Time Dependence - " + k] = l;
     }], ["Cancel"]], {width: 890});
-  // The User type: its creep, shrinkage and stiffness curves, one row per line, the fields in the order shown.
-  const users = ["User Creep", "User Shrinkage", "User Stiffness"];
+  // The User type: its stiffness, creep and shrinkage curves, each changed in a form of its own.
+  const users = ["User Creep", "User Shrinkage", "User Stiffness"], len = etDU("secLen");
+  let usr = matTimeUser(st);
   const any = () => ["#tE", "#tC", "#tS"].some(id => q(t, id).checked);
+  // A type's values as the model keeps them, by the boxes now: a length goes back to the model's unit.
+  const typed = () => Object.fromEntries([...t.querySelectorAll("#tP [data-k]")].filter(x => x.dataset.was === undefined).map(x => [x.dataset.k, x.dataset.l ? String(len.back(x.value.trim())) : x.value.trim()]));
+  const kept = {}; let shown = null;
   const params = () => {
-    const code = q(t, "#tT").value, r = row("Time Dependence - " + code), on = any();
-    q(t, "#tPh").textContent = code + " Parameters";
-    q(t, "#tP").innerHTML = code === "User" ? users.map(k => { const f = fieldsOf(k); return `<span style="grid-column:1/-1">${esc(k)}: ${esc(f.join(", "))}</span><textarea data-u="${esc(k)}" rows="3" style="grid-column:1/-1;width:100%;box-sizing:border-box">${esc((st.tables["Time Dependence - " + k] || []).map(x => f.map(n => x[n] ?? "").join(", ")).join("\n"))}</textarea>`; }).join("")
-      : fieldsOf(code).map(k => `<span>${esc(matTimeLabels[k] || k)}</span><input data-k="${k}" value="${esc(r[k] || (matTimeStart[code] || {})[k] || "")}">`).join("");
+    const code = q(t, "#tT").value, on = any();
+    // What was typed for another type stays while the form is open.
+    if (shown && !q(t, "#tP").dataset.off) kept[shown] = typed();
+    shown = code === "User" ? null : code;
+    const r = kept[code] || row("Time Dependence - " + code), fields = fieldsOf(code), form = (matTimeForm[code] || []).filter(f => fields.includes(f[0]))
+      .map(f => f[0] === "LtwtGrade" && program !== "sap2000" && matTimeGrades[code] ? [f[0], f[1], matTimeGrades[code][0], matTimeGrades[code]] : f);
+    // ETABS's own greying: the lightweight boxes for a lightweight concrete only, GL2000's s and k for a User Defined cement only.
+    const off = k => /^Ltwt/.test(k) && row("Concrete Data").LtWtConc !== "Yes" || code === "GL2000" && /^(StrDevParam|Correction)$/.test(k) && (q(t, '#tP [data-k="CementType"]') || {}).value !== "User Defined";
+    q(t, "#tP").dataset.off = on ? "" : "1";
+    q(t, "#tPh").textContent = (code === "CEB-FIP 2010" ? "CEB FIP 2010" : code) + " Parameters";
+    q(t, "#tP").innerHTML = code === "User" ? `<div style="grid-column:1/-1;display:grid;justify-content:center;gap:8px;padding:8px"><button data-u="stiff">Modify/Show Stiffness Curve...</button><button data-u="creep">Modify/Show Creep Coefficient Data...</button><button data-u="shrink">Modify/Show Shrinkage Strain...</button></div>`
+      : form.map(([k, label, start, unit]) => {
+        const length = unit === "length", v = r[k] || (length ? String(0.06858 * (uLen[hmU().l] || 1)) : start);
+        return `<span>${esc(label)}</span>${Array.isArray(unit) ? `<select data-k="${k}">${opts(unit, v)}</select><span></span>` : `<input data-k="${k}"${length ? " data-l=1" : ""} value="${esc(length ? len.show(v) : v)}"><span class="un">${esc(length ? len.label : unit || "")}</span>`}`;
+      }).join("");
+    t.querySelectorAll("#tP [data-k]").forEach(x => { if (off(x.dataset.k)) { x.disabled = true; x.dataset.was = x.value; x.value = ""; x.previousElementSibling.classList.add("dis"); } });
+    if (code === "GL2000") q(t, '#tP [data-k="CementType"]').onchange = params;
+    t.querySelectorAll("#tP [data-u]").forEach(x => x.onclick = () => matTimeUserForm(x.dataset.u, usr, name, st.values.E, o => { usr = o; }));
     q(t, "#tEf").disabled = !q(t, "#tE").checked; q(t, "#tCf").disabled = !q(t, "#tC").checked; q(t, "#tSf").disabled = !q(t, "#tS").checked;
-    t.querySelectorAll("#tP input, #tP textarea, input[name=tCt], #tPlot").forEach(x => x.disabled = !on);
+    t.querySelectorAll("#tP input, #tP select, #tP button, input[name=tCt], #tPlot").forEach(x => { if (!on) x.disabled = true; else if (x.dataset.was === undefined) x.disabled = false; });
     q(t, "#tCn").disabled = !on || q(t, "input[name=tCt]:checked").value !== "Dirichlet Series";
-    // SAFE 20.1 leaves a greyed Factor and Number of Terms empty (Define/Time Dependent Properties for Concrete).
-    if (program === "safe") t.querySelectorAll("#tEf, #tCf, #tSf, #tCn").forEach(x => { if (x.disabled) { if (x.dataset.was === undefined) x.dataset.was = x.value; x.value = ""; } else if (x.dataset.was !== undefined) { if (x.value === "") x.value = x.dataset.was; delete x.dataset.was; } });
+    // ETABS 23.2 and SAFE 20.1 leave a greyed Factor and Number of Terms empty (Define/Time Dependent Properties for Concrete; ETABS's F2, 2026-12-31).
+    if (program !== "sap2000") t.querySelectorAll("#tEf, #tCf, #tSf, #tCn").forEach(x => { if (x.disabled) { if (x.dataset.was === undefined) x.dataset.was = x.value; x.value = ""; } else if (x.dataset.was !== undefined) { if (x.value === "") x.value = x.dataset.was; delete x.dataset.was; } });
     // and shows no box beside Number of Terms while it is greyed, its words and Creep Analysis Type's in grey.
-    if (program === "safe") { const n = q(t, "#tCn"); n.style.visibility = n.disabled ? "hidden" : ""; n.previousElementSibling.classList.toggle("dis", n.disabled); t.querySelectorAll("input[name=tCt]").forEach(x => x.parentElement.classList.toggle("dis", x.disabled)); }
-    t.querySelectorAll("#tP span").forEach(x => x.classList.toggle("dis", !on));
+    if (program !== "sap2000") { const n = q(t, "#tCn"); n.style.visibility = n.disabled ? "hidden" : ""; n.previousElementSibling.classList.toggle("dis", n.disabled); t.querySelectorAll("input[name=tCt]").forEach(x => x.parentElement.classList.toggle("dis", x.disabled)); }
+    // With no item ticked ETABS shows the type's boxes grey and empty.
+    if (!on) t.querySelectorAll("#tP span").forEach(x => x.classList.add("dis"));
+    if (!on && program === "etabs") t.querySelectorAll("#tP [data-k]").forEach(x => { x.value = ""; if (x.tagName === "SELECT") x.selectedIndex = -1; });
   };
   q(t, "#tT").onchange = params; ["#tE", "#tC", "#tS"].forEach(id => q(t, id).onchange = params); t.querySelectorAll("input[name=tCt]").forEach(r => r.onchange = params); params();
-  q(t, "#tPlot").onclick = () => {
-    // Only this code's curve is drawn: another type's plot must not show CEB-FIP 90's numbers (2026-12-31).
-    if (q(t, "#tT").value !== "CEB-FIP 90") return formError(t, `The Engine draws the CEB-FIP 90 creep curve only, not ${q(t, "#tT").value}'s. The values above are kept as typed.`);
-    // CEB-FIP 90 creep coefficient phi(t, 28 days) with the form's relative humidity, a 150 mm notional size and the
-    // material's f'c (fcm = fck + 8 MPa): phi = phiRH * b(fcm) * b(t0) * bc(t - t0).
-    const rh = parseFloat((t.querySelector('#tP [data-k="RelHumid"]') || {}).value) || 70, h = 150, t0 = 28;
-    const fcm = (st.values.FC ? st.values.FC / toModel(hmU(), 1000, 1, 2) : 30) + 8;
-    const phiRH = 1 + (1 - rh / 100) / (0.46 * Math.pow(h / 100, 1 / 3)), bf = 5.3 / Math.sqrt(fcm / 10), bt0 = 1 / (0.1 + Math.pow(t0, 0.2));
-    const bH = Math.min(1500, 150 * (1 + Math.pow(1.2 * rh / 100, 18)) * h / 100 + 250), pts = [];
-    for (let i = 0; i <= 40; i++) { const d = Math.pow(10, i / 10); pts.push([d, phiRH * bf * bt0 * Math.pow(d / (bH + d), 0.3)]); }
-    hmCurvePlot("Creep Coefficient (CEB-FIP 90)", pts, "creep coefficient (vertical) against days after loading at 28 days");
-  };
+  // Show Plot...: the type's curves. A lightweight concrete's are not drawn: none was seen in the program.
+  q(t, "#tPlot").onclick = () => matTimePlot(q(t, "#tT").value, row("Concrete Data").LtWtConc === "Yes" ? {} : typed(), st.values.FC, st.values.E, name, typeLabel);
   return t;
 }
 
@@ -28543,12 +28845,61 @@ async function hmFrameToSd(name, convert, after) {
   const j = await hmRun("frame_section_to_sd", {name, convert});
   if (j.ok) { hmSay(convert ? `${name} is now a Section Designer section. Edit > Undo steps back.` : `Added the Section Designer section ${j.result && j.result.name || "SD" + name}. Edit > Undo steps back.`); if (after) after(); }
 }
-// Export to XML File...: the model's frame sections written as a property file the program's Import reads back.
+// Export to XML File...: ETABS 23.2's Frame Property Export to XML File (F5, 2026-12-31). The file is a property library in the
+// form of the ones in ETABS's own Property Libraries folder (AISC15.xml), which Import New Properties reads here and there.
+const etLibFields = {STEEL_I_SECTION: ["W", ["D", "D"], ["BF", "B"], ["TF", "TF"], ["TW", "TW"]], STEEL_CHANNEL: ["C", ["D", "D"], ["BF", "B"], ["TF", "TF"], ["TW", "TW"]], STEEL_TEE: ["WT", ["D", "D"], ["BF", "B"], ["TF", "TF"], ["TW", "TW"]],
+  STEEL_ANGLE: ["L", ["D", "D"], ["B", "B"], ["TF", "TF"], ["TW", "TW"]], STEEL_DOUBLE_ANGLE: ["2L", ["D", "D"], ["B", "B2"], ["TF", "TF"], ["TW", "TW"], ["DIS", "DIS"]], STEEL_DOUBLE_CHANNEL: ["2C", ["D", "D"], ["B", "B2"], ["TF", "TF"], ["TW", "TW"], ["DIS", "DIS"]],
+  STEEL_BOX: ["B", ["HT", "D"], ["B", "B"], ["TF", "TF"], ["TW", "TW"]], STEEL_PIPE: ["P", ["OD", "D"], ["TDES", "TW"]], CONCRETE_RECTANGLE: ["R", ["D", "D"], ["B", "B"]], CONCRETE_CIRCLE: ["CR", ["OD", "D"]]};
+const etLibKind = s => (etLibShapes.find(x => x[0] === (s.shape === "Steel I/Wide Flange Section" ? "Steel I/Wide Flange" : s.shape)) || [])[1] || "";
+// Why a section can't go into the file, or nothing: a flange of its own at the bottom has no field there, and the other shapes are in none of the program's libraries.
+function etLibNot(s, all) {
+  const k = etLibKind(s), m = s.dims || {};
+  if (k === "AUTO_SELECT_LIST") return (s.rows || []).some(r => r.IncludedSec && !etLibKind(all.find(x => x.name === r.IncludedSec) || {})) ? "a section of its list can't" : "";
+  if (k === "GENERAL") return "";
+  if (s.library) return `it is in ${progLabel(program)}'s own library ${s.library.source} already`;
+  if (!etLibFields[k]) return `no property library of ${progLabel(program)} has a ${s.shape || "section of this shape"}`;
+  return ["BBOTTOM", "TFBOTTOM"].some((x, i) => +m[x] > 0 && Math.abs(m[x] - m[i ? "TF" : "B"]) > 1e-9 * m[x]) ? "its two flanges differ" : "";
+}
+// One section as the library writes it. k: the model's length in the file's; p: its properties in the model's units.
+function etLibText(s, k, p, all) {
+  const kind = etLibKind(s), x = v => String(v ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c])), line = (f, v) => `      <${f}>${x(v)}</${f}>`, n = (v, pw) => +(v * k ** pw).toPrecision(7), m = s.dims || {}, ex = s.extras || {};
+  const wrap = l => `  <${kind}>\n${l.join("\n")}\n  </${kind}>`;
+  if (kind === "AUTO_SELECT_LIST") return wrap([line("LABEL", s.name), ...(s.rows || []).filter(r => r.IncludedSec).map(r => `      <AUTO_SELECT_LIST_ITEM>\n        <SECTION_TYPE>${etLibKind(all.find(y => y.name === r.IncludedSec))}</SECTION_TYPE>\n        <LABEL>${x(r.IncludedSec)}</LABEL>\n      </AUTO_SELECT_LIST_ITEM>`)]);
+  const own = [["A", "A", 2, "Area"], ["I33", "I33", 4], ["Z33", "Z33", 3], ["AS3", "As3", 2], ["I22", "I22", 4], ["Z22", "Z22", 3], ["AS2", "As2", 2], ["J", "J", 4], ["S33POS", "S33Top", 3, "S33Pos"], ["S33NEG", "S33Bot", 3, "S33Neg"], ["S22POS", "S22Left", 3, "S22Pos"], ["S22NEG", "S22Right", 3, "S22Neg"], ["R33", "R33", 1], ["R22", "R22", 1]];
+  const round = /PIPE|CIRCLE/.test(kind), values = own.filter(([f]) => !round || !/^(AS3|I22|Z22|S22|R22)/.test(f)).map(([f, a, pw, b]) => [f, kind === "GENERAL" ? parseFloat(ex[b || a]) : p ? p[a] : NaN, pw]).filter(v => v[1] != null && isFinite(v[1])).map(([f, v, pw]) => line(f, n(v, pw)));
+  const head = [line("LABEL", s.name), line("EDI_STD", s.name)];
+  if (kind === "GENERAL") return wrap([...head, line("DESIGNATION", "G"), ...[["D", "t3"], ["B", "t2"]].filter(([, a]) => isFinite(parseFloat(ex[a]))).map(([f, a]) => line(f, n(parseFloat(ex[a]), 1))), ...values]);
+  const [mark, ...dims] = etLibFields[kind], size = a => a === "B2" ? 2 * m.B + (m.DIS || 0) : m[a] || 0; // a double angle or channel's B is the whole width
+  return wrap([...head, line("DESIGNATION", mark), ...dims.map(([f, a]) => line(f, n(size(a), 1))), ...values]);
+}
+const etLibFile = (about, l, f, body) => `<?xml version="1.0" encoding="utf-8" ?>\n\n<PROPERTY_FILE xmlns="http://www.csiberkeley.com"\n xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"\n xsi:schemaLocation="http://www.csiberkeley.com CSIExtendedSectionPropertyFile.xsd">\n\n  <CONTROL>\n      <FILE_ID>CSI Frame Properties</FILE_ID>\n      <VERSION>1</VERSION>\n      <DESCRIPTION>${etoX(about)}</DESCRIPTION>\n      <LENGTH_UNITS>${l}</LENGTH_UNITS>\n      <FORCE_UNITS>${f}</FORCE_UNITS>\n  </CONTROL>\n\n${body.join("\n\n")}\n\n</PROPERTY_FILE>\n`;
 function hmFrameXml(pd) {
-  const u = hmU(), x = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
-  const body = (pd.frame_sections || []).map(s => `  <FRAMESECTION Name="${x(s.name)}" Shape="${x(s.shape)}" Material="${x(s.material)}">\n${Object.entries(s.dims || {}).map(([k, v]) => `    <${k}>${v}</${k}>`).join("\n")}\n${Object.entries(s.extras || {}).map(([k, v]) => `    <${k}>${x(v)}</${k}>`).join("\n")}\n  </FRAMESECTION>`).join("\n");
-  const blob = new Blob([`<?xml version="1.0" encoding="utf-8"?>\n<PROPERTY_FILE Units="${x(u.f)}, ${x(u.l)}">\n${body}\n</PROPERTY_FILE>\n`], {type: "application/xml"});
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "Frame Sections.xml"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  const all = pd.frame_sections || [], u = hmU(), take = [], by = n => all.find(s => s.name === n), names = etaByName(all.map(s => s.name));
+  const d = dialog("Frame Property Export to XML File", `<div style="display:grid;grid-template-columns:1fr 1fr 130px;gap:0 10px"><fieldset><legend>Description Item in XML File</legend><input id="xxD" style="width:100%;box-sizing:border-box;margin-top:10px"></fieldset>
+      <fieldset><legend>Filter for List of Available Sections</legend><div class="g2"><span>Type</span><select id="xxT">${opts(["All", ...fsShapes.map(s => s[0])], "All")}</select><span>Filter</span><input id="xxF"></div></fieldset>
+      <fieldset><legend>XML File Units</legend><div class="g2"><span>Length</span><select id="xxL">${opts(["in", "ft", "mm", "cm", "m"], "in")}</select><span>Force</span><select id="xxK">${opts(["lb", "kip", "N", "kN", "kgf", "tonf"], u.f)}</select></div></fieldset></div>
+    <fieldset><legend>Choose Sections for Export to XML File</legend><div style="display:grid;grid-template-columns:1fr 90px 1fr;gap:10px"><div><div>Available Sections</div><select id="xxA" multiple size="17" style="width:100%"></select></div>
+      <div style="display:flex;flex-direction:column;gap:8px;padding-top:40px"><button id="xxR">&gt;&gt;</button><button id="xxB">&lt;&lt;</button><button id="xxS">Show...</button></div><div><div>Sections to be Exported</div><select id="xxE" multiple size="17" style="width:100%"></select></div></div></fieldset>`,
+    [["OK", d => { go(d); return false; }], ["Cancel"]], {width: 560});
+  const ok = d.querySelector(".df [data-b='0']"), A = q(d, "#xxA"), E = q(d, "#xxE"), picked = s => [...s.selectedOptions].map(o => o.value);
+  const greyed = () => { q(d, "#xxR").disabled = !picked(A).length; q(d, "#xxB").disabled = !picked(E).length; q(d, "#xxS").disabled = picked(A).length + picked(E).length !== 1; ok.disabled = !take.length; };
+  const fill = () => { const t = q(d, "#xxT").value, f = q(d, "#xxF").value.trim().toLowerCase(), o = n => `<option value="${esc(n)}">${esc(n)}</option>`; A.innerHTML = names.filter(n => !take.includes(n) && (t === "All" || by(n).shape === t) && (!f || n.toLowerCase().includes(f))).map(o).join(""); E.innerHTML = take.map(o).join(""); greyed(); };
+  q(d, "#xxT").onchange = fill; q(d, "#xxF").oninput = fill; A.onchange = E.onchange = greyed;
+  q(d, "#xxR").onclick = A.ondblclick = () => { const p = picked(A), no = p.map(n => [n, etLibNot(by(n), all)]).filter(x => x[1]); take.push(...p.filter(n => !no.some(x => x[0] === n))); formError(d, no.length ? `Not added: ${no.slice(0, 4).map(x => `${x[0]} (${x[1]})`).join(", ")}${no.length > 4 ? ` and ${no.length - 4} more` : ""}.` : ""); fill(); };
+  q(d, "#xxB").onclick = E.ondblclick = () => { const p = picked(E); for (const n of p) take.splice(take.indexOf(n), 1); fill(); };
+  q(d, "#xxS").onclick = () => hmFrameSection(by(picked(A)[0] || picked(E)[0]), null);
+  async function go(d) {
+    const l = q(d, "#xxL").value, k = (uLen[l] || 1) / (uLen[u.l] || 1), body = [];
+    for (const n of take) {
+      const s = by(n), kind = etLibKind(s), j = /^(GENERAL|AUTO_SELECT_LIST)$/.test(kind) ? null : await hmRun("section_properties", {shape: s.shape, dims: s.dims}, true);
+      if (j && !j.ok) return formError(d, `${n}: ${j.error}`);
+      body.push(etLibText(s, k, j && j.result, all));
+    }
+    const path = await etfSaveAs("Save XML File As", [["XML Files (*.xml)", "xml"]], "Frame Sections"); if (!path) return;
+    const j = await hmRun("write_export_file", {path, text: etLibFile(q(d, "#xxD").value.trim(), l, q(d, "#xxK").value, body)}, true); if (!j.ok) return formError(d, j.error);
+    d.close(); hmSay(`${take.length} section${take.length === 1 ? "" : "s"} written to ${(j.result && j.result.saved) || path}.`);
+  }
+  fill(); return d;
 }
 // Delete Multiple Properties: tick the ones to delete.
 function hmDeleteMany(title, names, kind, after) {
@@ -28651,7 +29002,7 @@ function etLibSection(it, k, material) {
     }
     case "AUTO_SELECT_LIST": return {name: it.label, shape: "Auto Select", rows: it.list.map(s => ({IncludedSec: s})), extras: {StartSect: "Median Section by Area"}};
   }
-  return {refused: `${it.label}: a ${it.shape} is not imported from a property file yet; the section ${progName} makes from it has to be captured first.`};
+  return {refused: `${it.label}: a ${it.shape} is not imported from a property file yet; the section ${progLabel(program)} makes from it has to be captured first.`};
 }
 // Import New Properties: Frame Property Shape Type in its import mode (picture 40: Precast I, Section Designer and
 // Nonprismatic greyed, as the files have none), then Frame Section Property Import Data.
@@ -28973,16 +29324,16 @@ async function hmFrameSection(s, after, copy, newShape) {
     <fieldset><legend>Starting Section</legend><div style="display:grid;grid-template-columns:1fr 170px auto;gap:8px;align-items:center"><span>Starting Section in Auto Select List</span><input id="auS" class="grey" readonly value="${esc(autoStart)}"><button id="auSB">Modify...</button></div></fieldset>`;
   const autoWire = () => {
     const shapeOf = n => ((pd.frame_sections || []).find(x => x.name === n) || {}).shape || "";
-    const fill = () => { const t = q(d, "#auT").value, f = q(d, "#auF").value.toLowerCase(); q(d, "#auA").innerHTML = secs().filter(n => !autoList.includes(n) && !/Auto Select|Nonprismatic/i.test(shapeOf(n)) && (t === "All" || shapeOf(n) === t) && (!f || n.toLowerCase().includes(f))).map(n => `<option>${esc(n)}</option>`).join(""); q(d, "#auL").innerHTML = autoList.map(n => `<option>${esc(n)}</option>`).join(""); q(d, "#auS").value = autoStart; if (program === "safe") greyed(); };
-    // SAFE greys Add, Remove and Show with nothing picked to work on, and the design type.
+    const fill = () => { const t = q(d, "#auT").value, f = q(d, "#auF").value.toLowerCase(); q(d, "#auA").innerHTML = secs().filter(n => !autoList.includes(n) && !/Auto Select|Nonprismatic/i.test(shapeOf(n)) && (t === "All" || shapeOf(n) === t) && (!f || n.toLowerCase().includes(f))).map(n => `<option>${esc(n)}</option>`).join(""); q(d, "#auL").innerHTML = autoList.map(n => `<option>${esc(n)}</option>`).join(""); q(d, "#auS").value = autoStart; greyed(); };
+    // ETABS (picture of 2027-01-01) and SAFE grey Add, Remove and Show with nothing picked to work on; SAFE the design type too.
     const greyed = () => { const a = q(d, "#auA").selectedOptions.length, l = q(d, "#auL").selectedOptions.length; q(d, "#auAdd").disabled = !a; q(d, "#auRem").disabled = !l; q(d, "#auShow").disabled = !a && !l; };
-    if (program === "safe") { q(d, "#sAT").disabled = true; q(d, "#auA").onchange = q(d, "#auL").onchange = greyed; }
+    if (program === "safe") q(d, "#sAT").disabled = true; q(d, "#auA").onchange = q(d, "#auL").onchange = greyed;
     q(d, "#auT").onchange = fill; q(d, "#auF").oninput = fill;
     q(d, "#auAdd").onclick = () => { autoList.push(...[...q(d, "#auA").selectedOptions].map(o => o.value)); fill(); };
     q(d, "#auRem").onclick = () => { const r = [...q(d, "#auL").selectedOptions].map(o => o.value); autoList = autoList.filter(n => !r.includes(n)); if (r.includes(autoStart)) autoStart = "Median Section by Area"; fill(); };
     q(d, "#auShow").onclick = () => { const n = (q(d, "#auL").value || q(d, "#auA").value); const f = (pd.frame_sections || []).find(x => x.name === n); if (f) hmFrameSection(f, null); };
     q(d, "#auImp").onclick = () => hmFrameImport(async () => { const p2 = (await hmRun("property_definitions", {}, true)).result; if (p2) pd.frame_sections = p2.frame_sections; fill(); });
-    q(d, "#auSB").onclick = () => dialog("Starting Section", `<fieldset><legend>Starting Section in Auto Select List</legend><select id="ssS" size="10" style="width:100%">${opts(["Median Section by Area", ...autoList], autoStart)}</select></fieldset>`, [["OK", x => { autoStart = q(x, "#ssS").value || autoStart; fill(); }], ["Cancel"]], {width: 320});
+    q(d, "#auSB").onclick = () => dialog("Auto Select Start Section", `<fieldset><legend>Select</legend><select id="ssS" size="16" style="width:100%">${opts(["Median Section by Area", ...autoList], autoStart)}</select></fieldset>`, [["OK", x => { autoStart = q(x, "#ssS").value || autoStart; fill(); }], ["Cancel"]], {width: 320});
     fill();
   };
   const autoRows = () => autoList.map(n => ({IncludedSec: n}));
@@ -42355,39 +42706,38 @@ Object.assign(etabsCaseForms, (function () {
   // Mass and stiffness proportional coefficient block (Modal Damping / Direct Integration Damping)
   function propBlock(lblPeriod, lblFreq) {
     return [
-      {cols: 3, items: [{txt: ""}, {txt: "Mass Proportional Coefficient"}, {txt: "Stiffness Proportional Coefficient"}]},
-      {cols: 3, items: [
+      {cols: 3, items: [{txt: ""}, {txt: "Mass Proportional Coefficient", mid: 110}, {txt: "Stiffness Proportional Coefficient", mid: 110},
         {rad: "ProBy", v: "Direct", l: "Direct Specification"}, // UNVERIFIED value words
         {num: "MassCoeff", u: "1/sec", on: "ProBy=Direct", fill: "ProBy=Direct"},
         {num: "StiffCoeff", u: "sec", on: "ProBy=Direct", fill: "ProBy=Direct"},
         {rad: "ProBy", v: "Period", l: lblPeriod}, // UNVERIFIED value words
-        {out: "MassCoeff", u: "1/sec", fill: "ProBy=Period"},
-        {out: "StiffCoeff", u: "sec", fill: "ProBy=Period"},
+        {out: "MassCoeff", w: 110, u: "1/sec", fill: "ProBy=Period"},
+        {out: "StiffCoeff", w: 110, u: "sec", fill: "ProBy=Period"},
         {rad: "ProBy", v: "Frequency", l: lblFreq}, // UNVERIFIED value words
-        {out: "MassCoeff", u: "1/sec", fill: "ProBy=Frequency"},
-        {out: "StiffCoeff", u: "sec", fill: "ProBy=Frequency"}
+        {out: "MassCoeff", w: 110, u: "1/sec", fill: "ProBy=Frequency"},
+        {out: "StiffCoeff", w: 110, u: "sec", fill: "ProBy=Frequency"}
       ]},
       {row: [
         {chk: "_UseRatio", nofield: true, indent: true, l: "Specify as Ratio for This Mode", show: "ProBy=Direct", on: "ProBy!=Direct"},
         {chk: "_UseRatio", nofield: true, indent: true, l: "Specify as Frequency Ratio, f/f_mode, for This Mode", show: "ProBy=Frequency"},
-        {chk: "_UseRatio", nofield: true, indent: true, l: "Specify as Ratio for This Mode", show: "ProBy=Period"}, // picture needed: label when "by Period" is chosen
-        {num: "Mode4Ratio", on: ["ProBy!=Direct", "_UseRatio=Yes"]}
+        {chk: "_UseRatio", nofield: true, indent: true, l: "Specify as Period Ratio, T/T_mode, for This Mode", show: "ProBy=Period"}, // the PC's picture of 2026-12-31
+        {num: "Mode4Ratio", on: ["ProBy!=Direct", "_UseRatio=Yes"], fill: ["ProBy!=Direct", "_UseRatio=Yes"]}
       ]},
       {cols: 5, items: [
         {txt: ""},
-        {txt: "Period", show: "_UseRatio!=Yes", on: "ProBy=Period"}, {txt: "Period Ratio", show: "_UseRatio=Yes", on: "ProBy=Period"},
-        {txt: "Frequency", show: "_UseRatio!=Yes", on: "ProBy=Frequency"}, {txt: "Frequency Ratio", show: "_UseRatio=Yes", on: "ProBy=Frequency"},
-        {txt: "Damping", on: "ProBy!=Direct"},
+        {txt: "Period", mid: 110, show: "_UseRatio!=Yes", on: "ProBy=Period"}, {txt: "Period Ratio", mid: 110, show: "_UseRatio=Yes", on: "ProBy=Period"},
+        {txt: "Frequency", mid: 110, show: "_UseRatio!=Yes", on: "ProBy=Frequency"}, {txt: "Frequency Ratio", mid: 110, show: "_UseRatio=Yes", on: "ProBy=Frequency"},
+        {txt: "Damping", mid: 110, on: "ProBy!=Direct"},
         {txt: ""},
         {txt: "First", on: "ProBy!=Direct"},
-        {num: "ProTimeVal1", u: "sec", on: "ProBy=Period"},
-        {num: "ProTimeVal1", u: CYC, on: "ProBy=Frequency"},
-        {num: "ProDamping1", on: "ProBy!=Direct"},
-        {btn: "Recalculate Coefficients", act: "recalc", on: "ProBy!=Direct"},
+        {num: "ProTimeVal1", u: "sec", on: "ProBy=Period", fill: "ProBy=Period"},
+        {num: "ProTimeVal1", u: CYC, on: "ProBy=Frequency", fill: "ProBy=Frequency"},
+        {num: "ProDamping1", on: "ProBy!=Direct", fill: "ProBy!=Direct"},
+        {btn: "Recalculate Coefficients", act: "recalc", tall: 2, on: "ProBy!=Direct"},
         {txt: "Second", on: "ProBy!=Direct"},
-        {num: "ProTimeVal2", u: "sec", on: "ProBy=Period"},
-        {num: "ProTimeVal2", u: CYC, on: "ProBy=Frequency"},
-        {num: "ProDamping2", on: "ProBy!=Direct"}
+        {num: "ProTimeVal2", u: "sec", on: "ProBy=Period", fill: "ProBy=Period"},
+        {num: "ProTimeVal2", u: CYC, on: "ProBy=Frequency", fill: "ProBy=Frequency"},
+        {num: "ProDamping2", on: "ProBy!=Direct", fill: "ProBy!=Direct"}
       ]}
     ];
   }
@@ -42786,7 +43136,7 @@ Object.assign(etabsCaseForms, (function () {
         ]}
       ]]},
 
-      "modal-damping": {title: "Modal Damping", pic: "LC 6e Modal Damping constant.jpg", table: "Load Case Definitions - Damping - Modal",
+      "modal-damping": {title: "Modal Damping", width: 650, pic: "LC 6e Modal Damping constant.jpg", table: "Load Case Definitions - Damping - Modal",
         def: {DampType: "Constant", ConstDamp: 0.05, IntBy: "Period", ProBy: "Direct", MassCoeff: 0, StiffCoeff: 0, ProTimeVal1: 1, ProTimeVal2: 10, ProDamping1: 0, ProDamping2: 0, interp: [], overwrites: []},
         cols: [[
           {g: "Modal Damping Type", items: [
@@ -42823,13 +43173,13 @@ Object.assign(etabsCaseForms, (function () {
         ]}
       ]]},
 
-      "di-damping": {title: "Direct Integration Damping", pic: "LC 7g Direct Integration Damping.jpg", cols: [[
-        {g: "", items: [{sel: "ModalCase", l: "Modal Load Case", o: "@modal-cases", on: "_InclModal=Yes"}]},
+      "di-damping": {title: "Direct Integration Damping", width: 650, pic: "LC 7g Direct Integration Damping.jpg", cols: [[
+        {g: "", items: [{sel: "ModalCase", l: "Modal Load Case", o: "@modal-cases", on: "_InclModal=Yes", blankOff: "_InclModal=Yes"}]},
         {g: "Viscous Proportional Damping", items: propBlock("Specify Damping by Period", "Specify Damping by Frequency")},
         {g: "Additional Modal Damping", items: [
           {chk: "_InclModal", nofield: true, l: "Include Additional Modal Damping"},
           {row: [{chk: "ConsMaxFreq", tb: "Load Case Definitions - Damping - Modal", l: "Maximum Considered Modal Frequency", indent: true, on: "_InclModal=Yes"},
-                 {num: "MaxFreq", tb: "Load Case Definitions - Damping - Modal", u: "1/sec", on: ["_InclModal=Yes", "ConsMaxFreq=Yes"]}]},
+                 {num: "MaxFreq", tb: "Load Case Definitions - Damping - Modal", u: "1/sec", on: ["_InclModal=Yes", "ConsMaxFreq=Yes"], fill: ["_InclModal=Yes", "ConsMaxFreq=Yes"]}]},
           {btn: "Modify/Show Modal Damping Parameters...", sub: "modal-damping", on: "_InclModal=Yes"}
         ]}
       ]]},
@@ -43036,19 +43386,19 @@ function etabsCaseBody(spec, st, ctx, sub) {
     if (it.type) return reg(it, `<select @@ style="min-width:170px">${opts(program === "safe" ? etabsCaseForms.types.filter(t => safeCaseTypes.includes(t)) : etabsCaseForms.types, "")}</select>`);
     if (it.sel) return reg(it, `<select @@ style="min-width:170px"></select>`);
     if (it.text) return reg(it, it.multiline ? `<textarea @@ rows="12" style="width:520px"></textarea>` : `<input @@ style="width:${it.text === "Name" ? 170 : 130}px">`);
-    if (it.out !== undefined) return reg(it, `<input @@ readonly style="width:${it.lines ? 260 : 170}px;background:var(--form)">`);
+    if (it.out !== undefined) return reg(it, `<input @@ readonly style="width:${it.w || (it.lines ? 260 : 170)}px;background:var(--form)">`);
     return reg(it, `<input @@ style="width:110px">`);
   };
   const one = (it, inline) => {
     const ind = it.indent ? "padding-left:22px;" : "", sh = it.show ? ` data-cs="${items.length}"` : "";
-    const wrap = h => { const at = items.length; items.push({_wrap: true, on: it.on, show: it.show, grey: it.grey}); return `<${inline ? "span" : "div"} data-ci="${at}" style="${inline ? "display:inline-flex;gap:6px;align-items:center;" : "grid-column:1/-1;"}${ind}">${h}</${inline ? "span" : "div"}>`; };
+    const wrap = (h, tall) => { const at = items.length; items.push({_wrap: true, on: it.on, show: it.show, grey: it.grey}); return `<${inline ? "span" : "div"} data-ci="${at}" style="${inline ? "display:inline-flex;gap:6px;align-items:center;" : "grid-column:1/-1;"}${tall ? `grid-row:span ${tall};` : ""}${ind}">${h}</${inline ? "span" : "div"}>`; };
     if (it.chk) return wrap(reg(it, `<label><input type="checkbox" @@> ${esc(it.l || "")}</label>`));
     if (it.rad) return wrap(reg(it, `<label><input type="radio" name="ec-${esc(it.rad)}-${sub ? "s" : "m"}" value="${esc(it.v)}" @@> ${esc(it.l || "")}</label>`));
-    if (it.txt !== undefined) return wrap(`<span${it.txt.includes("{#") ? ` data-tx="${esc(it.txt)}"` : ""}>${esc(it.txt.replace(/\{#stages\}/, (st.lists.stages || []).length))}</span>`);
+    if (it.txt !== undefined) return wrap(`<span${it.mid ? ` style="width:${it.mid}px;text-align:center;white-space:normal"` : ""}${it.txt.includes("{#") ? ` data-tx="${esc(it.txt)}"` : ""}>${esc(it.txt.replace(/\{#stages\}/, (st.lists.stages || []).length))}</span>`);
     if (it.info) return `<span title="${esc(it.info)}" style="display:inline-block;width:16px;height:16px;border-radius:8px;background:#2a6ebb;color:#fff;text-align:center;font:bold 12px serif;cursor:default">i</span>`;
-    if (it.btn !== undefined) return wrap(`${it.l ? `<span>${esc(it.l)}</span>` : ""}${reg(it, `<button @@>${esc(it.btn)}</button>`)}`);
+    if (it.btn !== undefined) return wrap(`${it.l ? `<span>${esc(it.l)}</span>` : ""}${reg(it, `<button @@${it.tall ? ` style="width:104px;height:44px;white-space:normal"` : ""}>${esc(it.btn)}</button>`)}`, it.tall);
     if (it.row) return wrap(`<div${sf ? ` class="sfr${it.row.some(x => x.grid) ? " gr" : it.row.some(x => x.sub === "stage-data") ? " st" : it.row[0].rad ? " rd" : it.row[0].out !== undefined ? " md" : it.row[0].type && it.row.length === 3 ? " ty" : it.row[0].txt ? " tx" : ""}"` : ""} style="display:flex;gap:10px;align-items:${it.row.some(x => x.grid) ? "flex-start" : "center"};flex-wrap:${it.row.some(x => x.grid) ? "nowrap" : "wrap"}">${it.row.map((x, i) => one(!inline && !i && x.l && (x.text || x.sel || x.type || x.out !== undefined) ? {...x, lead: true} : x, true)).join("")}</div>`);
-    if (it.items) return wrap(`<div style="display:flex;flex-direction:column;gap:6px">${it.items.map(x => one(x, true)).join("")}</div>`);
+    if (it.items && !it.cols) return wrap(`<div style="display:flex;flex-direction:column;gap:6px">${it.items.map(x => one(x, true)).join("")}</div>`);
     if (it.grid) return wrap(etabsGridHtml(it, reg));
     if (it.cols) return wrap(`<div style="display:grid;grid-template-columns:repeat(${it.cols},auto);gap:4px 14px;justify-content:start;align-items:center">${it.items.map(x => one(x, true)).join("")}</div>`);
     const c = `${ctl(it)}${unit(it.u)}`;
@@ -43072,7 +43422,7 @@ function etabsCaseBody(spec, st, ctx, sub) {
       if (x.type === "checkbox") x.checked = /^(yes|true|1)$/i.test(v);
       else if (x.type === "radio") x.checked = String(v) === x.value;
       else if (x.tagName === "SELECT") { const list = it.type ? (program === "safe" ? etabsCaseForms.types.filter(t => safeCaseTypes.includes(t)) : etabsCaseForms.types) : it.sel === "StageName" ? (st.lists.stages || []).map(s => s.StageName) : listOf(it); const want = String(v); x.innerHTML = opts(list.includes(want) || !want ? list : [...list, want], want || list[0]); if (!want && list[0] !== undefined && !it.type) scope(it)[it.sel] = list[0]; }
-      else if (document.activeElement !== x || !x.dataset.seen) { x.value = it.out !== undefined && it.fill && !rule(it.fill) ? "" : v; x.dataset.seen = "1"; }
+      else if (document.activeElement !== x || !x.dataset.seen) { x.value = it.fill && !rule(it.fill) ? "" : v; x.dataset.seen = "1"; }
       if (program === "safe" && it.num && document.activeElement !== x && /e-\d$/i.test(x.value)) x.value = x.value.replace(/e-(\d)$/i, "E-0$1"); // 1E-09 (Load Case Data - 10)
       if (it.shown && it.shown[x.value]) x.value = it.shown[x.value]; // SAFE's words for a value (safeCaseSpec)
       if (it.blankOff && !rule(it.blankOff)) x.value = ""; // SAFE leaves a greyed list empty (safeCaseSpec)
@@ -43094,8 +43444,12 @@ function etabsCaseBody(spec, st, ctx, sub) {
         if (it.type) return hooks.type(x.value);
         const k = it.chk || it.rad || it.num || it.text || it.sel;
         if (k === "Name") { st.name = x.value; return; }
-        const val = x.type === "checkbox" ? (x.checked ? "Yes" : "No") : x.value;
-        scope(it)[k] = val;
+        const val = x.type === "checkbox" ? (x.checked ? "Yes" : "No") : x.value, s = scope(it);
+        // From a period to a frequency or back, ETABS turns the two values over: 1 and 10 cycles/sec are 1 and 0.1 sec.
+        if (k === "ProBy" && s[k] !== val && (s[k] === "Period") !== (val === "Period") && !/^yes$/i.test(s._UseRatio || ""))
+          for (const t of ["ProTimeVal1", "ProTimeVal2"]) if (+s[t] > 0) s[t] = String(+(1 / +s[t]).toPrecision(12));
+        if (k === "ConsMaxFreq" && val === "Yes" && !(+s.MaxFreq > 0)) s.MaxFreq = "100"; // as ETABS's form starts it
+        s[k] = val;
         if (it.to && it.to[val]) return hooks.form(it.to[val]);
         sync(root);
       });
@@ -43347,9 +43701,21 @@ function hmEtabsCaseSub(key, st, ctx, back) {
   if (spec.table && spec.def && !st.vt[spec.table]) st.vt[spec.table] = Object.fromEntries(Object.entries(spec.def).filter(([, x]) => !Array.isArray(x) && typeof x !== "object").map(([k, x]) => [k, String(x)]));
   if (spec.def) for (const [k, x] of Object.entries(spec.def)) { if (Array.isArray(x)) st.lists[k] = st.lists[k] || []; else if (!spec.table && !(k in st.v)) st.v[k] = String(x); }
   const b = etabsCaseBody(spec, st, ctx, true);
-  const d = dialog(spec.title.replace("<name>", st.name || ""), b.html, [["OK", d => { const bad = key === "safe-floor-cracking" ? safeCrackRow(st) : null; if (typeof bad === "string") { formError(d, bad.replace("Floor Cracking Analysis Parameters: ", "")); return false; } back(); }], ["Cancel", () => { const s = JSON.parse(snap); st.v = s.v; st.vt = s.vt; st.lists = s.lists; }]], {width: spec.width || 560});
+  // Recalculate Coefficients: the mass and stiffness coefficients that give the two dampings at the two periods or
+  // frequencies (Rayleigh, as SAP2000's saves have them). By ratio they need the mode's own period, known after a run.
+  const recalc = d => {
+    const s = spec.table && spec.table !== etabsCaseForms.forms[st.form].table ? st.vt[spec.table] || {} : st.v, by = s.ProBy;
+    if (!JSON.stringify(spec.cols).includes('"ProBy"') || by !== "Period" && by !== "Frequency" || s.DampType && !/Prop/i.test(s.DampType)) return true;
+    if (/^yes$/i.test(s._UseRatio || "")) return null;
+    const f = i => by === "Period" ? 1 / +s["ProTimeVal" + i] : +s["ProTimeVal" + i];
+    try { if (!(f(1) > 0 && f(2) > 0 && isFinite(f(1)) && isFinite(f(2)))) throw new Error(`Give a ${by.toLowerCase()} above 0.`); [s.MassCoeff, s.StiffCoeff] = sapRayleigh(f(1), +s.ProDamping1 || 0, f(2), +s.ProDamping2 || 0).map(x => String(+x.toPrecision(12))); }
+    catch (e) { formError(d, e.message); return false; }
+    return true;
+  };
+  const d = dialog(spec.title.replace("<name>", st.name || ""), b.html, [["OK", d => { const bad = key === "safe-floor-cracking" ? safeCrackRow(st) : null; if (typeof bad === "string") { formError(d, bad.replace("Floor Cracking Analysis Parameters: ", "")); return false; } if (recalc(d) === false) return false; back(); }], ["Cancel", () => { const s = JSON.parse(snap); st.v = s.v; st.vt = s.vt; st.lists = s.lists; }]], {width: spec.width || 560});
   b.bind(d, {type: () => {}, form: () => {}, button: it => {
     const k = it.sub || it.act;
+    if (k === "recalc") { formError(d, ""); if (recalc(d) === null) formError(d, "By ratio the coefficients follow the mode's own period, so the program finds them when it runs."); return b.sync(d); }
     if (k === "defaults") { for (const [kk, x] of Object.entries(etabsCaseForms.forms[st.form].def || {})) if (!Array.isArray(x) && typeof x !== "object" && !kk.startsWith("_")) { const f = JSON.stringify(spec.cols); if (f.includes(`"${kk}"`)) st.v[kk] = String(x); } return b.sync(d); }
     if (k === "staged-tree") return hmEtabsStageTree(st);
     if (/stage$/.test(k || "")) { const n = (st.lists.stages || []).length; st.stageAt = Math.max(0, Math.min(n - 1, k === "first-stage" ? 0 : k === "last-stage" ? n - 1 : (st.stageAt || 0) + (k === "next-stage" ? 1 : -1))); st.v.Stage = String(st.stageAt + 1); st.v.StageName = (st.lists.stages[st.stageAt] || {}).StageName || ""; return b.sync(d); }
@@ -52158,10 +52524,12 @@ function elevGrid(p) {
   const levels = [...new Set(stories.map(s => s.elevation))].sort((a, b) => a - b);
   return {ax, along, levels, at: (u, z) => { const q = [l.at, l.at, z]; q[ax] = u; return q; }};
 }
+// Property None of ETABS's floors and walls: an area with no section (F6, 2026-12-31; N2, 2027-01-01), in with the names as in Shell Assignment - Slab Section.
+const withNone = (kind, list) => program === "etabs" && (kind === "slab" || kind === "wall") ? ["None", ...list].sort((a, b) => a.localeCompare(b, undefined, {sensitivity: "base", numeric: true})) : list;
 async function drawSection(kind) {
   if (kind === "joint" || kind === "reshape") return {list: [], now: ""};
   const defs = await hmDefs(), list = kind === "slab" || kind === "wall" ? defs.shell_sections.filter(s => s.kind === kind || (kind === "slab" && s.kind === "deck") || (program === "sap2000" && s.kind !== "deck")).map(s => s.name) : defs.frame_sections.map(s => s.name);
-  if (!hm.sec[kind] || !list.includes(hm.sec[kind])) {
+  if (!hm.sec[kind] || !list.includes(hm.sec[kind]) && !((kind === "slab" || kind === "wall") && program === "etabs" && hm.sec[kind] === "None")) {
     // A concrete section made for this kind first (ETABS's own ConcCol and ConcBm in a new model), then any.
     const pref = kind === "column" || kind === "beam" || kind === "brace" ? defs.frame_sections.find(s => s.kind === kind && s.editable) || defs.frame_sections.find(s => s.kind === kind) || defs.frame_sections.find(s => s.kind === "column") : null;
     hm.sec[kind] = (pref && pref.name) || list[0] || "";
@@ -52230,7 +52598,7 @@ const pobjRel = k => hm.pobj.release[k] || (k === "qsec" || k === "qbrace" ? "Pi
 function etabsObjBox(box, kind, s) {
   const k = drawKind(), DL = etDU("secLen"), L = esc(DL.label), LM = hmU().l, P = hm.pobj, num_ = (id, v) => `<input id="${id}" type="number" step="any" value="${v}">`;
   const len_ = (id, v) => num_(id, DL.show(v)), back = v => DL.back(parseFloat(v) || 0) || 0;
-  const prop = `<span>Property</span><select id="pobjS">${s.list.length ? opts(s.list, s.now) : `<option value="">(define one first)</option>`}</select>`;
+  const props = withNone(kind, s.list), prop = `<span>Property</span><select id="pobjS">${props.length ? opts(props, s.now) : `<option value="">(define one first)</option>`}</select>`;
   const rel = `<span>Moment Releases</span><select id="pobjR">${opts(pobjReleases, pobjRel(k))}</select>`;
   const offN = `<span>Plan Offset Normal, ${L}</span>${len_("pobjON", P.offN)}`;
   const using = `<span>Draw Object Using</span><select id="pobjU">${opts(["Grids"], "Grids")}</select>`;
@@ -53103,7 +53471,7 @@ function edxLoad(m) {
   edx.refPlanes = on ? (m.ref_planes || []).map(r => ({label: String(r[0]), z: +r[1], vis: r[2] !== false})) : [];
   edx.dims = on ? (m.dim_lines || []).map(d => d.map(Number)) : [];
   edx.devs = on ? (m.dev_elevations || []).map(d => ({name: String(d[0]), pts: d[1] || []})) : [];
-  const aBy = new Map(areas.map(a => [a.name, a])), fBy = new Map(frames.filter(f => !f.other).map(f => [f.name, f]));
+  const aBy = byName(areas), fBy = byName(frames, f => !f.other);
   edx.umesh = on ? (m.user_mesh || []).map(u => ({name: String(u[0]), pts: Array.isArray(u[1]) ? u[1] : [], quads: Array.isArray(u[2]) ? u[2] : [], area: aBy.get(String(u[0]))})) : [];
   for (const [name, kind, edge, type, poly] of edx.curves) {
     if (!poly || poly.length < 2) continue;
@@ -53484,10 +53852,10 @@ async function edxBox(box) {
   else if (k === "stack") { const [top, bottom, all] = edxStackStories(), names = all.slice().reverse();
     rows = ro("Wall Stack", edx.stack ? edx.stack.name : "") + rowA("Angle, deg", "exA", edxS.stackAng) + `<span>Top Story</span><select id="exT">${opts(names, top)}</select><span>Bottom Story</span><select id="exB">${opts(names, bottom)}</select>`; }
   else if (k === "qarea") {
-    const s = await drawSection("slab"); if (!edxS.qaProp || !s.list.includes(edxS.qaProp)) edxS.qaProp = s.now;
+    const s = await drawSection("slab"); const props = withNone("slab", s.list); if (!edxS.qaProp || !props.includes(edxS.qaProp)) edxS.qaProp = s.now;
     // ETABS 23.2's 48 in in a U.S. model (picture Quick Draw Area Around Point), 1000 mm in a metric one.
     if (!(edxS.qaX > 0)) edxS.qaX = edxS.qaY = /^(kip|lb)$/i.test(hmU().f) && {in: 48, ft: 4}[hmU().l] || +(1 * perM()).toPrecision(4);
-    rows = ro("Shape of Object", "Rectangular") + `<span>Property</span><select id="exP">${s.list.length ? opts(s.list, edxS.qaProp) : `<option value="">(define one first)</option>`}</select>` + rowA("Local Axis", "exA", edxS.qaAng)
+    rows = ro("Shape of Object", "Rectangular") + `<span>Property</span><select id="exP">${props.length ? opts(props, edxS.qaProp) : `<option value="">(define one first)</option>`}</select>` + rowA("Local Axis", "exA", edxS.qaAng)
       + row(`X Dimension, ${U}`, "exX", edxS.qaX) + row(`Y Dimension, ${U}`, "exY", edxS.qaY) + `<span>Trim at Slab Edges?</span><select id="exTr">${opts(["Yes", "No"], edxS.qaTrim ? "Yes" : "No")}</select>`;
   }
   box.hidden = false; $("similar").value = hm.similar;

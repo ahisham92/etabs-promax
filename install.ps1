@@ -645,7 +645,7 @@ function Install-CsiProMax {
                     'moved'   { Say "  $label CSI ProMax in the Tools menu now points to this folder (once)." 'Green' }
                     'already' { Say "  $label CSI ProMax is already in the Tools menu." 'Green' }
                     'preview' { Say "  $label CSI ProMax would be added to the Tools menu (preview: nothing was changed)." }
-                    'open'    { $byHand = $true; Say "  $label $program is open, so its plug-in list was left alone. CSI ProMax adds itself once it is closed (or close it and run this line again)." 'Yellow' }
+                    'open'    { $byHand = $true; Say "  $label $program is open, so this line left its plug-in list alone. CSI ProMax adds itself within a few minutes, for the next window you open." 'Yellow' }
                     'others'  { $byHand = $true; Say "  $label has other plug-ins, so its list was left alone. Add CSI ProMax by hand (below)." 'Yellow' }
                     default   { $byHand = $true; Say "  $label Its settings file was not understood, so it was left alone. Add CSI ProMax by hand (below)." 'Yellow' }
                 }
@@ -655,7 +655,7 @@ function Install-CsiProMax {
         # 4b. Kept there: a CSI program empties its own plug-in list now and then (started through its API by a test,
         # a script or another tool, closed by force, reset by its own update), and with Tools > CSI ProMax gone there
         # is no way left to open CSI ProMax so it can put itself back (a tester's PC, 2026-11-26). keep-plugins.ps1 runs
-        # hidden from every sign-in and adds CSI ProMax back to each closed program whose list lost it.
+        # hidden from every sign-in and adds CSI ProMax back to each program whose list lost it.
         if ($onWindows -and -not $NoPlugins -and -not $NoKeeper -and -not $Preview -and -not $SettingsRoot) {
             try {
                 $keeper = Join-Path $Folder 'keep-plugins.ps1'
