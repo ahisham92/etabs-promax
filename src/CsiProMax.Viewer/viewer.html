@@ -28539,7 +28539,7 @@ const matTimeForm = (() => {
 // One curve of ETABS's Material Property Time Dependence Plot: [days, value] at its own 73 times (nine in each tenfold step),
 // for the codes and items whose numbers were set against ETABS's own; anything else gives null. fc and E in MPa, h (notional size) in mm.
 // 4000Psi in ETABS 23.2 at 10,000 days, h 300 mm, loaded at 7 days: CEB-FIP 90 f'cm 45.08, E 27979.38, creep 3.06413, shrinkage
-// 0.000511; ACI 209R-92 f'cm 29.97, E 25910.49, creep 1.475267. ACI's shrinkage came out 1% high, so it is not drawn.
+// 0.000511; ACI 209R-92 f'cm 29.97, E 25910.49, creep 1.475267, shrinkage 0.000409 (0.000205 at 35 days; 0.000829 at h 1 mm).
 // CEB-FIP MC90 2.1.6.1, 2.1.6.3, 2.1.6.4.3 and 2.1.6.4.4; ACI 209R-92 2.2.1, 2.4 and 2.5 to 2.6.
 const matTimeItems = ["Mean Strength, f'cm", "Stiffness, E", "Creep Coefficient", "Shrinkage Strain"];
 function matTimeCurve(code, item, v, fc, E, h, t0, from, to) {
@@ -28564,6 +28564,12 @@ function matTimeCurve(code, item, v, fc, E, h, t0, from, to) {
     if (item === matTimeItems[0]) return on(t => g(t) * fc, 0.001);
     if (item === matTimeItems[1]) return on(t => Math.sqrt(g(t)) * E, 0.001);
     // Only what was seen equal: moist cured and loaded at 7 days, in 40% humidity or more (the age, curing and dry air factors were not).
+    if (item === matTimeItems[3]) {
+      // The humidity factor is 1.40 - 0.0102 RH: 1.40 - 0.010 RH came out 1% above ETABS's three numbers (2027-01-01). Another curing, humidity or sand was not seen.
+      const s = n("ShrinkStart"); if (v.CuringType === "Steam" || rh < 40 || rh > 80 || n("FineAgg") > 50 || !(h > 0)) return null;
+      const u = 780e-6 * (1.4 - 0.0102 * rh) * 1.2 * Math.exp(-0.00472 * h / 2) * (0.89 + 0.041 * n("SlumpIn")) * (0.3 + 0.014 * n("FineAgg")) * (0.75 + 0.00036 * n("CementCont")) * (0.95 + 0.008 * n("AirContent"));
+      return on(t => t > s ? u * (t - s) / (35 + t - s) : 0);
+    }
     if (item !== matTimeItems[2] || v.CuringType === "Steam" || t0 !== 7 || rh < 40 || !(h > 0)) return null;
     const k = 2.35 * (1.27 - 0.0067 * rh) * 2 / 3 * (1 + 1.13 * Math.exp(-0.0213 * h / 2)) * (0.82 + 0.067 * n("SlumpIn")) * (0.88 + 0.0024 * n("FineAgg")) * Math.max(1, 0.46 + 0.09 * n("AirContent"));
     return on(t => t > t0 ? k * P(t - t0, 0.6) / (10 + P(t - t0, 0.6)) : 0);

@@ -208,7 +208,7 @@ public static class E2kWriter
                 break;
             case S.Materials:
                 foreach (var x in m.Materials)
-                    foreach (var line in leftOut is null || m.Target is not ("etabs" or "") ? x.Lines : TimeDependentText.Lines(x, leftOut)) yield return Line(["MATERIAL", Quote(x.Name)], line);
+                    foreach (var line in leftOut is null || m.Target is not ("etabs" or "") ? x.Lines : TimeDependentText.Lines(m, x, leftOut)) yield return Line(["MATERIAL", Quote(x.Name)], line);
                 break;
             case S.FrameSections:
                 foreach (var f in m.FrameSections)
