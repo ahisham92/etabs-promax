@@ -238,7 +238,7 @@ internal sealed partial class SolvedResults
     internal IEnumerable<double[][]> HistorySums(string loadCase, IReadOnlyList<int> frames, IReadOnlyList<int> shells, Func<double[]?[], double[][]> of, bool inside = false)
     {
         var h = HistoryOf(loadCase) ?? throw new IOException($"{loadCase} could not be worked out from its modes");
-        var modes = Enumerable.Range(0, h.Of.Length).Select(m => of(EndForces(h.Modal, Joints("JointDispl", h.Modal, m), new double[_m.Patterns.Count], frames, shells, inside: inside))).ToArray();
+        var modes = Enumerable.Range(0, h.Of.Length).Select(m => of(EndForces(h.Modal, Joints("JointDispl", h.Modal, m), new double[_m.Patterns.Count], frames, shells, inside: inside, pushed: Pushed(h.Modal, frames, only: m)))).ToArray();
         return Enumerable.Range(0, h.Steps).Select(s => modes[0].Select((c, k) =>
         {
             var sum = new double[modes.Any(m => m[k].Length == 0) ? 0 : c.Length];
@@ -396,7 +396,7 @@ internal sealed partial class SolvedResults
     internal double[][] SpectrumSums(string loadCase, IReadOnlyList<int> frames, IReadOnlyList<int> shells, Func<double[]?[], double[][]> of, bool inside = false)
     {
         var s = Parts(loadCase) ?? throw new IOException($"{loadCase} could not be worked out from its modes");
-        return Together(s, part => of(EndForces(s.Modal, Shape("JointDispl", s.Modal, part), new double[_m.Patterns.Count], frames, shells, inside: inside)));
+        return Together(s, part => of(EndForces(s.Modal, Shape("JointDispl", s.Modal, part), new double[_m.Patterns.Count], frames, shells, inside: inside, pushed: Pushed(s.Modal, frames, part))));
     }
 
     /// <summary>

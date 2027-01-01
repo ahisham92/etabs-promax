@@ -961,12 +961,12 @@ internal sealed partial class SolvedResults
         {
             var u = Joints("JointDispl", c, step);
             var factors = c.Kind == RunCaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
-            return EndForces(c, u, factors, frames, shells, inside: inside);
+            return EndForces(c, u, factors, frames, shells, inside: inside, pushed: c.Kind == RunCaseKind.Modal ? Pushed(c, frames, only: step) : null);
         }
         finally { lock (_lock) _y.Dispose(); }
     }
 
-    private double[]?[] EndForces(RunCase c, double[][] u, double[] factors, IReadOnlyList<int> frames, IReadOnlyList<int> shells, (FrameWork Frames, ShellWork Shells)? state = null, bool inside = false)
+    private double[]?[] EndForces(RunCase c, double[][] u, double[] factors, IReadOnlyList<int> frames, IReadOnlyList<int> shells, (FrameWork Frames, ShellWork Shells)? state = null, bool inside = false, double[][]? pushed = null)
     {
         if (inside) return ShellForces(u, factors, shells);
         var made = new double[]?[frames.Count + shells.Count];
@@ -977,6 +977,13 @@ internal sealed partial class SolvedResults
             Parallel.For(0, made.Length, i =>
             {
                 var isFrame = i < frames.Count;
+                if (isFrame && frames[i] >= _m.Frames.Count)
+                {
+                    // a joint's own mass: what moving it takes, as an end that pulls back; at rest nothing, and not known in a case that moves with time
+                    if (c.Kind is RunCaseKind.LinearStatic or RunCaseKind.LinearMultiStep or RunCaseKind.NonlinearStatic) made[i] = new double[6];
+                    else if (pushed is not null) made[i] = pushed[i]!;
+                    return;
+                }
                 var rows = new double[isFrame ? 12 : Math.Max(24, 6 * _m.Shells[shells[i - frames.Count]].Joints.Length)];
                 if (!(isFrame ? framed(frames[i], u, factors, default, default, rows) : plates(shells[i - frames.Count], u, factors, rows))) return;
                 for (var k = 0; k < rows.Length; k++) rows[k] *= k % 6 < 3 ? force : moment;
@@ -984,6 +991,32 @@ internal sealed partial class SolvedResults
             });
         }
         return made;
+    }
+
+    /// <summary>The joints that have a mass, by their place; null when the files do not say.</summary>
+    internal bool[]? Massed
+    {
+        get
+        {
+            lock (_lock) { if (!_massesRead) { _masses = _y.Masses(); _massesRead = true; } }
+            return _masses is not { } all ? null : [.. Enumerable.Range(0, _m.JointNames.Count).Select(j => all.AsSpan(6 * j, 6).ContainsAnyExcept(0.0))];
+        }
+    }
+    private double[]? _masses; private bool _massesRead;
+
+    /// <summary>
+    /// The mass of the joints asked for (numbers past the last frame, <see cref="EndForces(string, int, IReadOnlyList{int}, IReadOnlyList{int}, bool)"/>)
+    /// times how they are accelerated in a mode, or in modes put together: what moving them takes from the members there. Null when none is asked for or the files do not say.
+    /// </summary>
+    private double[][]? Pushed(RunCase modal, IReadOnlyList<int> frames, double[]? of = null, int only = 0)
+    {
+        if (!frames.Any(f => f >= _m.Frames.Count) || Massed is null || _masses is not { } mass) return null;
+        List<RunMode>? modes;
+        lock (_lock) modes = _y.GetModal(modal)?.Modes.ToList();
+        if (modes is null) return null; // Ritz modes keep no eigenvalues where the others do
+        of ??= [.. Enumerable.Range(0, only + 1).Select(m => m == only ? 1.0 : 0)];
+        var moved = Shape("JointDispl", modal, [.. of.Select((f, m) => f * modes[m].Eigenvalue)]);
+        return [.. frames.Select(f => f < _m.Frames.Count ? [] : Enumerable.Range(0, 6).Select(k => -mass[6 * (f - _m.Frames.Count) + k] * moved[f - _m.Frames.Count][k] * (k < 3 ? _force : _force * _length)).ToArray())];
     }
 
     private double[]?[] ShellForces(double[][] u, double[] factors, IReadOnlyList<int> shells)

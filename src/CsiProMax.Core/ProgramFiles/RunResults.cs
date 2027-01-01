@@ -410,17 +410,28 @@ public sealed class RunResults : IDisposable
     /// </summary>
     public double[][]? SupportMasses()
     {
-        string equations = BasePath + ".K_I", masses = BasePath + ".K_J", diagonal = BasePath + ".K_M";
-        if (!File.Exists(equations) || !File.Exists(masses) || !File.Exists(diagonal)) return null;
-        using var e = Beside(equations); using var m = Beside(masses); using var d = Beside(diagonal);
+        string equations = BasePath + ".K_I", diagonal = BasePath + ".K_M";
+        if (!File.Exists(equations) || !File.Exists(diagonal) || Masses() is not { } all) return null;
+        using var e = Beside(equations); using var d = Beside(diagonal);
         int n = Joints.Count; long last = d.Length / 8;
-        if (e.Length < 24L * n || m.Length != 48L * n + 144 || d.Length % 8 != 0 || last == 0) return null;
+        if (e.Length < 24L * n || d.Length % 8 != 0 || last == 0) return null;
         var numbers = new byte[24 * n];
         e.ReadExactly(numbers);
+        return [.. Enumerable.Range(0, n).Select(j => Enumerable.Range(0, 3).Select(k => BitConverter.ToInt32(numbers, 24 * j + 4 * k) > last ? all[6 * j + k] : 0).ToArray())];
+    }
+
+    /// <summary>The mass at each joint, six values a joint (X, Y, Z and about them), from the solver's own list (.K_J); null when it is not beside the model or was not read right.</summary>
+    public double[]? Masses()
+    {
+        var masses = BasePath + ".K_J";
+        if (!File.Exists(masses)) return null;
+        using var m = Beside(masses);
+        var n = Joints.Count;
+        if (m.Length != 48L * n + 144) return null;
         var all = Doubles(m, 0, 6 * n + 18);
         // the list ends with the whole mass each way, which says that it was read right
         for (var k = 0; k < 3; k++) { var sum = 0.0; for (var j = 0; j < n; j++) sum += all[6 * j + k]; if (Math.Abs(sum - all[6 * n + 7 * k]) > 1e-9 * Math.Abs(sum)) return null; }
-        return [.. Enumerable.Range(0, n).Select(j => Enumerable.Range(0, 3).Select(k => BitConverter.ToInt32(numbers, 24 * j + 4 * k) > last ? all[6 * j + k] : 0).ToArray())];
+        return all;
     }
 
     private Dictionary<string, (double[] Times, double[] Values)>? _functions;
