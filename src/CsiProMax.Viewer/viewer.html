@@ -2739,7 +2739,7 @@ function readForces(only) {
   // case -> member -> stations along it, each with P V2 V3 T M2 M3 as the program reported them.
   if (!only) forces = new Map();
   for (const t of tablesLike(n => /(element|frame|beam|column|brace)forces/.test(n), only)) {
-    const u = col(t.fields, "UniqueName", "Unique Name", "Frame"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "Station", "Loc", "ElemStation"), step = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num");
+    const u = col(t.fields, "UniqueName", "Unique Name", "Frame"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "Station", "Loc", "ElemStation"), step = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber");
     if (u < 0 || c < 0 || st < 0) continue;
     const idx = {}; for (const k of ["P", "V2", "V3", "T", "M2", "M3"]) idx[k] = col(t.fields, k);
     for (const r of t.rows) {
@@ -2756,7 +2756,7 @@ function readForces(only) {
 function readReactions(only) {
   if (!only) reacts = new Map();
   for (const t of tablesLike(n => n === "jointreactions", only)) {
-    const u = col(t.fields, "UniqueName", "Unique Name", "Joint"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num");
+    const u = col(t.fields, "UniqueName", "Unique Name", "Joint"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber");
     if (u < 0 || c < 0) continue;
     const idx = [["FX", "F1"], ["FY", "F2"], ["FZ", "F3"], ["MX", "M1"], ["MY", "M2"], ["MZ", "M3"]].map(k => col(t.fields, ...k)); // SAP2000: F1..M3
     const nm = jointNamer(t, u);
@@ -3389,7 +3389,7 @@ function drawXYPlot(p, g, T, w, h) {
   g.strokeStyle = T.text; g.beginPath(); g.moveTo(L, Tm); g.lineTo(L, h - B); g.lineTo(w - R, h - B); g.stroke();
   if (y0 < 0 && y1 > 0) { g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(w - R, Y(0)); g.stroke(); }
   series.forEach((s, n) => {
-    const k = look[s.name] || {}; g.strokeStyle = g.fillStyle = k.color || colours[n % colours.length]; g.lineWidth = 1.6; g.setLineDash(plotDash[k.line] || []);
+    const k = look[s.name] || {}; g.strokeStyle = g.fillStyle = k.color || colours[n % colours.length]; g.lineWidth = k.width || 1.6; g.setLineDash(plotDash[k.line] || []);
     g.save(); g.beginPath(); g.rect(L, Tm, w - R - L, h - B - Tm); g.clip(); g.beginPath();
     s.pts.forEach((q, i) => i ? g.lineTo(X(q[0]), Y(q[1])) : g.moveTo(X(q[0]), Y(q[1]))); if (k.line !== "None") g.stroke(); g.setLineDash([]);
     if (ax.marks ?? s.pts.length <= 60) for (const q of s.pts) { g.beginPath(); g.arc(X(q[0]), Y(q[1]), 2.4, 0, 7); g.fill(); }
@@ -3400,9 +3400,9 @@ function drawXYPlot(p, g, T, w, h) {
   g.fillStyle = T.text; g.textAlign = "center";
   g.fillText(spec.title + (spec.filter ? " · " + spec.filterCol + " " + spec.filter : "") + (spec.case ? " · " + spec.case : "") + "   (horizontal: " + (spec.x || "row") + ")", (L + w - R) / 2, h - 14);
 }
-// Set Vertical Plot Functions and the plot's own display settings (3.36, Ahmed 2026-12-31: everything Yousef has): which columns are drawn
-// up the page, each with a scale factor, line and colour, and the ranges, grid and points of the plot. The values stay the program's
-// table's own; a scale factor is told beside the line's name. The forms' layout has no picture yet (docs/NOT-PROVEN.md).
+// Set Vertical Plot Functions and Quick Plot Function Display Settings, laid out as ETABS 23.2's (pictures FORMS336, 2027-01-01): which columns
+// are drawn up the page, and each one's line, colour and scale factor. The values stay the program's table's own; a scale factor is told beside
+// the line's name. The ranges, grid and points of the plot are the Engine's own form (Plot Axes and Grid).
 const plotDash = {Dashed: [7, 4], Dotted: [2, 3], "Dash Dot": [7, 3, 2, 3]};
 function plotLooked(spec, series) {
   const look = spec.look || {};
@@ -3411,24 +3411,33 @@ function plotLooked(spec, series) {
 const plotXY = () => plotSpec && plotSpec.kind === "xy" && P && P.tables[plotSpec.table] ? plotSpec : null;
 function openVerticalFunctions() {
   const spec = plotXY(); if (!spec) return;
-  const t = P.tables[spec.table], look = spec.look || {}, names = numericCols(t, new Set(), true).map(n => n.name).filter(n => n !== spec.x), auto = ["#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9b59b6", "#16a085", "#e67e22", "#7f8c8d"];
-  dialog("Set Vertical Plot Functions", `<p style="margin:0 0 6px">Table: <b>${esc(spec.table)}</b></p><div class="scroll" style="max-height:340px"><table class="list" style="width:100%"><tr><th>Show</th><th>Function</th><th>Scale Factor</th><th>Line</th><th>Color</th></tr>${names.map((n, i) => { const k = look[n] || {}; return `<tr data-n="${esc(n)}"><td><input type="checkbox" class="o" ${spec.ys.includes(n) ? "checked" : ""}></td><td>${esc(n)}</td><td><input class="s" type="number" step="any" value="${esc(k.scale ?? 1)}" style="width:80px"></td><td><select class="l">${opts(["Solid", ...Object.keys(plotDash), "None"], k.line || "Solid")}</select></td><td><input class="c" type="color" value="${esc(k.color || auto[Math.max(0, spec.ys.includes(n) ? spec.ys.indexOf(n) : i) % auto.length])}"></td></tr>`; }).join("")}</table></div>`,
-    [["OK", d => applyVerticalFunctions(d)], ["Apply", d => { applyVerticalFunctions(d); return false; }, true], ["Cancel"]], {width: 520});
+  const names = numericCols(P.tables[spec.table], new Set(), true).map(n => n.name).filter(n => n !== spec.x), on = spec.ys.filter(n => names.includes(n)), list = (id, word) => `<div><div>${word}</div><select id="${id}" size="14" multiple style="width:100%;height:230px"></select></div>`;
+  const d = dialog("Set Vertical Plot Functions", `<div style="display:grid;grid-template-columns:minmax(0,1fr) 64px minmax(0,1fr);gap:8px;align-items:center">${list("pvA", "Available Functions")}<div style="display:grid;gap:10px;justify-items:center"><button type="button" id="pvR" title="Add to the selected functions">&#10145;</button><button type="button" id="pvL" title="Take off the selected functions">&#11013;</button></div>${list("pvS", "Selected Functions")}</div>`,
+    [["OK", d => { if (!on.length) { formError(d, "Select one function at least."); return false; } showPlot({...spec, ys: [...on]}); }], ["Cancel"]], {width: 420});
+  const fill = () => { q(d, "#pvA").innerHTML = opts(names.filter(n => !on.includes(n)), ""); q(d, "#pvS").innerHTML = opts(on, ""); q(d, "#pvA").selectedIndex = q(d, "#pvS").selectedIndex = -1; }, picked = id => [...q(d, id).selectedOptions].map(x => x.value);
+  const add = () => { on.push(...picked("#pvA")); fill(); }, off = () => { for (const n of picked("#pvS")) on.splice(on.indexOf(n), 1); fill(); };
+  q(d, "#pvR").onclick = q(d, "#pvA").ondblclick = add; q(d, "#pvL").onclick = q(d, "#pvS").ondblclick = off; fill();
 }
-function applyVerticalFunctions(d) {
-  const spec = plotXY(), look = {}, ys = []; if (!spec) return;
+const plotColours = ["#ff0000", "#0000ff", "#008000", "#ff7f0e", "#9b59b6", "#16a085", "#e67e22", "#7f8c8d"], plotWidths = ["1 Pixel (Regular)", "2 Pixels", "3 Pixels"];
+function openPlotSettings() {
+  const spec = plotXY(); if (!spec) return;
+  const look = spec.look || {}, box = "width:100%;box-sizing:border-box";
+  dialog("Quick Plot Function Display Settings", `<div class="scroll" style="height:190px"><table class="list" style="width:100%"><tr><th>Function Name</th><th>Function Type</th><th>Line Type</th><th>Line Width</th><th>Line Color</th><th>Scale Factor</th></tr>${spec.ys.map((n, i) => { const k = look[n] || {}; return `<tr data-n="${esc(n)}"><td>${esc(n)}</td><td class="grey">${esc(spec.table)}</td><td><select class="l" style="${box}">${opts(["Solid", ...Object.keys(plotDash), "None"], k.line || "Solid")}</select></td><td><select class="w" style="${box}">${opts(plotWidths.map((w, i) => [i + 1, w]), k.width || 1)}</select></td><td><input class="c" type="color" style="${box}" value="${esc(k.color || plotColours[i % plotColours.length])}"></td><td><input class="s" type="number" step="any" style="${box}" value="${esc(k.scale ?? 1)}"></td></tr>`; }).join("")}</table></div>`,
+    [["OK", d => applyPlotSettings(d)], ["Cancel"]], {width: 740});
+}
+function applyPlotSettings(d) {
+  const spec = plotXY(), look = {}; if (!spec) return;
   for (const tr of d.querySelectorAll("[data-n]")) {
-    const n = tr.dataset.n, k = tr.querySelector(".s").value.trim(); if (!tr.querySelector(".o").checked) continue;
+    const n = tr.dataset.n, k = tr.querySelector(".s").value.trim();
     if (k === "" || !isFinite(+k) || +k === 0) { formError(d, n + " needs a scale factor other than 0."); return false; }
-    ys.push(n); look[n] = {scale: +k, line: tr.querySelector(".l").value, color: tr.querySelector(".c").value};
+    look[n] = {scale: +k, line: tr.querySelector(".l").value, width: +tr.querySelector(".w").value, color: tr.querySelector(".c").value};
   }
-  if (!ys.length) { formError(d, "Tick one function at least."); return false; }
-  formError(d, ""); showPlot({...spec, ys, look});
+  formError(d, ""); showPlot({...spec, look: {...spec.look, ...look}});
 }
 function openPlotDisplay() {
   const spec = plotXY(); if (!spec) return;
   const a = spec.axes || {}, few = (xySeries(spec) || []).every(s => s.pts.length <= 60), axis = (k, word) => `<fieldset><legend>${word}</legend><label><input type="checkbox" id="pd${k}A" ${a[k] ? "" : "checked"}> Automatic range</label><div class="g2"><span>Minimum</span><input id="pd${k}0" type="number" step="any" value="${a[k] ? a[k][0] : ""}"><span>Maximum</span><input id="pd${k}1" type="number" step="any" value="${a[k] ? a[k][1] : ""}"></div></fieldset>`;
-  const d = dialog("Quick Plot Function Display Settings", `<div class="g2"><span>Title</span><input id="pdT" value="${esc(spec.title)}"></div>${axis("x", "Horizontal Axis")}${axis("y", "Vertical Axis")}
+  const d = dialog("Plot Axes and Grid", `<div class="g2"><span>Title</span><input id="pdT" value="${esc(spec.title)}"></div>${axis("x", "Horizontal Axis")}${axis("y", "Vertical Axis")}
     <label><input type="checkbox" id="pdG" ${a.grid === false ? "" : "checked"}> Show Grid Lines</label><label style="margin-left:16px"><input type="checkbox" id="pdM" ${a.marks ?? few ? "checked" : ""}> Show Points</label>`,
     [["OK", d => applyPlotDisplay(d)], ["Apply", d => { applyPlotDisplay(d); return false; }, true], ["Cancel"]], {width: 380});
   const grey = () => ["x", "y"].forEach(k => ["0", "1"].forEach(e => { q(d, "#pd" + k + e).disabled = q(d, `#pd${k}A`).checked; }));
@@ -5055,40 +5064,33 @@ function drawPT(p, g, to, T) {
   drawTendonLoads(p, g, to);
   g.lineWidth = 1;
 }
-// Show Tendon Loads (3.36, 2026-12-31): the jacking stress of each tendon the load pattern holds, an arrow at each end that is jacked, and its
-// losses along it, as they are typed in. Show Undeformed Shape takes them off. The stress left after the losses is the program's to work out.
+// Show Tendon Loads, as ETABS 23.2's (pictures FORMS336, 2027-01-01): Tendon Assigned Loads writes each tendon's jacking stress at its middle, a
+// bare number in the display units (1488 for 1488 MPa); Tendon Calculated Loads draws nothing before a run, and what it draws after one is not
+// seen yet, so the form says so. Show Undeformed Shape takes the values off.
 let tenShow = null;
 function drawTendonLoads(p, g, to) {
-  if (!tenShow || hidden.kind.has("tendon")) return;
-  g.strokeStyle = g.fillStyle = "#c2410c"; g.lineWidth = 2; g.setLineDash([]); g.font = "11px Segoe UI, sans-serif"; g.textAlign = "left"; g.textBaseline = "middle";
+  if (!tenShow || !tenShow.values || hidden.kind.has("tendon")) return;
+  g.fillStyle = theme().text; g.font = "11px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "bottom";
   for (const t of tendons) {
     const v = tenShow.of.get(t.name); if (!v || t.pts.length < 2 || (p.mode === "plan" ? t.story !== p.story : p.mode === "elev" && p.line && !t.pts.every(q => onLine(q, p.line)))) continue;
-    const s = t.pts.map(to); if (s.some(q => !q[3])) continue;
-    const pull = (a, b, tag) => { // an arrow out of the tendon's end
-      const dx = a[0] - b[0], dy = a[1] - b[1], l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l, x = a[0] + ux * 30, y = a[1] + uy * 30;
-      g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(x, y); g.moveTo(x - ux * 8 - uy * 4, y - uy * 8 + ux * 4); g.lineTo(x, y); g.lineTo(x - ux * 8 + uy * 4, y - uy * 8 - ux * 4); g.stroke();
-      if (tenShow.values) g.fillText(tag, x + 4, y - 8);
-    };
-    if (tenShow.what === "jack") { const far = (i, step) => { let k = i + step; while (k > 0 && k < s.length - 1 && Math.hypot(s[k][0] - s[i][0], s[k][1] - s[i][1]) < 2) k += step; return s[k]; }; if (v.end !== "J") pull(s[0], far(0, 1), v.jack); if (v.end !== "I") pull(s[s.length - 1], far(s.length - 1, -1), v.jack); }
-    else { g.beginPath(); s.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.stroke(); if (tenShow.values) { const m = s[Math.floor(s.length / 2)]; g.fillText(v.loss, m[0] + 4, m[1] - 8); } }
+    const at = t.pts.map((q, i) => i ? Math.hypot(...[0, 1, 2].map(k => q[k] - t.pts[i - 1][k])) : 0), half = at.reduce((a, b) => a + b, 0) / 2; let i = 1, s = 0; while (i < at.length - 1 && s + at[i] < half) s += at[i++];
+    const a = t.pts[i - 1], b = t.pts[i], k = at[i] ? (half - s) / at[i] : 0, m = to([0, 1, 2].map(n => a[n] + (b[n] - a[n]) * k)); if (m[3]) g.fillText(v, m[0], m[1] - 3);
   }
+  g.textAlign = "left"; g.textBaseline = "middle";
 }
 async function openTendonLoads() {
   const xd = (await hmRun("extra_definitions", {}, true)).result; if (!xd) return;
-  const pats = [...new Set([...(xd.prestress_transfer_patterns || []), ...(xd.prestress_final_patterns || []), ...xd.tendons.filter(t => t.jacking).flatMap(t => [t.jacking.transfer_pattern, t.jacking.final_pattern])])].filter(Boolean), S = etDU("stress"), now = tenShow || {what: "jack", values: true};
+  const pats = [...new Set([...(xd.prestress_final_patterns || []), ...(xd.prestress_transfer_patterns || []), ...xd.tendons.filter(t => t.jacking).flatMap(t => [t.jacking.final_pattern, t.jacking.transfer_pattern])])].filter(Boolean), S = etDU("stress"), now = tenShow || {values: true};
   const show = d => {
-    const pat = q(d, "#tdP").value, what = q(d, "[name=tdW]:checked").value, of = new Map();
-    for (const t of xd.tendons) {
-      const j = t.jacking, l = t.losses; if (!j || (j.transfer_pattern !== pat && j.final_pattern !== pat) || (what === "loss" && !l)) continue;
-      const n = x => infoNum(S.show(x || 0)) + " " + S.label, pc = x => infoNum(x || 0) + "%";
-      of.set(t.name, {end: {I: "I", J: "J"}[String(j.end || "").charAt(0).toUpperCase()] || "B", jack: n(j.stress), loss: !l ? "" : l.method === "Detailed" ? `Friction ${infoNum(l.curvature)}, shortening ${n(l.elastic_shortening)}, creep ${n(l.creep)}, shrinkage ${n(l.shrinkage)}, relaxation ${n(l.relaxation)}` : `Stressing ${l.method === "Percent" ? pc(l.stressing) : n(l.stressing)}, long term ${l.method === "Percent" ? pc(l.long_term) : n(l.long_term)}`});
-    }
-    if (!of.size) { formError(d, `No tendon has ${what === "jack" ? "a jacking stress" : "losses"} in ${pat || "a prestress load pattern"}.`); return false; }
-    formError(d, ""); tenShow = {pat, what, values: q(d, "#tdV").checked, of}; hmSay(`${of.size} tendon${of.size === 1 ? "" : "s"} with ${what === "jack" ? "jacking stress" : "losses"} in ${pat}. Undeformed Shape takes them off.`); draw(); return true;
+    const pat = q(d, "#tdP").value, of = new Map();
+    if (q(d, "[name=tdW]:checked").value === "calc") { formError(d, "ETABS draws the calculated loads after a run only. The Engine does not show them yet."); return false; }
+    for (const t of xd.tendons) { const j = t.jacking; if (j && (j.transfer_pattern === pat || j.final_pattern === pat)) of.set(t.name, infoNum(S.show(j.stress || 0))); }
+    if (!of.size) { formError(d, `No tendon has a jacking stress in ${pat || "a prestress load pattern"}.`); return false; }
+    formError(d, ""); tenShow = {pat, values: q(d, "#tdV").checked, of}; hmSay(`Jacking stress of ${of.size} tendon${of.size === 1 ? "" : "s"} in ${pat}, ${S.label}. Undeformed Shape takes it off.`); draw(); return true;
   };
-  dialog("Show Tendon Loads", `<div class="g2"><span>Load Pattern</span><select id="tdP">${opts(pats.length ? pats : [""], now.pat || pats[0] || "")}</select></div>
-    <fieldset><legend>Load Type</legend><label><input type="radio" name="tdW" value="jack" ${now.what === "jack" ? "checked" : ""}> Jacking Stress</label><label style="margin-left:16px"><input type="radio" name="tdW" value="loss" ${now.what === "loss" ? "checked" : ""}> Losses</label></fieldset>
-    <label><input type="checkbox" id="tdV" ${now.values ? "checked" : ""}> Show Loading Values</label>`, [["OK", d => show(d)], ["Close"], ["Apply", d => { show(d); return false; }, true]], {width: 340});
+  dialog("Show Tendon Loads", `<fieldset><div class="g2" style="padding-top:8px"><span>Load Pattern</span><select id="tdP">${opts(pats.length ? pats : [""], now.pat || pats[0] || "")}</select></div></fieldset>
+    <fieldset><legend>Load Type</legend><label style="display:block"><input type="radio" name="tdW" value="jack" checked> Tendon Assigned Loads</label><label style="display:block"><input type="radio" name="tdW" value="calc"> Tendon Calculated Loads</label></fieldset>
+    <label style="margin:6px 14px"><input type="checkbox" id="tdV" ${now.values ? "checked" : ""}> Show Loading Values</label>`, [["OK", d => show(d)], ["Close"], ["Apply", d => { show(d); return false; }, true]], {width: 330});
 }
 function drawSupports(p, g, to, T) {
   g.strokeStyle = T.support; g.fillStyle = T.support; g.lineWidth = 1.4; g.setLineDash([]);
@@ -5669,7 +5671,8 @@ function rightClick(p, x, y, shift, cx, cy) {
 // own table; between two stations a value lies on the straight line, as ETABS's own Scroll for Values gives it (V2 -6.6053 and M3 7.7302 at
 // 1.7666 m of the pictured beam). The equivalent loads and the deflection are in no table and are worked out from ETABS's own rows, where the
 // pictured beam proves them: the loads by statics, the deflection from the joints of the mesh and the bending between them (memberLoads,
-// memberSag; ExtrasTests has the beam's numbers). Elsewhere the box says why it is empty.
+// memberSag; ExtrasTests has the beam's numbers), and SAP2000's pictured beam too. Elsewhere the box says why it is empty. Both programs' forms are
+// laid out as their pictures of 2027-01-01 (FORMS336): ETABS has no loads for a combination and no deflection for a column.
 function stepRows(test, name, key, read) {
   // An envelope's rows are Max and Min; any other case has one row a station, two where the mesh cuts the frame. [the rows shown, the Min rows or null]
   const max = [], min = [];
@@ -5690,106 +5693,153 @@ function memberLoads(rows, f = "V2", m = "M3") {
   put(rows[n - 1], zero, rows[n - 1].s);
   return {at, along}; // F down, M clockwise as the form draws them; w down
 }
-// The deflection below the straight line between the member's end joints, at each station: the mesh joints' own displacements (down(element) gives
-// an element's two) and, between them, the bending of the element, EI in the model's units. The shear's part is in the joints' displacements;
-// within an element ETABS leaves it out (0.522 mm at 2.8 m of the pictured beam: 0.5223 without, 0.5226 with). null without what it needs.
-function memberSag(rows, down, L, EI) {
+// The absolute deflection at each station, down positive: the mesh joints' own displacements (down(element) gives an element's two) and, between
+// them, the bending of the element, EI in the model's units. The shear's part is in the joints' displacements; within an element the programs
+// leave it out (0.522 mm at 2.8 m of ETABS's pictured beam: 0.5223 without, 0.5226 with). The curvature runs straight from station to station:
+// SAP2000's pictured beam has 0.000387232 m, and 0.000392624 with the parabola between its stations. null without what it needs.
+function memberSag(rows, down, L, EI, f = "V2", m = "M3") {
   if (!(EI > 0) || !(L > 0)) return null;
   const els = []; for (const r of rows) { const e = els[els.length - 1]; if (e && e.name === r.el) e.rows.push(r); else els.push({name: r.el, rows: [r]}); }
   els.forEach(e => { e.x = e.rows[0].s - (isFinite(e.rows[0].es) ? e.rows[0].es : e.rows[0].s); });
-  const out = [];
+  const out = []; let end = 0;
   for (let k = 0; k < els.length; k++) {
     const e = els[k], X = k + 1 < els.length ? els[k + 1].x : L, R = e.rows, u = down(e.name, els.length), n = R.length; if (!u || !u.every(isFinite) || !(X > e.x) || n < 2 || R.some((r, i) => i && !(r.s > R[i - 1].s))) return null;
     // The forces run on to the element's own ends, inside the end offsets.
-    const to = (r, w, x) => { const h = x - r.s; return {s: x, V2: r.V2 + w * h, M3: r.M3 - r.V2 * h - w * h * h / 2}; }, slope = (a, b) => (b.V2 - a.V2) / (b.s - a.s);
-    const all = [to(R[0], slope(R[0], R[1]), e.x), ...R, to(R[n - 1], slope(R[n - 2], R[n - 1]), X)], v = [0]; let th = 0;
-    for (let i = 1; i < all.length; i++) { const a = all[i - 1], h = all[i].s - a.s, w = h > 1e-9 ? slope(a, all[i]) : 0; v.push(v[i - 1] + th * h + (a.M3 * h * h / 2 - a.V2 * h ** 3 / 6 - w * h ** 4 / 24) / EI); th += (a.M3 * h - a.V2 * h * h / 2 - w * h ** 3 / 6) / EI; }
-    const end = v[v.length - 1]; R.forEach((r, i) => { const t = (r.s - e.x) / (X - e.x); out.push({s: r.s, v: u[0] + (u[1] - u[0]) * t - (v[i + 1] - end * t)}); });
-    if (!k) out.u0 = u[0]; out.u1 = u[1];
+    const slope = (a, b) => (b[f] - a[f]) / (b.s - a.s), to = (r, w, x) => { const h = x - r.s; return {s: x, M: r[m] - r[f] * h - w * h * h / 2}; };
+    const all = [to(R[0], slope(R[0], R[1]), e.x), ...R.map(r => ({s: r.s, M: r[m]})), to(R[n - 1], slope(R[n - 2], R[n - 1]), X)], v = [0]; let th = 0;
+    for (let i = 1; i < all.length; i++) { const a = all[i - 1], b = all[i], h = b.s - a.s; v.push(v[i - 1] + th * h + (a.M / 3 + b.M / 6) * h * h / EI); th += (a.M + b.M) / 2 * h / EI; }
+    if (!k) out.push({s: 0, v: u[0]}); end = u[1];
+    R.forEach((r, i) => { const t = (r.s - e.x) / (X - e.x); out.push({s: r.s, v: u[0] + (u[1] - u[0]) * t - (v[i + 1] - v[v.length - 1] * t)}); });
   }
-  const line = [{s: 0, v: 0}, ...out.map(q => ({s: q.s, v: q.v - (out.u0 + (out.u1 - out.u0) * q.s / L)})), {s: L, v: 0}];
-  return line;
+  out.push({s: L, v: end}); return out;
+}
+// The same from another line: the one between the member's ends, or its own least deflection.
+function sagFrom(line, how) {
+  const a = line[0], b = line[line.length - 1], least = Math.min(...line.map(q => q.v));
+  return how === "abs" ? line : line.map(q => ({s: q.s, v: q.v - (how === "min" ? least : a.v + (b.v - a.v) * (q.s - a.s) / (b.s - a.s))}));
 }
 // A value between two stations, on the straight line; at a station the mesh gives twice, the second one's.
 function onStations(rows, x, k) { let i = 0; while (i < rows.length - 2 && rows[i + 1].s <= x) i++; const a = rows[i], b = rows[Math.min(i + 1, rows.length - 1)], h = b.s - a.s; return h > 0 ? a[k] + (b[k] - a[k]) * Math.max(0, Math.min(1, (x - a.s) / h)) : b[k]; }
 function frameDiagramForm(o) {
   const cases = [...forces.keys()].filter(c => forces.get(c).has(o.name)), U = infoUnits(), sap = program === "sap2000", at = o.name.lastIndexOf("@"), label = at > 0 ? o.name.slice(0, at) : o.name, story = at > 0 ? o.name.slice(at + 1) : o.story || "", f4 = v => isFinite(v) ? (+v).toFixed(4) : "";
-  const word = {beam: "Beam", column: "Column", brace: "Brace"}[o.kind] || "Frame", sets = [["Major (V2 and M3)", ["V2", "M3"]], ["Minor (V3 and M2)", ["V3", "M2"]], ["Axial (P and T)", ["P", "T"]]];
+  const word = {beam: "Beam", column: "Column", brace: "Brace"}[o.kind] || "Frame", sets = [["Major (V2 and M3)", ["V2", "M3"]], ["Minor (V3 and M2)", ["V3", "M2"]], ["Axial (P and T)", ["P", "T"]]], F = ["P", "V2", "V3", "T", "M2", "M3"];
   const base = c => c.split(" · ")[0], combos = new Set((P.model.combinations || []).map(c => typeof c === "string" ? c : c.name || c[0])), kindOf = c => c.includes(" · ") ? "modal" : combos.has(base(c)) ? "combo" : "case", of = k => [...new Set(cases.filter(c => kindOf(c) === k).map(base))];
-  let comp = ["V3", "M2"].includes(res.comp) ? 1 : ["P", "T"].includes(res.comp) ? 2 : 0, x = NaN, rows = [], low = null, stiff = null, kind = kindOf(cases.includes(res.case) ? res.case : cases[0]);
-  const unit = k => /^[MT]/.test(k) ? `${U.f}-${U.l}` : U.f, names = {P: "Axial Force P", V2: "Shear V2", V3: "Shear V3", T: "Torsion T", M2: "Moment M2", M3: "Moment M3"}, J = i => i >= 0 && points[i] ? String(points[i][0]).split("@")[0] : "";
-  const d = dialog(sap ? `Diagrams for Frame Object ${label} (${o.section || "None"})` : `Diagram for ${word} ${label}${story ? " at Story " + story : ""} (${o.section || "None"})`, `<style>.fdT{display:grid;gap:8px}.fdT input.grey{width:100%;min-width:0;box-sizing:border-box}.fdB{display:grid;grid-template-columns:minmax(0,1fr) 116px;gap:8px;user-select:text}.fdB svg,.fdP{width:100%;height:54px;background:#fff;border:1px solid #ddd;border-top-color:#777;border-left-color:#777;box-sizing:border-box;color:#222}.fdP{display:flex;justify-content:space-between;align-items:flex-start;padding:4px 10px;position:relative}.fdP i{position:absolute;left:0;right:0;top:18px;text-align:center;color:#888}</style>
-    <div class="fdT" style="grid-template-columns:minmax(0,1fr) 172px"><fieldset><legend>Load Case/Load Combination</legend><div style="display:flex;gap:28px;margin-bottom:6px">${[["case", "Load Case"], ["combo", "Load Combination"], ["modal", "Modal Case"]].map(([k, w]) => `<label><input type="radio" name="fdN" value="${k}" ${kind === k ? "checked" : ""} ${of(k).length ? "" : "disabled"}> ${w}</label>`).join("")}</div>
-        <div style="display:grid;grid-template-columns:2fr 1.2fr 1fr;gap:4px"><select id="fdC"></select><select id="fdM" disabled></select><select id="fdP" disabled></select></div></fieldset>
-      <fieldset><legend>End Offset Location</legend><div style="display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:4px 6px;align-items:center"><button type="button" data-e="0">I-End</button><input id="fdI" class="grey" readonly><span>${esc(U.l)}</span><button type="button" data-e="1">J-End</button><input id="fdJ" class="grey" readonly><span>${esc(U.l)}</span><span>Length</span><input class="grey" readonly value="${f4(o.a && o.b ? Math.hypot(...[0, 1, 2].map(i => o.a[i] - o.b[i])) : NaN)}"><span>${esc(U.l)}</span></div></fieldset></div>
+  let comp = ["V3", "M2"].includes(res.comp) ? 1 : ["P", "T"].includes(res.comp) ? 2 : 0, x = NaN, rows = [], low = null, got = [[], null], env = "both", how = "ends", stiff = null, names_ = {}, kind = kindOf(cases.includes(res.case) ? res.case : cases[0]);
+  // SAP2000's stress items, from its own table of them where the results hold it: four diagrams, each of the largest, the least or one point of the section.
+  const stresses = sap && tablesLike(n => n === "elementstressesframes").length ? ["S11", "S12", "S13", "SMax", "SMin", "SVM"] : [], shown4 = ["Max", "Min", "0", "1"];
+  const names = {P: "Axial Force P", V2: "Shear V2", V3: "Shear V3", T: "Torsion T", M2: "Moment M2", M3: "Moment M3"}, J = i => i >= 0 && points[i] ? names_[points[i][0]] || String(points[i][0]).split("@")[0] : "";
+  const len = o.a && o.b ? Math.hypot(...[0, 1, 2].map(i => o.a[i] - o.b[i])) : 0, level = o.a && o.b && Math.abs(o.a[2] - o.b[2]) < tol(), W = 440, H = sap ? 64 : 54, D = displUnit();
+  // SAP2000's form reads out in any of its units; ETABS's in the model's.
+  const inN = {n: 1, kn: 1000, kgf: 9.80665, tonf: 9806.65, lb: 4.4482216152605, kip: 4448.2216152605}, inM = {m: 1, mm: .001, cm: .01, in: .0254, ft: .3048}, u0 = {f: U.f, l: U.l}; let u = {...u0}, kF = 1, kL = 1;
+  const unit = k => /^[MT]/.test(k) ? `${u.f}-${u.l}` : u.f, scale = k => /^[MT]/.test(k) ? kF * kL : kF, n_ = v => sap ? isFinite(v) ? String(+(+v).toPrecision(10)) : "" : f4(v), loc = s => n_(s * kL);
+  const head = sap ? `<div style="display:grid;grid-template-columns:minmax(0,1fr) 160px 140px;gap:8px"><fieldset><div style="display:grid;grid-template-columns:44px minmax(0,1.1fr) minmax(0,1fr);gap:4px;align-items:center;padding-top:8px"><span>Case</span><select id="fdC" style="grid-column:span 2"></select><span>Items</span><select id="fdK">${opts([...sets.map((x, i) => [i, x[0]]), ...stresses.map((w, i) => [i + 3, "Stress " + w])], comp)}</select><select id="fdM"></select><span></span><span id="fdP" style="grid-column:span 2"></span></div></fieldset>
+      <fieldset><legend>End Length Offset (Location)</legend><div style="display:grid;grid-template-columns:52px 1fr;gap:2px 8px;align-items:center"><button type="button" data-e="0">I-End:</button><span id="fdI"></span><button type="button" data-e="1">J-End:</button><span id="fdJ"></span></div></fieldset>
+      <div><fieldset><legend>Display Options</legend><label style="display:block"><input type="radio" name="fdL" value="scroll"> Scroll for Values</label><label style="display:block"><input type="radio" name="fdL" value="max" checked> Show Max</label></fieldset><fieldset id="fdV" hidden><legend>Location</legend><input id="fdR" style="width:84px"> <span data-l></span></fieldset></div></div>`
+    : `<div class="fdT" style="grid-template-columns:minmax(0,1fr) 172px"><fieldset><legend>Load Case/Load Combination</legend><div style="display:flex;gap:28px;margin-bottom:6px">${[["case", "Load Case"], ["combo", "Load Combination"], ["modal", "Modal Case"]].map(([k, w]) => `<label><input type="radio" name="fdN" value="${k}" ${kind === k ? "checked" : ""} ${of(k).length ? "" : "disabled"}> ${w}</label>`).join("")}</div>
+        <div style="display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.3fr) minmax(0,1fr);gap:4px"><select id="fdC"></select><select id="fdM"></select><span id="fdP"></span></div></fieldset>
+      <fieldset><legend>End Offset Location</legend><div style="display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:4px 6px;align-items:center"><button type="button" data-e="0">I-End</button><input id="fdI" class="grey" readonly><span>${esc(U.l)}</span><button type="button" data-e="1">J-End</button><input id="fdJ" class="grey" readonly><span>${esc(U.l)}</span><span>Length</span><input class="grey" readonly value="${f4(len || NaN)}"><span>${esc(U.l)}</span></div></fieldset></div>
     <div class="fdT" style="grid-template-columns:172px minmax(0,1fr)"><fieldset><legend>Component</legend><select id="fdK" style="width:100%">${opts(sets.map((x, i) => [i, x[0]]), comp)}</select></fieldset>
-      <fieldset><legend>Display Location</legend><div style="display:flex;gap:16px;align-items:center;height:24px"><label><input type="radio" name="fdL" value="max" checked> Show Max</label><label><input type="radio" name="fdL" value="scroll"> Scroll for Values</label><span id="fdV" hidden><input id="fdR" style="width:84px"> ${esc(U.l)}</span></div></fieldset></div>
-    <fieldset><legend>Equivalent Loads</legend><div class="fdB" id="fdE"></div></fieldset><div id="fdG"></div><fieldset><legend>Deflection (Down +)</legend><div class="fdB" id="fdS"></div>
-      <div style="display:flex;justify-content:space-between;margin-top:4px">${["Absolute", "Relative to Frame Minimum", "Relative to Beam Ends", "Relative to Story Minimum"].map((w, i) => `<label><input type="radio" name="fdD" disabled ${i === 2 ? "checked" : ""}> ${w}</label>`).join("")}</div></fieldset>`,
-    [["Done"]], {width: 590});
-  const key = () => kind === "modal" ? q(d, "#fdM").value : q(d, "#fdC").value;
-  const fill = want => { const l = of(kind), b = want && l.includes(base(want)) ? base(want) : l[0]; q(d, "#fdC").innerHTML = opts(l, b); modes(want); };
-  const modes = want => { const m = kind === "modal" ? cases.filter(c => c.includes(" · ") && base(c) === q(d, "#fdC").value) : []; q(d, "#fdM").disabled = !m.length; q(d, "#fdM").innerHTML = opts(m.map(c => [c, c.split(" · ")[1]]), want && m.includes(want) ? want : m[0]); load(); };
+      <fieldset><legend>Display Location</legend><div style="display:flex;gap:16px;align-items:center;height:24px"><label><input type="radio" name="fdL" value="max" checked> Show Max</label><label><input type="radio" name="fdL" value="scroll"> Scroll for Values</label><span id="fdV" hidden><input id="fdR" style="width:84px"> ${esc(U.l)}</span></div></fieldset></div>`;
+  const ways = sap ? [["abs", "Absolute"], ["min", "Relative to Beam Minimum"], ["ends", "Relative to Beam Ends"]] : [["abs", "Absolute"], ["min", "Relative to Frame Minimum"], ["ends", "Relative to Beam Ends"], ["story", "Relative to Story Minimum"]];
+  const unitOf = n => { const p = n.split(",").map(t => t.trim()); return {f: p[0], l: p[1]}; }, unitNow = () => sapUnitNames.find(n => { const w = unitOf(n); return w.f.toLowerCase() === u.f.toLowerCase() && w.l === u.l; });
+  const d = dialog(sap ? `Diagrams for Frame Object ${label} (${o.section || "None"})` : `Diagram for ${word} ${label}${story ? " at Story " + story : ""} (${o.section || "None"})`, `<style>.fdT{display:grid;gap:8px}.fdT input.grey{width:100%;min-width:0;box-sizing:border-box}.fdB{display:grid;grid-template-columns:minmax(0,1fr) ${sap ? 150 : 116}px;gap:8px;user-select:text}.fdB svg,.fdP{width:100%;height:${H}px;background:#fff;border:1px solid #ddd;border-top-color:#777;border-left-color:#777;box-sizing:border-box;color:#222}.fdP{display:flex;align-items:center;justify-content:center;padding:4px 10px;color:#888;font-style:italic;text-align:center}</style>${head}
+    <fieldset id="fdEs"><legend>${sap ? "Equivalent Loads - Free Body Diagram&nbsp; (<span></span>)" : "Equivalent Loads"}</legend><div class="fdB" id="fdE"></div></fieldset><div id="fdG"></div><fieldset id="fdSs"><legend>${sap ? "Deflections" : "Deflection (Down +)"}</legend><div class="fdB" id="fdS"></div>
+      <div style="display:flex;justify-content:${sap ? "flex-start;gap:28px" : "space-between"};margin-top:4px">${ways.map(([k, w]) => `<label${k === "story" ? ` title="Not shown yet: which joints give the story's minimum is not proven"` : ""}><input type="radio" name="fdD" value="${k}" ${k === "story" ? "disabled" : ""} ${k === how ? "checked" : ""}> ${w}</label>`).join("")}</div></fieldset>
+    ${sap ? `<div style="display:flex;justify-content:space-between;margin-top:6px"><button type="button" id="fdU0">Reset to Initial Units</button><label style="white-space:nowrap">Units <select id="fdU" style="width:100px">${opts(sapUnitNames, unitNow() || "")}</select></label></div>` : ""}`,
+    [["Done"]], {width: sap ? 640 : 590});
+  const mode = () => q(d, "#fdP input"), key = () => sap ? q(d, "#fdC").value : kind === "modal" ? modesOf()[Math.max(0, (mode() ? +mode().value : 1) - 1)] : q(d, "#fdC").value, modesOf = () => cases.filter(c => c.includes(" · ") && base(c) === q(d, "#fdC").value);
+  const fill = want => { const l = sap ? cases : of(kind), w = sap ? want : want && base(want); q(d, "#fdC").innerHTML = opts(l, l.includes(w) ? w : l[0]); pick(want); };
+  // ETABS's second list and third box: Mode Number and the mode, or an envelope's Max and Min; empty and grey where the case has one value.
+  const pick = want => {
+    const P_ = q(d, "#fdP"); P_.innerHTML = "";
+    if (!sap && kind === "modal") { const l = modesOf(); P_.innerHTML = `<input type="number" min="1" max="${l.length}" value="${Math.max(0, l.indexOf(want)) + 1}" style="width:100%;box-sizing:border-box">`; mode().onchange = () => { mode().value = Math.max(1, Math.min(l.length, Math.round(+mode().value) || 1)); load(); }; }
+    load();
+  };
   const load = () => {
-    const c = key(), num0 = x => parseFloat(x) || 0, F = ["P", "V2", "V3", "T", "M2", "M3"], got = stepRows(n => /(element|frame|beam|column|brace)forces/.test(n), o.name, c, (t, r) => { const e = col(t.fields, "Element", "FrameElem", "ElmName"), es = col(t.fields, "ElemStation", "ElmStation"), w = {s: num0(r[col(t.fields, "Station", "Loc", "ElemStation")]), el: e >= 0 ? String(r[e]) : "", es: es >= 0 ? parseFloat(r[es]) : NaN}; F.forEach(k => { const i = col(t.fields, k); w[k] = i >= 0 ? num0(r[i]) : 0; }); return w; });
-    const by = (a, b) => a.s - b.s, all = got[1] ? [] : bySteps(got[0]), P_ = q(d, "#fdP"); low = got[1] && got[1].sort(by); rows = got[0].length ? (all.length > 1 ? all[0][1] : got[0]).sort(by) : forces.get(c).get(o.name);
-    // A history has a row a station for each step: one step is drawn at a time. An envelope has both its lines drawn.
-    if (program === "etabs" && level) laterAsk(laterLike(n => n === "jointdisplacementsincludinginternalmeshjoints" || n === "jointdisplacements"), base(c), () => { if (d.isConnected && stiff) show(); });
-    P_.disabled = all.length < 2; P_.innerHTML = low ? "<option>Max and Min</option>" : all.length > 1 ? opts(all.map((x, i) => [i, "Step " + x[0]]), 0) : ""; P_.onchange = () => { rows = all[+P_.value][1].sort(by); show(); };
+    const c = key(), num0 = x => parseFloat(x) || 0, M_ = q(d, "#fdM"); got = stepRows(n => /(element|frame|beam|column|brace)forces/.test(n), o.name, c, (t, r) => { const e = col(t.fields, "Element", "FrameElem", "ElmName"), es = col(t.fields, "ElemStation", "ElmStation"), w = {s: num0(r[col(t.fields, "Station", "Loc", "ElemStation")]), el: e >= 0 ? String(r[e]) : "", es: es >= 0 ? parseFloat(r[es]) : NaN}; F.forEach(k => { const i = col(t.fields, k); w[k] = i >= 0 ? num0(r[i]) : 0; }); return w; });
+    const by = (a, b) => a.s - b.s, all = got[1] ? [] : bySteps(got[0]); got.forEach(l => l && l.sort(by)); rows = got[0].length ? all.length > 1 ? all[0][1].sort(by) : got[0] : (forces.get(c) || new Map()).get(o.name) || [];
+    if (!rows.length) { q(d, "#fdG").innerHTML = `<div class="fdP">The results have no forces for it now</div>`; return; } // the model changed while the form was open
+    if (level) laterAsk(laterLike(n => n === "jointdisplacementsincludinginternalmeshjoints" || n === "jointdisplacements"), base(c), () => { if (d.isConnected && stiff) show(); });
+    M_.disabled = !got[1] && !(sap || kind === "modal"); M_.innerHTML = got[1] ? opts([["both", "Max and Min"], ["max", "Max"], ["min", "Min"]], env) : sap ? "<option>Single valued</option>" : kind === "modal" ? "<option>Mode Number</option>" : "";
+    // A history has a row a station for each step: one step is drawn at a time.
+    if (all.length > 1) { const P_ = q(d, "#fdP"); P_.innerHTML = `<select style="width:100%">${opts(all.map((x, i) => [i, "Step " + x[0]]), 0)}</select>`; P_.firstChild.onchange = e => { rows = all[+e.target.value][1].sort(by); show(); }; } else if (q(d, "#fdP select")) q(d, "#fdP").innerHTML = "";
     show();
   };
-  const len = o.a && o.b ? Math.hypot(...[0, 1, 2].map(i => o.a[i] - o.b[i])) : 0, level = o.a && o.b && Math.abs(o.a[2] - o.b[2]) < tol(), W = 440, H = 54, D = displUnit();
-  const draw_ = () => {
-    const scroll = q(d, "[name=fdL]:checked").value === "scroll", s0 = rows[0].s, s1 = rows[rows.length - 1].s, L = Math.max(s1, len) || 1, X = v => 46 + v / L * (W - 92); x = Math.max(s0, Math.min(s1, isFinite(x) ? x : s0));
-    q(d, "#fdI").value = f4(s0); q(d, "#fdJ").value = f4(s1); q(d, "#fdV").hidden = !scroll; q(d, "#fdR").value = f4(x);
-    const mark = s => `<line x1="${X(s)}" x2="${X(s)}" y1="1" y2="${H - 1}" stroke="#0a0"/>`, axis = `<line x1="36" x2="${W - 36}" y1="${H / 2}" y2="${H / 2}" stroke="#0a0"/>`, text = (v, s, unit_, w = "") => `<div>${w}${v} ${esc(unit_)}</div>${scroll ? "" : `<div>at ${f4(s)} ${esc(U.l)}</div>`}`;
-    const pic = (k, in_) => `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" data-fd="${k}">${in_}</svg>`, empty = why => `<div class="fdP"><i>${esc(why)}</i></div><div></div>`;
-    q(d, "#fdG").innerHTML = sets[comp][1].map(k => {
-      // Positive forces up and positive moments down, on the tension side; yellow where positive and red where negative, as ETABS draws them.
-      const all = rows.concat(low || []), top = Math.max(1e-12, ...all.map(r => Math.abs(r[k]))), sgn = /^M/.test(k) ? 1 : -1, Y = v => H / 2 + sgn * v / top * (H / 2 - 5), big = l => l.reduce((a, b) => Math.abs(b[k]) > Math.abs(a[k]) ? b : a), pick = l => scroll ? {s: x, [k]: onStations(l, x, k)} : big(l), say = pick(rows), sayL = low && pick(low);
-      const piece = (a, b) => { const p = (x0, v0, x1, v1) => `<path d="M${X(x0).toFixed(1)},${H / 2}L${X(x0).toFixed(1)},${Y(v0).toFixed(1)}L${X(x1).toFixed(1)},${Y(v1).toFixed(1)}L${X(x1).toFixed(1)},${H / 2}Z" fill="${v0 + v1 < 0 ? "#ff3030" : "#ffff30"}" stroke="#333" stroke-width=".7"/>`, va = a[k], vb = b[k]; if (b.s - a.s <= 0) return ""; if (va * vb < 0) { const z = a.s + (b.s - a.s) * va / (va - vb); return p(a.s, va, z, 0) + p(z, 0, b.s, vb); } return p(a.s, va, b.s, vb); };
-      const line = l => l.slice(1).map((r, i) => piece(l[i], r)).join("");
-      return `<fieldset><legend>${names[k]}</legend><div class="fdB">${pic(k, line(rows) + (low ? line(low) : "") + axis + mark(say.s) + (sayL ? mark(sayL.s) : ""))}<div>${text(f4(say[k]), say.s, unit(k), sayL ? "Max " : "")}${sayL ? text(f4(sayL[k]), sayL.s, unit(k), "Min ") : ""}</div></div></fieldset>`; }).join("");
-    // The two that are worked out: shown where the pictured beam proves them, a level ETABS beam's Major component in one case.
-    const why = program !== "etabs" ? `Not shown yet in ${progLabel(program)} models` : comp ? "Shown for Major (V2 and M3) only" : low ? "Not shown for Max and Min" : !level ? "Shown for level beams only" : rows.length < 2 ? "Needs the forces at the stations" : "";
-    if (why) { q(d, "#fdE").innerHTML = empty(why); q(d, "#fdS").innerHTML = empty(why); }
-    else {
-      const l = memberLoads(rows), most = Math.max(0, ...l.along.map(p => Math.abs(p.w))), w = scroll ? (l.along.find(p => x < p.b) || l.along[l.along.length - 1]) : l.along.filter(p => Math.abs(p.w) >= most * .998 - 1e-9).pop(), ends = [s0, s1], T = (t, px, py, a = "middle") => `<text x="${px}" y="${py}" font-size="7.5" text-anchor="${a}" fill="#222" style="font-family:Segoe UI,sans-serif">${t}</text>`;
-      const box = most > 1e-6 ? l.along.map(p => `<rect x="${X(p.a)}" width="${X(p.b) - X(p.a)}" y="${p.w >= 0 ? H / 2 - 22 * Math.abs(p.w) / most : H / 2}" height="${22 * Math.abs(p.w) / most}" fill="${p.w >= 0 ? "#ff3030" : "#ffff30"}" stroke="#333" stroke-width=".5"/>`).join("") : "";
+  const look = sap ? {pos: "#0000ff", neg: "#ff0000", w: ["#ff8000", "#ff8000"], axis: "#a0a0a0", thick: 2} : {pos: "#ffff30", neg: "#ff3030", w: ["#ff3030", "#ffff30"], axis: "#0a0", thick: 1};
+  const show = () => {
+    if (got[1]) { rows = env === "min" ? got[1] : got[0]; low = env === "both" ? got[1] : null; } else low = null;
+    const scroll = q(d, "[name=fdL]:checked").value === "scroll", s0 = rows[0].s, s1 = rows[rows.length - 1].s, L = Math.max(s1, len) || 1, X = v => 46 + v / L * (W - 92), [f, m] = (sets[comp] || sets[0])[1], dir = [2, 3, 1][comp]; x = Math.max(s0, Math.min(s1, isFinite(x) ? x : s0));
+    if (sap) { const e = (i, off, s) => `Jt:&nbsp; ${esc(J(i))}<br>${loc(off)} ${esc(u.l)}<br>(${loc(s)} ${esc(u.l)})`; q(d, "#fdI").innerHTML = e(o.ia, s0, s0); q(d, "#fdJ").innerHTML = e(o.ib, L - s1, s1); q(d, "[data-l]").textContent = u.l; q(d, "#fdEs legend span").textContent = `Concentrated Forces in ${u.f}, Concentrated ${comp === 2 ? "Torsions" : "Moments"} in ${u.f}-${u.l}`; }
+    else { q(d, "#fdI").value = f4(s0); q(d, "#fdJ").value = f4(s1); }
+    q(d, "#fdV").hidden = !scroll; q(d, "#fdR").value = loc(x);
+    const mark = s => `<line x1="${X(s)}" x2="${X(s)}" y1="1" y2="${H - 1}" stroke="${look.axis}" stroke-width="${look.thick}"/>`, axis = `<line x1="36" x2="${W - 36}" y1="${H / 2}" y2="${H / 2}" stroke="${look.axis}" stroke-width="${look.thick}"/>`, T = (t, px, py, a = "middle") => `<text x="${px}" y="${py}" font-size="7.5" text-anchor="${a}" fill="#222" style="font-family:Segoe UI,sans-serif">${t}</text>`;
+    const text = (v, s, unit_, w = "", note = "") => `${sap && w ? `<b>${w}</b>` : ""}<div>${sap ? "" : w}${v} ${esc(unit_)}</div>${scroll && !sap ? "" : `<div>at ${loc(s)} ${esc(u.l)}</div>`}${note ? `<div>${note}</div>` : ""}`, minus = sap ? `Positive in -${dir} direction` : "";
+    const pic = (k, in_) => `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" data-fd="${k}">${in_}</svg>`, empty = why => `<div class="fdP">${esc(why)}</div><div></div>`, big = (l, k) => l.reduce((a, b) => Math.abs(b[k]) >= Math.abs(a[k]) - 1e-9 ? b : a);
+    // One diagram: its line (and an envelope's second one) and its value.
+    const diagram = (title, k, rows, low, said, unit_, by_) => {
+      // Positive forces up and positive moments down, on the tension side; of an envelope's two lines what is above is green and what is below blue, as ETABS draws them.
+      const all = rows.concat(low || []), top = Math.max(1e-12, ...all.map(r => Math.abs(r[k]))), sgn = /^[MT]/.test(k) ? 1 : -1, Y = v => H / 2 + sgn * v / top * (H / 2 - 5), at1 = l => scroll ? {s: x, [k]: onStations(l, x, k)} : big(l, k), say = at1(rows), sayL = low && at1(low);
+      const piece = (a, b) => { const p = (x0, v0, x1, v1) => `<path d="M${X(x0).toFixed(1)},${H / 2}L${X(x0).toFixed(1)},${Y(v0).toFixed(1)}L${X(x1).toFixed(1)},${Y(v1).toFixed(1)}L${X(x1).toFixed(1)},${H / 2}Z" fill="${low ? sgn * (v0 + v1) < 0 ? "#55a075" : "#3333ff" : v0 + v1 < 0 ? look.neg : look.pos}" stroke="${sap ? "#fff" : "#333"}" stroke-width="${sap ? .4 : .7}"/>`, va = a[k], vb = b[k]; if (b.s - a.s <= 0) return ""; if (va * vb < 0) { const z = a.s + (b.s - a.s) * va / (va - vb); return p(a.s, va, z, 0) + p(z, 0, b.s, vb); } return p(a.s, va, b.s, vb); };
+      const line = l => l.slice(1).map((r, i) => piece(l[i], r)).join(""), val = r => n_(r[k] * by_);
+      return `<fieldset><legend>${title}</legend><div class="fdB">${pic(k, line(rows) + (low ? line(low) : "") + axis + mark(say.s))}<div>${sap ? said + text((sayL ? "Max = " : "") + val(say), say.s, unit_) + (sayL ? text("Min = " + val(sayL), sayL.s, unit_) : "") : text(val(say), say.s, unit_, sayL ? "Max = " : "") + (sayL ? text(val(sayL), sayL.s, unit_, "Min = ") : "")}</div></div></fieldset>`; };
+    if (comp > 2) {
+      const w = stresses[comp - 3], got_ = stepRows(n => n === "elementstressesframes", o.name, key(), (t, r) => ({s: parseFloat(r[col(t.fields, "Station")]), pt: String(r[col(t.fields, "Point")]), v: parseFloat(r[col(t.fields, w)])})), all = env === "min" && got_[1] ? got_[1] : got_[0], pts = [...new Set(all.map(r => r.pt))], at_ = new Map(); for (const r of all) at_.has(r.s) ? at_.get(r.s).push(r.v) : at_.set(r.s, [r.v]);
+      const line = k => (k === "Max" || k === "Min" ? [...at_].map(([s, l]) => ({s, v: Math[k.toLowerCase()](...l)})) : all.filter(r => r.pt === pts[+k])).slice().sort((a, b) => a.s - b.s);
+      q(d, "#fdG").innerHTML = !all.length ? `<div class="fdP">${esc(`The results have no stresses for ${label} in ${key()}`)}</div>` : shown4.map((k, i) => { const l = line(k); return l.length ? diagram(`Stress Diagram - ${i + 1}`, "v", l, null, `<select data-st="${i}" style="width:100%">${opts([["Max", w + " Max"], ["Min", w + " Min"], ...pts.map((p, n) => [String(n), `${w} Point ${n}`])], k)}</select>`, `${u.f}/${u.l}²`, kF / kL / kL) : ""; }).join("");
+      d.querySelectorAll("[data-st]").forEach(s => s.onchange = () => { shown4[+s.dataset.st] = s.value; show(); });
+    } else q(d, "#fdG").innerHTML = sets[comp][1].map(k => diagram(sap ? {P: "Resultant Axial Force", T: "Resultant Torsion"}[k] || (/^V/.test(k) ? "Resultant Shear" : "Resultant Moment") : names[k], k, rows, low, `<b>${{P: "Axial", T: "Torsion"}[k] || names[k]}</b>`, unit(k), scale(k))).join("");
+    // ETABS has no equivalent loads for a combination, and no deflection for an axial component, an envelope's two lines or a column.
+    const loads = !low && comp < 3 && (sap ? !got[1] : kind !== "combo"), sag = !low && comp < 2 && (sap || o.kind === "beam"); q(d, "#fdEs").hidden = !loads; q(d, "#fdSs").hidden = !sag;
+    if (loads && rows.length > 1) {
+      const l = memberLoads(rows, f, m), most = Math.max(0, ...l.along.map(p => Math.abs(p.w))), w = scroll ? (l.along.find(p => x < p.b) || l.along[l.along.length - 1]) : l.along.filter(p => Math.abs(p.w) >= most * .998 - 1e-9).pop();
+      const box = most > (comp ? 2e-3 : 1e-6) ? l.along.map(p => `<rect x="${X(p.a)}" width="${X(p.b) - X(p.a)}" y="${p.w >= 0 ? H / 2 - 22 * Math.abs(p.w) / most : H / 2}" height="${22 * Math.abs(p.w) / most}" fill="${p.w >= 0 ? look.w[0] : look.w[1]}" stroke="${sap ? "#fff" : "#333"}" stroke-width=".5"/>`).join("") : "";
       const arrow = (px, down) => { const [a, b] = down ? [H / 2 - 18, H / 2 - 1] : [H / 2 + 16, H / 2 - 16], t = down ? -4 : 4; return `<path d="M${px},${a}V${b}M${px - 2.5},${b + t}L${px},${b}L${px + 2.5},${b + t}" fill="none" stroke="#000" stroke-width="1.2"/>`; };
-      const arc = (px, M, end) => end ? `<path d="${end < 0 ? `M${px - 9},${H / 2 - 12}a12,12 0 0 0 0,24` : `M${px + 9},${H / 2 - 12}a12,12 0 0 1 0,24`}" fill="none" stroke="#000" stroke-width="1.2"/>${tip(px + end * 9, M * end > 0 ? H / 2 + 12 : H / 2 - 12, -end, 0)}` : `<path d="M${px - 9},${H / 2 + 3}a9,10 0 0 0 18,0" fill="none" stroke="#000" stroke-width="1.2"/>${tip(px + (M > 0 ? -9 : 9), H / 2 + 3, 0, -1)}`;
       const tip = (px, py, dx, dy) => `<path d="M${px + dx * 2},${py + dy * 2}L${px - dx * 3 + dy * 2.5},${py - dy * 3 + dx * 2.5}L${px - dx * 3 - dy * 2.5},${py - dy * 3 - dx * 2.5}Z" fill="#000"/>`;
-      const pts = l.at.map(p => { const end = p.s <= s0 + 1e-6 ? -1 : p.s >= s1 - 1e-6 ? 1 : 0, px = X(p.s), F = f4(Math.abs(p.F)), M = f4(Math.abs(p.M)), hasF = Math.abs(p.F) > 5e-5, hasM = Math.abs(p.M) > 5e-5; return (hasF ? end ? `<g transform="translate(0,${p.F > 0 ? 0 : 16})">${arrow(px, p.F > 0)}</g>` : arrow(px, p.F > 0) : "") + (hasM ? arc(px, p.M, end) : "") + (end ? (hasM ? T(M, px + end * 4, 8, end < 0 ? "end" : "start") : "") + (hasF ? T(F, px + end * 4, H - 3, end < 0 ? "end" : "start") : "") : (hasF ? T(F, px + 2, 8) : "") + (hasM ? T(M, px, H - 3) : "")); }).join("");
-      q(d, "#fdE").innerHTML = pic("E", box + axis + pts + mark(scroll ? x : w ? w.b : s0)) + `<div>${w ? text(w.w.toFixed(3), w.b, `${U.f}/${U.l}`) : ""}</div>`;
-      const line = stiff && memberSag(rows, stiff.down, L, stiff.EI);
-      if (!line) q(d, "#fdS").innerHTML = empty(!stiff ? "Reading..." : stiff.why || "Needs the displacements of the joints inside the mesh");
+      const arc = (px, M, end) => end ? `<path d="${end < 0 ? `M${px - 9},${H / 2 - 12}a12,12 0 0 0 0,24` : `M${px + 9},${H / 2 - 12}a12,12 0 0 1 0,24`}" fill="none" stroke="#000" stroke-width="1.2"/>${tip(px + end * 9, M * end > 0 ? H / 2 + 12 : H / 2 - 12, -end, 0)}` : `<path d="M${px - 9},${H / 2 + 3}a9,10 0 0 0 18,0" fill="none" stroke="#000" stroke-width="1.2"/>${tip(px + (M > 0 ? -9 : 9), H / 2 + 3, 0, -1)}`;
+      // Along the member: one head for a force, two for a torsion, which goes the way its jump says.
+      const flat = (px, y, left, two) => { const a = px - 10, b = px + 10, h = z => `M${z + (left ? 4 : -4)},${y - 2.5}L${z},${y}L${z + (left ? 4 : -4)},${y + 2.5}`; return `<path d="M${a},${y}H${b}${h(left ? a : b)}${two ? h(left ? a - 4 : b + 4) : ""}" fill="none" stroke="#000" stroke-width="1.2"/>`; };
+      const pts = l.at.map(p => { const end = p.s <= s0 + 1e-6 ? -1 : p.s >= s1 - 1e-6 ? 1 : 0, px = X(p.s), V = n_(Math.abs(p.F) * kF), M = n_(Math.abs(p.M) * kF * kL), hasF = Math.abs(p.F) > 5e-5, hasM = Math.abs(p.M) > 5e-5, ex = px + end * 17;
+        if (comp === 2) return (hasF ? flat(ex, H / 2 - 6, p.F > 0, false) + T(V, ex, 10) : "") + (hasM ? flat(ex, H / 2 + 9, p.M > 0, true) + T(M, ex, H - 3) : "");
+        return (hasF ? end ? `<g transform="translate(0,${p.F > 0 ? 0 : 16})">${arrow(px, p.F > 0)}</g>` : arrow(px, p.F > 0) : "") + (hasM ? arc(px, p.M, end) : "") + (end ? (hasM ? T(M, px + end * 4, 8, end < 0 ? "end" : "start") : "") + (hasF ? T(V, px + end * 4, H - 3, end < 0 ? "end" : "start") : "") : (hasF ? T(V, px + 2, 8) : "") + (hasM ? T(M, px, H - 3) : "")); }).join("");
+      q(d, "#fdE").innerHTML = pic("E", box + axis + pts + mark(scroll ? x : w ? w.b : s0)) + `<div>${w ? text(sap ? n_(w.w * kF / kL) : (Math.round(w.w * 1000) / 1000 || 0).toFixed(3), scroll ? x : w.b, `${u.f}/${u.l}`, sap ? `Dist Load (${dir}-dir)` : "", minus) : ""}</div>`;
+    } else if (loads) q(d, "#fdE").innerHTML = empty("Needs the forces at the stations");
+    if (sag) {
+      const why = !level ? "Shown for level members only" : !stiff ? "Reading..." : stiff.why, line = !why && memberSag(rows, stiff.down(comp, got[1] && env === "min"), L, stiff.EI[comp], f, m);
+      if (!line) q(d, "#fdS").innerHTML = empty(why || "Needs the displacements of the joints inside the mesh");
+      else if (how === "min" && !sap && line.some(p => p.v < 0)) q(d, "#fdS").innerHTML = empty("Not shown yet where the beam also moves up");
       else {
-        const top = Math.max(1e-12, ...line.map(p => Math.abs(p.v))), Y = v => H / 2 + v / top * (H / 2 - 5), at_ = scroll ? {s: x, v: onStations(line, x, "v")} : line.reduce((a, b) => Math.abs(b.v) > Math.abs(a.v) ? b : a);
-        q(d, "#fdS").innerHTML = pic("S", axis + `<path d="M${line.map(p => X(p.s).toFixed(1) + "," + Y(p.v).toFixed(1)).join("L")}" fill="none" stroke="#333"/>` + T("I End Jt: " + esc(J(o.ia)), 8, 11, "start") + T("J End Jt: " + esc(J(o.ib)), W - 8, 11, "end") + mark(at_.s)) + `<div>${text(D.show(at_.v).toFixed(3), at_.s, D.label)}</div>`;
+        const v = sagFrom(line, how), top = Math.max(1e-12, ...v.map(p => Math.abs(p.v))), Y = z => H / 2 + z / top * (H / 2 - 5), at_ = scroll ? {s: x, v: onStations(v, x, "v")} : v.reduce((a, b) => Math.abs(b.v) > Math.abs(a.v) ? b : a);
+        q(d, "#fdS").innerHTML = pic("S", axis + `<path d="M${v.map(p => X(p.s).toFixed(1) + "," + Y(p.v).toFixed(1)).join("L")}" fill="none" stroke="${sap ? "#f00" : "#333"}"/>` + (sap ? "" : T("I End Jt: " + esc(J(o.ia)), 8, 11, "start") + T("J End Jt: " + esc(J(o.ib)), W - 8, 11, "end")) + mark(at_.s)) + `<div>${sap ? text(String(+(at_.v * kL).toPrecision(6)), at_.s, u.l, `Deflection (${dir}-dir)`, minus) : text(D.show(at_.v).toFixed(3), at_.s, D.label)}</div>`;
       }
     }
     d.querySelectorAll("[data-fd]").forEach(g => g.onclick = e => { const b = g.getBoundingClientRect(); goTo(((e.clientX - b.left) / b.width * W - 46) / (W - 92) * L); });
   };
-  // What the deflection needs beside the forces: EI of the section with its modifiers, and the vertical displacements of the element's two joints.
+  // What the deflection needs beside the forces: EI of the section with its modifiers, both ways, and the displacements of the element's two joints.
   const read = async () => {
-    const mu = hmU(), pd = window.cpmLive ? ((await hmPost({tool: "property_definitions", args: {objects: [o.name]}}).catch(() => null)) || {}).result : null, own = pd && (pd.objects || [])[0], sc = pd && (pd.frame_sections || []).find(x => x.name === ((own || {}).section || o.section)), m = sc && (pd.materials || []).find(x => x.name === sc.material);
-    const p = sc && Object.keys(sc.dims || {}).length ? await hmRun("section_properties", {shape: sc.shape, dims: sc.dims}, true) : null, mod = x => +(((x || {}).modifiers || {}).I3MOD ?? 1), EI = m && p && p.ok ? +m.values.E * p.result.I33 * mod(sc) * mod(own) : 0;
-    stiff = {EI, why: own && Math.abs(own.angle || 0) > 1e-9 ? "Shown for beams that are not turned only" : own && own.rigid_zone > 0 ? "Not shown yet for beams with a rigid zone at the ends" : mu.f.toLowerCase() !== U.f.toLowerCase() || mu.l !== U.l.toLowerCase() ? "Shown when the results are in the model's own units" : EI > 0 ? "" : window.cpmLive ? "Needs a section of one size, with its material" : "Shown when the model is open in the Engine", down: joints()}; if (stiff.why) stiff.EI = 0; if (d.isConnected) show();
+    const mu = hmU(), pd = window.cpmLive ? ((await hmPost({tool: "property_definitions", args: {objects: [o.name]}}).catch(() => null)) || {}).result : null, own = pd && (pd.objects || [])[0], sc = pd && (pd.frame_sections || []).find(x => x.name === ((own || {}).section || o.section)), mat = sc && (pd.materials || []).find(x => x.name === sc.material);
+    const p = sc && Object.keys(sc.dims || {}).length ? await hmRun("section_properties", {shape: sc.shape, dims: sc.dims}, true) : null, mod = (x, k) => +(((x || {}).modifiers || {})[k] ?? 1), EI = [["I33", "I3MOD"], ["I22", "I2MOD"]].map(([i, k]) => mat && p && p.ok ? +mat.values.E * p.result[i] * mod(sc, k) * mod(own, k) : 0);
+    names_ = (own || {}).joints || {}; stiff = {EI, why: own && Math.abs(own.angle || 0) > 1e-9 ? "Shown for members that are not turned only" : own && own.rigid_zone > 0 ? "Not shown yet for members with a rigid zone at the ends" : mu.f.toLowerCase() !== U.f.toLowerCase() || mu.l !== U.l.toLowerCase() ? "Shown when the results are in the model's own units" : EI[0] > 0 && EI[1] > 0 ? "" : window.cpmLive ? "Needs a section of one size, with its material" : "Shown when the model is open in the Engine", down: joints()}; if (d.isConnected) show();
   };
   const joints = () => {
-    const map = new Map(); for (const t of tablesLike(n => /^objectsandelements(frames|lines)$/.test(n))) { const e = col(t.fields, "ElmName", "ElemName"), a = col(t.fields, "ElmJtI", "JointI"), b = col(t.fields, "ElmJtJ", "JointJ"); if (e >= 0 && a >= 0 && b >= 0) for (const r of t.rows) map.set(String(r[e]), [String(r[a]), String(r[b])]); }
-    let of = "", got = null; const rowOf = n => { // the joints' rows of the case and step drawn, read once for each
-      const c = key(), st_ = (rows[0] || {}).step || "", k = c + "\u0001" + st_; if (k !== of) { of = k; got = new Map();
-        for (const t of tablesLike(n => n === "jointdisplacementsincludinginternalmeshjoints" || n === "jointdisplacements")) { const u = col(t.fields, "UniqueName", "Unique Name", "Joint"), cc = col(t.fields, "OutputCase", "Output Case"), st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber"), z = col(t.fields, "Uz", "UZ", "U3"); if (u < 0 || cc < 0 || z < 0) continue; const nm = jointNamer(t, u); for (const r of t.rows) if (String(r[cc]) === base(c) && caseKey(t, r, cc, st, sn) === c && (sn < 0 || !st_ || String(r[sn] ?? "") === st_)) { const v = -parseFloat(r[z]); for (const n_ of [String(r[u]), nm(r)]) if (!got.has(n_)) got.set(n_, v); } } }
-      return got.get(n); };
-    return (el, count) => { const e = map.get(el) || (count === 1 && o.ia >= 0 && o.ib >= 0 ? [String(points[o.ia][0]), String(points[o.ib][0])] : null), v = e && e.map(rowOf); return v && v.every(z => isFinite(z)) ? v : null; };
+    const map = new Map(); for (const t of tablesLike(n => /^objectsandelements(frames|lines)$/.test(n))) { const e = col(t.fields, "ElmName", "ElemName", "FrameElem"), a = col(t.fields, "ElmJtI", "ElemJtI", "JointI"), b = col(t.fields, "ElmJtJ", "ElemJtJ", "JointJ"); if (e >= 0 && a >= 0 && b >= 0) for (const r of t.rows) map.set(String(r[e]), [String(r[a]), String(r[b])]); }
+    let of = "", all = null; const rowOf = (n, min) => { // the joints' rows of the case and step drawn, read once for each
+      const c = key(), st_ = (rows[0] || {}).step || "", k = c + "\u0001" + st_ + "\u0001" + min; if (k !== of) { of = k; all = new Map();
+        for (const t of tablesLike(n => n === "jointdisplacementsincludinginternalmeshjoints" || n === "jointdisplacements")) { const u = col(t.fields, "UniqueName", "Unique Name", "Joint"), cc = col(t.fields, "OutputCase", "Output Case"), st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber"), z = [["Ux", "UX", "U1"], ["Uy", "UY", "U2"], ["Uz", "UZ", "U3"]].map(a => col(t.fields, ...a)); if (u < 0 || cc < 0 || z.some(i => i < 0)) continue; const nm = jointNamer(t, u); for (const r of t.rows) if (String(r[cc]) === base(c) && caseKey(t, r, cc, st, sn) === c && (sn < 0 || !st_ || String(r[sn] ?? "") === st_) && (st < 0 || !got[1] || /min/i.test(r[st]) === !!min)) { const v = z.map(i => parseFloat(r[i])); for (const n_ of [String(r[u]), nm(r)]) if (!all.has(n_)) all.set(n_, v); } } }
+      return all.get(n); };
+    // Down for the major direction; for the minor one against the local axis 3, which is level: 1 along the member, 2 up.
+    const c = (o.b[0] - o.a[0]) / (len || 1), s = (o.b[1] - o.a[1]) / (len || 1);
+    return (minor, min) => (el, count) => { const ends = map.get(el) || (count === 1 && o.ia >= 0 && o.ib >= 0 ? [String(points[o.ia][0]), String(points[o.ib][0])] : null), v = ends && ends.map(n => rowOf(n, min)); return v && v.every(z => z && z.every(isFinite)) ? v.map(z => minor ? z[1] * c - z[0] * s : -z[2]) : null; };
   };
-  const show = draw_, goTo = v => { x = v; q(d, "[name=fdL][value=scroll]").checked = true; show(); };
-  d.querySelectorAll("[name=fdN]").forEach(b => b.onchange = () => { kind = b.value; fill(); }); q(d, "#fdC").onchange = () => modes(); q(d, "#fdM").onchange = load; q(d, "#fdK").onchange = e => { comp = +e.target.value; show(); };
-  d.querySelectorAll("[name=fdL]").forEach(b => b.onchange = show); d.querySelectorAll("[data-e]").forEach(b => b.onclick = () => goTo(rows[b.dataset.e === "1" ? rows.length - 1 : 0].s));
-  q(d, "#fdR").onchange = e => { const v = parseFloat(e.target.value); if (isFinite(v)) goTo(v); else show(); };
+  const goTo = v => { x = v; q(d, "[name=fdL][value=scroll]").checked = true; show(); };
+  d.querySelectorAll("[name=fdN]").forEach(b => b.onchange = () => { kind = b.value; fill(); }); q(d, "#fdC").onchange = () => pick(); q(d, "#fdM").onchange = e => { env = e.target.value; show(); }; q(d, "#fdK").onchange = e => { comp = +e.target.value; show(); };
+  d.querySelectorAll("[name=fdL]").forEach(b => b.onchange = show); d.querySelectorAll("[name=fdD]").forEach(b => b.onchange = () => { how = b.value; show(); }); d.querySelectorAll("[data-e]").forEach(b => b.onclick = () => goTo(rows[b.dataset.e === "1" ? rows.length - 1 : 0].s));
+  q(d, "#fdR").onchange = e => { const v = parseFloat(e.target.value); if (isFinite(v)) goTo(v / kL); else show(); };
   q(d, "#fdR").onkeydown = e => { const k = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1}[e.key]; if (k) { e.preventDefault(); goTo(x + k * (rows[rows.length - 1].s - rows[0].s) / 100); } };
-  if (program === "etabs" && level) read();
+  if (sap) {
+    const a = inN[u0.f.toLowerCase()], b = inM[u0.l], to = w => { u = w; kF = a / inN[w.f.toLowerCase()]; kL = b / inM[w.l]; show(); }, pickU = q(d, "#fdU"), first = pickU.value; pickU.disabled = q(d, "#fdU0").disabled = !a || !b || !unitNow();
+    pickU.onchange = () => to(unitOf(pickU.value)); q(d, "#fdU0").onclick = () => { pickU.value = first; to({...u0}); };
+  }
+  if (level) read();
   fill(cases.includes(res.case) ? res.case : cases[0]); return d;
 }
 // Displacements in mm in a model in m, as ETABS shows them (FORMS336), and in inches in one in ft.
@@ -21294,7 +21344,8 @@ async function modelAct(a) {
   if (a === "histSpectra") return hsForm();
   if (a.startsWith("etl:")) return etlAct(a.slice(4));
   if (a === "plotVertical") return openVerticalFunctions();
-  if (a === "plotDisplay") return openPlotDisplay();
+  if (a === "plotDisplay") return openPlotSettings();
+  if (a === "plotAxes") return openPlotDisplay();
   if (a === "tendonShow") return openTendonLoads();
   if (a === "look:backup") return backupForm();
   if (a === "look:manuals") return manualsForm();
@@ -23352,7 +23403,7 @@ async function etaTendon(what) {
   const show = () => { const m = q(d, "[name=tlM]:checked").value; d.querySelectorAll("[data-m]").forEach(b => { if (!b.disabled && b.value !== "" && b.dataset.m !== m) v[b.dataset.m][b.dataset.i] = b.value; const on = b.dataset.m === m, x = v[b.dataset.m][b.dataset.i]; b.disabled = !on; b.value = on ? typeof x === "number" ? infoNum(x) : x : ""; }); };
   d.querySelectorAll("[name=tlM]").forEach(x => x.onchange = show); show(); return d;
 }
-// Assign > Gauge Properties: the property and the turn of the strain gauges selected. ETABS's own forms are not pictured (docs/NOT-PROVEN.md).
+// Assign > Gauge Properties: the property and the turn of the strain gauges selected. Laid out as ETABS 23.2's (pictures FORMS336, 2027-01-01).
 async function etaGauge(k, axes) {
   const x = panelKinds[k], xd = (await hmRun("extra_definitions", {}, true)).result || {}, names = overSel(x.kind), list = (xd.panel_objects || []).filter(o => o.kind === x.kind && names.includes(o.name)); if (!list.length) return hmSay("Select the strain gauges first.", true);
   const props = await panelProps(k), go = async (d, close) => {
@@ -23361,8 +23412,8 @@ async function etaGauge(k, axes) {
       const j = await hmRun("draw_panel_object", {kind: x.kind, name: o.name, story: o.story, points: o.points, ...(p ? {property: p} : {}), ...(a ? {angle: a} : {})}, true); if (!j.ok) return formError(d, o.name + ": " + j.error); }
     hmSay(`Assigned to ${list.length} strain gauge${list.length === 1 ? "" : "s"}. Edit > Undo steps back.`); if (close) d.close();
   };
-  const d = dialog(axes ? "Line Gauge Assignment - Local Axes" : `${x.form} Assignment - Property`, axes ? `<fieldset><legend>Local Axes</legend><div class="g2"><span>Angle From Default, deg</span><input id="gaA" value="${infoNum(list[0].angle || 0)}"></div></fieldset>`
-    : `<fieldset><legend>${x.form} Properties</legend><select id="gaP" size="8" style="width:100%">${opts(["None"].concat(props), list[0].property || "None")}</select><button type="button" id="gaD" style="width:100%;margin-top:6px">Modify/Show Definitions...</button></fieldset>`,
+  const d = dialog(axes ? "Line Gauge Assignment - Local Axes" : `${x.form} Assignment - Properties`, axes ? `<fieldset><div style="display:flex;gap:12px;align-items:center;justify-content:center;padding-top:8px"><span>Angle From Default</span><input id="gaA" style="width:86px" value="${infoNum(list[0].angle || 0)}"><span>deg</span></div></fieldset>`
+    : `<fieldset><legend>${x.form} Properties</legend><select id="gaP" size="14" style="width:100%;height:260px">${opts(["None"].concat(props).sort((a, b) => a.localeCompare(b)), list[0].property || "None")}</select></fieldset><div style="text-align:center;margin-top:10px"><button type="button" id="gaD">Modify/Show Definitions...</button></div>`,
     [["OK", d => { go(d, true); return false; }], ["Close"], ["Apply", d => { go(d, false); return false; }, true]], {width: 300});
   if (!axes) q(d, "#gaD").onclick = () => { d.close(); gaugeProps(k, () => etaGauge(k)); };
   return d;
@@ -24551,7 +24602,7 @@ Object.assign(etaAssignForms, {aWallHinge: etaWallHinge, aWallHingeRebar: etaWal
 // ---- ETABS 23.2's Display menu (pictures Display/00-03): its items in its order, greyed as ETABS greys them until
 // the results they show are there. ----
 // What has no known place in a Display menu yet is in Engine Commands.
-const plotStash = () => [["Plot Any Result Step by Step...", "fn:any", "", !fnTables().length], ["Set Vertical Plot Functions...", "m:plotVertical", "", !plotXY()], ["Quick Plot Function Display Settings...", "m:plotDisplay", "", !plotXY()]];
+const plotStash = () => [["Plot Any Result Step by Step...", "fn:any", "", !fnTables().length], ["Set Vertical Plot Functions...", "m:plotVertical", "", !plotXY()], ["Quick Plot Function Display Settings...", "m:plotDisplay", "", !plotXY()], ["Plot Axes and Grid...", "m:plotAxes", "", !plotXY()]];
 function etaDisplayMenu(has) {
   etnStash("Display", plotStash());
   const hist = has(/timehistory|historycase|plotfunction/);
@@ -52669,8 +52720,8 @@ const edxKinds = ["link", "dim", "cut", "grid", "wopen", "refpt", "refpl", "deve
 // (two or four joints, a property, a line gauge's angle), the panels by its Slab Panel Geometry (corners in plan) and
 // the support lines by points in plan, as Draw Design Strips takes them.
 const panelKinds = {
-  lgauge: {kind: "line_gauge", word: "line strain gauge", type: "Line Strain Gauge", form: "Line Gauge", n: 2, table: "Line Gauge Property Definitions", color: "#d9480f"},
-  qgauge: {kind: "quad_gauge", word: "quad strain gauge", type: "Quad Strain Gauge", form: "Quad Gauge", n: 4, table: "Quad Gauge Property Definitions", color: "#d9480f"},
+  lgauge: {kind: "line_gauge", word: "line strain gauge", type: "Line Strain Gauge", form: "Line Gauge", n: 2, table: "Line Gauge Property Definitions", color: "#5fe65f"},
+  qgauge: {kind: "quad_gauge", word: "quad strain gauge", type: "Quad Strain Gauge", form: "Quad Gauge", n: 4, table: "Quad Gauge Property Definitions", color: "#5fe65f"},
   spanel: {kind: "slab_panel", word: "slab panel", type: "Slab Panel", least: 3, color: "#2b8a3e"},
   suppline: {kind: "support_line", word: "support line", type: "Support Line", least: 2, color: "#7048e8"},
 };
@@ -53020,8 +53071,10 @@ function panelDraw(p, g, to, T) {
     const rebar = o.kind === "slab_rebar", x = Object.values(panelKinds).find(v => v.kind === o.kind) || {color: "#1971c2"}, closed = o.kind === "slab_panel" || o.kind === "quad_gauge";
     g.strokeStyle = g.fillStyle = x.color; g.lineWidth = rebar ? 2 : 1.5; g.setLineDash(o.kind === "support_line" ? [8, 3] : o.kind === "slab_panel" ? [5, 4] : []);
     g.beginPath(); s.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); if (closed) g.closePath(); g.stroke();
-    if (closed) { g.globalAlpha = 0.08; g.fill(); g.globalAlpha = 1; }
+    if (closed) { g.globalAlpha = o.kind === "quad_gauge" ? 0.6 : 0.08; g.fill(); g.globalAlpha = 1; }
     // SAFE's Set View Options has a box for the labels of each; ETABS's form has none and writes them.
+    // A strain gauge is green, without its name, as ETABS draws it (FORMS336, 2027-01-01).
+    if (/gauge/.test(o.kind)) continue;
     if (program !== "safe" || (o.kind === "support_line" ? opt.slNames || opt.slUid : o.kind === "slab_panel" ? opt.spNames || opt.spUid : opt.srNames)) g.fillText(o.name, (s[0][0] + s[1][0]) / 2 + 4, (s[0][1] + s[1][1]) / 2 - 3);
   }
   g.restore();
