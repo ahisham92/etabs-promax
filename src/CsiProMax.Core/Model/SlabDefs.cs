@@ -1206,6 +1206,19 @@ public static class SlabDefs
     /// <summary>The labels of the openings kept as ETABS's own AREA lines (not in the model's area list).</summary>
     public static HashSet<string> OpeningLineLabels(StructuralModel m) => OpeningLines(m).Select(x => Unquote(x.Tokens[1])).ToHashSet();
 
+    /// <summary>Gives an area that shares its label with other stories' a label of its own, as the program does when it makes an opening of
+    /// one wall of a stack: the next "A" label. Its loads and its groups' lines follow it.</summary>
+    public static void OwnLabel(StructuralModel m, AreaAssign a)
+    {
+        if (!m.AreaAssigns.Exists(x => x != a && x.Label == a.Label) || m.Area(a.Label) is not { } area) return;
+        var (was, now) = (a.Label, ModelEdit.NextName(m.Areas.Select(x => x.Label), "A"));
+        m.Areas.Add(new AreaObject { Label = now, Kind = area.Kind, PointNames = [.. area.PointNames], StoriesBelow = [.. area.StoriesBelow], Extra = [.. area.Extra] });
+        foreach (var l in m.AreaLoads.Where(l => l.Object == was && l.Story == a.Story)) l.Object = now;
+        var line = new System.Text.RegularExpressions.Regex(@"(\bAREA\s+)" + System.Text.RegularExpressions.Regex.Escape(E2k.E2kText.Quote(was)) + @"(\s+" + System.Text.RegularExpressions.Regex.Escape(E2k.E2kText.Quote(a.Story)) + ")");
+        foreach (var p in m.Passthrough) p.Lines = [.. p.Lines.Select(x => line.Replace(x, g => g.Groups[1].Value + E2k.E2kText.Quote(now) + g.Groups[2].Value))];
+        a.Label = now;
+    }
+
     /// <summary>An area assignment that makes the area an opening (OPENING "Yes").</summary>
     public static bool IsOpening(AreaAssign a) => a.Extra.Any(e => Value(e, "OPENING") is { } v && Unquote(v).Equals("Yes", StringComparison.OrdinalIgnoreCase));
 

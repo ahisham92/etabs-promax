@@ -482,8 +482,8 @@ public static class ModelEdit
     {
         // ETABS has joints between its levels too: each hangs under the lowest level above it (the release after 0.5.2, Ahmed 2027-01-01). One
         // above the top story is that far over it, and one under the base hangs under the base's own level (F14 and F15 of refused-5). Not where
-        // towers' levels differ.
-        var between = m.Target is "" or ProgramOptions.Etabs && m.Stories.Count > 1 && m.BaseOf(m.Stories.Count - 1) == 0 && m.LevelsAt(heights, 1e-4) is null;
+        // towers' levels differ. SAFE is taken to keep them the same way (not proven, Ahmed 2027-01-01: "for safe assume and we will check later").
+        var between = m.Target is ("" or ProgramOptions.Etabs or ProgramOptions.Safe) && m.Stories.Count > 1 && m.BaseOf(m.Stories.Count - 1) == 0 && m.LevelsAt(heights, 1e-4) is null;
         if (m.Target != ProgramOptions.Sap2000 && !between || m.Stories.Count == 0) return [.. m.LevelsOf(heights).Select(l => (l, 0.0))];
         return [.. heights.Select(z =>
         {
