@@ -299,41 +299,54 @@ static class SapRunTests
 
         // the rarer ones (our own model RS18, SAP2000 26.3): a frame that changes along its length with modifiers or an insertion point, angles with modifiers, releases and offsets,
         // layered walls with modifiers, off their joints, turned, with bars, and with layers that only stretch or only bend (Ahmed 2027-01-01: no results left to SAP2000)
-        yield return ("sap2000's own run: the rarer frames and layered walls are SAP2000's own, and what is not worked out is named (RS18, 26.3, 2027-01-01)", () => Each10((folder, model, solved) =>
+        yield return ("sap2000's own run: the rarer frames and layered walls are SAP2000's own, and what is not worked out is named (RS18, 26.3, 2027-01-01)", () => Each10((folder, model, solved) => Rarer("RS18", folder, solved,
+            ["FNMOD-1", "FNINS-1", "FASEC-1", "FAMOD-1", "FARE2-1", "WLMOD", "WLOFF", "WLTRN", "WREB", "WRTRN", "WMEM", "WPLA", "WONE", "WTWO", "WLTRI", "WLWRP-1", "WLWRP-2", "WLWRP-3", "WLWRP-4"], ["FNOF3-1", "FNOF3-5", "FNOFF-1", "FNOFF-3"]), "solved-sap-special"));
+
+        // bars at every angle, layers along a curve or idle, modifiers of a layered section and of plain shells themselves, layered triangles, frames of two materials (Ahmed 2027-01-01)
+        yield return ("sap2000's own run: bars at any angle, curved and idle layers, shells' own modifiers and frames of two materials are SAP2000's own (RS19, 26.3, 2027-01-01)", () => Each10((folder, model, solved) => Rarer("RS19", folder, solved,
+            ["WLB10", "WLB44", "WLB45", "WLB46", "WLB60", "WLB120", "WLBM30", "WLB180", "WLNON", "WLN11", "WLI22", "WLI12", "WLI11", "WLSM", "WLP", "WAM", "WTM", "F2A-1", "F2B-1", "F2C-1", "F2D-1", "F2D-2", "FL5-2"], null), "solved-sap-angles"));
+        // a licence above Plus can bend those layers in a nonlinear case, which was not seen: they are left to it there
+        yield return ("sap2000's own run: curved and idle layers are left to SAP2000 in the nonlinear cases of a licence above Plus (RS19's files, 2027-01-01)", () => Each10((_, _, solved) =>
+            Check(solved.Odd("AreaForceShell").Select(n => n.Trim()).Order(StringComparer.Ordinal).SequenceEqual(["WLI11", "WLI12", "WLI22", "WLN11", "WLNON"]), string.Join(" ", solved.Odd("AreaForceShell"))), "solved-sap-angles",
+            root => { var log = Directory.GetFiles(root, "*.LOG").Single(); File.WriteAllText(log, File.ReadAllText(log).Replace(" Plus 64-bit", " Ultimate 64-bit")); }));
+    }
+
+    /// <summary>A run's frames and shells against the program's own rows of every case: all equal but those left to it, which are named.</summary>
+    static void Rarer(string run, string folder, SolvedResults solved, string[] wanted, string[]? left)
+    {
+        var odd = new List<string>(); int same = 0; var met = new HashSet<string>(); solved.GiveNonlinearRows(1, 1);
+        foreach (var call in new[] { "JointDispl", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaJointForceShell", "AreaStressShell", "AreaStrainShell" })
         {
-            var odd = new List<string>(); int same = 0; var met = new HashSet<string>(); solved.GiveNonlinearRows(1, 1);
-            foreach (var call in new[] { "JointDispl", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaJointForceShell", "AreaStressShell", "AreaStrainShell" })
+            if (solved.Take(call) is { } not) { odd.Add($"{call}: {not}"); continue; }
+            var (f, rows) = Table(folder, call); var away = solved.Odd(call).Select(n => n.Trim()).ToHashSet(); int elm = Array.IndexOf(f, "Elm"), place = Array.IndexOf(f, "ElmSta");
+            var names = new[] { "Elm", "PointElm", "StepType" }.Where(f.Contains).ToList();
+            static string Plain(string s) => s.Trim() is var t && t == "Single Value" ? "" : t;
+            static string At(double? x) => x is { } v ? "|" + Math.Round(v, 6).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+            foreach (var g in rows.Where(r => !away.Contains(r[elm].Trim())).GroupBy(r => r[Array.IndexOf(f, "LoadCase")]))
             {
-                if (solved.Take(call) is { } not) { odd.Add($"{call}: {not}"); continue; }
-                var (f, rows) = Table(folder, call); var left = solved.Odd(call).Select(n => n.Trim()).ToHashSet(); int elm = Array.IndexOf(f, "Elm"), place = Array.IndexOf(f, "ElmSta");
-                var names = new[] { "Elm", "PointElm", "StepType" }.Where(f.Contains).ToList();
-                static string Plain(string s) => s.Trim() is var t && t == "Single Value" ? "" : t;
-                static string At(double? x) => x is { } v ? "|" + Math.Round(v, 6).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
-                foreach (var g in rows.Where(r => !left.Contains(r[elm].Trim())).GroupBy(r => r[Array.IndexOf(f, "LoadCase")]))
+                if (solved.KindOf(call, g.Key) is null) { odd.Add($"{call} {g.Key} is not ours"); continue; }
+                var read = solved.Rows(call, g.Key); var places = read.Numbers.FirstOrDefault(n => n.Name == "ElmSta").Values;
+                var by = Enumerable.Range(0, read.Rows).GroupBy(i => string.Join("|", names.Select(n => Plain(read.Texts.First(t => t.Name == n).Values[i]))) + At(places?[i])).ToDictionary(x => x.Key, x => x.ToList());
+                foreach (var (name, v) in read.Numbers.Where(n => f.Contains(n.Name) && n.Name is not ("StepNum" or "SAngleTop" or "SAngleBot" or "SAngleAvg" or "FAngle" or "MAngle" or "VAngle" or "EAngleTop" or "EAngleBot" or "GAngleAvg")))
                 {
-                    if (solved.KindOf(call, g.Key) is null) { odd.Add($"{call} {g.Key} is not ours"); continue; }
-                    var read = solved.Rows(call, g.Key); var places = read.Numbers.FirstOrDefault(n => n.Name == "ElmSta").Values;
-                    var by = Enumerable.Range(0, read.Rows).GroupBy(i => string.Join("|", names.Select(n => Plain(read.Texts.First(t => t.Name == n).Values[i]))) + At(places?[i])).ToDictionary(x => x.Key, x => x.ToList());
-                    foreach (var (name, v) in read.Numbers.Where(n => f.Contains(n.Name) && n.Name is not ("StepNum" or "SAngleTop" or "SAngleBot" or "SAngleAvg" or "FAngle" or "MAngle" or "VAngle" or "EAngleTop" or "EAngleBot" or "GAngleAvg")))
+                    var c = Array.IndexOf(f, name); var most = g.Max(r => Math.Abs(Num(r[c])));
+                    foreach (var who in g.GroupBy(r => string.Join("|", names.Select(n => Plain(r[Array.IndexOf(f, n)]))) + At(place < 0 ? null : Num(r[place]))))
                     {
-                        var c = Array.IndexOf(f, name); var most = g.Max(r => Math.Abs(Num(r[c])));
-                        foreach (var who in g.GroupBy(r => string.Join("|", names.Select(n => Plain(r[Array.IndexOf(f, n)]))) + At(place < 0 ? null : Num(r[place]))))
-                        {
-                            // the places under a point load are known once SAP2000 has answered
-                            if (!by.TryGetValue(who.Key, out var mine) || mine.Count != who.Count()) { if (place < 0) odd.Add($"{call} {g.Key} {who.Key}: no row"); continue; }
-                            foreach (var (r, i) in who.Zip(mine)) if (Math.Abs(Num(r[c]) - v[i]) <= 1e-9 + 2e-6 * most) { same++; met.Add(r[elm].Trim()); } else odd.Add($"{call} {g.Key} {who.Key} {name}: {v[i]:R}, SAP2000 gave {r[c]}");
-                        }
+                        // the places under a point load are known once SAP2000 has answered
+                        if (!by.TryGetValue(who.Key, out var mine) || mine.Count != who.Count()) { if (place < 0) odd.Add($"{call} {g.Key} {who.Key}: no row"); continue; }
+                        foreach (var (r, i) in who.Zip(mine)) if (Math.Abs(Num(r[c]) - v[i]) <= 1e-9 + 2e-6 * most) { same++; met.Add(r[elm].Trim()); } else odd.Add($"{call} {g.Key} {who.Key} {name}: {v[i]:R}, SAP2000 gave {r[c]}");
                     }
                 }
-                Console.WriteLine($"      RS18 {call}: left {string.Join(" ", left.Order(StringComparer.Ordinal))}");
             }
-            Console.WriteLine($"      RS18: {same:N0} values, {odd.Count} differ");
-            if (Environment.GetEnvironmentVariable("CPM_ODD") is { Length: > 0 } file) File.WriteAllLines(file, odd);
-            Check(odd.Count == 0, $"{odd.Count} differ{Few(odd)}");
-            var wanted = new[] { "FNMOD-1", "FNINS-1", "FASEC-1", "FAMOD-1", "FARE2-1", "WLMOD", "WLOFF", "WLTRN", "WREB", "WRTRN", "WMEM", "WPLA", "WONE", "WTWO", "WLTRI", "WLWRP-1", "WLWRP-2", "WLWRP-3", "WLWRP-4" }.Where(w => !met.Contains(w)).ToList();
-            Check(wanted.Count == 0, $"not compared: {string.Join(" ", wanted)}");
-            Check(solved.Odd("FrameJointForce").Count == 4 && solved.Odd("AreaForceShell").Count == 0, $"left: {string.Join(" ", solved.Odd("FrameJointForce").Concat(solved.Odd("AreaForceShell")))}");
-        }, "solved-sap-special"));
+            Console.WriteLine($"      {run} {call}: left {string.Join(" ", away.Order(StringComparer.Ordinal))}");
+        }
+        Console.WriteLine($"      {run}: {same:N0} values, {odd.Count} differ");
+        if (Environment.GetEnvironmentVariable("CPM_ODD") is { Length: > 0 } file) File.WriteAllLines(file, odd);
+        Check(odd.Count == 0, $"{odd.Count} differ{Few(odd)}");
+        var missing = wanted.Where(w => !met.Contains(w)).ToList();
+        Check(missing.Count == 0, $"not compared: {string.Join(" ", missing)}");
+        if (left is null) return;
+        Check(solved.Odd("FrameJointForce").Select(n => n.Trim()).Order(StringComparer.Ordinal).SequenceEqual(left) && solved.Odd("AreaForceShell").Count == 0, $"left: {string.Join(" ", solved.Odd("FrameJointForce").Concat(solved.Odd("AreaForceShell")))}");
     }
 
     /// <summary>Nonlinear static cases, with and without P-delta, of a model with frames, shells, solids and planes: RS14.</summary>
@@ -521,6 +534,8 @@ static class SapRunTests
             solved.GiveNonlinearRows(1, 1);
             var made = EarlyMotions.Make(solved, model.Model, SolvedResults.CasesOf(model.Model), Combos.Of(model.Model.Combos));
             Check(made.Count == 9, $"{made.Count} tables: {string.Join(", ", made.Select(t => t.Name))}");
+            made.AddRange(EarlyEnergy.Make(solved, model.Model, SolvedResults.CasesOf(model.Model), Combos.Of(model.Model.Combos)));
+            Check(made.Count == 11, $"{made.Count} tables with the energy");
             foreach (var (name, data) in made) Same("RS12", Path.Combine(folder, "../tables"), name, data);
         }, "solved-sap-links"));
 
@@ -529,9 +544,12 @@ static class SapRunTests
             solved.GiveNonlinearRows(1, 1);
             var (cases, defs) = (SolvedResults.CasesOf(model.Model), Combos.Of(model.Model.Combos));
             var made = EarlyMotions.Make(solved, model.Model, cases, defs);
-            Check(made.Count == 8 && made.All(t => t.Name != EarlyMotions.Taken), string.Join(", ", made.Select(t => t.Name))); // its Ritz vectors start from links too
+            Check(made.Count == 9, string.Join(", ", made.Select(t => t.Name)));
             var cut = EarlyCuts.Make(solved, model, CsiProgram.Sap2000, cases, new HashSet<string>(), design: true) ?? throw new Exception("no cut was made");
             made.Add((EarlyCuts.Design, cut));
+            var energy = EarlyEnergy.Make(solved, model.Model, cases, defs);
+            Check(energy.Count == 2, $"{energy.Count} tables of energy");
+            made.AddRange(energy);
             var tables = Path.Combine(folder, "../tables");
             // left to SAP2000: the cuts in nonlinear cases of a model that is nearly all shells
             foreach (var (name, data) in made)
@@ -540,6 +558,16 @@ static class SapRunTests
                 Same("RS15", tables, name, data, r => name != EarlyCuts.Design || r[type] is not ("NonStatic" or "Combination"));
             }
         }, "solved-sap-springs"));
+
+        // (Ahmed 2027-01-01: no SAP2000 result is left to the program)
+        yield return ("sap2000's own run: springs on a slant and by a link property, Ritz vectors from links of several names, and the energy of stepped cases stand as in its own tables (RS20, 26.3, 2027-01-01)", () => Each10((folder, model, solved) =>
+        {
+            solved.GiveNonlinearRows(1, 1);
+            var (cases, defs) = (SolvedResults.CasesOf(model.Model), Combos.Of(model.Model.Combos));
+            var made = EarlyMotions.Make(solved, model.Model, cases, defs).Where(t => t.Name is EarlyMotions.Taken or EarlyMotions.Soil).Concat(EarlyEnergy.Make(solved, model.Model, cases, defs)).ToList();
+            Check(made.Count == 4, string.Join(", ", made.Select(t => t.Name)));
+            foreach (var (name, data) in made) Same("RS20", Path.Combine(folder, "../tables"), name, data);
+        }, "solved-sap-slant"));
 
         if (Environment.GetEnvironmentVariable("CPM_SAP_SMALL") is { Length: > 0 } others)
             yield return ("sap2000's own runs: the smaller tables of other models (CPM_SAP_SMALL: folders of a run with its tables)", () =>
@@ -600,7 +628,7 @@ static class SapRunTests
         rows = [.. rows.Where(r => r.Length > 1).Select(r => (string[])[.. r, .. Enumerable.Repeat("", Math.Max(0, f.Length - r.Length))]).Where(r => of?.Invoke(r) != false)];
         var at = data.Fields.Select(x => Array.IndexOf(f, x)).ToArray();
         Check(!at.Contains(-1), $"{name}: {string.Join(" ", data.Fields)}, SAP2000 has {string.Join(" ", f)}");
-        int first = data.Fields.ToList().FindIndex(x => x is "U1" or "Period" or "Static" or "Pressure" or "P"), same = 0; var odd = new List<string>();
+        int first = data.Fields.ToList().FindIndex(x => x is "U1" or "Period" or "Static" or "Pressure" or "P" or "Input" or "EnergyDamp"), same = 0; var odd = new List<string>();
         var ours = data.Rows.ToDictionary(r => string.Join("|", r.Take(first)));
         // a table read with every step: its largest and smallest
         if (Array.IndexOf(f, "StepType") is >= 0 and var st && rows.Exists(r => r[st] is "Step" or "Time"))
@@ -618,7 +646,7 @@ static class SapRunTests
         Check(odd.Count == 0 && same > 0, $"{name}: {odd.Count} differ{Few(odd)}");
     }
 
-    static void Each10(Action<string, OfflineEtabs, SolvedResults> use, string sample = "solved-sap-solids")
+    static void Each10(Action<string, OfflineEtabs, SolvedResults> use, string sample = "solved-sap-solids", Action<string>? first = null)
     {
         var here = Path.Combine(Path.GetTempPath(), "cpm-rs10-" + Guid.NewGuid().ToString("N")[..8]);
         try
@@ -626,6 +654,7 @@ static class SapRunTests
             Directory.CreateDirectory(here);
             var root = sample == "solved-sap-solids" ? Environment.GetEnvironmentVariable("CPM_SAP_RS10") : null;
             if (root is not { Length: > 0 }) System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), $"tests/CsiProMax.Tests/samples/{sample}.zip"), root = Path.Combine(here, "run"));
+            first?.Invoke(root);
             var (model, solved) = Open(Directory.GetFiles(root, "*.sdb").Single(), Path.Combine(here, "results"));
             use(Path.Combine(root, "numbers"), model, solved);
         }

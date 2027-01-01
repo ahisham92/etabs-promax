@@ -538,6 +538,65 @@ public sealed class RunResults : IDisposable
         })];
     }
 
+    /// <summary>
+    /// A nonlinear static case's energy at every step, eleven numbers each, the last thing in its record in the index: what its loads put in less the work of a P-delta pull (the
+    /// last number), what does not balance, what is stored, and seven that have been 0 in every run seen, what they are not being known (RS15, RS2N and RS18 of SAP2000 26.3,
+    /// 2027-01-01). Null when they are not there or do not balance.
+    /// </summary>
+    public double[][]? GetEnergy(RunCase c)
+    {
+        if (c.Code != 502 || !c.HasResults) return null;
+        var end = Cases.Where(x => x.RecordOffset > c.RecordOffset).Select(x => x.RecordOffset).DefaultIfEmpty(_index.Length).Min();
+        var start = end - 88L * c.Steps;
+        if (start <= c.RecordOffset) return null;
+        var steps = Enumerable.Range(0, c.Steps).Select(t => Enumerable.Range(0, 11).Select(k => BitConverter.ToDouble(_index, (int)start + 88 * t + 8 * k)).ToArray()).ToArray();
+        return steps.All(v => v.All(double.IsFinite) && Math.Abs(v[0] - v[10] - v[1] - v[2] - v[3..10].Sum()) <= 1e-6 * (Math.Abs(v[0]) + Math.Abs(v[2]))) ? steps : null;
+    }
+
+    /// <summary>
+    /// What each shell of four corners adds to the energy its table calls hysteretic, in a step of a nonlinear static case (RS15, all 33 steps of five cases); null where one of another kind
+    /// is among them or they are not kept.
+    /// </summary>
+    public double[]? GetShellEnergy(RunCase c, int step)
+    {
+        const int size = 1177, place = 912;
+        if (!c.Results.TryGetValue("Shell", out var blocks) || step < 0 || step >= blocks.Count || FileOf("Shell") is not { } f) return null;
+        var (start, end) = blocks[step];
+        if (end > f.Length || end - start < 8 || (end - start) % (size + 8) != 0) return null;
+        var block = new byte[end - start];
+        f.Position = start;
+        f.ReadExactly(block);
+        var n = (int)((end - start) / (size + 8));
+        var made = new double[n];
+        for (var k = 0; k < n; k++)
+        {
+            if (BitConverter.ToInt64(block, 8 * k) - start != 8L * n + (long)size * k) return null;
+            made[k] = BitConverter.ToDouble(block, 8 * n + size * k + place);
+        }
+        return made;
+    }
+
+    /// <summary>Whether every link's energy in a step is only stored: none of it spent, whose three numbers beside it are not known yet; the one after them is its part of the P-delta energy, which the totals hold already (RS15's NP). Less than a billionth of what the case takes in is rounding.</summary>
+    public bool LinksOnlyStore(RunCase c, int step)
+    {
+        const int size = 381, place = 4 + 8 * 43;
+        if (Links is not { Count: > 0 } links) return true;
+        if (!c.Results.TryGetValue("Link", out var blocks) || step < 0 || step >= blocks.Count || FileOf("Link") is not { } f) return false;
+        var (start, end) = blocks[step];
+        if (end > f.Length || end - start < (8L + size) * links.Count) return false;
+        var block = new byte[end - start];
+        f.Position = start;
+        f.ReadExactly(block);
+        var nothing = 1e-9 * (GetEnergy(c)?.Max(v => Math.Abs(v[0])) ?? 0);
+        for (var k = 0; k < links.Count; k++)
+        {
+            var at = BitConverter.ToInt64(block, 8 * k) - start + place;
+            if (at < 0 || at + 32 > block.Length) return false;
+            for (var q = 0; q < 3; q++) if (!(Math.Abs(BitConverter.ToDouble(block, (int)at + 8 * q)) <= nothing)) return false;
+        }
+        return true;
+    }
+
     private static double[] Along(double[] axes, double[] v, int from) => [.. Enumerable.Range(0, 3).Select(k => axes[3 * k] * v[from] + axes[3 * k + 1] * v[from + 1] + axes[3 * k + 2] * v[from + 2])];
 
     /// <summary>Whether the program kept frame forces for the case: it does for nonlinear ones; the linear ones' it works out when they are asked for.</summary>

@@ -657,7 +657,14 @@ internal sealed partial class SolvedResults
     }
 
     /// <summary>Why a shell is not worked out for a call. A layered one's forces, stresses and strains at its two faces are SAP2000's own (RS17 and RS18, 26.3, 2027-01-01).</summary>
-    private static string? WhyOf(string call, SolvedMembers.Shell s) => s.Why;
+    private string? WhyOf(string call, SolvedMembers.Shell s) => s.Why
+        // a layer that goes along its material's curve, or is idle: SAP2000 Plus and Basic take it as a straight one in every case, nonlinear ones too (RS19, 2027-01-01);
+        // what a higher licence makes of it in a nonlinear case was not seen
+        ?? (Curves && _m.HasCurved(s) ? "layers along a curve or idle, in a nonlinear case of a licence above Plus" : null);
+
+    /// <summary>Whether a layer can follow its material's curve in this run: one of its cases is nonlinear, and the licence that ran it, which its log names, is above Plus.</summary>
+    private bool Curves => _curves ??= _cases.Any(c => _y.Case(c) is { Code: 502 or 509 }) && !Wrote(_y.BasePath + ".LOG", "SAP2000", " Plus ") && !Wrote(_y.BasePath + ".LOG", "SAP2000", " Basic ");
+    private bool? _curves;
 
     /// <summary>What most of those elements have that is not worked out here, in words.</summary>
     internal string OddWhy(string call) =>
