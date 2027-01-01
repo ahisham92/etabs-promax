@@ -11355,7 +11355,7 @@ const resultDims = (() => {
   put([1, 0], "M11 M22 M12 MMax MMin");
   put([1, -2], "S11 S22 S12 S13 S23 SMax SMin SVM");
   // Total Energy Components, the virtual work tables, soil pressures and diaphragm forces of a table file (2026-12-31).
-  put([1, 1], "Input Kinetic Potential GlobalDamp ModalDamp LinkDampers LinkHyst LinkHystrtc EnergyError Energy VirtualWork");
+  put([1, 1], "InternalDamp InternalHyst SupportDamp SupportHyst Input Kinetic Potential GlobalDamp ModalDamp LinkDampers LinkHyst LinkHystrtc EnergyError Energy VirtualWork");
   put([1, -2], "SoilPressure Pressure MaxPress MinPress");
   put([1, 0], "FXA FYA FXR FYR FXDia FYDia BaseForce TDShear PPtShear");
   put([0, 1], "Displ TDDispl PPtDispl PPtSD SdCapacity SdDemand U1Plastic U2Plastic U3Plastic");
@@ -11379,8 +11379,10 @@ function convertTables(tables, from, to) {
   for (const [n, t] of Object.entries(tables || {})) {
     // UX, UY, UZ are masses in the mass tables and plain ratios in the modes' ones, not movements (2026-12-31).
     const own = /assembled ?joint ?mass|^mass summary/i.test(n) ? [1, -1] : /participating|participation|direction factors/i.test(n) ? null : undefined;
+    // A generated hinge's scale factors: a force or a moment, and a movement or a turn (its points are parts of them). ETABS's Hinge Response draws the backbone from them.
+    const hinge = /^generated hinges - .*?(P|V2|V3|T|M2|M3)$/i.exec(n), hd = hinge ? /^[PV]/i.test(hinge[1]) ? {fdposforsf: [1, 0], fdnegforsf: [1, 0], fdposdispsf: [0, 1], fdnegdispsf: [0, 1]} : {fdposforsf: [1, 1], fdnegforsf: [1, 1]} : null;
     const push = /^pushover results/i.test(n), swap = push && pushSwapped(t);
-    const k = (t.fields || []).map(f => { const l = String(f).toLowerCase(), d = push && pushDims[l] ? pushDims[l] : swap && /^(baseforce|displ)$/.test(l) ? resultDims[l === "displ" ? "baseforce" : "displ"] : own !== undefined && /^u[xyz123]$/i.test(f) ? own : resultDims[String(f).toLowerCase()]; return d ? Math.pow(ff / tf, d[0]) * Math.pow(fl / tl, d[1]) : 0; });
+    const k = (t.fields || []).map(f => { const l = String(f).toLowerCase(), d = hd ? hd[l] : push && pushDims[l] ? pushDims[l] : swap && /^(baseforce|displ)$/.test(l) ? resultDims[l === "displ" ? "baseforce" : "displ"] : own !== undefined && /^u[xyz123]$/i.test(f) ? own : resultDims[String(f).toLowerCase()]; return d ? Math.pow(ff / tf, d[0]) * Math.pow(fl / tl, d[1]) : 0; });
     if (!k.some(Boolean)) { out[n] = t; continue; }
     out[n] = Object.assign({}, t, {rows: (t.rows || []).map(r => r.map((v, i) => { if (!k[i] || v === "" || v === null) return v; const x = typeof v === "number" ? v : parseFloat(v); return isFinite(x) && (typeof v === "number" || /^\s*-?[\d.]/.test(v)) ? +(x * k[i]).toPrecision(12) : v; }))});
   }

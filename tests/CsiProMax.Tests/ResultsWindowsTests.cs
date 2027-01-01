@@ -79,6 +79,7 @@ static class ResultsWindowsTests
             var root = SourceText.Root(); var html = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Viewer/viewer.html"));
             int a = html.IndexOf("// ---- Results windows (Ahmed 2026-12-31", StringComparison.Ordinal), b = html.IndexOf("// ---- the results windows' numbers end here ----", StringComparison.Ordinal);
             if (SpectrumFormCurveTests.Node(html[a..b] + "\n" + File.ReadAllText(Path.Combine(root, "tests/fixtures/results-etabs-rs1n-check.js")), Path.Combine(root, "tests/fixtures/results-etabs-rs1n.json")) is { } told) Check(told == "ok", told);
+            Check(html.Contains("hd ? hd[l] : push"), "a generated hinge's scale factors follow the units shown, as its response does");
             // The forms' own words (pictures of RS1N).
             foreach (var t in new[] { "Nonlinear Viscous Damping", "Nonlinear Hysteretic Damping", "Maximum Energy in Plot", "Fill Plot", "Hinge Identification", "Hinge Response Curve", "Backbone Curve", "Current Step Data", "Link Object Hysteresis", "Response Recovery", "Shear 2-2 vs. U2 deformation" }) Check(html.Contains(t), "ETABS's results windows lost " + t);
         });
