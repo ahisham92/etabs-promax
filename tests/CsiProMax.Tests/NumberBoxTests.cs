@@ -33,6 +33,28 @@ static class NumberBoxTests
             }
             finally { File.Delete(file); }
         });
+        yield return ("SAP2000's layered shells: one layer and one point is shown, never the mean of all layers (2027-01-01)", () =>
+        {
+            string Line(string start) { int i = page.IndexOf(start, StringComparison.Ordinal); Check(i > 0, start + " is gone"); return page[i..page.IndexOf('\n', i)]; }
+            int a = page.IndexOf("function sapLayerTable(", StringComparison.Ordinal), b = page.IndexOf("function sapLayer(type", StringComparison.Ordinal); Check(a > 0 && b > a, "the layers' table is gone");
+            var file = Path.Combine(Path.GetTempPath(), "cpm-layer-" + Guid.NewGuid().ToString("N")[..8] + ".js");
+            File.WriteAllText(file, "const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ''), col = (f, n) => f.indexOf(n);\n" + Line("const isShellTable = ") + "\n" + page[a..b] + """
+
+                const t = {name: "Element Stresses - Area Shell Layers", fields: ["Area", "LayerName", "IntPtNum", "IntPtLoc", "Joint", "OutputCase", "S11"], rows: [["1", "A", "1", "-0.57735", "5", "DEAD", "-7.93"], ["1", "A", "2", "0.57735", "5", "DEAD", "1.34"], ["1", "B", "1", "0", "5", "DEAD", "9"]]};
+                if (isShellTable(norm(t.name)) || !isShellTable(norm("Element Stresses - Area Shells"))) throw new Error("the layers are read as plain shells");
+                const x = sapLayerTable(t, "A", "2"); if (JSON.stringify(x.rows) !== '[["1","5","DEAD","1.34"]]' || x.fields.join() !== "Area,Joint,OutputCase,S11" || !isShellTable(norm(x.name))) throw new Error(JSON.stringify(x));
+                if (JSON.stringify([...sapLayers(t)]) !== '[["A",["1","2"]],["B",["1"]]]') throw new Error("layers");
+                """);
+            try
+            {
+                Process? node;
+                try { node = Process.Start(new ProcessStartInfo("node", $"\"{file}\"") { RedirectStandardError = true, UseShellExecute = false }); }
+                catch (System.ComponentModel.Win32Exception) { return; } // no node here
+                var error = node!.StandardError.ReadToEnd(); node.WaitForExit();
+                Check(node.ExitCode == 0, error);
+            }
+            finally { File.Delete(file); }
+        });
         yield return ("number box: the CSI Calculator has ETABS 23.2's functions, and each works out its own example (pictures P4, 2027-01-01)", () =>
         {
             int a = page.IndexOf("let csiCalcRad = false; const csiCalcMem", StringComparison.Ordinal), b = page.IndexOf("function csiCalculator(box)", StringComparison.Ordinal);

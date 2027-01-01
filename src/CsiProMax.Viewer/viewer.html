@@ -2780,6 +2780,32 @@ function sapDesignInfo(o) {
   q(d, "#siT").onclick = () => dialog(`${word} Data\u00a0 ${code}`, `<div style="max-height:60vh;overflow:auto">${designHtml(o)}</div>`, [["OK"]], {width: 760});
   return true;
 }
+// The same in ETABS and SAFE: "Concrete Column Design Information (ACI 318-19)", with Story, Column and Section Name, the list, Overwrites, Interaction and Details (ETABS 23.2's
+// c7-concrete-column of 2027-01-01). A beam, a strip and a punching check have no picture: they are laid out as the column, with the values their own tables give, and SAFE as ETABS
+// (Ahmed's SAFE rule). The program lists every combination at every station; its tables hold the governing one, so that is what the list has. // ETABS itself
+function csiDesignInfo(o, joint, over) {
+  const fam = design.find(f => f.key === res.dfam), strips = design.find(f => f.key === "slab"), punch = design.find(f => f.key === "punching"); if (!fam) return false;
+  const it = fam.key === "concrete" ? o && o.type === "f" && designOf(o).find(x => x.fam === "concrete") : fam.key === "slab" ? over && over.what === "strips" && strips.list.find(x => x.label === String(over.name) && x.key.startsWith("strip:")) : fam.key === "punching" ? joint && punch.list.find(x => x.label === String(joint) || x.rows.some(r => { const u = col(r.fields, "UniqueName", "Unique Name"); return u >= 0 && String(r.raw[u]) === String(joint); })) : null;
+  if (!it) return false; const val = (r, ...names) => { for (const n of names) { const i = r.fields.findIndex(f => norm(f) === n); if (i >= 0 && String(r.raw[i] ?? "") !== "") return String(r.raw[i]); } return ""; }, code = designCode(fam), u = (P.manifest && P.manifest.units) || {}, k = (u.length || lu()) === "m" ? 1e6 : 1;
+  const area = (v, n) => v === "" ? "-" : isNum(v) ? (+v * k).toFixed(n) : v, strip = it.fam === "slab", check = it.fam === "punching", first = (...n) => { for (const r of it.rows) { const v = val(r, ...n); if (v) return v; } return ""; };
+  const beam = !strip && !check && (it.rows.some(r => val(r, "astop", "asbot", "ftoparea", "fbotarea")) || o.kind === "beam"), word = strip ? "Strip" : check ? "Point" : beam ? "Beam" : "Column", num = (v, n) => v === "" ? "-" : isNum(v) ? (+v).toFixed(n) : v, fixed = (v, n) => String(v).slice(0, n).padStart(n);
+  const rows = it.rows.filter(r => check ? val(r, "ratio", "dcratio", "status") : val(r, "as", "pmmarea", "pmmratio", "astop", "asbot", "ftoparea", "fbotarea", "vrebar", "varea", "vmajrebar", "vmajorrebar")), head = check ? ["COMBO             LOCATION     PERIMETER     EFF DEPTH         RATIO", "ID"] : beam || strip ? ["COMBO       STATION           TOP        BOTTOM         SHEAR", "ID              LOC REINFORCEMENT REINFORCEMENT REINFORCEMENT"] : ["COMBO       STATION  LONGITUDINAL   MAJOR SHEAR   MINOR SHEAR", "ID              LOC REINFORCEMENT REINFORCEMENT REINFORCEMENT"];
+  const line = r => { const c = (val(r, "combo", "pmmcombo", "ascombo", "astopcombo", "ftopcombo", "vmajorcombo", "vmajcombo", "vcombo") || "").slice(0, 10).padEnd(10);
+    return check ? c + fixed(val(r, "location") || "-", 16) + fixed(num(val(r, "perimeter"), 4), 14) + fixed(num(val(r, "effdepth", "depth"), 4), 14) + fixed(num(val(r, "ratio", "dcratio") || val(r, "status"), 4), 14)
+      : c + fixed(num(r.st, 4), 9) + (beam || strip ? [["astop", "ftoparea"], ["asbot", "fbotarea"]].map(n => fixed(area(val(r, ...n), 0), 14)).join("") + fixed(area(val(r, "vrebar", "varea"), 2), 14) : fixed(area(val(r, "as", "pmmarea") || val(r, "pmmratio"), 0), 14) + [["vmajrebar", "vmajorrebar", "avmajor"], ["vminrebar", "vminorrebar", "avminor"]].map(n => fixed(area(val(r, ...n), 2), 14)).join("")); };
+  if (!rows.length) return false; const box = v => `<input value="${esc(v)}" disabled style="width:150px">`, sec = strip || check ? "" : first("designsect") || o.section || "", live = !!window.cpmLive, inter = !strip && !check && !beam;
+  const title = `${strip ? "Strip Based Slab Design" : check ? "Punching Shear Design" : `Concrete ${word} Design`} Information${code ? ` (${code})` : ""}`, story = it.story || (o && o.story) || "";
+  const d = dialog(title, `<div style="display:grid;grid-template-columns:80px 170px 100px 1fr;gap:3px 8px;align-items:center;padding:6px 14px">${program === "safe" ? "" : `<span>Story</span>${box(story)}`}${sec && program !== "safe" ? `<span>Section Name</span>${box(sec)}` : program !== "safe" ? "<span></span><span></span>" : ""}<span>${word}</span>${box(it.label)}${sec && program === "safe" ? `<span>Section Name</span>${box(sec)}` : ""}</div>
+    <pre style="margin:8px 16px 2px;font:11px Consolas,'Courier New',monospace">${esc(head.join("\n"))}</pre><select id="ciL" size="10" style="width:calc(100% - 24px);margin:0 12px;font:11px Consolas,'Courier New',monospace">${rows.map((r, i) => `<option value="${i}">${esc(line(r)).replace(/ /g, "&nbsp;")}</option>`).join("")}</select>
+    <div style="display:flex;gap:20px;justify-content:center;margin:20px 0 6px"><button type="button" id="ciO" style="width:80px" ${live ? "" : "disabled"}>Overwrites</button>${inter ? `<button type="button" id="ciI" style="width:80px" disabled title="These results have no interaction surface of this section">Interaction</button>` : ""}<button type="button" id="ciD" style="width:80px">Details</button></div>
+    <div class="kv" style="margin-left:14px"><label style="display:block"><input type="radio" checked disabled> Strength</label><label style="display:block"><input type="radio" disabled> Deflection</label></div>`, [["OK"], ["Cancel"]], {width: 600, float: true});
+  const L = q(d, "#ciL"), size = r => Math.max(...["ratio", "dcratio", "as", "pmmarea", "astop", "asbot", "ftoparea", "fbotarea"].map(n => +val(r, n) || 0)); let most = 0; rows.forEach((r, i) => { if (size(r) > size(rows[most])) most = i; }); L.value = String(most);
+  // Details: the program's sheets hold steps of the design that are in no table; what its tables say of the chosen line stands here instead.
+  const open = () => { const r = rows[+L.value || 0]; dialog("Design Details", `<h3 style="text-align:center;margin:6px 0 2px">${esc(title.replace(/ Information.*/, ""))}</h3><p style="text-align:center;margin:0 0 8px">${esc(code)}</p><div style="max-height:58vh;overflow:auto"><table class="list">${r.fields.map((f, i) => String(r.raw[i] ?? "") === "" ? "" : `<tr><td style="width:45%">${esc(f)}</td><td class="${isNum(r.raw[i]) ? "r" : ""}">${esc(r.raw[i])}</td></tr>`).join("")}</table></div><p class="kv">${esc(r.t)}</p>`, [["OK"]], {width: 520, float: true}); };
+  q(d, "#ciD").onclick = open; L.ondblclick = open;
+  q(d, "#ciO").onclick = () => { sel.clear(); selJ.clear(); if (o) sel.add(o.id); else if (check) selJ.add(joint); selChanged(); d.close(); act(strip ? program === "safe" ? "m:safeStrips" : "m:etg:stripOver:slab" : check ? "m:etg:punching:slab" : "m:over:concrete"); };
+  return true;
+}
 // The section on its grid with its two axes, as it stands at the top of a sheet.
 // A concrete column section's interaction surfaces as SAP2000's saved model keeps them (S_SDInteractionCurves, c11-column-interaction of 2027-01-01): three sets (phi; no phi;
 // no phi with fy increase) of 11 points, 24 angles and 8 steel areas, in kN and m with compression positive. {areas, sets: [{P, M3, M2}]}, each list point by angle by area.
@@ -3082,7 +3108,8 @@ function readDisplacements(only) {
       }
   }
 }
-function tablesLike(test, only) { return Object.values(only || P.tables).filter(t => test(norm(t.name))); }
+function tablesLike(test, only) { const l = only ? [] : Object.values(P.tables); if (!only && layerShown && layerShown.of === P.tables) l.push(layerShown.t); return Object.values(only || l).filter(t => test(norm(t.name))); }
+let layerShown = null; // the one layer and point of SAP2000's layered shells on the screen (sapLayer)
 // The readers below take "only": the rows of a load case just read, added to what is already there. A large model's
 // shells are half a million rows a load case, so the ones read before are not gone through again (Ahmed 2026-12-23).
 function readForces(only) {
@@ -3162,7 +3189,7 @@ function laterFor(mode) {
   return mode === "deformed" || mode === "contour" ? laterLike(n => n === "jointdisplacements")
     : mode === "reactions" ? laterLike(n => n === "jointreactions")
     : mode === "forces" ? laterLike(n => /(element|frame|beam|column|brace)forces/.test(n))
-    : mode === "shell" ? laterLike(isShellTable) : [];
+    : mode === "shell" ? [...laterLike(isShellTable), ...(layerShown && layerShown.of === P.tables && /\(Layer .+\)$/.test(res.comp) ? laterLike(n => n === norm(layerShown.from)) : [])] : [];
 }
 // A kind of result that can be shown: read already, or kept to be read when it is shown. The Display menus, F6, F8 and the toolbar went by what was
 // read, and after a Run of a large model nothing is read until it is shown, so all of them stayed grey (0.4.88 to 0.5.2; the PC's test of 2027-01-01).
@@ -3352,7 +3379,7 @@ function numericCols(t, skip, all) {
   });
   return out;
 }
-const isShellTable = n => /(forces|stresses|strains)/.test(n) && /(area|shell|slab|plane|solid|wall)/.test(n) && !/(frame|beam|column|brace|link|design|pier|spandrel|strip|cut|summary|definition|assign)/.test(n);
+const isShellTable = n => /(forces|stresses|strains)/.test(n) && /(area|shell|slab|plane|solid|wall)/.test(n) && !/(frame|beam|column|brace|link|design|pier|spandrel|strip|cut|summary|definition|assign|shelllayers$)/.test(n); // a table of layers holds many values at one place: sapLayer takes one of them
 // The analysis mesh: the programs divide each floor and wall into shell elements and give their forces at the element
 // joints, most of which are not joints of the model ("~123"). With the pack's "Objects and Elements" tables the
 // contours are drawn on that mesh, element by element, as the programs draw them; without them, at the corners.
@@ -3388,6 +3415,7 @@ function readShells(only) {
   // draw their shell contours.
   if (!only) { shellRes = new Map(); shellFields = []; shellLacks = []; }
   const aBy = new Map(areas.map(a => [a.name, a]));
+  if (only && layerShown && layerShown.of === P.tables && only[layerShown.from]) { const x = layerShown, t = sapLayerTable(only[x.from], x.layer, x.point); if (t.rows.length) { x.t.rows = sapLayerTable(P.tables[x.from], x.layer, x.point).rows; only = {...only, [t.name]: t}; } } // another case of it was read
   for (const t of tablesLike(isShellTable, only)) {
     const f = t.fields, c = caseCol(f), st = stepCol(f), sn = stepNumCol(f);
     const j = col(f, "Joint", "Point", "ElemJoint", "Elem Joint", "Node", "PointElm", "AreaPoint", "Area Point", "JointElem");
@@ -3396,7 +3424,7 @@ function readShells(only) {
     if (!t.rows.length) continue;
     const nums = numericCols(t, new Set([c, st, sn, j, u, gx, gy, gz])), lack = lacksText(t, [["the load case", c >= 0], ["the joint or the shell", j >= 0 || u >= 0 || gx >= 0], ["a force or stress", nums.length > 0]]);
     if (lack) { shellLacks.push(lack); continue; }
-    const fields = nums.map(n => { const had = shellFields.find(s => s.t === t.name && s.f === n.name); if (had) return Object.assign({}, had, {i: n.i}); let name = n.name; if (shellFields.some(s => s.name === name)) name += " (" + t.name + ")"; const s = {name, f: n.name, i: n.i, t: t.name, stress: /stress/.test(norm(t.name))}; shellFields.push(s); return s; });
+    const fields = nums.map(n => { const had = shellFields.find(s => s.t === t.name && s.f === n.name); if (had) return Object.assign({}, had, {i: n.i}); let name = n.name; const layer = /, (Layer .+)$/.exec(t.name); if (layer) name += ` (${layer[1]})`; else if (shellFields.some(s => s.name === name)) name += " (" + t.name + ")"; const s = {name, f: n.name, i: n.i, t: t.name, stress: /stress/.test(norm(t.name))}; shellFields.push(s); return s; });
     if (!fields.length) continue;
     if (t.columns && readShellColumns(t, fields, {c, st, sn, j, u})) continue;
     for (const r of t.rows) {
@@ -6427,6 +6455,7 @@ function rightClick(p, x, y, shift, cx, cy) {
   // As ETABS: right click on an object gives its information; on a joint the joint's. Shift, or empty space, the menu.
   const at0 = shift ? {j: null, id: idAt(p, x, y)} : pickAt(p, x, y, 8), id = at0.id, j = res.mode === "deformed" ? jointNamed(p, at0.j) : at0.j;
   // The information leaves the selection as it is (only Esc and Clear Selection clear it); the menu acts on the object.
+  if (!shift && res.mode === "design" && program !== "sap2000" && csiDesignInfo(j ? null : objOf(id), j && (jointNamed(p, j) || j), overlayAt(p, x, y))) return;
   if (j && res.mode === "reactions" && program === "sap2000" && sapReactWindow(jointNamed(p, j))) return;
   if (j) return res.mode === "deformed" && (disp.get(res.case) || new Map()).has(String(j)) ? jointDisplForm(j) : jointInfo(j);
   // What is drawn over a floor (a tendon, strip, slab rebar, panel, support line or gauge) comes before the floor itself.
@@ -9615,24 +9644,46 @@ function sapAlong(p, g, to) {
 const sapShellKinds = [["f", "Resultant Forces", [["F11", "M11", "V13"], ["F22", "M22", "V23"], ["F12", "M12", "VMax"], ["FMax", "MMax", ""], ["FMin", "MMin", ""], ["FVM", "", ""]]],
   ["s", "Shell Stresses", [["S11", "", "S13"], ["S22", "", "S23"], ["S12", "", "SMaxV"], ["SMax", "", ""], ["SMin", "", ""], ["SVM", "", ""]]],
   ["e", "Shell Strains", [["E11", "", "G13"], ["E22", "", "G23"], ["G12", "", "GMaxV"], ["EMax", "", ""], ["EMin", "", ""], ["EVM", "", ""]]]];
+sapShellKinds.push(["ls", "Shell Layer Stresses", sapShellKinds[1][2]], ["le", "Shell Layer Strains", sapShellKinds[2][2]]);
+// Shell Layer Stresses and Strains (Ahmed 2027-01-01): the program's own tables of them hold a value at each integration point of each layer, so one layer and one of its
+// points is taken out and shown as any other component. No picture of the form with a layered shell: the two lists, their words and the title's are assumed.
+const sapLayerFrom = t => Object.values(P.tables).find(x => norm(x.name) === (t === "le" ? "elementstrainsareashelllayers" : "elementstressesareashelllayers")), sapLayerLater = t => laterLike(n => n === (t === "le" ? "elementstrainsareashelllayers" : "elementstressesareashelllayers"));
+function sapLayerTable(t, layer, point) {
+  const f = t.fields, l = col(f, "LayerName"), n = col(f, "IntPtNum"), keep = f.map((_, i) => i).filter(i => !["layername", "intptnum", "intptloc"].includes(norm(f[i]))), rows = [];
+  for (const r of t.rows) if (String(r[l]) === layer && String(r[n]) === point) rows.push(keep.map(i => r[i])); return {name: `${t.name.replace(/Shell Layers$/, "Shells")}, Layer ${layer}, Point ${point}`, fields: keep.map(i => f[i]), rows};
+}
+// The layers and the number of points of each, in the table's own order.
+function sapLayers(t) { const f = t.fields, l = col(f, "LayerName"), n = col(f, "IntPtNum"), m = new Map(); for (const r of t.rows) { const k = String(r[l]), had = m.get(k) || []; if (!had.length) m.set(k, had); if (!had.includes(String(r[n]))) had.push(String(r[n])); } return m; }
+function sapLayer(type, layer, point) {
+  const from = sapLayerFrom(type); if (!from) return ""; const t = sapLayerTable(from, layer, point), old = layerShown && layerShown.of === P.tables ? layerShown.t.name : ""; if (!t.rows.length) return "";
+  if (old) { delete P.tables[old]; shellFields = shellFields.filter(s => s.t !== old); } layerShown = {of: P.tables, t, from: from.name, layer, point}; Object.defineProperty(P.tables, t.name, {value: t, configurable: true, writable: true, enumerable: false}); // not in the lists of tables
+  readShells({[t.name]: t}); envMade.clear(); shellPartsKept = null; return `(Layer ${layer}, Point ${point})`;
+}
 // SAP2000's word for a field of its tables and the face it stands for: "S11Top" is S11 with the face chosen, "SMaxAvg" is SMaxV.
 function sapShellName(c) {
-  const f = /^(\S+) \((.+)\)$/.exec(c); if (f) return [f[1], f[2]]; if (/^[SG]MaxV?Avg$/.test(c)) return [c[0] + "MaxV", ""]; if (/Avg$/.test(c)) return [c.slice(0, -3), ""];
+  const f = /^(\S+) \((.+)\)$/.exec(c); if (f) return [/Avg$/.test(f[1]) ? sapShellName(f[1])[0] : f[1], f[2]]; if (/^[SG]MaxV?Avg$/.test(c)) return [c[0] + "MaxV", ""]; if (/Avg$/.test(c)) return [c.slice(0, -3), ""];
   const m = /^(.+?)(Top|Bot)$/.exec(c); return m ? [m[1], sapR.face && /^(Visible|Top|Bottom) Face$/.test(sapR.face) && (m[2] === "Bot") === (sapR.face === "Bottom Face") ? sapR.face : m[2] === "Bot" ? "Bottom Face" : "Top Face"] : [c, ""];
 }
 const sapShellField = (type, comp, face) => /^[SG]MaxV$/.test(comp) ? [comp + "Avg", comp[0] + "MaxAvg"].find(n => shellFields.some(s => s.name === n)) || comp + "Avg" : etrShellField(type === "f" ? "forces" : type === "s" ? "stresses" : "strains", comp, face);
 function sapShellForm() {
-  if (!shellRes.size) return; const any = n => shellFields.some(s => s.name === n), has = n => !!n && (any(n) || any(n + "Top") || any(n + "Avg") || /^[SG]MaxV$/.test(n) && any(n[0] + "MaxAvg")), typeOf = c => (sapShellKinds.find(t => t[2].some(r => r.includes(sapShellName(c)[0]))) || sapShellKinds[0])[0]; let groups = sapR.groups, range;
-  const comps = (d, t, c) => { const rows = sapShellKinds.find(x => x[0] === t)[2], open = rows.flat().filter(has), c0 = sapShellName(c)[0], on = open.includes(c0) ? c0 : open[0]; q(d, "#srOf").style.display = q(d, "#srNo").style.display = t === "f" ? "none" : ""; q(d, "#srNw").textContent = t === "e" ? "Normalize Strains by Material Strength (Fy/E and f\u2019c/E)" : "Normalize Stresses by Material Strength (Fy and f\u2019c)"; q(d, "#srK").innerHTML = rows.flat().map(n => n ? `<label><input type="radio" name="srP" value="${n}" ${has(n) ? "" : "disabled"} ${n === on ? "checked" : ""}> ${n}</label>` : "<span></span>").join(""); };
+  if (!shellRes.size) return; const layered = t => /^l/.test(t), lf = t => ((sapLayerFrom(t) || {}).fields || []), lhas = (t, n) => !!n && (!sapLayerFrom(t) && sapLayerLater(t).length > 0 || lf(t).some(x => x === n || x === n + "Avg" || /^[SG]MaxV$/.test(n) && x === n[0] + "MaxAvg")), lfield = (t, n) => /^[SG]MaxV$/.test(n) ? lf(t).find(x => x === n + "Avg") || n[0] + "MaxAvg" : lf(t).find(x => x === n) || n + "Avg";
+  const any = n => shellFields.some(s => s.name === n), has = n => !!n && (any(n) || any(n + "Top") || any(n + "Avg") || /^[SG]MaxV$/.test(n) && any(n[0] + "MaxAvg")), typeOf = c => /\(Layer .+\)$/.test(c) ? /^[EG]/.test(c) ? "le" : "ls" : (sapShellKinds.find(t => t[2].some(r => r.includes(sapShellName(c)[0]))) || sapShellKinds[0])[0]; let groups = sapR.groups, range;
+  const comps = (d, t, c) => { const rows = sapShellKinds.find(x => x[0] === t)[2], ok = n => layered(t) ? lhas(t, n) : has(n), open = rows.flat().filter(ok), c0 = sapShellName(c)[0], on = open.includes(c0) ? c0 : open[0]; q(d, "#srOf").style.display = t === "f" || layered(t) ? "none" : ""; q(d, "#srNo").style.display = t === "f" ? "none" : ""; q(d, "#srLf").style.display = layered(t) ? "" : "none"; if (layered(t)) layers(d, t); q(d, "#srNw").textContent = t === "e" || t === "le" ? "Normalize Strains by Material Strength (Fy/E and f\u2019c/E)" : "Normalize Stresses by Material Strength (Fy and f\u2019c)"; q(d, "#srK").innerHTML = rows.flat().map(n => n ? `<label><input type="radio" name="srP" value="${n}" ${ok(n) ? "" : "disabled"} ${n === on ? "checked" : ""}> ${n}</label>` : "<span></span>").join(""); };
+  // The layers of the table; a large model's is read for the case on the form first.
+  function layers(d, t) {
+    const from = sapLayerFrom(t), L = q(d, "#srLy"), I = q(d, "#srIp"); if (!from || !from.rows.length) { const n = sapLayerLater(t); if (n.length) laterAsk(n, q(d, "#srC").value, () => { if (d.isConnected) comps(d, t, ""); }); return; }
+    const m = sapLayers(from), now = layerShown && layerShown.of === P.tables ? layerShown : {}, put = p => { I.innerHTML = opts(m.get(L.value) || []); if ((m.get(L.value) || []).includes(p)) I.value = p; }; L.innerHTML = opts([...m.keys()]); if (m.has(now.layer)) L.value = now.layer; put(now.point); L.onchange = () => put(I.value);
+  }
   const d = sapForm("Display Shell Stresses", "shell", [["Max", "Envelope Max"], ["Min", "Envelope Min"]], top => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 14px"><div>${top}
       <fieldset><legend>Contour Range</legend>${sapRangeBox("Automatic Contour Range", "User Defined Contour Range")}</fieldset>
       <fieldset><legend>Stress Averaging</legend><label><input type="radio" name="srA" value="none"> None</label><label><input type="radio" name="srA" value="all"> At All Joints</label><div class="sr2"><label><input type="radio" name="srA" value="over"> Over Objects and Groups</label><button type="button" id="srS">Set Groups...</button></div></fieldset>
       <fieldset><legend>Miscellaneous Options</legend><label><input type="checkbox" id="srD"> Show Deformed Shape</label><label><input type="checkbox" id="srQ"> Show Continuous Contours (Enhanced Graphics)</label></fieldset></div><div>
-      <fieldset><legend>Component Type</legend><div class="srg"><div>${sapShellKinds.map(([k, l, r]) => `<label><input type="radio" name="srT" value="${k}" ${r.flat().some(has) ? "" : "disabled"}> ${l}</label>`).join("")}</div><div class="off"><label><input type="radio" disabled> Shell Layer Stresses</label><label><input type="radio" disabled> Shell Layer Strains</label></div></div><label id="srNo"><input type="checkbox" id="srN1"> <span id="srNw"></span></label></fieldset>
+      <fieldset><legend>Component Type</legend><div class="srg">${[sapShellKinds.slice(0, 3), sapShellKinds.slice(3)].map(g => `<div>${g.map(([k, l, r]) => { const on = r.flat().some(n => layered(k) ? lhas(k, n) : has(n)); return `<label class="${on ? "" : "off"}"><input type="radio" name="srT" value="${k}" ${on ? "" : "disabled"}> ${l}</label>`; }).join("")}</div>`).join("")}</div><label id="srNo"><input type="checkbox" id="srN1"> <span id="srNw"></span></label></fieldset>
       <fieldset id="srOf"><legend>Output Type</legend><div class="srg">${["Visible Face", "Maximum", "Top Face", "Minimum", "Bottom Face", "Absolute Maximum"].map(l => `<label><input type="radio" name="srO" value="${l}"> ${l}</label>`).join("")}</div></fieldset>
+      <fieldset id="srLf"><legend>Layer</legend><div class="sr2"><span>Layer Name</span><select id="srLy"></select><span>Integration Point</span><select id="srIp"></select></div></fieldset>
       <fieldset><legend>Component</legend><div class="srg3" id="srK"></div></fieldset></div></div>`, 760,
     (d, first, set) => { const o = first ? sapRFirst() : sapR, c = !first && res.mode === "shell" ? res.comp : "F11", t = typeOf(c); set("srT", t); set("srO", o.face); comps(d, t, c); set("srA", o.avg); groups = o.groups; q(d, "#srS").disabled = o.avg !== "over"; q(d, "#srD").checked = o.shellDef; q(d, "#srN1").checked = !!o.norm; q(d, "#srQ").checked = o.smooth; sapRangePut(d, first, set); if (range) range(); },
-    (d, got) => { if (got("srP")) res.comp = sapShellField(got("srT"), got("srP"), got("srO") || "Visible Face"); res.range = sapRange(d, got); Object.assign(sapR, {face: got("srO") || "Visible Face", avg: got("srA"), groups, norm: got("srT") !== "f" && q(d, "#srN1").checked, shellDef: q(d, "#srD").checked, smooth: q(d, "#srQ").checked}); if (sapR.norm) sapNormRead(); });
+    (d, got) => { const ty = got("srT"), lay = got("srP") && layered(ty) ? sapLayer(ty, q(d, "#srLy").value, q(d, "#srIp").value) : ""; if (lay) res.comp = `${lfield(ty, got("srP"))} ${lay}`; else if (got("srP") && !layered(ty)) res.comp = sapShellField(ty, got("srP"), got("srO") || "Visible Face"); res.range = sapRange(d, got); Object.assign(sapR, {face: got("srO") || "Visible Face", avg: got("srA"), groups, norm: got("srT") !== "f" && q(d, "#srN1").checked, shellDef: q(d, "#srD").checked, smooth: q(d, "#srQ").checked}); if (sapR.norm) sapNormRead(); });
   range = sapRangeWire(d); range(); d.querySelectorAll("[name=srT]").forEach(x => { x.onchange = () => comps(d, x.value, ""); }); d.querySelectorAll("[name=srA]").forEach(x => { x.onchange = () => { q(d, "#srS").disabled = x.value !== "over"; }; });
   q(d, "#srS").onclick = () => sapPickGroups(groups, g => { groups = g; });
   return d;
