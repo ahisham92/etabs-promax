@@ -214,7 +214,7 @@ public static partial class ModelOps
     }
 
     /// <summary>A SAP2000 frame's load stays where it stands when the frame is turned end for end: its distances count from the new I end, a trapezoid's two
-    /// sizes change places. SAP2000 26.3's own Edit > Edit Lines > Reverse Connectivity made 2 to 8 from 0.2 to 0.9 into 8 to 2 from 0.1 to 0.8 (R1, 2027-01-01);
+    /// sizes change places. SAP2000 26.3's own Assign > Frame > Reverse Connectivity, its choice "Keep Assigns in Same Global Orientation", made 2 to 8 from 0.2 to 0.9 into 8 to 2 from 0.1 to 0.8 (R1, 2027-01-01);
     /// ETABS keeps the relative distances instead (REV1).</summary>
     static void TurnPlace(LineLoad l)
     {
