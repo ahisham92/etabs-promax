@@ -589,7 +589,7 @@ public static class SapOtherObjects
     /// <summary>
     /// Regular Shape (Block) of that form: the two opposite faces of the upright block that holds both areas, the first on the first area's side.
     /// <paramref name="normal"/> is the axis the faces look along: 2 for the form's XY, 1 for its XZ, 0 for its last one (labelled XZ too, taken as YZ).
-    /// Of areas that are not two faces of a block SAP2000 makes nothing, without a message (EX9 to EX11, 2027-01-01). Of two that are: from what the name says, NOT PROVEN.
+    /// Of areas that are not two faces of a block SAP2000 makes nothing, without a message (EX9 to EX11, 2027-01-01). Of two that are it makes the solids Make Best Shape does (EX12, its first direction).
     /// </summary>
     public static (List<double[]> First, List<double[]> Second) Block(IReadOnlyList<double[]> first, IReadOnlyList<double[]> second, int normal)
     {
