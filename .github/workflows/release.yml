@@ -12,10 +12,31 @@ on:
       tag:
         description: 'Tag to publish, like v0.4.0 or v0.4.0-test1'
         required: true
+      hold:
+        description: 'Build, then wait to publish until branch go-<version> stands on the same commit'
+        type: boolean
+        default: false
 permissions:
   contents: write
 jobs:
+  # Every test, over eight machines at once as in ci.yml: on one they took 27 of the build's 28 minutes (Ahmed
+  # 2027-01-01: "that's too much, cut the time"). Nothing is packed unless all eight parts passed.
+  tests:
+    strategy:
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet build CsiProMax.sln -c Release
+      - run: dotnet run -c Release --no-build --project tests/CsiProMax.Tests
+        env:
+          CPM_SHARD: ${{ matrix.part }}/8
   release:
+    needs: tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +61,7 @@ jobs:
           # updater on a PC that takes test builds sees test5 as newer than test4. Every other tag builds as before.
           rev="$(echo "$tag" | sed -n 's/^[0-9.]*-test\([0-9][0-9]*\)$/\1/p')"
           if [ -n "$rev" ]; then echo "STAMP=-p:CsiTestBuild=$rev" >> "$GITHUB_ENV"; else echo "STAMP=" >> "$GITHUB_ENV"; fi
-      - run: dotnet run -c Release --project tests/CsiProMax.Tests
+      - run: dotnet build CsiProMax.sln -c Release
       - run: dotnet publish src/CsiProMax.Assistant -c Release -p:DebugType=none $STAMP -o package/dist
       - run: dotnet publish src/CsiProMax.Plugin -c Release -p:DebugType=none $STAMP -o package/dist
       - run: dotnet publish src/CsiProMax.Plugin.Safe -c Release -p:DebugType=none $STAMP -o package/dist
@@ -66,6 +87,20 @@ jobs:
             for z in previous/CsiProMax-*.zip; do unzip -q -o "$z" -d previous/unpacked; done
           fi
           python3 scripts/changed-files.py package/dist "previous/unpacked/dist" files.json "changed-$NAME.zip"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # A build can start while the last checks still run (Ahmed 2027-01-01: "do things smarter"). With hold ticked, nothing
+      # is tagged or published until a branch go-<version> is pushed on this very commit. Cancel the run to throw it away.
+      - name: Wait for the go
+        if: ${{ inputs.hold }}
+        run: |
+          echo "Built. Waiting for branch go-$NAME on $GITHUB_SHA."
+          for i in $(seq 1 480); do
+            go="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/go-$NAME" --jq .object.sha 2>/dev/null || true)"
+            if [ "$go" = "$GITHUB_SHA" ]; then echo "Go."; exit 0; fi
+            sleep 30
+          done
+          echo "No go in 4 hours: not published."; exit 1
         env:
           GH_TOKEN: ${{ github.token }}
       # GitHub's note writer can fail with a 500 or 504 for a while (2026-11-25, v0.4.8): then it is tried again, and after
