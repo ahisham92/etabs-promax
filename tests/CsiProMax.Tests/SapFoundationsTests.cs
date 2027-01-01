@@ -107,12 +107,13 @@ static class SapFoundationsTests
             var path = new[] { new[] { 0.0, 0, 0 }, new[] { 0.0, 0, 3 }, new[] { 2.0, 0, 5 } };
 
             bool There(double[] p, double x, double y, double z) => Math.Abs(p[0] - x) + Math.Abs(p[1] - y) + Math.Abs(p[2] - z) < 1e-9;
-            // An extrusion path's twist, scale and skew (the same: not proven yet), about the path's first point.
+            // An extrusion path's twist, scale and skew about the object's middle. The last line is SAP2000's own EX1: a beam of 4 m twisted by 30 degrees.
             double[] up = [0, 0, 0, 0, 0, 0, 1, 1];
             double[][] way = [up, [0, 0, 3, 90, 0, 0, 2, 1]];
-            Check(There(SapPathExtrude.Turned([1, 0, 0], way, 1), 0, 2, 3) && There(SapPathExtrude.Turned([0, 1, 0], way, 1), -1, 0, 3), "scaled along 2, then a quarter turn about the path");
-            Check(There(SapPathExtrude.Turned([1, 1, 0], [up, [0, 0, 3, 0, 0, 0, 1, 1]], 1), 1, 1, 3), "no turn, no scale: moved only");
-            Check(There(SapPathExtrude.Turned([0, 1, 0], [up, [0, 0, 3, 0, 90, 0, 1, 1]], 1), 0, 0, 4), "a quarter skew about 2 lifts what lies along 3");
+            Check(There(SapPathExtrude.Turned([1, 0, 0], way, 1, [0, 0, 0]), 0, 2, 3) && There(SapPathExtrude.Turned([0, 1, 0], way, 1, [0, 0, 0]), -1, 0, 3), "scaled along 2, then a quarter turn about the path");
+            Check(There(SapPathExtrude.Turned([1, 1, 0], [up, [0, 0, 3, 0, 0, 0, 1, 1]], 1, [0, 0, 0]), 1, 1, 3), "no turn, no scale: moved only");
+            Check(There(SapPathExtrude.Turned([0, 1, 0], [up, [0, 0, 3, 0, 90, 0, 1, 1]], 1, [0, 0, 0]), 0, 0, 4), "a quarter skew about 2 lifts what lies along 3");
+            Check(There(SapPathExtrude.Turned([4, 0, 3], [up, [0, 0, 3, 30, 0, 0, 1, 1]], 1, [2, 0, 3]), 2 + 2 * Math.Cos(Math.PI / 6), 1, 6), "twisted about its own middle");
 
             var m4 = Open("04_strip_A1_B1_B3.s2k");
             var l5 = new OfflineEtabs(Open("04_strip_A1_B1_B3.s2k"));
