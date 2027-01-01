@@ -477,5 +477,39 @@ static class SdbCommandFixTests
             }
             finally { File.Delete(work); }
         });
+
+        // Two values of the file were lost and the save refused (the 0.5.2 test on s5.sdb, 2027-01-01): an area's axis angle and material
+        // overwrite when it was reversed, and the start from zero of a new modal history and hyperstatic case copied from one that starts from P-DELTA.
+        yield return ($"sdb commands: a reversed area of {Path.GetFileName(model)} keeps its axis angle and material, and new modal history and hyperstatic cases start from zero", () =>
+        {
+            var work = Path.Combine(Path.GetTempPath(), "cpm-kept-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            File.Copy(model, work);
+            try
+            {
+                var engine = new OfflineEtabs();
+                engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read")).Model, "");
+                void Tool(string tool, object args) => HandModel.Tools[tool].Invoke(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, engine);
+                void Save() { var said = engine.SaveIntoOpenedFile() ?? ""; Check(said.StartsWith("Saved", StringComparison.Ordinal), said); }
+                var was = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text);
+                var area = was["AREA SECTION ASSIGNMENTS"].First(r => r.GetValueOrDefault("Section") != "None")["Area"];
+                var areaName = engine.Areas().Select(x => x.Name).First(n => n == area || n.StartsWith(area + "@", StringComparison.Ordinal));
+                var material = engine.Model.Materials.First(m => m.IsConcrete).Name;
+                Tool("assign_shell_data", new { objects = new[] { areaName }, tables = new Dictionary<string, object> { ["Area Assignments - Local Axes"] = new[] { new { Angle = "30" } }, ["Area Assignments - Material Overwrites"] = new[] { new { Material = material } } } });
+                Save();
+                Tool("reverse_objects", new { objects = new[] { areaName } });
+                var modal = was["LOAD CASE DEFINITIONS"].First(r => r["Type"] == "LinModal")["Case"];
+                Tool("define_function", new { kind = "history", name = "CPM-TH", from = "sine", period = 0.5, cycles = 4, amplitude = 0.2 });
+                Tool("define_load_case", new { name = "CPM-THX", type = "Linear Modal History", modal_case = modal, steps = 10, step_size = 0.1, loads = new[] { new { accel = "U1", factor = 1, function = "CPM-TH" } } });
+                Tool("add_load_pattern", new { name = "CPM-PTF", type = "Prestress-Final", self_weight = 0 });
+                Tool("define_hyperstatic_case", new { name = "CPM-HYP", base_case = "CPM-PTF" });
+                Save();
+                var back = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(work)).Text);
+                string Of(string t, string k, string n, string f) => back[t].Where(r => r[k] == n).Select(r => r.GetValueOrDefault(f)).FirstOrDefault() ?? "none";
+                Check(Of("AREA LOCAL AXES ASSIGNMENTS 1 - TYPICAL", "Area", area, "Angle") == "30", "the axis angle read back: " + Of("AREA LOCAL AXES ASSIGNMENTS 1 - TYPICAL", "Area", area, "Angle"));
+                Check(Of("AREA SECTION ASSIGNMENTS", "Area", area, "MatProp").Equals(material, StringComparison.OrdinalIgnoreCase), "the material read back: " + Of("AREA SECTION ASSIGNMENTS", "Area", area, "MatProp"));
+                foreach (var c in new[] { "CPM-THX", "CPM-HYP" }) Check(Of("LOAD CASE DEFINITIONS", "Case", c, "InitialCond") == "Zero", $"{c} starts from {Of("LOAD CASE DEFINITIONS", "Case", c, "InitialCond")}");
+            }
+            finally { File.Delete(work); }
+        });
     }
 }
