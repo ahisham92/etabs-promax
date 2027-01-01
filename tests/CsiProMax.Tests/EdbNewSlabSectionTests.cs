@@ -30,7 +30,7 @@ static class EdbNewSlabSectionTests
             }
         });
         // Draw Floor with Property None: ETABS's null area, AREA "A1" AREA at MIDDLE with no mesh words and no diaphragm (F6 of
-        // refused-3, 2026-12-31). An upright one is refused, and so is None in SAFE.
+        // refused-3, 2026-12-31). None is refused in SAFE.
         yield return ("model: a level area drawn with section None is ETABS's null area", () =>
         {
             static void Is(bool ok, string what) { if (!ok) throw new Exception(what); }
@@ -47,9 +47,15 @@ static class EdbNewSlabSectionTests
                 if (target == "safe") { Is(slab.Contains("no slab section 'None'"), "SAFE: " + slab); continue; }
                 Is(slab == "", slab);
                 Is(Said("add_areas_by_points", """{"section":"None","areas":[[[6,0,3],[9,0,3],[9,5,3]]]}""") == "", "by points");
-                Is(Said("add_areas_by_points", """{"section":"None","areas":[[[6,0,0],[9,0,0],[9,0,3],[6,0,3]]]}""").Contains("'None'"), "an upright one is refused");
+                Is(Said("add_areas_by_points", """{"section":"None","areas":[[[6,0,0],[9,0,0],[9,0,3],[6,0,3]]]}""") == "", "upright");
+                Is(Said("add_areas_by_points", """{"section":"None","areas":[[[6,0,0],[9,0,0],[9,0,3]]]}""").Contains("no section"), "three corners upright are refused");
+                // Shell Assignment - Slab Section: a slab to none and back, its load with it (N3 to N5 of refused-4, 2027-01-01).
+                Is(Said("set_section", """{"section":"S","areas":["A2@S1"]}""") == "" && e.Model.AreaOn("F1", "S1") is { Section: "S" } && e.Model.AreaOn("A2", "S1") is null, "A2 is the slab F1");
+                e.Model.AreaLoads.Add(new() { Object = "F1", Story = "S1" });
+                Is(Said("set_section", """{"section":"None","areas":["F1@S1"]}""") == "" && e.Model.AreaOn("A4", "S1") is { Section: "None" } && e.Model.AreaLoads.Single().Object == "A4", "F1 is A4, and so is its load's area");
+                Is(Said("set_section", """{"section":"S","areas":["A3@S1"]}""").Contains("only a slab"), "an upright one is not made a slab");
                 var text = System.Text.RegularExpressions.Regex.Replace(CsiProMax.E2k.E2kWriter.Write(e.Model), " +", " ");
-                Is(text.Contains("AREA \"A1\" AREA 4 ") && text.Contains("AREA \"A2\" AREA 3 "), "the areas");
+                Is(text.Contains("AREA \"A1\" AREA 4 ") && text.Contains("AREA \"A4\" AREA 3 "), "the areas");
                 var line = text.Split('\n').Single(l => l.Contains("AREAASSIGN") && l.Contains("\"A1\"")).Trim();
                 Is(line.Contains("SECTION \"None\"") && line.Contains("CARDINALPOINT \"MIDDLE\"") && !line.Contains("OBJMESHTYPE") && !line.Contains("DIAPH"), line);
             }
@@ -59,7 +65,7 @@ static class EdbNewSlabSectionTests
         if (Environment.GetEnvironmentVariable("CPM_REFUSED") is { Length: > 0 } first && File.Exists(Path.Combine(first, "A1.EDB")))
             // ...and the first wall and link there (F1, F5), and the first beam, column and brace of a file with
             // nothing in it (F2 to F4 on F0).
-            foreach (var (n, on) in new[] { ("A1", "T0"), ("A2", "T0"), ("A3", "T0"), ("A4", "T0"), ("A5", "T0"), ("F1", "T0"), ("F5", "T0"), ("F2", "F0"), ("F3", "F0"), ("F4", "F0"), ("F6", "T0") })
+            foreach (var (n, on) in new[] { ("A1", "T0"), ("A2", "T0"), ("A3", "T0"), ("A4", "T0"), ("A5", "T0"), ("F1", "T0"), ("F5", "T0"), ("F2", "F0"), ("F3", "F0"), ("F4", "F0"), ("F6", "T0"), ("../refused-4/N1", "T0"), ("../refused-4/N2", "T0"), ("../refused-4/N3", "A1"), ("../refused-4/N4", "../refused-4/N3"), ("../refused-4/N5", "F6") })
                 yield return ($"edb save: the first floor, wall, link, beam, column or brace of a file with none is written as ETABS wrote {n} (CPM_REFUSED)", () =>
                 {
                     var made = Path.Combine(Path.GetTempPath(), $"cpm-first-{Guid.NewGuid():N}.EDB");
@@ -70,7 +76,7 @@ static class EdbNewSlabSectionTests
                         if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join(" | ", r.Refused));
                         var left = EdbSave.Differences(EdbSave.Open(made), theirs).Where(d => !d.Contains("File saved as")).ToList();
                         if (left.Count > 0) throw new Exception(string.Join(" | ", left.Take(5)));
-                        if (n[0] != 'A' && n != "F6") return;
+                        if (n[0] != 'A' && n != "F6" && !n.Contains('N')) return;
                         static string Of(string file, Func<Value, string> say) => say(ProgramModel.Open(file).Section(4).Items![2].Items![^1]);
                         static string Design(Value s) => $"{s.Field("SlabDesign")!.Class ?? "none"} {s.Items![17].Number} {s.Items[27].Number} {s.Items[29].Number}";
                         if (Of(made, Design) != Of(Path.Combine(first, n + ".EDB"), Design)) throw new Exception("the floor's record: " + Of(made, Design));

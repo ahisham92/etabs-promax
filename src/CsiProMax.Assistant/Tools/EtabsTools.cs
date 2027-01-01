@@ -85,7 +85,7 @@ public static class EtabsTools
             {"type":"object","required":["lines","section"],"properties":{
               "lines":{"type":"array","description":"Each line as [x1, y1, x2, y2].","items":{"type":"array","items":{"type":"number"}}},
               "stories":{"type":"array","items":{"type":"string"},"description":"Story names. Default: every story."},
-              "section":{"type":"string","description":"A wall section name."}}}
+              "section":{"type":"string","description":"A wall section name, or None for an area with no section where the program has one (its null area)."}}}
             """, Ask.Changes, AddWalls, a => $"Add walls ({a.Text("section")}) on {Count(a, "lines")} lines"),
 
         new("set_section",
@@ -516,7 +516,7 @@ public static class EtabsTools
 
     private static JsonNode AddWalls(JsonElement a, ICsiLink e)
     {
-        var section = Section(a, e.AreaSections(), "wall");
+        var section = NoSection(a, e) ? "None" : Section(a, e.AreaSections(), "wall");
         var lines = a.Items("lines").Select(Line).ToList();
         var names = new List<string>();
         foreach (var (story, below) in Levels(a, e))
@@ -546,7 +546,25 @@ public static class EtabsTools
         // forms recount): SAP2000 takes it, ETABS and SAFE keep a section on every object.
         var none = SapNone(a, e);
         var frameSection = frames.Count == 0 ? "" : none ? "None" : Section(a, e.FrameSections(), "frame");
-        var areaSection = areas.Count == 0 ? "" : none ? "None" : Section(a, e.AreaSections(), "slab or wall");
+        // ETABS's Shell Assignment - Slab Section > None, and a slab section on an area that has none: it takes a label of the other
+        // kind (N3 to N5 of refused-4, 2027-01-01). On a model in the Engine the areas of one call change together.
+        var noArea = frames.Count == 0 && NoSection(a, e);
+        if (frames.Count == 0 && e is OfflineEtabs { Model.Target: "" or "etabs" } own)
+        {
+            var named = areas.Select(x => x.LastIndexOf('@') is var at and > 0 ? (x[..at], x[(at + 1)..]) : (x, "")).ToList();
+            if (named.TrueForAll(x => own.Model.AreaOn(x.Item1, x.Item2) is not null) && (noArea || named.Exists(x => own.Model.AreaOn(x.Item1, x.Item2) is { Section: "None" } n && !Model.SlabDefs.IsOpening(n))))
+            {
+                var given = noArea ? "None" : Section(a, e.AreaSections(), "slab or wall");
+                try
+                {
+                    var now = own.Edit(m => Model.NoSectionAreas.SetSection(m, named, given));
+                    e.Refresh();
+                    return new JsonObject { ["done"] = areas.Count, ["failed"] = new JsonArray(), ["areas"] = new JsonArray(now.Select(n => (JsonNode)(n.Label + "@" + n.Story)).ToArray()) };
+                }
+                catch (ArgumentException ex) { throw new ToolInputException(ex.Message); }
+            }
+        }
+        var areaSection = areas.Count == 0 ? "" : none || noArea ? "None" : Section(a, e.AreaSections(), "slab or wall");
         // ETABS 23 answers "done" to a section set on a frame or area that is not there (field test of 0.4.9,
         // 2026-11-25), so the names are checked against the model first and a missing one is reported as failed.
         var knownFrames = frames.Count > 0 ? e.Frames().Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
