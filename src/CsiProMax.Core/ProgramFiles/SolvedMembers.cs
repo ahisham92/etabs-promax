@@ -627,6 +627,8 @@ public sealed class SolvedMembers
         // int32 50002, 1, 1, then one layer: its share (1), material, 0, type (1 thin, 2 thick), thickness, bending
         // thickness, two zeros, the count of modifiers (10, or 0 when all are 1) and the modifiers
         var i = b.AsSpan(q, at + size - q).IndexOf(new byte[] { 0x52, 0xC3, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 });
+        // (int32 50003 in a model whose shells have modifiers of their own or materials that differ by direction, laid out the same: RS22, SAP2000 26.3, 2027-01-01)
+        if (i < 0) i = b.AsSpan(q, at + size - q).IndexOf(new byte[] { 0x53, 0xC3, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 });
         if (i < 0 || I32(b, at - 8) != TagShellSection) return No($"shell section {name} is not a single plate");
         var p = q + i + 12;
         if (p + 48 > at + size) return No($"shell section {name} is not a single plate");
@@ -976,6 +978,23 @@ public sealed class SolvedMembers
         return new(name, joints, material, [.. list], why, bends) { Axes = axes };
     }
 
+    private readonly Dictionary<string, int> _modified = new(StringComparer.Ordinal);
+
+    /// <summary>The place of a plain shell section with an area's own ten modifiers on top of its own, made when it is first asked for.</summary>
+    private int Modified(int section, double[] by)
+    {
+        if (by.All(x => x == 1)) return section;
+        var key = section + "|" + string.Join("|", by.Select(x => x.ToString("R", System.Globalization.CultureInfo.InvariantCulture)));
+        if (_modified.TryGetValue(key, out var at)) return at;
+        var s = ShellSections[section];
+        ShellSections.Add(s with
+        {
+            Modifiers = [.. s.Modifiers.Zip(by, (x, y) => x * y)], Shear13 = s.Shear13 * by[6], Shear23 = s.Shear23 * by[7], MassPerArea = s.MassPerArea * by[8], WeightPerArea = s.WeightPerArea * by[9],
+            Why = s.Why ?? (by.Any(x => !(x >= 0)) ? "it has modifiers that are less than nothing" : null),
+        });
+        return _modified[key] = ShellSections.Count - 1;
+    }
+
     private Shell ReadShell(byte[] b, int at, int size)
     {
         var end = at + size;
@@ -1008,21 +1027,15 @@ public sealed class SolvedMembers
         if (lists >= 116 && I32(b, p + lists - 116) == 3 && I32(b, p + lists - 112) == 4)
             away = [.. (joints.Length == 4 ? (int[])[0, 1, 3, 2] : [0, 1, 2]).SelectMany(c => Enumerable.Range(0, 3).Select(k => F64(b, p + lists - 108 + 24 * c + 8 * k)))];
         // before them the area's own ten modifiers. On a layered shell SAP2000 takes the mass's and the weight's alone of them, never the stiffness's
-        // (RS18, SAP2000 26.3, 2027-01-01); on a plain one they have not been seen in the files yet
+        // (RS18, SAP2000 26.3, 2027-01-01); a plain one
+        // is as one of a section whose own modifiers are multiplied by them (RS22, SAP2000 26.3, 2027-01-01)
         double mass = 1, weight = 1;
         var own = lists - (away is null ? 24 : 120) - 84;
         if (own >= 76 && I32(b, p + own) == 10)
         {
+            // the mass's and the weight's stay with the shell, which a nonlinear case reads apart
             mass = F64(b, p + own + 68); weight = F64(b, p + own + 76);
-            double Own(int k) => F64(b, p + own + 4 + 8 * k);
-            // a plain one's stiffness has the section's and the area's own multiplied (RS19, SAP2000 26.3, 2027-01-01): a section of its own, after the model's
-            if (ShellSections[sec] is { Layers: null } plain)
-            {
-                var all = plain.Modifiers.Select((x, k) => x * Own(k)).ToArray();
-                if (all.Any(x => !(x >= 0))) return NoWith("it has modifiers of its own");
-                sec = ShellSections.Count;
-                ShellSections.Add(plain with { Modifiers = all, Shear13 = plain.Shear13 * Own(6), Shear23 = plain.Shear23 * Own(7) });
-            }
+            if (ShellSections[sec].Layers is null) sec = Modified(sec, [.. Enumerable.Range(0, 8).Select(k => F64(b, p + own + 4 + 8 * k)), 1, 1]);
         }
         p += lists;
         List<(int Tag, int At, int Size)> springs = [], loads = [];
@@ -1039,6 +1052,9 @@ public sealed class SolvedMembers
             else if (tag == LoadTemperature && kind == 4 && dir == 0) list.Add(new(LoadKind.Temperature, pattern, false, 0, [value], []));
             else return NoWith("it has a load of a kind not read yet");
         }
+        // SAP2000's own numbers are of the order of 1E+13 where a thin shell has nothing of a shear across it, and of 1E+9 where one with nothing of f12 is warmed (RS22, 2027-01-01): left as they are
+        if (ShellSections[sec] is { Layers: null } own0 && (!own0.Thick && (own0.Shear13 == 0 || own0.Shear23 == 0) || own0.Modifiers[2] == 0 && list.Exists(l => l.Kind == LoadKind.Temperature)))
+            return NoWith("a stiffness modifier of 0 leaves the program's own numbers of it without a meaning");
         return new(name, joints, sec, axes, list.Count == 0 ? [] : [.. list], ShellSections[sec].Layers is null ? null : Uneven(joints, away)) { Away = away, Mass = mass, Weight = weight };
     }
 }
