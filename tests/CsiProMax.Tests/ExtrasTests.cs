@@ -258,9 +258,9 @@ static class ExtrasTests
             string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
             string Line(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..html.IndexOf('\n', i + 1)]; }
             var js = Line("const matTimeItems = ") + Fn("function matTimeCurve(") + "\n" +
-                "const ceb = {CementCoeff: '0.25', RelHumid: '50', BetaSC: '5', ShrinkStart: '0'}, aci = {A: '2.3', Beta: '0.92', RelHumid: '50', ShrinkStart: '0', CuringType: 'Moist', SlumpIn: 2.7, FineAgg: '50', AirContent: '6'};\n" +
-                "const top = (c, i, v, age) => { const p = matTimeCurve(c, matTimeItems[i], v, 27.57903, 24855.57806, 300, age || 7, 0, 10000); return p ? p.length + ':' + p[p.length - 1][1].toPrecision(6) : 'none'; };\n" +
-                "console.log([0, 1, 2, 3].map(i => top('CEB-FIP 90', i, ceb)).join(' ') + ' | ' + [0, 1, 2, 3].map(i => top('ACI 209R-92', i, aci)).join(' ') + ' | ' + top('ACI 209R-92', 2, {...aci, CuringType: 'Steam'}) + ' ' + top('ACI 209R-92', 2, aci, 28) + ' ' + top('GL2000', 0, aci));";
+                "const ceb = {CementCoeff: '0.25', RelHumid: '50', BetaSC: '5', ShrinkStart: '0'}, aci = {A: '2.3', Beta: '0.92', RelHumid: '50', ShrinkStart: '0', CuringType: 'Moist', SlumpIn: 2.7, FineAgg: '50', AirContent: '6', CementCont: '700'};\n" +
+                "const top = (c, i, v, age, h, to) => { const p = matTimeCurve(c, matTimeItems[i], v, 27.57903, 24855.57806, h || 300, age || 7, 0, to || 10000); return p ? p.length + ':' + p[p.length - 1][1].toPrecision(6) : 'none'; };\n" +
+                "console.log([0, 1, 2, 3].map(i => top('CEB-FIP 90', i, ceb)).join(' ') + ' | ' + [0, 1, 2, 3].map(i => top('ACI 209R-92', i, aci)).join(' ') + ' | ' + top('ACI 209R-92', 2, {...aci, CuringType: 'Steam'}) + ' ' + top('ACI 209R-92', 2, aci, 28) + ' ' + top('GL2000', 0, aci) + ' | ' + top('ACI 209R-92', 3, aci, 7, 1) + ' ' + top('ACI 209R-92', 3, aci, 7, 300, 35));";
             if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return; // a PC without node; GitHub's runners have it
             var parts = said.Split(" | ");
             void Near(string got, params double[] want)
@@ -269,8 +269,8 @@ static class ExtrasTests
                 Check(v.Length == want.Length && v.Zip(want).All(z => Math.Abs(z.First - z.Second) < 2e-4 * z.Second + 5e-7), "got " + got + ", ETABS has " + string.Join(" ", want));
             }
             // ETABS's own "Max:" lines for 4000Psi at 10000 days.
-            Near(parts[0], 45.08, 27979.38, 3.06413, 0.000511); Near(parts[1], 29.97, 25910.49, 1.475267);
-            Check(parts[1].EndsWith(" none", StringComparison.Ordinal) && parts[2] == "none none none", "a curve was drawn that was not seen equal: " + said);
+            Near(parts[0], 45.08, 27979.38, 3.06413, 0.000511); Near(parts[1], 29.97, 25910.49, 1.475267, 0.000409); Near(parts[3], 0.000829, 0.000205);
+            Check(parts[2] == "none none none", "a curve was drawn that was not seen equal: " + said);
         });
         yield return ("extras: Merge Shells puts together the floors that touch, story by story and section by section (picture F6, 2027-01-01)", () =>
         {
