@@ -5636,7 +5636,7 @@ function drawJoints(p, g, to, T) {
 function soilColour(v, max) { const f = max > 0 ? v / max : 0; return v <= 0 ? "#8b949a" : f > 0.9 ? "#d0342c" : f > 0.7 ? "#e08a1e" : f > 0.5 ? "#c9b21f" : f > 0.3 ? "#6aa84f" : "#2e8b57"; }
 function drawMarks(p, g, to, T) {
   const mode = $("colour").value;
-  if (mode !== "punching" && mode !== "soil") return;
+  if (mode !== "punching" && mode !== "soil" || res.mode !== "model") return; // a result or design view has its own numbers and colours
   const list = marks[mode], max = Math.max(0, ...list.map(m => m.v)), u = ((P.manifest || {}).units || {});
   const z = p.mode === "plan" ? elevationOf(p.story) : null, onStory = z !== null && list.some(m => Math.abs(m.at[2] - z) <= tol() * 10);
   g.font = lookFont(10.5); g.textAlign = "left"; g.textBaseline = "alphabetic";
@@ -5895,7 +5895,7 @@ function paneTitle(p) {
 }
 function drawLegend() {
   const el = $("legend"), list = [...legendSeen].sort((a, b) => byNumber(a[0], b[0]));
-  el.hidden = list.length === 0 || $("colour").value === "kind";
+  el.hidden = list.length === 0 || $("colour").value === "kind" || res.mode !== "model" && /^(punching|soil)$/.test($("colour").value);
   el.innerHTML = list.slice(0, 40).map(([k, c]) => `<div><i style="background:${c}"></i>${esc(k)}</div>`).join("");
 }
 
@@ -53039,8 +53039,13 @@ function sapVideoSteps() {
     <fieldset style="margin-top:6px"><legend>Display Options</legend><div style="display:grid;grid-template-columns:1fr auto 60px;gap:4px;align-items:center"><label><input type="checkbox" id="svWf"> Wire Frame</label><span>Magnification Factor</span>${sapNumBox("svM", 10, 60)}<label style="grid-column:1/4"><input type="checkbox" id="svCu"> Cubic Curve</label><label style="grid-column:1/4"><input type="checkbox" id="svAb"> Absolute Displacements</label></div></fieldset>
     <fieldset style="margin-top:6px"><legend>Avi Options</legend><div style="display:grid;grid-template-columns:1fr 74px 34px 74px;gap:6px;align-items:center"><span>Frames per Second</span>${sapNumBox("svF", 10)}<span></span><span></span>${sapVideoFrame}</div><label style="display:block;margin-top:8px"><input type="checkbox" id="svD" checked> Delete Temporary BMP files</label></fieldset>`, 360,
     d => { const z = sapVideoSize(d), fps = Math.round(etrNum(d, "#svF")); if (!z) return null; if (!(fps >= 1 && fps <= 60)) { formError(d, "Frames per second go from 1 to 60."); return null; } const was = {cubic: res.cubic, ex: opt.extrude}; res.cubic = q(d, "#svCu").checked; if (q(d, "#svWf").checked) opt.extrude = false;
-      return {...z, case: q(d, "#svC").value, kind: "steps", first: etrNum(d, "#sv1"), last: etrNum(d, "#sv2"), every: Math.max(1, etrNum(d, "#sv3")), fps, scale: Math.abs(etrNum(d, "#svM")), pictures: !q(d, "#svD").checked, plot: q(d, "#svG").checked ? plot : null, after: () => { res.cubic = was.cubic; opt.extrude = was.ex; pointsDirty = true; draw(); }}; },
-    d => { const put = () => { const a = span(q(d, "#svC").value); q(d, "#sv1").value = a[0]; q(d, "#sv2").value = a[a.length - 1]; q(d, "#svAb").disabled = !/hist/i.test(sapCaseKind(q(d, "#svC").value) || ""); }; q(d, "#svC").onchange = put; put(); });
+      return {...z, case: q(d, "#svC").value, kind: "steps", absolute: q(d, "#svAb").checked, first: etrNum(d, "#sv1"), last: etrNum(d, "#sv2"), every: Math.max(1, etrNum(d, "#sv3")), fps, scale: Math.abs(etrNum(d, "#svM")), pictures: !q(d, "#svD").checked, plot: q(d, "#svG").checked ? plot : null, after: () => { res.cubic = was.cubic; opt.extrude = was.ex; pointsDirty = true; draw(); }}; },
+    d => { const put = () => { const a = span(q(d, "#svC").value); q(d, "#sv1").value = a[0]; q(d, "#sv2").value = a[a.length - 1]; }; q(d, "#svC").onchange = put; put(); });
+}
+// Absolute Displacements: a history's are in the program's own table of them; a static case moves no ground, so its absolute and relative ones are the same.
+function sapAbsSteps(name) {
+  const own = dispSteps.get(name) || new Map(), ts = tablesLike(n => /^jointdisplacementsabsolute/.test(n)); if (!/hist/i.test(sapCaseKind(name))) return own;
+  const keep = [disp, dispSteps]; disp = new Map(); dispSteps = new Map(); for (const t of ts) readDisplacements({"Joint Displacements": t}); const got = dispSteps.get(name); disp = keep[0]; dispSteps = keep[1]; return got && got.size ? got : null;
 }
 // What the video shows, picture by picture: {map: the joints' movements, k: how much of them}. A cycle goes from the shape
 // before loading and comes back to it, so the film can be played round and round.
@@ -53051,7 +53056,7 @@ function etfVideoPictures(o) {
     if (!(o.cycles >= 1) || !(n >= 4 * o.cycles)) return {error: "Give a duration and pictures per second with at least four pictures a cycle."};
     return {list: Array.from({length: n}, (_, i) => ({map, k: k * Math.sin(2 * Math.PI * o.cycles * i / n)}))};
   }
-  const all = dispSteps.get(o.case) || new Map(), steps = [...all.keys()].sort((a, b) => a - b).filter(n => n >= o.first && n <= o.last).filter((_, i) => i % Math.max(1, Math.round(o.every)) === 0);
+  const all = o.absolute ? sapAbsSteps(o.case) : dispSteps.get(o.case) || new Map(); if (!all) return {error: "The absolute displacements of this history are not in the results."}; const steps = [...all.keys()].sort((a, b) => a - b).filter(n => n >= o.first && n <= o.last).filter((_, i) => i % Math.max(1, Math.round(o.every)) === 0);
   if (steps.length < 2) return {error: "These steps have fewer than two saved ones."};
   const k = o.scale || auto(Math.max(...steps.map(n => max(all.get(n))))); // one scale for them all, so they can be compared
   return {list: steps.map(n => ({map: all.get(n), k, step: n}))};
