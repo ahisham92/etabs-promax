@@ -3725,7 +3725,7 @@ public static partial class SdbSave
             void AddRectangular(SdbEdits e, Action add) { if (spareBars is null) add(); else e.WithSpareRectangle(spareBars, add); }
             if (like is null || shape is not ("Rectangular" or "Circle" or "Trapezoidal")) { No($"frame section {name} ({shape}{(like is null ? ": the file has no section of that shape to copy" : "")})"); continue; }
             var from = S(like, "SectionName"); var colour = S(r, "Color");
-            if (shape == "Trapezoidal") { var (d, b, bb) = (D(r, "t3"), D(r, "t2"), D(r, "t2b")); DoSection($"add trapezoid section {name} {N(d)} x {N(b)} / {N(bb)} like {from}{(material is null ? "" : " in " + material)}", e => AddRectangular(e, () => e.AddTrapezoidSection(key, from, d, b, bb, colour.Length > 0 ? Color(colour) : null, material)), $"trapezoid {name}: {SapTrapezoidUnproven(d, b, bb)}{RunWorksOut}"); }
+            if (shape == "Trapezoidal") { var (d, b, bb) = (D(r, "t3"), D(r, "t2"), D(r, "t2b")); DoSection($"add trapezoid section {name} {N(d)} x {N(b)} / {N(bb)} like {from}{(material is null ? "" : " in " + material)}", e => AddRectangular(e, () => e.AddTrapezoidSection(key, from, d, b, bb, colour.Length > 0 ? Color(colour) : null, material)), SapTrapezoidUnproven(d, b, bb) is { } unproven ? $"trapezoid {name}: {unproven}{RunWorksOut}" : null); }
             else if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => AddRectangular(e, () => e.AddFrameSection(key, from, d, b, Color(colour), material))); }
             else { var d = D(r, "t3"); DoSection($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => AddRectangular(e, () => e.AddCircleSection(key, from, d, Color(colour), material))); }
             InPlace();
@@ -5110,6 +5110,14 @@ public static partial class SdbSave
                         Handled(overwrites, gone);
                         Do($"frame {frame}'s concrete design overwrites taken off, as it has no design", e => e.RemoveConcreteOverwrite(frame));
                     }
+            // Overwrites reset (SAP2000's Reset All Overwrites) leave the frame with no row at all until its design is asked for again (REF9's O2-6, 2027-01-01).
+            if (kind == "Concrete")
+                foreach (var (frame, gone) in had.Where(h => !ByKey(now, overwrites, "Frame").ContainsKey(h.Key) && ByKey(now, "CONNECTIVITY - FRAME", "Frame").ContainsKey(h.Key)
+                    && designed.TryGetValue(h.Key, out var still) && S(still, "DesignProc") != "No Design" && !T(now, "FRAME DESIGN PROCEDURES").Any(p => S(p, "Frame") == h.Key && S(p, "DesignProc") == "No Design")))
+                {
+                    Handled(overwrites, gone);
+                    Do($"frame {frame}'s concrete design overwrites reset", e => e.RemoveConcreteOverwrite(frame));
+                }
             foreach (var (frame, r) in ByKey(now, overwrites, "Frame"))
             {
                 var old = had.GetValueOrDefault(frame);
