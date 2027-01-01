@@ -22,8 +22,9 @@ internal static class EarlyEnergy
         // (an area of SAP2000's has one name, its label, whatever story it lies in: RS24's group of a slab and solids)
         var names = model.AreaAssigns.GroupBy(a => a.UniqueName is { Length: > 0 } own ? own : a.Label).ToDictionary(g => g.Key, g => (g.First().Label, g.First().Story), StringComparer.Ordinal);
         var whose = SolvedResults.ObjectsOf(solved.Members.Shells.Select(s => s.Name).ToList(), always: false).Select(o => names.GetValueOrDefault(o.Trim(), (o.Trim(), ""))).ToArray();
-        // (a solid spends nothing: groups of theirs are all 0 in SAP2000 26.3's own table. With planes that table leaves groups out, the whole model's too, and not every group of planes, so it is left to it: RS24, 2027-01-01)
-        var known = solved.Members.Planes.Count == 0;
+        // (a solid or a plane spends nothing: a group of each kind of them alone is all 0 in SAP2000 26.3's own table. With planes in the model SAP2000 cannot read its own numbers of some groups,
+        // says so in a box of its own and leaves them out, the whole model's too; they are here, and only where no shell spends anything either, which is all that was seen beside planes: RS24, RS26, 2027-01-01)
+        bool planes = solved.Members.Planes.Count > 0, known = true;
         foreach (var name in cases)
         {
             if (stop?.Invoke() == true) return [];
@@ -42,7 +43,7 @@ internal static class EarlyEnergy
             foreach (var (step, of) in energy.Count == 1 && energy[0].Last ? [("Last Step", (Func<IEnumerable<double>, double>)Enumerable.Last)] : new (string, Func<IEnumerable<double>, double>)[] { ("Max", Enumerable.Max), ("Min", Enumerable.Min) })
             {
                 total.Add([name, type, step, "", .. Enumerable.Range(0, 7).Select(k => N(of(energy.Select(e => e.Seven[k]))))]);
-                if (shells is null) { known = false; continue; }
+                if (shells is null || planes && shells.Exists(v => v.Any(x => x != 0))) { known = false; continue; }
                 foreach (var (g, areas) in groups)
                     ours.Add([g, name, type, step, "", "0", N(of(shells.Select(v => v.Where((_, k) => g == "ALL" || areas.Contains(whose[k])).Sum()))), "0", "0"]);
             }

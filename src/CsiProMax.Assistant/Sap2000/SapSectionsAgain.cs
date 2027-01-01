@@ -14,7 +14,9 @@ namespace CsiProMax.Assistant.Sap2000;
 /// property modifiers, which that sets to 1, are put back after it, and then its column or beam bars, to be sure (SECVAL2, nine sections, 2026-12-31:
 /// two values made wrong by us came back as SAP2000's own, sizes, modifiers and bars the same, and the saved file kept them). SAP2000's own analysis
 /// takes the bars off a trapezoid in the copy it analyses, given back or not (BARS, 2026-12-31); the engineer's own file keeps them. A section with a notional size of the user's is left alone: no call gives it back. Which shapes: a steel shape with a fillet or corner radius (its shear areas jump by up to half
-/// where a corner falls on one of the 100 slices), a cold formed Z with sloped lips and a concrete trapezoid.
+/// where a corner falls on one of the 100 slices), a cold formed Z with sloped lips and a concrete trapezoid. One drawn in Section Designer needs nothing: SAP2000
+/// works every value of those out itself at Run Analysis, whatever the file holds (SDRUN, 26.3, 2027-01-01: values made wrong by us came back as its own, kept in the
+/// saved file too, and the results were the same with the section given back or not).
 /// </summary>
 public static class SapSectionsAgain
 {

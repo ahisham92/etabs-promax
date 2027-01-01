@@ -8,7 +8,7 @@ namespace CsiProMax.Model;
 /// everything is closed clearly": a stud capacity of 80 kN stayed 80 in an .e2k exported in N, and so did a value typed while the
 /// model was shown in other units). From the programs' own lists of their tables' fields and units (ETABS 23.2 and SAP2000 26.3,
 /// 2026-12-04); SAFE's slab design tables are ETABS's.
-/// Some are by what they are, as the programs name no unit or another one: a stud's capacity, the two coordinates za and zs, a
+/// Some are by what they are, as the programs name no unit or another one: a stud's capacity, SAP2000's two coordinates Za and Zs, a
 /// fastener's eccentricity, and SP 16's strengths, which SAP2000 calls forces.
 /// A walking or running driving force is in pounds in every model: ETABS's own is 65 in files in N and mm, lb and in, and kip and ft
 /// (PR00, OW01, OW00), so it is never changed. SP 63's crack widths in ETABS are in millimetres always, as their names say.
@@ -16,6 +16,8 @@ namespace CsiProMax.Model;
 public static partial class DesignUnits
 {
     // A fastener's eccentricity (FastEcc) is a plain number: 33 typed in kN and mm stays 33 in m, beside a hole of 17 that becomes 0.017 (NPQ10B F2, 2026-12-31).
+    // So are za and zs of ETABS's Eurocode 3 steel overwrites: 0.5 typed stays 0.5 in kip and ft and in N and mm (gap 15, GA of gaps-053, 2027-01-01). SAP2000's
+    // Za and Zs are taken as lengths still, which no run of SAP2000 shows.
     static readonly Dictionary<string, Dim> Fields = new(StringComparer.Ordinal);
 
     static void Add(Dim dim, string fields) { foreach (var f in fields.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) Fields.Add(f, dim); }
@@ -30,7 +32,7 @@ public static partial class DesignUnits
             Length LongBarSpacing MaxAggSize MaxDepth MaxLngSpc MaxWidth MinBmDepth MinBmSpan MinCamber MinDepth MinLngSpc MinTrnSpc MinWebTick MinWidth
             NetAbs NetLimitAbs PCDLLimitAbs PTCGSBotExt PTCGSBotInt PTCGSTop PlThick PlWidth Radius RebarDia RebarSpacing SDLAndLLAbs SDLLLimitAbs
             SDLandLLAbs SlabDepthLeft SlabDepthRight SlabWidthLeft SlabWidthRight SpecCamber ThkBot ThkLeft ThkRight ThkTop TopCov TorsCover TotalAbs
-            UnifSpacing UserXDim UserYDim Width XCoord XOffset YCoord YOffset Za Zs a-crc-l-ult a-crc-ult za zs
+            UnifSpacing UserXDim UserYDim Width XCoord XOffset YCoord YOffset Za Zs a-crc-l-ult a-crc-ult
             """);
         Add(Dim.Area, "BRLeft BRRight TRLeft TRRight BotLeftAs BotRhtAs TopLeftAs TopRhtAs");
         Add(new Dim(0, 6), "Cw Iw");

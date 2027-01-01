@@ -833,8 +833,16 @@ public sealed class ComEtabs : ICsiLink, IDisposable
     {
         try
         {
+            // Read before in this session, in one piece or several: a large SAP2000 model's shell design was read twice by one Run, 54 s and 58 s (S1, 2027-01-01).
+            var id = ReadId(key, cases, combos);
+            if (_session is { } session) lock (_gate) if (session.Reads.TryGetValue(id, out var before)) return before;
             // A results table of a large model is read in pieces from the start, so it never has to fit in one array.
-            if (Paged(key, cases, combos) is { } paged) return paged;
+            if (Paged(key, cases, combos) is { } paged)
+            {
+                // Kept for the next read only where it is small enough to hold, as the tables read at once are.
+                if (paged.Rows.Count <= PagedKeptRows && _session is { } now) lock (_gate) if (_session == now) now.Reads[id] = paged;
+                return paged;
+            }
             return ReadTableKept(key, cases, combos);
         }
         catch (OutOfMemoryException) { return ReadInPages(key, cases, combos); }
@@ -1019,10 +1027,15 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         return ReadParts(key, parts);
     }
 
+    private const int PagedKeptRows = 500_000;
+
+    private static string ReadId(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos) =>
+        key + "\u0002" + string.Join("\u0001", cases ?? []) + "\u0002" + string.Join("\u0001", combos ?? []);
+
     private TableData ReadTableKept(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
     {
         if (_session is not { } session) return ReadTableNow(key, cases, combos);
-        var id = key + "\u0002" + string.Join("\u0001", cases ?? []) + "\u0002" + string.Join("\u0001", combos ?? []);
+        var id = ReadId(key, cases, combos);
         lock (_gate) if (session.Reads.TryGetValue(id, out var kept)) return kept;
         var data = ReadTableNow(key, cases, combos);
         lock (_gate) if (_session == session) session.Reads[id] = data;

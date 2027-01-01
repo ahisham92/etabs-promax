@@ -87,16 +87,20 @@ internal sealed partial class SolvedResults
         }
     }
 
+    /// <summary>Whether a frame has a target force, whose axial force is then the kept one.</summary>
+    private bool Drawn => _drawn ??= _m.Frames.Exists(f => Array.Exists(f.Frame.Loads, l => l.Kind == SolvedMembers.LoadKind.Target));
+    private bool? _drawn;
+
     private delegate bool FrameWork(int at, double[][] u, double[] factors, ReadOnlySpan<double> stations, Span<double> rows, Span<double> joints);
     private delegate bool ShellWork(int at, double[][] u, double[] factors, Span<double> joints);
 
     /// <summary>The frames of a nonlinear case at a step, with what their kept axial forces grew by since P-delta began.</summary>
     private FrameWork FramesOf(Nonlinear n, (double[] I, double[] J)[] kept, double[] factors)
     {
-        if (!n.Geometric) return new SolvedFrames(_m) { Nonlinear = true }.Work;
+        if (!n.Geometric) return new SolvedFrames(_m) { Nonlinear = true, Kept = kept }.Work;
         var axial = SolvedFrames.Pulls(_m, kept, factors);
         if (n.From is { } before) for (var k = 0; k < axial.Length; k++) axial[k] -= before.Axial[k];
-        return new SolvedFrames(_m, axial) { Nonlinear = true }.Work;
+        return new SolvedFrames(_m, axial) { Nonlinear = true, Kept = kept }.Work;
     }
 
     /// <summary>
@@ -120,7 +124,7 @@ internal sealed partial class SolvedResults
 
     private (FrameWork Frames, ShellWork Shells) StateOf(Nonlinear n, int step)
     {
-        lock (_lock) return (FramesOf(n, n.Geometric && _m.Frames.Count > 0 ? _y.GetFrameEndForces(n.Case, step)! : [], n.Factors[step]), ShellsOf(n, _y.GetDisplacements(n.Case, step)!, n.Factors[step]));
+        lock (_lock) return (FramesOf(n, _m.Frames.Count > 0 && (n.Geometric || Drawn) ? _y.GetFrameEndForces(n.Case, step)! : [], n.Factors[step]), ShellsOf(n, _y.GetDisplacements(n.Case, step)!, n.Factors[step]));
     }
 
     /// <summary>A step of a nonlinear case for the solids and planes, and whether their stresses pull them sideways there (P-delta).</summary>
