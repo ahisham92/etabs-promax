@@ -4716,6 +4716,19 @@ public sealed partial class SdbEdits
 
     // ---------------------------------------------------------------- frames
 
+    /// <summary>The hinge assignment of a new frame: a copy of the last one with no hinges, or of the last one with its hinges taken off. A frame
+    /// drawn after one that has hinges took a copy of them (K1 of refusals-sap, 2027-01-01).</summary>
+    Value NoHingesFrom(List<Value> hinges)
+    {
+        static bool Bare(Value h) => h.Field("Hinges")?.Items is not { Count: > 0 };
+        var hinge = Clone(hinges.LastOrDefault(Bare) ?? (hinges.Count > 0 ? hinges[^1] : null) ?? ShapesHinges().LastOrDefault() ?? throw NoTemplate("a frame hinge assignment"));
+        if (Bare(hinge)) return hinge;
+        hinge.Field("Generated")!.Number = 0;
+        SetList(hinge.Field("Hinges")!, []);
+        if (hinge.Field("Results") is { } results) SetList(results, []);
+        return hinge;
+    }
+
     /// <summary>Adds a level beam or a column between two joints that have objects connected, with a frame section by
     /// name, as SAP2000's FrameObj.AddByPoint does (the series added frame 43 from joint 12 to 24 with BM300x500): the next
     /// number name, the output stations, length and axes of its kind, a hinge assignment record, and both joints'
@@ -4831,7 +4844,7 @@ public sealed partial class SdbEdits
         if (newOverwrite is not null) { concreteList!.Items!.Add(newOverwrite); Count(concreteList); }
         // A new frame's hinge assignment: a copy of the others' in a model never analysed (series 1), but blank (every
         // raw block 0, the overwrites kept) in a model analysed before (series 2, A02, and the real pile model, B01).
-        var hinge = Clone(hinges.Count > 0 ? hinges[^1] : ShapesHinges().LastOrDefault() ?? throw NoTemplate("a frame hinge assignment"));
+        var hinge = NoHingesFrom(hinges);
         if (AnalysedBefore) ZeroRaw(hinge);
         hinges.Add(hinge);
         Count(Hinges());

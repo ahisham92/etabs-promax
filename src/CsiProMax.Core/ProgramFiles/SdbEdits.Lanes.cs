@@ -753,7 +753,7 @@ public sealed partial class SdbEdits
         Shape(c, code, value, chord, w, ea, rise: dz);
         frames.Add(c);
         Recount("Frames");
-        var hinge = Clone(hinges[^1]);
+        var hinge = NoHingesFrom(hinges);
         if (AnalysedBefore) ZeroRaw(hinge);
         hinges.Add(hinge);
         Count(Hinges());
