@@ -427,6 +427,9 @@ public static partial class ModelOps
         var assign = m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story);
         // A curved beam is divided along its curve, each part a curve of the same kind (ETABS's Divide Frames on a curved beam).
         var curve = EtabsObjects.Curve(m, "line", o.Label, o.Story);
+        // A spline is made a multilinear curve first, as ETABS does (B17 of DIV1). The cut is at its place along the curve: ETABS's own
+        // halves met 131 mm past the middle of a 4.3 m curve and its second one started by going back, which is not copied.
+        if (curve is not null) curve = EtabsObjects.Flat(curve, m.FromMetres(0.3048));
         if (curve is not null && curve.Type != "Circular Curve" && curve.Type != "Multilinear Curve")
             throw new ArgumentException($"{o} is a {curve.Type.ToLowerInvariant()}: change it to a circular or multilinear curve to divide it (Modify/Show Frame Type).");
         double[] Along(double t) => curve is null ? [i.X + (j.X - i.X) * t, i.Y + (j.Y - i.Y) * t] : EtabsObjects.At(curve, t);
