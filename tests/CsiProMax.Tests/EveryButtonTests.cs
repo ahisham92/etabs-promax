@@ -207,7 +207,7 @@ static class EveryButtonTests
                 var f2k = CsiProMax.CsiTables.CsiTableText.Parse(CsiProMax.F2k.F2kWriter.Write(back).Text);
                 var nl = f2k["LOAD CASE DEFINITIONS - NONLINEAR STATIC"].First(r => r["Name"] == "NL");
                 Check(nl["Max States"] == "50" && nl["Design Type"] == "User Defined" && nl["User Design Type"] == "Live" && nl["Load Name"] == pattern, "the .f2k's row: " + string.Join(", ", nl));
-                Check(f2k["MODAL CASE DEFINITIONS - RITZ"].First(r => r["Load Name"] == "UX")["Target Ratio"] == "95" && !f2k.ContainsKey("LOAD CASE DATA"), "the .f2k's Ritz loads");
+                Check(f2k["MODAL CASE DEFINITIONS - RITZ"].First(r => r["Load Name"] == "U1")["Target Ratio"] == "95" && !f2k.ContainsKey("LOAD CASE DATA"), "the .f2k's Ritz loads");
                 // Put back to the form's defaults, renamed, and nothing of it left.
                 back = Step("defaults", ("define_table_rows", Row("NL", """{"Max Total Steps":"300"}""")), ("define_table_rows", Row("ST", "")), ("define_load_case", """{"name":"EJ","was":"EI","type":"Modal - Eigen","max_modes":6}"""));
                 Has(back, "NL", ("Max Total Steps", "300"), ("Mass Source", source)); Has(back, "EJ", ("Auto Shift?", "No"));

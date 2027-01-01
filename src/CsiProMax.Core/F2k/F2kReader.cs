@@ -230,7 +230,8 @@ public static class F2kReader
             notes.Add($"Load case {S(r, "Name")} is SAFE's {S(r, "Type")} case, which this reader does not take yet; it was not read.");
         Put("LOAD CASE DEFINITIONS", cases);
         Put("CASE - STATIC 1 - LOAD ASSIGNMENTS", statics.Where(r => S(r, "Load Type", "Load") == "Load").Select(r => R(("Case", S(r, "Name")), ("LoadType", "Load pattern"), ("LoadName", S(r, "Load Name")), ("LoadSF", S(r, "Load SF", "1")))));
-        Put("CASE - MODAL 1 - GENERAL", modal.Select(r => R(("Case", S(r, "Name")), ("ModeType", "Eigen"), ("MaxNumModes", S(r, "Max Modes", "12")), ("MinNumModes", S(r, "Min Modes", "1")))));
+        Put("CASE - MODAL 1 - GENERAL", modal.Select(r => R(("Case", S(r, "Name")), ("ModeType", "Eigen"), ("MaxNumModes", S(r, "Max Modes", "12")), ("MinNumModes", S(r, "Min Modes", "1")), ("SafeShift", S(r, "Freq Shift", "0")), ("SafeCutoff", S(r, "Cutoff Freq", "0")), ("SafeTol", S(r, "Convergence Tol", "1E-09")))));
+        Put("SAFE RITZ LOADS", ritz.Where(r => S(r, "Load Name").Length > 0).Select(r => R(("Case", S(r, "Name")), ("LoadType", S(r, "Load Type")), ("LoadName", S(r, "Load Name")))));
         var combos = T("LOAD COMBINATION DEFINITIONS");
         var comboNames = combos.Select(r => S(r, "Name")).ToHashSet(StringComparer.Ordinal);
         var comboType = new Dictionary<string, string>(StringComparer.Ordinal);

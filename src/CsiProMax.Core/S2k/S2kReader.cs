@@ -941,6 +941,7 @@ public static partial class S2kReader
         var statics = By(use("CASE - STATIC 1 - LOAD ASSIGNMENTS"));
         var nonlinear = By(use("CASE - STATIC 4 - NONLINEAR PARAMETERS"));
         var modal = By(use("CASE - MODAL 1 - GENERAL"));
+        var ritzLoads = By(use("SAFE RITZ LOADS"));
         var spectrum = By(use("CASE - RESPONSE SPECTRUM 1 - GENERAL"));
         var spectrumLoads = By(use("CASE - RESPONSE SPECTRUM 2 - LOAD ASSIGNMENTS"));
         var modalHistory = By(use("CASE - MODAL HISTORY 1 - GENERAL"));
@@ -973,8 +974,9 @@ public static partial class S2kReader
                     Geometric = nonlinear[name].Select(x => S(x, "GeoNonLin")).FirstOrDefault() switch { "P-Delta" => "P-Delta", null or "" or "None" => "None", _ => "P-Delta and Large Displacements" },
                 },
                 "LinModal" => modal[name].FirstOrDefault() is var mo
-                    ? new CaseDef(name, mo is not null && S(mo, "ModeType").Equals("Ritz", StringComparison.OrdinalIgnoreCase) ? "Modal - Ritz" : "Modal - Eigen", [])
-                    { MaxModes = (int)(mo is null ? 12 : D(mo, "MaxNumModes", 12)), MinModes = (int)(mo is null ? 1 : D(mo, "MinNumModes", 1)) }
+                    ? new CaseDef(name, mo is not null && S(mo, "ModeType").Equals("Ritz", StringComparison.OrdinalIgnoreCase) ? "Modal - Ritz" : "Modal - Eigen", ritzLoads[name].Select(x => new CaseLoad(S(x, "LoadType") == "Acceleration" ? "accel" : "pattern", S(x, "LoadName"), 1)).ToList())
+                    { EigenShift = mo is null ? 0 : D(mo, "SafeShift"), EigenCutoff = mo is null ? 0 : D(mo, "SafeCutoff"), EigenTolerance = mo is null ? 1e-9 : D(mo, "SafeTol", 1e-9), // F2kReader's own columns, of a .f2k only
+                      MaxModes = (int)(mo is null ? 12 : D(mo, "MaxNumModes", 12)), MinModes = (int)(mo is null ? 1 : D(mo, "MinNumModes", 1)) }
                     : null,
                 "LinRespSpec" => spectrum[name].FirstOrDefault() is var sp
                     ? new CaseDef(name, "Response Spectrum", // SAP2000 26.3 writes no LoadType on these rows (S07, 2026-12-22): an acceleration has TransAccSF, a Displacement Inertia Loading's pattern LoadSF (DIL2).

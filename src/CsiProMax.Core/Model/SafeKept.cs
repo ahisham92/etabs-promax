@@ -167,6 +167,11 @@ public static class SafeKept
         if (row.Count > 0) { if (fields[0].Length > 0) row[fields[0]] = name.Trim(); list.Add(row); }
         if (list.Count == 0) m.DefinitionTables.Remove(full);
         if (m.DefinitionTables.Count == 0) m.DefinitionTables = null;
+        // A case read from the file holds its step limits on its own line too: both say the same, or the save finds two values for one place.
+        if (full == Prefix + CaseMore && m.LoadCases.Find(c => c.Name == name.Trim()) is { } lc)
+            foreach (var line in lc.Lines)
+                foreach (var (word, field, own) in new[] { ("MAXTOTALSTEPS", "Max Total Steps", "200"), ("MAXNULLSTEPS", "Max Null Steps", "50") })
+                    if (line.ToList().IndexOf(word) is >= 0 and var at && at + 1 < line.Count) line[at + 1] = row.GetValueOrDefault(field) ?? own;
     }
 
     /// <summary>
@@ -502,7 +507,7 @@ public static class SafeKept
                 foreach (var (f, v) in x.Row) if (f != "Name" && !CaseLoads.Contains(f)) first[f] = v;
                 foreach (var (field, column) in new[] { (Targets, "Target Ratio"), (Corrections, "Static Correction?"), (Cycles, "Max Cycles") })
                     foreach (var (load, v) in ByLoad(x.Row.GetValueOrDefault(field)))
-                        if (rows.Find(r => r.GetValueOrDefault("Name") == x.Name && r.GetValueOrDefault("Load Name") == load) is { } row) row[column] = v;
+                        if (rows.Find(r => r.GetValueOrDefault("Name") == x.Name && r.GetValueOrDefault("Load Name") == (load switch { "UX" => "U1", "UY" => "U2", "UZ" => "U3", _ => load })) is { } row) row[column] = v; // SAFE's text names an acceleration U1
                 tables[at] = CsiTableText.Table(name, rows.Select(r => (IReadOnlyList<(string, string)>)r.Select(kv => (kv.Key, kv.Value)).ToList()));
             }
         foreach (var group in Of(m).Where(x => x.Table != CaseMore).GroupBy(x => x.Table))
