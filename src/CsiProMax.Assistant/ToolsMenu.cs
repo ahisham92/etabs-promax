@@ -65,7 +65,7 @@ public static class ToolsMenu
         {
             State.Added => $"{Label}: CSI ProMax was missing from the Tools menu and is added now. Open {Label} again to see it.",
             State.Moved => $"{Label}: the Tools menu named a CSI ProMax file that is gone or a copy outside the installed folder, or named CSI ProMax twice, and names this install now, once.",
-            State.Shown => $"{Label}: {Label} named CSI ProMax in a second list of its own, which can keep it out of the Tools menu. That entry is taken out now. Open {Label} again to see it.",
+            State.Shown => $"{Label}: something in {Label}'s own settings could keep CSI ProMax out of the Tools menu (a second entry of it, or a recent model that is gone). It is put right now. Open {Label} again to see it.",
             State.Already => $"{Label}: CSI ProMax is in the Tools menu.",
             State.Missing => $"{Label}: CSI ProMax is not in the Tools menu, and can be added.",
             State.Running => $"{Label}: CSI ProMax is in the Tools menu: this window was opened from it. {Label} writes its plug-in list to its settings file when it closes, so the file does not list it yet; if it is still missing after {Label} closes, CSI ProMax adds it then.",
@@ -185,6 +185,9 @@ public static class ToolsMenu
                 {
                     state = Register(ini, plugIn.Name, installFolder is null ? null : path, () => isOpen(plugIn.Program, number), change, mine);
                     if (state is State.Already or State.Added or State.Moved && Show(folder, plugIn, () => isOpen(plugIn.Program, number), change) is { } shown) state = shown;
+                    // The .ini was written by this look a moment ago: then it is not the program that is writing it.
+                    var written = state is State.Added or State.Moved;
+                    if (state is not (State.Open or State.Unknown) && WithoutGoneFiles(ini, () => !written && isOpen(plugIn.Program, number), change) is { } recent && state is State.Already) state = recent;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or System.Security.SecurityException) { state = State.Unknown; }
                 // Missing from the file of the very program this window was started from: the program has it.
@@ -313,6 +316,44 @@ public static class ToolsMenu
             state = State.Shown;
         }
         return state;
+    }
+
+    /// <summary>
+    /// The list of recent models in the .ini, without the ones that are gone. ETABS 23.2 stops reading ETABS.ini at a recent
+    /// model that is no longer there, shows only the recent models before it, and leaves out every plug-in the user added,
+    /// whatever its plug-in lists say (Ahmed's PC, 2027-01-01: the fifth was a deleted run copy, and CSI ProMax stayed out
+    /// of the Tools menu at every start until that line was emptied). The ones that are there move up and the rest is empty,
+    /// as the program writes the list itself. A file on a drive that is not there now, or on the network, is left. Null: nothing to do.
+    /// </summary>
+    private static State? WithoutGoneFiles(string ini, Func<bool> open, bool change)
+    {
+        var bytes = File.ReadAllBytes(ini);
+        if (bytes.Contains((byte)0)) return null; // UTF-16: no program was seen to write its .ini so
+        if (WithoutGoneFiles(Encoding.Latin1.GetString(bytes), Gone) is not { } edited) return null;
+        if (!change) return State.Missing;
+        if (Busy(ini, open)) return State.Open;
+        if (!File.Exists(ini + ".before-csi-promax")) File.Copy(ini, ini + ".before-csi-promax");
+        File.WriteAllBytes(ini, Encoding.Latin1.GetBytes(edited));
+        return State.Shown;
+    }
+
+    /// <summary>The same on a text, with <paramref name="gone"/> saying which file is gone; null when none is.</summary>
+    internal static string? WithoutGoneFiles(string text, Func<string, bool> gone)
+    {
+        var lines = Regex.Matches(text, @"^([ \t]*InputFilePath\d+[ \t]*=)[ \t]*([^\r\n]*?)[ \t]*(?=\r?$)", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).ToList();
+        var kept = lines.Select(l => l.Groups[2].Value).Where(f => f.Length > 0 && !gone(f)).ToList();
+        if (kept.Count == lines.Count(l => l.Groups[2].Length > 0)) return null;
+        for (var i = lines.Count - 1; i >= 0; i--)
+            text = text[..lines[i].Index] + lines[i].Groups[1].Value + (i < kept.Count ? kept[i] : "") + text[(lines[i].Index + lines[i].Length)..];
+        return text;
+    }
+
+    /// <summary>True for a file on a fixed drive of this PC that is not there. A name with letters outside plain ASCII may be read wrong here, so it counts as there.</summary>
+    private static bool Gone(string file)
+    {
+        if (!Regex.IsMatch(file, @"^[A-Za-z]:\\[ -~]*$")) return false;
+        try { return new DriveInfo(file[..1]) is { DriveType: DriveType.Fixed, IsReady: true } && !File.Exists(file); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>The PlugIn element of a .settings file: a list of strings, each a plug-in written as XML, so escaped twice.</summary>

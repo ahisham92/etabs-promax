@@ -12,7 +12,9 @@
 # program and never touches a model. ETABS 23 and SAP2000 26 keep a second list in <Program>v<number>.settings. An entry
 # of ours there that is hidden (2026-12-31), has no path, or only repeats the .ini (2027-01-01) went with a Tools menu
 # that left CSI ProMax out though the .ini named it: our entry is taken out of that list, so the program takes CSI ProMax
-# from the .ini afresh, as after a first install. Every other plug-in stays. What it does goes in %LOCALAPPDATA%\CsiProMax\keep-plugins.log.
+# from the .ini afresh, as after a first install. Every other plug-in stays. ETABS 23.2 also stops reading its .ini at a
+# recent model that is gone, and then leaves out every plug-in the user added: such a model is taken out of the list of
+# recent files (2027-01-01). What it does goes in %LOCALAPPDATA%\CsiProMax\keep-plugins.log.
 #
 #   keep-plugins.ps1                 one look now, and say what was found
 #   keep-plugins.ps1 -Watch          keep looking, once a minute (what the sign-in task runs; one copy at a time)
@@ -183,6 +185,27 @@ function Edit-SettingsList([string]$text, $plugin) {
     $text.Substring(0, $list.Index) + $kept + $text.Substring($list.Index + $list.Length)
 }
 
+# True for a file on a fixed drive of this PC that is not there. A name with letters outside plain ASCII may be read
+# wrong here, so it counts as there.
+function Test-Gone([string]$file) {
+    if ($file -notmatch '^[A-Za-z]:\\[ -~]*$') { return $false }
+    try { $drive = New-Object IO.DriveInfo($file.Substring(0, 1)); ($drive.DriveType -eq 'Fixed') -and $drive.IsReady -and -not [IO.File]::Exists($file) } catch { $false }
+}
+
+# The .ini without the recent models that are gone: the ones that are there move up and the rest is empty, as the
+# program writes the list itself. Nothing is returned when none is gone. The same rule as ToolsMenu.cs.
+function Edit-Recent([string]$text) {
+    $lines = @([regex]::Matches($text, '(?im)^([ \t]*InputFilePath\d+[ \t]*=)[ \t]*([^\r\n]*?)[ \t]*(?=\r?$)'))
+    $named = @($lines | ForEach-Object { $_.Groups[2].Value } | Where-Object { $_ })
+    $kept = @($named | Where-Object { -not (Test-Gone $_) })
+    if ($kept.Count -eq $named.Count) { return $null }
+    for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+        $value = ''; if ($i -lt $kept.Count) { $value = $kept[$i] }
+        $text = $text.Substring(0, $lines[$i].Index) + $lines[$i].Groups[1].Value + $value + $text.Substring($lines[$i].Index + $lines[$i].Length)
+    }
+    $text
+}
+
 # One program's .settings files with our entry taken out: 'shown' when one was changed, 'open' when it must wait,
 # nothing when there was nothing to do. -Removing: for an uninstall, which waits until the program is closed.
 function Clear-SettingsList($item, [switch]$Removing) {
@@ -271,6 +294,16 @@ function Invoke-Look {
                     $shown = Clear-SettingsList $item
                     if ($shown) { $status = $shown }
                     if ($shown -eq 'shown') { Note "$($item.Label): the program's second list, in its .settings file, named CSI ProMax as well, which can keep it out of the Tools menu; that entry is taken out, and the program takes CSI ProMax from $($item.Ini) at its next start." }
+                }
+                $read = Read-Settings $item.Ini
+                $recent = Edit-Recent $read.Text
+                if ($recent -and $status -ne 'open' -and $status -ne 'unknown') {
+                    if ($status -ne 'added' -and $status -ne 'moved' -and (Test-Busy $item $item.Ini)) { if ($status -eq 'already') { $status = 'open' } }
+                    else {
+                        Write-Settings $item.Ini $read $recent
+                        if ($status -eq 'already') { $status = 'shown' }
+                        Note "$($item.Label): its list of recent models named a file that is gone, which can keep CSI ProMax out of the Tools menu; that file is taken out of the list: $(@([regex]::Matches($read.Text, '(?im)^[ \t]*InputFilePath\d+[ \t]*=[ \t]*([^\r\n]+?)[ \t]*(?=\r?$)') | ForEach-Object { $_.Groups[1].Value } | Where-Object { Test-Gone $_ }) -join '; ')"
+                    }
                 }
             }
         } catch { $status = 'unknown' }
@@ -598,7 +631,7 @@ function Show($results, [bool]$removing) {
         switch ($r.Status) {
             'added'   { Say "  $label CSI ProMax was missing from the Tools menu and is added back." }
             'moved'   { Say "  $label CSI ProMax in the Tools menu now names $Folder (once)." }
-            'shown'   { Say "  $label The program named CSI ProMax in a second list, which can keep it out; that entry is taken out, and it is in the Tools menu again at the next start." }
+            'shown'   { Say "  $label Something in the program's own settings could keep CSI ProMax out (a second entry of it, or a recent model that is gone); it is put right, and it is in the Tools menu again at the next start." }
             'already' { Say "  $label CSI ProMax is in the Tools menu." }
             'removed' { Say "  $label CSI ProMax is taken out of the Tools menu." }
             'absent'  { Say "  $label CSI ProMax is not in the Tools menu." }

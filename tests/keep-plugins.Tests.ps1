@@ -134,6 +134,18 @@ try {
     $source = Get-Content -Raw -LiteralPath $keeperFile
     Check ($source -match 'elseif \(Test-Busy \$item \$file.FullName\) \{ return') 'the .settings file waits only while the open program may be writing it'
 
+    # ETABS 23.2 stops reading its .ini at a recent model that is gone, before the plug-ins (Ahmed's PC, 2027-01-01).
+    & {
+        . ([scriptblock]::Create([regex]::Match($source, '(?s)function Edit-Recent.*?\n\}').Value))
+        function Test-Gone([string]$file) { $file -match 'gone' }
+        $line = " InputFilePath{0}={1}`r`n"
+        $was = "[System]`r`n" + ($line -f 1, 'C:\A\1.EDB') + ($line -f 2, 'C:\A\gone (CSI ProMax run).EDB') + ($line -f 3, 'C:\A\3.EDB') + ($line -f 4, '') + "`r`n[PlugIn]`r`n NumberPlugIns=0`r`n"
+        $want = "[System]`r`n" + ($line -f 1, 'C:\A\1.EDB') + ($line -f 2, 'C:\A\3.EDB') + ($line -f 3, '') + ($line -f 4, '') + "`r`n[PlugIn]`r`n NumberPlugIns=0`r`n"
+        Check ((Edit-Recent $was) -ceq $want) 'a recent model that is gone is taken out, and the ones that are there move up'
+        Check ($null -eq (Edit-Recent $want)) 'a list with none gone is not written again'
+        Check ((Edit-Recent ("[System]`r`n" + ($line -f 1, 'C:\gone'))) -ceq ("[System]`r`n" + ($line -f 1, ''))) 'the only one is taken out too'
+    }
+
     # UTF-16 settings keep their encoding.
     $utf16 = Join-Path (New-Item -ItemType Directory -Force -Path (Join-Path $settings 'SAFE 23')).FullName 'SAFE.ini'
     [IO.File]::WriteAllBytes($utf16, [byte[]](0xFF, 0xFE) + [Text.Encoding]::Unicode.GetBytes($emptied))
