@@ -239,14 +239,43 @@ static class SapSafeEditSweepTests
             var link = new OfflineEtabs((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read by CSI ProMax itself")).Model);
             link.ShowIn(new CsiProMax.Model.Units { Force = "kN", Length = "m", Temperature = "C" }); // SAFE's start file is in inches
             try { edit(link); } catch (Exception ex) { return "TOOL " + ex.Message; }
+            if (Environment.GetEnvironmentVariable("CPM_SWEEP_TEXT") is { Length: > 0 } text) File.WriteAllText(text, CsiProMax.S2k.S2kWriter.Write(link.Model).Text);
             string said;
-            try { said = link.SaveIntoOpenedFile() ?? ""; } catch (Exception ex) { return "SAVE " + ex.Message; }
+            try { said = link.SaveIntoOpenedFile() ?? $"the model is no longer the opened file's ({link.Model.OpenedFrom?.Path}, {link.Model.Target})"; } catch (Exception ex) { return "SAVE " + ex.Message; }
             if (Environment.GetEnvironmentVariable("CPM_SWEEP_KEEP") is { Length: > 0 } keep && said.StartsWith("Saved", StringComparison.Ordinal))
                 File.Copy(work, Path.Combine(Directory.CreateDirectory(keep).FullName, string.Concat(name.Select(c => char.IsLetterOrDigit(c) ? c : '-')) + Path.GetExtension(start)), true);
             return !said.StartsWith("Saved", StringComparison.Ordinal) ? "SAVE " + said : said.Contains("already holds", StringComparison.Ordinal) ? "NOTHING WRITTEN " + said : null;
         }
         catch (Exception ex) { return "OPEN " + ex.Message; }
         finally { File.Delete(work); }
+    }
+
+    /// <summary>CPM_SWEEP_TOGETHER=a folder: as many edits as stand side by side in one file, then the rest in the next, for the program to open
+    /// a few files instead of one an edit. A text beside each says which edits it holds.</summary>
+    static void Together(string start, List<(string Name, Action<OfflineEtabs> Edit)> edits, string folder)
+    {
+        Directory.CreateDirectory(folder);
+        for (var n = 1; edits.Count > 0 && n < 20; n++)
+        {
+            var file = Path.Combine(folder, $"together-{n}{Path.GetExtension(start)}");
+            File.Copy(start, file, true);
+            var (done, left) = (new List<string>(), new List<(string Name, Action<OfflineEtabs> Edit)>());
+            foreach (var e in edits)
+            {
+                File.Copy(file, file + ".was", true);
+                var link = new OfflineEtabs(ProgramModelOpen.ReadItself(file)!.Model);
+                link.ShowIn(new CsiProMax.Model.Units { Force = "kN", Length = "m", Temperature = "C" });
+                string? said = null;
+                try { e.Edit(link); said = link.SaveIntoOpenedFile(); } catch (Exception) { }
+                if (said?.StartsWith("Saved", StringComparison.Ordinal) == true) done.Add(e.Name);
+                else { left.Add(e); File.Copy(file + ".was", file, true); }
+            }
+            File.Delete(file + ".was");
+            File.WriteAllLines(Path.ChangeExtension(file, ".txt"), done);
+            Console.WriteLine($"      {Path.GetFileName(file)}: {done.Count} edits, {left.Count} left");
+            if (done.Count == 0) { File.Delete(file); Console.WriteLine("      not together: " + string.Join("; ", left.Select(e => e.Name))); return; }
+            edits = left;
+        }
     }
 
     public static IEnumerable<(string, Action)> All()
@@ -261,6 +290,7 @@ static class SapSafeEditSweepTests
                     Build(program, start);
                     var edits = Edits(program).ToList();
                     if (Environment.GetEnvironmentVariable("CPM_SWEEP_ONLY") is { Length: > 0 } only) edits = edits.Where(e => only.Split('|').Any(w => e.Name.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+                    if (Environment.GetEnvironmentVariable("CPM_SWEEP_TOGETHER") is { Length: > 0 } together) { Together(start, edits, together); return; }
                     var answers = new string?[edits.Count];
                     Parallel.For(0, edits.Count, k => answers[k] = Try(start, edits[k].Name, edits[k].Edit));
                     var refused = edits.Select((e, k) => (e.Name, Answer: answers[k])).Where(x => x.Answer is not null).ToList();

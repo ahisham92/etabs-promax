@@ -246,6 +246,16 @@ public static partial class S2kReader
             m.LineAssigns.Add(assign);
             frameAt[name] = (label, story);
         }
+        // Curved frames: kept as set_curve makes them. Left in the file's text alone, a second curve drawn took the first off and a curve
+        // of the file could not be changed or taken off (2027-01-01).
+        foreach (var r in Use("FRAME CURVE DATA"))
+        {
+            if (!frameAt.TryGetValue(S(r, "Frame"), out var held) || SapCurve.Type(S(r, "CurveType")) is not { } type || m.Lines.Find(l => l.Label == held.Label) is not { } line) continue;
+            double[] End(string point, int below) { var p = m.Point(point)!; return [p.X, p.Y, m.Elevation(m.StoryIndex(held.Story) - below) - p.Below]; }
+            var c = new CurveData { Kind = "line", Label = held.Label, Story = held.Story, Type = type, Extra = ["NUMSEGS", S(r, "NumSegs", "10")], Points = [End(line.PointI, line.BelowI), End(line.PointJ, line.BelowJ), [D(r, "XGlobal"), D(r, "YGlobal"), D(r, "ZGlobal")]] };
+            if (type == SapCurve.PlanarRadius) c.Extra.AddRange(["RADIUS", S(r, "Radius")]);
+            (m.Curves ??= []).Add(c);
+        }
 
         ShellSections(m, Use, t, joints, notes);
 

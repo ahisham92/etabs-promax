@@ -421,7 +421,8 @@ public static partial class ModelOps
         var assign = m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story);
         // A curved beam is divided along its curve, each part a curve of the same kind (ETABS's Divide Frames on a curved beam).
         var curve = EtabsObjects.Curve(m, "line", o.Label, o.Story);
-        if (curve is not null && curve.Type != "Circular Curve" && curve.Type != "Multilinear Curve")
+        var arc = curve is not null && curve.Type is SapCurve.CircularArc3rdPoint or SapCurve.PlanarRadius; // SAP2000's own
+        if (curve is not null && !arc && curve.Type != "Circular Curve" && curve.Type != "Multilinear Curve")
             throw new ArgumentException($"{o} is a {curve.Type.ToLowerInvariant()}: change it to a circular or multilinear curve to divide it (Modify/Show Frame Type).");
         double[] Along(double t) => curve is null ? [i.X + (j.X - i.X) * t, i.Y + (j.Y - i.Y) * t] : EtabsObjects.At(curve, t);
         // The new joints lie on the frame: one below its level (any SAP2000 frame between two levels) was cut at the level itself (2026-12-31).
@@ -429,7 +430,13 @@ public static partial class ModelOps
         var (levelI, levelJ) = (onStory - line.BelowI, onStory - line.BelowJ);
         // Each joint of the parts, with its story: one between two levels hangs under the level above it.
         List<(PlanPoint Point, int Level)> places = [];
-        if (etabs && line.Kind != LineKind.Beam || levelI != levelJ)
+        if (arc)
+        {
+            var spots = cuts.Select(t => SapCurve.At(curve!, t)).ToList();
+            var held = m.PlacesOf([.. spots.Select(q => q[2])]);
+            places = [(i, levelI), .. spots.Select((q, k) => (m.PointAt(q[0], q[1], held[k].Below), held[k].Level)), (j, levelJ)];
+        }
+        else if (etabs && line.Kind != LineKind.Beam || levelI != levelJ)
         {
             var (zi, zj) = (m.Elevation(levelI) - i.Below, m.Elevation(levelJ) - j.Below);
             var own = m.PlacesOf([.. cuts.Select(t => zi + (zj - zi) * t)]);
@@ -452,7 +459,7 @@ public static partial class ModelOps
                 m.LineAssigns.Add(piece);
                 var (from, to) = (bounds[k], bounds[k + 1]);
                 foreach (var l in loads) if (Between(l, from, to) is { } share) { (share.Object, share.Story) = (on.Label, story); m.LineLoads.Add(share); }
-                if (curve is not null) { var bent = EtabsObjects.Part(curve, on.Label, from, to); bent.Story = story; m.Curves!.Add(bent); }
+                if (curve is not null) { var bent = arc ? SapCurve.Part(curve, on.Label, story, from, to) : EtabsObjects.Part(curve, on.Label, from, to); bent.Story = story; m.Curves!.Add(bent); }
                 var it = new Obj(true, on.Label, story);
                 PutHinges(m, it, HingesAt(m, o, d => d <= to + 1e-9 && (d > from + 1e-9 || from == 0) ? Math.Min(1, (d - from) / (to - from)) : null));
                 made.Add(it);

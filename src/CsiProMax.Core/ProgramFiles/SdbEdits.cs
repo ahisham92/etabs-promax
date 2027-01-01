@@ -1891,6 +1891,7 @@ public sealed partial class SdbEdits
         foreach (var r in root.Field("Restraints")?.Items ?? []) if (r.Field("Point") is { } rp) skip.Add(rp);
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) if (r.Field("Point") is { } lp) skip.Add(lp);
         foreach (var list in JointAssignLists) foreach (var r in root.Field(list)?.Items ?? []) if (r.Field("Point") is { } ap) skip.Add(ap);
+        foreach (var list in new[] { "ConstraintJoints", "JointGroundDisplacements" }) foreach (var r in root.Field(list)?.Items ?? []) if (r.Field("Point") is { } cp) skip.Add(cp); // RemoveJoint moves these too
         if (OtherReference(root, "", place, ["Point", "Joint"], skip) is { } other)
             throw Refused($"deleting joint {name}: {other} refers to a joint after it, and renumbering that reference was not in the saves");
         RemoveJoint(place);
@@ -4827,6 +4828,20 @@ public sealed partial class SdbEdits
         NewObject(i, JFlags, JFlags2);
         NewObject(j, JFlags, JFlags2);
         return name;
+    }
+
+    /// <summary>A frame's output stations, where the .sdb's reader finds them: a largest spacing, or a smallest number.</summary>
+    public void SetOutputStations(string frame, double? spacing, long least, bool atElements, bool atLoads)
+    {
+        Unlocked();
+        var record = Find(List("Frames"), FName, frame, "frame", "S_LINEOBJECTS", 4);
+        var f = record.Items!;
+        f[FUseMaxSpacing].Number = spacing is null ? 0 : 1;
+        if (spacing is { } s) SetDouble(f[FMaxSpacing], s); else if (least > 0) f[FMinStations].Number = least;
+        f[FStations].Number = spacing is null ? f[FMinStations].Number : 3;
+        var flags = record.Items![17];
+        flags.Bytes = (byte[])flags.Bytes.Clone();
+        (flags.Bytes[0], flags.Bytes[1]) = ((byte)(atElements ? 0 : 1), (byte)(atLoads ? 0 : 1));
     }
 
     /// <summary>Reverses a frame's direction, as EditFrame.ChangeConnectivity(frame, J, I) does (Model-B N08, frame 41,

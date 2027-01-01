@@ -1753,6 +1753,8 @@ public static partial class SdbSave
             // (SdbModel.MassSource, x032), which a file whose mass sources take no loads has not got. Dropping them took the
             // Engine's patterns away and the change was not written (define_mass_source, 0.4.115 every-command test).
             if (fields is not null && OnlyWhenUsed.TryGetValue(table, out var extra)) fields.UnionWith(extra);
+            // An area of more corners than any in the file: every corner has its column (a rounded floor lost its sixth, 2027-01-01).
+            if (fields is not null && table.Equals("CONNECTIVITY - AREA", StringComparison.OrdinalIgnoreCase)) fields.UnionWith(rows.SelectMany(r => r.Keys).Where(k => JointField().IsMatch(k)));
             // A design overwrite SAP2000 leaves out of its rows until it is set (concrete torsion): set on a frame that has a record already, it was dropped
             // here without a word (DR.sdb, 2026-12-30).
             if (fields is not null && table.StartsWith("OVERWRITES - ", StringComparison.OrdinalIgnoreCase) && SapDesign.Of(table) is { } own)
@@ -1915,6 +1917,13 @@ public static partial class SdbSave
         string? KeyOf(Dictionary<string, string> r) => keys.FirstOrDefault(r.ContainsKey);
         var known = was.Values.SelectMany(rows => rows).SelectMany(r => keys.Where(r.ContainsKey).Select(k => k + "=" + r[k])).ToHashSet(StringComparer.Ordinal);
         var o = engine.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
+        // A curved frame made straight has its design procedure and load transfer rows again, as SAP2000's straight frames do (F1b).
+        static HashSet<string> Curved(Dictionary<string, List<Dictionary<string, string>>> t) => [.. (t.GetValueOrDefault(CurveTable) ?? []).Select(r => S(r, "Frame"))];
+        var straight = Curved(was); straight.ExceptWith(Curved(engine));
+        if (straight.Count > 0)
+            foreach (var t in new[] { "FRAME DESIGN PROCEDURES", "FRAME LOAD TRANSFER OPTIONS" })
+                foreach (var r in (back.GetValueOrDefault(t) ?? []).Where(r => straight.Contains(S(r, "Frame")) && !(o.GetValueOrDefault(t) ?? []).Exists(x => S(x, "Frame") == S(r, "Frame"))))
+                    (o.TryGetValue(t, out var rows) ? rows : o[t] = []).Add(r);
         // What an auto wind takes from a new diaphragm is SAP2000's own to work out (SdbEdits.WindsTakeDiaphragms).
         if (NewDiaphragms(was, engine) is { Count: > 0 } made && back.TryGetValue(SdbWind.ExposureTable, out var exposures))
         {
@@ -2595,7 +2604,7 @@ public static partial class SdbSave
                 // does it in place (SdbEdits.ReverseFrame, Model-B N08): its groups, insertion point and loads stay.
                 var swapped = S(old, "JointI") == S(r, "JointJ") && S(old, "JointJ") == S(r, "JointI")
                     && Row(old.Where(kv => kv.Key is not ("JointI" or "JointJ")).ToDictionary()) == Row(r.Where(kv => kv.Key is not ("JointI" or "JointJ")).ToDictionary());
-                if (section.Length == 0 || Yes(r, "IsCurved") || Yes(old, "IsCurved") || S(r, "JointI").Length == 0 || S(r, "JointJ").Length == 0) { No($"a change to frame {name}'s joints"); continue; }
+                if (section.Length == 0 || Yes(r, "IsCurved") != Yes(old, "IsCurved") || S(r, "JointI").Length == 0 || S(r, "JointJ").Length == 0) { No($"a change to frame {name}'s joints"); continue; }
                 var (ri, rj) = (S(r, "JointI"), S(r, "JointJ"));
                 if (!swapped)
                 {
@@ -2627,6 +2636,9 @@ public static partial class SdbSave
             }
         }
         foreach (var (step, edit) in curveSteps) Do(step, edit);
+        // A new frame whose output stations the model gives (Extrude along a path: 9, as SAP2000's own extrusion).
+        foreach (var r in T(now, "FRAME OUTPUT STATION ASSIGNMENTS").Where(r => nowFrames.ContainsKey(S(r, "Frame")) && !wasFrames.ContainsKey(S(r, "Frame"))))
+            Do($"frame {S(r, "Frame")}: output stations", e => e.SetOutputStations(S(r, "Frame"), S(r, "StationType").Equals("MaxStaSpcg", StringComparison.OrdinalIgnoreCase) ? D(r, "MaxStaSpcg") : null, S(r, "MinNumSta").Length > 0 ? (long)D(r, "MinNumSta") : 0, S(r, "AddAtElmInt") != "No", S(r, "AddAtPtLoad") != "No"));
         var drawnAt = plan.Count; // new cables and tendons go in here, before the loads on them
         void Draw(string what, Action<SdbEdits> step) { plan.Insert(drawnAt++, (what, step)); edits.Add(what); }
         foreach (var name in wasFrames.Keys.Where(n => !nowFrames.ContainsKey(n)).OrderByDescending(n => n, Numeric))
